@@ -1,0 +1,69 @@
+# 安全策略
+
+## 报告漏洞
+
+**不要开公开 issue。** 走 GitHub 的私密通道：
+
+- 仓库页 → **Security** → **Advisories** → **Report a vulnerability**
+  （<https://github.com/lco117/LCSAY/security/advisories/new>）
+
+报告里请尽量带上：受影响版本（`LCSAY.exe --version` 或「模型与关于」页右下角）、
+复现步骤、你观察到的行为、以及是否已在公开场合提过。
+
+- 首次回应：3 个工作日内
+- 修复与公告：确认后在下一个补丁版本修掉，并在 Release notes 里说明；
+  需要时同步开 GitHub Security Advisory（`CVE` 视严重程度申请）
+
+## 支持范围
+
+| 版本 | 安全修复 |
+|---|---|
+| 1.0.x（当前） | ✅ |
+| < 1.0 | ❌ 请先升级 |
+
+## 这个程序的安全模型
+
+想判断一个问题算不算漏洞，先看边界在哪：
+
+**不出本机的**
+
+- 麦克风音频：全程在进程内存里，不落盘、不上传。
+- 识别（Qwen3-ASR）与切句（Silero VAD）：本地推理。
+- `api_key` / `update_token`：落盘前用 Windows DPAPI 加密（`dpapi:` 前缀），
+  绑定当前 Windows 账户；`config.json` 与数据目录 ACL 收紧到
+  「本账户 + SYSTEM + Administrators」。
+- 聊天框输出：本机 OSC（默认 `127.0.0.1:9000`）。
+
+**会出网的（就这两条）**
+
+1. **翻译**：把识别出来的**文字**发给你配置的端点。默认是 B 站公开的
+   `index-translate.bilibili.com`；改成局域网地址就完全离线。
+2. **更新检查**：向 GitHub Release API 查版本（可关）。私有仓库需要只读 token。
+
+没有任何遥测、埋点或崩溃上报。
+
+**完整性**
+
+- 更新包必须带 `SHA256SUMS.txt` 且哈希匹配才安装，缺失直接拒绝。
+- ASR 模型钉死官方 SHA256（`f081b2d5…`，与 HuggingFace `lfs.oid` 一致）；
+  镜像不给哈希即拒绝安装。
+- 更新 zip 解压前检查路径穿越；下载源限制在 GitHub 域内。
+
+## 明确已知、暂不修复的行为
+
+这些是设计取舍，不是漏洞，报过来也会被关掉——但如果你觉得取舍错了，欢迎开
+普通 issue 讨论：
+
+- **`history.jsonl` 是明文且无上限**：原文与译文逐句落盘，方便 `grep` 与导入表格。
+  介意就删文件、设只读，或把数据目录指到加密盘（`LCSAY_HOME`）。
+- **OSC 不校验来源**：UDP 9000 是本机端口，任何本机进程都能伪造 chatbox 输入。
+  VRChat 侧就是这么设计的，程序无法在其中加认证。
+- **自动粘贴会向前台窗口发 Ctrl+V**：焦点在游戏里可能被吞键，默认关闭。
+- **换机器/换账户后密钥解不开**：DPAPI 的正常行为，重填一次即可。
+
+## 依赖与构建
+
+- 运行时依赖见 `requirements.txt`，第三方组件与许可见 `THIRD_PARTY_NOTICES.md`。
+- CI 构建在 GitHub Actions 上完成，工作流默认 `contents: read`，
+  只有发布 job 在打标签时提权到 `write`。
+- 发布产物附带 `SHA256SUMS.txt`；安装前可自行比对。
