@@ -313,9 +313,6 @@ class LCSAYApp:
         self._build_output(self.tab_output)
         self._build_about(self.tab_about)
 
-        self._i18n_wrap_labels()
-        apply_to_tree(self.root)         # 静态文案整体过一遍当前语言
-
         self.nb = self.tabs_bar          # 兼容旧引用（_apply_theme 里判空用）
         self._switch_tab(0)
 
@@ -325,6 +322,9 @@ class LCSAYApp:
         self.status_label.pack(side="left")
 
         self._build_update_toast()
+
+        self._i18n_wrap_labels()
+        apply_to_tree(self.root)         # 静态文案整体过一遍当前语言
 
     def _build_home(self, parent: ttk.Frame) -> None:
         head = ttk.Frame(parent)
@@ -502,7 +502,7 @@ class LCSAYApp:
                      ).pack(side="left")
         ttk.Label(lang_row, text="→").pack(side="left", padx=6)
         ttk.Combobox(lang_row, textvariable=self.target_var, state="readonly", width=12,
-                     values=[f"{code} {name}" for code, name in LANG_LABELS.items()]
+                     values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
                      ).pack(side="left")
 
         ttk.Label(parent, text="并发 / 并条句数").grid(row=5, column=0, sticky="w", pady=3)
@@ -714,7 +714,7 @@ class LCSAYApp:
     def _refresh_devices(self) -> None:
         devices = list_devices()
         self._devices = devices
-        labels = ["系统默认"] + [f"{d['index']}: {d['name']} [{d['hostapi']}]" for d in devices]
+        labels = [tr("系统默认")] + [f"{d['index']}: {d['name']} [{d['hostapi']}]" for d in devices]
         self.device_combo["values"] = labels
         current = self.settings.mic_device
         if current is None or current < 0:
@@ -1127,7 +1127,7 @@ class LCSAYApp:
             text = status_text(self.settings.mode, state["recording_s"])
         if self._model_loading and phase in ("idle", "ready"):
             text, tone = "加载模型…", "warn"
-        self.status_pill.configure_pill(text, tone)
+        self.status_pill.configure_pill(tr(text), tone)
         self.toggle_btn.configure_text(button_label(self.settings.mode, recording))
         self.level_bar.set_level(float(state["level"]))
 

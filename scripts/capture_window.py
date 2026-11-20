@@ -82,6 +82,12 @@ def grab(hwnd: int, width: int, height: int) -> bytes:
     return buffer.raw
 
 
+def chunk(tag: bytes, data: bytes) -> bytes:
+    """PNG 分块：长度 + 类型 + 数据 + CRC。"""
+    return (struct.pack(">I", len(data)) + tag + data
+            + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
+
+
 def write_png(path: str, width: int, height: int, bgra: bytes) -> str:
     rows = bytearray()
     stride = width * 4
@@ -93,10 +99,6 @@ def write_png(path: str, width: int, height: int, bgra: bytes) -> str:
             b, g, r = line[x * 4], line[x * 4 + 1], line[x * 4 + 2]
             rgb[x * 3:x * 3 + 3] = bytes((r, g, b))
         rows += rgb
-
-    def chunk(tag: bytes, data: bytes) -> bytes:
-        return (struct.pack(">I", len(data)) + tag + data
-                + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
 
     png = (b"\x89PNG\r\n\x1a\n"
            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
@@ -138,3 +140,48 @@ def grab_screen(x: int, y: int, width: int, height: int) -> bytes:
 def capture_screen(hwnd_info: tuple[int, int, int], out: str) -> str:
     x, y, (w, h) = hwnd_info
     return write_png(out, w, h, grab_screen(x, y, w, h))
+
+
+def _round_alpha(x: int, y: int, width: int, height: int, radius: int) -> int:
+    """圆角遮罩：离最近圆心超过半径就透明，边缘 1 px 做一点羽化。"""
+    r = radius
+    cx = min(max(x, r), width - 1 - r)
+    cy = min(max(y, r), height - 1 - r)
+    dx, dy = x - cx, y - cy
+    dist = (dx * dx + dy * dy) ** 0.5
+    if dist <= r - 0.5:
+        return 255
+    if dist >= r + 0.5:
+        return 0
+    return int(round(255 * (r + 0.5 - dist)))
+
+
+def write_png_rgba(path: str, width: int, height: int, bgra: bytes,
+                   radius: int = 0) -> str:
+    """带 alpha 的 PNG；radius>0 时四角裁成圆角（透明）。
+
+    悬浮条截图用：屏幕上它是圆的，GDI 抓下来却是方图 —— 这里按几何补上 alpha，
+    README 里的图放到任何底色上都是圆角。
+    """
+    rows = bytearray()
+    for y in range(height):
+        rows.append(0)                      # 每行的 filter type
+        base = y * width * 4
+        for x in range(width):
+            i = base + x * 4
+            b, g, r = bgra[i], bgra[i + 1], bgra[i + 2]
+            a = _round_alpha(x, y, width, height, radius) if radius > 0 else 255
+            rows += bytes((r, g, b, a))
+    png = (b"\x89PNG\r\n\x1a\n"
+           + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+           + chunk(b"IDAT", zlib.compress(bytes(rows), 6))
+           + chunk(b"IEND", b""))
+    with open(path, "wb") as fh:
+        fh.write(png)
+    return path
+
+
+def capture_screen_rounded(info: tuple[int, int, int], out: str, radius: int) -> str:
+    """抓一块屏幕区域并按 radius 切圆角（带 alpha）。"""
+    x, y, (w, h) = info
+    return write_png_rgba(out, w, h, grab_screen(x, y, w, h), radius)

@@ -762,7 +762,14 @@ def _translate_widget(widget) -> int:
     except Exception:
         text = None
     if isinstance(text, str) and text:
-        new = tr(text)
+        # 有些标签靠前置空格做对齐（"  前文句数"），查表要用去空白的 msgid
+        stripped = text.strip()
+        new = tr(stripped)
+        if new != stripped:
+            pad = text[: len(text) - len(text.lstrip())]
+            new = pad + new
+        else:
+            new = text
         if new != text:
             try:
                 widget.configure(text=new)
@@ -943,5 +950,73 @@ EXTRA3: dict[str, dict[str, str]] = {
 }
 
 for _msgid, _per_lang in EXTRA3.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+
+EXTRA4: dict[str, dict[str, str]] = {
+    "系统默认": {"en": "System default", "ja": "システム既定", "de": "Systemstandard",
+                 "ko": "시스템 기본", "es": "Predeterminado del sistema", "ru": "По умолчанию"},
+    "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。": {
+        "en": "Captions re-decode a rolling window; the final translation uses one-shot decode. "
+              "On cpu captions lag (the loop relaxes to 900 ms); only vulkan keeps up.",
+        "ja": "字幕はローリング再デコード、最終訳は区間まるごと認識で別経路。"
+              "cpu では遅れる（900 ms 間隔に自動で緩む）。vulkan なら追従します。",
+        "de": "Untertitel kommen aus rollierendem Neu-Dekodieren, die Übersetzung aus einem "
+              "Durchlauf über das ganze Segment. Auf cpu hinken sie nach (Intervall lockert auf 900 ms).",
+        "ko": "자막은 롤링 재디코딩, 최종 번역은 구간 전체 인식으로 경로가 다릅니다. "
+              "cpu에서는 자막이 늦어집니다(900 ms로 자동 완화). vulkan만 따라갑니다.",
+        "es": "Los subtítulos se redecodifican en ventana; la traducción usa una decodificación "
+              "del segmento completo. En cpu los subtítulos se atrasan (900 ms por vuelta).",
+        "ru": "Субтитры — повторное декодирование окна, перевод — один проход по всему сегменту. "
+              "На cpu субтитры отстают (интервал ослабляется до 900 мс)."},
+    "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。": {
+        "en": "Always-listening: captions are display-only; translation still runs on the whole "
+              "VAD segment, so one sentence is not translated twice. The trailing half-sentence is flushed on stop.",
+        "ja": "常時監視：字幕は表示のみ。訳文は VAD の区間全体で認識するので同じ文を二度訳しません。"
+              "停止時に最後の半文も補完します。",
+        "de": "Dauerhören: Untertitel sind reine Anzeige; übersetzt wird das ganze VAD-Segment, "
+              "damit kein Satz doppelt läuft. Der letzte halbe Satz wird beim Stoppen nachgeholt.",
+        "ko": "연속 청취: 자막은 표시 전용. 번역은 VAD 구간 전체를 인식하므로 같은 문장을 두 번 번역하지 않습니다. "
+              "중지 시 마지막 반 문장도 처리합니다.",
+        "es": "Escucha continua: los subtítulos solo se muestran; la traducción usa el segmento "
+              "completo del VAD, así una frase no se traduce dos veces. Al parar se completa la última.",
+        "ru": "Постоянное прослушивание: субтитры только показываются, перевод идёт по всему "
+              "сегменту VAD — одна фраза не переводится дважды. Последняя половина дорабатывается при остановке."},
+    "Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 base_url/model 即可。": {
+        "en": "Index-Translate is a free public endpoint and ignores the key; for your own gateway "
+              "just change base_url/model.",
+        "ja": "Index-Translate は無料の公開エンドポイントでキーを見ません。自前のゲートウェイなら "
+              "base_url/model を変えるだけです。",
+        "de": "Index-Translate ist ein kostenloser öffentlicher Endpunkt und prüft keinen Key; "
+              "für ein eigenes Gateway nur base_url/model ändern.",
+        "ko": "Index-Translate는 무료 공개 엔드포인트로 키를 검사하지 않습니다. 자체 게이트웨이는 "
+              "base_url/model만 바꾸면 됩니다.",
+        "es": "Index-Translate es un extremo público y gratuito que no valida la clave; para tu "
+              "propio gateway basta cambiar base_url/model.",
+        "ru": "Index-Translate — бесплатный публичный эндпоинт, ключ не проверяет; для своего "
+              "шлюза достаточно поменять base_url/model."},
+    "VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。": {
+        "en": "Enable OSC in VRChat: Action Menu → Options → OSC → Enabled. A bubble caps at 144 chars.",
+        "ja": "VRChat 側で OSC を有効に：Action Menu → Options → OSC → Enabled。1件144文字まで。",
+        "de": "OSC in VRChat aktivieren: Action Menu → Options → OSC → Enabled. Max. 144 Zeichen pro Bubble.",
+        "ko": "VRChat에서 OSC를 켜세요: Action Menu → Options → OSC → Enabled. 한 줄 144자 제한.",
+        "es": "Activa OSC en VRChat: Action Menu → Options → OSC → Enabled. Máx. 144 caracteres.",
+        "ru": "Включите OSC в VRChat: Action Menu → Options → OSC → Enabled. Не более 144 символов."},
+    "自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，默认关闭。": {
+        "en": "Auto-paste sends Ctrl+V to the focused window — if the game has focus it may swallow "
+              "the key. Off by default.",
+        "ja": "自動貼り付けは前面ウィンドウに Ctrl+V を送ります。ゲームにフォーカスがあるとキーを"
+              "飲まれるので既定はオフです。",
+        "de": "Auto-Einfügen sendet Ctrl+V an das aktive Fenster — bei Spielfokus kann die Taste "
+              "verschluckt werden. Standard: aus.",
+        "ko": "자동 붙여넣기는 포그라운드 창에 Ctrl+V를 보냅니다. 게임에 포커스가 있으면 키를 삼킬 수 있어 기본은 꺼짐입니다.",
+        "es": "El pegado automático envía Ctrl+V a la ventana activa; con el juego en foco puede "
+              "tragarse la tecla. Desactivado por defecto.",
+        "ru": "Автовставка шлёт Ctrl+V в активное окно; при фокусе в игре клавиша может «съесться». "
+              "По умолчанию выключено."},
+}
+
+for _msgid, _per_lang in EXTRA4.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
