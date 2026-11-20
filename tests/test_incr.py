@@ -45,7 +45,8 @@ def test_failed_sentence_is_skipped(incr_settings):
     assert all("坏句" not in s for _d, s in sent)
 
 
-def test_collision_guard_rejects_same_as_previous(incr_settings):
+def test_repeated_sentence_is_published(incr_settings):
+    """乐观输出：和上文一模一样也照发（用户会说重复的话，旧撞车守卫会吞掉第二句）。"""
     fake = FakeTranslator(table={"第一句": "同じ", "第二句": "同じ"})
     sent: list[tuple[str, str]] = []
     incr = _build(fake, incr_settings, sent=sent)
@@ -53,9 +54,8 @@ def test_collision_guard_rejects_same_as_previous(incr_settings):
     incr.feed("第一句")
     incr.feed("第二句")
     incr.end(wait_s=5.0)
-    # 第二句撞车后回退成"不带前文"再试一次；FakeTranslator 仍然返回同一个译文，
-    # 但此时没有参照物（ctx 为空 / 已发布）→ 允许通过或被判失败，两者都不能崩。
-    assert incr.snapshot()["published"] >= 1
+    assert incr.snapshot()["published"] == 2
+    assert [s for _d, s in sent] == ["第一句", "第二句"]
 
 
 def test_send_receives_chatbox_text(incr_settings):

@@ -15,18 +15,19 @@
 （3.94 s > 3.5 s 句间隔 → 滞后 27.9 s），2 路并发回到 4.0 s，所以默认 2 路。
 翻译与发布是两条线程：发布要按 chatbox 的停留节流慢慢来，不能把翻译线程堵住。
 
-守卫（散文形式没有结构可依，全靠这几道）：
-  * 回声：命中"上一句/上文"之类元话语，或长度超过目标句 3 倍 → 判掉（translator 内）
-  * 跑偏：目标语是 ja/zh 却没有任何中日文字符 → 判掉（translator 内）
-  * 撞车：结果与上一句译文相似度 ≥0.55 → 判掉（本模块，需要上一句译文当参照物）
-判掉后先退回「不带前文」再试一次，仍失败这句就不发（宁可漏一句）。
+输出策略：**乐观输出**（1.0.4 起）。
+  旧版有三道守卫——回声（长度超源句 3 倍 / 命中元话语）、跑偏（目标语没有对应
+  字符集）、撞车（与上一句译文相似度 ≥0.55）——判掉就不发。实测最伤人的是第一条：
+  中→西里 27 个汉字译出来 103 字符，超过 len*3+20=101 就被整句吞掉，屏幕上只剩
+  ASR 原文，看起来像"没翻译"。现在这三条降级为诊断标签（`last_window_reason`），
+  只写 WARN 日志，译文照样发出去：发一条带瑕疵的译文，好过整句消失。
+  真正会丢的只剩三种真故障：空译文、请求异常、翻译器缺席。
 
 顺序只由发布线程保证：chatbox 只显示最新一条，乱序发等于说错话。
 """
 
 from __future__ import annotations
 
-import difflib
 import logging
 import queue
 import threading
@@ -48,8 +49,6 @@ class _Item:
 
 class IncrementalTranslator:
     """生命周期：begin → feed* → end。发布出去的内容不再改写（chatbox 撤不回）。"""
-
-    COLLISION_RATIO = 0.55
 
     def __init__(self, translator_factory, config_provider, on_published=None, send=None) -> None:
         self._translator_factory = translator_factory
@@ -73,7 +72,6 @@ class IncrementalTranslator:
         self._next_pub = 0
         self._results: dict[int, tuple[str, str] | None] = {}
         self._ctx: list[str] = []
-        self._dst_by_src: dict[str, str] = {}
         self._inflight = 0
         # 屏幕上「当前这一条」的句子（**故意不随 begin() 清空**）：
         # 短句多的时候不换条，而是把下一句接在同一条后面再发一遍，
@@ -101,10 +99,9 @@ class IncrementalTranslator:
             self._seq = self._next_pub = 0
             self._results = {}
             self._ctx = []
-            self._dst_by_src = {}
             self._inflight = 0
             self.stats = {"sentences": 0, "published": 0, "failed": 0, "retries": 0,
-                          "req_ms": [], "started_at": time.time()}
+                          "guard_passed": 0, "req_ms": [], "started_at": time.time()}
             self.active = True
             for i in range(concurrency):
                 t = threading.Thread(target=self._worker, name=f"incr-tr-{i}", daemon=True)
@@ -225,36 +222,40 @@ class IncrementalTranslator:
             log.info("翻译器没有 translate_window，跳过这一句")
             return None
 
-        ctx_dst = self._ctx_dst(item.ctx) if item.ctx else ""
-        plans: list[tuple[list[str], str]] = [(list(item.ctx), ctx_dst)]
+        # 带前文试一次；没拿到结果就退回「这一句」直译再试一次。
+        # （撞车校验已随乐观输出移除：用户会说重复的话，那不该算失败。）
+        plans: list[list[str]] = [list(item.ctx)]
         if item.ctx:
-            plans.append(([], ""))          # 带前文那次被判掉 → 只剩「这一句」直译
+            plans.append([])
 
-        for index, (plan_ctx, ref) in enumerate(plans):
+        for index, plan_ctx in enumerate(plans):
             try:
                 translator.last_window_reason = ""
             except Exception:
                 pass
             got = translate_window(plan_ctx, item.src)
             if got is None:
-                reason = str(getattr(translator, "last_window_reason", "") or "bad")
+                # 只有"真的没拿到东西"才走到这里：空译文 / 请求异常 / 翻译器缺席。
+                # 守卫已经没权力丢句子了（见模块头「乐观输出」）。
+                reason = str(getattr(translator, "last_window_reason", "") or "empty")
                 with self._lock:
-                    key = "window_echo" if reason == "echo" else "window_rejected"
-                    self.stats[key] = int(self.stats.get(key, 0)) + 1
-                self._note_retry(f"散文路被判掉（{reason}）")
+                    self.stats["window_rejected"] = int(
+                        self.stats.get("window_rejected", 0)) + 1
+                self._note_retry(f"没拿到译文（{reason}）")
+                log.warning("逐句同传 第 %d 次尝试无结果（%s）：src=%r",
+                            index + 1, reason, item.src[:40])
                 continue
-            if ref:
-                ratio = difflib.SequenceMatcher(None, got[1], ref).ratio()
-                if ratio >= self.COLLISION_RATIO:
-                    with self._lock:
-                        self.stats["window_rejected"] = int(
-                            self.stats.get("window_rejected", 0)) + 1
-                    self._note_retry(f"翻成了上文的译文（相似度 {ratio:.2f}）")
-                    continue
+            # 诊断标签只进日志：照发。
+            note = str(getattr(translator, "last_window_reason", "") or "")
+            if note:
+                with self._lock:
+                    self.stats["guard_passed"] = int(self.stats.get("guard_passed", 0)) + 1
+                log.warning("逐句同传 照发（诊断 %s）：src=%r(%d 字符) dst=%r(%d 字符)",
+                            note, item.src[:40], len(item.src),
+                            got[1][:60], len(got[1]))
             ms = (time.time() - t0) * 1000
             # translate_window 返回 (原文, 译文)，本模块内部统一 (译文, 原文)
             dst, src = got[1], got[0]
-            self._track(src, dst)
             with self._lock:
                 self.stats.setdefault("req_ms", []).append(round(ms))
                 self.stats["window_1out"] = int(self.stats.get("window_1out", 0)) + 1
@@ -265,18 +266,6 @@ class IncrementalTranslator:
             metrics["translate_ms"] = round(ms)
             return (dst, src, metrics)
         return None
-
-    def _ctx_dst(self, ctx: list[str]) -> str:
-        """上文最后一句的译文（可能还没发布，但一定已经译过）。"""
-        if not ctx:
-            return ""
-        with self._lock:
-            return (self._dst_by_src.get((ctx[-1] or "").strip()) or "").strip()
-
-    def _track(self, src: str, dst: str) -> None:
-        with self._lock:
-            if src and dst:
-                self._dst_by_src[src.strip()] = dst.strip()
 
     def _note_retry(self, why: str) -> None:
         with self._lock:
@@ -332,7 +321,9 @@ class IncrementalTranslator:
                         self.on_published(dst, src, metrics)
                     except Exception:
                         pass
-            log.info("逐句同传 已发 %s", " / ".join(item[0] for item in batch))
+            log.info("逐句同传 已发 %d 句 [%d 字符]：%s",
+                     len(batch), sum(len(item[0]) for item in batch),
+                     " / ".join(item[0] for item in batch))
 
     def _emit_pairs(self, pairs: list[tuple[str, str, dict]]) -> int:
         """把若干句一起装箱发出去；上一条太短就把它们接在同一条后面。
@@ -357,6 +348,9 @@ class IncrementalTranslator:
         display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
                                      separator=sep, max_pairs=max_n)
         messages = build_messages(display, limit=limit, show_source=show_source, separator=sep)
+        if len(messages) > 1:
+            log.info("逐句同传 翻页：%d 页（%s 字符）",
+                     len(messages), " / ".join(str(len(m.text)) for m in messages))
         if self.send is None:
             for msg in messages:
                 log.info("不发送（已关闭 OSC）[%d 字符] %s", len(msg.text), msg.text)
@@ -423,8 +417,8 @@ class IncrementalTranslator:
                 "sentences": int(self.stats.get("sentences", 0)),
                 "inflight": int(self._inflight),
                 "retries": int(self.stats.get("retries", 0)),
-                "window_echo": int(self.stats.get("window_echo", 0)),
                 "window_rejected": int(self.stats.get("window_rejected", 0)),
+                "guard_passed": int(self.stats.get("guard_passed", 0)),
                 "retried_standalone": int(self.stats.get("retried_standalone", 0)),
                 "avg_ms": round(sum(ms) / len(ms)) if ms else 0,
                 "bubble_chars": len(self._bubble_text),

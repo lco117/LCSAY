@@ -50,8 +50,9 @@ def test_json_blob_sentinel():
     assert _looks_like_json_blob("こんにちは") is False
 
 
-def _bare_translator(monkeypatch, reply: str, bili: bool = True) -> LLMTranslator:
-    cfg = TranslatorConfig(bili_mode=bili, target_lang="ja", api_key="x")
+def _bare_translator(monkeypatch, reply: str, bili: bool = True,
+                     target: str = "ja") -> LLMTranslator:
+    cfg = TranslatorConfig(bili_mode=bili, target_lang=target, api_key="x")
     tr = LLMTranslator(cfg)
     monkeypatch.setattr(tr, "_raw_chat", lambda system, payload, raw_user=False: reply)
 
@@ -69,16 +70,42 @@ def test_translate_window_accepts_clean_reply(monkeypatch):
     assert tr.last_window_reason == ""
 
 
-def test_translate_window_rejects_echo(monkeypatch):
-    tr = _bare_translator(monkeypatch, "上一句是“昨日は雨だった”，所以")
-    assert tr.translate_window(["昨日は雨だった"], "今天天气不错") is None
-    assert tr.last_window_reason == "echo"
+def test_translate_window_keeps_echo_but_flags(monkeypatch):
+    """乐观输出：提示词回显只打标签，译文照样返回（不再整句丢弃）。"""
+    reply = "上一句是“昨日は雨だった”，所以"
+    tr = _bare_translator(monkeypatch, reply)
+    assert tr.translate_window(["昨日は雨だった"], "今天天气不错") == ("今天天气不错", reply)
+    assert tr.last_window_reason == "leak"
 
 
-def test_translate_window_rejects_wrong_script(monkeypatch):
-    tr = _bare_translator(monkeypatch, "The weather is nice today")
+def test_translate_window_keeps_wrong_script_but_flags(monkeypatch):
+    """跑到别的语言也照发，只记 wrong_script。"""
+    reply = "The weather is nice today"
+    tr = _bare_translator(monkeypatch, reply)
+    assert tr.translate_window([], "今天天气不错") == ("今天天气不错", reply)
+    assert tr.last_window_reason == "wrong_script"
+
+
+def test_translate_window_long_translation_is_published(monkeypatch):
+    """长句回归：中→西里正常译文会到源句 4 倍长度，旧版判回声整句吞掉。
+
+    「这句话的意思是：如果我落下一滴眼泪，能否换来一点同情？」27 字 → 103 字符，
+    旧阈值 max(40, 27*3+20)=101 差 2 个字符，直接丢。这条钉死它必须发出来。
+    """
+    src = "这句话的意思是：如果我落下一滴眼泪，能否换来一点同情？"
+    reply = ("El significado de esta frase es: si derramo una lágrima, "
+             "¿podría obtener a cambio un poco de compasión?")
+    tr = _bare_translator(monkeypatch, reply, target="es")
+    got = tr.translate_window([], src)
+    assert got == (src, reply)
+    assert tr.last_window_reason == ""     # 5.5 倍膨胀率下它不算异常
+    assert len(reply) > max(40, len(src) * 3 + 20)   # 确实超过了旧阈值
+
+
+def test_translate_window_empty_reply_still_fails(monkeypatch):
+    tr = _bare_translator(monkeypatch, "   ")
     assert tr.translate_window([], "今天天气不错") is None
-    assert tr.last_window_reason == "bad"
+    assert tr.last_window_reason == "empty"
 
 
 def test_translate_batch_bili_mode_rewrites_source(monkeypatch):

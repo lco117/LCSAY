@@ -352,19 +352,67 @@ class LLMTranslator:
         """译文是不是跑到别的语言去了（实测有回合把上文翻成英语交回来）。"""
         tgt = (self.cfg.target_lang or "").lower()
         if tgt.startswith("zh") or tgt.startswith("ja"):
-            return any("\u4e00" <= ch <= "\u9fff" or "\u3040" <= ch <= "\u30ff" for ch in dst)
+            return any("一" <= ch <= "鿿" or "぀" <= ch <= "ヿ" for ch in dst)
         if tgt.startswith("ko"):
-            return any("\uac00" <= ch <= "\ud7a3" for ch in dst)
+            return any("가" <= ch <= "힣" for ch in dst)
         return True
 
-    # 回声/元话语：模型把上一句接着说完、或者开始讨论任务本身
+    # 回声/元话语：模型把上一句接着说完、或者开始讨论任务本身。
+    # 提示词把「上一句是"X"」直接喂进去，Index-Translate 带前文时会把请求体一起
+    # 回显 —— 这两种形态现在**只记日志**，不再拦（乐观输出）。
     _ECHO_RE = re.compile(r"上一句|上文|previous sentence|the sentence above|上面那句", re.I)
+    _LEAK_RE = re.compile(r"你的任务是翻译|上一句是")
+
+    # 源=中文时目标语的字符膨胀倍数。汉字信息密度高，一个汉字常对到 3.5~4.2 个
+    # 拉丁字符（实测「这句话的意思是：如果我落下一滴眼泪，能否换来一点同情？」
+    # 27 字 → 103 字符，4.1 倍）。旧阈值 len*3+20 在长句上退化到 3.0 倍，正常译文
+    # 被判"回声"整句丢掉 —— 长句翻不出来的真凶就是它。现在这个数只用来打标签，
+    # **不影响是否发布**。
+    _EXPANSION_LATIN = 5.5
+    _EXPANSION_CJK = 3.0
+
+    def _expansion_limit(self, sentence: str) -> int:
+        """超过这个长度只打 'long' 标签，不拦截。"""
+        tgt = (self.cfg.target_lang or "").lower().split("-")[0]
+        ratio = self._EXPANSION_CJK if tgt in ("zh", "ja", "ko") else self._EXPANSION_LATIN
+        return max(80, int(len(sentence) * ratio) + 20)
+
+    def _suspect(self, dst: str, sentence: str) -> str:
+        """诊断标签：'' 干净；其余**只进日志**，不影响发布。
+
+        这是「乐观输出」的落点。上游端点有回显/跑偏的老毛病，但拿阈值去猜的代价
+        是一句正常译文被整句吞掉（屏幕上什么都不剩），比偶尔发一条带瑕疵的译文
+        糟糕得多。所以只诊断、不拦截。
+        """
+        if self._LEAK_RE.search(dst) or self._ECHO_RE.search(dst):
+            return "leak"
+        if looks_untranslated(sentence, dst, self.cfg.target_lang, self.cfg.source_lang):
+            return "untranslated"
+        if self.cfg.bili_mode and self._looks_like_collection(dst):
+            return "json_blob"
+        if not self._target_script_ok(dst):
+            return "wrong_script"
+        if len(dst) > self._expansion_limit(sentence):
+            return "long"
+        return ""
+
+    @staticmethod
+    def _looks_like_collection(dst: str) -> bool:
+        """两端都闭合才像「整批译文/请求体」回传。
+
+        只带一侧引号的是模型随手给整句加了引号（实测很常见），不能算回显，
+        否则诊断日志全是假警报。
+        """
+        t = (dst or "").strip()
+        if len(t) < 2:
+            return False
+        if (t[0] in "[{" and t[-1] in "]}") or (t[0] == '"' and t[-1] == '"'):
+            return True
+        return '","' in t
 
     def _looks_like_echo(self, dst: str, sentence: str) -> bool:
-        if self._ECHO_RE.search(dst):
-            return True
-        limit = max(40, len(sentence) * 3 + 20)
-        return len(dst) > limit
+        """兼容旧调用点：只回答「形态上像不像回显」，不参与是否发布。"""
+        return self._suspect(dst, sentence) in ("leak", "long")
 
     @staticmethod
     def _clean_text_out(text: str) -> str:
@@ -393,8 +441,8 @@ class LLMTranslator:
     def translate_window(self, ctx: list[str], sentence: str) -> tuple[str, str] | None:
         """散文形式：给「上一句」当语境，只要求翻译这一句（ctx 为空就只翻这一句）。
 
-        返回 (原文, 译文)；判空/回声/跑偏都返回 None（原因在 `last_window_reason`）。
-        撞车校验要上一句的译文当参照物，由调用方做（这里拿不到译文）。
+        返回 (原文, 译文)；只有空译文才返回 None（原因在 `last_window_reason`）。
+        回声/跑偏/超长都只写进 `last_window_reason` 当诊断标签，不拦。
         """
         sentence = (sentence or "").strip()
         if not sentence:
@@ -411,14 +459,11 @@ class LLMTranslator:
             return None
         dst = self._clean_text_out(content)
         if not dst:
+            self.last_window_reason = "empty"
             return None
-        if self._looks_like_echo(dst, sentence):
-            self.last_window_reason = "echo"
-            return None
-        if self._pair_is_bad(sentence, dst) or not self._target_script_ok(dst):
-            self.last_window_reason = "bad"
-            return None
-        self.last_window_reason = ""
+        # 乐观输出：拿到非空译文就返回。诊断标签写进 last_window_reason 给上层记日志，
+        # 但**不**因此丢弃 —— 只有空译文与请求异常才算失败。
+        self.last_window_reason = self._suspect(dst, sentence)
         return (sentence, dst)
 
     def translate_batch(self, sentences: list[str]) -> list[tuple[str, str]]:
