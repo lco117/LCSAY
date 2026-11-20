@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lcsay"
-version = "1.0.1"
+version = "1.0.2"
 description = "实时语音翻译核心：Qwen3-ASR + Index-Translate，输出到 VRChat chatbox / 悬浮字幕 / 剪贴板"
 readme = "README.md"
 requires-python = ">=3.10"
