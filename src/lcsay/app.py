@@ -140,6 +140,14 @@ class LCSAYApp:
     def _switch_tab(self, index: int) -> None:
         frames = getattr(self, "_tab_frames", [])
         if 0 <= index < len(frames):
+            # 六个页签以前是全叠在一起（tkraise 切），每次改窗口尺寸都要把六页
+            # 全部重排一遍 —— 最大化时那 300~400 ms 有一大半花在这。
+            # 现在只让当前页参与布局，其余 grid_remove。
+            for position, frame in enumerate(frames):
+                if position == index:
+                    frame.grid()
+                else:
+                    frame.grid_remove()
             frames[index].tkraise()
         bar = getattr(self, "tabs_bar", None)
         # select() 会回调 _on_change（也就是本函数），索引不同才通知，否则无限递归
@@ -334,6 +342,7 @@ class LCSAYApp:
                             self.tab_translate, self.tab_output, self.tab_about]
         for frame in self._tab_frames:
             frame.grid(row=0, column=0, sticky="nsew")
+            frame.grid_remove()          # 先全隐藏：只让当前页参与布局
 
         self._build_home(self.tab_home)
         self._build_stats(self.tab_stats)
@@ -677,7 +686,7 @@ class LCSAYApp:
         self.stats_days = tk.Canvas(left, height=180, highlightthickness=0, bd=0,
                                     bg=self.palette.surface)
         self.stats_days.pack(fill="both", expand=True, pady=(6, 0))
-        self.stats_days.bind("<Configure>", lambda _e: self._refresh_stats())
+        self.stats_days.bind("<Configure>", lambda _e: self._refresh_stats_soon())
 
         right = ttk.Frame(charts, width=330)
         right.pack(side="left", fill="y", padx=(18, 0))
@@ -698,7 +707,18 @@ class LCSAYApp:
 
         parent.bind("<Configure>", _sync_wrap, add="+")
 
+    def _refresh_stats_soon(self, delay_ms: int = 140) -> None:
+        """尺寸变化时不要立刻重画图表：等稳定下来再刷一次。"""
+        job = getattr(self, "_stats_after", None)
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:                   # noqa: BLE001
+                pass
+        self._stats_after = self.root.after(delay_ms, self._refresh_stats)
+
     def _refresh_stats(self) -> None:
+        self._stats_after = None
         if not hasattr(self, "_stat_cards") or getattr(self, "_stats_busy", False):
             return
         self._stats_busy = True

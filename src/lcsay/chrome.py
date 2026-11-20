@@ -32,8 +32,23 @@ _GWL_EXSTYLE = -20
 _WS_EX_APPWINDOW = 0x00040000
 _WS_EX_TOOLWINDOW = 0x00000080
 _SW_MINIMIZE = 6
-_SW_MAXIMIZE = 3
 _SW_RESTORE = 9
+_SPI_GETWORKAREA = 0x0030
+
+
+def work_area(root) -> tuple[int, int, int, int]:
+    """屏幕可用区域（去掉任务栏）。最大化按这个走，别铺满整块屏幕。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        rect = wintypes.RECT()
+        if ctypes.windll.user32.SystemParametersInfoW(_SPI_GETWORKAREA, 0,
+                                                      ctypes.byref(rect), 0):
+            return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
+    except Exception as exc:                    # noqa: BLE001
+        log.info("取工作区失败，退回屏幕尺寸：%s", exc)
+    return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
 
 
 def _hwnd(root: tk.Misc) -> int:
@@ -67,7 +82,12 @@ class WindowChrome:
         self._drag = None
         self._resize = None
         self._maximized = False
-        self._restore_geo = "1120x820"
+        self._restore_geo = "1120x880"
+        self._last_size = (0, 0)
+        self._pending_grips = False
+        self._grip_after = None
+        self._pending_geo = ""
+        self._geo_scheduled = False
 
         self.height = _TITLE_HEIGHT
         self.bar = tk.Frame(root, bg=palette.bg, height=self.height)
@@ -164,6 +184,23 @@ class WindowChrome:
         except Exception as exc:                # noqa: BLE001
             log.info("设置扩展窗口样式失败：%s", exc)
 
+    def _apply_geometry(self, geometry: str) -> None:
+        """把几何变更合并到 idle：拖动/缩放时一帧只真正 set 一次。"""
+        self._pending_geo = geometry
+        if self._geo_scheduled:
+            return
+        self._geo_scheduled = True
+        self.root.after_idle(self._flush_geometry)
+
+    def _flush_geometry(self) -> None:
+        self._geo_scheduled = False
+        geometry, self._pending_geo = self._pending_geo, ""
+        if geometry:
+            try:
+                self.root.geometry(geometry)
+            except tk.TclError:
+                pass
+
     def _drag_start(self, event) -> None:
         if self._maximized:
             return
@@ -174,20 +211,49 @@ class WindowChrome:
         if not self._drag:
             return
         dx, dy = self._drag
-        self.root.geometry(f"+{event.x_root - dx}+{event.y_root - dy}")
+        self._apply_geometry(f"+{event.x_root - dx}+{event.y_root - dy}")
 
     def minimize(self) -> None:
-        _show_window(_hwnd(self.root), _SW_MINIMIZE)
+        """最小化到任务栏。
+
+        overrideredirect 的窗口直接 ShowWindow(SW_MINIMIZE) 会变成 iconic + 不可见，
+        但任务栏里点不回来 —— 用户看到的就是"点最小化程序没了"。标准做法是临时关掉
+        overrideredirect 再 iconify，恢复（<Map>）时重新打开。
+        """
+        root = self.root
+        try:
+            root.overrideredirect(False)
+            root.iconify()
+            root.bind("<Map>", self._on_restore_from_icon, add="+")
+        except Exception as exc:                # noqa: BLE001
+            log.info("最小化失败：%s", exc)
+
+    def _on_restore_from_icon(self, _event=None) -> None:
+        root = self.root
+        if root.state() != "normal":
+            return
+        try:
+            root.unbind("<Map>")
+        except Exception:                       # noqa: BLE001
+            pass
+        self._apply_borderless()                # 重新置 overrideredirect + WS_EX_APPWINDOW
+        self.place_grips(force=True)
 
     def toggle_maximize(self) -> None:
+        """自己算工作区设几何。
+
+        不用 Win32 的 SW_MAXIMIZE：它对 overrideredirect 的窗口会把窗口铺成
+        `zoomed` 并盖住任务栏，而且会引发几十次 Configure 重排（界面会明显闪一下）。
+        这里只改一次 wm geometry，重排只有一轮。
+        """
         if self._maximized:
             self.root.geometry(self._restore_geo)
-            _show_window(_hwnd(self.root), _SW_RESTORE)
             self._maximized = False
             self.btn_max.configure(text="□")
             return
         self._restore_geo = self.root.geometry()
-        _show_window(_hwnd(self.root), _SW_MAXIMIZE)
+        x, y, width, height = work_area(self.root)
+        self._apply_geometry(f"{width}x{height}+{x}+{y}")
         self._maximized = True
         self.btn_max.configure(text="❐")
 
@@ -199,7 +265,11 @@ class WindowChrome:
 
     # ---------- 边缘缩放 ----------
     def _build_resize_grips(self) -> None:
-        """八条热区：四条边 + 四个角，拖动时改几何尺寸。"""
+        """八条热区：四条边 + 四个角，拖动时改几何尺寸。
+
+        注意 lift() 只在建完后做一次：如果每次 <Configure> 都 lift，会让整窗反复
+        重排/重绘 —— 最大化时看到的就是"屏幕闪一下、字体像重新排过"。
+        """
         root = self.root
         self._grips = []
         cursors = {
@@ -215,24 +285,46 @@ class WindowChrome:
             grip.bind("<ButtonRelease-1>", lambda _e: setattr(self, "_resize", None))
             self._grips.append((name, grip))
 
-        def place_grips(_event=None) -> None:
-            width, height = root.winfo_width(), root.winfo_height()
-            edge = _RESIZE_EDGE
-            spots = {
-                "n": (edge, 0, width - 2 * edge, edge),
-                "s": (edge, height - edge, width - 2 * edge, edge),
-                "w": (0, edge, edge, height - 2 * edge),
-                "e": (width - edge, edge, edge, height - 2 * edge),
-                "nw": (0, 0, edge, edge), "ne": (width - edge, 0, edge, edge),                "sw": (0, height - edge, edge, edge),
-                "se": (width - edge, height - edge, edge, edge),
-            }
-            for name, grip in self._grips:
-                x, y, w, h = spots[name]
-                grip.place(x=x, y=y, width=w, height=h)
-                grip.lift()
+        root.bind("<Configure>", self._schedule_grips, add="+")
+        root.after(50, lambda: self.place_grips(force=True))
 
-        root.bind("<Configure>", place_grips, add="+")
-        root.after(50, place_grips)
+    def _schedule_grips(self, _event=None) -> None:
+        """尺寸变化后延迟 60 ms 再摆一次手柄。
+
+        拖拽/最大化时 Tk 会连着报好几次尺寸，每报一次都摆 8 个手柄 + 触发重绘，
+        界面就会一顿一顿的。这里改成"最后一次变动之后才摆"，只摆一次。
+        """
+        if self._grip_after is not None:
+            try:
+                self.root.after_cancel(self._grip_after)
+            except Exception:                   # noqa: BLE001
+                pass
+        self._grip_after = self.root.after(60, self.place_grips)
+
+    def place_grips(self, force: bool = False) -> None:
+        self._pending_grips = False
+        self._grip_after = None
+        width, height = self.root.winfo_width(), self.root.winfo_height()
+        if width <= 1 or height <= 1:
+            return
+        if not force and (width, height) == self._last_size:
+            return
+        self._last_size = (width, height)
+        edge = _RESIZE_EDGE
+        spots = {
+            "n": (edge, 0, width - 2 * edge, edge),
+            "s": (edge, height - edge, width - 2 * edge, edge),
+            "w": (0, edge, edge, height - 2 * edge),
+            "e": (width - edge, edge, edge, height - 2 * edge),
+            "nw": (0, 0, edge, edge), "ne": (width - edge, 0, edge, edge),
+            "sw": (0, height - edge, edge, edge),
+            "se": (width - edge, height - edge, edge, edge),
+        }
+        for name, grip in self._grips:
+            x, y, w, h = spots[name]
+            grip.place(x=x, y=y, width=max(1, w), height=max(1, h))
+            if force:
+                grip.lift()
 
     def _resize_start(self, event, name: str) -> None:
         self._resize = (name, event.x_root, event.y_root,
