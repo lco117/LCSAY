@@ -88,21 +88,33 @@ def chunk(tag: bytes, data: bytes) -> bytes:
             + struct.pack(">I", zlib.crc32(tag + data) & 0xFFFFFFFF))
 
 
+def _bgra_to_rows(bgra: bytes, width: int, height: int, alpha=None) -> bytes:
+    """BGRA 缓冲 → 每行带 filter 字节的扫描线（numpy 向量化）。
+
+    纯 Python 逐像素在 2560×1440（370 万像素）上要十几秒；向量化后几十毫秒，
+    抓全屏/多显示器才不至于卡住。
+    """
+    import numpy as np
+
+    pixels = np.frombuffer(bgra, dtype=np.uint8, count=width * height * 4)
+    pixels = pixels.reshape(height, width, 4)
+    channels = [pixels[:, :, 2::-1]]                      # BGRA → RGB
+    if alpha is not None:
+        channels.append(alpha.reshape(height, width, 1))
+    packed = np.concatenate(channels, axis=2)             # (h, w, 3 或 4)
+    flat = packed.reshape(height, -1)
+    rows = np.zeros((height, flat.shape[1] + 1), dtype=np.uint8)   # 每行首字节 filter=0
+    rows[:, 1:] = flat
+    return rows.tobytes()
+
+
+
 def write_png(path: str, width: int, height: int, bgra: bytes) -> str:
-    rows = bytearray()
-    stride = width * 4
-    for y in range(height):
-        rows.append(0)                                  # filter: none
-        line = bgra[y * stride:(y + 1) * stride]
-        rgb = bytearray(width * 3)
-        for x in range(width):
-            b, g, r = line[x * 4], line[x * 4 + 1], line[x * 4 + 2]
-            rgb[x * 3:x * 3 + 3] = bytes((r, g, b))
-        rows += rgb
+    rows = _bgra_to_rows(bgra, width, height)
 
     png = (b"\x89PNG\r\n\x1a\n"
            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 2, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(bytes(rows), 6))
+           + chunk(b"IDAT", zlib.compress(rows, 6))
            + chunk(b"IEND", b""))
     with open(path, "wb") as fh:
         fh.write(png)
@@ -142,18 +154,24 @@ def capture_screen(hwnd_info: tuple[int, int, int], out: str) -> str:
     return write_png(out, w, h, grab_screen(x, y, w, h))
 
 
-def _round_alpha(x: int, y: int, width: int, height: int, radius: int) -> int:
-    """圆角遮罩：离最近圆心超过半径就透明，边缘 1 px 做一点羽化。"""
-    r = radius
-    cx = min(max(x, r), width - 1 - r)
-    cy = min(max(y, r), height - 1 - r)
-    dx, dy = x - cx, y - cy
-    dist = (dx * dx + dy * dy) ** 0.5
-    if dist <= r - 0.5:
-        return 255
-    if dist >= r + 0.5:
-        return 0
-    return int(round(255 * (r + 0.5 - dist)))
+def _round_alpha(width: int, height: int, radius: int):
+    """圆角遮罩（numpy）：离最近圆心超过半径就透明，边缘 1 px 羽化。
+
+    把每个像素投影到最近的角圆心即可：角外区域自然落成 0。
+    纯 Python 逐像素在 2560×1440 上要好几秒，这里是几十毫秒。
+    """
+    import numpy as np
+
+    r = float(radius)
+    xs = np.arange(width, dtype=np.float64)
+    ys = np.arange(height, dtype=np.float64)
+    cx = np.clip(xs, r, width - 1 - r)
+    cy = np.clip(ys, r, height - 1 - r)
+    dx = xs[None, :] - cx[None, :]
+    dy = ys[:, None] - cy[:, None]
+    dist = np.sqrt(dx * dx + dy * dy)
+    alpha = (r + 0.5 - dist) * 255.0
+    return np.clip(alpha, 0, 255).astype(np.uint8)
 
 
 def write_png_rgba(path: str, width: int, height: int, bgra: bytes,
@@ -163,18 +181,11 @@ def write_png_rgba(path: str, width: int, height: int, bgra: bytes,
     悬浮条截图用：屏幕上它是圆的，GDI 抓下来却是方图 —— 这里按几何补上 alpha，
     README 里的图放到任何底色上都是圆角。
     """
-    rows = bytearray()
-    for y in range(height):
-        rows.append(0)                      # 每行的 filter type
-        base = y * width * 4
-        for x in range(width):
-            i = base + x * 4
-            b, g, r = bgra[i], bgra[i + 1], bgra[i + 2]
-            a = _round_alpha(x, y, width, height, radius) if radius > 0 else 255
-            rows += bytes((r, g, b, a))
+    alpha = _round_alpha(width, height, radius) if radius > 0 else None
+    rows = _bgra_to_rows(bgra, width, height, alpha)
     png = (b"\x89PNG\r\n\x1a\n"
            + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
-           + chunk(b"IDAT", zlib.compress(bytes(rows), 6))
+           + chunk(b"IDAT", zlib.compress(rows, 6))
            + chunk(b"IEND", b""))
     with open(path, "wb") as fh:
         fh.write(png)
