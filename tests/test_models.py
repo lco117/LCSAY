@@ -52,3 +52,39 @@ def test_downloader_reports_error_without_network(monkeypatch, tmp_path):
         time.sleep(0.02)
     assert downloader.task.phase == "error"
     assert downloader.task.error
+
+
+def test_sha256_matches_hashlib(tmp_path):
+    import hashlib
+
+    target = tmp_path / "sample.bin"
+    payload = b"x" * 100_000
+    target.write_bytes(payload)
+    assert models.sha256_of(target) == hashlib.sha256(payload).hexdigest()
+
+
+def test_sha256_from_headers_understands_hf_etags():
+    digest = "a" * 64
+    assert models.sha256_from_headers({"X-Linked-Etag": f'"{digest}"'}) == digest
+    assert models.sha256_from_headers({"ETag": f"W/\"{digest}\""}) == digest
+    assert models.sha256_from_headers({"ETag": f'"sha256:{digest}"'}) == digest
+    assert models.sha256_from_headers({"ETag": '"d41d8cd98f00b204e9800998ecf8427e"'}) == ""
+    assert models.sha256_from_headers({}) == ""
+
+
+def test_pinned_hash_is_a_real_sha256():
+    assert len(models.QWEN3_SHA256) == 64
+    int(models.QWEN3_SHA256, 16)
+
+
+def test_expected_hash_prefers_pin(monkeypatch):
+    monkeypatch.setattr(models, "QWEN3_SHA256", "b" * 64)
+    # 有钉值时不该发任何请求
+    assert models.expected_sha256(models.MIRRORS[0], None) == "b" * 64
+
+
+def test_hash_skip_env(monkeypatch):
+    monkeypatch.delenv(models.SKIP_HASH_ENV, raising=False)
+    assert models.hash_check_disabled() is False
+    monkeypatch.setenv(models.SKIP_HASH_ENV, "1")
+    assert models.hash_check_disabled() is True

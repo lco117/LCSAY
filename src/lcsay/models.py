@@ -12,8 +12,10 @@ ASR 模型不随程序分发（Q8_0 约 811 MiB），首次运行时下载到
 
 from __future__ import annotations
 
+import hashlib
 import logging
 import os
+import re
 import threading
 import time
 import urllib.error
@@ -30,6 +32,10 @@ QWEN3_REPO = "handy-computer/Qwen3-ASR-0.6B-gguf"
 QWEN3_FILE = "Qwen3-ASR-0.6B-Q8_0.gguf"
 QWEN3_SIZE = 850_423_456          # 字节数，用作完整性校验
 QWEN3_MIN_VALID = 800_000_000     # 小于这个数一定不完整
+# 官方 sha256（HuggingFace LFS oid，来自 /api/models 的 lfs.oid）。
+# 体积对得上、内容被换掉的 gguf 会被加载成任意模型，所以这层必须有。
+QWEN3_SHA256 = "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"
+SKIP_HASH_ENV = "LCSAY_SKIP_MODEL_HASH"
 
 MIRRORS: tuple[dict, ...] = (
     {
@@ -45,6 +51,46 @@ MIRRORS: tuple[dict, ...] = (
         "use_proxy": True,
     },
 )
+
+
+_HEX64 = re.compile(r"(?:sha256:)?([0-9a-fA-F]{64})")
+
+
+def sha256_from_headers(headers) -> str:
+    """从响应头里取 sha256：HF 与 hf-mirror 用 X-Linked-Etag / ETag 带 LFS 哈希。"""
+    for name in ("X-Linked-Etag", "ETag", "x-linked-etag", "etag"):
+        raw = (headers.get(name) or "").strip().strip('"').strip("W/").strip('"')
+        match = _HEX64.fullmatch(raw or "")
+        if match:
+            return match.group(1).lower()
+    return ""
+
+
+def sha256_of(path: Path) -> str:
+    digest = hashlib.sha256()
+    with open(path, "rb") as fh:
+        for block in iter(lambda: fh.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def hash_check_disabled() -> bool:
+    """`LCSAY_SKIP_MODEL_HASH=1` 才允许在拿不到官方哈希时继续（应急开关）。"""
+    return (os.environ.get(SKIP_HASH_ENV) or "").strip().lower() in ("1", "true", "yes", "on")
+
+
+def expected_sha256(mirror: dict, opener) -> str:
+    """官方哈希：优先用钉死的常量，其次问镜像要 ETag。拿不到返回空串。"""
+    if QWEN3_SHA256:
+        return QWEN3_SHA256.lower()
+    headers = {"User-Agent": f"LCSAY/{__version__} (+https://github.com/lco117/LCSAY)"}
+    try:
+        request = urllib.request.Request(mirror["url"], method="HEAD", headers=headers)
+        with opener.open(request, timeout=20) as resp:
+            return sha256_from_headers(resp.headers)
+    except Exception as exc:                    # noqa: BLE001 - 拿不到就走“拒绝安装”
+        log.info("取 %s 的校验和失败：%s", mirror["name"], exc)
+        return ""
 
 
 def qwen3_path() -> Path | None:
@@ -96,7 +142,7 @@ class DownloadTask:
     """一次后台下载的状态。UI 直接读这些字段画进度条。"""
 
     mirror: str = ""
-    phase: str = "idle"          # idle | connecting | downloading | done | error | canceled
+    phase: str = "idle"          # idle | connecting | downloading | verifying | done | error | canceled
     done_bytes: int = 0
     total_bytes: int = QWEN3_SIZE
     speed_bps: float = 0.0
@@ -225,6 +271,13 @@ class ModelDownloader:
         if not mirror.get("use_proxy", True):
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
+        # 先定标准：官方 sha256（钉值优先，其次镜像 ETag）。拿不到就不装。
+        expected = expected_sha256(mirror, opener)
+        if not expected and not hash_check_disabled():
+            raise RuntimeError(
+                f"拿不到 {mirror['label']} 的官方校验和，拒绝安装未校验的模型"
+                f"（应急可设 {SKIP_HASH_ENV}=1 跳过）")
+
         started = time.time()
         base_done = have
         try:
@@ -265,6 +318,23 @@ class ModelDownloader:
         size = part.stat().st_size if part.is_file() else 0
         if size < QWEN3_MIN_VALID:
             raise RuntimeError(f"下载不完整（{human_mb(size)} / {human_mb(QWEN3_SIZE)}）")
+
+        if expected:
+            task.phase = "verifying"
+            task.message = "校验模型文件…"
+            self._emit()
+            actual = sha256_of(part)
+            if actual != expected:
+                try:
+                    part.unlink()
+                except OSError:
+                    pass
+                raise RuntimeError(
+                    f"模型校验和不匹配（期望 {expected[:12]}…，实际 {actual[:12]}…），已删除")
+            log.info("模型校验通过：%s", actual[:16])
+        else:
+            log.warning("按 %s=1 跳过了模型哈希校验", SKIP_HASH_ENV)
+
         os.replace(part, target)
         log.info("模型已就绪：%s（%s）", target, human_mb(size))
 

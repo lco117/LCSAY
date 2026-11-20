@@ -327,7 +327,7 @@ class Updater:
             with urllib.request.build_opener().open(request, timeout=timeout) as resp:
                 return resp.read().decode("utf-8", "replace")
         except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
-            log.info("取校验和失败（跳过校验）：%s", exc)
+            log.warning("取校验和失败：%s", exc)
             return None
 
     @staticmethod
@@ -338,8 +338,17 @@ class Updater:
                 digest.update(block)
         return digest.hexdigest()
 
-    def verify(self, zip_path: Path, sums_text: str | None) -> bool:
-        """比对 SHA256SUMS.txt；没有校验和也检查 zip 结构是否可读。"""
+    def verify(self, zip_path: Path, sums_text: str | None,
+               require_sums: bool = True) -> bool:
+        """比对 SHA256SUMS.txt。
+
+        `require_sums=True`（默认）时缺校验和直接拒绝安装：以前缺了就只检查
+        「是不是有效 zip」，等于把完整性校验整条让给攻击者 —— 只要 release 里
+        没有 sums（或取 sums 的那一步失败），任意包都能装上。
+        """
+        if sums_text is None and require_sums:
+            raise UpdateError(
+                f"Release 里没有 {SUMS_NAME}：拒绝安装未校验的更新包")
         if sums_text:
             wanted = None
             for line in sums_text.splitlines():

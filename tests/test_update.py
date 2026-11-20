@@ -180,3 +180,19 @@ def test_download_progress_percent():
     assert progress.percent == 25.0
     assert progress.to_dict()["percent"] == 25.0
     assert DownloadProgress().percent == 0.0
+
+
+def test_verify_refuses_missing_sums(tmp_path):
+    """没有 SHA256SUMS.txt 就不装（哪怕 zip 本身是好的）。"""
+    zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"binary")
+    with pytest.raises(UpdateError):
+        Updater(_settings()).verify(zip_path, None)
+
+
+def test_verify_can_opt_out_of_sums_for_tests(tmp_path):
+    zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"binary")
+    assert Updater(_settings()).verify(zip_path, None, require_sums=False) is True
