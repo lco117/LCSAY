@@ -86,9 +86,15 @@ jobs:
             [ -f "$extra" ] && files+=("$extra")
           done
           if gh release view "$tag" >/dev/null 2>&1; then
-            # 已经手工发过：只补/更新资产，说明文字以仓库里的 notes 为准
+            # 已经手工发过：只补/更新资产，说明文字以仓库里的 notes 为准。
+            # --draft=false 必须带上：tag 被删过再推（换 tag 类型/挪提交）时，
+            # GitHub 会把原 Release 降级成 draft，只上传资产的话它永远不会公开。
             gh release upload "$tag" "${files[@]}" --clobber
-            if [ -f "$notes" ]; then gh release edit "$tag" --notes-file "$notes"; fi
+            if [ -f "$notes" ]; then
+              gh release edit "$tag" --notes-file "$notes" --draft=false
+            else
+              gh release edit "$tag" --draft=false
+            fi
           elif [ -f "$notes" ]; then
             gh release create "$tag" "${files[@]}" --title "LCSAY ${tag#v}" --notes-file "$notes"
           else
