@@ -39,9 +39,13 @@ class Stats:
     stt_count: int = 0
     translate_seconds: float = 0.0
     translate_count: int = 0
-    guard_rejected: int = 0            # 被守卫判掉的句数（回声/跑偏/撞车）
+    guard_rejected: int = 0            # 真的没拿到译文的句数（空/异常）
     retries: int = 0
     failed: int = 0
+    pages_sent: int = 0                # 累计 chatbox 页数（一句可能翻好几页）
+    multi_page: int = 0                # 被拆成多页的发送批次数
+    pages_max: int = 0                 # 单次最多几页
+    page_hist: dict[str, int] = field(default_factory=dict)   # "1"/"2"/"3"/"4+" -> 批次数
     osc_sent: int = 0
     clipboard_writes: int = 0
     model_loads: int = 0
@@ -159,6 +163,18 @@ class Stats:
             self.retries += max(0, int(retries))
             self.failed += max(0, int(failed))
 
+    def record_pages(self, snapshot: dict | None = None) -> None:
+        """并入一次会话的翻页分布。只存数字，不存任何文本。"""
+        snap = snapshot or {}
+        hist = snap.get("page_hist") or {}
+        with self._lock:
+            self.pages_sent += max(0, int(snap.get("pages_sent", 0) or 0))
+            self.multi_page += max(0, int(snap.get("multi_page", 0) or 0))
+            self.pages_max = max(self.pages_max, int(snap.get("pages_max", 0) or 0))
+            for key, value in hist.items():
+                name = str(key)
+                self.page_hist[name] = int(self.page_hist.get(name, 0)) + max(0, int(value))
+
     def record_osc(self, count: int = 1) -> None:
         with self._lock:
             self.osc_sent += max(0, int(count))
@@ -190,6 +206,12 @@ class Stats:
     def chars_per_minute(self) -> float:
         minutes = self.recording_seconds / 60.0
         return (self.chars_target / minutes) if minutes > 0 else 0.0
+
+    @property
+    def pages_per_batch(self) -> float:
+        """平均每条消息占几页。1.0 = 从不翻页。"""
+        batches = sum(int(v) for v in self.page_hist.values())
+        return (self.pages_sent / batches) if batches else 0.0
 
     @property
     def active_days(self) -> int:
@@ -245,6 +267,11 @@ class Stats:
             "guard_rejected": self.guard_rejected,
             "retries": self.retries,
             "failed": self.failed,
+            "pages_sent": self.pages_sent,
+            "multi_page": self.multi_page,
+            "pages_max": self.pages_max,
+            "page_hist": dict(self.page_hist),
+            "pages_per_batch": round(self.pages_per_batch, 2),
             "osc_sent": self.osc_sent,
             "clipboard_writes": self.clipboard_writes,
             "model_loads": self.model_loads,

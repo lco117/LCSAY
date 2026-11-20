@@ -107,3 +107,48 @@ def test_metrics_reach_publisher(incr_settings):
     assert seen[0][2]["stt_ms"] == 420
     assert seen[1][2]["stt_ms"] == 380
     assert all(item[2]["translate_ms"] >= 0 for item in seen)
+
+def test_page_counters_track_single_page(incr_settings):
+    """一句短句 = 一页：pages_sent 跟着走，直方图记在 "1" 桶。"""
+    fake = FakeTranslator()
+    texts: list[str] = []
+    incr = _build(fake, incr_settings, send_texts=texts)
+    incr.begin()
+    incr.feed("你好")
+    incr.end(wait_s=5.0)
+    snap = incr.snapshot()
+    assert snap["pages_sent"] == 1
+    assert snap["multi_page"] == 0
+    assert snap["pages_max"] == 1
+    assert snap["page_hist"] == {"1": 1}
+
+
+def test_page_counters_track_multi_page(incr_settings):
+    """超长译文会翻好几页：页数、多页批次、直方图都要记上。"""
+    long_text = "あ" * 400
+    fake = FakeTranslator(table={"长句": long_text})
+    texts: list[str] = []
+    incr = _build(fake, incr_settings, send_texts=texts)
+    incr.begin()
+    incr.feed("长句")
+    incr.end(wait_s=5.0)
+    snap = incr.snapshot()
+    assert len(texts) == snap["pages_sent"] > 1
+    assert snap["multi_page"] == 1
+    assert snap["pages_max"] == snap["pages_sent"]
+    assert sum(snap["page_hist"].values()) == 1
+    assert all(len(t) <= 140 for t in texts)
+
+
+def test_page_histogram_buckets_four_plus(incr_settings):
+    """4 页以上并进 "4+" 桶，避免长尾把字典撑开。"""
+    fake = FakeTranslator(table={"超长": "あ" * 1200})
+    texts: list[str] = []
+    incr = _build(fake, incr_settings, send_texts=texts)
+    incr.begin()
+    incr.feed("超长")
+    incr.end(wait_s=5.0)
+    snap = incr.snapshot()
+    assert snap["pages_max"] >= 4
+    assert snap["page_hist"].get("4+") == 1
+    assert set(snap["page_hist"]) == {"4+"}

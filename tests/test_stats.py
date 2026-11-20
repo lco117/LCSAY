@@ -74,3 +74,32 @@ def test_broken_file_starts_clean(tmp_path):
     path = tmp_path / "stats.json"
     path.write_text("{ not json", encoding="utf-8")
     assert Stats.load(path).sentences == 0
+
+def test_page_counters(tmp_path):
+    st = _stats(tmp_path)
+    st.record_pages({"pages_sent": 5, "multi_page": 2, "pages_max": 3,
+                     "page_hist": {"1": 2, "2": 1, "3": 1}})
+    st.record_pages({"pages_sent": 2, "multi_page": 1, "pages_max": 2,
+                     "page_hist": {"1": 1, "2": 1}})
+
+    assert st.pages_sent == 7
+    assert st.multi_page == 3
+    assert st.pages_max == 3
+    assert st.page_hist == {"1": 3, "2": 2, "3": 1}
+    assert st.pages_per_batch == 7 / 6
+
+
+def test_page_counters_survive_roundtrip(tmp_path):
+    path = tmp_path / "stats.json"
+    st = Stats.load(path)
+    st.record_pages({"pages_sent": 3, "multi_page": 1, "pages_max": 2,
+                     "page_hist": {"1": 1, "2": 1}})
+    st.save()
+
+    back = Stats.load(path)
+    summary = back.summary()
+    assert summary["pages_sent"] == 3
+    assert summary["multi_page"] == 1
+    assert summary["pages_max"] == 2
+    assert summary["page_hist"] == {"1": 1, "2": 1}
+    assert summary["pages_per_batch"] == 1.5

@@ -600,6 +600,12 @@ class Engine:
             if sentences:
                 log.info("收尾兜底投递 %d 句（字幕未定稿）", len(sentences))
             self._incr.end(wait_s=max(2.0, float(s.timeout_s) * 0.5))
+            # 翻页分布要等发送队伍真正排空才有准数：end() 里那一次快照只是"到目前为止"。
+            try:
+                self.stats.record_pages(self._incr.snapshot())
+                self.stats.save()
+            except Exception as exc:
+                log.info("记录翻页统计失败：%s", exc)
             self._paste_session()
         except Exception as exc:
             log.warning("收尾失败：%s", exc)

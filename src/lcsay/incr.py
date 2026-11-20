@@ -101,7 +101,9 @@ class IncrementalTranslator:
             self._ctx = []
             self._inflight = 0
             self.stats = {"sentences": 0, "published": 0, "failed": 0, "retries": 0,
-                          "guard_passed": 0, "req_ms": [], "started_at": time.time()}
+                          "guard_passed": 0, "pages_sent": 0, "multi_page": 0,
+                          "pages_max": 0, "page_hist": {},
+                          "req_ms": [], "started_at": time.time()}
             self.active = True
             for i in range(concurrency):
                 t = threading.Thread(target=self._worker, name=f"incr-tr-{i}", daemon=True)
@@ -161,6 +163,10 @@ class IncrementalTranslator:
         snap = self.snapshot()
         log.info("逐句同传收尾：已发 %d 句，失败 %d 句，仍在后台 %d 句",
                  snap["published"], snap["failed"], pending)
+        if snap["pages_sent"]:
+            log.info("逐句同传翻页：%d 页，多页 %d 批，单次最多 %d 页，分布 %s",
+                     snap["pages_sent"], snap["multi_page"], snap["pages_max"],
+                     snap["page_hist"])
         if pending == 0:
             with self._lock:
                 self._shutdown_locked()
@@ -351,6 +357,7 @@ class IncrementalTranslator:
         if len(messages) > 1:
             log.info("逐句同传 翻页：%d 页（%s 字符）",
                      len(messages), " / ".join(str(len(m.text)) for m in messages))
+        self._count_pages(len(messages))
         if self.send is None:
             for msg in messages:
                 log.info("不发送（已关闭 OSC）[%d 字符] %s", len(msg.text), msg.text)
@@ -363,6 +370,23 @@ class IncrementalTranslator:
                 self.send(msg.text, self._interval_for(msg.text, floor))
         self._note_bubble(messages, display)
         return len(prefix) if grew else 0
+
+    def _count_pages(self, pages: int) -> None:
+        """记一次发送占了几页。
+
+        直方图按 1 / 2 / 3 / 4+ 分桶：`page_max` 该给到几页取决于实际分布，
+        只看平均值会漏掉「偶尔一条 6 页」这种真正拖住发布线程的情况。
+        """
+        if pages <= 0:
+            return
+        key = "4+" if pages >= 4 else str(pages)
+        with self._lock:
+            self.stats["pages_sent"] = int(self.stats.get("pages_sent", 0)) + pages
+            self.stats["pages_max"] = max(int(self.stats.get("pages_max", 0)), pages)
+            if pages > 1:
+                self.stats["multi_page"] = int(self.stats.get("multi_page", 0)) + 1
+            hist = self.stats.setdefault("page_hist", {})
+            hist[key] = int(hist.get(key, 0)) + 1
 
     def _bubble_prefix(self, cfg, pairs: list[tuple[str, str]], max_n: int):
         """这一批该不该接在上一条后面；要接就返回上一条的句子，否则返回空。
@@ -419,6 +443,10 @@ class IncrementalTranslator:
                 "retries": int(self.stats.get("retries", 0)),
                 "window_rejected": int(self.stats.get("window_rejected", 0)),
                 "guard_passed": int(self.stats.get("guard_passed", 0)),
+                "pages_sent": int(self.stats.get("pages_sent", 0)),
+                "multi_page": int(self.stats.get("multi_page", 0)),
+                "pages_max": int(self.stats.get("pages_max", 0)),
+                "page_hist": dict(self.stats.get("page_hist") or {}),
                 "retried_standalone": int(self.stats.get("retried_standalone", 0)),
                 "avg_ms": round(sum(ms) / len(ms)) if ms else 0,
                 "bubble_chars": len(self._bubble_text),
