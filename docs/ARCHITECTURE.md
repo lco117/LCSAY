@@ -86,7 +86,7 @@ VRChat 只显示最新一条。一句"对。"的译文换掉整屏，对方来�
 
 ### 5. 为什么模型不进 exe
 
-811 MB 的 GGUF 进包会让 zip 变 190 MB+，而大多数用户只用一份模型。
+811 MiB（850 MB）的 GGUF 进包会让 zip 变 190 MB+，而大多数用户只用一份模型。
 所以：exe 175 MB（含 ggml CPU/Vulkan、onnxruntime、VAD 模型），
 模型首次运行下载到 `%LOCALAPPDATA%\LCSAY\models`，断点续传、双镜像。
 

@@ -107,7 +107,7 @@ Python 3.13.3 / transcribe-cpp 0.4.2。输入是仓库里的 `tests/assets/zh_te
 从 [Releases](https://github.com/lco117/LCSAY/releases) 下载：
 
 - `LCSAY-<版本>-win64-Setup.exe` —— 双击安装，安装向导里勾选「顺便下载识别模型」
-  就会在装完后自动拉取（约 811 MB，断点续传）。装好桌面与开始菜单快捷方式。
+  就会在装完后自动拉取（约 811 MiB，即 850 MB，断点续传）。装好桌面与开始菜单快捷方式。
 - `LCSAY-<版本>-win64.zip` —— 便携版。解压后运行 `install.bat` 做一键安装
   （复制到 `%LOCALAPPDATA%\Programs\LCSAY`、建快捷方式、下载模型），
   或者直接双击 `LCSAY.exe` 用绿色模式跑。
@@ -132,7 +132,7 @@ Vulkan 原生库，不用另装 CUDA。
 
 | 文件 | 大小 | 来源 | 是否随包 |
 |---|---|---|---|
-| `Qwen3-ASR-0.6B-Q8_0.gguf` | 811 MB | [handy-computer/Qwen3-ASR-0.6B-gguf](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) | 首次运行下载 |
+| `Qwen3-ASR-0.6B-Q8_0.gguf` | 811 MiB（850 MB） | [handy-computer/Qwen3-ASR-0.6B-gguf](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) | 首次运行下载 |
 | `silero_vad_v4.onnx` | 1.7 MB | [snakers4/silero-vad](https://github.com/snakers4/silero-vad)（MIT） | 已内置 |
 
 手动下载也可以，放到 `%LOCALAPPDATA%\LCSAY\models\`：
@@ -194,7 +194,7 @@ GitHub → Settings → Developer settings → Fine-grained tokens →
 `update_token`，或设环境变量 `LCSAY_GITHUB_TOKEN`（优先）。
 
 更新只替换安装目录里的程序文件，**不动** `%LOCALAPPDATA%\LCSAY` 下的配置、
-历史和 811 MB 模型；`portable.txt` 之类的用户文件也不会被删。
+历史和 811 MiB 的模型；`portable.txt` 之类的用户文件也不会被删。
 
 ### 两种说话方式都有实时字幕
 
