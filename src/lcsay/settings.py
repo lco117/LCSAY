@@ -81,6 +81,7 @@ class Settings:
     # ---- 采集 ----
     mic_device: int = -1                 # -1 = 系统默认输入
     mic_device_name: str = ""
+    mic_hostapi: str = ""                # 驱动（MME / DirectSound / WASAPI / WDM-KS）
     mode: str = "ptt"                    # ptt = 按住/按一下热键；vad = 常开连续监听
     hotkey: str = "shift+alt+t"
     quit_hotkey: str = "ctrl+alt+q"

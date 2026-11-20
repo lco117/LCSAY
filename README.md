@@ -174,7 +174,9 @@ The app looks for the model in these places, in order, and never downloads twice
 
 ## Usage
 
-1. Launch `LCSAY.exe` and pick your microphone. The ASR model loads a moment after start-up
+1. Launch `LCSAY.exe` and pick a **driver** first, then the **microphone** (the same mic
+   appears once per host API — MME / DirectSound / WASAPI / WDM-KS — so they are split into
+   two dropdowns instead of one long list of duplicates). The ASR model loads a moment after start-up
    (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry by hand, use
    "Model & about → Reload".
 2. Press **Shift+Alt+T** to start talking (press again to finish). Switch "Talk mode" to
@@ -272,8 +274,12 @@ a one-line status sits bottom-right and the update card lives bottom-left.
 
 **The title bar is ours.** No native caption: the top bar follows the theme and carries the
 app dot, title and minimize / maximize / close. Drag to move, double-click to maximize,
-resize from any edge or corner. Taskbar, Alt+Tab and minimize still work
-(`WS_EX_APPWINDOW` + `ShowWindow` restore what `overrideredirect` takes away).
+resize from any edge or corner. Maximize uses the **work area** (taskbar excluded), and
+minimize really goes to the taskbar and comes back. The window opens centred.
+
+**Every settings page scrolls.** Speech / Translate / Output / Statistics / Model & about
+are wrapped in a scroll container, so shrinking the window never hides a control with no
+way to reach it (the wheel works directly).
 
 **The font ships with the app**: **Noto Sans SC** (SIL OFL 1.1). It used to be `Segoe UI`,
 which only covers Latin — Chinese fell back to another family, so a single line was drawn

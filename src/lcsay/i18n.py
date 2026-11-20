@@ -1331,3 +1331,13 @@ EXTRA8: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA8.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+
+EXTRA9: dict[str, dict[str, str]] = {
+    "驱动": {"en": "Driver", "ja": "ドライバー", "de": "Treiber",
+             "ko": "드라이버", "es": "Controlador", "ru": "Драйвер"},
+}
+
+for _msgid, _per_lang in EXTRA9.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)

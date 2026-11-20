@@ -106,7 +106,12 @@ class LCSAYApp:
 
         self.root.title(f"{tr(APP_TITLE)} v{__version__}")
         self.root.minsize(1000, 760)
-        self.root.geometry("1120x880")
+        # 居中：overrideredirect 的窗口不会自己居中，不显式给坐标就落在左上角
+        from .chrome import work_area
+
+        _wx, _wy, _ww, _wh = work_area(self.root)
+        _w, _h = min(1120, max(800, _ww - 80)), min(880, max(600, _wh - 80))
+        self.root.geometry(f"{_w}x{_h}+{_wx + (_ww - _w) // 2}+{_wy + (_wh - _h) // 2}")
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
         try:                      # 高分屏下别糊
             self.root.tk.call("tk", "scaling", 1.25)
@@ -117,6 +122,8 @@ class LCSAYApp:
         self.chrome = WindowChrome(
             self.root, self.palette, f"{tr(APP_TITLE)} v{__version__}",
             on_close=self.quit)
+
+        self.root.bind("<MouseWheel>", self._on_wheel, add="+")
 
         self.overlay = OverlayBar(
             self.root, self._overlay_palette(), self.settings.overlay_size,
@@ -153,6 +160,8 @@ class LCSAYApp:
         # select() 会回调 _on_change（也就是本函数），索引不同才通知，否则无限递归
         if bar is not None and hasattr(bar, "select") and getattr(bar, "index", index) != index:
             bar.select(index)
+        frame = frames[index] if 0 <= index < len(frames) else None
+        self._active_scroll = self._tab_scroll.get(str(frame)) if frame is not None else None
         if index == 1 and hasattr(self, "_stat_cards"):
             self._refresh_stats()
 
@@ -332,24 +341,26 @@ class LCSAYApp:
         self.tab_host.rowconfigure(0, weight=1)
         self.tab_host.columnconfigure(0, weight=1)
 
+        # 控制页的表格自适应高度，不套滚动；其余设置页在小窗口下会被裁掉，
+        # 一律套「Canvas + 滚动条」，滚轮可用。
         self.tab_home = ttk.Frame(self.tab_host, padding=14)
-        self.tab_asr = ttk.Frame(self.tab_host, padding=14)
-        self.tab_translate = ttk.Frame(self.tab_host, padding=14)
-        self.tab_output = ttk.Frame(self.tab_host, padding=14)
-        self.tab_stats = ttk.Frame(self.tab_host, padding=14)
-        self.tab_about = ttk.Frame(self.tab_host, padding=14)
+        self.tab_stats, stats_body = self._scroll_tab(self.tab_host)
+        self.tab_asr, asr_body = self._scroll_tab(self.tab_host)
+        self.tab_translate, translate_body = self._scroll_tab(self.tab_host)
+        self.tab_output, output_body = self._scroll_tab(self.tab_host)
+        self.tab_about, about_body = self._scroll_tab(self.tab_host)
         self._tab_frames = [self.tab_home, self.tab_stats, self.tab_asr,
                             self.tab_translate, self.tab_output, self.tab_about]
         for frame in self._tab_frames:
             frame.grid(row=0, column=0, sticky="nsew")
-            frame.grid_remove()          # 先全隐藏：只让当前页参与布局
+            frame.grid_remove()
 
         self._build_home(self.tab_home)
-        self._build_stats(self.tab_stats)
-        self._build_asr(self.tab_asr)
-        self._build_translate(self.tab_translate)
-        self._build_output(self.tab_output)
-        self._build_about(self.tab_about)
+        self._build_stats(stats_body)
+        self._build_asr(asr_body)
+        self._build_translate(translate_body)
+        self._build_output(output_body)
+        self._build_about(about_body)
 
         self.nb = self.tabs_bar          # 兼容旧引用（_apply_theme 里判空用）
         self._switch_tab(0)
@@ -363,6 +374,40 @@ class LCSAYApp:
 
         self._i18n_wrap_labels()
         apply_to_tree(self.root)         # 静态文案整体过一遍当前语言
+
+    # ---------- 滚动页 ----------
+    def _scroll_tab(self, parent) -> tuple[ttk.Frame, ttk.Frame]:
+        """把一个设置页包成可滚动容器，返回 (放进 tab_host 的容器, 放控件的内容帧)。
+
+        小窗口下设置项会被裁掉，以前既看不见也滚不动；现在每页套一层
+        Canvas + Scrollbar，滚轮由 _on_wheel 统一路由到当前页。
+        """
+        container = ttk.Frame(parent)
+        canvas = tk.Canvas(container, highlightthickness=0, bd=0, bg=self.palette.bg)
+        bar = ttk.Scrollbar(container, orient="vertical", command=canvas.yview)
+        canvas.configure(yscrollcommand=bar.set)
+        bar.pack(side="right", fill="y")
+        canvas.pack(side="left", fill="both", expand=True)
+
+        body = ttk.Frame(canvas, padding=14)
+        window = canvas.create_window((0, 0), window=body, anchor="nw")
+        body.bind("<Configure>",
+                  lambda _e: canvas.configure(scrollregion=canvas.bbox("all")))
+        canvas.bind("<Configure>",
+                    lambda e: canvas.itemconfigure(window, width=e.width))
+
+        if not hasattr(self, "_tab_scroll"):
+            self._tab_scroll = {}
+        self._tab_scroll[str(container)] = canvas
+        return container, body
+
+    def _on_wheel(self, event) -> None:
+        """滚轮统一路由：只滚当前页那块 canvas。"""
+        canvas = getattr(self, "_active_scroll", None)
+        if canvas is None or not canvas.winfo_exists():
+            return
+        delta = int(-event.delta / 120) if event.delta else 1
+        canvas.yview_scroll(delta, "units")
 
     def _build_home(self, parent: ttk.Frame) -> None:
         head = ttk.Frame(parent)
@@ -478,38 +523,47 @@ class LCSAYApp:
     # ---------- 识别页 ----------
     def _build_asr(self, parent: ttk.Frame) -> None:
         parent.columnconfigure(1, weight=1)
-        ttk.Label(parent, text="麦克风").grid(row=0, column=0, sticky="w", pady=3)
+        # 驱动（host API）单独一栏：同一支麦克风在 MME / DirectSound / WASAPI /
+        # WDM-KS 下会各出现一次，全塞一个下拉里会变成几十项还重名。
+        ttk.Label(parent, text="驱动").grid(row=0, column=0, sticky="w", pady=3)
+        self.host_var = tk.StringVar()
+        self.host_combo = ttk.Combobox(parent, textvariable=self.host_var,
+                                       state="readonly", width=40)
+        self.host_combo.grid(row=0, column=1, sticky="we", pady=3)
+        self.host_var.trace_add("write", lambda *_: self._on_host_change())
+
+        ttk.Label(parent, text="麦克风").grid(row=1, column=0, sticky="w", pady=3)
         self.device_combo = ttk.Combobox(parent, state="readonly", width=40)
-        self.device_combo.grid(row=0, column=1, sticky="we", pady=3)
+        self.device_combo.grid(row=1, column=1, sticky="we", pady=3)
         self.device_combo.bind("<<ComboboxSelected>>", lambda _e: self._schedule_save())
         ttk.Button(parent, text="刷新", command=self._refresh_devices).grid(
-            row=0, column=2, padx=(6, 0))
+            row=1, column=2, padx=(6, 0))
 
-        ttk.Label(parent, text="说话方式").grid(row=1, column=0, sticky="w", pady=3)
+        ttk.Label(parent, text="说话方式").grid(row=2, column=0, sticky="w", pady=3)
         self.mode_var = tk.StringVar()
         self.mode_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.mode_var, state="readonly", width=40,
                      values=[tr("按住/按一下热键定界（ptt）"), tr("常开连续监听，VAD 自动切句（vad）")]
-                     ).grid(row=1, column=1, sticky="we", pady=3)
+                     ).grid(row=2, column=1, sticky="we", pady=3)
 
-        ttk.Label(parent, text="识别后端").grid(row=2, column=0, sticky="w", pady=3)
+        ttk.Label(parent, text="识别后端").grid(row=3, column=0, sticky="w", pady=3)
         self.backend_var = tk.StringVar()
         self.backend_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.backend_var, state="readonly", width=40,
                      values=[tr(BACKEND_LABELS["cpu"]), tr(BACKEND_LABELS["vulkan"])]
-                     ).grid(row=2, column=1, sticky="we", pady=3)
+                     ).grid(row=3, column=1, sticky="we", pady=3)
 
-        self._check(parent, 3, "live_caption", "实时字幕（边说边出字；连续监听时也显示）")
-        ttk.Label(parent, text="字幕重识别间隔 ms（0=自动）").grid(row=4, column=0, sticky="w", pady=3)
-        self._spin(parent, 4, "caption_step_ms", 0, 3000, 100)
-        ttk.Label(parent, text="字幕窗口秒数").grid(row=5, column=0, sticky="w", pady=3)
-        self._spin(parent, 5, "caption_window_s", 2, 20, 1)
-        ttk.Label(parent, text="静音判定 ms（连续监听）").grid(row=6, column=0, sticky="w", pady=3)
-        self._spin(parent, 6, "vad_min_silence_ms", 200, 2000, 50)
-        ttk.Label(parent, text="单段上限秒").grid(row=7, column=0, sticky="w", pady=3)
-        self._spin(parent, 7, "max_speech_s", 3, 60, 1)
-        self._hint(parent, 8, "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
-        self._hint(parent, 9, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
+        self._check(parent, 4, "live_caption", "实时字幕（边说边出字；连续监听时也显示）")
+        ttk.Label(parent, text="字幕重识别间隔 ms（0=自动）").grid(row=5, column=0, sticky="w", pady=3)
+        self._spin(parent, 5, "caption_step_ms", 0, 3000, 100)
+        ttk.Label(parent, text="字幕窗口秒数").grid(row=6, column=0, sticky="w", pady=3)
+        self._spin(parent, 6, "caption_window_s", 2, 20, 1)
+        ttk.Label(parent, text="静音判定 ms（连续监听）").grid(row=7, column=0, sticky="w", pady=3)
+        self._spin(parent, 7, "vad_min_silence_ms", 200, 2000, 50)
+        ttk.Label(parent, text="单段上限秒").grid(row=8, column=0, sticky="w", pady=3)
+        self._spin(parent, 8, "max_speech_s", 3, 60, 1)
+        self._hint(parent, 9, "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
+        self._hint(parent, 10, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
 
     # ---------- 翻译页 ----------
     def _build_translate(self, parent: ttk.Frame) -> None:
@@ -926,20 +980,53 @@ class LCSAYApp:
         self._refresh_model_status()
 
     def _refresh_devices(self) -> None:
+        """刷新驱动列表与麦克风列表（麦克风按当前驱动过滤）。"""
         devices = list_devices()
         self._devices = devices
-        labels = [tr("系统默认")] + [f"{d['index']}: {d['name']} [{d['hostapi']}]" for d in devices]
-        self.device_combo["values"] = labels
+        self._loading_devices = True
+        try:
+            hosts = []
+            for device in devices:
+                if device["hostapi"] not in hosts:
+                    hosts.append(device["hostapi"])
+            # 常用顺序靠前：WASAPI 延迟最低，其次 DirectSound、MME，WDM-KS 兼容性最差
+            order = ["Windows WASAPI", "Windows DirectSound", "MME", "Windows WDM-KS"]
+            hosts.sort(key=lambda h: order.index(h) if h in order else len(order))
+            self.host_combo["values"] = hosts
+
+            want = (self.settings.mic_hostapi or "").strip()
+            if want not in hosts:
+                current = next((d for d in devices if d["index"] == self.settings.mic_device), None)
+                want = current["hostapi"] if current else (hosts[0] if hosts else "")
+            if want:
+                self.host_var.set(want)
+            self._refresh_device_list()
+        finally:
+            self._loading_devices = False
+
+    def _refresh_device_list(self) -> None:
+        """按当前驱动列出麦克风（不再带 [hostapi] 后缀，也不再有同名重复项）。"""
+        host = self.host_var.get()
+        devices = [d for d in getattr(self, "_devices", []) if d["hostapi"] == host]
+        self._host_devices = devices
+        self.device_combo["values"] = [tr("系统默认")] + [
+            f"{d['index']}: {d['name']}" for d in devices]
         current = self.settings.mic_device
         if current is None or current < 0:
             self.device_combo.current(0)
-        else:
-            for i, d in enumerate(devices):
-                if d["index"] == current:
-                    self.device_combo.current(i + 1)
-                    break
-            else:
-                self.device_combo.current(0)
+            return
+        for i, device in enumerate(devices):
+            if device["index"] == current:
+                self.device_combo.current(i + 1)
+                return
+        self.device_combo.current(0)
+
+    def _on_host_change(self) -> None:
+        if getattr(self, "_loading_devices", False):
+            return
+        self.settings.mic_hostapi = self.host_var.get()
+        self._refresh_device_list()
+        self._schedule_save()
 
     def _refresh_model_status(self) -> None:
         status = model_status()
@@ -1009,11 +1096,13 @@ class LCSAYApp:
         s.separator = SEP_VALUES.get(untr(self.sep_var.get()), s.separator)
         s.log_level = self.log_level_var.get() or s.log_level
         s.system_prompt = self.prompt_text.get("1.0", "end").strip()
+        s.mic_hostapi = self.host_var.get() if hasattr(self, "host_var") else s.mic_hostapi
         idx = self.device_combo.current()
-        if idx <= 0:
+        devices = getattr(self, "_host_devices", [])
+        if idx <= 0 or idx - 1 >= len(devices):
             s.mic_device, s.mic_device_name = -1, ""
-        elif idx - 1 < len(getattr(self, "_devices", [])):
-            device = self._devices[idx - 1]
+        else:
+            device = devices[idx - 1]
             s.mic_device, s.mic_device_name = device["index"], device["name"]
         s.normalize()
         return s
