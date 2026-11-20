@@ -1,0 +1,89 @@
+# -*- mode: python ; coding: utf-8 -*-
+r"""PyInstaller 打包配置（Windows，**单文件**）。
+
+和 `lcsay.spec` 的唯一区别：这里不带 COLLECT，所有东西塞进一个 exe。
+多出来的产物叫 Portable（便携单文件），是给"不想解压、只想双击"的人用的。
+
+代价（也写在 lcsay.spec 的注释里）：
+- 冷启动多 3~5 秒 —— onefile 每次运行都要把一百多 MB 解压到 %TEMP%/_MEIxxxx
+- 杀软对自解压行为更敏感，比单目录版更容易被误报
+- 模型仍然在包外（811 MB，首次运行下载），所以"单文件"只覆盖程序本体
+
+资源定位已经兼容：`paths.py` 里 `resource_root()` 优先看 `sys._MEIPASS`。
+"""
+
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
+
+datas = []
+binaries = []
+hiddenimports = []
+
+# transcribe.cpp：Python 绑定 + ggml 原生库（CPU / Vulkan），一个都不能少
+for pkg in ("transcribe_cpp", "transcribe_cpp_native"):
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+
+# onnxruntime：原生 provider 库
+binaries += collect_dynamic_libs("onnxruntime")
+datas += collect_data_files("onnxruntime")
+
+# sounddevice：PortAudio 的 DLL 在 _sounddevice_data/ 里
+for pkg in ("sounddevice",):
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+
+hiddenimports += [
+    "pythonosc",
+    "pythonosc.udp_client",
+    "openai",
+    "httpx",
+    "h11",
+    "httpcore",
+    "anyio",
+    "tkinter",
+    "tkinter.font",
+    "tkinter.ttk",
+    "tkinter.messagebox",
+    "tkinter.filedialog",
+]
+
+# 内置资源（Silero VAD v4）
+datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets")]
+
+a = Analysis(
+    ["packaging/launcher.py"],
+    pathex=["src"],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    runtime_hooks=[],
+    excludes=["pytest", "_pytest", "PIL", "matplotlib", "scipy", "pandas",
+              "IPython", "pydoc", "doctest", "setuptools", "pip"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+
+# 关键差别：exclude_binaries=False + 把 binaries/datas 一起交给 EXE，
+# 并且不接 COLLECT —— 这样只产出 dist/Portable/LCSAY.exe 一个文件。
+exe = EXE(
+    pyz,
+    a.scripts,
+    a.binaries,
+    a.datas,
+    [],
+    exclude_binaries=False,
+    name="LCSAY",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    upx_exclude=[],
+    console=False,
+    disable_windowed_traceback=False,
+    icon="assets/lcsay.ico",
+)

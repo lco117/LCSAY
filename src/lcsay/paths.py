@@ -1,0 +1,112 @@
+"""路径解析：配置、日志、模型、内置资源都从这里取。
+
+三条规则：
+1. 用户数据默认落在 `%LOCALAPPDATA%/LCSAY`（绿色版可用 `portable.txt` 改成 exe 旁 `data/`，
+   环境变量 `LCSAY_HOME` 优先级最高）。
+2. 模型不随 exe 发（850 MB），统一放 `数据目录/models`，首次运行时按需下载。
+3. 内置资源（Silero VAD ONNX）随程序走：PyInstaller 单目录下在 `_internal`，
+   onefile 下在 `sys._MEIPASS`，源码直跑时就在包内 `assets/`。
+"""
+
+from __future__ import annotations
+
+import os
+import shutil
+import sys
+from pathlib import Path
+
+APP_NAME = "LCSAY"
+DATA_ENV = "LCSAY_HOME"
+
+
+def is_frozen() -> bool:
+    """是不是 PyInstaller 打包后的运行态。"""
+    return bool(getattr(sys, "frozen", False))
+
+
+def exe_dir() -> Path:
+    """可执行文件所在目录（源码直跑时是包目录）。"""
+    if is_frozen():
+        return Path(sys.executable).resolve().parent
+    return Path(__file__).resolve().parent
+
+
+def _ensure(path: Path) -> Path:
+    path.mkdir(parents=True, exist_ok=True)
+    return path
+
+
+def _legacy_local_root() -> Path:
+    local = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
+    return Path(local)
+
+
+def _migrate_legacy_home(target: Path) -> None:
+    """从旧品牌目录（`%LOCALAPPDATA%/SayLine`）搬一次配置过来。
+
+    改名之后数据目录也换了名字。不搬的话，老用户的 API key、设备选择、
+    提示词全部"消失"，看起来像全新安装。这里只搬**小文件**（config.json）：
+    模型目录动辄几百 MB，让用户自己决定是重新下载还是在设置里指回旧路径，
+    不替他们复制一遍。
+    """
+    legacy = _legacy_local_root() / "SayLine"
+    if target.exists() or not legacy.is_dir():
+        return
+    target.mkdir(parents=True, exist_ok=True)
+    for name in ("config.json", "portable.txt"):
+        src = legacy / name
+        if src.is_file():
+            try:
+                shutil.copy2(src, target / name)
+            except OSError:
+                pass
+
+
+def data_dir() -> Path:
+    """可写的数据根目录：配置、日志、模型、历史都在这下面。"""
+    env = (os.environ.get(DATA_ENV) or "").strip()
+    if env:
+        return _ensure(Path(env).expanduser())
+    if (exe_dir() / "portable.txt").is_file():
+        return _ensure(exe_dir() / "data")
+    target = _legacy_local_root() / APP_NAME
+    if not target.exists():
+        _migrate_legacy_home(target)
+    return _ensure(target)
+
+
+def models_dir() -> Path:
+    return _ensure(data_dir() / "models")
+
+
+def logs_dir() -> Path:
+    return _ensure(data_dir() / "logs")
+
+
+def config_path() -> Path:
+    return data_dir() / "config.json"
+
+
+def history_path() -> Path:
+    return data_dir() / "history.jsonl"
+
+
+def asset_path(name: str) -> Path:
+    """内置只读资源（例如 silero_vad_v4.onnx）。"""
+    candidates: list[Path] = []
+    meipass = getattr(sys, "_MEIPASS", None)
+    if meipass:
+        candidates.append(Path(meipass) / "lcsay" / "assets" / name)
+        candidates.append(Path(meipass) / "assets" / name)
+    candidates.append(Path(__file__).resolve().parent / "assets" / name)
+    # 单目录打包：资源可能被收进 _internal/lcsay/assets
+    candidates.append(exe_dir() / "_internal" / "lcsay" / "assets" / name)
+    candidates.append(exe_dir() / "lcsay" / "assets" / name)
+    for path in candidates:
+        if path.is_file():
+            return path
+    return candidates[-1]
+
+
+def human_mb(size: int | float) -> str:
+    return f"{float(size) / 1024 / 1024:.1f} MB"

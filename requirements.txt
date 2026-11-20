@@ -1,0 +1,8 @@
+# runtime 依赖（与 pyproject.toml 的 dependencies 保持一致，供 pip install -r 使用）
+transcribe-cpp==0.4.2
+numpy>=1.26
+onnxruntime>=1.17
+sounddevice>=0.4.6
+openai>=1.40
+httpx>=0.27
+python-osc>=1.8

@@ -1,0 +1,81 @@
+﻿<#
+.SYNOPSIS
+    用 PyInstaller 构建单文件 Portable 版（一个 exe，双击即用）。
+
+.DESCRIPTION
+    和 build_exe.ps1 并行，互不影响：
+      - build_exe.ps1      → dist\LCSAY\LCSAY.exe（单目录，打 zip）
+      - build_portable.ps1 → dist\LCSAY-<ver>-win64-Portable.exe（单文件）
+
+    代价见 lcsay-portable.spec 的注释：冷启动多 3~5 秒、杀软更敏感。
+
+.EXAMPLE
+    powershell -NoProfile -ExecutionPolicy Bypass -File scriptsuild_portable.ps1 -Version 1.1.7
+    powershell -NoProfile -ExecutionPolicy Bypass -File scriptsuild_portable.ps1 -Version 1.1.7 -SkipDeps
+#>
+param(
+    [string]$Version = "",
+    [switch]$SkipDeps,
+    [string]$PythonExe = ""
+)
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+if (-not $Version) {
+    $pyproject = Get-Content (Join-Path $root "pyproject.toml") -Raw
+    if ($pyproject -match '(?m)^version\s*=\s*"([^"]+)"') { $Version = $Matches[1] }
+}
+if (-not $Version) { throw "无法确定版本号，请用 -Version 指定" }
+
+function Resolve-Python {
+    param([string]$Hint)
+    if ($Hint) {
+        if (Test-Path $Hint) { return $Hint }
+        $cmd = Get-Command $Hint -ErrorAction SilentlyContinue
+        if ($cmd) { return $cmd.Source }
+        throw "找不到 Python：$Hint"
+    }
+    $venv = Join-Path $root ".venv\Scripts\python.exe"
+    if (Test-Path $venv) { return $venv }
+    $cmd = Get-Command python -ErrorAction SilentlyContinue
+    if ($cmd) { return $cmd.Source }
+    throw "找不到 Python"
+}
+
+$python = Resolve-Python -Hint $PythonExe
+Write-Host "版本：$Version" -ForegroundColor Cyan
+Write-Host "解释器：$python" -ForegroundColor DarkGray
+
+if (-not $SkipDeps) {
+    Write-Host "[1/3] 安装依赖" -ForegroundColor Cyan
+    & $python -m pip install -q --upgrade pip
+    & $python -m pip install -q -r requirements-dev.txt
+    & $python -m pip install -q -e .
+} else {
+    Write-Host "[1/3] 跳过依赖安装（-SkipDeps）" -ForegroundColor DarkGray
+}
+
+Write-Host "[2/3] 构建单文件" -ForegroundColor Cyan
+$distDir = Join-Path $root "dist-portable"
+$workDir = Join-Path $root "build-portable"
+& $python -m PyInstaller --noconfirm --clean `
+    --distpath $distDir --workpath $workDir `
+    lcsay-portable.spec
+if ($LASTEXITCODE -ne 0) { throw "PyInstaller 构建失败" }
+
+$built = Join-Path $distDir "LCSAY.exe"
+if (-not (Test-Path $built)) { throw "找不到 $built" }
+
+$target = Join-Path $root "dist\LCSAY-$Version-win64-Portable.exe"
+if (-not (Test-Path (Join-Path $root "dist"))) { New-Item -ItemType Directory (Join-Path $root "dist") | Out-Null }
+Copy-Item $built $target -Force
+
+$mb = (Get-Item $target).Length / 1MB
+Write-Host ("[3/3] 完成：{0}  {1:N1} MB" -f $target, $mb) -ForegroundColor Green
+
+# 冒烟：单文件 exe 能不能起来
+& $target --version
+if ($LASTEXITCODE -ne 0) { throw "Portable exe 无法运行" }
+Write-Host "冒烟测试通过" -ForegroundColor Green

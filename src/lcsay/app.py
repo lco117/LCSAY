@@ -1,0 +1,1326 @@
+"""桌面应用（tkinter）：设置 + 控制 + 实时字幕 + 译文历史。
+
+只有一个窗口 + 一条底部悬浮条（OverlayBar 是主窗口的 Toplevel）。
+线程模型很朴素：引擎在别的线程干活，把事件塞进 queue；主线程每 80 ms 排空队列、
+刷新界面。tkinter 不是线程安全的，所有控件操作都发生在主线程。
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import sys
+import threading
+import time
+import tkinter as tk
+import traceback
+import webbrowser
+from pathlib import Path
+from tkinter import filedialog, messagebox, ttk
+
+from . import APP_TITLE, __version__
+from .engine import PHASE_RECORDING, Engine, EngineError
+from .hotkey import HotkeyError, HotkeyListener, format_hotkey
+from .logsetup import setup_logging
+from .models import ModelDownloader, model_status
+from .outputs import set_clipboard
+from .overlay import OverlayBar
+from .paths import data_dir, history_path, logs_dir, models_dir
+from .settings import ENGINE_PRESETS, LANG_LABELS, Settings
+from .theme import (BASE_FONT, LevelBar, RoundButton, SegmentedTabs,
+                    StatusPill, ToggleSwitch, apply_style, palette_for)
+from .update import (DownloadProgress, UpdateError, Updater, is_due, save_state)
+from .audio import list_devices
+
+log = logging.getLogger("app")
+
+POLL_MS = 80
+SAVE_DEBOUNCE_MS = 600
+
+def button_label(mode: str, recording: bool) -> str:
+    """主按钮文案：连续监听叫「监听」，按次说话叫「说话」。"""
+    if mode == "vad":
+        return "停止监听" if recording else "开始监听"
+    return "结束" if recording else "开始说话"
+
+
+def status_text(mode: str, seconds: float) -> str:
+    return f"监听中 {seconds:.0f}s" if mode == "vad" else f"录音中 {seconds:.0f}s"
+
+
+class LCSAYApp:
+    def __init__(self, root: tk.Tk, settings: Settings | None = None) -> None:
+        self.root = root
+        self.settings = settings or Settings.load()
+        self.events: queue.Queue = queue.Queue()
+        self.engine = Engine(lambda: self.settings, on_event=self._on_engine_event)
+        self.downloader = ModelDownloader(on_progress=lambda d: self.events.put(("model", d)))
+        # 自更新：查 GitHub Release（私有仓库要只读 token），左下角提示卡一键装
+        self.updater = Updater(lambda: self.settings)
+        self.update_info = None
+        self.update_progress = DownloadProgress()
+        self.update_cancel = threading.Event()
+        self.update_busy = False
+        self._model_loading = False
+        self.hotkey: HotkeyListener | None = None
+        self._save_job = None
+        self._closing = False
+        self.vars: dict[str, tk.Variable] = {}
+        self.widgets: dict[str, tk.Widget] = {}
+        self.pairs: list[dict] = []
+
+        self.palette = palette_for(self.settings.theme)
+        self._toast_visible = False
+
+        self.root.title(f"{APP_TITLE} v{__version__}")
+        self.root.minsize(1000, 720)
+        self.root.geometry("1120x820")
+        self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        try:                      # 高分屏下别糊
+            self.root.tk.call("tk", "scaling", 1.25)
+        except tk.TclError:
+            pass
+
+        self.overlay = OverlayBar(
+            self.root, self._overlay_palette(), self.settings.overlay_size,
+            self.settings.overlay_opacity, self.settings.overlay_gap,
+            on_open_settings=self._open_settings_from_overlay,
+            on_disable=self._disable_overlay_from_menu)
+        self._build_styles()
+        self._build_layout()
+        self._load_into_widgets()
+        self._register_hotkey()
+        self.root.after(POLL_MS, self._tick)
+        self.root.after(150, self._first_run_check)
+        self.root.after(500, self._auto_load_model)
+        self.root.after(6000, self._schedule_update_check)
+
+    # ---------- 样式与布局 ----------
+    def _switch_tab(self, index: int) -> None:
+        frames = getattr(self, "_tab_frames", [])
+        if 0 <= index < len(frames):
+            frames[index].tkraise()
+
+    # ---------- 悬浮条样式 ----------
+    def _overlay_palette(self):
+        mode = (self.settings.overlay_theme or "auto").lower()
+        return self.palette if mode == "auto" else palette_for(mode)
+
+    def _apply_overlay_style(self) -> None:
+        """把 尺寸/主题/透明度/间距 灌给悬浮条（改了配置立刻生效）。"""
+        self.overlay.configure_style(
+            palette=self._overlay_palette(),
+            size=self.settings.overlay_size,
+            opacity=self.settings.overlay_opacity,
+            gap=self.settings.overlay_gap,
+        )
+
+    # ---------- 悬浮条右键菜单 ----------
+
+    def _open_settings_from_overlay(self) -> None:
+        """右键菜单「打开设置」：主窗口叫到前面并切到「输出」页（开关在那儿）。"""
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self._switch_tab(3)
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+
+    def _disable_overlay_from_menu(self) -> None:
+        """右键菜单「关闭悬浮栏」：只改显示开关，其余链路一概不动。"""
+        self.settings.overlay_enabled = False
+        var = getattr(self, "vars", {}).get("overlay_enabled")
+        if var is not None:
+            var.set(False)
+        self._schedule_save()
+        try:
+            self.status_label.configure(text="悬浮条已关闭（「输出」页可重新打开）")
+        except tk.TclError:
+            pass
+
+    # ---------- 主题 ----------
+    def _toggle(self) -> None:
+        self.events.put(("toggle", {}))
+
+    def _cycle_theme(self) -> None:
+        self._apply_theme("light" if self.palette.name == "dark" else "dark")
+
+    def _apply_theme(self, name: str) -> None:
+        """换主题 = 换调色板 + 重建界面。
+
+        逐个控件改色要维护一张长长的清单（还得记住哪些是 tk、哪些是 ttk），
+        重建虽然闪一下，但永远不会漏色 —— 界面建起来本来就只要几十毫秒。
+        """
+        name = (name or "dark").strip().lower()
+        if name not in ("dark", "light"):
+            name = "dark"
+        if name == self.palette.name and getattr(self, "nb", None) is not None:
+            return
+        self.settings.theme = name
+        self.palette = palette_for(name)
+        self.vars = {}
+        self.widgets = {}
+        overlay_win = getattr(self.overlay, "win", None)
+        for child in list(self.root.winfo_children()):
+            if child is overlay_win:
+                continue
+            try:
+                child.destroy()
+            except Exception:
+                pass
+        self._build_styles()
+        self._build_layout()
+        self._load_into_widgets()
+        try:
+            self._apply_overlay_style()
+        except Exception:
+            pass
+        if self._toast_visible and self.update_info is not None:
+            self._show_update_toast(self.update_info)
+        self._schedule_save()
+
+    def _build_styles(self) -> None:
+        apply_style(self.root, self.palette)
+
+    def _build_layout(self) -> None:
+        pad = 16
+        # ---- 顶部：品牌 + 状态胶囊 + 主按钮 + 主题切换 ----
+        hero = ttk.Frame(self.root, style="Card.TFrame", padding=(22, 18))
+        hero.pack(fill="x", padx=pad, pady=(pad, 10))
+
+        left = ttk.Frame(hero, style="Card.TFrame")
+        left.pack(side="left", fill="x", expand=True)
+        ttk.Label(left, text="LCSAY", style="CardTitle.TLabel").pack(anchor="w")
+        ttk.Label(left, text="说中文，VRChat 气泡与悬浮条里直接出译文",
+                  style="CardHint.TLabel").pack(anchor="w", pady=(2, 8))
+
+        chips = ttk.Frame(left, style="Card.TFrame")
+        chips.pack(anchor="w")
+        self.status_pill = StatusPill(chips, self.palette, "就绪", "dim",
+                                      bg=self.palette.surface)
+        self.status_pill.pack(side="left")
+        self.hotkey_label = ttk.Label(
+            chips, text=f"   热键 {format_hotkey(self.settings.hotkey)}",
+            style="CardHint.TLabel")
+        self.hotkey_label.pack(side="left")
+
+        right = ttk.Frame(hero, style="Card.TFrame")
+        right.pack(side="right")
+        self.toggle_btn = RoundButton(
+            right, "开始说话", self._toggle, self.palette, kind="primary",
+            width=186, height=48, radius=12, font=(BASE_FONT, 12, "bold"),
+            bg=self.palette.surface)
+        self.toggle_btn.pack(side="right")
+        self.theme_btn = RoundButton(
+            right, f"主题：{self.palette.label}", self._cycle_theme, self.palette,
+            kind="ghost", width=126, height=34, radius=9,
+            font=(BASE_FONT, 10), bg=self.palette.surface)
+        self.theme_btn.pack(side="right", padx=(0, 10))
+
+        # ---- 中部：实时字幕 + 电平 ----
+        meter = ttk.Frame(self.root, style="Card.TFrame", padding=(22, 14))
+        meter.pack(fill="x", padx=pad, pady=(0, 10))
+        self.caption_label = ttk.Label(
+            meter, text="按热键开始说话；字幕会在这里和屏幕底部同时出现",
+            style="CardCaption.TLabel")
+        self.caption_label.pack(fill="x", pady=(0, 10))
+        self.level_bar = LevelBar(meter, self.palette, height=12,
+                                  bg=self.palette.surface)
+        self.level_bar.pack(fill="x")
+
+        # ---- 页签（自绘分段控件 + 叠放的页面）----
+        self.tabs_bar = SegmentedTabs(
+            self.root, ["控制", "识别", "翻译", "输出", "模型与关于"],
+            self.palette, self._switch_tab)
+        self.tabs_bar.pack(fill="x", padx=pad, pady=(0, 8))
+
+        self.tab_host = ttk.Frame(self.root)
+        self.tab_host.pack(fill="both", expand=True, padx=pad, pady=(0, 8))
+        self.tab_host.rowconfigure(0, weight=1)
+        self.tab_host.columnconfigure(0, weight=1)
+
+        self.tab_home = ttk.Frame(self.tab_host, padding=14)
+        self.tab_asr = ttk.Frame(self.tab_host, padding=14)
+        self.tab_translate = ttk.Frame(self.tab_host, padding=14)
+        self.tab_output = ttk.Frame(self.tab_host, padding=14)
+        self.tab_about = ttk.Frame(self.tab_host, padding=14)
+        self._tab_frames = [self.tab_home, self.tab_asr, self.tab_translate,
+                            self.tab_output, self.tab_about]
+        for frame in self._tab_frames:
+            frame.grid(row=0, column=0, sticky="nsew")
+
+        self._build_home(self.tab_home)
+        self._build_asr(self.tab_asr)
+        self._build_translate(self.tab_translate)
+        self._build_output(self.tab_output)
+        self._build_about(self.tab_about)
+
+        self.nb = self.tabs_bar          # 兼容旧引用（_apply_theme 里判空用）
+        self._switch_tab(0)
+
+        bottom = ttk.Frame(self.root, padding=(pad + 2, 0, pad + 2, 10))
+        bottom.pack(fill="x")
+        self.status_label = ttk.Label(bottom, text="", style="Dim.TLabel")
+        self.status_label.pack(side="left")
+
+        self._build_update_toast()
+
+    def _build_home(self, parent: ttk.Frame) -> None:
+        head = ttk.Frame(parent)
+        head.pack(fill="x", pady=(0, 10))
+        ttk.Label(head, text="本次会话", style="H1.TLabel").pack(side="left")
+        ttk.Label(head, text="原文（ASR）/ 译文，右侧两列是各自的耗时",
+                  style="Dim.TLabel").pack(side="left", padx=(12, 0))
+
+        row = ttk.Frame(parent)
+        row.pack(side="bottom", fill="x", pady=(10, 0))
+        RoundButton(row, "复制表格", self._copy_all, self.palette, kind="secondary",
+                    width=112, height=34, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="left")
+        RoundButton(row, "清空", self._clear_text, self.palette, kind="ghost",
+                    width=76, height=34, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="left", padx=8)
+        RoundButton(row, "打开历史", lambda: self._open(history_path()), self.palette,
+                    kind="ghost", width=108, height=34, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="left")
+        self.table_hint = ttk.Label(row, text="", style="Dim.TLabel")
+        self.table_hint.pack(side="right")
+
+        box = tk.Frame(parent, bg=self.palette.surface, highlightthickness=1,
+                       highlightbackground=self.palette.border)
+        box.pack(fill="both", expand=True)
+        columns = ("src", "dst", "stt", "tr")
+        self.table = ttk.Treeview(box, columns=columns, show="headings", height=12)
+        self.table.heading("src", text="原文（STT）")
+        self.table.heading("dst", text="译文")
+        self.table.heading("stt", text="STT")
+        self.table.heading("tr", text="翻译")
+        self.table.column("src", width=380, anchor="w", stretch=True)
+        self.table.column("dst", width=380, anchor="w", stretch=True)
+        self.table.column("stt", width=80, anchor="e", stretch=False)
+        self.table.column("tr", width=80, anchor="e", stretch=False)
+        self.table.pack(fill="both", expand=True, side="left")
+        scroll = ttk.Scrollbar(box, orient="vertical", command=self.table.yview)
+        scroll.pack(side="right", fill="y")
+        self.table.configure(yscrollcommand=scroll.set)
+        self.table.tag_configure("odd", background=self.palette.surface)
+        self.table.tag_configure("even", background=self.palette.surface_alt)
+        self._row_index = 0
+
+    # ---------- 控件工厂 ----------
+    def _var(self, key: str, kind: str = "str"):
+        make = {"str": tk.StringVar, "int": tk.IntVar, "bool": tk.BooleanVar}[kind]
+        var = make()
+        var.trace_add("write", lambda *_: self._schedule_save())
+        self.vars[key] = var
+        return var
+
+    def _auto_kind(self, key: str) -> str:
+        current = getattr(self.settings, key)
+        if isinstance(current, bool):
+            return "bool"
+        if isinstance(current, int):
+            return "int"
+        return "str"
+
+    def _entry(self, parent, row: int, key: str, width: int = 30, show: str | None = None):
+        var = self._var(key)
+        widget = ttk.Entry(parent, textvariable=var, width=width, show=show or "")
+        widget.grid(row=row, column=1, sticky="we", pady=3)
+        self.widgets[key] = widget
+        return widget
+
+    def _spin(self, parent, row: int, key: str, low, high, inc=1.0, width: int = 8):
+        kind = "int" if isinstance(getattr(self.settings, key), int) else "str"
+        var = (self._var(key, "int") if kind == "int" else tk.StringVar())
+        if kind != "int":
+            var.trace_add("write", lambda *_: self._schedule_save())
+            self.vars[key] = var
+        widget = ttk.Spinbox(parent, from_=low, to=high, increment=inc, width=width,
+                             textvariable=var)
+        widget.grid(row=row, column=1, sticky="w", pady=3)
+        self.widgets[key] = widget
+        return widget
+
+    def _spin_in_row(self, parent, row: int, key: str, low, high, inc=1.0,
+                     width: int = 6, column: int = 1):
+        kind = "int" if isinstance(getattr(self.settings, key), int) else "str"
+        var = self._var(key, "int") if kind == "int" else self._var(key)
+        widget = ttk.Spinbox(parent, from_=low, to=high, increment=inc, width=width,
+                             textvariable=var)
+        widget.grid(row=row, column=column, sticky="w", pady=3)
+        self.widgets[key] = widget
+        return widget
+
+    def _combo(self, parent, row: int, key: str, values: list[str], width: int = 26,
+               labels: dict | None = None):
+        var = self._var(key)
+        widget = ttk.Combobox(parent, textvariable=var, values=values, width=width,
+                              state="readonly")
+        widget.grid(row=row, column=1, sticky="we", pady=3)
+        widget.bind("<<ComboboxSelected>>", lambda _e: self._on_combo(key))
+        self.widgets[key] = widget
+        if labels:
+            self.widgets[key + ":labels"] = labels  # type: ignore[assignment]
+        return widget
+
+    def _check(self, parent, row: int, key: str, text: str):
+        var = self._var(key, "bool")
+        widget = ToggleSwitch(parent, text, var, self.palette,
+                              command=lambda: self._on_check(key))
+        widget.grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
+        self.widgets[key] = widget
+        return widget
+
+    def _hint(self, parent, row: int, text: str) -> None:
+        ttk.Label(parent, text=text, style="Dim.TLabel").grid(
+            row=row, column=0, columnspan=2, sticky="w", pady=(0, 6))
+
+    # ---------- 识别页 ----------
+    def _build_asr(self, parent: ttk.Frame) -> None:
+        parent.columnconfigure(1, weight=1)
+        ttk.Label(parent, text="麦克风").grid(row=0, column=0, sticky="w", pady=3)
+        self.device_combo = ttk.Combobox(parent, state="readonly", width=40)
+        self.device_combo.grid(row=0, column=1, sticky="we", pady=3)
+        self.device_combo.bind("<<ComboboxSelected>>", lambda _e: self._schedule_save())
+        ttk.Button(parent, text="刷新", command=self._refresh_devices).grid(
+            row=0, column=2, padx=(6, 0))
+
+        ttk.Label(parent, text="说话方式").grid(row=1, column=0, sticky="w", pady=3)
+        self.mode_var = tk.StringVar()
+        self.mode_var.trace_add("write", lambda *_: self._schedule_save())
+        ttk.Combobox(parent, textvariable=self.mode_var, state="readonly", width=40,
+                     values=["按住/按一下热键定界（ptt）", "常开连续监听，VAD 自动切句（vad）"]
+                     ).grid(row=1, column=1, sticky="we", pady=3)
+
+        ttk.Label(parent, text="识别后端").grid(row=2, column=0, sticky="w", pady=3)
+        self.backend_var = tk.StringVar()
+        self.backend_var.trace_add("write", lambda *_: self._schedule_save())
+        ttk.Combobox(parent, textvariable=self.backend_var, state="readonly", width=40,
+                     values=["cpu（不占显存，约 4 倍实时）",
+                             "vulkan（低延迟 ~30 倍实时，常驻约 800 MiB 显存）"]
+                     ).grid(row=2, column=1, sticky="we", pady=3)
+
+        self._check(parent, 3, "live_caption", "实时字幕（边说边出字；连续监听时也显示）")
+        ttk.Label(parent, text="字幕重识别间隔 ms（0=自动）").grid(row=4, column=0, sticky="w", pady=3)
+        self._spin(parent, 4, "caption_step_ms", 0, 3000, 100)
+        ttk.Label(parent, text="字幕窗口秒数").grid(row=5, column=0, sticky="w", pady=3)
+        self._spin(parent, 5, "caption_window_s", 2, 20, 1)
+        ttk.Label(parent, text="静音判定 ms（连续监听）").grid(row=6, column=0, sticky="w", pady=3)
+        self._spin(parent, 6, "vad_min_silence_ms", 200, 2000, 50)
+        ttk.Label(parent, text="单段上限秒").grid(row=7, column=0, sticky="w", pady=3)
+        self._spin(parent, 7, "max_speech_s", 3, 60, 1)
+        self._hint(parent, 8, "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
+        self._hint(parent, 9, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
+
+    # ---------- 翻译页 ----------
+    def _build_translate(self, parent: ttk.Frame) -> None:
+        parent.columnconfigure(1, weight=1)
+        ttk.Label(parent, text="翻译引擎").grid(row=0, column=0, sticky="w", pady=3)
+        self.engine_var = tk.StringVar()
+        self.engine_var.trace_add("write", lambda *_: self._schedule_save())
+        self.engine_combo = ttk.Combobox(
+            parent, textvariable=self.engine_var, state="readonly", width=46,
+            values=[ENGINE_PRESETS[k]["label"] for k in ENGINE_PRESETS],
+        )
+        self.engine_combo.grid(row=0, column=1, sticky="we", pady=3)
+        self.engine_combo.bind("<<ComboboxSelected>>", lambda _e: self._on_engine_change())
+
+        self._labelled_entry(parent, 1, "接口地址 base_url", "base_url", 46)
+        self._labelled_entry(parent, 2, "模型名", "model", 46)
+        self._labelled_entry(parent, 3, "API Key", "api_key", 46, show="*")
+
+        ttk.Label(parent, text="源语言 → 目标语言").grid(row=4, column=0, sticky="w", pady=3)
+        lang_row = ttk.Frame(parent)
+        lang_row.grid(row=4, column=1, sticky="we", pady=3)
+        self.source_var = tk.StringVar()
+        self.target_var = tk.StringVar()
+        for var in (self.source_var, self.target_var):
+            var.trace_add("write", lambda *_: self._schedule_save())
+        ttk.Combobox(lang_row, textvariable=self.source_var, state="readonly", width=12,
+                     values=[f"{code} {name}" for code, name in LANG_LABELS.items()]
+                     ).pack(side="left")
+        ttk.Label(lang_row, text="→").pack(side="left", padx=6)
+        ttk.Combobox(lang_row, textvariable=self.target_var, state="readonly", width=12,
+                     values=[f"{code} {name}" for code, name in LANG_LABELS.items()]
+                     ).pack(side="left")
+
+        ttk.Label(parent, text="并发 / 并条句数").grid(row=5, column=0, sticky="w", pady=3)
+        pair_row = ttk.Frame(parent)
+        pair_row.grid(row=5, column=1, sticky="w", pady=3)
+        self._spin_in(pair_row, "concurrency", 1, 4, 1)
+        self._spin_in(pair_row, "batch_sentences", 1, 5, 1)
+        ttk.Label(pair_row, text="  前文句数").pack(side="left", padx=(10, 4))
+        self._spin_in(pair_row, "context_sentences", 0, 3, 1)
+
+        ttk.Label(parent, text="短句并条上限字数").grid(row=6, column=0, sticky="w", pady=3)
+        self._spin(parent, 6, "merge_below_chars", 0, 200, 10)
+        ttk.Label(parent, text="单条最短停留秒").grid(row=7, column=0, sticky="w", pady=3)
+        self._spin(parent, 7, "min_interval_s", 0.5, 30, 0.5)
+        ttk.Label(parent, text="请求超时秒").grid(row=8, column=0, sticky="w", pady=3)
+        self._spin(parent, 8, "timeout_s", 2, 60, 1)
+        self._check(parent, 9, "show_source", "译文后面带上原文（译文 (原文)）")
+        ttk.Label(parent, text="自定义系统提示词（留空用内置）").grid(row=10, column=0, sticky="nw", pady=3)
+        self.prompt_text = tk.Text(parent, height=3, wrap="word", relief="flat", bd=0,
+                                   highlightthickness=1,
+                                   highlightbackground=self.palette.border,
+                                   font=(BASE_FONT, 11), padx=8, pady=6,
+                                   bg=self.palette.surface, fg=self.palette.text,
+                                   insertbackground=self.palette.text)
+        self.prompt_text.grid(row=10, column=1, sticky="we", pady=3)
+        self.prompt_text.bind("<FocusOut>", lambda _e: self._schedule_save())
+        self._hint(parent, 11, "Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 base_url/model 即可。")
+
+    def _labelled_entry(self, parent, row: int, text: str, key: str, width: int = 30,
+                        show: str | None = None) -> None:
+        ttk.Label(parent, text=text).grid(row=row, column=0, sticky="w", pady=3)
+        self._entry(parent, row, key, width, show)
+
+    def _spin_in(self, parent, key: str, low, high, inc=1.0, width: int = 6):
+        kind = "int" if isinstance(getattr(self.settings, key), int) else "str"
+        var = self._var(key, "int") if kind == "int" else self._var(key)
+        widget = ttk.Spinbox(parent, from_=low, to=high, increment=inc, width=width,
+                             textvariable=var)
+        widget.pack(side="left")
+        self.widgets[key] = widget
+        return widget
+
+    # ---------- 输出页 ----------
+    def _build_output(self, parent: ttk.Frame) -> None:
+        parent.columnconfigure(1, weight=1)
+        self._check(parent, 0, "osc_enabled", "发送到 VRChat chatbox（OSC）")
+        ttk.Label(parent, text="OSC 地址 / 端口").grid(row=1, column=0, sticky="w", pady=3)
+        osc_row = ttk.Frame(parent)
+        osc_row.grid(row=1, column=1, sticky="w", pady=3)
+        ttk.Entry(osc_row, textvariable=self._var("osc_host"), width=16).pack(side="left")
+        ttk.Label(osc_row, text=" : ").pack(side="left")
+        ttk.Spinbox(osc_row, from_=1, to=65535, width=8,
+                    textvariable=self._var("osc_port", "int")).pack(side="left")
+        self._check(parent, 2, "play_sound", "发送时播放提示音")
+
+        ttk.Separator(parent).grid(row=3, column=0, columnspan=2, sticky="we", pady=8)
+        self._check(parent, 4, "clipboard_enabled", "同时写入系统剪贴板")
+        ttk.Label(parent, text="剪贴板内容").grid(row=5, column=0, sticky="w", pady=3)
+        self.clip_mode_var = tk.StringVar()
+        self.clip_mode_var.trace_add("write", lambda *_: self._on_clip_change())
+        ttk.Combobox(parent, textvariable=self.clip_mode_var, state="readonly", width=22,
+                     values=[CLIP_MODE_LABELS[k] for k in ("translation", "source", "both")]
+                     ).grid(row=5, column=1, sticky="w", pady=3)
+
+        self._check(parent, 6, "clipboard_auto_paste", "自动粘贴到当前前台窗口（Ctrl+V）")
+        ttk.Label(parent, text="粘贴时机").grid(row=7, column=0, sticky="w", pady=3)
+        self.paste_when_var = tk.StringVar()
+        self.paste_when_var.trace_add("write", lambda *_: self._on_clip_change())
+        ttk.Combobox(parent, textvariable=self.paste_when_var, state="readonly", width=22,
+                     values=[PASTE_WHEN_LABELS[k] for k in ("session", "each")]
+                     ).grid(row=7, column=1, sticky="w", pady=3)
+        ttk.Label(parent, text="粘贴前延迟 ms").grid(row=8, column=0, sticky="w", pady=3)
+        self._spin_in_row(parent, 8, "clipboard_paste_delay_ms", 0, 5000, 50, 7)
+
+        ttk.Separator(parent).grid(row=9, column=0, columnspan=2, sticky="we", pady=8)
+        ttk.Label(parent, text="单条字符上限").grid(row=10, column=0, sticky="w", pady=3)
+        self._spin(parent, 10, "chunk_limit", 20, 144, 4)
+        ttk.Label(parent, text="句间分隔").grid(row=11, column=0, sticky="w", pady=3)
+        self.sep_var = tk.StringVar()
+        self.sep_var.trace_add("write", lambda *_: self._schedule_save())
+        ttk.Combobox(parent, textvariable=self.sep_var, state="readonly", width=20,
+                     values=["一句一行（nl）", "空格隔开（space）"]
+                     ).grid(row=11, column=1, sticky="w", pady=3)
+
+        self._check(parent, 12, "overlay_enabled", "显示底部悬浮条（鼠标穿透）")
+        ttk.Label(parent, text="悬浮条尺寸").grid(row=13, column=0, sticky="w", pady=3)
+        self.overlay_size_var = tk.StringVar()
+        self.overlay_size_var.trace_add("write", lambda *_: self._on_overlay_change())
+        ttk.Combobox(parent, textvariable=self.overlay_size_var, state="readonly", width=20,
+                     values=[OVERLAY_SIZE_LABELS[k] for k in ("small", "medium", "large")]
+                     ).grid(row=13, column=1, sticky="w", pady=3)
+
+        ttk.Label(parent, text="悬浮条主题").grid(row=14, column=0, sticky="w", pady=3)
+        self.overlay_theme_var = tk.StringVar()
+        self.overlay_theme_var.trace_add("write", lambda *_: self._on_overlay_change())
+        ttk.Combobox(parent, textvariable=self.overlay_theme_var, state="readonly", width=20,
+                     values=[OVERLAY_THEME_LABELS[k] for k in ("auto", "dark", "light")]
+                     ).grid(row=14, column=1, sticky="w", pady=3)
+
+        ttk.Label(parent, text="透明度 / 底部间距").grid(row=15, column=0, sticky="w", pady=3)
+        tweak = ttk.Frame(parent)
+        tweak.grid(row=15, column=1, sticky="w", pady=3)
+        self._spin_in_row(tweak, 0, "overlay_opacity", 0.3, 1.0, 0.02, 6, column=0)
+        ttk.Label(tweak, text="  距底 px").grid(row=0, column=1, sticky="w", padx=(8, 4))
+        self._spin_in_row(tweak, 0, "overlay_gap", 0, 400, 8, 6, column=2)
+
+        self._hint(parent, 16, "VRChat 侧要开：Action Menu → Options → OSC → Enabled。"
+                              "气泡单条硬限 144 字符。")
+        self._hint(parent, 17, "自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，"
+                              "默认关闭。")
+
+    # ---------- 模型与关于 ----------
+    def _build_about(self, parent: ttk.Frame) -> None:
+        parent.columnconfigure(1, weight=1)
+        ttk.Label(parent, text="ASR 模型").grid(row=0, column=0, sticky="w", pady=3)
+        self.model_label = ttk.Label(parent, text="…")
+        self.model_label.grid(row=0, column=1, sticky="w", pady=3)
+        ttk.Label(parent, text="下载源").grid(row=1, column=0, sticky="w", pady=3)
+        self.mirror_var = tk.StringVar()
+        self.mirror_combo = ttk.Combobox(parent, textvariable=self.mirror_var,
+                                         state="readonly", width=30)
+        self.mirror_combo.grid(row=1, column=1, sticky="w", pady=3)
+        buttons = ttk.Frame(parent)
+        buttons.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 2))
+        self.download_btn = ttk.Button(buttons, text="下载模型", command=self._start_download)
+        self.download_btn.pack(side="left")
+        self.load_btn = RoundButton(buttons, "加载模型", self._start_model_load,
+                                    self.palette, kind="secondary", width=118,
+                                    height=32, font=(BASE_FONT, 10), bg=self.palette.bg)
+        self.load_btn.pack(side="left", padx=8)
+
+        self.progress = ttk.Progressbar(parent, mode="determinate", maximum=100)
+        self.progress.grid(row=3, column=0, columnspan=2, sticky="we", pady=6)
+        self.model_hint = ttk.Label(parent, text="", style="Dim.TLabel",
+                                   wraplength=960, justify="left")
+        self.model_hint.grid(row=4, column=0, columnspan=2, sticky="w")
+
+        ttk.Separator(parent).grid(row=5, column=0, columnspan=2, sticky="we", pady=10)
+        self._check(parent, 6, "auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
+        ttk.Label(parent, text="热键").grid(row=7, column=0, sticky="w", pady=3)
+        self._entry(parent, 7, "hotkey", 20)
+        ttk.Label(parent, text="外观主题").grid(row=8, column=0, sticky="w", pady=3)
+        self.theme_var = tk.StringVar(value=self.palette.label)
+        self.theme_var.trace_add("write", lambda *_: self._on_theme_pick())
+        ttk.Combobox(parent, textvariable=self.theme_var, state="readonly", width=18,
+                     values=[p.label for p in (palette_for("dark"), palette_for("light"))]
+                     ).grid(row=8, column=1, sticky="w", pady=3)
+
+        ttk.Label(parent, text="日志级别").grid(row=9, column=0, sticky="w", pady=3)
+        self.log_level_var = tk.StringVar()
+        self.log_level_var.trace_add("write", lambda *_: self._schedule_save())
+        ttk.Combobox(parent, textvariable=self.log_level_var, state="readonly", width=20,
+                     values=["DEBUG", "INFO", "WARNING", "ERROR"]).grid(row=9, column=1, sticky="w")
+        row = ttk.Frame(parent)
+        row.grid(row=10, column=0, columnspan=2, sticky="w", pady=8)
+        ttk.Button(row, text="打开数据目录", command=lambda: self._open(data_dir())
+                   ).pack(side="left")
+        ttk.Button(row, text="打开日志", command=lambda: self._open(logs_dir())
+                   ).pack(side="left", padx=6)
+        ttk.Button(row, text="应用热键", command=self._reregister_hotkey).pack(side="left")
+        ttk.Label(parent, text=f"LCSAY v{__version__} · MIT License · "
+                              f"Qwen3-ASR + Index-Translate",
+                  style="Dim.TLabel").grid(row=11, column=0, columnspan=2, sticky="w", pady=(10, 0))
+        ttk.Button(parent, text="检查更新", command=self._manual_update_check
+                   ).grid(row=12, column=1, sticky="w", pady=6)
+        ttk.Button(parent, text="项目主页", command=lambda: webbrowser.open(
+            "https://github.com/lco117/LCSAY")).grid(row=12, column=0, sticky="w", pady=6)
+
+    # ---------- 值 <-> 控件 ----------
+    def _load_into_widgets(self) -> None:
+        s = self.settings
+        for key, var in self.vars.items():
+            value = getattr(s, key, None)
+            try:
+                if isinstance(var, tk.BooleanVar):
+                    var.set(bool(value))
+                elif isinstance(var, tk.IntVar):
+                    var.set(int(value or 0))
+                else:
+                    var.set("" if value is None else str(value))
+            except (tk.TclError, ValueError):
+                pass
+        self.mode_var.set(MODE_LABELS.get(s.mode, MODE_LABELS["ptt"]))
+        self.backend_var.set(BACKEND_LABELS.get(s.asr_backend, BACKEND_LABELS["cpu"]))
+        self.engine_var.set(ENGINE_PRESETS.get(s.engine, ENGINE_PRESETS["index"])["label"])
+        self.source_var.set(f"{s.source_lang} {LANG_LABELS.get(s.source_lang, s.source_lang)}")
+        self.target_var.set(f"{s.target_lang} {LANG_LABELS.get(s.target_lang, s.target_lang)}")
+        self.sep_var.set(SEP_LABELS.get(s.separator, SEP_LABELS["nl"]))
+        self.log_level_var.set(str(s.log_level or "INFO"))
+        self.overlay_size_var.set(OVERLAY_SIZE_LABELS.get(s.overlay_size, "中"))
+        self.overlay_theme_var.set(OVERLAY_THEME_LABELS.get(s.overlay_theme, "跟随主界面"))
+        self.clip_mode_var.set(CLIP_MODE_LABELS.get(s.clipboard_mode, "译文"))
+        self.paste_when_var.set(PASTE_WHEN_LABELS.get(
+            s.clipboard_paste_when, "会话结束时粘一次"))
+        self.prompt_text.delete("1.0", "end")
+        self.prompt_text.insert("1.0", s.system_prompt or "")
+        self.mirror_var.set("")
+        self._refresh_devices()
+        self._refresh_model_status()
+
+    def _refresh_devices(self) -> None:
+        devices = list_devices()
+        self._devices = devices
+        labels = ["系统默认"] + [f"{d['index']}: {d['name']} [{d['hostapi']}]" for d in devices]
+        self.device_combo["values"] = labels
+        current = self.settings.mic_device
+        if current is None or current < 0:
+            self.device_combo.current(0)
+        else:
+            for i, d in enumerate(devices):
+                if d["index"] == current:
+                    self.device_combo.current(i + 1)
+                    break
+            else:
+                self.device_combo.current(0)
+
+    def _refresh_model_status(self) -> None:
+        status = model_status()
+        mirrors = status["mirrors"]
+        self.mirror_combo["values"] = [f"{m['label']}" for m in mirrors]
+        if not self.mirror_var.get():
+            self.mirror_var.set(mirrors[0]["label"])
+        if self.engine.asr is not None:
+            backend = str(self.engine.asr_info.get("backend") or "")
+            self.model_label.configure(text=f"已加载 · {backend} · {status['size_label']}")
+            try:
+                self.load_btn.configure_text("重新加载")
+            except Exception:
+                pass
+        elif status["present"]:
+            self.model_label.configure(text=f"已下载 · {status['size_label']}")
+            self.model_hint.configure(text=status["path"])
+            self.download_btn.configure(state="disabled")
+            self.progress.configure(value=100)
+        else:
+            self.model_label.configure(text=f"未下载 · 需要 {status['size_label']}")
+            self.model_hint.configure(text="点『下载模型』，支持断点续传（下载到 "
+                                           f"{models_dir()}）")
+            self.download_btn.configure(state="normal")
+            self.progress.configure(value=0)
+
+    # ---------- 保存 ----------
+    def _schedule_save(self) -> None:
+        if self._closing:
+            return
+        if self._save_job is not None:
+            try:
+                self.root.after_cancel(self._save_job)
+            except Exception:
+                pass
+        self._save_job = self.root.after(SAVE_DEBOUNCE_MS, self._save)
+
+    def _collect(self) -> Settings:
+        s = self.settings
+        for key, var in list(self.vars.items()):
+            if not hasattr(s, key):
+                continue
+            current = getattr(s, key)
+            try:
+                raw = var.get()
+            except tk.TclError:
+                continue
+            try:
+                if isinstance(current, bool):
+                    setattr(s, key, bool(raw))
+                elif isinstance(current, int):
+                    setattr(s, key, int(float(raw)))
+                elif isinstance(current, float):
+                    setattr(s, key, float(raw))
+                else:
+                    setattr(s, key, str(raw))
+            except (TypeError, ValueError):
+                continue
+        s.mode = MODE_VALUES.get(self.mode_var.get(), s.mode)
+        s.asr_backend = BACKEND_VALUES.get(self.backend_var.get(), s.asr_backend)
+        s.engine = ENGINE_VALUES.get(self.engine_var.get(), s.engine)
+        if self.source_var.get():
+            s.source_lang = self.source_var.get().split()[0]
+        if self.target_var.get():
+            s.target_lang = self.target_var.get().split()[0]
+        s.separator = SEP_VALUES.get(self.sep_var.get(), s.separator)
+        s.log_level = self.log_level_var.get() or s.log_level
+        s.system_prompt = self.prompt_text.get("1.0", "end").strip()
+        idx = self.device_combo.current()
+        if idx <= 0:
+            s.mic_device, s.mic_device_name = -1, ""
+        elif idx - 1 < len(getattr(self, "_devices", [])):
+            device = self._devices[idx - 1]
+            s.mic_device, s.mic_device_name = device["index"], device["name"]
+        s.normalize()
+        return s
+
+    def _save(self) -> None:
+        self._save_job = None
+        previous_backend = self.settings.asr_backend
+        try:
+            self.settings = self._collect()
+            self.settings.save()
+        except Exception as exc:
+            log.warning("保存配置失败：%s", exc)
+            return
+        try:
+            self._apply_overlay_style()
+        except Exception:
+            pass
+        if self.settings.asr_backend != previous_backend and self.engine.asr is not None:
+            if self._model_loading:
+                # 正在加载时别插一脚，等它加载完再按新后端处理
+                log.info("后端已改，等本次加载结束后再生效")
+            else:
+                log.info("识别后端变了，卸载旧会话")
+                self.engine.unload()
+                if self.settings.auto_load_model:
+                    self._start_model_load(auto=True)
+
+    def _on_combo(self, key: str) -> None:
+        self._schedule_save()
+
+    def _on_check(self, key: str) -> None:
+        self._schedule_save()
+
+    def _on_clip_change(self) -> None:
+        self.settings.clipboard_mode = CLIP_MODE_VALUES.get(
+            self.clip_mode_var.get(), self.settings.clipboard_mode)
+        self.settings.clipboard_paste_when = PASTE_WHEN_VALUES.get(
+            self.paste_when_var.get(), self.settings.clipboard_paste_when)
+        self._schedule_save()
+
+    def _on_overlay_change(self) -> None:
+        self.settings.overlay_size = OVERLAY_SIZE_VALUES.get(
+            self.overlay_size_var.get(), self.settings.overlay_size)
+        self.settings.overlay_theme = OVERLAY_THEME_VALUES.get(
+            self.overlay_theme_var.get(), self.settings.overlay_theme)
+        try:
+            self._apply_overlay_style()
+        except Exception:
+            pass
+        self._schedule_save()
+
+    def _on_theme_pick(self) -> None:
+        label = self.theme_var.get()
+        for name in ("dark", "light"):
+            if palette_for(name).label == label:
+                self._apply_theme(name)
+                return
+
+    def _on_engine_change(self) -> None:
+        label = self.engine_var.get()
+        engine = ENGINE_VALUES.get(label)
+        if engine:
+            preset = ENGINE_PRESETS[engine]
+            self.vars["base_url"].set(preset["base_url"])
+            self.vars["model"].set(preset["model"])
+            self.vars["api_key"].set(preset["api_key"])
+        self._schedule_save()
+
+    # ---------- 更新提示（左下角卡片） ----------
+    def _build_update_toast(self) -> None:
+        """屏幕左下角的更新卡片：标题 + 规格 + 三个按钮，默认隐藏。"""
+        p = self.palette
+        self.toast = tk.Frame(self.root, bg=p.surface, bd=0, highlightthickness=1,
+                              highlightbackground=p.border)
+        inner = tk.Frame(self.toast, bg=p.surface)
+        inner.pack(fill="both", expand=True, padx=16, pady=12)
+
+        head = tk.Frame(inner, bg=p.surface)
+        head.pack(fill="x")
+        self.toast_title = tk.Label(head, text="", bg=p.surface, fg=p.text,
+                                    font=(BASE_FONT, 11, "bold"), anchor="w")
+        self.toast_title.pack(side="left")
+        self.toast_close = tk.Label(head, text="×", bg=p.surface, fg=p.text_dim,
+                                    font=(BASE_FONT, 12), cursor="hand2")
+        self.toast_close.pack(side="right")
+        self.toast_close.bind("<Button-1>", lambda _e: self._hide_update_toast())
+
+        self.toast_detail = tk.Label(inner, text="", bg=p.surface, fg=p.text_dim,
+                                     font=(BASE_FONT, 10), anchor="w", justify="left")
+        self.toast_detail.pack(fill="x", pady=(5, 10))
+
+        row = tk.Frame(inner, bg=p.surface)
+        row.pack(fill="x")
+        self.toast_primary = RoundButton(
+            row, "下载并安装", self._start_update, p, kind="primary",
+            width=132, height=34, radius=9, font=(BASE_FONT, 10, "bold"), bg=p.surface)
+        self.toast_primary.pack(side="left")
+        self.toast_later = RoundButton(
+            row, "稍后", self._later_update, p, kind="secondary",
+            width=76, height=34, radius=9, font=(BASE_FONT, 10), bg=p.surface)
+        self.toast_later.pack(side="left", padx=8)
+        self.toast_skip = RoundButton(
+            row, "跳过此版本", self._skip_update, p, kind="ghost",
+            width=104, height=34, radius=9, font=(BASE_FONT, 10), bg=p.surface)
+        self.toast_skip.pack(side="left")
+
+        self._toast_visible = False
+
+    def _show_update_toast(self, info) -> None:
+        self.update_info = info
+        size = info.zip_asset.size if info.zip_asset else 0
+        self.toast_title.configure(text=f"LCSAY {info.tag.lstrip('v')} 可用")
+        self.toast_detail.configure(
+            text=f"当前 {self.updater.current_version} · "
+                 f"新版本 {size / 1024 / 1024:.1f} MB · 下载后自动替换并重启")
+        self.toast_primary.configure_text("下载并安装")
+        self.toast_primary.set_enabled(True)
+        self.toast_later.set_enabled(True)
+        self.toast_skip.set_enabled(True)
+        self._toast_visible = True
+        self.toast.place(relx=0.014, rely=0.985, anchor="sw")
+        self.toast.lift()
+
+    def _hide_update_toast(self) -> None:
+        self._toast_visible = False
+        try:
+            self.toast.place_forget()
+        except Exception:
+            pass
+
+    def _later_update(self) -> None:
+        self._hide_update_toast()
+        save_state(last_check_ts=time.time())
+        self.status_label.configure(text="稍后提醒（24 小时内不再检查）")
+
+    def _skip_update(self) -> None:
+        if self.update_info is not None:
+            self.settings.skipped_version = self.update_info.tag.lstrip("v")
+            try:
+                self.settings.save()
+            except Exception:
+                pass
+            save_state(skipped_version=self.settings.skipped_version, last_check_ts=time.time())
+        self._hide_update_toast()
+        self.status_label.configure(text="已跳过这个版本")
+
+    def _schedule_update_check(self) -> None:
+        """启动 6 秒后查一次（不阻塞界面、不打扰首次运行）。"""
+        if not self.settings.check_updates or not is_due(24.0):
+            return
+        threading.Thread(target=self._check_update_worker, name="update-check",
+                         daemon=True).start()
+
+    def _check_update_worker(self, manual: bool = False) -> None:
+        try:
+            info = self.updater.check()
+            save_state(last_check_ts=time.time())
+            if info is None:
+                if manual:
+                    self.events.put(("info", {"message": "已经是最新版本"}))
+                return
+            if info.tag.lstrip("v") == (self.settings.skipped_version or ""):
+                return
+            self.events.put(("update", info))
+        except UpdateError as exc:
+            log.info("检查更新失败：%s", exc)
+            if manual:
+                self.events.put(("update_error", {"message": str(exc)}))
+        except Exception as exc:                      # 更新坏了不能影响主功能
+            # 这里以前只写一条 log.info，结果一个 NameError 被完全吞掉、
+            # 界面上什么都不出现（踩过）。现在至少留 WARNING，手动点的时候还要回话。
+            log.warning("检查更新异常：%s", exc, exc_info=True)
+            if manual:
+                self.events.put(("update_error", {"message": f"检查更新失败：{exc}"}))
+
+    def _manual_update_check(self) -> None:
+        self.status_label.configure(text="正在检查更新…")
+        threading.Thread(target=self._check_update_worker, args=(True,),
+                         name="update-check-manual", daemon=True).start()
+
+    def _start_update(self) -> None:
+        """下载 → 校验 → 起替换脚本 → 退出本进程（脚本负责覆盖并重启）。"""
+        info = self.update_info
+        if info is None or self.update_busy:
+            return
+        self.update_busy = True
+        self.update_cancel.clear()
+        self.update_progress = DownloadProgress()
+        self.toast_primary.configure_text("下载中…")
+        self.toast_primary.set_enabled(False)
+        self.toast_later.set_enabled(False)
+        self.toast_skip.set_enabled(False)
+
+        def work() -> None:
+            try:
+                path = self.updater.download(info, progress=self.update_progress,
+                                             cancel=self.update_cancel)
+                sums = self.updater.fetch_sums(info)
+                self.updater.verify(path, sums)
+                plan = self.updater.apply(path, restart=True)
+                self.events.put(("update_done", plan))
+            except UpdateError as exc:
+                self.events.put(("update_error", {"message": str(exc)}))
+            except Exception as exc:
+                log.exception("更新失败")
+                self.events.put(("update_error", {"message": f"更新失败：{exc}"}))
+
+        threading.Thread(target=work, name="update-download", daemon=True).start()
+
+    def _on_update_progress(self) -> None:
+        progress = self.update_progress
+        if not self.update_busy:
+            return
+        total = progress.total or 0
+        if progress.phase == "downloading":
+            self.toast_detail.configure(
+                text=f"下载中 {progress.percent:.0f}% · "
+                     f"{progress.done / 1024 / 1024:.1f} / {total / 1024 / 1024:.1f} MB")
+        elif progress.phase == "verifying":
+            self.toast_detail.configure(text="校验安装包…")
+        elif progress.phase == "staged":
+            self.toast_detail.configure(text="准备重启安装…")
+
+    def _update_failed(self, message: str) -> None:
+        self.update_busy = False
+        self._model_loading = False
+        self.toast_primary.configure_text("重试")
+        self.toast_primary.set_enabled(True)
+        self.toast_later.set_enabled(True)
+        self.toast_skip.set_enabled(True)
+        self.toast_detail.configure(text=message)
+        self.status_label.configure(text=message)
+
+    def _finish_update(self, plan: dict) -> None:
+        self.toast_detail.configure(text="正在重启安装，界面马上会关…")
+        self.update_progress.phase = "staged"
+        log.info("更新脚本：%s（日志 %s）", plan.get("script"), plan.get("log"))
+        self.root.after(900, self._quit_for_update)
+
+    def _quit_for_update(self) -> None:
+        """先关引擎和窗口，进程退出后替换脚本才会动手。"""
+        try:
+            self.settings.save()
+        except Exception:
+            pass
+        self.quit()
+
+    # ---------- 引擎事件 ----------
+    def _on_engine_event(self, name: str, payload: dict) -> None:
+        self.events.put((name, payload))
+
+    def _drain_events(self) -> None:
+        while True:
+            try:
+                name, payload = self.events.get_nowait()
+            except queue.Empty:
+                return
+            if name == "toggle":
+                self._do_toggle()
+            elif name == "published":
+                self.pairs.append(payload)
+                self._append_row(payload)
+                if self.settings.clipboard_auto_paste and                         self.settings.clipboard_paste_when == "session":
+                    self.status_label.configure(text="已自动粘贴到前台窗口")
+            elif name == "paste":
+                self.status_label.configure(
+                    text=f"已粘贴 {payload.get('chars', 0)} 字到前台窗口")
+            elif name == "error":
+                self.status_label.configure(text=str(payload.get("message", "")))
+            elif name == "model":
+                self._on_model_progress(payload)
+            elif name == "model_loaded":
+                self._on_model_loaded(payload)
+            elif name == "model_load_failed":
+                self._on_model_load_failed(payload)
+            elif name == "caption":
+                self._apply_caption(payload)
+            elif name == "update":
+                self._show_update_toast(payload)
+            elif name == "update_error":
+                self._update_failed(str(payload.get("message", "")))
+            elif name == "update_done":
+                self._finish_update(payload)
+            elif name == "info":
+                self.status_label.configure(text=str(payload.get("message", "")))
+
+    def _apply_caption(self, payload: dict) -> None:
+        stable = str(payload.get("stable") or "")
+        tentative = str(payload.get("tentative") or "")
+        text = stable + (f"  {tentative}" if tentative else "")
+        self.caption_label.configure(text=text)
+        if self.settings.overlay_enabled:
+            self.overlay.set_caption(stable, tentative)
+
+    def _do_toggle(self) -> None:
+        def work() -> None:
+            try:
+                result = self.engine.toggle()
+                if result.get("reason"):
+                    self.events.put(("error", {"message": result["reason"]}))
+            except EngineError as exc:
+                self.events.put(("error", {"message": str(exc)}))
+                self.events.put(("need_model", {}))
+            except Exception as exc:
+                log.exception("toggle 失败")
+                self.events.put(("error", {"message": f"启动失败：{exc}"}))
+
+        threading.Thread(target=work, name="toggle", daemon=True).start()
+
+    # ---------- 主循环 ----------
+    def _tick(self) -> None:
+        if self._closing:
+            return
+        self._drain_events()
+        state = self.engine.state()
+        phase = state["phase"]
+        labels = {"idle": ("就绪", "dim"), "ready": ("就绪", "ok"),
+                  "loading": ("加载模型…", "warn"), "recording": ("录音中", "danger"),
+                  "finalizing": ("翻译中…", "accent"), "error": ("出错了", "danger")}
+        text, tone = labels.get(phase, (phase, "dim"))
+        recording = phase == "recording"
+        if recording:
+            text = status_text(self.settings.mode, state["recording_s"])
+        if self._model_loading and phase in ("idle", "ready"):
+            text, tone = "加载模型…", "warn"
+        self.status_pill.configure_pill(text, tone)
+        self.toggle_btn.configure_text(button_label(self.settings.mode, recording))
+        self.level_bar.set_level(float(state["level"]))
+
+        if self.settings.overlay_enabled:
+            if phase in ("recording", "finalizing"):
+                self.overlay.show(text)
+                self.overlay.set_level(float(state["level"]))
+            elif self.overlay.visible:
+                self.overlay.hide()
+        elif self.overlay.visible:
+            self.overlay.hide()
+
+        if self.update_busy:
+            self._on_update_progress()
+
+        incr = state.get("incr") or {}
+        if phase in ("ready", "idle") and incr.get("published"):
+            self.status_label.configure(
+                text=f"已发 {incr['published']} 句 · 平均 {incr.get('avg_ms', 0)} ms · "
+                     f"重试 {incr.get('retries', 0)}"
+            )
+        self.root.after(POLL_MS, self._tick)
+
+    def _append_text(self, line: str) -> None:
+        """兼容旧调用：一行文字按「译文 (原文)」拆开塞进表格。"""
+        dst, _, src = (line or "").partition("  (")
+        self._append_row({"dst": dst.strip(), "src": src.rstrip(")").strip()})
+
+    def _append_row(self, item: dict) -> None:
+        stt = item.get("stt_ms")
+        tr = item.get("translate_ms")
+        self._row_index = getattr(self, "_row_index", 0) + 1
+        tag = "even" if self._row_index % 2 == 0 else "odd"
+        self.table.insert("", "end", values=(
+            item.get("src") or "",
+            item.get("dst") or "",
+            f"{int(stt)} ms" if stt else "—",
+            f"{int(tr)} ms" if tr else "—",
+        ), tags=(tag,))
+        last = self.table.get_children()[-1:]
+        if last:
+            self.table.see(last[0])
+        self.table_hint.configure(text=f"共 {self._row_index} 条")
+
+    def _clear_text(self) -> None:
+        self.pairs = []
+        self._row_index = 0
+        for row in self.table.get_children():
+            self.table.delete(row)
+        self.table_hint.configure(text="")
+
+    def _copy_all(self) -> None:
+        rows = [self.table.item(row, "values") for row in self.table.get_children()]
+        if not rows:
+            return
+        content = chr(10).join("\t".join(str(cell) for cell in row) for row in rows)
+        if set_clipboard(content):
+            self.status_label.configure(text=f"已复制 {len(rows)} 行（TSV，可直接粘进表格）")
+
+    # ---------- 加载 / 重新加载模型 ----------
+    def _start_model_load(self, auto: bool = False) -> None:
+        """后台加载 ASR 会话（vulkan 首次约 3 s，cpu 约 0.7 s）。"""
+        if self._model_loading:
+            return
+        status = model_status()
+        if not status["present"]:
+            if auto:
+                return
+            messagebox.showinfo("还没有模型",
+                                "先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MB），再加载。")
+            return
+        self._model_loading = True
+        self.status_label.configure(text="正在加载识别模型…")
+        try:
+            self.load_btn.configure_text("加载中…")
+            self.load_btn.set_enabled(False)
+        except Exception:
+            pass
+        threading.Thread(target=self._model_load_worker, args=(auto,),
+                         name="model-load", daemon=True).start()
+
+    def _auto_load_model(self) -> None:
+        """启动就加载：省掉第一次按热键时的等待。"""
+        if not self.settings.auto_load_model or self.engine.asr is not None:
+            return
+        if not model_status()["present"]:
+            return
+        self._start_model_load(auto=True)
+
+    def _model_load_worker(self, auto: bool) -> None:
+        try:
+            info = self.engine.load()
+            self.events.put(("model_loaded", info))
+        except EngineError as exc:
+            self.events.put(("model_load_failed", {"message": str(exc), "auto": auto}))
+        except Exception as exc:
+            log.exception("加载模型失败")
+            self.events.put(("model_load_failed",
+                             {"message": f"加载模型失败：{exc}", "auto": auto}))
+
+    def _on_model_loaded(self, info: dict) -> None:
+        self._model_loading = False
+        backend = str(info.get("backend") or "")
+        load_s = info.get("load_s") or 0
+        warm = info.get("warmup_s") or 0
+        try:
+            self.load_btn.configure_text("重新加载")
+            self.load_btn.set_enabled(True)
+            self.model_label.configure(text=f"已加载 · {backend}")
+        except Exception:
+            pass
+        self.status_label.configure(
+            text=f"模型就绪：{backend} · 加载 {load_s}s · 预热 {warm}s")
+
+    def _on_model_load_failed(self, payload: dict) -> None:
+        self._model_loading = False
+        message = str(payload.get("message") or "加载模型失败")
+        try:
+            self.load_btn.configure_text("加载模型")
+            self.load_btn.set_enabled(True)
+        except Exception:
+            pass
+        self.status_label.configure(text=message)
+        if not payload.get("auto"):
+            messagebox.showerror("加载模型失败", message)
+
+    # ---------- 模型下载 ----------
+    def _start_download(self) -> None:
+        label = self.mirror_var.get()
+        mirror = None
+        for item in MODEL_MIRROR_NAMES:
+            if item["label"] == label:
+                mirror = item["name"]
+                break
+        self.downloader.start(mirror)
+        self.download_btn.configure(state="disabled")
+        self.model_hint.configure(text="开始下载…")
+
+    def _on_model_progress(self, payload: dict) -> None:
+        self.progress.configure(value=float(payload.get("percent") or 0))
+        phase = payload.get("phase")
+        if phase == "downloading":
+            self.model_hint.configure(
+                text=f"{payload['done_label']} / {payload['total_label']} · "
+                     f"{payload.get('speed_label', '')} · {payload.get('mirror', '')}"
+            )
+        elif phase == "done":
+            self._refresh_model_status()
+            self.status_label.configure(text="模型已下载完成")
+            if self.settings.auto_load_model:
+                self._start_model_load(auto=True)
+        elif phase == "error":
+            self.model_hint.configure(text=f"下载失败：{payload.get('error', '')}")
+            self.download_btn.configure(state="normal")
+        elif phase == "canceled":
+            self.download_btn.configure(state="normal")
+
+    # ---------- 热键 ----------
+    def _register_hotkey(self) -> None:
+        spec = (self.settings.hotkey or "").strip()
+        if not spec:
+            return
+        try:
+            listener = HotkeyListener(spec, lambda: self.events.put(("toggle", {})))
+            listener.start()
+            listener.wait_ready()
+            self.hotkey = listener
+        except HotkeyError as exc:
+            self.status_label.configure(text=str(exc))
+            log.warning("%s", exc)
+
+    def _reregister_hotkey(self) -> None:
+        self._save()
+        if self.hotkey is not None:
+            try:
+                self.hotkey.stop()
+            except Exception:
+                pass
+            self.hotkey = None
+        self._register_hotkey()
+        self.status_label.configure(text=f"热键已更新：{format_hotkey(self.settings.hotkey)}")
+
+    # ---------- 其它 ----------
+    def _first_run_check(self) -> None:
+        if model_status()["present"]:
+            return
+        answer = messagebox.askyesno(
+            "需要下载识别模型",
+            "首次运行需要下载 Qwen3-ASR 模型（约 811 MB，支持断点续传）。\n现在开始下载吗？",
+        )
+        if answer:
+            self._start_download()
+
+    def _open(self, path: Path) -> None:
+        try:
+            import os
+
+            os.startfile(str(path))  # type: ignore[attr-defined]
+        except Exception as exc:
+            messagebox.showinfo("打开失败", str(exc))
+
+    def quit(self) -> None:
+        if self._closing:
+            return
+        self._closing = True
+        try:
+            if self.hotkey is not None:
+                self.hotkey.stop()
+        except Exception:
+            pass
+        try:
+            self._save()
+        except Exception:
+            pass
+        try:
+            self.overlay.destroy()
+        except Exception:
+            pass
+        self.root.after(50, self._shutdown_engine)
+
+    def _shutdown_engine(self) -> None:
+        try:
+            self.engine.close()
+        except Exception:
+            pass
+        try:
+            self.root.destroy()
+        except Exception:
+            pass
+
+
+MODE_LABELS = {"ptt": "按住/按一下热键定界（ptt）", "vad": "常开连续监听，VAD 自动切句（vad）"}
+MODE_VALUES = {v: k for k, v in MODE_LABELS.items()}
+BACKEND_LABELS = {"cpu": "cpu（不占显存，约 4 倍实时）",
+                  "vulkan": "vulkan（低延迟 ~30 倍实时，常驻约 800 MiB 显存）"}
+BACKEND_VALUES = {v: k for k, v in BACKEND_LABELS.items()}
+ENGINE_VALUES = {ENGINE_PRESETS[k]["label"]: k for k in ENGINE_PRESETS}
+SEP_LABELS = {"nl": "一句一行（nl）", "space": "空格隔开（space）",
+              "none": "不分行，直接接在后面（none）"}
+SEP_VALUES = {v: k for k, v in SEP_LABELS.items()}
+MODEL_MIRROR_NAMES = model_status()["mirrors"]
+OVERLAY_SIZE_LABELS = {"small": "小", "medium": "中", "large": "大"}
+OVERLAY_SIZE_VALUES = {v: k for k, v in OVERLAY_SIZE_LABELS.items()}
+OVERLAY_THEME_LABELS = {"auto": "跟随主界面", "dark": "深色", "light": "浅色"}
+OVERLAY_THEME_VALUES = {v: k for k, v in OVERLAY_THEME_LABELS.items()}
+CLIP_MODE_LABELS = {"translation": "译文", "source": "原文（ASR）", "both": "译文 (原文)"}
+CLIP_MODE_VALUES = {v: k for k, v in CLIP_MODE_LABELS.items()}
+PASTE_WHEN_LABELS = {"session": "会话结束时粘一次", "each": "每发一条就粘"}
+PASTE_WHEN_VALUES = {v: k for k, v in PASTE_WHEN_LABELS.items()}
+
+
+def main(argv: list[str] | None = None) -> int:
+    setup_logging("INFO")
+    root = tk.Tk()
+    try:
+        app = LCSAYApp(root)
+    except Exception:
+        log.exception("界面启动失败")
+        messagebox.showerror("LCSAY 启动失败", traceback.format_exc())
+        return 1
+    root.mainloop()
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

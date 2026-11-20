@@ -1,0 +1,35 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+.pytest_cache/
+build/
+dist/
+*.spec.bak
+
+# 模型与数据（体积大，走下载）
+models/
+*.gguf
+*.part
+
+# 本地配置与日志
+config.local.json
+logs/
+*.log
+
+# Tauri / 前端
+app/node_modules/
+app/dist/
+app/src-tauri/target/
+app/src-tauri/gen/
+
+# 系统
+.DS_Store
+Thumbs.db
+
+# release 下载验证目录
+_release_dl/
+dist-portable/
+build-portable/
+_tmp/

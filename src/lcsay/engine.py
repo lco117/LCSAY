@@ -1,0 +1,730 @@
+"""编排：采集 → 识别 → 翻译 → 输出。
+
+一次「说话」的生命周期（`mode=ptt`，默认）：
+    begin()  开麦、启动逐句同传、启动实时字幕（滚动窗口重解码）
+    边说     字幕每定稿一句 → 立刻 feed 给翻译队列（边说话边翻，不等说完）
+    end()    关麦；若字幕一句都没定稿（说得很短/字幕关着）就整段识别兜底
+             然后等翻译队列按 chatbox 节流发完
+
+`mode=vad` 时语义一样，只是「一句话的边界」由 Silero VAD 自动切：
+热键按一下开始常听，再按一下停。
+
+所有跨线程的东西都在这里收口：UI 只读 `state()`，事件通过 `on_event` 推出去。
+"""
+
+from __future__ import annotations
+
+import copy
+import logging
+import queue
+import threading
+import time
+from dataclasses import replace
+
+import numpy as np
+
+from .asr import build_asr
+from .audio import TARGET_SR, MicStream, levels, level_ratio, resample
+from .chunking import build_messages, split_for_translation
+from .incr import IncrementalTranslator
+from .outputs import ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
+from .silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
+from .stream_asr import RollingConfig, RollingStreamASR
+from .translator import build_translator
+
+log = logging.getLogger("engine")
+
+PHASE_IDLE = "idle"
+PHASE_LOADING = "loading"
+PHASE_READY = "ready"
+PHASE_RECORDING = "recording"
+PHASE_FINALIZING = "finalizing"
+PHASE_ERROR = "error"
+
+AUTO_STEP_MS = {"vulkan": 400, "cpu": 900}
+
+
+class EngineError(RuntimeError):
+    pass
+
+
+class CaptionService:
+    """实时字幕：滚动窗口重解码，把「已经稳定」和「还在猜」分开。
+
+    只在 `asr_backend=vulkan` 时跟得上（3 s 窗口 106 ms）；cpu 下自动放宽到 900 ms
+    一轮，能用但很钝。解码和正式识别共用同一个会话，抢不到锁的轮次直接跳过。
+    """
+
+    def __init__(self, engine: "Engine") -> None:
+        self._engine = engine
+        self._rolling: RollingStreamASR | None = None
+        self.active = False
+        self.stable = ""
+        self.tentative = ""
+        self.finals: list[str] = []
+        self.deliver = True        # 定稿是否投递翻译（vad 模式由 VAD 段负责，这里只显示）
+        self._lock = threading.Lock()
+
+    def begin(self, deliver: bool = True) -> dict:
+        s = self._engine.settings()
+        self.deliver = bool(deliver)
+        asr = self._engine.asr
+        if asr is None:
+            return {"ok": False, "reason": "识别引擎未加载"}
+        step = int(s.caption_step_ms) or AUTO_STEP_MS.get(s.asr_backend, 900)
+        with self._lock:
+            if self._rolling is not None:
+                self._rolling.stop()
+            rolling = RollingStreamASR(asr, RollingConfig(
+                step_ms=step,
+                max_window_s=float(s.caption_window_s),
+                min_decode_ms=400.0,
+                min_silence_ms=300.0,
+            ))
+            rolling.on_partial = self._on_partial
+            rolling.on_final = self._on_final
+            rolling.start()
+            self._rolling = rolling
+            self.active = True
+            self.stable = self.tentative = ""
+            self.finals = []
+        return {"ok": True, "step_ms": step}
+
+    def _on_partial(self, stable: str, tentative: str) -> None:
+        self.stable, self.tentative = stable, tentative
+        self._engine.emit("caption", {"stable": stable, "tentative": tentative, "final": False})
+
+    def _on_final(self, text: str) -> None:
+        text = (text or "").strip()
+        self.stable, self.tentative = text, ""
+        if text:
+            with self._lock:
+                self.finals.append(text)
+        self._engine.emit("caption", {"stable": text, "tentative": "", "final": True})
+        if text and self.deliver:
+            rolling = self._rolling
+            stt_ms = float(getattr(rolling, "last_infer_ms", 0.0) or 0.0)
+            self._engine.feed_sentence(text, stt_ms or None)
+
+    def feed(self, pcm: np.ndarray) -> None:
+        rolling = self._rolling
+        if rolling is not None and pcm is not None and len(pcm):
+            rolling.feed(pcm)
+
+    def end(self) -> list[str]:
+        with self._lock:
+            rolling, self._rolling = self._rolling, None
+            self.active = False
+        if rolling is not None:
+            rolling.stop()          # 内部会把最后半句 flush 成 final
+            log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次",
+                     rolling.passes, rolling.skipped, rolling.forced_final)
+        with self._lock:
+            return list(self.finals)
+
+
+class Engine:
+    """一个进程一个引擎。UI、CLI、自检脚本都通过它干活。"""
+
+    def __init__(self, settings_provider, on_event=None) -> None:
+        self._settings = settings_provider
+        self._on_event = on_event
+
+        self.phase = PHASE_IDLE
+        self.asr = None
+        self.asr_info: dict = {}
+        self._translator = None
+        self._translator_key: tuple | None = None
+        self._caption = CaptionService(self)
+        self._incr = IncrementalTranslator(
+            translator_factory=self.get_translator,
+            config_provider=settings_provider,
+            on_published=self._on_published,
+            send=self._send_chatbox,
+        )
+        self._history = HistoryLog()
+        self._osc: ChatboxSender | None = None
+        self._osc_key: tuple | None = None
+
+        self._load_lock = threading.Lock()
+        self._stream: MicStream | None = None
+        self._parts: list[np.ndarray] = []
+        self._segmenter = None
+        self._vad_model = None
+        self._asr_q: queue.Queue = queue.Queue()
+        self._asr_thread: threading.Thread | None = None
+        self._t0 = 0.0
+        self._last_level_ts = 0.0
+        self.level = 0.0
+        self.rms = 0.0
+        self.last_error = ""
+        self.recent: list[dict] = []      # 最近发布的几条，UI 直接画
+        self._session_pairs: list[tuple[str, str]] = []   # 本次会话（begin→end）的译文
+        self.duration = 0.0
+        # 空段丢弃：判定在 _trim 里，裁剪动作在 _trim_feed 里。只在 ptt 模式生效 ——
+        # vad 模式本来就没说话不产段，不需要裁。
+        self._trim = None
+        self._voiced_upto = 0
+        self._trimmed_s = 0.0
+        self._block_s = 0.0
+        # chatbox「正在输入」：ASR 一出字就点亮，翻译队列排空后熄灭
+        self._typing_lit = False
+
+    # ---------- 事件 ----------
+    def emit(self, name: str, payload: dict | None = None) -> None:
+        if self._on_event is None:
+            return
+        try:
+            self._on_event(name, payload or {})
+        except Exception:
+            pass
+
+    def settings(self):
+        return self._settings()
+
+    def _on_published(self, dst: str, src: str, metrics: dict | None = None) -> None:
+        s = self.settings()
+        metrics = metrics or {}
+        item = {
+            "dst": dst,
+            "src": src,
+            "ts": time.time(),
+            "stt_ms": metrics.get("stt_ms"),
+            "translate_ms": metrics.get("translate_ms"),
+        }
+        self.recent = (self.recent + [item])[-200:]
+        self._session_pairs.append((dst, src))
+        self._history.append(dst, src, s.target_lang)
+        if s.clipboard_enabled or s.clipboard_auto_paste:
+            payload = self.clipboard_payload([(dst, src)])
+            if payload and not s.clipboard_auto_paste:
+                set_clipboard(payload)
+        self.emit("published", item)
+        if s.clipboard_auto_paste and s.clipboard_paste_when == "each":
+            payload = self.clipboard_payload([(dst, src)])
+            if payload:
+                paste_text(payload, delay_ms=int(s.clipboard_paste_delay_ms))
+
+    def clipboard_payload(self, pairs: list[tuple[str, str]] | None = None) -> str:
+        """按设置把译文/原文/两者拼成要进剪贴板的文本，一句一行。"""
+        s = self.settings()
+        items = list(pairs if pairs is not None else self._session_pairs)
+        if not items:
+            return ""
+        mode = str(getattr(s, "clipboard_mode", "translation") or "translation")
+        lines: list[str] = []
+        for dst, src in items:
+            dst = (dst or "").strip()
+            src = (src or "").strip()
+            if mode == "source":
+                line = src
+            elif mode == "both":
+                line = f"{dst} ({src})" if dst and src else (dst or src)
+            else:
+                line = dst
+            if line:
+                lines.append(line)
+        return chr(10).join(lines).strip()
+
+    def _paste_session(self) -> None:
+        """会话结束时把整段译文粘一次（默认的自动粘贴时机）。"""
+        s = self.settings()
+        if not s.clipboard_auto_paste or s.clipboard_paste_when != "session":
+            return
+        payload = self.clipboard_payload()
+        if not payload:
+            return
+        if paste_text(payload, delay_ms=int(s.clipboard_paste_delay_ms)):
+            log.info("已把本次会话译文粘贴到前台窗口（%d 字）", len(payload))
+            self.emit("paste", {"chars": len(payload)})
+
+    def _send_chatbox(self, text: str, min_interval: float) -> None:
+        s = self.settings()
+        if not s.osc_enabled:
+            return
+        sender = self._sender(s)
+        sender.wait_turn(min_interval)
+        sender.send(text)
+
+    def _typing(self, active: bool) -> None:
+        """点亮/熄灭 chatbox 的「正在输入」提示。
+
+        提前点亮（ASR 一出字就发）能让玩家先看到一个提示气泡，而不是盯着空白等
+        翻译回来。两个开关：osc_enabled（总闸）+ typing_indicator（独立开关）。
+        同一个状态重复发是幂等的，但这里还是记了 _typing_lit，避免每句都发一包。
+        """
+        s = self.settings()
+        if not (s.osc_enabled and bool(getattr(s, "typing_indicator", True))):
+            return
+        if bool(active) == self._typing_lit:
+            return
+        try:
+            self._sender(s).typing(bool(active))
+            self._typing_lit = bool(active)
+        except Exception as exc:                # 提示发不出去不能连累主链路
+            log.debug("typing 指示发送失败：%s", exc)
+
+    def _sender(self, s) -> ChatboxSender:
+        key = (s.osc_host, int(s.osc_port), bool(s.play_sound))
+        if self._osc is None or self._osc_key != key:
+            self._osc = ChatboxSender(OscConfig(host=s.osc_host, port=int(s.osc_port),
+                                                play_sound=bool(s.play_sound)))
+            self._osc_key = key
+        return self._osc
+
+    # ---------- 模型 ----------
+    def get_translator(self, settings=None):
+        """按当前配置返回翻译器；端点没变就复用同一个（一条 keep-alive 池）。"""
+        s = settings or self.settings()
+        key = (s.base_url, s.model, s.api_key, s.user_agent, s.source_lang,
+               s.target_lang, float(s.timeout_s), bool(s.bili_mode), s.system_prompt)
+        with self._load_lock:
+            if self._translator is None or self._translator_key != key:
+                if self._translator is not None:
+                    try:
+                        self._translator.close()
+                    except Exception:
+                        pass
+                self._translator = build_translator(s)
+                self._translator_key = key
+            return self._translator
+
+    def load(self, warmup: bool = True) -> dict:
+        """加载 ASR（约 0.7 s CPU / 2.9 s Vulkan）+ 预热翻译端点（约 0.3 s）。"""
+        with self._load_lock:
+            if self.asr is not None:
+                return {"ok": True, "cached": True, **self.asr_info}
+        from .models import qwen3_path
+
+        path = qwen3_path()
+        if path is None:
+            self.phase = PHASE_ERROR
+            self.last_error = "缺少 ASR 模型"
+            raise EngineError("找不到 Qwen3-ASR 模型，请先下载（设置页 → 模型 → 下载）")
+
+        s = self.settings()
+        self.phase = PHASE_LOADING
+        self.emit("state", self.state())
+        t0 = time.time()
+        asr = build_asr(str(path), backend=s.asr_backend)
+        warm = asr.warmup() if warmup else 0.0
+        warm_translate = -1.0
+        try:
+            warm_translate = self.get_translator().warmup()
+        except Exception as exc:
+            log.info("翻译端点预热失败：%s", exc)
+        with self._load_lock:
+            self.asr = asr
+            self.asr_info = {
+                "model": str(path),
+                "backend": s.asr_backend,
+                "load_s": round(asr.load_seconds, 2),
+                "warmup_s": round(warm, 2),
+                "translator_warmup_s": round(warm_translate, 3),
+            }
+        self.phase = PHASE_READY
+        log.info("识别引擎就绪：%s · %s · 加载 %.2fs", path.name, s.asr_backend, asr.load_seconds)
+        self.emit("state", self.state())
+        return {"ok": True, **self.asr_info, "total_s": round(time.time() - t0, 2)}
+
+    def unload(self) -> None:
+        asr, self.asr = self.asr, None
+        if asr is not None:
+            try:
+                asr.close()
+            except Exception:
+                pass
+        self.phase = PHASE_IDLE
+
+    # ---------- 采集 ----------
+    def _on_audio(self, chunk: np.ndarray) -> None:
+        """麦克风回调：只做轻活，绝不阻塞（翻译与解码都在别的线程）。"""
+        if chunk is None or not len(chunk):
+            return
+        s = self.settings()
+        if s.mode == "vad":
+            segmenter = self._segmenter
+            if segmenter is not None:
+                for segment in segmenter.feed(chunk):
+                    if segment.duration >= 0.25:
+                        self._asr_q.put(segment.audio)
+        else:
+            self._parts.append(chunk)
+            if not self._block_s:
+                self._block_s = chunk.size / float(TARGET_SR)
+        if self._caption.active:
+            self._caption.feed(chunk)
+
+        # 电平只算一次：空段判定和界面电平条用的是同一个 RMS
+        peak, rms = levels(chunk)
+        self._trim_feed(rms)
+
+        now = time.monotonic()
+        if now - self._last_level_ts >= 0.06:
+            self._last_level_ts = now
+            self.rms = rms
+            self.level = level_ratio(rms)
+            self.emit("level", {"level": round(self.level, 3), "rms": round(rms, 5),
+                                "peak": round(peak, 4)})
+
+    def _trim_feed(self, rms: float, now: float | None = None) -> None:
+        """空段丢弃：录音开着却没人说话时，把那段静音从 _parts 里删掉。
+
+        跑在麦克风回调线程里，所以这里**不能拿 self._load_lock**（end() 会
+        stop 采集并等回调返回，互等就死锁）。裁剪用整段替换 + 一次性引用赋值，
+        读到的列表永远是完整的。
+        """
+        trim = self._trim
+        if trim is None:
+            return
+        decision = trim.feed(rms, now)
+        if decision == VOICED:
+            self._voiced_upto = len(self._parts)
+            return
+        if decision != TRIM:
+            return
+        parts, dropped = trim_buffer(self._parts, self._voiced_upto, trim.keep_blocks)
+        if not dropped:
+            return
+        self._parts = parts
+        self._voiced_upto = len(parts) - min(trim.keep_blocks, len(parts))
+        self._trimmed_s += dropped * (self._block_s or 0.064)
+
+    def _ensure_vad(self):
+        if self._vad_model is None:
+            from .vad import SileroVadModel, default_model_path
+
+            self._vad_model = SileroVadModel(default_model_path())
+        return self._vad_model
+
+    def _start_asr_worker(self) -> None:
+        if self._asr_thread is not None and self._asr_thread.is_alive():
+            return
+        self._asr_q = queue.Queue()
+
+        def loop() -> None:
+            while True:
+                pcm = self._asr_q.get()
+                if pcm is None:
+                    return
+                try:
+                    self._feed_from_audio(pcm)
+                except Exception as exc:
+                    log.info("VAD 段识别失败：%s", exc)
+
+        self._asr_thread = threading.Thread(target=loop, name="vad-asr", daemon=True)
+        self._asr_thread.start()
+
+    def _feed_from_audio(self, pcm: np.ndarray) -> None:
+        """一段音频 → 一句原文 → 翻译队列。"""
+        asr = self.asr
+        if asr is None:
+            return
+        trimmed = pcm
+        try:
+            from .vad import trim_silence
+
+            trimmed = trim_silence(self._ensure_vad(), pcm)
+        except Exception:
+            trimmed = pcm
+        if len(trimmed) < 1600:      # < 0.1 s，不值得识别
+            return
+        result = asr.transcribe(trimmed)
+        text = (result.text or "").strip()
+        if not text:
+            return
+        self.emit("asr", {"text": text, "audio_s": round(result.audio_seconds, 2),
+                          "infer_ms": round(result.infer_seconds * 1000)})
+        sentences = split_for_translation(text)
+        per_sentence = (result.infer_seconds * 1000 / max(1, len(sentences)))
+        for sentence in sentences:
+            self.feed_sentence(sentence, per_sentence)
+
+    def feed_sentence(self, sentence: str, stt_ms: float | None = None) -> None:
+        """一句原文进翻译队列（字幕定稿与整段兜底都走这里）。
+
+        stt_ms 会跟着这句一路走到发布回调，界面上作为「STT」列显示。
+        """
+        sentence = (sentence or "").strip()
+        if not sentence:
+            return
+        # 所有「ASR 出字」的路径都汇到这里（字幕定稿、VAD 段识别、整段兜底），
+        # 所以点亮 typing 只需要一处
+        self._typing(True)
+        meta = {"stt_ms": round(stt_ms)} if stt_ms else None
+        try:
+            self._incr.feed(sentence, meta)
+        except Exception as exc:
+            log.info("投递翻译失败：%s", exc)
+
+    # ---------- 说话 ----------
+    def begin(self) -> dict:
+        s = self.settings()
+        if self.phase == PHASE_RECORDING:
+            return {"ok": True, "already": True}
+        if self.asr is None:
+            self.load()      # 缺模型会抛 EngineError，由 UI 弹下载提示
+        if s.mode == "vad":
+            # 用 _ensure_vad() 的返回值，别直接读 self._vad_model：
+            # 那一层可能被替换/延迟初始化（测试里就踩到过 None）
+            vad_model = self._ensure_vad()
+            from .vad import StreamSegmenter, VadConfig
+
+            self._segmenter = StreamSegmenter(vad_model, VadConfig(
+                min_silence_ms=int(s.vad_min_silence_ms),
+                max_speech_s=float(s.max_speech_s),
+            ))
+            self._start_asr_worker()
+        self._parts = []
+        self._session_pairs = []
+        self._voiced_upto = 0
+        self._trimmed_s = 0.0
+        self._block_s = 0.0
+        self._trim = None
+        trim_s = float(getattr(s, "ptt_silence_trim_s", 5.0) or 0.0)
+        if s.mode == "ptt" and trim_s > 0:
+            self._trim = SilenceTrimmer(
+                trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
+            )
+        if s.live_caption:
+            # 连续监听也要字幕：字幕只负责「边说边出字」，翻译仍由 VAD 定段后的
+            # 整段识别投递 —— 否则同一句会被字幕和 VAD 各投一次（又变双条）。
+            self._caption.begin(deliver=(s.mode == "ptt"))
+        self._incr.begin()
+        try:
+            self._stream = MicStream(s.device, self._on_audio, blocksize_16k=1024)
+            self._stream.start()
+        except Exception as exc:
+            self.phase = PHASE_ERROR
+            self.last_error = f"打开麦克风失败：{exc}"
+            self.emit("error", {"message": self.last_error})
+            raise EngineError(self.last_error) from exc
+        self._t0 = time.time()
+        self.duration = 0.0
+        self.phase = PHASE_RECORDING
+        self.emit("state", self.state())
+        log.info("开始录音（%s）", s.mode)
+        return {"ok": True, "mode": s.mode}
+
+    def end(self) -> dict:
+        if self.phase != PHASE_RECORDING:
+            return {"ok": True, "was_active": False}
+        self.phase = PHASE_FINALIZING
+        self.duration = time.time() - self._t0
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.stop()
+            except Exception as exc:
+                log.info("关闭麦克风失败：%s", exc)
+        finals = self._caption.end() if self._caption.active else []
+        self.emit("state", self.state())
+        threading.Thread(target=self._finish, args=(finals,), name="finish", daemon=True).start()
+        incr_snap = self._incr.snapshot()
+        log.info("录音结束：%.1fs，字幕定稿 %d 句，已投递 %d 句",
+                 self.duration, len(finals), incr_snap.get("sentences", 0))
+        return {"ok": True, "duration": round(self.duration, 2), "sentences": len(finals)}
+
+    def toggle(self) -> dict:
+        if self.phase == PHASE_RECORDING:
+            return self.end()
+        if self.phase in (PHASE_FINALIZING, PHASE_LOADING):
+            return {"ok": False, "reason": "正在收尾，稍等一下"}
+        return self.begin()
+
+    def _finish(self, finals: list[str]) -> None:
+        s = self.settings()
+        # 收尾**只补投那些还没投过的句子**：
+        #   * vad 模式：每段识别完就 feed 过了；
+        #   * 字幕开着：每定稿一句 CaptionService._on_final 就 feed 过了；
+        # 以前这里把 finals 再 feed 一遍，于是每句翻两次、chatbox 发两次、日志两条
+        # （这就是"结束时会重发一遍"的根因）。只有字幕一句都没定稿时才走整段兜底。
+        try:
+            if s.mode == "vad":
+                segmenter = self._segmenter
+                if segmenter is not None:
+                    for segment in segmenter.flush():
+                        if segment.duration >= 0.25:
+                            self._asr_q.put(segment.audio)
+                    self._segmenter = None
+                self._asr_q.put(None)          # 让 VAD 识别线程把剩余段处理完
+                if self._asr_thread is not None:
+                    self._asr_thread.join(timeout=float(s.timeout_s) * 2)
+                self._asr_thread = None
+                sentences = []
+            elif finals:
+                sentences = []
+            else:
+                sentences = self._transcribe_parts()
+            stt_ms = getattr(self, "_pending_stt_ms", None)
+            self._pending_stt_ms = None
+            for sentence in sentences:
+                self.feed_sentence(sentence, stt_ms)
+            if sentences:
+                log.info("收尾兜底投递 %d 句（字幕未定稿）", len(sentences))
+            self._incr.end(wait_s=max(2.0, float(s.timeout_s) * 0.5))
+            self._paste_session()
+        except Exception as exc:
+            log.warning("收尾失败：%s", exc)
+            self.emit("error", {"message": f"收尾失败：{exc}"})
+        finally:
+            # 翻译队列已排空（incr.end 在上面），提示也该灭了
+            self._typing(False)
+            self._trim = None
+            self.phase = PHASE_READY if self.asr is not None else PHASE_IDLE
+            self.emit("state", self.state())
+
+    def _transcribe_parts(self) -> list[str]:
+        """整段兜底识别：字幕一句都没定稿时（说得很短 / 字幕关着）。"""
+        if not self._parts:
+            return []
+        pcm = np.concatenate(self._parts)
+        self._parts = []
+        if pcm.size < 1600:
+            return []
+        try:
+            from .vad import trim_silence
+
+            pcm = trim_silence(self._ensure_vad(), pcm)
+        except Exception:
+            pass
+        result = self.asr.transcribe(pcm)
+        text = (result.text or "").strip()
+        if not text:
+            return []
+        self.emit("asr", {"text": text, "audio_s": round(result.audio_seconds, 2),
+                          "infer_ms": round(result.infer_seconds * 1000)})
+        sentences = split_for_translation(text)
+        self._pending_stt_ms = result.infer_seconds * 1000 / max(1, len(sentences))
+        return sentences
+
+    def cancel(self) -> dict:
+        stream, self._stream = self._stream, None
+        if stream is not None:
+            try:
+                stream.stop()
+            except Exception:
+                pass
+        self._typing(False)
+        self._caption.end()
+        self._segmenter = None
+        self._parts = []
+        self._trim = None
+        self._voiced_upto = 0
+        if self._asr_thread is not None:
+            self._asr_q.put(None)
+            self._asr_thread = None
+        self.phase = PHASE_READY if self.asr is not None else PHASE_IDLE
+        self.emit("state", self.state())
+        return {"ok": True}
+
+    # ---------- 状态 ----------
+    def state(self) -> dict:
+        s = self.settings()
+        return {
+            "phase": self.phase,
+            "mode": s.mode,
+            "recording_s": self._recording_seconds(),
+            "level": round(self.level, 3),
+            "trimmed_s": round(self._trimmed_s, 2),
+            "speech_seen": bool(self._trim.speech_seen) if self._trim is not None else None,
+            "rms": round(self.rms, 5),
+            "caption": {"stable": self._caption.stable, "tentative": self._caption.tentative},
+            "asr": self.asr_info,
+            "translator": {
+                "base_url": s.base_url,
+                "model": s.model,
+                "target_lang": s.target_lang,
+                "reconnects": int(getattr(self._translator, "reconnects", 0) or 0),
+                "last_latency_ms": round(float(getattr(self._translator, "last_latency", 0.0)) * 1000),
+            },
+            "incr": self._incr.snapshot(),
+            "recent": list(self.recent[-12:]),
+            "error": self.last_error,
+        }
+
+    def _recording_seconds(self) -> float:
+        """本次录音已经多少秒。没在录时给上一次的时长。
+
+        没有 _t0（比如测试直接改 phase）就返回 0：以前这里会算出 1.7e9 秒，
+        界面上显示成一串天文数字。
+        """
+        if self.phase != PHASE_RECORDING:
+            return round(self.duration, 1)
+        if not self._t0:
+            return 0.0
+        return round(max(0.0, time.time() - self._t0), 1)
+
+    # ---------- 离线用法（CLI / 自检 / 文件翻译） ----------
+    def translate_text(self, text: str, target: str | None = None) -> list[dict]:
+        """纯文本翻译（数组路）：不开麦、不走队列，用于测试与批处理。"""
+        sentences = split_for_translation(text)
+        if not sentences:
+            return []
+        translator = self.get_translator(self._variant(target))
+        pairs = translator.translate_batch(sentences)
+        return [{"src": src, "dst": dst} for src, dst in pairs]
+
+    def translate_wav(self, path: str, target: str | None = None) -> dict:
+        """把一个 16 kHz 单声道 WAV（其它格式先转）走完整链路并返回译文。"""
+        import wave
+
+        with wave.open(str(path), "rb") as wav:
+            channels = wav.getnchannels()
+            width = wav.getsampwidth()
+            rate = wav.getframerate()
+            frames = wav.readframes(wav.getnframes())
+        if width != 2:
+            raise EngineError("只支持 16-bit PCM 的 WAV；其它格式请先转成 16-bit 单声道")
+        pcm = np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+        if channels > 1:
+            pcm = pcm.reshape(-1, channels).mean(axis=1)
+        if rate != 16000:
+            pcm = resample(pcm, rate, 16000)
+
+        if self.asr is None:
+            self.load()
+        try:
+            from .vad import trim_silence
+
+            trimmed = trim_silence(self._ensure_vad(), pcm)
+            if len(trimmed) >= 1600:
+                pcm = trimmed
+        except Exception:
+            pass
+        result = self.asr.transcribe(pcm)
+        text = (result.text or "").strip()
+        pairs = self.translate_text(text, target) if text else []
+        return {
+            "text": text,
+            "pairs": pairs,
+            "audio_s": round(result.audio_seconds, 2),
+            "infer_s": round(result.infer_seconds, 2),
+            "rtf": round(result.rtf, 3),
+        }
+
+    def _variant(self, target: str | None):
+        s = self.settings()
+        if not target or target == s.target_lang:
+            return s
+        changed = copy.copy(s)
+        changed.target_lang = target
+        return changed
+
+    def preview_messages(self, pairs: list[tuple[str, str]]) -> list[str]:
+        """格式化预览：GUI 与 CLI 都要，放在这里免得两边各写一遍。"""
+        s = self.settings()
+        return [m.text for m in build_messages(pairs, limit=int(s.chunk_limit),
+                                               show_source=bool(s.show_source),
+                                               separator=s.separator)]
+
+    def close(self) -> None:
+        self.cancel()
+        self._incr.end(wait_s=0.5)
+        self.unload()
+        if self._translator is not None:
+            try:
+                self._translator.close()
+            except Exception:
+                pass
+            self._translator = None

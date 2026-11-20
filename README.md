@@ -1,0 +1,348 @@
+# LCSAY
+
+**说中文，屏幕和 VRChat 气泡里立刻出现日语/英语。**
+
+LCSAY 是一个 Windows 桌面小工具，把麦克风里的中文实时翻译成目标语言，输出到
+**VRChat chatbox（OSC）**、**系统剪贴板**和**屏幕底部的悬浮字幕条**。
+
+它不是"录音 → 上传云 → 等文字"的那类工具：识别与翻译都在本机流水线上跑，
+一句话还在说的时候字幕就已经在出字，说完 1 秒内译文就发上去了。
+
+```
+麦克风 ──► Silero VAD 切句 ──► Qwen3-ASR 识别 ──► 逐句翻译 ──► chatbox / 剪贴板 / 悬浮条
+           (0.6 s 静音收尾)     (vulkan ~30x 实时)   (Index-Translate 免费端点)
+```
+
+## 它做什么
+
+- **实时语音翻译**：中文 → 日语 / 英语 / 韩语 / 西语 / 法语 / 德语 / 俄语
+- **边说边出字**：滚动窗口重解码，已确认部分亮色、还在猜的部分浅色
+- **两种说话方式**：按一下热键定界（默认），或常开连续监听让 VAD 自动切句
+- **三种出口**：VRChat chatbox（OSC）、系统剪贴板、屏幕底部悬浮条
+- **零密钥可用**：默认接 B 站公开的 Index-Translate 端点，装完就能翻
+- **可换端点**：任何 OpenAI 兼容端点（本机网关 / DeepSeek / Ollama）都能接
+
+## 它不做什么（有意为之）
+
+不做 TTS、不做桌宠、不做对话机器人、不做 WebUI。这个项目只保留
+**识别（qwen3asr）+ 翻译（biliapi）+ 输出** 三段，其余在别处维护。
+
+## 为什么是这个组合
+
+| 环节 | 选择 | 实测理由 |
+|---|---|---|
+| 识别 | Qwen3-ASR 0.6B Q8_0（transcribe.cpp） | CPU 0.248 RTF（约 4 倍实时）；Vulkan 0.033 RTF（约 30 倍实时，常驻 805 MiB） |
+| 切句 | Silero VAD v4 ONNX | 512 采样点一帧、带迟滞双阈值，不做切句就没有"一句"这个概念 |
+| 流式 | 滚动窗口重解码 | transcribe.cpp 里 Qwen3-ASR `supports_streaming=False`，只能自己重解码 + 最长公共前缀分稳定/猜测 |
+| 翻译 | Index-Translate（Index-Nailong-9B） | 免费、无需密钥、单句往返中位约 0.9 s；散文形式一次只要 1 条译文最省 |
+| 输出 | OSC `/chatbox/input` | VRChat 原生气泡，单条硬限 144 字符 |
+
+### 端到端延迟预算（本机实测，中文 → 日语）
+
+| 段 | 耗时 |
+|---|---|
+| VAD 判定这句话说完 | 0.30~0.60 s（`min_silence_ms`，可调） |
+| Qwen3-ASR 识别（vulkan，3 s 音频） | 0.10~0.15 s |
+| 翻译一次往返（Index，热连接） | 0.28~0.95 s |
+| chatbox 节流等待 | 0~3.5 s（配置项，避免一条盖一条） |
+
+冷启动（进程刚起、TCP+TLS 没握手）会多 11 s 左右，所以每次开始说话前会先
+`GET /models` 预热一条连接。
+
+## 安装
+
+### 方式一：一键安装包（推荐）
+
+从 [Releases](https://github.com/lco117/LCSAY/releases) 下载：
+
+- `LCSAY-<版本>-win64-Setup.exe` —— 双击安装，安装向导里勾选「顺便下载识别模型」
+  就会在装完后自动拉取（约 811 MB，断点续传）。装好桌面与开始菜单快捷方式。
+- `LCSAY-<版本>-win64.zip` —— 便携版。解压后运行 `install.bat` 做一键安装
+  （复制到 `%LOCALAPPDATA%\Programs\LCSAY`、建快捷方式、下载模型），
+  或者直接双击 `LCSAY.exe` 用绿色模式跑。
+
+首次启动如果没有模型，程序会自己弹窗问你要不要下载，不需要手动找文件。
+
+### 方式二：从源码跑
+
+```powershell
+git clone https://github.com/lco117/LCSAY
+cd lcsay
+python -m venv .venv
+.venv\Scripts\pip install -r requirements-dev.txt
+.venv\Scripts\pip install -e .
+.venv\Scripts\lcsay            # 启动界面
+```
+
+需要 Python 3.10+（开发与发布用 3.13）。`transcribe-cpp` 自带 ggml 的 CPU 与
+Vulkan 原生库，不用另装 CUDA。
+
+### 模型
+
+| 文件 | 大小 | 来源 | 是否随包 |
+|---|---|---|---|
+| `Qwen3-ASR-0.6B-Q8_0.gguf` | 811 MB | [handy-computer/Qwen3-ASR-0.6B-gguf](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) | 首次运行下载 |
+| `silero_vad_v4.onnx` | 1.7 MB | [snakers4/silero-vad](https://github.com/snakers4/silero-vad)（MIT） | 已内置 |
+
+手动下载也可以，放到 `%LOCALAPPDATA%\LCSAY\models\`：
+
+```powershell
+lcsay --fetch-model                 # 默认 hf-mirror（国内直连）
+lcsay --fetch-model --mirror huggingface
+```
+
+程序会依次在下面这些位置找模型，找到就用，不会重复下载：
+
+1. `%LOCALAPPDATA%\LCSAY\models\`（装了就用这个）
+2. 当前目录 / 仓库根目录的 `models\`
+3. HuggingFace 缓存 `~\.cache\huggingface\hub\models--handy-computer--Qwen3-ASR-0.6B-gguf\`
+
+## 使用
+
+1. 启动 `LCSAY.exe`，界面里选麦克风。识别模型会在启动后自动加载（约 1~3 s，
+   状态胶囊显示「加载模型…」→「就绪」）；想手动重来就点「模型与关于 → 重新加载」。
+2. 按 **Shift+Alt+T** 开始说话（再按一次结束）。把「说话方式」改成
+   **常开连续监听**后，主按钮和热键都变成「开始监听 / 停止监听」，一句话由 VAD 自动切。
+3. 说完 1 秒左右，译文出现在 chatbox、悬浮条和「控制」页的列表里。
+
+VRChat 侧记得开 OSC：**Action Menu → Options → OSC → Enabled**。
+
+| 热键 | 作用 |
+|---|---|
+| `Shift+Alt+T` | 开始 / 结束一段说话（默认，可在设置里改） |
+
+### 自动更新
+
+程序启动 6 秒后会静默查一次 GitHub Release（24 小时最多一次），发现新版本时
+在**窗口左下角**弹一张卡片：
+
+```
+LCSAY 1.0.1 可用                       ×
+当前 1.0.0 · 新版本 67.3 MB · 下载后自动替换并重启
+[ 下载并安装 ]  [ 稍后 ]  [ 跳过此版本 ]
+```
+
+![更新提示](docs/assets/update-toast.png)
+
+
+点「下载并安装」就一路到底：下载（带百分比）→ 校验 SHA256 → 起一个独立脚本 →
+本程序退出 → 脚本覆盖安装目录 → 自动重开新版本。旧目录会备份到
+`%TEMP%\lcsay-backup-<时间戳>`，失败时脚本会用旧版本重新启动。
+
+命令行同款：
+
+```powershell
+lcsay --check-update     # 只看有没有新版
+lcsay --update           # 下载 + 校验 + 替换 + 重启
+lcsay --update --no-restart
+```
+
+**仓库是 public 时不需要任何配置**。仓库暂时私有就填一个只读 token：
+GitHub → Settings → Developer settings → Fine-grained tokens →
+只给这一个仓库的 **Contents: Read** 权限，粘到「模型与关于」页的
+`update_token`，或设环境变量 `LCSAY_GITHUB_TOKEN`（优先）。
+
+更新只替换安装目录里的程序文件，**不动** `%LOCALAPPDATA%\LCSAY` 下的配置、
+历史和 811 MB 模型；`portable.txt` 之类的用户文件也不会被删。
+
+### 两种说话方式都有实时字幕
+
+|  | 按次说话（ptt） | 常开连续监听（vad） |
+|---|---|---|
+| 谁决定一句话的开始/结束 | 按热键 | VAD 按静音自动切 |
+| 实时字幕 | ✅ 边说边出字 | ✅ 边说边出字 |
+| 字幕的作用 | 显示 **+ 把定稿句投给翻译** | **只显示**（翻译由 VAD 定段后整段识别） |
+| 为什么这样分工 | 你说完就翻，延迟最低 | 避免同一句被字幕和 VAD 各投一次（会翻两遍） |
+
+vad 模式下字幕先滚出来给你看，VAD 判定这句结束（默认静音 600 ms）后再整段识别一次
+（带标点、更准），然后才翻译。停止监听时会把还没到静音时长的最后半句也补上。
+
+![连续监听 + 实时字幕](docs/assets/ui-dark-vad-caption.png)
+
+### 译文表格
+
+「控制」页不是一行行纯文本，而是四列表格：**原文（STT）/ 译文 / STT 耗时 / 翻译耗时**。
+两列耗时是实测量出来的：STT 那列来自识别（整段识别按句均摊，字幕路径取当轮解码耗时），
+翻译那列是这一句真正发出请求到拿到译文的毫秒数。
+
+![译文表格](docs/assets/ui-dark-table.png)
+
+- 行会随发布自动追加并滚到底，隔行变色
+- 「复制表格」把四列导成 TSV（制表符分隔），可以直接粘进 Excel / 表格软件
+- 表里只有成功发布的句子；被守卫判掉（回声/跑偏/撞车）的不会出现在这里
+
+### 界面与主题
+
+深色 / 浅色两套主题，顶部右上角一键切换（也可以走「模型与关于 → 外观主题」），
+默认深色。切换是重建界面，所以每个控件都会跟着变，不会漏掉哪个角落。
+
+深色：
+
+![深色主题](docs/assets/ui-dark.png)
+
+浅色：
+
+![浅色主题](docs/assets/ui-light.png)
+
+窗口默认 1120×820，字号比 1.0 大一档；识别 / 翻译 / 输出三页是表单式设置，
+右下角状态栏给一行结果提示，左下角留给更新卡片。
+
+### 悬浮条
+
+屏幕底部一条**单行胶囊**：`● 已确认字幕 + 还在猜的部分 · 电平`。鼠标穿透，
+点不到，不挡游戏；没有标题栏、没有第二行。
+
+![悬浮条 · 深色 · 中号](docs/assets/overlay-dark.png)
+
+![悬浮条 · 浅色 · 小号](docs/assets/overlay-light.png)
+
+「输出」页可以调三样：
+
+| 项 | 取值 | 说明 |
+|---|---|---|
+| 悬浮条尺寸 | 小 / 中 / 大 | 380×30 / 480×34 / 620×40 |
+| 悬浮条主题 | 跟随主界面 / 深色 / 浅色 | 默认跟随，主界面换主题它跟着换 |
+| 悬浮条透明度 | 0.3 ~ 1.0 | 默认 0.92 |
+
+只显示状态、还没有字幕时的样子（大号）：
+
+![悬浮条 · 仅状态](docs/assets/overlay-large.png)
+
+### 剪贴板
+
+「输出」页里和剪贴板相关的有四项：
+
+| 设置 | 取值 | 说明 |
+|---|---|---|
+| 同时写入系统剪贴板 | 开/关 | 每发布一句就把内容写进剪贴板 |
+| 剪贴板内容 | 译文 / 原文（ASR）/ 译文 (原文) | 决定写进去的是哪一份 |
+| 自动粘贴到当前前台窗口 | 开/关（默认关） | 写完向**当前前台窗口**发一次 Ctrl+V |
+| 粘贴时机 | 会话结束时粘一次 / 每发一条就粘 | 前者不打断输入，后者适合逐句核对 |
+| 粘贴前延迟 ms | 0~5000（默认 250） | 给目标窗口一点时间处理焦点更稳 |
+
+典型用法（VRChat 文字聊天）：打开「同时写入」+「自动粘贴」，内容选「译文」，
+时机选「会话结束时粘一次」——说完一段，译文已经躺在聊天输入框里，按回车就行。
+
+> 自动粘贴是**向当前前台窗口**发 Ctrl+V。焦点如果在游戏里，按键可能被游戏吃掉或
+> 触发游戏热键；不确定就先关掉这一项，用剪贴板手动粘。
+
+## 配置
+
+配置存在 `%LOCALAPPDATA%\LCSAY\config.json`（便携模式在 exe 旁 `data\`，
+`LCSAY_HOME` 环境变量可整体改位置）。界面里改任何一项都会自动保存。
+
+常改的几项：
+
+| 键 | 默认 | 说明 |
+|---|---|---|
+| `mic_device` | `-1` | `-1` = 系统默认输入 |
+| `mode` | `ptt` | `ptt` 热键定界 / `vad` 常开连续监听 |
+| `hotkey` | `shift+alt+t` | 全局热键 |
+| `asr_backend` | `cpu` | `vulkan` 延迟低 5~10 倍，但要占约 805 MiB 显存 |
+| `live_caption` | `true` | 边说边出字；ptt / vad 两种模式都生效（cpu 下会钝） |
+| `target_lang` | `ja` | 目标语言 |
+| `engine` | `index` | `index` 免费端点 / `openai` 自定义兼容端点 |
+| `concurrency` | `2` | 翻译并发；端点慢时 2 路比单飞少一半滞后 |
+| `batch_sentences` | `3` | 一条 chatbox 里最多几句 |
+| `merge_below_chars` | `90` | 上一条短于这个字数就把下一句接上去（同一条气泡往下长） |
+| `min_interval_s` | `3.5` | chatbox 单条最短停留（太小会一条盖一条） |
+| `osc_enabled` | `true` | 关掉就只翻译，不发 chatbox |
+| `clipboard_enabled` | `false` | 同时写系统剪贴板 |
+| `clipboard_mode` | `translation` | 剪贴板内容：`translation` / `source` / `both` |
+| `clipboard_auto_paste` | `false` | 写完自动 Ctrl+V 到前台窗口 |
+| `clipboard_paste_when` | `session` | `session`（整段一次）/ `each`（每条） |
+| `clipboard_paste_delay_ms` | `250` | 粘贴前延迟 |
+| `overlay_size` | `medium` | 悬浮条尺寸：`small` / `medium` / `large` |
+| `overlay_theme` | `auto` | 悬浮条主题：`auto`（跟随）/ `dark` / `light` |
+| `overlay_opacity` | `0.92` | 悬浮条透明度 |
+
+### 换成自己的端点
+
+「翻译」页把引擎切成 **OpenAI 兼容端点**，填 `base_url` / `model` / `api_key` 即可：
+
+| 端点 | base_url | model |
+|---|---|---|
+| 本机 OpenAI 兼容网关 | `http://127.0.0.1:8787/v1` | 看网关配置 |
+| DeepSeek 官方 | `https://api.deepseek.com/v1` | `deepseek-chat` |
+| Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` |
+
+端点用 `{source}` / `{target}` 当语言占位符的提示词模板会自动替换成
+`Chinese` / `Japanese` 这类语言名。
+
+## 命令行
+
+GUI 之外还有一条纯命令行通路（打包后的 exe 同样支持，从 cmd/PowerShell 里跑）：
+
+```powershell
+lcsay --list-devices                  # 列出麦克风
+lcsay --fetch-model                  # 下载识别模型（断点续传）
+lcsay --self-test                    # 自检：依赖 / 模型 / 端点 / 设备
+lcsay --text "今天天气不错" --target en  # 翻译一段文本
+lcsay --wav test.wav --target ja --json  # 翻译一个 16-bit 单声道 WAV
+```
+
+## 打包与发布
+
+```powershell
+# 1) 构建 exe（PyInstaller 单目录，约 200 MB，不含模型）
+powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
+
+# 2) 打 release 包：zip + 一键安装脚本（可选再编 Setup.exe）
+powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Version 1.0.0
+```
+
+产物在 `dist\`：
+
+```
+dist\LCSAY\                     # 绿色运行目录（LCSAY.exe + _internal）
+dist\LCSAY-1.0.0-win64.zip      # 便携版（含 install.bat 一键安装）
+dist\LCSAY.iss 对应的 Setup.exe  # 用 Inno Setup 6 编译 installer\LCSAY.iss
+```
+
+推送 `v*` 标签会触发 GitHub Actions 自动构建并挂到 Release 上。
+
+## 目录结构
+
+```
+src/lcsay/
+  app.py          tkinter 界面（控制 / 识别 / 翻译 / 输出 / 模型）
+  engine.py       编排：采集 → 字幕 → 识别 → 翻译队列 → 输出
+  asr.py          Qwen3-ASR 会话（transcribe.cpp）
+  stream_asr.py   滚动窗口伪流式（稳定/猜测前缀）
+  vad.py          Silero VAD v4 流式切段
+  audio.py        设备枚举 / 原生采样率采集 / 重采样 / 环形缓冲
+  translator.py   Index-Translate 与 OpenAI 兼容端点、散文路、容错解析
+  incr.py         逐句同传队列（并发、守卫、有序发布、并条）
+  chunking.py     chatbox 装箱（140 字符、对齐切分）
+  outputs.py      OSC chatbox / 剪贴板 / 历史
+  overlay.py      底部悬浮条（Toplevel + 鼠标穿透）
+  models.py       模型定位与断点续传下载
+  settings.py     扁平配置 + 端点预置
+  hotkey.py       Win32 全局热键
+  cli.py          命令行
+tests/            单元测试（解析器 / 装箱 / 队列 / VAD / 设置）
+scripts/          构建、打包、一键安装
+installer/        Inno Setup 安装脚本
+```
+
+## 已知限制
+
+- **只支持 Windows**：悬浮条的鼠标穿透、全局热键、剪贴板都是 Win32 调用。
+- **需要联网**：翻译走公网端点。要完全离线就把引擎切成局域网里的兼容端点
+  （vLLM / Ollama 都行）。
+- **Index-Translate 是公开免费端点**：限流与可用性不受本项目控制，重了或挂了就
+  换成自己的端点，程序对此有重连与重试，但不会也不该保证它一直在。
+- **Vulkan 后端会和游戏抢显存**：805 MiB 常驻，显存吃紧就用 cpu（延迟高 5~10 倍）。
+- **自动更新依赖 GitHub Release**：私有仓库需要只读 token；源码运行时只提示、不自动替换（请 `git pull`）
+- **识别语言以中文为主**：Qwen3-ASR 多语种可用，但本项目的提示词、切句规则、
+  守卫都是按「中文口语 → 目标语言」调过的。
+
+## 许可
+
+MIT。第三方组件与模型许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+
+## 致谢
+
+- [Qwen3-ASR](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) 与 [transcribe.cpp](https://github.com/ggml-org/transcribe.cpp)
+- [Silero VAD](https://github.com/snakers4/silero-vad)
+- [VRChat OSC](https://docs.vrchat.com/docs/osc-overview)

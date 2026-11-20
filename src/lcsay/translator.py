@@ -1,0 +1,574 @@
+"""翻译层：把识别出来的小句翻译成目标语言。
+
+两个端点共用一套客户端（openai SDK + 一条 keep-alive 池）：
+1. **Index-Translate（默认）**：B 站公开的免费翻译端点，模型 Index-Nailong-9B。
+   它有三条实测脾气，全部由 `bili_mode` 这个开关兜住：
+     * 不认 {"src","dst"} 的语义，会把两版译文分别塞进 src / dst；
+     * 请求体给 {"sentences": [...]}，它就把这个结构抄成自己的输出格式；
+     * 带 context_before 会连整个请求体一起回显。
+   → 所以这条管线只发裸数组、只要译文、src 一律回退成 STT 原句。
+   它只认自家 UA，用 openai 默认的 `OpenAI/Python x.y` 会被 412 挡回来。
+2. **任意 OpenAI 兼容端点**（本机网关 / DeepSeek / Ollama）：标准 {"sentences"} 载荷，
+   带 context_before 帮它保持人称与术语一致。
+
+三条针对实际使用调过的点：
+- **批量请求**：一段里常含 2~4 个小句，逐句往返会把延迟放大数倍，一次请求翻整批。
+- **关闭思考**：思考型模型默认先吐 reasoning token，2 句翻译多花 0.3~1.5 s；
+  传 `reasoning_effort="none"` 后 reasoning_tokens 归零。
+- **未翻译检测**：思考型模型偶尔原样回显中文。译文中文占比过高就判失败并重试。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import re
+import threading
+import time
+from dataclasses import dataclass, field
+
+from .settings import LANG_NAMES
+
+log = logging.getLogger("translator")
+
+SYSTEM_PROMPT = (
+    "把每条{source}口语翻译成{target}并修正明显的识别错误与语病，"
+    '输出等长JSON数组，每项为{"src":"修正后原文","dst":"译文"}，勿解释。'
+)
+
+BILI_SYSTEM_PROMPT = (
+    "你是翻译引擎。把输入 JSON 数组里的每条{source}句子翻译成{target}，"
+    "只输出等长JSON字符串数组，元素只有译文，不要原文、不要解释。"
+)
+
+# 逐句同传（散文形式，一次请求只要 1 条译文）。
+# 为什么不用等长数组：数组形态下模型会按"每条都翻"的惯性把上文也译一遍（白算约 0.28 s），
+# 而要求它只回 1 条时它要么不听话，要么听话但翻错元素。散文形式没有"第几条"的歧义。
+WINDOW_TEMPLATE = "上一句是“{ctx}”" + chr(10) + "你的任务是翻译这句话为{target}：“{sentence}”"
+PLAIN_TEMPLATE = "你的任务是翻译这句话为{target}：“{sentence}”"
+WINDOW_SYSTEM = "只输出译文本身，不要解释。"
+
+# bili 管线重试时追加的一句（不能用 retry_reason 字段，那会把裸数组变回对象）
+BILI_STRICT_SUFFIX = "上一次输出不合格：只输出与输入等长的JSON字符串数组，元素只有译文。"
+
+_CJK_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+@dataclass
+class TranslatorConfig:
+    base_url: str = "https://index-translate.bilibili.com/v1"
+    model: str = "Index-Nailong-9B"
+    api_key: str = "sk-index-translate"
+    api_key_env: str = "LCSAY_API_KEY"
+    user_agent: str = ""
+    system_prompt: str = ""
+    source_lang: str = "zh"
+    target_lang: str = "ja"
+    temperature: float = 0.2
+    timeout: float = 12.0
+    reasoning_effort: str | None = "none"
+    max_tokens: int = 512
+    context_size: int = 3
+    retry_on_untranslated: bool = True
+    bili_mode: bool = True
+    _history: list[str] = field(default_factory=list)
+
+
+class TranslatorError(RuntimeError):
+    pass
+
+
+def build_translator(settings) -> "LLMTranslator":
+    """按 Settings 建一个翻译器（一个实例 = 一条 keep-alive 连接池）。"""
+    cfg = TranslatorConfig(
+        base_url=settings.base_url,
+        model=settings.model,
+        api_key=settings.api_key,
+        user_agent=settings.user_agent,
+        system_prompt=settings.system_prompt,
+        source_lang=settings.source_lang,
+        target_lang=settings.target_lang,
+        timeout=settings.timeout_s,
+        context_size=settings.context_sentences,
+        bili_mode=settings.bili_mode,
+    )
+    return LLMTranslator(cfg)
+
+
+def _cjk_ratio(text: str) -> float:
+    if not text:
+        return 0.0
+    return len(_CJK_RE.findall(text)) / len(text)
+
+
+def looks_untranslated(source: str, translated: str, target_lang: str, source_lang: str = "zh") -> bool:
+    """判断译文是否其实是原文回显。只有源语言与目标语言不同时才有意义。"""
+    if target_lang == source_lang:
+        return False
+    if source_lang == "ja":
+        return False  # 日文含汉字，不能用中文占比判断
+    if not translated.strip():
+        return True
+    if translated.strip() == source.strip():
+        return True
+    if source_lang == "zh" and target_lang != "ja":
+        return _cjk_ratio(translated) > 0.3
+    return False
+
+
+def _looks_like_json_blob(text: str) -> bool:
+    """译文里是不是被塞了整批译文 / 整个请求体。
+
+    bili 端点会把 [["t1","t2"]] 这种嵌套形态当一条译文回传；
+    靠字面判定很难在所有目标语言下发现它，所以单独看结构。
+    """
+    t = (text or "").strip()
+    if not t:
+        return False
+    if t[0] in '[{"' or t[-1] in ']}"':
+        return True
+    return '","' in t or "', '" in t
+
+
+def _is_loopback(url: str) -> bool:
+    """本地网关（127.0.0.1 / localhost）必须直连。
+
+    坑：httpx 的 trust_env 会问 urllib.request.getproxies()，那个函数在 Windows 上
+    读注册表的 ProxyServer。Clash 一开系统代理，连 http://127.0.0.1:8787 都会被塞进
+    Clash，换回来 502 —— 看起来像「翻译端点挂了」，其实是自己被代理劫持。
+    """
+    try:
+        from urllib.parse import urlparse
+
+        host = (urlparse(url or "").hostname or "").strip().lower()
+    except (ValueError, TypeError):
+        return False
+    return host in ("127.0.0.1", "localhost", "::1", "0.0.0.0") or host.endswith(".localhost")
+
+
+def _is_disconnect(exc: BaseException) -> bool:
+    """这次失败是不是"连接被对端踢掉"（值得换条连接重来一次）。
+
+    keep-alive 池里的连接可能已被服务端/代理悄悄关掉，下一次请求踩上去就失败。
+    **超时不算**：APITimeoutError 是 APIConnectionError 的子类，重试只会把 12 s 翻倍。
+    """
+    try:
+        import openai
+
+        if isinstance(exc, openai.APITimeoutError):
+            return False
+        if isinstance(exc, openai.APIConnectionError):
+            return True
+    except Exception:
+        pass
+    import httpx
+
+    bad = (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ReadError, httpx.WriteError)
+    if isinstance(exc, bad):
+        return True
+    seen = 0
+    cause = exc.__cause__ or exc.__context__
+    while cause is not None and seen < 4:
+        if isinstance(cause, bad):
+            return True
+        cause = cause.__cause__ or cause.__context__
+        seen += 1
+    return False
+
+
+# keep-alive 池。httpx 默认 keepalive_expiry=5 s：句间隔 3.5 s 勉强复用，
+# 稍一停顿（>5 s）连接就被丢掉，下一句又要吃一次 TCP+TLS。放宽到 60 s。
+KEEPALIVE_EXPIRY_S = 60.0
+
+
+def _http_client(url: str, timeout: float, headers: dict | None = None):
+    """回环 → 直连（trust_env=False）；远程 → 跟随系统代理（trust_env=True）。
+
+    一个 LLMTranslator 对应一个 client（= 一个连接池）。**别每句新建**：
+    bili 那边是公网 HTTPS，新建就是一次 TCP+TLS（实测每句多付约 300 ms）。
+    """
+    import httpx
+
+    return httpx.Client(
+        trust_env=not _is_loopback(url),
+        timeout=timeout,
+        headers=headers or None,
+        limits=httpx.Limits(max_connections=8, max_keepalive_connections=4,
+                            keepalive_expiry=KEEPALIVE_EXPIRY_S),
+    )
+
+
+class LLMTranslator:
+    def __init__(self, config: TranslatorConfig) -> None:
+        from openai import OpenAI
+
+        api_key = (config.api_key or "").strip() or os.environ.get(config.api_key_env, "").strip()
+        if not api_key:
+            # Index-Translate 不校验密钥，但 SDK 要求非空；给它一个占位符即可
+            api_key = "sk-lcsay"
+        self.cfg = config
+        # 自己留着这个 httpx client：预热（提前握手）与 close 都得拿到它
+        self._http = _http_client(
+            config.base_url, config.timeout,
+            {"User-Agent": config.user_agent} if config.user_agent else None,
+        )
+        self._client = OpenAI(
+            base_url=config.base_url,
+            api_key=api_key,
+            timeout=config.timeout,
+            # SDK 会在 httpx client 之上再盖一层自己的 UA，必须走 default_headers 才压得住
+            default_headers={"User-Agent": config.user_agent} if config.user_agent else None,
+            http_client=self._http,
+        )
+        self.last_usage: dict | None = None
+        self.last_latency: float = 0.0
+        self.reconnects: int = 0
+        self._reconnect_lock = threading.Lock()
+        # "1 出被判掉的原因"："" = 没跑或被采纳；"echo" = 接着上文说；"bad" = 撞车/跑偏。
+        # 逐句同传是 2 路并发共用同一个翻译器，原因必须**按线程**存。
+        self._reason = threading.local()
+
+    # ---------- 连接复用 ----------
+    @property
+    def last_window_reason(self) -> str:
+        return getattr(self._reason, "value", "") or ""
+
+    @last_window_reason.setter
+    def last_window_reason(self, value: str) -> None:
+        self._reason.value = value or ""
+
+    def warmup(self, timeout: float = 5.0) -> float:
+        """提前握手：打一次 `GET {base_url}/models`，把 TCP+TLS 建好。
+
+        这条请求不产生翻译 token（免费端点也不校验密钥）。实测冷启动 11.4 s、
+        热连接 0.28 s，所以每次开始说话前先握手一次。失败返回 -1（只记日志）。
+        """
+        base = (self.cfg.base_url or "").rstrip("/")
+        t0 = time.time()
+        try:
+            resp = self._http.get(f"{base}/models", timeout=timeout)
+            resp.raise_for_status()
+        except Exception as exc:
+            log.info("翻译端点预热失败（不影响使用）：%s", exc)
+            return -1.0
+        return time.time() - t0
+
+    def close(self) -> None:
+        try:
+            self._http.close()
+        except Exception:
+            pass
+
+    def _pair_is_bad(self, src: str, dst: str) -> bool:
+        if looks_untranslated(src, dst, self.cfg.target_lang, self.cfg.source_lang):
+            return True
+        return bool(self.cfg.bili_mode and _looks_like_json_blob(dst))
+
+    def _source_name(self) -> str:
+        return LANG_NAMES.get(self.cfg.source_lang, self.cfg.source_lang)
+
+    def _target_name(self) -> str:
+        return LANG_NAMES.get(self.cfg.target_lang, self.cfg.target_lang)
+
+    def _create(self, kwargs: dict):
+        """一次 chat.completions.create；连接被对端踢掉就换条连接静默重来一次。
+
+        只重试一次：真连不上（代理挂了）就该报错，别把 12 s 超时放大成 24 s。
+        """
+        try:
+            return self._client.chat.completions.create(**kwargs)
+        except Exception as exc:
+            if not _is_disconnect(exc):
+                raise
+            with self._reconnect_lock:
+                self.reconnects += 1
+            log.info("翻译连接被对端踢掉（%s），重连重试一次", type(exc).__name__)
+            return self._client.chat.completions.create(**kwargs)
+
+    def _request(self, sentences: list[str], strict: bool = False) -> list[tuple[str, str]]:
+        if self.cfg.bili_mode:
+            # 裸数组 + 不注入上下文 + 只要译文的提示词：见模块头的三条实测脾气
+            payload = list(sentences)
+            template = (self.cfg.system_prompt or "").strip() or BILI_SYSTEM_PROMPT
+            if strict:
+                template = template + BILI_STRICT_SUFFIX
+        else:
+            payload = {"sentences": sentences}
+            if self.cfg._history:
+                payload["context_before"] = self.cfg._history[-self.cfg.context_size:]
+            if strict:
+                payload["retry_reason"] = "上一轮输出没有完成翻译，请确保输出全部是目标语言译文"
+            template = (self.cfg.system_prompt or "").strip() or SYSTEM_PROMPT
+        messages = [
+            {"role": "system", "content": template
+                .replace("{source}", self._source_name())
+                .replace("{target}", self._target_name())},
+            {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
+        ]
+        content = self._chat(messages)
+        pairs = self._parse(content, len(sentences), sentences)
+        if self.cfg.bili_mode:
+            # 该端点回的 src 是另一版译文、不是原文，一律回退成 STT 原句
+            pairs = [
+                (sentences[i] if i < len(sentences) else src, dst)
+                for i, (src, dst) in enumerate(pairs)
+            ]
+        return pairs
+
+    def _chat(self, messages: list[dict]) -> str:
+        kwargs = {
+            "model": self.cfg.model,
+            "messages": messages,
+            "temperature": self.cfg.temperature,
+            "max_tokens": self.cfg.max_tokens,
+        }
+        if self.cfg.reasoning_effort is not None:
+            kwargs["reasoning_effort"] = self.cfg.reasoning_effort
+        t0 = time.time()
+        try:
+            resp = self._create(kwargs)
+        except Exception as exc:
+            raise TranslatorError(f"翻译请求失败：{exc}") from exc
+        self.last_latency = time.time() - t0
+        try:
+            self.last_usage = resp.usage.model_dump() if resp.usage else None
+        except Exception:
+            self.last_usage = None
+        return (resp.choices[0].message.content or "").strip()
+
+    def _raw_chat(self, system: str, payload, raw_user: bool = False) -> str:
+        """一次裸调用：给什么提示词、什么请求体就发什么。
+
+        raw_user=True 时 payload 直接当 user 正文（散文形式），不再 JSON 序列化。
+        """
+        messages = [
+            {"role": "system", "content": system},
+            {"role": "user", "content": payload if raw_user else json.dumps(payload, ensure_ascii=False)},
+        ]
+        return self._chat(messages)
+
+    def _target_script_ok(self, dst: str) -> bool:
+        """译文是不是跑到别的语言去了（实测有回合把上文翻成英语交回来）。"""
+        tgt = (self.cfg.target_lang or "").lower()
+        if tgt.startswith("zh") or tgt.startswith("ja"):
+            return any("\u4e00" <= ch <= "\u9fff" or "\u3040" <= ch <= "\u30ff" for ch in dst)
+        if tgt.startswith("ko"):
+            return any("\uac00" <= ch <= "\ud7a3" for ch in dst)
+        return True
+
+    # 回声/元话语：模型把上一句接着说完、或者开始讨论任务本身
+    _ECHO_RE = re.compile(r"上一句|上文|previous sentence|the sentence above|上面那句", re.I)
+
+    def _looks_like_echo(self, dst: str, sentence: str) -> bool:
+        if self._ECHO_RE.search(dst):
+            return True
+        limit = max(40, len(sentence) * 3 + 20)
+        return len(dst) > limit
+
+    @staticmethod
+    def _clean_text_out(text: str) -> str:
+        """散文形式的返回是纯文本：剥掉可能的包裹与首行标签。"""
+        t = (text or "").strip()
+        t = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", t).strip()
+        for a, b in (("【", "】"), ("「", "」"), ("“", "”"), ('"', '"'), ("'", "'")):
+            if len(t) >= 2 and t.startswith(a) and t.endswith(b):
+                t = t[1:-1].strip()
+                break
+        t = re.sub(r"^(译文|翻译|translation)\s*[:：]\s*", "", t, flags=re.I)
+        return t.strip()
+
+    def _window_system(self) -> str:
+        """散文路用哪句 system。
+
+        用户的 system_prompt 大概率是给数组路写的（要求"输出等长 JSON 数组"），
+        拿它配散文正文，模型就会想把输出包成 JSON —— 正是 1 出最怕的失败模式。
+        所以只在它既没提 JSON 也没提数组时才沿用。
+        """
+        custom = (self.cfg.system_prompt or "").strip()
+        if custom and not re.search(r"json|数组|array", custom, re.I):
+            return custom
+        return WINDOW_SYSTEM
+
+    def translate_window(self, ctx: list[str], sentence: str) -> tuple[str, str] | None:
+        """散文形式：给「上一句」当语境，只要求翻译这一句（ctx 为空就只翻这一句）。
+
+        返回 (原文, 译文)；判空/回声/跑偏都返回 None（原因在 `last_window_reason`）。
+        撞车校验要上一句的译文当参照物，由调用方做（这里拿不到译文）。
+        """
+        sentence = (sentence or "").strip()
+        if not sentence:
+            return None
+        ctx = [c.strip() for c in (ctx or []) if c and c.strip()]
+        system = self._window_system()
+        if ctx:
+            user = WINDOW_TEMPLATE.format(ctx=ctx[-1], target=self._target_name(), sentence=sentence)
+        else:
+            user = PLAIN_TEMPLATE.format(target=self._target_name(), sentence=sentence)
+        try:
+            content = self._raw_chat(system, user, raw_user=True)
+        except TranslatorError:
+            return None
+        dst = self._clean_text_out(content)
+        if not dst:
+            return None
+        if self._looks_like_echo(dst, sentence):
+            self.last_window_reason = "echo"
+            return None
+        if self._pair_is_bad(sentence, dst) or not self._target_script_ok(dst):
+            self.last_window_reason = "bad"
+            return None
+        self.last_window_reason = ""
+        return (sentence, dst)
+
+    def translate_batch(self, sentences: list[str]) -> list[tuple[str, str]]:
+        """翻译一组小句，返回 [(修正后原文, 译文)]。
+
+        谁在用：**离线批量**（WAV 文件翻译、`/translate.text` 预览）。
+        谁不用：**逐句同传**（incr.py）走 `translate_window()` ——
+        那边每句都是独立投递，把前文塞进数组就等于让模型多译一句（+0.30 s/句）。
+
+        修正后的原文可能与输入不同（模型顺手改掉同音错字、漏字）。
+        """
+        sentences = [s.strip() for s in sentences if s and s.strip()]
+        if not sentences:
+            return []
+
+        out = self._request(sentences)
+
+        if self.cfg.retry_on_untranslated:
+            bad = [
+                i for i, (src_fixed, dst) in enumerate(out)
+                if self._pair_is_bad(src_fixed or sentences[i], dst)
+            ]
+            if bad and self.cfg.bili_mode:
+                # 整批重试对这条管线等于重发同一个请求（同提示词同分布，实测同结果），
+                # 单句请求它才稳定 1:1 返回，所以坏句逐句补一次。
+                for idx in bad:
+                    try:
+                        one = self._request([sentences[idx]], strict=True)
+                    except TranslatorError:
+                        continue
+                    if not one or not one[0][1]:
+                        continue
+                    cand_src, cand_dst = one[0]
+                    if not self._pair_is_bad(cand_src or sentences[idx], cand_dst):
+                        out[idx] = (cand_src or sentences[idx], cand_dst)
+            elif bad:
+                retry_src = [out[i][0] or sentences[i] for i in bad]
+                try:
+                    fixed = self._request(retry_src, strict=True)
+                except TranslatorError:
+                    fixed = []
+                for pos, idx in enumerate(bad):
+                    if pos >= len(fixed):
+                        break
+                    cand_src, cand_dst = fixed[pos]
+                    if cand_dst and not looks_untranslated(
+                        cand_src or retry_src[pos], cand_dst,
+                        self.cfg.target_lang, self.cfg.source_lang,
+                    ):
+                        out[idx] = (cand_src or out[idx][0], cand_dst)
+                still_bad = [
+                    out[i][1] for i in bad
+                    if self._pair_is_bad(out[i][0] or sentences[i], out[i][1])
+                ]
+                if still_bad:
+                    raise TranslatorError(f"{len(still_bad)} 条句子两次请求后仍未得到译文，已跳过本段")
+
+        # bili 管线的 src 已经就是原句，但历史只存原句更保险：
+        # 一旦把模型回的 src 写进 context_before，后面每一轮都会继续漂
+        self.cfg._history.extend(sentences if self.cfg.bili_mode else (src for src, _ in out))
+        self.cfg._history = self.cfg._history[-20:]
+        return out
+
+    @property
+    def last_reasoning_tokens(self) -> int | None:
+        if not self.last_usage:
+            return None
+        details = self.last_usage.get("completion_tokens_details") or {}
+        return details.get("reasoning_tokens")
+
+    @staticmethod
+    def _parse(content: str, expected: int, fallback: list[str]) -> list[tuple[str, str]]:
+        """容错解析成 [(修正后原文, 译文)]。
+
+        优先对象数组（能带回模型修正过的原文）；只给字符串数组时原文回退成原句。
+        """
+
+        def coerce(items) -> list[tuple[str, str]]:
+            pairs: list[tuple[str, str]] = []
+            for i, item in enumerate(items[:expected]):
+                src = fallback[i] if i < len(fallback) else ""
+                dst = ""
+                if isinstance(item, dict):
+                    dst = str(item.get("dst") or item.get("translation") or item.get("t") or "")
+                    src = str(item.get("src") or item.get("source") or item.get("s") or src)
+                elif isinstance(item, (list, tuple)) and len(item) >= 2:
+                    src, dst = str(item[0]), str(item[1])
+                else:
+                    dst = str(item)
+                pairs.append((src or (fallback[i] if i < len(fallback) else ""), dst))
+            while len(pairs) < expected:
+                idx = len(pairs)
+                pairs.append((fallback[idx] if idx < len(fallback) else "", ""))
+            return pairs
+
+        text = content.strip()
+        text = re.sub(r"^```(?:json)?\s*|\s*```$", "", text).strip()
+        try:
+            data = json.loads(text)
+            if isinstance(data, dict):
+                # 模型把输入结构抄成输出时（bili 端点常干这事），多认一层包装
+                for key in ("sentences", "translations", "data", "result"):
+                    if isinstance(data.get(key), list):
+                        data = data[key]
+                        break
+            if isinstance(data, list):
+                return coerce(data)
+        except json.JSONDecodeError:
+            pass
+        match = re.search(r"\[.*\]", text, re.S)
+        if match:
+            try:
+                data = json.loads(match.group(0))
+                if isinstance(data, list):
+                    return coerce(data)
+            except json.JSONDecodeError:
+                pass
+        lines = [ln.strip("-* \t\"',") for ln in text.splitlines() if ln.strip()]
+        pairs = []
+        for i in range(expected):
+            src = fallback[i] if i < len(fallback) else ""
+            pairs.append((src, lines[i] if i < len(lines) else ""))
+        return pairs
+
+
+class MockTranslator:
+    """自测用：不调用网络，直接把原文加标记当作「译文」，用于验证全链路。"""
+
+    def __init__(self, config: TranslatorConfig | None = None) -> None:
+        self.cfg = config or TranslatorConfig()
+        self.calls = 0
+        self.last_latency = 0.0
+        self.last_usage = None
+        self.last_window_reason = ""
+
+    def warmup(self, timeout: float = 5.0) -> float:
+        return 0.0
+
+    def close(self) -> None:
+        return None
+
+    def translate_window(self, ctx: list[str], sentence: str):
+        self.calls += 1
+        time.sleep(0.01)
+        self.last_latency = 0.01
+        self.last_window_reason = ""
+        return (sentence, f"[{self.cfg.target_lang.upper()}] {sentence}")
+
+    def translate_batch(self, sentences: list[str]):
+        self.calls += 1
+        time.sleep(0.01)
+        self.last_latency = 0.01
+        return [(s, f"[{self.cfg.target_lang.upper()}] {s}") for s in sentences]

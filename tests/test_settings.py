@@ -1,0 +1,61 @@
+from __future__ import annotations
+
+import json
+
+from lcsay.settings import ENGINE_PRESETS, Settings
+
+
+def test_defaults_are_usable():
+    s = Settings()
+    assert s.engine in ENGINE_PRESETS
+    assert s.bili_mode is True
+    assert s.target_lang == "ja"
+    assert s.device is None
+
+
+def test_roundtrip_save_load(tmp_path):
+    path = tmp_path / "config.json"
+    s = Settings()
+    s.target_lang = "en"
+    s.mic_device = 3
+    s.live_caption = False
+    s.concurrency = 3
+    s.save(path)
+    back = Settings.load(path)
+    assert back.target_lang == "en"
+    assert back.mic_device == 3
+    assert back.live_caption is False
+    assert back.concurrency == 3
+
+
+def test_unknown_and_bad_values_fall_back(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text(json.dumps({
+        "unknown_key": 1,
+        "target_lang": "klingon",
+        "concurrency": 99,
+        "live_caption": "true",
+        "min_interval_s": "abc",
+    }), encoding="utf-8")
+    s = Settings.load(path)
+    assert s.target_lang == "ja"
+    assert s.concurrency == 4
+    assert s.live_caption is True
+    assert s.min_interval_s == 1.0 or s.min_interval_s >= 0.5
+
+
+def test_apply_engine_preset_switches_endpoint():
+    s = Settings()
+    s.apply_engine_preset("openai")
+    assert s.engine == "openai"
+    assert s.bili_mode is False
+    assert "127.0.0.1" in s.base_url
+    s.apply_engine_preset("index")
+    assert s.bili_mode is True
+    assert "bilibili" in s.base_url
+
+
+def test_broken_json_uses_defaults(tmp_path):
+    path = tmp_path / "config.json"
+    path.write_text("{ not json", encoding="utf-8")
+    assert Settings.load(path).target_lang == "ja"

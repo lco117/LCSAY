@@ -1,0 +1,294 @@
+"""用户设置：一个 dataclass，一份 JSON。
+
+设计取舍：
+- 全部扁平字段，Tk 控件一一对应，不做嵌套 —— 设置页只有一屏，嵌套只会让
+  「保存/恢复默认」多出几层无用代码。
+- 读的时候对未知键静默忽略、对类型做宽松强转：老版本的配置文件永远能打开，
+  坏值退回默认而不是让程序起不来。
+- 写用「临时文件 + 原子替换」，程序被杀也不会留下半截 JSON。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import os
+import tempfile
+from dataclasses import asdict, dataclass, field, fields
+from pathlib import Path
+
+from .paths import config_path
+
+log = logging.getLogger("settings")
+
+# 目标语言：只列翻译端点实际支持的这几种
+LANG_NAMES = {
+    "zh": "Chinese",
+    "en": "English",
+    "ja": "Japanese",
+    "ko": "Korean",
+    "es": "Spanish",
+    "fr": "French",
+    "de": "German",
+    "ru": "Russian",
+}
+
+LANG_LABELS = {
+    "zh": "中文",
+    "en": "英语",
+    "ja": "日语",
+    "ko": "韩语",
+    "es": "西班牙语",
+    "fr": "法语",
+    "de": "德语",
+    "ru": "俄语",
+}
+
+# 预置端点。Index-Translate 是 B 站公开的免费翻译端点（无需密钥，只认自家 UA），
+# 模型 Index-Nailong-9B；另一条是标准 OpenAI 兼容端点，用于本机网关/DeepSeek/Ollama。
+ENGINE_INDEX = "index"
+ENGINE_OPENAI = "openai"
+
+ENGINE_PRESETS = {
+    ENGINE_INDEX: {
+        "label": "Index-Translate（B 站公开端点，免密钥）",
+        "base_url": "https://index-translate.bilibili.com/v1",
+        "model": "Index-Nailong-9B",
+        "api_key": "sk-index-translate",
+        "user_agent": (
+            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 "
+            "(KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36"
+        ),
+        "bili_mode": True,
+    },
+    ENGINE_OPENAI: {
+        "label": "OpenAI 兼容端点（本机网关 / DeepSeek / Ollama）",
+        "base_url": "http://127.0.0.1:8787/v1",
+        "model": "deepseek-v4.1-flash",
+        "api_key": "sk-local",
+        "user_agent": "",
+        "bili_mode": False,
+    },
+}
+
+
+@dataclass
+class Settings:
+    # ---- 采集 ----
+    mic_device: int = -1                 # -1 = 系统默认输入
+    mic_device_name: str = ""
+    mode: str = "ptt"                    # ptt = 按住/按一下热键；vad = 常开连续监听
+    hotkey: str = "shift+alt+t"
+    quit_hotkey: str = "ctrl+alt+q"
+
+    # ---- 识别 ----
+    asr_backend: str = "cpu"             # cpu（不占显存）| vulkan（低延迟，需显卡）
+    auto_load_model: bool = True         # 启动就加载 ASR（不用等第一次按热键）
+    live_caption: bool = True            # 边说边出字（滚动窗口重解码）
+    caption_step_ms: int = 0             # 0 = 按后端自动（cpu 900 / vulkan 400）
+    caption_window_s: float = 5.0
+    vad_min_silence_ms: int = 600        # 连续监听时判定一句话结束的静音时长
+    # 空段丢弃（**不是**静音自动收尾）：录音开着却一直没人说话时，把那段静音从
+    # 缓冲里删掉 —— 录音继续、热键状态不变、不投递、也不跑 ASR。热键是「按一下
+    # 开始、再按一下结束」，忘了按第二下时不会攒出一段垃圾音频。
+    # 只在 ptt 模式生效：vad 模式本来就没说话不产段。0 = 关掉。
+    ptt_silence_trim_s: float = 5.0
+    # 「有人在说话」的判定阈值（16 kHz float32 的 RMS）：正常说话 0.01~0.05，
+    # 安静房间底噪通常 < 0.003。太小会把底噪当说话（永远不裁），
+    # 太大则一直裁（说话开头被切）。
+    ptt_speech_rms: float = 0.008
+    # chatbox 的「正在输入」指示：ASR 一出字就点亮，不等翻译。
+    typing_indicator: bool = True
+    max_speech_s: float = 12.0           # 单段硬上限
+
+    # ---- 翻译 ----
+    engine: str = ENGINE_INDEX
+    base_url: str = ENGINE_PRESETS[ENGINE_INDEX]["base_url"]
+    model: str = ENGINE_PRESETS[ENGINE_INDEX]["model"]
+    api_key: str = ENGINE_PRESETS[ENGINE_INDEX]["api_key"]
+    user_agent: str = ENGINE_PRESETS[ENGINE_INDEX]["user_agent"]
+    system_prompt: str = ""              # 留空用内置提示词
+    source_lang: str = "zh"
+    target_lang: str = "ja"
+    timeout_s: float = 12.0
+    context_sentences: int = 1           # 前文句数（散文路只用到最后一句）
+    concurrency: int = 2                 # 翻译并发 worker 数
+    batch_sentences: int = 3             # 一条 chatbox 里最多几句
+    merge_below_chars: int = 50          # 上一条短于这个字数就接着往上长
+    min_interval_s: float = 3.5          # chatbox 单条最短停留
+
+    # ---- 输出 ----
+    osc_enabled: bool = True
+    osc_host: str = "127.0.0.1"
+    osc_port: int = 9000
+    play_sound: bool = False
+    clipboard_enabled: bool = False
+    clipboard_mode: str = "translation"      # translation | source | both
+    clipboard_auto_paste: bool = False        # 写完后自动 Ctrl+V 到前台窗口
+    clipboard_paste_delay_ms: int = 250
+    clipboard_paste_when: str = "session"     # session（整段一次）| each（每发一条）
+    overlay_enabled: bool = True
+    overlay_size: str = "medium"        # small | medium | large
+    overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
+    overlay_opacity: float = 0.92
+    overlay_gap: int = 64               # 距屏幕底部的像素
+    chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
+    show_source: bool = True             # 显示「译文 (原文)」
+    separator: str = "nl"                # nl = 一句一行；space = 空格隔开；none = 直接接在后面
+
+    # ---- 更新 ----
+    check_updates: bool = True
+    update_repo: str = "lco117/LCSAY"   # GitHub owner/repo
+    # 私有仓库必须给只读 token（fine-grained PAT，权限只要 Contents: read）；
+    # 也可以放在环境变量 LCSAY_GITHUB_TOKEN 里，优先环境变量。
+    update_token: str = ""
+    skipped_version: str = ""             # 用户点过「跳过此版本」的版本号
+
+    # ---- 外观 ----
+    theme: str = "dark"              # dark | light
+
+    # ---- 杂项 ----
+    log_level: str = "INFO"
+
+    # 运行期状态（不写进配置文件）
+    _runtime_only = ("log_level",)
+
+    # ---------- 序列化 ----------
+    def to_dict(self) -> dict:
+        return asdict(self)
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> "Settings":
+        obj = cls()
+        if not isinstance(data, dict):
+            return obj
+        kinds = {f.name: f.type for f in fields(cls)}
+        for key, value in data.items():
+            if key not in kinds:
+                continue
+            try:
+                setattr(obj, key, _coerce(obj, key, value))
+            except (TypeError, ValueError):
+                log.info("配置项 %s=%r 无法解析，保留默认值", key, value)
+        obj.normalize()
+        return obj
+
+    def normalize(self) -> None:
+        """把越界值拉回可用范围；非法枚举退回默认。"""
+        if self.mode not in ("ptt", "vad"):
+            self.mode = "ptt"
+        if self.asr_backend not in ("cpu", "vulkan"):
+            self.asr_backend = "cpu"
+        if self.theme not in ("dark", "light"):
+            self.theme = "dark"
+        if self.overlay_size not in ("small", "medium", "large"):
+            self.overlay_size = "medium"
+        if self.overlay_theme not in ("auto", "dark", "light"):
+            self.overlay_theme = "auto"
+        if self.clipboard_mode not in ("translation", "source", "both"):
+            self.clipboard_mode = "translation"
+        if self.clipboard_paste_when not in ("session", "each"):
+            self.clipboard_paste_when = "session"
+        if self.engine not in ENGINE_PRESETS:
+            self.engine = ENGINE_INDEX
+        if self.source_lang not in LANG_NAMES:
+            self.source_lang = "zh"
+        if self.target_lang not in LANG_NAMES:
+            self.target_lang = "ja"
+        self.context_sentences = _clamp(self.context_sentences, 0, 3)
+        self.concurrency = _clamp(self.concurrency, 1, 4)
+        self.batch_sentences = _clamp(self.batch_sentences, 1, 5)
+        self.merge_below_chars = _clamp(self.merge_below_chars, 0, 200)
+        self.chunk_limit = _clamp(self.chunk_limit, 20, 144)
+        self.min_interval_s = _clampf(self.min_interval_s, 0.5, 30.0)
+        self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
+        self.caption_window_s = _clampf(self.caption_window_s, 2.0, 20.0)
+        self.max_speech_s = _clampf(self.max_speech_s, 3.0, 60.0)
+        self.vad_min_silence_ms = _clamp(self.vad_min_silence_ms, 200, 2000)
+        self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)
+        self.ptt_speech_rms = _clampf(self.ptt_speech_rms, 0.0005, 0.2)
+        self.osc_port = _clamp(self.osc_port, 1, 65535)
+        self.caption_step_ms = _clamp(self.caption_step_ms, 0, 3000)
+        self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
+        self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
+        self.clipboard_paste_delay_ms = _clamp(self.clipboard_paste_delay_ms, 0, 5000)
+
+    def apply_engine_preset(self, engine: str) -> None:
+        """切到某个预置端点：只覆盖端点相关字段，语言/输出配置不动。"""
+        preset = ENGINE_PRESETS.get(engine)
+        if not preset:
+            return
+        self.engine = engine
+        self.base_url = preset["base_url"]
+        self.model = preset["model"]
+        self.api_key = preset["api_key"]
+        self.user_agent = preset["user_agent"]
+
+    @property
+    def bili_mode(self) -> bool:
+        return self.engine == ENGINE_INDEX
+
+    @property
+    def device(self) -> int | None:
+        return None if self.mic_device is None or self.mic_device < 0 else int(self.mic_device)
+
+    # ---------- 读写 ----------
+    @classmethod
+    def load(cls, path: Path | None = None) -> "Settings":
+        target = path or config_path()
+        if not target.is_file():
+            return cls()
+        try:
+            return cls.from_dict(json.loads(target.read_text(encoding="utf-8")))
+        except (OSError, json.JSONDecodeError) as exc:
+            log.warning("读取配置失败（%s），使用默认配置", exc)
+            return cls()
+
+    def save(self, path: Path | None = None) -> Path:
+        target = path or config_path()
+        target.parent.mkdir(parents=True, exist_ok=True)
+        payload = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+        fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=str(target.parent))
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, target)
+        except Exception:
+            try:
+                os.unlink(tmp)
+            except OSError:
+                pass
+            raise
+        return target
+
+
+def _clamp(value, low: int, high: int) -> int:
+    try:
+        return max(low, min(high, int(value)))
+    except (TypeError, ValueError):
+        return low
+
+
+def _clampf(value, low: float, high: float) -> float:
+    try:
+        return max(low, min(high, float(value)))
+    except (TypeError, ValueError):
+        return low
+
+
+def _coerce(obj: Settings, key: str, value):
+    """按当前字段类型强转；bool 必须先判（bool 是 int 的子类）。"""
+    current = getattr(obj, key)
+    if isinstance(current, bool):
+        if isinstance(value, str):
+            return value.strip().lower() in ("1", "true", "yes", "on", "是")
+        return bool(value)
+    if isinstance(current, int):
+        return int(value)
+    if isinstance(current, float):
+        return float(value)
+    if isinstance(current, str):
+        return "" if value is None else str(value)
+    return value

@@ -1,0 +1,374 @@
+"""命令行：模型下载、设备列表、WAV/文本翻译、自检。
+
+打包成窗口程序（`console=False`）后 `sys.stdout` 是 None，直接 print 会抛异常；
+所以入口先试 `AttachConsole(ATTACH_PARENT_PROCESS)` 抢回父进程的控制台 ——
+从 cmd/PowerShell 里跑 `LCSAY.exe --list-devices` 就能正常看到输出。
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import logging
+import sys
+import time
+
+from . import __version__
+from .logsetup import setup_logging
+from .settings import LANG_LABELS, Settings
+
+log = logging.getLogger("cli")
+
+
+def _ensure_console() -> None:
+    """给窗口程序抢回控制台（没有控制台就算了）。"""
+    if sys.stdout is not None and sys.stderr is not None:
+        try:
+            sys.stdout.reconfigure(encoding="utf-8")
+            sys.stderr.reconfigure(encoding="utf-8")
+        except Exception:
+            pass
+        return
+    try:
+        import ctypes
+
+        if ctypes.windll.kernel32.AttachConsole(-1):
+            sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+            sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+    except Exception:
+        pass
+
+
+def _p(*args) -> None:
+    out = sys.stdout
+    if out is None:
+        return
+    try:
+        print(*args)
+    except Exception:
+        pass
+
+
+def build_parser() -> argparse.ArgumentParser:
+    p = argparse.ArgumentParser(
+        prog="lcsay",
+        description="LCSAY —— 实时语音翻译（Qwen3-ASR + Index-Translate）",
+    )
+    p.add_argument("--version", action="version", version=f"LCSAY {__version__}")
+    p.add_argument("--list-devices", action="store_true", help="列出可用麦克风")
+    p.add_argument("--fetch-model", action="store_true", help="下载 ASR 模型（断点续传）")
+    p.add_argument("--mirror", default=None, help="指定下载源：hf-mirror | huggingface")
+    p.add_argument("--wav", metavar="FILE", help="翻译一个 16-bit 单声道 WAV")
+    p.add_argument("--text", metavar="TEXT", help="翻译一段文本（走批量数组路）")
+    p.add_argument("--target", default=None, choices=sorted(LANG_LABELS), help="目标语言")
+    p.add_argument("--source", default=None, choices=sorted(LANG_LABELS), help="源语言")
+    p.add_argument("--engine", default=None, choices=["index", "openai"],
+                   help="翻译引擎：index（默认，免费）或 openai（自定义兼容端点）")
+    p.add_argument("--base-url", default=None, help="覆盖接口地址")
+    p.add_argument("--model", default=None, help="覆盖模型名")
+    p.add_argument("--json", action="store_true", help="以 JSON 输出结果")
+    p.add_argument("--self-test", action="store_true", help="自检：依赖/模型/端点/设备")
+    p.add_argument("--check-update", action="store_true", help="查 GitHub Release 有没有新版本")
+    p.add_argument("--update", action="store_true",
+                   help="下载并安装新版本（会替换安装目录并重启）")
+    p.add_argument("--no-restart", action="store_true", help="配合 --update：装完不自动启动")
+    p.add_argument("--force", action="store_true",
+                   help="配合 --update：源码运行时也允许覆盖当前目录")
+    p.add_argument("--verbose", "-v", action="store_true")
+    return p
+
+
+def _settings_from_args(args) -> Settings:
+    s = Settings.load()
+    if args.engine:
+        s.apply_engine_preset(args.engine)
+    if args.base_url:
+        s.base_url = args.base_url
+    if args.model:
+        s.model = args.model
+    if args.target:
+        s.target_lang = args.target
+    if args.source:
+        s.source_lang = args.source
+    s.normalize()
+    return s
+
+
+def _cmd_list_devices() -> int:
+    from .audio import list_devices
+
+    devices = list_devices()
+    if not devices:
+        _p("没有找到可用的输入设备")
+        return 1
+    for d in devices:
+        mark = "*" if d["default"] else " "
+        _p(f"{mark} [{d['index']:>2}] {d['name']}  ({d['hostapi']}, {d['samplerate']:.0f} Hz)")
+    return 0
+
+
+def _cmd_fetch_model(mirror: str | None) -> int:
+    from .models import ModelDownloader, model_status
+
+    status = model_status()
+    if status["present"]:
+        _p(f"模型已就绪：{status['path']}（{status['size_label']}）")
+        return 0
+
+    last = {"pct": -1}
+    done = False
+
+    def progress(task: dict) -> None:
+        nonlocal done
+        pct = int(task.get("percent") or 0)
+        if task.get("phase") == "downloading" and pct != last["pct"]:
+            last["pct"] = pct
+            bar = "#" * (pct // 4)
+            _p(f"\r[{bar:<25}] {pct:3d}%  {task['done_label']} / {task['total_label']}"
+               f"  {task.get('speed_label', '')}")
+        if task.get("phase") == "done":
+            done = True
+        if task.get("phase") in ("error", "canceled"):
+            _p("")
+            _p(task.get("error") or task.get("message"))
+
+    downloader = ModelDownloader(on_progress=progress)
+    downloader.start(mirror)
+    while downloader.running:
+        time.sleep(0.3)
+    _p("")
+    if done:
+        _p(f"下载完成：{model_status()['path']}")
+        return 0
+    return 1
+
+
+def _cmd_translate(args) -> int:
+    from .engine import Engine
+
+    settings = _settings_from_args(args)
+    engine = Engine(lambda: settings)
+    try:
+        if args.wav:
+            result = engine.translate_wav(args.wav, args.target)
+            if args.json:
+                _p(json.dumps(result, ensure_ascii=False, indent=2))
+            else:
+                _p(f"原文：{result['text']}")
+                for pair in result["pairs"]:
+                    _p(f"译文：{pair['dst']}    ({pair['src']})")
+                _p(f"音频 {result['audio_s']}s / 识别 {result['infer_s']}s / RTF {result['rtf']}")
+            return 0
+        pairs = engine.translate_text(args.text, args.target)
+        if args.json:
+            _p(json.dumps(pairs, ensure_ascii=False, indent=2))
+        else:
+            for pair in pairs:
+                _p(f"{pair['dst']}    ({pair['src']})")
+        return 0
+    finally:
+        engine.close()
+
+
+def _cmd_self_test(args) -> int:
+    ok = True
+    _p(f"LCSAY {__version__} 自检")
+
+    for module in ("numpy", "onnxruntime", "sounddevice", "openai", "pythonosc"):
+        try:
+            __import__(module)
+            _p(f"  [ok] 依赖 {module}")
+        except Exception as exc:
+            ok = False
+            _p(f"  [!!] 依赖 {module}: {exc}")
+
+    try:
+        import transcribe_cpp
+
+        _p(f"  [ok] transcribe_cpp {getattr(transcribe_cpp, '__version__', '')}")
+    except Exception as exc:
+        ok = False
+        _p(f"  [!!] transcribe_cpp: {exc}")
+
+    from .models import model_status
+
+    status = model_status()
+    if status["present"]:
+        _p(f"  [ok] ASR 模型 {status['size_label']} · {status['path']}")
+    else:
+        ok = False
+        _p("  [!!] ASR 模型缺失，运行 `lcsay --fetch-model`")
+
+    from .vad import SileroVadModel, default_model_path
+
+    try:
+        vad = SileroVadModel(default_model_path())
+        import numpy as np
+
+        _p(f"  [ok] Silero VAD（静音概率 {vad.probability(np.zeros(512, dtype=np.float32)):.3f}）")
+    except Exception as exc:
+        ok = False
+        _p(f"  [!!] Silero VAD: {exc}")
+
+    settings = _settings_from_args(args)
+    from .translator import build_translator
+
+    try:
+        translator = build_translator(settings)
+        warm = translator.warmup(timeout=8.0)
+        if warm >= 0:
+            _p(f"  [ok] 翻译端点 {settings.base_url}（握手 {warm * 1000:.0f} ms）")
+            pairs = translator.translate_batch(["今天天气不错。"])
+            _p(f"  [ok] 试翻：{pairs[0][1] if pairs else '（空）'}")
+        else:
+            _p(f"  [!!] 翻译端点连不上：{settings.base_url}")
+        translator.close()
+    except Exception as exc:
+        ok = False
+        _p(f"  [!!] 翻译端点: {exc}")
+
+    from .audio import list_devices
+
+    devices = list_devices()
+    _p(f"  [ok] 输入设备 {len(devices)} 个")
+    _p("自检通过" if ok else "自检发现问题（见上面 [!!]）")
+    return 0 if ok else 1
+
+
+def _updater(settings):
+    from .update import Updater
+
+    return Updater(settings)
+
+
+def _cmd_check_update(args) -> int:
+    from .update import UpdateError
+
+    settings = _settings_from_args(args)
+    updater = _updater(settings)
+    _p(f"当前版本 {updater.current_version} · 仓库 {updater.repo}"
+       f"{'（带 token）' if updater.token else '（匿名）'}")
+    try:
+        info = updater.check()
+    except UpdateError as exc:
+        _p(f"检查失败：{exc}")
+        return 1
+    if info is None:
+        _p("已是最新版本")
+        return 0
+    _p(f"发现新版本 {info.tag}（{info.published_at[:10]}）")
+    if info.zip_asset:
+        _p(f"  安装包：{info.zip_asset.name}  "
+           f"{info.zip_asset.size / 1024 / 1024:.1f} MB")
+    _p(f"  校验和：{'有' if info.sums_asset else '无'}")
+    notes = (info.notes or "").strip().splitlines()
+    if notes:
+        _p("  更新说明：")
+        for line in notes[:8]:
+            _p(f"    {line}")
+    _p(f"  页面：{info.html_url}")
+    _p("")
+    _p("运行 `lcsay --update` 直接下载并安装。")
+    return 0
+
+
+def _cmd_update(args) -> int:
+    from .update import DownloadProgress, UpdateError
+
+    settings = _settings_from_args(args)
+    updater = _updater(settings)
+    try:
+        info = updater.check()
+    except UpdateError as exc:
+        _p(f"检查失败：{exc}")
+        return 1
+    if info is None:
+        _p("已是最新版本，无需更新")
+        return 0
+
+    _p(f"更新 {updater.current_version} → {info.tag}")
+    progress = DownloadProgress()
+    last = {"pct": -1}
+
+    def on_progress(_seconds: float) -> None:
+        pct = int(progress.percent)
+        if progress.phase == "downloading" and pct != last["pct"]:
+            last["pct"] = pct
+            _p("下载中 %3d%%  %.1f / %.1f MB" % (
+                pct, progress.done / 1024 / 1024, progress.total / 1024 / 1024))
+        elif progress.phase == "verifying":
+            _p("")
+
+    original_download = updater.download
+
+    def download_with_progress(rel_info, target_dir=None, progress_obj=None, cancel=None):
+        import threading
+
+        stop = threading.Event()
+
+        def ticker() -> None:
+            while not stop.wait(0.5):
+                on_progress(0.0)
+
+        thread = threading.Thread(target=ticker, daemon=True)
+        thread.start()
+        try:
+            return original_download(rel_info, target_dir=target_dir,
+                                     progress=progress_obj or progress, cancel=cancel)
+        finally:
+            stop.set()
+
+    try:
+        zip_path = download_with_progress(info)
+        sums = updater.fetch_sums(info)
+        updater.verify(zip_path, sums)
+    except UpdateError as exc:
+        _p(f"更新中止：{exc}")
+        return 1
+
+    _p("")
+    _p(f"安装包已就绪：{zip_path}")
+    root = updater.install_root()
+    import sys
+
+    if not getattr(sys, "frozen", False) and not args.force:
+        _p("当前是源码运行，自动替换会覆盖工作目录，已停止。")
+        _p("发布版 exe 里直接 `lcsay --update` 即可；源码更新请 git pull。")
+        _p(f"（确实要覆盖 {root} 就加 --force）")
+        return 1
+    try:
+        plan = updater.apply(zip_path, restart=not args.no_restart)
+    except UpdateError as exc:
+        _p(f"启动更新脚本失败：{exc}")
+        return 1
+    _p(f"替换脚本已启动：{plan['script']}")
+    _p(f"日志：{plan['log']}")
+    _p("本进程退出后脚本会覆盖文件" + ("并启动新版本。" if not args.no_restart else "（不重启）。"))
+    return 0
+
+
+def main(argv: list[str] | None = None) -> int:
+    _ensure_console()
+    args = build_parser().parse_args(argv)
+    setup_logging("DEBUG" if args.verbose else "INFO", to_file=not args.self_test)
+
+    if args.list_devices:
+        return _cmd_list_devices()
+    if args.fetch_model:
+        return _cmd_fetch_model(args.mirror)
+    if args.self_test:
+        return _cmd_self_test(args)
+    if args.check_update:
+        return _cmd_check_update(args)
+    if args.update:
+        return _cmd_update(args)
+    if args.wav or args.text:
+        return _cmd_translate(args)
+
+    from .app import main as gui_main
+
+    return gui_main(argv)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

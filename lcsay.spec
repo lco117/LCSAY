@@ -1,0 +1,89 @@
+# -*- mode: python ; coding: utf-8 -*-
+"""PyInstaller 打包配置（Windows，单目录）。
+
+为什么要单目录（不是 onefile）：onnxruntime 与 transcribe.cpp 的原生库加起来
+一两百 MB，onefile 每次启动都要解压到临时目录，冷启动多 3~5 秒；模型还在外面。
+单目录展开即用，NSIS/zip 两种发布方式都简单。
+
+模型不打包（811 MB），首次运行下载；只有 1.7 MB 的 Silero VAD 内置。
+"""
+
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
+
+datas = []
+binaries = []
+hiddenimports = []
+
+# transcribe.cpp：Python 绑定 + ggml 原生库（CPU / Vulkan），一个都不能少
+for pkg in ("transcribe_cpp", "transcribe_cpp_native"):
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+
+# onnxruntime：原生 provider 库
+binaries += collect_dynamic_libs("onnxruntime")
+datas += collect_data_files("onnxruntime")
+
+# sounddevice：PortAudio 的 DLL 在 _sounddevice_data/ 里
+for pkg in ("sounddevice",):
+    pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
+    datas += pkg_datas
+    binaries += pkg_binaries
+    hiddenimports += pkg_hidden
+
+hiddenimports += [
+    "pythonosc",
+    "pythonosc.udp_client",
+    "openai",
+    "httpx",
+    "h11",
+    "httpcore",
+    "anyio",
+    "tkinter",
+    "tkinter.font",
+    "tkinter.ttk",
+    "tkinter.messagebox",
+    "tkinter.filedialog",
+]
+
+# 内置资源（Silero VAD v4）
+datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets")]
+
+a = Analysis(
+    ["packaging/launcher.py"],
+    pathex=["src"],
+    binaries=binaries,
+    datas=datas,
+    hiddenimports=hiddenimports,
+    hookspath=[],
+    runtime_hooks=[],
+    excludes=["pytest", "_pytest", "PIL", "matplotlib", "scipy", "pandas",
+              "IPython", "pydoc", "doctest", "setuptools", "pip"],
+    noarchive=False,
+)
+pyz = PYZ(a.pure)
+
+exe = EXE(
+    pyz,
+    a.scripts,
+    [],
+    exclude_binaries=True,
+    name="LCSAY",
+    debug=False,
+    bootloader_ignore_signals=False,
+    strip=False,
+    upx=False,
+    console=False,          # 窗口程序；命令行用法靠 AttachConsole 抢回控制台
+    disable_windowed_traceback=False,
+    icon="assets/lcsay.ico",
+)
+
+coll = COLLECT(
+    exe,
+    a.binaries,
+    a.datas,
+    strip=False,
+    upx=False,
+    name="LCSAY",
+)

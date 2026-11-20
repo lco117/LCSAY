@@ -1,0 +1,98 @@
+﻿<#
+.SYNOPSIS
+    打 release 包：便携 zip（含一键安装）+ 可选 Setup.exe（Inno Setup）。
+
+.EXAMPLE
+    powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Version 1.0.0
+    powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -SkipBuild
+#>
+param(
+    [string]$Version = "",
+    [switch]$SkipBuild,
+    [switch]$SkipZip,
+    [switch]$Portable
+)
+
+# 让中文在 PowerShell 5.1 窗口里正常显示
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
+
+$ErrorActionPreference = "Stop"
+$root = Split-Path -Parent $PSScriptRoot
+Set-Location $root
+
+if (-not $Version) {
+    $pyproject = Get-Content (Join-Path $root "pyproject.toml") -Raw
+    if ($pyproject -match '(?m)^version\s*=\s*"([^"]+)"') { $Version = $Matches[1] }
+}
+if (-not $Version) { throw "无法确定版本号，请用 -Version 指定" }
+Write-Host "版本：$Version" -ForegroundColor Cyan
+
+if (-not $SkipBuild) {
+    & (Join-Path $PSScriptRoot "build_exe.ps1")
+    if ($LASTEXITCODE -ne 0) { throw "构建失败" }
+    if ($Portable) {
+        & (Join-Path $PSScriptRoot "build_portable.ps1") -Version $Version
+        if ($LASTEXITCODE -ne 0) { throw "Portable 构建失败" }
+    }
+}
+
+$dist = Join-Path $root "dist"
+$appDir = Join-Path $dist "LCSAY"
+if (-not (Test-Path (Join-Path $appDir "LCSAY.exe"))) { throw "缺少 dist\LCSAY\LCSAY.exe" }
+
+# 便携包：exe + 一键安装脚本 + 文档
+foreach ($doc in @("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
+    Copy-Item (Join-Path $root $doc) $appDir -Force
+}
+Copy-Item (Join-Path $root "installer\install.bat") $appDir -Force
+Copy-Item (Join-Path $root "installer\install.ps1") $appDir -Force
+
+$zip = Join-Path $dist "LCSAY-$Version-win64.zip"
+if (-not $SkipZip) {
+    if (Test-Path $zip) { Remove-Item $zip -Force }
+    Write-Host "打包 $zip" -ForegroundColor Cyan
+    Compress-Archive -Path (Join-Path $appDir "*") -DestinationPath $zip -CompressionLevel Optimal
+    $mb = (Get-Item $zip).Length / 1MB
+    Write-Host ("  {0:N1} MB" -f $mb) -ForegroundColor Green
+}
+
+# Setup.exe（装了 Inno Setup 6 才会编）
+$iscc = @(
+    "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+) | Where-Object { Test-Path $_ } | Select-Object -First 1
+
+if ($iscc) {
+    Write-Host "编译安装程序（$iscc）" -ForegroundColor Cyan
+    & $iscc "/DMyAppVersion=$Version" (Join-Path $root "installer\LCSAY.iss")
+    if ($LASTEXITCODE -ne 0) { Write-Host "Inno Setup 编译失败" -ForegroundColor Red }
+} else {
+    Write-Host "未找到 Inno Setup 6，跳过 Setup.exe（只有 zip）" -ForegroundColor Yellow
+}
+
+# 校验和（不依赖 Get-FileHash：受限环境里那个 cmdlet 可能不存在）
+function Get-Sha256([string]$Path) {
+    $sha = [System.Security.Cryptography.SHA256]::Create()
+    $stream = [System.IO.File]::OpenRead($Path)
+    try {
+        return (($sha.ComputeHash($stream) | ForEach-Object { $_.ToString("x2") }) -join "")
+    } finally {
+        $stream.Dispose()
+        $sha.Dispose()
+    }
+}
+
+$sums = Join-Path $dist "SHA256SUMS.txt"
+Get-ChildItem $dist -File | Where-Object { $_.Name -match '\.(zip|exe)$' } | ForEach-Object {
+    "$(Get-Sha256 $_.FullName)  $($_.Name)"
+} | ForEach-Object { $_ } | Out-String | ForEach-Object {
+    # 不带 BOM：sha256sum / 各类校验工具会把 BOM 当成哈希开头
+    [System.IO.File]::WriteAllText($sums, $_.TrimEnd() + "`n", (New-Object System.Text.UTF8Encoding($false)))
+}
+Write-Host "校验和：$sums" -ForegroundColor Green
+
+Write-Host ""
+Write-Host "产物：" -ForegroundColor Green
+Get-ChildItem $dist -File | Where-Object { $_.Name -match '\.(zip|exe|txt)$' } |
+    Select-Object Name, @{n = "MB"; e = { [math]::Round($_.Length / 1MB, 1) } } |
+    Format-Table -AutoSize

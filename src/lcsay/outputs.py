@@ -1,0 +1,202 @@
+"""出口：VRChat chatbox（OSC）、系统剪贴板、历史记录。
+
+三件事都做成「失败不抛」的：VRChat 没开、剪贴板被别的程序占着、磁盘满了，
+都不该让翻译线程挂掉 —— 记一条日志，继续下一句。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import threading
+import time
+from dataclasses import dataclass
+
+from .paths import history_path
+
+log = logging.getLogger("outputs")
+
+CHATBOX_INPUT = "/chatbox/input"
+CHATBOX_TYPING = "/chatbox/typing"
+MAX_CHARS = 144
+
+
+@dataclass
+class OscConfig:
+    host: str = "127.0.0.1"
+    port: int = 9000
+    play_sound: bool = False
+
+
+class ChatboxSender:
+    """VRChat chatbox 的 OSC 输出。
+
+    VRChat 侧设置：Action Menu → Options → OSC → Enabled。
+    报文发往 127.0.0.1:9000，地址 /chatbox/input，参数为
+      [文本, 立即发送(bool), 播放提示音(bool)]
+    第三个参数为 False 时不播放提示音，避免每次出字都响。
+    """
+
+    def __init__(self, config: OscConfig | None = None) -> None:
+        self.cfg = config or OscConfig()
+        self._client = None
+        self._last_send = 0.0
+        self._lock = threading.Lock()
+
+    def _ensure(self):
+        if self._client is None:
+            from pythonosc.udp_client import SimpleUDPClient
+
+            self._client = SimpleUDPClient(self.cfg.host, self.cfg.port)
+        return self._client
+
+    def send(self, text: str) -> str:
+        """发送一条消息。返回实际发出的文本（已按 144 字符截断）。"""
+        payload = (text or "").strip()
+        if len(payload) > MAX_CHARS:
+            payload = payload[:MAX_CHARS]
+        if not payload:
+            return ""
+        with self._lock:
+            try:
+                self._ensure().send_message(CHATBOX_INPUT, [payload, True, self.cfg.play_sound])
+            except Exception as exc:
+                log.warning("OSC 发送失败（VRChat 没开？）：%s", exc)
+                return ""
+            self._last_send = time.monotonic()
+        return payload
+
+    def typing(self, active: bool = True) -> None:
+        """显示/隐藏「正在输入」气泡。"""
+        try:
+            self._ensure().send_message(CHATBOX_TYPING, [bool(active)])
+        except Exception:
+            pass
+
+    def wait_turn(self, min_interval: float) -> float:
+        """按最小发送间隔节流，返回实际等待的秒数。
+
+        VRChat 的 chatbox 没有公开速率限制，但实测低于约 1.5 秒发一条时，
+        后发的会覆盖前一条而对方来不及读完，因此按消息长度动态取值。
+        """
+        with self._lock:
+            elapsed = time.monotonic() - self._last_send
+            remain = min_interval - elapsed
+        if remain > 0:
+            time.sleep(remain)
+            return remain
+        return 0.0
+
+
+def set_clipboard(text: str) -> bool:
+    """写系统剪贴板（Win32，不依赖 Tk / pyperclip）。"""
+    text = text or ""
+    if not text:
+        return False
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        CF_UNICODETEXT = 13
+        GMEM_MOVEABLE = 0x0002
+
+        user32.OpenClipboard.argtypes = [wintypes.HWND]
+        user32.SetClipboardData.argtypes = [wintypes.UINT, wintypes.HANDLE]
+        user32.SetClipboardData.restype = wintypes.HANDLE
+        kernel32.GlobalAlloc.argtypes = [wintypes.UINT, ctypes.c_size_t]
+        kernel32.GlobalAlloc.restype = wintypes.HGLOBAL
+        kernel32.GlobalLock.argtypes = [wintypes.HGLOBAL]
+        kernel32.GlobalLock.restype = ctypes.c_void_p
+        kernel32.GlobalUnlock.argtypes = [wintypes.HGLOBAL]
+
+        if not user32.OpenClipboard(None):
+            return False
+        try:
+            user32.EmptyClipboard()
+            data = text.encode("utf-16-le") + b"\x00\x00"
+            handle = kernel32.GlobalAlloc(GMEM_MOVEABLE, len(data))
+            if not handle:
+                return False
+            pointer = kernel32.GlobalLock(handle)
+            if not pointer:
+                return False
+            try:
+                ctypes.memmove(pointer, data, len(data))
+            finally:
+                kernel32.GlobalUnlock(handle)
+            user32.SetClipboardData(CF_UNICODETEXT, handle)
+            return True
+        finally:
+            user32.CloseClipboard()
+    except Exception as exc:
+        log.info("写剪贴板失败：%s", exc)
+        return False
+
+
+def send_ctrl_v() -> bool:
+    """向前台窗口发一次 Ctrl+V（keybd_event，够用且不需要额外依赖）。"""
+    try:
+        import ctypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        VK_CONTROL, VK_V = 0x11, 0x56
+        KEYEVENTF_KEYUP = 0x0002
+        user32.keybd_event(VK_CONTROL, 0, 0, 0)
+        user32.keybd_event(VK_V, 0, 0, 0)
+        user32.keybd_event(VK_V, 0, KEYEVENTF_KEYUP, 0)
+        user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
+        return True
+    except Exception as exc:
+        log.info("发送 Ctrl+V 失败：%s", exc)
+        return False
+
+
+def paste_text(text: str, delay_ms: int = 250, restore: bool = False) -> bool:
+    """把文本写进剪贴板，停顿一下再粘到当前前台窗口。
+
+    为什么要 delay：写剪贴板是同步的，但目标窗口（VRChat/浏览器）拿焦点后
+    处理粘贴有一小段延迟；不等待时第一次粘贴常常粘出旧内容。
+    """
+    text = (text or "").strip()
+    if not text:
+        return False
+    if not set_clipboard(text):
+        return False
+    if delay_ms > 0:
+        time.sleep(delay_ms / 1000.0)
+    return send_ctrl_v()
+
+
+class HistoryLog:
+    """把每条 (译文, 原文) 追加到 JSONL，供事后检索。"""
+
+    def __init__(self, path=None, limit: int = 0) -> None:
+        self.path = path or history_path()
+        self.limit = limit
+        self._lock = threading.Lock()
+
+    def append(self, dst: str, src: str, target_lang: str = "") -> None:
+        record = {"ts": round(time.time(), 3), "dst": dst, "src": src, "lang": target_lang}
+        line = json.dumps(record, ensure_ascii=False)
+        with self._lock:
+            try:
+                with open(self.path, "a", encoding="utf-8") as fh:
+                    fh.write(line + "\n")
+            except OSError as exc:
+                log.info("写历史失败：%s", exc)
+
+    def tail(self, n: int = 200) -> list[dict]:
+        try:
+            with open(self.path, "r", encoding="utf-8") as fh:
+                lines = fh.readlines()[-n:]
+        except OSError:
+            return []
+        out = []
+        for line in lines:
+            try:
+                out.append(json.loads(line))
+            except json.JSONDecodeError:
+                continue
+        return out
