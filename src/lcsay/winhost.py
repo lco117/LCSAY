@@ -198,6 +198,7 @@ class Win32Window:
         self._frame = (0, 0, 0, 0)
         self._pad = (_DEFAULT_PAD, _DEFAULT_PAD)
         self._min_size = (0, 0)
+        self._track_min = (0, 0)
         self._restore_size = (0, 0)
         self.available = bool(IS_WIN and _api())
 
@@ -245,7 +246,7 @@ class Win32Window:
             self._frame = _frame_delta(hwnd)
             self._pad = _border_pad()
             if min_size:
-                self._min_size = (int(min_size[0]), int(min_size[1]))
+                self.set_min_size(*min_size)
             r = _wt.RECT()
             if u.GetWindowRect(hwnd, ctypes.byref(r)):
                 self._restore_size = (r.right - r.left, r.bottom - r.top)
@@ -293,7 +294,20 @@ class Win32Window:
         self._proc = None
 
     def set_min_size(self, width: int, height: int) -> None:
+        """最小尺寸（客户区语义，和 `wm minsize` 一致）。
+
+        系统在 `WM_GETMINMAXINFO` 里比较的是**窗口矩形**，所以这里先把边框补上：
+        两边口径不一致时，把窗口拖到最小会看到它被 Tk 顶回去一下。
+        """
         self._min_size = (int(width), int(height))
+        left, top, right, bottom = self._frame
+        self._track_min = (int(width) + left + right, int(height) + top + bottom)
+
+    def track_min_size(self) -> tuple[int, int]:
+        """窗口矩形的最小值（拖动缩放时的下限用这个）。"""
+        if self._track_min[0] > 0 and self._track_min[1] > 0:
+            return self._track_min
+        return self._min_size
 
     # ---------- 窗口过程 ----------
     def _wndproc(self, hwnd, msg, wparam, lparam):   # pragma: no cover - 系统回调
@@ -319,9 +333,10 @@ class Win32Window:
                 return ret
             if msg == _WM_GETMINMAXINFO:
                 info = ctypes.cast(lparam, ctypes.POINTER(_MINMAXINFO)).contents
-                if self._min_size[0] > 0 and self._min_size[1] > 0:
-                    info.ptMinTrackSize.x = self._min_size[0]
-                    info.ptMinTrackSize.y = self._min_size[1]
+                tw, th = self.track_min_size()
+                if tw > 0 and th > 0:
+                    info.ptMinTrackSize.x = tw
+                    info.ptMinTrackSize.y = th
                 return 0
         except Exception:                       # noqa: BLE001
             pass

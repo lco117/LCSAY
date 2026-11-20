@@ -15,30 +15,6 @@ from lcsay import winhost
 from lcsay.winhost import Win32Window
 
 
-_ROOT = None
-
-
-@pytest.fixture(scope="module")
-def tk_root():
-    global _ROOT
-    if os.name != "nt":
-        pytest.skip("Win32 专用")
-    tk = pytest.importorskip("tkinter")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("没有可用的 Tk 显示")
-    root.geometry("640x480+140+120")
-    root.update()
-    _ROOT = root
-    yield root
-    try:
-        root.destroy()
-    except Exception:
-        pass
-    _ROOT = None
-
-
 def _client_size(handle: int) -> tuple[int, int]:
     from ctypes import wintypes
 
@@ -84,6 +60,7 @@ def test_signed_api_avoids_truncation():
 
 def test_attach_makes_client_equal_window(tk_root):
     """去边框后客户区恒等于窗口矩形（这是"不闪"的前提）。"""
+    tk_root.minsize(1, 1)
     host = Win32Window(tk_root)
     if not host.available:
         pytest.skip("没有 Win32 窗口过程能力")
@@ -99,6 +76,7 @@ def test_attach_makes_client_equal_window(tk_root):
 
 def test_maximize_roundtrip_keeps_size(tk_root):
     """最大化 → 还原回到原尺寸，且全程同一个 HWND（任务栏图标不重建）。"""
+    tk_root.minsize(1, 1)
     host = Win32Window(tk_root)
     if not host.available:
         pytest.skip("没有 Win32 窗口过程能力")
@@ -125,6 +103,7 @@ def test_maximize_roundtrip_keeps_size(tk_root):
 
 def test_minimize_restore_keeps_identity(tk_root):
     """最小化/还原后 HWND 不变 —— 变了就意味着任务栏按钮被重建。"""
+    tk_root.minsize(1, 1)
     host = Win32Window(tk_root)
     if not host.available:
         pytest.skip("没有 Win32 窗口过程能力")
@@ -144,6 +123,7 @@ def test_minimize_restore_keeps_identity(tk_root):
 
 
 def test_set_bounds_and_remember_size(tk_root):
+    tk_root.minsize(1, 1)
     host = Win32Window(tk_root)
     if not host.available:
         pytest.skip("没有 Win32 窗口过程能力")

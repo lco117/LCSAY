@@ -1,15 +1,17 @@
 """自绘窗口栏：去掉系统标题栏，换成跟界面同一套配色的顶栏。
 
-做法是 `root.overrideredirect(True)` + 用 Win32 补回被 Tk 丢掉的能力：
+真正的"去标题栏"交给 `winhost`：它保持顶层 HWND 不变，只用 WM_NCCALCSIZE
+把非客户区吃掉。这一点是本模块的前提 —— 以前用 `overrideredirect` 切换，
+Tk 每次都会重建窗口，最小化/最大化就会闪、任务栏图标会消失又出现。
 
-- 任务栏/Alt+Tab：给窗口加 `WS_EX_APPWINDOW`、去掉 `WS_EX_TOOLWINDOW`。
-- 最小化/最大化：`ShowWindow(SW_MINIMIZE / SW_MAXIMIZE / SW_RESTORE)`。
-  overrideredirect 只是让 Tk 不再画标题栏，窗口本身仍是标准窗口，这两个照样有效。
-- 拖动：顶栏上按下记录偏移，移动时改 `wm geometry`。
-- 缩放：四条边 + 四个角各放一条 6 px 的不可见热区，拖动时改几何尺寸并夹到最小尺寸。
+所以这里只负责**界面**与**输入**：
 
-为什么不用系统标题栏 + DWM 深色：深色只能改颜色，改不了高度、字体、图标与按钮间距，
-也没法跟界面的卡片风格对齐；既然要"自己的样式"就一次做整套。
+- 顶栏、圆点、标题、三个按钮（自绘，配色跟随主题）
+- 拖动：按下顶栏记录偏移，移动时 `SetWindowPos`（不碰 wm geometry，
+  也就没有 after_idle 队列和同步改几何互相覆盖的问题）
+- 缩放：四条边 + 四个角各放一条 6 px 热区，拖动时一次调用同时改位置与尺寸
+- 最小化 / 最大化 / 还原：交给系统的 `ShowWindow`，窗口状态用 `IsZoomed` 现读，
+  自己不记任何"我是不是最大化"的标志
 """
 
 from __future__ import annotations
@@ -19,6 +21,7 @@ import os
 import tkinter as tk
 
 from .theme import Palette, _blend
+from .winhost import Win32Window
 
 log = logging.getLogger("chrome")
 
@@ -27,48 +30,22 @@ _RESIZE_EDGE = 6
 _MIN_W = 1000          # 兜底值：读不到 root.minsize() 时用
 _MIN_H = 760
 
-# Win32
-_GWL_EXSTYLE = -20
-_WS_EX_APPWINDOW = 0x00040000
-_WS_EX_TOOLWINDOW = 0x00000080
-_SW_MINIMIZE = 6
-_SW_RESTORE = 9
 _SPI_GETWORKAREA = 0x0030
 
 
 def work_area(root) -> tuple[int, int, int, int]:
-    """屏幕可用区域（去掉任务栏）。最大化按这个走，别铺满整块屏幕。"""
+    """屏幕可用区域（去掉任务栏）。初始居中用；最大化由系统按当前显示器决定。"""
     try:
         import ctypes
         from ctypes import wintypes
 
         rect = wintypes.RECT()
         if ctypes.windll.user32.SystemParametersInfoW(_SPI_GETWORKAREA, 0,
-                                                      ctypes.byref(rect), 0):
+                                                     ctypes.byref(rect), 0):
             return rect.left, rect.top, rect.right - rect.left, rect.bottom - rect.top
     except Exception as exc:                    # noqa: BLE001
         log.info("取工作区失败，退回屏幕尺寸：%s", exc)
     return 0, 0, root.winfo_screenwidth(), root.winfo_screenheight()
-
-
-def _hwnd(root: tk.Misc) -> int:
-    try:
-        import ctypes
-
-        return ctypes.windll.user32.GetParent(root.winfo_id()) or root.winfo_id()
-    except Exception:                           # noqa: BLE001
-        return 0
-
-
-def _show_window(hwnd: int, command: int) -> None:
-    if not hwnd:
-        return
-    try:
-        import ctypes
-
-        ctypes.windll.user32.ShowWindow(hwnd, command)
-    except Exception as exc:                    # noqa: BLE001
-        log.info("ShowWindow(%s) 失败：%s", command, exc)
 
 
 class WindowChrome:
@@ -79,15 +56,13 @@ class WindowChrome:
         self.root = root
         self.palette = palette
         self.on_close = on_close
+        self.host = Win32Window(root)
         self._drag = None
         self._resize = None
-        self._maximized = False
-        self._restore_geo = "1120x880"
         self._last_size = (0, 0)
-        self._pending_grips = False
         self._grip_after = None
-        self._pending_geo = ""
-        self._geo_scheduled = False
+        self._sync_after = None
+        self._zoomed = False
 
         self.height = _TITLE_HEIGHT
         self.bar = tk.Frame(root, bg=palette.bg, height=self.height)
@@ -110,15 +85,9 @@ class WindowChrome:
         self.btn_max = self._button("□", self.toggle_maximize)
         self.btn_min = self._button("—", self.minimize)
 
-        self.bar.bind("<Button-1>", self._drag_start)
-        self.bar.bind("<B1-Motion>", self._drag_move)
-        self.bar.bind("<ButtonRelease-1>", lambda _e: setattr(self, "_drag", None))
-        self.bar.bind("<Double-Button-1>", lambda _e: self.toggle_maximize())
+        self._bind_drag(self.bar)
         for widget in (self.dot, self.title):
-            widget.bind("<Button-1>", self._drag_start)
-            widget.bind("<B1-Motion>", self._drag_move)
-            widget.bind("<ButtonRelease-1>", lambda _e: setattr(self, "_drag", None))
-            widget.bind("<Double-Button-1>", lambda _e: self.toggle_maximize())
+            self._bind_drag(widget)
 
         try:
             width, height = root.minsize()          # App 已经设过，这里只读不写
@@ -126,9 +95,18 @@ class WindowChrome:
             self._min_h = int(height) or _MIN_H
         except Exception:                           # noqa: BLE001
             self._min_w, self._min_h = _MIN_W, _MIN_H
-        self._apply_borderless()
+
         self._build_resize_grips()
-        log.info("自绘窗口栏启用（最小 %dx%d）", self._min_w, self._min_h)
+        # 只关心顶层窗口自己的尺寸变化：子控件的 <Configure> 会沿 bindtags 冒泡到
+        # root，不过滤的话整界面每次布局都会重置手柄定时器（这就是以前"一顿一顿"）
+        root.bind("<Configure>", self._on_root_configure, add="+")
+
+        if self.host.attach((self._min_w, self._min_h)):
+            log.info("自绘窗口栏启用（最小 %dx%d）", self._min_w, self._min_h)
+        else:
+            log.info("自绘窗口栏降级：窗口行为交给系统标题栏")
+        root.after(50, lambda: self.place_grips(force=True))
+        root.after(80, self._sync_state)
 
     # ---------- 外观 ----------
     def _draw_dot(self) -> None:
@@ -157,57 +135,37 @@ class WindowChrome:
         self.title.configure(bg=palette.bg, fg=palette.text_dim)
         for label in (self.btn_close, self.btn_max, self.btn_min):
             label.configure(bg=palette.bg, fg=palette.text_dim)
+        for _name, grip in self._grips:
+            try:
+                grip.configure(bg=palette.bg)
+            except tk.TclError:
+                pass
         self._draw_dot()
 
     def set_title(self, text: str) -> None:
         self.title.configure(text=text)
 
     def destroy(self) -> None:
-        for widget in (self.bar,):
-            try:
-                widget.destroy()
-            except tk.TclError:
-                pass
-
-    # ---------- 窗口行为 ----------
-    def _apply_borderless(self) -> None:
-        root = self.root
-        root.overrideredirect(True)
-        if not root.winfo_ismapped():
-            root.update_idletasks()
-        hwnd = _hwnd(root)
-        if not hwnd or os.name != "nt":
-            return
+        self.host.detach()
         try:
-            import ctypes
+            self.bar.destroy()
+        except tk.TclError:
+            pass
 
-            user32 = ctypes.windll.user32
-            user32.GetWindowLongW.restype = ctypes.c_long
-            style = user32.GetWindowLongW(hwnd, _GWL_EXSTYLE)
-            style = (style | _WS_EX_APPWINDOW) & ~_WS_EX_TOOLWINDOW
-            user32.SetWindowLongW(hwnd, _GWL_EXSTYLE, style)
-        except Exception as exc:                # noqa: BLE001
-            log.info("设置扩展窗口样式失败：%s", exc)
-
-    def _apply_geometry(self, geometry: str) -> None:
-        """把几何变更合并到 idle：拖动/缩放时一帧只真正 set 一次。"""
-        self._pending_geo = geometry
-        if self._geo_scheduled:
-            return
-        self._geo_scheduled = True
-        self.root.after_idle(self._flush_geometry)
-
-    def _flush_geometry(self) -> None:
-        self._geo_scheduled = False
-        geometry, self._pending_geo = self._pending_geo, ""
-        if geometry:
-            try:
-                self.root.geometry(geometry)
-            except tk.TclError:
-                pass
+    # ---------- 拖动 ----------
+    def _bind_drag(self, widget: tk.Misc) -> None:
+        widget.bind("<Button-1>", self._drag_start)
+        widget.bind("<B1-Motion>", self._drag_move)
+        widget.bind("<ButtonRelease-1>", lambda _e: setattr(self, "_drag", None))
+        widget.bind("<Double-Button-1>", lambda _e: self.toggle_maximize())
 
     def _drag_start(self, event) -> None:
-        if self._maximized:
+        if self.host.is_zoomed():
+            # 最大化时按住标题栏拖动 = 还原到原尺寸并按鼠标比例跟随（Windows 行为）
+            x, y = self.host.restore_for_drag(event.x_root, event.y_root)
+            self.host.move(x, y)
+            self._drag = (event.x_root - x, event.y_root - y)
+            self._sync_now()
             return
         self._drag = (event.x_root - self.root.winfo_x(),
                       event.y_root - self.root.winfo_y())
@@ -216,51 +174,25 @@ class WindowChrome:
         if not self._drag:
             return
         dx, dy = self._drag
-        self._apply_geometry(f"+{event.x_root - dx}+{event.y_root - dy}")
+        self.host.move(event.x_root - dx, event.y_root - dy)
 
+    # ---------- 按钮 ----------
     def minimize(self) -> None:
-        """最小化到任务栏。
-
-        overrideredirect 的窗口直接 ShowWindow(SW_MINIMIZE) 会变成 iconic + 不可见，
-        但任务栏里点不回来 —— 用户看到的就是"点最小化程序没了"。标准做法是临时关掉
-        overrideredirect 再 iconify，恢复（<Map>）时重新打开。
-        """
-        root = self.root
-        try:
-            root.overrideredirect(False)
-            root.iconify()
-            root.bind("<Map>", self._on_restore_from_icon, add="+")
-        except Exception as exc:                # noqa: BLE001
-            log.info("最小化失败：%s", exc)
-
-    def _on_restore_from_icon(self, _event=None) -> None:
-        root = self.root
-        if root.state() != "normal":
-            return
-        try:
-            root.unbind("<Map>")
-        except Exception:                       # noqa: BLE001
-            pass
-        self._apply_borderless()                # 重新置 overrideredirect + WS_EX_APPWINDOW
-        self.place_grips(force=True)
+        """最小化到任务栏。窗口身份不变，任务栏按钮原地不动。"""
+        self.host.minimize()
 
     def toggle_maximize(self) -> None:
-        """自己算工作区设几何。
+        self.host.toggle_maximize()
+        self._sync_now()          # 点按钮要立刻看到字形变化，别等节流
 
-        不用 Win32 的 SW_MAXIMIZE：它对 overrideredirect 的窗口会把窗口铺成
-        `zoomed` 并盖住任务栏，而且会引发几十次 Configure 重排（界面会明显闪一下）。
-        这里只改一次 wm geometry，重排只有一轮。
-        """
-        if self._maximized:
-            self.root.geometry(self._restore_geo)
-            self._maximized = False
-            self.btn_max.configure(text="□")
-            return
-        self._restore_geo = self.root.geometry()
-        x, y, width, height = work_area(self.root)
-        self._apply_geometry(f"{width}x{height}+{x}+{y}")
-        self._maximized = True
-        self.btn_max.configure(text="❐")
+    def _sync_now(self) -> None:
+        if self._sync_after is not None:
+            try:
+                self.root.after_cancel(self._sync_after)
+            except Exception:                   # noqa: BLE001
+                pass
+            self._sync_after = None
+        self._sync_state()
 
     def close(self) -> None:
         if callable(self.on_close):
@@ -268,37 +200,68 @@ class WindowChrome:
         else:
             self.root.destroy()
 
+    # ---------- 状态同步 ----------
+    def _schedule_sync(self) -> None:
+        if self._sync_after is not None:
+            return
+        self._sync_after = self.root.after(90, self._sync_state)
+
+    def _sync_state(self) -> None:
+        """按钮字形与窗口状态对齐。
+
+        外部改状态（Win+↑、任务栏右键、Aero Snap）不会经过我们的按钮，
+        所以每次尺寸变化后都现读 IsZoomed，不存自己的副本。
+        """
+        self._sync_after = None
+        if not self.host.available:
+            return
+        zoomed = self.host.is_zoomed()
+        if zoomed != self._zoomed:
+            self._zoomed = zoomed
+            try:
+                self.btn_max.configure(text="❐" if zoomed else "□")
+            except tk.TclError:
+                return
+            if zoomed:
+                for _name, grip in self._grips:
+                    try:
+                        grip.place_forget()
+                    except tk.TclError:
+                        pass
+            else:
+                self.place_grips(force=True)
+        if not zoomed:
+            self.host.remember_size()
+
     # ---------- 边缘缩放 ----------
     def _build_resize_grips(self) -> None:
-        """八条热区：四条边 + 四个角，拖动时改几何尺寸。
+        """八条热区：四条边 + 四个角。
 
-        注意 lift() 只在建完后做一次：如果每次 <Configure> 都 lift，会让整窗反复
-        重排/重绘 —— 最大化时看到的就是"屏幕闪一下、字体像重新排过"。
+        它们只是"触发点"：按下后由本模块算新几何，再一次性 `set_bounds`。
+        真正的窗口仍然是标准窗口，所以不用再自己维护边框样式。
         """
-        root = self.root
-        self._grips = []
         cursors = {
             "n": "sb_v_double_arrow", "s": "sb_v_double_arrow",
             "e": "sb_h_double_arrow", "w": "sb_h_double_arrow",
             "ne": "size_ne_sw", "nw": "size_ne_sw",
             "se": "size_nw_se", "sw": "size_nw_se",
         }
+        self._grips = []
         for name, cursor in cursors.items():
-            grip = tk.Frame(root, bg=self.palette.bg, cursor=cursor)
+            grip = tk.Frame(self.root, bg=self.palette.bg, cursor=cursor)
             grip.bind("<Button-1>", lambda e, n=name: self._resize_start(e, n))
             grip.bind("<B1-Motion>", self._resize_move)
             grip.bind("<ButtonRelease-1>", lambda _e: setattr(self, "_resize", None))
             self._grips.append((name, grip))
 
-        root.bind("<Configure>", self._schedule_grips, add="+")
-        root.after(50, lambda: self.place_grips(force=True))
+    def _on_root_configure(self, event) -> None:
+        if event.widget is not self.root:       # 子控件冒泡上来的，忽略
+            return
+        self._schedule_grips()
+        self._schedule_sync()
 
-    def _schedule_grips(self, _event=None) -> None:
-        """尺寸变化后延迟 60 ms 再摆一次手柄。
-
-        拖拽/最大化时 Tk 会连着报好几次尺寸，每报一次都摆 8 个手柄 + 触发重绘，
-        界面就会一顿一顿的。这里改成"最后一次变动之后才摆"，只摆一次。
-        """
+    def _schedule_grips(self) -> None:
+        """尺寸变化后延迟 60 ms 再摆一次手柄（拖动尾部只摆一次，不每帧摆）。"""
         if self._grip_after is not None:
             try:
                 self.root.after_cancel(self._grip_after)
@@ -307,8 +270,9 @@ class WindowChrome:
         self._grip_after = self.root.after(60, self.place_grips)
 
     def place_grips(self, force: bool = False) -> None:
-        self._pending_grips = False
         self._grip_after = None
+        if self.host.available and self.host.is_zoomed():
+            return
         width, height = self.root.winfo_width(), self.root.winfo_height()
         if width <= 1 or height <= 1:
             return
@@ -331,25 +295,38 @@ class WindowChrome:
             if force:
                 grip.lift()
 
+    def _resize_limits(self) -> tuple[int, int]:
+        """缩放的下限。系统按窗口矩形比，Tk 按客户区比，差一圈边框。"""
+        if self.host.available:
+            tw, th = self.host.track_min_size()
+            if tw > 0 and th > 0:
+                return tw, th
+        return self._min_w, self._min_h
+
     def _resize_start(self, event, name: str) -> None:
-        self._resize = (name, event.x_root, event.y_root,
-                        self.root.winfo_width(), self.root.winfo_height(),
-                        self.root.winfo_x(), self.root.winfo_y())
+        if self.host.is_zoomed():
+            self._resize = None
+            return
+        x, y, w, h = self.host.rect()
+        self._resize = (name, event.x_root, event.y_root, w, h, x, y)
 
     def _resize_move(self, event) -> None:
-        if not self._resize or self._maximized:
+        if not self._resize or self.host.is_zoomed():
             return
         name, x0, y0, w0, h0, wx, wy = self._resize
         dx, dy = event.x_root - x0, event.y_root - y0
+        min_w, min_h = self._resize_limits()
         x, y, width, height = wx, wy, w0, h0
         if "e" in name:
-            width = max(self._min_w, w0 + dx)
+            width = max(min_w, w0 + dx)
         if "w" in name:
-            width = max(self._min_w, w0 - dx)
+            width = max(min_w, w0 - dx)
             x = wx + (w0 - width)
         if "s" in name:
-            height = max(self._min_h, h0 + dy)
+            height = max(min_h, h0 + dy)
         if "n" in name:
-            height = max(self._min_h, h0 - dy)
+            height = max(min_h, h0 - dy)
             y = wy + (h0 - height)
-        self.root.geometry(f"{width}x{height}+{x}+{y}")
+        if (x, y, width, height) == (wx, wy, w0, h0):
+            return                              # 值没变就别碰窗口
+        self.host.set_bounds(x, y, width, height)

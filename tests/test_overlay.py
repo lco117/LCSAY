@@ -6,28 +6,6 @@ from lcsay.overlay import SIZES, OverlayBar
 from lcsay.theme import DARK, LIGHT
 
 
-_ROOT = None
-
-
-@pytest.fixture(scope="module")
-def tk_root():
-    """一个模块共用一个 Tk 根：反复 Tk()/destroy() 在 Windows 上偶尔会失败。"""
-    global _ROOT
-    tk = pytest.importorskip("tkinter")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("没有可用的 Tk 显示")
-    root.withdraw()
-    _ROOT = root
-    yield root
-    try:
-        root.destroy()
-    except Exception:
-        pass
-    _ROOT = None
-
-
 def test_sizes_are_ordered():
     assert SIZES["small"]["w"] < SIZES["medium"]["w"] < SIZES["large"]["w"]
     assert SIZES["small"]["h"] < SIZES["medium"]["h"] < SIZES["large"]["h"]
