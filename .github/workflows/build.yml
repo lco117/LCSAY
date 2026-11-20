@@ -1,7 +1,9 @@
 name: build
 
+# 默认只读：构建/测试/PR 都不需要写权限。
+# 只有 publish job 在打标签时单独提权到 contents: write。
 permissions:
-  contents: write   # 打标签时要创建 Release（默认 token 是只读，会 403）
+  contents: read
 
 on:
   push:
@@ -57,8 +59,21 @@ jobs:
             dist/SHA256SUMS.txt
           retention-days: 14
 
-      - name: 发布 Release（仅打标签时）
-        if: startsWith(github.ref, 'refs/tags/v')
+  publish:
+    needs: windows
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write      # 唯一需要写权限的地方
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/download-artifact@v4
+        with:
+          name: LCSAY-win64
+          path: dist
+
+      - name: 发布 Release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
