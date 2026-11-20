@@ -72,6 +72,14 @@ def resolve() -> str:
     return _resolved
 
 
+def describe() -> str:
+    """一行说明当前用的是随包字体还是回退字体（写进日志，方便排查）。"""
+    family = resolve()
+    source = "bundled" if family == FAMILY else "fallback"
+    files = ",".join(path.name for path in _registered) or "-"
+    return f"{family} ({source}; {files})"
+
+
 def unregister() -> None:
     """进程退出时撤销私有注册（多实例运行时不至于把字体表越堆越大）。"""
     if os.name != "nt":

@@ -78,6 +78,12 @@ class LCSAYApp:
         self.root = root
         self.settings = settings or Settings.load()
         set_language(self.settings.ui_lang)   # 建界面前先定语言
+        try:
+            from .fonts import describe
+
+            log.info("界面字体：%s", describe())
+        except Exception:
+            pass
         self.events: queue.Queue = queue.Queue()
         self.engine = Engine(lambda: self.settings, on_event=self._on_engine_event)
         self.downloader = ModelDownloader(on_progress=lambda d: self.events.put(("model", d)))
