@@ -34,7 +34,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from .chunking import build_messages, merge_bubble, resolve_separator
+from .chunking import build_messages, cap_pages, merge_bubble, resolve_separator
 
 log = logging.getLogger("incr")
 
@@ -354,6 +354,13 @@ class IncrementalTranslator:
         display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
                                      separator=sep, max_pairs=max_n)
         messages = build_messages(display, limit=limit, show_source=show_source, separator=sep)
+        max_pages = int(getattr(cfg, "page_max", 10) or 0)
+        if max_pages > 0:
+            capped = cap_pages(messages, max_pages, limit)
+            if len(capped) != len(messages):
+                log.info("逐句同传 页数上限：%d 页截断到 %d 页（page_max=%d）",
+                         len(messages), len(capped), max_pages)
+            messages = capped
         if len(messages) > 1:
             log.info("逐句同传 翻页：%d 页（%s 字符）",
                      len(messages), " / ".join(str(len(m.text)) for m in messages))
@@ -365,9 +372,14 @@ class IncrementalTranslator:
             return len(prefix) if grew else 0
 
         floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
+        # 翻页时每页固定停留：凑出来的 3~5 秒是按"一条写完"算的，翻页要留够读完
+        # 一页的时间。单页仍走长度动态值，短句不会被拖慢。
+        dwell = float(getattr(cfg, "page_dwell_s", 5.0) or 0.0)
+        paging = len(messages) > 1 and dwell > 0
         with self._send_lock:
             for msg in messages:
-                self.send(msg.text, self._interval_for(msg.text, floor))
+                gap = dwell if paging else self._interval_for(msg.text, floor)
+                self.send(msg.text, gap)
         self._note_bubble(messages, display)
         return len(prefix) if grew else 0
 

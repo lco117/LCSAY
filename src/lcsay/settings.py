@@ -138,6 +138,8 @@ class Settings:
     overlay_opacity: float = 0.92
     overlay_gap: int = 64               # 距屏幕底部的像素
     chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
+    page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
+    page_dwell_s: float = 5.0            # 翻页时每页停留秒数（单页仍走长度动态值）
     show_source: bool = True             # 显示「译文 (原文)」
     separator: str = "nl"                # nl = 一句一行；space = 空格隔开；none = 直接接在后面
 
@@ -217,6 +219,8 @@ class Settings:
         self.batch_sentences = _clamp(self.batch_sentences, 1, 5)
         self.merge_below_chars = _clamp(self.merge_below_chars, 0, 200)
         self.chunk_limit = _clamp(self.chunk_limit, 20, 144)
+        self.page_max = _clamp(self.page_max, 1, 40)
+        self.page_dwell_s = _clampf(self.page_dwell_s, 1.0, 30.0)
         self.min_interval_s = _clampf(self.min_interval_s, 0.5, 30.0)
         self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
         self.caption_window_s = _clampf(self.caption_window_s, 2.0, 20.0)

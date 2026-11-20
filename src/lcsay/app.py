@@ -672,36 +672,41 @@ class LCSAYApp:
         ttk.Separator(parent).grid(row=9, column=0, columnspan=2, sticky="we", pady=8)
         ttk.Label(parent, text="单条字符上限").grid(row=10, column=0, sticky="w", pady=3)
         self._spin(parent, 10, "chunk_limit", 20, 144, 4)
-        ttk.Label(parent, text="句间分隔").grid(row=11, column=0, sticky="w", pady=3)
+        ttk.Label(parent, text="翻页上限 / 每页秒").grid(row=11, column=0, sticky="w", pady=3)
+        page_row = ttk.Frame(parent)
+        page_row.grid(row=11, column=1, sticky="w", pady=3)
+        self._spin_in(page_row, "page_max", 1, 40, 1)
+        self._spin_in(page_row, "page_dwell_s", 1, 30, 0.5)
+        ttk.Label(parent, text="句间分隔").grid(row=12, column=0, sticky="w", pady=3)
         self.sep_var = tk.StringVar()
         self.sep_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.sep_var, state="readonly", width=20,
                      values=["一句一行（nl）", "空格隔开（space）"]
-                     ).grid(row=11, column=1, sticky="w", pady=3)
+                     ).grid(row=12, column=1, sticky="w", pady=3)
 
-        self._check(parent, 12, "overlay_enabled", "显示底部悬浮条（鼠标穿透）")
-        ttk.Label(parent, text="悬浮条尺寸").grid(row=13, column=0, sticky="w", pady=3)
+        self._check(parent, 13, "overlay_enabled", "显示底部悬浮条（鼠标穿透）")
+        ttk.Label(parent, text="悬浮条尺寸").grid(row=14, column=0, sticky="w", pady=3)
         self.overlay_size_var = tk.StringVar()
         self.overlay_size_var.trace_add("write", lambda *_: self._on_overlay_change())
         ttk.Combobox(parent, textvariable=self.overlay_size_var, state="readonly", width=20,
                      values=[tr(OVERLAY_SIZE_LABELS[k]) for k in ("small", "medium", "large")]
-                     ).grid(row=13, column=1, sticky="w", pady=3)
+                     ).grid(row=14, column=1, sticky="w", pady=3)
 
-        ttk.Label(parent, text="悬浮条主题").grid(row=14, column=0, sticky="w", pady=3)
+        ttk.Label(parent, text="悬浮条主题").grid(row=15, column=0, sticky="w", pady=3)
         self.overlay_theme_var = tk.StringVar()
         self.overlay_theme_var.trace_add("write", lambda *_: self._on_overlay_change())
         ttk.Combobox(parent, textvariable=self.overlay_theme_var, state="readonly", width=20,
                      values=[tr(OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")]
-                     ).grid(row=14, column=1, sticky="w", pady=3)
+                     ).grid(row=15, column=1, sticky="w", pady=3)
 
-        ttk.Label(parent, text="透明度 / 底部间距").grid(row=15, column=0, sticky="w", pady=3)
+        ttk.Label(parent, text="透明度 / 底部间距").grid(row=16, column=0, sticky="w", pady=3)
         tweak = ttk.Frame(parent)
-        tweak.grid(row=15, column=1, sticky="w", pady=3)
+        tweak.grid(row=16, column=1, sticky="w", pady=3)
         self._spin_in_row(tweak, 0, "overlay_opacity", 0.3, 1.0, 0.02, 6, column=0)
         ttk.Label(tweak, text="  距底 px").grid(row=0, column=1, sticky="w", padx=(8, 4))
         self._spin_in_row(tweak, 0, "overlay_gap", 0, 400, 8, 6, column=2)
 
-        self._hint(parent, 16, "VRChat 侧要开：Action Menu → Options → OSC → Enabled。"
+        self._hint(parent, 17, "VRChat 侧要开：Action Menu → Options → OSC → Enabled。"
                               "气泡单条硬限 144 字符。")
         self._hint(parent, 17, "自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，"
                               "默认关闭。")

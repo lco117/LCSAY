@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import time
+from types import SimpleNamespace
 
 from conftest import FakeTranslator
 
@@ -152,3 +153,52 @@ def test_page_histogram_buckets_four_plus(incr_settings):
     assert snap["pages_max"] >= 4
     assert snap["page_hist"].get("4+") == 1
     assert set(snap["page_hist"]) == {"4+"}
+
+def test_page_max_truncates_long_sentence(incr_settings):
+    """page_max 兜底：极端长句不会被翻成十几页拖死发布线程。"""
+    cfg = SimpleNamespace(**vars(incr_settings))
+    cfg.page_max = 3
+    fake = FakeTranslator(table={"超长": "あ" * 2000})
+    texts: list[str] = []
+    incr = _build(fake, cfg, send_texts=texts)
+    incr.begin()
+    incr.feed("超长")
+    incr.end(wait_s=5.0)
+    snap = incr.snapshot()
+    assert snap["pages_sent"] == 3
+    assert snap["pages_max"] == 3
+    assert len(texts) == 3
+    assert texts[-1].endswith("…")
+    assert all(len(t) <= 140 for t in texts)
+
+
+def test_multi_page_uses_page_dwell(incr_settings):
+    """翻页时每页用 page_dwell_s；单页仍走长度动态值。"""
+    cfg = SimpleNamespace(**vars(incr_settings))
+    cfg.page_dwell_s = 5.0
+    fake = FakeTranslator(table={"长句": "あ" * 400, "短句": "短"})
+    gaps: list[float] = []
+
+    incr = IncrementalTranslator(
+        translator_factory=lambda: fake,
+        config_provider=lambda: cfg,
+        on_published=None,
+        send=lambda text, iv: gaps.append(iv),
+    )
+    incr.begin()
+    incr.feed("短句")
+    incr.end(wait_s=5.0)
+    assert gaps and all(g < 5.0 for g in gaps)      # 单页：3~5 秒动态
+
+    gaps.clear()
+    incr2 = IncrementalTranslator(
+        translator_factory=lambda: fake,
+        config_provider=lambda: cfg,
+        on_published=None,
+        send=lambda text, iv: gaps.append(iv),
+    )
+    incr2.begin()
+    incr2.feed("长句")
+    incr2.end(wait_s=5.0)
+    assert len(gaps) > 1
+    assert all(g == 5.0 for g in gaps)              # 多页：固定 page_dwell_s

@@ -76,6 +76,8 @@ def incr_settings():
         batch_sentences=3,
         merge_below_chars=90,
         chunk_limit=140,
+        page_max=10,
+        page_dwell_s=5.0,
         show_source=True,
         separator="nl",
         min_interval_s=0.05,

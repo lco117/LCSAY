@@ -162,30 +162,92 @@ def split_even(text: str, n: int, limit: int) -> list[str]:
     return out
 
 
-def align_split(translated: str, source: str, limit: int = 140, show_source: bool = True):
-    """一对超长的 (译文, 原文) 按片对齐切分，保证每片都带自己的原文。
+def cut_at(text: str, room: int) -> str:
+    """从 text 切出不超过 room 的一小段，优先断在标点或空格后面。
 
-    片数由较长的一侧决定，两侧按同样片数均分，因此每个片段里的译文与原文
-    始终是同一部分的对应内容，不会出现「译文换了、原文还是整段」的错位。
+    切不动才硬切 —— 但断点只往回找 40 个字符，再远就不值得（那等于把半句
+    译文丢掉换一个标点）。西语一个词能到 12 个字符，硬切很容易劈成
+    「compasi / ón」，所以空格也算断点。
     """
+    if room <= 0 or not text:
+        return ""
+    if len(text) <= room:
+        return text
+    head = text[:room]
+    floor = max(0, room - 40)
+    for i in range(len(head) - 1, floor - 1, -1):
+        if head[i] in STRONG_BREAKS or head[i] in WEAK_BREAKS or head[i] == " ":
+            return head[:i + 1]
+    return head
+
+
+def align_split(translated: str, source: str, limit: int = 140, show_source: bool = True):
+    """一对超长的 (译文, 原文) 切页，每页尽量装满 limit。
+
+    旧版按 `limit // 2 - 4` 给两边各分一半预算，等于假设译文和原文一样长。
+    中→西是 4:1，结果每页只用掉一半容量：实测 65 + 69 = 134 明明能塞进一条，
+    却翻成了两页（309 字符的译文翻了 6 页，最后一页只剩 4 个字符「ión?」）。
+    现在按两边**实际长度占比**分容量，逐页填满。
+
+    切页顺序是「先原文、再拿剩下的给译文」：原文短、标点密，锚点更可靠；
+    反过来先切译文容易把原文挤成 2~3 个字的碎片。
+    """
+    translated = (translated or "").strip()
+    source = (source or "").strip()
     if len(format_pair(translated, source, show_source)) <= limit:
         return [(translated, source)]
 
-    budget = max(8, limit // 2 - 4)
-    n = max(2, -(-max(len(translated), len(source)) // budget))
-    src_parts = split_even(source, n, budget) if source else [""]
-    tr_parts = split_even(translated, n, budget) if translated else [""]
+    reserve = 3 if (source and show_source) else 0      # " ()" 三个字符
+    total = len(translated) + len(source) + reserve
+    pages = max(2, -(-total // limit))
 
-    count = max(len(tr_parts), len(src_parts))
-    pairs: list[tuple[str, str]] = []
-    for i in range(count):
-        t = tr_parts[i] if i < len(tr_parts) else ""
-        src = src_parts[i] if i < len(src_parts) else ""
-        if len(format_pair(t, src, show_source)) > limit:
-            room = max(8, limit - (len(src) + 4 if src and show_source else 0))
-            t = t[:room]
-        pairs.append((t, src))
-    return pairs
+    out: list[tuple[str, str]] = []
+    t_left, s_left = translated, source
+    for index in range(pages):
+        rest = pages - index
+        if rest == 1:
+            out.append((t_left, s_left))
+            t_left = s_left = ""
+            break
+        s_room = 0
+        if s_left:
+            share = len(s_left) / max(1, len(t_left) + len(s_left) + reserve)
+            s_room = max(0, int((limit - reserve) * share))
+        s_part = cut_at(s_left, s_room)
+        t_room = max(8, limit - reserve - len(s_part))
+        t_part = cut_at(t_left, t_room)
+        if not t_part and not s_part:
+            break
+        out.append((t_part, s_part))
+        t_left = t_left[len(t_part):]
+        s_left = s_left[len(s_part):]
+    if t_left or s_left:
+        out.append((t_left, s_left))
+    return out
+
+
+def cap_pages(messages: list["Message"], max_pages: int, limit: int = 140) -> list["Message"]:
+    """页数上限：一页页翻下去没有头也不行。
+
+    chatbox 只有一条可见，翻页是串行的（A 独占），6 页 × 5 秒 = 30 秒才轮到下一句。
+    `page_max` 给这种极端长句兜底：超出的内容并进最后一页，末尾加省略号。
+    """
+    if max_pages <= 0 or len(messages) <= max_pages:
+        return messages
+    last = messages[max_pages - 1]
+    merged = last.text + " " + " ".join(m.text for m in messages[max_pages:])
+    kept = list(messages[: max_pages - 1])
+    room = max(0, limit - 1)
+    kept.append(Message(text=rest_head(merged, room), pairs=list(last.pairs)))
+    return kept
+
+
+def rest_head(text: str, room: int) -> str:
+    """截到 room 以内并加省略号（room 已经给省略号留了一位）。"""
+    body = (text or "").strip()
+    if len(body) <= room:
+        return body
+    return body[:room].rstrip() + "…"
 
 
 def build_messages(pairs, limit: int = 140, show_source: bool = True, separator: str = NL):

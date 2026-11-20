@@ -1,8 +1,8 @@
 from __future__ import annotations
 
-from lcsay.chunking import (build_messages, format_pair, merge_bubble,
-                              resolve_separator, split_for_translation, split_sentences,
-                              strip_tail_period)
+from lcsay.chunking import (align_split, build_messages, cap_pages, cut_at, format_pair,
+                              merge_bubble, resolve_separator, split_for_translation,
+                              split_sentences, strip_tail_period)
 
 
 def test_strip_tail_period_only_tail():
@@ -64,3 +64,54 @@ def test_separator_none_joins_without_any_gap():
     joined = build_messages(pairs, separator="none")[0].text
     assert joined == "Hola (你好)Adios (再见)"
     assert chr(10) not in joined
+
+def test_align_split_fills_pages():
+    """回归：旧版按 limit//2 给两边分预算，每页只用一半容量。
+
+    实测「这句话的意思是：如果我落下一滴眼泪，能否换来一点同情？」的中→西译文
+    （309 字符）翻了 6 页，每页 65~72 字符，最后一页只有 4 个字符；而 65 + 69 = 134
+    本来能塞进一条 140 的 chatbox。现在按长度占比分容量，页数应该少一半以上。
+    """
+    src = "这句话的意思是：如果我落下一滴眼泪，能否换来一点同情？"
+    dst = ("El significado de esta frase es: si derramo una lágrima, "
+           "¿podría obtener a cambio un poco de compasión?") * 3
+    pages = align_split(dst, src, limit=140, show_source=True)
+
+    assert len(pages) <= 3                       # 旧算法是 6 页
+    assert all(len(format_pair(t, s)) <= 140 for t, s in pages)
+    for i, (t, s) in enumerate(pages[:-1]):
+        # 除最后一页外都要接近装满（放宽到 120，留给断点）
+        assert len(format_pair(t, s)) >= 120, (i, len(format_pair(t, s)))
+    # 内容不丢
+    assert "".join(t for t, _s in pages) == dst
+    assert "".join(s for _t, s in pages) == src
+
+
+def test_align_split_keeps_pairing():
+    pages = align_split("a" * 300, "甲" * 60, limit=140, show_source=True)
+    assert len(pages) > 1
+    for t, s in pages:
+        assert t and s                          # 每页都带自己的原文，不是整段
+        assert len(format_pair(t, s)) <= 140
+
+
+def test_cut_at_prefers_break_points():
+    assert cut_at("hello world again", 12) == "hello world "
+    assert cut_at("短句。第二句。", 4) == "短句。"
+    assert cut_at("abcdefgh", 3) == "abc"       # 找不到断点才硬切
+    assert cut_at("", 10) == ""
+
+
+def test_cap_pages_truncates_tail():
+    pairs = [("页%d" % i + "あ" * 120, "原%d" % i) for i in range(8)]
+    messages = build_messages(pairs, limit=140)
+    assert len(messages) == 8
+    capped = cap_pages(messages, 4, limit=140)
+    assert len(capped) == 4
+    assert capped[-1].text.endswith("…")
+    assert all(len(m) <= 140 for m in capped)
+
+
+def test_cap_pages_noop_when_under_limit():
+    messages = build_messages([("你好", "hello")], limit=140)
+    assert cap_pages(messages, 10, 140) == messages
