@@ -27,6 +27,8 @@ PREFIX = "dpapi:"
 ENTROPY = b"LCSAY/config/v1"
 _UI_FORBIDDEN = 0x01
 _HARDENED: set[str] = set()
+_CHECKED: set[str] = set()
+_SID: str | None = None
 
 
 class _DataBlob(ctypes.Structure):
@@ -102,33 +104,126 @@ def unprotect(value: str) -> str:
         return ""
 
 
-def _harden_windows(path: Path) -> None:
-    user = (os.environ.get("USERNAME") or "").strip()
-    domain = (os.environ.get("USERDOMAIN") or "").strip()
-    if not user:
-        return
-    who = "%s\\%s" % (domain, user) if domain else user
-    args = ["icacls", str(path), "/inheritance:r"]
-    # 当前用户 + SYSTEM + Administrators；SID 写法避开本地化账户名
-    for grant in (f"{who}:F", "*S-1-5-18:F", "*S-1-5-32-544:F"):
-        args += ["/grant:r", grant]
-    subprocess.run(args, capture_output=True, timeout=20, check=False,
-                   creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+def _icacls(args: list[str]) -> bool:
+    """跑一次 icacls；返回是否成功（不抛异常，失败只记日志）。"""
+    try:
+        result = subprocess.run(
+            ["icacls", *args], capture_output=True, timeout=30, check=False,
+            creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    except Exception as exc:                    # noqa: BLE001
+        log.info("icacls 调用失败：%s", exc)
+        return False
+    if result.returncode != 0:
+        detail = (result.stdout or b"") + (result.stderr or b"")
+        log.info("icacls 返回 %s：%s", result.returncode,
+                 detail.decode("mbcs", "replace").strip()[:200])
+        return False
+    return True
+
+
+def current_user_sid() -> str:
+    """当前用户 SID（`S-1-5-21-…`）。用 SID 而不是 `域\用户名` 去 icacls。
+
+    名字解析受本地化、微软账户、域环境影射影响，解析失败时 icacls 会把目标账户
+    的 ACE 整个丢掉 —— 那正是「收紧 ACL」反而把人自己锁在门外的成因。
+    """
+    global _SID
+    if _SID is not None:
+        return _SID
+    _SID = ""
+    try:
+        out = subprocess.run(["whoami", "/user", "/fo", "csv", "/nh"],
+                             capture_output=True, text=True, timeout=15,
+                             creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        for field in (out.stdout or "").replace('"', "").split(","):
+            field = field.strip()
+            if field.upper().startswith("S-1-"):
+                _SID = field
+                break
+    except Exception as exc:                    # noqa: BLE001
+        log.info("取 SID 失败：%s", exc)
+    return _SID
 
 
 def harden(path: str | Path) -> None:
-    """把 ACL 收紧到「只有本人（加 SYSTEM/管理员）能读」；每个路径只做一次。"""
+    """把**文件**的 ACL 收紧到「本账户 + SYSTEM + Administrators」。
+
+    只处理文件。目录一律跳过：`icacls 目录 /inheritance:r /grant:r X:F` 里的
+    `/grant:r` 不带 (OI)(CI) 时只作用于目录本身，子目录会因此失去全部继承项、
+    变成空 DACL —— 1.0.1 就踩了这个坑（`logs/`、`models/` 全部不可访问，
+    第二次启动直接 PermissionError）。目录的权限交给 ensure_writable() 兜底。
+    """
     target = Path(path)
     key = str(target).lower()
-    if key in _HARDENED:
+    if key in _HARDENED or not target.exists():
+        return
+    if target.is_dir():
+        log.debug("跳过目录 ACL 收紧（只收紧文件）：%s", target)
         return
     try:
-        if not target.exists():
-            return
         if os.name == "nt":
-            _harden_windows(target)
+            sid = current_user_sid()
+            args = [str(target), "/inheritance:r"]
+            if sid:
+                args += ["/grant:r", f"*{sid}:F"]
+            args += ["/grant:r", "*S-1-5-18:F", "*S-1-5-32-544:F"]   # SYSTEM / Administrators
+            if not _icacls(args):
+                return
         else:
-            os.chmod(target, 0o700 if target.is_dir() else 0o600)
+            os.chmod(target, 0o600)
         _HARDENED.add(key)
-    except Exception as exc:                    # noqa: BLE001 - 平台差异/权限受限都不该打断保存
+    except Exception as exc:                    # noqa: BLE001
         log.info("收紧 ACL 失败（不影响使用）：%s", exc)
+
+
+def repair_dir(path: str | Path) -> bool:
+    """给目录补上可继承的权限（本账户 + SYSTEM + 管理员），并递归修子项。"""
+    target = Path(path)
+    if not target.exists():
+        return False
+    if os.name != "nt":
+        try:
+            os.chmod(target, 0o700)
+            return True
+        except OSError:
+            return False
+    sid = current_user_sid()
+    args = [str(target), "/T", "/C", "/grant"]
+    if sid:
+        args.append(f"*{sid}:(OI)(CI)F")
+    args += ["/grant", "*S-1-5-18:(OI)(CI)F", "/grant", "*S-1-5-32-544:(OI)(CI)F"]
+    ok = _icacls(args)
+    if ok:
+        log.warning("已修复目录权限：%s", target)
+    return ok
+
+
+def ensure_writable(path: str | Path) -> bool:
+    """探测目录是否可写；不可写就尝试修复一次。
+
+    1.0.1 的教训：ACL 收紧一旦把目录写挂，程序第二次启动就起不来（日志都写不了）。
+    所以每个要写的目录在用到之前先探一下，坏了自己修。
+    """
+    target = Path(path)
+    key = str(target).lower()
+    if key in _CHECKED:
+        return True
+    try:
+        probe = target / ".lcsay-write-probe"
+        probe.write_bytes(b"")
+        probe.unlink()
+        _CHECKED.add(key)
+        return True
+    except OSError:
+        pass
+    if not repair_dir(target):
+        return False
+    try:
+        probe = target / ".lcsay-write-probe"
+        probe.write_bytes(b"")
+        probe.unlink()
+        _CHECKED.add(key)
+        return True
+    except OSError as exc:
+        log.error("目录仍不可写：%s（%s）", target, exc)
+        return False

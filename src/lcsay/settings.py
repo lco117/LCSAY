@@ -271,9 +271,10 @@ class Settings:
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, target)
-            # 里面是加密后的密钥，但 ACL 也别留给全机可读
+            # 只收紧这个文件。**别碰目录**：icacls 对目录 /inheritance:r 会让
+            # 子目录（logs/、models/）失去全部继承项变成空 DACL，第二次启动就报
+            # PermissionError（1.0.1 的回归）。目录交由 paths 里的 ensure_writable 兜底。
             harden(target)
-            harden(target.parent)
         except Exception:
             try:
                 os.unlink(tmp)

@@ -33,6 +33,11 @@ def exe_dir() -> Path:
 
 def _ensure(path: Path) -> Path:
     path.mkdir(parents=True, exist_ok=True)
+    # 老版本可能把目录的 ACL 收挂过（空 DACL），这里探一次并自动修复，
+    # 否则日志/模型下载会在第二次启动时直接 PermissionError。
+    from .secrets import ensure_writable
+
+    ensure_writable(path)
     return path
 
 

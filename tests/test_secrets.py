@@ -56,3 +56,46 @@ def test_undecryptable_secret_falls_back_to_empty(tmp_path):
     path.write_text(json.dumps({"api_key": "dpapi:bm90LWEtcmVhbC1ibG9i"}), encoding="utf-8")
     # 解不开就当没填：程序还得能起来
     assert Settings.load(path).api_key == ""
+
+
+def test_harden_never_touches_directories(tmp_path):
+    """目录必须原样不动。
+
+    1.0.1 的回归：对目录跑 `icacls /inheritance:r /grant:r` 会让子目录失去全部
+    继承项、变成空 DACL，程序第二次启动时日志都写不了（PermissionError）。
+    """
+    folder = tmp_path / "data"
+    folder.mkdir()
+    secrets.harden(folder)                      # 应该直接跳过
+    child = folder / "logs"
+    child.mkdir()
+    probe = child / "lcsay.log"
+    probe.write_text("ok", encoding="utf-8")
+    assert probe.read_text(encoding="utf-8") == "ok"
+
+
+def test_ensure_writable_cleans_up_probe(tmp_path):
+    assert secrets.ensure_writable(tmp_path) is True
+    assert not list(tmp_path.glob(".lcsay-write-probe"))
+
+
+def test_save_leaves_data_dir_usable(tmp_path):
+    """存配置只收紧 config.json，目录与子目录保持可写。"""
+    path = tmp_path / "config.json"
+    Settings().save(path)
+
+    (tmp_path / "logs").mkdir()
+    log = tmp_path / "logs" / "x.log"
+    log.write_text("line", encoding="utf-8")
+    assert log.read_text(encoding="utf-8") == "line"
+    assert Settings.load(path).ui_lang == "zh"
+
+
+def test_current_user_sid_looks_like_a_sid():
+    import os
+
+    sid = secrets.current_user_sid()
+    if os.name == "nt":
+        assert sid.startswith("S-1-5-"), sid
+    else:
+        assert sid == ""
