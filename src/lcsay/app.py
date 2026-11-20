@@ -1196,8 +1196,8 @@ class LCSAYApp:
         if not status["present"]:
             if auto:
                 return
-            messagebox.showinfo("还没有模型",
-                                "先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MB），再加载。")
+            messagebox.showinfo(tr("还没有模型"),
+                                tr("先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MiB），再加载。"))
             return
         self._model_loading = True
         self.status_label.configure(text="正在加载识别模型…")
@@ -1252,7 +1252,7 @@ class LCSAYApp:
             pass
         self.status_label.configure(text=message)
         if not payload.get("auto"):
-            messagebox.showerror("加载模型失败", message)
+            messagebox.showerror(tr("加载模型失败"), tr(message))
 
     # ---------- 模型下载 ----------
     def _start_download(self) -> None:
@@ -1316,8 +1316,8 @@ class LCSAYApp:
         if model_status()["present"]:
             return
         answer = messagebox.askyesno(
-            "需要下载识别模型",
-            "首次运行需要下载 Qwen3-ASR 模型（约 811 MB，支持断点续传）。\n现在开始下载吗？",
+            tr("需要下载识别模型"),
+            tr("首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）。\n现在开始下载吗？"),
         )
         if answer:
             self._start_download()
@@ -1328,7 +1328,7 @@ class LCSAYApp:
 
             os.startfile(str(path))  # type: ignore[attr-defined]
         except Exception as exc:
-            messagebox.showinfo("打开失败", str(exc))
+            messagebox.showinfo(tr("打开失败"), tr(str(exc)))
 
     def quit(self) -> None:
         if self._closing:
@@ -1387,7 +1387,7 @@ def main(argv: list[str] | None = None) -> int:
         app = LCSAYApp(root)
     except Exception:
         log.exception("界面启动失败")
-        messagebox.showerror("LCSAY 启动失败", traceback.format_exc())
+        messagebox.showerror(tr("LCSAY 启动失败"), traceback.format_exc())
         return 1
     root.mainloop()
     return 0

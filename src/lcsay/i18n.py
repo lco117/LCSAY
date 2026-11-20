@@ -630,12 +630,29 @@ def language_label(code: str | None) -> str:
     return dict(LANGUAGES).get(normalize(code), LANGUAGES[0][1])
 
 
+def _split_translate(text: str, table: dict[str, str]) -> str | None:
+    """`打开麦克风失败：WinError 1234` 这种「前缀 + 动态尾巴」只翻前缀。
+
+    引擎层抛的异常文案大多是这个形状，逐个拼 msgid 不现实，
+    所以按冒号拆一次：前半段查表命中就翻译，后半段原样保留。
+    """
+    for sep in ("：", ": ", ":  "):
+        if sep in text:
+            head, _, tail = text.partition(sep)
+            translated = table.get(head.strip())
+            if translated:
+                return f"{translated}{sep}{tail}"
+    return None
+
+
 def tr(text: str, **kw) -> str:
     """取当前语言的译文；没有译文就返回原文（中文）。支持 {name} 占位。"""
     if not text:
         return text or ""
     table = CATALOG.get(_current) or {}
-    out = table.get(text, text)
+    out = table.get(text)
+    if out is None:
+        out = _split_translate(text, table) or text
     if kw:
         try:
             out = out.format(**kw)
@@ -1018,5 +1035,115 @@ EXTRA4: dict[str, dict[str, str]] = {
 }
 
 for _msgid, _per_lang in EXTRA4.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+
+# 引擎层（engine/asr/translator）抛出的错误文案：这些字符串在 app 里被
+# status/弹窗原样显示，所以也进目录。带动态尾巴的走 tr() 的「冒号拆分」。
+EXTRA5: dict[str, dict[str, str]] = {
+    "缺少 ASR 模型": {"en": "ASR model missing", "ja": "ASR モデルがありません",
+                      "de": "ASR-Modell fehlt", "ko": "ASR 모델 없음",
+                      "es": "Falta el modelo ASR", "ru": "Нет модели ASR"},
+    "打开麦克风失败": {"en": "Could not open the microphone", "ja": "マイクを開けませんでした",
+                       "de": "Mikrofon konnte nicht geöffnet werden",
+                       "ko": "마이크를 열지 못했습니다", "es": "No se pudo abrir el micrófono",
+                       "ru": "Не удалось открыть микрофон"},
+    "翻译请求失败": {"en": "Translation request failed", "ja": "翻訳リクエストに失敗しました",
+                     "de": "Übersetzungsanfrage fehlgeschlagen", "ko": "번역 요청 실패",
+                     "es": "Falló la petición de traducción", "ru": "Запрос перевода не удался"},
+    "加载模型失败": {"en": "Model load failed", "ja": "モデルの読み込みに失敗しました",
+                     "de": "Modell konnte nicht geladen werden", "ko": "모델 로드 실패",
+                     "es": "No se pudo cargar el modelo", "ru": "Не удалось загрузить модель"},
+    "找不到 Qwen3-ASR 模型，请先下载（设置页 → 模型 → 下载）": {
+        "en": "Qwen3-ASR model not found — download it first (Settings → Model → Download)",
+        "ja": "Qwen3-ASR モデルが見つかりません。先にダウンロードしてください（設定 → モデル → ダウンロード）",
+        "de": "Qwen3-ASR-Modell nicht gefunden — zuerst herunterladen (Einstellungen → Modell → Download)",
+        "ko": "Qwen3-ASR 모델이 없습니다. 먼저 내려받으세요 (설정 → 모델 → 다운로드)",
+        "es": "No se encontró el modelo Qwen3-ASR: descárgalo primero (Ajustes → Modelo → Descargar)",
+        "ru": "Модель Qwen3-ASR не найдена — сначала скачайте (Настройки → Модель → Скачать)"},
+    "找不到 Qwen3-ASR 模型。请运行 `lcsay --fetch-model` 下载，或在设置页点『下载模型』。": {
+        "en": "Qwen3-ASR model not found. Run `lcsay --fetch-model`, or click “Download model” in settings.",
+        "ja": "Qwen3-ASR モデルが見つかりません。`lcsay --fetch-model` を実行するか、設定で"
+              "「モデルをダウンロード」を押してください。",
+        "de": "Qwen3-ASR-Modell nicht gefunden. `lcsay --fetch-model` ausführen oder in den "
+              "Einstellungen „Modell herunterladen“ klicken.",
+        "ko": "Qwen3-ASR 모델이 없습니다. `lcsay --fetch-model`을 실행하거나 설정에서 ‘모델 다운로드’를 누르세요.",
+        "es": "No se encontró el modelo Qwen3-ASR. Ejecuta `lcsay --fetch-model` o pulsa "
+              "«Descargar modelo» en los ajustes.",
+        "ru": "Модель Qwen3-ASR не найдена. Запустите `lcsay --fetch-model` или нажмите "
+              "«Скачать модель» в настройках."},
+    "只支持 16-bit PCM 的 WAV；其它格式请先转成 16-bit 单声道": {
+        "en": "Only 16-bit PCM WAV is supported; convert other formats to 16-bit mono first",
+        "ja": "16-bit PCM の WAV のみ対応。他の形式は 16-bit モノラルに変換してください",
+        "de": "Nur 16-Bit-PCM-WAV wird unterstützt; andere Formate zuerst in 16-Bit-Mono wandeln",
+        "ko": "16-bit PCM WAV만 지원합니다. 다른 형식은 16-bit 모노로 변환하세요",
+        "es": "Solo se admite WAV PCM de 16 bits; convierte otros formatos a 16 bits mono",
+        "ru": "Поддерживается только WAV 16-bit PCM; другие форматы переведите в 16-bit моно"},
+    "{n} 条句子两次请求后仍未得到译文，已跳过本段": {
+        "en": "{n} sentence(s) still untranslated after two attempts — segment skipped",
+        "ja": "2 回の要求後も {n} 文が未訳のため、この区間はスキップしました",
+        "de": "{n} Satz/Sätze nach zwei Versuchen noch unübersetzt — Segment übersprungen",
+        "ko": "두 번 요청 후에도 {n}문장이 번역되지 않아 이 구간을 건너뜁니다",
+        "es": "{n} frase(s) siguen sin traducir tras dos intentos: segmento omitido",
+        "ru": "После двух попыток {n} фраз остались без перевода — сегмент пропущен"},
+}
+
+for _msgid, _per_lang in EXTRA5.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+
+EXTRA6: dict[str, dict[str, str]] = {
+    "还没有模型": {"en": "Model not downloaded yet", "ja": "モデルが未取得です",
+                   "de": "Modell noch nicht geladen", "ko": "모델이 아직 없습니다",
+                   "es": "Aún no hay modelo", "ru": "Модели ещё нет"},
+    "需要下载识别模型": {"en": "ASR model required", "ja": "認識モデルのダウンロードが必要",
+                         "de": "ASR-Modell erforderlich", "ko": "인식 모델 다운로드 필요",
+                         "es": "Se necesita el modelo ASR", "ru": "Нужна модель ASR"},
+    "LCSAY 启动失败": {"en": "LCSAY failed to start", "ja": "LCSAY の起動に失敗しました",
+                       "de": "LCSAY konnte nicht starten", "ko": "LCSAY 시작 실패",
+                       "es": "LCSAY no pudo iniciarse", "ru": "LCSAY не удалось запустить"},
+    "先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MiB），再加载。": {
+        "en": "Click “Download model” first to fetch Qwen3-ASR (~811 MiB), then load it.",
+        "ja": "先に「モデルをダウンロード」で Qwen3-ASR（約 811 MiB）を取得してから読み込んでください。",
+        "de": "Zuerst „Modell herunterladen“ für Qwen3-ASR (~811 MiB), dann laden.",
+        "ko": "먼저 ‘모델 다운로드’로 Qwen3-ASR(약 811 MiB)을 받은 뒤 로드하세요.",
+        "es": "Pulsa antes «Descargar modelo» para bajar Qwen3-ASR (~811 MiB) y luego cárgalo.",
+        "ru": "Сначала нажмите «Скачать модель», чтобы получить Qwen3-ASR (~811 MiB), затем загрузите."},
+    "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）。\n现在开始下载吗？": {
+        "en": "First run needs the Qwen3-ASR model (~811 MiB, resumable).\nDownload it now?",
+        "ja": "初回は Qwen3-ASR モデル（約 811 MiB・レジューム対応）が必要です。\n今ダウンロードしますか？",
+        "de": "Beim ersten Start wird das Qwen3-ASR-Modell benötigt (~811 MiB, fortsetzbar).\nJetzt herunterladen?",
+        "ko": "첫 실행에는 Qwen3-ASR 모델(약 811 MiB, 이어받기 지원)이 필요합니다.\n지금 다운로드할까요?",
+        "es": "La primera vez se necesita el modelo Qwen3-ASR (~811 MiB, reanudable).\n¿Descargarlo ahora?",
+        "ru": "При первом запуске нужна модель Qwen3-ASR (~811 MiB, с докачкой).\nСкачать сейчас?"},
+}
+
+for _msgid, _per_lang in EXTRA6.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+
+EXTRA7: dict[str, dict[str, str]] = {
+    "打开设置…": {"en": "Open settings…", "ja": "設定を開く…", "de": "Einstellungen öffnen…",
+                  "ko": "설정 열기…", "es": "Abrir ajustes…", "ru": "Открыть настройки…"},
+    "关闭悬浮栏（不影响录音与发送）": {
+        "en": "Turn off the overlay (keeps recording and sending)",
+        "ja": "オーバーレイを閉じる（録音と送信は継続）",
+        "de": "Overlay ausschalten (Aufnahme und Senden laufen weiter)",
+        "ko": "오버레이 끄기 (녹음과 전송은 계속)",
+        "es": "Apagar el overlay (sigue grabando y enviando)",
+        "ru": "Отключить оверлей (запись и отправка продолжаются)"},
+    "隐藏这一条（下次说话再出来）": {
+        "en": "Hide this one (back on the next line)",
+        "ja": "このバーを隠す（次に話すと再表示）",
+        "de": "Diese Leiste ausblenden (erscheint beim nächsten Satz)",
+        "ko": "이 바 숨기기 (다음에 말하면 다시 표시)",
+        "es": "Ocultar esta barra (vuelve con la próxima frase)",
+        "ru": "Скрыть эту полосу (появится на следующей фразе)"},
+}
+
+for _msgid, _per_lang in EXTRA7.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
