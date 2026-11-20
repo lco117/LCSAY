@@ -83,12 +83,15 @@ function Get-Sha256([string]$Path) {
 }
 
 $sums = Join-Path $dist "SHA256SUMS.txt"
-Get-ChildItem $dist -File | Where-Object { $_.Name -match '\.(zip|exe)$' } | ForEach-Object {
-    "$(Get-Sha256 $_.FullName)  $($_.Name)"
-} | ForEach-Object { $_ } | Out-String | ForEach-Object {
-    # 不带 BOM：sha256sum / 各类校验工具会把 BOM 当成哈希开头
-    [System.IO.File]::WriteAllText($sums, $_.TrimEnd() + "`n", (New-Object System.Text.UTF8Encoding($false)))
-}
+# 直接用行数组拼换行：走 Out-String 会混入 CRLF，sha256sum -c 第一行就报
+# "No such file or directory"（文件名末尾带 CR）。不写 BOM 同理。
+$sumLines = @(
+    Get-ChildItem $dist -File | Where-Object { $_.Name -match '\.(zip|exe)$' } | ForEach-Object {
+        "$(Get-Sha256 $_.FullName)  $($_.Name)"
+    }
+)
+[System.IO.File]::WriteAllText($sums, (($sumLines -join "`n") + "`n"),
+    (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "校验和：$sums" -ForegroundColor Green
 
 Write-Host ""
