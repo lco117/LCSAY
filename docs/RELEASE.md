@@ -75,7 +75,8 @@ git push origin v1.0.0
 - [ ] `LCSAY.exe --self-test` 全 `[ok]`
 - [ ] 干净机器上跑 `install.bat`：复制、快捷方式、模型下载、启动
 - [ ] VRChat 里确认 chatbox 能收到（OSC 开着）
-- [ ] `README.md` / `CHANGELOG.md` / 版本号三处一致
+- [ ] `README.md`（英文主体）与 `README_CN.md`（中文）同步更新，章节结构保持一致
+- [ ] `CHANGELOG.md` / 版本号三处一致（`__init__.py`、`pyproject.toml`、git tag）
 
 ## 7. 回滚
 

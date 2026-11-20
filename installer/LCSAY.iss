@@ -1,4 +1,4 @@
-; LCSAY 安装程序（Inno Setup 6）
+﻿; LCSAY 安装程序（Inno Setup 6）
 ; 编译：ISCC.exe /DMyAppVersion=1.0.0 installer\LCSAY.iss
 ; 产物：dist\LCSAY-<版本>-win64-Setup.exe
 
@@ -46,6 +46,7 @@ Name: "fetchmodel"; Description: "安装后下载识别模型（约 811 MB，可
 [Files]
 Source: "..\dist\LCSAY\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\README_CN.md"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\LICENSE"; DestDir: "{app}"; Flags: ignoreversion
 Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 

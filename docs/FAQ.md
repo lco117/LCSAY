@@ -85,7 +85,7 @@
 
 - 默认走 hf-mirror（国内直连）；不行就切 huggingface（走系统代理）
 - 支持断点续传：中断后再点一次「下载模型」会从 `.part` 续上
-- 完全离线的手动方式见 README「模型」一节，放到 `%LOCALAPPDATA%\LCSAY\models\`
+- 完全离线的手动方式见 [README_CN.md](../README_CN.md) 的「模型」一节，放到 `%LOCALAPPDATA%\LCSAY\models\`
 
 ## 译文里出现中文原文 / 出现 JSON
 

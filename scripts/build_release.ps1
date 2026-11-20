@@ -41,7 +41,7 @@ $appDir = Join-Path $dist "LCSAY"
 if (-not (Test-Path (Join-Path $appDir "LCSAY.exe"))) { throw "缺少 dist\LCSAY\LCSAY.exe" }
 
 # 便携包：exe + 一键安装脚本 + 文档
-foreach ($doc in @("README.md", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
+foreach ($doc in @("README.md", "README_CN.md", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
     Copy-Item (Join-Path $root $doc) $appDir -Force
 }
 Copy-Item (Join-Path $root "installer\install.bat") $appDir -Force
