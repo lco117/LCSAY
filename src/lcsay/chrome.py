@@ -24,8 +24,8 @@ log = logging.getLogger("chrome")
 
 _TITLE_HEIGHT = 38
 _RESIZE_EDGE = 6
-_MIN_W = 1000
-_MIN_H = 720
+_MIN_W = 1000          # 兜底值：读不到 root.minsize() 时用
+_MIN_H = 760
 
 # Win32
 _GWL_EXSTYLE = -20
@@ -120,9 +120,15 @@ class WindowChrome:
             widget.bind("<ButtonRelease-1>", lambda _e: setattr(self, "_drag", None))
             widget.bind("<Double-Button-1>", lambda _e: self.toggle_maximize())
 
+        try:
+            width, height = root.minsize()          # App 已经设过，这里只读不写
+            self._min_w = int(width) or _MIN_W
+            self._min_h = int(height) or _MIN_H
+        except Exception:                           # noqa: BLE001
+            self._min_w, self._min_h = _MIN_W, _MIN_H
         self._apply_borderless()
         self._build_resize_grips()
-        log.info("自绘窗口栏启用（%dx%d 最小尺寸）", _MIN_W, _MIN_H)
+        log.info("自绘窗口栏启用（最小 %dx%d）", self._min_w, self._min_h)
 
     # ---------- 外观 ----------
     def _draw_dot(self) -> None:
@@ -167,7 +173,6 @@ class WindowChrome:
     def _apply_borderless(self) -> None:
         root = self.root
         root.overrideredirect(True)
-        root.minsize(_MIN_W, _MIN_H)
         if not root.winfo_ismapped():
             root.update_idletasks()
         hwnd = _hwnd(root)
@@ -338,13 +343,13 @@ class WindowChrome:
         dx, dy = event.x_root - x0, event.y_root - y0
         x, y, width, height = wx, wy, w0, h0
         if "e" in name:
-            width = max(_MIN_W, w0 + dx)
+            width = max(self._min_w, w0 + dx)
         if "w" in name:
-            width = max(_MIN_W, w0 - dx)
+            width = max(self._min_w, w0 - dx)
             x = wx + (w0 - width)
         if "s" in name:
-            height = max(_MIN_H, h0 + dy)
+            height = max(self._min_h, h0 + dy)
         if "n" in name:
-            height = max(_MIN_H, h0 - dy)
+            height = max(self._min_h, h0 - dy)
             y = wy + (h0 - height)
         self.root.geometry(f"{width}x{height}+{x}+{y}")
