@@ -28,6 +28,7 @@ from .audio import TARGET_SR, MicStream, levels, level_ratio, resample
 from .chunking import build_messages, split_for_translation
 from .incr import IncrementalTranslator
 from .outputs import ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
+from .stats import Stats
 from .silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
 from .stream_asr import RollingConfig, RollingStreamASR
 from .translator import build_translator
@@ -143,6 +144,8 @@ class Engine:
             send=self._send_chatbox,
         )
         self._history = HistoryLog()
+        self.stats = Stats.load()          # 只记数字与耗时，不记文本
+        self._stats_dirty = 0
         self._osc: ChatboxSender | None = None
         self._osc_key: tuple | None = None
 
@@ -195,15 +198,33 @@ class Engine:
         self.recent = (self.recent + [item])[-200:]
         self._session_pairs.append((dst, src))
         self._history.append(dst, src, s.target_lang)
+        self._record_stats_publish(dst, src, s, metrics)
         if s.clipboard_enabled or s.clipboard_auto_paste:
             payload = self.clipboard_payload([(dst, src)])
             if payload and not s.clipboard_auto_paste:
-                set_clipboard(payload)
+                if set_clipboard(payload):
+                    self.stats.record_clipboard()
         self.emit("published", item)
         if s.clipboard_auto_paste and s.clipboard_paste_when == "each":
             payload = self.clipboard_payload([(dst, src)])
             if payload:
                 paste_text(payload, delay_ms=int(s.clipboard_paste_delay_ms))
+
+    def _record_stats_publish(self, dst: str, src: str, s, metrics: dict) -> None:
+        """累计一条已发布句子的统计；每 10 句落一次盘，避免每句都写文件。"""
+        try:
+            self.stats.record_publish(
+                src=src, dst=dst,
+                target_lang=getattr(s, "target_lang", ""),
+                source_lang=getattr(s, "source_lang", ""),
+                stt_ms=metrics.get("stt_ms"),
+                translate_ms=metrics.get("translate_ms"))
+            self._stats_dirty += 1
+            if self._stats_dirty >= 10:
+                self._stats_dirty = 0
+                self.stats.save()
+        except Exception as exc:                # noqa: BLE001 - 统计永远不能影响主链路
+            log.info("统计记录失败：%s", exc)
 
     def clipboard_payload(self, pairs: list[tuple[str, str]] | None = None) -> str:
         """按设置把译文/原文/两者拼成要进剪贴板的文本，一句一行。"""
@@ -245,6 +266,7 @@ class Engine:
         sender = self._sender(s)
         sender.wait_turn(min_interval)
         sender.send(text)
+        self.stats.record_osc()
 
     def _typing(self, active: bool) -> None:
         """点亮/熄灭 chatbox 的「正在输入」提示。
@@ -323,6 +345,7 @@ class Engine:
                 "translator_warmup_s": round(warm_translate, 3),
             }
         self.phase = PHASE_READY
+        self.stats.record_model_load(s.asr_backend, asr.load_seconds)
         log.info("识别引擎就绪：%s · %s · 加载 %.2fs", path.name, s.asr_backend, asr.load_seconds)
         self.emit("state", self.state())
         return {"ok": True, **self.asr_info, "total_s": round(time.time() - t0, 2)}
@@ -462,6 +485,7 @@ class Engine:
         s = self.settings()
         if self.phase == PHASE_RECORDING:
             return {"ok": True, "already": True}
+        self.stats.record_session_start()
         if self.asr is None:
             self.load()      # 缺模型会抛 EngineError，由 UI 弹下载提示
         if s.mode == "vad":
@@ -519,6 +543,19 @@ class Engine:
                 log.info("关闭麦克风失败：%s", exc)
         finals = self._caption.end() if self._caption.active else []
         self.emit("state", self.state())
+
+        # 统计：本次会话时长 + 守卫/重试计数（判掉多少句、重试几次）
+        self.stats.record_recording(self.duration)
+        try:
+            snap = self._incr.snapshot()
+            self.stats.record_guard(
+                rejected=int(snap.get("window_rejected", 0)),
+                retries=int(snap.get("retries", 0)),
+                failed=int(snap.get("failed", 0)))
+        except Exception:
+            pass
+        self.stats.save()
+
         threading.Thread(target=self._finish, args=(finals,), name="finish", daemon=True).start()
         incr_snap = self._incr.snapshot()
         log.info("录音结束：%.1fs，字幕定稿 %d 句，已投递 %d 句",
@@ -719,6 +756,10 @@ class Engine:
                                                separator=s.separator)]
 
     def close(self) -> None:
+        try:
+            self.stats.save()
+        except Exception:
+            pass
         self.cancel()
         self._incr.end(wait_s=0.5)
         self.unload()

@@ -48,7 +48,8 @@ hiddenimports += [
 ]
 
 # 内置资源（Silero VAD v4）
-datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets")]
+datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
+          ("src/lcsay/assets/fonts", "lcsay/assets/fonts")]
 
 a = Analysis(
     ["packaging/launcher.py"],

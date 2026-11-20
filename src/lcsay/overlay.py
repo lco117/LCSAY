@@ -17,6 +17,7 @@ import tkinter as tk
 from tkinter import font as tkfont
 
 from .i18n import tr
+from .theme import BASE_FONT as _UI_FONT
 from .theme import DARK, Palette, _blend, round_rect
 
 GWL_EXSTYLE = -20
@@ -92,8 +93,8 @@ class OverlayBar:
         self.height = int(spec["h"])
         self.canvas.configure(width=self.width, height=self.height)
         self.win.geometry(f"{self.width}x{self.height}")
-        self._caption_font = tkfont.Font(family="Segoe UI", size=int(spec["font"]))
-        self._status_font = tkfont.Font(family="Segoe UI",
+        self._caption_font = tkfont.Font(family=_UI_FONT, size=int(spec["font"]))
+        self._status_font = tkfont.Font(family=_UI_FONT,
                                         size=max(8, int(spec["font"]) - 1))
         grip = getattr(self, "grip", None)
         if grip is not None:

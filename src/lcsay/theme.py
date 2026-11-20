@@ -13,7 +13,9 @@ from dataclasses import dataclass
 from tkinter import font as tkfont
 from tkinter import ttk
 
-BASE_FONT = "Segoe UI"
+from .fonts import resolve as _resolve_font
+
+BASE_FONT = _resolve_font()      # 随包的 Noto Sans SC，失败回退系统字体
 BASE_SIZE = 11
 TITLE_SIZE = 17
 CAPTION_SIZE = 13

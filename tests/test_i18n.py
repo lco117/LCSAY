@@ -75,3 +75,15 @@ def test_app_source_msgids_are_all_in_catalog():
             if any("\u4e00" <= ch <= "\u9fff" for ch in msgid) and msgid not in known:
                 missing.add(msgid)
     assert not missing, f"这些 msgid 没有译文：{sorted(missing)[:10]}"
+
+
+def test_stats_msgids_present():
+    """统计页文案必须六语种齐全（漏了会在界面上退回中文）。"""
+    keys = ("统计", "总句数", "总字数", "累计说话", "使用天数",
+            "平均识别", "平均翻译", "守卫拦截", "最近 14 天", "目标语言分布")
+    for code, _name in i18n.LANGUAGES:
+        if code == "zh":
+            continue
+        table = i18n.CATALOG[code]
+        missing = [k for k in keys if k not in table]
+        assert not missing, f"{code} 缺 {missing}"

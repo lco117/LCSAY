@@ -1,0 +1,76 @@
+from __future__ import annotations
+
+from lcsay.stats import Stats
+
+
+def _stats(tmp_path) -> Stats:
+    return Stats.load(tmp_path / "stats.json")
+
+
+def test_publish_accumulates_counters(tmp_path):
+    st = _stats(tmp_path)
+    st.record_publish("今天天气不错", "今日はいい天気", "ja", "zh", 240, 330)
+    st.record_publish("再来一句", "もう一句", "ja", "zh", 200, 300)
+
+    assert st.sentences == 2
+    assert st.chars_target == len("今日はいい天気") + len("もう一句")
+    assert st.avg_stt_ms == 220
+    assert st.avg_translate_ms == 315
+    assert st.by_target == {"ja": 2}
+    assert st.today_sentences == 2
+
+
+def test_session_and_model_counters(tmp_path):
+    st = _stats(tmp_path)
+    st.record_session_start()
+    st.record_recording(30.0)
+    st.record_recording(12.0)
+    st.record_model_load("vulkan", 1.8)
+    st.record_osc(3)
+    st.record_clipboard()
+
+    assert st.sessions == 1
+    assert st.recording_seconds == 42.0
+    assert st.longest_session == 30.0
+    assert st.model_loads == 1
+    assert st.asr_backend == "vulkan"
+    assert st.osc_sent == 3
+    assert st.clipboard_writes == 1
+
+
+def test_guard_counters(tmp_path):
+    st = _stats(tmp_path)
+    st.record_guard(rejected=3, retries=1, failed=0)
+    assert st.guard_rejected == 3
+    assert st.retries == 1
+
+
+def test_roundtrip_and_summary(tmp_path):
+    path = tmp_path / "stats.json"
+    st = Stats.load(path)
+    st.record_session_start()
+    st.record_recording(60)
+    st.record_publish("原文", "译文", "en", "zh", 100, 200)
+    st.save()
+
+    back = Stats.load(path)
+    summary = back.summary()
+    assert summary["sentences"] == 1
+    assert summary["chars_target"] == 2
+    assert summary["active_days"] == 1
+    assert summary["streak"] == 1
+    assert summary["recent_days"][-1][1] == 1
+    assert len(summary["recent_days"]) == 14
+
+
+def test_recent_days_fills_gaps(tmp_path):
+    st = _stats(tmp_path)
+    days = st.recent_days(7)
+    assert len(days) == 7
+    assert all(count == 0 for _day, count in days)
+
+
+def test_broken_file_starts_clean(tmp_path):
+    path = tmp_path / "stats.json"
+    path.write_text("{ not json", encoding="utf-8")
+    assert Stats.load(path).sentences == 0
