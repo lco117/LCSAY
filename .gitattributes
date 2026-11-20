@@ -1,0 +1,3 @@
+# Markdown 统一 LF：Windows 下 core.autocrlf 会把追加的段落写回 CRLF，
+# 导致同一个文件里混两种行尾（diff 噪声大，GitHub 上也可能显示异常）。
+*.md text eol=lf
