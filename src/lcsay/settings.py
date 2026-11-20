@@ -18,8 +18,12 @@ from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
 from .paths import config_path
+from .secrets import harden, protect, unprotect
 
 log = logging.getLogger("settings")
+
+# 落盘时要加密的字段：API key 与 GitHub 只读 token
+SECRET_FIELDS = ("api_key", "update_token")
 
 # 目标语言：只列翻译端点实际支持的这几种
 LANG_NAMES = {
@@ -153,7 +157,15 @@ class Settings:
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
+        """运行期用的明文视图（给翻译器、更新器读）。"""
         return asdict(self)
+
+    def to_storage_dict(self) -> dict:
+        """落盘用的视图：敏感字段走 DPAPI 加密。"""
+        data = asdict(self)
+        for key in SECRET_FIELDS:
+            data[key] = protect(data.get(key) or "")
+        return data
 
     @classmethod
     def from_dict(cls, data: dict | None) -> "Settings":
@@ -164,6 +176,8 @@ class Settings:
         for key, value in data.items():
             if key not in kinds:
                 continue
+            if key in SECRET_FIELDS and isinstance(value, str):
+                value = unprotect(value)
             try:
                 setattr(obj, key, _coerce(obj, key, value))
             except (TypeError, ValueError):
@@ -249,7 +263,7 @@ class Settings:
     def save(self, path: Path | None = None) -> Path:
         target = path or config_path()
         target.parent.mkdir(parents=True, exist_ok=True)
-        payload = json.dumps(self.to_dict(), ensure_ascii=False, indent=2)
+        payload = json.dumps(self.to_storage_dict(), ensure_ascii=False, indent=2)
         fd, tmp = tempfile.mkstemp(prefix=".config-", suffix=".tmp", dir=str(target.parent))
         try:
             with os.fdopen(fd, "w", encoding="utf-8") as fh:
@@ -257,6 +271,9 @@ class Settings:
                 fh.flush()
                 os.fsync(fh.fileno())
             os.replace(tmp, target)
+            # 里面是加密后的密钥，但 ACL 也别留给全机可读
+            harden(target)
+            harden(target.parent)
         except Exception:
             try:
                 os.unlink(tmp)
