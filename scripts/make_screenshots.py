@@ -255,6 +255,11 @@ def main() -> int:
         app._append_row({"src": row[0], "dst": row[1],
                          "stt_ms": row[2], "translate_ms": row[3]})
     app.caption_label.configure(text=CAPTION)
+    # 截图里不要出现本机环境的提示（例如热键被别的程序占用）
+    try:
+        app.status_label.configure(text="")
+    except Exception:
+        pass
     pump(root)
 
     def shot(name: str) -> None:
