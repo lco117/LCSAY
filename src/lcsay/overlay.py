@@ -56,6 +56,13 @@ class OverlayBar:
         # 右键菜单的两个动作（由 App 注入）；没注入时菜单只保留「隐藏这一条」
         self._on_open_settings = on_open_settings
         self._on_disable = on_disable
+        self._meter_item = None      # 电平条图元：只 coords 更新，不整窗重画
+        self._meter_box = (0.0, 0.0, 0.0, 0.0, 0.0)
+        self._rgn_size = (0, 0)      # 已经裁过的尺寸，SetWindowRgn 不必每帧调
+        self._clickthrough = False   # 样式打一次就够
+        self._grip_ready = False
+        self._win_ready = False     # 键色 / 透明度只要打一次
+        self._last_place = None
 
         self.win = tk.Toplevel(root)
         self.win.withdraw()
@@ -93,9 +100,15 @@ class OverlayBar:
         self.height = int(spec["h"])
         self.canvas.configure(width=self.width, height=self.height)
         self.win.geometry(f"{self.width}x{self.height}")
-        self._caption_font = tkfont.Font(family=_UI_FONT, size=int(spec["font"]))
-        self._status_font = tkfont.Font(family=_UI_FONT,
-                                        size=max(8, int(spec["font"]) - 1))
+        caption_size = int(spec["font"])
+        status_size = max(8, caption_size - 1)
+        if getattr(self, "_caption_font", None) is None:
+            self._caption_font = tkfont.Font(family=_UI_FONT, size=caption_size)
+            self._status_font = tkfont.Font(family=_UI_FONT, size=status_size)
+        else:                                   # 复用，别每次换尺寸都建新字体
+            self._caption_font.configure(size=caption_size)
+            self._status_font.configure(size=status_size)
+        self._last_place = None
         grip = getattr(self, "grip", None)
         if grip is not None:
             grip.geometry(f"{self.GRIP_W}x{self.height}")
@@ -113,10 +126,13 @@ class OverlayBar:
             self._apply_geometry()
         if opacity is not None:
             self.opacity = max(0.3, min(1.0, float(opacity)))
-            try:
-                self.win.attributes("-alpha", self.opacity)
-            except tk.TclError:
-                pass
+            for window in (self.win, getattr(self, "grip", None)):
+                if window is None:
+                    continue
+                try:
+                    window.attributes("-alpha", self.opacity)
+                except tk.TclError:
+                    pass
         if gap is not None:
             self.gap = int(gap)
         self._redraw()
@@ -127,18 +143,26 @@ class OverlayBar:
         screen_h = self.win.winfo_screenheight()
         x = (screen_w - self.width) // 2
         y = screen_h - self.height - self.gap
-        self.win.geometry(f"{self.width}x{self.height}+{x}+{y}")
         # 热区贴胶囊右端（往里缩 2 px，别贴到圆角外面）
         gx = x + self.width - self.GRIP_W - 2
+        spot = (self.width, self.height, x, y, gx)
+        if spot == self._last_place and self._visible:
+            return                          # 位置没变就别再 SetWindowPos 一次
+        self._last_place = spot
+        self.win.geometry(f"{self.width}x{self.height}+{x}+{y}")
         self.grip.geometry(f"{self.GRIP_W}x{self.height}+{gx}+{y}")
 
-    def _apply_round_region(self) -> None:
+    def _apply_round_region(self, force: bool = False) -> None:
         """把窗口本身裁成圆角（SetWindowRgn）。
 
         以前只靠 `-transparentcolor` 抠角：那是「把键色像素变透明」，
         窗口形状还是方的 —— 换背景色、录屏、或哪天键色失效，看起来就是方块。
         这里直接裁窗口区域，屏上是真圆角，GDI 抓图也一致。
         """
+        size = (int(self.width), int(self.height))
+        if not force and size == self._rgn_size:
+            return                          # 尺寸没变，重设区域就是白重绘一次
+        self._rgn_size = size
         try:
             user32 = ctypes.windll.user32
             gdi32 = ctypes.windll.gdi32
@@ -175,6 +199,8 @@ class OverlayBar:
             return self.win.winfo_id()
 
     def _make_clickthrough(self) -> None:
+        if self._clickthrough:
+            return
         try:
             user32 = ctypes.windll.user32
             hwnd = self._toplevel_hwnd()
@@ -183,6 +209,7 @@ class OverlayBar:
                 hwnd, GWL_EXSTYLE,
                 style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
             )
+            self._clickthrough = True
         except Exception:
             pass
 
@@ -225,7 +252,7 @@ class OverlayBar:
             self._place()
             # 只在这里恢复透明：截图模式已经 set_transparent(False) 时要保持关着，
             # 否则每次 show() 都把键色又打开，抓出来的图一片空白。
-            if self._transparent:
+            if self._transparent and not self._win_ready:
                 try:
                     self.win.attributes("-transparentcolor", KEY_COLOR)
                 except tk.TclError:
@@ -234,8 +261,10 @@ class OverlayBar:
                     self.win.attributes("-alpha", self.opacity)
                 except tk.TclError:
                     pass
+            self._win_ready = True
             self.win.deiconify()
-            self.win.update_idletasks()
+            # 这里以前有一次 update_idletasks()：它在 tick 中途把 idle 队列跑掉，
+            # 会把别的窗口挂着的几何变更提前执行。重建界面时那一下最明显。
             self._apply_round_region()
             self.win.attributes("-topmost", True)
             self._make_clickthrough()
@@ -268,7 +297,7 @@ class OverlayBar:
         if abs(ratio - self._level) < 0.02:
             return
         self._level = ratio
-        self._redraw()
+        self._draw_meter()
 
     def set_caption(self, stable: str, tentative: str = "") -> None:
         stable = (stable or "").strip()
@@ -292,6 +321,7 @@ class OverlayBar:
         p = self.palette
         spec = self._spec()
         self.canvas.delete("all")
+        self._meter_item = None             # delete("all") 之后旧图元失效
 
         # 胶囊底 + 一圈细边（透明键只在四个角上露出来）
         round_rect(self.canvas, 0.5, 0.5, self.width - 0.5, self.height - 0.5,
@@ -328,11 +358,33 @@ class OverlayBar:
         track = _blend(p.surface, p.text, 0.16)
         round_rect(self.canvas, meter_x0, meter_y0, meter_x0 + meter_w, meter_y1,
                    meter_h / 2, fill=track, outline=track)
-        if self._level > 0.01:
-            end = meter_x0 + max(meter_h, meter_w * self._level)
-            color = p.danger if self._level > 0.9 else p.accent
-            round_rect(self.canvas, meter_x0, meter_y0, end, meter_y1,
-                       meter_h / 2, fill=color, outline=color)
+        self._meter_box = (meter_x0, meter_y0, meter_y1, meter_w, meter_h)
+        self._draw_meter()
+
+    def _draw_meter(self) -> None:
+        """只改电平条这一个图元。
+
+        `_redraw` 会 `delete("all")` 重画整条胶囊。电平每个 tick（80 ms）都变，
+        以前每次走全量重画，分层窗口就跟着整窗重合成 —— 看起来一直在闪。
+        圆头细线跟原来的圆角矩形等价，但更新只需要一次 `coords`。
+        """
+        if not self._visible:
+            return
+        x0, y0, y1, meter_w, meter_h = self._meter_box
+        cy = (y0 + y1) / 2
+        if self._level <= 0.01:
+            if self._meter_item is not None:
+                self.canvas.itemconfigure(self._meter_item, state="hidden")
+            return
+        end = x0 + max(meter_h, meter_w * self._level)
+        color = self.palette.danger if self._level > 0.9 else self.palette.accent
+        if self._meter_item is None:
+            self._meter_item = self.canvas.create_line(
+                x0, cy, end, cy, width=meter_h, fill=color, capstyle="round")
+        else:
+            self.canvas.coords(self._meter_item, x0, cy, end, cy)
+            self.canvas.itemconfigure(self._meter_item, fill=color,
+                                      width=meter_h, state="normal")
 
     def _draw_caption(self, x0: float, x1: float, cy: float,
                       stable: str, tentative: str) -> None:
@@ -376,21 +428,23 @@ class OverlayBar:
                           fill=p.text_dim, outline="")
 
     def _show_grip(self) -> None:
-        try:
-            self.grip.configure(bg=KEY_COLOR)
-            self.grip.attributes("-transparentcolor", KEY_COLOR)
-        except tk.TclError:
-            pass
-        try:
-            self.grip.attributes("-alpha", self.opacity)
-        except tk.TclError:
-            pass
+        if not self._grip_ready:
+            # 键色 / 透明度 / 工具窗口样式只需要打一次：每句都重设等于每句都
+            # 重建一遍分层窗口表面，右端那 20 px 就会一闪。
+            try:
+                self.grip.configure(bg=KEY_COLOR)
+                self.grip.attributes("-transparentcolor", KEY_COLOR)
+                self.grip.attributes("-alpha", self.opacity)
+                self.grip.attributes("-topmost", True)
+            except tk.TclError:
+                pass
+            self._toolwindow(self.grip)
+            self._grip_ready = True
         self.grip.deiconify()
         try:
             self.grip.attributes("-topmost", True)
         except tk.TclError:
             pass
-        self._toolwindow(self.grip)
         self._draw_grip()
 
     def _toolwindow(self, win: tk.Toplevel) -> None:

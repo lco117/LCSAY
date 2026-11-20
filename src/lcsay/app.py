@@ -38,6 +38,8 @@ from .audio import list_devices
 log = logging.getLogger("app")
 
 POLL_MS = 80
+#: 悬浮条在一句话结束后多留多久（秒）：短句连读时避免反复 withdraw/deiconify
+_OVERLAY_HOLD_S = 0.3
 SAVE_DEBOUNCE_MS = 600
 
 class _TrLabel:
@@ -103,6 +105,7 @@ class LCSAYApp:
 
         self.palette = palette_for(self.settings.theme)
         self._toast_visible = False
+        self._overlay_idle_since = None
 
         self.root.title(f"{tr(APP_TITLE)} v{__version__}")
         self.root.minsize(1000, 760)
@@ -1439,14 +1442,24 @@ class LCSAYApp:
         self.toggle_btn.configure_text(button_label(self.settings.mode, recording))
         self.level_bar.set_level(float(state["level"]))
 
-        if self.settings.overlay_enabled:
-            if phase in ("recording", "finalizing"):
-                self.overlay.show(text)
-                self.overlay.set_level(float(state["level"]))
-            elif self.overlay.visible:
+        if not self.settings.overlay_enabled:
+            self._overlay_idle_since = None
+            if self.overlay.visible:
                 self.overlay.hide()
+        elif phase in ("recording", "finalizing"):
+            self._overlay_idle_since = None
+            self.overlay.show(text)
+            self.overlay.set_level(float(state["level"]))
         elif self.overlay.visible:
-            self.overlay.hide()
+            # 一句话结束会走 recording → finalizing → ready → 下一句 recording，
+            # 每个来回都 withdraw/deiconify 一次，底部那条就每句闪两下。
+            # 让它多留 _OVERLAY_HOLD_S 再收，短句连读时根本不闪。
+            now = time.monotonic()
+            if self._overlay_idle_since is None:
+                self._overlay_idle_since = now
+            elif now - self._overlay_idle_since >= _OVERLAY_HOLD_S:
+                self.overlay.hide()
+                self._overlay_idle_since = None
 
         if self.update_busy:
             self._on_update_progress()
