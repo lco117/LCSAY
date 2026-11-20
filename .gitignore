@@ -33,3 +33,9 @@ _release_dl/
 dist-portable/
 build-portable/
 _tmp/
+
+# dsh 会话/面板日志（含对话与工具调用记录，不进版本库）
+.dsh-ops/
+
+# 绿色版（便携）数据目录：config.json 里有明文 api_key / update_token
+data/
