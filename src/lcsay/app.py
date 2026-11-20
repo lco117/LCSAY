@@ -21,6 +21,8 @@ from tkinter import filedialog, messagebox, ttk
 from . import APP_TITLE, __version__
 from .engine import PHASE_RECORDING, Engine, EngineError
 from .hotkey import HotkeyError, HotkeyListener, format_hotkey
+from .i18n import (LANGUAGES as UI_LANGUAGES, apply_to_tree, current_language,
+                   language_label, set_language, tr, untr)
 from .logsetup import setup_logging
 from .models import ModelDownloader, model_status
 from .outputs import set_clipboard
@@ -37,21 +39,44 @@ log = logging.getLogger("app")
 POLL_MS = 80
 SAVE_DEBOUNCE_MS = 600
 
+class _TrLabel:
+    """给会动态改文案的 Label 套一层：之后任何 configure(text=…) 都过 tr()。
+
+    为什么不在每个调用点写 tr()：状态栏有十几处 `configure(text="…")`，
+    而且还会被 engine 事件直接写。包一层之后新增文案自动走翻译，漏不了。
+    """
+
+    def __init__(self, widget) -> None:
+        self._widget = widget
+
+    def configure(self, **kw):
+        text = kw.get("text")
+        if isinstance(text, str) and text:
+            kw["text"] = tr(text)
+        return self._widget.configure(**kw)
+
+    def __getattr__(self, name):
+        return getattr(self._widget, name)
+
+
 def button_label(mode: str, recording: bool) -> str:
     """主按钮文案：连续监听叫「监听」，按次说话叫「说话」。"""
     if mode == "vad":
-        return "停止监听" if recording else "开始监听"
-    return "结束" if recording else "开始说话"
+        return tr("停止监听") if recording else tr("开始监听")
+    return tr("结束") if recording else tr("开始说话")
 
 
 def status_text(mode: str, seconds: float) -> str:
-    return f"监听中 {seconds:.0f}s" if mode == "vad" else f"录音中 {seconds:.0f}s"
+    if mode == "vad":
+        return tr("监听中 {s}s", s=f"{seconds:.0f}")
+    return tr("录音中 {s}s", s=f"{seconds:.0f}")
 
 
 class LCSAYApp:
     def __init__(self, root: tk.Tk, settings: Settings | None = None) -> None:
         self.root = root
         self.settings = settings or Settings.load()
+        set_language(self.settings.ui_lang)   # 建界面前先定语言
         self.events: queue.Queue = queue.Queue()
         self.engine = Engine(lambda: self.settings, on_event=self._on_engine_event)
         self.downloader = ModelDownloader(on_progress=lambda d: self.events.put(("model", d)))
@@ -72,7 +97,7 @@ class LCSAYApp:
         self.palette = palette_for(self.settings.theme)
         self._toast_visible = False
 
-        self.root.title(f"{APP_TITLE} v{__version__}")
+        self.root.title(f"{tr(APP_TITLE)} v{__version__}")
         self.root.minsize(1000, 720)
         self.root.geometry("1120x820")
         self.root.protocol("WM_DELETE_WINDOW", self.quit)
@@ -146,7 +171,31 @@ class LCSAYApp:
     def _cycle_theme(self) -> None:
         self._apply_theme("light" if self.palette.name == "dark" else "dark")
 
-    def _apply_theme(self, name: str) -> None:
+    # ---------- 界面语言 ----------
+    def _i18n_wrap_labels(self) -> None:
+        """给会动态改文案的 Label 套 tr 代理（见 _TrLabel）。重建界面后要重套。"""
+        for attr in ("status_label", "model_label", "model_hint", "hotkey_label",
+                     "toast_title", "toast_detail", "table_hint"):
+            widget = getattr(self, attr, None)
+            if widget is None or isinstance(widget, _TrLabel):
+                continue
+            setattr(self, attr, _TrLabel(widget))
+
+    def _on_lang_change(self) -> None:
+        """换界面语言：存盘 + 重建界面（同一条 _apply_theme 路径，不用重启）。
+
+        注意：`_load_into_widgets` 回填下拉时会触发一次 trace，那时候控件正在
+        重建中，这里必须判“真的变了”才动手，否则会把 Text 之类的旧引用打废。
+        """
+        raw = self.lang_var.get()
+        code = (raw.split()[0] if raw else "zh").strip()
+        if not code or (code == self.settings.ui_lang == current_language()):
+            return
+        self.settings.ui_lang = set_language(code)
+        self._schedule_save()
+        self._apply_theme(self.settings.theme, force=True)
+
+    def _apply_theme(self, name: str, force: bool = False) -> None:
         """换主题 = 换调色板 + 重建界面。
 
         逐个控件改色要维护一张长长的清单（还得记住哪些是 tk、哪些是 ttk），
@@ -155,15 +204,23 @@ class LCSAYApp:
         name = (name or "dark").strip().lower()
         if name not in ("dark", "light"):
             name = "dark"
-        if name == self.palette.name and getattr(self, "nb", None) is not None:
+        if not force and name == self.palette.name and getattr(self, "nb", None) is not None:
             return
         self.settings.theme = name
         self.palette = palette_for(name)
         self.vars = {}
         self.widgets = {}
-        overlay_win = getattr(self.overlay, "win", None)
+        # 悬浮条是 root 的 Toplevel（胶囊本体 + 右端 grip 热区，两个都算）：
+        # 重建界面时必须原样留下，否则换一次主题悬浮条的右键菜单就没了。
+        keep = set()
+        overlay = getattr(self, "overlay", None)
+        if overlay is not None:
+            for attr in ("win", "grip"):
+                window = getattr(overlay, attr, None)
+                if window is not None:
+                    keep.add(window)
         for child in list(self.root.winfo_children()):
-            if child is overlay_win:
+            if child in keep:
                 continue
             try:
                 child.destroy()
@@ -192,7 +249,7 @@ class LCSAYApp:
         left = ttk.Frame(hero, style="Card.TFrame")
         left.pack(side="left", fill="x", expand=True)
         ttk.Label(left, text="LCSAY", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(left, text="说中文，VRChat 气泡与悬浮条里直接出译文",
+        ttk.Label(left, text="说一句，VRChat 气泡与悬浮条里直接出译文",
                   style="CardHint.TLabel").pack(anchor="w", pady=(2, 8))
 
         chips = ttk.Frame(left, style="Card.TFrame")
@@ -201,7 +258,7 @@ class LCSAYApp:
                                       bg=self.palette.surface)
         self.status_pill.pack(side="left")
         self.hotkey_label = ttk.Label(
-            chips, text=f"   热键 {format_hotkey(self.settings.hotkey)}",
+            chips, text=tr("   热键 {hk}", hk=format_hotkey(self.settings.hotkey)),
             style="CardHint.TLabel")
         self.hotkey_label.pack(side="left")
 
@@ -213,7 +270,7 @@ class LCSAYApp:
             bg=self.palette.surface)
         self.toggle_btn.pack(side="right")
         self.theme_btn = RoundButton(
-            right, f"主题：{self.palette.label}", self._cycle_theme, self.palette,
+            right, tr("主题：{label}", label=tr(self.palette.label)), self._cycle_theme, self.palette,
             kind="ghost", width=126, height=34, radius=9,
             font=(BASE_FONT, 10), bg=self.palette.surface)
         self.theme_btn.pack(side="right", padx=(0, 10))
@@ -255,6 +312,9 @@ class LCSAYApp:
         self._build_translate(self.tab_translate)
         self._build_output(self.tab_output)
         self._build_about(self.tab_about)
+
+        self._i18n_wrap_labels()
+        apply_to_tree(self.root)         # 静态文案整体过一遍当前语言
 
         self.nb = self.tabs_bar          # 兼容旧引用（_apply_theme 里判空用）
         self._switch_tab(0)
@@ -391,15 +451,14 @@ class LCSAYApp:
         self.mode_var = tk.StringVar()
         self.mode_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.mode_var, state="readonly", width=40,
-                     values=["按住/按一下热键定界（ptt）", "常开连续监听，VAD 自动切句（vad）"]
+                     values=[tr("按住/按一下热键定界（ptt）"), tr("常开连续监听，VAD 自动切句（vad）")]
                      ).grid(row=1, column=1, sticky="we", pady=3)
 
         ttk.Label(parent, text="识别后端").grid(row=2, column=0, sticky="w", pady=3)
         self.backend_var = tk.StringVar()
         self.backend_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.backend_var, state="readonly", width=40,
-                     values=["cpu（不占显存，约 4 倍实时）",
-                             "vulkan（低延迟 ~30 倍实时，常驻约 800 MiB 显存）"]
+                     values=[tr(BACKEND_LABELS["cpu"]), tr(BACKEND_LABELS["vulkan"])]
                      ).grid(row=2, column=1, sticky="we", pady=3)
 
         self._check(parent, 3, "live_caption", "实时字幕（边说边出字；连续监听时也显示）")
@@ -422,7 +481,7 @@ class LCSAYApp:
         self.engine_var.trace_add("write", lambda *_: self._schedule_save())
         self.engine_combo = ttk.Combobox(
             parent, textvariable=self.engine_var, state="readonly", width=46,
-            values=[ENGINE_PRESETS[k]["label"] for k in ENGINE_PRESETS],
+            values=[tr(ENGINE_PRESETS[k]["label"]) for k in ENGINE_PRESETS],
         )
         self.engine_combo.grid(row=0, column=1, sticky="we", pady=3)
         self.engine_combo.bind("<<ComboboxSelected>>", lambda _e: self._on_engine_change())
@@ -439,7 +498,7 @@ class LCSAYApp:
         for var in (self.source_var, self.target_var):
             var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(lang_row, textvariable=self.source_var, state="readonly", width=12,
-                     values=[f"{code} {name}" for code, name in LANG_LABELS.items()]
+                     values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
                      ).pack(side="left")
         ttk.Label(lang_row, text="→").pack(side="left", padx=6)
         ttk.Combobox(lang_row, textvariable=self.target_var, state="readonly", width=12,
@@ -505,7 +564,7 @@ class LCSAYApp:
         self.clip_mode_var = tk.StringVar()
         self.clip_mode_var.trace_add("write", lambda *_: self._on_clip_change())
         ttk.Combobox(parent, textvariable=self.clip_mode_var, state="readonly", width=22,
-                     values=[CLIP_MODE_LABELS[k] for k in ("translation", "source", "both")]
+                     values=[tr(CLIP_MODE_LABELS[k]) for k in ("translation", "source", "both")]
                      ).grid(row=5, column=1, sticky="w", pady=3)
 
         self._check(parent, 6, "clipboard_auto_paste", "自动粘贴到当前前台窗口（Ctrl+V）")
@@ -513,7 +572,7 @@ class LCSAYApp:
         self.paste_when_var = tk.StringVar()
         self.paste_when_var.trace_add("write", lambda *_: self._on_clip_change())
         ttk.Combobox(parent, textvariable=self.paste_when_var, state="readonly", width=22,
-                     values=[PASTE_WHEN_LABELS[k] for k in ("session", "each")]
+                     values=[tr(PASTE_WHEN_LABELS[k]) for k in ("session", "each")]
                      ).grid(row=7, column=1, sticky="w", pady=3)
         ttk.Label(parent, text="粘贴前延迟 ms").grid(row=8, column=0, sticky="w", pady=3)
         self._spin_in_row(parent, 8, "clipboard_paste_delay_ms", 0, 5000, 50, 7)
@@ -533,14 +592,14 @@ class LCSAYApp:
         self.overlay_size_var = tk.StringVar()
         self.overlay_size_var.trace_add("write", lambda *_: self._on_overlay_change())
         ttk.Combobox(parent, textvariable=self.overlay_size_var, state="readonly", width=20,
-                     values=[OVERLAY_SIZE_LABELS[k] for k in ("small", "medium", "large")]
+                     values=[tr(OVERLAY_SIZE_LABELS[k]) for k in ("small", "medium", "large")]
                      ).grid(row=13, column=1, sticky="w", pady=3)
 
         ttk.Label(parent, text="悬浮条主题").grid(row=14, column=0, sticky="w", pady=3)
         self.overlay_theme_var = tk.StringVar()
         self.overlay_theme_var.trace_add("write", lambda *_: self._on_overlay_change())
         ttk.Combobox(parent, textvariable=self.overlay_theme_var, state="readonly", width=20,
-                     values=[OVERLAY_THEME_LABELS[k] for k in ("auto", "dark", "light")]
+                     values=[tr(OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")]
                      ).grid(row=14, column=1, sticky="w", pady=3)
 
         ttk.Label(parent, text="透明度 / 底部间距").grid(row=15, column=0, sticky="w", pady=3)
@@ -586,19 +645,26 @@ class LCSAYApp:
         ttk.Label(parent, text="热键").grid(row=7, column=0, sticky="w", pady=3)
         self._entry(parent, 7, "hotkey", 20)
         ttk.Label(parent, text="外观主题").grid(row=8, column=0, sticky="w", pady=3)
-        self.theme_var = tk.StringVar(value=self.palette.label)
+        self.theme_var = tk.StringVar(value=tr(self.palette.label))
         self.theme_var.trace_add("write", lambda *_: self._on_theme_pick())
         ttk.Combobox(parent, textvariable=self.theme_var, state="readonly", width=18,
-                     values=[p.label for p in (palette_for("dark"), palette_for("light"))]
+                     values=[tr(p.label) for p in (palette_for("dark"), palette_for("light"))]
                      ).grid(row=8, column=1, sticky="w", pady=3)
 
-        ttk.Label(parent, text="日志级别").grid(row=9, column=0, sticky="w", pady=3)
+        ttk.Label(parent, text="界面语言").grid(row=9, column=0, sticky="w", pady=3)
+        self.lang_var = tk.StringVar()
+        self.lang_var.trace_add("write", lambda *_: self._on_lang_change())
+        ttk.Combobox(parent, textvariable=self.lang_var, state="readonly", width=18,
+                     values=[f"{code} {name}" for code, name in UI_LANGUAGES]
+                     ).grid(row=9, column=1, sticky="w", pady=3)
+
+        ttk.Label(parent, text="日志级别").grid(row=10, column=0, sticky="w", pady=3)
         self.log_level_var = tk.StringVar()
         self.log_level_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.log_level_var, state="readonly", width=20,
-                     values=["DEBUG", "INFO", "WARNING", "ERROR"]).grid(row=9, column=1, sticky="w")
+                     values=["DEBUG", "INFO", "WARNING", "ERROR"]).grid(row=10, column=1, sticky="w")
         row = ttk.Frame(parent)
-        row.grid(row=10, column=0, columnspan=2, sticky="w", pady=8)
+        row.grid(row=11, column=0, columnspan=2, sticky="w", pady=8)
         ttk.Button(row, text="打开数据目录", command=lambda: self._open(data_dir())
                    ).pack(side="left")
         ttk.Button(row, text="打开日志", command=lambda: self._open(logs_dir())
@@ -606,11 +672,11 @@ class LCSAYApp:
         ttk.Button(row, text="应用热键", command=self._reregister_hotkey).pack(side="left")
         ttk.Label(parent, text=f"LCSAY v{__version__} · MIT License · "
                               f"Qwen3-ASR + Index-Translate",
-                  style="Dim.TLabel").grid(row=11, column=0, columnspan=2, sticky="w", pady=(10, 0))
+                  style="Dim.TLabel").grid(row=12, column=0, columnspan=2, sticky="w", pady=(10, 0))
         ttk.Button(parent, text="检查更新", command=self._manual_update_check
-                   ).grid(row=12, column=1, sticky="w", pady=6)
+                   ).grid(row=13, column=1, sticky="w", pady=6)
         ttk.Button(parent, text="项目主页", command=lambda: webbrowser.open(
-            "https://github.com/lco117/LCSAY")).grid(row=12, column=0, sticky="w", pady=6)
+            "https://github.com/lco117/LCSAY")).grid(row=13, column=0, sticky="w", pady=6)
 
     # ---------- 值 <-> 控件 ----------
     def _load_into_widgets(self) -> None:
@@ -626,16 +692,17 @@ class LCSAYApp:
                     var.set("" if value is None else str(value))
             except (tk.TclError, ValueError):
                 pass
-        self.mode_var.set(MODE_LABELS.get(s.mode, MODE_LABELS["ptt"]))
-        self.backend_var.set(BACKEND_LABELS.get(s.asr_backend, BACKEND_LABELS["cpu"]))
-        self.engine_var.set(ENGINE_PRESETS.get(s.engine, ENGINE_PRESETS["index"])["label"])
-        self.source_var.set(f"{s.source_lang} {LANG_LABELS.get(s.source_lang, s.source_lang)}")
-        self.target_var.set(f"{s.target_lang} {LANG_LABELS.get(s.target_lang, s.target_lang)}")
-        self.sep_var.set(SEP_LABELS.get(s.separator, SEP_LABELS["nl"]))
+        self.mode_var.set(tr(MODE_LABELS.get(s.mode, MODE_LABELS["ptt"])))
+        self.backend_var.set(tr(BACKEND_LABELS.get(s.asr_backend, BACKEND_LABELS["cpu"])))
+        self.engine_var.set(tr(ENGINE_PRESETS.get(s.engine, ENGINE_PRESETS["index"])["label"]))
+        self.source_var.set(f"{s.source_lang} {tr(LANG_LABELS.get(s.source_lang, s.source_lang))}")
+        self.target_var.set(f"{s.target_lang} {tr(LANG_LABELS.get(s.target_lang, s.target_lang))}")
+        self.sep_var.set(tr(SEP_LABELS.get(s.separator, SEP_LABELS["nl"])))
         self.log_level_var.set(str(s.log_level or "INFO"))
-        self.overlay_size_var.set(OVERLAY_SIZE_LABELS.get(s.overlay_size, "中"))
-        self.overlay_theme_var.set(OVERLAY_THEME_LABELS.get(s.overlay_theme, "跟随主界面"))
-        self.clip_mode_var.set(CLIP_MODE_LABELS.get(s.clipboard_mode, "译文"))
+        self.lang_var.set(f"{s.ui_lang} {language_label(s.ui_lang)}")
+        self.overlay_size_var.set(tr(OVERLAY_SIZE_LABELS.get(s.overlay_size, "中")))
+        self.overlay_theme_var.set(tr(OVERLAY_THEME_LABELS.get(s.overlay_theme, "跟随主界面")))
+        self.clip_mode_var.set(tr(CLIP_MODE_LABELS.get(s.clipboard_mode, "译文")))
         self.paste_when_var.set(PASTE_WHEN_LABELS.get(
             s.clipboard_paste_when, "会话结束时粘一次"))
         self.prompt_text.delete("1.0", "end")
@@ -663,23 +730,24 @@ class LCSAYApp:
     def _refresh_model_status(self) -> None:
         status = model_status()
         mirrors = status["mirrors"]
-        self.mirror_combo["values"] = [f"{m['label']}" for m in mirrors]
+        self.mirror_combo["values"] = [tr(m["label"]) for m in mirrors]
         if not self.mirror_var.get():
-            self.mirror_var.set(mirrors[0]["label"])
+            self.mirror_var.set(tr(mirrors[0]["label"]))
         if self.engine.asr is not None:
             backend = str(self.engine.asr_info.get("backend") or "")
-            self.model_label.configure(text=f"已加载 · {backend} · {status['size_label']}")
+            self.model_label.configure(text=tr("已加载 · {backend} · {size}",
+                                               backend=backend, size=status["size_label"]))
             try:
                 self.load_btn.configure_text("重新加载")
             except Exception:
                 pass
         elif status["present"]:
-            self.model_label.configure(text=f"已下载 · {status['size_label']}")
+            self.model_label.configure(text=tr("已下载 · {size}", size=status["size_label"]))
             self.model_hint.configure(text=status["path"])
             self.download_btn.configure(state="disabled")
             self.progress.configure(value=100)
         else:
-            self.model_label.configure(text=f"未下载 · 需要 {status['size_label']}")
+            self.model_label.configure(text=tr("未下载 · 需要 {size}", size=status["size_label"]))
             self.model_hint.configure(text="点『下载模型』，支持断点续传（下载到 "
                                            f"{models_dir()}）")
             self.download_btn.configure(state="normal")
@@ -717,14 +785,14 @@ class LCSAYApp:
                     setattr(s, key, str(raw))
             except (TypeError, ValueError):
                 continue
-        s.mode = MODE_VALUES.get(self.mode_var.get(), s.mode)
-        s.asr_backend = BACKEND_VALUES.get(self.backend_var.get(), s.asr_backend)
-        s.engine = ENGINE_VALUES.get(self.engine_var.get(), s.engine)
+        s.mode = MODE_VALUES.get(untr(self.mode_var.get()), s.mode)
+        s.asr_backend = BACKEND_VALUES.get(untr(self.backend_var.get()), s.asr_backend)
+        s.engine = ENGINE_VALUES.get(untr(self.engine_var.get()), s.engine)
         if self.source_var.get():
             s.source_lang = self.source_var.get().split()[0]
         if self.target_var.get():
             s.target_lang = self.target_var.get().split()[0]
-        s.separator = SEP_VALUES.get(self.sep_var.get(), s.separator)
+        s.separator = SEP_VALUES.get(untr(self.sep_var.get()), s.separator)
         s.log_level = self.log_level_var.get() or s.log_level
         s.system_prompt = self.prompt_text.get("1.0", "end").strip()
         idx = self.device_combo.current()
@@ -767,16 +835,16 @@ class LCSAYApp:
 
     def _on_clip_change(self) -> None:
         self.settings.clipboard_mode = CLIP_MODE_VALUES.get(
-            self.clip_mode_var.get(), self.settings.clipboard_mode)
+            untr(self.clip_mode_var.get()), self.settings.clipboard_mode)
         self.settings.clipboard_paste_when = PASTE_WHEN_VALUES.get(
-            self.paste_when_var.get(), self.settings.clipboard_paste_when)
+            untr(self.paste_when_var.get()), self.settings.clipboard_paste_when)
         self._schedule_save()
 
     def _on_overlay_change(self) -> None:
         self.settings.overlay_size = OVERLAY_SIZE_VALUES.get(
-            self.overlay_size_var.get(), self.settings.overlay_size)
+            untr(self.overlay_size_var.get()), self.settings.overlay_size)
         self.settings.overlay_theme = OVERLAY_THEME_VALUES.get(
-            self.overlay_theme_var.get(), self.settings.overlay_theme)
+            untr(self.overlay_theme_var.get()), self.settings.overlay_theme)
         try:
             self._apply_overlay_style()
         except Exception:
@@ -786,13 +854,13 @@ class LCSAYApp:
     def _on_theme_pick(self) -> None:
         label = self.theme_var.get()
         for name in ("dark", "light"):
-            if palette_for(name).label == label:
+            if tr(palette_for(name).label) == label:
                 self._apply_theme(name)
                 return
 
     def _on_engine_change(self) -> None:
         label = self.engine_var.get()
-        engine = ENGINE_VALUES.get(label)
+        engine = ENGINE_VALUES.get(untr(label))
         if engine:
             preset = ENGINE_PRESETS[engine]
             self.vars["base_url"].set(preset["base_url"])
@@ -843,10 +911,10 @@ class LCSAYApp:
     def _show_update_toast(self, info) -> None:
         self.update_info = info
         size = info.zip_asset.size if info.zip_asset else 0
-        self.toast_title.configure(text=f"LCSAY {info.tag.lstrip('v')} 可用")
-        self.toast_detail.configure(
-            text=f"当前 {self.updater.current_version} · "
-                 f"新版本 {size / 1024 / 1024:.1f} MB · 下载后自动替换并重启")
+        self.toast_title.configure(text=tr("LCSAY {ver} 可用", ver=info.tag.lstrip("v")))
+        self.toast_detail.configure(text=tr(
+            "当前 {cur} · 新版本 {size} MB · 下载后自动替换并重启",
+            cur=self.updater.current_version, size=f"{size / 1024 / 1024:.1f}"))
         self.toast_primary.configure_text("下载并安装")
         self.toast_primary.set_enabled(True)
         self.toast_later.set_enabled(True)
@@ -948,8 +1016,10 @@ class LCSAYApp:
         total = progress.total or 0
         if progress.phase == "downloading":
             self.toast_detail.configure(
-                text=f"下载中 {progress.percent:.0f}% · "
-                     f"{progress.done / 1024 / 1024:.1f} / {total / 1024 / 1024:.1f} MB")
+                text=tr("下载中 {pct}% · {done} / {total} MB",
+                        pct=f"{progress.percent:.0f}",
+                        done=f"{progress.done / 1024 / 1024:.1f}",
+                        total=f"{total / 1024 / 1024:.1f}"))
         elif progress.phase == "verifying":
             self.toast_detail.configure(text="校验安装包…")
         elif progress.phase == "staged":
@@ -1088,19 +1158,19 @@ class LCSAYApp:
 
     def _append_row(self, item: dict) -> None:
         stt = item.get("stt_ms")
-        tr = item.get("translate_ms")
+        tr_ms = item.get("translate_ms")      # 别叫 tr：那个名字是 i18n 的翻译函数
         self._row_index = getattr(self, "_row_index", 0) + 1
         tag = "even" if self._row_index % 2 == 0 else "odd"
         self.table.insert("", "end", values=(
             item.get("src") or "",
             item.get("dst") or "",
             f"{int(stt)} ms" if stt else "—",
-            f"{int(tr)} ms" if tr else "—",
+            f"{int(tr_ms)} ms" if tr_ms else "—",
         ), tags=(tag,))
         last = self.table.get_children()[-1:]
         if last:
             self.table.see(last[0])
-        self.table_hint.configure(text=f"共 {self._row_index} 条")
+        self.table_hint.configure(text=tr("共 {n} 条", n=self._row_index))
 
     def _clear_text(self) -> None:
         self.pairs = []
@@ -1115,7 +1185,7 @@ class LCSAYApp:
             return
         content = chr(10).join("\t".join(str(cell) for cell in row) for row in rows)
         if set_clipboard(content):
-            self.status_label.configure(text=f"已复制 {len(rows)} 行（TSV，可直接粘进表格）")
+            self.status_label.configure(text=tr("已复制 {n} 行（TSV，可直接粘进表格）", n=len(rows)))
 
     # ---------- 加载 / 重新加载模型 ----------
     def _start_model_load(self, auto: bool = False) -> None:
@@ -1238,7 +1308,8 @@ class LCSAYApp:
                 pass
             self.hotkey = None
         self._register_hotkey()
-        self.status_label.configure(text=f"热键已更新：{format_hotkey(self.settings.hotkey)}")
+        self.status_label.configure(
+            text=tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
 
     # ---------- 其它 ----------
     def _first_run_check(self) -> None:

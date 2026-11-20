@@ -16,6 +16,7 @@ import ctypes
 import tkinter as tk
 from tkinter import font as tkfont
 
+from .i18n import tr
 from .theme import DARK, Palette, _blend, round_rect
 
 GWL_EXSTYLE = -20
@@ -47,8 +48,9 @@ class OverlayBar:
         self.gap = int(gap)
 
         self._visible = False
+        self._transparent = True   # 截图/录屏时可以整体关掉键色
         self._caption = ("", "")
-        self._status = "监听中"
+        self._status = "监听中"      # msgid；绘制时才 tr
         self._level = 0.0
         # 右键菜单的两个动作（由 App 注入）；没注入时菜单只保留「隐藏这一条」
         self._on_open_settings = on_open_settings
@@ -98,6 +100,7 @@ class OverlayBar:
             grip.geometry(f"{self.GRIP_W}x{self.height}")
             self.grip_canvas.configure(width=self.GRIP_W, height=self.height)
             self._draw_grip()
+        self._apply_round_region()
 
     def configure_style(self, palette: Palette | None = None, size: str | None = None,
                         opacity: float | None = None, gap: int | None = None) -> None:
@@ -127,6 +130,30 @@ class OverlayBar:
         # 热区贴胶囊右端（往里缩 2 px，别贴到圆角外面）
         gx = x + self.width - self.GRIP_W - 2
         self.grip.geometry(f"{self.GRIP_W}x{self.height}+{gx}+{y}")
+
+    def _apply_round_region(self) -> None:
+        """把窗口本身裁成圆角（SetWindowRgn）。
+
+        以前只靠 `-transparentcolor` 抠角：那是「把键色像素变透明」，
+        窗口形状还是方的 —— 换背景色、录屏、或哪天键色失效，看起来就是方块。
+        这里直接裁窗口区域，屏上是真圆角，GDI 抓图也一致。
+        """
+        try:
+            user32 = ctypes.windll.user32
+            gdi32 = ctypes.windll.gdi32
+            hwnd = self._toplevel_hwnd()
+            width = int(self.width)
+            height = int(self.height)
+            radius = max(2, min(height, height // 2))     # 胶囊：半径 = 半个高度
+            # +1：RoundRect 的右/下边界是不含的
+            region = gdi32.CreateRoundRectRgn(0, 0, width + 1, height + 1, radius, radius)
+            if not region:
+                return
+            # 成功后区域归系统管，不能再 DeleteObject
+            if not user32.SetWindowRgn(hwnd, region, True):
+                gdi32.DeleteObject(region)
+        except Exception:
+            pass
 
     def _toplevel_hwnd(self) -> int:
         """Tk 的 winfo_id 是内部子窗口，样式要打在真正的顶层窗口上。
@@ -163,18 +190,31 @@ class OverlayBar:
 
         注意：关掉之后四个角露出的是 canvas 底色，所以给一个中性的 backdrop。
         """
-        try:
-            if enabled:
+        # 每个属性单独 try：`-transparentcolor ""` 在部分 Tk 上会抛 TclError，
+        # 放进同一个 try 里就会把后面的 bg / alpha 一起吞掉 —— 结果是「关掉了透明」
+        # 其实键色还开着，截出来的图整片空白。
+        def _set(attribute: str, value) -> None:
+            try:
+                self.win.attributes(attribute, value)
+            except tk.TclError:
+                pass
+
+        self._transparent = bool(enabled)
+        if enabled:
+            try:
                 self.win.configure(bg=KEY_COLOR)
                 self.canvas.configure(bg=KEY_COLOR)
-                self.win.attributes("-transparentcolor", KEY_COLOR)
-            else:
-                self.win.attributes("-transparentcolor", "")
+            except tk.TclError:
+                pass
+            _set("-transparentcolor", KEY_COLOR)
+        else:
+            _set("-transparentcolor", "")
+            try:
                 self.win.configure(bg=backdrop)
                 self.canvas.configure(bg=backdrop)
-            self.win.attributes("-alpha", self.opacity if enabled else 1.0)
-        except tk.TclError:
-            pass
+            except tk.TclError:
+                pass
+        _set("-alpha", self.opacity if enabled else 1.0)
         self._redraw()
 
     def show(self, text: str | None = None) -> None:
@@ -182,16 +222,20 @@ class OverlayBar:
             self._status = text
         if not self._visible:
             self._place()
-            try:
-                self.win.attributes("-transparentcolor", KEY_COLOR)
-            except tk.TclError:
-                pass
-            try:
-                self.win.attributes("-alpha", self.opacity)
-            except tk.TclError:
-                pass
+            # 只在这里恢复透明：截图模式已经 set_transparent(False) 时要保持关着，
+            # 否则每次 show() 都把键色又打开，抓出来的图一片空白。
+            if self._transparent:
+                try:
+                    self.win.attributes("-transparentcolor", KEY_COLOR)
+                except tk.TclError:
+                    pass
+                try:
+                    self.win.attributes("-alpha", self.opacity)
+                except tk.TclError:
+                    pass
             self.win.deiconify()
             self.win.update_idletasks()
+            self._apply_round_region()
             self.win.attributes("-topmost", True)
             self._make_clickthrough()
             self._show_grip()
@@ -275,7 +319,8 @@ class OverlayBar:
         if stable or tentative:
             self._draw_caption(text_x0, text_x1, cy, stable, tentative)
         else:
-            self.canvas.create_text(text_x0, cy, anchor="w", text=self._status or "",
+
+            self.canvas.create_text(text_x0, cy, anchor="w", text=tr(self._status or ""),
                                     fill=p.text_dim, font=self._status_font)
 
         # 电平条
@@ -369,10 +414,10 @@ class OverlayBar:
         """
         menu = tk.Menu(self.grip, tearoff=0)
         if self._on_open_settings is not None:
-            menu.add_command(label="打开设置…", command=self._on_open_settings)
+            menu.add_command(label=tr("打开设置…"), command=self._on_open_settings)
             menu.add_separator()
-        menu.add_command(label="关闭悬浮栏（不影响录音与发送）", command=self._disable)
-        menu.add_command(label="隐藏这一条（下次说话再出来）", command=self.hide)
+        menu.add_command(label=tr("关闭悬浮栏（不影响录音与发送）"), command=self._disable)
+        menu.add_command(label=tr("隐藏这一条（下次说话再出来）"), command=self.hide)
         try:
             x = event.x_root if event is not None else self.grip.winfo_rootx()
             y = event.y_root if event is not None else self.grip.winfo_rooty()

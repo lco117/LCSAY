@@ -146,12 +146,10 @@ class Settings:
 
     # ---- 外观 ----
     theme: str = "dark"              # dark | light
+    ui_lang: str = "zh"              # 界面语言：zh/en/ja/de/ko/es/ru（见 i18n）
 
     # ---- 杂项 ----
     log_level: str = "INFO"
-
-    # 运行期状态（不写进配置文件）
-    _runtime_only = ("log_level",)
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -181,6 +179,10 @@ class Settings:
             self.asr_backend = "cpu"
         if self.theme not in ("dark", "light"):
             self.theme = "dark"
+        from .i18n import LANGUAGES
+
+        if self.ui_lang not in dict(LANGUAGES):
+            self.ui_lang = "zh"
         if self.overlay_size not in ("small", "medium", "large"):
             self.overlay_size = "medium"
         if self.overlay_theme not in ("auto", "dark", "light"):

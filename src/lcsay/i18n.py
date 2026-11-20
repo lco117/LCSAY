@@ -1,0 +1,947 @@
+"""界面多语言（i18n）。
+
+约定：
+- **msgid 就是中文原文**。代码里所有界面文案都写成 `tr("中文原文")`，
+  目录里查不到就原样返回 —— 漏翻的地方退化成中文，不会出现空字符串或 key。
+- 带变量的文案用 `{}` 占位，调用处 `tr("已加载 · {backend}", backend=...)`。
+- 切换语言不需要重启：`set_language()` 之后 App 重建一次界面（`_apply_theme` 的
+  同一条路径），所有文案重新取一遍。
+- 反向表 `untr()` 给下拉框用：控件里显示的是译文，读回来要还原成 msgid。
+
+当前支持 7 种界面语言：中文 / English / 日本語 / Deutsch / 한국어 / Español / Русский。
+"""
+
+from __future__ import annotations
+
+import logging
+
+log = logging.getLogger("i18n")
+
+DEFAULT = "zh"
+
+# 界面语言清单（code, 该语言自己的写法）
+LANGUAGES: list[tuple[str, str]] = [
+    ("zh", "中文"),
+    ("en", "English"),
+    ("ja", "日本語"),
+    ("de", "Deutsch"),
+    ("ko", "한국어"),
+    ("es", "Español"),
+    ("ru", "Русский"),
+]
+
+_current = DEFAULT
+_reverse: dict[str, str] = {}
+
+CATALOG: dict[str, dict[str, str]] = {
+    "en": {
+        # 主界面
+        "说一句，VRChat 气泡与悬浮条里直接出译文": "Say a line — subtitles land in chatbox and overlay",
+        "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Press the hotkey to speak; captions appear here and at the bottom of the screen",
+        "本次会话": "This session",
+        "原文（ASR）/ 译文，右侧两列是各自的耗时": "Source (ASR) / translation; the two right columns are per-row latency",
+        "原文（STT）": "Source (STT)",
+        "译文": "Translation",
+        "翻译": "Translate",
+        "复制表格": "Copy table",
+        "清空": "Clear",
+        "打开历史": "Open history",
+        "共 {n} 条": "{n} rows",
+        # 页签
+        "控制": "Control",
+        "识别": "Speech",
+        "输出": "Output",
+        "模型与关于": "Model & about",
+        # 识别页
+        "麦克风": "Microphone",
+        "刷新": "Refresh",
+        "说话方式": "Talk mode",
+        "识别后端": "ASR backend",
+        "字幕重识别间隔 ms（0=自动）": "Caption re-decode interval ms (0=auto)",
+        "字幕窗口秒数": "Caption window (s)",
+        "静音判定 ms（连续监听）": "Silence threshold ms (VAD mode)",
+        "单段上限秒": "Max segment (s)",
+        "实时字幕（边说边出字；连续监听时也显示）": "Live captions (type-as-you-speak; also in VAD mode)",
+        "启动时自动加载模型（不用等第一次按热键）": "Load model at startup (no wait on the first hotkey)",
+        # 翻译页
+        "翻译引擎": "Translation engine",
+        "接口地址 base_url": "Base URL",
+        "模型名": "Model",
+        "源语言 → 目标语言": "Source → target",
+        "并发 / 并条句数": "Workers / sentences per bubble",
+        "前文句数": "Context sentences",
+        "短句并条上限字数": "Merge short bubbles below (chars)",
+        "单条最短停留秒": "Min dwell per bubble (s)",
+        "请求超时秒": "Request timeout (s)",
+        "自定义系统提示词（留空用内置）": "Custom system prompt (empty = built-in)",
+        "译文后面带上原文（译文 (原文)）": "Append source after translation",
+        # 输出页
+        "发送到 VRChat chatbox（OSC）": "Send to VRChat chatbox (OSC)",
+        "OSC 地址 / 端口": "OSC address / port",
+        "同时写入系统剪贴板": "Also write to clipboard",
+        "剪贴板内容": "Clipboard content",
+        "粘贴时机": "When to paste",
+        "粘贴前延迟 ms": "Paste delay (ms)",
+        "显示底部悬浮条（鼠标穿透）": "Show bottom overlay (click-through)",
+        "气泡单条硬限 144 字符。": "VRChat caps a bubble at 144 characters.",
+        "单条字符上限": "Chars per bubble",
+        "句间分隔": "Sentence separator",
+        "悬浮条尺寸": "Overlay size",
+        "悬浮条主题": "Overlay theme",
+        "透明度 / 底部间距": "Opacity / bottom gap",
+        "距底 px": "Gap px",
+        "发送时播放提示音": "Play a sound on send",
+        # 模型页
+        "ASR 模型": "ASR model",
+        "下载源": "Download source",
+        "下载模型": "Download model",
+        "加载模型": "Load model",
+        "重新加载": "Reload",
+        "热键": "Hotkey",
+        "应用热键": "Apply hotkey",
+        "外观主题": "Theme",
+        "界面语言": "Language",
+        "日志级别": "Log level",
+        "打开数据目录": "Open data folder",
+        "打开日志": "Open log",
+        "检查更新": "Check for updates",
+        "项目主页": "Project page",
+        "按热键说话，再按一次收尾": "Press the hotkey to talk, press again to finish",
+        # 取值标签
+        "深色": "Dark",
+        "浅色": "Light",
+        "跟随主界面": "Follow app",
+        "小": "Small",
+        "中": "Medium",
+        "大": "Large",
+        "一句一行（nl）": "One per line (nl)",
+        "空格隔开（space）": "Space separated (space)",
+        "不分行，直接接在后面（none）": "Continuous (none)",
+        "按住/按一下热键定界（ptt）": "Hold / toggle hotkey (ptt)",
+        "常开连续监听，VAD 自动切句（vad）": "Always listening, VAD splits (vad)",
+        "cpu（不占显存，约 4 倍实时）": "cpu (no VRAM, ~4x realtime)",
+        "vulkan（低延迟，占显存）": "vulkan (low latency, uses VRAM)",
+        "原文（ASR）": "Source (ASR)",
+        "译文 (原文)": "Translation (source)",
+        "会话结束时粘一次": "Once per session",
+        "每发一条就粘": "Paste every bubble",
+        "中文": "Chinese",
+        "英语": "English",
+        "日语": "Japanese",
+        "韩语": "Korean",
+        "西班牙语": "Spanish",
+        "法语": "French",
+        "德语": "German",
+        "俄语": "Russian",
+    },
+    "ja": {
+        "说一句，VRChat 气泡与悬浮条里直接出译文": "話すだけで、チャットボックスとオーバーレイに訳文が出ます",
+        "按热键开始说话；字幕会在这里和屏幕底部同时出现": "ホットキーで話し始めます。字幕はここ左上と画面下部に同時に出ます",
+        "本次会话": "今回のセッション",
+        "原文（ASR）/ 译文，右侧两列是各自的耗时": "原文（ASR）/ 訳文。右の2列はそれぞれの所要時間",
+        "原文（STT）": "原文（STT）",
+        "译文": "訳文",
+        "翻译": "翻訳",
+        "复制表格": "表をコピー",
+        "清空": "クリア",
+        "打开历史": "履歴を開く",
+        "共 {n} 条": "{n} 件",
+        "控制": "操作",
+        "识别": "音声認識",
+        "输出": "出力",
+        "模型与关于": "モデル・情報",
+        "麦克风": "マイク",
+        "刷新": "更新",
+        "说话方式": "話し方",
+        "识别后端": "認識バックエンド",
+        "字幕重识别间隔 ms（0=自动）": "字幕の再認識間隔 ms（0=自動）",
+        "字幕窗口秒数": "字幕ウィンドウ秒数",
+        "静音判定 ms（连续监听）": "無音判定 ms（連続監視）",
+        "单段上限秒": "1区間の上限秒",
+        "实时字幕（边说边出字；连续监听时也显示）": "リアルタイム字幕（話しながら表示・連続監視でも表示）",
+        "启动时自动加载模型（不用等第一次按热键）": "起動時にモデルを読み込む（初回のホットキーを待たない）",
+        "翻译引擎": "翻訳エンジン",
+        "接口地址 base_url": "エンドポイント base_url",
+        "模型名": "モデル名",
+        "源语言 → 目标语言": "原文言語 → 訳文言語",
+        "并发 / 并条句数": "並列数 / 1通りの文数",
+        "前文句数": "文脈の文数",
+        "短句并条上限字数": "短文をまとめる上限文字数",
+        "单条最短停留秒": "1件の最短表示秒",
+        "请求超时秒": "リクエストのタイムアウト秒",
+        "自定义系统提示词（留空用内置）": "カスタム system プロンプト（空欄で内蔵）",
+        "译文后面带上原文（译文 (原文)）": "訳文の後ろに原文を付ける",
+        "发送到 VRChat chatbox（OSC）": "VRChat チャットボックスへ送信（OSC）",
+        "OSC 地址 / 端口": "OSC アドレス / ポート",
+        "同时写入系统剪贴板": "クリップボードにも書き込む",
+        "剪贴板内容": "クリップボードの中身",
+        "粘贴时机": "貼り付けのタイミング",
+        "粘贴前延迟 ms": "貼り付け前の待ち ms",
+        "显示底部悬浮条（鼠标穿透）": "下部オーバーレイを表示（マウス透過）",
+        "气泡单条硬限 144 字符。": "チャットボックスは1件144文字まで。",
+        "单条字符上限": "1件の文字数上限",
+        "句间分隔": "文の区切り",
+        "悬浮条尺寸": "オーバーレイのサイズ",
+        "悬浮条主题": "オーバーレイのテーマ",
+        "透明度 / 底部间距": "不透明度 / 下端の余白",
+        "距底 px": "下端 px",
+        "发送时播放提示音": "送信時に音を鳴らす",
+        "ASR 模型": "ASR モデル",
+        "下载源": "ダウンロード元",
+        "下载模型": "モデルをダウンロード",
+        "加载模型": "モデルを読み込む",
+        "重新加载": "再読み込み",
+        "热键": "ホットキー",
+        "应用热键": "ホットキーを適用",
+        "外观主题": "外観テーマ",
+        "界面语言": "表示言語",
+        "日志级别": "ログレベル",
+        "打开数据目录": "データフォルダを開く",
+        "打开日志": "ログを開く",
+        "检查更新": "更新を確認",
+        "项目主页": "プロジェクトページ",
+        "按热键说话，再按一次收尾": "ホットキーで話し、もう一度押すと終了",
+        "深色": "ダーク",
+        "浅色": "ライト",
+        "跟随主界面": "アプリに合わせる",
+        "小": "小",
+        "中": "中",
+        "大": "大",
+        "一句一行（nl）": "1文1行（nl）",
+        "空格隔开（space）": "スペース区切り（space）",
+        "不分行，直接接在后面（none）": "改行なしで連結（none）",
+        "按住/按一下热键定界（ptt）": "ホットキーで区切る（ptt）",
+        "常开连续监听，VAD 自动切句（vad）": "常時監視・VAD で自動区切り（vad）",
+        "cpu（不占显存，约 4 倍实时）": "cpu（VRAM 未使用・約4倍速）",
+        "vulkan（低延迟，占显存）": "vulkan（低遅延・VRAM 使用）",
+        "原文（ASR）": "原文（ASR）",
+        "译文 (原文)": "訳文（原文）",
+        "会话结束时粘一次": "セッション終了時に1回",
+        "每发一条就粘": "1件ごとに貼り付け",
+        "中文": "中国語",
+        "英语": "英語",
+        "日语": "日本語",
+        "韩语": "韓国語",
+        "西班牙语": "スペイン語",
+        "法语": "フランス語",
+        "德语": "ドイツ語",
+        "俄语": "ロシア語",
+    },
+    "de": {
+        "说一句，VRChat 气泡与悬浮条里直接出译文": "Sprich einen Satz — Untertitel erscheinen in Chatbox und Overlay",
+        "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Hotkey drücken und sprechen; Untertitel erscheinen hier und unten am Bildschirm",
+        "本次会话": "Diese Sitzung",
+        "原文（ASR）/ 译文，右侧两列是各自的耗时": "Original (ASR) / Übersetzung; die zwei rechten Spalten sind die Latenzen",
+        "原文（STT）": "Original (STT)",
+        "译文": "Übersetzung",
+        "翻译": "Übersetzen",
+        "复制表格": "Tabelle kopieren",
+        "清空": "Leeren",
+        "打开历史": "Verlauf öffnen",
+        "共 {n} 条": "{n} Zeilen",
+        "控制": "Steuerung",
+        "识别": "Sprache",
+        "输出": "Ausgabe",
+        "模型与关于": "Modell & Info",
+        "麦克风": "Mikrofon",
+        "刷新": "Aktualisieren",
+        "说话方式": "Sprechmodus",
+        "识别后端": "ASR-Backend",
+        "字幕重识别间隔 ms（0=自动）": "Untertitel-Intervall ms (0=auto)",
+        "字幕窗口秒数": "Untertitel-Fenster (s)",
+        "静音判定 ms（连续监听）": "Stille-Schwelle ms (VAD-Modus)",
+        "单段上限秒": "Max. Segment (s)",
+        "实时字幕（边说边出字；连续监听时也显示）": "Live-Untertitel (beim Sprechen; auch im VAD-Modus)",
+        "启动时自动加载模型（不用等第一次按热键）": "Modell beim Start laden (kein Warten beim ersten Hotkey)",
+        "翻译引擎": "Übersetzungs-Engine",
+        "接口地址 base_url": "Basis-URL",
+        "模型名": "Modell",
+        "源语言 → 目标语言": "Quelle → Ziel",
+        "并发 / 并条句数": "Worker / Sätze pro Bubble",
+        "前文句数": "Kontextsätze",
+        "短句并条上限字数": "Kurze Bubbles zusammenfassen ab (Zeichen)",
+        "单条最短停留秒": "Min. Anzeige pro Bubble (s)",
+        "请求超时秒": "Zeitlimit (s)",
+        "自定义系统提示词（留空用内置）": "Eigener System-Prompt (leer = eingebaut)",
+        "译文后面带上原文（译文 (原文)）": "Original hinter der Übersetzung anhängen",
+        "发送到 VRChat chatbox（OSC）": "An VRChat-Chatbox senden (OSC)",
+        "OSC 地址 / 端口": "OSC-Adresse / Port",
+        "同时写入系统剪贴板": "Auch in die Zwischenablage schreiben",
+        "剪贴板内容": "Inhalt der Zwischenablage",
+        "粘贴时机": "Zeitpunkt des Einfügens",
+        "粘贴前延迟 ms": "Verzögerung vor dem Einfügen (ms)",
+        "显示底部悬浮条（鼠标穿透）": "Overlay unten anzeigen (klickdurchlässig)",
+        "气泡单条硬限 144 字符。": "Die Chatbox erlaubt 144 Zeichen pro Bubble.",
+        "单条字符上限": "Zeichen pro Bubble",
+        "句间分隔": "Satz-Trenner",
+        "悬浮条尺寸": "Overlay-Größe",
+        "悬浮条主题": "Overlay-Design",
+        "透明度 / 底部间距": "Deckkraft / Abstand unten",
+        "距底 px": "Abstand px",
+        "发送时播放提示音": "Ton beim Senden abspielen",
+        "ASR 模型": "ASR-Modell",
+        "下载源": "Download-Quelle",
+        "下载模型": "Modell herunterladen",
+        "加载模型": "Modell laden",
+        "重新加载": "Neu laden",
+        "热键": "Hotkey",
+        "应用热键": "Hotkey übernehmen",
+        "外观主题": "Design",
+        "界面语言": "Sprache",
+        "日志级别": "Log-Level",
+        "打开数据目录": "Datenordner öffnen",
+        "打开日志": "Log öffnen",
+        "检查更新": "Nach Updates suchen",
+        "项目主页": "Projektseite",
+        "按热键说话，再按一次收尾": "Hotkey drücken zum Sprechen, erneut drücken zum Beenden",
+        "深色": "Dunkel",
+        "浅色": "Hell",
+        "跟随主界面": "Wie die App",
+        "小": "Klein",
+        "中": "Mittel",
+        "大": "Groß",
+        "一句一行（nl）": "Eine pro Zeile (nl)",
+        "空格隔开（space）": "Mit Leerzeichen (space)",
+        "不分行，直接接在后面（none）": "Fortlaufend (none)",
+        "按住/按一下热键定界（ptt）": "Hotkey halten/umschalten (ptt)",
+        "常开连续监听，VAD 自动切句（vad）": "Dauerhören, VAD trennt (vad)",
+        "cpu（不占显存，约 4 倍实时）": "cpu (kein VRAM, ca. 4x Echtzeit)",
+        "vulkan（低延迟，占显存）": "vulkan (geringe Latenz, nutzt VRAM)",
+        "原文（ASR）": "Original (ASR)",
+        "译文 (原文)": "Übersetzung (Original)",
+        "会话结束时粘一次": "Einmal pro Sitzung",
+        "每发一条就粘": "Bei jeder Bubble",
+        "中文": "Chinesisch",
+        "英语": "Englisch",
+        "日语": "Japanisch",
+        "韩语": "Koreanisch",
+        "西班牙语": "Spanisch",
+        "法语": "Französisch",
+        "德语": "Deutsch",
+        "俄语": "Russisch"
+    },
+    "ko": {
+        "说一句，VRChat 气泡与悬浮条里直接出译文": "말하면 채팅박스와 오버레이에 번역이 바로 나옵니다",
+        "按热键开始说话；字幕会在这里和屏幕底部同时出现": "핫키를 눌러 말하세요. 자막은 여기와 화면 아래에 동시에 표시됩니다",
+        "本次会话": "이번 세션",
+        "原文（ASR）/ 译文，右侧两列是各自的耗时": "원문(ASR) / 번역. 오른쪽 두 열은 각 단계 소요 시간",
+        "原文（STT）": "원문(STT)",
+        "译文": "번역",
+        "翻译": "번역",
+        "复制表格": "표 복사",
+        "清空": "비우기",
+        "打开历史": "기록 열기",
+        "共 {n} 条": "{n}건",
+        "控制": "제어",
+        "识别": "음성 인식",
+        "输出": "출력",
+        "模型与关于": "모델 · 정보",
+        "麦克风": "마이크",
+        "刷新": "새로 고침",
+        "说话方式": "말하기 방식",
+        "识别后端": "인식 백엔드",
+        "字幕重识别间隔 ms（0=自动）": "자막 재인식 간격 ms (0=자동)",
+        "字幕窗口秒数": "자막 창 초",
+        "静音判定 ms（连续监听）": "무음 판정 ms (연속 청취)",
+        "单段上限秒": "구간 최대 초",
+        "实时字幕（边说边出字；连续监听时也显示）": "실시간 자막 (말하는 동시에 표시 · 연속 청취에서도 표시)",
+        "启动时自动加载模型（不用等第一次按热键）": "시작 시 모델 로드 (첫 핫키를 기다리지 않음)",
+        "翻译引擎": "번역 엔진",
+        "接口地址 base_url": "엔드포인트 base_url",
+        "模型名": "모델 이름",
+        "源语言 → 目标语言": "원문 언어 → 번역 언어",
+        "并发 / 并条句数": "동시 처리 / 한 줄 문장 수",
+        "前文句数": "문맥 문장 수",
+        "短句并条上限字数": "짧은 문장 합치기 기준 글자 수",
+        "单条最短停留秒": "한 줄 최소 표시 초",
+        "请求超时秒": "요청 타임아웃 초",
+        "自定义系统提示词（留空用内置）": "사용자 시스템 프롬프트 (비우면 내장)",
+        "译文后面带上原文（译文 (原文)）": "번역 뒤에 원문 붙이기",
+        "发送到 VRChat chatbox（OSC）": "VRChat 채팅박스로 전송 (OSC)",
+        "OSC 地址 / 端口": "OSC 주소 / 포트",
+        "同时写入系统剪贴板": "클립보드에도 쓰기",
+        "剪贴板内容": "클립보드 내용",
+        "粘贴时机": "붙여넣기 시점",
+        "粘贴前延迟 ms": "붙여넣기 전 지연 ms",
+        "显示底部悬浮条（鼠标穿透）": "하단 오버레이 표시 (마우스 통과)",
+        "气泡单条硬限 144 字符。": "채팅박스는 한 줄에 144자까지입니다.",
+        "单条字符上限": "한 줄 글자 수 제한",
+        "句间分隔": "문장 구분",
+        "悬浮条尺寸": "오버레이 크기",
+        "悬浮条主题": "오버레이 테마",
+        "透明度 / 底部间距": "투명도 / 하단 여백",
+        "距底 px": "하단 px",
+        "发送时播放提示音": "전송 시 소리 재생",
+        "ASR 模型": "ASR 모델",
+        "下载源": "다운로드 소스",
+        "下载模型": "모델 다운로드",
+        "加载模型": "모델 불러오기",
+        "重新加载": "다시 불러오기",
+        "热键": "핫키",
+        "应用热键": "핫키 적용",
+        "外观主题": "테마",
+        "界面语言": "언어",
+        "日志级别": "로그 레벨",
+        "打开数据目录": "데이터 폴더 열기",
+        "打开日志": "로그 열기",
+        "检查更新": "업데이트 확인",
+        "项目主页": "프로젝트 페이지",
+        "按热键说话，再按一次收尾": "핫키로 말하고 다시 눌러 마무리",
+        "深色": "어둡게",
+        "浅色": "밝게",
+        "跟随主界面": "앱 설정 따르기",
+        "小": "작게",
+        "中": "보통",
+        "大": "크게",
+        "一句一行（nl）": "한 줄에 한 문장 (nl)",
+        "空格隔开（space）": "공백으로 구분 (space)",
+        "不分行，直接接在后面（none）": "줄바꿈 없이 이어 붙이기 (none)",
+        "按住/按一下热键定界（ptt）": "핫키로 구간 지정 (ptt)",
+        "常开连续监听，VAD 自动切句（vad）": "항상 청취, VAD 자동 분할 (vad)",
+        "cpu（不占显存，约 4 倍实时）": "cpu (VRAM 미사용, 약 4배속)",
+        "vulkan（低延迟，占显存）": "vulkan (저지연, VRAM 사용)",
+        "原文（ASR）": "원문(ASR)",
+        "译文 (原文)": "번역 (원문)",
+        "会话结束时粘一次": "세션 종료 시 한 번",
+        "每发一条就粘": "한 줄마다 붙여넣기",
+        "中文": "중국어",
+        "英语": "영어",
+        "日语": "일본어",
+        "韩语": "한국어",
+        "西班牙语": "스페인어",
+        "法语": "프랑스어",
+        "德语": "독일어",
+        "俄语": "러시아어"
+    },
+    "es": {
+        "说一句，VRChat 气泡与悬浮条里直接出译文": "Di una frase — la traducción aparece en el chatbox y en el overlay",
+        "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Pulsa la tecla rápida para hablar; los subtítulos salen aquí y abajo",
+        "本次会话": "Esta sesión",
+        "原文（ASR）/ 译文，右侧两列是各自的耗时": "Original (ASR) / traducción; las dos columnas de la derecha son las latencias",
+        "原文（STT）": "Original (STT)",
+        "译文": "Traducción",
+        "翻译": "Traducir",
+        "复制表格": "Copiar tabla",
+        "清空": "Vaciar",
+        "打开历史": "Abrir historial",
+        "共 {n} 条": "{n} filas",
+        "控制": "Control",
+        "识别": "Voz",
+        "输出": "Salida",
+        "模型与关于": "Modelo e info",
+        "麦克风": "Micrófono",
+        "刷新": "Actualizar",
+        "说话方式": "Modo de habla",
+        "识别后端": "Backend ASR",
+        "字幕重识别间隔 ms（0=自动）": "Intervalo de subtítulos ms (0=auto)",
+        "字幕窗口秒数": "Ventana de subtítulos (s)",
+        "静音判定 ms（连续监听）": "Umbral de silencio ms (modo VAD)",
+        "单段上限秒": "Segmento máx. (s)",
+        "实时字幕（边说边出字；连续监听时也显示）": "Subtítulos en vivo (mientras hablas; también en modo VAD)",
+        "启动时自动加载模型（不用等第一次按热键）": "Cargar el modelo al iniciar (sin esperar la primera tecla)",
+        "翻译引擎": "Motor de traducción",
+        "接口地址 base_url": "URL base",
+        "模型名": "Modelo",
+        "源语言 → 目标语言": "Origen → destino",
+        "并发 / 并条句数": "Hilos / frases por burbuja",
+        "前文句数": "Frases de contexto",
+        "短句并条上限字数": "Unir burbujas cortas por debajo de (caracteres)",
+        "单条最短停留秒": "Permanencia mínima (s)",
+        "请求超时秒": "Tiempo límite (s)",
+        "自定义系统提示词（留空用内置）": "Prompt de sistema propio (vacío = integrado)",
+        "译文后面带上原文（译文 (原文)）": "Añadir el original tras la traducción",
+        "发送到 VRChat chatbox（OSC）": "Enviar al chatbox de VRChat (OSC)",
+        "OSC 地址 / 端口": "Dirección / puerto OSC",
+        "同时写入系统剪贴板": "Escribir también en el portapapeles",
+        "剪贴板内容": "Contenido del portapapeles",
+        "粘贴时机": "Cuándo pegar",
+        "粘贴前延迟 ms": "Retardo antes de pegar (ms)",
+        "显示底部悬浮条（鼠标穿透）": "Mostrar overlay inferior (clics pasan)",
+        "气泡单条硬限 144 字符。": "El chatbox admite 144 caracteres por burbuja.",
+        "单条字符上限": "Caracteres por burbuja",
+        "句间分隔": "Separador de frases",
+        "悬浮条尺寸": "Tamaño del overlay",
+        "悬浮条主题": "Tema del overlay",
+        "透明度 / 底部间距": "Opacidad / margen inferior",
+        "距底 px": "Margen px",
+        "发送时播放提示音": "Reproducir sonido al enviar",
+        "ASR 模型": "Modelo ASR",
+        "下载源": "Origen de descarga",
+        "下载模型": "Descargar modelo",
+        "加载模型": "Cargar modelo",
+        "重新加载": "Recargar",
+        "热键": "Tecla rápida",
+        "应用热键": "Aplicar tecla",
+        "外观主题": "Tema",
+        "界面语言": "Idioma",
+        "日志级别": "Nivel de log",
+        "打开数据目录": "Abrir carpeta de datos",
+        "打开日志": "Abrir registro",
+        "检查更新": "Buscar actualizaciones",
+        "项目主页": "Página del proyecto",
+        "按热键说话，再按一次收尾": "Pulsa la tecla para hablar y otra vez para terminar",
+        "深色": "Oscuro",
+        "浅色": "Claro",
+        "跟随主界面": "Igual que la app",
+        "小": "Pequeño",
+        "中": "Mediano",
+        "大": "Grande",
+        "一句一行（nl）": "Una por línea (nl)",
+        "空格隔开（space）": "Separadas por espacio (space)",
+        "不分行，直接接在后面（none）": "Continuo (none)",
+        "按住/按一下热键定界（ptt）": "Mantener/alternar tecla (ptt)",
+        "常开连续监听，VAD 自动切句（vad）": "Escucha continua, VAD separa (vad)",
+        "cpu（不占显存，约 4 倍实时）": "cpu (sin VRAM, ~4x tiempo real)",
+        "vulkan（低延迟，占显存）": "vulkan (baja latencia, usa VRAM)",
+        "原文（ASR）": "Original (ASR)",
+        "译文 (原文)": "Traducción (original)",
+        "会话结束时粘一次": "Una vez por sesión",
+        "每发一条就粘": "En cada burbuja",
+        "中文": "Chino",
+        "英语": "Inglés",
+        "日语": "Japonés",
+        "韩语": "Coreano",
+        "西班牙语": "Español",
+        "法语": "Francés",
+        "德语": "Alemán",
+        "俄语": "Ruso"
+    },
+    "ru": {
+        "说一句，VRChat 气泡与悬浮条里直接出译文": "Скажи фразу — перевод сразу в чатбоксе и оверлее",
+        "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Нажмите горячую клавишу и говорите; субтитры появятся здесь и внизу экрана",
+        "本次会话": "Этот сеанс",
+        "原文（ASR）/ 译文，右侧两列是各自的耗时": "Оригинал (ASR) / перевод; два правых столбца — задержки",
+        "原文（STT）": "Оригинал (STT)",
+        "译文": "Перевод",
+        "翻译": "Перевод",
+        "复制表格": "Копировать таблицу",
+        "清空": "Очистить",
+        "打开历史": "Открыть историю",
+        "共 {n} 条": "{n} строк",
+        "控制": "Управление",
+        "识别": "Речь",
+        "输出": "Вывод",
+        "模型与关于": "Модель и инфо",
+        "麦克风": "Микрофон",
+        "刷新": "Обновить",
+        "说话方式": "Режим речи",
+        "识别后端": "Бэкенд ASR",
+        "字幕重识别间隔 ms（0=自动）": "Интервал субтитров мс (0=авто)",
+        "字幕窗口秒数": "Окно субтитров (с)",
+        "静音判定 ms（连续监听）": "Порог тишины мс (режим VAD)",
+        "单段上限秒": "Макс. сегмент (с)",
+        "实时字幕（边说边出字；连续监听时也显示）": "Живые субтитры (печатаются во время речи; и в режиме VAD)",
+        "启动时自动加载模型（不用等第一次按热键）": "Загружать модель при старте (без ожидания первой клавиши)",
+        "翻译引擎": "Движок перевода",
+        "接口地址 base_url": "Базовый URL",
+        "模型名": "Модель",
+        "源语言 → 目标语言": "Исходный → целевой",
+        "并发 / 并条句数": "Потоки / фраз в сообщении",
+        "前文句数": "Фраз контекста",
+        "短句并条上限字数": "Объединять короткие до (символов)",
+        "单条最短停留秒": "Мин. показ сообщения (с)",
+        "请求超时秒": "Таймаут запроса (с)",
+        "自定义系统提示词（留空用内置）": "Свой system-промпт (пусто = встроенный)",
+        "译文后面带上原文（译文 (原文)）": "Добавлять оригинал после перевода",
+        "发送到 VRChat chatbox（OSC）": "Отправлять в чатбокс VRChat (OSC)",
+        "OSC 地址 / 端口": "Адрес / порт OSC",
+        "同时写入系统剪贴板": "Также писать в буфер обмена",
+        "剪贴板内容": "Содержимое буфера",
+        "粘贴时机": "Когда вставлять",
+        "粘贴前延迟 ms": "Задержка перед вставкой мс",
+        "显示底部悬浮条（鼠标穿透）": "Показывать нижний оверлей (клики проходят)",
+        "气泡单条硬限 144 字符。": "Чатбокс вмещает 144 символа на сообщение.",
+        "单条字符上限": "Символов на сообщение",
+        "句间分隔": "Разделитель фраз",
+        "悬浮条尺寸": "Размер оверлея",
+        "悬浮条主题": "Тема оверлея",
+        "透明度 / 底部间距": "Прозрачность / отступ снизу",
+        "距底 px": "Отступ px",
+        "发送时播放提示音": "Звук при отправке",
+        "ASR 模型": "Модель ASR",
+        "下载源": "Источник загрузки",
+        "下载模型": "Скачать модель",
+        "加载模型": "Загрузить модель",
+        "重新加载": "Перезагрузить",
+        "热键": "Горячая клавиша",
+        "应用热键": "Применить клавишу",
+        "外观主题": "Тема",
+        "界面语言": "Язык",
+        "日志级别": "Уровень логов",
+        "打开数据目录": "Открыть папку данных",
+        "打开日志": "Открыть лог",
+        "检查更新": "Проверить обновления",
+        "项目主页": "Страница проекта",
+        "按热键说话，再按一次收尾": "Нажмите клавишу, чтобы говорить, ещё раз — чтобы закончить",
+        "深色": "Тёмная",
+        "浅色": "Светлая",
+        "跟随主界面": "Как в приложении",
+        "小": "Малый",
+        "中": "Средний",
+        "大": "Большой",
+        "一句一行（nl）": "По одному в строке (nl)",
+        "空格隔开（space）": "Через пробел (space)",
+        "不分行，直接接在后面（none）": "Без переносов (none)",
+        "按住/按一下热键定界（ptt）": "Удержание/переключение (ptt)",
+        "常开连续监听，VAD 自动切句（vad）": "Постоянное прослушивание, VAD режет (vad)",
+        "cpu（不占显存，约 4 倍实时）": "cpu (без VRAM, ~4x реального времени)",
+        "vulkan（低延迟，占显存）": "vulkan (низкая задержка, использует VRAM)",
+        "原文（ASR）": "Оригинал (ASR)",
+        "译文 (原文)": "Перевод (оригинал)",
+        "会话结束时粘一次": "Один раз за сеанс",
+        "每发一条就粘": "На каждое сообщение",
+        "中文": "Китайский",
+        "英语": "Английский",
+        "日语": "Японский",
+        "韩语": "Корейский",
+        "西班牙语": "Испанский",
+        "法语": "Французский",
+        "德语": "Немецкий",
+        "俄语": "Русский"
+    },
+}
+
+
+def available_languages() -> list[tuple[str, str]]:
+    """界面语言清单：[(code, 该语言自己的写法), ...]。"""
+    return list(LANGUAGES)
+
+
+def normalize(code: str | None) -> str:
+    code = (code or "").strip().lower()
+    return code if code in dict(LANGUAGES) else DEFAULT
+
+
+def set_language(code: str | None) -> str:
+    """切界面语言；返回实际生效的 code（非法值退回中文）。"""
+    global _current, _reverse
+    _current = normalize(code)
+    _reverse = {v: k for k, v in (CATALOG.get(_current) or {}).items()}
+    log.info("界面语言：%s", _current)
+    return _current
+
+
+def current_language() -> str:
+    return _current
+
+
+def language_label(code: str | None) -> str:
+    """界面上显示的语言名（用它自己的写法，不翻译）。"""
+    return dict(LANGUAGES).get(normalize(code), LANGUAGES[0][1])
+
+
+def tr(text: str, **kw) -> str:
+    """取当前语言的译文；没有译文就返回原文（中文）。支持 {name} 占位。"""
+    if not text:
+        return text or ""
+    table = CATALOG.get(_current) or {}
+    out = table.get(text, text)
+    if kw:
+        try:
+            out = out.format(**kw)
+        except (KeyError, IndexError, ValueError):
+            pass
+    return out
+
+
+def untr(text: str) -> str:
+    """反向查表：控件里存的是译文，读回来要还给 msgid（中文）。"""
+    if not text:
+        return text or ""
+    return _reverse.get(text, text)
+
+
+set_language(DEFAULT)
+
+
+# 动态文案与状态词：并入 CATALOG（漏了不影响启动，只是那条退化成中文）
+EXTRA: dict[str, dict[str, str]] = {
+    "开始说话": {"en": "Start talking", "ja": "話し始める", "de": "Sprechen",
+                 "ko": "말하기 시작", "es": "Empezar a hablar", "ru": "Говорить"},
+    "结束": {"en": "Finish", "ja": "終了", "de": "Beenden",
+             "ko": "종료", "es": "Terminar", "ru": "Завершить"},
+    "开始监听": {"en": "Start listening", "ja": "監視を開始", "de": "Zuhören",
+                 "ko": "청취 시작", "es": "Empezar a escuchar", "ru": "Слушать"},
+    "停止监听": {"en": "Stop listening", "ja": "監視を停止", "de": "Zuhören beenden",
+                 "ko": "청취 중지", "es": "Dejar de escuchar", "ru": "Остановить"},
+    "就绪": {"en": "Ready", "ja": "待機中", "de": "Bereit",
+             "ko": "대기", "es": "Listo", "ru": "Готово"},
+    "录音中": {"en": "Recording", "ja": "録音中", "de": "Aufnahme",
+               "ko": "녹음 중", "es": "Grabando", "ru": "Запись"},
+    "录音中 {s}s": {"en": "Recording {s}s", "ja": "録音中 {s}s", "de": "Aufnahme {s}s",
+                    "ko": "녹음 중 {s}s", "es": "Grabando {s}s", "ru": "Запись {s}s"},
+    "监听中 {s}s": {"en": "Listening {s}s", "ja": "監視中 {s}s", "de": "Zuhören {s}s",
+                    "ko": "청취 중 {s}s", "es": "Escuchando {s}s", "ru": "Слушаю {s}s"},
+    "监听中": {"en": "Listening", "ja": "監視中", "de": "Zuhören",
+               "ko": "청취 중", "es": "Escuchando", "ru": "Слушаю"},
+    "翻译中": {"en": "Translating", "ja": "翻訳中", "de": "Übersetze",
+               "ko": "번역 중", "es": "Traduciendo", "ru": "Перевод"},
+    "出错了": {"en": "Something went wrong", "ja": "エラーが発生しました",
+               "de": "Ein Fehler ist aufgetreten", "ko": "오류가 발생했습니다",
+               "es": "Se produjo un error", "ru": "Произошла ошибка"},
+    "打开失败": {"en": "Could not open", "ja": "開けませんでした", "de": "Öffnen fehlgeschlagen",
+                 "ko": "열지 못했습니다", "es": "No se pudo abrir", "ru": "Не удалось открыть"},
+    "更新失败": {"en": "Update failed", "ja": "更新に失敗しました", "de": "Update fehlgeschlagen",
+                 "ko": "업데이트 실패", "es": "Error de actualización", "ru": "Обновление не удалось"},
+    "已经是最新版本": {"en": "Already up to date", "ja": "最新です", "de": "Bereits aktuell",
+                       "ko": "최신 버전입니다", "es": "Ya está actualizado", "ru": "Уже последняя версия"},
+    "检查更新失败": {"en": "Update check failed", "ja": "更新の確認に失敗しました",
+                     "de": "Update-Prüfung fehlgeschlagen", "ko": "업데이트 확인 실패",
+                     "es": "Error al buscar actualizaciones", "ru": "Проверка обновлений не удалась"},
+    "下载中…": {"en": "Downloading…", "ja": "ダウンロード中…", "de": "Wird geladen…",
+                "ko": "다운로드 중…", "es": "Descargando…", "ru": "Загрузка…"},
+    "下载并安装": {"en": "Download & install", "ja": "ダウンロードしてインストール",
+                   "de": "Laden & installieren", "ko": "다운로드 후 설치",
+                   "es": "Descargar e instalar", "ru": "Скачать и установить"},
+    "稍后": {"en": "Later", "ja": "あとで", "de": "Später", "ko": "나중에",
+             "es": "Más tarde", "ru": "Позже"},
+    "跳过此版本": {"en": "Skip this version", "ja": "この版をスキップ", "de": "Version überspringen",
+                   "ko": "이 버전 건너뛰기", "es": "Omitir esta versión", "ru": "Пропустить версию"},
+    "主题：{label}": {"en": "Theme: {label}", "ja": "テーマ：{label}", "de": "Design: {label}",
+                      "ko": "테마: {label}", "es": "Tema: {label}", "ru": "Тема: {label}"},
+    "   热键 {hk}": {"en": "   Hotkey {hk}", "ja": "   ホットキー {hk}", "de": "   Hotkey {hk}",
+                    "ko": "   핫키 {hk}", "es": "   Tecla {hk}", "ru": "   Клавиша {hk}"},
+    "Index-Translate（B 站公开端点，免密钥）": {
+        "en": "Index-Translate (public Bilibili endpoint, no key)",
+        "ja": "Index-Translate（B站の公開エンドポイント・キー不要）",
+        "de": "Index-Translate (öffentlicher Bilibili-Endpunkt, ohne Schlüssel)",
+        "ko": "Index-Translate (Bilibili 공개 엔드포인트, 키 불필요)",
+        "es": "Index-Translate (extremo público de Bilibili, sin clave)",
+        "ru": "Index-Translate (публичный эндпоинт Bilibili, без ключа)"},
+    "OpenAI 兼容端点（本机网关 / DeepSeek / Ollama）": {
+        "en": "OpenAI-compatible endpoint (local gateway / DeepSeek / Ollama)",
+        "ja": "OpenAI 互換エンドポイント（ローカル / DeepSeek / Ollama）",
+        "de": "OpenAI-kompatibler Endpunkt (lokales Gateway / DeepSeek / Ollama)",
+        "ko": "OpenAI 호환 엔드포인트 (로컬 게이트웨이 / DeepSeek / Ollama)",
+        "es": "Extremo compatible con OpenAI (gateway local / DeepSeek / Ollama)",
+        "ru": "Эндпоинт, совместимый с OpenAI (локальный шлюз / DeepSeek / Ollama)"},
+}
+
+for _msgid, _per_lang in EXTRA.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+
+# ---------------------------------------------------------------- 控件树翻译
+def _translate_widget(widget) -> int:
+    """翻一个控件；返回改了几处。
+
+    覆盖四类：自绘控件的 _text（RoundButton / StatusPill）、ttk 的 text、
+    下拉框的 values、Treeview 的表头。翻不动的静默跳过。
+    """
+    changed = 0
+
+    if hasattr(widget, "_labels") and hasattr(widget, "_layout"):
+        labels = list(widget._labels)
+        translated = [tr(x) for x in labels]
+        if translated != labels:
+            widget._labels = translated
+            try:
+                widget._layout()
+                widget._draw()
+            except Exception:
+                pass
+            changed += 1
+        return changed
+
+    if hasattr(widget, "_text") and hasattr(widget, "_draw"):
+        old = widget._text
+        if isinstance(old, str) and old:
+            new = tr(old)
+            if new != old:
+                widget._text = new
+                try:
+                    widget._draw()
+                except Exception:
+                    pass
+                changed += 1
+        return changed
+
+    try:
+        text = widget.cget("text")
+    except Exception:
+        text = None
+    if isinstance(text, str) and text:
+        new = tr(text)
+        if new != text:
+            try:
+                widget.configure(text=new)
+                changed += 1
+            except Exception:
+                pass
+
+    try:
+        values = widget.cget("values")
+    except Exception:
+        values = None
+    if values:
+        values = list(values)
+        translated = [tr(v) for v in values]
+        if translated != values:
+            try:
+                widget.configure(values=translated)
+                changed += 1
+            except Exception:
+                pass
+
+    if hasattr(widget, "heading") and hasattr(widget, "cget"):
+        try:
+            columns = widget.cget("columns") or ()
+        except Exception:
+            columns = ()
+        for column in columns:
+            try:
+                head = widget.heading(column) or {}
+                old = head.get("text")
+                if isinstance(old, str) and old:
+                    new = tr(old)
+                    if new != old:
+                        widget.heading(column, text=new)
+                        changed += 1
+            except Exception:
+                pass
+    return changed
+
+
+def apply_to_tree(root) -> int:
+    """把已建好的控件树按当前语言就地翻一遍，返回改动处数。
+
+    App 每次重建界面（`_build_layout`）后调一次，所以切语言不需要重启。
+    动态文案（状态、按钮显隐）在各自的 set 点用 tr() 单独处理。
+    """
+    total = 0
+    stack = [root]
+    while stack:
+        node = stack.pop()
+        try:
+            stack.extend(node.winfo_children())
+        except Exception:
+            pass
+        try:
+            total += _translate_widget(node)
+        except Exception:
+            pass
+    return total
+
+
+EXTRA2: dict[str, dict[str, str]] = {
+    "vulkan（低延迟 ~30 倍实时，常驻约 800 MiB 显存）": {
+        "en": "vulkan (~30x realtime, ~800 MiB VRAM)",
+        "ja": "vulkan（低遅延 ~30倍速・常駐約 800 MiB）",
+        "de": "vulkan (~30x Echtzeit, ca. 800 MiB VRAM)",
+        "ko": "vulkan (저지연 ~30배속, 상주 약 800 MiB)",
+        "es": "vulkan (~30x tiempo real, ~800 MiB de VRAM)",
+        "ru": "vulkan (~30x реального времени, ~800 MiB VRAM)"},
+    "自动粘贴到当前前台窗口（Ctrl+V）": {
+        "en": "Auto-paste into the focused window (Ctrl+V)",
+        "ja": "前面ウィンドウに自動貼り付け（Ctrl+V）",
+        "de": "Automatisch ins aktive Fenster einfügen (Ctrl+V)",
+        "ko": "포그라운드 창에 자동 붙여넣기 (Ctrl+V)",
+        "es": "Pegar automáticamente en la ventana activa (Ctrl+V)",
+        "ru": "Автовставка в активное окно (Ctrl+V)"},
+    "正在检查更新…": {"en": "Checking for updates…", "ja": "更新を確認中…",
+                       "de": "Suche nach Updates…", "ko": "업데이트 확인 중…",
+                       "es": "Buscando actualizaciones…", "ru": "Проверяю обновления…"},
+    "已跳过这个版本": {"en": "This version is skipped", "ja": "この版はスキップしました",
+                       "de": "Diese Version wird übersprungen", "ko": "이 버전을 건너뜁니다",
+                       "es": "Esta versión está omitida", "ru": "Эта версия пропущена"},
+    "稍后提醒（24 小时内不再检查）": {
+        "en": "Remind me later (no check for 24 h)", "ja": "あとで通知（24時間は確認しない）",
+        "de": "Später erinnern (24 h keine Prüfung)", "ko": "나중에 알림 (24시간 확인 안 함)",
+        "es": "Recordar más tarde (sin comprobar 24 h)", "ru": "Напомнить позже (24 ч без проверки)"},
+    "正在加载识别模型…": {"en": "Loading ASR model…", "ja": "認識モデルを読み込み中…",
+                          "de": "ASR-Modell wird geladen…", "ko": "인식 모델 로드 중…",
+                          "es": "Cargando modelo ASR…", "ru": "Загружаю модель ASR…"},
+    "模型已下载完成": {"en": "Model download complete", "ja": "モデルのダウンロード完了",
+                       "de": "Modell heruntergeladen", "ko": "모델 다운로드 완료",
+                       "es": "Modelo descargado", "ru": "Модель загружена"},
+    "点『下载模型』，支持断点续传（下载到 {path}）": {
+        "en": "Click “Download model”; resumable (saves to {path})",
+        "ja": "「モデルをダウンロード」を押してください。レジューム対応（{path} に保存）",
+        "de": "„Modell herunterladen“ klicken; fortsetzbar (nach {path})",
+        "ko": "‘모델 다운로드’를 누르세요. 이어받기 지원 ({path}에 저장)",
+        "es": "Pulsa «Descargar modelo»; reanudable (se guarda en {path})",
+        "ru": "Нажмите «Скачать модель»; с докачкой (в {path})"},
+    "LCSAY {ver} 可用": {"en": "LCSAY {ver} is available", "ja": "LCSAY {ver} が利用可能",
+                         "de": "LCSAY {ver} ist verfügbar", "ko": "LCSAY {ver} 사용 가능",
+                         "es": "LCSAY {ver} disponible", "ru": "Доступна версия LCSAY {ver}"},
+    "当前 {cur} · 新版本 {size} MB · 下载后自动替换并重启": {
+        "en": "Current {cur} · new {size} MB · replaces itself and restarts",
+        "ja": "現在 {cur} · 新 {size} MB · ダウンロード後に自動置換して再起動",
+        "de": "Aktuell {cur} · neu {size} MB · ersetzt sich und startet neu",
+        "ko": "현재 {cur} · 새 버전 {size} MB · 다운로드 후 자동 교체·재시작",
+        "es": "Actual {cur} · nueva {size} MB · se reemplaza y reinicia",
+        "ru": "Сейчас {cur} · новая {size} MB · заменит себя и перезапустится"},
+    "下载中 {pct}% · {done} / {total} MB": {
+        "en": "Downloading {pct}% · {done} / {total} MB",
+        "ja": "ダウンロード中 {pct}% · {done} / {total} MB",
+        "de": "Lädt {pct}% · {done} / {total} MB",
+        "ko": "다운로드 중 {pct}% · {done} / {total} MB",
+        "es": "Descargando {pct}% · {done} / {total} MB",
+        "ru": "Загрузка {pct}% · {done} / {total} MB"},
+    "已加载 · {backend} · {size}": {"en": "Loaded · {backend} · {size}",
+                                    "ja": "読み込み済み · {backend} · {size}",
+                                    "de": "Geladen · {backend} · {size}",
+                                    "ko": "로드됨 · {backend} · {size}",
+                                    "es": "Cargado · {backend} · {size}",
+                                    "ru": "Загружено · {backend} · {size}"},
+    "已下载 · {size}": {"en": "Downloaded · {size}", "ja": "ダウンロード済み · {size}",
+                        "de": "Heruntergeladen · {size}", "ko": "다운로드됨 · {size}",
+                        "es": "Descargado · {size}", "ru": "Загружено · {size}"},
+    "未下载 · 需要 {size}": {"en": "Not downloaded · needs {size}",
+                             "ja": "未ダウンロード · {size} 必要",
+                             "de": "Nicht geladen · {size} nötig",
+                             "ko": "다운로드 안 됨 · {size} 필요",
+                             "es": "Sin descargar · requiere {size}",
+                             "ru": "Не загружено · нужно {size}"},
+    "已复制 {n} 行（TSV，可直接粘进表格）": {
+        "en": "Copied {n} rows (TSV, paste straight into a sheet)",
+        "ja": "{n} 行コピーしました（TSV・表計算にそのまま貼れます）",
+        "de": "{n} Zeilen kopiert (TSV, direkt in Tabellen einfügbar)",
+        "ko": "{n}행 복사됨 (TSV, 표에 바로 붙여넣기 가능)",
+        "es": "{n} filas copiadas (TSV, se pega en una hoja)",
+        "ru": "Скопировано строк: {n} (TSV, вставляется в таблицу)"},
+    "已粘贴 {n} 字到前台窗口": {"en": "Pasted {n} chars into the focused window",
+                                "ja": "{n} 文字を前面ウィンドウに貼り付けました",
+                                "de": "{n} Zeichen ins aktive Fenster eingefügt",
+                                "ko": "포그라운드 창에 {n}자 붙여넣음",
+                                "es": "{n} caracteres pegados en la ventana activa",
+                                "ru": "Вставлено символов: {n}"},
+    "热键已更新：{hk}": {"en": "Hotkey updated: {hk}", "ja": "ホットキーを更新しました：{hk}",
+                         "de": "Hotkey geändert: {hk}", "ko": "핫키 변경됨: {hk}",
+                         "es": "Tecla actualizada: {hk}", "ru": "Клавиша обновлена: {hk}"},
+    "悬浮条已关闭（「输出」页可重新打开）": {
+        "en": "Overlay hidden (re-enable it on the Output tab)",
+        "ja": "オーバーレイを閉じました（「出力」タブで再表示できます）",
+        "de": "Overlay ausgeblendet (im Tab „Ausgabe“ wieder aktivierbar)",
+        "ko": "오버레이를 닫았습니다 (‘출력’ 탭에서 다시 켤 수 있습니다)",
+        "es": "Overlay oculto (se reactiva en la pestaña Salida)",
+        "ru": "Оверлей скрыт (включается на вкладке «Вывод»)"},
+}
+
+for _msgid, _per_lang in EXTRA2.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+
+EXTRA3: dict[str, dict[str, str]] = {
+    "LCSAY · 实时语音翻译": {"en": "LCSAY · realtime speech translation",
+                            "ja": "LCSAY · リアルタイム音声翻訳",
+                            "de": "LCSAY · Echtzeit-Sprachübersetzung",
+                            "ko": "LCSAY · 실시간 음성 번역",
+                            "es": "LCSAY · traducción de voz en tiempo real",
+                            "ru": "LCSAY · перевод речи в реальном времени"},
+    "HF 镜像（国内直连）": {"en": "HF mirror (direct, CN)", "ja": "HF ミラー（中国国内直結）",
+                            "de": "HF-Spiegel (direkt, CN)", "ko": "HF 미러 (중국 직결)",
+                            "es": "Espejo HF (directo, CN)", "ru": "Зеркало HF (напрямую, CN)"},
+    "Hugging Face（走系统代理）": {"en": "Hugging Face (via system proxy)",
+                                  "ja": "Hugging Face（システムプロキシ経由）",
+                                  "de": "Hugging Face (über Systemproxy)",
+                                  "ko": "Hugging Face (시스템 프록시 경유)",
+                                  "es": "Hugging Face (vía proxy del sistema)",
+                                  "ru": "Hugging Face (через системный прокси)"},
+}
+
+for _msgid, _per_lang in EXTRA3.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
