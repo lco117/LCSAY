@@ -1682,6 +1682,12 @@ class LCSAYApp:
         except Exception:
             pass
         try:
+            chrome = getattr(self, "chrome", None)
+            if chrome is not None:
+                chrome.destroy()  # 恢复原始窗口过程，别把 ctypes 回调留到收尾
+        except Exception:
+            pass
+        try:
             self.root.destroy()
         except Exception:
             pass
