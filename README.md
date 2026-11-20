@@ -39,6 +39,9 @@ mic ──► Silero VAD split ──► Qwen3-ASR ──► per-sentence transl
   Ollama) works.
 - **7 UI languages** — 中文 / English / 日本語 / Deutsch / 한국어 / Español / Русский, switchable
   under "Model & about → Language". Takes effect immediately, no restart.
+- **Statistics page** — sentences, characters, total talk time, average ASR/translation
+  latency, how many lines the guards rejected… 20+ counters plus a 14-day bar chart and a
+  target-language breakdown. **Counters only — no text is stored.**
 
 ## What it deliberately does not do
 
@@ -264,9 +267,20 @@ Light:
 
 ![Light theme](docs/assets/ui-light.png)
 
-The window defaults to 1120×820 with slightly larger type than 1.0. Speech / Translate /
-Output are form-style settings pages; a one-line status sits bottom-right and the update
-card lives bottom-left.
+The window defaults to 1120×880. Speech / Translate / Output are form-style settings pages;
+a one-line status sits bottom-right and the update card lives bottom-left.
+
+**The title bar is ours.** No native caption: the top bar follows the theme and carries the
+app dot, title and minimize / maximize / close. Drag to move, double-click to maximize,
+resize from any edge or corner. Taskbar, Alt+Tab and minimize still work
+(`WS_EX_APPWINDOW` + `ShowWindow` restore what `overrideredirect` takes away).
+
+**The font ships with the app**: **Noto Sans SC** (SIL OFL 1.1). It used to be `Segoe UI`,
+which only covers Latin — Chinese fell back to another family, so a single line was drawn
+from two fonts with mismatched weights and baselines. That was the root of the "dirty"
+look. One family now covers CJK + Latin. It is registered privately with
+`AddFontResourceExW(FR_PRIVATE)`: no registry writes, no system install, and a clean
+fallback if the file is missing.
 
 The UI language is switched under "Model & about → Language" — 7 of them (中文 / English /
 日本語 / Deutsch / 한국어 / Español / Русский). Switching rebuilds the UI and applies immediately.
@@ -323,6 +337,27 @@ box, waiting for Enter.
 
 > Auto-paste sends Ctrl+V to the **focused window**. If the game has focus the key may be
 > swallowed or trigger a game hotkey. If unsure, leave it off and paste manually.
+
+### Statistics page
+
+Right next to Control sits Statistics — the whole usage picture on one screen:
+
+| Card | Meaning |
+|---|---|
+| Sentences / Characters | Lines published and total translated characters |
+| Talk time / Active days | Total time the mic was open, and how many days have data |
+| Avg ASR / Avg translate | Per-sentence round-trip in milliseconds |
+| Guard rejects / Sessions | Lines dropped by the guards (echo / wrong language / collision), recording sessions |
+
+Below that: a 14-day bar chart of sentences, a target-language breakdown, and one line of
+extras — longest session, chars per minute, best day, retries, failures, chatbox sends,
+clipboard writes, model loads and backend, first use.
+
+![Statistics page](docs/assets/ui-dark-stats.png)
+
+It lives in `%LOCALAPPDATA%\LCSAY\stats.json` and holds **numbers only — no source or
+translated text**. Delete the file and it starts from zero. Text still goes to
+`history.jsonl` only (see "Privacy and data flow").
 
 ## Configuration
 
@@ -440,6 +475,9 @@ A word on the newer modules (the rest is covered in [docs/ARCHITECTURE.md](docs/
 |---|---|
 | `src/lcsay/i18n.py` | UI localization. The msgid *is* the Chinese source text; a missing translation falls back to it. `apply_to_tree()` translates the built widget tree in one pass |
 | `src/lcsay/secrets.py` | DPAPI encryption for `api_key` / `update_token`, plus config ACL hardening |
+| `src/lcsay/fonts.py` | Private registration of the bundled font (falls back to system fonts) |
+| `src/lcsay/chrome.py` | Custom title bar: drag, resize, minimize/maximize, taskbar + Alt+Tab restored |
+| `src/lcsay/stats.py` | Usage counters (numbers and timings only) persisted to `stats.json` |
 | `scripts/bench.py` | Benchmark harness (VAD / both ASR backends / translation / end-to-end) — the tables above come from it |
 | `scripts/make_screenshots.py` | Boots the real GUI and captures every screenshot (`--lang` for other UI languages) |
 

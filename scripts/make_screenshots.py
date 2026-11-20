@@ -125,6 +125,46 @@ class _Release:
     html_url = "https://github.com/lco117/LCSAY/releases"
 
 
+def _seed_stats(home) -> None:
+    """给统计页灌一份示例数据（只写数字，不含任何文本）。"""
+    import sys
+    from datetime import date, timedelta
+
+    sys.path.insert(0, str(ROOT / "src"))
+    from lcsay.stats import Stats
+
+    st = Stats.load(home / "stats.json")
+    st.sentences = 1284
+    st.chars_target = 18420
+    st.chars_source = 21033
+    st.sessions = 47
+    st.recording_seconds = 9275.0
+    st.longest_session = 812.0
+    st.stt_seconds = 268.4
+    st.stt_count = 1240
+    st.translate_seconds = 431.9
+    st.translate_count = 1275
+    st.guard_rejected = 63
+    st.retries = 21
+    st.failed = 4
+    st.osc_sent = 1198
+    st.clipboard_writes = 52
+    st.model_loads = 3
+    st.model_load_seconds = 5.6
+    st.asr_backend = "vulkan"
+    st.by_target = {"ja": 968, "en": 214, "ko": 61, "de": 27, "es": 14}
+    st.by_source = {"zh": 1284}
+    today = date.today()
+    pattern = [0, 3, 8, 15, 22, 31, 12, 0, 6, 19, 27]
+    for i in range(30):
+        day = (today - timedelta(days=29 - i)).isoformat()
+        n = pattern[i % len(pattern)]
+        st.daily[day] = {"sentences": n, "chars": n * 14, "seconds": round(n * 7.4, 1)}
+    st.first_used = (today - timedelta(days=29)).isoformat()
+    st.last_used = today.isoformat()
+    st.save()
+
+
 def _make_settings():
     from lcsay.settings import Settings
 
@@ -139,6 +179,7 @@ def _make_settings():
     settings.asr_backend = "vulkan"
     settings.ui_lang = CURRENT_LANG
     settings.save(SHOT_HOME / "config.json")
+    _seed_stats(SHOT_HOME)
     return settings
 
 
@@ -230,12 +271,14 @@ def main() -> int:
     shot("ui-dark.png")
     shot("ui-dark-table.png")
     app._switch_tab(1)
-    shot("ui-dark-asr.png")
+    shot("ui-dark-stats.png")
     app._switch_tab(2)
-    shot("ui-dark-translate.png")
+    shot("ui-dark-asr.png")
     app._switch_tab(3)
-    shot("ui-dark-output.png")
+    shot("ui-dark-translate.png")
     app._switch_tab(4)
+    shot("ui-dark-output.png")
+    app._switch_tab(5)
     shot("ui-dark-model.png")
 
     # ---- 深色：连续监听 + 实时字幕 ----
@@ -262,10 +305,12 @@ def main() -> int:
     shot("ui-light.png")
     shot("ui-light-table.png")
     app._switch_tab(1)
+    shot("ui-light-stats.png")
+    app._switch_tab(2)
     shot("ui-light-asr.png")
-    app._switch_tab(3)
-    shot("ui-light-output.png")
     app._switch_tab(4)
+    shot("ui-light-output.png")
+    app._switch_tab(5)
     shot("ui-light-model.png")
 
     pump(root, 6)
