@@ -63,9 +63,16 @@ def test_resize_grip_changes_size(chrome, tk_root):
     if not chrome.host.available:
         pytest.skip("没有 Win32 窗口过程能力")
     tk_root.update()
+    wa = work_area(tk_root)
     x, y, w, h = chrome.host.rect()
+    # 拉大多少得看工作区还剩多少：小桌面上窗口可能已经贴着上限（CI runner），
+    # 那再拖也不会变大 —— 这不是回归，是窗口管理器按上限截住了。
+    dx = min(77, max(0, wa[2] - w))
+    dy = min(55, max(0, wa[3] - h))
+    if dx < 8 or dy < 8:
+        pytest.skip(f"工作区只剩 {dx}x{dy} 可长，缩放先撞上限")
     chrome._resize_start(_event(x + w - 3, y + h - 3), "se")
-    chrome._resize_move(_event(x + w + 77, y + h + 55))
+    chrome._resize_move(_event(x + w + dx, y + h + dy))
     tk_root.update()
     nx, ny, nw, nh = chrome.host.rect()
     assert nx == x and ny == y
