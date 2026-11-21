@@ -91,7 +91,11 @@ class Settings:
     auto_load_model: bool = True         # 启动就加载 ASR（不用等第一次按热键）
     live_caption: bool = True            # 边说边出字（滚动窗口重解码）
     caption_step_ms: int = 0             # 0 = 按后端自动（cpu 900 / vulkan 400）
-    caption_window_s: float = 5.0
+    # 单句音频上限：滚动窗口一句话最长攒到这么多秒，超了强制定稿（切一刀）。
+    # 调大 = 长句不再被从中间切断，但每轮重解码的音频变长（耗时随长度线性涨：
+    # 5 s ≈ 0.25 s、10 s ≈ 0.5 s、20 s ≈ 1 s，按实测比值推算），字幕刷新变钝、
+    # 句末也要多等这一次补解码。10 s 是"够说完一整句"和"别太钝"的折中。
+    caption_window_s: float = 10.0
     # 字幕定稿阈值：滚动窗口连续静音达到这么久，就把当前窗口封成一句投给翻译。
     # 调小 = 出译文更快，但换气会被切断、残句变多；调大 = 更稳，句末延迟变长。
     # 和 vad_min_silence_ms 是两回事：那条决定「一段」，这条只决定「一句什么时候投递」。
@@ -227,7 +231,7 @@ class Settings:
         self.page_dwell_s = _clampf(self.page_dwell_s, 1.0, 30.0)
         self.min_interval_s = _clampf(self.min_interval_s, 0.5, 30.0)
         self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
-        self.caption_window_s = _clampf(self.caption_window_s, 2.0, 20.0)
+        self.caption_window_s = _clampf(self.caption_window_s, 2.0, 30.0)
         self.caption_min_silence_ms = _clamp(self.caption_min_silence_ms, 200, 2000)
         self.max_speech_s = _clampf(self.max_speech_s, 3.0, 60.0)
         self.vad_min_silence_ms = _clamp(self.vad_min_silence_ms, 200, 2000)

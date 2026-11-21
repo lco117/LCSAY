@@ -39,6 +39,17 @@ def test_caption_silence_default_and_clamp():
     assert s.caption_min_silence_ms == 2000
 
 
+def test_caption_window_default_and_clamp():
+    assert Settings().caption_window_s == 10.0
+    s = Settings()
+    s.caption_window_s = 1
+    s.normalize()
+    assert s.caption_window_s == 2.0
+    s.caption_window_s = 999
+    s.normalize()
+    assert s.caption_window_s == 30.0
+
+
 def test_caption_silence_roundtrip(tmp_path):
     path = tmp_path / "config.json"
     s = Settings()
