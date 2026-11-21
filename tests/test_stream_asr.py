@@ -35,7 +35,9 @@ def test_partial_splits_stable_and_tentative():
     rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=100, min_decode_ms=100))
     parts: list[tuple[str, str]] = []
     rolling.on_partial = lambda s, t: parts.append((s, t))
-    for _ in range(12):
+    # 18 × 32 ms ≈ 576 ms 人声：既要越过 MIN_VOICED_MS(250 ms) 的闸，
+    # 也要够跑满三次解码（前 250 ms 不解码）。
+    for _ in range(18):
         rolling.poll(np.full(512, 0.05, dtype=np.float32))
     assert parts
     stable, tentative = parts[-1]
@@ -63,13 +65,51 @@ def test_silence_threshold_is_honoured():
                                                   min_silence_ms=500))
     finals: list[str] = []
     rolling.on_final = finals.append
-    rolling.poll(np.full(512, 0.05, dtype=np.float32))      # 32 ms 人声
+    for _ in range(10):                                     # 320 ms 人声，越过 250 ms 闸
+        rolling.poll(np.full(512, 0.05, dtype=np.float32))
     for _ in range(12):                                     # 累计 384 ms 静音
         rolling.poll(np.zeros(512, dtype=np.float32))
     assert finals == []
     for _ in range(4):                                      # 累计 512 ms，越线
         rolling.poll(np.zeros(512, dtype=np.float32))
     assert finals == ["你好世界"]
+
+
+def test_pure_silence_never_finalizes():
+    """一直没人说话：不许解码、不许定稿。
+
+    这是「什么都没说却一直冒『嗯。』」的回归测试 —— 模型对纯静音会幻觉出
+    单个字的词，以前它在静音达标时照样解码并投递。
+    """
+    asr = ScriptedAsr(["嗯。"])
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=50,
+                                                  min_decode_ms=50,
+                                                  min_silence_ms=300))
+    finals: list[str] = []
+    partials: list[tuple[str, str]] = []
+    rolling.on_final = finals.append
+    rolling.on_partial = lambda s, t: partials.append((s, t))
+    for _ in range(60):                     # 60 × 32 ms ≈ 1.9 s 纯静音
+        rolling.poll(np.zeros(512, dtype=np.float32))
+    assert finals == []
+    assert partials == []
+    assert asr.n == 0                       # 一次都没送进模型
+    assert rolling.hypothesis == ""
+
+
+def test_short_blip_is_not_a_sentence():
+    """一声咳嗽（< 250 ms）之后安静下来：不算一句，不投递。"""
+    asr = ScriptedAsr(["嗯。"])
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=50,
+                                                  min_decode_ms=50,
+                                                  min_silence_ms=300))
+    finals: list[str] = []
+    rolling.on_final = finals.append
+    for _ in range(3):                      # 96 ms 杂音
+        rolling.poll(np.full(512, 0.05, dtype=np.float32))
+    for _ in range(20):                     # 640 ms 静音
+        rolling.poll(np.zeros(512, dtype=np.float32))
+    assert finals == []
 
 
 def test_window_overflow_forces_final():

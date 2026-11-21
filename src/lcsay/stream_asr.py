@@ -29,6 +29,12 @@ import numpy as np
 from .vad import SAMPLE_RATE
 
 
+# 一窗里至少要有这么多毫秒的人声才值得解码/定稿。250 ms ≈ 三四个字的音量，
+# 比一声咳嗽/键盘声长，又短于 min_decode_ms（400 ms）要求的窗口长度，不会误伤
+# 正常说话的开头。
+MIN_VOICED_MS = 250.0
+
+
 def longest_common_prefix(a: str, b: str) -> str:
     n = min(len(a), len(b))
     i = 0
@@ -67,6 +73,10 @@ class RollingStreamASR:
         # 一次停顿只提交一次：否则静音期间每块都触发整段解码，worker 会落后，
         # 音频堆在队列里，解出来的永远是碎片
         self._silence_done = False
+        # 本窗累计的「人声」时长。模型对纯静音会幻觉出「嗯。」「Mm.」，所以定稿
+        # 和解码都要看这个：一点人声都没有、或者只有一声咳嗽（< MIN_VOICED_MS），
+        # 这一窗直接丢掉，不进 ASR、更不进翻译队列。
+        self._voiced_ms = 0.0
         self._since_pass = 0
         self.last_infer_ms = 0.0
         self.passes = 0
@@ -124,6 +134,7 @@ class RollingStreamASR:
         else:
             self._silence_run_ms = 0.0
             self._silence_done = False      # 又有声音了，下一次停顿可以再提交
+            self._voiced_ms += dur_ms
 
     def _audio(self) -> np.ndarray:
         if not self._ring:
@@ -138,6 +149,7 @@ class RollingStreamASR:
         self._hyp = ""
         self._prev = ""
         self._silence_done = False
+        self._voiced_ms = 0.0
 
     def _worker(self) -> None:
         step = self.cfg.step_ms / 1000.0
@@ -200,6 +212,12 @@ class RollingStreamASR:
         """
         if self._silence_run_ms < self.cfg.min_silence_ms or self._silence_done:
             return False
+        if self._voiced_ms < MIN_VOICED_MS:
+            # 这一窗从头到尾没人说话（或只有一声杂音）：清掉，不送解码。
+            # 不清的话静音会一直攒、每满足一次阈值就解一次纯静音 —— 那正是
+            # 「什么都没说却一直出『嗯。』」的来源。
+            self._clear()
+            return True
         if self._hyp or self._ring_samples >= int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000):
             self._decode_now()
         self._silence_done = True
@@ -208,6 +226,11 @@ class RollingStreamASR:
 
     def _pass(self) -> None:
         if self._silence_commit():
+            return
+        if self._voiced_ms < MIN_VOICED_MS:
+            # 还没听到人声：不解码（省算力、也避免半句幻觉），但窗口不能无限长
+            if self._ring_samples > self.cfg.max_window_s * SAMPLE_RATE:
+                self._clear()
             return
         if self._ring_samples / SAMPLE_RATE * 1000.0 < self.cfg.min_decode_ms:
             return
