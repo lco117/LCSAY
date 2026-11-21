@@ -26,6 +26,7 @@ import numpy as np
 from .asr import build_asr
 from .audio import TARGET_SR, MicStream, levels, level_ratio, resample
 from .chunking import build_messages, split_for_translation
+from .outputs import CHATBOX_INPUT
 from .incr import IncrementalTranslator
 from .outputs import ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
 from .stats import Stats
@@ -201,6 +202,9 @@ class Engine:
             "ts": time.time(),
             "stt_ms": metrics.get("stt_ms"),
             "translate_ms": metrics.get("translate_ms"),
+            # 这一句出去时 chatbox 实际收到的报文（一次发送一个元素；翻页/并条
+            # 会让它变成多条）。OSC 关着或没发出去时是空列表。
+            "chatbox": list(metrics.get("chatbox") or []),
         }
         self.recent = (self.recent + [item])[-200:]
         self._session_pairs.append((dst, src))
@@ -266,14 +270,28 @@ class Engine:
             log.info("已把本次会话译文粘贴到前台窗口（%d 字）", len(payload))
             self.emit("paste", {"chars": len(payload)})
 
-    def _send_chatbox(self, text: str, min_interval: float) -> None:
+    def _send_chatbox(self, text: str, min_interval: float) -> dict | None:
+        """发一条 chatbox，并把**实际发出去的报文**以 dict 交回去。
+
+        返回的就是 VRChat 侧看到的那一包：地址 `/chatbox/input`，参数
+        `[文本, 立即发送, 提示音]`。文本可能已被截到 144 字上限，所以记的是
+        发送后的结果，不是调用时想发的内容 —— 界面上「chatbox」那一列要的是
+        前者。OSC 关着 / 发送失败时返回 None。
+        """
         s = self.settings()
         if not s.osc_enabled:
-            return
+            return None
         sender = self._sender(s)
         sender.wait_turn(min_interval)
-        sender.send(text)
+        sent = sender.send(text)
         self.stats.record_osc()
+        if not sent:
+            return None
+        return {
+            "ts": time.time(),
+            "address": CHATBOX_INPUT,
+            "args": [sent, True, bool(s.play_sound)],
+        }
 
     def _typing(self, active: bool) -> None:
         """点亮/熄灭 chatbox 的「正在输入」提示。

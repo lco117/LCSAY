@@ -33,6 +33,25 @@ def test_publish_order_and_context(incr_settings):
     assert fake.calls[1][0] == ["一。"]
 
 
+def test_sent_payloads_reach_publish_metrics(incr_settings):
+    """send 的返回值（报文记录）要挂回这一批每句的 metrics，供界面显示。"""
+    fake = FakeTranslator()
+    published: list[dict] = []
+    incr = IncrementalTranslator(
+        translator_factory=lambda: fake,
+        config_provider=lambda: incr_settings,
+        on_published=lambda d, s, m: published.append(m),
+        send=lambda text, iv: {"address": "/chatbox/input", "args": [text, True, False]},
+    )
+    incr.begin()
+    incr.feed("你好")
+    incr.end(wait_s=5.0)
+    assert published
+    payloads = published[0]["chatbox"]
+    assert payloads and payloads[0]["address"] == "/chatbox/input"
+    assert payloads[0]["args"][0]
+
+
 def test_failed_sentence_is_skipped(incr_settings):
     fake = FakeTranslator(table={"坏句": ""})
     sent: list[tuple[str, str]] = []

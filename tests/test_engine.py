@@ -289,6 +289,46 @@ def test_caption_begin_reads_configured_silence():
         engine._caption.end()
 
 
+def test_send_chatbox_returns_wire_payload(monkeypatch):
+    """发给 chatbox 的记录必须是"实际发出去的那一包"，不是调用者想发的内容。"""
+    settings = Settings()
+    settings.osc_enabled = True
+    settings.play_sound = False
+    engine, _ = _engine(settings)
+
+    seen = {}
+
+    class FakeSender:
+        def wait_turn(self, gap):
+            seen["gap"] = gap
+
+        def send(self, text):
+            seen["text"] = text
+            return text[:144]                      # 模拟被截到 144 字
+
+    monkeypatch.setattr(engine, "_sender", lambda s: FakeSender())
+    long_text = "长" * 200
+    payload = engine._send_chatbox(long_text, 0.0)
+    assert payload["address"] == "/chatbox/input"
+    assert payload["args"] == [long_text[:144], True, False]
+    assert payload["ts"] > 0
+
+
+def test_published_item_has_time_and_chatbox(monkeypatch, tmp_path):
+    settings = Settings()
+    engine, _ = _engine(settings)
+    payload = {"ts": 1.0, "address": "/chatbox/input", "args": ["x", True, False]}
+    engine._on_published("译文", "原文", {"stt_ms": 12, "translate_ms": 34,
+                                         "chatbox": [payload]})
+    item = engine.recent[-1]
+    assert item["src"] == "原文" and item["dst"] == "译文"
+    assert item["ts"] > 0
+    assert item["chatbox"] == [payload]
+    # 没有报文时不塞假的：空列表
+    engine._on_published("译文2", "原文2", {"stt_ms": 1, "translate_ms": 2})
+    assert engine.recent[-1]["chatbox"] == []
+
+
 def test_finish_flushes_vad_tail(monkeypatch):
     """vad 收尾要把还没到静音时长的最后半句也识别掉。"""
     import queue

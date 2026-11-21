@@ -343,7 +343,10 @@ class IncrementalTranslator:
         """
         if not pairs:
             return 0
-        pairs = [(dst, src) for dst, src, _m in pairs]
+        # 保留三元组的原始引用：下面发送的结果要写回每一句的 metrics，
+        # 发布回调才能知道「这一句出去时 chatbox 实际收到了什么」。
+        originals = list(pairs)
+        pairs = [(dst, src) for dst, src, _m in originals]
         cfg = self._settings()
         limit = int(getattr(cfg, "chunk_limit", 140) or 140)
         show_source = bool(getattr(cfg, "show_source", True))
@@ -376,10 +379,17 @@ class IncrementalTranslator:
         # 一页的时间。单页仍走长度动态值，短句不会被拖慢。
         dwell = float(getattr(cfg, "page_dwell_s", 5.0) or 0.0)
         paging = len(messages) > 1 and dwell > 0
+        # send 的返回值是引擎给的「报文记录」（dict），这里只负责搬运，不懂内容。
+        sent_items: list = []
         with self._send_lock:
             for msg in messages:
                 gap = dwell if paging else self._interval_for(msg.text, floor)
-                self.send(msg.text, gap)
+                got = self.send(msg.text, gap)
+                if got:
+                    sent_items.append(got)
+        if sent_items:
+            for _dst, _src, meta in originals:
+                meta["chatbox"] = list(sent_items)
         self._note_bubble(messages, display)
         return len(prefix) if grew else 0
 
