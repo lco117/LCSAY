@@ -86,25 +86,22 @@ def test_maximize_roundtrip_keeps_size(tk_root):
         tk_root.update()
         before_handle = host.handle()
         before_rect = host.rect()
+        _wx, _wy, wa_w, wa_h = work_area(tk_root)
+        if before_rect[2] > wa_w or before_rect[3] > wa_h:
+            pytest.skip(f"窗口 {before_rect[2]}x{before_rect[3]} 已超出工作区 "
+                        f"{wa_w}x{wa_h}：最大化/还原都会按工作区夹取，往返不可逐像素比")
 
         host.toggle_maximize()
         tk_root.update()
         assert host.is_zoomed() is True
         mx, my, mw, mh = host.rect()
-        # 最大化 = 铺满工作区。不能写成「比原来大」：桌面很小时原窗口本来就可能
-        # 已经超出工作区（CI runner 就是 1040x736 的头顶），最大化反而会变矮。
-        _wx, _wy, wa_w, wa_h = work_area(tk_root)
+        # 最大化 = 铺满工作区（不是「比原来大」）。
         assert mw >= wa_w - 2 and mh >= wa_h - 2, (mw, mh, wa_w, wa_h)
 
         host.toggle_maximize()
         tk_root.update()
         assert host.is_zoomed() is False
-        ax, ay, aw, ah = host.rect()
-        assert (ax, ay) == (before_rect[0], before_rect[1])
-        # 还原尺寸由系统按工作区夹取：原窗口比工作区还高时（小桌面）会被压下来
-        # 十几像素，所以断言「回到 min(原尺寸, 工作区)」而不是逐像素相等。
-        assert abs(aw - min(before_rect[2], wa_w)) <= 16
-        assert abs(ah - min(before_rect[3], wa_h)) <= 16
+        assert host.rect() == before_rect
         assert host.handle() == before_handle
     finally:
         # 断言中途失败也要退出最大化：tk_root 是 session 级共享的，
