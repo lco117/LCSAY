@@ -92,6 +92,10 @@ class Settings:
     live_caption: bool = True            # 边说边出字（滚动窗口重解码）
     caption_step_ms: int = 0             # 0 = 按后端自动（cpu 900 / vulkan 400）
     caption_window_s: float = 5.0
+    # 字幕定稿阈值：滚动窗口连续静音达到这么久，就把当前窗口封成一句投给翻译。
+    # 调小 = 出译文更快，但换气会被切断、残句变多；调大 = 更稳，句末延迟变长。
+    # 和 vad_min_silence_ms 是两回事：那条决定「一段」，这条只决定「一句什么时候投递」。
+    caption_min_silence_ms: int = 500
     vad_min_silence_ms: int = 600        # 连续监听时判定一句话结束的静音时长
     # 空段丢弃（**不是**静音自动收尾）：录音开着却一直没人说话时，把那段静音从
     # 缓冲里删掉 —— 录音继续、热键状态不变、不投递、也不跑 ASR。热键是「按一下
@@ -224,6 +228,7 @@ class Settings:
         self.min_interval_s = _clampf(self.min_interval_s, 0.5, 30.0)
         self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
         self.caption_window_s = _clampf(self.caption_window_s, 2.0, 20.0)
+        self.caption_min_silence_ms = _clamp(self.caption_min_silence_ms, 200, 2000)
         self.max_speech_s = _clampf(self.max_speech_s, 3.0, 60.0)
         self.vad_min_silence_ms = _clamp(self.vad_min_silence_ms, 200, 2000)
         self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)
