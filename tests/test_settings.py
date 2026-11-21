@@ -28,6 +28,25 @@ def test_roundtrip_save_load(tmp_path):
     assert back.concurrency == 3
 
 
+def test_caption_silence_default_and_clamp():
+    assert Settings().caption_min_silence_ms == 500
+    s = Settings()
+    s.caption_min_silence_ms = 50
+    s.normalize()
+    assert s.caption_min_silence_ms == 200
+    s.caption_min_silence_ms = 99999
+    s.normalize()
+    assert s.caption_min_silence_ms == 2000
+
+
+def test_caption_silence_roundtrip(tmp_path):
+    path = tmp_path / "config.json"
+    s = Settings()
+    s.caption_min_silence_ms = 750
+    s.save(path)
+    assert Settings.load(path).caption_min_silence_ms == 750
+
+
 def test_unknown_and_bad_values_fall_back(tmp_path):
     path = tmp_path / "config.json"
     path.write_text(json.dumps({

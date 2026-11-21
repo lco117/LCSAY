@@ -275,6 +275,20 @@ def test_begin_starts_caption_delivering_in_ptt_mode(monkeypatch):
     engine.cancel()
 
 
+def test_caption_begin_reads_configured_silence():
+    """CaptionService.begin() 必须把 caption_min_silence_ms 传给 RollingConfig。"""
+    settings = Settings()
+    settings.caption_min_silence_ms = 800
+    engine, _ = _engine(settings)
+    engine.asr = object()                      # 不建真会话；没有音频喂进来就不会解码
+    assert engine._caption.begin(deliver=True)["ok"] is True
+    rolling = engine._caption._rolling
+    try:
+        assert rolling.cfg.min_silence_ms == 800.0
+    finally:
+        engine._caption.end()
+
+
 def test_finish_flushes_vad_tail(monkeypatch):
     """vad 收尾要把还没到静音时长的最后半句也识别掉。"""
     import queue

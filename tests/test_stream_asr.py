@@ -55,6 +55,23 @@ def test_silence_finalizes_sentence():
     assert rolling.hypothesis == ""
 
 
+def test_silence_threshold_is_honoured():
+    """阈值是硬指标：不到 500 ms 静音不许定稿，到了才封句。"""
+    asr = ScriptedAsr(["你好世界"])
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=50,
+                                                  min_decode_ms=50,
+                                                  min_silence_ms=500))
+    finals: list[str] = []
+    rolling.on_final = finals.append
+    rolling.poll(np.full(512, 0.05, dtype=np.float32))      # 32 ms 人声
+    for _ in range(12):                                     # 累计 384 ms 静音
+        rolling.poll(np.zeros(512, dtype=np.float32))
+    assert finals == []
+    for _ in range(4):                                      # 累计 512 ms，越线
+        rolling.poll(np.zeros(512, dtype=np.float32))
+    assert finals == ["你好世界"]
+
+
 def test_window_overflow_forces_final():
     asr = ScriptedAsr(["很长的一句话"])
     rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=50, max_window_s=0.5,
