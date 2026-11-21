@@ -9,7 +9,7 @@
 
 from __future__ import annotations
 
-__version__ = "1.0.4"
+__version__ = "1.0.5"
 APP_NAME = "LCSAY"
 APP_TITLE = "LCSAY · 实时语音翻译"
 
