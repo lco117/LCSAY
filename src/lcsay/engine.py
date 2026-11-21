@@ -54,6 +54,11 @@ class CaptionService:
 
     只在 `asr_backend=vulkan` 时跟得上（3 s 窗口 106 ms）；cpu 下自动放宽到 900 ms
     一轮，能用但很钝。解码和正式识别共用同一个会话，抢不到锁的轮次直接跳过。
+
+    句子边界不是热键给的：热键只管一次「说话」的开头和结尾（RegisterHotKey 只有
+    按下、没有抬起）。一句什么时候定稿投给翻译，只看连续静音达到
+    `caption_min_silence_ms`（默认 500 ms）—— 达标那一轮先补一次解码再 finalize，
+    否则发出去的是上一个 step 的旧假设（残句）。
     """
 
     def __init__(self, engine: "Engine") -> None:
@@ -80,7 +85,9 @@ class CaptionService:
                 step_ms=step,
                 max_window_s=float(s.caption_window_s),
                 min_decode_ms=400.0,
-                min_silence_ms=300.0,
+                # 定稿阈值走配置（默认 500 ms）：这一条决定「什么时候把当前窗口
+                # 封成一句投给翻译」，是 ptt 模式下唯一的句子边界来源。
+                min_silence_ms=float(s.caption_min_silence_ms),
             ))
             rolling.on_partial = self._on_partial
             rolling.on_final = self._on_final
