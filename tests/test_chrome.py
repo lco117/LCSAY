@@ -98,6 +98,7 @@ def test_maximize_roundtrip_and_button_glyph(chrome, tk_root):
         pytest.skip("没有 Win32 窗口过程能力")
     tk_root.update()
     before = chrome.host.rect()
+    wa = work_area(tk_root)
     chrome.toggle_maximize()
     for _ in range(6):
         tk_root.update()
@@ -108,7 +109,12 @@ def test_maximize_roundtrip_and_button_glyph(chrome, tk_root):
         tk_root.update()
     assert chrome.host.is_zoomed() is False
     assert chrome.btn_max.cget("text") == "□"
-    assert chrome.host.rect() == before
+    # 还原回来的尺寸由系统按工作区夹取：小桌面上原窗口可能比工作区还高，
+    # 还原时会被压下来十几像素 —— 断言「回到 min(原尺寸, 工作区)」即可。
+    ax, ay, aw, ah = chrome.host.rect()
+    assert (ax, ay) == (before[0], before[1])
+    assert abs(aw - min(before[2], wa[2])) <= 16
+    assert abs(ah - min(before[3], wa[3])) <= 16
 
 
 def test_zoomed_window_ignores_grips(chrome, tk_root):

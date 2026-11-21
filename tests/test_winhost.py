@@ -99,7 +99,12 @@ def test_maximize_roundtrip_keeps_size(tk_root):
         host.toggle_maximize()
         tk_root.update()
         assert host.is_zoomed() is False
-        assert host.rect() == before_rect
+        ax, ay, aw, ah = host.rect()
+        assert (ax, ay) == (before_rect[0], before_rect[1])
+        # 还原尺寸由系统按工作区夹取：原窗口比工作区还高时（小桌面）会被压下来
+        # 十几像素，所以断言「回到 min(原尺寸, 工作区)」而不是逐像素相等。
+        assert abs(aw - min(before_rect[2], wa_w)) <= 16
+        assert abs(ah - min(before_rect[3], wa_h)) <= 16
         assert host.handle() == before_handle
     finally:
         # 断言中途失败也要退出最大化：tk_root 是 session 级共享的，
