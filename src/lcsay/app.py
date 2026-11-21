@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import json
 import logging
 import queue
 import sys
@@ -41,6 +42,50 @@ POLL_MS = 80
 #: 悬浮条在一句话结束后多留多久（秒）：短句连读时避免反复 withdraw/deiconify
 _OVERLAY_HOLD_S = 0.3
 SAVE_DEBOUNCE_MS = 600
+#: 日志页只渲染最后这么多行：lcsay.log 上限 2 MB × 4 个归档，全塞进 Text 会卡
+LOG_TAIL_LINES = 2000
+
+
+def _clock(ts) -> str:
+    """时间戳 -> HH:MM:SS。"""
+    try:
+        return time.strftime("%H:%M:%S", time.localtime(float(ts)))
+    except (TypeError, ValueError, OSError):
+        return "—"
+
+
+def _chatbox_badge(items) -> str:
+    """chatbox 那一列只放摘要，完整报文体在双击展开里看。"""
+    n = len(items or [])
+    if not n:
+        return "—"
+    return "1 条" if n == 1 else f"{n} 条（翻页）"
+
+
+def _row_detail(item: dict) -> str:
+    """一行数据的完整视图（展开面板用）：时间、耗时、原文、译文、chatbox 报文。"""
+    stt = item.get("stt_ms")
+    tr_ms = item.get("translate_ms")
+    out = [f"{_clock(item.get('ts'))}    STT {int(stt) if stt else '—'} ms"
+           f"    翻译 {int(tr_ms) if tr_ms else '—'} ms", ""]
+    out.append(f"原文：{item.get('src') or ''}")
+    out.append(f"译文：{item.get('dst') or ''}")
+    out.append("")
+    payloads = item.get("chatbox") or []
+    if not payloads:
+        out.append("chatbox 报文：无（OSC 关闭，或这一句没发出去）")
+    else:
+        out.append(f"chatbox 报文（{len(payloads)} 条，一次发送一个 JSON 元素）：")
+        for index, payload in enumerate(payloads, 1):
+            args = payload.get("args") or []
+            text = args[0] if args else ""
+            out.append(f"  [{index}] {_clock(payload.get('ts'))}  {len(text)} 字")
+            pretty = json.dumps({k: payload.get(k) for k in ("address", "args")},
+                                ensure_ascii=False, indent=2)
+            out.extend("  " + part for part in pretty.splitlines())
+    out.append("")
+    out.append("（双击同一行、点右上角 ✕ 或按 Esc 收起）")
+    return chr(10).join(out)
 
 class _TrLabel:
     """给会动态改文案的 Label 套一层：之后任何 configure(text=…) 都过 tr()。
@@ -167,6 +212,8 @@ class LCSAYApp:
         self._active_scroll = self._tab_scroll.get(str(frame)) if frame is not None else None
         if index == 1 and hasattr(self, "_stat_cards"):
             self._refresh_stats()
+        if index == 5 and hasattr(self, "log_text"):
+            self._refresh_log()
 
     # ---------- 悬浮条样式 ----------
     def _overlay_palette(self):
@@ -335,7 +382,7 @@ class LCSAYApp:
 
         # ---- 页签（自绘分段控件 + 叠放的页面）----
         self.tabs_bar = SegmentedTabs(
-            self.root, ["控制", "统计", "识别", "翻译", "输出", "模型与关于"],
+            self.root, ["控制", "统计", "识别", "翻译", "输出", "日志", "模型与关于"],
             self.palette, self._switch_tab)
         self.tabs_bar.pack(fill="x", padx=pad, pady=(0, 8))
 
@@ -351,9 +398,12 @@ class LCSAYApp:
         self.tab_asr, asr_body = self._scroll_tab(self.tab_host)
         self.tab_translate, translate_body = self._scroll_tab(self.tab_host)
         self.tab_output, output_body = self._scroll_tab(self.tab_host)
+        # 日志页不套滚动容器：里面的 Text 自己滚
+        self.tab_log = ttk.Frame(self.tab_host, padding=14)
         self.tab_about, about_body = self._scroll_tab(self.tab_host)
         self._tab_frames = [self.tab_home, self.tab_stats, self.tab_asr,
-                            self.tab_translate, self.tab_output, self.tab_about]
+                            self.tab_translate, self.tab_output, self.tab_log,
+                            self.tab_about]
         for frame in self._tab_frames:
             frame.grid(row=0, column=0, sticky="nsew")
             frame.grid_remove()
@@ -363,6 +413,7 @@ class LCSAYApp:
         self._build_asr(asr_body)
         self._build_translate(translate_body)
         self._build_output(output_body)
+        self._build_log(self.tab_log)
         self._build_about(about_body)
 
         self.nb = self.tabs_bar          # 兼容旧引用（_apply_theme 里判空用）
@@ -416,7 +467,7 @@ class LCSAYApp:
         head = ttk.Frame(parent)
         head.pack(fill="x", pady=(0, 10))
         ttk.Label(head, text="本次会话", style="H1.TLabel").pack(side="left")
-        ttk.Label(head, text="原文（ASR）/ 译文，右侧两列是各自的耗时",
+        ttk.Label(head, text="原文（ASR）/ 译文；双击任意一行展开完整内容（不改列宽）",
                   style="Dim.TLabel").pack(side="left", padx=(12, 0))
 
         row = ttk.Frame(parent)
@@ -433,26 +484,54 @@ class LCSAYApp:
         self.table_hint = ttk.Label(row, text="", style="Dim.TLabel")
         self.table_hint.pack(side="right")
 
+        # 展开面板：双击一行时插在表格和按钮之间。Treeview 的行高是固定的，
+        # 没有 wordwrap，所以「展开」做成表格下方的一块只读文本 —— 内容完整换行，
+        # 列宽一个像素都不动。
+        self.detail_box = tk.Frame(parent, bg=self.palette.surface_alt,
+                                   highlightthickness=1,
+                                   highlightbackground=self.palette.border)
+        self.detail_text = tk.Text(self.detail_box, height=6, wrap="word", bd=0,
+                                   highlightthickness=0, padx=12, pady=8,
+                                   bg=self.palette.surface_alt, fg=self.palette.text,
+                                   selectbackground=self.palette.border,
+                                   font=(BASE_FONT, 10), cursor="arrow",
+                                   state="disabled")
+        self.detail_text.pack(fill="both", expand=True, side="left")
+        self.detail_close = tk.Label(self.detail_box, text="✕", bg=self.palette.surface_alt,
+                                     fg=self.palette.text_dim, cursor="hand2",
+                                     font=(BASE_FONT, 11))
+        self.detail_close.pack(side="right", anchor="n", padx=(0, 10), pady=8)
+        self.detail_close.bind("<Button-1>", lambda _e: self._hide_detail())
+        self._detail_open = ""
+
         box = tk.Frame(parent, bg=self.palette.surface, highlightthickness=1,
                        highlightbackground=self.palette.border)
         box.pack(fill="both", expand=True)
-        columns = ("src", "dst", "stt", "tr")
+        self.table_box = box
+        columns = ("time", "src", "dst", "stt", "tr", "cb")
         self.table = ttk.Treeview(box, columns=columns, show="headings", height=12)
+        self.table.heading("time", text="时间")
         self.table.heading("src", text="原文（STT）")
         self.table.heading("dst", text="译文")
         self.table.heading("stt", text="STT")
         self.table.heading("tr", text="翻译")
-        self.table.column("src", width=380, anchor="w", stretch=True)
-        self.table.column("dst", width=380, anchor="w", stretch=True)
-        self.table.column("stt", width=80, anchor="e", stretch=False)
-        self.table.column("tr", width=80, anchor="e", stretch=False)
+        self.table.heading("cb", text="chatbox")
+        self.table.column("time", width=78, anchor="w", stretch=False)
+        self.table.column("src", width=330, anchor="w", stretch=True)
+        self.table.column("dst", width=330, anchor="w", stretch=True)
+        self.table.column("stt", width=68, anchor="e", stretch=False)
+        self.table.column("tr", width=68, anchor="e", stretch=False)
+        self.table.column("cb", width=88, anchor="center", stretch=False)
         self.table.pack(fill="both", expand=True, side="left")
         scroll = ttk.Scrollbar(box, orient="vertical", command=self.table.yview)
         scroll.pack(side="right", fill="y")
         self.table.configure(yscrollcommand=scroll.set)
         self.table.tag_configure("odd", background=self.palette.surface)
         self.table.tag_configure("even", background=self.palette.surface_alt)
+        self.table.bind("<Double-1>", self._on_row_double_click)
+        self.table.bind("<Escape>", lambda _e: self._hide_detail())
         self._row_index = 0
+        self._rows: dict[str, dict] = {}     # 行 id -> 原始 item（展开要看全量数据）
 
     # ---------- 控件工厂 ----------
     def _var(self, key: str, kind: str = "str"):
@@ -560,7 +639,7 @@ class LCSAYApp:
         ttk.Label(parent, text="字幕重识别间隔 ms（0=自动）").grid(row=5, column=0, sticky="w", pady=3)
         self._spin(parent, 5, "caption_step_ms", 0, 3000, 100)
         ttk.Label(parent, text="字幕窗口秒数").grid(row=6, column=0, sticky="w", pady=3)
-        self._spin(parent, 6, "caption_window_s", 2, 20, 1)
+        self._spin(parent, 6, "caption_window_s", 2, 30, 1)
         ttk.Label(parent, text="字幕定稿静音 ms").grid(row=7, column=0, sticky="w", pady=3)
         self._spin(parent, 7, "caption_min_silence_ms", 200, 2000, 50)
         ttk.Label(parent, text="静音判定 ms（连续监听）").grid(row=8, column=0, sticky="w", pady=3)
@@ -718,6 +797,96 @@ class LCSAYApp:
                               "默认关闭。")
 
     # ---------- 统计 ----------
+    # ---------- 日志页 ----------
+    def _log_file(self) -> Path:
+        return logs_dir() / "lcsay.log"
+
+    def _build_log(self, parent: ttk.Frame) -> None:
+        parent.columnconfigure(0, weight=1)
+        parent.rowconfigure(1, weight=1)
+
+        head = ttk.Frame(parent)
+        head.grid(row=0, column=0, sticky="we", pady=(0, 8))
+        self.log_hint = ttk.Label(head, text="", style="Dim.TLabel")
+        self.log_hint.pack(side="left")
+        RoundButton(head, "刷新", lambda: self._refresh_log(force=True), self.palette,
+                    kind="ghost", width=80, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="right")
+        RoundButton(head, "所在文件夹", self._open_logs_dir, self.palette,
+                    kind="ghost", width=112, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="right", padx=6)
+        RoundButton(head, "打开日志", lambda: self._open(self._log_file()), self.palette,
+                    kind="secondary", width=104, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="right", padx=6)
+        self.log_follow = tk.BooleanVar(value=True)
+        # 用自绘开关：ttk.Checkbutton 在深色下会画出一个纯黑小方块
+        ToggleSwitch(head, "跟随最新", self.log_follow, self.palette,
+                     command=self._refresh_log).pack(side="right", padx=(0, 10))
+
+        box = tk.Frame(parent, bg=self.palette.surface, highlightthickness=1,
+                       highlightbackground=self.palette.border)
+        box.grid(row=1, column=0, sticky="nsew")
+        box.rowconfigure(0, weight=1)
+        box.columnconfigure(0, weight=1)
+        self.log_text = tk.Text(box, wrap="none", bd=0, highlightthickness=0,
+                                padx=10, pady=8,
+                                bg=self.palette.surface, fg=self.palette.text,
+                                selectbackground=self.palette.border,
+                                font=("Consolas", 10), state="disabled")
+        self.log_text.grid(row=0, column=0, sticky="nsew")
+        vbar = ttk.Scrollbar(box, orient="vertical", command=self.log_text.yview)
+        vbar.grid(row=0, column=1, sticky="ns")
+        hbar = ttk.Scrollbar(box, orient="horizontal", command=self.log_text.xview)
+        hbar.grid(row=1, column=0, sticky="we")
+        self.log_text.configure(yscrollcommand=vbar.set, xscrollcommand=hbar.set)
+
+        self._log_stamp = None
+        self._log_last = 0.0
+        self._refresh_log(force=True)
+
+    def _open_logs_dir(self) -> None:
+        self._open(logs_dir())
+
+    def _refresh_log(self, force: bool = False) -> None:
+        """把 lcsay.log 的尾巴倒进日志页。
+
+        只在文件变了才重画（mtime+size 做戳），所以"自动刷新"开着也不吃 CPU；
+        手动点刷新用 force=True 强制读一次。
+        """
+        path = self._log_file()
+        stat = None
+        try:
+            stat = path.stat()
+        except OSError:
+            pass
+        stamp = (stat.st_mtime_ns, stat.st_size) if stat is not None else None
+        if not force and stamp is not None and stamp == getattr(self, "_log_stamp", None):
+            self._log_last = time.time()
+            return
+        self._log_stamp = stamp
+        self._log_last = time.time()
+
+        if stat is None:
+            body = ("还没有日志文件：" + str(path) + chr(10) + "（第一次写盘时创建；打包成窗口程序后日志也在这里）")
+            hint = f"日志文件：{path}（尚未创建）"
+        else:
+            try:
+                raw = path.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                raw = f"读取失败：{exc}"
+            lines = raw.splitlines()
+            tail = lines[-LOG_TAIL_LINES:]
+            body = chr(10).join(tail)
+            hint = (f"{path} · 共 {len(lines)} 行 · 只显示最后 {len(tail)} 行 · "
+                    f"{stat.st_size / 1024:.0f} KB · 切到本页时自动刷新")
+        self.log_text.configure(state="normal")
+        self.log_text.delete("1.0", "end")
+        self.log_text.insert("1.0", body)
+        self.log_text.configure(state="disabled")
+        if self.log_follow.get():
+            self.log_text.see("end")
+        self.log_hint.configure(text=hint)
+
     def _build_stats(self, parent: ttk.Frame) -> None:
         head = ttk.Frame(parent)
         head.pack(fill="x", pady=(0, 10))
@@ -1473,6 +1642,11 @@ class LCSAYApp:
                 text=f"已发 {incr['published']} 句 · 平均 {incr.get('avg_ms', 0)} ms · "
                      f"重试 {incr.get('retries', 0)}"
             )
+        # 日志页可见时每秒看一次文件戳（没变化就什么都不做）
+        bar = getattr(self, "tabs_bar", None)
+        if (bar is not None and hasattr(self, "log_text") and bar.index == 5
+                and time.time() - getattr(self, "_log_last", 0.0) >= 1.0):
+            self._refresh_log()
         self.root.after(POLL_MS, self._tick)
 
     def _append_text(self, line: str) -> None:
@@ -1485,22 +1659,64 @@ class LCSAYApp:
         tr_ms = item.get("translate_ms")      # 别叫 tr：那个名字是 i18n 的翻译函数
         self._row_index = getattr(self, "_row_index", 0) + 1
         tag = "even" if self._row_index % 2 == 0 else "odd"
-        self.table.insert("", "end", values=(
+        row_id = self.table.insert("", "end", values=(
+            _clock(item.get("ts")),
             item.get("src") or "",
             item.get("dst") or "",
             f"{int(stt)} ms" if stt else "—",
             f"{int(tr_ms)} ms" if tr_ms else "—",
+            _chatbox_badge(item.get("chatbox")),
         ), tags=(tag,))
-        last = self.table.get_children()[-1:]
-        if last:
-            self.table.see(last[0])
+        if not hasattr(self, "_rows"):
+            self._rows = {}
+        self._rows[row_id] = item
+        self.table.see(row_id)
         self.table_hint.configure(text=tr("共 {n} 条", n=self._row_index))
+
+    # ---------- 行展开（表格行高固定、没有 wordwrap，所以展开到表格下方） ----------
+    def _on_row_double_click(self, event) -> None:
+        row_id = self.table.identify_row(event.y)
+        if not row_id:
+            return
+        if getattr(self, "_detail_open", "") == row_id:
+            self._hide_detail()
+            return
+        item = getattr(self, "_rows", {}).get(row_id)
+        if item is not None:
+            self._show_detail(row_id, item)
+
+    def _show_detail(self, row_id: str, item: dict) -> None:
+        self.detail_text.configure(state="normal")
+        self.detail_text.delete("1.0", "end")
+        self.detail_text.insert("1.0", _row_detail(item))
+        self.detail_text.configure(state="disabled")
+        if not getattr(self, "_detail_open", ""):
+            self.detail_box.pack(side="bottom", fill="x", pady=(8, 0),
+                                 before=self.table_box)
+        self.detail_box.update_idletasks()
+        lines = 6
+        try:
+            got = self.detail_text.count("1.0", "end", "displaylines")
+            lines = int(got[0] if isinstance(got, (tuple, list)) else got)
+        except (tk.TclError, TypeError, ValueError):
+            pass
+        self.detail_text.configure(height=max(4, min(14, lines + 1)))
+        self._detail_open = row_id
+        self.table.selection_set(row_id)
+
+    def _hide_detail(self) -> None:
+        if getattr(self, "_detail_open", ""):
+            self._detail_open = ""
+            self.detail_box.pack_forget()
 
     def _clear_text(self) -> None:
         self.pairs = []
         self._row_index = 0
         for row in self.table.get_children():
             self.table.delete(row)
+        if hasattr(self, "_rows"):
+            self._rows.clear()
+        self._hide_detail()
         self.table_hint.configure(text="")
 
     def _copy_all(self) -> None:

@@ -284,6 +284,8 @@ def main() -> int:
     app._switch_tab(4)
     shot("ui-dark-output.png")
     app._switch_tab(5)
+    shot("ui-dark-log.png")
+    app._switch_tab(6)
     shot("ui-dark-model.png")
 
     # ---- 深色：连续监听 + 实时字幕 ----
