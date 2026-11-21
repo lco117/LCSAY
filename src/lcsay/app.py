@@ -561,12 +561,15 @@ class LCSAYApp:
         self._spin(parent, 5, "caption_step_ms", 0, 3000, 100)
         ttk.Label(parent, text="字幕窗口秒数").grid(row=6, column=0, sticky="w", pady=3)
         self._spin(parent, 6, "caption_window_s", 2, 20, 1)
-        ttk.Label(parent, text="静音判定 ms（连续监听）").grid(row=7, column=0, sticky="w", pady=3)
-        self._spin(parent, 7, "vad_min_silence_ms", 200, 2000, 50)
-        ttk.Label(parent, text="单段上限秒").grid(row=8, column=0, sticky="w", pady=3)
-        self._spin(parent, 8, "max_speech_s", 3, 60, 1)
-        self._hint(parent, 9, "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
-        self._hint(parent, 10, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
+        ttk.Label(parent, text="字幕定稿静音 ms").grid(row=7, column=0, sticky="w", pady=3)
+        self._spin(parent, 7, "caption_min_silence_ms", 200, 2000, 50)
+        ttk.Label(parent, text="静音判定 ms（连续监听）").grid(row=8, column=0, sticky="w", pady=3)
+        self._spin(parent, 8, "vad_min_silence_ms", 200, 2000, 50)
+        ttk.Label(parent, text="单段上限秒").grid(row=9, column=0, sticky="w", pady=3)
+        self._spin(parent, 9, "max_speech_s", 3, 60, 1)
+        self._hint(parent, 10, "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
+        self._hint(parent, 11, "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快但换气会被切断，调大更稳但句末更慢。")
+        self._hint(parent, 12, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
 
     # ---------- 翻译页 ----------
     def _build_translate(self, parent: ttk.Frame) -> None:
