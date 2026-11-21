@@ -416,16 +416,13 @@ class OverlayBar:
     # ---------- 热区与右键菜单 ----------
 
     def _draw_grip(self) -> None:
-        """热区里画三个点，提示「这里能点」。"""
-        c = self.grip_canvas
-        c.delete("all")
-        p = self.palette
-        cy = self.height / 2
-        cx = self.GRIP_W / 2
-        r = max(1.2, self.height / 26)
-        for dx in (-r * 3, 0, r * 3):
-            c.create_oval(cx + dx - r, cy - r, cx + dx + r, cy + r,
-                          fill=p.text_dim, outline="")
+        """热区保持透明 —— 不再画那三个点。
+
+        热区本身不能删：整条胶囊是 WS_EX_TRANSPARENT（鼠标穿透、不挡游戏），
+        只有右端这块 20 px 不穿透，专门接右键菜单。点只是「这里能点」的提示，
+        清掉不画不影响任何功能；留着是为了换尺寸时把旧图元一并清掉。
+        """
+        self.grip_canvas.delete("all")
 
     def _show_grip(self) -> None:
         if not self._grip_ready:
