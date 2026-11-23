@@ -1,0 +1,69 @@
+name: release
+
+# 只在 tag 上触发：构建 → 当场发 Release。
+# 全程不使用 actions/upload-artifact / download-artifact，
+# 所以发布过程不产生任何 Actions storage 占用（Release 附件不计配额）。
+permissions:
+  contents: write      # 唯一需要写权限的地方
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: 已存在的 tag（如 v1.0.5），用于补发/重发资产
+        required: true
+
+# 同一个 tag 重复触发时排队而不是互相取消：不要打断正在进行的发布。
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # 与 test（build.yml）共用同一个复合 action；package: true 才会真的打包。
+      # 单元测试在打包之前就跑完，过不了测试就不会走到发 Release 那一步。
+      # 构建产物直接留在本 job 的 dist/ 下，下一步就地发 Release。
+      - uses: ./.github/actions/build-win
+        with:
+          package: "true"
+
+      - name: 发布 Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG_INPUT: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          tag="${TAG_INPUT:-${GITHUB_REF_NAME}}"
+          if [ -z "$tag" ]; then
+            echo "没有可用的 tag（既不是 tag push，也没填 workflow_dispatch 的 tag）" >&2
+            exit 1
+          fi
+          notes="docs/releases/${tag}.md"
+          files=(dist/LCSAY-*-win64.zip dist/SHA256SUMS.txt)
+          for extra in dist/LCSAY-*-win64-Setup.exe dist/LCSAY-*-win64-Portable.exe; do
+            [ -f "$extra" ] && files+=("$extra")
+          done
+          # 断言产物齐了：dist/ 里没有 zip 就说明构建环节出了问题，别发空 Release。
+          ls -l dist/LCSAY-*-win64.zip >/dev/null
+          if gh release view "$tag" >/dev/null 2>&1; then
+            # 已经手工发过：只补/更新资产，说明文字以仓库里的 notes 为准。
+            # --draft=false 必须带上：tag 被删过再推（换 tag 类型/挪提交）时，
+            # GitHub 会把原 Release 降级成 draft，只上传资产的话它永远不会公开。
+            gh release upload "$tag" "${files[@]}" --clobber
+            if [ -f "$notes" ]; then
+              gh release edit "$tag" --notes-file "$notes" --draft=false
+            else
+              gh release edit "$tag" --draft=false
+            fi
+          elif [ -f "$notes" ]; then
+            gh release create "$tag" "${files[@]}" --title "LCSAY ${tag#v}" --notes-file "$notes"
+          else
+            gh release create "$tag" "${files[@]}" --title "LCSAY ${tag#v}" --generate-notes
+          fi
