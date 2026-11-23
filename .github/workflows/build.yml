@@ -1,102 +1,23 @@
-name: build
+name: test
 
-# 默认只读：构建/测试/PR 都不需要写权限。
-# 只有 publish job 在打标签时单独提权到 contents: write。
+# 分支 / PR 上的门禁：只跑单元测试，不打包、不产任何文件。
+# 打包与发布在 release.yml（仅 tag 触发，单独提权到 contents: write）。
+# 权限因此永远只需要只读。
 permissions:
   contents: read
 
 on:
   push:
     branches: [main, master]
-    tags: ["v*"]
   pull_request:
   workflow_dispatch:
 
 jobs:
-  windows:
+  test:
     runs-on: windows-latest
     steps:
       - uses: actions/checkout@v4
-
-      - uses: actions/setup-python@v5
+      # package 默认就是 "false"，这里显式写出来是为了读的人一眼看明白不打包。
+      - uses: ./.github/actions/build-win
         with:
-          python-version: "3.13"
-
-      - name: 安装依赖
-        run: |
-          python -m pip install --upgrade pip
-          pip install -r requirements-dev.txt
-          pip install -e .
-
-      - name: 单元测试
-        run: python -m pytest -q
-
-      - name: 构建 exe
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_exe.ps1 -SkipDeps
-
-      - name: 冒烟测试（打包产物）
-        run: |
-          .\dist\LCSAY\LCSAY.exe --version
-          .\dist\LCSAY\LCSAY.exe --list-devices
-
-      - name: 构建 Portable 单文件
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_portable.ps1 -SkipDeps
-
-      - name: 安装 Inno Setup（编 Setup.exe 用）
-        run: choco install innosetup --no-progress -y
-
-      - name: 打 release 包
-        run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -SkipBuild
-
-      - name: 上传构建产物
-        uses: actions/upload-artifact@v4
-        with:
-          name: LCSAY-win64
-          path: |
-            dist/LCSAY-*-win64.zip
-            dist/LCSAY-*-win64-Setup.exe
-            dist/LCSAY-*-win64-Portable.exe
-            dist/SHA256SUMS.txt
-          retention-days: 14
-
-  publish:
-    needs: windows
-    if: startsWith(github.ref, 'refs/tags/v')
-    runs-on: ubuntu-latest
-    permissions:
-      contents: write      # 唯一需要写权限的地方
-    steps:
-      - uses: actions/checkout@v4
-
-      - uses: actions/download-artifact@v4
-        with:
-          name: LCSAY-win64
-          path: dist
-
-      - name: 发布 Release
-        shell: bash
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-        run: |
-          set -euo pipefail
-          tag="${GITHUB_REF_NAME}"
-          notes="docs/releases/${tag}.md"
-          files=(dist/LCSAY-*-win64.zip dist/SHA256SUMS.txt)
-          for extra in dist/LCSAY-*-win64-Setup.exe dist/LCSAY-*-win64-Portable.exe; do
-            [ -f "$extra" ] && files+=("$extra")
-          done
-          if gh release view "$tag" >/dev/null 2>&1; then
-            # 已经手工发过：只补/更新资产，说明文字以仓库里的 notes 为准。
-            # --draft=false 必须带上：tag 被删过再推（换 tag 类型/挪提交）时，
-            # GitHub 会把原 Release 降级成 draft，只上传资产的话它永远不会公开。
-            gh release upload "$tag" "${files[@]}" --clobber
-            if [ -f "$notes" ]; then
-              gh release edit "$tag" --notes-file "$notes" --draft=false
-            else
-              gh release edit "$tag" --draft=false
-            fi
-          elif [ -f "$notes" ]; then
-            gh release create "$tag" "${files[@]}" --title "LCSAY ${tag#v}" --notes-file "$notes"
-          else
-            gh release create "$tag" "${files[@]}" --title "LCSAY ${tag#v}" --generate-notes
-          fi
+          package: "false"
