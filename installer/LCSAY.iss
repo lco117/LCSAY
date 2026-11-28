@@ -1,6 +1,14 @@
 ﻿; LCSAY 安装程序（Inno Setup 6）
 ; 编译：ISCC.exe /DMyAppVersion=1.0.0 installer\LCSAY.iss
 ; 产物：dist\LCSAY-<版本>-win64-Setup.exe
+;
+; 设计约束：安装过程里**不下载模型**。
+; 早期版本在 [Tasks] 里放过「安装后下载识别模型」，对应 [Run] 用
+; runhidden + waituntilterminated 跑 `LCSAY.exe --fetch-model`。后果是向导停在
+; 「正在完成安装」一动不动（既没有窗口也没有进度），811 MiB 在国内单连接要十几分钟，
+; 用户不知道是卡死还是在下载，直接杀进程 —— .part 留在硬盘上，用户以为装坏了。
+; 现在安装只管落盘 + 建快捷方式，模型下载全部交给程序界面：
+; 首次启动会问一次，之后随时可以在设置页点「下载模型」。
 
 #ifndef MyAppVersion
   #define MyAppVersion "1.0.0"
@@ -41,7 +49,6 @@ Name: "english"; MessagesFile: "compiler:Default.isl"
 
 [Tasks]
 Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
-Name: "fetchmodel"; Description: "安装后下载识别模型（约 811 MB，可断点续传）"; GroupDescription: "附加任务:"; Flags: checkedonce
 
 [Files]
 Source: "..\dist\LCSAY\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -56,10 +63,20 @@ Name: "{group}\打开数据目录"; Filename: "{localappdata}\LCSAY"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
-Filename: "{app}\{#MyAppExeName}"; Parameters: "--fetch-model"; \
-  Description: "下载识别模型"; Flags: runhidden waituntilterminated; Tasks: fetchmodel
+; 只留一个「启动」勾选项，装完就结束，绝不在向导里等下载
 Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; \
   Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
 Type: filesandordirs; Name: "{app}\data"
+
+[Code]
+procedure CurPageChanged(CurPageID: Integer);
+begin
+  if CurPageID = wpFinished then
+    WizardForm.FinishedLabel.Caption :=
+      WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      'The speech model (Qwen3-ASR, about 811 MiB) is not part of this installer. ' +
+      'On first launch the app asks to download it (multi-threaded, resumable), ' +
+      'and you can start it any time from Settings > Download model.';
+end;

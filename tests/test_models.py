@@ -3,13 +3,19 @@ from __future__ import annotations
 from lcsay import models
 
 
-def test_mirrors_are_ordered_and_labelled():
+def test_mirrors_are_ordered_and_labelled(monkeypatch):
     names = [m["name"] for m in models.MIRRORS]
-    assert names[0] == "hf-mirror"
+    # 配了魔搭仓就是首选（内地 CDN 快一个量级），否则 hf-mirror 打头
+    first = "modelscope" if models.modelscope_url() else "hf-mirror"
+    assert names[0] == first, names
+    assert "hf-mirror" in names
     assert "huggingface" in names
     for item in models.MIRRORS:
-        assert item["url"].endswith(models.QWEN3_FILE)
         assert item["label"]
+        assert models.QWEN3_FILE in item["url"]
+    monkeypatch.setenv(models.MIRROR_URL_ENV, "https://example.invalid/x.gguf")
+    custom = models.build_mirrors()
+    assert custom[0]["name"] == "custom"          # 环境变量能顶到最前面
 
 
 def test_model_status_shape():

@@ -128,12 +128,15 @@ What to read out of that:
 
 Download from [Releases](https://github.com/lco117/LCSAY/releases):
 
-- `LCSAY-<version>-win64-Setup.exe` — double-click to install. Tick "also download the
-  recognition model" in the wizard and it fetches it after installing (~811 MiB, i.e.
-  850 MB, resumable). Desktop and Start-menu shortcuts are created.
+- `LCSAY-<version>-win64-Setup.exe` — double-click to install. The wizard only lays down
+  the app and shortcuts and then exits; **it never downloads the model**. The ASR model
+  (~811 MiB / 850 MB) is fetched from inside the app: once at first launch if you say yes,
+  any time later from Settings > Download model, with 24-way parallel chunks and resume.
+  The default source is the [ModelScope mirror](https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-0.6B-gguf)
+  (mainland China: 20-35 MB/s measured, so 811 MiB takes about half a minute).
 - `LCSAY-<version>-win64.zip` — portable. Unzip and run `install.bat` for a one-step
-  install (copies to `%LOCALAPPDATA%\Programs\LCSAY`, creates shortcuts, downloads the
-  model), or just double-click `LCSAY.exe` to run it in place.
+  install (copies to `%LOCALAPPDATA%\Programs\LCSAY` and creates shortcuts; the model is
+  fetched from inside the app), or just double-click `LCSAY.exe` to run it in place.
 
 On first launch, if no model is present, it asks whether to download one — you never have
 to hunt for files by hand.
@@ -159,10 +162,16 @@ its own ggml CPU and Vulkan natives — no CUDA install needed.
 | `Qwen3-ASR-0.6B-Q8_0.gguf` | 811 MiB (850 MB) | [handy-computer/Qwen3-ASR-0.6B-gguf](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) | Downloaded on first run |
 | `silero_vad_v4.onnx` | 1.7 MB | [snakers4/silero-vad](https://github.com/snakers4/silero-vad) (MIT) | Bundled |
 
+Mainland-China mirror of the GGUF (byte-identical, SHA-256 pinned):
+
+- ModelScope: <https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-0.6B-gguf> — the app's
+  default first source; Apache-2.0; the repo ships LICENSE / NOTICE / attribution
+- HF upstream: <https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf>
+
 You can also download manually and drop it into `%LOCALAPPDATA%\LCSAY\models\`:
 
 ```powershell
-lcsay --fetch-model                 # hf-mirror by default (fast in mainland China)
+lcsay --fetch-model                 # ModelScope CDN first (20-35 MB/s in CN), then hf-mirror
 lcsay --fetch-model --mirror huggingface
 ```
 

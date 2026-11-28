@@ -110,10 +110,12 @@ Python 3.13.3 / transcribe-cpp 0.4.2。输入是仓库里的 `tests/assets/zh_te
 
 从 [Releases](https://github.com/lco117/LCSAY/releases) 下载：
 
-- `LCSAY-<版本>-win64-Setup.exe` —— 双击安装，安装向导里勾选「顺便下载识别模型」
-  就会在装完后自动拉取（约 811 MiB，即 850 MB，断点续传）。装好桌面与开始菜单快捷方式。
+- `LCSAY-<版本>-win64-Setup.exe` —— 双击安装，只装程序和快捷方式，**安装过程不下载模型**
+  （装完立刻结束）。识别模型（约 811 MiB，即 850 MB）在程序里下：首次启动会问你一次，
+  之后随时可以在设置页点「下载模型」，24 路并发 + 断点续传；首选源是
+  [魔搭镜像](https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-0.6B-gguf)，国内实测 20~35 MB/s，811 MiB 约半分钟。
 - `LCSAY-<版本>-win64.zip` —— 便携版。解压后运行 `install.bat` 做一键安装
-  （复制到 `%LOCALAPPDATA%\Programs\LCSAY`、建快捷方式、下载模型），
+  （复制到 `%LOCALAPPDATA%\Programs\LCSAY`、建快捷方式；模型同样在程序界面里下），
   或者直接双击 `LCSAY.exe` 用绿色模式跑。
 
 首次启动如果没有模型，程序会自己弹窗问你要不要下载，不需要手动找文件。
@@ -139,12 +141,21 @@ Vulkan 原生库，不用另装 CUDA。
 | `Qwen3-ASR-0.6B-Q8_0.gguf` | 811 MiB（850 MB） | [handy-computer/Qwen3-ASR-0.6B-gguf](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) | 首次运行下载 |
 | `silero_vad_v4.onnx` | 1.7 MB | [snakers4/silero-vad](https://github.com/snakers4/silero-vad)（MIT） | 已内置 |
 
+GGUF 的国内镜像（字节与原版一致，SHA-256 已钉死）：
+
+- 魔搭 ModelScope：<https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-0.6B-gguf>
+  —— 程序默认首选源，Apache-2.0，仓库里带 LICENSE / NOTICE / 归属说明
+- HF 上游：<https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf>
+
 手动下载也可以，放到 `%LOCALAPPDATA%\LCSAY\models\`：
 
 ```powershell
-lcsay --fetch-model                 # 默认 hf-mirror（国内直连）
+lcsay --fetch-model                 # 默认魔搭 CDN（国内 20~35 MB/s），失败自动换 hf-mirror
 lcsay --fetch-model --mirror huggingface
 ```
+
+想临时换源不用重打包：`set LCSAY_MODEL_MIRROR_URL=<完整文件 URL>` 或
+`set LCSAY_MODELSCOPE_REPO=<owner>/<repo>`；并发数 `LCSAY_MODEL_CONNECTIONS`（默认 24）。
 
 程序会依次在下面这些位置找模型，找到就用，不会重复下载：
 

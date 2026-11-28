@@ -2,18 +2,22 @@
 .SYNOPSIS
     便携版一键安装（由 install.bat 调用）。
 
-    做四件事：复制到 %LOCALAPPDATA%\Programs\LCSAY、建开始菜单与桌面快捷方式、
-    可选下载识别模型、可选立即启动。全部是当前用户范围，不需要管理员权限。
+    只做三件事：复制到 %LOCALAPPDATA%\Programs\LCSAY、建开始菜单与桌面快捷方式、
+    可选立即启动。全部是当前用户范围，不需要管理员权限。
 
-.PARAMETER NoModel
-    跳过模型下载（想稍后自己在程序里点「下载模型」时用）。
+    识别模型**不在安装过程里下载**：装完启动程序，首次运行会问你要不要下
+    （24 路并发 + 断点续传），之后也能在设置页点「下载模型」。
+    真要在这儿下就显式加 -Model，进度条会打在当前控制台里。
+
+.PARAMETER Model
+    装完后在控制台里下载识别模型（默认不做，交给程序界面）。
 .PARAMETER NoLaunch
     装完不自动启动。
 .PARAMETER Dir
     自定义安装目录。
 #>
 param(
-    [switch]$NoModel,
+    [switch]$Model,
     [switch]$NoLaunch,
     [string]$Dir
 )
@@ -46,7 +50,7 @@ if ($running) {
 if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }
 New-Item -ItemType Directory -Path $Dir -Force | Out-Null
 Copy-Item -Path (Join-Path $source "*") -Destination $Dir -Recurse -Force
-Write-Host "  [1/4] 文件已复制" -ForegroundColor Green
+Write-Host "  [1/3] 文件已复制" -ForegroundColor Green
 
 # 2) 快捷方式
 $exe = Join-Path $Dir "LCSAY.exe"
@@ -67,25 +71,21 @@ $deskLnk.WorkingDirectory = $Dir
 $deskLnk.IconLocation = $icon
 $deskLnk.Description = "LCSAY 实时语音翻译"
 $deskLnk.Save()
-Write-Host "  [2/4] 快捷方式已创建（桌面 + 开始菜单）" -ForegroundColor Green
+Write-Host "  [2/3] 快捷方式已创建（桌面 + 开始菜单）" -ForegroundColor Green
 
-# 3) 模型
-if (-not $NoModel) {
-    Write-Host "  [3/4] 检查识别模型（约 811 MB，支持断点续传）" -ForegroundColor Cyan
+# 3) 启动（模型在程序里下）
+if ($Model) {
+    Write-Host "  按 -Model 要求，在控制台里下载识别模型（约 811 MiB，24 路并发，可断点续传）" -ForegroundColor Cyan
     & $exe --fetch-model
     if ($LASTEXITCODE -ne 0) {
-        Write-Host "  模型没下载成功，程序首次启动时会再问你一次。" -ForegroundColor Yellow
+        Write-Host "  这次没下成，程序首次启动时会再问你一次。" -ForegroundColor Yellow
     }
-} else {
-    Write-Host "  [3/4] 跳过模型下载（首次启动时程序会提示）" -ForegroundColor Yellow
 }
-
-# 4) 启动
 if (-not $NoLaunch) {
     Start-Process -FilePath $exe -WorkingDirectory $Dir
-    Write-Host "  [4/4] 已启动" -ForegroundColor Green
+    Write-Host "  [3/3] 已启动（首次运行会问是否下载识别模型）" -ForegroundColor Green
 } else {
-    Write-Host "  [4/4] 不自动启动" -ForegroundColor Yellow
+    Write-Host "  [3/3] 不自动启动；识别模型在程序里下（首次运行会问）" -ForegroundColor Yellow
 }
 
 Write-Host ""

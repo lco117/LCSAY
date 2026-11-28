@@ -57,10 +57,16 @@ if (-not $SkipZip) {
 }
 
 # Setup.exe（装了 Inno Setup 6 才会编）
+# winget 装的是用户级目录，Program Files 下没有，所以三个位置都看
 $iscc = @(
     "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe",
-    "$env:ProgramFiles\Inno Setup 6\ISCC.exe"
+    "$env:ProgramFiles\Inno Setup 6\ISCC.exe",
+    "$env:LOCALAPPDATA\Programs\Inno Setup 6\ISCC.exe"
 ) | Where-Object { Test-Path $_ } | Select-Object -First 1
+if (-not $iscc) {
+    $cmd = Get-Command ISCC.exe -ErrorAction SilentlyContinue
+    if ($cmd) { $iscc = $cmd.Source }
+}
 
 if ($iscc) {
     Write-Host "编译安装程序（$iscc）" -ForegroundColor Cyan

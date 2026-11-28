@@ -1,5 +1,43 @@
 # 更新日志
 
+## 1.0.6
+
+### 变更
+- **安装向导不再下载模型**：`LCSAY.iss` 去掉 `fetchmodel` 任务与那条
+  `runhidden waituntilterminated` 的 `[Run]`。以前勾选后向导会卡在「正在完成安装」
+  ——没有进度、没有取消，811 MiB 单连接要十几分钟，用户以为装死了直接杀进程。
+  现在安装器只落盘 + 建快捷方式，模型统一在程序里下（首次启动问一次，设置页随时点）。
+  安装完成的最后一页会写清楚这一点。
+
+### 优化
+- **模型下载提速 6~25 倍**：hf-mirror 现在把文件 302 到 Xet CAS
+  （`cas-bridge.xethub.hf.co`），瓶颈是**单连接限速**。改为：
+  先把 302 解析一次拿到最终地址，再按 2 MiB 分片、**24 路并发** Range 下载。
+  实测从 0.12~0.25 MB/s 提到 3.2~5 MB/s（811 MiB 从「一小时」到「3~5 分钟」）。
+  - `LCSAY_MODEL_CONNECTIONS` 调并发数（1 表示退回旧的单连接顺序下载，上限 48）
+  - `.part.json` 记录已完成分片，中断/取消后只补缺的分片
+  - `LCSAY_MODEL_MIRROR_URL` / `LCSAY_MODELSCOPE_REPO` 可临时换源，不用重打包
+  - 新增 ModelScope 魔搭源（内地 CDN 单连接实测 20 MB/s，`MODELSCOPE_REPO` 填仓库名即启用）
+  - 镜像不认 Range（回 200）时自动退回单连接，不会写错文件
+- 设置页下载进度多显示「N 路并发」。
+
+### 分发
+- **模型已镜像到魔搭**：https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-0.6B-gguf
+  （public，Apache-2.0，含 LICENSE/NOTICE/ATTRIBUTION/模型卡）。`models.py` 的
+  `MODELSCOPE_REPO` 已填，默认首选源；LCSAY 实测 24 路 **35 MB/s**，811 MiB 约 23 秒。
+- `scripts/upload_modelscope.py`：核对 sha256 → 硬链接拼 staging → `create_model` +
+  `upload_folder`；`--dry-run` 只核对。走 SDK，不用会缺 `pkg_resources` 的 CLI。
+
+### 文档 / 发布工具
+- **魔搭镜像的合规材料**：`docs/modelscope/` 里放好 `README.md`（模型卡）、
+  `ATTRIBUTION.md`（改动为零、字节数、sha256、两级上游地址）、以及从上游原样拷来的
+  `LICENSE` 与 `NOTICE`。依据：`Qwen3-ASR-0.6B` 为 Apache-2.0，
+  `ggml-org` 已在魔搭转发同款，再分发只需履行 §4 四条义务。
+- **`scripts/upload_modelscope.py`**：上传前先核对字节数与 SHA-256（对不上直接拒绝），
+  用硬链接把四个合规文件 + GGUF 拼进 staging（不复制 811 MiB），再 `create_model` +
+  `upload_folder`。走 SDK 而非 `modelscope upload` CLI（3.13 下 CLI 缺 `pkg_resources`），
+  `--dry-run` 只核对不上传。
+
 ## 1.0.5
 
 ### 新增

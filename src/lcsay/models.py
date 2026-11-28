@@ -1,18 +1,26 @@
-"""模型文件：定位、断点续传下载。
+"""模型文件：定位、多路并发断点续传下载。
 
 ASR 模型不随程序分发（Q8_0 约 811 MiB），首次运行时下载到
 `数据目录/models/Qwen3-ASR-0.6B-Q8_0.gguf`。VAD 的 ONNX 只有 1.7 MiB，
 直接内置在包里（`assets/silero_vad_v4.onnx`），所以离线也能先跑起来。
 
-下载策略：
-- 多个镜像按顺序试（hf-mirror 国内直连，huggingface 走系统代理）。
-- 支持 Range 断点续传：先写 `.part`，校验字节数后再原子改名。
+下载策略（实测数据见 docs/RELEASE.md「国内下载速度」）：
+
+- 多个镜像按顺序试：自建 ModelScope 仓（配了才用）→ hf-mirror → Hugging Face。
+  hf-mirror 现在把文件 302 到 Xet CAS（`cas-bridge.xethub.hf.co`），国内单连接
+  只有 100~250 KB/s，**但限速是按连接算的**：实测 24 路并发稳定 3~5 MB/s，
+  所以默认 24 路 Range 分片并发，整体提速 10 倍以上。
+- 每片都重新过 302 会慢一半（每次 TLS + 签名跳转），所以先把 302 解析一次，
+  再让所有分片直连最终的 CDN 地址（Xet CAS）。
+- 断点续传：单个 `.part` 按 4 MiB 预分配，`.part.json` 记录已完成分片，中断后只补缺片。
+- 校验：官方 sha256（钉值优先，其次镜像 ETag / X-Linked-Etag），不符就删掉重来。
 - 进度回调给 UI，下载在后台线程里跑，可取消。
 """
 
 from __future__ import annotations
 
 import hashlib
+import json
 import logging
 import os
 import re
@@ -37,23 +45,92 @@ QWEN3_MIN_VALID = 800_000_000     # 小于这个数一定不完整
 QWEN3_SHA256 = "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"
 SKIP_HASH_ENV = "LCSAY_SKIP_MODEL_HASH"
 
-MIRRORS: tuple[dict, ...] = (
-    {
-        "name": "hf-mirror",
-        "label": "HF 镜像（国内直连）",
-        "url": f"https://hf-mirror.com/{QWEN3_REPO}/resolve/main/{QWEN3_FILE}",
-        "use_proxy": False,
-    },
-    {
-        "name": "huggingface",
-        "label": "Hugging Face（走系统代理）",
-        "url": f"https://huggingface.co/{QWEN3_REPO}/resolve/main/{QWEN3_FILE}",
-        "use_proxy": True,
-    },
-)
+# --- 加速相关 -----------------------------------------------------------
+CONNECTIONS_ENV = "LCSAY_MODEL_CONNECTIONS"        # 分片并发数，默认 24
+MIRROR_URL_ENV = "LCSAY_MODEL_MIRROR_URL"          # 临时换源：完整文件 URL
+MODELSCOPE_REPO_ENV = "LCSAY_MODELSCOPE_REPO"      # 临时换源：魔搭仓库名
+
+# 已镜像到魔搭（字节完全一致 → sha256 不变，校验值不用改）：
+#   https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-0.6B-gguf
+# 内地 CDN 实测单连接 20 MB/s、多路 25 MB/s，811 MiB 约 40 秒。填了它就是首选源。
+# 换仓库（比如挪到组织名下）改这里即可，上传流程见 docs/RELEASE.md「模型分发」。
+MODELSCOPE_REPO = "aawdawd/Qwen3-ASR-0.6B-gguf"
+
+MAX_CONNECTIONS = 24               # 默认并发分片数（实测 24 路最划算，上限 48）
+CHUNK_SIZE = 2 * 1024 * 1024       # 每片 2 MiB -> 811 MiB 约 406 片（取消时最多丢 2 MiB/连接）
+CHUNK_RETRIES = 3
+
+
+def _mirror_common() -> tuple[dict, ...]:
+    """固定镜像：hf-mirror 国内直连，huggingface 走系统代理。"""
+    return (
+        {
+            "name": "hf-mirror",
+            "label": "HF 镜像（国内直连）",
+            "url": f"https://hf-mirror.com/{QWEN3_REPO}/resolve/main/{QWEN3_FILE}",
+            "use_proxy": False,
+        },
+        {
+            "name": "huggingface",
+            "label": "Hugging Face（走系统代理）",
+            "url": f"https://huggingface.co/{QWEN3_REPO}/resolve/main/{QWEN3_FILE}",
+            "use_proxy": True,
+        },
+    )
+
+
+def modelscope_url() -> str:
+    """魔搭仓库的文件下载直链；没配仓库名就返回空串。"""
+    repo = (os.environ.get(MODELSCOPE_REPO_ENV) or MODELSCOPE_REPO or "").strip().strip("/")
+    if not repo or "/" not in repo:
+        return ""
+    return (
+        f"https://modelscope.cn/api/v1/models/{repo}/repo"
+        f"?Revision=master&FilePath={QWEN3_FILE}"
+    )
+
+
+def build_mirrors() -> tuple[dict, ...]:
+    """首选自定义 -> 魔搭 -> hf-mirror -> huggingface。环境变量可临时加源。"""
+    items: list[dict] = []
+    custom = (os.environ.get(MIRROR_URL_ENV) or "").strip()
+    if custom:
+        items.append({
+            "name": "custom",
+            "label": "自定义镜像（LCSAY_MODEL_MIRROR_URL）",
+            "url": custom,
+            "use_proxy": False,
+        })
+    ms = modelscope_url()
+    if ms:
+        items.append({
+            "name": "modelscope",
+            "label": "ModelScope 魔搭（国内 CDN，最快）",
+            "url": ms,
+            "use_proxy": False,
+        })
+    items.extend(_mirror_common())
+    return tuple(items)
+
+
+MIRRORS: tuple[dict, ...] = build_mirrors()
+
+
+def max_connections() -> int:
+    """并发分片数：默认 16，`LCSAY_MODEL_CONNECTIONS` 可调，1 表示退回单连接。"""
+    raw = (os.environ.get(CONNECTIONS_ENV) or "").strip()
+    try:
+        value = int(raw) if raw else MAX_CONNECTIONS
+    except ValueError:
+        value = MAX_CONNECTIONS
+    return max(1, min(48, value))
 
 
 _HEX64 = re.compile(r"(?:sha256:)?([0-9a-fA-F]{64})")
+
+
+def ua_headers() -> dict:
+    return {"User-Agent": f"LCSAY/{__version__} (+https://github.com/lco117/LCSAY)"}
 
 
 def sha256_from_headers(headers) -> str:
@@ -83,9 +160,8 @@ def expected_sha256(mirror: dict, opener) -> str:
     """官方哈希：优先用钉死的常量，其次问镜像要 ETag。拿不到返回空串。"""
     if QWEN3_SHA256:
         return QWEN3_SHA256.lower()
-    headers = {"User-Agent": f"LCSAY/{__version__} (+https://github.com/lco117/LCSAY)"}
     try:
-        request = urllib.request.Request(mirror["url"], method="HEAD", headers=headers)
+        request = urllib.request.Request(mirror["url"], method="HEAD", headers=ua_headers())
         with opener.open(request, timeout=20) as resp:
             return sha256_from_headers(resp.headers)
     except Exception as exc:                    # noqa: BLE001 - 拿不到就走“拒绝安装”
@@ -94,7 +170,7 @@ def expected_sha256(mirror: dict, opener) -> str:
 
 
 def qwen3_path() -> Path | None:
-    """找现成的 GGUF：数据目录 → 项目 models/ → HuggingFace 缓存。"""
+    """找现成的 GGUF：数据目录 -> 项目 models/ -> HuggingFace 缓存。"""
     import glob
 
     target = models_dir() / QWEN3_FILE
@@ -134,6 +210,7 @@ def model_status() -> dict:
         "size_label": human_mb(found.stat().st_size) if found else human_mb(QWEN3_SIZE),
         "partial_bytes": int(part.stat().st_size) if part.is_file() else 0,
         "mirrors": [{"name": m["name"], "label": m["label"]} for m in MIRRORS],
+        "connections": max_connections(),
     }
 
 
@@ -149,6 +226,7 @@ class DownloadTask:
     message: str = ""
     path: str = ""
     error: str = ""
+    connections: int = 1
     started_at: float = 0.0
     cancel: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
@@ -173,11 +251,30 @@ class DownloadTask:
             "message": self.message,
             "path": self.path,
             "error": self.error,
+            "connections": self.connections,
         }
 
 
+class _Canceled(RuntimeError):
+    pass
+
+
+class _NoRange(RuntimeError):
+    """镜像不认 Range（拿不到 206），只能退回单连接顺序下载。"""
+
+
+def chunk_ranges(total: int | None = None, size: int | None = None) -> list[tuple[int, int]]:
+    """把 [0, total) 切成闭区间分片列表。默认值运行时读常量，便于测试替换。"""
+    total = QWEN3_SIZE if total is None else int(total)
+    size = CHUNK_SIZE if size is None else int(size)
+    if total <= 0 or size <= 0:
+        return []
+    count = (total + size - 1) // size
+    return [(i * size, min((i + 1) * size, total) - 1) for i in range(count)]
+
+
 class ModelDownloader:
-    """可取消、可分镜像重试的下载器（单实例，UI 持有一个）。"""
+    """可取消、可分镜像重试、可分片并发的下载器（单实例，UI 持有一个）。"""
 
     def __init__(self, on_progress=None) -> None:
         self.task = DownloadTask()
@@ -204,7 +301,8 @@ class ModelDownloader:
             if self.running:
                 return self.task.to_dict()
             task = DownloadTask(mirror=mirror or "", started_at=time.time(),
-                                total_bytes=QWEN3_SIZE)
+                                total_bytes=QWEN3_SIZE,
+                                connections=max_connections())
             self.task = task
             task.thread = threading.Thread(
                 target=self._run, args=(task, mirror), name="model-download", daemon=True
@@ -221,9 +319,10 @@ class ModelDownloader:
                 pass
 
     def _run(self, task: DownloadTask, mirror: str | None) -> None:
-        order = [m for m in MIRRORS if not mirror or m["name"] == mirror] or list(MIRRORS)
+        mirrors = list(MIRRORS) or list(_mirror_common())
+        order = [m for m in mirrors if not mirror or m["name"] == mirror] or mirrors
         if mirror:
-            order += [m for m in MIRRORS if m["name"] != mirror]
+            order += [m for m in mirrors if m["name"] != mirror]
         target = qwen3_target()
         part = target.with_suffix(target.suffix + ".part")
         errors: list[str] = []
@@ -246,27 +345,76 @@ class ModelDownloader:
                 errors.append(f"{item['name']}: {exc}")
                 log.warning("镜像 %s 下载失败：%s", item["name"], exc)
                 task.message = f"{item['label']} 失败，换下一个源"
+                task.speed_bps = 0.0
                 self._emit()
         task.phase = "error"
         task.error = "；".join(errors) or "所有镜像都不可用"
         task.message = "下载失败"
         self._emit()
 
+    # ---------- 分片断点记录 ----------
+    @staticmethod
+    def _sidecar(part: Path) -> Path:
+        return part.with_name(part.name + ".json")
+
+    def _reset_part(self, part: Path) -> None:
+        for path in (part, self._sidecar(part)):
+            try:
+                path.unlink()
+            except OSError:
+                pass
+
+    def _load_done(self, side: Path, total: int, count: int) -> set[int]:
+        try:
+            data = json.loads(side.read_text("utf-8"))
+        except Exception:
+            return set()
+        if int(data.get("total") or 0) != int(total) or int(data.get("chunk") or 0) != CHUNK_SIZE:
+            return set()
+        done = {int(i) for i in (data.get("done") or []) if isinstance(i, (int, float))}
+        return {i for i in done if 0 <= i < count}
+
+    def _save_done(self, side: Path, total: int, count: int, done) -> None:
+        tmp = side.with_name(side.name + ".tmp")
+        try:
+            tmp.write_text(json.dumps({
+                "total": total, "chunk": CHUNK_SIZE, "chunks": count, "done": sorted(done),
+            }), "utf-8")
+            os.replace(tmp, side)
+        except OSError as exc:
+            log.debug("写断点记录失败：%s", exc)
+
+    # ---------- 下载 ----------
+    # ---------- 地址解析 ----------
+    def _resolve_url(self, mirror: dict, opener) -> str:
+        """跟随一次 302，返回最终文件地址；失败就用原地址。"""
+        headers = ua_headers()
+        headers["Range"] = "bytes=0-0"
+        try:
+            request = urllib.request.Request(mirror["url"], headers=headers)
+            with opener.open(request, timeout=25) as resp:
+                final = (resp.geturl() or "").strip()
+                try:
+                    resp.read(1)
+                except Exception:
+                    pass
+        except Exception as exc:            # noqa: BLE001 - 解析不到就用原地址
+            log.info("解析 %s 的最终地址失败：%s", mirror["name"], exc)
+            return mirror["url"]
+        if final and final != mirror["url"]:
+            log.info("%s 最终地址：%s", mirror["name"], final.split("?")[0])
+            return final
+        return mirror["url"]
+
     def _fetch(self, mirror: dict, part: Path, target: Path, task: DownloadTask) -> None:
+        """一个镜像的完整下载：并发分片优先，不支持 Range 就退回单连接。"""
         task.mirror = mirror["name"]
         task.phase = "connecting"
-        task.message = f"连接 {mirror['label']}…"
+        task.message = f"连接 {mirror['label']}（解析下载地址）…"
+        task.speed_bps = 0.0
         self._emit()
 
         target.parent.mkdir(parents=True, exist_ok=True)
-        have = part.stat().st_size if part.is_file() else 0
-        headers = {"User-Agent": f"LCSAY/{__version__} (+https://github.com/lco117/LCSAY)"}
-        if have:
-            headers["Range"] = f"bytes={have}-"
-            task.message = f"从 {human_mb(have)} 处续传…"
-            self._emit()
-
-        request = urllib.request.Request(mirror["url"], headers=headers)
         opener = urllib.request.build_opener()
         if not mirror.get("use_proxy", True):
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
@@ -278,20 +426,77 @@ class ModelDownloader:
                 f"拿不到 {mirror['label']} 的官方校验和，拒绝安装未校验的模型"
                 f"（应急可设 {SKIP_HASH_ENV}=1 跳过）")
 
+        conns = max_connections()
+        task.connections = conns
+        # 先把 302 解析一次：hf-mirror 会跳到 Xet CAS / CDN，每片都跳一次要多花
+        # 一次 TLS + 签名往返，实测吞吐掉一半（1.6 MB/s vs 3.0 MB/s）。
+        direct = mirror
+        if conns > 1:
+            final_url = self._resolve_url(mirror, opener)
+            if final_url != mirror["url"]:
+                direct = {**mirror, "url": final_url}
+        if conns > 1:
+            try:
+                self._fetch_parallel(direct, opener, part, task, conns)
+            except _NoRange:
+                log.info("镜像 %s 不支持 Range，退回单连接下载", mirror["name"])
+                self._reset_part(part)
+                task.message = f"{mirror['label']} 不支持分片，改用单连接…"
+                self._emit()
+                self._fetch_stream(direct, opener, part, task)
+        else:
+            self._fetch_stream(direct, opener, part, task)
+
+        size = part.stat().st_size if part.is_file() else 0
+        if size < QWEN3_MIN_VALID:
+            raise RuntimeError(f"下载不完整（{human_mb(size)} / {human_mb(QWEN3_SIZE)}）")
+
+        if expected:
+            task.phase = "verifying"
+            task.message = "校验模型文件…"
+            self._emit()
+            actual = sha256_of(part)
+            if actual != expected:
+                self._reset_part(part)
+                raise RuntimeError(
+                    f"模型校验和不匹配（期望 {expected[:12]}…，实际 {actual[:12]}…），已删除")
+            log.info("模型校验通过：%s", actual[:16])
+        else:
+            log.warning("按 %s=1 跳过了模型哈希校验", SKIP_HASH_ENV)
+
+        os.replace(part, target)
+        try:
+            self._sidecar(part).unlink()
+        except OSError:
+            pass
+        log.info("模型已就绪：%s（%s）", target, human_mb(size))
+
+    def _fetch_stream(self, mirror: dict, opener, part: Path, task: DownloadTask) -> None:
+        """单连接顺序下载：兜底路径，也用于续传不支持 Range 的源。"""
+        have = part.stat().st_size if part.is_file() else 0
+        headers = ua_headers()
+        if have:
+            headers["Range"] = f"bytes={have}-"
+            task.message = f"从 {human_mb(have)} 处续传…"
+            self._emit()
+
+        request = urllib.request.Request(mirror["url"], headers=headers)
         started = time.time()
         base_done = have
+        task.phase = "downloading"
+        task.total_bytes = max(QWEN3_SIZE, have)
+        task.done_bytes = have
+        self._emit()
         try:
             with opener.open(request, timeout=30) as resp:
                 status = getattr(resp, "status", 200)
                 length = int(resp.headers.get("Content-Length") or 0)
                 if have and status != 206:
-                    # 服务端不认 Range：从头写
                     have = 0
                     base_done = 0
                 total = (length + have) if length else QWEN3_SIZE
                 task.total_bytes = max(total, have)
                 task.done_bytes = have
-                task.phase = "downloading"
                 self._emit()
                 mode = "ab" if have else "wb"
                 with open(part, mode) as fh:
@@ -309,35 +514,141 @@ class ModelDownloader:
                         self._emit()
         except urllib.error.HTTPError as exc:
             if exc.code in (416,):        # 断点已经超过文件长度：删掉重来
-                try:
-                    part.unlink()
-                except OSError:
-                    pass
+                self._reset_part(part)
             raise
 
-        size = part.stat().st_size if part.is_file() else 0
-        if size < QWEN3_MIN_VALID:
-            raise RuntimeError(f"下载不完整（{human_mb(size)} / {human_mb(QWEN3_SIZE)}）")
+    def _fetch_parallel(self, mirror: dict, opener, part: Path, task: DownloadTask,
+                        conns: int) -> None:
+        """按 CHUNK_SIZE 分片、conns 路并发下载到同一个 `.part` 文件。"""
+        total = QWEN3_SIZE
+        ranges = chunk_ranges(total)
+        count = len(ranges)
+        side = self._sidecar(part)
 
-        if expected:
-            task.phase = "verifying"
-            task.message = "校验模型文件…"
-            self._emit()
-            actual = sha256_of(part)
-            if actual != expected:
-                try:
-                    part.unlink()
-                except OSError:
-                    pass
-                raise RuntimeError(
-                    f"模型校验和不匹配（期望 {expected[:12]}…，实际 {actual[:12]}…），已删除")
-            log.info("模型校验通过：%s", actual[:16])
+        resumable = part.is_file() and part.stat().st_size == total
+        if resumable:
+            done = self._load_done(side, total, count)
         else:
-            log.warning("按 %s=1 跳过了模型哈希校验", SKIP_HASH_ENV)
+            self._reset_part(part)
+            done = set()
+            with open(part, "wb") as fh:
+                fh.truncate(total)
 
-        os.replace(part, target)
-        log.info("模型已就绪：%s（%s）", target, human_mb(size))
+        pending = [i for i in range(count) if i not in done]
+        task.phase = "downloading"
+        task.total_bytes = total
+        task.done_bytes = sum(ranges[i][1] - ranges[i][0] + 1 for i in done)
+        if done:
+            task.message = f"续传：已完成 {len(done)}/{count} 片，剩 {len(pending)} 片"
+        else:
+            task.message = f"{conns} 路并发下载（每片 {CHUNK_SIZE // 1024 // 1024} MiB）"
+        task.speed_bps = 0.0
+        self._emit()
+        if not pending:
+            return
 
+        lock = threading.Lock()
+        written: dict[int, int] = {i: ranges[i][1] - ranges[i][0] + 1 for i in done}
+        base = task.done_bytes
+        started = time.time()
+        cursor = {"next": 0}
+        fatal: list[BaseException] = []
 
-class _Canceled(RuntimeError):
-    pass
+        def worker() -> None:
+            while True:
+                if task.cancel.is_set():
+                    return
+                with lock:
+                    if cursor["next"] >= len(pending):
+                        return
+                    idx = pending[cursor["next"]]
+                    cursor["next"] += 1
+                start, end = ranges[idx]
+                try:
+                    self._fetch_chunk(mirror, opener, part, side, idx, start, end,
+                                      total, count, task, written, done, lock, base, started)
+                except (_Canceled, _NoRange) as exc:
+                    if isinstance(exc, _NoRange):
+                        with lock:
+                            fatal.append(exc)
+                    return
+                except Exception as exc:      # noqa: BLE001 - 汇总后统一报
+                    with lock:
+                        fatal.append(exc)
+                    return
+
+        threads = [
+            threading.Thread(target=worker, name=f"model-chunk-{i}", daemon=True)
+            for i in range(min(conns, len(pending)))
+        ]
+        for item in threads:
+            item.start()
+        for item in threads:
+            while item.is_alive():
+                item.join(0.2)
+
+        if task.cancel.is_set():
+            self._save_done(side, total, count, done)
+            raise _Canceled()
+        if fatal:
+            self._save_done(side, total, count, done)
+            raise fatal[0]
+        if len(done) < count:
+            self._save_done(side, total, count, done)
+            raise RuntimeError(f"分片没下全（{len(done)}/{count}）")
+
+    def _fetch_chunk(self, mirror: dict, opener, part: Path, side: Path, idx: int,
+                     start: int, end: int, total: int, count: int, task: DownloadTask,
+                     written: dict, done: set, lock: threading.Lock,
+                     base: int, started: float) -> None:
+        """下一片：Range 闭区间，失败重试；写成功才在断点记录里标记完成。"""
+        want = end - start + 1
+        headers = ua_headers()
+        headers["Range"] = f"bytes={start}-{end}"
+        last_error: Exception | None = None
+        for attempt in range(CHUNK_RETRIES):
+            if task.cancel.is_set():
+                raise _Canceled()
+            got = 0
+            try:
+                request = urllib.request.Request(mirror["url"], headers=headers)
+                with opener.open(request, timeout=30) as resp:
+                    status = getattr(resp, "status", 200)
+                    if status != 206:
+                        raise _NoRange(f"Range 请求返回 {status}")
+                    with open(part, "r+b") as fh:
+                        fh.seek(start)
+                        while got < want:
+                            if task.cancel.is_set():
+                                raise _Canceled()
+                            block = resp.read(min(1 << 20, want - got))
+                            if not block:
+                                break
+                            fh.write(block)
+                            got += len(block)
+                            with lock:
+                                written[idx] = got
+                                task.done_bytes = sum(written.values())
+                                elapsed = max(1e-3, time.time() - started)
+                                task.speed_bps = max(0.0, task.done_bytes - base) / elapsed
+                            self._emit()
+            except (_Canceled, _NoRange):
+                raise
+            except Exception as exc:          # noqa: BLE001 - 分片重试
+                last_error = exc
+                with lock:
+                    written[idx] = 0
+                if attempt + 1 < CHUNK_RETRIES:
+                    time.sleep(0.5 * (attempt + 1))
+                continue
+            if got == want:
+                with lock:
+                    written[idx] = want
+                    done.add(idx)
+                    task.done_bytes = sum(written.values())
+                    snapshot = set(done)
+                self._save_done(side, total, count, snapshot)
+                return
+            last_error = RuntimeError(f"只收到 {got}/{want} 字节")
+            time.sleep(0.5 * (attempt + 1))
+        raise RuntimeError(f"分片 {idx} 失败：{last_error}")

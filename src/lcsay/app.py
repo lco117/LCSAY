@@ -1810,9 +1810,11 @@ class LCSAYApp:
         self.progress.configure(value=float(payload.get("percent") or 0))
         phase = payload.get("phase")
         if phase == "downloading":
+            conns = int(payload.get("connections") or 1)
+            lanes = f" · {conns} 路并发" if conns > 1 else ""
             self.model_hint.configure(
                 text=f"{payload['done_label']} / {payload['total_label']} · "
-                     f"{payload.get('speed_label', '')} · {payload.get('mirror', '')}"
+                     f"{payload.get('speed_label', '')}{lanes} · {payload.get('mirror', '')}"
             )
         elif phase == "done":
             self._refresh_model_status()
