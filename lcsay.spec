@@ -52,6 +52,10 @@ datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
           ("src/lcsay/assets/fonts", "lcsay/assets/fonts"),
           # 托盘图标：运行时用 LoadImageW 从文件读，必须在包里
           ("assets/lcsay.ico", "lcsay/assets"),
+          # 顶栏/任务栏图标（Tk 的 PhotoImage 只认 PNG，不认 ICO）
+          ("assets/lcsay.png", "lcsay/assets"),
+          # 「项目主页」按钮上的 GitHub 猫（白描边 + 透明底）
+          ("assets/github.png", "lcsay/assets"),
           # 开启 OSC 的图文教程（三张实机截图）
           ("src/lcsay/assets/osc", "lcsay/assets/osc")]
 

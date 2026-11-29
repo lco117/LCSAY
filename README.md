@@ -1,8 +1,17 @@
-# LCSAY
+<p align="center">
+  <img src="docs/assets/lcsay-icon.png" width="104" height="104" alt="LCSAY icon">
+</p>
 
-[中文](README_CN.md) | **English**
+<h1 align="center">LCSAY</h1>
 
-**Say a line — the translation shows up on screen and in VRChat's chatbox.**
+<p align="center">
+  <b>Say a line — the translation shows up on screen and in VRChat's chatbox.</b><br>
+  <a href="README_CN.md">中文</a> | <b>English</b>
+</p>
+
+<p align="center">
+  <img src="docs/assets/ui-dark-vad-caption.png" width="720" alt="Always listening with live captions">
+</p>
 
 LCSAY is a small Windows desktop tool that translates speech from your microphone in
 real time and puts it in **VRChat's chatbox (OSC)**, **the system clipboard**, and a

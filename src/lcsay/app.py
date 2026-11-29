@@ -202,6 +202,7 @@ class LCSAYApp:
         self._overlay_idle_since = None
 
         self.root.title(f"{tr(APP_TITLE)} v{__version__}")
+        self._icon_image = self._load_window_icon()
         self.root.minsize(1000, 760)
         # 居中：overrideredirect 的窗口不会自己居中，不显式给坐标就落在左上角
         from .chrome import work_area
@@ -240,6 +241,24 @@ class LCSAYApp:
         self.root.after(500, self._auto_load_model)
         self.root.after(400, self._start_tray)
         self.root.after(6000, self._schedule_update_check)
+
+    def _load_window_icon(self) -> tk.PhotoImage | None:
+        """任务栏 / Alt+Tab 的窗口图标，和顶栏那张是同一张图。
+
+        成品 exe 的图标由 PyInstaller 打进可执行文件，源码直跑时没有，
+        所以这里补一次 iconphoto。返回值必须留在实例上：Tk 的图片不参与
+        Python 的引用计数，局部变量一回收窗口图标就变空白。
+        """
+        try:
+            path = asset_path("lcsay.png")
+            if not path.is_file():
+                return None
+            image = tk.PhotoImage(file=str(path))
+            self.root.iconphoto(True, image)
+            return image
+        except Exception as exc:                # noqa: BLE001
+            log.info("窗口图标加载失败：%s", exc)
+            return None
 
     # ---------- 样式与布局 ----------
     def _switch_tab(self, index: int) -> None:

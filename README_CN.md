@@ -1,8 +1,17 @@
-# LCSAY
+<p align="center">
+  <img src="docs/assets/lcsay-icon.png" width="104" height="104" alt="LCSAY 图标">
+</p>
 
-**中文** | [English](README.md)
+<h1 align="center">LCSAY</h1>
 
-**说一句，屏幕和 VRChat 气泡里立刻出现译文。**
+<p align="center">
+  <b>说一句，屏幕和 VRChat 气泡里立刻出现译文。</b><br>
+  <a href="README.md">English</a> | <b>中文</b>
+</p>
+
+<p align="center">
+  <img src="docs/assets/ui-dark-vad-caption.png" width="720" alt="连续监听 + 实时字幕">
+</p>
 
 LCSAY 是一个 Windows 桌面小工具，把麦克风里说的话实时翻译成目标语言，输出到
 **VRChat chatbox（OSC）**、**系统剪贴板**和**屏幕底部的悬浮字幕条**。

@@ -17,6 +17,15 @@
 `silero_vad_v4.onnx` 取自 silero-vad v4 的官方 ONNX 导出（MIT），
 为方便离线首启而随仓库提供；如需自行获取，见 README「模型」一节。
 
+## 图标
+
+`assets/lcsay.ico` / `assets/lcsay.png` / `docs/assets/lcsay-icon.png` 是本项目自己的
+图形，由 `scripts/make_icon.py` 生成，随 MIT 许可分发。
+
+`assets/github-mark.png` 是 GitHub 的官方猫头标记（OCTOCAT），只在「项目主页」按钮上
+用来指回本仓库（<https://github.com/lco117/LCSAY>）；标记本身归 GitHub, Inc. 所有，
+不适用本项目的 MIT 许可。构建期由同一脚本转成白色透明版 `assets/github.png`。
+
 ## 字体
 
 界面使用 **Noto Sans SC**（SIL Open Font License 1.1），随程序分发，

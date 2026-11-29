@@ -20,6 +20,7 @@ import logging
 import os
 import tkinter as tk
 
+from .paths import asset_path
 from .theme import Palette, _blend
 from .winhost import Win32Window
 
@@ -72,10 +73,15 @@ class WindowChrome:
         self.border = tk.Frame(self.bar, bg=palette.border, height=1)
         self.border.pack(side="bottom", fill="x")
 
-        self.dot = tk.Canvas(self.bar, width=14, height=14, bg=palette.bg,
-                             highlightthickness=0, bd=0)
-        self.dot.pack(side="left", padx=(14, 8), pady=11)
-        self._draw_dot()
+        # 左上角就是应用图标本体：和 exe / 托盘 / README 同一张图，
+        # 用户一眼能把「这个窗口」和任务栏里那个图标对上。
+        self._logo_image: tk.PhotoImage | None = None
+        self.logo: tk.Widget | None = None
+        if not self._build_logo():
+            self.dot = tk.Canvas(self.bar, width=14, height=14, bg=palette.bg,
+                                 highlightthickness=0, bd=0)
+            self.dot.pack(side="left", padx=(14, 8), pady=11)
+            self._draw_dot()
 
         self.title = tk.Label(self.bar, text=title, bg=palette.bg, fg=palette.text_dim,
                               font=("TkDefaultFont", 10), anchor="w")
@@ -86,8 +92,9 @@ class WindowChrome:
         self.btn_min = self._button("—", self.minimize)
 
         self._bind_drag(self.bar)
-        for widget in (self.dot, self.title):
-            self._bind_drag(widget)
+        for widget in (self.logo, self.title):
+            if widget is not None:
+                self._bind_drag(widget)
 
         try:
             width, height = root.minsize()          # App 已经设过，这里只读不写
@@ -109,6 +116,23 @@ class WindowChrome:
         root.after(80, self._sync_state)
 
     # ---------- 外观 ----------
+    def _build_logo(self) -> bool:
+        """把 assets/lcsay.png 放进顶栏左侧。读不到图就返回 False（退回圆点）。"""
+        try:
+            path = asset_path("lcsay.png")
+            if not path.is_file():
+                return False
+            self._logo_image = tk.PhotoImage(file=str(path))
+            label = tk.Label(self.bar, image=self._logo_image, bd=0,
+                             highlightthickness=0, bg=self.palette.bg)
+            label.pack(side="left", padx=(12, 8), pady=4)
+            self.logo = label
+            return True
+        except Exception as exc:                # noqa: BLE001
+            log.info("顶栏图标加载失败，退回圆点：%s", exc)
+            self._logo_image = None
+            return False
+
     def _draw_dot(self) -> None:
         p = self.palette
         self.dot.delete("all")
@@ -131,7 +155,10 @@ class WindowChrome:
         self.palette = palette
         self.bar.configure(bg=palette.bg)
         self.border.configure(bg=palette.border)
-        self.dot.configure(bg=palette.bg)
+        if getattr(self, "logo", None) is not None:
+            self.logo.configure(bg=palette.bg)
+        else:
+            self.dot.configure(bg=palette.bg)
         self.title.configure(bg=palette.bg, fg=palette.text_dim)
         for label in (self.btn_close, self.btn_max, self.btn_min):
             label.configure(bg=palette.bg, fg=palette.text_dim)
@@ -140,7 +167,8 @@ class WindowChrome:
                 grip.configure(bg=palette.bg)
             except tk.TclError:
                 pass
-        self._draw_dot()
+        if getattr(self, "logo", None) is None:
+            self._draw_dot()
 
     def set_title(self, text: str) -> None:
         self.title.configure(text=text)
