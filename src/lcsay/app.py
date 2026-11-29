@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import logging
+import os
 import queue
 import sys
 import threading
@@ -208,7 +209,7 @@ class LCSAYApp:
         _wx, _wy, _ww, _wh = work_area(self.root)
         _w, _h = min(1120, max(800, _ww - 80)), min(880, max(600, _wh - 80))
         self.root.geometry(f"{_w}x{_h}+{_wx + (_ww - _w) // 2}+{_wy + (_wh - _h) // 2}")
-        self.root.protocol("WM_DELETE_WINDOW", self.quit)
+        self.root.protocol("WM_DELETE_WINDOW", self._on_close_click)
         try:                      # 高分屏下别糊
             self.root.tk.call("tk", "scaling", 1.25)
         except tk.TclError:
@@ -217,7 +218,7 @@ class LCSAYApp:
         # 自绘窗口栏：先建，pack 顺序保证它永远在最上面
         self.chrome = WindowChrome(
             self.root, self.palette, f"{tr(APP_TITLE)} v{__version__}",
-            on_close=self.quit)
+            on_close=self._on_close_click)
 
         self.root.bind("<MouseWheel>", self._on_wheel, add="+")
 
@@ -2188,12 +2189,68 @@ class LCSAYApp:
             self._show_tray_menu()
 
     def _show_window(self) -> None:
+        """托盘左键 / 菜单「显示窗口」：从托盘、最小化、被挡住三种状态都叫得回来。
+
+        只靠 Tk 的 deiconify 是不够的：它改的是 Tk 自己记的 state，窗口真被系统
+        最小化（或者被 withdraw 收进托盘）时，这一步什么都不做 —— 这就是以前
+        「最小化之后托盘点了没反应」。所以先让 Tk 记账，再让 Win32 把 HWND
+        真的还原并提到最前面。
+        """
+        if self._closing:
+            return
         try:
             self.root.deiconify()
+        except tk.TclError:
+            pass
+        host = getattr(getattr(self, "chrome", None), "host", None)
+        if host is not None:
+            try:
+                host.show()
+            except Exception as exc:            # noqa: BLE001
+                log.info("Win32 还原窗口失败：%s", exc)
+        try:
             self.root.lift()
             self.root.focus_force()
         except tk.TclError:
             pass
+
+    def _minimize_to_tray(self) -> None:
+        """「仅关闭窗口」：收进托盘，程序继续在后台跑。
+
+        没有托盘（被安全软件拦、资源管理器没起来）时退化成最小化到任务栏 ——
+        否则窗口一藏，用户就再也找不到这个程序了。
+        """
+        if self.tray is not None:
+            try:
+                self.root.withdraw()
+            except tk.TclError:
+                pass
+            self.status_label.configure(
+                text=tr("已收进托盘，右键托盘图标可以退出"))
+        else:
+            try:
+                self.chrome.minimize()
+            except Exception as exc:            # noqa: BLE001
+                log.info("最小化失败：%s", exc)
+            self.status_label.configure(
+                text=tr("已最小化到任务栏（托盘不可用）"))
+
+    def _on_close_click(self) -> None:
+        """窗口右上角 ✕ / 系统关闭：问一次要退出还是只收进托盘。"""
+        if self._closing:
+            return
+        choice = self._choice_dialog(
+            "要退出 LCSAY 吗？",
+            "「后台运行」会把窗口收进系统托盘，识别与翻译照常工作；"
+            "「最小化」同样不会退出程序。",
+            [("退出程序", "quit", "primary"),
+             ("后台运行", "background", "secondary"),
+             ("取消", "cancel", "ghost")],
+        )
+        if choice == "quit":
+            self.quit()
+        elif choice == "background":
+            self._minimize_to_tray()
 
     def _show_tray_menu(self) -> None:
         """右键托盘：菜单用 tk.Menu 弹，配色跟主界面走（不是 Win32 灰菜单）。"""
@@ -2238,13 +2295,23 @@ class LCSAYApp:
 
     def _ask_styled(self, title: str, message: str, ok_text: str,
                     cancel_text: str | None = None) -> bool:
-        """自绘确认框。
+        """两按钮确认框（确定 / 取消）。"""
+        options = [(ok_text, "ok", "primary")]
+        if cancel_text:
+            options.append((cancel_text, "cancel", "ghost"))
+        return self._choice_dialog(title, message, options) == "ok"
+
+    def _choice_dialog(self, title: str, message: str,
+                       options: list[tuple[str, str, str]]) -> str | None:
+        """自绘多选对话框，返回被选中的 value（关掉窗口返回 None）。
 
         tkinter.messagebox 弹的是系统灰白窗口：深色主题下突然一块白板，
         还看不出属于哪个程序（无边框主窗口没有窗口从属关系）。这里用同一套
-        palette + RoundButton 画一个，跟着主窗口居中，Esc 取消、回车确认。
+        palette + RoundButton 画一个，跟着主窗口居中，Esc 取消、回车选第一项。
+
+        options 是 (按钮文案, 返回值, kind)，按**从左到右**的顺序给。
         """
-        result = {"ok": False}
+        result: dict[str, str | None] = {"value": None}
         win = tk.Toplevel(self.root)
         win.withdraw()
         try:
@@ -2264,24 +2331,24 @@ class LCSAYApp:
         buttons = tk.Frame(card, bg=self.palette.surface)
         buttons.pack(fill="x", padx=24, pady=(18, 18))
 
-        def close(ok: bool) -> None:
-            result["ok"] = ok
+        def close(value: str | None) -> None:
+            result["value"] = value
             for step in (win.grab_release, win.destroy):
                 try:
                     step()
                 except Exception:
                     pass
 
-        RoundButton(buttons, tr(ok_text), lambda: close(True), self.palette,
-                    kind="primary", width=128, height=34,
-                    font=(BASE_FONT, 10, "bold"),
-                    bg=self.palette.surface).pack(side="right")
-        if cancel_text:
-            RoundButton(buttons, tr(cancel_text), lambda: close(False), self.palette,
-                        kind="ghost", width=92, height=34, font=(BASE_FONT, 10),
-                        bg=self.palette.surface).pack(side="right", padx=(0, 8))
-        win.bind("<Escape>", lambda _e: close(False))
-        win.bind("<Return>", lambda _e: close(True))
+        # side="right" 从右往左堆，所以倒着装 —— 传进来的顺序就是屏幕上的顺序
+        for label, value, kind in reversed(options):
+            width = 128 if kind == "primary" else 112
+            font = (BASE_FONT, 10, "bold") if kind == "primary" else (BASE_FONT, 10)
+            RoundButton(buttons, tr(label), lambda v=value: close(v), self.palette,
+                        kind=kind, width=width, height=34, font=font,
+                        bg=self.palette.surface).pack(side="right", padx=(8, 0))
+        win.bind("<Escape>", lambda _e: close(None))
+        if options:
+            win.bind("<Return>", lambda _e: close(options[0][1]))
         win.update_idletasks()
         width, height = win.winfo_width(), win.winfo_height()
         px, py = self.root.winfo_rootx(), self.root.winfo_rooty()
@@ -2296,7 +2363,7 @@ class LCSAYApp:
         except tk.TclError:
             pass
         self.root.wait_window(win)
-        return bool(result["ok"])
+        return result["value"]
 
     def _first_run_check(self) -> None:
         if model_status()["present"]:
@@ -2318,16 +2385,23 @@ class LCSAYApp:
             messagebox.showinfo(tr("打开失败"), tr(str(exc)))
 
     def quit(self) -> None:
+        """真正退出：托盘菜单、关闭对话框、向导都会走到这里。
+
+        为什么销毁要排到 after(0)：菜单项的命令是在 `tk_popup` 的全局 grab 里跑
+        的，在 grab 还活着的时候销毁根窗口，Tk 会卡在菜单那层嵌套事件循环里不再
+        返回 —— 现象就是「点退出没反应，进程还在」。所以这里先把能干的活干完
+        （停托盘、存盘），把销毁挪到下一轮事件循环，那时 grab 已经释放。
+
+        另外挂一条 4 秒看门狗：真卡住了也把进程打死，绝不留一个没有窗口的僵尸。
+        """
         if self._closing:
             return
         self._closing = True
+        watchdog = threading.Timer(4.0, lambda: os._exit(0))
+        watchdog.daemon = True
+        watchdog.start()
         try:
-            if self.hotkey is not None:
-                self.hotkey.stop()
-        except Exception:
-            pass
-        try:
-            self._save()
+            self._hide_tip()
         except Exception:
             pass
         try:
@@ -2337,12 +2411,24 @@ class LCSAYApp:
         except Exception:
             pass
         try:
+            self.root.after(0, self._shutdown_engine)
+        except Exception:
+            self._shutdown_engine()
+
+    def _shutdown_engine(self) -> None:
+        try:
+            if self.hotkey is not None:
+                self.hotkey.stop()
+        except Exception:
+            pass
+        try:
+            self._save()              # 必须在控件还活着的时候收配置
+        except Exception:
+            pass
+        try:
             self.overlay.destroy()
         except Exception:
             pass
-        self.root.after(50, self._shutdown_engine)
-
-    def _shutdown_engine(self) -> None:
         try:
             self.engine.close()
         except Exception:
@@ -2359,10 +2445,16 @@ class LCSAYApp:
                 chrome.destroy()  # 恢复原始窗口过程，别把 ctypes 回调留到收尾
         except Exception:
             pass
+        for step in (self.root.quit, self.root.destroy):
+            try:
+                step()
+            except Exception:
+                pass
         try:
-            self.root.destroy()
+            logging.shutdown()        # 日志落盘，再走人
         except Exception:
             pass
+        os._exit(0)
 
 
 MODE_LABELS = {"ptt": "按住/按一下热键定界（ptt）", "vad": "常开连续监听，VAD 自动切句（vad）"}

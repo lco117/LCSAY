@@ -50,7 +50,11 @@ _SWP_FRAMECHANGED = 0x0020
 
 _SW_MAXIMIZE = 3
 _SW_MINIMIZE = 6
+_SW_SHOW = 5
 _SW_RESTORE = 9
+
+_HWND_TOPMOST = -1
+_HWND_NOTOPMOST = -2
 
 _SM_CXSIZEFRAME = 32
 _SM_CYSIZEFRAME = 33
@@ -134,6 +138,12 @@ def _api():
         u.IsZoomed.argtypes = [ctypes.c_void_p]
         u.IsIconic.restype = ctypes.c_int
         u.IsIconic.argtypes = [ctypes.c_void_p]
+        u.IsWindowVisible.restype = ctypes.c_int
+        u.IsWindowVisible.argtypes = [ctypes.c_void_p]
+        u.SetForegroundWindow.restype = ctypes.c_int
+        u.SetForegroundWindow.argtypes = [ctypes.c_void_p]
+        u.BringWindowToTop.restype = ctypes.c_int
+        u.BringWindowToTop.argtypes = [ctypes.c_void_p]
         u.GetWindowRect.restype = ctypes.c_int
         u.GetWindowRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(_wt.RECT)]
         u.GetClientRect.restype = ctypes.c_int
@@ -382,16 +392,45 @@ class Win32Window:
 
     # ---------- 动作 ----------
     def minimize(self) -> None:
-        """最小化。窗口身份不变，任务栏按钮原地不动。"""
-        try:
-            self.root.iconify()
-            return
-        except Exception:                       # noqa: BLE001
-            pass
+        """最小化。窗口身份不变，任务栏按钮原地不动。
+
+        `wm iconify` 是 Tk 侧的记录（它维护自己的 state 字段），ShowWindow 是
+        系统侧的真实状态。两边都要走：只发前者的话，某些窗口样式下系统压根没
+        最小化；只发后者的话 Tk 以为窗口还开着，之后 deiconify 就成了空操作
+        —— 正是「最小化后托盘叫不回来」那个 bug。
+        """
         u = _api()
         hwnd = self.handle()
-        if u and hwnd:
+        try:
+            self.root.iconify()
+        except Exception:                       # noqa: BLE001
+            pass
+        if u and hwnd and not u.IsIconic(hwnd):
             u.ShowWindow(hwnd, _SW_MINIMIZE)
+
+    def show(self) -> None:
+        """把窗口叫回前台：最小化 / 已隐藏 / 只是被别的窗口盖住，都适用。
+
+        `SetForegroundWindow` 对「当前不是前台进程」的调用会被系统忽略，所以先
+        做一次 topmost ↔ notopmost 的来回 —— 这一步只改 Z 序、不抢焦点，
+        任何进程都做得成，做完窗口一定在最前面。
+        """
+        u = _api()
+        hwnd = self.handle() or self._hwnd
+        if u is None or not hwnd:
+            return
+        try:                                    # pragma: no cover - Windows only
+            if u.IsIconic(hwnd):
+                u.ShowWindow(hwnd, _SW_RESTORE)
+            elif not u.IsWindowVisible(hwnd):
+                u.ShowWindow(hwnd, _SW_SHOW)
+            flags = _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOACTIVATE
+            u.SetWindowPos(hwnd, _HWND_TOPMOST, 0, 0, 0, 0, flags)
+            u.SetWindowPos(hwnd, _HWND_NOTOPMOST, 0, 0, 0, 0, flags)
+            u.SetForegroundWindow(hwnd)
+            u.BringWindowToTop(hwnd)
+        except Exception as exc:                # noqa: BLE001
+            log.info("还原窗口失败：%s", exc)
 
     def maximize(self) -> None:
         u = _api()

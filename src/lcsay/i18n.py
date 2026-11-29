@@ -1478,3 +1478,56 @@ EXTRA12: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA12.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 关闭窗口的三选对话框（退出 / 收进托盘 / 取消）。
+EXTRA13: dict[str, dict[str, str]] = {
+    "要退出 LCSAY 吗？": {
+        "en": "Quit LCSAY?",
+        "ja": "LCSAY を終了しますか？",
+        "de": "LCSAY beenden?",
+        "ko": "LCSAY를 종료할까요?",
+        "es": "¿Salir de LCSAY?",
+        "ru": "Выйти из LCSAY?",
+    },
+    "「后台运行」会把窗口收进系统托盘，识别与翻译照常工作；「最小化」同样不会退出程序。": {
+        "en": '"Run in background" hides the window in the tray and keeps recognition and '
+              'translation running; "Minimize" does not quit either.',
+        "ja": "「バックグラウンドで実行」はウィンドウをトレイにしまい、認識と翻訳はそのまま"
+              "動き続けます。「最小化」でも終了はしません。",
+        "de": "„Im Hintergrund“ legt das Fenster in den Infobereich, Erkennung und "
+              "Übersetzung laufen weiter. Auch „Minimieren“ beendet nichts.",
+        "ko": "「백그라운드로 실행」은 창을 트레이로 숨기고 인식과 번역은 계속 동작합니다. "
+              "「최소화」도 종료가 아닙니다.",
+        "es": "«Seguir en segundo plano» oculta la ventana en la bandeja y mantiene el "
+              "reconocimiento y la traducción; «Minimizar» tampoco sale.",
+        "ru": "«Работать в фоне» уберёт окно в трей, распознавание и перевод продолжат "
+              "работу. «Свернуть» тоже не завершает программу.",
+    },
+    "退出程序": {"en": "Quit", "ja": "終了する", "de": "Beenden", "ko": "종료",
+                 "es": "Salir", "ru": "Выйти"},
+    "后台运行": {"en": "Run in background", "ja": "バックグラウンドで実行",
+                 "de": "Im Hintergrund", "ko": "백그라운드로 실행",
+                 "es": "Seguir en segundo plano", "ru": "Работать в фоне"},
+    "取消": {"en": "Cancel", "ja": "キャンセル", "de": "Abbrechen", "ko": "취소",
+             "es": "Cancelar", "ru": "Отмена"},
+    "已收进托盘，右键托盘图标可以退出": {
+        "en": "Moved to the tray - right-click the tray icon to quit",
+        "ja": "トレイにしまいました。トレイアイコンを右クリックすると終了できます",
+        "de": "In den Infobereich gelegt - Rechtsklick auf das Symbol beendet das Programm",
+        "ko": "트레이로 넣었습니다. 트레이 아이콘을 오른쪽 클릭하면 종료할 수 있습니다",
+        "es": "Guardado en la bandeja: clic derecho en el icono para salir",
+        "ru": "Окно убрано в трей: правый клик по значку — выход",
+    },
+    "已最小化到任务栏（托盘不可用）": {
+        "en": "Minimized to the taskbar (tray unavailable)",
+        "ja": "タスクバーに最小化しました（トレイは使えません）",
+        "de": "In die Taskleiste minimiert (Infobereich nicht verfügbar)",
+        "ko": "작업 표시줄로 최소화했습니다(트레이 사용 불가)",
+        "es": "Minimizado a la barra de tareas (bandeja no disponible)",
+        "ru": "Свёрнуто в панель задач (трей недоступен)",
+    },
+}
+
+for _msgid, _per_lang in EXTRA13.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
