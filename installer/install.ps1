@@ -50,7 +50,16 @@ if ($running) {
 if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }
 New-Item -ItemType Directory -Path $Dir -Force | Out-Null
 Copy-Item -Path (Join-Path $source "*") -Destination $Dir -Recurse -Force
-Write-Host "  [1/3] 文件已复制" -ForegroundColor Green
+
+# 便携数据标记：程序见到 exe 旁的 portable.txt 就把 data/（配置、日志、模型）
+# 放在安装目录下，而不是 %LOCALAPPDATA%\LCSAY —— 装到哪个盘，模型就落哪个盘。
+$portable = Join-Path $Dir "portable.txt"
+if (-not (Test-Path $portable)) {
+    [System.IO.File]::WriteAllText($portable,
+        "LCSAY 便携数据目录标记：配置、日志、模型都放在本目录的 data 下。" + [Environment]::NewLine,
+        (New-Object System.Text.UTF8Encoding($false)))
+}
+Write-Host "  [1/3] 文件已复制（数据目录：$Dir\data）" -ForegroundColor Green
 
 # 2) 快捷方式
 $exe = Join-Path $Dir "LCSAY.exe"
@@ -89,5 +98,5 @@ if (-not $NoLaunch) {
 }
 
 Write-Host ""
-Write-Host "  安装完成。卸载：删除 $Dir 和两个快捷方式即可。" -ForegroundColor Green
+Write-Host "  安装完成。数据（含模型）在 $Dir\data；卸载：删除 $Dir 和两个快捷方式即可。" -ForegroundColor Green
 Write-Host ""

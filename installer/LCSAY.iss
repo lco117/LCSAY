@@ -29,6 +29,8 @@ AppSupportURL={#MyAppURL}/issues
 DefaultDirName={localappdata}\Programs\{#MyAppName}
 DefaultGroupName={#MyAppName}
 DisableProgramGroupPage=yes
+; 让用户自己选装到哪（默认 %LOCALAPPDATA%\Programs\LCSAY）
+DisableDirPage=no
 PrivilegesRequired=lowest
 OutputDir=..\dist
 OutputBaseFilename=LCSAY-{#MyAppVersion}-win64-Setup
@@ -59,7 +61,7 @@ Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\打开数据目录"; Filename: "{localappdata}\LCSAY"
+Name: "{group}\打开数据目录"; Filename: "{app}\data"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
@@ -71,11 +73,46 @@ Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; \
 Type: filesandordirs; Name: "{app}\data"
 
 [Code]
+{ 安装目录里放一个 portable.txt：程序见到它就把 data/（配置、日志、模型）放在
+  安装目录下，而不是 %LOCALAPPDATA%\LCSAY。这样「装到哪个盘，模型就在哪个盘」，
+  卸载时 [UninstallDelete] 会连 data 一起清掉。 }
+procedure CurStepChanged(CurStep: TSetupStep);
+begin
+  if CurStep = ssPostInstall then
+    SaveStringToFile(ExpandConstant('{app}\portable.txt'),
+      'LCSAY 便携数据目录标记：配置、日志、模型都放在本目录的 data 下。' + #13#10,
+      False);
+end;
+
+function NextButtonClick(CurPageID: Integer): Boolean;
+var
+  probe: String;
+begin
+  Result := True;
+  if CurPageID = wpSelectDir then
+  begin
+    ForceDirectories(WizardDirValue);
+    probe := AddBackslash(WizardDirValue) + '.lcsay-write-test';
+    if SaveStringToFile(probe, 'ok', False) then
+      DeleteFile(probe)
+    else
+    begin
+      MsgBox('这个目录当前用户写不进去（可能需要管理员权限）。' + #13#10 +
+             '请换一个目录，例如 D:\LCSAY，或用户目录下的位置。',
+             mbError, MB_OK);
+      Result := False;
+    end;
+  end;
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpFinished then
     WizardForm.FinishedLabel.Caption :=
       WizardForm.FinishedLabel.Caption + #13#10#13#10 +
+      '安装目录：' + ExpandConstant('{app}') + #13#10 +
+      '程序数据（配置、日志、识别模型）都在 ' + ExpandConstant('{app}') +
+      '\data 下，模型下载后约 811 MiB。' + #13#10#13#10 +
       'The speech model (Qwen3-ASR, about 811 MiB) is not part of this installer. ' +
       'On first launch the app asks to download it (multi-threaded, resumable), ' +
       'and you can start it any time from Settings > Download model.';
