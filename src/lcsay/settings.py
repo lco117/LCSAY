@@ -303,6 +303,8 @@ class Settings:
 
     # ---- 杂项 ----
     log_level: str = "INFO"
+    # 首次运行向导走过的标记：走过就不再自动弹（「模型与关于」页可以重看）。
+    wizard_done: bool = False
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:

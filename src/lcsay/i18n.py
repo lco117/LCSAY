@@ -1614,3 +1614,134 @@ EXTRA16: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA16.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 首次运行向导（浮在主窗口底部的五步卡片）。
+EXTRA17: dict[str, dict[str, str]] = {
+    "首次设置": {"en": "First-time setup", "ja": "初回設定", "de": "Erste Einrichtung",
+                 "ko": "첫 설정", "es": "Configuración inicial", "ru": "Первая настройка"},
+    "第 {n} / {total} 步": {"en": "Step {n} of {total}", "ja": "ステップ {n} / {total}",
+                            "de": "Schritt {n} von {total}", "ko": "{n} / {total} 단계",
+                            "es": "Paso {n} de {total}", "ru": "Шаг {n} из {total}"},
+    "上一步": {"en": "Back", "ja": "戻る", "de": "Zurück", "ko": "이전",
+               "es": "Atrás", "ru": "Назад"},
+    "下一步": {"en": "Next", "ja": "次へ", "de": "Weiter", "ko": "다음",
+               "es": "Siguiente", "ru": "Далее"},
+    "完成": {"en": "Finish", "ja": "完了", "de": "Fertig", "ko": "완료",
+             "es": "Finalizar", "ru": "Готово"},
+    "跳过向导": {"en": "Skip the tour", "ja": "ガイドをスキップ",
+                 "de": "Anleitung überspringen", "ko": "안내 건너뛰기",
+                 "es": "Omitir la guía", "ru": "Пропустить обучение"},
+    "首次设置向导": {"en": "First-time setup tour", "ja": "初回設定ガイド",
+                     "de": "Einrichtungsassistent", "ko": "첫 설정 안내",
+                     "es": "Guía de configuración", "ru": "Мастер настройки"},
+    "向导已跳过（「模型与关于」页可以重看）": {
+        "en": "Tour skipped - you can replay it on Model & about",
+        "ja": "ガイドをスキップしました（「モデル・情報」から再表示できます）",
+        "de": "Anleitung übersprungen - auf „Modell & Info“ erneut aufrufbar",
+        "ko": "안내를 건너뛰었습니다. 「모델 및 정보」에서 다시 볼 수 있습니다",
+        "es": "Guía omitida: puedes verla otra vez en «Modelo e información»",
+        "ru": "Обучение пропущено — его можно запустить снова на «Модель и о программе»",
+    },
+    "① 选择界面语言": {"en": "1. Choose the interface language",
+                       "ja": "① 表示言語を選ぶ", "de": "1. Sprache der Oberfläche wählen",
+                       "ko": "① 인터페이스 언어 선택", "es": "1. Elige el idioma de la interfaz",
+                       "ru": "1. Выберите язык интерфейса"},
+    "在下拉框里选你的语言，整份界面会立刻跟着变。之后在「模型与关于」页随时能改。": {
+        "en": "Pick your language in the dropdown - the whole UI switches right away. "
+              "You can change it later on Model & about.",
+        "ja": "プルダウンで言語を選ぶと、画面全体がすぐ切り替わります。"
+              "あとから「モデル・情報」ページで変更できます。",
+        "de": "Sprache im Auswahlfeld wählen - die ganze Oberfläche wechselt sofort. "
+              "Später auf „Modell & Info“ änderbar.",
+        "ko": "드롭다운에서 언어를 고르면 화면 전체가 즉시 바뀝니다. "
+              "나중에 「모델 및 정보」 페이지에서 바꿀 수 있습니다.",
+        "es": "Elige tu idioma en la lista: toda la interfaz cambia al instante. "
+              "Puedes cambiarlo luego en «Modelo e información».",
+        "ru": "Выберите язык в списке — интерфейс переключится сразу. "
+              "Позже его можно сменить на странице «Модель и о программе».",
+    },
+    "② 打开 VRChat 的 OSC": {"en": "2. Turn on OSC in VRChat", "ja": "② VRChat の OSC を有効にする",
+                             "de": "2. OSC in VRChat einschalten", "ko": "② VRChat OSC 켜기",
+                             "es": "2. Activa OSC en VRChat", "ru": "2. Включите OSC в VRChat"},
+}
+
+for _msgid, _per_lang in EXTRA17.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+EXTRA18: dict[str, dict[str, str]] = {
+    "③ 选择麦克风": {"en": "3. Choose the microphone", "ja": "③ マイクを選ぶ",
+                     "de": "3. Mikrofon wählen", "ko": "③ 마이크 선택",
+                     "es": "3. Elige el micrófono", "ru": "3. Выберите микрофон"},
+    "对着麦克风说一句话，上面的电平条会跟着动 —— 动了就说明选对了。列表里没有你要的麦克风，就先换上面的「驱动」，再点右边的刷新按钮。": {
+        "en": "Say something into the mic: the level bar above should move - if it does, "
+              "you picked the right one. If your microphone is missing, change the "
+              "driver above first, then hit the refresh button on the right.",
+        "ja": "マイクに向かって話すと、上のレベルバーが動きます。動けば正解です。"
+              "一覧に自分のマイクが無いときは、上の「ドライバー」を変えてから"
+              "右の更新ボタンを押してください。",
+        "de": "Ins Mikrofon sprechen: Der Pegel oben muss sich bewegen - dann stimmt die "
+              "Auswahl. Fehlt dein Mikrofon, oben zuerst den Treiber wechseln und dann "
+              "rechts auf Aktualisieren klicken.",
+        "ko": "마이크에 대고 말해 보세요. 위의 레벨 바가 움직이면 제대로 고른 것입니다. "
+              "목록에 마이크가 없다면 위의 「드라이버」를 먼저 바꾸고 오른쪽 새로 고침 버튼을 누르세요.",
+        "es": "Habla al micrófono: la barra de nivel de arriba debe moverse; si se mueve, "
+              "elegiste bien. Si tu micrófono no aparece, cambia primero el «driver» de "
+              "arriba y luego pulsa el botón de refrescar de la derecha.",
+        "ru": "Скажите что-нибудь в микрофон — индикатор уровня выше должен шевелиться. "
+              "Если он двигается, микрофон выбран верно. Если вашего микрофона нет в "
+              "списке, смените «драйвер» выше и нажмите кнопку обновления справа.",
+    },
+    "④ 选择说话方式": {"en": "4. Choose how you talk", "ja": "④ 話し方を選ぶ",
+                       "de": "4. Sprechweise wählen", "ko": "④ 말하는 방식 선택",
+                       "es": "4. Elige cómo hablar", "ru": "4. Выберите режим речи"},
+    "按一下热键说一句（默认），或者开「常开连续监听」让程序自己断句。在 VR 里手都在控制器上、眼睛还被头显挡着，推荐常开连续监听；识别后端推荐 vulkan（约 30 倍实时，字幕才跟得上，代价是常驻约 800 MiB 显存）。": {
+        "en": "Press the hotkey to delimit a sentence (default), or turn on always-listening "
+              "and let the app cut sentences for you. In VR your hands are on the "
+              "controllers and the headset covers your eyes, so always-listening is the "
+              "one to pick; for the ASR backend prefer vulkan (~30x realtime, the captions "
+              "can keep up; the cost is ~800 MiB of VRAM held resident).",
+        "ja": "ホットキーで 1 文を区切る（既定）か、常時 listening にして自動で区切らせるか。"
+              "VR では両手がコントローラーで視界も HMD に塞がれるので常時 listening がおすすめ。"
+              "認識バックエンドは vulkan 推奨（約 30 倍速、字幕が追いつきます。"
+              "代わりに約 800 MiB の VRAM を常駐）。",
+        "de": "Hotkey drücken und einen Satz abgrenzen (Standard) oder Dauerhören einschalten "
+              "und die App die Sätze schneiden lassen. In VR sind die Hände am Controller "
+              "und das Headset verdeckt die Augen - nimm Dauerhören; als ASR-Backend "
+              "vulkan (~30x Echtzeit, die Untertitel kommen mit; kostet ca. 800 MiB VRAM).",
+        "ko": "단축키로 한 문장을 끊거나(기본), 상시 청취를 켜서 프로그램이 알아서 끊게 하세요. "
+              "VR에서는 양손이 컨트롤러에 있고 시야도 HMD에 가려지므로 상시 청취를 권합니다. "
+              "인식 백엔드는 vulkan 권장(약 30배속, 자막이 따라옵니다. 대신 약 800 MiB VRAM 상주).",
+        "es": "Pulsa la tecla de atajo para delimitar una frase (por defecto), o activa la "
+              "escucha continua y deja que la app corte las frases. En VR las manos están en "
+              "los mandos y el visor tapa la vista, así que conviene la escucha continua; "
+              "para el backend de ASR usa vulkan (~30x tiempo real, los subtítulos siguen el "
+              "ritmo; a cambio ocupa ~800 MiB de VRAM).",
+        "ru": "Нажимайте горячую клавишу, чтобы ограничить фразу (по умолчанию), либо включите "
+              "постоянное прослушивание и пусть программа сама режет фразы. В VR руки заняты "
+              "контроллерами, а глаза закрыты шлемом — берите постоянное прослушивание; "
+              "для бэкенда распознавания лучше vulkan (~30x реального времени, субтитры "
+              "успевают; цена — около 800 MiB видеопамяти).",
+    },
+    "⑤ 选择目标语言": {"en": "5. Choose the target language", "ja": "⑤ 翻訳先の言語を選ぶ",
+                       "de": "5. Zielsprache wählen", "ko": "⑤ 대상 언어 선택",
+                       "es": "5. Elige el idioma de destino", "ru": "5. Выберите целевой язык"},
+    "左边是你说的话的语言，右边是要翻成的语言。选完点「完成」，之后在这一页随时能改。": {
+        "en": "Left is the language you speak, right is the language to translate into. "
+              "Press Finish when done - you can change both on this page any time.",
+        "ja": "左が自分が話す言語、右が翻訳先の言語です。選んだら「完了」を押します。"
+              "このページでいつでも変更できます。",
+        "de": "Links ist die Sprache, die du sprichst, rechts die Zielsprache. Danach auf "
+              "„Fertig“ - beides ist auf dieser Seite jederzeit änderbar.",
+        "ko": "왼쪽은 내가 말하는 언어, 오른쪽은 번역할 언어입니다. 고른 뒤 「완료」를 누르세요. "
+              "이 페이지에서 언제든 바꿀 수 있습니다.",
+        "es": "A la izquierda el idioma que hablas, a la derecha el idioma al que se traduce. "
+              "Pulsa Finalizar; ambos se pueden cambiar en esta página cuando quieras.",
+        "ru": "Слева язык, на котором вы говорите, справа — на который переводить. "
+              "Нажмите «Готово»; оба можно поменять на этой странице в любой момент.",
+    },
+}
+
+for _msgid, _per_lang in EXTRA18.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)

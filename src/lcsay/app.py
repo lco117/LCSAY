@@ -219,6 +219,7 @@ class LCSAYApp:
         self.pairs: list[dict] = []
         # 「?」说明气泡：同一时刻只有一个；点别处/切页/换主题都收掉
         self.tray = None
+        self.wizard = None
         self._tip_win: tk.Toplevel | None = None
         self._tip_anchor = None
         self._tip_job = None
@@ -263,7 +264,7 @@ class LCSAYApp:
             chrome.set_title(f"{tr(APP_TITLE)} v{__version__}")
         self._register_hotkey()
         self.root.after(POLL_MS, self._tick)
-        self.root.after(150, self._first_run_check)
+        self.root.after(900, self._after_start_checks)
         self.root.after(500, self._auto_load_model)
         self.root.after(400, self._start_tray)
         self.root.after(6000, self._schedule_update_check)
@@ -416,6 +417,9 @@ class LCSAYApp:
                 window = getattr(overlay, attr, None)
                 if window is not None:
                     keep.add(window)
+        wizard = getattr(self, "wizard", None)
+        if wizard is not None and getattr(wizard, "win", None) is not None:
+            keep.add(wizard.win)          # 向导第一步就是改界面语言，卡片得活下来
         chrome = getattr(self, "chrome", None)
         if chrome is not None:
             keep.add(chrome.bar)
@@ -435,6 +439,12 @@ class LCSAYApp:
             self._apply_overlay_style()
         except Exception:
             pass
+        wizard = getattr(self, "wizard", None)
+        if wizard is not None:
+            try:
+                wizard.refresh()          # 文案跟着新语言重画，圈还圈在新控件上
+            except Exception as exc:      # noqa: BLE001
+                log.info("向导重画失败：%s", exc)
         if self._toast_visible and self.update_info is not None:
             self._show_update_toast(self.update_info)
         self._schedule_save()
@@ -861,16 +871,19 @@ class LCSAYApp:
         self._field(parent, 2, "说话方式")
         self.mode_var = tk.StringVar()
         self.mode_var.trace_add("write", lambda *_: self._schedule_save())
-        ttk.Combobox(parent, textvariable=self.mode_var, state="readonly", width=40,
-                     values=[tr("按住/按一下热键定界（ptt）"), tr("常开连续监听，VAD 自动切句（vad）")]
-                     ).grid(row=2, column=1, sticky="we", pady=3)
+        self.mode_combo = ttk.Combobox(
+            parent, textvariable=self.mode_var, state="readonly", width=40,
+            values=[tr("按住/按一下热键定界（ptt）"),
+                    tr("常开连续监听，VAD 自动切句（vad）")])
+        self.mode_combo.grid(row=2, column=1, sticky="we", pady=3)
 
         self._field(parent, 3, "识别后端")
         self.backend_var = tk.StringVar()
         self.backend_var.trace_add("write", lambda *_: self._schedule_save())
-        ttk.Combobox(parent, textvariable=self.backend_var, state="readonly", width=40,
-                     values=[tr(BACKEND_LABELS["cpu"]), tr(BACKEND_LABELS["vulkan"])]
-                     ).grid(row=3, column=1, sticky="we", pady=3)
+        self.backend_combo = ttk.Combobox(
+            parent, textvariable=self.backend_var, state="readonly", width=40,
+            values=[tr(BACKEND_LABELS["cpu"]), tr(BACKEND_LABELS["vulkan"])])
+        self.backend_combo.grid(row=3, column=1, sticky="we", pady=3)
 
         self._check(parent, 4, "live_caption", "实时字幕")
         self._field(parent, 5, "字幕重识别间隔 ms（0=自动）")
@@ -1041,9 +1054,10 @@ class LCSAYApp:
                      values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
                      ).pack(side="left")
         ttk.Label(lang_row, text="→").pack(side="left", padx=6)
-        ttk.Combobox(lang_row, textvariable=self.target_var, state="readonly", width=12,
-                     values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
-                     ).pack(side="left")
+        self.target_combo = ttk.Combobox(
+            lang_row, textvariable=self.target_var, state="readonly", width=12,
+            values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()])
+        self.target_combo.pack(side="left")
         RoundButton(lang_row, tr("添加语言"), self._add_custom_language, self.palette,
                     kind="ghost", width=100, height=30, radius=8,
                     font=(BASE_FONT, 10),
@@ -1134,8 +1148,9 @@ class LCSAYApp:
         ttk.Label(osc_row, text=" : ").pack(side="left")
         ttk.Spinbox(osc_row, from_=1, to=65535, width=8,
                     textvariable=self._var("osc_port", "int")).pack(side="left")
-        ttk.Button(osc_row, text=tr("开启步骤"),
-                   command=self._open_osc_guide).pack(side="left", padx=(12, 0))
+        self.osc_guide_btn = ttk.Button(osc_row, text=tr("开启步骤"),
+                                       command=self._open_osc_guide)
+        self.osc_guide_btn.pack(side="left", padx=(12, 0))
         self._check(parent, 2, "play_sound", "发送时播放提示音")
 
         ttk.Separator(parent).grid(row=3, column=0, columnspan=2, sticky="we", pady=8)
@@ -1506,9 +1521,10 @@ class LCSAYApp:
         self._field(parent, 9, "界面语言")
         self.lang_var = tk.StringVar()
         self.lang_var.trace_add("write", lambda *_: self._on_lang_change())
-        ttk.Combobox(parent, textvariable=self.lang_var, state="readonly", width=18,
-                     values=[f"{code} {name}" for code, name in UI_LANGUAGES]
-                     ).grid(row=9, column=1, sticky="w", pady=3)
+        self.lang_combo = ttk.Combobox(
+            parent, textvariable=self.lang_var, state="readonly", width=18,
+            values=[f"{code} {name}" for code, name in UI_LANGUAGES])
+        self.lang_combo.grid(row=9, column=1, sticky="w", pady=3)
 
         self._field(parent, 10, "日志级别")
         self.log_level_var = tk.StringVar()
@@ -1522,6 +1538,8 @@ class LCSAYApp:
         ttk.Button(row, text="打开日志", command=lambda: self._open(logs_dir())
                    ).pack(side="left", padx=6)
         ttk.Button(row, text="应用热键", command=self._reregister_hotkey).pack(side="left")
+        ttk.Button(row, text=tr("首次设置向导"),
+                   command=self.start_wizard).pack(side="left", padx=6)
         ttk.Label(parent, text=f"LCSAY v{__version__} · MIT License · "
                               f"Qwen3-ASR + Index-Translate",
                   style="Dim.TLabel").grid(row=12, column=0, columnspan=2, sticky="w", pady=(10, 0))
@@ -2536,6 +2554,88 @@ class LCSAYApp:
             entry.icursor("end")
         except tk.TclError:
             pass
+
+    # ---------- 首次运行向导 ----------
+    def _after_start_checks(self) -> None:
+        """启动后的「先问什么」顺序：没走过向导就先走向导，再问模型。"""
+        if not self.settings.wizard_done:
+            self.start_wizard()
+        else:
+            self._first_run_check()
+
+    def start_wizard(self) -> None:
+        """五步向导：界面语言 → OSC → 麦克风 → 说话方式 → 目标语言。
+
+        每一步都是「切到那一页 + 把那一行圈出来 + 说清为什么」，因为新手最容易
+        卡的地方就是「设置项太多，不知道先动哪个」。向导是浮在窗口底部的卡片，
+        不是模态窗口 —— 模态会把要指的控件挡住。
+        """
+        try:
+            from .wizard import FirstRunWizard
+
+            self.wizard = FirstRunWizard(self, self._wizard_steps())
+            self.wizard.show()
+        except Exception as exc:                # noqa: BLE001
+            log.info("向导打不开（跳过）：%s", exc)
+            self.wizard = None
+            self._on_wizard_done(skipped=True)
+
+    def _wizard_steps(self) -> list[dict]:
+        from .wizard import osc_step_body, osc_step_images
+
+        return [
+            {"title": "① 选择界面语言",
+             "body": "在下拉框里选你的语言，整份界面会立刻跟着变。"
+                     "之后在「模型与关于」页随时能改。",
+             "tab": 7, "anchor": lambda: getattr(self, "lang_combo", None)},
+            {"title": "② 打开 VRChat 的 OSC",
+             "body": osc_step_body(),
+             "tab": 5, "anchor": lambda: getattr(self, "osc_guide_btn", None),
+             "images": osc_step_images()},
+            {"title": "③ 选择麦克风",
+             "body": "对着麦克风说一句话，上面的电平条会跟着动 —— 动了就说明选对了。"
+                     "列表里没有你要的麦克风，就先换上面的「驱动」，再点右边的刷新按钮。",
+             "tab": 2, "anchor": lambda: getattr(self, "device_combo", None)},
+            {"title": "④ 选择说话方式",
+             "body": "按一下热键说一句（默认），或者开「常开连续监听」让程序自己断句。"
+                     "在 VR 里手都在控制器上、眼睛还被头显挡着，推荐常开连续监听；"
+                     "识别后端推荐 vulkan（约 30 倍实时，字幕才跟得上，"
+                     "代价是常驻约 800 MiB 显存）。",
+             "tab": 2, "anchor": lambda: getattr(self, "mode_combo", None)},
+            {"title": "⑤ 选择目标语言",
+             "body": "左边是你说的话的语言，右边是要翻成的语言。"
+                     "选完点「完成」，之后在这一页随时能改。",
+             "tab": 4, "anchor": lambda: getattr(self, "target_combo", None)},
+        ]
+
+    def _on_wizard_done(self, skipped: bool = False) -> None:
+        self.wizard = None
+        self.settings.wizard_done = True
+        self._schedule_save()
+        if skipped:
+            self.status_label.configure(text=tr("向导已跳过（「模型与关于」页可以重看）"))
+        self.root.after(400, self._first_run_check)
+
+    def _wizard_reveal(self, widget) -> None:
+        """把向导要指的控件滚到看得见的位置（设置页是 Canvas + 滚动条）。"""
+        canvas = getattr(self, "_active_scroll", None)
+        if canvas is None or widget is None:
+            return
+        try:
+            if not widget.winfo_exists():
+                return
+            canvas.update_idletasks()
+            box = canvas.bbox("all")
+            if not box:
+                return
+            total = max(1, box[3] - box[1])
+            height = max(1, canvas.winfo_height())
+            offset = canvas.canvasy(0)
+            top = widget.winfo_rooty() - canvas.winfo_rooty() + offset
+            want = max(0.0, min(top - height * 0.3, total - height))
+            canvas.yview_moveto(want / total)
+        except Exception as exc:                # noqa: BLE001
+            log.info("向导滚动定位失败：%s", exc)
 
     def _first_run_check(self) -> None:
         if model_status()["present"]:
