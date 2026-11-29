@@ -63,6 +63,12 @@ class FirstRunWizard:
         self.app.host.show(self._build, width=CARD_WIDTH, anchor="bottom",
                            dim=False, escape=lambda: self.close(skipped=True))
         self._card_side = "bottom"
+        try:
+            # 卡片刚 place 上去，winfo_height 还是 1：不等这一拍就量不准挡多高，
+            # 滚动定位会当它不存在，红框随后被真身盖住
+            self.app.root.update_idletasks()
+        except tk.TclError:
+            pass
         self._goto_tab()
         self._place_ring()
         if self._ring_covered():

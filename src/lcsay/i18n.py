@@ -2194,3 +2194,18 @@ EXTRA25: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA25.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 控制页抬头的提示（只留「双击展开」，其余解释交给列头和问号气泡）。
+EXTRA26: dict[str, dict[str, str]] = {
+    "双击任意一行展开完整内容": {
+        "en": "Double-click a row to see the full text",
+        "ja": "行をダブルクリックすると全文が開きます",
+        "de": "Doppelklick auf eine Zeile zeigt den ganzen Text",
+        "ko": "행을 더블클릭하면 전체 내용이 열립니다",
+        "es": "Doble clic en una fila para ver el texto completo",
+        "ru": "Двойной щелчок по строке раскрывает полный текст"},
+}
+
+for _msgid, _per_lang in EXTRA26.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)

@@ -643,6 +643,8 @@ class LCSAYApp:
         head = ttk.Frame(parent)
         head.pack(fill="x", pady=(0, 8))
         ttk.Label(head, text="本次会话", style="H1.TLabel").pack(side="left")
+        ttk.Label(head, text="双击任意一行展开完整内容",
+                  style="Dim.TLabel").pack(side="left", padx=(12, 0))
 
         # 从右往左挂：先挂的贴最右，所以视觉顺序是 打开历史 → 导出 CSV → 导出 SRT
         for text, command in (("导出 SRT", self._export_srt),
@@ -1712,6 +1714,10 @@ class LCSAYApp:
                     self.palette, kind="ghost", width=146, height=36, radius=9,
                     font=(BASE_FONT, 10), bg=self.palette.bg,
                     image=self._github_image).grid(row=14, column=0, sticky="w", pady=6)
+
+        # 页尾留白：向导第 1 步要指「界面语言」那一行，卡片浮在窗口底部 ——
+        # 没有这段空白，页面滚到底时下拉栏还压在卡片后面，只能把卡片翻到顶部。
+        ttk.Frame(parent, height=200).grid(row=15, column=0, columnspan=2)
 
     # ---------- 值 <-> 控件 ----------
     def _load_into_widgets(self) -> None:
@@ -3082,9 +3088,14 @@ class LCSAYApp:
             total = max(1, box[3] - box[1])
             block = bottom_px - top_px
             room = max(1, room_bottom - room_top)
-            # 整块塞得下就再让 24 px 呼吸；塞不下就贴着可用区的上沿，尽量多露
-            margin = room_top + (24 if block <= room * 0.9 else 8)
-            want = top_px + canvas.canvasy(0) - margin
+            offset = canvas.canvasy(0)
+            if block <= room * 0.9:
+                # 放得下：贴着可用区的下沿放 —— 卡片就正好落在这一块下面
+                # （第 1 步要的效果：「下拉栏在上、向导卡片紧跟着在下面」）
+                want = bottom_px + offset - (room_bottom - 12)
+            else:
+                # 比可用区还高：贴上沿，尽量多露
+                want = top_px + offset - room_top
             canvas.yview_moveto(max(0.0, min(want, total - height)) / total)
         except Exception as exc:                # noqa: BLE001
             log.info("向导滚动定位失败：%s", exc)
