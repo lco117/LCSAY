@@ -7,6 +7,10 @@
 图片按 1/2 子采样显示：原图各约 520 px，三张并排加间距装不进 1180 宽的窗口。
 PhotoImage 必须挂在实例上（self._images），否则窗口一重绘就被 GC 掉变空白 ——
 Tk 的图片不参与 Python 的引用计数以外的管理。
+
+渲染位置：**主窗口内的浮层**（`OverlayHost`），不是独立 Toplevel。以前是模态
+Toplevel + grab_set，切到别的窗口再回来，抓取会留在那个看不见的窗口上，
+整个界面就点不动了。
 """
 
 from __future__ import annotations
@@ -16,6 +20,7 @@ from pathlib import Path
 
 from .i18n import tr
 from .paths import asset_path
+from .overlay_ui import card_text, card_title
 from .theme import BASE_FONT, RoundButton
 
 #: (文件名, 序号, 说明)。图片和文案都在这里配，加入向导时直接复用。
@@ -32,6 +37,10 @@ _IMAGE_SCALE = 2          # 子采样倍数：528 / 2 = 264 px
 SUBTITLE = "VRChat 的 Action Menu 默认按 R 打开；下面三步做完，游戏才会开始接收本程序发出的消息。"
 FOOTER_HINT = "开好之后回到「输出」页：勾上「发送到 VRChat chatbox（OSC）」，端口保持 9000。"
 
+#: 向导那一步的正文由这两段拼起来。存的是 **msgid**（中文原文），渲染时才翻译 ——
+#: 否则换成别的界面语言后，这段文字还是第一次拼出来的那个语种。
+BODY_PARTS = (SUBTITLE, FOOTER_HINT)
+
 
 def _load(path: Path) -> tk.PhotoImage | None:
     try:
@@ -42,37 +51,27 @@ def _load(path: Path) -> tk.PhotoImage | None:
 
 
 class OscGuide:
-    """模态图文教程窗口；show() 之后阻塞到用户关掉。"""
+    """三张实机截图 + 一句一步的说明，画在主窗口里。"""
 
-    def __init__(self, parent: tk.Misc, palette, title: str = "") -> None:
-        self.parent = parent
-        self.palette = palette
-        self.title = title or tr("开启 VRChat 的 OSC")
+    def __init__(self, app) -> None:
+        self.app = app
         self._images: list[tk.PhotoImage] = []
-        self._win: tk.Toplevel | None = None
 
-    # ---------- 构建 ----------
     def show(self) -> None:
-        palette = self.palette
-        win = tk.Toplevel(self.parent)
-        self._win = win
-        win.withdraw()
+        self._images.clear()
+        self.app.host.show(self._build, width=960, anchor="center", dim=True,
+                           escape=self.close)
+
+    def close(self) -> None:
         try:
-            win.overrideredirect(True)
-        except tk.TclError:
+            self.app.host.close()
+        except Exception:                       # noqa: BLE001
             pass
-        win.configure(bg=palette.bg)
 
-        card = tk.Frame(win, bg=palette.surface, highlightthickness=1,
-                        highlightbackground=palette.border)
-        card.pack(fill="both", expand=True)
-
-        tk.Label(card, text=self.title, bg=palette.surface, fg=palette.text,
-                 font=(BASE_FONT, 14, "bold"), anchor="w").pack(
-            fill="x", padx=26, pady=(20, 6))
-        tk.Label(card, text=tr(SUBTITLE),
-                 bg=palette.surface, fg=palette.text_dim, font=(BASE_FONT, 10),
-                 justify="left", anchor="w", wraplength=900).pack(fill="x", padx=26)
+    def _build(self, card: tk.Frame) -> None:
+        palette = self.app.palette
+        card_title(card, palette, tr("开启 VRChat 的 OSC"))
+        card_text(card, palette, tr(SUBTITLE), wrap=880)
 
         row = tk.Frame(card, bg=palette.surface)
         row.pack(fill="both", expand=True, padx=20, pady=(16, 6))
@@ -81,32 +80,16 @@ class OscGuide:
 
         footer = tk.Frame(card, bg=palette.surface)
         footer.pack(fill="x", padx=26, pady=(6, 20))
-        tk.Label(footer, text=tr(FOOTER_HINT),
-                 bg=palette.surface, fg=palette.text_dim, font=(BASE_FONT, 10),
-                 justify="left", anchor="w", wraplength=780).pack(side="left")
+        tk.Label(footer, text=tr(FOOTER_HINT), bg=palette.surface,
+                 fg=palette.text_dim, font=(BASE_FONT, 10), justify="left",
+                 anchor="w", wraplength=760).pack(side="left")
         RoundButton(footer, tr("关闭"), self.close, palette, kind="primary",
                     width=104, height=34, font=(BASE_FONT, 10, "bold"),
                     bg=palette.surface).pack(side="right")
 
-        win.bind("<Escape>", lambda _e: self.close())
-        win.bind("<Button-1>", lambda _e: None)
-        self._place_over_parent(win)
-        win.deiconify()
-        win.lift()
-        try:
-            win.transient(self.parent)
-            win.focus_force()      # 无边框窗口不抢焦点的话 Esc 收不到
-            win.grab_set()
-        except tk.TclError:
-            pass
-        try:
-            self.parent.wait_window(win)   # 模态：调用点后面的代码等关掉再跑
-        except tk.TclError:
-            pass
-
     def _build_step(self, parent: tk.Frame, index: int, name: str,
                     number: str, caption: str) -> None:
-        palette = self.palette
+        palette = self.app.palette
         column = tk.Frame(parent, bg=palette.surface)
         column.grid(row=0, column=index, padx=10, sticky="n")
 
@@ -131,28 +114,3 @@ class OscGuide:
         tk.Label(head, text=tr(caption), bg=palette.surface, fg=palette.text,
                  font=(BASE_FONT, 10), justify="left", anchor="w",
                  wraplength=236).pack(side="left", padx=(8, 0))
-
-    def _place_over_parent(self, win: tk.Toplevel) -> None:
-        win.update_idletasks()
-        width, height = win.winfo_width(), win.winfo_height()
-        try:
-            px, py = self.parent.winfo_rootx(), self.parent.winfo_rooty()
-            pw, ph = self.parent.winfo_width(), self.parent.winfo_height()
-        except tk.TclError:
-            px = py = 0
-            pw, ph = self.parent.winfo_screenwidth(), self.parent.winfo_screenheight()
-        x = max(8, px + max(0, (pw - width) // 2))
-        y = max(8, py + max(0, (ph - height) // 3))
-        win.geometry(f"+{x}+{y}")
-
-    # ---------- 关闭 ----------
-    def close(self) -> None:
-        win, self._win = self._win, None
-        self._images.clear()
-        if win is None:
-            return
-        for step in (win.grab_release, win.destroy):
-            try:
-                step()
-            except Exception:
-                pass

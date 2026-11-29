@@ -235,7 +235,7 @@ class IconButton(tk.Canvas):
         self._bg = bg or palette.bg
         self._hover = False
         self._pressed = False
-        self._tip: tk.Toplevel | None = None
+        self._tip: tk.Frame | None = None
         self._tip_job = None
         super().__init__(parent, width=self.size, height=self.size, bd=0,
                          highlightthickness=0, bg=self._bg, cursor="hand2")
@@ -321,6 +321,11 @@ class IconButton(tk.Canvas):
             self._tip_job = None
 
     def _show_tip(self, text: str) -> None:
+        """悬停提示也画在主窗口里（一个小 Frame），不开 Toplevel。
+
+        Toplevel 版本的提示虽然不抓指针，但它是个独立窗口：切窗口时它可能被留在
+        最上层，主窗口回来还要重绘一遍 —— 界面上就是一闪。画在窗口里最省事。
+        """
         self._tip_job = None
         if not self._hover or not text:
             return
@@ -330,26 +335,20 @@ class IconButton(tk.Canvas):
         except tk.TclError:
             return
         p = self.palette
-        tip = tk.Toplevel(self)
-        self._tip = tip
-        tip.withdraw()
-        tip.overrideredirect(True)
-        try:
-            tip.attributes("-topmost", True)
-        except tk.TclError:
-            pass
+        top = self.winfo_toplevel()
+        tip = tk.Frame(top, bg=p.surface_alt, highlightthickness=1,
+                       highlightbackground=p.border)
         tk.Label(tip, text=text, bg=p.surface_alt, fg=p.text,
-                 font=(BASE_FONT, 9), padx=8, pady=4,
-                 highlightthickness=1, highlightbackground=p.border).pack()
+                 font=(BASE_FONT, 9), padx=8, pady=4).pack()
+        self._tip = tip
         tip.update_idletasks()
-        width, height = tip.winfo_width(), tip.winfo_height()
-        x = self.winfo_rootx() + self.winfo_width() - width
-        y = self.winfo_rooty() + self.winfo_height() + 4
-        screen_h = self.winfo_screenheight()
-        if y + height > screen_h - 8:
-            y = self.winfo_rooty() - height - 4
-        tip.geometry(f"+{max(0, x)}+{max(0, y)}")
-        tip.deiconify()
+        width, height = tip.winfo_reqwidth(), tip.winfo_reqheight()
+        x = self.winfo_rootx() - top.winfo_rootx() + self.winfo_width() - width
+        y = self.winfo_rooty() - top.winfo_rooty() + self.winfo_height() + 4
+        if y + height > top.winfo_height() - 6:
+            y = self.winfo_rooty() - top.winfo_rooty() - height - 4
+        tip.place(x=max(4, x), y=max(4, y))
+        tip.lift()
 
     def _clear_tip(self) -> None:
         job, self._tip_job = self._tip_job, None

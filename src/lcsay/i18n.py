@@ -17,7 +17,8 @@ import logging
 
 log = logging.getLogger("i18n")
 
-DEFAULT = "zh"
+#: 兜底语言：非法/缺失的 ui_lang 一律退回英文（第一次打开的人多半还没选过语言）
+DEFAULT = "en"
 
 # 界面语言清单（code, 该语言自己的写法）
 LANGUAGES: list[tuple[str, str]] = [
@@ -680,6 +681,29 @@ def tr(text: str, **kw) -> str:
     if not text:
         return text or ""
     table = CATALOG.get(_current) or {}
+    out = table.get(text)
+    if out is None:
+        out = _split_translate(text, table) or text
+    if kw:
+        try:
+            out = out.format(**kw)
+        except (KeyError, IndexError, ValueError):
+            pass
+    return out
+
+
+def tr_in(text: str, lang: str | None, **kw) -> str:
+    """按**指定**语言取译文，不动当前语言。
+
+    向导第一步固定显示英文（那时用户还没选语言），但它后面的步骤要跟着刚选的语言走，
+    所以需要一个「临时指定语言」的翻译入口，而不是 set_language 来回切。
+    """
+    if not text:
+        return text or ""
+    code = normalize(lang)
+    if code == _current:
+        return tr(text, **kw)
+    table = CATALOG.get(code) or {}
     out = table.get(text)
     if out is None:
         out = _split_translate(text, table) or text
@@ -1769,5 +1793,172 @@ EXTRA20: dict[str, dict[str, str]] = {
 }
 
 for _msgid, _per_lang in EXTRA20.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 「添加语言」改成 ISO 639-1 下拉框。
+EXTRA21: dict[str, dict[str, str]] = {
+    "内置列表已经包含全部 ISO 语言": {
+        "en": "Every ISO language is already in the list",
+        "ja": "内蔵リストにすべての ISO 言語が入っています",
+        "de": "Alle ISO-Sprachen sind bereits in der Liste",
+        "ko": "내장 목록에 모든 ISO 언어가 있습니다",
+        "es": "Todos los idiomas ISO ya están en la lista",
+        "ru": "В списке уже есть все языки ISO",
+    },
+    "从 ISO 639-1 全表里选一门语言，选完它就会出现在上面两个语言下拉框里。": {
+        "en": "Pick a language from the full ISO 639-1 list; it then shows up in the "
+              "two language dropdowns above.",
+        "ja": "ISO 639-1 の全一覧から言語を選んでください。選ぶと上の 2 つの"
+              "言語プルダウンに追加されます。",
+        "de": "Eine Sprache aus der vollständigen ISO-639-1-Liste wählen - danach steht "
+              "sie in den beiden Sprach-Auswahlfeldern oben.",
+        "ko": "ISO 639-1 전체 목록에서 언어를 고르세요. 고르면 위의 두 언어 "
+              "드롭다운에 추가됩니다.",
+        "es": "Elige un idioma de la lista completa ISO 639-1; después aparece en los "
+              "dos desplegables de idioma de arriba.",
+        "ru": "Выберите язык из полного списка ISO 639-1 — после этого он появится в "
+              "двух списках языков выше.",
+    },
+}
+
+for _msgid, _per_lang in EXTRA21.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 识别页 / 输出页里几段以前一直是中文的说明（它们都是跨行拼接的长句，
+#: i18n 校验只扫单行 tr("…")，所以一直没被发现）。
+EXTRA22: dict[str, dict[str, str]] = {
+    "字幕定稿静音 ms": {
+        "en": "Caption finalize silence (ms)", "ja": "字幕確定の無音 (ms)",
+        "de": "Stille bis Untertitel fest (ms)", "ko": "자막 확정 무음 (ms)",
+        "es": "Silencio para cerrar subtítulo (ms)",
+        "ru": "Тишина до фиксации (мс)",
+    },
+    "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。": {
+        "en": "Captions are a rolling re-decode and a separate path from the full-segment "
+              "recognition used for translation: on cpu they lag (auto-widened to 900 ms "
+              "per round), only vulkan keeps up.",
+        "ja": "字幕はローリング再デコードで、翻訳に使う全体認識とは別経路です。cpu では"
+              "追いつかず（自動で 900 ms 間隔に広げます）、vulkan なら追従します。",
+        "de": "Untertitel werden rollierend neu dekodiert - ein anderer Weg als die "
+              "Ganzsegment-Erkennung für die Übersetzung: auf cpu hinken sie hinterher "
+              "(automatisch auf 900 ms pro Runde geweitet), nur vulkan hält mit.",
+        "ko": "자막은 계속 다시 디코딩하는 별도 경로입니다(번역에 쓰는 전체 구간 인식과 다름). "
+              "cpu에서는 뒤처지고(자동으로 900 ms 간격), vulkan에서만 따라옵니다.",
+        "es": "Los subtítulos son una re-decodificación continua, una ruta distinta del "
+              "reconocimiento completo que usa la traducción: en cpu van por detrás "
+              "(se amplía solo a 900 ms por vuelta), solo vulkan los sigue.",
+        "ru": "Субтитры — это повторное декодирование на лету, отдельный путь от "
+              "распознавания целого сегмента для перевода: на cpu они отстают "
+              "(интервал автоматически растягивается до 900 мс), успевает только vulkan.",
+    },
+    "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快但换气会被切断，调大更稳但句末更慢。": {
+        "en": "Finalize silence is the sentence boundary in hotkey mode: the sentence is "
+              "closed and sent to translation only after this much silence. Smaller = "
+              "faster result but breaths split it; larger = steadier but the sentence "
+              "ends later.",
+        "ja": "「字幕確定の無音」はホットキーモードの文の区切りです。これだけ無音が続いて"
+              "初めて文を閉じて翻訳へ送ります。小さくすると速い代わりに息継ぎで切れ、"
+              "大きくすると安定する代わりに文末が遅くなります。",
+        "de": "Die Stille bis zum Festlegen ist die Satzgrenze im Hotkey-Modus: Erst nach "
+              "so viel Stille wird der Satz geschlossen und übersetzt. Kleiner = schneller, "
+              "aber Atempausen zerschneiden ihn; größer = stabiler, aber später.",
+        "ko": "「자막 확정 무음」은 단축키 모드의 문장 경계입니다. 이만큼 조용해야 문장을 "
+              "닫아 번역으로 보냅니다. 작게 하면 빨라지지만 숨소리에 끊기고, 크게 하면 "
+              "안정적이지만 문장 끝이 느려집니다.",
+        "es": "El silencio de cierre es el límite de frase en modo tecla: solo tras ese "
+              "silencio se cierra y se traduce. Menos = más rápido pero las respiraciones "
+              "la cortan; más = más estable pero el final tarda.",
+        "ru": "«Тишина до фиксации» — граница фразы в режиме клавиши: фраза закрывается и "
+              "уходит в перевод только после такой паузы. Меньше — быстрее, но вдохи "
+              "режут фразу; больше — стабильнее, но конец фразы позже.",
+    },
+    "VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。": {
+        "en": "On the VRChat side enable Action Menu -> Options -> OSC -> Enabled. A "
+              "chatbox line is hard-capped at 144 characters.",
+        "ja": "VRChat 側で Action Menu → Options → OSC → Enabled を有効にします。"
+              "チャットボックス 1 行は 144 文字が上限です。",
+        "de": "In VRChat: Action Menu -> Options -> OSC -> Enabled aktivieren. Eine "
+              "Chatbox-Zeile ist hart auf 144 Zeichen begrenzt.",
+        "ko": "VRChat에서 Action Menu → Options → OSC → Enabled를 켜세요. 채팅박스 한 줄은 "
+              "144자까지만 됩니다.",
+        "es": "En VRChat activa Action Menu -> Options -> OSC -> Enabled. Una línea del "
+              "chatbox tiene un límite duro de 144 caracteres.",
+        "ru": "В VRChat включите Action Menu -> Options -> OSC -> Enabled. Строка чатбокса "
+              "жёстко ограничена 144 символами.",
+    },
+    "自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，默认关闭。": {
+        "en": "Auto-paste sends Ctrl+V to the focused window; if the game has focus it may "
+              "swallow the keys, so it is off by default.",
+        "ja": "自動貼り付けは前面ウィンドウに Ctrl+V を送ります。ゲームにフォーカスがあると"
+              "キーを吸われることがあるため、既定ではオフです。",
+        "de": "Automatisches Einfügen schickt Ctrl+V an das aktive Fenster; hat das Spiel "
+              "den Fokus, kann es die Tasten schlucken - daher standardmäßig aus.",
+        "ko": "자동 붙여넣기는 포그라운드 창에 Ctrl+V를 보냅니다. 게임에 포커스가 있으면 "
+              "키를 먹을 수 있어 기본은 꺼짐입니다.",
+        "es": "El pegado automático envía Ctrl+V a la ventana activa; si el juego tiene el "
+              "foco puede tragarse las teclas, por eso está desactivado por defecto.",
+        "ru": "Автовставка посылает Ctrl+V в активное окно; если фокус в игре, она может "
+              "съесть нажатия — поэтому по умолчанию выключено.",
+    },
+}
+
+for _msgid, _per_lang in EXTRA22.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+EXTRA23: dict[str, dict[str, str]] = {
+    "热词只作用于识别阶段：它决定 ASR 把你的口语听成哪个写法（小玲 → 小绫、同古何人 → 桐谷和人），不改变翻译层怎么译。": {
+        "en": "Hotwords only affect recognition: they decide which spelling the ASR hears "
+              "(Xiaoling -> Xiaoling/Aya, Tongguheren -> Kirito) and do not change how "
+              "the translation layer renders it.",
+        "ja": "ホットワードは認識段階だけに効きます。ASR がどの表記で聞き取るかを決めるもので"
+              "（小玲 → 小綾、同古何人 → 桐ヶ谷和人）、翻訳層の訳し方は変えません。",
+        "de": "Hotwords wirken nur auf die Erkennung: Sie bestimmen, welche Schreibweise "
+              "die ASR hört, und ändern nicht, wie die Übersetzung formuliert.",
+        "ko": "핫워드는 인식 단계에만 적용됩니다. ASR이 어떤 표기로 듣는지를 정하고, "
+              "번역 방식은 바꾸지 않습니다.",
+        "es": "Las palabras clave solo afectan al reconocimiento: deciden con qué grafía "
+              "oye el ASR, y no cambian cómo traduce la capa de traducción.",
+        "ru": "Хотворды влияют только на распознавание: они задают, в каком написании ASR "
+              "услышит слово, и не меняют, как переводит слой перевода.",
+    },
+    "一行一个，也认逗号 / 顿号 / 分号；先写的更优先（词表按顺序进解码上下文）。": {
+        "en": "One per line; commas, ideographic commas and semicolons also work. Earlier "
+              "entries win (the list enters the decoding context in order).",
+        "ja": "1 行に 1 語。カンマ・読点・セミコロンでも区切れます。先に書いたものが優先"
+              "（リストは順番にデコード文脈へ入ります）。",
+        "de": "Eine pro Zeile; Komma, ideographisches Komma und Semikolon trennen auch. "
+              "Frühere Einträge gewinnen (die Liste geht der Reihe nach in den Kontext).",
+        "ko": "한 줄에 하나. 쉼표·모점·세미콜론으로도 구분됩니다. 먼저 쓴 것이 우선합니다"
+              "(목록이 순서대로 디코딩 문맥에 들어감).",
+        "es": "Una por línea; también valen comas, comas ideográficas y punto y coma. "
+              "Gana lo escrito antes (la lista entra en orden en el contexto).",
+        "ru": "По одному в строке; подходят запятая, идеографическая запятая и точка с "
+              "запятой. Раньше записанные важнее (список идёт по порядку в контекст).",
+    },
+    "只放名词：朋友昵称、人名、游戏名、平台名。别放整句 —— 热词是偏置不是替换，放句子只会白付预填充时间。": {
+        "en": "Nouns only: nicknames, personal names, game and platform names. No full "
+              "sentences - hotwords bias rather than replace, so a sentence just costs "
+              "prefill time.",
+        "ja": "名詞だけ：友人のニックネーム、人名、ゲーム名、プラットフォーム名。文は"
+              "入れないでください。ホットワードはバイアスであって置換ではなく、"
+              "文を入れるとプリフィル時間が無駄に増えるだけです。",
+        "de": "Nur Nomen: Spitznamen, Personennamen, Spiel- und Plattformnamen. Keine "
+              "ganzen Sätze - Hotwords gewichten, sie ersetzen nichts; ein Satz kostet "
+              "nur zusätzliche Prefill-Zeit.",
+        "ko": "명사만: 친구 별명, 인명, 게임명, 플랫폼명. 문장은 넣지 마세요. 핫워드는 "
+              "편향이지 치환이 아니므로 문장을 넣으면 프리필 시간만 낭비입니다.",
+        "es": "Solo sustantivos: apodos, nombres, juegos y plataformas. Nada de frases: "
+              "las palabras clave sesgan, no sustituyen, y una frase solo cuesta tiempo "
+              "de prefill.",
+        "ru": "Только существительные: ники, имена, названия игр и платформ. Целые фразы "
+              "не нужны — хотворды смещают, а не заменяют, фраза лишь добавит время "
+              "префилла.",
+    },
+}
+
+for _msgid, _per_lang in EXTRA23.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)

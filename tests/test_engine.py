@@ -144,14 +144,17 @@ def test_finish_in_vad_mode_does_not_repost(monkeypatch):
 
 
 def test_button_label_follows_mode():
+    from lcsay import i18n
     from lcsay.app import button_label, status_text
 
+    i18n.set_language("zh")          # 默认界面语言是英文，这组断言针对中文文案
     assert button_label("ptt", False) == "开始说话"
     assert button_label("ptt", True) == "结束"
     assert button_label("vad", False) == "开始监听"
     assert button_label("vad", True) == "停止监听"
     assert status_text("vad", 3.2).startswith("监听中")
     assert status_text("ptt", 3.2).startswith("录音中")
+    i18n.set_language("en")
 
 
 def test_auto_load_setting_defaults_off():

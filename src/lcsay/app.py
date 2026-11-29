@@ -19,6 +19,7 @@ import traceback
 import webbrowser
 from pathlib import Path
 from tkinter import filedialog, messagebox, ttk
+from tkinter import font as tkfont
 
 from . import APP_TITLE, __version__
 from .engine import PHASE_RECORDING, Engine, EngineError
@@ -31,9 +32,9 @@ from .models import ModelDownloader, model_status
 from .outputs import set_clipboard
 from .overlay import OverlayBar
 from .paths import asset_path, data_dir, history_path, logs_dir, models_dir
-from .settings import (BUILTIN_LANG_NAMES, ENGINE_PRESETS, HOTWORD_EXAMPLE,
-                       HOTWORD_MAX, HOTWORD_WARN, LANG_LABELS, Settings,
-                       parse_hotwords, refresh_languages)
+from .settings import (ENGINE_PRESETS, HOTWORD_EXAMPLE, HOTWORD_MAX, HOTWORD_WARN,
+                       ISO_LANGS, LANG_LABELS, Settings, parse_hotwords,
+                       refresh_languages)
 from .theme import (BASE_FONT, IconButton, LevelBar, RoundButton, SegmentedTabs,
                     StatusPill, ToggleSwitch, apply_style, palette_for)
 from .update import (DownloadProgress, UpdateError, Updater, is_due, save_state)
@@ -220,9 +221,10 @@ class LCSAYApp:
         # 「?」说明气泡：同一时刻只有一个；点别处/切页/换主题都收掉
         self.tray = None
         self.wizard = None
-        self._tip_win: tk.Toplevel | None = None
+        self._tip_frame: tk.Frame | None = None
         self._tip_anchor = None
         self._tip_job = None
+        self._dialog_inputs: list[str] = []
 
         self.palette = palette_for(self.settings.theme)
         self._toast_visible = False
@@ -248,7 +250,16 @@ class LCSAYApp:
             self.root, self.palette, f"{tr(APP_TITLE)} v{__version__}",
             on_close=self._on_close_click)
 
+        from .overlay_ui import OverlayHost
+
+        self.host = OverlayHost(self)
+        try:      # 切到别的窗口时收掉展开的下拉列表（否则切回来会闪一下）
+            self.chrome.host.on_deactivate = self._schedule_close_dropdowns
+        except Exception:                       # noqa: BLE001
+            pass
         self.root.bind("<MouseWheel>", self._on_wheel, add="+")
+        # 问号气泡画在窗口里，所以「点别处就收掉」得自己挂：全局点击一次判断
+        self.root.bind_all("<Button-1>", self._on_global_click, add="+")
 
         self.overlay = OverlayBar(
             self.root, self._overlay_palette(), self.settings.overlay_size,
@@ -399,6 +410,12 @@ class LCSAYApp:
         重建虽然闪一下，但永远不会漏色 —— 界面建起来本来就只要几十毫秒。
         """
         self._hide_tip()
+        # 浮层（对话框/向导/教程）都画在主窗口里，重建会把它们连根拔掉：
+        # 先把对话框叫醒（wait_variable 不能被永远挂着），向导稍后重画。
+        try:
+            self.host.close()
+        except Exception:                       # noqa: BLE001
+            pass
         name = (name or "dark").strip().lower()
         if name not in ("dark", "light"):
             name = "dark"
@@ -417,9 +434,6 @@ class LCSAYApp:
                 window = getattr(overlay, attr, None)
                 if window is not None:
                     keep.add(window)
-        wizard = getattr(self, "wizard", None)
-        if wizard is not None and getattr(wizard, "win", None) is not None:
-            keep.add(wizard.win)          # 向导第一步就是改界面语言，卡片得活下来
         chrome = getattr(self, "chrome", None)
         if chrome is not None:
             keep.add(chrome.bar)
@@ -442,7 +456,7 @@ class LCSAYApp:
         wizard = getattr(self, "wizard", None)
         if wizard is not None:
             try:
-                wizard.refresh()          # 文案跟着新语言重画，圈还圈在新控件上
+                wizard.render()           # 文案跟着新语言重画，圈还圈在新控件上
             except Exception as exc:      # noqa: BLE001
                 log.info("向导重画失败：%s", exc)
         if self._toast_visible and self.update_info is not None:
@@ -783,52 +797,54 @@ class LCSAYApp:
 
     def _toggle_tip(self, anchor, tip: str) -> None:
         """点同一个问号 = 收起；点另一个 = 换内容。"""
-        if self._tip_anchor is anchor and self._tip_win is not None:
+        if self._tip_anchor is anchor and self._tip_frame is not None:
             self._hide_tip()
             return
         self._show_tip(anchor, tip)
 
     def _show_tip(self, anchor, tip: str) -> None:
+        """问号气泡：直接画在主窗口里，贴着问号下方。
+
+        以前是独立 Toplevel + `grab_set()`。抓取是「切窗口后整个界面点不动」的元凶：
+        抓取留在那个看不见的小窗口上，主窗口看着好好的，点哪儿都没反应。
+        现在只是一个 Frame，靠 `place` 摆到问号下面；点别处由全局点击钩子收掉。
+        """
         self._hide_tip()
         try:
             if not anchor.winfo_exists():
                 return
         except tk.TclError:
             return
-        win = tk.Toplevel(self.root)
-        win.withdraw()
-        win.overrideredirect(True)
-        try:
-            win.attributes("-topmost", True)
-        except tk.TclError:
-            pass
-        frame = tk.Frame(win, bg=self.palette.surface_alt, highlightthickness=1,
-                         highlightbackground=self.palette.border)
-        frame.pack(fill="both", expand=True)
+        p = self.palette
+        frame = tk.Frame(self.root, bg=p.surface_alt, highlightthickness=1,
+                         highlightbackground=p.border)
         tk.Label(frame, text=tr(tip), wraplength=520, justify="left",
-                 bg=self.palette.surface_alt, fg=self.palette.text,
-                 font=(BASE_FONT, 10), padx=12, pady=10).pack(fill="both", expand=True)
-        win.update_idletasks()
-        width, height = win.winfo_width(), win.winfo_height()
-        x = anchor.winfo_rootx()
-        y = anchor.winfo_rooty() + anchor.winfo_height() + 6
-        screen_w = self.root.winfo_screenwidth()
-        screen_h = self.root.winfo_screenheight()
-        x = max(8, min(x, screen_w - width - 8))
-        if y + height > screen_h - 8:          # 下方放不下就翻到上面
-            y = max(8, anchor.winfo_rooty() - height - 6)
-        win.geometry(f"+{x}+{y}")
-        win.deiconify()
-        win.lift()
-        self._tip_win, self._tip_anchor = win, anchor
-        # 抓指针：点窗口外任何地方这一下都送到气泡本身，于是「点别处即关」
-        win.bind("<Button-1>", lambda _e: self._hide_tip())
-        win.bind("<Escape>", lambda _e: self._hide_tip())
-        try:
-            win.grab_set()
-        except tk.TclError:
-            pass
+                 bg=p.surface_alt, fg=p.text, font=(BASE_FONT, 10),
+                 padx=12, pady=10).pack(fill="both", expand=True)
+        frame.update_idletasks()
+        width = min(frame.winfo_reqwidth(), max(200, self.root.winfo_width() - 16))
+        height = frame.winfo_reqheight()
+        x = anchor.winfo_rootx() - self.root.winfo_rootx()
+        y = anchor.winfo_rooty() - self.root.winfo_rooty() + anchor.winfo_height() + 6
+        x = max(8, min(x, self.root.winfo_width() - width - 8))
+        if y + height > self.root.winfo_height() - 8:      # 下方放不下就翻到上面
+            y = max(8, anchor.winfo_rooty() - self.root.winfo_rooty() - height - 6)
+        frame.place(x=x, y=y, width=width, height=height)
+        frame.lift()
+        self._tip_frame, self._tip_anchor = frame, anchor
         self._tip_job = self.root.after(TIP_LINGER_MS, self._hide_tip)
+
+    def _on_global_click(self, event) -> None:
+        """任何点击都可能该收掉问号气泡（气泡自己身上的除外）。"""
+        frame = getattr(self, "_tip_frame", None)
+        if frame is None:
+            return
+        widget = getattr(event, "widget", None)
+        while widget is not None:
+            if widget is frame:
+                return
+            widget = getattr(widget, "master", None)
+        self._hide_tip()
 
     def _hide_tip(self) -> None:
         job = getattr(self, "_tip_job", None)
@@ -836,18 +852,15 @@ class LCSAYApp:
         if job is not None:
             try:
                 self.root.after_cancel(job)
-            except Exception:
+            except Exception:                   # noqa: BLE001
                 pass
-        win = getattr(self, "_tip_win", None)
-        self._tip_win, self._tip_anchor = None, None
-        if win is None:
-            return
-        for step in (win.grab_release, win.destroy):
+        frame = getattr(self, "_tip_frame", None)
+        self._tip_frame, self._tip_anchor = None, None
+        if frame is not None:
             try:
-                step()
-            except Exception:
+                frame.destroy()
+            except tk.TclError:
                 pass
-
 
     # ---------- 识别页 ----------
     def _build_asr(self, parent: ttk.Frame) -> None:
@@ -1089,39 +1102,79 @@ class LCSAYApp:
         self.prompt_text.bind("<FocusOut>", lambda _e: self._schedule_save())
         self._hint(parent, 11, "Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 base_url/model 即可。")
 
-    def _add_custom_language(self) -> None:
-        """自定义语言入口。
+    def _pending_iso_langs(self) -> list[tuple[str, str, str]]:
+        """还没进语言下拉框的 ISO 语种（内置的、已经加过的都排除）。"""
+        taken = {str(code).lower() for code in LANG_LABELS}
+        return [(code, en, cn) for code, en, cn in ISO_LANGS
+                if code.lower() not in taken]
 
-        内置表列的是「翻译端点确实见过的语言」，可语言有几千种，等新版本太慢。
-        这里让用户自己加一行：code 进提示词（模型按 code/名字判断要译成什么），
-        名称同时用于下拉框显示。加完重建界面，下拉里立刻能选。
+    def _add_custom_language(self) -> None:
+        """添加语言：从 ISO 639-1 全表里**下拉选**，不用自己敲代码和名字。
+
+        内置表只列了翻译端点见过的语种；语言有 180 多种，让用户手打代码既容易写错，
+        也记不住。所以这里直接把全表摆成一个下拉框，选完就加进语言表 ——
+        加完重建一次界面，「源语言 / 目标语言」两个下拉框里立刻能选到。
         """
-        values = self._prompt_dialog(
-            "添加语言",
-            "语言代码用 ISO 639-1 这类短代码（pt、th、yue…），显示名称随便写。"
-            "两栏都会进翻译提示词，所以名称要写成模型看得懂的那种。"
-            "加过的都记在配置文件里，可以重复添加别的语言。",
-            [("语言代码", ""), ("显示名称", "")],
-        )
-        if not values:
+        pending = self._pending_iso_langs()
+        if not pending:
+            self.status_label.configure(text=tr("内置列表已经包含全部 ISO 语言"))
             return
-        code = (values[0] or "").strip()
-        name = (values[1] or "").strip()
-        if not code or not name:
-            self.status_label.configure(text=tr("语言代码和显示名称都要填"))
+        palette = self.palette
+        labels = [f"{code} · {(cn or en)}" for code, en, cn in pending]
+        done = tk.StringVar(value="")
+        picked = {"index": -1}
+        selected = {"combo": None}
+
+        def finish(ok: bool) -> None:
+            combo = selected["combo"]
+            if ok and combo is not None and combo.current() >= 0:
+                picked["index"] = combo.current()
+            if not done.get():
+                done.set("ok" if ok else "cancel")
+            self.host.close(notify=False)
+
+        def build(card: tk.Frame) -> None:
+            tk.Label(card, text=tr("添加语言"), bg=palette.surface, fg=palette.text,
+                     font=(BASE_FONT, 13, "bold"), anchor="w").pack(
+                fill="x", padx=24, pady=(20, 8))
+            tk.Label(card, text=tr("从 ISO 639-1 全表里选一门语言，选完它就会出现在上面两个语言下拉框里。"),
+                     bg=palette.surface, fg=palette.text, font=(BASE_FONT, 10),
+                     justify="left", wraplength=460, anchor="w").pack(
+                fill="x", padx=24)
+            form = tk.Frame(card, bg=palette.surface)
+            form.pack(fill="x", padx=24, pady=(14, 0))
+            combo = ttk.Combobox(form, values=labels, state="readonly", width=38)
+            combo.current(0)
+            combo.pack(fill="x")
+            selected["combo"] = combo
+            buttons = tk.Frame(card, bg=palette.surface)
+            buttons.pack(fill="x", padx=24, pady=(18, 18))
+            RoundButton(buttons, tr("确定"), lambda: finish(True), palette,
+                        kind="primary", width=112, height=34,
+                        font=(BASE_FONT, 10, "bold"),
+                        bg=palette.surface).pack(side="right")
+            RoundButton(buttons, tr("取消"), lambda: finish(False), palette,
+                        kind="ghost", width=96, height=34, font=(BASE_FONT, 10),
+                        bg=palette.surface).pack(side="right", padx=(0, 8))
+
+        self.host.show(build, width=520, anchor="center", dim=True,
+                       escape=lambda: finish(False), enter=lambda: finish(True),
+                       on_close=lambda: done.get() or done.set("cancel"))
+        self.root.wait_variable(done)
+        index = picked["index"]
+        if index < 0 or index >= len(pending):
             return
-        if code.lower() in {c.lower() for c in BUILTIN_LANG_NAMES}:
-            self.status_label.configure(text=tr("这个语言已经在内置列表里了"))
-            return
+        code, english, chinese = pending[index]
         lines = [ln.strip() for ln in (self.settings.custom_langs or "").splitlines()
                  if ln.strip()]
         lines = [ln for ln in lines
                  if ln.partition("=")[0].strip().lower() != code.lower()]
-        lines.append(f"{code}={name}")
+        lines.append(f"{code}={english}")
         self.settings.custom_langs = chr(10).join(lines)
         refresh_languages(self.settings.custom_langs)
-        self.status_label.configure(text=tr("已添加语言：{name}", name=name))
-        self._apply_theme(self.settings.theme, force=True)   # 重建界面，下拉带上新语言
+        self.status_label.configure(text=tr("已添加语言：{name}",
+                                            name=(chinese or english)))
+        self._apply_theme(self.settings.theme, force=True)   # 下拉里立刻能选
 
     def _labelled_entry(self, parent, row: int, text: str, key: str, width: int = 30,
                         show: str | None = None) -> None:
@@ -2050,6 +2103,10 @@ class LCSAYApp:
                   "finalizing": ("翻译中…", "accent"), "error": ("出错了", "danger")}
         text, tone = labels.get(phase, (phase, "dim"))
         recording = phase == "recording"
+        key = (self.settings.mode, recording, current_language())
+        if key != getattr(self, "_tray_state_key", None):
+            self._tray_state_key = key
+            self._update_tray_snapshot()
         if recording:
             text = status_text(self.settings.mode, state["recording_s"])
         if self._model_loading and phase in ("idle", "ready"):
@@ -2300,11 +2357,15 @@ class LCSAYApp:
 
     # ---------- 其它 ----------
     def _open_osc_guide(self) -> None:
-        """输出页那个「开启步骤」按钮：三张实机截图 + 一句一步的说明。"""
+        """输出页那个「开启步骤」按钮：三张实机截图 + 一句一步的说明。
+
+        以前是个模态 Toplevel，切窗口回来会留一个看不见的抓取，主界面点不动；
+        现在跟其它浮层一样画在主窗口里。
+        """
         try:
             from .osc_guide import OscGuide
 
-            OscGuide(self.root, self.palette).show()
+            OscGuide(self).show()
         except Exception as exc:
             log.info("OSC 教程打不开：%s", exc)
 
@@ -2321,6 +2382,7 @@ class LCSAYApp:
                 tr(APP_TITLE),
                 str(icon) if icon.is_file() else "",
                 on_event=lambda action: self.events.put(("tray", {"action": action})),
+                menu_provider=self._tray_menu_items,
             )
             if not self.tray.start():
                 log.info("托盘没挂上（继续无托盘运行）")
@@ -2329,11 +2391,59 @@ class LCSAYApp:
             log.info("托盘不可用：%s", exc)
             self.tray = None
 
+    def _tray_menu_items(self) -> list:
+        """托盘右键菜单的内容。**在托盘线程里被调用**，所以只读快照、不碰 tkinter。"""
+        snapshot = getattr(self, "_tray_snapshot", None) or {}
+        return [
+            ("show", snapshot.get("show") or "Show window"),
+            ("toggle", snapshot.get("toggle") or "Start / Stop"),
+            None,
+            ("quit", snapshot.get("quit") or "Quit"),
+        ]
+
+    def _update_tray_snapshot(self) -> None:
+        """每轮 _tick 刷一次菜单文案（换语言 / 开始停止后菜单跟着变）。"""
+        recording = self.engine.phase == PHASE_RECORDING
+        self._tray_snapshot = {
+            "show": tr("显示窗口"),
+            "toggle": button_label(self.settings.mode, recording),
+            "quit": tr("退出"),
+        }
+
     def _on_tray_event(self, action: str) -> None:
         if action == "show":
             self._show_window()
-        elif action == "menu":
-            self._show_tray_menu()
+        elif action == "toggle":
+            self._toggle()
+        elif action == "quit":
+            self.quit()
+
+    def _schedule_close_dropdowns(self) -> None:
+        """窗口过程里被调用，别在里面直接动 Tk 控件 —— 排到空闲时再收。"""
+        try:
+            self.root.after_idle(self._close_dropdowns)
+        except Exception:                       # noqa: BLE001
+            pass
+
+    def _close_dropdowns(self) -> None:
+        """窗口失去激活时，把展开的下拉列表收起来。
+
+        ttk 的弹出列表是独立的 Toplevel：切到别的窗口后 Tk 有时会把它留在那儿，
+        再切回来整块要重绘一遍 —— 表现就是「点开下拉框、切窗口、回来闪一下」。
+        主动 unpost 掉，留下的是一个干净状态。
+        """
+        stack = [self.root]
+        while stack:
+            node = stack.pop()
+            try:
+                stack.extend(node.winfo_children())
+            except Exception:                   # noqa: BLE001
+                continue
+            if isinstance(node, ttk.Combobox):
+                try:
+                    self.root.tk.call("ttk::combobox::Unpost", str(node))
+                except Exception:               # noqa: BLE001
+                    pass
 
     def _show_window(self) -> None:
         """托盘左键 / 菜单「显示窗口」：从托盘、最小化、被挡住三种状态都叫得回来。
@@ -2399,47 +2509,6 @@ class LCSAYApp:
         elif choice == "background":
             self._minimize_to_tray()
 
-    def _show_tray_menu(self) -> None:
-        """右键托盘：菜单用 tk.Menu 弹，配色跟主界面走（不是 Win32 灰菜单）。"""
-        if getattr(self, "_tray_menu_open", False):
-            return
-        recording = self.engine.phase == PHASE_RECORDING
-        menu = tk.Menu(self.root, tearoff=0, bd=0, relief="flat",
-                       bg=self.palette.surface, fg=self.palette.text,
-                       activebackground=self.palette.accent,
-                       activeforeground=self.palette.accent_fg,
-                       font=(BASE_FONT, 10))
-        menu.add_command(label=tr("显示窗口"), command=self._show_window)
-        menu.add_command(label=button_label(self.settings.mode, recording),
-                         command=self._toggle)
-        menu.add_separator()
-        menu.add_command(label=tr("退出"), command=self.quit)
-        self._tray_menu_open = True
-        self._tray_menu = menu
-        x, y = self.root.winfo_pointerxy()
-        # tk_popup 是模态的：它会进自己的嵌套事件循环，直到用户选了某一项、
-        # 或者点了别处才返回。所以这里**不能**顺手排一个「几秒后 destroy」的
-        # 定时器 —— 菜单在弹出状态下被销毁，tk_popup 就再也不返回了（实测：
-        # 整个主线程卡在嵌套循环里，只能杀进程）。关菜单交给 Tk 自己处理。
-        try:
-            menu.tk_popup(x, y)
-        except tk.TclError:
-            pass
-        finally:
-            self._close_tray_menu(menu)
-
-    def _close_tray_menu(self, menu) -> None:
-        self._tray_menu_open = False
-        self._tray_menu = None
-        try:
-            menu.grab_release()
-        except Exception:
-            pass
-        try:
-            menu.destroy()
-        except Exception:
-            pass
-
     def _ask_styled(self, title: str, message: str, ok_text: str,
                     cancel_text: str | None = None) -> bool:
         """两按钮确认框（确定 / 取消）。"""
@@ -2450,102 +2519,90 @@ class LCSAYApp:
 
     def _choice_dialog(self, title: str, message: str,
                        options: list[tuple[str, str, str]],
-                       fields: list[tuple[str, str]] | None = None) -> str | None:
-        """自绘多选对话框，返回被选中的 value（关掉窗口返回 None）。
+                       fields: list[tuple[str, str]] | None = None,
+                       body: str = "") -> str | None:
+        """自绘多选对话框，返回被选中的 value（取消 / 关掉返回 None）。
 
-        tkinter.messagebox 弹的是系统灰白窗口：深色主题下突然一块白板，
-        还看不出属于哪个程序（无边框主窗口没有窗口从属关系）。这里用同一套
-        palette + RoundButton 画一个，跟着主窗口居中，Esc 取消、回车选第一项。
+        整个对话框**画在主窗口里**（`OverlayHost`）：一层铺满窗口的 Frame + 一张卡片。
+        以前是独立 Toplevel + `grab_set()`，问题一大堆 —— 切到别的窗口再回来，输入
+        抓取会留在那个看不见的窗口上，主界面看着正常却点不动；下拉框弹出时切窗口
+        还会让整块重绘闪一下。画在窗口里这些都不存在，也不用 grab。
 
         options 是 (按钮文案, 返回值, kind)，按**从左到右**的顺序给。
         fields 非空时先画若干输入框，填的值放在 self._dialog_inputs 里（按顺序）。
+        body 非空时在说明文字下面再插一段自定义内容（加语言那页的下拉框走这条路）。
         """
-        self._dialog_inputs: list[str] = []
+        self._dialog_inputs = []
         result: dict[str, str | None] = {"value": None}
-        win = tk.Toplevel(self.root)
-        win.withdraw()
-        try:
-            win.overrideredirect(True)
-        except tk.TclError:
-            pass
-        win.configure(bg=self.palette.bg)
-        card = tk.Frame(win, bg=self.palette.surface, highlightthickness=1,
-                        highlightbackground=self.palette.border)
-        card.pack(fill="both", expand=True)
-        tk.Label(card, text=tr(title), bg=self.palette.surface, fg=self.palette.text,
-                 font=(BASE_FONT, 13, "bold"), anchor="w").pack(
-            fill="x", padx=24, pady=(20, 8))
-        tk.Label(card, text=tr(message), bg=self.palette.surface, fg=self.palette.text,
-                 font=(BASE_FONT, 10), justify="left", wraplength=520, anchor="w").pack(
-            fill="x", padx=24)
         entries: list[tk.Entry] = []
-        if fields:
-            form = tk.Frame(card, bg=self.palette.surface)
-            form.pack(fill="x", padx=24, pady=(14, 0))
-            for index, (label, default) in enumerate(fields):
-                tk.Label(form, text=tr(label), bg=self.palette.surface,
-                         fg=self.palette.text_dim, font=(BASE_FONT, 10),
-                         anchor="w").grid(row=index, column=0, sticky="w",
-                                          pady=(0, 4), padx=(0, 12))
-                entry = tk.Entry(form, bg=self.palette.surface_alt,
-                                 fg=self.palette.text, insertbackground=self.palette.text,
-                                 relief="flat", bd=0, highlightthickness=1,
-                                 highlightbackground=self.palette.border,
-                                 font=(BASE_FONT, 10), width=26)
-                entry.insert(0, default)
-                entry.grid(row=index, column=1, sticky="we", pady=(0, 4))
-                entries.append(entry)
-            form.columnconfigure(1, weight=1)
-            if entries:
-                win.after(60, lambda: self._focus_entry(entries[0]))
+        extras: list = []
+        done = tk.StringVar(value="")
+        palette = self.palette
 
-        buttons = tk.Frame(card, bg=self.palette.surface)
-        buttons.pack(fill="x", padx=24, pady=(18, 18))
+        def finish(value: str | None) -> None:
+            if not done.get():
+                result["value"] = value
+                self._dialog_inputs = [e.get() for e in entries]
+            self.host.close(notify=False)
+            if not done.get():
+                done.set("closed")
 
-        def close(value: str | None) -> None:
-            result["value"] = value
-            self._dialog_inputs = [e.get() for e in entries]
-            for step in (win.grab_release, win.destroy):
+        def on_closed() -> None:
+            # 浮层被别处收掉（换主题/重建界面）也要让 wait_variable 醒过来
+            if not done.get():
+                done.set("closed")
+
+        def build(card: tk.Frame) -> None:
+            tk.Label(card, text=tr(title), bg=palette.surface, fg=palette.text,
+                     font=(BASE_FONT, 13, "bold"), anchor="w").pack(
+                fill="x", padx=24, pady=(20, 8))
+            tk.Label(card, text=tr(message), bg=palette.surface, fg=palette.text,
+                     font=(BASE_FONT, 10), justify="left", wraplength=520,
+                     anchor="w").pack(fill="x", padx=24)
+            if body:
+                tk.Label(card, text=tr(body), bg=palette.surface, fg=palette.text_dim,
+                         font=(BASE_FONT, 9), justify="left", wraplength=520,
+                         anchor="w").pack(fill="x", padx=24, pady=(6, 0))
+            if fields:
+                form = tk.Frame(card, bg=palette.surface)
+                form.pack(fill="x", padx=24, pady=(14, 0))
+                for index, (label, default) in enumerate(fields):
+                    tk.Label(form, text=tr(label), bg=palette.surface,
+                             fg=palette.text_dim, font=(BASE_FONT, 10),
+                             anchor="w").grid(row=index, column=0, sticky="w",
+                                              pady=(0, 4), padx=(0, 12))
+                    entry = tk.Entry(form, bg=palette.surface_alt, fg=palette.text,
+                                     insertbackground=palette.text, relief="flat",
+                                     bd=0, highlightthickness=1,
+                                     highlightbackground=palette.border,
+                                     font=(BASE_FONT, 10), width=26)
+                    entry.insert(0, default)
+                    entry.grid(row=index, column=1, sticky="we", pady=(0, 4))
+                    entries.append(entry)
+                form.columnconfigure(1, weight=1)
+                if entries:
+                    card.after(60, lambda: self._focus_entry(entries[0]))
+            buttons = tk.Frame(card, bg=palette.surface)
+            buttons.pack(fill="x", padx=24, pady=(18, 18))
+            # side="right" 从右往左堆，所以倒着装 —— 传进来的顺序就是屏幕上的顺序
+            for label, value, kind in reversed(options):
+                font = (BASE_FONT, 10, "bold") if kind == "primary" else (BASE_FONT, 10)
+                # 按钮宽度跟着文字走：英文比中文长得多，固定宽度会把字挤出去
                 try:
-                    step()
-                except Exception:
-                    pass
+                    text_width = tkfont.Font(font=font).measure(tr(label))
+                except Exception:               # noqa: BLE001
+                    text_width = len(label) * 10
+                width = max(128 if kind == "primary" else 112, text_width + 40)
+                RoundButton(buttons, tr(label), lambda v=value: finish(v), palette,
+                            kind=kind, width=width, height=34, font=font,
+                            bg=palette.surface).pack(side="right", padx=(8, 0))
 
-        # side="right" 从右往左堆，所以倒着装 —— 传进来的顺序就是屏幕上的顺序
-        for label, value, kind in reversed(options):
-            width = 128 if kind == "primary" else 112
-            font = (BASE_FONT, 10, "bold") if kind == "primary" else (BASE_FONT, 10)
-            RoundButton(buttons, tr(label), lambda v=value: close(v), self.palette,
-                        kind=kind, width=width, height=34, font=font,
-                        bg=self.palette.surface).pack(side="right", padx=(8, 0))
-        win.bind("<Escape>", lambda _e: close(None))
-        if options:
-            win.bind("<Return>", lambda _e: close(options[0][1]))
-        win.update_idletasks()
-        width, height = win.winfo_width(), win.winfo_height()
-        px, py = self.root.winfo_rootx(), self.root.winfo_rooty()
-        pw, ph = self.root.winfo_width(), self.root.winfo_height()
-        win.geometry(f"+{px + max(0, (pw - width) // 2)}+{py + max(0, (ph - height) // 3)}")
-        win.deiconify()
-        win.lift()
-        try:
-            win.transient(self.root)
-            win.focus_force()      # 键盘事件跟着焦点走：不抢焦点 Esc/回车就收不到
-            win.grab_set()
-        except tk.TclError:
-            pass
-        self.root.wait_window(win)
+        self.host.show(build, width=560, anchor="center", dim=True,
+                       escape=lambda: finish(None),
+                       enter=(lambda: finish(options[0][1])) if options else None,
+                       on_close=on_closed)
+        self.root.wait_variable(done)
         return result["value"]
-
-    def _prompt_dialog(self, title: str, message: str,
-                       fields: list[tuple[str, str]],
-                       options: list[tuple[str, str, str]] | None = None
-                       ) -> list[str] | None:
-        """带输入框的对话框；取消返回 None。"""
-        options = options or [("确定", "ok", "primary"), ("取消", "cancel", "ghost")]
-        if self._choice_dialog(title, message, options, fields=fields) != "ok":
-            return None
-        return list(getattr(self, "_dialog_inputs", []))
 
     @staticmethod
     def _focus_entry(entry: tk.Entry) -> None:
@@ -2570,6 +2627,12 @@ class LCSAYApp:
         卡的地方就是「设置项太多，不知道先动哪个」。向导是浮在窗口底部的卡片，
         不是模态窗口 —— 模态会把要指的控件挡住。
         """
+        if getattr(self, "wizard", None) is not None:
+            try:
+                self.wizard.render()
+                return
+            except Exception:                   # noqa: BLE001
+                self.wizard = None
         try:
             from .wizard import FirstRunWizard
 
@@ -2685,10 +2748,10 @@ class LCSAYApp:
                 self.tray = None
         except Exception:
             pass
-        try:
-            self.root.after(0, self._shutdown_engine)
-        except Exception:
-            self._shutdown_engine()
+        # 托盘菜单是 Win32 原生菜单，动作通过队列回到主线程，此时不在任何 Tk 嵌套
+        # 循环里 —— 可以就地收尾。以前要绕 after(0) 是因为动作跑在 tk_popup 的
+        # 全局 grab 里，那正是「点退出没反应」的来源。
+        self._shutdown_engine()
 
     def _shutdown_engine(self) -> None:
         try:

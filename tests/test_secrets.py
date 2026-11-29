@@ -88,7 +88,8 @@ def test_save_leaves_data_dir_usable(tmp_path):
     log = tmp_path / "logs" / "x.log"
     log.write_text("line", encoding="utf-8")
     assert log.read_text(encoding="utf-8") == "line"
-    assert Settings.load(path).ui_lang == "zh"
+    # 界面语言默认是英文（第一次打开的人还没选过）；这里只验证配置能原样读回
+    assert Settings.load(path).ui_lang == Settings().ui_lang
 
 
 def test_current_user_sid_looks_like_a_sid():

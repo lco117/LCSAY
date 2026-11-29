@@ -41,6 +41,8 @@ _WS_EX_APPWINDOW = 0x00040000
 
 _WM_NCCALCSIZE = 0x0083
 _WM_GETMINMAXINFO = 0x0024
+_WM_ACTIVATE = 0x0006
+_WA_INACTIVE = 0
 
 _SWP_NOSIZE = 0x0001
 _SWP_NOMOVE = 0x0002
@@ -211,6 +213,9 @@ class Win32Window:
         self._track_min = (0, 0)
         self._restore_size = (0, 0)
         self.available = bool(IS_WIN and _api())
+        #: 窗口失去激活时的回调（App 用它收掉展开的下拉列表）。
+        #: 在窗口过程里同步调用，所以实现方必须极短、且别在这里做重活。
+        self.on_deactivate = None
 
     # ---------- 生命周期 ----------
     def handle(self) -> int:
@@ -341,6 +346,12 @@ class Win32Window:
                     rc.right += right
                     rc.bottom += bottom
                 return ret
+            if msg == _WM_ACTIVATE:
+                if (int(wparam) & 0xFFFF) == _WA_INACTIVE and callable(self.on_deactivate):
+                    try:
+                        self.on_deactivate()
+                    except Exception:           # noqa: BLE001
+                        pass
             if msg == _WM_GETMINMAXINFO:
                 info = ctypes.cast(lparam, ctypes.POINTER(_MINMAXINFO)).contents
                 tw, th = self.track_min_size()

@@ -36,8 +36,9 @@ def test_chinese_language_is_identity():
 
 
 def test_invalid_language_normalises_to_default():
-    assert i18n.set_language("klingon") == "zh"
-    assert i18n.current_language() == "zh"
+    # 兜底语言是英文：第一次打开的人还没选过界面语言
+    assert i18n.set_language("klingon") == "en"
+    assert i18n.current_language() == "en"
 
 
 def test_catalogues_cover_the_same_msgids():
