@@ -1400,3 +1400,13 @@ EXTRA10: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA10.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+EXTRA11: dict[str, dict[str, str]] = {
+    "显示窗口": {"en": "Show window", "ja": "ウィンドウを表示", "de": "Fenster zeigen",
+                 "ko": "창 보이기", "es": "Mostrar ventana", "ru": "Показать окно"},
+    "退出": {"en": "Quit", "ja": "終了", "de": "Beenden", "ko": "종료",
+             "es": "Salir", "ru": "Выход"},
+}
+
+for _msgid, _per_lang in EXTRA11.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)

@@ -53,7 +53,9 @@ hiddenimports += [
 
 # 内置资源（Silero VAD v4）
 datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
-          ("src/lcsay/assets/fonts", "lcsay/assets/fonts")]
+          ("src/lcsay/assets/fonts", "lcsay/assets/fonts"),
+          # 托盘图标：运行时用 LoadImageW 从文件读，必须在包里
+          ("assets/lcsay.ico", "lcsay/assets")]
 
 a = Analysis(
     ["packaging/launcher.py"],

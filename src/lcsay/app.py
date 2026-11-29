@@ -29,7 +29,7 @@ from .logsetup import setup_logging
 from .models import ModelDownloader, model_status
 from .outputs import set_clipboard
 from .overlay import OverlayBar
-from .paths import data_dir, history_path, logs_dir, models_dir
+from .paths import asset_path, data_dir, history_path, logs_dir, models_dir
 from .settings import (ENGINE_PRESETS, HOTWORD_EXAMPLE, HOTWORD_MAX,
                        HOTWORD_WARN, LANG_LABELS, Settings, parse_hotwords)
 from .theme import (BASE_FONT, LevelBar, RoundButton, SegmentedTabs,
@@ -191,6 +191,7 @@ class LCSAYApp:
         self.widgets: dict[str, tk.Widget] = {}
         self.pairs: list[dict] = []
         # 「?」说明气泡：同一时刻只有一个；点别处/切页/换主题都收掉
+        self.tray = None
         self._tip_win: tk.Toplevel | None = None
         self._tip_anchor = None
         self._tip_job = None
@@ -236,6 +237,7 @@ class LCSAYApp:
         self.root.after(POLL_MS, self._tick)
         self.root.after(150, self._first_run_check)
         self.root.after(500, self._auto_load_model)
+        self.root.after(400, self._start_tray)
         self.root.after(6000, self._schedule_update_check)
 
     # ---------- 样式与布局 ----------
@@ -1861,6 +1863,8 @@ class LCSAYApp:
                 self._finish_update(payload)
             elif name == "info":
                 self.status_label.configure(text=str(payload.get("message", "")))
+            elif name == "tray":
+                self._on_tray_event(str(payload.get("action") or ""))
 
     def _apply_caption(self, payload: dict) -> None:
         stable = str(payload.get("stable") or "")
@@ -2145,6 +2149,82 @@ class LCSAYApp:
             text=tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
 
     # ---------- 其它 ----------
+    # ---------- 托盘 ----------
+    def _start_tray(self) -> None:
+        """挂托盘图标。失败就静默降级：没有托盘程序照样能用，别让这个挡住启动。"""
+        try:
+            from .tray import TrayIcon
+
+            icon = asset_path("lcsay.ico")
+            if not icon.is_file():        # 源码直跑：图标在仓库根的 assets/ 下
+                icon = Path(__file__).resolve().parents[2] / "assets" / "lcsay.ico"
+            self.tray = TrayIcon(
+                tr(APP_TITLE),
+                str(icon) if icon.is_file() else "",
+                on_event=lambda action: self.events.put(("tray", {"action": action})),
+            )
+            if not self.tray.start():
+                log.info("托盘没挂上（继续无托盘运行）")
+                self.tray = None
+        except Exception as exc:
+            log.info("托盘不可用：%s", exc)
+            self.tray = None
+
+    def _on_tray_event(self, action: str) -> None:
+        if action == "show":
+            self._show_window()
+        elif action == "menu":
+            self._show_tray_menu()
+
+    def _show_window(self) -> None:
+        try:
+            self.root.deiconify()
+            self.root.lift()
+            self.root.focus_force()
+        except tk.TclError:
+            pass
+
+    def _show_tray_menu(self) -> None:
+        """右键托盘：菜单用 tk.Menu 弹，配色跟主界面走（不是 Win32 灰菜单）。"""
+        if getattr(self, "_tray_menu_open", False):
+            return
+        recording = self.engine.phase == PHASE_RECORDING
+        menu = tk.Menu(self.root, tearoff=0, bd=0, relief="flat",
+                       bg=self.palette.surface, fg=self.palette.text,
+                       activebackground=self.palette.accent,
+                       activeforeground=self.palette.accent_fg,
+                       font=(BASE_FONT, 10))
+        menu.add_command(label=tr("显示窗口"), command=self._show_window)
+        menu.add_command(label=button_label(self.settings.mode, recording),
+                         command=self._toggle)
+        menu.add_separator()
+        menu.add_command(label=tr("退出"), command=self.quit)
+        self._tray_menu_open = True
+        self._tray_menu = menu
+        x, y = self.root.winfo_pointerxy()
+        # tk_popup 是模态的：它会进自己的嵌套事件循环，直到用户选了某一项、
+        # 或者点了别处才返回。所以这里**不能**顺手排一个「几秒后 destroy」的
+        # 定时器 —— 菜单在弹出状态下被销毁，tk_popup 就再也不返回了（实测：
+        # 整个主线程卡在嵌套循环里，只能杀进程）。关菜单交给 Tk 自己处理。
+        try:
+            menu.tk_popup(x, y)
+        except tk.TclError:
+            pass
+        finally:
+            self._close_tray_menu(menu)
+
+    def _close_tray_menu(self, menu) -> None:
+        self._tray_menu_open = False
+        self._tray_menu = None
+        try:
+            menu.grab_release()
+        except Exception:
+            pass
+        try:
+            menu.destroy()
+        except Exception:
+            pass
+
     def _ask_styled(self, title: str, message: str, ok_text: str,
                     cancel_text: str | None = None) -> bool:
         """自绘确认框。
@@ -2237,6 +2317,12 @@ class LCSAYApp:
             pass
         try:
             self._save()
+        except Exception:
+            pass
+        try:
+            if self.tray is not None:
+                self.tray.stop()      # 托盘线程要自己退出，否则进程退不干净
+                self.tray = None
         except Exception:
             pass
         try:
