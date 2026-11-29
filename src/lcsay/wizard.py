@@ -1,10 +1,10 @@
-"""首次运行向导：七步把最容易走错的地方串一遍，全部画在主窗口里。
+"""首次运行向导：八步把最容易走错的地方串一遍，全部画在主窗口里。
 
 为什么要有：第一次打开时满屏都是设置项 —— 界面语言在哪、VRChat 那边要先开 OSC、
 麦克风选哪支、常开监听还是按热键、目标语言是哪个，任何一项没设对，表现都是
 「按了没反应」。光靠问号气泡解释不完，所以第一次进来就走一遍。
-最后两步（统计、底部悬浮条）是「用过之后才会想去调」的两处：把它们也放进来，
-用户第一次就知道用量存在本地、悬浮条在输出页最下面能整条关掉。
+后面三步（统计、底部悬浮条、热键）是「用过之后才会想去调」的三处：把它们也放进来，
+用户第一次就知道用量存在本地、悬浮条在输出页最下面能整条关掉、热键可以自己录一个。
 
 形态是一张**浮在主窗口底部的卡片**（`OverlayHost`，不是独立窗口、不是模态）：
 每一步都真的把页签切过去、用红框把目标控件圈出来，用户看到的是「这一步就在讲这一行」。
@@ -70,10 +70,27 @@ class FirstRunWizard:
         except tk.TclError:
             pass
         self._goto_tab()
+        self._draw_ring()
+        self.app.host.lift_card()
+
+    def _draw_ring(self, attempt: int = 0) -> None:
+        """画红框：画不出来（刚切页签，控件还没真 map）就等一拍再试。
+
+        「上一步 / 下一步」是切页签 + 重建卡片两步，目标控件这时候可能还停在
+        「存在但没 map」的状态：量到的是 1×1，红框要么画在角落要么干脆没有。
+        所以这里给几次重试，而不是一次量不准就拉倒。
+        """
+        if self._closed:                        # 重试还没跑，向导已经被关掉了
+            return
         self._place_ring()
+        if self._ring_box is None and attempt < 4:
+            try:
+                self.app.root.after(25, lambda: self._draw_ring(attempt + 1))
+            except tk.TclError:
+                pass
+            return
         if self._ring_covered():
             self._flip_card()
-        self.app.host.lift_card()
 
     def close(self, skipped: bool = False) -> None:
         if self._closed:
@@ -298,6 +315,7 @@ class FirstRunWizard:
             return
         try:
             root = self.app.root
+            root.update_idletasks()          # 刚切完页签：先把几何算出来
             boxes = []
             for widget in widgets:
                 if not widget.winfo_exists() or not widget.winfo_ismapped():

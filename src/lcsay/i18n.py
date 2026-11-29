@@ -1648,7 +1648,7 @@ for _msgid, _per_lang in EXTRA16.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
 
-#: 首次运行向导（浮在主窗口底部的七步卡片）。
+#: 首次运行向导（浮在主窗口底部的八步卡片）。
 EXTRA17: dict[str, dict[str, str]] = {
     "首次设置": {"en": "First-time setup", "ja": "初回設定", "de": "Erste Einrichtung",
                  "ko": "첫 설정", "es": "Configuración inicial", "ru": "Первая настройка"},
@@ -2207,5 +2207,43 @@ EXTRA26: dict[str, dict[str, str]] = {
 }
 
 for _msgid, _per_lang in EXTRA26.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 向导第 8 步：热键（录制 + 按一下开关）。
+EXTRA27: dict[str, dict[str, str]] = {
+    "⑧ 换个顺手的键": {"en": "⑧ Pick a comfortable hotkey",
+                       "ja": "⑧ 押しやすいキーに変える",
+                       "de": "⑧ Eine bequeme Tastenkombination wählen",
+                       "ko": "⑧ 편한 키로 바꾸기",
+                       "es": "⑧ Elige un atajo cómodo",
+                       "ru": "⑧ Выберите удобное сочетание"},
+    "热键就是那个开关：按一次开始说话，再按一次结束；常开监听时就是"
+    "开始 / 停止监听。点「录制」，按下想要的组合就改好了 —— 被别的程序占着时，"
+    "下面这一行会直接写清被谁占用。": {
+        "en": "The hotkey is the switch: press once to start talking, again to finish; "
+              "in always-listening mode it starts and stops listening. Press Capture and "
+              "hit the combination you want - if another program owns it, the line below "
+              "says which one.",
+        "ja": "ホットキーはスイッチです。1回押すと話し始め、もう1回で終了。常時監視では"
+              "監視の開始／停止になります。「キャプチャ」を押して好きな組み合わせを押せば"
+              "変更でき、他のアプリが使用中のときは下の行にどれが使っているか出ます。",
+        "de": "Der Hotkey ist der Schalter: einmal drücken zum Sprechen, noch einmal zum "
+              "Beenden; im Dauermodus startet und stoppt er das Zuhören. Auf Aufnehmen "
+              "drücken und die Kombination tippen - gehört sie einem anderen Programm, "
+              "steht in der Zeile darunter, welchem.",
+        "ko": "핫키가 곧 스위치입니다. 한 번 누르면 말하기 시작, 다시 누르면 종료. 상시 청취 "
+              "모드에서는 청취 시작/중지가 됩니다. '기록'을 누르고 원하는 조합을 누르면 "
+              "바뀌고, 다른 프로그램이 쓰고 있으면 아랫줄에 어느 프로그램인지 표시됩니다.",
+        "es": "El atajo es el interruptor: una pulsación empieza a hablar y otra termina; "
+              "en modo de escucha continua inicia y detiene la escucha. Pulsa Capturar y "
+              "elige la combinación: si la usa otro programa, la línea de abajo lo dice.",
+        "ru": "Хоткей — это выключатель: нажали — говорите, нажали ещё раз — закончили; "
+              "в режиме постоянного прослушивания он запускает и останавливает его. "
+              "Нажмите «Записать» и введите сочетание; если его занял другой процесс, "
+              "строка ниже скажет какой."},
+}
+
+for _msgid, _per_lang in EXTRA27.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)

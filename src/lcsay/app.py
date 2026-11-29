@@ -1657,6 +1657,7 @@ class LCSAYApp:
         self._field(parent, 7, "热键")
         hot_row = ttk.Frame(parent)
         hot_row.grid(row=7, column=1, sticky="w", pady=3)
+        self.hotkey_row = hot_row
         self.hotkey_entry = ttk.Entry(hot_row, textvariable=self._var("hotkey"), width=20)
         self.hotkey_entry.pack(side="left")
         # 录制：点一下，下一次按键就是新热键 —— 比让人记住 "ctrl+alt+t" 怎么拼省事，
@@ -2972,7 +2973,8 @@ class LCSAYApp:
             self._first_run_check()
 
     def start_wizard(self) -> None:
-        """七步向导：界面语言 → OSC → 麦克风 → 说话方式 → 目标语言 → 统计 → 悬浮条。
+        """八步向导：界面语言 → OSC → 麦克风 → 说话方式 → 目标语言 →
+        统计 → 悬浮条 → 热键。
 
         每一步都是「切到那一页 + 把那一行圈出来 + 说清为什么」，因为新手最容易
         卡的地方就是「设置项太多，不知道先动哪个」。向导是浮在窗口底部的卡片，
@@ -3041,6 +3043,14 @@ class LCSAYApp:
                                 getattr(self, "overlay_size_combo", None),
                                 getattr(self, "overlay_theme_combo", None),
                                 getattr(self, "overlay_tweak", None))},
+            {"title": "⑧ 换个顺手的键",
+             "body": "热键就是那个开关：按一次开始说话，再按一次结束；常开监听时就是"
+                     "开始 / 停止监听。点「录制」，按下想要的组合就改好了 —— 被别的程序占着时，"
+                     "下面这一行会直接写清被谁占用。",
+             "tab": 7,
+             # 整块：热键输入 + 录制 / 应用 + 下面那行提示
+             "anchor": lambda: (getattr(self, "hotkey_row", None),
+                                getattr(self, "hotkey_hint", None))},
         ]
 
     def _on_wizard_done(self, skipped: bool = False) -> None:
