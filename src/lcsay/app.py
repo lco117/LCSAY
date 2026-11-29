@@ -31,8 +31,9 @@ from .models import ModelDownloader, model_status
 from .outputs import set_clipboard
 from .overlay import OverlayBar
 from .paths import asset_path, data_dir, history_path, logs_dir, models_dir
-from .settings import (ENGINE_PRESETS, HOTWORD_EXAMPLE, HOTWORD_MAX,
-                       HOTWORD_WARN, LANG_LABELS, Settings, parse_hotwords)
+from .settings import (BUILTIN_LANG_NAMES, ENGINE_PRESETS, HOTWORD_EXAMPLE,
+                       HOTWORD_MAX, HOTWORD_WARN, LANG_LABELS, Settings,
+                       parse_hotwords, refresh_languages)
 from .theme import (BASE_FONT, IconButton, LevelBar, RoundButton, SegmentedTabs,
                     StatusPill, ToggleSwitch, apply_style, palette_for)
 from .update import (DownloadProgress, UpdateError, Updater, is_due, save_state)
@@ -123,6 +124,9 @@ HELP_TIPS: dict[str, str] = {
                                    "array 这几个词，程序就会退回极简提示词，免得它把译文包成 JSON。",
     "单条字符上限": "一条游戏气泡最多放多少字符。VRChat 硬限 144，"
                    "默认留 4 个字符给 1/3 这种翻页标记。",
+    "源语言 → 目标语言": "左边是你说的话的语言，右边是要翻成的语言。"
+                       "内置表只列了翻译端点见过的语种；没有你要的，点右边的"
+                       "「添加语言」自己加一行（代码 + 名称），加完立刻能选。",
     "启用热词表": "关掉就让整张表不起作用，写的内容还留着，勾上就恢复。"
                  "热词只影响识别时把它听成哪个写法，不会改变翻译结果。",
     "热词表": "一行一个词，也可以用逗号或顿号分开，写在前面的更优先。"
@@ -169,6 +173,7 @@ class LCSAYApp:
         self.root = root
         self.settings = settings or Settings.load()
         set_language(self.settings.ui_lang)   # 建界面前先定语言
+        refresh_languages(self.settings.custom_langs)   # 内置 + 自定义语言表
         try:
             from .fonts import describe
 
@@ -993,6 +998,10 @@ class LCSAYApp:
         ttk.Combobox(lang_row, textvariable=self.target_var, state="readonly", width=12,
                      values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
                      ).pack(side="left")
+        RoundButton(lang_row, tr("添加语言"), self._add_custom_language, self.palette,
+                    kind="ghost", width=100, height=30, radius=8,
+                    font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="left", padx=(10, 0))
 
         self._field(parent, 5, "并发 / 并条句数")
         pair_row = ttk.Frame(parent)
@@ -1019,6 +1028,40 @@ class LCSAYApp:
         self.prompt_text.grid(row=10, column=1, sticky="we", pady=3)
         self.prompt_text.bind("<FocusOut>", lambda _e: self._schedule_save())
         self._hint(parent, 11, "Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 base_url/model 即可。")
+
+    def _add_custom_language(self) -> None:
+        """自定义语言入口。
+
+        内置表列的是「翻译端点确实见过的语言」，可语言有几千种，等新版本太慢。
+        这里让用户自己加一行：code 进提示词（模型按 code/名字判断要译成什么），
+        名称同时用于下拉框显示。加完重建界面，下拉里立刻能选。
+        """
+        values = self._prompt_dialog(
+            "添加语言",
+            "语言代码用 ISO 639-1 这类短代码（pt、th、yue…），显示名称随便写。"
+            "两栏都会进翻译提示词，所以名称要写成模型看得懂的那种。"
+            "加过的都记在配置文件里，可以重复添加别的语言。",
+            [("语言代码", ""), ("显示名称", "")],
+        )
+        if not values:
+            return
+        code = (values[0] or "").strip()
+        name = (values[1] or "").strip()
+        if not code or not name:
+            self.status_label.configure(text=tr("语言代码和显示名称都要填"))
+            return
+        if code.lower() in {c.lower() for c in BUILTIN_LANG_NAMES}:
+            self.status_label.configure(text=tr("这个语言已经在内置列表里了"))
+            return
+        lines = [ln.strip() for ln in (self.settings.custom_langs or "").splitlines()
+                 if ln.strip()]
+        lines = [ln for ln in lines
+                 if ln.partition("=")[0].strip().lower() != code.lower()]
+        lines.append(f"{code}={name}")
+        self.settings.custom_langs = chr(10).join(lines)
+        refresh_languages(self.settings.custom_langs)
+        self.status_label.configure(text=tr("已添加语言：{name}", name=name))
+        self._apply_theme(self.settings.theme, force=True)   # 重建界面，下拉带上新语言
 
     def _labelled_entry(self, parent, row: int, text: str, key: str, width: int = 30,
                         show: str | None = None) -> None:
@@ -2340,7 +2383,8 @@ class LCSAYApp:
         return self._choice_dialog(title, message, options) == "ok"
 
     def _choice_dialog(self, title: str, message: str,
-                       options: list[tuple[str, str, str]]) -> str | None:
+                       options: list[tuple[str, str, str]],
+                       fields: list[tuple[str, str]] | None = None) -> str | None:
         """自绘多选对话框，返回被选中的 value（关掉窗口返回 None）。
 
         tkinter.messagebox 弹的是系统灰白窗口：深色主题下突然一块白板，
@@ -2348,7 +2392,9 @@ class LCSAYApp:
         palette + RoundButton 画一个，跟着主窗口居中，Esc 取消、回车选第一项。
 
         options 是 (按钮文案, 返回值, kind)，按**从左到右**的顺序给。
+        fields 非空时先画若干输入框，填的值放在 self._dialog_inputs 里（按顺序）。
         """
+        self._dialog_inputs: list[str] = []
         result: dict[str, str | None] = {"value": None}
         win = tk.Toplevel(self.root)
         win.withdraw()
@@ -2366,11 +2412,33 @@ class LCSAYApp:
         tk.Label(card, text=tr(message), bg=self.palette.surface, fg=self.palette.text,
                  font=(BASE_FONT, 10), justify="left", wraplength=520, anchor="w").pack(
             fill="x", padx=24)
+        entries: list[tk.Entry] = []
+        if fields:
+            form = tk.Frame(card, bg=self.palette.surface)
+            form.pack(fill="x", padx=24, pady=(14, 0))
+            for index, (label, default) in enumerate(fields):
+                tk.Label(form, text=tr(label), bg=self.palette.surface,
+                         fg=self.palette.text_dim, font=(BASE_FONT, 10),
+                         anchor="w").grid(row=index, column=0, sticky="w",
+                                          pady=(0, 4), padx=(0, 12))
+                entry = tk.Entry(form, bg=self.palette.surface_alt,
+                                 fg=self.palette.text, insertbackground=self.palette.text,
+                                 relief="flat", bd=0, highlightthickness=1,
+                                 highlightbackground=self.palette.border,
+                                 font=(BASE_FONT, 10), width=26)
+                entry.insert(0, default)
+                entry.grid(row=index, column=1, sticky="we", pady=(0, 4))
+                entries.append(entry)
+            form.columnconfigure(1, weight=1)
+            if entries:
+                win.after(60, lambda: self._focus_entry(entries[0]))
+
         buttons = tk.Frame(card, bg=self.palette.surface)
         buttons.pack(fill="x", padx=24, pady=(18, 18))
 
         def close(value: str | None) -> None:
             result["value"] = value
+            self._dialog_inputs = [e.get() for e in entries]
             for step in (win.grab_release, win.destroy):
                 try:
                     step()
@@ -2402,6 +2470,24 @@ class LCSAYApp:
             pass
         self.root.wait_window(win)
         return result["value"]
+
+    def _prompt_dialog(self, title: str, message: str,
+                       fields: list[tuple[str, str]],
+                       options: list[tuple[str, str, str]] | None = None
+                       ) -> list[str] | None:
+        """带输入框的对话框；取消返回 None。"""
+        options = options or [("确定", "ok", "primary"), ("取消", "cancel", "ghost")]
+        if self._choice_dialog(title, message, options, fields=fields) != "ok":
+            return None
+        return list(getattr(self, "_dialog_inputs", []))
+
+    @staticmethod
+    def _focus_entry(entry: tk.Entry) -> None:
+        try:
+            entry.focus_set()
+            entry.icursor("end")
+        except tk.TclError:
+            pass
 
     def _first_run_check(self) -> None:
         if model_status()["present"]:

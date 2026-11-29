@@ -26,8 +26,8 @@ log = logging.getLogger("settings")
 # 落盘时要加密的字段：API key 与 GitHub 只读 token
 SECRET_FIELDS = ("api_key", "update_token")
 
-# 目标语言：只列翻译端点实际支持的这几种
-LANG_NAMES = {
+# 内置语言：code -> 英文名（英文名会原样进翻译提示词，所以必须是模型认识的写法）
+BUILTIN_LANG_NAMES = {
     "zh": "Chinese",
     "en": "English",
     "ja": "Japanese",
@@ -36,9 +36,21 @@ LANG_NAMES = {
     "fr": "French",
     "de": "German",
     "ru": "Russian",
+    "pt": "Portuguese",
+    "it": "Italian",
+    "th": "Thai",
+    "vi": "Vietnamese",
+    "id": "Indonesian",
+    "ar": "Arabic",
+    "tr": "Turkish",
+    "pl": "Polish",
+    "nl": "Dutch",
+    "uk": "Ukrainian",
+    "hi": "Hindi",
+    "zh-TW": "Traditional Chinese",
 }
 
-LANG_LABELS = {
+BUILTIN_LANG_LABELS = {
     "zh": "中文",
     "en": "英语",
     "ja": "日语",
@@ -47,7 +59,68 @@ LANG_LABELS = {
     "fr": "法语",
     "de": "德语",
     "ru": "俄语",
+    "pt": "葡萄牙语",
+    "it": "意大利语",
+    "th": "泰语",
+    "vi": "越南语",
+    "id": "印尼语",
+    "ar": "阿拉伯语",
+    "tr": "土耳其语",
+    "pl": "波兰语",
+    "nl": "荷兰语",
+    "uk": "乌克兰语",
+    "hi": "印地语",
+    "zh-TW": "繁体中文",
 }
+
+#: 运行期生效的语言表 = 内置 + 用户自己加的。**就地改**这两个 dict：
+#: translator / cli 都是 `from .settings import LANG_NAMES` 拿的同一个对象，
+#: 换成新对象那些模块就还指着旧的。
+LANG_NAMES: dict[str, str] = dict(BUILTIN_LANG_NAMES)
+LANG_LABELS: dict[str, str] = dict(BUILTIN_LANG_LABELS)
+
+#: 自定义语言的分隔符：一行一个，也认逗号/分号
+_CUSTOM_LANG_SPLIT = re.compile("[" + chr(13) + chr(10) + ",，、;；]+")
+
+
+def parse_custom_langs(raw: str | None) -> dict[str, str]:
+    """把「code=名称」的自定义语言表解析成 dict。
+
+    认这几种写法：`pt=葡萄牙语`、`pt 葡萄牙语`、`pt:葡萄牙语`。
+    code 统一小写（`zh-TW` 这种带地区的保留大小写）。
+    """
+    result: dict[str, str] = {}
+    for piece in _CUSTOM_LANG_SPLIT.split(raw or ""):
+        item = piece.strip()
+        if not item:
+            continue
+        for sep in ("=", ":", " ", "	"):
+            if sep in item:
+                code, _, name = item.partition(sep)
+                break
+        else:
+            continue
+        code, name = code.strip(), name.strip()
+        if not code or not name or len(code) > 12:
+            continue
+        if code.lower() in (c.lower() for c in BUILTIN_LANG_NAMES):
+            continue                     # 内置的不让覆盖
+        result[code] = name
+    return result
+
+
+def refresh_languages(raw_custom: str | None = None) -> dict[str, str]:
+    """按「内置 + 自定义」重建语言表（就地改，import 过的模块同步看到）。"""
+    custom = parse_custom_langs(raw_custom)
+    LANG_NAMES.clear()
+    LANG_NAMES.update(BUILTIN_LANG_NAMES)
+    LANG_LABELS.clear()
+    LANG_LABELS.update(BUILTIN_LANG_LABELS)
+    for code, name in custom.items():
+        # 自定义语言同时充当「提示词里的英文名」和「界面里的显示名」
+        LANG_NAMES[code] = name
+        LANG_LABELS[code] = name
+    return custom
 
 # ---- 热词表 ----
 # 词条交给 transcribe.cpp 的 vocabulary（Qwen3-ASR 的 capabilities 里
@@ -182,6 +255,9 @@ class Settings:
     system_prompt: str = ""              # 留空用内置提示词
     source_lang: str = "zh"
     target_lang: str = "ja"
+    # 自定义语言：一行一个 `code=名称`（例如 `yue=粤语`）。内置表里没有的语言
+    # 从这里加，识别/翻译/界面三处一起生效，不用改代码也不用等新版本。
+    custom_langs: str = ""
     timeout_s: float = 12.0
     context_sentences: int = 1           # 前文句数（散文路只用到最后一句）
     concurrency: int = 2                 # 翻译并发 worker 数
@@ -277,6 +353,9 @@ class Settings:
             self.clipboard_paste_when = "session"
         if self.engine not in ENGINE_PRESETS:
             self.engine = ENGINE_INDEX
+        if not isinstance(self.custom_langs, str):
+            self.custom_langs = ""
+        refresh_languages(self.custom_langs)
         if self.source_lang not in LANG_NAMES:
             self.source_lang = "zh"
         if self.target_lang not in LANG_NAMES:

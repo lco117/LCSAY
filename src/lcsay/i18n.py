@@ -1542,3 +1542,64 @@ EXTRA14: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA14.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 自定义语言入口（翻译页「添加语言」）。
+EXTRA15: dict[str, dict[str, str]] = {
+    "添加语言": {"en": "Add language", "ja": "言語を追加", "de": "Sprache hinzufügen",
+                 "ko": "언어 추가", "es": "Añadir idioma", "ru": "Добавить язык"},
+    "确定": {"en": "OK", "ja": "OK", "de": "OK", "ko": "확인",
+             "es": "Aceptar", "ru": "ОК"},
+    "语言代码": {"en": "Language code", "ja": "言語コード", "de": "Sprachcode",
+                 "ko": "언어 코드", "es": "Código de idioma", "ru": "Код языка"},
+    "显示名称": {"en": "Display name", "ja": "表示名", "de": "Anzeigename",
+                 "ko": "표시 이름", "es": "Nombre visible", "ru": "Отображаемое имя"},
+    "语言代码用 ISO 639-1 这类短代码（pt、th、yue…），显示名称随便写。两栏都会进翻译提示词，所以名称要写成模型看得懂的那种。加过的都记在配置文件里，可以重复添加别的语言。": {
+        "en": "Use a short ISO 639-1 style code (pt, th, yue...) and any display name. "
+              "Both go into the translation prompt, so the name must be something the "
+              "model understands. Everything you add is stored in the config file, and "
+              "you can add as many languages as you like.",
+        "ja": "短い ISO 639-1 形式のコード（pt、th、yue…）と、好きな表示名を入れてください。"
+              "どちらも翻訳プロンプトに入るので、名前はモデルが理解できる書き方にします。"
+              "追加した内容は設定ファイルに保存され、いくつでも追加できます。",
+        "de": "Kurzen Code im ISO-639-1-Stil (pt, th, yue...) und einen beliebigen "
+              "Anzeigenamen eintragen. Beides landet im Übersetzungs-Prompt, der Name "
+              "muss also für das Modell verständlich sein. Alles wird in der "
+              "Konfigurationsdatei gespeichert, beliebig viele Sprachen möglich.",
+        "ko": "짧은 ISO 639-1 형식 코드(pt, th, yue…)와 원하는 표시 이름을 넣으세요. "
+              "둘 다 번역 프롬프트에 들어가므로 이름은 모델이 이해할 수 있는 표기여야 합니다. "
+              "추가한 내용은 설정 파일에 저장되고, 얼마든지 더 추가할 수 있습니다.",
+        "es": "Usa un código corto estilo ISO 639-1 (pt, th, yue...) y el nombre que "
+              "quieras. Ambos entran en el prompt de traducción, así que el nombre debe "
+              "ser algo que el modelo entienda. Todo se guarda en el archivo de "
+              "configuración y puedes añadir tantos idiomas como quieras.",
+        "ru": "Укажите короткий код в стиле ISO 639-1 (pt, th, yue…) и любое отображаемое "
+              "имя. И то и другое попадает в промпт перевода, поэтому имя должно быть "
+              "понятно модели. Всё сохраняется в файле конфигурации, языков можно "
+              "добавить сколько угодно.",
+    },
+    "语言代码和显示名称都要填": {
+        "en": "Fill in both the code and the display name",
+        "ja": "言語コードと表示名の両方を入力してください",
+        "de": "Bitte Code und Anzeigenamen ausfüllen",
+        "ko": "언어 코드와 표시 이름을 모두 입력하세요",
+        "es": "Rellena el código y el nombre visible",
+        "ru": "Заполните и код, и отображаемое имя",
+    },
+    "这个语言已经在内置列表里了": {
+        "en": "That language is already in the built-in list",
+        "ja": "その言語はすでに内蔵リストにあります",
+        "de": "Diese Sprache steht bereits in der eingebauten Liste",
+        "ko": "그 언어는 이미 내장 목록에 있습니다",
+        "es": "Ese idioma ya está en la lista integrada",
+        "ru": "Этот язык уже есть во встроенном списке",
+    },
+    "已添加语言：{name}": {
+        "en": "Language added: {name}", "ja": "言語を追加しました：{name}",
+        "de": "Sprache hinzugefügt: {name}", "ko": "언어 추가됨: {name}",
+        "es": "Idioma añadido: {name}", "ru": "Язык добавлен: {name}",
+    },
+}
+
+for _msgid, _per_lang in EXTRA15.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
