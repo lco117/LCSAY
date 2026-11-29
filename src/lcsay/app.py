@@ -441,6 +441,31 @@ class LCSAYApp:
 
     def _build_styles(self) -> None:
         apply_style(self.root, self.palette)
+        self._guard_wheel_on_inputs()
+
+    def _guard_wheel_on_inputs(self) -> None:
+        """滚轮滑过下拉框 / 数字框时只滚页面，绝不改里面的值。
+
+        ttk 的类绑定 `<MouseWheel>` 会做两件事：Combobox 直接翻到下一项
+        （readonly 也翻），Spinbox 加减一格。用户只是想把设置页滚下去，配置
+        就被悄悄改了 —— 这是最常见的一种「误伤」，而且改完还不一定看得出。
+        这里把这两条类绑定整条换掉（不是 add="+"，追加在原来的后面就来不及了），
+        滚轮改成滚当前页，并 return "break" 吃掉这次事件。
+        """
+        for cls in ("TCombobox", "TSpinbox"):
+            try:
+                self.root.unbind_class(cls, "<MouseWheel>")
+            except Exception:                   # noqa: BLE001
+                pass
+            try:
+                self.root.bind_class(cls, "<MouseWheel>", self._on_wheel_over_input)
+            except Exception:                   # noqa: BLE001
+                pass
+
+    def _on_wheel_over_input(self, event):
+        """下拉框/数字框上的滚轮：滚页面，不碰控件自己的值。"""
+        self._on_wheel(event)
+        return "break"
 
     def _build_layout(self) -> None:
         pad = 16
@@ -1703,8 +1728,9 @@ class LCSAYApp:
             else:
                 log.info("识别后端变了，卸载旧会话")
                 self.engine.unload()
-                if self.settings.auto_load_model:
-                    self._start_model_load(auto=True)
+                # 原来是加载着的，就按新后端重新加载一次；auto_load_model
+                # 只管「启动那一次」，不该连这里也一起管。
+                self._start_model_load(auto=True)
 
     def _on_combo(self, key: str) -> None:
         self._schedule_save()
@@ -2219,8 +2245,9 @@ class LCSAYApp:
         elif phase == "done":
             self._refresh_model_status()
             self.status_label.configure(text="模型已下载完成")
-            if self.settings.auto_load_model:
-                self._start_model_load(auto=True)
+            # 刚点完下载就去加载：这是他明确表达过的「我现在要用」，
+            # 和「启动时自动加载」那个开关无关。
+            self._start_model_load(auto=True)
         elif phase == "error":
             self.model_hint.configure(text=f"下载失败：{payload.get('error', '')}")
             self.download_btn.configure(state="normal")

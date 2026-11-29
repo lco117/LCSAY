@@ -194,9 +194,10 @@ The app looks for the model in these places, in order, and never downloads twice
 
 1. Launch `LCSAY.exe` and pick a **driver** first, then the **microphone** (the same mic
    appears once per host API — MME / DirectSound / WASAPI / WDM-KS — so they are split into
-   two dropdowns instead of one long list of duplicates). The ASR model loads a moment after start-up
-   (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry by hand, use
-   "Model & about → Reload".
+   two dropdowns instead of one long list of duplicates). The ASR model is **not** loaded at
+   start-up by default (there is a switch for that on "Model & about"); it loads on the
+   first hotkey press (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry
+   by hand, use "Model & about → Reload".
 2. Press **Shift+Alt+T** to start talking (press again to finish). Switch "Talk mode" to
    **always listening** and the button and hotkey become "Start/Stop listening", with VAD
    cutting sentences for you.

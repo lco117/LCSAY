@@ -154,10 +154,13 @@ def test_button_label_follows_mode():
     assert status_text("ptt", 3.2).startswith("录音中")
 
 
-def test_auto_load_setting_defaults_on():
+def test_auto_load_setting_defaults_off():
+    """默认不自动加载：vulkan 一加载就吃约 800 MiB 显存，别让「打开看一眼」付这钱。"""
     from lcsay.settings import Settings
 
-    assert Settings().auto_load_model is True
+    assert Settings().auto_load_model is False
+    on = Settings.from_dict({"auto_load_model": True})
+    assert on.auto_load_model is True
     off = Settings.from_dict({"auto_load_model": False})
     assert off.auto_load_model is False
 

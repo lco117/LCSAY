@@ -216,7 +216,10 @@ class Settings:
     # 代价是常驻约 805 MiB 显存。没有可用显卡的机器会在加载时报错，
     # 用户可以在识别页切回 cpu（不占显存）。
     asr_backend: str = "vulkan"          # vulkan（默认，占显存）| cpu（不占显存）
-    auto_load_model: bool = True         # 启动就加载 ASR（不用等第一次按热键）
+    # 默认**不**在启动时加载：vulkan 后端一加载就常驻约 800 MiB 显存，
+    # 开机顺手点开看一眼设置的人不该为此付掉显存（而且和游戏抢显卡）。
+    # 第一次按热键时会自动加载，只是那一下要等 1~3 秒。
+    auto_load_model: bool = False        # 启动就加载 ASR（不用等第一次按热键）
     live_caption: bool = True            # 边说边出字（滚动窗口重解码）
     caption_step_ms: int = 0             # 0 = 按后端自动（cpu 900 / vulkan 400）
     # 单句音频上限：滚动窗口一句话最长攒到这么多秒，超了强制定稿（切一刀）。
