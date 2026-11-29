@@ -2628,10 +2628,13 @@ class LCSAYApp:
             box = canvas.bbox("all")
             if not box:
                 return
-            total = max(1, box[3] - box[1])
             height = max(1, canvas.winfo_height())
+            view_top = widget.winfo_rooty() - canvas.winfo_rooty()
+            if view_top >= 8 and view_top + widget.winfo_height() <= height - 8:
+                return                    # 已经完整在视野里，别为了它把上面那行切掉
+            total = max(1, box[3] - box[1])
             offset = canvas.canvasy(0)
-            top = widget.winfo_rooty() - canvas.winfo_rooty() + offset
+            top = view_top + offset
             want = max(0.0, min(top - height * 0.3, total - height))
             canvas.yview_moveto(want / total)
         except Exception as exc:                # noqa: BLE001
