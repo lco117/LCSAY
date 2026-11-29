@@ -1603,3 +1603,14 @@ EXTRA15: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA15.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 「实时字幕」开关改名（括号里的解释挪进了问号气泡）。
+EXTRA16: dict[str, dict[str, str]] = {
+    "实时字幕": {"en": "Live captions", "ja": "リアルタイム字幕",
+                 "de": "Live-Untertitel", "ko": "실시간 자막",
+                 "es": "Subtítulos en vivo", "ru": "Живые субтитры"},
+}
+
+for _msgid, _per_lang in EXTRA16.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
