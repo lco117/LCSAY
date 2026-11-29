@@ -15,6 +15,7 @@ from __future__ import annotations
 import struct
 import sys
 import zlib
+from collections import deque
 from pathlib import Path
 
 BG = (15, 20, 24)
@@ -207,34 +208,108 @@ def make_lcsay_png(path: Path, size: int) -> Path:
     return write_png(path, size, size, _pixels(size))
 
 
-def make_white_mark(src: Path, path: Path, size: int) -> Path:
-    """把 GitHub 的黑色圆形标记转成「白色 + 透明底」，供深色界面按钮使用。
+def _largest_blob(mask: bytearray, width: int, height: int) -> bytearray:
+    """只保留最大的连通块（去掉抗锯齿留下的碎点）。"""
+    seen = bytearray(width * height)
+    best: list[int] = []
+    for start in range(width * height):
+        if not mask[start] or seen[start]:
+            continue
+        seen[start] = 1
+        blob = [start]
+        queue: deque[int] = deque([start])
+        while queue:
+            i = queue.popleft()
+            neighbours = []
+            if i % width:
+                neighbours.append(i - 1)
+            if (i + 1) % width:
+                neighbours.append(i + 1)
+            if i >= width:
+                neighbours.append(i - width)
+            if i + width < len(mask):
+                neighbours.append(i + width)
+            for j in neighbours:
+                if mask[j] and not seen[j]:
+                    seen[j] = 1
+                    blob.append(j)
+                    queue.append(j)
+        if len(blob) > len(best):
+            best = blob
+    out = bytearray(width * height)
+    for i in best:
+        out[i] = 1
+    return out
 
-    源图是调色板 PNG（黑猫 + 白底），所以这里按亮度反推 alpha：越黑越不透明，
-    越白越透明。这样深色主题上是一枚干净的白色猫头，浅色主题上也不会糊成一团。
+
+def make_white_mark(src: Path, path: Path, size: int,
+                    color: tuple[int, int, int] = (255, 255, 255)) -> Path:
+    """把 GitHub 的官方标记转成「白色猫 + 透明底」，供界面按钮使用。
+
+    源图（assets/github-mark.png，取自 github.com/apple-touch-icon.png）是
+    官方的应用图标：**黑色圆角方块 + 中间一只黑猫 + 猫外面一圈白描边**。
+    背景和猫都是暗的，亮度阈值分不出谁是谁；而且那圈白描边没有完全闭合，
+    黑猫和黑边框在连通性上是同一块 —— 连通域这条路也走不通（试过了）。
+
+    所以按**几何**来：边框只占最外面那一圈，用 margin 把它裁掉，剩下的暗像素
+    就是猫。再把猫的包围盒按比例缩放到目标尺寸（居中、留一点内边距），
+    这样 18 px 的小按钮上猫也是满格清晰的。
     """
     width, height, pixels = read_png(src)
+    dark = bytearray(width * height)
+    for i, (r, g, b, _a) in enumerate(pixels):
+        dark[i] = 1 if (r * 299 + g * 587 + b * 114) // 1000 < 110 else 0
+
+    margin = int(min(width, height) * 0.14)      # 边框厚度留够余量
+    for y in range(height):
+        for x in range(width):
+            if x < margin or y < margin or x >= width - margin or y >= height - margin:
+                dark[y * width + x] = 0
+    body = _largest_blob(dark, width, height)
+    if not any(body):
+        raise ValueError(f"没从 {src} 里抠出标记形状")
+
+    xs = [i % width for i, v in enumerate(body) if v]
+    ys = [i // width for i, v in enumerate(body) if v]
+    x0, x1, y0, y1 = min(xs), max(xs) + 1, min(ys), max(ys) + 1
+    span = max(x1 - x0, y1 - y0)
+    # 留 8% 内边距，长宽比不变（猫是竖长的，等比缩放进正方形画布）
+    render = size * 4                                # 先大后小，边缘不至于锯齿
+    inner = render * 0.92
+    scale = inner / span
+    off_x = (render - (x1 - x0) * scale) / 2
+    off_y = (render - (y1 - y0) * scale) / 2
+
     out: list[tuple[int, int, int, int]] = []
-    factor = width / size
-    for row in range(size):
-        for col in range(size):
-            # 盒式采样：把 factor×factor 的源像素平均掉，边缘不会锯齿乱跳
-            total, count, alpha_sum = 0, 0, 0
-            for sy in range(int(row * factor), max(int(row * factor) + 1, int((row + 1) * factor))):
-                for sx in range(int(col * factor), max(int(col * factor) + 1, int((col + 1) * factor))):
-                    if sy >= height or sx >= width:
-                        continue
-                    r, g, b, a = pixels[sy * width + sx]
-                    lum = (r * 299 + g * 587 + b * 114) // 1000
-                    total += a * (255 - lum)
-                    count += 1
-                    alpha_sum += a
-            if not count:
-                out.append((255, 255, 255, 0))
-                continue
-            alpha = min(255, max(0, int(total / count)))
-            out.append((255, 255, 255, alpha))
-    return write_png(path, size, size, out)
+    for row in range(render):
+        for col in range(render):
+            sx = int((col - off_x) / scale) + x0
+            sy = int((row - off_y) / scale) + y0
+            hit = 0
+            if 0 <= sx < width and 0 <= sy < height:
+                hit = body[sy * width + sx]
+            out.append((color[0], color[1], color[2], 255 if hit else 0))
+    return write_png(path, size, size, _box_down(out, size * 4, size, color))
+
+
+def _box_down(pixels: list[tuple[int, int, int, int]], src: int, dst: int,
+              color: tuple[int, int, int] = (255, 255, 255)
+              ) -> list[tuple[int, int, int, int]]:
+    """把 src×src 的 RGBA 按 4 倍盒式平均成 dst×dst（只用来把标记边缘磨平）。"""
+    step = max(1, src // dst)
+    out: list[tuple[int, int, int, int]] = []
+    for row in range(dst):
+        for col in range(dst):
+            total = 0
+            count = 0
+            for sy in range(row * step, (row + 1) * step):
+                for sx in range(col * step, (col + 1) * step):
+                    if sy < src and sx < src:
+                        total += pixels[sy * src + sx][3]
+                        count += 1
+            alpha = 0 if not count else min(255, round(total / count))
+            out.append((color[0], color[1], color[2], alpha))
+    return out
 
 
 def build_all(root: Path) -> None:
@@ -245,7 +320,10 @@ def build_all(root: Path) -> None:
     ]
     source = root / "assets" / "github-mark.png"       # 官方 Mark（黑猫，560²）
     if source.is_file():
-        targets.append(make_white_mark(source, root / "assets" / "github.png", 64))
+        targets.append(make_white_mark(source, root / "assets" / "github.png", 24))
+        # 浅色主题下白猫会糊成一片：再出一版深灰的，按钮按主题选
+        targets.append(make_white_mark(source, root / "assets" / "github-dark.png", 24,
+                                       color=(36, 41, 47)))
     else:
         print("跳过 GitHub 标记：缺少 assets/github-mark.png", file=sys.stderr)
     for path in targets:

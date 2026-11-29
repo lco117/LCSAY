@@ -242,6 +242,17 @@ class LCSAYApp:
         self.root.after(400, self._start_tray)
         self.root.after(6000, self._schedule_update_check)
 
+    def _asset_image(self, name: str) -> tk.PhotoImage | None:
+        """读一张随包 PNG（Tk 只认 GIF/PNG）。读不到就返回 None，按钮退化成纯文字。"""
+        try:
+            path = asset_path(name)
+            if not path.is_file():
+                return None
+            return tk.PhotoImage(file=str(path))
+        except Exception as exc:                # noqa: BLE001
+            log.info("图标 %s 加载失败：%s", name, exc)
+            return None
+
     def _load_window_icon(self) -> tk.PhotoImage | None:
         """任务栏 / Alt+Tab 的窗口图标，和顶栏那张是同一张图。
 
@@ -1427,8 +1438,15 @@ class LCSAYApp:
                   style="Dim.TLabel").grid(row=12, column=0, columnspan=2, sticky="w", pady=(10, 0))
         ttk.Button(parent, text="检查更新", command=self._manual_update_check
                    ).grid(row=13, column=1, sticky="w", pady=6)
-        ttk.Button(parent, text="项目主页", command=lambda: webbrowser.open(
-            "https://github.com/lco117/LCSAY")).grid(row=13, column=0, sticky="w", pady=6)
+        # 项目主页：GitHub 的猫头。深色主题用白的、浅色主题用深灰的 ——
+        # 同一张白图在浅色按钮上会糊成一片白（实测）。
+        self._github_image = self._asset_image(
+            "github.png" if self.palette.name != "light" else "github-dark.png")
+        RoundButton(parent, "项目主页",
+                    lambda: webbrowser.open("https://github.com/lco117/LCSAY"),
+                    self.palette, kind="ghost", width=146, height=36, radius=9,
+                    font=(BASE_FONT, 10), bg=self.palette.bg,
+                    image=self._github_image).grid(row=13, column=0, sticky="w", pady=6)
 
     # ---------- 值 <-> 控件 ----------
     def _load_into_widgets(self) -> None:

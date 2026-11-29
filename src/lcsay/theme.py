@@ -383,9 +383,12 @@ class RoundButton(tk.Canvas):
 
     def __init__(self, parent, text: str, command=None, palette: Palette = DARK,
                  kind: str = "primary", width: int = 168, height: int = 42,
-                 radius: int = 11, font=None, bg: str | None = None) -> None:
+                 radius: int = 11, font=None, bg: str | None = None,
+                 image: tk.PhotoImage | None = None, image_gap: int = 7) -> None:
         self._palette = palette
         self._parent_bg = bg or palette.bg
+        self._image = image
+        self._image_gap = int(image_gap)
         super().__init__(parent, width=width, height=height, bg=self._parent_bg,
                          highlightthickness=0, bd=0, cursor="hand2")
         self._text = text
@@ -424,7 +427,20 @@ class RoundButton(tk.Canvas):
         w = int(self["width"])
         h = int(self["height"])
         round_rect(self, 1, 1, w - 1, h - 1, self._radius, fill=bg, outline=bg)
-        self.create_text(w / 2, h / 2, text=self._text, fill=fg, font=self._font)
+        if self._image is None:
+            self.create_text(w / 2, h / 2, text=self._text, fill=fg, font=self._font)
+            return
+        # 带图标：图标 + 间距 + 文字整体居中，而不是各自居中
+        try:
+            text_w = tkfont.Font(font=self._font).measure(self._text)
+        except Exception:                       # noqa: BLE001
+            text_w = len(self._text) * 10
+        icon_w = int(self._image.width())
+        total = icon_w + self._image_gap + text_w
+        left = (w - total) / 2
+        self.create_image(left, h / 2, image=self._image, anchor="w")
+        self.create_text(left + icon_w + self._image_gap, h / 2, text=self._text,
+                         fill=fg, font=self._font, anchor="w")
 
     def configure_text(self, text: str) -> None:
         self._text = text

@@ -107,6 +107,12 @@ def asset_path(name: str) -> Path:
     # 单目录打包：资源可能被收进 _internal/lcsay/assets
     candidates.append(exe_dir() / "_internal" / "lcsay" / "assets" / name)
     candidates.append(exe_dir() / "lcsay" / "assets" / name)
+    # 源码直跑：图标这类「仓库根 assets/」的资源不在包目录里（打包时 spec 会把它们
+    # 拷进 lcsay/assets，所以只有开发态需要这一条）
+    try:
+        candidates.append(Path(__file__).resolve().parents[2] / "assets" / name)
+    except IndexError:
+        pass
     for path in candidates:
         if path.is_file():
             return path
