@@ -1745,3 +1745,29 @@ EXTRA18: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA18.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 页签「日志」一直漏翻（其它页签都在目录里，只它没进），英文界面上会蹦出一个中文。
+EXTRA19: dict[str, dict[str, str]] = {
+    "日志": {"en": "Log", "ja": "ログ", "de": "Protokoll", "ko": "로그",
+             "es": "Registro", "ru": "Журнал"},
+}
+
+for _msgid, _per_lang in EXTRA19.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 「下载源」第一项以前没进目录，英文界面上是「ModelScope 魔搭（国内 CDN，最快）」半中半英。
+EXTRA20: dict[str, dict[str, str]] = {
+    "ModelScope 魔搭（国内 CDN，最快）": {
+        "en": "ModelScope (CN CDN, fastest)",
+        "ja": "ModelScope（中国 CDN・最速）",
+        "de": "ModelScope (CN-CDN, am schnellsten)",
+        "ko": "ModelScope (중국 CDN, 가장 빠름)",
+        "es": "ModelScope (CDN en China, el más rápido)",
+        "ru": "ModelScope (CDN в Китае, самый быстрый)",
+    },
+}
+
+for _msgid, _per_lang in EXTRA20.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
