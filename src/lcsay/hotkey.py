@@ -3,6 +3,17 @@
 GUI 版用 Tk 的 `after` 轮询投递回调进主线程；这里只负责「按下时通知一声」。
 注意：RegisterHotKey 绑定在调用它的线程的消息队列上，所以注册和收消息必须在
 同一个线程里，不能注册完把句柄交给别的线程。
+
+另外两件事也放在这个模块里，因为它们都是「热键」的一部分：
+
+1. 录制：`modifiers_from_state` / `key_from_keysym` 把 Tk 的一次按键翻译成
+   `ctrl+alt+t` 这种写法，App 只负责挂 `<KeyPress>`。
+2. 谁占着：RegisterHotKey 失败只回一个 1409（ERROR_HOTKEY_ALREADY_REGISTERED），
+   系统没有任何公开 API 能查是谁注册的。所以这里按两张表推断：
+     - Windows 自己攥着的组合（Win+L 锁屏、Ctrl+Shift+Esc 任务管理器……）；
+     - 常见软件抢下来的默认热键（微信 Alt+A、QQ Ctrl+Alt+A、Steam Shift+Tab……），
+       且只有那个进程真的在跑才敢报它的名字。
+   两张表都没命中就老实说「其它程序」—— 宁可含糊，也不冤枉一个没在跑的程序。
 """
 
 from __future__ import annotations
@@ -10,6 +21,8 @@ from __future__ import annotations
 import ctypes
 import threading
 from ctypes import wintypes
+
+from .i18n import tr
 
 MOD_ALT = 0x0001
 MOD_CONTROL = 0x0002
@@ -20,17 +33,61 @@ MOD_NOREPEAT = 0x4000
 WM_HOTKEY = 0x0312
 WM_QUIT = 0x0012
 
+#: 注册失败的 Win32 错误码
+ERROR_HOTKEY_ALREADY_REGISTERED = 1409
+
 _MOD_NAMES = {"ctrl": MOD_CONTROL, "control": MOD_CONTROL, "alt": MOD_ALT,
-              "shift": MOD_SHIFT, "win": MOD_WIN}
+              "shift": MOD_SHIFT, "win": MOD_WIN, "super": MOD_WIN}
 _NAMED_KEYS = {
-    "space": 0x20, "enter": 0x0D, "tab": 0x09, "esc": 0x1B, "escape": 0x1B,
+    "space": 0x20, "enter": 0x0D, "return": 0x0D, "tab": 0x09,
+    "esc": 0x1B, "escape": 0x1B, "backspace": 0x08,
     "up": 0x26, "down": 0x28, "left": 0x25, "right": 0x27,
-    "home": 0x24, "end": 0x23, "insert": 0x2D, "delete": 0x2E, "`": 0xC0,
+    "home": 0x24, "end": 0x23, "insert": 0x2D, "delete": 0x2E,
+    "prior": 0x21, "pageup": 0x21, "next": 0x22, "pagedown": 0x22,
+    "print": 0x2C, "printscreen": 0x2C, "pause": 0x13,
+    "capslock": 0x14, "numlock": 0x90, "scrolllock": 0x91, "apps": 0x5D,
+    "`": 0xC0,
 } | {f"f{i}": 0x6F + i for i in range(1, 25)}
+
+#: 只表示「按住修饰键」的 keysym：录制时看到它们不能收工
+MODIFIER_KEYSYMS = frozenset({
+    "Control_L", "Control_R", "Shift_L", "Shift_R", "Alt_L", "Alt_R",
+    "Meta_L", "Meta_R", "Super_L", "Super_R", "Win_L", "Win_R",
+    "ISO_Level3_Shift", "Mode_switch",
+})
+
+#: Tk keysym -> 我们认的主键写法（小写）
+_KEYSYM_KEYS = {
+    "Return": "enter", "KP_Enter": "enter", "Tab": "tab", "ISO_Left_Tab": "tab",
+    "space": "space", "BackSpace": "backspace", "Escape": "esc",
+    "Up": "up", "Down": "down", "Left": "left", "Right": "right",
+    "Home": "home", "End": "end", "Prior": "prior", "Next": "next",
+    "Insert": "insert", "Delete": "delete", "Print": "print",
+    "Pause": "pause", "Caps_Lock": "capslock", "Num_Lock": "numlock",
+    "Scroll_Lock": "scrolllock", "Menu": "apps",
+    "KP_Insert": "insert", "KP_Delete": "delete", "KP_Home": "home",
+    "KP_End": "end", "KP_Up": "up", "KP_Down": "down", "KP_Left": "left",
+    "KP_Right": "right", "KP_Add": "0x6b", "KP_Subtract": "0x6d",
+    "KP_Multiply": "0x6a", "KP_Divide": "0x6f", "KP_Decimal": "0x6e",
+}
+
+#: 修饰键在 Tk 的 event.state 里的位（Alt 在部分 Tk 版本还有 0x20000 这一位）
+STATE_SHIFT = 0x0001
+STATE_CONTROL = 0x0004
+STATE_ALT = 0x0008
+STATE_WIN = 0x0040
+STATE_ALT_EXTRA = 0x20000
 
 
 class HotkeyError(RuntimeError):
-    pass
+    """注册失败。带上是哪个热键、被谁占着，界面可以直接拿去显示。"""
+
+    def __init__(self, message: str, spec: str = "", owner: str = "",
+                 code: int = 0) -> None:
+        super().__init__(message)
+        self.spec = spec
+        self.owner = owner
+        self.code = int(code or 0)
 
 
 def parse_hotkey(spec: str) -> tuple[int, int]:
@@ -85,10 +142,195 @@ def format_hotkey(spec: str) -> str:
     return "+".join(names)
 
 
+def canonical(spec: str) -> str:
+    """比较用的规范写法：小写，修饰键固定 Ctrl → Alt → Shift → Win 的顺序。
+
+    `canonical("Shift+Alt+T") == canonical("alt+shift+t") == "alt+shift+t"` ——
+    占用表就是按这个键查的。
+    """
+    mods: set[str] = set()
+    key = ""
+    for part in (spec or "").replace(" ", "").split("+"):
+        token = part.strip().lower()
+        if not token:
+            continue
+        if token in _MOD_NAMES:
+            mods.add("ctrl" if token in ("ctrl", "control") else token)
+        else:
+            key = token
+    order = [name for name in ("ctrl", "alt", "shift", "win") if name in mods]
+    if key:
+        order.append(key)
+    return "+".join(order)
+
+
+# ---------- 录制：Tk 事件 -> 热键写法 ----------
+def modifiers_from_state(state: int) -> str:
+    """Tk 的 event.state -> "ctrl+alt"（没有修饰键就是空串）。"""
+    state = int(state or 0)
+    mods = []
+    if state & STATE_CONTROL:
+        mods.append("ctrl")
+    if state & (STATE_ALT | STATE_ALT_EXTRA):
+        mods.append("alt")
+    if state & STATE_SHIFT:
+        mods.append("shift")
+    if state & STATE_WIN:
+        mods.append("win")
+    return "+".join(mods)
+
+
+def is_modifier_keysym(keysym: str) -> bool:
+    return (keysym or "") in MODIFIER_KEYSYMS
+
+
+def key_from_keysym(keysym: str, keycode=None) -> str | None:
+    """Tk 的 keysym -> 主键写法；纯修饰键或认不出来返回 None。
+
+    字母数字用小写；功能键/方向键走 `_KEYSYM_KEYS` 的名字；其余（标点、小键盘）
+    退回虚拟键码 `0xXX` —— parse_hotkey 三种写法都收。
+    """
+    keysym = keysym or ""
+    if not keysym or is_modifier_keysym(keysym):
+        return None
+    named = _KEYSYM_KEYS.get(keysym)
+    if named:
+        return named
+    if len(keysym) > 1 and keysym[0] in "Ff" and keysym[1:].isdigit():
+        number = int(keysym[1:])
+        return f"f{number}" if 1 <= number <= 24 else None
+    if len(keysym) == 1:
+        char = keysym.lower()
+        if char.isalnum():
+            return char
+    if keycode:                                 # 标点、小键盘、认不出的 keysym
+        try:
+            return f"0x{int(keycode):02x}"
+        except (TypeError, ValueError):
+            return None
+    return None
+
+
+def bare_key_allowed(key: str) -> bool:
+    """裸键只放 F1–F24：不带修饰的字母会被全局抢走，平时打字就打不出来了。"""
+    key = (key or "").lower()
+    return key.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 24
+
+
+# ---------- 注册失败时：谁占着 ----------
+#: Windows 自己保留的组合（这些一定注册不上，报「系统」最准）
+_SYSTEM_HOTKEYS = frozenset({
+    "win+l", "win+d", "win+e", "win+r", "win+i", "win+s", "win+a", "win+x",
+    "win+p", "win+k", "win+v", "win+tab", "win+space", "win+m", "win+g",
+    "win+z", "win+w", "win+c", "win+0xbe",
+    "win+up", "win+down", "win+left", "win+right", "win+home",
+    "win+shift+s", "win+shift+left", "win+shift+right", "win+shift+up",
+    "win+shift+down", "win+print",
+    "alt+tab", "alt+esc", "alt+f4", "ctrl+esc", "ctrl+shift+esc",
+    "ctrl+alt+delete", "ctrl+shift", "ctrl+space",
+})
+
+#: 常见软件自己的默认全局热键：(进程名, {规范组合: 显示名})。
+#: 只有进程确实在跑时才报它的名字 —— 这张表只是「谁最可能」，进程表才是证据。
+_APP_HOTKEYS: tuple[tuple[tuple[str, ...], dict[str, str]], ...] = (
+    (("wechat.exe", "weixin.exe"), {"alt+a": "微信"}),
+    (("qq.exe", "qqnt.exe"), {"ctrl+alt+a": "QQ"}),
+    (("dingtalk.exe",), {"ctrl+shift+a": "钉钉"}),
+    (("steam.exe", "steamwebhelper.exe"), {"shift+tab": "Steam"}),
+    (("nvspcaps64.exe", "nvcontainer.exe", "nvidia share.exe"),
+     {"alt+z": "NVIDIA 游戏内覆盖"}),
+    (("snipaste.exe",), {"f1": "Snipaste"}),
+    (("snippingtool.exe", "screenclippinghost.exe"),
+     {"win+shift+s": "Windows 截图工具"}),
+    (("gamebar.exe", "gamebarpresencewriter.exe"), {"win+g": "Xbox Game Bar"}),
+    (("bdcam.exe",), {"f12": "Bandicam"}),
+    (("fraps.exe",), {"f9": "Fraps"}),
+    (("sgtool.exe", "sogoucloud.exe", "qqpinyin.exe", "qqpinyinsafeguard.exe"),
+     {"ctrl+shift": "输入法", "ctrl+space": "输入法"}),
+)
+
+TH32CS_SNAPPROCESS = 0x00000002
+MAX_PATH = 260
+
+
+class _PROCESSENTRY32W(ctypes.Structure):
+    _fields_ = [
+        ("dwSize", wintypes.DWORD),
+        ("cntUsage", wintypes.DWORD),
+        ("th32ProcessID", wintypes.DWORD),
+        ("th32DefaultHeapID", ctypes.POINTER(ctypes.c_ulong)),
+        ("th32ModuleID", wintypes.DWORD),
+        ("cntThreads", wintypes.DWORD),
+        ("th32ParentProcessID", wintypes.DWORD),
+        ("pcPriClassBase", ctypes.c_long),
+        ("dwFlags", wintypes.DWORD),
+        ("szExeFile", wintypes.WCHAR * MAX_PATH),
+    ]
+
+
+def running_processes() -> set[str]:
+    """当前所有进程的可执行文件名（小写）。拿不到就返回空集，绝不抛。"""
+    found: set[str] = set()
+    kernel32 = None
+    handle = None
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        kernel32.CreateToolhelp32Snapshot.restype = wintypes.HANDLE
+        handle = kernel32.CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0)
+        if not handle or handle == wintypes.HANDLE(-1).value:
+            return found
+        entry = _PROCESSENTRY32W()
+        entry.dwSize = ctypes.sizeof(_PROCESSENTRY32W)
+        ok = kernel32.Process32FirstW(handle, ctypes.byref(entry))
+        while ok:
+            name = (entry.szExeFile or "").strip().lower()
+            if name:
+                found.add(name)
+            ok = kernel32.Process32NextW(handle, ctypes.byref(entry))
+    except Exception:                           # noqa: BLE001
+        return found
+    finally:
+        try:
+            if handle and kernel32 is not None:
+                kernel32.CloseHandle(handle)
+        except Exception:                       # noqa: BLE001
+            pass
+    return found
+
+
+def owner_of(spec: str, processes: set[str] | None = None) -> str:
+    """猜这个热键被谁占着（返回已翻译的显示名）。查不到就说「其它程序」。
+
+    `processes` 是给测试注入的；正常调用自己去枚举进程表。
+    """
+    canon = canonical(spec)
+    if canon in _SYSTEM_HOTKEYS:
+        return tr("Windows 系统")
+    running = running_processes() if processes is None else {p.lower() for p in processes}
+    if running:
+        for exes, table in _APP_HOTKEYS:
+            label = table.get(canon)
+            if label and any(exe in running for exe in exes):
+                return tr(label)
+    return tr("其它程序")
+
+
+def occupied_message(spec: str, code: int = ERROR_HOTKEY_ALREADY_REGISTERED,
+                     processes: set[str] | None = None) -> str:
+    """失败文案：1409 只说「被 X 占用」，别的错误码带上码但仍给出猜测。"""
+    hk = format_hotkey(spec)
+    owner = owner_of(spec, processes)
+    if int(code or 0) == ERROR_HOTKEY_ALREADY_REGISTERED:
+        return tr("热键 {hk} 被 {owner} 占用，换一个组合再试。", hk=hk, owner=owner)
+    return tr("热键 {hk} 注册失败（Win32 错误 {code}）：可能被 {owner} 占用。",
+              hk=hk, code=int(code or 0), owner=owner)
+
+
 class HotkeyListener(threading.Thread):
     """在独立线程里注册热键并等待消息。"""
 
-    def __init__(self, spec: str, callback, hotkey_id: int = 0xB001, daemon: bool = True) -> None:
+    def __init__(self, spec: str, callback, hotkey_id: int = 0xB001,
+                 daemon: bool = True) -> None:
         super().__init__(name="hotkey-listener", daemon=daemon)
         self.spec = spec
         self.mods, self.vk = parse_hotkey(spec)
@@ -97,16 +339,20 @@ class HotkeyListener(threading.Thread):
         self._tid: int | None = None
         self._ready = threading.Event()
         self._error: str | None = None
+        self._error_code = 0
+        self._owner = ""
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
         self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
     def run(self) -> None:
         self._tid = self._kernel32.GetCurrentThreadId()
         # MOD_NOREPEAT：按住不放时只触发一次，避免连续开关
-        if not self._user32.RegisterHotKey(None, self.hotkey_id, self.mods | MOD_NOREPEAT, self.vk):
+        if not self._user32.RegisterHotKey(None, self.hotkey_id,
+                                           self.mods | MOD_NOREPEAT, self.vk):
             err = ctypes.get_last_error()
-            self._error = (f"注册热键 {format_hotkey(self.spec)} 失败（Win32 错误 {err}）："
-                           "可能已被其它程序占用。")
+            self._error_code = int(err or 0)
+            self._owner = owner_of(self.spec)
+            self._error = occupied_message(self.spec, self._error_code)
             self._ready.set()
             return
         self._ready.set()
@@ -126,7 +372,8 @@ class HotkeyListener(threading.Thread):
     def wait_ready(self, timeout: float = 3.0) -> None:
         self._ready.wait(timeout)
         if self._error:
-            raise HotkeyError(self._error)
+            raise HotkeyError(self._error, spec=self.spec, owner=self._owner,
+                              code=self._error_code)
 
     def stop(self) -> None:
         if self._tid:

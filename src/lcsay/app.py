@@ -23,7 +23,8 @@ from tkinter import font as tkfont
 
 from . import APP_TITLE, __version__
 from .engine import PHASE_RECORDING, Engine, EngineError
-from .hotkey import HotkeyError, HotkeyListener, format_hotkey
+from .hotkey import (HotkeyError, HotkeyListener, bare_key_allowed, format_hotkey,
+                     is_modifier_keysym, key_from_keysym, modifiers_from_state)
 from .chrome import WindowChrome
 from .i18n import (LANGUAGES as UI_LANGUAGES, apply_to_tree, current_language,
                    language_label, set_language, tr, untr)
@@ -391,7 +392,8 @@ class LCSAYApp:
     def _i18n_wrap_labels(self) -> None:
         """给会动态改文案的 Label 套 tr 代理（见 _TrLabel）。重建界面后要重套。"""
         for attr in ("status_label", "model_label", "model_hint", "hotkey_label",
-                     "toast_title", "toast_detail", "table_hint"):
+                     "hotkey_hint", "toast_title", "toast_detail", "table_hint",
+                     "search_hint"):
             widget = getattr(self, attr, None)
             if widget is None or isinstance(widget, _TrLabel):
                 continue
@@ -422,6 +424,10 @@ class LCSAYApp:
         # 浮层都画在主窗口里，重建会连根拔掉；先收掉，重建后向导会重新画回来。
         try:
             self.host.close()
+        except Exception:                       # noqa: BLE001
+            pass
+        try:
+            self._stop_hotkey_record()          # 重建会把按钮拆掉，先撤掉按键钩子
         except Exception:                       # noqa: BLE001
             pass
         name = (name or "dark").strip().lower()
@@ -633,21 +639,42 @@ class LCSAYApp:
 
     def _build_home(self, parent: ttk.Frame) -> None:
         head = ttk.Frame(parent)
-        head.pack(fill="x", pady=(0, 10))
+        head.pack(fill="x", pady=(0, 8))
         ttk.Label(head, text="本次会话", style="H1.TLabel").pack(side="left")
         ttk.Label(head, text="原文（ASR）/ 译文；双击任意一行展开完整内容（不改列宽）",
                   style="Dim.TLabel").pack(side="left", padx=(12, 0))
+        RoundButton(head, "打开历史", lambda: self._open(history_path()), self.palette,
+                    kind="ghost", width=108, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="right")
+
+        # 搜索 + 导出：表格一长，「刚才那句在哪」就是最高频的诉求。
+        # 过滤只影响显示；导出跟着当前过滤走 —— 看到什么就导出什么。
+        tools = ttk.Frame(parent)
+        tools.pack(fill="x", pady=(0, 8))
+        ttk.Label(tools, text="搜索", style="Dim.TLabel").pack(side="left")
+        self.search_var = tk.StringVar()
+        self.search_var.trace_add("write", lambda *_: self._filter_rows())
+        self.search_entry = ttk.Entry(tools, textvariable=self.search_var, width=26)
+        self.search_entry.pack(side="left", padx=(6, 10))
+        self.search_hint = ttk.Label(tools, text="", style="Dim.TLabel")
+        self.search_hint.pack(side="left")
+        RoundButton(tools, "导出 CSV", self._export_csv, self.palette, kind="secondary",
+                    width=96, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="right")
+        RoundButton(tools, "导出 SRT", self._export_srt, self.palette, kind="secondary",
+                    width=96, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="right", padx=(0, 8))
 
         row = ttk.Frame(parent)
         row.pack(side="bottom", fill="x", pady=(10, 0))
-        RoundButton(row, "复制表格", self._copy_all, self.palette, kind="secondary",
+        RoundButton(row, "复制选中", self._copy_selected, self.palette, kind="secondary",
                     width=112, height=34, font=(BASE_FONT, 10),
                     bg=self.palette.bg).pack(side="left")
+        RoundButton(row, "复制表格", self._copy_all, self.palette, kind="ghost",
+                    width=112, height=34, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="left", padx=8)
         RoundButton(row, "清空", self._clear_text, self.palette, kind="ghost",
                     width=76, height=34, font=(BASE_FONT, 10),
-                    bg=self.palette.bg).pack(side="left", padx=8)
-        RoundButton(row, "打开历史", lambda: self._open(history_path()), self.palette,
-                    kind="ghost", width=108, height=34, font=(BASE_FONT, 10),
                     bg=self.palette.bg).pack(side="left")
         self.table_hint = ttk.Label(row, text="", style="Dim.TLabel")
         self.table_hint.pack(side="right")
@@ -665,7 +692,8 @@ class LCSAYApp:
                                    font=(BASE_FONT, 10), cursor="arrow",
                                    state="disabled")
         self.detail_text.pack(fill="both", expand=True, side="left")
-        self.detail_close = tk.Label(self.detail_box, text="✕", bg=self.palette.surface_alt,
+        self.detail_close = tk.Label(self.detail_box, text="✕",
+                                     bg=self.palette.surface_alt,
                                      fg=self.palette.text_dim, cursor="hand2",
                                      font=(BASE_FONT, 11))
         self.detail_close.pack(side="right", anchor="n", padx=(0, 10), pady=8)
@@ -677,7 +705,8 @@ class LCSAYApp:
         box.pack(fill="both", expand=True)
         self.table_box = box
         columns = ("time", "src", "dst", "stt", "tr", "cb")
-        self.table = ttk.Treeview(box, columns=columns, show="headings", height=12)
+        self.table = ttk.Treeview(box, columns=columns, show="headings", height=12,
+                                  selectmode="extended")
         self.table.heading("time", text="时间")
         self.table.heading("src", text="原文（STT）")
         self.table.heading("dst", text="译文")
@@ -698,8 +727,13 @@ class LCSAYApp:
         self.table.tag_configure("even", background=self.palette.surface_alt)
         self.table.bind("<Double-1>", self._on_row_double_click)
         self.table.bind("<Escape>", lambda _e: self._hide_detail())
+        # Ctrl+C 复制选中行：Treeview 自己不绑这个键，按下去没反应会让人以为坏了。
+        # 绑在表格上（不是 root），所以在搜索框里按 Ctrl+C 还是复制文字。
+        for sequence in ("<Control-c>", "<Control-C>"):
+            self.table.bind(sequence, self._on_copy_shortcut)
         self._row_index = 0
-        self._rows: dict[str, dict] = {}     # 行 id -> 原始 item（展开要看全量数据）
+        self._items: list[dict] = []
+        self._rows: dict[str, dict] = {}
 
     # ---------- 控件工厂 ----------
     def _var(self, key: str, kind: str = "str"):
@@ -1277,38 +1311,55 @@ class LCSAYApp:
         self._field(parent, 12, "句间分隔")
         self.sep_var = tk.StringVar()
         self.sep_var.trace_add("write", lambda *_: self._schedule_save())
-        ttk.Combobox(parent, textvariable=self.sep_var, state="readonly", width=20,
-                     values=["一句一行（nl）", "空格隔开（space）"]
-                     ).grid(row=12, column=1, sticky="w", pady=3)
+        # 三档都要列出来：nl 一句一行 / space 空格隔开 / none 直接接在后面
+        # （不分行也不空格，最省字符）。选项文案跟界面语言走，所以用 tr(SEP_LABELS)。
+        self.sep_combo = ttk.Combobox(parent, textvariable=self.sep_var,
+                                      state="readonly", width=24,
+                                      values=[tr(SEP_LABELS[k]) for k in SEP_ORDER])
+        self.sep_combo.grid(row=12, column=1, sticky="w", pady=3)
 
-        self._check(parent, 13, "overlay_enabled", "显示底部悬浮条（鼠标穿透）")
-        self._field(parent, 14, "悬浮条尺寸")
+        self._hint(parent, 13, "VRChat 侧要开：Action Menu → Options → OSC → Enabled。"
+                              "气泡单条硬限 144 字符。")
+        self._hint(parent, 14, "自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，"
+                              "默认关闭。")
+
+        # 底部悬浮条单独成组，放在整页最下面：「看着不满意随手改」的一组动作，
+        # 向导最后一步也指着这里。
+        ttk.Separator(parent).grid(row=15, column=0, columnspan=2, sticky="we",
+                                   pady=(14, 6))
+        self.overlay_heading = ttk.Label(parent, text="底部悬浮条", style="H1.TLabel")
+        self.overlay_heading.grid(row=16, column=0, columnspan=2, sticky="w",
+                                  pady=(0, 4))
+        self.overlay_switch = self._check(parent, 17, "overlay_enabled",
+                                          "显示底部悬浮条（鼠标穿透）")
+        self._field(parent, 18, "悬浮条尺寸")
         self.overlay_size_var = tk.StringVar()
         self.overlay_size_var.trace_add("write", lambda *_: self._on_overlay_change())
-        ttk.Combobox(parent, textvariable=self.overlay_size_var, state="readonly", width=20,
-                     values=[tr(OVERLAY_SIZE_LABELS[k]) for k in ("small", "medium", "large")]
-                     ).grid(row=14, column=1, sticky="w", pady=3)
+        self.overlay_size_combo = ttk.Combobox(
+            parent, textvariable=self.overlay_size_var, state="readonly", width=24,
+            values=[tr(OVERLAY_SIZE_LABELS[k]) for k in ("small", "medium", "large")])
+        self.overlay_size_combo.grid(row=18, column=1, sticky="w", pady=3)
 
-        self._field(parent, 15, "悬浮条主题")
+        self._field(parent, 19, "悬浮条主题")
         self.overlay_theme_var = tk.StringVar()
         self.overlay_theme_var.trace_add("write", lambda *_: self._on_overlay_change())
-        ttk.Combobox(parent, textvariable=self.overlay_theme_var, state="readonly", width=20,
-                     values=[tr(OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")]
-                     ).grid(row=15, column=1, sticky="w", pady=3)
+        self.overlay_theme_combo = ttk.Combobox(
+            parent, textvariable=self.overlay_theme_var, state="readonly", width=24,
+            values=[tr(OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")])
+        self.overlay_theme_combo.grid(row=19, column=1, sticky="w", pady=3)
 
-        self._field(parent, 16, "透明度 / 底部间距")
+        self._field(parent, 20, "透明度 / 底部间距")
         tweak = ttk.Frame(parent)
-        tweak.grid(row=16, column=1, sticky="w", pady=3)
+        tweak.grid(row=20, column=1, sticky="w", pady=3)
         self._spin_in_row(tweak, 0, "overlay_opacity", 0.3, 1.0, 0.02, 6, column=0)
         ttk.Label(tweak, text="  距底 px").grid(row=0, column=1, sticky="w", padx=(8, 4))
         self._spin_in_row(tweak, 0, "overlay_gap", 0, 400, 8, 6, column=2)
+        self.overlay_tweak = tweak
 
-        self._hint(parent, 17, "VRChat 侧要开：Action Menu → Options → OSC → Enabled。"
-                              "气泡单条硬限 144 字符。")
-        self._hint(parent, 17, "自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，"
-                              "默认关闭。")
+        # 页尾留白：向导卡片浮在窗口底部，最后一步要指「底部悬浮条」这一组，
+        # 没有这段空白就滚不动 —— 内容已经到底，红框只能缩在卡片后面。
+        ttk.Frame(parent, height=200).grid(row=21, column=0, columnspan=2)
 
-    # ---------- 统计 ----------
     # ---------- 日志页 ----------
     def _log_file(self) -> Path:
         return logs_dir() / "lcsay.log"
@@ -1406,9 +1457,11 @@ class LCSAYApp:
         ttk.Label(head, text="统计", style="H1.TLabel").pack(side="left")
         ttk.Label(head, text="统计只记数字，不记任何文本内容。",
                   style="Dim.TLabel").pack(side="left", padx=(12, 0))
+        self.stats_head = head
 
         cards = ttk.Frame(parent)
         cards.pack(fill="x")
+        self.stats_cards = cards
         self._stat_cards = {}
         specs = [("sentences", "总句数"), ("chars_target", "总字数"),
                  ("recording", "累计说话"), ("active_days", "使用天数"),
@@ -1426,6 +1479,7 @@ class LCSAYApp:
 
         charts = ttk.Frame(parent)
         charts.pack(fill="both", expand=True, pady=(6, 0))
+        self.stats_charts = charts
 
         left = ttk.Frame(charts)
         left.pack(side="left", fill="both", expand=True)
@@ -1604,41 +1658,56 @@ class LCSAYApp:
         ttk.Separator(parent).grid(row=5, column=0, columnspan=2, sticky="we", pady=10)
         self._check(parent, 6, "auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
         self._field(parent, 7, "热键")
-        self._entry(parent, 7, "hotkey", 20)
-        self._field(parent, 8, "外观主题")
+        hot_row = ttk.Frame(parent)
+        hot_row.grid(row=7, column=1, sticky="w", pady=3)
+        self.hotkey_entry = ttk.Entry(hot_row, textvariable=self._var("hotkey"), width=20)
+        self.hotkey_entry.pack(side="left")
+        # 录制：点一下，下一次按键就是新热键 —— 比让人记住 "ctrl+alt+t" 怎么拼省事，
+        # 也不会把 shift 写成 shfit 之后一头雾水。
+        self.hotkey_record_btn = RoundButton(
+            hot_row, tr("录制"), self._toggle_hotkey_record, self.palette,
+            kind="secondary", width=82, height=30, radius=8,
+            font=(BASE_FONT, 10), bg=self.palette.bg)
+        self.hotkey_record_btn.pack(side="left", padx=(8, 0))
+        ttk.Button(hot_row, text="应用热键",
+                   command=self._reregister_hotkey).pack(side="left", padx=(8, 0))
+        self.hotkey_hint = ttk.Label(parent, text="", style="Dim.TLabel",
+                                     wraplength=960, justify="left")
+        self.hotkey_hint.grid(row=8, column=0, columnspan=2, sticky="w")
+
+        self._field(parent, 9, "外观主题")
         self.theme_var = tk.StringVar(value=tr(self.palette.label))
         self.theme_var.trace_add("write", lambda *_: self._on_theme_pick())
         ttk.Combobox(parent, textvariable=self.theme_var, state="readonly", width=18,
                      values=[tr(p.label) for p in (palette_for("dark"), palette_for("light"))]
-                     ).grid(row=8, column=1, sticky="w", pady=3)
+                     ).grid(row=9, column=1, sticky="w", pady=3)
 
-        self._field(parent, 9, "界面语言")
+        self._field(parent, 10, "界面语言")
         self.lang_var = tk.StringVar()
         self.lang_var.trace_add("write", lambda *_: self._on_lang_change())
         self.lang_combo = ttk.Combobox(
             parent, textvariable=self.lang_var, state="readonly", width=18,
             values=[f"{code} {name}" for code, name in UI_LANGUAGES])
-        self.lang_combo.grid(row=9, column=1, sticky="w", pady=3)
+        self.lang_combo.grid(row=10, column=1, sticky="w", pady=3)
 
-        self._field(parent, 10, "日志级别")
+        self._field(parent, 11, "日志级别")
         self.log_level_var = tk.StringVar()
         self.log_level_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.log_level_var, state="readonly", width=20,
-                     values=["DEBUG", "INFO", "WARNING", "ERROR"]).grid(row=10, column=1, sticky="w")
+                     values=["DEBUG", "INFO", "WARNING", "ERROR"]).grid(row=11, column=1, sticky="w")
         row = ttk.Frame(parent)
-        row.grid(row=11, column=0, columnspan=2, sticky="w", pady=8)
+        row.grid(row=12, column=0, columnspan=2, sticky="w", pady=8)
         ttk.Button(row, text="打开数据目录", command=lambda: self._open(data_dir())
                    ).pack(side="left")
         ttk.Button(row, text="打开日志", command=lambda: self._open(logs_dir())
                    ).pack(side="left", padx=6)
-        ttk.Button(row, text="应用热键", command=self._reregister_hotkey).pack(side="left")
         ttk.Button(row, text=tr("首次设置向导"),
                    command=self.start_wizard).pack(side="left", padx=6)
         ttk.Label(parent, text=f"LCSAY v{__version__} · MIT License · "
                               f"Qwen3-ASR + Index-Translate",
-                  style="Dim.TLabel").grid(row=12, column=0, columnspan=2, sticky="w", pady=(10, 0))
+                  style="Dim.TLabel").grid(row=13, column=0, columnspan=2, sticky="w", pady=(10, 0))
         ttk.Button(parent, text="检查更新", command=self._manual_update_check
-                   ).grid(row=13, column=1, sticky="w", pady=6)
+                   ).grid(row=14, column=1, sticky="w", pady=6)
         # 项目主页：GitHub 的猫头。深色主题用白的、浅色主题用深灰的 ——
         # 同一张白图在浅色按钮上会糊成一片白（实测）。
         self._github_image = self._asset_image(
@@ -1647,7 +1716,7 @@ class LCSAYApp:
                     lambda: webbrowser.open("https://github.com/lco117/LCSAY"),
                     self.palette, kind="ghost", width=146, height=36, radius=9,
                     font=(BASE_FONT, 10), bg=self.palette.bg,
-                    image=self._github_image).grid(row=13, column=0, sticky="w", pady=6)
+                    image=self._github_image).grid(row=14, column=0, sticky="w", pady=6)
 
     # ---------- 值 <-> 控件 ----------
     def _load_into_widgets(self) -> None:
@@ -2204,11 +2273,11 @@ class LCSAYApp:
         dst, _, src = (line or "").partition("  (")
         self._append_row({"dst": dst.strip(), "src": src.rstrip(")").strip()})
 
-    def _append_row(self, item: dict) -> None:
+    def _insert_row(self, item: dict, index: int) -> str:
+        """把一条记录画进表格；index 只用来打隔行底色。"""
         stt = item.get("stt_ms")
         tr_ms = item.get("translate_ms")      # 别叫 tr：那个名字是 i18n 的翻译函数
-        self._row_index = getattr(self, "_row_index", 0) + 1
-        tag = "even" if self._row_index % 2 == 0 else "odd"
+        tag = "even" if index % 2 == 0 else "odd"
         row_id = self.table.insert("", "end", values=(
             _clock(item.get("ts")),
             item.get("src") or "",
@@ -2217,11 +2286,120 @@ class LCSAYApp:
             f"{int(tr_ms)} ms" if tr_ms else "—",
             _chatbox_badge(item.get("chatbox")),
         ), tags=(tag,))
-        if not hasattr(self, "_rows"):
-            self._rows = {}
         self._rows[row_id] = item
-        self.table.see(row_id)
-        self.table_hint.configure(text=tr("共 {n} 条", n=self._row_index))
+        return row_id
+
+    def _search_query(self) -> str:
+        var = getattr(self, "search_var", None)
+        try:
+            return (var.get() if var is not None else "").strip().lower()
+        except tk.TclError:
+            return ""
+
+    def _append_row(self, item: dict) -> None:
+        """新的一行：先记进 _items，再看是不是被搜索框过滤掉了。"""
+        self._items = getattr(self, "_items", None) or []
+        self._items.append(item)
+        self._row_index = len(self._items)
+        query = self._search_query()
+        if not query or _row_matches(item, query):
+            self.table.see(self._insert_row(item, self._row_index))
+        self._update_table_hint()
+
+    def _filter_rows(self) -> None:
+        """按搜索框重建表格。只改显示，「共 N 条」始终报真实总数。"""
+        if not hasattr(self, "table"):
+            return
+        self._hide_detail()
+        for row in self.table.get_children():
+            self.table.delete(row)
+        self._rows = {}
+        query = self._search_query()
+        shown = 0
+        for index, item in enumerate(getattr(self, "_items", []), 1):
+            if query and not _row_matches(item, query):
+                continue
+            self._insert_row(item, index)
+            shown += 1
+        self._update_table_hint(shown)
+        hint = getattr(self, "search_hint", None)
+        if hint is not None:
+            try:
+                hint.configure(text=tr("匹配 {n} 条", n=shown) if query else "")
+            except tk.TclError:
+                pass
+
+    def _update_table_hint(self, shown: int | None = None) -> None:
+        label = getattr(self, "table_hint", None)
+        if label is None:
+            return
+        total = len(getattr(self, "_items", []) or [])
+        query = self._search_query()
+        try:
+            if query and shown is not None:
+                label.configure(text=tr("共 {n} 条 · 显示 {m} 条", n=total, m=shown))
+            else:
+                label.configure(text=tr("共 {n} 条", n=total))
+        except tk.TclError:
+            pass
+
+    def _visible_items(self) -> list[dict]:
+        """当前表格里真正显示着的记录（导出 / 复制都用它）。"""
+        rows = getattr(self, "_rows", {})
+        return [rows[row] for row in self.table.get_children() if row in rows]
+
+    def _on_copy_shortcut(self, _event=None):
+        self._copy_selected()
+        return "break"
+
+    def _copy_selected(self) -> None:
+        """复制选中的行：一行一句「原文<Tab>译文」，粘进聊天框就能用。"""
+        rows = getattr(self, "_rows", {})
+        items = [rows[row] for row in self.table.selection() if row in rows]
+        if not items:
+            focus = self.table.focus()
+            if focus and focus in rows:
+                items = [rows[focus]]
+        if not items:
+            self.status_label.configure(text=tr("先选中一行（Ctrl+C 复制选中行）"))
+            return
+        content = NL.join(
+            (item.get("src") or "") + TAB + (item.get("dst") or "") for item in items)
+        if set_clipboard(content):
+            self.status_label.configure(
+                text=tr("已复制 {n} 行（原文 / 译文）", n=len(items)))
+
+    def _export_csv(self) -> None:
+        self._export_rows("csv", ".csv", (("CSV", "*.csv"),), _rows_to_csv)
+
+    def _export_srt(self) -> None:
+        self._export_rows("srt", ".srt", (("SubRip", "*.srt"),), _rows_to_srt)
+
+    def _export_rows(self, kind: str, suffix: str, filetypes, render) -> None:
+        """导出当前显示的行。CSV 走 UTF-8 BOM（Excel 双击不乱码），SRT 走纯 UTF-8。"""
+        items = self._visible_items()
+        if not items:
+            self.status_label.configure(text=tr("表格是空的，没有可导出的内容"))
+            return
+        default = f"lcsay-{time.strftime('%Y%m%d-%H%M%S')}{suffix}"
+        try:
+            path = filedialog.asksaveasfilename(
+                parent=self.root, title=tr("导出 {kind}", kind=kind.upper()),
+                defaultextension=suffix, initialfile=default, filetypes=filetypes)
+        except tk.TclError:
+            return
+        if not path:
+            return
+        encoding = "utf-8-sig" if kind == "csv" else "utf-8"
+        try:
+            with open(path, "w", encoding=encoding, newline="") as fh:
+                fh.write(render(items))
+        except OSError as exc:
+            log.warning("导出 %s 失败：%s", kind, exc)
+            self.status_label.configure(text=tr("导出失败：{err}", err=str(exc)))
+            return
+        self.status_label.configure(
+            text=tr("已导出 {n} 行到 {name}", n=len(items), name=Path(path).name))
 
     # ---------- 行展开（表格行高固定、没有 wordwrap，所以展开到表格下方） ----------
     def _on_row_double_click(self, event) -> None:
@@ -2262,20 +2440,24 @@ class LCSAYApp:
     def _clear_text(self) -> None:
         self.pairs = []
         self._row_index = 0
+        self._items = []
         for row in self.table.get_children():
             self.table.delete(row)
         if hasattr(self, "_rows"):
             self._rows.clear()
         self._hide_detail()
         self.table_hint.configure(text="")
+        if hasattr(self, "search_hint"):
+            self.search_hint.configure(text="")
 
     def _copy_all(self) -> None:
         rows = [self.table.item(row, "values") for row in self.table.get_children()]
         if not rows:
             return
-        content = chr(10).join("\t".join(str(cell) for cell in row) for row in rows)
+        content = NL.join(TAB.join(str(cell) for cell in row) for row in rows)
         if set_clipboard(content):
-            self.status_label.configure(text=tr("已复制 {n} 行（TSV，可直接粘进表格）", n=len(rows)))
+            self.status_label.configure(
+                text=tr("已复制 {n} 行（TSV，可直接粘进表格）", n=len(rows)))
 
     # ---------- 加载 / 重新加载模型 ----------
     def _start_model_load(self, auto: bool = False) -> None:
@@ -2378,31 +2560,138 @@ class LCSAYApp:
         elif phase == "canceled":
             self.download_btn.configure(state="normal")
 
-    # ---------- 热键 ----------
-    def _register_hotkey(self) -> None:
+    # ---------- 热键：录制 ----------
+    def _toggle_hotkey_record(self) -> None:
+        """点「录制」之后，下一次按键就当成新热键。
+
+        录制期间只在 root 上挂一个 <KeyPress>：单按修饰键时只更新按钮上的预览
+        （Ctrl+Alt…），组合键一落地就收工并立刻试着注册 —— 注册不上会当场在下面
+        那行提示「被 X 占用」，不用切到状态栏去找原因。再点一次按钮等于取消。
+        """
+        if getattr(self, "_hotkey_capture", None) is not None:
+            self._stop_hotkey_record(cancel=True)
+            return
+        self._hotkey_capture = []
+        try:
+            funcid = self.root.bind("<KeyPress>", self._on_hotkey_key, add="+")
+            self._hotkey_capture.append(("<KeyPress>", funcid))
+        except tk.TclError:
+            self._hotkey_capture = None
+            return
+        try:
+            self.hotkey_entry.focus_set()
+        except tk.TclError:
+            pass
+        try:
+            self.hotkey_record_btn.configure_text(tr("按组合键…"))
+        except Exception:                       # noqa: BLE001
+            pass
+        self._set_hotkey_hint(tr("按下想用的组合键；单按 Esc 取消"))
+
+    def _on_hotkey_key(self, event):
+        if getattr(self, "_hotkey_capture", None) is None:
+            return None
+        mods = modifiers_from_state(int(getattr(event, "state", 0) or 0))
+        keysym = getattr(event, "keysym", "") or ""
+        if is_modifier_keysym(keysym):
+            try:
+                self.hotkey_record_btn.configure_text(mods or tr("按组合键…"))
+            except Exception:                   # noqa: BLE001
+                pass
+            return "break"
+        if keysym == "Escape" and not mods:
+            self._stop_hotkey_record(cancel=True)
+            return "break"
+        key = key_from_keysym(keysym, getattr(event, "keycode", None))
+        if key is None:
+            return "break"
+        if not mods and not bare_key_allowed(key):
+            self._set_hotkey_hint(tr("热键至少要带一个修饰键（Ctrl / Alt / Shift / Win）"))
+            return "break"
+        spec = f"{mods}+{key}" if mods else key
+        self._stop_hotkey_record(cancel=False)
+        var = self.vars.get("hotkey")
+        if var is not None:
+            var.set(spec)
+        self.settings.hotkey = spec
+        self._reregister_hotkey()
+        return "break"
+
+    def _stop_hotkey_record(self, cancel: bool = False) -> None:
+        for sequence, funcid in getattr(self, "_hotkey_capture", None) or []:
+            try:
+                self.root.unbind(sequence, funcid)
+            except Exception:                   # noqa: BLE001
+                pass
+        self._hotkey_capture = None
+        button = getattr(self, "hotkey_record_btn", None)
+        if button is not None:
+            try:
+                button.configure_text(tr("录制"))
+            except Exception:                   # noqa: BLE001
+                pass
+        if cancel:
+            self._set_hotkey_hint(tr("已取消录制"))
+
+    def _set_hotkey_hint(self, text: str, ok: bool | None = None) -> None:
+        """热键那行下面的小字：注册成功/失败都写在这里，颜色跟着成败走。"""
+        label = getattr(self, "hotkey_hint", None)
+        if label is None:
+            return
+        try:
+            label.configure(text=text)
+        except tk.TclError:
+            return
+        try:
+            if ok is None:
+                label.configure(foreground=self.palette.text_dim)
+            else:
+                label.configure(foreground=self.palette.accent if ok else self.palette.danger)
+        except tk.TclError:
+            pass
+
+    # ---------- 热键：注册 ----------
+    def _register_hotkey(self) -> bool:
         spec = (self.settings.hotkey or "").strip()
         if not spec:
-            return
+            return False
         try:
             listener = HotkeyListener(spec, lambda: self.events.put(("toggle", {})))
             listener.start()
             listener.wait_ready()
             self.hotkey = listener
         except HotkeyError as exc:
-            self.status_label.configure(text=str(exc))
+            # 失败原因里带着「被谁占着」：说「被 微信 占用」比甩一个 Win32 1409 有用
+            message = str(exc)
+            self._set_hotkey_hint(message, ok=False)
+            try:
+                self.status_label.configure(text=message)
+            except tk.TclError:
+                pass
             log.warning("%s", exc)
+            return False
+        except Exception as exc:                # noqa: BLE001
+            log.warning("热键注册异常：%s", exc)
+            return False
+        label = format_hotkey(spec)
+        self._set_hotkey_hint(tr("热键 {hk} 已生效", hk=label), ok=True)
+        try:
+            self.hotkey_label.configure(text=tr("   热键 {hk}", hk=label))
+        except Exception:                       # noqa: BLE001
+            pass
+        return True
 
     def _reregister_hotkey(self) -> None:
         self._save()
         if self.hotkey is not None:
             try:
                 self.hotkey.stop()
-            except Exception:
+            except Exception:                   # noqa: BLE001
                 pass
             self.hotkey = None
-        self._register_hotkey()
-        self.status_label.configure(
-            text=tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
+        if self._register_hotkey():
+            self.status_label.configure(
+                text=tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
 
     # ---------- 其它 ----------
     def _open_osc_guide(self) -> None:
@@ -2682,7 +2971,7 @@ class LCSAYApp:
             self._first_run_check()
 
     def start_wizard(self) -> None:
-        """五步向导：界面语言 → OSC → 麦克风 → 说话方式 → 目标语言。
+        """七步向导：界面语言 → OSC → 麦克风 → 说话方式 → 目标语言 → 统计 → 悬浮条。
 
         每一步都是「切到那一页 + 把那一行圈出来 + 说清为什么」，因为新手最容易
         卡的地方就是「设置项太多，不知道先动哪个」。向导是浮在窗口底部的卡片，
@@ -2730,6 +3019,27 @@ class LCSAYApp:
              "body": "左边是你说的话的语言，右边是要翻成的语言。"
                      "选完点「完成」，之后在这一页随时能改。",
              "tab": 4, "anchor": lambda: getattr(self, "target_combo", None)},
+            {"title": "⑥ 看看用了多少",
+             "body": "统计页只记数字、不记文本：说了多少句、多少字、平均识别与翻译耗时、"
+                     "最近 14 天的用量和目标语言分布。全部存在本地数据目录的 stats.json "
+                     "里，随时能删掉重来。",
+             "tab": 1,
+             # 整块：标题 + 八张卡片 + 两张图 + 底部那行汇总，一起框
+             "anchor": lambda: (getattr(self, "stats_head", None),
+                                getattr(self, "stats_cards", None),
+                                getattr(self, "stats_charts", None),
+                                getattr(self, "stats_misc", None))},
+            {"title": "⑦ 调一调底部悬浮条",
+             "body": "输出页最下面是底部悬浮条：关掉「显示底部悬浮条」就完全不占屏幕；"
+                     "尺寸分小 / 中 / 大三档，主题可以跟随主界面也可以单独指定，"
+                     "透明度和离底距离也在这一组里。改完立刻生效，不用重启。",
+             "tab": 5,
+             # 整块：小标题 + 显示开关 + 尺寸 / 主题 / 透明度，一起框
+             "anchor": lambda: (getattr(self, "overlay_heading", None),
+                                getattr(self, "overlay_switch", None),
+                                getattr(self, "overlay_size_combo", None),
+                                getattr(self, "overlay_theme_combo", None),
+                                getattr(self, "overlay_tweak", None))},
         ]
 
     def _on_wizard_done(self, skipped: bool = False) -> None:
@@ -2740,27 +3050,47 @@ class LCSAYApp:
             self.status_label.configure(text=tr("向导已跳过（「模型与关于」页可以重看）"))
         self.root.after(400, self._first_run_check)
 
-    def _wizard_reveal(self, widget) -> None:
-        """把向导要指的控件滚到看得见的位置（设置页是 Canvas + 滚动条）。"""
+    def _wizard_reveal(self, target, bottom_margin: int = 0,
+                       top_margin: int = 0) -> None:
+        """把向导要指的控件（一个，或者一整块）滚到看得见的位置。
+
+        设置页是 Canvas + 滚动条。`target` 给一组控件时按并集算 —— 这一步讲的是
+        「这一整块」，滚动也得按整块让位，否则只有其中一行进了视野。
+
+        卡片贴着窗口哪一头，就在那一头留出 margin（bottom_margin / top_margin）：
+        落在卡片后面同样算「没看见」。
+        """
         canvas = getattr(self, "_active_scroll", None)
-        if canvas is None or widget is None:
+        if canvas is None or target is None:
             return
+        widgets = target if isinstance(target, (list, tuple, set)) else [target]
         try:
-            if not widget.winfo_exists():
-                return
             canvas.update_idletasks()
             box = canvas.bbox("all")
             if not box:
                 return
+            tops, bottoms = [], []
+            for widget in widgets:
+                if widget is None or not widget.winfo_exists():
+                    continue
+                top = widget.winfo_rooty() - canvas.winfo_rooty()
+                tops.append(top)
+                bottoms.append(top + widget.winfo_height())
+            if not tops:
+                return
+            top_px, bottom_px = min(tops), max(bottoms)
             height = max(1, canvas.winfo_height())
-            view_top = widget.winfo_rooty() - canvas.winfo_rooty()
-            if view_top >= 8 and view_top + widget.winfo_height() <= height - 8:
+            room_top = int(top_margin or 0) + 8
+            room_bottom = max(room_top + 1, height - int(bottom_margin or 0) - 8)
+            if top_px >= room_top and bottom_px <= room_bottom:
                 return                    # 已经完整在视野里，别为了它把上面那行切掉
             total = max(1, box[3] - box[1])
-            offset = canvas.canvasy(0)
-            top = view_top + offset
-            want = max(0.0, min(top - height * 0.3, total - height))
-            canvas.yview_moveto(want / total)
+            block = bottom_px - top_px
+            room = max(1, room_bottom - room_top)
+            # 整块塞得下就再让 24 px 呼吸；塞不下就贴着可用区的上沿，尽量多露
+            margin = room_top + (24 if block <= room * 0.9 else 8)
+            want = top_px + canvas.canvasy(0) - margin
+            canvas.yview_moveto(max(0.0, min(want, total - height)) / total)
         except Exception as exc:                # noqa: BLE001
             log.info("向导滚动定位失败：%s", exc)
 
@@ -2874,6 +3204,92 @@ CLIP_MODE_LABELS = {"translation": "译文", "source": "原文（ASR）", "both"
 CLIP_MODE_VALUES = {v: k for k, v in CLIP_MODE_LABELS.items()}
 PASTE_WHEN_LABELS = {"session": "会话结束时粘一次", "each": "每发一条就粘"}
 PASTE_WHEN_VALUES = {v: k for k, v in PASTE_WHEN_LABELS.items()}
+
+
+#: 句间分隔的三个选项（顺序就是下拉框里的顺序）
+SEP_ORDER = ("nl", "space", "none")
+
+#: 导出的 CSV 表头（数据，不参与界面翻译）
+CSV_COLUMNS = ("时间", "原文", "译文", "STT (ms)", "翻译 (ms)", "chatbox")
+
+#: 换行与制表符写成常量：拼 CSV/SRT 时按块拼接，不靠字符串转义
+NL = chr(10)
+TAB = chr(9)
+
+
+def _row_matches(item: dict, query: str) -> bool:
+    """搜索命中：原文、译文、时间其中一处包含就算中。大小写不敏感。"""
+    if not query:
+        return True
+    haystack = " ".join(str(item.get(key) or "") for key in ("src", "dst")).lower()
+    if query in haystack:
+        return True
+    return query in _clock(item.get("ts")).lower()
+
+
+def _rows_to_csv(items) -> str:
+    """会话表 -> CSV 文本。csv.writer 默认就是 CRLF，Excel 双击打开列才对齐。"""
+    import csv
+    import io
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow(CSV_COLUMNS)
+    for item in items:
+        stt = item.get("stt_ms")
+        tr_ms = item.get("translate_ms")
+        payloads = item.get("chatbox") or []
+        writer.writerow([
+            _clock(item.get("ts")),
+            item.get("src") or "",
+            item.get("dst") or "",
+            int(stt) if stt else "",
+            int(tr_ms) if tr_ms else "",
+            len(payloads) or "",
+        ])
+    return buf.getvalue()
+
+
+def _srt_stamp(seconds: float) -> str:
+    """秒 -> SRT 的 HH:MM:SS,mmm。"""
+    total = max(0, int(round(float(seconds or 0) * 1000)))
+    hours, rest = divmod(total, 3_600_000)
+    minutes, rest = divmod(rest, 60_000)
+    secs, millis = divmod(rest, 1000)
+    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
+
+
+def _rows_to_srt(items, max_seconds: float = 8.0, min_seconds: float = 1.0) -> str:
+    """会话表 -> SRT 字幕。时间戳整体平移到 00:00:00，播放器才从头上开始放。
+
+    每条字幕的结束时间取「下一条的开始」，夹在 min/max 之间：一句译文的朗读
+    时长本来就跟下一句的间隔差不多，比固定 3 秒贴合得多。
+    """
+    rows = [item for item in items if (item.get("dst") or item.get("src"))]
+    if not rows:
+        return ""
+    starts = []
+    for item in rows:
+        try:
+            starts.append(float(item.get("ts") or 0.0))
+        except (TypeError, ValueError):
+            starts.append(0.0)
+    if all(not value for value in starts):      # 没有时间戳（旧数据）：按 4 秒一句排
+        starts = [index * 4.0 for index in range(len(rows))]
+    base = starts[0]
+    blocks = []
+    for index, item in enumerate(rows):
+        begin = starts[index] - base
+        span = (starts[index + 1] - starts[index]
+                if index + 1 < len(rows) else max_seconds)
+        span = min(max(span, min_seconds), max_seconds)
+        text = item.get("dst") or ""
+        source = item.get("src") or ""
+        if source and source != text:
+            text = (text + NL + source) if text else source
+        blocks.append(f"{index + 1}{NL}{_srt_stamp(begin)} --> "
+                      f"{_srt_stamp(begin + span)}{NL}{text}{NL}")
+    return NL.join(blocks)
 
 
 def main(argv: list[str] | None = None) -> int:

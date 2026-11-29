@@ -727,6 +727,22 @@ class ToggleSwitch(tk.Canvas):
         self.create_text(self.W + 10, self.H / 2 + 1, anchor="w", text=self._text,
                          fill=p.text if on else p.text_dim, font=self._font)
 
+    def set_text(self, text: str) -> None:
+        """换文案并重新量宽度。
+
+        切界面语言时文案长短会变（「显示底部悬浮条（鼠标穿透）」→
+        "Show bottom overlay (click-through)"），只换字不重量的话末尾会被画布裁掉。
+        """
+        if text == self._text:
+            return
+        self._text = text
+        try:
+            width = self._label_font.measure(text)
+        except Exception:                       # noqa: BLE001
+            width = len(text) * 9
+        self.configure(width=self.W + 10 + width + 4)
+        self._draw()
+
     def set_palette(self, palette: Palette, bg: str | None = None) -> None:
         self._palette = palette
         self._parent_bg = bg or palette.bg

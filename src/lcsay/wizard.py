@@ -1,8 +1,10 @@
-"""首次运行向导：五步把最容易走错的地方串一遍，全部画在主窗口里。
+"""首次运行向导：七步把最容易走错的地方串一遍，全部画在主窗口里。
 
 为什么要有：第一次打开时满屏都是设置项 —— 界面语言在哪、VRChat 那边要先开 OSC、
 麦克风选哪支、常开监听还是按热键、目标语言是哪个，任何一项没设对，表现都是
 「按了没反应」。光靠问号气泡解释不完，所以第一次进来就走一遍。
+最后两步（统计、底部悬浮条）是「用过之后才会想去调」的两处：把它们也放进来，
+用户第一次就知道用量存在本地、悬浮条在输出页最下面能整条关掉。
 
 形态是一张**浮在主窗口底部的卡片**（`OverlayHost`，不是独立窗口、不是模态）：
 每一步都真的把页签切过去、用红框把目标控件圈出来，用户看到的是「这一步就在讲这一行」。
@@ -41,6 +43,8 @@ class FirstRunWizard:
         self.index = 0
         self._images: list[tk.PhotoImage] = []
         self._ring: list[tk.Frame] = []
+        self._ring_box: tuple[int, int, int, int] | None = None
+        self._card_side = "bottom"          # 卡片贴着哪一头：bottom / top
         self._closed = False
 
     # ---------- 文案 ----------
@@ -58,8 +62,11 @@ class FirstRunWizard:
             return
         self.app.host.show(self._build, width=CARD_WIDTH, anchor="bottom",
                            dim=False, escape=lambda: self.close(skipped=True))
+        self._card_side = "bottom"
         self._goto_tab()
         self._place_ring()
+        if self._ring_covered():
+            self._flip_card()
         self.app.host.lift_card()
 
     def close(self, skipped: bool = False) -> None:
@@ -168,15 +175,105 @@ class FirstRunWizard:
                 self.app._switch_tab(int(tab))
             except Exception as exc:            # noqa: BLE001
                 log.info("向导切页失败：%s", exc)
-        widget = self._resolve(step.get("anchor"))
+        widgets = self._widgets(self._resolve(step.get("anchor")))
         reveal = getattr(self.app, "_wizard_reveal", None)
-        if widget is not None and callable(reveal):
-            reveal(widget)
+        if widgets and callable(reveal):
+            # 卡片压在哪一头，滚动就给它留出那一头（否则红框看不见）
+            reveal(widgets, bottom_margin=self._card_margin(),
+                   top_margin=self._card_reserve())
+            try:
+                self.app.root.update_idletasks()   # 让红框按滚动后的位置落点
+            except tk.TclError:
+                pass
+
+    def _card_height(self) -> int:
+        card = getattr(getattr(self.app, "host", None), "card", None)
+        if card is None:
+            return 0
+        try:
+            if not card.winfo_exists():
+                return 0
+            return int(card.winfo_height())
+        except (tk.TclError, ValueError):
+            return 0
+
+    def _card_margin(self) -> int:
+        """卡片压在窗口底部时占的高度：滚动定位要把它让出来。"""
+        if getattr(self, "_card_side", "bottom") != "bottom":
+            return 0
+        return self._card_height() + 30
+
+    def _card_reserve(self) -> int:
+        """卡片挪到顶部时占的高度（顶栏 + 外边距）。"""
+        if getattr(self, "_card_side", "bottom") != "top":
+            return 0
+        return self._card_height() + 24
+
+    # ---------- 卡片压住红框时换边 ----------
+    def _ring_covered(self) -> bool:
+        """红框和卡片有没有重叠（重叠 = 这一步讲的东西被挡住了）。"""
+        box = getattr(self, "_ring_box", None)
+        card = getattr(getattr(self.app, "host", None), "card", None)
+        if not box or card is None:
+            return False
+        try:
+            if not card.winfo_exists():
+                return False
+            root = self.app.root
+            card_box = (card.winfo_rootx() - root.winfo_rootx(),
+                        card.winfo_rooty() - root.winfo_rooty(),
+                        card.winfo_width(), card.winfo_height())
+        except tk.TclError:
+            return False
+        x, y, w, h = box
+        cx, cy, cw, ch = card_box
+        overlap_x = min(x + w, cx + cw) - max(x, cx)
+        overlap_y = min(y + h, cy + ch) - max(y, cy)
+        return overlap_x > 0 and overlap_y > 0
+
+    def _flip_card(self) -> None:
+        """把卡片挪到窗口顶部再画一遍。
+
+        统计页那一整块（标题 + 八张卡片 + 两张图 + 底部汇总）比「底部卡片让出来的
+        空间」还高，卡片放下面必然压住红框的下半截。挪到顶部只盖住顶栏下面那块
+        空白，红框就完整了。两头都压住（窗口极矮）时退回底部，不来回跳。
+        """
+        self._card_side = "top"
+        try:
+            self.app.host.place_card(CARD_WIDTH, "top")
+            self.app.root.update_idletasks()
+        except tk.TclError:
+            self._card_side = "bottom"
+            return
+        self._goto_tab()
+        self._place_ring()
+        if self._ring_covered():
+            self._card_side = "bottom"
+            try:
+                self.app.host.place_card(CARD_WIDTH, "bottom")
+                self.app.root.update_idletasks()
+            except tk.TclError:
+                return
+            self._goto_tab()
+            self._place_ring()
 
     # ---------- 红色高亮框 ----------
     @staticmethod
     def _resolve(anchor):
         return anchor() if callable(anchor) else anchor
+
+    @staticmethod
+    def _widgets(anchor) -> list:
+        """一步的 anchor 可以是一个控件，也可以是一组。
+
+        一组的时候红框画它们的并集：统计页那种「卡片 + 两张图 + 底部一行」的
+        区域只框住其中一块，用户会以为向导只讲那一块。
+        """
+        if anchor is None:
+            return []
+        if isinstance(anchor, (list, tuple, set)):
+            return [item for item in anchor if item is not None]
+        return [anchor]
 
     def _clear_ring(self) -> None:
         for frame in self._ring:
@@ -188,21 +285,35 @@ class FirstRunWizard:
 
     def _place_ring(self) -> None:
         self._clear_ring()
+        self._ring_box = None
         step = self.steps[self.index]
-        widget = self._resolve(step.get("anchor"))
-        if widget is None:
+        widgets = self._widgets(self._resolve(step.get("anchor")))
+        if not widgets:
             return
         try:
-            if not widget.winfo_exists() or not widget.winfo_ismapped():
-                return
             root = self.app.root
-            x = widget.winfo_rootx() - root.winfo_rootx() - RING_PAD
-            y = widget.winfo_rooty() - root.winfo_rooty() - RING_PAD
-            width = widget.winfo_width() + RING_PAD * 2
-            height = widget.winfo_height() + RING_PAD * 2
+            boxes = []
+            for widget in widgets:
+                if not widget.winfo_exists() or not widget.winfo_ismapped():
+                    continue
+                boxes.append((widget.winfo_rootx() - root.winfo_rootx(),
+                              widget.winfo_rooty() - root.winfo_rooty(),
+                              widget.winfo_width(), widget.winfo_height()))
         except tk.TclError:
             return
-        colour = self.app.palette.danger          # 红色：一眼能看到「就是这一行」
+        if not boxes:
+            return
+        # 并集：这一步讲的是「这一整块」，不是其中某一行
+        box_left = min(box[0] for box in boxes)
+        box_top = min(box[1] for box in boxes)
+        box_right = max(box[0] + box[2] for box in boxes)
+        box_bottom = max(box[1] + box[3] for box in boxes)
+        x = box_left - RING_PAD
+        y = box_top - RING_PAD
+        width = box_right - box_left + RING_PAD * 2
+        height = box_bottom - box_top + RING_PAD * 2
+        self._ring_box = (x, y, width, height)
+        colour = self.app.palette.danger          # 红色：一眼能看到「就是这一块」
         spots = [(x, y, width, RING_THICK),
                  (x, y + height - RING_THICK, width, RING_THICK),
                  (x, y, RING_THICK, height),

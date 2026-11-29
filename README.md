@@ -210,6 +210,11 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 |---|---|
 | `Shift+Alt+T` | Start / stop a segment (default, configurable) |
 
+To change it: "Model & about" → press **Capture** next to the hotkey and hit the
+combination you want (a lone Esc cancels). If another program already owns it, the
+line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another combination."
+- so you are not left guessing.
+
 ### Auto-update
 
 Six seconds after start-up the app quietly checks GitHub Releases (at most once every 24 h)
@@ -272,6 +277,11 @@ receiving the translation.
 
 - Rows append and scroll to the bottom automatically, alternating row colours
 - "Copy table" exports the four columns as TSV, ready to paste into Excel
+- The search box filters on source or translation (display only; the footer still
+  reports the true total)
+- Select rows and press **Ctrl+C** to copy source / translation, or use "Copy selection"
+- "Export CSV" for spreadsheets, "Export SRT" for editing software; both export exactly
+  the rows your filter is showing
 - Only successfully published sentences appear; anything rejected by the guards
   (echo / wrong language / collision) never lands here
 
@@ -332,7 +342,8 @@ it behind another window, and the edges stay round.
 
 ![Overlay · light · small](docs/assets/overlay-light.png)
 
-Three things are adjustable on the Output tab:
+The bottom group on the Output tab is the overlay itself: switch it off entirely
+(click-through, never in the way) or tune three things:
 
 | Item | Values | Notes |
 |---|---|---|

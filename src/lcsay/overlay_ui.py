@@ -115,6 +115,11 @@ class OverlayHost:
         width = int(width or card.winfo_reqwidth())
         if anchor == "bottom":
             card.place(relx=0.5, rely=1.0, y=-34, anchor="s", width=width)
+        elif anchor == "top":
+            # 挂在顶栏下面：要框的那块在页面底部时，卡片压在上面才不挡它
+            chrome = getattr(self.app, "chrome", None)
+            bar = int(getattr(chrome, "height", 0) or 0)
+            card.place(relx=0.5, rely=0.0, y=bar + 14, anchor="n", width=width)
         else:
             # 视觉居中：客户区里还要算上顶栏那一条，否则卡片会偏低半个顶栏
             chrome = getattr(self.app, "chrome", None)

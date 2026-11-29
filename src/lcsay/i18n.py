@@ -820,11 +820,20 @@ def _translate_widget(widget) -> int:
         if isinstance(old, str) and old:
             new = tr(old)
             if new != old:
-                widget._text = new
-                try:
-                    widget._draw()
-                except Exception:
-                    pass
+                setter = getattr(widget, "set_text", None)
+                if callable(setter):
+                    # 有 set_text 的控件（ToggleSwitch）会顺手重新量一次宽度，
+                    # 否则译文一变长就被画布裁掉
+                    try:
+                        setter(new)
+                    except Exception:
+                        pass
+                else:
+                    widget._text = new
+                    try:
+                        widget._draw()
+                    except Exception:
+                        pass
                 changed += 1
         return changed
 
@@ -1639,7 +1648,7 @@ for _msgid, _per_lang in EXTRA16.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
 
-#: 首次运行向导（浮在主窗口底部的五步卡片）。
+#: 首次运行向导（浮在主窗口底部的七步卡片）。
 EXTRA17: dict[str, dict[str, str]] = {
     "首次设置": {"en": "First-time setup", "ja": "初回設定", "de": "Erste Einrichtung",
                  "ko": "첫 설정", "es": "Configuración inicial", "ru": "Первая настройка"},
@@ -1992,5 +2001,196 @@ EXTRA24: dict[str, dict[str, str]] = {
 }
 
 for _msgid, _per_lang in EXTRA24.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 控制页搜索/导出、热键录制与占用提示、向导最后两步。
+EXTRA25: dict[str, dict[str, str]] = {
+    "搜索": {"en": "Search", "ja": "検索", "de": "Suchen", "ko": "검색",
+             "es": "Buscar", "ru": "Поиск"},
+    "导出 CSV": {"en": "Export CSV", "ja": "CSV 書き出し",
+                 "de": "CSV exportieren", "ko": "CSV 내보내기",
+                 "es": "Exportar CSV", "ru": "Экспорт CSV"},
+    "导出 SRT": {"en": "Export SRT", "ja": "SRT 書き出し",
+                 "de": "SRT exportieren", "ko": "SRT 내보내기",
+                 "es": "Exportar SRT", "ru": "Экспорт SRT"},
+    "复制选中": {"en": "Copy selection", "ja": "選択をコピー",
+                 "de": "Auswahl kopieren", "ko": "선택 복사",
+                 "es": "Copiar selección", "ru": "Копировать выделенное"},
+    "匹配 {n} 条": {"en": "{n} matches", "ja": "{n} 件一致",
+                    "de": "{n} Treffer", "ko": "{n}개 일치",
+                    "es": "{n} coincidencias", "ru": "Совпадений: {n}"},
+    "共 {n} 条 · 显示 {m} 条": {
+        "en": "{n} rows - showing {m}", "ja": "全 {n} 件・表示 {m} 件",
+        "de": "{n} Zeilen - {m} sichtbar", "ko": "총 {n}개 · {m}개 표시",
+        "es": "{n} filas: mostrando {m}", "ru": "Всего {n} — показано {m}"},
+    "导出 {kind}": {"en": "Export {kind}", "ja": "{kind} を書き出す",
+                    "de": "{kind} exportieren", "ko": "{kind} 내보내기",
+                    "es": "Exportar {kind}", "ru": "Экспорт {kind}"},
+    "表格是空的，没有可导出的内容": {
+        "en": "The table is empty - nothing to export",
+        "ja": "表が空です。書き出せる内容がありません",
+        "de": "Die Tabelle ist leer - nichts zu exportieren",
+        "ko": "표가 비어 있어 내보낼 내용이 없습니다",
+        "es": "La tabla está vacía: no hay nada que exportar",
+        "ru": "Таблица пуста — экспортировать нечего"},
+    "导出失败：{err}": {"en": "Export failed: {err}", "ja": "書き出しに失敗: {err}",
+                        "de": "Export fehlgeschlagen: {err}",
+                        "ko": "내보내기 실패: {err}",
+                        "es": "Error al exportar: {err}",
+                        "ru": "Не удалось экспортировать: {err}"},
+    "已导出 {n} 行到 {name}": {
+        "en": "Exported {n} rows to {name}", "ja": "{n} 行を {name} に書き出しました",
+        "de": "{n} Zeilen nach {name} exportiert", "ko": "{n}개를 {name}에 내보냈습니다",
+        "es": "{n} filas exportadas a {name}", "ru": "Экспортировано строк: {n} → {name}"},
+    "先选中一行（Ctrl+C 复制选中行）": {
+        "en": "Select a row first (Ctrl+C copies it)",
+        "ja": "先に行を選んでください（Ctrl+C でコピー）",
+        "de": "Erst eine Zeile auswählen (Ctrl+C kopiert sie)",
+        "ko": "먼저 행을 선택하세요 (Ctrl+C 복사)",
+        "es": "Selecciona una fila (Ctrl+C la copia)",
+        "ru": "Сначала выберите строку (Ctrl+C копирует)"},
+    "已复制 {n} 行（原文 / 译文）": {
+        "en": "Copied {n} rows (source / translation)",
+        "ja": "{n} 行をコピー（原文 / 訳文）",
+        "de": "{n} Zeilen kopiert (Original / Übersetzung)",
+        "ko": "{n}개 복사됨 (원문 / 번역)",
+        "es": "{n} filas copiadas (original / traducción)",
+        "ru": "Скопировано строк: {n} (оригинал / перевод)"},
+    "底部悬浮条": {"en": "Bottom overlay", "ja": "下部オーバーレイ",
+                   "de": "Untere Leiste", "ko": "하단 오버레이",
+                   "es": "Barra inferior", "ru": "Нижняя панель"},
+    "录制": {"en": "Capture", "ja": "キャプチャ", "de": "Aufnehmen",
+             "ko": "기록", "es": "Capturar", "ru": "Записать"},
+    "按组合键…": {"en": "Press keys…", "ja": "キーを押す…",
+                  "de": "Tasten drücken…", "ko": "키를 누르세요…",
+                  "es": "Pulsa las teclas…", "ru": "Нажмите клавиши…"},
+    "按下想用的组合键；单按 Esc 取消": {
+        "en": "Press the shortcut you want; Esc alone cancels",
+        "ja": "使いたい組み合わせを押してください（Esc 単独で中止）",
+        "de": "Gewünschte Tastenkombination drücken; Esc allein bricht ab",
+        "ko": "원하는 조합을 누르세요. Esc만 누르면 취소",
+        "es": "Pulsa la combinación que quieras; Esc sola cancela",
+        "ru": "Нажмите нужное сочетание; один Esc — отмена"},
+    "已取消录制": {"en": "Capture cancelled", "ja": "キャプチャを中止しました",
+                   "de": "Aufnahme abgebrochen", "ko": "기록을 취소했습니다",
+                   "es": "Captura cancelada", "ru": "Запись отменена"},
+    "热键至少要带一个修饰键（Ctrl / Alt / Shift / Win）": {
+        "en": "A hotkey needs a modifier (Ctrl / Alt / Shift / Win)",
+        "ja": "ホットキーには修飾キーが必要です（Ctrl / Alt / Shift / Win）",
+        "de": "Ein Hotkey braucht eine Modifikatortaste (Ctrl / Alt / Shift / Win)",
+        "ko": "핫키에는 보조키가 필요합니다 (Ctrl / Alt / Shift / Win)",
+        "es": "Un atajo necesita un modificador (Ctrl / Alt / Shift / Win)",
+        "ru": "Хоткей требует модификатора (Ctrl / Alt / Shift / Win)"},
+    "热键 {hk} 已生效": {"en": "Hotkey {hk} is active",
+                         "ja": "ホットキー {hk} は有効です",
+                         "de": "Hotkey {hk} ist aktiv",
+                         "ko": "핫키 {hk} 사용 중",
+                         "es": "Atajo {hk} activo",
+                         "ru": "Хоткей {hk} активен"},
+    "热键 {hk} 被 {owner} 占用，换一个组合再试。": {
+        "en": "Hotkey {hk} is taken by {owner} - pick another combination.",
+        "ja": "ホットキー {hk} は {owner} が使用中です。別の組み合わせにしてください。",
+        "de": "Hotkey {hk} ist von {owner} belegt - bitte eine andere Kombination wählen.",
+        "ko": "핫키 {hk}은(는) {owner}이(가) 사용 중입니다. 다른 조합을 선택하세요.",
+        "es": "El atajo {hk} lo usa {owner}; elige otra combinación.",
+        "ru": "Хоткей {hk} занят: {owner}. Выберите другое сочетание."},
+    "热键 {hk} 注册失败（Win32 错误 {code}）：可能被 {owner} 占用。": {
+        "en": "Could not register hotkey {hk} (Win32 error {code}): {owner} may hold it.",
+        "ja": "ホットキー {hk} を登録できません（Win32 エラー {code}）。{owner} が使用中の可能性があります。",
+        "de": "Hotkey {hk} konnte nicht registriert werden (Win32-Fehler {code}) - vermutlich von {owner} belegt.",
+        "ko": "핫키 {hk} 등록 실패 (Win32 오류 {code}): {owner}이(가) 사용 중일 수 있습니다.",
+        "es": "No se pudo registrar el atajo {hk} (error Win32 {code}): puede que lo use {owner}.",
+        "ru": "Не удалось зарегистрировать хоткей {hk} (ошибка Win32 {code}): возможно, занят {owner}."},
+    "Windows 系统": {"en": "Windows", "ja": "Windows", "de": "Windows",
+                     "ko": "Windows", "es": "Windows", "ru": "Windows"},
+    "微信": {"en": "WeChat", "ja": "WeChat", "de": "WeChat", "ko": "WeChat",
+             "es": "WeChat", "ru": "WeChat"},
+    "钉钉": {"en": "DingTalk", "ja": "DingTalk", "de": "DingTalk",
+             "ko": "DingTalk", "es": "DingTalk", "ru": "DingTalk"},
+    "NVIDIA 游戏内覆盖": {"en": "NVIDIA overlay", "ja": "NVIDIA オーバーレイ",
+                         "de": "NVIDIA-Overlay", "ko": "NVIDIA 오버레이",
+                         "es": "Superposición de NVIDIA",
+                         "ru": "Оверлей NVIDIA"},
+    "Windows 截图工具": {"en": "Windows Snipping Tool",
+                         "ja": "Windows 切り取りツール",
+                         "de": "Windows Ausschneiden",
+                         "ko": "Windows 캡처 도구",
+                         "es": "Herramienta de recortes de Windows",
+                         "ru": "Средство снимков Windows"},
+    "输入法": {"en": "IME", "ja": "IME", "de": "Eingabemethode",
+               "ko": "입력기", "es": "IME", "ru": "IME"},
+    "其它程序": {"en": "another program", "ja": "他のアプリ",
+                 "de": "ein anderes Programm", "ko": "다른 프로그램",
+                 "es": "otro programa", "ru": "другая программа"},
+
+    "⑥ 看看用了多少": {"en": "⑥ See your usage", "ja": "⑥ どれだけ使ったか",
+                       "de": "⑥ Nutzung ansehen", "ko": "⑥ 사용량 보기",
+                       "es": "⑥ Mira tu uso",
+                       "ru": "⑥ Посмотрите статистику"},
+    "统计页只记数字、不记文本：说了多少句、多少字、平均识别与翻译耗时、"
+    "最近 14 天的用量和目标语言分布。全部存在本地数据目录的 stats.json "
+    "里，随时能删掉重来。": {
+        "en": "The stats page stores numbers only, never text: how many sentences and "
+              "characters, average STT and translation time, the last 14 days and your "
+              "target languages. Everything lives in stats.json in your local data "
+              "folder and can be deleted any time.",
+        "ja": "統計ページは数字だけを記録し、テキストは保存しません。文数・文字数・"
+              "平均の認識／翻訳時間・直近14日間の使用量・目標言語の分布。すべて"
+              "ローカルのデータフォルダの stats.json に入っていて、いつでも削除できます。",
+        "de": "Die Statistik speichert nur Zahlen, keine Texte: Sätze, Zeichen, mittlere "
+              "Erkennungs- und Übersetzungszeit, die letzten 14 Tage und die Zielsprachen. "
+              "Alles liegt in stats.json im lokalen Datenordner und lässt sich jederzeit "
+              "löschen.",
+        "ko": "통계 페이지는 숫자만 기록하고 텍스트는 저장하지 않습니다. 문장 수, 글자 수, "
+              "평균 인식·번역 시간, 최근 14일 사용량, 대상 언어 분포. 모두 로컬 데이터 "
+              "폴더의 stats.json에 있으며 언제든 삭제할 수 있습니다.",
+        "es": "La página de estadísticas solo guarda números, nunca texto: frases y "
+              "caracteres, tiempo medio de reconocimiento y traducción, los últimos 14 "
+              "días y los idiomas de destino. Todo está en stats.json, en tu carpeta de "
+              "datos local, y puedes borrarlo cuando quieras.",
+        "ru": "Страница статистики хранит только числа, без текста: сколько фраз и "
+              "символов, среднее время распознавания и перевода, последние 14 дней и "
+              "языки перевода. Всё лежит в stats.json в локальной папке данных и "
+              "удаляется в любой момент."},
+    "⑦ 调一调底部悬浮条": {"en": "⑦ Tune the bottom overlay",
+                           "ja": "⑦ 下部オーバーレイを調整",
+                           "de": "⑦ Untere Leiste einstellen",
+                           "ko": "⑦ 하단 오버레이 조정",
+                           "es": "⑦ Ajusta la barra inferior",
+                           "ru": "⑦ Настройте нижнюю панель"},
+    "输出页最下面是底部悬浮条：关掉「显示底部悬浮条」就完全不占屏幕；"
+    "尺寸分小 / 中 / 大三档，主题可以跟随主界面也可以单独指定，"
+    "透明度和离底距离也在这一组里。改完立刻生效，不用重启。": {
+        "en": "At the bottom of the Output page sits the overlay: switch off Show bottom "
+              "overlay and it takes no screen space at all. Size comes in small / medium "
+              "/ large, the theme can follow the app or be set on its own, and opacity "
+              "plus bottom gap live in the same group. Changes apply instantly, no restart.",
+        "ja": "出力ページの一番下が下部オーバーレイです。「下部オーバーレイを表示」を切れば"
+              "画面をまったく占有しません。サイズは小／中／大の3段階、テーマはアプリに"
+              "追従させることも個別指定もでき、不透明度と下端の余白も同じ組にあります。"
+              "変更はすぐ反映され、再起動は不要です。",
+        "de": "Ganz unten auf der Ausgabeseite liegt die Overlay-Leiste: „Untere Leiste "
+              "anzeigen“ aus, und sie belegt keinen Platz. Die Größe gibt es in klein / "
+              "mittel / groß, das Design folgt der App oder wird eigens gesetzt, Deckkraft "
+              "und Abstand nach unten stehen in derselben Gruppe. Änderungen greifen sofort, "
+              "ohne Neustart.",
+        "ko": "출력 페이지 맨 아래가 하단 오버레이입니다. '하단 오버레이 표시'를 끄면 화면을 "
+              "전혀 차지하지 않습니다. 크기는 작게/보통/크게 세 단계, 테마는 앱을 따르거나 "
+              "따로 지정할 수 있고, 불투명도와 하단 여백도 같은 그룹에 있습니다. 변경은 "
+              "즉시 적용되며 재시작이 필요 없습니다.",
+        "es": "Al final de la página Salida está la barra inferior: si desactivas Mostrar "
+              "barra inferior no ocupa nada de pantalla. El tamaño va en pequeño / mediano "
+              "/ grande, el tema puede seguir a la app o fijarse aparte, y la opacidad y el "
+              "margen inferior están en el mismo grupo. Los cambios se aplican al instante, "
+              "sin reiniciar.",
+        "ru": "Внизу страницы «Вывод» находится нижняя панель: выключите «Показывать нижнюю "
+              "панель», и она не занимает экран. Размер — малый / средний / большой, тема "
+              "может следовать за приложением или задаваться отдельно, прозрачность и "
+              "отступ снизу в той же группе. Изменения применяются сразу, без перезапуска."},
+
+}
+
+for _msgid, _per_lang in EXTRA25.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
