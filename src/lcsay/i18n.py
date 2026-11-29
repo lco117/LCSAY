@@ -36,7 +36,7 @@ _reverse: dict[str, str] = {}
 CATALOG: dict[str, dict[str, str]] = {
     "en": {
         # 主界面
-        "说一句，VRChat 气泡与悬浮条里直接出译文": "Say a line — subtitles land in chatbox and overlay",
+        "说一句话，VRChat 气泡与悬浮条里直接出译文": "Say one sentence — it lands in chatbox and overlay as translation",
         "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Press the hotkey to speak; captions appear here and at the bottom of the screen",
         "本次会话": "This session",
         "原文（ASR）/ 译文，右侧两列是各自的耗时": "Source (ASR) / translation; the two right columns are per-row latency",
@@ -140,7 +140,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "俄语": "Russian",
     },
     "ja": {
-        "说一句，VRChat 气泡与悬浮条里直接出译文": "話すだけで、チャットボックスとオーバーレイに訳文が出ます",
+        "说一句话，VRChat 气泡与悬浮条里直接出译文": "話すだけで、チャットボックスとオーバーレイに訳文が出ます",
         "按热键开始说话；字幕会在这里和屏幕底部同时出现": "ホットキーで話し始めます。字幕はここ左上と画面下部に同時に出ます",
         "本次会话": "今回のセッション",
         "原文（ASR）/ 译文，右侧两列是各自的耗时": "原文（ASR）/ 訳文。右の2列はそれぞれの所要時間",
@@ -238,7 +238,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "俄语": "ロシア語",
     },
     "de": {
-        "说一句，VRChat 气泡与悬浮条里直接出译文": "Sprich einen Satz — Untertitel erscheinen in Chatbox und Overlay",
+        "说一句话，VRChat 气泡与悬浮条里直接出译文": "Sprich einen Satz — Untertitel erscheinen in Chatbox und Overlay",
         "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Hotkey drücken und sprechen; Untertitel erscheinen hier und unten am Bildschirm",
         "本次会话": "Diese Sitzung",
         "原文（ASR）/ 译文，右侧两列是各自的耗时": "Original (ASR) / Übersetzung; die zwei rechten Spalten sind die Latenzen",
@@ -336,7 +336,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "俄语": "Russisch"
     },
     "ko": {
-        "说一句，VRChat 气泡与悬浮条里直接出译文": "말하면 채팅박스와 오버레이에 번역이 바로 나옵니다",
+        "说一句话，VRChat 气泡与悬浮条里直接出译文": "말하면 채팅박스와 오버레이에 번역이 바로 나옵니다",
         "按热键开始说话；字幕会在这里和屏幕底部同时出现": "핫키를 눌러 말하세요. 자막은 여기와 화면 아래에 동시에 표시됩니다",
         "本次会话": "이번 세션",
         "原文（ASR）/ 译文，右侧两列是各自的耗时": "원문(ASR) / 번역. 오른쪽 두 열은 각 단계 소요 시간",
@@ -434,7 +434,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "俄语": "러시아어"
     },
     "es": {
-        "说一句，VRChat 气泡与悬浮条里直接出译文": "Di una frase — la traducción aparece en el chatbox y en el overlay",
+        "说一句话，VRChat 气泡与悬浮条里直接出译文": "Di una frase — la traducción aparece en el chatbox y en el overlay",
         "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Pulsa la tecla rápida para hablar; los subtítulos salen aquí y abajo",
         "本次会话": "Esta sesión",
         "原文（ASR）/ 译文，右侧两列是各自的耗时": "Original (ASR) / traducción; las dos columnas de la derecha son las latencias",
@@ -532,7 +532,7 @@ CATALOG: dict[str, dict[str, str]] = {
         "俄语": "Ruso"
     },
     "ru": {
-        "说一句，VRChat 气泡与悬浮条里直接出译文": "Скажи фразу — перевод сразу в чатбоксе и оверлее",
+        "说一句话，VRChat 气泡与悬浮条里直接出译文": "Скажи фразу — перевод сразу в чатбоксе и оверлее",
         "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Нажмите горячую клавишу и говорите; субтитры появятся здесь и внизу экрана",
         "本次会话": "Этот сеанс",
         "原文（ASR）/ 译文，右侧两列是各自的耗时": "Оригинал (ASR) / перевод; два правых столбца — задержки",

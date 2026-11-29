@@ -392,7 +392,7 @@ class LCSAYApp:
         left = ttk.Frame(hero, style="Card.TFrame")
         left.pack(side="left", fill="x", expand=True)
         ttk.Label(left, text="LCSAY", style="CardTitle.TLabel").pack(anchor="w")
-        ttk.Label(left, text="说一句，VRChat 气泡与悬浮条里直接出译文",
+        ttk.Label(left, text="说一句话，VRChat 气泡与悬浮条里直接出译文",
                   style="CardHint.TLabel").pack(anchor="w", pady=(2, 8))
 
         chips = ttk.Frame(left, style="Card.TFrame")
