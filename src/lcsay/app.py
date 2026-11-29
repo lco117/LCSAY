@@ -1300,6 +1300,11 @@ class LCSAYApp:
             self._apply_overlay_style()
         except Exception:
             pass
+        # 热词表热更新：已加载的会话下一轮解码就用新表（没加载则等下次加载带上）
+        try:
+            self.engine.apply_hotwords()
+        except Exception as exc:
+            log.info("推送热词表失败：%s", exc)
         if self.settings.asr_backend != previous_backend and self.engine.asr is not None:
             if self._model_loading:
                 # 正在加载时别插一脚，等它加载完再按新后端处理

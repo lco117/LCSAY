@@ -30,6 +30,7 @@ from .outputs import CHATBOX_INPUT
 from .incr import IncrementalTranslator
 from .outputs import ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
 from .stats import Stats
+from .settings import parse_hotwords
 from .silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
 from .stream_asr import RollingConfig, RollingStreamASR
 from .translator import build_translator
@@ -353,7 +354,9 @@ class Engine:
         self.phase = PHASE_LOADING
         self.emit("state", self.state())
         t0 = time.time()
-        asr = build_asr(str(path), backend=s.asr_backend)
+        # 热词表在**加载时**就带上：启动即生效，不用等用户去热词页点一下
+        hotwords = parse_hotwords(s.hotwords) if s.hotword_enabled else []
+        asr = build_asr(str(path), backend=s.asr_backend, hotwords=hotwords)
         warm = asr.warmup() if warmup else 0.0
         warm_translate = -1.0
         try:
@@ -368,12 +371,32 @@ class Engine:
                 "load_s": round(asr.load_seconds, 2),
                 "warmup_s": round(warm, 2),
                 "translator_warmup_s": round(warm_translate, 3),
+                "hotwords": len(asr.hotwords),
+                "hotword_support": bool(getattr(asr, "supports_vocabulary", False)),
             }
         self.phase = PHASE_READY
         self.stats.record_model_load(s.asr_backend, asr.load_seconds)
         log.info("识别引擎就绪：%s · %s · 加载 %.2fs", path.name, s.asr_backend, asr.load_seconds)
         self.emit("state", self.state())
         return {"ok": True, **self.asr_info, "total_s": round(time.time() - t0, 2)}
+
+    def apply_hotwords(self, terms: list[str] | None = None) -> dict:
+        """保存设置时把新词表推给已经加载的会话；没加载就等下次加载带上。
+
+        实时字幕每一轮重解码都会读一次词表，所以这里换表是热生效的 ——
+        用户改完热词，下一次开口就听的是新写法。
+        """
+        s = self.settings()
+        if terms is None:
+            terms = parse_hotwords(s.hotwords) if s.hotword_enabled else []
+        asr = self.asr
+        if asr is None:
+            return {"ok": True, "loaded": False, "count": len(terms)}
+        count = asr.set_hotwords(terms)
+        self.asr_info["hotwords"] = count
+        self.asr_info["hotword_support"] = bool(getattr(asr, "supports_vocabulary", False))
+        return {"ok": True, "loaded": True, "count": count,
+                "supported": bool(getattr(asr, "supports_vocabulary", False))}
 
     def unload(self) -> None:
         asr, self.asr = self.asr, None
