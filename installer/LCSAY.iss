@@ -80,7 +80,7 @@ procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
     SaveStringToFile(ExpandConstant('{app}\portable.txt'),
-      'LCSAY 便携数据目录标记：配置、日志、模型都放在本目录的 data 下。' + #13#10,
+      'LCSAY portable data marker: config, logs and the ASR model live in the data folder next to this file.' + #13#10,
       False);
 end;
 
