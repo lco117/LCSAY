@@ -42,6 +42,8 @@ POLL_MS = 80
 #: 悬浮条在一句话结束后多留多久（秒）：短句连读时避免反复 withdraw/deiconify
 _OVERLAY_HOLD_S = 0.3
 SAVE_DEBOUNCE_MS = 600
+#: 「?」气泡自己消失的时间：够读完一段说明，又不至于一直挡着
+TIP_LINGER_MS = 20000
 #: 日志页只渲染最后这么多行：lcsay.log 上限 2 MB × 4 个归档，全塞进 Text 会卡
 LOG_TAIL_LINES = 2000
 
@@ -86,6 +88,95 @@ def _row_detail(item: dict) -> str:
     out.append("")
     out.append("（双击同一行、点右上角 ✕ 或按 Esc 收起）")
     return chr(10).join(out)
+
+#: 「?」气泡的正文。key 就是界面上那一行的中文原文（tr() 之前），
+#: 所以查表在翻译之前发生，换界面语言不影响命中。
+HELP_TIPS: dict[str, str] = {
+    # ---- 识别页 ----
+    "驱动": "同一支麦克风在 MME / DirectSound / WASAPI / WDM-KS 下各出现一次。"
+            "WASAPI 延迟最低，MME 兼容最好，WDM-KS 最挑设备。选错驱动，"
+            "下面的麦克风列表里会找不到你要的那支。",
+    "麦克风": "「系统默认」跟随 Windows 默认输入设备（插拔耳机会自动切）；"
+              "固定选某一支则不会被系统默认值带走。",
+    "说话方式": "按住/按一下热键定界（ptt）：按一下开始录、再按一下结束，边界由你切。"
+               "常开连续监听（vad）：按一下开始常听，由 Silero VAD 自动判断每句何时说完。",
+    "识别后端": "cpu 不占显存，可与游戏同跑；vulkan 快约 7 倍（RTF 0.033 对 0.248），"
+               "但要和游戏抢同一块 GPU 与约 805 MiB 显存。热词表的代价也看后端："
+               "cpu 每多一条约 +45 ms，vulkan 几乎不涨。",
+    "实时字幕（边说边出字；连续监听时也显示）": "开着才边说话边出字。关掉只是不显示预览，"
+                                                "译文仍会在成句/整段识别后照常出。",
+    "字幕重识别间隔 ms（0=自动）": "多久把滚动窗口整段重解码一次。0 = 按后端自动"
+                                  "（cpu 900 ms / vulkan 400 ms）。调小更跟手，也更吃 CPU/GPU。",
+    "字幕窗口秒数": "一句话最长攒到这么多秒就强制定稿。解码耗时随长度线性涨"
+                   "（5 s ≈ 0.25 s、10 s ≈ 0.5 s、20 s ≈ 1 s）。调大 = 长句不被切断，"
+                   "但字幕变钝、句末要多等这一轮。",
+    "字幕定稿静音 ms": "滚动窗口连续静音到这么久就把当前窗口封成一句投给翻译。"
+                      "调小出译文快但换气会被切断，调大更稳但句末更慢。和下面「静音判定」是两回事。",
+    "静音判定 ms（连续监听）": "连续监听（vad）下判定「一整段话」结束的静音时长，"
+                              "决定一段的边界，不影响单句何时投给翻译。",
+    "单段上限秒": "一段话最长录这么多秒就强制收尾送识别，防止一直说把缓冲撑爆。",
+    # ---- 翻译页 ----
+    "翻译引擎": "Index-Translate 是 B 站公开免费端点（免密钥，只认它自家 UA）；"
+               "OpenAI 兼容端点用于本机网关 / DeepSeek / Ollama。切换会覆盖接口地址、"
+               "模型名与 UA，语言和输出设置不动。",
+    "接口地址 base_url": "OpenAI 兼容端点的根路径，一般以 /v1 结尾，例如 "
+                        "http://127.0.0.1:8787/v1。回环地址会强制直连，不走系统代理。",
+    "模型名": "发给端点的 model 字段。Index-Translate 固定是 Index-Nailong-9B；"
+             "换自己的网关时填它支持的模型名。",
+    "API Key": "只有你的端点要校验密钥时才填。落盘前用 Windows DPAPI 加密；"
+              "也可放环境变量 LCSAY_API_KEY（优先于这里）。",
+    "源语言 → 目标语言": "源语言是识别出来的语言，目标语言是要译成的语言。"
+                        "两者相同就不做「未翻译」判定，也不会有译文。",
+    "并发 / 并条句数": "并发 = 同时最多几个翻译请求（逐句同传固定 2 路）。"
+                      "并条句数 = 一条 chatbox 里最多并几句一起翻。调大延迟低，但更容易被端点限速。",
+    "前文句数": "喂给翻译模型的前文句数，帮它保持人称与术语一致。逐句同传只用到最后一句；"
+               "给太多会让模型接着上文说，或把请求体回显。",
+    "短句并条上限字数": "上一条译文短于这个字数就把下一句接着往上长，省一次 chatbox 刷新。0 = 不并条。",
+    "单条最短停留秒": "一条 chatbox 消息至少显示这么久才允许被下一条替换。太小会闪，太大会积压。",
+    "请求超时秒": "单次翻译请求的等待上限。超时**不重试**（免得把 12 s 翻成 24 s），这一句跳过。",
+    "译文后面带上原文（译文 (原文)）": "勾上后每行是「译文 (原文)」。原文也占字符数，长句更易触发翻页。",
+    "自定义系统提示词（留空用内置）": "留空就用内置提示词。写了会覆盖内置那句；"
+                                   "逐句同传（散文形式）只在这段话不含 json / 数组 / array 字样时才沿用，"
+                                   "否则退回极简提示词，免得模型想把译文包成 JSON。"
+                                   "翻译层默认不改术语写法。",
+    # ---- 输出页 ----
+    "发送到 VRChat chatbox（OSC）": "通过 OSC 把译文发到游戏里的 chatbox。"
+                                  "VRChat 侧要开 Action Menu → Options → OSC → Enabled。",
+    "OSC 地址 / 端口": "VRChat 默认在本机 9000/UDP 收。游戏与程序不在同一台机器时填对方 IP。",
+    "发送时播放提示音": "每成功发出一条 chatbox 消息播一声轻提示，确认真的发出去了。",
+    "同时写入系统剪贴板": "除 chatbox 外再往系统剪贴板写一份（内容由下一项决定）。",
+    "剪贴板内容": "写进剪贴板的是译文、原文，还是「译文 (原文)」两种。",
+    "自动粘贴到当前前台窗口（Ctrl+V）": "发完后向前台窗口发一次 Ctrl+V。"
+                                       "焦点在游戏里时可能被吞键，默认关闭。",
+    "粘贴时机": "整个会话结束时粘一次，还是每发一条就粘一次。",
+    "粘贴前延迟 ms": "发 Ctrl+V 前等多久。太短会粘在还没切过来的窗口上。",
+    "单条字符上限": "一条 chatbox 消息的字符上限。VRChat 硬限 144，默认留 4 个字符给分页标记。",
+    "翻页上限 / 每页秒": "超长译文拆几页发、每页停留多久。翻页上限到了还没发完就截断，"
+                       "免得一条话占满 chatbox 十几秒。",
+    "句间分隔": "多条译文在 chatbox 里怎么接：一句一行、空格隔开，或直接接在后面。",
+    "显示底部悬浮条（鼠标穿透）": "屏幕底部显示大字悬浮条，鼠标点击穿透到下面的窗口。"
+                                "右键它有菜单可以关掉。",
+    "悬浮条尺寸": "悬浮条字号档位：小 / 中 / 大。",
+    "悬浮条主题": "跟随主界面，或固定深色/浅色（主界面浅色时也能用深色悬浮条）。",
+    "透明度 / 底部间距": "透明度 0.3~1.0（1.0 完全不透明）；距底 px 是悬浮条离屏幕底边的像素。",
+    # ---- 模型与关于 ----
+    "ASR 模型": "识别用的 GGUF 模型：位置、体积、是否已加载。模型不随安装包分发，"
+               "首次运行按需下载，也可以放在安装目录的 data/models 下。",
+    "下载源": "hf-mirror（国内直连）、Hugging Face（走系统代理）、ModelScope 魔搭（内地 CDN）。"
+             "下不动就换一个源，已完成的分片不会重下。",
+    "启动时自动加载模型（不用等第一次按热键）": "启动就把模型读进内存（cpu 约 0.7 s、"
+                                              "vulkan 约 2.9 s 并占显存）。关掉则等第一次按热键才加载。",
+    "热键": "开始/结束说话的组合键。改完要点右边的「应用热键」才生效。",
+    "外观主题": "主界面与「跟随主界面」模式下的悬浮条配色。切换会重建一次界面。",
+    "界面语言": "切换界面语言，会重建一次窗口，不用重启进程。",
+    "日志级别": "DEBUG 会把每次翻译的响应、判定标签都写进日志，排错时开；平时 INFO 就够。",
+    # ---- 热词表页 ----
+    "启用热词表": "关掉等于整张表不生效（内容留着，下次打开还在）。"
+                 "热词只作用于**识别**阶段：它决定 ASR 听成哪个写法，不改变翻译层怎么译。",
+    "热词表": "一行一个，也认逗号 / 顿号 / 分号；先写的更优先。只放名词：朋友昵称、人名、"
+             "游戏名、平台名。不要放整句，单条超过 40 字会被丢掉。",
+}
+
 
 class _TrLabel:
     """给会动态改文案的 Label 套一层：之后任何 configure(text=…) 都过 tr()。
@@ -147,6 +238,10 @@ class LCSAYApp:
         self.vars: dict[str, tk.Variable] = {}
         self.widgets: dict[str, tk.Widget] = {}
         self.pairs: list[dict] = []
+        # 「?」说明气泡：同一时刻只有一个；点别处/切页/换主题都收掉
+        self._tip_win: tk.Toplevel | None = None
+        self._tip_anchor = None
+        self._tip_job = None
 
         self.palette = palette_for(self.settings.theme)
         self._toast_visible = False
@@ -193,6 +288,7 @@ class LCSAYApp:
 
     # ---------- 样式与布局 ----------
     def _switch_tab(self, index: int) -> None:
+        self._hide_tip()
         frames = getattr(self, "_tab_frames", [])
         if 0 <= index < len(frames):
             # 六个页签以前是全叠在一起（tkraise 切），每次改窗口尺寸都要把六页
@@ -290,6 +386,7 @@ class LCSAYApp:
         逐个控件改色要维护一张长长的清单（还得记住哪些是 tk、哪些是 ttk），
         重建虽然闪一下，但永远不会漏色 —— 界面建起来本来就只要几十毫秒。
         """
+        self._hide_tip()
         name = (name or "dark").strip().lower()
         if name not in ("dark", "light"):
             name = "dark"
@@ -594,7 +691,15 @@ class LCSAYApp:
         var = self._var(key, "bool")
         widget = ToggleSwitch(parent, text, var, self.palette,
                               command=lambda: self._on_check(key))
-        widget.grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
+        tip = HELP_TIPS.get(text)
+        if tip:                       # 有说明的行：开关 + 「?」一起放进 holder
+            holder = ttk.Frame(parent)
+            holder.grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
+            widget.configure(bg=self.palette.bg)
+            widget.pack(in_=holder, side="left")
+            self._help_dot(holder, tip).pack(side="left", padx=(6, 0))
+        else:
+            widget.grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
         self.widgets[key] = widget
         return widget
 
@@ -602,33 +707,122 @@ class LCSAYApp:
         ttk.Label(parent, text=text, style="Dim.TLabel").grid(
             row=row, column=0, columnspan=2, sticky="w", pady=(0, 6))
 
+    # ---------- 行首标签 + 「?」气泡 ----------
+    def _field(self, parent, row: int, text: str, sticky: str = "w", column: int = 0):
+        """设置项的行首标签；HELP_TIPS 里有这条就挂个「?」，点开是详细说明。"""
+        holder = ttk.Frame(parent)
+        holder.grid(row=row, column=column, sticky=sticky, pady=3, padx=(0, 10))
+        label = ttk.Label(holder, text=text)
+        label.pack(side="left", anchor="w")
+        tip = HELP_TIPS.get(text)
+        if tip:
+            self._help_dot(holder, tip).pack(side="left", padx=(6, 0), anchor="n")
+        return label
+
+    def _help_dot(self, parent, tip: str):
+        dot = tk.Label(parent, text="?", width=2, cursor="hand2", bd=0,
+                       bg=self.palette.bg, fg=self.palette.text_dim,
+                       font=(BASE_FONT, 9, "bold"), padx=1, pady=0)
+        dot.bind("<Button-1>", lambda _e, w=dot, t=tip: self._toggle_tip(w, t))
+        dot.bind("<Enter>", lambda _e, w=dot: w.configure(fg=self.palette.accent))
+        dot.bind("<Leave>", lambda _e, w=dot: w.configure(fg=self.palette.text_dim))
+        return dot
+
+    def _toggle_tip(self, anchor, tip: str) -> None:
+        """点同一个问号 = 收起；点另一个 = 换内容。"""
+        if self._tip_anchor is anchor and self._tip_win is not None:
+            self._hide_tip()
+            return
+        self._show_tip(anchor, tip)
+
+    def _show_tip(self, anchor, tip: str) -> None:
+        self._hide_tip()
+        try:
+            if not anchor.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        win = tk.Toplevel(self.root)
+        win.withdraw()
+        win.overrideredirect(True)
+        try:
+            win.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        frame = tk.Frame(win, bg=self.palette.surface_alt, highlightthickness=1,
+                         highlightbackground=self.palette.border)
+        frame.pack(fill="both", expand=True)
+        tk.Label(frame, text=tr(tip), wraplength=430, justify="left",
+                 bg=self.palette.surface_alt, fg=self.palette.text,
+                 font=(BASE_FONT, 10), padx=12, pady=10).pack(fill="both", expand=True)
+        win.update_idletasks()
+        width, height = win.winfo_width(), win.winfo_height()
+        x = anchor.winfo_rootx()
+        y = anchor.winfo_rooty() + anchor.winfo_height() + 6
+        screen_w = self.root.winfo_screenwidth()
+        screen_h = self.root.winfo_screenheight()
+        x = max(8, min(x, screen_w - width - 8))
+        if y + height > screen_h - 8:          # 下方放不下就翻到上面
+            y = max(8, anchor.winfo_rooty() - height - 6)
+        win.geometry(f"+{x}+{y}")
+        win.deiconify()
+        win.lift()
+        self._tip_win, self._tip_anchor = win, anchor
+        # 抓指针：点窗口外任何地方这一下都送到气泡本身，于是「点别处即关」
+        win.bind("<Button-1>", lambda _e: self._hide_tip())
+        win.bind("<Escape>", lambda _e: self._hide_tip())
+        try:
+            win.grab_set()
+        except tk.TclError:
+            pass
+        self._tip_job = self.root.after(TIP_LINGER_MS, self._hide_tip)
+
+    def _hide_tip(self) -> None:
+        job = getattr(self, "_tip_job", None)
+        self._tip_job = None
+        if job is not None:
+            try:
+                self.root.after_cancel(job)
+            except Exception:
+                pass
+        win = getattr(self, "_tip_win", None)
+        self._tip_win, self._tip_anchor = None, None
+        if win is None:
+            return
+        for step in (win.grab_release, win.destroy):
+            try:
+                step()
+            except Exception:
+                pass
+
+
     # ---------- 识别页 ----------
     def _build_asr(self, parent: ttk.Frame) -> None:
         parent.columnconfigure(1, weight=1)
         # 驱动（host API）单独一栏：同一支麦克风在 MME / DirectSound / WASAPI /
         # WDM-KS 下会各出现一次，全塞一个下拉里会变成几十项还重名。
-        ttk.Label(parent, text="驱动").grid(row=0, column=0, sticky="w", pady=3)
+        self._field(parent, 0, "驱动")
         self.host_var = tk.StringVar()
         self.host_combo = ttk.Combobox(parent, textvariable=self.host_var,
                                        state="readonly", width=40)
         self.host_combo.grid(row=0, column=1, sticky="we", pady=3)
         self.host_var.trace_add("write", lambda *_: self._on_host_change())
 
-        ttk.Label(parent, text="麦克风").grid(row=1, column=0, sticky="w", pady=3)
+        self._field(parent, 1, "麦克风")
         self.device_combo = ttk.Combobox(parent, state="readonly", width=40)
         self.device_combo.grid(row=1, column=1, sticky="we", pady=3)
         self.device_combo.bind("<<ComboboxSelected>>", lambda _e: self._schedule_save())
         ttk.Button(parent, text="刷新", command=self._refresh_devices).grid(
             row=1, column=2, padx=(6, 0))
 
-        ttk.Label(parent, text="说话方式").grid(row=2, column=0, sticky="w", pady=3)
+        self._field(parent, 2, "说话方式")
         self.mode_var = tk.StringVar()
         self.mode_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.mode_var, state="readonly", width=40,
                      values=[tr("按住/按一下热键定界（ptt）"), tr("常开连续监听，VAD 自动切句（vad）")]
                      ).grid(row=2, column=1, sticky="we", pady=3)
 
-        ttk.Label(parent, text="识别后端").grid(row=3, column=0, sticky="w", pady=3)
+        self._field(parent, 3, "识别后端")
         self.backend_var = tk.StringVar()
         self.backend_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.backend_var, state="readonly", width=40,
@@ -636,15 +830,15 @@ class LCSAYApp:
                      ).grid(row=3, column=1, sticky="we", pady=3)
 
         self._check(parent, 4, "live_caption", "实时字幕（边说边出字；连续监听时也显示）")
-        ttk.Label(parent, text="字幕重识别间隔 ms（0=自动）").grid(row=5, column=0, sticky="w", pady=3)
+        self._field(parent, 5, "字幕重识别间隔 ms（0=自动）")
         self._spin(parent, 5, "caption_step_ms", 0, 3000, 100)
-        ttk.Label(parent, text="字幕窗口秒数").grid(row=6, column=0, sticky="w", pady=3)
+        self._field(parent, 6, "字幕窗口秒数")
         self._spin(parent, 6, "caption_window_s", 2, 30, 1)
-        ttk.Label(parent, text="字幕定稿静音 ms").grid(row=7, column=0, sticky="w", pady=3)
+        self._field(parent, 7, "字幕定稿静音 ms")
         self._spin(parent, 7, "caption_min_silence_ms", 200, 2000, 50)
-        ttk.Label(parent, text="静音判定 ms（连续监听）").grid(row=8, column=0, sticky="w", pady=3)
+        self._field(parent, 8, "静音判定 ms（连续监听）")
         self._spin(parent, 8, "vad_min_silence_ms", 200, 2000, 50)
-        ttk.Label(parent, text="单段上限秒").grid(row=9, column=0, sticky="w", pady=3)
+        self._field(parent, 9, "单段上限秒")
         self._spin(parent, 9, "max_speech_s", 3, 60, 1)
         self._hint(parent, 10, "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
         self._hint(parent, 11, "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快但换气会被切断，调大更稳但句末更慢。")
@@ -653,7 +847,7 @@ class LCSAYApp:
     # ---------- 翻译页 ----------
     def _build_translate(self, parent: ttk.Frame) -> None:
         parent.columnconfigure(1, weight=1)
-        ttk.Label(parent, text="翻译引擎").grid(row=0, column=0, sticky="w", pady=3)
+        self._field(parent, 0, "翻译引擎")
         self.engine_var = tk.StringVar()
         self.engine_var.trace_add("write", lambda *_: self._schedule_save())
         self.engine_combo = ttk.Combobox(
@@ -667,7 +861,7 @@ class LCSAYApp:
         self._labelled_entry(parent, 2, "模型名", "model", 46)
         self._labelled_entry(parent, 3, "API Key", "api_key", 46, show="*")
 
-        ttk.Label(parent, text="源语言 → 目标语言").grid(row=4, column=0, sticky="w", pady=3)
+        self._field(parent, 4, "源语言 → 目标语言")
         lang_row = ttk.Frame(parent)
         lang_row.grid(row=4, column=1, sticky="we", pady=3)
         self.source_var = tk.StringVar()
@@ -682,7 +876,7 @@ class LCSAYApp:
                      values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
                      ).pack(side="left")
 
-        ttk.Label(parent, text="并发 / 并条句数").grid(row=5, column=0, sticky="w", pady=3)
+        self._field(parent, 5, "并发 / 并条句数")
         pair_row = ttk.Frame(parent)
         pair_row.grid(row=5, column=1, sticky="w", pady=3)
         self._spin_in(pair_row, "concurrency", 1, 4, 1)
@@ -690,14 +884,14 @@ class LCSAYApp:
         ttk.Label(pair_row, text="  前文句数").pack(side="left", padx=(10, 4))
         self._spin_in(pair_row, "context_sentences", 0, 3, 1)
 
-        ttk.Label(parent, text="短句并条上限字数").grid(row=6, column=0, sticky="w", pady=3)
+        self._field(parent, 6, "短句并条上限字数")
         self._spin(parent, 6, "merge_below_chars", 0, 200, 10)
-        ttk.Label(parent, text="单条最短停留秒").grid(row=7, column=0, sticky="w", pady=3)
+        self._field(parent, 7, "单条最短停留秒")
         self._spin(parent, 7, "min_interval_s", 0.5, 30, 0.5)
-        ttk.Label(parent, text="请求超时秒").grid(row=8, column=0, sticky="w", pady=3)
+        self._field(parent, 8, "请求超时秒")
         self._spin(parent, 8, "timeout_s", 2, 60, 1)
         self._check(parent, 9, "show_source", "译文后面带上原文（译文 (原文)）")
-        ttk.Label(parent, text="自定义系统提示词（留空用内置）").grid(row=10, column=0, sticky="nw", pady=3)
+        self._field(parent, 10, "自定义系统提示词（留空用内置）", sticky="nw")
         self.prompt_text = tk.Text(parent, height=3, wrap="word", relief="flat", bd=0,
                                    highlightthickness=1,
                                    highlightbackground=self.palette.border,
@@ -710,7 +904,7 @@ class LCSAYApp:
 
     def _labelled_entry(self, parent, row: int, text: str, key: str, width: int = 30,
                         show: str | None = None) -> None:
-        ttk.Label(parent, text=text).grid(row=row, column=0, sticky="w", pady=3)
+        self._field(parent, row, text)
         self._entry(parent, row, key, width, show)
 
     def _spin_in(self, parent, key: str, low, high, inc=1.0, width: int = 6):
@@ -726,7 +920,7 @@ class LCSAYApp:
     def _build_output(self, parent: ttk.Frame) -> None:
         parent.columnconfigure(1, weight=1)
         self._check(parent, 0, "osc_enabled", "发送到 VRChat chatbox（OSC）")
-        ttk.Label(parent, text="OSC 地址 / 端口").grid(row=1, column=0, sticky="w", pady=3)
+        self._field(parent, 1, "OSC 地址 / 端口")
         osc_row = ttk.Frame(parent)
         osc_row.grid(row=1, column=1, sticky="w", pady=3)
         ttk.Entry(osc_row, textvariable=self._var("osc_host"), width=16).pack(side="left")
@@ -737,7 +931,7 @@ class LCSAYApp:
 
         ttk.Separator(parent).grid(row=3, column=0, columnspan=2, sticky="we", pady=8)
         self._check(parent, 4, "clipboard_enabled", "同时写入系统剪贴板")
-        ttk.Label(parent, text="剪贴板内容").grid(row=5, column=0, sticky="w", pady=3)
+        self._field(parent, 5, "剪贴板内容")
         self.clip_mode_var = tk.StringVar()
         self.clip_mode_var.trace_add("write", lambda *_: self._on_clip_change())
         ttk.Combobox(parent, textvariable=self.clip_mode_var, state="readonly", width=22,
@@ -745,24 +939,24 @@ class LCSAYApp:
                      ).grid(row=5, column=1, sticky="w", pady=3)
 
         self._check(parent, 6, "clipboard_auto_paste", "自动粘贴到当前前台窗口（Ctrl+V）")
-        ttk.Label(parent, text="粘贴时机").grid(row=7, column=0, sticky="w", pady=3)
+        self._field(parent, 7, "粘贴时机")
         self.paste_when_var = tk.StringVar()
         self.paste_when_var.trace_add("write", lambda *_: self._on_clip_change())
         ttk.Combobox(parent, textvariable=self.paste_when_var, state="readonly", width=22,
                      values=[tr(PASTE_WHEN_LABELS[k]) for k in ("session", "each")]
                      ).grid(row=7, column=1, sticky="w", pady=3)
-        ttk.Label(parent, text="粘贴前延迟 ms").grid(row=8, column=0, sticky="w", pady=3)
+        self._field(parent, 8, "粘贴前延迟 ms")
         self._spin_in_row(parent, 8, "clipboard_paste_delay_ms", 0, 5000, 50, 7)
 
         ttk.Separator(parent).grid(row=9, column=0, columnspan=2, sticky="we", pady=8)
-        ttk.Label(parent, text="单条字符上限").grid(row=10, column=0, sticky="w", pady=3)
+        self._field(parent, 10, "单条字符上限")
         self._spin(parent, 10, "chunk_limit", 20, 144, 4)
-        ttk.Label(parent, text="翻页上限 / 每页秒").grid(row=11, column=0, sticky="w", pady=3)
+        self._field(parent, 11, "翻页上限 / 每页秒")
         page_row = ttk.Frame(parent)
         page_row.grid(row=11, column=1, sticky="w", pady=3)
         self._spin_in(page_row, "page_max", 1, 40, 1)
         self._spin_in(page_row, "page_dwell_s", 1, 30, 0.5)
-        ttk.Label(parent, text="句间分隔").grid(row=12, column=0, sticky="w", pady=3)
+        self._field(parent, 12, "句间分隔")
         self.sep_var = tk.StringVar()
         self.sep_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.sep_var, state="readonly", width=20,
@@ -770,21 +964,21 @@ class LCSAYApp:
                      ).grid(row=12, column=1, sticky="w", pady=3)
 
         self._check(parent, 13, "overlay_enabled", "显示底部悬浮条（鼠标穿透）")
-        ttk.Label(parent, text="悬浮条尺寸").grid(row=14, column=0, sticky="w", pady=3)
+        self._field(parent, 14, "悬浮条尺寸")
         self.overlay_size_var = tk.StringVar()
         self.overlay_size_var.trace_add("write", lambda *_: self._on_overlay_change())
         ttk.Combobox(parent, textvariable=self.overlay_size_var, state="readonly", width=20,
                      values=[tr(OVERLAY_SIZE_LABELS[k]) for k in ("small", "medium", "large")]
                      ).grid(row=14, column=1, sticky="w", pady=3)
 
-        ttk.Label(parent, text="悬浮条主题").grid(row=15, column=0, sticky="w", pady=3)
+        self._field(parent, 15, "悬浮条主题")
         self.overlay_theme_var = tk.StringVar()
         self.overlay_theme_var.trace_add("write", lambda *_: self._on_overlay_change())
         ttk.Combobox(parent, textvariable=self.overlay_theme_var, state="readonly", width=20,
                      values=[tr(OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")]
                      ).grid(row=15, column=1, sticky="w", pady=3)
 
-        ttk.Label(parent, text="透明度 / 底部间距").grid(row=16, column=0, sticky="w", pady=3)
+        self._field(parent, 16, "透明度 / 底部间距")
         tweak = ttk.Frame(parent)
         tweak.grid(row=16, column=1, sticky="w", pady=3)
         self._spin_in_row(tweak, 0, "overlay_opacity", 0.3, 1.0, 0.02, 6, column=0)
@@ -1065,10 +1259,10 @@ class LCSAYApp:
     # ---------- 模型与关于 ----------
     def _build_about(self, parent: ttk.Frame) -> None:
         parent.columnconfigure(1, weight=1)
-        ttk.Label(parent, text="ASR 模型").grid(row=0, column=0, sticky="w", pady=3)
+        self._field(parent, 0, "ASR 模型")
         self.model_label = ttk.Label(parent, text="…")
         self.model_label.grid(row=0, column=1, sticky="w", pady=3)
-        ttk.Label(parent, text="下载源").grid(row=1, column=0, sticky="w", pady=3)
+        self._field(parent, 1, "下载源")
         self.mirror_var = tk.StringVar()
         self.mirror_combo = ttk.Combobox(parent, textvariable=self.mirror_var,
                                          state="readonly", width=30)
@@ -1090,23 +1284,23 @@ class LCSAYApp:
 
         ttk.Separator(parent).grid(row=5, column=0, columnspan=2, sticky="we", pady=10)
         self._check(parent, 6, "auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
-        ttk.Label(parent, text="热键").grid(row=7, column=0, sticky="w", pady=3)
+        self._field(parent, 7, "热键")
         self._entry(parent, 7, "hotkey", 20)
-        ttk.Label(parent, text="外观主题").grid(row=8, column=0, sticky="w", pady=3)
+        self._field(parent, 8, "外观主题")
         self.theme_var = tk.StringVar(value=tr(self.palette.label))
         self.theme_var.trace_add("write", lambda *_: self._on_theme_pick())
         ttk.Combobox(parent, textvariable=self.theme_var, state="readonly", width=18,
                      values=[tr(p.label) for p in (palette_for("dark"), palette_for("light"))]
                      ).grid(row=8, column=1, sticky="w", pady=3)
 
-        ttk.Label(parent, text="界面语言").grid(row=9, column=0, sticky="w", pady=3)
+        self._field(parent, 9, "界面语言")
         self.lang_var = tk.StringVar()
         self.lang_var.trace_add("write", lambda *_: self._on_lang_change())
         ttk.Combobox(parent, textvariable=self.lang_var, state="readonly", width=18,
                      values=[f"{code} {name}" for code, name in UI_LANGUAGES]
                      ).grid(row=9, column=1, sticky="w", pady=3)
 
-        ttk.Label(parent, text="日志级别").grid(row=10, column=0, sticky="w", pady=3)
+        self._field(parent, 10, "日志级别")
         self.log_level_var = tk.StringVar()
         self.log_level_var.trace_add("write", lambda *_: self._schedule_save())
         ttk.Combobox(parent, textvariable=self.log_level_var, state="readonly", width=20,
