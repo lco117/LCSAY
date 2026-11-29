@@ -89,6 +89,15 @@ class OverlayHost:
             log.warning("浮层内容构建失败：%s", exc, exc_info=True)
         self.place_card(width, anchor)
         if dim and layer is not None:
+            # 顶栏（图标 + 标题 + 三个按钮）留在浮层上面：窗口身份看得见，
+            # 用户一眼就知道这个对话框是**这个窗口**里的，不是又冒出来一个窗口。
+            bar = getattr(getattr(self.app, "chrome", None), "bar", None)
+            if bar is not None:
+                try:
+                    bar.lift()
+                except tk.TclError:
+                    pass
+            self.lift_card()
             # 点卡片外面 = 取消（没有 grab，也照样点不到底下的控件）
             layer.bind("<Button-1>", lambda _e: self._fire(self._on_escape))
         self._bind("<Escape>", lambda _e: self._fire(self._on_escape))
@@ -107,7 +116,10 @@ class OverlayHost:
         if anchor == "bottom":
             card.place(relx=0.5, rely=1.0, y=-34, anchor="s", width=width)
         else:
-            card.place(relx=0.5, rely=0.5, anchor="center", width=width)
+            # 视觉居中：客户区里还要算上顶栏那一条，否则卡片会偏低半个顶栏
+            chrome = getattr(self.app, "chrome", None)
+            bar = int(getattr(chrome, "height", 0) or 0)
+            card.place(relx=0.5, rely=0.5, y=bar // 2, anchor="center", width=width)
         card.lift()
 
     def lift_card(self) -> None:

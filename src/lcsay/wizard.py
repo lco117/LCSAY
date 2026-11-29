@@ -8,8 +8,9 @@
 每一步都真的把页签切过去、用红框把目标控件圈出来，用户看到的是「这一步就在讲这一行」。
 模态窗口会把要指的控件挡住，而且多一个 Toplevel 就多一份切窗口后抓取跑偏的风险。
 
-语言策略：第一步（选界面语言）**固定英文** —— 那时用户还没选过语言；从第二步起
-跟着刚选的语言走。这个切换由 `tr_in()` 完成，不动全局语言状态。
+语言策略：卡片文字永远跟**当前界面语言**走（界面语言默认就是英文）。用户在第一步
+换成别的语言时，`_apply_theme` 会重建界面，App 再调一次 `render()`，整张卡片连同
+后面的步骤立刻跟着变 —— 不需要为第一步单独锁语种。
 """
 
 from __future__ import annotations
@@ -17,7 +18,7 @@ from __future__ import annotations
 import logging
 import tkinter as tk
 
-from .i18n import tr, tr_in
+from .i18n import tr
 from .osc_guide import BODY_PARTS, STEPS, _load
 from .paths import asset_path
 from .theme import BASE_FONT, RoundButton
@@ -38,16 +39,13 @@ class FirstRunWizard:
         self.app = app
         self.steps = steps or []
         self.index = 0
-        #: 第一步固定英文；离开第一步之后跟着界面语言走
-        self.english_first = True
         self._images: list[tk.PhotoImage] = []
         self._ring: list[tk.Frame] = []
         self._closed = False
 
     # ---------- 文案 ----------
     def _t(self, text: str, **kw) -> str:
-        if self.english_first and self.index == 0:
-            return tr_in(text, "en", **kw)
+        """永远用当前界面语言。换语言时 App 会重建界面并让本卡片重画。"""
         return tr(text, **kw)
 
     # ---------- 对外 ----------
@@ -159,8 +157,6 @@ class FirstRunWizard:
             self.close(skipped=False)
             return
         self.index = target
-        if target > 0:
-            self.english_first = False      # 走过的第一步：之后跟界面语言走
         self.render()
 
     def _goto_tab(self) -> None:

@@ -2496,6 +2496,8 @@ class LCSAYApp:
         """窗口右上角 ✕ / 系统关闭：问一次要退出还是只收进托盘。"""
         if self._closing:
             return
+        if getattr(self, "host", None) is not None and self.host.is_open():
+            return          # 已经有一个浮层了（比如正在问别的），别叠第二个
         choice = self._choice_dialog(
             "要退出 LCSAY 吗？",
             "「后台运行」会把窗口收进系统托盘，识别与翻译照常工作；"
@@ -2557,7 +2559,7 @@ class LCSAYApp:
                      font=(BASE_FONT, 13, "bold"), anchor="w").pack(
                 fill="x", padx=24, pady=(20, 8))
             tk.Label(card, text=tr(message), bg=palette.surface, fg=palette.text,
-                     font=(BASE_FONT, 10), justify="left", wraplength=520,
+                     font=(BASE_FONT, 10), justify="left", wraplength=540,
                      anchor="w").pack(fill="x", padx=24)
             if body:
                 tk.Label(card, text=tr(body), bg=palette.surface, fg=palette.text_dim,
@@ -2597,11 +2599,19 @@ class LCSAYApp:
                             kind=kind, width=width, height=34, font=font,
                             bg=palette.surface).pack(side="right", padx=(8, 0))
 
-        self.host.show(build, width=560, anchor="center", dim=True,
+        wizard = self.wizard
+        self.host.show(build, width=600, anchor="center", dim=True,
                        escape=lambda: finish(None),
                        enter=(lambda: finish(options[0][1])) if options else None,
                        on_close=on_closed)
         self.root.wait_variable(done)
+        # 对话框和向导共用同一层浮层：对话框把向导顶掉了，关掉之后要画回来，
+        # 否则向导会莫名其妙消失（用户改语言的那一刻就看不到了）。
+        if wizard is not None and wizard is self.wizard and not self.host.is_open():
+            try:
+                wizard.render()
+            except Exception as exc:            # noqa: BLE001
+                log.info("向导重画失败：%s", exc)
         return result["value"]
 
     @staticmethod
