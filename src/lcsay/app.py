@@ -638,32 +638,27 @@ class LCSAYApp:
         canvas.yview_scroll(delta, "units")
 
     def _build_home(self, parent: ttk.Frame) -> None:
+        # 整页只有这一行抬头：左边标题，右边「搜索 + 三个同款按钮」贴到最右。
+        # 搜索和导出是一类动作（都是「在已有内容里找 / 拿走」），没必要各占一行。
         head = ttk.Frame(parent)
         head.pack(fill="x", pady=(0, 8))
         ttk.Label(head, text="本次会话", style="H1.TLabel").pack(side="left")
-        ttk.Label(head, text="原文（ASR）/ 译文；双击任意一行展开完整内容（不改列宽）",
-                  style="Dim.TLabel").pack(side="left", padx=(12, 0))
-        RoundButton(head, "打开历史", lambda: self._open(history_path()), self.palette,
-                    kind="ghost", width=108, height=30, font=(BASE_FONT, 10),
-                    bg=self.palette.bg).pack(side="right")
 
-        # 搜索 + 导出：表格一长，「刚才那句在哪」就是最高频的诉求。
-        # 过滤只影响显示；导出跟着当前过滤走 —— 看到什么就导出什么。
-        tools = ttk.Frame(parent)
-        tools.pack(fill="x", pady=(0, 8))
-        ttk.Label(tools, text="搜索", style="Dim.TLabel").pack(side="left")
+        # 从右往左挂：先挂的贴最右，所以视觉顺序是 打开历史 → 导出 CSV → 导出 SRT
+        for text, command in (("导出 SRT", self._export_srt),
+                              ("导出 CSV", self._export_csv),
+                              ("打开历史", lambda: self._open(history_path()))):
+            RoundButton(head, text, command, self.palette, kind="secondary",
+                        width=104, height=30, font=(BASE_FONT, 10),
+                        bg=self.palette.bg).pack(side="right", padx=(8, 0))
+
+        self.search_hint = ttk.Label(head, text="", style="Dim.TLabel")
+        self.search_hint.pack(side="right", padx=(16, 4))
         self.search_var = tk.StringVar()
         self.search_var.trace_add("write", lambda *_: self._filter_rows())
-        self.search_entry = ttk.Entry(tools, textvariable=self.search_var, width=26)
-        self.search_entry.pack(side="left", padx=(6, 10))
-        self.search_hint = ttk.Label(tools, text="", style="Dim.TLabel")
-        self.search_hint.pack(side="left")
-        RoundButton(tools, "导出 CSV", self._export_csv, self.palette, kind="secondary",
-                    width=96, height=30, font=(BASE_FONT, 10),
-                    bg=self.palette.bg).pack(side="right")
-        RoundButton(tools, "导出 SRT", self._export_srt, self.palette, kind="secondary",
-                    width=96, height=30, font=(BASE_FONT, 10),
-                    bg=self.palette.bg).pack(side="right", padx=(0, 8))
+        self.search_entry = ttk.Entry(head, textvariable=self.search_var, width=24)
+        self.search_entry.pack(side="right")
+        ttk.Label(head, text="搜索", style="Dim.TLabel").pack(side="right", padx=(0, 6))
 
         row = ttk.Frame(parent)
         row.pack(side="bottom", fill="x", pady=(10, 0))
