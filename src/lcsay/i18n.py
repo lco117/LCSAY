@@ -1962,3 +1962,35 @@ EXTRA23: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA23.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 热词表的「保存」按钮（有改动才亮）。
+EXTRA24: dict[str, dict[str, str]] = {
+    "保存": {"en": "Save", "ja": "保存", "de": "Speichern", "ko": "저장",
+             "es": "Guardar", "ru": "Сохранить"},
+    "已保存": {"en": "Saved", "ja": "保存済み", "de": "Gespeichert",
+               "ko": "저장됨", "es": "Guardado", "ru": "Сохранено"},
+    "有改动，点「保存」生效": {
+        "en": "Unsaved changes - press Save", "ja": "変更あり・「保存」で反映",
+        "de": "Ungespeichert - auf Speichern drücken",
+        "ko": "변경됨 - 「저장」을 누르세요",
+        "es": "Cambios sin guardar: pulsa Guardar",
+        "ru": "Есть изменения — нажмите «Сохранить»",
+    },
+    "热词表已生效：{n} 条": {
+        "en": "Hotwords applied: {n} entries", "ja": "ホットワード反映：{n} 件",
+        "de": "Hotwords aktiv: {n} Einträge", "ko": "핫워드 적용됨: {n}개",
+        "es": "Palabras clave aplicadas: {n}", "ru": "Хотворды применены: {n}",
+    },
+    "已保存；模型未加载，热词表会在下次加载时带上": {
+        "en": "Saved; the model is not loaded, the list is applied on next load",
+        "ja": "保存しました。モデル未読み込みのため、次回読み込み時に反映されます",
+        "de": "Gespeichert; Modell nicht geladen - die Liste greift beim nächsten Laden",
+        "ko": "저장했습니다. 모델이 로드되지 않아 다음 로드 때 적용됩니다",
+        "es": "Guardado; el modelo no está cargado, se aplicará al cargarlo",
+        "ru": "Сохранено; модель не загружена — список применится при загрузке",
+    },
+}
+
+for _msgid, _per_lang in EXTRA24.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)

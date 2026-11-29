@@ -240,6 +240,9 @@ class LCSAYApp:
         _w, _h = min(1120, max(800, _ww - 80)), min(880, max(600, _wh - 80))
         self.root.geometry(f"{_w}x{_h}+{_wx + (_ww - _w) // 2}+{_wy + (_wh - _h) // 2}")
         self.root.protocol("WM_DELETE_WINDOW", self._on_close_click)
+        # tkinter 默认把回调里的异常打到 stderr —— 打包成窗口程序后 stderr 是空的，
+        # 出错就等于凭空消失。挂进日志至少能查。
+        self.root.report_callback_exception = self._on_callback_error
         try:                      # 高分屏下别糊
             self.root.tk.call("tk", "scaling", 1.25)
         except tk.TclError:
@@ -254,7 +257,7 @@ class LCSAYApp:
 
         self.host = OverlayHost(self)
         try:      # 切到别的窗口时收掉展开的下拉列表（否则切回来会闪一下）
-            self.chrome.host.on_deactivate = self._schedule_close_dropdowns
+            self.chrome.host.on_deactivate = self._mark_deactivated
         except Exception:                       # noqa: BLE001
             pass
         self.root.bind("<MouseWheel>", self._on_wheel, add="+")
@@ -290,6 +293,11 @@ class LCSAYApp:
         except Exception as exc:                # noqa: BLE001
             log.info("图标 %s 加载失败：%s", name, exc)
             return None
+
+    def _on_callback_error(self, exc_type, exc_value, exc_tb) -> None:
+        """Tk 回调里没接住的异常：写日志（窗口程序没有 stderr 可看）。"""
+        log.error("界面回调异常：%s", exc_value,
+                  exc_info=(exc_type, exc_value, exc_tb))
 
     def _load_window_icon(self) -> tk.PhotoImage | None:
         """任务栏 / Alt+Tab 的窗口图标，和顶栏那张是同一张图。
@@ -411,7 +419,7 @@ class LCSAYApp:
         """
         self._hide_tip()
         # 浮层（对话框/向导/教程）都画在主窗口里，重建会把它们连根拔掉：
-        # 先把对话框叫醒（wait_variable 不能被永远挂着），向导稍后重画。
+        # 浮层都画在主窗口里，重建会连根拔掉；先收掉，重建后向导会重新画回来。
         try:
             self.host.close()
         except Exception:                       # noqa: BLE001
@@ -953,9 +961,19 @@ class LCSAYApp:
         RoundButton(row, "清空", self._clear_hotwords, self.palette, kind="ghost",
                     width=76, height=32, font=(BASE_FONT, 10),
                     bg=self.palette.bg).pack(side="left", padx=8)
-        RoundButton(row, "立即生效", self._apply_hotwords_now, self.palette,
-                    kind="ghost", width=104, height=32,
-                    font=(BASE_FONT, 10), bg=self.palette.bg).pack(side="left")
+        # 「保存」：默认灰着（没有改动），一改就亮成主色 —— 用户能一眼看出
+        # 「我改的东西生效了没有」，比一个永远亮着的「立即生效」清楚。
+        self.hotword_save_btn = RoundButton(
+            row, tr("保存"), self._apply_hotwords_now, self.palette,
+            kind="primary", width=104, height=32,
+            font=(BASE_FONT, 10, "bold"), bg=self.palette.bg)
+        self.hotword_save_btn.pack(side="left")
+        self.hotword_dirty_hint = tk.Label(
+            row, text="", anchor="w", bg=self.palette.bg,
+            fg=self.palette.text_dim, font=(BASE_FONT, 10))
+        self.hotword_dirty_hint.pack(side="left", padx=(10, 0))
+        self._hotword_dirty = False
+        self._set_hotword_dirty(False)
 
         self._hint(parent, 6, "一行一个，也认逗号 / 顿号 / 分号；先写的更优先"
                              "（词表按顺序进解码上下文）。")
@@ -967,8 +985,26 @@ class LCSAYApp:
                              "热词是偏置不是替换，放句子只会白付预填充时间。")
         self._refresh_hotword_status()
 
+    def _set_hotword_dirty(self, dirty: bool) -> None:
+        """热词表有没有没保存的改动：按钮亮/灰 + 旁边一句话。"""
+        self._hotword_dirty = bool(dirty)
+        button = getattr(self, "hotword_save_btn", None)
+        if button is not None:
+            try:
+                button.set_enabled(self._hotword_dirty)
+            except Exception:                   # noqa: BLE001
+                pass
+        hint = getattr(self, "hotword_dirty_hint", None)
+        if hint is not None:
+            try:
+                hint.configure(text=tr("有改动，点「保存」生效") if self._hotword_dirty
+                               else tr("已保存"))
+            except Exception:                   # noqa: BLE001
+                pass
+
     def _on_hotword_edit(self) -> None:
         self._refresh_hotword_status()
+        self._set_hotword_dirty(True)
         self._schedule_save()
 
     def _hotword_terms(self) -> list[str]:
@@ -999,10 +1035,12 @@ class LCSAYApp:
             log.info("推送热词表失败：%s", exc)
         self._refresh_hotword_status(info)
         count = info.get("count", len(self._hotword_terms()))
+        self._set_hotword_dirty(False)
         if info.get("loaded"):
-            self.status_label.configure(text=f"热词表已生效：{count} 条")
+            self.status_label.configure(text=tr("热词表已生效：{n} 条", n=count))
         else:
-            self.status_label.configure(text="模型未加载，热词表会在下次加载时带上")
+            self.status_label.configure(
+                text=tr("已保存；模型未加载，热词表会在下次加载时带上"))
 
     def _refresh_hotword_status(self, info: dict | None = None) -> None:
         if not hasattr(self, "hotword_count"):
@@ -1121,17 +1159,20 @@ class LCSAYApp:
             return
         palette = self.palette
         labels = [f"{code} · {(cn or en)}" for code, en, cn in pending]
-        done = tk.StringVar(value="")
         picked = {"index": -1}
         selected = {"combo": None}
+        settled = {"done": False}
 
         def finish(ok: bool) -> None:
+            if settled["done"]:
+                return
+            settled["done"] = True
             combo = selected["combo"]
             if ok and combo is not None and combo.current() >= 0:
                 picked["index"] = combo.current()
-            if not done.get():
-                done.set("ok" if ok else "cancel")
             self.host.close(notify=False)
+            if 0 <= picked["index"] < len(pending):
+                self._commit_custom_language(pending[picked["index"]])
 
         def build(card: tk.Frame) -> None:
             tk.Label(card, text=tr("添加语言"), bg=palette.surface, fg=palette.text,
@@ -1157,14 +1198,14 @@ class LCSAYApp:
                         kind="ghost", width=96, height=34, font=(BASE_FONT, 10),
                         bg=palette.surface).pack(side="right", padx=(0, 8))
 
+        # 异步：选完在 finish 里继续，不阻塞事件循环（阻塞会释放 GIL，
+        # 窗口过程一回调就 Fatal Python error，见 _choice_dialog 的说明）
         self.host.show(build, width=520, anchor="center", dim=True,
-                       escape=lambda: finish(False), enter=lambda: finish(True),
-                       on_close=lambda: done.get() or done.set("cancel"))
-        self.root.wait_variable(done)
-        index = picked["index"]
-        if index < 0 or index >= len(pending):
-            return
-        code, english, chinese = pending[index]
+                       escape=lambda: finish(False), enter=lambda: finish(True))
+
+    def _commit_custom_language(self, entry: tuple[str, str, str]) -> None:
+        """把选中的 ISO 语种写进 custom_langs，并重建界面让下拉立刻能选到。"""
+        code, english, chinese = entry
         lines = [ln.strip() for ln in (self.settings.custom_langs or "").splitlines()
                  if ln.strip()]
         lines = [ln for ln in lines
@@ -1640,6 +1681,7 @@ class LCSAYApp:
         self.hotword_text.delete("1.0", "end")
         self.hotword_text.insert("1.0", s.hotwords or "")
         self._refresh_hotword_status()
+        self._set_hotword_dirty(False)
         self.mirror_var.set("")
         self._refresh_devices()
         self._refresh_model_status()
@@ -2134,6 +2176,13 @@ class LCSAYApp:
                 self.overlay.hide()
                 self._overlay_idle_since = None
 
+        if getattr(self, "_pending_close_dropdowns", False):
+            self._pending_close_dropdowns = False
+            try:
+                self._close_dropdowns()
+            except Exception:                   # noqa: BLE001
+                pass
+
         if self.update_busy:
             self._on_update_progress()
 
@@ -2418,12 +2467,14 @@ class LCSAYApp:
         elif action == "quit":
             self.quit()
 
-    def _schedule_close_dropdowns(self) -> None:
-        """窗口过程里被调用，别在里面直接动 Tk 控件 —— 排到空闲时再收。"""
-        try:
-            self.root.after_idle(self._close_dropdowns)
-        except Exception:                       # noqa: BLE001
-            pass
+    def _mark_deactivated(self) -> None:
+        """窗口过程里被调用：**只置一个标志位**，一个 tkinter 调用都不能有。
+
+        从窗口过程里调 tkinter（哪怕只是 after_idle）会让 CPython 抛
+        `Fatal Python error: PyEval_RestoreThread`，进程直接消失 —— 这就是
+        「添加语言时切窗口闪退」的真身。真正的活儿交给 _tick（普通 Tk 上下文）。
+        """
+        self._pending_close_dropdowns = True
 
     def _close_dropdowns(self) -> None:
         """窗口失去激活时，把展开的下拉列表收起来。
@@ -2498,61 +2549,71 @@ class LCSAYApp:
             return
         if getattr(self, "host", None) is not None and self.host.is_open():
             return          # 已经有一个浮层了（比如正在问别的），别叠第二个
-        choice = self._choice_dialog(
+        def done(choice) -> None:
+            if choice == "quit":
+                self.quit()
+            elif choice == "background":
+                self._minimize_to_tray()
+
+        self._choice_dialog(
             "要退出 LCSAY 吗？",
             "「后台运行」会把窗口收进系统托盘，识别与翻译照常工作；"
             "「最小化」同样不会退出程序。",
             [("退出程序", "quit", "primary"),
              ("后台运行", "background", "secondary"),
              ("取消", "cancel", "ghost")],
+            on_done=done,
         )
-        if choice == "quit":
-            self.quit()
-        elif choice == "background":
-            self._minimize_to_tray()
 
     def _ask_styled(self, title: str, message: str, ok_text: str,
-                    cancel_text: str | None = None) -> bool:
-        """两按钮确认框（确定 / 取消）。"""
-        options = [(ok_text, "ok", "primary")]
+                    cancel_text: str | None = None, on_done=None) -> None:
+        """两按钮确认框（确定 / 取消），选完调 on_done(True/False)。"""
+        options = [(ok_text, True, "primary")]
         if cancel_text:
-            options.append((cancel_text, "cancel", "ghost"))
-        return self._choice_dialog(title, message, options) == "ok"
+            options.append((cancel_text, False, "ghost"))
+        self._choice_dialog(title, message, options, on_done=on_done)
 
     def _choice_dialog(self, title: str, message: str,
                        options: list[tuple[str, str, str]],
                        fields: list[tuple[str, str]] | None = None,
-                       body: str = "") -> str | None:
-        """自绘多选对话框，返回被选中的 value（取消 / 关掉返回 None）。
+                       body: str = "", on_done=None) -> None:
+        """自绘多选对话框；选完（或取消）调用 `on_done(value)`。
 
-        整个对话框**画在主窗口里**（`OverlayHost`）：一层铺满窗口的 Frame + 一张卡片。
-        以前是独立 Toplevel + `grab_set()`，问题一大堆 —— 切到别的窗口再回来，输入
-        抓取会留在那个看不见的窗口上，主界面看着正常却点不动；下拉框弹出时切窗口
-        还会让整块重绘闪一下。画在窗口里这些都不存在，也不用 grab。
+        **为什么是异步回调，不是阻塞返回**：阻塞只能靠 `root.wait_variable()`，它会
+        释放 GIL 进入 Tcl 的嵌套事件循环；这时只要窗口过程（我们的 ctypes 回调）
+        进来一次，CPython 就会抛
+        `Fatal Python error: PyEval_RestoreThread ... the GIL is released`
+        —— 进程当场消失，没有 traceback。实测复现：对话框开着的时候切一下窗口，
+        系统发 WM_ACTIVATE 到窗口过程，必崩（用户报的「添加语言时切窗口闪退」）。
+        改成回调之后全程跑在普通事件循环里，没有嵌套等待，这个坑就不存在了。
 
+        整个对话框画在主窗口里（`OverlayHost`），不用 Toplevel、不用 grab。
         options 是 (按钮文案, 返回值, kind)，按**从左到右**的顺序给。
-        fields 非空时先画若干输入框，填的值放在 self._dialog_inputs 里（按顺序）。
-        body 非空时在说明文字下面再插一段自定义内容（加语言那页的下拉框走这条路）。
+        fields 非空时先画若干输入框，填的值放在 self._dialog_inputs 里。
         """
         self._dialog_inputs = []
-        result: dict[str, str | None] = {"value": None}
         entries: list[tk.Entry] = []
-        extras: list = []
-        done = tk.StringVar(value="")
+        settled = {"done": False}
         palette = self.palette
+        wizard = self.wizard
 
-        def finish(value: str | None) -> None:
-            if not done.get():
-                result["value"] = value
-                self._dialog_inputs = [e.get() for e in entries]
+        def finish(value) -> None:
+            if settled["done"]:
+                return
+            settled["done"] = True
+            self._dialog_inputs = [entry.get() for entry in entries]
             self.host.close(notify=False)
-            if not done.get():
-                done.set("closed")
-
-        def on_closed() -> None:
-            # 浮层被别处收掉（换主题/重建界面）也要让 wait_variable 醒过来
-            if not done.get():
-                done.set("closed")
+            # 对话框和向导共用同一层浮层：对话框把向导顶掉了，关掉之后画回来
+            if wizard is not None and wizard is self.wizard:
+                try:
+                    wizard.render()
+                except Exception as exc:        # noqa: BLE001
+                    log.info("向导重画失败：%s", exc)
+            if callable(on_done):
+                try:
+                    on_done(value)
+                except Exception as exc:        # noqa: BLE001
+                    log.warning("对话框回调失败：%s", exc, exc_info=True)
 
         def build(card: tk.Frame) -> None:
             tk.Label(card, text=tr(title), bg=palette.surface, fg=palette.text,
@@ -2599,20 +2660,10 @@ class LCSAYApp:
                             kind=kind, width=width, height=34, font=font,
                             bg=palette.surface).pack(side="right", padx=(8, 0))
 
-        wizard = self.wizard
         self.host.show(build, width=600, anchor="center", dim=True,
                        escape=lambda: finish(None),
                        enter=(lambda: finish(options[0][1])) if options else None,
-                       on_close=on_closed)
-        self.root.wait_variable(done)
-        # 对话框和向导共用同一层浮层：对话框把向导顶掉了，关掉之后要画回来，
-        # 否则向导会莫名其妙消失（用户改语言的那一刻就看不到了）。
-        if wizard is not None and wizard is self.wizard and not self.host.is_open():
-            try:
-                wizard.render()
-            except Exception as exc:            # noqa: BLE001
-                log.info("向导重画失败：%s", exc)
-        return result["value"]
+                       on_close=lambda: finish(None))
 
     @staticmethod
     def _focus_entry(entry: tk.Entry) -> None:

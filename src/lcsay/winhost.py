@@ -214,7 +214,13 @@ class Win32Window:
         self._restore_size = (0, 0)
         self.available = bool(IS_WIN and _api())
         #: 窗口失去激活时的回调（App 用它收掉展开的下拉列表）。
-        #: 在窗口过程里同步调用，所以实现方必须极短、且别在这里做重活。
+        #:
+        #: **硬性约束：这个回调里绝对不能调用 tkinter**（包括 after_idle）。
+        #: 它是在窗口过程里同步跑的，而窗口过程由 Tcl 的事件分发调入 —— 那一段
+        #: `_tkinter` 已经把 GIL 放掉了，此时再从回调里调回 Tcl 会让 CPython 抛
+        #: `Fatal Python error: PyEval_RestoreThread ... the GIL is released`，
+        #: 进程当场消失（实测：对话框开着切窗口必崩）。
+        #: 所以这里的实现只能设一个标志位，真正的 Tk 操作留给 _tick 去做。
         self.on_deactivate = None
 
     # ---------- 生命周期 ----------
