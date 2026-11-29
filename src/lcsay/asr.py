@@ -10,6 +10,12 @@
 Qwen3-ASR 在 transcribe.cpp 里不支持流式、VAD、翻译和时间戳，
 所以调用方式必然是「先由 VAD 切出完整语句，再整段送入模型」。
 「边说边出」由 stream_asr.py 的滚动窗口重解码模拟。
+
+热词表走 `session.run(vocabulary=[...])`：Qwen3-ASR 的 capabilities 里
+vocabulary=True（context_prompt 也 True，但那条是「短语境」，本模块不用）。
+实测同一段中文音频：裸跑把「小绫」听成「小玲」、「桐谷和人」听成「同古何人」，
+给 4 条 vocabulary 后两句全对，且没有把词表里不存在的词硬塞进字幕。
+代价是 prefill：CPU 后端每多 1 条约 +45 ms，vulkan 后端几乎不涨。
 """
 
 from __future__ import annotations
@@ -42,7 +48,8 @@ class Qwen3ASR:
     backend="vulkan" 延迟更低，但会和游戏争用同一块 GPU 与约 805 MiB 显存。
     """
 
-    def __init__(self, gguf_path: str, backend: str = "cpu") -> None:
+    def __init__(self, gguf_path: str, backend: str = "cpu",
+                 hotwords: list[str] | None = None) -> None:
         import transcribe_cpp
 
         self.gguf_path = str(gguf_path)
@@ -51,10 +58,51 @@ class Qwen3ASR:
         self._model = transcribe_cpp.Model(self.gguf_path, backend=backend)
         self._session = self._model.session()
         self.load_seconds = time.time() - t0
+        # 词表能力探一次：换模型后不支持时 C 层只 warning + 忽略，
+        # 不探的话界面会一直显示「已启用热词」而实际什么都没发生。
+        try:
+            self.supports_vocabulary = bool(self._model.supports("vocabulary"))
+        except Exception:
+            self.supports_vocabulary = False
+        self._vocabulary: tuple[str, ...] = ()
+        self._vocab_lock = threading.Lock()
+        self.set_hotwords(hotwords)
         self._warmed_up = False
         # 实时字幕与正式识别共用同一个会话：transcribe.cpp 的 session 不是线程安全的，
         # 用这把锁把解码串起来；抢不到锁的那一轮字幕直接跳过（宁可少一次预览）。
         self._lock = threading.Lock()
+
+    # ---------- 热词表 ----------
+    def set_hotwords(self, terms) -> int:
+        """换一份热词表；运行中立刻生效（下一轮解码就用新表）。返回生效条数。"""
+        cleaned: list[str] = []
+        seen: set[str] = set()
+        for term in terms or ():
+            text = str(term).strip()
+            if not text:
+                continue
+            key = text.casefold()
+            if key in seen:
+                continue
+            seen.add(key)
+            cleaned.append(text)
+        if not self.supports_vocabulary:
+            cleaned = []
+        with self._vocab_lock:
+            self._vocabulary = tuple(cleaned)
+        return len(self._vocabulary)
+
+    @property
+    def hotwords(self) -> tuple[str, ...]:
+        with self._vocab_lock:
+            return self._vocabulary
+
+    def _decode(self, pcm: np.ndarray):
+        """一次解码：有词表就带上，没词表就走裸调用（省 prefill）。"""
+        vocab = self.hotwords
+        if vocab:
+            return self._session.run(pcm, vocabulary=list(vocab))
+        return self._session.run(pcm)
 
     def warmup(self, seconds: float = 1.0) -> float:
         """预热：第一次推理包含图调度与（Vulkan 下）着色器编译开销。"""
@@ -66,7 +114,7 @@ class Qwen3ASR:
         t0 = time.time()
         try:
             with self._lock:
-                self._session.run(pcm)
+                self._decode(pcm)
         except Exception:
             pass
         dt = time.time() - t0
@@ -79,7 +127,7 @@ class Qwen3ASR:
             raise ValueError("pcm 必须是一维 16 kHz 单声道 float32")
         t0 = time.time()
         with self._lock:
-            result = self._session.run(pcm)
+            result = self._decode(pcm)
         dt = time.time() - t0
         return AsrResult(
             text=(result.text or "").strip(),
@@ -93,7 +141,8 @@ class Qwen3ASR:
         if not self._lock.acquire(blocking=False):
             return None
         try:
-            result = self._session.run(np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1))
+            result = self._decode(
+                np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1))
             return AsrResult(
                 text=(result.text or "").strip(),
                 language=getattr(result, "language", None),
@@ -118,7 +167,8 @@ class Qwen3ASR:
         self.close()
 
 
-def build_asr(gguf_path: str | None = None, backend: str = "cpu") -> Qwen3ASR:
+def build_asr(gguf_path: str | None = None, backend: str = "cpu",
+             hotwords: list[str] | None = None) -> Qwen3ASR:
     """构建识别会话；gguf_path 为空时按 models 目录/旧位置自动找。"""
     if not gguf_path:
         from .models import qwen3_path
@@ -130,4 +180,4 @@ def build_asr(gguf_path: str | None = None, backend: str = "cpu") -> Qwen3ASR:
                 "或在设置页点『下载模型』。"
             )
         gguf_path = str(found)
-    return Qwen3ASR(str(gguf_path), backend=backend)
+    return Qwen3ASR(str(gguf_path), backend=backend, hotwords=hotwords)
