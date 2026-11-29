@@ -30,7 +30,8 @@ from .models import ModelDownloader, model_status
 from .outputs import set_clipboard
 from .overlay import OverlayBar
 from .paths import data_dir, history_path, logs_dir, models_dir
-from .settings import ENGINE_PRESETS, LANG_LABELS, Settings
+from .settings import (ENGINE_PRESETS, HOTWORD_EXAMPLE, HOTWORD_MAX,
+                       HOTWORD_WARN, LANG_LABELS, Settings, parse_hotwords)
 from .theme import (BASE_FONT, LevelBar, RoundButton, SegmentedTabs,
                     StatusPill, ToggleSwitch, apply_style, palette_for)
 from .update import (DownloadProgress, UpdateError, Updater, is_due, save_state)
@@ -308,7 +309,7 @@ class LCSAYApp:
         self._active_scroll = self._tab_scroll.get(str(frame)) if frame is not None else None
         if index == 1 and hasattr(self, "_stat_cards"):
             self._refresh_stats()
-        if index == 5 and hasattr(self, "log_text"):
+        if index == 6 and hasattr(self, "log_text"):
             self._refresh_log()
 
     # ---------- 悬浮条样式 ----------
@@ -332,7 +333,7 @@ class LCSAYApp:
         try:
             self.root.deiconify()
             self.root.lift()
-            self._switch_tab(4)
+            self._switch_tab(5)
             self.root.focus_force()
         except tk.TclError:
             pass
@@ -479,7 +480,8 @@ class LCSAYApp:
 
         # ---- 页签（自绘分段控件 + 叠放的页面）----
         self.tabs_bar = SegmentedTabs(
-            self.root, ["控制", "统计", "识别", "翻译", "输出", "日志", "模型与关于"],
+            self.root, ["控制", "统计", "识别", "热词表", "翻译", "输出", "日志",
+                        "模型与关于"],
             self.palette, self._switch_tab)
         self.tabs_bar.pack(fill="x", padx=pad, pady=(0, 8))
 
@@ -493,14 +495,15 @@ class LCSAYApp:
         self.tab_home = ttk.Frame(self.tab_host, padding=14)
         self.tab_stats, stats_body = self._scroll_tab(self.tab_host)
         self.tab_asr, asr_body = self._scroll_tab(self.tab_host)
+        self.tab_hotword, hotword_body = self._scroll_tab(self.tab_host)
         self.tab_translate, translate_body = self._scroll_tab(self.tab_host)
         self.tab_output, output_body = self._scroll_tab(self.tab_host)
         # 日志页不套滚动容器：里面的 Text 自己滚
         self.tab_log = ttk.Frame(self.tab_host, padding=14)
         self.tab_about, about_body = self._scroll_tab(self.tab_host)
         self._tab_frames = [self.tab_home, self.tab_stats, self.tab_asr,
-                            self.tab_translate, self.tab_output, self.tab_log,
-                            self.tab_about]
+                            self.tab_hotword, self.tab_translate, self.tab_output,
+                            self.tab_log, self.tab_about]
         for frame in self._tab_frames:
             frame.grid(row=0, column=0, sticky="nsew")
             frame.grid_remove()
@@ -508,6 +511,7 @@ class LCSAYApp:
         self._build_home(self.tab_home)
         self._build_stats(stats_body)
         self._build_asr(asr_body)
+        self._build_hotwords(hotword_body)
         self._build_translate(translate_body)
         self._build_output(output_body)
         self._build_log(self.tab_log)
@@ -689,16 +693,20 @@ class LCSAYApp:
 
     def _check(self, parent, row: int, key: str, text: str):
         var = self._var(key, "bool")
-        widget = ToggleSwitch(parent, text, var, self.palette,
-                              command=lambda: self._on_check(key))
         tip = HELP_TIPS.get(text)
-        if tip:                       # 有说明的行：开关 + 「?」一起放进 holder
+        if tip:
+            # 有说明的行：开关和「?」都是 holder 的子控件（别先建在 parent 上再
+            # pack(in_=...)：那样开关会拿到 parent 的几何管理，画不出来）
             holder = ttk.Frame(parent)
             holder.grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
-            widget.configure(bg=self.palette.bg)
-            widget.pack(in_=holder, side="left")
+            widget = ToggleSwitch(holder, text, var, self.palette,
+                                  command=lambda: self._on_check(key),
+                                  bg=self.palette.bg)
+            widget.pack(side="left")
             self._help_dot(holder, tip).pack(side="left", padx=(6, 0))
         else:
+            widget = ToggleSwitch(parent, text, var, self.palette,
+                                  command=lambda: self._on_check(key))
             widget.grid(row=row, column=0, columnspan=2, sticky="w", pady=3)
         self.widgets[key] = widget
         return widget
@@ -752,7 +760,7 @@ class LCSAYApp:
         frame = tk.Frame(win, bg=self.palette.surface_alt, highlightthickness=1,
                          highlightbackground=self.palette.border)
         frame.pack(fill="both", expand=True)
-        tk.Label(frame, text=tr(tip), wraplength=430, justify="left",
+        tk.Label(frame, text=tr(tip), wraplength=520, justify="left",
                  bg=self.palette.surface_alt, fg=self.palette.text,
                  font=(BASE_FONT, 10), padx=12, pady=10).pack(fill="both", expand=True)
         win.update_idletasks()
@@ -843,6 +851,132 @@ class LCSAYApp:
         self._hint(parent, 10, "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
         self._hint(parent, 11, "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快但换气会被切断，调大更稳但句末更慢。")
         self._hint(parent, 12, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
+
+    # ---------- 热词表页 ----------
+    def _build_hotwords(self, parent: ttk.Frame) -> None:
+        parent.columnconfigure(1, weight=1)
+        self._check(parent, 0, "hotword_enabled", "启用热词表")
+        self._hint(parent, 1, "热词只作用于识别阶段：它决定 ASR 把你的口语听成哪个写法"
+                             "（小玲 → 小绫、同古何人 → 桐谷和人），不改变翻译层怎么译。")
+
+        self._field(parent, 2, "热词表", sticky="nw")
+        box = ttk.Frame(parent)
+        box.grid(row=2, column=1, sticky="we", pady=3)
+        self.hotword_text = tk.Text(box, height=12, wrap="none", relief="flat", bd=0,
+                                    highlightthickness=1,
+                                    highlightbackground=self.palette.border,
+                                    font=(BASE_FONT, 11), padx=8, pady=6,
+                                    bg=self.palette.surface, fg=self.palette.text,
+                                    insertbackground=self.palette.text)
+        self.hotword_text.pack(side="left", fill="both", expand=True)
+        bar = ttk.Scrollbar(box, orient="vertical", command=self.hotword_text.yview)
+        bar.pack(side="right", fill="y")
+        self.hotword_text.configure(yscrollcommand=bar.set)
+        self.hotword_text.bind("<KeyRelease>", lambda _e: self._on_hotword_edit())
+        self.hotword_text.bind("<FocusOut>", lambda _e: self._schedule_save())
+
+        self.hotword_count = tk.Label(parent, text="", anchor="w", justify="left",
+                                      bg=self.palette.bg, fg=self.palette.text_dim,
+                                      font=(BASE_FONT, 10))
+        self.hotword_count.grid(row=3, column=0, columnspan=2, sticky="we", pady=(4, 2))
+        self.hotword_state = tk.Label(parent, text="", anchor="w", justify="left",
+                                      bg=self.palette.bg, fg=self.palette.text_dim,
+                                      font=(BASE_FONT, 10), wraplength=880)
+        self.hotword_state.grid(row=4, column=0, columnspan=2, sticky="we", pady=(0, 6))
+
+        row = ttk.Frame(parent)
+        row.grid(row=5, column=0, columnspan=2, sticky="w", pady=4)
+        RoundButton(row, "填入示例", self._fill_hotword_example, self.palette,
+                    kind="secondary", width=104, height=32,
+                    font=(BASE_FONT, 10), bg=self.palette.bg).pack(side="left")
+        RoundButton(row, "清空", self._clear_hotwords, self.palette, kind="ghost",
+                    width=76, height=32, font=(BASE_FONT, 10),
+                    bg=self.palette.bg).pack(side="left", padx=8)
+        RoundButton(row, "立即生效", self._apply_hotwords_now, self.palette,
+                    kind="ghost", width=104, height=32,
+                    font=(BASE_FONT, 10), bg=self.palette.bg).pack(side="left")
+
+        self._hint(parent, 6, "一行一个，也认逗号 / 顿号 / 分号；先写的更优先"
+                             "（词表按顺序进解码上下文）。")
+        self._hint(parent, 7, f"建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充："
+                             f"10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；"
+                             f"vulkan 后端几乎不涨。超过 {HOTWORD_MAX} 条只取前 {HOTWORD_MAX} 条，"
+                             f"单条超过 40 字会被丢掉。")
+        self._hint(parent, 8, "只放名词：朋友昵称、人名、游戏名、平台名。别放整句 —— "
+                             "热词是偏置不是替换，放句子只会白付预填充时间。")
+        self._refresh_hotword_status()
+
+    def _on_hotword_edit(self) -> None:
+        self._refresh_hotword_status()
+        self._schedule_save()
+
+    def _hotword_terms(self) -> list[str]:
+        if not hasattr(self, "hotword_text"):
+            return []
+        return parse_hotwords(self.hotword_text.get("1.0", "end"))
+
+    def _fill_hotword_example(self) -> None:
+        self.hotword_text.delete("1.0", "end")
+        self.hotword_text.insert("1.0", HOTWORD_EXAMPLE)
+        self._on_hotword_edit()
+
+    def _clear_hotwords(self) -> None:
+        self.hotword_text.delete("1.0", "end")
+        self._on_hotword_edit()
+
+    def _apply_hotwords_now(self) -> None:
+        """立即推给已加载的会话：不用重载模型，下一轮解码就用新表。"""
+        try:
+            self.settings = self._collect()
+            self.settings.save()
+        except Exception as exc:
+            log.warning("保存配置失败：%s", exc)
+        info: dict = {}
+        try:
+            info = self.engine.apply_hotwords()
+        except Exception as exc:
+            log.info("推送热词表失败：%s", exc)
+        self._refresh_hotword_status(info)
+        count = info.get("count", len(self._hotword_terms()))
+        if info.get("loaded"):
+            self.status_label.configure(text=f"热词表已生效：{count} 条")
+        else:
+            self.status_label.configure(text="模型未加载，热词表会在下次加载时带上")
+
+    def _refresh_hotword_status(self, info: dict | None = None) -> None:
+        if not hasattr(self, "hotword_count"):
+            return
+        terms = self._hotword_terms()
+        count = len(terms)
+        if count > HOTWORD_WARN:
+            text = (f"已输入 {count} 条 · 偏多：建议 40~60 条以内"
+                    f"（cpu 后端每多一条约 +45 ms 预填充）")
+            color = self.palette.danger
+        else:
+            text = f"已输入 {count} 条 · 建议 40~60 条以内"
+            color = self.palette.text_dim
+        extra = [f"实际生效 {min(count, HOTWORD_MAX)} 条" if count > HOTWORD_MAX else ""]
+        self.hotword_count.configure(text=" · ".join(x for x in [text] + extra if x),
+                                     fg=color)
+
+        enabled = True
+        var = self.vars.get("hotword_enabled")
+        if var is not None:
+            try:
+                enabled = bool(var.get())
+            except tk.TclError:
+                enabled = True
+        asr = self.engine.asr
+        if not enabled:
+            state = "已关闭：整张表不生效（内容保留，勾上就恢复）。"
+        elif asr is None:
+            state = "模型未加载：下次加载时带上这张表。"
+        elif getattr(asr, "supports_vocabulary", False):
+            state = (f"已生效：当前会话在用 {len(asr.hotwords)} 条热词，"
+                     f"改完直接热更新，不用重载模型。")
+        else:
+            state = "当前模型没有 vocabulary 能力，热词表不会生效（换支持该能力的模型才会变）。"
+        self.hotword_state.configure(text=state)
 
     # ---------- 翻译页 ----------
     def _build_translate(self, parent: ttk.Frame) -> None:
@@ -1349,6 +1483,9 @@ class LCSAYApp:
             s.clipboard_paste_when, "会话结束时粘一次"))
         self.prompt_text.delete("1.0", "end")
         self.prompt_text.insert("1.0", s.system_prompt or "")
+        self.hotword_text.delete("1.0", "end")
+        self.hotword_text.insert("1.0", s.hotwords or "")
+        self._refresh_hotword_status()
         self.mirror_var.set("")
         self._refresh_devices()
         self._refresh_model_status()
@@ -1427,6 +1564,7 @@ class LCSAYApp:
                                            f"{models_dir()}）")
             self.download_btn.configure(state="normal")
             self.progress.configure(value=0)
+        self._refresh_hotword_status()
 
     # ---------- 保存 ----------
     def _schedule_save(self) -> None:
@@ -1470,6 +1608,7 @@ class LCSAYApp:
         s.separator = SEP_VALUES.get(untr(self.sep_var.get()), s.separator)
         s.log_level = self.log_level_var.get() or s.log_level
         s.system_prompt = self.prompt_text.get("1.0", "end").strip()
+        s.hotwords = self.hotword_text.get("1.0", "end").strip()
         s.mic_hostapi = self.host_var.get() if hasattr(self, "host_var") else s.mic_hostapi
         idx = self.device_combo.current()
         devices = getattr(self, "_host_devices", [])
@@ -1513,6 +1652,8 @@ class LCSAYApp:
         self._schedule_save()
 
     def _on_check(self, key: str) -> None:
+        if key == "hotword_enabled":
+            self._refresh_hotword_status()
         self._schedule_save()
 
     def _on_clip_change(self) -> None:
