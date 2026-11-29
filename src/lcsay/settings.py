@@ -131,13 +131,18 @@ class Settings:
     # ---- 采集 ----
     mic_device: int = -1                 # -1 = 系统默认输入
     mic_device_name: str = ""
-    mic_hostapi: str = ""                # 驱动（MME / DirectSound / WASAPI / WDM-KS）
+    mic_hostapi: str = "MME"             # 驱动（MME / DirectSound / WASAPI / WDM-KS）
+    # 默认 MME：兼容性最好（同一支麦克风在 WASAPI / WDM-KS 下有一半机器列不出来），
+    # 延迟高一点，但语音翻译不是打音游，先保证「插上就能用」。
     mode: str = "ptt"                    # ptt = 按住/按一下热键；vad = 常开连续监听
     hotkey: str = "shift+alt+t"
     quit_hotkey: str = "ctrl+alt+q"
 
     # ---- 识别 ----
-    asr_backend: str = "cpu"             # cpu（不占显存）| vulkan（低延迟，需显卡）
+    # 默认 vulkan：实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，字幕才跟得上；
+    # 代价是常驻约 805 MiB 显存。没有可用显卡的机器会在加载时报错，
+    # 用户可以在识别页切回 cpu（不占显存）。
+    asr_backend: str = "vulkan"          # vulkan（默认，占显存）| cpu（不占显存）
     auto_load_model: bool = True         # 启动就加载 ASR（不用等第一次按热键）
     live_caption: bool = True            # 边说边出字（滚动窗口重解码）
     caption_step_ms: int = 0             # 0 = 按后端自动（cpu 900 / vulkan 400）
@@ -255,7 +260,7 @@ class Settings:
         if self.mode not in ("ptt", "vad"):
             self.mode = "ptt"
         if self.asr_backend not in ("cpu", "vulkan"):
-            self.asr_backend = "cpu"
+            self.asr_backend = "vulkan"
         if self.theme not in ("dark", "light"):
             self.theme = "dark"
         from .i18n import LANGUAGES
