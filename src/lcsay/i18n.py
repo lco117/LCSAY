@@ -1410,3 +1410,71 @@ EXTRA11: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA11.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+EXTRA12: dict[str, dict[str, str]] = {
+    "开启步骤": {"en": "Setup steps", "ja": "設定手順", "de": "Einrichten",
+                 "ko": "설정 단계", "es": "Pasos", "ru": "Как включить"},
+    "关闭": {"en": "Close", "ja": "閉じる", "de": "Schließen", "ko": "닫기",
+             "es": "Cerrar", "ru": "Закрыть"},
+    "开启 VRChat 的 OSC": {"en": "Turn on OSC in VRChat", "ja": "VRChat の OSC を有効にする",
+                           "de": "OSC in VRChat einschalten", "ko": "VRChat의 OSC 켜기",
+                           "es": "Activar OSC en VRChat", "ru": "Включить OSC в VRChat"},
+    "VRChat 的 Action Menu 默认按 R 打开；下面三步做完，游戏才会开始接收本程序发出的消息。": {
+        "en": "VRChat opens the Action Menu with R by default. Do the three steps below "
+              "and the game will start receiving messages from this app.",
+        "ja": "VRChat は既定で R キーで Action Menu が開きます。下の 3 手順を終えると、"
+              "ゲームが本アプリのメッセージを受け取れるようになります。",
+        "de": "VRChat öffnet das Action Menu standardmäßig mit R. Nach diesen drei "
+              "Schritten empfängt das Spiel Nachrichten dieser App.",
+        "ko": "VRChat은 기본적으로 R 키로 Action Menu를 엽니다. 아래 세 단계를 마치면 "
+              "게임이 이 프로그램의 메시지를 받기 시작합니다.",
+        "es": "VRChat abre el Action Menu con R por defecto. Tras estos tres pasos el "
+              "juego empezará a recibir los mensajes de esta aplicación.",
+        "ru": "VRChat открывает Action Menu по клавише R. После трёх шагов ниже игра "
+              "начнёт принимать сообщения от этой программы.",
+    },
+    "按 R 打开圆盘，点中间上方的「选项」": {
+        "en": "Press R to open the wheel, then click Options at the top",
+        "ja": "R で円盤を開き、上中央の「オプション」をクリック",
+        "de": "R drücken, dann oben „Optionen“ anklicken",
+        "ko": "R 키로 원형 메뉴를 열고 위쪽 「옵션」을 클릭",
+        "es": "Pulsa R para abrir el menú circular y haz clic en «Opciones»",
+        "ru": "Нажмите R, затем выберите «Опции» сверху",
+    },
+    "在「选项」里点右侧的「OSC」": {
+        "en": "In Options, click OSC on the right",
+        "ja": "「オプション」の中で右側の「OSC」をクリック",
+        "de": "In „Optionen“ rechts auf „OSC“ klicken",
+        "ko": "「옵션」에서 오른쪽 「OSC」를 클릭",
+        "es": "Dentro de «Opciones», haz clic en «OSC» a la derecha",
+        "ru": "В «Опциях» нажмите «OSC» справа",
+    },
+    "点底部开关，等到它变成「已开启」": {
+        "en": "Tap the switch at the bottom until it reads Enabled",
+        "ja": "下のスイッチを押して「有効」になるまで待つ",
+        "de": "Unten den Schalter antippen, bis „Aktiviert“ steht",
+        "ko": "아래 스위치를 눌러 「사용」이 될 때까지 기다리기",
+        "es": "Pulsa el interruptor de abajo hasta que diga «Activado»",
+        "ru": "Нажмите переключатель внизу, пока не появится «Включено»",
+    },
+    "开好之后回到「输出」页：勾上「发送到 VRChat chatbox（OSC）」，端口保持 9000。": {
+        "en": "Then come back to Output: tick “Send to VRChat chatbox (OSC)” and keep "
+              "the port at 9000.",
+        "ja": "終わったら「出力」ページに戻り、「VRChat のチャットボックスへ送信（OSC）」を"
+              "オンにして、ポートは 9000 のままにします。",
+        "de": "Danach zurück zu „Ausgabe“: „An VRChat-Chatbox senden (OSC)“ anhaken, "
+              "Port auf 9000 lassen.",
+        "ko": "끝나면 「출력」 페이지로 돌아와 「VRChat 채팅박스로 보내기(OSC)」를 켜고 "
+              "포트는 9000으로 둡니다.",
+        "es": "Luego vuelve a «Salida»: marca «Enviar al chatbox de VRChat (OSC)» y deja "
+              "el puerto en 9000.",
+        "ru": "Затем вернитесь в «Вывод»: включите «Отправлять в чатбокс VRChat (OSC)» "
+              "и оставьте порт 9000.",
+    },
+    "图片缺失": {"en": "Image missing", "ja": "画像が見つかりません",
+                 "de": "Bild fehlt", "ko": "이미지 없음", "es": "Falta la imagen",
+                 "ru": "Изображение не найдено"},
+}
+
+for _msgid, _per_lang in EXTRA12.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)

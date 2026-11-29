@@ -1014,6 +1014,8 @@ class LCSAYApp:
         ttk.Label(osc_row, text=" : ").pack(side="left")
         ttk.Spinbox(osc_row, from_=1, to=65535, width=8,
                     textvariable=self._var("osc_port", "int")).pack(side="left")
+        ttk.Button(osc_row, text=tr("开启步骤"),
+                   command=self._open_osc_guide).pack(side="left", padx=(12, 0))
         self._check(parent, 2, "play_sound", "发送时播放提示音")
 
         ttk.Separator(parent).grid(row=3, column=0, columnspan=2, sticky="we", pady=8)
@@ -2149,6 +2151,15 @@ class LCSAYApp:
             text=tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
 
     # ---------- 其它 ----------
+    def _open_osc_guide(self) -> None:
+        """输出页那个「开启步骤」按钮：三张实机截图 + 一句一步的说明。"""
+        try:
+            from .osc_guide import OscGuide
+
+            OscGuide(self.root, self.palette).show()
+        except Exception as exc:
+            log.info("OSC 教程打不开：%s", exc)
+
     # ---------- 托盘 ----------
     def _start_tray(self) -> None:
         """挂托盘图标。失败就静默降级：没有托盘程序照样能用，别让这个挡住启动。"""

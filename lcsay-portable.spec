@@ -55,7 +55,9 @@ hiddenimports += [
 datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
           ("src/lcsay/assets/fonts", "lcsay/assets/fonts"),
           # 托盘图标：运行时用 LoadImageW 从文件读，必须在包里
-          ("assets/lcsay.ico", "lcsay/assets")]
+          ("assets/lcsay.ico", "lcsay/assets"),
+          # 开启 OSC 的图文教程（三张实机截图）
+          ("src/lcsay/assets/osc", "lcsay/assets/osc")]
 
 a = Analysis(
     ["packaging/launcher.py"],
