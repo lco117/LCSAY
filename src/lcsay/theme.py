@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import math
 import tkinter as tk
 from dataclasses import dataclass
 from tkinter import font as tkfont
@@ -210,6 +211,169 @@ def round_rect(canvas: tk.Canvas, x0, y0, x1, y1, radius, **kw):
         x0, y0 + r, x0, y0,
     ]
     return canvas.create_polygon(points, smooth=True, splinesteps=24, **kw)
+
+
+class IconButton(tk.Canvas):
+    """只有图标的方形按钮（日志页的刷新 / 打开文件夹用）。
+
+    为什么不用字符图标：Segoe MDL2 在部分精简系统上缺字，emoji 在 Tk 8.6 上
+    只会画成黑白方块，字形还得看系统字体回退——都不如自己画两条线稳。
+    字形是矢量的，跟着 palette 走色，深浅两套主题都不用另做图。
+
+    没有文字就必须有 hover 提示，否则用户只能靠猜：tooltip 延迟 500 ms 弹出，
+    鼠标移开或窗口失焦都收掉。
+    """
+
+    GLYPHS = ("refresh", "folder")
+
+    def __init__(self, parent, glyph: str, command=None, palette: Palette = DARK,
+                 size: int = 30, bg: str | None = None, tooltip: str = "") -> None:
+        self.palette = palette
+        self.glyph = glyph if glyph in self.GLYPHS else "refresh"
+        self.size = int(size)
+        self.command = command
+        self._bg = bg or palette.bg
+        self._hover = False
+        self._pressed = False
+        self._tip: tk.Toplevel | None = None
+        self._tip_job = None
+        super().__init__(parent, width=self.size, height=self.size, bd=0,
+                         highlightthickness=0, bg=self._bg, cursor="hand2")
+        self.bind("<Enter>", self._on_enter)
+        self.bind("<Leave>", self._on_leave)
+        self.bind("<Button-1>", self._on_press)
+        self.bind("<ButtonRelease-1>", self._on_release)
+        if tooltip:
+            self._tip_text = tooltip
+        self._draw()
+
+    # ---------- 绘制 ----------
+    def _draw(self) -> None:
+        p = self.palette
+        s = self.size
+        self.delete("all")
+        if self._hover:
+            round_rect(self, 1, 1, s - 1, s - 1, 8, fill=p.surface_alt, outline="")
+        stroke = p.accent if (self._hover or self._pressed) else p.text_dim
+        if self.glyph == "refresh":
+            self._draw_refresh(s, stroke, p)
+        else:
+            self._draw_folder(s, stroke, p)
+
+    def _draw_refresh(self, s: int, stroke: str, p: Palette) -> None:
+        pad = s * 0.26
+        box = (pad, pad, s - pad, s - pad)
+        self.create_arc(*box, start=55, extent=280, style="arc",
+                        outline=stroke, width=2)
+        # 箭头接在弧的起点上，方向沿圆的切线 —— 一眼就是「转一圈」
+        cx = cy = s / 2
+        radius = (s - 2 * pad) / 2
+        angle = math.radians(55)
+        px, py = cx + radius * math.cos(angle), cy - radius * math.sin(angle)
+        tangent = (-math.sin(angle), -math.cos(angle))       # 屏幕坐标（y 向下）
+        length, half = s * 0.20, s * 0.11
+        tx, ty = px + tangent[0] * length, py + tangent[1] * length
+        nx, ny = -tangent[1], tangent[0]
+        self.create_polygon(
+            tx, ty,
+            px + nx * half, py + ny * half,
+            px - nx * half, py - ny * half,
+            fill=stroke, outline="")
+
+    def _draw_folder(self, s: int, stroke: str, p: Palette) -> None:
+        x0, x1 = s * 0.17, s * 0.83
+        top, bottom = s * 0.31, s * 0.74
+        # 上面那道「标签」用实心，主体用描边：30 px 下这样最像文件夹
+        self.create_polygon(x0, top, x0 + s * 0.30, top, x0 + s * 0.38, top + s * 0.07,
+                            x0, top + s * 0.07, fill=stroke, outline="")
+        round_rect(self, x0, top + s * 0.07, x1, bottom, 3,
+                   outline=stroke, width=2, fill="")
+
+    # ---------- 交互 ----------
+    def _on_enter(self, _event=None) -> None:
+        self._hover = True
+        self._draw()
+        self._schedule_tip()
+
+    def _on_leave(self, _event=None) -> None:
+        self._hover = False
+        self._clear_tip()
+        self._draw()
+
+    def _on_press(self, _event=None) -> None:
+        self._pressed = True
+        self._draw()
+
+    def _on_release(self, _event=None) -> None:
+        was_pressed, self._pressed = self._pressed, False
+        self._draw()
+        if was_pressed and callable(self.command):
+            self.command()
+
+    # ---------- hover 提示 ----------
+    def _schedule_tip(self) -> None:
+        text = getattr(self, "_tip_text", "")
+        if not text or self._tip_job is not None:
+            return
+        try:
+            self._tip_job = self.after(500, lambda: self._show_tip(text))
+        except tk.TclError:
+            self._tip_job = None
+
+    def _show_tip(self, text: str) -> None:
+        self._tip_job = None
+        if not self._hover or not text:
+            return
+        try:
+            if self._tip is not None or not self.winfo_exists():
+                return
+        except tk.TclError:
+            return
+        p = self.palette
+        tip = tk.Toplevel(self)
+        self._tip = tip
+        tip.withdraw()
+        tip.overrideredirect(True)
+        try:
+            tip.attributes("-topmost", True)
+        except tk.TclError:
+            pass
+        tk.Label(tip, text=text, bg=p.surface_alt, fg=p.text,
+                 font=(BASE_FONT, 9), padx=8, pady=4,
+                 highlightthickness=1, highlightbackground=p.border).pack()
+        tip.update_idletasks()
+        width, height = tip.winfo_width(), tip.winfo_height()
+        x = self.winfo_rootx() + self.winfo_width() - width
+        y = self.winfo_rooty() + self.winfo_height() + 4
+        screen_h = self.winfo_screenheight()
+        if y + height > screen_h - 8:
+            y = self.winfo_rooty() - height - 4
+        tip.geometry(f"+{max(0, x)}+{max(0, y)}")
+        tip.deiconify()
+
+    def _clear_tip(self) -> None:
+        job, self._tip_job = self._tip_job, None
+        if job is not None:
+            try:
+                self.after_cancel(job)
+            except Exception:                   # noqa: BLE001
+                pass
+        tip, self._tip = self._tip, None
+        if tip is not None:
+            try:
+                tip.destroy()
+            except Exception:                   # noqa: BLE001
+                pass
+
+    def set_palette(self, palette: Palette, bg: str | None = None) -> None:
+        self.palette = palette
+        self._bg = bg or palette.bg
+        self.configure(bg=self._bg)
+        self._draw()
+
+    def destroy(self) -> None:                  # noqa: D401 - 关闭前先收提示
+        self._clear_tip()
+        super().destroy()
 
 
 class RoundButton(tk.Canvas):

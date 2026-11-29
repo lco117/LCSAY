@@ -33,7 +33,7 @@ from .overlay import OverlayBar
 from .paths import asset_path, data_dir, history_path, logs_dir, models_dir
 from .settings import (ENGINE_PRESETS, HOTWORD_EXAMPLE, HOTWORD_MAX,
                        HOTWORD_WARN, LANG_LABELS, Settings, parse_hotwords)
-from .theme import (BASE_FONT, LevelBar, RoundButton, SegmentedTabs,
+from .theme import (BASE_FONT, IconButton, LevelBar, RoundButton, SegmentedTabs,
                     StatusPill, ToggleSwitch, apply_style, palette_for)
 from .update import (DownloadProgress, UpdateError, Updater, is_due, save_state)
 from .audio import list_devices
@@ -1112,12 +1112,14 @@ class LCSAYApp:
         head.grid(row=0, column=0, sticky="we", pady=(0, 8))
         self.log_hint = ttk.Label(head, text="", style="Dim.TLabel")
         self.log_hint.pack(side="left")
-        RoundButton(head, "刷新", lambda: self._refresh_log(force=True), self.palette,
-                    kind="ghost", width=80, height=30, font=(BASE_FONT, 10),
-                    bg=self.palette.bg).pack(side="right")
-        RoundButton(head, "所在文件夹", self._open_logs_dir, self.palette,
-                    kind="ghost", width=112, height=30, font=(BASE_FONT, 10),
-                    bg=self.palette.bg).pack(side="right", padx=6)
+        # 刷新 / 打开文件夹改成图标按钮：这两个动作一天点不了几次，占着一整条
+        # 文字按钮反而把日志正文挤窄了；含义靠 hover 提示补足。
+        IconButton(head, "refresh", lambda: self._refresh_log(force=True),
+                   self.palette, size=30, bg=self.palette.bg,
+                   tooltip=tr("刷新")).pack(side="right")
+        IconButton(head, "folder", self._open_logs_dir, self.palette, size=30,
+                   bg=self.palette.bg,
+                   tooltip=tr("所在文件夹")).pack(side="right", padx=6)
         RoundButton(head, "打开日志", lambda: self._open(self._log_file()), self.palette,
                     kind="secondary", width=104, height=30, font=(BASE_FONT, 10),
                     bg=self.palette.bg).pack(side="right", padx=6)
@@ -1180,8 +1182,7 @@ class LCSAYApp:
             lines = raw.splitlines()
             tail = lines[-LOG_TAIL_LINES:]
             body = chr(10).join(tail)
-            hint = (f"{path} · 共 {len(lines)} 行 · 只显示最后 {len(tail)} 行 · "
-                    f"{stat.st_size / 1024:.0f} KB · 切到本页时自动刷新")
+            hint = f"{path} · 共 {len(lines)} 行 · 切到本页时自动刷新"
         self.log_text.configure(state="normal")
         self.log_text.delete("1.0", "end")
         self.log_text.insert("1.0", body)

@@ -1531,3 +1531,14 @@ EXTRA13: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA13.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+#: 日志页的图标按钮（没有文字，靠 hover 提示说明用途）。
+EXTRA14: dict[str, dict[str, str]] = {
+    "所在文件夹": {"en": "Open containing folder", "ja": "フォルダーを開く",
+                   "de": "Ordner öffnen", "ko": "폴더 열기",
+                   "es": "Abrir carpeta", "ru": "Открыть папку"},
+}
+
+for _msgid, _per_lang in EXTRA14.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
