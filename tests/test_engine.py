@@ -159,10 +159,22 @@ def test_auto_load_setting_defaults_off():
     from lcsay.settings import Settings
 
     assert Settings().auto_load_model is False
-    on = Settings.from_dict({"auto_load_model": True})
+    # 1.1.0 之后写下的配置里带 config_version，用户显式打开就照办
+    on = Settings.from_dict({"auto_load_model": True, "config_version": 1})
     assert on.auto_load_model is True
-    off = Settings.from_dict({"auto_load_model": False})
+    off = Settings.from_dict({"auto_load_model": False, "config_version": 1})
     assert off.auto_load_model is False
+
+
+def test_legacy_config_follows_new_default():
+    """老配置（没有 config_version）里的 auto_load_model=True 是当时的默认值，
+    升级时跟一次新默认，否则「启动不自动加载」这个改动对老用户等于没发生。"""
+    from lcsay.settings import Settings
+
+    legacy = Settings.from_dict({"auto_load_model": True, "hotkey": "ctrl+alt+k"})
+    assert legacy.auto_load_model is False
+    assert legacy.hotkey == "ctrl+alt+k"        # 其它设置一个都不能动
+    assert legacy.config_version == 1
 
 
 def test_clipboard_payload_modes():

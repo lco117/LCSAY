@@ -305,6 +305,10 @@ class Settings:
     log_level: str = "INFO"
     # 首次运行向导走过的标记：走过就不再自动弹（「模型与关于」页可以重看）。
     wizard_done: bool = False
+    # 配置文件格式版本。1 = 1.1.0 起：auto_load_model 默认改成 False。
+    # 老配置里存着 True（当时的默认值），升级后应该跟着新默认走一次，
+    # 否则「启动不自动加载」这个改动对老用户等于没发生。
+    config_version: int = 0
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -323,6 +327,7 @@ class Settings:
         obj = cls()
         if not isinstance(data, dict):
             return obj
+        legacy = int(data.get("config_version") or 0) < 1
         kinds = {f.name: f.type for f in fields(cls)}
         for key, value in data.items():
             if key not in kinds:
@@ -333,6 +338,11 @@ class Settings:
                 setattr(obj, key, _coerce(obj, key, value))
             except (TypeError, ValueError):
                 log.info("配置项 %s=%r 无法解析，保留默认值", key, value)
+        if legacy:
+            # 1.1.0 之前没有 config_version：那时候 auto_load_model 的默认值是 True，
+            # 所以老配置里几乎都是 True。这里跟一次新默认，并把版本号补上。
+            obj.auto_load_model = False
+            obj.config_version = 1
         obj.normalize()
         return obj
 
