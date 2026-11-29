@@ -525,24 +525,27 @@ class ModelDownloader:
         count = len(ranges)
         side = self._sidecar(part)
 
-        resumable = part.is_file() and part.stat().st_size == total
-        if resumable:
-            done = self._load_done(side, total, count)
-        else:
-            self._reset_part(part)
-            done = set()
-            with open(part, "wb") as fh:
-                fh.truncate(total)
-
-        pending = [i for i in range(count) if i not in done]
         task.phase = "downloading"
         task.total_bytes = total
+        task.message = f"准备 {count} 个分片（{human_mb(total)}）…"
+        task.speed_bps = 0.0
+        self._emit()
+
+        # 建个空文件就够，**不预分配** 811 MiB：Windows 上 `truncate` 是同步零填充
+        # （Defender 还要把整份扫一遍），实测能卡十几秒到一分钟 —— 这段时间既没有
+        # 字节进来也没有事件，界面上就是「一直没进度」。分片本来就按 offset 写，
+        # 文件随下载长起来，续传靠 .part.json 里的分片记录，不看文件长度。
+        done = self._load_done(side, total, count) if part.is_file() else set()
+        if not part.is_file():
+            part.parent.mkdir(parents=True, exist_ok=True)
+            part.touch()
+
+        pending = [i for i in range(count) if i not in done]
         task.done_bytes = sum(ranges[i][1] - ranges[i][0] + 1 for i in done)
         if done:
             task.message = f"续传：已完成 {len(done)}/{count} 片，剩 {len(pending)} 片"
         else:
             task.message = f"{conns} 路并发下载（每片 {CHUNK_SIZE // 1024 // 1024} MiB）"
-        task.speed_bps = 0.0
         self._emit()
         if not pending:
             return

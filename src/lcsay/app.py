@@ -2209,6 +2209,8 @@ class LCSAYApp:
         if self._closing:
             return
         self._drain_events()
+        if self.downloader.running:
+            self._refresh_download_status()
         state = self.engine.state()
         phase = state["phase"]
         labels = {"idle": ("就绪", "dim"), "ready": ("就绪", "ok"),
@@ -2536,13 +2538,77 @@ class LCSAYApp:
             if item["label"] == label:
                 mirror = item["name"]
                 break
+        self._dl_bytes = None
+        self._dl_idle = 0.0
         self.downloader.start(mirror)
         self.download_btn.configure(state="disabled")
         self.model_hint.configure(text="开始下载…")
+        self._set_progress_bar("indeterminate")
+
+    def _set_progress_bar(self, mode: str, value: float = 0.0) -> None:
+        """连 CDN / 校验时用不确定态（来回跑），有字节进来再切回确定态。"""
+        if getattr(self, "_bar_mode", "") == mode:
+            if mode == "determinate":
+                try:
+                    self.progress.configure(value=value)
+                except tk.TclError:
+                    pass
+            return
+        self._bar_mode = mode
+        try:
+            if mode == "indeterminate":
+                self.progress.configure(mode="indeterminate")
+                self.progress.start(18)
+            else:
+                self.progress.stop()
+                self.progress.configure(mode="determinate", value=value)
+        except tk.TclError:
+            pass
+
+    def _refresh_download_status(self) -> None:
+        """下载期间每 80 ms 刷一次界面（不靠进度事件）。
+
+        连 CDN、建占位文件、校验这几段本来就可能几十秒没有一个字节进来；
+        只靠「有数据才发事件」的写法，界面看上去就是卡在「开始下载…」。
+        """
+        try:
+            data = self.downloader.snapshot()
+        except Exception:                       # noqa: BLE001
+            return
+        phase = str(data.get("phase") or "idle")
+        task = getattr(self.downloader, "task", None)
+        started = float(getattr(task, "started_at", 0) or 0)
+        elapsed = max(0.0, time.time() - started) if started else 0.0
+        done_bytes = int(data.get("done_bytes") or 0)
+        if done_bytes != getattr(self, "_dl_bytes", None):
+            self._dl_bytes = done_bytes
+            self._dl_idle = 0.0
+        else:
+            self._dl_idle = getattr(self, "_dl_idle", 0.0) + POLL_MS / 1000.0
+
+        if phase == "downloading":
+            self._set_progress_bar("determinate", float(data.get("percent") or 0))
+            conns = int(data.get("connections") or 1)
+            lanes = f" · {conns} 路并发" if conns > 1 else ""
+            text = (f"{data.get('done_label', '')} / {data.get('total_label', '')}"
+                    f" · {data.get('speed_label') or '—'}{lanes}"
+                    f" · {data.get('mirror') or ''} · 已用 {int(elapsed)}s")
+            total_bytes = int(data.get("total_bytes") or 0)
+            if 0 < done_bytes < total_bytes and getattr(self, "_dl_idle", 0) >= 3:
+                text += f"（已 {int(self._dl_idle)}s 没有新数据）"
+        else:
+            self._set_progress_bar("indeterminate")
+            message = str(data.get("message") or "准备下载…")
+            text = f"{message} · 已等 {int(elapsed)}s"
+        try:
+            self.model_hint.configure(text=text)
+        except tk.TclError:
+            pass
 
     def _on_model_progress(self, payload: dict) -> None:
-        self.progress.configure(value=float(payload.get("percent") or 0))
         phase = payload.get("phase")
+        if phase == "downloading":
+            self._set_progress_bar("determinate", float(payload.get("percent") or 0))
         if phase == "downloading":
             conns = int(payload.get("connections") or 1)
             lanes = f" · {conns} 路并发" if conns > 1 else ""
@@ -2551,15 +2617,19 @@ class LCSAYApp:
                      f"{payload.get('speed_label', '')}{lanes} · {payload.get('mirror', '')}"
             )
         elif phase == "done":
+            self._set_progress_bar("determinate", 100)
             self._refresh_model_status()
             self.status_label.configure(text="模型已下载完成")
             # 刚点完下载就去加载：这是他明确表达过的「我现在要用」，
             # 和「启动时自动加载」那个开关无关。
             self._start_model_load(auto=True)
         elif phase == "error":
+            self._set_progress_bar("determinate", 0)
             self.model_hint.configure(text=f"下载失败：{payload.get('error', '')}")
             self.download_btn.configure(state="normal")
         elif phase == "canceled":
+            self._set_progress_bar("determinate", 0)
+            self.model_hint.configure(text=str(payload.get("message") or "已取消（下次会从断点继续）"))
             self.download_btn.configure(state="normal")
 
     # ---------- 热键：录制 ----------
