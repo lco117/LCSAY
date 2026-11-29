@@ -13,6 +13,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import re
 import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
@@ -47,6 +48,55 @@ LANG_LABELS = {
     "de": "德语",
     "ru": "俄语",
 }
+
+# ---- 热词表 ----
+# 词条交给 transcribe.cpp 的 vocabulary（Qwen3-ASR 的 capabilities 里
+# vocabulary=True），识别阶段就把同音字定成这里写下的写法：小玲 → 小绫。
+#
+# 实测（CPU 后端，4.3 s 中文音频，Q8_0）：热词按优先级逐条进入解码上下文，
+# 每多 1 条约 +45 ms prefill —— 4 条 1.35 s、10 条 1.56 s、20 条 1.97 s、
+# 40 条 2.89 s、150 条 8.87 s（裸跑 1.43 s）。vulkan 后端几乎不涨
+# （40 条 0.22 s vs 裸跑 0.21 s）。实时字幕每 400~900 ms 就要重解码一次，
+# 所以条数必须有个说法：WARN 之上界面提示，MAX 之上直接截断。
+HOTWORD_WARN = 60
+HOTWORD_MAX = 120
+HOTWORD_MAX_CHARS = 40          # 单条上限：再长是句子，不是名词
+HOTWORD_EXAMPLE = (
+    "小绫\n"
+    "绫波\n"
+    "桐谷和人\n"
+    "VRChat\n"
+    "VRCDN\n"
+    "OBS Studio\n"
+    "Discord\n"
+)
+
+_SPLIT_HOTWORDS = re.compile(r"[\r\n,，、;；|]+")
+
+
+
+def parse_hotwords(raw: str | None) -> list[str]:
+    """把「一行一个 / 逗号 / 顿号 / 分号」分隔的热词表解析成优先级列表。
+
+    transcribe.cpp 的 vocabulary 是**按优先级排序的 list**：传字符串或 set 会
+    直接抛 InvalidArgument，所以这里统一出 list，并且保序去重（先写的更优先）。
+    """
+    text = (raw or "").replace("\ufeff", "")
+    seen: set[str] = set()
+    terms: list[str] = []
+    for piece in _SPLIT_HOTWORDS.split(text):
+        term = " ".join(piece.split())      # 压掉多余空白，但保留 VR Chat 里的空格
+        if not term or len(term) > HOTWORD_MAX_CHARS:
+            continue
+        key = term.casefold()
+        if key in seen:
+            continue
+        seen.add(key)
+        terms.append(term)
+        if len(terms) >= HOTWORD_MAX:
+            break
+    return terms
+
 
 # 预置端点。Index-Translate 是 B 站公开的免费翻译端点（无需密钥，只认自家 UA），
 # 模型 Index-Nailong-9B；另一条是标准 OpenAI 兼容端点，用于本机网关/DeepSeek/Ollama。
@@ -113,6 +163,10 @@ class Settings:
     # chatbox 的「正在输入」指示：ASR 一出字就点亮，不等翻译。
     typing_indicator: bool = True
     max_speech_s: float = 12.0           # 单段硬上限
+    # 热词表：只作用于**识别**阶段（译名写死留给翻译层的 system prompt，不在这里）。
+    # 开关关掉等于整张表不生效，不用清空内容。
+    hotword_enabled: bool = True
+    hotwords: str = ""                   # 一行一个，也认逗号/顿号/分号
 
     # ---- 翻译 ----
     engine: str = ENGINE_INDEX
@@ -242,6 +296,8 @@ class Settings:
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
         self.clipboard_paste_delay_ms = _clamp(self.clipboard_paste_delay_ms, 0, 5000)
+        if not isinstance(self.hotwords, str):
+            self.hotwords = ""
 
     def apply_engine_preset(self, engine: str) -> None:
         """切到某个预置端点：只覆盖端点相关字段，语言/输出配置不动。"""

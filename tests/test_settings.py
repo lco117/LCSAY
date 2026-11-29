@@ -2,7 +2,8 @@ from __future__ import annotations
 
 import json
 
-from lcsay.settings import ENGINE_PRESETS, Settings
+from lcsay.settings import (ENGINE_PRESETS, HOTWORD_MAX, Settings,
+                            parse_hotwords)
 
 
 def test_defaults_are_usable():
@@ -89,3 +90,28 @@ def test_broken_json_uses_defaults(tmp_path):
     path = tmp_path / "config.json"
     path.write_text("{ not json", encoding="utf-8")
     assert Settings.load(path).target_lang == "ja"
+
+
+def test_parse_hotwords_splits_and_dedupes():
+    raw = "小绫\n绫波、桐谷和人,  , VR Chat;VRChat；小绫"
+    assert parse_hotwords(raw) == ["小绫", "绫波", "桐谷和人", "VR Chat", "VRChat"]
+
+
+def test_parse_hotwords_caps_count_and_length():
+    many = "\n".join(f"t{i}" for i in range(HOTWORD_MAX + 80))
+    assert len(parse_hotwords(many)) == HOTWORD_MAX
+    # 单条太长的是句子不是名词，丢掉
+    assert parse_hotwords("x" * 60 + "\n小绫") == ["小绫"]
+    assert parse_hotwords("") == []
+    assert parse_hotwords(None) == []
+
+
+def test_hotword_fields_roundtrip(tmp_path):
+    path = tmp_path / "config.json"
+    s = Settings()
+    s.hotword_enabled = False
+    s.hotwords = "小绫\n绫波"
+    s.save(path)
+    back = Settings.load(path)
+    assert back.hotword_enabled is False
+    assert back.hotwords == "小绫\n绫波"
