@@ -3111,15 +3111,28 @@ class LCSAYApp:
             log.info("向导滚动定位失败：%s", exc)
 
     def _first_run_check(self) -> None:
+        """没有模型就问一次要不要现在下。
+
+        注意是**回调式**：`_ask_styled` 没有返回值（见 `_choice_dialog` 里那段
+        「阻塞等待会撞 GIL，进程当场消失」的说明），所以点「现在下载」之后的动作
+        必须写进 `on_done`。以前这里写成 `if self._ask_styled(...)`，回调永远拿不到
+        True —— 对话框点下去毫无反应，就是这么来的。
+        """
         if model_status()["present"]:
             return
-        if self._ask_styled(
-            "需要下载识别模型",
-            "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）。\n"
-            "下载完就能开始说话，也可以稍后到「模型与关于」页自己点下载。",
-            "现在下载", "稍后",
-        ):
+
+        def after(ok) -> None:
+            if not ok:
+                return
+            self._switch_tab(7)      # 进度条和「下载模型」按钮都在「模型与关于」页
             self._start_download()
+
+        self._ask_styled(
+            "需要下载识别模型",
+            "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）。" + chr(10) +
+            "下载完就能开始说话，也可以稍后到「模型与关于」页自己点下载。",
+            "现在下载", "稍后", on_done=after,
+        )
 
     def _open(self, path: Path) -> None:
         try:
