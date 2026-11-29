@@ -2145,14 +2145,77 @@ class LCSAYApp:
             text=tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
 
     # ---------- 其它 ----------
+    def _ask_styled(self, title: str, message: str, ok_text: str,
+                    cancel_text: str | None = None) -> bool:
+        """自绘确认框。
+
+        tkinter.messagebox 弹的是系统灰白窗口：深色主题下突然一块白板，
+        还看不出属于哪个程序（无边框主窗口没有窗口从属关系）。这里用同一套
+        palette + RoundButton 画一个，跟着主窗口居中，Esc 取消、回车确认。
+        """
+        result = {"ok": False}
+        win = tk.Toplevel(self.root)
+        win.withdraw()
+        try:
+            win.overrideredirect(True)
+        except tk.TclError:
+            pass
+        win.configure(bg=self.palette.bg)
+        card = tk.Frame(win, bg=self.palette.surface, highlightthickness=1,
+                        highlightbackground=self.palette.border)
+        card.pack(fill="both", expand=True)
+        tk.Label(card, text=tr(title), bg=self.palette.surface, fg=self.palette.text,
+                 font=(BASE_FONT, 13, "bold"), anchor="w").pack(
+            fill="x", padx=24, pady=(20, 8))
+        tk.Label(card, text=tr(message), bg=self.palette.surface, fg=self.palette.text,
+                 font=(BASE_FONT, 10), justify="left", wraplength=520, anchor="w").pack(
+            fill="x", padx=24)
+        buttons = tk.Frame(card, bg=self.palette.surface)
+        buttons.pack(fill="x", padx=24, pady=(18, 18))
+
+        def close(ok: bool) -> None:
+            result["ok"] = ok
+            for step in (win.grab_release, win.destroy):
+                try:
+                    step()
+                except Exception:
+                    pass
+
+        RoundButton(buttons, tr(ok_text), lambda: close(True), self.palette,
+                    kind="primary", width=128, height=34,
+                    font=(BASE_FONT, 10, "bold"),
+                    bg=self.palette.surface).pack(side="right")
+        if cancel_text:
+            RoundButton(buttons, tr(cancel_text), lambda: close(False), self.palette,
+                        kind="ghost", width=92, height=34, font=(BASE_FONT, 10),
+                        bg=self.palette.surface).pack(side="right", padx=(0, 8))
+        win.bind("<Escape>", lambda _e: close(False))
+        win.bind("<Return>", lambda _e: close(True))
+        win.update_idletasks()
+        width, height = win.winfo_width(), win.winfo_height()
+        px, py = self.root.winfo_rootx(), self.root.winfo_rooty()
+        pw, ph = self.root.winfo_width(), self.root.winfo_height()
+        win.geometry(f"+{px + max(0, (pw - width) // 2)}+{py + max(0, (ph - height) // 3)}")
+        win.deiconify()
+        win.lift()
+        try:
+            win.transient(self.root)
+            win.focus_force()      # 键盘事件跟着焦点走：不抢焦点 Esc/回车就收不到
+            win.grab_set()
+        except tk.TclError:
+            pass
+        self.root.wait_window(win)
+        return bool(result["ok"])
+
     def _first_run_check(self) -> None:
         if model_status()["present"]:
             return
-        answer = messagebox.askyesno(
-            tr("需要下载识别模型"),
-            tr("首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）。\n现在开始下载吗？"),
-        )
-        if answer:
+        if self._ask_styled(
+            "需要下载识别模型",
+            "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）。\n"
+            "下载完就能开始说话，也可以稍后到「模型与关于」页自己点下载。",
+            "现在下载", "稍后",
+        ):
             self._start_download()
 
     def _open(self, path: Path) -> None:

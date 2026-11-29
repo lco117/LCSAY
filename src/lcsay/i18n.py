@@ -1371,3 +1371,32 @@ EXTRA9: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA9.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+EXTRA10: dict[str, dict[str, str]] = {
+    "现在下载": {"en": "Download now", "ja": "今すぐダウンロード", "de": "Jetzt herunterladen",
+                 "ko": "지금 다운로드", "es": "Descargar ahora", "ru": "Скачать сейчас"},
+    "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）。\n"
+    "下载完就能开始说话，也可以稍后到「模型与关于」页自己点下载。": {
+        "en": "The first run needs the Qwen3-ASR model (about 811 MiB, resumable). "
+              "Once it downloads you can start talking right away; you can also do it "
+              "later from the Model & about page.",
+        "ja": "初回起動時に Qwen3-ASR モデル（約 811 MiB、レジューム対応）を"
+              "ダウンロードします。完了すればすぐ話せます。「モデル・情報」ページから"
+              "後で実行することもできます。",
+        "de": "Beim ersten Start wird das Qwen3-ASR-Modell (ca. 811 MiB, fortsetzbar) "
+              "heruntergeladen. Danach kann es sofort losgehen; du kannst es auch später "
+              "auf der Seite „Modell & Info“ starten.",
+        "ko": "첫 실행 시 Qwen3-ASR 모델(약 811 MiB, 이어받기 지원)을 내려받습니다. "
+              "완료되면 바로 말할 수 있고, 「모델 및 정보」 페이지에서 나중에 받아도 됩니다.",
+        "es": "En el primer inicio hay que descargar el modelo Qwen3-ASR (unos 811 MiB, "
+              "reanudable). Cuando termine podrás empezar a hablar; también puedes hacerlo "
+              "más tarde desde la página «Modelo e información».",
+        "ru": "При первом запуске нужно скачать модель Qwen3-ASR (около 811 MiB, "
+              "с докачкой). После загрузки можно сразу говорить; можно и позже на "
+              "странице «Модель и о программе».",
+    },
+}
+
+for _msgid, _per_lang in EXTRA10.items():
+    for _lang, _text in _per_lang.items():
+        CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
