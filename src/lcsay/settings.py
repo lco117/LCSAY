@@ -607,6 +607,9 @@ class Settings:
     # 私有仓库必须给只读 token（fine-grained PAT，权限只要 Contents: read）；
     # 也可以放在环境变量 LCSAY_GITHUB_TOKEN 里，优先环境变量。
     update_token: str = ""
+    # 前缀式更新镜像，代理优先：默认 "" 用内置表（v4.gh-proxy.org → gh-proxy.com → 直连）；
+    # "none"/"direct" 只用直连；也可以填自己的代理，如 "https://v4.gh-proxy.org/"。
+    update_mirror: str = ""
     skipped_version: str = ""             # 用户点过「跳过此版本」的版本号
 
     # ---- 外观 ----
