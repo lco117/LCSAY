@@ -1313,7 +1313,7 @@ class LCSAYApp:
         self.speaker_hotkey_entry.grid(row=3, column=1, sticky="w", pady=3)
         self._field(body, 4, "句界静音 ms")
         self._spin(body, 4, "speaker_vad_silence_ms", 200, 2000, 50)
-        self._check(body, 5, "speaker_pin", "在屏幕左上角显示固定窗口")
+        self._check(body, 5, "speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）")
         self._hint(body, 6, "采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择："
                             "拔耳机或换默认设备时会提示重连。源语言选「自动」由识别模型判断"
                             "对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。")
@@ -1781,7 +1781,7 @@ class LCSAYApp:
         self._labelled_entry(body, 3, "", "speaker_hotkey", 18)
         self._field(body, 4, "句界静音 ms")
         self._spin(body, 4, "speaker_vad_silence_ms", 200, 2000, 50)
-        self._check(body, 5, "speaker_pin", "在屏幕左上角显示固定窗口")
+        self._check(body, 5, "speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）")
         self._hint(body, 6, "采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择："
                             "拔耳机或换默认设备时会提示重连。源语言选「自动」由识别模型判断"
                             "对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。")

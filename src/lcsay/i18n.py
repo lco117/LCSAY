@@ -2372,3 +2372,11 @@ for _code, _table in CATALOG.items():
         continue
     for _msgid, _en in list(_FALLBACK_EN.items()):
         _table.setdefault(_msgid, _en)
+
+_FALLBACK_EN.update({
+    '显示窗口（可拖到任意位置，下次打开回到原位）': 'Show the window (drag it anywhere; it reopens where you left it)',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    _table.setdefault('显示窗口（可拖到任意位置，下次打开回到原位）', 'Show the window (drag it anywhere; it reopens where you left it)')
