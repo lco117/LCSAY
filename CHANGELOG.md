@@ -27,9 +27,13 @@
   换线路会丢掉 `.part` 重下（不同出口的半截包拼起来可能长度对、内容错）。
   设置项 `update_mirror` / 环境变量 `LCSAY_UPDATE_MIRROR` 可覆盖：留空用内置表，
   填前缀用你自己的代理，填 `none`/`direct` 只用直连。
-- **校验和与线路解耦**：优先用 release JSON 里的 `asset.digest`（`sha256:…`，查版本时从官方 API 拿到），
-  `SHA256SUMS.txt` 作为第二证据；两者都在就交叉比对，都取不到直接拒绝安装。
-  镜像被投毒也装不上，因为期望值不经过镜像。
+- **校验和跟着锚走（信任边界）**：`asset.digest`（`sha256:…`）只有在 release JSON 来自
+  **官方 `api.github.com` 直连**时才算数；查版本因此改成「官方优先、镜像兜底」。
+  JSON 一旦是代理给的（`info.trusted=False`），包和期望哈希都出自同一出口、校验等于自证，
+  这条更新**不自动安装**，只打开下载页；确实信任某台代理时设 `update_trust_proxy=true`
+  （或 `LCSAY_UPDATE_TRUST_PROXY=1`）才放行。
+  `SHA256SUMS.txt` 作为第二证据，两者都在就交叉比对，都取不到拒绝安装。
+  字节流（zip）仍然代理优先 —— 它要过这个锚。
 - **token 只发给 GitHub 官方域名**：前缀镜像转发的是 `github.com/...` 静态路径，本来不吃
   `Authorization`，发过去只会白送；私有仓库走直连。
 - 顺手修掉 `local_models.py` 里 `GITHUB_FALLBACKS` / `LCSAY_GITHUB_MIRROR` 只声明不生效的死代码：

@@ -162,9 +162,25 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 内置 `DEFAULT_MIRRORS`。值可以是单个前缀、多个用逗号/空格分隔，或 `none`/`direct`/`off`/`0`
 （只用直连）。运行时下载对应 `LCSAY_GITHUB_MIRROR`。
 
-校验与线路无关：`check()` 时就从 release JSON 拿到 `asset.digest`（`sha256:…`），
-`verify(zip, sums, expected_sha256=…)` 先比 digest、再比 `SHA256SUMS.txt`、两者都在就交叉比对。
-两个都没有时 `require_sums=True` 直接拒装 —— 镜像被投毒也装不上。
+### 信任边界：字节流可以过代理，锚不行
+
+`verify(zip, sums, expected_sha256=…)` 先比 `asset.digest`、再比 `SHA256SUMS.txt`，
+两者都在就交叉比对，都没有时 `require_sums=True` 直接拒装。
+
+但 digest 本身是 release JSON 里的一个字段 —— **谁能决定 JSON 来自哪，谁就能决定期望值**。
+镜像能返回 JSON，就能自己填 `digest`、自己填 `browser_download_url`，那「包 + 期望值」
+出自同一台代理，校验是自证。所以两条路分开：
+
+| 东西 | 线路顺序 | 不可信时的后果 |
+|---|---|---|
+| release JSON（版本号、digest、下载地址） | 官方 `api.github.com` 直连 → 镜像兜底 | `info.trusted=False`，`can_auto_install()` 为假，只打开下载页 |
+| zip 字节流 | 镜像（v4 → gh-proxy）→ 直连 | 无所谓，要过上面那个锚 |
+
+`update_trust_proxy=true` / `LCSAY_UPDATE_TRUST_PROXY=1` 是显式的「我信任这台代理」开关，
+打开后镜像 JSON 也能当锚 —— 别在不可控网络里开。
+
+彻底方案是签名而不是哈希：离机私钥（minisign / Ed25519）签 `SHA256SUMS.txt`，公钥编进程序，
+镜像怎么投毒都验不过；Windows 侧再加 Authenticode 主题名 + 指纹 pin（现在包没签名）。
 
 排查：`LCSAY.exe check-update` 会打印命中的线路和 digest 有无；更新卡住看
 `%TEMP%\lcsay-update\` 下的 `.part` 与日志里的「线路 x/y 失败」。
