@@ -35,6 +35,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from .cache import TranslationCache
 from .chunking import build_messages, cap_pages, merge_bubble, resolve_separator
 
 log = logging.getLogger("incr")
@@ -109,6 +110,9 @@ class IncrementalTranslator:
                           "guard_passed": 0, "pages_sent": 0, "multi_page": 0,
                           "pages_max": 0, "page_hist": {},
                           "req_ms": [], "started_at": time.time()}
+            self._cache = TranslationCache(
+                capacity=int(getattr(cfg, "cache_size", 512) or 0)
+                if bool(getattr(cfg, "cache_enabled", True)) else 0)
             self.active = True
             for i in range(concurrency):
                 t = threading.Thread(target=self._worker, name=f"incr-tr-{i}", daemon=True)
@@ -256,8 +260,24 @@ class IncrementalTranslator:
             changed.source_lang = source
         return changed
 
+    def _target_lang_for(self, item: _Item) -> str:
+        """这条句子最终翻成哪种语言（缓存键要用它）。"""
+        variant = self._variant_for(item.channel)
+        if variant is not None:
+            return str(getattr(variant, "target_lang", "") or "")
+        return str(getattr(self._settings(), "target_lang", "") or "")
+
     def _translate(self, item: _Item):
         cfg = self._settings()
+        target = self._target_lang_for(item)
+        cached = self._cache.get(item.src, target)
+        if cached is not None:
+            metrics = dict(item.meta or {})
+            metrics["translate_ms"] = 0
+            metrics["cached"] = True
+            with self._lock:
+                self.stats["cache_hits"] = int(self.stats.get("cache_hits", 0)) + 1
+            return (cached, item.src, metrics)
         variant = self._variant_for(item.channel)
         try:
             translator = self._translator_factory(variant)
@@ -312,6 +332,7 @@ class IncrementalTranslator:
                         self.stats.get("retried_standalone", 0)) + 1
             metrics = dict(item.meta or {})
             metrics["translate_ms"] = round(ms)
+            self._cache.put(item.src, target, dst)
             return (dst, src, metrics)
         return None
 
@@ -546,6 +567,9 @@ class IncrementalTranslator:
                 "pages_max": int(self.stats.get("pages_max", 0)),
                 "page_hist": dict(self.stats.get("page_hist") or {}),
                 "retried_standalone": int(self.stats.get("retried_standalone", 0)),
+                "by_channel": dict(self.stats.get("by_channel") or {}),
+                "cache_hits": int(self.stats.get("cache_hits", 0)),
+                "cache": (self._cache.snapshot() if getattr(self, "_cache", None) else {}),
                 "avg_ms": round(sum(ms) / len(ms)) if ms else 0,
                 "bubble_chars": len(self._bubble_text),
                 "bubble_pairs": len(self._bubble),

@@ -504,6 +504,10 @@ class Settings:
     custom_langs: str = ""
     timeout_s: float = 12.0
     context_sentences: int = 1           # 前文句数（散文路只用到最后一句）
+    # 译文缓存：OCR 与系统声音会反复看到同一句（菜单、"确定"、加载提示），
+    # 命中就把 300~400 毫秒压到微秒级。只在进程内有效，退出即清。
+    cache_enabled: bool = True
+    cache_size: int = 512
     concurrency: int = 2                 # 翻译并发 worker 数
     batch_sentences: int = 3             # 一条 chatbox 里最多几句
     merge_below_chars: int = 50          # 上一条短于这个字数就接着往上长
@@ -673,6 +677,7 @@ class Settings:
             self.target_lang = "ja"
         self.context_sentences = _clamp(self.context_sentences, 0, 3)
         self.concurrency = _clamp(self.concurrency, 1, 4)
+        self.cache_size = _clamp(self.cache_size, 0, 4096)
         self.batch_sentences = _clamp(self.batch_sentences, 1, 5)
         self.merge_below_chars = _clamp(self.merge_below_chars, 0, 200)
         self.chunk_limit = _clamp(self.chunk_limit, 20, 144)
