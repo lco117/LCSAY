@@ -260,7 +260,9 @@ def _cmd_check_update(args) -> int:
     if info.zip_asset:
         _p(f"  安装包：{info.zip_asset.name}  "
            f"{info.zip_asset.size / 1024 / 1024:.1f} MB")
-    _p(f"  校验和：{'有' if info.sums_asset else '无'}")
+    digest = info.zip_asset.sha256 if info.zip_asset else ""
+    _p(f"  校验和：{'SHA256SUMS.txt 有' if info.sums_asset else 'SHA256SUMS.txt 无'}"
+       f" · asset digest {'有' if digest else '无'} · 线路 {info.route or '未记录'}")
     notes = (info.notes or "").strip().splitlines()
     if notes:
         _p("  更新说明：")
@@ -321,7 +323,8 @@ def _cmd_update(args) -> int:
     try:
         zip_path = download_with_progress(info)
         sums = updater.fetch_sums(info)
-        updater.verify(zip_path, sums)
+        digest = info.zip_asset.sha256 if info.zip_asset else ""
+        updater.verify(zip_path, sums, expected_sha256=digest)
     except UpdateError as exc:
         _p(f"更新中止：{exc}")
         return 1

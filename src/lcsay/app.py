@@ -3556,7 +3556,8 @@ class LCSAYApp:
                 path = self.updater.download(info, progress=self.update_progress,
                                              cancel=self.update_cancel)
                 sums = self.updater.fetch_sums(info)
-                self.updater.verify(path, sums)
+                digest = info.zip_asset.sha256 if info.zip_asset else ""
+                self.updater.verify(path, sums, expected_sha256=digest)
                 plan = self.updater.apply(path, restart=True)
                 self.events.put(("update_done", plan))
             except UpdateError as exc:
@@ -3573,11 +3574,13 @@ class LCSAYApp:
             return
         total = progress.total or 0
         if progress.phase == "downloading":
-            self.toast_detail.configure(
-                text=tr("下载中 {pct}% · {done} / {total} MB",
+            detail = tr("下载中 {pct}% · {done} / {total} MB",
                         pct=f"{progress.percent:.0f}",
                         done=f"{progress.done / 1024 / 1024:.1f}",
-                        total=f"{total / 1024 / 1024:.1f}"))
+                        total=f"{total / 1024 / 1024:.1f}")
+            if progress.route:
+                detail = f"{detail} · {progress.route}"
+            self.toast_detail.configure(text=detail)
         elif progress.phase == "verifying":
             self.toast_detail.configure(text="校验安装包…")
         elif progress.phase == "staged":
