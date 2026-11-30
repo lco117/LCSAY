@@ -157,6 +157,7 @@ class Engine:
             config_provider=settings_provider,
             on_published=self._on_published,
             send=self._send_chatbox,
+            on_failed=self._on_translate_failed,
         )
         self._history = HistoryLog()
         # 非麦克风通道的出口（屏幕固定窗口等）。界面启动时往这里注册，
@@ -689,9 +690,70 @@ class Engine:
         return {
             "phase": self._ocr_phase,
             "models": models,
+            "loaded": self._ocr_engine is not None,   # 两个 ONNX 会话建好了没有
+            "last_ms": round(float(getattr(self, "_ocr_ms", 0.0))),
             "running": bool(watcher is not None and watcher.is_alive()),
             "snapshot": (watcher.snapshot() if watcher is not None else {}),
         }
+
+    def load_ocr_models(self) -> dict:
+        """把检测 + 识别两个 ONNX 会话建起来（首次一两秒）。已经建过就直接返回。"""
+        if self._ocr_engine is not None:
+            return {"ok": True, "already": True}
+        from .ocr_models import det_path, extract_charset, rec_path, status as ocr_status
+
+        models = ocr_status()
+        if not models.get("installed"):
+            missing = "、".join(models.get("missing") or [])
+            self._ocr_phase = "error"
+            return {"ok": False,
+                    "error": f"缺少图像识别模型（{missing}），请先在「图像识别」页下载"}
+        charset = extract_charset()
+        if not charset:
+            self._ocr_phase = "error"
+            return {"ok": False, "error": "字符表为空：识别模型的 inference.yml 不完整"}
+        try:
+            from .ocr import OcrEngine
+
+            self._ocr_engine = OcrEngine(det_path(), rec_path(), charset)
+        except Exception as exc:
+            self._ocr_phase = "error"
+            self.last_error = f"加载图像识别模型失败：{exc}"
+            log.warning("%s", self.last_error)
+            return {"ok": False, "error": self.last_error}
+        self._ocr_phase = "loaded"
+        log.info("图像识别模型已加载：%d 个字符", len(charset))
+        return {"ok": True, "charset": len(charset)}
+
+    def ocr_once(self, region=None) -> dict:
+        """抓一帧、识别一次，用完即止 —— 不做轮询，也不记住区域。
+
+        返回 {"ok": True, "text", "ms"} 或 {"ok": False, "error"}。
+        """
+        loaded = self.load_ocr_models()
+        if not loaded.get("ok"):
+            return {"ok": False, "error": loaded.get("error") or "图像识别模型不可用"}
+        try:
+            from .screen import grab
+
+            frame = grab(tuple(region) if region else None)
+        except Exception as exc:
+            return {"ok": False, "error": f"抓屏失败：{exc}"}
+        if frame is None:
+            return {"ok": False, "error": "抓屏失败：没有拿到画面"}
+        began = time.time()
+        try:
+            result = self._ocr_engine.recognize(frame)
+        except Exception as exc:
+            self._ocr_phase = "error"
+            self.last_error = f"识别失败：{exc}"
+            log.warning("%s", self.last_error)
+            return {"ok": False, "error": self.last_error}
+        self._ocr_ms = (time.time() - began) * 1000.0
+        self._ocr_phase = "idle"
+        text = (result.text or "").strip()
+        return {"ok": True, "text": text, "ms": round(self._ocr_ms),
+                "lines": len(text.splitlines())}
 
     def start_ocr(self) -> dict:
         """开始识别屏幕文字。模型没装就明确说缺什么，不去偷偷下载 30 MB。"""
@@ -737,10 +799,32 @@ class Engine:
             except Exception:
                 pass
         self._ocr_phase = "idle"
-        # 本地翻译服务（llama-server 子进程）。默认不启动，用户点"加载"才占显存。
-        self._local_engine = None
         self.emit("state", self.state())
         return {"ok": True}
+
+    def _on_translate_failed(self, src: str, meta: dict, channel: str) -> None:
+        """翻译没出结果：窗口类通道（系统声音 / 屏幕文字）直接退回原文。
+
+        端点挂了、本地服务没起来、超时……这些都发生在翻译层，出口一侧只会看到
+        「这条没了」。窗口本来就只给自己看，先看到原文，比看到一片空白有用。
+        """
+        if channel not in ("speaker", "ocr"):
+            return
+        text = (src or "").strip()
+        if not text:
+            return
+        payload = dict(meta or {})
+        payload.update({"channel": channel, "untranslated": True})
+        try:
+            self.router.deliver(channel, text, payload)
+        except Exception as exc:                # noqa: BLE001
+            log.info("退回原文失败（%s）：%s", channel, exc)
+        # 控制页那本账也要有这一条：译文列写 —，翻译列写 —，用户能看出「这条没翻出来」
+        self.emit("untranslated", {
+            "dst": "", "src": text, "channel": channel, "ts": time.time(),
+            "stt_ms": (meta or {}).get("stt_ms"), "translate_ms": None,
+            "chatbox": [], "untranslated": True,
+        })
 
     def _on_ocr_text(self, text: str, meta: dict | None = None) -> None:
         """识别出一段屏幕文字：要翻译就进翻译队列，不翻译就直接送出口。"""

@@ -55,11 +55,15 @@ class _Item:
 class IncrementalTranslator:
     """生命周期：begin → feed* → end。发布出去的内容不再改写（chatbox 撤不回）。"""
 
-    def __init__(self, translator_factory, config_provider, on_published=None, send=None) -> None:
+    def __init__(self, translator_factory, config_provider, on_published=None, send=None,
+                 on_failed=None) -> None:
         self._translator_factory = translator_factory
         self._cfg = config_provider
         self.on_published = on_published      # callback(dst, src)，发布顺序调用
         self.send = send                      # callback(text, min_interval_s)，None = 只翻译不发
+        #: 翻译没出结果时回调 (src, meta, channel)。窗口类出口靠它退回原文——
+        #: 端点连不上就整条消失，用户只会看到「窗口里什么都没有」。
+        self.on_failed = on_failed
 
         self._lock = threading.RLock()
         self._cv = threading.Condition(self._lock)
@@ -236,6 +240,12 @@ class IncrementalTranslator:
                     metrics["channel"] = item.channel
                     self._results[item.seq] = (dst, src, metrics, item.channel)
                 self._cv.notify_all()
+            # 回调放在锁外：出口可能同步进到引擎/界面，别在持锁时回调
+            if pair is None and self.on_failed is not None:
+                try:
+                    self.on_failed(item.src, dict(item.meta or {}), item.channel)
+                except Exception:               # noqa: BLE001
+                    pass
 
     def _variant_for(self, channel: str):
         """按通道给翻译器一份改过目标语言的设置副本（None = 用原设置）。
