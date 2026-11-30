@@ -67,7 +67,8 @@ class PinBox:
     def __init__(self, root: tk.Misc, palette: Palette = DARK, title: str = "系统声音",
                  x: int = 16, y: int = 16, lines: int = 3, width: int = DEFAULT_WIDTH,
                  opacity: float = 0.92,
-                 on_move: Callable[[int, int], None] | None = None) -> None:
+                 on_move: Callable[[int, int], None] | None = None,
+                 on_close: Callable[[], None] | None = None) -> None:
         self.root = root
         self.palette = palette
         self.title = title
@@ -75,7 +76,11 @@ class PinBox:
         self.width = max(220, int(width))
         self.opacity = max(0.3, min(1.0, float(opacity)))
         self.on_move = on_move
+        self.on_close = on_close
         self._lines: list[str] = []
+        #: 与 _lines 一一对应的行类型：normal / note（灰）/ error（红）。
+        #: 识别失败、翻译没出来这类事要在窗口里看得见，不能只写日志。
+        self._kinds: list[str] = []
         self._drag: tuple[int, int] | None = None
         self._closed = False
 
@@ -111,6 +116,17 @@ class PinBox:
             widget.bind("<B1-Motion>", self._on_drag)
             widget.bind("<ButtonRelease-1>", self._on_release)
             widget.bind("<Button-3>", lambda _e: self._close_menu())
+
+        self.text.tag_configure("error", foreground=palette.danger)
+        self.text.tag_configure("note", foreground=palette.text_dim)
+
+        self.close_label = tk.Label(
+            self.win, text="×", bg=bg, fg=palette.text_dim, bd=0,
+            font=("Microsoft YaHei UI", 12, "bold"), cursor="hand2", padx=0, pady=0)
+        self.close_label.place(x=self.width - 28, y=PAD - 6, width=22, height=20)
+        self.close_label.bind("<Button-1>", lambda _e: self.close())
+        self.close_label.bind("<Enter>", lambda _e: self.close_label.configure(fg=palette.danger))
+        self.close_label.bind("<Leave>", lambda _e: self.close_label.configure(fg=palette.text_dim))
 
         self._toolwindow()
         self._apply_round_region()
@@ -162,6 +178,9 @@ class PinBox:
             self.win.configure(bg=bg)
             self.title_label.configure(bg=bg, fg=palette.text_dim)
             self.text.configure(bg=bg, fg=palette.text)
+            self.text.tag_configure("error", foreground=palette.danger)
+            self.text.tag_configure("note", foreground=palette.text_dim)
+            self.close_label.configure(bg=bg, fg=palette.text_dim)
         except Exception:
             pass
 
@@ -192,11 +211,13 @@ class PinBox:
         self.hide()
 
     # ---------- 内容 ----------
-    def append(self, text: str, meta: dict | None = None) -> None:
+    def append(self, text: str, meta: dict | None = None, kind: str = "normal") -> None:
+        """追加一行。kind: normal / note / error（error 用红字）。"""
         item = cap_text(text)
         if not item:
             return
         self._lines = push_line(self._lines, item, self.max_lines)
+        self._kinds = (self._kinds + [kind])[-len(self._lines):]
         if self._closed:
             return
         try:
@@ -218,15 +239,25 @@ class PinBox:
         try:
             self.text.configure(state="normal")
             self.text.delete("1.0", "end")
+            kinds = list(self._kinds) + ["normal"] * (len(self._lines) - len(self._kinds))
             # 最新的在最上面：固定窗口不滚动，读的人眼睛不用动
-            for line in reversed(self._lines):
-                self.text.insert("end", line + "\n")
+            for line, kind in reversed(list(zip(self._lines, kinds))):
+                tag = kind if kind in ("error", "note") else ""
+                self.text.insert("end", line + chr(10), tag or ())
             self.text.configure(state="disabled")
         except Exception:
             pass
 
+    def append_error(self, text: str) -> None:
+        """红字：识别失败、翻译没出来这类事，直接写在窗口里。"""
+        self.append(text, kind="error")
+
+    def append_note(self, text: str) -> None:
+        self.append(text, kind="note")
+
     def clear(self) -> None:
         self._lines = []
+        self._kinds = []
         if not self._closed:
             try:
                 self.root.after(0, self._redraw)
@@ -263,6 +294,15 @@ class PinBox:
             return bool(self.win.winfo_viewable())
         except Exception:
             return False
+
+    def close(self) -> None:
+        """点标题栏右端的 ×：窗口收掉，并通知界面（系统声音要停采集、OCR 要停识别）。"""
+        self.destroy()
+        if self.on_close is not None:
+            try:
+                self.on_close()
+            except Exception as exc:            # noqa: BLE001 - 关窗口失败不能弹异常
+                log.info("固定窗口关闭回调失败：%s", exc)
 
     def destroy(self) -> None:
         self._closed = True
