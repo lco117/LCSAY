@@ -17,17 +17,30 @@
 3. **必须校验**。下载完对 `SHA256SUMS.txt` 比哈希，解压前检查路径穿越，
    替换前把旧目录备份一份。任何一步失败都保留旧版本可继续用。
 
-4. **代理优先**。GitHub 静态下载在国内实测直接不通（本机 2026-12：12 秒零字节），
-   所以查版本 / 取校验和 / 下包三条路都先走前缀式镜像：
-   `https://v4.gh-proxy.org/` → `https://gh-proxy.com/` → 直连（垫底）。
-   前缀式 = `镜像 + 完整原 URL`。两个镜像实测都能透传 api.github.com 与 Range（206）。
-   代理是可信出口，但 `Authorization` 仍只发 GitHub 官方域名：镜像转发的是
-   `github.com/...` 静态路径，本来不吃 token，发过去只会白送。
+4. **字节流代理优先，信任锚必须是官方域名。** 两条边界必须分开看：
+
+   * **字节流（zip）**：GitHub 静态下载在国内实测直接不通（本机 2026-12：12 秒零字节），
+     所以包体先走前缀式镜像 `https://v4.gh-proxy.org/` → `https://gh-proxy.com/` → 直连。
+     这没关系，因为字节要过第 3 条的校验。
+   * **信任锚（release JSON 及其 `digest`）**：只认 `api.github.com` 直连。
+     镜像能拿到 JSON 就能自己填 `digest`、自己填 `browser_download_url`，那时
+     「包 + 期望值」都出自同一台代理，校验等于自证 —— 这是把代码执行权交给代理。
+     所以查版本时官方域名排第一；镜像 JSON 只当「发现新版本」用，`info.trusted=False`，
+     默认**不允许**自动替换安装目录（见 `can_auto_install()`），只打开下载页。
+     确实信任某台代理时，设 `update_trust_proxy=true`（或环境变量
+     `LCSAY_UPDATE_TRUST_PROXY=1`）才放行。
+
+   前缀式 = `镜像 + 完整原 URL`；两个镜像实测都能透传 api.github.com 与 Range（206）。
+   `Authorization` 只发 GitHub 官方域名：镜像转发的是 `github.com/...` 静态路径，
+   本来不吃 token，发过去只会白送。
+
    注意 urllib 会自带系统代理（Windows 读 WinINET）：装了 Clash 之类时「直连」
    其实也走本机代理，实测 1.84 MB/s；同样的机器走 v4 是 18.5 MB/s。
 
-5. **校验和与线路解耦**。asset JSON 带 `digest: sha256:…`，查版本时就拿到了；
-   即使包是镜像下来的，期望值仍来自官方 API，镜像被投毒也装不上。
+5. **校验和跟着锚走**。官方 JSON 的 `asset.digest` 才是权威期望值；`SHA256SUMS.txt`
+   是第二证据，两条都有就交叉比对。锚不可信（`trusted=False`）时不自动安装，
+   而不是假装校验过了。彻底解决要靠签名：离机私钥签 release、公钥编进程序，
+   这样无论字节从哪条线路来都能验 —— 见 docs/RELEASE.md 第 8 节。
 """
 
 from __future__ import annotations
@@ -69,6 +82,8 @@ ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com"
 DEFAULT_MIRRORS = ("https://v4.gh-proxy.org/", "https://gh-proxy.com/")
 MIRROR_ENV = "LCSAY_UPDATE_MIRROR"
 MIRROR_OFF = ("none", "off", "direct", "0")
+#: 明确信任代理时才会把镜像返回的 release JSON 当校验锚（默认关）
+TRUST_PROXY_ENV = "LCSAY_UPDATE_TRUST_PROXY"
 
 
 # ---------------------------------------------------------------- 检查节流
@@ -158,6 +173,7 @@ class ReleaseInfo:
     zip_asset: Asset | None = None
     sums_asset: Asset | None = None
     route: str = ""           # 实际命中的线路（镜像域名 / 「直连 host」）
+    trusted: bool = False     # JSON 是否来自官方域名：False = 只能发现，不能当校验锚
 
     def to_dict(self) -> dict:
         return {
@@ -172,6 +188,7 @@ class ReleaseInfo:
             "has_checksum": self.sums_asset is not None,
             "digest": bool(self.zip_asset and self.zip_asset.sha256),
             "route": self.route,
+            "trusted": self.trusted,
         }
 
 
@@ -255,11 +272,36 @@ class Updater:
                 unique.append(item)
         return unique
 
+    def _official_routes(self, url: str) -> list[str]:
+        """信任锚专用：官方域名在前，镜像只作兜底（命中镜像时 JSON 不可信）。"""
+        seen: set[str] = set()
+        unique: list[str] = []
+        for item in [url] + [prefix + url for prefix in self.mirrors]:
+            if item not in seen:
+                seen.add(item)
+                unique.append(item)
+        return unique
+
     def _route_label(self, url: str) -> str:
         if not url:
             return ""
         host = (urlparse(url).hostname or "").lower()
         return f"直连 {host}" if self._is_github(url) else (host or "镜像")
+
+    def can_auto_install(self, info: ReleaseInfo) -> bool:
+        """能不能自动替换安装目录。
+
+        锚不可信（JSON 过了代理）时默认只提示 + 打开下载页：那时包与期望哈希
+        都出自同一台代理，校验是自证。信任代理的人可以显式打开
+        ``update_trust_proxy`` / ``LCSAY_UPDATE_TRUST_PROXY=1``。
+        """
+        if info.trusted:
+            return True
+        raw = (os.environ.get(TRUST_PROXY_ENV)
+               or getattr(self.settings(), "update_trust_proxy", False))
+        if isinstance(raw, str):
+            return raw.strip().lower() in ("1", "true", "yes", "on")
+        return bool(raw)
 
     def _headers(self, accept: str = "application/vnd.github+json",
                  route_url: str = "") -> dict:
@@ -277,9 +319,13 @@ class Updater:
         if not bool(getattr(self.settings(), "check_updates", True)):
             return None
         url = f"{API_ROOT}/repos/{self.repo}/releases/latest"
-        payload = self._get_json(url, timeout)
+        payload = self._read_json(self._official_routes(url), timeout)
         info = self._parse_release(payload)
         info.route = self._route_label(self.last_route)
+        info.trusted = self._is_github(self.last_route)
+        if not info.trusted:
+            log.warning("Release JSON 来自代理（%s）：只用于发现新版本，不自动安装",
+                        info.route)
         if not is_newer(info.version, self.current_version):
             log.info("已是最新：当前 %s，远端 %s", self.current_version, info.version)
             return None

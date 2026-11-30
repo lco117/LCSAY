@@ -288,7 +288,14 @@ def _cmd_update(args) -> int:
         _p("已是最新版本，无需更新")
         return 0
 
-    _p(f"更新 {updater.current_version} → {info.tag}")
+    if not updater.can_auto_install(info):
+        _p(f"Release 信息来自代理（{info.route}），期望哈希与包出自同一出口，不自动安装。")
+        _p(f"手动下载：{info.html_url}")
+        _p("确实信任这台代理：设 LCSAY_UPDATE_TRUST_PROXY=1 后重试。")
+        return 1
+
+    _p(f"更新 {updater.current_version} → {info.tag}"
+       f"（线路 {info.route or '未记录'} · 锚{'官方' if info.trusted else '代理'}）")
     progress = DownloadProgress()
     last = {"pct": -1}
 

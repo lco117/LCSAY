@@ -3543,6 +3543,17 @@ class LCSAYApp:
         info = self.update_info
         if info is None or self.update_busy:
             return
+        if not self.updater.can_auto_install(info):
+            # JSON 过了代理：期望哈希也来自代理，校验是自证。不替换安装目录。
+            self._hide_update_toast()
+            self.status_label.configure(
+                text=f"{info.tag} 的 Release 信息经代理中转，已打开下载页（校验锚非官方）")
+            log.warning("拒绝自动安装：Release 信息来自 %s", info.route)
+            try:
+                webbrowser.open(info.html_url)
+            except Exception:
+                pass
+            return
         self.update_busy = True
         self.update_cancel.clear()
         self.update_progress = DownloadProgress()

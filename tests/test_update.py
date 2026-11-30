@@ -328,3 +328,82 @@ def test_download_falls_back_past_broken_mirror(monkeypatch, tmp_path):
     assert not out.with_suffix(out.suffix + ".part").exists()
     assert "gh-proxy" in tried[0]                    # 代理优先，先试镜像
     assert progress.route.startswith("直连")          # 最后落在直连上
+
+
+# ---------------------------------------------------------------- 信任锚（官方域名）
+_JSON_BYTES = json.dumps({
+    "tag_name": "v9.9.9", "name": "v9.9.9", "body": "", "published_at": "2026-12-01",
+    "html_url": "https://github.com/a/b/releases/tag/v9.9.9",
+    "assets": [{
+        "name": "LCSAY-9.9.9-win64.zip", "size": 1,
+        "url": "https://api.github.com/repos/a/b/releases/assets/1",
+        "browser_download_url": "https://github.com/a/b/releases/download/v9.9.9/LCSAY-9.9.9-win64.zip",
+        "digest": "sha256:" + "ab" * 32,
+    }],
+}).encode("utf-8")
+
+
+class _JsonOpener:
+    """记录线路顺序；fail_direct=True 时模拟 api.github.com 直连被掐。"""
+
+    def __init__(self, fail_direct: bool = False):
+        self.fail_direct = fail_direct
+        self.tried: list[str] = []
+
+    def open(self, request, timeout=None):
+        import urllib.error
+
+        url = request.full_url
+        self.tried.append(url)
+        if self.fail_direct and url.startswith("https://api.github.com"):
+            raise urllib.error.URLError("blocked")
+        return _FakeResp(_JSON_BYTES)
+
+
+def test_official_routes_put_direct_first():
+    """信任锚路线必须直连在前 —— 镜像能填 digest，不能当锚。"""
+    updater = Updater(_settings())
+    api = "https://api.github.com/repos/a/b/releases/latest"
+    routes = updater._official_routes(api)
+    assert routes[0] == api
+    assert routes[1].startswith("https://v4.gh-proxy.org/")
+    assert updater._routes(api)[0].startswith("https://v4.gh-proxy.org/")   # 字节流仍代理优先
+
+
+def test_check_marks_trusted_when_json_comes_direct(monkeypatch):
+    import lcsay.update as update_mod
+
+    opener = _JsonOpener()
+    monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: opener)
+    info = Updater(_settings(), current_version="1.0.0").check()
+    assert opener.tried[0] == "https://api.github.com/repos/lco117/LCSAY/releases/latest"
+    assert info.trusted is True
+    assert info.route == "直连 api.github.com"
+
+
+def test_check_marks_untrusted_when_json_comes_via_mirror(monkeypatch):
+    import lcsay.update as update_mod
+
+    opener = _JsonOpener(fail_direct=True)
+    monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: opener)
+    info = Updater(_settings(), current_version="1.0.0").check()
+    assert info.trusted is False
+    assert "gh-proxy" in opener.tried[1]
+
+
+def test_auto_install_needs_official_anchor_or_explicit_trust(monkeypatch):
+    from lcsay.update import ReleaseInfo
+
+    monkeypatch.delenv("LCSAY_UPDATE_TRUST_PROXY", raising=False)
+    updater = Updater(_settings())
+    untrusted = ReleaseInfo(tag="v9.9.9", version="v9.9.9", name="", notes="",
+                            published_at="", html_url="", route="v4.gh-proxy.org")
+    assert updater.can_auto_install(untrusted) is False
+    untrusted.trusted = True
+    assert updater.can_auto_install(untrusted) is True
+
+    untrusted.trusted = False
+    monkeypatch.setenv("LCSAY_UPDATE_TRUST_PROXY", "1")
+    assert updater.can_auto_install(untrusted) is True
+    monkeypatch.delenv("LCSAY_UPDATE_TRUST_PROXY")
+    assert Updater(_settings(update_trust_proxy=True)).can_auto_install(untrusted) is True
