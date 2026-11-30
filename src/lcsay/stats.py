@@ -55,6 +55,13 @@ class Stats:
     last_used: str = ""
     by_target: dict[str, int] = field(default_factory=dict)
     by_source: dict[str, int] = field(default_factory=dict)
+    # 分通道累计："mic"（我说的话）/ "speaker"（系统声音）/ "ocr"（屏幕文字）。
+    # 两条通道的延迟不该混在一起平均：麦克风一条慢和系统声音一条慢是两回事。
+    by_channel: dict[str, int] = field(default_factory=dict)
+    channel_stt_seconds: dict[str, float] = field(default_factory=dict)
+    channel_stt_count: dict[str, int] = field(default_factory=dict)
+    channel_translate_seconds: dict[str, float] = field(default_factory=dict)
+    channel_translate_count: dict[str, int] = field(default_factory=dict)
     daily: dict[str, dict] = field(default_factory=dict)   # "2026-11-20" -> {sentences, chars, seconds}
 
     # ---- 运行期 ----
@@ -139,8 +146,22 @@ class Stats:
             self._touch()
 
     def record_publish(self, src: str, dst: str, target_lang: str, source_lang: str,
-                       stt_ms: float | None = None, translate_ms: float | None = None) -> None:
+                       stt_ms: float | None = None, translate_ms: float | None = None,
+                       channel: str = "mic") -> None:
+        channel = channel or "mic"
         with self._lock:
+            self.by_channel[channel] = int(self.by_channel.get(channel, 0)) + 1
+            if stt_ms:
+                self.channel_stt_seconds[channel] = (
+                    float(self.channel_stt_seconds.get(channel, 0.0)) + float(stt_ms) / 1000.0)
+                self.channel_stt_count[channel] = int(
+                    self.channel_stt_count.get(channel, 0)) + 1
+            if translate_ms:
+                self.channel_translate_seconds[channel] = (
+                    float(self.channel_translate_seconds.get(channel, 0.0))
+                    + float(translate_ms) / 1000.0)
+                self.channel_translate_count[channel] = int(
+                    self.channel_translate_count.get(channel, 0)) + 1
             self.sentences += 1
             self.chars_source += len((src or "").strip())
             self.chars_target += len((dst or "").strip())
@@ -251,6 +272,23 @@ class Stats:
             out.append((key, int(self.daily.get(key, {}).get("sentences", 0))))
         return out
 
+    def channel_summary(self) -> dict:
+        """每个通道一行的指标：句数、平均识别耗时、平均翻译耗时。"""
+        out: dict[str, dict] = {}
+        for channel, sentences in self.by_channel.items():
+            stt_count = int(self.channel_stt_count.get(channel, 0))
+            tr_count = int(self.channel_translate_count.get(channel, 0))
+            out[channel] = {
+                "sentences": int(sentences),
+                "avg_stt_ms": round(
+                    float(self.channel_stt_seconds.get(channel, 0.0)) / stt_count * 1000.0, 1
+                ) if stt_count else 0.0,
+                "avg_translate_ms": round(
+                    float(self.channel_translate_seconds.get(channel, 0.0)) / tr_count * 1000.0, 1
+                ) if tr_count else 0.0,
+            }
+        return out
+
     def summary(self) -> dict:
         """给界面用的一屏数据。"""
         best_key, best_count = self.best_day
@@ -286,5 +324,7 @@ class Stats:
             "last_used": self.last_used,
             "by_target": dict(self.by_target),
             "by_source": dict(self.by_source),
+            "by_channel": dict(self.by_channel),
+            "channels": self.channel_summary(),
             "recent_days": self.recent_days(14),
         }

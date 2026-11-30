@@ -29,6 +29,7 @@
 from __future__ import annotations
 
 import logging
+import copy
 import queue
 import threading
 import time
@@ -45,6 +46,9 @@ class _Item:
     src: str
     ctx: list[str] = field(default_factory=list)
     meta: dict = field(default_factory=dict)     # 例如 {"stt_ms": 420}
+    # 这条句子来自哪一路：mic（我说的话）/ speaker（系统声音）/ ocr（屏幕文字）。
+    # 通道只影响三件事：用哪个目标语言、去哪个出口、要不要并条节流。
+    channel: str = "mic"
 
 
 class IncrementalTranslator:
@@ -98,8 +102,9 @@ class IncrementalTranslator:
             self.published, self.failed = [], []
             self._seq = self._next_pub = 0
             self._results = {}
-            self._ctx = []
+            self._ctx_by_channel: dict[str, list[str]] = {}
             self._inflight = 0
+            self.current_channel = "mic"      # 发布线程写、send 回调读（同一线程）
             self.stats = {"sentences": 0, "published": 0, "failed": 0, "retries": 0,
                           "guard_passed": 0, "pages_sent": 0, "multi_page": 0,
                           "pages_max": 0, "page_hist": {},
@@ -131,23 +136,30 @@ class IncrementalTranslator:
             except Exception:
                 pass
 
-    def feed(self, sentence: str, meta: dict | None = None) -> None:
+    def feed(self, sentence: str, meta: dict | None = None,
+             channel: str = "mic") -> None:
         """一句定稿就投进来。前文只是"候选"，真正用哪几句在派发时现挑。
 
         meta 会原样带到 `on_published`（界面上用它显示 STT 耗时）。
+        前文按通道分开：麦克风说的话不该当系统声音的上下文，反之亦然。
         """
         sentence = (sentence or "").strip()
         if not sentence or not self.active:
             return
+        channel = channel or "mic"
         cfg = self._settings()
         n = max(0, min(3, int(getattr(cfg, "context_sentences", 1) or 0)))
         with self._lock:
-            item = _Item(seq=self._seq, src=sentence, ctx=list(self._ctx[-n:]) if n else [],
-                         meta=dict(meta or {}))
+            history = self._ctx_by_channel.setdefault(channel, [])
+            item = _Item(seq=self._seq, src=sentence, ctx=list(history[-n:]) if n else [],
+                         meta=dict(meta or {}), channel=channel)
             self._seq += 1
-            self._ctx = (self._ctx + [sentence])[-8:]
+            self._ctx_by_channel[channel] = (history + [sentence])[-8:]
             self._inflight += 1
             self.stats["sentences"] = self._seq
+            self.stats.setdefault("by_channel", {})
+            self.stats["by_channel"][channel] = int(
+                self.stats["by_channel"].get(channel, 0)) + 1
         self._q.put(item)
 
     def end(self, wait_s: float = 2.0) -> dict:
@@ -178,7 +190,7 @@ class IncrementalTranslator:
     def reset(self) -> None:
         with self._lock:
             self.published, self.failed = [], []
-            self._ctx = []
+            self._ctx_by_channel = {}
             self._bubble, self._bubble_text, self._bubble_at = [], "", 0.0
 
     # ---------- 内部 ----------
@@ -216,12 +228,42 @@ class IncrementalTranslator:
                     self.stats["failed"] = len(self.failed)
                     self._results[item.seq] = None   # 占位，避免发布线程卡在它身上
                 else:
-                    self._results[item.seq] = pair
+                    dst, src, metrics = pair
+                    metrics["channel"] = item.channel
+                    self._results[item.seq] = (dst, src, metrics, item.channel)
                 self._cv.notify_all()
+
+    def _variant_for(self, channel: str):
+        """按通道给翻译器一份改过目标语言的设置副本（None = 用原设置）。
+
+        麦克风那条路的目标语言是"对方的语言"，系统声音那条路是"我的语言"，
+        两条方向相反，必须使用各自的设置，不能共用。
+        """
+        cfg = self._settings()
+        if channel in ("", "mic"):
+            return None
+        if channel == "speaker":
+            target = getattr(cfg, "speaker_target_lang", "")
+            source = getattr(cfg, "speaker_source_lang", "")
+        else:
+            target = getattr(cfg, "ocr_target_lang", "")
+            source = getattr(cfg, "ocr_source_lang", "")
+        if not target or target == getattr(cfg, "target_lang", ""):
+            return None
+        changed = copy.copy(cfg)
+        changed.target_lang = target
+        if source and source != "auto":
+            changed.source_lang = source
+        return changed
 
     def _translate(self, item: _Item):
         cfg = self._settings()
-        translator = self._translator_factory()
+        variant = self._variant_for(item.channel)
+        try:
+            translator = self._translator_factory(variant)
+        except TypeError:
+            # 外部注入的 factory 可能只接受零参（测试与 CLI 里的简单实现）
+            translator = self._translator_factory()
         t0 = time.time()
         translate_window = getattr(translator, "translate_window", None)
         if translate_window is None:
@@ -316,7 +358,7 @@ class IncrementalTranslator:
                 self._emit_pairs(batch)
             except Exception as exc:
                 log.info("同传发送失败：%s", exc)
-            for dst, src, metrics in batch:
+            for dst, src, metrics, *_ in batch:
                 with self._cv:
                     self.published.append((dst, src))
                     self.stats["published"] = len(self.published)
@@ -331,28 +373,64 @@ class IncrementalTranslator:
                      len(batch), sum(len(item[0]) for item in batch),
                      " / ".join(item[0] for item in batch))
 
-    def _emit_pairs(self, pairs: list[tuple[str, str, dict]]) -> int:
-        """把若干句一起装箱发出去；上一条太短就把它们接在同一条后面。
+    def _send_safe(self, text: str, gap: float, channel: str):
+        """调用出口。老的二参实现（测试与外部注入）自动兼容。"""
+        send = self.send
+        if send is None:
+            return None
+        self.current_channel = channel     # 发布线程写、send 回调读，同一个线程
+        try:
+            return send(text, gap, channel=channel)
+        except TypeError:
+            return send(text, gap)
 
-        结束返回接上了前面几句（0 = 这是一条新气泡）。
+    def _emit_pairs(self, pairs: list[tuple]) -> int:
+        """把若干句一起发出去。
 
-        为什么要"接"：VRChat 的 chatbox 只显示最新一条，一句"对。"换掉整屏很快。
-        所以短条不换条 —— 下一次发送把上一条原样带在前面再发一遍，屏幕上看到的
-        是同一条气泡在往下长。攒到 90 字（`merge_below_chars`）、3 句
-        （`batch_sentences`）或 140 字上限，就另起一条。
+        同一批可能混着两条通道（麦克风的话和系统声音的话挨着定稿），
+        所以先按通道拆开，各走各的：麦克风进 chatbox（并条 + 节流），
+        系统声音只送固定窗口（不并条、不节流）。
         """
         if not pairs:
             return 0
-        # 保留三元组的原始引用：下面发送的结果要写回每一句的 metrics，
-        # 发布回调才能知道「这一句出去时 chatbox 实际收到了什么」。
-        originals = list(pairs)
-        pairs = [(dst, src) for dst, src, _m in originals]
+        grouped: dict[str, list[tuple]] = {}
+        for item in pairs:
+            channel = item[3] if len(item) > 3 else "mic"
+            grouped.setdefault(channel, []).append(item)
+        grew = 0
+        for channel, group in grouped.items():
+            try:
+                grew += self._emit_channel(channel, group)
+            except Exception as exc:
+                log.info("通道 %s 发送失败：%s", channel, exc)
+        return grew
+
+    def _emit_channel(self, channel: str, originals: list[tuple]) -> int:
         cfg = self._settings()
         limit = int(getattr(cfg, "chunk_limit", 140) or 140)
         show_source = bool(getattr(cfg, "show_source", True))
         max_n = max(1, int(getattr(cfg, "batch_sentences", 3) or 1))
         sep = resolve_separator(getattr(cfg, "separator", "nl"))
 
+        if channel != "mic":
+            # 系统声音 / 屏幕文字不进 chatbox 的并条与节流：它们的出口是固定窗口，
+            # 3.5 秒的最短停留对它们毫无意义，只会让字幕迟到。
+            display = [(dst, src) for dst, src, *_ in originals]
+            messages = build_messages(display, limit=limit, show_source=show_source,
+                                      separator=sep)
+            sent_items: list = []
+            for msg in messages:
+                got = self._send_safe(msg.text, 0.0, channel)
+                if got:
+                    sent_items.append(got)
+            for _dst, _src, meta, *_ in originals:
+                meta["channel"] = channel
+                if sent_items:
+                    meta["chatbox"] = list(sent_items)
+            self._note_bubble(messages, display)
+            return 0
+
+        pairs = [(dst, src) for dst, src, *_ in originals]
         prefix = self._bubble_prefix(cfg, pairs, max_n)
         display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
                                      separator=sep, max_pairs=max_n)
@@ -375,20 +453,18 @@ class IncrementalTranslator:
             return len(prefix) if grew else 0
 
         floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
-        # 翻页时每页固定停留：凑出来的 3~5 秒是按"一条写完"算的，翻页要留够读完
-        # 一页的时间。单页仍走长度动态值，短句不会被拖慢。
         dwell = float(getattr(cfg, "page_dwell_s", 5.0) or 0.0)
         paging = len(messages) > 1 and dwell > 0
-        # send 的返回值是引擎给的「报文记录」（dict），这里只负责搬运，不懂内容。
-        sent_items: list = []
+        sent_items = []
         with self._send_lock:
             for msg in messages:
                 gap = dwell if paging else self._interval_for(msg.text, floor)
-                got = self.send(msg.text, gap)
+                got = self._send_safe(msg.text, gap, channel)
                 if got:
                     sent_items.append(got)
         if sent_items:
-            for _dst, _src, meta in originals:
+            for _dst, _src, meta, *_ in originals:
+                meta["channel"] = channel
                 meta["chatbox"] = list(sent_items)
         self._note_bubble(messages, display)
         return len(prefix) if grew else 0

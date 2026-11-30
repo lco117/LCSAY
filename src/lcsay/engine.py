@@ -145,6 +145,9 @@ class Engine:
         self.asr_info: dict = {}
         self._translator = None
         self._translator_key: tuple | None = None
+        # 两条通道用不同的目标语言 → 需要两个翻译器实例（各自一条 keep-alive 池）。
+        # 只缓存最老的三个，防止用户反复改语言时连接泄漏。
+        self._translators: dict[tuple, object] = {}
         self._caption = CaptionService(self)
         self._incr = IncrementalTranslator(
             translator_factory=self.get_translator,
@@ -197,9 +200,11 @@ class Engine:
     def _on_published(self, dst: str, src: str, metrics: dict | None = None) -> None:
         s = self.settings()
         metrics = metrics or {}
+        channel = str(metrics.get("channel") or "mic")
         item = {
             "dst": dst,
             "src": src,
+            "channel": channel,
             "ts": time.time(),
             "stt_ms": metrics.get("stt_ms"),
             "translate_ms": metrics.get("translate_ms"),
@@ -211,13 +216,13 @@ class Engine:
         self._session_pairs.append((dst, src))
         self._history.append(dst, src, s.target_lang)
         self._record_stats_publish(dst, src, s, metrics)
-        if s.clipboard_enabled or s.clipboard_auto_paste:
+        if channel == "mic" and (s.clipboard_enabled or s.clipboard_auto_paste):
             payload = self.clipboard_payload([(dst, src)])
             if payload and not s.clipboard_auto_paste:
                 if set_clipboard(payload):
                     self.stats.record_clipboard()
         self.emit("published", item)
-        if s.clipboard_auto_paste and s.clipboard_paste_when == "each":
+        if channel == "mic" and s.clipboard_auto_paste and s.clipboard_paste_when == "each":
             payload = self.clipboard_payload([(dst, src)])
             if payload:
                 paste_text(payload, delay_ms=int(s.clipboard_paste_delay_ms))
@@ -230,7 +235,8 @@ class Engine:
                 target_lang=getattr(s, "target_lang", ""),
                 source_lang=getattr(s, "source_lang", ""),
                 stt_ms=metrics.get("stt_ms"),
-                translate_ms=metrics.get("translate_ms"))
+                translate_ms=metrics.get("translate_ms"),
+                channel=str(metrics.get("channel") or "mic"))
             self._stats_dirty += 1
             if self._stats_dirty >= 10:
                 self._stats_dirty = 0
@@ -271,7 +277,8 @@ class Engine:
             log.info("已把本次会话译文粘贴到前台窗口（%d 字）", len(payload))
             self.emit("paste", {"chars": len(payload)})
 
-    def _send_chatbox(self, text: str, min_interval: float) -> dict | None:
+    def _send_chatbox(self, text: str, min_interval: float,
+                      channel: str = "mic") -> dict | None:
         """发一条 chatbox，并把**实际发出去的报文**以 dict 交回去。
 
         返回的就是 VRChat 侧看到的那一包：地址 `/chatbox/input`，参数
@@ -280,6 +287,11 @@ class Engine:
         前者。OSC 关着 / 发送失败时返回 None。
         """
         s = self.settings()
+        if channel != "mic":
+            # 系统声音 / 屏幕文字不进 VRChat 气泡：气泡是给别人看的，
+            # 把别人的话或界面文字再贴进气泡没有意义，144 字上限也挤不下。
+            # 这两条通道的去处是屏幕上的固定窗口（由 Router 接管）。
+            return None
         if not s.osc_enabled:
             return None
         sender = self._sender(s)
@@ -327,15 +339,23 @@ class Engine:
         key = (s.base_url, s.model, s.api_key, s.user_agent, s.source_lang,
                s.target_lang, float(s.timeout_s), bool(s.bili_mode), s.system_prompt)
         with self._load_lock:
-            if self._translator is None or self._translator_key != key:
-                if self._translator is not None:
-                    try:
-                        self._translator.close()
-                    except Exception:
-                        pass
-                self._translator = build_translator(s)
+            cached = self._translators.get(key)
+            if cached is not None:
+                self._translator = cached
                 self._translator_key = key
-            return self._translator
+                return cached
+            if len(self._translators) >= 3:
+                old_key, old = next(iter(self._translators.items()))
+                self._translators.pop(old_key, None)
+                try:
+                    old.close()
+                except Exception:
+                    pass
+            built = build_translator(s)
+            self._translators[key] = built
+            self._translator = built
+            self._translator_key = key
+            return built
 
     def load(self, warmup: bool = True) -> dict:
         """加载 ASR（约 0.7 s CPU / 2.9 s Vulkan）+ 预热翻译端点（约 0.3 s）。"""
@@ -817,9 +837,10 @@ class Engine:
         self.cancel()
         self._incr.end(wait_s=0.5)
         self.unload()
-        if self._translator is not None:
+        for translator in list(self._translators.values()):
             try:
-                self._translator.close()
+                translator.close()
             except Exception:
                 pass
-            self._translator = None
+        self._translators.clear()
+        self._translator = None
