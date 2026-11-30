@@ -25,6 +25,8 @@ dependencies = [
   "onnxruntime>=1.17",
   # 麦克风采集
   "sounddevice>=0.4.6",
+  # 系统声音采集（WASAPI 回环）：sounddevice 的 WasapiSettings 没有 loopback
+  "PyAudioWPatch>=0.2.12",
   # 翻译：OpenAI 兼容客户端（Index-Translate 与任意兼容端点共用）
   "openai>=1.40",
   "httpx>=0.27",
