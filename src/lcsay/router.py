@@ -46,7 +46,9 @@ class ChannelRouter:
                 self._sinks.pop(channel, None)
                 return
             sinks = self._sinks.get(channel) or []
-            self._sinks[channel] = [item for item in sinks if item is not sink]
+            # 用 == 而不是 is：出口常常是绑定方法，每次取属性都是一个新对象，
+            # 按身份比较永远删不掉，窗口关了还会往一个死对象里投递。
+            self._sinks[channel] = [item for item in sinks if item != sink]
 
     def has(self, channel: str) -> bool:
         with self._lock:
