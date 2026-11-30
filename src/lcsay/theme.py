@@ -574,6 +574,11 @@ class SegmentedTabs(tk.Canvas):
     下划线」，命中区自己算，颜色完全来自调色板。
     """
 
+    @property
+    def labels(self) -> list[str]:
+        """页签名字。向导跳页要按名字查序号，不能再数下标。"""
+        return list(self._labels)
+
     def __init__(self, parent, labels: list[str], palette: Palette = DARK,
                  on_change=None, height: int = 40, bg: str | None = None) -> None:
         self._palette = palette

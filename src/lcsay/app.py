@@ -34,7 +34,8 @@ from .outputs import set_clipboard
 from .overlay import OverlayBar
 from .paths import asset_path, data_dir, history_path, logs_dir, models_dir
 from .settings import (ENGINE_PRESETS, HOTWORD_EXAMPLE, HOTWORD_MAX, HOTWORD_WARN,
-                       ISO_LANGS, LANG_LABELS, Settings, parse_hotwords,
+                       ISO_LANGS, LANG_LABELS, LOCAL_QUANTS, Settings,
+                       parse_hotwords,
                        refresh_languages)
 from .theme import (BASE_FONT, IconButton, LevelBar, RoundButton, SegmentedTabs,
                     StatusPill, ToggleSwitch, apply_style, palette_for)
@@ -214,6 +215,8 @@ class LCSAYApp:
         self.update_busy = False
         self._model_loading = False
         self.hotkey: HotkeyListener | None = None
+        self.speaker_hotkey: HotkeyListener | None = None
+        self.speaker_pin = None
         self._save_job = None
         self._closing = False
         self.vars: dict[str, tk.Variable] = {}
@@ -319,6 +322,17 @@ class LCSAYApp:
             return None
 
     # ---------- 样式与布局 ----------
+    def _tab_index(self, name: str) -> int:
+        """按名字取分页序号。向导里跳页必须用它 —— 硬编码的数字会在加页后指错。"""
+        try:
+            labels = list(self.tabs_bar.labels)     # type: ignore[attr-defined]
+        except Exception:
+            labels = []
+        for index, label in enumerate(labels):
+            if label == name:
+                return index
+        return 0
+
     def _switch_tab(self, index: int) -> None:
         self._hide_tip()
         frames = getattr(self, "_tab_frames", [])
@@ -553,8 +567,8 @@ class LCSAYApp:
 
         # ---- 页签（自绘分段控件 + 叠放的页面）----
         self.tabs_bar = SegmentedTabs(
-            self.root, ["控制", "统计", "识别", "热词表", "翻译", "输出", "日志",
-                        "模型与关于"],
+            self.root, ["控制", "统计", "STT语音识别", "热词表", "OCR图像识别",
+                        "翻译", "输出", "日志", "关于"],
             self.palette, self._switch_tab)
         self.tabs_bar.pack(fill="x", padx=pad, pady=(0, 8))
 
@@ -569,14 +583,15 @@ class LCSAYApp:
         self.tab_stats, stats_body = self._scroll_tab(self.tab_host)
         self.tab_asr, asr_body = self._scroll_tab(self.tab_host)
         self.tab_hotword, hotword_body = self._scroll_tab(self.tab_host)
+        self.tab_ocr, ocr_body = self._scroll_tab(self.tab_host)
         self.tab_translate, translate_body = self._scroll_tab(self.tab_host)
         self.tab_output, output_body = self._scroll_tab(self.tab_host)
         # 日志页不套滚动容器：里面的 Text 自己滚
         self.tab_log = ttk.Frame(self.tab_host, padding=14)
         self.tab_about, about_body = self._scroll_tab(self.tab_host)
         self._tab_frames = [self.tab_home, self.tab_stats, self.tab_asr,
-                            self.tab_hotword, self.tab_translate, self.tab_output,
-                            self.tab_log, self.tab_about]
+                            self.tab_hotword, self.tab_ocr, self.tab_translate,
+                            self.tab_output, self.tab_log, self.tab_about]
         for frame in self._tab_frames:
             frame.grid(row=0, column=0, sticky="nsew")
             frame.grid_remove()
@@ -584,8 +599,11 @@ class LCSAYApp:
         self._build_home(self.tab_home)
         self._build_stats(stats_body)
         self._build_asr(asr_body)
+        self._build_speaker_section(asr_body)
         self._build_hotwords(hotword_body)
+        self._build_ocr(ocr_body)
         self._build_translate(translate_body)
+        self._build_mt_local_section(translate_body)
         self._build_output(output_body)
         self._build_log(self.tab_log)
         self._build_about(about_body)
@@ -951,6 +969,240 @@ class LCSAYApp:
         self._hint(parent, 10, "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
         self._hint(parent, 11, "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快但换气会被切断，调大更稳但句末更慢。")
         self._hint(parent, 12, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
+
+    # ---------- 分区卡片 ----------
+    def _section(self, parent, title: str, hint: str = "") -> ttk.Frame:
+        """在既有内容下方追加一个分区卡片。
+
+        用 pack 而不是继续用 grid 行号：加分区不需要数上一共有多少行，
+        也不会和原有行的 row 撞车（分区内部自己 grid）。
+        """
+        card = ttk.Frame(parent, style="Card.TFrame", padding=12)
+        card.pack(fill="x", pady=(14, 2))
+        ttk.Label(card, text=tr(title), style="CardTitle.TLabel").pack(anchor="w")
+        if hint:
+            ttk.Label(card, text=tr(hint), style="CardHint.TLabel",
+                      wraplength=760, justify="left").pack(anchor="w", pady=(2, 0))
+        body = ttk.Frame(card, style="Card.TFrame")
+        body.pack(fill="x", pady=(8, 0))
+        body.columnconfigure(1, weight=1)
+        return body
+
+    def _lang_combo_row(self, body, row: int, text: str, source_attr: str,
+                        target_attr: str, allow_auto: bool) -> None:
+        """一行两个语言下拉：源 → 目标。值形如 "zh 中文"，保存时取第一段。"""
+        self._field(body, row, text)
+        holder = ttk.Frame(body, style="Card.TFrame")
+        holder.grid(row=row, column=1, sticky="we", pady=3)
+        values = [f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
+        if allow_auto:
+            values = [f"auto {tr('自动')}"] + values
+        source_var = tk.StringVar()
+        target_var = tk.StringVar()
+        for var in (source_var, target_var):
+            var.trace_add("write", lambda *_: self._schedule_save())
+        setattr(self, source_attr, source_var)
+        setattr(self, target_attr, target_var)
+        ttk.Combobox(holder, textvariable=source_var, state="readonly", width=16,
+                     values=values).pack(side="left")
+        ttk.Label(holder, text="→").pack(side="left", padx=6)
+        ttk.Combobox(holder, textvariable=target_var, state="readonly", width=16,
+                     values=[v for v in values if not v.startswith("auto ")]
+                     ).pack(side="left")
+
+    # ---------- STT 页：系统声音分区 ----------
+    def _build_speaker_section(self, parent) -> None:
+        body = self._section(
+            parent, "系统声音（第二路）",
+            "采集电脑正在播放的声音（游戏对白、别人的语音），识别结果只显示在屏幕左上角的"
+            "固定窗口里，不进 VRChat 气泡。这条通道不做「边说边改」的实时字幕："
+            "系统声音里混着音乐与多人说话，滚动重解码会不断改写猜测，比晚一秒更难跟。")
+        self._check(body, 0, "speaker_enabled", "启用系统声音识别")
+        self._field(body, 1, "当前采集设备")
+        device_row = ttk.Frame(body, style="Card.TFrame")
+        device_row.grid(row=1, column=1, sticky="we", pady=3)
+        self.speaker_device_label = ttk.Label(
+            device_row, text=tr("（自动：跟随默认播放设备）"), style="CardHint.TLabel")
+        self.speaker_device_label.pack(side="left")
+        RoundButton(device_row, tr("刷新"), self._refresh_speaker_device, self.palette,
+                    kind="ghost", width=72, height=26, font=(BASE_FONT, 9),
+                    bg=self.palette.surface).pack(side="left", padx=(10, 0))
+        self._lang_combo_row(body, 2, "源语言 → 目标语言", "speaker_source_var",
+                             "speaker_target_var", allow_auto=True)
+        self._field(body, 3, "触发热键")
+        self._labelled_entry(body, 3, "", "speaker_hotkey", 18)
+        self._field(body, 4, "句界静音 ms")
+        self._spin(body, 4, "speaker_vad_silence_ms", 200, 2000, 50)
+        self._check(body, 5, "speaker_pin", "在屏幕左上角显示固定窗口")
+        self._hint(body, 6, "采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择："
+                            "拔耳机或换默认设备时会提示重连。源语言选「自动」由识别模型判断"
+                            "对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。")
+
+    def _refresh_speaker_device(self) -> None:
+        try:
+            from .audio_loop import find_device
+
+            device, backend = find_device(self.settings.speaker_device_name)
+        except Exception as exc:
+            device, backend = None, ""
+            log.info("探测系统声音设备失败：%s", exc)
+        label = getattr(self, "speaker_device_label", None)
+        if label is None:
+            return
+        if device is None:
+            label.configure(text=tr("未找到可用设备（需要 WASAPI 回环或立体声混音）"))
+            return
+        kind = tr("回环") if backend == "wasapi" else tr("混音设备")
+        label.configure(text=f"{device.name}（{kind}）")
+
+    # ---------- 翻译页：本地翻译模型分区 ----------
+    def _build_mt_local_section(self, parent) -> None:
+        body = self._section(
+            parent, "本地翻译模型",
+            "基于大语言模型的机器翻译，在本机运行、不联网。需要额外下载一个推理运行时"
+            "（不随安装包分发），第一次点下载时才提示。默认不下载、不加载、不占显存。")
+        self._field(body, 0, "模型")
+        self.mt_quant_var = tk.StringVar()
+        self.mt_quant_var.trace_add("write", lambda *_: self._schedule_save())
+        ttk.Combobox(body, textvariable=self.mt_quant_var, state="readonly", width=34,
+                     values=[self._quant_label(key) for key in LOCAL_QUANTS]
+                     ).grid(row=0, column=1, sticky="we", pady=3)
+
+        self.mt_size_label = ttk.Label(body, text="", style="CardHint.TLabel")
+        self.mt_size_label.grid(row=1, column=1, sticky="w", pady=(0, 4))
+
+        row = ttk.Frame(body, style="Card.TFrame")
+        row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        RoundButton(row, tr("下载模型"), lambda: self._mt_local_notice("download"),
+                    self.palette, kind="ghost", width=110, height=30,
+                    font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left")
+        RoundButton(row, tr("加载模型"), lambda: self._mt_local_notice("load"),
+                    self.palette, kind="ghost", width=110, height=30,
+                    font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left", padx=(8, 0))
+        RoundButton(row, tr("卸载"), lambda: self._mt_local_notice("unload"),
+                    self.palette, kind="ghost", width=90, height=30,
+                    font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left", padx=(8, 0))
+
+        self.mt_warn_label = tk.Label(
+            body, text=tr("注意：本地模型常驻显存，与语音识别同时使用约需 2.6 GB；"
+                          "六吉字节显卡运行 VRChat 时可能不足，建议需要时再加载。"),
+            fg=self.palette.danger, bg=self.palette.surface, anchor="w", justify="left",
+            wraplength=760, font=(BASE_FONT, 9))
+        self.mt_warn_label.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        self._refresh_mt_local_labels()
+
+    def _quant_label(self, key: str) -> str:
+        info = LOCAL_QUANTS.get(key) or LOCAL_QUANTS["standard"]
+        return f"{tr(info['label'])}（{info['size_text']}，显存 {info['vram_text']}）"
+
+    def _refresh_mt_local_labels(self) -> None:
+        info = LOCAL_QUANTS.get(self.settings.mt_local_quant) or LOCAL_QUANTS["standard"]
+        label = getattr(self, "mt_size_label", None)
+        if label is not None:
+            label.configure(text=tr("文件 {size} · 加载后约占用 {vram} 显存").format(
+                size=info["size_text"], vram=info["vram_text"]))
+        var = getattr(self, "mt_quant_var", None)
+        if var is not None:
+            var.set(self._quant_label(self.settings.mt_local_quant))
+
+    def _mt_local_notice(self, action: str) -> None:
+        """下载/加载/卸载入口。运行时与模型下载的落地实现排在下一批。"""
+        text = {
+            "download": tr("需要先下载推理运行时（约 30 MB），再下载模型文件。"),
+            "load": tr("加载需要已下载的模型与运行时；这一版先把界面与配置接好。"),
+            "unload": tr("当前没有已加载的本地模型。"),
+        }.get(action, "")
+        try:
+            self.status_label.configure(text=text)
+        except Exception:
+            pass
+        log.info("本地翻译模型：%s", action)
+
+    # ---------- OCR 页 ----------
+    def _build_ocr(self, parent: ttk.Frame) -> None:
+        parent.columnconfigure(1, weight=1)
+        self._check(parent, 0, "ocr_enabled", "启用图像文字识别")
+        self._field(parent, 1, "识别语言")
+        self.ocr_lang_var = tk.StringVar()
+        self.ocr_lang_var.trace_add("write", lambda *_: self._schedule_save())
+        ttk.Combobox(parent, textvariable=self.ocr_lang_var, state="readonly", width=30,
+                     values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
+                     ).grid(row=1, column=1, sticky="we", pady=3)
+        self._field(parent, 2, "轮询间隔 ms")
+        self._spin(parent, 2, "ocr_interval_ms", 50, 5000, 50)
+        self._field(parent, 3, "画面变化阈值")
+        self._spin(parent, 3, "ocr_change_ratio", 0.0, 1.0, 0.002)
+        self._field(parent, 4, "稳定帧数")
+        self._spin(parent, 4, "ocr_stable_frames", 1, 10, 1)
+        self._check(parent, 5, "ocr_translate", "识别后翻译（关掉只显示原文）")
+        self._hint(parent, 6, "框选区域不记忆：每次启动重新框选。检测模型负责找出文字在哪，"
+                              "识别模型负责把那一行读成字符串，两个文件缺一不可。")
+
+        body = self._section(
+            parent, "图像识别模型",
+            "下载源已核实（魔搭社区，Apache-2.0）：检测模型 PP-OCRv6_small_det_onnx 9.9 MB "
+            "与识别模型 PP-OCRv6_small_rec_onnx 21.2 MB，合计约 29.6 MB。不内置进安装包，"
+            "首次使用时下载；下载后会自动完成格式提取（字符表从配置里取出来）。")
+        body.grid_columnconfigure(0, weight=0)
+        RoundButton(body, tr("下载模型"), lambda: self._ocr_notice("download"),
+                    self.palette, kind="ghost", width=110, height=30,
+                    font=(BASE_FONT, 10), bg=self.palette.surface
+                    ).grid(row=0, column=0, sticky="w")
+
+    def _ocr_notice(self, action: str) -> None:
+        try:
+            self.status_label.configure(
+                text=tr("图像识别需要下载检测与识别两个模型文件（约 29.6 MB）。"))
+        except Exception:
+            pass
+        log.info("图像识别模型：%s", action)
+
+    # ---------- 系统声音固定窗口 ----------
+    def _init_speaker_pin(self) -> None:
+        """左上角固定窗口 + 把它的 append 注册成 speaker/ocr 通道的出口。
+
+        出口回调跑在翻译的发布线程里，Tk 不是线程安全的，所以这里只往事件队列
+        塞一条消息，真正的绘制由 `_drain_events` 在主线程做。
+        """
+        self.speaker_pin = None
+        if not self.settings.speaker_pin:
+            return
+        try:
+            from .pinbox import PinBox
+
+            self.speaker_pin = PinBox(
+                self.root, self.palette, title=tr("系统声音"),
+                x=int(self.settings.speaker_pin_x), y=int(self.settings.speaker_pin_y),
+                on_move=self._on_pin_moved)
+        except Exception as exc:
+            log.info("创建系统声音固定窗口失败：%s", exc)
+            self.speaker_pin = None
+            return
+        try:
+            self.engine.router.register("speaker", self._on_pin_text)
+            self.engine.router.register("ocr", self._on_pin_text)
+        except Exception as exc:
+            log.info("注册固定窗口出口失败：%s", exc)
+
+    def _on_pin_text(self, text: str, meta: dict | None = None) -> None:
+        self.events.put(("pin_append", {"text": text}))
+
+    def _on_pin_moved(self, x: int, y: int) -> None:
+        self.settings.speaker_pin_x = int(x)
+        self.settings.speaker_pin_y = int(y)
+        self._schedule_save()
+
+    def _toggle_speaker(self) -> None:
+        """系统声音热键的落地动作（在后台线程里跑，别卡 UI）。"""
+        try:
+            result = self.engine.toggle_speaker()
+        except Exception as exc:            # noqa: BLE001 - 失败要回显，不能吞
+            self.events.put(("error", {"message": f"系统声音切换失败：{exc}"}))
+            return
+        if not result.get("ok", True):
+            self.events.put(("error", {"message": result.get("error") or "系统声音启动失败"}))
+        else:
+            self.events.put(("state", {}))
 
     # ---------- 热词表页 ----------
     def _build_hotwords(self, parent: ttk.Frame) -> None:
@@ -1753,6 +2005,25 @@ class LCSAYApp:
         self.hotword_text.insert("1.0", s.hotwords or "")
         self._refresh_hotword_status()
         self._set_hotword_dirty(False)
+        speaker_src = getattr(self, "speaker_source_var", None)
+        if speaker_src is not None:
+            speaker_src.set(f"{s.speaker_source_lang} " + (
+                tr("自动") if s.speaker_source_lang == "auto"
+                else tr(LANG_LABELS.get(s.speaker_source_lang, s.speaker_source_lang))))
+        speaker_dst = getattr(self, "speaker_target_var", None)
+        if speaker_dst is not None:
+            speaker_dst.set(
+                f"{s.speaker_target_lang} "
+                f"{tr(LANG_LABELS.get(s.speaker_target_lang, s.speaker_target_lang))}")
+        ocr_var = getattr(self, "ocr_lang_var", None)
+        if ocr_var is not None:
+            ocr_var.set(
+                f"{s.ocr_source_lang} "
+                f"{tr(LANG_LABELS.get(s.ocr_source_lang, s.ocr_source_lang))}")
+        if hasattr(self, "_refresh_mt_local_labels"):
+            self._refresh_mt_local_labels()
+        if hasattr(self, "_refresh_speaker_device"):
+            self._refresh_speaker_device()
         self.mirror_var.set("")
         self._refresh_devices()
         self._refresh_model_status()
@@ -1870,6 +2141,24 @@ class LCSAYApp:
         s.engine = ENGINE_VALUES.get(untr(self.engine_var.get()), s.engine)
         if self.source_var.get():
             s.source_lang = self.source_var.get().split()[0]
+        for attr, field_name, allow_auto in (
+                ("speaker_source_var", "speaker_source_lang", True),
+                ("speaker_target_var", "speaker_target_lang", False),
+                ("ocr_lang_var", "ocr_source_lang", True)):
+            var = getattr(self, attr, None)
+            if var is None:
+                continue
+            token = (var.get() or "").split(" ")[0]
+            if not token or (token == "auto" and not allow_auto):
+                continue
+            setattr(s, field_name, token)
+        quant = getattr(self, "mt_quant_var", None)
+        if quant is not None:
+            raw = quant.get() or ""
+            for key, info in LOCAL_QUANTS.items():
+                if raw.startswith(tr(info["label"])):
+                    s.mt_local_quant = key
+                    break
         if self.target_var.get():
             s.target_lang = self.target_var.get().split()[0]
         s.separator = SEP_VALUES.get(untr(self.sep_var.get()), s.separator)
@@ -2150,6 +2439,17 @@ class LCSAYApp:
                 name, payload = self.events.get_nowait()
             except queue.Empty:
                 return
+            if name == "pin_append":
+                if self.speaker_pin is not None:
+                    try:
+                        self.speaker_pin.append(payload.get("text", ""))
+                    except Exception as exc:     # noqa: BLE001 - 窗口可能已销毁
+                        log.info("固定窗口追加失败：%s", exc)
+                continue
+            if name == "toggle_speaker":
+                threading.Thread(target=self._toggle_speaker, name="toggle-speaker",
+                                 daemon=True).start()
+                continue
             if name == "toggle":
                 self._do_toggle()
             elif name == "published":
@@ -2745,6 +3045,7 @@ class LCSAYApp:
         except Exception as exc:                # noqa: BLE001
             log.warning("热键注册异常：%s", exc)
             return False
+        self._register_speaker_hotkey()
         label = format_hotkey(spec)
         self._set_hotkey_hint(tr("热键 {hk} 已生效", hk=label), ok=True)
         try:
@@ -2752,6 +3053,25 @@ class LCSAYApp:
         except Exception:                       # noqa: BLE001
             pass
         return True
+
+    def _register_speaker_hotkey(self) -> bool:
+        """第二路（系统声音）的热键。失败只记日志，不挡住主热键。"""
+        spec = (self.settings.speaker_hotkey or "").strip()
+        if not spec or spec == (self.settings.hotkey or "").strip():
+            return False
+        try:
+            listener = HotkeyListener(
+                spec, lambda: self.events.put(("toggle_speaker", {})), hotkey_id=0xB002)
+            listener.start()
+            listener.wait_ready()
+            self.speaker_hotkey = listener
+            return True
+        except HotkeyError as exc:
+            log.warning("系统声音热键注册失败：%s", exc)
+            return False
+        except Exception as exc:                # noqa: BLE001
+            log.warning("系统声音热键异常：%s", exc)
+            return False
 
     def _reregister_hotkey(self) -> None:
         self._save()
@@ -3194,7 +3514,7 @@ class LCSAYApp:
         def after(ok) -> None:
             if not ok:
                 return
-            self._switch_tab(7)      # 进度条和「下载模型」按钮都在「模型与关于」页
+            self._switch_tab(self._tab_index(tr("STT语音识别")))
             self._start_download()
 
         self._ask_styled(

@@ -2247,3 +2247,28 @@ EXTRA27: dict[str, dict[str, str]] = {
 for _msgid, _per_lang in EXTRA27.items():
     for _lang, _text in _per_lang.items():
         CATALOG.setdefault(_lang, {}).setdefault(_msgid, _text)
+
+
+# ---- 新增文案（两路采集 / 本地模型 / 图像识别）----
+# 英文先落地；其余语种暂时复用英文，避免界面上直接露出中文。
+_FALLBACK_EN: dict[str, str] = {
+    '（自动：跟随默认播放设备）': '(Auto: follow the default playback device)',
+    '未找到可用设备（需要 WASAPI 回环或立体声混音）': 'No usable device (needs a WASAPI loopback or Stereo Mix)',
+    '回环': 'loopback',
+    '混音设备': 'mix device',
+    '卸载': 'Unload',
+    '注意：本地模型常驻显存，与语音识别同时使用约需 2.6 GB；': 'Note: the local model stays in VRAM - about 2.6 GB together with speech recognition;',
+    '文件 {size} · 加载后约占用 {vram} 显存': 'File {size} · about {vram} VRAM once loaded',
+    '需要先下载推理运行时（约 30 MB），再下载模型文件。': 'The inference runtime (~30 MB) has to be downloaded first, then the model file.',
+    '加载需要已下载的模型与运行时；这一版先把界面与配置接好。': 'Loading needs the model and runtime downloaded; this build wires up the UI and settings first.',
+    '当前没有已加载的本地模型。': 'No local model is loaded.',
+    '图像识别需要下载检测与识别两个模型文件（约 29.6 MB）。': 'Image recognition needs both the detection and the recognition model (~29.6 MB).',
+    '系统声音': 'System audio',
+    '自动': 'Auto',
+    'STT语音识别': 'STT speech',
+}
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in _FALLBACK_EN.items():
+        _table.setdefault(_msgid, _en)
