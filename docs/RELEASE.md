@@ -144,3 +144,31 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 
 发布包是静态的 exe + 外部模型，回滚 = 把旧 zip 重新挂上去即可。用户侧：
 删掉 `%LOCALAPPDATA%\LCSAY\config.json` 就回到默认配置（模型不用重下）。
+
+## 8. 应用更新线路（代理优先）
+
+`src/lcsay/update.py` 的 `DEFAULT_MIRRORS` 是唯一线路表，`src/lcsay/local_models.py`
+的运行时下载复用同一份。前缀式镜像 = `镜像 + 完整原 URL`。
+
+| 线路 | 用途 | 本机 2026-12 实测 |
+|---|---|---|
+| `https://v4.gh-proxy.org/` | 查版本（透传 api.github.com）、取校验和、下包 | 3.35–24.9 MB/s，`/api` 0.6 s |
+| `https://gh-proxy.com/` | 同上，第二选择 | 0.26 MB/s |
+| 直连 `api.github.com` | 查版本、取校验和（小文件够用） | JSON 1.0 s，sums 1.7 s |
+| 直连 `github.com/.../releases/download/...` | 垫底 | 无系统代理时**不通**（12 s 零字节超时）；有系统代理时经它走，86 MB 用 44.6 s（1.84 MB/s） |
+| 直连 `release-assets.githubusercontent.com` | 垫底 | 不通（618 / 断连） |
+
+覆盖方式（优先级从高到低）：环境变量 `LCSAY_UPDATE_MIRROR` → 设置项 `update_mirror` →
+内置 `DEFAULT_MIRRORS`。值可以是单个前缀、多个用逗号/空格分隔，或 `none`/`direct`/`off`/`0`
+（只用直连）。运行时下载对应 `LCSAY_GITHUB_MIRROR`。
+
+校验与线路无关：`check()` 时就从 release JSON 拿到 `asset.digest`（`sha256:…`），
+`verify(zip, sums, expected_sha256=…)` 先比 digest、再比 `SHA256SUMS.txt`、两者都在就交叉比对。
+两个都没有时 `require_sums=True` 直接拒装 —— 镜像被投毒也装不上。
+
+排查：`LCSAY.exe check-update` 会打印命中的线路和 digest 有无；更新卡住看
+`%TEMP%\lcsay-update\` 下的 `.part` 与日志里的「线路 x/y 失败」。
+
+注意 `urllib` 会自带系统代理（Windows 读 WinINET 设置，不是环境变量）：装了 Clash
+之类的机器上「直连」也会走本机代理，只是慢 —— 同机器同一包，v4 18.5 MB/s、
+经系统代理的直连 1.84 MB/s。用 `curl` 测速只能看到「无代理」那一列。

@@ -21,6 +21,25 @@
   （麦克风随界面语言、系统声音与屏幕文字都翻成界面语言），之后永远不再自动改。
 - **向导新增两步**：⑨ 听懂电脑里放的声音、⑩ 读屏幕上的字，都可跳过；页签跳转改成按名字查。
 
+### 更新线路（代理优先）
+- **应用更新改成代理优先**：查版本、取校验和、下包三条路都走同一张线路表
+  `https://v4.gh-proxy.org/` → `https://gh-proxy.com/` → 直连（垫底）。一条线路失败自动换下一条，
+  换线路会丢掉 `.part` 重下（不同出口的半截包拼起来可能长度对、内容错）。
+  设置项 `update_mirror` / 环境变量 `LCSAY_UPDATE_MIRROR` 可覆盖：留空用内置表，
+  填前缀用你自己的代理，填 `none`/`direct` 只用直连。
+- **校验和与线路解耦**：优先用 release JSON 里的 `asset.digest`（`sha256:…`，查版本时从官方 API 拿到），
+  `SHA256SUMS.txt` 作为第二证据；两者都在就交叉比对，都取不到直接拒绝安装。
+  镜像被投毒也装不上，因为期望值不经过镜像。
+- **token 只发给 GitHub 官方域名**：前缀镜像转发的是 `github.com/...` 静态路径，本来不吃
+  `Authorization`，发过去只会白送；私有仓库走直连。
+- 顺手修掉 `local_models.py` 里 `GITHUB_FALLBACKS` / `LCSAY_GITHUB_MIRROR` 只声明不生效的死代码：
+  现在运行时下载真按这张表换线路，且与更新共用同一份 `DEFAULT_MIRRORS`。
+- 更新卡片显示当前线路（`下载中 42% · 12.3 / 82.1 MB · v4.gh-proxy.org`），CLI 的 `check-update`
+  也会打印线路与 digest 有无。
+- 本机实测（2026-12，同一个 86 MB 包）：v4.gh-proxy.org 4.4 s（18.5 MB/s，最好一次 24.9 MB/s），
+  gh-proxy.com 0.26 MB/s，「直连」只经系统代理时 44.6 s（1.84 MB/s），完全没有代理时
+  `github.com/.../releases/download/...` 12 秒零字节超时。
+
 ### 说明
 - 本地翻译模型与图像识别模型的**下载与推理尚未接入**：配置、界面、模型源（魔搭社区
   `IndexTeam/Index-Translate-2B-GGUF` 三档、`PaddlePaddle/PP-OCRv6_small_{det,rec}_onnx`，
