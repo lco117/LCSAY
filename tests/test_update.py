@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import base64
+import hashlib
 import json
 import time
 import zipfile
@@ -7,9 +9,11 @@ from pathlib import Path
 
 import pytest
 
+from lcsay import ed25519
 from lcsay.settings import Settings
 from lcsay.update import (DownloadProgress, ReleaseInfo, UpdateError, Updater,
-                            is_due, is_newer, load_state, parse_version, save_state)
+                            is_due, is_newer, load_state, parse_version,
+                            save_state, verify_sums_signature)
 
 
 def _settings(**kw) -> Settings:
@@ -89,17 +93,17 @@ def test_check_disabled_returns_none():
     assert updater.check() is None
 
 
-def test_verify_detects_checksum_mismatch(tmp_path):
+def test_verify_detects_checksum_mismatch(tmp_path, trust_test_key):
     zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
         archive.writestr("LCSAY.exe", b"binary")
     updater = Updater(_settings())
     good = updater.sha256_of(zip_path)
-    assert updater.verify(zip_path, f"{good}  {zip_path.name}\n")
+    sums = f"{good}  {zip_path.name}\n"
+    assert updater.verify(zip_path, sums, sig_text=_sig_for(sums.encode())) is True
+    bad = f"{'de' * 32}  {zip_path.name}\n"
     with pytest.raises(UpdateError):
-        updater.verify(zip_path, "deadbeef  LCSAY-1.0.0-win64.zip\n")
-
-
+        updater.verify(zip_path, bad, sig_text=_sig_for(bad.encode()))
 def test_verify_requires_entry_for_this_zip(tmp_path):
     zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
@@ -195,10 +199,8 @@ def test_verify_can_opt_out_of_sums_for_tests(tmp_path):
     zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
         archive.writestr("LCSAY.exe", b"binary")
-    assert Updater(_settings()).verify(zip_path, None, require_sums=False) is True
-
-
-# ---------------------------------------------------------------- 线路（代理优先）
+    assert Updater(_settings()).verify(zip_path, None, require_sums=False,
+                                       require_signature=False) is True
 def test_mirror_order_is_proxy_first(monkeypatch):
     """默认线路：v4 → gh-proxy.com → 直连。"""
     monkeypatch.delenv("LCSAY_UPDATE_MIRROR", raising=False)
@@ -249,30 +251,30 @@ def test_parse_release_captures_digest():
 
 
 def test_verify_prefers_release_digest(tmp_path):
-    """只有 asset digest、没有 SHA256SUMS.txt 也能校验；digest 不符要拒。"""
+    """没有签名也没有 SHA256SUMS 时，只有显式放宽才认 digest（老包降级路径）。"""
     zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
         archive.writestr("LCSAY.exe", b"binary")
     updater = Updater(_settings())
     good = updater.sha256_of(zip_path)
-    assert updater.verify(zip_path, None, expected_sha256="sha256:" + good) is True
+    assert updater.verify(zip_path, None, expected_sha256="sha256:" + good,
+                          require_signature=False) is True
     with pytest.raises(UpdateError):
-        updater.verify(zip_path, None, expected_sha256="sha256:" + "de" * 32)
-
-
-def test_verify_cross_checks_digest_and_sums(tmp_path):
-    """两边都有时逐条比对；SUM 与 digest 打架以逐条比对为准。"""
+        updater.verify(zip_path, None, expected_sha256="sha256:" + "de" * 32,
+                       require_signature=False)
+def test_verify_cross_checks_digest_and_sums(tmp_path, trust_test_key):
     zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
         archive.writestr("LCSAY.exe", b"binary")
     updater = Updater(_settings())
     good = updater.sha256_of(zip_path)
     sums = f"{good}  {zip_path.name}\n"
-    assert updater.verify(zip_path, sums, expected_sha256=good) is True
+    assert updater.verify(zip_path, sums, expected_sha256=good,
+                          sig_text=_sig_for(sums.encode())) is True
+    wrong = f"{'ab' * 32}  {zip_path.name}\n"
     with pytest.raises(UpdateError):
-        updater.verify(zip_path, f"{'ab' * 32}  {zip_path.name}\n", expected_sha256=good)
-
-
+        updater.verify(zip_path, wrong, expected_sha256=good,
+                       sig_text=_sig_for(wrong.encode()))
 class _FakeResp:
     def __init__(self, data: bytes):
         self._data, self._pos = data, 0
@@ -331,23 +333,54 @@ def test_download_falls_back_past_broken_mirror(monkeypatch, tmp_path):
 
 
 # ---------------------------------------------------------------- 信任锚（官方域名）
+# ---------------------------------------------------------------- 签名用的测试密钥
+TEST_SEED = bytes(range(32))
+TEST_PUB = ed25519.public_key(TEST_SEED)
+TEST_KEYID = hashlib.sha256(TEST_PUB).hexdigest()[:8]
+
+
+def _sig_for(payload: bytes) -> str:
+    signature = ed25519.sign(payload, TEST_SEED)
+    return ("lcsay-ed25519-v1\n"
+            f"keyid:{TEST_KEYID}\n"
+            f"sig:{base64.b64encode(signature).decode()}\n")
+
+
+@pytest.fixture
+def trust_test_key(monkeypatch):
+    import lcsay.update as update_mod
+
+    monkeypatch.setattr(update_mod, "TRUSTED_KEYS",
+                        {TEST_KEYID: base64.b64encode(TEST_PUB).decode()})
+    return TEST_KEYID
+
+
 _JSON_BYTES = json.dumps({
     "tag_name": "v9.9.9", "name": "v9.9.9", "body": "", "published_at": "2026-12-01",
     "html_url": "https://github.com/a/b/releases/tag/v9.9.9",
-    "assets": [{
-        "name": "LCSAY-9.9.9-win64.zip", "size": 1,
-        "url": "https://api.github.com/repos/a/b/releases/assets/1",
-        "browser_download_url": "https://github.com/a/b/releases/download/v9.9.9/LCSAY-9.9.9-win64.zip",
-        "digest": "sha256:" + "ab" * 32,
-    }],
+    "assets": [
+        {"name": "LCSAY-9.9.9-win64.zip", "size": 1,
+         "url": "https://api.github.com/repos/a/b/releases/assets/1",
+         "browser_download_url":
+             "https://github.com/a/b/releases/download/v9.9.9/LCSAY-9.9.9-win64.zip",
+         "digest": "sha256:" + "ab" * 32},
+        {"name": "SHA256SUMS.txt", "size": 90,
+         "url": "https://api.github.com/repos/a/b/releases/assets/2",
+         "browser_download_url":
+             "https://github.com/a/b/releases/download/v9.9.9/SHA256SUMS.txt"},
+        {"name": "SHA256SUMS.txt.sig", "size": 130,
+         "url": "https://api.github.com/repos/a/b/releases/assets/3",
+         "browser_download_url":
+             "https://github.com/a/b/releases/download/v9.9.9/SHA256SUMS.txt.sig"},
+    ],
 }).encode("utf-8")
 
 
 class _JsonOpener:
-    """记录线路顺序；fail_direct=True 时模拟 api.github.com 直连被掐。"""
+    """记录线路顺序；fail_mirror=True 时模拟镜像全挂。"""
 
-    def __init__(self, fail_direct: bool = False):
-        self.fail_direct = fail_direct
+    def __init__(self, fail_mirror: bool = False):
+        self.fail_mirror = fail_mirror
         self.tried: list[str] = []
 
     def open(self, request, timeout=None):
@@ -355,55 +388,80 @@ class _JsonOpener:
 
         url = request.full_url
         self.tried.append(url)
-        if self.fail_direct and url.startswith("https://api.github.com"):
-            raise urllib.error.URLError("blocked")
+        if self.fail_mirror and "gh-proxy" in url:
+            raise urllib.error.URLError("mirror down")
         return _FakeResp(_JSON_BYTES)
 
 
-def test_official_routes_put_direct_first():
-    """信任锚路线必须直连在前 —— 镜像能填 digest，不能当锚。"""
-    updater = Updater(_settings())
-    api = "https://api.github.com/repos/a/b/releases/latest"
-    routes = updater._official_routes(api)
-    assert routes[0] == api
-    assert routes[1].startswith("https://v4.gh-proxy.org/")
-    assert updater._routes(api)[0].startswith("https://v4.gh-proxy.org/")   # 字节流仍代理优先
-
-
-def test_check_marks_trusted_when_json_comes_direct(monkeypatch):
+def test_check_prefers_proxy_route(monkeypatch):
+    """查版本也代理优先（国内 github.com 不通）：JSON 不再是信任锚，签名才是。"""
     import lcsay.update as update_mod
 
     opener = _JsonOpener()
     monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: opener)
     info = Updater(_settings(), current_version="1.0.0").check()
-    assert opener.tried[0] == "https://api.github.com/repos/lco117/LCSAY/releases/latest"
-    assert info.trusted is True
-    assert info.route == "直连 api.github.com"
+    assert opener.tried[0].startswith("https://v4.gh-proxy.org/")
+    assert info.trusted is False
+    assert info.sig_asset is not None
+    assert Updater(_settings()).can_auto_install(info) is True
 
 
-def test_check_marks_untrusted_when_json_comes_via_mirror(monkeypatch):
+def test_check_falls_back_to_direct_when_mirrors_die(monkeypatch):
     import lcsay.update as update_mod
 
-    opener = _JsonOpener(fail_direct=True)
+    opener = _JsonOpener(fail_mirror=True)
     monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: opener)
     info = Updater(_settings(), current_version="1.0.0").check()
-    assert info.trusted is False
-    assert "gh-proxy" in opener.tried[1]
+    assert info.trusted is True
+    assert opener.tried[-1].startswith("https://api.github.com/")
 
 
-def test_auto_install_needs_official_anchor_or_explicit_trust(monkeypatch):
-    from lcsay.update import ReleaseInfo
+def test_parse_release_captures_sig_asset():
+    info = Updater(_settings())._parse_release(json.loads(_JSON_BYTES))
+    assert info.sig_asset is not None and info.sig_asset.name == "SHA256SUMS.txt.sig"
 
-    monkeypatch.delenv("LCSAY_UPDATE_TRUST_PROXY", raising=False)
-    updater = Updater(_settings())
-    untrusted = ReleaseInfo(tag="v9.9.9", version="v9.9.9", name="", notes="",
-                            published_at="", html_url="", route="v4.gh-proxy.org")
-    assert updater.can_auto_install(untrusted) is False
-    untrusted.trusted = True
-    assert updater.can_auto_install(untrusted) is True
 
-    untrusted.trusted = False
-    monkeypatch.setenv("LCSAY_UPDATE_TRUST_PROXY", "1")
-    assert updater.can_auto_install(untrusted) is True
-    monkeypatch.delenv("LCSAY_UPDATE_TRUST_PROXY")
-    assert Updater(_settings(update_trust_proxy=True)).can_auto_install(untrusted) is True
+def test_signature_roundtrip(trust_test_key):
+    payload = b"abc  x.zip\n"
+    assert verify_sums_signature(payload, _sig_for(payload)) == TEST_KEYID
+
+
+def test_signature_rejects_tampered_sums(trust_test_key):
+    sig = _sig_for(b"abc  x.zip\n")
+    with pytest.raises(UpdateError):
+        verify_sums_signature(b"abc  x.zip\n# evil\n", sig)
+
+
+def test_signature_rejects_wrong_key(monkeypatch):
+    other_seed = bytes(range(32, 64))
+    other_pub = ed25519.public_key(other_seed)
+    other_id = hashlib.sha256(other_pub).hexdigest()[:8]
+    import lcsay.update as update_mod
+
+    monkeypatch.setattr(update_mod, "TRUSTED_KEYS",
+                        {other_id: base64.b64encode(other_pub).decode()})
+    with pytest.raises(UpdateError):
+        verify_sums_signature(b"abc\n", _sig_for(b"abc\n"))
+
+
+def test_signature_rejects_unknown_keyid(trust_test_key):
+    sig = _sig_for(b"abc\n").replace(f"keyid:{TEST_KEYID}", "keyid:deadbeef")
+    with pytest.raises(UpdateError, match="keyid"):
+        verify_sums_signature(b"abc\n", sig)
+
+
+def test_verify_requires_signature_by_default(tmp_path, trust_test_key):
+    zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"binary")
+    sums = f"{Updater(_settings()).sha256_of(zip_path)}  {zip_path.name}\n"
+    with pytest.raises(UpdateError, match="未签名"):
+        Updater(_settings()).verify(zip_path, sums)
+
+
+def test_version_binding_rejects_replayed_tag():
+    """签名只覆盖 SHA256SUMS：包名版本必须等于 tag，否则「旧包 + 谎报新 tag」能回滚。"""
+    payload = {"tag_name": "v9.9.9", "assets": [
+        {"name": "LCSAY-1.0.1-win64.zip", "size": 1, "url": "https://api.github.com/x"}]}
+    with pytest.raises(UpdateError, match="版本"):
+        Updater(_settings())._parse_release(payload)

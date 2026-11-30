@@ -3547,8 +3547,9 @@ class LCSAYApp:
             # JSON 过了代理：期望哈希也来自代理，校验是自证。不替换安装目录。
             self._hide_update_toast()
             self.status_label.configure(
-                text=f"{info.tag} 的 Release 信息经代理中转，已打开下载页（校验锚非官方）")
-            log.warning("拒绝自动安装：Release 信息来自 %s", info.route)
+                text=f"{info.tag} 没有 SHA256SUMS.txt.sig，已打开下载页手动安装")
+            log.warning("拒绝自动安装：%s 无签名（Release 信息来自 %s）",
+                        info.tag, info.route)
             try:
                 webbrowser.open(info.html_url)
             except Exception:
@@ -3567,8 +3568,11 @@ class LCSAYApp:
                 path = self.updater.download(info, progress=self.update_progress,
                                              cancel=self.update_cancel)
                 sums = self.updater.fetch_sums(info)
+                sig = self.updater.fetch_signature(info)
                 digest = info.zip_asset.sha256 if info.zip_asset else ""
-                self.updater.verify(path, sums, expected_sha256=digest)
+                self.updater.verify(
+                    path, sums, expected_sha256=digest, sig_text=sig,
+                    require_signature=info.sig_asset is not None or not info.trusted)
                 plan = self.updater.apply(path, restart=True)
                 self.events.put(("update_done", plan))
             except UpdateError as exc:

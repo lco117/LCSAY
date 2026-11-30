@@ -289,9 +289,9 @@ def _cmd_update(args) -> int:
         return 0
 
     if not updater.can_auto_install(info):
-        _p(f"Release 信息来自代理（{info.route}），期望哈希与包出自同一出口，不自动安装。")
+        _p(f"{info.tag} 没有 SHA256SUMS.txt.sig（Release 信息来自 {info.route}），不自动安装。")
         _p(f"手动下载：{info.html_url}")
-        _p("确实信任这台代理：设 LCSAY_UPDATE_TRUST_PROXY=1 后重试。")
+        _p("这个版本没有签名，验不了来源；确认要装就手动下。")
         return 1
 
     _p(f"更新 {updater.current_version} → {info.tag}"
@@ -330,8 +330,10 @@ def _cmd_update(args) -> int:
     try:
         zip_path = download_with_progress(info)
         sums = updater.fetch_sums(info)
+        sig = updater.fetch_signature(info)
         digest = info.zip_asset.sha256 if info.zip_asset else ""
-        updater.verify(zip_path, sums, expected_sha256=digest)
+        updater.verify(zip_path, sums, expected_sha256=digest, sig_text=sig,
+                       require_signature=info.sig_asset is not None or not info.trusted)
     except UpdateError as exc:
         _p(f"更新中止：{exc}")
         return 1

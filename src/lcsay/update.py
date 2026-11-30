@@ -17,18 +17,16 @@
 3. **必须校验**。下载完对 `SHA256SUMS.txt` 比哈希，解压前检查路径穿越，
    替换前把旧目录备份一份。任何一步失败都保留旧版本可继续用。
 
-4. **字节流代理优先，信任锚必须是官方域名。** 两条边界必须分开看：
+4. **代理全优先，锚是签名。** 字节流（zip）和 release JSON 都可以先走前缀式镜像
+   `https://v4.gh-proxy.org/` → `https://gh-proxy.com/` → 直连 —— 国内 `github.com`
+   基本不通，这是唯一能用的形状。真正的信任锚是 `SHA256SUMS.txt.sig`：出包时用
+   **离机 Ed25519 私钥**签 `SHA256SUMS.txt`，公钥编在 `TRUSTED_KEYS` 里。
+   签名验不过、或压根没有签名，就拒绝安装（`require_signature=True`）。所以镜像能决定的
+   只有「下载快慢」，决定不了「装的是不是原包」。查版本 JSON 因此也回到代理优先。
 
-   * **字节流（zip）**：GitHub 静态下载在国内实测直接不通（本机 2026-12：12 秒零字节），
-     所以包体先走前缀式镜像 `https://v4.gh-proxy.org/` → `https://gh-proxy.com/` → 直连。
-     这没关系，因为字节要过第 3 条的校验。
-   * **信任锚（release JSON 及其 `digest`）**：只认 `api.github.com` 直连。
-     镜像能拿到 JSON 就能自己填 `digest`、自己填 `browser_download_url`，那时
-     「包 + 期望值」都出自同一台代理，校验等于自证 —— 这是把代码执行权交给代理。
-     所以查版本时官方域名排第一；镜像 JSON 只当「发现新版本」用，`info.trusted=False`，
-     默认**不允许**自动替换安装目录（见 `can_auto_install()`），只打开下载页。
-     确实信任某台代理时，设 `update_trust_proxy=true`（或环境变量
-     `LCSAY_UPDATE_TRUST_PROXY=1`）才放行。
+5. **无签名的老版本按降级规则走**：JSON 是官方直连拿到的（`trusted=True`）才允许用
+   `asset.digest` 兜底；代理给的 JSON 且没有签名时只打开下载页，不自动安装
+   （`can_auto_install()`）。这条只管 v1.1.0 及更早那些没签过的包。
 
    前缀式 = `镜像 + 完整原 URL`；两个镜像实测都能透传 api.github.com 与 Range（206）。
    `Authorization` 只发 GitHub 官方域名：镜像转发的是 `github.com/...` 静态路径，
@@ -36,15 +34,11 @@
 
    注意 urllib 会自带系统代理（Windows 读 WinINET）：装了 Clash 之类时「直连」
    其实也走本机代理，实测 1.84 MB/s；同样的机器走 v4 是 18.5 MB/s。
-
-5. **校验和跟着锚走**。官方 JSON 的 `asset.digest` 才是权威期望值；`SHA256SUMS.txt`
-   是第二证据，两条都有就交叉比对。锚不可信（`trusted=False`）时不自动安装，
-   而不是假装校验过了。彻底解决要靠签名：离机私钥签 release、公钥编进程序，
-   这样无论字节从哪条线路来都能验 —— 见 docs/RELEASE.md 第 8 节。
 """
 
 from __future__ import annotations
 
+import base64
 import hashlib
 import json
 import logging
@@ -61,7 +55,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
-from . import __version__
+from . import __version__, ed25519
 
 log = logging.getLogger("update")
 
@@ -84,6 +78,17 @@ MIRROR_ENV = "LCSAY_UPDATE_MIRROR"
 MIRROR_OFF = ("none", "off", "direct", "0")
 #: 明确信任代理时才会把镜像返回的 release JSON 当校验锚（默认关）
 TRUST_PROXY_ENV = "LCSAY_UPDATE_TRUST_PROXY"
+
+#: 分离签名文件名（作为 release 资产一起上传）
+SIG_NAME = "SHA256SUMS.txt.sig"
+SIG_FORMAT = "lcsay-ed25519-v1"
+
+#: 内置的更新签名公钥：keyid = sha256(公钥)[:4].hex() → base64(32 字节公钥)。
+#: 私钥在离机介质上（scripts/gen_update_key.py 生成，scripts/sign_release.py 出包时签）。
+#: 换 key 时旧的**别删**：老版本程序只认它编进去那批，删了它们再也验不过新包。
+TRUSTED_KEYS: dict[str, str] = {
+    "0f805c0f": "1o5VHIOoDV9ciNG+EbptxWlRj5BbWZcrqBD7fI61ERQ=",
+}
 
 
 # ---------------------------------------------------------------- 检查节流
@@ -172,6 +177,7 @@ class ReleaseInfo:
     assets: list[Asset] = field(default_factory=list)
     zip_asset: Asset | None = None
     sums_asset: Asset | None = None
+    sig_asset: Asset | None = None      # SHA256SUMS.txt.sig（Ed25519 分离签名）
     route: str = ""           # 实际命中的线路（镜像域名 / 「直连 host」）
     trusted: bool = False     # JSON 是否来自官方域名：False = 只能发现，不能当校验锚
 
@@ -187,6 +193,7 @@ class ReleaseInfo:
             "size": self.zip_asset.size if self.zip_asset else 0,
             "has_checksum": self.sums_asset is not None,
             "digest": bool(self.zip_asset and self.zip_asset.sha256),
+            "signed": self.sig_asset is not None,
             "route": self.route,
             "trusted": self.trusted,
         }
@@ -209,6 +216,55 @@ class DownloadProgress:
         return {"done": self.done, "total": self.total, "percent": round(self.percent, 1),
                 "phase": self.phase, "message": self.message, "error": self.error,
                 "route": self.route}
+
+
+# ---------------------------------------------------------------- 签名
+def load_trusted_keys(keys: dict[str, str] | None = None) -> dict[str, bytes]:
+    source = TRUSTED_KEYS if keys is None else keys
+    out: dict[str, bytes] = {}
+    for keyid, value in (source or {}).items():
+        try:
+            out[str(keyid).strip().lower()] = base64.b64decode(str(value))
+        except (ValueError, TypeError):
+            continue
+    return out
+
+
+def verify_sums_signature(sums_bytes: bytes, sig_text: str,
+                          keys: dict[str, str] | None = None) -> str:
+    """验 `SHA256SUMS.txt` 的分离签名，返回命中的 keyid。
+
+    失败一律抛 UpdateError：没有 sig 行、base64 坏、keyid 不认识、验签不过。
+    这是整条更新链上唯一一个「不依赖任何服务器」的判断。
+    """
+    keyid, signature = "", b""
+    for raw in (sig_text or "").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        low = line.lower()
+        if low.startswith("keyid:"):
+            keyid = low.split(":", 1)[1].strip()
+        elif low.startswith("sig:"):
+            try:
+                signature = base64.b64decode(line.split(":", 1)[1].strip(), validate=True)
+            except Exception:
+                raise UpdateError(f"{SIG_NAME} 的签名不是合法 base64") from None
+        elif low.startswith("lcsay-ed25519-") and low != SIG_FORMAT:
+            raise UpdateError(f"{SIG_NAME} 的格式不认识：{line}")
+    if not signature:
+        raise UpdateError(f"{SIG_NAME} 里没有 sig 行")
+    trusted = load_trusted_keys(keys)
+    if not trusted:
+        raise UpdateError("内置公钥表是空的（TRUSTED_KEYS）")
+    candidates = {keyid: trusted[keyid]} if keyid and keyid in trusted else (
+        trusted if not keyid else {})
+    if not candidates:
+        raise UpdateError(f"签名用的 keyid {keyid} 不在内置公钥表里（换过 key？）")
+    for kid, public in candidates.items():
+        if ed25519.verify(sums_bytes, signature, public):
+            return kid
+    raise UpdateError("SHA256SUMS.txt 签名验不过：包或校验和被改过")
 
 
 # ---------------------------------------------------------------- 主类
@@ -272,16 +328,6 @@ class Updater:
                 unique.append(item)
         return unique
 
-    def _official_routes(self, url: str) -> list[str]:
-        """信任锚专用：官方域名在前，镜像只作兜底（命中镜像时 JSON 不可信）。"""
-        seen: set[str] = set()
-        unique: list[str] = []
-        for item in [url] + [prefix + url for prefix in self.mirrors]:
-            if item not in seen:
-                seen.add(item)
-                unique.append(item)
-        return unique
-
     def _route_label(self, url: str) -> str:
         if not url:
             return ""
@@ -291,10 +337,13 @@ class Updater:
     def can_auto_install(self, info: ReleaseInfo) -> bool:
         """能不能自动替换安装目录。
 
-        锚不可信（JSON 过了代理）时默认只提示 + 打开下载页：那时包与期望哈希
-        都出自同一台代理，校验是自证。信任代理的人可以显式打开
-        ``update_trust_proxy`` / ``LCSAY_UPDATE_TRUST_PROXY=1``。
+        按优先级：
+        1. Release 里有 `SHA256SUMS.txt.sig` → 能验签，JSON 走代理也无所谓（正常路径）；
+        2. 没有签名但 JSON 是官方直连拿到的 → 用 asset.digest 兜底（v1.1.0 及更早的老包）；
+        3. 都没有 → 只有显式信任代理（`update_trust_proxy` / `LCSAY_UPDATE_TRUST_PROXY`）才放行。
         """
+        if info.sig_asset is not None:
+            return True
         if info.trusted:
             return True
         raw = (os.environ.get(TRUST_PROXY_ENV)
@@ -319,12 +368,12 @@ class Updater:
         if not bool(getattr(self.settings(), "check_updates", True)):
             return None
         url = f"{API_ROOT}/repos/{self.repo}/releases/latest"
-        payload = self._read_json(self._official_routes(url), timeout)
+        payload = self._get_json(url, timeout)
         info = self._parse_release(payload)
         info.route = self._route_label(self.last_route)
         info.trusted = self._is_github(self.last_route)
-        if not info.trusted:
-            log.warning("Release JSON 来自代理（%s）：只用于发现新版本，不自动安装",
+        if not info.trusted and info.sig_asset is None:
+            log.warning("Release JSON 来自代理（%s）且这个版本没有签名：只提示，不自动安装",
                         info.route)
         if not is_newer(info.version, self.current_version):
             log.info("已是最新：当前 %s，远端 %s", self.current_version, info.version)
@@ -387,8 +436,15 @@ class Updater:
         )
         info.zip_asset = next((a for a in assets if ZIP_PATTERN.search(a.name)), None)
         info.sums_asset = next((a for a in assets if a.name.lower() == SUMS_NAME.lower()), None)
+        info.sig_asset = next((a for a in assets if a.name.lower() == SIG_NAME.lower()), None)
         if info.zip_asset is None:
             raise UpdateError(f"{tag} 里没有 Windows 安装包（LCSAY-*-win64.zip）")
+        # 版本绑定：包名里的版本必须等于 tag。签名只覆盖 SHA256SUMS.txt、不覆盖 tag，
+        # 不绑的话「拿旧包的合法签名 + 谎报新 tag」就能做成回滚安装。
+        name_version = parse_version(info.zip_asset.name)
+        tag_version = parse_version(tag)
+        if name_version and tag_version and name_version != tag_version:
+            raise UpdateError(f"{tag} 与包名版本对不上（{info.zip_asset.name}）：拒绝这个发布")
         return info
 
     @staticmethod
@@ -494,37 +550,53 @@ class Updater:
 
         raise UpdateError(f"下载失败（{len(urls)} 条线路都试过）：{last_error}")
 
-    def fetch_sums(self, info: ReleaseInfo, timeout: float = 15.0) -> str | None:
-        """取 Release 里的 SHA256SUMS.txt；没有就返回 None。
-
-        和 zip 分开走线路：镜像优先、直连垫底。取不到不算致命 —— verify() 还有
-        release JSON 自带的 asset digest 兜底，那份期望值来自官方 API，与线路无关。
-        """
-        if info.sums_asset is None:
+    def _fetch_asset_bytes(self, asset: Asset | None, timeout: float = 15.0) -> bytes | None:
+        """按线路表（代理优先）取一个小资产的原始字节；全失败返回 None。"""
+        if asset is None:
             return None
-        # 279 字节的文件，线路顺序和下载一致（镜像 + browser_url 先走）：
-        # 实测 api 资产地址经镜像转发会卡到超时（15s），browser_url 走镜像 0.9s。
-        browser = info.sums_asset.browser_url
-        api = info.sums_asset.api_url
-        urls = [prefix + browser for prefix in self.mirrors if browser]
-        if api:
-            urls.append(api)
-        if browser:
-            urls.append(browser)
+        base = asset.browser_url or asset.api_url
+        if not base:
+            return None
         prefixes = tuple(self.mirrors)
-        for url in urls:
+        for url in self._routes(base):
             self._assert_allowed(url, prefixes)
             request = urllib.request.Request(
                 url, headers=self._headers("application/octet-stream", route_url=url))
             try:
                 with urllib.request.build_opener().open(request, timeout=timeout) as resp:
-                    text = resp.read().decode("utf-8", "replace")
-                self.last_sums_route = url
-                return text
+                    return resp.read()
             except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
-                log.info("取校验和失败（%s）：%s", self._route_label(url), exc)
-        log.warning("所有线路都取不到 %s，只能用 asset digest 校验", SUMS_NAME)
+                log.info("取 %s 失败（%s）：%s", asset.name, self._route_label(url), exc)
         return None
+
+    def fetch_sums(self, info: ReleaseInfo, timeout: float = 15.0) -> str | None:
+        """取 Release 里的 SHA256SUMS.txt；没有就返回 None。
+
+        走线路表（代理优先）—— 它现在只是「被签名保护的数据」，从哪条线路来都行，
+        签名对不上照样拒装。279 字节的小文件用 browser_url 前缀最快（实测 1.3s）。
+        """
+        if info.sums_asset is None:
+            return None
+        raw = self._fetch_asset_bytes(info.sums_asset, timeout)
+        if raw is None:
+            log.warning("所有线路都取不到 %s", SUMS_NAME)
+            return None
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            log.warning("%s 不是合法 UTF-8，按取不到处理", SUMS_NAME)
+            return None
+
+    def fetch_signature(self, info: ReleaseInfo, timeout: float = 15.0) -> str | None:
+        """取 SHA256SUMS.txt.sig（同样代理优先，反正要过公钥验签）。"""
+        raw = self._fetch_asset_bytes(info.sig_asset, timeout)
+        if raw is None:
+            return None
+        try:
+            return raw.decode("utf-8")
+        except UnicodeDecodeError:
+            log.warning("%s 不是合法 UTF-8", SIG_NAME)
+            return None
 
     @staticmethod
     def sha256_of(path: Path) -> str:
@@ -535,16 +607,24 @@ class Updater:
         return digest.hexdigest()
 
     def verify(self, zip_path: Path, sums_text: str | None,
-               require_sums: bool = True, expected_sha256: str = "") -> bool:
-        """比对哈希。两条独立证据，都与下载线路无关：
+               require_sums: bool = True, expected_sha256: str = "",
+               sig_text: str | None = None, require_signature: bool = True) -> bool:
+        """验签名 + 比对 sha256。签名是唯一不依赖服务器的锚。
 
-        * expected_sha256：release JSON 里 asset 的 digest（``sha256:…``）。查版本时
-          就从官方 API 拿到，即使包是镜像下来的，期望值仍是官方的；
-        * sums_text：``SHA256SUMS.txt``，可能也经过镜像。
-
-        两者都有就都校验并交叉比对；一个都没有时 require_sums=True 直接拒绝安装 ——
-        以前缺了只检查「是不是有效 zip」，等于把完整性校验整条让给攻击者。
+        顺序：
+        1. `SHA256SUMS.txt.sig` 用内置公钥验签（`require_signature=True` 时缺失即拒）；
+        2. 从校验和里取本包的期望 sha256（`require_sums=True` 时缺失即拒）；
+        3. 实际 sha256 对期望值；release digest 也在就一起比（多一道，不是锚）。
         """
+        sums_bytes = (sums_text.encode("utf-8") if isinstance(sums_text, str)
+                      else (sums_text or b""))
+        if sig_text:
+            keyid = verify_sums_signature(sums_bytes, sig_text)
+            log.info("校验和签名通过（keyid %s）", keyid)
+        elif require_signature:
+            raise UpdateError(
+                f"没有 {SIG_NAME}：拒绝安装未签名的更新包（程序内置公钥验签）")
+
         expected = (expected_sha256 or "").strip().lower()
         if expected.startswith("sha256:"):
             expected = expected.split(":", 1)[1]
@@ -557,9 +637,7 @@ class Updater:
                     break
         if not expected and not wanted and require_sums:
             raise UpdateError(
-                f"Release 里既没有 asset digest 也没有 {SUMS_NAME}：拒绝安装未校验的更新包")
-        if wanted is None and expected:
-            log.info("%s 里没有这个包，改用 release digest 校验", SUMS_NAME)
+                f"Release 里既没有可用签名校验和也没有 asset digest：拒绝安装")
         actual = self.sha256_of(zip_path)
         for label, value in (("release digest", expected), (SUMS_NAME, wanted)):
             if value and actual != value:
