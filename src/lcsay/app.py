@@ -179,6 +179,45 @@ HELP_TIPS: dict[str, str] = {
 }
 
 
+#: 状态栏三档颜色（都是页面上别处没用过的柔和色；错误用主题的 danger）
+STATUS_COLORS = {"dark": {"info": "#7fc7b6", "warn": "#e0bd6a"},
+                 "light": {"info": "#0f6b60", "warn": "#8a5b00"}}
+#: 判档用的关键词：调用点有四十多处，与其一个个标注，不如在这里认字
+STATUS_ERROR_WORDS = ("失败", "错误", "占用", "无法", "异常", "超时", "拒绝", "缺少", "没启用",
+                      "failed", "error", "occupied", "unable", "denied", "missing")
+STATUS_WARN_WORDS = ("注意", "警告", "建议", "还没", "请先", "稍等",
+                     "note", "warning", "please")
+
+
+class StatusLabel(ttk.Label):
+    """底部状态栏：字体跟原来一样，颜色按内容自动分「普通 / 警告 / 错误」。
+
+    调用点太多（`self.status_label.configure(text=...)` 四十多处），逐个改成带
+    level 参数的写法既啰嗦又容易漏；这里在控件上判一次，到处都不用动。
+    需要强制档位时传 `style=` 或走 `app._flash_status(text, level)`。
+    """
+
+    def __init__(self, master, **kw) -> None:
+        kw.setdefault("style", "Status.TLabel")
+        super().__init__(master, **kw)
+
+    @staticmethod
+    def _style_for(text: str) -> str:
+        if any(word in text for word in STATUS_ERROR_WORDS):
+            return "StatusError.TLabel"
+        if any(word in text for word in STATUS_WARN_WORDS):
+            return "StatusWarn.TLabel"
+        return "Status.TLabel"
+
+    def configure(self, cnf=None, **kw):
+        text = kw.get("text")
+        if text is not None and "style" not in kw:
+            kw["style"] = self._style_for(str(text))
+        return super().configure(cnf, **kw)
+
+    config = configure
+
+
 class _TrLabel:
     """给会动态改文案的 Label 套一层：之后任何 configure(text=…) 都过 tr()。
 
@@ -521,6 +560,18 @@ class LCSAYApp:
 
     def _build_styles(self) -> None:
         apply_style(self.root, self.palette)
+        # 状态栏：字体保持原样（不设 font，等于跟 Dim 一样的默认字体），只按档位换颜色
+        colors = STATUS_COLORS.get(self.palette.name, STATUS_COLORS["dark"])
+        try:
+            style = ttk.Style(self.root)
+            style.configure("Status.TLabel", background=self.palette.bg,
+                            foreground=colors["info"])
+            style.configure("StatusWarn.TLabel", background=self.palette.bg,
+                            foreground=colors["warn"])
+            style.configure("StatusError.TLabel", background=self.palette.bg,
+                            foreground=self.palette.danger)
+        except Exception:                       # noqa: BLE001
+            pass
         self._guard_wheel_on_inputs()
 
     def _guard_wheel_on_inputs(self) -> None:
@@ -642,7 +693,7 @@ class LCSAYApp:
 
         bottom = ttk.Frame(self.root, padding=(pad + 2, 0, pad + 2, 10))
         bottom.pack(fill="x")
-        self.status_label = ttk.Label(bottom, text="", style="Dim.TLabel")
+        self.status_label = StatusLabel(bottom, text="")
         self.status_label.pack(side="left")
 
         self._build_update_toast()
@@ -1132,6 +1183,20 @@ class LCSAYApp:
             except Exception:                   # noqa: BLE001
                 pass
 
+    def _set_ocr_progress_text(self, text: str) -> None:
+        """进度文案：有内容才占那一行，空着就收起来（不然进度条和路径之间空一大块）。"""
+        label = getattr(self, "ocr_progress_text", None)
+        if label is None:
+            return
+        try:
+            label.configure(text=text)
+            if text:
+                label.grid()
+            else:
+                label.grid_remove()
+        except Exception:                       # noqa: BLE001
+            pass
+
     def _ocr_download(self) -> None:
         import threading
 
@@ -1164,12 +1229,7 @@ class LCSAYApp:
                 bar.configure(value=0)
             except Exception:
                 pass
-        text_label = getattr(self, "ocr_progress_text", None)
-        if text_label is not None:
-            try:
-                text_label.configure(text=tr("0% · 已下载 0.0 / 29.6 MB"))
-            except Exception:
-                pass
+        self._set_ocr_progress_text(tr("0% · 已下载 0.0 / 29.6 MB"))
         button = getattr(self, "ocr_download_btn", None)
         if button is not None:
             try:
@@ -1196,6 +1256,9 @@ class LCSAYApp:
             except Exception:
                 pass
         self._refresh_ocr_labels()
+        self._set_ocr_progress_text(
+            "" if payload.get("ok")
+            else tr("下载失败：{err}").format(err=str(payload.get("error"))[:80]))
         if payload.get("ok"):
             result = payload.get("result") or {}
             try:
@@ -1300,9 +1363,14 @@ class LCSAYApp:
         self.settings.ocr_enabled = enabled
         return enabled
 
-    def _flash_status(self, text: str) -> None:
+    def _flash_status(self, text: str, level: str = "info") -> None:
+        """写状态栏。level: info / warn / error（不给就让控件按文字自己判）。"""
+        style = {"warn": "StatusWarn.TLabel", "error": "StatusError.TLabel"}.get(level)
         try:
-            self.status_label.configure(text=text)
+            if style is None:
+                self.status_label.configure(text=text)
+            else:
+                self.status_label.configure(text=text, style=style)
         except Exception:                       # noqa: BLE001
             pass
 
@@ -1346,11 +1414,17 @@ class LCSAYApp:
         self._refresh_ocr_labels()
         log.info("图像识别（一次性）：%d 行 / %d ms", lines, ms)
         self._flash_status(tr("识别完成：{n} 行 · {ms} ms").format(n=lines, ms=ms))
+        clip_on, clip_mode = self._ocr_clip_prefs()
+        if clip_on and clip_mode == "source":
+            if set_clipboard(text):
+                self._flash_status(tr("识别原文已写入剪贴板（{n} 字）").format(n=len(text)))
         if not bool(getattr(self.settings, "ocr_translate", True)):
             try:
                 self.engine.router.deliver("ocr", text, {"channel": "ocr"})
             except Exception as exc:            # noqa: BLE001
                 log.info("图像识别结果投递失败：%s", exc)
+            # 不翻译也要进「本次会话」：以前只在窗口里显示，控制页一条都没有
+            self._record_ocr_row(text)
             return
         # 每行单独翻：屏幕上多半是菜单/说明，一行一句更像话
         for line in text.splitlines() or [text]:
@@ -1360,6 +1434,16 @@ class LCSAYApp:
                     self.engine.feed_sentence(line, None, channel="ocr")
                 except Exception as exc:        # noqa: BLE001
                     log.info("图像识别投递翻译失败：%s", exc)
+
+    def _record_ocr_row(self, text: str) -> None:
+        """把一次识别的原文记进「本次会话」：译文列、耗时列都是 —。"""
+        item = {"dst": "", "src": (text or "").strip(), "channel": "ocr",
+                "ts": time.time(), "stt_ms": None, "translate_ms": None,
+                "chatbox": [], "untranslated": True}
+        if not item["src"]:
+            return
+        self.pairs.append(item)
+        self._append_row(item)
 
     def _on_ocr_once_error(self, payload: dict) -> None:
         message = str(payload.get("message") or "识别失败")
@@ -1384,6 +1468,22 @@ class LCSAYApp:
             except Exception as exc:            # noqa: BLE001
                 log.info("写提示到小窗失败：%s", exc)
         self._flash_status(tr("这一块没认出文字"))
+
+    def _on_ocr_clip_change(self) -> None:
+        var = getattr(self, "ocr_clip_var", None)
+        if var is None:
+            return
+        self.settings.ocr_clipboard_mode = OCR_CLIP_VALUES.get(
+            untr(var.get()), self.settings.ocr_clipboard_mode)
+        self._schedule_save()
+
+    def _ocr_clip_prefs(self) -> tuple[bool, str]:
+        """(要不要写剪贴板, 写原文还是译文) —— 以界面上的控件为准。"""
+        var = self.vars.get("ocr_clipboard")
+        enabled = bool(var.get()) if var is not None else bool(self.settings.ocr_clipboard)
+        self.settings.ocr_clipboard = enabled
+        mode = self.settings.ocr_clipboard_mode or "source"
+        return enabled, mode
 
     def _ocr_load(self) -> None:
         """「加载模型」：把两个 ONNX 会话建起来（首次一两秒），后台做。"""
@@ -1888,29 +1988,36 @@ class LCSAYApp:
                    [f"{code} {tr(name)}" for code, name in LANG_LABELS.items()])
         self.ocr_lang_combo.grid(row=2, column=1, sticky="w", pady=3)
         self._check(body, 3, "ocr_translate", "识别后翻译（关掉只显示原文）")
+        self._check(body, 4, "ocr_clipboard", "识别后写入剪贴板")
+        self._field(body, 5, "剪贴板内容")
+        self.ocr_clip_var = tk.StringVar()
+        self.ocr_clip_var.trace_add("write", lambda *_: self._on_ocr_clip_change())
+        self.ocr_clip_combo = ttk.Combobox(
+            body, textvariable=self.ocr_clip_var, state="readonly", width=18,
+            values=[tr(OCR_CLIP_LABELS[k]) for k in ("source", "translation")])
+        self.ocr_clip_combo.grid(row=5, column=1, sticky="w", pady=3)
         self.ocr_state_label = ttk.Label(body, text="", style="CardHint.TLabel")
-        self.ocr_state_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.ocr_state_label.grid(row=6, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
-        # ---- 图像识别模型：与「语音识别模型」同一款式 ----
-        card = ttk.Frame(body)
-        card.grid(row=5, column=0, columnspan=2, sticky="we", pady=(16, 2))
+        # ---- 图像识别模型：整块（标题 → 路径）套一个外框 ----
+        panel = tk.Frame(body, bg=self.palette.bg, highlightthickness=1,
+                         highlightbackground=self.palette.border)
+        panel.grid(row=7, column=0, columnspan=2, sticky="we", pady=(16, 2))
+        card = ttk.Frame(panel)
+        card.pack(fill="both", expand=True, padx=12, pady=10)
         card.columnconfigure(1, weight=1)
         ttk.Label(card, text=tr("图像识别模型"), style="CardTitle.TLabel").grid(
             row=0, column=0, columnspan=2, sticky="w")
 
-        # 说明文字套一个框、撑满容器宽度：wraplength 写死会在半截处折行，
-        # 看起来像断句（「合计约 29.6 / MB」）。改成跟着容器宽度重排。
-        hint_box = tk.Frame(card, bg=self.palette.surface_alt, highlightthickness=1,
-                            highlightbackground=self.palette.border)
-        hint_box.grid(row=1, column=0, columnspan=2, sticky="we", pady=(4, 8))
+        # 说明文字跟着容器宽度重排（写死 wraplength 会在「合计约 29.6 / MB」处断句）
         hint = tk.Label(
-            hint_box, text=tr("下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，"
-                              "合计约 29.6 MB；下载后自动提取字符表（18708 个字符）。"),
-            bg=self.palette.surface_alt, fg=self.palette.text_dim, anchor="w",
-            justify="left", padx=10, pady=8, font=(BASE_FONT, 9), wraplength=700)
-        hint.pack(fill="x")
-        hint_box.bind("<Configure>",
-                      lambda e: hint.configure(wraplength=max(200, e.width - 26)))
+            card, text=tr("下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，"
+                          "合计约 29.6 MB；下载后自动提取字符表（18708 个字符）。"),
+            bg=self.palette.bg, fg=self.palette.text_dim, anchor="w",
+            justify="left", font=(BASE_FONT, 9), wraplength=700)
+        hint.grid(row=1, column=0, columnspan=2, sticky="we", pady=(2, 8))
+        card.bind("<Configure>",
+                  lambda e: hint.configure(wraplength=max(200, e.width - 24)))
 
         self._field(card, 2, "状态")
         self.ocr_model_label = ttk.Label(card, text="…")
@@ -1931,12 +2038,13 @@ class LCSAYApp:
                                        command=self._ocr_load)
         self.ocr_load_btn.pack(side="left", padx=(8, 0))
         self.ocr_progress = ttk.Progressbar(card, mode="determinate", maximum=100)
-        self.ocr_progress.grid(row=5, column=0, columnspan=2, sticky="we", pady=6)
+        self.ocr_progress.grid(row=5, column=0, columnspan=2, sticky="we", pady=(4, 2))
         self.ocr_progress_text = ttk.Label(card, text="", style="CardHint.TLabel")
         self.ocr_progress_text.grid(row=6, column=0, columnspan=2, sticky="w")
+        self.ocr_progress_text.grid_remove()    # 没在下载时不占那一行高度
         self.ocr_model_path = ttk.Label(card, text="", style="Dim.TLabel",
                                         wraplength=760, justify="left")
-        self.ocr_model_path.grid(row=7, column=0, columnspan=2, sticky="w")
+        self.ocr_model_path.grid(row=7, column=0, columnspan=2, sticky="w", pady=(4, 0))
         self._refresh_ocr_labels()
 
     def _apply_ocr_visibility(self) -> None:
@@ -2890,6 +2998,7 @@ class LCSAYApp:
 
         self._hotkey_entries: dict[str, ttk.Entry] = {}
         self._hotkey_record_buttons: dict[str, RoundButton] = {}
+        self._hotkey_status: dict[str, tk.Label] = {}
         for index, (key, label_text) in enumerate(HOTKEY_ROWS):
             row = 3 + index
             self._field(parent, row, label_text)
@@ -2903,11 +3012,17 @@ class LCSAYApp:
                 self.palette, kind="secondary", width=82, height=30, radius=8,
                 font=(BASE_FONT, 10), bg=self.palette.bg)
             button.pack(side="left", padx=(8, 0))
-            hint = ttk.Label(holder, text=tr("默认 {spec}", spec=HOTKEY_DEFAULTS[key]),
-                             style="CardHint.TLabel")
-            hint.pack(side="left", padx=(10, 0))
+            ttk.Label(holder, text=tr("默认 {spec}", spec=HOTKEY_DEFAULTS[key]),
+                      style="CardHint.TLabel").pack(side="left", padx=(10, 0))
+            # 这一行的注册结果就写在这一行后面：已生效 / 被 X 占用。
+            # 用 tk.Label 而不是 ttk：ttk 的 foreground 只能走 style，改不了单行颜色。
+            status = tk.Label(holder, text="", bg=self.palette.bg,
+                              fg=self.palette.text_dim, font=(BASE_FONT, 9),
+                              anchor="w", justify="left")
+            status.pack(side="left", padx=(10, 0))
             self._hotkey_entries[key] = entry
             self._hotkey_record_buttons[key] = button
+            self._hotkey_status[key] = status
         # 兼容旧引用（录制按钮、输入框）
         self.hotkey_entry = self._hotkey_entries["hotkey"]
         self.hotkey_record_btn = self._hotkey_record_buttons["hotkey"]
@@ -2921,9 +3036,7 @@ class LCSAYApp:
         RoundButton(buttons, tr("恢复默认"), self._reset_hotkeys, self.palette,
                     kind="ghost", width=100, height=30, radius=8,
                     font=(BASE_FONT, 10), bg=self.palette.bg).pack(side="left", padx=(8, 0))
-        self.hotkey_hint = ttk.Label(parent, text="", style="Dim.TLabel",
-                                     wraplength=960, justify="left")
-        self.hotkey_hint.grid(row=7, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        ttk.Frame(parent, height=2).grid(row=7, column=0, columnspan=2)
 
         self._field(parent, 8, "外观主题")
         self.theme_var = tk.StringVar(value=tr(self.palette.label))
@@ -3015,6 +3128,9 @@ class LCSAYApp:
             speaker_dst.set(
                 f"{s.speaker_target_lang} "
                 f"{tr(LANG_LABELS.get(s.speaker_target_lang, s.speaker_target_lang))}")
+        clip_var = getattr(self, "ocr_clip_var", None)
+        if clip_var is not None:
+            clip_var.set(tr(OCR_CLIP_LABELS.get(s.ocr_clipboard_mode, "识别原文")))
         ocr_var = getattr(self, "ocr_lang_var", None)
         if ocr_var is not None:
             ocr_var.set(
@@ -3535,6 +3651,9 @@ class LCSAYApp:
                             self.ocr_pin.append_error(payload.get("text", ""))
                         else:
                             self.ocr_pin.append(payload.get("text", ""))
+                            clip_on, clip_mode = self._ocr_clip_prefs()
+                            if clip_on and clip_mode == "translation":
+                                set_clipboard(payload.get("text", ""))
                     except Exception as exc:     # noqa: BLE001
                         log.info("图像识别窗口追加失败：%s", exc)
                 continue
@@ -3559,13 +3678,8 @@ class LCSAYApp:
                         bar.configure(value=percent)
                     except Exception:
                         pass
-                text_label = getattr(self, "ocr_progress_text", None)
-                if text_label is not None:
-                    try:
-                        text_label.configure(text="{:.0f}% · {:.1f} / {:.1f} MB".format(
-                            percent, have / 1048576, total / 1048576))
-                    except Exception:
-                        pass
+                self._set_ocr_progress_text("{:.0f}% · {:.1f} / {:.1f} MB".format(
+                    percent, have / 1048576, total / 1048576))
                 continue
             if name == "ocr_download_done":
                 self._on_ocr_download_done(payload or {})
@@ -3721,7 +3835,9 @@ class LCSAYApp:
         row_id = self.table.insert("", "end", values=(
             _clock(item.get("ts")),
             CHANNEL_LABELS.get(channel, tr("麦克风")),
-            item.get("src") or "",
+            # 屏幕文字是整块进来的，Treeview 一行放不下换行符：显示时折成 /，
+            # 双击展开的详情里仍是原文
+            (item.get("src") or "").replace(chr(10), " / "),
             item.get("dst") or "—",
             f"{int(stt)} ms" if stt else "—",
             f"{int(tr_ms)} ms" if tr_ms else "—",
@@ -4177,22 +4293,25 @@ class LCSAYApp:
         self._reregister_hotkey()
         self._set_hotkey_hint(tr("已恢复默认热键"))
 
-    def _set_hotkey_hint(self, text: str, ok: bool | None = None) -> None:
-        """热键那行下面的小字：注册成功/失败都写在这里，颜色跟着成败走。"""
-        label = getattr(self, "hotkey_hint", None)
+    def _set_hotkey_status(self, key: str, text: str, ok: bool | None = None) -> None:
+        """把一行热键的注册结果写在这行后面：已生效 / 被 X 占用。"""
+        labels = getattr(self, "_hotkey_status", None) or {}
+        label = labels.get(key)
         if label is None:
             return
         try:
             label.configure(text=text)
-        except tk.TclError:
-            return
-        try:
             if ok is None:
-                label.configure(foreground=self.palette.text_dim)
+                label.configure(fg=self.palette.text_dim)
             else:
-                label.configure(foreground=self.palette.accent if ok else self.palette.danger)
+                label.configure(fg=self.palette.ok if ok else self.palette.danger)
         except tk.TclError:
             pass
+
+    def _set_hotkey_hint(self, text: str, ok: bool | None = None) -> None:
+        """录制提示与失败原因都走底部状态栏（关于页不再单留一行字）。"""
+        level = "info" if ok is None or ok else "error"
+        self._flash_status(text, level)
 
     # ---------- 热键：注册 ----------
     def _register_all_hotkeys(self) -> None:
@@ -4225,19 +4344,18 @@ class LCSAYApp:
             self.hotkey = listener
         except HotkeyError as exc:
             # 失败原因里带着「被谁占着」：说「被 微信 占用」比甩一个 Win32 1409 有用
-            message = str(exc)
-            self._set_hotkey_hint(message, ok=False)
-            try:
-                self.status_label.configure(text=message)
-            except tk.TclError:
-                pass
+            owner = getattr(exc, "owner", "") or tr("其它程序")
+            self._set_hotkey_status("hotkey", tr("被 {owner} 占用").format(owner=owner), False)
+            self._set_hotkey_hint(str(exc), ok=False)
             log.warning("%s", exc)
             return False
         except Exception as exc:                # noqa: BLE001
             log.warning("热键注册异常：%s", exc)
+            self._set_hotkey_status("hotkey", tr("注册失败"), False)
+            self._flash_status(tr("热键注册异常：{err}").format(err=str(exc)[:60]), "error")
             return False
         label = format_hotkey(spec)
-        self._set_hotkey_hint(tr("热键 {hk} 已生效", hk=label), ok=True)
+        self._set_hotkey_status("hotkey", tr("已生效"), True)
         try:
             self.hotkey_label.configure(text=tr("   热键 {hk}", hk=label))
         except Exception:                       # noqa: BLE001
@@ -4256,18 +4374,20 @@ class LCSAYApp:
             listener.start()
             listener.wait_ready()
             self.speaker_hotkey = listener
+            self._set_hotkey_status("speaker_hotkey", tr("已生效"), True)
             return True
         except HotkeyError as exc:
             log.warning("系统声音热键注册失败：%s", exc)
-            try:
-                self.status_label.configure(
-                    text=tr("系统声音热键 {hk} 注册失败：{why}").format(
-                        hk=spec, why=str(exc)[:60]))
-            except Exception:
-                pass
+            owner = getattr(exc, "owner", "") or tr("其它程序")
+            self._set_hotkey_status("speaker_hotkey",
+                                    tr("被 {owner} 占用").format(owner=owner), False)
+            self._set_hotkey_hint(
+                tr("系统声音热键 {hk} 注册失败：{why}").format(hk=spec, why=str(exc)[:60]),
+                ok=False)
             return False
         except Exception as exc:                # noqa: BLE001
             log.warning("系统声音热键异常：%s", exc)
+            self._set_hotkey_status("speaker_hotkey", tr("注册失败"), False)
             return False
 
     def _register_ocr_hotkey(self) -> bool:
@@ -4282,29 +4402,27 @@ class LCSAYApp:
             listener.start()
             listener.wait_ready()
             self.ocr_hotkey = listener
+            self._set_hotkey_status("ocr_hotkey", tr("已生效"), True)
             return True
         except HotkeyError as exc:
             log.warning("图像识别热键注册失败：%s", exc)
-            try:
-                self.status_label.configure(
-                    text=tr("图像识别热键 {hk} 注册失败：{why}").format(
-                        hk=spec, why=str(exc)[:60]))
-            except Exception:
-                pass
+            owner = getattr(exc, "owner", "") or tr("其它程序")
+            self._set_hotkey_status("ocr_hotkey",
+                                    tr("被 {owner} 占用").format(owner=owner), False)
+            self._set_hotkey_hint(
+                tr("图像识别热键 {hk} 注册失败：{why}").format(hk=spec, why=str(exc)[:60]),
+                ok=False)
             return False
         except Exception as exc:                # noqa: BLE001
             log.warning("图像识别热键异常：%s", exc)
+            self._set_hotkey_status("ocr_hotkey", tr("注册失败"), False)
             return False
 
     def _reregister_hotkey(self) -> None:
         """三个热键全部重注册：先撤旧监听线程，再按设置里的串重新注册。"""
         self._save()
         self._register_all_hotkeys()
-        try:
-            self.status_label.configure(
-                text=tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
-        except Exception:                       # noqa: BLE001
-            pass
+        self._flash_status(tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
 
     # ---------- 其它 ----------
     def _open_osc_guide(self) -> None:
@@ -4673,8 +4791,9 @@ class LCSAYApp:
                      "下面这一行会直接写清被谁占用。",
              "tab": "关于",
              # 整块：热键输入 + 录制 / 应用 + 下面那行提示
-             "anchor": lambda: (getattr(self, "hotkey_row", None),
-                                getattr(self, "hotkey_hint", None))},
+             "anchor": lambda: tuple(
+                 entry.master for entry in
+                 (getattr(self, "_hotkey_entries", None) or {}).values())},
             {"title": "⑨ 听懂扬声器里的声音（可选）",
              "body": "想让程序听懂电脑里正在放的声音——游戏对白、别人在语音里说的话——"
                      "就打开这一项。识别结果只显示在屏幕左上角那个固定窗口里，"
@@ -4870,6 +4989,9 @@ OVERLAY_SIZE_VALUES = {v: k for k, v in OVERLAY_SIZE_LABELS.items()}
 OVERLAY_THEME_LABELS = {"auto": "跟随主界面", "dark": "深色", "light": "浅色"}
 OVERLAY_THEME_VALUES = {v: k for k, v in OVERLAY_THEME_LABELS.items()}
 CLIP_MODE_LABELS = {"translation": "译文", "source": "原文（ASR）", "both": "译文 (原文)"}
+#: 图像识别写剪贴板：识别原文 / 翻译后的译文
+OCR_CLIP_LABELS = {"source": "识别原文", "translation": "翻译后译文"}
+OCR_CLIP_VALUES = {v: k for k, v in OCR_CLIP_LABELS.items()}
 CLIP_MODE_VALUES = {v: k for k, v in CLIP_MODE_LABELS.items()}
 PASTE_WHEN_LABELS = {"session": "会话结束时粘一次", "each": "每发一条就粘"}
 PASTE_WHEN_VALUES = {v: k for k, v in PASTE_WHEN_LABELS.items()}

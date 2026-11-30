@@ -2490,3 +2490,33 @@ for _code, _table in CATALOG.items():
         continue
     for _msgid, _en in list(_FALLBACK_EN.items()):
         _table.setdefault(_msgid, _en)
+
+
+# ---- 图像识别写剪贴板 ----
+_FALLBACK_EN.update({
+    '识别原文已写入剪贴板（{n} 字）': 'recognised source text copied to the clipboard ({n} chars)',
+    '识别原文': 'recognised source text',
+    '翻译后译文': 'translated text',
+    '剪贴板内容': 'Clipboard content',
+    '识别后写入剪贴板': 'Copy the result to the clipboard',
+    '复制窗口内容': 'Copy the window content',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
+
+
+# ---- 热键行内状态 ----
+_FALLBACK_EN.update({
+    '已生效': 'active',
+    '被 {owner} 占用': 'taken by {owner}',
+    '注册失败': 'registration failed',
+    '热键注册异常：{err}': 'hotkey registration failed: {err}',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
