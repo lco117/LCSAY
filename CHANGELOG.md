@@ -27,13 +27,19 @@
   换线路会丢掉 `.part` 重下（不同出口的半截包拼起来可能长度对、内容错）。
   设置项 `update_mirror` / 环境变量 `LCSAY_UPDATE_MIRROR` 可覆盖：留空用内置表，
   填前缀用你自己的代理，填 `none`/`direct` 只用直连。
-- **校验和跟着锚走（信任边界）**：`asset.digest`（`sha256:…`）只有在 release JSON 来自
-  **官方 `api.github.com` 直连**时才算数；查版本因此改成「官方优先、镜像兜底」。
-  JSON 一旦是代理给的（`info.trusted=False`），包和期望哈希都出自同一出口、校验等于自证，
-  这条更新**不自动安装**，只打开下载页；确实信任某台代理时设 `update_trust_proxy=true`
-  （或 `LCSAY_UPDATE_TRUST_PROXY=1`）才放行。
-  `SHA256SUMS.txt` 作为第二证据，两者都在就交叉比对，都取不到拒绝安装。
-  字节流（zip）仍然代理优先 —— 它要过这个锚。
+- **更新信任锚改成 Ed25519 签名（不再依赖 JSON 从哪来）**：出包时用**离机私钥**签
+  `SHA256SUMS.txt` → `SHA256SUMS.txt.sig`，公钥编在 `update.TRUSTED_KEYS` 里。验签不过
+  或没有签名就拒装，所以包和 release JSON **都可以走代理**（国内 `github.com` 基本不通），
+  代理能决定的只有下载快慢，决定不了装的是不是原包。查版本因此回到代理优先。
+- 签名实现是本仓库内的纯 Python Ed25519（`src/lcsay/ed25519.py`，RFC 8032 官方向量做测试），
+  不引入 `cryptography`/PyNaCl，exe 不变大。
+- 新增两个脚本：`scripts/gen_update_key.py`（生成密钥对，私钥写 `~/.lcsay-signing/`）与
+  `scripts/sign_release.py`（出包时签 `SHA256SUMS.txt`，也支持 `LCSAY_SIGNING_KEY` 注入）。
+  `build_release.ps1` 会自动签，找不到私钥就大声告警；CI 有 `secrets.LCSAY_SIGNING_KEY` 就签、没有就警告。
+- **版本绑定**：包名里的版本必须等于 tag（`LCSAY-1.2.3-win64.zip` ↔ `v1.2.3`）。签名只覆盖
+  `SHA256SUMS.txt` 不覆盖 tag，不绑的话「旧包的合法签名 + 谎报新 tag」能做成回滚安装。
+- 迁移：v1.1.0 及更早的包没有签名，客户端只会提示 + 打开下载页（`can_auto_install()` 为假），
+  装一次新版之后自动更新才回到正轨。换签名密钥时旧的 keyid **不要删**，老版本程序只认它编进去那批。
 - **token 只发给 GitHub 官方域名**：前缀镜像转发的是 `github.com/...` 静态路径，本来不吃
   `Authorization`，发过去只会白送；私有仓库走直连。
 - 顺手修掉 `local_models.py` 里 `GITHUB_FALLBACKS` / `LCSAY_GITHUB_MIRROR` 只声明不生效的死代码：

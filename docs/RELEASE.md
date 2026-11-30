@@ -162,27 +162,51 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 内置 `DEFAULT_MIRRORS`。值可以是单个前缀、多个用逗号/空格分隔，或 `none`/`direct`/`off`/`0`
 （只用直连）。运行时下载对应 `LCSAY_GITHUB_MIRROR`。
 
-### 信任边界：字节流可以过代理，锚不行
+### 信任边界：锚是签名，不是哈希
 
-`verify(zip, sums, expected_sha256=…)` 先比 `asset.digest`、再比 `SHA256SUMS.txt`，
-两者都在就交叉比对，都没有时 `require_sums=True` 直接拒装。
+`verify()` 的顺序：**先用内置公钥验 `SHA256SUMS.txt.sig`**（`require_signature=True` 时
+缺失即拒）→ 再从校验和里取本包的期望 sha256 → 再比实际 sha256。`asset.digest` 只作为
+附加证据，不是锚。
 
-但 digest 本身是 release JSON 里的一个字段 —— **谁能决定 JSON 来自哪，谁就能决定期望值**。
-镜像能返回 JSON，就能自己填 `digest`、自己填 `browser_download_url`，那「包 + 期望值」
-出自同一台代理，校验是自证。所以两条路分开：
+`asset.digest` 是 release JSON 里的一个字段 —— **谁能决定 JSON 来自哪，谁就能决定期望值**。
+镜像能返回 JSON 就能自己填 digest、自己填 `browser_download_url`，那时「包 + 期望值」出自
+同一台代理，校验是自证。所以锚必须是离机私钥的签名：
 
-| 东西 | 线路顺序 | 不可信时的后果 |
+| 东西 | 线路顺序 | 需不需要信代理 |
 |---|---|---|
-| release JSON（版本号、digest、下载地址） | 官方 `api.github.com` 直连 → 镜像兜底 | `info.trusted=False`，`can_auto_install()` 为假，只打开下载页 |
-| zip 字节流 | 镜像（v4 → gh-proxy）→ 直连 | 无所谓，要过上面那个锚 |
+| release JSON（版本号、下载地址） | 镜像（v4 → gh-proxy）→ 直连 | 不需要，签名才是锚 |
+| zip 字节流 | 镜像 → 直连 | 不需要，hash 对得上才装 |
+| `SHA256SUMS.txt` | 镜像 → 直连 | 不需要，验签 |
+| `SHA256SUMS.txt.sig` | 镜像 → 直连 | 不需要，公钥在程序里 |
 
-`update_trust_proxy=true` / `LCSAY_UPDATE_TRUST_PROXY=1` 是显式的「我信任这台代理」开关，
-打开后镜像 JSON 也能当锚 —— 别在不可控网络里开。
+`update_trust_proxy=true` / `LCSAY_UPDATE_TRUST_PROXY=1` 只影响「没有签名的老包」能否自动安装，
+不影响新包 —— 新包一律验签。
 
-彻底方案是签名而不是哈希：离机私钥（minisign / Ed25519）签 `SHA256SUMS.txt`，公钥编进程序，
-镜像怎么投毒都验不过；Windows 侧再加 Authenticode 主题名 + 指纹 pin（现在包没签名）。
+### 签名怎么出、怎么验
 
-排查：`LCSAY.exe check-update` 会打印命中的线路和 digest 有无；更新卡住看
+```powershell
+# 1) 一次性：生成密钥对（私钥写 ~/.lcsay-signing/lcsay-update.key）
+python scripts\gen_update_key.py                 # 换介质：--out E:\keys
+#    把打印出来的那行 "keyid": "base64" 填进 src/lcsay/update.py 的 TRUSTED_KEYS
+
+# 2) 每次出包：build_release.ps1 会自动签；也可以手动
+python scripts\sign_release.py --sums dist\SHA256SUMS.txt
+#    产物：dist\SHA256SUMS.txt.sig（三行：lcsay-ed25519-v1 / keyid / sig）
+
+# 3) 发版：把 .sig 和 SHA256SUMS.txt 一起传给 release（CI 已加进 files 列表）
+```
+
+签名覆盖的是 `SHA256SUMS.txt` 的**原始字节**，不做换行归一化 —— 所以出包脚本要用
+`WriteAllText` 一次写死（现在是这么做的），别事后改动这个文件。
+
+CI：写了 `secrets.LCSAY_SIGNING_KEY`（32 字节种子的 hex）就自动签，没有就 `::warning::`
+并出未签名包（客户端会拒装自动更新）。私钥留在离线介质上更稳 —— CI secret 只是便利。
+
+**密钥保管**：私钥丢了就再也签不出这个 keyid 的包，老版本程序验不过新签名。换 key 时：
+`gen_update_key.py` 生成新对 → 新 keyid 加进 `TRUSTED_KEYS`（**旧的不删**，老版本只认它
+编进去那批）→ 发一版带新公钥的程序 → 之后才能只用新 key 签。
+
+排查：`LCSAY.exe check-update` 会打印命中的线路、签名有无与 keyid；更新卡住看
 `%TEMP%\lcsay-update\` 下的 `.part` 与日志里的「线路 x/y 失败」。
 
 注意 `urllib` 会自带系统代理（Windows 读 WinINET 设置，不是环境变量）：装了 Clash
