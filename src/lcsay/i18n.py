@@ -2380,3 +2380,113 @@ for _code, _table in CATALOG.items():
     if _code == "zh":
         continue
     _table.setdefault('显示窗口（可拖到任意位置，下次打开回到原位）', 'Show the window (drag it anywhere; it reopens where you left it)')
+
+
+# ---- 框选投递 / 固定窗口关闭按钮 ----
+_FALLBACK_EN.update({
+    '应用': 'Apply',
+    '识别区域已设为 {box}，已开始识别': 'Region set to {box}; recognition started',
+    '识别区域已设为 {box}；还没下载图像识别模型，到本页下面点「下载模型」。': 'Region set to {box}; the OCR models are not downloaded yet - click "Download model" lower on this page.',
+    '图像识别窗口已关闭；按快捷键可以再框一次': 'Image-text window closed; press the hotkey to select an area again',
+    '系统声音窗口已关闭，扬声器识别已停止': 'System-audio window closed; speaker recognition stopped',
+    '0% · 已下载 0.0 / 29.6 MB': '0% · 0.0 / 29.6 MB downloaded',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
+
+
+# ---- 热键集中配置 / 本地翻译开关 ----
+_FALLBACK_EN.update({
+    '三个热键各自独立。点「录制」按一次组合键，或者直接输；改完点「应用热键」。清空会回到默认值。':
+        'The three hotkeys are independent. Click Record and press a combination (or type it), '
+        'then Apply. Clearing a field restores its default.',
+    '图像识别没启用：先在「图像识别」页打开开关': 'Image text is off - turn it on in the Image text page first',
+    '已恢复默认热键': 'Default hotkeys restored',
+    '快捷键在「关于」页配置': 'the hotkey is configured on the About page',
+    '恢复默认': 'Restore defaults',
+    '默认 {spec}': 'default {spec}',
+    '说话热键（麦克风）': 'Speak hotkey (microphone)',
+    '系统声音热键': 'System-audio hotkey',
+    '图像识别框选热键': 'Image-text area hotkey',
+    '使用本地翻译模型（关闭走云端端点）': 'Use the local translation model (off = cloud endpoint)',
+    '本地模型': 'Local model',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
+
+
+# ---- OCR 关窗 / 本地模型下载进度 ----
+_FALLBACK_EN.update({
+    '图像识别窗口已关闭': 'Image-text window closed',
+    '图像识别窗口已关闭（识别还在跑，按快捷键可重新开窗）':
+        'Image-text window closed (recognition keeps running; press the hotkey to reopen it)',
+    '识别区域已设为 {box}，正在启动识别…': 'Region set to {box}; starting recognition…',
+    '推理运行时': 'runtime',
+    '模型文件': 'model file',
+    '启用热词表': 'Enable the hotword list',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
+
+
+_FALLBACK_EN.update({
+    '本地翻译模型还没加载：到「翻译」页点「加载模型」；在那之前窗口里只显示识别到的原文':
+        'The local translation model is not loaded: click Load model on the Translate page; '
+        'until then the windows show the recognised source text only',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
+
+
+# ---- 图像识别一次性 / 模型状态 ----
+_FALLBACK_EN.update({
+    '已加载': 'loaded',
+    '未加载': 'not loaded',
+    '已下载': 'downloaded',
+    '未下载（{size}）': 'not downloaded ({size})',
+    '还没有识别过': 'nothing recognised yet',
+    '正在识别这一块…': 'recognising this area…',
+    '正在识别选区…': 'recognising the selection…',
+    '上次识别：{n} 行 · {ms} ms': 'last run: {n} lines · {ms} ms',
+    '识别完成：{n} 行 · {ms} ms': 'done: {n} lines · {ms} ms',
+    '上次识别失败：{err}': 'last run failed: {err}',
+    '识别失败：{err}': 'recognition failed: {err}',
+    '图像识别失败：{err}': 'image text failed: {err}',
+    '上次识别：没认出文字 · {ms} ms': 'last run: no text found · {ms} ms',
+    '这一块没认出文字（{ms} ms）': 'no text found in this area ({ms} ms)',
+    '这一块没认出文字': 'no text found in this area',
+    '正在加载图像识别模型…': 'loading the image-text models…',
+    '框选并识别一次': 'Select an area and read it once',
+    'ModelScope 魔搭（魔搭社区，已核实）': 'ModelScope (verified source)',
+    '图像识别窗口已关闭；再按快捷键可以重新框一次':
+        'Image-text window closed; press the hotkey to select an area again',
+    '扬声器通道': 'Speaker channel',
+    '⑨ 听懂扬声器里的声音（可选）': '⑨ Understand what the speakers play (optional)',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
+
+
+_FALLBACK_EN.update({
+    '图像识别模型已加载': 'image-text models loaded',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)

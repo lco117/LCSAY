@@ -715,6 +715,13 @@ class Settings:
             self.hotwords = ""
         if not isinstance(self.speaker_device_name, str):
             self.speaker_device_name = ""
+        # 三个热键都有默认值：清空（或存档里写了空串）也要有一组能用的组合，
+        # 否则对应那条通道的快捷键就静默失效。
+        for _attr, _default in (("hotkey", "shift+alt+t"),
+                                ("speaker_hotkey", "shift+alt+r"),
+                                ("ocr_hotkey", "shift+alt+g")):
+            if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
+                setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):
             self.speaker_source_lang = "auto"
         if self.speaker_target_lang not in LANG_NAMES:

@@ -89,6 +89,8 @@ class FirstRunWizard:
             except tk.TclError:
                 pass
             return
+        if self._hug_card():
+            return
         if self._ring_covered():
             self._flip_card()
 
@@ -228,7 +230,9 @@ class FirstRunWizard:
         """卡片压在窗口底部时占的高度：滚动定位要把它让出来。"""
         if getattr(self, "_card_side", "bottom") != "bottom":
             return 0
-        return self._card_height() + 30
+        # 卡片本身就摆在距底 34 px：这里多留的余量越小，红框就越贴着卡片，
+        # 用户的视线不用在「框里的控件」和「下面的说明」之间跳。
+        return self._card_height() + 20
 
     def _card_reserve(self) -> int:
         """卡片挪到顶部时占的高度（顶栏 + 外边距）。"""
@@ -257,6 +261,29 @@ class FirstRunWizard:
         overlap_x = min(x + w, cx + cw) - max(x, cx)
         overlap_y = min(y + h, cy + ch) - max(y, cy)
         return overlap_x > 0 and overlap_y > 0
+
+    def _hug_card(self) -> bool:
+        """把卡片挪到红框正下方（离 12 px）：红框在上面、说明紧跟下面，眼睛不用来回找。
+
+        页面内容很短时（图像识别页就一个开关），卡片贴窗口底部会离红框几百像素远，
+        看起来像在讲别的东西。放不下就返回 False，走原来的「贴底 / 翻顶」逻辑。
+        """
+        box = getattr(self, "_ring_box", None)
+        place_at = getattr(getattr(self.app, "host", None), "place_card_at", None)
+        if not box or not callable(place_at):
+            return False
+        try:
+            root = self.app.root
+            ring_bottom = box[1] + box[3]
+            height = self._card_height() or 240
+            if ring_bottom + 12 + height > root.winfo_height() - 8:
+                return False
+            place_at(ring_bottom + 12, CARD_WIDTH)
+            root.update_idletasks()
+        except tk.TclError:
+            return False
+        self._card_side = "bottom"
+        return True
 
     def _flip_card(self) -> None:
         """把卡片挪到窗口顶部再画一遍。

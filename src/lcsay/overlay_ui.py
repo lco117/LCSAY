@@ -127,6 +127,20 @@ class OverlayHost:
             card.place(relx=0.5, rely=0.5, y=bar // 2, anchor="center", width=width)
         card.lift()
 
+    def place_card_at(self, y: int, width: int | None = None) -> None:
+        """把卡片摆到窗口里的某个 y（顶边对齐）。向导用它把卡片贴到红框下面。"""
+        card = self.card
+        if card is None:
+            return
+        try:
+            card.update_idletasks()
+        except tk.TclError:
+            return
+        width = int(width or card.winfo_reqwidth())
+        # rely 必须显式归零：上一次贴底时留的 rely=1 会跟 y 相加，卡片直接飞出屏幕
+        card.place(relx=0.5, rely=0.0, y=max(0, int(y)), anchor="n", width=width)
+        card.lift()
+
     def lift_card(self) -> None:
         if self.card is not None:
             try:
