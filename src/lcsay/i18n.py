@@ -2361,3 +2361,14 @@ for _code, _table in CATALOG.items():
     if _code == "zh":
         continue
     _table.setdefault('图像识别', 'Image text')
+
+# ---- 图像识别窗口与快捷键 ----
+_FALLBACK_EN.update({
+    '先在「图像识别」页框选一块区域': 'Select an area on the Image text page first',
+    '图像识别热键 {hk} 注册失败：{why}': 'Image-text hotkey {hk} could not be registered: {why}',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
