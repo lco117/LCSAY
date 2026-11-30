@@ -196,3 +196,135 @@ def test_verify_can_opt_out_of_sums_for_tests(tmp_path):
     with zipfile.ZipFile(zip_path, "w") as archive:
         archive.writestr("LCSAY.exe", b"binary")
     assert Updater(_settings()).verify(zip_path, None, require_sums=False) is True
+
+
+# ---------------------------------------------------------------- 线路（代理优先）
+def test_mirror_order_is_proxy_first(monkeypatch):
+    """默认线路：v4 → gh-proxy.com → 直连。"""
+    monkeypatch.delenv("LCSAY_UPDATE_MIRROR", raising=False)
+    updater = Updater(_settings())
+    assert updater.mirrors == ["https://v4.gh-proxy.org/", "https://gh-proxy.com/"]
+    url = "https://github.com/a/b/releases/download/v1/x.zip"
+    routes = updater._routes(url)
+    assert routes[0] == "https://v4.gh-proxy.org/" + url
+    assert routes[1] == "https://gh-proxy.com/" + url
+    assert routes[-1] == url
+
+
+def test_mirror_env_can_be_disabled(monkeypatch):
+    monkeypatch.setenv("LCSAY_UPDATE_MIRROR", "direct")
+    updater = Updater(_settings())
+    assert updater.mirrors == []
+    assert updater._routes("https://github.com/x") == ["https://github.com/x"]
+
+
+def test_mirror_env_custom_prefix(monkeypatch):
+    monkeypatch.setenv("LCSAY_UPDATE_MIRROR", "https://my.mirror.example")
+    assert Updater(_settings()).mirrors == ["https://my.mirror.example/"]
+
+
+def test_assert_allowed_accepts_registered_mirror_only():
+    updater = Updater(_settings(update_mirror="https://v4.gh-proxy.org/"))
+    url = "https://v4.gh-proxy.org/https://github.com/a/b/releases/download/v1/x.zip"
+    updater._assert_allowed(url, tuple(updater.mirrors))       # 已登记 → 放行
+    with pytest.raises(UpdateError):
+        updater._assert_allowed(url)                           # 未登记 → 仍然拒绝
+
+
+def test_token_never_sent_to_mirror():
+    updater = Updater(_settings(update_token="secret"))
+    mirror = "https://v4.gh-proxy.org/https://github.com/a/b/releases/download/v1/x.zip"
+    assert "Authorization" not in updater._headers("application/octet-stream",
+                                                   route_url=mirror)
+    assert updater._headers("application/octet-stream",
+                            route_url="https://api.github.com/x")["Authorization"] == "Bearer secret"
+
+
+def test_parse_release_captures_digest():
+    payload = {"tag_name": "v1.1.0", "assets": [
+        {"name": "LCSAY-1.1.0-win64.zip", "size": 1, "url": "https://api.github.com/x",
+         "browser_download_url": "https://github.com/x", "digest": "sha256:AB12"}]}
+    asset = Updater(_settings())._parse_release(payload).zip_asset
+    assert asset.sha256 == "ab12"
+
+
+def test_verify_prefers_release_digest(tmp_path):
+    """只有 asset digest、没有 SHA256SUMS.txt 也能校验；digest 不符要拒。"""
+    zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"binary")
+    updater = Updater(_settings())
+    good = updater.sha256_of(zip_path)
+    assert updater.verify(zip_path, None, expected_sha256="sha256:" + good) is True
+    with pytest.raises(UpdateError):
+        updater.verify(zip_path, None, expected_sha256="sha256:" + "de" * 32)
+
+
+def test_verify_cross_checks_digest_and_sums(tmp_path):
+    """两边都有时逐条比对；SUM 与 digest 打架以逐条比对为准。"""
+    zip_path = tmp_path / "LCSAY-1.0.0-win64.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"binary")
+    updater = Updater(_settings())
+    good = updater.sha256_of(zip_path)
+    sums = f"{good}  {zip_path.name}\n"
+    assert updater.verify(zip_path, sums, expected_sha256=good) is True
+    with pytest.raises(UpdateError):
+        updater.verify(zip_path, f"{'ab' * 32}  {zip_path.name}\n", expected_sha256=good)
+
+
+class _FakeResp:
+    def __init__(self, data: bytes):
+        self._data, self._pos = data, 0
+        self.headers = {"Content-Length": str(len(data))}
+        self.status = 200
+
+    def read(self, size: int = -1) -> bytes:
+        chunk = self._data[self._pos:] if size < 0 else self._data[self._pos:self._pos + size]
+        self._pos += len(chunk)
+        return chunk
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *exc):
+        return False
+
+
+def test_download_falls_back_past_broken_mirror(monkeypatch, tmp_path):
+    """镜像线路挂掉 → 自动下一条线路，最终包完整、.part 清掉。"""
+    import urllib.error
+
+    import lcsay.update as update_mod
+    from lcsay.update import Asset
+
+    src = tmp_path / "ok.zip"
+    with zipfile.ZipFile(src, "w") as archive:
+        archive.writestr("LCSAY.exe", b"binary")
+    data = src.read_bytes()
+    browser = "https://github.com/a/b/releases/download/v9.9.9/LCSAY-9.9.9-win64.zip"
+    asset = Asset(name="LCSAY-9.9.9-win64.zip", size=len(data),
+                  api_url="https://api.github.com/repos/a/b/releases/assets/1",
+                  browser_url=browser)
+    info = ReleaseInfo(tag="v9.9.9", version="v9.9.9", name="v9.9.9", notes="",
+                       published_at="", html_url="", assets=[asset])
+    info.zip_asset = asset
+
+    tried: list[str] = []
+
+    class _Opener:
+        def open(self, request, timeout=None):
+            tried.append(request.full_url)
+            if "gh-proxy" in request.full_url:
+                raise urllib.error.URLError("mirror down")
+            return _FakeResp(data)
+
+    monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: _Opener())
+    monkeypatch.delenv("LCSAY_UPDATE_MIRROR", raising=False)
+    progress = DownloadProgress()
+    out = Updater(_settings()).download(info, target_dir=tmp_path / "dl", progress=progress)
+
+    assert out.read_bytes() == data
+    assert not out.with_suffix(out.suffix + ".part").exists()
+    assert "gh-proxy" in tried[0]                    # 代理优先，先试镜像
+    assert progress.route.startswith("直连")          # 最后落在直连上
