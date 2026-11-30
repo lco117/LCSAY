@@ -606,6 +606,7 @@ class LCSAYApp:
         self._build_stats(stats_body)
         self._build_stats_channels(stats_body)
         self._build_asr(asr_body)
+        self._build_stt_model_section(asr_body)
         self._build_speaker_section(asr_body)
         self._build_hotwords(hotword_body)
         self._build_ocr(ocr_body)
@@ -1222,6 +1223,32 @@ class LCSAYApp:
                      ).pack(side="left")
 
     # ---------- STT 页：系统声音分区 ----------
+    def _build_stt_model_section(self, parent) -> None:
+        """识别模型下载的入口放在 STT 页：这里是用户真正会用到的页面。"""
+        body = self._section(
+            parent, "语音识别模型",
+            "首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。"
+            "下载源可在下面切换；模型只影响识别，不影响翻译。")
+        self._field(body, 0, "状态")
+        self.stt_model_label = ttk.Label(body, text="…")
+        self.stt_model_label.grid(row=0, column=1, sticky="w", pady=3)
+        self._field(body, 1, "下载源")
+        self.stt_mirror_var = tk.StringVar()
+        self.stt_mirror_combo = ttk.Combobox(
+            body, textvariable=self.stt_mirror_var, state="readonly", width=30)
+        self.stt_mirror_combo.grid(row=1, column=1, sticky="w", pady=3)
+        row = ttk.Frame(body, style="Card.TFrame")
+        row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 2))
+        ttk.Button(row, text=tr("下载模型"), command=self._start_download).pack(side="left")
+        RoundButton(row, tr("加载模型"), self._start_model_load, self.palette,
+                    kind="secondary", width=118, height=32, font=(BASE_FONT, 10),
+                    bg=self.palette.surface).pack(side="left", padx=8)
+        self.stt_progress = ttk.Progressbar(body, mode="determinate", maximum=100)
+        self.stt_progress.grid(row=3, column=0, columnspan=2, sticky="we", pady=6)
+        self.stt_model_hint = ttk.Label(body, text="", style="Dim.TLabel",
+                                        wraplength=760, justify="left")
+        self.stt_model_hint.grid(row=4, column=0, columnspan=2, sticky="w")
+
     def _build_speaker_section(self, parent) -> None:
         body = self._section(
             parent, "系统声音（第二路）",
@@ -2461,6 +2488,33 @@ class LCSAYApp:
                                            f"{models_dir()}）")
             self.download_btn.configure(state="normal")
             self.progress.configure(value=0)
+        # STT 页那一份控件与关于页共用同一套动作，显示也要跟着同步
+        stt_label = getattr(self, "stt_model_label", None)
+        if stt_label is not None:
+            try:
+                stt_label.configure(text=self.model_label.cget("text"))
+            except Exception:
+                pass
+        stt_combo = getattr(self, "stt_mirror_combo", None)
+        if stt_combo is not None:
+            try:
+                stt_combo["values"] = self.mirror_combo["values"]
+                if not self.stt_mirror_var.get():
+                    self.stt_mirror_var.set(self.mirror_var.get())
+            except Exception:
+                pass
+        stt_progress = getattr(self, "stt_progress", None)
+        if stt_progress is not None:
+            try:
+                stt_progress.configure(value=self.progress.cget("value"))
+            except Exception:
+                pass
+        stt_hint = getattr(self, "stt_model_hint", None)
+        if stt_hint is not None:
+            try:
+                stt_hint.configure(text=self.model_hint.cget("text"))
+            except Exception:
+                pass
         self._refresh_hotword_status()
 
     # ---------- 保存 ----------
@@ -3439,6 +3493,12 @@ class LCSAYApp:
             return True
         except HotkeyError as exc:
             log.warning("系统声音热键注册失败：%s", exc)
+            try:
+                self.status_label.configure(
+                    text=tr("系统声音热键 {hk} 注册失败：{why}").format(
+                        hk=spec, why=str(exc)[:60]))
+            except Exception:
+                pass
             return False
         except Exception as exc:                # noqa: BLE001
             log.warning("系统声音热键异常：%s", exc)

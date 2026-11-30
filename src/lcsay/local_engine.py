@@ -78,6 +78,12 @@ class LocalEngine:
                 return {"ok": False, "error": "推理运行时不存在（请先下载运行时）"}
             if not Path(self.gguf).is_file():
                 return {"ok": False, "error": "模型文件不存在（请先下载模型）"}
+            if self._probe():
+                # 端口上已经有服务（上一次没退干净，或用户自己开着一个）。
+                # 再起一个只会撞端口，直接复用更安全。
+                log.info("端口 %d 上已有推理服务，直接复用", self.port)
+                return {"ok": True, "external": True, "port": self.port,
+                        "base_url": self.base_url()}
             command = [
                 self.exe, "-m", self.gguf,
                 "--host", "127.0.0.1", "--port", str(self.port),
@@ -127,6 +133,32 @@ class LocalEngine:
                 except Exception:
                     pass
             return {"ok": True, "was_running": True}
+
+    def warmup(self, timeout: float = 180.0) -> float:
+        """发一次极短请求，把着色器编译与首 token 的开销提前付掉。
+
+        实测（RTX 3060 Laptop / Q4_K_M）：加载后**第一句要 9.9 秒**，之后 0.2 秒。
+        不预热的话，用户第一次说话会盯着屏幕等十秒，以为坏了。
+        """
+        import json
+        import urllib.request
+
+        payload = json.dumps({
+            "model": "index-translate-2b",
+            "messages": [{"role": "user", "content": "hi"}],
+            "max_tokens": 4, "temperature": 0.0,
+        }).encode("utf-8")
+        request = urllib.request.Request(
+            f"http://127.0.0.1:{self.port}/v1/chat/completions", data=payload,
+            headers={"Content-Type": "application/json"})
+        began = time.time()
+        try:
+            with urllib.request.urlopen(request, timeout=timeout) as response:
+                response.read()
+        except Exception as exc:                # 预热失败不算启动失败
+            log.info("本地服务预热失败：%s", exc)
+            return -1.0
+        return round(time.time() - began, 2)
 
     def _probe(self) -> bool:
         """探活：能拿到模型列表就说明服务起来了。"""

@@ -663,13 +663,14 @@ class Engine:
         result = engine.start()
         if not result.get("ok"):
             return result
+        warm = engine.warmup()
         self._local_engine = engine
         # 本地服务起来之后把翻译端点切过去（base_url 就是回环地址）
         changed = copy.copy(settings)
         changed.base_url = engine.base_url()
         changed.model = "index-translate-2b"
         changed.api_key = "local"
-        return {**result, "base_url": engine.base_url()}
+        return {**result, "base_url": engine.base_url(), "warmup_s": warm}
 
     def unload_local_model(self) -> dict:
         engine, self._local_engine = self._local_engine, None

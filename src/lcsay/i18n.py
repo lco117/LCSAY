@@ -2326,3 +2326,13 @@ for _code, _table in CATALOG.items():
         continue
     for _msgid, _en in list(_FALLBACK_EN.items()):
         _table.setdefault(_msgid, _en)
+
+# ---- 第二路热键与识别模型分区 ----
+_FALLBACK_EN.update({
+    '系统声音热键 {hk} 注册失败：{why}': 'System-audio hotkey {hk} could not be registered: {why}',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)

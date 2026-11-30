@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import time
 import urllib.parse
 import urllib.request
 import zipfile
@@ -46,6 +47,14 @@ RUNTIME_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases"
 #: 优先顺序：显卡版在前，纯处理器版兜底。
 RUNTIME_ORDER = ("win-vulkan-x64", "win-cpu-x64")
 RUNTIME_PIN_ENV = "LCSAY_LLAMA_TAG"      # 临时指定某个 tag（排查用）
+#: GitHub 直连在国内经常被掐断（实测下到一半 IncompleteRead）。这里支持前缀式镜像：
+#: 设成 "https://你的代理/" 就会请求 你的代理/https://github.com/...。
+#: 不内置任何第三方加速站：域名随时会挂，把用户的下载绑死在上面更糟。
+GITHUB_MIRROR_ENV = "LCSAY_GITHUB_MIRROR"
+#: 内置回退前缀。GitHub 的 releases 下载在国内实测大面积超时（API 能通、下载不通），
+#: 这几个前缀只作为**直连失败之后**的兜底；设 LCSAY_GITHUB_MIRROR 可以改成自己的，
+#: 设成 "none" 可以完全关掉内置回退。
+GITHUB_FALLBACKS = ("https://gh-proxy.com/",)
 USER_AGENT = f"LCSAY/{__version__} (+https://github.com/lco117/LCSAY)"
 
 
