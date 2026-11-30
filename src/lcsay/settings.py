@@ -524,6 +524,8 @@ class Settings:
     speaker_source_lang: str = "auto"
     speaker_target_lang: str = "zh"
     speaker_hotkey: str = "shift+alt+r"
+    # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
+    speaker_vad_silence_ms: int = 450
     # 左上角固定窗口：显示系统声音通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16
@@ -716,6 +718,7 @@ class Settings:
             self.mt_local_runtime = ""
         if not isinstance(self.ocr_region, str):
             self.ocr_region = ""
+        self.speaker_vad_silence_ms = _clamp(self.speaker_vad_silence_ms, 200, 2000)
         self.mic_gate_dbfs = _clampf(self.mic_gate_dbfs, -60.0, -20.0)
         self.mic_gate_hyst_db = _clampf(self.mic_gate_hyst_db, 0.0, 20.0)
         self.mic_gate_min_ms = _clamp(self.mic_gate_min_ms, 0, 2000)

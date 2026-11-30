@@ -24,6 +24,8 @@ from dataclasses import replace
 import numpy as np
 
 from .asr import build_asr
+from .asr_queue import AsrQueue
+from .gate import build_gate
 from .audio import TARGET_SR, MicStream, levels, level_ratio, resample
 from .chunking import build_messages, split_for_translation
 from .outputs import CHATBOX_INPUT
@@ -172,6 +174,14 @@ class Engine:
         self._vad_model = None
         self._asr_q: queue.Queue = queue.Queue()
         self._asr_thread: threading.Thread | None = None
+        # 两条通道共用的识别队列：一个会话、一个工作线程、按通道优先级出队。
+        self._asr_queue: AsrQueue | None = None
+        # 第二路（系统声音）：采集流、切分器、独立的热键状态。
+        self._speaker_stream = None
+        self._speaker_seg = None
+        self._speaker_phase = "idle"
+        self._speaker_device = ""
+        self._speaker_watch = None
         self._t0 = 0.0
         self._last_level_ts = 0.0
         self.level = 0.0
@@ -443,7 +453,7 @@ class Engine:
             if segmenter is not None:
                 for segment in segmenter.feed(chunk):
                     if segment.duration >= 0.25:
-                        self._asr_q.put(segment.audio)
+                        self._gate_segment(segment.audio)
         else:
             self._parts.append(chunk)
             if not self._block_s:
@@ -486,6 +496,124 @@ class Engine:
         self._voiced_upto = len(parts) - min(trim.keep_blocks, len(parts))
         self._trimmed_s += dropped * (self._block_s or 0.064)
 
+    def _gate_segment(self, pcm: np.ndarray) -> bool:
+        """麦克风音量门限。返回 False 表示整段被丢弃。
+
+        只作用于麦克风通道：系统声音那条路的信号本来就有内容，
+        多一道阈值只会漏句。
+        """
+        gate = build_gate(self.settings())
+        if gate is None:
+            self._asr_q.put(pcm)
+            return True
+        if not gate.accept(pcm):
+            self.emit("gate", {"dropped": True, "db": round(gate.last_db, 1),
+                               "active_ms": round(gate.active_ms)})
+            return False
+        self._asr_q.put(pcm)
+        return True
+
+    # ---------- 第二路：系统声音 ----------
+    def speaker_active(self) -> bool:
+        return self._speaker_stream is not None
+
+    def begin_speaker(self) -> dict:
+        """开始采集系统声音。与麦克风完全独立：可以同时开，也可以只开这一路。"""
+        s = self.settings()
+        if self._speaker_stream is not None:
+            return {"ok": True, "already": True}
+        if self.asr is None:
+            self.load()
+        from .vad import StreamSegmenter, VadConfig
+
+        self._speaker_seg = StreamSegmenter(self._ensure_vad(), VadConfig(
+            min_silence_ms=int(getattr(s, "speaker_vad_silence_ms", 450) or 450),
+            max_speech_s=float(s.max_speech_s)))
+        self._ensure_asr_queue()
+        from .audio_loop import LoopbackStream
+
+        try:
+            stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
+                                    preferred_name=s.speaker_device_name)
+            stream.start()
+        except Exception as exc:
+            self._speaker_seg = None
+            self._speaker_phase = "error"
+            message = f"打开系统声音失败：{exc}"
+            self.last_error = message
+            self.emit("error", {"message": message, "channel": "speaker"})
+            return {"ok": False, "error": str(exc)}
+        self._speaker_stream = stream
+        self._speaker_device = stream.device.name
+        self._speaker_phase = "recording"
+        self._start_device_watch()
+        self.emit("state", self.state())
+        log.info("系统声音采集开始：%s（%s）", stream.device.name, stream.backend)
+        return {"ok": True, "device": self._speaker_device, "backend": stream.backend}
+
+    def end_speaker(self) -> dict:
+        stream, self._speaker_stream = self._speaker_stream, None
+        if stream is not None:
+            try:
+                stream.stop()
+            except Exception as exc:
+                log.info("关闭系统声音采集失败：%s", exc)
+        seg, self._speaker_seg = self._speaker_seg, None
+        if seg is not None:
+            try:
+                for segment in seg.flush():
+                    if segment.duration >= 0.25:
+                        self._ensure_asr_queue().submit("speaker", segment.audio)
+            except Exception as exc:
+                log.info("收尾系统声音尾段失败：%s", exc)
+        self._stop_device_watch()
+        self._speaker_phase = "idle"
+        self.emit("state", self.state())
+        return {"ok": True, "device": self._speaker_device}
+
+    def toggle_speaker(self) -> dict:
+        if self._speaker_stream is not None:
+            return self.end_speaker()
+        return self.begin_speaker()
+
+    def _on_speaker_audio(self, chunk: np.ndarray) -> None:
+        """系统声音回调：只切句与投递，不做字幕、不过门限。"""
+        segmenter = self._speaker_seg
+        if segmenter is None or chunk is None or not len(chunk):
+            return
+        try:
+            segments = segmenter.feed(chunk)
+        except Exception as exc:
+            log.info("系统声音切句失败：%s", exc)
+            return
+        for segment in segments:
+            if segment.duration < 0.25:
+                continue
+            try:
+                self._ensure_asr_queue().submit("speaker", segment.audio)
+            except Exception as exc:
+                log.info("投递系统声音段失败：%s", exc)
+
+    def _start_device_watch(self) -> None:
+        if self._speaker_watch is not None:
+            return
+        from .audio_loop import DefaultDeviceWatcher
+
+        def on_change(old: str, new: str) -> None:
+            log.info("默认播放设备变化：%s → %s", old, new)
+            self.emit("speaker_device", {"old": old, "new": new})
+
+        self._speaker_watch = DefaultDeviceWatcher(on_change)
+        self._speaker_watch.start()
+
+    def _stop_device_watch(self) -> None:
+        watcher, self._speaker_watch = self._speaker_watch, None
+        if watcher is not None:
+            try:
+                watcher.stop()
+            except Exception:
+                pass
+
     def _ensure_vad(self):
         if self._vad_model is None:
             from .vad import SileroVadModel, default_model_path
@@ -493,10 +621,23 @@ class Engine:
             self._vad_model = SileroVadModel(default_model_path())
         return self._vad_model
 
+    def _ensure_asr_queue(self) -> AsrQueue:
+        """共享识别队列（两条通道都往这里投）。"""
+        if self._asr_queue is None or not self._asr_queue.running:
+            self._asr_queue = AsrQueue(self.asr, self._on_asr_result, max_pending=4)
+            self._asr_queue.start()
+        return self._asr_queue
+
     def _start_asr_worker(self) -> None:
+        """启动 vad 模式的转发线程：`_asr_q` 里的段转投共享队列。
+
+        保留 `_asr_q` 这一跳是为了兼容既有行为（flush 出来的尾段先进这个
+        无界队列，再按优先级进识别队列），代价是一次 queue 的进出。
+        """
         if self._asr_thread is not None and self._asr_thread.is_alive():
             return
         self._asr_q = queue.Queue()
+        shared = self._ensure_asr_queue()
 
         def loop() -> None:
             while True:
@@ -504,12 +645,38 @@ class Engine:
                 if pcm is None:
                     return
                 try:
-                    self._feed_from_audio(pcm)
+                    shared.submit("mic", pcm)
                 except Exception as exc:
-                    log.info("VAD 段识别失败：%s", exc)
+                    log.info("投递 VAD 段失败：%s", exc)
 
         self._asr_thread = threading.Thread(target=loop, name="vad-asr", daemon=True)
         self._asr_thread.start()
+
+    def _on_asr_result(self, channel: str, job, result) -> None:
+        """识别队列的回调：一段音频的识别结果 → 一句原文 → 翻译队列。"""
+        text = (result.text or "").strip()
+        if not text:
+            return
+        infer_ms = round(float(getattr(result, "infer_seconds", 0.0)) * 1000)
+        self.emit("asr", {"text": text, "channel": channel,
+                          "audio_s": round(float(getattr(result, "audio_seconds", 0.0)), 2),
+                          "infer_ms": infer_ms})
+        sentences = split_for_translation(text)
+        per_sentence = infer_ms / max(1, len(sentences))
+        for sentence in sentences:
+            self.feed_sentence(sentence, per_sentence, channel=channel)
+
+    def _drain_asr_queue(self, timeout: float = 10.0) -> None:
+        """等共享队列把手上和排队的都做完（收尾用）。"""
+        shared = self._asr_queue
+        if shared is None:
+            return
+        deadline = time.time() + max(0.5, timeout)
+        while time.time() < deadline:
+            snap = shared.snapshot()
+            if snap["pending"] == 0 and not snap["busy"]:
+                return
+            time.sleep(0.05)
 
     def _feed_from_audio(self, pcm: np.ndarray) -> None:
         """一段音频 → 一句原文 → 翻译队列。"""
@@ -536,7 +703,8 @@ class Engine:
         for sentence in sentences:
             self.feed_sentence(sentence, per_sentence)
 
-    def feed_sentence(self, sentence: str, stt_ms: float | None = None) -> None:
+    def feed_sentence(self, sentence: str, stt_ms: float | None = None,
+                      channel: str = "mic") -> None:
         """一句原文进翻译队列（字幕定稿与整段兜底都走这里）。
 
         stt_ms 会跟着这句一路走到发布回调，界面上作为「STT」列显示。
@@ -545,11 +713,16 @@ class Engine:
         if not sentence:
             return
         # 所有「ASR 出字」的路径都汇到这里（字幕定稿、VAD 段识别、整段兜底），
-        # 所以点亮 typing 只需要一处
-        self._typing(True)
+        # 所以点亮 typing 只需要一处。系统声音不进气泡，也就不该点亮它。
+        if channel == "mic":
+            self._typing(True)
         meta = {"stt_ms": round(stt_ms)} if stt_ms else None
         try:
-            self._incr.feed(sentence, meta)
+            try:
+                self._incr.feed(sentence, meta, channel=channel)
+            except TypeError:
+                # 外部注入的简化实现（测试、CLI）可能只接受两个参数
+                self._incr.feed(sentence, meta)
         except Exception as exc:
             log.info("投递翻译失败：%s", exc)
 
@@ -746,6 +919,13 @@ class Engine:
             "speech_seen": bool(self._trim.speech_seen) if self._trim is not None else None,
             "rms": round(self.rms, 5),
             "caption": {"stable": self._caption.stable, "tentative": self._caption.tentative},
+            "speaker": {
+                "phase": self._speaker_phase,
+                "device": self._speaker_device,
+                "enabled": bool(getattr(s, "speaker_enabled", False)),
+                "hotkey": getattr(s, "speaker_hotkey", ""),
+                "queue": (self._asr_queue.snapshot() if self._asr_queue is not None else {}),
+            },
             "asr": self.asr_info,
             "translator": {
                 "base_url": s.base_url,
