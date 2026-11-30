@@ -572,6 +572,9 @@ class Settings:
     ocr_target_lang: str = "zh"
     ocr_route: str = "overlay"
     ocr_hotkey: str = "shift+alt+g"
+    # 识别完要不要顺手写剪贴板；写原文还是写译文
+    ocr_clipboard: bool = False
+    ocr_clipboard_mode: str = "source"      # source（识别原文）| translation（译文）
 
     # ---- 首次运行标记 ----
     # 语言对只在第一次进向导时跟随界面语言一次，之后永远不再自动改。
@@ -732,6 +735,8 @@ class Settings:
             self.ocr_target_lang = "zh"
         if self.ocr_route not in ("overlay", "chatbox", "both"):
             self.ocr_route = "overlay"
+        if self.ocr_clipboard_mode not in ("source", "translation"):
+            self.ocr_clipboard_mode = "source"
         if self.mt_local_quant not in LOCAL_QUANTS:
             self.mt_local_quant = "standard"
         if not isinstance(self.mt_local_runtime, str):
