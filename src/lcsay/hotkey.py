@@ -375,6 +375,19 @@ class HotkeyListener(threading.Thread):
             raise HotkeyError(self._error, spec=self.spec, owner=self._owner,
                               code=self._error_code)
 
-    def stop(self) -> None:
+    def stop(self, wait: float = 1.5) -> None:
+        """让监听线程退出，并**等它真的注销完**。
+
+        只投 WM_QUIT 就返回的话，线程还在 GetMessage 里，旧的 RegisterHotKey 仍然有效：
+        换热键时新旧两个组合会同时触发，而且马上重注册同一个组合会被自己占着报 1409。
+        """
         if self._tid:
-            self._kernel32.PostThreadMessageW(self._tid, WM_QUIT, 0, 0)
+            # PostThreadMessageW 是 user32 的导出，不是 kernel32 的 —— 写错了会抛
+            # AttributeError，被调用处的 except 吞掉，热键就永远注销不掉：
+            # 换热键之后新旧两个组合同时生效，重注册同一个组合还会报「已被占用」。
+            self._user32.PostThreadMessageW(self._tid, WM_QUIT, 0, 0)
+        try:
+            if self.is_alive() and threading.current_thread() is not self:
+                self.join(wait)
+        except RuntimeError:
+            pass
