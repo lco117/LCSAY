@@ -24,12 +24,14 @@ import os
 import time
 import urllib.parse
 import urllib.request
+import urllib.error
 import zipfile
 from pathlib import Path
 from typing import Callable
 
 from . import __version__
 from .paths import models_dir
+from .update import DEFAULT_MIRRORS
 
 log = logging.getLogger("local_models")
 
@@ -54,7 +56,7 @@ GITHUB_MIRROR_ENV = "LCSAY_GITHUB_MIRROR"
 #: 内置回退前缀。GitHub 的 releases 下载在国内实测大面积超时（API 能通、下载不通），
 #: 这几个前缀只作为**直连失败之后**的兜底；设 LCSAY_GITHUB_MIRROR 可以改成自己的，
 #: 设成 "none" 可以完全关掉内置回退。
-GITHUB_FALLBACKS = ("https://gh-proxy.com/",)
+GITHUB_FALLBACKS = DEFAULT_MIRRORS     # 与 update.py 共用同一张线路表，避免两处漂移
 USER_AGENT = f"LCSAY/{__version__} (+https://github.com/lco117/LCSAY)"
 
 
@@ -77,9 +79,50 @@ def model_status(quant: str = "standard") -> dict:
             "installed": have >= size * 0.995, "path": str(target)}
 
 
+def github_routes(url: str) -> list[str]:
+    """GitHub 直链的候选线路：镜像前缀优先，直连垫底。
+
+    设 ``LCSAY_GITHUB_MIRROR`` 可换成自己的代理（``"none"`` 关掉内置回退）；
+    非 GitHub 域名（魔搭等）原样返回，不受影响。
+    """
+    host = (urllib.parse.urlparse(url).hostname or "").lower()
+    github = ("github.com", "objects.githubusercontent.com",
+              "release-assets.githubusercontent.com")
+    if not any(host == item or host.endswith("." + item) for item in github):
+        return [url]
+    raw = (os.environ.get(GITHUB_MIRROR_ENV) or "").strip()
+    if raw.lower() in ("none", "off", "direct", "0"):
+        prefixes: list[str] = []
+    else:
+        prefixes = [raw] if raw else list(GITHUB_FALLBACKS)
+    prefixes = [item if item.endswith("/") else item + "/"
+                for item in prefixes if item.startswith("https://")]
+    return [item + url for item in prefixes] + [url]
+
+
 def _download(url: str, target: Path, size: int,
               progress: Callable[[int, int], None] | None = None,
               timeout: float = 60.0, headers: dict | None = None) -> Path:
+    """按线路表下载；一条线路失败就丢掉 .part 换下一条。"""
+    last_error: Exception | None = None
+    for candidate in github_routes(url):
+        try:
+            return _download_one(candidate, target, size, progress=progress,
+                                 timeout=timeout, headers=headers)
+        except (urllib.error.URLError, OSError) as exc:
+            last_error = exc
+            log.info("下载线路失败（%s）：%s", candidate.split("/")[2], exc)
+            part = target.with_suffix(target.suffix + ".part")
+            try:
+                part.unlink()          # 不同出口的半截包不拼
+            except OSError:
+                pass
+    raise last_error if last_error else OSError("没有可用线路")
+
+
+def _download_one(url: str, target: Path, size: int,
+                  progress: Callable[[int, int], None] | None = None,
+                  timeout: float = 60.0, headers: dict | None = None) -> Path:
     """带断点续传的单文件下载（先落 .part，校验大小后改名）。"""
     part = target.with_suffix(target.suffix + ".part")
     offset = part.stat().st_size if part.is_file() else 0
