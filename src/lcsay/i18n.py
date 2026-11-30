@@ -2277,3 +2277,29 @@ for _code, _table in CATALOG.items():
         continue
     for _msgid, _en in _FALLBACK_EN.items():
         _table.setdefault(_msgid, _en)
+
+# ---- 图像识别（下载 / 框选 / 启停）----
+_FALLBACK_EN.update({
+    '模型已安装（{size}）': 'Model installed ({size})',
+    '下载中/未完成（{have} / {total}）': 'Downloading / incomplete ({have} / {total})',
+    '模型未安装（{size}，需下载）': 'Model not installed ({size}, download needed)',
+    '运行中': 'Running',
+    '未运行': 'Not running',
+    '区域 {box}': 'Region {box}',
+    '整屏': 'Whole screen',
+    '已识别 {n} 次 · {ms} ms': 'Recognized {n} times · {ms} ms',
+    '错误：{err}': 'Error: {err}',
+    '停止识别': 'Stop recognition',
+    '开始识别': 'Start recognition',
+    '正在下载图像识别模型（约 29.6 MB）…': 'Downloading the OCR models (~29.6 MB)…',
+    '图像识别模型已就绪（{n} 个字符，{s} 秒）': 'OCR models ready ({n} characters, {s} s)',
+    '下载失败：{err}': 'Download failed: {err}',
+    '识别区域已设为 {box}': 'Recognition region set to {box}',
+    '拖动鼠标框住要识别的区域，Esc 取消': 'Drag to select the area to read; Esc cancels',
+    '框选区域': 'Select region',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)

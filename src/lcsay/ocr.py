@@ -1,0 +1,332 @@
+"""图像文字识别：PP-OCRv6（检测 + 识别两个 ONNX）。
+
+为什么是两个模型：检测只回答"文字在哪里"（输出一张概率图），识别只回答
+"这一行是什么字"（输入 48 像素高的单行图，输出字符序列）。缺一个都出不了字。
+
+为什么不用 cv2 / scipy 做后处理：项目里没有这两个依赖，而我们需要的东西很少。
+检测的后处理不用连通域，改用**行投影 + 词块投影**：游戏与软件界面几乎都是
+水平排布的文字，投影法又快又稳（numpy 一次 reduce），还能天然把同一行里的
+多个词块分开送识别。多栏文本会被切成多块，但每块单独识别、最后按坐标排序，
+结果依然正确。
+
+字符表：18708 个字符从模型的 `inference.yml` 里取（见 `ocr_models.py`）。
+CTC 的类别数是 18710 = 1 个 blank + 18708 个字符 + 1 个空格，所以索引映射是
+`0 -> blank`、`1..18708 -> 字典[i-1]`、`18709 -> 空格`。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+import threading
+from dataclasses import dataclass, field
+
+import numpy as np
+
+from .screen import diff_ratio, grab, thumb_gray
+
+log = logging.getLogger("ocr")
+
+DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
+DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
+REC_HEIGHT = 48
+
+
+@dataclass
+class Box:
+    """一个文字块（原图坐标，右下不含）。"""
+
+    left: int
+    top: int
+    right: int
+    bottom: int
+    score: float = 0.0
+
+    @property
+    def width(self) -> int:
+        return self.right - self.left
+
+    @property
+    def height(self) -> int:
+        return self.bottom - self.top
+
+    @property
+    def area(self) -> int:
+        return max(0, self.width) * max(0, self.height)
+
+
+@dataclass
+class OcrResult:
+    text: str
+    boxes: list[Box] = field(default_factory=list)
+    det_ms: float = 0.0
+    rec_ms: float = 0.0
+
+    @property
+    def total_ms(self) -> float:
+        return self.det_ms + self.rec_ms
+
+
+def _runs(flags: np.ndarray, max_gap: int = 0, min_len: int = 1) -> list[tuple[int, int]]:
+    """把布尔数组里的 True 段找出来，允许最多 max_gap 的空隙（把字间距连起来）。"""
+    index = np.flatnonzero(flags)
+    if index.size == 0:
+        return []
+    runs: list[tuple[int, int]] = []
+    start = int(index[0])
+    prev = start
+    for value in index[1:]:
+        pos = int(value)
+        if pos - prev - 1 > max_gap:
+            if prev + 1 - start >= min_len:
+                runs.append((start, prev + 1))
+            start = pos
+        prev = pos
+    if prev + 1 - start >= min_len:
+        runs.append((start, prev + 1))
+    return runs
+
+
+def segment_boxes(prob: np.ndarray, thresh: float = 0.2, box_thresh: float = 0.45,
+                  min_height: int = 6, min_width: int = 3, max_gap: int = 6,
+                  scale: float = 1.0) -> list[Box]:
+    """概率图 → 文字块。`scale` 是 det 输入相对原图的放大倍数（1/等比缩放）。"""
+    mask = prob > thresh
+    if not mask.any():
+        return []
+    boxes: list[Box] = []
+    for top, bottom in _runs(mask.any(axis=1), max_gap=1, min_len=min_height):
+        band = mask[top:bottom]
+        for left, right in _runs(band.any(axis=0), max_gap=max_gap, min_len=min_width):
+            if right - left < min_width or bottom - top < min_height:
+                continue
+            score = float(prob[top:bottom, left:right].mean())
+            if score < box_thresh:
+                continue
+            boxes.append(Box(
+                left=int(round(left / scale)), top=int(round(top / scale)),
+                right=int(round(right / scale)), bottom=int(round(bottom / scale)),
+                score=round(score, 3)))
+    return boxes
+
+
+def unclip(box: Box, ratio: float = 1.4, limit_w: int = 0, limit_h: int = 0) -> Box:
+    """DB 的 unclip：按面积/周长算一个朝外的偏移量（文字框通常比字形紧一点）。"""
+    if box.width <= 0 or box.height <= 0:
+        return box
+    perimeter = 2 * (box.width + box.height)
+    if perimeter <= 0:
+        return box
+    distance = box.area * ratio / perimeter
+    left = int(round(box.left - distance))
+    top = int(round(box.top - distance))
+    right = int(round(box.right + distance))
+    bottom = int(round(box.bottom + distance))
+    if limit_w:
+        left, right = max(0, left), min(limit_w, right)
+    if limit_h:
+        top, bottom = max(0, top), min(limit_h, bottom)
+    return Box(left, top, right, bottom, box.score)
+
+
+def ctc_decode(logits: np.ndarray, charset: list[str], blank: int = 0) -> tuple[str, float]:
+    """CTC 贪心解码：去重、去 blank、映射字符表。返回 (文本, 平均置信度)。"""
+    if logits.ndim == 3:
+        logits = logits[0]
+    if logits.size == 0:
+        return "", 0.0
+    index = logits.argmax(axis=-1)
+    # softmax 概率用于置信度（数值稳定性用减最大值）
+    shifted = logits - logits.max(axis=-1, keepdims=True)
+    exp = np.exp(shifted)
+    prob = exp / exp.sum(axis=-1, keepdims=True)
+    picked = prob[np.arange(index.size), index]
+    chars: list[str] = []
+    scores: list[float] = []
+    previous = -1
+    for step, value in enumerate(index):
+        value = int(value)
+        if value != blank and value != previous:
+            if 1 <= value <= len(charset):
+                chars.append(charset[value - 1])
+                scores.append(float(picked[step]))
+            elif value == len(charset) + 1:
+                chars.append(" ")
+                scores.append(float(picked[step]))
+        previous = value
+    return "".join(chars).strip(), (float(np.mean(scores)) if scores else 0.0)
+
+
+def det_input(frame: np.ndarray, limit_side: int = 960) -> tuple[np.ndarray, float]:
+    """检测模型输入：归一化 + CHW，尺寸取 32 的倍数。返回 (输入, 缩放倍数)。"""
+    height, width = frame.shape[:2]
+    longest = max(height, width)
+    ratio = 1.0 if longest <= limit_side else limit_side / float(longest)
+    target_h = max(32, int(round(height * ratio / 32)) * 32)
+    target_w = max(32, int(round(width * ratio / 32)) * 32)
+    ratio_h = target_h / float(height)
+    ratio_w = target_w / float(width)
+    rows = np.clip((np.arange(target_h) / ratio_h).astype(np.int32), 0, height - 1)
+    cols = np.clip((np.arange(target_w) / ratio_w).astype(np.int32), 0, width - 1)
+    resized = frame[rows][:, cols].astype(np.float32) / 255.0
+    resized = (resized - DET_MEAN) / DET_STD            # BGR 顺序，与训练时一致
+    chw = np.transpose(resized, (2, 0, 1))[None, ...]
+    return np.ascontiguousarray(chw, dtype=np.float32), min(ratio_h, ratio_w)
+
+
+def rec_input(crop: np.ndarray) -> np.ndarray:
+    """识别模型输入：高 48、宽按比例（上限 3200），归一化到 [-1, 1]。"""
+    height, width = crop.shape[:2]
+    if height <= 0 or width <= 0:
+        return np.zeros((1, 3, REC_HEIGHT, 16), dtype=np.float32)
+    target_w = max(16, int(round(width * REC_HEIGHT / height)))
+    target_w = min(3200, target_w)
+    rows = np.clip((np.arange(REC_HEIGHT) * height / REC_HEIGHT).astype(np.int32), 0, height - 1)
+    cols = np.clip((np.arange(target_w) * width / target_w).astype(np.int32), 0, width - 1)
+    resized = crop[rows][:, cols].astype(np.float32) / 255.0
+    resized = (resized - 0.5) / 0.5
+    chw = np.transpose(resized, (2, 0, 1))[None, ...]
+    return np.ascontiguousarray(chw, dtype=np.float32)
+
+
+class OcrEngine:
+    """两个 ONNX 会话：检测找框，识别读字。线程安全用一把锁（onnx 会话可并发但没必要）。"""
+
+    def __init__(self, det_path: str, rec_path: str, charset: list[str],
+                 det_limit: int = 960, threads: int = 0,
+                 providers: list[str] | None = None) -> None:
+        import onnxruntime as ort
+
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = max(1, int(threads) or 0) if threads else 0
+        use = providers or ["CPUExecutionProvider"]
+        self._det = ort.InferenceSession(str(det_path), options, providers=use)
+        self._rec = ort.InferenceSession(str(rec_path), options, providers=use)
+        self.charset = list(charset)
+        self.det_limit = int(det_limit)
+        self._lock = threading.Lock()
+        self.load_ms = 0.0
+
+    def recognize(self, frame: np.ndarray, det_thresh: float = 0.2,
+                  box_thresh: float = 0.45, min_score: float = 0.0) -> OcrResult:
+        if frame is None or frame.size == 0:
+            return OcrResult(text="")
+        began = time.time()
+        det_in, scale = det_input(frame, self.det_limit)
+        with self._lock:
+            prob = self._det.run(None, {self._det.get_inputs()[0].name: det_in})[0]
+            det_ms = (time.time() - began) * 1000.0
+            prob = np.asarray(prob).reshape(prob.shape[-2], prob.shape[-1])
+            boxes = segment_boxes(prob, thresh=det_thresh, box_thresh=box_thresh, scale=scale)
+            if not boxes:
+                return OcrResult(text="", det_ms=det_ms)
+
+            rec_began = time.time()
+            height, width = frame.shape[:2]
+            pieces: list[tuple[Box, str, float]] = []
+            for box in boxes:
+                # 外扩 + 额外留 2 像素：投影法的框常常正好切在字形边缘，
+                # 差一列像素就会把 "M" 读成 "1"（实测踩到过）。
+                grown = unclip(box, ratio=0.5, limit_w=width, limit_h=height)
+                pad = 2
+                crop = frame[max(0, grown.top - pad):max(1, grown.bottom + pad),
+                             max(0, grown.left - pad):max(1, grown.right + pad)]
+                if crop.size == 0:
+                    continue
+                tensor = rec_input(crop)
+                logits = self._rec.run(None, {self._rec.get_inputs()[0].name: tensor})[0]
+                text, score = ctc_decode(np.asarray(logits), self.charset)
+                # 置信度只做参考：v6 的输出在 18710 类上分布很分散，逐字概率偏低是正常的，
+                # "有没有字"已经由检测框的分数判定过了，这里不再用逐字概率二次过滤。
+                if text and score >= min_score:
+                    pieces.append((box, text, score))
+            rec_ms = (time.time() - rec_began) * 1000.0
+
+        if not pieces:
+            return OcrResult(text="", boxes=boxes, det_ms=det_ms, rec_ms=rec_ms)
+        pieces.sort(key=lambda item: (item[0].top, item[0].left))
+        lines: list[list[tuple[Box, str]]] = []
+        for box, text, _score in pieces:
+            if lines:
+                reference = lines[-1][0][0]
+                same_line = abs(box.top - reference.top) <= max(8, reference.height // 2)
+                if same_line:
+                    lines[-1].append((box, text))
+                    continue
+            lines.append([(box, text)])
+        rendered = []
+        for line in lines:
+            line.sort(key=lambda item: item[0].left)
+            rendered.append(" ".join(text for _box, text in line))
+        merged = "\n".join(part for part in rendered if part).strip()
+        return OcrResult(text=merged, boxes=[box for box, _t, _s in pieces],
+                         det_ms=det_ms, rec_ms=rec_ms)
+
+
+class OcrWatcher(threading.Thread):
+    """按 ROI 轮询抓屏，只在"画面变了且稳定了"时才送去识别。"""
+
+    def __init__(self, engine: OcrEngine, on_text, region=None,
+                 interval_ms: int = 250, change_ratio: float = 0.012,
+                 stable_frames: int = 2, scale: int = 4) -> None:
+        super().__init__(name="ocr-watch", daemon=True)
+        self.engine = engine
+        self.on_text = on_text
+        self.region = region
+        self.interval = max(0.05, interval_ms / 1000.0)
+        self.change_ratio = float(change_ratio)
+        self.stable_frames = max(1, int(stable_frames))
+        self.scale = max(1, int(scale))
+        self._stop = threading.Event()
+        self._prev_thumb = None
+        self._stable = 0
+        self._last_text = ""
+        self.frames = 0
+        self.recognized = 0
+        self.last_ms = 0.0
+        self.last_error = ""
+
+    def run(self) -> None:
+        while not self._stop.wait(self.interval):
+            try:
+                self.tick()
+            except Exception as exc:            # 后台线程绝不能因为一次抓屏失败就退出
+                self.last_error = str(exc)
+                log.info("OCR 轮询失败：%s", exc)
+
+    def tick(self) -> None:
+        frame = grab(self.region)
+        self.frames += 1
+        if frame is None:
+            return
+        thumb = thumb_gray(frame, self.scale)
+        ratio = diff_ratio(self._prev_thumb, thumb)
+        self._prev_thumb = thumb
+        if ratio > self.change_ratio:
+            self._stable = 0                    # 还在动（打字机 / 动画）→ 再等
+            return
+        self._stable += 1
+        if self._stable < self.stable_frames:
+            return
+        self._stable = 0
+        began = time.time()
+        result = self.engine.recognize(frame)
+        self.last_ms = (time.time() - began) * 1000.0
+        text = (result.text or "").strip()
+        if not text or text == self._last_text:
+            return
+        self._last_text = text
+        self.recognized += 1
+        if self.on_text is not None:
+            try:
+                self.on_text(text, {"ms": round(self.last_ms)})
+            except Exception as exc:
+                log.info("OCR 回调失败：%s", exc)
+
+    def stop(self) -> None:
+        self._stop.set()
+
+    def snapshot(self) -> dict:
+        return {"frames": self.frames, "recognized": self.recognized,
+                "last_ms": round(self.last_ms), "error": self.last_error,
+                "region": list(self.region) if self.region else None}

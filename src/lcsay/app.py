@@ -977,6 +977,170 @@ class LCSAYApp:
         self._hint(parent, 11, "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快但换气会被切断，调大更稳但句末更慢。")
         self._hint(parent, 12, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
 
+    # ---------- OCR 页：下载、框选、启停 ----------
+    def _refresh_ocr_labels(self) -> None:
+        try:
+            from .ocr_models import status as ocr_status
+
+            info = ocr_status()
+        except Exception as exc:                # noqa: BLE001 - 状态读不到不该崩页面
+            info = {"installed": False, "total_bytes": 0, "present_bytes": 0}
+            log.info("读取 OCR 模型状态失败：%s", exc)
+        size = lambda n: f"{n / 1048576:.1f} MB"
+        label = getattr(self, "ocr_model_label", None)
+        if label is not None:
+            if info.get("installed"):
+                text = tr("模型已安装（{size}）").format(size=size(info["total_bytes"]))
+            elif info.get("present_bytes"):
+                text = tr("下载中/未完成（{have} / {total}）").format(
+                    have=size(info["present_bytes"]), total=size(info["total_bytes"]))
+            else:
+                text = tr("模型未安装（{size}，需下载）").format(size=size(info["total_bytes"]))
+            label.configure(text=text)
+        state = getattr(self, "ocr_state_label", None)
+        if state is not None:
+            try:
+                snap = self.engine.ocr_status()
+            except Exception:
+                snap = {}
+            running = bool(snap.get("running"))
+            detail = snap.get("snapshot") or {}
+            region = self.settings.ocr_box
+            parts = [tr("运行中") if running else tr("未运行")]
+            parts.append(tr("区域 {box}").format(
+                box=(",".join(str(v) for v in region) if region else tr("整屏"))))
+            if detail.get("recognized"):
+                parts.append(tr("已识别 {n} 次 · {ms} ms").format(
+                    n=int(detail.get("recognized", 0)), ms=int(detail.get("last_ms", 0))))
+            if detail.get("error"):
+                parts.append(tr("错误：{err}").format(err=str(detail["error"])[:60]))
+            state.configure(text=" · ".join(parts))
+            if hasattr(self, "ocr_toggle_btn"):
+                self.ocr_toggle_btn.configure_text(
+                    tr("停止识别") if running else tr("开始识别"))
+
+    def _ocr_download(self) -> None:
+        import threading
+
+        if getattr(self, "_ocr_downloading", False):
+            return
+        self._ocr_downloading = True
+
+        def work() -> None:
+            from .ocr_models import download
+
+            try:
+                result = download()
+            except Exception as exc:            # noqa: BLE001
+                self.events.put(("ocr_download_done", {"ok": False, "error": str(exc)}))
+                return
+            self.events.put(("ocr_download_done", {"ok": True, "result": result}))
+
+        threading.Thread(target=work, name="ocr-download", daemon=True).start()
+        try:
+            self.status_label.configure(text=tr("正在下载图像识别模型（约 29.6 MB）…"))
+        except Exception:
+            pass
+
+    def _on_ocr_download_done(self, payload: dict) -> None:
+        self._ocr_downloading = False
+        self._refresh_ocr_labels()
+        if payload.get("ok"):
+            result = payload.get("result") or {}
+            try:
+                self.status_label.configure(
+                    text=tr("图像识别模型已就绪（{n} 个字符，{s} 秒）").format(
+                        n=int(result.get("charset", 0)), s=result.get("seconds", 0)))
+            except Exception:
+                pass
+        else:
+            try:
+                self.status_label.configure(
+                    text=tr("下载失败：{err}").format(err=str(payload.get("error"))[:80]))
+            except Exception:
+                pass
+
+    def _ocr_pick_region(self) -> None:
+        """全屏半透明覆盖层，拖出一个矩形当作识别区域（不记忆，每次重新框）。"""
+        try:
+            from .screen import virtual_screen
+
+            left, top, width, height = virtual_screen()
+        except Exception as exc:                # noqa: BLE001
+            log.info("取虚拟屏幕失败：%s", exc)
+            return
+        win = tk.Toplevel(self.root)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        try:
+            win.attributes("-alpha", 0.35)
+        except Exception:
+            pass
+        win.geometry(f"{width}x{height}+{left}+{top}")
+        canvas = tk.Canvas(win, bg="#000000", highlightthickness=0, cursor="crosshair")
+        canvas.pack(fill="both", expand=True)
+        state = {"x0": 0, "y0": 0, "rect": None}
+
+        def on_press(event) -> None:
+            state["x0"], state["y0"] = event.x, event.y
+            if state["rect"] is not None:
+                canvas.delete(state["rect"])
+            state["rect"] = canvas.create_rectangle(
+                event.x, event.y, event.x, event.y, outline="#4da3ff", width=2)
+
+        def on_drag(event) -> None:
+            if state["rect"] is not None:
+                canvas.coords(state["rect"], state["x0"], state["y0"], event.x, event.y)
+
+        def on_release(event) -> None:
+            x0, y0, x1, y1 = state["x0"], state["y0"], event.x, event.y
+            box = (min(x0, x1) + left, min(y0, y1) + top,
+                   max(x0, x1) + left, max(y0, y1) + top)
+            win.destroy()
+            if box[2] - box[0] < 16 or box[3] - box[1] < 16:
+                return
+            self.settings.ocr_region = ",".join(str(int(v)) for v in box)
+            self._schedule_save()
+            self._refresh_ocr_labels()
+            try:
+                self.status_label.configure(
+                    text=tr("识别区域已设为 {box}").format(
+                        box=",".join(str(int(v)) for v in box)))
+            except Exception:
+                pass
+            if self.settings.ocr_enabled:
+                self.engine.stop_ocr()
+                self.engine.start_ocr()
+
+        canvas.bind("<Button-1>", on_press)
+        canvas.bind("<B1-Motion>", on_drag)
+        canvas.bind("<ButtonRelease-1>", on_release)
+        win.bind("<Escape>", lambda _e: win.destroy())
+        win.focus_force()
+        try:
+            canvas.create_text(width // 2, 60, fill="#ffffff",
+                               font=(BASE_FONT, 16), text=tr("拖动鼠标框住要识别的区域，Esc 取消"))
+        except Exception:
+            pass
+
+    def _ocr_toggle(self) -> None:
+        status = self.engine.ocr_status()
+        if status.get("running"):
+            self.engine.stop_ocr()
+            self.settings.ocr_enabled = False
+        else:
+            result = self.engine.start_ocr()
+            if not result.get("ok"):
+                try:
+                    self.status_label.configure(text=str(result.get("error") or ""))
+                except Exception:
+                    pass
+                self._refresh_ocr_labels()
+                return
+            self.settings.ocr_enabled = True
+        self._schedule_save()
+        self._refresh_ocr_labels()
+
     # ---------- 统计页：分通道 ----------
     def _build_stats_channels(self, parent) -> None:
         body = self._section(
@@ -1190,12 +1354,23 @@ class LCSAYApp:
             parent, "图像识别模型",
             "下载源已核实（魔搭社区，Apache-2.0）：检测模型 PP-OCRv6_small_det_onnx 9.9 MB "
             "与识别模型 PP-OCRv6_small_rec_onnx 21.2 MB，合计约 29.6 MB。不内置进安装包，"
-            "首次使用时下载；下载后会自动完成格式提取（字符表从配置里取出来）。")
-        body.grid_columnconfigure(0, weight=0)
-        RoundButton(body, tr("下载模型"), lambda: self._ocr_notice("download"),
-                    self.palette, kind="ghost", width=110, height=30,
-                    font=(BASE_FONT, 10), bg=self.palette.surface
-                    ).grid(row=0, column=0, sticky="w")
+            "首次使用时下载；下载后自动提取字符表（18708 个字符）。")
+        self.ocr_model_label = ttk.Label(body, text="", style="CardHint.TLabel")
+        self.ocr_model_label.grid(row=0, column=0, columnspan=2, sticky="w")
+        row = ttk.Frame(body, style="Card.TFrame")
+        row.grid(row=1, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        RoundButton(row, tr("下载模型"), self._ocr_download, self.palette,
+                    kind="ghost", width=110, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.surface).pack(side="left")
+        RoundButton(row, tr("框选区域"), self._ocr_pick_region, self.palette,
+                    kind="ghost", width=110, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.surface).pack(side="left", padx=(8, 0))
+        self.ocr_toggle_btn = RoundButton(
+            row, tr("开始识别"), self._ocr_toggle, self.palette, kind="primary",
+            width=110, height=30, font=(BASE_FONT, 10), bg=self.palette.surface)
+        self.ocr_toggle_btn.pack(side="left", padx=(8, 0))
+        self.ocr_state_label = ttk.Label(body, text="", style="CardHint.TLabel")
+        self.ocr_state_label.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 0))
 
     def _ocr_notice(self, action: str) -> None:
         try:
@@ -2082,6 +2257,8 @@ class LCSAYApp:
             self._refresh_mt_local_labels()
         if hasattr(self, "_refresh_speaker_device"):
             self._refresh_speaker_device()
+        if hasattr(self, "_refresh_ocr_labels"):
+            self._refresh_ocr_labels()
         self.mirror_var.set("")
         self._refresh_devices()
         self._refresh_model_status()
@@ -2497,6 +2674,9 @@ class LCSAYApp:
                 name, payload = self.events.get_nowait()
             except queue.Empty:
                 return
+            if name == "ocr_download_done":
+                self._on_ocr_download_done(payload or {})
+                continue
             if name == "pin_append":
                 if self.speaker_pin is not None:
                     try:

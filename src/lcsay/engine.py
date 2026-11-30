@@ -182,6 +182,10 @@ class Engine:
         self._speaker_phase = "idle"
         self._speaker_device = ""
         self._speaker_watch = None
+        # 第三路：屏幕文字。模型按需加载（约 30 MB，首次下载），不做常驻。
+        self._ocr_watcher = None
+        self._ocr_engine = None
+        self._ocr_phase = "idle"
         self._t0 = 0.0
         self._last_level_ts = 0.0
         self.level = 0.0
@@ -614,6 +618,83 @@ class Engine:
             except Exception:
                 pass
 
+    # ---------- 第三路：屏幕文字 ----------
+    def ocr_status(self) -> dict:
+        try:
+            from .ocr_models import status as ocr_status
+            models = ocr_status()
+        except Exception as exc:
+            models = {"installed": False, "missing": [str(exc)]}
+        watcher = self._ocr_watcher
+        return {
+            "phase": self._ocr_phase,
+            "models": models,
+            "running": bool(watcher is not None and watcher.is_alive()),
+            "snapshot": (watcher.snapshot() if watcher is not None else {}),
+        }
+
+    def start_ocr(self) -> dict:
+        """开始识别屏幕文字。模型没装就明确说缺什么，不去偷偷下载 30 MB。"""
+        settings = self.settings()
+        if self._ocr_watcher is not None:
+            return {"ok": True, "already": True}
+        from .ocr_models import det_path, extract_charset, rec_path, status as ocr_status
+
+        models = ocr_status()
+        if not models.get("installed"):
+            missing = "、".join(models.get("missing") or [])
+            return {"ok": False, "error": f"缺少图像识别模型（{missing}），请先在 OCR 页下载"}
+        charset = extract_charset()
+        if not charset:
+            return {"ok": False, "error": "字符表为空：识别模型的 inference.yml 不完整"}
+        try:
+            from .ocr import OcrEngine, OcrWatcher
+
+            if self._ocr_engine is None:
+                self._ocr_engine = OcrEngine(det_path(), rec_path(), charset)
+            watcher = OcrWatcher(
+                self._ocr_engine, self._on_ocr_text,
+                region=settings.ocr_box,
+                interval_ms=int(getattr(settings, "ocr_interval_ms", 250) or 250),
+                change_ratio=float(getattr(settings, "ocr_change_ratio", 0.012) or 0.012),
+                stable_frames=int(getattr(settings, "ocr_stable_frames", 2) or 2))
+            watcher.start()
+        except Exception as exc:
+            self._ocr_phase = "error"
+            self.last_error = f"启动图像识别失败：{exc}"
+            return {"ok": False, "error": self.last_error}
+        self._ocr_watcher = watcher
+        self._ocr_phase = "running"
+        self.emit("state", self.state())
+        log.info("图像识别开始：区域 %s，%d 个字符", settings.ocr_box, len(charset))
+        return {"ok": True, "charset": len(charset), "region": settings.ocr_box}
+
+    def stop_ocr(self) -> dict:
+        watcher, self._ocr_watcher = self._ocr_watcher, None
+        if watcher is not None:
+            try:
+                watcher.stop()
+            except Exception:
+                pass
+        self._ocr_phase = "idle"
+        self.emit("state", self.state())
+        return {"ok": True}
+
+    def _on_ocr_text(self, text: str, meta: dict | None = None) -> None:
+        """识别出一段屏幕文字：要翻译就进翻译队列，不翻译就直接送出口。"""
+        payload = (text or "").strip()
+        if not payload:
+            return
+        self.emit("asr", {"text": payload, "channel": "ocr",
+                          "audio_s": 0.0, "infer_ms": int((meta or {}).get("ms", 0))})
+        settings = self.settings()
+        if not bool(getattr(settings, "ocr_translate", True)):
+            self.router.deliver("ocr", payload, {"channel": "ocr"})
+            return
+        # 整屏文字通常有好几行：按行拆开逐行翻，别指望一句里塞下整屏菜单
+        for line in (payload.splitlines() or [payload]):
+            self.feed_sentence(line, None, channel="ocr")
+
     def _ensure_vad(self):
         if self._vad_model is None:
             from .vad import SileroVadModel, default_model_path
@@ -919,6 +1000,8 @@ class Engine:
             "speech_seen": bool(self._trim.speech_seen) if self._trim is not None else None,
             "rms": round(self.rms, 5),
             "caption": {"stable": self._caption.stable, "tentative": self._caption.tentative},
+            "ocr": {"phase": self._ocr_phase,
+                    "running": bool(self._ocr_watcher is not None)},
             "speaker": {
                 "phase": self._speaker_phase,
                 "device": self._speaker_device,
