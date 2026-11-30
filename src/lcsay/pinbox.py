@@ -28,6 +28,10 @@ GWL_EXSTYLE = -20
 WS_EX_TOOLWINDOW = 0x00000080
 WS_EX_NOACTIVATE = 0x08000000
 
+#: 固定窗口专用的底色。不跟主界面卡片同色：两个都是深灰时，用户分不清
+#: 哪一块是"正在翻译的窗口"、哪一块是程序自己的界面。
+BACKDROP = {"dark": "#2f3944", "light": "#dfe4ea"}
+
 DEFAULT_WIDTH = 520
 LINE_HEIGHT = 22
 TITLE_HEIGHT = 20
@@ -84,16 +88,18 @@ class PinBox:
             self.win.attributes("-alpha", self.opacity)
         except Exception:
             pass
-        self.win.configure(bg=palette.surface)
+        bg = BACKDROP.get(palette.name, palette.surface)
+        self._bg = bg
+        self.win.configure(bg=bg)
         self.win.geometry(f"{self.width}x{self.height}+{int(x)}+{int(y)}")
 
         self.title_label = tk.Label(
-            self.win, text=title, bg=palette.surface, fg=palette.text_dim,
+            self.win, text=title, bg=bg, fg=palette.text_dim,
             anchor="w", font=("Microsoft YaHei UI", 9), padx=PAD, pady=2)
         self.title_label.place(x=0, y=PAD - 4, width=self.width, height=TITLE_HEIGHT)
 
         self.text = tk.Text(
-            self.win, bg=palette.surface, fg=palette.text, bd=0,
+            self.win, bg=bg, fg=palette.text, bd=0,
             highlightthickness=0, wrap="word", cursor="arrow",
             font=("Microsoft YaHei UI", 11), padx=PAD, pady=0, height=self.max_lines)
         self.text.place(x=0, y=PAD + TITLE_HEIGHT - 2, width=self.width,
@@ -150,10 +156,12 @@ class PinBox:
         if palette is None:
             return
         self.palette = palette
+        bg = BACKDROP.get(palette.name, palette.surface)
+        self._bg = bg
         try:
-            self.win.configure(bg=palette.surface)
-            self.title_label.configure(bg=palette.surface, fg=palette.text_dim)
-            self.text.configure(bg=palette.surface, fg=palette.text)
+            self.win.configure(bg=bg)
+            self.title_label.configure(bg=bg, fg=palette.text_dim)
+            self.text.configure(bg=bg, fg=palette.text)
         except Exception:
             pass
 

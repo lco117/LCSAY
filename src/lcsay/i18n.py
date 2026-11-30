@@ -2336,3 +2336,28 @@ for _code, _table in CATALOG.items():
         continue
     for _msgid, _en in list(_FALLBACK_EN.items()):
         _table.setdefault(_msgid, _en)
+
+# ---- 分页改名与设备/模型状态文案 ----
+_FALLBACK_EN.update({
+    '位置：{path}': 'Location: {path}',
+    '下载到 {path}': 'Downloads to {path}',
+    '默认输出：{name}': 'Default output: {name}',
+    '系统声音设备已切换：{name}': 'System-audio device switched to {name}',
+    '图像识别模型': 'Image text models',
+    '下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，': 'Sources verified on ModelScope (Apache-2.0): detection 9.4 MB + recognition 20.2 MB, about 29.6 MB in total; the character table (18,708 chars) is extracted after download.',
+    '下载与加载在「语音识别」页。': 'Download and load on the Speech page.',
+    '去那一页': 'Go there',
+    '语音识别': 'Speech',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)
+
+# ---- 页签名 ----
+_FALLBACK_EN.update({'图像识别': 'Image text'})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    _table.setdefault('图像识别', 'Image text')

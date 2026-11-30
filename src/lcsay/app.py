@@ -573,7 +573,7 @@ class LCSAYApp:
 
         # ---- 页签（自绘分段控件 + 叠放的页面）----
         self.tabs_bar = SegmentedTabs(
-            self.root, ["控制", "统计", "STT语音识别", "热词表", "OCR图像识别",
+            self.root, ["控制", "统计", "语音识别", "热词表", "图像识别",
                         "翻译", "输出", "日志", "关于"],
             self.palette, self._switch_tab)
         self.tabs_bar.pack(fill="x", padx=pad, pady=(0, 8))
@@ -605,13 +605,13 @@ class LCSAYApp:
         self._build_home(self.tab_home)
         self._build_stats(stats_body)
         self._build_stats_channels(stats_body)
-        self._build_asr(asr_body)
         self._build_stt_model_section(asr_body)
+        self._build_asr(asr_body)
         self._build_speaker_section(asr_body)
         self._build_hotwords(hotword_body)
         self._build_ocr(ocr_body)
-        self._build_translate(translate_body)
         self._build_mt_local_section(translate_body)
+        self._build_translate(translate_body)
         self._build_output(output_body)
         self._build_log(self.tab_log)
         self._build_about(about_body)
@@ -998,6 +998,18 @@ class LCSAYApp:
             else:
                 text = tr("模型未安装（{size}，需下载）").format(size=size(info["total_bytes"]))
             label.configure(text=text)
+        hint = getattr(self, "ocr_model_hint", None)
+        if hint is not None:
+            if info.get("installed"):
+                hint.configure(text=tr("位置：{path}").format(path=info.get("dir", "")))
+            else:
+                hint.configure(text=tr("下载到 {path}").format(path=info.get("dir", "")))
+        bar = getattr(self, "ocr_progress", None)
+        if bar is not None and info.get("installed"):
+            try:
+                bar.configure(value=100)
+            except Exception:
+                pass
         state = getattr(self, "ocr_state_label", None)
         if state is not None:
             try:
@@ -1030,8 +1042,11 @@ class LCSAYApp:
         def work() -> None:
             from .ocr_models import download
 
+            def progress(have: int, total: int) -> None:
+                self.events.put(("ocr_progress", {"have": have, "total": total}))
+
             try:
-                result = download()
+                result = download(progress)
             except Exception as exc:            # noqa: BLE001
                 self.events.put(("ocr_download_done", {"ok": False, "error": str(exc)}))
                 return
@@ -1045,6 +1060,12 @@ class LCSAYApp:
 
     def _on_ocr_download_done(self, payload: dict) -> None:
         self._ocr_downloading = False
+        bar = getattr(self, "ocr_progress", None)
+        if bar is not None:
+            try:
+                bar.configure(value=100 if payload.get("ok") else 0)
+            except Exception:
+                pass
         self._refresh_ocr_labels()
         if payload.get("ok"):
             result = payload.get("result") or {}
@@ -1230,24 +1251,479 @@ class LCSAYApp:
             "首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。"
             "下载源可在下面切换；模型只影响识别，不影响翻译。")
         self._field(body, 0, "状态")
-        self.stt_model_label = ttk.Label(body, text="…")
-        self.stt_model_label.grid(row=0, column=1, sticky="w", pady=3)
+        self.model_label = ttk.Label(body, text="…")
+        self.model_label.grid(row=0, column=1, sticky="w", pady=3)
         self._field(body, 1, "下载源")
-        self.stt_mirror_var = tk.StringVar()
-        self.stt_mirror_combo = ttk.Combobox(
-            body, textvariable=self.stt_mirror_var, state="readonly", width=30)
-        self.stt_mirror_combo.grid(row=1, column=1, sticky="w", pady=3)
+        self.mirror_var = tk.StringVar()
+        self.mirror_combo = ttk.Combobox(
+            body, textvariable=self.mirror_var, state="readonly", width=30)
+        self.mirror_combo.grid(row=1, column=1, sticky="w", pady=3)
         row = ttk.Frame(body, style="Card.TFrame")
         row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 2))
-        ttk.Button(row, text=tr("下载模型"), command=self._start_download).pack(side="left")
-        RoundButton(row, tr("加载模型"), self._start_model_load, self.palette,
-                    kind="secondary", width=118, height=32, font=(BASE_FONT, 10),
-                    bg=self.palette.surface).pack(side="left", padx=8)
-        self.stt_progress = ttk.Progressbar(body, mode="determinate", maximum=100)
-        self.stt_progress.grid(row=3, column=0, columnspan=2, sticky="we", pady=6)
-        self.stt_model_hint = ttk.Label(body, text="", style="Dim.TLabel",
+        self.download_btn = ttk.Button(row, text=tr("下载模型"), command=self._start_download)
+        self.download_btn.pack(side="left")
+        self.load_btn = RoundButton(row, tr("加载模型"), self._start_model_load, self.palette,
+                                    kind="secondary", width=118, height=32,
+                                    font=(BASE_FONT, 10), bg=self.palette.surface)
+        self.load_btn.pack(side="left", padx=8)
+        self.progress = ttk.Progressbar(body, mode="determinate", maximum=100)
+        self.progress.grid(row=3, column=0, columnspan=2, sticky="we", pady=6)
+        self.model_hint = ttk.Label(body, text="", style="Dim.TLabel",
+                                    wraplength=760, justify="left")
+        self.model_hint.grid(row=4, column=0, columnspan=2, sticky="w")
+
+    def _build_speaker_section(self, parent) -> None:
+        body = self._section(
+            parent, "系统声音（第二路）",
+            "采集电脑正在播放的声音（游戏对白、别人的语音），识别结果只显示在屏幕左上角的"
+            "固定窗口里，不进 VRChat 气泡。这条通道不做「边说边改」的实时字幕："
+            "系统声音里混着音乐与多人说话，滚动重解码会不断改写猜测，比晚一秒更难跟。")
+        self._check(body, 0, "speaker_enabled", "启用系统声音识别")
+        self._field(body, 1, "采集设备")
+        device_row = ttk.Frame(body, style="Card.TFrame")
+        device_row.grid(row=1, column=1, sticky="we", pady=3)
+        self.speaker_device_var = tk.StringVar()
+        self.speaker_device_combo = ttk.Combobox(
+            device_row, textvariable=self.speaker_device_var, state="readonly", width=42)
+        self.speaker_device_combo.pack(side="left")
+        self.speaker_device_combo.bind("<<ComboboxSelected>>",
+                                       lambda _e: self._on_speaker_device_change())
+        RoundButton(device_row, tr("刷新"), self._refresh_speaker_device, self.palette,
+                    kind="ghost", width=72, height=26, font=(BASE_FONT, 9),
+                    bg=self.palette.surface).pack(side="left", padx=(10, 0))
+        self.speaker_device_label = ttk.Label(device_row, text="", style="CardHint.TLabel")
+        self.speaker_device_label.pack(side="left", padx=(10, 0))
+        self._lang_combo_row(body, 2, "源语言 → 目标语言", "speaker_source_var",
+                             "speaker_target_var", allow_auto=True)
+        self._field(body, 3, "触发热键")
+        self.speaker_hotkey_entry = ttk.Entry(
+            body, textvariable=self._var("speaker_hotkey"), width=24,
+            font=(BASE_FONT, 10))
+        self.speaker_hotkey_entry.grid(row=3, column=1, sticky="w", pady=3)
+        self._field(body, 4, "句界静音 ms")
+        self._spin(body, 4, "speaker_vad_silence_ms", 200, 2000, 50)
+        self._check(body, 5, "speaker_pin", "在屏幕左上角显示固定窗口")
+        self._hint(body, 6, "采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择："
+                            "拔耳机或换默认设备时会提示重连。源语言选「自动」由识别模型判断"
+                            "对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。")
+
+    def _refresh_speaker_device(self) -> None:
+        """刷新设备候选：默认的 WASAPI 回环排第一，其余回环与混音设备跟在后面。"""
+        try:
+            from .audio_loop import list_loopback_devices, list_mix_devices, default_output_name
+
+            default_name = default_output_name()
+            devices = list_loopback_devices() + list_mix_devices()
+        except Exception as exc:
+            devices, default_name = [], ""
+            log.info("探测系统声音设备失败：%s", exc)
+        names: list[str] = []
+        for device in devices:
+            if device.name not in names:
+                names.append(device.name)
+        combo = getattr(self, "speaker_device_combo", None)
+        if combo is None:
+            return
+        auto_text = tr("（自动：跟随默认播放设备）")
+        combo["values"] = [auto_text] + names
+        wanted = (self.settings.speaker_device_name or "").strip()
+        if wanted and wanted in names:
+            self.speaker_device_var.set(wanted)
+        else:
+            self.speaker_device_var.set(auto_text)
+        label = getattr(self, "speaker_device_label", None)
+        if label is not None:
+            label.configure(text=(tr("默认输出：{name}").format(name=default_name)
+                                  if default_name else ""))
+
+    def _on_speaker_device_change(self) -> None:
+        raw = (self.speaker_device_var.get() or "").strip()
+        auto_text = tr("（自动：跟随默认播放设备）")
+        self.settings.speaker_device_name = "" if raw == auto_text else raw
+        self.settings.speaker_device_index = -1
+        self._schedule_save()
+        try:
+            self.status_label.configure(
+                text=tr("系统声音设备已切换：{name}").format(name=raw or tr("自动")))
+        except Exception:
+            pass
+
+    # ---------- 翻译页：本地翻译模型分区 ----------
+    def _build_mt_local_section(self, parent) -> None:
+        body = self._section(
+            parent, "本地翻译模型",
+            "基于大语言模型的机器翻译，在本机运行、不联网。需要额外下载一个推理运行时"
+            "（不随安装包分发），第一次点下载时才提示。默认不下载、不加载、不占显存。")
+        self._field(body, 0, "模型")
+        self.mt_quant_var = tk.StringVar()
+        self.mt_quant_var.trace_add("write", lambda *_: self._schedule_save())
+        ttk.Combobox(body, textvariable=self.mt_quant_var, state="readonly", width=34,
+                     values=[self._quant_label(key) for key in LOCAL_QUANTS]
+                     ).grid(row=0, column=1, sticky="we", pady=3)
+
+        self.mt_size_label = ttk.Label(body, text="", style="CardHint.TLabel")
+        self.mt_size_label.grid(row=1, column=1, sticky="w", pady=(0, 4))
+
+        row = ttk.Frame(body, style="Card.TFrame")
+        row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
+        RoundButton(row, tr("下载模型"), self._mt_local_download,
+                    self.palette, kind="ghost", width=110, height=30,
+                    font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left")
+        RoundButton(row, tr("加载模型"), self._mt_local_load,
+                    self.palette, kind="ghost", width=110, height=30,
+                    font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left", padx=(8, 0))
+        RoundButton(row, tr("卸载"), self._mt_local_unload,
+                    self.palette, kind="ghost", width=90, height=30,
+                    font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left", padx=(8, 0))
+
+        self.mt_state_label = ttk.Label(body, text="", style="CardHint.TLabel")
+        self.mt_state_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
+        self.mt_warn_label = tk.Label(
+            body, text=tr("注意：本地模型常驻显存，与语音识别同时使用约需 2.6 GB；"
+                          "六吉字节显卡运行 VRChat 时可能不足，建议需要时再加载。"),
+            fg=self.palette.danger, bg=self.palette.surface, anchor="w", justify="left",
+            wraplength=760, font=(BASE_FONT, 9))
+        self.mt_warn_label.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        self._refresh_mt_local_labels()
+
+    def _quant_label(self, key: str) -> str:
+        info = LOCAL_QUANTS.get(key) or LOCAL_QUANTS["standard"]
+        return f"{tr(info['label'])}（{info['size_text']}，显存 {info['vram_text']}）"
+
+    def _refresh_mt_local_labels(self) -> None:
+        info = LOCAL_QUANTS.get(self.settings.mt_local_quant) or LOCAL_QUANTS["standard"]
+        label = getattr(self, "mt_size_label", None)
+        if label is not None:
+            label.configure(text=tr("文件 {size} · 加载后约占用 {vram} 显存").format(
+                size=info["size_text"], vram=info["vram_text"]))
+        var = getattr(self, "mt_quant_var", None)
+        if var is not None:
+            var.set(self._quant_label(self.settings.mt_local_quant))
+        state = getattr(self, "mt_state_label", None)
+        if state is not None:
+            try:
+                info = self.engine.local_status()
+            except Exception:
+                info = {}
+            model = info.get("model") or {}
+            runtime = info.get("runtime") or {}
+            service = info.get("service") or {}
+            parts = [
+                tr("模型已下载") if model.get("installed") else tr("模型未下载"),
+                tr("运行时已安装") if runtime.get("installed") else tr("运行时未安装"),
+                (tr("服务运行中（端口 {port}）").format(port=service.get("port", 0))
+                 if service.get("running") else tr("服务未运行")),
+            ]
+            state.configure(text=" · ".join(parts))
+
+    def _mt_local_notice(self, action: str) -> None:
+        """下载/加载/卸载入口。运行时与模型下载的落地实现排在下一批。"""
+        text = {
+            "download": tr("需要先下载推理运行时（约 30 MB），再下载模型文件。"),
+            "load": tr("加载需要已下载的模型与运行时；这一版先把界面与配置接好。"),
+            "unload": tr("当前没有已加载的本地模型。"),
+        }.get(action, "")
+        try:
+            self.status_label.configure(text=text)
+        except Exception:
+            pass
+        log.info("本地翻译模型：%s", action)
+
+    # ---------- 本地翻译模型：下载 / 加载 / 卸载 ----------
+    def _mt_local_download(self) -> None:
+        import threading
+
+        if getattr(self, "_mt_downloading", False):
+            return
+        self._mt_downloading = True
+        quant = self.settings.mt_local_quant
+
+        def work() -> None:
+            try:
+                from .local_models import download_model, ensure_runtime
+
+                payload = {"step": "runtime"}
+                self.events.put(("mt_local_progress", payload))
+                runtime = ensure_runtime()
+                payload = {"step": "model"}
+                self.events.put(("mt_local_progress", payload))
+                model = download_model(quant)
+                self.events.put(("mt_local_done", {"ok": True, "runtime": runtime,
+                                                   "model": model}))
+            except Exception as exc:            # noqa: BLE001
+                self.events.put(("mt_local_done", {"ok": False, "error": str(exc)}))
+
+        threading.Thread(target=work, name="mt-local-download", daemon=True).start()
+        try:
+            self.status_label.configure(text=tr("正在下载推理运行时（约 30 MB）…"))
+        except Exception:
+            pass
+
+    def _mt_local_load(self) -> None:
+        import threading
+
+        if getattr(self, "_mt_loading", False):
+            return
+        self._mt_loading = True
+
+        def work() -> None:
+            try:
+                result = self.engine.load_local_model()
+            except Exception as exc:            # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            self.events.put(("mt_local_load_done", result))
+
+        threading.Thread(target=work, name="mt-local-load", daemon=True).start()
+        try:
+            self.status_label.configure(text=tr("正在加载本地模型（首次约 3~8 秒）…"))
+        except Exception:
+            pass
+
+    def _mt_local_unload(self) -> None:
+        result = self.engine.unload_local_model()
+        self._mt_loading = False
+        self._refresh_mt_local_labels()
+        try:
+            self.status_label.configure(
+                text=tr("已卸载本地模型") if result.get("was_running") else tr("当前没有已加载的本地模型。"))
+        except Exception:
+            pass
+
+    def _on_mt_local_progress(self, payload: dict) -> None:
+        step = (payload or {}).get("step")
+        text = tr("正在下载推理运行时（约 30 MB）…") if step == "runtime" else \
+            tr("正在下载模型文件（1.13~1.45 GB，取决于档位）…")
+        try:
+            self.status_label.configure(text=text)
+        except Exception:
+            pass
+
+    def _on_mt_local_done(self, payload: dict) -> None:
+        self._mt_downloading = False
+        self._refresh_mt_local_labels()
+        if payload.get("ok"):
+            runtime = payload.get("runtime") or {}
+            model = payload.get("model") or {}
+            text = tr("下载完成：运行时 {tag}，模型 {size}").format(
+                tag=runtime.get("tag") or tr("已安装"),
+                size=f"{int(model.get('bytes', 0)) / 1073741824:.2f} GB")
+        else:
+            text = tr("下载失败：{err}").format(err=str(payload.get("error"))[:90])
+        try:
+            self.status_label.configure(text=text)
+        except Exception:
+            pass
+
+    def _on_mt_local_load_done(self, payload: dict) -> None:
+        self._mt_loading = False
+        self._refresh_mt_local_labels()
+        if payload.get("ok"):
+            self.settings.apply_engine_preset("local")
+            self.settings.base_url = payload.get("base_url") or self.settings.base_url
+            self._schedule_save()
+            if hasattr(self, "engine_var"):
+                self.engine_var.set(tr(ENGINE_PRESETS["local"]["label"]))
+                if hasattr(self, "vars"):
+                    self.vars["base_url"].set(self.settings.base_url)
+                    self.vars["model"].set(self.settings.model)
+            text = tr("本地翻译服务已就绪（端口 {port}，{s} 秒）").format(
+                port=payload.get("port", 0), s=payload.get("ready_s", 0))
+        else:
+            text = tr("加载失败：{err}").format(err=str(payload.get("error"))[:90])
+        try:
+            self.status_label.configure(text=text)
+        except Exception:
+            pass
+
+    # ---------- OCR 页 ----------
+    def _build_ocr(self, parent: ttk.Frame) -> None:
+        parent.columnconfigure(1, weight=1)
+        self._check(parent, 0, "ocr_enabled", "启用图像文字识别")
+        # 启动按钮紧跟开关：这一页的模型区放在按钮之后（其余两页模型区在最前）
+        actions = ttk.Frame(parent, style="Card.TFrame")
+        actions.grid(row=1, column=0, columnspan=2, sticky="w", pady=(4, 6))
+        self.ocr_toggle_btn = RoundButton(
+            actions, tr("开始识别"), self._ocr_toggle, self.palette, kind="primary",
+            width=110, height=30, font=(BASE_FONT, 10), bg=self.palette.surface)
+        self.ocr_toggle_btn.pack(side="left")
+        RoundButton(actions, tr("框选区域"), self._ocr_pick_region, self.palette,
+                    kind="ghost", width=110, height=30, font=(BASE_FONT, 10),
+                    bg=self.palette.surface).pack(side="left", padx=(8, 0))
+        self.ocr_state_label = ttk.Label(parent, text="", style="CardHint.TLabel")
+        self.ocr_state_label.grid(row=2, column=0, columnspan=2, sticky="w")
+
+        # 没启用之前这些配置全藏着（用户要求：启用前不显示）
+        config = ttk.Frame(parent, style="Card.TFrame")
+        config.grid(row=3, column=0, columnspan=2, sticky="we", pady=(8, 0))
+        config.columnconfigure(1, weight=1)
+        self.ocr_config_frame = config
+        self._field(config, 0, "识别语言")
+        self.ocr_lang_var = tk.StringVar()
+        self.ocr_lang_var.trace_add("write", lambda *_: self._schedule_save())
+        self.ocr_lang_combo = ttk.Combobox(
+            config, textvariable=self.ocr_lang_var, state="readonly", width=30,
+            values=[f"auto {tr('自动')}"] +
+                   [f"{code} {tr(name)}" for code, name in LANG_LABELS.items()])
+        self.ocr_lang_combo.grid(row=0, column=1, sticky="w", pady=3)
+        self._field(config, 1, "轮询间隔 ms")
+        self._spin(config, 1, "ocr_interval_ms", 50, 5000, 50)
+        self._field(config, 2, "画面变化阈值")
+        self._spin(config, 2, "ocr_change_ratio", 0.0, 1.0, 0.002)
+        self._field(config, 3, "稳定帧数")
+        self._spin(config, 3, "ocr_stable_frames", 1, 10, 1)
+        self._check(config, 4, "ocr_translate", "识别后翻译（关掉只显示原文）")
+        self._field(config, 5, "识别快捷键")
+        self._entry(config, 5, "ocr_hotkey", 22)
+        self._hint(config, 6, "框选区域不记忆：每次启动重新框；识别历史只写日志与控制页。"
+                              "检测模型找出文字在哪，识别模型把那一行读成字符串，两个文件缺一不可。")
+
+        # 模型区在启动按钮之后
+        body = ttk.Frame(parent, style="Card.TFrame")
+        body.grid(row=4, column=0, columnspan=2, sticky="we", pady=(14, 2))
+        body.columnconfigure(1, weight=1)
+        ttk.Label(body, text=tr("图像识别模型"), style="CardTitle.TLabel").grid(
+            row=0, column=0, columnspan=2, sticky="w")
+        ttk.Label(body, text=tr(
+            "下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，"
+            "合计约 29.6 MB；下载后自动提取字符表（18708 个字符）。"),
+            style="CardHint.TLabel", wraplength=760, justify="left").grid(
+            row=1, column=0, columnspan=2, sticky="w", pady=(2, 6))
+        self._field(body, 2, "状态")
+        self.ocr_model_label = ttk.Label(body, text="…")
+        self.ocr_model_label.grid(row=2, column=1, sticky="w", pady=3)
+        buttons = ttk.Frame(body, style="Card.TFrame")
+        buttons.grid(row=3, column=0, columnspan=2, sticky="w", pady=(4, 2))
+        self.ocr_download_btn = ttk.Button(
+            buttons, text=tr("下载模型"), command=self._ocr_download)
+        self.ocr_download_btn.pack(side="left")
+        self.ocr_progress = ttk.Progressbar(body, mode="determinate", maximum=100)
+        self.ocr_progress.grid(row=4, column=0, columnspan=2, sticky="we", pady=6)
+        self.ocr_model_hint = ttk.Label(body, text="", style="Dim.TLabel",
                                         wraplength=760, justify="left")
-        self.stt_model_hint.grid(row=4, column=0, columnspan=2, sticky="w")
+        self.ocr_model_hint.grid(row=5, column=0, columnspan=2, sticky="w")
+
+    def _apply_ocr_visibility(self) -> None:
+        frame = getattr(self, "ocr_config_frame", None)
+        if frame is None:
+            return
+        var = self.vars.get("ocr_enabled")
+        enabled = bool(var.get()) if var is not None else bool(self.settings.ocr_enabled)
+        try:
+            if enabled:
+                frame.grid()
+            else:
+                frame.grid_remove()
+        except Exception:
+            pass
+
+    # ---------- 统计页：分通道 ----------
+    def _build_stats_channels(self, parent) -> None:
+        body = self._section(
+            parent, "分通道统计",
+            "两条通道的延迟不放在一起平均：麦克风一条慢与系统声音一条慢是两回事。"
+            "系统声音那条在下面，滚到底就能看到。")
+        self._channel_stat_labels = {}
+        rows = (("mic", "麦克风（我说的话）"), ("speaker", "系统声音"), ("ocr", "屏幕文字"))
+        for index, (key, text) in enumerate(rows):
+            self._field(body, index, text)
+            label = ttk.Label(body, text="—", style="CardHint.TLabel")
+            label.grid(row=index, column=1, sticky="w", pady=2)
+            self._channel_stat_labels[key] = label
+
+    def _refresh_channel_stats(self, summary: dict | None = None) -> None:
+        labels = getattr(self, "_channel_stat_labels", None)
+        if not labels:
+            return
+        data = (summary or {}).get("channels") or {}
+        for key, widget in labels.items():
+            info = data.get(key) or {}
+            widget.configure(text=tr("共 {n} 句 · 识别 {stt} ms · 翻译 {tr} ms").format(
+                n=int(info.get("sentences", 0) or 0),
+                stt=int(info.get("avg_stt_ms", 0) or 0),
+                tr=int(info.get("avg_translate_ms", 0) or 0)))
+
+    # ---------- 分区卡片 ----------
+    def _section(self, parent, title: str, hint: str = "") -> ttk.Frame:
+        """在既有内容下方追加一个分区卡片。
+
+        必须用 grid：同一个父容器里混用 pack 与 grid 会直接抛 TclError
+        （`_scroll_tab` 的 body 已经用 grid 摆了控件）。行号从一个很大的数
+        往后排，这样不用数上面到底有多少行。
+        """
+        card = ttk.Frame(parent, style="Card.TFrame", padding=12)
+        # 同一个父容器不能混用 pack 与 grid：统计页的 body 是 pack 摆的，
+        # 设置页的 body 是 grid 摆的，这里按已有子控件判断，两种都支持。
+        existing = []
+        for getter in ("pack_slaves", "grid_slaves"):
+            try:
+                existing.extend(getattr(parent, getter)() or [])
+            except Exception:
+                pass
+        if existing and parent.pack_slaves():
+            card.pack(fill="x", pady=(14, 2))
+        else:
+            row = getattr(self, "_section_row", 900)
+            self._section_row = row + 1
+            card.grid(row=row, column=0, columnspan=2, sticky="we", pady=(14, 2))
+        ttk.Label(card, text=tr(title), style="CardTitle.TLabel").pack(anchor="w")
+        if hint:
+            ttk.Label(card, text=tr(hint), style="CardHint.TLabel",
+                      wraplength=760, justify="left").pack(anchor="w", pady=(2, 0))
+        body = ttk.Frame(card, style="Card.TFrame")
+        body.pack(fill="x", pady=(8, 0))
+        body.columnconfigure(1, weight=1)
+        return body
+
+    def _lang_combo_row(self, body, row: int, text: str, source_attr: str,
+                        target_attr: str, allow_auto: bool) -> None:
+        """一行两个语言下拉：源 → 目标。值形如 "zh 中文"，保存时取第一段。"""
+        self._field(body, row, text)
+        holder = ttk.Frame(body, style="Card.TFrame")
+        holder.grid(row=row, column=1, sticky="we", pady=3)
+        values = [f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
+        if allow_auto:
+            values = [f"auto {tr('自动')}"] + values
+        source_var = tk.StringVar()
+        target_var = tk.StringVar()
+        for var in (source_var, target_var):
+            var.trace_add("write", lambda *_: self._schedule_save())
+        setattr(self, source_attr, source_var)
+        setattr(self, target_attr, target_var)
+        ttk.Combobox(holder, textvariable=source_var, state="readonly", width=16,
+                     values=values).pack(side="left")
+        ttk.Label(holder, text="→").pack(side="left", padx=6)
+        ttk.Combobox(holder, textvariable=target_var, state="readonly", width=16,
+                     values=[v for v in values if not v.startswith("auto ")]
+                     ).pack(side="left")
+
+    # ---------- STT 页：系统声音分区 ----------
+    def _build_stt_model_section(self, parent) -> None:
+        """识别模型下载的入口放在 STT 页：这里是用户真正会用到的页面。"""
+        body = self._section(
+            parent, "语音识别模型",
+            "首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。"
+            "下载源可在下面切换；模型只影响识别，不影响翻译。")
+        self._field(body, 0, "状态")
+        self.model_label = ttk.Label(body, text="…")
+        self.model_label.grid(row=0, column=1, sticky="w", pady=3)
+        self._field(body, 1, "下载源")
+        self.mirror_var = tk.StringVar()
+        self.mirror_combo = ttk.Combobox(
+            body, textvariable=self.mirror_var, state="readonly", width=30)
+        self.mirror_combo.grid(row=1, column=1, sticky="w", pady=3)
+        row = ttk.Frame(body, style="Card.TFrame")
+        row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 2))
+        self.download_btn = ttk.Button(row, text=tr("下载模型"), command=self._start_download)
+        self.download_btn.pack(side="left")
+        self.load_btn = RoundButton(row, tr("加载模型"), self._start_model_load, self.palette,
+                                    kind="secondary", width=118, height=32,
+                                    font=(BASE_FONT, 10), bg=self.palette.surface)
+        self.load_btn.pack(side="left", padx=8)
+        self.progress = ttk.Progressbar(body, mode="determinate", maximum=100)
+        self.progress.grid(row=3, column=0, columnspan=2, sticky="we", pady=6)
+        self.model_hint = ttk.Label(body, text="", style="Dim.TLabel",
+                                    wraplength=760, justify="left")
+        self.model_hint.grid(row=4, column=0, columnspan=2, sticky="w")
 
     def _build_speaker_section(self, parent) -> None:
         body = self._section(
@@ -1566,6 +2042,19 @@ class LCSAYApp:
 
     def _on_pin_text(self, text: str, meta: dict | None = None) -> None:
         self.events.put(("pin_append", {"text": text}))
+
+    def _apply_pin_visibility(self) -> None:
+        """勾选框一变就生效：取消勾选立刻隐藏，重新勾选回到上次的位置。"""
+        var = self.vars.get("speaker_pin")
+        want = bool(var.get()) if var is not None else bool(self.settings.speaker_pin)
+        pin = getattr(self, "speaker_pin", None)
+        if want:
+            if pin is None:
+                self._init_speaker_pin()          # 重建时按设置里的坐标摆放
+            else:
+                pin.show()
+        elif pin is not None:
+            pin.hide()
 
     def _on_pin_moved(self, x: int, y: int) -> None:
         self.settings.speaker_pin_x = int(x)
@@ -2265,28 +2754,16 @@ class LCSAYApp:
     # ---------- 模型与关于 ----------
     def _build_about(self, parent: ttk.Frame) -> None:
         parent.columnconfigure(1, weight=1)
-        self._field(parent, 0, "ASR 模型")
-        self.model_label = ttk.Label(parent, text="…")
-        self.model_label.grid(row=0, column=1, sticky="w", pady=3)
-        self._field(parent, 1, "下载源")
-        self.mirror_var = tk.StringVar()
-        self.mirror_combo = ttk.Combobox(parent, textvariable=self.mirror_var,
-                                         state="readonly", width=30)
-        self.mirror_combo.grid(row=1, column=1, sticky="w", pady=3)
-        buttons = ttk.Frame(parent)
-        buttons.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 2))
-        self.download_btn = ttk.Button(buttons, text="下载模型", command=self._start_download)
-        self.download_btn.pack(side="left")
-        self.load_btn = RoundButton(buttons, "加载模型", self._start_model_load,
-                                    self.palette, kind="secondary", width=118,
-                                    height=32, font=(BASE_FONT, 10), bg=self.palette.bg)
-        self.load_btn.pack(side="left", padx=8)
-
-        self.progress = ttk.Progressbar(parent, mode="determinate", maximum=100)
-        self.progress.grid(row=3, column=0, columnspan=2, sticky="we", pady=6)
-        self.model_hint = ttk.Label(parent, text="", style="Dim.TLabel",
-                                   wraplength=960, justify="left")
-        self.model_hint.grid(row=4, column=0, columnspan=2, sticky="w")
+        # 识别模型的下载区已经搬到「语音识别」页（用户的主入口在那里），
+        # 这一页只留一个指路，避免两处控件抢同一份状态。
+        self._field(parent, 0, "识别模型")
+        ttk.Label(parent, text=tr("下载与加载在「语音识别」页。"),
+                  style="CardHint.TLabel").grid(row=0, column=1, sticky="w", pady=3)
+        RoundButton(parent, tr("去那一页"),
+                    lambda: self._switch_tab(self._tab_index("语音识别")),
+                    self.palette, kind="ghost", width=110, height=28,
+                    font=(BASE_FONT, 9), bg=self.palette.surface
+                    ).grid(row=1, column=0, sticky="w", pady=(4, 10))
 
         ttk.Separator(parent).grid(row=5, column=0, columnspan=2, sticky="we", pady=10)
         self._check(parent, 6, "auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
@@ -2488,33 +2965,6 @@ class LCSAYApp:
                                            f"{models_dir()}）")
             self.download_btn.configure(state="normal")
             self.progress.configure(value=0)
-        # STT 页那一份控件与关于页共用同一套动作，显示也要跟着同步
-        stt_label = getattr(self, "stt_model_label", None)
-        if stt_label is not None:
-            try:
-                stt_label.configure(text=self.model_label.cget("text"))
-            except Exception:
-                pass
-        stt_combo = getattr(self, "stt_mirror_combo", None)
-        if stt_combo is not None:
-            try:
-                stt_combo["values"] = self.mirror_combo["values"]
-                if not self.stt_mirror_var.get():
-                    self.stt_mirror_var.set(self.mirror_var.get())
-            except Exception:
-                pass
-        stt_progress = getattr(self, "stt_progress", None)
-        if stt_progress is not None:
-            try:
-                stt_progress.configure(value=self.progress.cget("value"))
-            except Exception:
-                pass
-        stt_hint = getattr(self, "stt_model_hint", None)
-        if stt_hint is not None:
-            try:
-                stt_hint.configure(text=self.model_hint.cget("text"))
-            except Exception:
-                pass
         self._refresh_hotword_status()
 
     # ---------- 保存 ----------
@@ -2624,6 +3074,12 @@ class LCSAYApp:
     def _on_check(self, key: str) -> None:
         if key == "hotword_enabled":
             self._refresh_hotword_status()
+        elif key == "speaker_pin":
+            self._apply_pin_visibility()
+        elif key == "ocr_enabled":
+            self._apply_ocr_visibility()
+        elif key == "mt_local_enabled":
+            self._apply_local_visibility()
         self._schedule_save()
 
     def _on_clip_change(self) -> None:
@@ -2860,6 +3316,17 @@ class LCSAYApp:
                 continue
             if name == "mt_local_load_done":
                 self._on_mt_local_load_done(payload or {})
+                continue
+            if name == "ocr_progress":
+                payload = payload or {}
+                total = max(1, int(payload.get("total") or 1))
+                have = int(payload.get("have") or 0)
+                bar = getattr(self, "ocr_progress", None)
+                if bar is not None:
+                    try:
+                        bar.configure(value=min(100.0, have / total * 100.0))
+                    except Exception:
+                        pass
                 continue
             if name == "ocr_download_done":
                 self._on_ocr_download_done(payload or {})
@@ -3832,13 +4299,13 @@ class LCSAYApp:
             {"title": "③ 选择麦克风",
              "body": "对着麦克风说一句话，上面的电平条会跟着动 —— 动了就说明选对了。"
                      "列表里没有你要的麦克风，就先换上面的「驱动」，再点右边的刷新按钮。",
-             "tab": "STT语音识别", "anchor": lambda: getattr(self, "device_combo", None)},
+             "tab": "语音识别", "anchor": lambda: getattr(self, "device_combo", None)},
             {"title": "④ 选择说话方式",
              "body": "按一下热键说一句（默认），或者开「常开连续监听」让程序自己断句。"
                      "在 VR 里手都在控制器上、眼睛还被头显挡着，推荐常开连续监听；"
                      "识别后端推荐 vulkan（约 30 倍实时，字幕才跟得上，"
                      "代价是常驻约 800 MiB 显存）。",
-             "tab": "STT语音识别", "anchor": lambda: getattr(self, "mode_combo", None)},
+             "tab": "语音识别", "anchor": lambda: getattr(self, "mode_combo", None)},
             {"title": "⑤ 选择目标语言",
              "body": "左边是你说的话的语言，右边是要翻成的语言。"
                      "选完点「完成」，之后在这一页随时能改。",
@@ -3878,14 +4345,14 @@ class LCSAYApp:
                      "不会贴进 VRChat 气泡；它跟随系统默认播放设备，不需要装虚拟声卡；"
                      "热键默认 shift+alt+r，和麦克风那个互不影响，可以同时开。"
                      "这条通道不做边说边改的实时字幕，只显示整句定稿。用不上就点跳过。",
-             "tab": "STT语音识别",
+             "tab": "语音识别",
              "anchor": lambda: getattr(self, "speaker_device_label", None)},
             {"title": "⑩ 读屏幕上的字（可选）",
              "body": "外语界面、菜单、说明看不清时，在 OCR 图像识别页框一块屏幕区域，"
                      "程序会把里面的文字读出来再翻成你的语言。框选区域不记忆，"
                      "每次启动重新框一次；要下载检测与识别两个模型文件（约 30 MB），"
                      "首次使用时才下载。用不上就点跳过。",
-             "tab": "OCR图像识别",
+             "tab": "图像识别",
              "anchor": lambda: getattr(self, "ocr_lang_combo", None)},
         ]
 
@@ -3960,7 +4427,7 @@ class LCSAYApp:
         def after(ok) -> None:
             if not ok:
                 return
-            self._switch_tab(self._tab_index(tr("STT语音识别")))
+            self._switch_tab(self._tab_index(tr("语音识别")))
             self._start_download()
 
         self._ask_styled(

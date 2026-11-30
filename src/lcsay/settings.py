@@ -571,6 +571,7 @@ class Settings:
     ocr_source_lang: str = "auto"
     ocr_target_lang: str = "zh"
     ocr_route: str = "overlay"
+    ocr_hotkey: str = "shift+alt+g"
 
     # ---- 首次运行标记 ----
     # 语言对只在第一次进向导时跟随界面语言一次，之后永远不再自动改。
