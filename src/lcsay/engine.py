@@ -186,6 +186,8 @@ class Engine:
         self._ocr_watcher = None
         self._ocr_engine = None
         self._ocr_phase = "idle"
+        # 本地翻译服务（llama-server 子进程）。默认不启动，用户点"加载"才占显存。
+        self._local_engine = None
         self._t0 = 0.0
         self._last_level_ts = 0.0
         self.level = 0.0
@@ -618,6 +620,63 @@ class Engine:
             except Exception:
                 pass
 
+    # ---------- 本地翻译模型 ----------
+    def local_status(self) -> dict:
+        try:
+            from .local_models import model_status, runtime_status
+
+            settings = self.settings()
+            info = model_status(settings.mt_local_quant)
+            runtime = runtime_status()
+        except Exception as exc:
+            return {"error": str(exc)}
+        engine = self._local_engine
+        return {
+            "model": info,
+            "runtime": runtime,
+            "service": (engine.status() if engine is not None else {"running": False}),
+            "quant": settings.mt_local_quant,
+            "port": settings.mt_local_port,
+        }
+
+    def load_local_model(self) -> dict:
+        """启动本地推理服务。模型或运行时没下载就明确说缺什么，不自动下 1.3 GB。"""
+        settings = self.settings()
+        try:
+            from .local_models import model_path, model_status, runtime_exe
+        except Exception as exc:
+            return {"ok": False, "error": str(exc)}
+        info = model_status(settings.mt_local_quant)
+        if not info["installed"]:
+            return {"ok": False, "error": "本地翻译模型还没下载（翻译页 → 下载模型）"}
+        exe = runtime_exe()
+        if exe is None:
+            return {"ok": False, "error": "推理运行时还没下载（翻译页 → 下载模型）"}
+        if self._local_engine is not None and self._local_engine.running:
+            return {"ok": True, "already": True, **self._local_engine.status()}
+        from .local_engine import LocalEngine
+
+        engine = LocalEngine(exe, model_path(settings.mt_local_quant),
+                             port=int(settings.mt_local_port),
+                             ctx=int(settings.mt_local_ctx),
+                             ngl=int(settings.mt_local_ngl))
+        result = engine.start()
+        if not result.get("ok"):
+            return result
+        self._local_engine = engine
+        # 本地服务起来之后把翻译端点切过去（base_url 就是回环地址）
+        changed = copy.copy(settings)
+        changed.base_url = engine.base_url()
+        changed.model = "index-translate-2b"
+        changed.api_key = "local"
+        return {**result, "base_url": engine.base_url()}
+
+    def unload_local_model(self) -> dict:
+        engine, self._local_engine = self._local_engine, None
+        if engine is None:
+            return {"ok": True, "was_running": False}
+        return engine.stop()
+
     # ---------- 第三路：屏幕文字 ----------
     def ocr_status(self) -> dict:
         try:
@@ -677,6 +736,8 @@ class Engine:
             except Exception:
                 pass
         self._ocr_phase = "idle"
+        # 本地翻译服务（llama-server 子进程）。默认不启动，用户点"加载"才占显存。
+        self._local_engine = None
         self.emit("state", self.state())
         return {"ok": True}
 

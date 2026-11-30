@@ -1284,16 +1284,18 @@ class LCSAYApp:
 
         row = ttk.Frame(body, style="Card.TFrame")
         row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(4, 0))
-        RoundButton(row, tr("下载模型"), lambda: self._mt_local_notice("download"),
+        RoundButton(row, tr("下载模型"), self._mt_local_download,
                     self.palette, kind="ghost", width=110, height=30,
                     font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left")
-        RoundButton(row, tr("加载模型"), lambda: self._mt_local_notice("load"),
+        RoundButton(row, tr("加载模型"), self._mt_local_load,
                     self.palette, kind="ghost", width=110, height=30,
                     font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left", padx=(8, 0))
-        RoundButton(row, tr("卸载"), lambda: self._mt_local_notice("unload"),
+        RoundButton(row, tr("卸载"), self._mt_local_unload,
                     self.palette, kind="ghost", width=90, height=30,
                     font=(BASE_FONT, 10), bg=self.palette.surface).pack(side="left", padx=(8, 0))
 
+        self.mt_state_label = ttk.Label(body, text="", style="CardHint.TLabel")
+        self.mt_state_label.grid(row=4, column=0, columnspan=2, sticky="w", pady=(6, 0))
         self.mt_warn_label = tk.Label(
             body, text=tr("注意：本地模型常驻显存，与语音识别同时使用约需 2.6 GB；"
                           "六吉字节显卡运行 VRChat 时可能不足，建议需要时再加载。"),
@@ -1315,6 +1317,22 @@ class LCSAYApp:
         var = getattr(self, "mt_quant_var", None)
         if var is not None:
             var.set(self._quant_label(self.settings.mt_local_quant))
+        state = getattr(self, "mt_state_label", None)
+        if state is not None:
+            try:
+                info = self.engine.local_status()
+            except Exception:
+                info = {}
+            model = info.get("model") or {}
+            runtime = info.get("runtime") or {}
+            service = info.get("service") or {}
+            parts = [
+                tr("模型已下载") if model.get("installed") else tr("模型未下载"),
+                tr("运行时已安装") if runtime.get("installed") else tr("运行时未安装"),
+                (tr("服务运行中（端口 {port}）").format(port=service.get("port", 0))
+                 if service.get("running") else tr("服务未运行")),
+            ]
+            state.configure(text=" · ".join(parts))
 
     def _mt_local_notice(self, action: str) -> None:
         """下载/加载/卸载入口。运行时与模型下载的落地实现排在下一批。"""
@@ -1328,6 +1346,112 @@ class LCSAYApp:
         except Exception:
             pass
         log.info("本地翻译模型：%s", action)
+
+    # ---------- 本地翻译模型：下载 / 加载 / 卸载 ----------
+    def _mt_local_download(self) -> None:
+        import threading
+
+        if getattr(self, "_mt_downloading", False):
+            return
+        self._mt_downloading = True
+        quant = self.settings.mt_local_quant
+
+        def work() -> None:
+            try:
+                from .local_models import download_model, ensure_runtime
+
+                payload = {"step": "runtime"}
+                self.events.put(("mt_local_progress", payload))
+                runtime = ensure_runtime()
+                payload = {"step": "model"}
+                self.events.put(("mt_local_progress", payload))
+                model = download_model(quant)
+                self.events.put(("mt_local_done", {"ok": True, "runtime": runtime,
+                                                   "model": model}))
+            except Exception as exc:            # noqa: BLE001
+                self.events.put(("mt_local_done", {"ok": False, "error": str(exc)}))
+
+        threading.Thread(target=work, name="mt-local-download", daemon=True).start()
+        try:
+            self.status_label.configure(text=tr("正在下载推理运行时（约 30 MB）…"))
+        except Exception:
+            pass
+
+    def _mt_local_load(self) -> None:
+        import threading
+
+        if getattr(self, "_mt_loading", False):
+            return
+        self._mt_loading = True
+
+        def work() -> None:
+            try:
+                result = self.engine.load_local_model()
+            except Exception as exc:            # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            self.events.put(("mt_local_load_done", result))
+
+        threading.Thread(target=work, name="mt-local-load", daemon=True).start()
+        try:
+            self.status_label.configure(text=tr("正在加载本地模型（首次约 3~8 秒）…"))
+        except Exception:
+            pass
+
+    def _mt_local_unload(self) -> None:
+        result = self.engine.unload_local_model()
+        self._mt_loading = False
+        self._refresh_mt_local_labels()
+        try:
+            self.status_label.configure(
+                text=tr("已卸载本地模型") if result.get("was_running") else tr("当前没有已加载的本地模型。"))
+        except Exception:
+            pass
+
+    def _on_mt_local_progress(self, payload: dict) -> None:
+        step = (payload or {}).get("step")
+        text = tr("正在下载推理运行时（约 30 MB）…") if step == "runtime" else \
+            tr("正在下载模型文件（1.13~1.45 GB，取决于档位）…")
+        try:
+            self.status_label.configure(text=text)
+        except Exception:
+            pass
+
+    def _on_mt_local_done(self, payload: dict) -> None:
+        self._mt_downloading = False
+        self._refresh_mt_local_labels()
+        if payload.get("ok"):
+            runtime = payload.get("runtime") or {}
+            model = payload.get("model") or {}
+            text = tr("下载完成：运行时 {tag}，模型 {size}").format(
+                tag=runtime.get("tag") or tr("已安装"),
+                size=f"{int(model.get('bytes', 0)) / 1073741824:.2f} GB")
+        else:
+            text = tr("下载失败：{err}").format(err=str(payload.get("error"))[:90])
+        try:
+            self.status_label.configure(text=text)
+        except Exception:
+            pass
+
+    def _on_mt_local_load_done(self, payload: dict) -> None:
+        self._mt_loading = False
+        self._refresh_mt_local_labels()
+        if payload.get("ok"):
+            self.settings.apply_engine_preset("local")
+            self.settings.base_url = payload.get("base_url") or self.settings.base_url
+            self._schedule_save()
+            if hasattr(self, "engine_var"):
+                self.engine_var.set(tr(ENGINE_PRESETS["local"]["label"]))
+                if hasattr(self, "vars"):
+                    self.vars["base_url"].set(self.settings.base_url)
+                    self.vars["model"].set(self.settings.model)
+            text = tr("本地翻译服务已就绪（端口 {port}，{s} 秒）").format(
+                port=payload.get("port", 0), s=payload.get("ready_s", 0))
+        else:
+            text = tr("加载失败：{err}").format(err=str(payload.get("error"))[:90])
+        try:
+            self.status_label.configure(text=text)
+        except Exception:
+            pass
 
     # ---------- OCR 页 ----------
     def _build_ocr(self, parent: ttk.Frame) -> None:
@@ -2674,6 +2798,15 @@ class LCSAYApp:
                 name, payload = self.events.get_nowait()
             except queue.Empty:
                 return
+            if name == "mt_local_progress":
+                self._on_mt_local_progress(payload or {})
+                continue
+            if name == "mt_local_done":
+                self._on_mt_local_done(payload or {})
+                continue
+            if name == "mt_local_load_done":
+                self._on_mt_local_load_done(payload or {})
+                continue
             if name == "ocr_download_done":
                 self._on_ocr_download_done(payload or {})
                 continue

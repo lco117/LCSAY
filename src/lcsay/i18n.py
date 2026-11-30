@@ -2303,3 +2303,26 @@ for _code, _table in CATALOG.items():
         continue
     for _msgid, _en in list(_FALLBACK_EN.items()):
         _table.setdefault(_msgid, _en)
+
+# ---- 本地翻译模型（下载 / 加载 / 卸载）----
+_FALLBACK_EN.update({
+    '模型已下载': 'Model downloaded',
+    '模型未下载': 'Model not downloaded',
+    '运行时已安装': 'Runtime installed',
+    '运行时未安装': 'Runtime not installed',
+    '服务运行中（端口 {port}）': 'Service running (port {port})',
+    '服务未运行': 'Service not running',
+    '正在下载推理运行时（约 30 MB）…': 'Downloading the inference runtime (~30 MB)…',
+    '正在加载本地模型（首次约 3~8 秒）…': 'Loading the local model (3-8 s the first time)…',
+    '已卸载本地模型': 'Local model unloaded',
+    '正在下载模型文件（1.13~1.45 GB，取决于档位）…': 'Downloading the model file (1.13-1.45 GB depending on tier)…',
+    '下载完成：运行时 {tag}，模型 {size}': 'Download complete: runtime {tag}, model {size}',
+    '已安装': 'installed',
+    '本地翻译服务已就绪（端口 {port}，{s} 秒）': 'Local translation service ready (port {port}, {s} s)',
+    '加载失败：{err}': 'Load failed: {err}',
+})
+for _code, _table in CATALOG.items():
+    if _code == "zh":
+        continue
+    for _msgid, _en in list(_FALLBACK_EN.items()):
+        _table.setdefault(_msgid, _en)

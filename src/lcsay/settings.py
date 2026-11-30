@@ -416,8 +416,16 @@ LOCAL_QUANTS: dict[str, dict] = {
 
 ENGINE_INDEX = "index"
 ENGINE_OPENAI = "openai"
+ENGINE_LOCAL = "local"
 
 ENGINE_PRESETS = {
+    ENGINE_LOCAL: {
+        "label": "本地翻译模型（本机运行，不联网）",
+        "base_url": "http://127.0.0.1:8123/v1",
+        "model": "index-translate-2b",
+        "api_key": "local",
+        "user_agent": "",
+    },
     ENGINE_INDEX: {
         "label": "Index-Translate（B 站公开端点，免密钥）",
         "base_url": "https://index-translate.bilibili.com/v1",
@@ -670,6 +678,10 @@ class Settings:
             self.clipboard_paste_when = "session"
         if self.engine not in ENGINE_PRESETS:
             self.engine = ENGINE_INDEX
+        if self.engine == ENGINE_LOCAL:
+            # 端口可以改，base_url 跟着它走：本地服务永远是回环地址。
+            self.base_url = f"http://127.0.0.1:{int(self.mt_local_port)}/v1"
+            self.model = "index-translate-2b"
         if not isinstance(self.custom_langs, str):
             self.custom_langs = ""
         refresh_languages(self.custom_langs)
