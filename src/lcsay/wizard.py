@@ -195,7 +195,11 @@ class FirstRunWizard:
         tab = step.get("tab")
         if tab is not None:
             try:
-                self.app._switch_tab(int(tab))
+                # 名字优先：分页数量一变，硬编码的数字就会把用户送到错误的页
+                if isinstance(tab, str):
+                    self.app._switch_tab(self.app._tab_index(tab))
+                else:
+                    self.app._switch_tab(int(tab))
             except Exception as exc:            # noqa: BLE001
                 log.info("向导切页失败：%s", exc)
         widgets = self._widgets(self._resolve(step.get("anchor")))

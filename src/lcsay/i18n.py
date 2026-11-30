@@ -2266,6 +2266,11 @@ _FALLBACK_EN: dict[str, str] = {
     '系统声音': 'System audio',
     '自动': 'Auto',
     'STT语音识别': 'STT speech',
+    'OCR图像识别': 'OCR text',
+    '关于': 'About',
+    '共 {n} 句 · 识别 {stt} ms · 翻译 {tr} ms': '{n} lines · STT {stt} ms · translate {tr} ms',
+    '麦克风（我说的话）': 'Microphone (what I say)',
+    '屏幕文字': 'Screen text',
 }
 for _code, _table in CATALOG.items():
     if _code == "zh":

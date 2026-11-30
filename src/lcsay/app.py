@@ -275,6 +275,7 @@ class LCSAYApp:
             on_disable=self._disable_overlay_from_menu)
         self._build_styles()
         self._build_layout()
+        self._init_speaker_pin()
         self._load_into_widgets()
         chrome = getattr(self, "chrome", None)
         if chrome is not None:
@@ -329,7 +330,7 @@ class LCSAYApp:
         except Exception:
             labels = []
         for index, label in enumerate(labels):
-            if label == name:
+            if label == name or untr(label) == name:
                 return index
         return 0
 
@@ -423,6 +424,10 @@ class LCSAYApp:
         code = (raw.split()[0] if raw else "zh").strip()
         if not code or (code == self.settings.ui_lang == current_language()):
             return
+        # 第一次选界面语言：顺手把三条通道的语言对定下来。
+        # 之后（换语言、再进向导）都不再改动 —— 用户改过的目标语言不能被覆盖。
+        if self.settings.apply_first_run_languages(code):
+            self._schedule_save()
         self.settings.ui_lang = set_language(code)
         self._schedule_save()
         self._apply_theme(self.settings.theme, force=True)
@@ -476,6 +481,7 @@ class LCSAYApp:
                 pass
         self._build_styles()
         self._build_layout()
+        self._init_speaker_pin()
         self._load_into_widgets()
         try:
             self._apply_overlay_style()
@@ -598,6 +604,7 @@ class LCSAYApp:
 
         self._build_home(self.tab_home)
         self._build_stats(stats_body)
+        self._build_stats_channels(stats_body)
         self._build_asr(asr_body)
         self._build_speaker_section(asr_body)
         self._build_hotwords(hotword_body)
@@ -970,15 +977,55 @@ class LCSAYApp:
         self._hint(parent, 11, "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快但换气会被切断，调大更稳但句末更慢。")
         self._hint(parent, 12, "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。")
 
+    # ---------- 统计页：分通道 ----------
+    def _build_stats_channels(self, parent) -> None:
+        body = self._section(
+            parent, "分通道统计",
+            "两条通道的延迟不放在一起平均：麦克风一条慢与系统声音一条慢是两回事。"
+            "系统声音那条在下面，滚到底就能看到。")
+        self._channel_stat_labels = {}
+        rows = (("mic", "麦克风（我说的话）"), ("speaker", "系统声音"), ("ocr", "屏幕文字"))
+        for index, (key, text) in enumerate(rows):
+            self._field(body, index, text)
+            label = ttk.Label(body, text="—", style="CardHint.TLabel")
+            label.grid(row=index, column=1, sticky="w", pady=2)
+            self._channel_stat_labels[key] = label
+
+    def _refresh_channel_stats(self, summary: dict | None = None) -> None:
+        labels = getattr(self, "_channel_stat_labels", None)
+        if not labels:
+            return
+        data = (summary or {}).get("channels") or {}
+        for key, widget in labels.items():
+            info = data.get(key) or {}
+            widget.configure(text=tr("共 {n} 句 · 识别 {stt} ms · 翻译 {tr} ms").format(
+                n=int(info.get("sentences", 0) or 0),
+                stt=int(info.get("avg_stt_ms", 0) or 0),
+                tr=int(info.get("avg_translate_ms", 0) or 0)))
+
     # ---------- 分区卡片 ----------
     def _section(self, parent, title: str, hint: str = "") -> ttk.Frame:
         """在既有内容下方追加一个分区卡片。
 
-        用 pack 而不是继续用 grid 行号：加分区不需要数上一共有多少行，
-        也不会和原有行的 row 撞车（分区内部自己 grid）。
+        必须用 grid：同一个父容器里混用 pack 与 grid 会直接抛 TclError
+        （`_scroll_tab` 的 body 已经用 grid 摆了控件）。行号从一个很大的数
+        往后排，这样不用数上面到底有多少行。
         """
         card = ttk.Frame(parent, style="Card.TFrame", padding=12)
-        card.pack(fill="x", pady=(14, 2))
+        # 同一个父容器不能混用 pack 与 grid：统计页的 body 是 pack 摆的，
+        # 设置页的 body 是 grid 摆的，这里按已有子控件判断，两种都支持。
+        existing = []
+        for getter in ("pack_slaves", "grid_slaves"):
+            try:
+                existing.extend(getattr(parent, getter)() or [])
+            except Exception:
+                pass
+        if existing and parent.pack_slaves():
+            card.pack(fill="x", pady=(14, 2))
+        else:
+            row = getattr(self, "_section_row", 900)
+            self._section_row = row + 1
+            card.grid(row=row, column=0, columnspan=2, sticky="we", pady=(14, 2))
         ttk.Label(card, text=tr(title), style="CardTitle.TLabel").pack(anchor="w")
         if hint:
             ttk.Label(card, text=tr(hint), style="CardHint.TLabel",
@@ -1125,9 +1172,10 @@ class LCSAYApp:
         self._field(parent, 1, "识别语言")
         self.ocr_lang_var = tk.StringVar()
         self.ocr_lang_var.trace_add("write", lambda *_: self._schedule_save())
-        ttk.Combobox(parent, textvariable=self.ocr_lang_var, state="readonly", width=30,
-                     values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
-                     ).grid(row=1, column=1, sticky="we", pady=3)
+        self.ocr_lang_combo = ttk.Combobox(
+            parent, textvariable=self.ocr_lang_var, state="readonly", width=30,
+            values=[f"{code} {tr(name)}" for code, name in LANG_LABELS.items()])
+        self.ocr_lang_combo.grid(row=1, column=1, sticky="we", pady=3)
         self._field(parent, 2, "轮询间隔 ms")
         self._spin(parent, 2, "ocr_interval_ms", 50, 5000, 50)
         self._field(parent, 3, "画面变化阈值")
@@ -1164,6 +1212,12 @@ class LCSAYApp:
         出口回调跑在翻译的发布线程里，Tk 不是线程安全的，所以这里只往事件队列
         塞一条消息，真正的绘制由 `_drain_events` 在主线程做。
         """
+        previous = getattr(self, "speaker_pin", None)
+        if previous is not None:
+            try:
+                previous.destroy()          # 主题切换会重建界面，旧窗口必须先收掉
+            except Exception:
+                pass
         self.speaker_pin = None
         if not self.settings.speaker_pin:
             return
@@ -1782,6 +1836,10 @@ class LCSAYApp:
             summary = self.engine.stats.summary()
         except Exception:
             return
+        try:
+            self._refresh_channel_stats(summary)
+        except Exception as exc:            # noqa: BLE001 - 统计页崩了不该连累其他页
+            log.info("刷新分通道统计失败：%s", exc)
 
         def fmt_int(value) -> str:
             return f"{int(value or 0):,}"
@@ -3392,31 +3450,31 @@ class LCSAYApp:
         return [
             {"title": "① 选择界面语言",
              "body": "在下拉框里选你的语言，整份界面会立刻跟着变。"
-                     "之后在「模型与关于」页随时能改。",
-             "tab": 7, "anchor": lambda: getattr(self, "lang_combo", None)},
+                     "之后在「关于」页随时能改。",
+             "tab": "关于", "anchor": lambda: getattr(self, "lang_combo", None)},
             {"title": "② 打开 VRChat 的 OSC",
              "body": osc_step_body(),
-             "tab": 5, "anchor": lambda: getattr(self, "osc_guide_btn", None),
+             "tab": "输出", "anchor": lambda: getattr(self, "osc_guide_btn", None),
              "images": osc_step_images()},
             {"title": "③ 选择麦克风",
              "body": "对着麦克风说一句话，上面的电平条会跟着动 —— 动了就说明选对了。"
                      "列表里没有你要的麦克风，就先换上面的「驱动」，再点右边的刷新按钮。",
-             "tab": 2, "anchor": lambda: getattr(self, "device_combo", None)},
+             "tab": "STT语音识别", "anchor": lambda: getattr(self, "device_combo", None)},
             {"title": "④ 选择说话方式",
              "body": "按一下热键说一句（默认），或者开「常开连续监听」让程序自己断句。"
                      "在 VR 里手都在控制器上、眼睛还被头显挡着，推荐常开连续监听；"
                      "识别后端推荐 vulkan（约 30 倍实时，字幕才跟得上，"
                      "代价是常驻约 800 MiB 显存）。",
-             "tab": 2, "anchor": lambda: getattr(self, "mode_combo", None)},
+             "tab": "STT语音识别", "anchor": lambda: getattr(self, "mode_combo", None)},
             {"title": "⑤ 选择目标语言",
              "body": "左边是你说的话的语言，右边是要翻成的语言。"
                      "选完点「完成」，之后在这一页随时能改。",
-             "tab": 4, "anchor": lambda: getattr(self, "target_combo", None)},
+             "tab": "翻译", "anchor": lambda: getattr(self, "target_combo", None)},
             {"title": "⑥ 看看用了多少",
              "body": "统计页只记数字、不记文本：说了多少句、多少字、平均识别与翻译耗时、"
                      "最近 14 天的用量和目标语言分布。全部存在本地数据目录的 stats.json "
                      "里，随时能删掉重来。",
-             "tab": 1,
+             "tab": "统计",
              # 整块：标题 + 八张卡片 + 两张图 + 底部那行汇总，一起框
              "anchor": lambda: (getattr(self, "stats_head", None),
                                 getattr(self, "stats_cards", None),
@@ -3426,7 +3484,7 @@ class LCSAYApp:
              "body": "输出页最下面是底部悬浮条：关掉「显示底部悬浮条」就完全不占屏幕；"
                      "尺寸分小 / 中 / 大三档，主题可以跟随主界面也可以单独指定，"
                      "透明度和离底距离也在这一组里。改完立刻生效，不用重启。",
-             "tab": 5,
+             "tab": "输出",
              # 整块：小标题 + 显示开关 + 尺寸 / 主题 / 透明度，一起框
              "anchor": lambda: (getattr(self, "overlay_heading", None),
                                 getattr(self, "overlay_switch", None),
@@ -3437,10 +3495,25 @@ class LCSAYApp:
              "body": "热键就是那个开关：按一次开始说话，再按一次结束；常开监听时就是"
                      "开始 / 停止监听。点「录制」，按下想要的组合就改好了 —— 被别的程序占着时，"
                      "下面这一行会直接写清被谁占用。",
-             "tab": 7,
+             "tab": "关于",
              # 整块：热键输入 + 录制 / 应用 + 下面那行提示
              "anchor": lambda: (getattr(self, "hotkey_row", None),
                                 getattr(self, "hotkey_hint", None))},
+            {"title": "⑨ 听懂电脑里放的声音（可选）",
+             "body": "想让程序听懂电脑里正在放的声音——游戏对白、别人在语音里说的话——"
+                     "就打开这一项。识别结果只显示在屏幕左上角那个固定窗口里，"
+                     "不会贴进 VRChat 气泡；它跟随系统默认播放设备，不需要装虚拟声卡；"
+                     "热键默认 shift+alt+r，和麦克风那个互不影响，可以同时开。"
+                     "这条通道不做边说边改的实时字幕，只显示整句定稿。用不上就点跳过。",
+             "tab": "STT语音识别",
+             "anchor": lambda: getattr(self, "speaker_device_label", None)},
+            {"title": "⑩ 读屏幕上的字（可选）",
+             "body": "外语界面、菜单、说明看不清时，在 OCR 图像识别页框一块屏幕区域，"
+                     "程序会把里面的文字读出来再翻成你的语言。框选区域不记忆，"
+                     "每次启动重新框一次；要下载检测与识别两个模型文件（约 30 MB），"
+                     "首次使用时才下载。用不上就点跳过。",
+             "tab": "OCR图像识别",
+             "anchor": lambda: getattr(self, "ocr_lang_combo", None)},
         ]
 
     def _on_wizard_done(self, skipped: bool = False) -> None:
