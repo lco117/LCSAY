@@ -33,6 +33,19 @@ jobs:
         with:
           package: "true"
 
+      # 签名是可选的：仓库里没有 LCSAY_SIGNING_KEY 就出未签名包（客户端会拒装，
+      # 用户点「打开下载页」手动装）。私钥放 secret 里只是 CI 便利，离线签更稳。
+      - name: 签 SHA256SUMS（没有 secret 就跳过）
+        shell: bash
+        env:
+          LCSAY_SIGNING_KEY: ${{ secrets.LCSAY_SIGNING_KEY }}
+        run: |
+          if [ -n "${LCSAY_SIGNING_KEY:-}" ]; then
+            python scripts/sign_release.py --sums dist/SHA256SUMS.txt
+          else
+            echo "::warning::没有 LCSAY_SIGNING_KEY：这版更新包未签名，客户端会拒绝自动安装"
+          fi
+
       - name: 发布 Release
         shell: bash
         env:
@@ -47,6 +60,7 @@ jobs:
           fi
           notes="docs/releases/${tag}.md"
           files=(dist/LCSAY-*-win64.zip dist/SHA256SUMS.txt)
+          [ -f dist/SHA256SUMS.txt.sig ] && files+=(dist/SHA256SUMS.txt.sig)
           for extra in dist/LCSAY-*-win64-Setup.exe dist/LCSAY-*-win64-Portable.exe; do
             [ -f "$extra" ] && files+=("$extra")
           done
