@@ -376,6 +376,44 @@ def parse_hotwords(raw: str | None) -> list[str]:
 
 # 预置端点。Index-Translate 是 B 站公开的免费翻译端点（无需密钥，只认自家 UA），
 # 模型 Index-Nailong-9B；另一条是标准 OpenAI 兼容端点，用于本机网关/DeepSeek/Ollama。
+# 首次运行（只走一次）时，两条通道的语言对跟随界面语言：源语言 = 界面语言，
+# 目标语言取一个"对方可能在用的语言"。之后用户怎么改都不再被覆盖。
+# 键是界面语言代码（i18n.LANGUAGES 里那七个），值是 (我这边说什么, 对方说什么)。
+LANG_FOLLOW: dict[str, tuple[str, str]] = {
+    "zh": ("zh", "en"),
+    "en": ("en", "zh"),
+    "ja": ("ja", "en"),
+    "ko": ("ko", "en"),
+    "de": ("de", "en"),
+    "es": ("es", "en"),
+    "ru": ("ru", "en"),
+}
+
+# 本地翻译模型的三个量化档。键落盘（稳定），值给界面与下载器用。
+LOCAL_QUANTS: dict[str, dict] = {
+    "small": {
+        "label": "小",
+        "file": "Index-Translate-2B.Q3_K_M.gguf",
+        "bytes": 1_127_802_368,
+        "size_text": "1.13 GB",
+        "vram_text": "约 1.4 GiB",
+    },
+    "standard": {
+        "label": "标准",
+        "file": "Index-Translate-2B.Q4_K_M.gguf",
+        "bytes": 1_312_164_352,
+        "size_text": "1.31 GB",
+        "vram_text": "约 1.7 GiB",
+    },
+    "high": {
+        "label": "高",
+        "file": "Index-Translate-2B.Q5_K_M.gguf",
+        "bytes": 1_454_787_072,
+        "size_text": "1.45 GB",
+        "vram_text": "约 1.9 GiB",
+    },
+}
+
 ENGINE_INDEX = "index"
 ENGINE_OPENAI = "openai"
 
@@ -470,6 +508,59 @@ class Settings:
     batch_sentences: int = 3             # 一条 chatbox 里最多几句
     merge_below_chars: int = 50          # 上一条短于这个字数就接着往上长
     min_interval_s: float = 3.5          # chatbox 单条最短停留
+
+    # ---- 第二路：系统声音（扬声器回环）----
+    # 采集默认播放设备的输出。只做"整段识别"，不做边说边改的滚动字幕。
+    speaker_enabled: bool = False
+    # 设备用**名字**记：WASAPI 回环的设备索引在拔插耳机、切默认设备后会变，
+    # 名字相对稳定；重连时先按名字找，找不到再退回默认输出的回环。
+    speaker_device_name: str = ""
+    speaker_device_index: int = -1
+    # 源语言 auto = 由识别模型自己判断（对方说日语、英语都可能）。
+    speaker_source_lang: str = "auto"
+    speaker_target_lang: str = "zh"
+    speaker_hotkey: str = "shift+alt+r"
+    # 左上角固定窗口：显示系统声音通道的定稿文本。
+    speaker_pin: bool = True
+    speaker_pin_x: int = 16
+    speaker_pin_y: int = 16
+    # 系统声音通道**不加**音量门限：它的信号本来就有内容，多一道阈值只会漏句。
+
+    # ---- 麦克风音量门限（只作用于麦克风）----
+    # 开着外放的人希望"小的小的大"的都不投递：能量不到阈值的音频段整段丢掉。
+    # 判据是均方根换算成 dBFS（满幅 0 dB，正常说话 -40 ~ -20 dB）。
+    mic_gate_enabled: bool = False
+    mic_gate_dbfs: float = -38.0
+    mic_gate_hyst_db: float = 6.0
+    mic_gate_min_ms: int = 200
+    # 一段音频里"超过阈值的时长"占比低于这个比例就当整段无效（挡咳嗽、键盘声）。
+    mic_gate_ratio: float = 0.3
+
+    # ---- 本地翻译模型（Index-Translate-2B）----
+    # 默认不加载、不下载：用户点了按钮才占显存。
+    mt_local_enabled: bool = False
+    mt_local_quant: str = "standard"
+    mt_local_port: int = 8123
+    mt_local_ctx: int = 2048
+    mt_local_ngl: int = 99
+    # 推理运行时的版本号（下载后写进来；为空表示还没装）。
+    mt_local_runtime: str = ""
+
+    # ---- 图像文字识别（PP-OCRv6 small）----
+    ocr_enabled: bool = False
+    # "l,t,r,b"；按你的要求不记忆，程序退出与启动都清空，每次重新框。
+    ocr_region: str = ""
+    ocr_interval_ms: int = 250
+    ocr_change_ratio: float = 0.012
+    ocr_stable_frames: int = 2
+    ocr_translate: bool = True
+    ocr_source_lang: str = "auto"
+    ocr_target_lang: str = "zh"
+    ocr_route: str = "overlay"
+
+    # ---- 首次运行标记 ----
+    # 语言对只在第一次进向导时跟随界面语言一次，之后永远不再自动改。
+    langs_init: bool = False
 
     # ---- 输出 ----
     osc_enabled: bool = True
@@ -602,6 +693,84 @@ class Settings:
         self.clipboard_paste_delay_ms = _clamp(self.clipboard_paste_delay_ms, 0, 5000)
         if not isinstance(self.hotwords, str):
             self.hotwords = ""
+        if not isinstance(self.speaker_device_name, str):
+            self.speaker_device_name = ""
+        if self.speaker_source_lang not in ("auto", *LANG_NAMES):
+            self.speaker_source_lang = "auto"
+        if self.speaker_target_lang not in LANG_NAMES:
+            self.speaker_target_lang = "zh"
+        if self.ocr_source_lang not in ("auto", *LANG_NAMES):
+            self.ocr_source_lang = "auto"
+        if self.ocr_target_lang not in LANG_NAMES:
+            self.ocr_target_lang = "zh"
+        if self.ocr_route not in ("overlay", "chatbox", "both"):
+            self.ocr_route = "overlay"
+        if self.mt_local_quant not in LOCAL_QUANTS:
+            self.mt_local_quant = "standard"
+        if not isinstance(self.mt_local_runtime, str):
+            self.mt_local_runtime = ""
+        if not isinstance(self.ocr_region, str):
+            self.ocr_region = ""
+        self.mic_gate_dbfs = _clampf(self.mic_gate_dbfs, -60.0, -20.0)
+        self.mic_gate_hyst_db = _clampf(self.mic_gate_hyst_db, 0.0, 20.0)
+        self.mic_gate_min_ms = _clamp(self.mic_gate_min_ms, 0, 2000)
+        self.mic_gate_ratio = _clampf(self.mic_gate_ratio, 0.0, 1.0)
+        self.mt_local_port = _clamp(self.mt_local_port, 1024, 65535)
+        self.mt_local_ctx = _clamp(self.mt_local_ctx, 256, 32768)
+        self.mt_local_ngl = _clamp(self.mt_local_ngl, 0, 999)
+        self.ocr_interval_ms = _clamp(self.ocr_interval_ms, 50, 5000)
+        self.ocr_change_ratio = _clampf(self.ocr_change_ratio, 0.0, 1.0)
+        self.ocr_stable_frames = _clamp(self.ocr_stable_frames, 1, 10)
+        self.speaker_pin_x = _clamp(self.speaker_pin_x, -10000, 10000)
+        self.speaker_pin_y = _clamp(self.speaker_pin_y, -10000, 10000)
+
+    def apply_first_run_languages(self, ui_lang: str) -> bool:
+        """第一次进向导时，把三条通道的语言对按界面语言定下来。
+
+        返回 True 表示这次真的改了（此后 langs_init 置真，永远不再自动改）。
+        为什么只在第一次：用户后来把目标语言改成日语，下次打开向导又被改回英语，
+        那是很难查的"配置自己变了"故障。
+        """
+        if self.langs_init:
+            return False
+        src, dst = LANG_FOLLOW.get(ui_lang or "", LANG_FOLLOW["en"])
+        if src in LANG_NAMES:
+            self.source_lang = src
+        if dst in LANG_NAMES:
+            self.target_lang = dst
+        # 第二路与 OCR 都是"听别人的话"：对方说什么由模型判断，翻成自己的语言。
+        self.speaker_source_lang = "auto"
+        self.ocr_source_lang = "auto"
+        if ui_lang in LANG_NAMES:
+            self.speaker_target_lang = ui_lang
+            self.ocr_target_lang = ui_lang
+        self.langs_init = True
+        return True
+
+    @property
+    def speaker_device(self) -> int | None:
+        return None if self.speaker_device_index < 0 else int(self.speaker_device_index)
+
+    @property
+    def ocr_box(self) -> tuple[int, int, int, int] | None:
+        """"l,t,r,b" → 四元组；空或坏值返回 None（= 未框选）。"""
+        raw = (self.ocr_region or "").strip()
+        if not raw:
+            return None
+        parts = [p.strip() for p in raw.replace("，", ",").split(",")]
+        if len(parts) != 4:
+            return None
+        try:
+            left, top, right, bottom = (int(float(x)) for x in parts)
+        except (TypeError, ValueError):
+            return None
+        if right <= left or bottom <= top:
+            return None
+        return left, top, right, bottom
+
+    @property
+    def mt_local_quant_info(self) -> dict:
+        return LOCAL_QUANTS.get(self.mt_local_quant, LOCAL_QUANTS["standard"])
 
     def apply_engine_preset(self, engine: str) -> None:
         """切到某个预置端点：只覆盖端点相关字段，语言/输出配置不动。"""
