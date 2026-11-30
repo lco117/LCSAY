@@ -1,0 +1,265 @@
+"""左上角固定窗口：系统声音通道的定稿字幕。
+
+与底部悬浮条（`overlay.OverlayBar`）的分工：
+
+- 底部悬浮条服务**麦克风**：边说边出字（滚动重解码）+ 电平条。
+- 这个窗口服务**系统声音**：只显示已经定稿的整句，不做边说边改。
+
+"不做实时字幕"是刻意的：系统声音里混着音乐、音效、多人说话，
+滚动重解码在这种音源上只会不断改写自己的猜测，读起来比晚一秒更难跟。
+所以这里只在"一句已经定稿"时追加一行，最新的一条在最上面。
+
+窗口本身：无边框、半透明、圆角、置顶、可拖动（拖完把坐标存回设置）。
+不做鼠标穿透 —— 这个窗口的主要交互就是拖动它，穿透了就没法拖。
+"""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import tkinter as tk
+from typing import Callable
+
+from .theme import DARK, Palette
+
+log = logging.getLogger("pinbox")
+
+GWL_EXSTYLE = -20
+WS_EX_TOOLWINDOW = 0x00000080
+WS_EX_NOACTIVATE = 0x08000000
+
+DEFAULT_WIDTH = 520
+LINE_HEIGHT = 22
+TITLE_HEIGHT = 20
+PAD = 12
+
+
+def trim_lines(lines: list[str], max_lines: int) -> list[str]:
+    """保留最近 max_lines 条。纯函数，方便测试。"""
+    if max_lines <= 0:
+        return []
+    return list(lines)[-max_lines:]
+
+
+def push_line(lines: list[str], text: str, max_lines: int) -> list[str]:
+    """把一条新字幕压进去，超出的丢掉最旧的。空文本不入列。"""
+    item = (text or "").strip()
+    if not item:
+        return list(lines)
+    return trim_lines(list(lines) + [item], max_lines)
+
+
+def cap_text(text: str, limit: int = 220) -> str:
+    """单条字幕的字符上限：再长就不是一句话了，窗口也装不下。"""
+    item = (text or "").strip()
+    if limit > 0 and len(item) > limit:
+        return item[: limit - 1] + "…"
+    return item
+
+
+class PinBox:
+    """一个可拖动的只读文本窗。`append()` 是线程安全的（内部排到 Tk 主线程）。"""
+
+    def __init__(self, root: tk.Misc, palette: Palette = DARK, title: str = "系统声音",
+                 x: int = 16, y: int = 16, lines: int = 3, width: int = DEFAULT_WIDTH,
+                 opacity: float = 0.92,
+                 on_move: Callable[[int, int], None] | None = None) -> None:
+        self.root = root
+        self.palette = palette
+        self.title = title
+        self.max_lines = max(1, int(lines))
+        self.width = max(220, int(width))
+        self.opacity = max(0.3, min(1.0, float(opacity)))
+        self.on_move = on_move
+        self._lines: list[str] = []
+        self._drag: tuple[int, int] | None = None
+        self._closed = False
+
+        height = PAD * 2 + TITLE_HEIGHT + LINE_HEIGHT * self.max_lines
+        self.height = height
+        self.win = tk.Toplevel(root)
+        self.win.overrideredirect(True)
+        self.win.attributes("-topmost", True)
+        try:
+            self.win.attributes("-alpha", self.opacity)
+        except Exception:
+            pass
+        self.win.configure(bg=palette.surface)
+        self.win.geometry(f"{self.width}x{self.height}+{int(x)}+{int(y)}")
+
+        self.title_label = tk.Label(
+            self.win, text=title, bg=palette.surface, fg=palette.text_dim,
+            anchor="w", font=("Microsoft YaHei UI", 9), padx=PAD, pady=2)
+        self.title_label.place(x=0, y=PAD - 4, width=self.width, height=TITLE_HEIGHT)
+
+        self.text = tk.Text(
+            self.win, bg=palette.surface, fg=palette.text, bd=0,
+            highlightthickness=0, wrap="word", cursor="arrow",
+            font=("Microsoft YaHei UI", 11), padx=PAD, pady=0, height=self.max_lines)
+        self.text.place(x=0, y=PAD + TITLE_HEIGHT - 2, width=self.width,
+                        height=self.height - PAD * 2 - TITLE_HEIGHT + 4)
+        self.text.configure(state="disabled")
+
+        for widget in (self.win, self.title_label, self.text):
+            widget.bind("<Button-1>", self._on_press)
+            widget.bind("<B1-Motion>", self._on_drag)
+            widget.bind("<ButtonRelease-1>", self._on_release)
+            widget.bind("<Button-3>", lambda _e: self._close_menu())
+
+        self._toolwindow()
+        self._apply_round_region()
+        self.win.deiconify()
+
+    # ---------- 外观 ----------
+    def _toplevel_hwnd(self) -> int:
+        try:
+            user32 = ctypes.windll.user32
+            hwnd = self.win.winfo_id()
+            for _ in range(6):
+                parent = user32.GetParent(hwnd)
+                if not parent:
+                    break
+                hwnd = parent
+            return hwnd
+        except Exception:
+            return self.win.winfo_id()
+
+    def _toolwindow(self) -> None:
+        """不占任务栏、点击不抢焦点（否则拖窗口会把游戏切到后台）。"""
+        try:
+            user32 = ctypes.windll.user32
+            hwnd = self._toplevel_hwnd()
+            style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
+            user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
+                                  style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
+        except Exception:
+            pass
+
+    def _apply_round_region(self) -> None:
+        try:
+            user32 = ctypes.windll.user32
+            gdi32 = ctypes.windll.gdi32
+            region = gdi32.CreateRoundRectRgn(0, 0, self.width + 1, self.height + 1, 14, 14)
+            if region:
+                if not user32.SetWindowRgn(self._toplevel_hwnd(), region, True):
+                    gdi32.DeleteObject(region)
+        except Exception:
+            pass
+
+    def configure_style(self, palette: Palette | None = None) -> None:
+        if palette is None:
+            return
+        self.palette = palette
+        try:
+            self.win.configure(bg=palette.surface)
+            self.title_label.configure(bg=palette.surface, fg=palette.text_dim)
+            self.text.configure(bg=palette.surface, fg=palette.text)
+        except Exception:
+            pass
+
+    # ---------- 拖动 ----------
+    def _on_press(self, event) -> None:
+        self._drag = (event.x_root - self.win.winfo_x(), event.y_root - self.win.winfo_y())
+
+    def _on_drag(self, event) -> None:
+        if self._drag is None:
+            return
+        x = event.x_root - self._drag[0]
+        y = event.y_root - self._drag[1]
+        try:
+            self.win.geometry(f"+{x}+{y}")
+        except Exception:
+            pass
+
+    def _on_release(self, _event) -> None:
+        self._drag = None
+        if self.on_move is not None:
+            try:
+                self.on_move(self.win.winfo_x(), self.win.winfo_y())
+            except Exception as exc:
+                log.info("保存固定窗位置失败：%s", exc)
+
+    def _close_menu(self) -> None:
+        """右键：临时隐藏（设置里仍然是开着的，下次启动还会出现）。"""
+        self.hide()
+
+    # ---------- 内容 ----------
+    def append(self, text: str, meta: dict | None = None) -> None:
+        item = cap_text(text)
+        if not item:
+            return
+        self._lines = push_line(self._lines, item, self.max_lines)
+        if self._closed:
+            return
+        try:
+            self.root.after(0, self._redraw)
+        except Exception:
+            pass                                  # 窗口已经销毁
+
+    def set_status(self, text: str) -> None:
+        if self._closed:
+            return
+        try:
+            self.root.after(0, lambda: self.title_label.configure(text=f"{self.title} · {text}"))
+        except Exception:
+            pass
+
+    def _redraw(self) -> None:
+        if self._closed:
+            return
+        try:
+            self.text.configure(state="normal")
+            self.text.delete("1.0", "end")
+            # 最新的在最上面：固定窗口不滚动，读的人眼睛不用动
+            for line in reversed(self._lines):
+                self.text.insert("end", line + "\n")
+            self.text.configure(state="disabled")
+        except Exception:
+            pass
+
+    def clear(self) -> None:
+        self._lines = []
+        if not self._closed:
+            try:
+                self.root.after(0, self._redraw)
+            except Exception:
+                pass
+
+    # ---------- 生命周期 ----------
+    def move_to(self, x: int, y: int) -> None:
+        try:
+            self.win.geometry(f"+{int(x)}+{int(y)}")
+        except Exception:
+            pass
+
+    def show(self) -> None:
+        if self._closed:
+            return
+        try:
+            self.win.deiconify()
+            self.win.attributes("-topmost", True)
+        except Exception:
+            pass
+
+    def hide(self) -> None:
+        if self._closed:
+            return
+        try:
+            self.win.withdraw()
+        except Exception:
+            pass
+
+    @property
+    def visible(self) -> bool:
+        try:
+            return bool(self.win.winfo_viewable())
+        except Exception:
+            return False
+
+    def destroy(self) -> None:
+        self._closed = True
+        for widget in (self.win,):
+            try:
+                widget.destroy()
+            except Exception:
+                pass

@@ -28,6 +28,7 @@ from .audio import TARGET_SR, MicStream, levels, level_ratio, resample
 from .chunking import build_messages, split_for_translation
 from .outputs import CHATBOX_INPUT
 from .incr import IncrementalTranslator
+from .router import ChannelRouter
 from .outputs import ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
 from .stats import Stats
 from .settings import parse_hotwords
@@ -156,6 +157,9 @@ class Engine:
             send=self._send_chatbox,
         )
         self._history = HistoryLog()
+        # 非麦克风通道的出口（屏幕固定窗口等）。界面启动时往这里注册，
+        # 引擎只负责把译文交过来，不知道它长什么样。
+        self.router = ChannelRouter()
         self.stats = Stats.load()          # 只记数字与耗时，不记文本
         self._stats_dirty = 0
         self._osc: ChatboxSender | None = None
@@ -290,7 +294,8 @@ class Engine:
         if channel != "mic":
             # 系统声音 / 屏幕文字不进 VRChat 气泡：气泡是给别人看的，
             # 把别人的话或界面文字再贴进气泡没有意义，144 字上限也挤不下。
-            # 这两条通道的去处是屏幕上的固定窗口（由 Router 接管）。
+            # 这两条通道的去处是屏幕上的固定窗口。
+            self.router.deliver(channel, text, {"channel": channel})
             return None
         if not s.osc_enabled:
             return None
