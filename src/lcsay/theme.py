@@ -224,7 +224,7 @@ class IconButton(tk.Canvas):
     鼠标移开或窗口失焦都收掉。
     """
 
-    GLYPHS = ("refresh", "folder")
+    GLYPHS = ("refresh", "folder", "copy")
 
     def __init__(self, parent, glyph: str, command=None, palette: Palette = DARK,
                  size: int = 30, bg: str | None = None, tooltip: str = "") -> None:
@@ -257,6 +257,8 @@ class IconButton(tk.Canvas):
         stroke = p.accent if (self._hover or self._pressed) else p.text_dim
         if self.glyph == "refresh":
             self._draw_refresh(s, stroke, p)
+        elif self.glyph == "copy":
+            self._draw_copy(s, stroke, p)
         else:
             self._draw_folder(s, stroke, p)
 
@@ -279,6 +281,13 @@ class IconButton(tk.Canvas):
             px + nx * half, py + ny * half,
             px - nx * half, py - ny * half,
             fill=stroke, outline="")
+
+    def _draw_copy(self, s: int, stroke: str, p: Palette) -> None:
+        """两张纸叠着：后面那张只露右上，前面那张用底色盖住它 —— 复制。"""
+        round_rect(self, s * 0.30, s * 0.16, s * 0.84, s * 0.70, 3,
+                   outline=stroke, width=2, fill="")
+        round_rect(self, s * 0.16, s * 0.30, s * 0.70, s * 0.84, 3,
+                   outline=stroke, width=2, fill=self._bg)
 
     def _draw_folder(self, s: int, stroke: str, p: Palette) -> None:
         x0, x1 = s * 0.17, s * 0.83

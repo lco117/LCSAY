@@ -20,7 +20,7 @@ import logging
 import tkinter as tk
 from typing import Callable
 
-from .theme import DARK, Palette
+from .theme import DARK, IconButton, Palette
 
 log = logging.getLogger("pinbox")
 
@@ -119,6 +119,11 @@ class PinBox:
 
         self.text.tag_configure("error", foreground=palette.danger)
         self.text.tag_configure("note", foreground=palette.text_dim)
+
+        # 复制：把窗口里的内容整块拷走（顺序与显示一致，最新的在上）
+        self.copy_btn = IconButton(self.win, "copy", self.copy_all, palette,
+                                   size=18, bg=bg, tooltip="复制窗口内容")
+        self.copy_btn.place(x=self.width - 56, y=PAD - 5)
 
         self.close_label = tk.Label(
             self.win, text="×", bg=bg, fg=palette.text_dim, bd=0,
@@ -247,6 +252,20 @@ class PinBox:
             self.text.configure(state="disabled")
         except Exception:
             pass
+
+    def copy_all(self) -> bool:
+        """把窗口里现有的行整块写进剪贴板。空窗口什么都不做。"""
+        text = chr(10).join(self._lines)
+        if not text.strip():
+            return False
+        try:
+            self.win.clipboard_clear()
+            self.win.clipboard_append(text)
+            self.win.update_idletasks()
+        except Exception as exc:                # noqa: BLE001
+            log.info("复制窗口内容失败：%s", exc)
+            return False
+        return True
 
     def append_error(self, text: str) -> None:
         """红字：识别失败、翻译没出来这类事，直接写在窗口里。"""
