@@ -229,3 +229,154 @@ def test_gear_menu_opens_and_closes():
     finally:
         box.destroy()
         root.destroy()
+
+
+# ---------- 一行 ASR + 一行译文 ----------
+def test_translation_goes_under_its_own_asr_row():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        box.begin_caption()
+        box.update_caption("first")
+        box.finish_caption("first.")
+        box.update_caption("second")            # 下一句的 ASR 已经长出来了
+        box.set_translation("translated first")  # 第一句的译文这时才回来
+        root.update()
+        rows = box.rows
+        assert [r.src for r in rows] == ["first.", "second"]
+        assert rows[0].dst == "translated first"
+        assert rows[1].dst == ""                # 第二句还在等它自己的译文
+        box.finish_caption("second.")
+        box.set_translation("translated second")
+        root.update()
+        text = [line.split("  ", 1)[-1].strip() for line in
+                box.text.get("1.0", "end").strip().splitlines()]
+        # 一条时间戳两行：ASR 在上面，译文缩进在下面；顺序不能乱
+        assert text[:4] == ["first.", "translated first",
+                           "second.", "translated second"]
+        assert len(box.text.get("1.0", "end").strip().splitlines()) == 4
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_caption_row_is_replaced_not_appended():
+    """实时转录不能每 400 ms 长出一行：同一句只占一行。"""
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        for n in range(1, 6):
+            box.update_caption("一" * n)
+            root.update()
+        rows = box.rows
+        assert len(rows) == 1
+        assert rows[0].src == "一" * 5
+        assert rows[0].kind == "live"
+        box.update_caption("", "猜的")
+        root.update()
+        assert box.rows[0].kind == "live-dim"
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_append_splits_embedded_newlines():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        box.append("第一行" + chr(10) + "第二行")
+        root.update()
+        assert box.lines == ["第一行", "第二行"]
+        rows = box.text.get("1.0", "end").strip().splitlines()
+        assert len(rows) == 2
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_drop_caption_removes_the_line():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        box.append("已有的一行")
+        box.update_caption("还没说完")
+        root.update()
+        assert len(box.rows) == 2
+        box.drop_caption()
+        root.update()
+        assert [r.src for r in box.rows] == ["已有的一行"]
+        assert box.text.get("1.0", "end").strip().splitlines()[0].endswith("已有的一行")
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+# ---------- 边框命中：只有边框才给 resize 光标 ----------
+def test_edge_hit_is_border_only():
+    from types import SimpleNamespace
+
+    from lcsay.pinbox import EDGE, PinBox
+
+    stub = SimpleNamespace(width=520, height=260)
+    edge_for = PinBox._edge_for.__get__(stub)
+    assert edge_for(1, 1) == "nw"
+    assert edge_for(EDGE - 1, 130) == "w"
+    assert edge_for(519, 130) == "e"
+    assert edge_for(260, 1) == "n"
+    assert edge_for(260, 259) == "s"
+    # 中间这一大块永远是箭头（以前整窗都是 resize 光标）
+    assert edge_for(260, 130) is None
+    assert edge_for(6, 6) is None
+    assert edge_for(514, 254) is None or edge_for(514, 254) == "se"
+    assert edge_for(-3, 5) is None
+    assert edge_for(900, 900) is None
+
+
+def test_window_configure_keeps_layout_in_sync():
+    """窗口真实尺寸变了就跟着重排（否则右上角按钮会跑到窗口外面）。"""
+    root = _root()
+    from types import SimpleNamespace
+
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        box._on_configure(SimpleNamespace(widget=box.win, width=700, height=400))
+        assert (box.width, box.height) == (700, 400)
+        assert box.style.width == 700
+        # 齿轮按钮应当落在窗口内
+        assert box.gear_btn.winfo_x() <= 700 - 18
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_untranslated_does_not_duplicate_the_source_line():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        box.update_caption("一句没翻出来的话")
+        box.finish_caption("一句没翻出来的话")
+        box.set_translation("一句没翻出来的话", {"untranslated": True})
+        root.update()
+        rows = box.rows
+        assert len(rows) == 1 and rows[0].dst == ""      # 只留上面那行原文
+        # 这一句的配对机会已经用掉：下一句译文不会被接到它身上
+        box.update_caption("下一句")
+        box.finish_caption("下一句")
+        box.set_translation("next translated")
+        root.update()
+        assert [r.dst for r in box.rows] == ["", "next translated"]
+    finally:
+        box.destroy()
+        root.destroy()

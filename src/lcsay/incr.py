@@ -447,8 +447,11 @@ class IncrementalTranslator:
             # 扬声器通道 / 屏幕文字不进 chatbox 的并条与节流：它们的出口是固定窗口，
             # 3.5 秒的最短停留对它们毫无意义，只会让字幕迟到。
             display = [(dst, src) for dst, src, *_ in originals]
-            messages = build_messages(display, limit=limit, show_source=show_source,
-                                      separator=sep)
+            # 扬声器窗口里**不**给译文配原文：窗口本来就一行 ASR、一行译文，
+            # 再拼一句 "(原文)" 等于同一句话显示两遍。OCR 窗口没有 ASR 行，照旧。
+            messages = build_messages(
+                display, limit=limit,
+                show_source=show_source and channel != "speaker", separator=sep)
             sent_items: list = []
             for msg in messages:
                 got = self._send_safe(msg.text, 0.0, channel)

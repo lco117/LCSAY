@@ -2790,7 +2790,7 @@ class LCSAYApp:
             try:
                 pin.set_status(tr("识别中") if on else tr("已暂停"))
                 if not on:
-                    pin.clear_live()        # 停止时不留下半句停在窗口底部
+                    pin.drop_caption()      # 停止时不留下半句「正在确定」的行
             except Exception:               # noqa: BLE001
                 pass
         self._flash_status(
@@ -4403,8 +4403,9 @@ class LCSAYApp:
             if name == "pin_append":
                 if self.speaker_pin is not None:
                     try:
-                        self.speaker_pin.append(payload.get("text", ""),
-                                                dict(payload.get("meta") or {}))
+                        # 译文补在它那一句 ASR 下面（不是简单追加到末尾）
+                        self.speaker_pin.set_translation(
+                            payload.get("text", ""), dict(payload.get("meta") or {}))
                     except Exception as exc:     # noqa: BLE001 - 窗口可能已销毁
                         log.info("固定窗口追加失败：%s", exc)
                 continue
@@ -4414,11 +4415,12 @@ class LCSAYApp:
                 if pin is not None:
                     try:
                         if payload.get("final"):
-                            # 定稿：实时行收掉，接下来这一句会以译文的形式正经追加
-                            pin.clear_live()
+                            # 定稿：那一行从「正在确定」变成正式字幕，留在历史里等译文；
+                            # 译文回来时会补在它下面，所以这里**不**清空
+                            pin.finish_caption(str(payload.get("stable") or ""))
                         else:
-                            pin.set_live(str(payload.get("stable") or ""),
-                                         str(payload.get("tentative") or ""))
+                            pin.update_caption(str(payload.get("stable") or ""),
+                                               str(payload.get("tentative") or ""))
                     except Exception as exc:     # noqa: BLE001 - 窗口可能已销毁
                         log.info("实时字幕更新失败：%s", exc)
                 continue

@@ -2,22 +2,26 @@
 
 与底部悬浮条（`overlay.OverlayBar`）的分工：
 
-- 底部悬浮条服务**麦克风**：边说边出字（滚动重解码）+ 电平条。
-- 这个窗口服务**扬声器通道**：一句一句往下追加，像直播间聊天室。
+- 底部悬浮条服务**麦克风**：边说边出字 + 电平条。
+- 这个窗口服务**扬声器通道**：一句一行往下追加，像直播间聊天室。
+
+和悬浮条一样的出字方式：ASR 一直在跑，当前这一句先以「正在确定」的样子出现在
+最下面一行（时间戳在最前），静音达标那一刻这一行定格为正式字幕，翻译回来之后
+**在它下面**补一行译文 —— 所以一条时间戳通常占两行。翻译慢一点也不挡 ASR，
+下一句的 ASR 行照常往下长。
 
 历史是**无限**的：新句贴着底部出现，往上翻用滚轮或右侧滚动条；用户正在往上
-翻的时候，新内容不会把视口拽回底部（只有停在底部才自动跟随）。
-× 关窗时历史一起丢掉 —— 这个窗口不是聊天记录，它只表示「刚才那几句」。
+翻的时候，新内容不会把视口拽回底部。× 关窗时历史一起丢掉 —— 这个窗口不是
+聊天记录，它只表示「刚才那几句」。
 
-窗口本身：无边框、半透明、圆角、置顶、可拖动（拖完把坐标存回设置）。
-不做鼠标穿透 —— 这个窗口的主要交互就是拖动它，穿透了就没法拖。
+窗口本身：无边框、半透明、圆角、置顶、可拖动（拖完把坐标存回设置）、四边四角
+可拖拽缩放、右上角齿轮改显示配置。
 """
 
 from __future__ import annotations
 
 import ctypes
 import logging
-import math
 import time
 import tkinter as tk
 from collections.abc import Callable
@@ -51,24 +55,19 @@ MIN_HEIGHT = 120
 EDGE = 5                 # 边框缩放的抓取宽度（px）
 SCROLLBAR_W = 8
 
+#: 译文行比原文行缩进多少 —— 与时间戳同宽，两行才能对齐成一组
+INDENT = " " * 10
+
 
 def _height_for_lines(lines: int, line_height: int = DEFAULT_LINE_HEIGHT) -> int:
-    """把「几行字」换算成窗口高度。
-
-    标题栏 + 上下留白 + n 行正文。默认 10 行（约 260 px）：一屏能同时看见
-    提问和回答，又不至于挡住半个游戏画面。
-    """
+    """「几行字」→ 估算的窗口高度（没有字体上下文时的兜底）。"""
     rows = max(1, int(lines))
     return (TOP_MARGIN + TITLE_HEIGHT + 4 + rows * int(line_height)
             + BOTTOM_MARGIN)
 
 
 def default_size() -> tuple[int, int]:
-    """默认窗口尺寸：宽度沿用现在的 520，高度按十行字算。
-
-    设置里存的是「像素尺寸」而不是「几行」：用户拖过窗口之后，字体再变也不会
-    把窗口弹回去 —— 尺寸是他自己定的，字大一点就滚一点。
-    """
+    """默认窗口尺寸的估算值（真实尺寸由 `PinBox.default_geometry()` 按字体算）。"""
     return DEFAULT_WIDTH, _height_for_lines(DEFAULT_LINES)
 
 
@@ -113,13 +112,31 @@ def cap_text(text: str, limit: int = 220) -> str:
     return item
 
 
+def split_lines(text: str) -> list[str]:
+    """一条消息里可能带着换行（并条、外部粘贴）：拆成多行，各占一个时间戳。"""
+    return [part.strip() for part in (text or "").splitlines() if part.strip()]
+
+
+@dataclass
+class Row:
+    """窗口里的一「条」：一行 ASR 原文 +（可选）跟在它下面的那行译文。"""
+
+    uid: int
+    ts: float
+    src: str = ""
+    dst: str = ""
+    kind: str = "normal"        # normal / note / error / live（确定）/ live-dim（还在猜）
+    #: 这条是不是「一句 ASR」—— 只有它会被后来的译文配对。错误提示、OCR 结果这种
+    #: 普通行不该抢别人的译文。
+    pairable: bool = False
+
+
 @dataclass
 class PinStyle:
     """窗口的显示配置（齿轮菜单 + 设置页共用同一份）。
 
     落盘的是这一整个 dataclass：字体、行高、透明度、时间戳、配色、历史条数，
-    以及用户拖出来的窗口尺寸。「字号改了但窗口还是原来那么高」是这类悬浮窗
-    最常见的抱怨，所以尺寸跟样式放在一起保存。
+    以及用户拖出来的窗口尺寸。
     """
 
     font_family: str = FONT_FAMILY
@@ -186,14 +203,13 @@ class PinStyle:
 
 
 class PinBox:
-    """一个可拖动、可缩放的聊天式文本窗。`append()` 线程安全（内部排到 Tk 主线程）。"""
+    """一个可拖动、可缩放的聊天式文本窗。所有写入方法都是线程安全的。"""
 
     def __init__(self, root: tk.Misc, palette: Palette = DARK, title: str = "扬声器通道",
                  x: int = 16, y: int = 16, lines: int = DEFAULT_LINES,
                  width: int = DEFAULT_WIDTH, opacity: float = 0.92,
                  show_time: bool = True,
                  on_move: Callable[[int, int], None] | None = None,
-                 on_resize: Callable[[int, int], None] | None = None,
                  on_close: Callable[[], None] | None = None,
                  style: PinStyle | None = None,
                  on_style_change: Callable[[PinStyle], None] | None = None) -> None:
@@ -201,7 +217,6 @@ class PinBox:
         self.palette = palette
         self.title = title
         self.on_move = on_move
-        self.on_resize = on_resize
         self.on_close = on_close
         self.on_style_change = on_style_change
 
@@ -210,19 +225,16 @@ class PinBox:
                                     opacity=opacity, show_time=show_time,
                                     ).normalized())
         if self.style.height <= 0:
-            self.style.height = _height_for_lines(lines, self.style.line_height)
+            # 高度按**实测行高**算十行：字号、DPI、字体回退都会改变一行有多高，
+            # 写死 22 px 的话在 150% 缩放的机器上只能看见五六行。
+            self.style.height = self._height_for_lines(lines)
         self.width = self.style.width
         self.height = self.style.height
 
-        #: 历史：三条队列永远同长，清空要一起清。
-        self._lines: list[str] = []
-        self._times: list[float] = []
-        self._kinds: list[str] = []          # normal / note / error
-        self._rendered = 0                   # 已经画进 Text 的行数（增量追加用）
-        self._need_full = False
-        #: 实时字幕的「当前这一句」：只占窗口最后一块，不进历史。
-        self._live = ""
-        self._live_tentative = ""
+        #: 窗口里的每一条：ASR 行 +（可选）译文行。uid → Row 便于中途给某一条补译文。
+        self._rows: list[Row] = []
+        self._by_uid: dict[int, Row] = {}
+        self._next_uid = 0
         #: 视口是否贴着底部。用户往上翻时就该停下来，不要被新行拽回去。
         self._follow = True
         self._drag: tuple[int, int] | None = None
@@ -262,10 +274,6 @@ class PinBox:
             widget.bind("<ButtonRelease-1>", self._on_release)
             widget.bind("<Button-3>", lambda _e: self._close_menu())
             widget.bind("<MouseWheel>", self._on_wheel)
-        self.win.bind("<Motion>", self._on_motion)
-        self.title_label.bind("<Motion>", self._on_motion)
-        self.text.bind("<Motion>", self._on_motion)
-        self.win.bind("<Leave>", self._on_leave_window)
 
         self._configure_tags()
 
@@ -290,8 +298,11 @@ class PinBox:
         self._layout()
         self._toolwindow()
         self._apply_round_region()
-        self._redraw()
         self.win.deiconify()
+        # 光标回调挂在**每个**子控件上：Tk 只把 <Motion> 发给指针下面的那个控件，
+        # 漏掉一个（按钮、滚动条）就会留下「鼠标已经在窗口中间、光标还是 resize」。
+        self._bind_pointer()
+        self.win.bind("<Configure>", self._on_configure)
 
     # ---------- 外观 ----------
     @property
@@ -317,17 +328,52 @@ class PinBox:
     def _font(self) -> tuple:
         return (self.style.font_family, self.style.font_size)
 
+    def _measure_font(self):
+        """量字宽/行高用的字体对象：每 400 ms 建一个太浪费，缓存到样式上。"""
+        key = (self.style.font_family, self.style.font_size)
+        cached = getattr(self, "_measure", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        from tkinter import font as tkfont
+
+        font = tkfont.Font(family=self.style.font_family, size=self.style.font_size)
+        self._measure = (key, font)
+        return font
+
+    def _linespace(self) -> int:
+        """一行字实际有多高（像素）。字号、DPI、字体回退都会影响它。"""
+        try:
+            return max(10, int(self._measure_font().metrics("linespace")))
+        except Exception:  # noqa: BLE001
+            return max(10, int(self.style.font_size) + 6)
+
+    def _height_for_lines(self, lines: int) -> int:
+        """「几行字」→ 窗口高度：标题栏 + 上下留白 + n 行实测行高。"""
+        rows = max(1, int(lines))
+        return (TOP_MARGIN + TITLE_HEIGHT + 4 + rows * self._linespace()
+                + BOTTOM_MARGIN)
+
+    def default_geometry(self) -> tuple[int, int]:
+        """默认窗口尺寸：宽度沿用 520，高度按当前字体下的十行算。"""
+        return DEFAULT_WIDTH, self._height_for_lines(DEFAULT_LINES)
+
     def _configure_tags(self) -> None:
         view = self._view_palette
+        linespace = self._linespace()
         self.text.tag_configure("error", foreground=view.danger)
         self.text.tag_configure("note", foreground=view.text_dim)
         self.text.tag_configure("time", foreground=view.text_dim,
                                 font=(self.style.font_family,
                                       max(8, self.style.font_size - 2)))
+        # 还在猜的那一半：整行浅色，等它确定了再换回强调色
         self.text.tag_configure("live", foreground=view.accent)
-        self.text.tag_configure("line", spacing1=2,
-                                spacing3=max(0, self.style.line_height
-                                             - self.style.font_size - 8))
+        self.text.tag_configure("live-dim", foreground=view.text_dim)
+        # 译文行：强调色，跟原文行区分开
+        self.text.tag_configure("dst", foreground=view.accent)
+        # 行距只补差值：字体自己的行高已经含了字身，再按「字号」估就会双重计算，
+        # 大字号下表现为行与行之间裂开一大截。
+        self.text.tag_configure("line", spacing1=0,
+                                spacing3=max(0, int(self.style.line_height) - linespace))
 
     def _layout(self) -> None:
         """按当前宽高摆放所有子控件。
@@ -338,9 +384,7 @@ class PinBox:
         w, h = self.width, self.height
         title_y = TOP_MARGIN
         content_top = TOP_MARGIN + TITLE_HEIGHT + 4
-        content_bottom = h - BOTTOM_MARGIN
-        if content_bottom <= content_top:
-            content_bottom = content_top + 1
+        content_bottom = max(content_top + 16, h - BOTTOM_MARGIN)
         buttons_w = 26 * 3 + 4
         self.title_label.place(x=PAD, y=title_y, height=TITLE_HEIGHT,
                                width=max(40, w - PAD - buttons_w - PAD))
@@ -355,49 +399,6 @@ class PinBox:
             self.scroll.place_forget()
         self.text.place(x=0, y=content_top, width=w - sb_w,
                         height=content_bottom - content_top)
-        self._layout_live(content_top, content_bottom, w - sb_w)
-
-    def _layout_live(self, content_top: int, content_bottom: int, width: int) -> None:
-        """实时字幕那一行：贴在窗口底部，历史区跟着缩。
-
-        一行字没有时把这块整个收掉 —— 空着一条灰线看着像没画完。
-        """
-        live_h = 0 if not self._live_text() else self._live_height(width)
-        if live_h:
-            self.live_label.place(x=PAD, y=content_bottom - live_h,
-                                  width=max(40, width - PAD * 2), height=live_h)
-            self.text.place_configure(height=max(20, content_bottom - content_top
-                                                 - live_h - 2))
-        else:
-            try:
-                self.live_label.place_forget()
-            except Exception:  # noqa: BLE001
-                pass
-            self.text.place_configure(height=max(20, content_bottom - content_top))
-
-    def _live_height(self, width: int) -> int:
-        """实时行需要几行才装得下（按字宽估，不触发一次几何计算）。"""
-        text = self._live_text()
-        usable = max(60, width - PAD * 2)
-        try:
-            measure = self._measure_font()
-            width_px = measure.measure(text)
-        except Exception:  # noqa: BLE001
-            width_px = len(text) * self.style.font_size
-        rows = max(1, min(4, math.ceil(width_px / usable) + text.count(chr(10))))
-        return rows * self.style.line_height + 4
-
-    def _measure_font(self):
-        """量字宽用的字体对象：每 400 ms 建一个太浪费，缓存到样式的字体上。"""
-        key = (self.style.font_family, self.style.font_size)
-        cached = getattr(self, "_measure", None)
-        if cached is not None and cached[0] == key:
-            return cached[1]
-        from tkinter import font as tkfont
-
-        font = tkfont.Font(family=self.style.font_family, size=self.style.font_size)
-        self._measure = (key, font)
-        return font
 
     def _toplevel_hwnd(self) -> int:
         try:
@@ -433,15 +434,6 @@ class PinBox:
         except Exception:  # noqa: BLE001
             pass
 
-    def _ensure_live_label(self) -> None:
-        """实时字幕行（最后一句正在听的话）。只有真的有字时才 place 出来。"""
-        if getattr(self, "live_label", None) is not None:
-            return
-        self.live_label = tk.Label(
-            self.win, text="", bg=self._bg, fg=self._view_palette.accent,
-            anchor="w", justify="left", bd=0, padx=PAD, pady=2,
-            font=(self.style.font_family, self.style.font_size))
-
     def configure_style(self, palette: Palette | None = None) -> None:
         """换主界面主题：只在 theme=auto 时换底色，用户自己选过配色就不动。"""
         if palette is not None:
@@ -467,24 +459,33 @@ class PinBox:
             self.copy_btn.configure(bg=bg)
             self.gear_btn.configure(bg=bg)
             self.close_label.configure(bg=bg, fg=self._view_palette.text_dim)
-            if getattr(self, "live_label", None) is not None:
-                self.live_label.configure(bg=bg, fg=self._view_palette.accent,
-                                          font=self._font())
         except Exception:  # noqa: BLE001
             pass
         self._configure_tags()
         self._apply_alpha()
-        self._need_full = True
-        self._flush()
+        self._redraw()
         self._layout()
 
     # ---------- 几何：拖动 / 缩放 ----------
-    def _edge_at(self, x_root: int, y_root: int) -> str | None:
-        """指针落在哪条边上（'n' / 's' / 'e' / 'w' 的组合），中间返回 None。"""
-        x = x_root - self.win.winfo_x()
-        y = y_root - self.win.winfo_y()
-        if x < -2 or y < -2 or x > self.width + 2 or y > self.height + 2:
+    def _pointer_local(self) -> tuple[int, int]:
+        """指针在窗口内的坐标。
+
+        用 `winfo_pointerx/y` 而不是事件的 `x_root/y_root`：前者和 `winfo_rootx`
+        是同一套坐标（Tk 自己换算过），后者在 DPI 缩放下会和窗口坐标差一截，
+        于是「边框」的判断范围整体偏移 —— 表现为窗口中间也冒出 resize 光标。
+        """
+        try:
+            return (self.win.winfo_pointerx() - self.win.winfo_rootx(),
+                    self.win.winfo_pointery() - self.win.winfo_rooty())
+        except Exception:  # noqa: BLE001
+            return (-1, -1)
+
+    def _edge_for(self, x: int, y: int) -> str | None:
+        """窗口内坐标 → 边（'n'/'s'/'e'/'w' 的组合）；不在边框上返回 None。"""
+        if x < 0 or y < 0 or x > self.width or y > self.height:
             return None
+        if EDGE < x < self.width - EDGE and EDGE < y < self.height - EDGE:
+            return None                     # 中间那一大块永远是箭头
         edge = ""
         if y <= EDGE:
             edge += "n"
@@ -496,7 +497,34 @@ class PinBox:
             edge += "e"
         return edge or None
 
-    #: 边框抓取方向 → 系统光标名（Windows 的 Tk 认这几个 size_*）
+    def _edge_at_pointer(self) -> str | None:
+        return self._edge_for(*self._pointer_local())
+
+    def _bind_pointer(self) -> None:
+        """把 <Motion> / <Leave> 挂到所有子控件上（新控件建好后要再调一次）。"""
+        widgets = [self.win, self.title_label, self.text,
+                   getattr(self, "scroll", None),
+                   getattr(self, "copy_btn", None),
+                   getattr(self, "gear_btn", None),
+                   getattr(self, "close_label", None)]
+        for widget in widgets:
+            if widget is None:
+                continue
+            try:
+                widget.bind("<Motion>", self._on_motion, add="+")
+                widget.bind("<Leave>", self._on_leave_window, add="+")
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _set_cursor(self, edge: str | None) -> None:
+        """边框上给 resize 光标，其余位置显式恢复箭头。"""
+        cursor = self._CURSORS.get(edge or "", "arrow")
+        for widget in (self.win, self.title_label, self.text):
+            try:
+                widget.configure(cursor=cursor)
+            except Exception:  # noqa: BLE001
+                pass
+
     _CURSORS: ClassVar[dict[str, str]] = {
         "n": "size_ns", "s": "size_ns",
         "e": "size_we", "w": "size_we",
@@ -504,29 +532,41 @@ class PinBox:
         "nw": "size_nw_se", "se": "size_nw_se",
     }
 
-    def _on_motion(self, event) -> None:
-        edge = self._edge_at(event.x_root, event.y_root)
+    def _on_motion(self, _event=None) -> None:
+        edge = self._edge_at_pointer()
         if edge == self._hover_edge:
             return
         self._hover_edge = edge
-        cursor = self._CURSORS.get(edge or "", "")
-        try:
-            self.win.configure(cursor=cursor or "")
-            self.title_label.configure(cursor=cursor or "")
-            self.text.configure(cursor=cursor or "arrow")
-        except Exception:  # noqa: BLE001
-            pass
+        self._set_cursor(edge)
 
-    def _on_leave_window(self, _event) -> None:
+    def _on_leave_window(self, _event=None) -> None:
         self._hover_edge = None
+        self._set_cursor(None)
+
+    def _on_configure(self, event) -> None:
+        """窗口真实尺寸变了（拖边框 / 系统缩放 / 外部改 geometry）就重排。
+
+        布局一律以事件里的真实宽高为准：`self.width` 只是「最后一次已知」，
+        一旦和真实窗口不一致，右上角那几个按钮就会跑到窗口外面去。
+        """
+        if getattr(event, "widget", None) is not None and event.widget is not self.win:
+            return
         try:
-            self.win.configure(cursor="")
-            self.title_label.configure(cursor="")
-        except Exception:  # noqa: BLE001
-            pass
+            width, height = int(event.width), int(event.height)
+        except (TypeError, ValueError):
+            return
+        if width <= 1 or height <= 1:
+            return
+        if (width, height) == (self.width, self.height):
+            return
+        self.width, self.height = width, height
+        self.style.width, self.style.height = width, height
+        self._layout()
+        self._apply_round_region()
+        self._keep_bottom()
 
     def _on_press(self, event) -> None:
-        edge = self._edge_at(event.x_root, event.y_root)
+        edge = self._edge_at_pointer()
         if edge:
             self._resize = {"edge": edge, "x": event.x_root, "y": event.y_root,
                             "w": self.width, "h": self.height,
@@ -613,27 +653,12 @@ class PinBox:
                 self.on_style_change(self.style)
             except Exception as exc:  # noqa: BLE001
                 log.info("保存窗口尺寸失败：%s", exc)
-        if self.on_resize is not None:
-            try:
-                self.on_resize(self.width, self.height)
-            except Exception as exc:  # noqa: BLE001
-                log.info("窗口缩放回调失败：%s", exc)
 
     def _close_menu(self) -> None:
         """右键：临时隐藏（设置里仍然是开着的，下次启动还会出现）。"""
         self.hide()
 
     # ---------- 内容 ----------
-    def _trim_history(self) -> None:
-        limit = int(self.style.history_limit or 0)
-        if limit <= 0 or len(self._lines) <= limit:
-            return
-        drop = len(self._lines) - limit
-        self._lines = self._lines[drop:]
-        self._times = self._times[drop:]
-        self._kinds = self._kinds[drop:]
-        self._need_full = True          # 前面被切掉了，只能整块重画
-
     def _post(self, fn) -> None:
         if self._closed:
             return
@@ -642,17 +667,228 @@ class PinBox:
         except Exception:  # noqa: BLE001
             pass                                  # 窗口已经销毁
 
-    def append(self, text: str, meta: dict | None = None, kind: str = "normal") -> None:
-        """追加一行。kind: normal / note / error（error 用红字）。"""
-        item = cap_text(text)
-        if not item:
-            return
-        ts = (meta or {}).get("ts")
-        self._lines.append(item)
-        self._times.append(float(ts) if ts is not None else time.time())
-        self._kinds.append(kind)
+    def _add_row(self, src: str, dst: str = "", kind: str = "normal",
+                 ts: float | None = None, pairable: bool = False) -> Row:
+        self._next_uid += 1
+        row = Row(uid=self._next_uid,
+                  ts=float(ts) if ts is not None else time.time(),
+                  src=src, dst=dst, kind=kind, pairable=pairable)
+        self._rows.append(row)
+        self._by_uid[row.uid] = row
         self._trim_history()
-        self._post(self._flush)
+        self._post(lambda uid=row.uid: self._render_row_by_uid(uid))
+        return row
+
+    def _trim_history(self) -> None:
+        limit = int(self.style.history_limit or 0)
+        if limit <= 0 or len(self._rows) <= limit:
+            return
+        drop = len(self._rows) - limit
+        removed, self._rows = self._rows[:drop], self._rows[drop:]
+        for row in removed:
+            self._by_uid.pop(row.uid, None)
+        self._post(self._redraw)          # 前面被切掉了，只能整块重画
+
+    def _mark(self, uid: int) -> tuple[str, str]:
+        return f"r{uid}s", f"r{uid}e"
+
+    def _render_row_by_uid(self, uid: int) -> None:
+        row = self._by_uid.get(uid)
+        if row is not None:
+            self._render_row(row)
+
+    def _render_row(self, row: Row) -> None:
+        """只重画这一条（ASR 行 + 可能的译文行），其它条目一个字都不动。
+
+        译文是**插在它那一行下面**的：新的一句 ASR 已经出现在下面了，译文回来时
+        还得插到上面去，所以每条都留一对 mark 当锚点，而不是「只往末尾追加」。
+        """
+        if self._closed:
+            return
+        start, end = self._mark(row.uid)
+        try:
+            self.text.configure(state="normal")
+            names = self.text.mark_names()
+            if start in names and end in names:
+                at = self.text.index(start)
+                self.text.delete(start, end)
+                self.text.mark_set("insert", at)
+            else:
+                self.text.mark_set("insert", "end-1c")
+                self.text.mark_set(start, "insert")
+                self.text.mark_gravity(start, "left")
+                self.text.mark_set(end, "insert")
+                # 两个 mark 都用 left gravity：后面再往同一位置追加新行时，
+                # 这一条的「末尾」不会被新内容推着往后跑（否则重画上一条会把
+                # 下一条一起删掉）。
+                self.text.mark_gravity(end, "left")
+            self.text.mark_set(start, "insert")
+            # 写自己这一块期间，起点必须钉住（left）；写完之后改回 right ——
+            # 这样别的条目被重画、正好插在「这个位置」时，本条的起点会跟着往后
+            # 让开，而不是把自己指到别人的文字上去。
+            self.text.mark_gravity(start, "left")
+            self._write_row(row)
+            self.text.mark_set(end, "insert")
+            self.text.mark_gravity(start, "right")
+            self.text.configure(state="disabled")
+        except Exception:  # noqa: BLE001
+            pass
+        self._keep_bottom()
+
+    def _write_row(self, row: Row) -> None:
+        prefix = stamp(row.ts) if self.style.show_time else ""
+        if prefix:
+            self.text.insert("insert", prefix + "  ", "time")
+        tag = {"error": "error", "note": "note",
+               "live": "live", "live-dim": "live-dim"}.get(row.kind, "line")
+        self.text.insert("insert", row.src, tag)
+        self.text.insert("insert", chr(10))
+        if row.dst:
+            if prefix:
+                self.text.insert("insert", INDENT, "time")
+            self.text.insert("insert", row.dst, "dst")
+            self.text.insert("insert", chr(10))
+
+    def _redraw(self) -> None:
+        if self._closed:
+            return
+        try:
+            self.text.configure(state="normal")
+            for uid in list(self._by_uid):
+                start, end = self._mark(uid)
+                for name in (start, end):
+                    try:
+                        self.text.mark_unset(name)
+                    except Exception:  # noqa: BLE001
+                        pass
+            self.text.delete("1.0", "end")
+            self.text.configure(state="disabled")
+        except Exception:  # noqa: BLE001
+            pass
+        for row in list(self._rows):
+            self._render_row(row)
+
+    def append(self, text: str, meta: dict | None = None, kind: str = "normal") -> None:
+        """追加一行普通文本（错误提示、OCR 结果、没有配对对象时的兜底）。
+
+        文本里若带着换行（并条、外部粘贴），拆成多行、共用同一个时间戳。
+        """
+        ts = (meta or {}).get("ts")
+        for part in split_lines(text):
+            item = cap_text(part)
+            if item:
+                self._add_row(item, kind=kind, ts=ts)
+
+    def set_translation(self, text: str, meta: dict | None = None) -> None:
+        """给**最早一条还没有译文的 ASR 行**补上译文（挂在它下面）。
+
+        逐句同传是一条一条往外发的，ASR 那边可能已经又长出一两句了，所以译文
+        要插到自己那一行下面，而不是直接追加到末尾。
+        """
+        parts = split_lines(text)
+        if not parts:
+            return
+        untranslated = bool((meta or {}).get("untranslated"))
+        for part in parts:
+            item = cap_text(part)
+            if not item:
+                continue
+            target = self._next_pairable()
+            if target is None:
+                self.append(item, meta)       # 没有待配对的 ASR 行：当普通行
+                continue
+            target.pairable = False           # 这一句的配对机会用掉了
+            if untranslated:
+                continue                      # 翻译没出来：只留上面那行原文
+            target.dst = item
+            self._post(lambda uid=target.uid: self._render_row_by_uid(uid))
+
+    def _next_pairable(self) -> Row | None:
+        for row in self._rows:
+            if row.pairable and not row.dst and row.src:
+                return row
+        return None
+
+    # ---------- 实时字幕：先占一行，逐步确定 ----------
+    @property
+    def live_uid(self) -> int | None:
+        for row in reversed(self._rows):
+            if row.kind in ("live", "live-dim"):
+                return row.uid
+        return None
+
+    def begin_caption(self, meta: dict | None = None) -> int:
+        """当前这一句第一次出声：先在底部占一行（时间戳已经在走了）。"""
+        ts = (meta or {}).get("ts")
+        row = self._add_row("", kind="live", ts=ts, pairable=True)
+        return row.uid
+
+    def update_caption(self, stable: str, tentative: str = "") -> None:
+        """滚动重解码的中间结果：只改「当前这一句」那一行。
+
+        稳定部分正常显示，还在猜的一半用浅色；整句都还没稳定时只显示浅色的猜测，
+        免得窗口看起来像卡住了。
+        """
+        uid = self.live_uid
+        if uid is None:
+            if not (stable or tentative):
+                return
+            uid = self.begin_caption()
+        row = self._by_uid.get(uid)
+        if row is None:
+            return
+        stable = (stable or "").strip()
+        tentative = (tentative or "").strip()
+        row.src = cap_text(stable or tentative)
+        row.kind = "live" if stable else "live-dim"
+        self._post(lambda: self._render_row_by_uid(uid))
+
+    def finish_caption(self, text: str | None = None) -> int | None:
+        """这一句定稿：那一行从「正在确定」变成正式字幕，留在历史里等译文。
+
+        返回被定稿的 uid（没有译文时它一直占着「最早待配对」那个位置）。
+        """
+        uid = self.live_uid
+        if uid is None:
+            return None
+        row = self._by_uid.get(uid)
+        if row is None:
+            return None
+        final = (text or "").strip()
+        if final:
+            row.src = cap_text(final)
+        row.kind = "normal"
+        if not row.src:
+            self.drop_caption(uid)
+            return None
+        self._post(lambda: self._render_row_by_uid(uid))
+        return uid
+
+    def drop_caption(self, uid: int | None = None) -> None:
+        """扔掉这一条（定稿出来是空的、或者通道停了）。"""
+        target = uid if uid is not None else self.live_uid
+        if target is None:
+            return
+        row = self._by_uid.pop(target, None)
+        if row is not None and row in self._rows:
+            self._rows.remove(row)
+        self._post(lambda: self._drop_row_text(target))
+
+    def _drop_row_text(self, uid: int) -> None:
+        start, end = self._mark(uid)
+        try:
+            self.text.configure(state="normal")
+            names = self.text.mark_names()
+            if start in names and end in names:
+                self.text.delete(start, end)
+            for name in (start, end):
+                try:
+                    self.text.mark_unset(name)
+                except Exception:  # noqa: BLE001
+                    pass
+            self.text.configure(state="disabled")
+        except Exception:  # noqa: BLE001
+            pass
 
     def set_status(self, text: str) -> None:
         if self._closed:
@@ -663,54 +899,7 @@ class PinBox:
         except Exception:  # noqa: BLE001
             pass
 
-    # ---------- 实时字幕（当前这一句） ----------
-    def _live_text(self) -> str:
-        """实时行的内容：**只显示已经确定的部分**。
-
-        `RollingStreamASR` 给的 stable 是相邻两次解码的最长公共前缀 —— 那才是
-        「确定」。还在猜的 tentative 只在整句都还没稳定时顶一下位置（浅色），
-        免得窗口看起来像卡住了；一旦有稳定内容就立刻换回它，不多显示一个字。
-        """
-        stable = (self._live or "").strip()
-        return stable or (self._live_tentative or "").strip()
-
-    def set_live(self, stable: str, tentative: str = "") -> None:
-        """实时行：已经确定的那半句正常显示，还在猜的一半用浅色。
-
-        `RollingStreamASR` 每 step_ms 给一次 `(stable, tentative)`，稳定部分是
-        相邻两次解码的最长公共前缀，所以这里**只追加不重画历史**。
-        """
-        self._live = (stable or "").strip()
-        self._live_tentative = (tentative or "").strip()
-        if not self._live and not self._live_tentative:
-            self.clear_live()
-            return
-        self._post(self._render_live)
-
-    def clear_live(self) -> None:
-        """一句话定稿（或识别停了）：把实时行收掉。"""
-        self._live = ""
-        self._live_tentative = ""
-        if self._closed:
-            return
-        self._post(self._render_live)
-
-    def _render_live(self) -> None:
-        if self._closed:
-            return
-        self._ensure_live_label()
-        view = self._view_palette
-        stable = (self._live or "").strip()
-        try:
-            self.live_label.configure(
-                text=self._live_text(), bg=self._bg,
-                fg=view.accent if stable else view.text_dim,
-                font=(self.style.font_family, self.style.font_size,
-                      "bold" if stable else "normal"))
-        except Exception:  # noqa: BLE001
-            pass
-        self._layout()
-
+    # ---------- 滚动 ----------
     def _on_yview(self, first, last) -> None:
         try:
             self.scroll.set(first, last)
@@ -738,52 +927,55 @@ class PinBox:
             except Exception:  # noqa: BLE001
                 pass
 
-    def _flush(self) -> None:
-        """把还没画的行补进 Text。整块重画只在裁剪/换样式时才发生。"""
-        if self._closed:
-            return
+    # ---------- 复制 / 清理 ----------
+    def copy_all(self) -> bool:
+        """把窗口里现有的内容整块写进剪贴板。空窗口什么都不做。
+
+        时间戳跟着一起拷，译文比原文缩进一格：粘出去以后还是「一问一答」的样子。
+        """
+        rows: list[str] = []
+        for row in self._rows:
+            prefix = stamp(row.ts) if self.style.show_time else ""
+            head = f"{prefix}  {row.src}" if prefix else row.src
+            if row.src:
+                rows.append(head)
+            if row.dst:
+                rows.append(f"{INDENT}{row.dst}" if prefix else f"  {row.dst}")
+        text = chr(10).join(rows)
+        if not text.strip():
+            return False
         try:
-            if self._need_full or self._rendered > len(self._lines):
-                self._redraw()
-                return
-            if self._rendered >= len(self._lines):
-                return
-            self.text.configure(state="normal")
-            self._insert_rows(self._rendered, len(self._lines))
-            self.text.configure(state="disabled")
-            self._rendered = len(self._lines)
-            self._keep_bottom()
-        except Exception:  # noqa: BLE001
-            pass
+            self.win.clipboard_clear()
+            self.win.clipboard_append(text)
+            self.win.update_idletasks()
+        except Exception as exc:                # noqa: BLE001
+            log.info("复制窗口内容失败：%s", exc)
+            return False
+        return True
 
-    def _insert_rows(self, start: int, stop: int) -> None:
-        kinds = self._kinds + ["normal"] * (len(self._lines) - len(self._kinds))
-        times = self._times + [0.0] * (len(self._lines) - len(self._times))
-        for index in range(max(0, start), max(0, stop)):
-            line = self._lines[index]
-            kind = kinds[index] if index < len(kinds) else "normal"
-            ts = times[index] if index < len(times) else 0.0
-            tag = kind if kind in ("error", "note") else "line"
-            prefix = stamp(ts) if self.style.show_time else ""
-            if prefix:
-                self.text.insert("end", prefix + "  ", "time")
-            self.text.insert("end", line, tag)
-            self.text.insert("end", chr(10))
+    def append_error(self, text: str) -> None:
+        """红字：识别失败、翻译没出来这类事，直接写在窗口里。"""
+        self.append(text, kind="error")
 
-    def _redraw(self) -> None:
-        if self._closed:
-            return
-        try:
-            self.text.configure(state="normal")
-            self.text.delete("1.0", "end")
-            self._insert_rows(0, len(self._lines))
-            self.text.configure(state="disabled")
-            self._rendered = len(self._lines)
-            self._need_full = False
-            self._keep_bottom()
-        except Exception:  # noqa: BLE001
-            pass
+    def append_note(self, text: str) -> None:
+        self.append(text, kind="note")
 
+    @property
+    def lines(self) -> list[str]:
+        """原文行（按显示顺序，最旧在最上面）。"""
+        return [row.src for row in self._rows if row.src]
+
+    @property
+    def rows(self) -> list[Row]:
+        return list(self._rows)
+
+    def clear(self) -> None:
+        """清空历史与未定稿的那一行。× 关窗时也走这里。"""
+        self._rows = []
+        self._by_uid = {}
+        self._next_uid = 0
+        if not self._closed:
+            self._post(self._redraw)
     # ---------- 齿轮：显示设置 ----------
     def open_style_menu(self) -> None:
         """右上角齿轮：一份「窗口显示设置」小面板，改完立刻生效并落盘。
@@ -947,53 +1139,6 @@ class PinBox:
                 win.destroy()
             except Exception:  # noqa: BLE001
                 pass
-
-    def copy_all(self) -> bool:
-        """把窗口里现有的行整块写进剪贴板。空窗口什么都不做。
-
-        时间戳跟着一起拷：窗口里看到的和粘出去的是同一份东西，
-        少了时间戳就分不清哪句是几分钟前的。
-        """
-        rows = []
-        for line, ts in zip(self._lines, self._times + [0.0] * len(self._lines),
-                            strict=False):
-            prefix = stamp(ts) if self.style.show_time else ""
-            rows.append(f"{prefix}  {line}" if prefix else line)
-        text = chr(10).join(rows)
-        if not text.strip():
-            return False
-        try:
-            self.win.clipboard_clear()
-            self.win.clipboard_append(text)
-            self.win.update_idletasks()
-        except Exception as exc:                # noqa: BLE001
-            log.info("复制窗口内容失败：%s", exc)
-            return False
-        return True
-
-    def append_error(self, text: str) -> None:
-        """红字：识别失败、翻译没出来这类事，直接写在窗口里。"""
-        self.append(text, kind="error")
-
-    def append_note(self, text: str) -> None:
-        self.append(text, kind="note")
-
-    @property
-    def lines(self) -> list[str]:
-        """窗口里现有的行（按显示顺序，最旧在最上面）。"""
-        return list(self._lines)
-
-    def clear(self) -> None:
-        """清空历史与实时行。× 关窗时也走这里。"""
-        self._lines = []
-        self._times = []
-        self._kinds = []
-        self._rendered = 0
-        self._need_full = False
-        self._live = ""
-        self._live_tentative = ""
-        if not self._closed:
-            self._post(self._redraw)
 
     # ---------- 生命周期 ----------
     def move_to(self, x: int, y: int) -> None:
