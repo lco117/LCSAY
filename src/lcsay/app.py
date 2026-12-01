@@ -81,7 +81,7 @@ LOG_TAIL_LINES = 2000
 #: 三个热键：配置统一在「关于」页，顺序就是这里的顺序
 HOTKEY_ROWS = (
     ("hotkey", "说话热键（麦克风）"),
-    ("speaker_hotkey", "系统声音热键"),
+    ("speaker_hotkey", "扬声器热键"),
     ("ocr_hotkey", "图像识别框选热键"),
 )
 #: 清空或填错时的兜底值
@@ -1742,7 +1742,7 @@ class LCSAYApp:
                      values=[v for v in values if not v.startswith("auto ")]
                      ).pack(side="left")
 
-    # ---------- STT 页：系统声音分区 ----------
+    # ---------- STT 页：扬声器通道分区 ----------
     def _build_stt_model_section(self, parent) -> None:
         """识别模型下载的入口放在 STT 页：这里是用户真正会用到的页面。"""
         body = self._section(
@@ -1779,7 +1779,7 @@ class LCSAYApp:
             "不需要装虚拟声卡。这条通道不做「边说边改」的实时字幕：扬声器里混着音乐与"
             "多人说话，滚动重解码只会不断改写自己的猜测。")
         self.speaker_card = body.master
-        self._check(body, 0, "speaker_enabled", "启用系统声音识别")
+        self._check(body, 0, "speaker_enabled", "启用扬声器识别")
         self._field(body, 1, "采集设备")
         device_row = ttk.Frame(body, style="Card.TFrame")
         device_row.grid(row=1, column=1, sticky="we", pady=3)
@@ -1812,7 +1812,7 @@ class LCSAYApp:
             devices = list_loopback_devices() + list_mix_devices()
         except Exception as exc:  # noqa: BLE001
             devices, default_name = [], ""
-            log.info("探测系统声音设备失败：%s", exc)
+            log.info("探测扬声器设备失败：%s", exc)
         names: list[str] = []
         for device in devices:
             if device.name not in names:
@@ -1840,7 +1840,7 @@ class LCSAYApp:
         self._schedule_save()
         try:
             self.status_label.configure(
-                text=tr("系统声音设备已切换：{name}").format(name=raw or tr("自动")))
+                text=tr("扬声器设备已切换：{name}").format(name=raw or tr("自动")))
         except Exception:  # noqa: BLE001
             pass
 
@@ -2229,7 +2229,7 @@ class LCSAYApp:
             pass
         log.info("图像识别模型：%s", action)
 
-    # ---------- 系统声音固定窗口 ----------
+    # ---------- 扬声器通道固定窗口 ----------
     def _init_speaker_pin(self) -> None:
         """左上角固定窗口 + 把它的 append 注册成 speaker/ocr 通道的出口。
 
@@ -2249,11 +2249,11 @@ class LCSAYApp:
             from .pinbox import PinBox
 
             self.speaker_pin = PinBox(
-                self.root, self.palette, title=tr("系统声音"),
+                self.root, self.palette, title=tr("扬声器通道"),
                 x=int(self.settings.speaker_pin_x), y=int(self.settings.speaker_pin_y),
                 on_move=self._on_pin_moved, on_close=self._on_speaker_pin_closed)
         except Exception as exc:  # noqa: BLE001
-            log.info("创建系统声音固定窗口失败：%s", exc)
+            log.info("创建扬声器通道固定窗口失败：%s", exc)
             self.speaker_pin = None
             return
         try:
@@ -2321,7 +2321,7 @@ class LCSAYApp:
         self._flash_status(tr("图像识别窗口已关闭；再按快捷键可以重新框一次"))
 
     def _on_speaker_pin_closed(self) -> None:
-        """点了系统声音小窗的 ×：窗口收掉，并且把扬声器识别整条通道关掉。"""
+        """点了扬声器通道小窗的 ×：窗口收掉，并且把扬声器识别整条通道关掉。"""
         pin, self.speaker_pin = getattr(self, "speaker_pin", None), None
         if pin is not None:
             try:
@@ -2331,7 +2331,7 @@ class LCSAYApp:
         try:
             self.engine.router.unregister("speaker", self._on_pin_text)
         except Exception as exc:                # noqa: BLE001
-            log.info("注销系统声音出口失败：%s", exc)
+            log.info("注销扬声器通道出口失败：%s", exc)
         self.settings.speaker_pin = False
         self.settings.speaker_enabled = False
         for key in ("speaker_pin", "speaker_enabled"):
@@ -2345,7 +2345,7 @@ class LCSAYApp:
         self._schedule_save()
         try:
             self.status_label.configure(
-                text=tr("系统声音窗口已关闭，扬声器识别已停止"))
+                text=tr("扬声器窗口已关闭，扬声器识别已停止"))
         except Exception:                       # noqa: BLE001
             pass
 
@@ -2372,14 +2372,14 @@ class LCSAYApp:
         self._schedule_save()
 
     def _toggle_speaker(self) -> None:
-        """系统声音热键的落地动作（在后台线程里跑，别卡 UI）。"""
+        """扬声器热键的落地动作（在后台线程里跑，别卡 UI）。"""
         try:
             result = self.engine.toggle_speaker()
         except Exception as exc:            # noqa: BLE001 - 失败要回显，不能吞
-            self.events.put(("error", {"message": f"系统声音切换失败：{exc}"}))
+            self.events.put(("error", {"message": f"扬声器切换失败：{exc}"}))
             return
         if not result.get("ok", True):
-            self.events.put(("error", {"message": result.get("error") or "系统声音启动失败"}))
+            self.events.put(("error", {"message": result.get("error") or "扬声器启动失败"}))
         else:
             self.events.put(("state", {}))
 
@@ -3532,7 +3532,7 @@ class LCSAYApp:
         self._schedule_save()
 
     def _set_speaker_channel(self, on: bool) -> None:
-        """系统声音采集的开关：开始或停止都在后台线程里做，界面不卡。"""
+        """扬声器通道采集的开关：开始或停止都在后台线程里做，界面不卡。"""
         def work() -> None:
             try:
                 active = bool(self.engine.speaker_active())
@@ -3543,10 +3543,10 @@ class LCSAYApp:
             try:
                 result = self.engine.begin_speaker() if on else self.engine.end_speaker()
             except Exception as exc:            # noqa: BLE001 - 失败要回显，不能吞
-                self.events.put(("error", {"message": f"系统声音切换失败：{exc}"}))
+                self.events.put(("error", {"message": f"扬声器切换失败：{exc}"}))
                 return
             if not result.get("ok", True):
-                self.events.put(("error", {"message": result.get("error") or "系统声音启动失败"}))
+                self.events.put(("error", {"message": result.get("error") or "扬声器启动失败"}))
             else:
                 self.events.put(("state", {}))
 
@@ -4503,7 +4503,7 @@ class LCSAYApp:
 
     # ---------- 热键：注册 ----------
     def _register_all_hotkeys(self) -> None:
-        """三个热键一起管：主热键、系统声音、图像识别框选。
+        """三个热键一起管：主热键、扬声器通道、图像识别框选。
 
         以前只有主热键注册成功才会顺带注册另外两个 —— 主热键留空或被人占用时，
         框选快捷键就静默失效。现在三个各自独立，谁失败只影响谁。
@@ -4551,7 +4551,7 @@ class LCSAYApp:
         return True
 
     def _register_speaker_hotkey(self) -> bool:
-        """第二路（系统声音）的热键。失败只记日志，不挡住主热键。"""
+        """第二路（扬声器通道）的热键。失败只记日志，不挡住主热键。"""
         spec = (self.settings.speaker_hotkey or "").strip() or HOTKEY_DEFAULTS["speaker_hotkey"]
         self.settings.speaker_hotkey = spec
         if not spec or spec == (self.settings.hotkey or "").strip():
@@ -4565,16 +4565,16 @@ class LCSAYApp:
             self._set_hotkey_status("speaker_hotkey", tr("已生效"), True)
             return True
         except HotkeyError as exc:
-            log.warning("系统声音热键注册失败：%s", exc)
+            log.warning("扬声器热键注册失败：%s", exc)
             owner = getattr(exc, "owner", "") or tr("其它程序")
             self._set_hotkey_status("speaker_hotkey",
                                     tr("被 {owner} 占用").format(owner=owner), False)
             self._set_hotkey_hint(
-                tr("系统声音热键 {hk} 注册失败：{why}").format(hk=spec, why=str(exc)[:60]),
+                tr("扬声器热键 {hk} 注册失败：{why}").format(hk=spec, why=str(exc)[:60]),
                 ok=False)
             return False
         except Exception as exc:                # noqa: BLE001
-            log.warning("系统声音热键异常：%s", exc)
+            log.warning("扬声器热键异常：%s", exc)
             self._set_hotkey_status("speaker_hotkey", tr("注册失败"), False)
             return False
 

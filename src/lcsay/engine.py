@@ -175,7 +175,7 @@ class Engine:
         self._asr_thread: threading.Thread | None = None
         # 两条通道共用的识别队列：一个会话、一个工作线程、按通道优先级出队。
         self._asr_queue: AsrQueue | None = None
-        # 第二路（系统声音）：采集流、切分器、独立的热键状态。
+        # 第二路（扬声器通道）：采集流、切分器、独立的热键状态。
         self._speaker_stream = None
         self._speaker_seg = None
         self._speaker_phase = "idle"
@@ -322,7 +322,7 @@ class Engine:
         """
         s = self.settings()
         if channel != "mic":
-            # 系统声音 / 屏幕文字不进 VRChat 气泡：气泡是给别人看的，
+            # 扬声器通道 / 屏幕文字不进 VRChat 气泡：气泡是给别人看的，
             # 把别人的话或界面文字再贴进气泡没有意义，144 字上限也挤不下。
             # 这两条通道的去处是屏幕上的固定窗口。
             self.router.deliver(channel, text, {"channel": channel})
@@ -519,7 +519,7 @@ class Engine:
     def _gate_segment(self, pcm: np.ndarray) -> bool:
         """麦克风音量门限。返回 False 表示整段被丢弃。
 
-        只作用于麦克风通道：系统声音那条路的信号本来就有内容，
+        只作用于麦克风通道：扬声器通道那条路的信号本来就有内容，
         多一道阈值只会漏句。
         """
         gate = build_gate(self.settings())
@@ -533,12 +533,12 @@ class Engine:
         self._asr_q.put(pcm)
         return True
 
-    # ---------- 第二路：系统声音 ----------
+    # ---------- 第二路：扬声器通道 ----------
     def speaker_active(self) -> bool:
         return self._speaker_stream is not None
 
     def begin_speaker(self) -> dict:
-        """开始采集系统声音。与麦克风完全独立：可以同时开，也可以只开这一路。"""
+        """开始采集扬声器通道。与麦克风完全独立：可以同时开，也可以只开这一路。"""
         s = self.settings()
         if self._speaker_stream is not None:
             return {"ok": True, "already": True}
@@ -559,7 +559,7 @@ class Engine:
         except Exception as exc:  # noqa: BLE001
             self._speaker_seg = None
             self._speaker_phase = "error"
-            message = f"打开系统声音失败：{exc}"
+            message = f"打开扬声器通道失败：{exc}"
             self.last_error = message
             self.emit("error", {"message": message, "channel": "speaker"})
             return {"ok": False, "error": str(exc)}
@@ -568,7 +568,7 @@ class Engine:
         self._speaker_phase = "recording"
         self._start_device_watch()
         self.emit("state", self.state())
-        log.info("系统声音采集开始：%s（%s）", stream.device.name, stream.backend)
+        log.info("扬声器通道采集开始：%s（%s）", stream.device.name, stream.backend)
         return {"ok": True, "device": self._speaker_device, "backend": stream.backend}
 
     def end_speaker(self) -> dict:
@@ -577,7 +577,7 @@ class Engine:
             try:
                 stream.stop()
             except Exception as exc:  # noqa: BLE001
-                log.info("关闭系统声音采集失败：%s", exc)
+                log.info("关闭扬声器通道采集失败：%s", exc)
         seg, self._speaker_seg = self._speaker_seg, None
         if seg is not None:
             try:
@@ -585,7 +585,7 @@ class Engine:
                     if segment.duration >= 0.25:
                         self._ensure_asr_queue().submit("speaker", segment.audio)
             except Exception as exc:  # noqa: BLE001
-                log.info("收尾系统声音尾段失败：%s", exc)
+                log.info("收尾扬声器通道尾段失败：%s", exc)
         self._stop_device_watch()
         self._speaker_phase = "idle"
         self.emit("state", self.state())
@@ -597,14 +597,14 @@ class Engine:
         return self.begin_speaker()
 
     def _on_speaker_audio(self, chunk: np.ndarray) -> None:
-        """系统声音回调：只切句与投递，不做字幕、不过门限。"""
+        """扬声器通道回调：只切句与投递，不做字幕、不过门限。"""
         segmenter = self._speaker_seg
         if segmenter is None or chunk is None or not len(chunk):
             return
         try:
             segments = segmenter.feed(chunk)
         except Exception as exc:  # noqa: BLE001
-            log.info("系统声音切句失败：%s", exc)
+            log.info("扬声器通道切句失败：%s", exc)
             return
         for segment in segments:
             if segment.duration < 0.25:
@@ -612,7 +612,7 @@ class Engine:
             try:
                 self._ensure_asr_queue().submit("speaker", segment.audio)
             except Exception as exc:  # noqa: BLE001
-                log.info("投递系统声音段失败：%s", exc)
+                log.info("投递扬声器通道段失败：%s", exc)
 
     def _start_device_watch(self) -> None:
         if self._speaker_watch is not None:
@@ -818,7 +818,7 @@ class Engine:
         return {"ok": True}
 
     def _on_translate_failed(self, src: str, meta: dict, channel: str) -> None:
-        """翻译没出结果：窗口类通道（系统声音 / 屏幕文字）直接退回原文。
+        """翻译没出结果：窗口类通道（扬声器通道 / 屏幕文字）直接退回原文。
 
         端点挂了、本地服务没起来、超时……这些都发生在翻译层，出口一侧只会看到
         「这条没了」。窗口本来就只给自己看，先看到原文，比看到一片空白有用。
@@ -969,7 +969,7 @@ class Engine:
         if not sentence:
             return
         # 所有「ASR 出字」的路径都汇到这里（字幕定稿、VAD 段识别、整段兜底），
-        # 所以点亮 typing 只需要一处。系统声音不进气泡，也就不该点亮它。
+        # 所以点亮 typing 只需要一处。扬声器通道不进气泡，也就不该点亮它。
         if channel == "mic":
             self._typing(True)
         else:

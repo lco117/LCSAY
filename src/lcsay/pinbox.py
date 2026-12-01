@@ -1,11 +1,11 @@
-"""左上角固定窗口：系统声音通道的定稿字幕。
+"""左上角固定窗口：扬声器通道的定稿字幕。
 
 与底部悬浮条（`overlay.OverlayBar`）的分工：
 
 - 底部悬浮条服务**麦克风**：边说边出字（滚动重解码）+ 电平条。
-- 这个窗口服务**系统声音**：只显示已经定稿的整句，不做边说边改。
+- 这个窗口服务**扬声器通道**：只显示已经定稿的整句，不做边说边改。
 
-"不做实时字幕"是刻意的：系统声音里混着音乐、音效、多人说话，
+"不做实时字幕"是刻意的：扬声器通道里混着音乐、音效、多人说话，
 滚动重解码在这种音源上只会不断改写自己的猜测，读起来比晚一秒更难跟。
 所以这里只在"一句已经定稿"时追加一行，最新的一条在最上面。
 
@@ -64,7 +64,7 @@ def cap_text(text: str, limit: int = 220) -> str:
 class PinBox:
     """一个可拖动的只读文本窗。`append()` 是线程安全的（内部排到 Tk 主线程）。"""
 
-    def __init__(self, root: tk.Misc, palette: Palette = DARK, title: str = "系统声音",
+    def __init__(self, root: tk.Misc, palette: Palette = DARK, title: str = "扬声器通道",
                  x: int = 16, y: int = 16, lines: int = 3, width: int = DEFAULT_WIDTH,
                  opacity: float = 0.92,
                  on_move: Callable[[int, int], None] | None = None,
@@ -316,7 +316,7 @@ class PinBox:
             return False
 
     def close(self) -> None:
-        """点标题栏右端的 ×：窗口收掉，并通知界面（系统声音要停采集、OCR 要停识别）。"""
+        """点标题栏右端的 ×：窗口收掉，并通知界面（扬声器通道要停采集、OCR 要停识别）。"""
         self.destroy()
         if self.on_close is not None:
             try:

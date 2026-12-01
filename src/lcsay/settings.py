@@ -512,7 +512,7 @@ class Settings:
     custom_langs: str = ""
     timeout_s: float = 12.0
     context_sentences: int = 1           # 前文句数（散文路只用到最后一句）
-    # 译文缓存：OCR 与系统声音会反复看到同一句（菜单、"确定"、加载提示），
+    # 译文缓存：OCR 与扬声器通道会反复看到同一句（菜单、"确定"、加载提示），
     # 命中就把 300~400 毫秒压到微秒级。只在进程内有效，退出即清。
     cache_enabled: bool = True
     cache_size: int = 512
@@ -521,7 +521,7 @@ class Settings:
     merge_below_chars: int = 50          # 上一条短于这个字数就接着往上长
     min_interval_s: float = 3.5          # chatbox 单条最短停留
 
-    # ---- 第二路：系统声音（扬声器回环）----
+    # ---- 第二路：扬声器通道（扬声器回环）----
     # 采集默认播放设备的输出。只做"整段识别"，不做边说边改的滚动字幕。
     speaker_enabled: bool = False
     # 设备用**名字**记：WASAPI 回环的设备索引在拔插耳机、切默认设备后会变，
@@ -534,11 +534,11 @@ class Settings:
     speaker_hotkey: str = "shift+alt+r"
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     speaker_vad_silence_ms: int = 450
-    # 左上角固定窗口：显示系统声音通道的定稿文本。
+    # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16
     speaker_pin_y: int = 16
-    # 系统声音通道**不加**音量门限：它的信号本来就有内容，多一道阈值只会漏句。
+    # 扬声器通道**不加**音量门限：它的信号本来就有内容，多一道阈值只会漏句。
 
     # ---- 麦克风音量门限（只作用于麦克风）----
     # 开着外放的人希望"小的小的大"的都不投递：能量不到阈值的音频段整段丢掉。

@@ -47,7 +47,7 @@ class _Item:
     src: str
     ctx: list[str] = field(default_factory=list)
     meta: dict = field(default_factory=dict)     # 例如 {"stt_ms": 420}
-    # 这条句子来自哪一路：mic（我说的话）/ speaker（系统声音）/ ocr（屏幕文字）。
+    # 这条句子来自哪一路：mic（我说的话）/ speaker（扬声器通道）/ ocr（屏幕文字）。
     # 通道只影响三件事：用哪个目标语言、去哪个出口、要不要并条节流。
     channel: str = "mic"
 
@@ -150,7 +150,7 @@ class IncrementalTranslator:
         """一句定稿就投进来。前文只是"候选"，真正用哪几句在派发时现挑。
 
         meta 会原样带到 `on_published`（界面上用它显示 STT 耗时）。
-        前文按通道分开：麦克风说的话不该当系统声音的上下文，反之亦然。
+        前文按通道分开：麦克风说的话不该当扬声器通道的上下文，反之亦然。
         """
         sentence = (sentence or "").strip()
         if not sentence or not self.active:
@@ -251,7 +251,7 @@ class IncrementalTranslator:
     def _variant_for(self, channel: str):
         """按通道给翻译器一份改过目标语言的设置副本（None = 用原设置）。
 
-        麦克风那条路的目标语言是"对方的语言"，系统声音那条路是"我的语言"，
+        麦克风那条路的目标语言是"对方的语言"，扬声器通道那条路是"我的语言"，
         两条方向相反，必须使用各自的设置，不能共用。
         """
         cfg = self._settings()
@@ -418,9 +418,9 @@ class IncrementalTranslator:
     def _emit_pairs(self, pairs: list[tuple]) -> int:
         """把若干句一起发出去。
 
-        同一批可能混着两条通道（麦克风的话和系统声音的话挨着定稿），
+        同一批可能混着两条通道（麦克风的话和扬声器通道的话挨着定稿），
         所以先按通道拆开，各走各的：麦克风进 chatbox（并条 + 节流），
-        系统声音只送固定窗口（不并条、不节流）。
+        扬声器通道只送固定窗口（不并条、不节流）。
         """
         if not pairs:
             return 0
@@ -444,7 +444,7 @@ class IncrementalTranslator:
         sep = resolve_separator(getattr(cfg, "separator", "nl"))
 
         if channel != "mic":
-            # 系统声音 / 屏幕文字不进 chatbox 的并条与节流：它们的出口是固定窗口，
+            # 扬声器通道 / 屏幕文字不进 chatbox 的并条与节流：它们的出口是固定窗口，
             # 3.5 秒的最短停留对它们毫无意义，只会让字幕迟到。
             display = [(dst, src) for dst, src, *_ in originals]
             messages = build_messages(display, limit=limit, show_source=show_source,

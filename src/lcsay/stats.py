@@ -54,8 +54,8 @@ class Stats:
     last_used: str = ""
     by_target: dict[str, int] = field(default_factory=dict)
     by_source: dict[str, int] = field(default_factory=dict)
-    # 分通道累计："mic"（我说的话）/ "speaker"（系统声音）/ "ocr"（屏幕文字）。
-    # 两条通道的延迟不该混在一起平均：麦克风一条慢和系统声音一条慢是两回事。
+    # 分通道累计："mic"（我说的话）/ "speaker"（扬声器通道）/ "ocr"（屏幕文字）。
+    # 两条通道的延迟不该混在一起平均：麦克风一条慢和扬声器通道一条慢是两回事。
     by_channel: dict[str, int] = field(default_factory=dict)
     channel_stt_seconds: dict[str, float] = field(default_factory=dict)
     channel_stt_count: dict[str, int] = field(default_factory=dict)

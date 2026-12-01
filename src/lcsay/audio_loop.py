@@ -45,7 +45,7 @@ MIX_HINTS = (
 
 @dataclass(frozen=True)
 class LoopDevice:
-    """一条可用于采集系统声音的输入设备。"""
+    """一条可用于采集扬声器通道的输入设备。"""
 
     index: int
     name: str
@@ -66,7 +66,7 @@ def pick_device(devices: list[LoopDevice], default_output: str,
 
     顺序：用户上次选的名字 → 与默认输出同名的回环 → 名字像混音设备的 →
     `None`（调用方决定是否报错）。不做"随便挑第一个"，因为挑错设备会静默录到
-    麦克风，用户会以为"系统声音通道在识别我说话"。
+    麦克风，用户会以为"扬声器通道在识别我说话"。
     """
     if not devices:
         return None
@@ -237,7 +237,7 @@ def find_device(preferred: str = "") -> tuple[LoopDevice | None, str]:
 # ---------- 采集流 ----------
 
 class LoopbackStream:
-    """系统声音 → 16 kHz 单声道 float32，契约同 `audio.MicStream`。
+    """扬声器通道 → 16 kHz 单声道 float32，契约同 `audio.MicStream`。
 
     `device` 是 LoopDevice，或 -1 / None 表示自动挑。
     """
@@ -265,7 +265,7 @@ class LoopbackStream:
             if dev is None:
                 dev, self.backend = find_device(preferred_name)
         if dev is None:
-            raise RuntimeError("找不到可用的系统声音设备（未安装 PyAudioWPatch，也没有立体声混音）")
+            raise RuntimeError("找不到可用的扬声器设备（未安装 PyAudioWPatch，也没有立体声混音）")
 
         self.device = dev
         self.native_sr = int(dev.samplerate or 48000)

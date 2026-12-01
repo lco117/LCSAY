@@ -2362,7 +2362,7 @@ _FALLBACK_EN: dict[str, str] = {
     '加载需要已下载的模型与运行时；这一版先把界面与配置接好。': 'Loading needs the model and runtime downloaded; this build wires up the UI and settings first.',
     '当前没有已加载的本地模型。': 'No local model is loaded.',
     '图像识别需要下载检测与识别两个模型文件（约 29.6 MB）。': 'Image recognition needs both the detection and the recognition model (~29.6 MB).',
-    '系统声音': 'System audio',
+    '扬声器通道': 'System audio',
     '自动': 'Auto',
     'STT语音识别': 'STT speech',
     'OCR图像识别': 'OCR text',
@@ -2428,7 +2428,7 @@ for _code, _table in CATALOG.items():
 
 # ---- 第二路热键与识别模型分区 ----
 _FALLBACK_EN.update({
-    '系统声音热键 {hk} 注册失败：{why}': 'System-audio hotkey {hk} could not be registered: {why}',
+    '扬声器热键 {hk} 注册失败：{why}': 'System-audio hotkey {hk} could not be registered: {why}',
 })
 for _code, _table in CATALOG.items():
     if _code == "zh":
@@ -2441,7 +2441,7 @@ _FALLBACK_EN.update({
     '位置：{path}': 'Location: {path}',
     '下载到 {path}': 'Downloads to {path}',
     '默认输出：{name}': 'Default output: {name}',
-    '系统声音设备已切换：{name}': 'System-audio device switched to {name}',
+    '扬声器设备已切换：{name}': 'System-audio device switched to {name}',
     '图像识别模型': 'Image text models',
     '下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，': 'Sources verified on ModelScope (Apache-2.0): detection 9.4 MB + recognition 20.2 MB, about 29.6 MB in total; the character table (18,708 chars) is extracted after download.',
     '下载与加载在「语音识别」页。': 'Download and load on the Speech page.',
@@ -2487,7 +2487,7 @@ _FALLBACK_EN.update({
     '识别区域已设为 {box}，已开始识别': 'Region set to {box}; recognition started',
     '识别区域已设为 {box}；还没下载图像识别模型，到本页下面点「下载模型」。': 'Region set to {box}; the OCR models are not downloaded yet - click "Download model" lower on this page.',
     '图像识别窗口已关闭；按快捷键可以再框一次': 'Image-text window closed; press the hotkey to select an area again',
-    '系统声音窗口已关闭，扬声器识别已停止': 'System-audio window closed; speaker recognition stopped',
+    '扬声器窗口已关闭，扬声器识别已停止': 'System-audio window closed; speaker recognition stopped',
     '0% · 已下载 0.0 / 29.6 MB': '0% · 0.0 / 29.6 MB downloaded',
 })
 for _code, _table in CATALOG.items():
@@ -2508,7 +2508,7 @@ _FALLBACK_EN.update({
     '恢复默认': 'Restore defaults',
     '默认 {spec}': 'default {spec}',
     '说话热键（麦克风）': 'Speak hotkey (microphone)',
-    '系统声音热键': 'System-audio hotkey',
+    '扬声器热键': 'System-audio hotkey',
     '图像识别框选热键': 'Image-text area hotkey',
     '使用本地翻译模型（关闭走云端端点）': 'Use the local translation model (off = cloud endpoint)',
     '本地模型': 'Local model',
@@ -2619,3 +2619,84 @@ for _code, _table in CATALOG.items():
         continue
     for _msgid, _en in list(_FALLBACK_EN.items()):
         _table.setdefault(_msgid, _en)
+
+
+# ---- 术语统一：扬声器通道 ----
+# 以前这条通道叫「系统声音」，界面上到处都是「系统声音热键 / 系统声音窗口」。
+# 上面的 _FALLBACK_EN 是 `setdefault`（先到先得），同一个词条改词只能在这里
+# 直接赋值覆盖，否则改不动更早那一轮已经落下的英文。
+_SPEAKER_TERMS: dict[str, dict[str, str]] = {
+    "en": {
+        "扬声器通道": "Speaker channel",
+        "扬声器热键": "Speaker hotkey",
+        "扬声器热键 {hk} 注册失败：{why}":
+            "Speaker hotkey {hk} could not be registered: {why}",
+        "扬声器窗口已关闭，扬声器识别已停止":
+            "Speaker window closed; speaker recognition stopped",
+        "扬声器设备已切换：{name}": "Speaker device switched to {name}",
+        "启用扬声器识别": "Enable speaker recognition",
+        "扬声器启动失败": "Could not start the speaker channel",
+        "扬声器切换失败：{exc}": "Could not toggle the speaker channel: {exc}",
+    },
+    "ja": {
+        "扬声器通道": "スピーカーチャンネル",
+        "扬声器热键": "スピーカーのホットキー",
+        "扬声器热键 {hk} 注册失败：{why}":
+            "スピーカーのホットキー {hk} を登録できません：{why}",
+        "扬声器窗口已关闭，扬声器识别已停止":
+            "スピーカーウィンドウを閉じました。スピーカー認識は停止しました",
+        "扬声器设备已切换：{name}": "スピーカーデバイスを {name} に切り替えました",
+        "启用扬声器识别": "スピーカー認識を有効にする",
+        "扬声器启动失败": "スピーカーチャンネルを開始できませんでした",
+        "扬声器切换失败：{exc}": "スピーカーチャンネルの切り替えに失敗しました：{exc}",
+    },
+    "de": {
+        "扬声器通道": "Lautsprecher-Kanal",
+        "扬声器热键": "Lautsprecher-Hotkey",
+        "扬声器热键 {hk} 注册失败：{why}":
+            "Lautsprecher-Hotkey {hk} konnte nicht registriert werden: {why}",
+        "扬声器窗口已关闭，扬声器识别已停止":
+            "Lautsprecher-Fenster geschlossen; Lautsprecher-Erkennung gestoppt",
+        "扬声器设备已切换：{name}": "Lautsprecher-Gerät gewechselt zu {name}",
+        "启用扬声器识别": "Lautsprecher-Erkennung aktivieren",
+        "扬声器启动失败": "Lautsprecher-Kanal konnte nicht starten",
+        "扬声器切换失败：{exc}": "Lautsprecher-Kanal konnte nicht umgeschaltet werden: {exc}",
+    },
+    "ko": {
+        "扬声器通道": "스피커 채널",
+        "扬声器热键": "스피커 단축키",
+        "扬声器热键 {hk} 注册失败：{why}": "스피커 단축키 {hk} 등록 실패: {why}",
+        "扬声器窗口已关闭，扬声器识别已停止":
+            "스피커 창을 닫았습니다. 스피커 인식이 중지되었습니다",
+        "扬声器设备已切换：{name}": "스피커 장치를 {name}(으)로 전환했습니다",
+        "启用扬声器识别": "스피커 인식 사용",
+        "扬声器启动失败": "스피커 채널을 시작하지 못했습니다",
+        "扬声器切换失败：{exc}": "스피커 채널 전환 실패: {exc}",
+    },
+    "es": {
+        "扬声器通道": "Canal de altavoz",
+        "扬声器热键": "Atajo del altavoz",
+        "扬声器热键 {hk} 注册失败：{why}":
+            "No se pudo registrar el atajo del altavoz {hk}: {why}",
+        "扬声器窗口已关闭，扬声器识别已停止":
+            "Ventana del altavoz cerrada; reconocimiento del altavoz detenido",
+        "扬声器设备已切换：{name}": "Dispositivo del altavoz cambiado a {name}",
+        "启用扬声器识别": "Activar reconocimiento del altavoz",
+        "扬声器启动失败": "No se pudo iniciar el canal del altavoz",
+        "扬声器切换失败：{exc}": "No se pudo cambiar el canal del altavoz: {exc}",
+    },
+    "ru": {
+        "扬声器通道": "Канал динамиков",
+        "扬声器热键": "Горячая клавиша динамиков",
+        "扬声器热键 {hk} 注册失败：{why}":
+            "Не удалось зарегистрировать горячую клавишу динамиков {hk}: {why}",
+        "扬声器窗口已关闭，扬声器识别已停止":
+            "Окно динамиков закрыто; распознавание динамиков остановлено",
+        "扬声器设备已切换：{name}": "Устройство вывода переключено на {name}",
+        "启用扬声器识别": "Включить распознавание динамиков",
+        "扬声器启动失败": "Не удалось запустить канал динамиков",
+        "扬声器切换失败：{exc}": "Не удалось переключить канал динамиков: {exc}",
+    },
+}
+for _code, _table in _SPEAKER_TERMS.items():
+    CATALOG.setdefault(_code, {}).update(_table)
