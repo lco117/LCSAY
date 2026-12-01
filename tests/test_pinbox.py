@@ -462,3 +462,21 @@ def test_empty_placeholder_toggles_with_content():
     finally:
         box.destroy()
         root.destroy()
+
+
+def test_style_menu_follows_window_drag():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root, x=100, y=100)
+    try:
+        root.update()
+        box.open_style_menu()
+        root.update()
+        before = box._style_win.winfo_x()
+        box._place_style_menu(300, 100)       # 窗口被拖到右边 200 px
+        root.update()
+        assert box._style_win.winfo_x() - before == 200
+    finally:
+        box.destroy()
+        root.destroy()

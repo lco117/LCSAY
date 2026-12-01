@@ -1003,6 +1003,7 @@ class PinBox:
         self._draw_chrome()
         self._keep_bottom()
         self._repaint()
+        self._place_style_menu()
 
     def _repaint(self) -> None:
         """强制整窗（含所有子窗口）重画一遍。
@@ -1051,10 +1052,12 @@ class PinBox:
         if self._drag is None:
             return
         px, py = self._pointer_root()
+        nx, ny = px - self._drag[0], py - self._drag[1]
         try:
-            self.win.geometry(f"+{px - self._drag[0]}+{py - self._drag[1]}")
+            self.win.geometry(f"+{nx}+{ny}")
         except Exception:  # noqa: BLE001
             pass
+        self._place_style_menu(nx, ny)        # 设置面板跟着窗口一起走
 
     def _resize_to(self, _event=None) -> None:
         r = self._resize
@@ -1705,18 +1708,67 @@ class PinBox:
 
         win.bind("<Escape>", lambda _e: self._close_style_menu())
 
-        # 位置：贴着窗口右上角往下；屏幕底部放不下就翻到窗口上方
         try:
             win.update_idletasks()
-            pw, ph = win.winfo_reqwidth(), win.winfo_reqheight()
-            px = self.win.winfo_x() + max(0, self.width - pw - 6)
-            py = self.win.winfo_y() + HEADER_H + 2
-            screen_h = self.win.winfo_screenheight()
-            if py + ph > screen_h - 8:
-                py = max(0, self.win.winfo_y() - ph - 6)
-            win.geometry(f"+{int(px)}+{int(py)}")
+            self._place_style_menu()
             win.deiconify()
             win.lift()
+        except Exception:  # noqa: BLE001
+            pass
+        self._mouse_was_down = True           # 打开它的那一下点击不算「点外面」
+        self._watch_outside_click()
+
+    def _place_style_menu(self, wx: int | None = None, wy: int | None = None) -> None:
+        """面板贴着窗口右上角往下放；屏幕底部放不下就翻到窗口上方。
+
+        窗口拖动 / 缩放时也走这里，所以面板始终跟着窗口。
+        """
+        win = self._style_win
+        if win is None:
+            return
+        try:
+            wx = self.win.winfo_x() if wx is None else wx
+            wy = self.win.winfo_y() if wy is None else wy
+            pw, ph = win.winfo_reqwidth(), win.winfo_reqheight()
+            px = wx + max(0, self.width - pw - 6)
+            py = wy + HEADER_H + 2
+            if py + ph > self.win.winfo_screenheight() - 8:
+                py = max(0, wy - ph - 6)
+            win.geometry(f"+{int(px)}+{int(py)}")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _inside(self, widget, x: int, y: int) -> bool:
+        try:
+            left, top = widget.winfo_rootx(), widget.winfo_rooty()
+            return (left <= x < left + widget.winfo_width()
+                    and top <= y < top + widget.winfo_height())
+        except Exception:  # noqa: BLE001
+            return False
+
+    def _watch_outside_click(self) -> None:
+        """面板开着时每 60 ms 看一眼鼠标：在面板和字幕窗以外的任何地方按下就收起。
+
+        面板是无边框、不抢焦点的置顶窗口，收不到 <FocusOut>；别的程序里的点击 Tk
+        也看不见，所以直接问系统「鼠标键现在是不是按着」。点在字幕窗上不收：
+        那多半是在拖窗口，面板会跟着一起走。
+        """
+        win = self._style_win
+        if win is None or self._closed:
+            return
+        try:
+            state = ctypes.windll.user32.GetAsyncKeyState
+            down = any(state(vk) & 0x8000 for vk in (0x01, 0x02, 0x04))
+        except Exception:  # noqa: BLE001
+            return                            # 不是 Windows：只能靠「完成」/ Esc
+        if down and not self._mouse_was_down:
+            x, y = self._pointer_root()
+            if not (self._inside(win, x, y) or self._inside(self.win, x, y)):
+                self._close_style_menu()
+                return
+        self._mouse_was_down = down
+        try:
+            win.after(60, self._watch_outside_click)
         except Exception:  # noqa: BLE001
             pass
 
