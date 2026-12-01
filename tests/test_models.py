@@ -94,3 +94,55 @@ def test_hash_skip_env(monkeypatch):
     assert models.hash_check_disabled() is False
     monkeypatch.setenv(models.SKIP_HASH_ENV, "1")
     assert models.hash_check_disabled() is True
+
+
+def test_speaker_download_can_be_cancelled_without_network(monkeypatch, tmp_path):
+    """按了中断就不再换线路重试：DownloadCanceled 不是 OSError，别被吞。"""
+    import threading
+
+    from lcsay import local_models
+
+    event = threading.Event()
+    event.set()
+    target = tmp_path / "model.gguf"
+    try:
+        local_models._download("https://example.invalid/model.gguf", target, 1024,
+                               cancel=event)
+    except local_models.DownloadCanceled:
+        pass
+    else:                                       # pragma: no cover - 走不到
+        raise AssertionError("按了中断还继续下")
+    assert not target.exists()
+
+
+def test_ocr_download_reports_cancel(monkeypatch, tmp_path):
+    """图像识别的下载循环里也要看中断标志（半截 .part 留着续传）。"""
+    import threading
+
+    from lcsay import ocr_models
+
+    event = threading.Event()
+    event.set()
+
+    class FakeResponse:
+        headers = {"Content-Length": "1024"}
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *_exc):
+            return False
+
+        def read(self, _n):
+            return b"x" * 16
+
+    monkeypatch.setattr(ocr_models.urllib.request, "urlopen",
+                        lambda *_a, **_kw: FakeResponse())
+    monkeypatch.setattr(ocr_models, "ocr_dir", lambda: tmp_path)
+    try:
+        ocr_models._download("org/repo", "det.onnx", tmp_path / "det.onnx", 1024,
+                             cancel=event)
+    except ocr_models.DownloadCanceled:
+        pass
+    else:                                       # pragma: no cover - 走不到
+        raise AssertionError("按了中断还继续写文件")

@@ -257,8 +257,17 @@ class DownloadTask:
         }
 
 
-class _Canceled(RuntimeError):
-    pass
+class DownloadCanceled(RuntimeError):
+    """用户按了「中断」。三个下载器（ASR / 图像识别 / 本地翻译模型）共用这一个。
+
+    刻意不是 OSError / URLError：本地翻译那条下载会按线路表重试，
+    `except (URLError, OSError)` 会把「用户不要了」当成「这条线路坏了」，
+    换条线路接着下 —— 按了中断就得真的停。
+    """
+
+
+#: 老名字：本模块内部一直在用它，保持内部调用点不动
+_Canceled = DownloadCanceled
 
 
 class _NoRange(RuntimeError):

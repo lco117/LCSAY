@@ -21,6 +21,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import threading
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -29,6 +30,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import __version__
+from .models import DownloadCanceled
 from .paths import models_dir
 from .update import DEFAULT_MIRRORS
 
@@ -101,13 +103,20 @@ def github_routes(url: str) -> list[str]:
 
 def _download(url: str, target: Path, size: int,
               progress: Callable[[int, int], None] | None = None,
-              timeout: float = 60.0, headers: dict | None = None) -> Path:
-    """按线路表下载；一条线路失败就丢掉 .part 换下一条。"""
+              timeout: float = 60.0, headers: dict | None = None,
+              cancel: threading.Event | None = None) -> Path:
+    """按线路表下载；一条线路失败就丢掉 .part 换下一条。
+
+    `cancel` 与「线路坏了」严格分开：中断直接往上抛 `DownloadCanceled`
+    （RuntimeError，不是 OSError），不会被这里的换线路逻辑吞掉。
+    """
     last_error: Exception | None = None
     for candidate in github_routes(url):
+        if cancel is not None and cancel.is_set():
+            raise DownloadCanceled(f"已中断：{target.name}")
         try:
             return _download_one(candidate, target, size, progress=progress,
-                                 timeout=timeout, headers=headers)
+                                 timeout=timeout, headers=headers, cancel=cancel)
         except (urllib.error.URLError, OSError) as exc:
             last_error = exc
             log.info("下载线路失败（%s）：%s", candidate.split("/")[2], exc)
@@ -121,7 +130,8 @@ def _download(url: str, target: Path, size: int,
 
 def _download_one(url: str, target: Path, size: int,
                   progress: Callable[[int, int], None] | None = None,
-                  timeout: float = 60.0, headers: dict | None = None) -> Path:
+                  timeout: float = 60.0, headers: dict | None = None,
+                  cancel: threading.Event | None = None) -> Path:
     """带断点续传的单文件下载（先落 .part，校验大小后改名）。"""
     part = target.with_suffix(target.suffix + ".part")
     offset = part.stat().st_size if part.is_file() else 0
@@ -133,6 +143,8 @@ def _download_one(url: str, target: Path, size: int,
     with urllib.request.urlopen(request, timeout=timeout) as response, \
             open(part, "ab" if offset else "wb") as handle:
         while True:
+            if cancel is not None and cancel.is_set():
+                raise DownloadCanceled(f"已中断：{target.name}")
             chunk = response.read(512 * 1024)
             if not chunk:
                 break
@@ -147,7 +159,8 @@ def _download_one(url: str, target: Path, size: int,
 
 
 def download_model(quant: str = "standard",
-                   progress: Callable[[int, int], None] | None = None) -> dict:
+                   progress: Callable[[int, int], None] | None = None,
+                   cancel: threading.Event | None = None) -> dict:
     info = model_status(quant)
     if info["installed"]:
         return {"ok": True, "cached": True, **info}
@@ -155,7 +168,8 @@ def download_model(quant: str = "standard",
     url = MODELSCOPE_API.format(repo=urllib.parse.quote(MODEL_REPO),
                                 path=urllib.parse.quote(name))
     log.info("下载本地翻译模型 %s（%d 字节）", name, size)
-    _download(url, model_path(quant), size, progress=progress, timeout=180.0)
+    _download(url, model_path(quant), size, progress=progress, timeout=180.0,
+              cancel=cancel)
     return {"ok": True, "cached": False, **model_status(quant)}
 
 
@@ -207,7 +221,8 @@ def _pick_asset() -> dict:
     raise RuntimeError("llama.cpp 的发布里没有找到 Windows 包（网络或上游改名）")
 
 
-def ensure_runtime(progress: Callable[[int, int], None] | None = None) -> dict:
+def ensure_runtime(progress: Callable[[int, int], None] | None = None,
+                   cancel: threading.Event | None = None) -> dict:
     """下载并解压运行时。已装过就直接返回。"""
     existing = runtime_exe()
     if existing is not None:
@@ -218,7 +233,8 @@ def ensure_runtime(progress: Callable[[int, int], None] | None = None) -> dict:
     target_dir.mkdir(parents=True, exist_ok=True)
     archive = target_dir / asset["name"]
     log.info("下载推理运行时 %s（%d 字节）", asset["name"], asset["size"])
-    _download(asset["url"], archive, asset["size"], progress=progress, timeout=180.0)
+    _download(asset["url"], archive, asset["size"], progress=progress, timeout=180.0,
+              cancel=cancel)
     with zipfile.ZipFile(archive) as bundle:
         bundle.extractall(target_dir)
     try:

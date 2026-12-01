@@ -1266,15 +1266,23 @@ class LCSAYApp:
         if getattr(self, "_ocr_downloading", False):
             return
         self._ocr_downloading = True
+        # 每次下载一个全新的事件：上一次按过中断不能把这一次立刻掐掉
+        self._ocr_cancel = threading.Event()
+        cancel = self._ocr_cancel
 
         def work() -> None:
+            from .models import DownloadCanceled
             from .ocr_models import download
 
             def progress(have: int, total: int) -> None:
                 self.events.put(("ocr_progress", {"have": have, "total": total}))
 
             try:
-                result = download(progress)
+                result = download(progress, cancel=cancel)
+            except DownloadCanceled:
+                self.events.put(("ocr_download_done",
+                                 {"ok": False, "canceled": True, "error": tr("已中断")}))
+                return
             except Exception as exc:            # noqa: BLE001
                 self.events.put(("ocr_download_done", {"ok": False, "error": str(exc)}))
                 return
@@ -1294,19 +1302,60 @@ class LCSAYApp:
                 button.configure(state="disabled")
             except Exception:  # noqa: BLE001
                 pass
+        cancel_button = getattr(self, "ocr_cancel_btn", None)
+        if cancel_button is not None:
+            try:
+                cancel_button.configure(state="normal")
+            except Exception:  # noqa: BLE001
+                pass
         try:
             self.status_label.configure(text=tr("正在下载图像识别模型（约 29.6 MB）…"))
         except Exception:  # noqa: BLE001
             pass
 
+    def _ocr_cancel_download(self) -> None:
+        """中断图像识别模型的下载：`.part` 留着，下次续传。"""
+        event = getattr(self, "_ocr_cancel", None)
+        if event is None or not self._ocr_downloading:
+            return
+        event.set()
+        button = getattr(self, "ocr_cancel_btn", None)
+        if button is not None:
+            try:
+                button.configure(state="disabled")
+            except Exception:  # noqa: BLE001
+                pass
+        self._set_ocr_progress_text(tr("正在中断…（已下好的文件会保留）"))
+
     def _on_ocr_download_done(self, payload: dict) -> None:
         self._ocr_downloading = False
+        self._ocr_cancel = None
         button = getattr(self, "ocr_download_btn", None)
         if button is not None:
             try:
                 button.configure(state="normal")
             except Exception:  # noqa: BLE001
                 pass
+        cancel_button = getattr(self, "ocr_cancel_btn", None)
+        if cancel_button is not None:
+            try:
+                cancel_button.configure(state="disabled")
+            except Exception:  # noqa: BLE001
+                pass
+        if payload.get("canceled"):
+            bar = getattr(self, "ocr_progress", None)
+            if bar is not None:
+                try:
+                    bar.configure(value=0)
+                except Exception:  # noqa: BLE001
+                    pass
+            self._refresh_ocr_labels()
+            self._set_ocr_progress_text(tr("已中断（下次从断点继续）"))
+            try:
+                self.status_label.configure(text=tr("已中断图像识别模型的下载"))
+            except Exception:  # noqa: BLE001
+                pass
+            return
         bar = getattr(self, "ocr_progress", None)
         if bar is not None:
             try:
@@ -1765,6 +1814,16 @@ class LCSAYApp:
         row.grid(row=2, column=0, columnspan=2, sticky="w", pady=(6, 2))
         self.download_btn = ttk.Button(row, text=tr("下载模型"), command=self._start_download)
         self.download_btn.pack(side="left")
+        # 中断：只在真正下载时亮着。已下好的分片留在盘上，下次接着下。
+        self.download_cancel_btn = RoundButton(
+            row, tr("中断"), self._cancel_download, self.palette,
+            kind="secondary", width=72, height=30, radius=8,
+            font=(BASE_FONT, 10), bg=self.palette.surface)
+        self.download_cancel_btn.pack(side="left", padx=(8, 0))
+        try:
+            self.download_cancel_btn.set_enabled(False)
+        except Exception:                       # noqa: BLE001
+            pass
         self.load_btn = RoundButton(row, tr("加载模型"), self._start_model_load, self.palette,
                                     kind="secondary", width=118, height=32,
                                     font=(BASE_FONT, 10), bg=self.palette.surface)
@@ -1958,6 +2017,11 @@ class LCSAYApp:
         if getattr(self, "_mt_downloading", False):
             return
         self._mt_downloading = True
+        # 每次下载一个全新的事件：上一次按过中断不能把这一次立刻掐掉
+        self._mt_cancel = threading.Event()
+        cancel = self._mt_cancel
+        if hasattr(self, "mt_cancel_btn"):
+            self.mt_cancel_btn.set_enabled(True)
         quant = self.settings.mt_local_quant
 
         def reporter(stage: str):
@@ -1967,17 +2031,22 @@ class LCSAYApp:
             return progress
 
         def work() -> None:
+            from .models import DownloadCanceled
+
             try:
                 from .local_models import download_model, ensure_runtime
 
                 payload = {"step": "runtime"}
                 self.events.put(("mt_local_progress", payload))
-                runtime = ensure_runtime(reporter("runtime"))
+                runtime = ensure_runtime(reporter("runtime"), cancel=cancel)
                 payload = {"step": "model"}
                 self.events.put(("mt_local_progress", payload))
-                model = download_model(quant, reporter("model"))
+                model = download_model(quant, reporter("model"), cancel=cancel)
                 self.events.put(("mt_local_done", {"ok": True, "runtime": runtime,
                                                    "model": model}))
+            except DownloadCanceled:
+                self.events.put(("mt_local_done",
+                                 {"ok": False, "canceled": True, "error": tr("已中断")}))
             except Exception as exc:            # noqa: BLE001
                 self.events.put(("mt_local_done", {"ok": False, "error": str(exc)}))
 
@@ -1998,6 +2067,21 @@ class LCSAYApp:
             self.status_label.configure(text=tr("正在下载推理运行时（约 30 MB）…"))
         except Exception:  # noqa: BLE001
             pass
+
+    def _mt_local_cancel(self) -> None:
+        """中断本地模型/运行时的下载：已下好的部分保留，下次续传。"""
+        event = getattr(self, "_mt_cancel", None)
+        if event is None or not getattr(self, "_mt_downloading", False):
+            return
+        event.set()
+        if hasattr(self, "mt_cancel_btn"):
+            self.mt_cancel_btn.set_enabled(False)
+        label = getattr(self, "mt_progress_text", None)
+        if label is not None:
+            try:
+                label.configure(text=tr("正在中断…（已下好的部分会保留）"))
+            except Exception:                   # noqa: BLE001
+                pass
 
     def _mt_local_load(self) -> None:
         import threading
@@ -2073,20 +2157,35 @@ class LCSAYApp:
 
     def _on_mt_local_done(self, payload: dict) -> None:
         self._mt_downloading = False
+        self._mt_cancel = None
+        if hasattr(self, "mt_cancel_btn"):
+            self.mt_cancel_btn.set_enabled(False)
         bar = getattr(self, "mt_progress", None)
         if bar is not None:
             try:
                 bar.configure(value=100 if payload.get("ok") else 0)
             except Exception:                   # noqa: BLE001
                 pass
+        canceled = bool(payload.get("canceled"))
         text_label = getattr(self, "mt_progress_text", None)
         if text_label is not None:
             try:
-                text_label.configure(text="" if payload.get("ok") else tr("下载失败：{err}").format(
-                    err=str(payload.get("error"))[:80]))
+                if payload.get("ok"):
+                    text_label.configure(text="")
+                elif canceled:
+                    text_label.configure(text=tr("已中断（下次从断点继续）"))
+                else:
+                    text_label.configure(text=tr("下载失败：{err}").format(
+                        err=str(payload.get("error"))[:80]))
             except Exception:                   # noqa: BLE001
                 pass
         self._refresh_mt_local_labels()
+        if canceled:
+            try:
+                self.status_label.configure(text=tr("已中断本地模型的下载"))
+            except Exception:                   # noqa: BLE001
+                pass
+            return
         if payload.get("ok"):
             runtime = payload.get("runtime") or {}
             model = payload.get("model") or {}
@@ -2199,6 +2298,10 @@ class LCSAYApp:
         self.ocr_download_btn = ttk.Button(buttons, text=tr("下载模型"), takefocus=False,
                                            command=self._ocr_download)
         self.ocr_download_btn.pack(side="left")
+        # 中断：四个文件是挨着下的，中断后已下好的留着，下次只补缺的那个
+        self.ocr_cancel_btn = ttk.Button(buttons, text=tr("中断"), takefocus=False,
+                                         command=self._ocr_cancel_download, state="disabled")
+        self.ocr_cancel_btn.pack(side="left", padx=(8, 0))
         self.ocr_load_btn = ttk.Button(buttons, text=tr("加载模型"), takefocus=False,
                                        command=self._ocr_load)
         self.ocr_load_btn.pack(side="left", padx=(8, 0))
@@ -2611,6 +2714,13 @@ class LCSAYApp:
         RoundButton(row, tr("下载模型"), self._mt_local_download, self.palette,
                     kind="ghost", width=110, height=30, font=(BASE_FONT, 10),
                     bg=self.palette.bg).pack(side="left")
+        # 中断：运行时和模型文件分两段下，中断在哪一段都只丢当前那一小段
+        self.mt_cancel_btn = RoundButton(
+            row, tr("中断"), self._mt_local_cancel, self.palette,
+            kind="secondary", width=76, height=30, font=(BASE_FONT, 10),
+            bg=self.palette.bg)
+        self.mt_cancel_btn.pack(side="left", padx=(8, 0))
+        self.mt_cancel_btn.set_enabled(False)
         RoundButton(row, tr("加载模型"), self._mt_local_load, self.palette,
                     kind="ghost", width=110, height=30, font=(BASE_FONT, 10),
                     bg=self.palette.bg).pack(side="left", padx=(8, 0))
@@ -4317,10 +4427,44 @@ class LCSAYApp:
                 break
         self._dl_bytes = None
         self._dl_idle = 0.0
+        self._dl_cancelled = False
         self.downloader.start(mirror)
         self.download_btn.configure(state="disabled")
         self.model_hint.configure(text="开始下载…")
         self._set_progress_bar("indeterminate")
+        self._refresh_download_cancel()
+
+    def _refresh_download_cancel(self) -> None:
+        """「中断」只在下载线程真的在跑、而且还没按过的时候能点。"""
+        button = getattr(self, "download_cancel_btn", None)
+        if button is None:
+            return
+        try:
+            running = bool(self.downloader.running)
+        except Exception:                       # noqa: BLE001
+            running = False
+        try:
+            button.set_enabled(running and not getattr(self, "_dl_cancelled", False))
+        except Exception:                       # noqa: BLE001
+            pass
+
+    def _cancel_download(self) -> None:
+        """中断模型下载：已下好的分片保留，下次点「下载模型」从断点续传。"""
+        if not self.downloader.running:
+            self._refresh_download_cancel()
+            return
+        self._dl_cancelled = True
+        try:
+            self.downloader.cancel()
+        except Exception as exc:                # noqa: BLE001
+            log.info("中断下载失败：%s", exc)
+            return
+        try:
+            self.model_hint.configure(
+                text=tr("正在中断…（已下好的分片会保留，下次续传）"))
+        except Exception:                       # noqa: BLE001
+            pass
+        self._refresh_download_cancel()
 
     def _set_progress_bar(self, mode: str, value: float = 0.0) -> None:
         """连 CDN / 校验时用不确定态（来回跑），有字节进来再切回确定态。"""
@@ -4356,6 +4500,7 @@ class LCSAYApp:
         task = getattr(self.downloader, "task", None)
         started = float(getattr(task, "started_at", 0) or 0)
         elapsed = max(0.0, time.time() - started) if started else 0.0
+        self._refresh_download_cancel()
         done_bytes = int(data.get("done_bytes") or 0)
         if done_bytes != getattr(self, "_dl_bytes", None):
             self._dl_bytes = done_bytes
@@ -4394,6 +4539,8 @@ class LCSAYApp:
                      f"{payload.get('speed_label', '')}{lanes} · {payload.get('mirror', '')}"
             )
         elif phase == "done":
+            self._dl_cancelled = False
+            self._refresh_download_cancel()
             self._set_progress_bar("determinate", 100)
             self._refresh_model_status()
             self.status_label.configure(text="模型已下载完成")
@@ -4401,13 +4548,17 @@ class LCSAYApp:
             # 和「启动时自动加载」那个开关无关。
             self._start_model_load(auto=True)
         elif phase == "error":
+            self._dl_cancelled = False
+            self._refresh_download_cancel()
             self._set_progress_bar("determinate", 0)
             self.model_hint.configure(text=f"下载失败：{payload.get('error', '')}")
             self.download_btn.configure(state="normal")
         elif phase == "canceled":
+            self._dl_cancelled = False
+            self._refresh_download_cancel()
             self._set_progress_bar("determinate", 0)
             self.model_hint.configure(
-                text=str(payload.get("message") or "已取消（下次会从断点继续）"))
+                text=str(payload.get("message") or tr("已中断（下次会从断点继续）")))
             self.download_btn.configure(state="normal")
 
     # ---------- 热键：录制 ----------

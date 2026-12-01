@@ -18,6 +18,7 @@ from __future__ import annotations
 
 import logging
 import os
+import threading
 import time
 import urllib.parse
 import urllib.request
@@ -25,6 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import __version__
+from .models import DownloadCanceled
 from .paths import models_dir
 
 log = logging.getLogger("ocr_models")
@@ -88,7 +90,8 @@ def status() -> dict:
 
 def _download(repo: str, name: str, target: Path, size: int,
               progress: Callable[[int, int], None] | None = None,
-              timeout: float = 60.0) -> Path:
+              timeout: float = 60.0,
+              cancel: threading.Event | None = None) -> Path:
     """单文件下载（带断点续传的简化版：先落 .part，下完再改名）。"""
     url = MODELSCOPE_API.format(repo=urllib.parse.quote(repo), path=urllib.parse.quote(name))
     part = target.with_suffix(target.suffix + ".part")
@@ -100,6 +103,9 @@ def _download(repo: str, name: str, target: Path, size: int,
     with urllib.request.urlopen(request, timeout=timeout) as response, \
             open(part, "ab" if offset else "wb") as handle:
         while True:
+            if cancel is not None and cancel.is_set():
+                # 半截文件留在盘上：下次续传接着下，不用从零开始
+                raise DownloadCanceled(f"{name} 已中断")
             chunk = response.read(256 * 1024)
             if not chunk:
                 break
@@ -113,8 +119,13 @@ def _download(repo: str, name: str, target: Path, size: int,
     return target
 
 
-def download(progress: Callable[[int, int], None] | None = None) -> dict:
-    """下载全部四个文件。`progress(已下载, 总量)` 用于界面进度。"""
+def download(progress: Callable[[int, int], None] | None = None,
+             cancel: threading.Event | None = None) -> dict:
+    """下载全部四个文件。`progress(已下载, 总量)` 用于界面进度。
+
+    `cancel` 一旦被 set，当前文件立刻收手并抛 `DownloadCanceled`：已下好的
+    文件留着，正在下的 `.part` 也留着（下次续传）。
+    """
     done = 0
     began = time.time()
     for kind, repo, name, size in FILES:
@@ -128,7 +139,8 @@ def download(progress: Callable[[int, int], None] | None = None) -> dict:
         log.info("下载 %s/%s（%d 字节）", kind, name, size)
         _download(repo, name, target, size,
                   progress=(lambda have, total, base=done: progress(base + have, TOTAL_BYTES))
-                  if progress is not None else None)
+                  if progress is not None else None,
+                  cancel=cancel)
         done += size
     charset = extract_charset()
     return {"ok": bool(charset), "charset": len(charset), "bytes": done,
