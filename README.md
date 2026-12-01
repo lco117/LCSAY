@@ -41,6 +41,11 @@ mic ──► Silero VAD split ──► Qwen3-ASR ──► per-sentence transl
   guesses are dim.
 - **Two ways to talk** — press the hotkey to delimit a segment (default), or leave it
   always-listening and let VAD cut sentences for you.
+- **Two audio sources** — your microphone, plus a WASAPI loopback of whatever your
+  speakers are playing (i.e. the other person in the call). Each source has its own hotkey,
+  language pair and output.
+- **Screen OCR** — drag a box over any part of the screen and the text inside it goes through
+  the same translate → output pipeline, one-shot or continuously.
 - **Three outputs** — VRChat chatbox (OSC), system clipboard, bottom overlay.
 - **Works with zero keys** — defaults to the public Index-Translate endpoint, so it
   translates right after install.
@@ -51,6 +56,34 @@ mic ──► Silero VAD split ──► Qwen3-ASR ──► per-sentence transl
 - **Statistics page** — sentences, characters, total talk time, average ASR/translation
   latency, how many lines the guards rejected… 20+ counters plus a 14-day bar chart and a
   target-language breakdown. **Counters only — no text is stored.**
+
+## How it compares
+
+The closest commercial neighbour is
+[OVR Overlay Translator](https://store.steampowered.com/app/4304620/) — a paid SteamVR
+overlay that does ASR + translation + OCR inside the headset. It is the right tool if you
+live in VR. LCSAY is the desktop pipeline underneath that same idea, and it is free.
+
+| | LCSAY | OVR Overlay Translator |
+|---|---|---|
+| Licence / price | **MIT, free** | Commercial |
+| Local ASR | ✅ Qwen3-ASR 0.6B, Vulkan RTF 0.031 | ✅ local |
+| Second audio source (the other person) | ✅ WASAPI loopback | ✅ |
+| Screen OCR | ✅ one-shot and continuous | ✅ including in-headset |
+| Local translation engine | ✅ Index-Translate 2B via a bundled server | ✅ local MT |
+| Per-sentence latency counters (STT / translate / send) | ✅ | — |
+| Chatbox batching (3 lines / 140 chars / min gap) | ✅ merged, never overwrites | — each line overwrites |
+| Clipboard output + auto-paste | ✅ | — |
+| SteamVR overlay (world / wrist / panel) | ❌ desktop overlay bar only | ✅ |
+| VR controllers / gestures / in-headset keyboard | ❌ | ✅ |
+| TTS (speak the translation back) | ❌ | — |
+| UI languages | 7 | 3 |
+| Telemetry | none | — |
+
+Read that table as: LCSAY wins on the **plumbing** — latency numbers you can measure,
+chatbox batching that does not overwrite itself, three outputs, a fully offline option —
+and loses on the **VR shell**. Buy theirs if you want a panel strapped to your wrist inside
+VRChat; use this one if you want the shortest desktop path from speech to readable text.
 
 ## What it deliberately does not do
 
