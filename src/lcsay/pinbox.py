@@ -1,13 +1,13 @@
-"""左上角固定窗口：扬声器通道的定稿字幕。
+"""扬声器通道窗口：一条只往下长的聊天流。
 
 与底部悬浮条（`overlay.OverlayBar`）的分工：
 
 - 底部悬浮条服务**麦克风**：边说边出字（滚动重解码）+ 电平条。
-- 这个窗口服务**扬声器通道**：只显示已经定稿的整句，不做边说边改。
+- 这个窗口服务**扬声器通道**：一句一句往下追加，像直播间聊天室。
 
-"不做实时字幕"是刻意的：扬声器通道里混着音乐、音效、多人说话，
-滚动重解码在这种音源上只会不断改写自己的猜测，读起来比晚一秒更难跟。
-所以这里只在"一句已经定稿"时追加一行，最新的一条在最上面。
+历史是**无限**的：新句贴着底部出现，往上翻用滚轮或右侧滚动条；用户正在往上
+翻的时候，新内容不会把视口拽回底部（只有停在底部才自动跟随）。
+× 关窗时历史一起丢掉 —— 这个窗口不是聊天记录，它只表示「刚才那几句」。
 
 窗口本身：无边框、半透明、圆角、置顶、可拖动（拖完把坐标存回设置）。
 不做鼠标穿透 —— 这个窗口的主要交互就是拖动它，穿透了就没法拖。
@@ -20,8 +20,10 @@ import logging
 import time
 import tkinter as tk
 from collections.abc import Callable
+from dataclasses import dataclass
 
-from .theme import DARK, IconButton, Palette
+from .i18n import tr
+from .theme import DARK, LIGHT, IconButton, Palette
 
 log = logging.getLogger("pinbox")
 
@@ -34,9 +36,29 @@ WS_EX_NOACTIVATE = 0x08000000
 BACKDROP = {"dark": "#2f3944", "light": "#dfe4ea"}
 
 DEFAULT_WIDTH = 520
-LINE_HEIGHT = 22
+DEFAULT_LINE_HEIGHT = 22
+DEFAULT_LINES = 3
+FONT_FAMILY = "Microsoft YaHei UI"
+
 TITLE_HEIGHT = 20
 PAD = 12
+TOP_MARGIN = 6
+BOTTOM_MARGIN = 10
+MIN_WIDTH = 280
+MIN_HEIGHT = 120
+EDGE = 5                 # 边框缩放的抓取宽度（px）
+SCROLLBAR_W = 8
+
+
+def _height_for_lines(lines: int, line_height: int = DEFAULT_LINE_HEIGHT) -> int:
+    """把「几行字」换算成窗口高度。
+
+    标题栏 + 上下留白 + n 行正文。默认 10 行（约 260 px）：一屏能同时看见
+    提问和回答，又不至于挡住半个游戏画面。
+    """
+    rows = max(1, int(lines))
+    return (TOP_MARGIN + TITLE_HEIGHT + 4 + rows * int(line_height)
+            + BOTTOM_MARGIN)
 
 
 def trim_lines(lines: list[str], max_lines: int) -> list[str]:
@@ -80,89 +102,236 @@ def cap_text(text: str, limit: int = 220) -> str:
     return item
 
 
+@dataclass
+class PinStyle:
+    """窗口的显示配置（齿轮菜单 + 设置页共用同一份）。
+
+    落盘的是这一整个 dataclass：字体、行高、透明度、时间戳、配色、历史条数，
+    以及用户拖出来的窗口尺寸。「字号改了但窗口还是原来那么高」是这类悬浮窗
+    最常见的抱怨，所以尺寸跟样式放在一起保存。
+    """
+
+    font_family: str = FONT_FAMILY
+    font_size: int = 11
+    line_height: int = DEFAULT_LINE_HEIGHT
+    opacity: float = 0.92
+    show_time: bool = True
+    show_scrollbar: bool = True
+    theme: str = "auto"          # auto（跟随主界面）| dark | light
+    history_limit: int = 0       # 0 = 无限历史
+    width: int = DEFAULT_WIDTH
+    height: int = 0              # 0 = 按 lines 算（首次创建时填上）
+
+    def normalized(self) -> PinStyle:
+        """把越界值拉回可用范围。手工改配置文件改坏了也不至于开不出窗口。"""
+        family = str(self.font_family or "").strip() or FONT_FAMILY
+        size = max(8, min(32, int(self.font_size or 11)))
+        line = int(self.line_height or 0) or (size + 9)
+        line = max(size + 4, min(64, line))
+        height = max(MIN_HEIGHT, int(self.height or 0)) if self.height else 0
+        return PinStyle(
+            font_family=family,
+            font_size=size,
+            line_height=line,
+            opacity=max(0.25, min(1.0, float(self.opacity or 0.92))),
+            show_time=bool(self.show_time),
+            show_scrollbar=bool(self.show_scrollbar),
+            theme=(self.theme if self.theme in ("auto", "dark", "light") else "auto"),
+            history_limit=max(0, int(self.history_limit or 0)),
+            width=max(MIN_WIDTH, int(self.width or DEFAULT_WIDTH)),
+            height=height,
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "font_family": self.font_family,
+            "font_size": self.font_size,
+            "line_height": self.line_height,
+            "opacity": self.opacity,
+            "show_time": self.show_time,
+            "show_scrollbar": self.show_scrollbar,
+            "theme": self.theme,
+            "history_limit": self.history_limit,
+            "width": self.width,
+            "height": self.height,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> PinStyle:
+        """从设置里读回来。缺字段/坏值都退回默认，绝不因为样式把窗口挡住。"""
+        base = cls()
+        if not isinstance(data, dict):
+            return base
+        for key in base.to_dict():
+            if key in data:
+                try:
+                    setattr(base, key, data[key])
+                except (TypeError, ValueError):
+                    pass
+        try:
+            return base.normalized()
+        except (TypeError, ValueError):
+            return cls()
+
+
 class PinBox:
-    """一个可拖动的只读文本窗。`append()` 是线程安全的（内部排到 Tk 主线程）。"""
+    """一个可拖动、可缩放的聊天式文本窗。`append()` 线程安全（内部排到 Tk 主线程）。"""
 
     def __init__(self, root: tk.Misc, palette: Palette = DARK, title: str = "扬声器通道",
-                 x: int = 16, y: int = 16, lines: int = 3, width: int = DEFAULT_WIDTH,
-                 opacity: float = 0.92, show_time: bool = True,
+                 x: int = 16, y: int = 16, lines: int = DEFAULT_LINES,
+                 width: int = DEFAULT_WIDTH, opacity: float = 0.92,
+                 show_time: bool = True,
                  on_move: Callable[[int, int], None] | None = None,
-                 on_close: Callable[[], None] | None = None) -> None:
+                 on_close: Callable[[], None] | None = None,
+                 style: PinStyle | None = None,
+                 on_style_change: Callable[[PinStyle], None] | None = None) -> None:
         self.root = root
         self.palette = palette
         self.title = title
-        self.max_lines = max(1, int(lines))
-        self.width = max(220, int(width))
-        self.opacity = max(0.3, min(1.0, float(opacity)))
-        #: 每行前面要不要带 HH:MM:SS。窗口里只留最近几行，没有时间戳时
-        #: 「刚才说的是哪一句」完全靠记忆 —— 一场战斗里根本分不清。
-        self.show_time = bool(show_time)
         self.on_move = on_move
         self.on_close = on_close
+        self.on_style_change = on_style_change
+
+        self.style = (style.normalized() if style is not None
+                      else PinStyle(width=max(MIN_WIDTH, int(width)),
+                                    opacity=opacity, show_time=show_time,
+                                    ).normalized())
+        if self.style.height <= 0:
+            self.style.height = _height_for_lines(lines, self.style.line_height)
+        self.width = self.style.width
+        self.height = self.style.height
+
+        #: 历史：三条队列永远同长，清空要一起清。
         self._lines: list[str] = []
-        #: 与 _lines 一一对应的时间戳（秒）。两条队列总是同长，清空一起清。
         self._times: list[float] = []
-        #: 与 _lines 一一对应的行类型：normal / note（灰）/ error（红）。
-        #: 识别失败、翻译没出来这类事要在窗口里看得见，不能只写日志。
-        self._kinds: list[str] = []
+        self._kinds: list[str] = []          # normal / note / error
+        self._rendered = 0                   # 已经画进 Text 的行数（增量追加用）
+        self._need_full = False
+        #: 视口是否贴着底部。用户往上翻时就该停下来，不要被新行拽回去。
+        self._follow = True
         self._drag: tuple[int, int] | None = None
         self._closed = False
 
-        height = PAD * 2 + TITLE_HEIGHT + LINE_HEIGHT * self.max_lines
-        self.height = height
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
-        try:
-            self.win.attributes("-alpha", self.opacity)
-        except Exception:  # noqa: BLE001
-            pass
-        bg = BACKDROP.get(palette.name, palette.surface)
-        self._bg = bg
+        self._apply_alpha()
+        bg = self._bg
         self.win.configure(bg=bg)
         self.win.geometry(f"{self.width}x{self.height}+{int(x)}+{int(y)}")
 
         self.title_label = tk.Label(
-            self.win, text=title, bg=bg, fg=palette.text_dim,
-            anchor="w", font=("Microsoft YaHei UI", 9), padx=PAD, pady=2)
-        self.title_label.place(x=0, y=PAD - 4, width=self.width, height=TITLE_HEIGHT)
-
+            self.win, text=title, bg=bg, fg=self._view_palette.text_dim,
+            anchor="w", font=(self.style.font_family, 9), padx=0, pady=0)
         self.text = tk.Text(
-            self.win, bg=bg, fg=palette.text, bd=0,
+            self.win, bg=bg, fg=self._view_palette.text, bd=0,
             highlightthickness=0, wrap="word", cursor="arrow",
-            font=("Microsoft YaHei UI", 11), padx=PAD, pady=0, height=self.max_lines)
-        self.text.place(x=0, y=PAD + TITLE_HEIGHT - 2, width=self.width,
-                        height=self.height - PAD * 2 - TITLE_HEIGHT + 4)
+            font=(self.style.font_family, self.style.font_size),
+            padx=PAD, pady=0)
         self.text.configure(state="disabled")
+        self.scroll = tk.Scrollbar(
+            self.win, orient="vertical", command=self.text.yview,
+            width=SCROLLBAR_W, bd=0, relief="flat", highlightthickness=0,
+            troughcolor=bg, bg=self._view_palette.surface_alt,
+            activebackground=self._view_palette.text_dim,
+            elementborderwidth=0)
+        self.text.configure(yscrollcommand=self._on_yview)
 
         for widget in (self.win, self.title_label, self.text):
             widget.bind("<Button-1>", self._on_press)
             widget.bind("<B1-Motion>", self._on_drag)
             widget.bind("<ButtonRelease-1>", self._on_release)
             widget.bind("<Button-3>", lambda _e: self._close_menu())
+            widget.bind("<MouseWheel>", self._on_wheel)
 
-        self.text.tag_configure("error", foreground=palette.danger)
-        self.text.tag_configure("note", foreground=palette.text_dim)
-        self.text.tag_configure("time", foreground=palette.text_dim)
+        self._configure_tags()
 
-        # 复制：把窗口里的内容整块拷走（顺序与显示一致，最新的在上）
-        self.copy_btn = IconButton(self.win, "copy", self.copy_all, palette,
-                                   size=18, bg=bg, tooltip="复制窗口内容")
-        self.copy_btn.place(x=self.width - 56, y=PAD - 5)
-
+        # 复制：把窗口里的内容整块拷走（顺序与显示一致）
+        self.copy_btn = IconButton(self.win, "copy", self.copy_all, self._view_palette,
+                                   size=18, bg=bg, tooltip=tr("复制窗口内容"))
         self.close_label = tk.Label(
-            self.win, text="×", bg=bg, fg=palette.text_dim, bd=0,
-            font=("Microsoft YaHei UI", 12, "bold"), cursor="hand2", padx=0, pady=0)
-        self.close_label.place(x=self.width - 28, y=PAD - 6, width=22, height=20)
+            self.win, text="×", bg=bg, fg=self._view_palette.text_dim, bd=0,
+            font=(self.style.font_family, 12, "bold"), cursor="hand2", padx=0, pady=0)
         self.close_label.bind("<Button-1>", lambda _e: self.close())
-        self.close_label.bind("<Enter>", lambda _e: self.close_label.configure(fg=palette.danger))
-        self.close_label.bind("<Leave>", lambda _e: self.close_label.configure(fg=palette.text_dim))
+        self.close_label.bind("<Enter>",
+                              lambda _e: self.close_label.configure(
+                                  fg=self._view_palette.danger))
+        self.close_label.bind("<Leave>",
+                              lambda _e: self.close_label.configure(
+                                  fg=self._view_palette.text_dim))
 
+        self._layout()
         self._toolwindow()
         self._apply_round_region()
+        self._redraw()
         self.win.deiconify()
 
     # ---------- 外观 ----------
+    @property
+    def _view_palette(self) -> Palette:
+        mode = (self.style.theme or "auto").lower()
+        if mode == "light":
+            return LIGHT
+        if mode == "dark":
+            return DARK
+        return self.palette
+
+    @property
+    def _bg(self) -> str:
+        view = self._view_palette
+        return BACKDROP.get(view.name, view.surface)
+
+    def _apply_alpha(self) -> None:
+        try:
+            self.win.attributes("-alpha", self.style.opacity)
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _font(self) -> tuple:
+        return (self.style.font_family, self.style.font_size)
+
+    def _configure_tags(self) -> None:
+        view = self._view_palette
+        self.text.tag_configure("error", foreground=view.danger)
+        self.text.tag_configure("note", foreground=view.text_dim)
+        self.text.tag_configure("time", foreground=view.text_dim,
+                                font=(self.style.font_family,
+                                      max(8, self.style.font_size - 2)))
+        self.text.tag_configure("live", foreground=view.accent)
+        self.text.tag_configure("line", spacing1=2,
+                                spacing3=max(0, self.style.line_height
+                                             - self.style.font_size - 8))
+
+    def _layout(self) -> None:
+        """按当前宽高摆放所有子控件。
+
+        place 而不是 pack：无边框窗口要自己算坐标，resize 时这些坐标全都要重算，
+        pack 那套增量布局在这里反而更难对齐。
+        """
+        w, h = self.width, self.height
+        title_y = TOP_MARGIN
+        content_top = TOP_MARGIN + TITLE_HEIGHT + 4
+        content_bottom = h - BOTTOM_MARGIN
+        if content_bottom <= content_top:
+            content_bottom = content_top + 1
+        buttons_w = 26 * 2 + 4
+        self.title_label.place(x=PAD, y=title_y, height=TITLE_HEIGHT,
+                               width=max(40, w - PAD - buttons_w - PAD))
+        self.close_label.place(x=w - 26, y=title_y - 1, width=20, height=TITLE_HEIGHT + 2)
+        self.copy_btn.place(x=w - 26 * 2, y=title_y - 1)
+        sb_w = SCROLLBAR_W if self.style.show_scrollbar else 0
+        if sb_w:
+            self.scroll.place(x=w - sb_w, y=content_top, width=sb_w,
+                              height=content_bottom - content_top)
+        else:
+            self.scroll.place_forget()
+        self.text.place(x=0, y=content_top, width=w - sb_w,
+                        height=content_bottom - content_top)
+        self._layout_live(content_top, content_bottom, w - sb_w)
+
+    def _layout_live(self, content_top: int, content_bottom: int, width: int) -> None:
+        """实时字幕行（C2 接上）。这一版没有，历史区直接占满。"""
+
     def _toplevel_hwnd(self) -> int:
         try:
             user32 = ctypes.windll.user32
@@ -189,8 +358,8 @@ class PinBox:
 
     def _apply_round_region(self) -> None:
         try:
-            user32 = ctypes.windll.user32
             gdi32 = ctypes.windll.gdi32
+            user32 = ctypes.windll.user32
             region = gdi32.CreateRoundRectRgn(0, 0, self.width + 1, self.height + 1, 14, 14)
             if region and not user32.SetWindowRgn(self._toplevel_hwnd(), region, True):
                 gdi32.DeleteObject(region)
@@ -198,25 +367,41 @@ class PinBox:
             pass
 
     def configure_style(self, palette: Palette | None = None) -> None:
-        if palette is None:
+        """换主界面主题：只在 theme=auto 时换底色，用户自己选过配色就不动。"""
+        if palette is not None:
+            self.palette = palette
+        self.apply_style()
+
+    def apply_style(self, style: PinStyle | None = None) -> None:
+        """把（新的或当前的）显示配置整体应用一遍：字体、行高、透明度、配色。"""
+        if style is not None:
+            self.style = style.normalized()
+            if self.style.height <= 0:
+                self.style.height = self.height
+        if self._closed:
             return
-        self.palette = palette
-        bg = BACKDROP.get(palette.name, palette.surface)
-        self._bg = bg
+        bg = self._bg
         try:
             self.win.configure(bg=bg)
-            self.title_label.configure(bg=bg, fg=palette.text_dim)
-            self.text.configure(bg=bg, fg=palette.text)
-            self.text.tag_configure("error", foreground=palette.danger)
-            self.text.tag_configure("note", foreground=palette.text_dim)
-            self.text.tag_configure("time", foreground=palette.text_dim)
-            self.close_label.configure(bg=bg, fg=palette.text_dim)
+            self.title_label.configure(bg=bg, fg=self._view_palette.text_dim)
+            self.text.configure(bg=bg, fg=self._view_palette.text, font=self._font())
+            self.scroll.configure(troughcolor=bg,
+                                  bg=self._view_palette.surface_alt,
+                                  activebackground=self._view_palette.text_dim)
+            self.copy_btn.configure(bg=bg)
+            self.close_label.configure(bg=bg, fg=self._view_palette.text_dim)
         except Exception:  # noqa: BLE001
             pass
+        self._configure_tags()
+        self._apply_alpha()
+        self._need_full = True
+        self._flush()
+        self._layout()
 
-    # ---------- 拖动 ----------
+    # ---------- 几何：拖动 / 缩放 ----------
     def _on_press(self, event) -> None:
-        self._drag = (event.x_root - self.win.winfo_x(), event.y_root - self.win.winfo_y())
+        self._drag = (event.x_root - self.win.winfo_x(),
+                      event.y_root - self.win.winfo_y())
 
     def _on_drag(self, event) -> None:
         if self._drag is None:
@@ -241,29 +426,103 @@ class PinBox:
         self.hide()
 
     # ---------- 内容 ----------
+    def _trim_history(self) -> None:
+        limit = int(self.style.history_limit or 0)
+        if limit <= 0 or len(self._lines) <= limit:
+            return
+        drop = len(self._lines) - limit
+        self._lines = self._lines[drop:]
+        self._times = self._times[drop:]
+        self._kinds = self._kinds[drop:]
+        self._need_full = True          # 前面被切掉了，只能整块重画
+
+    def _post(self, fn) -> None:
+        if self._closed:
+            return
+        try:
+            self.root.after(0, fn)
+        except Exception:  # noqa: BLE001
+            pass                                  # 窗口已经销毁
+
     def append(self, text: str, meta: dict | None = None, kind: str = "normal") -> None:
         """追加一行。kind: normal / note / error（error 用红字）。"""
         item = cap_text(text)
         if not item:
             return
         ts = (meta or {}).get("ts")
-        self._lines = push_line(self._lines, item, self.max_lines)
-        self._times = push_time(self._times, ts, self.max_lines)
-        self._kinds = ([*self._kinds, kind])[-len(self._lines):]
-        if self._closed:
-            return
-        try:
-            self.root.after(0, self._redraw)
-        except Exception:  # noqa: BLE001
-            pass                                  # 窗口已经销毁
+        self._lines.append(item)
+        self._times.append(float(ts) if ts is not None else time.time())
+        self._kinds.append(kind)
+        self._trim_history()
+        self._post(self._flush)
 
     def set_status(self, text: str) -> None:
         if self._closed:
             return
         try:
-            self.root.after(0, lambda: self.title_label.configure(text=f"{self.title} · {text}"))
+            self.root.after(0, lambda: self.title_label.configure(
+                text=f"{self.title} · {text}"))
         except Exception:  # noqa: BLE001
             pass
+
+    def _on_yview(self, first, last) -> None:
+        try:
+            self.scroll.set(first, last)
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            self._follow = float(last) >= 0.999
+        except (TypeError, ValueError):
+            self._follow = True
+
+    def _on_wheel(self, event) -> str:
+        steps = int(event.delta / 120) if getattr(event, "delta", 0) else 0
+        if not steps:
+            steps = 1 if getattr(event, "delta", 0) > 0 else -1
+        try:
+            self.text.yview_scroll(-steps, "units")
+        except Exception:  # noqa: BLE001
+            pass
+        return "break"
+
+    def _keep_bottom(self) -> None:
+        if self._follow:
+            try:
+                self.text.see("end")
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _flush(self) -> None:
+        """把还没画的行补进 Text。整块重画只在裁剪/换样式时才发生。"""
+        if self._closed:
+            return
+        try:
+            if self._need_full or self._rendered > len(self._lines):
+                self._redraw()
+                return
+            if self._rendered >= len(self._lines):
+                return
+            self.text.configure(state="normal")
+            self._insert_rows(self._rendered, len(self._lines))
+            self.text.configure(state="disabled")
+            self._rendered = len(self._lines)
+            self._keep_bottom()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _insert_rows(self, start: int, stop: int) -> None:
+        kinds = self._kinds + ["normal"] * (len(self._lines) - len(self._kinds))
+        times = self._times + [0.0] * (len(self._lines) - len(self._times))
+        for index in range(max(0, start), max(0, stop)):
+            line = self._lines[index]
+            kind = kinds[index] if index < len(kinds) else "normal"
+            ts = times[index] if index < len(times) else 0.0
+            tag = kind if kind in ("error", "note") else "line"
+            prefix = stamp(ts) if self.style.show_time else ""
+            if prefix:
+                self.text.insert("end", prefix + "  ", "time")
+            self.text.insert("end", line, tag)
+            self.text.insert("end", chr(10))
 
     def _redraw(self) -> None:
         if self._closed:
@@ -271,19 +530,11 @@ class PinBox:
         try:
             self.text.configure(state="normal")
             self.text.delete("1.0", "end")
-            kinds = list(self._kinds) + ["normal"] * (len(self._lines) - len(self._kinds))
-            times = list(self._times) + [0.0] * (len(self._lines) - len(self._times))
-            # 最新的在最上面：固定窗口不滚动，读的人眼睛不用动
-            # 长度已经在上一步补齐；strict=False 是有意的：宁可少画一行，
-            # 也不要在一个绘制回调里抛。
-            for line, kind, ts in reversed(
-                    list(zip(self._lines, kinds, times, strict=False))):
-                tag = kind if kind in ("error", "note") else ""
-                prefix = stamp(ts) if self.show_time else ""
-                if prefix:
-                    self.text.insert("end", prefix + "  ", "time")
-                self.text.insert("end", line + chr(10), tag or ())
+            self._insert_rows(0, len(self._lines))
             self.text.configure(state="disabled")
+            self._rendered = len(self._lines)
+            self._need_full = False
+            self._keep_bottom()
         except Exception:  # noqa: BLE001
             pass
 
@@ -296,7 +547,7 @@ class PinBox:
         rows = []
         for line, ts in zip(self._lines, self._times + [0.0] * len(self._lines),
                             strict=False):
-            prefix = stamp(ts) if self.show_time else ""
+            prefix = stamp(ts) if self.style.show_time else ""
             rows.append(f"{prefix}  {line}" if prefix else line)
         text = chr(10).join(rows)
         if not text.strip():
@@ -317,15 +568,20 @@ class PinBox:
     def append_note(self, text: str) -> None:
         self.append(text, kind="note")
 
+    @property
+    def lines(self) -> list[str]:
+        """窗口里现有的行（按显示顺序，最旧在最上面）。"""
+        return list(self._lines)
+
     def clear(self) -> None:
+        """清空历史与实时行。× 关窗时也走这里。"""
         self._lines = []
         self._times = []
         self._kinds = []
+        self._rendered = 0
+        self._need_full = False
         if not self._closed:
-            try:
-                self.root.after(0, self._redraw)
-            except Exception:  # noqa: BLE001
-                pass
+            self._post(self._redraw)
 
     # ---------- 生命周期 ----------
     def move_to(self, x: int, y: int) -> None:
@@ -359,7 +615,12 @@ class PinBox:
             return False
 
     def close(self) -> None:
-        """点标题栏右端的 ×：窗口收掉，并通知界面（扬声器通道要停采集、OCR 要停识别）。"""
+        """点标题栏右端的 ×：历史一起清掉，窗口收掉，再通知界面。
+
+        历史不做持久化，也不留给下一次：这个窗口只代表「刚才那几句」，
+        重新打开应该是干净的。
+        """
+        self.clear()
         self.destroy()
         if self.on_close is not None:
             try:
