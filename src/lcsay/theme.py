@@ -224,7 +224,7 @@ class IconButton(tk.Canvas):
     鼠标移开或窗口失焦都收掉。
     """
 
-    GLYPHS = ("refresh", "folder", "copy", "gear")
+    GLYPHS = ("refresh", "folder", "copy", "gear", "close")
 
     def __init__(self, parent, glyph: str, command=None, palette: Palette = DARK,
                  size: int = 30, bg: str | None = None, tooltip: str = "") -> None:
@@ -253,14 +253,21 @@ class IconButton(tk.Canvas):
         s = self.size
         self.delete("all")
         if self._hover:
-            round_rect(self, 1, 1, s - 1, s - 1, 8, fill=p.surface_alt, outline="")
+            # 悬停底色从按钮自己的底色往文字色混一点：放在什么底色上都看得出来，
+            # 不会在浅灰卡片上变成一个突兀的深色方块
+            round_rect(self, 1, 1, s - 1, s - 1, 7,
+                       fill=_blend(self._bg, p.text, 0.10), outline="")
         stroke = p.accent if (self._hover or self._pressed) else p.text_dim
+        if self.glyph == "close" and (self._hover or self._pressed):
+            stroke = p.danger
         if self.glyph == "refresh":
             self._draw_refresh(s, stroke, p)
         elif self.glyph == "copy":
             self._draw_copy(s, stroke, p)
         elif self.glyph == "gear":
             self._draw_gear(s, stroke, p)
+        elif self.glyph == "close":
+            self._draw_close(s, stroke)
         else:
             self._draw_folder(s, stroke, p)
 
@@ -306,6 +313,12 @@ class IconButton(tk.Canvas):
             self.create_line(cx + r1 * math.cos(angle), cy + r1 * math.sin(angle),
                              cx + r2 * math.cos(angle), cy + r2 * math.sin(angle),
                              fill=stroke, width=2)
+
+    def _draw_close(self, s: int, stroke: str) -> None:
+        """关闭：两条交叉的短线，和齿轮 / 复制同样的线宽与留白。"""
+        a, b = s * 0.32, s * 0.68
+        self.create_line(a, a, b, b, fill=stroke, width=2, capstyle="round")
+        self.create_line(a, b, b, a, fill=stroke, width=2, capstyle="round")
 
     def _draw_folder(self, s: int, stroke: str, p: Palette) -> None:
         x0, x1 = s * 0.17, s * 0.83
@@ -471,6 +484,13 @@ class RoundButton(tk.Canvas):
     def configure_text(self, text: str) -> None:
         self._text = text
         self._draw()
+
+    def set_kind(self, kind: str) -> None:
+        """换按钮种类（分段选择里「选中 / 未选中」靠它切换）。"""
+        kind = kind if kind in self.KINDS else "primary"
+        if kind != self._kind:
+            self._kind = kind
+            self._draw()
 
     def set_enabled(self, enabled: bool) -> None:
         self._enabled = bool(enabled)
