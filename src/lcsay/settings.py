@@ -542,8 +542,8 @@ class Settings:
     # 尺寸存像素而不是「几行」：用户拖过之后，字体变大也不该把窗口弹回默认。
     speaker_pin_width: int = 520
     speaker_pin_height: int = 0            # 0 = 按十行字算
-    speaker_pin_font_size: int = 11
-    speaker_pin_line_height: int = 22
+    speaker_pin_font_size: int = 13
+    speaker_pin_line_height: int = 26
     speaker_pin_opacity: float = 0.92
     speaker_pin_show_time: bool = True
     speaker_pin_show_scrollbar: bool = True
@@ -640,7 +640,8 @@ class Settings:
     #   1 = 1.1.0 起：auto_load_model 默认改成 False（老配置存着 True，跟一次新默认）。
     #   2 = 扬声器窗口的行高改按实测字体走：旧的 speaker_pin_height 是按 22 px/行算的，
     #       升级时清成 0，让窗口按当前字体重新量十行。
-    config_version: int = 2
+    #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
+    config_version: int = 3
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -686,6 +687,14 @@ class Settings:
             # 所以清成 0（= 按当前字体重新算十行），让窗口自己量一次。
             obj.speaker_pin_height = 0
             obj.config_version = 2
+        if version < 3:
+            # 版本 3 起字幕窗默认字号 11 → 13、行高 22 → 26：还停在旧默认值的
+            # （= 用户没动过）跟一次新默认，改过的保持原样。高度清零按新字号重算十行。
+            if obj.speaker_pin_font_size == 11 and obj.speaker_pin_line_height == 22:
+                obj.speaker_pin_font_size = 13
+                obj.speaker_pin_line_height = 26
+                obj.speaker_pin_height = 0
+            obj.config_version = 3
         obj.normalize()
         return obj
 

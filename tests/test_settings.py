@@ -194,7 +194,7 @@ def test_old_pin_height_is_recomputed_once():
                             "speaker_pin_width": 640})
     assert s.speaker_pin_height == 0        # 0 = 按当前字体算十行
     assert s.speaker_pin_width == 640       # 宽度是用户拖出来的，不动
-    assert s.config_version == 2
+    assert s.config_version == 3            # 一路补到当前版本
 
 
 def test_new_settings_do_not_migrate_again():
@@ -202,3 +202,15 @@ def test_new_settings_do_not_migrate_again():
     s.speaker_pin_height = 330              # 用户拖出来的高度
     again = Settings.from_dict(s.to_storage_dict())
     assert again.speaker_pin_height == 330  # 版本 2 不再被清掉
+
+
+def test_untouched_pin_font_follows_new_default():
+    """版本 3：还停在旧默认 11/22 的跟一次新默认 13/26，改过的不动。"""
+    old = Settings.from_dict({"config_version": 2, "speaker_pin_font_size": 11,
+                              "speaker_pin_line_height": 22, "speaker_pin_height": 300})
+    assert (old.speaker_pin_font_size, old.speaker_pin_line_height) == (13, 26)
+    assert old.speaker_pin_height == 0      # 按新字号重新量十行
+    mine = Settings.from_dict({"config_version": 2, "speaker_pin_font_size": 15,
+                               "speaker_pin_line_height": 22, "speaker_pin_height": 300})
+    assert mine.speaker_pin_font_size == 15 and mine.speaker_pin_height == 300
+    assert mine.config_version == 3

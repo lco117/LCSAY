@@ -54,7 +54,7 @@ SURFACE = {"dark": "#1c2530", "light": "#f8fafc"}
 OUTLINE = {"dark": "#34414f", "light": "#d3dce6"}
 
 DEFAULT_WIDTH = 520
-DEFAULT_LINE_HEIGHT = 22
+DEFAULT_LINE_HEIGHT = 26
 DEFAULT_LINES = 10            # 默认十行字：一屏能同时看见提问和回答
 FONT_FAMILY = BASE_FONT       # 与主界面同一套字体（随包的 Noto Sans SC）
 
@@ -64,13 +64,15 @@ RADIUS = 12                   # 卡片圆角
 #: 窗口）时设了区域，缩放后新露出来的部分不重画：拉宽一片黑、上下拉文字重影。
 CORNER_KEY = "#010203"
 PAD = 14                      # 卡片内边距
-HEADER_H = 34                 # 标题栏高度
+HEADER_H = 40                 # 标题栏高度
 GAP = 6                       # 标题栏与文字区之间
 GROUP_GAP = 7                 # 两组（原文 + 译文）之间多留的空隙
 MIN_WIDTH = 280
 MIN_HEIGHT = 120
 EDGE = 6                      # 边框缩放的抓取宽度（px）
-BTN = 22                      # 标题栏图标按钮尺寸
+BTN = 24                      # 标题栏图标按钮尺寸
+TITLE_SIZE = 12               # 标题字号
+STATUS_SIZE = 10              # 标题后面那句状态的字号
 HARD_HISTORY_CAP = 2000       # 「无限历史」的实际上限
 
 #: 保留旧名字：外部代码 / 测试里可能还在引用
@@ -159,7 +161,7 @@ class PinStyle:
     """
 
     font_family: str = FONT_FAMILY
-    font_size: int = 11
+    font_size: int = 13
     line_height: int = DEFAULT_LINE_HEIGHT
     opacity: float = 0.92
     show_time: bool = True
@@ -172,7 +174,7 @@ class PinStyle:
     def normalized(self) -> PinStyle:
         """把越界值拉回可用范围。手工改配置文件改坏了也不至于开不出窗口。"""
         family = str(self.font_family or "").strip() or FONT_FAMILY
-        size = max(8, min(32, int(self.font_size or 11)))
+        size = max(8, min(32, int(self.font_size or 13)))
         line = int(self.line_height or 0) or (size + 9)
         line = max(size + 4, min(64, line))
         height = max(MIN_HEIGHT, int(self.height or 0)) if self.height else 0
@@ -769,20 +771,21 @@ class PinBox:
             if self._tone:
                 color = {"ok": view.ok, "error": view.danger,
                          "busy": view.accent}.get(self._tone, view.text_dim)
-                c.create_oval(x, cy - 4, x + 8, cy + 4, fill=color, outline="")
-                x += 16
+                c.create_oval(x, cy - 5, x + 10, cy + 5, fill=color, outline="")
+                x += 18
             c.create_text(x, cy, anchor="w", text=self.title, fill=view.text,
-                          font=(self.style.font_family, 10, "bold"))
+                          font=(self.style.font_family, TITLE_SIZE, "bold"))
             if self._status:
                 from tkinter import font as tkfont
 
                 try:
-                    title_w = tkfont.Font(family=self.style.font_family, size=10,
+                    title_w = tkfont.Font(family=self.style.font_family, size=TITLE_SIZE,
                                           weight="bold").measure(self.title)
                 except Exception:  # noqa: BLE001
                     title_w = len(self.title) * 12
                 c.create_text(x + title_w + 8, cy, anchor="w", text=self._status,
-                              fill=view.text_dim, font=(self.style.font_family, 9))
+                              fill=view.text_dim,
+                              font=(self.style.font_family, STATUS_SIZE))
             line = _blend(self._bg, self._outline, 0.7)
             c.create_line(PAD, HEADER_H, w - PAD, HEADER_H, fill=line)
         except Exception:  # noqa: BLE001
