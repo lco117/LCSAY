@@ -353,7 +353,7 @@ def _cmd_update(args) -> int:
     except UpdateError as exc:
         _p(f"启动更新脚本失败：{exc}")
         return 1
-    _p(f"替换脚本已启动：{plan['script']}")
+    _p(f"替换命令已发出（脚本不落盘）：工作目录 {plan['work']}")
     _p(f"日志：{plan['log']}")
     _p("本进程退出后脚本会覆盖文件" + ("并启动新版本。" if not args.no_restart else "（不重启）。"))
     return 0

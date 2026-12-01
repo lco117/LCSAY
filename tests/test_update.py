@@ -3,6 +3,8 @@ from __future__ import annotations
 import base64
 import hashlib
 import json
+import os
+import shutil
 import time
 import zipfile
 from pathlib import Path
@@ -11,9 +13,11 @@ import pytest
 
 from lcsay import ed25519
 from lcsay.settings import Settings
-from lcsay.update import (DownloadProgress, ReleaseInfo, UpdateError, Updater,
+from lcsay.update import (WORK_PREFIX, DownloadProgress, ReleaseInfo, UpdateError,
+                            Updater, _is_our_download, _ps_quote, encode_command,
                             is_due, is_newer, load_state, parse_version,
-                            save_state, verify_sums_signature)
+                            private_work_dir, render_apply_script, save_state,
+                            sweep_stale_work_dirs, verify_sums_signature)
 
 
 def _settings(**kw) -> Settings:
@@ -465,3 +469,122 @@ def test_version_binding_rejects_replayed_tag():
         {"name": "LCSAY-1.0.1-win64.zip", "size": 1, "url": "https://api.github.com/x"}]}
     with pytest.raises(UpdateError, match="版本"):
         Updater(_settings())._parse_release(payload)
+
+
+# --------------------------------------------------- 更新脚本不落盘（S2）
+def test_private_work_dir_is_random_per_call():
+    """工作目录每次都是新的随机名：预埋固定路径没有效果。"""
+    first, second = private_work_dir(), private_work_dir()
+    try:
+        assert first != second
+        assert first.name.startswith(WORK_PREFIX)
+        assert first.is_dir()
+    finally:
+        shutil.rmtree(first, ignore_errors=True)
+        shutil.rmtree(second, ignore_errors=True)
+
+
+def test_sweep_removes_only_old_own_dirs(tmp_path):
+    stale = tmp_path / (WORK_PREFIX + "stale")
+    fresh = tmp_path / (WORK_PREFIX + "fresh")
+    foreign = tmp_path / "someone-else"
+    for path in (stale, fresh, foreign):
+        path.mkdir()
+    old = time.time() - 7200
+    os.utime(stale, (old, old))
+    assert sweep_stale_work_dirs(keep_seconds=3600, base=tmp_path) == 1
+    assert not stale.exists() and fresh.exists() and foreign.exists()
+
+
+def test_ps_quote_doubles_single_quotes():
+    assert _ps_quote("C:/O'Brien/x") == "'C:/O''Brien/x'"
+    assert _ps_quote(Path(r"C:\plain\x.zip")) == r"'C:\plain\x.zip'"
+
+
+def test_render_apply_script_inlines_parameters():
+    text = render_apply_script(
+        4321, Path(r"C:\Temp\a b\LCSAY-1.2.3-win64.zip"),
+        Path(r"C:\Program Files\LCSAY"),
+        Path(r"C:\Program Files\LCSAY\LCSAY.exe"),
+        Path(r"C:\Temp\a b\apply.log"),
+        restart=True, cleanup_zip=True)
+    for token in ("__WAIT_PID__", "__ZIP__", "__DEST__", "__EXE__", "__LOG__",
+                  "__NO_RESTART__", "__CLEANUP__"):
+        assert token not in text
+    assert "$WaitPid = 4321" in text
+    assert r"$Zip = 'C:\Temp\a b\LCSAY-1.2.3-win64.zip'" in text
+    assert "$NoRestart = $false" in text        # restart=True → 不跳过重启
+    assert "$CleanupZip = $true" in text
+    assert render_apply_script(1, "z", "d", "e", "l", restart=False).count(
+        "$NoRestart = $true") == 1
+
+
+def test_encode_command_is_utf16le_base64():
+    script = 'Write-Output "中文 1"\nexit 0'
+    raw = base64.b64decode(encode_command(script))
+    assert raw.decode("utf-16-le") == script
+
+
+@pytest.mark.skipif(os.name != "nt", reason="自动更新只在 Windows 上跑")
+def test_apply_never_writes_a_script_file(tmp_path, monkeypatch):
+    """渲染好的脚本只走 -EncodedCommand：磁盘上没有 .ps1 可以被人替换。"""
+    import lcsay.update as update_mod
+
+    zip_path = tmp_path / "LCSAY-1.2.3-win64.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"x")
+    dest = tmp_path / "app"
+    dest.mkdir()
+
+    captured = {}
+
+    class _FakePopen:
+        def __init__(self, args, **kwargs):
+            captured["args"], captured["kwargs"] = args, kwargs
+
+    monkeypatch.setattr(update_mod.subprocess, "Popen", _FakePopen)
+    plan = Updater(_settings()).apply(zip_path, restart=False, dest=dest)
+    args, kwargs = captured["args"], captured["kwargs"]
+    work = Path(kwargs["cwd"])
+    try:
+        assert "-File" not in args
+        assert "-EncodedCommand" in args
+        assert "Bypass" not in args                 # 不再要「绕过执行策略」
+        assert Path(plan["work"]) == work and work.name.startswith(WORK_PREFIX)
+        assert Path(plan["log"]).parent == work
+        assert not list(work.glob("*.ps1"))         # 脚本没落盘
+        assert "script" not in plan
+        decoded = base64.b64decode(args[args.index("-EncodedCommand") + 1])
+        script = decoded.decode("utf-16-le")
+        assert str(zip_path.resolve()) in script and str(dest.resolve()) in script
+        assert "$NoRestart = $true" in script
+        assert "$CleanupZip = $false" in script     # 别人给的 zip，不删
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="自动更新只在 Windows 上跑")
+def test_apply_marks_own_download_for_cleanup(tmp_path, monkeypatch):
+    """我们自己下到私有目录的包，装完由脚本负责删掉。"""
+    import lcsay.update as update_mod
+
+    work = update_mod.private_work_dir()
+    zip_path = work / "LCSAY-1.2.3-win64.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"x")
+    dest = tmp_path / "app"
+    dest.mkdir()
+    captured = {}
+
+    class _FakePopen:
+        def __init__(self, args, **kwargs):
+            captured["args"] = args
+
+    monkeypatch.setattr(update_mod.subprocess, "Popen", _FakePopen)
+    try:
+        assert _is_our_download(zip_path)
+        Updater(_settings()).apply(zip_path, restart=False, dest=dest)
+        script = base64.b64decode(captured["args"][-1]).decode("utf-16-le")
+        assert "$CleanupZip = $true" in script
+    finally:
+        shutil.rmtree(zip_path.parent, ignore_errors=True)

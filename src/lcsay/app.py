@@ -3614,7 +3614,8 @@ class LCSAYApp:
     def _finish_update(self, plan: dict) -> None:
         self.toast_detail.configure(text="正在重启安装，界面马上会关…")
         self.update_progress.phase = "staged"
-        log.info("更新脚本：%s（日志 %s）", plan.get("script"), plan.get("log"))
+        log.info("替换脚本已启动（-EncodedCommand，不落盘）：工作目录 %s，日志 %s",
+                 plan.get("work"), plan.get("log"))
         self.root.after(900, self._quit_for_update)
 
     def _quit_for_update(self) -> None:

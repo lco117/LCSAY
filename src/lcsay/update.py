@@ -4,7 +4,9 @@
 
 1. **正在运行的 exe 不能被覆盖**（Windows 会锁文件）。所以替换动作交给一个
    独立 PowerShell 脚本：它先等本进程退出，再覆盖安装目录，最后把新 exe 拉起来。
-   本进程只负责把脚本写好、detach 启动它、然后自己退出。
+   本进程只负责把脚本**渲染成 `-EncodedCommand` 命令行**、detach 启动它、然后退出。
+   脚本不落盘：落盘方案在「写文件」与「拉起来」之间留着一个可被同机进程替换的窗口
+   （详见 `WORK_PREFIX` 那段注释）。
 
 2. **私有仓库需要凭据**。GitHub 的 Release API 对私有仓库要 token；
    下载资产也要带 token 打 API（`browser_download_url` 不接受 Authorization）。
@@ -89,6 +91,97 @@ SIG_FORMAT = "lcsay-ed25519-v1"
 TRUSTED_KEYS: dict[str, str] = {
     "0f805c0f": "1o5VHIOoDV9ciNG+EbptxWlRj5BbWZcrqBD7fI61ERQ=",
 }
+
+
+# ------------------------------------------------ 私有临时目录（脚本不落盘）
+#: 更新会话的临时目录前缀，目录名由 `mkdtemp()` 随机生成。
+#:
+#: 以前用的是固定的 `%TEMP%/lcsay-update` + 固定文件名（`apply.ps1`、`apply.log`，
+#: 连 zip 的名字都由 tag 决定）。`%TEMP%` 对同机同用户（ACL 配坏时甚至其他用户）可写，
+#: 于是「写好脚本」到「Popen 拉起它」之间，别人可以把 `apply.ps1` 换成自己的脚本，
+#: 我们负责执行 —— 带着本用户权限与 ExecutionPolicy Bypass。三条路一起堵：
+#:   1. 替换脚本不再落盘，整段脚本以 `-EncodedCommand`（UTF-16LE + base64）走命令行；
+#:   2. 工作目录、日志、zip 一律落在本次调用独有的随机目录里，预埋的路径没有效果；
+#:   3. 包名只取 basename，Release 里写 `../../x` 也出不了工作目录。
+WORK_PREFIX = "lcsay-update-"
+
+
+def private_work_dir() -> Path:
+    """新建一个本次调用独占、名字不可预测的临时目录。
+
+    `mkdtemp()` 用系统随机源取名并**原子** `mkdir`：名字撞了就换一个，不复用已存在
+    的路径。所以「提前建好同名目录/文件，让更新器往里面写」这个手法在这里不成立。
+    """
+    return Path(tempfile.mkdtemp(prefix=WORK_PREFIX))
+
+
+def sweep_stale_work_dirs(keep_seconds: float = 7 * 24 * 3600.0,
+                          base: Path | None = None) -> int:
+    """清掉以前留下的更新工作目录（里面通常只剩一份 apply.log），返回删掉几个。
+
+    只按 mtime 判断，且只动自己前缀的目录：一次更新是秒级的，正在跑的那个不会被误删。
+    """
+    root = Path(base or tempfile.gettempdir())
+    try:
+        candidates = list(root.glob(WORK_PREFIX + "*"))
+    except OSError:
+        return 0
+    cutoff = time.time() - keep_seconds
+    removed = 0
+    for entry in candidates:
+        try:
+            if entry.is_dir() and entry.stat().st_mtime < cutoff:
+                shutil.rmtree(entry, ignore_errors=True)
+                removed += 1
+        except OSError:
+            continue
+    return removed
+
+
+def _is_our_download(path: Path | str) -> bool:
+    """这个 zip 是不是我们自己下到私有工作目录里的（是的话可以放心删）。"""
+    try:
+        candidate = Path(path)
+        return candidate.is_file() and candidate.parent.name.startswith(WORK_PREFIX)
+    except OSError:
+        return False
+
+
+def _ps_quote(value: Path | str) -> str:
+    """PowerShell 单引号字面量：`'` 双写，不做 `$` 展开。
+
+    参数现在内联进脚本（不再走 `-File ... -WaitPid ...` 的参数绑定），
+    路径里的特殊字符由这里负责。
+    """
+    return "'" + str(value).replace("'", "''") + "'"
+
+
+def render_apply_script(wait_pid: int, zip_path: Path | str, dest: Path | str,
+                        exe: Path | str, log_path: Path | str,
+                        restart: bool = True, cleanup_zip: bool = False) -> str:
+    """把「参数」内联进 `APPLY_SCRIPT`，返回可直接交给 `-EncodedCommand` 的脚本。"""
+    replacements = {
+        "__WAIT_PID__": str(int(wait_pid)),
+        "__ZIP__": _ps_quote(zip_path),
+        "__DEST__": _ps_quote(dest),
+        "__EXE__": _ps_quote(exe),
+        "__LOG__": _ps_quote(log_path),
+        "__NO_RESTART__": "$false" if restart else "$true",
+        "__CLEANUP__": "$true" if cleanup_zip else "$false",
+    }
+    script = APPLY_SCRIPT
+    for token, value in replacements.items():
+        script = script.replace(token, value)
+    return script
+
+
+def encode_command(script: str) -> str:
+    """`-EncodedCommand` 要的是 UTF-16LE 的 base64（PowerShell 自己反解）。
+
+    这条路顺手解决了编码问题：以前必须给 .ps1 加 BOM，否则 PowerShell 5.1 按 ANSI 读、
+    中文全变乱码；现在字节在命令行里，不经过文件编码。
+    """
+    return base64.b64encode(script.encode("utf-16-le")).decode("ascii")
 
 
 # ---------------------------------------------------------------- 检查节流
@@ -466,7 +559,8 @@ class Updater:
     def download(self, info: ReleaseInfo, target_dir: Path | None = None,
                  progress: DownloadProgress | None = None,
                  cancel=None, timeout: float = 30.0) -> Path:
-        """把安装包下到临时目录（多线路 + 断点续传）。返回 zip 路径。
+        """把安装包下到本次调用独有的私有临时目录（多线路；`.part` 只在本次调用内续）。
+        返回 zip 路径。
 
         候选顺序（代理优先）：镜像 + browser_url → 直连 api 资产地址 → 直连 browser_url。
         换线路会丢掉 `.part` 重下：不同出口的半截包拼起来可能长度对、内容错。
@@ -474,9 +568,18 @@ class Updater:
         asset = info.zip_asset
         if asset is None:
             raise UpdateError("Release 里没有可下载的 zip")
-        work = Path(target_dir or Path(tempfile.gettempdir()) / "lcsay-update")
-        work.mkdir(parents=True, exist_ok=True)
-        target = work / (asset.name or "LCSAY-update.zip")
+        if target_dir:
+            work = Path(target_dir)
+            work.mkdir(parents=True, exist_ok=True)
+        else:
+            # 本次调用独有、名字随机的目录：别人没法预埋 zip / .part，也就没法把
+            # 我们的写入（os.replace 会跟着硬链接走）引到别处。代价是跨次重跑不再
+            # 续传 —— 换线路本来就会丢掉 .part，同一线路断了重下是几十秒的事，
+            # 比「写进一个谁都能指路的路径」值得。
+            work = private_work_dir()
+            sweep_stale_work_dirs()
+        # 包名只取基名：Release JSON 里写 `../../x` 也出不了工作目录
+        target = work / (Path(asset.name or "").name or "LCSAY-update.zip")
         part = target.with_suffix(target.suffix + ".part")
 
         progress = progress or DownloadProgress()
@@ -678,10 +781,13 @@ class Updater:
     def apply(self, zip_path: Path, restart: bool = True,
               wait_pid: int | None = None, dest: Path | None = None,
               allow_source: bool = False) -> dict:
-        """写好替换脚本、detach 启动它，然后由调用方退出本进程。
+        """渲染替换脚本、detach 启动它，然后由调用方退出本进程。
 
         为什么不在进程内直接覆盖：Windows 锁住运行中的 exe 与已加载的 DLL，
         唯一稳的做法是「让一个不依赖这些文件的小脚本，等在旁边，进程一退就动手」。
+
+        脚本**不落盘**：渲染好的整段脚本以 `-EncodedCommand` 交给 powershell，
+        磁盘上既没有 `.ps1` 可以被替换，也不再需要 `-ExecutionPolicy Bypass`。
 
         dest 只给测试用；allow_source=True 才会在源码运行时覆盖（危险，别用）。
         """
@@ -693,29 +799,23 @@ class Updater:
                 raise UpdateError("当前是源码运行，没有可替换的安装目录；请 git pull 更新")
             root = Path(__file__).resolve().parents[2]
         root = Path(root).resolve()
-        exe_name = "LCSAY.exe"
-        exe_path = root / exe_name
-        work = Path(tempfile.gettempdir()) / "lcsay-update"
-        work.mkdir(parents=True, exist_ok=True)
-        script = work / "apply.ps1"
+        zip_path = Path(zip_path).resolve()
+        exe_path = root / "LCSAY.exe"
+        # 随机私有目录：日志落在这里，脚本本身不落盘（见 WORK_PREFIX 段注释）
+        work = private_work_dir()
         log_path = work / "apply.log"
-        # 必须带 BOM：PowerShell 5.1 按 ANSI 读无 BOM 的 .ps1，中文会变成乱码
-        # 并让引号失配（踩过：脚本直接 ParserError，替换没发生也不留日志）
-        script.write_text(self._apply_script(), encoding="utf-8-sig")
+        script = render_apply_script(
+            wait_pid=wait_pid or os.getpid(), zip_path=zip_path, dest=root,
+            exe=exe_path, log_path=log_path, restart=restart,
+            cleanup_zip=_is_our_download(zip_path))
 
         # 显式给全路径：CreateProcess 的 PATH 解析在某些环境里会找不到 powershell
         shell = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
-        args = [
-            shell, "-NoProfile", "-ExecutionPolicy", "Bypass",
-            "-File", str(script),
-            "-WaitPid", str(int(wait_pid or os.getpid())),
-            "-Zip", str(zip_path),
-            "-Dest", str(root),
-            "-Exe", str(exe_path),
-            "-Log", str(log_path),
-        ]
-        if not restart:
-            args.append("-NoRestart")
+        # 不给 -ExecutionPolicy Bypass：它是给「运行 .ps1 文件」用的，策略本来就管不到
+        # -EncodedCommand（实测 Restricted / AllSigned 下都照跑）。少一个「绕过策略」的
+        # 开关，就少一个被别的东西顺手借用的理由。
+        args = [shell, "-NoProfile", "-NonInteractive",
+                "-EncodedCommand", encode_command(script)]
 
         flags = 0
         if os.name == "nt":
@@ -724,33 +824,35 @@ class Updater:
             CREATE_NEW_PROCESS_GROUP = 0x00000200
             CREATE_NO_WINDOW = 0x08000000
             flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
-        subprocess.Popen(args, close_fds=True, creationflags=flags,
-                         cwd=str(work), stdin=subprocess.DEVNULL,
-                         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        log.info("更新脚本已启动：%s（等待 pid %s 退出）", script, wait_pid or os.getpid())
-        return {"script": str(script), "log": str(log_path), "root": str(root),
+        try:
+            subprocess.Popen(args, close_fds=True, creationflags=flags,
+                             cwd=str(work), stdin=subprocess.DEVNULL,
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+        except OSError as exc:
+            raise UpdateError(f"启动替换脚本失败（{shell}）：{exc}") from exc
+        log.info("替换脚本已启动（-EncodedCommand，不落盘）：工作目录 %s，日志 %s，"
+                 "等待 pid %s 退出", work, log_path, wait_pid or os.getpid())
+        return {"work": str(work), "log": str(log_path), "root": str(root),
                 "restart": restart}
 
-    @staticmethod
-    def _apply_script() -> str:
-        """替换脚本。刻意只用 PowerShell 5.1 就有的 cmdlet。"""
-        return APPLY_SCRIPT
 
-
-APPLY_SCRIPT = r"""param(
-    [Parameter(Mandatory=$true)][int]$WaitPid,
-    [Parameter(Mandatory=$true)][string]$Zip,
-    [Parameter(Mandatory=$true)][string]$Dest,
-    [Parameter(Mandatory=$true)][string]$Exe,
-    [Parameter(Mandatory=$true)][string]$Log,
-    [switch]$NoRestart
-)
+APPLY_SCRIPT = r"""# LCSAY 更新脚本 —— 由 update.py 的 render_apply_script() 内联参数后，经
+# `powershell -EncodedCommand` 交给系统。磁盘上没有这个文件，要改只能改源码。
+#
+# 下面七行是「参数」，全部是 PowerShell 单引号字面量（不做 $ 展开）。
+$WaitPid = __WAIT_PID__
+$Zip = __ZIP__
+$Dest = __DEST__
+$Exe = __EXE__
+$Log = __LOG__
+$NoRestart = __NO_RESTART__
+$CleanupZip = __CLEANUP__
 
 $ErrorActionPreference = "Stop"
 
 function Write-Log([string]$Message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
-    try { Add-Content -Path $Log -Value $line -Encoding UTF8 } catch { }
+    try { Add-Content -LiteralPath $Log -Value $line -Encoding UTF8 } catch { }
 }
 
 Write-Log "开始更新：zip=$Zip dest=$Dest exe=$Exe waitPid=$WaitPid"
@@ -783,13 +885,13 @@ try {
         [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $stage)
     }
     $stagedExe = Join-Path $stage "LCSAY.exe"
-    if (-not (Test-Path $stagedExe)) { throw "更新包里没有 LCSAY.exe" }
+    if (-not (Test-Path -LiteralPath $stagedExe)) { throw "更新包里没有 LCSAY.exe" }
 
     # 3) 备份旧目录（失败可回滚）
     $backup = Join-Path $env:TEMP ("lcsay-backup-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
-    if (Test-Path $Dest) {
+    if (Test-Path -LiteralPath $Dest) {
         Write-Log "备份旧版本到 $backup"
-        Copy-Item -Path $Dest -Destination $backup -Recurse -Force -ErrorAction Stop
+        Copy-Item -LiteralPath $Dest -Destination $backup -Recurse -Force -ErrorAction Stop
     }
 
     # 4) 覆盖文件（不删除 Dest 里用户自己的东西，例如 portable.txt / data）
@@ -798,9 +900,15 @@ try {
     Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
     Write-Log "覆盖完成，备份保留在 $backup"
 
-    # 5) 重启
+    # 5) 装完了就把安装包删掉：它躺在随机私有目录里，留着是几百 MB 垃圾
+    if ($CleanupZip -and (Test-Path -LiteralPath $Zip)) {
+        Remove-Item -LiteralPath $Zip -Force -ErrorAction SilentlyContinue
+        Write-Log "已删除安装包"
+    }
+
+    # 6) 重启
     if (-not $NoRestart) {
-        if (Test-Path $Exe) {
+        if (Test-Path -LiteralPath $Exe) {
             Start-Process -FilePath $Exe -WorkingDirectory $Dest
             Write-Log "已启动新版本"
         } else {
@@ -813,7 +921,7 @@ try {
     exit 0
 } catch {
     Write-Log ("更新失败：" + $_.Exception.Message)
-    if (-not $NoRestart -and (Test-Path $Exe)) {
+    if (-not $NoRestart -and (Test-Path -LiteralPath $Exe)) {
         Write-Log "尝试用旧版本重新启动"
         Start-Process -FilePath $Exe -WorkingDirectory $Dest
     }

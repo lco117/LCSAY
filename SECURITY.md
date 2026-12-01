@@ -48,6 +48,9 @@
 - ASR 模型钉死官方 SHA256（`f081b2d5…`，与 HuggingFace `lfs.oid` 一致）；
   镜像不给哈希即拒绝安装。
 - 更新 zip 解压前检查路径穿越；下载源限制在 GitHub 域内。
+- 替换脚本**不落盘**：参数内联后整段脚本走 `powershell -EncodedCommand`，
+  临时目录名随机（`%TEMP%\lcsay-update-<随机串>`），所以既没有可被替换的 `.ps1`
+  文件，也不需要 `-ExecutionPolicy Bypass`。
 
 ## 明确已知、暂不修复的行为
 

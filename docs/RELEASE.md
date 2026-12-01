@@ -220,7 +220,9 @@ CI：写了 `secrets.LCSAY_SIGNING_KEY`（32 字节种子的 hex）就自动签�
 编进去那批）→ 发一版带新公钥的程序 → 之后才能只用新 key 签。
 
 排查：`LCSAY.exe check-update` 会打印命中的线路、签名有无与 keyid；更新卡住看
-`%TEMP%\lcsay-update\` 下的 `.part` 与日志里的「线路 x/y 失败」。
+`%TEMP%\lcsay-update-<随机串>\` 下的 `.part` 与 `apply.log` 里的「线路 x/y 失败」。
+工作目录每次更新都是新的随机名（`tempfile.mkdtemp`），脚本本身不落盘 —— 参数内联后
+走 `powershell -EncodedCommand`，磁盘上没有可以被替换的 `.ps1`。
 
 注意 `urllib` 会自带系统代理（Windows 读 WinINET 设置，不是环境变量）：装了 Clash
 之类的机器上「直连」也会走本机代理，只是慢 —— 同机器同一包，v4 18.5 MB/s、
