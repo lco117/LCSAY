@@ -299,6 +299,7 @@ A word on the newer modules (the rest is covered in [docs/ARCHITECTURE.md](docs/
 | `scripts/make_screenshots.py` | Boots the real GUI and captures every screenshot (`--lang` for other UI languages) |
 | `scripts/make_demo_gif.py` | Drives a real `OverlayBar` frame by frame and encodes `docs/assets/demo.gif` (palette + LZW + frame diff, no Pillow) |
 | `scripts/check_readme.py` | CI gate for the docs: dead relative links, EN/CN section drift, missing images |
+| `scripts/check_gif.py` | Decodes `demo.gif` pixel by pixel and fails if a frame came out nearly empty — a structurally valid GIF can still show nothing |
 
 ## Roadmap
 

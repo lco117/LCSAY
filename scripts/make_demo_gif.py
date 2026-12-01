@@ -92,11 +92,16 @@ class _Bits:
 
 
 def lzw(indices: bytes) -> bytes:
-    """GIF 的 LZW，固定 9 位码。
+    """GIF 的 LZW，**固定 9 位码**，码表满 511 条就主动发 CLEAR 重置。
 
-    码表满 511 条就主动发 CLEAR 重置，这样永远不用改码长——少一类 off-by-one
-    的坑。代价只是每 250 来个新序列重来一遍表，对大面积纯色的界面截图几乎没有
-    影响。
+    为什么不去做标准的码长增长：解码器是拿自己的表大小决定下一次读几位的
+    （giflib 在表超过 ``1 << bits`` 时升位），编码器一旦和它的计数错开一位，
+    从那一条往后全是垃圾——表现出来就是动图「闪一下就不见了」。固定 9 位 +
+    提前 CLEAR，两边永远不会因为升位时机打架；代价是每 250 来个新序列重来
+    一遍表，对大面积纯色的界面截图几乎没有影响（实测 24 KB）。
+
+    CLEAR 之后**必须立刻重新开始**（下一轮直接以当前符号当前缀），不能顺手
+    把当前组合塞进新表——解码器收到 CLEAR 时表已经清空，多塞一条就是错位。
     """
     clear, end = 256, 257
     bits = _Bits()
@@ -111,10 +116,12 @@ def lzw(indices: bytes) -> bytes:
             prefix = found
             continue
         bits.write(prefix, 9)
-        if next_code >= 512:
+        if next_code >= 511:                      # 9 位装不下了：重置码表
             bits.write(clear, 9)
             table.clear()
             next_code = 258
+            prefix = value
+            continue
         table[key] = next_code
         next_code += 1
         prefix = value

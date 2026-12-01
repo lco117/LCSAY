@@ -96,6 +96,12 @@
   时相对路径没跟着改）。
 - `pyproject.toml` 关键词从 6 个扩到 12 个，补上 speech-to-text / live-caption / subtitle /
   offline / osc 这些用户真的会搜的词。
+- **演示动图「闪一下就没了」的修复**：`make_demo_gif.py` 的 LZW 码长写错——编码器固定 9 位，
+  解码器却按自己的表大小升位（giflib 在表超过 `1 << bits` 时改读 10 位），两边从第 512 条起
+  错开，后面的码全解成垃圾。文件和帧数都正常，`System.Drawing` 也能打开，只有画面是空的。
+  现在固定 9 位 + 码表到 511 条就发 CLEAR，CLEAR 之后立刻重新开始（不顺手塞新表项，
+  否则又是错位）。配套新增 `scripts/check_gif.py`：真把像素解出来数，每帧绘制比例低于
+  50% 就报错——「文件能不能读」验证不了这类问题。
 - **`docs/GAP-OVR-Overlay-Translator.md` 并入 README 对比表后删除**。那份文档的能力矩阵里
   有一列「LCSAY 现状」，写的是 1.1.0 之前的判断（只有麦克风 / 完全没有 OCR / 只有云端翻译），
   三项都做完了，于是同一个仓库里有两份互相打脸的材料。矩阵整体并进 README「跟同类比」，

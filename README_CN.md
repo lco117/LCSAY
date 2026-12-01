@@ -277,6 +277,7 @@ docs/             使用说明、FAQ、架构、同类对比
 | `scripts/make_screenshots.py` | 真起一次 GUI 抓所有截图（支持 `--lang` 出多语言界面图） |
 | `scripts/make_demo_gif.py` | 逐帧驱动真的 `OverlayBar`，编码出 `docs/assets/demo.gif`（调色板 + LZW + 帧差分，不用 Pillow） |
 | `scripts/check_readme.py` | 文档的 CI 门禁：失效的相对链接、中英章节漂移、缺图 |
+| `scripts/check_gif.py` | 把 `demo.gif` 的像素真解出来数一遍，某帧几乎没画出东西就报错——结构合法的 GIF 也可能什么都不显示 |
 
 ## 路线图
 
