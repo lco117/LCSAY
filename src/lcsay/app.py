@@ -286,7 +286,7 @@ class LCSAYApp:
             from .fonts import describe
 
             log.info("界面字体：%s", describe())
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         self.events: queue.Queue = queue.Queue()
         self.engine = Engine(lambda: self.settings, on_event=self._on_engine_event)
@@ -413,7 +413,7 @@ class LCSAYApp:
         """按名字取分页序号。向导里跳页必须用它 —— 硬编码的数字会在加页后指错。"""
         try:
             labels = list(self.tabs_bar.labels)     # type: ignore[attr-defined]
-        except Exception:
+        except Exception:  # noqa: BLE001
             labels = []
         for index, label in enumerate(labels):
             if label == name or untr(label) == name:
@@ -563,7 +563,7 @@ class LCSAYApp:
                 continue
             try:
                 child.destroy()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self._build_styles()
         self._build_layout()
@@ -571,7 +571,7 @@ class LCSAYApp:
         self._load_into_widgets()
         try:
             self._apply_overlay_style()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         wizard = getattr(self, "wizard", None)
         if wizard is not None:
@@ -1267,18 +1267,18 @@ class LCSAYApp:
         if bar is not None:
             try:
                 bar.configure(value=0)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self._set_ocr_progress_text(tr("0% · 已下载 0.0 / 29.6 MB"))
         button = getattr(self, "ocr_download_btn", None)
         if button is not None:
             try:
                 button.configure(state="disabled")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         try:
             self.status_label.configure(text=tr("正在下载图像识别模型（约 29.6 MB）…"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _on_ocr_download_done(self, payload: dict) -> None:
@@ -1287,13 +1287,13 @@ class LCSAYApp:
         if button is not None:
             try:
                 button.configure(state="normal")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         bar = getattr(self, "ocr_progress", None)
         if bar is not None:
             try:
                 bar.configure(value=100 if payload.get("ok") else 0)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self._refresh_ocr_labels()
         self._set_ocr_progress_text(
@@ -1305,13 +1305,13 @@ class LCSAYApp:
                 self.status_label.configure(
                     text=tr("图像识别模型已就绪（{n} 个字符，{s} 秒）").format(
                         n=int(result.get("charset", 0)), s=result.get("seconds", 0)))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         else:
             try:
                 self.status_label.configure(
                     text=tr("下载失败：{err}").format(err=str(payload.get("error"))[:80]))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
     def _ocr_pick_region(self) -> None:
@@ -1334,7 +1334,7 @@ class LCSAYApp:
         if previous is not None:                # 连按两次快捷键：先收掉上一块覆盖层
             try:
                 previous.destroy()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         win = tk.Toplevel(self.root)
         self._region_win = win
@@ -1342,7 +1342,7 @@ class LCSAYApp:
         win.attributes("-topmost", True)
         try:
             win.attributes("-alpha", 0.35)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         win.geometry(f"{width}x{height}+{left}+{top}")
         canvas = tk.Canvas(win, bg="#000000", highlightthickness=0, cursor="crosshair")
@@ -1356,7 +1356,7 @@ class LCSAYApp:
         def close_win() -> None:
             try:
                 win.destroy()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
             if getattr(self, "_region_win", None) is win:
                 self._region_win = None
@@ -1393,7 +1393,7 @@ class LCSAYApp:
         try:
             canvas.create_text(width // 2, 60, fill="#ffffff",
                                font=(BASE_FONT, 16), text=tr("拖动鼠标框住要识别的区域，Esc 取消"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _ocr_enabled_now(self) -> bool:
@@ -1587,7 +1587,7 @@ class LCSAYApp:
         for getter in ("pack_slaves", "grid_slaves"):
             try:
                 existing.extend(getattr(parent, getter)() or [])
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         if existing and parent.pack_slaves():
             card.pack(fill="x", pady=(14, 2))
@@ -1694,7 +1694,7 @@ class LCSAYApp:
 
             default_name = default_output_name()
             devices = list_loopback_devices() + list_mix_devices()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             devices, default_name = [], ""
             log.info("探测系统声音设备失败：%s", exc)
         names: list[str] = []
@@ -1725,7 +1725,7 @@ class LCSAYApp:
         try:
             self.status_label.configure(
                 text=tr("系统声音设备已切换：{name}").format(name=raw or tr("自动")))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     # ---------- 翻译页：本地翻译模型分区 ----------
@@ -1746,7 +1746,7 @@ class LCSAYApp:
         if state is not None:
             try:
                 info = self.engine.local_status()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 info = {}
             model = info.get("model") or {}
             runtime = info.get("runtime") or {}
@@ -1768,7 +1768,7 @@ class LCSAYApp:
         }.get(action, "")
         try:
             self.status_label.configure(text=text)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         log.info("本地翻译模型：%s", action)
 
@@ -1876,7 +1876,7 @@ class LCSAYApp:
                 pass
         try:
             self.status_label.configure(text=tr("正在下载推理运行时（约 30 MB）…"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _mt_local_load(self) -> None:
@@ -1896,7 +1896,7 @@ class LCSAYApp:
         threading.Thread(target=work, name="mt-local-load", daemon=True).start()
         try:
             self.status_label.configure(text=tr("正在加载本地模型（首次约 3~8 秒）…"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _mt_local_unload(self) -> None:
@@ -1910,7 +1910,7 @@ class LCSAYApp:
                     else tr("当前没有已加载的本地模型。")
                 )
             )
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _on_mt_local_progress(self, payload: dict) -> None:
@@ -1976,7 +1976,7 @@ class LCSAYApp:
             text = tr("下载失败：{err}").format(err=str(payload.get("error"))[:90])
         try:
             self.status_label.configure(text=text)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _on_mt_local_load_done(self, payload: dict) -> None:
@@ -1997,7 +1997,7 @@ class LCSAYApp:
             text = tr("加载失败：{err}").format(err=str(payload.get("error"))[:90])
         try:
             self.status_label.configure(text=text)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     # ---------- OCR 页 ----------
@@ -2108,7 +2108,7 @@ class LCSAYApp:
         try:
             self.status_label.configure(
                 text=tr("图像识别需要下载检测与识别两个模型文件（约 29.6 MB）。"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         log.info("图像识别模型：%s", action)
 
@@ -2123,7 +2123,7 @@ class LCSAYApp:
         if previous is not None:
             try:
                 previous.destroy()          # 主题切换会重建界面，旧窗口必须先收掉
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self.speaker_pin = None
         if not self.settings.speaker_pin:
@@ -2135,13 +2135,13 @@ class LCSAYApp:
                 self.root, self.palette, title=tr("系统声音"),
                 x=int(self.settings.speaker_pin_x), y=int(self.settings.speaker_pin_y),
                 on_move=self._on_pin_moved, on_close=self._on_speaker_pin_closed)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("创建系统声音固定窗口失败：%s", exc)
             self.speaker_pin = None
             return
         try:
             self.engine.router.register("speaker", self._on_pin_text)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("注册固定窗口出口失败：%s", exc)
 
     def _show_ocr_pin(self, box) -> None:
@@ -2158,7 +2158,7 @@ class LCSAYApp:
             from .screen import virtual_screen
 
             _, _, _, height = virtual_screen()
-        except Exception:
+        except Exception:  # noqa: BLE001
             height = 1080
         y = over_bottom + 6
         if y + 200 > height:
@@ -2392,12 +2392,12 @@ class LCSAYApp:
         try:
             self.settings = self._collect()
             self.settings.save()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("保存配置失败：%s", exc)
         info: dict = {}
         try:
             info = self.engine.apply_hotwords()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("推送热词表失败：%s", exc)
         self._refresh_hotword_status(info)
         count = info.get("count", len(self._hotword_terms()))
@@ -2928,7 +2928,7 @@ class LCSAYApp:
     def _refresh_stats_inner(self) -> None:
         try:
             summary = self.engine.stats.summary()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return
         try:
             self._refresh_channel_stats(summary)
@@ -3263,7 +3263,7 @@ class LCSAYApp:
                                                backend=backend, size=status["size_label"]))
             try:
                 self.load_btn.configure_text("重新加载")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         elif status["present"]:
             self.model_label.configure(text=tr("已下载 · {size}", size=status["size_label"]))
@@ -3285,7 +3285,7 @@ class LCSAYApp:
         if self._save_job is not None:
             try:
                 self.root.after_cancel(self._save_job)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self._save_job = self.root.after(SAVE_DEBOUNCE_MS, self._save)
 
@@ -3356,17 +3356,17 @@ class LCSAYApp:
         try:
             self.settings = self._collect()
             self.settings.save()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("保存配置失败：%s", exc)
             return
         try:
             self._apply_overlay_style()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         # 热词表热更新：已加载的会话下一轮解码就用新表（没加载则等下次加载带上）
         try:
             self.engine.apply_hotwords()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("推送热词表失败：%s", exc)
         if self.settings.asr_backend != previous_backend and self.engine.asr is not None:
             if self._model_loading:
@@ -3449,7 +3449,7 @@ class LCSAYApp:
             untr(self.overlay_theme_var.get()), self.settings.overlay_theme)
         try:
             self._apply_overlay_style()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         self._schedule_save()
 
@@ -3535,7 +3535,7 @@ class LCSAYApp:
         self._toast_visible = False
         try:
             self.toast.place_forget()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _later_update(self) -> None:
@@ -3548,7 +3548,7 @@ class LCSAYApp:
             self.settings.skipped_version = self.update_info.tag.lstrip("v")
             try:
                 self.settings.save()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
             save_state(skipped_version=self.settings.skipped_version, last_check_ts=time.time())
         self._hide_update_toast()
@@ -3602,7 +3602,7 @@ class LCSAYApp:
                         info.tag, info.route)
             try:
                 webbrowser.open(info.html_url)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
             return
         self.update_busy = True
@@ -3672,7 +3672,7 @@ class LCSAYApp:
         """先关引擎和窗口，进程退出后替换脚本才会动手。"""
         try:
             self.settings.save()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         self.quit()
 
@@ -3745,7 +3745,7 @@ class LCSAYApp:
                 if bar is not None:
                     try:
                         bar.configure(value=percent)
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         pass
                 self._set_ocr_progress_text("{:.0f}% · {:.1f} / {:.1f} MB".format(
                     percent, have / 1048576, total / 1048576))
@@ -4104,7 +4104,7 @@ class LCSAYApp:
         try:
             self.load_btn.configure_text("加载中…")
             self.load_btn.set_enabled(False)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         threading.Thread(target=self._model_load_worker, args=(auto,),
                          name="model-load", daemon=True).start()
@@ -4137,7 +4137,7 @@ class LCSAYApp:
             self.load_btn.configure_text("重新加载")
             self.load_btn.set_enabled(True)
             self.model_label.configure(text=f"已加载 · {backend}")
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         self.status_label.configure(
             text=f"模型就绪：{backend} · 加载 {load_s}s · 预热 {warm}s")
@@ -4148,7 +4148,7 @@ class LCSAYApp:
         try:
             self.load_btn.configure_text("加载模型")
             self.load_btn.set_enabled(True)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         self.status_label.configure(text=message)
         if not payload.get("auto"):
@@ -4506,7 +4506,7 @@ class LCSAYApp:
             from .osc_guide import OscGuide
 
             OscGuide(self).show()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("OSC 教程打不开：%s", exc)
 
     # ---------- 托盘 ----------
@@ -4527,7 +4527,7 @@ class LCSAYApp:
             if not self.tray.start():
                 log.info("托盘没挂上（继续无托盘运行）")
                 self.tray = None
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("托盘不可用：%s", exc)
             self.tray = None
 
@@ -4969,7 +4969,7 @@ class LCSAYApp:
             import os
 
             os.startfile(str(path))  # type: ignore[attr-defined]
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             messagebox.showinfo(tr("打开失败"), tr(str(exc)))
 
     def quit(self) -> None:
@@ -4990,13 +4990,13 @@ class LCSAYApp:
         watchdog.start()
         try:
             self._hide_tip()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         try:
             if self.tray is not None:
                 self.tray.stop()      # 托盘线程要自己退出，否则进程退不干净
                 self.tray = None
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         # 托盘菜单是 Win32 原生菜单，动作通过队列回到主线程，此时不在任何 Tk 嵌套
         # 循环里 —— 可以就地收尾。以前要绕 after(0) 是因为动作跑在 tk_popup 的
@@ -5007,40 +5007,40 @@ class LCSAYApp:
         try:
             if self.hotkey is not None:
                 self.hotkey.stop()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         try:
             self._save()              # 必须在控件还活着的时候收配置
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         try:
             self.overlay.destroy()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         try:
             self.engine.close()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         try:
             from .fonts import unregister
 
             unregister()          # 撤销进程内的字体私有注册
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         try:
             chrome = getattr(self, "chrome", None)
             if chrome is not None:
                 chrome.destroy()  # 恢复原始窗口过程，别把 ctypes 回调留到收尾
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         for step in (self.root.quit, self.root.destroy):
             try:
                 step()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         try:
             logging.shutdown()        # 日志落盘，再走人
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         os._exit(0)
 

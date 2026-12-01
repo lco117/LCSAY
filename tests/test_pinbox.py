@@ -35,7 +35,7 @@ def test_pinbox_renders_newest_first():
     tk = pytest.importorskip("tkinter")
     try:
         root = tk.Tk()
-    except Exception:
+    except Exception:  # noqa: BLE001
         pytest.skip("没有可用的 Tk 显示环境")
     root.withdraw()
     from lcsay.pinbox import PinBox

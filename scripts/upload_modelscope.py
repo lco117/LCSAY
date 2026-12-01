@@ -46,7 +46,7 @@ def say(msg: str) -> None:
 for _stream in (sys.stdout, sys.stderr):
     try:
         _stream.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
 
 
@@ -152,7 +152,7 @@ def resolve_token(token: str | None) -> str:
     try:
         from modelscope.hub.api import ModelScopeConfig
         cookies = ModelScopeConfig.get_cookies()
-    except Exception:
+    except Exception:  # noqa: BLE001
         cookies = None
     if cookies:
         for cookie in cookies:
@@ -228,7 +228,7 @@ def main() -> int:
         api.create_model(repo, visibility=5, license="Apache License 2.0",
                          original_model_id=BASE_MODEL)
         say(f"      已创建仓库 {repo}（public）")
-    except Exception as exc:              # 已存在 / 无权限差异都允许继续试上传
+    except Exception as exc:              # 已存在 / 无权限差异都允许继续试上传  # noqa: BLE001
         say(f"      仓库已存在或无需创建：{str(exc)[:160]}")
     info = api.upload_folder(
         repo_id=repo, folder_path=stage_dir, path_in_repo="",

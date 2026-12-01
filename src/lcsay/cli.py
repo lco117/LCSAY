@@ -26,7 +26,7 @@ def _ensure_console() -> None:
         try:
             sys.stdout.reconfigure(encoding="utf-8")
             sys.stderr.reconfigure(encoding="utf-8")
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         return
     try:
@@ -35,7 +35,7 @@ def _ensure_console() -> None:
         if ctypes.windll.kernel32.AttachConsole(-1):
             sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)
             sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
 
 
@@ -45,7 +45,7 @@ def _p(*args) -> None:
         return
     try:
         print(*args)
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
 
 
@@ -178,7 +178,7 @@ def _cmd_self_test(args) -> int:
         try:
             __import__(module)
             _p(f"  [ok] 依赖 {module}")
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             ok = False
             _p(f"  [!!] 依赖 {module}: {exc}")
 
@@ -186,7 +186,7 @@ def _cmd_self_test(args) -> int:
         import transcribe_cpp
 
         _p(f"  [ok] transcribe_cpp {getattr(transcribe_cpp, '__version__', '')}")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         ok = False
         _p(f"  [!!] transcribe_cpp: {exc}")
 
@@ -206,7 +206,7 @@ def _cmd_self_test(args) -> int:
         import numpy as np
 
         _p(f"  [ok] Silero VAD（静音概率 {vad.probability(np.zeros(512, dtype=np.float32)):.3f}）")
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         ok = False
         _p(f"  [!!] Silero VAD: {exc}")
 
@@ -223,7 +223,7 @@ def _cmd_self_test(args) -> int:
         else:
             _p(f"  [!!] 翻译端点连不上：{settings.base_url}")
         translator.close()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         ok = False
         _p(f"  [!!] 翻译端点: {exc}")
 

@@ -75,7 +75,7 @@ class ChannelRouter:
             try:
                 sink(payload, dict(meta or {}))
                 ok = True
-            except Exception as exc:            # 出口炸了不能连累其他出口
+            except Exception as exc:            # 出口炸了不能连累其他出口  # noqa: BLE001
                 log.info("通道 %s 的出口失败：%s", channel, exc)
         if ok:
             self.delivered += 1

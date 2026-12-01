@@ -290,7 +290,7 @@ class OcrWatcher(threading.Thread):
         while not self._stop.wait(self.interval):
             try:
                 self.tick()
-            except Exception as exc:            # 后台线程绝不能因为一次抓屏失败就退出
+            except Exception as exc:            # 后台线程绝不能因为一次抓屏失败就退出  # noqa: BLE001
                 self.last_error = str(exc)
                 log.info("OCR 轮询失败：%s", exc)
 
@@ -320,7 +320,7 @@ class OcrWatcher(threading.Thread):
         if self.on_text is not None:
             try:
                 self.on_text(text, {"ms": round(self.last_ms)})
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("OCR 回调失败：%s", exc)
 
     def stop(self) -> None:

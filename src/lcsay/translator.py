@@ -162,7 +162,7 @@ def _is_disconnect(exc: BaseException) -> bool:
             return False
         if isinstance(exc, openai.APIConnectionError):
             return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
     import httpx
 
@@ -251,7 +251,7 @@ class LLMTranslator:
         try:
             resp = self._http.get(f"{base}/models", timeout=timeout)
             resp.raise_for_status()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("翻译端点预热失败（不影响使用）：%s", exc)
             return -1.0
         return time.time() - t0
@@ -259,7 +259,7 @@ class LLMTranslator:
     def close(self) -> None:
         try:
             self._http.close()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _pair_is_bad(self, src: str, dst: str) -> bool:
@@ -335,7 +335,7 @@ class LLMTranslator:
         self.last_latency = time.time() - t0
         try:
             self.last_usage = resp.usage.model_dump() if resp.usage else None
-        except Exception:
+        except Exception:  # noqa: BLE001
             self.last_usage = None
         return (resp.choices[0].message.content or "").strip()
 

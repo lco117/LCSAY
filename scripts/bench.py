@@ -46,7 +46,7 @@ def _nvidia_vram_mb() -> int | None:
             capture_output=True, text=True, timeout=10, creationflags=NO_WINDOW,
         )
         return int(out.stdout.strip().splitlines()[0])
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
 
 
@@ -81,7 +81,7 @@ def _env() -> dict:
         import transcribe_cpp
 
         info["transcribe_cpp"] = getattr(transcribe_cpp, "__version__", "?")
-    except Exception:
+    except Exception:  # noqa: BLE001
         info["transcribe_cpp"] = "missing"
     exe = shutil.which("nvidia-smi") or r"C:\Windows\System32\nvidia-smi.exe"
     try:
@@ -90,7 +90,7 @@ def _env() -> dict:
             capture_output=True, text=True, timeout=10, creationflags=NO_WINDOW,
         )
         info["gpu"] = " / ".join(x.strip() for x in out.stdout.strip().splitlines() if x.strip())
-    except Exception:
+    except Exception:  # noqa: BLE001
         info["gpu"] = "unknown"
     return info
 
@@ -291,7 +291,7 @@ def main() -> int:
         for backend in ("cpu", "vulkan"):
             try:
                 row = bench_asr(backend, repeat_asr)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 row = {"backend": backend, "error": f"{type(exc).__name__}: {exc}"}
             rows.append(row)
             if "error" in row:

@@ -51,7 +51,7 @@ def record_rms(device: int, seconds: float = 3.0) -> dict:
     try:
         data = sd.rec(int(seconds * rate), samplerate=rate, channels=ch,
                       dtype="float32", device=device, blocking=True)
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         return {"error": f"{type(exc).__name__}: {exc}"}
     pcm = np.asarray(data, dtype=np.float32).reshape(-1)
     if not pcm.size:
@@ -87,7 +87,7 @@ def probe_pyaudiowpatch() -> None:
 def main() -> int:
     try:                       # Windows 控制台默认 cp1252，中文直接炸
         sys.stdout.reconfigure(encoding="utf-8", errors="replace")
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
     ap = argparse.ArgumentParser()
     ap.add_argument("--record", action="store_true", help="逐个录制疑似混音设备")

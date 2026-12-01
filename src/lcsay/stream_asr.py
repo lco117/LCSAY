@@ -189,7 +189,7 @@ class RollingStreamASR:
                 text = (got.text or "").strip()
             else:
                 text = (self._asr.transcribe(window).text or "").strip()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
         self.last_infer_ms = (time.time() - t0) * 1000.0
         self.infer_total += self.last_infer_ms / 1000.0

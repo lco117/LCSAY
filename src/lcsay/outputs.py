@@ -60,7 +60,7 @@ class ChatboxSender:
         with self._lock:
             try:
                 self._ensure().send_message(CHATBOX_INPUT, [payload, True, self.cfg.play_sound])
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.warning("OSC 发送失败（VRChat 没开？）：%s", exc)
                 return ""
             self._last_send = time.monotonic()
@@ -70,7 +70,7 @@ class ChatboxSender:
         """显示/隐藏「正在输入」气泡。"""
         try:
             self._ensure().send_message(CHATBOX_TYPING, [bool(active)])
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def wait_turn(self, min_interval: float) -> float:
@@ -130,7 +130,7 @@ def set_clipboard(text: str) -> bool:
             return True
         finally:
             user32.CloseClipboard()
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.info("写剪贴板失败：%s", exc)
         return False
 
@@ -148,7 +148,7 @@ def send_ctrl_v() -> bool:
         user32.keybd_event(VK_V, 0, KEYEVENTF_KEYUP, 0)
         user32.keybd_event(VK_CONTROL, 0, KEYEVENTF_KEYUP, 0)
         return True
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.info("发送 Ctrl+V 失败：%s", exc)
         return False
 

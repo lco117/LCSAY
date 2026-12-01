@@ -45,7 +45,7 @@ BODY_PARTS = (SUBTITLE, FOOTER_HINT)
 def _load(path: Path) -> tk.PhotoImage | None:
     try:
         image = tk.PhotoImage(file=str(path))
-    except Exception:
+    except Exception:  # noqa: BLE001
         return None
     return image.subsample(_IMAGE_SCALE) if _IMAGE_SCALE > 1 else image
 

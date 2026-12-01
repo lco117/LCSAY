@@ -158,7 +158,7 @@ class AsrQueue:
                 self._busy = True
             try:
                 result = asr.transcribe(job.pcm)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 self.failed += 1
                 log.info("识别失败（%s）：%s", job.channel, exc)
                 with self._cv:
@@ -173,7 +173,7 @@ class AsrQueue:
             if self._on_text is not None:
                 try:
                     self._on_text(job.channel, job, result)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     log.info("识别回调失败（%s）：%s", job.channel, exc)
 
     # ---------- 观测 ----------

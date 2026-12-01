@@ -192,7 +192,7 @@ class TrayIcon:
         if hwnd:
             try:
                 self._user32.PostMessageW(hwnd, WM_CLOSE, 0, 0)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         thread, self._thread = self._thread, None
         if thread is not None and thread.is_alive():
@@ -208,7 +208,7 @@ class TrayIcon:
         try:
             self._create_window()
             self._add_icon()
-        except Exception as exc:            # 被安全软件拦、没有资源管理器……都会走到这里
+        except Exception as exc:            # 被安全软件拦、没有资源管理器……都会走到这里  # noqa: BLE001
             log.info("托盘初始化失败：%s", exc)
             self._ready.set()
             return
@@ -219,7 +219,7 @@ class TrayIcon:
             while self._user32.GetMessageW(ctypes.byref(msg), None, 0, 0) > 0:
                 self._user32.TranslateMessage(ctypes.byref(msg))
                 self._user32.DispatchMessageW(ctypes.byref(msg))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("托盘消息循环退出：%s", exc)
         finally:
             self._ok = False
@@ -282,13 +282,13 @@ class TrayIcon:
         if self._nid is not None:
             try:
                 self._shell32.Shell_NotifyIconW(NIM_DELETE, ctypes.byref(self._nid))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
             self._nid = None
         if self._hicon:
             try:
                 self._user32.DestroyIcon(self._hicon)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
             self._hicon = None
 
@@ -388,7 +388,7 @@ class TrayIcon:
             return
         try:
             self.on_event(action)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("托盘回调失败：%s", exc)
 
     def _wndproc(self, hwnd, msg, wparam, lparam):
@@ -404,7 +404,7 @@ class TrayIcon:
                 # 资源管理器重启过：图标全没了，重新挂一次（顺便重建 HICON）
                 try:
                     self._add_icon()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
                 return 0
             if msg == WM_CLOSE:
@@ -414,6 +414,6 @@ class TrayIcon:
             if msg == WM_DESTROY:
                 self._user32.PostQuitMessage(0)
                 return 0
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("托盘窗口过程异常：%s", exc)
         return self._user32.DefWindowProcW(hwnd, msg, wparam, lparam)

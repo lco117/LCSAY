@@ -25,7 +25,7 @@ def list_devices() -> list[dict]:
         default_in = None
         try:
             default_in = sd.default.device[0]
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         out: list[dict] = []
         for index, info in enumerate(devices):
@@ -40,7 +40,7 @@ def list_devices() -> list[dict]:
                 "default": index == default_in,
             })
         return out
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 
@@ -49,7 +49,7 @@ def _hostapi_name(index) -> str:
         import sounddevice as sd
 
         return str(sd.query_hostapis(index).get("name") or "")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return ""
 
 
@@ -61,7 +61,7 @@ def device_samplerate(device: int | str | None) -> float:
         info = sd.query_devices(device, "input")
         rate = float(info.get("default_samplerate") or 0)
         return rate if rate > 0 else 48000.0
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 48000.0
 
 
@@ -75,7 +75,7 @@ def find_working_samplerate(device: int | str | None, candidates: list[int] | No
         try:
             sd.check_input_settings(device=device, samplerate=rate, channels=1, dtype="float32")
             return rate
-        except Exception:
+        except Exception:  # noqa: BLE001
             continue
     return int(device_samplerate(device)) or 48000
 

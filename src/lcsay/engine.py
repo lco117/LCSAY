@@ -210,7 +210,7 @@ class Engine:
             return
         try:
             self._on_event(name, payload or {})
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def settings(self):
@@ -341,7 +341,7 @@ class Engine:
         try:
             self._sender(s).typing(bool(active))
             self._typing_lit = bool(active)
-        except Exception as exc:                # 提示发不出去不能连累主链路
+        except Exception as exc:                # 提示发不出去不能连累主链路  # noqa: BLE001
             log.debug("typing 指示发送失败：%s", exc)
 
     def _sender(self, s) -> ChatboxSender:
@@ -369,7 +369,7 @@ class Engine:
                 self._translators.pop(old_key, None)
                 try:
                     old.close()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
             built = build_translator(s)
             self._translators[key] = built
@@ -401,7 +401,7 @@ class Engine:
         warm_translate = -1.0
         try:
             warm_translate = self.get_translator().warmup()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("翻译端点预热失败：%s", exc)
         with self._load_lock:
             self.asr = asr
@@ -443,7 +443,7 @@ class Engine:
         if asr is not None:
             try:
                 asr.close()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self.phase = PHASE_IDLE
 
@@ -541,7 +541,7 @@ class Engine:
             stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
                                     preferred_name=s.speaker_device_name)
             stream.start()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._speaker_seg = None
             self._speaker_phase = "error"
             message = f"打开系统声音失败：{exc}"
@@ -561,7 +561,7 @@ class Engine:
         if stream is not None:
             try:
                 stream.stop()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("关闭系统声音采集失败：%s", exc)
         seg, self._speaker_seg = self._speaker_seg, None
         if seg is not None:
@@ -569,7 +569,7 @@ class Engine:
                 for segment in seg.flush():
                     if segment.duration >= 0.25:
                         self._ensure_asr_queue().submit("speaker", segment.audio)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("收尾系统声音尾段失败：%s", exc)
         self._stop_device_watch()
         self._speaker_phase = "idle"
@@ -588,7 +588,7 @@ class Engine:
             return
         try:
             segments = segmenter.feed(chunk)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("系统声音切句失败：%s", exc)
             return
         for segment in segments:
@@ -596,7 +596,7 @@ class Engine:
                 continue
             try:
                 self._ensure_asr_queue().submit("speaker", segment.audio)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("投递系统声音段失败：%s", exc)
 
     def _start_device_watch(self) -> None:
@@ -616,7 +616,7 @@ class Engine:
         if watcher is not None:
             try:
                 watcher.stop()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
     # ---------- 本地翻译模型 ----------
@@ -627,7 +627,7 @@ class Engine:
             settings = self.settings()
             info = model_status(settings.mt_local_quant)
             runtime = runtime_status()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return {"error": str(exc)}
         engine = self._local_engine
         return {
@@ -643,7 +643,7 @@ class Engine:
         settings = self.settings()
         try:
             from .local_models import model_path, model_status, runtime_exe
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": str(exc)}
         info = model_status(settings.mt_local_quant)
         if not info["installed"]:
@@ -682,7 +682,7 @@ class Engine:
         try:
             from .ocr_models import status as ocr_status
             models = ocr_status()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             models = {"installed": False, "missing": [str(exc)]}
         watcher = self._ocr_watcher
         return {
@@ -715,7 +715,7 @@ class Engine:
             from .ocr import OcrEngine
 
             self._ocr_engine = OcrEngine(det_path(), rec_path(), charset)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._ocr_phase = "error"
             self.last_error = f"加载图像识别模型失败：{exc}"
             log.warning("%s", self.last_error)
@@ -736,14 +736,14 @@ class Engine:
             from .screen import grab
 
             frame = grab(tuple(region) if region else None)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": f"抓屏失败：{exc}"}
         if frame is None:
             return {"ok": False, "error": "抓屏失败：没有拿到画面"}
         began = time.time()
         try:
             result = self._ocr_engine.recognize(frame)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._ocr_phase = "error"
             self.last_error = f"识别失败：{exc}"
             log.warning("%s", self.last_error)
@@ -781,7 +781,7 @@ class Engine:
                 change_ratio=float(getattr(settings, "ocr_change_ratio", 0.012) or 0.012),
                 stable_frames=int(getattr(settings, "ocr_stable_frames", 2) or 2))
             watcher.start()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self._ocr_phase = "error"
             self.last_error = f"启动图像识别失败：{exc}"
             return {"ok": False, "error": self.last_error}
@@ -796,7 +796,7 @@ class Engine:
         if watcher is not None:
             try:
                 watcher.stop()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self._ocr_phase = "idle"
         self.emit("state", self.state())
@@ -873,7 +873,7 @@ class Engine:
                     return
                 try:
                     shared.submit("mic", pcm)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     log.info("投递 VAD 段失败：%s", exc)
 
         self._asr_thread = threading.Thread(target=loop, name="vad-asr", daemon=True)
@@ -915,7 +915,7 @@ class Engine:
             from .vad import trim_silence
 
             trimmed = trim_silence(self._ensure_vad(), pcm)
-        except Exception:
+        except Exception:  # noqa: BLE001
             trimmed = pcm
         if len(trimmed) < 1600:      # < 0.1 s，不值得识别
             return
@@ -950,7 +950,7 @@ class Engine:
             except TypeError:
                 # 外部注入的简化实现（测试、CLI）可能只接受两个参数
                 self._incr.feed(sentence, meta)
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("投递翻译失败：%s", exc)
 
     # ---------- 说话 ----------
@@ -1012,7 +1012,7 @@ class Engine:
         if stream is not None:
             try:
                 stream.stop()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("关闭麦克风失败：%s", exc)
         finals = self._caption.end() if self._caption.active else []
         self.emit("state", self.state())
@@ -1025,7 +1025,7 @@ class Engine:
                 rejected=int(snap.get("window_rejected", 0)),
                 retries=int(snap.get("retries", 0)),
                 failed=int(snap.get("failed", 0)))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         self.stats.save()
 
@@ -1077,10 +1077,10 @@ class Engine:
             try:
                 self.stats.record_pages(self._incr.snapshot())
                 self.stats.save()
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("记录翻页统计失败：%s", exc)
             self._paste_session()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.warning("收尾失败：%s", exc)
             self.emit("error", {"message": f"收尾失败：{exc}"})
         finally:
@@ -1102,7 +1102,7 @@ class Engine:
             from .vad import trim_silence
 
             pcm = trim_silence(self._ensure_vad(), pcm)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         result = self.asr.transcribe(pcm)
         text = (result.text or "").strip()
@@ -1119,7 +1119,7 @@ class Engine:
         if stream is not None:
             try:
                 stream.stop()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self._typing(False)
         self._caption.end()
@@ -1216,7 +1216,7 @@ class Engine:
             trimmed = trim_silence(self._ensure_vad(), pcm)
             if len(trimmed) >= 1600:
                 pcm = trimmed
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         result = self.asr.transcribe(pcm)
         text = (result.text or "").strip()
@@ -1247,7 +1247,7 @@ class Engine:
     def close(self) -> None:
         try:
             self.stats.save()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         self.cancel()
         self._incr.end(wait_s=0.5)
@@ -1255,7 +1255,7 @@ class Engine:
         for translator in list(self._translators.values()):
             try:
                 translator.close()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
         self._translators.clear()
         self._translator = None

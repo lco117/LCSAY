@@ -341,7 +341,7 @@ def verify_sums_signature(sums_bytes: bytes, sig_text: str,
         elif low.startswith("sig:"):
             try:
                 signature = base64.b64decode(line.split(":", 1)[1].strip(), validate=True)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 raise UpdateError(f"{SIG_NAME} 的签名不是合法 base64") from None
         elif low.startswith("lcsay-ed25519-") and low != SIG_FORMAT:
             raise UpdateError(f"{SIG_NAME} 的格式不认识：{line}")

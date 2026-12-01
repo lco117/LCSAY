@@ -317,7 +317,7 @@ class ModelDownloader:
         if self._on_progress is not None:
             try:
                 self._on_progress(self.task.to_dict())
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
     def _run(self, task: DownloadTask, mirror: str | None) -> None:
@@ -343,7 +343,7 @@ class ModelDownloader:
                 task.message = "已取消（下次会从断点继续）"
                 self._emit()
                 return
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 errors.append(f"{item['name']}: {exc}")
                 log.warning("镜像 %s 下载失败：%s", item["name"], exc)
                 task.message = f"{item['label']} 失败，换下一个源"
@@ -369,7 +369,7 @@ class ModelDownloader:
     def _load_done(self, side: Path, total: int, count: int) -> set[int]:
         try:
             data = json.loads(side.read_text("utf-8"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             return set()
         if int(data.get("total") or 0) != int(total) or int(data.get("chunk") or 0) != CHUNK_SIZE:
             return set()
@@ -398,7 +398,7 @@ class ModelDownloader:
                 final = (resp.geturl() or "").strip()
                 try:
                     resp.read(1)
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
         except Exception as exc:            # noqa: BLE001 - 解析不到就用原地址
             log.info("解析 %s 的最终地址失败：%s", mirror["name"], exc)

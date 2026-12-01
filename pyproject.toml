@@ -67,7 +67,14 @@ target-version = "py310"
 #   E/W  pycodestyle —— 缩进、空格、行宽
 #   F    pyflakes   —— 未用 import/variable、f-string 无占位符（真 bug）
 #   I    isort      —— import 排序与分组
-select = ["E", "F", "W", "I"]
+#   BLE  blind-except —— except Exception 吞掉一切（见下方约定）
+select = ["E", "F", "W", "I", "BLE"]
+
+# 本项目在 GUI 事件回调、设备热插拔、网络与外部进程这些边界上一律
+# catch-all 后记日志降级 —— 让异常逃出去只会打死整个窗口。BLE001
+# 不关掉，而是要求每一处盲 except 都显式写 `# noqa: BLE001`：
+# 新增的、没标注的盲 except 会当场变红，等于把「我知道这里吞了异常」
+# 这件事变成必须写下来的东西。
 
 [tool.ruff.lint.per-file-ignores]
 # i18n.py 是中英对照翻译表，一条一个 key: value；换行会毁掉对照可读性，
