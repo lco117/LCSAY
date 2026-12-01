@@ -3083,6 +3083,30 @@ _PIN_STYLE_TERMS: dict[str, dict[str, str]] = {
 for _code, _table in _PIN_STYLE_TERMS.items():
     CATALOG.setdefault(_code, {}).update(_table)
 
+# ---- 字幕小窗重做后的齿轮浮层分组 + 空状态 ----
+_PIN_PANEL_TERMS: dict[str, dict[str, str]] = {
+    "en": {"文字": "Text", "窗口": "Window", "历史": "History",
+           "保留条数": "Keep lines", "无限": "Unlimited",
+           "等待声音…": "Waiting for audio…"},
+    "ja": {"文字": "文字", "窗口": "ウィンドウ", "历史": "履歴",
+           "保留条数": "保持する行数", "无限": "無制限",
+           "等待声音…": "音声を待っています…"},
+    "de": {"文字": "Text", "窗口": "Fenster", "历史": "Verlauf",
+           "保留条数": "Zeilen behalten", "无限": "Unbegrenzt",
+           "等待声音…": "Warte auf Ton…"},
+    "ko": {"文字": "글자", "窗口": "창", "历史": "기록",
+           "保留条数": "보관할 줄 수", "无限": "무제한",
+           "等待声音…": "소리를 기다리는 중…"},
+    "es": {"文字": "Texto", "窗口": "Ventana", "历史": "Historial",
+           "保留条数": "Líneas a conservar", "无限": "Sin límite",
+           "等待声音…": "Esperando audio…"},
+    "ru": {"文字": "Текст", "窗口": "Окно", "历史": "История",
+           "保留条数": "Хранить строк", "无限": "Без ограничений",
+           "等待声音…": "Ожидание звука…"},
+}
+for _code, _table in _PIN_PANEL_TERMS.items():
+    CATALOG.setdefault(_code, {}).update(_table)
+
 #: 韩 / 西 / 俄三语补齐（与上面同一批 msgid）
 _PIN_STYLE_MORE: dict[str, dict[str, str]] = {
     "ko": {

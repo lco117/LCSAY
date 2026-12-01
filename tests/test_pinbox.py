@@ -1,4 +1,4 @@
-"""左上角固定窗口：无限历史、聊天式追加、× 清空，以及一个 Tk 冒烟测试。"""
+"""字幕小窗：聊天式追加、按原句配对译文、缩放几何、一次性窗口，以及 Tk 冒烟测试。"""
 from __future__ import annotations
 
 import re
@@ -15,23 +15,15 @@ from lcsay.pinbox import (
     _height_for_lines,
     cap_text,
     default_size,
-    push_line,
-    push_time,
+    resize_rect,
+    split_lines,
     stamp,
-    trim_lines,
 )
 
 
-def test_push_line_keeps_only_recent():
-    lines: list[str] = []
-    for index in range(5):
-        lines = push_line(lines, f"第{index}句", 3)
-    assert lines == ["第2句", "第3句", "第4句"]
-
-
-def test_push_line_ignores_blank():
-    assert push_line(["有内容"], "   ", 3) == ["有内容"]
-    assert push_line(["有内容"], "", 3) == ["有内容"]
+def test_split_lines_drops_blank_lines():
+    assert split_lines("a" + chr(10) + "  " + chr(10) + " b ") == ["a", "b"]
+    assert split_lines("") == []
 
 
 def test_cap_text_truncates_with_ellipsis():
@@ -39,12 +31,6 @@ def test_cap_text_truncates_with_ellipsis():
     assert len(out) == 220
     assert out.endswith("…")
     assert cap_text("短句") == "短句"
-
-
-def test_trim_lines_edge_cases():
-    assert trim_lines(["a", "b"], 0) == []
-    assert trim_lines([], 3) == []
-    assert trim_lines(["a", "b", "c"], 10) == ["a", "b", "c"]
 
 
 # ---------- 窗口高度：默认「十行左右」 ----------
@@ -87,7 +73,7 @@ def _root():
 
 def _rows(box) -> list[str]:
     raw = box.text.get("1.0", "end").strip().splitlines()
-    return [re.sub(r"^\d\d:\d\d:\d\d  ", "", line) for line in raw]
+    return [re.sub(r"^\d\d:\d\d:\d\d\t", "", line) for line in raw]
 
 
 def test_pinbox_appends_downwards_and_keeps_all_history():
@@ -107,7 +93,7 @@ def test_pinbox_appends_downwards_and_keeps_all_history():
         assert box.lines[0] == "第0句"
         # 每一行前面都带 HH:MM:SS（窗口很长，没有时间戳分不清哪句是刚才的）
         raw = box.text.get("1.0", "end").strip().splitlines()
-        assert all(re.match(r"^\d\d:\d\d:\d\d  ", line) for line in raw)
+        assert all(re.match(r"^\d\d:\d\d:\d\d\t", line) for line in raw)
         assert box.title == "扬声器通道"
     finally:
         box.destroy()
@@ -151,13 +137,6 @@ def test_pinbox_close_clears_history():
 def test_stamp_round_trip_and_bad_input():
     assert stamp(1700000000) == time.strftime("%H:%M:%S", time.localtime(1700000000))
     assert stamp(None) == ""
-
-
-def test_push_time_keeps_alignment():
-    times: list[float] = []
-    for index in range(4):
-        times = push_time(times, 100.0 + index, 2)
-    assert times == [102.0, 103.0]
 
 
 def test_default_size_is_about_ten_lines():
@@ -251,7 +230,7 @@ def test_translation_goes_under_its_own_asr_row():
         box.finish_caption("second.")
         box.set_translation("translated second")
         root.update()
-        text = [line.split("  ", 1)[-1].strip() for line in
+        text = [line.split("\t", 1)[-1].strip() for line in
                 box.text.get("1.0", "end").strip().splitlines()]
         # 一条时间戳两行：ASR 在上面，译文缩进在下面；顺序不能乱
         assert text[:4] == ["first.", "translated first",
@@ -334,8 +313,8 @@ def test_edge_hit_is_border_only():
     assert edge_for(260, 259) == "s"
     # 中间这一大块永远是箭头（以前整窗都是 resize 光标）
     assert edge_for(260, 130) is None
-    assert edge_for(6, 6) is None
-    assert edge_for(514, 254) is None or edge_for(514, 254) == "se"
+    assert edge_for(EDGE + 1, EDGE + 1) is None
+    assert edge_for(520 - EDGE - 1, 260 - EDGE - 1) is None
     assert edge_for(-3, 5) is None
     assert edge_for(900, 900) is None
 
@@ -352,8 +331,9 @@ def test_window_configure_keeps_layout_in_sync():
         box._on_configure(SimpleNamespace(widget=box.win, width=700, height=400))
         assert (box.width, box.height) == (700, 400)
         assert box.style.width == 700
-        # 齿轮按钮应当落在窗口内
-        assert box.gear_btn.winfo_x() <= 700 - 18
+        # 齿轮按钮的位置应当落在窗口内（按钮平时隐藏，鼠标进来才出现）
+        assert box._btn_slots["gear"][0] <= 700 - 18
+        assert box._btn_slots["close"][0] + 22 <= 700
     finally:
         box.destroy()
         root.destroy()
@@ -377,6 +357,108 @@ def test_untranslated_does_not_duplicate_the_source_line():
         box.set_translation("next translated")
         root.update()
         assert [r.dst for r in box.rows] == ["", "next translated"]
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+# ---------- 缩放：被拖的那条边跟着鼠标走，对边不动 ----------
+def test_resize_left_edge_keeps_right_edge_fixed():
+    x, _y, w, _h = resize_rect("w", (100, 100, 500, 300), dx=-60, dy=0)
+    assert (x, w) == (40, 560)                  # 往左拖 60：左边跟着走，变宽
+    assert x + w == 600                         # 右边纹丝不动
+    x, _y, w, _h = resize_rect("w", (100, 100, 500, 300), dx=80, dy=0)
+    assert (x, w) == (180, 420) and x + w == 600
+
+
+def test_resize_top_edge_keeps_bottom_edge_fixed():
+    _x, y, _w, h = resize_rect("n", (100, 100, 500, 300), dx=0, dy=-50)
+    assert (y, h) == (50, 350) and y + h == 400
+
+
+def test_resize_clamps_without_moving_opposite_edge():
+    x, y, w, h = resize_rect("nw", (100, 100, 500, 300), dx=1000, dy=1000)
+    assert (w, h) == (MIN_WIDTH, MIN_HEIGHT)
+    assert x + w == 600 and y + h == 400
+
+
+def test_resize_right_and_bottom_do_not_move_origin():
+    assert resize_rect("se", (10, 20, 500, 300), dx=40, dy=30) == (10, 20, 540, 330)
+
+
+# ---------- 译文按原句配对 ----------
+def test_translation_pairs_by_source_even_out_of_order():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        for sentence in ("A one.", "B two.", "C three."):
+            box.update_caption(sentence)
+            box.finish_caption(sentence)
+        # 第二句的译文先回来；一条长译文里带换行也只属于它自己那一句
+        box.set_translation("乙" + chr(10) + "二", {"src": "B two."})
+        box.set_translation("甲", {"src": "A one."})
+        box.set_translation("丙", {"src": "C three."})
+        root.update()
+        assert [(r.src, r.dst) for r in box.rows] == [
+            ("A one.", "甲"), ("B two.", "乙 二"), ("C three.", "丙")]
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_stateless_window_has_no_timestamps_anywhere():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root, title="图像识别", stateless=True,
+                 style=PinStyle(show_time=True))
+    try:
+        assert box.style.show_time is False
+        box.append("Start" + chr(10) + "Options", pairable=True)
+        box.set_translation("开始", {"src": "Start"})
+        box.set_translation("选项", {"src": "Options"})
+        root.update()
+        shown = box.text.get("1.0", "end").strip().splitlines()
+        assert shown == ["Start", "开始", "Options", "选项"]
+        assert not any(re.match(r"^\d\d:\d\d", line) for line in shown)
+        assert box.copy_text().splitlines() == ["Start", "开始", "Options", "选项"]
+        assert "(" not in box.copy_text()
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_live_caption_shows_a_caret_until_final():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root, style=PinStyle(show_time=False))
+    try:
+        box.update_caption("still talking")
+        root.update()
+        assert box.text.get("1.0", "end").strip().endswith("▍")
+        box.finish_caption("still talking.")
+        root.update()
+        assert box.text.get("1.0", "end").strip() == "still talking."
+        assert "▍" not in box.copy_text()
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_empty_placeholder_toggles_with_content():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        root.update()
+        assert box.empty_label.winfo_manager() == "place"
+        box.append("有内容了")
+        root.update()
+        assert box.empty_label.winfo_manager() == ""
     finally:
         box.destroy()
         root.destroy()
