@@ -67,7 +67,7 @@ def probe_pyaudiowpatch() -> None:
     except ImportError:
         print(
             "\n[WASAPI loopback] 未安装 PyAudioWPatch；"
-            "pip install PyAudioWPatch 后可零配置抓系统声音。"
+            "pip install PyAudioWPatch 后可零配置抓扬声器回环。"
         )
         return
     print("\n[WASAPI loopback] PyAudioWPatch 枚举：")
