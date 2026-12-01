@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from typing import ClassVar
+
 from lcsay import models
 
 
@@ -125,7 +127,7 @@ def test_ocr_download_reports_cancel(monkeypatch, tmp_path):
     event.set()
 
     class FakeResponse:
-        headers = {"Content-Length": "1024"}
+        headers: ClassVar[dict] = {"Content-Length": "1024"}
 
         def __enter__(self):
             return self

@@ -54,8 +54,10 @@ def push_line(lines: list[str], text: str, max_lines: int) -> list[str]:
     return trim_lines([*list(lines), item], max_lines)
 
 
-def stamp(ts: float | None) -> str:
+def stamp(ts: float | int | None) -> str:
     """时间戳 → HH:MM:SS。拿不到就返回空串（宁可不显示，也不要写个 — 进去）。"""
+    if ts is None:
+        return ""
     try:
         return time.strftime("%H:%M:%S", time.localtime(float(ts)))
     except (TypeError, ValueError, OSError):
@@ -64,8 +66,10 @@ def stamp(ts: float | None) -> str:
 
 def push_time(times: list[float], ts: float | None, max_lines: int) -> list[float]:
     """与 `push_line` 同步裁剪的时间戳队列：两条队列永远一样长。"""
-    value = float(ts) if ts else time.time()
-    return trim_lines([*list(times), value], max_lines)
+    if max_lines <= 0:
+        return []
+    value = float(ts) if ts is not None else time.time()
+    return [*list(times), value][-max_lines:]
 
 
 def cap_text(text: str, limit: int = 220) -> str:

@@ -1765,9 +1765,9 @@ class LCSAYApp:
                                         fill=p.track, outline="")
                 fill_w = bar_max * (value / peak) if (peak and value) else 0.0
                 if fill_w >= 1:
-                    canvas.create_rectangle(bar_x, by, bar_x + max(2.0, fill_w), by + bar_h,
-                                            fill=color if line == 1 else _mix(color, p.surface, 0.45),
-                                            outline="")
+                    fill = color if line == 1 else _mix(color, p.surface, 0.45)
+                    canvas.create_rectangle(bar_x, by, bar_x + max(2.0, fill_w),
+                                            by + bar_h, fill=fill, outline="")
                 canvas.create_text(width - 4, by + bar_h / 2, anchor="e",
                                    text=f"{round(value)} ms" if value else "—",
                                    fill=p.text if value else p.text_dim,
@@ -3390,7 +3390,7 @@ class LCSAYApp:
         ttk.Label(parent, text=tr("热键"), style="CardTitle.TLabel").grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(16, 2))
         ttk.Label(parent,
-                  text=tr("三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。",  # noqa: E501
+                  text=tr("三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。",
                           apply=tr("应用热键")),
                   style="CardHint.TLabel", wraplength=760, justify="left").grid(
             row=2, column=0, columnspan=2, sticky="w")
