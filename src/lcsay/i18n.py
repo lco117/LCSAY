@@ -2949,3 +2949,64 @@ _DOWNLOAD_TERMS: dict[str, dict[str, str]] = {
 }
 for _code, _table in _DOWNLOAD_TERMS.items():
     CATALOG.setdefault(_code, {}).update(_table)
+
+
+# ---- 扬声器热键：开关语义 ----
+_SPEAKER_TOGGLE_TERMS: dict[str, dict[str, str]] = {
+    "en": {
+        "扬声器切换失败": "Could not toggle the speaker channel",
+        "识别中": "listening",
+        "已暂停": "paused",
+        "扬声器识别已开始（窗口已打开）":
+            "Speaker recognition started (the window is open)",
+        "扬声器识别已暂停，窗口保留；再按一次继续":
+            "Speaker recognition paused — the window stays; press the hotkey again to resume",
+    },
+    "ja": {
+        "扬声器切换失败": "スピーカーチャンネルの切り替えに失敗しました",
+        "识别中": "認識中",
+        "已暂停": "一時停止",
+        "扬声器识别已开始（窗口已打开）":
+            "スピーカー認識を開始しました（ウィンドウを開きました）",
+        "扬声器识别已暂停，窗口保留；再按一次继续":
+            "スピーカー認識を一時停止しました。ウィンドウはそのままです。もう一度押すと再開します",
+    },
+    "de": {
+        "扬声器切换失败": "Lautsprecher-Kanal konnte nicht umgeschaltet werden",
+        "识别中": "hört zu",
+        "已暂停": "pausiert",
+        "扬声器识别已开始（窗口已打开）":
+            "Lautsprecher-Erkennung gestartet (Fenster ist offen)",
+        "扬声器识别已暂停，窗口保留；再按一次继续":
+            "Lautsprecher-Erkennung pausiert — das Fenster bleibt; erneut drücken setzt fort",
+    },
+    "ko": {
+        "扬声器切换失败": "스피커 채널 전환 실패",
+        "识别中": "인식 중",
+        "已暂停": "일시 정지",
+        "扬声器识别已开始（窗口已打开）":
+            "스피커 인식을 시작했습니다 (창이 열렸습니다)",
+        "扬声器识别已暂停，窗口保留；再按一次继续":
+            "스피커 인식을 일시 정지했습니다. 창은 그대로이며 다시 누르면 재개됩니다",
+    },
+    "es": {
+        "扬声器切换失败": "No se pudo cambiar el canal del altavoz",
+        "识别中": "escuchando",
+        "已暂停": "en pausa",
+        "扬声器识别已开始（窗口已打开）":
+            "Reconocimiento del altavoz iniciado (la ventana está abierta)",
+        "扬声器识别已暂停，窗口保留；再按一次继续":
+            "Reconocimiento del altavoz en pausa: la ventana sigue ahí; pulsa otra vez para reanudar",
+    },
+    "ru": {
+        "扬声器切换失败": "Не удалось переключить канал динамиков",
+        "识别中": "слушает",
+        "已暂停": "пауза",
+        "扬声器识别已开始（窗口已打开）":
+            "Распознавание динамиков запущено (окно открыто)",
+        "扬声器识别已暂停，窗口保留；再按一次继续":
+            "Распознавание динамиков приостановлено — окно остаётся; нажмите ещё раз",
+    },
+}
+for _code, _table in _SPEAKER_TOGGLE_TERMS.items():
+    CATALOG.setdefault(_code, {}).update(_table)

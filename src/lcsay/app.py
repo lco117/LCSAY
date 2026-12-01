@@ -2411,6 +2411,14 @@ class LCSAYApp:
             self.engine.router.register("speaker", self._on_pin_text)
         except Exception as exc:  # noqa: BLE001
             log.info("注册固定窗口出口失败：%s", exc)
+        try:
+            active = bool(self.engine.speaker_active())
+        except Exception:  # noqa: BLE001
+            active = False
+        try:
+            self.speaker_pin.set_status(tr("识别中") if active else tr("已暂停"))
+        except Exception:  # noqa: BLE001
+            pass
 
     def _show_ocr_pin(self, box) -> None:
         """在选区旁边开一个可拖拽的小窗，显示识别出来的文字/译文。
@@ -2526,16 +2534,77 @@ class LCSAYApp:
         self._schedule_save()
 
     def _toggle_speaker(self) -> None:
-        """扬声器热键的落地动作（在后台线程里跑，别卡 UI）。"""
+        """扬声器热键 = 这条通道的开关（在后台线程里跑，别卡 UI）。
+
+        第一次按：把固定窗口叫出来（没有就建）并开始采集；
+        再按一次：只停识别，**窗口留着**（标题写「已暂停」）—— 窗口一收掉，
+        上一次听到的那几句也跟着没了，而用户想要的只是「先别听了」；
+        之后每按一次就在这两个状态之间切。
+        """
         try:
-            result = self.engine.toggle_speaker()
-        except Exception as exc:            # noqa: BLE001 - 失败要回显，不能吞
+            active = bool(self.engine.speaker_active())
+        except Exception:                    # noqa: BLE001
+            active = False
+        if active:
+            try:
+                result = self.engine.end_speaker()
+            except Exception as exc:        # noqa: BLE001 - 失败要回显，不能吞
+                self.events.put(("error", {"message": f"扬声器切换失败：{exc}"}))
+                return
+            if not result.get("ok", True):
+                self.events.put(("error",
+                                 {"message": result.get("error") or "扬声器切换失败"}))
+                return
+            self.events.put(("speaker_state", {"on": False}))
+            return
+        # 开始听：窗口先摆出来，用户第一下就能看见「哦，是这个窗口在显示」
+        self.events.put(("speaker_pin_open", {}))
+        try:
+            result = self.engine.begin_speaker()
+        except Exception as exc:            # noqa: BLE001
             self.events.put(("error", {"message": f"扬声器切换失败：{exc}"}))
             return
         if not result.get("ok", True):
             self.events.put(("error", {"message": result.get("error") or "扬声器启动失败"}))
-        else:
-            self.events.put(("state", {}))
+            self.events.put(("speaker_state", {"on": False}))
+            return
+        self.events.put(("speaker_state", {"on": True}))
+
+    def _open_speaker_pin(self) -> None:
+        """把扬声器固定窗口叫出来（没有就建，有就显示）。主线程里调用。"""
+        self.settings.speaker_pin = True
+        var = self.vars.get("speaker_pin")
+        if var is not None:
+            try:
+                var.set(True)
+            except tk.TclError:
+                pass
+        self._apply_pin_visibility()
+        self._schedule_save()
+
+    def _set_speaker_listening_ui(self, on: bool) -> None:
+        """热键开关的状态回填到界面：开关、窗口标题、状态栏。
+
+        关掉的时候窗口留着，只是标题写「已暂停」：这样「停下」和「关窗」是两件
+        不同的事，用户不必为了暂停去关窗，也不必为了继续重新框一次。
+        """
+        self.settings.speaker_enabled = bool(on)
+        var = self.vars.get("speaker_enabled")
+        if var is not None:
+            try:
+                var.set(bool(on))
+            except tk.TclError:
+                pass
+        pin = getattr(self, "speaker_pin", None)
+        if pin is not None:
+            try:
+                pin.set_status(tr("识别中") if on else tr("已暂停"))
+            except Exception:               # noqa: BLE001
+                pass
+        self._flash_status(
+            tr("扬声器识别已开始（窗口已打开）") if on
+            else tr("扬声器识别已暂停，窗口保留；再按一次继续"))
+        self._schedule_save()
 
     # ---------- 热词表页 ----------
     def _build_hotwords(self, parent: ttk.Frame) -> None:
@@ -3795,8 +3864,9 @@ class LCSAYApp:
                 return
             if not result.get("ok", True):
                 self.events.put(("error", {"message": result.get("error") or "扬声器启动失败"}))
+                self.events.put(("speaker_state", {"on": False}))
             else:
-                self.events.put(("state", {}))
+                self.events.put(("speaker_state", {"on": on}))
 
         threading.Thread(target=work, name="speaker-channel", daemon=True).start()
 
@@ -4130,6 +4200,15 @@ class LCSAYApp:
             if name == "toggle_speaker":
                 threading.Thread(target=self._toggle_speaker, name="toggle-speaker",
                                  daemon=True).start()
+                continue
+            if name == "speaker_pin_open":
+                try:                            # 窗口是 Tk 对象，只能在主线程建
+                    self._open_speaker_pin()
+                except Exception as exc:        # noqa: BLE001
+                    log.info("打开扬声器窗口失败：%s", exc)
+                continue
+            if name == "speaker_state":
+                self._set_speaker_listening_ui(bool((payload or {}).get("on")))
                 continue
             if name == "toggle":
                 self._do_toggle()

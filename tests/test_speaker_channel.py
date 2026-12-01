@@ -125,3 +125,72 @@ def test_gate_off_by_default_passes_everything():
     engine._asr_q = queue.Queue()
     assert engine._gate_segment(np.zeros(16000, dtype=np.float32)) is True
     assert engine._asr_q.qsize() == 1
+
+
+# ---------- 热键 = 开关（界面层：不碰真声卡，只看它下了什么命令） ----------
+class _Events:
+    def __init__(self):
+        self.items: list[tuple[str, dict]] = []
+
+    def put(self, item):
+        self.items.append(item)
+
+    def names(self):
+        return [name for name, _payload in self.items]
+
+
+class _StubEngine:
+    def __init__(self, active: bool, ok: bool = True):
+        self._active = active
+        self._ok = ok
+        self.calls: list[str] = []
+
+    def speaker_active(self) -> bool:
+        return self._active
+
+    def begin_speaker(self):
+        self.calls.append("begin")
+        if not self._ok:
+            return {"ok": False, "error": "设备打不开"}
+        self._active = True
+        return {"ok": True}
+
+    def end_speaker(self):
+        self.calls.append("end")
+        self._active = False
+        return {"ok": True}
+
+
+def _stub(active: bool, ok: bool = True):
+    from lcsay.app import LCSAYApp
+
+    stub = type("Stub", (), {})()
+    stub.engine = _StubEngine(active, ok)
+    stub.events = _Events()
+    stub._toggle_speaker = LCSAYApp._toggle_speaker.__get__(stub)
+    return stub
+
+
+def test_speaker_hotkey_starts_and_opens_the_window():
+    """第一次按：先叫出固定窗口，再开始采集。"""
+    stub = _stub(active=False)
+    stub._toggle_speaker()
+    assert stub.engine.calls == ["begin"]
+    assert stub.events.names() == ["speaker_pin_open", "speaker_state"]
+    assert stub.events.items[-1][1]["on"] is True
+
+
+def test_speaker_hotkey_second_press_only_pauses():
+    """再按一次只停识别：窗口不动（没有 pin_open 事件），状态写「关」。"""
+    stub = _stub(active=True)
+    stub._toggle_speaker()
+    assert stub.engine.calls == ["end"]
+    assert "speaker_pin_open" not in stub.events.names()
+    assert stub.events.items[-1][1]["on"] is False
+
+
+def test_speaker_hotkey_reports_failure_and_keeps_state_off():
+    stub = _stub(active=False, ok=False)
+    stub._toggle_speaker()
+    assert stub.events.names() == ["speaker_pin_open", "error", "speaker_state"]
+    assert stub.events.items[-1][1]["on"] is False
