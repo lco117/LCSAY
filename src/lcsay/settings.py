@@ -636,10 +636,11 @@ class Settings:
     log_level: str = "INFO"
     # 首次运行向导走过的标记：走过就不再自动弹（「模型与关于」页可以重看）。
     wizard_done: bool = False
-    # 配置文件格式版本。1 = 1.1.0 起：auto_load_model 默认改成 False。
-    # 老配置里存着 True（当时的默认值），升级后应该跟着新默认走一次，
-    # 否则「启动不自动加载」这个改动对老用户等于没发生。
-    config_version: int = 0
+    # 配置文件格式版本。
+    #   1 = 1.1.0 起：auto_load_model 默认改成 False（老配置存着 True，跟一次新默认）。
+    #   2 = 扬声器窗口的行高改按实测字体走：旧的 speaker_pin_height 是按 22 px/行算的，
+    #       升级时清成 0，让窗口按当前字体重新量十行。
+    config_version: int = 2
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -658,7 +659,8 @@ class Settings:
         obj = cls()
         if not isinstance(data, dict):
             return obj
-        legacy = int(data.get("config_version") or 0) < 1
+        version = int(data.get("config_version") or 0)
+        legacy = version < 1
         kinds = {f.name: f.type for f in fields(cls)}
         for key, value in data.items():
             if key not in kinds:
@@ -676,9 +678,14 @@ class Settings:
                          "***" if key in SECRET_FIELDS else value)
         if legacy:
             # 1.1.0 之前没有 config_version：那时候 auto_load_model 的默认值是 True，
-            # 所以老配置里几乎都是 True。这里跟一次新默认，并把版本号补上。
+            # 所以老配置里几乎都是 True。这里跟一次新默认。
             obj.auto_load_model = False
-            obj.config_version = 1
+        if version < 2:
+            # 版本 1 时窗口高度是按「一行 22 px」写死算出来的（十行 = 260 px）。
+            # 现在行高按实测字体算，那个数字在高 DPI 或改过字号的机器上会偏小/偏大，
+            # 所以清成 0（= 按当前字体重新算十行），让窗口自己量一次。
+            obj.speaker_pin_height = 0
+            obj.config_version = 2
         obj.normalize()
         return obj
 

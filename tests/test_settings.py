@@ -158,6 +158,7 @@ def test_unparsable_normal_field_still_logs_value(caplog):
 def test_pin_style_settings_normalize():
     """窗口显示配置：越界值一律拉回可用范围，坏配置不能让窗口开不出来。"""
     s = Settings.from_dict({
+        "config_version": 2,
         "speaker_pin_font_size": 99,
         "speaker_pin_line_height": 1,
         "speaker_pin_opacity": 9,
@@ -185,3 +186,19 @@ def test_pin_style_settings_round_trip():
     assert again.speaker_pin_font_size == 15
     assert (again.speaker_pin_width, again.speaker_pin_height) == (700, 330)
     assert again.speaker_pin_show_time is False
+
+
+def test_old_pin_height_is_recomputed_once():
+    """版本 1 的高度是按 22 px/行写死的，升级后要清成 0 让窗口按字体重新量。"""
+    s = Settings.from_dict({"config_version": 1, "speaker_pin_height": 260,
+                            "speaker_pin_width": 640})
+    assert s.speaker_pin_height == 0        # 0 = 按当前字体算十行
+    assert s.speaker_pin_width == 640       # 宽度是用户拖出来的，不动
+    assert s.config_version == 2
+
+
+def test_new_settings_do_not_migrate_again():
+    s = Settings()
+    s.speaker_pin_height = 330              # 用户拖出来的高度
+    again = Settings.from_dict(s.to_storage_dict())
+    assert again.speaker_pin_height == 330  # 版本 2 不再被清掉
