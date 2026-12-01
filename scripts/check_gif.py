@@ -105,7 +105,8 @@ def read_gif(path: Path) -> dict:
                         continue
                     px, py = left + x, top + y
                     if px < width and py < height:
-                        canvas[py * width + px] = palette[value] if value < len(palette) else (0, 0, 0)
+                        color = palette[value] if value < len(palette) else (0, 0, 0)
+                        canvas[py * width + px] = color
             frames.append(sum(1 for p in canvas if p is not None))
         elif tag == 0x3B:                              # 结束
             break

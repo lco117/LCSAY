@@ -15,6 +15,19 @@ mypy                  # 直接读 pyproject 的 files 白名单
 ruff 的规则集半年一动（`ANN101`/`ANN102` 已在 0.9 被删除），跟着 latest 跑会让
 CI 无缘无故变红。升版本是一件单独的事，升完要重新看一遍 `--statistics`。
 
+CI 不装 `dev` extra，读的是 `requirements-lock.txt`：
+
+```powershell
+pip install --require-hashes -r requirements-lock.txt
+pip install -e . --no-deps --no-build-isolation
+```
+
+所以 `ruff` / `mypy` 也必须出现在 lock 里 —— 它们写在 `requirements-dev.txt`，生成时
+一起进依赖闭包。改了 `requirements-dev.txt` 或 `pyproject.toml` 的 `[dev]` 之后，
+重跑 `scripts/gen_requirements_lock.ps1` 并把 lock 一起提交；漏跑会被
+`tests/test_requirements.py` 拦住。否则 CI 装到的 ruff 版本和本地看到的不是同一个，
+本地绿、CI 红。
+
 CI 在 `.github/workflows/static.yml`，跑在 `windows-latest` 上 —— mypy 的结论
 与平台相关，`os.startfile`、`ctypes.windll` 只在 Windows 存在，换 Linux 会多出
 一批「unused type: ignore」假错。
