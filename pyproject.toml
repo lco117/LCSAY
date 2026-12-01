@@ -10,7 +10,10 @@ readme = "README.md"
 requires-python = ">=3.10"
 license = { text = "MIT" }
 authors = [{ name = "LCSAY contributors" }]
-keywords = ["asr", "translation", "qwen3", "vrchat", "speech", "realtime"]
+keywords = [
+  "asr", "speech-to-text", "live-caption", "subtitle", "translation",
+  "real-time", "qwen3", "silero-vad", "vulkan", "offline", "osc", "vrchat",
+]
 classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: MIT License",
