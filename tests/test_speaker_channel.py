@@ -374,3 +374,51 @@ def test_end_speaker_stops_rolling_and_clears_live_line():
     assert engine._speaker_rolling is None
     assert any(name == "speaker_caption" and payload["final"]
                for name, payload in events)
+
+
+# ---------- 窗口显示配置：设置 ⇄ 窗口 ----------
+def _style_stub():
+    from lcsay.app import LCSAYApp
+
+    stub = type("Stub", (), {})()
+    stub.settings = Settings()
+    stub.calls: list[str] = []
+    stub._schedule_save = lambda: stub.calls.append("save")
+    stub._sync_pin_style_widgets = lambda: stub.calls.append("sync")
+    stub._pin_style = LCSAYApp._pin_style.__get__(stub)
+    stub._on_pin_style_change = LCSAYApp._on_pin_style_change.__get__(stub)
+    return stub
+
+
+def test_pin_style_comes_from_settings():
+    stub = _style_stub()
+    stub.settings.speaker_pin_font_size = 15
+    stub.settings.speaker_pin_line_height = 26
+    stub.settings.speaker_pin_theme = "light"
+    stub.settings.speaker_pin_width = 640
+    stub.settings.speaker_pin_height = 320
+    style = stub._pin_style()
+    assert style.font_size == 15
+    assert style.line_height == 26
+    assert style.theme == "light"
+    assert (style.width, style.height) == (640, 320)
+
+
+def test_window_style_change_is_persisted():
+    from lcsay.pinbox import PinStyle
+
+    stub = _style_stub()
+    stub._on_pin_style_change(PinStyle(font_size=18, line_height=30, opacity=0.8,
+                                       show_time=False, show_scrollbar=False,
+                                       theme="dark", history_limit=50,
+                                       width=700, height=360))
+    s = stub.settings
+    assert s.speaker_pin_font_size == 18
+    assert s.speaker_pin_line_height == 30
+    assert s.speaker_pin_opacity == 0.8
+    assert s.speaker_pin_show_time is False
+    assert s.speaker_pin_show_scrollbar is False
+    assert s.speaker_pin_theme == "dark"
+    assert s.speaker_pin_history_limit == 50
+    assert (s.speaker_pin_width, s.speaker_pin_height) == (700, 360)
+    assert stub.calls == ["sync", "save"]

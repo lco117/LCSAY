@@ -8,9 +8,13 @@ import pytest
 
 from lcsay.pinbox import (
     DEFAULT_LINE_HEIGHT,
+    DEFAULT_WIDTH,
+    MIN_HEIGHT,
+    MIN_WIDTH,
     PinStyle,
     _height_for_lines,
     cap_text,
+    default_size,
     push_line,
     push_time,
     stamp,
@@ -75,8 +79,8 @@ def _root():
     tk = pytest.importorskip("tkinter")
     try:
         root = tk.Tk()
-    except Exception:  # noqa: BLE001
-        pytest.skip("没有可用的 Tk 显示环境")
+    except Exception as exc:  # noqa: BLE001
+        pytest.skip(f"没有可用的 Tk 显示环境：{exc}")
     root.withdraw()
     return root
 
@@ -154,3 +158,74 @@ def test_push_time_keeps_alignment():
     for index in range(4):
         times = push_time(times, 100.0 + index, 2)
     assert times == [102.0, 103.0]
+
+
+def test_default_size_is_about_ten_lines():
+    width, height = default_size()
+    assert width == DEFAULT_WIDTH               # 宽度保持现在的 520
+    assert height >= 10 * DEFAULT_LINE_HEIGHT   # 高度至少十行字
+
+
+def test_apply_geometry_clamps_to_minimum():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        box.apply_geometry(10, 10)              # 拖到看不见的尺寸也要能被拉回来
+        assert (box.width, box.height) == (MIN_WIDTH, MIN_HEIGHT)
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_resize_reports_new_size():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    seen: list[tuple[int, int]] = []
+    box = PinBox(root, on_style_change=lambda style: seen.append(
+        (style.width, style.height)))
+    try:
+        box.apply_geometry(640, 320)
+        box._notify_resize()                    # 松手时才落盘
+        assert seen == [(640, 320)]
+        assert box.style.width == 640 and box.style.height == 320
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_apply_style_changes_font_and_flags():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        box.append("一句")
+        root.update()
+        box.apply_style(PinStyle(font_size=18, line_height=30, show_time=False,
+                                 opacity=0.7))
+        root.update()
+        assert "18" in str(box.text.cget("font"))
+        rows = box.text.get("1.0", "end").strip().splitlines()
+        assert rows == ["一句"]                 # 关掉时间戳：行首不再有 HH:MM:SS
+    finally:
+        box.destroy()
+        root.destroy()
+
+
+def test_gear_menu_opens_and_closes():
+    root = _root()
+    from lcsay.pinbox import PinBox
+
+    box = PinBox(root)
+    try:
+        box.open_style_menu()
+        root.update()
+        assert box._style_win is not None
+        box.open_style_menu()                   # 再点一次 = 收起来
+        assert box._style_win is None
+    finally:
+        box.destroy()
+        root.destroy()

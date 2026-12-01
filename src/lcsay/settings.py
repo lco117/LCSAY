@@ -538,6 +538,17 @@ class Settings:
     speaker_pin: bool = True
     speaker_pin_x: int = 16
     speaker_pin_y: int = 16
+    # 窗口的显示配置（齿轮菜单与设置页共用同一份）。
+    # 尺寸存像素而不是「几行」：用户拖过之后，字体变大也不该把窗口弹回默认。
+    speaker_pin_width: int = 520
+    speaker_pin_height: int = 0            # 0 = 按十行字算
+    speaker_pin_font_size: int = 11
+    speaker_pin_line_height: int = 22
+    speaker_pin_opacity: float = 0.92
+    speaker_pin_show_time: bool = True
+    speaker_pin_show_scrollbar: bool = True
+    speaker_pin_history_limit: int = 0     # 0 = 无限历史
+    speaker_pin_theme: str = "auto"        # auto（跟随主界面）| dark | light
     # 扬声器通道**不加**音量门限：它的信号本来就有内容，多一道阈值只会漏句。
 
     # ---- 麦克风音量门限（只作用于麦克风）----
@@ -755,6 +766,18 @@ class Settings:
         if not isinstance(self.ocr_region, str):
             self.ocr_region = ""
         self.speaker_vad_silence_ms = _clamp(self.speaker_vad_silence_ms, 200, 2000)
+        # 窗口显示配置：手工改配置文件改坏了也不能让窗口开不出来
+        self.speaker_pin_width = _clamp(self.speaker_pin_width, 280, 4000)
+        self.speaker_pin_height = _clamp(self.speaker_pin_height, 0, 4000)
+        self.speaker_pin_font_size = _clamp(self.speaker_pin_font_size, 8, 32)
+        self.speaker_pin_line_height = _clamp(
+            self.speaker_pin_line_height, self.speaker_pin_font_size + 4, 64)
+        self.speaker_pin_opacity = _clampf(self.speaker_pin_opacity, 0.25, 1.0)
+        self.speaker_pin_history_limit = _clamp(self.speaker_pin_history_limit, 0, 9999)
+        if self.speaker_pin_theme not in ("auto", "dark", "light"):
+            self.speaker_pin_theme = "auto"
+        for _attr in ("speaker_pin_show_time", "speaker_pin_show_scrollbar"):
+            setattr(self, _attr, bool(getattr(self, _attr)))
         self.mic_gate_dbfs = _clampf(self.mic_gate_dbfs, -60.0, -20.0)
         self.mic_gate_hyst_db = _clampf(self.mic_gate_hyst_db, 0.0, 20.0)
         self.mic_gate_min_ms = _clamp(self.mic_gate_min_ms, 0, 2000)

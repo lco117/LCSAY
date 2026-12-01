@@ -224,7 +224,7 @@ class IconButton(tk.Canvas):
     鼠标移开或窗口失焦都收掉。
     """
 
-    GLYPHS = ("refresh", "folder", "copy")
+    GLYPHS = ("refresh", "folder", "copy", "gear")
 
     def __init__(self, parent, glyph: str, command=None, palette: Palette = DARK,
                  size: int = 30, bg: str | None = None, tooltip: str = "") -> None:
@@ -259,6 +259,8 @@ class IconButton(tk.Canvas):
             self._draw_refresh(s, stroke, p)
         elif self.glyph == "copy":
             self._draw_copy(s, stroke, p)
+        elif self.glyph == "gear":
+            self._draw_gear(s, stroke, p)
         else:
             self._draw_folder(s, stroke, p)
 
@@ -288,6 +290,22 @@ class IconButton(tk.Canvas):
                    outline=stroke, width=2, fill="")
         round_rect(self, s * 0.16, s * 0.30, s * 0.70, s * 0.84, 3,
                    outline=stroke, width=2, fill=self._bg)
+
+    def _draw_gear(self, s: int, stroke: str, p: Palette) -> None:
+        """齿轮：一个圆环 + 八颗齿 + 中心小孔。18 px 下齿画成短线最清楚。"""
+        cx = cy = s / 2
+        ring = s * 0.20
+        self.create_oval(cx - ring, cy - ring, cx + ring, cy + ring,
+                         outline=stroke, width=2)
+        inner = s * 0.07
+        self.create_oval(cx - inner, cy - inner, cx + inner, cy + inner,
+                         outline=stroke, width=2)
+        for index in range(8):
+            angle = math.radians(index * 45)
+            r1, r2 = s * 0.30, s * 0.40
+            self.create_line(cx + r1 * math.cos(angle), cy + r1 * math.sin(angle),
+                             cx + r2 * math.cos(angle), cy + r2 * math.sin(angle),
+                             fill=stroke, width=2)
 
     def _draw_folder(self, s: int, stroke: str, p: Palette) -> None:
         x0, x1 = s * 0.17, s * 0.83

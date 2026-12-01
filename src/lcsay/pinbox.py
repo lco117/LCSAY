@@ -22,6 +22,7 @@ import time
 import tkinter as tk
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import ClassVar
 
 from .i18n import tr
 from .theme import DARK, LIGHT, IconButton, Palette
@@ -38,7 +39,7 @@ BACKDROP = {"dark": "#2f3944", "light": "#dfe4ea"}
 
 DEFAULT_WIDTH = 520
 DEFAULT_LINE_HEIGHT = 22
-DEFAULT_LINES = 3
+DEFAULT_LINES = 10            # 默认十行字：一屏能同时看见提问和回答
 FONT_FAMILY = "Microsoft YaHei UI"
 
 TITLE_HEIGHT = 20
@@ -60,6 +61,15 @@ def _height_for_lines(lines: int, line_height: int = DEFAULT_LINE_HEIGHT) -> int
     rows = max(1, int(lines))
     return (TOP_MARGIN + TITLE_HEIGHT + 4 + rows * int(line_height)
             + BOTTOM_MARGIN)
+
+
+def default_size() -> tuple[int, int]:
+    """默认窗口尺寸：宽度沿用现在的 520，高度按十行字算。
+
+    设置里存的是「像素尺寸」而不是「几行」：用户拖过窗口之后，字体再变也不会
+    把窗口弹回去 —— 尺寸是他自己定的，字大一点就滚一点。
+    """
+    return DEFAULT_WIDTH, _height_for_lines(DEFAULT_LINES)
 
 
 def trim_lines(lines: list[str], max_lines: int) -> list[str]:
@@ -183,6 +193,7 @@ class PinBox:
                  width: int = DEFAULT_WIDTH, opacity: float = 0.92,
                  show_time: bool = True,
                  on_move: Callable[[int, int], None] | None = None,
+                 on_resize: Callable[[int, int], None] | None = None,
                  on_close: Callable[[], None] | None = None,
                  style: PinStyle | None = None,
                  on_style_change: Callable[[PinStyle], None] | None = None) -> None:
@@ -190,6 +201,7 @@ class PinBox:
         self.palette = palette
         self.title = title
         self.on_move = on_move
+        self.on_resize = on_resize
         self.on_close = on_close
         self.on_style_change = on_style_change
 
@@ -214,7 +226,10 @@ class PinBox:
         #: 视口是否贴着底部。用户往上翻时就该停下来，不要被新行拽回去。
         self._follow = True
         self._drag: tuple[int, int] | None = None
+        self._resize: dict | None = None
+        self._hover_edge: str | None = None
         self._closed = False
+        self._style_win: tk.Toplevel | None = None
 
         self.win = tk.Toplevel(root)
         self.win.overrideredirect(True)
@@ -247,9 +262,17 @@ class PinBox:
             widget.bind("<ButtonRelease-1>", self._on_release)
             widget.bind("<Button-3>", lambda _e: self._close_menu())
             widget.bind("<MouseWheel>", self._on_wheel)
+        self.win.bind("<Motion>", self._on_motion)
+        self.title_label.bind("<Motion>", self._on_motion)
+        self.text.bind("<Motion>", self._on_motion)
+        self.win.bind("<Leave>", self._on_leave_window)
 
         self._configure_tags()
 
+        # 齿轮：字号 / 行高 / 透明度 / 配色 / 历史条数。改动立刻生效并落盘。
+        self.gear_btn = IconButton(self.win, "gear", self.open_style_menu,
+                                   self._view_palette, size=18, bg=bg,
+                                   tooltip=tr("窗口显示设置"))
         # 复制：把窗口里的内容整块拷走（顺序与显示一致）
         self.copy_btn = IconButton(self.win, "copy", self.copy_all, self._view_palette,
                                    size=18, bg=bg, tooltip=tr("复制窗口内容"))
@@ -318,11 +341,12 @@ class PinBox:
         content_bottom = h - BOTTOM_MARGIN
         if content_bottom <= content_top:
             content_bottom = content_top + 1
-        buttons_w = 26 * 2 + 4
+        buttons_w = 26 * 3 + 4
         self.title_label.place(x=PAD, y=title_y, height=TITLE_HEIGHT,
                                width=max(40, w - PAD - buttons_w - PAD))
         self.close_label.place(x=w - 26, y=title_y - 1, width=20, height=TITLE_HEIGHT + 2)
         self.copy_btn.place(x=w - 26 * 2, y=title_y - 1)
+        self.gear_btn.place(x=w - 26 * 3, y=title_y - 1)
         sb_w = SCROLLBAR_W if self.style.show_scrollbar else 0
         if sb_w:
             self.scroll.place(x=w - sb_w, y=content_top, width=sb_w,
@@ -441,6 +465,7 @@ class PinBox:
                                   bg=self._view_palette.surface_alt,
                                   activebackground=self._view_palette.text_dim)
             self.copy_btn.configure(bg=bg)
+            self.gear_btn.configure(bg=bg)
             self.close_label.configure(bg=bg, fg=self._view_palette.text_dim)
             if getattr(self, "live_label", None) is not None:
                 self.live_label.configure(bg=bg, fg=self._view_palette.accent,
@@ -454,11 +479,67 @@ class PinBox:
         self._layout()
 
     # ---------- 几何：拖动 / 缩放 ----------
+    def _edge_at(self, x_root: int, y_root: int) -> str | None:
+        """指针落在哪条边上（'n' / 's' / 'e' / 'w' 的组合），中间返回 None。"""
+        x = x_root - self.win.winfo_x()
+        y = y_root - self.win.winfo_y()
+        if x < -2 or y < -2 or x > self.width + 2 or y > self.height + 2:
+            return None
+        edge = ""
+        if y <= EDGE:
+            edge += "n"
+        elif y >= self.height - EDGE:
+            edge += "s"
+        if x <= EDGE:
+            edge += "w"
+        elif x >= self.width - EDGE:
+            edge += "e"
+        return edge or None
+
+    #: 边框抓取方向 → 系统光标名（Windows 的 Tk 认这几个 size_*）
+    _CURSORS: ClassVar[dict[str, str]] = {
+        "n": "size_ns", "s": "size_ns",
+        "e": "size_we", "w": "size_we",
+        "ne": "size_ne_sw", "sw": "size_ne_sw",
+        "nw": "size_nw_se", "se": "size_nw_se",
+    }
+
+    def _on_motion(self, event) -> None:
+        edge = self._edge_at(event.x_root, event.y_root)
+        if edge == self._hover_edge:
+            return
+        self._hover_edge = edge
+        cursor = self._CURSORS.get(edge or "", "")
+        try:
+            self.win.configure(cursor=cursor or "")
+            self.title_label.configure(cursor=cursor or "")
+            self.text.configure(cursor=cursor or "arrow")
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _on_leave_window(self, _event) -> None:
+        self._hover_edge = None
+        try:
+            self.win.configure(cursor="")
+            self.title_label.configure(cursor="")
+        except Exception:  # noqa: BLE001
+            pass
+
     def _on_press(self, event) -> None:
+        edge = self._edge_at(event.x_root, event.y_root)
+        if edge:
+            self._resize = {"edge": edge, "x": event.x_root, "y": event.y_root,
+                            "w": self.width, "h": self.height,
+                            "wx": self.win.winfo_x(), "wy": self.win.winfo_y()}
+            self._drag = None
+            return
         self._drag = (event.x_root - self.win.winfo_x(),
                       event.y_root - self.win.winfo_y())
 
     def _on_drag(self, event) -> None:
+        if self._resize is not None:
+            self._resize_to(event)
+            return
         if self._drag is None:
             return
         x = event.x_root - self._drag[0]
@@ -468,13 +549,75 @@ class PinBox:
         except Exception:  # noqa: BLE001
             pass
 
+    def _resize_to(self, event) -> None:
+        r = self._resize
+        if r is None:
+            return
+        edge = r["edge"]
+        dx = event.x_root - r["x"]
+        dy = event.y_root - r["y"]
+        w, h, x, y = r["w"], r["h"], r["wx"], r["wy"]
+        if "e" in edge:
+            w = r["w"] + dx
+        if "s" in edge:
+            h = r["h"] + dy
+        if "w" in edge:
+            w = r["w"] - dx
+        if "n" in edge:
+            h = r["h"] - dy
+        if w < MIN_WIDTH:
+            w = MIN_WIDTH
+            if "w" in edge:
+                x = r["wx"] + r["w"] - MIN_WIDTH
+        if h < MIN_HEIGHT:
+            h = MIN_HEIGHT
+            if "n" in edge:
+                y = r["wy"] + r["h"] - MIN_HEIGHT
+        self.apply_geometry(w, h, x, y)
+
+    def apply_geometry(self, width: int, height: int,
+                       x: int | None = None, y: int | None = None) -> None:
+        """改窗口尺寸（可选同时改位置），并重算布局与圆角区域。"""
+        width = max(MIN_WIDTH, int(width))
+        height = max(MIN_HEIGHT, int(height))
+        if (width, height) == (self.width, self.height) and x is None and y is None:
+            return
+        self.width, self.height = width, height
+        self.style.width, self.style.height = width, height
+        pos = (f"+{int(x)}+{int(y)}" if x is not None and y is not None
+               else f"+{self.win.winfo_x()}+{self.win.winfo_y()}")
+        try:
+            self.win.geometry(f"{width}x{height}{pos}")
+        except Exception:  # noqa: BLE001
+            return
+        self._layout()
+        self._apply_round_region()
+        self._keep_bottom()
+
     def _on_release(self, _event) -> None:
+        resized = self._resize is not None
+        self._resize = None
         self._drag = None
+        if resized:
+            self._notify_resize()
+            return
         if self.on_move is not None:
             try:
                 self.on_move(self.win.winfo_x(), self.win.winfo_y())
             except Exception as exc:  # noqa: BLE001
                 log.info("保存固定窗位置失败：%s", exc)
+
+    def _notify_resize(self) -> None:
+        if self.on_style_change is not None:
+            try:
+                self.on_style_change(self.style)
+            except Exception as exc:  # noqa: BLE001
+                log.info("保存窗口尺寸失败：%s", exc)
+        if self.on_resize is not None:
+            try:
+                self.on_resize(self.width, self.height)
+            except Exception as exc:  # noqa: BLE001
+                log.info("窗口缩放回调失败：%s", exc)
 
     def _close_menu(self) -> None:
         """右键：临时隐藏（设置里仍然是开着的，下次启动还会出现）。"""
@@ -641,6 +784,170 @@ class PinBox:
         except Exception:  # noqa: BLE001
             pass
 
+    # ---------- 齿轮：显示设置 ----------
+    def open_style_menu(self) -> None:
+        """右上角齿轮：一份「窗口显示设置」小面板，改完立刻生效并落盘。
+
+        不用 tk.Menu：这里要滑块和数字框（字号、行高、透明度），菜单装不下。
+        面板是独立 Toplevel、置顶、无边框，位置贴着齿轮按钮，按 Esc 或「完成」收掉。
+        """
+        if self._closed:
+            return
+        if self._style_win is not None:
+            self._close_style_menu()
+            return
+        view = self._view_palette
+        bg = view.surface
+        win = tk.Toplevel(self.win)
+        win.overrideredirect(True)
+        win.attributes("-topmost", True)
+        win.configure(bg=view.border)
+        self._style_win = win
+
+        body = tk.Frame(win, bg=bg)
+        body.pack(fill="both", expand=True, padx=1, pady=1)
+
+        head = tk.Frame(body, bg=bg)
+        head.pack(fill="x", padx=10, pady=(8, 2))
+        tk.Label(head, text=tr("窗口显示设置"), bg=bg, fg=view.text,
+                 font=(self.style.font_family, 10, "bold")).pack(side="left")
+        done = tk.Label(head, text=tr("完成"), bg=bg, fg=view.accent, cursor="hand2",
+                        font=(self.style.font_family, 9))
+        done.pack(side="right")
+        done.bind("<Button-1>", lambda _e: self._close_style_menu())
+
+        grid = tk.Frame(body, bg=bg)
+        grid.pack(fill="both", expand=True, padx=10, pady=6)
+        grid.columnconfigure(1, weight=1)
+
+        def row_label(text: str, row: int) -> None:
+            tk.Label(grid, text=text, bg=bg, fg=view.text_dim, anchor="w",
+                     font=(self.style.font_family, 9)).grid(
+                row=row, column=0, sticky="w", pady=3, padx=(0, 8))
+
+        # 字号
+        row_label(tr("字号"), 0)
+        size_var = tk.IntVar(value=self.style.font_size)
+        size_box = tk.Spinbox(grid, from_=8, to=32, width=6, textvariable=size_var,
+                              bg=view.surface_alt, fg=view.text, bd=0,
+                              buttonbackground=view.surface_alt,
+                              highlightthickness=0, relief="flat")
+        size_box.grid(row=0, column=1, sticky="w", pady=3)
+
+        # 行高：只影响每行间距，跟字号分开是刻意的（游戏里字大一点、行距紧一点）
+        row_label(tr("行高像素"), 1)
+        line_var = tk.IntVar(value=self.style.line_height)
+        tk.Spinbox(grid, from_=12, to=64, width=6, textvariable=line_var,
+                   bg=view.surface_alt, fg=view.text, bd=0,
+                   buttonbackground=view.surface_alt,
+                   highlightthickness=0, relief="flat").grid(
+            row=1, column=1, sticky="w", pady=3)
+
+        # 不透明度
+        row_label(tr("不透明度"), 2)
+        alpha_var = tk.DoubleVar(value=self.style.opacity)
+        tk.Scale(grid, from_=0.3, to=1.0, resolution=0.02, orient="horizontal",
+                 variable=alpha_var, bg=bg, fg=view.text, troughcolor=view.track,
+                 highlightthickness=0, bd=0, length=140,
+                 sliderrelief="flat").grid(row=2, column=1, sticky="we", pady=1)
+
+        # 历史条数
+        row_label(tr("历史条数（0=无限）"), 3)
+        hist_var = tk.IntVar(value=self.style.history_limit)
+        tk.Spinbox(grid, from_=0, to=9999, width=6, textvariable=hist_var,
+                   bg=view.surface_alt, fg=view.text, bd=0,
+                   buttonbackground=view.surface_alt,
+                   highlightthickness=0, relief="flat").grid(
+            row=3, column=1, sticky="w", pady=3)
+
+        # 配色
+        row_label(tr("配色"), 4)
+        theme_var = tk.StringVar(value=self.style.theme)
+        from tkinter import ttk as _ttk
+
+        theme_combo = _ttk.Combobox(grid, textvariable=theme_var, state="readonly",
+                                    width=10, values=["auto", "dark", "light"])
+        theme_combo.grid(row=4, column=1, sticky="w", pady=3)
+
+        # 两个开关
+        time_var = tk.BooleanVar(value=self.style.show_time)
+        bar_var = tk.BooleanVar(value=self.style.show_scrollbar)
+        tk.Checkbutton(grid, text=tr("显示时间戳"), variable=time_var, bg=bg,
+                       fg=view.text, selectcolor=view.surface_alt,
+                       activebackground=bg, activeforeground=view.text,
+                       highlightthickness=0, bd=0,
+                       font=(self.style.font_family, 9)).grid(
+            row=5, column=0, columnspan=2, sticky="w")
+        tk.Checkbutton(grid, text=tr("显示滚动条"), variable=bar_var, bg=bg,
+                       fg=view.text, selectcolor=view.surface_alt,
+                       activebackground=bg, activeforeground=view.text,
+                       highlightthickness=0, bd=0,
+                       font=(self.style.font_family, 9)).grid(
+            row=6, column=0, columnspan=2, sticky="w")
+
+        foot = tk.Frame(body, bg=bg)
+        foot.pack(fill="x", padx=10, pady=(2, 8))
+        reset = tk.Label(foot, text=tr("恢复默认"), bg=bg, fg=view.text_dim,
+                         cursor="hand2", font=(self.style.font_family, 9))
+        reset.pack(side="left")
+
+        def commit(*_e) -> None:
+            self.style.font_size = int(size_var.get() or 11)
+            self.style.line_height = int(line_var.get() or 22)
+            self.style.opacity = float(alpha_var.get() or 0.92)
+            self.style.history_limit = max(0, int(hist_var.get() or 0))
+            self.style.theme = str(theme_var.get() or "auto")
+            self.style.show_time = bool(time_var.get())
+            self.style.show_scrollbar = bool(bar_var.get())
+            self.apply_style(self.style)        # 顺带做一次钳制
+            if self.on_style_change is not None:
+                try:
+                    self.on_style_change(self.style)
+                except Exception as exc:  # noqa: BLE001
+                    log.info("保存窗口样式失败：%s", exc)
+
+        def do_reset() -> None:
+            fresh = PinStyle(width=self.width, height=self.height)
+            size_var.set(fresh.font_size)
+            line_var.set(fresh.line_height)
+            alpha_var.set(fresh.opacity)
+            hist_var.set(fresh.history_limit)
+            theme_var.set(fresh.theme)
+            time_var.set(fresh.show_time)
+            bar_var.set(fresh.show_scrollbar)
+            commit()
+
+        reset.bind("<Button-1>", lambda _e: do_reset())
+        for widget in (size_box,):
+            widget.bind("<FocusOut>", commit)
+        for var in (size_var, line_var, alpha_var, hist_var):
+            var.trace_add("write", lambda *_a: commit())
+        theme_var.trace_add("write", lambda *_a: commit())
+        time_var.trace_add("write", lambda *_a: commit())
+        bar_var.trace_add("write", lambda *_a: commit())
+        win.bind("<Escape>", lambda _e: self._close_style_menu())
+
+        # 位置：贴着齿轮按钮的下方；超出屏幕就往上翻
+        try:
+            win.update_idletasks()
+            px = self.win.winfo_x() + max(0, self.width - win.winfo_reqwidth() - 4)
+            py = self.win.winfo_y() + TOP_MARGIN + TITLE_HEIGHT + 4
+            win.geometry(f"+{int(px)}+{int(py)}")
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            win.lift()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _close_style_menu(self) -> None:
+        win, self._style_win = self._style_win, None
+        if win is not None:
+            try:
+                win.destroy()
+            except Exception:  # noqa: BLE001
+                pass
+
     def copy_all(self) -> bool:
         """把窗口里现有的行整块写进剪贴板。空窗口什么都不做。
 
@@ -683,6 +990,8 @@ class PinBox:
         self._kinds = []
         self._rendered = 0
         self._need_full = False
+        self._live = ""
+        self._live_tentative = ""
         if not self._closed:
             self._post(self._redraw)
 
@@ -705,6 +1014,7 @@ class PinBox:
     def hide(self) -> None:
         if self._closed:
             return
+        self._close_style_menu()
         try:
             self.win.withdraw()
         except Exception:  # noqa: BLE001
@@ -732,6 +1042,7 @@ class PinBox:
                 log.info("固定窗口关闭回调失败：%s", exc)
 
     def destroy(self) -> None:
+        self._close_style_menu()
         self._closed = True
         for widget in (self.win,):
             try:

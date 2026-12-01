@@ -1895,9 +1895,72 @@ class LCSAYApp:
         self._field(body, 3, "句界静音 ms")
         self._spin(body, 3, "speaker_vad_silence_ms", 200, 2000, 50)
         self._check(body, 4, "speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）")
-        self._hint(body, 5, "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，"
+        self._build_pin_style_rows(body, 5)
+        self._hint(body, 13, "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，"
                             "所以不提供驱动选择：拔耳机或换默认设备时会提示重连。源语言选「自动」"
                             "由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。")
+
+    def _build_pin_style_rows(self, body, start_row: int) -> None:
+        """扬声器窗口的显示配置：字号 / 行高 / 不透明度 / 历史条数 / 配色 / 两个开关。
+
+        窗口右上角那个齿轮改的就是这几项，两处共用同一批设置字段 —— 在窗口里
+        调完，这里跟着动；在这里改，窗口立刻变。
+        """
+        s = self.settings
+        row = start_row
+
+        self._field(body, row, "窗口字号")
+        self.pin_font_var = tk.IntVar(value=int(s.speaker_pin_font_size))
+        ttk.Spinbox(body, from_=8, to=32, increment=1, width=8,
+                    textvariable=self.pin_font_var).grid(
+            row=row, column=1, sticky="w", pady=3)
+
+        self._field(body, row + 1, "窗口行高像素")
+        self.pin_line_var = tk.IntVar(value=int(s.speaker_pin_line_height))
+        ttk.Spinbox(body, from_=12, to=64, increment=2, width=8,
+                    textvariable=self.pin_line_var).grid(
+            row=row + 1, column=1, sticky="w", pady=3)
+
+        self._field(body, row + 2, "窗口不透明度")
+        self.pin_alpha_var = tk.DoubleVar(value=float(s.speaker_pin_opacity))
+        ttk.Spinbox(body, from_=0.3, to=1.0, increment=0.02, width=8,
+                    textvariable=self.pin_alpha_var).grid(
+            row=row + 2, column=1, sticky="w", pady=3)
+
+        self._field(body, row + 3, "窗口历史条数（0=无限）")
+        self.pin_hist_var = tk.IntVar(value=int(s.speaker_pin_history_limit))
+        ttk.Spinbox(body, from_=0, to=9999, increment=10, width=8,
+                    textvariable=self.pin_hist_var).grid(
+            row=row + 3, column=1, sticky="w", pady=3)
+
+        self._field(body, row + 4, "窗口配色")
+        self.pin_theme_var = tk.StringVar(
+            value=tr(OVERLAY_THEME_LABELS.get(s.speaker_pin_theme, "跟随主界面")))
+        pin_theme_combo = ttk.Combobox(
+            body, textvariable=self.pin_theme_var, state="readonly", width=16,
+            values=[tr(OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")])
+        pin_theme_combo.grid(row=row + 4, column=1, sticky="w", pady=3)
+        pin_theme_combo.bind("<<ComboboxSelected>>",
+                             lambda _e: self._on_pin_style_widget_change())
+
+        self.pin_time_var = tk.BooleanVar(value=bool(s.speaker_pin_show_time))
+        self.pin_bar_var = tk.BooleanVar(value=bool(s.speaker_pin_show_scrollbar))
+        for offset, text, var in ((5, "窗口里显示时间戳", self.pin_time_var),
+                                  (6, "窗口里显示滚动条", self.pin_bar_var)):
+            ToggleSwitch(body, tr(text), var, self.palette,
+                         command=self._on_pin_style_widget_change,
+                         bg=self.palette.surface).grid(
+                row=row + offset, column=0, columnspan=2, sticky="w", pady=3)
+
+        reset_row = ttk.Frame(body, style="Card.TFrame")
+        reset_row.grid(row=row + 7, column=0, columnspan=2, sticky="w", pady=(4, 2))
+        RoundButton(reset_row, tr("恢复默认样式与尺寸"), self._reset_pin_style,
+                    self.palette, kind="ghost", width=168, height=28,
+                    font=(BASE_FONT, 9), bg=self.palette.surface).pack(side="left")
+
+        for var in (self.pin_font_var, self.pin_line_var, self.pin_alpha_var,
+                    self.pin_hist_var, self.pin_time_var, self.pin_bar_var):
+            var.trace_add("write", lambda *_: self._on_pin_style_widget_change())
 
     def _refresh_speaker_device(self) -> None:
         """刷新设备候选：默认的 WASAPI 回环排第一，其余回环与混音设备跟在后面。"""
@@ -2403,7 +2466,8 @@ class LCSAYApp:
             self.speaker_pin = PinBox(
                 self.root, self.palette, title=tr("扬声器通道"),
                 x=int(self.settings.speaker_pin_x), y=int(self.settings.speaker_pin_y),
-                on_move=self._on_pin_moved, on_close=self._on_speaker_pin_closed)
+                on_move=self._on_pin_moved, on_close=self._on_speaker_pin_closed,
+                style=self._pin_style(), on_style_change=self._on_pin_style_change)
         except Exception as exc:  # noqa: BLE001
             log.info("创建扬声器通道固定窗口失败：%s", exc)
             self.speaker_pin = None
@@ -2528,6 +2592,131 @@ class LCSAYApp:
                 pin.show()
         elif pin is not None:
             pin.hide()
+
+    # ---------- 扬声器窗口的显示配置 ----------
+    def _pin_style(self):
+        """设置 → `PinStyle`。窗口、齿轮菜单、设置页读的是同一份。"""
+        from .pinbox import PinStyle
+
+        s = self.settings
+        return PinStyle(
+            font_size=int(s.speaker_pin_font_size),
+            line_height=int(s.speaker_pin_line_height),
+            opacity=float(s.speaker_pin_opacity),
+            show_time=bool(s.speaker_pin_show_time),
+            show_scrollbar=bool(s.speaker_pin_show_scrollbar),
+            theme=str(s.speaker_pin_theme),
+            history_limit=int(s.speaker_pin_history_limit),
+            width=int(s.speaker_pin_width),
+            height=int(s.speaker_pin_height),
+        )
+
+    def _apply_pin_style(self) -> None:
+        """把设置里的样式灌给窗口（字号、行高、透明度、配色、滚动条……）。"""
+        pin = getattr(self, "speaker_pin", None)
+        if pin is None:
+            return
+        try:
+            pin.apply_style(self._pin_style())
+        except Exception as exc:                # noqa: BLE001
+            log.info("应用扬声器窗口样式失败：%s", exc)
+
+    def _on_pin_style_change(self, style) -> None:
+        """窗口那边改了（齿轮菜单 / 拖边框）：写回设置，并回填设置页那几项。"""
+        s = self.settings
+        s.speaker_pin_font_size = int(style.font_size)
+        s.speaker_pin_line_height = int(style.line_height)
+        s.speaker_pin_opacity = float(style.opacity)
+        s.speaker_pin_show_time = bool(style.show_time)
+        s.speaker_pin_show_scrollbar = bool(style.show_scrollbar)
+        s.speaker_pin_theme = str(style.theme)
+        s.speaker_pin_history_limit = int(style.history_limit)
+        s.speaker_pin_width = int(style.width)
+        s.speaker_pin_height = int(style.height)
+        self._sync_pin_style_widgets()
+        self._schedule_save()
+
+    def _sync_pin_style_widgets(self) -> None:
+        """设置页上的那几个控件跟着窗口走（齿轮改完不用再来设置页改一遍）。"""
+        s = self.settings
+        pairs = (
+            ("pin_font_var", s.speaker_pin_font_size),
+            ("pin_line_var", s.speaker_pin_line_height),
+            ("pin_alpha_var", s.speaker_pin_opacity),
+            ("pin_hist_var", s.speaker_pin_history_limit),
+            ("pin_time_var", s.speaker_pin_show_time),
+            ("pin_bar_var", s.speaker_pin_show_scrollbar),
+        )
+        for name, value in pairs:
+            var = getattr(self, name, None)
+            if var is None:
+                continue
+            try:
+                var.set(value)
+            except (tk.TclError, ValueError):
+                pass
+        theme_var = getattr(self, "pin_theme_var", None)
+        if theme_var is not None:
+            try:
+                theme_var.set(tr(OVERLAY_THEME_LABELS.get(
+                    s.speaker_pin_theme, "跟随主界面")))
+            except tk.TclError:
+                pass
+
+    def _on_pin_style_widget_change(self) -> None:
+        """设置页动了那几项：立刻作用到窗口（不用等下一次保存）。"""
+        s = self.settings
+        for name, attr, cast in (
+                ("pin_font_var", "speaker_pin_font_size", int),
+                ("pin_line_var", "speaker_pin_line_height", int),
+                ("pin_alpha_var", "speaker_pin_opacity", float),
+                ("pin_hist_var", "speaker_pin_history_limit", int),
+                ("pin_time_var", "speaker_pin_show_time", bool),
+                ("pin_bar_var", "speaker_pin_show_scrollbar", bool)):
+            var = getattr(self, name, None)
+            if var is None:
+                continue
+            try:
+                setattr(s, attr, cast(var.get()))
+            except (tk.TclError, TypeError, ValueError):
+                continue
+        theme_var = getattr(self, "pin_theme_var", None)
+        if theme_var is not None:
+            try:
+                s.speaker_pin_theme = OVERLAY_THEME_VALUES.get(
+                    untr(theme_var.get()), s.speaker_pin_theme)
+            except tk.TclError:
+                pass
+        s.normalize()
+        self._apply_pin_style()
+        self._schedule_save()
+
+    def _reset_pin_style(self) -> None:
+        """恢复默认样式，尺寸一起重置回「宽 520 × 约十行」。"""
+        from .pinbox import PinStyle, default_size
+
+        width, height = default_size()
+        fresh = PinStyle()
+        s = self.settings
+        s.speaker_pin_font_size = fresh.font_size
+        s.speaker_pin_line_height = fresh.line_height
+        s.speaker_pin_opacity = fresh.opacity
+        s.speaker_pin_show_time = fresh.show_time
+        s.speaker_pin_show_scrollbar = fresh.show_scrollbar
+        s.speaker_pin_theme = fresh.theme
+        s.speaker_pin_history_limit = fresh.history_limit
+        s.speaker_pin_width = width
+        s.speaker_pin_height = height
+        self._sync_pin_style_widgets()
+        pin = getattr(self, "speaker_pin", None)
+        if pin is not None:
+            try:
+                pin.apply_style(self._pin_style())
+                pin.apply_geometry(width, height)
+            except Exception as exc:            # noqa: BLE001
+                log.info("恢复窗口默认样式失败：%s", exc)
+        self._schedule_save()
+        self._flash_status(tr("扬声器窗口已恢复默认样式与尺寸"))
 
     def _on_pin_moved(self, x: int, y: int) -> None:
         self.settings.speaker_pin_x = int(x)
@@ -3776,6 +3965,25 @@ class LCSAYApp:
         s.log_level = self.log_level_var.get() or s.log_level
         s.system_prompt = self.prompt_text.get("1.0", "end").strip()
         s.hotwords = self.hotword_text.get("1.0", "end").strip()
+        # 扬声器窗口的显示配置：只在控件存在时读（设置页没建起来就不动）
+        for name, attr, cast in (
+                ("pin_font_var", "speaker_pin_font_size", int),
+                ("pin_line_var", "speaker_pin_line_height", int),
+                ("pin_alpha_var", "speaker_pin_opacity", float),
+                ("pin_hist_var", "speaker_pin_history_limit", int),
+                ("pin_time_var", "speaker_pin_show_time", bool),
+                ("pin_bar_var", "speaker_pin_show_scrollbar", bool)):
+            var = getattr(self, name, None)
+            if var is None:
+                continue
+            try:
+                setattr(s, attr, cast(var.get()))
+            except (tk.TclError, TypeError, ValueError):
+                continue
+        pin_theme_var = getattr(self, "pin_theme_var", None)
+        if pin_theme_var is not None:
+            s.speaker_pin_theme = OVERLAY_THEME_VALUES.get(
+                untr(pin_theme_var.get()), s.speaker_pin_theme)
         s.mic_hostapi = self.host_var.get() if hasattr(self, "host_var") else s.mic_hostapi
         idx = self.device_combo.current()
         devices = getattr(self, "_host_devices", [])

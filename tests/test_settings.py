@@ -153,3 +153,35 @@ def test_unparsable_normal_field_still_logs_value(caplog):
     assert "concurrency" in caplog.text
     assert "abc" in caplog.text
     assert "***" not in caplog.text
+
+
+def test_pin_style_settings_normalize():
+    """窗口显示配置：越界值一律拉回可用范围，坏配置不能让窗口开不出来。"""
+    s = Settings.from_dict({
+        "speaker_pin_font_size": 99,
+        "speaker_pin_line_height": 1,
+        "speaker_pin_opacity": 9,
+        "speaker_pin_history_limit": -5,
+        "speaker_pin_theme": "紫",
+        "speaker_pin_width": 10,
+        "speaker_pin_height": 9000,
+    })
+    assert s.speaker_pin_font_size == 32
+    assert s.speaker_pin_line_height >= s.speaker_pin_font_size + 4
+    assert s.speaker_pin_opacity == 1.0
+    assert s.speaker_pin_history_limit == 0
+    assert s.speaker_pin_theme == "auto"
+    assert s.speaker_pin_width == 280
+    assert s.speaker_pin_height == 4000
+
+
+def test_pin_style_settings_round_trip():
+    s = Settings()
+    s.speaker_pin_font_size = 15
+    s.speaker_pin_width = 700
+    s.speaker_pin_height = 330
+    s.speaker_pin_show_time = False
+    again = Settings.from_dict(s.to_storage_dict())
+    assert again.speaker_pin_font_size == 15
+    assert (again.speaker_pin_width, again.speaker_pin_height) == (700, 330)
+    assert again.speaker_pin_show_time is False
