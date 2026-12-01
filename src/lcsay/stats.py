@@ -178,6 +178,37 @@ class Stats:
             self.by_source[source_lang] = self.by_source.get(source_lang, 0) + 1
             self._touch()
 
+    def record_channel_sentence(self, channel: str, src: str = "", dst: str = "",
+                                stt_ms: float | None = None,
+                                translate_ms: float | None = None) -> None:
+        """一条「已经显示出去」的句子，但没走发布回调。
+
+        窗口类通道有两条路不走翻译：图像识别关掉翻译（只看原文）、翻译端点挂掉
+        退回原文。这两条以前一条都不进统计，于是「图像识别」那一栏永远是 0 ——
+        用户看到的不是「没翻译成功」，而是「这个功能根本不存在」。
+        """
+        channel = channel or "mic"
+        with self._lock:
+            self.by_channel[channel] = int(self.by_channel.get(channel, 0)) + 1
+            if stt_ms:
+                self.channel_stt_seconds[channel] = (
+                    float(self.channel_stt_seconds.get(channel, 0.0)) + float(stt_ms) / 1000.0)
+                self.channel_stt_count[channel] = int(
+                    self.channel_stt_count.get(channel, 0)) + 1
+            if translate_ms:
+                self.channel_translate_seconds[channel] = (
+                    float(self.channel_translate_seconds.get(channel, 0.0))
+                    + float(translate_ms) / 1000.0)
+                self.channel_translate_count[channel] = int(
+                    self.channel_translate_count.get(channel, 0)) + 1
+            self.sentences += 1
+            self.chars_source += len((src or "").strip())
+            self.chars_target += len((dst or "").strip())
+            day = self._day()
+            day["sentences"] = int(day["sentences"]) + 1
+            day["chars"] = int(day["chars"]) + len((dst or "").strip())
+            self._touch()
+
     def record_guard(self, rejected: int = 0, retries: int = 0, failed: int = 0) -> None:
         with self._lock:
             self.guard_rejected += max(0, int(rejected))
@@ -275,13 +306,16 @@ class Stats:
         return out
 
     def channel_summary(self) -> dict:
-        """每个通道一行的指标：句数、平均识别耗时、平均翻译耗时。"""
+        """每个通道一行的指标：句数、占比、平均识别耗时、平均翻译耗时。"""
+        total = sum(int(v) for v in self.by_channel.values()) or 0
         out: dict[str, dict] = {}
         for channel, sentences in self.by_channel.items():
             stt_count = int(self.channel_stt_count.get(channel, 0))
             tr_count = int(self.channel_translate_count.get(channel, 0))
             out[channel] = {
                 "sentences": int(sentences),
+                # 占比是给饼图用的：三个通道加起来就是 100%
+                "share": round(int(sentences) / total, 4) if total else 0.0,
                 "avg_stt_ms": round(
                     float(self.channel_stt_seconds.get(channel, 0.0)) / stt_count * 1000.0, 1
                 ) if stt_count else 0.0,

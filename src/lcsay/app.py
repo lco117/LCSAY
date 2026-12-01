@@ -102,6 +102,20 @@ def _clock(ts) -> str:
 
 #: 控制页「来源」列的显示名。通道是内部键，界面要说人话。
 CHANNEL_LABELS = {"mic": "麦克风", "speaker": "扬声器", "ocr": "屏幕"}
+#: 分通道统计固定的三行：顺序就是饼图与横条的绘制顺序
+CHANNEL_ROWS = (("mic", "麦克风（我说的话）"), ("speaker", "扬声器通道"),
+                ("ocr", "屏幕文字"))
+
+
+def _mix(color_a: str, color_b: str, ratio: float) -> str:
+    """两个 #rrggbb 按比例混色（0 → color_a，1 → color_b）。"""
+    def parts(color: str):
+        color = color.lstrip("#")
+        return tuple(int(color[i:i + 2], 16) for i in (0, 2, 4))
+
+    a, b = parts(color_a), parts(color_b)
+    mixed = tuple(round(x + (y - x) * ratio) for x, y in zip(a, b, strict=True))
+    return "#{:02x}{:02x}{:02x}".format(*mixed)
 
 
 def _chatbox_badge(items) -> str:
@@ -1458,6 +1472,8 @@ class LCSAYApp:
         if clip_on and clip_mode == "source" and set_clipboard(text):
             self._flash_status(tr("识别原文已写入剪贴板（{n} 字）").format(n=len(text)))
         if not bool(getattr(self.settings, "ocr_translate", True)):
+            # 不翻译也要进统计：这条路不走发布回调，不在这里记就永远是 0
+            self.engine.record_channel_display("ocr", text)
             try:
                 self.engine.router.deliver("ocr", text, {"channel": "ocr"})
             except Exception as exc:            # noqa: BLE001
@@ -1549,27 +1565,128 @@ class LCSAYApp:
     def _build_stats_channels(self, parent) -> None:
         body = self._section(
             parent, "分通道统计",
-            "两条通道的延迟不放在一起平均：麦克风一条慢与系统声音一条慢是两回事。"
-            "系统声音那条在下面，滚到底就能看到。")
-        self._channel_stat_labels = {}
-        rows = (("mic", "麦克风（我说的话）"), ("speaker", "系统声音"), ("ocr", "屏幕文字"))
-        for index, (key, text) in enumerate(rows):
-            self._field(body, index, text)
-            label = ttk.Label(body, text="—", style="CardHint.TLabel")
-            label.grid(row=index, column=1, sticky="w", pady=2)
-            self._channel_stat_labels[key] = label
+            "麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均："
+            "麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，"
+            "右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。")
+        wrap = ttk.Frame(body, style="Card.TFrame")
+        wrap.grid(row=0, column=0, columnspan=2, sticky="we")
+        self.stats_channel_pie = tk.Canvas(
+            wrap, width=200, height=200, highlightthickness=0, bd=0,
+            bg=self.palette.surface)
+        self.stats_channel_pie.pack(side="left")
+        self.stats_channel_bars = tk.Canvas(
+            wrap, height=200, highlightthickness=0, bd=0, bg=self.palette.surface)
+        self.stats_channel_bars.pack(side="left", fill="both", expand=True, padx=(18, 0))
+        self.stats_channel_bars.bind("<Configure>", lambda _e: self._refresh_stats_soon())
+
+    def _channel_color(self, key: str) -> str:
+        """每个通道一个固定的颜色：饼图、横条、控制页那列用的是同一套。"""
+        p = self.palette
+        if key == "speaker":
+            return p.ok
+        if key == "ocr":
+            return STATUS_COLORS.get(p.name, STATUS_COLORS["dark"])["warn"]
+        if key == "mic":
+            return p.accent
+        return p.text_dim
 
     def _refresh_channel_stats(self, summary: dict | None = None) -> None:
-        labels = getattr(self, "_channel_stat_labels", None)
-        if not labels:
+        pie = getattr(self, "stats_channel_pie", None)
+        bars = getattr(self, "stats_channel_bars", None)
+        if pie is None or bars is None:
             return
         data = (summary or {}).get("channels") or {}
-        for key, widget in labels.items():
-            info = data.get(key) or {}
-            widget.configure(text=tr("共 {n} 句 · 识别 {stt} ms · 翻译 {tr} ms").format(
-                n=int(info.get("sentences", 0) or 0),
-                stt=int(info.get("avg_stt_ms", 0) or 0),
-                tr=int(info.get("avg_translate_ms", 0) or 0)))
+        self._draw_channel_donut(data)
+        self._draw_channel_bars(data)
+
+    def _channel_rows(self, data: dict) -> list[tuple[str, str, dict]]:
+        """三个通道固定三行（哪怕这一路一句都没有），顺序就是使用频率的顺序。"""
+        return [(key, label, dict(data.get(key) or {})) for key, label in CHANNEL_ROWS]
+
+    def _draw_channel_donut(self, data: dict) -> None:
+        canvas = self.stats_channel_pie
+        canvas.delete("all")
+        p = self.palette
+        size = 200
+        cx = cy = size / 2
+        radius = 74
+        ring = 20
+        rows = self._channel_rows(data)
+        total = sum(int(info.get("sentences") or 0) for _k, _l, info in rows)
+        if total <= 0:
+            canvas.create_oval(cx - radius, cy - radius, cx + radius, cy + radius,
+                               outline=p.track, width=ring)
+            canvas.create_text(cx, cy - 6, text=tr("还没有数据"), fill=p.text_dim,
+                               font=("TkDefaultFont", 10))
+            canvas.create_text(cx, cy + 12, text=tr("说几句话就有了"), fill=p.text_dim,
+                               font=("TkDefaultFont", 9))
+            return
+        # 从 12 点方向顺时针：起始角取 90 再逐段減掉，视觉上最像常见的环形图
+        start = 90.0
+        box = (cx - radius, cy - radius, cx + radius, cy + radius)
+        drawn = 0
+        for key, _label, info in rows:
+            count = int(info.get("sentences") or 0)
+            if count <= 0:
+                continue
+            extent = -360.0 * count / total
+            # 只剩最后一段时补足整圈：浮点误差会留一条一像素的缝
+            drawn += 1
+            remaining = sum(1 for _k, _l, i in rows if int(i.get("sentences") or 0) > 0) - drawn
+            if remaining == 0:
+                extent = -(360.0 - (90.0 - start) % 360.0) if start != 90.0 else -360.0
+            canvas.create_arc(*box, start=start, extent=extent, style="arc",
+                              outline=self._channel_color(key), width=ring)
+            start += extent
+        canvas.create_text(cx, cy - 12, text=f"{total:,}", fill=p.text,
+                           font=(BASE_FONT, 20, "bold"))
+        canvas.create_text(cx, cy + 12, text=tr("总句数"), fill=p.text_dim,
+                           font=(BASE_FONT, 9))
+
+    def _draw_channel_bars(self, data: dict) -> None:
+        canvas = self.stats_channel_bars
+        canvas.delete("all")
+        p = self.palette
+        width = max(320, canvas.winfo_width())
+        height = max(160, canvas.winfo_height())
+        rows = self._channel_rows(data)
+        total = sum(int(info.get("sentences") or 0) for _k, _l, info in rows)
+        peak_stt = max([float(i.get("avg_stt_ms") or 0) for _k, _l, i in rows] + [1.0])
+        peak_tr = max([float(i.get("avg_translate_ms") or 0) for _k, _l, i in rows] + [1.0])
+        row_h = (height - 10) / max(1, len(rows))
+        bar_x = 62
+        value_w = 74
+        bar_max = max(40.0, width - bar_x - value_w)
+        bar_h = 7
+        for index, (key, label, info) in enumerate(rows):
+            y = 6 + index * row_h
+            color = self._channel_color(key)
+            count = int(info.get("sentences") or 0)
+            share = (count / total * 100.0) if total else 0.0
+            canvas.create_oval(8, y + 3, 18, y + 13, fill=color, outline="")
+            canvas.create_text(24, y + 8, anchor="w", text=tr(label), fill=p.text,
+                               font=(BASE_FONT, 10, "bold"))
+            canvas.create_text(width - 4, y + 8, anchor="e",
+                               text=(tr("{n} 句 · {pct}%").format(n=count, pct=f"{share:.0f}")
+                                     if count else tr("0 句")),
+                               fill=p.text_dim, font=(BASE_FONT, 9))
+            for line, name, value, peak in (
+                    (1, "识别", float(info.get("avg_stt_ms") or 0), peak_stt),
+                    (2, "翻译", float(info.get("avg_translate_ms") or 0), peak_tr)):
+                by = y + 24 + (line - 1) * (bar_h + 8)
+                canvas.create_text(24, by + bar_h / 2, anchor="w", text=tr(name),
+                                   fill=p.text_dim, font=(BASE_FONT, 8))
+                canvas.create_rectangle(bar_x, by, bar_x + bar_max, by + bar_h,
+                                        fill=p.track, outline="")
+                fill_w = bar_max * (value / peak) if (peak and value) else 0.0
+                if fill_w >= 1:
+                    canvas.create_rectangle(bar_x, by, bar_x + max(2.0, fill_w), by + bar_h,
+                                            fill=color if line == 1 else _mix(color, p.surface, 0.45),
+                                            outline="")
+                canvas.create_text(width - 4, by + bar_h / 2, anchor="e",
+                                   text=f"{round(value)} ms" if value else "—",
+                                   fill=p.text if value else p.text_dim,
+                                   font=(BASE_FONT, 8))
 
     # ---------- 分区卡片 ----------
     def _section(self, parent, title: str, hint: str = "") -> ttk.Frame:

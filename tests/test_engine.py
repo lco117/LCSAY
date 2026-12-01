@@ -379,3 +379,25 @@ def test_finish_flushes_vad_tail(monkeypatch):
         items.append(engine._asr_q.get())
     assert "PCM" in items            # 尾部段被投进识别队列
     assert items[-1] is None         # 然后才收工
+
+
+def test_non_mic_sentence_starts_translation_queue(monkeypatch):
+    """图像识别/扬声器不经过 begin()，但它们的句子也得有人翻。
+
+    以前这两路的 feed 在 incr 没 active 时被直接丢掉：既不翻译，
+    也不进统计（发布回调才记账）。
+    """
+    settings = Settings()
+    engine, _ = _engine(settings)
+    monkeypatch.setattr(engine, "get_translator", lambda s=None: FakeTranslator())
+    assert engine.state()["incr"].get("active") is False
+    engine.feed_sentence("你好", channel="ocr")
+    assert engine.state()["incr"].get("active") is True
+    engine._incr.end(wait_s=0.5)
+
+
+def test_mic_sentence_alone_does_not_start_queue():
+    """麦克风那条仍然由 begin() 决定：没开始录音就不该起翻译线程。"""
+    engine, _ = _engine(Settings())
+    engine.feed_sentence("你好")
+    assert engine.state()["incr"].get("active") is False

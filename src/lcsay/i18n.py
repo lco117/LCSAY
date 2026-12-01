@@ -633,6 +633,105 @@ CATALOG: dict[str, dict[str, str]] = {
 }
 
 
+# ---------- 后补文案 ----------
+# 上面七个语言的大字典是按主题排好的，往中间插行很容易插到别的段落里。
+# 后来新加的条目统一放这张表，模块加载时并进 CATALOG（同 key 后者覆盖）。
+_EXTRA_CATALOG: dict[str, dict[str, str]] = {
+    "en": {
+        "分通道统计": "Per-channel stats",
+        "麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均："
+        "麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，"
+        "右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。":
+            "Microphone, speaker and screen text are three separate pipelines, so their "
+            "latency is never averaged together: a slow microphone sentence and a slow "
+            "speaker sentence are two different things. The ring on the left is the share "
+            "of sentences; on the right each channel has two bars comparing its average "
+            "recognition / translation time.",
+        "还没有数据": "No data yet",
+        "说几句话就有了": "Say a few sentences and it fills in",
+        "{n} 句 · {pct}%": "{n} sentences · {pct}%",
+        "0 句": "0 sentences",
+        "总句数": "Total sentences",
+    },
+    "ja": {
+        "分通道统计": "チャンネル別統計",
+        "麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均："
+        "麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，"
+        "右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。":
+            "マイク・スピーカー・画面テキストは別々の経路なので、遅延をまとめて平均しません。"
+            "左のリングは文数の割合、右は各経路の平均認識／平均翻訳時間を2本のバーで比べたものです。",
+        "还没有数据": "まだデータがありません",
+        "说几句话就有了": "数文話すと表示されます",
+        "{n} 句 · {pct}%": "{n} 文 · {pct}%",
+        "0 句": "0 文",
+        "总句数": "合計文数",
+    },
+    "de": {
+        "分通道统计": "Statistik je Kanal",
+        "麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均："
+        "麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，"
+        "右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。":
+            "Mikrofon, Lautsprecher und Bildschirmtext sind drei getrennte Wege, ihre "
+            "Latenz wird nie zusammen gemittelt: ein langsamer Mikrofonsatz und ein "
+            "langsamer Lautsprecher-Satz sind zwei Dinge. Der Ring links zeigt den Anteil "
+            "an Sätzen, rechts vergleichen zwei Balken je Kanal die mittlere "
+            "Erkennungs- / Übersetzungszeit.",
+        "还没有数据": "Noch keine Daten",
+        "说几句话就有了": "Sprich ein paar Sätze, dann füllt es sich",
+        "{n} 句 · {pct}%": "{n} Sätze · {pct}%",
+        "0 句": "0 Sätze",
+        "总句数": "Sätze gesamt",
+    },
+    "ko": {
+        "分通道统计": "채널별 통계",
+        "麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均："
+        "麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，"
+        "右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。":
+            "마이크, 스피커, 화면 텍스트는 서로 다른 경로이므로 지연 시간을 함께 평균하지 않습니다. "
+            "왼쪽 링은 문장 비율, 오른쪽은 경로별 평균 인식/번역 시간을 두 개의 막대로 비교한 것입니다.",
+        "还没有数据": "아직 데이터가 없습니다",
+        "说几句话就有了": "몇 문장 말하면 채워집니다",
+        "{n} 句 · {pct}%": "{n} 문장 · {pct}%",
+        "0 句": "0 문장",
+        "总句数": "총 문장 수",
+    },
+    "es": {
+        "分通道统计": "Estadísticas por canal",
+        "麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均："
+        "麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，"
+        "右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。":
+            "Micrófono, altavoz y texto de pantalla son tres rutas distintas, así que su "
+            "latencia nunca se promedia en conjunto: una frase lenta del micrófono y una "
+            "del altavoz son cosas distintas. El anillo de la izquierda es el reparto de "
+            "frases; a la derecha cada canal tiene dos barras que comparan su tiempo medio "
+            "de reconocimiento / traducción.",
+        "还没有数据": "Aún no hay datos",
+        "说几句话就有了": "Di algunas frases y se llena",
+        "{n} 句 · {pct}%": "{n} frases · {pct}%",
+        "0 句": "0 frases",
+        "总句数": "Frases totales",
+    },
+    "ru": {
+        "分通道统计": "Статистика по каналам",
+        "麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均："
+        "麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，"
+        "右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。":
+            "Микрофон, динамики и текст с экрана — три разных тракта, их задержки не "
+            "усредняются вместе: медленная фраза с микрофона и медленная с динамиков — "
+            "разные вещи. Кольцо слева — доля предложений, справа у каждого канала две "
+            "полосы: среднее время распознавания и перевода.",
+        "还没有数据": "Пока нет данных",
+        "说几句话就有了": "Скажите пару фраз — и появится",
+        "{n} 句 · {pct}%": "{n} фраз · {pct}%",
+        "0 句": "0 фраз",
+        "总句数": "Всего фраз",
+    },
+}
+
+for _code, _table in _EXTRA_CATALOG.items():
+    CATALOG.setdefault(_code, {}).update(_table)
+
+
 def available_languages() -> list[tuple[str, str]]:
     """界面语言清单：[(code, 该语言自己的写法), ...]。"""
     return list(LANGUAGES)

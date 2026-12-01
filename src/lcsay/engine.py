@@ -262,6 +262,22 @@ class Engine:
         except Exception as exc:                # noqa: BLE001 - 统计永远不能影响主链路
             log.info("统计记录失败：%s", exc)
 
+    def record_channel_display(self, channel: str, src: str, dst: str = "") -> None:
+        """窗口类通道「只显示、不发布」的一条也要进统计。
+
+        图像识别关掉翻译（只看原文）、或者翻译端点挂掉退回原文时，句子根本没走
+        `_on_published`，统计里就永远缺这一条 —— 界面上表现为「图像识别从来没
+        进过统计」，看起来像功能不存在，其实只是没记账。同一个计数、同一次落盘。
+        """
+        try:
+            self.stats.record_channel_sentence(channel, src=src, dst=dst)
+            self._stats_dirty += 1
+            if self._stats_dirty >= 10:
+                self._stats_dirty = 0
+                self.stats.save()
+        except Exception as exc:                # noqa: BLE001 - 统计不能影响主链路
+            log.info("通道统计记录失败：%s", exc)
+
     def clipboard_payload(self, pairs: list[tuple[str, str]] | None = None) -> str:
         """按设置把译文/原文/两者拼成要进剪贴板的文本，一句一行。"""
         s = self.settings()
@@ -814,6 +830,7 @@ class Engine:
             return
         payload = dict(meta or {})
         payload.update({"channel": channel, "untranslated": True})
+        self.record_channel_display(channel, text)
         try:
             self.router.deliver(channel, text, payload)
         except Exception as exc:                # noqa: BLE001
@@ -834,6 +851,7 @@ class Engine:
                           "audio_s": 0.0, "infer_ms": int((meta or {}).get("ms", 0))})
         settings = self.settings()
         if not bool(getattr(settings, "ocr_translate", True)):
+            self.record_channel_display("ocr", payload)
             self.router.deliver("ocr", payload, {"channel": "ocr"})
             return
         # 整屏文字通常有好几行：按行拆开逐行翻，别指望一句里塞下整屏菜单
@@ -846,6 +864,18 @@ class Engine:
 
             self._vad_model = SileroVadModel(default_model_path())
         return self._vad_model
+
+    def _ensure_channel_queue(self) -> None:
+        """非麦克风通道用到翻译时，按需把逐句同传的队列拉起来。
+
+        只启动一次：已经在跑（麦克风正在录）就直接返回，不重置它——重置会清掉
+        这次会话里已经发出去的句子，控制页那本账会少几条。
+        """
+        try:
+            if not self._incr.active:
+                self._incr.begin()
+        except Exception as exc:                # noqa: BLE001
+            log.info("启动通道翻译队列失败：%s", exc)
 
     def _ensure_asr_queue(self) -> AsrQueue:
         """共享识别队列（两条通道都往这里投）。"""
@@ -942,6 +972,11 @@ class Engine:
         # 所以点亮 typing 只需要一处。系统声音不进气泡，也就不该点亮它。
         if channel == "mic":
             self._typing(True)
+        else:
+            # 麦克风以外两路不经过 begin()：以前翻译队列只在录音开始时才建，
+            # 于是「没在说话时按图像识别」这一句直接掉进 incr.feed 的
+            # `if not self.active: return`，既不翻译也不进统计。
+            self._ensure_channel_queue()
         meta = {"stt_ms": round(stt_ms)} if stt_ms else None
         try:
             try:

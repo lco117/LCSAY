@@ -103,3 +103,31 @@ def test_page_counters_survive_roundtrip(tmp_path):
     assert summary["pages_max"] == 2
     assert summary["page_hist"] == {"1": 1, "2": 1}
     assert summary["pages_per_batch"] == 1.5
+
+
+def test_channel_sentence_without_publish_is_counted(tmp_path):
+    """图像识别「只看原文」那种不发布的一条也要进分通道统计。
+
+    以前这种句子只在窗口里显示，stats.json 里一条都没有 —— 统计页的
+    「屏幕文字」那一栏永远是 0，看起来像功能不存在。
+    """
+    st = _stats(tmp_path)
+    st.record_channel_sentence("ocr", src="菜单：设置 / 退出")
+    st.record_channel_sentence("ocr", src="再来一行")
+    st.record_channel_sentence("speaker", src="こんにちは")
+
+    channels = st.channel_summary()
+    assert channels["ocr"]["sentences"] == 2
+    assert channels["speaker"]["sentences"] == 1
+    assert st.sentences == 3
+    # 占比按句数算，三句加起来是 1
+    assert round(sum(c["share"] for c in channels.values()), 6) == 1.0
+    assert round(channels["ocr"]["share"], 4) == round(2 / 3, 4)
+
+
+def test_channel_sentence_keeps_timings_when_given(tmp_path):
+    st = _stats(tmp_path)
+    st.record_channel_sentence("ocr", src="x", stt_ms=800, translate_ms=1200)
+    info = st.channel_summary()["ocr"]
+    assert info["avg_stt_ms"] == 800
+    assert info["avg_translate_ms"] == 1200
