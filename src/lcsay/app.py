@@ -199,8 +199,10 @@ HELP_TIPS: dict[str, str] = {
                "切换会顺带换掉下面的接口地址和模型名。",
     "并发 / 并条句数": "并发是最多同时发几个翻译请求，调大出译文更快，但容易被对方限速；"
                       "并条句数是一条游戏气泡里最多把几句并在一起发。",
-    "前文句数": "翻译时把前面几句一起交给它看，让它保持人称和用词一致。"
-               "给太多反而会让它顺着上文继续往下说。",
+    "前文句数": "翻译这一句时，把前面几句一起交给模型看，让它保持人称和用词一致。"
+               "0 = 完全不带上文，逐句独立翻；1 = 只带上一条（默认）；"
+               "2~3 = 句子短、指代多（他／那个／那里）时更连贯，但每句要多花一点时间。"
+               "给太多反而会让它顺着上文继续往下说，所以上限就是 3。",
     "短句并条上限字数": "上一条译文太短时，把下一句接着往上加，省一次气泡刷新。"
                       "填 0 就不合并。",
     "自定义系统提示词（留空用内置）": "给翻译模型的身份说明，留空就用内置那句。"
@@ -2653,7 +2655,9 @@ class LCSAYApp:
         pair_row.grid(row=7, column=1, sticky="w", pady=3)
         self._spin_in(pair_row, "concurrency", 1, 4, 1)
         self._spin_in(pair_row, "batch_sentences", 1, 5, 1)
-        ttk.Label(pair_row, text="  前文句数").pack(side="left", padx=(10, 4))
+        # 「前文句数」光看名字猜不出 0/1/2 各是什么效果，挂个问号说清楚
+        ttk.Label(pair_row, text="前文句数").pack(side="left", padx=(10, 0))
+        self._help_dot(pair_row, HELP_TIPS["前文句数"]).pack(side="left", padx=(4, 4))
         self._spin_in(pair_row, "context_sentences", 0, 3, 1)
 
         self._field(parent, 8, "短句并条上限字数")
