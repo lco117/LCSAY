@@ -484,6 +484,18 @@ def test_private_work_dir_is_random_per_call():
         shutil.rmtree(second, ignore_errors=True)
 
 
+def test_private_work_dir_wraps_oserror(monkeypatch):
+    """%TEMP% 不可写时给 UpdateError（CLI 只认这个），而不是裸 OSError。"""
+    import lcsay.update as update_mod
+
+    def boom(prefix=""):
+        raise OSError("no temp for you")
+
+    monkeypatch.setattr(update_mod.tempfile, "mkdtemp", boom)
+    with pytest.raises(UpdateError, match="临时目录"):
+        update_mod.private_work_dir()
+
+
 def test_sweep_removes_only_old_own_dirs(tmp_path):
     stale = tmp_path / (WORK_PREFIX + "stale")
     fresh = tmp_path / (WORK_PREFIX + "fresh")

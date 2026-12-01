@@ -112,7 +112,12 @@ def private_work_dir() -> Path:
     `mkdtemp()` 用系统随机源取名并**原子** `mkdir`：名字撞了就换一个，不复用已存在
     的路径。所以「提前建好同名目录/文件，让更新器往里面写」这个手法在这里不成立。
     """
-    return Path(tempfile.mkdtemp(prefix=WORK_PREFIX))
+    try:
+        return Path(tempfile.mkdtemp(prefix=WORK_PREFIX))
+    except OSError as exc:
+        # %TEMP% 被策略关掉 / 盘满 / 只读：转成调用方认识的错误，别把裸 OSError
+        # 抛到 CLI（那边只 catch UpdateError，会变成 traceback）
+        raise UpdateError(f"无法创建更新用临时目录（%TEMP% 不可写？）：{exc}") from exc
 
 
 def sweep_stale_work_dirs(keep_seconds: float = 7 * 24 * 3600.0,
