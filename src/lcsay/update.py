@@ -740,7 +740,7 @@ class Updater:
                     break
         if not expected and not wanted and require_sums:
             raise UpdateError(
-                f"Release 里既没有可用签名校验和也没有 asset digest：拒绝安装")
+                "Release 里既没有可用签名校验和也没有 asset digest：拒绝安装")
         actual = self.sha256_of(zip_path)
         for label, value in (("release digest", expected), (SUMS_NAME, wanted)):
             if value and actual != value:
@@ -878,7 +878,8 @@ try {
     $ok = $false
     if ($tar) {
         & $tar.Source -xf $Zip -C $stage
-        if ($LASTEXITCODE -eq 0) { $ok = $true } else { Write-Log "tar 退出码 $LASTEXITCODE，改用 .NET" }
+        if ($LASTEXITCODE -eq 0) { $ok = $true }
+        else { Write-Log "tar 退出码 $LASTEXITCODE，改用 .NET" }
     }
     if (-not $ok) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem

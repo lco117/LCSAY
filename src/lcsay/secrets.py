@@ -122,7 +122,7 @@ def _icacls(args: list[str]) -> bool:
 
 
 def current_user_sid() -> str:
-    """当前用户 SID（`S-1-5-21-…`）。用 SID 而不是 `域\用户名` 去 icacls。
+    r"""当前用户 SID（`S-1-5-21-…`）。用 SID 而不是 `域\用户名` 去 icacls。
 
     名字解析受本地化、微软账户、域环境影射影响，解析失败时 icacls 会把目标账户
     的 ACE 整个丢掉 —— 那正是「收紧 ACL」反而把人自己锁在门外的成因。

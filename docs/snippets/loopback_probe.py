@@ -65,7 +65,10 @@ def probe_pyaudiowpatch() -> None:
     try:
         import pyaudiowpatch as pa_mod
     except ImportError:
-        print("\n[WASAPI loopback] 未安装 PyAudioWPatch；pip install PyAudioWPatch 后可零配置抓系统声音。")
+        print(
+            "\n[WASAPI loopback] 未安装 PyAudioWPatch；"
+            "pip install PyAudioWPatch 后可零配置抓系统声音。"
+        )
         return
     print("\n[WASAPI loopback] PyAudioWPatch 枚举：")
     pa = pa_mod.PyAudio()

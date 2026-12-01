@@ -1,8 +1,17 @@
 from __future__ import annotations
 
-from lcsay.chunking import (align_split, build_messages, cap_pages, cut_at, format_pair,
-                              merge_bubble, resolve_separator, split_for_translation,
-                              split_sentences, strip_tail_period)
+from lcsay.chunking import (
+    align_split,
+    build_messages,
+    cap_pages,
+    cut_at,
+    format_pair,
+    merge_bubble,
+    resolve_separator,
+    split_for_translation,
+    split_sentences,
+    strip_tail_period,
+)
 
 
 def test_strip_tail_period_only_tail():

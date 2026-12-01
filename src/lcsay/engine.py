@@ -19,22 +19,20 @@ import logging
 import queue
 import threading
 import time
-from dataclasses import replace
 
 import numpy as np
 
 from .asr import build_asr
 from .asr_queue import AsrQueue
-from .gate import build_gate
-from .audio import TARGET_SR, MicStream, levels, level_ratio, resample
+from .audio import TARGET_SR, MicStream, level_ratio, levels, resample
 from .chunking import build_messages, split_for_translation
-from .outputs import CHATBOX_INPUT
+from .gate import build_gate
 from .incr import IncrementalTranslator
+from .outputs import CHATBOX_INPUT, ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
 from .router import ChannelRouter
-from .outputs import ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
-from .stats import Stats
 from .settings import parse_hotwords
 from .silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
+from .stats import Stats
 from .stream_asr import RollingConfig, RollingStreamASR
 from .translator import build_translator
 
@@ -700,7 +698,8 @@ class Engine:
         """把检测 + 识别两个 ONNX 会话建起来（首次一两秒）。已经建过就直接返回。"""
         if self._ocr_engine is not None:
             return {"ok": True, "already": True}
-        from .ocr_models import det_path, extract_charset, rec_path, status as ocr_status
+        from .ocr_models import det_path, extract_charset, rec_path
+        from .ocr_models import status as ocr_status
 
         models = ocr_status()
         if not models.get("installed"):
@@ -760,7 +759,8 @@ class Engine:
         settings = self.settings()
         if self._ocr_watcher is not None:
             return {"ok": True, "already": True}
-        from .ocr_models import det_path, extract_charset, rec_path, status as ocr_status
+        from .ocr_models import det_path, extract_charset, rec_path
+        from .ocr_models import status as ocr_status
 
         models = ocr_status()
         if not models.get("installed"):
@@ -1161,7 +1161,8 @@ class Engine:
                 "model": s.model,
                 "target_lang": s.target_lang,
                 "reconnects": int(getattr(self._translator, "reconnects", 0) or 0),
-                "last_latency_ms": round(float(getattr(self._translator, "last_latency", 0.0)) * 1000),
+                "last_latency_ms": round(
+                    float(getattr(self._translator, "last_latency", 0.0)) * 1000),
             },
             "incr": self._incr.snapshot(),
             "recent": list(self.recent[-12:]),

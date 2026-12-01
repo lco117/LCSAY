@@ -1,7 +1,6 @@
 """两条通道：各自的目标语言、各自的前文、各自的出口与统计。"""
 from __future__ import annotations
 
-import time
 from types import SimpleNamespace
 
 from conftest import FakeTranslator
@@ -32,9 +31,13 @@ def build(fake, settings, published=None, sent=None, variants=None):
     return IncrementalTranslator(
         translator_factory=factory,
         config_provider=lambda: settings,
-        on_published=(lambda d, s, m: published.append((d, s, m))) if published is not None else None,
-        send=(lambda text, gap, channel="mic": sent.append((text, gap, channel)) or
-              {"address": "/chatbox/input", "args": [text, True, False]}) if sent is not None else None,
+        on_published=(
+            (lambda d, s, m: published.append((d, s, m)))
+            if published is not None else None),
+        send=(
+            lambda text, gap, channel="mic": sent.append((text, gap, channel))
+            or {"address": "/chatbox/input", "args": [text, True, False]}
+        ) if sent is not None else None,
     )
 
 

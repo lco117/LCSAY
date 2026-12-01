@@ -19,8 +19,8 @@ import tkinter as tk
 from pathlib import Path
 
 from .i18n import tr
-from .paths import asset_path
 from .overlay_ui import card_text, card_title
+from .paths import asset_path
 from .theme import BASE_FONT, RoundButton
 
 #: (文件名, 序号, 说明)。图片和文案都在这里配，加入向导时直接复用。

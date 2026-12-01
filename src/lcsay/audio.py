@@ -159,7 +159,8 @@ def record(device: int | str | None, seconds: float, target_sr: int = TARGET_SR)
 
     rate = find_working_samplerate(device)
     frames = int(seconds * rate)
-    data = sd.rec(frames, samplerate=rate, channels=1, dtype="float32", device=device, blocking=True)
+    data = sd.rec(frames, samplerate=rate, channels=1, dtype="float32",
+                  device=device, blocking=True)
     pcm = np.asarray(data, dtype=np.float32).reshape(-1)
     return resample(pcm, rate, target_sr), rate, seconds
 
@@ -278,7 +279,8 @@ class AudioRing:
                 got += chunk.size
                 if got >= want:
                     break
-            data = np.concatenate(list(reversed(picked))) if picked else np.zeros(0, dtype=np.float32)
+            data = (np.concatenate(list(reversed(picked))) if picked
+                    else np.zeros(0, dtype=np.float32))
         return data[-want:] if data.size > want else data
 
     def since(self, mark: int) -> np.ndarray:
@@ -295,5 +297,6 @@ class AudioRing:
                 got += chunk.size
                 if got >= want:
                     break
-            data = np.concatenate(list(reversed(picked))) if picked else np.zeros(0, dtype=np.float32)
+            data = (np.concatenate(list(reversed(picked))) if picked
+                    else np.zeros(0, dtype=np.float32))
         return data[-want:]

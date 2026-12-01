@@ -17,8 +17,8 @@ CTC 的类别数是 18710 = 1 个 blank + 18708 个字符 + 1 个空格，所以
 from __future__ import annotations
 
 import logging
-import time
 import threading
+import time
 from dataclasses import dataclass, field
 
 import numpy as np

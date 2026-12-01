@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -133,7 +132,7 @@ def test_zoomed_window_ignores_grips(chrome, tk_root):
 
 def test_close_uses_callback(tk_root):
     called = []
-    tk = pytest.importorskip("tkinter")
+    pytest.importorskip("tkinter")
     bar = WindowChrome(tk_root, DARK, "关闭测试", on_close=lambda: called.append(1))
     tk_root.update()
     bar.close()

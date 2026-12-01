@@ -1,7 +1,8 @@
 r"""给发布产物签名：SHA256SUMS.txt → SHA256SUMS.txt.sig（Ed25519，离机私钥）。
 
     python scripts/sign_release.py
-    python scripts/sign_release.py --sums dist/SHA256SUMS.txt --key ~/.lcsay-signing/lcsay-update.key
+    python scripts/sign_release.py --sums dist/SHA256SUMS.txt
+        --key ~/.lcsay-signing/lcsay-update.key
     set LCSAY_SIGNING_KEY=<hex seed>          # CI：从 secret 注入，不落盘
 
 签名文件是纯文本，三行：

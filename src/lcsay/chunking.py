@@ -290,7 +290,8 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             messages.append(Message(text=candidate_text[:limit], pairs=[(translated, source)]))
             continue
 
-        merged = (current.text + separator + candidate_text).strip() if current.text else candidate_text
+        merged = ((current.text + separator + candidate_text).strip()
+                  if current.text else candidate_text)
         if len(merged) > limit:
             flush()
             current.text = candidate_text

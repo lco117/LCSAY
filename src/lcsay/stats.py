@@ -12,9 +12,8 @@ import logging
 import os
 import tempfile
 import threading
-import time
 from dataclasses import dataclass, field
-from datetime import date, datetime, timedelta
+from datetime import date, timedelta
 from pathlib import Path
 
 log = logging.getLogger("stats")
@@ -62,7 +61,8 @@ class Stats:
     channel_stt_count: dict[str, int] = field(default_factory=dict)
     channel_translate_seconds: dict[str, float] = field(default_factory=dict)
     channel_translate_count: dict[str, int] = field(default_factory=dict)
-    daily: dict[str, dict] = field(default_factory=dict)   # "2026-11-20" -> {sentences, chars, seconds}
+    # "2026-11-20" -> {sentences, chars, seconds}
+    daily: dict[str, dict] = field(default_factory=dict)
 
     # ---- 运行期 ----
     _lock: threading.Lock = field(default_factory=threading.Lock, repr=False)
@@ -217,7 +217,9 @@ class Stats:
 
     @property
     def avg_translate_ms(self) -> float:
-        return (self.translate_seconds / self.translate_count * 1000.0) if self.translate_count else 0.0
+        if not self.translate_count:
+            return 0.0
+        return self.translate_seconds / self.translate_count * 1000.0
 
     @property
     def avg_chars(self) -> float:

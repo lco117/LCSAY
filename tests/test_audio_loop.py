@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import numpy as np
 
-from lcsay.audio_loop import (LoopDevice, chunk_stream, downmix, pick_device)
+from lcsay.audio_loop import LoopDevice, chunk_stream, downmix, pick_device
 
 
 def dev(index, name, channels=2, samplerate=48000, loopback=False, hostapi="Windows WASAPI"):

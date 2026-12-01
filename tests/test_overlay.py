@@ -1,7 +1,5 @@
 from __future__ import annotations
 
-import pytest
-
 from lcsay.overlay import SIZES, OverlayBar
 from lcsay.theme import DARK, LIGHT
 

@@ -28,8 +28,8 @@
 
 from __future__ import annotations
 
-import logging
 import copy
+import logging
 import queue
 import threading
 import time
@@ -122,7 +122,8 @@ class IncrementalTranslator:
                 t = threading.Thread(target=self._worker, name=f"incr-tr-{i}", daemon=True)
                 t.start()
                 self._workers.append(t)
-            self._publisher = threading.Thread(target=self._publish_loop, name="incr-pub", daemon=True)
+            self._publisher = threading.Thread(
+                target=self._publish_loop, name="incr-pub", daemon=True)
             self._publisher.start()
         # 提前握手：别让第一句吃冷启动 —— 实测冷启动 11.4 s、热连接 0.28 s
         threading.Thread(target=self._warmup, name="incr-warmup", daemon=True).start()
@@ -278,7 +279,6 @@ class IncrementalTranslator:
         return str(getattr(self._settings(), "target_lang", "") or "")
 
     def _translate(self, item: _Item):
-        cfg = self._settings()
         target = self._target_lang_for(item)
         cached = self._cache.get(item.src, target)
         if cached is not None:

@@ -28,7 +28,6 @@ import numpy as np
 
 from .vad import SAMPLE_RATE
 
-
 # 一窗里至少要有这么多毫秒的人声才值得解码/定稿。250 ms ≈ 三四个字的音量，
 # 比一声咳嗽/键盘声长，又短于 min_decode_ms（400 ms）要求的窗口长度，不会误伤
 # 正常说话的开头。

@@ -1,9 +1,12 @@
 from __future__ import annotations
 
-import pytest
-
-from lcsay.translator import (LLMTranslator, MockTranslator, TranslatorConfig,
-                                TranslatorError, _looks_like_json_blob, looks_untranslated)
+from lcsay.translator import (
+    LLMTranslator,
+    MockTranslator,
+    TranslatorConfig,
+    _looks_like_json_blob,
+    looks_untranslated,
+)
 
 
 def test_parse_object_array_keeps_fixed_source():

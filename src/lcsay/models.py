@@ -183,7 +183,8 @@ def qwen3_path() -> Path | None:
         / "models--handy-computer--Qwen3-ASR-0.6B-gguf" / "snapshots" / "*" / QWEN3_FILE,
     ]
     for item in candidates:
-        hits = sorted(glob.glob(str(item))) if "*" in str(item) else ([str(item)] if item.is_file() else [])
+        hits = (sorted(glob.glob(str(item))) if "*" in str(item)
+                else ([str(item)] if item.is_file() else []))
         for hit in hits:
             path = Path(hit)
             try:
@@ -219,7 +220,8 @@ class DownloadTask:
     """一次后台下载的状态。UI 直接读这些字段画进度条。"""
 
     mirror: str = ""
-    phase: str = "idle"          # idle | connecting | downloading | verifying | done | error | canceled
+    # idle | connecting | downloading | verifying | done | error | canceled
+    phase: str = "idle"
     done_bytes: int = 0
     total_bytes: int = QWEN3_SIZE
     speed_bps: float = 0.0

@@ -2,8 +2,7 @@ from __future__ import annotations
 
 import json
 
-from lcsay.settings import (ENGINE_PRESETS, HOTWORD_MAX, Settings,
-                            parse_hotwords)
+from lcsay.settings import ENGINE_PRESETS, HOTWORD_MAX, Settings, parse_hotwords
 
 
 def test_defaults_are_usable():

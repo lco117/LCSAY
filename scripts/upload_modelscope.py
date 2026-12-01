@@ -191,9 +191,12 @@ def whoami(token: str) -> str:
 def main() -> int:
     parser = argparse.ArgumentParser(description="把 GGUF 原样镜像到 ModelScope")
     parser.add_argument("--repo", help="仓库名 owner/name；默认 <你的用户名>/Qwen3-ASR-0.6B-gguf")
-    parser.add_argument("--model", help="本机 GGUF 路径；默认 %LOCALAPPDATA%/LCSAY/models/" + FILE_NAME)
+    parser.add_argument(
+        "--model", help="本机 GGUF 路径；默认 %LOCALAPPDATA%/LCSAY/models/" + FILE_NAME)
     parser.add_argument("--stage", help="staging 目录；默认 %TEMP%/lcsay-modelscope")
-    parser.add_argument("--token", help="ModelScope access token（或用 MODELSCOPE_API_TOKEN / MODELSCOPE_TOKEN）")
+    parser.add_argument(
+        "--token",
+        help="ModelScope access token（或用 MODELSCOPE_API_TOKEN / MODELSCOPE_TOKEN）")
     parser.add_argument("--dry-run", action="store_true", help="只核对 + 拼 staging，不上传")
     args = parser.parse_args()
 
@@ -202,7 +205,10 @@ def main() -> int:
     model = find_model(args.model)
     say(f"  模型：{model}")
     verify(model)
-    stage_dir = Path(args.stage).expanduser() if args.stage else Path(tempfile.gettempdir()) / "lcsay-modelscope"
+    stage_dir = (
+        Path(args.stage).expanduser() if args.stage
+        else Path(tempfile.gettempdir()) / "lcsay-modelscope"
+    )
     stage(model, stage_dir)
 
     if args.dry_run:

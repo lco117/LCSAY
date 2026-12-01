@@ -54,3 +54,26 @@ packages = ["src/lcsay"]
 testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]
+
+
+[tool.ruff]
+# 与 .editorconfig / 现有代码风格一致：100 列。
+line-length = 100
+# requires-python 是 >=3.10，按最低支持版本判语法，避免用上 3.11 才有的写法。
+target-version = "py310"
+
+[tool.ruff.lint]
+# 第一档：只开不会误伤的族。
+#   E/W  pycodestyle —— 缩进、空格、行宽
+#   F    pyflakes   —— 未用 import/variable、f-string 无占位符（真 bug）
+#   I    isort      —— import 排序与分组
+select = ["E", "F", "W", "I"]
+
+[tool.ruff.lint.per-file-ignores]
+# i18n.py 是中英对照翻译表，一条一个 key: value；换行会毁掉对照可读性，
+# 且 formatter 也拆不动字符串字面量。
+"src/lcsay/i18n.py" = ["E501"]
+
+# 界面文案 tr("...") 必须是一条完整字面量：i18n 目录校验按整串比对，
+# 译者也靠 grep 原文找条目。这类调用超长时按行打 `# noqa: E501`，
+# 不要为了行宽把字符串拆成两半。

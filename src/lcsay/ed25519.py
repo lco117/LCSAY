@@ -131,7 +131,8 @@ def verify(message: bytes, signature: bytes, public: bytes) -> bool:
     if len(signature) != 64 or len(public) != 32:
         return False
     try:
-        big_r = _decode(signature[:32])
+        # R 的解码只为确认签名前缀是合法点（解不出来就验不了），值本身后面用不到。
+        _decode(signature[:32])
         point = _decode(public)
     except (ValueError, ZeroDivisionError):
         return False

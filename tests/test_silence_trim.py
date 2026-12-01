@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from lcsay.engine import Engine
 from lcsay.settings import Settings
@@ -125,7 +124,6 @@ def test_engine_keeps_spoken_part_when_trimming():
 
 
 def test_vad_mode_has_no_trimmer():
-    engine = _engine(mode="vad")
     # begin() 才会建 trimmer；vad 模式即使配置了也不建
     settings = Settings()
     settings.mode = "vad"

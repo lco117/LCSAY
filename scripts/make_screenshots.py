@@ -244,7 +244,6 @@ def main() -> int:
     import tkinter as tk
 
     from lcsay.app import LCSAYApp
-    from lcsay.theme import palette_for
 
     settings = _make_settings()
     root = tk.Tk()
