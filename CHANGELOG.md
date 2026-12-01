@@ -76,10 +76,32 @@
   精确版本；生成脚本 `scripts/gen_requirements_lock.ps1`；`tests/test_requirements.py`
   守住「改了依赖忘了重生成 lock」的漂移。
 
+### 文档与外观
+- **图标重绘**：形状从「按 fx/fy 阈值判断像素归属」改成有符号距离场着色。原来那圈边框
+  是方形判断，半径 0.22 的圆角把它切掉一半，四个角上留下一条深浅不匀、半像素错位的实线——
+  就是"边框奇怪"的来源；现在边框是贴着圆角走的冷白内高光，圆角与柱顶按半像素过渡，
+  16 px 也干净。柱子改成平底圆头、坐在同一条基线上（读起来是电平而不是柱状图），
+  `<=24 px` 另用一套更宽的几何。ICO 七个尺寸、界面 32 px、README 256 px 仍由
+  `scripts/make_icon.py` 一处生成。
+- **README 首屏重做**：六个徽章（CI / 最新版本 / 下载量 / 平台 / 许可 / 界面语言数）、
+  演示动图、一行导航（安装 / 使用 / FAQ / 路线图 / 架构 / 讨论区）、「跟同类比」能力矩阵、
+  路线图、Star 走势。`Usage` / `Configuration` / `Command line` / `Build and release`
+  四节搬到 `docs/USAGE.md` 与 `docs/USAGE_CN.md`（英 291 行、中 263 行），
+  README 613 → 338 行、中文 590 → 311 行。
+- **演示动图 `docs/assets/demo.gif`**：新增 `scripts/make_demo_gif.py`，逐帧驱动真的
+  `OverlayBar` 再 GDI 抓屏，自己编码 GIF（调色板 + LZW + 帧差分 + 重复帧合并延时）。
+  抓屏前必须临时关掉 `WS_EX_TRANSPARENT` 与 `-alpha`，否则分层窗口抓出来是空的。
+- **`scripts/check_readme.py` 挂进 CI**：查相对链接失效、中英二级标题数量漂移、
+  一对文档引用的图片集合不一致。第一次跑就抓到 22 处失效图片路径（长文搬进 `docs/`
+  时相对路径没跟着改）。
+- `pyproject.toml` 关键词从 6 个扩到 12 个，补上 speech-to-text / live-caption / subtitle /
+  offline / osc 这些用户真的会搜的词。
+
 ### 说明
-- 本地翻译模型与图像识别模型的**下载与推理尚未接入**：配置、界面、模型源（魔搭社区
-  `IndexTeam/Index-Translate-2B-GGUF` 三档、`PaddlePaddle/PP-OCRv6_small_{det,rec}_onnx`，
-  均为 Apache-2.0）都已核实并落到设置与界面，实际下载/加载按钮当前只回显提示。
+- 本地翻译模型与图像识别模型**已接上**：`local_engine.py` 托管 llama-server、
+  `ocr_models.py` 下载 PaddleOCR 的 det/rec；模型源是魔搭社区
+  `IndexTeam/Index-Translate-2B-GGUF`（三档量化）与 `PaddlePaddle/PP-OCRv6_small_{det,rec}_onnx`，
+  均为 Apache-2.0。两者都**默认不下载、不加载**，点按钮才占磁盘和显存。
 - 新增界面文案先给英文，其余语种暂时复用英文。
 
 ## 1.1.0
