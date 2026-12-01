@@ -87,15 +87,19 @@ live in VR. LCSAY is the desktop pipeline underneath that same idea, and it is f
 | Licence / price | **MIT, free** | Commercial |
 | Local ASR | ✅ Qwen3-ASR 0.6B, Vulkan RTF 0.031 | ✅ local |
 | Second audio source (the other person) | ✅ WASAPI loopback | ✅ |
+| Both sources at once | ✅ one shared ASR queue, mic wins ties | ✅ both switches on |
 | Screen OCR | ✅ one-shot and continuous | ✅ including in-headset |
 | Local translation engine | ✅ Index-Translate 2B via a bundled server | ✅ local MT |
+| Language pairs | 8 sources → any target; extra pairs in settings | ~30 languages |
 | Per-sentence latency counters (STT / translate / send) | ✅ | — |
 | Chatbox batching (3 lines / 140 chars / min gap) | ✅ merged, never overwrites | — each line overwrites |
 | Clipboard output + auto-paste | ✅ | — |
+| Subtitles nobody else can see | ✅ desktop bar | ✅ inside the headset |
 | SteamVR overlay (world / wrist / panel) | ❌ desktop overlay bar only | ✅ |
 | VR controllers / gestures / in-headset keyboard | ❌ | ✅ |
 | TTS (speak the translation back) | ❌ | — |
 | UI languages | 7 | 3 |
+| Privacy | audio never leaves the machine; recognized text goes **only** to the endpoint you configure (a LAN endpoint = fully offline) | fully offline |
 | Telemetry | none | — |
 
 Read that table as: LCSAY wins on the **plumbing** — latency numbers you can measure,
@@ -307,6 +311,7 @@ Not a promise list — it is the order things are actually being built in.
 | 🔜 | **Glossary** — force the translation of names, skill names and game terms | next |
 | 🔜 | **SteamVR overlay** (world / wrist / panel) + controller input | planned |
 | 💭 | Plugin outputs — WebSocket, Twitch chat, SRT recorder | exploring |
+| 💭 | A plain-language one-liner under every setting (the density OVR gets right) | exploring |
 
 If one of your use cases should move a row up, say so in
 [Discussions](https://github.com/lco117/LCSAY/discussions).

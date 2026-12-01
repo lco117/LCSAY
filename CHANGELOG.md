@@ -96,6 +96,12 @@
   时相对路径没跟着改）。
 - `pyproject.toml` 关键词从 6 个扩到 12 个，补上 speech-to-text / live-caption / subtitle /
   offline / osc 这些用户真的会搜的词。
+- **`docs/GAP-OVR-Overlay-Translator.md` 并入 README 对比表后删除**。那份文档的能力矩阵里
+  有一列「LCSAY 现状」，写的是 1.1.0 之前的判断（只有麦克风 / 完全没有 OCR / 只有云端翻译），
+  三项都做完了，于是同一个仓库里有两份互相打脸的材料。矩阵整体并进 README「跟同类比」，
+  补上「两路同开」「语言对」「只有自己能看到的字幕」「隐私口径」四行；OVR 那套产品体感里
+  唯一值得抄的一条（每项设置配一句人话解释）并进路线图。TTS / VR overlay 的调研文字留在
+  git 历史里，真做的时候 `git show` 取回即可。
 
 ### 说明
 - 本地翻译模型与图像识别模型**已接上**：`local_engine.py` 托管 llama-server、
