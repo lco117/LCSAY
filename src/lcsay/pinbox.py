@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import time
 import tkinter as tk
 from collections.abc import Callable
 
@@ -53,6 +54,20 @@ def push_line(lines: list[str], text: str, max_lines: int) -> list[str]:
     return trim_lines([*list(lines), item], max_lines)
 
 
+def stamp(ts: float | None) -> str:
+    """时间戳 → HH:MM:SS。拿不到就返回空串（宁可不显示，也不要写个 — 进去）。"""
+    try:
+        return time.strftime("%H:%M:%S", time.localtime(float(ts)))
+    except (TypeError, ValueError, OSError):
+        return ""
+
+
+def push_time(times: list[float], ts: float | None, max_lines: int) -> list[float]:
+    """与 `push_line` 同步裁剪的时间戳队列：两条队列永远一样长。"""
+    value = float(ts) if ts else time.time()
+    return trim_lines([*list(times), value], max_lines)
+
+
 def cap_text(text: str, limit: int = 220) -> str:
     """单条字幕的字符上限：再长就不是一句话了，窗口也装不下。"""
     item = (text or "").strip()
@@ -66,7 +81,7 @@ class PinBox:
 
     def __init__(self, root: tk.Misc, palette: Palette = DARK, title: str = "扬声器通道",
                  x: int = 16, y: int = 16, lines: int = 3, width: int = DEFAULT_WIDTH,
-                 opacity: float = 0.92,
+                 opacity: float = 0.92, show_time: bool = True,
                  on_move: Callable[[int, int], None] | None = None,
                  on_close: Callable[[], None] | None = None) -> None:
         self.root = root
@@ -75,9 +90,14 @@ class PinBox:
         self.max_lines = max(1, int(lines))
         self.width = max(220, int(width))
         self.opacity = max(0.3, min(1.0, float(opacity)))
+        #: 每行前面要不要带 HH:MM:SS。窗口里只留最近几行，没有时间戳时
+        #: 「刚才说的是哪一句」完全靠记忆 —— 一场战斗里根本分不清。
+        self.show_time = bool(show_time)
         self.on_move = on_move
         self.on_close = on_close
         self._lines: list[str] = []
+        #: 与 _lines 一一对应的时间戳（秒）。两条队列总是同长，清空一起清。
+        self._times: list[float] = []
         #: 与 _lines 一一对应的行类型：normal / note（灰）/ error（红）。
         #: 识别失败、翻译没出来这类事要在窗口里看得见，不能只写日志。
         self._kinds: list[str] = []
@@ -119,6 +139,7 @@ class PinBox:
 
         self.text.tag_configure("error", foreground=palette.danger)
         self.text.tag_configure("note", foreground=palette.text_dim)
+        self.text.tag_configure("time", foreground=palette.text_dim)
 
         # 复制：把窗口里的内容整块拷走（顺序与显示一致，最新的在上）
         self.copy_btn = IconButton(self.win, "copy", self.copy_all, palette,
@@ -184,6 +205,7 @@ class PinBox:
             self.text.configure(bg=bg, fg=palette.text)
             self.text.tag_configure("error", foreground=palette.danger)
             self.text.tag_configure("note", foreground=palette.text_dim)
+            self.text.tag_configure("time", foreground=palette.text_dim)
             self.close_label.configure(bg=bg, fg=palette.text_dim)
         except Exception:  # noqa: BLE001
             pass
@@ -220,7 +242,9 @@ class PinBox:
         item = cap_text(text)
         if not item:
             return
+        ts = (meta or {}).get("ts")
         self._lines = push_line(self._lines, item, self.max_lines)
+        self._times = push_time(self._times, ts, self.max_lines)
         self._kinds = ([*self._kinds, kind])[-len(self._lines):]
         if self._closed:
             return
@@ -244,19 +268,33 @@ class PinBox:
             self.text.configure(state="normal")
             self.text.delete("1.0", "end")
             kinds = list(self._kinds) + ["normal"] * (len(self._lines) - len(self._kinds))
+            times = list(self._times) + [0.0] * (len(self._lines) - len(self._times))
             # 最新的在最上面：固定窗口不滚动，读的人眼睛不用动
             # 长度已经在上一步补齐；strict=False 是有意的：宁可少画一行，
             # 也不要在一个绘制回调里抛。
-            for line, kind in reversed(list(zip(self._lines, kinds, strict=False))):
+            for line, kind, ts in reversed(
+                    list(zip(self._lines, kinds, times, strict=False))):
                 tag = kind if kind in ("error", "note") else ""
+                prefix = stamp(ts) if self.show_time else ""
+                if prefix:
+                    self.text.insert("end", prefix + "  ", "time")
                 self.text.insert("end", line + chr(10), tag or ())
             self.text.configure(state="disabled")
         except Exception:  # noqa: BLE001
             pass
 
     def copy_all(self) -> bool:
-        """把窗口里现有的行整块写进剪贴板。空窗口什么都不做。"""
-        text = chr(10).join(self._lines)
+        """把窗口里现有的行整块写进剪贴板。空窗口什么都不做。
+
+        时间戳跟着一起拷：窗口里看到的和粘出去的是同一份东西，
+        少了时间戳就分不清哪句是几分钟前的。
+        """
+        rows = []
+        for line, ts in zip(self._lines, self._times + [0.0] * len(self._lines),
+                            strict=False):
+            prefix = stamp(ts) if self.show_time else ""
+            rows.append(f"{prefix}  {line}" if prefix else line)
+        text = chr(10).join(rows)
         if not text.strip():
             return False
         try:
@@ -277,6 +315,7 @@ class PinBox:
 
     def clear(self) -> None:
         self._lines = []
+        self._times = []
         self._kinds = []
         if not self._closed:
             try:

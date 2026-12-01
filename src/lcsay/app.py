@@ -2350,7 +2350,10 @@ class LCSAYApp:
             pass
 
     def _on_pin_text(self, text: str, meta: dict | None = None) -> None:
-        self.events.put(("pin_append", {"text": text}))
+        # 时间戳跟着一起递：窗口里要显示 HH:MM:SS，靠出口这一层的 meta 传
+        payload = {"text": text, "meta": dict(meta or {})}
+        payload["meta"].setdefault("ts", time.time())
+        self.events.put(("pin_append", payload))
 
     def _apply_pin_visibility(self) -> None:
         """勾选框一变就生效：取消勾选立刻隐藏，重新勾选回到上次的位置。"""
@@ -3873,7 +3876,8 @@ class LCSAYApp:
             if name == "pin_append":
                 if self.speaker_pin is not None:
                     try:
-                        self.speaker_pin.append(payload.get("text", ""))
+                        self.speaker_pin.append(payload.get("text", ""),
+                                                dict(payload.get("meta") or {}))
                     except Exception as exc:     # noqa: BLE001 - 窗口可能已销毁
                         log.info("固定窗口追加失败：%s", exc)
                 continue
