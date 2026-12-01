@@ -55,6 +55,27 @@
   gh-proxy.com 0.26 MB/s，「直连」只经系统代理时 44.6 s（1.84 MB/s），完全没有代理时
   `github.com/.../releases/download/...` 12 秒零字节超时。
 
+### 安全修复
+- **更新脚本不再落盘**：原来把 PowerShell 替换脚本写到固定的
+  `%TEMP%\lcsay-update\apply.ps1` 再 `Popen` 拉起。`%TEMP%` 对同机低权限进程可写，
+  于是「写文件」到「执行」之间是一个可替换的窗口：换成自己的脚本，拿到的是本用户权限、
+  并且带着 `-ExecutionPolicy Bypass` 的执行。现在参数内联成 PowerShell 单引号字面量，
+  整段脚本走 `-EncodedCommand`，磁盘上没有 `.ps1` 可以替换，也不再需要
+  `-ExecutionPolicy Bypass`（策略管不到命令行）。工作目录、`apply.log`、下载中的 zip
+  一律落在 `tempfile.mkdtemp()` 给的随机目录（`%TEMP%\lcsay-update-<随机串>`），
+  预埋同名路径无效；包名只取 basename，Release JSON 里写 `../../x` 也出不了工作目录。
+  装完之后脚本会删掉安装包（原来留着几百 MB），旧工作目录按 mtime 清扫（7 天）。
+- **解析失败的配置项若属密钥字段就打码**：`Settings.from_dict()` 的兜底分支原本把原值
+  `%r` 打进日志。`SECRET_FIELDS` 目前都是 str、走不到那条分支，但只要配置文件被手工改坏、
+  或以后把某个密钥字段换成非 str，明文就会进滚动日志。现在按字段身份判定，写 `***`。
+- **依赖带 hash 锁定**：新增 `requirements-lock.txt` —— `uv pip compile --generate-hashes`
+  产出的完整闭包（runtime + pytest + pyinstaller + 构建后端，目标 windows / Python 3.13）。
+  CI 与出包改用 `pip install --require-hashes -r requirements-lock.txt` +
+  `pip install -e . --no-deps --no-build-isolation`，于是「PyPI 账号被盗后重新上传同名
+  同版本的 wheel」会在安装阶段直接失败，而不是静默装进去。`requirements*.txt` 同时钉到
+  精确版本；生成脚本 `scripts/gen_requirements_lock.ps1`；`tests/test_requirements.py`
+  守住「改了依赖忘了重生成 lock」的漂移。
+
 ### 说明
 - 本地翻译模型与图像识别模型的**下载与推理尚未接入**：配置、界面、模型源（魔搭社区
   `IndexTeam/Index-Translate-2B-GGUF` 三档、`PaddlePaddle/PP-OCRv6_small_{det,rec}_onnx`，
