@@ -583,10 +583,19 @@ class LCSAYApp:
                 child.destroy()
             except Exception:  # noqa: BLE001
                 pass
+        # 换主题会把每一页都重建一遍。设置项由 _load_into_widgets 回填，
+        # 但下面这些东西不在设置里，重建前要先抓在手上：
+        #   * 控制页那张表（本次会话的记录）—— 不搬过去就等于点了「清空」；
+        #   * 模型下载的进度条与状态文案 —— 不搬过去就回到 0，像是没在下。
+        kept_rows = list(getattr(self, "_items", None) or [])
+        kept_search = self._search_query()
+        kept_model_note = self._model_hint_text()
         self._build_styles()
         self._build_layout()
         self._init_speaker_pin()
         self._load_into_widgets()
+        self._restore_rows(kept_rows, kept_search)
+        self._restore_model_progress(kept_model_note)
         try:
             self._apply_overlay_style()
         except Exception:  # noqa: BLE001
@@ -919,6 +928,26 @@ class LCSAYApp:
         self._items: list[dict] = []
         self._rows: dict[str, dict] = {}
 
+    def _restore_rows(self, items: list[dict], query: str = "") -> None:
+        """把重建之前那张表原样装回去。
+
+        `_build_home` 会把 `_items` 清空（它以为自己在建一张新的空表），
+        所以换主题/换界面语言等于替用户按了「清空本次会话」—— 这里补回来。
+        """
+        if not items:
+            return
+        try:
+            self._items = []
+            self._rows = {}
+            for item in items:
+                self._append_row(item)
+            if query:
+                self.search_var.set(query)     # 触发一次过滤，把搜索框的状态也还回去
+            else:
+                self._update_table_hint()
+        except Exception as exc:                # noqa: BLE001
+            log.info("恢复会话历史失败：%s", exc)
+
     # ---------- 控件工厂 ----------
     def _var(self, key: str, kind: str = "str"):
         make = {"str": tk.StringVar, "int": tk.IntVar, "bool": tk.BooleanVar}[kind]
@@ -1227,9 +1256,11 @@ class LCSAYApp:
                 pass
 
         bar = getattr(self, "ocr_progress", None)
-        if bar is not None and installed:
+        if bar is not None:
+            # 下完就是满格；正在下就用上次记下的百分比（换主题不该归零）
+            percent = 100.0 if installed else float(getattr(self, "_ocr_percent", 0.0) or 0.0)
             try:
-                bar.configure(value=100)
+                bar.configure(value=percent)
             except Exception:                   # noqa: BLE001
                 pass
 
@@ -1342,6 +1373,7 @@ class LCSAYApp:
                 cancel_button.configure(state="disabled")
             except Exception:  # noqa: BLE001
                 pass
+        self._ocr_percent = 100.0 if payload.get("ok") else 0.0
         if payload.get("canceled"):
             bar = getattr(self, "ocr_progress", None)
             if bar is not None:
@@ -1914,6 +1946,19 @@ class LCSAYApp:
 
     def _refresh_mt_local_labels(self) -> None:
         info = LOCAL_QUANTS.get(self.settings.mt_local_quant) or LOCAL_QUANTS["standard"]
+        engine_info: dict = {}
+        try:
+            engine_info = self.engine.local_status()
+        except Exception:  # noqa: BLE001
+            engine_info = {}
+        bar = getattr(self, "mt_progress", None)
+        if bar is not None:
+            installed = bool((engine_info.get("model") or {}).get("installed"))
+            percent = 100.0 if installed else float(getattr(self, "_mt_percent", 0.0) or 0.0)
+            try:
+                bar.configure(value=percent)
+            except Exception:  # noqa: BLE001
+                pass
         label = getattr(self, "mt_size_label", None)
         if label is not None:
             label.configure(text=tr("文件 {size} · 加载后约占用 {vram} 显存").format(
@@ -1923,10 +1968,7 @@ class LCSAYApp:
             var.set(self._quant_label(self.settings.mt_local_quant))
         state = getattr(self, "mt_state_label", None)
         if state is not None:
-            try:
-                info = self.engine.local_status()
-            except Exception:  # noqa: BLE001
-                info = {}
+            info = engine_info
             model = info.get("model") or {}
             runtime = info.get("runtime") or {}
             service = info.get("service") or {}
@@ -2139,6 +2181,7 @@ class LCSAYApp:
         total = max(1, int(payload.get("total") or 1))
         have = int(payload.get("have") or 0)
         percent = min(100.0, have / total * 100.0)
+        self._mt_percent = percent            # 换主题时按这个值画回去
         bar = getattr(self, "mt_progress", None)
         if bar is not None:
             try:
@@ -2167,6 +2210,7 @@ class LCSAYApp:
             except Exception:                   # noqa: BLE001
                 pass
         canceled = bool(payload.get("canceled"))
+        self._mt_percent = 100.0 if payload.get("ok") else 0.0
         text_label = getattr(self, "mt_progress_text", None)
         if text_label is not None:
             try:
@@ -3508,31 +3552,90 @@ class LCSAYApp:
         self._refresh_device_list()
         self._schedule_save()
 
+    def _model_hint_text(self) -> str:
+        """模型区那行提示现在写的是什么（换主题时要原样搬过去）。"""
+        label = getattr(self, "model_hint", None)
+        if label is None:
+            return ""
+        try:
+            return str(label.cget("text") or "")
+        except Exception:                       # noqa: BLE001
+            return ""
+
+    def _restore_model_progress(self, note: str = "") -> None:
+        """重建之后把下载进度条与那行提示放回去。
+
+        正在下载：直接按下载器当前快照重画一次（不重开线程，也不从 0 开始）；
+        已经下好了：满格 —— 换一次浅色主题不该看起来像「又要重下一遍」。
+        """
+        try:
+            running = bool(self.downloader.running)
+        except Exception:                       # noqa: BLE001
+            running = False
+        if running:
+            self._bar_mode = ""                 # 让 _set_progress_bar 重新设一次模式
+            self._refresh_download_status()
+            self._refresh_download_cancel()
+            return
+        try:
+            present = bool(model_status()["present"])
+        except Exception:                       # noqa: BLE001
+            present = False
+        percent = 100.0 if present else float(getattr(self, "_dl_percent", 0.0) or 0.0)
+        if percent:
+            self._set_progress_bar("determinate", percent)
+        if note:
+            try:
+                self.model_hint.configure(text=note)
+            except Exception:                   # noqa: BLE001
+                pass
+
     def _refresh_model_status(self) -> None:
         status = model_status()
         mirrors = status["mirrors"]
         self.mirror_combo["values"] = [tr(m["label"]) for m in mirrors]
         if not self.mirror_var.get():
             self.mirror_var.set(tr(mirrors[0]["label"]))
+        downloading = False
+        try:
+            downloading = bool(self.downloader.running)
+        except Exception:                       # noqa: BLE001
+            downloading = False
+        if downloading:
+            # 下载线程才是这条提示的主人：这里只把按钮状态摆对，别去改进度条
+            self.model_label.configure(text=tr("正在下载 · {size}", size=status["size_label"]))
+            self.download_btn.configure(state="disabled")
+            self._refresh_download_cancel()
+            self._refresh_hotword_status()
+            return
         if self.engine.asr is not None:
             backend = str(self.engine.asr_info.get("backend") or "")
             self.model_label.configure(text=tr("已加载 · {backend} · {size}",
                                                backend=backend, size=status["size_label"]))
+            # 加载完了就说「加载完了」：以前这里留的是模型路径，配上上一层
+            # 那句「校验模型文件… · 已等 23s」，看起来像还卡在校验里没出来。
+            self.model_hint.configure(
+                text=tr("下载完成 · 模型已加载（{backend}）· {size}",
+                        backend=backend or "—", size=status["size_label"]))
+            self._set_progress_bar("determinate", 100)
             try:
                 self.load_btn.configure_text("重新加载")
             except Exception:  # noqa: BLE001
                 pass
         elif status["present"]:
             self.model_label.configure(text=tr("已下载 · {size}", size=status["size_label"]))
-            self.model_hint.configure(text=status["path"])
+            self.model_hint.configure(
+                text=tr("下载完成 · {size} · 点「加载模型」开始用 · {path}",
+                        size=status["size_label"], path=status["path"]))
             self.download_btn.configure(state="disabled")
-            self.progress.configure(value=100)
+            self._set_progress_bar("determinate", 100)
         else:
             self.model_label.configure(text=tr("未下载 · 需要 {size}", size=status["size_label"]))
             self.model_hint.configure(text="点『下载模型』，支持断点续传（下载到 "
                                            f"{models_dir()}）")
             self.download_btn.configure(state="normal")
-            self.progress.configure(value=0)
+            self._set_progress_bar("determinate", 0)
+        self._refresh_download_cancel()
         self._refresh_hotword_status()
 
     # ---------- 保存 ----------
@@ -4003,6 +4106,7 @@ class LCSAYApp:
                 total = max(1, int(payload.get("total") or 1))
                 have = int(payload.get("have") or 0)
                 percent = min(100.0, have / total * 100.0)
+                self._ocr_percent = percent       # 换主题时按这个值画回去
                 bar = getattr(self, "ocr_progress", None)
                 if bar is not None:
                     try:
@@ -4365,6 +4469,10 @@ class LCSAYApp:
         self._model_loading = True
         self.status_label.configure(text="正在加载识别模型…")
         try:
+            self.model_hint.configure(text=tr("下载完成，正在加载模型…"))
+        except Exception:                       # noqa: BLE001
+            pass
+        try:
             self.load_btn.configure_text("加载中…")
             self.load_btn.set_enabled(False)
         except Exception:  # noqa: BLE001
@@ -4400,8 +4508,12 @@ class LCSAYApp:
             self.load_btn.configure_text("重新加载")
             self.load_btn.set_enabled(True)
             self.model_label.configure(text=f"已加载 · {backend}")
+            self.model_hint.configure(
+                text=tr("下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s",
+                        backend=backend or "—", s=load_s, warm=warm))
         except Exception:  # noqa: BLE001
             pass
+        self._set_progress_bar("determinate", 100)
         self.status_label.configure(
             text=f"模型就绪：{backend} · 加载 {load_s}s · 预热 {warm}s")
 
@@ -4428,6 +4540,7 @@ class LCSAYApp:
         self._dl_bytes = None
         self._dl_idle = 0.0
         self._dl_cancelled = False
+        self._dl_percent = 0.0
         self.downloader.start(mirror)
         self.download_btn.configure(state="disabled")
         self.model_hint.configure(text="开始下载…")
@@ -4508,8 +4621,9 @@ class LCSAYApp:
         else:
             self._dl_idle = getattr(self, "_dl_idle", 0.0) + POLL_MS / 1000.0
 
+        self._dl_percent = float(data.get("percent") or 0)
         if phase == "downloading":
-            self._set_progress_bar("determinate", float(data.get("percent") or 0))
+            self._set_progress_bar("determinate", self._dl_percent)
             conns = int(data.get("connections") or 1)
             lanes = f" · {conns} 路并发" if conns > 1 else ""
             text = (f"{data.get('done_label', '')} / {data.get('total_label', '')}"
@@ -4520,8 +4634,14 @@ class LCSAYApp:
                 text += f"（已 {int(self._dl_idle)}s 没有新数据）"
         else:
             self._set_progress_bar("indeterminate")
-            message = str(data.get("message") or "准备下载…")
-            text = f"{message} · 已等 {int(elapsed)}s"
+            message = str(data.get("message") or tr("准备下载…"))
+            # 这两段确实没有字节进来（连 CDN、算 811 MiB 的 sha256），
+            # 但用户要的是「在下什么」，不是「干等了 23 秒」。
+            if phase == "verifying":
+                text = tr("{msg}（{s}s，不会重复下载）").format(
+                    msg=message, s=int(elapsed))
+            else:
+                text = tr("{msg}（{s}s）").format(msg=message, s=int(elapsed))
         try:
             self.model_hint.configure(text=text)
         except tk.TclError:

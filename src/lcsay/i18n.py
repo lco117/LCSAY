@@ -2794,3 +2794,158 @@ _HOTKEY_APPLY_TERMS: dict[str, dict[str, str]] = {
 for _code, _table in _HOTKEY_APPLY_TERMS.items():
     CATALOG.setdefault(_code, {}).update(_table)
 
+
+
+# ---- 模型下载：中断 / 完成文案 ----
+_DOWNLOAD_TERMS: dict[str, dict[str, str]] = {
+    "en": {
+        "{msg}（{s}s）": "{msg} ({s}s)",
+        "{msg}（{s}s，不会重复下载）": "{msg} ({s}s, nothing is downloaded twice)",
+        "准备下载…": "Preparing…",
+        "中断": "Cancel",
+        "已中断": "Cancelled",
+        "已中断图像识别模型的下载": "Image-text model download cancelled",
+        "已中断本地模型的下载": "Local model download cancelled",
+        "正在中断…（已下好的分片会保留，下次续传）":
+            "Cancelling… (finished chunks are kept, the next run resumes)",
+        "正在中断…（已下好的文件会保留）":
+            "Cancelling… (files already downloaded are kept)",
+        "正在中断…（已下好的部分会保留）":
+            "Cancelling… (what is already downloaded is kept)",
+        "已中断（下次会从断点继续）": "Cancelled (the next run resumes)",
+        "已中断（下次从断点继续）": "Cancelled (the next run resumes)",
+        "正在下载 · {size}": "Downloading · {size}",
+        "下载完成，正在加载模型…": "Download complete, loading the model…",
+        "下载完成 · 模型已加载（{backend}）· {size}":
+            "Download complete · model loaded ({backend}) · {size}",
+        "下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s":
+            "Download complete · model loaded ({backend}) · load {s}s · warm-up {warm}s",
+        "下载完成 · {size} · 点「加载模型」开始用 · {path}":
+            "Download complete · {size} · click Load model to start · {path}",
+    },
+    "ja": {
+        "{msg}（{s}s）": "{msg}（{s}s）",
+        "{msg}（{s}s，不会重复下载）": "{msg}（{s}s、二重にはダウンロードしません）",
+        "准备下载…": "準備中…",
+        "中断": "中断",
+        "已中断": "中断しました",
+        "已中断图像识别模型的下载": "画像認識モデルのダウンロードを中断しました",
+        "已中断本地模型的下载": "ローカルモデルのダウンロードを中断しました",
+        "正在中断…（已下好的分片会保留，下次续传）":
+            "中断しています…（下済みの分片は残り、次回は続きから）",
+        "正在中断…（已下好的文件会保留）":
+            "中断しています…（下済みのファイルは残ります）",
+        "正在中断…（已下好的部分会保留）":
+            "中断しています…（下済みの部分は残ります）",
+        "已中断（下次会从断点继续）": "中断しました（次回は続きから）",
+        "已中断（下次从断点继续）": "中断しました（次回は続きから）",
+        "正在下载 · {size}": "ダウンロード中 · {size}",
+        "下载完成，正在加载模型…": "ダウンロード完了。モデルを読み込んでいます…",
+        "下载完成 · 模型已加载（{backend}）· {size}":
+            "ダウンロード完了 · モデル読み込み済み（{backend}）· {size}",
+        "下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s":
+            "ダウンロード完了 · モデル読み込み済み（{backend}）· 読み込み {s}s · 予熱 {warm}s",
+        "下载完成 · {size} · 点「加载模型」开始用 · {path}":
+            "ダウンロード完了 · {size} · 「モデルを読み込む」で使えます · {path}",
+    },
+    "de": {
+        "{msg}（{s}s）": "{msg} ({s}s)",
+        "{msg}（{s}s，不会重复下载）": "{msg} ({s}s, nichts wird doppelt geladen)",
+        "准备下载…": "Vorbereiten…",
+        "中断": "Abbrechen",
+        "已中断": "Abgebrochen",
+        "已中断图像识别模型的下载": "Download des Bildtext-Modells abgebrochen",
+        "已中断本地模型的下载": "Download des lokalen Modells abgebrochen",
+        "正在中断…（已下好的分片会保留，下次续传）":
+            "Wird abgebrochen … (fertige Teile bleiben, der nächste Lauf setzt fort)",
+        "正在中断…（已下好的文件会保留）":
+            "Wird abgebrochen … (bereits geladene Dateien bleiben)",
+        "正在中断…（已下好的部分会保留）":
+            "Wird abgebrochen … (das bereits Geladene bleibt)",
+        "已中断（下次会从断点继续）": "Abgebrochen (der nächste Lauf setzt fort)",
+        "已中断（下次从断点继续）": "Abgebrochen (der nächste Lauf setzt fort)",
+        "正在下载 · {size}": "Wird geladen · {size}",
+        "下载完成，正在加载模型…": "Download fertig, Modell wird geladen…",
+        "下载完成 · 模型已加载（{backend}）· {size}":
+            "Download fertig · Modell geladen ({backend}) · {size}",
+        "下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s":
+            "Download fertig · Modell geladen ({backend}) · Laden {s}s · Aufwärmen {warm}s",
+        "下载完成 · {size} · 点「加载模型」开始用 · {path}":
+            "Download fertig · {size} · auf „Modell laden“ tippen · {path}",
+    },
+    "ko": {
+        "{msg}（{s}s）": "{msg} ({s}s)",
+        "{msg}（{s}s，不会重复下载）": "{msg} ({s}s, 같은 파일을 두 번 받지 않습니다)",
+        "准备下载…": "준비 중…",
+        "中断": "중단",
+        "已中断": "중단됨",
+        "已中断图像识别模型的下载": "이미지 인식 모델 다운로드가 중단되었습니다",
+        "已中断本地模型的下载": "로컬 모델 다운로드가 중단되었습니다",
+        "正在中断…（已下好的分片会保留，下次续传）":
+            "중단 중… (받은 조각은 남고 다음에 이어서 받습니다)",
+        "正在中断…（已下好的文件会保留）": "중단 중… (받은 파일은 남습니다)",
+        "正在中断…（已下好的部分会保留）": "중단 중… (받은 부분은 남습니다)",
+        "已中断（下次会从断点继续）": "중단됨 (다음에 이어서 받습니다)",
+        "已中断（下次从断点继续）": "중단됨 (다음에 이어서 받습니다)",
+        "正在下载 · {size}": "다운로드 중 · {size}",
+        "下载完成，正在加载模型…": "다운로드 완료. 모델을 불러오는 중…",
+        "下载完成 · 模型已加载（{backend}）· {size}":
+            "다운로드 완료 · 모델 로드됨 ({backend}) · {size}",
+        "下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s":
+            "다운로드 완료 · 모델 로드됨 ({backend}) · 로드 {s}s · 예열 {warm}s",
+        "下载完成 · {size} · 点「加载模型」开始用 · {path}":
+            "다운로드 완료 · {size} · '모델 로드'를 누르면 사용할 수 있습니다 · {path}",
+    },
+    "es": {
+        "{msg}（{s}s）": "{msg} ({s}s)",
+        "{msg}（{s}s，不会重复下载）": "{msg} ({s}s, no se descarga dos veces)",
+        "准备下载…": "Preparando…",
+        "中断": "Cancelar",
+        "已中断": "Cancelado",
+        "已中断图像识别模型的下载": "Descarga del modelo de imagen cancelada",
+        "已中断本地模型的下载": "Descarga del modelo local cancelada",
+        "正在中断…（已下好的分片会保留，下次续传）":
+            "Cancelando… (las partes ya descargadas se conservan y se reanuda)",
+        "正在中断…（已下好的文件会保留）":
+            "Cancelando… (los archivos ya descargados se conservan)",
+        "正在中断…（已下好的部分会保留）":
+            "Cancelando… (lo ya descargado se conserva)",
+        "已中断（下次会从断点继续）": "Cancelado (se reanuda la próxima vez)",
+        "已中断（下次从断点继续）": "Cancelado (se reanuda la próxima vez)",
+        "正在下载 · {size}": "Descargando · {size}",
+        "下载完成，正在加载模型…": "Descarga completa, cargando el modelo…",
+        "下载完成 · 模型已加载（{backend}）· {size}":
+            "Descarga completa · modelo cargado ({backend}) · {size}",
+        "下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s":
+            "Descarga completa · modelo cargado ({backend}) · carga {s}s · precalentado {warm}s",
+        "下载完成 · {size} · 点「加载模型」开始用 · {path}":
+            "Descarga completa · {size} · pulsa Cargar modelo para empezar · {path}",
+    },
+    "ru": {
+        "{msg}（{s}s）": "{msg} ({s}s)",
+        "{msg}（{s}s，不会重复下载）": "{msg} ({s}s, повторной загрузки нет)",
+        "准备下载…": "Подготовка…",
+        "中断": "Прервать",
+        "已中断": "Прервано",
+        "已中断图像识别模型的下载": "Загрузка модели распознавания прервана",
+        "已中断本地模型的下载": "Загрузка локальной модели прервана",
+        "正在中断…（已下好的分片会保留，下次续传）":
+            "Прерывание… (готовые части сохраняются, следующий запуск продолжит)",
+        "正在中断…（已下好的文件会保留）":
+            "Прерывание… (уже загруженные файлы сохраняются)",
+        "正在中断…（已下好的部分会保留）":
+            "Прерывание… (загруженное сохраняется)",
+        "已中断（下次会从断点继续）": "Прервано (следующий запуск продолжит)",
+        "已中断（下次从断点继续）": "Прервано (следующий запуск продолжит)",
+        "正在下载 · {size}": "Загрузка · {size}",
+        "下载完成，正在加载模型…": "Загрузка завершена, модель загружается…",
+        "下载完成 · 模型已加载（{backend}）· {size}":
+            "Загрузка завершена · модель загружена ({backend}) · {size}",
+        "下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s":
+            "Загрузка завершена · модель загружена ({backend}) · загрузка {s}s · прогрев {warm}s",
+        "下载完成 · {size} · 点「加载模型」开始用 · {path}":
+            "Загрузка завершена · {size} · нажмите «Загрузить модель» · {path}",
+    },
+}
+for _code, _table in _DOWNLOAD_TERMS.items():
+    CATALOG.setdefault(_code, {}).update(_table)
