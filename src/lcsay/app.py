@@ -321,6 +321,7 @@ class LCSAYApp:
         self.ocr_hotkey: HotkeyListener | None = None
         self.speaker_pin = None
         self.ocr_pin = None
+        self._ocr_token = 0              # 每次框选 +1：迟到的旧结果靠它丢弃
         self._save_job = None
         self._closing = False
         self.vars: dict[str, tk.Variable] = {}
@@ -1520,32 +1521,37 @@ class LCSAYApp:
         没有「持续识别」这条路：每次都是这样一次，区域也不进设置。
         """
         self._show_ocr_pin(box)
-        if self.ocr_pin is not None:
-            try:
-                self.ocr_pin.clear()
-            except Exception:                   # noqa: BLE001
-                pass
         self._ocr_last_result = tr("正在识别这一块…")
         self._refresh_ocr_labels()
         self._flash_status(tr("正在识别选区…"))
-        threading.Thread(target=self._ocr_once_worker, args=(tuple(box),),
+        token = getattr(self, "_ocr_token", 0)
+        threading.Thread(target=self._ocr_once_worker, args=(tuple(box), token),
                          name="ocr-once", daemon=True).start()
 
-    def _ocr_once_worker(self, box) -> None:
+    def _ocr_once_worker(self, box, token: int = 0) -> None:
         try:
             result = self.engine.ocr_once(box)
         except Exception as exc:                # noqa: BLE001
             result = {"ok": False, "error": str(exc)}
         if not result.get("ok"):
-            self.events.put(("ocr_error", {"message": str(result.get("error") or "识别失败")}))
+            self.events.put(("ocr_error", {"message": str(result.get("error") or "识别失败"),
+                                           "token": token}))
             return
         text = (result.get("text") or "").strip()
         if not text:
-            self.events.put(("ocr_empty", {"ms": result.get("ms")}))
+            self.events.put(("ocr_empty", {"ms": result.get("ms"), "token": token}))
             return
-        self.events.put(("ocr_text", {"text": text, "ms": result.get("ms")}))
+        self.events.put(("ocr_text", {"text": text, "ms": result.get("ms"),
+                                      "token": token}))
+
+    def _ocr_stale(self, payload: dict) -> bool:
+        """这条结果属于上一次框选：用户已经框了新的一块，旧结果不再显示。"""
+        token = (payload or {}).get("token")
+        return token is not None and token != getattr(self, "_ocr_token", 0)
 
     def _on_ocr_once_text(self, payload: dict) -> None:
+        if self._ocr_stale(payload):
+            return
         text = str(payload.get("text") or "").strip()
         ms = int(payload.get("ms") or 0)
         lines = len(text.splitlines())
@@ -1556,22 +1562,28 @@ class LCSAYApp:
         clip_on, clip_mode = self._ocr_clip_prefs()
         if clip_on and clip_mode == "source" and set_clipboard(text):
             self._flash_status(tr("识别原文已写入剪贴板（{n} 字）").format(n=len(text)))
-        if not bool(getattr(self.settings, "ocr_translate", True)):
+        translate = bool(getattr(self.settings, "ocr_translate", True))
+        token = getattr(self, "_ocr_token", 0)
+        # 原文先上窗口，一行一条；要翻译的话这些行等着译文按原句挂到下面
+        if self.ocr_pin is not None:
+            try:
+                self.ocr_pin.append(text, pairable=translate)
+            except Exception as exc:            # noqa: BLE001
+                log.info("写原文到图像识别窗口失败：%s", exc)
+        if not translate:
             # 不翻译也要进统计：这条路不走发布回调，不在这里记就永远是 0
             self.engine.record_channel_display("ocr", text)
-            try:
-                self.engine.router.deliver("ocr", text, {"channel": "ocr"})
-            except Exception as exc:            # noqa: BLE001
-                log.info("图像识别结果投递失败：%s", exc)
             # 不翻译也要进「本次会话」：以前只在窗口里显示，控制页一条都没有
             self._record_ocr_row(text)
             return
-        # 每行单独翻：屏幕上多半是菜单/说明，一行一句更像话
+        # 每行单独翻：屏幕上多半是菜单/说明，一行一句更像话。
+        # 令牌跟着每一句走到出口：译文回来时如果用户已经框了下一块，就丢掉
         for line in text.splitlines() or [text]:
             line = line.strip()
             if line:
                 try:
-                    self.engine.feed_sentence(line, None, channel="ocr")
+                    self.engine.feed_sentence(line, None, channel="ocr",
+                                              meta={"token": token})
                 except Exception as exc:        # noqa: BLE001
                     log.info("图像识别投递翻译失败：%s", exc)
 
@@ -1586,6 +1598,8 @@ class LCSAYApp:
         self._append_row(item)
 
     def _on_ocr_once_error(self, payload: dict) -> None:
+        if self._ocr_stale(payload):
+            return
         message = str(payload.get("message") or "识别失败")
         log.warning("图像识别失败：%s", message)
         self._ocr_last_result = tr("上次识别失败：{err}").format(err=message[:80])
@@ -1598,6 +1612,8 @@ class LCSAYApp:
         self._flash_status(tr("图像识别失败：{err}").format(err=message[:80]))
 
     def _on_ocr_once_empty(self, payload: dict) -> None:
+        if self._ocr_stale(payload):
+            return
         ms = int(payload.get("ms") or 0)
         self._ocr_last_result = tr("上次识别：没认出文字 · {ms} ms").format(ms=ms)
         self._refresh_ocr_labels()
@@ -2486,11 +2502,12 @@ class LCSAYApp:
             pass
 
     def _show_ocr_pin(self, box) -> None:
-        """在选区旁边开一个可拖拽的小窗，显示识别出来的文字/译文。
+        """在选区旁边开一个**全新的**小窗，显示这一次识别出来的原文 / 译文。
 
-        位置取选区左下角；快贴到屏幕底部时改放到选区上方，免得被屏幕边缘挤掉。
-        每次框选都重新摆一次（识别区域本身不保存，窗口位置也不保存）。
-        窗口可以点 × 关掉；关掉之后下次框选会重新建一个。
+        无状态、一次性：每次框选都把上一个窗口整个销毁再新建（不复用、不清空
+        重用），并换一个新的令牌 —— 上一次还没回来的译文带着旧令牌，到了也会
+        被丢掉，不会混进这一次的窗口。没有时间戳，也不落盘任何样式 / 位置。
+        位置取选区左下角；快贴到屏幕底部时改放到选区上方。
         """
         if not box:
             return
@@ -2505,22 +2522,26 @@ class LCSAYApp:
         if y + 200 > height:
             y = max(0, over_top - 200)
         pin_width = max(320, min(720, over_right - over_left))
-        if self.ocr_pin is None:
+        self._ocr_token = int(getattr(self, "_ocr_token", 0)) + 1
+        old, self.ocr_pin = self.ocr_pin, None
+        if old is not None:
             try:
-                from .pinbox import PinBox
+                old.destroy()
+            except Exception:                   # noqa: BLE001
+                pass
+        try:
+            from .pinbox import PinBox
 
-                self.ocr_pin = PinBox(self.root, self.palette, title=tr("图像识别"),
-                                      x=over_left, y=y, lines=4, width=pin_width,
-                                      on_close=self._on_ocr_pin_closed)
-                self.engine.router.register("ocr", self._on_ocr_pin_text)
-            except Exception as exc:            # noqa: BLE001
-                log.info("创建图像识别窗口失败：%s", exc)
-                self.ocr_pin = None
-                return
-        else:
-            self.ocr_pin.move_to(over_left, y)
-            self.ocr_pin.clear()
-            self.ocr_pin.show()
+            self.ocr_pin = PinBox(self.root, self.palette, title=tr("图像识别"),
+                                  x=over_left, y=y, lines=4, width=pin_width,
+                                  show_time=False, stateless=True,
+                                  placeholder=tr("正在识别这一块…"),
+                                  on_close=self._on_ocr_pin_closed)
+            # register 对同一个回调是幂等的；关窗时会注销
+            self.engine.router.register("ocr", self._on_ocr_pin_text)
+        except Exception as exc:                # noqa: BLE001
+            log.info("创建图像识别窗口失败：%s", exc)
+            self.ocr_pin = None
 
     def _on_ocr_pin_text(self, text: str, meta: dict | None = None) -> None:
         self.events.put(("ocr_pin_append", {"text": text, "meta": dict(meta or {})}))
@@ -4358,14 +4379,16 @@ class LCSAYApp:
                 continue
             if name == "ocr_pin_append":
                 payload = payload or {}
+                meta = payload.get("meta") or {}
+                token = meta.get("token")
+                if token is not None and token != getattr(self, "_ocr_token", 0):
+                    continue                    # 上一次框选迟到的译文：不进新窗口
                 if self.ocr_pin is not None:
-                    meta = payload.get("meta") or {}
                     try:
-                        if meta.get("untranslated"):
-                            # 翻译没出来：红字把原文顶上去，比窗口空着强
-                            self.ocr_pin.append_error(payload.get("text", ""))
-                        else:
-                            self.ocr_pin.append(payload.get("text", ""))
+                        # 译文按原句挂到它那一行下面；翻译没出来时原文行已经在了，
+                        # 什么都不用补
+                        self.ocr_pin.set_translation(payload.get("text", ""), meta)
+                        if not meta.get("untranslated"):
                             clip_on, clip_mode = self._ocr_clip_prefs()
                             if clip_on and clip_mode == "translation":
                                 set_clipboard(payload.get("text", ""))
