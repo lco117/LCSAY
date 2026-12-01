@@ -12,54 +12,126 @@ PNG 这条线是自己写的编解码（zlib 是标准库）：项目里没有 P
 
 from __future__ import annotations
 
+import math
 import struct
 import sys
 import zlib
 from collections import deque
 from pathlib import Path
 
-BG = (15, 20, 24)
-EDGE = (36, 46, 56)
-BAR = (77, 163, 255)
-BAR_DIM = (58, 116, 180)
+BG_TOP = (24, 32, 40)
+BG_BOTTOM = (10, 14, 18)
+HILITE = 30                      # 内描边的不透明度（0-255）
+BAR_HI = (94, 175, 255)
+BAR_LO = (56, 128, 205)
+BAR_DIM_HI = (58, 118, 168)
+BAR_DIM_LO = (34, 76, 116)
+RADIUS_RATIO = 0.225
 SIZES = (16, 24, 32, 48, 64, 128, 256)
 
 
-def _rounded_mask(size: int, radius_ratio: float = 0.22) -> list[bool]:
-    radius = max(1.0, size * radius_ratio)
-    inside = []
-    for y in range(size):
-        for x in range(size):
-            cx = min(max(x + 0.5, radius), size - radius)
-            cy = min(max(y + 0.5, radius), size - radius)
-            dx, dy = (x + 0.5) - cx, (y + 0.5) - cy
-            inside.append(dx * dx + dy * dy <= radius * radius)
-    return inside
+def _mix(a, b, t: float) -> tuple[int, int, int]:
+    """两个颜色按 t（0 = a，1 = b）线性插值。"""
+    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
+    return (round(a[0] + (b[0] - a[0]) * t),
+            round(a[1] + (b[1] - a[1]) * t),
+            round(a[2] + (b[2] - a[2]) * t))
+
+
+def _sd_round_rect(px: float, py: float, cx: float, cy: float,
+                   hw: float, hh: float, r: float) -> float:
+    """像素到圆角矩形边界的距离，内部为负（IQ 的标准写法）。"""
+    if hw <= 0 or hh <= 0:
+        return 1e9
+    r = max(0.0, min(r, min(hw, hh)))
+    dx = abs(px - cx) - (hw - r)
+    dy = abs(py - cy) - (hh - r)
+    ax, ay = max(dx, 0.0), max(dy, 0.0)
+    return math.hypot(ax, ay) + min(max(dx, dy), 0.0) - r
+
+
+def _sd_box(px: float, py: float, x0: float, x1: float,
+            y0: float, y1: float) -> float:
+    """像素到轴对齐矩形边界的距离，内部为负。"""
+    if x1 < x0:
+        x0, x1 = x1, x0
+    if y1 < y0:
+        y0, y1 = y1, y0
+    dx = max(x0 - px, px - x1)
+    dy = max(y0 - py, py - y1)
+    return min(max(dx, dy), 0.0) + math.hypot(max(dx, 0.0), max(dy, 0.0))
+
+
+def _cover(d: float) -> float:
+    """距离 → 覆盖率。边界上取 0.5，前后各半个像素线性过渡（即解析抗锯齿）。"""
+    return min(1.0, max(0.0, 0.5 - d))
+
+
+def _bars(size: int) -> list[tuple[float, float, float, float]]:
+    """三根电平柱的 (左, 右, 顶, 底)，归一化坐标。
+
+    尺寸越小柱子越宽、间距越大：16 px 上 0.13 的柱宽只剩 2 个像素，
+    中间那条 0.04 的缝隙会被抗锯齿吃掉，三根会糊成一块。
+    """
+    if size <= 24:
+        width, gap, bottom = 0.175, 0.07, 0.745
+        tops = (0.40, 0.27, 0.46)
+    else:
+        width, gap, bottom = 0.13, 0.04, 0.735
+        tops = (0.405, 0.275, 0.465)
+    total = width * 3 + gap * 2
+    left = (1.0 - total) / 2.0
+    out = []
+    for i, top in enumerate(tops):
+        x0 = left + i * (width + gap)
+        out.append((x0, x0 + width, top, bottom))
+    return out
 
 
 def _pixels(size: int) -> list[tuple[int, int, int, int]]:
-    mask = _rounded_mask(size)
-    bars = [
-        (0.28, 0.42, 0.20, 0.58, BAR),
-        (0.50, 0.64, 0.26, 0.74, BAR),
-        (0.72, 0.86, 0.36, 0.64, BAR_DIM),
-    ]
+    """整张图标的 RGBA 像素（行优先）。
+
+    全部按解析距离场着色，而不是「这个像素落在哪个矩形里」——后者在圆角
+    和柱顶端只能二选一，小尺寸下会出现硬阶梯；改成距离场后，16 px 的圆角
+    也是干净的过渡。原先那圈 ``fx < 0.06`` 的边框是方形判断，圆角处被
+    遮罩切掉一半，留下一条深浅不匀、边角错位的脏边（"边框奇怪"的来源）。
+    """
+    half = size / 2.0
+    radius = size * RADIUS_RATIO
+    bars = _bars(size)
+    ring_inset = max(1.0, size * 0.014)
+    ring_half = max(0.45, size * 0.0045)
     out: list[tuple[int, int, int, int]] = []
     for y in range(size):
+        py = y + 0.5
+        bg = _mix(BG_TOP, BG_BOTTOM, (y + 0.5) / size)
         for x in range(size):
-            idx = y * size + x
-            if not mask[idx]:
+            px = x + 0.5
+            d_shell = _sd_round_rect(px, py, half, half, half, half, radius)
+            shell = _cover(d_shell)
+            if shell <= 0.0:
                 out.append((0, 0, 0, 0))
                 continue
-            fx, fy = (x + 0.5) / size, (y + 0.5) / size
-            colour = BG
-            if fx < 0.06 or fx > 0.94 or fy < 0.06 or fy > 0.94:
-                colour = EDGE
-            for x0, x1, y0, y1, bar in bars:
-                if x0 <= fx <= x1 and y0 <= fy <= y1:
-                    colour = bar
-                    break
-            out.append((colour[0], colour[1], colour[2], 255))
+            colour = bg
+            # 贴着圆角走的一圈冷白高光：把图标从纯色块里提出来，替代原来那圈实线
+            ring = _cover(abs(d_shell + ring_inset) - ring_half)
+            if ring > 0.0:
+                colour = _mix(colour, (255, 255, 255), ring * HILITE / 255.0)
+            for index, (x0, x1, top, bottom) in enumerate(bars):
+                bx0, bx1 = x0 * size, x1 * size
+                btop, bbot = top * size, bottom * size
+                hw = (bx1 - bx0) / 2.0
+                cx = (bx0 + bx1) / 2.0
+                # 平底 + 圆头：矩形柱体与一个圆顶取并集（距离取 min）
+                d_rect = _sd_box(px, py, bx0, bx1, min(btop + hw, bbot), bbot)
+                d_cap = math.hypot(px - cx, py - (btop + hw)) - hw
+                inside = _cover(min(d_rect, d_cap))
+                if inside <= 0.0:
+                    continue
+                t = (py - btop) / max(1.0, bbot - btop)
+                hi, lo = (BAR_HI, BAR_LO) if index < 2 else (BAR_DIM_HI, BAR_DIM_LO)
+                colour = _mix(colour, _mix(hi, lo, t), inside)
+            out.append((colour[0], colour[1], colour[2], round(shell * 255)))
     return out
 
 
