@@ -40,6 +40,11 @@ runs:
       shell: pwsh
       run: python -m pytest -q
 
+    # 文档也是产出物：链接失效、中英章节数对不上、图片改名没跟上，都在这里拦。
+    - name: 文档一致性检查（README / USAGE）
+      shell: pwsh
+      run: python scripts/check_readme.py
+
     - name: 构建 exe
       if: ${{ inputs.package == 'true' }}
       shell: pwsh
