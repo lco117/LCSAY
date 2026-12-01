@@ -3,10 +3,9 @@
 from __future__ import annotations
 
 import pytest
-
 from conftest import FakeTranslator
 
-from lcsay.engine import PHASE_IDLE, PHASE_RECORDING, Engine, EngineError
+from lcsay.engine import PHASE_IDLE, Engine, EngineError
 from lcsay.settings import Settings
 
 

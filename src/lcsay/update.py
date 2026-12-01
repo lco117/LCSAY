@@ -346,7 +346,7 @@ def verify_sums_signature(sums_bytes: bytes, sig_text: str,
         elif low.startswith("sig:"):
             try:
                 signature = base64.b64decode(line.split(":", 1)[1].strip(), validate=True)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 raise UpdateError(f"{SIG_NAME} 的签名不是合法 base64") from None
         elif low.startswith("lcsay-ed25519-") and low != SIG_FORMAT:
             raise UpdateError(f"{SIG_NAME} 的格式不认识：{line}")
@@ -745,7 +745,7 @@ class Updater:
                     break
         if not expected and not wanted and require_sums:
             raise UpdateError(
-                f"Release 里既没有可用签名校验和也没有 asset digest：拒绝安装")
+                "Release 里既没有可用签名校验和也没有 asset digest：拒绝安装")
         actual = self.sha256_of(zip_path)
         for label, value in (("release digest", expected), (SUMS_NAME, wanted)):
             if value and actual != value:
@@ -883,7 +883,8 @@ try {
     $ok = $false
     if ($tar) {
         & $tar.Source -xf $Zip -C $stage
-        if ($LASTEXITCODE -eq 0) { $ok = $true } else { Write-Log "tar 退出码 $LASTEXITCODE，改用 .NET" }
+        if ($LASTEXITCODE -eq 0) { $ok = $true }
+        else { Write-Log "tar 退出码 $LASTEXITCODE，改用 .NET" }
     }
     if (-not $ok) {
         Add-Type -AssemblyName System.IO.Compression.FileSystem

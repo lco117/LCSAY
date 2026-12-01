@@ -8,7 +8,6 @@
 from __future__ import annotations
 
 import numpy as np
-import pytest
 
 from lcsay.engine import Engine
 from lcsay.settings import Settings
@@ -74,7 +73,7 @@ def test_trim_buffer_keeps_spoken_head_and_tail():
     assert dropped == 54 and len(kept) == 46
 
     kept, dropped = trim_buffer(chunks[:10], voiced_upto=8, keep_blocks=6)
-    assert dropped == 0 and kept is chunks[:10] or kept == chunks[:10]
+    assert (dropped == 0 and kept is chunks[:10]) or kept == chunks[:10]
 
 
 # ---------------- 引擎层：空段丢弃 ----------------
@@ -125,7 +124,6 @@ def test_engine_keeps_spoken_part_when_trimming():
 
 
 def test_vad_mode_has_no_trimmer():
-    engine = _engine(mode="vad")
     # begin() 才会建 trimmer；vad 模式即使配置了也不建
     settings = Settings()
     settings.mode = "vad"

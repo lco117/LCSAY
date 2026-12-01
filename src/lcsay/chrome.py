@@ -17,11 +17,10 @@ Tk 每次都会重建窗口，最小化/最大化就会闪、任务栏图标会�
 from __future__ import annotations
 
 import logging
-import os
 import tkinter as tk
 
 from .paths import asset_path
-from .theme import Palette, _blend
+from .theme import Palette
 from .winhost import Win32Window
 
 log = logging.getLogger("chrome")

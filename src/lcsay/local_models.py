@@ -21,13 +21,12 @@ from __future__ import annotations
 import json
 import logging
 import os
-import time
+import urllib.error
 import urllib.parse
 import urllib.request
-import urllib.error
 import zipfile
+from collections.abc import Callable
 from pathlib import Path
-from typing import Callable
 
 from . import __version__
 from .paths import models_dir

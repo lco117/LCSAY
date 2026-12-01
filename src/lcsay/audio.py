@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import threading
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 
@@ -25,7 +25,7 @@ def list_devices() -> list[dict]:
         default_in = None
         try:
             default_in = sd.default.device[0]
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         out: list[dict] = []
         for index, info in enumerate(devices):
@@ -40,7 +40,7 @@ def list_devices() -> list[dict]:
                 "default": index == default_in,
             })
         return out
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
 
 
@@ -49,7 +49,7 @@ def _hostapi_name(index) -> str:
         import sounddevice as sd
 
         return str(sd.query_hostapis(index).get("name") or "")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return ""
 
 
@@ -61,7 +61,7 @@ def device_samplerate(device: int | str | None) -> float:
         info = sd.query_devices(device, "input")
         rate = float(info.get("default_samplerate") or 0)
         return rate if rate > 0 else 48000.0
-    except Exception:
+    except Exception:  # noqa: BLE001
         return 48000.0
 
 
@@ -75,7 +75,7 @@ def find_working_samplerate(device: int | str | None, candidates: list[int] | No
         try:
             sd.check_input_settings(device=device, samplerate=rate, channels=1, dtype="float32")
             return rate
-        except Exception:
+        except Exception:  # noqa: BLE001
             continue
     return int(device_samplerate(device)) or 48000
 
@@ -120,7 +120,7 @@ class StreamResampler:
         frac = (idx - i).astype(np.float32)
         out = buf[i] * (1.0 - frac) + buf[i + 1] * frac
         self._t += idx.size * self.step
-        keep = int(math.floor(self._t - self._i0))
+        keep = math.floor(self._t - self._i0)
         keep = max(0, min(keep, buf.size))
         self._buf = buf[keep:].copy()
         self._i0 += keep
@@ -140,12 +140,12 @@ def resample(x: np.ndarray, src_sr: int, dst_sr: int = TARGET_SR) -> np.ndarray:
     src_sr, dst_sr = int(src_sr), int(dst_sr)
 
     if src_sr > dst_sr:
-        n = max(2, int(round(src_sr / dst_sr)))
+        n = max(2, round(src_sr / dst_sr))
         if x.size > n:
             kernel = np.ones(n, dtype=np.float32) / n
             x = np.convolve(x, kernel, mode="same").astype(np.float32)
 
-    n_out = int(round(x.size * dst_sr / src_sr))
+    n_out = round(x.size * dst_sr / src_sr)
     if n_out <= 0:
         return np.zeros(0, dtype=np.float32)
     src_idx = np.arange(x.size, dtype=np.float64)
@@ -159,7 +159,8 @@ def record(device: int | str | None, seconds: float, target_sr: int = TARGET_SR)
 
     rate = find_working_samplerate(device)
     frames = int(seconds * rate)
-    data = sd.rec(frames, samplerate=rate, channels=1, dtype="float32", device=device, blocking=True)
+    data = sd.rec(frames, samplerate=rate, channels=1, dtype="float32",
+                  device=device, blocking=True)
     pcm = np.asarray(data, dtype=np.float32).reshape(-1)
     return resample(pcm, rate, target_sr), rate, seconds
 
@@ -180,7 +181,7 @@ class MicStream:
         self.on_chunk = on_chunk
         self.target_sr = target_sr
         self.native_sr = find_working_samplerate(device)
-        self.block_native = max(256, int(round(blocksize_16k * self.native_sr / target_sr)))
+        self.block_native = max(256, round(blocksize_16k * self.native_sr / target_sr))
         self._stream = sd.InputStream(
             samplerate=self.native_sr,
             channels=1,
@@ -205,7 +206,7 @@ class MicStream:
         finally:
             self._stream.close()
 
-    def __enter__(self) -> "MicStream":
+    def __enter__(self) -> MicStream:
         self.start()
         return self
 
@@ -278,7 +279,8 @@ class AudioRing:
                 got += chunk.size
                 if got >= want:
                     break
-            data = np.concatenate(list(reversed(picked))) if picked else np.zeros(0, dtype=np.float32)
+            data = (np.concatenate(list(reversed(picked))) if picked
+                    else np.zeros(0, dtype=np.float32))
         return data[-want:] if data.size > want else data
 
     def since(self, mark: int) -> np.ndarray:
@@ -295,5 +297,6 @@ class AudioRing:
                 got += chunk.size
                 if got >= want:
                     break
-            data = np.concatenate(list(reversed(picked))) if picked else np.zeros(0, dtype=np.float32)
+            data = (np.concatenate(list(reversed(picked))) if picked
+                    else np.zeros(0, dtype=np.float32))
         return data[-want:]

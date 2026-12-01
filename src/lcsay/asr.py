@@ -62,7 +62,7 @@ class Qwen3ASR:
         # 不探的话界面会一直显示「已启用热词」而实际什么都没发生。
         try:
             self.supports_vocabulary = bool(self._model.supports("vocabulary"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             self.supports_vocabulary = False
         self._vocabulary: tuple[str, ...] = ()
         self._vocab_lock = threading.Lock()
@@ -115,7 +115,7 @@ class Qwen3ASR:
         try:
             with self._lock:
                 self._decode(pcm)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         dt = time.time() - t0
         self._warmed_up = True
@@ -157,10 +157,10 @@ class Qwen3ASR:
             try:
                 if closer is not None:
                     closer.close()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
-    def __enter__(self) -> "Qwen3ASR":
+    def __enter__(self) -> Qwen3ASR:
         return self
 
     def __exit__(self, *exc) -> None:

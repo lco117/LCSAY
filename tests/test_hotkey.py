@@ -5,9 +5,16 @@ from __future__ import annotations
 import pytest
 
 from lcsay import i18n
-from lcsay.hotkey import (bare_key_allowed, canonical, format_hotkey,
-                          is_modifier_keysym, key_from_keysym,
-                          modifiers_from_state, occupied_message, owner_of)
+from lcsay.hotkey import (
+    bare_key_allowed,
+    canonical,
+    format_hotkey,
+    is_modifier_keysym,
+    key_from_keysym,
+    modifiers_from_state,
+    occupied_message,
+    owner_of,
+)
 
 
 @pytest.fixture(autouse=True)

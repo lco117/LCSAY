@@ -107,10 +107,10 @@ def tk_root():
         root.minsize(1, 1)
         root.geometry("1000x760+120+100")
         root.update()
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
     yield root
     try:
         root.destroy()
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass

@@ -85,7 +85,7 @@ class OverlayHost:
         self._on_return = enter
         try:
             build(card)
-        except Exception as exc:                # noqa: BLE001
+        except Exception as exc:
             log.warning("浮层内容构建失败：%s", exc, exc_info=True)
         self.place_card(width, anchor)
         if dim and layer is not None:

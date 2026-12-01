@@ -1,8 +1,17 @@
 from __future__ import annotations
 
-from lcsay.chunking import (align_split, build_messages, cap_pages, cut_at, format_pair,
-                              merge_bubble, resolve_separator, split_for_translation,
-                              split_sentences, strip_tail_period)
+from lcsay.chunking import (
+    align_split,
+    build_messages,
+    cap_pages,
+    cut_at,
+    format_pair,
+    merge_bubble,
+    resolve_separator,
+    split_for_translation,
+    split_sentences,
+    strip_tail_period,
+)
 
 
 def test_strip_tail_period_only_tail():
@@ -31,7 +40,7 @@ def test_merge_bubble_grows_until_cap():
     merged, grew = merge_bubble(prev, [("元気？", "你好吗")], max_pairs=3)
     assert grew is True
     assert len(merged) == 2
-    merged2, grew2 = merge_bubble(list(merged) + [("はい", "是")], [("そう", "对")], max_pairs=3)
+    _merged2, grew2 = merge_bubble([*list(merged), ("はい", "是")], [("そう", "对")], max_pairs=3)
     assert grew2 is False
 
 
@@ -103,7 +112,7 @@ def test_cut_at_prefers_break_points():
 
 
 def test_cap_pages_truncates_tail():
-    pairs = [("页%d" % i + "あ" * 120, "原%d" % i) for i in range(8)]
+    pairs = [(f"页{i}" + "あ" * 120, f"原{i}") for i in range(8)]
     messages = build_messages(pairs, limit=140)
     assert len(messages) == 8
     capped = cap_pages(messages, 4, limit=140)

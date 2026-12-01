@@ -5,7 +5,6 @@
 
 from __future__ import annotations
 
-import os
 from types import SimpleNamespace
 
 import pytest
@@ -38,7 +37,7 @@ def test_work_area_is_sane(tk_root):
 def test_borderless_and_palette(chrome, tk_root):
     if not chrome.host.available:
         pytest.skip("没有 Win32 窗口过程能力")
-    x, y, w, h = chrome.host.rect()
+    _x, _y, w, h = chrome.host.rect()
     assert w > 1 and h > 1                     # 已经挂上且窗口有真实尺寸
     chrome.apply_palette(LIGHT)
     assert chrome.bar.cget("bg") == LIGHT.bg
@@ -122,7 +121,7 @@ def test_zoomed_window_ignores_grips(chrome, tk_root):
     for _ in range(6):
         tk_root.update()
     try:
-        x, y, w, h = chrome.host.rect()
+        x, y, _w, _h = chrome.host.rect()
         chrome._resize_start(_event(x + 5, y + 5), "se")
         assert chrome._resize is None          # 最大化时热区不接管
     finally:
@@ -133,7 +132,7 @@ def test_zoomed_window_ignores_grips(chrome, tk_root):
 
 def test_close_uses_callback(tk_root):
     called = []
-    tk = pytest.importorskip("tkinter")
+    pytest.importorskip("tkinter")
     bar = WindowChrome(tk_root, DARK, "关闭测试", on_close=lambda: called.append(1))
     tk_root.update()
     bar.close()

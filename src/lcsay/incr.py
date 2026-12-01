@@ -28,8 +28,8 @@
 
 from __future__ import annotations
 
-import logging
 import copy
+import logging
 import queue
 import threading
 import time
@@ -93,7 +93,7 @@ class IncrementalTranslator:
     def _settings(self):
         try:
             return self._cfg()
-        except Exception:
+        except Exception:  # noqa: BLE001
             return None
 
     # ---------- 生命周期 ----------
@@ -122,7 +122,8 @@ class IncrementalTranslator:
                 t = threading.Thread(target=self._worker, name=f"incr-tr-{i}", daemon=True)
                 t.start()
                 self._workers.append(t)
-            self._publisher = threading.Thread(target=self._publish_loop, name="incr-pub", daemon=True)
+            self._publisher = threading.Thread(
+                target=self._publish_loop, name="incr-pub", daemon=True)
             self._publisher.start()
         # 提前握手：别让第一句吃冷启动 —— 实测冷启动 11.4 s、热连接 0.28 s
         threading.Thread(target=self._warmup, name="incr-warmup", daemon=True).start()
@@ -132,7 +133,7 @@ class IncrementalTranslator:
     def _warmup(self) -> None:
         try:
             translator = self._translator_factory()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("预热：拿不到翻译器（%s）", exc)
             return
         warmup = getattr(translator, "warmup", None)
@@ -141,7 +142,7 @@ class IncrementalTranslator:
                 seconds = warmup()
                 if isinstance(seconds, (int, float)) and seconds >= 0:
                     log.info("翻译端点预热完成，%.0f ms", seconds * 1000)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
     def feed(self, sentence: str, meta: dict | None = None,
@@ -162,7 +163,7 @@ class IncrementalTranslator:
             item = _Item(seq=self._seq, src=sentence, ctx=list(history[-n:]) if n else [],
                          meta=dict(meta or {}), channel=channel)
             self._seq += 1
-            self._ctx_by_channel[channel] = (history + [sentence])[-8:]
+            self._ctx_by_channel[channel] = ([*history, sentence])[-8:]
             self._inflight += 1
             self.stats["sentences"] = self._seq
             self.stats.setdefault("by_channel", {})
@@ -227,7 +228,7 @@ class IncrementalTranslator:
                 return
             try:
                 pair = self._translate(item)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("逐句同传失败（%s）：%s", (item.src or "")[:24], exc)
                 pair = None
             with self._cv:
@@ -278,7 +279,6 @@ class IncrementalTranslator:
         return str(getattr(self._settings(), "target_lang", "") or "")
 
     def _translate(self, item: _Item):
-        cfg = self._settings()
         target = self._target_lang_for(item)
         cached = self._cache.get(item.src, target)
         if cached is not None:
@@ -309,7 +309,7 @@ class IncrementalTranslator:
         for index, plan_ctx in enumerate(plans):
             try:
                 translator.last_window_reason = ""
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
             got = translate_window(plan_ctx, item.src)
             if got is None:
@@ -387,7 +387,7 @@ class IncrementalTranslator:
                 continue
             try:
                 self._emit_pairs(batch)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("同传发送失败：%s", exc)
             for dst, src, metrics, *_ in batch:
                 with self._cv:
@@ -398,7 +398,7 @@ class IncrementalTranslator:
                 if self.on_published is not None:
                     try:
                         self.on_published(dst, src, metrics)
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         pass
             log.info("逐句同传 已发 %d 句 [%d 字符]：%s",
                      len(batch), sum(len(item[0]) for item in batch),
@@ -432,7 +432,7 @@ class IncrementalTranslator:
         for channel, group in grouped.items():
             try:
                 grew += self._emit_channel(channel, group)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("通道 %s 发送失败：%s", channel, exc)
         return grew
 

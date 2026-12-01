@@ -10,3 +10,7 @@ hatchling==1.33.0
 # hatchling 的可编辑安装（`pip install -e .`）依赖它，但它不在 hatchling 的
 # 必需依赖里 —— 缺了会在 --no-build-isolation 下报 "editables 没装"。
 editables==0.6
+# 静态检查：ruff 管风格与真 bug，mypy 管类型。版本钉死 —— 规则集半年一变
+# （ANN101/ANN102 就是这么被删掉的），跟着 latest 跑会让 CI 无缘无故变红。
+ruff==0.17.6
+mypy==2.4.1

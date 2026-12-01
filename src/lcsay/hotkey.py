@@ -365,7 +365,7 @@ class HotkeyListener(threading.Thread):
             if msg.message == WM_HOTKEY and msg.wParam == self.hotkey_id:
                 try:
                     self.callback()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
         self._user32.UnregisterHotKey(None, self.hotkey_id)
 

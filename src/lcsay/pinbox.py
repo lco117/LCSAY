@@ -18,7 +18,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import tkinter as tk
-from typing import Callable
+from collections.abc import Callable
 
 from .theme import DARK, IconButton, Palette
 
@@ -50,7 +50,7 @@ def push_line(lines: list[str], text: str, max_lines: int) -> list[str]:
     item = (text or "").strip()
     if not item:
         return list(lines)
-    return trim_lines(list(lines) + [item], max_lines)
+    return trim_lines([*list(lines), item], max_lines)
 
 
 def cap_text(text: str, limit: int = 220) -> str:
@@ -91,7 +91,7 @@ class PinBox:
         self.win.attributes("-topmost", True)
         try:
             self.win.attributes("-alpha", self.opacity)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         bg = BACKDROP.get(palette.name, palette.surface)
         self._bg = bg
@@ -148,7 +148,7 @@ class PinBox:
                     break
                 hwnd = parent
             return hwnd
-        except Exception:
+        except Exception:  # noqa: BLE001
             return self.win.winfo_id()
 
     def _toolwindow(self) -> None:
@@ -159,7 +159,7 @@ class PinBox:
             style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
             user32.SetWindowLongW(hwnd, GWL_EXSTYLE,
                                   style | WS_EX_TOOLWINDOW | WS_EX_NOACTIVATE)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _apply_round_region(self) -> None:
@@ -167,10 +167,9 @@ class PinBox:
             user32 = ctypes.windll.user32
             gdi32 = ctypes.windll.gdi32
             region = gdi32.CreateRoundRectRgn(0, 0, self.width + 1, self.height + 1, 14, 14)
-            if region:
-                if not user32.SetWindowRgn(self._toplevel_hwnd(), region, True):
-                    gdi32.DeleteObject(region)
-        except Exception:
+            if region and not user32.SetWindowRgn(self._toplevel_hwnd(), region, True):
+                gdi32.DeleteObject(region)
+        except Exception:  # noqa: BLE001
             pass
 
     def configure_style(self, palette: Palette | None = None) -> None:
@@ -186,7 +185,7 @@ class PinBox:
             self.text.tag_configure("error", foreground=palette.danger)
             self.text.tag_configure("note", foreground=palette.text_dim)
             self.close_label.configure(bg=bg, fg=palette.text_dim)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     # ---------- 拖动 ----------
@@ -200,7 +199,7 @@ class PinBox:
         y = event.y_root - self._drag[1]
         try:
             self.win.geometry(f"+{x}+{y}")
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _on_release(self, _event) -> None:
@@ -208,7 +207,7 @@ class PinBox:
         if self.on_move is not None:
             try:
                 self.on_move(self.win.winfo_x(), self.win.winfo_y())
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("保存固定窗位置失败：%s", exc)
 
     def _close_menu(self) -> None:
@@ -222,12 +221,12 @@ class PinBox:
         if not item:
             return
         self._lines = push_line(self._lines, item, self.max_lines)
-        self._kinds = (self._kinds + [kind])[-len(self._lines):]
+        self._kinds = ([*self._kinds, kind])[-len(self._lines):]
         if self._closed:
             return
         try:
             self.root.after(0, self._redraw)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass                                  # 窗口已经销毁
 
     def set_status(self, text: str) -> None:
@@ -235,7 +234,7 @@ class PinBox:
             return
         try:
             self.root.after(0, lambda: self.title_label.configure(text=f"{self.title} · {text}"))
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _redraw(self) -> None:
@@ -246,11 +245,13 @@ class PinBox:
             self.text.delete("1.0", "end")
             kinds = list(self._kinds) + ["normal"] * (len(self._lines) - len(self._kinds))
             # 最新的在最上面：固定窗口不滚动，读的人眼睛不用动
-            for line, kind in reversed(list(zip(self._lines, kinds))):
+            # 长度已经在上一步补齐；strict=False 是有意的：宁可少画一行，
+            # 也不要在一个绘制回调里抛。
+            for line, kind in reversed(list(zip(self._lines, kinds, strict=False))):
                 tag = kind if kind in ("error", "note") else ""
                 self.text.insert("end", line + chr(10), tag or ())
             self.text.configure(state="disabled")
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def copy_all(self) -> bool:
@@ -280,14 +281,14 @@ class PinBox:
         if not self._closed:
             try:
                 self.root.after(0, self._redraw)
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
     # ---------- 生命周期 ----------
     def move_to(self, x: int, y: int) -> None:
         try:
             self.win.geometry(f"+{int(x)}+{int(y)}")
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def show(self) -> None:
@@ -296,7 +297,7 @@ class PinBox:
         try:
             self.win.deiconify()
             self.win.attributes("-topmost", True)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def hide(self) -> None:
@@ -304,14 +305,14 @@ class PinBox:
             return
         try:
             self.win.withdraw()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     @property
     def visible(self) -> bool:
         try:
             return bool(self.win.winfo_viewable())
-        except Exception:
+        except Exception:  # noqa: BLE001
             return False
 
     def close(self) -> None:
@@ -328,5 +329,5 @@ class PinBox:
         for widget in (self.win,):
             try:
                 widget.destroy()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass

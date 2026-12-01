@@ -56,25 +56,25 @@ def virtual_screen() -> tuple[int, int, int, int]:
 
 
 def clamp_region(region) -> tuple[int, int, int, int] | None:
-    """把用户框选的 (l, t, r, b) 夹到虚拟屏幕内并保证宽高为正。"""
+    """把用户框选的 (left, top, right, bottom) 夹到虚拟屏幕内并保证宽高为正。"""
     left, top, width, height = virtual_screen()
     if width <= 0 or height <= 0:
         return None
     if region is None:
         return left, top, left + width, top + height
     try:
-        l, t, r, b = (int(v) for v in region)
+        x0, y0, x1, y1 = (int(v) for v in region)
     except (TypeError, ValueError):
         return None
-    l, r = sorted((l, r))
-    t, b = sorted((t, b))
-    l = max(left, min(l, left + width - 1))
-    t = max(top, min(t, top + height - 1))
-    r = max(l + 1, min(r, left + width))
-    b = max(t + 1, min(b, top + height))
-    if r - l < 8 or b - t < 8:
+    x0, x1 = sorted((x0, x1))
+    y0, y1 = sorted((y0, y1))
+    x0 = max(left, min(x0, left + width - 1))
+    y0 = max(top, min(y0, top + height - 1))
+    x1 = max(x0 + 1, min(x1, left + width))
+    y1 = max(y0 + 1, min(y1, top + height))
+    if x1 - x0 < 8 or y1 - y0 < 8:
         return None
-    return l, t, r, b
+    return x0, y0, x1, y1
 
 
 def grab(region=None) -> np.ndarray | None:

@@ -13,4 +13,4 @@ __version__ = "1.1.0"
 APP_NAME = "LCSAY"
 APP_TITLE = "LCSAY · 实时语音翻译"
 
-__all__ = ["__version__", "APP_NAME", "APP_TITLE"]
+__all__ = ["APP_NAME", "APP_TITLE", "__version__"]

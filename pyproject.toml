@@ -40,7 +40,7 @@ dependencies = [
 ]
 
 [project.optional-dependencies]
-dev = ["pytest>=8", "pyinstaller>=6.6"]
+dev = ["pytest>=8", "pyinstaller>=6.6", "ruff==0.17.6", "mypy==2.4.1"]
 
 [project.scripts]
 lcsay = "lcsay.cli:main"
@@ -59,3 +59,106 @@ packages = ["src/lcsay"]
 testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]
+
+
+[tool.ruff]
+# 与 .editorconfig / 现有代码风格一致：100 列。
+line-length = 100
+# requires-python 是 >=3.10，按最低支持版本判语法，避免用上 3.11 才有的写法。
+target-version = "py310"
+
+[tool.ruff.lint]
+#   E/W  pycodestyle —— 缩进、空格、行宽
+#   F    pyflakes   —— 未用 import/variable、f-string 无占位符（真 bug）
+#   I    isort      —— import 排序与分组
+#   UP   pyupgrade  —— 老写法升级（% 格式化、typing.List、引号注解……）
+#   B    bugbear    —— 合法但易错（zip 不写 strict 之类）
+#   SIM  simplify   —— 可以更简单的写法
+#   RUF  ruff 自有  —— 杂项，含 RUF100「无效 noqa」
+#   BLE  blind-except —— except Exception 吞掉一切（见下方约定）
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "BLE"]
+
+ignore = [
+    # 中文项目的全角标点（，（）：「」）会被判成「易混字符」。这三条是为
+    # 拉丁字母项目设计的，对本项目只会刷出 5000+ 条噪音，全部关掉。
+    "RUF001",  # 字符串里的歧义 Unicode
+    "RUF002",  # docstring 里的
+    "RUF003",  # 注释里的
+    # 与 BLE001 的逐行 noqa 约定冲突：`except Exception: pass` 改写成
+    # contextlib.suppress 只是换个写法，异常类型信息照样丢。
+    "SIM105",
+]
+
+# 本项目在 GUI 事件回调、设备热插拔、网络与外部进程这些边界上一律
+# catch-all 后记日志降级 —— 让异常逃出去只会打死整个窗口。BLE001
+# 不关掉，而是要求每一处盲 except 都显式写 `# noqa: BLE001`：
+# 新增的、没标注的盲 except 会当场变红，等于把「我知道这里吞了异常」
+# 这件事变成必须写下来的东西。
+
+[tool.ruff.lint.per-file-ignores]
+# i18n.py 是中英对照翻译表，一条一个 key: value；换行会毁掉对照可读性，
+# 且 formatter 也拆不动字符串字面量。
+"src/lcsay/i18n.py" = ["E501"]
+
+# 界面文案 tr("...") 必须是一条完整字面量：i18n 目录校验按整串比对，
+# 译者也靠 grep 原文找条目。这类调用超长时按行打 `# noqa: E501`，
+# 不要为了行宽把字符串拆成两半。
+
+[tool.mypy]
+# 最低支持版本（与 requires-python 一致）。3.11+ 才有的语法在这里会被拦住。
+python_version = "3.10"
+
+# 只查已经干净的模块 —— 这份名单就是「欠债台账」，清完一个就往里加一个。
+# 加之前本地跑一遍 `mypy`，有错就不加，别让 CI 变成人人无视的红灯。
+files = [
+    "src/lcsay/asr_queue.py",
+    "src/lcsay/audio.py",
+    "src/lcsay/cache.py",
+    "src/lcsay/chunking.py",
+    "src/lcsay/ed25519.py",
+    "src/lcsay/fonts.py",
+    "src/lcsay/gate.py",
+    "src/lcsay/i18n.py",
+    "src/lcsay/local_engine.py",
+    "src/lcsay/local_models.py",
+    "src/lcsay/logsetup.py",
+    "src/lcsay/models.py",
+    "src/lcsay/osc_guide.py",
+    "src/lcsay/overlay_ui.py",
+    "src/lcsay/paths.py",
+    "src/lcsay/pinbox.py",
+    "src/lcsay/router.py",
+    "src/lcsay/screen.py",
+    "src/lcsay/secrets.py",
+    "src/lcsay/silence_trim.py",
+    "src/lcsay/stats.py",
+    "src/lcsay/stream_asr.py",
+    "src/lcsay/update.py",
+    "src/lcsay/vad.py",
+    "src/lcsay/wizard.py",
+]
+
+# 被 import 的模块照样解析（类型能传过来），但不报它们的错 ——
+# 否则 app.py 那 56 条会把这份名单的意义冲掉。
+follow_imports = "silent"
+
+# 没有注解的函数体也检查。本项目注解覆盖率不低，这条很划算。
+check_untyped_defs = true
+
+# 写了 # type: ignore 却没起作用 → 报错。抑制语句会腐烂（上游修好了、
+# 重构后不再需要），这条让它们自动失效并报警。全仓库只有 5 处。
+warn_unused_ignores = true
+
+# 多余的类型转换（cast / 已经是对的类型）当成错误。
+warn_redundant_casts = true
+
+# 错误信息里带上错误码（[assignment] 这种），便于按码做 per-module 决策。
+show_error_codes = true
+
+[[tool.mypy.overrides]]
+# 这三个包没带 py.typed，mypy 找不到类型。注意名单是实测量出来的：
+#   onnxruntime / sounddevice / pyaudiowpatch  —— 无存根
+#   transcribe_cpp / pythonosc / openai / httpx / numpy —— 自带 py.typed，
+#   写进这里等于把真类型降级成 Any，反而更差。
+module = ["sounddevice", "pyaudiowpatch", "onnxruntime"]
+ignore_missing_imports = true

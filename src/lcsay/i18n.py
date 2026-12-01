@@ -810,7 +810,7 @@ def _translate_widget(widget) -> int:
             try:
                 widget._layout()
                 widget._draw()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
             changed += 1
         return changed
@@ -826,20 +826,20 @@ def _translate_widget(widget) -> int:
                     # 否则译文一变长就被画布裁掉
                     try:
                         setter(new)
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         pass
                 else:
                     widget._text = new
                     try:
                         widget._draw()
-                    except Exception:
+                    except Exception:  # noqa: BLE001
                         pass
                 changed += 1
         return changed
 
     try:
         text = widget.cget("text")
-    except Exception:
+    except Exception:  # noqa: BLE001
         text = None
     if isinstance(text, str) and text:
         # 有些标签靠前置空格做对齐（"  前文句数"），查表要用去空白的 msgid
@@ -854,12 +854,12 @@ def _translate_widget(widget) -> int:
             try:
                 widget.configure(text=new)
                 changed += 1
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
     try:
         values = widget.cget("values")
-    except Exception:
+    except Exception:  # noqa: BLE001
         values = None
     if values:
         values = list(values)
@@ -868,13 +868,13 @@ def _translate_widget(widget) -> int:
             try:
                 widget.configure(values=translated)
                 changed += 1
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
 
     if hasattr(widget, "heading") and hasattr(widget, "cget"):
         try:
             columns = widget.cget("columns") or ()
-        except Exception:
+        except Exception:  # noqa: BLE001
             columns = ()
         for column in columns:
             try:
@@ -885,7 +885,7 @@ def _translate_widget(widget) -> int:
                     if new != old:
                         widget.heading(column, text=new)
                         changed += 1
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
     return changed
 
@@ -902,11 +902,11 @@ def apply_to_tree(root) -> int:
         node = stack.pop()
         try:
             stack.extend(node.winfo_children())
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         try:
             total += _translate_widget(node)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
     return total
 

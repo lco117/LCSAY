@@ -13,11 +13,25 @@ import pytest
 
 from lcsay import ed25519
 from lcsay.settings import Settings
-from lcsay.update import (WORK_PREFIX, DownloadProgress, ReleaseInfo, UpdateError,
-                            Updater, _is_our_download, _ps_quote, encode_command,
-                            is_due, is_newer, load_state, parse_version,
-                            private_work_dir, render_apply_script, save_state,
-                            sweep_stale_work_dirs, verify_sums_signature)
+from lcsay.update import (
+    WORK_PREFIX,
+    DownloadProgress,
+    ReleaseInfo,
+    UpdateError,
+    Updater,
+    _is_our_download,
+    _ps_quote,
+    encode_command,
+    is_due,
+    is_newer,
+    load_state,
+    parse_version,
+    private_work_dir,
+    render_apply_script,
+    save_state,
+    sweep_stale_work_dirs,
+    verify_sums_signature,
+)
 
 
 def _settings(**kw) -> Settings:
@@ -242,8 +256,9 @@ def test_token_never_sent_to_mirror():
     mirror = "https://v4.gh-proxy.org/https://github.com/a/b/releases/download/v1/x.zip"
     assert "Authorization" not in updater._headers("application/octet-stream",
                                                    route_url=mirror)
-    assert updater._headers("application/octet-stream",
-                            route_url="https://api.github.com/x")["Authorization"] == "Bearer secret"
+    headers = updater._headers("application/octet-stream",
+                               route_url="https://api.github.com/x")
+    assert headers["Authorization"] == "Bearer secret"
 
 
 def test_parse_release_captures_digest():

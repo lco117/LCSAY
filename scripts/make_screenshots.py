@@ -244,7 +244,6 @@ def main() -> int:
     import tkinter as tk
 
     from lcsay.app import LCSAYApp
-    from lcsay.theme import palette_for
 
     settings = _make_settings()
     root = tk.Tk()
@@ -258,7 +257,7 @@ def main() -> int:
     # 截图里不要出现本机环境的提示（例如热键被别的程序占用）
     try:
         app.status_label.configure(text="")
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
     pump(root)
 
@@ -323,7 +322,7 @@ def main() -> int:
     pump(root, 6)
     try:
         app.quit()
-    except Exception:
+    except Exception:  # noqa: BLE001
         root.destroy()
 
     # ---- 悬浮条：单开一个进程拍（同一进程里再建一个 Tk 会和已销毁的抢默认根） ----

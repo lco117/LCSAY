@@ -17,8 +17,8 @@ CTC 的类别数是 18710 = 1 个 blank + 18708 个字符 + 1 个空格，所以
 from __future__ import annotations
 
 import logging
-import time
 import threading
+import time
 from dataclasses import dataclass, field
 
 import numpy as np
@@ -104,8 +104,8 @@ def segment_boxes(prob: np.ndarray, thresh: float = 0.2, box_thresh: float = 0.4
             if score < box_thresh:
                 continue
             boxes.append(Box(
-                left=int(round(left / scale)), top=int(round(top / scale)),
-                right=int(round(right / scale)), bottom=int(round(bottom / scale)),
+                left=round(left / scale), top=round(top / scale),
+                right=round(right / scale), bottom=round(bottom / scale),
                 score=round(score, 3)))
     return boxes
 
@@ -118,10 +118,10 @@ def unclip(box: Box, ratio: float = 1.4, limit_w: int = 0, limit_h: int = 0) -> 
     if perimeter <= 0:
         return box
     distance = box.area * ratio / perimeter
-    left = int(round(box.left - distance))
-    top = int(round(box.top - distance))
-    right = int(round(box.right + distance))
-    bottom = int(round(box.bottom + distance))
+    left = round(box.left - distance)
+    top = round(box.top - distance)
+    right = round(box.right + distance)
+    bottom = round(box.bottom + distance)
     if limit_w:
         left, right = max(0, left), min(limit_w, right)
     if limit_h:
@@ -162,8 +162,8 @@ def det_input(frame: np.ndarray, limit_side: int = 960) -> tuple[np.ndarray, flo
     height, width = frame.shape[:2]
     longest = max(height, width)
     ratio = 1.0 if longest <= limit_side else limit_side / float(longest)
-    target_h = max(32, int(round(height * ratio / 32)) * 32)
-    target_w = max(32, int(round(width * ratio / 32)) * 32)
+    target_h = max(32, round(height * ratio / 32) * 32)
+    target_w = max(32, round(width * ratio / 32) * 32)
     ratio_h = target_h / float(height)
     ratio_w = target_w / float(width)
     rows = np.clip((np.arange(target_h) / ratio_h).astype(np.int32), 0, height - 1)
@@ -179,7 +179,7 @@ def rec_input(crop: np.ndarray) -> np.ndarray:
     height, width = crop.shape[:2]
     if height <= 0 or width <= 0:
         return np.zeros((1, 3, REC_HEIGHT, 16), dtype=np.float32)
-    target_w = max(16, int(round(width * REC_HEIGHT / height)))
+    target_w = max(16, round(width * REC_HEIGHT / height))
     target_w = min(3200, target_w)
     rows = np.clip((np.arange(REC_HEIGHT) * height / REC_HEIGHT).astype(np.int32), 0, height - 1)
     cols = np.clip((np.arange(target_w) * width / target_w).astype(np.int32), 0, width - 1)
@@ -290,7 +290,7 @@ class OcrWatcher(threading.Thread):
         while not self._stop.wait(self.interval):
             try:
                 self.tick()
-            except Exception as exc:            # 后台线程绝不能因为一次抓屏失败就退出
+            except Exception as exc:            # 后台线程绝不能因为一次抓屏失败就退出  # noqa: BLE001
                 self.last_error = str(exc)
                 log.info("OCR 轮询失败：%s", exc)
 
@@ -320,7 +320,7 @@ class OcrWatcher(threading.Thread):
         if self.on_text is not None:
             try:
                 self.on_text(text, {"ms": round(self.last_ms)})
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 log.info("OCR 回调失败：%s", exc)
 
     def stop(self) -> None:

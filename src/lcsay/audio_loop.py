@@ -27,8 +27,8 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 import numpy as np
 
@@ -119,7 +119,7 @@ def downmix(frames: np.ndarray, channels: int) -> np.ndarray:
 def _pyaudio():
     try:
         import pyaudiowpatch as pa_mod
-    except Exception:                    # 没装 / DLL 缺失都走回退
+    except Exception:                    # 没装 / DLL 缺失都走回退  # noqa: BLE001
         return None
     return pa_mod
 
@@ -142,14 +142,14 @@ def list_loopback_devices() -> list[LoopDevice]:
                 is_loopback=True,
                 hostapi="Windows WASAPI",
             ))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.info("枚举 WASAPI 回环设备失败：%s", exc)
         return out
     finally:
         if pa is not None:
             try:
                 pa.terminate()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass
     return out
 
@@ -158,7 +158,7 @@ def list_mix_devices() -> list[LoopDevice]:
     """sounddevice 看到的"像系统混音"的输入设备（回环不可用时的退路）。"""
     try:
         import sounddevice as sd
-    except Exception:
+    except Exception:  # noqa: BLE001
         return []
     out: list[LoopDevice] = []
     try:
@@ -170,7 +170,7 @@ def list_mix_devices() -> list[LoopDevice]:
                 continue
             try:
                 hostapi = str(sd.query_hostapis(info["hostapi"]).get("name") or "")
-            except Exception:
+            except Exception:  # noqa: BLE001
                 hostapi = ""
             out.append(LoopDevice(
                 index=index,
@@ -179,7 +179,7 @@ def list_mix_devices() -> list[LoopDevice]:
                 samplerate=int(float(info.get("default_samplerate") or 0) or 48000),
                 hostapi=hostapi,
             ))
-    except Exception as exc:
+    except Exception as exc:  # noqa: BLE001
         log.info("枚举混音设备失败：%s", exc)
 
     def rank(dev: LoopDevice) -> tuple:
@@ -202,20 +202,20 @@ def default_output_name() -> str:
             wasapi = pa.get_host_api_info_by_type(pa_mod.paWASAPI)
             info = pa.get_device_info_by_index(wasapi["defaultOutputDevice"])
             return str(info.get("name") or "")
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         finally:
             if pa is not None:
                 try:
                     pa.terminate()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
     try:
         import sounddevice as sd
 
         info = sd.query_devices(kind="output")
         return str(info.get("name") or "")
-    except Exception:
+    except Exception:  # noqa: BLE001
         return ""
 
 
@@ -301,7 +301,7 @@ class LoopbackStream:
         try:
             pcm = downmix(np.frombuffer(in_data, dtype=np.float32), self.channels)
             self._emit(pcm)
-        except Exception as exc:            # 回调里绝不能抛：抛一次流就断
+        except Exception as exc:            # 回调里绝不能抛：抛一次流就断  # noqa: BLE001
             self.error = str(exc)
         return (None, pa_mod.paContinue if pa_mod else 0)
 
@@ -322,7 +322,7 @@ class LoopbackStream:
     def _sd_callback(self, indata, frames, time_info, status) -> None:
         try:
             self._emit(downmix(indata, self.channels))
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             self.error = str(exc)
 
     def _emit(self, pcm: np.ndarray) -> None:
@@ -345,18 +345,18 @@ class LoopbackStream:
             else:
                 self._stream.stop()
                 self._stream.close()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
         finally:
             pa = getattr(self, "_pa", None)
             if pa is not None:
                 try:
                     pa.terminate()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
                 self._pa = None
 
-    def __enter__(self) -> "LoopbackStream":
+    def __enter__(self) -> LoopbackStream:
         self.start()
         return self
 
@@ -384,13 +384,13 @@ class DefaultDeviceWatcher(threading.Thread):
         while not self._stop.wait(self.interval):
             try:
                 now = default_output_name()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 continue
             if now and now != self._last:
                 old, self._last = self._last, now
                 try:
                     self.on_change(old, now)
-                except Exception as exc:
+                except Exception as exc:  # noqa: BLE001
                     log.info("处理默认设备变化失败：%s", exc)
 
     def stop(self) -> None:
@@ -400,5 +400,5 @@ class DefaultDeviceWatcher(threading.Thread):
         """上层自己重建了流之后调一次，避免同一次变化被重复触发。"""
         try:
             self._last = default_output_name()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass

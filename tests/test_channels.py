@@ -1,7 +1,6 @@
 """两条通道：各自的目标语言、各自的前文、各自的出口与统计。"""
 from __future__ import annotations
 
-import time
 from types import SimpleNamespace
 
 from conftest import FakeTranslator
@@ -32,9 +31,13 @@ def build(fake, settings, published=None, sent=None, variants=None):
     return IncrementalTranslator(
         translator_factory=factory,
         config_provider=lambda: settings,
-        on_published=(lambda d, s, m: published.append((d, s, m))) if published is not None else None,
-        send=(lambda text, gap, channel="mic": sent.append((text, gap, channel)) or
-              {"address": "/chatbox/input", "args": [text, True, False]}) if sent is not None else None,
+        on_published=(
+            (lambda d, s, m: published.append((d, s, m)))
+            if published is not None else None),
+        send=(
+            lambda text, gap, channel="mic": sent.append((text, gap, channel))
+            or {"address": "/chatbox/input", "args": [text, True, False]}
+        ) if sent is not None else None,
     )
 
 
@@ -97,7 +100,8 @@ def test_context_is_per_channel():
     # 麦克风的第二句只能看到自己的上一句，不能把系统声音那句当上下文
     mic_calls = [c for c in fake.calls if c[1] != "对方说的话"]
     assert ["我说的话"] in [c[0] for c in mic_calls]
-    assert ["对方说的话"] not in [c[1] and c[0] for c in mic_calls if c[1] == "我又说一句"][0]
+    same_call = next(c for c in mic_calls if c[1] == "我又说一句")
+    assert "对方说的话" not in same_call[0]
 
 
 def test_stats_split_by_channel():

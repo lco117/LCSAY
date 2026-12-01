@@ -1,0 +1,48 @@
+name: static
+
+# 静态检查门禁：ruff（风格 + 真 bug）与 mypy（类型）。
+# 与 build.yml 的 test 分开成独立 job 的原因：
+#   - 它不产出任何东西，跑完就完，失败原因是「代码问题」而不是「环境问题」，
+#     分开看日志比混在一次 pytest 里清楚；
+#   - 两者可以并行，不占打包那条链路的时间。
+# 权限同样只需要只读。
+permissions:
+  contents: read
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+  workflow_dispatch:
+
+jobs:
+  static:
+    # 必须跑在 Windows 上：mypy 的结论与平台相关。os.startfile、
+    # ctypes.windll 这些只在 Windows 上存在，换到 Linux 跑会多出
+    # 一批「unused type: ignore」的假错，与 test job 的结论就对不上了。
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+
+      # 运行依赖也要装：mypy 要靠真实包解析类型（numpy 的存根、
+      # openai/httpx 的 py.typed 都在这儿），只装 ruff+mypy 会退化成 Any。
+      # 安装方式与 .github/actions/build-win 的 test job 一致（requirements-lock.txt
+      # + --require-hashes）：ruff/mypy 已写进 requirements-dev.txt、会一起进 lock，
+      # 所以静态检查这条链路也不能绕过 hash 校验自己去 PyPI 现抓。
+      - name: 安装依赖（lock + hash 校验）
+        shell: pwsh
+        run: |
+          pip install --require-hashes -r requirements-lock.txt
+          pip install -e . --no-deps --no-build-isolation
+
+      - name: ruff
+        shell: pwsh
+        run: ruff check .
+
+      - name: mypy
+        shell: pwsh
+        run: mypy

@@ -5,8 +5,15 @@ import wave
 import numpy as np
 import pytest
 
-from lcsay.vad import (BLOCK_SAMPLES, SAMPLE_RATE, SileroVadModel, StreamSegmenter,
-                         VadConfig, default_model_path, trim_silence)
+from lcsay.vad import (
+    BLOCK_SAMPLES,
+    SAMPLE_RATE,
+    SileroVadModel,
+    StreamSegmenter,
+    VadConfig,
+    default_model_path,
+    trim_silence,
+)
 
 
 @pytest.fixture(scope="module")
@@ -53,7 +60,8 @@ def test_trim_silence_keeps_speech(vad, wav_path):
     if wav_path is None:
         pytest.skip("缺少测试音频")
     with wave.open(str(wav_path), "rb") as wav:
-        pcm = np.frombuffer(wav.readframes(wav.getnframes()), dtype=np.int16).astype(np.float32) / 32768.0
+        raw = np.frombuffer(wav.readframes(wav.getnframes()), dtype=np.int16)
+        pcm = raw.astype(np.float32) / 32768.0
     padded = np.concatenate([np.zeros(SAMPLE_RATE, dtype=np.float32), pcm,
                              np.zeros(SAMPLE_RATE, dtype=np.float32)])
     trimmed = trim_silence(vad, padded)

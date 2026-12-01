@@ -100,7 +100,7 @@ class LocalEngine:
                 self._proc = subprocess.Popen(
                     command, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
                     creationflags=creation)
-            except Exception as exc:
+            except Exception as exc:  # noqa: BLE001
                 self.last_error = f"启动失败：{exc}"
                 return {"ok": False, "error": self.last_error}
             deadline = began + max(5.0, timeout)
@@ -127,10 +127,10 @@ class LocalEngine:
             try:
                 proc.terminate()
                 proc.wait(timeout=max(1.0, wait))
-            except Exception:
+            except Exception:  # noqa: BLE001
                 try:
                     proc.kill()
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
             return {"ok": True, "was_running": True}
 
@@ -155,7 +155,7 @@ class LocalEngine:
         try:
             with urllib.request.urlopen(request, timeout=timeout) as response:
                 response.read()
-        except Exception as exc:                # 预热失败不算启动失败
+        except Exception as exc:                # 预热失败不算启动失败  # noqa: BLE001
             log.info("本地服务预热失败：%s", exc)
             return -1.0
         return round(time.time() - began, 2)
@@ -169,7 +169,7 @@ class LocalEngine:
         except (urllib.error.URLError, OSError, ValueError):
             return False
 
-    def __enter__(self) -> "LocalEngine":
+    def __enter__(self) -> LocalEngine:
         result = self.start()
         if not result.get("ok"):
             raise RuntimeError(result.get("error") or "本地推理服务启动失败")

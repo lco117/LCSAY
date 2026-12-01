@@ -20,7 +20,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from lcsay.ed25519 import public_key  # noqa: E402
+from lcsay.ed25519 import public_key
 
 
 def keyid_of(public: bytes) -> str:

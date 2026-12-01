@@ -177,7 +177,7 @@ class OverlayBar:
             # 成功后区域归系统管，不能再 DeleteObject
             if not user32.SetWindowRgn(hwnd, region, True):
                 gdi32.DeleteObject(region)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _toplevel_hwnd(self) -> int:
@@ -195,7 +195,7 @@ class OverlayBar:
                     break
                 hwnd = parent
             return hwnd
-        except Exception:
+        except Exception:  # noqa: BLE001
             return self.win.winfo_id()
 
     def _make_clickthrough(self) -> None:
@@ -210,7 +210,7 @@ class OverlayBar:
                 style | WS_EX_LAYERED | WS_EX_TRANSPARENT | WS_EX_TOOLWINDOW,
             )
             self._clickthrough = True
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def set_transparent(self, enabled: bool = True, backdrop: str = "#3b4148") -> None:
@@ -456,7 +456,7 @@ class OverlayBar:
                 hwnd = parent
             style = user32.GetWindowLongW(hwnd, GWL_EXSTYLE)
             user32.SetWindowLongW(hwnd, GWL_EXSTYLE, style | WS_EX_TOOLWINDOW)
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def popup_menu(self, event=None) -> None:
@@ -495,5 +495,5 @@ class OverlayBar:
             try:
                 if win is not None:
                     win.destroy()
-            except Exception:
+            except Exception:  # noqa: BLE001
                 pass

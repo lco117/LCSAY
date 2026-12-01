@@ -20,9 +20,8 @@ WEAK_BREAKS = "，,、：:"
 QUOTES = "「」『』“”\"'`（）()【】[]"
 NL = chr(10)
 
-_SENTENCE_RE = re.compile(r"[^%s]*[%s]+|[^%s]+$" % (
-    re.escape(STRONG_BREAKS), re.escape(STRONG_BREAKS), re.escape(STRONG_BREAKS),
-))
+_BREAK_CLASS = re.escape(STRONG_BREAKS)
+_SENTENCE_RE = re.compile(rf"[^{_BREAK_CLASS}]*[{_BREAK_CLASS}]+|[^{_BREAK_CLASS}]+$")
 # 句尾只抹句号，不动 ！？… 这些语气标点；中间的标点一律保留
 _TAIL_PERIODS = "。．."
 
@@ -226,7 +225,7 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
     return out
 
 
-def cap_pages(messages: list["Message"], max_pages: int, limit: int = 140) -> list["Message"]:
+def cap_pages(messages: list[Message], max_pages: int, limit: int = 140) -> list[Message]:
     """页数上限：一页页翻下去没有头也不行。
 
     chatbox 只有一条可见，翻页是串行的（A 独占），6 页 × 5 秒 = 30 秒才轮到下一句。
@@ -290,14 +289,15 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             messages.append(Message(text=candidate_text[:limit], pairs=[(translated, source)]))
             continue
 
-        merged = (current.text + separator + candidate_text).strip() if current.text else candidate_text
+        merged = ((current.text + separator + candidate_text).strip()
+                  if current.text else candidate_text)
         if len(merged) > limit:
             flush()
             current.text = candidate_text
             current_pairs = [(translated, source)]
         else:
             current.text = merged
-            current_pairs = current_pairs + [(translated, source)]
+            current_pairs = [*current_pairs, (translated, source)]
 
     flush()
     return messages

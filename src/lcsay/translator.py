@@ -79,7 +79,7 @@ class TranslatorError(RuntimeError):
     pass
 
 
-def build_translator(settings) -> "LLMTranslator":
+def build_translator(settings) -> LLMTranslator:
     """按 Settings 建一个翻译器（一个实例 = 一条 keep-alive 连接池）。"""
     cfg = TranslatorConfig(
         base_url=settings.base_url,
@@ -102,7 +102,9 @@ def _cjk_ratio(text: str) -> float:
     return len(_CJK_RE.findall(text)) / len(text)
 
 
-def looks_untranslated(source: str, translated: str, target_lang: str, source_lang: str = "zh") -> bool:
+def looks_untranslated(
+    source: str, translated: str, target_lang: str, source_lang: str = "zh",
+) -> bool:
     """判断译文是否其实是原文回显。只有源语言与目标语言不同时才有意义。"""
     if target_lang == source_lang:
         return False
@@ -160,7 +162,7 @@ def _is_disconnect(exc: BaseException) -> bool:
             return False
         if isinstance(exc, openai.APIConnectionError):
             return True
-    except Exception:
+    except Exception:  # noqa: BLE001
         pass
     import httpx
 
@@ -249,7 +251,7 @@ class LLMTranslator:
         try:
             resp = self._http.get(f"{base}/models", timeout=timeout)
             resp.raise_for_status()
-        except Exception as exc:
+        except Exception as exc:  # noqa: BLE001
             log.info("翻译端点预热失败（不影响使用）：%s", exc)
             return -1.0
         return time.time() - t0
@@ -257,7 +259,7 @@ class LLMTranslator:
     def close(self) -> None:
         try:
             self._http.close()
-        except Exception:
+        except Exception:  # noqa: BLE001
             pass
 
     def _pair_is_bad(self, src: str, dst: str) -> bool:
@@ -333,7 +335,7 @@ class LLMTranslator:
         self.last_latency = time.time() - t0
         try:
             self.last_usage = resp.usage.model_dump() if resp.usage else None
-        except Exception:
+        except Exception:  # noqa: BLE001
             self.last_usage = None
         return (resp.choices[0].message.content or "").strip()
 
@@ -344,7 +346,10 @@ class LLMTranslator:
         """
         messages = [
             {"role": "system", "content": system},
-            {"role": "user", "content": payload if raw_user else json.dumps(payload, ensure_ascii=False)},
+            {
+                "role": "user",
+                "content": payload if raw_user else json.dumps(payload, ensure_ascii=False),
+            },
         ]
         return self._chat(messages)
 
@@ -450,7 +455,8 @@ class LLMTranslator:
         ctx = [c.strip() for c in (ctx or []) if c and c.strip()]
         system = self._window_system()
         if ctx:
-            user = WINDOW_TEMPLATE.format(ctx=ctx[-1], target=self._target_name(), sentence=sentence)
+            user = WINDOW_TEMPLATE.format(
+                ctx=ctx[-1], target=self._target_name(), sentence=sentence)
         else:
             user = PLAIN_TEMPLATE.format(target=self._target_name(), sentence=sentence)
         try:
@@ -519,7 +525,8 @@ class LLMTranslator:
                     if self._pair_is_bad(out[i][0] or sentences[i], out[i][1])
                 ]
                 if still_bad:
-                    raise TranslatorError(f"{len(still_bad)} 条句子两次请求后仍未得到译文，已跳过本段")
+                    raise TranslatorError(
+                        f"{len(still_bad)} 条句子两次请求后仍未得到译文，已跳过本段")
 
         # bili 管线的 src 已经就是原句，但历史只存原句更保险：
         # 一旦把模型回的 src 写进 context_before，后面每一轮都会继续漂
