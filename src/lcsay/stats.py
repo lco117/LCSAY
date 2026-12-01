@@ -70,7 +70,7 @@ class Stats:
 
     # ---------- 读写 ----------
     @classmethod
-    def load(cls, path: Path | None = None) -> "Stats":
+    def load(cls, path: Path | None = None) -> Stats:
         obj = cls()
         obj._path = path
         target = path or obj.default_path()

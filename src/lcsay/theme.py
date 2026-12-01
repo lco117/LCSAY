@@ -197,8 +197,8 @@ def _blend(color: str, other: str, ratio: float) -> str:
         return tuple(int(c[i:i + 2], 16) for i in (0, 2, 4))
 
     a, b = parts(color), parts(other)
-    mixed = tuple(round(x + (y - x) * ratio) for x, y in zip(a, b))
-    return "#%02x%02x%02x" % mixed
+    mixed = tuple(round(x + (y - x) * ratio) for x, y in zip(a, b, strict=True))
+    return "#{:02x}{:02x}{:02x}".format(*mixed)
 
 
 def round_rect(canvas: tk.Canvas, x0, y0, x1, y1, radius, **kw):
@@ -379,7 +379,7 @@ class IconButton(tk.Canvas):
         self.configure(bg=self._bg)
         self._draw()
 
-    def destroy(self) -> None:                  # noqa: D401 - 关闭前先收提示
+    def destroy(self) -> None:
         self._clear_tip()
         super().destroy()
 

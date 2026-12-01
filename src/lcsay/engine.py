@@ -64,7 +64,7 @@ class CaptionService:
     否则发出去的是上一个 step 的旧假设（残句）。
     """
 
-    def __init__(self, engine: "Engine") -> None:
+    def __init__(self, engine: Engine) -> None:
         self._engine = engine
         self._rolling: RollingStreamASR | None = None
         self.active = False
@@ -231,15 +231,14 @@ class Engine:
             # 会让它变成多条）。OSC 关着或没发出去时是空列表。
             "chatbox": list(metrics.get("chatbox") or []),
         }
-        self.recent = (self.recent + [item])[-200:]
+        self.recent = ([*self.recent, item])[-200:]
         self._session_pairs.append((dst, src))
         self._history.append(dst, src, s.target_lang)
         self._record_stats_publish(dst, src, s, metrics)
         if channel == "mic" and (s.clipboard_enabled or s.clipboard_auto_paste):
             payload = self.clipboard_payload([(dst, src)])
-            if payload and not s.clipboard_auto_paste:
-                if set_clipboard(payload):
-                    self.stats.record_clipboard()
+            if payload and not s.clipboard_auto_paste and set_clipboard(payload):
+                self.stats.record_clipboard()
         self.emit("published", item)
         if channel == "mic" and s.clipboard_auto_paste and s.clipboard_paste_when == "each":
             payload = self.clipboard_payload([(dst, src)])

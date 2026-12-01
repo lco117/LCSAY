@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import math
 import threading
-from typing import Callable
+from collections.abc import Callable
 
 import numpy as np
 
@@ -120,7 +120,7 @@ class StreamResampler:
         frac = (idx - i).astype(np.float32)
         out = buf[i] * (1.0 - frac) + buf[i + 1] * frac
         self._t += idx.size * self.step
-        keep = int(math.floor(self._t - self._i0))
+        keep = math.floor(self._t - self._i0)
         keep = max(0, min(keep, buf.size))
         self._buf = buf[keep:].copy()
         self._i0 += keep
@@ -140,12 +140,12 @@ def resample(x: np.ndarray, src_sr: int, dst_sr: int = TARGET_SR) -> np.ndarray:
     src_sr, dst_sr = int(src_sr), int(dst_sr)
 
     if src_sr > dst_sr:
-        n = max(2, int(round(src_sr / dst_sr)))
+        n = max(2, round(src_sr / dst_sr))
         if x.size > n:
             kernel = np.ones(n, dtype=np.float32) / n
             x = np.convolve(x, kernel, mode="same").astype(np.float32)
 
-    n_out = int(round(x.size * dst_sr / src_sr))
+    n_out = round(x.size * dst_sr / src_sr)
     if n_out <= 0:
         return np.zeros(0, dtype=np.float32)
     src_idx = np.arange(x.size, dtype=np.float64)
@@ -181,7 +181,7 @@ class MicStream:
         self.on_chunk = on_chunk
         self.target_sr = target_sr
         self.native_sr = find_working_samplerate(device)
-        self.block_native = max(256, int(round(blocksize_16k * self.native_sr / target_sr)))
+        self.block_native = max(256, round(blocksize_16k * self.native_sr / target_sr))
         self._stream = sd.InputStream(
             samplerate=self.native_sr,
             channels=1,
@@ -206,7 +206,7 @@ class MicStream:
         finally:
             self._stream.close()
 
-    def __enter__(self) -> "MicStream":
+    def __enter__(self) -> MicStream:
         self.start()
         return self
 

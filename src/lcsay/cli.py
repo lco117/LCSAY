@@ -33,8 +33,9 @@ def _ensure_console() -> None:
         import ctypes
 
         if ctypes.windll.kernel32.AttachConsole(-1):
-            sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)
-            sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)
+            # 这两条是进程级重绑，必须活到进程结束，不能套 with（出 with 就关了）。
+            sys.stdout = open("CONOUT$", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
+            sys.stderr = open("CONOUT$", "w", encoding="utf-8", buffering=1)  # noqa: SIM115
     except Exception:  # noqa: BLE001
         pass
 
@@ -303,8 +304,8 @@ def _cmd_update(args) -> int:
         pct = int(progress.percent)
         if progress.phase == "downloading" and pct != last["pct"]:
             last["pct"] = pct
-            _p("下载中 %3d%%  %.1f / %.1f MB" % (
-                pct, progress.done / 1024 / 1024, progress.total / 1024 / 1024))
+            _p(f"下载中 {pct:3d}%  {progress.done / 1024 / 1024:.1f} / "
+               f"{progress.total / 1024 / 1024:.1f} MB")
         elif progress.phase == "verifying":
             _p("")
 

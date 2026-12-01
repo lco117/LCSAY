@@ -160,7 +160,7 @@ class Qwen3ASR:
             except Exception:  # noqa: BLE001
                 pass
 
-    def __enter__(self) -> "Qwen3ASR":
+    def __enter__(self) -> Qwen3ASR:
         return self
 
     def __exit__(self, *exc) -> None:

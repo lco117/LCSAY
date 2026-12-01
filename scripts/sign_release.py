@@ -26,7 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
-from lcsay.ed25519 import public_key, sign, verify  # noqa: E402
+from lcsay.ed25519 import public_key, sign, verify
 
 FORMAT = "lcsay-ed25519-v1"
 

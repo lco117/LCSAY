@@ -643,7 +643,7 @@ class Settings:
         return data
 
     @classmethod
-    def from_dict(cls, data: dict | None) -> "Settings":
+    def from_dict(cls, data: dict | None) -> Settings:
         obj = cls()
         if not isinstance(data, dict):
             return obj
@@ -837,7 +837,7 @@ class Settings:
 
     # ---------- 读写 ----------
     @classmethod
-    def load(cls, path: Path | None = None) -> "Settings":
+    def load(cls, path: Path | None = None) -> Settings:
         target = path or config_path()
         if not target.is_file():
             return cls()

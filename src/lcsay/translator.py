@@ -79,7 +79,7 @@ class TranslatorError(RuntimeError):
     pass
 
 
-def build_translator(settings) -> "LLMTranslator":
+def build_translator(settings) -> LLMTranslator:
     """按 Settings 建一个翻译器（一个实例 = 一条 keep-alive 连接池）。"""
     cfg = TranslatorConfig(
         base_url=settings.base_url,

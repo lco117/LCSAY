@@ -27,8 +27,8 @@ from __future__ import annotations
 
 import logging
 import threading
+from collections.abc import Callable
 from dataclasses import dataclass
-from typing import Callable
 
 import numpy as np
 
@@ -356,7 +356,7 @@ class LoopbackStream:
                     pass
                 self._pa = None
 
-    def __enter__(self) -> "LoopbackStream":
+    def __enter__(self) -> LoopbackStream:
         self.start()
         return self
 

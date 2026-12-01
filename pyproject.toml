@@ -63,12 +63,26 @@ line-length = 100
 target-version = "py310"
 
 [tool.ruff.lint]
-# 第一档：只开不会误伤的族。
 #   E/W  pycodestyle —— 缩进、空格、行宽
 #   F    pyflakes   —— 未用 import/variable、f-string 无占位符（真 bug）
 #   I    isort      —— import 排序与分组
+#   UP   pyupgrade  —— 老写法升级（% 格式化、typing.List、引号注解……）
+#   B    bugbear    —— 合法但易错（zip 不写 strict 之类）
+#   SIM  simplify   —— 可以更简单的写法
+#   RUF  ruff 自有  —— 杂项，含 RUF100「无效 noqa」
 #   BLE  blind-except —— except Exception 吞掉一切（见下方约定）
-select = ["E", "F", "W", "I", "BLE"]
+select = ["E", "F", "W", "I", "UP", "B", "SIM", "RUF", "BLE"]
+
+ignore = [
+    # 中文项目的全角标点（，（）：「」）会被判成「易混字符」。这三条是为
+    # 拉丁字母项目设计的，对本项目只会刷出 5000+ 条噪音，全部关掉。
+    "RUF001",  # 字符串里的歧义 Unicode
+    "RUF002",  # docstring 里的
+    "RUF003",  # 注释里的
+    # 与 BLE001 的逐行 noqa 约定冲突：`except Exception: pass` 改写成
+    # contextlib.suppress 只是换个写法，异常类型信息照样丢。
+    "SIM105",
+]
 
 # 本项目在 GUI 事件回调、设备热插拔、网络与外部进程这些边界上一律
 # catch-all 后记日志降级 —— 让异常逃出去只会打死整个窗口。BLE001

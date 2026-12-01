@@ -18,7 +18,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import tkinter as tk
-from typing import Callable
+from collections.abc import Callable
 
 from .theme import DARK, IconButton, Palette
 
@@ -50,7 +50,7 @@ def push_line(lines: list[str], text: str, max_lines: int) -> list[str]:
     item = (text or "").strip()
     if not item:
         return list(lines)
-    return trim_lines(list(lines) + [item], max_lines)
+    return trim_lines([*list(lines), item], max_lines)
 
 
 def cap_text(text: str, limit: int = 220) -> str:
@@ -167,9 +167,8 @@ class PinBox:
             user32 = ctypes.windll.user32
             gdi32 = ctypes.windll.gdi32
             region = gdi32.CreateRoundRectRgn(0, 0, self.width + 1, self.height + 1, 14, 14)
-            if region:
-                if not user32.SetWindowRgn(self._toplevel_hwnd(), region, True):
-                    gdi32.DeleteObject(region)
+            if region and not user32.SetWindowRgn(self._toplevel_hwnd(), region, True):
+                gdi32.DeleteObject(region)
         except Exception:  # noqa: BLE001
             pass
 
@@ -222,7 +221,7 @@ class PinBox:
         if not item:
             return
         self._lines = push_line(self._lines, item, self.max_lines)
-        self._kinds = (self._kinds + [kind])[-len(self._lines):]
+        self._kinds = ([*self._kinds, kind])[-len(self._lines):]
         if self._closed:
             return
         try:
@@ -246,7 +245,9 @@ class PinBox:
             self.text.delete("1.0", "end")
             kinds = list(self._kinds) + ["normal"] * (len(self._lines) - len(self._kinds))
             # 最新的在最上面：固定窗口不滚动，读的人眼睛不用动
-            for line, kind in reversed(list(zip(self._lines, kinds))):
+            # 长度已经在上一步补齐；strict=False 是有意的：宁可少画一行，
+            # 也不要在一个绘制回调里抛。
+            for line, kind in reversed(list(zip(self._lines, kinds, strict=False))):
                 tag = kind if kind in ("error", "note") else ""
                 self.text.insert("end", line + chr(10), tag or ())
             self.text.configure(state="disabled")

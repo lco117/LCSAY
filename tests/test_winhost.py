@@ -69,7 +69,7 @@ def test_attach_makes_client_equal_window(tk_root):
     try:
         tk_root.update()
         handle = host.handle()
-        x, y, w, h = host.rect()
+        _x, _y, w, h = host.rect()
         assert _client_size(handle) == (w, h)
     finally:
         host.detach()
@@ -94,7 +94,7 @@ def test_maximize_roundtrip_keeps_size(tk_root):
         host.toggle_maximize()
         tk_root.update()
         assert host.is_zoomed() is True
-        mx, my, mw, mh = host.rect()
+        _mx, _my, mw, mh = host.rect()
         # 最大化 = 铺满工作区（不是「比原来大」）。
         assert mw >= wa_w - 2 and mh >= wa_h - 2, (mw, mh, wa_w, wa_h)
 

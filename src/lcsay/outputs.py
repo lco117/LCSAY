@@ -189,7 +189,7 @@ class HistoryLog:
 
     def tail(self, n: int = 200) -> list[dict]:
         try:
-            with open(self.path, "r", encoding="utf-8") as fh:
+            with open(self.path, encoding="utf-8") as fh:
                 lines = fh.readlines()[-n:]
         except OSError:
             return []

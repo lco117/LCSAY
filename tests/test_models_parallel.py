@@ -6,6 +6,7 @@ import hashlib
 import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from typing import ClassVar
 
 import pytest
 
@@ -17,13 +18,13 @@ CHUNK = 131_072                                                   # 128 KiB
 
 class _Handler(BaseHTTPRequestHandler):
     payload = PAYLOAD
-    ranges: list[tuple[int, int]] = []
+    ranges: ClassVar[list[tuple[int, int]]] = []
     lock = threading.Lock()
 
     def log_message(self, *_args):        # 静音
         pass
 
-    def do_GET(self):                     # noqa: N802
+    def do_GET(self):
         raw = self.headers.get("Range") or ""
         if raw.startswith("bytes="):
             start_s, _, end_s = raw[6:].partition("-")
@@ -156,7 +157,7 @@ def test_no_range_support_falls_back_to_stream(monkeypatch, tmp_path):
         def log_message(self, *_a):
             pass
 
-        def do_GET(self):                  # noqa: N802
+        def do_GET(self):
             self.send_response(200)
             self.send_header("Content-Length", str(len(PAYLOAD)))
             self.end_headers()

@@ -352,12 +352,13 @@ class Win32Window:
                     rc.right += right
                     rc.bottom += bottom
                 return ret
-            if msg == _WM_ACTIVATE:
-                if (int(wparam) & 0xFFFF) == _WA_INACTIVE and callable(self.on_deactivate):
-                    try:
-                        self.on_deactivate()
-                    except Exception:           # noqa: BLE001
-                        pass
+            if (msg == _WM_ACTIVATE
+                    and (int(wparam) & 0xFFFF) == _WA_INACTIVE
+                    and callable(self.on_deactivate)):
+                try:
+                    self.on_deactivate()
+                except Exception:  # noqa: BLE001
+                    pass
             if msg == _WM_GETMINMAXINFO:
                 info = ctypes.cast(lparam, ctypes.POINTER(_MINMAXINFO)).contents
                 tw, th = self.track_min_size()
@@ -403,7 +404,7 @@ class Win32Window:
         """记下最近一次"非最大化"的尺寸，拖出最大化时按它还原。"""
         if self.is_zoomed():
             return
-        x, y, w, h = self.rect()
+        _x, _y, w, h = self.rect()
         if w > 1 and h > 1:
             self._restore_size = (w, h)
 
@@ -488,7 +489,7 @@ class Win32Window:
         """最大化状态下被拖动：按鼠标横向比例还原，返回标题栏该去的位置。"""
         if not self.is_zoomed():
             return (0, 0)
-        x, y, w, _h = self.rect()
+        x, _y, w, _h = self.rect()
         ratio = min(1.0, max(0.0, (mouse_x - x) / max(1, w)))
         self.restore()
         width, _height = self._restore_size or (w, 0)

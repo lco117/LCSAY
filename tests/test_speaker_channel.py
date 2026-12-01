@@ -57,7 +57,7 @@ class FakeStream:
 
 
 def test_speaker_audio_is_submitted_with_channel_tag():
-    engine, events, _ = make_engine()
+    engine, _events, _ = make_engine()
     fake_queue = FakeQueue()
     engine._asr_queue = fake_queue
     engine._speaker_seg = FakeSegmenter([FakeSegment()])

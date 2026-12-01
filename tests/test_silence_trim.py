@@ -73,7 +73,7 @@ def test_trim_buffer_keeps_spoken_head_and_tail():
     assert dropped == 54 and len(kept) == 46
 
     kept, dropped = trim_buffer(chunks[:10], voiced_upto=8, keep_blocks=6)
-    assert dropped == 0 and kept is chunks[:10] or kept == chunks[:10]
+    assert (dropped == 0 and kept is chunks[:10]) or kept == chunks[:10]
 
 
 # ---------------- 引擎层：空段丢弃 ----------------

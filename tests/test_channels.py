@@ -100,7 +100,8 @@ def test_context_is_per_channel():
     # 麦克风的第二句只能看到自己的上一句，不能把系统声音那句当上下文
     mic_calls = [c for c in fake.calls if c[1] != "对方说的话"]
     assert ["我说的话"] in [c[0] for c in mic_calls]
-    assert ["对方说的话"] not in [c[1] and c[0] for c in mic_calls if c[1] == "我又说一句"][0]
+    same_call = next(c for c in mic_calls if c[1] == "我又说一句")
+    assert "对方说的话" not in same_call[0]
 
 
 def test_stats_split_by_channel():

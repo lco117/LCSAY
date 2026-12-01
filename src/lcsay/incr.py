@@ -163,7 +163,7 @@ class IncrementalTranslator:
             item = _Item(seq=self._seq, src=sentence, ctx=list(history[-n:]) if n else [],
                          meta=dict(meta or {}), channel=channel)
             self._seq += 1
-            self._ctx_by_channel[channel] = (history + [sentence])[-8:]
+            self._ctx_by_channel[channel] = ([*history, sentence])[-8:]
             self._inflight += 1
             self.stats["sentences"] = self._seq
             self.stats.setdefault("by_channel", {})

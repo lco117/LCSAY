@@ -1455,9 +1455,8 @@ class LCSAYApp:
         log.info("图像识别（一次性）：%d 行 / %d ms", lines, ms)
         self._flash_status(tr("识别完成：{n} 行 · {ms} ms").format(n=lines, ms=ms))
         clip_on, clip_mode = self._ocr_clip_prefs()
-        if clip_on and clip_mode == "source":
-            if set_clipboard(text):
-                self._flash_status(tr("识别原文已写入剪贴板（{n} 字）").format(n=len(text)))
+        if clip_on and clip_mode == "source" and set_clipboard(text):
+            self._flash_status(tr("识别原文已写入剪贴板（{n} 字）").format(n=len(text)))
         if not bool(getattr(self.settings, "ocr_translate", True)):
             try:
                 self.engine.router.deliver("ocr", text, {"channel": "ocr"})
@@ -1612,7 +1611,7 @@ class LCSAYApp:
         holder.grid(row=row, column=1, sticky="we", pady=3)
         values = [f"{code} {tr(name)}" for code, name in LANG_LABELS.items()]
         if allow_auto:
-            values = [f"auto {tr('自动')}"] + values
+            values = [f"auto {tr('自动')}", *values]
         source_var = tk.StringVar()
         target_var = tk.StringVar()
         for var in (source_var, target_var):
@@ -1705,7 +1704,7 @@ class LCSAYApp:
         if combo is None:
             return
         auto_text = tr("（自动：跟随默认播放设备）")
-        combo["values"] = [auto_text] + names
+        combo["values"] = [auto_text, *names]
         wanted = (self.settings.speaker_device_name or "").strip()
         if wanted and wanted in names:
             self.speaker_device_var.set(wanted)
@@ -1945,8 +1944,9 @@ class LCSAYApp:
         if text_label is not None:
             name = tr("推理运行时") if stage == "runtime" else tr("模型文件")
             try:
-                text_label.configure(text="{} {:.1f} / {:.1f} MB · {:.0f}%".format(
-                    name, have / 1048576, total / 1048576, percent))
+                text_label.configure(
+                    text=f"{name} {have / 1048576:.1f} / "
+                         f"{total / 1048576:.1f} MB · {percent:.0f}%")
             except Exception:                   # noqa: BLE001
                 pass
 
@@ -2421,7 +2421,7 @@ class LCSAYApp:
             text = f"已输入 {count} 条 · 建议 40~60 条以内"
             color = self.palette.text_dim
         extra = [f"实际生效 {min(count, HOTWORD_MAX)} 条" if count > HOTWORD_MAX else ""]
-        self.hotword_count.configure(text=" · ".join(x for x in [text] + extra if x),
+        self.hotword_count.configure(text=" · ".join(x for x in [text, *extra] if x),
                                      fg=color)
 
         enabled = True
@@ -2949,7 +2949,7 @@ class LCSAYApp:
             return f"{secs} s"
 
         def fmt_ms(value: float) -> str:
-            return f"{int(round(value or 0))} ms"
+            return f"{round(value or 0)} ms"
 
         cards = self._stat_cards
         cards["sentences"].configure(text=fmt_int(summary["sentences"]))
@@ -3041,7 +3041,7 @@ class LCSAYApp:
         ttk.Label(parent, text=tr("热键"), style="CardTitle.TLabel").grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(16, 2))
         ttk.Label(parent,
-                  text=tr("三个热键各自独立。点「录制」按一次组合键，或者直接输；改完点「应用热键」。清空会回到默认值。"),  # noqa: E501
+                  text=tr("三个热键各自独立。点「录制」按一次组合键，或者直接输；改完点「应用热键」。清空会回到默认值。"),
                   style="CardHint.TLabel", wraplength=760, justify="left").grid(
             row=2, column=0, columnspan=2, sticky="w")
 
@@ -3747,8 +3747,8 @@ class LCSAYApp:
                         bar.configure(value=percent)
                     except Exception:  # noqa: BLE001
                         pass
-                self._set_ocr_progress_text("{:.0f}% · {:.1f} / {:.1f} MB".format(
-                    percent, have / 1048576, total / 1048576))
+                self._set_ocr_progress_text(
+                    f"{percent:.0f}% · {have / 1048576:.1f} / {total / 1048576:.1f} MB")
                 continue
             if name == "ocr_download_done":
                 self._on_ocr_download_done(payload or {})
@@ -4703,7 +4703,7 @@ class LCSAYApp:
             if callable(on_done):
                 try:
                     on_done(value)
-                except Exception as exc:        # noqa: BLE001
+                except Exception as exc:
                     log.warning("对话框回调失败：%s", exc, exc_info=True)
 
         def build(card: tk.Frame) -> None:
@@ -5114,7 +5114,7 @@ def _rows_to_csv(items) -> str:
 
 def _srt_stamp(seconds: float) -> str:
     """秒 -> SRT 的 HH:MM:SS,mmm。"""
-    total = max(0, int(round(float(seconds or 0) * 1000)))
+    total = max(0, round(float(seconds or 0) * 1000))
     hours, rest = divmod(total, 3_600_000)
     minutes, rest = divmod(rest, 60_000)
     secs, millis = divmod(rest, 1000)

@@ -67,7 +67,7 @@ def _stats(values: list[float]) -> dict:
         "mean": statistics.fmean(values),
         "min": ordered[0],
         "max": ordered[-1],
-        "p95": ordered[max(0, int(round(len(ordered) * 0.95)) - 1)],
+        "p95": ordered[max(0, round(len(ordered) * 0.95) - 1)],
     }
 
 

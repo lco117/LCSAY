@@ -169,7 +169,7 @@ class LocalEngine:
         except (urllib.error.URLError, OSError, ValueError):
             return False
 
-    def __enter__(self) -> "LocalEngine":
+    def __enter__(self) -> LocalEngine:
         result = self.start()
         if not result.get("ok"):
             raise RuntimeError(result.get("error") or "本地推理服务启动失败")
