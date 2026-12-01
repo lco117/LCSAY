@@ -2700,3 +2700,97 @@ _SPEAKER_TERMS: dict[str, dict[str, str]] = {
 }
 for _code, _table in _SPEAKER_TERMS.items():
     CATALOG.setdefault(_code, {}).update(_table)
+
+
+# ---- 热键：应用 / 未应用 ----
+# 文案里的按钮名用 {apply} 占位，取当前语言的「应用热键」，不把中文按钮名
+# 硬塞进别的语种的句子里。
+_HOTKEY_APPLY_TERMS: dict[str, dict[str, str]] = {
+    "en": {
+        "三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。":
+            "The three hotkeys are independent. Click Record and press a combination, or "
+            "type it; nothing takes effect until you click {apply} — while nothing has "
+            "changed that button stays grey. An empty box falls back to the default.",
+        "已填入 {hk}；点「{apply}」生效":
+            "{hk} filled in; click {apply} to activate it",
+        "已填入默认热键；点「{apply}」生效":
+            "Default hotkeys filled in; click {apply} to activate them",
+        "待应用": "Pending",
+        "格式不对": "Bad format",
+        "热键 {hk} 认不出来：{why}": "Cannot parse the hotkey {hk}: {why}",
+        "热键已应用：{hk}": "Hotkeys applied: {hk}",
+    },
+    "ja": {
+        "三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。":
+            "3つのホットキーはそれぞれ独立しています。「録画」を押して組み合わせを押すか、"
+            "直接入力してください。録画／変更のあと {apply} を押すまで有効になりません"
+            "（変更がないときはボタンが灰色です）。空欄は既定値になります。",
+        "已填入 {hk}；点「{apply}」生效":
+            "{hk} を入力しました。{apply} で有効になります",
+        "已填入默认热键；点「{apply}」生效":
+            "既定のホットキーを入力しました。{apply} で有効になります",
+        "待应用": "未適用",
+        "格式不对": "形式が不正",
+        "热键 {hk} 认不出来：{why}": "ホットキー {hk} を解釈できません：{why}",
+        "热键已应用：{hk}": "ホットキーを適用しました：{hk}",
+    },
+    "de": {
+        "三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。":
+            "Die drei Hotkeys sind unabhängig. Auf „录制“ drücken und eine Kombination "
+            "tippen oder sie direkt eingeben; wirksam wird sie erst mit {apply} — ohne "
+            "Änderung bleibt der Knopf grau. Ein leeres Feld fällt auf den Standard zurück.",
+        "已填入 {hk}；点「{apply}」生效":
+            "{hk} eingetragen; mit {apply} aktivieren",
+        "已填入默认热键；点「{apply}」生效":
+            "Standard-Hotkeys eingetragen; mit {apply} aktivieren",
+        "待应用": "Ausstehend",
+        "格式不对": "Format falsch",
+        "热键 {hk} 认不出来：{why}": "Hotkey {hk} nicht lesbar: {why}",
+        "热键已应用：{hk}": "Hotkeys angewendet: {hk}",
+    },
+    "ko": {
+        "三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。":
+            "세 단축키는 각각 독립적입니다. '录制'을 누르고 조합을 누르거나 직접 입력하세요. "
+            "기록/수정 후 {apply}을(를) 눌러야 적용되며, 변경이 없으면 버튼이 회색입니다. "
+            "비워 두면 기본값이 됩니다.",
+        "已填入 {hk}；点「{apply}」生效":
+            "{hk} 입력됨. {apply}을(를) 누르면 적용됩니다",
+        "已填入默认热键；点「{apply}」生效":
+            "기본 단축키를 입력했습니다. {apply}을(를) 누르세요",
+        "待应用": "대기 중",
+        "格式不对": "형식 오류",
+        "热键 {hk} 认不出来：{why}": "단축키 {hk}을(를) 해석할 수 없습니다: {why}",
+        "热键已应用：{hk}": "단축키 적용됨: {hk}",
+    },
+    "es": {
+        "三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。":
+            "Los tres atajos son independientes. Pulsa «录制» y elige una combinación, o "
+            "escríbela; nada se aplica hasta pulsar {apply}, y sin cambios ese botón queda "
+            "gris. Un campo vacío vuelve al valor por defecto.",
+        "已填入 {hk}；点「{apply}」生效":
+            "Se escribió {hk}; pulsa {apply} para activarlo",
+        "已填入默认热键；点「{apply}」生效":
+            "Se escribieron los atajos por defecto; pulsa {apply}",
+        "待应用": "Pendiente",
+        "格式不对": "Formato incorrecto",
+        "热键 {hk} 认不出来：{why}": "No se entiende el atajo {hk}: {why}",
+        "热键已应用：{hk}": "Atajos aplicados: {hk}",
+    },
+    "ru": {
+        "三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。":
+            "Три горячие клавиши независимы. Нажмите «录制» и введите сочетание либо "
+            "наберите его вручную; оно начнёт работать только после {apply}, а без "
+            "изменений кнопка остаётся серой. Пустое поле — значение по умолчанию.",
+        "已填入 {hk}；点「{apply}」生效":
+            "Записано {hk}; нажмите {apply}",
+        "已填入默认热键；点「{apply}」生效":
+            "Подставлены клавиши по умолчанию; нажмите {apply}",
+        "待应用": "Ожидает",
+        "格式不对": "Неверный формат",
+        "热键 {hk} 认不出来：{why}": "Не удалось разобрать клавишу {hk}: {why}",
+        "热键已应用：{hk}": "Клавиши применены: {hk}",
+    },
+}
+for _code, _table in _HOTKEY_APPLY_TERMS.items():
+    CATALOG.setdefault(_code, {}).update(_table)
+

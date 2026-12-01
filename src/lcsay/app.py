@@ -28,10 +28,12 @@ from .hotkey import (
     HotkeyError,
     HotkeyListener,
     bare_key_allowed,
+    canonical,
     format_hotkey,
     is_modifier_keysym,
     key_from_keysym,
     modifiers_from_state,
+    parse_hotkey,
 )
 from .i18n import LANGUAGES as UI_LANGUAGES
 from .i18n import apply_to_tree, current_language, language_label, set_language, tr, untr
@@ -3161,7 +3163,8 @@ class LCSAYApp:
         ttk.Label(parent, text=tr("热键"), style="CardTitle.TLabel").grid(
             row=1, column=0, columnspan=2, sticky="w", pady=(16, 2))
         ttk.Label(parent,
-                  text=tr("三个热键各自独立。点「录制」按一次组合键，或者直接输；改完点「应用热键」。清空会回到默认值。"),
+                  text=tr("三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。",  # noqa: E501
+                          apply=tr("应用热键")),
                   style="CardHint.TLabel", wraplength=760, justify="left").grid(
             row=2, column=0, columnspan=2, sticky="w")
 
@@ -3176,14 +3179,14 @@ class LCSAYApp:
             entry = ttk.Entry(holder, textvariable=self._var(key), width=22,
                               font=(BASE_FONT, 10))
             entry.pack(side="left")
+            # 失焦时把写法归一：Alt+Shift 和 shift+alt 是同一组键，只留一种顺序
+            entry.bind("<FocusOut>", lambda _e, k=key: self._normalize_hotkey_entry(k))
             button = RoundButton(
                 holder, tr("录制"), lambda k=key: self._toggle_hotkey_record(k),
                 self.palette, kind="secondary", width=82, height=30, radius=8,
                 font=(BASE_FONT, 10), bg=self.palette.bg)
             button.pack(side="left", padx=(8, 0))
-            ttk.Label(holder, text=tr("默认 {spec}", spec=HOTKEY_DEFAULTS[key]),
-                      style="CardHint.TLabel").pack(side="left", padx=(10, 0))
-            # 这一行的注册结果就写在这一行后面：已生效 / 被 X 占用。
+            # 这一行的注册结果就写在这一行后面：已生效 / 被 X 占用 / 待应用。
             # 用 tk.Label 而不是 ttk：ttk 的 foreground 只能走 style，改不了单行颜色。
             status = tk.Label(holder, text="", bg=self.palette.bg,
                               fg=self.palette.text_dim, font=(BASE_FONT, 9),
@@ -3192,6 +3195,10 @@ class LCSAYApp:
             self._hotkey_entries[key] = entry
             self._hotkey_record_buttons[key] = button
             self._hotkey_status[key] = status
+            # 输入框一改就重算「有没有未应用的改动」：应用按钮跟着灰/蓝
+            var = self.vars.get(key)
+            if var is not None:
+                var.trace_add("write", lambda *_a, k=key: self._on_hotkey_edit(k))
         # 兼容旧引用（录制按钮、输入框）
         self.hotkey_entry = self._hotkey_entries["hotkey"]
         self.hotkey_record_btn = self._hotkey_record_buttons["hotkey"]
@@ -3199,13 +3206,19 @@ class LCSAYApp:
 
         buttons = ttk.Frame(parent)
         buttons.grid(row=6, column=0, columnspan=2, sticky="w", pady=(8, 0))
-        RoundButton(buttons, tr("应用热键"), self._reregister_hotkey, self.palette,
-                    kind="primary", width=110, height=30, radius=8,
-                    font=(BASE_FONT, 10), bg=self.palette.bg).pack(side="left")
-        RoundButton(buttons, tr("恢复默认"), self._reset_hotkeys, self.palette,
-                    kind="ghost", width=100, height=30, radius=8,
-                    font=(BASE_FONT, 10), bg=self.palette.bg).pack(side="left", padx=(8, 0))
+        self.hotkey_apply_btn = RoundButton(
+            buttons, tr("应用热键"), self._apply_hotkeys, self.palette,
+            kind="primary", width=110, height=30, radius=8,
+            font=(BASE_FONT, 10), bg=self.palette.bg)
+        self.hotkey_apply_btn.pack(side="left")
+        # 恢复默认走 secondary：有底色有边，看得出来是个按钮，不是一行灰字
+        self.hotkey_reset_btn = RoundButton(
+            buttons, tr("恢复默认"), self._reset_hotkeys, self.palette,
+            kind="secondary", width=104, height=30, radius=8,
+            font=(BASE_FONT, 10), bg=self.palette.bg)
+        self.hotkey_reset_btn.pack(side="left", padx=(8, 0))
         ttk.Frame(parent, height=2).grid(row=7, column=0, columnspan=2)
+        self._refresh_hotkey_dirty()
 
         self._field(parent, 8, "外观主题")
         self.theme_var = tk.StringVar(value=tr(self.palette.label))
@@ -3269,6 +3282,16 @@ class LCSAYApp:
                     var.set("" if value is None else str(value))
             except (tk.TclError, ValueError):
                 pass
+        # 热键：存进去的一律是规范写法（Ctrl → Shift → Alt → Win），老配置顺手升级
+        for key, _label in HOTKEY_ROWS:
+            spec = canonical(getattr(s, key, "") or "") or canonical(HOTKEY_DEFAULTS[key])
+            setattr(s, key, spec)
+            var = self.vars.get(key)
+            if var is not None:
+                try:
+                    var.set(spec)
+                except tk.TclError:
+                    pass
         self.mode_var.set(tr(MODE_LABELS.get(s.mode, MODE_LABELS["ptt"])))
         self.backend_var.set(tr(BACKEND_LABELS.get(s.asr_backend, BACKEND_LABELS["cpu"])))
         self.engine_var.set(tr(ENGINE_PRESETS.get(s.engine, ENGINE_PRESETS["index"])["label"]))
@@ -3411,7 +3434,12 @@ class LCSAYApp:
 
     def _collect(self) -> Settings:
         s = self.settings
+        # 三个热键只在「应用热键」时写进设置：输入框里的半成品不许落盘，
+        # 否则下次启动会直接按半成品注册（用户以为还没生效）。
+        pending_hotkeys = {key for key, _label in HOTKEY_ROWS}
         for key, var in list(self.vars.items()):
+            if key in pending_hotkeys:
+                continue
             if not hasattr(s, key):
                 continue
             current = getattr(s, key)
@@ -4443,13 +4471,16 @@ class LCSAYApp:
         if not mods and not bare_key_allowed(key):
             self._set_hotkey_hint(tr("热键至少要带一个修饰键（Ctrl / Alt / Shift / Win）"))
             return "break"
-        spec = f"{mods}+{key}" if mods else key
+        # 只写进输入框：真正注册发生在「应用热键」。录一次就抢一次系统热键
+        # 的话，录到一半的组合（比如先按出 Alt+Shift 又反悔）已经生效了。
+        spec = canonical(f"{mods}+{key}" if mods else key)
         self._stop_hotkey_record(cancel=False)
         var = self.vars.get(key_name)
         if var is not None:
             var.set(spec)
-        setattr(self.settings, key_name, spec)
-        self._reregister_hotkey()
+        self._set_hotkey_hint(
+            tr("已填入 {hk}；点「{apply}」生效",
+               hk=format_hotkey(spec), apply=tr("应用热键")))
         return "break"
 
     def _stop_hotkey_record(self, cancel: bool = False) -> None:
@@ -4472,25 +4503,143 @@ class LCSAYApp:
             self._set_hotkey_hint(tr("已取消录制"))
 
     def _reset_hotkeys(self) -> None:
-        """三行热键一起回到默认值（录坏了、记不清原来是什么的时候用）。"""
+        """三行热键一起回到默认值（录坏了、记不清原来是什么的时候用）。
+
+        只填输入框，不立刻生效：和「录制」一个规矩 —— 界面上的改动一律经过
+        「应用热键」这一道闸。
+        """
         for key, _label in HOTKEY_ROWS:
-            spec = HOTKEY_DEFAULTS[key]
             var = self.vars.get(key)
             if var is not None:
                 try:
-                    var.set(spec)
+                    var.set(HOTKEY_DEFAULTS[key])
                 except Exception:               # noqa: BLE001
                     pass
+        self._refresh_hotkey_dirty()
+        self._set_hotkey_hint(
+            tr("已填入默认热键；点「{apply}」生效", apply=tr("应用热键")))
+
+    # ---------- 热键：应用 / 未应用状态 ----------
+    def _hotkey_applied(self) -> dict[str, str]:
+        """已经真正注册到系统里的那三串热键（规范写法）。"""
+        applied = getattr(self, "_hotkey_applied_specs", None)
+        if applied is None:
+            applied = {key: canonical(getattr(self.settings, key, "") or "")
+                       for key, _label in HOTKEY_ROWS}
+            self._hotkey_applied_specs = applied
+        return applied
+
+    def _normalize_hotkey_entry(self, key: str) -> None:
+        """输入框失焦时把写法归一：同一组修饰键只有一种顺序。
+
+        手输 `Alt+Shift+K` 也认，但留在框里会让人以为和默认值的
+        `shift+alt+k` 是两个不同的热键。
+        """
+        var = self.vars.get(key)
+        if var is None:
+            return
+        try:
+            raw = (var.get() or "").strip()
+        except tk.TclError:
+            return
+        if not raw:
+            return
+        try:
+            parse_hotkey(raw)
+        except HotkeyError:
+            return
+        spec = canonical(raw)
+        if spec != raw:
+            try:
+                var.set(spec)
+            except tk.TclError:
+                pass
+
+    def _hotkey_edit_value(self, key: str) -> str:
+        """输入框里当前这串（空 = 用默认值，和注册时的处理一致）。"""
+        var = self.vars.get(key)
+        try:
+            raw = (var.get() if var is not None else "") or ""
+        except tk.TclError:
+            raw = ""
+        return canonical(raw.strip()) or canonical(HOTKEY_DEFAULTS[key])
+
+    def _hotkey_dirty(self) -> bool:
+        applied = self._hotkey_applied()
+        return any(self._hotkey_edit_value(key) != applied.get(key, "")
+                   for key, _label in HOTKEY_ROWS)
+
+    def _on_hotkey_edit(self, key: str) -> None:
+        """输入框改动：重算有没有待应用的改动，并把这一行标成「待应用」。
+
+        注册结果那句话留着不删：改回原样时它会自己回来（`_paint_hotkey_status`
+        只有在「和已生效的不一样」时才盖成「待应用」）。
+        """
+        self._refresh_hotkey_dirty()
+
+    def _refresh_hotkey_dirty(self) -> None:
+        """应用按钮的两种状态：没有改动 = 灰且点不动；有改动 = 主色可点。"""
+        button = getattr(self, "hotkey_apply_btn", None)
+        if button is None:
+            return
+        applied = self._hotkey_applied()
+        dirty = False
+        for key, _label in HOTKEY_ROWS:
+            pending = self._hotkey_edit_value(key) != applied.get(key, "")
+            dirty = dirty or pending
+            self._paint_hotkey_status(key, pending)
+        try:
+            button.set_enabled(dirty)
+        except Exception:                       # noqa: BLE001
+            pass
+
+    def _apply_hotkeys(self) -> None:
+        """点「应用热键」才真的去 RegisterHotKey。"""
+        specs: dict[str, str] = {}
+        for key, _label in HOTKEY_ROWS:
+            raw = self._hotkey_edit_value(key)
+            try:
+                parse_hotkey(raw)
+            except HotkeyError as exc:
+                self._set_hotkey_status(key, tr("格式不对"), False)
+                self._set_hotkey_hint(
+                    tr("热键 {hk} 认不出来：{why}").format(
+                        hk=raw or "—", why=str(exc)[:60]), ok=False)
+                return
+            specs[key] = raw
+        for key, spec in specs.items():
             setattr(self.settings, key, spec)
-        self._reregister_hotkey()
-        self._set_hotkey_hint(tr("已恢复默认热键"))
+            var = self.vars.get(key)
+            if var is not None:
+                try:
+                    var.set(spec)       # 输入框里也统一成同一个顺序
+                except tk.TclError:
+                    pass
+        self._save()
+        self._register_all_hotkeys()
+        self._refresh_hotkey_dirty()
+        self._set_hotkey_hint(
+            tr("热键已应用：{hk}", hk=format_hotkey(specs["hotkey"])))
 
     def _set_hotkey_status(self, key: str, text: str, ok: bool | None = None) -> None:
         """把一行热键的注册结果写在这行后面：已生效 / 被 X 占用。"""
+        notes = getattr(self, "_hotkey_notes", None)
+        if notes is None:
+            notes = self._hotkey_notes = {}
+        notes[key] = (text, ok)
+        pending = self._hotkey_edit_value(key) != self._hotkey_applied().get(key, "")
+        self._paint_hotkey_status(key, pending)
+
+    def _paint_hotkey_status(self, key: str, pending: bool = False) -> None:
+        """这一行显示什么：有未应用的改动就写「待应用」，否则写注册结果。"""
         labels = getattr(self, "_hotkey_status", None) or {}
         label = labels.get(key)
         if label is None:
             return
+        if pending:
+            text, ok = tr("待应用"), None
+        else:
+            text, ok = (getattr(self, "_hotkey_notes", None) or {}).get(key, ("", None))
         try:
             label.configure(text=text)
             if ok is None:
@@ -4523,6 +4672,11 @@ class LCSAYApp:
         self._register_hotkey()
         self._register_speaker_hotkey()
         self._register_ocr_hotkey()
+        # 注册到这里为止就是「已生效」的一组：界面上的改动从这里开始重新算
+        self._hotkey_applied_specs = {
+            key: canonical(getattr(self.settings, key, "") or "")
+            for key, _label in HOTKEY_ROWS}
+        self._refresh_hotkey_dirty()
 
     def _register_hotkey(self) -> bool:
         spec = (self.settings.hotkey or "").strip() or HOTKEY_DEFAULTS["hotkey"]
@@ -4609,12 +4763,6 @@ class LCSAYApp:
             log.warning("图像识别热键异常：%s", exc)
             self._set_hotkey_status("ocr_hotkey", tr("注册失败"), False)
             return False
-
-    def _reregister_hotkey(self) -> None:
-        """三个热键全部重注册：先撤旧监听线程，再按设置里的串重新注册。"""
-        self._save()
-        self._register_all_hotkeys()
-        self._flash_status(tr("热键已更新：{hk}", hk=format_hotkey(self.settings.hotkey)))
 
     # ---------- 其它 ----------
     def _open_osc_guide(self) -> None:

@@ -116,7 +116,12 @@ def parse_hotkey(spec: str) -> tuple[int, int]:
 
 
 def format_hotkey(spec: str) -> str:
-    """规范显示成 Shift+Alt+T 的形式。"""
+    """规范显示成 Shift+Alt+T 的形式。
+
+    顺序固定 Ctrl → Shift → Alt → Win：同一组修饰键只有**一种写法**。
+    以前是 Ctrl → Alt → Shift，于是用户录出来的「Alt+Shift」和默认值里的
+    「shift+alt」看着像两个不同的热键，其实是同一个。
+    """
     try:
         mods, vk = parse_hotkey(spec)
     except HotkeyError:
@@ -124,10 +129,10 @@ def format_hotkey(spec: str) -> str:
     names = []
     if mods & MOD_CONTROL:
         names.append("Ctrl")
-    if mods & MOD_ALT:
-        names.append("Alt")
     if mods & MOD_SHIFT:
         names.append("Shift")
+    if mods & MOD_ALT:
+        names.append("Alt")
     if mods & MOD_WIN:
         names.append("Win")
     if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39:
@@ -143,10 +148,10 @@ def format_hotkey(spec: str) -> str:
 
 
 def canonical(spec: str) -> str:
-    """比较用的规范写法：小写，修饰键固定 Ctrl → Alt → Shift → Win 的顺序。
+    """比较用的规范写法：小写，修饰键固定 Ctrl → Shift → Alt → Win 的顺序。
 
-    `canonical("Shift+Alt+T") == canonical("alt+shift+t") == "alt+shift+t"` ——
-    占用表就是按这个键查的。
+    `canonical("Alt+Shift+T") == canonical("shift+alt+t") == "shift+alt+t"` ——
+    占用表就是按这个键查的，界面里显示的也是它。
     """
     mods: set[str] = set()
     key = ""
@@ -158,7 +163,7 @@ def canonical(spec: str) -> str:
             mods.add("ctrl" if token in ("ctrl", "control") else token)
         else:
             key = token
-    order = [name for name in ("ctrl", "alt", "shift", "win") if name in mods]
+    order = [name for name in ("ctrl", "shift", "alt", "win") if name in mods]
     if key:
         order.append(key)
     return "+".join(order)

@@ -71,9 +71,16 @@ def test_bare_keys_only_allowed_for_function_keys():
 
 
 def test_canonical_normalises_order_and_case():
-    assert canonical("Shift+Alt+T") == canonical("alt+shift+t") == "alt+shift+t"
+    """同一组修饰键只有一种写法：Ctrl → Shift → Alt → Win。
+
+    以前 Alt 在 Shift 前面，于是同一组键录出来是 `alt+shift+t`、默认值是
+    `shift+alt+t`，界面上看着像两个不同的热键。
+    """
+    assert canonical("Shift+Alt+T") == canonical("alt+shift+t") == "shift+alt+t"
     assert canonical("Control+alt+a") == "ctrl+alt+a"
-    assert format_hotkey("alt+shift+t") == "Alt+Shift+T"
+    assert canonical("Alt+Ctrl+Shift+Win+T") == "ctrl+shift+alt+win+t"
+    assert format_hotkey("alt+shift+t") == "Shift+Alt+T"
+    assert format_hotkey("shift+alt+t") == format_hotkey("alt+shift+t")
 
 
 def test_system_reserved_combo_blames_windows():
