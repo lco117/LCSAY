@@ -115,3 +115,42 @@ def test_hotword_fields_roundtrip(tmp_path):
     back = Settings.load(path)
     assert back.hotword_enabled is False
     assert back.hotwords == "小绫\n绫波"
+
+
+def test_unparsable_secret_is_masked_in_log(caplog, monkeypatch):
+    """手工改坏的 config.json 不该把明文密钥写进日志。
+
+    SECRET_FIELDS 目前都是 str，正常走不到「无法解析」这条分支；但只要有人把
+    config.json 改坏、或者以后把某个密钥字段改成非 str，明文就会顺着日志泄出去。
+    """
+    import logging
+
+    from lcsay import settings as settings_mod
+
+    real_coerce = settings_mod._coerce
+
+    def fake_coerce(obj, key, value):
+        if key in settings_mod.SECRET_FIELDS:
+            raise ValueError("这个值解析不了")
+        return real_coerce(obj, key, value)
+
+    monkeypatch.setattr(settings_mod, "_coerce", fake_coerce)
+    with caplog.at_level(logging.INFO, logger="settings"):
+        loaded = Settings.from_dict({"api_key": "sk-plaintext-should-not-leak"})
+
+    assert "sk-plaintext-should-not-leak" not in caplog.text
+    assert "api_key" in caplog.text
+    assert "***" in caplog.text
+    # 解析失败 → 保留默认值（引擎预置 key），不是那个坏值
+    assert loaded.api_key == Settings().api_key
+
+
+def test_unparsable_normal_field_still_logs_value(caplog):
+    """非密钥字段照旧打印原值（排查配置问题时需要看到它）。"""
+    import logging
+
+    with caplog.at_level(logging.INFO, logger="settings"):
+        Settings.from_dict({"concurrency": "abc"})
+    assert "concurrency" in caplog.text
+    assert "abc" in caplog.text
+    assert "***" not in caplog.text

@@ -657,7 +657,12 @@ class Settings:
             try:
                 setattr(obj, key, _coerce(obj, key, value))
             except (TypeError, ValueError):
-                log.info("配置项 %s=%r 无法解析，保留默认值", key, value)
+                # 密钥字段一律打码：SECRET_FIELDS 现在都是 str，走不到这条分支，
+                # 但只要有人手工把 config.json 改坏、或者以后把某个密钥字段换成
+                # 非 str 类型，明文就会顺着这行进滚动日志（而滚动日志是要给用户
+                # 发过来的）。所以这里按字段名判定，不按「值看起来像不像密钥」。
+                log.info("配置项 %s=%r 无法解析，保留默认值", key,
+                         "***" if key in SECRET_FIELDS else value)
         if legacy:
             # 1.1.0 之前没有 config_version：那时候 auto_load_model 的默认值是 True，
             # 所以老配置里几乎都是 True。这里跟一次新默认，并把版本号补上。
