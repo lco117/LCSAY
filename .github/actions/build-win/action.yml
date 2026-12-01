@@ -1,8 +1,10 @@
 name: Build LCSAY win64
 description: >-
   测试与打包 Windows 产物。
-  package=false：只安装运行依赖 + pytest，然后跑单元测试（分支 / PR 用，不装 pyinstaller、不打包）。
-  package=true ：额外安装 pyinstaller 并产出 exe / Portable / Setup.exe / zip（发版用）。
+  两条路装的依赖是同一份：requirements-lock.txt（带 sha256 的完整依赖闭包），
+  用 --require-hashes 装 —— PyPI 上「同名同版本换个 wheel」会在这一步直接失败。
+  package=false：装依赖后只跑单元测试（分支 / PR 用，不打包）。
+  package=true ：再产出 exe / Portable / Setup.exe / zip（发版用）。
   全程不使用 actions/upload-artifact，产物留在 runner 的 dist/ 下，由调用方决定怎么用。
 
 inputs:
@@ -22,22 +24,17 @@ runs:
       with:
         python-version: ${{ inputs.python-version }}
 
-    # 只测试时不装 dev 依赖：pyinstaller 及其依赖对 pytest 没有用处。
-    - name: 安装测试依赖（运行依赖 + pytest）
-      if: ${{ inputs.package != 'true' }}
+    # 依赖只认 requirements-lock.txt：
+    #   * --require-hashes  每个包都对着 sha256 校验，版本号对得上但文件被换掉会失败；
+    #   * 一份 lock 覆盖 runtime + pytest + pyinstaller + 构建后端，测试与出包吃的是同一组字节；
+    #   * `--no-build-isolation` 让构建后端 hatchling 也来自 lock，而不是安装本包时
+    #     从 PyPI 现抓一个没校验过的（它就在 lock 里，所以这一步是可行的）。
+    # 不在这里 `pip install --upgrade pip`：那是又一个没校验的外部输入。
+    - name: 安装依赖（lock + hash 校验）
       shell: pwsh
       run: |
-        python -m pip install --upgrade pip
-        pip install -e .
-        pip install "pytest>=8"
-
-    - name: 安装完整依赖（运行依赖 + pytest + pyinstaller）
-      if: ${{ inputs.package == 'true' }}
-      shell: pwsh
-      run: |
-        python -m pip install --upgrade pip
-        pip install -r requirements-dev.txt
-        pip install -e .
+        pip install --require-hashes -r requirements-lock.txt
+        pip install -e . --no-deps --no-build-isolation
 
     - name: 单元测试
       shell: pwsh

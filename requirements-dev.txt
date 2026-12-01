@@ -1,3 +1,12 @@
+# 开发 / 测试 / 打包依赖。CI 与出包不读本文件，读 requirements-lock.txt
+# （见 requirements.txt 顶部说明：带 hash 的完整闭包，--require-hashes 安装）。
 -r requirements.txt
-pytest>=8
-pyinstaller>=6.6
+pytest==9.2.0
+pyinstaller==6.22.3
+# 构建后端（pyproject.toml 的 build-system.requires）。CI 用
+# `pip install -e . --no-deps --no-build-isolation` 装本包，所以它必须进 lock，
+# 否则这一步会从 PyPI 现抓一个没校验过的 hatchling。
+hatchling==1.33.0
+# hatchling 的可编辑安装（`pip install -e .`）依赖它，但它不在 hatchling 的
+# 必需依赖里 —— 缺了会在 --no-build-isolation 下报 "editables 没装"。
+editables==0.6

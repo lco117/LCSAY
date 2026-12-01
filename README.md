@@ -164,6 +164,10 @@ python -m venv .venv
 Requires Python 3.10+ (3.13 is used for development and releases). `transcribe-cpp` bundles
 its own ggml CPU and Vulkan natives — no CUDA install needed.
 
+Development uses `requirements-dev.txt`; **packaging** installs `requirements-lock.txt`
+instead (a full, sha256-pinned closure, installed with `--require-hashes`). Changed a
+dependency? Re-run `scripts/gen_requirements_lock.ps1` — see [release flow](docs/RELEASE.md).
+
 ### Models
 
 | File | Size | Source | Bundled? |

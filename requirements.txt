@@ -1,10 +1,19 @@
 # runtime 依赖（与 pyproject.toml 的 dependencies 保持一致，供 pip install -r 使用）
+#
+# 全部钉精确版本，并且 CI 与出包不直接读本文件，读 requirements-lock.txt：
+# 那份是从本文件 + requirements-dev.txt 生成的**带 sha256 的完整闭包**，
+# 安装时 `pip install --require-hashes -r requirements-lock.txt`。这样即使在
+# PyPI 上重新上传一个同名同版本号的包（账号被盗后的标准手法），安装会直接失败，
+# 而不是静默装进一个被改过的 wheel。
+#
+# 改这里的版本 → 必须重新生成 lock（scripts/gen_requirements_lock.ps1），
+# 否则 CI 装到的仍是 lock 里那些旧版本。
 transcribe-cpp==0.4.2
-numpy>=1.26
-onnxruntime>=1.17
-sounddevice>=0.4.6
+numpy==2.5.5
+onnxruntime==1.32.0
+sounddevice==0.5.6
 # 系统声音（WASAPI 回环）采集：sounddevice 拿不到 loopback 设备枚举
-PyAudioWPatch>=0.2.12
-openai>=1.40
-httpx>=0.27
-python-osc>=1.8
+PyAudioWPatch==0.2.12.9
+openai==3.61.0
+httpx==0.29.0
+python-osc==1.10.3

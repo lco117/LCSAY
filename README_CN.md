@@ -140,6 +140,10 @@ python -m venv .venv
 .venv\Scripts\lcsay            # 启动界面
 ```
 
+开发装依赖用 `requirements-dev.txt` 就够；**出包**走的是带 sha256 的
+`requirements-lock.txt`（`pip install --require-hashes`），改了依赖要重跑
+`scripts/gen_requirements_lock.ps1`，详见 [发布流程](docs/RELEASE.md)。
+
 需要 Python 3.10+（开发与发布用 3.13）。`transcribe-cpp` 自带 ggml 的 CPU 与
 Vulkan 原生库，不用另装 CUDA。
 

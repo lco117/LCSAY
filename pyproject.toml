@@ -17,6 +17,8 @@ classifiers = [
   "Operating System :: Microsoft :: Windows",
   "Topic :: Multimedia :: Sound/Audio :: Speech",
 ]
+# 这里的下限只服务于「本地 pip install -e .」和 PyPI 上的元数据；CI 与出包不读它，
+# 读 requirements-lock.txt（带 sha256 的完整闭包，--require-hashes 安装）。
 dependencies = [
   # ASR 运行时：transcribe.cpp 的 Python 绑定（含 ggml CPU / Vulkan 原生库）
   "transcribe-cpp==0.4.2",

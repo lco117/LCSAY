@@ -227,3 +227,30 @@ CI：写了 `secrets.LCSAY_SIGNING_KEY`（32 字节种子的 hex）就自动签�
 注意 `urllib` 会自带系统代理（Windows 读 WinINET 设置，不是环境变量）：装了 Clash
 之类的机器上「直连」也会走本机代理，只是慢 —— 同机器同一包，v4 18.5 MB/s、
 经系统代理的直连 1.84 MB/s。用 `curl` 测速只能看到「无代理」那一列。
+
+## 9. 依赖锁定（`requirements-lock.txt`）
+
+出包链路只在两处会装依赖：CI 的 `.github/actions/build-win`，和本地 `build_exe.ps1`
+新建 venv 时的第一次（`-SkipDeps` 之外）。两处都读**同一份** `requirements-lock.txt`：
+
+```powershell
+pip install --require-hashes -r requirements-lock.txt
+pip install -e . --no-deps --no-build-isolation
+```
+
+为什么不是 `requirements-dev.txt` 那一套：`requirements*.txt` 只钉版本号，
+而 PyPI 账号被盗之后最常见的投毒手法是**重新上传一个同名同版本的 wheel** —— 版本号
+完全对得上，只有 sha256 能发现。`--require-hashes` 会让这种包直接装不上。
+
+- `requirements-lock.txt` 是**生成物**：完整依赖闭包（runtime + pytest + pyinstaller +
+  构建后端 hatchling/editables），目标平台 `windows` / Python 3.13，与 CI 一致。
+- 生成：`pwsh -File scripts/gen_requirements_lock.ps1`（内部是 `uv pip compile
+  --generate-hashes`；没装 uv 的等价命令写在脚本头注释里）。
+- 改了 `requirements.txt` / `requirements-dev.txt` / `pyproject.toml` 的依赖 →
+  **重跑生成脚本并把 `requirements-lock.txt` 一起提交**，否则 CI 装到的还是 lock 里的
+  旧版本（看起来「改了没生效」，其实是被 lock 覆盖）。
+- `--no-build-isolation` 是为了让构建后端也走 lock：默认的隔离构建会在
+  `pip install -e .` 时从 PyPI 现抓一个未经校验的 hatchling，那正是这条锁要堵的口子。
+- 更新依赖时先看 `pip index versions <包>`，改版本 → 重生成 → 本地跑一遍
+  `pytest` 再提。lock 只覆盖 Windows + 3.13；其它平台上请直接用
+  `requirements-dev.txt`（不保证与出包一致）。
