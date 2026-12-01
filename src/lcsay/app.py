@@ -1871,8 +1871,9 @@ class LCSAYApp:
             parent, "扬声器通道",
             "采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在"
             "屏幕左上角那个固定窗口里，不进 VRChat 气泡。它跟着系统默认播放设备走，"
-            "不需要装虚拟声卡。这条通道不做「边说边改」的实时字幕：扬声器里混着音乐与"
-            "多人说话，滚动重解码只会不断改写自己的猜测。")
+            "不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、"
+            "单句窗口、定稿静音三处设置共用），窗口只显示已经确定的部分，一句定稿就"
+            "送进翻译，同时继续听下一句；关掉识别页的「实时字幕」会退回整段识别。")
         self.speaker_card = body.master
         self._check(body, 0, "speaker_enabled", "启用扬声器识别")
         self._field(body, 1, "采集设备")
@@ -2599,6 +2600,8 @@ class LCSAYApp:
         if pin is not None:
             try:
                 pin.set_status(tr("识别中") if on else tr("已暂停"))
+                if not on:
+                    pin.clear_live()        # 停止时不留下半句停在窗口底部
             except Exception:               # noqa: BLE001
                 pass
         self._flash_status(
@@ -4196,6 +4199,20 @@ class LCSAYApp:
                                                 dict(payload.get("meta") or {}))
                     except Exception as exc:     # noqa: BLE001 - 窗口可能已销毁
                         log.info("固定窗口追加失败：%s", exc)
+                continue
+            if name == "speaker_caption":
+                payload = payload or {}
+                pin = getattr(self, "speaker_pin", None)
+                if pin is not None:
+                    try:
+                        if payload.get("final"):
+                            # 定稿：实时行收掉，接下来这一句会以译文的形式正经追加
+                            pin.clear_live()
+                        else:
+                            pin.set_live(str(payload.get("stable") or ""),
+                                         str(payload.get("tentative") or ""))
+                    except Exception as exc:     # noqa: BLE001 - 窗口可能已销毁
+                        log.info("实时字幕更新失败：%s", exc)
                 continue
             if name == "toggle_speaker":
                 threading.Thread(target=self._toggle_speaker, name="toggle-speaker",

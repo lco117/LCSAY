@@ -48,6 +48,25 @@ PHASE_ERROR = "error"
 AUTO_STEP_MS = {"vulkan": 400, "cpu": 900}
 
 
+def rolling_config(s) -> RollingConfig:
+    """两条通道「边走边出字」的同一份参数。
+
+    麦克风与扬声器通道**必须一模一样**：步长、单句窗口、定稿静音都取自同一批
+    设置，否则同一句话在两个窗口里出字的节奏会不一样，用户会以为哪一路坏了。
+    步长 0 表示按后端自动 —— vulkan 400 ms（3 s 窗口实测 106 ms，占空比约 35%），
+    cpu 900 ms（再快也跑不完，只会把队列堆满）。
+    """
+    step = int(getattr(s, "caption_step_ms", 0) or 0) or AUTO_STEP_MS.get(
+        getattr(s, "asr_backend", "vulkan"), 900)
+    return RollingConfig(
+        step_ms=step,
+        max_window_s=float(getattr(s, "caption_window_s", 10.0) or 10.0),
+        min_decode_ms=400.0,
+        # 定稿阈值（默认 500 ms）：决定「什么时候把当前窗口封成一句投给翻译」。
+        min_silence_ms=float(getattr(s, "caption_min_silence_ms", 500) or 500),
+    )
+
+
 class EngineError(RuntimeError):
     pass
 
@@ -80,18 +99,12 @@ class CaptionService:
         asr = self._engine.asr
         if asr is None:
             return {"ok": False, "reason": "识别引擎未加载"}
-        step = int(s.caption_step_ms) or AUTO_STEP_MS.get(s.asr_backend, 900)
+        config = rolling_config(s)
+        step = config.step_ms
         with self._lock:
             if self._rolling is not None:
                 self._rolling.stop()
-            rolling = RollingStreamASR(asr, RollingConfig(
-                step_ms=step,
-                max_window_s=float(s.caption_window_s),
-                min_decode_ms=400.0,
-                # 定稿阈值走配置（默认 500 ms）：这一条决定「什么时候把当前窗口
-                # 封成一句投给翻译」，是 ptt 模式下唯一的句子边界来源。
-                min_silence_ms=float(s.caption_min_silence_ms),
-            ))
+            rolling = RollingStreamASR(asr, config)
             rolling.on_partial = self._on_partial
             rolling.on_final = self._on_final
             rolling.start()
@@ -178,6 +191,9 @@ class Engine:
         # 第二路（扬声器通道）：采集流、切分器、独立的热键状态。
         self._speaker_stream = None
         self._speaker_seg = None
+        #: 扬声器通道的滚动重解码器（实时字幕）。和麦克风那条是同一套
+        #: `RollingStreamASR`，只在 `live_caption` 打开时建。
+        self._speaker_rolling: RollingStreamASR | None = None
         self._speaker_phase = "idle"
         self._speaker_device = ""
         self._speaker_watch = None
@@ -546,9 +562,24 @@ class Engine:
             self.load()
         from .vad import StreamSegmenter, VadConfig
 
-        self._speaker_seg = StreamSegmenter(self._ensure_vad(), VadConfig(
-            min_silence_ms=int(getattr(s, "speaker_vad_silence_ms", 450) or 450),
-            max_speech_s=float(s.max_speech_s)))
+        self._speaker_seg = None
+        self._speaker_rolling = None
+        if bool(getattr(s, "live_caption", True)):
+            # 与麦克风同一条路：滚动窗口重解码，稳定部分给窗口、定稿那句投翻译。
+            # 解码走 `try_transcribe()`（抢不到会话锁就跳过），所以永远让位给
+            # 识别队列里的正式识别 —— 那就是「优先级队列」在解码侧的体现。
+            rolling = RollingStreamASR(self.asr, rolling_config(s))
+            rolling.on_partial = self._on_speaker_partial
+            rolling.on_final = self._on_speaker_final
+            rolling.start()
+            self._speaker_rolling = rolling
+            log.info("扬声器通道实时字幕：step %d ms、单句窗口 %.1f s、定稿静音 %.0f ms",
+                     rolling.cfg.step_ms, rolling.cfg.max_window_s,
+                     rolling.cfg.min_silence_ms)
+        else:
+            self._speaker_seg = StreamSegmenter(self._ensure_vad(), VadConfig(
+                min_silence_ms=int(getattr(s, "speaker_vad_silence_ms", 450) or 450),
+                max_speech_s=float(s.max_speech_s)))
         self._ensure_asr_queue()
         from .audio_loop import LoopbackStream
 
@@ -578,6 +609,15 @@ class Engine:
                 stream.stop()
             except Exception as exc:  # noqa: BLE001
                 log.info("关闭扬声器通道采集失败：%s", exc)
+        rolling, self._speaker_rolling = self._speaker_rolling, None
+        if rolling is not None:
+            try:
+                rolling.stop()          # 内部会把最后半句 flush 成 final
+                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次",
+                         rolling.passes, rolling.skipped, rolling.forced_final)
+            except Exception as exc:  # noqa: BLE001
+                log.info("收尾扬声器实时字幕失败：%s", exc)
+            self.emit("speaker_caption", {"stable": "", "tentative": "", "final": True})
         seg, self._speaker_seg = self._speaker_seg, None
         if seg is not None:
             try:
@@ -597,7 +637,17 @@ class Engine:
         return self.begin_speaker()
 
     def _on_speaker_audio(self, chunk: np.ndarray) -> None:
-        """扬声器通道回调：只切句与投递，不做字幕、不过门限。"""
+        """扬声器通道回调：实时字幕只入队；没有实时字幕时才切句投递。
+
+        跑在回环采集线程里，所以这里只做「入队」这一件事，绝不解码。
+        """
+        rolling = self._speaker_rolling
+        if rolling is not None:
+            try:
+                rolling.feed(chunk)
+            except Exception as exc:  # noqa: BLE001
+                log.info("扬声器实时字幕投递失败：%s", exc)
+            return
         segmenter = self._speaker_seg
         if segmenter is None or chunk is None or not len(chunk):
             return
@@ -613,6 +663,27 @@ class Engine:
                 self._ensure_asr_queue().submit("speaker", segment.audio)
             except Exception as exc:  # noqa: BLE001
                 log.info("投递扬声器通道段失败：%s", exc)
+
+    def _on_speaker_partial(self, stable: str, tentative: str) -> None:
+        """滚动解码的中间结果：窗口只画「已经确定」的那部分。"""
+        self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
+                                      "final": False})
+
+    def _on_speaker_final(self, text: str) -> None:
+        """一句定稿：先让窗口收掉实时行，再把这一句投进翻译通道。
+
+        投递走 `feed_sentence(channel="speaker")` —— 和麦克风那条完全同一条路
+        （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
+        """
+        text = (text or "").strip()
+        self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True})
+        if not text:
+            return
+        rolling = self._speaker_rolling
+        stt_ms = float(getattr(rolling, "last_infer_ms", 0.0) or 0.0)
+        self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
+                          "infer_ms": round(stt_ms)})
+        self.feed_sentence(text, stt_ms or None, channel="speaker")
 
     def _start_device_watch(self) -> None:
         if self._speaker_watch is not None:
@@ -1185,6 +1256,7 @@ class Engine:
             "speaker": {
                 "phase": self._speaker_phase,
                 "device": self._speaker_device,
+                "live": self._speaker_rolling is not None,
                 "enabled": bool(getattr(s, "speaker_enabled", False)),
                 "hotkey": getattr(s, "speaker_hotkey", ""),
                 "queue": (self._asr_queue.snapshot() if self._asr_queue is not None else {}),

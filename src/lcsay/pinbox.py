@@ -17,6 +17,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import math
 import time
 import tkinter as tk
 from collections.abc import Callable
@@ -207,6 +208,9 @@ class PinBox:
         self._kinds: list[str] = []          # normal / note / error
         self._rendered = 0                   # 已经画进 Text 的行数（增量追加用）
         self._need_full = False
+        #: 实时字幕的「当前这一句」：只占窗口最后一块，不进历史。
+        self._live = ""
+        self._live_tentative = ""
         #: 视口是否贴着底部。用户往上翻时就该停下来，不要被新行拽回去。
         self._follow = True
         self._drag: tuple[int, int] | None = None
@@ -330,7 +334,46 @@ class PinBox:
         self._layout_live(content_top, content_bottom, w - sb_w)
 
     def _layout_live(self, content_top: int, content_bottom: int, width: int) -> None:
-        """实时字幕行（C2 接上）。这一版没有，历史区直接占满。"""
+        """实时字幕那一行：贴在窗口底部，历史区跟着缩。
+
+        一行字没有时把这块整个收掉 —— 空着一条灰线看着像没画完。
+        """
+        live_h = 0 if not self._live_text() else self._live_height(width)
+        if live_h:
+            self.live_label.place(x=PAD, y=content_bottom - live_h,
+                                  width=max(40, width - PAD * 2), height=live_h)
+            self.text.place_configure(height=max(20, content_bottom - content_top
+                                                 - live_h - 2))
+        else:
+            try:
+                self.live_label.place_forget()
+            except Exception:  # noqa: BLE001
+                pass
+            self.text.place_configure(height=max(20, content_bottom - content_top))
+
+    def _live_height(self, width: int) -> int:
+        """实时行需要几行才装得下（按字宽估，不触发一次几何计算）。"""
+        text = self._live_text()
+        usable = max(60, width - PAD * 2)
+        try:
+            measure = self._measure_font()
+            width_px = measure.measure(text)
+        except Exception:  # noqa: BLE001
+            width_px = len(text) * self.style.font_size
+        rows = max(1, min(4, math.ceil(width_px / usable) + text.count(chr(10))))
+        return rows * self.style.line_height + 4
+
+    def _measure_font(self):
+        """量字宽用的字体对象：每 400 ms 建一个太浪费，缓存到样式的字体上。"""
+        key = (self.style.font_family, self.style.font_size)
+        cached = getattr(self, "_measure", None)
+        if cached is not None and cached[0] == key:
+            return cached[1]
+        from tkinter import font as tkfont
+
+        font = tkfont.Font(family=self.style.font_family, size=self.style.font_size)
+        self._measure = (key, font)
+        return font
 
     def _toplevel_hwnd(self) -> int:
         try:
@@ -366,6 +409,15 @@ class PinBox:
         except Exception:  # noqa: BLE001
             pass
 
+    def _ensure_live_label(self) -> None:
+        """实时字幕行（最后一句正在听的话）。只有真的有字时才 place 出来。"""
+        if getattr(self, "live_label", None) is not None:
+            return
+        self.live_label = tk.Label(
+            self.win, text="", bg=self._bg, fg=self._view_palette.accent,
+            anchor="w", justify="left", bd=0, padx=PAD, pady=2,
+            font=(self.style.font_family, self.style.font_size))
+
     def configure_style(self, palette: Palette | None = None) -> None:
         """换主界面主题：只在 theme=auto 时换底色，用户自己选过配色就不动。"""
         if palette is not None:
@@ -390,6 +442,9 @@ class PinBox:
                                   activebackground=self._view_palette.text_dim)
             self.copy_btn.configure(bg=bg)
             self.close_label.configure(bg=bg, fg=self._view_palette.text_dim)
+            if getattr(self, "live_label", None) is not None:
+                self.live_label.configure(bg=bg, fg=self._view_palette.accent,
+                                          font=self._font())
         except Exception:  # noqa: BLE001
             pass
         self._configure_tags()
@@ -464,6 +519,54 @@ class PinBox:
                 text=f"{self.title} · {text}"))
         except Exception:  # noqa: BLE001
             pass
+
+    # ---------- 实时字幕（当前这一句） ----------
+    def _live_text(self) -> str:
+        """实时行的内容：**只显示已经确定的部分**。
+
+        `RollingStreamASR` 给的 stable 是相邻两次解码的最长公共前缀 —— 那才是
+        「确定」。还在猜的 tentative 只在整句都还没稳定时顶一下位置（浅色），
+        免得窗口看起来像卡住了；一旦有稳定内容就立刻换回它，不多显示一个字。
+        """
+        stable = (self._live or "").strip()
+        return stable or (self._live_tentative or "").strip()
+
+    def set_live(self, stable: str, tentative: str = "") -> None:
+        """实时行：已经确定的那半句正常显示，还在猜的一半用浅色。
+
+        `RollingStreamASR` 每 step_ms 给一次 `(stable, tentative)`，稳定部分是
+        相邻两次解码的最长公共前缀，所以这里**只追加不重画历史**。
+        """
+        self._live = (stable or "").strip()
+        self._live_tentative = (tentative or "").strip()
+        if not self._live and not self._live_tentative:
+            self.clear_live()
+            return
+        self._post(self._render_live)
+
+    def clear_live(self) -> None:
+        """一句话定稿（或识别停了）：把实时行收掉。"""
+        self._live = ""
+        self._live_tentative = ""
+        if self._closed:
+            return
+        self._post(self._render_live)
+
+    def _render_live(self) -> None:
+        if self._closed:
+            return
+        self._ensure_live_label()
+        view = self._view_palette
+        stable = (self._live or "").strip()
+        try:
+            self.live_label.configure(
+                text=self._live_text(), bg=self._bg,
+                fg=view.accent if stable else view.text_dim,
+                font=(self.style.font_family, self.style.font_size,
+                      "bold" if stable else "normal"))
+        except Exception:  # noqa: BLE001
+            pass
+        self._layout()
 
     def _on_yview(self, first, last) -> None:
         try:

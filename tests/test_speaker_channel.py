@@ -5,8 +5,9 @@ import queue
 
 import numpy as np
 
-from lcsay.engine import Engine
+from lcsay.engine import CaptionService, Engine, rolling_config
 from lcsay.settings import Settings
+from lcsay.stream_asr import RollingConfig
 
 
 def make_engine(settings: Settings | None = None):
@@ -194,3 +195,182 @@ def test_speaker_hotkey_reports_failure_and_keeps_state_off():
     stub._toggle_speaker()
     assert stub.events.names() == ["speaker_pin_open", "error", "speaker_state"]
     assert stub.events.items[-1][1]["on"] is False
+
+
+# ---------- 实时字幕：与麦克风同一份配置、同一条投递路 ----------
+class FakeResult:
+    text = ""
+
+
+class FakeAsr:
+    """只够滚动解码跑起来的假会话：拿不到锁就返回 None，和真的一样。"""
+
+    def __init__(self):
+        self.calls = 0
+
+    def try_transcribe(self, pcm):
+        self.calls += 1
+        result = FakeResult()
+        result.text = ""
+        return result
+
+    def transcribe(self, pcm):
+        result = FakeResult()
+        result.text = ""
+        return result
+
+    def close(self):
+        pass
+
+
+class FakeDevice:
+    name = "假扬声器设备"
+
+
+class FakeLoopStream:
+    def __init__(self, *args, **kwargs):
+        self.device = FakeDevice()
+        self.backend = "wasapi-loopback"
+        self.started = False
+        self.stopped = False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        self.stopped = True
+
+
+class FakeWatcher:
+    def __init__(self, *args, **kwargs):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+
+class FakeRolling:
+    def __init__(self):
+        self.fed: list[int] = []
+        self.stopped = False
+        self.cfg = RollingConfig()
+        self.passes = 0
+        self.skipped = 0
+        self.forced_final = 0
+        self.last_infer_ms = 0.0
+
+    def feed(self, chunk):
+        self.fed.append(len(chunk))
+
+    def stop(self):
+        self.stopped = True
+
+
+def _patch_audio(monkeypatch):
+    monkeypatch.setattr("lcsay.audio_loop.LoopbackStream", FakeLoopStream)
+    monkeypatch.setattr("lcsay.audio_loop.DefaultDeviceWatcher", FakeWatcher)
+
+
+def test_rolling_config_follows_shared_settings():
+    settings = Settings()
+    settings.asr_backend = "vulkan"
+    settings.caption_step_ms = 0
+    settings.caption_window_s = 7.5
+    settings.caption_min_silence_ms = 650
+    cfg = rolling_config(settings)
+    assert cfg.step_ms == 400                 # vulkan 自动档
+    assert cfg.max_window_s == 7.5
+    assert cfg.min_silence_ms == 650
+    settings.asr_backend = "cpu"
+    assert rolling_config(settings).step_ms == 900
+    settings.caption_step_ms = 250            # 手填就按手填的来
+    assert rolling_config(settings).step_ms == 250
+
+
+def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
+    """两条通道的滚动解码参数必须是同一份：同一句话在两个窗口里出字一样快。"""
+    settings = Settings()
+    settings.live_caption = True
+    settings.caption_window_s = 9.0
+    settings.caption_min_silence_ms = 500
+    engine, _events, _ = make_engine(settings)
+    engine.asr = FakeAsr()
+    _patch_audio(monkeypatch)
+    engine.begin_speaker()
+    try:
+        assert engine._speaker_rolling is not None
+        expected = rolling_config(settings)
+        assert engine._speaker_rolling.cfg == expected
+        caption = CaptionService(engine)
+        caption.begin(deliver=False)
+        try:
+            assert caption._rolling is not None
+            assert caption._rolling.cfg == engine._speaker_rolling.cfg
+        finally:
+            caption.end()
+    finally:
+        engine.end_speaker()
+
+
+def test_live_caption_off_falls_back_to_vad_segments(monkeypatch):
+    settings = Settings()
+    settings.live_caption = False
+    engine, _events, _ = make_engine(settings)
+    engine.asr = FakeAsr()
+    _patch_audio(monkeypatch)
+    engine.begin_speaker()
+    try:
+        assert engine._speaker_rolling is None
+        assert engine._speaker_seg is not None      # 老路：VAD 切整段
+    finally:
+        engine.end_speaker()
+
+
+def test_speaker_audio_feeds_rolling_not_queue():
+    engine, _events, _ = make_engine()
+    rolling = FakeRolling()
+    engine._speaker_rolling = rolling
+    engine._speaker_seg = FakeSegmenter([FakeSegment()])
+    engine._asr_queue = FakeQueue()
+    engine._on_speaker_audio(np.ones(1024, dtype=np.float32))
+    assert rolling.fed == [1024]
+    assert engine._asr_queue.submitted == []        # 实时字幕在跑就不重复投整段
+
+
+def test_partial_emits_caption_event():
+    engine, events, _ = make_engine()
+    engine._on_speaker_partial("已经确定的半句", "还在猜")
+    name, payload = events[-1]
+    assert name == "speaker_caption"
+    assert payload == {"stable": "已经确定的半句", "tentative": "还在猜",
+                       "final": False}
+
+
+def test_final_goes_into_translation_as_speaker_channel():
+    engine, events, _ = make_engine()
+    engine._speaker_rolling = FakeRolling()
+    delivered: list[tuple[str, str]] = []
+    engine.feed_sentence = lambda text, stt_ms=None, channel="mic": delivered.append(
+        (text, channel))
+    engine._on_speaker_final("  一句定稿的话  ")
+    assert delivered == [("一句定稿的话", "speaker")]
+    name, payload = events[-2]
+    assert name == "speaker_caption" and payload["final"] is True
+    assert events[-1][0] == "asr" and events[-1][1]["channel"] == "speaker"
+
+
+def test_end_speaker_stops_rolling_and_clears_live_line():
+    engine, events, _ = make_engine()
+    stream = FakeStream()
+    engine._speaker_stream = stream
+    rolling = FakeRolling()
+    engine._speaker_rolling = rolling
+    result = engine.end_speaker()
+    assert result["ok"] is True
+    assert rolling.stopped is True
+    assert engine._speaker_rolling is None
+    assert any(name == "speaker_caption" and payload["final"]
+               for name, payload in events)
