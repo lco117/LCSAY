@@ -328,7 +328,8 @@ class Engine:
             self.emit("paste", {"chars": len(payload)})
 
     def _send_chatbox(self, text: str, min_interval: float,
-                      channel: str = "mic") -> dict | None:
+                      channel: str = "mic", src: str | None = None,
+                      token: object = None) -> dict | None:
         """发一条 chatbox，并把**实际发出去的报文**以 dict 交回去。
 
         返回的就是 VRChat 侧看到的那一包：地址 `/chatbox/input`，参数
@@ -341,7 +342,13 @@ class Engine:
             # 扬声器通道 / 屏幕文字不进 VRChat 气泡：气泡是给别人看的，
             # 把别人的话或界面文字再贴进气泡没有意义，144 字上限也挤不下。
             # 这两条通道的去处是屏幕上的固定窗口。
-            self.router.deliver(channel, text, {"channel": channel})
+            # 原句跟着译文走：窗口按它把译文挂到对应的那一行下面
+            meta: dict = {"channel": channel}
+            if src is not None:
+                meta["src"] = src
+            if token is not None:
+                meta["token"] = token
+            self.router.deliver(channel, text, meta)
             return None
         if not s.osc_enabled:
             return None
@@ -900,7 +907,7 @@ class Engine:
         if not text:
             return
         payload = dict(meta or {})
-        payload.update({"channel": channel, "untranslated": True})
+        payload.update({"channel": channel, "untranslated": True, "src": text})
         self.record_channel_display(channel, text)
         try:
             self.router.deliver(channel, text, payload)
@@ -1031,10 +1038,11 @@ class Engine:
             self.feed_sentence(sentence, per_sentence)
 
     def feed_sentence(self, sentence: str, stt_ms: float | None = None,
-                      channel: str = "mic") -> None:
+                      channel: str = "mic", meta: dict | None = None) -> None:
         """一句原文进翻译队列（字幕定稿与整段兜底都走这里）。
 
         stt_ms 会跟着这句一路走到发布回调，界面上作为「STT」列显示。
+        meta 是额外要跟着这句走到出口的字段（例如图像识别的本次令牌 token）。
         """
         sentence = (sentence or "").strip()
         if not sentence:
@@ -1048,13 +1056,16 @@ class Engine:
             # 于是「没在说话时按图像识别」这一句直接掉进 incr.feed 的
             # `if not self.active: return`，既不翻译也不进统计。
             self._ensure_channel_queue()
-        meta = {"stt_ms": round(stt_ms)} if stt_ms else None
+        extra = dict(meta or {})
+        if stt_ms:
+            extra["stt_ms"] = round(stt_ms)
+        item_meta = extra or None
         try:
             try:
-                self._incr.feed(sentence, meta, channel=channel)
+                self._incr.feed(sentence, item_meta, channel=channel)
             except TypeError:
                 # 外部注入的简化实现（测试、CLI）可能只接受两个参数
-                self._incr.feed(sentence, meta)
+                self._incr.feed(sentence, item_meta)
         except Exception as exc:  # noqa: BLE001
             log.info("投递翻译失败：%s", exc)
 

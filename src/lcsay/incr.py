@@ -404,12 +404,22 @@ class IncrementalTranslator:
                      len(batch), sum(len(item[0]) for item in batch),
                      " / ".join(item[0] for item in batch))
 
-    def _send_safe(self, text: str, gap: float, channel: str):
-        """调用出口。老的二参实现（测试与外部注入）自动兼容。"""
+    def _send_safe(self, text: str, gap: float, channel: str, **extra):
+        """调用出口。老的三参 / 二参实现（测试与外部注入）自动兼容。
+
+        extra 是窗口类通道才有的附加信息（原句 src、OCR 的本次令牌 token），
+        出口不认识这些参数时退回老签名。
+        """
         send = self.send
         if send is None:
             return None
         self.current_channel = channel     # 发布线程写、send 回调读，同一个线程
+        extra = {k: v for k, v in extra.items() if v is not None}
+        if extra:
+            try:
+                return send(text, gap, channel=channel, **extra)
+            except TypeError:
+                pass
         try:
             return send(text, gap, channel=channel)
         except TypeError:
@@ -444,24 +454,19 @@ class IncrementalTranslator:
         sep = resolve_separator(getattr(cfg, "separator", "nl"))
 
         if channel != "mic":
-            # 扬声器通道 / 屏幕文字不进 chatbox 的并条与节流：它们的出口是固定窗口，
-            # 3.5 秒的最短停留对它们毫无意义，只会让字幕迟到。
-            display = [(dst, src) for dst, src, *_ in originals]
-            # 扬声器窗口里**不**给译文配原文：窗口本来就一行 ASR、一行译文，
-            # 再拼一句 "(原文)" 等于同一句话显示两遍。OCR 窗口没有 ASR 行，照旧。
-            messages = build_messages(
-                display, limit=limit,
-                show_source=show_source and channel != "speaker", separator=sep)
-            sent_items: list = []
-            for msg in messages:
-                got = self._send_safe(msg.text, 0.0, channel)
-                if got:
-                    sent_items.append(got)
-            for _dst, _src, meta, *_ in originals:
+            # 扬声器通道 / 屏幕文字的出口是屏幕上的窗口，不是 chatbox：
+            # - 不并条、不分页、不节流：**一句译文就是一次投递**，并带上它的原句，
+            #   窗口按原句把译文挂到对应那一行下面（以前按换行拆开再 FIFO 配对，
+            #   并条 / 分页一出现就整体错位）；
+            # - 不拼 "(原文)"：窗口自己就有原文行；
+            # - 不碰 `_bubble`：那是麦克风 chatbox 的「上一条」，扬声器的句子写进去
+            #   会被当成前缀并进下一条 VRChat 气泡发出去。
+            for dst, src, meta, *_ in originals:
                 meta["channel"] = channel
-                if sent_items:
-                    meta["chatbox"] = list(sent_items)
-            self._note_bubble(messages, display)
+                got = self._send_safe(dst, 0.0, channel, src=src,
+                                      token=meta.get("token"))
+                if got:
+                    meta["chatbox"] = [got]
             return 0
 
         pairs = [(dst, src) for dst, src, *_ in originals]
