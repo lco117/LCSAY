@@ -59,6 +59,10 @@ DEFAULT_LINES = 10            # 默认十行字：一屏能同时看见提问和
 FONT_FAMILY = BASE_FONT       # 与主界面同一套字体（随包的 Noto Sans SC）
 
 RADIUS = 12                   # 卡片圆角
+#: 圆角靠「透明色键」实现：窗口底色设成这个几乎不会出现的颜色，卡片画在画布上，
+#: 四个角露出来的色键像素由系统抠掉。不用 SetWindowRgn —— 窗口带透明度（分层
+#: 窗口）时设了区域，缩放后新露出来的部分不重画：拉宽一片黑、上下拉文字重影。
+CORNER_KEY = "#010203"
 PAD = 14                      # 卡片内边距
 HEADER_H = 34                 # 标题栏高度
 GAP = 6                       # 标题栏与文字区之间
@@ -215,6 +219,31 @@ class PinStyle:
             return base.normalized()
         except (TypeError, ValueError):
             return cls()
+
+
+def draw_card(c: tk.Canvas, w: int, h: int, r: int, fill: str, outline: str) -> None:
+    """圆角卡片：四个扇形 + 两个矩形填底，四段圆弧 + 四条直线描边。
+
+    不用平滑多边形：Tk 的 smooth 样条在 Windows 上算出来的圆角只有两三个像素，
+    看起来像被切掉一个角。这里的圆角是精确的 r 像素；角外面是窗口的色键，
+    会被系统整块抠掉，所以不会留下任何黑色像素。
+    """
+    x1, y1 = w - 1, h - 1
+    d = 2 * r
+    corners = ((0, 0, d, d, 90), (x1 - d, 0, x1, d, 0),
+               (0, y1 - d, d, y1, 180), (x1 - d, y1 - d, x1, y1, 270))
+    c.create_rectangle(r, 0, x1 - r, y1, fill=fill, outline="")
+    c.create_rectangle(0, r, x1, y1 - r, fill=fill, outline="")
+    for a, b, cx, cy, start in corners:
+        c.create_arc(a, b, cx, cy, start=start, extent=90, style="pieslice",
+                     fill=fill, outline=fill)
+    for a, b, cx, cy, start in corners:
+        c.create_arc(a, b, cx, cy, start=start, extent=90, style="arc",
+                     outline=outline, width=1)
+    c.create_line(r, 0, x1 - r + 1, 0, fill=outline)
+    c.create_line(r, y1, x1 - r + 1, y1, fill=outline)
+    c.create_line(0, r, 0, y1 - r + 1, fill=outline)
+    c.create_line(x1, r, x1, y1 - r + 1, fill=outline)
 
 
 # ---------------------------------------------------------------- 小控件
@@ -524,11 +553,15 @@ class PinBox:
         self.win.overrideredirect(True)
         self.win.attributes("-topmost", True)
         self._apply_alpha()
-        self.win.configure(bg=bg)
+        self.win.configure(bg=CORNER_KEY)
+        try:
+            self.win.attributes("-transparentcolor", CORNER_KEY)
+        except Exception:  # noqa: BLE001
+            pass
         self.win.geometry(f"{self.width}x{self.height}+{int(x)}+{int(y)}")
 
         # 背景画布：卡片描边、状态圆点、标题、分隔线都画在这上面
-        self.canvas = tk.Canvas(self.win, bg=bg, bd=0, highlightthickness=0)
+        self.canvas = tk.Canvas(self.win, bg=CORNER_KEY, bd=0, highlightthickness=0)
         self.canvas.place(x=0, y=0, relwidth=1, relheight=1)
 
         self.text = tk.Text(
@@ -565,7 +598,6 @@ class PinBox:
         self._layout()
         self._draw_chrome()
         self._toolwindow()
-        self._apply_round_region()
         self.win.deiconify()
         # 光标回调挂在**每个**子控件上：Tk 只把 <Motion> 发给指针下面的那个控件，
         # 漏掉一个（按钮、滚动条）就会留下「鼠标已经在窗口中间、光标还是 resize」。
@@ -731,8 +763,7 @@ class PinBox:
         w, h = self.width, self.height
         try:
             c.delete("all")
-            round_rect(c, 0, 0, w - 1, h - 1, RADIUS, fill=self._bg,
-                       outline=self._outline, width=1)
+            draw_card(c, w, h, RADIUS, self._bg, self._outline)
             x = PAD
             cy = HEADER_H // 2 + 1
             if self._tone:
@@ -781,17 +812,6 @@ class PinBox:
         except Exception:  # noqa: BLE001
             pass
 
-    def _apply_round_region(self) -> None:
-        try:
-            gdi32 = ctypes.windll.gdi32
-            user32 = ctypes.windll.user32
-            region = gdi32.CreateRoundRectRgn(0, 0, self.width + 1, self.height + 1,
-                                              RADIUS * 2, RADIUS * 2)
-            if region and not user32.SetWindowRgn(self._toplevel_hwnd(), region, True):
-                gdi32.DeleteObject(region)
-        except Exception:  # noqa: BLE001
-            pass
-
     def configure_style(self, palette: Palette | None = None) -> None:
         """换主界面主题：只在 theme=auto 时换底色，用户自己选过配色就不动。"""
         if palette is not None:
@@ -812,8 +832,8 @@ class PinBox:
         bg = self._bg
         view = self._view_palette
         try:
-            self.win.configure(bg=bg)
-            self.canvas.configure(bg=bg)
+            self.win.configure(bg=CORNER_KEY)
+            self.canvas.configure(bg=CORNER_KEY)
             self.text.configure(bg=bg, fg=view.text, font=self._font(),
                                 selectbackground=bg, inactiveselectbackground=bg,
                                 selectforeground=view.text)
@@ -978,8 +998,21 @@ class PinBox:
     def _relayout(self) -> None:
         self._layout()
         self._draw_chrome()
-        self._apply_round_region()
         self._keep_bottom()
+        self._repaint()
+
+    def _repaint(self) -> None:
+        """强制整窗（含所有子窗口）重画一遍。
+
+        窗口带透明度（分层窗口）又设了圆角区域：缩放后 Windows 不会替新露出来的
+        那一块发 WM_PAINT，表现为拉大的部分一片黑、上下拉时文字留下重影。
+        """
+        try:
+            user32 = ctypes.windll.user32
+            flags = 0x0001 | 0x0004 | 0x0080 | 0x0100   # INVALIDATE|ERASE|ALLCHILDREN|UPDATENOW
+            user32.RedrawWindow(self._toplevel_hwnd(), None, None, flags)
+        except Exception:  # noqa: BLE001
+            pass
 
     def _schedule_relayout(self) -> None:
         """缩放拖动时每个像素都会来一次：合并到空闲时只重排一次。"""
