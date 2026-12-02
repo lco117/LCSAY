@@ -31,6 +31,8 @@ from ..theme import current_tokens
 TIP_LINGER_MS = 20000
 
 TRACK_W, TRACK_H, KNOB = 40, 22, 16
+#: 下拉框最窄能收到多宽
+COMBO_MIN_W = 140
 
 
 class ToggleSwitch(QAbstractButton):
@@ -184,6 +186,16 @@ class Combo(QComboBox, _NoWheelMixin):
         super().__init__(parent)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContentsOnFirstShow)
+
+    def minimumSizeHint(self) -> QSize:
+        """窗口窄或译文长时允许收窄（内容省略显示），免得把整页撑出可视区。"""
+        hint = super().minimumSizeHint()
+        return QSize(min(hint.width(), COMBO_MIN_W), hint.height())
+
+    def showPopup(self) -> None:
+        # 框收窄了，展开的列表仍按内容宽度给
+        self.view().setMinimumWidth(super().sizeHint().width())
+        super().showPopup()
 
     def wheelEvent(self, event: QWheelEvent) -> None:
         self._wheel(event, super().wheelEvent)

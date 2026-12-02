@@ -33,6 +33,8 @@ from .context import AppContext
 from .widgets.controls import Combo, DoubleSpinBox, HelpDot, SpinBox, ToggleSwitch
 
 OnChange = Callable[[Any], None] | None
+#: 行首标签超过这么宽就折行
+LABEL_MAX_W = 190
 
 
 def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
@@ -42,6 +44,9 @@ def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(6)
     label = QLabel(tr(text), holder)
+    if label.fontMetrics().horizontalAdvance(label.text()) > LABEL_MAX_W:
+        label.setWordWrap(True)                 # 德语、俄语的长标签折行，别把控件挤出去
+        label.setFixedWidth(LABEL_MAX_W)
     row.addWidget(label)
     tip = HELP_TIPS.get(text)
     if tip:

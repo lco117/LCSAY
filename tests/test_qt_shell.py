@@ -6,6 +6,9 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtGui import QFont
+from PySide6.QtWidgets import QApplication
+
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
@@ -82,3 +85,43 @@ def test_qss_builds(name):
     qss = build_qss(tokens_for(name))
     assert "QWidget#Sidebar" in qss
     assert tokens_for(name).accent in qss
+
+
+@pytest.mark.parametrize("lang", ["zh", "de", "ru"])
+def test_pages_fit_the_minimum_window(qtbot, tmp_path, monkeypatch, lang):
+    """横向滚动是关着的：窗口缩到最小时，任何一页都不能比可视区宽（否则右边直接被裁掉）。"""
+    from lcsay.ui.app import _load_fonts
+    from lcsay.ui.controllers import ensure_controllers
+    from lcsay.ui.main_window import MIN_SIZE
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    previous = current_language()
+    set_language(lang)
+    app = QApplication.instance()
+    old_font, old_sheet = app.font(), app.styleSheet()
+    font = QFont(_load_fonts())
+    font.setPixelSize(13)
+    app.setFont(font)
+    ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False))
+    app.setStyleSheet(build_qss(ctx.tokens))
+    ensure_controllers(ctx)
+    win = MainWindow(ctx)
+    qtbot.addWidget(win)
+    try:
+        win.resize(*MIN_SIZE)
+        win.show()
+        qtbot.waitExposed(win)
+        for index, spec in enumerate(PAGES):
+            win.show_page(index)
+            qtbot.wait(10)
+            area = win.current_page.scroll_area
+            if area is not None:
+                need = area.widget().minimumSizeHint().width()
+                assert need <= area.viewport().width(), (lang, spec.key, need)
+    finally:
+        win.allow_close()
+        win.close()
+        app.setFont(old_font)
+        app.setStyleSheet(old_sheet)
+        set_language(previous)
+

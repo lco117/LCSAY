@@ -90,6 +90,8 @@ class TranslatePage(Page):
                                        translate=False, width=150)
         self.target_combo = form.combo("target_lang", None, lang_options(False),
                                        translate=False, width=150)
+        for combo in (self.source_combo, self.target_combo):
+            combo.setMinimumWidth(120)          # 窗口最小时和「添加语言」挤在一行也放得下
         add_lang = QPushButton(tr("添加语言"), self)
         add_lang.setProperty("kind", "ghost")
         add_lang.clicked.connect(self._add_custom_language)

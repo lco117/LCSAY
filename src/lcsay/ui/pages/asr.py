@@ -196,8 +196,11 @@ class AsrPage(Page):
         refresh.clicked.connect(self.refresh_speaker_devices)
         self.speaker_device_label = QLabel("", card)
         self.speaker_device_label.setProperty("role", "hint")
-        form.add_row("采集设备", hbox(self.speaker_device_combo, refresh,
-                                     self.speaker_device_label, -1))
+        self.speaker_device_label.setWordWrap(True)
+        self.speaker_device_label.setMinimumWidth(120)
+        device_row = hbox(self.speaker_device_combo, refresh, self.speaker_device_label)
+        device_row.setStretch(2, 1)
+        form.add_row("采集设备", device_row)
         source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
                             width=150)
         target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
