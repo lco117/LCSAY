@@ -1,4 +1,4 @@
-"""翻译页：本地 / 云端端点、语言对、并发与并条、提示词；本地翻译模型的下载与加载。
+"""翻译页：本地 / 云端端点、语言对、并发与并条；本地翻译模型的下载与加载。
 
 """
 
@@ -107,7 +107,6 @@ class TranslatePage(Page):
         form.spin("min_interval_s", "单条最短停留秒", 0.5, 30, 0.5)
         form.spin("timeout_s", "请求超时秒", 2, 60, 1)
         form.check("show_source", "译文后面带上原文（译文 (原文)）")
-        form.text_area("system_prompt", "自定义系统提示词（留空用内置）", rows=3)
         self.body.addWidget(card)
         note = QLabel(tr(BOTTOM_NOTE), self)
         note.setProperty("role", "hint")

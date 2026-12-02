@@ -401,7 +401,7 @@ class Engine:
         """按当前配置返回翻译器；端点没变就复用同一个（一条 keep-alive 池）。"""
         s = settings or self.settings()
         key = (s.base_url, s.model, s.api_key, s.user_agent, s.source_lang,
-               s.target_lang, float(s.timeout_s), bool(s.bili_mode), s.system_prompt)
+               s.target_lang, float(s.timeout_s), bool(s.bili_mode))
         with self._load_lock:
             cached = self._translators.get(key)
             if cached is not None:

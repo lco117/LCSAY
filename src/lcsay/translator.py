@@ -64,7 +64,6 @@ class TranslatorConfig:
     api_key: str = "sk-index-translate"
     api_key_env: str = "LCSAY_API_KEY"
     user_agent: str = ""
-    system_prompt: str = ""
     source_lang: str = "zh"
     target_lang: str = "ja"
     temperature: float = 0.2
@@ -169,7 +168,6 @@ def _build_llm_translator(settings) -> LLMTranslator:
         model=settings.model,
         api_key=settings.api_key,
         user_agent=settings.user_agent,
-        system_prompt=settings.system_prompt,
         source_lang=settings.source_lang,
         target_lang=settings.target_lang,
         timeout=settings.timeout_s,
@@ -375,7 +373,7 @@ class LLMTranslator:
         if self.cfg.bili_mode:
             # 裸数组 + 不注入上下文 + 只要译文的提示词：见模块头的三条实测脾气
             payload = list(sentences)
-            template = (self.cfg.system_prompt or "").strip() or BILI_SYSTEM_PROMPT
+            template = BILI_SYSTEM_PROMPT
             if strict:
                 template = template + BILI_STRICT_SUFFIX
         else:
@@ -384,7 +382,7 @@ class LLMTranslator:
                 payload["context_before"] = self.cfg._history[-self.cfg.context_size:]
             if strict:
                 payload["retry_reason"] = "上一轮输出没有完成翻译，请确保输出全部是目标语言译文"
-            template = (self.cfg.system_prompt or "").strip() or SYSTEM_PROMPT
+            template = SYSTEM_PROMPT
         messages = [
             {"role": "system", "content": template
                 .replace("{source}", self._source_name())
@@ -514,18 +512,6 @@ class LLMTranslator:
         t = re.sub(r"^(译文|翻译|translation)\s*[:：]\s*", "", t, flags=re.I)
         return t.strip()
 
-    def _window_system(self) -> str:
-        """散文路用哪句 system。
-
-        用户的 system_prompt 大概率是给数组路写的（要求"输出等长 JSON 数组"），
-        拿它配散文正文，模型就会想把输出包成 JSON —— 正是 1 出最怕的失败模式。
-        所以只在它既没提 JSON 也没提数组时才沿用。
-        """
-        custom = (self.cfg.system_prompt or "").strip()
-        if custom and not re.search(r"json|数组|array", custom, re.I):
-            return custom
-        return WINDOW_SYSTEM
-
     def translate_window(self, ctx: list[str], sentence: str) -> tuple[str, str] | None:
         """散文形式：给「上一句」当语境，只要求翻译这一句（ctx 为空就只翻这一句）。
 
@@ -536,14 +522,13 @@ class LLMTranslator:
         if not sentence:
             return None
         ctx = [c.strip() for c in (ctx or []) if c and c.strip()]
-        system = self._window_system()
         if ctx:
             user = WINDOW_TEMPLATE.format(
                 ctx=ctx[-1], target=self._target_name(), sentence=sentence)
         else:
             user = PLAIN_TEMPLATE.format(target=self._target_name(), sentence=sentence)
         try:
-            content = self._raw_chat(system, user, raw_user=True)
+            content = self._raw_chat(WINDOW_SYSTEM, user, raw_user=True)
         except TranslatorError:
             return None
         dst = self._clean_text_out(content)

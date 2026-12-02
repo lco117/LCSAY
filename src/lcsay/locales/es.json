@@ -37,7 +37,6 @@
  "短句并条上限字数": "Unir burbujas cortas por debajo de (caracteres)",
  "单条最短停留秒": "Permanencia mínima (s)",
  "请求超时秒": "Tiempo límite (s)",
- "自定义系统提示词（留空用内置）": "Prompt de sistema propio (vacío = integrado)",
  "译文后面带上原文（译文 (原文)）": "Añadir el original tras la traducción",
  "发送到 VRChat chatbox（OSC）": "Enviar al chatbox de VRChat (OSC)",
  "OSC 地址 / 端口": "Dirección / puerto OSC",

@@ -493,7 +493,7 @@ class Settings:
     # chatbox 的「正在输入」指示：ASR 一出字就点亮，不等翻译。
     typing_indicator: bool = True
     max_speech_s: float = 12.0           # 单段硬上限
-    # 热词表：只作用于**识别**阶段（译名写死留给翻译层的 system prompt，不在这里）。
+    # 热词表：只作用于**识别**阶段，不改变翻译层怎么译。
     # 开关关掉等于整张表不生效，不用清空内容。
     hotword_enabled: bool = True
     hotwords: str = ""                   # 一行一个，也认逗号/顿号/分号
@@ -504,7 +504,6 @@ class Settings:
     model: str = ENGINE_PRESETS[ENGINE_INDEX]["model"]
     api_key: str = ENGINE_PRESETS[ENGINE_INDEX]["api_key"]
     user_agent: str = ENGINE_PRESETS[ENGINE_INDEX]["user_agent"]
-    system_prompt: str = ""              # 留空用内置提示词
     source_lang: str = "zh"
     target_lang: str = "ja"
     # 自定义语言：一行一个 `code=名称`（例如 `yue=粤语`）。内置表里没有的语言

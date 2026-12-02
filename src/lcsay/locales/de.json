@@ -37,7 +37,6 @@
  "短句并条上限字数": "Kurze Bubbles zusammenfassen ab (Zeichen)",
  "单条最短停留秒": "Min. Anzeige pro Bubble (s)",
  "请求超时秒": "Zeitlimit (s)",
- "自定义系统提示词（留空用内置）": "Eigener System-Prompt (leer = eingebaut)",
  "译文后面带上原文（译文 (原文)）": "Original hinter der Übersetzung anhängen",
  "发送到 VRChat chatbox（OSC）": "An VRChat-Chatbox senden (OSC)",
  "OSC 地址 / 端口": "OSC-Adresse / Port",

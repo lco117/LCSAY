@@ -232,9 +232,6 @@ vad 模式下字幕先滚出来给你看，VAD 判定这句结束（默认静音
 | DeepSeek 官方 | `https://api.deepseek.com/v1` | `deepseek-chat` |
 | Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` |
 
-端点用 `{source}` / `{target}` 当语言占位符的提示词模板会自动替换成
-`Chinese` / `Japanese` 这类语言名。
-
 ## 命令行
 
 GUI 之外还有一条纯命令行通路（打包后的 exe 同样支持，从 cmd/PowerShell 里跑）：

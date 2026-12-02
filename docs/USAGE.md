@@ -259,9 +259,6 @@ On the Translate tab, switch the engine to **OpenAI-compatible endpoint** and fi
 | DeepSeek (official) | `https://api.deepseek.com/v1` | `deepseek-chat` |
 | Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` |
 
-Prompt templates using `{source}` / `{target}` are substituted with language names such as
-`Chinese` / `Japanese`.
-
 ## Command line
 
 There is a plain CLI in addition to the GUI (the packaged exe supports it too, from
