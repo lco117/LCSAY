@@ -67,7 +67,8 @@ def test_app_source_msgids_are_all_in_catalog():
     for code, _ in i18n.LANGUAGES:
         known.update(i18n.CATALOG.get(code, {}))
     missing = set()
-    for path in root.glob("*.py"):
+    # 顶层模块 + Qt 界面（ui/ 下各页）
+    for path in [*root.glob("*.py"), *(root / "ui").rglob("*.py")]:
         if path.name == "i18n.py":     # 它自己的文档里就写着 tr("…") 示例
             continue
         text = path.read_text(encoding="utf-8")

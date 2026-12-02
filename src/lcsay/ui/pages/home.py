@@ -144,10 +144,9 @@ class SessionModel(QAbstractTableModel):
         self.endInsertRows()
 
 
-def _icon_button(name: str, tip: str, parent: QWidget) -> QToolButton:
+def _icon_button(name: str, parent: QWidget) -> QToolButton:
     button = QToolButton(parent)
     button.setProperty("icon_name", name)
-    button.setToolTip(tip)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
     button.setAutoRaise(True)
     return button
@@ -337,7 +336,7 @@ class HomePage(Page):
         self.detail_text.setFrameShape(QFrame.Shape.NoFrame)
         self.detail_text.setProperty("role", "detail")
         detail.addWidget(self.detail_text, 1)
-        self.detail_close = _icon_button("close", tr("收起"), self.detail_box)
+        self.detail_close = _icon_button("close", self.detail_box)
         self.detail_close.clicked.connect(self._hide_detail)
         detail.addWidget(self.detail_close, 0, Qt.AlignmentFlag.AlignTop)
         self.detail_box.hide()

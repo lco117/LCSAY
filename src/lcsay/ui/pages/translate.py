@@ -33,6 +33,11 @@ from . import Page, PageSpec
 log = logging.getLogger("ui.translate")
 
 
+#: 页面底部那句说明（拆成常量：tr 调用里跨行拼接会让文案扫描只看到半句）
+BOTTOM_NOTE = ("Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 "
+               "base_url/model 即可。本地模型那套地址/模型名由开关自动切换。")
+
+
 def lang_options(allow_auto: bool) -> list[tuple[str, str]]:
     """语言下拉的选项：值是代码，显示「代码 名称」（同 Tk 版）。"""
     options = [(code, f"{code} {tr(name)}") for code, name in LANG_LABELS.items()]
@@ -103,8 +108,7 @@ class TranslatePage(Page):
         form.check("show_source", "译文后面带上原文（译文 (原文)）")
         form.text_area("system_prompt", "自定义系统提示词（留空用内置）", rows=3)
         self.body.addWidget(card)
-        note = QLabel(tr("Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 "
-                         "base_url/model 即可。本地模型那套地址/模型名由开关自动切换。"), self)
+        note = QLabel(tr(BOTTOM_NOTE), self)
         note.setProperty("role", "hint")
         note.setWordWrap(True)
         self.body.addWidget(note)

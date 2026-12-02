@@ -187,7 +187,7 @@ class ModelController(QObject):
         self.downloader.start(mirror)
         v = self.view
         v.can_download, v.busy, v.can_cancel = False, True, True
-        v.hint = tr("开始下载…")
+        v.hint = "开始下载…"
         self._emit()
         self._timer.start()
 

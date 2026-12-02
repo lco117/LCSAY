@@ -1,5 +1,6 @@
 {
  "说一句话，VRChat 气泡与悬浮条里直接出译文": "Say one sentence — it lands in chatbox and overlay as translation",
+ "说一句话，VRChat 气泡里直接出译文": "Say one sentence — it lands in the VRChat chatbox as translation",
  "按热键开始说话；字幕会在这里和屏幕底部同时出现": "Press the hotkey to speak; captions appear here and at the bottom of the screen",
  "本次会话": "This session",
  "原文（ASR）/ 译文，右侧两列是各自的耗时": "Source (ASR) / translation; the two right columns are per-row latency",

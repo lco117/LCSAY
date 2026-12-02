@@ -231,7 +231,7 @@ def phase_status(state: dict, mode: str, model_loading: bool = False) -> tuple[s
     if phase == "recording":
         text = status_text(mode, float(state.get("recording_s") or 0.0))
     if model_loading and phase in ("idle", "ready"):
-        text, tone = tr("加载模型…"), "warn"
+        text, tone = tr(PHASE_LABELS["loading"][0]), "warn"
     return text, tone
 
 
