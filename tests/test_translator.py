@@ -155,8 +155,8 @@ def test_builtin_backends_are_registered_and_satisfy_protocol():
 def test_registered_backend_is_selected_by_engine_name_and_shows_up_everywhere():
     from lcsay import cli
     from lcsay import translator as tm
-    from lcsay.app_parts.common import ENGINE_VALUES
     from lcsay.settings import ENGINE_PRESETS, Settings
+    from lcsay.ui_common import ENGINE_VALUES
 
     built = []
 

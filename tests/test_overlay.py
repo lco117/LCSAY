@@ -1,7 +1,35 @@
+"""悬浮条：尺寸与样式、鼠标穿透、一行放字、按状态显隐、右键关闭后输出页开关跟着变。"""
+
 from __future__ import annotations
 
-from lcsay.overlay import SIZES, OverlayBar
-from lcsay.theme import DARK, LIGHT
+import pytest
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QFontMetricsF
+
+from lcsay.i18n import current_language, set_language
+from lcsay.settings import Settings
+from lcsay.ui.context import AppContext
+from lcsay.ui.controllers import ensure_controllers
+from lcsay.ui.overlay_bar import SIZES, OverlayBar, OverlayDriver, fit_caption
+from lcsay.ui.theme import tokens_for
+
+
+@pytest.fixture
+def ctx(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    previous = current_language()
+    set_language("zh")
+    context = AppContext(Settings(theme="dark", ui_lang="zh"))
+    ensure_controllers(context)
+    yield context
+    set_language(previous)
+
+
+@pytest.fixture
+def bar(qapp):
+    widget = OverlayBar(tokens_for("dark"), size="medium")
+    yield widget
+    widget.close()
 
 
 def test_sizes_are_ordered():
@@ -9,54 +37,91 @@ def test_sizes_are_ordered():
     assert SIZES["small"]["h"] < SIZES["medium"]["h"] < SIZES["large"]["h"]
 
 
-def test_unknown_size_falls_back(tk_root):
-    bar = OverlayBar(tk_root, DARK, size="huge")
-    assert bar.size == "medium"
-    bar.destroy()
+def test_unknown_size_falls_back(qapp):
+    widget = OverlayBar(tokens_for("dark"), size="huge")
+    assert widget.size == "medium"
+    widget.close()
 
 
-def test_configure_style_switches_size_and_theme(tk_root):
-    bar = OverlayBar(tk_root, DARK, size="medium")
+def test_configure_style_switches_size_and_theme(bar):
+    light = tokens_for("light")
     assert bar.width == SIZES["medium"]["w"]
-    bar.configure_style(palette=LIGHT, size="small", opacity=0.6, gap=40)
-    assert bar.size == "small"
-    assert bar.width == SIZES["small"]["w"]
-    assert bar.palette is LIGHT
+    bar.configure_style(tokens=light, size="small", opacity=0.6, gap=40)
+    assert bar.size == "small" and bar.width == SIZES["small"]["w"]
+    assert bar.capsule.width() == SIZES["small"]["w"]
+    assert bar.tokens is light and bar.gap == 40
     assert abs(bar.opacity - 0.6) < 1e-6
-    assert bar.gap == 40
-    bar.destroy()
 
 
-def test_caption_trimming_keeps_reading_order(tk_root):
-    bar = OverlayBar(tk_root, DARK, size="small")
-    bar.show("监听中")
-    bar.set_caption("今日はいい天気ですね", "本当にそう思いますよ、散歩でも")
-    texts = [bar.canvas.itemcget(i, "text") for i in bar.canvas.find_all()
-             if bar.canvas.type(i) == "text"]
-    combined = "".join(texts)
-    # 长文本会被裁，但稳定部分必须从左边保住（左边可以出现省略号）
-    assert "今日" in combined or combined.startswith("…")
-    assert len(combined) <= 80
-    bar.destroy()
+def test_bar_passes_mouse_through_but_grip_does_not(bar):
+    flag = Qt.WindowType.WindowTransparentForInput
+    assert bar.capsule.windowFlags() & flag == flag
+    assert bar.grip.windowFlags() & flag != flag
 
 
-def test_level_threshold_updates(tk_root):
-    bar = OverlayBar(tk_root, DARK)
+def test_level_threshold_updates(bar):
     bar.show("监听中")
     bar.set_level(0.5)
-    assert abs(bar._level - 0.5) < 1e-6
-    bar.set_level(0.505)          # 小于 2% 的变化不重绘
+    bar.set_level(0.505)                         # 小于 2% 的变化不重绘
     assert abs(bar._level - 0.5) < 1e-6
     bar.set_level(0.9)
     assert abs(bar._level - 0.9) < 1e-6
-    bar.destroy()
 
 
-def test_hide_clears_caption(tk_root):
-    bar = OverlayBar(tk_root, DARK)
+def test_hide_clears_caption(bar):
     bar.show("监听中")
     bar.set_caption("今日はいい天気", "ですね")
+    bar.capsule.grab()
     bar.hide()
-    assert bar.visible is False
-    assert bar._caption == ("", "")
-    bar.destroy()
+    assert bar.visible is False and bar._caption == ("", "")
+
+
+def test_fit_caption_drops_guess_then_head(qapp):
+    metrics = QFontMetricsF(QFont())
+    shown, guess = fit_caption(metrics, "abc", "defgh", 1e6)
+    assert (shown, guess) == ("abc", "defgh")
+    width = metrics.horizontalAdvance("abcde")
+    shown, guess = fit_caption(metrics, "abc", "defgh", width)
+    assert shown == "abc" and "defgh".startswith(guess) and len(guess) < 5
+    shown, guess = fit_caption(metrics, "a" * 200, "", metrics.horizontalAdvance("a" * 10))
+    assert shown.startswith("…") and guess == ""
+
+
+def test_driver_shows_while_recording_and_hides_after_hold(qtbot, ctx, monkeypatch):
+    import lcsay.ui.overlay_bar as mod
+
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    driver = OverlayDriver(ctx, on_open_settings=lambda: None)
+    try:
+        driver.on_state({"phase": "recording", "recording_s": 1.0, "level": 0.4})
+        assert driver.bar.visible
+        driver.bar.capsule.grab()                       # 画一遍不抛异常
+        driver.on_state({"phase": "ready"})
+        assert driver.bar.visible                       # 句间先留着，不闪
+        clock[0] += 1.0
+        driver.on_state({"phase": "ready"})
+        assert not driver.bar.visible
+        ctx.settings.overlay_enabled = False
+        driver.on_state({"phase": "recording", "recording_s": 1.0, "level": 0.4})
+        assert not driver.bar.visible
+    finally:
+        driver.close()
+
+
+def test_menu_disable_syncs_output_switch(qtbot, ctx):
+    from lcsay.ui.pages import PAGES, page_index
+    from lcsay.ui.pages.output import OutputPage
+
+    page = OutputPage(ctx, PAGES[page_index("output")])
+    qtbot.addWidget(page)
+    driver = OverlayDriver(ctx, on_open_settings=lambda: None)
+    try:
+        switch = next(form.widgets["overlay_enabled"] for form in page.forms
+                      if "overlay_enabled" in form.widgets)
+        assert switch.isChecked()
+        driver.bar._disable()
+        assert ctx.settings.overlay_enabled is False
+        assert not switch.isChecked()
+    finally:
+        driver.close()

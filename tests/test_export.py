@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from lcsay.app import CSV_COLUMNS, _clock, _row_matches, _rows_to_csv, _rows_to_srt, _srt_stamp
+from lcsay.ui_common import (
+    CSV_COLUMNS,
+    _clock,
+    _row_matches,
+    _rows_to_csv,
+    _rows_to_srt,
+    _srt_stamp,
+)
 
 NL = chr(10)
 CRLF = chr(13) + chr(10)

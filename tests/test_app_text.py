@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from lcsay.app import _chatbox_badge, _clock, _row_detail
+from lcsay.ui_common import _chatbox_badge, _clock, _row_detail
 
 
 def test_clock_formats_and_survives_garbage():

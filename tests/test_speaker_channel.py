@@ -129,17 +129,6 @@ def test_gate_off_by_default_passes_everything():
 
 
 # ---------- 热键 = 开关（界面层：不碰真声卡，只看它下了什么命令） ----------
-class _Events:
-    def __init__(self):
-        self.items: list[tuple[str, dict]] = []
-
-    def put(self, item):
-        self.items.append(item)
-
-    def names(self):
-        return [name for name, _payload in self.items]
-
-
 class _StubEngine:
     def __init__(self, active: bool, ok: bool = True):
         self._active = active
@@ -162,39 +151,42 @@ class _StubEngine:
         return {"ok": True}
 
 
-def _stub(active: bool, ok: bool = True):
-    from lcsay.app import LCSAYApp
+def _press(qtbot, tmp_path, monkeypatch, active: bool, ok: bool = True):
+    """按一下扬声器热键，等后台线程把话说完，返回 (引擎, 事件列表)。"""
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.controllers import SpeakerController
 
-    stub = type("Stub", (), {})()
-    stub.engine = _StubEngine(active, ok)
-    stub.events = _Events()
-    stub._toggle_speaker = LCSAYApp._toggle_speaker.__get__(stub)
-    return stub
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    ctx = AppContext(Settings())
+    ctx.engine = _StubEngine(active, ok)
+    events: list[tuple[str, dict]] = []
+    ctx.bridge.engine_event.connect(lambda name, payload: events.append((name, payload)))
+    controller = SpeakerController(ctx)
+    controller.toggle()
+    qtbot.waitUntil(lambda: any(n == "speaker_state" for n, _p in events), timeout=3000)
+    return ctx.engine, events
 
 
-def test_speaker_hotkey_starts_and_opens_the_window():
+def test_speaker_hotkey_starts_and_opens_the_window(qtbot, tmp_path, monkeypatch):
     """第一次按：先叫出固定窗口，再开始采集。"""
-    stub = _stub(active=False)
-    stub._toggle_speaker()
-    assert stub.engine.calls == ["begin"]
-    assert stub.events.names() == ["speaker_pin_open", "speaker_state"]
-    assert stub.events.items[-1][1]["on"] is True
+    engine, events = _press(qtbot, tmp_path, monkeypatch, active=False)
+    assert engine.calls == ["begin"]
+    assert [n for n, _p in events] == ["speaker_pin_open", "speaker_state"]
+    assert events[-1][1]["on"] is True
 
 
-def test_speaker_hotkey_second_press_only_pauses():
+def test_speaker_hotkey_second_press_only_pauses(qtbot, tmp_path, monkeypatch):
     """再按一次只停识别：窗口不动（没有 pin_open 事件），状态写「关」。"""
-    stub = _stub(active=True)
-    stub._toggle_speaker()
-    assert stub.engine.calls == ["end"]
-    assert "speaker_pin_open" not in stub.events.names()
-    assert stub.events.items[-1][1]["on"] is False
+    engine, events = _press(qtbot, tmp_path, monkeypatch, active=True)
+    assert engine.calls == ["end"]
+    assert "speaker_pin_open" not in [n for n, _p in events]
+    assert events[-1][1]["on"] is False
 
 
-def test_speaker_hotkey_reports_failure_and_keeps_state_off():
-    stub = _stub(active=False, ok=False)
-    stub._toggle_speaker()
-    assert stub.events.names() == ["speaker_pin_open", "error", "speaker_state"]
-    assert stub.events.items[-1][1]["on"] is False
+def test_speaker_hotkey_reports_failure_and_keeps_state_off(qtbot, tmp_path, monkeypatch):
+    _engine, events = _press(qtbot, tmp_path, monkeypatch, active=False, ok=False)
+    assert [n for n, _p in events] == ["speaker_pin_open", "error", "speaker_state"]
+    assert events[-1][1]["on"] is False
 
 
 # ---------- 实时字幕：与麦克风同一份配置、同一条投递路 ----------
@@ -377,42 +369,39 @@ def test_end_speaker_stops_rolling_and_clears_live_line():
 
 
 # ---------- 窗口显示配置：设置 ⇄ 窗口 ----------
-def _style_stub():
-    from lcsay.app import LCSAYApp
-
-    stub = type("Stub", (), {})()
-    stub.settings = Settings()
-    stub.calls: list[str] = []
-    stub._schedule_save = lambda: stub.calls.append("save")
-    stub._sync_pin_style_widgets = lambda: stub.calls.append("sync")
-    stub._pin_style = LCSAYApp._pin_style.__get__(stub)
-    stub._on_pin_style_change = LCSAYApp._on_pin_style_change.__get__(stub)
-    return stub
-
-
 def test_pin_style_comes_from_settings():
-    stub = _style_stub()
-    stub.settings.speaker_pin_font_size = 15
-    stub.settings.speaker_pin_line_height = 26
-    stub.settings.speaker_pin_theme = "light"
-    stub.settings.speaker_pin_width = 640
-    stub.settings.speaker_pin_height = 320
-    style = stub._pin_style()
+    from lcsay.ui.pins import pin_style_from
+
+    settings = Settings()
+    settings.speaker_pin_font_size = 15
+    settings.speaker_pin_line_height = 26
+    settings.speaker_pin_theme = "light"
+    settings.speaker_pin_width = 640
+    settings.speaker_pin_height = 320
+    style = pin_style_from(settings)
     assert style.font_size == 15
     assert style.line_height == 26
     assert style.theme == "light"
     assert (style.width, style.height) == (640, 320)
 
 
-def test_window_style_change_is_persisted():
-    from lcsay.pinbox import PinStyle
+def test_window_style_change_is_persisted(qtbot, tmp_path, monkeypatch):
+    from lcsay.pin_model import PinStyle
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.controllers import ensure_controllers
+    from lcsay.ui.pins import SpeakerPinController
 
-    stub = _style_stub()
-    stub._on_pin_style_change(PinStyle(font_size=18, line_height=30, opacity=0.8,
-                                       show_time=False, show_scrollbar=False,
-                                       theme="dark", history_limit=50,
-                                       width=700, height=360))
-    s = stub.settings
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    ctx = AppContext(Settings())
+    ensure_controllers(ctx)
+    changed: list[str] = []
+    ctx.settings_changed.connect(changed.append)
+    controller = SpeakerPinController(ctx)
+    controller._on_style_change(PinStyle(font_size=18, line_height=30, opacity=0.8,
+                                         show_time=False, show_scrollbar=False,
+                                         theme="dark", history_limit=50,
+                                         width=700, height=360))
+    s = ctx.settings
     assert s.speaker_pin_font_size == 18
     assert s.speaker_pin_line_height == 30
     assert s.speaker_pin_opacity == 0.8
@@ -421,4 +410,6 @@ def test_window_style_change_is_persisted():
     assert s.speaker_pin_theme == "dark"
     assert s.speaker_pin_history_limit == 50
     assert (s.speaker_pin_width, s.speaker_pin_height) == (700, 360)
-    assert stub.calls == ["sync", "save"]
+    assert changed == ["speaker_pin_font_size"]      # 设置页那几项跟着刷新
+    assert ctx._save_timer.isActive()                # 并排队落盘
+    controller.close()
