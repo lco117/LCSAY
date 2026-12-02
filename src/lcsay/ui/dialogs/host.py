@@ -9,7 +9,7 @@ from __future__ import annotations
 
 from collections.abc import Callable, Sequence
 
-from PySide6.QtCore import QEvent, QObject, Qt
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
 from PySide6.QtGui import QColor, QKeyEvent, QPainter
 from PySide6.QtWidgets import (
     QFrame,
@@ -40,6 +40,7 @@ class OverlayHost(QWidget):
         self._on_escape: Callable[[], None] | None = None
         self._on_enter: Callable[[], None] | None = None
         self._on_close: Callable[[], None] | None = None
+        self._queue: list[Callable[[], None]] = []
         parent.installEventFilter(self)
 
     # ---------- 显示 / 关闭 ----------
@@ -47,11 +48,34 @@ class OverlayHost(QWidget):
     def active(self) -> bool:
         return self._card is not None
 
+    @property
+    def card(self) -> QFrame | None:
+        return self._card
+
+    def when_free(self, show: Callable[[], None]) -> None:
+        """后台流程自己冒出来的对话框（更新、启动检查、密钥警告）走这里：
+
+        浮层空着就立刻弹，否则排队等当前这张关掉 —— 直接顶掉的话，被顶掉那张的
+        回调永远不会来（比如更新流程就卡在「下载中」）。
+        """
+        if self.active:
+            self._queue.append(show)
+        else:
+            show()
+
+    def _drain(self) -> None:
+        if not self.active and self._queue:
+            self._queue.pop(0)()
+
+    def press_escape(self) -> None:
+        if self._on_escape is not None:
+            self._on_escape()
+
     def show_card(self, build: Callable[[QFrame, QVBoxLayout], None], width: int = 520,
                   dim: bool = True, escape: Callable[[], None] | None = None,
                   enter: Callable[[], None] | None = None,
                   on_close: Callable[[], None] | None = None) -> QFrame:
-        self.close_card(notify=False)
+        self._discard()
         card = QFrame(self)
         card.setProperty("role", "dialog")
         card.setFixedWidth(width)
@@ -73,15 +97,20 @@ class OverlayHost(QWidget):
         return card
 
     def close_card(self, notify: bool = True) -> None:
-        card, self._card = self._card, None
         callback = self._on_close
+        self._discard()
+        self.hide()
+        if notify and callback is not None:
+            callback()
+        if self._queue:                         # 等回调先跑完：它可能接着弹下一张
+            QTimer.singleShot(0, self, self._drain)
+
+    def _discard(self) -> None:
+        card, self._card = self._card, None
         self._on_escape = self._on_enter = self._on_close = None
         if card is not None:
             card.hide()
             card.deleteLater()
-        self.hide()
-        if notify and callback is not None:
-            callback()
 
     def _place_card(self) -> None:
         card = self._card
@@ -150,6 +179,7 @@ class OverlayHost(QWidget):
                 body = QLabel(tr(message), card)
                 body.setWordWrap(True)
                 body.setProperty("role", "body")
+                body.setTextFormat(Qt.TextFormat.PlainText)   # 正文可能带网络来的文字
                 body.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
                 column.addWidget(body)
             if extra is not None:

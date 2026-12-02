@@ -1,0 +1,198 @@
+"""更新流程：提示卡、更新内容、下载进度、重启确认。网络与替换脚本全部换成假的。"""
+
+from __future__ import annotations
+
+import pytest
+
+pytest.importorskip("PySide6")
+
+from PySide6.QtWidgets import QPushButton, QTextEdit
+
+from lcsay.i18n import current_language, set_language
+from lcsay.settings import Settings
+from lcsay.ui import updates as updates_module
+from lcsay.ui.context import AppContext
+from lcsay.ui.main_window import MainWindow
+from lcsay.update import Asset, ReleaseInfo, ReleaseNote, UpdateError
+
+
+class FakeUpdater:
+    current_version = "1.1.0"
+    home = "https://example.invalid"
+
+    def __init__(self) -> None:
+        self.installable = True
+        self.notes = [ReleaseNote("v2.0.0", "v2.0.0", "2026-12-03T00:00:00Z",
+                                  "## 新增\n\n- **Qt** 界面\n\n<script>x</script>\n")]
+        self.download_error: Exception | None = None
+        self.applied: list[str] = []
+
+    def check(self, manual: bool = False):
+        return None
+
+    def fetch_changelog(self, info):
+        return self.notes
+
+    def can_auto_install(self, info):
+        return self.installable
+
+    def download(self, info, progress=None, cancel=None):
+        if self.download_error is not None:
+            raise self.download_error
+        return "pkg.zip"
+
+    def verify_package(self, info, path):
+        return True
+
+    def apply(self, path, restart=True):
+        self.applied.append(str(path))
+        return {"work": "w", "log": "l"}
+
+
+def release() -> ReleaseInfo:
+    asset = Asset("LCSAY.zip", 3 * 1024 * 1024, "https://example.invalid/x.zip")
+    return ReleaseInfo(tag="v2.0.0", version="2.0.0", name="v2.0.0", notes="**重写界面**",
+                       published_at="2026-12-03T00:00:00Z",
+                       html_url="https://example.invalid/r", zip_asset=asset)
+
+
+@pytest.fixture()
+def setup(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    monkeypatch.setattr(updates_module, "QUIT_DELAY_MS", 1)
+    previous = current_language()
+    set_language("zh")
+    ctx = AppContext(Settings(theme="dark", ui_lang="zh"))
+    win = MainWindow(ctx)
+    qtbot.addWidget(win)
+    updater = FakeUpdater()
+    quits: list[bool] = []
+    ctl = updates_module.UpdateController(ctx, win, lambda: quits.append(True),
+                                          updater=updater)
+    messages: list[str] = []
+    ctx.status.connect(messages.append)
+    win.show()
+    yield ctx, win, ctl, updater, quits, messages
+    ctl.close()
+    win.allow_close()
+    win.close()
+    set_language(previous)
+
+
+def _button(widget, text: str) -> QPushButton:
+    return next(b for b in widget.findChildren(QPushButton)
+                if b.text() == text and not b.isHidden())
+
+
+def _offer(ctx, ctl, qtbot) -> None:
+    ctx.bridge.post("update", release())
+    qtbot.waitUntil(lambda: ctl.notes is not None, timeout=3000)
+
+
+def test_toast_shows_version_and_summary(setup, qtbot):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    _offer(ctx, ctl, qtbot)
+    assert ctl.toast.isVisible()
+    assert ctl.toast.pill.text() == "1.1.0 → 2.0.0"
+    assert "3.0 MB" in ctl.toast.detail.text()
+    assert ctl.toast.summary.text() == "Qt 界面"
+
+
+def test_changelog_is_plain_readonly_text(setup, qtbot):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    _offer(ctx, ctl, qtbot)
+    ctl.toast.link.click()
+    assert ctl.changelog is not None and ctl.changelog.alive()
+    view = ctx.host.card.findChild(QTextEdit)
+    assert view.isReadOnly()
+    assert "<script>x</script>" in view.toPlainText()
+    assert "•  Qt 界面" in view.toPlainText()
+    _button(ctx.host.card, "关闭").click()
+    assert not ctx.host.active
+
+
+def test_changelog_error_offers_retry(setup, qtbot):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    _offer(ctx, ctl, qtbot)
+    ctl.open_changelog()
+    ctx.bridge.post("update_notes", {"tag": "v2.0.0", "notes": [], "error": "超时"})
+    assert "超时" in ctl.changelog.text.toPlainText()
+    _button(ctx.host.card, "重试").click()
+    qtbot.waitUntil(lambda: ctl.notes is not None, timeout=3000)
+
+
+def test_download_confirm_then_quit(setup, qtbot):
+    ctx, _win, ctl, updater, quits, _messages = setup
+    _offer(ctx, ctl, qtbot)
+    ctl.toast.primary.click()
+    assert ctl.busy and ctl.toast.primary.text() == "取消"
+    qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
+    assert updater.applied == []                # 确认之前绝不动手
+    _button(ctx.host.card, "立即重启安装").click()
+    qtbot.waitUntil(lambda: bool(quits), timeout=3000)
+    assert updater.applied == ["pkg.zip"]
+
+
+def test_confirm_declined(setup, qtbot):
+    ctx, _win, ctl, updater, quits, messages = setup
+    _offer(ctx, ctl, qtbot)
+    ctl.start_download()
+    qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
+    _button(ctx.host.card, "稍后").click()
+    assert not ctl.busy and ctl.toast.primary.text() == "重试"
+    assert messages[-1] == "已取消安装，随时可以再点「下载并安装」"
+    assert not updater.applied and not quits
+
+
+def test_confirm_waits_behind_open_dialog(setup, qtbot):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    _offer(ctx, ctl, qtbot)
+    ctx.host.choice("别的对话框", "", [("好", True, "primary")])
+    ctl.start_download()
+    qtbot.waitUntil(lambda: bool(ctx.host._queue), timeout=3000)
+    _button(ctx.host.card, "好").click()
+    qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
+    _button(ctx.host.card, "立即重启安装")
+
+
+def test_download_error_and_cancel(setup, qtbot):
+    ctx, _win, ctl, updater, _quits, messages = setup
+    updater.download_error = UpdateError("网络断了")
+    _offer(ctx, ctl, qtbot)
+    ctl.start_download()
+    qtbot.waitUntil(lambda: not ctl.busy, timeout=3000)
+    assert ctl.toast.primary.text() == "重试" and messages[-1] == "网络断了"
+    ctl.failed("x", canceled=True)
+    assert ctl.toast.primary.text() == "下载并安装" and messages[-1] == "已取消下载"
+
+
+def test_unsigned_release_opens_page_only(setup, qtbot, monkeypatch):
+    ctx, _win, ctl, updater, _quits, messages = setup
+    opened: list[str] = []
+    monkeypatch.setattr(updates_module.webbrowser, "open", opened.append)
+    updater.installable = False
+    _offer(ctx, ctl, qtbot)
+    ctl.start_download()
+    assert opened == ["https://example.invalid/r"] and not ctl.toast.isVisible()
+    assert "SHA256SUMS.txt.sig" in messages[-1]
+
+
+def test_skip_and_manual_check(setup, qtbot):
+    ctx, _win, ctl, _updater, _quits, messages = setup
+    _offer(ctx, ctl, qtbot)
+    ctl.toast.skip.click()
+    assert ctx.settings.skipped_version == "2.0.0" and not ctl.toast.isVisible()
+    events: list[tuple] = []
+    ctx.bridge.engine_event.connect(lambda n, p: events.append((n, p)))
+    ctx.update_check_requested.emit()
+    assert messages[-1] == "正在检查更新…"
+    qtbot.waitUntil(lambda: ("info", {"message": "已经是最新版本"}) in events, timeout=3000)
+
+
+def test_last_failure_is_reported(setup, monkeypatch):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    monkeypatch.setattr(updates_module, "consume_update_result",
+                        lambda: {"ok": False, "message": "占用中"})
+    ctl.report_last_failure()
+    assert ctx.host.active
+    _button(ctx.host.card, "知道了").click()

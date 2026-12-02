@@ -129,6 +129,7 @@ files = [
     "src/lcsay/paths.py",
     "src/lcsay/pin_model.py",
     "src/lcsay/pinbox.py",
+    "src/lcsay/release_notes.py",
     "src/lcsay/router.py",
     "src/lcsay/screen.py",
     "src/lcsay/secrets.py",

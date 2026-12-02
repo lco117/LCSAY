@@ -92,11 +92,13 @@ class MainWindow(FramelessWindow):
         content_col.addWidget(self.stack, 1)
         self.status_label = QLabel("", content)
         self.status_label.setObjectName("StatusBar")
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
         self.status_label.setContentsMargins(26, 0, 26, 8)
         self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         content_col.addWidget(self.status_label)
         row.addWidget(content, 1)
 
+        self.body_area = body                   # 向导卡片、更新提示卡贴在它上面
         # 浮层只盖标题栏以下：遮罩出来时窗口按钮照样能点
         self.host = OverlayHost(body)
         ctx.host = self.host

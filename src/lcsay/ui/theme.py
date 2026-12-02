@@ -214,6 +214,10 @@ QPushButton[kind="danger"] {{
 QPushButton[kind="primary"]:disabled, QPushButton[kind="danger"]:disabled {{
     background: {t.track}; color: {t.dim};
 }}
+QPushButton[kind="link"] {{
+    border: 0; padding: 0; min-height: 18px; text-align: left; color: {t.accent_text};
+}}
+QPushButton[kind="link"]:hover {{ background: transparent; text-decoration: underline; }}
 QPushButton[kind="ghost"] {{ border: 0; color: {t.dim}; }}
 QPushButton[kind="ghost"]:hover {{ color: {t.text}; }}
 
