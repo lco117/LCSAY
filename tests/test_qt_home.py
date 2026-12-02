@@ -92,3 +92,43 @@ def test_state_drives_pill_and_button(qtbot, ctx):
     assert page.pill.text == "就绪"
     assert page.toggle_btn.text() == "开始说话"
     win.allow_close()
+
+
+def test_log_page_tails_file(qtbot, ctx, tmp_path):
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.log import LogPage, log_file
+
+    path = log_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(f"line {i}" for i in range(2500)), encoding="utf-8")
+    page = LogPage(ctx, PAGES[page_index("log")])
+    qtbot.addWidget(page)
+    page.show()
+    page.on_shown()
+    text = page.text.toPlainText().splitlines()
+    assert len(text) == 2000 and text[-1] == "line 2499"
+    assert "共 2500 行" in page.hint.text()
+    page.hide()
+    assert not page.timer.isActive()
+
+
+def test_stats_page_renders_summary(qtbot, ctx):
+    from types import SimpleNamespace
+
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.stats import StatsPage
+
+    summary = dict(sentences=1284, chars_target=5, recording_seconds=3725, active_days=2,
+                   avg_stt_ms=800.4, avg_translate_ms=0, guard_rejected=0, sessions=3,
+                   recent_days=[("2026-12-01", 3)], by_target={"ja": 3},
+                   channels={"mic": {"sentences": 3}}, longest_session=60,
+                   chars_per_minute=1.0, best_day="", best_day_sentences=0, retries=0,
+                   failed=0, osc_sent=0, clipboard_writes=0, model_loads=0, asr_backend="",
+                   first_used="")
+    ctx.engine = SimpleNamespace(stats=SimpleNamespace(summary=lambda: summary))
+    page = StatsPage(ctx, PAGES[page_index("stats")])
+    qtbot.addWidget(page)
+    assert page.cards["sentences"].text() == "1,284"
+    assert page.cards["recording"].text() == "1 h 02 m"
+    assert page.cards["avg_stt"].text() == "800 ms"
+    page.grab()                                          # 画一遍不抛异常

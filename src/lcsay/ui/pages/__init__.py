@@ -97,6 +97,14 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .home import HomePage
 
         return HomePage(ctx, spec, parent)
+    if spec.key == "stats":
+        from .stats import StatsPage
+
+        return StatsPage(ctx, spec, parent)
+    if spec.key == "log":
+        from .log import LogPage
+
+        return LogPage(ctx, spec, parent)
     if spec.key == "translate":
         from .translate import TranslatePage
 

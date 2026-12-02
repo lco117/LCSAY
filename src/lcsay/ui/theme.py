@@ -142,6 +142,10 @@ QPushButton#NavItem[active="true"] {{
 QLabel[role="h1"] {{ font-size: 22px; font-weight: 700; }}
 QLabel[role="h2"] {{ font-size: 15px; font-weight: 700; }}
 QLabel[role="h3"] {{ font-size: 14px; font-weight: 700; }}
+QLabel[role="stat"] {{ font-size: 22px; font-weight: 700; }}
+QPlainTextEdit[role="log"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; padding: 6px 4px;
+}}
 QLabel[role="caption"] {{ font-size: 18px; font-weight: 600; color: {t.text}; }}
 QLabel[role="caption"][idle="true"] {{ font-size: 15px; font-weight: 400; color: {t.dim}; }}
 QLabel[role="chip"], QFrame[role="card"] QLabel[role="chip"] {{
