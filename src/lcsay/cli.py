@@ -264,10 +264,10 @@ def _cmd_check_update(args) -> int:
     digest = info.zip_asset.sha256 if info.zip_asset else ""
     _p(f"  校验和：{'SHA256SUMS.txt 有' if info.sums_asset else 'SHA256SUMS.txt 无'}"
        f" · asset digest {'有' if digest else '无'} · 线路 {info.route or '未记录'}")
-    notes = (info.notes or "").strip().splitlines()
-    if notes:
-        _p("  更新说明：")
-        for line in notes[:8]:
+    # 当前版本 → 新版本之间每个版本的说明（本站取不到就退回这一版的 body）
+    for note in updater.fetch_changelog(info, limit=5):
+        _p(f"  更新说明 {note.tag}{('（' + note.date + '）') if note.date else ''}：")
+        for line in [x for x in note.body.strip().splitlines() if x.strip()][:8]:
             _p(f"    {line}")
     _p(f"  页面：{info.html_url}")
     _p("")

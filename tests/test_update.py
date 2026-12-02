@@ -416,6 +416,7 @@ def test_check_prefers_proxy_route(monkeypatch):
     """查版本也代理优先（国内 github.com 不通）：JSON 不再是信任锚，签名才是。"""
     import lcsay.update as update_mod
 
+    monkeypatch.setenv("LCSAY_UPDATE_HOME", "none")      # 旧语义：不经自家入口
     opener = _JsonOpener()
     monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: opener)
     info = Updater(_settings(), current_version="1.0.0").check()
@@ -428,6 +429,7 @@ def test_check_prefers_proxy_route(monkeypatch):
 def test_check_falls_back_to_direct_when_mirrors_die(monkeypatch):
     import lcsay.update as update_mod
 
+    monkeypatch.setenv("LCSAY_UPDATE_HOME", "none")
     opener = _JsonOpener(fail_mirror=True)
     monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: opener)
     info = Updater(_settings(), current_version="1.0.0").check()
@@ -615,3 +617,277 @@ def test_apply_marks_own_download_for_cleanup(tmp_path, monkeypatch):
         assert "$CleanupZip = $true" in script
     finally:
         shutil.rmtree(zip_path.parent, ignore_errors=True)
+
+
+# ---------------------------------------------------------------- 自家入口 + 体积上限
+HOME = "https://lcsay.lamacoco.live"
+
+
+class _RecordingOpener:
+    """按 URL 子串返回预置响应；记录每次请求的 URL 与头。"""
+
+    def __init__(self, routes: dict[str, object]):
+        self.routes = routes
+        self.seen: list[tuple[str, dict]] = []
+
+    def open(self, request, timeout=None):
+        import urllib.error
+
+        self.seen.append((request.full_url, dict(request.header_items())))
+        for needle, value in self.routes.items():
+            if needle in request.full_url:
+                if isinstance(value, Exception):
+                    raise value
+                return _FakeResp(value)
+        raise urllib.error.URLError("no route")
+
+
+def _install_opener(monkeypatch, opener):
+    import lcsay.update as update_mod
+
+    monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: opener)
+
+
+@pytest.fixture
+def default_home(monkeypatch):
+    monkeypatch.delenv("LCSAY_UPDATE_HOME", raising=False)
+    monkeypatch.delenv("LCSAY_UPDATE_MIRROR", raising=False)
+
+
+def test_check_goes_through_home_first(monkeypatch, default_home):
+    opener = _RecordingOpener({"/api/v1/release/latest": _JSON_BYTES})
+    _install_opener(monkeypatch, opener)
+    info = Updater(_settings(), current_version="1.0.0").check()
+    assert opener.seen[0][0] == f"{HOME}/api/v1/release/latest"
+    assert info is not None
+    assert info.trusted is False                      # 自家入口也是代理：锚是签名
+    assert info.route == "lcsay.lamacoco.live"
+    assert Updater(_settings()).can_auto_install(info) is True    # 有 .sig
+
+
+def test_check_falls_back_when_home_down_in_documented_order(monkeypatch, default_home):
+    import urllib.error
+
+    opener = _RecordingOpener({
+        "lcsay.lamacoco.live": urllib.error.URLError("down"),
+        "v4.gh-proxy.org": urllib.error.URLError("down"),
+        "gh-proxy.com": urllib.error.URLError("down"),
+        "api.github.com": _JSON_BYTES,
+    })
+    _install_opener(monkeypatch, opener)
+    info = Updater(_settings(), current_version="1.0.0").check()
+    hosts = [url.split("/")[2] for url, _ in opener.seen]
+    assert hosts == ["lcsay.lamacoco.live", "v4.gh-proxy.org", "gh-proxy.com", "api.github.com"]
+    assert info.trusted is True
+
+
+def test_check_kind_header_only_goes_to_home(monkeypatch, default_home):
+    import urllib.error
+
+    opener = _RecordingOpener({
+        "lcsay.lamacoco.live": urllib.error.URLError("down"),
+        "v4.gh-proxy.org": _JSON_BYTES,
+    })
+    _install_opener(monkeypatch, opener)
+    Updater(_settings(update_token="secret"), current_version="1.0.0").check(manual=True)
+    by_host = {url.split("/")[2]: {k.lower(): v for k, v in h.items()} for url, h in opener.seen}
+    assert by_host["lcsay.lamacoco.live"]["x-lcsay-check"] == "manual"
+    assert "x-lcsay-check" not in by_host["v4.gh-proxy.org"]
+    assert "authorization" not in by_host["lcsay.lamacoco.live"]     # token 不给自家入口
+    assert "authorization" not in by_host["v4.gh-proxy.org"]
+
+
+def test_check_auto_header(monkeypatch, default_home):
+    opener = _RecordingOpener({"/api/v1/release/latest": _JSON_BYTES})
+    _install_opener(monkeypatch, opener)
+    Updater(_settings(), current_version="1.0.0").check()
+    headers = {k.lower(): v for k, v in opener.seen[0][1].items()}
+    assert headers["x-lcsay-check"] == "auto"
+
+
+@pytest.mark.parametrize("value", ["none", "off", "direct", "0"])
+def test_home_can_be_disabled(monkeypatch, value):
+    monkeypatch.setenv("LCSAY_UPDATE_HOME", value)
+    assert Updater(_settings()).home == ""
+
+
+def test_home_not_used_for_other_repos(default_home):
+    assert Updater(_settings(update_repo="someone/else")).home == ""
+
+
+def test_home_rejects_non_https(monkeypatch):
+    monkeypatch.setenv("LCSAY_UPDATE_HOME", "http://evil.example")
+    assert Updater(_settings()).home == ""
+
+
+def test_sums_try_home_first(monkeypatch, default_home):
+    opener = _RecordingOpener({"/dl/v9.9.9/SHA256SUMS.txt": b"abc  x.zip\n"})
+    _install_opener(monkeypatch, opener)
+    updater = Updater(_settings(), current_version="1.0.0")
+    info = updater._parse_release(json.loads(_JSON_BYTES))
+    assert updater.fetch_sums(info) == "abc  x.zip\n"
+    assert opener.seen[0][0] == f"{HOME}/dl/v9.9.9/SHA256SUMS.txt"
+
+
+def test_parse_release_rejects_absurd_package_size():
+    payload = json.loads(_JSON_BYTES)
+    for bad in (600 * 1024 * 1024, 0, "garbage"):
+        payload["assets"][0]["size"] = bad
+        with pytest.raises(UpdateError):
+            Updater(_settings())._parse_release(payload)
+
+
+def test_parse_release_drops_oversized_sums_and_sig():
+    payload = json.loads(_JSON_BYTES)
+    payload["assets"][1]["size"] = 10 * 1024 * 1024
+    payload["assets"][2]["size"] = 10 * 1024 * 1024
+    info = Updater(_settings())._parse_release(payload)
+    assert info.sums_asset is None and info.sig_asset is None
+
+
+def test_oversized_json_is_a_failed_route(monkeypatch, default_home):
+    import lcsay.update as update_mod
+
+    huge = b"{" + b" " * (update_mod.MAX_JSON_BYTES + 10) + b"}"
+    opener = _RecordingOpener({"lcsay.lamacoco.live": huge, "v4.gh-proxy.org": _JSON_BYTES})
+    _install_opener(monkeypatch, opener)
+    info = Updater(_settings(), current_version="1.0.0").check()
+    assert info is not None
+    assert opener.seen[-1][0].startswith("https://v4.gh-proxy.org/")
+
+
+def test_oversized_sums_is_treated_as_missing(monkeypatch, default_home):
+    import lcsay.update as update_mod
+
+    opener = _RecordingOpener({"SHA256SUMS": b"x" * (update_mod.MAX_SMALL_ASSET_BYTES + 1)})
+    _install_opener(monkeypatch, opener)
+    updater = Updater(_settings(), current_version="1.0.0")
+    info = updater._parse_release(json.loads(_JSON_BYTES))
+    assert updater.fetch_sums(info) is None
+
+
+def _zip_info(size: int):
+    from lcsay.update import Asset
+
+    asset = Asset(name="LCSAY-9.9.9-win64.zip", size=size,
+                  api_url="https://api.github.com/repos/a/b/releases/assets/1",
+                  browser_url="https://github.com/a/b/releases/download/v9.9.9/"
+                              "LCSAY-9.9.9-win64.zip")
+    info = ReleaseInfo(tag="v9.9.9", version="v9.9.9", name="v9.9.9", notes="",
+                       published_at="", html_url="", assets=[asset])
+    info.zip_asset = asset
+    return info
+
+
+def test_download_aborts_stream_that_exceeds_declared_size(monkeypatch, tmp_path):
+    """没有 Content-Length、实际流得比声明多：超过声明就中止、删 .part、换线路。"""
+    import lcsay.update as update_mod
+
+    declared = 1000
+    good = b"z" * declared
+
+    class _Liar(_FakeResp):
+        def __init__(self):
+            super().__init__(b"x" * (declared * 50))
+            self.headers = {}
+
+    class _Opener:
+        def __init__(self):
+            self.tried = []
+
+        def open(self, request, timeout=None):
+            self.tried.append(request.full_url)
+            return _Liar() if len(self.tried) == 1 else _FakeResp(good)
+
+    opener = _Opener()
+    monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: opener)
+    monkeypatch.delenv("LCSAY_UPDATE_MIRROR", raising=False)
+    out = Updater(_settings()).download(_zip_info(declared), target_dir=tmp_path / "dl")
+    assert out.read_bytes() == good                 # 第二条线路才是对的
+    assert len(opener.tried) == 2
+
+
+def test_download_skips_route_whose_content_length_exceeds_declared(monkeypatch, tmp_path):
+    import lcsay.update as update_mod
+
+    declared = 1000
+
+    class _Big(_FakeResp):
+        def __init__(self):
+            super().__init__(b"")
+            self.headers = {"Content-Length": str(declared * 1000)}
+
+    class _Opener:
+        def open(self, request, timeout=None):
+            return _Big()
+
+    monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: _Opener())
+    monkeypatch.delenv("LCSAY_UPDATE_MIRROR", raising=False)
+    target = tmp_path / "dl"
+    with pytest.raises(UpdateError):
+        Updater(_settings()).download(_zip_info(declared), target_dir=target)
+    assert not list(target.glob("*.part"))          # 没留下半截包
+
+
+# ---------------------------------------------------------------- 更新说明
+def _release_list(*tags: str) -> bytes:
+    return json.dumps([
+        {"tag": t, "name": f"LCSAY {t[1:]}", "published_at": "2026-12-01T00:00:00Z",
+         "body": f"## {t}\n- change", "html_url": "", "assets": []} for t in tags
+    ]).encode()
+
+
+def test_fetch_changelog_filters_version_range(monkeypatch, default_home):
+    opener = _RecordingOpener({"/api/v1/releases": _release_list(
+        "v9.9.9", "v9.9.0", "v9.0.1", "v9.0.0", "v1.0.0")})
+    _install_opener(monkeypatch, opener)
+    updater = Updater(_settings(), current_version="9.0.0")
+    info = updater._parse_release(json.loads(_JSON_BYTES))      # tag v9.9.9
+    notes = updater.fetch_changelog(info)
+    assert [n.tag for n in notes] == ["v9.9.9", "v9.9.0", "v9.0.1"]   # 新到旧，不含 9.0.0
+    assert notes[0].date == "2026-12-01"
+
+
+def test_fetch_changelog_excludes_versions_newer_than_target(monkeypatch, default_home):
+    opener = _RecordingOpener({"/api/v1/releases": _release_list("v10.0.0", "v9.9.9", "v9.1.0")})
+    _install_opener(monkeypatch, opener)
+    updater = Updater(_settings(), current_version="9.0.0")
+    info = updater._parse_release(json.loads(_JSON_BYTES))
+    assert [n.tag for n in updater.fetch_changelog(info)] == ["v9.9.9", "v9.1.0"]
+
+
+def test_fetch_changelog_falls_back_to_release_body(monkeypatch, default_home):
+    import urllib.error
+
+    _install_opener(monkeypatch,
+                    _RecordingOpener({"lcsay.lamacoco.live": urllib.error.URLError("x")}))
+    updater = Updater(_settings(), current_version="9.0.0")
+    info = updater._parse_release(json.loads(_JSON_BYTES))
+    info.notes = "only this"
+    notes = updater.fetch_changelog(info)
+    assert len(notes) == 1 and notes[0].body == "only this"
+
+
+def test_fetch_changelog_empty_when_nothing_available(monkeypatch, default_home):
+    import urllib.error
+
+    _install_opener(monkeypatch,
+                    _RecordingOpener({"lcsay.lamacoco.live": urllib.error.URLError("x")}))
+    updater = Updater(_settings(), current_version="9.0.0")
+    info = updater._parse_release(json.loads(_JSON_BYTES))
+    assert updater.fetch_changelog(info) == []
+
+
+def test_fetch_changelog_survives_garbage(monkeypatch, default_home):
+    _install_opener(monkeypatch, _RecordingOpener({"/api/v1/releases": b"not json"}))
+    updater = Updater(_settings(), current_version="9.0.0")
+    info = updater._parse_release(json.loads(_JSON_BYTES))
+    assert updater.fetch_changelog(info) == []
+
+
+def test_fetch_changelog_disabled_home_uses_body(monkeypatch):
+    monkeypatch.setenv("LCSAY_UPDATE_HOME", "none")
+    updater = Updater(_settings(), current_version="9.0.0")
+    info = updater._parse_release(json.loads(_JSON_BYTES))
+    info.notes = "body"
+    assert [n.body for n in updater.fetch_changelog(info)] == ["body"]

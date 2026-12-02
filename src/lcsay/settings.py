@@ -621,6 +621,9 @@ class Settings:
     # 前缀式更新镜像，代理优先：默认 "" 用内置表（v4.gh-proxy.org → gh-proxy.com → 直连）；
     # "none"/"direct" 只用直连；也可以填自己的代理，如 "https://v4.gh-proxy.org/"。
     update_mirror: str = ""
+    # 自家入口（Cloudflare Worker）：查版本与取校验文件先问它。"" = 内置
+    # https://lcsay.lamacoco.live；"none"/"off" 关掉，回到只走镜像与直连。
+    update_home: str = ""
     # 代理返回的 release JSON 默认只算「发现新版本」，不能当校验锚（包和期望哈希
     # 都出自同一台代理 = 自证）。明确信任代理才打开这个开关。
     update_trust_proxy: bool = False

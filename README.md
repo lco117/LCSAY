@@ -100,7 +100,7 @@ live in VR. LCSAY is the desktop pipeline underneath that same idea, and it is f
 | TTS (speak the translation back) | ❌ | — |
 | UI languages | 7 | 3 |
 | Privacy | audio never leaves the machine; recognized text goes **only** to the endpoint you configure (a LAN endpoint = fully offline) | fully offline |
-| Telemetry | none | — |
+| Telemetry | none; the update check is counted per day and version only (see Privacy), and can be switched off | — |
 
 Read that table as: LCSAY wins on the **plumbing** — latency numbers you can measure,
 chatbox batching that does not overwrite itself, three outputs, a fully offline option —
@@ -127,9 +127,17 @@ the recognized text does go over the network** (unless you point the endpoint at
 
 A few honest notes:
 
-- **There is no telemetry.** No analytics, no crash reporting, no startup pings. The only
-  two outbound connections are "the translation endpoint you configured" and
-  "the GitHub release check".
+- **There is no analytics, crash reporting or startup ping.** The outbound connections are
+  "the translation endpoint you configured" and "the update check". The update check goes
+  through `lcsay.lamacoco.live` (a Cloudflare Worker that relays GitHub's release JSON and
+  `SHA256SUMS.txt`/`.sig`, then falls back to the mirrors and GitHub). That server only adds
+  one to a counter keyed by **date × app version** — no IP, device or account id is stored, and
+  nothing you say is ever sent. It exists so the maintainer can tell how many people are still
+  on an old version before deciding on a compatibility patch. Turn it off with
+  `update_home = "none"` in `config.json` or `LCSAY_UPDATE_HOME=none`; the check then uses the
+  mirrors and GitHub as before. Large downloads (the update zip) never go through it. Because
+  the signature on `SHA256SUMS.txt` is verified with a key built into the app, the relay can
+  decide how fast an update arrives, not what it contains.
 - **The history file is plaintext** (`history.jsonl`). That is a deliberate trade-off:
   you can `grep` it and import it straight into a spreadsheet. If that bothers you, point
   the data dir at an encrypted volume, or delete the file after use.

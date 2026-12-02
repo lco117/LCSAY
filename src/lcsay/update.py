@@ -30,6 +30,15 @@
    `asset.digest` 兜底；代理给的 JSON 且没有签名时只打开下载页，不自动安装
    （`can_auto_install()`）。这条只管 v1.1.0 及更早那些没签过的包。
 
+6. **自家入口（lcsay.lamacoco.live）排在最前，只管「查」和「校验文件」。** 查版本 JSON、
+   SHA256SUMS.txt、.sig 先问自家的 Cloudflare Worker（它只是 GitHub 的搬运工，信任锚仍是
+   签名，所以它被拿下也投不了毒），挂了再回到 v4 → gh-proxy → 直连。大文件 zip 的线路
+   不变（v4 → gh-proxy → 直连），不占自家带宽。Worker 只累加「日期 × 版本号」的计数。
+
+7. **所有读取都有硬上限。** release JSON、SHA256SUMS、.sig 是有界读；zip 以 JSON 里声明的
+   `asset.size` 为上限（并且 `asset.size` 本身不得超过 `MAX_PACKAGE_BYTES`），流超过声明
+   就中止并换线路。否则被代理喂「无穷数据」会把磁盘打满（TUF 的 endless data attack）。
+
    前缀式 = `镜像 + 完整原 URL`；两个镜像实测都能透传 api.github.com 与 Range（206）。
    `Authorization` 只发 GitHub 官方域名：镜像转发的是 `github.com/...` 静态路径，
    本来不吃 token，发过去只会白送。
@@ -80,6 +89,17 @@ MIRROR_ENV = "LCSAY_UPDATE_MIRROR"
 MIRROR_OFF = ("none", "off", "direct", "0")
 #: 明确信任代理时才会把镜像返回的 release JSON 当校验锚（默认关）
 TRUST_PROXY_ENV = "LCSAY_UPDATE_TRUST_PROXY"
+
+#: 自家入口：Cloudflare Worker，反代 GitHub 的 release JSON 与小文件，并按「日期 × 版本」计数。
+#: LCSAY_UPDATE_HOME 或设置里的 update_home 可覆盖；填 none/off/direct/0 关闭。
+HOME_DEFAULT = "https://lcsay.lamacoco.live"
+HOME_ENV = "LCSAY_UPDATE_HOME"
+
+#: 读取上限（endless data）：zip 另以 JSON 声明的 asset.size 为准，且不得超过这个值
+MAX_PACKAGE_BYTES = 512 * 1024 * 1024
+MAX_JSON_BYTES = 2 * 1024 * 1024
+MAX_SMALL_ASSET_BYTES = 64 * 1024        # SHA256SUMS.txt 与 .sig
+MAX_NOTES_BYTES = 20 * 1024              # 单个版本的更新说明
 
 #: 分离签名文件名（作为 release 资产一起上传）
 SIG_NAME = "SHA256SUMS.txt.sig"
@@ -227,6 +247,29 @@ class _Cancelled(UpdateError):
     """用户点了取消：换线路也没意义，直接上抛。"""
 
 
+class _Oversize(UpdateError):
+    """这条线路给的字节比发布声明的多：丢掉半截包，换线路。"""
+
+
+def _read_capped(resp, cap: int, what: str = "响应") -> bytes:
+    """读 resp，最多 cap 字节；超出直接抛错，不把剩下的读进内存或写进磁盘。"""
+    out = bytearray()
+    while True:
+        chunk = resp.read(64 * 1024)
+        if not chunk:
+            return bytes(out)
+        out += chunk
+        if len(out) > cap:
+            raise UpdateError(f"{what}超过 {cap} 字节上限：拒绝继续读取")
+
+
+def _as_int(value) -> int:
+    try:
+        return int(value or 0)
+    except (TypeError, ValueError):
+        return 0
+
+
 # ---------------------------------------------------------------- 版本比较
 def parse_version(text: str) -> tuple[int, ...]:
     """'v1.2.3' / '1.2' / '1.2.3-beta.1' → (1,2,3)。无法解析返回 ()。"""
@@ -295,6 +338,20 @@ class ReleaseInfo:
             "route": self.route,
             "trusted": self.trusted,
         }
+
+
+@dataclass
+class ReleaseNote:
+    """一个版本的更新说明（来自本站 /api/v1/releases，或退回当前 release 的 body）。"""
+
+    tag: str
+    name: str
+    published_at: str
+    body: str
+
+    @property
+    def date(self) -> str:
+        return (self.published_at or "")[:10]
 
 
 @dataclass
@@ -375,6 +432,7 @@ class Updater:
         self.current_version = current_version or __version__
         self.last_route = ""        # 最近一次成功的绝对 URL
         self.last_sums_route = ""
+        self._check_kind = ""       # "auto" | "manual"：只发给自家入口，用来区分手点与自动
 
     # ---------- 配置 ----------
     def settings(self):
@@ -410,6 +468,34 @@ class Updater:
                 continue
             out.append(item if item.endswith("/") else item + "/")
         return out
+
+    @property
+    def home(self) -> str:
+        """自家入口的根（不带末尾斜杠）；关闭、非 https、或用了别的仓库时返回空串。
+
+        Worker 只反代 lco117/LCSAY 一个仓库，所以换了 update_repo 就不走它。
+        """
+        raw = (os.environ.get(HOME_ENV)
+               or getattr(self.settings(), "update_home", "") or "").strip()
+        if raw.lower() in MIRROR_OFF:
+            return ""
+        raw = raw or HOME_DEFAULT
+        if not raw.startswith("https://"):
+            return ""
+        if self.repo.lower() != DEFAULT_REPO.lower():
+            return ""
+        return raw.rstrip("/")
+
+    def _prefixes(self) -> tuple[str, ...]:
+        """允许访问的非 GitHub 前缀：登记过的镜像 + 自家入口。"""
+        out = list(self.mirrors)
+        if self.home:
+            out.append(self.home + "/")
+        return tuple(out)
+
+    def _is_home(self, url: str) -> bool:
+        home = self.home
+        return bool(home) and url.startswith(home + "/")
 
     @staticmethod
     def _is_github(url: str) -> bool:
@@ -451,9 +537,11 @@ class Updater:
         return bool(raw)
 
     def _headers(self, accept: str = "application/vnd.github+json",
-                 route_url: str = "") -> dict:
+                 route_url: str = "", check: str = "") -> dict:
         headers = {"User-Agent": USER_AGENT, "Accept": accept,
                    "X-GitHub-Api-Version": "2022-11-28"}
+        if check and route_url and self._is_home(route_url):
+            headers["X-LCSAY-Check"] = check      # 只发自家入口；GitHub 与镜像不需要
         # token 只发 GitHub 官方域名：镜像转发的是 github.com/... 静态路径，
         # 本来不吃 Authorization，发过去只会白送；私有仓库请走直连。
         if self.token and (not route_url or self._is_github(route_url)):
@@ -461,11 +549,12 @@ class Updater:
         return headers
 
     # ---------- 查询 ----------
-    def check(self, timeout: float = 10.0) -> ReleaseInfo | None:
+    def check(self, timeout: float = 10.0, manual: bool = False) -> ReleaseInfo | None:
         """有更新返回 ReleaseInfo，已是最新返回 None；网络/权限问题抛 UpdateError。"""
         if not bool(getattr(self.settings(), "check_updates", True)):
             return None
         url = f"{API_ROOT}/repos/{self.repo}/releases/latest"
+        self._check_kind = "manual" if manual else "auto"
         payload = self._get_json(url, timeout)
         info = self._parse_release(payload)
         info.route = self._route_label(self.last_route)
@@ -480,19 +569,25 @@ class Updater:
         return info
 
     def _get_json(self, url: str, timeout: float = 10.0):
-        return self._read_json(self._routes(url), timeout)
+        urls = self._routes(url)
+        home = self.home
+        if home and url.endswith("/releases/latest"):
+            urls.insert(0, f"{home}/api/v1/release/latest")      # 自家入口排第一
+        return self._read_json(urls, timeout)
 
     def _read_json(self, urls: list[str], timeout: float = 10.0):
         """按线路表依次取 JSON：镜像优先，直连垫底，全失败才报错。"""
-        prefixes = tuple(self.mirrors)
+        prefixes = self._prefixes()
         failures: list[str] = []
         codes: set[int] = set()
         for url in urls:
             self._assert_allowed(url, prefixes)
-            request = urllib.request.Request(url, headers=self._headers(route_url=url))
+            request = urllib.request.Request(
+                url, headers=self._headers(route_url=url, check=self._check_kind))
             try:
                 with urllib.request.build_opener().open(request, timeout=timeout) as resp:
-                    payload = json.loads(resp.read().decode("utf-8"))
+                    payload = json.loads(
+                        _read_capped(resp, MAX_JSON_BYTES, "Release JSON").decode("utf-8"))
                 self.last_route = url
                 return payload
             except urllib.error.HTTPError as exc:
@@ -500,7 +595,7 @@ class Updater:
                 failures.append(f"HTTP {exc.code} @ {self._route_label(url)}")
             except urllib.error.URLError as exc:
                 failures.append(f"{exc.reason} @ {self._route_label(url)}")
-            except (TimeoutError, OSError, ValueError) as exc:
+            except (TimeoutError, OSError, ValueError, UpdateError) as exc:
                 failures.append(f"{exc} @ {self._route_label(url)}")
             log.info("取 Release JSON 失败（%s）：%s", self._route_label(url), failures[-1])
         if 404 in codes:
@@ -518,7 +613,7 @@ class Updater:
         for item in payload.get("assets") or []:
             assets.append(Asset(
                 name=str(item.get("name") or ""),
-                size=int(item.get("size") or 0),
+                size=_as_int(item.get("size")),
                 api_url=str(item.get("url") or ""),
                 browser_url=str(item.get("browser_download_url") or ""),
                 digest=str(item.get("digest") or ""),
@@ -537,6 +632,15 @@ class Updater:
         info.sig_asset = next((a for a in assets if a.name.lower() == SIG_NAME.lower()), None)
         if info.zip_asset is None:
             raise UpdateError(f"{tag} 里没有 Windows 安装包（LCSAY-*-win64.zip）")
+        # 体积声明必须落在合理范围：下载上限就是它，不设限等于让上游决定我们写多少盘
+        if not 0 < info.zip_asset.size <= MAX_PACKAGE_BYTES:
+            raise UpdateError(
+                f"{tag} 的安装包体积声明不合理（{info.zip_asset.size} 字节）：拒绝这个发布")
+        # 校验和与签名都是小文件；声明得过大就当它不存在（回到无签名的降级规则）
+        if info.sums_asset is not None and info.sums_asset.size > MAX_SMALL_ASSET_BYTES:
+            info.sums_asset = None
+        if info.sig_asset is not None and info.sig_asset.size > MAX_SMALL_ASSET_BYTES:
+            info.sig_asset = None
         # 版本绑定：包名里的版本必须等于 tag。签名只覆盖 SHA256SUMS.txt、不覆盖 tag，
         # 不绑的话「拿旧包的合法签名 + 谎报新 tag」就能做成回滚安装。
         name_version = parse_version(info.zip_asset.name)
@@ -596,8 +700,10 @@ class Updater:
             urls.append(asset.api_url)
         if asset.browser_url:
             urls.append(asset.browser_url)
-        prefixes = tuple(self.mirrors)
+        prefixes = self._prefixes()
         last_error: Exception | None = None
+        # 本次下载的硬上限：发布声明的体积（parse 阶段已保证 0 < size <= MAX_PACKAGE_BYTES）
+        limit = min(asset.size, MAX_PACKAGE_BYTES) if asset.size > 0 else MAX_PACKAGE_BYTES
 
         for index, url in enumerate(urls, 1):
             self._assert_allowed(url, prefixes)
@@ -619,6 +725,9 @@ class Updater:
                     length = int(resp.headers.get("Content-Length") or 0)
                     if have and getattr(resp, "status", 200) != 206:
                         have = 0                      # 服务端不认 Range，从头来
+                    if length and have + length > limit:
+                        raise _Oversize(
+                            f"线路声称 {have + length} 字节，超过发布声明的 {limit} 字节")
                     total = (length + have) if length else asset.size
                     progress.total = max(total, asset.size, have)
                     progress.done = have
@@ -632,11 +741,22 @@ class Updater:
                                 break
                             fh.write(chunk)
                             progress.done += len(chunk)
+                            if progress.done > limit:
+                                raise _Oversize(
+                                    f"下载量超过发布声明的 {limit} 字节：中止这条线路")
                 if asset.size and part.stat().st_size < asset.size:
                     raise UpdateError(
                         f"下载不完整：{part.stat().st_size} / {asset.size} 字节")
             except _Cancelled:
                 raise
+            except _Oversize as exc:
+                last_error = exc
+                try:
+                    part.unlink()          # 超量的字节一个也不留在盘上
+                except OSError:
+                    pass
+                log.warning("线路 %s 被拒：%s", label, exc)
+                continue
             except urllib.error.HTTPError as exc:
                 last_error = exc
                 if exc.code == 416:
@@ -658,22 +778,27 @@ class Updater:
 
         raise UpdateError(f"下载失败（{len(urls)} 条线路都试过）：{last_error}")
 
-    def _fetch_asset_bytes(self, asset: Asset | None, timeout: float = 15.0) -> bytes | None:
-        """按线路表（代理优先）取一个小资产的原始字节；全失败返回 None。"""
-        if asset is None:
+    def _fetch_asset_bytes(self, asset: Asset | None, timeout: float = 15.0,
+                           tag: str = "") -> bytes | None:
+        """取一个小资产的原始字节（有界读）：自家入口 → 镜像 → 直连；全失败返回 None。"""
+        if asset is None or asset.size > MAX_SMALL_ASSET_BYTES:
             return None
         base = asset.browser_url or asset.api_url
         if not base:
             return None
-        prefixes = tuple(self.mirrors)
-        for url in self._routes(base):
+        urls = self._routes(base)
+        home = self.home
+        if home and tag and asset.name and "/" not in asset.name:
+            urls.insert(0, f"{home}/dl/{tag}/{asset.name}")
+        prefixes = self._prefixes()
+        for url in urls:
             self._assert_allowed(url, prefixes)
             request = urllib.request.Request(
                 url, headers=self._headers("application/octet-stream", route_url=url))
             try:
                 with urllib.request.build_opener().open(request, timeout=timeout) as resp:
-                    return resp.read()
-            except (urllib.error.URLError, urllib.error.HTTPError, OSError) as exc:
+                    return _read_capped(resp, MAX_SMALL_ASSET_BYTES, asset.name)
+            except (urllib.error.URLError, urllib.error.HTTPError, OSError, UpdateError) as exc:
                 log.info("取 %s 失败（%s）：%s", asset.name, self._route_label(url), exc)
         return None
 
@@ -685,7 +810,7 @@ class Updater:
         """
         if info.sums_asset is None:
             return None
-        raw = self._fetch_asset_bytes(info.sums_asset, timeout)
+        raw = self._fetch_asset_bytes(info.sums_asset, timeout, tag=info.tag)
         if raw is None:
             log.warning("所有线路都取不到 %s", SUMS_NAME)
             return None
@@ -697,7 +822,7 @@ class Updater:
 
     def fetch_signature(self, info: ReleaseInfo, timeout: float = 15.0) -> str | None:
         """取 SHA256SUMS.txt.sig（同样代理优先，反正要过公钥验签）。"""
-        raw = self._fetch_asset_bytes(info.sig_asset, timeout)
+        raw = self._fetch_asset_bytes(info.sig_asset, timeout, tag=info.tag)
         if raw is None:
             return None
         try:
@@ -705,6 +830,44 @@ class Updater:
         except UnicodeDecodeError:
             log.warning("%s 不是合法 UTF-8", SIG_NAME)
             return None
+
+    def fetch_changelog(self, info: ReleaseInfo, timeout: float = 8.0,
+                        limit: int = 10) -> list[ReleaseNote]:
+        """从当前版本（不含）到 info 这一版（含）之间每个版本的更新说明，新的在前。
+
+        走自家入口的 /api/v1/releases；取不到就退回只有这一版的 `info.notes`（可能为空列表）。
+        这是锦上添花：任何失败都不能影响更新本身，所以绝不抛异常。
+        """
+        fallback = ([ReleaseNote(info.tag, info.name, info.published_at,
+                                 info.notes[:MAX_NOTES_BYTES])]
+                    if (info.notes or "").strip() else [])
+        home = self.home
+        if not home:
+            return fallback
+        url = f"{home}/api/v1/releases?limit=30"
+        try:
+            self._assert_allowed(url, self._prefixes())
+            request = urllib.request.Request(url, headers=self._headers(route_url=url))
+            with urllib.request.build_opener().open(request, timeout=timeout) as resp:
+                data = json.loads(_read_capped(resp, MAX_JSON_BYTES, "更新日志").decode("utf-8"))
+        except (urllib.error.URLError, OSError, ValueError, UpdateError) as exc:
+            log.info("取更新日志失败：%s", exc)
+            return fallback
+        if not isinstance(data, list):
+            return fallback
+        notes: list[ReleaseNote] = []
+        for item in data:
+            if not isinstance(item, dict):
+                continue
+            tag = str(item.get("tag") or "")
+            # current < tag <= info.tag
+            if not is_newer(tag, self.current_version) or is_newer(tag, info.tag):
+                continue
+            notes.append(ReleaseNote(tag, str(item.get("name") or tag),
+                                     str(item.get("published_at") or ""),
+                                     str(item.get("body") or "")[:MAX_NOTES_BYTES]))
+        notes.sort(key=lambda n: parse_version(n.tag), reverse=True)
+        return notes[:limit] or fallback
 
     @staticmethod
     def sha256_of(path: Path) -> str:

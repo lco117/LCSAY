@@ -152,11 +152,18 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 
 | 线路 | 用途 | 本机 2026-12 实测 |
 |---|---|---|
+| `https://lcsay.lamacoco.live/`（自家 Worker，仓库 `lcsay-web`） | **只管查版本、取 `SHA256SUMS.txt` / `.sig`、取更新说明**，排在最前；不碰 zip | 反代 GitHub，边缘缓存 300 s；顺手按「日期 × 版本」计数 |
 | `https://v4.gh-proxy.org/` | 查版本（透传 api.github.com）、取校验和、下包 | 3.35–24.9 MB/s，`/api` 0.6 s |
 | `https://gh-proxy.com/` | 同上，第二选择 | 0.26 MB/s |
 | 直连 `api.github.com` | 查版本、取校验和（小文件够用） | JSON 1.0 s，sums 1.7 s |
 | 直连 `github.com/.../releases/download/...` | 垫底 | 无系统代理时**不通**（12 s 零字节超时）；有系统代理时经它走，86 MB 用 44.6 s（1.84 MB/s） |
 | 直连 `release-assets.githubusercontent.com` | 垫底 | 不通（618 / 断连） |
+
+自家入口的覆盖：环境变量 `LCSAY_UPDATE_HOME` → 设置项 `update_home` → 内置
+`HOME_DEFAULT`；`none`/`off`/`direct`/`0` 关闭（回到只走镜像与直连）。换了 `update_repo` 也
+不走它（Worker 只反代 `lco117/LCSAY` 一个仓库）。老版本（1.1.0 及更早）不认它，但把
+`update_mirror` 填成 `https://lcsay.lamacoco.live/` 就能当前缀式镜像用（Worker 带 gh-proxy 形状的垫片，
+只放行本仓库）。
 
 覆盖方式（优先级从高到低）：环境变量 `LCSAY_UPDATE_MIRROR` → 设置项 `update_mirror` →
 内置 `DEFAULT_MIRRORS`。值可以是单个前缀、多个用逗号/空格分隔，或 `none`/`direct`/`off`/`0`
@@ -174,10 +181,27 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 
 | 东西 | 线路顺序 | 需不需要信代理 |
 |---|---|---|
-| release JSON（版本号、下载地址） | 镜像（v4 → gh-proxy）→ 直连 | 不需要，签名才是锚 |
-| zip 字节流 | 镜像 → 直连 | 不需要，hash 对得上才装 |
-| `SHA256SUMS.txt` | 镜像 → 直连 | 不需要，验签 |
-| `SHA256SUMS.txt.sig` | 镜像 → 直连 | 不需要，公钥在程序里 |
+| release JSON（版本号、下载地址） | 自家入口 → 镜像（v4 → gh-proxy）→ 直连 | 不需要，签名才是锚 |
+| zip 字节流 | 镜像（v4 → gh-proxy）→ 直连（**不经自家入口**） | 不需要，hash 对得上才装 |
+| `SHA256SUMS.txt` | 自家入口 → 镜像 → 直连 | 不需要，验签 |
+| `SHA256SUMS.txt.sig` | 自家入口 → 镜像 → 直连 | 不需要，公钥在程序里 |
+| 更新说明（`/api/v1/releases`） | 只问自家入口，失败退回 release 自带的 body | 只是展示文本，不参与校验 |
+
+### 读取上限（endless data）
+
+`asset.size` 来自可能被代理控制的 JSON，所以**所有读取都有硬上限**，不信上游自报：
+
+| 对象 | 上限 | 超出时 |
+|---|---|---|
+| release JSON / 更新说明列表 | `MAX_JSON_BYTES` = 2 MiB | 当作这条线路失败，换下一条 |
+| `SHA256SUMS.txt`、`.sig` | `MAX_SMALL_ASSET_BYTES` = 64 KiB（声明与实读都查） | 当作没有这个文件 |
+| zip | JSON 声明的 `asset.size`，且声明本身不得 ≤ 0 或 > `MAX_PACKAGE_BYTES`（512 MiB） | `Content-Length` 超声明直接跳线路；流超声明立即中止、删 `.part`、换线路 |
+
+### 自家入口的统计
+
+Worker（独立仓库 `lcsay-web`，D1 库 `LCSAY`）只记 `日期 × 版本号 × 类型` 的计数：
+`check_auto` / `check_manual`（客户端带 `X-LCSAY-Check` 头）与 `install`（用户点了「下载并安装」
+后才会取 `.sig`）。不存 IP、UA 原文、国家或任何标识。看板在 `/stats`，受 Cloudflare Access 保护。
 
 `update_trust_proxy=true` / `LCSAY_UPDATE_TRUST_PROXY=1` 只影响「没有签名的老包」能否自动安装，
 不影响新包 —— 新包一律验签。
