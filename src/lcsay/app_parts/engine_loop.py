@@ -168,8 +168,11 @@ class EngineLoopMixin:
                 self._show_update_toast(payload)
             elif name == "update_notes":
                 self._on_update_notes(payload)
+            elif name == "update_ready":
+                self._confirm_update_restart(payload)
             elif name == "update_error":
-                self._update_failed(str(payload.get("message", "")))
+                self._update_failed(str(payload.get("message", "")),
+                                    canceled=bool(payload.get("canceled")))
             elif name == "update_done":
                 self._finish_update(payload)
             elif name == "info":

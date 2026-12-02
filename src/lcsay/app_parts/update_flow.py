@@ -7,6 +7,7 @@ import threading
 import time
 import tkinter as tk
 import webbrowser
+from pathlib import Path
 
 from ..i18n import tr
 from ..theme import (
@@ -71,7 +72,7 @@ class UpdateMixin:
         row = tk.Frame(inner, bg=p.surface)
         row.pack(fill="x")
         self.toast_primary = RoundButton(
-            row, "下载并安装", self._start_update, p, kind="primary",
+            row, "下载并安装", self._update_primary, p, kind="primary",
             width=132, height=34, radius=9, font=(BASE_FONT, 10, "bold"), bg=p.surface)
         self.toast_primary.pack(side="left")
         self.toast_later = RoundButton(
@@ -184,11 +185,13 @@ class UpdateMixin:
             pass
 
     def _later_update(self) -> None:
+        self._cancel_update_download()
         self._hide_update_toast()
         save_state(last_check_ts=time.time())
         self.status_label.configure(text="稍后提醒（24 小时内不再检查）")
 
     def _skip_update(self) -> None:
+        self._cancel_update_download()
         if self.update_info is not None:
             self.settings.skipped_version = self.update_info.tag.lstrip("v")
             try:
@@ -253,26 +256,70 @@ class UpdateMixin:
         self.update_busy = True
         self.update_cancel.clear()
         self.update_progress = DownloadProgress()
-        self.toast_primary.configure_text("下载中…")
+        self.toast_primary.configure_text("取消")
         self._toast_show_bar(True)
-        self.toast_primary.set_enabled(False)
-        self.toast_later.set_enabled(False)
-        self.toast_skip.set_enabled(False)
+        self.toast_primary.set_enabled(True)       # 下载中点它 = 取消
+        self.toast_later.set_enabled(True)
+        self.toast_skip.set_enabled(True)
 
         def work() -> None:
             try:
                 path = self.updater.download(info, progress=self.update_progress,
                                              cancel=self.update_cancel)
                 self.updater.verify_package(info, path)
-                plan = self.updater.apply(path, restart=True)
-                self.events.put(("update_done", plan))
+                # 到这里包已下完并验过签。真正「动手」（起替换脚本、关程序）要等用户确认：
+                # 录音和本地翻译模型会被打断，不能在用户没留意时发生。
+                self.events.put(("update_ready", {"path": str(path), "tag": info.tag}))
             except UpdateError as exc:
-                self.events.put(("update_error", {"message": str(exc)}))
+                self.events.put(("update_error", {"message": str(exc),
+                                                  "canceled": self.update_cancel.is_set()}))
             except Exception as exc:
                 log.exception("更新失败")
                 self.events.put(("update_error", {"message": f"更新失败：{exc}"}))
 
         threading.Thread(target=work, name="update-download", daemon=True).start()
+
+    def _update_primary(self) -> None:
+        """主按钮：空闲时「下载并安装」，下载中是「取消」。"""
+        if self.update_busy:
+            self.update_cancel.set()
+            self.toast_detail.configure(text=tr("正在取消…"))
+            return
+        self._start_update()
+
+    def _cancel_update_download(self) -> None:
+        """「稍后 / 跳过」时如果还在下载，先把下载停掉（.part 留着，下次接着下）。"""
+        if self.update_busy:
+            self.update_cancel.set()
+
+    def _confirm_update_restart(self, payload: dict) -> None:
+        """包已校验通过：问一次，确认了才起替换脚本并退出。"""
+        path, tag = payload["path"], payload.get("tag", "")
+
+        def after(ok) -> None:
+            if not ok:
+                self._update_failed(tr("已取消安装，随时可以再点「下载并安装」"))
+                return
+            self.toast_detail.configure(text=tr("准备重启安装…"))
+
+            def work() -> None:
+                try:
+                    plan = self.updater.apply(Path(path), restart=True)
+                    self.events.put(("update_done", plan))
+                except UpdateError as exc:
+                    self.events.put(("update_error", {"message": str(exc)}))
+                except Exception as exc:
+                    log.exception("启动替换脚本失败")
+                    self.events.put(("update_error", {"message": f"更新失败：{exc}"}))
+
+            threading.Thread(target=work, name="update-apply", daemon=True).start()
+
+        self._ask_styled(
+            "安装更新并重启？",
+            tr("{tag} 已下载并校验通过。点「立即重启安装」后 LCSAY 会关闭："
+               "正在进行的录音和已加载的本地翻译模型会被中断，装完自动重新打开。",
+               tag=tag),
+            "立即重启安装", "稍后", on_done=after)
 
     def _on_update_progress(self) -> None:
         progress = self.update_progress
@@ -295,8 +342,15 @@ class UpdateMixin:
         elif progress.phase == "staged":
             self.toast_detail.configure(text="准备重启安装…")
 
-    def _update_failed(self, message: str) -> None:
+    def _update_failed(self, message: str, canceled: bool = False) -> None:
         self.update_busy = False
+        self.update_cancel.clear()
+        if canceled:                      # 用户自己点的取消：回到初始状态，不算失败
+            self._toast_show_bar(False)
+            self.toast_primary.configure_text("下载并安装")
+            self.toast_detail.configure(text=tr("已取消下载"))
+            self.status_label.configure(text=tr("已取消下载"))
+            return
         self._model_loading = False
         self._toast_show_bar(False)
         self.toast_primary.configure_text("重试")

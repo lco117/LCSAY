@@ -467,5 +467,11 @@
  "这个版本没有填写更新说明。": "This release has no notes.",
  "上次更新没有完成": "Last update did not finish",
  "上次更新没有完成，原因：{reason}": "The last update did not finish. Reason: {reason}",
- "知道了": "Got it"
+ "知道了": "Got it",
+ "已取消下载": "Download canceled",
+ "正在取消…": "Canceling…",
+ "已取消安装，随时可以再点「下载并安装」": "Install canceled — click “Download & install” any time",
+ "安装更新并重启？": "Install update and restart?",
+ "{tag} 已下载并校验通过。点「立即重启安装」后 LCSAY 会关闭：正在进行的录音和已加载的本地翻译模型会被中断，装完自动重新打开。": "{tag} is downloaded and verified. After you click “Restart & install”, LCSAY will close: any recording in progress and the loaded local translation model will be interrupted, and the app reopens when done.",
+ "立即重启安装": "Restart & install"
 }
