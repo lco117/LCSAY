@@ -59,13 +59,33 @@ def test_single_click_toggles_detail(qtbot, ctx):
     ctx.session.add(ROWS[0])
     win.show()
     page._on_row_clicked(page.model.index(0, 2))
-    assert page.detail_box.isVisible()
-    assert "单击同一行" in page.detail_text.toPlainText()
+    assert page.detail.isVisible()
+    assert "单击同一行" in page.detail.text.toPlainText()
     page._on_row_clicked(page.model.index(0, 3))        # 再点同一行：收起
-    assert not page.detail_box.isVisible()
+    assert page.detail is None and page.model.rowCount() == 1
     page._on_row_clicked(page.model.index(0, 2))
-    page.detail_close.click()
-    assert not page.detail_box.isVisible()
+    page.detail.close_button.click()
+    assert page.detail is None
+    win.allow_close()
+
+
+def test_detail_opens_below_the_clicked_row(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    for row in ROWS:
+        ctx.session.add(row)
+    win.show()
+    page._on_row_clicked(page.model.index(1, 2))
+    assert page.model.rowCount() == 4 and page.model.item_index(2) is None
+    assert page.table.indexWidget(page.model.index(2, 0)) is page.detail
+    assert page.table.columnSpan(2, 0) == 7
+    assert page.table.rowViewportPosition(2) > page.table.rowViewportPosition(1)
+    assert page._selected_items() == [page.model.rows[1]]
+    ctx.session.add(dict(ROWS[0]))                      # 展开时又来一条：排在最后
+    assert page.model.item_index(4) == 3 and page.table_hint.text() == "共 4 条"
+    page._on_row_clicked(page.model.index(3, 2))        # 点详情行下面那条（记录下标 2）
+    assert page.model.expanded == 2 and page.table.columnSpan(2, 0) == 1
+    page.search.setText("好啊")                          # 过滤重建：收起
+    assert page.detail is None and page.model.rowCount() == 1
     win.allow_close()
 
 

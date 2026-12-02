@@ -1,7 +1,7 @@
 """首页：状态与主按钮、实时字幕与电平、两条通道、本次会话表格。
 
 表格固定七列（时间 / 来源 / 原文 / 译文 / STT / 翻译 / chatbox）；
-单击一行在表格上方展开完整内容，再单击同一行、点 ✕ 或按 Esc 收起。
+单击一行就在它下面插一行展开完整内容，再单击同一行、点 ✕ 或按 Esc 收起。
 """
 
 from __future__ import annotations
@@ -12,11 +12,13 @@ from pathlib import Path
 
 from PySide6.QtCore import (
     QAbstractTableModel,
+    QEvent,
     QModelIndex,
     QPersistentModelIndex,
     Qt,
+    QTimer,
 )
-from PySide6.QtGui import QKeySequence, QShortcut
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
@@ -28,6 +30,9 @@ from PySide6.QtWidgets import (
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
     QTableView,
     QToolButton,
     QVBoxLayout,
@@ -38,6 +43,7 @@ from ...export import NL, TAB, exporters, get_exporter
 from ...hotkey import format_hotkey
 from ...i18n import tr
 from ...outputs import set_clipboard
+from ...palette import blend
 from ...paths import history_path
 from ...ui_common import (
     CHANNEL_LABELS,
@@ -53,7 +59,7 @@ from ...ui_common import (
 from .. import icons
 from ..context import AppContext
 from ..controllers import ensure_controllers
-from ..theme import Tokens
+from ..theme import Tokens, current_tokens
 from ..widgets.controls import ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
 from . import Page, PageSpec
@@ -96,15 +102,51 @@ _ROOT = QModelIndex()
 
 
 class SessionModel(QAbstractTableModel):
-    """表格模型：`rows` 是当前显示的记录（已按搜索过滤）。"""
+    """表格模型：`rows` 是当前显示的记录（已按搜索过滤）。
+
+    展开某条记录时，它下面多出一个「详情行」：视图行号与记录下标从那里起差一，
+    换算一律走 `item_index()`。
+    """
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.rows: list[dict] = []
         self._cells: list[tuple[str, ...]] = []
+        self.expanded: int | None = None        # 展开着的记录下标
 
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = _ROOT) -> int:
-        return 0 if parent.isValid() else len(self.rows)
+        if parent.isValid():
+            return 0
+        return len(self.rows) + (self.expanded is not None)
+
+    def item_index(self, row: int) -> int | None:
+        """视图行号 → `rows` 下标；详情行与越界返回 None。"""
+        if self.expanded is not None and row > self.expanded:
+            if row == self.expanded + 1:
+                return None
+            row -= 1
+        return row if 0 <= row < len(self.rows) else None
+
+    def expand(self, index: int) -> int:
+        """在第 `index` 条记录下面插详情行，返回它的视图行号。"""
+        self.collapse()
+        self.beginInsertRows(QModelIndex(), index + 1, index + 1)
+        self.expanded = index
+        self.endInsertRows()
+        return index + 1
+
+    def collapse(self) -> None:
+        if self.expanded is None:
+            return
+        row = self.expanded + 1
+        self.beginRemoveRows(QModelIndex(), row, row)
+        self.expanded = None
+        self.endRemoveRows()
+
+    def flags(self, index: QModelIndex | QPersistentModelIndex) -> Qt.ItemFlag:
+        if index.isValid() and self.item_index(index.row()) is None:
+            return Qt.ItemFlag.ItemIsEnabled    # 详情行不参与选中
+        return super().flags(index)
 
     def columnCount(self, parent: QModelIndex | QPersistentModelIndex = _ROOT) -> int:
         return 0 if parent.isValid() else len(COLUMNS)
@@ -113,8 +155,11 @@ class SessionModel(QAbstractTableModel):
              role: int = Qt.ItemDataRole.DisplayRole) -> object:
         if not index.isValid():
             return None
+        row = self.item_index(index.row())
+        if row is None:
+            return None
         if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
-            text = self._cells[index.row()][index.column()]
+            text = self._cells[row][index.column()]
             if role == Qt.ItemDataRole.ToolTipRole:
                 return text if index.column() in (2, 3) and len(text) > 30 else None
             return text
@@ -132,16 +177,77 @@ class SessionModel(QAbstractTableModel):
 
     def set_rows(self, rows: list[dict]) -> None:
         self.beginResetModel()
+        self.expanded = None
         self.rows = list(rows)
         self._cells = [row_values(item) for item in self.rows]
         self.endResetModel()
 
     def append(self, item: dict) -> None:
-        position = len(self.rows)
+        position = self.rowCount()
         self.beginInsertRows(QModelIndex(), position, position)
         self.rows.append(item)
         self._cells.append(row_values(item))
         self.endInsertRows()
+
+
+class _RowDelegate(QStyledItemDelegate):
+    """选中 / 展开的行只是整行亮一点。
+
+    系统样式会给每个选中的格子各画一道强调色竖线，所以底色在这里自己铺，
+    选中、焦点、悬停这几个状态不交给样式画。
+    """
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem,
+              index: QModelIndex | QPersistentModelIndex) -> None:
+        model = index.model()
+        assert isinstance(model, SessionModel)
+        t = current_tokens()
+        row = model.item_index(index.row())
+        plain = QStyleOptionViewItem(option)
+        state = QStyle.StateFlag
+        selected = bool(option.state & state.State_Selected)
+        plain.state &= ~(state.State_Selected | state.State_HasFocus | state.State_MouseOver)
+        color = t.surface if row is None or row % 2 == 0 else t.alt
+        if row is not None and (selected or row == model.expanded):
+            color = blend(color, t.text, 0.09)
+        painter.fillRect(option.rect, QColor(color))
+        super().paint(painter, plain, index)
+
+
+class _DetailPanel(QWidget):
+    """详情行里的内容：只读文本（可选中复制）+ 右上角关闭。"""
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(8, 2, 8, 8)
+        self.box = QFrame(self)
+        self.box.setProperty("role", "detail")
+        outer.addWidget(self.box)
+        row = QHBoxLayout(self.box)
+        row.setContentsMargins(4, 4, 6, 4)
+        self.text = QPlainTextEdit(self.box)
+        self.text.setReadOnly(True)
+        self.text.setFrameShape(QFrame.Shape.NoFrame)
+        self.text.setProperty("role", "detail")
+        self.text.setPlainText(text)
+        row.addWidget(self.text, 1)
+        self.close_button = _icon_button("close", self.box)
+        row.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
+
+    def height_for(self, width: int, limit: int) -> int:
+        """给定行宽时需要多高（4~10 行，且不超过 `limit`）。"""
+        self.text.ensurePolished()
+        document = self.text.document().clone(self)
+        # 左右边距、关闭按钮和文本框内边距一共占掉约 80 px
+        document.setTextWidth(max(200, width - 80))
+        metrics = self.text.fontMetrics()
+        lines = document.documentLayout().documentSize().height()
+        if lines < 1 or lines > 200:            # 纯文本布局按行数给，富文本布局按像素给
+            lines = document.size().height() / metrics.lineSpacing()
+        document.deleteLater()
+        count = max(4, min(10, round(lines)))
+        return min(limit, count * metrics.lineSpacing() + 36)
 
 
 def _icon_button(name: str, parent: QWidget) -> QToolButton:
@@ -195,6 +301,7 @@ class HomePage(Page):
         self.session = ctx.session
         self._recording_key: tuple | None = None
         self._detail_item: dict | None = None
+        self.detail: _DetailPanel | None = None
         self._build_hero()
         self._build_caption()
         self._build_channels()
@@ -326,22 +433,6 @@ class HomePage(Page):
             head.addWidget(button)
         self.body.addLayout(head)
 
-        # 展开面板：单击一行时出现在表格上方，内容完整换行，列宽一个像素都不动
-        self.detail_box = QFrame(self)
-        self.detail_box.setProperty("role", "detail")
-        detail = QHBoxLayout(self.detail_box)
-        detail.setContentsMargins(4, 4, 6, 4)
-        self.detail_text = QPlainTextEdit(self.detail_box)
-        self.detail_text.setReadOnly(True)
-        self.detail_text.setFrameShape(QFrame.Shape.NoFrame)
-        self.detail_text.setProperty("role", "detail")
-        detail.addWidget(self.detail_text, 1)
-        self.detail_close = _icon_button("close", self.detail_box)
-        self.detail_close.clicked.connect(self._hide_detail)
-        detail.addWidget(self.detail_close, 0, Qt.AlignmentFlag.AlignTop)
-        self.detail_box.hide()
-        self.body.addWidget(self.detail_box)
-
         self.model = SessionModel(self)
         self.table = QTableView(self)
         self.table.setModel(self.model)
@@ -349,7 +440,8 @@ class HomePage(Page):
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
-        self.table.setAlternatingRowColors(True)
+        self.table.setItemDelegate(_RowDelegate(self.table))
+        self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
         self.table.setShowGrid(False)
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
@@ -365,6 +457,7 @@ class HomePage(Page):
             if not stretch:
                 header.resizeSection(column, width)
         self.table.clicked.connect(self._on_row_clicked)
+        self.table.viewport().installEventFilter(self)
         self.body.addWidget(self.table, 1)
         # Ctrl+C 复制选中行：只绑在表格上，在搜索框里按 Ctrl+C 还是复制文字
         copy = QShortcut(QKeySequence.StandardKey.Copy, self.table)
@@ -407,7 +500,7 @@ class HomePage(Page):
             self.table_hint.setText("")
         elif self._query():
             self.table_hint.setText(tr("共 {n} 条 · 显示 {m} 条", n=total,
-                                       m=self.model.rowCount()))
+                                       m=len(self.model.rows)))
         else:
             self.table_hint.setText(tr("共 {n} 条", n=total))
 
@@ -415,9 +508,10 @@ class HomePage(Page):
         query = self._query()
         if not query or _row_matches(item, query):
             self.model.append(item)
-            self.table.scrollToBottom()
+            if self.detail is None:             # 正看着某一条时别把它滚走
+                self.table.scrollToBottom()
             if query:
-                self.search_hint.setText(tr("匹配 {n} 条", n=self.model.rowCount()))
+                self.search_hint.setText(tr("匹配 {n} 条", n=len(self.model.rows)))
         self._update_hint()
 
     def _on_cleared(self) -> None:
@@ -433,28 +527,65 @@ class HomePage(Page):
         mods = QApplication.keyboardModifiers()
         if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
             return                              # 多选时不展开
-        if not index.isValid() or index.row() >= len(self.model.rows):
+        if not index.isValid():
             return
-        item = self.model.rows[index.row()]
+        row = self.model.item_index(index.row())
+        if row is None:
+            return
+        item = self.model.rows[row]
         if self._detail_item is item:
             self._hide_detail()
             return
         self._show_detail(item)
 
     def _show_detail(self, item: dict) -> None:
+        self._hide_detail()
+        position = next(i for i, other in enumerate(self.model.rows) if other is item)
+        row = self.model.expand(position)
         self._detail_item = item
-        self.detail_text.setPlainText(_row_detail(item, COLLAPSE_HINT))
-        self.detail_box.show()
-        document = self.detail_text.document()
-        document.setTextWidth(max(200, self.detail_text.viewport().width()))
-        lines = max(4, min(14, int(document.size().height())))
-        spacing = self.detail_text.fontMetrics().lineSpacing()
-        margin = int(document.documentMargin() * 2) + 12   # 文档边距 + QSS 上下 padding
-        self.detail_text.setFixedHeight(lines * spacing + margin)
+        panel = _DetailPanel(_row_detail(item, COLLAPSE_HINT), self.table.viewport())
+        panel.close_button.setIcon(icons.icon("close", self.ctx.tokens.dim, 14))
+        panel.close_button.clicked.connect(self._hide_detail)
+        self.detail = panel
+        self.table.setSpan(row, 0, 1, len(COLUMNS))
+        self.table.setIndexWidget(self.model.index(row, 0), panel)
+        self._fit_detail()
+        self.table.selectRow(position)
+        QTimer.singleShot(0, self, self._reveal_detail)        # 等滚动范围按新行高算好
+
+    def _reveal_detail(self) -> None:
+        """把详情行滚进视野；放不下时优先露出被点的那一行。"""
+        if self.model.expanded is None:
+            return
+        detail = self.model.expanded + 1
+        overflow = (self.table.rowViewportPosition(detail) + self.table.rowHeight(detail)
+                    - self.table.viewport().height())
+        room = self.table.rowViewportPosition(self.model.expanded)
+        if overflow > 0 and room > 0:
+            bar = self.table.verticalScrollBar()
+            bar.setValue(bar.value() + min(overflow, room))
+
+    def _fit_detail(self) -> None:
+        if self.detail is None or self.model.expanded is None:
+            return
+        view = self.table.viewport()
+        limit = max(110, view.height() - self.table.verticalHeader().defaultSectionSize())
+        self.table.setRowHeight(self.model.expanded + 1,
+                                self.detail.height_for(view.width(), limit))
 
     def _hide_detail(self) -> None:
         self._detail_item = None
-        self.detail_box.hide()
+        panel, self.detail = self.detail, None
+        if panel is None:
+            return
+        panel.hide()
+        self.table.clearSpans()
+        self.model.collapse()                   # 详情行一删，Qt 连带销毁面板
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.Resize and watched is self.table.viewport():
+            self._fit_detail()
+        return super().eventFilter(watched, event)
 
     # ---------- 复制 / 导出 ----------
     def _selected_items(self) -> list[dict]:
@@ -463,7 +594,8 @@ class HomePage(Page):
             current = self.table.currentIndex()
             if current.isValid():
                 rows = [current.row()]
-        return [self.model.rows[r] for r in rows if r < len(self.model.rows)]
+        found = (self.model.item_index(r) for r in rows)
+        return [self.model.rows[i] for i in found if i is not None]
 
     def _copy_selected(self) -> None:
         """复制选中的行：一行一句「原文<Tab>译文」，粘进聊天框就能用。"""
@@ -539,7 +671,8 @@ class HomePage(Page):
     def _on_theme(self, tokens: Tokens) -> None:
         self.mic_card.set_tokens(tokens)
         self.speaker_card.set_tokens(tokens)
-        self.detail_close.setIcon(icons.icon("close", tokens.dim, 14))
+        if self.detail is not None:
+            self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))
 
     def on_shown(self) -> None:
         self._refresh_channels()

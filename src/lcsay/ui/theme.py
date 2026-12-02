@@ -37,7 +37,7 @@ class Tokens:
     accent: str
     accent_text: str
     accent_fg: str
-    accent_soft: str          # rgba：侧边栏选中项、表格选中行
+    accent_soft: str          # rgba：侧边栏选中项、下拉与菜单选中项
     ok: str
     ok_soft: str              # rgba：状态胶囊底色
     danger: str
@@ -172,12 +172,10 @@ QFrame[role="detail"] {{
 }}
 QPlainTextEdit[role="detail"] {{ background: transparent; border: 0; padding: 4px 8px; }}
 QTableView[role="session"] {{
-    background: {t.surface}; alternate-background-color: {t.alt};
-    border: 1px solid {t.border}; border-radius: 10px; outline: 0;
-    selection-background-color: {t.accent_soft}; selection-color: {t.text};
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; outline: 0;
+    selection-color: {t.text};
 }}
 QTableView[role="session"]::item {{ padding: 0 8px; border: 0; }}
-QTableView[role="session"]::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
 QTableView[role="session"] QHeaderView::section {{
     background: {t.surface}; color: {t.dim}; border: 0;
     border-bottom: 1px solid {t.line}; padding: 8px 8px; font-size: 12px; font-weight: {BOLD};
