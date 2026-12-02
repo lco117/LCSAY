@@ -119,6 +119,15 @@ SIG_FORMAT = "lcsay-ed25519-v1"
 #: 没有它，攻击者能拿「旧版本的合法 sums + sig」配上伪造的新 tag 做回滚/替换。
 VERSION_LINE = "# lcsay-version:"
 
+#: 写在 SHA256SUMS.txt 里的吊销行（随校验和一起被签名）：`# lcsay-revoke: 0f805c0f`。
+#: 主钥匙泄露/丢失时，用备用钥匙签一个新版本，并在里面吊销主钥匙：客户端验过签名后把它记进
+#: 本机状态，之后主钥匙签的任何东西（包括攻击者拿泄露的私钥签的「新版」）一律拒绝。
+REVOKE_LINE = "# lcsay-revoke:"
+
+#: 写死在代码里的吊销名单：以后发版时把已作废的 keyid 加进来，新安装/新版本直接不信任它们
+#: （不需要等客户端先收到一个带吊销行的更新）。
+REVOKED_KEYS: frozenset[str] = frozenset()
+
 #: 内置的更新签名公钥：keyid = sha256(公钥)[:4].hex() → base64(32 字节公钥)。
 #: 私钥在离机介质上（scripts/gen_update_key.py 生成，scripts/sign_release.py 出包时签）。
 #: 换 key 时旧的**别删**：老版本程序只认它编进去那批，删了它们再也验不过新包。
@@ -455,6 +464,50 @@ class DownloadProgress:
 
 
 # ---------------------------------------------------------------- 签名
+def _norm_keyid(value: object) -> str:
+    return str(value or "").strip().lower()
+
+
+def revoked_keyids() -> frozenset[str]:
+    """已知被吊销的 keyid：代码里写死的 + 本机状态里记下的（收到过带吊销行的签名更新）。"""
+    state = load_state().get("revoked_keys")
+    learned = {_norm_keyid(k) for k in state} if isinstance(state, list) else set()
+    return frozenset({_norm_keyid(k) for k in REVOKED_KEYS} | learned) - {""}
+
+
+def parse_revocations(sums_text: str | bytes | None) -> list[str]:
+    """取 SHA256SUMS.txt 里的吊销行（只认 8 位十六进制 keyid，去重保序）。"""
+    if isinstance(sums_text, bytes):
+        sums_text = sums_text.decode("utf-8", "replace")
+    out: list[str] = []
+    for raw in (sums_text or "").splitlines():
+        line = raw.strip()
+        if not line.lower().startswith(REVOKE_LINE):
+            continue
+        keyid = _norm_keyid(line[len(REVOKE_LINE):])
+        if re.fullmatch(r"[0-9a-f]{8}", keyid) and keyid not in out:
+            out.append(keyid)
+    return out
+
+
+def apply_revocations(sums_bytes: bytes, signer_keyid: str) -> list[str]:
+    """签名已验过：把这份校验和里的吊销行记进本机状态，返回新增的 keyid。
+
+    规则（防止吊销机制自己变成攻击面）：
+    - 只有**未被吊销**的钥匙签的校验和才会走到这里（`verify_sums_signature` 先拒了被吊销的）；
+    - 一把钥匙不能吊销**它自己**（否则签错一个版本就把自己锁死、后面谁也发不了新版）；
+    - 已记下的永不撤销：回放一份旧的、不带吊销行的合法校验和，不会让被吊销的钥匙「复活」。
+    """
+    signer = _norm_keyid(signer_keyid)
+    known = revoked_keyids()
+    added = [k for k in parse_revocations(sums_bytes) if k != signer and k not in known]
+    if added:
+        merged = sorted(known | set(added))
+        save_state(revoked_keys=merged)
+        log.warning("签名更新吊销了这些钥匙：%s（签名者 %s）", ", ".join(added), signer)
+    return added
+
+
 def load_trusted_keys(keys: dict[str, str] | None = None) -> dict[str, bytes]:
     source = TRUSTED_KEYS if keys is None else keys
     out: dict[str, bytes] = {}
@@ -467,7 +520,8 @@ def load_trusted_keys(keys: dict[str, str] | None = None) -> dict[str, bytes]:
 
 
 def verify_sums_signature(sums_bytes: bytes, sig_text: str,
-                          keys: dict[str, str] | None = None) -> str:
+                          keys: dict[str, str] | None = None,
+                          revoked: frozenset[str] | set[str] | None = None) -> str:
     """验 `SHA256SUMS.txt` 的分离签名，返回命中的 keyid。
 
     失败一律抛 UpdateError：没有 sig 行、base64 坏、keyid 不认识、验签不过。
@@ -493,6 +547,12 @@ def verify_sums_signature(sums_bytes: bytes, sig_text: str,
     trusted = load_trusted_keys(keys)
     if not trusted:
         raise UpdateError("内置公钥表是空的（TRUSTED_KEYS）")
+    dead = revoked_keyids() if revoked is None else frozenset(_norm_keyid(k) for k in revoked)
+    if keyid and keyid in dead:
+        raise UpdateError(f"签名用的钥匙 {keyid} 已被吊销：拒绝（用备用钥匙签的版本才可信）")
+    trusted = {k: v for k, v in trusted.items() if k not in dead}
+    if not trusted:
+        raise UpdateError("内置公钥全部被吊销了：无法验证任何更新")
     candidates = {keyid: trusted[keyid]} if keyid and keyid in trusted else (
         trusted if not keyid else {})
     if not candidates:
@@ -1044,6 +1104,7 @@ class Updater:
             keyid = verify_sums_signature(sums_bytes, sig_text)
             signed = True
             log.info("校验和签名通过（keyid %s）", keyid)
+            apply_revocations(sums_bytes, keyid)
         elif require_signature:
             raise UpdateError(
                 f"没有 {SIG_NAME}：拒绝安装未签名的更新包（程序内置公钥验签）")

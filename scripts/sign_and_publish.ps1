@@ -19,7 +19,8 @@ param(
     [Parameter(Mandatory = $true)][string]$Tag,
     [string]$Key = "",          # 私钥文件；默认 ~/.lcsay-signing/lcsay-update.key，或环境变量 LCSAY_SIGNING_KEY
     [string]$Repo = "",         # owner/repo；默认取当前目录的仓库
-    [switch]$NoPublish          # 只上传 .sig，不转正（想先去网页上确认一眼）
+    [switch]$NoPublish,         # 只上传 .sig，不转正（想先去网页上确认一眼）
+    [string[]]$Revoke = @()     # 要吊销的 keyid（主钥匙泄露时：用备用钥匙签，并吊销主钥匙）
 )
 
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch { }
@@ -71,9 +72,13 @@ try {
     if (-not (Test-Path $py)) { $py = "python" }
     $signArgs = @("scripts\sign_release.py", "--sums", $sums)
     if ($Key) { $signArgs += @("--key", $Key) }
+    foreach ($id in $Revoke) { $signArgs += @("--revoke", $id) }
     & $py @signArgs
     if ($LASTEXITCODE -ne 0) { throw "签名失败（sign_release.py 退出码 $LASTEXITCODE）" }
 
+    # 吊销行写进了 SHA256SUMS.txt（它被签名覆盖），所以这时必须把改过的校验和一并传上去，
+    # 否则线上的校验和与签名对不上，所有客户端都会拒装。
+    if ($Revoke.Count -gt 0) { gh release upload $Tag @repoArgs $sums --clobber }
     gh release upload $Tag @repoArgs "$sums.sig" --clobber
     if ($NoPublish) {
         Write-Host "已上传 .sig，$Tag 仍是草稿。确认后：gh release edit $Tag --draft=false" -ForegroundColor Yellow

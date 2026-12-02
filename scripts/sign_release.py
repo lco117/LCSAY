@@ -24,16 +24,18 @@ import argparse
 import base64
 import hashlib
 import os
+import re
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from lcsay.ed25519 import public_key, sign, verify
-from lcsay.update import UpdateError, verify_sums_signature
+from lcsay.update import REVOKED_KEYS, UpdateError, verify_sums_signature
 
 FORMAT = "lcsay-ed25519-v1"
 VERSION_LINE = "# lcsay-version:"    # 与 lcsay.update.VERSION_LINE 保持一致
+REVOKE_LINE = "# lcsay-revoke:"      # 与 lcsay.update.REVOKE_LINE 保持一致
 
 
 def load_seed(path: str | None) -> bytes:
@@ -51,6 +53,10 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--sums", default="dist/SHA256SUMS.txt")
     parser.add_argument("--key", default=str(Path.home() / ".lcsay-signing" / "lcsay-update.key"))
     parser.add_argument("--out", default="", help="签名输出路径（默认 同目录 .sig）")
+    parser.add_argument(
+        "--revoke", action="append", default=[], metavar="KEYID",
+        help="在校验和里写吊销行，让客户端以后不再信任这个 keyid（可重复；也可用环境变量 "
+             "LCSAY_REVOKE_KEYIDS，逗号分隔）。主钥匙泄露时：用备用钥匙签 + --revoke 主钥匙。")
     args = parser.parse_args(argv)
 
     sums = Path(args.sums)
@@ -65,6 +71,24 @@ def main(argv: list[str] | None = None) -> int:
     seed = load_seed(args.key)
     public = public_key(seed)
     keyid = hashlib.sha256(public).hexdigest()[:8]
+    revoke = [k.strip().lower() for k in
+              list(args.revoke) + (os.environ.get("LCSAY_REVOKE_KEYIDS") or "").split(",")
+              if k.strip()]
+    for item in revoke:
+        if not re.fullmatch(r"[0-9a-f]{8}", item):
+            raise SystemExit(f"--revoke 要 8 位十六进制 keyid，拿到的是 {item!r}")
+        if item == keyid:
+            raise SystemExit(f"不能用 {keyid} 签名的同时吊销它自己（客户端会忽略这种吊销行）")
+    present = {line.strip().lower() for line in lines}
+    extra = [f"{REVOKE_LINE} {item}" for item in dict.fromkeys(revoke)
+             if f"{REVOKE_LINE} {item}" not in present]
+    if extra:
+        # 吊销行要在**签名之前**写进校验和：它必须被签名覆盖，客户端才肯信
+        text = payload.decode("utf-8")
+        payload = (text + ("" if text.endswith("\n") else "\n") + "\n".join(extra) + "\n"
+                   ).encode("utf-8")
+        sums.write_bytes(payload)
+        print("已写入吊销行：" + "，".join(item.split(":", 1)[1].strip() for item in extra))
     signature = sign(payload, seed)
     if not verify(payload, signature, public):
         raise SystemExit("自校验失败：签名实现有问题")
@@ -74,7 +98,9 @@ def main(argv: list[str] | None = None) -> int:
     # 用**客户端内置公钥表**再验一遍：私钥配错（CI secret 贴错、换过 key 没更新 TRUSTED_KEYS）
     # 时，签出来的包所有客户端都会拒装，必须在发布前就拦下，而不是发出去才发现。
     try:
-        verify_sums_signature(payload, sig_text)
+        # revoked 只取代码里写死的名单：自检看的是「一个干净的新客户端」的视角，
+        # 不能被这台开发机上的本地状态影响
+        verify_sums_signature(payload, sig_text, revoked=REVOKED_KEYS)
     except UpdateError as exc:
         raise SystemExit(
             f"签名与客户端内置公钥对不上（keyid {keyid}）：{exc}\n"
