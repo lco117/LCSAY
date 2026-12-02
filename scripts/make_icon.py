@@ -1,7 +1,7 @@
 """生成图标类资源，全部不依赖 Pillow：
 
 - `assets/lcsay.ico`   —— 窗口/可执行文件/托盘（32 位 BMP DIB 包一层 ICO 头）
-- `assets/lcsay.png`   —— Tk 用的同一图案（PhotoImage 只认 GIF/PNG，不认 ICO）
+- `assets/lcsay.png`   —— 界面用的同一图案（标题栏、窗口图标）
 - `docs/assets/lcsay-icon.png` —— README 顶部的项目图标（256×256）
 - `assets/github.png`  —— 「项目主页」按钮上的 GitHub 猫（白描边 + 透明底）
 

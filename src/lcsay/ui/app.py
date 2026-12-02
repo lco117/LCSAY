@@ -185,6 +185,7 @@ class LcsayQtApp:
             self.ctx.hotkeys.register_all()
         self.speaker_pin.start()
         self.startup.start()
+        log.info("界面已就绪")
 
     def quit(self) -> None:
         """真正退出：存盘、关引擎、退事件循环。"""

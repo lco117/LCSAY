@@ -12,7 +12,12 @@ r"""PyInstaller 打包配置（Windows，**单文件**）。
 资源定位已经兼容：`paths.py` 里 `resource_root()` 优先看 `sys._MEIPASS`。
 """
 
+import sys
+
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
+
+sys.path.insert(0, f"{SPECPATH}/packaging")
+from qt_trim import EXCLUDED_MODULES, trim
 
 datas = []
 binaries = []
@@ -44,11 +49,10 @@ hiddenimports += [
     "h11",
     "httpcore",
     "anyio",
-    "tkinter",
-    "tkinter.font",
-    "tkinter.ttk",
-    "tkinter.messagebox",
-    "tkinter.filedialog",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+    "PySide6.QtSvg",
 ]
 
 # 内置资源（Silero VAD v4）
@@ -56,9 +60,9 @@ datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
           ("src/lcsay/assets/fonts", "lcsay/assets/fonts"),
           # 界面语言包（i18n 运行时按 JSON 读取）
           ("src/lcsay/locales", "lcsay/locales"),
-          # 托盘图标：运行时用 LoadImageW 从文件读，必须在包里
+          # 托盘图标
           ("assets/lcsay.ico", "lcsay/assets"),
-          # 顶栏/任务栏图标（Tk 的 PhotoImage 只认 PNG，不认 ICO）
+          # 顶栏/任务栏图标
           ("assets/lcsay.png", "lcsay/assets"),
           # 「项目主页」按钮上的 GitHub 猫（白描边 + 透明底）
           ("assets/github.png", "lcsay/assets"),
@@ -75,9 +79,14 @@ a = Analysis(
     hookspath=[],
     runtime_hooks=[],
     excludes=["pytest", "_pytest", "PIL", "matplotlib", "scipy", "pandas",
-              "IPython", "pydoc", "doctest", "setuptools", "pip"],
+              "IPython", "pydoc", "doctest", "setuptools", "pip",
+              # 开发工具：装在同一个环境里时会被依赖链顺手带进来
+              "mypy", "mypyc", "ast_serialize", "librt", "ruff",
+              *EXCLUDED_MODULES],
     noarchive=False,
 )
+a.binaries = trim(a.binaries)
+a.datas = trim(a.datas)
 pyz = PYZ(a.pure)
 
 # 关键差别：exclude_binaries=False + 把 binaries/datas 一起交给 EXE，
