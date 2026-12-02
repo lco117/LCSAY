@@ -1,0 +1,173 @@
+"""扬声器字幕窗的纯逻辑：数据行、显示配置、尺寸与文本规整。
+
+与界面框架无关 —— Tk 版（`pinbox.py`）与 Qt 版（`ui/pin_window.py`）共用。
+"""
+
+from __future__ import annotations
+
+import time
+from dataclasses import dataclass
+
+from .fonts import resolve as _resolve_font
+
+#: 卡片底色与描边。不跟主界面同色：主界面是近黑的深灰，字幕窗用略亮的石板蓝，
+#: 叠在游戏 / 视频上一眼能分清「这是字幕」；浅色同理。
+SURFACE = {"dark": "#1c2530", "light": "#f8fafc"}
+OUTLINE = {"dark": "#34414f", "light": "#d3dce6"}
+
+DEFAULT_WIDTH = 520
+DEFAULT_LINE_HEIGHT = 26
+DEFAULT_LINES = 10            # 默认十行字：一屏能同时看见提问和回答
+FONT_FAMILY = _resolve_font()  # 与主界面同一套字体（随包的 Noto Sans SC）
+
+PAD = 14                      # 卡片内边距
+HEADER_H = 40                 # 标题栏高度
+GAP = 6                       # 标题栏与文字区之间
+GROUP_GAP = 7                 # 两组（原文 + 译文）之间多留的空隙
+MIN_WIDTH = 280
+MIN_HEIGHT = 120
+HARD_HISTORY_CAP = 2000       # 「无限历史」的实际上限
+
+
+def _height_for_lines(lines: int, line_height: int = DEFAULT_LINE_HEIGHT) -> int:
+    """「几行字」→ 估算的窗口高度（没有字体上下文时的兜底）。"""
+    rows = max(1, int(lines))
+    return HEADER_H + GAP + rows * int(line_height) + PAD
+
+
+def default_size() -> tuple[int, int]:
+    """默认窗口尺寸的估算值（真实尺寸由 `PinBox.default_geometry()` 按字体算）。"""
+    return DEFAULT_WIDTH, _height_for_lines(DEFAULT_LINES)
+
+
+def stamp(ts: float | int | None) -> str:
+    """时间戳 → HH:MM:SS。拿不到就返回空串（宁可不显示，也不要写个 — 进去）。"""
+    if ts is None:
+        return ""
+    try:
+        return time.strftime("%H:%M:%S", time.localtime(float(ts)))
+    except (TypeError, ValueError, OSError):
+        return ""
+
+
+def cap_text(text: str, limit: int = 220) -> str:
+    """单条字幕的字符上限：再长就不是一句话了，窗口也装不下。"""
+    item = (text or "").strip()
+    if limit > 0 and len(item) > limit:
+        return item[: limit - 1] + "…"
+    return item
+
+
+def split_lines(text: str) -> list[str]:
+    """一条消息里可能带着换行（外部粘贴、OCR 多行）：拆成多行，各占一条。"""
+    return [part.strip() for part in (text or "").splitlines() if part.strip()]
+
+
+def resize_rect(edge: str, rect: tuple[int, int, int, int], dx: int, dy: int,
+                min_w: int = MIN_WIDTH, min_h: int = MIN_HEIGHT,
+                ) -> tuple[int, int, int, int]:
+    """拖边框缩放：起始矩形 (x, y, w, h) + 指针位移 → 新矩形。
+
+    规则只有一条：**被拖的那条边跟着鼠标走，对边不动**。所以拖左边 / 上边时，
+    宽高变了，窗口的 x / y 也要一起挪；触到最小尺寸就停在那里，对边仍然不动。
+    """
+    x, y, w, h = rect
+    nx, ny, nw, nh = x, y, w, h
+    if "e" in edge:
+        nw = max(min_w, w + dx)
+    if "w" in edge:
+        nw = max(min_w, w - dx)
+        nx = x + w - nw
+    if "s" in edge:
+        nh = max(min_h, h + dy)
+    if "n" in edge:
+        nh = max(min_h, h - dy)
+        ny = y + h - nh
+    return nx, ny, nw, nh
+
+
+@dataclass
+class Row:
+    """窗口里的一「条」：一行原文 +（可选）跟在它下面的那行译文。"""
+
+    uid: int
+    ts: float
+    src: str = ""
+    dst: str = ""
+    kind: str = "normal"        # normal / note / error / live（确定）/ live-dim（还在猜）
+    #: 这条是不是在等译文 —— 只有它会被后来的译文配对。错误提示这种普通行
+    #: 不该抢别人的译文。
+    pairable: bool = False
+    #: 配对用的原句（未截断）。译文按它找自己的那一行，找不到才按先后顺序兜底。
+    key: str = ""
+
+
+@dataclass
+class PinStyle:
+    """窗口的显示配置（齿轮面板 + 设置页共用同一份）。
+
+    落盘的是这一整个 dataclass：字体、行高、透明度、时间戳、配色、历史条数，
+    以及用户拖出来的窗口尺寸。
+    """
+
+    font_family: str = FONT_FAMILY
+    font_size: int = 13
+    line_height: int = DEFAULT_LINE_HEIGHT
+    opacity: float = 0.92
+    show_time: bool = True
+    show_scrollbar: bool = True
+    theme: str = "auto"          # auto（跟随主界面）| dark | light
+    history_limit: int = 0       # 0 = 无限历史
+    width: int = DEFAULT_WIDTH
+    height: int = 0              # 0 = 按 lines 算（首次创建时填上）
+
+    def normalized(self) -> PinStyle:
+        """把越界值拉回可用范围。手工改配置文件改坏了也不至于开不出窗口。"""
+        family = str(self.font_family or "").strip() or FONT_FAMILY
+        size = max(8, min(32, int(self.font_size or 13)))
+        line = int(self.line_height or 0) or (size + 9)
+        line = max(size + 4, min(64, line))
+        height = max(MIN_HEIGHT, int(self.height or 0)) if self.height else 0
+        return PinStyle(
+            font_family=family,
+            font_size=size,
+            line_height=line,
+            opacity=max(0.25, min(1.0, float(self.opacity or 0.92))),
+            show_time=bool(self.show_time),
+            show_scrollbar=bool(self.show_scrollbar),
+            theme=(self.theme if self.theme in ("auto", "dark", "light") else "auto"),
+            history_limit=max(0, int(self.history_limit or 0)),
+            width=max(MIN_WIDTH, int(self.width or DEFAULT_WIDTH)),
+            height=height,
+        )
+
+    def to_dict(self) -> dict:
+        return {
+            "font_family": self.font_family,
+            "font_size": self.font_size,
+            "line_height": self.line_height,
+            "opacity": self.opacity,
+            "show_time": self.show_time,
+            "show_scrollbar": self.show_scrollbar,
+            "theme": self.theme,
+            "history_limit": self.history_limit,
+            "width": self.width,
+            "height": self.height,
+        }
+
+    @classmethod
+    def from_dict(cls, data: dict | None) -> PinStyle:
+        """从设置里读回来。缺字段/坏值都退回默认，绝不因为样式把窗口挡住。"""
+        base = cls()
+        if not isinstance(data, dict):
+            return base
+        for key in base.to_dict():
+            if key in data:
+                try:
+                    setattr(base, key, data[key])
+                except (TypeError, ValueError):
+                    pass
+        try:
+            return base.normalized()
+        except (TypeError, ValueError):
+            return cls()
