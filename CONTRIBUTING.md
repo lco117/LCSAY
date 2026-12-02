@@ -102,7 +102,7 @@ chatbox / 悬浮字幕 / 剪贴板。目标用户是自己坐在电脑前、想�
   `tests/test_app_text.py`。
 - **边界用 `tests/conftest.py` 的 `FakeTranslator`**，别把被测逻辑本身 mock 掉。
 - **修复必须带一个「修之前红」的测试**。只改代码不带测试的 bug 修复会被要求补上。
-- **界面改动请真跑一次**。`scripts/capture_window.py` 抓帧、`scripts/make_demo_gif.py`
+- **界面改动请真跑一次**。`scripts/make_demo_gif.py`
   生成动图、`scripts/make_screenshots.py` 出截图，贴到 PR 里比文字描述有用。
 
 ## 改依赖
