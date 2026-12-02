@@ -59,6 +59,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import urllib.error
 import urllib.request
@@ -230,13 +231,27 @@ def load_state() -> dict:
         return {}
 
 
+#: 状态文件的读-改-写要整体串行：自动检查、手动检查、「跳过此版本」会从不同线程同时写，
+#: 不加锁就是后写的覆盖先写的（丢更新）。
+_STATE_LOCK = threading.Lock()
+
+
 def save_state(**changes) -> dict:
-    state = load_state()
-    state.update(changes)
-    try:
-        _state_path().write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
-    except OSError as exc:
-        log.info("写更新状态失败：%s", exc)
+    """合并写入状态文件：加锁 + 先写临时文件再 `os.replace`，读到的永远是完整的旧版或新版。"""
+    with _STATE_LOCK:
+        state = load_state()
+        state.update(changes)
+        path = _state_path()
+        tmp = path.with_name(f"{path.name}.{os.getpid()}.{threading.get_ident()}.tmp")
+        try:
+            tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
+            os.replace(tmp, path)
+        except OSError as exc:
+            log.info("写更新状态失败：%s", exc)
+            try:
+                tmp.unlink()
+            except OSError:
+                pass
     return state
 
 

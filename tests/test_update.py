@@ -1067,3 +1067,34 @@ def test_updater_opener_installs_guarded_redirect_with_registered_prefixes(monke
     guards = [h for h in opener.handlers if isinstance(h, _GuardedRedirect)]
     assert len(guards) == 1
     assert any(p.startswith("https://v4.gh-proxy.org") for p in guards[0]._prefixes)
+
+
+# ------------------------------------------------ 状态文件：串行 + 原子写
+def test_save_state_keeps_every_concurrent_update(home):
+    import threading
+
+    keys = [f"k{i}" for i in range(24)]
+    threads = [threading.Thread(target=save_state, kwargs={key: i})
+               for i, key in enumerate(keys)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    state = load_state()
+    assert all(state.get(key) == i for i, key in enumerate(keys))      # 没有丢更新
+    assert not list(home.glob("update-state.json.*.tmp"))              # 临时文件不残留
+
+
+def test_save_state_failure_keeps_old_file_intact(home, monkeypatch):
+    import lcsay.update as update_mod
+
+    save_state(keep="old")
+
+    def boom(*_a, **_k):
+        raise OSError("disk full")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(update_mod.os, "replace", boom)
+        save_state(keep="new")                                         # 失败只记日志，不抛
+    assert load_state()["keep"] == "old"                               # 旧文件没被写坏
+    assert not list(home.glob("update-state.json.*.tmp"))
