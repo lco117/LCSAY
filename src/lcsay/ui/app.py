@@ -93,11 +93,13 @@ class LcsayQtApp:
         self.ctx.bridge.engine_event.connect(self._on_engine_event)
         self.window = MainWindow(self.ctx)
         self.window.close_requested.connect(self.quit)
+        from .ocr_flow import OcrController
         from .overlay_bar import OverlayDriver
         from .pins import SpeakerPinController
 
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
+        self.ocr = OcrController(self.ctx, parent=self.ctx)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self._quitting = False
 
@@ -177,6 +179,7 @@ class LcsayQtApp:
             self.ctx.hotkeys.stop_all()
         self.overlay.close()
         self.speaker_pin.close()
+        self.ocr.close()
         try:
             self.ctx.save_now()
         except Exception:                       # noqa: BLE001
