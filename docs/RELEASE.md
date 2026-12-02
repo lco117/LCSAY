@@ -203,6 +203,11 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 | `SHA256SUMS.txt`、`.sig` | `MAX_SMALL_ASSET_BYTES` = 64 KiB（声明与实读都查） | 当作没有这个文件 |
 | zip | JSON 声明的 `asset.size`，且声明本身不得 ≤ 0 或 > `MAX_PACKAGE_BYTES`（512 MiB） | `Content-Length` 超声明直接跳线路；流超声明立即中止、删 `.part`、换线路 |
 
+**重定向每一跳都校验**：`urllib` 默认无条件跟随 302 并把 `Authorization` 复制到新请求。
+所有更新请求现在走 `Updater._opener()`（`_GuardedRedirect`）：跳转目标必须是 https 且在白名单
+（GitHub 官方域名 + 已登记的镜像/自家入口）内，否则这条线路作废、换下一条；跨主机跳转时
+`Authorization`/`Cookie` 一并丢掉。token 因此只会留在它发给的那台主机上。
+
 ### 自家入口的统计
 
 Worker（独立仓库 `lcsay-web`，D1 库 `LCSAY`）只记 `日期 × 版本号 × 类型` 的计数：

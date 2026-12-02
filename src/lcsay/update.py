@@ -450,6 +450,34 @@ def verify_sums_signature(sums_bytes: bytes, sig_text: str,
 
 
 # ---------------------------------------------------------------- 主类
+class _GuardedRedirect(urllib.request.HTTPRedirectHandler):
+    """重定向也要过白名单，并且不把凭据带出原主机。
+
+    `urllib` 默认会无条件跟随 302，而且把 `Authorization` 原样复制到新请求 ——
+    于是只在**第一跳**校验域名（`_assert_allowed`）形同虚设：被劫持的跳转可以把客户端带去
+    任意主机、降级到 http，还会连同 token 一起发过去。这里每一跳都重新校验
+    （https + GitHub 官方域名 + 已登记的镜像/自家入口），跨主机时剥掉凭据类请求头。
+    校验失败抛 `UpdateError`，调用方当作「这条线路不行」换下一条。
+    """
+
+    #: 换主机时必须丢掉的请求头
+    _CREDENTIAL_HEADERS = ("Authorization", "Proxy-Authorization", "Cookie")
+
+    def __init__(self, allowed_prefixes: tuple[str, ...] = ()) -> None:
+        self._prefixes = tuple(allowed_prefixes)
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        Updater._assert_allowed(newurl, self._prefixes)
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None:
+            old_host = (urlparse(req.full_url).hostname or "").lower()
+            new_host = (urlparse(newurl).hostname or "").lower()
+            if old_host != new_host:
+                for name in self._CREDENTIAL_HEADERS:
+                    new.remove_header(name)
+        return new
+
+
 class Updater:
     """一次更新会话：check() → download() → verify() → apply()。"""
 
@@ -519,6 +547,10 @@ class Updater:
         if self.home:
             out.append(self.home + "/")
         return tuple(out)
+
+    def _opener(self) -> urllib.request.OpenerDirector:
+        """所有更新相关请求共用的 opener：跟随重定向，但每一跳都过白名单。"""
+        return urllib.request.build_opener(_GuardedRedirect(self._prefixes()))
 
     def _is_home(self, url: str) -> bool:
         home = self.home
@@ -644,7 +676,7 @@ class Updater:
             request = urllib.request.Request(
                 url, headers=self._headers(route_url=url, check=self._check_kind))
             try:
-                with urllib.request.build_opener().open(request, timeout=timeout) as resp:
+                with self._opener().open(request, timeout=timeout) as resp:
                     payload = json.loads(
                         _read_capped(resp, MAX_JSON_BYTES, "Release JSON").decode("utf-8"))
                 self.last_route = url
@@ -780,7 +812,7 @@ class Updater:
                 headers["Range"] = f"bytes={have}-"
             request = urllib.request.Request(url, headers=headers)
             try:
-                with urllib.request.build_opener().open(request, timeout=timeout) as resp:
+                with self._opener().open(request, timeout=timeout) as resp:
                     length = int(resp.headers.get("Content-Length") or 0)
                     if have and getattr(resp, "status", 200) != 206:
                         have = 0                      # 服务端不认 Range，从头来
@@ -855,7 +887,7 @@ class Updater:
             request = urllib.request.Request(
                 url, headers=self._headers("application/octet-stream", route_url=url))
             try:
-                with urllib.request.build_opener().open(request, timeout=timeout) as resp:
+                with self._opener().open(request, timeout=timeout) as resp:
                     return _read_capped(resp, MAX_SMALL_ASSET_BYTES, asset.name)
             except (urllib.error.URLError, urllib.error.HTTPError, OSError, UpdateError) as exc:
                 log.info("取 %s 失败（%s）：%s", asset.name, self._route_label(url), exc)
@@ -907,7 +939,7 @@ class Updater:
         try:
             self._assert_allowed(url, self._prefixes())
             request = urllib.request.Request(url, headers=self._headers(route_url=url))
-            with urllib.request.build_opener().open(request, timeout=timeout) as resp:
+            with self._opener().open(request, timeout=timeout) as resp:
                 data = json.loads(_read_capped(resp, MAX_JSON_BYTES, "更新日志").decode("utf-8"))
         except (urllib.error.URLError, OSError, ValueError, UpdateError) as exc:
             log.info("取更新日志失败：%s", exc)

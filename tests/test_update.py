@@ -1011,3 +1011,59 @@ def test_verify_package_blocks_replay_and_accepts_genuine(tmp_path, monkeypatch,
         updater.verify_package(info, zip_path)
     serve(f"# lcsay-version: 1.2.0\n{digest}  {zip_path.name}\n")
     assert updater.verify_package(info, zip_path) is True
+
+
+# ------------------------------------------------ 重定向：每一跳都过白名单，凭据不出原主机
+def _redirect(handler, source: str, target: str, **headers):
+    import urllib.request
+
+    request = urllib.request.Request(source, headers=headers)
+    return handler.redirect_request(request, None, 302, "Found", {}, target)
+
+
+def test_redirect_to_unlisted_host_or_http_is_refused():
+    from lcsay.update import _GuardedRedirect
+
+    handler = _GuardedRedirect(("https://v4.gh-proxy.org/",))
+    src = "https://api.github.com/repos/o/r/releases/assets/1"
+    with pytest.raises(UpdateError):
+        _redirect(handler, src, "https://evil.example.com/pkg.zip")
+    with pytest.raises(UpdateError):                       # 降级到明文
+        _redirect(handler, src, "http://release-assets.githubusercontent.com/pkg.zip")
+    with pytest.raises(UpdateError):                       # 关键字像 GitHub 但不是
+        _redirect(handler, src, "https://github.com.evil.example/pkg.zip")
+
+
+def test_redirect_to_github_cdn_drops_credentials_but_keeps_other_headers():
+    from lcsay.update import _GuardedRedirect
+
+    handler = _GuardedRedirect(())
+    new = _redirect(handler, "https://api.github.com/repos/o/r/releases/assets/1",
+                    "https://release-assets.githubusercontent.com/x?sig=1",
+                    Authorization="Bearer secret", Accept="application/octet-stream")
+    assert new is not None
+    assert not new.has_header("Authorization")
+    assert new.get_header("Accept") == "application/octet-stream"
+
+
+def test_redirect_on_same_host_keeps_credentials_and_registered_mirror_is_allowed():
+    from lcsay.update import _GuardedRedirect
+
+    handler = _GuardedRedirect(("https://v4.gh-proxy.org/",))
+    same = _redirect(handler, "https://api.github.com/a", "https://api.github.com/b",
+                     Authorization="Bearer secret")
+    assert same is not None and same.get_header("Authorization") == "Bearer secret"
+    mirror = _redirect(handler, "https://v4.gh-proxy.org/https://github.com/a.zip",
+                       "https://v4.gh-proxy.org/https://github.com/b.zip")
+    assert mirror is not None
+
+
+def test_updater_opener_installs_guarded_redirect_with_registered_prefixes(monkeypatch):
+    from lcsay.update import _GuardedRedirect
+
+    monkeypatch.delenv("LCSAY_UPDATE_MIRROR", raising=False)
+    monkeypatch.delenv("LCSAY_UPDATE_HOME", raising=False)
+    opener = Updater(_settings())._opener()
+    guards = [h for h in opener.handlers if isinstance(h, _GuardedRedirect)]
+    assert len(guards) == 1
+    assert any(p.startswith("https://v4.gh-proxy.org") for p in guards[0]._prefixes)
