@@ -133,6 +133,8 @@ REVOKED_KEYS: frozenset[str] = frozenset()
 #: 换 key 时旧的**别删**：老版本程序只认它编进去那批，删了它们再也验不过新包。
 TRUSTED_KEYS: dict[str, str] = {
     "0f805c0f": "1o5VHIOoDV9ciNG+EbptxWlRj5BbWZcrqBD7fI61ERQ=",
+    # 备用钥匙：私钥离线保管，只在主钥匙出事时用来签发并吊销主钥匙（docs/RELEASE.md）
+    "c4238682": "HMCk35bcIdJpRGxKUhYWAFbesJdm5xqsW55bSj6DFLg=",
 }
 
 
