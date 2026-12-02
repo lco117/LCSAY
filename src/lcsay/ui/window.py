@@ -264,7 +264,7 @@ class TitleBar(QWidget):
 
         self.min_button = self._win_button("min", "WinButton", window.showMinimized)
         self.max_button = self._win_button("max", "WinButton", window.toggle_maximized)
-        self.close_button = self._win_button("close", "WinClose", window.close)
+        self.close_button = self._win_button("win_close", "WinClose", window.close)
         for button in (self.min_button, self.max_button, self.close_button):
             row.addWidget(button)
         self.refresh_icons()

@@ -44,7 +44,7 @@ WINDOW_PATHS: dict[str, str] = {
     "min": "M1 6h10",
     "max": "M1.5 1.5h9v9h-9z",
     "restore": "M3.5 1.5h7v7M1.5 3.5h7v7h-7z",
-    "close": "M1.5 1.5l9 9M10.5 1.5l-9 9",
+    "win_close": "M1.5 1.5l9 9M10.5 1.5l-9 9",
 }
 
 
