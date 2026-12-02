@@ -10,7 +10,12 @@
 | 高 | Q5_K_M | 1,454,787,072 | 1.45 GB | 约 1.9 GiB |
 
 运行时：llama.cpp 的 Windows 发布包（不随安装包分发）。用户点了才下：
-优先 Vulkan 版（显卡加速，2B 模型一句约 0.3 秒），没有可用资产时退回 CPU 版。
+优先 Vulkan 版（显卡加速，2B 模型一句约 0.3 秒）。
+
+**版本与哈希都钉死在代码里**（`RUNTIME_TAG` / `RUNTIME_ASSETS`）：下载下来的是会被直接运行的
+`llama-server.exe`，不能再「问 GitHub 要最新版」然后信任它 —— 上游或代理被动手脚就等于任意代码执行。
+想升级 llama.cpp：改 `RUNTIME_TAG`，并把新包的大小与 sha256（GitHub 资产的 `digest`）填进
+`RUNTIME_ASSETS`；模型文件同理（`QUANT_FILES` / `QUANT_SHA256`）。
 
 为什么不自带运行时：它约 25~40 MB 且版本必须与模型架构匹配（Index-Translate-2B 是
 混合注意力结构，旧版运行时不认识），"程序自己下载的固定版本"比"用户随便装一个"可靠得多。
@@ -18,19 +23,15 @@
 
 from __future__ import annotations
 
-import json
 import logging
 import os
 import threading
-import urllib.error
 import urllib.parse
-import urllib.request
-import zipfile
 from collections.abc import Callable
 from pathlib import Path
 
-from . import __version__
-from .models import DownloadCanceled
+from .downloader import download_file, safe_extract
+from .models import DownloadCanceled  # noqa: F401  (界面层从这里取中断异常)
 from .paths import models_dir
 from .update import DEFAULT_MIRRORS
 
@@ -46,10 +47,26 @@ QUANT_FILES = {
     "high": ("Index-Translate-2B.Q5_K_M.gguf", 1_454_787_072),
 }
 
-RUNTIME_API = "https://api.github.com/repos/ggml-org/llama.cpp/releases"
-#: 优先顺序：显卡版在前，纯处理器版兜底。
-RUNTIME_ORDER = ("win-vulkan-x64", "win-cpu-x64")
-RUNTIME_PIN_ENV = "LCSAY_LLAMA_TAG"      # 临时指定某个 tag（排查用）
+#: 各档模型的 sha256（魔搭文件清单给出，Q4_K_M 与本机实际文件逐字节核对过）
+QUANT_SHA256 = {
+    "small": "230306b90b65af599dd86a003b170824f694952ae1e8e7addacdababfc750de5",
+    "standard": "044b313d29342bd3b2c77cbb64023ca0d209bd9b3247763f9d162767ef2d746a",
+    "high": "2a869b5e374ff6121ee5191629fba8ff4a081951d56eec90d89771d7971465ee",
+}
+
+RUNTIME_REPO = "ggml-org/llama.cpp"
+#: 钉死的运行时版本（升级流程见模块文档）。
+RUNTIME_TAG = "b12855"
+#: 值 = (文件名, 字节, sha256)：sha256 取自 GitHub 资产的 digest 字段，并已在本机真实下载核对。
+#: 只钉了 Vulkan 版（和以前的默认选择一致）；要支持纯 CPU 包，先下载核对哈希再加进来。
+RUNTIME_ASSET_KEY = "win-vulkan-x64"
+RUNTIME_ASSETS = {
+    RUNTIME_ASSET_KEY: ("llama-b12855-bin-win-vulkan-x64.zip", 39_403_968,
+                        "914ede435f4d4ef96879e72812df13cd2d92398a53643aea3489fde8d8d76efc"),
+}
+#: 解压上限：运行时包解开约 100 MB 量级；留足余量，但挡得住 zip bomb。
+RUNTIME_MAX_UNPACKED = 600 * 1024 * 1024
+RUNTIME_MAX_ENTRIES = 2000
 #: GitHub 直连在国内经常被掐断（实测下到一半 IncompleteRead）。这里支持前缀式镜像：
 #: 设成 "https://你的代理/" 就会请求 你的代理/https://github.com/...。
 #: 不内置任何第三方加速站：域名随时会挂，把用户的下载绑死在上面更糟。
@@ -58,7 +75,6 @@ GITHUB_MIRROR_ENV = "LCSAY_GITHUB_MIRROR"
 #: 这几个前缀只作为**直连失败之后**的兜底；设 LCSAY_GITHUB_MIRROR 可以改成自己的，
 #: 设成 "none" 可以完全关掉内置回退。
 GITHUB_FALLBACKS = DEFAULT_MIRRORS     # 与 update.py 共用同一张线路表，避免两处漂移
-USER_AGENT = f"LCSAY/{__version__} (+https://github.com/lco117/LCSAY)"
 
 
 def model_dir() -> Path:
@@ -77,7 +93,7 @@ def model_status(quant: str = "standard") -> dict:
     target = model_dir() / name
     have = target.stat().st_size if target.is_file() else 0
     return {"quant": quant, "file": name, "bytes": size, "present": have,
-            "installed": have >= size * 0.995, "path": str(target)}
+            "installed": have == size, "path": str(target)}
 
 
 def github_routes(url: str) -> list[str]:
@@ -101,61 +117,13 @@ def github_routes(url: str) -> list[str]:
     return [item + url for item in prefixes] + [url]
 
 
-def _download(url: str, target: Path, size: int,
+def _download(url: str, target: Path, size: int, sha256: str,
               progress: Callable[[int, int], None] | None = None,
               timeout: float = 60.0, headers: dict | None = None,
               cancel: threading.Event | None = None) -> Path:
-    """按线路表下载；一条线路失败就丢掉 .part 换下一条。
-
-    `cancel` 与「线路坏了」严格分开：中断直接往上抛 `DownloadCanceled`
-    （RuntimeError，不是 OSError），不会被这里的换线路逻辑吞掉。
-    """
-    last_error: Exception | None = None
-    for candidate in github_routes(url):
-        if cancel is not None and cancel.is_set():
-            raise DownloadCanceled(f"已中断：{target.name}")
-        try:
-            return _download_one(candidate, target, size, progress=progress,
-                                 timeout=timeout, headers=headers, cancel=cancel)
-        except (urllib.error.URLError, OSError) as exc:
-            last_error = exc
-            log.info("下载线路失败（%s）：%s", candidate.split("/")[2], exc)
-            part = target.with_suffix(target.suffix + ".part")
-            try:
-                part.unlink()          # 不同出口的半截包不拼
-            except OSError:
-                pass
-    raise last_error if last_error else OSError("没有可用线路")
-
-
-def _download_one(url: str, target: Path, size: int,
-                  progress: Callable[[int, int], None] | None = None,
-                  timeout: float = 60.0, headers: dict | None = None,
-                  cancel: threading.Event | None = None) -> Path:
-    """带断点续传的单文件下载（先落 .part，校验大小后改名）。"""
-    part = target.with_suffix(target.suffix + ".part")
-    offset = part.stat().st_size if part.is_file() else 0
-    request_headers = {"User-Agent": USER_AGENT}
-    request_headers.update(headers or {})
-    if offset:
-        request_headers["Range"] = f"bytes={offset}-"
-    request = urllib.request.Request(url, headers=request_headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response, \
-            open(part, "ab" if offset else "wb") as handle:
-        while True:
-            if cancel is not None and cancel.is_set():
-                raise DownloadCanceled(f"已中断：{target.name}")
-            chunk = response.read(512 * 1024)
-            if not chunk:
-                break
-            handle.write(chunk)
-            offset += len(chunk)
-            if progress is not None:
-                progress(offset, size)
-    if size and part.stat().st_size < size * 0.995:
-        raise OSError(f"下载不完整（{part.stat().st_size}/{size} 字节）：{target.name}")
-    os.replace(part, target)
-    return target
+    """按线路表下载（镜像优先、直连垫底），大小与 sha256 对不上就不落盘。"""
+    return download_file(github_routes(url), target, size=size, sha256=sha256,
+                         progress=progress, cancel=cancel, timeout=timeout, headers=headers)
 
 
 def download_model(quant: str = "standard",
@@ -165,10 +133,11 @@ def download_model(quant: str = "standard",
     if info["installed"]:
         return {"ok": True, "cached": True, **info}
     name, size = QUANT_FILES.get(quant, QUANT_FILES["standard"])
+    sha256 = QUANT_SHA256.get(quant, QUANT_SHA256["standard"])
     url = MODELSCOPE_API.format(repo=urllib.parse.quote(MODEL_REPO),
                                 path=urllib.parse.quote(name))
     log.info("下载本地翻译模型 %s（%d 字节）", name, size)
-    _download(url, model_path(quant), size, progress=progress, timeout=180.0,
+    _download(url, model_path(quant), size, sha256, progress=progress, timeout=180.0,
               cancel=cancel)
     return {"ok": True, "cached": False, **model_status(quant)}
 
@@ -195,30 +164,10 @@ def runtime_status() -> dict:
 
 
 def _pick_asset() -> dict:
-    """找一个 Windows 发布包。返回 {tag, name, url, size}。"""
-    tag_override = (os.environ.get(RUNTIME_PIN_ENV) or "").strip()
-    if tag_override:
-        url = f"{RUNTIME_API}/tags/{tag_override}"
-        with urllib.request.urlopen(
-                urllib.request.Request(url, headers={"User-Agent": USER_AGENT}),
-                timeout=30) as response:
-            releases = [json.loads(response.read().decode("utf-8"))]
-    else:
-        with urllib.request.urlopen(
-                urllib.request.Request(f"{RUNTIME_API}?per_page=5",
-                                       headers={"User-Agent": USER_AGENT}),
-                timeout=30) as response:
-            releases = json.loads(response.read().decode("utf-8"))
-    for release in releases:
-        assets = release.get("assets") or []
-        names = {asset["name"]: asset for asset in assets}
-        for key in RUNTIME_ORDER:
-            for name, asset in names.items():
-                if key in name and name.endswith(".zip"):
-                    return {"tag": release.get("tag_name", ""), "name": name,
-                            "url": asset["browser_download_url"],
-                            "size": int(asset.get("size") or 0)}
-    raise RuntimeError("llama.cpp 的发布里没有找到 Windows 包（网络或上游改名）")
+    """选一个钉死的 Windows 发布包。返回 {tag, name, url, size, sha256}。"""
+    name, size, sha256 = RUNTIME_ASSETS[RUNTIME_ASSET_KEY]
+    url = f"https://github.com/{RUNTIME_REPO}/releases/download/{RUNTIME_TAG}/{name}"
+    return {"tag": RUNTIME_TAG, "name": name, "url": url, "size": size, "sha256": sha256}
 
 
 def ensure_runtime(progress: Callable[[int, int], None] | None = None,
@@ -228,15 +177,15 @@ def ensure_runtime(progress: Callable[[int, int], None] | None = None,
     if existing is not None:
         return {"ok": True, "cached": True, "exe": str(existing)}
     asset = _pick_asset()
-    tag = asset["tag"] or "latest"
+    tag = asset["tag"]
     target_dir = runtime_root() / f"llama-{tag}"
     target_dir.mkdir(parents=True, exist_ok=True)
     archive = target_dir / asset["name"]
     log.info("下载推理运行时 %s（%d 字节）", asset["name"], asset["size"])
-    _download(asset["url"], archive, asset["size"], progress=progress, timeout=180.0,
-              cancel=cancel)
-    with zipfile.ZipFile(archive) as bundle:
-        bundle.extractall(target_dir)
+    _download(asset["url"], archive, asset["size"], asset["sha256"], progress=progress,
+              timeout=180.0, cancel=cancel)
+    safe_extract(archive, target_dir, max_total_bytes=RUNTIME_MAX_UNPACKED,
+                 max_entries=RUNTIME_MAX_ENTRIES)
     try:
         archive.unlink()
     except OSError:

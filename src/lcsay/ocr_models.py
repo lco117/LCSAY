@@ -17,16 +17,14 @@
 from __future__ import annotations
 
 import logging
-import os
 import threading
 import time
 import urllib.parse
-import urllib.request
 from collections.abc import Callable
 from pathlib import Path
 
-from . import __version__
-from .models import DownloadCanceled
+from .downloader import download_file
+from .models import DownloadCanceled  # noqa: F401  (界面层从这里取中断异常)
 from .paths import models_dir
 
 log = logging.getLogger("ocr_models")
@@ -34,12 +32,17 @@ log = logging.getLogger("ocr_models")
 REPO_DET = "PaddlePaddle/PP-OCRv6_small_det_onnx"
 REPO_REC = "PaddlePaddle/PP-OCRv6_small_rec_onnx"
 
-#: 需要下载的文件（仓库名, 文件名, 字节数）。字节数用来判断"下完了没有"。
-FILES: tuple[tuple[str, str, str, int], ...] = (
-    ("det", REPO_DET, "inference.onnx", 9_880_512),
-    ("det", REPO_DET, "inference.yml", 885),
-    ("rec", REPO_REC, "inference.onnx", 21_159_378),
-    ("rec", REPO_REC, "inference.yml", 150_579),
+#: 需要下载的文件（类别, 仓库名, 文件名, 字节数, sha256）。大小与 sha256 都对上才算下完
+#: （魔搭文件清单给出，且与本机实际文件逐字节核对过）。
+FILES: tuple[tuple[str, str, str, int, str], ...] = (
+    ("det", REPO_DET, "inference.onnx", 9_880_512,
+     "d73e0058b7a8086bbd57f3d10b8bcd4ff95363f67e06e2762b5e814fe9c9410e"),
+    ("det", REPO_DET, "inference.yml", 885,
+     "193f435274bf9f0b5f71a929bbfbcf148282df7e633b34e7c373e8f44741b516"),
+    ("rec", REPO_REC, "inference.onnx", 21_159_378,
+     "5435fd747c9e0efe15a96d0b378d5bd157e9492ed8fd80edf08f30d02fa24634"),
+    ("rec", REPO_REC, "inference.yml", 150_579,
+     "ab078671bb49f06228eadccd34f1bb501e157f7a047095ffb943ba81512c77d1"),
 )
 
 MODELSCOPE_API = "https://modelscope.cn/api/v1/models/{repo}/repo?Revision=master&FilePath={path}"
@@ -72,10 +75,9 @@ def status() -> dict:
     """当前安装状态：缺哪些文件、总字节、是否可用。"""
     missing = []
     present = 0
-    for kind, _repo, name, size in FILES:
-        target = det_path() if (kind == "det" and name.endswith(".onnx")) else \
-            rec_path() if name.endswith(".onnx") else _yml_path(kind)
-        if target.is_file() and target.stat().st_size >= size * 0.995:
+    for kind, _repo, name, size, _sha in FILES:
+        target = _target_for(kind, name)
+        if target.is_file() and target.stat().st_size == size:
             present += target.stat().st_size
         else:
             missing.append(f"{kind}/{name}")
@@ -88,35 +90,20 @@ def status() -> dict:
     }
 
 
-def _download(repo: str, name: str, target: Path, size: int,
+def _target_for(kind: str, name: str) -> Path:
+    if name.endswith(".onnx"):
+        return det_path() if kind == "det" else rec_path()
+    return _yml_path(kind)
+
+
+def _download(repo: str, name: str, target: Path, size: int, sha256: str,
               progress: Callable[[int, int], None] | None = None,
               timeout: float = 60.0,
               cancel: threading.Event | None = None) -> Path:
-    """单文件下载（带断点续传的简化版：先落 .part，下完再改名）。"""
+    """单文件下载：大小与 sha256 都对上才落盘；半截 `.part` 留着供续传。"""
     url = MODELSCOPE_API.format(repo=urllib.parse.quote(repo), path=urllib.parse.quote(name))
-    part = target.with_suffix(target.suffix + ".part")
-    offset = part.stat().st_size if part.is_file() else 0
-    headers = {"User-Agent": f"LCSAY/{__version__} (+https://github.com/lco117/LCSAY)"}
-    if offset:
-        headers["Range"] = f"bytes={offset}-"
-    request = urllib.request.Request(url, headers=headers)
-    with urllib.request.urlopen(request, timeout=timeout) as response, \
-            open(part, "ab" if offset else "wb") as handle:
-        while True:
-            if cancel is not None and cancel.is_set():
-                # 半截文件留在盘上：下次续传接着下，不用从零开始
-                raise DownloadCanceled(f"{name} 已中断")
-            chunk = response.read(256 * 1024)
-            if not chunk:
-                break
-            handle.write(chunk)
-            offset += len(chunk)
-            if progress is not None:
-                progress(offset, size)
-    if part.stat().st_size < size * 0.995:
-        raise OSError(f"{name} 下载不完整（{part.stat().st_size}/{size} 字节）")
-    os.replace(part, target)
-    return target
+    return download_file([url], target, size=size, sha256=sha256, progress=progress,
+                         cancel=cancel, timeout=timeout)
 
 
 def download(progress: Callable[[int, int], None] | None = None,
@@ -128,16 +115,15 @@ def download(progress: Callable[[int, int], None] | None = None,
     """
     done = 0
     began = time.time()
-    for kind, repo, name, size in FILES:
-        target = det_path() if (kind == "det" and name.endswith(".onnx")) else \
-            rec_path() if name.endswith(".onnx") else _yml_path(kind)
-        if target.is_file() and target.stat().st_size >= size * 0.995:
+    for kind, repo, name, size, sha256 in FILES:
+        target = _target_for(kind, name)
+        if target.is_file() and target.stat().st_size == size:
             done += size
             if progress is not None:
                 progress(done, TOTAL_BYTES)
             continue
         log.info("下载 %s/%s（%d 字节）", kind, name, size)
-        _download(repo, name, target, size,
+        _download(repo, name, target, size, sha256,
                   progress=(lambda have, total, base=done: progress(base + have, TOTAL_BYTES))
                   if progress is not None else None,
                   cancel=cancel)

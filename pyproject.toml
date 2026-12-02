@@ -111,6 +111,7 @@ files = [
     "src/lcsay/audio.py",
     "src/lcsay/cache.py",
     "src/lcsay/chunking.py",
+    "src/lcsay/downloader.py",
     "src/lcsay/ed25519.py",
     "src/lcsay/fonts.py",
     "src/lcsay/gate.py",

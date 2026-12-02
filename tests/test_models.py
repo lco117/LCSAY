@@ -109,7 +109,7 @@ def test_speaker_download_can_be_cancelled_without_network(monkeypatch, tmp_path
     target = tmp_path / "model.gguf"
     try:
         local_models._download("https://example.invalid/model.gguf", target, 1024,
-                               cancel=event)
+                               "a" * 64, cancel=event)
     except local_models.DownloadCanceled:
         pass
     else:                                       # pragma: no cover - 走不到
@@ -138,12 +138,11 @@ def test_ocr_download_reports_cancel(monkeypatch, tmp_path):
         def read(self, _n):
             return b"x" * 16
 
-    monkeypatch.setattr(ocr_models.urllib.request, "urlopen",
-                        lambda *_a, **_kw: FakeResponse())
+    monkeypatch.setattr("lcsay.downloader._open", lambda *_a, **_kw: FakeResponse())
     monkeypatch.setattr(ocr_models, "ocr_dir", lambda: tmp_path)
     try:
         ocr_models._download("org/repo", "det.onnx", tmp_path / "det.onnx", 1024,
-                             cancel=event)
+                             "a" * 64, cancel=event)
     except ocr_models.DownloadCanceled:
         pass
     else:                                       # pragma: no cover - 走不到
