@@ -48,7 +48,7 @@ from ...ui_common import (
     _row_detail,
     _row_matches,
     button_label,
-    status_text,
+    phase_status,
 )
 from .. import icons
 from ..context import AppContext
@@ -64,10 +64,6 @@ HEADLINE = "说一句话，VRChat 气泡里直接出译文"
 CAPTION_IDLE = "按热键开始说话；字幕会在这里和屏幕底部同时出现"
 COLLAPSE_HINT = "（单击同一行、点右上角 ✕ 或按 Esc 收起）"
 
-#: 引擎阶段 -> (状态文案, 色调)
-PHASE_LABELS = {"idle": ("就绪", "dim"), "ready": ("就绪", "ok"),
-                "loading": ("加载模型…", "warn"), "recording": ("录音中", "danger"),
-                "finalizing": ("翻译中…", "accent"), "error": ("出错了", "danger")}
 
 COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译", "chatbox")
 #: (宽度, 是否拉伸, 对齐)
@@ -518,17 +514,10 @@ class HomePage(Page):
             return {"phase": "idle", "recording_s": 0.0, "level": 0.0}
 
     def on_state(self, state: dict) -> None:
-        phase = str(state.get("phase") or "idle")
         mode = self.ctx.settings.mode
-        text, tone = PHASE_LABELS.get(phase, (phase, "dim"))
-        recording = phase == "recording"
-        text = tr(text)
-        if recording:
-            text = status_text(mode, float(state.get("recording_s") or 0.0))
-        models = self.ctx.models
-        if models is not None and models.loading and phase in ("idle", "ready"):
-            text, tone = tr("加载模型…"), "warn"
-        self.pill.set_state(text, tone)
+        recording = state.get("phase") == "recording"
+        loading = bool(self.ctx.models is not None and self.ctx.models.loading)
+        self.pill.set_state(*phase_status(state, mode, loading))
         key = (mode, recording)
         if key != self._recording_key:
             self._recording_key = key

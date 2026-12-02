@@ -93,8 +93,25 @@ class LcsayQtApp:
         self.ctx.bridge.engine_event.connect(self._on_engine_event)
         self.window = MainWindow(self.ctx)
         self.window.close_requested.connect(self.quit)
+        from .overlay_bar import OverlayDriver
+
+        self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self._quitting = False
+
+    def show_window(self) -> None:
+        """把主窗口叫到前面（托盘、悬浮条菜单、第二个实例都走这里）。"""
+        window = self.window
+        if window.isMinimized():
+            window.showNormal()
+        window.show()
+        window.raise_()
+        window.activateWindow()
+
+    def show_settings(self) -> None:
+        """悬浮条右键「打开设置」：主窗口叫到前面并切到「输出」页（开关在那儿）。"""
+        self.show_window()
+        self.window.show_page_key("output")
 
     def _after_save(self) -> None:
         """每次落盘后：热词表热更新给已加载的会话（同 Tk 版 `_save`）。"""
@@ -155,6 +172,7 @@ class LcsayQtApp:
         self.ctx.bridge.stop()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.stop_all()
+        self.overlay.close()
         try:
             self.ctx.save_now()
         except Exception:                       # noqa: BLE001

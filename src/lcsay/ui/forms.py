@@ -11,6 +11,7 @@ from __future__ import annotations
 from collections.abc import Callable, Sequence
 from typing import Any
 
+import shiboken6
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -88,6 +89,12 @@ class FormBuilder:
         self.row = grid.rowCount() if grid.count() else 0
         self.widgets: dict[str, QWidget] = {}
         self._loaders: list[Callable[[], None]] = []
+        ctx.settings_changed.connect(self._on_settings_changed)
+
+    def _on_settings_changed(self, key: str) -> None:
+        """别处改了设置：本表单有这个键就把控件刷回来（页面已销毁就什么都不做）。"""
+        if key in self.widgets and shiboken6.isValid(self.parent):
+            self.reload()
 
     # ---------- 基础 ----------
     def _set(self, key: str, value: Any, on_change: OnChange) -> None:

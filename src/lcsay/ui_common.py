@@ -217,6 +217,24 @@ def status_text(mode: str, seconds: float) -> str:
     return tr("录音中 {s}s", s=f"{seconds:.0f}")
 
 
+#: 引擎阶段 -> (状态文案, 色调)
+PHASE_LABELS = {"idle": ("就绪", "dim"), "ready": ("就绪", "ok"),
+                "loading": ("加载模型…", "warn"), "recording": ("录音中", "danger"),
+                "finalizing": ("翻译中…", "accent"), "error": ("出错了", "danger")}
+
+
+def phase_status(state: dict, mode: str, model_loading: bool = False) -> tuple[str, str]:
+    """状态胶囊 / 悬浮条的那句话与色调（已翻译）。同 Tk 版 `_tick`。"""
+    phase = str(state.get("phase") or "idle")
+    text, tone = PHASE_LABELS.get(phase, (phase, "dim"))
+    text = tr(text)
+    if phase == "recording":
+        text = status_text(mode, float(state.get("recording_s") or 0.0))
+    if model_loading and phase in ("idle", "ready"):
+        text, tone = tr("加载模型…"), "warn"
+    return text, tone
+
+
 MODE_LABELS = {"ptt": "按住/按一下热键定界（ptt）", "vad": "常开连续监听，VAD 自动切句（vad）"}
 
 

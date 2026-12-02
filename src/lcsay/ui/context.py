@@ -39,6 +39,8 @@ class AppContext(QObject):
     wizard_requested = Signal()
     update_check_requested = Signal()
     status = Signal(str)
+    #: 页面之外改了某个设置（悬浮条右键关掉、托盘、热键…）：表单据此把控件刷回来
+    settings_changed = Signal(str)
     saved = Signal()
 
     def __init__(self, settings: Settings, parent: QObject | None = None) -> None:
