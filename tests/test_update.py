@@ -891,3 +891,51 @@ def test_fetch_changelog_disabled_home_uses_body(monkeypatch):
     info = updater._parse_release(json.loads(_JSON_BYTES))
     info.notes = "body"
     assert [n.body for n in updater.fetch_changelog(info)] == ["body"]
+
+
+# ------------------------------------------------ 签名绑定 zip 与版本（防回放/回滚）
+def _make_zip(path, payload=b"binary"):
+    with zipfile.ZipFile(path, "w") as archive:
+        archive.writestr("LCSAY.exe", payload)
+    return path
+
+
+def test_signed_sums_must_list_this_zip_even_if_json_digest_matches(tmp_path, trust_test_key):
+    """回放：旧版本的合法 sums+sig 配上伪造的 JSON digest，不能顶替对这个 zip 的签名。"""
+    evil = _make_zip(tmp_path / "LCSAY-9.9.9-win64.zip", b"evil")
+    updater = Updater(_settings())
+    old_sums = f"{'ab' * 32}  LCSAY-1.0.0-win64.zip\n"          # 真的签过，但不含 9.9.9
+    with pytest.raises(UpdateError, match="签名没有覆盖"):
+        updater.verify(evil, old_sums, expected_sha256=updater.sha256_of(evil),
+                       sig_text=_sig_for(old_sums.encode()), require_signature=True)
+
+
+def test_signed_version_must_match_release_tag(tmp_path, trust_test_key):
+    zip_path = _make_zip(tmp_path / "LCSAY-1.2.0-win64.zip")
+    updater = Updater(_settings())
+    digest = updater.sha256_of(zip_path)
+
+    def sums_for(version: str) -> str:
+        head = f"# lcsay-version: {version}\n" if version else ""
+        return f"{head}{digest}  {zip_path.name}\n"
+
+    ok = sums_for("1.2.0")
+    assert updater.verify(zip_path, ok, sig_text=_sig_for(ok.encode()),
+                          expected_tag="v1.2.0") is True            # v 前缀无所谓
+    older = sums_for("1.0.0")                                       # 旧版本的签名冒充新 tag
+    with pytest.raises(UpdateError, match="对不上"):
+        updater.verify(zip_path, older, sig_text=_sig_for(older.encode()),
+                       expected_tag="v1.2.0")
+    missing = sums_for("")
+    with pytest.raises(UpdateError, match="没有版本行"):
+        updater.verify(zip_path, missing, sig_text=_sig_for(missing.encode()),
+                       expected_tag="v1.2.0")
+
+
+def test_same_version_and_signed_version_helpers():
+    from lcsay.update import same_version, signed_version
+
+    assert same_version("v1.2", "1.2.0") and not same_version("1.2.1", "1.2.0")
+    assert not same_version("", "") and not same_version("abc", "1.0")
+    assert signed_version("# LCSAY-Version:  1.4.0 \nabc  x.zip\n") == "1.4.0"
+    assert signed_version(b"abc  x.zip\n") == ""

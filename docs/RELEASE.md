@@ -175,6 +175,12 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 缺失即拒）→ 再从校验和里取本包的期望 sha256 → 再比实际 sha256。`asset.digest` 只作为
 附加证据，不是锚。
 
+**签名必须覆盖这个 zip，也必须覆盖它的版本**：验签通过后，zip 的文件名必须出现在被签名的
+`SHA256SUMS.txt` 里（否则签名只证明「这是我们签过的某个文件」，JSON 里那个不可信的 digest
+就能顶替它）；`SHA256SUMS.txt` 第一行 `# lcsay-version: <版本>` 还要与 Release 标签同版
+（否则旧版本的合法 sums + sig 配上伪造的新 tag 就是一次回滚）。该行是注释，老客户端
+（1.1.0 及更早）按「文件名」找哈希，读到它也无影响。`sign_release.py` 缺这一行会拒签。
+
 `asset.digest` 是 release JSON 里的一个字段 —— **谁能决定 JSON 来自哪，谁就能决定期望值**。
 镜像能返回 JSON 就能自己填 digest、自己填 `browser_download_url`，那时「包 + 期望值」出自
 同一台代理，校验是自证。所以锚必须是离机私钥的签名：

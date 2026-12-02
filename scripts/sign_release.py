@@ -11,6 +11,9 @@ r"""给发布产物签名：SHA256SUMS.txt → SHA256SUMS.txt.sig（Ed25519，�
     keyid:0f805c0f
     sig:<base64(64 字节)>
 
+SHA256SUMS.txt 必须带 `# lcsay-version: <版本>` 这一行（build_release.ps1 会写）：
+它跟着校验和一起被签名，客户端据此确认「这个 zip 是这个版本的」，签名缺它就拒签。
+
 被签的字节就是 SHA256SUMS.txt 的原始字节，不做换行归一化 —— 所以出包脚本拼这个
 文件时不要中途再改写它（build_release.ps1 用 WriteAllText 一次写死，正好）。
 """
@@ -29,6 +32,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 from lcsay.ed25519 import public_key, sign, verify
 
 FORMAT = "lcsay-ed25519-v1"
+VERSION_LINE = "# lcsay-version:"    # 与 lcsay.update.VERSION_LINE 保持一致
 
 
 def load_seed(path: str | None) -> bytes:
@@ -51,10 +55,15 @@ def main(argv: list[str] | None = None) -> int:
     sums = Path(args.sums)
     if not sums.is_file():
         raise SystemExit(f"找不到 {sums}")
+    payload = sums.read_bytes()
+    lines = payload.decode("utf-8", "replace").splitlines()
+    if not any(line.strip().lower().startswith(VERSION_LINE) for line in lines):
+        raise SystemExit(
+            f"{sums} 里没有 `{VERSION_LINE} <版本>` 行：客户端会拒绝这个签名。"
+            "用 scripts/build_release.ps1 重新生成校验和。")
     seed = load_seed(args.key)
     public = public_key(seed)
     keyid = hashlib.sha256(public).hexdigest()[:8]
-    payload = sums.read_bytes()
     signature = sign(payload, seed)
     if not verify(payload, signature, public):
         raise SystemExit("自校验失败：签名实现有问题")

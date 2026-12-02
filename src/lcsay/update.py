@@ -104,6 +104,9 @@ MAX_NOTES_BYTES = 20 * 1024              # 单个版本的更新说明
 #: 分离签名文件名（作为 release 资产一起上传）
 SIG_NAME = "SHA256SUMS.txt.sig"
 SIG_FORMAT = "lcsay-ed25519-v1"
+#: 写在 SHA256SUMS.txt 里的版本行（随校验和一起被签名）：`# lcsay-version: 1.2.0`。
+#: 没有它，攻击者能拿「旧版本的合法 sums + sig」配上伪造的新 tag 做回滚/替换。
+VERSION_LINE = "# lcsay-version:"
 
 #: 内置的更新签名公钥：keyid = sha256(公钥)[:4].hex() → base64(32 字节公钥)。
 #: 私钥在离机介质上（scripts/gen_update_key.py 生成，scripts/sign_release.py 出包时签）。
@@ -290,6 +293,26 @@ def is_newer(candidate: str, current: str) -> bool:
     left += (0,) * (width - len(left))
     right += (0,) * (width - len(right))
     return left > right
+
+
+def signed_version(sums_text: str | bytes | None) -> str:
+    """取 SHA256SUMS.txt 里被签名的版本行；没有返回空串。"""
+    if isinstance(sums_text, bytes):
+        sums_text = sums_text.decode("utf-8", "replace")
+    for raw in (sums_text or "").splitlines():
+        line = raw.strip()
+        if line.lower().startswith(VERSION_LINE):
+            return line[len(VERSION_LINE):].strip()
+    return ""
+
+
+def same_version(left: str, right: str) -> bool:
+    """两个版本串是否同一版（忽略 v 前缀与尾部 .0；解析不出来一律算不同）。"""
+    a, b = parse_version(left), parse_version(right)
+    if not a or not b:
+        return False
+    width = max(len(a), len(b))
+    return a + (0,) * (width - len(a)) == b + (0,) * (width - len(b))
 
 
 # ---------------------------------------------------------------- 数据结构
@@ -879,18 +902,25 @@ class Updater:
 
     def verify(self, zip_path: Path, sums_text: str | None,
                require_sums: bool = True, expected_sha256: str = "",
-               sig_text: str | None = None, require_signature: bool = True) -> bool:
+               sig_text: str | None = None, require_signature: bool = True,
+               expected_tag: str = "") -> bool:
         """验签名 + 比对 sha256。签名是唯一不依赖服务器的锚。
 
         顺序：
         1. `SHA256SUMS.txt.sig` 用内置公钥验签（`require_signature=True` 时缺失即拒）；
         2. 从校验和里取本包的期望 sha256（`require_sums=True` 时缺失即拒）；
         3. 实际 sha256 对期望值；release digest 也在就一起比（多一道，不是锚）。
+
+        **签名验过之后，本包必须出现在被签名的校验和里**：否则签名只证明「这是我们签过的某个
+        文件」，而没证明「这个 zip 是我们签的」，下面那条无签名的 release digest 就能顶替它。
+        传了 `expected_tag` 时，被签名的 `# lcsay-version:` 行还必须与它同版，防回滚/换包。
         """
         sums_bytes = (sums_text.encode("utf-8") if isinstance(sums_text, str)
                       else (sums_text or b""))
+        signed = False
         if sig_text:
             keyid = verify_sums_signature(sums_bytes, sig_text)
+            signed = True
             log.info("校验和签名通过（keyid %s）", keyid)
         elif require_signature:
             raise UpdateError(
@@ -906,6 +936,20 @@ class Updater:
                 if len(parts) >= 2 and parts[1].lstrip("*") == zip_path.name:
                     wanted = parts[0].strip().lower()
                     break
+        if signed:
+            if wanted is None:
+                raise UpdateError(
+                    f"签名过的 {SUMS_NAME} 里没有 {zip_path.name}：拒绝安装"
+                    "（签名没有覆盖这个安装包）")
+            if expected_tag:
+                version = signed_version(sums_bytes)
+                if not version:
+                    raise UpdateError(
+                        f"签名过的 {SUMS_NAME} 里没有版本行（{VERSION_LINE}）：拒绝安装")
+                if not same_version(version, expected_tag):
+                    raise UpdateError(
+                        f"签名里的版本（{version}）与 Release 标签（{expected_tag}）"
+                        "对不上：拒绝安装")
         if not expected and not wanted and require_sums:
             raise UpdateError(
                 "Release 里既没有可用签名校验和也没有 asset digest：拒绝安装")

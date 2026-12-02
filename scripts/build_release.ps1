@@ -91,7 +91,9 @@ function Get-Sha256([string]$Path) {
 $sums = Join-Path $dist "SHA256SUMS.txt"
 # 直接用行数组拼换行：走 Out-String 会混入 CRLF，sha256sum -c 第一行就报
 # "No such file or directory"（文件名末尾带 CR）。不写 BOM 同理。
+# 第一行是版本行：跟校验和一起被签名，客户端用它确认「zip 属于这个版本」（防回滚/换包）。
 $sumLines = @(
+    "# lcsay-version: $Version"
     Get-ChildItem $dist -File | Where-Object { $_.Name -match '\.(zip|exe)$' } | ForEach-Object {
         "$(Get-Sha256 $_.FullName)  $($_.Name)"
     }
