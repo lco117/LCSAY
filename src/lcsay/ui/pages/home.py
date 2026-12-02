@@ -73,7 +73,7 @@ CAPTION_IDLE = "按热键开始说话；字幕会在这里和屏幕底部同时�
 
 COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译", "chatbox")
 #: (宽度, 是否拉伸, 对齐)
-COLUMN_LAYOUT = ((78, False, "left"), (76, False, "center"), (300, True, "left"),
+COLUMN_LAYOUT = ((78, False, "left"), (96, False, "center"), (300, True, "left"),
                  (300, True, "left"), (68, False, "right"), (68, False, "right"),
                  (88, False, "center"))
 _ALIGN = {"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHCenter,
