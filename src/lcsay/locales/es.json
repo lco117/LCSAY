@@ -464,5 +464,8 @@
  "更新内容": "Novedades",
  "在网页查看": "Abrir en el navegador",
  "正在加载更新内容…": "Cargando las novedades…",
- "这个版本没有填写更新说明。": "Esta versión no tiene notas."
+ "这个版本没有填写更新说明。": "Esta versión no tiene notas.",
+ "上次更新没有完成": "La última actualización no se completó",
+ "上次更新没有完成，原因：{reason}": "La última actualización no se completó. Motivo: {reason}",
+ "知道了": "Entendido"
 }

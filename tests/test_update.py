@@ -137,26 +137,45 @@ def test_verify_rejects_non_zip(tmp_path):
         Updater(_settings()).verify(bogus, None)
 
 
-def test_safe_extract_blocks_path_traversal(tmp_path):
+def test_validate_package_blocks_path_traversal(tmp_path):
     zip_path = tmp_path / "evil.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"x")
         archive.writestr("../escape.txt", b"x")
-    dest = tmp_path / "out"
-    dest.mkdir()
-    with pytest.raises(UpdateError):
-        Updater._safe_extract(zip_path, dest)
-    assert not (tmp_path / "escape.txt").exists()
+    with pytest.raises(UpdateError, match="不安全"):
+        Updater._validate_package(zip_path)
 
 
-def test_safe_extract_accepts_normal_zip(tmp_path):
+def test_validate_package_requires_exe_at_root(tmp_path):
+    zip_path = tmp_path / "noexe.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("sub/LCSAY.exe", b"x")
+    with pytest.raises(UpdateError, match=r"LCSAY.exe"):
+        Updater._validate_package(zip_path)
+
+
+def test_validate_package_accepts_normal_zip(tmp_path):
     zip_path = tmp_path / "ok.zip"
     with zipfile.ZipFile(zip_path, "w") as archive:
         archive.writestr("LCSAY.exe", b"x")
         archive.writestr("_internal/a.dll", b"y")
-    dest = tmp_path / "out"
-    Updater._safe_extract(zip_path, dest)
-    assert (dest / "LCSAY.exe").is_file()
-    assert (dest / "_internal" / "a.dll").is_file()
+    Updater._validate_package(zip_path)
+
+
+def test_apply_rejects_unsafe_zip_before_launching_anything(tmp_path, monkeypatch):
+    import lcsay.update as update_mod
+
+    zip_path = tmp_path / "evil.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        archive.writestr("LCSAY.exe", b"x")
+        archive.writestr("../../evil.dll", b"x")
+    launched = []
+    monkeypatch.setattr(update_mod.subprocess, "Popen", lambda *a, **k: launched.append(a))
+    dest = tmp_path / "app"
+    dest.mkdir()
+    with pytest.raises(UpdateError):
+        Updater(_settings()).apply(zip_path, restart=False, dest=dest)
+    assert launched == []
 
 
 def test_apply_refuses_source_checkout(tmp_path):
@@ -1098,3 +1117,98 @@ def test_save_state_failure_keeps_old_file_intact(home, monkeypatch):
         save_state(keep="new")                                         # 失败只记日志，不抛
     assert load_state()["keep"] == "old"                               # 旧文件没被写坏
     assert not list(home.glob("update-state.json.*.tmp"))
+
+
+# ---------------------------------------------------------------- 真实替换演练（PowerShell）
+def _drill_zip(tmp_path, files: dict[str, bytes]) -> Path:
+    zip_path = tmp_path / "pkg.zip"
+    with zipfile.ZipFile(zip_path, "w") as archive:
+        for name, data in files.items():
+            archive.writestr(name, data)
+    return zip_path
+
+
+def _run_apply_script(tmp_path, zip_path, dest, *, wait_pid=999_999, wait_seconds=5):
+    """用真实 powershell 跑一遍渲染好的脚本，返回 (退出码, 工作目录, 结果文件内容)。"""
+    import json
+    import subprocess
+
+    work = private_work_dir()
+    result = tmp_path / "update-result.json"
+    script = render_apply_script(
+        wait_pid, zip_path, dest, Path(dest) / "LCSAY.exe", work / "apply.log",
+        restart=False, cleanup_zip=False, result_path=result, wait_seconds=wait_seconds)
+    shell = shutil.which("powershell") or "powershell"
+    done = subprocess.run([shell, "-NoProfile", "-NonInteractive",
+                           "-EncodedCommand", encode_command(script)],
+                          cwd=str(tmp_path), capture_output=True, timeout=120)
+    data = json.loads(result.read_text(encoding="utf-8-sig")) if result.exists() else None
+    return done.returncode, work, data
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_success_replaces_files_and_cleans_everything(tmp_path):
+    dest = tmp_path / "app"
+    (dest / "data").mkdir(parents=True)
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    (dest / "data" / "user.json").write_bytes(b"keep")
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": b"new", "_internal/x.dll": b"dll"})
+    code, work, result = _run_apply_script(tmp_path, zip_path, dest)
+    assert code == 0 and result and result["ok"] is True
+    assert (dest / "LCSAY.exe").read_bytes() == b"new"
+    assert (dest / "_internal" / "x.dll").read_bytes() == b"dll"
+    assert (dest / "data" / "user.json").read_bytes() == b"keep"   # 用户数据不动
+    assert not work.exists()                                       # stage/备份/日志都清了
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_copy_failure_restores_old_version(tmp_path):
+    dest = tmp_path / "app"
+    dest.mkdir()
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    (dest / "b.dll").mkdir()                       # 同名目录：第二个文件一定覆盖失败
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": b"new", "b.dll": b"dll"})
+    code, work, result = _run_apply_script(tmp_path, zip_path, dest)
+    try:
+        assert code == 1 and result and result["ok"] is False
+        assert "已还原" in result["message"]
+        assert (dest / "LCSAY.exe").read_bytes() == b"old"         # 先被覆盖的也还原了
+        assert not (work / "stage").exists() and not (work / "backup").exists()
+        assert (work / "apply.log").is_file()                      # 失败只留日志
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_old_process_not_exiting_aborts_without_touching_install(tmp_path):
+    import subprocess
+    import sys
+
+    dest = tmp_path / "app"
+    dest.mkdir()
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": b"new"})
+    sleeper = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"])
+    try:
+        code, work, result = _run_apply_script(
+            tmp_path, zip_path, dest, wait_pid=sleeper.pid, wait_seconds=2)
+    finally:
+        sleeper.kill()
+    try:
+        assert code == 1 and result and result["ok"] is False
+        assert "没有退出" in result["message"]
+        assert (dest / "LCSAY.exe").read_bytes() == b"old"         # 一个字节都没动
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+def test_consume_update_result_reads_once_and_deletes(tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    from lcsay.update import consume_update_result, update_result_path
+
+    assert consume_update_result() is None
+    update_result_path().write_text('{"ok": false, "message": "x"}', encoding="utf-8")
+    assert consume_update_result() == {"ok": False, "message": "x"}
+    assert consume_update_result() is None
+    update_result_path().write_text("not json", encoding="utf-8")
+    assert consume_update_result() is None

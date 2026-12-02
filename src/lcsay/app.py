@@ -442,6 +442,7 @@ class LCSAYApp(
     # ---------- 首次运行向导 ----------
     def _after_start_checks(self) -> None:
         """启动后的「先问什么」顺序：没走过向导就先走向导，再问模型。"""
+        self._report_last_update_failure()
         if not self.settings.wizard_done:
             self.start_wizard()
         else:
@@ -459,6 +460,18 @@ class LCSAYApp(
                 running = False
             if not running:
                 self._flash_status(tr("本地翻译模型还没加载：到「翻译」页点「加载模型」；在那之前窗口里只显示识别到的原文"))
+
+    def _report_last_update_failure(self) -> None:
+        """替换脚本在程序之外跑，失败时用户只会看到「怎么还是旧版本」：这里把原因说出来。"""
+        from .update import consume_update_result
+
+        result = consume_update_result()
+        if not result or result.get("ok", True):
+            return
+        reason = str(result.get("message") or "未知原因")
+        self._ask_styled("上次更新没有完成",
+                         tr("上次更新没有完成，原因：{reason}", reason=reason),
+                         "知道了")
 
     def _first_run_check(self) -> None:
         """没有模型就问一次要不要现在下。

@@ -69,6 +69,7 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 from . import __version__, ed25519
+from .downloader import UnsafeArchive, validate_zip
 
 log = logging.getLogger("update")
 
@@ -105,6 +106,11 @@ MAX_PACKAGE_BYTES = 512 * 1024 * 1024
 MAX_JSON_BYTES = 2 * 1024 * 1024
 MAX_SMALL_ASSET_BYTES = 64 * 1024        # SHA256SUMS.txt 与 .sig
 MAX_NOTES_BYTES = 20 * 1024              # 单个版本的更新说明
+#: 更新包解压后的上限与条目数（zip bomb / 条目轰炸）；包本身另受 MAX_PACKAGE_BYTES 限制
+MAX_UNPACKED_BYTES = 2 * 1024 * 1024 * 1024
+MAX_ZIP_ENTRIES = 50_000
+#: 替换脚本等旧进程退出的秒数；超时就放弃更新（不再硬覆盖还在被使用的文件）
+APPLY_WAIT_SECONDS = 120
 
 #: 分离签名文件名（作为 release 资产一起上传）
 SIG_NAME = "SHA256SUMS.txt.sig"
@@ -191,10 +197,14 @@ def _ps_quote(value: Path | str) -> str:
 
 def render_apply_script(wait_pid: int, zip_path: Path | str, dest: Path | str,
                         exe: Path | str, log_path: Path | str,
-                        restart: bool = True, cleanup_zip: bool = False) -> str:
+                        restart: bool = True, cleanup_zip: bool = False,
+                        result_path: Path | str = "",
+                        wait_seconds: int = APPLY_WAIT_SECONDS) -> str:
     """把「参数」内联进 `APPLY_SCRIPT`，返回可直接交给 `-EncodedCommand` 的脚本。"""
     replacements = {
         "__WAIT_PID__": str(int(wait_pid)),
+        "__WAIT_SECS__": str(max(1, int(wait_seconds))),
+        "__RESULT__": _ps_quote(result_path),
         "__ZIP__": _ps_quote(zip_path),
         "__DEST__": _ps_quote(dest),
         "__EXE__": _ps_quote(exe),
@@ -253,6 +263,35 @@ def save_state(**changes) -> dict:
             except OSError:
                 pass
     return state
+
+
+def update_result_path() -> Path:
+    """替换脚本把「这次更新成没成」写在这里，下次启动时读出来告诉用户。"""
+    from .paths import data_dir
+
+    return data_dir() / "update-result.json"
+
+
+def consume_update_result() -> dict | None:
+    """读出并删除上一次替换脚本留下的结果；没有（或坏了）返回 None。
+
+    脚本是在本进程之外跑的，失败时用户看到的只是「更新完又是旧版本」。
+    这份结果文件让下次启动能说清楚：失败了、为什么、旧版本是否已还原。
+    """
+    path = update_result_path()
+    try:
+        raw = path.read_text(encoding="utf-8-sig")
+    except OSError:
+        return None
+    try:
+        path.unlink()
+    except OSError:
+        pass
+    try:
+        data = json.loads(raw)
+    except ValueError:
+        return None
+    return data if isinstance(data, dict) else None
 
 
 def is_due(interval_hours: float = 24.0) -> bool:
@@ -1045,19 +1084,27 @@ class Updater:
             log.warning("digest 与 %s 不一致：%s ≠ %s", SUMS_NAME, expected[:12], wanted[:12])
         if not zipfile.is_zipfile(zip_path):
             raise UpdateError("下载到的不是有效 zip")
+        self._validate_package(zip_path)
         log.info("校验通过：%s", actual[:16])
         return True
 
     @staticmethod
-    def _safe_extract(zip_path: Path, dest: Path) -> None:
-        """防路径穿越：所有条目必须落在 dest 内。"""
-        dest = dest.resolve()
-        with zipfile.ZipFile(zip_path) as archive:
-            for name in archive.namelist():
-                target = (dest / name).resolve()
-                if dest != target and dest not in target.parents:
-                    raise UpdateError(f"zip 内含非法路径：{name}")
-            archive.extractall(dest)
+    def _validate_package(zip_path: Path) -> None:
+        """解压（由 PowerShell 脚本做）之前先在这里把整个 zip 检查一遍。
+
+        路径穿越、条目数、解压后总大小、根目录没有 LCSAY.exe 任何一条不合格就整体拒绝。
+        脚本里的 tar 虽然自己也会拒绝 `..`，但「没人调用的防护」不算防护 ——
+        这是真正执行前的最后一道关，`verify()` 与 `apply()` 都会走它。
+        """
+        try:
+            validate_zip(zip_path, max_total_bytes=MAX_UNPACKED_BYTES,
+                         max_entries=MAX_ZIP_ENTRIES)
+            with zipfile.ZipFile(zip_path) as archive:
+                names = {n.replace("\\", "/") for n in archive.namelist()}
+        except UnsafeArchive as exc:
+            raise UpdateError(f"更新包不安全：{exc}") from exc
+        if "LCSAY.exe" not in names:
+            raise UpdateError("更新包里没有 LCSAY.exe（根目录）：拒绝安装")
 
     # ---------- 应用（替换自身并重启） ----------
     def install_root(self) -> Path | None:
@@ -1095,6 +1142,7 @@ class Updater:
             root = Path(__file__).resolve().parents[2]
         root = Path(root).resolve()
         zip_path = Path(zip_path).resolve()
+        self._validate_package(zip_path)        # 真正动手前的最后一道关
         exe_path = root / "LCSAY.exe"
         # 随机私有目录：日志落在这里，脚本本身不落盘（见 WORK_PREFIX 段注释）
         work = private_work_dir()
@@ -1102,7 +1150,8 @@ class Updater:
         script = render_apply_script(
             wait_pid=wait_pid or os.getpid(), zip_path=zip_path, dest=root,
             exe=exe_path, log_path=log_path, restart=restart,
-            cleanup_zip=_is_our_download(zip_path))
+            cleanup_zip=_is_our_download(zip_path),
+            result_path=update_result_path())
 
         # 显式给全路径：CreateProcess 的 PATH 解析在某些环境里会找不到 powershell
         shell = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
@@ -1134,93 +1183,225 @@ class Updater:
 APPLY_SCRIPT = r"""# LCSAY 更新脚本 —— 由 update.py 的 render_apply_script() 内联参数后，经
 # `powershell -EncodedCommand` 交给系统。磁盘上没有这个文件，要改只能改源码。
 #
-# 下面七行是「参数」，全部是 PowerShell 单引号字面量（不做 $ 展开）。
+# 设计原则：**宁可不更新，也不留下半新半旧的安装目录。**
+#   1. 先解压到工作目录里的 stage（不碰安装目录），旧进程这时还在跑也无所谓；
+#   2. 旧进程在 $WaitSecs 秒内没退出 → 放弃更新，旧版本保持不变（不硬覆盖还在用的文件）；
+#   3. 覆盖之前先确认能写安装目录（装在 Program Files 之类没提权就会失败）；
+#   4. 只备份「即将被覆盖」的那些文件（不是整个安装目录，也不碰 data\ 里的用户数据）；
+#   5. 覆盖中途任何一步失败 → 用备份还原、删掉新增文件，再把旧版本拉起来；
+#   6. 成功后删掉 stage / 备份 / 安装包 / 整个工作目录；失败只留日志；
+#   7. 结果写进 $Result（JSON），下次启动程序会读出来告诉用户成没成、为什么。
+#
+# 下面九行是「参数」，全部是 PowerShell 单引号字面量（不做 $ 展开）或数字/布尔。
 $WaitPid = __WAIT_PID__
+$WaitSecs = __WAIT_SECS__
 $Zip = __ZIP__
 $Dest = __DEST__
 $Exe = __EXE__
 $Log = __LOG__
+$Result = __RESULT__
 $NoRestart = __NO_RESTART__
 $CleanupZip = __CLEANUP__
 
 $ErrorActionPreference = "Stop"
+$Work = Split-Path -Parent $Log
+$Stage = Join-Path $Work "stage"
+$Backup = Join-Path $Work "backup"
+$Utf8 = New-Object System.Text.UTF8Encoding($false)
 
 function Write-Log([string]$Message) {
     $line = "[{0}] {1}" -f (Get-Date -Format "yyyy-MM-dd HH:mm:ss"), $Message
     try { Add-Content -LiteralPath $Log -Value $line -Encoding UTF8 } catch { }
 }
 
-Write-Log "开始更新：zip=$Zip dest=$Dest exe=$Exe waitPid=$WaitPid"
+function Write-Result([bool]$Ok, [string]$Message) {
+    if (-not $Result) { return }
+    try {
+        $payload = @{ ok = $Ok; message = $Message; log = $Log
+                      time = (Get-Date -Format "yyyy-MM-dd HH:mm:ss") }
+        [System.IO.File]::WriteAllText($Result, ($payload | ConvertTo-Json -Compress), $Utf8)
+    } catch {
+        Write-Log ("写结果文件失败：" + $_.Exception.Message)
+    }
+}
+
+function Remove-Quiet([string]$Path) {
+    try {
+        if (Test-Path -LiteralPath $Path) { Remove-Item -LiteralPath $Path -Recurse -Force }
+    } catch {
+        Write-Log ("清理失败 " + $Path + "：" + $_.Exception.Message)
+    }
+}
+
+function Start-App {
+    if ($NoRestart) { Write-Log "按 -NoRestart 要求不启动"; return }
+    if (Test-Path -LiteralPath $Exe) {
+        Start-Process -FilePath $Exe -WorkingDirectory $Dest
+        Write-Log "已启动 $Exe"
+    } else {
+        Write-Log "找不到 $Exe，未启动"
+    }
+}
+
+# 正在运行、且可执行文件正是我们要覆盖的那几个文件的进程（比如另一个 LCSAY.exe 实例）。
+function Get-Holders([string[]]$Rels) {
+    $prefix = $Dest.TrimEnd('\') + '\'
+    $found = @()
+    foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
+        if ($p.Id -eq $PID) { continue }
+        $path = $null
+        try { $path = $p.Path } catch { }
+        if (-not $path) { continue }
+        $cmp = [System.StringComparison]::OrdinalIgnoreCase
+        if (-not $path.StartsWith($prefix, $cmp)) { continue }
+        if ($Rels -contains $path.Substring($prefix.Length)) { $found += $p }
+    }
+    return ,$found
+}
+
+$ok = $false
+$touched = $false        # 已经开始改安装目录了（失败时才需要还原）
+$appAlive = $false       # 旧进程没退干净：这时绝不能再拉起第二份
+$keepBackup = $false     # 还原失败时留着备份给人手动恢复
+$rels = @()              # 本次要写入的文件（相对路径）
+$added = @()             # 其中安装目录里原本没有的
 
 try {
-    # 1) 等旧进程退出（最多 120 秒；进程早没了也不报错）
-    try {
-        Wait-Process -Id $WaitPid -Timeout 120 -ErrorAction Stop
+    Write-Log "开始更新：zip=$Zip dest=$Dest exe=$Exe waitPid=$WaitPid wait=${WaitSecs}s"
+
+    # 1) 解压到 stage 并检查。不用 Expand-Archive：PowerShell 5.1 在部分 .NET 上会报
+    #    "Cannot find an overload for ExtractToDirectory and the argument count 3"。
+    #    tar 用系统目录里的那个（不走 PATH 解析），失败再退回 .NET 两参数重载。
+    New-Item -ItemType Directory -Path $Stage -Force | Out-Null
+    Write-Log "解压到 $Stage"
+    $tar = Join-Path $env:SystemRoot "System32\tar.exe"
+    $extracted = $false
+    if (Test-Path -LiteralPath $tar) {
+        & $tar -xf $Zip -C $Stage
+        if ($LASTEXITCODE -eq 0) { $extracted = $true }
+        else { Write-Log "tar 退出码 $LASTEXITCODE，改用 .NET" }
+    }
+    if (-not $extracted) {
+        Remove-Quiet $Stage
+        New-Item -ItemType Directory -Path $Stage -Force | Out-Null
+        Add-Type -AssemblyName System.IO.Compression.FileSystem
+        [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $Stage)
+    }
+    if (-not (Test-Path -LiteralPath (Join-Path $Stage "LCSAY.exe"))) {
+        throw "更新包里没有 LCSAY.exe"
+    }
+    $stageRoot = $Stage.TrimEnd('\')
+    $rels = @(Get-ChildItem -LiteralPath $Stage -Recurse -File -Force |
+        ForEach-Object { $_.FullName.Substring($stageRoot.Length + 1) })
+
+    # 2) 等旧进程退出。超时 = 放弃更新：旧版本还在跑，硬覆盖会得到一个半新半旧的目录。
+    $old = $null
+    try { $old = Get-Process -Id $WaitPid -ErrorAction Stop } catch { }
+    if ($old) {
+        if (-not $old.WaitForExit($WaitSecs * 1000)) {
+            $appAlive = $true
+            throw ("旧版本程序在 $WaitSecs 秒内没有退出，为避免覆盖还在使用的文件，" +
+                   "已取消本次更新（旧版本保持不变）")
+        }
         Write-Log "旧进程已退出"
-    } catch {
-        Write-Log "旧进程不在或等待超时，继续"
+    } else {
+        Write-Log "旧进程已不在"
     }
     Start-Sleep -Milliseconds 700
 
-    # 2) 解压到临时目录并检查
-    $stage = Join-Path $env:TEMP ("lcsay-stage-" + [guid]::NewGuid().ToString("N"))
-    New-Item -ItemType Directory -Path $stage -Force | Out-Null
-    Write-Log "解压到 $stage"
-    # 不用 Expand-Archive：PowerShell 5.1 在部分 .NET 上会报
-    # "Cannot find an overload for ExtractToDirectory and the argument count 3"。
-    # 先用系统自带 bsdtar（Win10 1803+），再退回 .NET 两参数重载。
-    $tar = Get-Command tar.exe -ErrorAction SilentlyContinue
-    $ok = $false
-    if ($tar) {
-        & $tar.Source -xf $Zip -C $stage
-        if ($LASTEXITCODE -eq 0) { $ok = $true }
-        else { Write-Log "tar 退出码 $LASTEXITCODE，改用 .NET" }
+    # 3) 还有别的进程占着要覆盖的文件（比如开了第二个 LCSAY）？再给 30 秒。
+    $deadline = (Get-Date).AddSeconds(30)
+    $holders = Get-Holders $rels
+    while ($holders.Count -gt 0 -and (Get-Date) -lt $deadline) {
+        Start-Sleep -Milliseconds 500
+        $holders = Get-Holders $rels
     }
-    if (-not $ok) {
-        Add-Type -AssemblyName System.IO.Compression.FileSystem
-        [System.IO.Compression.ZipFile]::ExtractToDirectory($Zip, $stage)
-    }
-    $stagedExe = Join-Path $stage "LCSAY.exe"
-    if (-not (Test-Path -LiteralPath $stagedExe)) { throw "更新包里没有 LCSAY.exe" }
-
-    # 3) 备份旧目录（失败可回滚）
-    $backup = Join-Path $env:TEMP ("lcsay-backup-" + (Get-Date -Format "yyyyMMdd-HHmmss"))
-    if (Test-Path -LiteralPath $Dest) {
-        Write-Log "备份旧版本到 $backup"
-        Copy-Item -LiteralPath $Dest -Destination $backup -Recurse -Force -ErrorAction Stop
+    if ($holders.Count -gt 0) {
+        $appAlive = $true
+        $names = ($holders | ForEach-Object { $_.ProcessName + " pid " + $_.Id }) -join "，"
+        throw "还有程序在使用安装目录里的文件（$names），请先关闭它们再更新（旧版本保持不变）"
     }
 
-    # 4) 覆盖文件（不删除 Dest 里用户自己的东西，例如 portable.txt / data）
-    Write-Log "覆盖文件"
-    Copy-Item -Path (Join-Path $stage "*") -Destination $Dest -Recurse -Force -ErrorAction Stop
-    Remove-Item -Recurse -Force $stage -ErrorAction SilentlyContinue
-    Write-Log "覆盖完成，备份保留在 $backup"
-
-    # 5) 装完了就把安装包删掉：它躺在随机私有目录里，留着是几百 MB 垃圾
-    if ($CleanupZip -and (Test-Path -LiteralPath $Zip)) {
-        Remove-Item -LiteralPath $Zip -Force -ErrorAction SilentlyContinue
-        Write-Log "已删除安装包"
+    # 4) 能写安装目录吗？装在 Program Files 之类的位置，不提权就写不进去。
+    $probe = Join-Path $Dest (".lcsay-write-test-" + [guid]::NewGuid().ToString("N"))
+    try {
+        [System.IO.File]::WriteAllText($probe, "x")
+        Remove-Item -LiteralPath $probe -Force
+    } catch {
+        throw ("没有权限写入安装目录 $Dest：请以管理员身份运行，" +
+               "或把程序装在有写权限的位置（旧版本保持不变）")
     }
 
-    # 6) 重启
-    if (-not $NoRestart) {
-        if (Test-Path -LiteralPath $Exe) {
-            Start-Process -FilePath $Exe -WorkingDirectory $Dest
-            Write-Log "已启动新版本"
+    # 5) 备份「即将被覆盖」的文件，并记下哪些是新增的。
+    Write-Log "备份将被覆盖的文件（共 $($rels.Count) 个待写入）"
+    foreach ($rel in $rels) {
+        $dst = Join-Path $Dest $rel
+        if (Test-Path -LiteralPath $dst -PathType Leaf) {
+            $bk = Join-Path $Backup $rel
+            [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $bk))
+            [System.IO.File]::Copy($dst, $bk, $true)
         } else {
-            Write-Log "找不到 $Exe，未启动"
+            $added += $rel
         }
-    } else {
-        Write-Log "按 -NoRestart 要求不启动"
     }
-    Write-Log "更新成功"
-    exit 0
-} catch {
-    Write-Log ("更新失败：" + $_.Exception.Message)
-    if (-not $NoRestart -and (Test-Path -LiteralPath $Exe)) {
-        Write-Log "尝试用旧版本重新启动"
-        Start-Process -FilePath $Exe -WorkingDirectory $Dest
+
+    # 6) 覆盖（不删除安装目录里用户自己的东西，例如 portable.txt / data）。
+    $touched = $true
+    Write-Log "覆盖文件"
+    foreach ($rel in $rels) {
+        $dst = Join-Path $Dest $rel
+        [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
+        [System.IO.File]::Copy((Join-Path $Stage $rel), $dst, $true)
     }
-    exit 1
+    $ok = $true
 }
+catch {
+    $message = $_.Exception.Message
+    Write-Log ("更新失败：" + $message)
+    if ($touched) {
+        try {
+            foreach ($rel in $rels) {
+                $bk = Join-Path $Backup $rel
+                if (Test-Path -LiteralPath $bk -PathType Leaf) {
+                    [System.IO.File]::Copy($bk, (Join-Path $Dest $rel), $true)
+                }
+            }
+            foreach ($rel in $added) {
+                $dst = Join-Path $Dest $rel
+                if (Test-Path -LiteralPath $dst -PathType Leaf) {
+                    Remove-Item -LiteralPath $dst -Force
+                }
+            }
+            Write-Log "已用备份还原到更新前的状态"
+            $message += "；已还原到更新前的版本"
+        } catch {
+            $keepBackup = $true
+            $message += ("；还原时也失败了（" + $_.Exception.Message + "），备份保留在 " +
+                         $Backup + "，可手动复制回安装目录")
+            Write-Log ("还原失败：" + $_.Exception.Message)
+        }
+    }
+    Write-Result $false $message
+}
+
+if ($ok) {
+    if ($CleanupZip) { Remove-Quiet $Zip }
+    Write-Result $true "更新成功"
+    Write-Log "更新成功"
+    Start-App
+    # 成功就不留任何东西：stage、备份、安装包、日志目录一起删。
+    # 进程的当前目录就在工作目录里，Windows 不让删正在当 cwd 的目录，先切走。
+    try {
+        Set-Location -LiteralPath $env:SystemRoot
+        [System.IO.Directory]::SetCurrentDirectory($env:SystemRoot)
+    } catch { }
+    Remove-Quiet $Work
+    exit 0
+}
+
+# 失败：只留日志（还原失败时再留备份），其余大头都清掉；旧版本还在的话把它拉起来。
+Remove-Quiet $Stage
+if (-not $keepBackup) { Remove-Quiet $Backup }
+if (-not $appAlive) { Start-App }
+exit 1
 """

@@ -464,5 +464,8 @@
  "更新内容": "What's new",
  "在网页查看": "Open in browser",
  "正在加载更新内容…": "Loading release notes…",
- "这个版本没有填写更新说明。": "This release has no notes."
+ "这个版本没有填写更新说明。": "This release has no notes.",
+ "上次更新没有完成": "Last update did not finish",
+ "上次更新没有完成，原因：{reason}": "The last update did not finish. Reason: {reason}",
+ "知道了": "Got it"
 }
