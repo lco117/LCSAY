@@ -96,10 +96,6 @@ ignore = [
 # 这件事变成必须写下来的东西。
 
 [tool.ruff.lint.per-file-ignores]
-# i18n.py 是中英对照翻译表，一条一个 key: value；换行会毁掉对照可读性，
-# 且 formatter 也拆不动字符串字面量。
-"src/lcsay/i18n.py" = ["E501"]
-
 # 界面文案 tr("...") 必须是一条完整字面量：i18n 目录校验按整串比对，
 # 译者也靠 grep 原文找条目。这类调用超长时按行打 `# noqa: E501`，
 # 不要为了行宽把字符串拆成两半。
