@@ -3,6 +3,13 @@ name: release
 # 只在 tag 上触发：构建 → 当场发 Release。
 # 全程不使用 actions/upload-artifact / download-artifact，
 # 所以发布过程不产生任何 Actions storage 占用（Release 附件不计配额）。
+#
+# 签名有两条路，可以并存（见 docs/RELEASE.md「两种签名方式」）：
+#   A. CI 签：仓库配了 secret LCSAY_SIGNING_KEY → 当场签名并公开发布。
+#   B. 本机签：没有 secret，或手动触发时勾了 skip_ci_signing → CI 只建**草稿** Release
+#      （zip + SHA256SUMS.txt，没有 .sig，用户和更新接口都看不到），之后在本机跑
+#      scripts/sign_and_publish.ps1 补上 .sig 并转正。zip 与校验和始终出自同一次 CI 构建。
+# 无论哪条路，都不会公开发布没有签名的 Release（客户端对它也只会引导去下载页）。
 permissions:
   contents: write      # 唯一需要写权限的地方
 
@@ -14,6 +21,10 @@ on:
       tag:
         description: 已存在的 tag（如 v1.0.5），用于补发/重发资产
         required: true
+      skip_ci_signing:
+        description: 不在 CI 里签名：只建草稿，留给本机用离线私钥签（scripts/sign_and_publish.ps1）
+        type: boolean
+        default: false
 
 # 同一个 tag 重复触发时排队而不是互相取消：不要打断正在进行的发布。
 concurrency:
@@ -33,26 +44,35 @@ jobs:
         with:
           package: "true"
 
-      # 签名是必须的：客户端对没有 .sig 的发布一律不自动安装，而 GitHub 账号/CI 被盗时
-      # 「无签名发布」正是攻击者的入口，所以缺密钥时直接失败，而不是静默发出去。
-      # 私钥放 secret 只是 CI 便利；离线签就本地跑 scripts/build_release.ps1 再手动上传。
-      - name: 签 SHA256SUMS（没有 secret 就失败）
+      # sign_release.py 签完会用客户端内置公钥再验一遍：secret 贴错、换了 key 没更新
+      # TRUSTED_KEYS 都会在这里失败，而不是发出一个所有客户端都拒装的 Release。
+      - name: 签 SHA256SUMS（有 secret 才签，否则留给本机）
+        id: sign
         shell: bash
         env:
           LCSAY_SIGNING_KEY: ${{ secrets.LCSAY_SIGNING_KEY }}
+          SKIP_CI_SIGNING: ${{ inputs.skip_ci_signing }}
         run: |
+          if [ "${SKIP_CI_SIGNING:-}" = "true" ]; then
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::已选择不在 CI 签名：只建草稿 Release，请在本机运行 scripts/sign_and_publish.ps1"
+            exit 0
+          fi
           if [ -z "${LCSAY_SIGNING_KEY:-}" ]; then
-            echo "::error::没有 LCSAY_SIGNING_KEY：不发无签名的更新包（客户端会拒装）。请配置该 secret，或在本机用 scripts/build_release.ps1 签名后手动上传。"
-            exit 1
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            echo "::warning::没有 LCSAY_SIGNING_KEY：只建草稿 Release（不公开）。请在本机运行 scripts/sign_and_publish.ps1 签名并发布，或给仓库配置该 secret。"
+            exit 0
           fi
           python scripts/sign_release.py --sums dist/SHA256SUMS.txt
           test -f dist/SHA256SUMS.txt.sig
+          echo "signed=true" >> "$GITHUB_OUTPUT"
 
       - name: 发布 Release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           TAG_INPUT: ${{ inputs.tag }}
+          SIGNED: ${{ steps.sign.outputs.signed }}
         run: |
           set -euo pipefail
           tag="${TAG_INPUT:-${GITHUB_REF_NAME}}"
@@ -60,26 +80,64 @@ jobs:
             echo "没有可用的 tag（既不是 tag push，也没填 workflow_dispatch 的 tag）" >&2
             exit 1
           fi
+          signed="${SIGNED:-false}"
           notes="docs/releases/${tag}.md"
           files=(dist/LCSAY-*-win64.zip dist/SHA256SUMS.txt)
-          files+=(dist/SHA256SUMS.txt.sig)
+          if [ "$signed" = "true" ]; then
+            files+=(dist/SHA256SUMS.txt.sig)
+          fi
           for extra in dist/LCSAY-*-win64-Setup.exe dist/LCSAY-*-win64-Portable.exe; do
             [ -f "$extra" ] && files+=("$extra")
           done
           # 断言产物齐了：dist/ 里没有 zip 就说明构建环节出了问题，别发空 Release。
           ls -l dist/LCSAY-*-win64.zip >/dev/null
+
           if gh release view "$tag" >/dev/null 2>&1; then
-            # 已经手工发过：只补/更新资产，说明文字以仓库里的 notes 为准。
-            # --draft=false 必须带上：tag 被删过再推（换 tag 类型/挪提交）时，
-            # GitHub 会把原 Release 降级成 draft，只上传资产的话它永远不会公开。
-            gh release upload "$tag" "${files[@]}" --clobber
-            if [ -f "$notes" ]; then
-              gh release edit "$tag" --notes-file "$notes" --draft=false
-            else
-              gh release edit "$tag" --draft=false
+            if [ "$signed" != "true" ]; then
+              # 已公开的 Release 不能用「没有签名」的流程覆盖：zip 换了而旧 .sig 还在，
+              # 客户端只会看到一个验不过的发布。
+              if [ "$(gh release view "$tag" --json isDraft -q .isDraft)" != "true" ]; then
+                echo "::error::$tag 已经公开发布，不能用无签名流程覆盖。请让 CI 签名（配 secret），或先删掉这个 Release 再重跑。"
+                exit 1
+              fi
             fi
-          elif [ -f "$notes" ]; then
-            gh release create "$tag" "${files[@]}" --title "LCSAY ${tag#v}" --notes-file "$notes"
+            # 已经手工发过：只补/更新资产，说明文字以仓库里的 notes 为准。
+            gh release upload "$tag" "${files[@]}" --clobber
+            if [ "$signed" = "true" ]; then
+              # --draft=false 必须带上：tag 被删过再推（换 tag 类型/挪提交）时，
+              # GitHub 会把原 Release 降级成 draft，只上传资产的话它永远不会公开。
+              flag="--draft=false"
+            else
+              # 草稿里可能留着上一次构建的 .sig：zip 变了它就是错的，删掉。
+              gh release delete-asset "$tag" SHA256SUMS.txt.sig -y 2>/dev/null || true
+              flag="--draft"
+            fi
+            if [ -f "$notes" ]; then
+              gh release edit "$tag" --notes-file "$notes" "$flag"
+            else
+              gh release edit "$tag" "$flag"
+            fi
           else
-            gh release create "$tag" "${files[@]}" --title "LCSAY ${tag#v}" --generate-notes
+            create=(--title "LCSAY ${tag#v}")
+            [ "$signed" = "true" ] || create+=(--draft)
+            if [ -f "$notes" ]; then
+              create+=(--notes-file "$notes")
+            else
+              create+=(--generate-notes)
+            fi
+            gh release create "$tag" "${files[@]}" "${create[@]}"
+          fi
+
+          if [ "$signed" != "true" ]; then
+            {
+              echo "### ⚠️ $tag 是草稿，还没有签名"
+              echo
+              echo "在本机（有离线私钥的机器）运行："
+              echo
+              echo '```powershell'
+              echo "powershell -ExecutionPolicy Bypass -File scripts/sign_and_publish.ps1 -Tag $tag"
+              echo '```'
+              echo
+              echo "它会下载本次构建的 SHA256SUMS.txt → 签名 → 上传 .sig → 转正发布。"
+            } >> "$GITHUB_STEP_SUMMARY"
           fi

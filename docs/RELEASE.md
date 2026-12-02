@@ -237,9 +237,31 @@ python scripts\sign_release.py --sums dist\SHA256SUMS.txt
 签名覆盖的是 `SHA256SUMS.txt` 的**原始字节**，不做换行归一化 —— 所以出包脚本要用
 `WriteAllText` 一次写死（现在是这么做的），别事后改动这个文件。
 
-CI：必须配 `secrets.LCSAY_SIGNING_KEY`（32 字节种子的 hex），没有就**直接让工作流失败**，
-不会静默发出无签名包（客户端本来也会拒装）。私钥留在离线介质上更稳 —— CI secret 只是便利；
-不想放 CI 就本地 `build_release.ps1` 签完再手动上传 Release。
+### 两种签名方式（可以并存）
+
+`release.yml` 在 tag 推送时构建并发布。**无论哪种方式，都不会公开发布没有签名的 Release。**
+
+| | A. CI 签名 | B. 本机签名 |
+|---|---|---|
+| 前提 | 仓库配了 secret `LCSAY_SIGNING_KEY`（32 字节种子的 hex，即私钥文件的内容） | 没有 secret，或手动触发时勾 `skip_ci_signing` |
+| CI 做什么 | 构建 → 签名 → **公开发布** | 构建 → 只建**草稿**（zip + `SHA256SUMS.txt`，无 `.sig`；用户与更新接口都看不到） |
+| 你做什么 | 打 tag | 打 tag，等 CI 变绿后在本机运行 `scripts\sign_and_publish.ps1 -Tag vX.Y.Z` |
+| 私钥在哪 | GitHub secret（账号/CI 被盗时私钥可被利用） | 只在你本机，离线 |
+
+`sign_and_publish.ps1` 会：取草稿里的 `SHA256SUMS.txt` → 核对版本行与 Tag、zip 的 sha256 与
+GitHub 上的实际文件 → 签名 → 上传 `.sig` → 转为公开（`-NoPublish` 只上传 `.sig`，不转正）。
+需要 `gh` 已登录。
+
+两个保险：
+- `sign_release.py` 签完会用**客户端内置公钥表**再验一遍。secret 贴错、换了 key 没更新
+  `TRUSTED_KEYS`，会当场失败（并删掉刚生成的 `.sig`），不会发出一个所有客户端都拒装的 Release。
+- 已公开的 Release 不能用无签名流程覆盖（CI 会报错），也不能补签；要重发先删掉它让 CI 重建。
+
+**不要混用两次构建的产物**：zip 不是逐字节可复现的，CI 构建的 zip 与本机 `build_release.ps1`
+构建的 zip 哈希不同。同一个 Release 里的 zip、`SHA256SUMS.txt`、`.sig` 必须出自**同一次构建**，
+否则客户端验签会失败。所以 B 方式让 CI 出 zip 和校验和、本机只补 `.sig`。
+如果你完全在本机出包（`build_release.ps1` + 手动 `gh release create` 上传三个文件），就不要再推同名
+tag 触发 CI；若 CI 已触发，它会用自己那次构建**整组**覆盖（zip、校验和、`.sig` 一起换），结果仍然一致。
 
 ### 升级路径（谁需要手动装）
 

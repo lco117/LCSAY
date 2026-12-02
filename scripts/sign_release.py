@@ -30,6 +30,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from lcsay.ed25519 import public_key, sign, verify
+from lcsay.update import UpdateError, verify_sums_signature
 
 FORMAT = "lcsay-ed25519-v1"
 VERSION_LINE = "# lcsay-version:"    # 与 lcsay.update.VERSION_LINE 保持一致
@@ -69,9 +70,17 @@ def main(argv: list[str] | None = None) -> int:
         raise SystemExit("自校验失败：签名实现有问题")
 
     out = Path(args.out) if args.out else sums.with_name(sums.name + ".sig")
-    out.write_text(
-        f"{FORMAT}\nkeyid:{keyid}\nsig:{base64.b64encode(signature).decode()}\n",
-        encoding="ascii", newline="\n")
+    sig_text = f"{FORMAT}\nkeyid:{keyid}\nsig:{base64.b64encode(signature).decode()}\n"
+    # 用**客户端内置公钥表**再验一遍：私钥配错（CI secret 贴错、换过 key 没更新 TRUSTED_KEYS）
+    # 时，签出来的包所有客户端都会拒装，必须在发布前就拦下，而不是发出去才发现。
+    try:
+        verify_sums_signature(payload, sig_text)
+    except UpdateError as exc:
+        raise SystemExit(
+            f"签名与客户端内置公钥对不上（keyid {keyid}）：{exc}\n"
+            "这样发出去所有客户端都会拒装。检查私钥是不是对的那把，"
+            "或把新公钥加进 src/lcsay/update.py 的 TRUSTED_KEYS（旧的别删）。") from None
+    out.write_text(sig_text, encoding="ascii", newline="\n")
     print(f"已签：{out}（keyid {keyid}，{len(payload)} 字节）")
     return 0
 
