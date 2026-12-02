@@ -20,6 +20,7 @@ from ..i18n import tr
 from ..paths import asset_path
 from ..ui_common import status_level
 from .context import AppContext
+from .dialogs.host import OverlayHost
 from .pages import PAGES, Page, build_page, page_index
 from .theme import Tokens
 from .widgets.sidebar import Sidebar
@@ -70,16 +71,17 @@ class MainWindow(FramelessWindow):
         self.set_caption(self.title_bar)
         column.addWidget(self.title_bar)
 
-        row = QHBoxLayout()
+        body = QWidget(root)
+        row = QHBoxLayout(body)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(0)
-        column.addLayout(row, 1)
+        column.addWidget(body, 1)
 
         self.sidebar = Sidebar([(spec.icon, tr(spec.label)) for spec in PAGES], ctx.tokens)
         self.sidebar.current_changed.connect(self.show_page)
         row.addWidget(self.sidebar)
 
-        content = QWidget(root)
+        content = QWidget(body)
         content.setObjectName("Content")
         content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         content_col = QVBoxLayout(content)
@@ -94,6 +96,10 @@ class MainWindow(FramelessWindow):
         self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
         content_col.addWidget(self.status_label)
         row.addWidget(content, 1)
+
+        # 浮层只盖标题栏以下：遮罩出来时窗口按钮照样能点
+        self.host = OverlayHost(body)
+        ctx.host = self.host
 
         self.pages: list[Page] = []
         self._build_pages()

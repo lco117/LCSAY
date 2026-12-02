@@ -97,4 +97,8 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .translate import TranslatePage
 
         return TranslatePage(ctx, spec, parent)
+    if spec.key == "output":
+        from .output import OutputPage
+
+        return OutputPage(ctx, spec, parent)
     return PlaceholderPage(ctx, spec, parent)

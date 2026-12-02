@@ -141,6 +141,18 @@ QLabel[role="h1"] {{ font-size: 22px; font-weight: 700; }}
 QLabel[role="h2"] {{ font-size: 15px; font-weight: 700; }}
 QLabel[role="dim"] {{ color: {t.dim}; font-size: 12px; }}
 QLabel[role="hint"] {{ color: {t.dim}; font-size: 12px; }}
+QFrame[role="dialog"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px;
+}}
+QFrame[role="dialog"] QLabel {{ background: transparent; }}
+QLabel[role="body"] {{ color: {t.text}; font-size: 13px; }}
+QLabel[role="badge"], QFrame[role="dialog"] QLabel[role="badge"] {{
+    background: {t.accent}; color: {t.accent_fg}; border-radius: 11px;
+    font-size: 11px; font-weight: 700;
+}}
+QLabel[role="missing"], QFrame[role="dialog"] QLabel[role="missing"] {{
+    background: {t.alt}; border: 1px solid {t.border}; color: {t.dim};
+}}
 QLabel[role="danger"] {{ color: {t.danger}; font-size: 12px; }}
 QLabel[role="placeholder"] {{ color: {t.dim}; font-size: 13px; }}
 QFrame[role="card"] {{

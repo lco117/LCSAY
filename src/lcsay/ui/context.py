@@ -19,6 +19,7 @@ from .theme import Tokens, set_current_tokens, tokens_for
 
 if TYPE_CHECKING:
     from ..engine import Engine
+    from .dialogs.host import OverlayHost
 
 log = logging.getLogger("ui.context")
 
@@ -40,6 +41,7 @@ class AppContext(QObject):
         set_current_tokens(self.tokens)
         self.bridge = EngineBridge(parent=self)
         self.engine: Engine | None = None       # 由 ui.app 建好后挂上
+        self.host: OverlayHost | None = None    # 主窗口里的浮层，由 MainWindow 挂上
         self.closing = False
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)

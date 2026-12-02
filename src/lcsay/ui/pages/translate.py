@@ -9,12 +9,9 @@ import logging
 import threading
 
 from PySide6.QtWidgets import (
-    QDialog,
-    QDialogButtonBox,
     QLabel,
     QProgressBar,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
@@ -373,35 +370,27 @@ class TranslatePage(Page):
         if not pending:
             self.ctx.flash(tr("内置列表已经包含全部 ISO 语言"))
             return
-        dialog = QDialog(self.window())
-        dialog.setWindowTitle(tr("添加语言"))
-        column = QVBoxLayout(dialog)
-        column.setContentsMargins(24, 20, 24, 18)
-        column.setSpacing(12)
-        title = QLabel(tr("添加语言"), dialog)
-        title.setProperty("role", "h2")
-        column.addWidget(title)
-        intro = QLabel(tr("从 ISO 639-1 全表里选一门语言，选完它就会出现在上面两个语言下拉框里。"),
-                       dialog)
-        intro.setWordWrap(True)
-        column.addWidget(intro)
-        combo = Combo(dialog)
-        for code, en, cn in pending:
-            combo.addItem(f"{code} · {(cn or en)}")
-        column.addWidget(combo)
-        buttons = QDialogButtonBox(dialog)
-        ok = buttons.addButton(tr("确定"), QDialogButtonBox.ButtonRole.AcceptRole)
-        ok.setProperty("kind", "primary")
-        buttons.addButton(tr("取消"), QDialogButtonBox.ButtonRole.RejectRole)
-        buttons.accepted.connect(dialog.accept)
-        buttons.rejected.connect(dialog.reject)
-        column.addWidget(buttons)
-        dialog.setMinimumWidth(480)
-        if dialog.exec() != QDialog.DialogCode.Accepted:
+        holder: dict[str, Combo] = {}
+
+        def extra(card, column) -> None:
+            combo = Combo(card)
+            for code, en, cn in pending:
+                combo.addItem(f"{code} · {(cn or en)}")
+            column.addWidget(combo)
+            holder["combo"] = combo
+
+        def done(value: object) -> None:
+            combo = holder.get("combo")
+            if value and combo is not None and 0 <= combo.currentIndex() < len(pending):
+                self._commit_custom_language(pending[combo.currentIndex()])
+
+        host = self.ctx.host
+        if host is None:
             return
-        index = combo.currentIndex()
-        if 0 <= index < len(pending):
-            self._commit_custom_language(pending[index])
+        host.choice("添加语言",
+                    "从 ISO 639-1 全表里选一门语言，选完它就会出现在上面两个语言下拉框里。",
+                    [("取消", False, "ghost"), ("确定", True, "primary")],
+                    on_done=done, extra=extra)
 
     def _commit_custom_language(self, entry: tuple[str, str, str]) -> None:
         code, english, chinese = entry
