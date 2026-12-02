@@ -239,10 +239,10 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
     padding: 4px 8px; min-height: 22px; selection-background-color: {t.accent};
     selection-color: {t.accent_fg};
 }}
-/* 密码框：内置字体的 ● 又大又挤，换成 Segoe UI 的小圆点 */
-QLineEdit[role="secret"] {{
-    font-family: "Segoe UI"; font-size: 15px; lineedit-password-character: 8226;
-}}
+/* 密码框：内置字体的 ● 又大又挤，换成 Segoe UI 的小圆点。
+   圆点字符要写在不带属性条件的规则上：输入框只在构造时读它 */
+QLineEdit {{ lineedit-password-character: 8226; }}
+QLineEdit[role="secret"] {{ font-family: "Segoe UI"; font-size: 15px; }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
 QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {t.accent}; }}
 QComboBox {{ padding-right: 26px; }}
