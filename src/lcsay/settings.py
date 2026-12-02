@@ -495,7 +495,7 @@ class Settings:
     max_speech_s: float = 12.0           # 单段硬上限
     # 热词表：只作用于**识别**阶段，不改变翻译层怎么译。
     # 开关关掉等于整张表不生效，不用清空内容。
-    hotword_enabled: bool = True
+    hotword_enabled: bool = False
     hotwords: str = ""                   # 一行一个，也认逗号/顿号/分号
 
     # ---- 翻译 ----
@@ -647,7 +647,8 @@ class Settings:
     #   2 = 扬声器窗口的行高改按实测字体走：旧的 speaker_pin_height 是按 22 px/行算的，
     #       升级时清成 0，让窗口按当前字体重新量十行。
     #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
-    config_version: int = 3
+    #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
+    config_version: int = 4
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -701,6 +702,12 @@ class Settings:
                 obj.speaker_pin_line_height = 26
                 obj.speaker_pin_height = 0
             obj.config_version = 3
+        if version < 4:
+            # 版本 4 起热词表默认关闭。写过词的人是在用它，保持原样；
+            # 空表开着本来就不起作用，跟一次新默认。
+            if not parse_hotwords(str(obj.hotwords or "")):
+                obj.hotword_enabled = False
+            obj.config_version = 4
         obj.normalize()
         return obj
 
