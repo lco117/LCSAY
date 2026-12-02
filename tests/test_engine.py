@@ -401,3 +401,30 @@ def test_mic_sentence_alone_does_not_start_queue():
     engine, _ = _engine(Settings())
     engine.feed_sentence("你好")
     assert engine.state()["incr"].get("active") is False
+
+
+def test_extra_output_sink_on_mic_channel_gets_text_even_when_osc_is_off():
+    """router 上登记的额外输出端（OutputSink）：不依赖 OSC 开关；没人登记时不多做任何事。"""
+    from lcsay.router import OutputSink
+
+    settings = Settings()
+    settings.osc_enabled = False
+    engine, _ = _engine(settings)
+    assert engine._send_chatbox("没人登记", 0.0, src="x") is None     # 默认路径照旧
+
+    got = []
+
+    def my_sink(text, meta):
+        got.append((text, meta))
+
+    assert isinstance(my_sink, OutputSink)
+    engine.router.register("mic", my_sink)
+    assert engine._send_chatbox("你好", 0.0, src="原文") is None      # OSC 关着仍返回 None
+    assert got == [("你好", {"channel": "mic", "src": "原文"})]
+
+    def boom(text, meta):
+        raise RuntimeError("sink down")
+
+    engine.router.register("mic", boom)
+    engine._send_chatbox("再来一句", 0.0)                             # 坏出口不拖垮发送
+    assert got[-1][0] == "再来一句"

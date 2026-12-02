@@ -63,3 +63,33 @@ def test_row_matches_source_translation_and_clock():
     assert not _row_matches(row, "nada")
     # 空搜索等于不过滤
     assert _row_matches(row, "")
+
+
+def test_exporter_registry_has_builtins_and_accepts_new_formats():
+    from lcsay import export
+
+    names = [item.name for item in export.exporters()]
+    assert names[:2] == ["csv", "srt"]
+    assert export.get_exporter("csv").encoding == "utf-8-sig"
+
+    def to_txt(items):
+        return "\n".join(f"{i.get('src')}\t{i.get('dst')}" for i in items)
+
+    export.register_exporter(
+        export.Exporter("txt", "导出 TXT", ".txt", (("Text", "*.txt"),), to_txt))
+    try:
+        assert export.get_exporter("txt").render([{"src": "a", "dst": "b"}]) == "a\tb"
+        assert "txt" in [item.name for item in export.exporters()]
+    finally:
+        export.unregister_exporter("txt")
+        export.unregister_exporter("csv")                 # 内置的撤不掉
+    assert [item.name for item in export.exporters()] == ["csv", "srt"]
+
+
+def test_export_module_is_the_single_implementation():
+    """app 里的旧名字只是 export 的别名，不是第二份实现。"""
+    from lcsay import app, export
+
+    assert app._rows_to_csv is export.rows_to_csv
+    assert app._rows_to_srt is export.rows_to_srt
+    assert app._srt_stamp is export.srt_stamp

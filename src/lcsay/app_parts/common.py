@@ -3,10 +3,18 @@
 from __future__ import annotations
 
 import json
-import time
 from collections.abc import Mapping
 from tkinter import ttk
 
+from ..export import (  # noqa: F401  (旧名字：测试与 app.py 还从这里取)
+    CSV_COLUMNS,
+    NL,
+    TAB,
+)
+from ..export import clock as _clock
+from ..export import rows_to_csv as _rows_to_csv  # noqa: F401
+from ..export import rows_to_srt as _rows_to_srt  # noqa: F401
+from ..export import srt_stamp as _srt_stamp  # noqa: F401
 from ..i18n import tr
 from ..models import model_status
 from ..settings import (
@@ -45,14 +53,6 @@ HOTKEY_DEFAULTS = {
     "speaker_hotkey": "shift+alt+r",
     "ocr_hotkey": "shift+alt+g",
 }
-
-
-def _clock(ts) -> str:
-    """时间戳 -> HH:MM:SS。"""
-    try:
-        return time.strftime("%H:%M:%S", time.localtime(float(ts)))
-    except (TypeError, ValueError, OSError):
-        return "—"
 
 
 #: 控制页「来源」列的显示名。通道是内部键，界面要说人话。
@@ -335,17 +335,6 @@ PASTE_WHEN_VALUES = {v: k for k, v in PASTE_WHEN_LABELS.items()}
 SEP_ORDER = ("nl", "space", "none")
 
 
-#: 导出的 CSV 表头（数据，不参与界面翻译）
-CSV_COLUMNS = ("时间", "原文", "译文", "STT (ms)", "翻译 (ms)", "chatbox")
-
-
-#: 换行与制表符写成常量：拼 CSV/SRT 时按块拼接，不靠字符串转义
-NL = chr(10)
-
-
-TAB = chr(9)
-
-
 def _row_matches(item: dict, query: str) -> bool:
     """搜索命中：原文、译文、时间其中一处包含就算中。大小写不敏感。"""
     if not query:
@@ -354,68 +343,3 @@ def _row_matches(item: dict, query: str) -> bool:
     if query in haystack:
         return True
     return query in _clock(item.get("ts")).lower()
-
-
-def _rows_to_csv(items) -> str:
-    """会话表 -> CSV 文本。csv.writer 默认就是 CRLF，Excel 双击打开列才对齐。"""
-    import csv
-    import io
-
-    buf = io.StringIO()
-    writer = csv.writer(buf)
-    writer.writerow(CSV_COLUMNS)
-    for item in items:
-        stt = item.get("stt_ms")
-        tr_ms = item.get("translate_ms")
-        payloads = item.get("chatbox") or []
-        writer.writerow([
-            _clock(item.get("ts")),
-            item.get("src") or "",
-            item.get("dst") or "",
-            int(stt) if stt else "",
-            int(tr_ms) if tr_ms else "",
-            len(payloads) or "",
-        ])
-    return buf.getvalue()
-
-
-def _srt_stamp(seconds: float) -> str:
-    """秒 -> SRT 的 HH:MM:SS,mmm。"""
-    total = max(0, round(float(seconds or 0) * 1000))
-    hours, rest = divmod(total, 3_600_000)
-    minutes, rest = divmod(rest, 60_000)
-    secs, millis = divmod(rest, 1000)
-    return f"{hours:02d}:{minutes:02d}:{secs:02d},{millis:03d}"
-
-
-def _rows_to_srt(items, max_seconds: float = 8.0, min_seconds: float = 1.0) -> str:
-    """会话表 -> SRT 字幕。时间戳整体平移到 00:00:00，播放器才从头上开始放。
-
-    每条字幕的结束时间取「下一条的开始」，夹在 min/max 之间：一句译文的朗读
-    时长本来就跟下一句的间隔差不多，比固定 3 秒贴合得多。
-    """
-    rows = [item for item in items if (item.get("dst") or item.get("src"))]
-    if not rows:
-        return ""
-    starts = []
-    for item in rows:
-        try:
-            starts.append(float(item.get("ts") or 0.0))
-        except (TypeError, ValueError):
-            starts.append(0.0)
-    if all(not value for value in starts):      # 没有时间戳（旧数据）：按 4 秒一句排
-        starts = [index * 4.0 for index in range(len(rows))]
-    base = starts[0]
-    blocks = []
-    for index, item in enumerate(rows):
-        begin = starts[index] - base
-        span = (starts[index + 1] - starts[index]
-                if index + 1 < len(rows) else max_seconds)
-        span = min(max(span, min_seconds), max_seconds)
-        text = item.get("dst") or ""
-        source = item.get("src") or ""
-        if source and source != text:
-            text = (text + NL + source) if text else source
-        blocks.append(f"{index + 1}{NL}{_srt_stamp(begin)} --> "
-                      f"{_srt_stamp(begin + span)}{NL}{text}{NL}")
-    return NL.join(blocks)

@@ -18,11 +18,31 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from typing import Protocol, runtime_checkable
 
 log = logging.getLogger("router")
 
 #: 出口签名：`sink(text, meta)`。
 Sink = Callable[[str, dict], None]
+
+
+@runtime_checkable
+class OutputSink(Protocol):
+    """一个输出端：拿到一句定稿的译文，送去某个地方（文件、OBS、WebSocket、TTS……）。
+
+    任何「可以像函数一样被调用」的对象都满足它：普通函数、绑定方法、带 `__call__` 的类。
+    接入方式（不用改引擎）::
+
+        engine.router.register("mic", my_sink)      # 我说的话（译文）
+        engine.router.register("speaker", my_sink)  # 对方的话
+        engine.router.register("ocr", my_sink)      # 屏幕文字
+
+    `meta` 里有 `channel`，通常还有 `src`（原文）。出口抛异常只会被记一条日志，
+    不会影响其他出口，也不会中断翻译链路。VRChat 气泡（OSC）因为要按句长节流、
+    并条与回填统计，仍由引擎内部直接发送；其余出口都走这里。
+    """
+
+    def __call__(self, text: str, meta: dict) -> None: ...
 
 
 class ChannelRouter:

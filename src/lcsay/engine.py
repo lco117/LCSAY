@@ -350,6 +350,12 @@ class Engine:
                 meta["token"] = token
             self.router.deliver(channel, text, meta)
             return None
+        if self.router.has("mic"):
+            # 额外的输出端（见 router.OutputSink）：不依赖 OSC 开没开，没人登记就一点开销都没有
+            meta = {"channel": "mic"}
+            if src is not None:
+                meta["src"] = src
+            self.router.deliver("mic", text, meta)
         if not s.osc_enabled:
             return None
         sender = self._sender(s)

@@ -8,6 +8,7 @@ import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog
 
+from ..export import get_exporter
 from ..i18n import tr
 from ..outputs import set_clipboard
 from .common import (
@@ -18,8 +19,6 @@ from .common import (
     _clock,
     _row_detail,
     _row_matches,
-    _rows_to_csv,
-    _rows_to_srt,
 )
 
 log = logging.getLogger("app")
@@ -135,12 +134,20 @@ class TableMixin:
                 text=tr("已复制 {n} 行（原文 / 译文）", n=len(items)))
 
     def _export_csv(self) -> None:
-        self._export_rows("csv", ".csv", (("CSV", "*.csv"),), _rows_to_csv)
+        self._export_with("csv")
 
     def _export_srt(self) -> None:
-        self._export_rows("srt", ".srt", (("SubRip", "*.srt"),), _rows_to_srt)
+        self._export_with("srt")
 
-    def _export_rows(self, kind: str, suffix: str, filetypes, render) -> None:
+    def _export_with(self, name: str) -> None:
+        """按注册表里的导出格式导出（加新格式只要 `register_exporter`，这里不用动）。"""
+        exporter = get_exporter(name)
+        if exporter is not None:
+            self._export_rows(exporter.name, exporter.suffix, exporter.filetypes,
+                              exporter.render, exporter.encoding)
+
+    def _export_rows(self, kind: str, suffix: str, filetypes, render,
+                     encoding: str = "utf-8") -> None:
         """导出当前显示的行。CSV 走 UTF-8 BOM（Excel 双击不乱码），SRT 走纯 UTF-8。"""
         items = self._visible_items()
         if not items:
@@ -155,7 +162,6 @@ class TableMixin:
             return
         if not path:
             return
-        encoding = "utf-8-sig" if kind == "csv" else "utf-8"
         try:
             with open(path, "w", encoding=encoding, newline="") as fh:
                 fh.write(render(items))

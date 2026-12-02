@@ -6,6 +6,7 @@ import logging
 import tkinter as tk
 from tkinter import ttk
 
+from ..export import exporters
 from ..hotkey import (
     format_hotkey,
 )
@@ -406,9 +407,10 @@ class LayoutMixin:
                   style="Dim.TLabel").pack(side="left", padx=(12, 0))
 
         # 从右往左挂：先挂的贴最右，所以视觉顺序是 打开历史 → 导出 CSV → 导出 SRT
-        for text, command in (("导出 SRT", self._export_srt),
-                              ("导出 CSV", self._export_csv),
-                              ("打开历史", lambda: self._open(history_path()))):
+        buttons = [(item.button, lambda name=item.name: self._export_with(name))
+                   for item in reversed(exporters())]
+        buttons.append(("打开历史", lambda: self._open(history_path())))
+        for text, command in buttons:
             RoundButton(head, text, command, self.palette, kind="secondary",
                         width=104, height=30, font=(BASE_FONT, 10),
                         bg=self.palette.bg).pack(side="right", padx=(8, 0))
