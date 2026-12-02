@@ -249,6 +249,7 @@ class FormBuilder:
         edit = QLineEdit(self.parent)
         if password:
             edit.setEchoMode(QLineEdit.EchoMode.Password)
+            edit.setProperty("role", "secret")
         if width:
             edit.setFixedWidth(width)
 

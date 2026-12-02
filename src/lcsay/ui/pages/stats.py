@@ -62,7 +62,7 @@ def fmt_ms(value: float) -> str:
 def _font(px: int, bold: bool = False) -> QFont:
     font = QFont()
     font.setPixelSize(px)
-    font.setBold(bold)
+    font.setWeight(QFont.Weight.Medium if bold else QFont.Weight.Normal)
     return font
 
 

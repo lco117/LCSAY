@@ -80,7 +80,7 @@ from ..pin_model import (
     stamp,
 )
 from . import icons
-from .theme import Tokens, tokens_for
+from .theme import BOLD, Tokens, tokens_for
 from .widgets.controls import SpinBox, ToggleSwitch
 
 log = logging.getLogger("ui.pin")
@@ -637,7 +637,7 @@ class PinWindow(QWidget):
             x += 18
         title_font = QFont(self.pin_style.font_family)
         title_font.setPixelSize(TITLE_PX)
-        title_font.setBold(True)
+        title_font.setWeight(QFont.Weight.Medium)
         painter.setFont(title_font)
         painter.setPen(QColor(t.text))
         flags = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
@@ -910,8 +910,8 @@ class StylePanel(QFrame):
             f" border-radius: 10px; }}"
             f"#PinPanel QLabel {{ color: {t.text}; font-size: 12px; background: transparent; }}"
             f"#PinPanel QLabel[role='section'] {{ color: {t.dim}; font-size: 11px;"
-            f" font-weight: 700; }}"
-            f"#PinPanel QLabel[role='title'] {{ font-size: 13px; font-weight: 700; }}"
+            f" font-weight: {BOLD}; }}"
+            f"#PinPanel QLabel[role='title'] {{ font-size: 13px; font-weight: {BOLD}; }}"
             f"#PinPanel QSpinBox {{ background: {field}; color: {t.text};"
             f" border: 1px solid {view.outline}; border-radius: 6px; padding: 2px 6px;"
             f" min-width: 64px; }}"

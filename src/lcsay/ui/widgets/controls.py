@@ -153,7 +153,7 @@ class HelpDot(QAbstractButton):
         painter.drawEllipse(QRectF(1.5, 1.5, 15, 15))
         font = self.font()
         font.setPixelSize(11)
-        font.setBold(True)
+        font.setWeight(font.Weight.Medium)
         painter.setFont(font)
         painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), "?")
         painter.end()

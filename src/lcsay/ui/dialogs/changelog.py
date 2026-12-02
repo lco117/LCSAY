@@ -109,7 +109,7 @@ class ChangelogCard:
         if mono:
             font.setFamilies(["Consolas", *font.families()])
         font.setPixelSize(px)
-        font.setBold(bold)
+        font.setWeight(QFont.Weight.Medium if bold else QFont.Weight.Normal)
         fmt.setFont(font)
         fmt.setForeground(QColor(color or current_tokens().text))
         if background:

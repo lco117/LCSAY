@@ -15,6 +15,9 @@ from ..palette import Palette, palette_for
 FONT_FAMILY = "Noto Sans SC"
 #: 后备字体：前两个补中文，Segoe UI Symbol 补 ✕ ↻ 这类内置字体没有的符号
 FONT_FALLBACKS = ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Segoe UI Symbol")
+#: 界面里的「粗体」。随包字体只有 Regular / Medium：要 600 以上时 Qt 会拿 Medium
+#: 再描粗一圈（假加粗），中文笔画糊在一起，所以最粗只用到 Medium
+BOLD = 500
 
 
 @dataclass(frozen=True)
@@ -141,18 +144,18 @@ QPushButton#NavItem {{
 }}
 QPushButton#NavItem:hover {{ background: {t.hover}; color: {t.text}; }}
 QPushButton#NavItem[active="true"] {{
-    background: {t.accent_soft}; color: {t.text}; font-weight: 700;
+    background: {t.accent_soft}; color: {t.text}; font-weight: {BOLD};
 }}
 
 /* ---- 通用 ---- */
-QLabel[role="h1"] {{ font-size: 22px; font-weight: 700; }}
-QLabel[role="h2"] {{ font-size: 15px; font-weight: 700; }}
-QLabel[role="h3"] {{ font-size: 14px; font-weight: 700; }}
-QLabel[role="stat"] {{ font-size: 22px; font-weight: 700; }}
+QLabel[role="h1"] {{ font-size: 22px; font-weight: {BOLD}; }}
+QLabel[role="h2"] {{ font-size: 15px; font-weight: {BOLD}; }}
+QLabel[role="h3"] {{ font-size: 14px; font-weight: {BOLD}; }}
+QLabel[role="stat"] {{ font-size: 22px; font-weight: {BOLD}; }}
 QPlainTextEdit[role="log"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; padding: 6px 4px;
 }}
-QLabel[role="caption"] {{ font-size: 18px; font-weight: 600; color: {t.text}; }}
+QLabel[role="caption"] {{ font-size: 18px; font-weight: {BOLD}; color: {t.text}; }}
 QLabel[role="caption"][idle="true"] {{ font-size: 15px; font-weight: 400; color: {t.dim}; }}
 QLabel[role="chip"], QFrame[role="card"] QLabel[role="chip"],
 QFrame[role="dialog"] QLabel[role="chip"] {{
@@ -171,7 +174,7 @@ QTableView[role="session"]::item {{ padding: 0 8px; border: 0; }}
 QTableView[role="session"]::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
 QTableView[role="session"] QHeaderView::section {{
     background: {t.surface}; color: {t.dim}; border: 0;
-    border-bottom: 1px solid {t.line}; padding: 8px 8px; font-size: 12px; font-weight: 600;
+    border-bottom: 1px solid {t.line}; padding: 8px 8px; font-size: 12px; font-weight: {BOLD};
 }}
 QPushButton[size="hero"] {{ font-size: 15px; border-radius: 12px; padding: 0 22px; }}
 QLabel[role="dim"] {{ color: {t.dim}; font-size: 12px; }}
@@ -182,11 +185,11 @@ QFrame[role="dialog"] {{
 QFrame[role="dialog"] QLabel {{ background: transparent; }}
 QLabel[role="body"] {{ color: {t.text}; font-size: 13px; }}
 QLabel[role="kicker"], QFrame[role="dialog"] QLabel[role="kicker"] {{
-    color: {t.accent_text}; font-size: 12px; font-weight: 700;
+    color: {t.accent_text}; font-size: 12px; font-weight: {BOLD};
 }}
 QLabel[role="badge"], QFrame[role="dialog"] QLabel[role="badge"] {{
     background: {t.accent}; color: {t.accent_fg}; border-radius: 11px;
-    font-size: 11px; font-weight: 700;
+    font-size: 11px; font-weight: {BOLD};
 }}
 QLabel[role="missing"], QFrame[role="dialog"] QLabel[role="missing"] {{
     background: {t.alt}; border: 1px solid {t.border}; color: {t.dim};
@@ -209,11 +212,11 @@ QPushButton {{
 QPushButton:hover {{ background: {t.hover}; }}
 QPushButton:disabled {{ color: {t.dim}; border-color: {t.line}; }}
 QPushButton[kind="primary"] {{
-    background: {t.accent}; color: {t.accent_fg}; border: 0; font-weight: 700;
+    background: {t.accent}; color: {t.accent_fg}; border: 0; font-weight: {BOLD};
 }}
 QPushButton[kind="primary"]:hover {{ background: {t.accent_text}; }}
 QPushButton[kind="danger"] {{
-    background: {t.danger}; color: #ffffff; border: 0; font-weight: 700;
+    background: {t.danger}; color: #ffffff; border: 0; font-weight: {BOLD};
 }}
 QPushButton[kind="primary"]:disabled, QPushButton[kind="danger"]:disabled {{
     background: {t.track}; color: {t.dim};
@@ -229,6 +232,10 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
     background: {t.alt}; border: 1px solid {t.border}; border-radius: 8px;
     padding: 4px 8px; min-height: 22px; selection-background-color: {t.accent};
     selection-color: {t.accent_fg};
+}}
+/* 密码框：内置字体的 ● 又大又挤，换成 Segoe UI 的小圆点 */
+QLineEdit[role="secret"] {{
+    font-family: "Segoe UI"; font-size: 15px; lineedit-password-character: 8226;
 }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
 QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {t.accent}; }}
