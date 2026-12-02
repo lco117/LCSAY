@@ -60,7 +60,7 @@ Index-Translate，也可以换成局域网里的 OpenAI 兼容服务，那样连
 - **零密钥可用**：默认接 B 站公开的 Index-Translate 端点，装完就能翻
 - **可换端点**：任何 OpenAI 兼容端点（本机网关 / DeepSeek / Ollama）都能接
 - **界面 7 种语言**：中文 / English / 日本語 / Deutsch / 한국어 / Español / Русский，
-  「模型与关于 → 界面语言」里切换，立刻生效、不用重启
+  「关于 → 界面语言」里切换，立刻生效、不用重启
 - **统计页**：说了多少句、多少字、累计说话多久、平均识别/翻译耗时、被守卫拦了多少句⋯⋯
   共 20 多项，附最近 14 天柱状图与目标语言分布；**只记数字，不记文本**
 
@@ -243,7 +243,7 @@ lcsay --fetch-model --mirror huggingface
 
 ```
 src/lcsay/
-  app.py          tkinter 界面（控制 / 识别 / 翻译 / 输出 / 模型）
+  ui/             PySide6 界面：无边框主窗口、各页面、托盘、向导、更新、浮动小窗
   engine.py       编排：采集 → 字幕 → 识别 → 翻译队列 → 输出
   asr.py          Qwen3-ASR 会话（transcribe.cpp）
   stream_asr.py   滚动窗口伪流式（稳定/猜测前缀）
@@ -253,7 +253,6 @@ src/lcsay/
   incr.py         逐句同传队列（并发、守卫、有序发布、并条）
   chunking.py     chatbox 装箱（140 字符、对齐切分）
   outputs.py      OSC chatbox / 剪贴板 / 历史
-  overlay.py      底部悬浮条（Toplevel + 鼠标穿透）
   models.py       模型定位与断点续传下载
   settings.py     扁平配置 + 端点预置
   hotkey.py       Win32 全局热键
@@ -268,10 +267,11 @@ docs/             使用说明、FAQ、架构、同类对比
 
 | 文件 | 负责什么 |
 |---|---|
-| `src/lcsay/i18n.py` | 界面多语言。msgid 就是中文原文，缺翻译回退中文；`apply_to_tree()` 在建完界面后统一翻一遍 |
+| `src/lcsay/i18n.py` | 界面多语言。msgid 就是中文原文，缺翻译回退中文；译文在 `locales/*.json` |
 | `src/lcsay/secrets.py` | `api_key` / `update_token` 的 DPAPI 加密与配置文件 ACL 收紧 |
 | `src/lcsay/fonts.py` | 随包字体的私有注册（失败自动回退系统字体） |
-| `src/lcsay/chrome.py` | 自绘窗口栏：拖动、缩放、最小化/最大化，任务栏与 Alt+Tab 补回 |
+| `src/lcsay/ui/window.py` | 无边框窗口 + 自绘标题栏，保留贴边分屏、系统缩放边框与阴影 |
+| `src/lcsay/ui/overlay_bar.py` | 底部字幕悬浮条（鼠标穿透） |
 | `src/lcsay/stats.py` | 使用统计：只累计数字与耗时，落盘 `stats.json` |
 | `scripts/bench.py` | 实测数据采集（VAD / ASR 两种后端 / 翻译 / 端到端），README 里的表就是它跑出来的 |
 | `scripts/make_screenshots.py` | 真起一次 GUI 抓所有截图（支持 `--lang` 出多语言界面图） |

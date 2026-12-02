@@ -9,9 +9,9 @@ Back to the [README](../README.md).
 1. Launch `LCSAY.exe` and pick a **driver** first, then the **microphone** (the same mic
    appears once per host API — MME / DirectSound / WASAPI / WDM-KS — so they are split into
    two dropdowns instead of one long list of duplicates). The ASR model is **not** loaded at
-   start-up by default (there is a switch for that on "Model & about"); it loads on the
+   start-up by default (there is a switch for that on "About"); it loads on the
    first hotkey press (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry
-   by hand, use "Model & about → Reload".
+   by hand, use "Speech → Reload".
 2. Press **Shift+Alt+T** to start talking (press again to finish). Switch "Talk mode" to
    **always listening** and the button and hotkey become "Start/Stop listening", with VAD
    cutting sentences for you.
@@ -24,7 +24,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 |---|---|
 | `Shift+Alt+T` | Start / stop a segment (default, configurable) |
 
-To change it: "Model & about" → press **Capture** next to the hotkey and hit the
+To change it: "About" → press **Record** next to the hotkey and hit the
 combination you want (a lone Esc cancels). If another program already owns it, the
 line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another combination."
 - so you are not left guessing.
@@ -57,7 +57,7 @@ lcsay --update --no-restart
 
 **A public repo needs no configuration.** If the repo is private, create a read-only token
 (GitHub → Settings → Developer settings → Fine-grained tokens → **Contents: Read** for this
-one repository) and paste it into `update_token` on the "Model & about" tab, or set the
+one repository) and paste it into `update_token` on the "About" tab, or set the
 `LCSAY_GITHUB_TOKEN` environment variable (takes precedence).
 
 An update only replaces program files in the install directory. It **never touches** your
@@ -101,7 +101,7 @@ receiving the translation.
 
 ### UI and themes
 
-Dark and light themes, toggled from the top-right (or "Model & about → Theme"), dark by
+Dark and light themes, toggled from the top-right (or "About → Theme"), dark by
 default. Switching rebuilds the UI, so every control follows — nothing is left behind.
 
 Dark:
@@ -131,7 +131,7 @@ look. One family now covers CJK + Latin. It is registered privately with
 `AddFontResourceExW(FR_PRIVATE)`: no registry writes, no system install, and a clean
 fallback if the file is missing.
 
-The UI language is switched under "Model & about → Language" — 7 of them (中文 / English /
+The UI language is switched under "About → Language" — 7 of them (中文 / English /
 日本語 / Deutsch / 한국어 / Español / Русский). Switching rebuilds the UI and applies immediately.
 Here is the same screen in English and Japanese:
 

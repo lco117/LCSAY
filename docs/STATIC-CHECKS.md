@@ -96,9 +96,9 @@ text=tr("三个热键各自独立。点「录制」按一次组合键，或者�
 
 ## mypy：白名单制
 
-`[tool.mypy] files` 是一份**欠债台账**：只有列进去的模块被检查。现在 25 个模块零错误，
-其余按错误数逐个清（全量 135 条：`app.py` 56、`engine.py` 25、`theme.py` 18、
-`translator.py` 9、`chrome.py` 9、`settings.py` 8、`audio_loop.py` 8……）。
+`[tool.mypy] files` 是一份**欠债台账**：只有列进去的模块被检查。整个界面层
+`src/lcsay/ui/` 在名单里（新代码从第一天起就过类型检查）；其余还没清干净的模块
+（`engine.py`、`translator.py`、`settings.py`、`audio_loop.py` 等）按错误数逐个清。
 
 清完一个模块的正确姿势：
 
@@ -113,7 +113,7 @@ mypy                      # 必须仍然是 Success
 三项设置值得知道：
 
 - `follow_imports = "silent"`：被 import 的模块照样解析（类型能传过来），但不报
-  它们的错。否则 `app.py` 那 56 条会把白名单的意义冲掉。
+  它们的错，否则没清的模块会把白名单的意义冲掉。
 - `warn_unused_ignores`：写了 `# type: ignore` 却没起作用就报错。抑制语句会腐烂
   （上游修好了、重构后不再需要），这条让它们自动失效。全仓库只有 5 处。
 - `[[tool.mypy.overrides]]` 只列**真的没有 `py.typed`** 的包：
@@ -123,19 +123,12 @@ mypy                      # 必须仍然是 Success
 
 ## 还没做的：类型注解（ANN）
 
-`ruff` 的 `ANN` 族（要求参数与返回值写注解）**当前没开**。实测缺口：
+`ruff` 的 `ANN` 族（要求参数与返回值写注解）**当前没开**。缺口主要在逻辑层；界面层
+`ui/` 已经在 mypy 名单里。
 
-| 范围 | 缺口 | 说明 |
-| --- | --- | --- |
-| `src/lcsay` 合计 | **305** | |
-| `app.py` | 87 | GUI 巨文件，回调最多 |
-| `theme.py` | 32 | 自定义控件 |
-| 其余 30 个文件 | 186 | 逻辑层 + 小 GUI，多数从函数体就能断定 |
-
-不开的原因不是成本 —— 是**这些参数的类型要靠人确认**。`parent` 是 `tk.Frame`
-还是 `ttk.Frame`、`low`/`high` 是 `int` 还是 `float`、回调是 `Callable[[str], None]`
-还是 `Callable[..., object]`，猜出来的是噪音而不是信号。返回值注解（`-> None`
-这类）反而是纯机械的，占缺口的三分之一。
+不开的原因不是成本 —— 是**这些参数的类型要靠人确认**。`low`/`high` 是 `int` 还是
+`float`、回调是 `Callable[[str], None]` 还是 `Callable[..., object]`，猜出来的是噪音
+而不是信号。返回值注解（`-> None` 这类）反而是纯机械的。
 
 要开的时候，一次只动一个文件，改完跑：
 

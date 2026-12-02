@@ -54,8 +54,8 @@
 | `vad-asr`（vad 模式） | 逐段整段识别 | 并发跑多个（会话锁是串行的） |
 | `incr-tr-*` | 翻译单句（HTTP） | 直接发 chatbox（顺序由发布线程保证） |
 | `incr-pub` | 按 seq 顺序发、并条、节流 | 阻塞在翻译上 |
-| `finish` | 收尾、兜底识别、等队列 | 卡住 UI（UI 只轮询 `state()`） |
-| 主线程（Tk） | 所有控件操作 | 直接调引擎的重活（都走 `queue` + `after`） |
+| `finish` | 收尾、兜底识别、等队列 | 卡住 UI（UI 只定时读 `state()`） |
+| 主线程（Qt） | 所有控件操作 | 直接调引擎的重活（开线程做，结果经 `EngineBridge` 信号回来） |
 
 ## 五个关键取舍
 
@@ -95,8 +95,29 @@ VRChat 只显示最新一条。一句"对。"的译文换掉整屏，对方来�
 ### 5. 为什么模型不进 exe
 
 811 MiB（850 MB）的 GGUF 进包会让 zip 变 190 MB+，而大多数用户只用一份模型。
-所以：exe 175 MB（含 ggml CPU/Vulkan、onnxruntime、VAD 模型），
+所以：程序本体解开约 225 MB（含 ggml CPU/Vulkan、onnxruntime、VAD 模型，其中 Qt 约 43 MB），
+zip 约 99 MB，
 模型首次运行下载到 `%LOCALAPPDATA%\LCSAY\models`，断点续传、双镜像。
+
+## 界面层（`ui/`）
+
+Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `EngineBridge` 变成 Qt 信号
+（跨线程自动排队到主线程），状态快照由一个约 30 fps 的定时器读 `Engine.state()`。
+
+| 模块 | 内容 |
+|---|---|
+| `ui/app.py` | 建 QApplication、字体与样式、把引擎和各控制器串起来、退出收尾 |
+| `ui/context.py` / `ui/bridge.py` | 页面共用的运行时状态、防抖保存；引擎桥 |
+| `ui/window.py` / `ui/main_window.py` | 无边框窗口（`nativeEvent` 保留贴边/缩放/阴影）、侧边栏与页面区 |
+| `ui/pages/` | 九个页面，一页一个模块；设置项经 `ui/forms.py` 直接绑定 `Settings` 字段 |
+| `ui/controllers.py` / `ui/session.py` / `ui/hotkeys.py` | 跨页状态：模型、扬声器通道、本次会话、全局热键 |
+| `ui/dialogs/` | 窗口内浮层宿主、首次设置向导、更新内容、OSC 教程 |
+| `ui/tray.py` / `ui/updates.py` / `ui/startup.py` | 托盘与关闭行为、更新流程、启动收尾 |
+| `ui/overlay_bar.py` / `ui/pin_window.py` / `ui/ocr_select.py` | 底部悬浮条、扬声器与图像识别小窗、框选遮罩 |
+
+几条约定：页面之间不互相引用，跨页状态放在 `AppContext` 上的控制器里；页面外改了设置
+发 `settings_changed` 让表单刷新；后台流程自己冒出来的对话框走 `OverlayHost.when_free`
+排队，不顶掉正开着的那张；浮层一律回调式，不开嵌套事件循环。
 
 ## 不变式（改动时别破）
 
@@ -117,5 +138,5 @@ VRChat 只显示最新一条。一句"对。"的译文换掉整屏，对方来�
 | `vad.py` / `audio.py` | 切句 / 采集与重采样 |
 | `chunking.py` | 140 字符装箱、对齐切分、句尾句号 |
 | `outputs.py` | OSC、剪贴板、历史 |
-| `app.py` / `overlay.py` | tkinter 界面 / 悬浮条 |
+| `ui/` | PySide6 界面（见下节） |
 | `models.py` | 模型定位、断点续传 |

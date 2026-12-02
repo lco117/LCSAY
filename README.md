@@ -70,7 +70,7 @@ mic ──► Silero VAD split ──► Qwen3-ASR ──► per-sentence transl
 - **Bring your own endpoint** — any OpenAI-compatible endpoint (local gateway / DeepSeek /
   Ollama) works.
 - **7 UI languages** — 中文 / English / 日本語 / Deutsch / 한국어 / Español / Русский, switchable
-  under "Model & about → Language". Takes effect immediately, no restart.
+  under "About → Language". Takes effect immediately, no restart.
 - **Statistics page** — sentences, characters, total talk time, average ASR/translation
   latency, how many lines the guards rejected… 20+ counters plus a 14-day bar chart and a
   target-language breakdown. **Counters only — no text is stored.**
@@ -273,7 +273,7 @@ What you actually need on day one:
 
 ```
 src/lcsay/
-  app.py          tkinter UI (Control / Speech / Translate / Output / Model)
+  ui/             PySide6 UI: frameless window, pages, tray, wizard, updater, floating windows
   engine.py       orchestration: capture → captions → ASR → translate queue → output
   asr.py          Qwen3-ASR session (transcribe.cpp)
   stream_asr.py   rolling-window pseudo-streaming (stable/guess prefix)
@@ -283,7 +283,6 @@ src/lcsay/
   incr.py         per-sentence queue (concurrency, guards, ordered publish, merging)
   chunking.py     chatbox packing (140 chars, aligned splitting)
   outputs.py      OSC chatbox / clipboard / history
-  overlay.py      bottom capsule (Toplevel + click-through)
   models.py       model discovery and resumable download
   settings.py     flat config + endpoint presets
   hotkey.py       Win32 global hotkey
@@ -298,10 +297,11 @@ A word on the newer modules (the rest is covered in [docs/ARCHITECTURE.md](docs/
 
 | File | Responsibility |
 |---|---|
-| `src/lcsay/i18n.py` | UI localization. The msgid *is* the Chinese source text; a missing translation falls back to it. `apply_to_tree()` translates the built widget tree in one pass |
+| `src/lcsay/i18n.py` | UI localization. The msgid *is* the Chinese source text; a missing translation falls back to it. Translations live in `locales/*.json` |
 | `src/lcsay/secrets.py` | DPAPI encryption for `api_key` / `update_token`, plus config ACL hardening |
 | `src/lcsay/fonts.py` | Private registration of the bundled font (falls back to system fonts) |
-| `src/lcsay/chrome.py` | Custom title bar: drag, resize, minimize/maximize, taskbar + Alt+Tab restored |
+| `src/lcsay/ui/window.py` | Frameless window with a custom title bar that keeps Aero Snap, system resize borders and the DWM shadow |
+| `src/lcsay/ui/overlay_bar.py` | Bottom caption capsule (click-through) |
 | `src/lcsay/stats.py` | Usage counters (numbers and timings only) persisted to `stats.json` |
 | `scripts/bench.py` | Benchmark harness (VAD / both ASR backends / translation / end-to-end) — the tables above come from it |
 | `scripts/make_screenshots.py` | Boots the real GUI and captures every screenshot (`--lang` for other UI languages) |

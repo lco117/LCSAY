@@ -65,8 +65,8 @@ chatbox / 悬浮字幕 / 剪贴板。目标用户是自己坐在电脑前、想�
 程序只在 Windows 上跑（DPAPI、WASAPI 回环、托盘、热键、字体私有注册）。但这不等于整个
 仓库都得是 Windows 代码：
 
-- 平台调用收在 `winhost.py`、`secrets.py`、`audio_loop.py`、`fonts.py`、`hotkey.py`、
-  `tray.py` 这些边界模块里；新增的先用它们已有的封装。
+- 平台调用收在 `ui/window.py`、`secrets.py`、`audio_loop.py`、`fonts.py`、`hotkey.py`
+  这些边界模块里；新增的先用它们已有的封装。
 - `chunking.py`、`incr.py`、`vad.py`、`cache.py` 和 `translator.py` 的解析层是纯逻辑，
   它们 import `ctypes` / `winreg` 就是设计错误 —— 也正因为如此它们才能在测试里直接跑。
 - mypy 必须在 Windows 上跑才有意义：`os.startfile`、`ctypes.windll` 只在 Windows 存在，
@@ -98,12 +98,12 @@ chatbox / 悬浮字幕 / 剪贴板。目标用户是自己坐在电脑前、想�
 
 - **测行为，不测实现**。断言「第 N 句不会赶在第 N-1 句前面发出去」「队列满了丢最旧的
   低优先级」，而不是断言内部字段。
-- **不建窗口**。表格、徽章、时钟这类格式化逻辑抽成纯函数测，参考
-  `tests/test_app_text.py`。
+- **能不建窗口就不建**。表格、徽章、时钟这类格式化逻辑抽成纯函数测，参考
+  `tests/test_app_text.py`；界面行为用 pytest-qt，走离屏平台（`tests/conftest.py` 已设
+  `QT_QPA_PLATFORM=offscreen`），参考 `tests/test_qt_shell.py`。
 - **边界用 `tests/conftest.py` 的 `FakeTranslator`**，别把被测逻辑本身 mock 掉。
 - **修复必须带一个「修之前红」的测试**。只改代码不带测试的 bug 修复会被要求补上。
-- **界面改动请真跑一次**。`scripts/make_demo_gif.py`
-  生成动图、`scripts/make_screenshots.py` 出截图，贴到 PR 里比文字描述有用。
+- **界面改动请真跑一次**。`scripts/make_demo_gif.py` 生成动图、`scripts/make_screenshots.py` 出截图，贴到 PR 里比文字描述有用。
 
 ## 改依赖
 
