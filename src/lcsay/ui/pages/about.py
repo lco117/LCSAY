@@ -143,6 +143,10 @@ class AboutPage(Page):
             self.ctx.flash(tr("已取消录制"))
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (self._recording is not None and event.type() == QEvent.Type.ShortcutOverride
+                and watched is self.entries.get(self._recording)):
+            event.accept()                      # 录制中：Esc 等按键归录制，别被窗口快捷键截走
+            return True
         if (self._recording is None or event.type() != QEvent.Type.KeyPress
                 or watched is not self.entries.get(self._recording)):
             return False

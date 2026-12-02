@@ -17,6 +17,7 @@ from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
 from ..widgets.controls import Combo
+from ..widgets.indicators import LevelMeter
 from . import Page, PageSpec
 from .translate import lang_options
 
@@ -55,7 +56,8 @@ class AsrPage(Page):
         self.device_combo.currentIndexChanged.connect(self._on_device_change)
         refresh = QPushButton(tr("刷新"), card)
         refresh.clicked.connect(self.refresh_devices)
-        form.add_row("麦克风", hbox(self.device_combo, refresh))
+        self.meter = LevelMeter(card)           # 说句话看它动不动，就知道选对没有
+        form.add_row("麦克风", hbox(self.device_combo, refresh, self.meter))
         self.device_combo.setSizePolicy(self.host_combo.sizePolicy())
         form.combo("mode", "说话方式", [(k, MODE_LABELS[k]) for k in ("ptt", "vad")])
         form.combo("asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
@@ -290,3 +292,6 @@ class AsrPage(Page):
 
     def on_shown(self) -> None:
         self._render_model()
+
+    def on_state(self, state: dict) -> None:
+        self.meter.set_level(float(state.get("level") or 0.0))

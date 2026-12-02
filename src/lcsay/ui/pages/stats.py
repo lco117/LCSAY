@@ -304,6 +304,8 @@ class StatsPage(Page):
         head.addWidget(note, 0, Qt.AlignmentFlag.AlignBottom)
         head.addStretch(1)
         self.body.addLayout(head)
+        #: 向导「看看用了多少」那一步要整块框住的控件
+        self.wizard_anchors: list[QWidget] = [title]
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(10)
@@ -323,6 +325,7 @@ class StatsPage(Page):
             lay.addWidget(hint)
             grid.addWidget(card, i // 4, i % 4)
             self.cards[key] = value
+            self.wizard_anchors.append(card)
         for col in range(4):
             grid.setColumnStretch(col, 1)
         self.body.addLayout(grid)
@@ -360,6 +363,7 @@ class StatsPage(Page):
         self.misc.setProperty("role", "dim")
         self.misc.setWordWrap(True)
         self.body.addWidget(self.misc)
+        self.wizard_anchors += [days_card, langs_card, channels, self.misc]
         self.body.addStretch(1)
 
         ctx.theme_changed.connect(self._on_theme)

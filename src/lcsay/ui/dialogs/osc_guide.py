@@ -35,19 +35,21 @@ BODY_PARTS = (SUBTITLE, FOOTER_HINT)
 IMAGE_SIZE = 264
 
 
-def _step(parent: QWidget, name: str, number: str, caption: str) -> QWidget:
+def step_column(parent: QWidget, name: str, number: str, caption: str,
+                size: int = IMAGE_SIZE) -> QWidget:
+    """一张实机截图 + 序号 + 一句步骤（教程和首次设置向导共用）。"""
     column = QWidget(parent)
     lay = QVBoxLayout(column)
     lay.setContentsMargins(0, 0, 0, 0)
     lay.setSpacing(10)
     picture = QLabel(column)
-    picture.setFixedSize(IMAGE_SIZE, IMAGE_SIZE)
+    picture.setFixedSize(size, size)
     picture.setAlignment(Qt.AlignmentFlag.AlignCenter)
     path = asset_path(f"osc/{name}")
     pixmap = QPixmap(str(path)) if path.is_file() else QPixmap()
     if not pixmap.isNull():
         ratio = column.devicePixelRatioF()
-        scaled = pixmap.scaled(round(IMAGE_SIZE * ratio), round(IMAGE_SIZE * ratio),
+        scaled = pixmap.scaled(round(size * ratio), round(size * ratio),
                                Qt.AspectRatioMode.KeepAspectRatio,
                                Qt.TransformationMode.SmoothTransformation)
         scaled.setDevicePixelRatio(ratio)
@@ -84,7 +86,7 @@ def show_osc_guide(host: OverlayHost) -> None:
         grid.setHorizontalSpacing(20)
         grid.setContentsMargins(0, 10, 0, 6)
         for index, (name, number, caption) in enumerate(STEPS):
-            grid.addWidget(_step(card, name, number, caption), 0, index)
+            grid.addWidget(step_column(card, name, number, caption), 0, index)
         column.addLayout(grid)
         footer = QHBoxLayout()
         hint = QLabel(tr(FOOTER_HINT), card)

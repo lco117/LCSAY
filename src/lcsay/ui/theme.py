@@ -154,7 +154,8 @@ QPlainTextEdit[role="log"] {{
 }}
 QLabel[role="caption"] {{ font-size: 18px; font-weight: 600; color: {t.text}; }}
 QLabel[role="caption"][idle="true"] {{ font-size: 15px; font-weight: 400; color: {t.dim}; }}
-QLabel[role="chip"], QFrame[role="card"] QLabel[role="chip"] {{
+QLabel[role="chip"], QFrame[role="card"] QLabel[role="chip"],
+QFrame[role="dialog"] QLabel[role="chip"] {{
     background: {t.accent_soft}; border-radius: 10px;
 }}
 QFrame[role="detail"] {{
@@ -180,6 +181,9 @@ QFrame[role="dialog"] {{
 }}
 QFrame[role="dialog"] QLabel {{ background: transparent; }}
 QLabel[role="body"] {{ color: {t.text}; font-size: 13px; }}
+QLabel[role="kicker"], QFrame[role="dialog"] QLabel[role="kicker"] {{
+    color: {t.accent_text}; font-size: 12px; font-weight: 700;
+}}
 QLabel[role="badge"], QFrame[role="dialog"] QLabel[role="badge"] {{
     background: {t.accent}; color: {t.accent_fg}; border-radius: 11px;
     font-size: 11px; font-weight: 700;

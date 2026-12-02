@@ -34,7 +34,7 @@ class OcrPage(Page):
         self._percent = 0.0
         # 默认关闭。开关只管「准不准用」；识别是一次性的：按一次快捷键 = 框一次 + 识别一次
         head = Card(parent=self)
-        FormBuilder(ctx, head.grid, head).check(
+        self.enable_switch = FormBuilder(ctx, head.grid, head).check(
             "ocr_enabled", "启用图像文字识别", on_change=self._on_enabled)
         self.body.addWidget(head)
 
