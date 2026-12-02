@@ -375,7 +375,7 @@ class UpdateController(QObject):
         if not self.updater.can_auto_install(info):
             # JSON 过了代理：期望哈希也来自代理，校验是自证。不替换安装目录。
             self.hide_toast()
-            self.ctx.flash(f"{info.tag} 没有 SHA256SUMS.txt.sig，已打开下载页手动安装")
+            self.ctx.flash(tr("{tag} 没有 SHA256SUMS.txt.sig，已打开下载页手动安装", tag=info.tag))
             log.warning("拒绝自动安装：%s 无签名（Release 信息来自 %s）", info.tag, info.route)
             try:
                 webbrowser.open(info.html_url)
@@ -489,7 +489,7 @@ class UpdateController(QObject):
         result = consume_update_result()
         if host is None or not result or result.get("ok", True):
             return
-        reason = str(result.get("message") or "未知原因")
+        reason = str(result.get("message") or tr("未知原因"))
         host.when_free(lambda: host.choice(
             "上次更新没有完成", tr("上次更新没有完成，原因：{reason}", reason=reason),
             [("知道了", True, "primary")]))

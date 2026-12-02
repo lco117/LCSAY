@@ -6,6 +6,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
+from ...i18n import tr
 from ..theme import Tokens, current_tokens
 
 #: 电平条每根的相对高度（设计稿那条「中间高两边低」的轮廓）
@@ -99,7 +100,7 @@ class LevelMeter(QWidget):
         self._shown = 0.0
         count = len(LEVEL_PROFILE)
         self.setFixedSize(count * self.BAR_W + (count - 1) * self.GAP, LEVEL_HEIGHT)
-        self.setAccessibleName("输入电平")
+        self.setAccessibleName(tr("输入电平"))
 
     def set_level(self, level: float) -> None:
         """0~1。"""

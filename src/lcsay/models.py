@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from . import __version__
+from .i18n import tr
 from .paths import human_mb, models_dir
 
 log = logging.getLogger("models")
@@ -344,7 +345,7 @@ class ModelDownloader:
                 self._fetch(item, part, target, task)
                 task.phase = "done"
                 task.path = str(target)
-                task.message = f"已下载 {human_mb(target.stat().st_size)}"
+                task.message = tr("已下载 {size}", size=human_mb(target.stat().st_size))
                 self._emit()
                 return
             except _Canceled:
@@ -355,7 +356,7 @@ class ModelDownloader:
             except Exception as exc:  # noqa: BLE001
                 errors.append(f"{item['name']}: {exc}")
                 log.warning("镜像 %s 下载失败：%s", item["name"], exc)
-                task.message = f"{item['label']} 失败，换下一个源"
+                task.message = tr("{source} 失败，换下一个源", source=tr(item["label"]))
                 task.speed_bps = 0.0
                 self._emit()
         task.phase = "error"
@@ -421,7 +422,7 @@ class ModelDownloader:
         """一个镜像的完整下载：并发分片优先，不支持 Range 就退回单连接。"""
         task.mirror = mirror["name"]
         task.phase = "connecting"
-        task.message = f"连接 {mirror['label']}（解析下载地址）…"
+        task.message = tr("连接 {source}（解析下载地址）…", source=tr(mirror["label"]))
         task.speed_bps = 0.0
         self._emit()
 
@@ -452,7 +453,7 @@ class ModelDownloader:
             except _NoRange:
                 log.info("镜像 %s 不支持 Range，退回单连接下载", mirror["name"])
                 self._reset_part(part)
-                task.message = f"{mirror['label']} 不支持分片，改用单连接…"
+                task.message = tr("{source} 不支持分片，改用单连接…", source=tr(mirror["label"]))
                 self._emit()
                 self._fetch_stream(direct, opener, part, task)
         else:
@@ -488,7 +489,7 @@ class ModelDownloader:
         headers = ua_headers()
         if have:
             headers["Range"] = f"bytes={have}-"
-            task.message = f"从 {human_mb(have)} 处续传…"
+            task.message = tr("从 {size} 处续传…", size=human_mb(have))
             self._emit()
 
         request = urllib.request.Request(mirror["url"], headers=headers)
@@ -538,7 +539,7 @@ class ModelDownloader:
 
         task.phase = "downloading"
         task.total_bytes = total
-        task.message = f"准备 {count} 个分片（{human_mb(total)}）…"
+        task.message = tr("准备 {n} 个分片（{size}）…", n=count, size=human_mb(total))
         task.speed_bps = 0.0
         self._emit()
 
@@ -554,9 +555,11 @@ class ModelDownloader:
         pending = [i for i in range(count) if i not in done]
         task.done_bytes = sum(ranges[i][1] - ranges[i][0] + 1 for i in done)
         if done:
-            task.message = f"续传：已完成 {len(done)}/{count} 片，剩 {len(pending)} 片"
+            task.message = tr("续传：已完成 {done}/{n} 片，剩 {left} 片", done=len(done), n=count,
+                              left=len(pending))
         else:
-            task.message = f"{conns} 路并发下载（每片 {CHUNK_SIZE // 1024 // 1024} MiB）"
+            task.message = tr("{n} 路并发下载（每片 {size} MiB）", n=conns,
+                              size=CHUNK_SIZE // 1024 // 1024)
         self._emit()
         if not pending:
             return

@@ -14,7 +14,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...i18n import tr
+from ...i18n import current_language, tr
 from ...settings import (
     ENGINE_INDEX,
     ENGINE_LOCAL,
@@ -45,6 +45,11 @@ def lang_options(allow_auto: bool) -> list[tuple[str, str]]:
     return options
 
 
+def iso_name(english: str, chinese: str) -> str:
+    """ISO 全表只有中英两种名字：中文界面用中文名，其它界面用英文名。"""
+    return (chinese or english) if current_language() == "zh" else english
+
+
 def preset_of(engine: str) -> dict[str, str]:
     """ENGINE_PRESETS 里一项，值一律转成字符串（表的声明类型是 object）。"""
     raw = ENGINE_PRESETS.get(engine)
@@ -53,7 +58,8 @@ def preset_of(engine: str) -> dict[str, str]:
 
 def quant_label(key: str) -> str:
     info = LOCAL_QUANTS.get(key) or LOCAL_QUANTS["standard"]
-    return f"{tr(info['label'])}（{info['size_text']}，显存 {info['vram_text']}）"
+    return tr("{label}（{size}，显存约 {vram}）", label=tr(info["label"]),
+              size=info["size_text"], vram=info["vram_text"])
 
 
 class TranslatePage(Page):
@@ -379,7 +385,7 @@ class TranslatePage(Page):
         def extra(card, column) -> None:
             combo = Combo(card)
             for code, en, cn in pending:
-                combo.addItem(f"{code} · {(cn or en)}")
+                combo.addItem(f"{code} · {iso_name(en, cn)}")
             column.addWidget(combo)
             holder["combo"] = combo
 
@@ -405,5 +411,5 @@ class TranslatePage(Page):
         s.custom_langs = chr(10).join(lines)
         refresh_languages(s.custom_langs)
         self.ctx.schedule_save()
-        self.ctx.flash(tr("已添加语言：{name}", name=(chinese or english)))
+        self.ctx.flash(tr("已添加语言：{name}", name=iso_name(english, chinese)))
         self.ctx.rebuild_requested.emit()       # 各页的语言下拉立刻能选到

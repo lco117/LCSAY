@@ -47,6 +47,7 @@ from ...palette import blend
 from ...paths import history_path
 from ...ui_common import (
     CHANNEL_LABELS,
+    COLLAPSE_HINT,
     HOTKEY_DEFAULTS,
     MODE_LABELS,
     _chatbox_badge,
@@ -68,7 +69,6 @@ log = logging.getLogger("ui.home")
 
 HEADLINE = "说一句话，VRChat 气泡里直接出译文"
 CAPTION_IDLE = "按热键开始说话；字幕会在这里和屏幕底部同时出现"
-COLLAPSE_HINT = "（单击同一行、点右上角 ✕ 或按 Esc 收起）"
 
 
 COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译", "chatbox")

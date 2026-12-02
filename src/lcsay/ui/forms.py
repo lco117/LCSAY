@@ -131,8 +131,8 @@ class FormBuilder:
         self.grid.addWidget(widget, self.row, 0, 1, 2)
         self.row += 1
 
-    def hint(self, text: str) -> QLabel:
-        label = QLabel(tr(text), self.parent)
+    def hint(self, text: str, **kw: object) -> QLabel:
+        label = QLabel(tr(text, **kw), self.parent)
         label.setProperty("role", "hint")
         label.setWordWrap(True)
         self.add_full(label)

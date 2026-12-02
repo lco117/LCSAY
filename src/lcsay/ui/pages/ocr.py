@@ -47,7 +47,10 @@ class OcrPage(Page):
         pick.clicked.connect(lambda: ctx.bridge.post("pick_ocr_region", {}))
         where = QLabel(tr("快捷键在「关于」页配置"), card)
         where.setProperty("role", "hint")
-        form.add_row("框选并识别", hbox(pick, 10, where, -1))
+        where.setWordWrap(True)                  # 长语言下让它换行，别把页面撑宽
+        row = hbox(pick, 10, where)
+        row.setStretchFactor(where, 1)
+        form.add_row("框选并识别", row)
         form.combo("ocr_source_lang", "识别语言", lang_options(True), translate=False, width=240)
         form.check("ocr_translate", "识别后翻译（关掉只显示原文）")
         form.check("ocr_clipboard", "识别后写入剪贴板")

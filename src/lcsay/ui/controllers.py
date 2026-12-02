@@ -90,7 +90,7 @@ class ModelController(QObject):
             v.busy, v.percent, v.can_download, v.can_cancel = False, 100.0, False, False
         else:
             v.label = tr("未下载 · 需要 {size}", size=status["size_label"])
-            v.hint = f"点『下载模型』，支持断点续传（下载到 {models_dir()}）"
+            v.hint = tr("点『下载模型』，支持断点续传（下载到 {path}）", path=models_dir())
             v.busy, v.percent, v.can_download, v.can_cancel = False, 0.0, True, False
         if self.loading:
             v.load_text, v.can_load = "加载中…", False
@@ -159,11 +159,12 @@ class ModelController(QObject):
         load_s = info.get("load_s") or 0
         warm = info.get("warmup_s") or 0
         self.refresh()
-        self.view.label = f"已加载 · {backend}"
+        self.view.label = tr("已加载 · {backend}", backend=backend)
         self.view.hint = tr("下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s",
                             backend=backend or "—", s=load_s, warm=warm)
         self._emit()
-        self.ctx.flash(f"模型就绪：{backend} · 加载 {load_s}s · 预热 {warm}s")
+        self.ctx.flash(tr("模型就绪：{backend} · 加载 {s}s · 预热 {warm}s",
+                          backend=backend, s=load_s, warm=warm))
         self.loaded.emit(info)
 
     def _on_load_failed(self, payload: dict) -> None:
@@ -224,13 +225,13 @@ class ModelController(QObject):
         if phase == "downloading":
             v.busy, v.percent = False, float(data.get("percent") or 0)
             conns = int(data.get("connections") or 1)
-            lanes = f" · {conns} 路并发" if conns > 1 else ""
+            lanes = " · " + tr("{n} 路并发", n=conns) if conns > 1 else ""
             text = (f"{data.get('done_label', '')} / {data.get('total_label', '')}"
                     f" · {data.get('speed_label') or '—'}{lanes}"
-                    f" · {data.get('mirror') or ''} · 已用 {int(elapsed)}s")
+                    f" · {data.get('mirror') or ''} · " + tr("已用 {s}s", s=int(elapsed)))
             total_bytes = int(data.get("total_bytes") or 0)
             if 0 < done_bytes < total_bytes and self._dl_idle >= 3:
-                text += f"（已 {int(self._dl_idle)}s 没有新数据）"
+                text += tr("（已 {s}s 没有新数据）", s=int(self._dl_idle))
         else:
             v.busy = True
             message = str(data.get("message") or tr("准备下载…"))
@@ -257,7 +258,7 @@ class ModelController(QObject):
             self._cancelled = False
             v.busy, v.percent, v.can_download, v.can_cancel = False, 0.0, True, False
             if phase == "error":
-                v.hint = f"下载失败：{payload.get('error', '')}"
+                v.hint = tr("下载失败：{err}", err=payload.get("error", ""))
             else:
                 v.hint = str(payload.get("message") or tr("已中断（下次会从断点继续）"))
             self._emit()

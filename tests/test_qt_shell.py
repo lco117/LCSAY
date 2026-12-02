@@ -117,7 +117,8 @@ def test_pages_fit_the_minimum_window(qtbot, tmp_path, monkeypatch, lang):
     font = QFont(_load_fonts())
     font.setPixelSize(13)
     app.setFont(font)
-    ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False))
+    ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False,
+                              ocr_enabled=True, hotword_enabled=True))  # 关着时整块藏起，量不到
     app.setStyleSheet(build_qss(ctx.tokens))
     ensure_controllers(ctx)
     win = MainWindow(ctx)

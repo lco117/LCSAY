@@ -13,6 +13,8 @@ from collections.abc import Callable
 
 import numpy as np
 
+from .i18n import tr
+
 TARGET_SR = 16000
 
 
@@ -33,7 +35,7 @@ def list_devices() -> list[dict]:
                 continue
             out.append({
                 "index": index,
-                "name": str(info.get("name") or f"设备 {index}"),
+                "name": str(info.get("name") or tr("设备 {n}", n=index)),
                 "hostapi": _hostapi_name(info.get("hostapi")),
                 "channels": int(info.get("max_input_channels") or 0),
                 "samplerate": float(info.get("default_samplerate") or 0) or 48000.0,

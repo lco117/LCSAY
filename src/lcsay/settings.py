@@ -396,21 +396,21 @@ LOCAL_QUANTS: dict[str, dict] = {
         "file": "Index-Translate-2B.Q3_K_M.gguf",
         "bytes": 1_127_802_368,
         "size_text": "1.13 GB",
-        "vram_text": "约 1.4 GiB",
+        "vram_text": "1.4 GiB",
     },
     "standard": {
         "label": "标准",
         "file": "Index-Translate-2B.Q4_K_M.gguf",
         "bytes": 1_312_164_352,
         "size_text": "1.31 GB",
-        "vram_text": "约 1.7 GiB",
+        "vram_text": "1.7 GiB",
     },
     "high": {
         "label": "高",
         "file": "Index-Translate-2B.Q5_K_M.gguf",
         "bytes": 1_454_787_072,
         "size_text": "1.45 GB",
-        "vram_text": "约 1.9 GiB",
+        "vram_text": "1.9 GiB",
     },
 }
 

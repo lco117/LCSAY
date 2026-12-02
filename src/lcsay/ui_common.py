@@ -79,35 +79,39 @@ def _chatbox_badge(items) -> str:
     n = len(items or [])
     if not n:
         return "—"
-    return "1 条" if n == 1 else f"{n} 条（翻页）"
+    return tr("1 条") if n == 1 else tr("{n} 条（翻页）", n=n)
 
 
-def _row_detail(item: dict,
-                collapse_hint: str = "（双击同一行、点右上角 ✕ 或按 Esc 收起）") -> str:
+#: 展开详情最后那句操作提示
+COLLAPSE_HINT = "（单击同一行、点右上角 ✕ 或按 Esc 收起）"
+
+
+def _row_detail(item: dict, collapse_hint: str = COLLAPSE_HINT) -> str:
     """一行数据的完整视图（展开面板用）：时间、耗时、原文、译文、chatbox 报文。"""
     stt = item.get("stt_ms")
     tr_ms = item.get("translate_ms")
     channel = str(item.get("channel") or "mic")
-    out = [f"{_clock(item.get('ts'))}    来源 {CHANNEL_LABELS.get(channel, channel)}"
-           f"    STT {int(stt) if stt else '—'} ms"
-           f"    翻译 {int(tr_ms) if tr_ms else '—'} ms", ""]
-    out.append(f"原文：{item.get('src') or ''}")
-    out.append(f"译文：{item.get('dst') or ''}")
+    source = tr(CHANNEL_LABELS.get(channel, channel))
+    out = [tr("{time}    来源 {source}    STT {stt} ms    翻译 {mt} ms",
+              time=_clock(item.get("ts")), source=source,
+              stt=int(stt) if stt else "—", mt=int(tr_ms) if tr_ms else "—"), ""]
+    out.append(tr("原文：{body}", body=item.get("src") or ""))
+    out.append(tr("译文：{body}", body=item.get("dst") or ""))
     out.append("")
     payloads = item.get("chatbox") or []
     if not payloads:
-        out.append("chatbox 报文：无（OSC 关闭，或这一句没发出去）")
+        out.append(tr("chatbox 报文：无（OSC 关闭，或这一句没发出去）"))
     else:
-        out.append(f"chatbox 报文（{len(payloads)} 条，一次发送一个 JSON 元素）：")
+        out.append(tr("chatbox 报文（{n} 条，一次发送一个 JSON 元素）：", n=len(payloads)))
         for index, payload in enumerate(payloads, 1):
             args = payload.get("args") or []
             text = args[0] if args else ""
-            out.append(f"  [{index}] {_clock(payload.get('ts'))}  {len(text)} 字")
+            out.append(f"  [{index}] {_clock(payload.get('ts'))}  " + tr("{n} 字", n=len(text)))
             pretty = json.dumps({k: payload.get(k) for k in ("address", "args")},
                                 ensure_ascii=False, indent=2)
             out.extend("  " + part for part in pretty.splitlines())
     out.append("")
-    out.append(collapse_hint)
+    out.append(tr(collapse_hint))
     return chr(10).join(out)
 
 

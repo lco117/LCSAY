@@ -27,6 +27,7 @@ from .asr_queue import AsrQueue
 from .audio import TARGET_SR, MicStream, level_ratio, levels, resample
 from .chunking import build_messages, split_for_translation
 from .gate import build_gate
+from .i18n import tr
 from .incr import IncrementalTranslator
 from .outputs import CHATBOX_INPUT, ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
 from .router import ChannelRouter
@@ -804,8 +805,7 @@ class Engine:
         if not models.get("installed"):
             missing = "、".join(models.get("missing") or [])
             self._ocr_phase = "error"
-            return {"ok": False,
-                    "error": f"缺少图像识别模型（{missing}），请先在「图像识别」页下载"}
+            return {"ok": False, "error": self._missing_ocr(missing)}
         charset = extract_charset()
         if not charset:
             self._ocr_phase = "error"
@@ -822,6 +822,11 @@ class Engine:
         self._ocr_phase = "loaded"
         log.info("图像识别模型已加载：%d 个字符", len(charset))
         return {"ok": True, "charset": len(charset)}
+
+    @staticmethod
+    def _missing_ocr(missing: str) -> str:
+        return tr("缺少图像识别模型（{missing}），请先在「图像识别」页下载",
+                  missing=missing)
 
     def ocr_once(self, region=None) -> dict:
         """抓一帧、识别一次，用完即止 —— 不做轮询，也不记住区域。
@@ -864,7 +869,7 @@ class Engine:
         models = ocr_status()
         if not models.get("installed"):
             missing = "、".join(models.get("missing") or [])
-            return {"ok": False, "error": f"缺少图像识别模型（{missing}），请先在 OCR 页下载"}
+            return {"ok": False, "error": self._missing_ocr(missing)}
         charset = extract_charset()
         if not charset:
             return {"ok": False, "error": "字符表为空：识别模型的 inference.yml 不完整"}

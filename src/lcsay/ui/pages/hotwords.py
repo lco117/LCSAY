@@ -55,10 +55,8 @@ class HotwordsPage(Page):
         holder.setLayout(hbox(example, clear, self.save_btn, 2, self.dirty_hint, -1))
         form.add_full(holder)
         form.hint("一行一个，也认逗号 / 顿号 / 分号；先写的更优先（词表按顺序进解码上下文）。")
-        form.hint(f"建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充："
-                  f"10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；"
-                  f"vulkan 后端几乎不涨。超过 {HOTWORD_MAX} 条只取前 {HOTWORD_MAX} 条，"
-                  f"单条超过 40 字会被丢掉。")
+        form.hint("建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充：10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；vulkan 后端几乎不涨。超过 {max} 条只取前 {max} 条，单条超过 40 字会被丢掉。",  # noqa: E501
+                  max=HOTWORD_MAX)
         form.hint("只放名词：朋友昵称、人名、游戏名、平台名。别放整句 —— "
                   "热词是偏置不是替换，放句子只会白付预填充时间。")
         self.body.addWidget(card)
@@ -102,13 +100,12 @@ class HotwordsPage(Page):
     def refresh_status(self) -> None:
         count = len(parse_hotwords(self.text.toPlainText()))
         if count > HOTWORD_WARN:
-            text = (f"已输入 {count} 条 · 偏多：建议 40~60 条以内"
-                    f"（cpu 后端每多一条约 +45 ms 预填充）")
+            text = tr("已输入 {n} 条 · 偏多：建议 40~60 条以内（cpu 后端每多一条约 +45 ms 预填充）", n=count)  # noqa: E501
             self.count_label.setProperty("role", "danger")
         else:
-            text = f"已输入 {count} 条 · 建议 40~60 条以内"
+            text = tr("已输入 {n} 条 · 建议 40~60 条以内", n=count)
             self.count_label.setProperty("role", "hint")
-        extra = f"实际生效 {min(count, HOTWORD_MAX)} 条" if count > HOTWORD_MAX else ""
+        extra = tr("实际生效 {n} 条", n=min(count, HOTWORD_MAX)) if count > HOTWORD_MAX else ""
         self.count_label.setText(" · ".join(x for x in (text, extra) if x))
         style = self.count_label.style()
         style.unpolish(self.count_label)
@@ -117,14 +114,14 @@ class HotwordsPage(Page):
         engine = self.ctx.engine
         asr = engine.asr if engine is not None else None
         if not self.ctx.settings.hotword_enabled:
-            state = "已关闭：整张表不生效（内容保留，勾上就恢复）。"
+            state = tr("已关闭：整张表不生效（内容保留，勾上就恢复）。")
         elif asr is None:
-            state = "模型未加载：下次加载时带上这张表。"
+            state = tr("模型未加载：下次加载时带上这张表。")
         elif getattr(asr, "supports_vocabulary", False):
-            state = (f"已生效：当前会话在用 {len(asr.hotwords)} 条热词，"
-                     f"改完直接热更新，不用重载模型。")
+            state = tr("已生效：当前会话在用 {n} 条热词，改完直接热更新，不用重载模型。",
+                       n=len(asr.hotwords))
         else:
-            state = "当前模型没有 vocabulary 能力，热词表不会生效（换支持该能力的模型才会变）。"
+            state = tr("当前模型没有 vocabulary 能力，热词表不会生效（换支持该能力的模型才会变）。")
         self.state_label.setText(state)
 
     def on_shown(self) -> None:

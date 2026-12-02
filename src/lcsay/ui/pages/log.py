@@ -82,17 +82,17 @@ class LogPage(Page):
             return
         self._stamp = stamp
         if stat is None:
-            body = ("还没有日志文件：" + str(path) + "\n"
-                    + "（第一次写盘时创建；打包成窗口程序后日志也在这里）")
-            hint = f"日志文件：{path}（尚未创建）"
+            body = (tr("还没有日志文件：{path}", path=path) + "\n"
+                    + tr("（第一次写盘时创建；打包成窗口程序后日志也在这里）"))
+            hint = tr("日志文件：{path}（尚未创建）", path=path)
         else:
             try:
                 raw = path.read_text(encoding="utf-8", errors="replace")
             except OSError as exc:
-                raw = f"读取失败：{exc}"
+                raw = tr("读取失败：{err}", err=exc)
             lines = raw.splitlines()
             body = "\n".join(lines[-LOG_TAIL_LINES:])
-            hint = f"{path} · 共 {len(lines)} 行 · 切到本页时自动刷新"
+            hint = tr("{path} · 共 {n} 行 · 切到本页时自动刷新", path=path, n=len(lines))
         self.text.setPlainText(body)
         self.text.moveCursor(QTextCursor.MoveOperation.End)   # 永远跟随最新
         self.text.ensureCursorVisible()

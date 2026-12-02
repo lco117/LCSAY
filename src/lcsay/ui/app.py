@@ -142,7 +142,7 @@ class LcsayQtApp:
             if s.clipboard_auto_paste and s.clipboard_paste_when == "session":
                 self.ctx.flash("已自动粘贴到前台窗口")
         elif name == "paste":
-            self.ctx.flash(f"已粘贴 {data.get('chars', 0)} 字到前台窗口")
+            self.ctx.flash(tr("已粘贴 {n} 字到前台窗口", n=data.get("chars", 0)))
         elif name in ("error", "info"):
             self.ctx.flash(str(data.get("message", "")))
 
@@ -151,8 +151,8 @@ class LcsayQtApp:
         incr = state.get("incr") or {}
         if state.get("phase") not in ("ready", "idle") or not incr.get("published"):
             return
-        summary = (f"已发 {incr['published']} 句 · 平均 {incr.get('avg_ms', 0)} ms · "
-                   f"重试 {incr.get('retries', 0)}")
+        summary = tr("已发 {n} 句 · 平均 {ms} ms · 重试 {retries}", n=incr["published"],
+                     ms=incr.get("avg_ms", 0), retries=incr.get("retries", 0))
         if summary != self._sent_summary:
             self._sent_summary = summary
             self.ctx.flash(summary)

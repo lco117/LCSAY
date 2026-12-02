@@ -72,7 +72,7 @@ def parse_hotkey(spec: str) -> tuple[int, int]:
         else:
             key_part = part
     if key_part is None:
-        raise HotkeyError(f"热键 {spec} 缺少主键")
+        raise HotkeyError(tr("热键 {spec} 缺少主键", spec=spec))
     if len(key_part) == 1 and key_part.isalnum():
         vk = ord(key_part.upper())
     elif key_part in _NAMED_KEYS:
