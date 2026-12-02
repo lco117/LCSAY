@@ -1,0 +1,188 @@
+"""Qt 界面的配色与 QSS。
+
+基础颜色仍来自 `lcsay.palette`（深 / 浅两套，Tk 版也在用）；设计稿在它上面多加了几个
+派生色（侧边栏底色、分隔线、选中态的淡底……），统一在 `Tokens` 里算出来，
+QSS 与自绘控件都只从这里取色，不在各处硬编码。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..palette import Palette, palette_for
+
+#: 设计稿用的字体；拿不到时由 Qt 按系统字体回退
+FONT_FAMILY = "Noto Sans SC"
+FONT_FALLBACKS = ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI")
+
+
+@dataclass(frozen=True)
+class Tokens:
+    """一套主题的全部颜色（#rrggbb，或带透明度的 rgba(...) 字符串只给 QSS 用）。"""
+
+    name: str
+    label: str
+    bg: str
+    side: str
+    surface: str
+    alt: str
+    border: str
+    line: str
+    text: str
+    dim: str
+    accent: str
+    accent_text: str
+    accent_fg: str
+    accent_soft: str          # rgba：侧边栏选中项、表格选中行
+    ok: str
+    ok_soft: str              # rgba：状态胶囊底色
+    danger: str
+    off: str                  # 开关关闭时的轨道
+    warn: str
+    hover: str
+    track: str
+
+    @property
+    def is_dark(self) -> bool:
+        return self.name != "light"
+
+
+_EXTRA = {
+    "dark": {"side": "#0a0f14", "line": "#202b36", "accent_text": "#6cb4ff",
+             "accent_soft": "rgba(77,163,255,0.14)", "ok_soft": "rgba(77,212,168,0.13)",
+             "danger": "#e5484d", "off": "#3a4855", "warn": "#e0bd6a"},
+    "light": {"side": "#e8edf2", "line": "#e6ecf2", "accent_text": "#1d66c2",
+              "accent_soft": "rgba(47,127,224,0.12)", "ok_soft": "rgba(18,135,106,0.12)",
+              "danger": "#d23b40", "off": "#b8c4d0", "warn": "#8a5b00", "ok": "#0f7a5f",
+              "alt": "#eef2f6"},
+}
+
+
+def tokens_for(name: str | None) -> Tokens:
+    p: Palette = palette_for(name)
+    extra = _EXTRA.get(p.name, _EXTRA["dark"])
+    return Tokens(
+        name=p.name, label=p.label, bg=p.bg, side=extra["side"], surface=p.surface,
+        alt=extra.get("alt", p.surface_alt), border=p.border, line=extra["line"],
+        text=p.text, dim=p.text_dim, accent=p.accent, accent_text=extra["accent_text"],
+        accent_fg=p.accent_fg, accent_soft=extra["accent_soft"],
+        ok=extra.get("ok", p.ok), ok_soft=extra["ok_soft"], danger=extra["danger"],
+        off=extra["off"], warn=extra["warn"], hover=p.hover, track=p.track,
+    )
+
+
+def build_qss(t: Tokens) -> str:
+    """整个应用的样式表。控件用 objectName / 动态属性挂样式，不在代码里 setStyleSheet。"""
+    return f"""
+* {{
+    font-family: "{FONT_FAMILY}", "{FONT_FALLBACKS[0]}", "{FONT_FALLBACKS[1]}";
+    font-size: 13px;
+    color: {t.text};
+    outline: 0;
+}}
+QWidget#Root, QWidget#Content, QStackedWidget#Pages, QWidget#Page {{
+    background: {t.bg};
+}}
+QToolTip {{
+    background: {t.alt}; color: {t.text}; border: 1px solid {t.border};
+    padding: 6px 8px; border-radius: 6px;
+}}
+
+/* ---- 标题栏 ---- */
+QWidget#TitleBar {{
+    background: {t.side}; border-bottom: 1px solid {t.border};
+}}
+QLabel#TitleText {{ color: {t.dim}; font-size: 13px; }}
+QPushButton#ThemeButton {{
+    height: 28px; padding: 0 10px; border: 0; border-radius: 7px;
+    background: transparent; color: {t.dim}; font-size: 12px;
+}}
+QPushButton#ThemeButton:hover {{ background: {t.hover}; color: {t.text}; }}
+QPushButton#WinButton {{
+    width: 40px; height: 32px; border: 0; background: transparent; border-radius: 0;
+}}
+QPushButton#WinButton:hover {{ background: {t.hover}; }}
+QPushButton#WinClose {{
+    width: 40px; height: 32px; border: 0; background: transparent; border-radius: 0;
+}}
+QPushButton#WinClose:hover {{ background: #e81123; }}
+
+/* ---- 侧边栏 ---- */
+QWidget#Sidebar {{
+    background: {t.side}; border-right: 1px solid {t.border};
+}}
+QPushButton#NavItem {{
+    height: 40px; border: 0; border-radius: 8px; text-align: left;
+    padding-left: 13px; background: transparent; color: {t.dim}; font-size: 14px;
+}}
+QPushButton#NavItem:hover {{ background: {t.hover}; color: {t.text}; }}
+QPushButton#NavItem[active="true"] {{
+    background: {t.accent_soft}; color: {t.text}; font-weight: 700;
+}}
+
+/* ---- 通用 ---- */
+QLabel[role="h1"] {{ font-size: 22px; font-weight: 700; }}
+QLabel[role="h2"] {{ font-size: 15px; font-weight: 700; }}
+QLabel[role="dim"] {{ color: {t.dim}; font-size: 12px; }}
+QLabel[role="hint"] {{ color: {t.dim}; font-size: 12px; }}
+QLabel[role="placeholder"] {{ color: {t.dim}; font-size: 13px; }}
+QFrame[role="card"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+}}
+QFrame[role="card"] QLabel {{ background: transparent; }}
+QFrame[role="dashed"] {{
+    background: {t.surface}; border: 1px dashed {t.border}; border-radius: 12px;
+}}
+
+QPushButton {{
+    min-height: 30px; padding: 0 12px; border: 1px solid {t.border};
+    border-radius: 8px; background: transparent; color: {t.text};
+}}
+QPushButton:hover {{ background: {t.hover}; }}
+QPushButton:disabled {{ color: {t.dim}; border-color: {t.line}; }}
+QPushButton[kind="primary"] {{
+    background: {t.accent}; color: {t.accent_fg}; border: 0; font-weight: 700;
+}}
+QPushButton[kind="primary"]:hover {{ background: {t.accent_text}; }}
+QPushButton[kind="danger"] {{
+    background: {t.danger}; color: #ffffff; border: 0; font-weight: 700;
+}}
+QPushButton[kind="ghost"] {{ border: 0; color: {t.dim}; }}
+QPushButton[kind="ghost"]:hover {{ color: {t.text}; }}
+
+QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+    background: {t.alt}; border: 1px solid {t.border}; border-radius: 8px;
+    padding: 4px 8px; min-height: 22px; selection-background-color: {t.accent};
+    selection-color: {t.accent_fg};
+}}
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
+QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {t.accent}; }}
+QComboBox::drop-down {{ border: 0; width: 22px; }}
+QComboBox QAbstractItemView {{
+    background: {t.surface}; border: 1px solid {t.border}; padding: 4px;
+    selection-background-color: {t.accent_soft}; selection-color: {t.text};
+}}
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: 0; }}
+
+QScrollArea {{ background: transparent; border: 0; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {t.border}; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: {t.off}; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {t.border}; border-radius: 3px; min-width: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+
+QProgressBar {{
+    background: {t.track}; border: 0; border-radius: 3px; height: 6px;
+    text-align: center; color: transparent;
+}}
+QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
+
+QLabel#StatusBar {{ color: {t.dim}; font-size: 12px; padding: 0 2px; }}
+QLabel#StatusBar[level="info"] {{ color: {"#7fc7b6" if t.is_dark else "#0f6b60"}; }}
+QLabel#StatusBar[level="warn"] {{ color: {t.warn}; }}
+QLabel#StatusBar[level="error"] {{ color: {t.danger}; }}
+"""

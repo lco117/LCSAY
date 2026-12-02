@@ -381,7 +381,7 @@ def main(argv: list[str] | None = None) -> int:
     if args.wav or args.text:
         return _cmd_translate(args)
 
-    from .app import main as gui_main
+    from .ui.app import main as gui_main
 
     return gui_main(argv)
 

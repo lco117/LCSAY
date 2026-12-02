@@ -1,0 +1,148 @@
+"""Qt 界面入口：建 QApplication、加载字体与样式、接上引擎、显示主窗口。
+
+启动顺序照 Tk 版 `LCSAYApp.__init__`：先定语言与语言表，再建引擎，再建界面。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import sys
+import threading
+import traceback
+
+from PySide6.QtCore import Qt
+from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
+from PySide6.QtWidgets import QApplication, QMessageBox
+
+from .. import secrets
+from ..i18n import set_language, tr
+from ..logsetup import setup_logging
+from ..settings import Settings, refresh_languages
+from .context import AppContext
+from .main_window import MainWindow
+from .theme import FONT_FALLBACKS, FONT_FAMILY, build_qss
+
+log = logging.getLogger("ui.app")
+
+#: 退出时最多等这么久；真卡住了直接结束进程，绝不留一个没有窗口的僵尸
+QUIT_WATCHDOG_S = 4.0
+
+
+def _load_fonts() -> str:
+    """把随包的 Noto Sans SC 注册进本进程，返回实际用到的字体族名。"""
+    try:
+        from ..fonts import BUNDLED_FILES, bundled_path
+
+        for name in BUNDLED_FILES:
+            path = bundled_path(name)
+            if path.is_file():
+                QFontDatabase.addApplicationFont(str(path))
+    except Exception as exc:                    # noqa: BLE001
+        log.info("加载内置字体失败：%s", exc)
+    families = set(QFontDatabase.families())
+    for family in (FONT_FAMILY, *FONT_FALLBACKS):
+        if family in families:
+            return family
+    return QApplication.font().family()
+
+
+def _set_app_id() -> None:
+    """任务栏按自己的图标分组（否则 python.exe 源码直跑时显示 Python 的图标）。"""
+    if os.name != "nt":
+        return
+    try:
+        import ctypes
+
+        ctypes.windll.shell32.SetCurrentProcessExplicitAppUserModelID(
+            "LCSAY.RealtimeTranslate")
+    except Exception:                           # noqa: BLE001
+        pass
+
+
+class LcsayQtApp:
+    """把 QApplication、AppContext、引擎和主窗口串起来，并负责退出收尾。"""
+
+    def __init__(self, app: QApplication, settings: Settings | None = None) -> None:
+        self.app = app
+        settings = settings or Settings.load()
+        set_language(settings.ui_lang)                 # 建界面前先定语言
+        refresh_languages(settings.custom_langs)       # 内置 + 自定义语言表
+        self.ctx = AppContext(settings)
+        self.font_family = _load_fonts()
+        font = QFont(self.font_family)
+        font.setPixelSize(13)
+        app.setFont(font)
+        log.info("界面字体：%s", self.font_family)
+        app.setStyleSheet(build_qss(self.ctx.tokens))
+        self.ctx.theme_changed.connect(lambda t: app.setStyleSheet(build_qss(t)))
+
+        secrets.set_failure_handler(
+            lambda why: self.ctx.bridge.post("secret_error", {"why": why}))
+        from ..engine import Engine
+
+        self.engine = Engine(lambda: self.ctx.settings, on_event=self.ctx.bridge.post)
+        self.ctx.engine = self.engine
+        self.ctx.bridge.set_state_provider(self.engine.state)
+
+        self.window = MainWindow(self.ctx)
+        self.window.close_requested.connect(self.quit)
+        app.aboutToQuit.connect(self._on_about_to_quit)
+        self._quitting = False
+
+    def start(self) -> None:
+        self.window.show()
+        self.ctx.bridge.start()
+
+    def quit(self) -> None:
+        """真正退出：存盘、关引擎、退事件循环。"""
+        if self._quitting:
+            return
+        self._quitting = True
+        watchdog = threading.Timer(QUIT_WATCHDOG_S, lambda: os._exit(0))
+        watchdog.daemon = True
+        watchdog.start()
+        self.ctx.closing = True
+        self.ctx.bridge.stop()
+        try:
+            self.ctx.save_now()
+        except Exception:                       # noqa: BLE001
+            pass
+        self.window.allow_close()
+        self.window.close()
+        self.app.quit()
+
+    def _on_about_to_quit(self) -> None:
+        try:
+            self.engine.close()
+        except Exception:                       # noqa: BLE001
+            pass
+
+
+def main(argv: list[str] | None = None) -> int:
+    del argv                                    # 命令行参数已由 cli 解析过
+    setup_logging("INFO")
+    _set_app_id()
+    QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
+        Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    assert isinstance(app, QApplication)
+    app.setApplicationName("LCSAY")
+    app.setQuitOnLastWindowClosed(False)        # 收进托盘时没有可见窗口，也不能退
+    try:
+        shell = LcsayQtApp(app)
+    except Exception:
+        log.exception("界面启动失败")
+        QMessageBox.critical(None, tr("LCSAY 启动失败"), traceback.format_exc())
+        return 1
+    shell.start()
+    code = app.exec()
+    try:
+        logging.shutdown()
+    except Exception:                           # noqa: BLE001
+        pass
+    return int(code)
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

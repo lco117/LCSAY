@@ -135,6 +135,8 @@ files = [
     "src/lcsay/silence_trim.py",
     "src/lcsay/stats.py",
     "src/lcsay/stream_asr.py",
+    "src/lcsay/ui",
+    "src/lcsay/ui_common.py",
     "src/lcsay/update.py",
     "src/lcsay/vad.py",
     "src/lcsay/wizard.py",

@@ -1,0 +1,96 @@
+"""九个页面。顺序与文案照搬 Tk 版的页签（控制 / 统计 / … / 关于）。"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+
+from ...i18n import tr
+from ..context import AppContext
+
+
+@dataclass(frozen=True)
+class PageSpec:
+    key: str        # 内部键（不随语言变）
+    icon: str       # ui.icons 里的图标名
+    label: str      # 中文原文，显示时过 tr()
+
+
+PAGES: tuple[PageSpec, ...] = (
+    PageSpec("home", "home", "控制"),
+    PageSpec("stats", "stats", "统计"),
+    PageSpec("asr", "asr", "语音识别"),
+    PageSpec("hotwords", "hotwords", "热词表"),
+    PageSpec("ocr", "ocr", "图像识别"),
+    PageSpec("translate", "translate", "翻译"),
+    PageSpec("output", "output", "输出"),
+    PageSpec("log", "log", "日志"),
+    PageSpec("about", "about", "关于"),
+)
+
+
+def page_index(key: str) -> int:
+    for index, spec in enumerate(PAGES):
+        if spec.key == key:
+            return index
+    return -1
+
+
+class Page(QWidget):
+    """页面基类。`scrollable=True` 的页面内容放进滚动区，`body` 是往里加东西的布局。"""
+
+    def __init__(self, ctx: AppContext, spec: PageSpec, scrollable: bool = True,
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.spec = spec
+        self.setObjectName("Page")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.setSpacing(0)
+        inner = QWidget(self)
+        self.body = QVBoxLayout(inner)
+        self.body.setContentsMargins(26, 22, 26, 22)
+        self.body.setSpacing(14)
+        if scrollable:
+            scroll = QScrollArea(self)
+            scroll.setWidgetResizable(True)
+            scroll.setFrameShape(QFrame.Shape.NoFrame)
+            scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+            scroll.setWidget(inner)
+            outer.addWidget(scroll)
+            self.scroll_area: QScrollArea | None = scroll
+        else:
+            outer.addWidget(inner)
+            self.scroll_area = None
+
+    def on_shown(self) -> None:
+        """切到本页时调用（统计页、日志页据此刷新）。"""
+
+    def on_state(self, state: dict) -> None:
+        """引擎状态快照（约 30 fps）；只有当前可见的页面会收到。"""
+
+
+class PlaceholderPage(Page):
+    """还没搬过来的页面：虚线框里写一句说明。迁移完成后不再使用。"""
+
+    def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
+        super().__init__(ctx, spec, parent=parent)
+        box = QFrame(self)
+        box.setProperty("role", "dashed")
+        lay = QVBoxLayout(box)
+        lay.setContentsMargins(24, 40, 24, 40)
+        label = QLabel(tr(spec.label), box)
+        label.setProperty("role", "placeholder")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        lay.addWidget(label)
+        self.body.addWidget(box)
+        self.body.addStretch(1)
+
+
+def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> Page:
+    """按键建页面。各页模块搬过来之前先用占位页。"""
+    return PlaceholderPage(ctx, spec, parent)

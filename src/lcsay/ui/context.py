@@ -1,0 +1,88 @@
+"""界面层共用的运行时状态：设置、引擎、桥、防抖保存、主题。
+
+Tk 版把这些都挂在 `LCSAYApp` 这个 18 个 Mixin 拼起来的大对象上；Qt 版每页是独立的
+QWidget，只拿一个 `AppContext`，需要什么从这里取，页面之间不互相引用。
+"""
+
+from __future__ import annotations
+
+import logging
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from ..settings import Settings
+from ..ui_common import SAVE_DEBOUNCE_MS
+from .bridge import EngineBridge
+from .theme import Tokens, tokens_for
+
+if TYPE_CHECKING:
+    from ..engine import Engine
+
+log = logging.getLogger("ui.context")
+
+
+class AppContext(QObject):
+    """`theme_changed(Tokens)`：换了主题；`status(text)`：往状态栏写一行；
+    `saved()`：设置刚落盘（页面据此刷新依赖设置的显示）。"""
+
+    theme_changed = Signal(object)
+    status = Signal(str)
+    saved = Signal()
+
+    def __init__(self, settings: Settings, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.settings = settings
+        self.tokens: Tokens = tokens_for(settings.theme)
+        self.bridge = EngineBridge(parent=self)
+        self.engine: Engine | None = None       # 由 ui.app 建好后挂上
+        self.closing = False
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(SAVE_DEBOUNCE_MS)
+        self._save_timer.timeout.connect(self.save_now)
+        #: 落盘前各页把自己控件里的值写回 settings（FormBuilder 已经实时写，这里给特殊控件用）
+        self._collectors: list[Callable[[Settings], None]] = []
+
+    # ---------- 保存 ----------
+    def add_collector(self, collector: Callable[[Settings], None]) -> None:
+        self._collectors.append(collector)
+
+    def schedule_save(self) -> None:
+        if not self.closing:
+            self._save_timer.start()
+
+    def save_now(self) -> None:
+        self._save_timer.stop()
+        for collector in list(self._collectors):
+            try:
+                collector(self.settings)
+            except Exception as exc:            # noqa: BLE001 - 一页出错不该拖垮保存
+                log.info("收集设置失败：%s", exc)
+        try:
+            self.settings.normalize()
+            self.settings.save()
+        except Exception as exc:                # noqa: BLE001
+            log.warning("保存配置失败：%s", exc)
+            return
+        self.saved.emit()
+
+    # ---------- 主题 ----------
+    def set_theme(self, name: str) -> None:
+        name = (name or "dark").strip().lower()
+        if name not in ("dark", "light"):
+            name = "dark"
+        if name == self.tokens.name:
+            return
+        self.settings.theme = name
+        self.tokens = tokens_for(name)
+        self.theme_changed.emit(self.tokens)
+        self.schedule_save()
+
+    def cycle_theme(self) -> None:
+        self.set_theme("light" if self.tokens.name == "dark" else "dark")
+
+    # ---------- 状态栏 ----------
+    def flash(self, text: str) -> None:
+        self.status.emit(str(text or ""))
