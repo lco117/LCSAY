@@ -1,7 +1,7 @@
 """桌面悬浮条：屏幕底部一条小胶囊，显示实时字幕与输入电平。
 
 设计目标就两个字：**不碍事**。
-- 单行：`● [已确认]还在猜            ▁▃▅`，没有第二行、没有标题栏
+- 单行：`● [已确认]还在猜            ▁▃▅`，没有第二行、没有标题栏（右端波形和首页同一套）
 - 圆角：整窗透明背景，只画一个胶囊
 - 鼠标穿透：`WindowTransparentForInput`，点不到，不挡游戏
 - 右端 20 px 是另一个**不穿透**的小窗：专门接右键 / 左键菜单
@@ -17,12 +17,12 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainte
 from PySide6.QtWidgets import QMenu, QWidget
 
 from ..i18n import tr
-from ..palette import blend as _blend
 from ..ui_common import _OVERLAY_HOLD_S, phase_status
 from .context import AppContext
 from .theme import Tokens, tokens_for
+from .widgets.indicators import LEVEL_PROFILE, paint_level_bars, smooth_level
 
-# 尺寸档：宽、高、字幕字号（pt → 这里按 px 放大 4/3）、内边距、电平条宽
+# 尺寸档：宽、高、字幕字号（pt → 这里按 px 放大 4/3）、内边距、波形总宽
 SIZES = {
     "small": {"w": 380, "h": 30, "font": 11, "pad": 11, "meter": 64},
     "medium": {"w": 480, "h": 34, "font": 12, "pad": 13, "meter": 82},
@@ -101,6 +101,7 @@ class OverlayBar(QObject):
         self._caption = ("", "")
         self._status = "监听中"                 # msgid；绘制时才 tr
         self._level = 0.0
+        self._shown = 0.0                       # 波形画的高度：回落比电平慢
         self.capsule = _Capsule(self)
         self.grip = _Grip(self)
         self._apply_geometry()
@@ -176,6 +177,7 @@ class OverlayBar(QObject):
             self._visible = False
         self._caption = ("", "")
         self._level = 0.0
+        self._shown = 0.0
 
     @property
     def visible(self) -> bool:
@@ -184,9 +186,11 @@ class OverlayBar(QObject):
     # ---------- 内容 ----------
     def set_level(self, ratio: float) -> None:
         ratio = max(0.0, min(1.0, float(ratio)))
-        if abs(ratio - self._level) < 0.02:
+        shown = smooth_level(self._shown, ratio)
+        settled = self._shown - ratio < 0.02    # 还在往下落的话，电平没变也要接着画
+        if abs(ratio - self._level) < 0.02 and settled:
             return
-        self._level = ratio
+        self._level, self._shown = ratio, shown
         self.capsule.update()
 
     def set_caption(self, stable: str, tentative: str = "") -> None:
@@ -213,7 +217,7 @@ class OverlayBar(QObject):
         pad = int(spec["pad"])
         cy = h / 2
         meter_w = int(spec["meter"])
-        meter_h = max(4, int(h) // 6)
+        meter_h = h - 2 * max(7, int(h) // 5)
         meter_x0 = w - pad - meter_w
         # 小圆点：有输入电平就是 accent，安静时是灰
         dot_r = max(3, int(h) // 10)
@@ -240,15 +244,11 @@ class OverlayBar(QObject):
             painter.setPen(QColor(t.dim))
             painter.drawText(text_box, align, tr(self._status or ""))
 
-        # 电平条：底轨 + 圆头填充
-        track = QRectF(meter_x0, cy - meter_h / 2, meter_w, meter_h)
-        painter.setBrush(QColor(_blend(t.surface, t.text, 0.16)))
-        painter.drawRoundedRect(track, meter_h / 2, meter_h / 2)
-        if self._level > 0.01:
-            fill = QRectF(track)
-            fill.setWidth(max(float(meter_h), meter_w * self._level))
-            painter.setBrush(QColor(t.danger if self._level > 0.9 else t.accent))
-            painter.drawRoundedRect(fill, meter_h / 2, meter_h / 2)
+        # 波形：条宽与间距沿用首页的 4 : 3
+        count = len(LEVEL_PROFILE)
+        unit = meter_w / (count * 4 + (count - 1) * 3)
+        area = QRectF(meter_x0, cy - meter_h / 2, meter_w, meter_h)
+        paint_level_bars(painter, area, self._shown, t, unit * 4, unit * 3)
         painter.end()
 
     # ---------- 菜单 ----------

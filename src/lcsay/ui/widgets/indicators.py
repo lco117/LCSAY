@@ -1,4 +1,4 @@
-"""首页的两个状态控件：状态胶囊（圆点 + 文字）与 14 根竖条的输入电平。"""
+"""状态控件：状态胶囊（圆点 + 文字）与 14 根竖条的输入电平（首页、语音识别页、悬浮条同一套）。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ from PySide6.QtCore import QRectF, QSize, Qt
 from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
-from ..theme import current_tokens
+from ..theme import Tokens, current_tokens
 
 #: 电平条每根的相对高度（设计稿那条「中间高两边低」的轮廓）
 LEVEL_PROFILE = (6, 10, 16, 24, 30, 34, 26, 20, 24, 30, 22, 14, 10, 6)
@@ -17,6 +17,25 @@ def _tone_color(tone: str) -> str:
     t = current_tokens()
     return {"ok": t.ok, "warn": t.warn, "danger": t.danger,
             "accent": t.accent}.get(tone, t.dim)
+
+
+def smooth_level(shown: float, level: float) -> float:
+    """上升立刻跟、回落慢一点：看着不抖。"""
+    return level if level > shown else shown * 0.82 + level * 0.18
+
+
+def paint_level_bars(painter: QPainter, area: QRectF, shown: float, tokens: Tokens,
+                     bar_w: float, gap: float) -> None:
+    """在 `area` 里画那排波形竖条（底边对齐 `area` 底边）。"""
+    peak = max(LEVEL_PROFILE)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(tokens.accent if shown > 0.02 else tokens.track))
+    for index, profile in enumerate(LEVEL_PROFILE):
+        full = area.height() * profile / peak
+        height = max(bar_w, full * min(1.0, shown * 1.6))
+        x = area.x() + index * (bar_w + gap)
+        painter.drawRoundedRect(QRectF(x, area.bottom() - height, bar_w, height),
+                                bar_w / 2, bar_w / 2)
 
 
 class StatusPill(QWidget):
@@ -83,25 +102,17 @@ class LevelMeter(QWidget):
         self.setAccessibleName("输入电平")
 
     def set_level(self, level: float) -> None:
-        """0~1。上升立刻跟、回落慢一点：看着不抖。"""
+        """0~1。"""
         level = max(0.0, min(1.0, float(level or 0.0)))
         self._level = level
-        shown = level if level > self._shown else self._shown * 0.82 + level * 0.18
+        shown = smooth_level(self._shown, level)
         if abs(shown - self._shown) > 0.004:
             self._shown = shown
             self.update()
 
     def paintEvent(self, _event) -> None:
-        t = current_tokens()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(Qt.PenStyle.NoPen)
-        peak = max(LEVEL_PROFILE)
-        lit, idle = QColor(t.accent), QColor(t.track)
-        for index, profile in enumerate(LEVEL_PROFILE):
-            full = LEVEL_HEIGHT * profile / peak
-            height = max(4.0, full * min(1.0, self._shown * 1.6))
-            x = index * (self.BAR_W + self.GAP)
-            painter.setBrush(lit if self._shown > 0.02 else idle)
-            painter.drawRoundedRect(QRectF(x, LEVEL_HEIGHT - height, self.BAR_W, height), 2, 2)
+        paint_level_bars(painter, QRectF(self.rect()), self._shown, current_tokens(),
+                         self.BAR_W, self.GAP)
         painter.end()
