@@ -33,18 +33,20 @@ jobs:
         with:
           package: "true"
 
-      # 签名是可选的：仓库里没有 LCSAY_SIGNING_KEY 就出未签名包（客户端会拒装，
-      # 用户点「打开下载页」手动装）。私钥放 secret 里只是 CI 便利，离线签更稳。
-      - name: 签 SHA256SUMS（没有 secret 就跳过）
+      # 签名是必须的：客户端对没有 .sig 的发布一律不自动安装，而 GitHub 账号/CI 被盗时
+      # 「无签名发布」正是攻击者的入口，所以缺密钥时直接失败，而不是静默发出去。
+      # 私钥放 secret 只是 CI 便利；离线签就本地跑 scripts/build_release.ps1 再手动上传。
+      - name: 签 SHA256SUMS（没有 secret 就失败）
         shell: bash
         env:
           LCSAY_SIGNING_KEY: ${{ secrets.LCSAY_SIGNING_KEY }}
         run: |
-          if [ -n "${LCSAY_SIGNING_KEY:-}" ]; then
-            python scripts/sign_release.py --sums dist/SHA256SUMS.txt
-          else
-            echo "::warning::没有 LCSAY_SIGNING_KEY：这版更新包未签名，客户端会拒绝自动安装"
+          if [ -z "${LCSAY_SIGNING_KEY:-}" ]; then
+            echo "::error::没有 LCSAY_SIGNING_KEY：不发无签名的更新包（客户端会拒装）。请配置该 secret，或在本机用 scripts/build_release.ps1 签名后手动上传。"
+            exit 1
           fi
+          python scripts/sign_release.py --sums dist/SHA256SUMS.txt
+          test -f dist/SHA256SUMS.txt.sig
 
       - name: 发布 Release
         shell: bash
@@ -60,7 +62,7 @@ jobs:
           fi
           notes="docs/releases/${tag}.md"
           files=(dist/LCSAY-*-win64.zip dist/SHA256SUMS.txt)
-          [ -f dist/SHA256SUMS.txt.sig ] && files+=(dist/SHA256SUMS.txt.sig)
+          files+=(dist/SHA256SUMS.txt.sig)
           for extra in dist/LCSAY-*-win64-Setup.exe dist/LCSAY-*-win64-Portable.exe; do
             [ -f "$extra" ] && files+=("$extra")
           done

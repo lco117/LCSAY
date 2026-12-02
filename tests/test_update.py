@@ -939,3 +939,75 @@ def test_same_version_and_signed_version_helpers():
     assert not same_version("", "") and not same_version("abc", "1.0")
     assert signed_version("# LCSAY-Version:  1.4.0 \nabc  x.zip\n") == "1.4.0"
     assert signed_version(b"abc  x.zip\n") == ""
+
+
+# ------------------------------------------------ 无签名发布：默认拒绝，显式开启才放行
+def _info(*, signed: bool, trusted: bool, zip_path=None, tag="v1.2.0"):
+    from lcsay.update import Asset, ReleaseInfo
+
+    name = zip_path.name if zip_path else f"LCSAY-{tag.lstrip('v')}-win64.zip"
+    zip_asset = Asset(name, 10, "https://api.github.com/z", digest="")
+    info = ReleaseInfo(tag=tag, version=tag, name=tag, notes="", published_at="",
+                       html_url="https://github.com/x", assets=[zip_asset],
+                       zip_asset=zip_asset, trusted=trusted)
+    if signed:
+        info.sig_asset = Asset("SHA256SUMS.txt.sig", 5, "https://api.github.com/s")
+    return info
+
+
+def test_unsigned_release_is_refused_by_default_even_from_official_route(monkeypatch):
+    monkeypatch.delenv("LCSAY_UPDATE_ALLOW_UNSIGNED", raising=False)
+    updater = Updater(_settings())
+    info = _info(signed=False, trusted=True)
+    assert updater.can_auto_install(info) is False
+    assert updater.signature_required(info) is True
+
+
+def test_unsigned_release_needs_explicit_opt_in(monkeypatch):
+    monkeypatch.delenv("LCSAY_UPDATE_ALLOW_UNSIGNED", raising=False)
+    monkeypatch.delenv("LCSAY_UPDATE_TRUST_PROXY", raising=False)
+    official = _info(signed=False, trusted=True)
+    via_proxy = _info(signed=False, trusted=False)
+    opted = Updater(_settings(update_allow_unsigned=True))
+    assert opted.can_auto_install(official) is True
+    assert opted.signature_required(official) is False
+    assert opted.can_auto_install(via_proxy) is False           # 代理给的 JSON 还要另外信任
+    both = Updater(_settings(update_allow_unsigned=True, update_trust_proxy=True))
+    assert both.can_auto_install(via_proxy) is True
+    monkeypatch.setenv("LCSAY_UPDATE_ALLOW_UNSIGNED", "1")      # 环境变量同样能开
+    assert Updater(_settings()).can_auto_install(official) is True
+    monkeypatch.setenv("LCSAY_UPDATE_ALLOW_UNSIGNED", "0")      # 且优先于设置（0 = 不开）
+    assert Updater(_settings(update_allow_unsigned=True)).can_auto_install(official) is False
+
+
+def test_signed_release_always_requires_signature_even_when_opted_in(monkeypatch):
+    updater = Updater(_settings(update_allow_unsigned=True))
+    assert updater.signature_required(_info(signed=True, trusted=True)) is True
+
+
+def test_verify_package_rejects_stripped_signature_on_signed_release(tmp_path, monkeypatch):
+    """Release 声明有 .sig，但线路上取不到（被剥掉）：不能退化成「只比 digest」。"""
+    zip_path = _make_zip(tmp_path / "LCSAY-1.2.0-win64.zip")
+    updater = Updater(_settings(update_allow_unsigned=True))
+    monkeypatch.setattr(updater, "fetch_sums", lambda info: None)
+    monkeypatch.setattr(updater, "fetch_signature", lambda info: None)
+    with pytest.raises(UpdateError, match="拒绝安装未签名"):
+        updater.verify_package(_info(signed=True, trusted=True, zip_path=zip_path), zip_path)
+
+
+def test_verify_package_blocks_replay_and_accepts_genuine(tmp_path, monkeypatch, trust_test_key):
+    zip_path = _make_zip(tmp_path / "LCSAY-1.2.0-win64.zip")
+    updater = Updater(_settings())
+    digest = updater.sha256_of(zip_path)
+    info = _info(signed=True, trusted=False, zip_path=zip_path)
+    info.zip_asset.digest = f"sha256:{digest}"                  # JSON 里的 digest 是对的……
+
+    def serve(sums: str):
+        monkeypatch.setattr(updater, "fetch_sums", lambda i: sums)
+        monkeypatch.setattr(updater, "fetch_signature", lambda i: _sig_for(sums.encode()))
+
+    serve(f"{'ab' * 32}  LCSAY-1.0.0-win64.zip\n# lcsay-version: 1.0.0\n")   # ……但签的是旧包
+    with pytest.raises(UpdateError, match="签名没有覆盖"):
+        updater.verify_package(info, zip_path)
+    serve(f"# lcsay-version: 1.2.0\n{digest}  {zip_path.name}\n")
+    assert updater.verify_package(info, zip_path) is True

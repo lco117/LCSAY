@@ -26,9 +26,10 @@
    签名验不过、或压根没有签名，就拒绝安装（`require_signature=True`）。所以镜像能决定的
    只有「下载快慢」，决定不了「装的是不是原包」。查版本 JSON 因此也回到代理优先。
 
-5. **无签名的老版本按降级规则走**：JSON 是官方直连拿到的（`trusted=True`）才允许用
-   `asset.digest` 兜底；代理给的 JSON 且没有签名时只打开下载页，不自动安装
-   （`can_auto_install()`）。这条只管 v1.1.0 及更早那些没签过的包。
+5. **无签名的发布默认不自动安装**：只打开下载页。想自动装老的无签名包必须显式
+   `update_allow_unsigned` / `LCSAY_UPDATE_ALLOW_UNSIGNED=1`，且 JSON 来自官方直连
+   （`trusted=True`）或另外信任代理（`can_auto_install()`）。有签名的发布一律验签，
+   且签名必须覆盖这个 zip 与它的版本（`verify()`）。校验策略只在 `verify_package()` 一处。
 
 6. **自家入口（lcsay.lamacoco.live）排在最前，只管「查」和「校验文件」。** 查版本 JSON、
    SHA256SUMS.txt、.sig 先问自家的 Cloudflare Worker（它只是 GitHub 的搬运工，信任锚仍是
@@ -89,6 +90,9 @@ MIRROR_ENV = "LCSAY_UPDATE_MIRROR"
 MIRROR_OFF = ("none", "off", "direct", "0")
 #: 明确信任代理时才会把镜像返回的 release JSON 当校验锚（默认关）
 TRUST_PROXY_ENV = "LCSAY_UPDATE_TRUST_PROXY"
+#: 允许自动安装**没有签名**的发布（只为 v1.1.0 及更早那批老包）。默认关：签名是唯一
+#: 不依赖服务器的锚，默认放开等于 GitHub 账号/CI 被盗时攻击者发个无签名发布就能推给所有人。
+ALLOW_UNSIGNED_ENV = "LCSAY_UPDATE_ALLOW_UNSIGNED"
 
 #: 自家入口：Cloudflare Worker，反代 GitHub 的 release JSON 与小文件，并按「日期 × 版本」计数。
 #: LCSAY_UPDATE_HOME 或设置里的 update_home 可覆盖；填 none/off/direct/0 关闭。
@@ -541,23 +545,55 @@ class Updater:
         host = (urlparse(url).hostname or "").lower()
         return f"直连 {host}" if self._is_github(url) else (host or "镜像")
 
-    def can_auto_install(self, info: ReleaseInfo) -> bool:
-        """能不能自动替换安装目录。
-
-        按优先级：
-        1. Release 里有 `SHA256SUMS.txt.sig` → 能验签，JSON 走代理也无所谓（正常路径）；
-        2. 没有签名但 JSON 是官方直连拿到的 → 用 asset.digest 兜底（v1.1.0 及更早的老包）；
-        3. 都没有 → 只有显式信任代理（`update_trust_proxy` / `LCSAY_UPDATE_TRUST_PROXY`）才放行。
-        """
-        if info.sig_asset is not None:
-            return True
-        if info.trusted:
-            return True
-        raw = (os.environ.get(TRUST_PROXY_ENV)
-               or getattr(self.settings(), "update_trust_proxy", False))
+    @staticmethod
+    def _truthy(raw) -> bool:
         if isinstance(raw, str):
             return raw.strip().lower() in ("1", "true", "yes", "on")
         return bool(raw)
+
+    @property
+    def allow_unsigned(self) -> bool:
+        """是否显式允许自动安装无签名发布（环境变量优先于设置，默认关）。"""
+        env = (os.environ.get(ALLOW_UNSIGNED_ENV) or "").strip()
+        if env:
+            return self._truthy(env)
+        return self._truthy(getattr(self.settings(), "update_allow_unsigned", False))
+
+    def can_auto_install(self, info: ReleaseInfo) -> bool:
+        """能不能自动替换安装目录。
+
+        1. Release 里有 `SHA256SUMS.txt.sig` → 能验签，JSON 走代理也无所谓（正常路径）；
+        2. 没有签名 → 默认**不行**（只给下载页）。显式打开 `update_allow_unsigned` /
+           `LCSAY_UPDATE_ALLOW_UNSIGNED=1` 后才允许，且 JSON 要么是官方直连拿到的
+           （`info.trusted`），要么用户另外明确信任代理（`update_trust_proxy`）。
+        """
+        if info.sig_asset is not None:
+            return True
+        if not self.allow_unsigned:
+            return False
+        if info.trusted:
+            return True
+        return self._truthy(os.environ.get(TRUST_PROXY_ENV)
+                            or getattr(self.settings(), "update_trust_proxy", False))
+
+    def signature_required(self, info: ReleaseInfo) -> bool:
+        """这个发布装之前是否必须验签：只有「显式放行的无签名发布」才可以不验。"""
+        return not (info.sig_asset is None and self.can_auto_install(info))
+
+    def verify_package(self, info: ReleaseInfo, zip_path: Path) -> bool:
+        """取校验和与签名并校验已下载的 zip —— GUI 与 CLI 共用的**唯一**校验入口。
+
+        签名/版本绑定/无签名放行这些策略都收在这里，调用方不再各自拼 `verify()` 的参数
+        （此前两处各抄一份，改一处漏一处就是安全洞）。
+        """
+        sums = self.fetch_sums(info)
+        sig = self.fetch_signature(info)
+        digest = info.zip_asset.sha256 if info.zip_asset else ""
+        if info.sig_asset is None:
+            log.warning("%s 没有签名，按显式放行的无签名发布处理", info.tag)
+        return self.verify(
+            zip_path, sums, expected_sha256=digest, sig_text=sig,
+            require_signature=self.signature_required(info), expected_tag=info.tag)
 
     def _headers(self, accept: str = "application/vnd.github+json",
                  route_url: str = "", check: str = "") -> dict:

@@ -293,6 +293,7 @@ def _cmd_update(args) -> int:
         _p(f"{info.tag} 没有 SHA256SUMS.txt.sig（Release 信息来自 {info.route}），不自动安装。")
         _p(f"手动下载：{info.html_url}")
         _p("这个版本没有签名，验不了来源；确认要装就手动下。")
+        _p("（老的无签名发布想自动装：设 LCSAY_UPDATE_ALLOW_UNSIGNED=1，风险自负。）")
         return 1
 
     _p(f"更新 {updater.current_version} → {info.tag}"
@@ -330,11 +331,7 @@ def _cmd_update(args) -> int:
 
     try:
         zip_path = download_with_progress(info)
-        sums = updater.fetch_sums(info)
-        sig = updater.fetch_signature(info)
-        digest = info.zip_asset.sha256 if info.zip_asset else ""
-        updater.verify(zip_path, sums, expected_sha256=digest, sig_text=sig,
-                       require_signature=info.sig_asset is not None or not info.trusted)
+        updater.verify_package(info, zip_path)
     except UpdateError as exc:
         _p(f"更新中止：{exc}")
         return 1

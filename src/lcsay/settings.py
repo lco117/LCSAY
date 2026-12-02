@@ -627,6 +627,10 @@ class Settings:
     # 代理返回的 release JSON 默认只算「发现新版本」，不能当校验锚（包和期望哈希
     # 都出自同一台代理 = 自证）。明确信任代理才打开这个开关。
     update_trust_proxy: bool = False
+    # 允许自动安装**没有签名**的发布（只为 1.1.0 及更早的老包）。默认关：没有签名就只打开
+    # 下载页。环境变量 LCSAY_UPDATE_ALLOW_UNSIGNED=1 优先。打开后仍要求 JSON 来自官方直连
+    # 或同时打开 update_trust_proxy。
+    update_allow_unsigned: bool = False
     skipped_version: str = ""             # 用户点过「跳过此版本」的版本号
 
     # ---- 外观 ----

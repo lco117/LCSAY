@@ -209,8 +209,11 @@ Worker（独立仓库 `lcsay-web`，D1 库 `LCSAY`）只记 `日期 × 版本号
 `check_auto` / `check_manual`（客户端带 `X-LCSAY-Check` 头）与 `install`（用户点了「下载并安装」
 后才会取 `.sig`）。不存 IP、UA 原文、国家或任何标识。看板在 `/stats`，受 Cloudflare Access 保护。
 
-`update_trust_proxy=true` / `LCSAY_UPDATE_TRUST_PROXY=1` 只影响「没有签名的老包」能否自动安装，
-不影响新包 —— 新包一律验签。
+**没有签名的发布默认不自动安装**（只打开下载页）。要自动装老的无签名包，必须显式设
+`update_allow_unsigned=true` / `LCSAY_UPDATE_ALLOW_UNSIGNED=1`，且 JSON 来自官方直连
+（或再加 `update_trust_proxy=true` / `LCSAY_UPDATE_TRUST_PROXY=1` 信任代理给的 JSON）。
+这两个开关不影响带 `.sig` 的发布 —— 有签名的一律验签，验不过就拒。默认关的原因：GitHub 账号
+或 CI 被盗时，攻击者发一个无签名发布就能推给所有人，离线私钥的防护就白费了。
 
 ### 签名怎么出、怎么验
 
@@ -229,8 +232,9 @@ python scripts\sign_release.py --sums dist\SHA256SUMS.txt
 签名覆盖的是 `SHA256SUMS.txt` 的**原始字节**，不做换行归一化 —— 所以出包脚本要用
 `WriteAllText` 一次写死（现在是这么做的），别事后改动这个文件。
 
-CI：写了 `secrets.LCSAY_SIGNING_KEY`（32 字节种子的 hex）就自动签，没有就 `::warning::`
-并出未签名包（客户端会拒装自动更新）。私钥留在离线介质上更稳 —— CI secret 只是便利。
+CI：必须配 `secrets.LCSAY_SIGNING_KEY`（32 字节种子的 hex），没有就**直接让工作流失败**，
+不会静默发出无签名包（客户端本来也会拒装）。私钥留在离线介质上更稳 —— CI secret 只是便利；
+不想放 CI 就本地 `build_release.ps1` 签完再手动上传 Release。
 
 ### 升级路径（谁需要手动装）
 
@@ -238,7 +242,7 @@ CI：写了 `secrets.LCSAY_SIGNING_KEY`（32 字节种子的 hex）就自动签�
 |---|---|---|
 | 1.1.0 及更早（旧代码：只认 `SHA256SUMS.txt`，没有镜像/签名逻辑） | 第一个带 `.sig` 的新版 | **能自动更新**（`.sig` 被当未知资产忽略；实测 `_parse_release` / `verify` 都正常） |
 | 带签名逻辑的新版 | 带 `.sig` 的版本 | 验签后自动装 |
-| 带签名逻辑的新版 | 漏签/漏传 `.sig` 的版本 | 拦下，只打开下载页（`can_auto_install()` 为假） |
+| 带签名逻辑的新版 | 漏签/漏传 `.sig` 的版本 | 拦下，只打开下载页（`can_auto_install()` 为假；除非用户显式 `update_allow_unsigned`） |
 | 带签名逻辑的新版 | 更旧的版本 | 不算更新（`is_newer` 否），不会去装无签名旧包 |
 
 所以「必须手动装一次才能回到正轨」不成立：老客户端照常升级，签名只是从新版开始生效的护栏。

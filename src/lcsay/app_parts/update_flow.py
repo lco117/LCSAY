@@ -263,12 +263,7 @@ class UpdateMixin:
             try:
                 path = self.updater.download(info, progress=self.update_progress,
                                              cancel=self.update_cancel)
-                sums = self.updater.fetch_sums(info)
-                sig = self.updater.fetch_signature(info)
-                digest = info.zip_asset.sha256 if info.zip_asset else ""
-                self.updater.verify(
-                    path, sums, expected_sha256=digest, sig_text=sig,
-                    require_signature=info.sig_asset is not None or not info.trusted)
+                self.updater.verify_package(info, path)
                 plan = self.updater.apply(path, restart=True)
                 self.events.put(("update_done", plan))
             except UpdateError as exc:
