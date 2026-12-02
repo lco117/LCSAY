@@ -229,7 +229,7 @@ class IncrementalTranslator:
             try:
                 pair = self._translate(item)
             except Exception as exc:  # noqa: BLE001
-                log.info("逐句同传失败（%s）：%s", (item.src or "")[:24], exc)
+                log.info("逐句同传失败（原文 %d 字符）：%s", len(item.src or ""), exc)
                 pair = None
             with self._cv:
                 if pair is None:
@@ -320,17 +320,16 @@ class IncrementalTranslator:
                     self.stats["window_rejected"] = int(
                         self.stats.get("window_rejected", 0)) + 1
                 self._note_retry(f"没拿到译文（{reason}）")
-                log.warning("逐句同传 第 %d 次尝试无结果（%s）：src=%r",
-                            index + 1, reason, item.src[:40])
+                log.warning("逐句同传 第 %d 次尝试无结果（%s）：原文 %d 字符",
+                            index + 1, reason, len(item.src))
                 continue
             # 诊断标签只进日志：照发。
             note = str(getattr(translator, "last_window_reason", "") or "")
             if note:
                 with self._lock:
                     self.stats["guard_passed"] = int(self.stats.get("guard_passed", 0)) + 1
-                log.warning("逐句同传 照发（诊断 %s）：src=%r(%d 字符) dst=%r(%d 字符)",
-                            note, item.src[:40], len(item.src),
-                            got[1][:60], len(got[1]))
+                log.warning("逐句同传 照发（诊断 %s）：原文 %d 字符，译文 %d 字符",
+                            note, len(item.src), len(got[1]))
             ms = (time.time() - t0) * 1000
             # translate_window 返回 (原文, 译文)，本模块内部统一 (译文, 原文)
             dst, src = got[1], got[0]
@@ -400,9 +399,8 @@ class IncrementalTranslator:
                         self.on_published(dst, src, metrics)
                     except Exception:  # noqa: BLE001
                         pass
-            log.info("逐句同传 已发 %d 句 [%d 字符]：%s",
-                     len(batch), sum(len(item[0]) for item in batch),
-                     " / ".join(item[0] for item in batch))
+            log.info("逐句同传 已发 %d 句 [%d 字符]",
+                     len(batch), sum(len(item[0]) for item in batch))
 
     def _send_safe(self, text: str, gap: float, channel: str, **extra):
         """调用出口。老的三参 / 二参实现（测试与外部注入）自动兼容。
@@ -487,7 +485,7 @@ class IncrementalTranslator:
         self._count_pages(len(messages))
         if self.send is None:
             for msg in messages:
-                log.info("不发送（已关闭 OSC）[%d 字符] %s", len(msg.text), msg.text)
+                log.info("不发送（已关闭 OSC）[%d 字符]", len(msg.text))
             self._note_bubble(messages, display)
             return len(prefix) if grew else 0
 

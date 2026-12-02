@@ -29,6 +29,14 @@ _UI_FORBIDDEN = 0x01
 _HARDENED: set[str] = set()
 _CHECKED: set[str] = set()
 _SID: str | None = None
+#: 加密失败时通知界面的回调（可能在任意线程里被调用，回调自己负责切回界面线程）。
+_FAILURE_HANDLER = None
+
+
+def set_failure_handler(handler) -> None:
+    """注册「加密失败」回调：参数是错误说明。传 None 取消。"""
+    global _FAILURE_HANDLER
+    _FAILURE_HANDLER = handler
 
 
 class _DataBlob(ctypes.Structure):
@@ -82,9 +90,18 @@ def protect(value: str) -> str:
         return value
     try:
         blob = _crypt(value.encode("utf-8"), True)
-    except Exception as exc:                    # noqa: BLE001 - 存不了就存明文，别让保存失败
-        log.warning("DPAPI 加密失败，这次按明文保存：%s", exc)
-        return value
+    except Exception as exc:                    # noqa: BLE001 - 加密失败：不落明文
+        # 以前这里退回「按明文保存」：用户以为密钥受保护，磁盘上其实是明文。
+        # 现在宁可不存：本次运行内存里的值照常能用，只是下次启动要重新填；
+        # 同时通知界面告诉用户，别悄悄吞掉。
+        log.warning("DPAPI 加密失败，这个密钥没有写入配置文件：%s", exc)
+        handler = _FAILURE_HANDLER
+        if handler is not None:
+            try:
+                handler(str(exc))
+            except Exception:                   # noqa: BLE001
+                pass
+        return ""
     return PREFIX + base64.b64encode(blob).decode("ascii")
 
 

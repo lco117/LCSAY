@@ -27,6 +27,19 @@ class EngineLoopMixin:
     def _on_engine_event(self, name: str, payload: dict) -> None:
         self.events.put((name, payload))
 
+    def _warn_secret_not_saved(self, why: str) -> None:
+        """DPAPI 加密失败：密钥没有写进配置文件。说清楚，每个会话只弹一次。"""
+        log.warning("API 密钥没有保存（加密失败）：%s", why)
+        if self._secret_warned:
+            return
+        self._secret_warned = True
+        self._ask_styled(
+            "API 密钥没有保存",
+            "系统加密（Windows DPAPI）失败，所以没有把 API 密钥写进配置文件"
+            "（我们不会把密钥以明文存盘）。本次运行里它仍然可用，"
+            "但下次启动需要重新填写。",
+            "知道了")
+
     def _drain_events(self) -> None:
         while True:
             try:
@@ -168,6 +181,8 @@ class EngineLoopMixin:
                 self._show_update_toast(payload)
             elif name == "update_notes":
                 self._on_update_notes(payload)
+            elif name == "secret_error":
+                self._warn_secret_not_saved(str(payload.get("why", "")))
             elif name == "update_ready":
                 self._confirm_update_restart(payload)
             elif name == "update_error":

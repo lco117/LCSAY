@@ -220,3 +220,25 @@ def test_multi_page_uses_page_dwell(incr_settings):
     incr2.end(wait_s=5.0)
     assert len(gaps) > 1
     assert all(g == 5.0 for g in gaps)              # 多页：固定 page_dwell_s
+
+
+def test_logs_never_contain_transcript_text(incr_settings, caplog):
+    """隐私：滚动日志是要发给别人排错的，里面不能有用户说过的话（任何级别都不行）。"""
+    import logging
+
+    secret_src, secret_dst = "绝密原文甲乙丙", "TOP-SECRET-TRANSLATION"
+    fake = FakeTranslator(table={secret_src: secret_dst, "坏句机密": ""})
+    caplog.set_level(logging.DEBUG)
+    # 一条已发送、一条翻译失败、一条「已关闭 OSC」（send=None）三条路径都走一遍
+    for sent_cb in (lambda text, iv: None, None):
+        incr = IncrementalTranslator(
+            translator_factory=lambda: fake, config_provider=lambda: incr_settings,
+            send=sent_cb)
+        incr.begin()
+        incr.feed(secret_src)
+        incr.feed("坏句机密")
+        incr.end(wait_s=5.0)
+    text = caplog.text
+    for needle in (secret_src, secret_dst, "坏句机密"):
+        assert needle not in text
+    assert "字符" in text                       # 但长度信息还在，排错够用

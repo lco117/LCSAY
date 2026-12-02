@@ -100,3 +100,20 @@ def test_current_user_sid_looks_like_a_sid():
         assert sid.startswith("S-1-5-"), sid
     else:
         assert sid == ""
+
+
+def test_encrypt_failure_never_writes_plaintext_and_notifies(monkeypatch):
+    seen = []
+    secrets.set_failure_handler(seen.append)
+    monkeypatch.setattr(secrets, "encrypt_available", lambda: True)
+
+    def boom(_data, _encrypt):
+        raise OSError("dpapi down")
+
+    monkeypatch.setattr(secrets, "_crypt", boom)
+    try:
+        out = secrets.protect("sk-must-not-hit-disk")
+    finally:
+        secrets.set_failure_handler(None)
+    assert out == "" and "sk-must-not-hit-disk" not in out
+    assert seen and "dpapi down" in seen[0]

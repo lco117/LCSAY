@@ -17,7 +17,7 @@ from pathlib import Path
 from tkinter import font as tkfont
 from tkinter import messagebox
 
-from . import APP_TITLE, __version__
+from . import APP_TITLE, __version__, secrets
 from .app_parts.common import (  # noqa: F401  (部分名字只为兼容 `from lcsay.app import ...`)
     _OVERLAY_HOLD_S,
     BACKEND_LABELS,
@@ -152,6 +152,8 @@ class LCSAYApp(
         except Exception:  # noqa: BLE001
             pass
         self.events: queue.Queue = queue.Queue()
+        self._secret_warned = False
+        secrets.set_failure_handler(lambda why: self.events.put(("secret_error", {"why": why})))
         self.engine = Engine(lambda: self.settings, on_event=self._on_engine_event)
         self.downloader = ModelDownloader(on_progress=lambda d: self.events.put(("model", d)))
         # 自更新：查 GitHub Release（私有仓库要只读 token），左下角提示卡一键装

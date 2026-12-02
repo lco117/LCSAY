@@ -13,6 +13,7 @@ import time
 from dataclasses import dataclass
 
 from .paths import history_path
+from .secrets import harden
 
 log = logging.getLogger("outputs")
 
@@ -176,6 +177,7 @@ class HistoryLog:
         self.path = path or history_path()
         self.limit = limit
         self._lock = threading.Lock()
+        self._hardened = False
 
     def append(self, dst: str, src: str, target_lang: str = "") -> None:
         record = {"ts": round(time.time(), 3), "dst": dst, "src": src, "lang": target_lang}
@@ -184,6 +186,11 @@ class HistoryLog:
             try:
                 with open(self.path, "a", encoding="utf-8") as fh:
                     fh.write(line + "\n")
+                if not self._hardened:
+                    # 历史里是用户说过的每一句话：只给本人（+ SYSTEM / 管理员）读。
+                    # 与配置文件同一套 ACL 收紧，每个会话只做一次。
+                    self._hardened = True
+                    harden(self.path)
             except OSError as exc:
                 log.info("写历史失败：%s", exc)
 
