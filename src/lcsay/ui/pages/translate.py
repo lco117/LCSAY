@@ -1,0 +1,416 @@
+"""翻译页：本地 / 云端端点、语言对、并发与并条、提示词；本地翻译模型的下载与加载。
+
+文案与逻辑照搬 Tk 版 `app_parts/translate_tab.py` 与 `app_parts/local_mt.py`。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+
+from PySide6.QtWidgets import (
+    QDialog,
+    QDialogButtonBox,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ...i18n import tr
+from ...settings import (
+    ENGINE_INDEX,
+    ENGINE_LOCAL,
+    ENGINE_PRESETS,
+    ISO_LANGS,
+    LANG_LABELS,
+    LOCAL_QUANTS,
+    refresh_languages,
+)
+from ..context import AppContext
+from ..forms import Card, FormBuilder, hbox, label_with_help
+from ..widgets.controls import Combo
+from . import Page, PageSpec
+
+log = logging.getLogger("ui.translate")
+
+
+def lang_options(allow_auto: bool) -> list[tuple[str, str]]:
+    """语言下拉的选项：值是代码，显示「代码 名称」（同 Tk 版）。"""
+    options = [(code, f"{code} {tr(name)}") for code, name in LANG_LABELS.items()]
+    if allow_auto:
+        options.insert(0, ("auto", f"auto {tr('自动')}"))
+    return options
+
+
+def preset_of(engine: str) -> dict[str, str]:
+    """ENGINE_PRESETS 里一项，值一律转成字符串（表的声明类型是 object）。"""
+    raw = ENGINE_PRESETS.get(engine)
+    return {str(k): str(v) for k, v in raw.items()} if isinstance(raw, dict) else {}
+
+
+def quant_label(key: str) -> str:
+    info = LOCAL_QUANTS.get(key) or LOCAL_QUANTS["standard"]
+    return f"{tr(info['label'])}（{info['size_text']}，显存 {info['vram_text']}）"
+
+
+class TranslatePage(Page):
+    def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
+        super().__init__(ctx, spec, parent=parent)
+        self._remote_profile: dict | None = None
+        self._mt_downloading = False
+        self._mt_loading = False
+        self._mt_cancel: threading.Event | None = None
+        self._mt_stage = ""
+
+        card = Card(parent=self)
+        form = FormBuilder(ctx, card.grid, card)
+        self.form = form
+        # 本地 / 云端是两套互斥的端点配置：开关放最上面，一拨连配置一起换
+        form.check("mt_local_enabled", "使用本地翻译模型（关闭走云端端点）",
+                   on_change=self._on_local_toggle)
+        self.engine_combo = form.combo(
+            "engine", "翻译引擎",
+            [(key, preset_of(key).get("label", key)) for key in ENGINE_PRESETS],
+            on_change=self._on_engine_change)
+        self._remote_rows: list[QWidget] = []
+        for key, label, secret in (("base_url", "接口地址 base_url", False),
+                                   ("model", "模型名", False),
+                                   ("api_key", "API Key", True)):
+            edit = form.entry(key, None, password=secret)
+            head = form.add_row(label, edit)
+            self._remote_rows += [head, edit]
+
+        self._local_rows = self._build_local_rows(form, card)
+
+        # 源语言 → 目标语言 + 添加语言
+        self.source_combo = form.combo("source_lang", None, lang_options(False),
+                                       translate=False, width=150)
+        self.target_combo = form.combo("target_lang", None, lang_options(False),
+                                       translate=False, width=150)
+        add_lang = QPushButton(tr("添加语言"), self)
+        add_lang.setProperty("kind", "ghost")
+        add_lang.clicked.connect(self._add_custom_language)
+        form.add_row("源语言 → 目标语言",
+                     hbox(self.source_combo, QLabel("→"), self.target_combo, 10, add_lang, -1))
+
+        concurrency = form.spin("concurrency", None, 1, 4, 1, width=64)
+        batch = form.spin("batch_sentences", None, 1, 5, 1, width=64)
+        context = form.spin("context_sentences", None, 0, 3, 1, width=64)
+        form.add_row("并发 / 并条句数",
+                     hbox(concurrency, batch, 10, label_with_help("前文句数", self), context, -1))
+        form.spin("merge_below_chars", "短句并条上限字数", 0, 200, 10)
+        form.spin("min_interval_s", "单条最短停留秒", 0.5, 30, 0.5)
+        form.spin("timeout_s", "请求超时秒", 2, 60, 1)
+        form.check("show_source", "译文后面带上原文（译文 (原文)）")
+        form.text_area("system_prompt", "自定义系统提示词（留空用内置）", rows=3)
+        self.body.addWidget(card)
+        note = QLabel(tr("Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 "
+                         "base_url/model 即可。本地模型那套地址/模型名由开关自动切换。"), self)
+        note.setProperty("role", "hint")
+        note.setWordWrap(True)
+        self.body.addWidget(note)
+        self.body.addStretch(1)
+
+        ctx.bridge.engine_event.connect(self._on_engine_event)
+        self._apply_local_visibility()
+        self._refresh_mt_local_labels()
+
+    # ---------- 本地模型块 ----------
+    def _build_local_rows(self, form: FormBuilder, parent: QWidget) -> list[QWidget]:
+        """本地模型那几行：直接排进同一张网格（标签列才对得齐），返回整组控件。"""
+        start = form.grid.count()
+        form.combo("mt_local_quant", "本地模型",
+                   [(key, quant_label(key)) for key in LOCAL_QUANTS], translate=False,
+                   on_change=lambda _v: self._refresh_mt_local_labels())
+        self.mt_size_label = QLabel("", parent)
+        self.mt_size_label.setProperty("role", "hint")
+        form.add_row("", self.mt_size_label)
+        download = QPushButton(tr("下载模型"), parent)
+        download.clicked.connect(self._mt_local_download)
+        self.mt_cancel_btn = QPushButton(tr("中断"), parent)
+        self.mt_cancel_btn.clicked.connect(self._mt_local_cancel)
+        self.mt_cancel_btn.setEnabled(False)
+        load = QPushButton(tr("加载模型"), parent)
+        load.clicked.connect(self._mt_local_load)
+        unload = QPushButton(tr("卸载"), parent)
+        unload.clicked.connect(self._mt_local_unload)
+        form.add_row("", hbox(download, self.mt_cancel_btn, load, unload, -1))
+        self.mt_progress = QProgressBar(parent)
+        self.mt_progress.setRange(0, 100)
+        self.mt_progress.setFixedHeight(6)
+        form.add_full(self.mt_progress)
+        self.mt_progress_text = QLabel("", parent)
+        self.mt_progress_text.setProperty("role", "hint")
+        form.add_full(self.mt_progress_text)
+        self.mt_state_label = QLabel("", parent)
+        self.mt_state_label.setProperty("role", "hint")
+        form.add_full(self.mt_state_label)
+        warn = QLabel(tr("注意：本地模型常驻显存，与语音识别同时使用约需 2.6 GB；"
+                         "六吉字节显卡运行 VRChat 时可能不足，建议需要时再加载。"), parent)
+        warn.setWordWrap(True)
+        warn.setProperty("role", "danger")
+        form.add_full(warn)
+        return form.widgets_since(start)
+
+    def _apply_local_visibility(self) -> None:
+        """「使用本地翻译模型」：云端那三行与本地那一块互斥显示。"""
+        local = bool(self.ctx.settings.mt_local_enabled)
+        for widget in self._remote_rows:
+            widget.setVisible(not local)
+        for widget in self._local_rows:
+            widget.setVisible(local)
+        self.mt_progress_text.setVisible(local and bool(self.mt_progress_text.text()))
+
+    def _on_local_toggle(self, local: bool) -> None:
+        self._apply_local_visibility()
+        self._switch_translate_profile(bool(local))
+
+    def _switch_translate_profile(self, local: bool) -> None:
+        """开关一动就把端点配置换过去：云端那份先记住，切回来原样还原。"""
+        s = self.ctx.settings
+        if local:
+            if s.engine != ENGINE_LOCAL:
+                self._remote_profile = {"engine": s.engine, "base_url": s.base_url,
+                                        "model": s.model, "api_key": s.api_key}
+            s.apply_engine_preset(ENGINE_LOCAL)
+        else:
+            saved = self._remote_profile or {"engine": ENGINE_INDEX}
+            s.apply_engine_preset(saved.get("engine") or ENGINE_INDEX)
+            for field in ("base_url", "model", "api_key"):
+                value = saved.get(field)
+                if value:
+                    setattr(s, field, value)
+        self.form.reload()
+        self.ctx.schedule_save()
+
+    def _on_engine_change(self, engine: str) -> None:
+        """选了预设：接口地址 / 模型名 / Key 换成预设值；选本地预设 = 打开本地开关。"""
+        preset = preset_of(engine)
+        if not preset:
+            return
+        s = self.ctx.settings
+        s.base_url = preset.get("base_url", "")
+        s.model = preset.get("model", "")
+        s.api_key = preset.get("api_key", "")
+        is_local = engine == ENGINE_LOCAL
+        if bool(s.mt_local_enabled) != is_local:
+            s.mt_local_enabled = is_local
+        self.form.reload()
+        self._apply_local_visibility()
+        self.ctx.schedule_save()
+
+    def _refresh_mt_local_labels(self) -> None:
+        s = self.ctx.settings
+        info = LOCAL_QUANTS.get(s.mt_local_quant) or LOCAL_QUANTS["standard"]
+        engine_info: dict = {}
+        engine = self.ctx.engine
+        if engine is not None:
+            try:
+                engine_info = engine.local_status()
+            except Exception:                   # noqa: BLE001
+                engine_info = {}
+        model = engine_info.get("model") or {}
+        runtime = engine_info.get("runtime") or {}
+        service = engine_info.get("service") or {}
+        if not self._mt_downloading:
+            self.mt_progress.setValue(100 if model.get("installed") else 0)
+        self.mt_size_label.setText(tr("文件 {size} · 加载后约占用 {vram} 显存").format(
+            size=info["size_text"], vram=info["vram_text"]))
+        parts = [
+            tr("模型已下载") if model.get("installed") else tr("模型未下载"),
+            tr("运行时已安装") if runtime.get("installed") else tr("运行时未安装"),
+            (tr("服务运行中（端口 {port}）").format(port=service.get("port", 0))
+             if service.get("running") else tr("服务未运行")),
+        ]
+        self.mt_state_label.setText(" · ".join(parts))
+
+    # ---------- 下载 / 加载 / 卸载 ----------
+    def _mt_local_download(self) -> None:
+        if self._mt_downloading:
+            return
+        self._mt_downloading = True
+        # 每次下载一个全新的事件：上一次按过中断不能把这一次立刻掐掉
+        cancel = threading.Event()
+        self._mt_cancel = cancel
+        self.mt_cancel_btn.setEnabled(True)
+        quant = self.ctx.settings.mt_local_quant
+        post = self.ctx.bridge.post
+
+        def reporter(stage: str):
+            def progress(have: int, total: int) -> None:
+                post("mt_local_bytes", {"stage": stage, "have": have, "total": total})
+            return progress
+
+        def work() -> None:
+            from ...models import DownloadCanceled
+
+            try:
+                from ...local_models import download_model, ensure_runtime
+
+                post("mt_local_progress", {"step": "runtime"})
+                runtime = ensure_runtime(reporter("runtime"), cancel=cancel)
+                post("mt_local_progress", {"step": "model"})
+                model = download_model(quant, reporter("model"), cancel=cancel)
+                post("mt_local_done", {"ok": True, "runtime": runtime, "model": model})
+            except DownloadCanceled:
+                post("mt_local_done", {"ok": False, "canceled": True, "error": tr("已中断")})
+            except Exception as exc:            # noqa: BLE001
+                post("mt_local_done", {"ok": False, "error": str(exc)})
+
+        threading.Thread(target=work, name="mt-local-download", daemon=True).start()
+        self.mt_progress.setValue(0)
+        self.mt_progress_text.setText("0%")
+        self.mt_progress_text.setVisible(True)
+        self.ctx.flash(tr("正在下载推理运行时（约 30 MB）…"))
+
+    def _mt_local_cancel(self) -> None:
+        """中断本地模型/运行时的下载：已下好的部分保留，下次续传。"""
+        if self._mt_cancel is None or not self._mt_downloading:
+            return
+        self._mt_cancel.set()
+        self.mt_cancel_btn.setEnabled(False)
+        self.mt_progress_text.setText(tr("正在中断…（已下好的部分会保留）"))
+
+    def _mt_local_load(self) -> None:
+        engine = self.ctx.engine
+        if self._mt_loading or engine is None:
+            return
+        self._mt_loading = True
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            try:
+                result = engine.load_local_model()
+            except Exception as exc:            # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            post("mt_local_load_done", result)
+
+        threading.Thread(target=work, name="mt-local-load", daemon=True).start()
+        self.ctx.flash(tr("正在加载本地模型（首次约 3~8 秒）…"))
+
+    def _mt_local_unload(self) -> None:
+        engine = self.ctx.engine
+        if engine is None:
+            return
+        result = engine.unload_local_model()
+        self._mt_loading = False
+        self._refresh_mt_local_labels()
+        self.ctx.flash(tr("已卸载本地模型") if result.get("was_running")
+                       else tr("当前没有已加载的本地模型。"))
+
+    # ---------- 引擎事件 ----------
+    def _on_engine_event(self, name: str, payload: dict) -> None:
+        payload = payload or {}
+        if name == "mt_local_progress":
+            self._mt_stage = str(payload.get("step") or "")
+            self.mt_progress.setValue(0)        # 换阶段：条归零，别让 100% 挂着
+            self.ctx.flash(tr("正在下载推理运行时（约 30 MB）…") if self._mt_stage == "runtime"
+                           else tr("正在下载模型文件（1.13~1.45 GB，取决于档位）…"))
+        elif name == "mt_local_bytes":
+            stage = payload.get("stage") or self._mt_stage
+            total = max(1, int(payload.get("total") or 1))
+            have = int(payload.get("have") or 0)
+            percent = min(100.0, have / total * 100.0)
+            self.mt_progress.setValue(round(percent))
+            label = tr("推理运行时") if stage == "runtime" else tr("模型文件")
+            self.mt_progress_text.setText(
+                f"{label} {have / 1048576:.1f} / {total / 1048576:.1f} MB · {percent:.0f}%")
+        elif name == "mt_local_done":
+            self._on_mt_local_done(payload)
+        elif name == "mt_local_load_done":
+            self._on_mt_local_load_done(payload)
+
+    def _on_mt_local_done(self, payload: dict) -> None:
+        self._mt_downloading = False
+        self._mt_cancel = None
+        self.mt_cancel_btn.setEnabled(False)
+        ok = bool(payload.get("ok"))
+        canceled = bool(payload.get("canceled"))
+        self.mt_progress.setValue(100 if ok else 0)
+        if ok:
+            self.mt_progress_text.setText("")
+        elif canceled:
+            self.mt_progress_text.setText(tr("已中断（下次从断点继续）"))
+        else:
+            self.mt_progress_text.setText(
+                tr("下载失败：{err}").format(err=str(payload.get("error"))[:80]))
+        self._refresh_mt_local_labels()
+        if canceled:
+            self.ctx.flash(tr("已中断本地模型的下载"))
+            return
+        if ok:
+            runtime = payload.get("runtime") or {}
+            model = payload.get("model") or {}
+            text = tr("下载完成：运行时 {tag}，模型 {size}").format(
+                tag=runtime.get("tag") or tr("已安装"),
+                size=f"{int(model.get('bytes', 0)) / 1073741824:.2f} GB")
+        else:
+            text = tr("下载失败：{err}").format(err=str(payload.get("error"))[:90])
+        self.ctx.flash(text)
+
+    def _on_mt_local_load_done(self, payload: dict) -> None:
+        self._mt_loading = False
+        self._refresh_mt_local_labels()
+        if payload.get("ok"):
+            s = self.ctx.settings
+            s.apply_engine_preset(ENGINE_LOCAL)
+            s.base_url = payload.get("base_url") or s.base_url
+            self.form.reload()
+            self.ctx.schedule_save()
+            text = tr("本地翻译服务已就绪（端口 {port}，{s} 秒）").format(
+                port=payload.get("port", 0), s=payload.get("ready_s", 0))
+        else:
+            text = tr("加载失败：{err}").format(err=str(payload.get("error"))[:90])
+        self.ctx.flash(text)
+
+    # ---------- 添加语言 ----------
+    def _add_custom_language(self) -> None:
+        """从 ISO 639-1 全表里下拉选一门语言，选完立刻出现在两个语言下拉框里。"""
+        taken = {str(code).lower() for code in LANG_LABELS}
+        pending = [(code, en, cn) for code, en, cn in ISO_LANGS if code.lower() not in taken]
+        if not pending:
+            self.ctx.flash(tr("内置列表已经包含全部 ISO 语言"))
+            return
+        dialog = QDialog(self.window())
+        dialog.setWindowTitle(tr("添加语言"))
+        column = QVBoxLayout(dialog)
+        column.setContentsMargins(24, 20, 24, 18)
+        column.setSpacing(12)
+        title = QLabel(tr("添加语言"), dialog)
+        title.setProperty("role", "h2")
+        column.addWidget(title)
+        intro = QLabel(tr("从 ISO 639-1 全表里选一门语言，选完它就会出现在上面两个语言下拉框里。"),
+                       dialog)
+        intro.setWordWrap(True)
+        column.addWidget(intro)
+        combo = Combo(dialog)
+        for code, en, cn in pending:
+            combo.addItem(f"{code} · {(cn or en)}")
+        column.addWidget(combo)
+        buttons = QDialogButtonBox(dialog)
+        ok = buttons.addButton(tr("确定"), QDialogButtonBox.ButtonRole.AcceptRole)
+        ok.setProperty("kind", "primary")
+        buttons.addButton(tr("取消"), QDialogButtonBox.ButtonRole.RejectRole)
+        buttons.accepted.connect(dialog.accept)
+        buttons.rejected.connect(dialog.reject)
+        column.addWidget(buttons)
+        dialog.setMinimumWidth(480)
+        if dialog.exec() != QDialog.DialogCode.Accepted:
+            return
+        index = combo.currentIndex()
+        if 0 <= index < len(pending):
+            self._commit_custom_language(pending[index])
+
+    def _commit_custom_language(self, entry: tuple[str, str, str]) -> None:
+        code, english, chinese = entry
+        s = self.ctx.settings
+        lines = [ln.strip() for ln in (s.custom_langs or "").splitlines() if ln.strip()]
+        lines = [ln for ln in lines if ln.partition("=")[0].strip().lower() != code.lower()]
+        lines.append(f"{code}={english}")
+        s.custom_langs = chr(10).join(lines)
+        refresh_languages(s.custom_langs)
+        self.ctx.schedule_save()
+        self.ctx.flash(tr("已添加语言：{name}", name=(chinese or english)))
+        self.ctx.rebuild_requested.emit()       # 各页的语言下拉立刻能选到

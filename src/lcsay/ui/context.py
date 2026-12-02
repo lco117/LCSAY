@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..settings import Settings
 from ..ui_common import SAVE_DEBOUNCE_MS
 from .bridge import EngineBridge
-from .theme import Tokens, tokens_for
+from .theme import Tokens, set_current_tokens, tokens_for
 
 if TYPE_CHECKING:
     from ..engine import Engine
@@ -28,6 +28,8 @@ class AppContext(QObject):
     `saved()`：设置刚落盘（页面据此刷新依赖设置的显示）。"""
 
     theme_changed = Signal(object)
+    #: 页面要整体重建（换界面语言、加了自定义语言）
+    rebuild_requested = Signal()
     status = Signal(str)
     saved = Signal()
 
@@ -35,6 +37,7 @@ class AppContext(QObject):
         super().__init__(parent)
         self.settings = settings
         self.tokens: Tokens = tokens_for(settings.theme)
+        set_current_tokens(self.tokens)
         self.bridge = EngineBridge(parent=self)
         self.engine: Engine | None = None       # 由 ui.app 建好后挂上
         self.closing = False
@@ -48,6 +51,9 @@ class AppContext(QObject):
     # ---------- 保存 ----------
     def add_collector(self, collector: Callable[[Settings], None]) -> None:
         self._collectors.append(collector)
+
+    def reset_collectors(self) -> None:
+        self._collectors.clear()
 
     def schedule_save(self) -> None:
         if not self.closing:
@@ -77,6 +83,7 @@ class AppContext(QObject):
             return
         self.settings.theme = name
         self.tokens = tokens_for(name)
+        set_current_tokens(self.tokens)
         self.theme_changed.emit(self.tokens)
         self.schedule_save()
 

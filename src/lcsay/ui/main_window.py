@@ -96,19 +96,48 @@ class MainWindow(FramelessWindow):
         row.addWidget(content, 1)
 
         self.pages: list[Page] = []
-        for spec in PAGES:
-            page = build_page(ctx, spec, self.stack)
-            self.pages.append(page)
-            self.stack.addWidget(page)
+        self._build_pages()
         self.sidebar.set_current(0, animate=False)
         self.stack.setCurrentIndex(0)
 
         ctx.theme_changed.connect(self._on_theme)
+        ctx.rebuild_requested.connect(self.rebuild_pages)
         ctx.status.connect(self.set_status)
         ctx.bridge.state.connect(self._on_state)
         self._place_initially()
 
     # ---------- 页面 ----------
+    def _build_pages(self) -> None:
+        for spec in PAGES:
+            page = build_page(self.ctx, spec, self.stack)
+            self.pages.append(page)
+            self.stack.addWidget(page)
+
+    def rebuild_pages(self) -> None:
+        """重建全部页面（换界面语言、加了自定义语言之后）。停在原来那一页。
+
+        换主题不走这里：QSS 一换全窗口自动重绘，不用重建。
+        """
+        index = max(0, self.stack.currentIndex())
+        scroll = None
+        old_area = self.pages[index].scroll_area if self.pages else None
+        if old_area is not None:
+            scroll = old_area.verticalScrollBar().value()
+        self.ctx.reset_collectors()
+        for page in self.pages:
+            self.stack.removeWidget(page)
+            page.deleteLater()
+        self.pages = []
+        self._build_pages()
+        self.stack.setCurrentIndex(index)
+        self.sidebar.set_labels([tr(spec.label) for spec in PAGES])
+        self.setWindowTitle(f"{tr(APP_TITLE)} v{__version__}")
+        self.title_bar.title_label.setText(self.windowTitle())
+        self.title_bar.set_theme(self.ctx.tokens, theme_text(self.ctx.tokens))
+        new_area = self.pages[index].scroll_area
+        if scroll is not None and new_area is not None:
+            new_area.verticalScrollBar().setValue(scroll)
+
     @property
     def current_page(self) -> Page:
         return self.pages[self.stack.currentIndex()]

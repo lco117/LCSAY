@@ -174,6 +174,15 @@ class Sidebar(QWidget):
         self._refresh_icons()
         self.collapsed_changed.emit(collapsed)
 
+    def set_labels(self, labels: list[str]) -> None:
+        """换界面语言：只换文字，选中项与折叠状态不动。"""
+        self._items = [(icon, label) for (icon, _old), label in zip(self._items, labels,
+                                                                     strict=True)]
+        for button, label in zip(self.buttons, labels, strict=True):
+            button.setAccessibleName(label)
+            button.setToolTip(label if self._collapsed else "")
+        self._refresh_texts()
+
     # ---------- 外观 ----------
     def set_tokens(self, tokens: Tokens) -> None:
         self._tokens = tokens

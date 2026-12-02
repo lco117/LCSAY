@@ -71,6 +71,22 @@ def tokens_for(name: str | None) -> Tokens:
     )
 
 
+_current: Tokens | None = None
+
+
+def current_tokens() -> Tokens:
+    """自绘控件取色用：当前主题（AppContext 换主题时会更新）。"""
+    global _current
+    if _current is None:
+        _current = tokens_for("dark")
+    return _current
+
+
+def set_current_tokens(tokens: Tokens) -> None:
+    global _current
+    _current = tokens
+
+
 def build_qss(t: Tokens) -> str:
     """整个应用的样式表。控件用 objectName / 动态属性挂样式，不在代码里 setStyleSheet。"""
     return f"""
@@ -125,6 +141,7 @@ QLabel[role="h1"] {{ font-size: 22px; font-weight: 700; }}
 QLabel[role="h2"] {{ font-size: 15px; font-weight: 700; }}
 QLabel[role="dim"] {{ color: {t.dim}; font-size: 12px; }}
 QLabel[role="hint"] {{ color: {t.dim}; font-size: 12px; }}
+QLabel[role="danger"] {{ color: {t.danger}; font-size: 12px; }}
 QLabel[role="placeholder"] {{ color: {t.dim}; font-size: 13px; }}
 QFrame[role="card"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
@@ -157,7 +174,9 @@ QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
 }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
 QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {t.accent}; }}
-QComboBox::drop-down {{ border: 0; width: 22px; }}
+QComboBox {{ padding-right: 26px; }}
+QComboBox::drop-down {{ border: 0; width: 24px; }}
+QComboBox::down-arrow {{ image: none; width: 0; height: 0; }}
 QComboBox QAbstractItemView {{
     background: {t.surface}; border: 1px solid {t.border}; padding: 4px;
     selection-background-color: {t.accent_soft}; selection-color: {t.text};
