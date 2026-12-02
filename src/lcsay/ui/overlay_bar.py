@@ -285,16 +285,22 @@ class OverlayDriver(QObject):
                               ctx.settings.overlay_opacity, ctx.settings.overlay_gap,
                               on_open_settings=on_open_settings,
                               on_disable=self._disable, parent=self)
+        self._closed = False
         ctx.bridge.state.connect(self.on_state)
         ctx.bridge.engine_event.connect(self._on_event)
-        ctx.theme_changed.connect(lambda _t: self.apply_style())
+        ctx.theme_changed.connect(self._on_theme)
         ctx.saved.connect(self.apply_style)
+
+    def _on_theme(self, _tokens: Tokens) -> None:
+        self.apply_style()
 
     def _tokens(self) -> Tokens:
         mode = (self.ctx.settings.overlay_theme or "auto").lower()
         return self.ctx.tokens if mode == "auto" else tokens_for(mode)
 
     def apply_style(self) -> None:
+        if self._closed:
+            return
         s = self.ctx.settings
         self.bar.configure_style(tokens=self._tokens(), size=s.overlay_size,
                                  opacity=s.overlay_opacity, gap=s.overlay_gap)
@@ -309,11 +315,15 @@ class OverlayDriver(QObject):
         self.ctx.settings_changed.emit("overlay_enabled")
 
     def _on_event(self, name: str, payload: object) -> None:
+        if self._closed:
+            return
         if name == "caption" and self.ctx.settings.overlay_enabled:
             data = payload if isinstance(payload, dict) else {}
             self.bar.set_caption(str(data.get("stable") or ""), str(data.get("tentative") or ""))
 
     def on_state(self, state: dict) -> None:
+        if self._closed:
+            return
         s = self.ctx.settings
         phase = state.get("phase")
         if not s.overlay_enabled:
@@ -336,4 +346,16 @@ class OverlayDriver(QObject):
                 self._idle_since = None
 
     def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        ctx = self.ctx
+        for signal, slot in ((ctx.bridge.state, self.on_state),
+                             (ctx.bridge.engine_event, self._on_event),
+                             (ctx.theme_changed, self._on_theme),
+                             (ctx.saved, self.apply_style)):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
         self.bar.close()

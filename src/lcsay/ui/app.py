@@ -94,8 +94,10 @@ class LcsayQtApp:
         self.window = MainWindow(self.ctx)
         self.window.close_requested.connect(self.quit)
         from .overlay_bar import OverlayDriver
+        from .pins import SpeakerPinController
 
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
+        self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self._quitting = False
 
@@ -159,6 +161,7 @@ class LcsayQtApp:
         self.ctx.bridge.start()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.register_all()
+        self.speaker_pin.start()
 
     def quit(self) -> None:
         """真正退出：存盘、关引擎、退事件循环。"""
@@ -173,6 +176,7 @@ class LcsayQtApp:
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.stop_all()
         self.overlay.close()
+        self.speaker_pin.close()
         try:
             self.ctx.save_now()
         except Exception:                       # noqa: BLE001

@@ -205,7 +205,7 @@ class AsrPage(Page):
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
         form.spin("speaker_vad_silence_ms", "句界静音 ms", 200, 2000, 50)
         form.check("speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）",
-                   on_change=lambda on: self.speaker.pin_requested.emit() if on else None)
+                   on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin"))
         # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
         form.spin("speaker_pin_font_size", "窗口字号", 8, 32, 1)
         form.spin("speaker_pin_line_height", "窗口行高像素", 12, 64, 2)
@@ -285,6 +285,7 @@ class AsrPage(Page):
         s.speaker_pin_height = height
         self.speaker_form.reload()
         self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("speaker_pin_width")   # 开着的窗口立刻跟着变
         self.ctx.flash(tr("扬声器窗口已恢复默认样式与尺寸"))
 
     def on_shown(self) -> None:

@@ -295,8 +295,11 @@ class SpeakerController(QObject):
         except Exception:                       # noqa: BLE001
             return False
 
-    def set_enabled(self, on: bool) -> None:
-        """设置页 / 首页的开关：勾上就开始采集，取消就停（后台线程里做，界面不卡）。"""
+    def set_enabled(self, on: bool, quiet: bool = False) -> None:
+        """设置页 / 首页的开关：勾上就开始采集，取消就停（后台线程里做，界面不卡）。
+
+        quiet=True：不往状态栏写「已开始 / 已暂停」（调用方自己写了更准确的那句）。
+        """
         engine = self.ctx.engine
         if engine is None:
             return
@@ -314,7 +317,7 @@ class SpeakerController(QObject):
                 post("error", {"message": result.get("error") or "扬声器启动失败"})
                 post("speaker_state", {"on": False})
             else:
-                post("speaker_state", {"on": bool(on)})
+                post("speaker_state", {"on": bool(on), "quiet": quiet})
 
         threading.Thread(target=work, name="speaker-channel", daemon=True).start()
 
@@ -362,8 +365,9 @@ class SpeakerController(QObject):
             on = bool((payload or {}).get("on"))
             self.ctx.settings.speaker_enabled = on
             self.ctx.schedule_save()
-            self.ctx.flash(tr("扬声器识别已开始（窗口已打开）") if on
-                           else tr("扬声器识别已暂停，窗口保留；再按一次继续"))
+            if not (payload or {}).get("quiet"):
+                self.ctx.flash(tr("扬声器识别已开始（窗口已打开）") if on
+                               else tr("扬声器识别已暂停，窗口保留；再按一次继续"))
             self.listening_changed.emit(on)
 
 
