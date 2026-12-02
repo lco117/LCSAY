@@ -2,7 +2,8 @@
 
 形态是一张浮在主窗口上的卡片（不铺遮罩、不是模态）：每一步都真的把页签切过去、
 用红框把目标控件圈出来，底下的界面照常能点 —— 用户看到的是「这一步就在讲这一行」。
-卡片默认贴底；红框下面放得下就贴到红框下面，贴底会压住红框就挪到顶部。
+卡片永远钉在底部中央：位置、宽度、按钮都不动（带截图的那一步只是向上长高）。
+要让开卡片的是页面：向导开着时给当前页垫一段底部留白，再把目标控件滚到卡片上方。
 
 不走 `OverlayHost`：那一层会吃掉点击。向导卡片垫在它下面，对话框弹出来时自然盖住向导，
 关掉后向导还在原处。
@@ -15,9 +16,10 @@ from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 
 import shiboken6
-from PySide6.QtCore import QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QRect, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QPen, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -40,8 +42,10 @@ CARD_WIDTH = 940
 #: 圈住目标控件的方框：离控件多远、线多粗
 RING_PAD = 5
 RING_THICK = 2
-#: 卡片贴底时离窗口底边多远
+#: 卡片离窗口底边多远
 BOTTOM_GAP = 34
+#: 卡片内容左右边距
+CARD_PAD = 26
 #: 红框跟随目标控件的间隔（用户滚动、切页、拉窗口时红框跟着走）
 FOLLOW_MS = 60
 #: 切页签后等布局落定再定位
@@ -128,7 +132,7 @@ class Wizard(QObject):
         self.index = 0
         self.card: QFrame | None = None
         self.ring: _Ring | None = None
-        self.side = "bottom"                    # 卡片贴着哪一头
+        self._padded: tuple[Page, int] | None = None    # 垫了留白的页和它原来的下边距
         self._area_size: QSize | None = None
         self._closed = False
         self._escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), window)
@@ -158,7 +162,6 @@ class Wizard(QObject):
         if self.ring is None:
             self.ring = _Ring(area)
         self.card = self._build_card(step, area)
-        self.side = "bottom"
         self.card.show()
         self.reposition()
         self._settle.start()                    # 刚切页签：布局落定后再定一次位
@@ -175,6 +178,7 @@ class Wizard(QObject):
         except (RuntimeError, TypeError):
             pass
         self._drop_card()
+        self._unpad()
         if self.ring is not None:
             self.ring.hide()
             self.ring.deleteLater()
@@ -194,6 +198,13 @@ class Wizard(QObject):
         self.render()
 
     # ---------- 内容 ----------
+    @staticmethod
+    def _body_text(step: WizardStep) -> str:
+        return " ".join(tr(part) for part in step.body if part)
+
+    def _card_width(self) -> int:
+        return max(320, min(CARD_WIDTH, self.window.body_area.width() - 40))
+
     def _drop_card(self) -> None:
         card, self.card = self.card, None
         if card is not None:
@@ -204,7 +215,7 @@ class Wizard(QObject):
         card = QFrame(area)
         card.setProperty("role", "dialog")
         column = QVBoxLayout(card)
-        column.setContentsMargins(26, 18, 26, 18)
+        column.setContentsMargins(CARD_PAD, 18, CARD_PAD, 18)
         column.setSpacing(8)
 
         head = QHBoxLayout()
@@ -226,9 +237,18 @@ class Wizard(QObject):
         title = QLabel(tr(step.title), card)
         title.setProperty("role", "h2")
         column.addWidget(title)
-        body = QLabel(" ".join(tr(part) for part in step.body if part), card)
+        body = QLabel(self._body_text(step), card)
         body.setProperty("role", "hint")
         body.setWordWrap(True)
+        body.setAlignment(Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft)
+        if not step.images:
+            # 各步说明长短不一：都按最长的那段留高，翻步时卡片上沿也不动
+            body.ensurePolished()
+            box = QRect(0, 0, self._card_width() - 2 * CARD_PAD - 2, 10000)
+            flags = int(Qt.TextFlag.TextWordWrap)
+            body.setMinimumHeight(max(
+                body.fontMetrics().boundingRect(box, flags, self._body_text(other)).height()
+                for other in self.steps if not other.images))
         column.addWidget(body)
 
         if step.images:
@@ -286,18 +306,41 @@ class Wizard(QObject):
             return layout.totalHeightForWidth(width)
         return self.card.sizeHint().height()
 
-    def _put_card(self, y: int | None = None) -> None:
-        """`y` 为 None 时按 `side` 贴底 / 贴顶。"""
+    def _put_card(self) -> None:
+        """钉在底部中央。"""
         assert self.card is not None
         area = self.window.body_area
-        width = max(320, min(CARD_WIDTH, area.width() - 40))
+        width = self._card_width()
         height = min(self._card_height(width), area.height() - 16)
-        if y is None:
-            y = 14 if self.side == "top" else area.height() - BOTTOM_GAP - height
-        self.card.setGeometry((area.width() - width) // 2, max(8, y), width, height)
+        y = max(8, area.height() - BOTTOM_GAP - height)
+        self.card.setGeometry((area.width() - width) // 2, y, width, height)
+
+    def _unpad(self) -> None:
+        padded, self._padded = self._padded, None
+        if padded is None or not shiboken6.isValid(padded[0]):
+            return
+        page, bottom = padded
+        margins = page.body.contentsMargins()
+        margins.setBottom(bottom)
+        page.body.setContentsMargins(margins)
+
+    def _pad(self) -> None:
+        """给当前页垫一段底部留白：靠近页尾的控件也能滚到卡片上方。"""
+        assert self.card is not None
+        page = self._page(self.steps[self.index])
+        if self._padded is None or self._padded[0] is not page:
+            self._unpad()
+            if page.scroll_area is None:
+                return
+            self._padded = (page, page.body.contentsMargins().bottom())
+        margins = page.body.contentsMargins()
+        margins.setBottom(self._padded[1] + self.card.height() + BOTTOM_GAP)
+        page.body.setContentsMargins(margins)
+        # 滚动范围要等布局请求处理完才会更新
+        QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest.value)
 
     def reveal(self) -> None:
-        """把目标控件（一个，或者一整块）滚到看得见的位置，给卡片占的那一头让出空间。"""
+        """把目标控件（一个，或者一整块）滚到卡片上方看得见的位置。"""
         if self.card is None:
             return
         scroll = self._page(self.steps[self.index]).scroll_area
@@ -308,22 +351,20 @@ class Wizard(QObject):
         tops = [w.mapTo(view, QPoint(0, 0)).y() for w in widgets]
         top = min(tops)
         bottom = max(y + w.height() for y, w in zip(tops, widgets, strict=True))
-        reserve = self.card.height() + 20
-        room_top = (reserve if self.side == "top" else 0) + 8
-        room_bottom = max(room_top + 1,
-                          view.height() - (reserve if self.side == "bottom" else 0) - 8)
+        card_top = self.card.y() - view.mapTo(self.window.body_area, QPoint(0, 0)).y()
+        room_top = RING_PAD + 3
+        room_bottom = max(room_top + 1, min(view.height(), card_top) - RING_PAD - 3)
         if top >= room_top and bottom <= room_bottom:
-            return                              # 已经完整在视野里，别为了它把上面那行切掉
+            return                              # 已经完整在视野里，页面别动
         bar = scroll.verticalScrollBar()
-        if bottom - top <= (room_bottom - room_top) * 0.9:
-            # 放得下：贴着可用区的下沿放 —— 卡片就正好落在这一块下面
-            want = bottom + bar.value() - (room_bottom - 8)
+        if bottom - top <= room_bottom - room_top:
+            want = bottom + bar.value() - room_bottom
         else:
             want = top + bar.value() - room_top     # 比可用区还高：贴上沿，尽量多露
         bar.setValue(int(want))
 
     def ring_box(self) -> QRect | None:
-        """目标控件的并集（红框坐标，相对主体区域）；看不见就是 None。"""
+        """目标控件的并集（红框坐标，相对主体区域），到卡片上沿为止；看不见就是 None。"""
         widgets = self._targets()
         if not widgets:
             return None
@@ -336,33 +377,18 @@ class Wizard(QObject):
         if scroll is not None:
             view = scroll.viewport()
             box = box.intersected(QRect(view.mapTo(area, QPoint(0, 0)), view.size()))
+        if self.card is not None and box.bottom() >= self.card.y() and box.top() < self.card.y():
+            box.setBottom(self.card.y() - 3)    # 目标比卡片上方还高：框收在卡片上沿
         return box if box.width() > 8 and box.height() > 8 else None
 
-    def _covered(self) -> bool:
-        box = self.ring_box()
-        return box is not None and self.card is not None and box.intersects(self.card.geometry())
-
     def reposition(self) -> None:
-        """滚动目标进视野 → 卡片就位（贴红框下面 / 贴底 / 翻到顶部）→ 画红框。"""
+        """卡片就位 → 页面垫留白、把目标滚到卡片上方 → 画红框。"""
         if not self.active or self.card is None:
             return
-        area = self.window.body_area
-        self._area_size = area.size()
-        self.side = "bottom"
+        self._area_size = self.window.body_area.size()
         self._put_card()
+        self._pad()
         self.reveal()
-        box = self.ring_box()
-        if box is not None and box.bottom() + 12 + self.card.height() <= area.height() - 8:
-            # 红框在上面、说明紧跟下面，眼睛不用来回找
-            self._put_card(box.bottom() + 12)
-        elif self._covered():
-            self.side = "top"
-            self._put_card()
-            self.reveal()
-            if self._covered():                 # 两头都压住（窗口极矮）：退回底部，不来回跳
-                self.side = "bottom"
-                self._put_card()
-                self.reveal()
         self._draw_ring()
 
     def _draw_ring(self) -> None:

@@ -56,6 +56,7 @@ def test_ten_steps_visit_their_pages_and_ring_targets(setup, qtbot):
     startup.start_wizard()
     wizard = startup.wizard
     assert wizard is not None and len(wizard.steps) == 10
+    places = set()
     for index, step in enumerate(wizard.steps):
         assert wizard.index == index
         assert PAGES[win.stack.currentIndex()].key == step.page
@@ -63,10 +64,12 @@ def test_ten_steps_visit_their_pages_and_ring_targets(setup, qtbot):
         qtbot.wait(80)
         card = wizard.card.geometry()
         assert win.body_area.rect().contains(card), (step.title, card)
-        # 第 ② 步带三张截图，卡片很高；其余步骤卡片不许压住红框
-        if not step.images and step.page not in ("stats", "asr"):
-            assert not card.intersects(wizard.ring_box()), step.title
+        # 第 ② 步带三张截图，卡片很高；其余步骤卡片位置不变，也不压住红框
+        if not step.images:
+            places.add(card.getRect())
+            assert not card.intersects(wizard.ring_box()), (step.title, card, wizard.ring_box())
         wizard.next_button.click()
+    assert len(places) == 1, places                      # 卡片从头到尾钉在同一个位置
     assert startup.wizard is None and ctx.settings.wizard_done
 
 
