@@ -1,4 +1,4 @@
-"""九个页面。顺序：控制 / 统计 / … / 关于。"""
+"""九个页面。顺序：首页 / 统计 / 设置分组（语音识别 … 关于）。"""
 
 from __future__ import annotations
 
@@ -16,18 +16,21 @@ class PageSpec:
     key: str        # 内部键（不随语言变）
     icon: str       # ui.icons 里的图标名
     label: str      # 中文原文，显示时过 tr()
+    group: str = ""  # 侧边栏分组标题（中文原文）；空 = 不归组
 
+
+SETTINGS_GROUP = "设置"
 
 PAGES: tuple[PageSpec, ...] = (
-    PageSpec("home", "home", "控制"),
+    PageSpec("home", "home", "首页"),
     PageSpec("stats", "stats", "统计"),
-    PageSpec("asr", "asr", "语音识别"),
-    PageSpec("hotwords", "hotwords", "热词表"),
-    PageSpec("ocr", "ocr", "图像识别"),
-    PageSpec("translate", "translate", "翻译"),
-    PageSpec("output", "output", "输出"),
-    PageSpec("log", "log", "日志"),
-    PageSpec("about", "about", "关于"),
+    PageSpec("asr", "asr", "语音识别", SETTINGS_GROUP),
+    PageSpec("hotwords", "hotwords", "热词表", SETTINGS_GROUP),
+    PageSpec("ocr", "ocr", "图像识别", SETTINGS_GROUP),
+    PageSpec("translate", "translate", "翻译", SETTINGS_GROUP),
+    PageSpec("output", "output", "输出", SETTINGS_GROUP),
+    PageSpec("log", "log", "日志", SETTINGS_GROUP),
+    PageSpec("about", "about", "关于", SETTINGS_GROUP),
 )
 
 

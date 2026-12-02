@@ -11,7 +11,6 @@
  "清空": "Clear",
  "打开历史": "Open history",
  "共 {n} 条": "{n} rows",
- "控制": "Control",
  "识别": "Speech",
  "热词表": "Hotwords",
  "启用热词表": "Enable hotword list",
@@ -498,5 +497,8 @@
  "配合 --update：源码运行时也允许覆盖当前目录": "With --update: also allow overwriting the current folder when run from source",
  "校验安装包…": "Verifying the package…",
  "准备重启安装…": "Getting ready to restart and install…",
- "正在重启安装，界面马上会关…": "Restarting to install — this window will close shortly…"
+ "正在重启安装，界面马上会关…": "Restarting to install — this window will close shortly…",
+ "首页": "Home",
+ "设置": "Settings",
+ "收起 / 展开侧边栏": "Collapse / expand sidebar"
 }

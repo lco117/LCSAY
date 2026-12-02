@@ -33,7 +33,7 @@ def window(qtbot, tmp_path, monkeypatch):
 
 def test_sidebar_has_original_nine_tabs(window):
     labels = [label for _icon, label in window.sidebar._items]
-    assert labels == ["控制", "统计", "语音识别", "热词表", "图像识别",
+    assert labels == ["首页", "统计", "语音识别", "热词表", "图像识别",
                       "翻译", "输出", "日志", "关于"]
     assert window.stack.count() == len(PAGES) == 9
 
@@ -47,12 +47,27 @@ def test_click_switches_page(window, qtbot):
     assert window.sidebar.buttons[page_index("log")].property("active") == "true"
 
 
+def test_settings_group_header(window):
+    (index, header), = window.sidebar.headers.items()
+    assert PAGES[index].key == "asr" and header.text() == "设置"
+    assert [spec.group for spec in PAGES[:index]] == ["", ""]
+    window.sidebar.set_collapsed(True, animate=False)
+    assert header.text() == ""
+
+
+def test_title_bar_button_toggles_sidebar(window):
+    window.title_bar.sidebar_button.click()
+    assert window.sidebar.collapsed
+    window.title_bar.sidebar_button.click()
+    assert not window.sidebar.collapsed
+
+
 def test_sidebar_collapse_hides_text(window, qtbot):
     window.sidebar.set_collapsed(True, animate=False)
     assert all(button.text() == "" for button in window.sidebar.buttons)
     assert window.sidebar.width() == 64
     window.sidebar.set_collapsed(False, animate=False)
-    assert window.sidebar.buttons[0].text().strip() == "控制"
+    assert window.sidebar.buttons[0].text().strip() == "首页"
 
 
 def test_theme_cycle_updates_title(window):

@@ -20,7 +20,7 @@ import logging
 import os
 from ctypes import wintypes
 
-from PySide6.QtCore import QEvent, QPoint, Qt, Signal
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
 from PySide6.QtGui import QCursor, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -31,6 +31,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..i18n import tr
 from . import icons
 from .theme import Tokens
 
@@ -222,9 +223,10 @@ class FramelessWindow(QWidget):
 
 
 class TitleBar(QWidget):
-    """40 px 高的自绘标题栏：图标 + 标题 + 主题切换 + 最小化/最大化/关闭。"""
+    """40 px 高的自绘标题栏：侧边栏开合 + 图标 + 标题 + 主题切换 + 最小化/最大化/关闭。"""
 
     theme_clicked = Signal()
+    sidebar_clicked = Signal()
 
     HEIGHT = 40
 
@@ -238,8 +240,16 @@ class TitleBar(QWidget):
         self._tokens = tokens
 
         row = QHBoxLayout(self)
-        row.setContentsMargins(14, 0, 0, 0)
+        row.setContentsMargins(14, 0, 0, 0)       # 开合按钮与下面侧边栏的图标对齐
         row.setSpacing(10)
+        self._collapsed = False
+        self.sidebar_button = QPushButton(self)
+        self.sidebar_button.setObjectName("SidebarButton")
+        self.sidebar_button.setFixedSize(36, 30)
+        self.sidebar_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sidebar_button.setToolTip(tr("收起 / 展开侧边栏"))
+        self.sidebar_button.clicked.connect(self.sidebar_clicked)
+        row.addWidget(self.sidebar_button)
         self.icon_label = QLabel(self)
         if icon is not None and not icon.isNull():
             ratio = self.devicePixelRatioF()
@@ -283,6 +293,9 @@ class TitleBar(QWidget):
     def refresh_icons(self) -> None:
         t = self._tokens
         ratio = self.devicePixelRatioF()
+        self.sidebar_button.setIcon(icons.icon("expand" if self._collapsed else "collapse",
+                                               t.dim, 18, 1.8, ratio))
+        self.sidebar_button.setIconSize(QSize(18, 18))
         icon_name = "moon" if t.is_dark else "sun"
         self.theme_button.setIcon(icons.icon(icon_name, t.dim, 15, 2.0, ratio))
         maxed = self._window.isMaximized()
@@ -304,7 +317,12 @@ class TitleBar(QWidget):
             self.refresh_icons()
         return False
 
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        self._collapsed = bool(collapsed)
+        self.refresh_icons()
+
     def set_theme(self, tokens: Tokens, theme_text: str) -> None:
         self._tokens = tokens
         self.theme_button.setText(theme_text)
+        self.sidebar_button.setToolTip(tr("收起 / 展开侧边栏"))
         self.refresh_icons()

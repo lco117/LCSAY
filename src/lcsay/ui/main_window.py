@@ -34,6 +34,17 @@ MIN_SIZE = (1000, 700)
 DEFAULT_SIZE = (1200, 820)
 
 
+def nav_groups() -> dict[int, str]:
+    """侧边栏分组标题：插在每组第一页的前面。"""
+    groups: dict[int, str] = {}
+    previous = ""
+    for index, spec in enumerate(PAGES):
+        if spec.group and spec.group != previous:
+            groups[index] = tr(spec.group)
+        previous = spec.group
+    return groups
+
+
 def theme_text(tokens: Tokens) -> str:
     return tr("主题：{label}", label=tr(tokens.label))
 
@@ -77,8 +88,11 @@ class MainWindow(FramelessWindow):
         row.setSpacing(0)
         column.addWidget(body, 1)
 
-        self.sidebar = Sidebar([(spec.icon, tr(spec.label)) for spec in PAGES], ctx.tokens)
+        self.sidebar = Sidebar([(spec.icon, tr(spec.label)) for spec in PAGES], ctx.tokens,
+                               groups=nav_groups())
         self.sidebar.current_changed.connect(self.show_page)
+        self.title_bar.sidebar_clicked.connect(self.sidebar.toggle_collapsed)
+        self.sidebar.collapsed_changed.connect(self.title_bar.set_sidebar_collapsed)
         row.addWidget(self.sidebar)
 
         content = QWidget(body)
@@ -138,7 +152,7 @@ class MainWindow(FramelessWindow):
         self.pages = []
         self._build_pages()
         self.stack.setCurrentIndex(index)
-        self.sidebar.set_labels([tr(spec.label) for spec in PAGES])
+        self.sidebar.set_labels([tr(spec.label) for spec in PAGES], nav_groups())
         self.setWindowTitle(f"{tr(APP_TITLE)} v{__version__}")
         self.title_bar.title_label.setText(self.windowTitle())
         self.title_bar.set_theme(self.ctx.tokens, theme_text(self.ctx.tokens))

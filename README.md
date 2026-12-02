@@ -121,7 +121,7 @@ the recognized text does go over the network** (unless you point the endpoint at
 |---|---|---|---|
 | Microphone audio | **Stays local** (Silero VAD + Qwen3-ASR both run in-process) | Memory only, dropped once the segment ends | — |
 | Recognized text + translation | Sent to the endpoint you configure; by default the public `index-translate.bilibili.com` | — | On the Translate tab, switch the engine to a local/LAN OpenAI-compatible endpoint |
-| Source + translation per sentence | No network | `%LOCALAPPDATA%\LCSAY\history.jsonl` (plain JSONL, no size cap) | "Control → Clear" only clears the UI; to really delete it, remove the file or make it read-only |
+| Source + translation per sentence | No network | `%LOCALAPPDATA%\LCSAY\history.jsonl` (plain JSONL, no size cap) | "Home → Clear" only clears the UI; to really delete it, remove the file or make it read-only |
 | `api_key` / `update_token` | No network | `config.json`, encrypted with **Windows DPAPI** (`dpapi:` prefix), bound to your account | Clear the field in settings |
 | Config and logs | No network | `%LOCALAPPDATA%\LCSAY\`, ACL restricted to "this account + SYSTEM + Administrators" | Delete the folder |
 

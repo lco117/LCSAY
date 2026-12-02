@@ -11,7 +11,6 @@
  "清空": "Vaciar",
  "打开历史": "Abrir historial",
  "共 {n} 条": "{n} filas",
- "控制": "Control",
  "识别": "Voz",
  "热词表": "Palabras clave",
  "启用热词表": "Activar lista de palabras clave",
@@ -498,5 +497,8 @@
  "配合 --update：源码运行时也允许覆盖当前目录": "Con --update: permitir sobrescribir la carpeta actual al ejecutar desde el código fuente",
  "校验安装包…": "Verificando el paquete…",
  "准备重启安装…": "Preparando el reinicio y la instalación…",
- "正在重启安装，界面马上会关…": "Reiniciando para instalar: esta ventana se cerrará en breve…"
+ "正在重启安装，界面马上会关…": "Reiniciando para instalar: esta ventana se cerrará en breve…",
+ "首页": "Inicio",
+ "设置": "Ajustes",
+ "收起 / 展开侧边栏": "Contraer / expandir la barra lateral"
 }

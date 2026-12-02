@@ -98,5 +98,5 @@ def test_language_change_rebuilds_pages(qtbot, ctx):
     assert ctx.settings.ui_lang == "en"
     assert win.current_page is not about                 # 整页重建了
     assert win.stack.currentIndex() == page_index("about")
-    assert win.sidebar.buttons[0].text().strip() == "Control"
+    assert win.sidebar.buttons[0].text().strip() == "Home"
     win.allow_close()

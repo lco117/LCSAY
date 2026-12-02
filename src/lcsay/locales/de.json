@@ -11,7 +11,6 @@
  "清空": "Leeren",
  "打开历史": "Verlauf öffnen",
  "共 {n} 条": "{n} Zeilen",
- "控制": "Steuerung",
  "识别": "Sprache",
  "热词表": "Hotwords",
  "启用热词表": "Hotword-Liste aktivieren",
@@ -498,5 +497,8 @@
  "配合 --update：源码运行时也允许覆盖当前目录": "Mit --update: auch beim Start aus dem Quellcode den aktuellen Ordner überschreiben",
  "校验安装包…": "Paket wird geprüft…",
  "准备重启安装…": "Neustart und Installation werden vorbereitet…",
- "正在重启安装，界面马上会关…": "Neustart zur Installation – dieses Fenster schließt sich gleich…"
+ "正在重启安装，界面马上会关…": "Neustart zur Installation – dieses Fenster schließt sich gleich…",
+ "首页": "Start",
+ "设置": "Einstellungen",
+ "收起 / 展开侧边栏": "Seitenleiste ein-/ausklappen"
 }

@@ -120,6 +120,10 @@ QWidget#TitleBar {{
     background: {t.side}; border-bottom: 1px solid {t.border};
 }}
 QLabel#TitleText {{ color: {t.dim}; font-size: 13px; }}
+QPushButton#SidebarButton {{
+    min-height: 0; padding: 0; border: 0; border-radius: 7px; background: transparent;
+}}
+QPushButton#SidebarButton:hover {{ background: {t.hover}; }}
 QPushButton#ThemeButton {{
     height: 28px; padding: 0 10px; border: 0; border-radius: 7px;
     background: transparent; color: {t.dim}; font-size: 12px;
@@ -146,6 +150,8 @@ QPushButton#NavItem:hover {{ background: {t.hover}; color: {t.text}; }}
 QPushButton#NavItem[active="true"] {{
     background: {t.accent_soft}; color: {t.text}; font-weight: {BOLD};
 }}
+
+QLabel#NavGroup {{ color: {t.dim}; font-size: 12px; padding: 0 0 4px 13px; }}
 
 /* ---- 通用 ---- */
 QLabel[role="h1"] {{ font-size: 22px; font-weight: {BOLD}; }}

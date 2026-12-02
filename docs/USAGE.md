@@ -16,7 +16,7 @@ Back to the [README](../README.md).
    **always listening** and the button and hotkey become "Start/Stop listening", with VAD
    cutting sentences for you.
 3. About a second after you stop, the translation appears in the chatbox, the overlay, and
-   the list on the Control tab.
+   the list on the Home tab.
 
 Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC → Enabled**.
 
@@ -81,7 +81,7 @@ and only then translated. Stopping the listener also flushes the trailing half-s
 
 ### Translation table
 
-The Control tab is not plain text but a four-column table: **source (STT) / translation /
+The Home tab is not plain text but a four-column table: **source (STT) / translation /
 STT time / translation time**. Both timing columns are measured: the STT column comes from
 recognition (segment decode amortized per sentence; the caption path reports that round's
 decode cost), and the translation column is the milliseconds from sending the request to
@@ -190,7 +190,7 @@ box, waiting for Enter.
 
 ### Statistics page
 
-Right next to Control sits Statistics — the whole usage picture on one screen:
+Right below Home sits Statistics — the whole usage picture on one screen:
 
 | Card | Meaning |
 |---|---|

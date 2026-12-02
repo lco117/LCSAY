@@ -1,8 +1,11 @@
-"""左侧边栏：九个页签 + 选中指示条（滑动动画）+ 折叠成只剩图标。"""
+"""左侧边栏：九个页签（可分组）+ 选中指示条（滑动动画）+ 折叠成只剩图标。
+
+折叠按钮放在标题栏最左边（`window.TitleBar`），这里只管自己的宽度。
+"""
 
 from __future__ import annotations
 
-from collections.abc import Sequence
+from collections.abc import Mapping, Sequence
 
 from PySide6.QtCore import (
     Property,
@@ -14,7 +17,7 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
 
 from .. import icons
 from ..theme import Tokens
@@ -23,6 +26,7 @@ EXPANDED_WIDTH = 200
 COLLAPSED_WIDTH = 64
 ITEM_HEIGHT = 40
 ITEM_GAP = 2
+GROUP_HEIGHT = 32              # 分组标题那一行；折叠时在这一行里画一条分隔线
 INDICATOR_HEIGHT = 22
 ANIM_MS = 180
 
@@ -58,6 +62,30 @@ class _Indicator(QWidget):
         painter.drawRoundedRect(self.rect(), 1.5, 1.5)
 
 
+class _GroupHeader(QLabel):
+    """分组标题：展开时是小号灰字，折叠时只剩一条细线。高度不变，下面的项不跳。"""
+
+    def __init__(self, text: str, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setObjectName("NavGroup")
+        self.setFixedHeight(GROUP_HEIGHT)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+        self.title = text
+        self._line = QColor()
+
+    def show_title(self, show: bool, line: str) -> None:
+        self._line = QColor(line)
+        self.setText(self.title if show else "")
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        if not self.text():
+            painter = QPainter(self)
+            painter.fillRect(QRect(10, self.height() // 2, self.width() - 20, 1), self._line)
+            painter.end()
+
+
 class Sidebar(QWidget):
     """`current_changed(index)`：点了某一项。`collapsed_changed(bool)`：折叠状态变了。"""
 
@@ -65,8 +93,9 @@ class Sidebar(QWidget):
     collapsed_changed = Signal(bool)
 
     def __init__(self, items: Sequence[tuple[str, str]], tokens: Tokens,
-                 collapsed: bool = False, parent: QWidget | None = None) -> None:
-        """`items`：[(图标名, 已翻译的文案), ...]。"""
+                 collapsed: bool = False, parent: QWidget | None = None,
+                 groups: Mapping[int, str] | None = None) -> None:
+        """`items`：[(图标名, 已翻译的文案), ...]；`groups`：{插在第几项前: 已翻译的标题}。"""
         super().__init__(parent)
         self.setObjectName("Sidebar")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -86,7 +115,12 @@ class Sidebar(QWidget):
         list_layout.setContentsMargins(0, 0, 0, 0)
         list_layout.setSpacing(ITEM_GAP)
         self.buttons: list[QPushButton] = []
+        self.headers: dict[int, _GroupHeader] = {}
         for index, (_icon, label) in enumerate(self._items):
+            title = (groups or {}).get(index)
+            if title:
+                self.headers[index] = _GroupHeader(title, self._list)
+                list_layout.addWidget(self.headers[index])
             button = QPushButton(self._list)
             button.setObjectName("NavItem")
             button.setFixedHeight(ITEM_HEIGHT)
@@ -104,13 +138,6 @@ class Sidebar(QWidget):
         self._anim = QPropertyAnimation(self._indicator, b"pos_y", self)
         self._anim.setDuration(ANIM_MS)
         self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-
-        self.toggle_button = QPushButton(self)
-        self.toggle_button.setObjectName("NavItem")
-        self.toggle_button.setFixedHeight(ITEM_HEIGHT)
-        self.toggle_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.toggle_button.clicked.connect(self.toggle_collapsed)
-        outer.addWidget(self.toggle_button)
 
         self._width_anim = QPropertyAnimation(self, b"minimumWidth", self)
         self._width_anim.setDuration(ANIM_MS)
@@ -174,8 +201,11 @@ class Sidebar(QWidget):
         self._refresh_icons()
         self.collapsed_changed.emit(collapsed)
 
-    def set_labels(self, labels: list[str]) -> None:
+    def set_labels(self, labels: list[str], groups: Mapping[int, str] | None = None) -> None:
         """换界面语言：只换文字，选中项与折叠状态不动。"""
+        for index, title in (groups or {}).items():
+            if index in self.headers:
+                self.headers[index].title = title
         self._items = [(icon, label) for (icon, _old), label in zip(self._items, labels,
                                                                      strict=True)]
         for button, label in zip(self.buttons, labels, strict=True):
@@ -188,11 +218,14 @@ class Sidebar(QWidget):
         self._tokens = tokens
         self._indicator.set_color(tokens.accent)
         self._refresh_icons()
+        self._refresh_texts()
 
     def _refresh_texts(self) -> None:
         show = not self._collapsed
         for button, (_icon, label) in zip(self.buttons, self._items, strict=True):
             button.setText(f"  {label}" if show else "")
+        for header in self.headers.values():
+            header.show_title(show, self._tokens.border)
 
     def _refresh_icons(self) -> None:
         t = self._tokens
@@ -202,15 +235,15 @@ class Sidebar(QWidget):
             color = t.text if i == self._index else t.dim
             button.setIcon(icons.icon(name, color, 18, 1.8, ratio))
             button.setIconSize(QSize(18, 18))
-        self.toggle_button.setIcon(icons.icon("expand" if self._collapsed else "collapse",
-                                              t.dim, 18, 1.8, ratio))
 
     def _indicator_y(self) -> int:
         if not self.buttons:
             return 0
         geo: QRect = self.buttons[self._index].geometry()
         if geo.height() <= 0:                   # 还没布局：按固定行高推算
-            return self._index * (ITEM_HEIGHT + ITEM_GAP) + (ITEM_HEIGHT - INDICATOR_HEIGHT) // 2
+            above = sum(GROUP_HEIGHT + ITEM_GAP for i in self.headers if i <= self._index)
+            return (above + self._index * (ITEM_HEIGHT + ITEM_GAP)
+                    + (ITEM_HEIGHT - INDICATOR_HEIGHT) // 2)
         return geo.y() + (geo.height() - INDICATOR_HEIGHT) // 2
 
     def _place_indicator(self, animate: bool) -> None:
