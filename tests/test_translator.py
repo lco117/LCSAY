@@ -140,3 +140,61 @@ def test_mock_translator_interface():
     mock = MockTranslator(TranslatorConfig(target_lang="en"))
     assert mock.translate_window([], "你好") == ("你好", "[EN] 你好")
     assert mock.warmup() == 0.0
+
+
+# ---------------------------------------------------------------- 后端注册表
+def test_builtin_backends_are_registered_and_satisfy_protocol():
+    from lcsay import translator as tm
+
+    assert {"index", "openai", "local"} <= set(tm.backend_names())
+    assert tm.cli_backend_names() == ["index", "openai"]            # local 需要本机服务，不进 CLI
+    assert isinstance(tm.MockTranslator(), tm.Translator)
+    assert isinstance(tm.LLMTranslator(tm.TranslatorConfig()), tm.Translator)
+
+
+def test_registered_backend_is_selected_by_engine_name_and_shows_up_everywhere():
+    from lcsay import cli
+    from lcsay import translator as tm
+    from lcsay.app_parts.common import ENGINE_VALUES
+    from lcsay.settings import ENGINE_PRESETS, Settings
+
+    built = []
+
+    def factory(settings):
+        built.append(settings.engine)
+        return tm.MockTranslator()
+
+    preset = {"label": "假后端（测试）", "base_url": "http://x/v1", "model": "m",
+              "api_key": "k", "user_agent": ""}
+    tm.register_backend("fakeback", factory, preset=preset)
+    try:
+        settings = Settings()
+        settings.apply_engine_preset("fakeback")                    # 预置切换认得它
+        assert settings.engine == "fakeback" and settings.base_url == "http://x/v1"
+        settings.normalize()
+        assert settings.engine == "fakeback"                        # 不会被当成非法值踢回 index
+        assert isinstance(tm.build_translator(settings), tm.MockTranslator)
+        assert built == ["fakeback"]
+        assert ENGINE_VALUES["假后端（测试）"] == "fakeback"          # 界面下拉框的映射
+        assert "fakeback" in cli.build_parser().parse_args(["--engine", "fakeback"]).engine
+    finally:
+        tm.unregister_backend("fakeback")
+    assert "fakeback" not in ENGINE_PRESETS and "fakeback" not in tm.backend_names()
+
+
+def test_unknown_engine_falls_back_to_index_backend():
+    from lcsay import translator as tm
+    from lcsay.settings import Settings
+
+    settings = Settings()
+    settings.engine = "uninstalled-backend"
+    assert isinstance(tm.build_translator(settings), tm.LLMTranslator)
+
+
+def test_register_backend_rejects_bad_names():
+    import pytest
+
+    from lcsay import translator as tm
+
+    with pytest.raises(ValueError):
+        tm.register_backend("bad name", lambda s: tm.MockTranslator())

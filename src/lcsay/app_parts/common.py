@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from collections.abc import Mapping
 from tkinter import ttk
 
 from ..i18n import tr
@@ -266,7 +267,27 @@ BACKEND_LABELS = {"cpu": "cpu（不占显存，约 4 倍实时）",
 BACKEND_VALUES = {v: k for k, v in BACKEND_LABELS.items()}
 
 
-ENGINE_VALUES = {ENGINE_PRESETS[k]["label"]: k for k in ENGINE_PRESETS}
+class _EngineValues(Mapping):
+    """界面下拉框的「标签 → 引擎名」映射。
+
+    每次访问都现读 `ENGINE_PRESETS`：`register_backend()` 在界面建好之后才登记的
+    后端也能立刻被认出来（以前是 import 时算死的 dict）。
+    """
+
+    def _table(self) -> dict[str, str]:
+        return {preset["label"]: name for name, preset in ENGINE_PRESETS.items()}
+
+    def __getitem__(self, label):
+        return self._table()[label]
+
+    def __iter__(self):
+        return iter(self._table())
+
+    def __len__(self) -> int:
+        return len(ENGINE_PRESETS)
+
+
+ENGINE_VALUES = _EngineValues()
 
 
 SEP_LABELS = {"nl": "一句一行（nl）", "space": "空格隔开（space）",

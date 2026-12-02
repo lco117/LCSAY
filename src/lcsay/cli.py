@@ -17,6 +17,7 @@ from . import __version__
 from .i18n import set_language, tr
 from .logsetup import setup_logging
 from .settings import LANG_LABELS, Settings
+from .translator import cli_backend_names
 
 log = logging.getLogger("cli")
 
@@ -64,7 +65,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--text", metavar="TEXT", help=tr("翻译一段文本（走批量数组路）"))
     p.add_argument("--target", default=None, choices=sorted(LANG_LABELS), help=tr("目标语言"))
     p.add_argument("--source", default=None, choices=sorted(LANG_LABELS), help=tr("源语言"))
-    p.add_argument("--engine", default=None, choices=["index", "openai"],
+    p.add_argument("--engine", default=None, choices=cli_backend_names(),
                    help=tr("翻译引擎：index（默认，免费）或 openai（自定义兼容端点）"))
     p.add_argument("--base-url", default=None, help=tr("覆盖接口地址"))
     p.add_argument("--model", default=None, help=tr("覆盖模型名"))
