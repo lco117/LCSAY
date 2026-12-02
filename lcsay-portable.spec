@@ -54,6 +54,8 @@ hiddenimports += [
 # 内置资源（Silero VAD v4）
 datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
           ("src/lcsay/assets/fonts", "lcsay/assets/fonts"),
+          # 界面语言包（i18n 运行时按 JSON 读取）
+          ("src/lcsay/locales", "lcsay/locales"),
           # 托盘图标：运行时用 LoadImageW 从文件读，必须在包里
           ("assets/lcsay.ico", "lcsay/assets"),
           # 顶栏/任务栏图标（Tk 的 PhotoImage 只认 PNG，不认 ICO）
