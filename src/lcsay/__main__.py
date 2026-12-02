@@ -11,7 +11,7 @@ def main() -> int:
         from .cli import main as cli_main
 
         return cli_main(argv)
-    from .app import main as gui_main
+    from .ui.app import main as gui_main
 
     return gui_main()
 

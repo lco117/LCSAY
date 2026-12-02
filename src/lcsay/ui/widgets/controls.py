@@ -27,7 +27,7 @@ from PySide6.QtWidgets import (
 from ...i18n import tr
 from ..theme import current_tokens
 
-#: 「?」气泡停留时长：够读完一段说明，又不至于一直挡着（同 Tk 版 TIP_LINGER_MS）
+#: 「?」气泡停留时长：够读完一段说明，又不至于一直挡着
 TIP_LINGER_MS = 20000
 
 TRACK_W, TRACK_H, KNOB = 40, 22, 16
@@ -168,7 +168,7 @@ class HelpDot(QAbstractButton):
 class _NoWheelMixin:
     """滚轮滑过时只滚页面，不改值（没拿到焦点就把滚轮交给外层滚动区）。
 
-    Tk 版专门解过这个坑：用户只想把设置页滚下去，下拉框和数字框却被悄悄改了。
+    要防的是：用户只想把设置页滚下去，下拉框和数字框却被悄悄改了。
     """
 
     def _wheel(self, event: QWheelEvent, base) -> None:

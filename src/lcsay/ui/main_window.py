@@ -166,7 +166,7 @@ class MainWindow(FramelessWindow):
         self.show_page(page_index(key))
 
     def _fade_in(self, page: QWidget) -> None:
-        """新页面 160 ms 淡入：Qt 双缓冲，整页一次合成，不会像 Tk 那样逐块闪。"""
+        """新页面 160 ms 淡入：整页一次合成，不会逐块闪。"""
         if self._fade is not None:
             self._fade.stop()
         effect = QGraphicsOpacityEffect(page)

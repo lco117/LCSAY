@@ -1,6 +1,4 @@
 """开启 VRChat OSC 的图文教程：三张实机截图并排，每张下面一句步骤。
-
-文案与图片同 Tk 版 `lcsay/osc_guide.py`（P8 删 Tk 时那份连同重复的常量一起删）。
 """
 
 from __future__ import annotations

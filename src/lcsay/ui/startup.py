@@ -1,6 +1,5 @@
 """启动收尾：上次更新结果、首次设置向导、首次运行下模型、自动加载、密钥没存上的警告。
 
-顺序与文案照搬 Tk 版 `LCSAYApp._after_start_checks` / `_first_run_check`。
 所有对话框都是回调式的，经 `OverlayHost.when_free` 排队，互相不顶掉。
 """
 

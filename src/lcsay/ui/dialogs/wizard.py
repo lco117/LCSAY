@@ -5,7 +5,7 @@
 卡片默认贴底；红框下面放得下就贴到红框下面，贴底会压住红框就挪到顶部。
 
 不走 `OverlayHost`：那一层会吃掉点击。向导卡片垫在它下面，对话框弹出来时自然盖住向导，
-关掉后向导还在原处。步骤、文案与定位算法照搬 Tk 版 `wizard.py` / `app_parts/wizard_flow.py`。
+关掉后向导还在原处。
 """
 
 from __future__ import annotations

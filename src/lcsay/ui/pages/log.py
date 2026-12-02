@@ -1,6 +1,5 @@
 """日志页：lcsay.log 的尾巴。切到本页时读一次，可见期间每秒看一次文件戳（没变就不动）。
 
-文案与逻辑照搬 Tk 版 `app_parts/log_page.py`。
 """
 
 from __future__ import annotations

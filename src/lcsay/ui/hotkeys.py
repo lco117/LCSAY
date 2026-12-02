@@ -1,7 +1,6 @@
 """三个全局热键：注册、注册结果、录制时把 Qt 按键翻译成我们的写法。
 
 注册仍走 `lcsay.hotkey.HotkeyListener`（Win32 RegisterHotKey 线程，与界面框架无关）；
-流程与文案照搬 Tk 版 `app_parts/hotkeys.py`。
 """
 
 from __future__ import annotations

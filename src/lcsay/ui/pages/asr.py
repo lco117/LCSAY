@@ -1,6 +1,4 @@
 """语音识别页：麦克风与识别参数、识别模型下载/加载、扬声器通道与它的窗口样式。
-
-字段与文案照搬 Tk 版 `_build_asr` / `_build_stt_model_section` / `_build_speaker_section`。
 """
 
 from __future__ import annotations

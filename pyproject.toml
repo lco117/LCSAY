@@ -123,12 +123,9 @@ files = [
     "src/lcsay/local_models.py",
     "src/lcsay/logsetup.py",
     "src/lcsay/models.py",
-    "src/lcsay/osc_guide.py",
-    "src/lcsay/overlay_ui.py",
     "src/lcsay/palette.py",
     "src/lcsay/paths.py",
     "src/lcsay/pin_model.py",
-    "src/lcsay/pinbox.py",
     "src/lcsay/release_notes.py",
     "src/lcsay/router.py",
     "src/lcsay/screen.py",
@@ -140,7 +137,6 @@ files = [
     "src/lcsay/ui_common.py",
     "src/lcsay/update.py",
     "src/lcsay/vad.py",
-    "src/lcsay/wizard.py",
 ]
 
 # 被 import 的模块照样解析（类型能传过来），但不报它们的错 ——

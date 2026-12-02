@@ -1,6 +1,6 @@
 """统计页：八张数字卡、最近 14 天、目标语言分布、分通道统计（环 + 横条）、杂项一行。
 
-图表用 QPainter 自己画；数据与文案照搬 Tk 版 `app_parts/stats_pages.py`。
+图表用 QPainter 自己画；
 """
 
 from __future__ import annotations

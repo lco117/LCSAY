@@ -3,18 +3,18 @@
 from __future__ import annotations
 
 import pytest
+from PySide6.QtCore import Qt
 
 from lcsay import i18n
 from lcsay.hotkey import (
     bare_key_allowed,
     canonical,
     format_hotkey,
-    is_modifier_keysym,
-    key_from_keysym,
-    modifiers_from_state,
     occupied_message,
     owner_of,
+    parse_hotkey,
 )
+from lcsay.ui.hotkeys import key_from_vk, modifiers_from_qt
 
 
 @pytest.fixture(autouse=True)
@@ -24,44 +24,37 @@ def _chinese():
     i18n.set_language("zh")
 
 
-@pytest.mark.parametrize("state, expected", [
-    (0x0004, "ctrl"),
-    (0x0008, "alt"),
-    (0x0001, "shift"),
-    (0x0040, "win"),
-    (0x0004 | 0x0008, "ctrl+alt"),
-    (0x0004 | 0x0008 | 0x0001, "ctrl+alt+shift"),
-    (0x20000, "alt"),            # 部分 Tk 版本把 Alt 放在这一位
-    (0, ""),
+@pytest.mark.parametrize("mods, expected", [
+    (Qt.KeyboardModifier.ControlModifier, "ctrl"),
+    (Qt.KeyboardModifier.AltModifier, "alt"),
+    (Qt.KeyboardModifier.ShiftModifier, "shift"),
+    (Qt.KeyboardModifier.MetaModifier, "win"),
+    (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.AltModifier, "ctrl+alt"),
+    (Qt.KeyboardModifier.NoModifier, ""),
 ])
-def test_modifiers_from_state(state, expected):
-    assert modifiers_from_state(state) == expected
+def test_modifiers_from_qt(mods, expected):
+    assert modifiers_from_qt(mods) == expected
 
 
-@pytest.mark.parametrize("keysym, expected", [
-    ("t", "t"),
-    ("T", "t"),
-    ("7", "7"),
-    ("F5", "f5"),
-    ("F24", "f24"),
-    ("space", "space"),
-    ("Return", "enter"),
-    ("Prior", "prior"),
-    ("Delete", "delete"),
+@pytest.mark.parametrize("vk, expected", [
+    (0x54, "t"),
+    (0x37, "7"),
+    (0x74, "f5"),
+    (0x87, "f24"),
+    (0x20, "space"),
+    (0x0D, "enter"),
+    (0x21, "prior"),
+    (0x2E, "delete"),
+    (0xBC, "0xbc"),          # 标点：认不出名字就退回虚拟键码
 ])
-def test_key_from_keysym(keysym, expected):
-    assert key_from_keysym(keysym) == expected
+def test_key_from_vk(vk, expected):
+    assert key_from_vk(vk) == expected
+    parse_hotkey(f"ctrl+{expected}")             # 录出来的写法一定能注册
 
 
-def test_modifier_keysyems_are_skipped_while_recording():
-    for keysym in ("Control_L", "Shift_R", "Alt_L", "Super_L"):
-        assert is_modifier_keysym(keysym)
-        assert key_from_keysym(keysym) is None
-
-
-def test_unknown_keys_fall_back_to_virtual_key_code():
-    assert key_from_keysym("comma", 188) == "0xbc"
-    assert key_from_keysym("comma") is None
+def test_modifier_keys_are_skipped_while_recording():
+    for vk in (0x10, 0x11, 0x12, 0x5B, 0xA0, 0xA3, 0):
+        assert key_from_vk(vk) is None
 
 
 def test_bare_keys_only_allowed_for_function_keys():

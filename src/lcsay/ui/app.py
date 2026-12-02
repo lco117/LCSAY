@@ -1,6 +1,6 @@
 """Qt 界面入口：建 QApplication、加载字体与样式、接上引擎、显示主窗口。
 
-启动顺序照 Tk 版 `LCSAYApp.__init__`：先定语言与语言表，再建引擎，再建界面。
+启动顺序：先定语言与语言表，再建引擎，再建界面。
 """
 
 from __future__ import annotations
@@ -126,14 +126,14 @@ class LcsayQtApp:
         self.window.show_page_key("output")
 
     def _after_save(self) -> None:
-        """每次落盘后：热词表热更新给已加载的会话（同 Tk 版 `_save`）。"""
+        """每次落盘后：热词表热更新给已加载的会话。"""
         try:
             self.engine.apply_hotwords()
         except Exception as exc:                # noqa: BLE001
             log.info("推送热词表失败：%s", exc)
 
     def _on_engine_event(self, name: str, payload: object) -> None:
-        """跨页面的事件：主热键切换、状态栏消息（同 Tk 版 `_drain_events`）。"""
+        """跨页面的事件：主热键切换、状态栏消息。"""
         data = payload if isinstance(payload, dict) else {}
         if name == "toggle":
             self._do_toggle()

@@ -1,6 +1,6 @@
 """桌面悬浮条：屏幕底部一条小胶囊，显示实时字幕与输入电平。
 
-设计目标就两个字：**不碍事**（同 Tk 版 `overlay.py`）。
+设计目标就两个字：**不碍事**。
 - 单行：`● [已确认]还在猜            ▁▃▅`，没有第二行、没有标题栏
 - 圆角：整窗透明背景，只画一个胶囊
 - 鼠标穿透：`WindowTransparentForInput`，点不到，不挡游戏
@@ -274,7 +274,7 @@ class OverlayBar(QObject):
 
 
 class OverlayDriver(QObject):
-    """按引擎状态与设置驱动悬浮条（同 Tk 版 `_tick` 里悬浮条那一段）。"""
+    """按引擎状态与设置驱动悬浮条。"""
 
     def __init__(self, ctx: AppContext, on_open_settings: Callable[[], None],
                  parent: QObject | None = None) -> None:

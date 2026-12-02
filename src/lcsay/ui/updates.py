@@ -1,7 +1,6 @@
 """更新流程：左下角提示卡、更新内容、下载进度、重启确认。
 
 下载、验签、替换脚本都在 `lcsay.update`（与界面无关）；这里只管界面与线程。
-流程与文案照搬 Tk 版 `app_parts/update_flow.py`。
 """
 
 from __future__ import annotations

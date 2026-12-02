@@ -1,7 +1,5 @@
 """关于页：自动加载模型、三个热键（录制 / 应用 / 恢复默认）、主题、界面语言、日志级别、
 数据目录与日志、向导、版本与检查更新、项目主页。
-
-字段与文案照搬 Tk 版 `SettingsPagesMixin._build_about` 与 `app_parts/hotkeys.py`。
 """
 
 from __future__ import annotations

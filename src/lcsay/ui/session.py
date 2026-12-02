@@ -1,7 +1,7 @@
 """本次会话：译文记录（首页表格、统计页的数据源）与实时字幕。
 
 放在 AppContext 上而不是首页里：换界面语言会重建页面，记录不能跟着页面一起没了
-（Tk 版为此专门写过 `_restore_rows`）。
+。
 """
 
 from __future__ import annotations

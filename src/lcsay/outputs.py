@@ -90,7 +90,7 @@ class ChatboxSender:
 
 
 def set_clipboard(text: str) -> bool:
-    """写系统剪贴板（Win32，不依赖 Tk / pyperclip）。"""
+    """写系统剪贴板（Win32，不依赖界面库 / pyperclip）。"""
     text = text or ""
     if not text:
         return False

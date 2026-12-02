@@ -1,9 +1,9 @@
 """设置表单：分区卡片 + 「标签 / 控件」两列网格，控件直接绑定到 Settings 字段。
 
-语义照搬 Tk 版 `app_parts/form_widgets.py`：
+约定：
 - 行首标签在 HELP_TIPS 里有说明的，后面挂一个「?」；
-- 控件一改就写回 `ctx.settings` 并防抖保存（Tk 版是 Variable.trace → _schedule_save）；
-- 下拉框存的是内部值，显示的是 tr() 过的文案（不再靠 untr 反查）。
+- 控件一改就写回 `ctx.settings` 并防抖保存；
+- 下拉框存的是内部值，显示的是 tr() 过的文案。
 """
 
 from __future__ import annotations

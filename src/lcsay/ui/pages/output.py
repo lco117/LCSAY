@@ -1,6 +1,4 @@
 """输出页：VRChat chatbox（OSC）、剪贴板与自动粘贴、翻页、底部悬浮条。
-
-字段与文案照搬 Tk 版 `SettingsPagesMixin._build_output`。
 """
 
 from __future__ import annotations

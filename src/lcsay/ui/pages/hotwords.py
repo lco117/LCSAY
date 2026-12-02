@@ -1,4 +1,4 @@
-"""热词表页：识别阶段的偏置词表。文案与逻辑照搬 Tk 版 `app_parts/hotwords.py`。"""
+"""热词表页：识别阶段的偏置词表。"""
 
 from __future__ import annotations
 

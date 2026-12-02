@@ -1,7 +1,6 @@
 """界面层共用的运行时状态：设置、引擎、桥、防抖保存、主题。
 
-Tk 版把这些都挂在 `LCSAYApp` 这个 18 个 Mixin 拼起来的大对象上；Qt 版每页是独立的
-QWidget，只拿一个 `AppContext`，需要什么从这里取，页面之间不互相引用。
+每页是独立的 QWidget，只拿一个 `AppContext`，需要什么从这里取，页面之间不互相引用。
 """
 
 from __future__ import annotations

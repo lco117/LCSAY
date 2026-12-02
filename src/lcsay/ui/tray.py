@@ -1,7 +1,6 @@
 """系统托盘与关闭行为。
 
-Tk 版自己维护一条 Win32 消息线程（`lcsay/tray.py`）；Qt 版直接用 QSystemTrayIcon，
-菜单跑在主线程里，不用快照、不用跨线程队列。文案与流程照搬 `app_parts/tray_window.py`。
+用 QSystemTrayIcon：菜单跑在主线程里，不用自己维护消息线程。
 """
 
 from __future__ import annotations

@@ -1,6 +1,6 @@
 """首页（控制）：状态与主按钮、实时字幕与电平、两条通道、本次会话表格。
 
-表格保持 Tk 版的七列（时间 / 来源 / 原文 / 译文 / STT / 翻译 / chatbox）；
+表格固定七列（时间 / 来源 / 原文 / 译文 / STT / 翻译 / chatbox）；
 单击一行在表格上方展开完整内容，再单击同一行、点 ✕ 或按 Esc 收起。
 """
 
@@ -75,7 +75,7 @@ _ALIGN = {"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHC
 
 
 def row_values(item: dict) -> tuple[str, ...]:
-    """一条记录在表格里的七格文字（与 Tk 版 `_insert_row` 一致）。"""
+    """一条记录在表格里的七格文字。"""
     stt = item.get("stt_ms")
     tr_ms = item.get("translate_ms")
     channel = str(item.get("channel") or "mic")

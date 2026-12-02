@@ -23,13 +23,6 @@ def test_placeholder_substitution():
     assert i18n.tr("共 {n} 条", n=3) == "3 Zeilen"
 
 
-def test_untr_maps_back_to_msgid():
-    i18n.set_language("ja")
-    assert i18n.untr(i18n.tr("设置")) == "设置"
-    # 未知文案原样返回
-    assert i18n.untr("not-in-catalog") == "not-in-catalog"
-
-
 def test_chinese_language_is_identity():
     i18n.set_language("zh")
     assert i18n.tr("译文") == "译文"

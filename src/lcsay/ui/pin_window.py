@@ -1,6 +1,6 @@
 """扬声器窗口 / 图像识别结果窗口：可拖动、可缩放、置顶的聊天式字幕窗。
 
-行为与文案照搬 Tk 版 `pinbox.py`：
+行为：
 - 一「条」= 一行原文 +（可选）跟在它下面的那行译文；译文按原句配对挂到自己那一句下面
 - 实时字幕先占一行（还在猜时更浅），定稿后变成正式原文，等译文
 - 视口贴底时新行进来自动跟随；用户往上翻就停下
@@ -273,7 +273,7 @@ class PinFeed(QAbstractListModel):
 
     # ---------- 复制 ----------
     def copy_text(self, with_time: bool, stateless: bool) -> str:
-        """窗口内容的纯文本（顺序与显示一致，规则同 Tk 版）。"""
+        """窗口内容的纯文本（顺序与显示一致）。"""
         out: list[str] = []
         for row in self.rows:
             if row.kind in _LIVE and not row.src:

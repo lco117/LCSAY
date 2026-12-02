@@ -1,6 +1,6 @@
 """界面共用的常量与纯函数：文案表、选项映射、表格行详情、状态栏分档。
 
-不依赖任何界面框架（Tk 版 `app_parts/common.py` 与 Qt 版 `ui/` 都从这里取）。
+不依赖任何界面库，可以直接单测。
 """
 
 from __future__ import annotations
@@ -8,7 +8,7 @@ from __future__ import annotations
 import json
 from collections.abc import Mapping
 
-from .export import (  # noqa: F401  (旧名字：测试与 app.py 还从这里取)
+from .export import (  # noqa: F401  (界面与测试从这里取)
     CSV_COLUMNS,
     NL,
     TAB,
@@ -22,9 +22,6 @@ from .models import model_status
 from .settings import (
     ENGINE_PRESETS,
 )
-
-POLL_MS = 80
-
 
 #: 悬浮条在一句话结束后多留多久（秒）：短句连读时避免反复 withdraw/deiconify
 _OVERLAY_HOLD_S = 0.3
@@ -182,11 +179,6 @@ HELP_TIPS: dict[str, str] = {
 
 
 #: 状态栏三档颜色（都是页面上别处没用过的柔和色；错误用主题的 danger）
-STATUS_COLORS = {"dark": {"info": "#7fc7b6", "warn": "#e0bd6a"},
-                 "light": {"info": "#0f6b60", "warn": "#8a5b00"}}
-
-
-#: 判档用的关键词：调用点有四十多处，与其一个个标注，不如在这里认字
 STATUS_ERROR_WORDS = ("失败", "错误", "占用", "无法", "异常", "超时", "拒绝", "缺少", "没启用",
                       "failed", "error", "occupied", "unable", "denied", "missing")
 
@@ -224,7 +216,7 @@ PHASE_LABELS = {"idle": ("就绪", "dim"), "ready": ("就绪", "ok"),
 
 
 def phase_status(state: dict, mode: str, model_loading: bool = False) -> tuple[str, str]:
-    """状态胶囊 / 悬浮条的那句话与色调（已翻译）。同 Tk 版 `_tick`。"""
+    """状态胶囊 / 悬浮条的那句话与色调（已翻译）。"""
     phase = str(state.get("phase") or "idle")
     text, tone = PHASE_LABELS.get(phase, (phase, "dim"))
     text = tr(text)
@@ -238,14 +230,8 @@ def phase_status(state: dict, mode: str, model_loading: bool = False) -> tuple[s
 MODE_LABELS = {"ptt": "按住/按一下热键定界（ptt）", "vad": "常开连续监听，VAD 自动切句（vad）"}
 
 
-MODE_VALUES = {v: k for k, v in MODE_LABELS.items()}
-
-
 BACKEND_LABELS = {"cpu": "cpu（不占显存，约 4 倍实时）",
                   "vulkan": "vulkan（低延迟 ~30 倍实时，常驻约 800 MiB 显存）"}
-
-
-BACKEND_VALUES = {v: k for k, v in BACKEND_LABELS.items()}
 
 
 class _EngineValues(Mapping):
@@ -280,22 +266,13 @@ SEP_LABELS = {"nl": "一句一行（nl）", "space": "空格隔开（space）",
               "none": "不分行，直接接在后面（none）"}
 
 
-SEP_VALUES = {v: k for k, v in SEP_LABELS.items()}
-
-
 MODEL_MIRROR_NAMES = model_status()["mirrors"]
 
 
 OVERLAY_SIZE_LABELS = {"small": "小", "medium": "中", "large": "大"}
 
 
-OVERLAY_SIZE_VALUES = {v: k for k, v in OVERLAY_SIZE_LABELS.items()}
-
-
 OVERLAY_THEME_LABELS = {"auto": "跟随主界面", "dark": "深色", "light": "浅色"}
-
-
-OVERLAY_THEME_VALUES = {v: k for k, v in OVERLAY_THEME_LABELS.items()}
 
 
 CLIP_MODE_LABELS = {"translation": "译文", "source": "原文（ASR）", "both": "译文 (原文)"}
@@ -305,16 +282,7 @@ CLIP_MODE_LABELS = {"translation": "译文", "source": "原文（ASR）", "both"
 OCR_CLIP_LABELS = {"source": "识别原文", "translation": "翻译后译文"}
 
 
-OCR_CLIP_VALUES = {v: k for k, v in OCR_CLIP_LABELS.items()}
-
-
-CLIP_MODE_VALUES = {v: k for k, v in CLIP_MODE_LABELS.items()}
-
-
 PASTE_WHEN_LABELS = {"session": "会话结束时粘一次", "each": "每发一条就粘"}
-
-
-PASTE_WHEN_VALUES = {v: k for k, v in PASTE_WHEN_LABELS.items()}
 
 
 #: 句间分隔的三个选项（顺序就是下拉框里的顺序）

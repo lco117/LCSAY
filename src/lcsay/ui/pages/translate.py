@@ -1,6 +1,5 @@
 """翻译页：本地 / 云端端点、语言对、并发与并条、提示词；本地翻译模型的下载与加载。
 
-文案与逻辑照搬 Tk 版 `app_parts/translate_tab.py` 与 `app_parts/local_mt.py`。
 """
 
 from __future__ import annotations
@@ -39,7 +38,7 @@ BOTTOM_NOTE = ("Index-Translate 是免费公开端点、不校验 Key；换成�
 
 
 def lang_options(allow_auto: bool) -> list[tuple[str, str]]:
-    """语言下拉的选项：值是代码，显示「代码 名称」（同 Tk 版）。"""
+    """语言下拉的选项：值是代码，显示「代码 名称」。"""
     options = [(code, f"{code} {tr(name)}") for code, name in LANG_LABELS.items()]
     if allow_auto:
         options.insert(0, ("auto", f"auto {tr('自动')}"))

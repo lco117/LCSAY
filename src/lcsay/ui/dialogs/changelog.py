@@ -1,7 +1,7 @@
 """「更新内容」：当前版本到新版本之间所有版本的说明，可滚动、可直接点「下载并安装」。
 
 画在主窗口的浮层里。说明来自网络，一律用 `insertText` 当纯文本写进只读文本框：
-没有 HTML 解释、没有可点的链接。版式照搬 Tk 版 `update_ui.ChangelogDialog`。
+没有 HTML 解释、没有可点的链接。
 """
 
 from __future__ import annotations

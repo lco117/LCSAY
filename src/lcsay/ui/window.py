@@ -1,6 +1,6 @@
 """无边框主窗口：自绘标题栏，但保留 Windows 原生的贴边、缩放、阴影与动画。
 
-做法和 Tk 版 `winhost.py` 一样，只是 Qt 不用子类化窗口过程，在 `nativeEvent` 里改：
+在 `nativeEvent` 里改系统消息：
 
 - 窗口带 `FramelessWindowHint`（Qt 认为没有边框，几何不会错位），
   再把 `WS_THICKFRAME | WS_CAPTION | WS_MIN/MAXIMIZEBOX` 加回去 ——

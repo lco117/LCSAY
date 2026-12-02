@@ -1,6 +1,6 @@
 """会话表导出：CSV / SRT，以及可登记的导出格式注册表。
 
-纯函数、不依赖界面。界面（`app_parts/table_export.py`、首页按钮）只认注册表里的
+纯函数、不依赖界面。界面（首页按钮）只认注册表里的
 `Exporter`：想加一种导出格式（TXT、JSON、WebVTT……）就写一个 `render(items) -> str`，
 再 `register_exporter(Exporter(...))`，按钮与「导出」流程自动带上，不用改界面代码。
 """
