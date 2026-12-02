@@ -7,6 +7,7 @@ QWidget，只拿一个 `AppContext`，需要什么从这里取，页面之间不
 from __future__ import annotations
 
 import logging
+import os
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
@@ -21,6 +22,7 @@ if TYPE_CHECKING:
     from ..engine import Engine
     from .controllers import ModelController, SpeakerController
     from .dialogs.host import OverlayHost
+    from .hotkeys import HotkeyController
 
 log = logging.getLogger("ui.context")
 
@@ -32,6 +34,9 @@ class AppContext(QObject):
     theme_changed = Signal(object)
     #: 页面要整体重建（换界面语言、加了自定义语言）
     rebuild_requested = Signal()
+    #: 「首次设置向导」/「检查更新」按钮（流程在 app 层接）
+    wizard_requested = Signal()
+    update_check_requested = Signal()
     status = Signal(str)
     saved = Signal()
 
@@ -45,6 +50,7 @@ class AppContext(QObject):
         self.host: OverlayHost | None = None    # 主窗口里的浮层，由 MainWindow 挂上
         self.models: ModelController | None = None
         self.speaker: SpeakerController | None = None
+        self.hotkeys: HotkeyController | None = None
         self.closing = False
         #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""
@@ -96,6 +102,15 @@ class AppContext(QObject):
 
     def cycle_theme(self) -> None:
         self.set_theme("light" if self.tokens.name == "dark" else "dark")
+
+    # ---------- 其它 ----------
+    def open_path(self, path) -> None:
+        """用系统默认程序打开文件或文件夹。"""
+        try:
+            os.startfile(str(path))
+        except Exception as exc:                # noqa: BLE001
+            log.info("打开 %s 失败：%s", path, exc)
+            self.flash(f"打开失败：{exc}")
 
     # ---------- 状态栏 ----------
     def flash(self, text: str) -> None:

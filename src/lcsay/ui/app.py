@@ -104,6 +104,8 @@ class LcsayQtApp:
     def start(self) -> None:
         self.window.show()
         self.ctx.bridge.start()
+        if self.ctx.hotkeys is not None:
+            self.ctx.hotkeys.register_all()
 
     def quit(self) -> None:
         """真正退出：存盘、关引擎、退事件循环。"""
@@ -115,6 +117,8 @@ class LcsayQtApp:
         watchdog.start()
         self.ctx.closing = True
         self.ctx.bridge.stop()
+        if self.ctx.hotkeys is not None:
+            self.ctx.hotkeys.stop_all()
         try:
             self.ctx.save_now()
         except Exception:                       # noqa: BLE001

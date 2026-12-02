@@ -153,6 +153,7 @@ QLabel[role="badge"], QFrame[role="dialog"] QLabel[role="badge"] {{
 QLabel[role="missing"], QFrame[role="dialog"] QLabel[role="missing"] {{
     background: {t.alt}; border: 1px solid {t.border}; color: {t.dim};
 }}
+QLabel[role="ok"] {{ color: {t.ok}; font-size: 12px; }}
 QLabel[role="danger"] {{ color: {t.danger}; font-size: 12px; }}
 QLabel[role="placeholder"] {{ color: {t.dim}; font-size: 13px; }}
 QFrame[role="card"] {{

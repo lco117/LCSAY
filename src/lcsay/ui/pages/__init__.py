@@ -109,6 +109,10 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .ocr import OcrPage
 
         return OcrPage(ctx, spec, parent)
+    if spec.key == "about":
+        from .about import AboutPage
+
+        return AboutPage(ctx, spec, parent)
     if spec.key == "output":
         from .output import OutputPage
 

@@ -1,0 +1,266 @@
+"""关于页：自动加载模型、三个热键（录制 / 应用 / 恢复默认）、主题、界面语言、日志级别、
+数据目录与日志、向导、版本与检查更新、项目主页。
+
+字段与文案照搬 Tk 版 `SettingsPagesMixin._build_about` 与 `app_parts/hotkeys.py`。
+"""
+
+from __future__ import annotations
+
+import webbrowser
+
+from PySide6.QtCore import QEvent, QObject, QSize, Qt
+from PySide6.QtGui import QIcon, QKeyEvent
+from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QWidget
+
+from ... import __version__
+from ...hotkey import HotkeyError, canonical, format_hotkey, parse_hotkey
+from ...i18n import LANGUAGES as UI_LANGUAGES
+from ...i18n import current_language, set_language, tr
+from ...paths import asset_path, data_dir, logs_dir
+from ...ui_common import HOTKEY_DEFAULTS, HOTKEY_ROWS
+from ..context import AppContext
+from ..controllers import ensure_controllers
+from ..forms import Card, FormBuilder, hbox
+from ..hotkeys import is_modifier_event, key_from_qt, modifiers_from_qt
+from ..theme import Tokens
+from ..widgets.controls import Combo
+from . import Page, PageSpec
+
+PROJECT_URL = "https://github.com/lco117/LCSAY"
+
+
+class AboutPage(Page):
+    def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
+        super().__init__(ctx, spec, parent=parent)
+        ensure_controllers(ctx)
+        assert ctx.hotkeys is not None
+        self.hotkeys = ctx.hotkeys
+        self._recording: str | None = None
+        self.entries: dict[str, QLineEdit] = {}
+        self.record_buttons: dict[str, QPushButton] = {}
+        self.status_labels: dict[str, QLabel] = {}
+
+        card = Card(parent=self)
+        FormBuilder(ctx, card.grid, card).check(
+            "auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
+        self.body.addWidget(card)
+
+        self._build_hotkeys()
+        self._build_general()
+        self.body.addStretch(1)
+
+        self.hotkeys.changed.connect(self._refresh_dirty)
+        ctx.theme_changed.connect(self._on_theme)
+        self._refresh_dirty()
+
+    # ---------- 热键 ----------
+    def _build_hotkeys(self) -> None:
+        card = Card("热键",
+                    tr("三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。",
+                       apply=tr("应用热键")), parent=self)
+        self.hotkey_card = card
+        form = FormBuilder(self.ctx, card.grid, card)
+        for key, label in HOTKEY_ROWS:
+            entry = QLineEdit(str(getattr(self.ctx.settings, key, "") or ""), card)
+            entry.setFixedWidth(200)
+            entry.textChanged.connect(self._refresh_dirty)
+            entry.editingFinished.connect(lambda k=key: self._normalize(k))
+            entry.installEventFilter(self)
+            record = QPushButton(tr("录制"), card)
+            record.clicked.connect(lambda _c=False, k=key: self._toggle_record(k))
+            status = QLabel("", card)
+            status.setProperty("role", "hint")
+            form.add_row(label, hbox(entry, record, 10, status, -1))
+            self.entries[key] = entry
+            self.record_buttons[key] = record
+            self.status_labels[key] = status
+        self.apply_btn = QPushButton(tr("应用热键"), card)
+        self.apply_btn.setProperty("kind", "primary")
+        self.apply_btn.clicked.connect(self._apply)
+        # 恢复默认走普通按钮：有边框，看得出来是个按钮，不是一行灰字
+        reset = QPushButton(tr("恢复默认"), card)
+        reset.clicked.connect(self._reset)
+        holder = QWidget(card)
+        holder.setLayout(hbox(self.apply_btn, reset, -1))
+        form.add_full(holder)
+        self.body.addWidget(card)
+
+    def _edit_value(self, key: str) -> str:
+        """输入框里当前这串（空 = 用默认值，和注册时的处理一致）。"""
+        raw = self.entries[key].text().strip()
+        return canonical(raw) or canonical(HOTKEY_DEFAULTS[key])
+
+    def _refresh_dirty(self) -> None:
+        """应用按钮：没有改动 = 灰且点不动；有改动 = 主色可点。每行写注册结果或「待应用」。"""
+        dirty = False
+        for key, _label in HOTKEY_ROWS:
+            pending = self._edit_value(key) != self.hotkeys.applied.get(key, "")
+            dirty = dirty or pending
+            label = self.status_labels[key]
+            if pending:
+                text, ok = tr("待应用"), None
+            else:
+                text, ok = self.hotkeys.notes.get(key, ("", None))
+            label.setText(text)
+            role = "hint" if ok is None else ("ok" if ok else "danger")
+            if label.property("role") != role:
+                label.setProperty("role", role)
+                label.style().unpolish(label)
+                label.style().polish(label)
+        self.apply_btn.setEnabled(dirty)
+
+    def _normalize(self, key: str) -> None:
+        """失焦时把写法归一：Alt+Shift 和 shift+alt 是同一组键，只留一种顺序。"""
+        entry = self.entries[key]
+        raw = entry.text().strip()
+        if not raw:
+            return
+        try:
+            parse_hotkey(raw)
+        except HotkeyError:
+            return
+        spec = canonical(raw)
+        if spec != raw:
+            entry.setText(spec)
+
+    def _toggle_record(self, key: str) -> None:
+        """点「录制」之后，下一次按键就当成这一行的新热键；再点同一个按钮是取消。"""
+        if self._recording is not None:
+            same = self._recording == key
+            self._stop_record(cancel=True)
+            if same:
+                return
+        self._recording = key
+        self.record_buttons[key].setText(tr("按组合键…"))
+        self.entries[key].setFocus()
+        self.ctx.flash(tr("按下想用的组合键；单按 Esc 取消"))
+
+    def _stop_record(self, cancel: bool = False) -> None:
+        self._recording = None
+        for button in self.record_buttons.values():
+            button.setText(tr("录制"))
+        if cancel:
+            self.ctx.flash(tr("已取消录制"))
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (self._recording is None or event.type() != QEvent.Type.KeyPress
+                or watched is not self.entries.get(self._recording)):
+            return False
+        assert isinstance(event, QKeyEvent)
+        key_name = self._recording
+        mods = modifiers_from_qt(event.modifiers())
+        if is_modifier_event(event):
+            self.record_buttons[key_name].setText(mods or tr("按组合键…"))
+            return True
+        if event.key() == Qt.Key.Key_Escape and not mods:
+            self._stop_record(cancel=True)
+            return True
+        key = key_from_qt(event)
+        if key is None:
+            return True
+        if not mods and not (key.startswith("f") and key[1:].isdigit()):
+            self.ctx.flash(tr("热键至少要带一个修饰键（Ctrl / Alt / Shift / Win）"))
+            return True
+        # 只写进输入框：真正注册发生在「应用热键」（录一次就抢一次系统热键，半成品会先生效）
+        spec = canonical(f"{mods}+{key}" if mods else key)
+        self._stop_record(cancel=False)
+        self.entries[key_name].setText(spec)
+        self.ctx.flash(tr("已填入 {hk}；点「{apply}」生效",
+                          hk=format_hotkey(spec), apply=tr("应用热键")))
+        return True
+
+    def _reset(self) -> None:
+        """三行一起回到默认值：只填输入框，和「录制」一样要经过「应用热键」。"""
+        for key, _label in HOTKEY_ROWS:
+            self.entries[key].setText(HOTKEY_DEFAULTS[key])
+        self.ctx.flash(tr("已填入默认热键；点「{apply}」生效", apply=tr("应用热键")))
+
+    def _apply(self) -> None:
+        """点「应用热键」才真的去 RegisterHotKey。"""
+        specs: dict[str, str] = {}
+        for key, _label in HOTKEY_ROWS:
+            raw = self._edit_value(key)
+            try:
+                parse_hotkey(raw)
+            except HotkeyError as exc:
+                self.hotkeys.notes[key] = (tr("格式不对"), False)
+                self._refresh_dirty()
+                self.ctx.flash(tr("热键 {hk} 认不出来：{why}").format(
+                    hk=raw or "—", why=str(exc)[:60]))
+                return
+            specs[key] = raw
+        for key, spec in specs.items():
+            setattr(self.ctx.settings, key, spec)
+            self.entries[key].setText(spec)     # 输入框里也统一成同一个顺序
+        self.ctx.save_now()
+        self.hotkeys.register_all()
+        self.ctx.flash(tr("热键已应用：{hk}", hk=format_hotkey(specs["hotkey"])))
+
+    # ---------- 外观 / 语言 / 日志 / 其它 ----------
+    def _build_general(self) -> None:
+        card = Card(parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
+        self.theme_combo = Combo(card)
+        for name, label in (("dark", "深色"), ("light", "浅色")):
+            self.theme_combo.addItem(tr(label), name)
+        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.ctx.tokens.name)))
+        self.theme_combo.currentIndexChanged.connect(
+            lambda _i: self.ctx.set_theme(str(self.theme_combo.currentData())))
+        form.add_row("外观主题", self.theme_combo, stretch=False)
+
+        self.lang_combo = Combo(card)
+        for code, name in UI_LANGUAGES:
+            self.lang_combo.addItem(f"{code} {name}", code)
+        self.lang_combo.setCurrentIndex(max(0, self.lang_combo.findData(current_language())))
+        self.lang_combo.currentIndexChanged.connect(self._on_lang_change)
+        form.add_row("界面语言", self.lang_combo, stretch=False)
+
+        form.combo("log_level", "日志级别",
+                   [(level, level) for level in ("DEBUG", "INFO", "WARNING", "ERROR")],
+                   translate=False, width=180)
+
+        open_data = QPushButton(tr("打开数据目录"), card)
+        open_data.clicked.connect(lambda: self.ctx.open_path(data_dir()))
+        open_logs = QPushButton(tr("打开日志"), card)
+        open_logs.clicked.connect(lambda: self.ctx.open_path(logs_dir()))
+        wizard = QPushButton(tr("首次设置向导"), card)
+        wizard.clicked.connect(self.ctx.wizard_requested)
+        holder = QWidget(card)
+        holder.setLayout(hbox(open_data, open_logs, wizard, -1))
+        form.add_full(holder)
+        version = QLabel(f"LCSAY v{__version__} · MIT License · Qwen3-ASR + Index-Translate", card)
+        version.setProperty("role", "hint")
+        form.add_full(version)
+        # 项目主页：GitHub 的猫头。深色主题用白的、浅色用深灰的（白图在浅色按钮上会糊）
+        self.home_btn = QPushButton(tr("项目主页"), card)
+        self.home_btn.setProperty("kind", "ghost")
+        self.home_btn.setIconSize(QSize(18, 18))
+        self.home_btn.clicked.connect(lambda: webbrowser.open(PROJECT_URL))
+        update = QPushButton(tr("检查更新"), card)
+        update.clicked.connect(self.ctx.update_check_requested)
+        holder = QWidget(card)
+        holder.setLayout(hbox(self.home_btn, update, -1))
+        form.add_full(holder)
+        self._on_theme(self.ctx.tokens)
+        self.body.addWidget(card)
+
+    def _on_theme(self, tokens: Tokens) -> None:
+        name = "github.png" if tokens.is_dark else "github-dark.png"
+        self.home_btn.setIcon(QIcon(str(asset_path(name))))
+        combo = getattr(self, "theme_combo", None)
+        if combo is not None and combo.currentData() != tokens.name:
+            combo.blockSignals(True)
+            combo.setCurrentIndex(max(0, combo.findData(tokens.name)))
+            combo.blockSignals(False)
+
+    def _on_lang_change(self, _index: int) -> None:
+        """换界面语言：存盘 + 重建页面（不用重启）。"""
+        code = str(self.lang_combo.currentData() or "zh")
+        s = self.ctx.settings
+        if code == s.ui_lang == current_language():
+            return
+        # 第一次选界面语言：顺手把三条通道的语言对定下来（之后再换不会覆盖用户改过的）
+        s.apply_first_run_languages(code)
+        s.ui_lang = set_language(code)
+        self.ctx.schedule_save()
+        self.ctx.rebuild_requested.emit()

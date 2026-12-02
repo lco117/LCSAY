@@ -61,3 +61,42 @@ def test_translate_local_toggle_swaps_profile(qtbot, ctx):
     switch.setChecked(False)
     assert ctx.settings.engine == ENGINE_INDEX
     assert ctx.settings.api_key == "sk-remote"   # 云端那份原样还回来
+
+
+def test_hotkey_record_and_dirty(qtbot, ctx):
+    from PySide6.QtCore import Qt
+
+    from lcsay.ui.pages.about import AboutPage
+
+    page = AboutPage(ctx, PAGES[page_index("about")])
+    qtbot.addWidget(page)
+    page.show()
+    assert not page.apply_btn.isEnabled()            # 没改动：应用按钮灰着
+    page._toggle_record("ocr_hotkey")
+    entry = page.entries["ocr_hotkey"]
+    qtbot.keyClick(entry, Qt.Key.Key_K, Qt.KeyboardModifier.ControlModifier
+                   | Qt.KeyboardModifier.ShiftModifier)
+    assert entry.text() == "ctrl+shift+k"
+    assert page._recording is None
+    assert page.apply_btn.isEnabled()
+    assert page.status_labels["ocr_hotkey"].text() == "待应用"
+    page._toggle_record("hotkey")                    # 裸字母不收，Esc 取消
+    qtbot.keyClick(page.entries["hotkey"], Qt.Key.Key_A)
+    assert page._recording == "hotkey"
+    qtbot.keyClick(page.entries["hotkey"], Qt.Key.Key_Escape)
+    assert page._recording is None
+
+
+def test_language_change_rebuilds_pages(qtbot, ctx):
+    from lcsay.ui.main_window import MainWindow
+
+    win = MainWindow(ctx)
+    qtbot.addWidget(win)
+    win.show_page(page_index("about"))
+    about = win.current_page
+    about.lang_combo.setCurrentIndex(about.lang_combo.findData("en"))
+    assert ctx.settings.ui_lang == "en"
+    assert win.current_page is not about                 # 整页重建了
+    assert win.stack.currentIndex() == page_index("about")
+    assert win.sidebar.buttons[0].text().strip() == "Control"
+    win.allow_close()

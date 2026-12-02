@@ -373,4 +373,8 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
         ctx.models = ModelController(ctx, parent=ctx)
     if ctx.speaker is None:
         ctx.speaker = SpeakerController(ctx, parent=ctx)
+    if ctx.hotkeys is None:
+        from .hotkeys import HotkeyController
+
+        ctx.hotkeys = HotkeyController(ctx, parent=ctx)
     return ctx.models, ctx.speaker
