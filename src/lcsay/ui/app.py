@@ -92,14 +92,16 @@ class LcsayQtApp:
         self.ctx.saved.connect(self._after_save)
         self.ctx.bridge.engine_event.connect(self._on_engine_event)
         self.window = MainWindow(self.ctx)
-        self.window.close_requested.connect(self.quit)
         from .ocr_flow import OcrController
         from .overlay_bar import OverlayDriver
         from .pins import SpeakerPinController
+        from .tray import TrayController
 
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.ocr = OcrController(self.ctx, parent=self.ctx)
+        self.tray = TrayController(self.ctx, self.window, self.show_window, self.quit,
+                                   parent=self.ctx)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self._quitting = False
 
@@ -160,6 +162,7 @@ class LcsayQtApp:
 
     def start(self) -> None:
         self.window.show()
+        self.tray.start()
         self.ctx.bridge.start()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.register_all()
@@ -175,6 +178,7 @@ class LcsayQtApp:
         watchdog.start()
         self.ctx.closing = True
         self.ctx.bridge.stop()
+        self.tray.stop()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.stop_all()
         self.overlay.close()

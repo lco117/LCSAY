@@ -101,6 +101,12 @@ def build_qss(t: Tokens) -> str:
 QWidget#Root, QWidget#Content, QStackedWidget#Pages, QWidget#Page {{
     background: {t.bg};
 }}
+QMenu {{
+    background: {t.surface}; border: 1px solid {t.border}; padding: 4px;
+}}
+QMenu::item {{ padding: 6px 24px; border-radius: 6px; background: transparent; }}
+QMenu::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
+QMenu::separator {{ height: 1px; background: {t.line}; margin: 4px 8px; }}
 QToolTip {{
     background: {t.alt}; color: {t.text}; border: 1px solid {t.border};
     padding: 6px 8px; border-radius: 6px;
