@@ -123,7 +123,7 @@ class PinSpeakerMixin:
     def _refresh_speaker_device(self) -> None:
         """刷新设备候选：默认的 WASAPI 回环排第一，其余回环与混音设备跟在后面。"""
         try:
-            from .audio_loop import default_output_name, list_loopback_devices, list_mix_devices
+            from ..audio_loop import default_output_name, list_loopback_devices, list_mix_devices
 
             default_name = default_output_name()
             devices = list_loopback_devices() + list_mix_devices()
@@ -178,7 +178,7 @@ class PinSpeakerMixin:
         if not self.settings.speaker_pin:
             return
         try:
-            from .pinbox import PinBox
+            from ..pinbox import PinBox
 
             self.speaker_pin = PinBox(
                 self.root, self.palette, title=tr("扬声器通道"),
@@ -214,7 +214,7 @@ class PinSpeakerMixin:
             return
         over_left, over_top, over_right, over_bottom = (int(v) for v in box)
         try:
-            from .screen import virtual_screen
+            from ..screen import virtual_screen
 
             _, _, _, height = virtual_screen()
         except Exception:  # noqa: BLE001
@@ -231,7 +231,7 @@ class PinSpeakerMixin:
             except Exception:                   # noqa: BLE001
                 pass
         try:
-            from .pinbox import PinBox
+            from ..pinbox import PinBox
 
             self.ocr_pin = PinBox(self.root, self.palette, title=tr("图像识别"),
                                   x=over_left, y=y, lines=4, width=pin_width,
@@ -318,7 +318,7 @@ class PinSpeakerMixin:
     # ---------- 扬声器窗口的显示配置 ----------
     def _pin_style(self):
         """设置 → `PinStyle`。窗口、齿轮菜单、设置页读的是同一份。"""
-        from .pinbox import PinStyle
+        from ..pinbox import PinStyle
 
         s = self.settings
         return PinStyle(
@@ -415,7 +415,7 @@ class PinSpeakerMixin:
 
     def _reset_pin_style(self) -> None:
         """恢复默认样式，尺寸一起重置回「宽 520 × 约十行」。"""
-        from .pinbox import PinStyle, default_size
+        from ..pinbox import PinStyle, default_size
 
         width, height = default_size()
         fresh = PinStyle()

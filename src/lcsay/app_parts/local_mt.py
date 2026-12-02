@@ -152,10 +152,10 @@ class LocalMtMixin:
             return progress
 
         def work() -> None:
-            from .models import DownloadCanceled
+            from ..models import DownloadCanceled
 
             try:
-                from .local_models import download_model, ensure_runtime
+                from ..local_models import download_model, ensure_runtime
 
                 payload = {"step": "runtime"}
                 self.events.put(("mt_local_progress", payload))

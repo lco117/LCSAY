@@ -31,7 +31,7 @@ class OcrMixin:
     # ---------- OCR 页：下载、框选、启停 ----------
     def _refresh_ocr_labels(self) -> None:
         try:
-            from .ocr_models import status as ocr_status
+            from ..ocr_models import status as ocr_status
 
             info = ocr_status()
         except Exception as exc:                # noqa: BLE001 - 状态读不到不该崩页面
@@ -124,8 +124,8 @@ class OcrMixin:
         cancel = self._ocr_cancel
 
         def work() -> None:
-            from .models import DownloadCanceled
-            from .ocr_models import download
+            from ..models import DownloadCanceled
+            from ..ocr_models import download
 
             def progress(have: int, total: int) -> None:
                 self.events.put(("ocr_progress", {"have": have, "total": total}))
@@ -245,7 +245,7 @@ class OcrMixin:
             self._flash_status(tr("图像识别没启用：先在「图像识别」页打开开关"))
             return
         try:
-            from .screen import virtual_screen
+            from ..screen import virtual_screen
 
             left, top, width, height = virtual_screen()
         except Exception as exc:                # noqa: BLE001
