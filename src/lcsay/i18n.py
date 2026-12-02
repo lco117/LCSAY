@@ -3178,3 +3178,64 @@ _PIN_STYLE_MORE: dict[str, dict[str, str]] = {
 }
 for _code, _table in _PIN_STYLE_MORE.items():
     CATALOG.setdefault(_code, {}).update(_table)
+
+
+# ---- 更新提示：版本胶囊、更新内容对话框 ----
+_UPDATE_NOTES_TERMS: dict[str, dict[str, str]] = {
+    "en": {
+        "发现新版本": "New version available",
+        "查看更新内容 ›": "What's new ›",
+        "{size} MB · 下载后自动替换并重启": "{size} MB · replaces itself and restarts",
+        "更新内容": "What's new",
+        "在网页查看": "Open in browser",
+        "正在加载更新内容…": "Loading release notes…",
+        "这个版本没有填写更新说明。": "This release has no notes.",
+    },
+    "ja": {
+        "发现新版本": "新しいバージョンがあります",
+        "查看更新内容 ›": "更新内容を見る ›",
+        "{size} MB · 下载后自动替换并重启": "{size} MB · ダウンロード後に自動置換して再起動",
+        "更新内容": "更新内容",
+        "在网页查看": "ブラウザで開く",
+        "正在加载更新内容…": "更新内容を読み込み中…",
+        "这个版本没有填写更新说明。": "このバージョンには更新説明がありません。",
+    },
+    "de": {
+        "发现新版本": "Neue Version verfügbar",
+        "查看更新内容 ›": "Was ist neu ›",
+        "{size} MB · 下载后自动替换并重启": "{size} MB · ersetzt sich selbst und startet neu",
+        "更新内容": "Was ist neu",
+        "在网页查看": "Im Browser öffnen",
+        "正在加载更新内容…": "Versionshinweise werden geladen…",
+        "这个版本没有填写更新说明。": "Für diese Version gibt es keine Hinweise.",
+    },
+    "ko": {
+        "发现新版本": "새 버전이 있습니다",
+        "查看更新内容 ›": "업데이트 내용 보기 ›",
+        "{size} MB · 下载后自动替换并重启": "{size} MB · 다운로드 후 자동 교체·재시작",
+        "更新内容": "업데이트 내용",
+        "在网页查看": "브라우저에서 열기",
+        "正在加载更新内容…": "업데이트 내용을 불러오는 중…",
+        "这个版本没有填写更新说明。": "이 버전에는 업데이트 설명이 없습니다.",
+    },
+    "es": {
+        "发现新版本": "Nueva versión disponible",
+        "查看更新内容 ›": "Novedades ›",
+        "{size} MB · 下载后自动替换并重启": "{size} MB · se reemplaza y reinicia",
+        "更新内容": "Novedades",
+        "在网页查看": "Abrir en el navegador",
+        "正在加载更新内容…": "Cargando las novedades…",
+        "这个版本没有填写更新说明。": "Esta versión no tiene notas.",
+    },
+    "ru": {
+        "发现新版本": "Доступна новая версия",
+        "查看更新内容 ›": "Что нового ›",
+        "{size} MB · 下载后自动替换并重启": "{size} MB · заменит себя и перезапустится",
+        "更新内容": "Что нового",
+        "在网页查看": "Открыть в браузере",
+        "正在加载更新内容…": "Загрузка списка изменений…",
+        "这个版本没有填写更新说明。": "У этой версии нет описания.",
+    },
+}
+for _code, _table in _UPDATE_NOTES_TERMS.items():
+    CATALOG.setdefault(_code, {}).update(_table)

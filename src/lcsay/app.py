@@ -67,7 +67,8 @@ from .theme import (
     apply_style,
     palette_for,
 )
-from .update import DownloadProgress, UpdateError, Updater, is_due, save_state
+from .update import DownloadProgress, ReleaseNote, UpdateError, Updater, is_due, save_state
+from .update_ui import ChangelogDialog, ProgressBar, plain_summary
 
 log = logging.getLogger("app")
 
@@ -315,6 +316,9 @@ class LCSAYApp:
         self.update_progress = DownloadProgress()
         self.update_cancel = threading.Event()
         self.update_busy = False
+        self.update_notes: list[ReleaseNote] | None = None   # None = 还在取
+        self.update_notes_tag = ""
+        self._changelog: ChangelogDialog | None = None
         self._model_loading = False
         self.hotkey: HotkeyListener | None = None
         self.speaker_hotkey: HotkeyListener | None = None
@@ -607,6 +611,7 @@ class LCSAYApp:
                 wizard.render()           # 文案跟着新语言重画，圈还圈在新控件上
             except Exception as exc:      # noqa: BLE001
                 log.info("向导重画失败：%s", exc)
+        self._close_changelog()           # 对话框没跟着重建，旧配色的直接关掉
         if self._toast_visible and self.update_info is not None:
             self._show_update_toast(self.update_info)
         self._schedule_save()
@@ -4145,26 +4150,49 @@ class LCSAYApp:
 
     # ---------- 更新提示（左下角卡片） ----------
     def _build_update_toast(self) -> None:
-        """屏幕左下角的更新卡片：标题 + 规格 + 三个按钮，默认隐藏。"""
+        """屏幕左下角的更新卡片：标题 + 版本胶囊 + 更新摘要 + 三个按钮，默认隐藏。"""
         p = self.palette
         self.toast = tk.Frame(self.root, bg=p.surface, bd=0, highlightthickness=1,
                               highlightbackground=p.border)
         inner = tk.Frame(self.toast, bg=p.surface)
-        inner.pack(fill="both", expand=True, padx=16, pady=12)
+        inner.pack(fill="both", expand=True, padx=16, pady=14)
 
         head = tk.Frame(inner, bg=p.surface)
         head.pack(fill="x")
         self.toast_title = tk.Label(head, text="", bg=p.surface, fg=p.text,
                                     font=(BASE_FONT, 11, "bold"), anchor="w")
         self.toast_title.pack(side="left")
+        self.toast_pill = tk.Label(head, text="", bg=p.surface_alt, fg=p.accent,
+                                   font=(BASE_FONT, 9, "bold"), padx=8, pady=1)
+        self.toast_pill.pack(side="left", padx=(8, 0))
         self.toast_close = tk.Label(head, text="×", bg=p.surface, fg=p.text_dim,
                                     font=(BASE_FONT, 12), cursor="hand2")
         self.toast_close.pack(side="right")
         self.toast_close.bind("<Button-1>", lambda _e: self._hide_update_toast())
 
-        self.toast_detail = tk.Label(inner, text="", bg=p.surface, fg=p.text_dim,
-                                     font=(BASE_FONT, 10), anchor="w", justify="left")
-        self.toast_detail.pack(fill="x", pady=(5, 10))
+        # 摘要与「查看更新内容」：内容来自网络，用普通 Label（不过 tr）
+        self._toast_notes = tk.Frame(inner, bg=p.surface)
+        self._toast_notes.pack(fill="x", pady=(8, 0))
+        self.toast_summary = tk.Label(self._toast_notes, text="", bg=p.surface, fg=p.text,
+                                      font=(BASE_FONT, 10), anchor="w", justify="left",
+                                      wraplength=330)
+        self.toast_link = tk.Label(self._toast_notes, text="", bg=p.surface, fg=p.accent,
+                                   font=(BASE_FONT, 10), anchor="w", cursor="hand2")
+        self.toast_link.bind("<Button-1>", lambda _e: self._open_changelog())
+        self.toast_link.bind("<Enter>", lambda _e: self.toast_link.configure(
+            font=(BASE_FONT, 10, "underline")))
+        self.toast_link.bind("<Leave>", lambda _e: self.toast_link.configure(
+            font=(BASE_FONT, 10)))
+
+        footer = tk.Frame(inner, bg=p.surface)
+        footer.pack(fill="x", pady=(8, 10))
+        self._toast_barwrap = tk.Frame(footer, bg=p.surface)
+        self._toast_barwrap.pack(fill="x")
+        self.toast_bar = ProgressBar(self._toast_barwrap, p, height=6, bg=p.surface)
+        self.toast_detail = tk.Label(footer, text="", bg=p.surface, fg=p.text_dim,
+                                     font=(BASE_FONT, 10), anchor="w", justify="left",
+                                     wraplength=330)
+        self.toast_detail.pack(fill="x")
 
         row = tk.Frame(inner, bg=p.surface)
         row.pack(fill="x")
@@ -4183,13 +4211,35 @@ class LCSAYApp:
 
         self._toast_visible = False
 
+    def _toast_show_bar(self, show: bool) -> None:
+        if show:
+            if not self.toast_bar.winfo_manager():
+                self.toast_bar.pack(fill="x", pady=(0, 6))
+        else:
+            self.toast_bar.pack_forget()
+            self.toast_bar.set(0)
+
+    def _toast_set_summary(self, text: str) -> None:
+        """摘要为空就整行收起；「查看更新内容」始终在（对话框自己会去取全文）。"""
+        self.toast_summary.pack_forget()
+        self.toast_link.pack_forget()
+        if text:
+            self.toast_summary.configure(text=text)
+            self.toast_summary.pack(fill="x")
+        self.toast_link.configure(text=tr("查看更新内容 ›"))
+        self.toast_link.pack(fill="x", pady=(4 if text else 0, 0))
+
     def _show_update_toast(self, info) -> None:
         self.update_info = info
         size = info.zip_asset.size if info.zip_asset else 0
-        self.toast_title.configure(text=tr("LCSAY {ver} 可用", ver=info.tag.lstrip("v")))
+        self.toast_title.configure(text=tr("发现新版本"))
+        self.toast_pill.configure(
+            text=f"{self.updater.current_version} → {info.tag.lstrip('v')}")
         self.toast_detail.configure(text=tr(
-            "当前 {cur} · 新版本 {size} MB · 下载后自动替换并重启",
-            cur=self.updater.current_version, size=f"{size / 1024 / 1024:.1f}"))
+            "{size} MB · 下载后自动替换并重启", size=f"{size / 1024 / 1024:.1f}"))
+        notes = self.update_notes if self.update_notes_tag == info.tag else None
+        self._toast_set_summary(plain_summary(notes[0].body if notes else info.notes))
+        self._toast_show_bar(False)
         self.toast_primary.configure_text("下载并安装")
         self.toast_primary.set_enabled(True)
         self.toast_later.set_enabled(True)
@@ -4197,6 +4247,60 @@ class LCSAYApp:
         self._toast_visible = True
         self.toast.place(relx=0.014, rely=0.985, anchor="sw")
         self.toast.lift()
+        self._ensure_update_notes(info)
+
+    # ---------- 更新内容 ----------
+    def _ensure_update_notes(self, info) -> None:
+        """后台取「当前版本 → 新版本」之间每个版本的更新说明（取不到不影响更新）。"""
+        if self.update_notes_tag == info.tag:
+            return
+        self.update_notes_tag = info.tag
+        self.update_notes = None
+
+        def work() -> None:
+            try:
+                notes = self.updater.fetch_changelog(info)
+            except Exception as exc:  # noqa: BLE001
+                log.info("取更新内容失败：%s", exc)
+                notes = []
+            self.events.put(("update_notes", {"tag": info.tag, "notes": notes}))
+
+        threading.Thread(target=work, name="update-notes", daemon=True).start()
+
+    def _on_update_notes(self, payload: dict) -> None:
+        info = self.update_info
+        if info is None or payload.get("tag") != info.tag:
+            return
+        notes = list(payload.get("notes") or [])
+        self.update_notes = notes
+        if notes and self._toast_visible and not self.update_busy:
+            self._toast_set_summary(plain_summary(notes[0].body))
+        if self._changelog is not None and self._changelog.alive():
+            self._changelog.set_notes(notes)
+
+    def _open_changelog(self) -> None:
+        info = self.update_info
+        if info is None:
+            return
+        if self._changelog is not None and self._changelog.alive():
+            self._changelog.lift()
+            return
+        home = self.updater.home
+        web = f"{home}/changelog#{info.tag}" if home else info.html_url
+        self._changelog = ChangelogDialog(
+            self.root, self.palette, self.updater.current_version, info.tag, web,
+            on_install=None if self.update_busy else self._start_update)
+        if self.update_notes is not None:
+            self._changelog.set_notes(self.update_notes)
+        elif (info.notes or "").strip():
+            self._changelog.set_notes([ReleaseNote(info.tag, info.name, info.published_at,
+                                                   info.notes)])
+        self._changelog.lift()
+
+    def _close_changelog(self) -> None:
+        if self._changelog is not None:
+            self._changelog.close()
+            self._changelog = None
 
     def _hide_update_toast(self) -> None:
         self._toast_visible = False
@@ -4230,7 +4334,7 @@ class LCSAYApp:
 
     def _check_update_worker(self, manual: bool = False) -> None:
         try:
-            info = self.updater.check()
+            info = self.updater.check(manual=manual)
             save_state(last_check_ts=time.time())
             if info is None:
                 if manual:
@@ -4276,6 +4380,7 @@ class LCSAYApp:
         self.update_cancel.clear()
         self.update_progress = DownloadProgress()
         self.toast_primary.configure_text("下载中…")
+        self._toast_show_bar(True)
         self.toast_primary.set_enabled(False)
         self.toast_later.set_enabled(False)
         self.toast_skip.set_enabled(False)
@@ -4305,6 +4410,9 @@ class LCSAYApp:
         if not self.update_busy:
             return
         total = progress.total or 0
+        if progress.phase in ("downloading", "verifying", "staged"):
+            self.toast_bar.set(1.0 if progress.phase != "downloading"
+                               else progress.percent / 100.0)
         if progress.phase == "downloading":
             detail = tr("下载中 {pct}% · {done} / {total} MB",
                         pct=f"{progress.percent:.0f}",
@@ -4321,6 +4429,7 @@ class LCSAYApp:
     def _update_failed(self, message: str) -> None:
         self.update_busy = False
         self._model_loading = False
+        self._toast_show_bar(False)
         self.toast_primary.configure_text("重试")
         self.toast_primary.set_enabled(True)
         self.toast_later.set_enabled(True)
@@ -4486,6 +4595,8 @@ class LCSAYApp:
                 self._apply_caption(payload)
             elif name == "update":
                 self._show_update_toast(payload)
+            elif name == "update_notes":
+                self._on_update_notes(payload)
             elif name == "update_error":
                 self._update_failed(str(payload.get("message", "")))
             elif name == "update_done":
