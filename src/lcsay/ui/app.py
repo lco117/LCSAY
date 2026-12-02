@@ -91,6 +91,8 @@ class LcsayQtApp:
 
         self.ctx.saved.connect(self._after_save)
         self.ctx.bridge.engine_event.connect(self._on_engine_event)
+        self._sent_summary = ""
+        self.ctx.bridge.state.connect(self._on_state)
         self.window = MainWindow(self.ctx)
         from .ocr_flow import OcrController
         from .overlay_bar import OverlayDriver
@@ -143,6 +145,17 @@ class LcsayQtApp:
             self.ctx.flash(f"已粘贴 {data.get('chars', 0)} 字到前台窗口")
         elif name in ("error", "info"):
             self.ctx.flash(str(data.get("message", "")))
+
+    def _on_state(self, state: dict) -> None:
+        """一段话发完后在状态栏写发送统计；只在数字变了时写，免得盖掉别的提示。"""
+        incr = state.get("incr") or {}
+        if state.get("phase") not in ("ready", "idle") or not incr.get("published"):
+            return
+        summary = (f"已发 {incr['published']} 句 · 平均 {incr.get('avg_ms', 0)} ms · "
+                   f"重试 {incr.get('retries', 0)}")
+        if summary != self._sent_summary:
+            self._sent_summary = summary
+            self.ctx.flash(summary)
 
     def _do_toggle(self) -> None:
         post = self.ctx.bridge.post
