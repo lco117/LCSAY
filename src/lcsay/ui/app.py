@@ -95,6 +95,7 @@ class LcsayQtApp:
         from .ocr_flow import OcrController
         from .overlay_bar import OverlayDriver
         from .pins import SpeakerPinController
+        from .startup import StartupController
         from .tray import TrayController
         from .updates import UpdateController
 
@@ -104,6 +105,7 @@ class LcsayQtApp:
         self.tray = TrayController(self.ctx, self.window, self.show_window, self.quit,
                                    parent=self.ctx)
         self.updates = UpdateController(self.ctx, self.window, self.quit, parent=self.ctx)
+        self.startup = StartupController(self.ctx, self.window, self.updates, parent=self.ctx)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self._quitting = False
 
@@ -169,8 +171,7 @@ class LcsayQtApp:
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.register_all()
         self.speaker_pin.start()
-        self.updates.report_last_failure()
-        self.updates.schedule_check()
+        self.startup.start()
 
     def quit(self) -> None:
         """真正退出：存盘、关引擎、退事件循环。"""
@@ -183,6 +184,7 @@ class LcsayQtApp:
         self.ctx.closing = True
         self.ctx.bridge.stop()
         self.tray.stop()
+        self.startup.close()
         self.updates.close()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.stop_all()
