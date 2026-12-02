@@ -88,10 +88,18 @@ class LcsayQtApp:
 
         ensure_controllers(self.ctx)
 
+        self.ctx.saved.connect(self._after_save)
         self.window = MainWindow(self.ctx)
         self.window.close_requested.connect(self.quit)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self._quitting = False
+
+    def _after_save(self) -> None:
+        """每次落盘后：热词表热更新给已加载的会话（同 Tk 版 `_save`）。"""
+        try:
+            self.engine.apply_hotwords()
+        except Exception as exc:                # noqa: BLE001
+            log.info("推送热词表失败：%s", exc)
 
     def start(self) -> None:
         self.window.show()

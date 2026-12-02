@@ -176,6 +176,9 @@ QPushButton[kind="primary"]:hover {{ background: {t.accent_text}; }}
 QPushButton[kind="danger"] {{
     background: {t.danger}; color: #ffffff; border: 0; font-weight: 700;
 }}
+QPushButton[kind="primary"]:disabled, QPushButton[kind="danger"]:disabled {{
+    background: {t.track}; color: {t.dim};
+}}
 QPushButton[kind="ghost"] {{ border: 0; color: {t.dim}; }}
 QPushButton[kind="ghost"]:hover {{ color: {t.text}; }}
 

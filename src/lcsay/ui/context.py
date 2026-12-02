@@ -46,6 +46,8 @@ class AppContext(QObject):
         self.models: ModelController | None = None
         self.speaker: SpeakerController | None = None
         self.closing = False
+        #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
+        self.last_ocr_result = ""
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(SAVE_DEBOUNCE_MS)

@@ -101,6 +101,14 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .asr import AsrPage
 
         return AsrPage(ctx, spec, parent)
+    if spec.key == "hotwords":
+        from .hotwords import HotwordsPage
+
+        return HotwordsPage(ctx, spec, parent)
+    if spec.key == "ocr":
+        from .ocr import OcrPage
+
+        return OcrPage(ctx, spec, parent)
     if spec.key == "output":
         from .output import OutputPage
 
