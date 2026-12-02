@@ -1,0 +1,376 @@
+"""跨页面的业务状态：语音识别模型（下载 / 加载）、扬声器通道开关。
+
+Tk 版这些逻辑散在 Mixin 里，直接改各页的控件；Qt 版收进两个 QObject：
+状态放在这里，变了就发信号，页面只负责按状态画。这样「语音识别」页、首页的通道卡片、
+热键、托盘看到的永远是同一份状态。
+
+文案与流程照搬 `app_parts/model_load.py`、`app_parts/pin_speaker.py`。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from dataclasses import dataclass
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from ..engine import EngineError
+from ..i18n import tr
+from ..models import ModelDownloader, model_status
+from ..paths import models_dir
+from ..ui_common import MODEL_MIRROR_NAMES
+from .context import AppContext
+
+log = logging.getLogger("ui.controllers")
+
+#: 下载期间多久按下载器快照刷一次界面（连 CDN、校验时几十秒没有字节进来，不能只靠事件）
+DOWNLOAD_POLL_MS = 200
+
+
+@dataclass
+class ModelView:
+    """「语音识别模型」分区该显示什么。"""
+
+    label: str = "…"
+    hint: str = ""
+    busy: bool = False            # 进度条走不确定态（来回跑）
+    percent: float = 0.0
+    can_download: bool = True
+    can_cancel: bool = False
+    load_text: str = "加载模型"
+    can_load: bool = True
+
+
+class ModelController(QObject):
+    """`changed()`：ModelView 变了。`need_dialog(title, message)`：要弹提示。"""
+
+    changed = Signal()
+    loaded = Signal(dict)
+
+    def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.view = ModelView()
+        self.loading = False
+        self._cancelled = False
+        self._dl_bytes: int | None = None
+        self._dl_idle = 0.0
+        self.downloader = ModelDownloader(on_progress=lambda d: ctx.bridge.post("model", d))
+        self._timer = QTimer(self)
+        self._timer.setInterval(DOWNLOAD_POLL_MS)
+        self._timer.timeout.connect(self._poll_download)
+        ctx.bridge.engine_event.connect(self._on_event)
+        self.refresh()
+
+    # ---------- 状态 ----------
+    def _emit(self) -> None:
+        self.changed.emit()
+
+    def refresh(self) -> None:
+        """按模型文件与引擎的当前状态重算一遍（不在下载中时）。"""
+        status = model_status()
+        v = self.view
+        running = bool(self.downloader.running)
+        engine = self.ctx.engine
+        if running:
+            v.label = tr("正在下载 · {size}", size=status["size_label"])
+            v.can_download = False
+            v.can_cancel = not self._cancelled
+        elif engine is not None and engine.asr is not None:
+            backend = str(engine.asr_info.get("backend") or "")
+            v.label = tr("已加载 · {backend} · {size}", backend=backend,
+                         size=status["size_label"])
+            v.hint = tr("下载完成 · 模型已加载（{backend}）· {size}",
+                        backend=backend or "—", size=status["size_label"])
+            v.busy, v.percent = False, 100.0
+            v.load_text, v.can_download, v.can_cancel = "重新加载", False, False
+        elif status["present"]:
+            v.label = tr("已下载 · {size}", size=status["size_label"])
+            v.hint = tr("下载完成 · {size} · 点「加载模型」开始用 · {path}",
+                        size=status["size_label"], path=status["path"])
+            v.busy, v.percent, v.can_download, v.can_cancel = False, 100.0, False, False
+        else:
+            v.label = tr("未下载 · 需要 {size}", size=status["size_label"])
+            v.hint = f"点『下载模型』，支持断点续传（下载到 {models_dir()}）"
+            v.busy, v.percent, v.can_download, v.can_cancel = False, 0.0, True, False
+        if self.loading:
+            v.load_text, v.can_load = "加载中…", False
+        else:
+            v.can_load = True
+        self._emit()
+
+    @staticmethod
+    def mirrors() -> list[tuple[str, str]]:
+        """[(镜像名, 中文文案)]"""
+        return [(str(m["name"]), str(m["label"])) for m in MODEL_MIRROR_NAMES]
+
+    # ---------- 加载 ----------
+    def start_load(self, auto: bool = False) -> None:
+        """后台加载 ASR 会话（vulkan 首次约 3 s，cpu 约 0.7 s）。"""
+        engine = self.ctx.engine
+        if self.loading or engine is None:
+            return
+        if not model_status()["present"]:
+            if not auto and self.ctx.host is not None:
+                self.ctx.host.choice(
+                    "还没有模型", "先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MiB），再加载。",
+                    [("知道了", True, "primary")])
+            return
+        self.loading = True
+        self.ctx.flash("正在加载识别模型…")
+        self.view.hint = tr("下载完成，正在加载模型…")
+        self.view.load_text, self.view.can_load = "加载中…", False
+        self._emit()
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            try:
+                post("model_loaded", engine.load())
+            except EngineError as exc:
+                post("model_load_failed", {"message": str(exc), "auto": auto})
+            except Exception as exc:
+                log.exception("加载模型失败")
+                post("model_load_failed", {"message": f"加载模型失败：{exc}", "auto": auto})
+
+        threading.Thread(target=work, name="model-load", daemon=True).start()
+
+    def auto_load(self) -> None:
+        """启动就加载：省掉第一次按热键时的等待。"""
+        engine = self.ctx.engine
+        if (not self.ctx.settings.auto_load_model or engine is None
+                or engine.asr is not None or not model_status()["present"]):
+            return
+        self.start_load(auto=True)
+
+    def unload_for_backend_change(self) -> None:
+        """识别后端改了：原来加载着的就按新后端重新加载一次。"""
+        engine = self.ctx.engine
+        if engine is None or engine.asr is None:
+            return
+        if self.loading:
+            log.info("后端已改，等本次加载结束后再生效")
+            return
+        log.info("识别后端变了，卸载旧会话")
+        engine.unload()
+        self.start_load(auto=True)
+
+    def _on_loaded(self, info: dict) -> None:
+        self.loading = False
+        backend = str(info.get("backend") or "")
+        load_s = info.get("load_s") or 0
+        warm = info.get("warmup_s") or 0
+        self.refresh()
+        self.view.label = f"已加载 · {backend}"
+        self.view.hint = tr("下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s",
+                            backend=backend or "—", s=load_s, warm=warm)
+        self._emit()
+        self.ctx.flash(f"模型就绪：{backend} · 加载 {load_s}s · 预热 {warm}s")
+        self.loaded.emit(info)
+
+    def _on_load_failed(self, payload: dict) -> None:
+        self.loading = False
+        message = str(payload.get("message") or "加载模型失败")
+        self.refresh()
+        self.view.load_text = "加载模型"
+        self._emit()
+        self.ctx.flash(message)
+        if not payload.get("auto") and self.ctx.host is not None:
+            self.ctx.host.choice("加载模型失败", message, [("知道了", True, "primary")])
+
+    # ---------- 下载 ----------
+    def start_download(self, mirror: str | None) -> None:
+        self._dl_bytes = None
+        self._dl_idle = 0.0
+        self._cancelled = False
+        self.downloader.start(mirror)
+        v = self.view
+        v.can_download, v.busy, v.can_cancel = False, True, True
+        v.hint = tr("开始下载…")
+        self._emit()
+        self._timer.start()
+
+    def cancel_download(self) -> None:
+        """中断：已下好的分片保留，下次点「下载模型」从断点续传。"""
+        if not self.downloader.running:
+            return
+        self._cancelled = True
+        try:
+            self.downloader.cancel()
+        except Exception as exc:                # noqa: BLE001
+            log.info("中断下载失败：%s", exc)
+            return
+        self.view.can_cancel = False
+        self.view.hint = tr("正在中断…（已下好的分片会保留，下次续传）")
+        self._emit()
+
+    def _poll_download(self) -> None:
+        if not self.downloader.running:
+            self._timer.stop()
+            return
+        try:
+            data = self.downloader.snapshot()
+        except Exception:                       # noqa: BLE001
+            return
+        phase = str(data.get("phase") or "idle")
+        task = getattr(self.downloader, "task", None)
+        started = float(getattr(task, "started_at", 0) or 0)
+        elapsed = max(0.0, time.time() - started) if started else 0.0
+        done_bytes = int(data.get("done_bytes") or 0)
+        if done_bytes != self._dl_bytes:
+            self._dl_bytes, self._dl_idle = done_bytes, 0.0
+        else:
+            self._dl_idle += DOWNLOAD_POLL_MS / 1000.0
+        v = self.view
+        v.can_cancel = not self._cancelled
+        if phase == "downloading":
+            v.busy, v.percent = False, float(data.get("percent") or 0)
+            conns = int(data.get("connections") or 1)
+            lanes = f" · {conns} 路并发" if conns > 1 else ""
+            text = (f"{data.get('done_label', '')} / {data.get('total_label', '')}"
+                    f" · {data.get('speed_label') or '—'}{lanes}"
+                    f" · {data.get('mirror') or ''} · 已用 {int(elapsed)}s")
+            total_bytes = int(data.get("total_bytes") or 0)
+            if 0 < done_bytes < total_bytes and self._dl_idle >= 3:
+                text += f"（已 {int(self._dl_idle)}s 没有新数据）"
+        else:
+            v.busy = True
+            message = str(data.get("message") or tr("准备下载…"))
+            # 连 CDN、算 sha256 时确实没有字节进来；告诉用户「在做什么」，不是「干等了多久」
+            if phase == "verifying":
+                text = tr("{msg}（{s}s，不会重复下载）").format(msg=message, s=int(elapsed))
+            else:
+                text = tr("{msg}（{s}s）").format(msg=message, s=int(elapsed))
+        v.hint = text
+        self._emit()
+
+    def _on_progress(self, payload: dict) -> None:
+        phase = payload.get("phase")
+        v = self.view
+        if phase == "done":
+            self._timer.stop()
+            self._cancelled = False
+            self.refresh()
+            self.ctx.flash("模型已下载完成")
+            # 刚点完下载就去加载：这是他明确表达过的「我现在要用」
+            self.start_load(auto=True)
+        elif phase in ("error", "canceled"):
+            self._timer.stop()
+            self._cancelled = False
+            v.busy, v.percent, v.can_download, v.can_cancel = False, 0.0, True, False
+            if phase == "error":
+                v.hint = f"下载失败：{payload.get('error', '')}"
+            else:
+                v.hint = str(payload.get("message") or tr("已中断（下次会从断点继续）"))
+            self._emit()
+
+    def _on_event(self, name: str, payload: dict) -> None:
+        if name == "model":
+            self._on_progress(payload or {})
+        elif name == "model_loaded":
+            self._on_loaded(payload or {})
+        elif name == "model_load_failed":
+            self._on_load_failed(payload or {})
+
+
+class SpeakerController(QObject):
+    """扬声器通道的开关。`listening_changed(bool)`：采集开始 / 停止了。
+
+    `pin_requested()`：要把扬声器窗口叫出来（窗口在 P6 接上）。
+    """
+
+    listening_changed = Signal(bool)
+    pin_requested = Signal()
+
+    def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        ctx.bridge.engine_event.connect(self._on_event)
+
+    def active(self) -> bool:
+        engine = self.ctx.engine
+        try:
+            return bool(engine.speaker_active()) if engine is not None else False
+        except Exception:                       # noqa: BLE001
+            return False
+
+    def set_enabled(self, on: bool) -> None:
+        """设置页 / 首页的开关：勾上就开始采集，取消就停（后台线程里做，界面不卡）。"""
+        engine = self.ctx.engine
+        if engine is None:
+            return
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            if bool(on) == self.active():
+                return
+            try:
+                result = engine.begin_speaker() if on else engine.end_speaker()
+            except Exception as exc:            # noqa: BLE001 - 失败要回显，不能吞
+                post("error", {"message": f"扬声器切换失败：{exc}"})
+                return
+            if not result.get("ok", True):
+                post("error", {"message": result.get("error") or "扬声器启动失败"})
+                post("speaker_state", {"on": False})
+            else:
+                post("speaker_state", {"on": bool(on)})
+
+        threading.Thread(target=work, name="speaker-channel", daemon=True).start()
+
+    def toggle(self) -> None:
+        """扬声器热键：没在听就叫出窗口并开始；在听就只停识别，窗口留着。"""
+        engine = self.ctx.engine
+        if engine is None:
+            return
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            if self.active():
+                try:
+                    result = engine.end_speaker()
+                except Exception as exc:        # noqa: BLE001
+                    post("error", {"message": f"扬声器切换失败：{exc}"})
+                    return
+                if not result.get("ok", True):
+                    post("error", {"message": result.get("error") or "扬声器切换失败"})
+                    return
+                post("speaker_state", {"on": False})
+                return
+            post("speaker_pin_open", {})        # 窗口先摆出来，第一下就能看见在哪显示
+            try:
+                result = engine.begin_speaker()
+            except Exception as exc:            # noqa: BLE001
+                post("error", {"message": f"扬声器切换失败：{exc}"})
+                return
+            if not result.get("ok", True):
+                post("error", {"message": result.get("error") or "扬声器启动失败"})
+                post("speaker_state", {"on": False})
+                return
+            post("speaker_state", {"on": True})
+
+        threading.Thread(target=work, name="toggle-speaker", daemon=True).start()
+
+    def _on_event(self, name: str, payload: dict) -> None:
+        if name == "toggle_speaker":
+            self.toggle()
+        elif name == "speaker_pin_open":
+            self.ctx.settings.speaker_pin = True
+            self.ctx.schedule_save()
+            self.pin_requested.emit()
+        elif name == "speaker_state":
+            on = bool((payload or {}).get("on"))
+            self.ctx.settings.speaker_enabled = on
+            self.ctx.schedule_save()
+            self.ctx.flash(tr("扬声器识别已开始（窗口已打开）") if on
+                           else tr("扬声器识别已暂停，窗口保留；再按一次继续"))
+            self.listening_changed.emit(on)
+
+
+def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerController]:
+    """拿到（没有就建）挂在 ctx 上的两个控制器。引擎要先挂到 ctx 上再调。"""
+    if ctx.models is None:
+        ctx.models = ModelController(ctx, parent=ctx)
+    if ctx.speaker is None:
+        ctx.speaker = SpeakerController(ctx, parent=ctx)
+    return ctx.models, ctx.speaker

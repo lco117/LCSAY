@@ -13,6 +13,7 @@ from typing import Any
 
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
+    QAbstractButton,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -294,5 +295,7 @@ def hbox(*items: QWidget | int, spacing: int = 8) -> QHBoxLayout:
             else:
                 row.addSpacing(item)
         else:
+            if isinstance(item, QAbstractButton):    # 按钮保持本来的宽度，不跟着行拉长
+                item.setSizePolicy(QSizePolicy.Policy.Maximum, item.sizePolicy().verticalPolicy())
             row.addWidget(item)
     return row

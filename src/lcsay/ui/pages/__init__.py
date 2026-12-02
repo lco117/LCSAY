@@ -97,6 +97,10 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .translate import TranslatePage
 
         return TranslatePage(ctx, spec, parent)
+    if spec.key == "asr":
+        from .asr import AsrPage
+
+        return AsrPage(ctx, spec, parent)
     if spec.key == "output":
         from .output import OutputPage
 

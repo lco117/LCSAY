@@ -84,6 +84,9 @@ class LcsayQtApp:
         self.engine = Engine(lambda: self.ctx.settings, on_event=self.ctx.bridge.post)
         self.ctx.engine = self.engine
         self.ctx.bridge.set_state_provider(self.engine.state)
+        from .controllers import ensure_controllers
+
+        ensure_controllers(self.ctx)
 
         self.window = MainWindow(self.ctx)
         self.window.close_requested.connect(self.quit)
