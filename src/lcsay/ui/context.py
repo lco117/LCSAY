@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from .controllers import ModelController, SpeakerController
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
+    from .session import SessionStore
 
 log = logging.getLogger("ui.context")
 
@@ -51,6 +52,7 @@ class AppContext(QObject):
         self.models: ModelController | None = None
         self.speaker: SpeakerController | None = None
         self.hotkeys: HotkeyController | None = None
+        self.session: SessionStore | None = None
         self.closing = False
         #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""

@@ -70,7 +70,8 @@ class LcsayQtApp:
         refresh_languages(settings.custom_langs)       # 内置 + 自定义语言表
         self.ctx = AppContext(settings)
         self.font_family = _load_fonts()
-        font = QFont(self.font_family)
+        font = QFont()
+        font.setFamilies([self.font_family, *FONT_FALLBACKS])
         font.setPixelSize(13)
         app.setFont(font)
         log.info("界面字体：%s", self.font_family)
@@ -89,6 +90,7 @@ class LcsayQtApp:
         ensure_controllers(self.ctx)
 
         self.ctx.saved.connect(self._after_save)
+        self.ctx.bridge.engine_event.connect(self._on_engine_event)
         self.window = MainWindow(self.ctx)
         self.window.close_requested.connect(self.quit)
         app.aboutToQuit.connect(self._on_about_to_quit)
@@ -100,6 +102,40 @@ class LcsayQtApp:
             self.engine.apply_hotwords()
         except Exception as exc:                # noqa: BLE001
             log.info("推送热词表失败：%s", exc)
+
+    def _on_engine_event(self, name: str, payload: object) -> None:
+        """跨页面的事件：主热键切换、状态栏消息（同 Tk 版 `_drain_events`）。"""
+        data = payload if isinstance(payload, dict) else {}
+        if name == "toggle":
+            self._do_toggle()
+        elif name == "published":
+            s = self.ctx.settings
+            if s.clipboard_auto_paste and s.clipboard_paste_when == "session":
+                self.ctx.flash("已自动粘贴到前台窗口")
+        elif name == "paste":
+            self.ctx.flash(f"已粘贴 {data.get('chars', 0)} 字到前台窗口")
+        elif name in ("error", "info"):
+            self.ctx.flash(str(data.get("message", "")))
+
+    def _do_toggle(self) -> None:
+        post = self.ctx.bridge.post
+        engine = self.engine
+
+        def work() -> None:
+            from ..engine import EngineError
+
+            try:
+                result = engine.toggle()
+                if result.get("reason"):
+                    post("error", {"message": result["reason"]})
+            except EngineError as exc:
+                post("error", {"message": str(exc)})
+                post("need_model", {})
+            except Exception as exc:
+                log.exception("toggle 失败")
+                post("error", {"message": f"启动失败：{exc}"})
+
+        threading.Thread(target=work, name="toggle", daemon=True).start()
 
     def start(self) -> None:
         self.window.show()

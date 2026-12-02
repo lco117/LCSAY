@@ -13,7 +13,8 @@ from ..palette import Palette, palette_for
 
 #: 设计稿用的字体；拿不到时由 Qt 按系统字体回退
 FONT_FAMILY = "Noto Sans SC"
-FONT_FALLBACKS = ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI")
+#: 后备字体：前两个补中文，Segoe UI Symbol 补 ✕ ↻ 这类内置字体没有的符号
+FONT_FALLBACKS = ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Segoe UI Symbol")
 
 
 @dataclass(frozen=True)
@@ -91,7 +92,8 @@ def build_qss(t: Tokens) -> str:
     """整个应用的样式表。控件用 objectName / 动态属性挂样式，不在代码里 setStyleSheet。"""
     return f"""
 * {{
-    font-family: "{FONT_FAMILY}", "{FONT_FALLBACKS[0]}", "{FONT_FALLBACKS[1]}";
+    font-family: "{FONT_FAMILY}", "{FONT_FALLBACKS[0]}", "{FONT_FALLBACKS[1]}",
+        "{FONT_FALLBACKS[3]}";
     font-size: 13px;
     color: {t.text};
     outline: 0;
@@ -139,6 +141,28 @@ QPushButton#NavItem[active="true"] {{
 /* ---- 通用 ---- */
 QLabel[role="h1"] {{ font-size: 22px; font-weight: 700; }}
 QLabel[role="h2"] {{ font-size: 15px; font-weight: 700; }}
+QLabel[role="h3"] {{ font-size: 14px; font-weight: 700; }}
+QLabel[role="caption"] {{ font-size: 18px; font-weight: 600; color: {t.text}; }}
+QLabel[role="caption"][idle="true"] {{ font-size: 15px; font-weight: 400; color: {t.dim}; }}
+QLabel[role="chip"], QFrame[role="card"] QLabel[role="chip"] {{
+    background: {t.accent_soft}; border-radius: 10px;
+}}
+QFrame[role="detail"] {{
+    background: {t.alt}; border: 1px solid {t.border}; border-radius: 10px;
+}}
+QPlainTextEdit[role="detail"] {{ background: transparent; border: 0; padding: 4px 8px; }}
+QTableView[role="session"] {{
+    background: {t.surface}; alternate-background-color: {t.alt};
+    border: 1px solid {t.border}; border-radius: 10px; outline: 0;
+    selection-background-color: {t.accent_soft}; selection-color: {t.text};
+}}
+QTableView[role="session"]::item {{ padding: 0 8px; border: 0; }}
+QTableView[role="session"]::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
+QTableView[role="session"] QHeaderView::section {{
+    background: {t.surface}; color: {t.dim}; border: 0;
+    border-bottom: 1px solid {t.line}; padding: 8px 8px; font-size: 12px; font-weight: 600;
+}}
+QPushButton[size="hero"] {{ font-size: 15px; border-radius: 12px; padding: 0 22px; }}
 QLabel[role="dim"] {{ color: {t.dim}; font-size: 12px; }}
 QLabel[role="hint"] {{ color: {t.dim}; font-size: 12px; }}
 QFrame[role="dialog"] {{

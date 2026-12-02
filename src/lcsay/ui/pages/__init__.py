@@ -93,6 +93,10 @@ class PlaceholderPage(Page):
 
 def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> Page:
     """按键建页面。还没搬过来的页先用占位页。"""
+    if spec.key == "home":
+        from .home import HomePage
+
+        return HomePage(ctx, spec, parent)
     if spec.key == "translate":
         from .translate import TranslatePage
 
