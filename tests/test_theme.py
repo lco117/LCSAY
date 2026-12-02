@@ -91,3 +91,14 @@ def test_toggle_switch_flips_variable():
         assert var.get() is False
     finally:
         root.destroy()
+
+
+def test_ui_scaling_follows_real_dpi_and_keeps_96dpi_unchanged():
+    from lcsay.theme import BASE_TK_SCALING, ui_scaling
+
+    assert ui_scaling(96) == BASE_TK_SCALING == 1.25     # 96 dpi 下和以前写死的一样
+    assert ui_scaling(144) == 1.875                       # 150% 屏等比放大
+    assert ui_scaling(192) == 2.5
+    for bad in (0, -5, float("nan"), None, "x"):          # 读不到 / 离谱值不能把界面缩没
+        assert ui_scaling(bad) == 1.25
+    assert ui_scaling(10_000) == ui_scaling(384)          # 封顶

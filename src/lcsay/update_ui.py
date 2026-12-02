@@ -33,6 +33,28 @@ def strip_inline(text: str) -> str:
     return re.sub(r"\s+", " ", text).strip()
 
 
+def version_arrow(current: str, target: str) -> str:
+    """「1.1.0 → 1.2.0」：两边都去掉 v 前缀，所有地方显示一致。"""
+    return f"{str(current).lstrip('vV')} → {str(target).lstrip('vV')}"
+
+
+#: 只读文本框里仍然放行的按键：复制/全选/插入键复制，以及翻页滚动用的导航键。
+_READONLY_NAV_KEYS = frozenset({"Up", "Down", "Left", "Right", "Prior", "Next", "Home", "End"})
+
+
+def readonly_key_blocked(state: int, keysym: str) -> bool:
+    """只读文本框要不要吞掉这次按键（True = 吞掉）。
+
+    以前是「只要按着 Ctrl 就放行」，结果 Ctrl+V / Ctrl+X / Ctrl+Z 照样改得动内容。
+    现在只放行 Ctrl+C、Ctrl+A、Ctrl+Insert（复制）和导航键，其余一律吞掉。
+    """
+    ctrl = bool(int(state) & 0x4)
+    key = (keysym or "").lower()
+    if keysym in _READONLY_NAV_KEYS:
+        return False
+    return not (ctrl and key in ("c", "a", "insert"))
+
+
 def plain_summary(markdown: str, limit: int = 110) -> str:
     """取更新说明的第一段正文（跳过标题、表格、代码块），去掉标记，截断到 limit 字。"""
     in_code = False
@@ -168,9 +190,11 @@ class ChangelogDialog:
     """从当前版本到新版本之间所有版本的更新说明，可滚动、可直接点「下载并安装」。"""
 
     def __init__(self, root: tk.Tk | tk.Toplevel, palette: Palette, current: str, target_tag: str,
-                 web_url: str, on_install: Callable[[], None] | None) -> None:
+                 web_url: str, on_install: Callable[[], None] | None,
+                 on_retry: Callable[[], None] | None = None) -> None:
         self.palette = palette
         self._on_install = on_install
+        self._on_retry = on_retry
         self._web_url = web_url
         p = palette
         self.win = tk.Toplevel(root)
@@ -184,7 +208,7 @@ class ChangelogDialog:
         head.pack(fill="x", padx=22, pady=(18, 10))
         tk.Label(head, text=tr("更新内容"), bg=p.bg, fg=p.text,
                  font=(BASE_FONT, 14, "bold")).pack(side="left")
-        tk.Label(head, text=f"{current} → {target_tag.lstrip('v')}", bg=p.surface_alt,
+        tk.Label(head, text=version_arrow(current, target_tag), bg=p.surface_alt,
                  fg=p.accent, font=(BASE_FONT, 10, "bold"), padx=10, pady=2).pack(
                      side="left", padx=12)
 
@@ -204,8 +228,11 @@ class ChangelogDialog:
         bar.pack(side="right", fill="y")
         self.text.pack(side="left", fill="both", expand=True)
         self._configure_tags()
-        # 只读：屏蔽键盘输入，但保留选中与复制
-        self.text.bind("<Key>", lambda e: None if (int(e.state) & 0x4) else "break")
+        # 只读：屏蔽键盘输入（含 Ctrl+V/X/Z），但保留选中、复制与导航键
+        self.text.bind("<Key>", lambda e: "break" if readonly_key_blocked(
+            int(e.state), e.keysym) else None)
+        for virtual in ("<<Paste>>", "<<Cut>>", "<<Undo>>", "<<Redo>>", "<<Clear>>"):
+            self.text.bind(virtual, lambda _e: "break")
 
         if on_install is not None:
             RoundButton(row, tr("下载并安装"), self._install, p, kind="primary", width=132,
@@ -215,6 +242,9 @@ class ChangelogDialog:
             RoundButton(row, tr("在网页查看"), self._open_web, p, kind="secondary", width=104,
                         height=34, radius=9, font=(BASE_FONT, 10), bg=p.bg).pack(
                             side="left", padx=8)
+        self._retry_btn = RoundButton(
+            row, tr("重试"), self._retry, p, kind="secondary", width=76, height=34,
+            radius=9, font=(BASE_FONT, 10), bg=p.bg)          # 平时不显示，加载失败才 pack
         RoundButton(row, tr("关闭"), self.close, p, kind="ghost", width=76, height=34,
                     radius=9, font=(BASE_FONT, 10), bg=p.bg).pack(side="right")
         self.win.bind("<Escape>", lambda _e: self.close())
@@ -249,10 +279,24 @@ class ChangelogDialog:
             self._write(chunk, *tags, *( (style,) if style else () ))
 
     def set_loading(self) -> None:
+        self._retry_btn.pack_forget()
         self.text.delete("1.0", "end")
         self._write(tr("正在加载更新内容…"), "dim")
 
+    def set_error(self, reason: str) -> None:
+        """取更新说明失败：说清楚是「没取到」（而不是「没写说明」），并给重试。"""
+        self.text.delete("1.0", "end")
+        self._write(tr("更新内容加载失败：{reason}", reason=reason or tr("网络不可用")), "dim")
+        if self._on_retry is not None:
+            self._retry_btn.pack(side="left", padx=8)
+
+    def _retry(self) -> None:
+        if self._on_retry is not None:
+            self.set_loading()
+            self._on_retry()
+
     def set_notes(self, notes: list[ReleaseNote]) -> None:
+        self._retry_btn.pack_forget()
         self.text.delete("1.0", "end")
         if not notes:
             self._write(tr("这个版本没有填写更新说明。"), "dim")

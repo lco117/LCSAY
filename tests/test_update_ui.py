@@ -58,3 +58,24 @@ def test_parse_blocks_trailing_blanks_trimmed_and_empty():
 
 def test_parse_blocks_heading_levels_capped():
     assert parse_blocks("###### 深层")[0] == ("h3", "深层")
+
+
+def test_readonly_text_blocks_paste_cut_undo_but_allows_copy_and_navigation():
+    from lcsay.update_ui import readonly_key_blocked
+
+    ctrl = 0x4
+    for key in ("v", "x", "z", "y", "V", "X"):          # 以前按着 Ctrl 全放行，能改内容
+        assert readonly_key_blocked(ctrl, key) is True
+    for key in ("c", "a", "Insert"):                      # 复制 / 全选 / Ctrl+Insert
+        assert readonly_key_blocked(ctrl, key) is False
+    for key in ("Up", "Down", "Prior", "Next", "Home", "End"):
+        assert readonly_key_blocked(0, key) is False      # 键盘也能滚动
+    assert readonly_key_blocked(0, "a") is True           # 普通字符照旧吞掉
+    assert readonly_key_blocked(0, "BackSpace") is True and readonly_key_blocked(0, "Delete")
+
+
+def test_version_arrow_is_consistent_with_or_without_v_prefix():
+    from lcsay.update_ui import version_arrow
+
+    assert version_arrow("1.1.0", "v1.2.0") == "1.1.0 → 1.2.0"
+    assert version_arrow("v1.1.0", "1.2.0") == "1.1.0 → 1.2.0"

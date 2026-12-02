@@ -14,6 +14,7 @@ import sys
 import time
 
 from . import __version__
+from .i18n import set_language, tr
 from .logsetup import setup_logging
 from .settings import LANG_LABELS, Settings
 
@@ -53,28 +54,28 @@ def _p(*args) -> None:
 def build_parser() -> argparse.ArgumentParser:
     p = argparse.ArgumentParser(
         prog="lcsay",
-        description="LCSAY —— 实时语音翻译（Qwen3-ASR + Index-Translate）",
+        description=tr("LCSAY —— 实时语音翻译（Qwen3-ASR + Index-Translate）"),
     )
     p.add_argument("--version", action="version", version=f"LCSAY {__version__}")
-    p.add_argument("--list-devices", action="store_true", help="列出可用麦克风")
-    p.add_argument("--fetch-model", action="store_true", help="下载 ASR 模型（断点续传）")
-    p.add_argument("--mirror", default=None, help="指定下载源：hf-mirror | huggingface")
-    p.add_argument("--wav", metavar="FILE", help="翻译一个 16-bit 单声道 WAV")
-    p.add_argument("--text", metavar="TEXT", help="翻译一段文本（走批量数组路）")
-    p.add_argument("--target", default=None, choices=sorted(LANG_LABELS), help="目标语言")
-    p.add_argument("--source", default=None, choices=sorted(LANG_LABELS), help="源语言")
+    p.add_argument("--list-devices", action="store_true", help=tr("列出可用麦克风"))
+    p.add_argument("--fetch-model", action="store_true", help=tr("下载 ASR 模型（断点续传）"))
+    p.add_argument("--mirror", default=None, help=tr("指定下载源：hf-mirror | huggingface"))
+    p.add_argument("--wav", metavar="FILE", help=tr("翻译一个 16-bit 单声道 WAV"))
+    p.add_argument("--text", metavar="TEXT", help=tr("翻译一段文本（走批量数组路）"))
+    p.add_argument("--target", default=None, choices=sorted(LANG_LABELS), help=tr("目标语言"))
+    p.add_argument("--source", default=None, choices=sorted(LANG_LABELS), help=tr("源语言"))
     p.add_argument("--engine", default=None, choices=["index", "openai"],
-                   help="翻译引擎：index（默认，免费）或 openai（自定义兼容端点）")
-    p.add_argument("--base-url", default=None, help="覆盖接口地址")
-    p.add_argument("--model", default=None, help="覆盖模型名")
-    p.add_argument("--json", action="store_true", help="以 JSON 输出结果")
-    p.add_argument("--self-test", action="store_true", help="自检：依赖/模型/端点/设备")
-    p.add_argument("--check-update", action="store_true", help="查 GitHub Release 有没有新版本")
+                   help=tr("翻译引擎：index（默认，免费）或 openai（自定义兼容端点）"))
+    p.add_argument("--base-url", default=None, help=tr("覆盖接口地址"))
+    p.add_argument("--model", default=None, help=tr("覆盖模型名"))
+    p.add_argument("--json", action="store_true", help=tr("以 JSON 输出结果"))
+    p.add_argument("--self-test", action="store_true", help=tr("自检：依赖/模型/端点/设备"))
+    p.add_argument("--check-update", action="store_true", help=tr("查 GitHub Release 有没有新版本"))
     p.add_argument("--update", action="store_true",
-                   help="下载并安装新版本（会替换安装目录并重启）")
-    p.add_argument("--no-restart", action="store_true", help="配合 --update：装完不自动启动")
+                   help=tr("下载并安装新版本（会替换安装目录并重启）"))
+    p.add_argument("--no-restart", action="store_true", help=tr("配合 --update：装完不自动启动"))
     p.add_argument("--force", action="store_true",
-                   help="配合 --update：源码运行时也允许覆盖当前目录")
+                   help=tr("配合 --update：源码运行时也允许覆盖当前目录"))
     p.add_argument("--verbose", "-v", action="store_true")
     return p
 
@@ -359,6 +360,10 @@ def _cmd_update(args) -> int:
 
 def main(argv: list[str] | None = None) -> int:
     _ensure_console()
+    try:                       # 帮助文字按用户在界面里选的语言显示（读不到配置就用默认）
+        set_language(Settings.load().ui_lang)
+    except Exception:  # noqa: BLE001
+        pass
     args = build_parser().parse_args(argv)
     setup_logging("DEBUG" if args.verbose else "INFO", to_file=not args.self_test)
 

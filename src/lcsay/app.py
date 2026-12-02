@@ -103,6 +103,7 @@ from .theme import (
     BASE_FONT,
     RoundButton,
     palette_for,
+    ui_scaling,
 )
 from .update import DownloadProgress, ReleaseNote, Updater
 from .update_ui import ChangelogDialog
@@ -203,7 +204,7 @@ class LCSAYApp(
         # 出错就等于凭空消失。挂进日志至少能查。
         self.root.report_callback_exception = self._on_callback_error
         try:                      # 高分屏下别糊
-            self.root.tk.call("tk", "scaling", 1.25)
+            self.root.tk.call("tk", "scaling", ui_scaling(self.root.winfo_fpixels("1i")))
         except tk.TclError:
             pass
 

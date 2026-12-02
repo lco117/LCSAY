@@ -800,3 +800,23 @@ class ToggleSwitch(tk.Canvas):
         self._parent_bg = bg or palette.bg
         self.configure(bg=self._parent_bg)
         self._draw()
+
+
+#: Tk 缩放的基准：96 dpi 屏上界面按 1.25（比 Tk 默认的 96/72 略小，版面是按它调的）。
+BASE_TK_SCALING = 1.25
+
+
+def ui_scaling(dpi: float) -> float:
+    """按实测 DPI 算 Tk 缩放。
+
+    以前写死 1.25：进程被系统声明成「高 DPI 感知」（或用户在兼容性里改过）时，
+    屏幕 DPI 变成 144/192，界面却不跟着放大。现在按 实测 dpi / 96 等比放大；
+    读不到或小于 96 的值一律当 96，96 dpi 下结果与以前完全一致。
+    """
+    try:
+        value = float(dpi)
+    except (TypeError, ValueError):
+        return BASE_TK_SCALING
+    if value != value or value < 96.0:          # NaN 或偏小
+        value = 96.0
+    return round(BASE_TK_SCALING * min(value, 384.0) / 96.0, 3)

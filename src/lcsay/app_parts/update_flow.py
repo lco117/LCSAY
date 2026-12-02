@@ -15,7 +15,7 @@ from ..theme import (
     RoundButton,
 )
 from ..update import DownloadProgress, ReleaseNote, UpdateError, is_due, save_state
-from ..update_ui import ChangelogDialog, ProgressBar, plain_summary
+from ..update_ui import ChangelogDialog, ProgressBar, plain_summary, version_arrow
 
 log = logging.getLogger("app")
 
@@ -109,7 +109,7 @@ class UpdateMixin:
         size = info.zip_asset.size if info.zip_asset else 0
         self.toast_title.configure(text=tr("发现新版本"))
         self.toast_pill.configure(
-            text=f"{self.updater.current_version} → {info.tag.lstrip('v')}")
+            text=version_arrow(self.updater.current_version, info.tag))
         self.toast_detail.configure(text=tr(
             "{size} MB · 下载后自动替换并重启", size=f"{size / 1024 / 1024:.1f}"))
         notes = self.update_notes if self.update_notes_tag == info.tag else None
@@ -137,7 +137,9 @@ class UpdateMixin:
                 notes = self.updater.fetch_changelog(info)
             except Exception as exc:  # noqa: BLE001
                 log.info("取更新内容失败：%s", exc)
-                notes = []
+                self.events.put(("update_notes", {"tag": info.tag, "notes": [],
+                                                  "error": str(exc) or type(exc).__name__}))
+                return
             self.events.put(("update_notes", {"tag": info.tag, "notes": notes}))
 
         threading.Thread(target=work, name="update-notes", daemon=True).start()
@@ -145,6 +147,14 @@ class UpdateMixin:
     def _on_update_notes(self, payload: dict) -> None:
         info = self.update_info
         if info is None or payload.get("tag") != info.tag:
+            return
+        error = str(payload.get("error") or "")
+        if error:
+            # 没取到 ≠ 没写说明：清掉「已取过」标记，对话框里的「重试」才能再来一次
+            self.update_notes_tag = ""
+            self.update_notes = None
+            if self._changelog is not None and self._changelog.alive():
+                self._changelog.set_error(error)
             return
         notes = list(payload.get("notes") or [])
         self.update_notes = notes
@@ -164,12 +174,15 @@ class UpdateMixin:
         web = f"{home}/changelog#{info.tag}" if home else info.html_url
         self._changelog = ChangelogDialog(
             self.root, self.palette, self.updater.current_version, info.tag, web,
-            on_install=None if self.update_busy else self._start_update)
+            on_install=None if self.update_busy else self._start_update,
+            on_retry=lambda: self._ensure_update_notes(info))
         if self.update_notes is not None:
             self._changelog.set_notes(self.update_notes)
         elif (info.notes or "").strip():
             self._changelog.set_notes([ReleaseNote(info.tag, info.name, info.published_at,
                                                    info.notes)])
+        if self.update_notes is None and not self.update_notes_tag:
+            self._ensure_update_notes(info)     # 上次没取到：打开时顺手再取一次
         self._changelog.lift()
 
     def _close_changelog(self) -> None:
@@ -338,9 +351,9 @@ class UpdateMixin:
                 detail = f"{detail} · {progress.route}"
             self.toast_detail.configure(text=detail)
         elif progress.phase == "verifying":
-            self.toast_detail.configure(text="校验安装包…")
+            self.toast_detail.configure(text=tr("校验安装包…"))
         elif progress.phase == "staged":
-            self.toast_detail.configure(text="准备重启安装…")
+            self.toast_detail.configure(text=tr("准备重启安装…"))
 
     def _update_failed(self, message: str, canceled: bool = False) -> None:
         self.update_busy = False
@@ -357,11 +370,11 @@ class UpdateMixin:
         self.toast_primary.set_enabled(True)
         self.toast_later.set_enabled(True)
         self.toast_skip.set_enabled(True)
-        self.toast_detail.configure(text=message)
+        self.toast_detail.configure(text=tr(message))
         self.status_label.configure(text=message)
 
     def _finish_update(self, plan: dict) -> None:
-        self.toast_detail.configure(text="正在重启安装，界面马上会关…")
+        self.toast_detail.configure(text=tr("正在重启安装，界面马上会关…"))
         self.update_progress.phase = "staged"
         log.info("替换脚本已启动（-EncodedCommand，不落盘）：工作目录 %s，日志 %s",
                  plan.get("work"), plan.get("log"))
