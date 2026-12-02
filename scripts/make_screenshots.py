@@ -10,8 +10,7 @@
     python scripts/make_screenshots.py --lang en       # 其它界面语言，文件名加 -en
     python scripts/make_screenshots.py --out _tmp/shots
 
-`grab()` 不依赖屏幕内容，想完全不弹窗可以设 `QT_QPA_PLATFORM=offscreen`
-（离屏平台的字体渲染和真实窗口略有差别，正式出图建议不设）。
+窗口都带 `WA_DontShowOnScreen`：走系统原生平台渲染字体，但屏幕上什么也不弹。
 """
 
 from __future__ import annotations
@@ -44,7 +43,7 @@ SHOTS = {
     "dark": [("home", "ui-dark.png"), ("home", "ui-dark-table.png"),
              ("stats", "ui-dark-stats.png"), ("asr", "ui-dark-asr.png"),
              ("translate", "ui-dark-translate.png"), ("output", "ui-dark-output.png"),
-             ("log", "ui-dark-log.png"), ("about", "ui-dark-model.png")],
+             ("about", "ui-dark-model.png")],
     "light": [("home", "ui-light.png"), ("home", "ui-light-table.png"),
               ("stats", "ui-light-stats.png"), ("asr", "ui-light-asr.png"),
               ("output", "ui-light-output.png"), ("about", "ui-light-model.png")],
@@ -78,6 +77,12 @@ def _seed_stats(home: Path) -> None:
     st.asr_backend = "vulkan"
     st.by_target = {"ja": 968, "en": 214, "ko": 61, "de": 27, "es": 14}
     st.by_source = {"zh": 1284}
+    channels = {"mic": (968, 214, 339), "speaker": (241, 236, 352), "ocr": (75, 410, 388)}
+    for channel, (n, stt_ms, translate_ms) in channels.items():       # 分通道那一块
+        st.by_channel[channel] = n
+        st.channel_stt_count[channel] = st.channel_translate_count[channel] = n
+        st.channel_stt_seconds[channel] = n * stt_ms / 1000
+        st.channel_translate_seconds[channel] = n * translate_ms / 1000
     today = date.today()
     pattern = [0, 3, 8, 15, 22, 31, 12, 0, 6, 19, 27]
     for i in range(30):
@@ -97,11 +102,19 @@ def _settings(lang: str):
                     asr_backend="vulkan", speaker_pin=False)
 
 
-def _release():
+#: 更新提示里的示例发布说明（各语言版本的图用各自的一句）
+NOTES = {
+    "zh": "界面整体换成 Qt，切页不再闪烁。",
+    "en": "The interface now runs on Qt; page switching no longer flickers.",
+    "ja": "画面を Qt に刷新し、ページ切り替えのちらつきを解消しました。",
+}
+
+
+def _release(lang: str):
     from lcsay.update import Asset, ReleaseInfo
 
     asset = Asset("LCSAY-win64.zip", 96 * 1024 * 1024, "https://example.invalid/pkg.zip")
-    return ReleaseInfo("v1.3.0", "1.3.0", "v1.3.0", "界面整体换成 Qt，切页不再闪烁。", "",
+    return ReleaseInfo("v1.3.0", "1.3.0", "v1.3.0", NOTES.get(lang, NOTES["en"]), "",
                        "https://github.com/lco117/LCSAY/releases", zip_asset=asset)
 
 
@@ -122,7 +135,7 @@ def main() -> int:
     os.environ["LCSAY_HOME"] = str(home)
     _seed_stats(home)
 
-    from PySide6.QtCore import QEventLoop, QTimer
+    from PySide6.QtCore import QEventLoop, Qt, QTimer
     from PySide6.QtWidgets import QApplication
 
     from lcsay.i18n import tr
@@ -133,6 +146,7 @@ def main() -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     shell = LcsayQtApp(app, _settings(args.lang))      # 不调 start()：不抢热键、不开设备
     window = shell.window
+    window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     window.resize(*WINDOW_SIZE)
     window.show()
 
@@ -156,7 +170,9 @@ def main() -> int:
     start = time.time() - 45 * len(ROWS)
     for index, (src, dst, stt, translate) in enumerate(ROWS):
         shell.ctx.session.add({"ts": start + 45 * index, "src": src, "dst": dst, "stt_ms": stt,
-                               "translate_ms": translate, "chatbox": [{"args": [dst]}]})
+                               "translate_ms": translate,
+                               "chatbox": [{"address": "/chatbox/input",
+                                            "args": [dst, True, False]}]})
     shell.ctx.session.set_caption(CAPTION)
 
     def page(key: str) -> None:
@@ -168,17 +184,29 @@ def main() -> int:
         shell.ctx.set_theme(theme)
         for key, name in shots:
             page(key)
+            table = name.endswith("-table.png")
+            if table:                   # 表格那张展开一行，让详情看得见
+                home = window.current_page
+                home._on_row_clicked(home.model.index(1, 0))
             save(window, name)
+            if table:
+                window.current_page._hide_detail()
+                window.current_page.table.clearSelection()      # 别带到下一个主题的图里
         if theme == "dark":
             page("home")
+            label = window.current_page.toggle_btn.text()
             window.current_page.toggle_btn.setText(tr("停止监听"))
             save(window, "ui-dark-vad-caption.png")
-            shell.updates.show_toast(_release())
+            window.current_page.toggle_btn.setText(label)
+            shell.updates.toast.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+            shell.updates.show_toast(_release(args.lang))
             save(shell.updates.toast, "update-toast.png")
             shell.updates.hide_toast()
 
     for size, theme, name in OVERLAYS:
         bar = OverlayBar(tokens_for(theme), size=size)
+        for part in (bar.capsule, bar.grip):
+            part.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         bar.show("监听中")
         bar.set_caption(CAPTION)
         bar.set_level(0.42)
