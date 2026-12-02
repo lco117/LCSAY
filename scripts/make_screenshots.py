@@ -101,7 +101,7 @@ def _release():
     from lcsay.update import Asset, ReleaseInfo
 
     asset = Asset("LCSAY-win64.zip", 96 * 1024 * 1024, "https://example.invalid/pkg.zip")
-    return ReleaseInfo("v2.0.0", "2.0.0", "v2.0.0", "界面整体换成 Qt，切页不再闪烁。", "",
+    return ReleaseInfo("v1.3.0", "1.3.0", "v1.3.0", "界面整体换成 Qt，切页不再闪烁。", "",
                        "https://github.com/lco117/LCSAY/releases", zip_asset=asset)
 
 
