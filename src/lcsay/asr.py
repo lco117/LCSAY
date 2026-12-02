@@ -16,10 +16,16 @@ vocabulary=True（context_prompt 也 True，但那条是「短语境」，本模
 实测同一段中文音频：裸跑把「小绫」听成「小玲」、「桐谷和人」听成「同古何人」，
 给 4 条 vocabulary 后两句全对，且没有把词表里不存在的词硬塞进字幕。
 代价是 prefill：CPU 后端每多 1 条约 +45 ms，vulkan 后端几乎不涨。
+
+例外是「回吐」：vocabulary 是拼进模型提示里的一段文字，遇到听不出内容的声音
+（拟声词、杂音、被误判成某种语言的短促怪声），模型可能把热词表照抄成识别结果。
+所以结果**整句只有热词**时会不带热词再解一次，只看那一次有没有内容：
+空的就判为回吐丢掉；有内容就照用带热词的结果（热词本来就是为了纠正那一次的听错）。
 """
 
 from __future__ import annotations
 
+import logging
 import threading
 import time
 from dataclasses import dataclass
@@ -27,6 +33,30 @@ from dataclasses import dataclass
 import numpy as np
 
 from .vad import SAMPLE_RATE
+
+log = logging.getLogger("asr")
+
+
+def _letters(text: str) -> str:
+    """比对热词用的归一化：忽略大小写、空白和标点。"""
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+def only_hotwords(text: str, vocab) -> bool:
+    """整句是否完全由热词拼成（一个或多个，顺序、分隔符不限）。"""
+    target = _letters(text or "")
+    terms = {t for t in (_letters(v) for v in vocab) if t}
+    if not target or not terms:
+        return False
+    # reachable[i]：前 i 个字能否被热词恰好铺满（热词互为前缀时贪心会漏判）
+    reachable = [True] + [False] * len(target)
+    for i in range(len(target)):
+        if not reachable[i]:
+            continue
+        for term in terms:
+            if target.startswith(term, i):
+                reachable[i + len(term)] = True
+    return reachable[-1]
 
 
 @dataclass
@@ -98,11 +128,21 @@ class Qwen3ASR:
             return self._vocabulary
 
     def _decode(self, pcm: np.ndarray):
-        """一次解码：有词表就带上，没词表就走裸调用（省 prefill）。"""
+        """一次解码：有词表就带上，没词表就走裸调用（省 prefill）。
+
+        结果整句只有热词时多做一次裸解码来排除回吐（见模块说明）。
+        """
         vocab = self.hotwords
-        if vocab:
-            return self._session.run(pcm, vocabulary=list(vocab))
-        return self._session.run(pcm)
+        if not vocab:
+            return self._session.run(pcm)
+        result = self._session.run(pcm, vocabulary=list(vocab))
+        if not only_hotwords(result.text or "", vocab):
+            return result
+        bare = self._session.run(pcm)
+        if (bare.text or "").strip():
+            return result
+        log.info("丢弃热词回吐：去掉热词后这段音频识别不出内容（词表 %d 条）", len(vocab))
+        return bare
 
     def warmup(self, seconds: float = 1.0) -> float:
         """预热：第一次推理包含图调度与（Vulkan 下）着色器编译开销。"""

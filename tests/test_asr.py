@@ -1,0 +1,86 @@
+"""热词回吐守卫：整句只有热词时，用一次裸解码判断这段音频里到底有没有内容。"""
+
+from __future__ import annotations
+
+import threading
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from lcsay.asr import Qwen3ASR, only_hotwords
+
+VOCAB = ["浇地", "茶茶", "公主", "好尼", "乙女"]
+
+
+@pytest.mark.parametrize("text", [
+    "浇地 茶茶 公主 好尼 乙女",
+    "浇地、茶茶公主，好尼，乙女。",
+    "浇地.",
+    "乙女",
+    "茶茶茶茶",
+])
+def test_only_hotwords_true(text):
+    assert only_hotwords(text, VOCAB)
+
+
+@pytest.mark.parametrize("text", ["今天记得浇地", "浇", "嗯。", "。", ""])
+def test_only_hotwords_false(text):
+    assert not only_hotwords(text, VOCAB)
+
+
+def test_only_hotwords_normalises_and_backtracks():
+    assert only_hotwords("vr chat。", ["VRChat"])
+    # 贪心取最长的 "abc" 会剩下 "d"，正确切法是 "ab" + "cd"
+    assert only_hotwords("abcd", ["abc", "ab", "cd"])
+    assert not only_hotwords("浇地", [])
+    assert not only_hotwords("浇地", ["、"])
+
+
+class FakeSession:
+    def __init__(self, with_vocab: str, bare: str) -> None:
+        self.with_vocab = with_vocab
+        self.bare = bare
+        self.calls: list[bool] = []
+
+    def run(self, pcm, vocabulary=None):
+        self.calls.append(vocabulary is not None)
+        text = self.with_vocab if vocabulary is not None else self.bare
+        return SimpleNamespace(text=text, language=None)
+
+
+def make_asr(session: FakeSession, vocab=VOCAB) -> Qwen3ASR:
+    asr = Qwen3ASR.__new__(Qwen3ASR)       # 不加载模型，只接上解码要用的字段
+    asr._session = session
+    asr._vocabulary = tuple(vocab)
+    asr._vocab_lock = threading.Lock()
+    asr._lock = threading.Lock()
+    return asr
+
+
+PCM = np.zeros(8000, dtype=np.float32)
+
+
+@pytest.mark.parametrize("method", ["transcribe", "try_transcribe"])
+def test_echo_is_dropped(method):
+    session = FakeSession("浇地 茶茶 公主 好尼 乙女", "")
+    assert getattr(make_asr(session), method)(PCM).text == ""
+    assert session.calls == [True, False]
+
+
+def test_spoken_hotword_keeps_biased_text():
+    session = FakeSession("浇地。", "教弟。")
+    assert make_asr(session).transcribe(PCM).text == "浇地。"
+    assert session.calls == [True, False]
+
+
+def test_ordinary_sentence_decodes_once():
+    session = FakeSession("今天记得浇地。", "")
+    assert make_asr(session).transcribe(PCM).text == "今天记得浇地。"
+    assert session.calls == [True]
+
+
+def test_without_vocabulary_decodes_once():
+    session = FakeSession("", "浇地")
+    assert make_asr(session, vocab=[]).transcribe(PCM).text == "浇地"
+    assert session.calls == [False]
