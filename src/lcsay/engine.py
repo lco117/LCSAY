@@ -27,6 +27,7 @@ from . import gpulib, romanize, zhconv
 from .asr import build_asr
 from .asr_queue import AsrQueue
 from .audio import (
+    SPECTRUM_BANDS,
     TARGET_SR,
     MicStream,
     level_ratio,
@@ -34,6 +35,7 @@ from .audio import (
     list_devices,
     match_input_device,
     resample,
+    spectrum,
 )
 from .chunking import build_messages, format_pair, split_for_translation
 from .gate import build_gate
@@ -242,6 +244,7 @@ class Engine:
         self._last_level_ts = 0.0
         self.level = 0.0
         self.rms = 0.0
+        self.spectrum = [0.0] * SPECTRUM_BANDS     # 界面频谱柱
         self.last_error = ""
         # 状态灯要分得清是哪一环坏了：识别模型加载失败 / 麦克风（出事时选的设备名, 说明）
         self.asr_error = ""
@@ -627,6 +630,9 @@ class Engine:
                 self._block_s = chunk.size / float(TARGET_SR)
         if self._caption.active:
             self._caption.feed(chunk)
+
+        # 频谱每块都算（约 0.2 ms）：整组替换列表，界面线程读到的总是完整的一组
+        self.spectrum = spectrum(chunk)
 
         # 电平只算一次：空段判定和界面电平条用的是同一个 RMS
         peak, rms = levels(chunk)
@@ -1291,6 +1297,7 @@ class Engine:
             ))
             self._start_asr_worker()
         self._parts = []
+        self.spectrum = [0.0] * SPECTRUM_BANDS     # 别让上一段的柱子闪一下
         self._take += 1
         if not self._paste_pending:           # 上一段还没贴出去的话，接着往后记
             self._session_pairs = []
@@ -1472,6 +1479,7 @@ class Engine:
             "mode": s.mode,
             "recording_s": self._recording_seconds(),
             "level": round(self.level, 3),
+            "spectrum": self.spectrum,
             "trimmed_s": round(self._trimmed_s, 2),
             "speech_seen": bool(self._trim.speech_seen) if self._trim is not None else None,
             "rms": round(self.rms, 5),

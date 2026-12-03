@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import threading
 from collections.abc import Callable
+from functools import lru_cache
 
 import numpy as np
 
@@ -250,6 +251,46 @@ def level_ratio(rms: float) -> float:
         return 0.0
     db = 20.0 * float(np.log10(rms))
     return max(0.0, min(1.0, (db + 70.0) / 50.0))
+
+
+#: 界面频谱的柱数与频率范围（对数分段，覆盖人声）
+SPECTRUM_BANDS = 14
+SPECTRUM_LOW_HZ, SPECTRUM_HIGH_HZ = 80.0, 7500.0
+#: 频段能量（dB）到柱高 0..1 的映射区间
+SPECTRUM_FLOOR_DB, SPECTRUM_TOP_DB = -74.0, -34.0
+#: 人声能量越往高频越低：这个频率以上每个八度补这么多 dB，高频柱子才看得见
+SPECTRUM_TILT_DB, SPECTRUM_TILT_HZ = 2.5, 500.0
+
+
+@lru_cache(maxsize=8)
+def _spectrum_plan(size: int, sample_rate: int,
+                   bands: int) -> tuple[np.ndarray, float, np.ndarray, np.ndarray]:
+    """只跟块长有关的部分算一次：窗、归一系数、各频段的频点边界与高频补偿。"""
+    window = np.hanning(size)
+    # 归一化到「各频点能量之和 = 均方值」，量程就和 level_ratio 用的 dB 是同一把尺
+    scale = 2.0 / (size * float(np.sum(window ** 2)))
+    step = sample_rate / size
+    edges = np.geomspace(SPECTRUM_LOW_HZ, min(SPECTRUM_HIGH_HZ, sample_rate / 2), bands + 1)
+    bins = [max(1, round(float(edges[0]) / step))]
+    for edge in edges[1:]:
+        bins.append(max(bins[-1] + 1, round(float(edge) / step)))     # 低频段至少占一个频点
+    centers = np.sqrt(edges[:-1] * edges[1:])
+    tilt = SPECTRUM_TILT_DB * np.maximum(0.0, np.log2(centers / SPECTRUM_TILT_HZ))
+    return window, scale, np.array(bins), tilt
+
+
+def spectrum(pcm: np.ndarray, sample_rate: int = TARGET_SR,
+             bands: int = SPECTRUM_BANDS) -> list[float]:
+    """一块音频的频谱：`bands` 个对数频段各自的柱高（0..1），低频在前。"""
+    x = np.asarray(pcm, dtype=np.float32).reshape(-1)
+    if x.size < 256:
+        return [0.0] * bands
+    window, scale, bins, tilt = _spectrum_plan(x.size, sample_rate, bands)
+    power = np.abs(np.fft.rfft(x * window)) ** 2 * scale
+    energy = np.add.reduceat(power[:bins[-1]], bins[:-1])
+    db = 10.0 * np.log10(np.maximum(energy, 1e-12)) + tilt
+    ratio = (db - SPECTRUM_FLOOR_DB) / (SPECTRUM_TOP_DB - SPECTRUM_FLOOR_DB)
+    return [round(float(v), 3) for v in np.clip(ratio, 0.0, 1.0)]
 
 
 class AudioRing:

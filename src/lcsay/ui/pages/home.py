@@ -726,7 +726,7 @@ class HomePage(Page):
             self.toggle_btn.setProperty("kind", "danger" if recording else "primary")
             self.toggle_btn.style().unpolish(self.toggle_btn)
             self.toggle_btn.style().polish(self.toggle_btn)
-        self.meter.set_level(float(state.get("level") or 0.0) if recording else 0.0)
+        self.meter.set_bands(state.get("spectrum") if recording else None)
         self.bubble.set_phase(str(state.get("phase") or ""),
                               float(state.get("recording_s") or 0.0))
 

@@ -28,7 +28,7 @@ def test_translate_text_uses_translator(monkeypatch):
 def test_state_shape():
     engine, _ = _engine(Settings())
     state = engine.state()
-    for key in ("phase", "level", "caption", "asr", "translator", "incr", "recent"):
+    for key in ("phase", "level", "spectrum", "caption", "asr", "translator", "incr", "recent"):
         assert key in state
     assert state["phase"] == PHASE_IDLE
 

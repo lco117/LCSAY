@@ -52,10 +52,10 @@ def test_status_pill_and_level_meter(qtbot):
     narrow = pill.sizeHint().width()
     pill.set_state("录音中 3s 录音中", "danger")
     assert pill.text == "录音中 3s 录音中" and pill.sizeHint().width() > narrow
-    meter.set_level(0.6)
-    assert abs(meter._level - 0.6) < 1e-6
-    meter.set_level(9)
-    assert meter._level == 1.0
+    meter.set_bands([0.6, 9, -1])                # 超界的夹回 0~1，缺的按静音补
+    assert meter._shown[:3] == (0.6, 1.0, 0.0) and len(meter._shown) == 14
+    meter.set_bands(None)
+    assert 0.0 < meter._shown[0] < 0.6
     pill.grab()
     meter.grab()
 

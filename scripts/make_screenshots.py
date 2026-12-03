@@ -37,6 +37,8 @@ ROWS = [
     ("我先去换个装备", "先に装備を変えてくるね", 205, 349),
 ]
 CAPTION = "今日は天気がいいね、一緒にゲームをしよう"
+#: 频谱柱的示例值（一帧说话声：低中频高、高频渐低）
+BANDS = [0.12, 0.34, 0.58, 0.82, 0.71, 0.76, 0.69, 0.52, 0.57, 0.44, 0.39, 0.48, 0.41, 0.22]
 #: 首页气泡里「正在说」的那一句：(已确认, 还在猜)
 LIVE = ("今天晚上要不要一起", "去打副本")
 
@@ -188,6 +190,7 @@ def main() -> int:
             shell.ctx.session.set_caption(*(LIVE if live else ("", "")))
         window.current_page.on_state({"phase": "recording" if live else "ready",
                                       "level": 0.45 if live else 0.0,
+                                      "spectrum": BANDS if live else None,
                                       "recording_s": 7.0 if live else 600.0})
 
     for theme, shots in SHOTS.items():
@@ -219,7 +222,7 @@ def main() -> int:
             part.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
         bar.show("监听中")
         bar.set_caption(CAPTION)
-        bar.set_level(0.42)
+        bar.set_audio(0.42, BANDS)
         save(bar.capsule, name)             # 胶囊外是透明的
         bar.close()
 

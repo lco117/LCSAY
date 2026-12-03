@@ -59,13 +59,15 @@ def test_bar_passes_mouse_through_but_grip_does_not(bar):
     assert bar.grip.windowFlags() & flag != flag
 
 
-def test_level_threshold_updates(bar):
+def test_bar_spectrum_rises_at_once_and_falls_slowly(bar):
     bar.show("监听中")
-    bar.set_level(0.5)
-    bar.set_level(0.505)                         # 小于 2% 的变化不重绘
-    assert abs(bar._level - 0.5) < 1e-6
-    bar.set_level(0.9)
-    assert abs(bar._level - 0.9) < 1e-6
+    bar.set_audio(0.5, [0.0, 0.9])
+    assert bar._level == 0.5 and bar._bands[:3] == (0.0, 0.9, 0.0)
+    bar.set_audio(0.0, None)                     # 停了：柱子慢慢落，不是一下清零
+    assert 0.0 < bar._bands[1] < 0.9
+    bar.capsule.grab()
+    bar.hide()
+    assert max(bar._bands) == 0.0
 
 
 def test_hide_clears_caption(bar):

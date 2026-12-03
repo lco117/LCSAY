@@ -302,4 +302,5 @@ class AsrPage(Page):
         self._render_model()
 
     def on_state(self, state: dict) -> None:
-        self.meter.set_level(float(state.get("level") or 0.0))
+        recording = state.get("phase") == "recording"
+        self.meter.set_bands(state.get("spectrum") if recording else None)

@@ -10,7 +10,7 @@
 from __future__ import annotations
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 
 from PySide6.QtCore import QObject, QPoint, QRectF, Qt
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen
@@ -20,7 +20,7 @@ from ..i18n import tr
 from ..ui_common import _OVERLAY_HOLD_S, phase_status
 from .context import AppContext
 from .theme import Tokens, tokens_for
-from .widgets.indicators import LEVEL_PROFILE, paint_level_bars, smooth_level
+from .widgets.indicators import SILENT, bands_moved, paint_level_bars, smooth_bands
 
 # 尺寸档：宽、高、字幕字号（pt → 这里按 px 放大 4/3）、内边距、波形总宽
 SIZES = {
@@ -28,6 +28,7 @@ SIZES = {
     "medium": {"w": 480, "h": 34, "font": 12, "pad": 13, "meter": 82},
     "large": {"w": 620, "h": 40, "font": 13, "pad": 16, "meter": 104},
 }
+DOT_LEVEL = 0.03             # 输入电平过了这个值，左边的小圆点点亮
 GRIP_W = 20
 
 _FLAGS = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
@@ -101,7 +102,7 @@ class OverlayBar(QObject):
         self._caption = ("", "")
         self._status = "监听中"                 # msgid；绘制时才 tr
         self._level = 0.0
-        self._shown = 0.0                       # 波形画的高度：回落比电平慢
+        self._bands = SILENT                    # 画着的频谱柱：回落比声音慢
         self.capsule = _Capsule(self)
         self.grip = _Grip(self)
         self._apply_geometry()
@@ -177,21 +178,22 @@ class OverlayBar(QObject):
             self._visible = False
         self._caption = ("", "")
         self._level = 0.0
-        self._shown = 0.0
+        self._bands = SILENT
 
     @property
     def visible(self) -> bool:
         return self._visible
 
     # ---------- 内容 ----------
-    def set_level(self, ratio: float) -> None:
-        ratio = max(0.0, min(1.0, float(ratio)))
-        shown = smooth_level(self._shown, ratio)
-        settled = self._shown - ratio < 0.02    # 还在往下落的话，电平没变也要接着画
-        if abs(ratio - self._level) < 0.02 and settled:
-            return
-        self._level, self._shown = ratio, shown
-        self.capsule.update()
+    def set_audio(self, level: float, bands: Sequence[float] | None) -> None:
+        """`level` 只决定左边那颗小圆点亮不亮，柱子画 `bands`。"""
+        level = max(0.0, min(1.0, float(level)))
+        shown = smooth_bands(self._bands, bands)
+        lit_changed = (level > DOT_LEVEL) != (self._level > DOT_LEVEL)
+        self._level = level
+        if lit_changed or bands_moved(self._bands, shown):
+            self._bands = shown
+            self.capsule.update()
 
     def set_caption(self, stable: str, tentative: str = "") -> None:
         caption = ((stable or "").strip(), (tentative or "").strip())
@@ -222,7 +224,7 @@ class OverlayBar(QObject):
         # 小圆点：有输入电平就是 accent，安静时是灰
         dot_r = max(3, int(h) // 10)
         painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(t.accent if self._level > 0.03 else t.dim))
+        painter.setBrush(QColor(t.accent if self._level > DOT_LEVEL else t.dim))
         painter.drawEllipse(QRectF(pad, cy - dot_r, dot_r * 2, dot_r * 2))
 
         text_x0 = pad + dot_r * 2 + 9
@@ -245,10 +247,10 @@ class OverlayBar(QObject):
             painter.drawText(text_box, align, tr(self._status or ""))
 
         # 波形：条宽与间距沿用首页的 4 : 3
-        count = len(LEVEL_PROFILE)
+        count = len(SILENT)
         unit = meter_w / (count * 4 + (count - 1) * 3)
         area = QRectF(meter_x0, cy - meter_h / 2, meter_w, meter_h)
-        paint_level_bars(painter, area, self._shown, t, unit * 4, unit * 3)
+        paint_level_bars(painter, area, self._bands, t, unit * 4, unit * 3)
         painter.end()
 
     # ---------- 菜单 ----------
@@ -335,7 +337,9 @@ class OverlayDriver(QObject):
             self._idle_since = None
             loading = bool(self.ctx.models is not None and self.ctx.models.loading)
             self.bar.show(phase_status(state, s.mode, loading)[0])
-            self.bar.set_level(float(state.get("level") or 0.0))
+            recording = phase == "recording"    # 收尾时麦克风已经关了，别停在最后一帧
+            self.bar.set_audio(float(state.get("level") or 0.0) if recording else 0.0,
+                               state.get("spectrum") if recording else None)
         elif self.bar.visible:
             # 句与句之间多留一会儿再收：短句连读时根本不闪
             now = time.monotonic()
