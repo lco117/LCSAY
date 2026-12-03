@@ -148,6 +148,7 @@ redistribute LCSAY; if you distribute a modified version, or let others use it o
 must offer them its source under the same license. Releases up to and including 1.2.0 were
 published under the MIT license and stay MIT. Third-party components and model licenses:
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Contributions require signing the [CLA](CLA.md).
 
 ## Credits
 

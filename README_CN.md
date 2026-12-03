@@ -133,6 +133,7 @@ python -m venv .venv
 [AGPL-3.0-only](LICENSE)，Copyright (c) 2025 LCSAY contributors。可以使用、修改和再分发；分发
 修改版，或让别人通过网络使用修改版时，必须按同一许可向对方提供源码。1.2.0 及更早的发行版按
 MIT 发布，仍适用 MIT。第三方组件与模型许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+贡献代码需要签署 [CLA](CLA.md)。
 
 ## 致谢
 
