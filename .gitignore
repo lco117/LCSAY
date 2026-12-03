@@ -39,6 +39,7 @@ _tmp/
 
 # 绿色版（便携）数据目录：config.json 里有明文 api_key / update_token
 data/
+!tests/data/
 
 # 本地临时分析草稿（不进版本库）
 _wiz/
