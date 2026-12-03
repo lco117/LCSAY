@@ -31,6 +31,12 @@ concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
+# Windows runner 的控制台是 cp1252：脚本一打印中文就 UnicodeEncodeError 退出
+# （1.2.0 首发就栽在签名脚本最后那句「已签：…」上）。统一让 Python 走 UTF-8。
+env:
+  PYTHONUTF8: "1"
+  PYTHONIOENCODING: utf-8
+
 jobs:
   release:
     runs-on: windows-latest
