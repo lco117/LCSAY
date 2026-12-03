@@ -62,6 +62,7 @@ from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import lang_options
 from ..theme import Tokens, current_tokens
+from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
 from ..widgets.statusdot import StatusDot
@@ -266,6 +267,10 @@ STATUS_DOTS = (("osc", "OSC", "output"), ("asr", "识别", "asr"), ("mt", "翻�
 LANG_COMBO_MIN_W = 84
 
 
+def _from_mic(item: dict) -> bool:
+    return str(item.get("channel") or "mic") == "mic"
+
+
 def _fill(combo: Combo, options: list[tuple[str, str]]) -> None:
     for value, label in options:
         combo.addItem(label, value)
@@ -350,6 +355,9 @@ class HomePage(Page):
         ctx.saved.connect(self._refresh_channels)
 
         self._on_theme(ctx.tokens)
+        last = next((i for i in reversed(self.session.items) if _from_mic(i)), None)
+        if last is not None:                      # 换界面语言会重建页面
+            self._show_in_bubble(last)
         self._on_caption(*self.session.caption)
         self._refresh_channels()
         self._filter_rows()
@@ -404,22 +412,34 @@ class HomePage(Page):
         self.ctx.health.refresh()
         self.ctx.navigate.emit(page)
 
-    # ---------- 实时字幕 + 电平 ----------
+    # ---------- 聊天气泡 + 电平 ----------
     def _build_caption(self) -> None:
         card = QFrame(self)
         card.setProperty("role", "card")
         layout = QHBoxLayout(card)
-        layout.setContentsMargins(22, 14, 22, 14)
+        layout.setContentsMargins(22, 8, 22, 8)
         layout.setSpacing(18)
-        self.caption = QLabel("", card)
-        self.caption.setProperty("role", "caption")
-        self.caption.setWordWrap(True)
-        self.caption.setMinimumHeight(44)
-        self.caption.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
-        layout.addWidget(self.caption, 1)
+        self.bubble = ChatboxBubble(CAPTION_IDLE, card)
+        layout.addWidget(self.bubble, 1)
         self.meter = LevelMeter(card)
         layout.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
         self.body.addWidget(card)
+
+    def _show_in_bubble(self, item: dict) -> None:
+        """一句麦克风的话有结果了：气泡里放对方实际看到的那条。"""
+        src, dst = str(item.get("src") or ""), str(item.get("dst") or "")
+        boxes = [b for b in item.get("chatbox") or []
+                 if isinstance(b, dict) and b.get("args")]
+        if boxes:                                 # 翻页时屏幕上停着的是最后一页
+            self.bubble.show_sent(str(boxes[-1]["args"][0]), src, pages=len(boxes))
+            return
+        if item.get("untranslated"):
+            self.bubble.show_sent(src, src, note=tr("翻译失败，只有原文"))
+            return
+        engine = self.ctx.engine
+        preview = engine.preview_messages([(dst, src)]) if engine is not None else []
+        note = tr("没有发到 chatbox") if self.ctx.settings.osc_enabled else tr("OSC 已关闭 · 预览")
+        self.bubble.show_sent(preview[-1] if preview else dst, src, pages=len(preview), note=note)
 
     # ---------- 两条通道 ----------
     def _build_channels(self) -> None:
@@ -580,9 +600,12 @@ class HomePage(Page):
             if query:
                 self.search_hint.setText(tr("匹配 {n} 条", n=len(self.model.rows)))
         self._update_hint()
+        if _from_mic(item):
+            self._show_in_bubble(item)
 
     def _on_cleared(self) -> None:
         self._filter_rows()
+        self.bubble.reset()
 
     def _clear(self) -> None:
         self.session.clear()
@@ -724,18 +747,13 @@ class HomePage(Page):
             self.toggle_btn.style().unpolish(self.toggle_btn)
             self.toggle_btn.style().polish(self.toggle_btn)
         self.meter.set_level(float(state.get("level") or 0.0) if recording else 0.0)
+        self.bubble.set_phase(str(state.get("phase") or ""),
+                              float(state.get("recording_s") or 0.0))
         if self.ctx.health is not None:
             self.ctx.health.tick()
 
-    def _on_caption(self, stable: str, tentative: str) -> None:
-        if not stable and not tentative:
-            self.caption.setText(tr(CAPTION_IDLE))
-            self.caption.setProperty("idle", True)
-        else:
-            self.caption.setText(stable + (f"  {tentative}" if tentative else ""))
-            self.caption.setProperty("idle", False)
-        self.caption.style().unpolish(self.caption)
-        self.caption.style().polish(self.caption)
+    def _on_caption(self, stable: str, tentative: str, final: bool = False) -> None:
+        self.bubble.set_caption(stable, tentative, final)
 
     def _on_theme(self, tokens: Tokens) -> None:
         self.mic_card.set_tokens(tokens)

@@ -157,8 +157,6 @@ QLabel[role="stat"] {{ font-size: 22px; font-weight: {BOLD}; }}
 QPlainTextEdit[role="log"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; padding: 6px 4px;
 }}
-QLabel[role="caption"] {{ font-size: 18px; font-weight: {BOLD}; color: {t.text}; }}
-QLabel[role="caption"][idle="true"] {{ font-size: 15px; font-weight: 400; color: {t.dim}; }}
 QLabel[role="chip"], QFrame[role="card"] QLabel[role="chip"],
 QFrame[role="dialog"] QLabel[role="chip"] {{
     background: {t.accent_soft}; border-radius: 10px;

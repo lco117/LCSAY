@@ -697,5 +697,9 @@
  "连不上翻译端点：{error}": "Cannot reach the translation endpoint: {error}",
  "翻译端点拒绝了密钥（{status}）": "The translation endpoint rejected the key ({status})",
  "翻译端点出错（HTTP {status}）": "Translation endpoint error (HTTP {status})",
- "OSC": "OSC"
+ "OSC": "OSC",
+ "翻译失败，只有原文": "Translation failed; original only",
+ "没有发到 chatbox": "Not sent to the chatbox",
+ "OSC 已关闭 · 预览": "OSC off · preview",
+ "第 {n} 页": "Page {n}"
 }

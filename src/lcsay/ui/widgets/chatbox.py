@@ -1,0 +1,267 @@
+"""首页中间那只仿 VRChat 的聊天气泡：边说边出字，发出去后显示对方看到的内容。
+
+只管麦克风通道。样子是自己画的（深色半透明圆角框 + 小尾巴 + 居中白字），不用任何游戏素材；
+两套主题里它都是深色的，和游戏里一致。
+
+状态逻辑单独放在 `BubbleState`（不碰绘图，好单测），优先级：
+正在说 > 等翻译 > 刚开麦还没出字 > 已发出的内容 > 空闲提示。
+"""
+
+from __future__ import annotations
+
+import html
+import time
+from dataclasses import dataclass
+
+from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QTextDocument,
+    QTextOption,
+)
+from PySide6.QtWidgets import QSizePolicy, QWidget
+
+from ...i18n import tr
+from ..theme import current_tokens
+
+#: VRChat 聊天框一条最多的字符数
+CHATBOX_LIMIT = 144
+#: 定稿后这么久还没等到译文，就不再显示三个点（那句多半被丢掉了）
+PENDING_TIMEOUT_S = 15.0
+HEIGHT = 114
+MAX_BUBBLE_W = 440
+MIN_BUBBLE_W = 96
+TAIL_H, TAIL_W, RADIUS, PAD_X, PAD_Y = 9, 18, 14, 16, 9
+FOOT_H = 14
+FONT_SIZES = (16, 15, 14, 13, 12, 11, 10, 9)
+BUBBLE_BG = QColor(36, 40, 48, 238)
+BUBBLE_EDGE = QColor(255, 255, 255, 56)
+TEXT = "#ffffff"
+FADED = "#9aa3ad"
+DOTS_MS = 130
+
+IDLE, LISTENING, SPEAKING, WAITING, SENT = "idle", "listening", "speaking", "waiting", "sent"
+_BUSY = ("recording", "finalizing")
+
+
+@dataclass(frozen=True)
+class View:
+    mode: str
+    stable: str = ""
+    tentative: str = ""
+    note: str = ""
+    pages: int = 1
+
+
+class BubbleState:
+    def __init__(self) -> None:
+        self.reset()
+        self.phase = ""
+
+    def reset(self) -> None:
+        self.live: tuple[str, str] | None = None
+        self.pending: list[tuple[str, float]] = []       # (定稿原文, 定稿时刻)
+        self.message: tuple[str, int, str] | None = None  # (内容, 页数, 附注)
+        self.message_at = 0.0
+
+    def caption(self, stable: str, tentative: str, final: bool,
+                now: float | None = None) -> None:
+        if final:
+            self.live = None
+            if stable:
+                self.pending.append((stable, time.monotonic() if now is None else now))
+        else:
+            self.live = (stable, tentative) if stable or tentative else None
+
+    def sent(self, text: str, src: str = "", pages: int = 1, note: str = "",
+             now: float | None = None) -> None:
+        """一句发出去了（或确定发不出去了）：它和排在它前面的定稿都不用再等。"""
+        for index, (waiting, _at) in enumerate(self.pending):
+            if src and (src in waiting or waiting in src):
+                del self.pending[:index + 1]
+                break
+        else:
+            self.pending.clear()
+        self.message = (text, max(1, pages), note)
+        self.message_at = time.monotonic() if now is None else now
+
+    def set_phase(self, phase: str, recording_s: float = 0.0,
+                  now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        self.pending = [p for p in self.pending if now - p[1] < PENDING_TIMEOUT_S]
+        if phase == self.phase:
+            return
+        if phase == "recording" and self.message_at < now - recording_s - 0.5:
+            self.message = None                   # 新的一段开始：上一段的内容收起来
+        if self.phase in _BUSY and phase not in _BUSY:
+            self.live = None                      # 没定稿就结束了（取消 / 出错）
+        self.phase = phase
+
+    def view(self) -> View:
+        if self.live is not None:
+            return View(SPEAKING, *self.live)
+        if self.pending:
+            return View(WAITING, " ".join(text for text, _at in self.pending))
+        if self.message is not None:
+            text, pages, note = self.message
+            return View(SENT, text, note=note, pages=pages)
+        if self.phase in _BUSY:
+            return View(LISTENING)
+        return View(IDLE)
+
+
+class ChatboxBubble(QWidget):
+    def __init__(self, idle_text: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.idle_text = idle_text
+        self.state = BubbleState()
+        self._step = 0
+        self._shown = View(IDLE)
+        self.setFixedHeight(HEIGHT)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self._timer = QTimer(self)
+        self._timer.setInterval(DOTS_MS)
+        self._timer.timeout.connect(self._animate)
+
+    def sizeHint(self) -> QSize:
+        return QSize(MAX_BUBBLE_W, HEIGHT)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(240, HEIGHT)
+
+    # ---------- 输入 ----------
+    def set_caption(self, stable: str, tentative: str = "", final: bool = False) -> None:
+        self.state.caption(stable, tentative, final)
+        self._sync()
+
+    def show_sent(self, text: str, src: str = "", pages: int = 1, note: str = "") -> None:
+        self.state.sent(text, src, pages, note)
+        self._sync()
+
+    def set_phase(self, phase: str, recording_s: float = 0.0) -> None:
+        self.state.set_phase(phase, recording_s)
+        self._sync()
+
+    def reset(self) -> None:
+        self.state.reset()
+        self._sync()
+
+    def view(self) -> View:
+        return self.state.view()
+
+    # ---------- 刷新 ----------
+    def _sync(self) -> None:
+        view = self.view()
+        animate = view.mode in (LISTENING, WAITING)
+        if animate != self._timer.isActive():
+            if animate:
+                self._timer.start()
+            else:
+                self._timer.stop()
+        if view != self._shown:
+            self._shown = view
+            self.setAccessibleDescription(view.stable + view.tentative)
+            self.update()
+
+    def _animate(self) -> None:
+        self._step += 1
+        if self.isVisible():
+            self.update()
+
+    # ---------- 绘制 ----------
+    def _document(self, view: View, width: float, height: float) -> QTextDocument:
+        """排版气泡里的字：装不下就缩字号。"""
+        if view.mode == IDLE:
+            parts = [(tr(self.idle_text), FADED)]
+        elif view.mode == WAITING:
+            parts = [(view.stable, FADED)]
+        else:
+            parts = [(view.stable, TEXT), (view.tentative, FADED)]
+        body = "".join(f'<span style="color:{color}">'
+                       f'{html.escape(text).replace(chr(10), "<br>")}</span>'
+                       for text, color in parts if text)
+        document = QTextDocument(self)
+        document.setDocumentMargin(0)
+        option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        document.setDefaultTextOption(option)
+        document.setHtml(body)
+        sizes = FONT_SIZES[3:] if view.mode == IDLE else FONT_SIZES
+        for size in sizes:
+            font = QFont(self.font())
+            font.setPixelSize(size)
+            document.setDefaultFont(font)
+            document.setTextWidth(-1)
+            document.setTextWidth(min(width, document.idealWidth() + 1))
+            if document.size().height() <= height:
+                break
+        return document
+
+    def paintEvent(self, event) -> None:
+        view = self.view()
+        dots = view.mode in (LISTENING, WAITING)
+        max_w = min(float(MAX_BUBBLE_W), float(self.width()))
+        avail_h = HEIGHT - TAIL_H - FOOT_H - PAD_Y * 2
+        dot_h = 14.0 if dots else 0.0
+        document = None
+        text_w = text_h = 0.0
+        if view.mode != LISTENING:
+            document = self._document(view, max_w - PAD_X * 2, avail_h - dot_h)
+            text_w = document.textWidth()
+            text_h = min(document.size().height(), avail_h - dot_h)
+        width = max(MIN_BUBBLE_W, min(max_w, text_w + PAD_X * 2))
+        height = text_h + dot_h + PAD_Y * 2
+        left = (self.width() - width) / 2
+        top = HEIGHT - FOOT_H - TAIL_H - height
+
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        path = QPainterPath()
+        path.addRoundedRect(QRectF(left, top, width, height), RADIUS, RADIUS)
+        tail = QPainterPath()
+        middle, bottom = self.width() / 2, top + height
+        tail.moveTo(QPointF(middle - TAIL_W / 2, bottom - 1))
+        tail.lineTo(QPointF(middle, bottom + TAIL_H))
+        tail.lineTo(QPointF(middle + TAIL_W / 2, bottom - 1))
+        tail.closeSubpath()
+        shape = path.united(tail)
+        painter.fillPath(shape, BUBBLE_BG)
+        painter.strokePath(shape, QPen(BUBBLE_EDGE, 1.0))
+
+        if document is not None:
+            painter.save()
+            painter.translate(left + (width - text_w) / 2, top + PAD_Y)
+            painter.setClipRect(QRectF(0, 0, text_w, text_h))
+            # 缩到最小还装不下：露出结尾（正在说的时候最新的字最要紧）
+            painter.translate(0, min(0.0, text_h - document.size().height()))
+            document.drawContents(painter)
+            painter.restore()
+        if dots:
+            painter.setPen(Qt.PenStyle.NoPen)
+            center_y = bottom - PAD_Y - dot_h / 2
+            for index in range(3):
+                lit = (self._step // 2) % 3 == index
+                painter.setBrush(QColor(TEXT if lit else FADED))
+                radius = 3.6 if lit else 2.8
+                painter.drawEllipse(QPointF(middle + (index - 1) * 12, center_y), radius, radius)
+
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        painter.setFont(font)
+        painter.setPen(QColor(current_tokens().dim))
+        foot = QRectF(0, HEIGHT - FOOT_H, self.width(), FOOT_H)
+        if view.note:
+            painter.drawText(foot, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
+                             view.note)
+        count = len(view.stable) + len(view.tentative)
+        if view.mode in (SPEAKING, SENT) and count:
+            label = f"{count}/{CHATBOX_LIMIT}"
+            if view.pages > 1:
+                label = tr("第 {n} 页", n=view.pages) + " · " + label
+            painter.drawText(foot, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
+                             label)
+        painter.end()

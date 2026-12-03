@@ -697,5 +697,9 @@
  "连不上翻译端点：{error}": "No se puede conectar con el servicio de traducción: {error}",
  "翻译端点拒绝了密钥（{status}）": "El servicio de traducción rechazó la clave ({status})",
  "翻译端点出错（HTTP {status}）": "Error del servicio de traducción (HTTP {status})",
- "OSC": "OSC"
+ "OSC": "OSC",
+ "翻译失败，只有原文": "Falló la traducción; solo el original",
+ "没有发到 chatbox": "No se envió al chatbox",
+ "OSC 已关闭 · 预览": "OSC apagado · vista previa",
+ "第 {n} 页": "Página {n}"
 }
