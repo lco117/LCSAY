@@ -120,7 +120,7 @@ class MuteSyncController(QObject):
             except EngineError as exc:
                 post("error", {"message": str(exc)})
                 post("need_model", {})
-            except Exception as exc:            # noqa: BLE001
+            except Exception as exc:
                 log.exception("静音联动失败")
                 post("error", {"message": f"启动失败：{exc}"})
             finally:

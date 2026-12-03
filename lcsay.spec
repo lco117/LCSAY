@@ -40,6 +40,8 @@ for pkg in ("sounddevice", "opencc", "pypinyin"):
 hiddenimports += [
     "pythonosc",
     "pythonosc.udp_client",
+    "pythonosc.dispatcher",
+    "pythonosc.osc_server",
     "httpx",
     "h11",
     "httpcore",

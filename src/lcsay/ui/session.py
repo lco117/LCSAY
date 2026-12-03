@@ -10,7 +10,8 @@ from PySide6.QtCore import QObject, Signal
 
 
 class SessionStore(QObject):
-    """`added(item)`：新的一行；`cleared()`：清空了；`caption_changed(stable, tentative, final)`。"""
+    """`added(item)`：新的一行；`cleared()`：清空了；
+    `caption_changed(stable, tentative, final)`。"""
 
     added = Signal(dict)
     cleared = Signal()
