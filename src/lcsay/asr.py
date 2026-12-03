@@ -196,12 +196,19 @@ class Qwen3ASR:
             self._lock.release()
 
     def close(self) -> None:
-        for closer in (getattr(self, "_session", None), getattr(self, "_model", None)):
-            try:
-                if closer is not None:
-                    closer.close()
-            except Exception:  # noqa: BLE001
-                pass
+        # 等正在进行的那次解码结束：在它脚下释放会话会直接崩在原生层
+        lock = getattr(self, "_lock", None)
+        held = lock.acquire(timeout=30.0) if lock is not None else False
+        try:
+            for closer in (getattr(self, "_session", None), getattr(self, "_model", None)):
+                try:
+                    if closer is not None:
+                        closer.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        finally:
+            if held:
+                lock.release()
 
     def __enter__(self) -> Qwen3ASR:
         return self

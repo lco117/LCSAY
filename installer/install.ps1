@@ -15,10 +15,13 @@
     装完不自动启动。
 .PARAMETER Dir
     自定义安装目录。
+.PARAMETER NoShortcut
+    不建快捷方式。
 #>
 param(
     [switch]$Model,
     [switch]$NoLaunch,
+    [switch]$NoShortcut,
     [string]$Dir
 )
 
@@ -47,9 +50,21 @@ if ($running) {
     $running | Stop-Process -Force
     Start-Sleep -Milliseconds 800
 }
-if (Test-Path $Dir) { Remove-Item -Recurse -Force $Dir }
+# 覆盖安装只换程序文件：data\（配置、日志、模型、历史）和 portable.txt 原样留着。
+$keep = @("data", "portable.txt")
+if (Test-Path $Dir) {
+    $old = @(Get-ChildItem -LiteralPath $Dir -Force)
+    if ($old.Count -gt 0 -and -not (Test-Path (Join-Path $Dir "LCSAY.exe")) -and
+        @($old | Where-Object { $keep -notcontains $_.Name }).Count -gt 0) {
+        throw "安装目录不是空的，里面也没有 LCSAY：$Dir 。请换一个空目录，免得删掉别的文件。"
+    }
+    $old | Where-Object { $keep -notcontains $_.Name } |
+        ForEach-Object { Remove-Item -LiteralPath $_.FullName -Recurse -Force }
+}
 New-Item -ItemType Directory -Path $Dir -Force | Out-Null
-Copy-Item -Path (Join-Path $source "*") -Destination $Dir -Recurse -Force
+Get-ChildItem -LiteralPath $source -Force | Where-Object {
+    -not ($keep -contains $_.Name -and (Test-Path (Join-Path $Dir $_.Name)))
+} | ForEach-Object { Copy-Item -LiteralPath $_.FullName -Destination $Dir -Recurse -Force }
 
 # 便携数据标记：程序见到 exe 旁的 portable.txt 就把 data/（配置、日志、模型）
 # 放在安装目录下，而不是 %LOCALAPPDATA%\LCSAY —— 装到哪个盘，模型就落哪个盘。
@@ -63,6 +78,7 @@ Write-Host "  [1/3] 文件已复制（数据目录：$Dir\data）" -ForegroundCo
 
 # 2) 快捷方式
 $exe = Join-Path $Dir "LCSAY.exe"
+if (-not $NoShortcut) {
 $icon = $exe
 $shell = New-Object -ComObject WScript.Shell
 $startMenu = Join-Path $env:APPDATA "Microsoft\Windows\Start Menu\Programs\LCSAY.lnk"
@@ -81,6 +97,7 @@ $deskLnk.IconLocation = $icon
 $deskLnk.Description = "LCSAY 实时语音翻译"
 $deskLnk.Save()
 Write-Host "  [2/3] 快捷方式已创建（桌面 + 开始菜单）" -ForegroundColor Green
+}
 
 # 3) 启动（模型在程序里下）
 if ($Model) {

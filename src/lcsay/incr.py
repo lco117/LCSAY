@@ -71,7 +71,10 @@ class IncrementalTranslator:
         self._q: queue.Queue = queue.Queue()
         self._workers: list[threading.Thread] = []
         self._publisher: threading.Thread | None = None
+        #: 每个会话一个停止事件：旧会话的线程只认自己那个，换会话后一律作废
         self._stop = threading.Event()
+        self._epoch = 0                       # 每次 begin() 加一
+        self._seq_base = 0
 
         self.active = False
         self.published: list[tuple[str, str]] = []   # (译文, 原文)
@@ -101,14 +104,21 @@ class IncrementalTranslator:
         cfg = self._settings()
         concurrency = max(1, min(4, int(getattr(cfg, "concurrency", 2) or 1)))
         with self._lock:
-            if self.active:
-                self._shutdown_locked()
-            self._stop.clear()
+            self._epoch += 1
+            # 上一段还有句子在路上（停下马上又开始）：沿用同一批线程接着发，
+            # 一句不丢，顺序不乱；只把本次会话的账目清零
+            carry = self.active and self._inflight > 0
+            if not carry:
+                if self.active:
+                    self._shutdown_locked()
+                self._stop = threading.Event()
+                self._q = queue.Queue()
+                self._seq = self._next_pub = 0
+                self._results = {}
+                self._inflight = 0
+            self._seq_base = self._seq
             self.published, self.failed = [], []
-            self._seq = self._next_pub = 0
-            self._results = {}
             self._ctx_by_channel: dict[str, list[str]] = {}
-            self._inflight = 0
             self.current_channel = "mic"      # 发布线程写、send 回调读（同一线程）
             self.stats = {"sentences": 0, "published": 0, "failed": 0, "retries": 0,
                           "guard_passed": 0, "pages_sent": 0, "multi_page": 0,
@@ -118,13 +128,16 @@ class IncrementalTranslator:
                 capacity=int(getattr(cfg, "cache_size", 512) or 0)
                 if bool(getattr(cfg, "cache_enabled", True)) else 0)
             self.active = True
-            for i in range(concurrency):
-                t = threading.Thread(target=self._worker, name=f"incr-tr-{i}", daemon=True)
-                t.start()
-                self._workers.append(t)
-            self._publisher = threading.Thread(
-                target=self._publish_loop, name="incr-pub", daemon=True)
-            self._publisher.start()
+            if not carry:
+                for i in range(concurrency):
+                    t = threading.Thread(target=self._worker, args=(self._q, self._stop),
+                                         name=f"incr-tr-{i}", daemon=True)
+                    t.start()
+                    self._workers.append(t)
+                self._publisher = threading.Thread(
+                    target=self._publish_loop, args=(self._stop,), name="incr-pub",
+                    daemon=True)
+                self._publisher.start()
         # 提前握手：别让第一句吃冷启动 —— 实测冷启动 11.4 s、热连接 0.28 s
         threading.Thread(target=self._warmup, name="incr-warmup", daemon=True).start()
         log.info("逐句同传启动：%d 路并发", concurrency)
@@ -153,29 +166,32 @@ class IncrementalTranslator:
         前文按通道分开：麦克风说的话不该当扬声器通道的上下文，反之亦然。
         """
         sentence = (sentence or "").strip()
-        if not sentence or not self.active:
+        if not sentence:
             return
         channel = channel or "mic"
         cfg = self._settings()
         n = max(0, min(3, int(getattr(cfg, "context_sentences", 1) or 0)))
         with self._lock:
+            if not self.active:
+                return
             history = self._ctx_by_channel.setdefault(channel, [])
             item = _Item(seq=self._seq, src=sentence, ctx=list(history[-n:]) if n else [],
                          meta=dict(meta or {}), channel=channel)
             self._seq += 1
             self._ctx_by_channel[channel] = ([*history, sentence])[-8:]
             self._inflight += 1
-            self.stats["sentences"] = self._seq
+            self.stats["sentences"] = self._seq - self._seq_base
             self.stats.setdefault("by_channel", {})
             self.stats["by_channel"][channel] = int(
                 self.stats["by_channel"].get(channel, 0)) + 1
-        self._q.put(item)
+            self._q.put(item)
 
     def end(self, wait_s: float = 2.0) -> dict:
         """收尾：最多等 wait_s 秒，剩下的继续在后台发（chatbox 节流很慢）。"""
         with self._lock:
             if not self.active:
                 return {"ok": True, "was_active": False, "snapshot": self.snapshot()}
+            epoch = self._epoch
         deadline = time.time() + max(0.0, wait_s)
         with self._cv:
             while self._inflight > 0 and time.time() < deadline:
@@ -190,9 +206,11 @@ class IncrementalTranslator:
                      snap["page_hist"])
         if pending == 0:
             with self._lock:
-                self._shutdown_locked()
+                if epoch == self._epoch and self._inflight == 0:
+                    self._shutdown_locked()
         else:
-            threading.Thread(target=self._drain_and_stop, name="incr-drain", daemon=True).start()
+            threading.Thread(target=self._drain_and_stop, args=(epoch,), name="incr-drain",
+                             daemon=True).start()
         return {"ok": True, "was_active": True, "pending": pending,
                 "published": list(self.published), "snapshot": snap}
 
@@ -203,12 +221,12 @@ class IncrementalTranslator:
             self._bubble, self._bubble_text, self._bubble_at = [], "", 0.0
 
     # ---------- 内部 ----------
-    def _drain_and_stop(self) -> None:
+    def _drain_and_stop(self, epoch: int) -> None:
         with self._cv:
-            while self._inflight > 0:
+            while self._inflight > 0 and epoch == self._epoch and self.active:
                 self._cv.wait(timeout=0.5)
-        with self._lock:
-            self._shutdown_locked()
+            if epoch == self._epoch and self.active:
+                self._shutdown_locked()
 
     def _shutdown_locked(self) -> None:
         self.active = False
@@ -218,10 +236,10 @@ class IncrementalTranslator:
         self._workers = []
         self._publisher = None
 
-    def _worker(self) -> None:
-        while not self._stop.is_set():
+    def _worker(self, jobs: queue.Queue, stop: threading.Event) -> None:
+        while not stop.is_set():
             try:
-                item = self._q.get(timeout=0.2)
+                item = jobs.get(timeout=0.2)
             except queue.Empty:
                 continue
             if item is None:
@@ -232,6 +250,8 @@ class IncrementalTranslator:
                 log.info("逐句同传失败（原文 %d 字符）：%s", len(item.src or ""), exc)
                 pair = None
             with self._cv:
+                if stop is not self._stop:
+                    return                       # 会话已经换了：结果作废
                 if pair is None:
                     self.failed.append(item.src)
                     self.stats["failed"] = len(self.failed)
@@ -351,7 +371,7 @@ class IncrementalTranslator:
         log.info("逐句同传重试：%s", why)
 
     # ---------- 发布 ----------
-    def _publish_loop(self) -> None:
+    def _publish_loop(self, stop: threading.Event) -> None:
         cfg = self._settings()
         max_n = max(1, int(getattr(cfg, "batch_sentences", 3) or 1))
         hold = 0.4
@@ -369,13 +389,15 @@ class IncrementalTranslator:
                     self._cv.notify_all()
             return out
 
-        while not self._stop.is_set():
+        while not stop.is_set():
             with self._cv:
-                while self._next_pub not in self._results and not self._stop.is_set():
+                while self._next_pub not in self._results and not stop.is_set():
                     self._cv.wait(timeout=0.2)
+                if stop is not self._stop:
+                    return
                 batch = take_ready(max_n)
                 # 再等一小会儿，把紧随其后的短句凑进同一条消息（1 句一条时不等）
-                while max_n > 1 and len(batch) < max_n and not self._stop.is_set():
+                while max_n > 1 and len(batch) < max_n and not stop.is_set():
                     if self._next_pub in self._results:
                         batch += take_ready(max_n - len(batch))
                         continue
@@ -390,6 +412,8 @@ class IncrementalTranslator:
                 log.info("同传发送失败：%s", exc)
             for dst, src, metrics, *_ in batch:
                 with self._cv:
+                    if stop is not self._stop:
+                        return
                     self.published.append((dst, src))
                     self.stats["published"] = len(self.published)
                     self._inflight = max(0, self._inflight - 1)

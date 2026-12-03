@@ -183,6 +183,7 @@ class Engine:
         self._osc_key: tuple | None = None
 
         self._load_lock = threading.Lock()
+        self._loader_lock = threading.Lock()   # 同一时间只有一个线程在加载模型
         self._stream: MicStream | None = None
         self._parts: list[np.ndarray] = []
         self._segmenter = None
@@ -426,6 +427,10 @@ class Engine:
 
     def load(self, warmup: bool = True) -> dict:
         """加载 ASR（约 0.7 s CPU / 2.9 s Vulkan）+ 预热翻译端点（约 0.3 s）。"""
+        with self._loader_lock:
+            return self._load(warmup)
+
+    def _load(self, warmup: bool) -> dict:
         with self._load_lock:
             if self.asr is not None:
                 return {"ok": True, "cached": True, **self.asr_info}
@@ -446,8 +451,18 @@ class Engine:
         backend, note = gpulib.effective_backend(s.asr_backend)
         if note:
             log.warning("本次用 cpu 识别（显卡加速库 %s）", note)
-        asr = build_asr(str(path), backend=backend, hotwords=hotwords)
-        warm = asr.warmup() if warmup else 0.0
+        asr = None
+        try:
+            asr = build_asr(str(path), backend=backend, hotwords=hotwords)
+            warm = asr.warmup() if warmup else 0.0
+        except Exception as exc:
+            if asr is not None:
+                asr.close()
+            self.phase = PHASE_ERROR
+            self.last_error = f"加载识别模型失败：{exc}"
+            log.warning("%s", self.last_error, exc_info=True)
+            self.emit("state", self.state())
+            raise EngineError(self.last_error) from exc
         warm_translate = -1.0
         try:
             warm_translate = self.get_translator().warmup()
@@ -490,6 +505,15 @@ class Engine:
                 "supported": bool(getattr(asr, "supports_vocabulary", False))}
 
     def unload(self) -> None:
+        """释放模型。凡是握着旧会话的东西（采集、字幕、识别队列）先停掉。"""
+        if self._stream is not None or self.phase == PHASE_RECORDING:
+            self.cancel()
+        if self._speaker_stream is not None or self._speaker_rolling is not None:
+            self.end_speaker()
+        self._caption.end()
+        shared, self._asr_queue = self._asr_queue, None
+        if shared is not None:
+            shared.stop()
         asr, self.asr = self.asr, None
         if asr is not None:
             try:
@@ -1195,6 +1219,8 @@ class Engine:
                 if self._asr_thread is not None:
                     self._asr_thread.join(timeout=float(s.timeout_s) * 2)
                 self._asr_thread = None
+                # 转发线程退出只说明段都进了识别队列；等识别完、投进翻译队列才能收
+                self._drain_asr_queue()
                 sentences = []
             elif finals:
                 sentences = []

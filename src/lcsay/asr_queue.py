@@ -142,6 +142,7 @@ class AsrQueue:
             self._cv.wait(timeout=0.2)
         if self._stop:
             return None
+        self._busy = True               # 和出队同一把锁：中间不能出现「既没排队也不忙」
         return self._pending.pop(0)
 
     def _worker(self) -> None:
@@ -150,31 +151,34 @@ class AsrQueue:
                 job = self._take_locked()
             if job is None:
                 return
-            asr = self._asr
-            if asr is None:
-                continue
-            began = time.time()
-            with self._cv:
-                self._busy = True
             try:
-                result = asr.transcribe(job.pcm)
-            except Exception as exc:  # noqa: BLE001
-                self.failed += 1
-                log.info("识别失败（%s）：%s", job.channel, exc)
+                self._run(job)
+            finally:
+                # 结果交出去（回调返回）之后才算空闲：收尾方靠它判断能不能关翻译队列
                 with self._cv:
                     self._busy = False
-                continue
-            elapsed = (time.time() - began) * 1000.0
-            with self._cv:
-                self._busy = False
-                self.processed += 1
-                self.last_ms = elapsed
-                self.last_channel = job.channel
-            if self._on_text is not None:
-                try:
-                    self._on_text(job.channel, job, result)
-                except Exception as exc:  # noqa: BLE001
-                    log.info("识别回调失败（%s）：%s", job.channel, exc)
+
+    def _run(self, job: Job) -> None:
+        asr = self._asr
+        if asr is None:
+            return
+        began = time.time()
+        try:
+            result = asr.transcribe(job.pcm)
+        except Exception as exc:  # noqa: BLE001
+            self.failed += 1
+            log.info("识别失败（%s）：%s", job.channel, exc)
+            return
+        elapsed = (time.time() - began) * 1000.0
+        with self._cv:
+            self.processed += 1
+            self.last_ms = elapsed
+            self.last_channel = job.channel
+        if self._on_text is not None:
+            try:
+                self._on_text(job.channel, job, result)
+            except Exception as exc:  # noqa: BLE001
+                log.info("识别回调失败（%s）：%s", job.channel, exc)
 
     # ---------- 观测 ----------
     def snapshot(self) -> dict:
