@@ -111,10 +111,12 @@ def _cmd_list_devices() -> int:
 
 
 def _cmd_fetch_model(mirror: str | None) -> int:
+    from . import gpulib
     from .models import ModelDownloader, model_status
 
+    backend = Settings.load().asr_backend
     status = model_status()
-    if status["present"]:
+    if status["present"] and not gpulib.needed(backend):
         _p(f"模型已就绪：{status['path']}（{status['size_label']}）")
         return 0
 
@@ -136,12 +138,16 @@ def _cmd_fetch_model(mirror: str | None) -> int:
             _p(task.get("error") or task.get("message"))
 
     downloader = ModelDownloader(on_progress=progress)
-    downloader.start(mirror)
+    downloader.start(mirror, backend=backend)
     while downloader.running:
         time.sleep(0.3)
     _p("")
+    if downloader.task.warning:
+        _p(downloader.task.warning)
+        return 1
     if done:
-        _p(f"下载完成：{model_status()['path']}")
+        got = gpulib.runtime_dir() / gpulib.DLL if status["present"] else model_status()["path"]
+        _p(f"下载完成：{got}")
         return 0
     return 1
 
@@ -185,10 +191,15 @@ def _cmd_self_test(args) -> int:
             ok = False
             _p(f"  [!!] 依赖 {module}: {exc}")
 
+    from . import gpulib
+
     try:
+        gpulib.prepare()
         import transcribe_cpp
 
         _p(f"  [ok] transcribe_cpp {getattr(transcribe_cpp, '__version__', '')}")
+        _p("  [ok] 显卡加速库已就绪" if gpulib.installed()
+           else "  [--] 显卡加速库未下载（vulkan 后端需要，`lcsay --fetch-model`）")
     except Exception as exc:  # noqa: BLE001
         ok = False
         _p(f"  [!!] transcribe_cpp: {exc}")
@@ -367,6 +378,9 @@ def main(argv: list[str] | None = None) -> int:
         pass
     args = build_parser().parse_args(argv)
     setup_logging("DEBUG" if args.verbose else "INFO", to_file=not args.self_test)
+    from . import gpulib
+
+    gpulib.cleanup_install()
 
     if args.list_devices:
         return _cmd_list_devices()

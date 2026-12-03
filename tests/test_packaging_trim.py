@@ -16,7 +16,8 @@ def _kept(*names: str) -> list[str]:
 
 def test_drops_unused_runtime_files():
     assert _kept("onnxruntime\\capi\\onnxruntime.dll", "ucrtbase.dll",
-                 "api-ms-win-crt-math-l1-1-0.dll", "PySide6/opengl32sw.dll") == []
+                 "api-ms-win-crt-math-l1-1-0.dll", "PySide6/opengl32sw.dll",
+                 "transcribe_cpp_native\\_native\\ggml-vulkan.dll") == []
 
 
 def test_keeps_what_the_app_needs():

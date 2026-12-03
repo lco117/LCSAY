@@ -9,6 +9,7 @@ import logging
 
 from PySide6.QtCore import QObject, QTimer
 
+from .. import gpulib
 from ..i18n import tr
 from ..models import model_status
 from .context import AppContext
@@ -113,8 +114,10 @@ class StartupController(QObject):
         """没有模型就问一次要不要现在下。"""
         host = self.ctx.host
         models = self.ctx.models
-        if (host is None or models is None or self._asking_model
-                or models.downloader.running or model_status()["present"]):
+        if host is None or models is None or self._asking_model or models.downloader.running:
+            return
+        present = model_status()["present"]
+        if present and not gpulib.needed(self.ctx.settings.asr_backend):
             return
         self._asking_model = True
 
@@ -127,9 +130,14 @@ class StartupController(QObject):
             combo = getattr(self.window.pages[index], "mirror_combo", None)
             models.start_download(combo.currentData() if combo is not None else None)
 
+        if present:
+            title = "需要下载显卡加速库"
+            body = "用显卡识别（vulkan）还需要下载约 17 MB 的加速库；不下载的话暂时用 CPU 识别。\n也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501
+        else:
+            title = "需要下载识别模型"
+            body = "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）；用显卡识别（vulkan）时另带约 17 MB 的加速库。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501
         host.when_free(lambda: host.choice(
-            "需要下载识别模型",
-            "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）。\n下载完就能开始说话，也可以稍后到「模型与关于」页自己点下载。",  # noqa: E501
+            title, body,
             [("现在下载", True, "primary"), ("稍后", False, "ghost")],
             on_done=after))
 

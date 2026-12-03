@@ -22,6 +22,7 @@ import time
 
 import numpy as np
 
+from . import gpulib
 from .asr import build_asr
 from .asr_queue import AsrQueue
 from .audio import TARGET_SR, MicStream, level_ratio, levels, resample
@@ -49,16 +50,17 @@ PHASE_ERROR = "error"
 AUTO_STEP_MS = {"vulkan": 400, "cpu": 900}
 
 
-def rolling_config(s) -> RollingConfig:
+def rolling_config(s, backend: str = "") -> RollingConfig:
     """两条通道「边走边出字」的同一份参数。
 
     麦克风与扬声器通道**必须一模一样**：步长、单句窗口、定稿静音都取自同一批
     设置，否则同一句话在两个窗口里出字的节奏会不一样，用户会以为哪一路坏了。
     步长 0 表示按后端自动 —— vulkan 400 ms（3 s 窗口实测 106 ms，占空比约 35%），
-    cpu 900 ms（再快也跑不完，只会把队列堆满）。
+    cpu 900 ms（再快也跑不完，只会把队列堆满）。`backend` 是实际加载用的后端
+    （缺显卡加速库时设置里是 vulkan、实际跑在 cpu 上），不给就按设置。
     """
     step = int(getattr(s, "caption_step_ms", 0) or 0) or AUTO_STEP_MS.get(
-        getattr(s, "asr_backend", "vulkan"), 900)
+        backend or getattr(s, "asr_backend", "vulkan"), 900)
     return RollingConfig(
         step_ms=step,
         max_window_s=float(getattr(s, "caption_window_s", 10.0) or 10.0),
@@ -100,7 +102,7 @@ class CaptionService:
         asr = self._engine.asr
         if asr is None:
             return {"ok": False, "reason": "识别引擎未加载"}
-        config = rolling_config(s)
+        config = rolling_config(s, str(self._engine.asr_info.get("backend") or ""))
         step = config.step_ms
         with self._lock:
             if self._rolling is not None:
@@ -441,7 +443,10 @@ class Engine:
         t0 = time.time()
         # 热词表在**加载时**就带上：启动即生效，不用等用户去热词页点一下
         hotwords = parse_hotwords(s.hotwords) if s.hotword_enabled else []
-        asr = build_asr(str(path), backend=s.asr_backend, hotwords=hotwords)
+        backend, note = gpulib.effective_backend(s.asr_backend)
+        if note:
+            log.warning("本次用 cpu 识别（显卡加速库 %s）", note)
+        asr = build_asr(str(path), backend=backend, hotwords=hotwords)
         warm = asr.warmup() if warmup else 0.0
         warm_translate = -1.0
         try:
@@ -452,7 +457,8 @@ class Engine:
             self.asr = asr
             self.asr_info = {
                 "model": str(path),
-                "backend": s.asr_backend,
+                "backend": backend,
+                "backend_note": note,
                 "load_s": round(asr.load_seconds, 2),
                 "warmup_s": round(warm, 2),
                 "translator_warmup_s": round(warm_translate, 3),
@@ -460,8 +466,8 @@ class Engine:
                 "hotword_support": bool(getattr(asr, "supports_vocabulary", False)),
             }
         self.phase = PHASE_READY
-        self.stats.record_model_load(s.asr_backend, asr.load_seconds)
-        log.info("识别引擎就绪：%s · %s · 加载 %.2fs", path.name, s.asr_backend, asr.load_seconds)
+        self.stats.record_model_load(backend, asr.load_seconds)
+        log.info("识别引擎就绪：%s · %s · 加载 %.2fs", path.name, backend, asr.load_seconds)
         self.emit("state", self.state())
         return {"ok": True, **self.asr_info, "total_s": round(time.time() - t0, 2)}
 
@@ -582,7 +588,8 @@ class Engine:
             # 与麦克风同一条路：滚动窗口重解码，稳定部分给窗口、定稿那句投翻译。
             # 解码走 `try_transcribe()`（抢不到会话锁就跳过），所以永远让位给
             # 识别队列里的正式识别 —— 那就是「优先级队列」在解码侧的体现。
-            rolling = RollingStreamASR(self.asr, rolling_config(s))
+            rolling = RollingStreamASR(
+                self.asr, rolling_config(s, str(self.asr_info.get("backend") or "")))
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = self._on_speaker_final
             rolling.start()

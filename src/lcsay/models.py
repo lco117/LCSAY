@@ -233,22 +233,28 @@ class DownloadTask:
     started_at: float = 0.0
     cancel: threading.Event = field(default_factory=threading.Event)
     thread: threading.Thread | None = None
+    # 同一次下载里排在模型前面的显卡加速库：进度要算进总量
+    extra_done: int = 0
+    extra_total: int = 0
+    warning: str = ""
 
     @property
     def percent(self) -> float:
-        if self.total_bytes <= 0:
+        total = self.total_bytes + self.extra_total
+        if total <= 0:
             return 0.0
-        return max(0.0, min(100.0, self.done_bytes * 100.0 / self.total_bytes))
+        return max(0.0, min(100.0, (self.done_bytes + self.extra_done) * 100.0 / total))
 
     def to_dict(self) -> dict:
         return {
             "mirror": self.mirror,
             "phase": self.phase,
             "percent": round(self.percent, 2),
-            "done_bytes": self.done_bytes,
-            "total_bytes": self.total_bytes,
-            "done_label": human_mb(self.done_bytes),
-            "total_label": human_mb(self.total_bytes),
+            "done_bytes": self.done_bytes + self.extra_done,
+            "total_bytes": self.total_bytes + self.extra_total,
+            "done_label": human_mb(self.done_bytes + self.extra_done),
+            "total_label": human_mb(self.total_bytes + self.extra_total),
+            "warning": self.warning,
             "speed_bps": round(self.speed_bps),
             "speed_label": f"{self.speed_bps / 1024 / 1024:.2f} MB/s" if self.speed_bps else "",
             "message": self.message,
@@ -307,8 +313,12 @@ class ModelDownloader:
         self.task.cancel.set()
         self.task.message = "正在取消…"
 
-    def start(self, mirror: str | None = None) -> dict:
-        """后台开始下载；已在跑就直接返回当前状态。"""
+    def start(self, mirror: str | None = None, backend: str | None = None) -> dict:
+        """后台开始下载缺的东西；已在跑就直接返回当前状态。
+
+        `backend="vulkan"` 且显卡加速库还没有时先下它（走自己固定的镜像顺序），
+        再下模型；模型已经在了就只补库。
+        """
         with self._lock:
             if self.running:
                 return self.task.to_dict()
@@ -317,7 +327,8 @@ class ModelDownloader:
                                 connections=max_connections())
             self.task = task
             task.thread = threading.Thread(
-                target=self._run, args=(task, mirror), name="model-download", daemon=True
+                target=self._run, args=(task, mirror, backend), name="model-download",
+                daemon=True,
             )
             task.thread.start()
         return self.task.to_dict()
@@ -330,7 +341,60 @@ class ModelDownloader:
             except Exception:  # noqa: BLE001
                 pass
 
-    def _run(self, task: DownloadTask, mirror: str | None) -> None:
+    def _fetch_gpu_library(self, task: DownloadTask) -> None:
+        from . import gpulib
+
+        task.mirror = "pypi"
+        task.phase = "connecting"
+        task.message = tr("下载显卡加速库…")
+        task.extra_total, task.total_bytes = gpulib.WHEEL_SIZE, task.total_bytes
+        self._emit()
+        last = {"at": 0.0, "bytes": 0}
+
+        def progress(done: int, _total: int) -> None:
+            now = time.time()
+            task.phase = "downloading"
+            task.extra_done = done
+            elapsed = max(1e-3, now - (task.started_at or now))
+            task.speed_bps = done / elapsed
+            if now - last["at"] >= 0.2 or done >= gpulib.WHEEL_SIZE:
+                last["at"] = now
+                self._emit()
+
+        gpulib.download(progress=progress, cancel=task.cancel)
+        task.extra_done = task.extra_total
+
+    def _run(self, task: DownloadTask, mirror: str | None, backend: str | None = None) -> None:
+        if backend:
+            from . import gpulib
+
+            if gpulib.needed(backend):
+                model_missing = qwen3_path() is None
+                if not model_missing:
+                    task.total_bytes = 0
+                try:
+                    self._fetch_gpu_library(task)
+                except _Canceled:
+                    task.phase = "canceled"
+                    task.message = "已取消（下次会从断点继续）"
+                    self._emit()
+                    return
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("显卡加速库下载失败：%s", exc)
+                    task.extra_total = task.extra_done = 0
+                    task.warning = tr("显卡加速库下载失败：{err}", err=exc)
+                    if not model_missing:
+                        task.phase = "error"
+                        task.error = task.warning
+                        task.message = "下载失败"
+                        self._emit()
+                        return
+                else:
+                    if not model_missing:
+                        task.phase = "done"
+                        task.message = tr("已下载 {size}", size=human_mb(task.extra_total))
+                        self._emit()
+                        return
         mirrors = list(MIRRORS) or list(_mirror_common())
         order = [m for m in mirrors if not mirror or m["name"] == mirror] or mirrors
         if mirror:

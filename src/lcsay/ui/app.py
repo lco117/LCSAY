@@ -15,7 +15,7 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from .. import fonts, secrets
+from .. import fonts, gpulib, secrets
 from ..i18n import set_language, tr
 from ..logsetup import setup_logging
 from ..settings import Settings, refresh_languages
@@ -66,6 +66,7 @@ class LcsayQtApp:
 
     def __init__(self, app: QApplication, settings: Settings | None = None) -> None:
         self.app = app
+        gpulib.cleanup_install()                       # 覆盖升级留下的旧文件
         settings = settings or Settings.load()
         set_language(settings.ui_lang)                 # 建界面前先定语言
         refresh_languages(settings.custom_langs)       # 内置 + 自定义语言表

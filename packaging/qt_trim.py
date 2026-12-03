@@ -35,6 +35,9 @@ _KEPT_PLUGINS = (
 def _wanted(dest: str) -> bool:
     path = dest.replace("\\", "/").lower()
     name = path.rsplit("/", 1)[-1]
+    # 显卡加速库按需下载（lcsay/gpulib.py）
+    if name == "ggml-vulkan.dll":
+        return False
     # onnxruntime 的 Python 扩展是自带完整运行时的（导入表不引用它），这个 22 MB 的
     # C API DLL 只给 C/C++ 程序用
     if path.endswith("onnxruntime/capi/onnxruntime.dll"):

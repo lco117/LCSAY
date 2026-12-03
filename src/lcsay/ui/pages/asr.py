@@ -132,7 +132,9 @@ class AsrPage(Page):
     def _build_model(self) -> None:
         card = Card("语音识别模型",
                     "首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。"
-                    "下载源可在下面切换；模型只影响识别，不影响翻译。", parent=self)
+                    "下载源可在下面切换；模型只影响识别，不影响翻译。"
+                    "识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库"
+                    "（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。", parent=self)
         self.model_card = card
         form = FormBuilder(self.ctx, card.grid, card)
         self.model_label = QLabel("…", card)

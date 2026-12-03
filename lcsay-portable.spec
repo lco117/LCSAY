@@ -23,7 +23,7 @@ datas = []
 binaries = []
 hiddenimports = []
 
-# transcribe.cpp：Python 绑定 + ggml 原生库（CPU / Vulkan），一个都不能少
+# transcribe.cpp：Python 绑定 + ggml 原生库（vulkan 库在 trim 里去掉，按需下载）
 for pkg in ("transcribe_cpp", "transcribe_cpp_native"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
     datas += pkg_datas

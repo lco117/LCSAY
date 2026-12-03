@@ -13,10 +13,11 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
+from .. import gpulib
 from ..engine import EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
-from ..paths import models_dir
+from ..paths import human_mb, models_dir
 from ..ui_common import MODEL_MIRROR_NAMES
 from .context import AppContext
 
@@ -38,6 +39,12 @@ class ModelView:
     can_cancel: bool = False
     load_text: str = "加载模型"
     can_load: bool = True
+
+
+#: 缺显卡加速库 / 下好了要重启：识别页、首次运行与加载结果共用
+GPU_MISSING_HINT = ("显卡加速库（vulkan）未下载，暂时用 CPU 识别。"
+                    "到「语音识别」页点『下载模型』补齐。")
+GPU_RESTART_HINT = "显卡加速库已就绪，重启程序后生效；现在用 CPU 识别。"
 
 
 class ModelController(QObject):
@@ -71,6 +78,8 @@ class ModelController(QObject):
         v = self.view
         running = bool(self.downloader.running)
         engine = self.ctx.engine
+        wanted = self.ctx.settings.asr_backend
+        gpu_missing = gpulib.needed(wanted)
         if running:
             v.label = tr("正在下载 · {size}", size=status["size_label"])
             v.can_download = False
@@ -83,6 +92,15 @@ class ModelController(QObject):
                         backend=backend or "—", size=status["size_label"])
             v.busy, v.percent = False, 100.0
             v.load_text, v.can_download, v.can_cancel = "重新加载", False, False
+            if gpu_missing:
+                v.hint = tr(GPU_MISSING_HINT)
+                v.can_download = True
+            elif wanted == "vulkan" and gpulib.restart_required():
+                v.hint = tr(GPU_RESTART_HINT)
+        elif status["present"] and gpu_missing:
+            v.label = tr("缺显卡加速库 · 需要 {size}", size=human_mb(gpulib.WHEEL_SIZE))
+            v.hint = tr(GPU_MISSING_HINT)
+            v.busy, v.percent, v.can_download, v.can_cancel = False, 0.0, True, False
         elif status["present"]:
             v.label = tr("已下载 · {size}", size=status["size_label"])
             v.hint = tr("下载完成 · {size} · 点「加载模型」开始用 · {path}",
@@ -145,6 +163,8 @@ class ModelController(QObject):
         """识别后端改了：原来加载着的就按新后端重新加载一次。"""
         engine = self.ctx.engine
         if engine is None or engine.asr is None:
+            if not self.downloader.running:
+                self.refresh()                  # 换到 vulkan 可能多出要下的加速库
             return
         if self.loading:
             log.info("后端已改，等本次加载结束后再生效")
@@ -163,8 +183,16 @@ class ModelController(QObject):
         self.view.hint = tr("下载完成 · 模型已加载（{backend}）· 加载 {s}s · 预热 {warm}s",
                             backend=backend or "—", s=load_s, warm=warm)
         self._emit()
-        self.ctx.flash(tr("模型就绪：{backend} · 加载 {s}s · 预热 {warm}s",
-                          backend=backend, s=load_s, warm=warm))
+        note = str(info.get("backend_note") or "")
+        if note:
+            message = GPU_RESTART_HINT if note == "restart" else GPU_MISSING_HINT
+            self.view.hint = tr(message)
+            self.view.can_download = note == "missing"
+            self._emit()
+            self.ctx.flash(tr(message))
+        else:
+            self.ctx.flash(tr("模型就绪：{backend} · 加载 {s}s · 预热 {warm}s",
+                              backend=backend, s=load_s, warm=warm))
         self.loaded.emit(info)
 
     def _on_load_failed(self, payload: dict) -> None:
@@ -182,7 +210,7 @@ class ModelController(QObject):
         self._dl_bytes = None
         self._dl_idle = 0.0
         self._cancelled = False
-        self.downloader.start(mirror)
+        self.downloader.start(mirror, backend=self.ctx.settings.asr_backend)
         v = self.view
         v.can_download, v.busy, v.can_cancel = False, True, True
         v.hint = "开始下载…"
@@ -250,7 +278,13 @@ class ModelController(QObject):
             self._timer.stop()
             self._cancelled = False
             self.refresh()
-            self.ctx.flash("模型已下载完成")
+            warning = str(payload.get("warning") or "")
+            self.ctx.flash(warning or "下载完成")
+            engine = self.ctx.engine
+            if engine is not None and engine.asr is not None:
+                if self.ctx.settings.asr_backend == "vulkan" and gpulib.restart_required():
+                    self.ctx.flash(tr(GPU_RESTART_HINT))
+                return
             # 刚点完下载就去加载：这是他明确表达过的「我现在要用」
             self.start_load(auto=True)
         elif phase in ("error", "canceled"):

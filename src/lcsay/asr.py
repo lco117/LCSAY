@@ -80,6 +80,9 @@ class Qwen3ASR:
 
     def __init__(self, gguf_path: str, backend: str = "cpu",
                  hotwords: list[str] | None = None) -> None:
+        from . import gpulib
+
+        gpulib.prepare()                      # 必须在首次 import 之前
         import transcribe_cpp
 
         self.gguf_path = str(gguf_path)
