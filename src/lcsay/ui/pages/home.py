@@ -64,6 +64,7 @@ from ..forms import lang_options
 from ..theme import Tokens, current_tokens
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
+from ..widgets.statusdot import StatusDot
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.home")
@@ -259,6 +260,9 @@ def _icon_button(name: str, parent: QWidget) -> QToolButton:
     return button
 
 
+#: (探测项, 圆点旁的短标签, 点了跳到哪一页)
+STATUS_DOTS = (("osc", "OSC", "output"), ("asr", "识别", "asr"), ("mt", "翻译", "translate"),
+               ("mic", "麦克风", "asr"))
 LANG_COMBO_MIN_W = 84
 
 
@@ -336,6 +340,9 @@ class HomePage(Page):
         self.session.cleared.connect(self._on_cleared)
         self.session.caption_changed.connect(self._on_caption)
         ctx.theme_changed.connect(self._on_theme)
+        assert ctx.health is not None
+        ctx.health.changed.connect(self._refresh_dots)
+        self._refresh_dots()
         assert ctx.speaker is not None
         ctx.speaker.listening_changed.connect(self._on_speaker_listening)
         if ctx.hotkeys is not None:
@@ -367,6 +374,12 @@ class HomePage(Page):
         chips.addWidget(self.pill)
         chips.addWidget(self.hotkey_label)
         chips.addStretch(1)
+        self.dots: dict[str, StatusDot] = {}
+        for name, label, page in STATUS_DOTS:
+            dot = StatusDot(label, hero)
+            dot.clicked.connect(lambda _c=False, n=name, k=page: self._on_dot(n, k))
+            self.dots[name] = dot
+            chips.addWidget(dot)
         left.addLayout(chips)
         layout.addLayout(left, 1)
         self.toggle_btn = QPushButton(button_label(self.ctx.settings.mode, False), hero)
@@ -377,6 +390,19 @@ class HomePage(Page):
         self.toggle_btn.clicked.connect(lambda: self.ctx.bridge.post("toggle", {}))
         layout.addWidget(self.toggle_btn, 0, Qt.AlignmentFlag.AlignVCenter)
         self.body.addWidget(hero)
+
+    def _refresh_dots(self) -> None:
+        assert self.ctx.health is not None
+        for name, dot in self.dots.items():
+            dot.set_probe(self.ctx.health.probes[name])
+
+    def _on_dot(self, name: str, page: str) -> None:
+        """点圆点：重探一次，并跳到能改它的那一页。"""
+        assert self.ctx.health is not None
+        if name == "mt":
+            self.ctx.health.check_translation()
+        self.ctx.health.refresh()
+        self.ctx.navigate.emit(page)
 
     # ---------- 实时字幕 + 电平 ----------
     def _build_caption(self) -> None:
@@ -407,7 +433,7 @@ class HomePage(Page):
         for card, prefix in ((self.mic_card, ""), (self.speaker_card, "speaker_")):
             for combo, side in ((card.source, "source"), (card.target, "target")):
                 key = f"{prefix}{side}_lang"
-                _fill(combo, lang_options(key == "speaker_source_lang"))
+                _fill(combo, lang_options(key == "speaker_source_lang", with_code=False))
                 combo.currentIndexChanged.connect(
                     lambda i, c=combo, k=key: self._on_language(k, c.itemData(i)))
         row.addWidget(self.mic_card, 1)
@@ -698,6 +724,8 @@ class HomePage(Page):
             self.toggle_btn.style().unpolish(self.toggle_btn)
             self.toggle_btn.style().polish(self.toggle_btn)
         self.meter.set_level(float(state.get("level") or 0.0) if recording else 0.0)
+        if self.ctx.health is not None:
+            self.ctx.health.tick()
 
     def _on_caption(self, stable: str, tentative: str) -> None:
         if not stable and not tentative:

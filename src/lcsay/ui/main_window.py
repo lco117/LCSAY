@@ -125,6 +125,7 @@ class MainWindow(FramelessWindow):
         ctx.theme_changed.connect(self._on_theme)
         ctx.rebuild_requested.connect(self.rebuild_pages)
         ctx.status.connect(self.set_status)
+        ctx.navigate.connect(self.show_page_key)
         ctx.bridge.state.connect(self._on_state)
         self._place_initially()
 

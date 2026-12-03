@@ -455,4 +455,8 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
         from .hotkeys import HotkeyController
 
         ctx.hotkeys = HotkeyController(ctx, parent=ctx)
+    if ctx.health is None:
+        from .status import StatusController
+
+        ctx.health = StatusController(ctx, parent=ctx)
     return ctx.models, ctx.speaker

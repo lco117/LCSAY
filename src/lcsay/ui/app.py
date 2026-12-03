@@ -193,6 +193,8 @@ class LcsayQtApp:
             self.ctx.hotkeys.register_all()
         self.speaker_pin.start()
         self.startup.start()
+        if self.ctx.health is not None:
+            self.ctx.health.start()
         log.info("界面已就绪")
 
     def quit(self) -> None:

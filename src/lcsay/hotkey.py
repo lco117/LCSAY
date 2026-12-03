@@ -197,7 +197,12 @@ class _PROCESSENTRY32W(ctypes.Structure):
 
 def running_processes() -> set[str]:
     """当前所有进程的可执行文件名（小写）。拿不到就返回空集，绝不抛。"""
-    found: set[str] = set()
+    return set(process_table().values())
+
+
+def process_table() -> dict[int, str]:
+    """PID → 可执行文件名（小写）。拿不到就返回空表，绝不抛。"""
+    found: dict[int, str] = {}
     kernel32 = None
     handle = None
     try:
@@ -212,7 +217,7 @@ def running_processes() -> set[str]:
         while ok:
             name = (entry.szExeFile or "").strip().lower()
             if name:
-                found.add(name)
+                found[int(entry.th32ProcessID)] = name
             ok = kernel32.Process32NextW(handle, ctypes.byref(entry))
     except Exception:                           # noqa: BLE001
         return found

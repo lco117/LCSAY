@@ -243,6 +243,9 @@ class Engine:
         self.level = 0.0
         self.rms = 0.0
         self.last_error = ""
+        # 状态灯要分得清是哪一环坏了：识别模型加载失败 / 麦克风（出事时选的设备名, 说明）
+        self.asr_error = ""
+        self.mic_error: tuple[str, str] | None = None
         self.recent: list[dict] = []      # 最近发布的几条，UI 直接画
         self._session_pairs: list[tuple[str, str]] = []   # 本次会话（begin→end）我说的话
         self._take = 0                    # 每次开始录音加一
@@ -540,7 +543,7 @@ class Engine:
             if asr is not None:
                 asr.close()
             self.phase = PHASE_ERROR
-            self.last_error = f"加载识别模型失败：{exc}"
+            self.last_error = self.asr_error = f"加载识别模型失败：{exc}"
             log.warning("%s", self.last_error, exc_info=True)
             self.emit("state", self.state())
             raise EngineError(self.last_error) from exc
@@ -549,6 +552,7 @@ class Engine:
             warm_translate = self.get_translator().warmup()
         except Exception as exc:  # noqa: BLE001
             log.info("翻译端点预热失败：%s", exc)
+        self.asr_error = ""
         with self._load_lock:
             self.asr = asr
             self.asr_info = {
@@ -1259,6 +1263,7 @@ class Engine:
                     return
                 self.last_error = tr("麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音",
                                      s=round(MIC_STALL_S))
+                self.mic_error = (self.settings().mic_device_name, self.last_error)
                 log.warning("%s", self.last_error)
                 self.end()
                 self.emit("error", {"message": self.last_error})
@@ -1309,8 +1314,10 @@ class Engine:
         except Exception as exc:
             self.phase = PHASE_ERROR
             self.last_error = f"打开麦克风失败：{exc}"
+            self.mic_error = (s.mic_device_name, self.last_error)
             self.emit("error", {"message": self.last_error})
             raise EngineError(self.last_error) from exc
+        self.mic_error = None
         self._t0 = time.time()
         self.duration = 0.0
         self.phase = PHASE_RECORDING

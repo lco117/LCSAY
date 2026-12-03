@@ -31,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+from .i18n import tr
 from .settings import (
     ENGINE_INDEX,
     ENGINE_LOCAL,
@@ -362,6 +363,23 @@ class LLMTranslator:
             log.info("翻译端点预热失败（不影响使用）：%s", exc)
             return -1.0
         return time.time() - t0
+
+    def check(self, timeout: float = 8.0) -> str:
+        """状态灯用的连通检查：`GET {base_url}/models`，不带任何文本。
+
+        有些端点没有这个路径（404 之类）：连得上就算通，真翻不出来时状态灯另有依据。
+        """
+        base = (self.cfg.base_url or "").rstrip("/")
+        try:
+            resp = self._http.get(f"{base}/models", headers=self._auth, timeout=timeout,
+                                  follow_redirects=True)
+        except Exception as exc:
+            raise TranslatorError(tr("连不上翻译端点：{error}", error=exc)) from exc
+        if resp.status_code in (401, 403):
+            raise TranslatorError(tr("翻译端点拒绝了密钥（{status}）", status=resp.status_code))
+        if resp.status_code >= 500:
+            raise TranslatorError(tr("翻译端点出错（HTTP {status}）", status=resp.status_code))
+        return tr("翻译端点连得上")
 
     def close(self) -> None:
         try:

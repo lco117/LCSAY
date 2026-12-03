@@ -56,11 +56,12 @@ def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
     return holder
 
 
-def lang_options(allow_auto: bool) -> list[tuple[str, str]]:
-    """语言下拉的选项：值是代码，显示「代码 名称」。"""
-    options = [(code, f"{code} {tr(name)}") for code, name in LANG_LABELS.items()]
+def lang_options(allow_auto: bool, with_code: bool = True) -> list[tuple[str, str]]:
+    """语言下拉的选项：值是代码，显示「代码 名称」；窄的地方只显示名称。"""
+    options = [(code, f"{code} {tr(name)}" if with_code else tr(name))
+               for code, name in LANG_LABELS.items()]
     if allow_auto:
-        options.insert(0, ("auto", f"auto {tr('自动')}"))
+        options.insert(0, ("auto", f"auto {tr('自动')}" if with_code else tr("自动")))
     return options
 
 

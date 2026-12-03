@@ -23,6 +23,7 @@ if TYPE_CHECKING:
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
     from .session import SessionStore
+    from .status import StatusController
 
 log = logging.getLogger("ui.context")
 
@@ -36,6 +37,8 @@ class AppContext(QObject):
     rebuild_requested = Signal()
     #: 「首次设置向导」/「检查更新」按钮（流程在 app 层接）
     wizard_requested = Signal()
+    #: 跳到某一页（首页状态点）：参数是 PageSpec.key
+    navigate = Signal(str)
     update_check_requested = Signal()
     status = Signal(str)
     #: 页面之外改了某个设置（悬浮条右键关掉、托盘、热键…）：表单据此把控件刷回来
@@ -54,6 +57,7 @@ class AppContext(QObject):
         self.speaker: SpeakerController | None = None
         self.hotkeys: HotkeyController | None = None
         self.session: SessionStore | None = None
+        self.health: StatusController | None = None
         self.closing = False
         #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""
