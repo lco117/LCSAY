@@ -37,6 +37,8 @@ ROWS = [
     ("我先去换个装备", "先に装備を変えてくるね", 205, 349),
 ]
 CAPTION = "今日は天気がいいね、一緒にゲームをしよう"
+#: 首页气泡里「正在说」的那一句：(已确认, 还在猜)
+LIVE = ("今天晚上要不要一起", "去打副本")
 
 #: 主题 -> [(页面键, 文件名)]
 SHOTS = {
@@ -139,6 +141,7 @@ def main() -> int:
     from PySide6.QtWidgets import QApplication
 
     from lcsay.i18n import tr
+    from lcsay.probes import OK, Probe
     from lcsay.ui.app import LcsayQtApp
     from lcsay.ui.overlay_bar import OverlayBar
     from lcsay.ui.theme import tokens_for
@@ -172,19 +175,26 @@ def main() -> int:
         shell.ctx.session.add({"ts": start + 45 * index, "src": src, "dst": dst, "stt_ms": stt,
                                "translate_ms": translate,
                                "chatbox": [{"address": "/chatbox/input",
-                                            "args": [dst, True, False]}]})
-    shell.ctx.session.set_caption(CAPTION)
+                                            "args": [f"{dst}{chr(10)}({src})", True, False]}]})
+    assert shell.ctx.health is not None
+    for name in shell.ctx.health.probes:            # 没 start：状态点用示例值
+        shell.ctx.health.set(name, Probe(OK, "OK"))
 
-    def page(key: str) -> None:
+    def page(key: str, live: bool = False) -> None:
         window.show_page_key(key)
         shell.ctx.flash("")             # 截图里不要出现本机环境的提示
-        window.current_page.on_state({"phase": "ready", "level": 0.0})
+        if key == "home":               # live：气泡里正在出字；否则停着上一条发出去的
+            assert shell.ctx.session is not None
+            shell.ctx.session.set_caption(*(LIVE if live else ("", "")))
+        window.current_page.on_state({"phase": "recording" if live else "ready",
+                                      "level": 0.45 if live else 0.0,
+                                      "recording_s": 7.0 if live else 600.0})
 
     for theme, shots in SHOTS.items():
         shell.ctx.set_theme(theme)
         for key, name in shots:
-            page(key)
             table = name.endswith("-table.png")
+            page(key, live=key == "home" and not table)
             if table:                   # 表格那张展开一行，让详情看得见
                 home = window.current_page
                 home._on_row_clicked(home.model.index(1, 0))
@@ -193,7 +203,7 @@ def main() -> int:
                 window.current_page._hide_detail()
                 window.current_page.table.clearSelection()      # 别带到下一个主题的图里
         if theme == "dark":
-            page("home")
+            page("home", live=True)
             label = window.current_page.toggle_btn.text()
             window.current_page.toggle_btn.setText(tr("停止监听"))
             save(window, "ui-dark-vad-caption.png")

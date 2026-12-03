@@ -9,8 +9,9 @@ the recognized text does go over the network** (unless you point the endpoint at
 |---|---|---|---|
 | Microphone audio | **Stays local** (Silero VAD + Qwen3-ASR both run in-process) | Memory only, dropped once the segment ends | — |
 | Recognized text + translation | Sent to the endpoint you configure; by default the public `index-translate.bilibili.com` | — | On the Translate tab, switch the engine to a local/LAN OpenAI-compatible endpoint |
+| Same, with DeepL / Google selected | Sent to `api.deepl.com` (`api-free.deepl.com` for Free keys) or `translation.googleapis.com` with your API key, under their terms | — | Switch to another engine |
 | Source + translation per sentence | No network | `%LOCALAPPDATA%\LCSAY\history.jsonl` (plain JSONL, no size cap) | "Home → Clear" only clears the UI; to really delete it, remove the file or make it read-only |
-| `api_key` / `update_token` | No network | `config.json`, encrypted with **Windows DPAPI** (`dpapi:` prefix), bound to your account | Clear the field in settings |
+| `api_key` / `deepl_api_key` / `google_api_key` / `update_token` | Sent only with requests to the matching service | `config.json`, encrypted with **Windows DPAPI** (`dpapi:` prefix), bound to your account | Clear the field in settings |
 | Config and logs | No network | `%LOCALAPPDATA%\LCSAY\`, ACL restricted to "this account + SYSTEM + Administrators" | Delete the folder |
 
 A few honest notes:
@@ -36,3 +37,11 @@ A few honest notes:
   that cannot provide a hash is refused. `LCSAY_SKIP_MODEL_HASH=1` is the emergency escape hatch.
 - **Chatbox output goes through local OSC** (default `127.0.0.1:9000`) and never touches
   a server.
+- **Translation connection check**: at startup, when translation settings change, or when you
+  click the Translate dot, one request with no text goes to the current endpoint (model list /
+  usage / language list, with your key).
+- **The other status dots look only at this PC**: process names, which process holds a UDP port,
+  and the audio device list; read-only and never sent anywhere.
+- **Mute sync** (off by default) receives VRChat's mute state on `127.0.0.1:9001` while on.
+- **Translation proxy** (off by default) routes remote translation requests through your local
+  port; that proxy program can see where they connect.

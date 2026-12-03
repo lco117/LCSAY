@@ -68,6 +68,31 @@ An update only replaces program files. It **never touches** your config, history
 (under the install folder's `data\` for installed copies, `%LOCALAPPDATA%\LCSAY`
 otherwise), nor user files such as `portable.txt`.
 
+### Home: languages, chat bubble and status dots
+
+- Pick "source → target" right on the two channel cards; it applies from the next sentence and is
+  the same setting as on the Translate and Speech pages.
+- The bubble in the middle shows only your own speech: text appears while you talk (the faded
+  part is still a guess), three dots while the translation is pending, then exactly what others
+  see; the corner shows the character count (limit 144) and the page number when paged.
+- Four status dots. Hover for the reason; click to re-check and open the matching page:
+
+| Dot | Green | Amber | Red |
+|---|---|---|---|
+| OSC | VRChat is running and listening on the port | VRChat runs but nothing (or another program) receives on the port; another machine cannot be verified | VRChat is not running, or OSC output is off |
+| Speech | Model loaded | Loading, or downloaded but not loaded | Not downloaded or failed to load |
+| Translate | Last translation or connection check succeeded | Checking, or the local model is not running | Last attempt failed |
+| Mic | Selected device is available | Selected device missing; system default will be used | No input device, open failure or stalled capture |
+
+### VRChat mute sync
+
+Turn on "VRChat mute sync" on the Output page and **unmuting in game starts talking, muting
+stops**, just like `Shift+Alt+T` (the hotkey keeps working). OSC must be enabled in VRChat. The
+app listens on a local port (9001 by default) only while the switch is on; it does not know your
+current mute state when you enable it, so it takes effect from your next toggle. If another OSC
+program holds the port, the line under the switch says so; use another port with a matching
+VRChat OSC launch option, or have that program forward the messages.
+
 ### Live captions in both talk modes
 
 | | Press-to-talk (ptt) | Always listening (vad) |
@@ -244,7 +269,12 @@ The settings people actually touch:
 | `target_lang` | `ja` | Target language (set once when you first pick the UI language) |
 | `ui_lang` | `en` | UI language: `zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |
 | `api_key` | — | DPAPI-encrypted on disk (`dpapi:` prefix); only this account can decrypt |
-| `engine` | `index` | `index` = free endpoint / `openai` = your own compatible endpoint |
+| `engine` | `index` | `index` = free endpoint / `openai` = your own compatible endpoint / `deepl` / `google` |
+| `deepl_api_key` / `google_api_key` | — | DeepL / Google keys, DPAPI-encrypted too |
+| `translate_proxy_enabled` | `false` | Send remote translation requests through a local proxy |
+| `translate_proxy_port` | `7897` | Local HTTP proxy port |
+| `mute_sync_enabled` | `false` | VRChat mute sync |
+| `osc_listen_port` | `9001` | Receive port for mute sync |
 | `concurrency` | `2` | Translation workers; 2 halves the lag when the endpoint is slow |
 | `batch_sentences` | `3` | Max sentences per chatbox message |
 | `merge_below_chars` | `50` | If the previous message is shorter than this, append to it |
@@ -274,6 +304,23 @@ On the Translate tab, switch the engine to **OpenAI-compatible endpoint** and fi
 | Local OpenAI-compatible gateway | `http://127.0.0.1:8787/v1` | whatever the gateway serves |
 | DeepSeek (official) | `https://api.deepseek.com/v1` | `deepseek-chat` |
 | Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` |
+
+### DeepL and Google Translate
+
+Choose "DeepL" or "Google Translate" in the engine list, enter your own API key and click
+"Test connection".
+
+- DeepL: both Free and Pro keys work (Free keys end in `:fx` and use the Free host
+  automatically); the test shows the characters used this period.
+- Google: an API key from a Google Cloud project with the Cloud Translation API enabled; billed
+  at Google's prices.
+
+### Translation proxy
+
+Turn on "Send translation requests through a local proxy port" on the Translate page and set the
+port (Clash commonly uses `7897`). Remote translation endpoints, DeepL and Google included, then
+go through `http://127.0.0.1:<port>`; local and LAN addresses still connect directly. When off,
+the system proxy applies. Model downloads and updates are not affected.
 
 ## Command line
 

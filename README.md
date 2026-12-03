@@ -62,6 +62,17 @@ LCSAY's focus; a SteamVR overlay and TTS are not in LCSAY yet. Corrections welco
 
 ![Chat bubbles from friends using LCSAY in VRChat](docs/assets/vrchat-friends.jpg)
 
+## Interface
+
+Home: pick languages, watch your own words appear in a VRChat-style bubble, and see at a glance
+whether OSC, recognition, translation and the microphone are working.
+
+![Home page](docs/assets/ui-dark-en.png)
+
+Statistics: per-sentence latency, counters and a 14-day chart.
+
+![Statistics page](docs/assets/ui-dark-stats-en.png)
+
 ## Why LCSAY
 
 - **Fast** — "typing…" lights up as soon as your words are recognized; captions appear while you
@@ -71,6 +82,9 @@ LCSAY's focus; a SteamVR overlay and TTS are not in LCSAY yet. Corrections welco
 - **Small** — ~40 MB installer; about 100 MB of RAM before the model loads; runs on CPU if the game needs the GPU.
 - **Your chatbox, your way** — translation only or with the original; new lines, spaces or run-on;
   pīnyīn; "typing…" indicator.
+- **Hands-free in game** — optional VRChat mute sync: unmute to talk, mute to stop.
+- **Pick your translator** — free default endpoint, a local model, your own OpenAI-compatible
+  endpoint, or DeepL / Google with your API key; optional local proxy port.
 - **Nothing gets lost** — paging within 144 characters / 9 lines, adjustable seconds per page and
   minimum time on screen, short sentences merged.
 - **Captions and clipboard** — click-through caption bar; copy translation, original or both, with

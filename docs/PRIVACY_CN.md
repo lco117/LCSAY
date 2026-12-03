@@ -8,8 +8,9 @@
 |---|---|---|---|
 | 麦克风音频 | **不出本机**（Silero VAD + Qwen3-ASR 都在本地进程里跑） | 只在内存里，说完即弃 | — |
 | 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
+| 同上（选了 DeepL / Google 时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）或 `translation.googleapis.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |
 | 每句原文与译文 | 不联网 | `%LOCALAPPDATA%\LCSAY\history.jsonl`（明文 JSONL，无上限） | 「首页 → 清空」只清界面；要真删就删这个文件，或把它设成只读 |
-| `api_key` / `update_token` | 不联网 | `config.json`，用 **Windows DPAPI** 加密（`dpapi:` 前缀），绑定当前账户 | 清空设置项即删除 |
+| `api_key` / `deepl_api_key` / `google_api_key` / `update_token` | 只随请求发给对应服务 | `config.json`，用 **Windows DPAPI** 加密（`dpapi:` 前缀），绑定当前账户 | 清空设置项即删除 |
 | 配置文件与日志 | 不联网 | `%LOCALAPPDATA%\LCSAY\`，ACL 已收紧到「本账户 + SYSTEM + 管理员」 | 删目录即可 |
 
 补充几条实话：
@@ -28,3 +29,8 @@
   两个有效签名才安装；ASR 模型钉死了官方 SHA256（`f081b2d5…`，与 HuggingFace `lfs.oid`
   一致），镜像不给哈希就拒绝安装，应急可设 `LCSAY_SKIP_MODEL_HASH=1` 绕过。
 - **聊天框输出走本机 OSC**（默认 `127.0.0.1:9000`），不经过任何服务器。
+- **翻译连通检查**：启动、改翻译配置、点首页「翻译」状态点时，向当前端点发一次不带任何文本
+  的请求（模型列表 / 用量 / 语言列表，带密钥）。
+- **其余状态点只看本机**：进程名列表、UDP 端口由谁占用、音频设备列表，只读、不外传。
+- **静音联动**（默认关）打开时在 `127.0.0.1:9001` 接收 VRChat 的静音状态。
+- **翻译代理**（默认关）打开后，远程翻译请求经你指定的本机端口；那个代理软件能看到连接目标。

@@ -29,15 +29,18 @@
 
 - 麦克风音频：全程在进程内存里，不落盘、不上传。
 - 识别（Qwen3-ASR）与切句（Silero VAD）：本地推理。
-- `api_key` / `update_token`：落盘前用 Windows DPAPI 加密（`dpapi:` 前缀），
+- `api_key` / `deepl_api_key` / `google_api_key` / `update_token`：落盘前用 Windows DPAPI 加密（`dpapi:` 前缀），
   绑定当前 Windows 账户；`config.json` 与数据目录 ACL 收紧到
   「本账户 + SYSTEM + Administrators」。
 - 聊天框输出：本机 OSC（默认 `127.0.0.1:9000`）。
+- 静音联动（默认关）：打开时只在回环地址 `127.0.0.1:9001` 接收 OSC，只处理 `MuteSelf`。
 
 **会出网的**
 
 1. **翻译**：把识别出来的**文字**发给你配置的端点。默认是 B 站公开的
-   `index-translate.bilibili.com`；改成局域网地址或用本地翻译模型，文字就不出内网。
+   `index-translate.bilibili.com`；改成局域网地址或用本地翻译模型，文字就不出内网。选 DeepL / Google 时发给
+   `api.deepl.com` / `api-free.deepl.com` / `translation.googleapis.com`，密钥放请求头。
+   另有不带文本的连通检查（启动、改配置、点状态点时）。可选走本机代理端口（默认关）。
 2. **更新检查与更新下载**（自动检查可关）：查版本和取校验文件先走项目自己的中转
    `lcsay.lamacoco.live`，失败退回 `v4.gh-proxy.org` → `gh-proxy.com` → GitHub 直连；
    安装包只走后三条。中转按「日期 × 版本号 × 类型（自动检查 / 手动检查 / 安装）」累加计数，
@@ -72,7 +75,8 @@
 
 - **`history.jsonl` 是明文且无上限**：原文与译文逐句落盘，方便 `grep` 与导入表格。
   介意就删文件、设只读，或把数据目录指到加密盘（`LCSAY_HOME`）。
-- **OSC 不校验来源**：UDP 9000 是本机端口，任何本机进程都能伪造 chatbox 输入。
+- **OSC 不校验来源**：UDP 9000 是本机端口，任何本机进程都能伪造 chatbox 输入；开着静音联动时，
+  本机进程同样能向 9001 伪造静音状态让程序开始录音。
   VRChat 侧就是这么设计的，程序无法在其中加认证。
 - **自动粘贴会向前台窗口发 Ctrl+V**：焦点在游戏里可能被吞键，默认关闭。
 - **换机器/换账户后密钥解不开**：DPAPI 的正常行为，重填一次即可。

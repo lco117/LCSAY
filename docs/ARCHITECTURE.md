@@ -111,6 +111,7 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `ui/window.py` / `ui/main_window.py` | 无边框窗口（`nativeEvent` 保留贴边/缩放/阴影）、侧边栏与页面区 |
 | `ui/pages/` | 九个页面，一页一个模块；设置项经 `ui/forms.py` 直接绑定 `Settings` 字段 |
 | `ui/controllers.py` / `ui/session.py` / `ui/hotkeys.py` | 跨页状态：模型、扬声器通道、本次会话、全局热键 |
+| `ui/status.py` / `ui/mute_sync.py` | 状态点刷新、静音联动 |
 | `ui/dialogs/` | 窗口内浮层宿主、首次设置向导、更新内容、OSC 教程 |
 | `ui/tray.py` / `ui/updates.py` / `ui/startup.py` | 托盘与关闭行为、更新流程、启动收尾 |
 | `ui/overlay_bar.py` / `ui/pin_window.py` / `ui/ocr_select.py` | 底部悬浮条、扬声器与图像识别小窗、框选遮罩 |
@@ -133,12 +134,15 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 |---|---|
 | `engine.py` | 生命周期（begin/end/cancel）、字幕服务、兜底识别 |
 | `incr.py` | 并发、守卫、有序发布、并条 |
-| `translator.py` | 双端点、散文路、容错解析、重连 |
+| `translator.py` | 双端点、散文路、容错解析、重连、后端注册、代理与直连判定 |
+| `mt_services.py` | DeepL / Google 官方接口 |
 | `asr.py` / `stream_asr.py` | 会话封装 / 滚动窗口 |
 | `vad.py` / `audio.py` | 切句 / 采集与重采样 |
 | `chunking.py` | 140 字符装箱、对齐切分、带拼音的三行分页 |
 | `romanize.py` / `zhconv.py` | 拼音（首次使用才加载）/ 简繁转换 |
 | `gpulib.py` | 显卡加速库按需下载：把内置原生库与下载的 Vulkan 库拼到数据目录，首次 `import transcribe_cpp` 前用 `TRANSCRIBE_LIBRARY` 指过去 |
 | `outputs.py` | OSC、剪贴板、历史 |
+| `osc_in.py` | 接收 VRChat 的 `MuteSelf`（静音联动） |
+| `probes.py` | 首页状态点的判定与 UDP 端口归属查询 |
 | `ui/` | PySide6 界面（见下节） |
 | `models.py` | 模型定位、断点续传 |

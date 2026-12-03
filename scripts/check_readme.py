@@ -7,7 +7,7 @@
 3. **图片不在**：`docs/assets/xxx.png` 被改名，README 还在指旧名字。
 
 章节标题本身是翻译过的（`## Usage` vs `## 使用`），所以不逐字比对，
-只比对**章节数量和顺序稳定的关键标记**：数量一致 + 图片文件名集合一致。
+只比对**章节数量和顺序稳定的关键标记**：数量一致 + 图片文件名集合一致（`-en` 后缀不计）。
 """
 
 from __future__ import annotations
@@ -34,6 +34,11 @@ def images(path: Path) -> set[str]:
             if re.search(r"\.(png|gif|jpg|jpeg|svg)$", target, re.I)}
 
 
+def same_picture(targets: set[str]) -> set[str]:
+    """英文版截图叫 `xxx-en.png`：中英 README 各引各的语言版本，算同一张图。"""
+    return {re.sub(r"-en(?=\.\w+$)", "", target) for target in targets}
+
+
 def links(path: Path) -> set[str]:
     text = path.read_text(encoding="utf-8")
     return {target.split("#")[0] for target in LINK.findall(text)
@@ -54,9 +59,10 @@ def check() -> list[str]:
             problems.append(
                 f"{english} 有 {len(en_heads)} 个二级标题，{chinese} 有 {len(cn_heads)} 个："
                 f"两边章节对不上\n  {english}: {en_heads}\n  {chinese}: {cn_heads}")
-        if images(en) != images(cn):
-            only_en = sorted(images(en) - images(cn))
-            only_cn = sorted(images(cn) - images(en))
+        en_images, cn_images = same_picture(images(en)), same_picture(images(cn))
+        if en_images != cn_images:
+            only_en = sorted(en_images - cn_images)
+            only_cn = sorted(cn_images - en_images)
             problems.append(f"{english} / {chinese} 引用的图片不一致"
                             f"（只在前者：{only_en}；只在后者：{only_cn}）")
 

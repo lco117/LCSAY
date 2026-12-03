@@ -60,6 +60,28 @@ GitHub → Settings → Developer settings → Fine-grained tokens →
 更新只替换程序文件，**不动**配置、历史和模型（安装版在安装目录的 `data\`，其余在
 `%LOCALAPPDATA%\LCSAY`）；`portable.txt` 之类的用户文件也不会被删。
 
+### 首页：语言、气泡与状态点
+
+- 两张通道卡片上直接选「源语言 → 目标语言」，下一句生效；和「翻译」「语音识别」页是同一份设置。
+- 中间的气泡只显示你自己的话：正在说时边说边出字（浅色部分还在猜），等翻译时跳三个点，
+  发出后显示对方实际看到的内容；右下角是字数（上限 144），翻页时标出页码。
+- 四个状态点，悬停看原因，点一下重新检查并跳到对应设置页：
+
+| 点 | 绿 | 橙 | 红 |
+|---|---|---|---|
+| OSC | VRChat 在运行并在接收端口监听 | VRChat 在运行但端口没人接收，或被别的程序接收；发往别的机器时无法确认 | VRChat 没运行，或 OSC 输出关着 |
+| 识别 | 模型已加载 | 正在加载，或已下载还没加载 | 没下载或加载失败 |
+| 翻译 | 最近一次翻译或连通检查成功 | 检查中，或本地翻译模型还没启动 | 最近一次失败 |
+| 麦克风 | 选定的设备可用 | 找不到选定设备，会用系统默认 | 没有输入设备、打开失败或录音断流 |
+
+### VRChat 静音联动
+
+「输出」页打开「VRChat 静音联动」后，游戏里**解除静音 = 开始说话，静音 = 结束**，和按
+`Shift+Alt+T` 一样（热键照常可用）。需要 VRChat 里开着 OSC。程序只在开关打开时在本机
+接收端口（默认 9001）上监听；打开时并不知道你当前是否静音，下一次开关麦起生效。
+端口被别的 OSC 程序占用时，开关下面会写明，换端口需要对应改 VRChat 的 OSC 启动参数或
+让那个程序转发。
+
 ### 两种说话方式都有实时字幕
 
 |  | 按次说话（ptt） | 常开连续监听（vad） |
@@ -217,7 +239,12 @@ chatbox**。两列耗时是实测的：STT 来自识别（整段识别按句均�
 | `target_lang` | `ja` | 目标语言（首次选界面语言时会定一次） |
 | `ui_lang` | `en` | 界面语言：`zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |
 | `api_key` | — | 落盘时用 Windows DPAPI 加密（`dpapi:` 前缀），只有当前账户能解 |
-| `engine` | `index` | `index` 免费端点 / `openai` 自定义兼容端点 |
+| `engine` | `index` | `index` 免费端点 / `openai` 自定义兼容端点 / `deepl` / `google` |
+| `deepl_api_key` / `google_api_key` | — | DeepL / Google 的密钥，同样用 DPAPI 加密 |
+| `translate_proxy_enabled` | `false` | 远程翻译请求走本机代理 |
+| `translate_proxy_port` | `7897` | 本机 HTTP 代理端口 |
+| `mute_sync_enabled` | `false` | VRChat 静音联动 |
+| `osc_listen_port` | `9001` | 静音联动的接收端口 |
 | `concurrency` | `2` | 翻译并发；端点慢时 2 路比单飞少一半滞后 |
 | `batch_sentences` | `3` | 一条 chatbox 里最多几句 |
 | `merge_below_chars` | `50` | 上一条短于这个字数就把下一句接上去（同一条气泡往下长） |
@@ -246,6 +273,20 @@ chatbox**。两列耗时是实测的：STT 来自识别（整段识别按句均�
 | 本机 OpenAI 兼容网关 | `http://127.0.0.1:8787/v1` | 看网关配置 |
 | DeepSeek 官方 | `https://api.deepseek.com/v1` | `deepseek-chat` |
 | Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` |
+
+### DeepL 与 Google 翻译
+
+引擎下拉框选「DeepL」或「Google 翻译」，填自己的 API Key，点「测试连接」。
+
+- DeepL：免费版与专业版密钥都行（免费版密钥以 `:fx` 结尾，会自动走免费版域名）；
+  测试时显示本期已用字符。
+- Google：Google Cloud 里启用 Cloud Translation API 后创建的 API Key，按 Google 的价格计费。
+
+### 翻译代理
+
+「翻译」页打开「翻译请求走本机代理端口」并填端口（Clash 常用 `7897`），远程翻译端点
+（包括 DeepL、Google）都走 `http://127.0.0.1:<端口>`；本机和局域网地址仍直连。关闭时跟随
+系统代理。模型下载与程序更新不受这个设置影响。
 
 ## 命令行
 
