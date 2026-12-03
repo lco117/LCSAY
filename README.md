@@ -19,10 +19,18 @@
 </p>
 
 <p align="center">
+  <b>⚡ Stop talking → translation in VRChat's chatbox in about <code>0.8–1.1 s</code></b><br>
+  <sub>"typing…" bubble after about 0.2–0.3 s · 3.9 s sentence: 0.75–0.93 s median · 6.9 s: 1.05–1.14 s · CPU only: 1.7–2.4 s<br>
+  RTX 3060 Laptop, hotkey mode, default translation endpoint, measured 2026-12-03 — <a href="#measured-numbers-every-mode-measured-separately">details and how to reproduce</a></sub>
+</p>
+
+<p align="center">
   <img src="docs/assets/demo.gif" width="720" alt="Live captions while you speak">
 </p>
 
 <p align="center">
+  <a href="#why-lcsay">Why LCSAY</a> ·
+  <a href="#how-it-compares">Compare</a> ·
   <a href="#install">Install</a> ·
   <a href="docs/USAGE.md">Usage</a> ·
   <a href="docs/FAQ.md">FAQ</a> ·
@@ -37,7 +45,7 @@ real time and puts it in **VRChat's chatbox (OSC)**, **the system clipboard**, a
 
 It is not one of those "record → upload to the cloud → wait for text" tools:
 **audio never leaves your machine** — ASR runs locally, captions start appearing while
-you are still talking, and the translation is sent within a second of you finishing.
+you are still talking, and the translation is sent about a second after you finish.
 
 What does leave the machine is the **recognized text**: it is sent to the translation
 endpoint you configure (a public Bilibili endpoint by default, or an OpenAI-compatible
@@ -48,6 +56,93 @@ See [Privacy and data flow](#privacy-and-data-flow).
 mic ──► Silero VAD split ──► Qwen3-ASR ──► per-sentence translate ──► chatbox / clipboard / overlay
         (0.6 s of silence)   (vulkan ~30x RT) (Index-Translate, free)      (all local)
 ```
+
+## Why LCSAY
+
+### Fast
+
+You see "typing…" as soon as your words are recognized, and the translation about 0.8–1.1 s after
+you stop (GPU). Captions appear **while you are still talking**. Every sentence shows its own
+recognition and translation time in the app.
+
+### Accurate recognition: Qwen3-ASR, on your PC
+
+Word error rate on public and stress benchmarks, lower is better, from the
+[Qwen3-ASR technical report](https://arxiv.org/abs/2601.21337):
+
+| Test set | **Qwen3-ASR 0.6B** (LCSAY) | Whisper large-v3 |
+|---|--:|--:|
+| Mandarin, AISHELL-2 | **3.15** | 5.06 |
+| Mandarin, SpeechIO | **3.44** | 7.56 |
+| Mandarin, FLEURS | **2.88** | 4.09 |
+| Mandarin, Common Voice | **6.20** | 12.91 |
+| Cantonese, FLEURS | **5.79** | 9.18 |
+| Mandarin under extreme noise (Qwen's internal set) | **17.88** | 63.17 |
+
+That is 30–52% fewer errors on the four public Mandarin sets, from a model small enough to run
+beside the game. These are the model authors' figures for the original weights (LCSAY ships the
+Q8 quantization). English is roughly on par, and on many other languages Whisper large-v3 is
+still ahead of the 0.6B model.
+
+- **Hotword list** — friends' nicknames, character names and game terms are recognized the way
+  you write them.
+
+### Accurate translation: Index-Translate
+
+From Bilibili's [published evaluation](https://github.com/bilibili/Index-Translate/blob/main/docs/evaluation.md)
+(higher is better):
+
+| Model | WMT24++ (COMET-22) | WMT26 (judge) | Follows instructions (IFscore) |
+|---|--:|--:|--:|
+| **Index-Translate 9B** (default endpoint family) | **0.8601** | 75.35 | **0.8209** |
+| **Index-Translate 2B** (LCSAY local model) | 0.8489 | 60.26 | 0.7569 |
+| Hy-MT2 7B | 0.8593 | 60.51 | 0.6079 |
+| Hy-MT2 1.8B | 0.8401 | 49.35 | 0.4932 |
+| TranslateGemma 12B | 0.8524 | 71.19 | 0.3068 |
+| Gemini 3.5 Flash Lite | 0.8497 | 79.52 | 0.6374 |
+| GPT-5.6-Sol | 0.8469 | 89.10 | 0.7624 |
+
+The 2B model you can run locally beats Hy-MT2 1.8B on all three. These are vendor figures;
+large frontier models still score higher on the WMT26 judge, and Google Translate and DeepL are
+not in that table. The default endpoint serves `Index-Nailong-9B`, which upstream describes as
+Index-Translate 9B merged with long-document translation.
+
+### A chatbox built for conversation
+
+- **"typing…" indicator** lights up as soon as speech is recognized, so the other person waits.
+- **You decide what appears**: translation only or `translation (original)`; sentences on
+  separate lines, separated by a space, or run straight on; a pīnyīn line for Chinese.
+- **Paging that keeps pairs together**: within VRChat's 144 characters and 9 lines, long text is
+  split into pages with each translation next to its original.
+- **Page timing you control**: seconds per page (default 5), page limit, characters per message,
+  and a minimum time on screen (default 3.5 s) so nothing gets overwritten before it is read.
+- **Short sentences are merged** into one bubble instead of flashing past one by one.
+
+### Captions, clipboard, screen
+
+- **Live captions** in a click-through bar at the bottom of the screen: confirmed words bright,
+  guesses dim, with a level meter. Three sizes, dark or light, adjustable opacity and position.
+- **Clipboard with auto-paste**: copy the translation, the original or both; paste into the
+  focused window once per session or after every sentence, with an adjustable delay.
+- **The other person's voice** goes to a pinned window you can drag, resize and restyle.
+- **Screen OCR**: press a hotkey, drag a box, get the translation; optionally copy the text.
+
+### Statistics and a session table
+
+Time, source, original, translation, recognition ms, translation ms and the exact chatbox
+payload for every sentence, with search and CSV / SRT export. The statistics page has 20+
+counters, a 14-day chart and a target-language breakdown; it stores numbers only.
+
+<img src="docs/assets/ui-dark-table-en.png" width="720" alt="Session table with per-sentence latency">
+
+<img src="docs/assets/ui-dark-stats-en.png" width="720" alt="Statistics page">
+
+### Easy and private
+
+No account, key, headset or SteamVR. A dark and light interface in 7 languages, with a first-run
+wizard. MIT source, no analytics or crash reporting, API keys encrypted with Windows DPAPI, and
+updates installed only with two valid signatures (Ed25519 + ML-DSA-87). The one thing counted is
+the update check, by date and version, and you can turn it off.
 
 ## What it does
 
@@ -78,39 +173,44 @@ mic ──► Silero VAD split ──► Qwen3-ASR ──► per-sentence transl
 
 ## How it compares
 
-The closest commercial neighbour is
-[OVR Overlay Translator](https://store.steampowered.com/app/4304620/) — a paid SteamVR
-overlay that does ASR + translation + OCR inside the headset. It is the right tool if you
-live in VR. LCSAY is the desktop pipeline underneath that same idea, and it is free.
+Three tools people usually weigh against LCSAY:
+[VRCT](https://github.com/misyaguziya/VRCT),
+[Kikitan Translator](https://github.com/YusufOzmen01/kikitan-translator) and
+[OVR Overlay Translator](https://store.steampowered.com/app/4304620/) (Steam).
 
-| | LCSAY | OVR Overlay Translator |
-|---|---|---|
-| Licence / price | **MIT, free** | Commercial |
-| Local ASR | ✅ Qwen3-ASR 0.6B, Vulkan RTF 0.031 | ✅ local |
-| Second audio source (the other person) | ✅ WASAPI loopback | ✅ |
-| Both sources at once | ✅ one shared ASR queue, mic wins ties | ✅ both switches on |
-| Screen OCR | ✅ drag a box | ✅ including in-headset |
-| Local translation engine | ✅ Index-Translate 2B via a bundled server | ✅ local MT |
-| Language pairs | 20 built in (incl. Traditional Chinese), plus custom ones | ~30 languages |
-| Per-sentence latency counters (STT / translate / send) | ✅ | — |
-| Chatbox batching (3 lines / 140 chars / min gap) | ✅ merged, never overwrites | — each line overwrites |
-| Clipboard output + auto-paste | ✅ | — |
-| Subtitles nobody else can see | ✅ desktop bar | ✅ inside the headset |
-| SteamVR overlay (world / wrist / panel) | ❌ desktop overlay bar only | ✅ |
-| VR controllers / gestures / in-headset keyboard | ❌ | ✅ |
-| TTS (speak the translation back) | ❌ | — |
-| UI languages | 7 | 3 |
-| Privacy | audio never leaves the machine; recognized text goes **only** to the endpoint you configure (a LAN endpoint = fully offline) | fully offline |
-| Telemetry | none; the update check is counted per day and version only (see Privacy), and can be switched off | — |
+| | LCSAY | VRCT | Kikitan Translator | OVR Overlay Translator |
+|---|---|---|---|---|
+| Price / licence | Free, MIT | Free, MIT (one OCR model is VRCT-only) | Free, MIT | Paid on Steam (US$8.99), closed source |
+| Needs a VR headset | No | No | No | Yes (SteamVR, VR only) |
+| Speech recognition | **Local** (Qwen3-ASR) | Google online by default; local Whisper or cloud APIs optional | Online only (Bing, Groq, Gemini) | Local (Qwen3-ASR) or online |
+| Translation | Free public endpoint by default; local model or any OpenAI-compatible endpoint | **Local by default** (CTranslate2); many online engines and LLMs | Online only (Google, Groq, Gemini) | Built-in online, your own API, or local Hy-MT2 |
+| VRChat chatbox (OSC) | ✅ | ✅ | ✅ | ✅ |
+| The other person's voice | ✅ | ✅ | ✅ | ✅ |
+| Screen OCR | ✅ any region you drag | VRChat chat bubbles only | ❌ | ✅ inside VR |
+| Clipboard output + auto-paste | ✅ | ✅ | — | — |
+| Pīnyīn under Chinese translations | ✅ | — (romaji for Japanese) | — | — |
+| SteamVR overlay | ❌ desktop only | ✅ with in-VR controls | ✅ | ✅ world / wrist, controllers |
+| Speaks the translation (TTS) | ❌ | — (external tools can connect) | — | ✅ with voice cloning |
+| UI languages | 7 | 5 | 4 | 20+ |
+| Usage telemetry | None (update check counted by date and version, can be off) | Anonymous, on by default, can be off | — | — |
 
-Read that table as: LCSAY wins on the **plumbing** — latency numbers you can measure,
-chatbox batching that does not overwrite itself, three outputs, a fully offline option —
-and loses on the **VR shell**. Buy theirs if you want a panel strapped to your wrist inside
-VRChat; use this one if you want the shortest desktop path from speech to readable text.
+Checked in December 2026 against each project's README, docs, store page and (for VRCT and
+Kikitan) source code. "—" means we found no such feature or statement, not proof that it is
+absent. These projects move quickly; corrections are welcome as issues.
+
+**Which one to pick**
+
+- **LCSAY** — you want recognition on your own PC without setting anything up, on desktop or
+  alongside VR, with pīnyīn or Traditional Chinese, and no telemetry.
+- **VRCT** — you want the widest choice of engines, an in-VR UI or an OBS browser source.
+- **Kikitan** — you are happy with cloud recognition and want a small, simple setup.
+- **OVR Overlay Translator** — you live in the headset and want OCR over the VR world,
+  controller input and spoken translations. Its listed minimum is 16 GB RAM and a GTX 1060 6GB.
 
 ## What it deliberately does not do
 
-No TTS, no desktop pet, no chatbot, no web UI. The project keeps exactly three stages —
+No desktop pet, no chatbot, no web UI. TTS is not there yet; it is next on the
+[roadmap](#roadmap). Today the project keeps exactly three stages —
 **ASR (qwen3asr) + translation (biliapi) + output** — and nothing else.
 
 ## Privacy and data flow
@@ -154,46 +254,63 @@ A few honest notes:
 
 | Stage | Choice | Measured reason |
 |---|---|---|
-| ASR | Qwen3-ASR 0.6B Q8_0 (transcribe.cpp) | CPU 0.218 RTF (~4.6x realtime); Vulkan 0.031 RTF (~32.7x realtime, ~1.1 GB VRAM) |
+| ASR | Qwen3-ASR 0.6B Q8_0 (transcribe.cpp) | CPU 0.224 RTF (~4.5x realtime); Vulkan 0.029 RTF (~34x realtime, ~1.1 GB VRAM) |
 | Segmentation | Silero VAD v4 ONNX | 512-sample frames, dual threshold with hysteresis; without it there is no such thing as "a sentence" |
 | Streaming | Rolling-window re-decode | Qwen3-ASR is `supports_streaming=False` in transcribe.cpp, so we re-decode and split stable/guess by longest common prefix |
-| Translation | Index-Translate (Index-Nailong-9B) | Free, no key, 0.35 s median round-trip on a warm connection; prose form asks for a single translation, which is cheapest |
+| Translation | Index-Translate (Index-Nailong-9B) | Free, no key, 0.54–0.69 s median round-trip on a warm connection (2026-12-03); prose form asks for a single translation, which is cheapest |
 | Output | OSC `/chatbox/input` | VRChat's native bubble, hard cap of 144 characters per message |
 
 ### Measured numbers (every mode measured separately)
 
 Test machine: i5-12450H (8C/12T) / RTX 3060 Laptop / Windows 11 26300 / Python 3.13.3 /
-transcribe-cpp 0.4.2. Input is `tests/assets/zh_test.wav` from this repo (16 kHz mono,
+transcribe-cpp 0.4.2, run on 2026-12-03. Input is `tests/assets/zh_test.wav` from this repo (16 kHz mono,
 6.862 s of Chinese speech). **These are not estimates** — they come from running
-`python scripts/bench.py`, which ships in the repo so anyone can reproduce them.
+`python scripts/bench.py` and `python scripts/bench_chatbox.py`, which ship in the repo so anyone
+can reproduce them. Network times depend on your connection and the endpoint's load.
+
+**End of speech → chatbox packet** (recognition + translation + OSC send, median of 10; excludes
+VAD silence, bubble throttling and VRChat's own rendering):
+
+| ASR | Chinese → | Audio | Recognition | Translation | **Total** | Min / max |
+|---|---|---|---|---|---|---|
+| vulkan | Japanese | 3.9 s | 0.17 s | 0.58 s | **0.75 s** | 0.68 / 1.04 s |
+| vulkan | English | 3.9 s | 0.16 s | 0.75 s | **0.93 s** | 0.80 / 1.16 s |
+| vulkan | Japanese | 6.9 s | 0.33 s | 0.74 s | **1.05 s** | 1.01 / 1.25 s |
+| vulkan | English | 6.9 s | 0.24 s | 0.90 s | **1.14 s** | 1.00 / 1.34 s |
+| cpu | Japanese | 3.9 s | 1.03 s | 0.65 s | **1.70 s** | 1.54 / 1.86 s |
+| cpu | English | 3.9 s | 1.04 s | 0.67 s | **1.71 s** | 1.66 / 2.45 s |
+| cpu | English | 6.9 s | 1.58 s | 0.73 s | **2.34 s** | 2.29 / 2.68 s |
+| cpu | Japanese | 6.9 s | 1.58 s | 0.79 s | **2.36 s** | 2.21 / 2.57 s |
+
+In always-listening (VAD) mode, add the silence that ends a sentence (600 ms by default).
 
 | Stage | Mode | Load | First / warm-up | Steady state | vs realtime |
 |---|---|---|---|---|---|
-| VAD | Silero v4 ONNX (CPU) | — | — | 1.53 ms per 32 ms frame | 21x |
-| ASR | **cpu** (no VRAM) | 0.91 s | 0.56 s | **1.494 s** for 6.86 s audio (RTF 0.218) | 4.6x |
-| ASR | **vulkan** (GPU) | 1.85 s | 0.19 s | **0.210 s** for 6.86 s audio (RTF 0.031) | 32.7x |
+| VAD | Silero v4 ONNX (CPU) | — | — | 1.60 ms per 32 ms frame | 20x |
+| ASR | **cpu** (no VRAM) | 0.64 s | 0.54 s | **1.540 s** for 6.86 s audio (RTF 0.224) | 4.5x |
+| ASR | **vulkan** (GPU) | 1.54 s | 0.13 s | **0.202 s** for 6.86 s audio (RTF 0.029) | 34x |
 
 | Translation (Index-Translate, default endpoint) | Handshake `GET /models` | Cold first call | Warm median | Min / max |
 |---|---|---|---|---|
-| Chinese → Japanese | 0.13 s | 0.50 s | **0.35 s** | 0.31 / 0.38 s |
-| Chinese → English | 0.10 s | 0.37 s | **0.36 s** | 0.31 / 0.39 s |
+| Chinese → Japanese | 1.11 s | 0.72 s | **0.54 s** | 0.52 / 0.74 s |
+| Chinese → English | 0.79 s | 0.60 s | **0.69 s** | 0.53 / 0.84 s |
 
-| End-to-end (6.86 s audio → ASR → translate) | ASR | Translate | Total | End-to-end RTF |
+| End-to-end (6.86 s audio → ASR → translate, single run) | ASR | Translate | Total | End-to-end RTF |
 |---|---|---|---|---|
-| ASR = cpu | 1.68 s | 0.46 s | **2.14 s** | 0.312 |
-| ASR = vulkan | 0.23 s | 0.44 s | **0.67 s** | 0.098 |
+| ASR = cpu | 1.51 s | 0.87 s | **2.38 s** | 0.347 |
+| ASR = vulkan | 0.23 s | 0.84 s | **1.07 s** | 0.157 |
 
 What to read out of that:
 
 - **Vulkan is ~7x faster than CPU**, at the cost of resident VRAM (805 MiB of weights plus
   scheduling buffers; measured process delta ~1.1 GB). If it fights your game for VRAM,
-  switch to cpu — end-to-end only goes from 0.67 s to 2.14 s, still inside the gap between
+  switch to cpu — end-to-end goes from about 1 s to about 2.3 s, still inside the gap between
   sentences.
-- **Translation is not the bottleneck**: 0.35 s warm. The real cost is your silence
+- **Translation is mostly network time**: 0.5–0.9 s here. The other delays are your silence
   threshold (`min_silence_ms`, default 600 ms) and chatbox throttling
   (`min_interval_s`, default 3.5 s).
-- **Cold start needs a warm-up**: a fresh connection pays TCP+TLS once (0.50 s vs 0.35 s
-  warm), so we `GET /models` before you start talking.
+- **Cold start needs a warm-up**: a fresh connection pays TCP+TLS once (about 1 s for the
+  handshake), so we `GET /models` before you start talking.
 
 ## Install
 
