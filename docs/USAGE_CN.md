@@ -29,7 +29,7 @@ VRChat 侧记得开 OSC：**Action Menu → Options → OSC → Enabled**。
 ### 自动更新
 
 程序启动 6 秒后会静默查一次新版本（24 小时最多一次），发现时在**窗口左下角**弹一张卡片：
-（线路与计数说明见 README「隐私与数据流」）
+（线路与计数说明见 [隐私与数据流](PRIVACY_CN.md)）
 
 ```
 LCSAY 1.0.1 可用                       ×

@@ -35,8 +35,7 @@ line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another comb
 ### Auto-update
 
 Six seconds after start-up the app quietly checks for a new version (at most once every 24 h)
-and shows a card in the **bottom-left corner** (routes and counting: see "Privacy and data
-flow" in the README):
+and shows a card in the **bottom-left corner** (see [Privacy and data flow](PRIVACY.md)):
 
 ```
 LCSAY 1.0.1 available                  x
