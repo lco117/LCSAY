@@ -2,45 +2,40 @@
 
 - `assets/lcsay.ico`   —— 窗口/可执行文件/托盘（32 位 BMP DIB 包一层 ICO 头）
 - `assets/lcsay.png`   —— 界面用的同一图案（标题栏、窗口图标）
-- `docs/assets/lcsay-icon.png` —— README 顶部的项目图标（256×256）
+- `docs/assets/lcsay-icon.png` —— 项目图标的 256 px 位图（发布页、社交预览等）
 - `assets/github.png`  —— 「项目主页」按钮上的 GitHub 猫（白描边 + 透明底）
 
-PNG 这条线是自己写的编解码（zlib 是标准库）：项目里没有 Pillow，打包配置里
+图案的源头是 `assets/brand/` 下的 SVG（戴 VR 头显的麦克风，托架收成聊天气泡的
+尾巴），这里只负责把它光栅化成各个尺寸：`<=32 px` 用图形放大过的
+`lcsay-icon-small.svg`，更大的用 `lcsay-icon.svg`。光栅化用的是项目本来就依赖的
+PySide6（QtSvg），不额外引入依赖。
+
+PNG / ICO 的编码是自己写的（zlib 是标准库）：项目里没有 Pillow，打包配置里
 也明确 exclude 了它，为了几张几十像素的图把它拖进来不值。
-源文件是脚本而不是二进制，方便改配色后重生成。
 """
 
 from __future__ import annotations
 
 import math
+import os
 import struct
 import sys
 import zlib
 from collections import deque
 from pathlib import Path
 
-BG_TOP = (24, 32, 40)
-BG_BOTTOM = (10, 14, 18)
-HILITE = 30                      # 内描边的不透明度（0-255）
-BAR_HI = (94, 175, 255)
-BAR_LO = (56, 128, 205)
-BAR_DIM_HI = (58, 118, 168)
-BAR_DIM_LO = (34, 76, 116)
-RADIUS_RATIO = 0.225
+ROOT = Path(__file__).resolve().parents[1]
+BRAND = ROOT / "assets" / "brand"
 SIZES = (16, 24, 32, 48, 64, 128, 256)
-
-
-def _mix(a, b, t: float) -> tuple[int, int, int]:
-    """两个颜色按 t（0 = a，1 = b）线性插值。"""
-    t = 0.0 if t < 0.0 else (1.0 if t > 1.0 else t)
-    return (round(a[0] + (b[0] - a[0]) * t),
-            round(a[1] + (b[1] - a[1]) * t),
-            round(a[2] + (b[2] - a[2]) * t))
+SMALL_MAX = 32                   # 这个尺寸及以下用简化版 SVG
 
 
 def _sd_round_rect(px: float, py: float, cx: float, cy: float,
                    hw: float, hh: float, r: float) -> float:
-    """像素到圆角矩形边界的距离，内部为负（IQ 的标准写法）。"""
+    """像素到圆角矩形边界的距离，内部为负（IQ 的标准写法）。
+
+    图标本身已经改由 SVG 渲染；`make_demo_gif.py` 还在用它裁悬浮条的圆角。
+    """
     if hw <= 0 or hh <= 0:
         return 1e9
     r = max(0.0, min(r, min(hw, hh)))
@@ -50,91 +45,42 @@ def _sd_round_rect(px: float, py: float, cx: float, cy: float,
     return math.hypot(ax, ay) + min(max(dx, dy), 0.0) - r
 
 
-def _sd_box(px: float, py: float, x0: float, x1: float,
-            y0: float, y1: float) -> float:
-    """像素到轴对齐矩形边界的距离，内部为负。"""
-    if x1 < x0:
-        x0, x1 = x1, x0
-    if y1 < y0:
-        y0, y1 = y1, y0
-    dx = max(x0 - px, px - x1)
-    dy = max(y0 - py, py - y1)
-    return min(max(dx, dy), 0.0) + math.hypot(max(dx, 0.0), max(dy, 0.0))
+_APP = None
 
 
-def _cover(d: float) -> float:
-    """距离 → 覆盖率。边界上取 0.5，前后各半个像素线性过渡（即解析抗锯齿）。"""
-    return min(1.0, max(0.0, 0.5 - d))
+def _render_svg(path: Path, size: int) -> list[tuple[int, int, int, int]]:
+    """把一张 SVG 渲染成 size×size 的 RGBA 像素（行优先、非预乘）。"""
+    global _APP
+    os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+    from PySide6.QtCore import QRectF
+    from PySide6.QtGui import QGuiApplication, QImage, QPainter
+    from PySide6.QtSvg import QSvgRenderer
 
-
-def _bars(size: int) -> list[tuple[float, float, float, float]]:
-    """三根电平柱的 (左, 右, 顶, 底)，归一化坐标。
-
-    尺寸越小柱子越宽、间距越大：16 px 上 0.13 的柱宽只剩 2 个像素，
-    中间那条 0.04 的缝隙会被抗锯齿吃掉，三根会糊成一块。
-    """
-    if size <= 24:
-        width, gap, bottom = 0.175, 0.07, 0.745
-        tops = (0.40, 0.27, 0.46)
-    else:
-        width, gap, bottom = 0.13, 0.04, 0.735
-        tops = (0.405, 0.275, 0.465)
-    total = width * 3 + gap * 2
-    left = (1.0 - total) / 2.0
-    out = []
-    for i, top in enumerate(tops):
-        x0 = left + i * (width + gap)
-        out.append((x0, x0 + width, top, bottom))
+    if QGuiApplication.instance() is None:
+        _APP = QGuiApplication([])
+    renderer = QSvgRenderer(str(path))
+    if not renderer.isValid():
+        raise ValueError(f"SVG 读不了：{path}")
+    image = QImage(size, size, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(painter, QRectF(0, 0, size, size))
+    painter.end()
+    image = image.convertToFormat(QImage.Format.Format_RGBA8888)
+    raw = bytes(image.constBits())
+    stride = image.bytesPerLine()
+    out: list[tuple[int, int, int, int]] = []
+    for row in range(size):
+        line = raw[row * stride:row * stride + size * 4]
+        out.extend(tuple(line[i:i + 4]) for i in range(0, size * 4, 4))  # type: ignore[misc]
     return out
 
 
 def _pixels(size: int) -> list[tuple[int, int, int, int]]:
-    """整张图标的 RGBA 像素（行优先）。
-
-    全部按解析距离场着色，而不是「这个像素落在哪个矩形里」——后者在圆角
-    和柱顶端只能二选一，小尺寸下会出现硬阶梯；改成距离场后，16 px 的圆角
-    也是干净的过渡。原先那圈 ``fx < 0.06`` 的边框是方形判断，圆角处被
-    遮罩切掉一半，留下一条深浅不匀、边角错位的脏边（"边框奇怪"的来源）。
-    """
-    half = size / 2.0
-    radius = size * RADIUS_RATIO
-    bars = _bars(size)
-    ring_inset = max(1.0, size * 0.014)
-    ring_half = max(0.45, size * 0.0045)
-    out: list[tuple[int, int, int, int]] = []
-    for y in range(size):
-        py = y + 0.5
-        bg = _mix(BG_TOP, BG_BOTTOM, (y + 0.5) / size)
-        for x in range(size):
-            px = x + 0.5
-            d_shell = _sd_round_rect(px, py, half, half, half, half, radius)
-            shell = _cover(d_shell)
-            if shell <= 0.0:
-                out.append((0, 0, 0, 0))
-                continue
-            colour = bg
-            # 贴着圆角走的一圈冷白高光：把图标从纯色块里提出来，替代原来那圈实线
-            ring = _cover(abs(d_shell + ring_inset) - ring_half)
-            if ring > 0.0:
-                colour = _mix(colour, (255, 255, 255), ring * HILITE / 255.0)
-            for index, (x0, x1, top, bottom) in enumerate(bars):
-                bx0, bx1 = x0 * size, x1 * size
-                btop, bbot = top * size, bottom * size
-                hw = (bx1 - bx0) / 2.0
-                cx = (bx0 + bx1) / 2.0
-                # 平底 + 圆头：矩形柱体与一个圆顶取并集（距离取 min）
-                d_rect = _sd_box(px, py, bx0, bx1, min(btop + hw, bbot), bbot)
-                d_cap = math.hypot(px - cx, py - (btop + hw)) - hw
-                inside = _cover(min(d_rect, d_cap))
-                if inside <= 0.0:
-                    continue
-                t = (py - btop) / max(1.0, bbot - btop)
-                hi, lo = (BAR_HI, BAR_LO) if index < 2 else (BAR_DIM_HI, BAR_DIM_LO)
-                colour = _mix(colour, _mix(hi, lo, t), inside)
-            out.append((colour[0], colour[1], colour[2], round(shell * 255)))
-    return out
-
-
+    """整张图标的 RGBA 像素：小尺寸用简化版，大尺寸用完整版。"""
+    name = "lcsay-icon-small.svg" if size <= SMALL_MAX else "lcsay-icon.svg"
+    return _render_svg(BRAND / name, size)
 def _bmp_entry(size: int) -> bytes:
     pixels = _pixels(size)
     header = struct.pack("<IiiHHIIiiII", 40, size, size * 2, 1, 32, 0, 0, 0, 0, 0, 0)
@@ -403,5 +349,4 @@ def build_all(root: Path) -> None:
 
 
 if __name__ == "__main__":
-    root = Path(__file__).resolve().parents[1]
-    build_all(root)
+    build_all(ROOT)

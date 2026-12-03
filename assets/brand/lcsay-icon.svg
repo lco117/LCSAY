@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="32 32 448 448">
+  <!-- LCSAY 图标：戴 VR 头显的麦克风，托架收成聊天气泡的尾巴。48 px 及以上用这一版。 -->
+  <rect x="32" y="32" width="448" height="448" rx="104" fill="#17212b"/>
+  <g transform="translate(256 256) scale(0.7692) translate(-256 -255)">
+    <rect x="192" y="60" width="128" height="236" rx="64" fill="#4da3ff"/>
+    <path d="M160 136 H352 A84 84 0 0 1 436 220 V272 A84 84 0 0 1 352 356 H326 C290 356 288 306 256 306 C224 306 222 356 186 356 H160 A84 84 0 0 1 76 272 V220 A84 84 0 0 1 160 136 Z" fill="#f3f7fb" transform="translate(256 172) scale(.58 .42) translate(-256 -246)"/>
+    <rect x="209.6" y="160.8" width="92.8" height="12.8" rx="6.4" fill="#4da3ff"/>
+    <path d="M128 222 V236 A128 128 0 0 0 384 236 V222" fill="none" stroke="#f3f7fb" stroke-width="46" stroke-linecap="round"/>
+    <path d="M170 340 L160 440 Q160 456 174 446 L296 374 Z" fill="#f3f7fb"/>
+  </g>
+</svg>

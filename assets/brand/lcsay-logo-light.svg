@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="-8 -60 754.5 220">
+  <!-- LCSAY 字标（浅色底用）：图标 + 「LC」+「SAY」，SAY 用强调色点出「说」。 -->
+  <g transform="translate(71.2 50) scale(.4718) translate(-256 -255)">
+    <rect x="192" y="60" width="128" height="236" rx="64" fill="#2f7fe0"/>
+    <path d="M160 136 H352 A84 84 0 0 1 436 220 V272 A84 84 0 0 1 352 356 H326 C290 356 288 306 256 306 C224 306 222 356 186 356 H160 A84 84 0 0 1 76 272 V220 A84 84 0 0 1 160 136 Z" fill="#0e1318" transform="translate(256 172) scale(.58 .42) translate(-256 -246)"/>
+    <rect x="209.6" y="160.8" width="92.8" height="12.8" rx="6.4" fill="#2f7fe0"/>
+    <path d="M128 222 V236 A128 128 0 0 0 384 236 V222" fill="none" stroke="#0e1318" stroke-width="46" stroke-linecap="round"/>
+    <path d="M170 340 L160 440 Q160 456 174 446 L296 374 Z" fill="#0e1318"/>
+  </g>
+  <g transform="translate(194.5 0)" fill="none" stroke-width="22" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M0 0 V100 H54" stroke="#0e1318"/>
+    <path d="M186 19 A50 50 0 1 0 186 81" stroke="#0e1318"/>
+    <path d="M292 14.6 A27 27 0 0 0 268 0 H261 A25 25 0 0 0 261 50 H269 A25 25 0 0 1 269 100 H262 A27 27 0 0 1 238 85.4" stroke="#2f7fe0"/>
+    <path d="M340 100 L382 0 L424 100 M355 66 H409" stroke="#2f7fe0"/>
+    <path d="M450 0 L488 54 L526 0 M488 54 V100" stroke="#2f7fe0"/>
+  </g>
+</svg>
