@@ -51,8 +51,9 @@
 
 ## 图标
 
-`assets/lcsay.ico` / `assets/lcsay.png` / `docs/assets/lcsay-icon.png` 是本项目自己的
-图形，由 `scripts/make_icon.py` 生成，随 MIT 许可分发。
+`assets/brand/*.svg`（图标与字标）是本项目自己画的图形；`assets/lcsay.ico` /
+`assets/lcsay.png` / `docs/assets/lcsay-icon.png` 由 `scripts/make_icon.py` 从这些 SVG
+生成。它们都随 MIT 许可分发。
 
 `assets/github-mark.png` 是 GitHub 的官方猫头标记（OCTOCAT），只在「项目主页」按钮上
 用来指回本仓库（<https://github.com/lco117/LCSAY>）；标记本身归 GitHub, Inc. 所有，

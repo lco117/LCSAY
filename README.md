@@ -1,8 +1,9 @@
-<p align="center">
-  <img src="docs/assets/lcsay-icon.png" width="104" height="104" alt="LCSAY icon">
-</p>
-
-<h1 align="center">LCSAY</h1>
+<h1 align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/brand/lcsay-logo-dark.svg">
+    <img src="assets/brand/lcsay-logo-light.svg" width="360" alt="LCSAY">
+  </picture>
+</h1>
 
 <p align="center">
   <b>Say a line — the translation shows up on screen and in VRChat's chatbox.</b><br>
