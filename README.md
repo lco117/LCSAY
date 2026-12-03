@@ -225,7 +225,7 @@ python -m venv .venv
 .venv\Scripts\lcsay            # launch the GUI
 ```
 
-Requires Python 3.10+ (3.13 for development; release builds are pinned to 3.13.18 for its
+Requires Python 3.10+ (3.13 for development; release builds are pinned to 3.13.17 for its
 OpenSSL 3.5). `transcribe-cpp` bundles its own ggml CPU and Vulkan natives — no CUDA install
 needed (packaged builds download the Vulkan library on demand).
 

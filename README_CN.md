@@ -201,7 +201,7 @@ python -m venv .venv
 `requirements-lock.txt`（`pip install --require-hashes`），改了依赖要重跑
 `scripts/gen_requirements_lock.ps1`，详见 [发布流程](docs/RELEASE.md)。
 
-需要 Python 3.10+（开发用 3.13；发版包钉在 3.13.18，要它自带的 OpenSSL 3.5）。
+需要 Python 3.10+（开发用 3.13；发版包钉在 3.13.17，要它自带的 OpenSSL 3.5）。
 `transcribe-cpp` 自带 ggml 的 CPU 与 Vulkan 原生库，不用另装 CUDA（打包版的 Vulkan 库
 是按需下载的）。
 

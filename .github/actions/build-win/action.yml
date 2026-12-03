@@ -11,7 +11,7 @@ inputs:
   python-version:
     description: Python 版本（发版包要求自带 OpenSSL ≥ 3.5，即 3.13.16 起）
     required: false
-    default: "3.13.18"
+    default: "3.13.17"
   package:
     description: '"true" 时产出可发布的 dist/ 文件；"false" 时只跑测试'
     required: false
