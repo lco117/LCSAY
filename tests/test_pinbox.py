@@ -262,6 +262,32 @@ def test_gear_menu_toggles_and_follows_the_window(qtbot):
     window.destroy_window()
 
 
+def test_copy_swaps_in_a_check_only_when_something_was_copied(win, monkeypatch):
+    monkeypatch.setattr("lcsay.ui.pin_window.set_clipboard", lambda _text: True)
+    button = win.buttons["copy"]
+    plain = button.icon().cacheKey()
+    assert not win.copy_all()                    # 空窗口：什么都没复制，不装成功
+    assert button.icon().cacheKey() == plain
+    win.append("一句")
+    assert win.copy_all()
+    assert win._copied_timer.isActive()
+    assert button.icon().cacheKey() != plain
+
+
+def test_gear_stays_marked_while_its_panel_is_open(qtbot):
+    window = PinWindow(tokens_for("dark"))
+    qtbot.addWidget(window)
+    window.show()
+    gear = window.buttons["gear"]
+    window.open_style_menu()
+    assert gear.property("open") == "true"
+    gear.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, True)    # 弹层抢走鼠标后的残留
+    window._panel.close()
+    qtbot.waitUntil(lambda: window._panel is None, timeout=2000)
+    assert gear.property("open") == "false"
+    window.destroy_window()
+
+
 def test_edge_hit_is_border_only(win):
     """只有边框才给缩放光标，中间一大块永远是箭头。"""
     win.resize(520, 260)

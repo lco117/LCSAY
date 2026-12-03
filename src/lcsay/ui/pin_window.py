@@ -35,6 +35,7 @@ from PySide6.QtGui import (
     QFont,
     QFontMetricsF,
     QGuiApplication,
+    QIcon,
     QPainter,
     QPen,
     QTextCharFormat,
@@ -93,6 +94,8 @@ TITLE_PX = 16                 # 标题字号（12 pt）
 STATUS_PX = 13                # 标题后面那句状态的字号（10 pt）
 COMMIT_MS = 250               # 齿轮面板连续改动合并落盘
 FIT_SCREEN = 0.6              # 一次性窗口自动长高的上限：屏幕高度的六成
+COPIED_MS = 1200              # 复制成功后图标换成对勾停多久
+HOVER_MIX, PRESS_MIX = 0.16, 0.28    # 按钮悬浮 / 按下的底色：往文字色里掺多少
 
 GEAR_PATH = ("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.1.1a2 2 0 1 1-2.8 "
              "2.8l-.1-.1a1.7 1.7 0 0 0-2.9 1.2V21a2 2 0 1 1-4 0v-.1a1.7 1.7 0 0 0-2.9-1.2l-.1.1a2 "
@@ -101,6 +104,7 @@ GEAR_PATH = ("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.
              "1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 "
              "0 4h-.1a1.7 1.7 0 0 0-1.5 1z")
 icons.PATHS.setdefault("gear", GEAR_PATH)
+icons.PATHS.setdefault("check", "M5 12.5l4.5 4.5L19 7.5")
 
 _LIVE = ("live", "live-dim")
 
@@ -459,6 +463,8 @@ class PinWindow(QWidget):
         super().__init__(None, _FLAGS)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        # 这个窗口多数时间不是活动窗口，不开这项按钮提示就弹不出来
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self.setMouseTracking(True)
         self.setWindowTitle(title)
         self.tokens = tokens
@@ -535,6 +541,10 @@ class PinWindow(QWidget):
         self._move_timer.setSingleShot(True)
         self._move_timer.setInterval(COMMIT_MS)
         self._move_timer.timeout.connect(self._report_move)
+        self._copied_timer = QTimer(self)
+        self._copied_timer.setSingleShot(True)
+        self._copied_timer.setInterval(COPIED_MS)
+        self._copied_timer.timeout.connect(self._style_buttons)
 
         self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
         self.resize(self.pin_style.width, self.pin_style.height)
@@ -565,17 +575,32 @@ class PinWindow(QWidget):
             f"QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}")
         self.empty.setStyleSheet(f"color: {self.view.faint}; background: transparent;")
         self.empty.setFont(self.view.small)
-        for name, button in self.buttons.items():
-            button.setIcon(icons.icon(name, t.dim, 16))
-            button.setStyleSheet(
-                "QToolButton { border: 0; border-radius: 6px; background: transparent; }"
-                f"QToolButton:hover {{ background: {blend(self.view.bg, t.text, 0.10)}; }}")
+        self._style_buttons()
         self.setWindowOpacity(self.pin_style.opacity)
         self.feed.history_limit = self.pin_style.history_limit
         self.feed.trim()
         self.list.doItemsLayout()
         self._layout()
         self.update()
+
+    def _style_buttons(self) -> None:
+        """标题栏按钮：悬浮时底色和图标一起提亮，按下更深，× 悬浮变红。"""
+        t = self.view.tokens
+        hover = blend(self.view.bg, t.text, HOVER_MIX)
+        press = blend(self.view.bg, t.text, PRESS_MIX)
+        for name, button in self.buttons.items():
+            close = name == "close"
+            icon = icons.icon(name, t.dim, 16)
+            # autoRaise 的按钮悬浮时用 Active 那张图
+            icon.addPixmap(icons.pixmap(name, "#ffffff" if close else t.text, 16),
+                           QIcon.Mode.Active)
+            button.setIcon(icon)
+            button.setStyleSheet(
+                "QToolButton { border: 0; border-radius: 6px; background: transparent; }"
+                f"QToolButton:hover {{ background: {t.danger if close else hover}; }}"
+                f"QToolButton:pressed {{ background:"
+                f" {blend(t.danger, '#000000', 0.22) if close else press}; }}"
+                f'QToolButton[open="true"] {{ background: {press}; }}')
 
     def configure_style(self, tokens: Tokens | None = None) -> None:
         """换主界面主题：只在配色是「自动」时跟着变。"""
@@ -760,9 +785,13 @@ class PinWindow(QWidget):
 
     def copy_all(self) -> bool:
         text = self.copy_text()
-        if not text.strip():
+        if not text.strip() or not set_clipboard(text):
             return False
-        return bool(set_clipboard(text))
+        done = icons.icon("check", self.view.tokens.ok, 16)
+        done.addPixmap(icons.pixmap("check", self.view.tokens.ok, 16), QIcon.Mode.Active)
+        self.buttons["copy"].setIcon(done)
+        self._copied_timer.start()
+        return True
 
     # ---------- 鼠标：拖动 / 缩放 / 悬停 ----------
     def _edges_at(self, pos: QPoint) -> Qt.Edge:
@@ -853,9 +882,28 @@ class PinWindow(QWidget):
         self._panel.adjustSize()
         self._place_panel()
         self._panel.show()
+        self._mark_gear(True)
 
     def _on_panel_closed(self, *_args) -> None:
         self._panel = None
+        if not self._closed:
+            self._mark_gear(False)
+            self._drop_stale_hover()
+
+    def _mark_gear(self, open_: bool) -> None:
+        """面板开着时齿轮保持按下的底色。"""
+        gear = self.buttons["gear"]
+        gear.setProperty("open", "true" if open_ else "false")
+        gear.style().unpolish(gear)
+        gear.style().polish(gear)
+        gear.update()
+
+    def _drop_stale_hover(self) -> None:
+        """弹层抢走鼠标时按钮收不到离开事件，关掉弹层后高亮会卡在原地。"""
+        for button in self.buttons.values():
+            if not button.rect().contains(button.mapFromGlobal(QCursor.pos())):
+                button.setAttribute(Qt.WidgetAttribute.WA_UnderMouse, False)
+                button.update()
 
     def _place_panel(self) -> None:
         """面板贴着窗口右上角往下放；屏幕底部放不下就翻到窗口上方。"""
