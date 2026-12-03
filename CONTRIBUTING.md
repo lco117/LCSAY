@@ -166,7 +166,7 @@ chatbox / 悬浮字幕 / 剪贴板。目标用户是自己坐在电脑前、想�
 
 ## 许可
 
-MIT，inbound = outbound。你保留自己那部分代码的版权，没有 CLA。第三方代码、数据表、
+AGPL-3.0-only，inbound = outbound。你保留自己那部分代码的版权，没有 CLA。第三方代码、数据表、
 素材必须许可允许随程序分发，且 notice 跟着文件走（汇总在
 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)）。
 

@@ -15,7 +15,7 @@
   <a href="https://github.com/lco117/LCSAY/releases/latest"><img src="https://img.shields.io/github/v/release/lco117/LCSAY?label=release" alt="Latest release"></a>
   <a href="https://github.com/lco117/LCSAY/releases"><img src="https://img.shields.io/github/downloads/lco117/LCSAY/total?label=downloads" alt="Downloads"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-4da3ff" alt="Windows 10 / 11">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4da3ff" alt="MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4da3ff" alt="AGPL-3.0"></a>
   <img src="https://img.shields.io/badge/UI%20languages-7-4da3ff" alt="7 UI languages">
 </p>
 
@@ -42,7 +42,7 @@ leaves it. Only the recognized text goes to the translation endpoint you choose.
 
 | | **LCSAY** | VRCT | Kikitan Translator | OVR Overlay Translator |
 |---|---|---|---|---|
-| Free and open source | ✅ MIT | ✅ | ✅ | ❌ US$8.99 |
+| Free and open source | ✅ AGPL-3.0 | ✅ | ✅ | ❌ US$8.99 |
 | Works without a VR headset | ✅ | ✅ | ✅ | ❌ SteamVR only |
 | Local speech recognition by default | ✅ | ❌ Google online | ❌ online only | ✅ |
 | Small full download | ✅ **~40 MB** installer | ❌ 510 MB (CUDA 1.8 GB) | ✅ 44 MB | ❌ 10 GB disk |
@@ -143,7 +143,11 @@ service; Chinese is the best-tuned source language.
 
 ## License
 
-MIT. Third-party components and model licenses: [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+[AGPL-3.0-only](LICENSE), Copyright (c) 2025 LCSAY contributors. You may use, modify and
+redistribute LCSAY; if you distribute a modified version, or let others use it over a network, you
+must offer them its source under the same license. Releases up to and including 1.2.0 were
+published under the MIT license and stay MIT. Third-party components and model licenses:
+[THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
 
 ## Credits
 

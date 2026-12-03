@@ -15,7 +15,7 @@
   <a href="https://github.com/lco117/LCSAY/releases/latest"><img src="https://img.shields.io/github/v/release/lco117/LCSAY?label=release" alt="最新版本"></a>
   <a href="https://github.com/lco117/LCSAY/releases"><img src="https://img.shields.io/github/downloads/lco117/LCSAY/total?label=downloads" alt="下载量"></a>
   <img src="https://img.shields.io/badge/platform-Windows%2010%2F11-4da3ff" alt="Windows 10 / 11">
-  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-4da3ff" alt="MIT"></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-AGPL--3.0-4da3ff" alt="AGPL-3.0"></a>
   <img src="https://img.shields.io/badge/UI%20languages-7-4da3ff" alt="7 种界面语言">
 </p>
 
@@ -44,7 +44,7 @@
 
 | | **LCSAY** | VRCT | Kikitan Translator | OVR Overlay Translator |
 |---|---|---|---|---|
-| 免费开源 | ✅ MIT | ✅ | ✅ | ❌ US$8.99 |
+| 免费开源 | ✅ AGPL-3.0 | ✅ | ✅ | ❌ US$8.99 |
 | 不需要 VR 头显 | ✅ | ✅ | ✅ | ❌ 仅 SteamVR |
 | 默认本地语音识别 | ✅ | ❌ Google 在线 | ❌ 只能在线 | ✅ |
 | 完整程序下载小 | ✅ 安装包 **约 40 MB** | ❌ 510 MB（CUDA 版 1.8 GB） | ✅ 44 MB | ❌ 占盘 10 GB |
@@ -130,7 +130,9 @@ python -m venv .venv
 
 ## 许可
 
-MIT。第三方组件与模型许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+[AGPL-3.0-only](LICENSE)，Copyright (c) 2025 LCSAY contributors。可以使用、修改和再分发；分发
+修改版，或让别人通过网络使用修改版时，必须按同一许可向对方提供源码。1.2.0 及更早的发行版按
+MIT 发布，仍适用 MIT。第三方组件与模型许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 ## 致谢
 

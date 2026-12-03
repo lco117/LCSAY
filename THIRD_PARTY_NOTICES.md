@@ -47,17 +47,17 @@
   源码和 `lcsay-portable.spec` 在自己的环境里重新打包即可。
 - **源码**：<https://code.qt.io/cgit/pyside/pyside-setup.git/>（PySide6 6.12.1）、
   <https://download.qt.io/official_releases/qt/>（Qt）。
-- LCSAY 自身的代码仍按 MIT 许可发布。
+- LCSAY 自身的代码按 AGPL-3.0-only 发布（全文见仓库根目录的 `LICENSE`）。
 
 ## 图标
 
 `assets/brand/*.svg`（图标与字标）是本项目自己画的图形；`assets/lcsay.ico` /
 `assets/lcsay.png` / `docs/assets/lcsay-icon.png` 由 `scripts/make_icon.py` 从这些 SVG
-生成。它们都随 MIT 许可分发。
+生成。它们都随 AGPL-3.0-only 许可分发。
 
 `assets/github-mark.png` 是 GitHub 的官方猫头标记（OCTOCAT），只在「项目主页」按钮上
 用来指回本仓库（<https://github.com/lco117/LCSAY>）；标记本身归 GitHub, Inc. 所有，
-不适用本项目的 MIT 许可。构建期由同一脚本转成白色透明版 `assets/github.png`。
+不适用本项目的 AGPL-3.0 许可。构建期由同一脚本转成白色透明版 `assets/github.png`。
 
 ## 字体
 

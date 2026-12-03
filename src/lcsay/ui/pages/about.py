@@ -230,7 +230,7 @@ class AboutPage(Page):
         holder = QWidget(card)
         holder.setLayout(hbox(open_data, open_logs, wizard, -1))
         form.add_full(holder)
-        version = QLabel(f"LCSAY v{__version__} · MIT License · Qwen3-ASR + Index-Translate", card)
+        version = QLabel(f"LCSAY v{__version__} · AGPL-3.0 · Qwen3-ASR + Index-Translate", card)
         version.setProperty("role", "hint")
         form.add_full(version)
         # 项目主页：GitHub 的猫头。深色主题用白的、浅色用深灰的（白图在浅色按钮上会糊）

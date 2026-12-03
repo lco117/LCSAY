@@ -70,6 +70,8 @@ datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
           ("assets/github-dark.png", "lcsay/assets"),
           # Qt 的许可证全文（LGPL-3.0 引用了 GPL-3.0，两份一起带）与第三方声明
           ("licenses", "licenses"),
+          # 本项目自己的许可证（AGPL-3.0），单文件版里没有别的地方放
+          ("LICENSE", "licenses"),
           ("THIRD_PARTY_NOTICES.md", "licenses"),
           # 开启 OSC 的图文教程（三张实机截图）
           ("src/lcsay/assets/osc", "lcsay/assets/osc")]
