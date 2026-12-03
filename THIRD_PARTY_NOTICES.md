@@ -5,21 +5,31 @@
 | transcribe-cpp | 0.4.2 | MIT | Qwen3-ASR 的 C++/Python 推理运行时 |
 | Qwen3-ASR-0.6B-Q8_0.gguf | Q8_0 | Apache-2.0（Qwen） | 语音识别模型，运行时下载，不随仓库分发 |
 | Silero VAD v4 (ONNX) | v4 | MIT | 语音段检测；`src/lcsay/assets/silero_vad_v4.onnx` 内置 |
-| onnxruntime | >=1.17 | MIT | 跑 Silero VAD |
-| sounddevice | >=0.4.6 | MIT | 麦克风采集（内含 PortAudio，MIT） |
-| numpy | >=1.26 | BSD-3-Clause | 音频与数值处理 |
-| httpx | >=0.27 | BSD-3-Clause | 翻译端点客户端（OpenAI 兼容）与下载 |
+| onnxruntime | 1.32.0 | MIT | 跑 Silero VAD 与图像识别模型 |
+| sounddevice | 0.5.6 | MIT | 麦克风采集（内含 PortAudio，MIT） |
+| numpy | 2.5.5 | BSD-3-Clause | 音频与数值处理 |
+| httpx | 0.29.0 | BSD-3-Clause | 翻译端点客户端（OpenAI 兼容）与下载 |
 | mldsa | 1.0.1 | CC0-1.0 / 0BSD | 更新包的 ML-DSA-87 验签 |
 | OpenCC | 1.4.2 | Apache-2.0 | 简繁转换（含词典） |
 | pypinyin | 0.55.0 | MIT | 中文译文注音（含拼音词典） |
 | jieba 词典（裁剪） | 0.42.1 | MIT | `assets/zh_words.txt`，拼音按词连写；见 [`licenses/jieba-MIT.txt`](licenses/jieba-MIT.txt) |
-| python-osc | >=1.8 | MIT | VRChat chatbox OSC |
-| PyAudioWPatch | 0.2.12.9 | MIT | 扬声器通道的 WASAPI 回环采集 |
+| python-osc | 1.10.3 | Unlicense | VRChat 的 OSC 收发 |
+| PyAudioWPatch | 0.2.12.9 | Apache-2.0 | 扬声器通道的 WASAPI 回环采集（内含 PortAudio，MIT） |
 | PySide6-Essentials / shiboken6 | 6.12.1 | **LGPL-3.0**（另有 GPL / 商业授权可选） | 界面（Qt Widgets） |
-| PyInstaller | >=6.6 | GPL-2.0 with exception | 打包 exe（构建期工具，不进入运行时依赖树） |
+| PyInstaller | 6.22.3 | GPL-2.0 with exception | 打包 exe（构建期工具，不进入运行时依赖树） |
 
 `silero_vad_v4.onnx` 取自 silero-vad v4 的官方 ONNX 导出（MIT），
-为方便离线首启而随仓库提供；如需自行获取，见 README「模型」一节。
+为方便离线首启而随仓库提供；如需自行获取，见 [`docs/BENCHMARKS_CN.md`](docs/BENCHMARKS_CN.md)
+的「模型下载」一节。
+
+## 用户点了下载才拿的（不随安装包分发）
+
+| 组件 | 版本 | 许可 | 用途 |
+|---|---|---|---|
+| transcribe-cpp 的 Vulkan 原生库 | 0.4.2 | MIT | 用显卡识别 |
+| llama.cpp（Windows Vulkan 发布包） | b12855 | MIT | 跑本地翻译模型 |
+| Index-Translate-2B-GGUF（`IndexTeam`） | Q3_K_M / Q4_K_M / Q5_K_M | Apache-2.0 | 本地翻译模型 |
+| PP-OCRv6 small det / rec ONNX（`PaddlePaddle`） | — | Apache-2.0 | 图像识别模型 |
 
 ## Qt 与 PySide6（LGPL-3.0）
 

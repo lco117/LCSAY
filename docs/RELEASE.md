@@ -7,15 +7,15 @@
 powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1 -Clean
 
 # 便携 zip + SHA256SUMS（如果装了 Inno Setup 6，同时编 Setup.exe）
-powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Version 1.0.0
+powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Version 1.2.0
 ```
 
 产物：
 
 ```
 dist\LCSAY\                        # 绿色运行目录
-dist\LCSAY-1.0.0-win64.zip         # 便携版：exe + install.bat/install.ps1 + 文档
-dist\LCSAY-1.0.0-win64-Setup.exe   # 装有 Inno Setup 6 才有
+dist\LCSAY-1.2.0-win64.zip         # 便携版：exe + install.bat/install.ps1 + 文档
+dist\LCSAY-1.2.0-win64-Setup.exe   # 装有 Inno Setup 6 才有
 dist\SHA256SUMS.txt
 ```
 
@@ -29,8 +29,8 @@ dist\SHA256SUMS.txt
 推 `v*` 标签即自动构建并挂到 GitHub Release：
 
 ```powershell
-git tag v1.0.0
-git push origin v1.0.0
+git tag v1.2.0
+git push origin v1.2.0
 ```
 
 `.github/workflows/release.yml`（只在标签与手动触发时跑）：按 lock 装依赖 → pytest →
@@ -42,7 +42,7 @@ PyInstaller → 冒烟（`--version` 与离屏启动界面）→ 打包与校验
 ## 4. Setup.exe（可选）
 
 1. 装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)
-2. `ISCC.exe /DMyAppVersion=1.0.0 installer\LCSAY.iss`
+2. `ISCC.exe /DMyAppVersion=1.2.0 installer\LCSAY.iss`
    （或直接跑 `build_release.ps1`，它会在找到 ISCC 时自动编译）
 
 安装程序的行为：

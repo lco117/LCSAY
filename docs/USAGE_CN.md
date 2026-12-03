@@ -20,9 +20,9 @@ VRChat 侧记得开 OSC：**Action Menu → Options → OSC → Enabled**。
 |---|---|
 | `Shift+Alt+T` | 开始 / 结束一段说话 |
 | `Shift+Alt+R` | 开 / 停扬声器通道 |
-| 「关于」页第三项 | 图像识别框选 |
+| `Shift+Alt+G` | 图像识别框选 |
 
-改热键：「关于」页 → 热键右边点**录制**，下一次按键就是新热键（单按 Esc 取消）。
+改热键：「关于」页 → 热键右边点**录制**并按下新组合（单按 Esc 取消），再点**应用热键**生效。
 这个组合要是已经被别的程序抢了，下面那行会直接写清楚被谁占着 —— 像
 「热键 Ctrl+Alt+A 被 QQ 占用，换一个组合再试。」，不用自己一个个试。
 
@@ -31,14 +31,7 @@ VRChat 侧记得开 OSC：**Action Menu → Options → OSC → Enabled**。
 程序启动 6 秒后会静默查一次新版本（24 小时最多一次），发现时在**窗口左下角**弹一张卡片：
 （线路与计数说明见 [隐私与数据流](PRIVACY_CN.md)）
 
-```
-LCSAY 1.0.1 可用                       ×
-当前 1.0.0 · 新版本 67.3 MB · 下载后自动替换并重启
-[ 下载并安装 ]  [ 稍后 ]  [ 跳过此版本 ]
-```
-
 ![更新提示](assets/update-toast.png)
-
 
 点「下载并安装」就一路到底：下载（带百分比）→ 校验哈希与两个签名 → 起一个独立脚本 →
 本程序退出 → 脚本覆盖安装目录 → 自动重开新版本。即将被覆盖的文件先备份，中途失败会
@@ -140,10 +133,13 @@ chatbox**。两列耗时是实测的：STT 来自识别（整段识别按句均�
 
 ### 扬声器通道（听对面说话）
 
-「语音识别」页的「扬声器通道」打开后（或按 `Shift+Alt+R`），程序录默认播放设备的声音，
+打开首页扬声器卡片上的开关、或「语音识别」页的「扬声器通道」（或按 `Shift+Alt+R`），程序录默认播放设备的声音，
 识别、翻译后显示在一个固定小窗里，不进 VRChat 气泡。它有自己的语言对；源语言选「自动」
 由识别模型判断。换默认播放设备时自动跟过去。小窗可拖动、缩放，齿轮里调字号与配色。
+鼠标进入小窗时右上角出现齿轮、复制、关闭三个按钮。
 程序每次启动时这个开关都是关的。
+
+![扬声器窗口](assets/speaker-window.png)
 
 ### 图像识别
 
@@ -309,15 +305,15 @@ lcsay --wav test.wav --target ja --json  # 翻译一个 16-bit PCM 的 WAV
 powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
 
 # 2) 打 release 包：zip + 一键安装脚本（可选再编 Setup.exe）
-powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Version 1.0.0
+powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Version 1.2.0
 ```
 
 产物在 `dist\`：
 
 ```
 dist\LCSAY\                     # 绿色运行目录（LCSAY.exe + _internal）
-dist\LCSAY-1.0.0-win64.zip      # 便携版（含 install.bat 一键安装）
-dist\LCSAY.iss 对应的 Setup.exe  # 用 Inno Setup 6 编译 installer\LCSAY.iss
+dist\LCSAY-1.2.0-win64.zip      # 便携版（含 install.bat 一键安装）
+dist\LCSAY-1.2.0-win64-Setup.exe # 用 Inno Setup 6 编译 installer\LCSAY.iss
 ```
 
 推送 `v*` 标签会触发 GitHub Actions 构建并发布 Release，签名与细节见 [RELEASE.md](RELEASE.md)。

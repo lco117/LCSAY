@@ -25,10 +25,10 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 |---|---|
 | `Shift+Alt+T` | Start / stop a segment |
 | `Shift+Alt+R` | Start / stop the speaker channel |
-| third entry on "About" | Drag a box for screen OCR |
+| `Shift+Alt+G` | Drag a box for screen OCR |
 
-To change it: "About" → press **Record** next to the hotkey and hit the
-combination you want (a lone Esc cancels). If another program already owns it, the
+To change it: "About" → press **Capture** next to the hotkey, hit the combination you want
+(a lone Esc cancels), then press **Apply hotkey**. If another program already owns it, the
 line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another combination."
 - so you are not left guessing.
 
@@ -36,12 +36,6 @@ line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another comb
 
 Six seconds after start-up the app quietly checks for a new version (at most once every 24 h)
 and shows a card in the **bottom-left corner** (see [Privacy and data flow](PRIVACY.md)):
-
-```
-LCSAY 1.0.1 available                  x
-Current 1.0.0 · new 67.3 MB · replaces itself and restarts
-[ Download & install ]  [ Later ]  [ Skip this version ]
-```
 
 ![Update card](assets/update-toast.png)
 
@@ -132,8 +126,8 @@ translation.
 
 ### UI and themes
 
-Nine pages in the left sidebar: **Home, Statistics, Speech, Hotwords, Screen OCR, Translate,
-Output, Logs, About**; it collapses to icons. Dark and light themes, toggled in the title bar,
+Nine pages in the left sidebar: **Home, Statistics, Speech, Hotwords, Image text, Translate,
+Output, Log, About** (the last seven under "Settings"); it collapses to icons. Dark and light themes, toggled in the title bar,
 dark by default.
 
 Dark:
@@ -163,11 +157,14 @@ first-run wizard asks.
 
 ### Speaker channel (hearing the other side)
 
-Switch it on on the Speech page (or press `Shift+Alt+R`): the app records the default playback
+Use the switch on the speaker card on Home or on the Speech page (or press `Shift+Alt+R`): the app records the default playback
 device, recognizes and translates it and shows the result in a small pinned window, never in the
 VRChat chatbox. It has its own language pair; with the source set to "Auto" the ASR model
 decides. It follows when you change the default playback device. The window can be moved,
-resized and restyled from its gear menu. The switch is always off when the app starts.
+resized and restyled from its gear menu; gear, copy and close appear while the mouse is over it.
+The switch is always off when the app starts.
+
+![Speaker window](assets/speaker-window-en.png)
 
 ### Screen OCR
 
@@ -346,15 +343,15 @@ lcsay --wav test.wav --target ja --json  # translate a 16-bit PCM WAV
 powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
 
 # 2) package a release: zip + one-step installer script (optionally a Setup.exe)
-powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Version 1.0.0
+powershell -ExecutionPolicy Bypass -File scripts\build_release.ps1 -Version 1.2.0
 ```
 
 Artifacts land in `dist\`:
 
 ```
 dist\LCSAY\                      # runnable folder (LCSAY.exe + _internal)
-dist\LCSAY-1.0.0-win64.zip       # portable (includes install.bat)
-dist\LCSAY-1.0.0-win64-Setup.exe # compiled from installer\LCSAY.iss with Inno Setup 6
+dist\LCSAY-1.2.0-win64.zip       # portable (includes install.bat)
+dist\LCSAY-1.2.0-win64-Setup.exe # compiled from installer\LCSAY.iss with Inno Setup 6
 ```
 
 Pushing a `v*` tag makes GitHub Actions build and publish a Release; signing and details are

@@ -72,7 +72,7 @@ except Exception:  # noqa: BLE001
     pass
 ```
 
-现有 341 处（含原有 146 处与本次补齐的 195 处）。代价是一行注释，换来的是：
+现有约 190 处。代价是一行注释，换来的是：
 **新写一个没标注的盲 except，CI 当场变红。** 吞异常从「凭习惯」变成「必须写下来」。
 
 注意 ruff 的 BLE001 只在**真的吞掉**时报：`except Exception as exc:` 后面把 `exc`
@@ -115,7 +115,7 @@ mypy                      # 必须仍然是 Success
 - `follow_imports = "silent"`：被 import 的模块照样解析（类型能传过来），但不报
   它们的错，否则没清的模块会把白名单的意义冲掉。
 - `warn_unused_ignores`：写了 `# type: ignore` 却没起作用就报错。抑制语句会腐烂
-  （上游修好了、重构后不再需要），这条让它们自动失效。全仓库只有 5 处。
+  （上游修好了、重构后不再需要），这条让它们自动失效。全仓库只有个位数几处。
 - `[[tool.mypy.overrides]]` 只列**真的没有 `py.typed`** 的包：
   `onnxruntime`、`sounddevice`、`pyaudiowpatch`。
   `transcribe_cpp`、`pythonosc`、`httpx`、`numpy` 都自带类型，

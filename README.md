@@ -64,14 +64,20 @@ LCSAY's focus; a SteamVR overlay and TTS are not in LCSAY yet. Corrections welco
 
 ## Interface
 
-Home: pick languages, watch your own words appear in a VRChat-style bubble, and see at a glance
-whether OSC, recognition, translation and the microphone are working.
+Home: pick languages and watch your own words appear in a VRChat-style bubble next to a live
+spectrum of your microphone; four dots at the bottom of the sidebar show at a glance whether OSC,
+recognition, translation and the microphone are working.
 
 ![Home page](docs/assets/ui-dark-en.png)
 
 Statistics: per-sentence latency, counters and a 14-day chart.
 
 ![Statistics page](docs/assets/ui-dark-stats-en.png)
+
+Speaker channel: what the other side says is recognized, translated and shown in an
+always-on-top window, never in the VRChat chatbox.
+
+![Speaker window](docs/assets/speaker-window-en.png)
 
 ## Why LCSAY
 
