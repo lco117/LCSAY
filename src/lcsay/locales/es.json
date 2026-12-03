@@ -708,5 +708,6 @@
  "静音联动没启动：端口 {port} 打不开（被别的程序占着？）": "No se inició la sincronización: no se puede abrir el puerto {port} (¿lo usa otro programa?)",
  "静音联动已开启，正在监听端口 {port}": "Sincronización activa, escuchando en el puerto {port}",
  "注意": "Aviso",
- "异常": "Error"
+ "异常": "Error",
+ "气泡预览": "Vista del globo"
 }

@@ -708,5 +708,6 @@
  "静音联动没启动：端口 {port} 打不开（被别的程序占着？）": "Mute sync not started: cannot open port {port} (used by another program?)",
  "静音联动已开启，正在监听端口 {port}": "Mute sync on, listening on port {port}",
  "注意": "Check",
- "异常": "Error"
+ "异常": "Error",
+ "气泡预览": "Bubble preview"
 }

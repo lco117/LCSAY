@@ -392,9 +392,16 @@ class HomePage(Page):
         layout = QHBoxLayout(card)
         layout.setContentsMargins(22, 8, 22, 8)
         layout.setSpacing(18)
+        self.meter = LevelMeter(card)
+        # 左边这一栏和右边的电平条同宽：气泡才落在卡片正中
+        caption = QLabel(tr("气泡预览"), card)
+        caption.setProperty("role", "hint")
+        caption.setWordWrap(True)
+        caption.setFixedWidth(self.meter.width())
+        caption.setContentsMargins(0, 6, 0, 0)
+        layout.addWidget(caption, 0, Qt.AlignmentFlag.AlignTop)
         self.bubble = ChatboxBubble(CAPTION_IDLE, card)
         layout.addWidget(self.bubble, 1)
-        self.meter = LevelMeter(card)
         layout.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
         self.body.addWidget(card)
 

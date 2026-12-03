@@ -1,7 +1,8 @@
 """首页中间那只仿 VRChat 的聊天气泡：边说边出字，发出去后显示对方看到的内容。
 
 只管麦克风通道。样子是自己画的（深色半透明圆角框 + 小尾巴 + 居中白字），不用任何游戏素材；
-两套主题里它都是深色的，和游戏里一致。
+两套主题里它都是深色的，和游戏里一致。气泡在控件里上下居中，附注和字数贴着气泡底边：
+附注在尾巴左边，字数在尾巴右边。
 
 状态逻辑单独放在 `BubbleState`（不碰绘图，好单测），优先级：
 正在说 > 等翻译 > 刚开麦还没出字 > 已发出的内容 > 空闲提示。
@@ -33,11 +34,13 @@ CHATBOX_LIMIT = 144
 #: 定稿后这么久还没等到译文，就不再显示三个点（那句多半被丢掉了）
 PENDING_TIMEOUT_S = 15.0
 HEIGHT = 114
-MAX_BUBBLE_W = 440
+MAX_BUBBLE_W = 540
 MIN_BUBBLE_W = 96
 TAIL_H, TAIL_W, RADIUS, PAD_X, PAD_Y = 9, 18, 14, 16, 9
 FOOT_H = 14
-FONT_SIZES = (16, 15, 14, 13, 12, 11, 10, 9)
+FOOT_GAP = 3                   # 气泡底边到下面那行小字
+FONT_SIZES = (18, 16, 15, 14, 13, 12, 11, 10, 9)
+IDLE_FONT_MAX = 14             # 空闲提示不用正文那么大的字
 BUBBLE_BG = QColor(36, 40, 48, 238)
 BUBBLE_EDGE = QColor(255, 255, 255, 56)
 TEXT = "#ffffff"
@@ -190,7 +193,8 @@ class ChatboxBubble(QWidget):
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         document.setDefaultTextOption(option)
         document.setHtml(body)
-        sizes = FONT_SIZES[3:] if view.mode == IDLE else FONT_SIZES
+        limit = IDLE_FONT_MAX if view.mode == IDLE else FONT_SIZES[0]
+        sizes = [size for size in FONT_SIZES if size <= limit]
         for size in sizes:
             font = QFont(self.font())
             font.setPixelSize(size)
@@ -216,7 +220,7 @@ class ChatboxBubble(QWidget):
         width = max(MIN_BUBBLE_W, min(max_w, text_w + PAD_X * 2))
         height = text_h + dot_h + PAD_Y * 2
         left = (self.width() - width) / 2
-        top = HEIGHT - FOOT_H - TAIL_H - height
+        top = max(0.0, (HEIGHT - height - TAIL_H - FOOT_H) / 2)
 
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
@@ -253,15 +257,19 @@ class ChatboxBubble(QWidget):
         font.setPixelSize(11)
         painter.setFont(font)
         painter.setPen(QColor(current_tokens().dim))
-        foot = QRectF(0, HEIGHT - FOOT_H, self.width(), FOOT_H)
-        if view.note:
-            painter.drawText(foot, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom,
-                             view.note)
+        metrics = painter.fontMetrics()
+        under = bottom + FOOT_GAP
+        align = Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
+        if view.note:                             # 贴气泡左下角，窄气泡时让开尾巴往外伸
+            need = metrics.horizontalAdvance(view.note) + 2
+            end = min(middle - TAIL_W, left + need + 4)
+            painter.drawText(QRectF(max(0.0, end - need), under, need, FOOT_H), align, view.note)
         count = len(view.stable) + len(view.tentative)
         if view.mode in (SPEAKING, SENT) and count:
             label = f"{count}/{CHATBOX_LIMIT}"
             if view.pages > 1:
                 label = tr("第 {n} 页", n=view.pages) + " · " + label
-            painter.drawText(foot, Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignBottom,
-                             label)
+            need = metrics.horizontalAdvance(label) + 2
+            right = min(float(self.width()), max(left + width - 4, middle + TAIL_W + need))
+            painter.drawText(QRectF(right - need, under, need, FOOT_H), align, label)
         painter.end()
