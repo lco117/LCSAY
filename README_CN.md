@@ -137,3 +137,12 @@ MIT。第三方组件与模型许可见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOT
 - [Qwen3-ASR](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) 与 [transcribe.cpp](https://github.com/ggml-org/transcribe.cpp)
 - [Silero VAD](https://github.com/snakers4/silero-vad)
 - [VRChat OSC](https://docs.vrchat.com/docs/osc-overview)
+
+## Star 历史
+
+<a href="https://star-history.com/#lco117/LCSAY&Date">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="https://api.star-history.com/image?repos=lco117/LCSAY&type=Date&theme=dark">
+    <img src="https://api.star-history.com/image?repos=lco117/LCSAY&type=Date" alt="LCSAY star history" width="720">
+  </picture>
+</a>
