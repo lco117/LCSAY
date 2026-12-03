@@ -1149,15 +1149,17 @@ def _drill_zip(tmp_path, files: dict[str, bytes]) -> Path:
     return zip_path
 
 
-def _run_apply_script(tmp_path, zip_path, dest, *, wait_pid=999_999, wait_seconds=5):
+def _run_apply_script(tmp_path, zip_path, dest, *, wait_pid=999_999, wait_seconds=5,
+                      work_spelling=""):
     """用真实 powershell 跑一遍渲染好的脚本，返回 (退出码, 工作目录, 结果文件内容)。"""
     import json
     import subprocess
 
     work = private_work_dir()
     result = tmp_path / "update-result.json"
+    spelled = f"{work}{work_spelling}"             # 同一个目录的另一种写法
     script = render_apply_script(
-        wait_pid, zip_path, dest, Path(dest) / "LCSAY.exe", work / "apply.log",
+        wait_pid, zip_path, dest, Path(dest) / "LCSAY.exe", os.path.join(spelled, "apply.log"),
         restart=False, cleanup_zip=False, result_path=result, wait_seconds=wait_seconds)
     shell = shutil.which("powershell") or "powershell"
     done = subprocess.run([shell, "-NoProfile", "-NonInteractive",
@@ -1175,11 +1177,29 @@ def test_drill_success_replaces_files_and_cleans_everything(tmp_path):
     (dest / "data" / "user.json").write_bytes(b"keep")
     zip_path = _drill_zip(tmp_path, {"LCSAY.exe": b"new", "_internal/x.dll": b"dll"})
     code, work, result = _run_apply_script(tmp_path, zip_path, dest)
-    assert code == 0 and result and result["ok"] is True
+    assert code == 0 and result and result["ok"] is True, result
     assert (dest / "LCSAY.exe").read_bytes() == b"new"
     assert (dest / "_internal" / "x.dll").read_bytes() == b"dll"
     assert (dest / "data" / "user.json").read_bytes() == b"keep"   # 用户数据不动
     assert not work.exists()                                       # stage/备份/日志都清了
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_works_when_temp_path_is_not_in_canonical_form(tmp_path):
+    """%TEMP% 是 8.3 短路径（RUNNER~1 这种）时，PowerShell 列出来的文件是长路径，
+    两种写法长度不同。短名不是每个卷都有，这里在路径里多写一段当前目录来造同样的差异。"""
+    dest = tmp_path / "app"
+    dest.mkdir()
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": b"new", "_internal/x.dll": b"dll"})
+    code, work, result = _run_apply_script(tmp_path, zip_path, dest,
+                                           work_spelling=os.sep + ".")
+    try:
+        assert code == 0 and result and result["ok"] is True, result
+        assert (dest / "LCSAY.exe").read_bytes() == b"new"
+        assert (dest / "_internal" / "x.dll").read_bytes() == b"dll"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
 
 
 @pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")

@@ -1382,8 +1382,10 @@ try {
     if (-not (Test-Path -LiteralPath (Join-Path $Stage "LCSAY.exe"))) {
         throw "更新包里没有 LCSAY.exe"
     }
-    $stageRoot = $Stage.TrimEnd('\')
-    $rels = @(Get-ChildItem -LiteralPath $Stage -Recurse -File -Force |
+    # 相对路径靠截掉前缀得到，前缀必须和列出来的 FullName 是同一种写法：%TEMP% 常是
+    # 8.3 短路径（C:\Users\ABCDEF~1\...），而 FullName 给的是长路径，两者长度不同。
+    $stageRoot = (Get-Item -LiteralPath $Stage -Force).FullName.TrimEnd('\')
+    $rels = @(Get-ChildItem -LiteralPath $stageRoot -Recurse -File -Force |
         ForEach-Object { $_.FullName.Substring($stageRoot.Length + 1) })
 
     # 2) 等旧进程退出。超时 = 放弃更新：旧版本还在跑，硬覆盖会得到一个半新半旧的目录。
