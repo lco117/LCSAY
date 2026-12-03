@@ -7,7 +7,14 @@ import json
 import httpx
 import pytest
 
-from lcsay.translator import LLMTranslator, TranslatorConfig, TranslatorError, _is_disconnect
+from lcsay.settings import Settings
+from lcsay.translator import (
+    LLMTranslator,
+    TranslatorConfig,
+    TranslatorError,
+    _http_client,
+    _is_disconnect,
+)
 
 
 def _translator(handler, **cfg) -> LLMTranslator:
@@ -74,3 +81,25 @@ def test_dropped_connection_is_retried_once_but_timeout_is_not():
 def test_malformed_response_is_a_translator_error(payload):
     with pytest.raises(TranslatorError):
         _translator(lambda request: httpx.Response(200, json=payload))._chat([])
+
+
+@pytest.mark.parametrize(("url", "proxy", "expected_proxy", "env"), [
+    ("https://example.test/v1", "", None, True),                    # 关：跟随系统代理
+    ("https://example.test/v1", "http://127.0.0.1:7897", "http://127.0.0.1:7897", False),
+    ("http://127.0.0.1:8123/v1", "http://127.0.0.1:7897", None, False),
+    ("http://192.168.1.5:8000/v1", "http://127.0.0.1:7897", None, False),
+    ("http://nas:8000/v1", "http://127.0.0.1:7897", None, False),
+    ("http://192.168.1.5:8000/v1", "", None, True),                 # 关：行为不变
+])
+def test_proxy_routing(monkeypatch, url, proxy, expected_proxy, env):
+    seen: dict = {}
+    monkeypatch.setattr(httpx, "Client", lambda **kw: seen.update(kw))
+    _http_client(url, 5.0, proxy=proxy)
+    assert seen["proxy"] == expected_proxy and seen["trust_env"] is env
+
+
+def test_proxy_setting_is_off_by_default():
+    s = Settings()
+    assert s.translate_proxy == "" and s.translate_proxy_port == 7897
+    s.translate_proxy_enabled = True
+    assert s.translate_proxy == "http://127.0.0.1:7897"

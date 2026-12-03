@@ -654,5 +654,8 @@
  "找不到 Qwen3-ASR 模型，请先在「语音识别」页下载": "Qwen3-ASR-Modell nicht gefunden — zuerst auf der Seite „Spracherkennung“ herunterladen",
  "找不到 Qwen3-ASR 模型。请运行 `lcsay --fetch-model` 下载，或在「语音识别」页点『下载模型』。": "Qwen3-ASR-Modell nicht gefunden. `lcsay --fetch-model` ausführen oder auf der Seite „Spracherkennung“ „Modell herunterladen“ klicken.",
  "向导已跳过（「关于」页可以重看）": "Anleitung übersprungen - auf der Seite „Über“ erneut aufrufbar",
- "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "Die Hotkey wird auf der Seite „Über“ eingestellt. Aufgenommen wird per WASAPI-Loopback vom Standard-Wiedergabegerät, daher keine Treiberwahl: Beim Abziehen der Kopfhörer oder Gerätewechsel wird automatisch auf das neue Gerät gewechselt. Bei Quellsprache „Auto“ erkennt das Modell die Sprache des Gegenübers; die Zielsprache ist die, in die übersetzt wird (meist umgekehrt zum Mikrofon)."
+ "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "Die Hotkey wird auf der Seite „Über“ eingestellt. Aufgenommen wird per WASAPI-Loopback vom Standard-Wiedergabegerät, daher keine Treiberwahl: Beim Abziehen der Kopfhörer oder Gerätewechsel wird automatisch auf das neue Gerät gewechselt. Bei Quellsprache „Auto“ erkennt das Modell die Sprache des Gegenübers; die Zielsprache ist die, in die übersetzt wird (meist umgekehrt zum Mikrofon).",
+ "翻译请求走本机代理端口": "Übersetzungsanfragen über lokalen Proxy-Port senden",
+ "代理端口": "Proxy-Port",
+ "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "Wenn aktiv, laufen Anfragen an entfernte Übersetzer über diesen HTTP-Proxy-Port auf 127.0.0.1 (Clash nutzt meist 7897); lokale und LAN-Adressen werden direkt verbunden. Wenn aus, gilt der Systemproxy."
 }

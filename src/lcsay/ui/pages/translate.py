@@ -79,6 +79,12 @@ class TranslatePage(Page):
             edit = form.entry(key, None, password=secret)
             head = form.add_row(label, edit)
             self._remote_rows += [head, edit]
+        start = form.grid.count()
+        form.check("translate_proxy_enabled", "翻译请求走本机代理端口")
+        form.spin("translate_proxy_port", "代理端口", 1, 65535, 1, width=90)
+        form.hint("打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；"
+                  "本机与局域网地址仍直连。关闭时跟随系统代理。")
+        self._remote_rows += form.widgets_since(start)
 
         self._local_rows = self._build_local_rows(form, card)
 

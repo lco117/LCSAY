@@ -654,5 +654,8 @@
  "找不到 Qwen3-ASR 模型，请先在「语音识别」页下载": "Qwen3-ASR model not found — download it first on the “Speech” page",
  "找不到 Qwen3-ASR 模型。请运行 `lcsay --fetch-model` 下载，或在「语音识别」页点『下载模型』。": "Qwen3-ASR model not found. Run `lcsay --fetch-model`, or click “Download model” on the “Speech” page.",
  "向导已跳过（「关于」页可以重看）": "Tour skipped - you can replay it on the About page",
- "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "The hotkey is configured on the About page. Capture uses WASAPI loopback and follows the default playback device, so there is no driver choice: unplugging headphones or changing the default device switches to the new one automatically. With source language \"Auto\" the model detects what the other side speaks; the target language is what it gets translated into (usually the reverse of the microphone)."
+ "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "The hotkey is configured on the About page. Capture uses WASAPI loopback and follows the default playback device, so there is no driver choice: unplugging headphones or changing the default device switches to the new one automatically. With source language \"Auto\" the model detects what the other side speaks; the target language is what it gets translated into (usually the reverse of the microphone).",
+ "翻译请求走本机代理端口": "Send translation requests through a local proxy port",
+ "代理端口": "Proxy port",
+ "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "When on, remote translation requests use this HTTP proxy port on 127.0.0.1 (Clash commonly uses 7897); local and LAN addresses still connect directly. When off, the system proxy applies."
 }

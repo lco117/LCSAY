@@ -654,5 +654,8 @@
  "找不到 Qwen3-ASR 模型，请先在「语音识别」页下载": "No se encontró el modelo Qwen3-ASR: descárgalo primero en la página «Reconocimiento de voz»",
  "找不到 Qwen3-ASR 模型。请运行 `lcsay --fetch-model` 下载，或在「语音识别」页点『下载模型』。": "No se encontró el modelo Qwen3-ASR. Ejecuta `lcsay --fetch-model` o pulsa «Descargar modelo» en la página «Reconocimiento de voz».",
  "向导已跳过（「关于」页可以重看）": "Guía omitida: puedes verla otra vez en «Acerca de»",
- "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "El atajo se configura en la página Acerca de. La captura usa loopback WASAPI y sigue el dispositivo predeterminado, así que no hay elección de controlador: al desconectar auriculares o cambiar de dispositivo se cambia automáticamente al nuevo. Con idioma de origen \"Auto\" el modelo detecta qué habla el otro; el de destino es al que se traduce (normalmente al revés que el micrófono)."
+ "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "El atajo se configura en la página Acerca de. La captura usa loopback WASAPI y sigue el dispositivo predeterminado, así que no hay elección de controlador: al desconectar auriculares o cambiar de dispositivo se cambia automáticamente al nuevo. Con idioma de origen \"Auto\" el modelo detecta qué habla el otro; el de destino es al que se traduce (normalmente al revés que el micrófono).",
+ "翻译请求走本机代理端口": "Enviar las traducciones por un puerto proxy local",
+ "代理端口": "Puerto proxy",
+ "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "Activado, las traducciones remotas usan este puerto proxy HTTP en 127.0.0.1 (Clash suele usar 7897); las direcciones locales y de la red local se conectan directamente. Desactivado, se usa el proxy del sistema."
 }

@@ -75,6 +75,7 @@ class TranslatorConfig:
     context_size: int = 3
     retry_on_untranslated: bool = True
     bili_mode: bool = True
+    proxy: str = ""
     _history: list[str] = field(default_factory=list)
 
 
@@ -175,6 +176,7 @@ def _build_llm_translator(settings) -> LLMTranslator:
         timeout=settings.timeout_s,
         context_size=settings.context_sentences,
         bili_mode=settings.bili_mode,
+        proxy=settings.translate_proxy,
     )
     return LLMTranslator(cfg)
 
@@ -233,6 +235,21 @@ def _is_loopback(url: str) -> bool:
     return host in ("127.0.0.1", "localhost", "::1", "0.0.0.0") or host.endswith(".localhost")
 
 
+def _is_lan(url: str) -> bool:
+    """局域网地址（私有网段、链路本地、.local、不带点的主机名）。"""
+    import ipaddress
+    from urllib.parse import urlparse
+
+    try:
+        host = (urlparse(url or "").hostname or "").strip().lower()
+        if not host:
+            return False
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return host.endswith(".local") or "." not in host
+    return address.is_private or address.is_link_local
+
+
 def _is_disconnect(exc: BaseException) -> bool:
     """这次失败是不是"连接被对端踢掉"（值得换条连接重来一次）。
 
@@ -261,16 +278,19 @@ def _is_disconnect(exc: BaseException) -> bool:
 KEEPALIVE_EXPIRY_S = 60.0
 
 
-def _http_client(url: str, timeout: float, headers: dict | None = None):
+def _http_client(url: str, timeout: float, headers: dict | None = None, proxy: str = ""):
     """回环 → 直连（trust_env=False）；远程 → 跟随系统代理（trust_env=True）。
+    设了 `proxy` 时远程一律走它，本机与局域网地址直连。
 
     一个 LLMTranslator 对应一个 client（= 一个连接池）。**别每句新建**：
     bili 那边是公网 HTTPS，新建就是一次 TCP+TLS（实测每句多付约 300 ms）。
     """
     import httpx
 
+    direct = _is_loopback(url) or (bool(proxy) and _is_lan(url))
     return httpx.Client(
-        trust_env=not _is_loopback(url),
+        proxy=None if direct or not proxy else proxy,
+        trust_env=not (direct or proxy),
         timeout=timeout,
         headers=headers or None,
         limits=httpx.Limits(max_connections=8, max_keepalive_connections=4,
@@ -290,6 +310,7 @@ class LLMTranslator:
         self._http = _http_client(
             config.base_url, config.timeout,
             {"User-Agent": config.user_agent} if config.user_agent else None,
+            proxy=config.proxy,
         )
         self.last_usage: dict | None = None
         self.last_latency: float = 0.0

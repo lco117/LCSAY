@@ -513,6 +513,10 @@ class Settings:
     # 从这里加，识别/翻译/界面三处一起生效，不用改代码也不用等新版本。
     custom_langs: str = ""
     timeout_s: float = 12.0
+    # 翻译请求走本机代理（Clash 之类的 HTTP 端口）。默认关：没开代理软件的人
+    # 打开它等于所有翻译都连不上。本机与局域网端点永远直连。
+    translate_proxy_enabled: bool = False
+    translate_proxy_port: int = 7897
     context_sentences: int = 1           # 前文句数（散文路只用到最后一句）
     # 译文缓存：OCR 与扬声器通道会反复看到同一句（菜单、"确定"、加载提示），
     # 命中就把 300~400 毫秒压到微秒级。只在进程内有效，退出即清。
@@ -779,6 +783,7 @@ class Settings:
         self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)
         self.ptt_speech_rms = _clampf(self.ptt_speech_rms, 0.0005, 0.2)
         self.osc_port = _clamp(self.osc_port, 1, 65535)
+        self.translate_proxy_port = _clamp(self.translate_proxy_port, 1, 65535)
         self.caption_step_ms = _clamp(self.caption_step_ms, 0, 3000)
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
@@ -917,6 +922,13 @@ class Settings:
                              ("api_key", self.remote_api_key)):
             if value:
                 setattr(self, field, value)
+
+    @property
+    def translate_proxy(self) -> str:
+        """翻译请求用的代理地址；没开时是空串（= 跟随系统代理）。"""
+        if not self.translate_proxy_enabled:
+            return ""
+        return f"http://127.0.0.1:{int(self.translate_proxy_port)}"
 
     @property
     def bili_mode(self) -> bool:
