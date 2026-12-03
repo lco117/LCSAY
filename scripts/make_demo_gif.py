@@ -1,8 +1,10 @@
 """生成 README 首屏的演示动图：悬浮字幕条「边说边出字」。
 
 不是合成的示意图，而是**真的用界面控件画出来的**：临时 LCSAY_HOME -> 建真的
-`OverlayBar`（尺寸放大两倍，抓下来才够清晰）-> 逐帧调 `set_caption` / `set_level`
--> `QWidget.grab()` -> 自己编码成 GIF。
+`OverlayBar`（尺寸放大两倍，抓下来才够清晰）-> 逐帧调 `set_caption` / `set_audio`
+-> `QWidget.grab()` -> 自己编码成 GIF。走系统原生平台渲染字体（离屏平台找不到中文字体，
+字会变成方框），窗口带 `WA_DontShowOnScreen`，屏幕上什么也不弹。频谱柱喂的是测试语音
+`tests/assets/zh_test.wav` 算出来的真实频谱。
 
 为什么自己写 GIF 编码：项目里没有 Pillow（`lcsay.spec` 明确 exclude 了它），
 为一张动图把它拖进构建依赖不值。调色板 + LZW + 帧差分大约一百行。
@@ -18,14 +20,13 @@ import os
 import struct
 import sys
 import tempfile
+import wave
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 os.environ.setdefault("LCSAY_HOME", str(Path(tempfile.gettempdir()) / "lcsay-demo-home"))
-# 只在内存里画：不弹任何窗口
-os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 def _load(name: str):
@@ -38,6 +39,9 @@ def _load(name: str):
 make_icon = _load("make_icon")
 
 FRAME_MS = 150
+VOICE_WAV = ROOT / "tests" / "assets" / "zh_test.wav"
+BLOCK = 1024                     # 与麦克风回调的块长一致
+QUIET_LEVEL = 0.1                # 脚本里电平低于它的帧算没在说话：柱子落回去
 LINE_A = "今天想先去打一局排位"
 LINE_B = "你要不要一起来？"
 
@@ -65,6 +69,18 @@ def script() -> list[tuple[str, str, float]]:
         frames.append((LINE_A + "，" + LINE_B, "", 0.30 - i * 0.07))
     hold("", "", 0.04, 4)
     return frames
+
+
+def voice_bands() -> list[list[float]]:
+    """测试语音里有声音的那些块的频谱，按时间顺序。"""
+    import numpy as np
+
+    from lcsay.audio import levels, spectrum
+
+    with wave.open(str(VOICE_WAV)) as wav:
+        pcm = np.frombuffer(wav.readframes(wav.getnframes()), np.int16).astype(np.float32) / 32768
+    blocks = [pcm[i:i + BLOCK] for i in range(0, len(pcm) - BLOCK, BLOCK)]
+    return [spectrum(block) for block in blocks if levels(block)[1] > 0.02]
 
 
 # ---------------------------------------------------------------- GIF 编码
@@ -268,6 +284,7 @@ def write_gif(path: Path, width: int, height: int,
 
 # ---------------------------------------------------------------- 抓帧
 def capture(scale: int) -> tuple[int, int, list[tuple[bytes, bytearray]]]:
+    from PySide6.QtCore import Qt
     from PySide6.QtGui import QImage
     from PySide6.QtWidgets import QApplication
 
@@ -283,13 +300,17 @@ def capture(scale: int) -> tuple[int, int, list[tuple[bytes, bytearray]]]:
     ov.SIZES = {name: {key: value * scale for key, value in spec.items()}
                 for name, spec in ov.SIZES.items()}
     bar = ov.OverlayBar(tokens_for("dark"), "medium")
+    for part in (bar.capsule, bar.grip):
+        part.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     bar.show("监听中")
 
     width, height = int(bar.width), int(bar.height)
     radius = height / 2.0
     shots: list[tuple[bytes, bytearray]] = []
-    for stable, tentative, level in script():
-        bar.set_level(level)
+    voice = voice_bands()
+    for index, (stable, tentative, level) in enumerate(script()):
+        # 一帧 150 ms，约两个多音频块：隔两块取一次
+        bar.set_audio(level, voice[index * 2 % len(voice)] if level > QUIET_LEVEL else None)
         bar.set_caption(stable, tentative)
         image = bar.capsule.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
         if (image.width(), image.height()) != (width, height):
