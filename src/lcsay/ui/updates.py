@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
+from ..paths import is_onefile
 from ..release_notes import plain_summary, version_arrow
 from ..update import (
     DownloadProgress,
@@ -373,10 +374,15 @@ class UpdateController(QObject):
         if info is None or self.busy:
             return
         if not self.updater.can_auto_install(info):
-            # JSON 过了代理：期望哈希也来自代理，校验是自证。不替换安装目录。
             self.hide_toast()
-            self.ctx.flash(tr("{tag} 没有 SHA256SUMS.txt.sig，已打开下载页手动安装", tag=info.tag))
-            log.warning("拒绝自动安装：%s 无签名（Release 信息来自 %s）", info.tag, info.route)
+            if is_onefile():
+                self.ctx.flash(tr("单文件版请下载新的 exe 替换旧的，已打开下载页"))
+            else:
+                # JSON 过了代理：期望哈希也来自代理，校验是自证。不替换安装目录。
+                self.ctx.flash(tr("{tag} 没有 SHA256SUMS.txt.sig，已打开下载页手动安装",
+                                  tag=info.tag))
+                log.warning("拒绝自动安装：%s 无签名（Release 信息来自 %s）",
+                            info.tag, info.route)
             try:
                 webbrowser.open(info.html_url)
             except Exception:                   # noqa: BLE001

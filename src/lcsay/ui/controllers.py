@@ -59,7 +59,8 @@ class ModelController(QObject):
         self.view = ModelView()
         self.loading = False
         self._cancelled = False
-        self._resume_speaker = False            # 换后端前扬声器通道开着，加载完接上
+        self._resume_speaker = False            # 重载前扬声器通道开着，加载完接上
+        self._reload_pending = False            # 加载途中改了后端
         self._dl_bytes: int | None = None
         self._dl_idle = 0.0
         self.downloader = ModelDownloader(on_progress=lambda d: ctx.bridge.post("model", d))
@@ -123,7 +124,7 @@ class ModelController(QObject):
         return [(str(m["name"]), str(m["label"])) for m in MODEL_MIRROR_NAMES]
 
     # ---------- 加载 ----------
-    def start_load(self, auto: bool = False) -> None:
+    def start_load(self, auto: bool = False, force: bool = False) -> None:
         """后台加载 ASR 会话（vulkan 首次约 3 s，cpu 约 0.7 s）。"""
         engine = self.ctx.engine
         if self.loading or engine is None:
@@ -134,6 +135,12 @@ class ModelController(QObject):
                     "还没有模型", "先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MiB），再加载。",
                     [("知道了", True, "primary")])
             return
+        if auto and not force and engine.asr is not None:
+            return                                      # 自动加载不打断已经在用的会话
+        reload = engine.asr is not None                # 「重新加载」要真的重载
+        speaker = self.ctx.speaker
+        resume = reload and speaker is not None and speaker.active()
+        self._resume_speaker = self._resume_speaker or resume
         self.loading = True
         self.ctx.flash("正在加载识别模型…")
         self.view.hint = tr("下载完成，正在加载模型…")
@@ -143,6 +150,10 @@ class ModelController(QObject):
 
         def work() -> None:
             try:
+                if reload:
+                    engine.unload()                    # 扬声器通道跟着停，加载完接回
+                    if resume:
+                        post("speaker_state", {"on": False, "quiet": True})
                 post("model_loaded", engine.load())
             except EngineError as exc:
                 post("model_load_failed", {"message": str(exc), "auto": auto})
@@ -163,23 +174,23 @@ class ModelController(QObject):
     def unload_for_backend_change(self) -> None:
         """识别后端改了：原来加载着的就按新后端重新加载一次。"""
         engine = self.ctx.engine
+        if engine is not None and self.loading:
+            log.info("后端已改，等本次加载结束后再重载")
+            self._reload_pending = True
+            return
         if engine is None or engine.asr is None:
             if not self.downloader.running:
                 self.refresh()                  # 换到 vulkan 可能多出要下的加速库
             return
-        if self.loading:
-            log.info("后端已改，等本次加载结束后再生效")
-            return
-        log.info("识别后端变了，卸载旧会话")
-        speaker = self.ctx.speaker
-        self._resume_speaker = speaker is not None and speaker.active()
-        engine.unload()
-        if self._resume_speaker:
-            self.ctx.bridge.post("speaker_state", {"on": False, "quiet": True})
-        self.start_load(auto=True)
+        log.info("识别后端变了，按新后端重载")
+        self.start_load(auto=True, force=True)
 
     def _on_loaded(self, info: dict) -> None:
         self.loading = False
+        if self._reload_pending:
+            self._reload_pending = False
+            self.start_load(auto=True, force=True)
+            return
         if self._resume_speaker and self.ctx.speaker is not None:
             self._resume_speaker = False
             self.ctx.speaker.set_enabled(True, quiet=True)
@@ -211,8 +222,13 @@ class ModelController(QObject):
         self.view.load_text = "加载模型"
         self._emit()
         self.ctx.flash(message)
-        if not payload.get("auto") and self.ctx.host is not None:
-            self.ctx.host.choice("加载模型失败", message, [("知道了", True, "primary")])
+        host = self.ctx.host
+        if not payload.get("auto") and host is not None:
+            host.when_free(
+                lambda: host.choice("加载模型失败", message, [("知道了", True, "primary")]))
+        if self._reload_pending:                # 失败的那次用的是旧后端：按新的再试
+            self._reload_pending = False
+            self.start_load(auto=True)
 
     # ---------- 下载 ----------
     def start_download(self, mirror: str | None) -> None:

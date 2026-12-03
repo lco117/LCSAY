@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
 
 from ...i18n import current_language, tr
 from ...settings import (
-    ENGINE_INDEX,
     ENGINE_LOCAL,
     ENGINE_PRESETS,
     ISO_LANGS,
@@ -65,7 +64,7 @@ def quant_label(key: str) -> str:
 class TranslatePage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
-        self._remote_profile: dict | None = None
+        self._engine_before = str(ctx.settings.engine)
         self._mt_downloading = False
         self._mt_loading = False
         self._mt_cancel: threading.Event | None = None
@@ -178,17 +177,10 @@ class TranslatePage(Page):
         """开关一动就把端点配置换过去：云端那份先记住，切回来原样还原。"""
         s = self.ctx.settings
         if local:
-            if s.engine != ENGINE_LOCAL:
-                self._remote_profile = {"engine": s.engine, "base_url": s.base_url,
-                                        "model": s.model, "api_key": s.api_key}
             s.apply_engine_preset(ENGINE_LOCAL)
         else:
-            saved = self._remote_profile or {"engine": ENGINE_INDEX}
-            s.apply_engine_preset(saved.get("engine") or ENGINE_INDEX)
-            for field in ("base_url", "model", "api_key"):
-                value = saved.get(field)
-                if value:
-                    setattr(s, field, value)
+            s.restore_remote_endpoint()
+        self._engine_before = s.engine
         self.form.reload()
         self.ctx.schedule_save()
 
@@ -198,6 +190,9 @@ class TranslatePage(Page):
         if not preset:
             return
         s = self.ctx.settings
+        if engine == ENGINE_LOCAL:              # 下面就要覆盖端点字段了，先记下云端那套
+            s.remember_remote_endpoint(self._engine_before)
+        self._engine_before = engine
         s.base_url = preset.get("base_url", "")
         s.model = preset.get("model", "")
         s.api_key = preset.get("api_key", "")

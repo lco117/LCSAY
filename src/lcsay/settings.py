@@ -14,17 +14,18 @@ import json
 import logging
 import os
 import re
+import shutil
 import tempfile
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
 from .paths import config_path
-from .secrets import harden, protect, unprotect
+from .secrets import harden, protect, replace_keeping_acl, unprotect
 
 log = logging.getLogger("settings")
 
 # 落盘时要加密的字段：API key 与 GitHub 只读 token
-SECRET_FIELDS = ("api_key", "update_token")
+SECRET_FIELDS = ("api_key", "update_token", "remote_api_key")
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -560,6 +561,12 @@ class Settings:
     # 一段音频里"超过阈值的时长"占比低于这个比例就当整段无效（挡咳嗽、键盘声）。
     mic_gate_ratio: float = 0.3
 
+    # 切到本地翻译前的云端端点：存盘，重启后切回来还是原来那套
+    remote_engine: str = ""
+    remote_base_url: str = ""
+    remote_model: str = ""
+    remote_api_key: str = ""
+
     # ---- 本地翻译模型（Index-Translate-2B）----
     # 默认不加载、不下载：用户点了按钮才占显存。
     mt_local_enabled: bool = False
@@ -667,7 +674,10 @@ class Settings:
         obj = cls()
         if not isinstance(data, dict):
             return obj
-        version = int(data.get("config_version") or 0)
+        try:
+            version = int(data.get("config_version") or 0)
+        except (TypeError, ValueError):
+            version = cls.config_version       # 写坏了就当是当前版本，别拿旧版迁移去改它
         legacy = version < 1
         kinds = {f.name: f.type for f in fields(cls)}
         for key, value in data.items():
@@ -708,6 +718,9 @@ class Settings:
             if not parse_hotwords(str(obj.hotwords or "")):
                 obj.hotword_enabled = False
             obj.config_version = 4
+        # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
+        if obj.wizard_done:
+            obj.langs_init = True
         obj.normalize()
         return obj
 
@@ -873,11 +886,32 @@ class Settings:
         preset = ENGINE_PRESETS.get(engine)
         if not preset:
             return
+        if engine == ENGINE_LOCAL:
+            self.remember_remote_endpoint()
         self.engine = engine
         self.base_url = preset["base_url"]
         self.model = preset["model"]
         self.api_key = preset["api_key"]
         self.user_agent = preset["user_agent"]
+
+    def remember_remote_endpoint(self, engine: str | None = None) -> None:
+        """记下当前这套云端端点（`engine` 用于下拉框已经先改掉 engine 的场合）。"""
+        engine = engine or self.engine
+        if engine == ENGINE_LOCAL:
+            return
+        self.remote_engine, self.remote_base_url = engine, self.base_url
+        self.remote_model, self.remote_api_key = self.model, self.api_key
+
+    def restore_remote_endpoint(self) -> None:
+        """切回云端：先套预置，再盖上记下来的地址 / 模型名 / 密钥。"""
+        engine = self.remote_engine
+        if engine not in ENGINE_PRESETS or engine == ENGINE_LOCAL:
+            engine = ENGINE_INDEX
+        self.apply_engine_preset(engine)
+        for field, value in (("base_url", self.remote_base_url), ("model", self.remote_model),
+                             ("api_key", self.remote_api_key)):
+            if value:
+                setattr(self, field, value)
 
     @property
     def bili_mode(self) -> bool:
@@ -894,9 +928,16 @@ class Settings:
         if not target.is_file():
             return cls()
         try:
-            return cls.from_dict(json.loads(target.read_text(encoding="utf-8")))
-        except (OSError, json.JSONDecodeError) as exc:
-            log.warning("读取配置失败（%s），使用默认配置", exc)
+            return cls.from_dict(json.loads(target.read_text(encoding="utf-8-sig")))
+        except (OSError, ValueError, TypeError, AttributeError) as exc:
+            # 下一次存盘会覆盖它：先留一份，用户还能把密钥和词表找回来
+            bad = target.with_name(target.name + ".bad")
+            try:
+                shutil.copyfile(target, bad)
+                harden(bad, force=True)
+            except OSError:
+                pass
+            log.warning("读取配置失败（%s），使用默认配置；原文件另存为 %s", exc, bad.name)
             return cls()
 
     def save(self, path: Path | None = None) -> Path:
@@ -909,11 +950,14 @@ class Settings:
                 fh.write(payload)
                 fh.flush()
                 os.fsync(fh.fileno())
-            os.replace(tmp, target)
+            if replace_keeping_acl(tmp, target):
+                harden(target)
+            else:
+                os.replace(tmp, target)
+                harden(target, force=True)         # 换上来的是新文件，权限要重新收
             # 只收紧这个文件。**别碰目录**：icacls 对目录 /inheritance:r 会让
             # 子目录（logs/、models/）失去全部继承项变成空 DACL，第二次启动就报
             # PermissionError（1.0.1 的回归）。目录交由 paths 里的 ensure_writable 兜底。
-            harden(target)
         except Exception:
             try:
                 os.unlink(tmp)

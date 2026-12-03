@@ -19,6 +19,15 @@ _QUIET = ("httpx", "httpcore", "urllib3", "urllib3.connectionpool",
           "onnxruntime", "PIL", "pythonosc")
 
 
+_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR", "CRITICAL")
+
+
+def set_level(level: str) -> None:
+    """按设置调整日志级别；写错的值按 INFO。"""
+    name = str(level).upper()
+    logging.getLogger().setLevel(name if name in _LEVELS else logging.INFO)
+
+
 def setup_logging(level: str = "INFO", to_file: bool = True) -> Path | None:
     """装好日志，返回日志文件路径（不写文件时返回 None）。幂等。"""
     root = logging.getLogger()

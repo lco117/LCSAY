@@ -162,7 +162,26 @@ def current_user_sid() -> str:
     return _SID
 
 
-def harden(path: str | Path) -> None:
+def replace_keeping_acl(source: str | Path, target: str | Path) -> bool:
+    """用 source 换掉已存在的 target 并保留 target 的权限（ReplaceFileW）。
+
+    `os.replace` 换上来的是带继承权限的新文件。做不到（目标不存在、非 Windows、
+    文件系统不支持）返回 False，调用方自己换。
+    """
+    if os.name != "nt" or not Path(target).is_file():
+        return False
+    try:
+        kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+        func = kernel32.ReplaceFileW
+        func.argtypes = [ctypes.c_wchar_p, ctypes.c_wchar_p, ctypes.c_wchar_p,
+                         ctypes.c_uint32, ctypes.c_void_p, ctypes.c_void_p]
+        func.restype = ctypes.c_int
+        return bool(func(str(target), str(source), None, 0, None, None))
+    except OSError:
+        return False
+
+
+def harden(path: str | Path, force: bool = False) -> None:
     """把**文件**的 ACL 收紧到「本账户 + SYSTEM + Administrators」。
 
     只处理文件。目录一律跳过：`icacls 目录 /inheritance:r /grant:r X:F` 里的
@@ -172,7 +191,7 @@ def harden(path: str | Path) -> None:
     """
     target = Path(path)
     key = str(target).lower()
-    if key in _HARDENED or not target.exists():
+    if (key in _HARDENED and not force) or not target.exists():
         return
     if target.is_dir():
         log.debug("跳过目录 ACL 收紧（只收紧文件）：%s", target)

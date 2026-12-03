@@ -647,5 +647,6 @@
  "找不到麦克风「{name}」，这次用系统默认设备": "No se encontró el micrófono «{name}»; esta vez se usa el predeterminado",
  "默认播放设备变了，扬声器通道已切到：{name}": "Cambió el dispositivo de reproducción; el canal de altavoz usa ahora: {name}",
  "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "Sin datos del micrófono durante {s} s (¿desconectado u ocupado?); grabación detenida",
- "翻译失败，这句话没有发出去，请检查翻译服务": "Falló la traducción y la frase no se envió; revisa el servicio de traducción"
+ "翻译失败，这句话没有发出去，请检查翻译服务": "Falló la traducción y la frase no se envió; revisa el servicio de traducción",
+ "单文件版请下载新的 exe 替换旧的，已打开下载页": "Versión de un solo archivo: descarga el nuevo exe y sustitúyelo (página abierta)"
 }

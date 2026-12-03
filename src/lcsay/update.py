@@ -72,6 +72,7 @@ import mldsa
 
 from . import __version__, ed25519
 from .downloader import UnsafeArchive, validate_zip
+from .paths import is_onefile
 from .update_keys import TRUSTED_KEYS
 
 log = logging.getLogger("update")
@@ -739,6 +740,8 @@ class Updater:
            `LCSAY_UPDATE_ALLOW_UNSIGNED=1` 后才允许，且 JSON 要么是官方直连拿到的
            （`info.trusted`），要么用户另外明确信任代理（`update_trust_proxy`）。
         """
+        if is_onefile():                        # 单文件版没有可以原地覆盖的安装目录
+            return False
         if info.sig_asset is not None:
             return True
         if not self.allow_unsigned:
@@ -782,7 +785,7 @@ class Updater:
     # ---------- 查询 ----------
     def check(self, timeout: float = 10.0, manual: bool = False) -> ReleaseInfo | None:
         """有更新返回 ReleaseInfo，已是最新返回 None；网络/权限问题抛 UpdateError。"""
-        if not bool(getattr(self.settings(), "check_updates", True)):
+        if not manual and not bool(getattr(self.settings(), "check_updates", True)):
             return None
         url = f"{API_ROOT}/repos/{self.repo}/releases/latest"
         self._check_kind = "manual" if manual else "auto"
@@ -1222,6 +1225,8 @@ class Updater:
         """
         if os.name != "nt":
             raise UpdateError("自动更新只支持 Windows")
+        if dest is None and is_onefile():
+            raise UpdateError("单文件版没法原地替换自己，请到下载页下载新的 exe")
         root = dest or self.install_root()
         if root is None:
             if not allow_source:

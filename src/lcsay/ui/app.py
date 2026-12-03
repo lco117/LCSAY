@@ -11,13 +11,13 @@ import sys
 import threading
 import traceback
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
 from .. import fonts, gpulib, secrets
 from ..i18n import set_language, tr
-from ..logsetup import setup_logging
+from ..logsetup import set_level, setup_logging
 from ..settings import Settings, refresh_languages
 from .context import AppContext
 from .main_window import MainWindow
@@ -27,6 +27,7 @@ log = logging.getLogger("ui.app")
 
 #: 退出时最多等这么久；真卡住了直接结束进程，绝不留一个没有窗口的僵尸
 QUIT_WATCHDOG_S = 4.0
+SMOKE_UI_MS = 2000
 
 
 def _load_fonts() -> str:
@@ -64,11 +65,15 @@ def _set_app_id() -> None:
 class LcsayQtApp:
     """把 QApplication、AppContext、引擎和主窗口串起来，并负责退出收尾。"""
 
-    def __init__(self, app: QApplication, settings: Settings | None = None) -> None:
+    def __init__(self, app: QApplication, settings: Settings | None = None,
+                 verbose: bool = False) -> None:
         self.app = app
+        self.verbose = verbose                         # 命令行 -v 压过设置里的日志级别
         gpulib.cleanup_install()                       # 覆盖升级留下的旧文件
         settings = settings or Settings.load()
         settings.speaker_enabled = False               # 开关反映实际状态：启动时没有在采集
+        if not verbose:
+            set_level(settings.log_level)
         set_language(settings.ui_lang)                 # 建界面前先定语言
         refresh_languages(settings.custom_langs)       # 内置 + 自定义语言表
         self.ctx = AppContext(settings)
@@ -131,7 +136,9 @@ class LcsayQtApp:
         self.window.show_page_key("output")
 
     def _after_save(self) -> None:
-        """每次落盘后：热词表热更新给已加载的会话。"""
+        """每次落盘后：日志级别生效，热词表热更新给已加载的会话。"""
+        if not self.verbose:
+            set_level(self.ctx.settings.log_level)
         try:
             self.engine.apply_hotwords()
         except Exception as exc:                # noqa: BLE001
@@ -222,8 +229,9 @@ class LcsayQtApp:
 
 
 def main(argv: list[str] | None = None) -> int:
-    del argv                                    # 命令行参数已由 cli 解析过
-    setup_logging("INFO")
+    args = sys.argv[1:] if argv is None else argv     # 已由 cli 校验过
+    verbose = "-v" in args or "--verbose" in args
+    setup_logging("DEBUG" if verbose else "INFO")
     _set_app_id()
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
@@ -232,12 +240,14 @@ def main(argv: list[str] | None = None) -> int:
     app.setApplicationName("LCSAY")
     app.setQuitOnLastWindowClosed(False)        # 收进托盘时没有可见窗口，也不能退
     try:
-        shell = LcsayQtApp(app)
+        shell = LcsayQtApp(app, verbose=verbose)
     except Exception:
         log.exception("界面启动失败")
         QMessageBox.critical(None, tr("LCSAY 启动失败"), traceback.format_exc())
         return 1
     shell.start()
+    if "--smoke-ui" in args:                    # 打包冒烟：界面起得来就退
+        QTimer.singleShot(SMOKE_UI_MS, shell.quit)
     code = app.exec()
     try:
         logging.shutdown()

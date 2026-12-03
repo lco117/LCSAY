@@ -24,6 +24,14 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def is_onefile() -> bool:
+    """单文件版：资源解压在临时目录里，而不是 exe 旁的 `_internal`。"""
+    meipass = getattr(sys, "_MEIPASS", None)
+    if not is_frozen() or not meipass:
+        return False
+    return Path(meipass).resolve() != (exe_dir() / "_internal").resolve()
+
+
 def exe_dir() -> Path:
     """可执行文件所在目录（源码直跑时是包目录）。"""
     if is_frozen():

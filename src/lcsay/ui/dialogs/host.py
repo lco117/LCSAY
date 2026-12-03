@@ -41,6 +41,8 @@ class OverlayHost(QWidget):
         self._on_enter: Callable[[], None] | None = None
         self._on_close: Callable[[], None] | None = None
         self._queue: list[Callable[[], None]] = []
+        self._incoming: Callable[[], None] | None = None   # when_free 正在弹的那张
+        self._requeue: Callable[[], None] | None = None    # 当前这张被顶掉时怎么重弹
         parent.installEventFilter(self)
 
     # ---------- 显示 / 关闭 ----------
@@ -56,12 +58,20 @@ class OverlayHost(QWidget):
         """后台流程自己冒出来的对话框（更新、启动检查、密钥警告）走这里：
 
         浮层空着就立刻弹，否则排队等当前这张关掉 —— 直接顶掉的话，被顶掉那张的
-        回调永远不会来（比如更新流程就卡在「下载中」）。
+        回调永远不会来（比如更新流程就卡在「下载中」）。弹出来之后又被别的卡片顶掉的，
+        重新排队，等浮层空了再弹一次。
         """
+        def run() -> None:
+            self._incoming = run
+            try:
+                show()
+            finally:
+                self._incoming = None
+
         if self.active:
-            self._queue.append(show)
+            self._queue.append(run)
         else:
-            show()
+            run()
 
     def _drain(self) -> None:
         if not self.active and self._queue:
@@ -75,7 +85,10 @@ class OverlayHost(QWidget):
                   dim: bool = True, escape: Callable[[], None] | None = None,
                   enter: Callable[[], None] | None = None,
                   on_close: Callable[[], None] | None = None) -> QFrame:
+        displaced = self._requeue
         self._discard()
+        if displaced is not None:
+            self._queue.insert(0, displaced)
         card = QFrame(self)
         card.setProperty("role", "dialog")
         card.setFixedWidth(width)
@@ -84,6 +97,7 @@ class OverlayHost(QWidget):
         column.setSpacing(10)
         build(card, column)
         self._card = card
+        self._requeue, self._incoming = self._incoming, None
         self._dim = dim
         self._on_escape, self._on_enter, self._on_close = escape, enter, on_close
         parent = self.parentWidget()
@@ -107,6 +121,7 @@ class OverlayHost(QWidget):
 
     def _discard(self) -> None:
         card, self._card = self._card, None
+        self._requeue = None
         self._on_escape = self._on_enter = self._on_close = None
         if card is not None:
             card.hide()

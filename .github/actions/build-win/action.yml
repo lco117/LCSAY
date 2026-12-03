@@ -59,13 +59,6 @@ runs:
       shell: pwsh
       run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_exe.ps1 -SkipDeps
 
-    - name: 冒烟测试（打包产物）
-      if: ${{ inputs.package == 'true' }}
-      shell: pwsh
-      run: |
-        .\dist\LCSAY\LCSAY.exe --version
-        .\dist\LCSAY\LCSAY.exe --list-devices
-
     - name: 构建 Portable 单文件
       if: ${{ inputs.package == 'true' }}
       shell: pwsh

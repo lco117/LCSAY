@@ -75,7 +75,19 @@ Copy-Item $built $target -Force
 $mb = (Get-Item $target).Length / 1MB
 Write-Host ("[3/3] 完成：{0}  {1:N1} MB" -f $target, $mb) -ForegroundColor Green
 
-# 冒烟：单文件 exe 能不能起来
-& $target --version
-if ($LASTEXITCODE -ne 0) { throw "Portable exe 无法运行" }
+# 冒烟：打包后的 exe 能不能起来、界面能不能开出来。窗口程序直接用 & 调用不会等它
+# 退出，$LASTEXITCODE 也不是它的，必须 Start-Process -Wait -PassThru。
+$saved = @{ LCSAY_HOME = $env:LCSAY_HOME; QT_QPA_PLATFORM = $env:QT_QPA_PLATFORM }
+$env:LCSAY_HOME = Join-Path ([System.IO.Path]::GetTempPath()) ("lcsay-smoke-" + [guid]::NewGuid())
+$env:QT_QPA_PLATFORM = "offscreen"
+try {
+    foreach ($flag in "--version", "--smoke-ui") {
+        $run = Start-Process -FilePath $target -ArgumentList $flag -Wait -PassThru
+        if ($run.ExitCode -ne 0) { throw "打包后的 exe 冒烟失败（$flag，退出码 $($run.ExitCode)）" }
+    }
+} finally {
+    Remove-Item -Recurse -Force $env:LCSAY_HOME -ErrorAction SilentlyContinue
+    $env:LCSAY_HOME = $saved.LCSAY_HOME
+    $env:QT_QPA_PLATFORM = $saved.QT_QPA_PLATFORM
+}
 Write-Host "冒烟测试通过" -ForegroundColor Green

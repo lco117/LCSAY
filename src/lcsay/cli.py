@@ -16,6 +16,7 @@ import time
 from . import __version__
 from .i18n import set_language, tr
 from .logsetup import setup_logging
+from .paths import is_onefile
 from .settings import LANG_LABELS, Settings
 from .translator import cli_backend_names
 
@@ -78,6 +79,7 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--force", action="store_true",
                    help=tr("配合 --update：源码运行时也允许覆盖当前目录"))
     p.add_argument("--verbose", "-v", action="store_true")
+    p.add_argument("--smoke-ui", action="store_true", help=argparse.SUPPRESS)   # 打包冒烟
     return p
 
 
@@ -267,7 +269,7 @@ def _cmd_check_update(args) -> int:
     _p(f"当前版本 {updater.current_version} · 仓库 {updater.repo}"
        f"{'（带 token）' if updater.token else '（匿名）'}")
     try:
-        info = updater.check()
+        info = updater.check(manual=True)
     except UpdateError as exc:
         _p(f"检查失败：{exc}")
         return 1
@@ -298,7 +300,7 @@ def _cmd_update(args) -> int:
     settings = _settings_from_args(args)
     updater = _updater(settings)
     try:
-        info = updater.check()
+        info = updater.check(manual=True)
     except UpdateError as exc:
         _p(f"检查失败：{exc}")
         return 1
@@ -306,6 +308,10 @@ def _cmd_update(args) -> int:
         _p("已是最新版本，无需更新")
         return 0
 
+    if is_onefile():
+        _p("单文件版没法原地替换自己，请到下载页下载新的 exe：")
+        _p(info.html_url)
+        return 1
     if not updater.can_auto_install(info):
         _p(f"{info.tag} 没有 SHA256SUMS.txt.sig（Release 信息来自 {info.route}），不自动安装。")
         _p(f"手动下载：{info.html_url}")
