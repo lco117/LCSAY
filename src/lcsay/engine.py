@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-from . import gpulib
+from . import gpulib, zhconv
 from .asr import build_asr
 from .asr_queue import AsrQueue
 from .audio import (
@@ -144,11 +144,12 @@ class CaptionService:
         return {"ok": True, "step_ms": step}
 
     def _on_partial(self, stable: str, tentative: str) -> None:
+        stable, tentative = self._engine._recognized(stable), self._engine._recognized(tentative)
         self.stable, self.tentative = stable, tentative
         self._engine.emit("caption", {"stable": stable, "tentative": tentative, "final": False})
 
     def _on_final(self, text: str) -> None:
-        text = (text or "").strip()
+        text = self._engine._recognized((text or "").strip())
         self.stable, self.tentative = text, ""
         if text:
             with self._lock:
@@ -777,6 +778,8 @@ class Engine:
 
     def _on_speaker_partial(self, stable: str, tentative: str) -> None:
         """滚动解码的中间结果：窗口只画「已经确定」的那部分。"""
+        stable = self._recognized(stable, "speaker")
+        tentative = self._recognized(tentative, "speaker")
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
                                       "final": False})
 
@@ -786,7 +789,7 @@ class Engine:
         投递走 `feed_sentence(channel="speaker")` —— 和麦克风那条完全同一条路
         （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
         """
-        text = (text or "").strip()
+        text = self._recognized((text or "").strip(), "speaker")
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True})
         if not text:
             return
@@ -1049,7 +1052,7 @@ class Engine:
 
     def _on_ocr_text(self, text: str, meta: dict | None = None) -> None:
         """识别出一段屏幕文字：要翻译就进翻译队列，不翻译就直接送出口。"""
-        payload = (text or "").strip()
+        payload = self._recognized((text or "").strip(), "ocr")
         if not payload:
             return
         self.emit("asr", {"text": payload, "channel": "ocr",
@@ -1062,6 +1065,12 @@ class Engine:
         # 整屏文字通常有好几行：按行拆开逐行翻，别指望一句里塞下整屏菜单
         for line in (payload.splitlines() or [payload]):
             self.feed_sentence(line, None, channel="ocr")
+
+    def _recognized(self, text: str, channel: str = "mic") -> str:
+        """识别出来的原文按这一路的源语言整理（繁体在这里转）。"""
+        key = {"speaker": "speaker_source_lang", "ocr": "ocr_source_lang"}.get(
+            channel, "source_lang")
+        return zhconv.for_recognized(text, str(getattr(self.settings(), key, "") or ""))
 
     def _ensure_vad(self):
         if self._vad_model is None:
@@ -1123,7 +1132,7 @@ class Engine:
 
     def _on_asr_result(self, channel: str, job, result) -> None:
         """识别队列的回调：一段音频的识别结果 → 一句原文 → 翻译队列。"""
-        text = (result.text or "").strip()
+        text = self._recognized((result.text or "").strip(), channel)
         if not text:
             return
         infer_ms = round(float(getattr(result, "infer_seconds", 0.0)) * 1000)
@@ -1162,7 +1171,7 @@ class Engine:
         if len(trimmed) < 1600:      # < 0.1 s，不值得识别
             return
         result = asr.transcribe(trimmed)
-        text = (result.text or "").strip()
+        text = self._recognized((result.text or "").strip())
         if not text:
             return
         self.emit("asr", {"text": text, "audio_s": round(result.audio_seconds, 2),
@@ -1399,7 +1408,7 @@ class Engine:
         except Exception:  # noqa: BLE001
             pass
         result = self.asr.transcribe(pcm)
-        text = (result.text or "").strip()
+        text = self._recognized((result.text or "").strip())
         if not text:
             return []
         self.emit("asr", {"text": text, "audio_s": round(result.audio_seconds, 2),
@@ -1515,7 +1524,7 @@ class Engine:
         except Exception:  # noqa: BLE001
             pass
         result = self.asr.transcribe(pcm)
-        text = (result.text or "").strip()
+        text = self._recognized((result.text or "").strip())
         pairs = self.translate_text(text, target) if text else []
         return {
             "text": text,

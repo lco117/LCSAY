@@ -323,12 +323,16 @@ class IncrementalTranslator:
         else:
             target = getattr(cfg, "ocr_target_lang", "")
             source = getattr(cfg, "ocr_source_lang", "")
-        if not target or target == getattr(cfg, "target_lang", ""):
+        mine = getattr(cfg, "source_lang", "")
+        target = target or getattr(cfg, "target_lang", "")
+        if not source or (source == "auto" and "zh-Hant" not in (target, mine)):
+            source = mine
+        # 涉及繁体时 `auto` 必须原样带过去：沿用我的源语言会被当成简繁互换而不翻译
+        if target == getattr(cfg, "target_lang", "") and source == mine:
             return None
         changed = copy.copy(cfg)
         changed.target_lang = target
-        if source and source != "auto":
-            changed.source_lang = source
+        changed.source_lang = source
         return changed
 
     def _target_lang_for(self, item: _Item) -> str:

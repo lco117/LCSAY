@@ -32,6 +32,7 @@ from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
 from .settings import ENGINE_INDEX, ENGINE_LOCAL, ENGINE_OPENAI, ENGINE_PRESETS, LANG_NAMES
+from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")
 
@@ -188,6 +189,7 @@ def looks_untranslated(
     source: str, translated: str, target_lang: str, source_lang: str = "zh",
 ) -> bool:
     """判断译文是否其实是原文回显。只有源语言与目标语言不同时才有意义。"""
+    source_lang, target_lang = base_lang(source_lang), base_lang(target_lang)
     if target_lang == source_lang:
         return False
     if source_lang == "ja":
@@ -343,11 +345,25 @@ class LLMTranslator:
             return True
         return bool(self.cfg.bili_mode and _looks_like_json_blob(dst))
 
+    # 繁体只在本地转：提示词里一律说 Chinese，模型出简体最稳
     def _source_name(self) -> str:
-        return LANG_NAMES.get(self.cfg.source_lang, self.cfg.source_lang)
+        code = base_lang(self.cfg.source_lang)
+        return LANG_NAMES.get(code, code)
 
     def _target_name(self) -> str:
-        return LANG_NAMES.get(self.cfg.target_lang, self.cfg.target_lang)
+        code = base_lang(self.cfg.target_lang)
+        return LANG_NAMES.get(code, code)
+
+    def _script_only(self, sentence: str) -> str | None:
+        """中文简繁互换不用问模型；返回 None 表示要正常翻译。"""
+        source, target = self.cfg.source_lang, self.cfg.target_lang
+        if (HANT not in (source, target) or base_lang(source) != "zh"
+                or base_lang(target) != "zh" or has_kana_or_hangul(sentence)):
+            return None
+        return for_translated(sentence, target)
+
+    def _localize(self, dst: str) -> str:
+        return for_translated(dst, HANT) if self.cfg.target_lang == HANT else dst
 
     def _post(self, body: dict) -> dict:
         """POST `{base_url}/chat/completions`，返回解析好的 JSON。非 2xx 抛异常。"""
@@ -536,6 +552,10 @@ class LLMTranslator:
         sentence = (sentence or "").strip()
         if not sentence:
             return None
+        local = self._script_only(sentence)
+        if local is not None:
+            self.last_window_reason = ""
+            return (sentence, local)
         ctx = [c.strip() for c in (ctx or []) if c and c.strip()]
         if ctx:
             user = WINDOW_TEMPLATE.format(
@@ -553,7 +573,7 @@ class LLMTranslator:
         # 乐观输出：拿到非空译文就返回。诊断标签写进 last_window_reason 给上层记日志，
         # 但**不**因此丢弃 —— 只有空译文与请求异常才算失败。
         self.last_window_reason = self._suspect(dst, sentence)
-        return (sentence, dst)
+        return (sentence, self._localize(dst))
 
     def translate_batch(self, sentences: list[str]) -> list[tuple[str, str]]:
         """翻译一组小句，返回 [(修正后原文, 译文)]。
@@ -567,6 +587,9 @@ class LLMTranslator:
         sentences = [s.strip() for s in sentences if s and s.strip()]
         if not sentences:
             return []
+        local = [self._script_only(s) for s in sentences]
+        if all(dst is not None for dst in local):
+            return [(s, str(dst)) for s, dst in zip(sentences, local, strict=True)]
 
         out = self._request(sentences)
 
@@ -615,7 +638,7 @@ class LLMTranslator:
         # 一旦把模型回的 src 写进 context_before，后面每一轮都会继续漂
         self.cfg._history.extend(sentences if self.cfg.bili_mode else (src for src, _ in out))
         self.cfg._history = self.cfg._history[-20:]
-        return out
+        return [(src, self._localize(dst)) for src, dst in out]
 
     @property
     def last_reasoning_tokens(self) -> int | None:

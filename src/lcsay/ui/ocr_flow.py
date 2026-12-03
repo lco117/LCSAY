@@ -14,6 +14,7 @@ import time
 from PySide6.QtCore import QObject, QRect
 from PySide6.QtGui import QGuiApplication
 
+from .. import zhconv
 from ..i18n import tr
 from ..outputs import set_clipboard
 from .context import AppContext
@@ -181,7 +182,8 @@ class OcrController(QObject):
             self._drop_window()
 
     def _on_text(self, data: dict) -> None:
-        text = str(data.get("text") or "").strip()
+        text = zhconv.for_recognized(str(data.get("text") or "").strip(),
+                                     self.ctx.settings.ocr_source_lang)
         ms = int(data.get("ms") or 0)
         lines = len(text.splitlines())
         self._set_last(tr("上次识别：{n} 行 · {ms} ms").format(n=lines, ms=ms))

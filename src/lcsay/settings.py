@@ -235,6 +235,7 @@ ISO_BY_CODE: dict[str, tuple[str, str]] = {code: (en, cn) for code, en, cn in IS
 # 内置语言：code -> 英文名（英文名会原样进翻译提示词，所以必须是模型认识的写法）
 BUILTIN_LANG_NAMES = {
     "zh": "Chinese",
+    "zh-Hant": "Traditional Chinese",
     "en": "English",
     "ja": "Japanese",
     "ko": "Korean",
@@ -257,6 +258,7 @@ BUILTIN_LANG_NAMES = {
 
 BUILTIN_LANG_LABELS = {
     "zh": "中文",
+    "zh-Hant": "繁体中文",
     "en": "英语",
     "ja": "日语",
     "ko": "韩语",

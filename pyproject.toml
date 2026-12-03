@@ -38,6 +38,8 @@ dependencies = [
   "python-osc>=1.8",
   # 更新包的后量子签名验证（ML-DSA-87，只验不签）
   "mldsa==1.0.1",
+  # 简繁转换（台湾正体 + 用词）
+  "OpenCC==1.4.2",
   # 界面：Qt Widgets（LGPL-3.0，动态链接）
   "PySide6-Essentials>=6.8",
 ]
@@ -122,6 +124,7 @@ files = [
     "src/lcsay/fonts.py",
     "src/lcsay/gate.py",
     "src/lcsay/i18n.py",
+    "src/lcsay/zhconv.py",
     "src/lcsay/local_engine.py",
     "src/lcsay/local_models.py",
     "src/lcsay/logsetup.py",

@@ -35,6 +35,11 @@ _KEPT_PLUGINS = (
 def _wanted(dest: str) -> bool:
     path = dest.replace("\\", "/").lower()
     name = path.rsplit("/", 1)[-1]
+    # OpenCC 轮子里带的 C++ 开发文件与命令行工具：运行时只要扩展模块和词典
+    if "opencc/clib/" in path and (
+            "/include/" in path or "/bin/" in path
+            or name.endswith((".lib", ".cmake", ".pc"))):
+        return False
     # 显卡加速库按需下载（lcsay/gpulib.py）
     if name == "ggml-vulkan.dll":
         return False

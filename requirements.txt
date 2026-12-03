@@ -18,5 +18,7 @@ httpx==0.29.0
 python-osc==1.10.3
 # 更新包的后量子签名验证（ML-DSA-87，纯 Python 单文件，只验不签）
 mldsa==1.0.1
+# 简繁转换（台湾正体 + 用词）
+OpenCC==1.4.2
 # 界面：Qt Widgets（只用 QtCore / QtGui / QtWidgets，Essentials 包就够，LGPL 动态链接）
 PySide6-Essentials==6.12.1

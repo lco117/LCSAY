@@ -20,6 +20,14 @@ def test_drops_unused_runtime_files():
                  "transcribe_cpp_native\\_native\\ggml-vulkan.dll") == []
 
 
+def test_drops_opencc_development_files():
+    assert _kept("opencc/clib/lib/opencc.lib", "opencc\\clib\\bin\\opencc.exe",
+                 "opencc/clib/include/opencc/opencc.h",
+                 "opencc/clib/lib/pkgconfig/opencc.pc") == []
+    names = ("opencc/clib/share/opencc/s2twp.json", "opencc/clib/opencc_clib.cp313-win_amd64.pyd")
+    assert _kept(*names) == list(names)
+
+
 def test_keeps_what_the_app_needs():
     names = ("onnxruntime\\capi\\onnxruntime_pybind11_state.pyd",
              "onnxruntime/capi/onnxruntime_providers_shared.dll",
