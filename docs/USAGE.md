@@ -124,12 +124,9 @@ minimize really goes to the taskbar and comes back. The window opens centred.
 are wrapped in a scroll container, so shrinking the window never hides a control with no
 way to reach it (the wheel works directly).
 
-**The font ships with the app**: **Noto Sans SC** (SIL OFL 1.1). It used to be `Segoe UI`,
-which only covers Latin — Chinese fell back to another family, so a single line was drawn
-from two fonts with mismatched weights and baselines. That was the root of the "dirty"
-look. One family now covers CJK + Latin. It is registered privately with
-`AddFontResourceExW(FR_PRIVATE)`: no registry writes, no system install, and a clean
-fallback if the file is missing.
+**Fonts**: the app uses the fonts that come with Windows and bundles none. The order
+follows the UI language (Microsoft YaHei UI for Chinese, Yu Gothic UI for Japanese,
+Malgun Gothic for Korean, Segoe UI otherwise); the others fill in missing glyphs.
 
 The UI language is switched under "About → Language" — 7 of them (中文 / English /
 日本語 / Deutsch / 한국어 / Español / Русский). Switching rebuilds the UI and applies immediately.

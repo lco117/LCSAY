@@ -8,7 +8,7 @@ from __future__ import annotations
 import time
 from dataclasses import dataclass
 
-from .fonts import resolve as _resolve_font
+from . import fonts
 
 #: 卡片底色与描边。不跟主界面同色：主界面是近黑的深灰，字幕窗用略亮的石板蓝，
 #: 叠在游戏 / 视频上一眼能分清「这是字幕」；浅色同理。
@@ -18,7 +18,7 @@ OUTLINE = {"dark": "#34414f", "light": "#d3dce6"}
 DEFAULT_WIDTH = 520
 DEFAULT_LINE_HEIGHT = 26
 DEFAULT_LINES = 10            # 默认十行字：一屏能同时看见提问和回答
-FONT_FAMILY = _resolve_font()  # 与主界面同一套字体（随包的 Noto Sans SC）
+FONT_FAMILY = fonts.primary()  # 与主界面同一套系统字体
 
 PAD = 14                      # 卡片内边距
 HEADER_H = 40                 # 标题栏高度
@@ -124,6 +124,8 @@ class PinStyle:
     def normalized(self) -> PinStyle:
         """把越界值拉回可用范围。手工改配置文件改坏了也不至于开不出窗口。"""
         family = str(self.font_family or "").strip() or FONT_FAMILY
+        if family in fonts.RETIRED_FAMILIES:
+            family = FONT_FAMILY
         size = max(8, min(32, int(self.font_size or 13)))
         line = int(self.line_height or 0) or (size + 9)
         line = max(size + 4, min(64, line))

@@ -9,15 +9,11 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+from .. import fonts
 from ..palette import Palette, palette_for
 
-#: 设计稿用的字体；拿不到时由 Qt 按系统字体回退
-FONT_FAMILY = "Noto Sans SC"
-#: 后备字体：前两个补中文，Segoe UI Symbol 补 ✕ ↻ 这类内置字体没有的符号
-FONT_FALLBACKS = ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Segoe UI Symbol")
-#: 界面里的「粗体」。随包字体只有 Regular / Medium：要 600 以上时 Qt 会拿 Medium
-#: 再描粗一圈（假加粗），中文笔画糊在一起，所以最粗只用到 Medium
-BOLD = 500
+#: 界面里的「粗体」。系统中文字体只有常规与粗体两档，600 会落到真正的粗体字形上
+BOLD = 600
 
 
 @dataclass(frozen=True)
@@ -93,10 +89,10 @@ def set_current_tokens(tokens: Tokens) -> None:
 
 def build_qss(t: Tokens) -> str:
     """整个应用的样式表。控件用 objectName / 动态属性挂样式，不在代码里 setStyleSheet。"""
+    stack = ", ".join(f'"{name}"' for name in fonts.families())
     return f"""
 * {{
-    font-family: "{FONT_FAMILY}", "{FONT_FALLBACKS[0]}", "{FONT_FALLBACKS[1]}",
-        "{FONT_FALLBACKS[3]}";
+    font-family: {stack};
     font-size: 13px;
     color: {t.text};
     outline: 0;

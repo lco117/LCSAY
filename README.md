@@ -299,7 +299,7 @@ A word on the newer modules (the rest is covered in [docs/ARCHITECTURE.md](docs/
 |---|---|
 | `src/lcsay/i18n.py` | UI localization. The msgid *is* the Chinese source text; a missing translation falls back to it. Translations live in `locales/*.json` |
 | `src/lcsay/secrets.py` | DPAPI encryption for `api_key` / `update_token`, plus config ACL hardening |
-| `src/lcsay/fonts.py` | Private registration of the bundled font (falls back to system fonts) |
+| `src/lcsay/fonts.py` | System font stacks per UI language (no bundled fonts) |
 | `src/lcsay/ui/window.py` | Frameless window with a custom title bar that keeps Aero Snap, system resize borders and the DWM shadow |
 | `src/lcsay/ui/overlay_bar.py` | Bottom caption capsule (click-through) |
 | `src/lcsay/stats.py` | Usage counters (numbers and timings only) persisted to `stats.json` |

@@ -22,7 +22,7 @@ from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWi
 from .. import icons
 from ..theme import Tokens
 
-EXPANDED_WIDTH = 200
+EXPANDED_WIDTH = 208
 COLLAPSED_WIDTH = 64
 ITEM_HEIGHT = 40
 ITEM_GAP = 2

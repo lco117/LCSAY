@@ -15,13 +15,13 @@ from PySide6.QtCore import Qt
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox
 
-from .. import secrets
+from .. import fonts, secrets
 from ..i18n import set_language, tr
 from ..logsetup import setup_logging
 from ..settings import Settings, refresh_languages
 from .context import AppContext
 from .main_window import MainWindow
-from .theme import FONT_FALLBACKS, FONT_FAMILY, build_qss
+from .theme import build_qss
 
 log = logging.getLogger("ui.app")
 
@@ -30,21 +30,22 @@ QUIT_WATCHDOG_S = 4.0
 
 
 def _load_fonts() -> str:
-    """把随包的 Noto Sans SC 注册进本进程，返回实际用到的字体族名。"""
-    try:
-        from ..fonts import BUNDLED_FILES, bundled_path
-
-        for name in BUNDLED_FILES:
-            path = bundled_path(name)
-            if path.is_file():
-                QFontDatabase.addApplicationFont(str(path))
-    except Exception as exc:                    # noqa: BLE001
-        log.info("加载内置字体失败：%s", exc)
-    families = set(QFontDatabase.families())
-    for family in (FONT_FAMILY, *FONT_FALLBACKS):
-        if family in families:
+    """当前界面语言的字体链里第一个装在本机上的字体族名。"""
+    installed = set(QFontDatabase.families())
+    for family in fonts.families():
+        if family in installed:
             return family
     return QApplication.font().family()
+
+
+def apply_fonts(app: QApplication) -> str:
+    """按当前界面语言设置应用字体（启动时与切换语言后各一次）。"""
+    family = _load_fonts()
+    font = QFont()
+    font.setFamilies([family, *fonts.families()])
+    font.setPixelSize(13)
+    app.setFont(font)
+    return family
 
 
 def _set_app_id() -> None:
@@ -69,14 +70,12 @@ class LcsayQtApp:
         set_language(settings.ui_lang)                 # 建界面前先定语言
         refresh_languages(settings.custom_langs)       # 内置 + 自定义语言表
         self.ctx = AppContext(settings)
-        self.font_family = _load_fonts()
-        font = QFont()
-        font.setFamilies([self.font_family, *FONT_FALLBACKS])
-        font.setPixelSize(13)
-        app.setFont(font)
+        self.font_family = apply_fonts(app)
         log.info("界面字体：%s", self.font_family)
         app.setStyleSheet(build_qss(self.ctx.tokens))
         self.ctx.theme_changed.connect(lambda t: app.setStyleSheet(build_qss(t)))
+        # 要在建主窗口之前接上：换语言时先换字体，页面再重建
+        self.ctx.rebuild_requested.connect(self._refont)
 
         secrets.set_failure_handler(
             lambda why: self.ctx.bridge.post("secret_error", {"why": why}))
@@ -110,6 +109,10 @@ class LcsayQtApp:
         self.startup = StartupController(self.ctx, self.window, self.updates, parent=self.ctx)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self._quitting = False
+
+    def _refont(self) -> None:
+        self.font_family = apply_fonts(self.app)
+        self.app.setStyleSheet(build_qss(self.ctx.tokens))
 
     def show_window(self) -> None:
         """把主窗口叫到前面（托盘、悬浮条菜单、第二个实例都走这里）。"""

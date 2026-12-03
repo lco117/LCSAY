@@ -58,6 +58,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import fonts
 from ..i18n import tr
 from ..outputs import set_clipboard
 from ..palette import blend
@@ -315,7 +316,7 @@ class PinView:
         self.dst_indent = indent if indent else 14.0
 
     def _font(self, pt: int) -> QFont:
-        font = QFont(self.pin_style.font_family)
+        font = _pin_font(self.pin_style.font_family)
         font.setPixelSize(max(9, round(max(7, pt) * 4 / 3)))
         return font
 
@@ -327,6 +328,13 @@ class PinView:
             "live": (self.font, t.dim),
             "live-dim": (self.font, self.faint),
         }.get(kind, (self.font, t.text))
+
+
+def _pin_font(family: str) -> QFont:
+    """用户选的字体打头，后面接界面字体链补缺字。"""
+    font = QFont()
+    font.setFamilies([family, *fonts.families()])
+    return font
 
 
 def _layout(text: str, font: QFont, width: float, line_h: float,
@@ -635,7 +643,7 @@ class PinWindow(QWidget):
             painter.setBrush(QColor(color))
             painter.drawEllipse(QRectF(x, cy - 5, 10, 10))
             x += 18
-        title_font = QFont(self.pin_style.font_family)
+        title_font = _pin_font(self.pin_style.font_family)
         title_font.setPixelSize(TITLE_PX)
         title_font.setWeight(QFont.Weight.Medium)
         painter.setFont(title_font)
@@ -644,7 +652,7 @@ class PinWindow(QWidget):
         painter.drawText(QRectF(x, 0, self.width(), HEADER_H + 2), flags, self.title)
         if self._status:
             x += QFontMetricsF(title_font).horizontalAdvance(self.title) + 8
-            status_font = QFont(self.pin_style.font_family)
+            status_font = _pin_font(self.pin_style.font_family)
             status_font.setPixelSize(STATUS_PX)
             painter.setFont(status_font)
             painter.setPen(QColor(t.dim))

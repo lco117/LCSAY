@@ -52,7 +52,6 @@ hiddenimports += [
 
 # 内置资源（Silero VAD v4）
 datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
-          ("src/lcsay/assets/fonts", "lcsay/assets/fonts"),
           # 界面语言包（i18n 运行时按 JSON 读取）
           ("src/lcsay/locales", "lcsay/locales"),
           # 托盘图标

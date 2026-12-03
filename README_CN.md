@@ -269,7 +269,7 @@ docs/             使用说明、FAQ、架构、同类对比
 |---|---|
 | `src/lcsay/i18n.py` | 界面多语言。msgid 就是中文原文，缺翻译回退中文；译文在 `locales/*.json` |
 | `src/lcsay/secrets.py` | `api_key` / `update_token` 的 DPAPI 加密与配置文件 ACL 收紧 |
-| `src/lcsay/fonts.py` | 随包字体的私有注册（失败自动回退系统字体） |
+| `src/lcsay/fonts.py` | 按界面语言选系统字体链（不随包带字体） |
 | `src/lcsay/ui/window.py` | 无边框窗口 + 自绘标题栏，保留贴边分屏、系统缩放边框与阴影 |
 | `src/lcsay/ui/overlay_bar.py` | 底部字幕悬浮条（鼠标穿透） |
 | `src/lcsay/stats.py` | 使用统计：只累计数字与耗时，落盘 `stats.json` |

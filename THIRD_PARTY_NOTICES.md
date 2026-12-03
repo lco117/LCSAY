@@ -8,13 +8,12 @@
 | onnxruntime | >=1.17 | MIT | 跑 Silero VAD |
 | sounddevice | >=0.4.6 | MIT | 麦克风采集（内含 PortAudio，MIT） |
 | numpy | >=1.26 | BSD-3-Clause | 音频与数值处理 |
-| openai | >=1.40 | Apache-2.0 | 翻译端点客户端（OpenAI 兼容） |
-| httpx | >=0.27 | BSD-3-Clause | HTTP 连接池 |
+| httpx | >=0.27 | BSD-3-Clause | 翻译端点客户端（OpenAI 兼容）与下载 |
+| mldsa | 1.0.1 | CC0-1.0 / 0BSD | 更新包的 ML-DSA-87 验签 |
 | python-osc | >=1.8 | MIT | VRChat chatbox OSC |
 | PyAudioWPatch | 0.2.12.9 | MIT | 扬声器通道的 WASAPI 回环采集 |
 | PySide6-Essentials / shiboken6 | 6.12.1 | **LGPL-3.0**（另有 GPL / 商业授权可选） | 界面（Qt Widgets） |
 | PyInstaller | >=6.6 | GPL-2.0 with exception | 打包 exe（构建期工具，不进入运行时依赖树） |
-| Noto Sans SC | Regular / Medium | **SIL OFL 1.1** | 界面字体；`src/lcsay/assets/fonts/`，运行时私有注册，不安装到系统 |
 
 `silero_vad_v4.onnx` 取自 silero-vad v4 的官方 ONNX 导出（MIT），
 为方便离线首启而随仓库提供；如需自行获取，见 README「模型」一节。
@@ -48,9 +47,5 @@
 
 ## 字体
 
-界面使用 **Noto Sans SC**（SIL Open Font License 1.1），随程序分发，
-许可证全文见 `src/lcsay/assets/fonts/OFL.txt`。
-
-选它的原因：一套字形覆盖中日韩 + 拉丁，界面 7 种语言、翻译 8 种语言都能用同一套
-字体；OFL 允许随程序分发与再分发。加载方式是 Windows 的
-`AddFontResourceExW(FR_PRIVATE)` —— 只在当前进程生效，不写注册表、不装进系统。
+程序不随包带字体，界面和字幕窗使用 Windows 自带字体（微软雅黑、游黑、
+Malgun Gothic、Segoe UI 等，按界面语言排优先级）。

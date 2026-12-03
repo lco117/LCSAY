@@ -11,6 +11,10 @@ import pytest
 
 # Qt 测试不弹真窗口（CI 也没有显示器）
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
+# 离屏平台默认一个字体都看不到，版面宽度就量不准；程序用的是系统字体，指过去
+if os.name == "nt":
+    os.environ.setdefault("QT_QPA_FONTDIR",
+                          os.path.join(os.environ.get("WINDIR", "C:/Windows"), "Fonts"))
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
