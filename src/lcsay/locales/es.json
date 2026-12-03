@@ -701,5 +701,10 @@
  "翻译失败，只有原文": "Falló la traducción; solo el original",
  "没有发到 chatbox": "No se envió al chatbox",
  "OSC 已关闭 · 预览": "OSC apagado · vista previa",
- "第 {n} 页": "Página {n}"
+ "第 {n} 页": "Página {n}",
+ "VRChat 静音联动（解除静音开始说话，静音结束）": "Sincronizar silencio de VRChat (activar el micro empieza, silenciar termina)",
+ "静音联动接收端口": "Puerto de recepción de la sincronización",
+ "打开后在本机接收 VRChat 发出的静音状态（OSC，VRChat 默认发到 9001），效果等同按说话热键，下一次开关麦起生效。关闭时不占端口。": "Activado, LCSAY recibe en este PC el estado de silencio de VRChat (OSC; VRChat envía al 9001 por defecto). Equivale a pulsar la tecla de hablar, desde el siguiente cambio. Desactivado, no ocupa ningún puerto.",
+ "静音联动没启动：端口 {port} 打不开（被别的程序占着？）": "No se inició la sincronización: no se puede abrir el puerto {port} (¿lo usa otro programa?)",
+ "静音联动已开启，正在监听端口 {port}": "Sincronización activa, escuchando en el puerto {port}"
 }

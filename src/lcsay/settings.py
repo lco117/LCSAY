@@ -629,6 +629,9 @@ class Settings:
     osc_enabled: bool = True
     osc_host: str = "127.0.0.1"
     osc_port: int = 9000
+    # 静音联动：听 VRChat 发出的 MuteSelf，解除静音开始说话、静音结束。默认关（不占端口）
+    mute_sync_enabled: bool = False
+    osc_listen_port: int = 9001
     play_sound: bool = False
     clipboard_enabled: bool = False
     clipboard_mode: str = "translation"      # translation | source | both
@@ -805,6 +808,7 @@ class Settings:
         self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)
         self.ptt_speech_rms = _clampf(self.ptt_speech_rms, 0.0005, 0.2)
         self.osc_port = _clamp(self.osc_port, 1, 65535)
+        self.osc_listen_port = _clamp(self.osc_listen_port, 1, 65535)
         self.translate_proxy_port = _clamp(self.translate_proxy_port, 1, 65535)
         self.caption_step_ms = _clamp(self.caption_step_ms, 0, 3000)
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)

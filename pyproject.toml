@@ -133,6 +133,7 @@ files = [
     "src/lcsay/logsetup.py",
     "src/lcsay/models.py",
     "src/lcsay/mt_services.py",
+    "src/lcsay/osc_in.py",
     "src/lcsay/palette.py",
     "src/lcsay/paths.py",
     "src/lcsay/pin_model.py",

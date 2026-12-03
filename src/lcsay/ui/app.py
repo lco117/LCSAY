@@ -195,6 +195,8 @@ class LcsayQtApp:
         self.startup.start()
         if self.ctx.health is not None:
             self.ctx.health.start()
+        if self.ctx.mute_sync is not None:
+            self.ctx.mute_sync.start()
         log.info("界面已就绪")
 
     def quit(self) -> None:
@@ -212,6 +214,8 @@ class LcsayQtApp:
         self.updates.close()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.stop_all()
+        if self.ctx.mute_sync is not None:
+            self.ctx.mute_sync.stop()
         self.overlay.close()
         self.speaker_pin.close()
         self.ocr.close()

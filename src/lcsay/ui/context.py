@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from .controllers import ModelController, SpeakerController
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
+    from .mute_sync import MuteSyncController
     from .session import SessionStore
     from .status import StatusController
 
@@ -58,6 +59,7 @@ class AppContext(QObject):
         self.hotkeys: HotkeyController | None = None
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
+        self.mute_sync: MuteSyncController | None = None
         self.closing = False
         #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""

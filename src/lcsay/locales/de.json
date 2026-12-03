@@ -701,5 +701,10 @@
  "翻译失败，只有原文": "Übersetzung fehlgeschlagen; nur Original",
  "没有发到 chatbox": "Nicht an die Chatbox gesendet",
  "OSC 已关闭 · 预览": "OSC aus · Vorschau",
- "第 {n} 页": "Seite {n}"
+ "第 {n} 页": "Seite {n}",
+ "VRChat 静音联动（解除静音开始说话，静音结束）": "VRChat-Stummschaltung koppeln (Stumm aus startet, Stumm an beendet)",
+ "静音联动接收端口": "Empfangsport der Kopplung",
+ "打开后在本机接收 VRChat 发出的静音状态（OSC，VRChat 默认发到 9001），效果等同按说话热键，下一次开关麦起生效。关闭时不占端口。": "Wenn aktiv, empfängt LCSAY auf diesem PC den Stummschaltstatus von VRChat (OSC, VRChat sendet standardmäßig an 9001). Wirkt wie die Sprech-Taste, ab dem nächsten Umschalten. Wenn aus, wird kein Port belegt.",
+ "静音联动没启动：端口 {port} 打不开（被别的程序占着？）": "Kopplung nicht gestartet: Port {port} lässt sich nicht öffnen (von anderem Programm belegt?)",
+ "静音联动已开启，正在监听端口 {port}": "Kopplung aktiv, lauscht auf Port {port}"
 }

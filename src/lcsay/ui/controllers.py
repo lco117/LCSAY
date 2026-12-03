@@ -459,4 +459,8 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
         from .status import StatusController
 
         ctx.health = StatusController(ctx, parent=ctx)
+    if ctx.mute_sync is None:
+        from .mute_sync import MuteSyncController
+
+        ctx.mute_sync = MuteSyncController(ctx, parent=ctx)
     return ctx.models, ctx.speaker
