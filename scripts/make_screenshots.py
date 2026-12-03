@@ -41,6 +41,18 @@ CAPTION = "今日は天気がいいね、一緒にゲームをしよう"
 BANDS = [0.12, 0.34, 0.58, 0.82, 0.71, 0.76, 0.69, 0.52, 0.57, 0.44, 0.39, 0.48, 0.41, 0.22]
 #: 首页气泡里「正在说」的那一句：(已确认, 还在猜)
 LIVE = ("今天晚上要不要一起", "去打副本")
+#: 扬声器窗口里对面说的话：界面语言 -> [(原文, 译文)]
+HEARD = {
+    "zh": [("こんばんは、聞こえますか？", "晚上好，听得到吗？"),
+           ("このワールド、すごくきれいですね", "这个世界好漂亮啊"),
+           ("次はどこに行きましょうか", "接下来去哪里呢")],
+    "en": [("こんばんは、聞こえますか？", "Good evening, can you hear me?"),
+           ("このワールド、すごくきれいですね", "This world is really beautiful"),
+           ("次はどこに行きましょうか", "Where should we go next?")],
+    "ja": [("Good evening, can you hear me?", "こんばんは、聞こえますか？"),
+           ("This world is really beautiful", "このワールド、すごくきれいですね"),
+           ("Where should we go next?", "次はどこに行きましょうか")],
+}
 
 #: 主题 -> [(页面键, 文件名)]
 SHOTS = {
@@ -106,18 +118,18 @@ def _settings(lang: str):
                     asr_backend="vulkan", speaker_pin=False)
 
 
-#: 更新提示里的示例发布说明（各语言版本的图用各自的一句）
+#: 更新提示里的示例发布说明（版本号是虚构的下一版，所以只放占位句）
 NOTES = {
-    "zh": "界面整体换成 Qt，切页不再闪烁。",
-    "en": "The interface now runs on Qt; page switching no longer flickers.",
-    "ja": "画面を Qt に刷新し、ページ切り替えのちらつきを解消しました。",
+    "zh": "这里显示新版本的更新摘要。",
+    "en": "A short summary of what changed appears here.",
+    "ja": "ここに更新内容の概要が表示されます。",
 }
 
 
 def _release(lang: str):
     from lcsay.update import Asset, ReleaseInfo
 
-    asset = Asset("LCSAY-win64.zip", 96 * 1024 * 1024, "https://example.invalid/pkg.zip")
+    asset = Asset("LCSAY-win64.zip", 55 * 1024 * 1024, "https://example.invalid/pkg.zip")
     return ReleaseInfo("v1.3.0", "1.3.0", "v1.3.0", NOTES.get(lang, NOTES["en"]), "",
                        "https://github.com/lco117/LCSAY/releases", zip_asset=asset)
 
@@ -146,6 +158,7 @@ def main() -> int:
     from lcsay.probes import OK, Probe
     from lcsay.ui.app import LcsayQtApp
     from lcsay.ui.overlay_bar import OverlayBar
+    from lcsay.ui.pin_window import PinWindow
     from lcsay.ui.theme import tokens_for
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
@@ -206,15 +219,30 @@ def main() -> int:
                 window.current_page._hide_detail()
                 window.current_page.table.clearSelection()      # 别带到下一个主题的图里
         if theme == "dark":
+            mode = shell.ctx.settings.mode
+            shell.ctx.settings.mode = "vad"     # 连续监听那张：按钮和卡片说明跟着模式走
             page("home", live=True)
-            label = window.current_page.toggle_btn.text()
-            window.current_page.toggle_btn.setText(tr("停止监听"))
+            window.current_page.on_shown()
             save(window, "ui-dark-vad-caption.png")
-            window.current_page.toggle_btn.setText(label)
+            shell.ctx.settings.mode = mode
+            window.current_page.on_shown()
             shell.updates.toast.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
             shell.updates.show_toast(_release(args.lang))
             save(shell.updates.toast, "update-toast.png")
             shell.updates.hide_toast()
+
+    pin = PinWindow(tokens_for("dark"), title=tr("扬声器通道"), width=520, lines=7)
+    pin.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    pin.show()
+    pin.set_status(tr("识别中"))
+    now = time.time()
+    heard = HEARD.get(args.lang, HEARD["en"])
+    for index, (src, dst) in enumerate(heard):
+        pin.feed.add_row(src, dst, ts=now - 12 * (len(heard) - index))
+    for button in pin.buttons.values():     # 平时鼠标进窗口才出现
+        button.show()
+    save(pin, "speaker-window.png")
+    pin.close()
 
     for size, theme, name in OVERLAYS:
         bar = OverlayBar(tokens_for(theme), size=size)
