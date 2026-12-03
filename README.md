@@ -51,10 +51,11 @@ mic ──► Silero VAD split ──► Qwen3-ASR ──► per-sentence transl
 
 ## What it does
 
-- **Real-time speech translation** — the source language is selectable (Chinese / English /
-  Japanese / Korean / Spanish / French / German / Russian) and so is the target; the
+- **Real-time speech translation** — 20 built-in languages (including Traditional Chinese),
+  plus any you add yourself; the
   `source → target` pair lives in two dropdowns on the Translate tab. Nothing is hard-coded
   to "Chinese out to some other language".
+- **Pinyin** — Chinese translations can go out as three lines: Chinese / pīnyīn / (original).
 - **Type-as-you-speak** — a rolling window is re-decoded; confirmed text is bright,
   guesses are dim.
 - **Two ways to talk** — press the hotkey to delimit a segment (default), or leave it
@@ -63,7 +64,7 @@ mic ──► Silero VAD split ──► Qwen3-ASR ──► per-sentence transl
   speakers are playing (i.e. the other person in the call). Each source has its own hotkey,
   language pair and output.
 - **Screen OCR** — drag a box over any part of the screen and the text inside it goes through
-  the same translate → output pipeline, one-shot or continuously.
+  the same translate → output pipeline.
 - **Three outputs** — VRChat chatbox (OSC), system clipboard, bottom overlay.
 - **Works with zero keys** — defaults to the public Index-Translate endpoint, so it
   translates right after install.
@@ -88,9 +89,9 @@ live in VR. LCSAY is the desktop pipeline underneath that same idea, and it is f
 | Local ASR | ✅ Qwen3-ASR 0.6B, Vulkan RTF 0.031 | ✅ local |
 | Second audio source (the other person) | ✅ WASAPI loopback | ✅ |
 | Both sources at once | ✅ one shared ASR queue, mic wins ties | ✅ both switches on |
-| Screen OCR | ✅ one-shot and continuous | ✅ including in-headset |
+| Screen OCR | ✅ drag a box | ✅ including in-headset |
 | Local translation engine | ✅ Index-Translate 2B via a bundled server | ✅ local MT |
-| Language pairs | 8 sources → any target; extra pairs in settings | ~30 languages |
+| Language pairs | 20 built in (incl. Traditional Chinese), plus custom ones | ~30 languages |
 | Per-sentence latency counters (STT / translate / send) | ✅ | — |
 | Chatbox batching (3 lines / 140 chars / min gap) | ✅ merged, never overwrites | — each line overwrites |
 | Clipboard output + auto-paste | ✅ | — |
@@ -127,25 +128,25 @@ the recognized text does go over the network** (unless you point the endpoint at
 
 A few honest notes:
 
-- **There is no analytics, crash reporting or startup ping.** The outbound connections are
-  "the translation endpoint you configured" and "the update check". The update check goes
-  through `lcsay.lamacoco.live` (a Cloudflare Worker that relays GitHub's release JSON and
-  `SHA256SUMS.txt`/`.sig`, then falls back to the mirrors and GitHub). That server only adds
-  one to a counter keyed by **date × app version** — no IP, device or account id is stored, and
-  nothing you say is ever sent. It exists so the maintainer can tell how many people are still
-  on an old version before deciding on a compatibility patch. Turn it off with
-  `update_home = "none"` in `config.json` or `LCSAY_UPDATE_HOME=none`; the check then uses the
-  mirrors and GitHub as before. Large downloads (the update zip) never go through it. Because
-  the signature on `SHA256SUMS.txt` is verified with a key built into the app, the relay can
+- **There is no analytics, crash reporting or startup ping.** Outbound connections are: the
+  translation endpoint you configured; the update check and download; and, only when you click
+  download, the models, the local-translation runtime and the GPU library (ModelScope, Hugging
+  Face and its mirror, GitHub and its proxies, PyPI mirrors; every file is pinned by SHA-256).
+  The update check goes first through `lcsay.lamacoco.live` (a Cloudflare Worker that relays
+  GitHub's release JSON and `SHA256SUMS.txt`/`.sig`, then falls back to the mirrors and GitHub).
+  That server only adds one to a counter keyed by **date × app version × kind** — no IP, device
+  or account id is stored, and nothing you say is ever sent. It exists so the maintainer can tell
+  how many people are still on an old version. Turn it off with `update_home = "none"` in
+  `config.json` or `LCSAY_UPDATE_HOME=none`. The update zip never goes through it, and because
+  the signatures on `SHA256SUMS.txt` are verified with keys built into the app, the relay can
   decide how fast an update arrives, not what it contains.
 - **The history file is plaintext** (`history.jsonl`). That is a deliberate trade-off:
   you can `grep` it and import it straight into a spreadsheet. If that bothers you, point
   the data dir at an encrypted volume, or delete the file after use.
-- **Updates and models are integrity-checked.** An update package is only installed when it
-  ships a `SHA256SUMS.txt` and the hash matches (missing file = refused, not "warn and
-  continue"); the ASR model is pinned to its official SHA256
-  (`f081b2d5…`, matching HuggingFace's `lfs.oid`), and a mirror that cannot provide a hash
-  is refused. `LCSAY_SKIP_MODEL_HASH=1` is the emergency escape hatch.
+- **Updates and models are integrity-checked.** An update is only installed when the hash
+  matches and `SHA256SUMS.txt` carries valid Ed25519 **and** ML-DSA-87 signatures; the ASR model
+  is pinned to its official SHA256 (`f081b2d5…`, matching HuggingFace's `lfs.oid`), and a mirror
+  that cannot provide a hash is refused. `LCSAY_SKIP_MODEL_HASH=1` is the emergency escape hatch.
 - **Chatbox output goes through local OSC** (default `127.0.0.1:9000`) and never touches
   a server.
 
@@ -203,12 +204,12 @@ Download from [Releases](https://github.com/lco117/LCSAY/releases):
 - `LCSAY-<version>-win64-Setup.exe` — double-click to install. The wizard only lays down
   the app and shortcuts and then exits; **it never downloads the model**. The ASR model
   (~811 MiB / 850 MB) is fetched from inside the app: once at first launch if you say yes,
-  any time later from Settings > Download model, with 24-way parallel chunks and resume.
+  any time later from the Speech page, with 24-way parallel chunks and resume.
   The default source is the [ModelScope mirror](https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-0.6B-gguf)
   (mainland China: 20-35 MB/s measured, so 811 MiB takes about half a minute).
 - `LCSAY-<version>-win64.zip` — portable. Unzip and run `install.bat` for a one-step
   install (copies to `%LOCALAPPDATA%\Programs\LCSAY` and creates shortcuts; the model is
-  fetched from inside the app), or just double-click `LCSAY.exe` to run it in place.
+  fetched from inside the app and kept in the install folder's `data\`), or just double-click `LCSAY.exe` to run it in place.
 
 On first launch, if no model is present, it asks whether to download one — you never have
 to hunt for files by hand.
@@ -224,8 +225,9 @@ python -m venv .venv
 .venv\Scripts\lcsay            # launch the GUI
 ```
 
-Requires Python 3.10+ (3.13 is used for development and releases). `transcribe-cpp` bundles
-its own ggml CPU and Vulkan natives — no CUDA install needed.
+Requires Python 3.10+ (3.13 for development; release builds are pinned to 3.13.18 for its
+OpenSSL 3.5). `transcribe-cpp` bundles its own ggml CPU and Vulkan natives — no CUDA install
+needed (packaged builds download the Vulkan library on demand).
 
 Development uses `requirements-dev.txt`; **packaging** installs `requirements-lock.txt`
 instead (a full, sha256-pinned closure, installed with `--require-hashes`). Changed a
@@ -248,7 +250,7 @@ You can also download manually and drop it into `%LOCALAPPDATA%\LCSAY\models\`:
 
 ```powershell
 lcsay --fetch-model                 # ModelScope CDN first (20-35 MB/s in CN), then hf-mirror
-lcsay --fetch-model --mirror huggingface
+lcsay --fetch-model --mirror huggingface   # or modelscope / hf-mirror
 ```
 
 The app looks for the model in these places, in order, and never downloads twice:
@@ -282,6 +284,8 @@ src/lcsay/
   translator.py   Index-Translate and OpenAI-compatible endpoints, prose path, tolerant parsing
   incr.py         per-sentence queue (concurrency, guards, ordered publish, merging)
   chunking.py     chatbox packing (140 chars, aligned splitting)
+  romanize.py     pinyin for Chinese translations
+  zhconv.py       Simplified / Traditional conversion
   outputs.py      OSC chatbox / clipboard / history
   models.py       model discovery and resumable download
   settings.py     flat config + endpoint presets

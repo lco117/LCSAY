@@ -7,7 +7,7 @@
 - 仓库页 → **Security** → **Advisories** → **Report a vulnerability**
   （<https://github.com/lco117/LCSAY/security/advisories/new>）
 
-报告里请尽量带上：受影响版本（`LCSAY.exe --version` 或「模型与关于」页右下角）、
+报告里请尽量带上：受影响版本（`LCSAY.exe --version` 或「关于」页下方）、
 复现步骤、你观察到的行为、以及是否已在公开场合提过。
 
 - 首次回应：3 个工作日内
@@ -18,8 +18,8 @@
 
 | 版本 | 安全修复 |
 |---|---|
-| 1.0.x（当前） | ✅ |
-| < 1.0 | ❌ 请先升级 |
+| 1.2.x（当前） | ✅ |
+| < 1.2 | ❌ 请先升级 |
 
 ## 这个程序的安全模型
 
@@ -34,13 +34,19 @@
   「本账户 + SYSTEM + Administrators」。
 - 聊天框输出：本机 OSC（默认 `127.0.0.1:9000`）。
 
-**会出网的（就这两条）**
+**会出网的**
 
 1. **翻译**：把识别出来的**文字**发给你配置的端点。默认是 B 站公开的
-   `index-translate.bilibili.com`；改成局域网地址就完全离线。
-2. **更新检查**：向 GitHub Release API 查版本（可关）。私有仓库需要只读 token。
+   `index-translate.bilibili.com`；改成局域网地址或用本地翻译模型，文字就不出内网。
+2. **更新检查与更新下载**（自动检查可关）：查版本和取校验文件先走项目自己的中转
+   `lcsay.lamacoco.live`，失败退回 `v4.gh-proxy.org` → `gh-proxy.com` → GitHub 直连；
+   安装包只走后三条。中转按「日期 × 版本号 × 类型（自动检查 / 手动检查 / 安装）」累加计数，
+   不记 IP、设备或账户标识；`update_home = "none"` 或 `LCSAY_UPDATE_HOME=none` 关闭中转。
+3. **你点了下载才发生的**：识别模型（ModelScope → hf-mirror → Hugging Face）、图像识别与本地
+   翻译模型（ModelScope）、本地翻译运行时（GitHub，经上面的代理）、显卡加速库（清华 → 阿里 →
+   腾讯 → 中科大 → PyPI 官方源）。每个文件都钉了大小与 SHA-256，对不上不落盘。
 
-没有任何遥测、埋点或崩溃上报。
+除了上面那个计数，没有遥测、埋点或崩溃上报。任何一条都不上传音频。
 
 **完整性**
 
@@ -54,7 +60,7 @@
   （`LCSAY.exe --self-test` 会显示 OpenSSL 版本）。
 - ASR 模型钉死官方 SHA256（`f081b2d5…`，与 HuggingFace `lfs.oid` 一致）；
   镜像不给哈希即拒绝安装。
-- 更新 zip 解压前检查路径穿越；下载源限制在 GitHub 域内。
+- 更新 zip 解压前检查路径穿越；下载跳转限制在 GitHub 与已登记的镜像域名内。
 - 替换脚本**不落盘**：参数内联后整段脚本走 `powershell -EncodedCommand`，
   临时目录名随机（`%TEMP%\lcsay-update-<随机串>`），所以既没有可被替换的 `.ps1`
   文件，也不需要 `-ExecutionPolicy Bypass`。

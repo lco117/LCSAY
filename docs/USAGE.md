@@ -11,7 +11,8 @@ Back to the [README](../README.md).
    two dropdowns instead of one long list of duplicates). The ASR model is **not** loaded at
    start-up by default (there is a switch for that on "About"); it loads on the
    first hotkey press (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry
-   by hand, use "Speech → Reload".
+   by hand, use "Speech → Reload". If the model or the GPU library has not been downloaded
+   yet, one button on the Speech page fetches whatever is missing (the app also asks).
 2. Press **Shift+Alt+T** to start talking (press again to finish). Switch "Talk mode" to
    **always listening** and the button and hotkey become "Start/Stop listening", with VAD
    cutting sentences for you.
@@ -22,7 +23,9 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 
 | Hotkey | Action |
 |---|---|
-| `Shift+Alt+T` | Start / stop a segment (default, configurable) |
+| `Shift+Alt+T` | Start / stop a segment |
+| `Shift+Alt+R` | Start / stop the speaker channel |
+| third entry on "About" | Drag a box for screen OCR |
 
 To change it: "About" → press **Record** next to the hotkey and hit the
 combination you want (a lone Esc cancels). If another program already owns it, the
@@ -31,8 +34,9 @@ line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another comb
 
 ### Auto-update
 
-Six seconds after start-up the app quietly checks GitHub Releases (at most once every 24 h)
-and, when a new version exists, shows a card in the **bottom-left corner**:
+Six seconds after start-up the app quietly checks for a new version (at most once every 24 h)
+and shows a card in the **bottom-left corner** (routes and counting: see "Privacy and data
+flow" in the README):
 
 ```
 LCSAY 1.0.1 available                  x
@@ -42,10 +46,11 @@ Current 1.0.0 · new 67.3 MB · replaces itself and restarts
 
 ![Update card](assets/update-toast.png)
 
-"Download & install" does the whole thing: download (with percentage) → verify SHA256 →
-spawn a detached script → this process exits → the script overwrites the install directory
-→ the new version relaunches. The old directory is backed up to
-`%TEMP%\lcsay-backup-<timestamp>`; on failure the script restarts the old version.
+"Download & install" does the whole thing: download (with percentage) → verify the hash and
+both signatures → spawn a detached script → this process exits → the script overwrites the
+install directory → the new version relaunches. Files about to be overwritten are backed up
+first; on failure they are restored and the old version is started. The single-file
+`Portable.exe` has no directory to overwrite, so it only opens the download page.
 
 Same thing from the command line:
 
@@ -57,12 +62,12 @@ lcsay --update --no-restart
 
 **A public repo needs no configuration.** If the repo is private, create a read-only token
 (GitHub → Settings → Developer settings → Fine-grained tokens → **Contents: Read** for this
-one repository) and paste it into `update_token` on the "About" tab, or set the
+one repository) and put it in `update_token` in `config.json`, or set the
 `LCSAY_GITHUB_TOKEN` environment variable (takes precedence).
 
-An update only replaces program files in the install directory. It **never touches** your
-config, history, or the 811 MiB model under `%LOCALAPPDATA%\LCSAY`, nor user files such as
-`portable.txt`.
+An update only replaces program files. It **never touches** your config, history or models
+(under the install folder's `data\` for installed copies, `%LOCALAPPDATA%\LCSAY`
+otherwise), nor user files such as `portable.txt`.
 
 ### Live captions in both talk modes
 
@@ -81,28 +86,27 @@ and only then translated. Stopping the listener also flushes the trailing half-s
 
 ### Translation table
 
-The Home tab is not plain text but a four-column table: **source (STT) / translation /
-STT time / translation time**. Both timing columns are measured: the STT column comes from
-recognition (segment decode amortized per sentence; the caption path reports that round's
-decode cost), and the translation column is the milliseconds from sending the request to
-receiving the translation.
+"This session" on the Home page is a seven-column table: **time / source / original (STT or
+OCR) / translation / STT time / translation time / chatbox**. Both timing columns are measured:
+STT comes from recognition (segment decode amortized per sentence; the caption path reports that
+round's decode cost), translation is the milliseconds from sending the request to receiving the
+translation.
 
 ![Translation table](assets/ui-dark-table.png)
 
-- Rows append and scroll to the bottom automatically, alternating row colours
-- "Copy table" exports the four columns as TSV, ready to paste into Excel
-- The search box filters on source or translation (display only; the footer still
-  reports the true total)
-- Select rows and press **Ctrl+C** to copy source / translation, or use "Copy selection"
-- "Export CSV" for spreadsheets, "Export SRT" for editing software; both export exactly
-  the rows your filter is showing
-- Only successfully published sentences appear; anything rejected by the guards
-  (echo / wrong language / collision) never lands here
+- Click a row to expand its details (original, translation, pinyin, the exact chatbox payload);
+  click again or press Esc to close
+- The search box filters on original or translation (display only; the footer still reports the
+  true total)
+- Select rows and press **Ctrl+C** to copy original / translation, or use "Copy selection"
+- "Export CSV" for spreadsheets, "Export SRT" for editing software; both export exactly the rows
+  your filter is showing
 
 ### UI and themes
 
-Dark and light themes, toggled from the top-right (or "About → Theme"), dark by
-default. Switching rebuilds the UI, so every control follows — nothing is left behind.
+Nine pages in the left sidebar: **Home, Statistics, Speech, Hotwords, Screen OCR, Translate,
+Output, Logs, About**; it collapses to icons. Dark and light themes, toggled in the title bar,
+dark by default.
 
 Dark:
 
@@ -112,55 +116,66 @@ Light:
 
 ![Light theme](assets/ui-light.png)
 
-The window defaults to 1120×880. Speech / Translate / Output are form-style settings pages;
-a one-line status sits bottom-right and the update card lives bottom-left.
+The window defaults to 1200×820, minimum 1000×700. The title bar is custom drawn and keeps the
+system's snapping, resize borders and shadow.
 
-**The title bar is ours.** No native caption: the top bar follows the theme and carries the
-app dot, title and minimize / maximize / close. Drag to move, double-click to maximize,
-resize from any edge or corner. Maximize uses the **work area** (taskbar excluded), and
-minimize really goes to the taskbar and comes back. The window opens centred.
+**Fonts**: the app uses the fonts that come with Windows and bundles none. The order follows the
+UI language (Microsoft YaHei UI for Chinese, Yu Gothic UI for Japanese, Malgun Gothic for
+Korean, Segoe UI otherwise); the others fill in missing glyphs.
 
-**Every settings page scrolls.** Speech / Translate / Output / Statistics / Model & about
-are wrapped in a scroll container, so shrinking the window never hides a control with no
-way to reach it (the wheel works directly).
-
-**Fonts**: the app uses the fonts that come with Windows and bundles none. The order
-follows the UI language (Microsoft YaHei UI for Chinese, Yu Gothic UI for Japanese,
-Malgun Gothic for Korean, Segoe UI otherwise); the others fill in missing glyphs.
-
-The UI language is switched under "About → Language" — 7 of them (中文 / English /
-日本語 / Deutsch / 한국어 / Español / Русский). Switching rebuilds the UI and applies immediately.
-Here is the same screen in English and Japanese:
+The UI language is switched under "About → UI language" — 7 of them (中文 / English / 日本語 /
+Deutsch / 한국어 / Español / Русский), applied immediately. New installs start in English and the
+first-run wizard asks.
 
 ![English UI](assets/ui-dark-en.png)
 
 ![Japanese UI](assets/ui-dark-ja.png)
 
-(Every screenshot here was captured from a real run on this machine; the script is
-`scripts/make_screenshots.py`.)
+(The screenshot script is `scripts/make_screenshots.py`.)
+
+### Speaker channel (hearing the other side)
+
+Switch it on on the Speech page (or press `Shift+Alt+R`): the app records the default playback
+device, recognizes and translates it and shows the result in a small pinned window, never in the
+VRChat chatbox. It has its own language pair; with the source set to "Auto" the ASR model
+decides. It follows when you change the default playback device. The window can be moved,
+resized and restyled from its gear menu. The switch is always off when the app starts.
+
+### Screen OCR
+
+Enable it on its page, press the hotkey and drag a box: it recognizes once, translates and shows
+the result in a small window. Its models (about 30 MB) are downloaded on that page.
+
+### Hotwords
+
+List friends' nicknames, names and game titles on the Hotwords page and recognition will spell
+them your way. Off by default.
+
+### Pinyin and Traditional Chinese
+
+- When the target is Chinese, the Translate page can add pinyin: the chatbox and clipboard get
+  three lines, "Chinese / pīnyīn / (original)". The speaker window has its own switch on the
+  Speech page. Fix a wrong reading in the corrections box, one per line: `重庆=chóng qìng`.
+- Choosing "Traditional Chinese" as source converts recognized text to Taiwan Traditional; as
+  target the translation comes out in Taiwan Traditional.
 
 ### Overlay
 
-A **single-line capsule** at the bottom of the screen:
-`● confirmed captions + guesses · level meter`. Click-through, so it never blocks the game;
-no title bar, no second line.
-
-The rounded corners are **real window-region rounding** (`SetWindowRgn`), not transparent
-key-colour trickery — switch to the light theme, record your screen, or hide and re-expose
-it behind another window, and the edges stay round.
+A **single-line capsule** at the bottom of the screen: status dot, confirmed captions plus the
+part still being guessed, and a level meter. It is click-through; only a small grip at the right
+end opens a menu (open settings / close overlay / hide this time).
 
 ![Overlay · dark · medium](assets/overlay-dark.png)
 
 ![Overlay · light · small](assets/overlay-light.png)
 
-The bottom group on the Output tab is the overlay itself: switch it off entirely
-(click-through, never in the way) or tune three things:
+The bottom group on the Output page switches it off or tunes it:
 
 | Item | Values | Notes |
 |---|---|---|
-| Overlay size | Small / Medium / Large | 380×30 / 480×34 / 620×40 |
+| Overlay size | Small / Medium / Large | |
 | Overlay theme | Follow app / Dark / Light | Follows the app by default |
-| Overlay opacity | 0.3 – 1.0 | 0.92 by default |
+| Opacity / bottom gap | 0.3–1.0 / 0–400 px | Opacity 0.92 by default |
 
 Status only, before any captions (large):
 
@@ -224,17 +239,22 @@ The settings people actually touch:
 | `mic_device` | `-1` | `-1` = system default input |
 | `mode` | `ptt` | `ptt` = hotkey-delimited / `vad` = always listening |
 | `hotkey` | `shift+alt+t` | Global hotkey |
-| `asr_backend` | `cpu` | `vulkan` is 5–10x lower latency but reserves ~805 MiB of VRAM |
+| `asr_backend` | `vulkan` | `cpu` uses no VRAM but is 5–10x slower; vulkan reserves ~805 MiB and downloads its library on demand |
 | `live_caption` | `true` | Type-as-you-speak; works in both ptt and vad (sluggish on cpu) |
 | `source_lang` | `zh` | Source language; changeable (nothing hard-codes Chinese) |
-| `target_lang` | `ja` | Target language |
-| `ui_lang` | `zh` | UI language: `zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |
+| `target_lang` | `ja` | Target language (set once when you first pick the UI language) |
+| `ui_lang` | `en` | UI language: `zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |
 | `api_key` | — | DPAPI-encrypted on disk (`dpapi:` prefix); only this account can decrypt |
 | `engine` | `index` | `index` = free endpoint / `openai` = your own compatible endpoint |
 | `concurrency` | `2` | Translation workers; 2 halves the lag when the endpoint is slow |
 | `batch_sentences` | `3` | Max sentences per chatbox message |
-| `merge_below_chars` | `90` | If the previous message is shorter than this, append to it |
+| `merge_below_chars` | `50` | If the previous message is shorter than this, append to it |
 | `min_interval_s` | `3.5` | Minimum dwell per chatbox message (too small = messages overwrite each other) |
+| `timeout_s` | `12` | Total time limit per translated sentence (seconds) |
+| `show_source` | `true` | Append "(original)" after the translation |
+| `pinyin_enabled` | `false` | Pinyin under Chinese translations |
+| `check_updates` | `true` | Automatic update check |
+| `update_home` | empty | `none` turns the update relay off |
 | `osc_enabled` | `true` | Off = translate only, no chatbox output |
 | `clipboard_enabled` | `false` | Also write to the system clipboard |
 | `clipboard_mode` | `translation` | Clipboard content: `translation` / `source` / `both` |
@@ -266,13 +286,13 @@ lcsay --list-devices                     # list microphones
 lcsay --fetch-model                      # download the ASR model (resumable)
 lcsay --self-test                        # self-check: deps / model / endpoint / devices
 lcsay --text "今天天气不错" --target en    # translate a piece of text
-lcsay --wav test.wav --target ja --json  # translate a 16-bit mono WAV
+lcsay --wav test.wav --target ja --json  # translate a 16-bit PCM WAV
 ```
 
 ## Build and release
 
 ```powershell
-# 1) build the exe (PyInstaller one-dir, ~200 MB, no model)
+# 1) build the exe (PyInstaller one-dir, no model; releases need Python >= 3.13.16)
 powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1
 
 # 2) package a release: zip + one-step installer script (optionally a Setup.exe)
@@ -287,4 +307,5 @@ dist\LCSAY-1.0.0-win64.zip       # portable (includes install.bat)
 dist\LCSAY-1.0.0-win64-Setup.exe # compiled from installer\LCSAY.iss with Inno Setup 6
 ```
 
-Pushing a `v*` tag makes GitHub Actions build and attach these to a Release.
+Pushing a `v*` tag makes GitHub Actions build and publish a Release; signing and details are
+in [RELEASE.md](RELEASE.md).

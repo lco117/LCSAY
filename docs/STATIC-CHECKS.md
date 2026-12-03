@@ -118,7 +118,7 @@ mypy                      # 必须仍然是 Success
   （上游修好了、重构后不再需要），这条让它们自动失效。全仓库只有 5 处。
 - `[[tool.mypy.overrides]]` 只列**真的没有 `py.typed`** 的包：
   `onnxruntime`、`sounddevice`、`pyaudiowpatch`。
-  `transcribe_cpp`、`pythonosc`、`openai`、`httpx`、`numpy` 都自带类型，
+  `transcribe_cpp`、`pythonosc`、`httpx`、`numpy` 都自带类型，
   写进去等于把真类型降级成 `Any`，反而更差。
 
 ## 还没做的：类型注解（ANN）

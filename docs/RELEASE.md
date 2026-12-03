@@ -3,7 +3,7 @@
 ## 1. 本地出包
 
 ```powershell
-# exe（单目录，约 175 MB，不含模型）
+# exe（单目录，解开约 138 MiB、zip 约 55 MiB，不含模型）。需要 Python ≥ 3.13.16（自带 OpenSSL 3.5）
 powershell -ExecutionPolicy Bypass -File scripts\build_exe.ps1 -Clean
 
 # 便携 zip + SHA256SUMS（如果装了 Inno Setup 6，同时编 Setup.exe）
@@ -33,11 +33,11 @@ git tag v1.0.0
 git push origin v1.0.0
 ```
 
-工作流（`.github/workflows/build.yml`）：pip 装依赖 → pytest → PyInstaller →
-`LCSAY.exe --version` 冒烟 → 打 zip → 上传 artifact → 打标签时发布 Release。
+`.github/workflows/release.yml`（只在标签与手动触发时跑）：按 lock 装依赖 → pytest →
+PyInstaller → 冒烟（`--version` 与离屏启动界面）→ 打包与校验和 → 签名 → 发布 Release。
+`build.yml` 只在分支 / PR 上跑单元测试，不打包。
 
-> 注意：CI 跑 `--list-devices` 是为了确认 sounddevice 的 PortAudio 被打进去了；
-> Runner 没有麦克风，但枚举本身能跑通。
+发版前确认仓库 secret `LCSAY_SIGNING_KEY` 是当前主钥匙（换过钥匙就要更新）。
 
 ## 4. Setup.exe（可选）
 
@@ -49,7 +49,7 @@ git push origin v1.0.0
 
 - 装到 `%LOCALAPPDATA%\Programs\LCSAY`，`PrivilegesRequired=lowest`，不要管理员
 - **只落盘 + 建快捷方式，向导里没有「下载模型」勾选项**，装完立刻结束
-- 模型交给程序界面：首次启动问一次，之后设置页「下载模型」随时点
+- 模型交给程序界面：首次启动问一次，之后「语音识别」页随时下载
 
 为什么不在安装向导里下载（踩过的坑）：以前 `[Tasks]` 有个 `fetchmodel`，
 对应 `[Run]` 是 `LCSAY.exe --fetch-model`，参数 `Flags: runhidden waituntilterminated`。
@@ -68,7 +68,7 @@ git push origin v1.0.0
 | 镜像 | 地址 | 代理 | 说明 |
 |---|---|---|---|
 | modelscope | `https://modelscope.cn/api/v1/models/<repo>/repo?Revision=master&FilePath=...` | 直连 | 配了 `MODELSCOPE_REPO` 才启用，最快 |
-| hf-mirror | `https://hf-mirror.com/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/main/...` | 直连 | 默认源；会 302 到 Xet CAS |
+| hf-mirror | `https://hf-mirror.com/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/main/...` | 直连 | 第二选择；会 302 到 Xet CAS |
 | huggingface | `https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf/resolve/main/...` | 跟随系统代理 | 海外 |
 | 自定义 | 环境变量 `LCSAY_MODEL_MIRROR_URL=<完整文件 URL>` | 直连 | 临时换源，不改代码 |
 
@@ -125,13 +125,15 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 拿 “Qwen” 当产品名或暗示官方背书（§6 商标条款）。
 
 校验方式：钉死的 `QWEN3_SHA256`（HF LFS oid）优先，其次镜像的 `X-Linked-Etag`/`ETag`；
-文件先写 `.part`（851 MB 预分配），`.part.json` 记录已完成分片（2 MiB 一片，共 406 片），
+文件先写 `.part`（不预分配），`.part.json` 记录已完成分片（2 MiB 一片，共 406 片），
 全部到齐再算 sha256，过了才原子改名，不过就删掉重来（`LCSAY_SKIP_MODEL_HASH=1` 是应急开关）。
 升级换模型时改 `QWEN3_FILE` / `QWEN3_SIZE` / `QWEN3_MIN_VALID` / `QWEN3_SHA256` 四个常量。
 
 ## 6. 发布前检查清单
 
-- [ ] `python -m pytest -q` 全绿
+- [ ] `python -m pytest -q`、`ruff check .`、`mypy` 全绿
+- [ ] `docs/releases/v<版本>.md` 写好
+- [ ] 产物里下载显卡加速库后 vulkan 识别正常
 - [ ] `dist\LCSAY\LCSAY.exe --version` / `--list-devices` 正常
 - [ ] `LCSAY.exe --wav tests\assets\zh_test.wav --target ja` 能出译文（真端点）
 - [ ] `LCSAY.exe --self-test` 全 `[ok]`
