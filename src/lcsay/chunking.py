@@ -12,7 +12,13 @@ VRChat chatbox 单条消息上限 144 字符（按 Unicode 码点计），默认
 from __future__ import annotations
 
 import re
+from collections.abc import Callable
 from dataclasses import dataclass, field
+
+Romanize = Callable[[str], str]
+#: chatbox 最多 9 行。一行能放多宽（半角单位，汉字算 2）是估计值
+MAX_LINES = 9
+LINE_UNITS = 46
 
 # 中文与西文句末/句中标点，按「先切强停顿、再切弱停顿」的顺序使用
 STRONG_BREAKS = "。！？!?；;…\n"
@@ -87,10 +93,27 @@ def strip_tail_period(text: str) -> str:
     return out
 
 
-def format_pair(translated: str, source: str, show_source: bool = True) -> str:
-    """格式化成 "Hola (你好)"；两侧的句尾句号都抹掉。"""
+def line_count(text: str) -> int:
+    """估算上屏后的行数：显式换行 + 过长行的自动折行。"""
+    total = 0
+    for line in text.split(NL):
+        units = sum(2 if ord(c) >= 0x2E80 else 1 for c in line)
+        total += max(1, -(-units // LINE_UNITS))
+    return total
+
+
+def format_pair(translated: str, source: str, show_source: bool = True,
+                roman: str = "") -> str:
+    """格式化成 "Hola (你好)"；两侧的句尾句号都抹掉。
+
+    带拼音时固定分三行：中文 / 拼音 / (原文)。
+    """
     translated = strip_tail_period((translated or "").strip())
     source = strip_tail_period((source or "").strip().strip(QUOTES).strip())
+    if roman:
+        lines = [translated, strip_tail_period(roman),
+                 f"({source})" if show_source and source else ""]
+        return NL.join(line for line in lines if line)
     if not show_source or not source:
         return translated
     return f"{translated} ({source})"
@@ -224,6 +247,55 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
     return out
 
 
+def _cut_phrase(text: str, room: int) -> str:
+    """拼音页的断点：只认后半段里的标点或空格，免得切出两三个字的碎页。"""
+    if len(text) <= room:
+        return text
+    for i in range(room - 1, room // 2 - 1, -1):
+        if text[i] in STRONG_BREAKS or text[i] in WEAK_BREAKS or text[i] == " ":
+            return text[:i + 1]
+    return text[:room]
+
+
+def _fits(block: str, limit: int) -> bool:
+    return len(block) <= limit and line_count(block) <= MAX_LINES
+
+
+def _split_annotated(translated: str, source: str, limit: int, show_source: bool,
+                     romanize: Romanize) -> list[tuple[str, str]]:
+    """带拼音的分页：每页的中文、它的拼音和对应比例的原文放在一起。"""
+    out: list[tuple[str, str]] = []
+    t_left = translated
+    s_left = source if show_source else ""
+    while t_left or s_left:
+        if _fits(format_pair(t_left, s_left, show_source, romanize(t_left)), limit):
+            out.append((t_left, s_left))
+            break
+        room = min(len(t_left), limit)
+        t_part = s_part = ""
+        while room > 0:
+            t_part = _cut_phrase(t_left, room)
+            want = -(-len(s_left) * len(t_part) // len(t_left))
+            s_part = cut_at(s_left, want)
+            if _fits(format_pair(t_part, s_part, show_source, romanize(t_part)), limit):
+                break
+            room = len(t_part) - 1
+        if room <= 0:                          # 只剩原文，或原文长得连一个字都配不下
+            t_part = t_left[:1]
+            roman = romanize(t_part) if t_part else ""
+            s_room = min(len(s_left), limit)
+            s_part = cut_at(s_left, s_room)
+            while s_part and not _fits(format_pair(t_part, s_part, show_source, roman), limit):
+                s_room = len(s_part) - 1
+                s_part = cut_at(s_left, s_room)
+        out.append((t_part, s_part))
+        t_left = t_left[len(t_part):]
+        s_left = s_left[len(s_part):]
+    if not show_source and out:
+        out[0] = (out[0][0], source)
+    return out
+
+
 def cap_pages(messages: list[Message], max_pages: int, limit: int = 140) -> list[Message]:
     """页数上限：一页页翻下去没有头也不行。
 
@@ -248,7 +320,8 @@ def rest_head(text: str, room: int) -> str:
     return body[:room].rstrip() + "…"
 
 
-def build_messages(pairs, limit: int = 140, show_source: bool = True, separator: str = NL):
+def build_messages(pairs, limit: int = 140, show_source: bool = True, separator: str = NL,
+                   romanize: Romanize | None = None):
     """把 (译文, 原文) 序列装箱成若干条消息。
 
     贪心策略：能合并就合并，合并后超过 limit 就开新消息。译文与原文永不拆散。
@@ -274,23 +347,31 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             continue
 
         # 单条本身就超长：按片对齐切开，每片各带自己的原文
-        aligned = align_split(translated, source, limit, show_source)
+        roman = romanize(translated) if romanize and translated else ""
+        if roman:
+            assert romanize is not None
+            aligned = _split_annotated(translated, source, limit, show_source, romanize)
+        else:
+            aligned = align_split(translated, source, limit, show_source)
         if len(aligned) > 1:
             flush()
             for t, s in aligned:
-                text = format_pair(t, s, show_source)[:limit]
+                part = romanize(t) if roman and romanize and t else ""
+                text = format_pair(t, s, show_source, part)[:limit]
                 messages.append(Message(text=strip_tail_period(text), pairs=[(t, s)]))
             continue
 
-        candidate_text = format_pair(translated, source, show_source)
+        candidate_text = format_pair(translated, source, show_source, roman)
         if len(candidate_text) > limit:  # 兜底：任何情况下都不得超出上限
             flush()
             messages.append(Message(text=candidate_text[:limit], pairs=[(translated, source)]))
             continue
 
-        merged = ((current.text + separator + candidate_text).strip()
+        # 三行块之间只能换行，否则下一句会接在上一句原文的尾巴上
+        glue = NL if roman else separator
+        merged = ((current.text + glue + candidate_text).strip()
                   if current.text else candidate_text)
-        if len(merged) > limit:
+        if not _fits(merged, limit):
             flush()
             current.text = candidate_text
             current_pairs = [(translated, source)]
@@ -309,6 +390,7 @@ def merge_bubble(
     show_source: bool = True,
     separator: str = NL,
     max_pairs: int = 3,
+    romanize: Romanize | None = None,
 ):
     """把新句子接在「屏幕上那条」后面，判它接不接得上。
 
@@ -323,6 +405,6 @@ def merge_bubble(
         return fresh, False
     merged = list(prev_pairs) + fresh
     if len(build_messages(merged, limit=limit, show_source=show_source,
-                          separator=separator)) != 1:
+                          separator=separator, romanize=romanize)) != 1:
         return fresh, False
     return merged, True

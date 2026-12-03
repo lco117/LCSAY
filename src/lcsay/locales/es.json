@@ -649,5 +649,10 @@
  "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "Sin datos del micrófono durante {s} s (¿desconectado u ocupado?); grabación detenida",
  "翻译失败，这句话没有发出去，请检查翻译服务": "Falló la traducción y la frase no se envió; revisa el servicio de traducción",
  "单文件版请下载新的 exe 替换旧的，已打开下载页": "Versión de un solo archivo: descarga el nuevo exe y sustitúyelo (página abierta)",
- "繁体中文": "Chino tradicional"
+ "繁体中文": "Chino tradicional",
+ "中文译文带拼音（中文 / 拼音 / (原文) 分三行）": "Añadir pinyin a las traducciones al chino (chino / pinyin / (original) en tres líneas)",
+ "拼音纠正": "Correcciones de pinyin",
+ "只在目标语言是中文时生效。读错的词一行写一个：重庆=chóng qìng（也认 chong2 qing4）。扬声器窗口的拼音开关在语音识别页。": "Solo se aplica si el idioma de destino es chino. Una palabra mal leída por línea: 重庆=chóng qìng (también chong2 qing4). El interruptor de la ventana del altavoz está en la página de reconocimiento de voz.",
+ "窗口里的中文译文带拼音": "Mostrar pinyin bajo las traducciones al chino en la ventana",
+ "拼音：{body}": "Pinyin: {body}"
 }

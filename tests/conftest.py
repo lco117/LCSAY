@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import gc
 import os
 import sys
 from pathlib import Path
@@ -96,3 +97,14 @@ def incr_settings():
 def wav_path():
     path = ROOT / "tests" / "assets" / "zh_test.wav"
     return path if path.is_file() else None
+
+
+@pytest.fixture(autouse=True)
+def _collect_qt_garbage(request):
+    """界面测试留下的引用环要在主线程回收。
+
+    不然下一次 gc 可能发生在某个测试的工作线程上，Qt 对象在那里被析构会直接段错误。
+    """
+    yield
+    if "qtbot" in request.fixturenames:
+        gc.collect()

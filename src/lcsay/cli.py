@@ -189,7 +189,8 @@ def _cmd_self_test(args) -> int:
     _p(f"  [ok] {ssl.OPENSSL_VERSION}" if ssl.OPENSSL_VERSION_INFO >= (3, 5)
        else f"  [--] {ssl.OPENSSL_VERSION}：低于 3.5，TLS 不带后量子密钥交换")
 
-    for module in ("numpy", "onnxruntime", "sounddevice", "httpx", "pythonosc", "opencc"):
+    for module in ("numpy", "onnxruntime", "sounddevice", "httpx", "pythonosc", "opencc",
+                   "pypinyin"):
         try:
             __import__(module)
             _p(f"  [ok] 依赖 {module}")

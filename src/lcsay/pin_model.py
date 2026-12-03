@@ -94,6 +94,7 @@ class Row:
     ts: float
     src: str = ""
     dst: str = ""
+    roman: str = ""             # 译文的拼音行（开了拼音且译文是中文时）
     kind: str = "normal"        # normal / note / error / live（确定）/ live-dim（还在猜）
     #: 这条是不是在等译文 —— 只有它会被后来的译文配对。错误提示这种普通行
     #: 不该抢别人的译文。

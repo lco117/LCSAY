@@ -112,6 +112,10 @@ class TranslatePage(Page):
         form.spin("min_interval_s", "单条最短停留秒", 0.5, 30, 0.5)
         form.spin("timeout_s", "请求超时秒", 2, 60, 1)
         form.check("show_source", "译文后面带上原文（译文 (原文)）")
+        form.check("pinyin_enabled", "中文译文带拼音（中文 / 拼音 / (原文) 分三行）")
+        form.text_area("pinyin_overrides", "拼音纠正", rows=3)
+        form.hint("只在目标语言是中文时生效。读错的词一行写一个："
+                  "重庆=chóng qìng（也认 chong2 qing4）。扬声器窗口的拼音开关在语音识别页。")
         self.body.addWidget(card)
         note = QLabel(tr(BOTTOM_NOTE), self)
         note.setProperty("role", "hint")

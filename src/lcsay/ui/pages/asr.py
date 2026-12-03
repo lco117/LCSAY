@@ -213,6 +213,7 @@ class AsrPage(Page):
         target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
                             width=150)
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
+        form.check("speaker_pinyin_enabled", "窗口里的中文译文带拼音")
         form.spin("speaker_vad_silence_ms", "句界静音 ms", 200, 2000, 50)
         form.check("speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin"))

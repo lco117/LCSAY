@@ -206,14 +206,18 @@ class PinFeed(QAbstractListModel):
             return
         meta = meta or {}
         untranslated = bool(meta.get("untranslated"))
+        roman = "" if untranslated else str(meta.get("roman") or "")
         target = self.find_pairable(str(meta.get("src") or ""))
         if target is None:
             self.append(item, meta, kind="note" if untranslated else "normal")
+            if roman and self.rows:
+                self.rows[-1].roman = roman
+                self._changed(self.rows[-1])
             return
         target.pairable = False                 # 这一句的配对机会用掉了
         if untranslated:
             return                              # 翻译没出来：只留上面那行原文
-        target.dst = item
+        target.dst, target.roman = item, roman
         self._changed(target)
 
     def find_pairable(self, src: str) -> Row | None:
@@ -289,6 +293,9 @@ class PinFeed(QAbstractListModel):
                     out.append(row.dst)
                 else:
                     out.append("  " + row.dst)
+            if row.roman:
+                pad = " " * 10 if with_time else ("" if stateless or not row.dst else "  ")
+                out.append(pad + row.roman)
         return "\n".join(out)
 
 
@@ -391,6 +398,12 @@ class PinDelegate(QStyledItemDelegate):
             layout, h = _layout(row.dst, view.font, width - view.dst_indent, view.line_h)
             parts.append((layout, QPointF(view.dst_indent, y + 2), view.tokens.accent))
             y += h + 2
+        if row.roman:
+            # 没配到原句时译文就在原文位置上，拼音跟它对齐
+            offset = view.dst_indent if row.dst else left
+            layout, h = _layout(row.roman, view.small, width - offset, view.line_h)
+            parts.append((layout, QPointF(offset, y), view.tokens.dim))
+            y += h
         return parts, y
 
     def sizeHint(self, option: QStyleOptionViewItem,

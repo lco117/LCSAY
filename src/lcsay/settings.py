@@ -618,6 +618,9 @@ class Settings:
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_dwell_s: float = 5.0            # 翻页时每页停留秒数（单页仍走长度动态值）
     show_source: bool = True             # 显示「译文 (原文)」
+    pinyin_enabled: bool = False         # 麦克风：中文译文下面带一行拼音
+    speaker_pinyin_enabled: bool = False  # 扬声器窗口：同上
+    pinyin_overrides: str = ""           # 用户词典，一行一个「词=pīn yīn」
     separator: str = "nl"                # nl = 一句一行；space = 空格隔开；none = 直接接在后面
 
     # ---- 更新 ----

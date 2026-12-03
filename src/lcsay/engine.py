@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-from . import gpulib, zhconv
+from . import gpulib, romanize, zhconv
 from .asr import build_asr
 from .asr_queue import AsrQueue
 from .audio import (
@@ -35,7 +35,7 @@ from .audio import (
     match_input_device,
     resample,
 )
-from .chunking import build_messages, split_for_translation
+from .chunking import build_messages, format_pair, split_for_translation
 from .gate import build_gate
 from .i18n import tr
 from .incr import IncrementalTranslator
@@ -285,6 +285,7 @@ class Engine:
             # 会让它变成多条）。OSC 关着或没发出去时是空列表。
             "chatbox": list(metrics.get("chatbox") or []),
         }
+        item["roman"] = self._roman(dst, channel)
         self.recent = ([*self.recent, item])[-200:]
         if channel == "mic":                  # 粘贴出去的只能是我自己说的话
             self._session_pairs.append((dst, src))
@@ -333,6 +334,17 @@ class Engine:
         except Exception as exc:                # noqa: BLE001 - 统计不能影响主链路
             log.info("通道统计记录失败：%s", exc)
 
+    def _roman(self, text: str, channel: str = "mic") -> str:
+        """这一路开了拼音、输出又是中文时的拼音行；否则空串。"""
+        pinyin = romanize.for_channel(self.settings(), channel)
+        if pinyin is None:
+            return ""
+        try:
+            return pinyin(text)
+        except Exception as exc:  # noqa: BLE001 - 拼音失败不能连累译文
+            log.warning("生成拼音失败：%s", exc)
+            return ""
+
     def clipboard_payload(self, pairs: list[tuple[str, str]] | None = None) -> str:
         """按设置把译文/原文/两者拼成要进剪贴板的文本，一句一行。"""
         s = self.settings()
@@ -344,8 +356,11 @@ class Engine:
         for dst, src in items:
             dst = (dst or "").strip()
             src = (src or "").strip()
+            roman = self._roman(dst) if dst and mode != "source" else ""
             if mode == "source":
                 line = src
+            elif roman:                       # 和气泡一样分行：中文 / 拼音 / (原文)
+                line = format_pair(dst, src, mode == "both", roman)
             elif mode == "both":
                 line = f"{dst} ({src})" if dst and src else (dst or src)
             else:
@@ -414,6 +429,9 @@ class Engine:
                 meta["src"] = src
             if token is not None:
                 meta["token"] = token
+            roman = self._roman(text, channel)
+            if roman:
+                meta["roman"] = roman
             self.router.deliver(channel, text, meta)
             return None
         if self.router.has("mic"):
@@ -1547,7 +1565,8 @@ class Engine:
         s = self.settings()
         return [m.text for m in build_messages(pairs, limit=int(s.chunk_limit),
                                                show_source=bool(s.show_source),
-                                               separator=s.separator)]
+                                               separator=s.separator,
+                                               romanize=romanize.for_channel(s, "mic"))]
 
     @_lifecycle
     def close(self) -> None:

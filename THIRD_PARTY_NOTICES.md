@@ -11,6 +11,8 @@
 | httpx | >=0.27 | BSD-3-Clause | 翻译端点客户端（OpenAI 兼容）与下载 |
 | mldsa | 1.0.1 | CC0-1.0 / 0BSD | 更新包的 ML-DSA-87 验签 |
 | OpenCC | 1.4.2 | Apache-2.0 | 简繁转换（含词典） |
+| pypinyin | 0.55.0 | MIT | 中文译文注音（含拼音词典） |
+| jieba 词典（裁剪） | 0.42.1 | MIT | `assets/zh_words.txt`，拼音按词连写；见 [`licenses/jieba-MIT.txt`](licenses/jieba-MIT.txt) |
 | python-osc | >=1.8 | MIT | VRChat chatbox OSC |
 | PyAudioWPatch | 0.2.12.9 | MIT | 扬声器通道的 WASAPI 回环采集 |
 | PySide6-Essentials / shiboken6 | 6.12.1 | **LGPL-3.0**（另有 GPL / 商业授权可选） | 界面（Qt Widgets） |

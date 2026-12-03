@@ -35,7 +35,7 @@ binaries += collect_dynamic_libs("onnxruntime")
 datas += collect_data_files("onnxruntime")
 
 # sounddevice：PortAudio 的 DLL 在 _sounddevice_data/ 里
-for pkg in ("sounddevice", "opencc"):
+for pkg in ("sounddevice", "opencc", "pypinyin"):
     pkg_datas, pkg_binaries, pkg_hidden = collect_all(pkg)
     datas += pkg_datas
     binaries += pkg_binaries
@@ -56,6 +56,7 @@ hiddenimports += [
 
 # 内置资源（Silero VAD v4）
 datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
+          ("src/lcsay/assets/zh_words.txt", "lcsay/assets"),
           # 界面语言包（i18n 运行时按 JSON 读取）
           ("src/lcsay/locales", "lcsay/locales"),
           # 托盘图标

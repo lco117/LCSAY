@@ -40,6 +40,8 @@ dependencies = [
   "mldsa==1.0.1",
   # 简繁转换（台湾正体 + 用词）
   "OpenCC==1.4.2",
+  # 中文译文注音
+  "pypinyin==0.55.0",
   # 界面：Qt Widgets（LGPL-3.0，动态链接）
   "PySide6-Essentials>=6.8",
 ]
@@ -125,6 +127,7 @@ files = [
     "src/lcsay/gate.py",
     "src/lcsay/i18n.py",
     "src/lcsay/zhconv.py",
+    "src/lcsay/romanize.py",
     "src/lcsay/local_engine.py",
     "src/lcsay/local_models.py",
     "src/lcsay/logsetup.py",

@@ -37,8 +37,9 @@ import threading
 import time
 from dataclasses import dataclass, field
 
+from . import romanize
 from .cache import TranslationCache
-from .chunking import build_messages, cap_pages, merge_bubble, resolve_separator
+from .chunking import build_messages, cap_pages, format_pair, merge_bubble, resolve_separator
 
 log = logging.getLogger("incr")
 
@@ -560,9 +561,14 @@ class IncrementalTranslator:
 
         pairs = [(dst, src) for dst, src, *_ in originals]
         prefix = self._bubble_prefix(cfg, pairs, max_n)
+        pinyin = romanize.for_channel(cfg, "mic")
         display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
-                                     separator=sep, max_pairs=max_n)
-        messages = build_messages(display, limit=limit, show_source=show_source, separator=sep)
+                                     separator=sep, max_pairs=max_n, romanize=pinyin)
+        messages = build_messages(display, limit=limit, show_source=show_source, separator=sep,
+                                  romanize=pinyin)
+        # 「短句并条」按说了多少话算，拼音那一行不占这个额度
+        plain = (sep.join(format_pair(t, s, show_source) for t, s in display)
+                 if pinyin else None)
         max_pages = int(getattr(cfg, "page_max", 10) or 0)
         if max_pages > 0:
             capped = cap_pages(messages, max_pages, limit)
@@ -577,7 +583,7 @@ class IncrementalTranslator:
         if self.send is None:
             for msg in messages:
                 log.info("不发送（已关闭 OSC）[%d 字符]", len(msg.text))
-            self._note_bubble(messages, display)
+            self._note_bubble(messages, display, plain)
             return len(prefix) if grew else 0
 
         floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
@@ -594,7 +600,7 @@ class IncrementalTranslator:
             for _dst, _src, meta, *_ in originals:
                 meta["channel"] = channel
                 meta["chatbox"] = list(sent_items)
-        self._note_bubble(messages, display)
+        self._note_bubble(messages, display, plain)
         return len(prefix) if grew else 0
 
     def _count_pages(self, pages: int) -> None:
@@ -638,12 +644,13 @@ class IncrementalTranslator:
             return []
         return bubble
 
-    def _note_bubble(self, messages, display: list[tuple[str, str]]) -> None:
+    def _note_bubble(self, messages, display: list[tuple[str, str]],
+                     plain: str | None = None) -> None:
         """记下屏幕上现在这条是什么，下一次才知道能不能往上接。"""
         with self._lock:
             if len(messages) == 1:
                 self._bubble = list(display)
-                self._bubble_text = messages[0].text
+                self._bubble_text = messages[0].text if plain is None else plain
             else:
                 # 拆成多条（超过 140 字）：屏幕上那条是半截，别拿它当底子
                 self._bubble, self._bubble_text = [], ""
