@@ -177,7 +177,7 @@ def _cmd_self_test(args) -> int:
     ok = True
     _p(f"LCSAY {__version__} 自检")
 
-    for module in ("numpy", "onnxruntime", "sounddevice", "openai", "pythonosc"):
+    for module in ("numpy", "onnxruntime", "sounddevice", "httpx", "pythonosc"):
         try:
             __import__(module)
             _p(f"  [ok] 依赖 {module}")

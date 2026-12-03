@@ -1,0 +1,76 @@
+"""翻译请求走 httpx 直连：请求形状、错误处理、不做隐式重试。"""
+
+from __future__ import annotations
+
+import json
+
+import httpx
+import pytest
+
+from lcsay.translator import LLMTranslator, TranslatorConfig, TranslatorError, _is_disconnect
+
+
+def _translator(handler, **cfg) -> LLMTranslator:
+    tr = LLMTranslator(TranslatorConfig(base_url="https://example.test/v1/", api_key="k", **cfg))
+    headers = dict(tr._http.headers)
+    tr._http.close()
+    tr._http = httpx.Client(transport=httpx.MockTransport(handler), headers=headers)
+    return tr
+
+
+def _ok(content: str = "こんにちは") -> httpx.Response:
+    return httpx.Response(200, json={"choices": [{"message": {"content": f" {content} "}}],
+                                     "usage": {"total_tokens": 3}})
+
+
+def test_request_shape_matches_openai_protocol():
+    seen: list[httpx.Request] = []
+
+    def handler(request):
+        seen.append(request)
+        return _ok()
+
+    tr = _translator(handler, user_agent="lcsay-test", model="m", reasoning_effort="none")
+    assert tr._chat([{"role": "user", "content": "你好"}]) == "こんにちは"
+    request = seen[0]
+    assert str(request.url) == "https://example.test/v1/chat/completions"
+    assert request.headers["Authorization"] == "Bearer k"
+    assert request.headers["User-Agent"] == "lcsay-test"
+    body = json.loads(request.content)
+    assert body["model"] == "m" and body["reasoning_effort"] == "none"
+    assert body["messages"][0]["content"] == "你好"
+    assert tr.last_usage == {"total_tokens": 3}
+
+
+@pytest.mark.parametrize("status", [400, 412, 429, 500])
+def test_http_errors_fail_once_without_retry(status):
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        return httpx.Response(status, text="nope")
+
+    with pytest.raises(TranslatorError, match=str(status)):
+        _translator(handler)._chat([])
+    assert len(calls) == 1
+
+
+def test_dropped_connection_is_retried_once_but_timeout_is_not():
+    calls = []
+
+    def dropped(request):
+        calls.append(1)
+        if len(calls) == 1:
+            raise httpx.RemoteProtocolError("server disconnected", request=request)
+        return _ok("ok")
+
+    tr = _translator(dropped)
+    assert tr._chat([]) == "ok" and tr.reconnects == 1
+    assert _is_disconnect(httpx.ConnectTimeout("t")) is False
+    assert _is_disconnect(httpx.ReadTimeout("t")) is False
+
+
+@pytest.mark.parametrize("payload", [{}, {"choices": []}, {"choices": [{"x": 1}]}, []])
+def test_malformed_response_is_a_translator_error(payload):
+    with pytest.raises(TranslatorError):
+        _translator(lambda request: httpx.Response(200, json=payload))._chat([])

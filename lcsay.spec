@@ -40,7 +40,6 @@ for pkg in ("sounddevice",):
 hiddenimports += [
     "pythonosc",
     "pythonosc.udp_client",
-    "openai",
     "httpx",
     "h11",
     "httpcore",
@@ -83,6 +82,8 @@ a = Analysis(
               "mypy", "mypyc", "ast_serialize", "librt", "ruff",
               # 只在签名机 / CI 上用，客户端验签靠纯 Python 的 mldsa
               "cryptography",
+              # 只是别的包的可选依赖（开发环境里装着），程序用不到
+              "pygments", "rich", "openai", "pydantic",
               *EXCLUDED_MODULES],
     noarchive=False,
 )

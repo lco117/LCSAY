@@ -1,13 +1,14 @@
 """翻译层：把识别出来的小句翻译成目标语言。
 
-两个端点共用一套客户端（openai SDK + 一条 keep-alive 池）：
+两个端点共用一套客户端（httpx 直连 `/chat/completions` + 一条 keep-alive 池，
+不做任何隐式重试）：
 1. **Index-Translate（默认）**：B 站公开的免费翻译端点，模型 Index-Nailong-9B。
    它有三条实测脾气，全部由 `bili_mode` 这个开关兜住：
      * 不认 {"src","dst"} 的语义，会把两版译文分别塞进 src / dst；
      * 请求体给 {"sentences": [...]}，它就把这个结构抄成自己的输出格式；
      * 带 context_before 会连整个请求体一起回显。
    → 所以这条管线只发裸数组、只要译文、src 一律回退成 STT 原句。
-   它只认自家 UA，用 openai 默认的 `OpenAI/Python x.y` 会被 412 挡回来。
+   它只认自家 UA，别的 UA（例如 SDK 默认的那些）会被 412 挡回来。
 2. **任意 OpenAI 兼容端点**（本机网关 / DeepSeek / Ollama）：标准 {"sentences"} 载荷，
    带 context_before 帮它保持人称与术语一致。
 
@@ -234,19 +235,12 @@ def _is_disconnect(exc: BaseException) -> bool:
     """这次失败是不是"连接被对端踢掉"（值得换条连接重来一次）。
 
     keep-alive 池里的连接可能已被服务端/代理悄悄关掉，下一次请求踩上去就失败。
-    **超时不算**：APITimeoutError 是 APIConnectionError 的子类，重试只会把 12 s 翻倍。
+    **超时不算**：重试只会把 12 s 翻倍。
     """
-    try:
-        import openai
-
-        if isinstance(exc, openai.APITimeoutError):
-            return False
-        if isinstance(exc, openai.APIConnectionError):
-            return True
-    except Exception:  # noqa: BLE001
-        pass
     import httpx
 
+    if isinstance(exc, httpx.TimeoutException):
+        return False
     bad = (httpx.RemoteProtocolError, httpx.ConnectError, httpx.ReadError, httpx.WriteError)
     if isinstance(exc, bad):
         return True
@@ -284,25 +278,16 @@ def _http_client(url: str, timeout: float, headers: dict | None = None):
 
 class LLMTranslator:
     def __init__(self, config: TranslatorConfig) -> None:
-        from openai import OpenAI
-
         api_key = (config.api_key or "").strip() or os.environ.get(config.api_key_env, "").strip()
         if not api_key:
-            # Index-Translate 不校验密钥，但 SDK 要求非空；给它一个占位符即可
+            # Index-Translate 不校验密钥，但有些网关要求带 Authorization；给它一个占位符
             api_key = "sk-lcsay"
         self.cfg = config
-        # 自己留着这个 httpx client：预热（提前握手）与 close 都得拿到它
+        self._auth = {"Authorization": f"Bearer {api_key}"}
+        # 一个实例一个连接池：预热（提前握手）、请求与 close 都用它
         self._http = _http_client(
             config.base_url, config.timeout,
             {"User-Agent": config.user_agent} if config.user_agent else None,
-        )
-        self._client = OpenAI(
-            base_url=config.base_url,
-            api_key=api_key,
-            timeout=config.timeout,
-            # SDK 会在 httpx client 之上再盖一层自己的 UA，必须走 default_headers 才压得住
-            default_headers={"User-Agent": config.user_agent} if config.user_agent else None,
-            http_client=self._http,
         )
         self.last_usage: dict | None = None
         self.last_latency: float = 0.0
@@ -354,20 +339,31 @@ class LLMTranslator:
     def _target_name(self) -> str:
         return LANG_NAMES.get(self.cfg.target_lang, self.cfg.target_lang)
 
-    def _create(self, kwargs: dict):
-        """一次 chat.completions.create；连接被对端踢掉就换条连接静默重来一次。
+    def _post(self, body: dict) -> dict:
+        """POST `{base_url}/chat/completions`，返回解析好的 JSON。非 2xx 抛异常。"""
+        url = (self.cfg.base_url or "").rstrip("/") + "/chat/completions"
+        resp = self._http.post(url, json=body, headers=self._auth, follow_redirects=True)
+        if resp.status_code >= 400:
+            raise TranslatorError(f"HTTP {resp.status_code} - {resp.text[:300]}")
+        data = resp.json()
+        if not isinstance(data, dict) or not data.get("choices"):
+            raise TranslatorError(f"返回里没有 choices：{resp.text[:300]}")
+        return data
+
+    def _create(self, kwargs: dict) -> dict:
+        """一次翻译请求；连接被对端踢掉就换条连接静默重来一次。
 
         只重试一次：真连不上（代理挂了）就该报错，别把 12 s 超时放大成 24 s。
         """
         try:
-            return self._client.chat.completions.create(**kwargs)
+            return self._post(kwargs)
         except Exception as exc:
             if not _is_disconnect(exc):
                 raise
             with self._reconnect_lock:
                 self.reconnects += 1
             log.info("翻译连接被对端踢掉（%s），重连重试一次", type(exc).__name__)
-            return self._client.chat.completions.create(**kwargs)
+            return self._post(kwargs)
 
     def _request(self, sentences: list[str], strict: bool = False) -> list[tuple[str, str]]:
         if self.cfg.bili_mode:
@@ -414,11 +410,13 @@ class LLMTranslator:
         except Exception as exc:
             raise TranslatorError(f"翻译请求失败：{exc}") from exc
         self.last_latency = time.time() - t0
+        usage = resp.get("usage")
+        self.last_usage = usage if isinstance(usage, dict) else None
         try:
-            self.last_usage = resp.usage.model_dump() if resp.usage else None
-        except Exception:  # noqa: BLE001
-            self.last_usage = None
-        return (resp.choices[0].message.content or "").strip()
+            content = resp["choices"][0]["message"].get("content")
+        except (KeyError, IndexError, TypeError, AttributeError) as exc:
+            raise TranslatorError("返回结构不是 chat.completions") from exc
+        return str(content or "").strip()
 
     def _raw_chat(self, system: str, payload, raw_user: bool = False) -> str:
         """一次裸调用：给什么提示词、什么请求体就发什么。

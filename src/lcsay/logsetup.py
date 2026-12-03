@@ -15,7 +15,7 @@ from pathlib import Path
 from .paths import logs_dir
 
 _FMT = "%(asctime)s %(levelname)-7s %(name)-12s %(message)s"
-_QUIET = ("httpx", "httpcore", "openai", "urllib3", "urllib3.connectionpool",
+_QUIET = ("httpx", "httpcore", "urllib3", "urllib3.connectionpool",
           "onnxruntime", "PIL", "pythonosc")
 
 

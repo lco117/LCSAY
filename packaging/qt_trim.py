@@ -1,4 +1,4 @@
-"""两个 PyInstaller spec 共用：从产物里去掉用不到的 Qt 部件。
+"""两个 PyInstaller spec 共用：从产物里去掉用不到的文件。
 
 界面只用 QtCore / QtGui / QtWidgets / QtSvg。PyInstaller 的 PySide6 钩子会顺手带上
 软件 OpenGL、QML/Quick、PDF、网络、翻译文件和一批插件，加起来几十 MB。
@@ -35,6 +35,13 @@ _KEPT_PLUGINS = (
 def _wanted(dest: str) -> bool:
     path = dest.replace("\\", "/").lower()
     name = path.rsplit("/", 1)[-1]
+    # onnxruntime 的 Python 扩展是自带完整运行时的（导入表不引用它），这个 22 MB 的
+    # C API DLL 只给 C/C++ 程序用
+    if path.endswith("onnxruntime/capi/onnxruntime.dll"):
+        return False
+    # Windows 10 起系统自带 UCRT 与 api-ms-win-* 转发库
+    if (name == "ucrtbase.dll" or name.startswith("api-ms-win-")) and name.endswith(".dll"):
+        return False
     if name.startswith(_DROPPED_DLLS) and name.endswith(".dll"):
         return False
     if "pyside6/" not in path:
