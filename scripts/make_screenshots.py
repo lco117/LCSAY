@@ -188,10 +188,10 @@ def main() -> int:
         if key == "home":               # live：气泡里正在出字；否则停着上一条发出去的
             assert shell.ctx.session is not None
             shell.ctx.session.set_caption(*(LIVE if live else ("", "")))
-        window.current_page.on_state({"phase": "recording" if live else "ready",
-                                      "level": 0.45 if live else 0.0,
-                                      "spectrum": BANDS if live else None,
-                                      "recording_s": 7.0 if live else 600.0})
+        state = {"phase": "recording" if live else "ready", "level": 0.45 if live else 0.0,
+                 "spectrum": BANDS if live else None, "recording_s": 7.0 if live else 600.0}
+        for _ in range(30):             # 频谱柱是逐帧回落的：多喂几帧让它落到位
+            window.current_page.on_state(state)
 
     for theme, shots in SHOTS.items():
         shell.ctx.set_theme(theme)

@@ -68,14 +68,18 @@ An update only replaces program files. It **never touches** your config, history
 (under the install folder's `data\` for installed copies, `%LOCALAPPDATA%\LCSAY`
 otherwise), nor user files such as `portable.txt`.
 
-### Home: languages, chat bubble and status dots
+### Home: languages, chat bubble, spectrum and status dots
 
 - Pick "source → target" right on the two channel cards; it applies from the next sentence and is
   the same setting as on the Translate and Speech pages.
 - The bubble in the middle shows only your own speech: text appears while you talk (the faded
   part is still a guess), three dots while the translation is pending, then exactly what others
-  see; the corner shows the character count (limit 144) and the page number when paged.
-- Four status dots. Hover for the reason; click to re-check and open the matching page:
+  see; under the bubble are the character count (limit 144) and the page number when paged.
+- The bars next to the bubble are a live spectrum of your microphone (low frequencies on the
+  left); they move only while recording. If they stay flat while you talk, the device is
+  probably wrong.
+- Four status dots sit at the bottom of the sidebar, visible on every page. Hover for the reason;
+  click to re-check and open the matching page:
 
 | Dot | Green | Amber | Red |
 |---|---|---|---|
@@ -186,7 +190,7 @@ them your way. Off by default.
 ### Overlay
 
 A **single-line capsule** at the bottom of the screen: status dot, confirmed captions plus the
-part still being guessed, and a level meter. It is click-through; only a small grip at the right
+part still being guessed, and a microphone spectrum. It is click-through; only a small grip at the right
 end opens a menu (open settings / close overlay / hide this time).
 
 ![Overlay · dark · medium](assets/overlay-dark.png)

@@ -3,7 +3,7 @@
 ## 一句话
 
 音频进来，句子出去：`麦克风 → VAD 切句 → Qwen3-ASR → 逐句翻译 → OSC/剪贴板/悬浮条`。
-所有可能慢的事情都在自己的线程里，音频回调只做入队和电平统计。
+所有可能慢的事情都在自己的线程里，音频回调只做入队、电平与频谱统计。
 
 ## 数据流
 
@@ -143,6 +143,6 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `gpulib.py` | 显卡加速库按需下载：把内置原生库与下载的 Vulkan 库拼到数据目录，首次 `import transcribe_cpp` 前用 `TRANSCRIBE_LIBRARY` 指过去 |
 | `outputs.py` | OSC、剪贴板、历史 |
 | `osc_in.py` | 接收 VRChat 的 `MuteSelf`（静音联动） |
-| `probes.py` | 首页状态点的判定与 UDP 端口归属查询 |
+| `probes.py` | 侧边栏状态点的判定与 UDP 端口归属查询 |
 | `ui/` | PySide6 界面（见下节） |
 | `models.py` | 模型定位、断点续传 |
