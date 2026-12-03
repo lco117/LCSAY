@@ -657,5 +657,20 @@
  "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "The hotkey is configured on the About page. Capture uses WASAPI loopback and follows the default playback device, so there is no driver choice: unplugging headphones or changing the default device switches to the new one automatically. With source language \"Auto\" the model detects what the other side speaks; the target language is what it gets translated into (usually the reverse of the microphone).",
  "翻译请求走本机代理端口": "Send translation requests through a local proxy port",
  "代理端口": "Proxy port",
- "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "When on, remote translation requests use this HTTP proxy port on 127.0.0.1 (Clash commonly uses 7897); local and LAN addresses still connect directly. When off, the system proxy applies."
+ "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "When on, remote translation requests use this HTTP proxy port on 127.0.0.1 (Clash commonly uses 7897); local and LAN addresses still connect directly. When off, the system proxy applies.",
+ "DeepL（官方接口，需填 API Key）": "DeepL (official API, API key required)",
+ "Google 翻译（Cloud Translation，需填 API Key）": "Google Translate (Cloud Translation, API key required)",
+ "测试连接": "Test connection",
+ "正在测试…": "Testing…",
+ "还没填写 {name} 的 API Key": "No {name} API key entered yet",
+ "{name} 返回的不是 JSON": "{name} did not return JSON",
+ "{name} 返回的结构不认识": "Unrecognised response from {name}",
+ "DeepL 密钥无效（403）": "Invalid DeepL key (403)",
+ "DeepL 本期字符额度已用完（456）": "DeepL character quota for this period is used up (456)",
+ "DeepL 限流了（{status}），稍后再试": "DeepL is rate limiting ({status}); try again later",
+ "DeepL 不支持当前的语言组合（{source} → {target}）：{message}": "DeepL does not support this language pair ({source} → {target}): {message}",
+ "DeepL 可用 · 本期已用 {used} / {limit} 字符": "DeepL OK · {used} / {limit} characters used this period",
+ "Google 限流或额度用完（429）：{message}": "Google rate limit or quota exceeded (429): {message}",
+ "Google 拒绝了请求（{status}），检查密钥与额度：{message}": "Google rejected the request ({status}); check key and quota: {message}",
+ "Google 翻译可用": "Google Translate OK"
 }

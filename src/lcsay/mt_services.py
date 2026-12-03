@@ -1,0 +1,301 @@
+"""机器翻译服务：DeepL 与 Google Cloud Translation（官方接口，用户自己填密钥）。
+
+两家都实现 `translator.Translator`，由 `translator.py` 末尾登记进后端表。
+
+和大模型那条路的不同：
+
+- 源语言会被服务当真。`auto` 时不发源语言，让对方自己判断。
+- 繁体和大模型那条路一致：向服务要简体，在本地转台湾正体；中文简繁互换不发请求。
+- 密钥一律放请求头（放 URL 里会跟着异常信息进日志），错误文案里再抹一遍。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any, ClassVar
+
+from .i18n import tr
+from .settings import ENGINE_DEEPL, ENGINE_GOOGLE
+from .translator import TranslatorError, _http_client, _is_disconnect
+from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
+
+log = logging.getLogger("translator")
+
+DEEPL_PRO_URL = "https://api.deepl.com"
+DEEPL_FREE_URL = "https://api-free.deepl.com"
+GOOGLE_URL = "https://translation.googleapis.com/language/translate/v2"
+
+
+class ServiceTranslator:
+    """两家共用的部分：连接池、单句时限、断线重试一次、繁体处理。"""
+
+    label = ""
+
+    def __init__(self, api_key: str, source_lang: str, target_lang: str,
+                 timeout: float = 12.0, proxy: str = "", base_url: str = "") -> None:
+        self.api_key = (api_key or "").strip()
+        self.source_lang = source_lang
+        self.target_lang = target_lang
+        self.timeout = float(timeout)
+        self.base_url = base_url.rstrip("/")
+        self._http = _http_client(self.base_url, self.timeout, proxy=proxy)
+        self.last_latency = 0.0
+        self.last_usage: Any = None
+        self.last_error = ""
+        self.reconnects = 0
+        self._local = threading.local()          # 两个翻译线程共用一个实例
+
+    # ---------- Translator 协议里按线程存的两项 ----------
+    @property
+    def deadline(self) -> float | None:
+        return getattr(self._local, "deadline", None)
+
+    @deadline.setter
+    def deadline(self, value: float | None) -> None:
+        self._local.deadline = value
+
+    @property
+    def last_window_reason(self) -> str:
+        return getattr(self._local, "reason", "")
+
+    @last_window_reason.setter
+    def last_window_reason(self, value: str) -> None:
+        self._local.reason = value or ""
+
+    # ---------- 请求 ----------
+    def _headers(self) -> dict[str, str]:
+        raise NotImplementedError
+
+    def _explain(self, status: int, message: str) -> str:
+        raise NotImplementedError
+
+    def _send(self, method: str, url: str, timeout: float | None = None,
+              **kwargs: Any) -> dict:
+        if not self.api_key:
+            raise TranslatorError(tr("还没填写 {name} 的 API Key", name=self.label))
+        limit = self.timeout if timeout is None else timeout
+        if self.deadline is not None:
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                raise TranslatorError("超过单句时限")
+            limit = min(limit, left)
+        for attempt in (0, 1):
+            try:
+                resp = self._http.request(method, url, headers=self._headers(),
+                                          timeout=limit, **kwargs)
+                break
+            except Exception as exc:
+                if attempt or not _is_disconnect(exc):
+                    raise TranslatorError(self._scrub(f"翻译请求失败：{exc}")) from exc
+                self.reconnects += 1
+        if resp.status_code >= 400:
+            raise TranslatorError(self._scrub(
+                self._explain(resp.status_code, _error_message(resp))))
+        try:
+            data = resp.json()
+        except ValueError as exc:
+            raise TranslatorError(tr("{name} 返回的不是 JSON", name=self.label)) from exc
+        if not isinstance(data, dict):
+            raise TranslatorError(tr("{name} 返回的结构不认识", name=self.label))
+        return data
+
+    def _scrub(self, text: str) -> str:
+        return text.replace(self.api_key, "***") if self.api_key else text
+
+    def _translate(self, texts: list[str], context: str) -> list[str]:
+        raise NotImplementedError
+
+    # ---------- 对外 ----------
+    def check(self, timeout: float = 8.0) -> str:
+        """连通与密钥检查（不带任何文本、不消耗字符）。成功返回一句说明。"""
+        raise NotImplementedError
+
+    def warmup(self, timeout: float = 5.0) -> float:
+        t0 = time.time()
+        try:
+            self.check(timeout)
+        except TranslatorError as exc:
+            self.last_error = str(exc)
+            log.info("翻译服务预热失败（不影响使用）：%s", exc)
+            return -1.0
+        self.last_error = ""
+        return time.time() - t0
+
+    def close(self) -> None:
+        try:
+            self._http.close()
+        except Exception:                        # noqa: BLE001
+            pass
+
+    def _script_only(self, sentence: str) -> str | None:
+        """中文简繁互换不用问服务；返回 None 表示要正常翻译。"""
+        source, target = self.source_lang, self.target_lang
+        if (HANT not in (source, target) or base_lang(source) != "zh"
+                or base_lang(target) != "zh" or has_kana_or_hangul(sentence)):
+            return None
+        return for_translated(sentence, target)
+
+    def _localize(self, text: str) -> str:
+        return for_translated(text, HANT) if self.target_lang == HANT else text
+
+    def _run(self, sentences: list[str], context: str = "") -> list[str]:
+        t0 = time.time()
+        try:
+            out = self._translate(sentences, context)
+        except TranslatorError as exc:
+            self.last_error = str(exc)
+            raise
+        if len(out) != len(sentences):
+            raise TranslatorError(tr("{name} 返回的结构不认识", name=self.label))
+        self.last_latency = time.time() - t0
+        self.last_error = ""
+        return [self._localize(text.strip()) for text in out]
+
+    def translate_window(self, ctx: list[str], sentence: str) -> tuple[str, str] | None:
+        sentence = (sentence or "").strip()
+        if not sentence:
+            return None
+        self.last_window_reason = ""
+        local = self._script_only(sentence)
+        if local is not None:
+            return (sentence, local)
+        context = next((c.strip() for c in reversed(ctx or []) if c and c.strip()), "")
+        try:
+            dst = self._run([sentence], context)[0]
+        except TranslatorError as exc:
+            self.last_window_reason = "error"
+            log.warning("%s", exc)
+            return None
+        if not dst:
+            self.last_window_reason = "empty"
+            return None
+        return (sentence, dst)
+
+    def translate_batch(self, sentences: list[str]) -> list[tuple[str, str]]:
+        sentences = [s.strip() for s in sentences if s and s.strip()]
+        if not sentences:
+            return []
+        local = [self._script_only(s) for s in sentences]
+        if all(item is not None for item in local):
+            return [(s, str(d)) for s, d in zip(sentences, local, strict=True)]
+        return list(zip(sentences, self._run(sentences), strict=True))
+
+
+def _error_message(resp: Any) -> str:
+    """两家的错误体：DeepL `{"message": …}`，Google `{"error": {"message": …}}`。"""
+    try:
+        data = resp.json()
+        error = data.get("error") if isinstance(data.get("error"), dict) else data
+        message = str(error.get("message") or "")
+    except (ValueError, AttributeError):
+        message = ""
+    return (message or str(resp.text or ""))[:200]
+
+
+class DeepLTranslator(ServiceTranslator):
+    label = "DeepL"
+    #: 目标语言里写法和我们代码不一样的几个；其余直接转大写，不支持的由 DeepL 报错
+    _TARGETS: ClassVar[dict[str, str]] = {
+        "en": "EN-US", "pt": "PT-BR", "zh": "ZH-HANS", HANT: "ZH-HANS"}
+
+    def __init__(self, api_key: str, source_lang: str, target_lang: str,
+                 timeout: float = 12.0, proxy: str = "") -> None:
+        # 免费版密钥以 :fx 结尾，走另一个域名
+        free = (api_key or "").strip().endswith(":fx")
+        super().__init__(api_key, source_lang, target_lang, timeout, proxy,
+                         DEEPL_FREE_URL if free else DEEPL_PRO_URL)
+
+    def _headers(self) -> dict[str, str]:
+        return {"Authorization": f"DeepL-Auth-Key {self.api_key}"}
+
+    def _explain(self, status: int, message: str) -> str:
+        if status == 403:
+            return tr("DeepL 密钥无效（403）")
+        if status == 456:
+            return tr("DeepL 本期字符额度已用完（456）")
+        if status in (429, 529):
+            return tr("DeepL 限流了（{status}），稍后再试", status=status)
+        # 支持哪些语言以服务端为准（它在加语言），不在本地写死清单
+        if status == 400 and "_lang" in message:
+            return tr("DeepL 不支持当前的语言组合（{source} → {target}）：{message}",
+                      source=self.source_lang, target=self.target_lang, message=message)
+        return f"DeepL HTTP {status} - {message}"
+
+    def target_code(self) -> str:
+        return self._TARGETS.get(self.target_lang, self.target_lang.upper())
+
+    def source_code(self) -> str:
+        if self.source_lang in ("", "auto"):
+            return ""
+        return base_lang(self.source_lang).split("-")[0].upper()
+
+    def _translate(self, texts: list[str], context: str) -> list[str]:
+        body: dict[str, Any] = {"text": texts, "target_lang": self.target_code()}
+        if self.source_code():
+            body["source_lang"] = self.source_code()
+        if context:
+            body["context"] = context
+        data = self._send("POST", f"{self.base_url}/v2/translate", json=body)
+        return [str(item.get("text") or "") for item in data.get("translations") or []]
+
+    def check(self, timeout: float = 8.0) -> str:
+        data = self._send("GET", f"{self.base_url}/v2/usage", timeout=timeout)
+        return tr("DeepL 可用 · 本期已用 {used} / {limit} 字符",
+                  used=data.get("character_count", "?"),
+                  limit=data.get("character_limit", "?"))
+
+
+class GoogleTranslator(ServiceTranslator):
+    label = "Google"
+    _CODES: ClassVar[dict[str, str]] = {"zh": "zh-CN", HANT: "zh-TW"}
+
+    def __init__(self, api_key: str, source_lang: str, target_lang: str,
+                 timeout: float = 12.0, proxy: str = "") -> None:
+        super().__init__(api_key, source_lang, target_lang, timeout, proxy, GOOGLE_URL)
+
+    def _headers(self) -> dict[str, str]:
+        return {"X-goog-api-key": self.api_key}
+
+    def _explain(self, status: int, message: str) -> str:
+        if status == 429:
+            return tr("Google 限流或额度用完（429）：{message}", message=message)
+        if status in (400, 401, 403):
+            return tr("Google 拒绝了请求（{status}），检查密钥与额度：{message}",
+                      status=status, message=message)
+        return f"Google HTTP {status} - {message}"
+
+    def target_code(self) -> str:
+        # 繁体也向它要简体，在本地转（见模块头）
+        return "zh-CN" if self.target_lang == HANT else self._CODES.get(
+            self.target_lang, self.target_lang)
+
+    def source_code(self) -> str:
+        if self.source_lang in ("", "auto"):
+            return ""
+        return self._CODES.get(self.source_lang, self.source_lang)
+
+    def _translate(self, texts: list[str], context: str) -> list[str]:
+        body: dict[str, Any] = {"q": texts, "target": self.target_code(), "format": "text"}
+        if self.source_code():
+            body["source"] = self.source_code()
+        data = self._send("POST", self.base_url, json=body)
+        items = (data.get("data") or {}).get("translations") or []
+        return [str(item.get("translatedText") or "") for item in items]
+
+    def check(self, timeout: float = 8.0) -> str:
+        self._send("GET", f"{self.base_url}/languages", timeout=timeout)
+        return tr("Google 翻译可用")
+
+
+_SERVICES: dict[str, tuple[type[DeepLTranslator] | type[GoogleTranslator], str]] = {
+    ENGINE_DEEPL: (DeepLTranslator, "deepl_api_key"),
+    ENGINE_GOOGLE: (GoogleTranslator, "google_api_key"),
+}
+
+
+def build_service(settings: Any) -> ServiceTranslator:
+    cls, key = _SERVICES[settings.engine]
+    return cls(getattr(settings, key, ""), settings.source_lang, settings.target_lang,
+               timeout=settings.timeout_s, proxy=settings.translate_proxy)

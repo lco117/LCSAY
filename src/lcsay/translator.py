@@ -31,7 +31,14 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
-from .settings import ENGINE_INDEX, ENGINE_LOCAL, ENGINE_OPENAI, ENGINE_PRESETS, LANG_NAMES
+from .settings import (
+    ENGINE_INDEX,
+    ENGINE_LOCAL,
+    ENGINE_OPENAI,
+    ENGINE_PRESETS,
+    LANG_NAMES,
+    SERVICE_ENGINES,
+)
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")
@@ -137,8 +144,8 @@ def register_backend(name: str, factory: BackendFactory, preset: dict | None = N
 
 
 def unregister_backend(name: str) -> None:
-    """撤销登记（测试用）。不会动内置的三个。"""
-    if name in (ENGINE_INDEX, ENGINE_OPENAI, ENGINE_LOCAL):
+    """撤销登记（测试用）。不会动内置的几个。"""
+    if name in (ENGINE_INDEX, ENGINE_OPENAI, ENGINE_LOCAL, *SERVICE_ENGINES):
         return
     _BACKENDS.pop(name, None)
     ENGINE_PRESETS.pop(name, None)
@@ -314,6 +321,7 @@ class LLMTranslator:
         )
         self.last_usage: dict | None = None
         self.last_latency: float = 0.0
+        self.last_error: str = ""
         self.reconnects: int = 0
         self._reconnect_lock = threading.Lock()
         # "1 出被判掉的原因"："" = 没跑或被采纳；"echo" = 接着上文说；"bad" = 撞车/跑偏。
@@ -462,7 +470,9 @@ class LLMTranslator:
         try:
             resp = self._create(kwargs)
         except Exception as exc:
-            raise TranslatorError(f"翻译请求失败：{exc}") from exc
+            self.last_error = f"翻译请求失败：{exc}"
+            raise TranslatorError(self.last_error) from exc
+        self.last_error = ""
         self.last_latency = time.time() - t0
         usage = resp.get("usage")
         self.last_usage = usage if isinstance(usage, dict) else None
@@ -757,7 +767,15 @@ class MockTranslator:
         return [(s, f"[{self.cfg.target_lang.upper()}] {s}") for s in sentences]
 
 
-# ---- 内置后端：三个预置共用同一个 OpenAI 兼容客户端，只是端点不同 ----
+def _build_service_translator(settings) -> Translator:
+    from .mt_services import build_service  # 它反过来用本模块的连接工具
+
+    return build_service(settings)
+
+
+# ---- 内置后端：前三个预置共用同一个 OpenAI 兼容客户端，只是端点不同 ----
 register_backend(ENGINE_INDEX, _build_llm_translator)
 register_backend(ENGINE_OPENAI, _build_llm_translator)
 register_backend(ENGINE_LOCAL, _build_llm_translator, cli=False)   # 需要本机服务在跑
+for _name in SERVICE_ENGINES:
+    register_backend(_name, _build_service_translator)

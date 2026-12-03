@@ -147,7 +147,8 @@ def test_builtin_backends_are_registered_and_satisfy_protocol():
     from lcsay import translator as tm
 
     assert {"index", "openai", "local"} <= set(tm.backend_names())
-    assert tm.cli_backend_names() == ["index", "openai"]            # local 需要本机服务，不进 CLI
+    # local 需要本机服务，不进 CLI
+    assert tm.cli_backend_names() == ["index", "openai", "deepl", "google"]
     assert isinstance(tm.MockTranslator(), tm.Translator)
     assert isinstance(tm.LLMTranslator(tm.TranslatorConfig()), tm.Translator)
 

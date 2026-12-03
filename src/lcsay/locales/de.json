@@ -657,5 +657,20 @@
  "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "Die Hotkey wird auf der Seite „Über“ eingestellt. Aufgenommen wird per WASAPI-Loopback vom Standard-Wiedergabegerät, daher keine Treiberwahl: Beim Abziehen der Kopfhörer oder Gerätewechsel wird automatisch auf das neue Gerät gewechselt. Bei Quellsprache „Auto“ erkennt das Modell die Sprache des Gegenübers; die Zielsprache ist die, in die übersetzt wird (meist umgekehrt zum Mikrofon).",
  "翻译请求走本机代理端口": "Übersetzungsanfragen über lokalen Proxy-Port senden",
  "代理端口": "Proxy-Port",
- "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "Wenn aktiv, laufen Anfragen an entfernte Übersetzer über diesen HTTP-Proxy-Port auf 127.0.0.1 (Clash nutzt meist 7897); lokale und LAN-Adressen werden direkt verbunden. Wenn aus, gilt der Systemproxy."
+ "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "Wenn aktiv, laufen Anfragen an entfernte Übersetzer über diesen HTTP-Proxy-Port auf 127.0.0.1 (Clash nutzt meist 7897); lokale und LAN-Adressen werden direkt verbunden. Wenn aus, gilt der Systemproxy.",
+ "DeepL（官方接口，需填 API Key）": "DeepL (offizielle API, API-Schlüssel nötig)",
+ "Google 翻译（Cloud Translation，需填 API Key）": "Google Übersetzer (Cloud Translation, API-Schlüssel nötig)",
+ "测试连接": "Verbindung testen",
+ "正在测试…": "Wird getestet…",
+ "还没填写 {name} 的 API Key": "Noch kein API-Schlüssel für {name} eingetragen",
+ "{name} 返回的不是 JSON": "{name} hat kein JSON geliefert",
+ "{name} 返回的结构不认识": "Unbekannte Antwortstruktur von {name}",
+ "DeepL 密钥无效（403）": "Ungültiger DeepL-Schlüssel (403)",
+ "DeepL 本期字符额度已用完（456）": "DeepL-Zeichenkontingent dieses Zeitraums aufgebraucht (456)",
+ "DeepL 限流了（{status}），稍后再试": "DeepL drosselt ({status}); später erneut versuchen",
+ "DeepL 不支持当前的语言组合（{source} → {target}）：{message}": "DeepL unterstützt dieses Sprachpaar nicht ({source} → {target}): {message}",
+ "DeepL 可用 · 本期已用 {used} / {limit} 字符": "DeepL OK · {used} / {limit} Zeichen in diesem Zeitraum",
+ "Google 限流或额度用完（429）：{message}": "Google: Drosselung oder Kontingent erschöpft (429): {message}",
+ "Google 拒绝了请求（{status}），检查密钥与额度：{message}": "Google hat die Anfrage abgelehnt ({status}); Schlüssel und Kontingent prüfen: {message}",
+ "Google 翻译可用": "Google Übersetzer OK"
 }

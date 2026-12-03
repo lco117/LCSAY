@@ -25,7 +25,8 @@ from .secrets import harden, protect, replace_keeping_acl, unprotect
 log = logging.getLogger("settings")
 
 # 落盘时要加密的字段：API key 与 GitHub 只读 token
-SECRET_FIELDS = ("api_key", "update_token", "remote_api_key")
+SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
+                 "google_api_key")
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -420,6 +421,10 @@ LOCAL_QUANTS: dict[str, dict] = {
 ENGINE_INDEX = "index"
 ENGINE_OPENAI = "openai"
 ENGINE_LOCAL = "local"
+ENGINE_DEEPL = "deepl"
+ENGINE_GOOGLE = "google"
+#: 机器翻译服务（不是大模型端点）：各用各的密钥字段，源语言 auto 会原样交给服务
+SERVICE_ENGINES = (ENGINE_DEEPL, ENGINE_GOOGLE)
 
 ENGINE_PRESETS = {
     ENGINE_LOCAL: {
@@ -447,6 +452,20 @@ ENGINE_PRESETS = {
         "api_key": "sk-local",
         "user_agent": "",
         "bili_mode": False,
+    },
+    ENGINE_DEEPL: {
+        "label": "DeepL（官方接口，需填 API Key）",
+        "base_url": "https://api.deepl.com",
+        "model": "deepl",
+        "api_key": "",
+        "user_agent": "",
+    },
+    ENGINE_GOOGLE: {
+        "label": "Google 翻译（Cloud Translation，需填 API Key）",
+        "base_url": "https://translation.googleapis.com/language/translate/v2",
+        "model": "nmt",
+        "api_key": "",
+        "user_agent": "",
     },
 }
 
@@ -513,6 +532,9 @@ class Settings:
     # 从这里加，识别/翻译/界面三处一起生效，不用改代码也不用等新版本。
     custom_langs: str = ""
     timeout_s: float = 12.0
+    # DeepL / Google 的密钥分开存：切引擎时上面那个 api_key 会被预设覆盖，这两个不动
+    deepl_api_key: str = ""
+    google_api_key: str = ""
     # 翻译请求走本机代理（Clash 之类的 HTTP 端口）。默认关：没开代理软件的人
     # 打开它等于所有翻译都连不上。本机与局域网端点永远直连。
     translate_proxy_enabled: bool = False

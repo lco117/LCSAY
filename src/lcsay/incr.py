@@ -40,6 +40,7 @@ from dataclasses import dataclass, field
 from . import romanize
 from .cache import TranslationCache
 from .chunking import build_messages, cap_pages, format_pair, merge_bubble, resolve_separator
+from .settings import SERVICE_ENGINES
 
 log = logging.getLogger("incr")
 
@@ -326,7 +327,10 @@ class IncrementalTranslator:
             source = getattr(cfg, "ocr_source_lang", "")
         mine = getattr(cfg, "source_lang", "")
         target = target or getattr(cfg, "target_lang", "")
-        if not source or (source == "auto" and "zh-Hant" not in (target, mine)):
+        # 机器翻译服务会把源语言当真，`auto` 要原样交给它自己判断
+        detects = getattr(cfg, "engine", "") in SERVICE_ENGINES
+        if not source or (source == "auto" and not detects
+                          and "zh-Hant" not in (target, mine)):
             source = mine
         # 涉及繁体时 `auto` 必须原样带过去：沿用我的源语言会被当成简繁互换而不翻译
         if target == getattr(cfg, "target_lang", "") and source == mine:

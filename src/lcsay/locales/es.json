@@ -657,5 +657,20 @@
  "触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。": "El atajo se configura en la página Acerca de. La captura usa loopback WASAPI y sigue el dispositivo predeterminado, así que no hay elección de controlador: al desconectar auriculares o cambiar de dispositivo se cambia automáticamente al nuevo. Con idioma de origen \"Auto\" el modelo detecta qué habla el otro; el de destino es al que se traduce (normalmente al revés que el micrófono).",
  "翻译请求走本机代理端口": "Enviar las traducciones por un puerto proxy local",
  "代理端口": "Puerto proxy",
- "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "Activado, las traducciones remotas usan este puerto proxy HTTP en 127.0.0.1 (Clash suele usar 7897); las direcciones locales y de la red local se conectan directamente. Desactivado, se usa el proxy del sistema."
+ "打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "Activado, las traducciones remotas usan este puerto proxy HTTP en 127.0.0.1 (Clash suele usar 7897); las direcciones locales y de la red local se conectan directamente. Desactivado, se usa el proxy del sistema.",
+ "DeepL（官方接口，需填 API Key）": "DeepL (API oficial, requiere clave)",
+ "Google 翻译（Cloud Translation，需填 API Key）": "Google Translate (Cloud Translation, requiere clave)",
+ "测试连接": "Probar conexión",
+ "正在测试…": "Probando…",
+ "还没填写 {name} 的 API Key": "Aún no se ha introducido la clave de API de {name}",
+ "{name} 返回的不是 JSON": "{name} no devolvió JSON",
+ "{name} 返回的结构不认识": "Respuesta no reconocida de {name}",
+ "DeepL 密钥无效（403）": "Clave de DeepL no válida (403)",
+ "DeepL 本期字符额度已用完（456）": "Cuota de caracteres de DeepL agotada (456)",
+ "DeepL 限流了（{status}），稍后再试": "DeepL está limitando las peticiones ({status}); inténtelo más tarde",
+ "DeepL 不支持当前的语言组合（{source} → {target}）：{message}": "DeepL no admite este par de idiomas ({source} → {target}): {message}",
+ "DeepL 可用 · 本期已用 {used} / {limit} 字符": "DeepL disponible · {used} / {limit} caracteres usados",
+ "Google 限流或额度用完（429）：{message}": "Google: límite o cuota superados (429): {message}",
+ "Google 拒绝了请求（{status}），检查密钥与额度：{message}": "Google rechazó la petición ({status}); revise la clave y la cuota: {message}",
+ "Google 翻译可用": "Google Translate disponible"
 }

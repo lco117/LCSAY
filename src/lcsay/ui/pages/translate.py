@@ -4,6 +4,7 @@
 
 from __future__ import annotations
 
+import copy
 import logging
 import threading
 
@@ -16,11 +17,14 @@ from PySide6.QtWidgets import (
 
 from ...i18n import current_language, tr
 from ...settings import (
+    ENGINE_DEEPL,
+    ENGINE_GOOGLE,
     ENGINE_LOCAL,
     ENGINE_PRESETS,
     ISO_LANGS,
     LANG_LABELS,
     LOCAL_QUANTS,
+    SERVICE_ENGINES,
     refresh_languages,
 )
 from ..context import AppContext
@@ -79,6 +83,10 @@ class TranslatePage(Page):
             edit = form.entry(key, None, password=secret)
             head = form.add_row(label, edit)
             self._remote_rows += [head, edit]
+        self._llm_rows = list(self._remote_rows)
+        self._service_rows = self._build_service_rows(form, card)
+        for rows in self._service_rows.values():
+            self._remote_rows += rows
         start = form.grid.count()
         form.check("translate_proxy_enabled", "翻译请求走本机代理端口")
         form.spin("translate_proxy_port", "代理端口", 1, 65535, 1, width=90)
@@ -125,6 +133,50 @@ class TranslatePage(Page):
         self._apply_local_visibility()
         self._refresh_mt_local_labels()
 
+    # ---------- DeepL / Google ----------
+    def _build_service_rows(self, form: FormBuilder,
+                            parent: QWidget) -> dict[str, list[QWidget]]:
+        """每家一组：密钥框 + 「测试连接」。只显示当前引擎那一组。"""
+        groups: dict[str, list[QWidget]] = {}
+        self.test_labels: dict[str, QLabel] = {}
+        for engine, key, label in ((ENGINE_DEEPL, "deepl_api_key", "DeepL API Key"),
+                                   (ENGINE_GOOGLE, "google_api_key", "Google API Key")):
+            start = form.grid.count()
+            form.add_row(label, form.entry(key, None, password=True))
+            button = QPushButton(tr("测试连接"), parent)
+            button.clicked.connect(lambda _c=False, e=engine: self._test_service(e))
+            result = QLabel("", parent)
+            result.setProperty("role", "hint")
+            result.setWordWrap(True)
+            row = hbox(button, 10, result)
+            row.setStretchFactor(result, 1)
+            form.add_row("", row)
+            self.test_labels[engine] = result
+            groups[engine] = form.widgets_since(start)
+        return groups
+
+    def _test_service(self, engine: str) -> None:
+        s = copy.copy(self.ctx.settings)
+        s.engine = engine
+        self.test_labels[engine].setText(tr("正在测试…"))
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            from ...mt_services import build_service
+
+            service = None
+            try:
+                service = build_service(s)
+                text = service.check()
+            except Exception as exc:            # noqa: BLE001
+                text = str(exc)
+            finally:
+                if service is not None:
+                    service.close()
+            post("mt_test_done", {"engine": engine, "text": text})
+
+        threading.Thread(target=work, name="mt-test", daemon=True).start()
+
     # ---------- 本地模型块 ----------
     def _build_local_rows(self, form: FormBuilder, parent: QWidget) -> list[QWidget]:
         """本地模型那几行：直接排进同一张网格（标签列才对得齐），返回整组控件。"""
@@ -165,8 +217,14 @@ class TranslatePage(Page):
     def _apply_local_visibility(self) -> None:
         """「使用本地翻译模型」：云端那三行与本地那一块互斥显示。"""
         local = bool(self.ctx.settings.mt_local_enabled)
+        engine = self.ctx.settings.engine
         for widget in self._remote_rows:
             widget.setVisible(not local)
+        for widget in self._llm_rows:
+            widget.setVisible(not local and engine not in SERVICE_ENGINES)
+        for name, rows in self._service_rows.items():
+            for widget in rows:
+                widget.setVisible(not local and engine == name)
         for widget in self._local_rows:
             widget.setVisible(local)
         self.mt_progress_text.setVisible(local and bool(self.mt_progress_text.text()))
@@ -184,6 +242,7 @@ class TranslatePage(Page):
             s.restore_remote_endpoint()
         self._engine_before = s.engine
         self.form.reload()
+        self._apply_local_visibility()
         self.ctx.schedule_save()
 
     def _on_engine_change(self, engine: str) -> None:
@@ -321,6 +380,10 @@ class TranslatePage(Page):
             label = tr("推理运行时") if stage == "runtime" else tr("模型文件")
             self.mt_progress_text.setText(
                 f"{label} {have / 1048576:.1f} / {total / 1048576:.1f} MB · {percent:.0f}%")
+        elif name == "mt_test_done":
+            result = self.test_labels.get(str(payload.get("engine")))
+            if result is not None:
+                result.setText(str(payload.get("text") or ""))
         elif name == "mt_local_done":
             self._on_mt_local_done(payload)
         elif name == "mt_local_load_done":
