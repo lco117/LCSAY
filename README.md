@@ -18,10 +18,7 @@
   <img src="https://img.shields.io/badge/UI%20languages-7-4da3ff" alt="7 UI languages">
 </p>
 
-<p align="center">
-  <b>⚡ Stop talking → translation in VRChat's chatbox in about <code>0.8–1.1 s</code></b><br>
-  <sub>RTX 3060 Laptop, hotkey mode, measured 2026-12-03 · CPU only: 1.7–2.4 s · <a href="docs/BENCHMARKS.md">how it was measured</a></sub>
-</p>
+<p align="center"><strong>⚡ translation in VRChat&#39;s chatbox in about <code>0.8–1.1 s</code></strong><br><sub>RTX 3060, measured 2026-12-03 · CPU: 1.7–2.4 s · <a href="docs/BENCHMARKS.md">how it was measured</a></sub></p>
 
 <p align="center">
   <img src="docs/assets/demo.gif" width="720" alt="Live captions while you speak">
