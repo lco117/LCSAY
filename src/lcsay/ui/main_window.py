@@ -1,4 +1,4 @@
-"""主窗口：标题栏 + 左侧边栏 + 页面区 + 底部状态栏。"""
+"""主窗口：标题栏 + 左侧边栏（底部是四个状态点）+ 页面区 + 底部状态栏。"""
 
 from __future__ import annotations
 
@@ -20,10 +20,12 @@ from ..i18n import tr
 from ..paths import asset_path
 from ..ui_common import status_level
 from .context import AppContext
+from .controllers import ensure_controllers
 from .dialogs.host import OverlayHost
 from .pages import PAGES, Page, build_page, page_index
 from .theme import Tokens
 from .widgets.sidebar import Sidebar
+from .widgets.statusdot import StatusDot
 from .window import FramelessWindow, TitleBar
 
 log = logging.getLogger("ui.main")
@@ -32,6 +34,9 @@ log = logging.getLogger("ui.main")
 PAGE_FADE_MS = 160
 MIN_SIZE = (1000, 700)
 DEFAULT_SIZE = (1200, 820)
+#: (探测项, 圆点旁的短标签, 点了跳到哪一页)
+STATUS_DOTS = (("osc", "OSC", "output"), ("asr", "识别", "asr"), ("mt", "翻译", "translate"),
+               ("mic", "麦克风", "asr"))
 
 
 def nav_groups() -> dict[int, str]:
@@ -119,6 +124,7 @@ class MainWindow(FramelessWindow):
 
         self.pages: list[Page] = []
         self._build_pages()
+        self._build_status()
         self.sidebar.set_current(0, animate=False)
         self.stack.setCurrentIndex(0)
 
@@ -154,12 +160,44 @@ class MainWindow(FramelessWindow):
         self._build_pages()
         self.stack.setCurrentIndex(index)
         self.sidebar.set_labels([tr(spec.label) for spec in PAGES], nav_groups())
+        self._relabel_status()
         self.setWindowTitle(f"{tr(APP_TITLE)} v{__version__}")
         self.title_bar.title_label.setText(self.windowTitle())
         self.title_bar.set_theme(self.ctx.tokens, theme_text(self.ctx.tokens))
         new_area = self.pages[index].scroll_area
         if scroll is not None and new_area is not None:
             new_area.verticalScrollBar().setValue(scroll)
+
+    # ---------- 状态点 ----------
+    def _build_status(self) -> None:
+        ensure_controllers(self.ctx)
+        assert self.ctx.health is not None
+        self.dots: dict[str, StatusDot] = {}
+        for name, label, page in STATUS_DOTS:
+            dot = StatusDot(label, self.sidebar)
+            dot.clicked.connect(lambda _c=False, n=name, k=page: self._on_dot(n, k))
+            self.dots[name] = dot
+        self.sidebar.set_footer(tr("状态"), list(self.dots.values()))
+        self.ctx.health.changed.connect(self._refresh_dots)
+        self._refresh_dots()
+
+    def _relabel_status(self) -> None:
+        self.sidebar.set_footer_title(tr("状态"))
+        for name, label, _page in STATUS_DOTS:
+            self.dots[name].set_label(label)
+
+    def _refresh_dots(self) -> None:
+        assert self.ctx.health is not None
+        for name, dot in self.dots.items():
+            dot.set_probe(self.ctx.health.probes[name])
+
+    def _on_dot(self, name: str, page: str) -> None:
+        """点圆点：重探一次，并跳到能改它的那一页。"""
+        assert self.ctx.health is not None
+        if name == "mt":
+            self.ctx.health.check_translation()
+        self.ctx.health.refresh()
+        self.show_page_key(page)
 
     @property
     def current_page(self) -> Page:
@@ -200,6 +238,8 @@ class MainWindow(FramelessWindow):
     def _on_state(self, state: dict) -> None:
         if self.isMinimized() or not self.isVisible():
             return
+        if self.ctx.health is not None:         # 状态点每一页都看得见：到点就重探
+            self.ctx.health.tick()
         try:
             self.current_page.on_state(state)
         except Exception as exc:                # noqa: BLE001
@@ -218,6 +258,8 @@ class MainWindow(FramelessWindow):
     def _on_theme(self, tokens: Tokens) -> None:
         self.title_bar.set_theme(tokens, theme_text(tokens))
         self.sidebar.set_tokens(tokens)
+        for dot in self.dots.values():
+            dot.update()
 
     # ---------- 位置 / 关闭 ----------
     def _place_initially(self) -> None:

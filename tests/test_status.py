@@ -122,17 +122,24 @@ def test_dots_follow_results_and_jump_to_pages(qtbot, ctx):
     win = MainWindow(ctx)
     qtbot.addWidget(win)
     win.show_page(page_index("home"))
-    page = win.current_page
     health = ctx.health
     assert health is not None and not health.started    # 没 start：不探测、不联网
     ctx.bridge.engine_event.emit("published", {"dst": "a", "translate_ms": 320})
-    assert page.dots["mt"].level == OK and "320" in page.dots["mt"].toolTip()
+    assert win.dots["mt"].level == OK and "320" in win.dots["mt"].toolTip()
     ctx.bridge.engine_event.emit("untranslated", {"src": "a"})
-    assert page.dots["mt"].level == BAD
+    assert win.dots["mt"].level == BAD
+    assert win.dots["mt"].badge() == "异常"
     ctx.bridge.engine_event.emit("status_probe", {"osc": Probe(OK, "好")})
-    assert page.dots["osc"].level == OK
-    page.dots["osc"].click()
+    assert win.dots["osc"].level == OK and win.dots["osc"].badge() == ""
+    win.dots["osc"].click()
     assert win.current_page.spec.key == "output"
+    win.sidebar.set_collapsed(True, animate=False)        # 折叠后标题收成细线，圆点还在
+    assert win.sidebar.footer_header is not None and win.sidebar.footer_header.text() == ""
+    ticked: list[bool] = []
+    health.tick = lambda: ticked.append(True)             # 不在首页也照样重探
+    win.show()
+    win._on_state({"phase": "ready"})
+    assert ticked
     win.allow_close()
 
 

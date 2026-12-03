@@ -1,4 +1,4 @@
-"""左侧边栏：九个页签（可分组）+ 选中指示条（滑动动画）+ 折叠成只剩图标。
+"""左侧边栏：九个页签（可分组）+ 选中指示条（滑动动画）+ 底部状态区 + 折叠成只剩图标。
 
 折叠按钮放在标题栏最左边（`window.TitleBar`），这里只管自己的宽度。
 """
@@ -132,6 +132,7 @@ class Sidebar(QWidget):
             self.buttons.append(button)
         list_layout.addStretch(1)
         outer.addWidget(self._list, 1)
+        self.footer_header: _GroupHeader | None = None
 
         self._indicator = _Indicator(self._list, tokens.accent)
         self._indicator.raise_()
@@ -150,6 +151,22 @@ class Sidebar(QWidget):
         self._refresh_texts()
         self._refresh_icons()
         self._place_indicator(animate=False)
+
+    # ---------- 底部 ----------
+    def set_footer(self, title: str, rows: Sequence[QWidget]) -> None:
+        """钉在最下面的一组（状态点）。折叠时标题变成一条细线，行自己按宽度画。"""
+        layout = self.layout()
+        assert layout is not None and self.footer_header is None
+        self.footer_header = _GroupHeader(title, self)
+        layout.addWidget(self.footer_header)
+        for row in rows:
+            layout.addWidget(row)
+        self._refresh_texts()
+
+    def set_footer_title(self, title: str) -> None:
+        if self.footer_header is not None:
+            self.footer_header.title = title
+            self._refresh_texts()
 
     # ---------- 状态 ----------
     @property
@@ -224,7 +241,8 @@ class Sidebar(QWidget):
         show = not self._collapsed
         for button, (_icon, label) in zip(self.buttons, self._items, strict=True):
             button.setText(f"  {label}" if show else "")
-        for header in self.headers.values():
+        footer = [self.footer_header] if self.footer_header is not None else []
+        for header in [*self.headers.values(), *footer]:
             header.show_title(show, self._tokens.border)
 
     def _refresh_icons(self) -> None:

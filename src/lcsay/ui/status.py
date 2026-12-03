@@ -1,4 +1,4 @@
-"""首页四个状态点背后的数据：定时在后台线程里探测，翻译一项平时跟着实际结果走。
+"""侧边栏四个状态点背后的数据：定时在后台线程里探测，翻译一项平时跟着实际结果走。
 
 `start()` 之前什么都不探测（测试与截图脚本里不联网、不枚举进程）。
 """
@@ -31,7 +31,7 @@ from .context import AppContext
 
 log = logging.getLogger("ui.status")
 
-#: 首页看得见时多久重探一次
+#: 主窗口看得见时多久重探一次
 REFRESH_S = 3.0
 NAMES = ("osc", "asr", "mt", "mic")
 
@@ -64,7 +64,7 @@ class StatusController(QObject):
 
     # ---------- 周期探测 ----------
     def tick(self) -> None:
-        """首页每帧都会调：到点了才真的探测。"""
+        """主窗口每帧都会调：到点了才真的探测。"""
         if not self.started or self.ctx.closing or time.monotonic() < self._next:
             return
         if self._mt_key != self._translation_key():
