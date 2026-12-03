@@ -652,7 +652,7 @@ class Settings:
 
     # ---- 杂项 ----
     log_level: str = "INFO"
-    # 首次运行向导走过的标记：走过就不再自动弹（「模型与关于」页可以重看）。
+    # 首次运行向导走过的标记：走过就不再自动弹（「关于」页可以重看）。
     wizard_done: bool = False
     # 配置文件格式版本。
     #   1 = 1.1.0 起：auto_load_model 默认改成 False（老配置存着 True，跟一次新默认）。

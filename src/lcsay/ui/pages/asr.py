@@ -233,7 +233,7 @@ class AsrPage(Page):
         holder.setLayout(hbox(reset, -1))
         form.add_full(holder)
         form.hint("触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，"
-                  "所以不提供驱动选择：拔耳机或换默认设备时会提示重连。源语言选「自动」"
+                  "所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」"
                   "由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。")
         self.body.addWidget(card)
 

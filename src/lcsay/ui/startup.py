@@ -106,7 +106,7 @@ class StartupController(QObject):
         self.ctx.settings.wizard_done = True
         self.ctx.schedule_save()
         if skipped:
-            self.ctx.flash(tr("向导已跳过（「模型与关于」页可以重看）"))
+            self.ctx.flash(tr("向导已跳过（「关于」页可以重看）"))
         self._later(AFTER_WIZARD_MS, self.first_run_check)
 
     # ---------- 首次运行 ----------

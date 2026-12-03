@@ -61,7 +61,8 @@ def build_parser() -> argparse.ArgumentParser:
     p.add_argument("--version", action="version", version=f"LCSAY {__version__}")
     p.add_argument("--list-devices", action="store_true", help=tr("列出可用麦克风"))
     p.add_argument("--fetch-model", action="store_true", help=tr("下载 ASR 模型（断点续传）"))
-    p.add_argument("--mirror", default=None, help=tr("指定下载源：hf-mirror | huggingface"))
+    p.add_argument("--mirror", default=None,
+                   help=tr("指定下载源：modelscope | hf-mirror | huggingface"))
     p.add_argument("--wav", metavar="FILE", help=tr("翻译一个 16-bit 单声道 WAV"))
     p.add_argument("--text", metavar="TEXT", help=tr("翻译一段文本（走批量数组路）"))
     p.add_argument("--target", default=None, choices=sorted(LANG_LABELS), help=tr("目标语言"))
@@ -181,6 +182,19 @@ def _cmd_translate(args) -> int:
         engine.close()
 
 
+def _check_chinese_tools() -> bool:
+    """拼音与繁体各真转一次：词典文件没打进包时只 import 是查不出来的。"""
+    try:
+        from .romanize import to_pinyin
+        from .zhconv import to_traditional
+
+        _p(f"  [ok] 拼音 / 繁体（{to_pinyin('拼音')} / {to_traditional('软件')}）")
+        return True
+    except Exception as exc:  # noqa: BLE001
+        _p(f"  [!!] 拼音 / 繁体: {exc}")
+        return False
+
+
 def _cmd_self_test(args) -> int:
     ok = True
     _p(f"LCSAY {__version__} 自检")
@@ -230,6 +244,8 @@ def _cmd_self_test(args) -> int:
     except Exception as exc:  # noqa: BLE001
         ok = False
         _p(f"  [!!] Silero VAD: {exc}")
+
+    ok = _check_chinese_tools() and ok
 
     settings = _settings_from_args(args)
     from .translator import build_translator

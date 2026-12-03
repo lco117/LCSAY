@@ -520,7 +520,7 @@ class Engine:
         if path is None:
             self.phase = PHASE_ERROR
             self.last_error = "缺少 ASR 模型"
-            raise EngineError("找不到 Qwen3-ASR 模型，请先下载（设置页 → 模型 → 下载）")
+            raise EngineError("找不到 Qwen3-ASR 模型，请先在「语音识别」页下载")
 
         s = self.settings()
         self.phase = PHASE_LOADING

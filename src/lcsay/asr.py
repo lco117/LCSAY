@@ -227,7 +227,7 @@ def build_asr(gguf_path: str | None = None, backend: str = "cpu",
         if found is None:
             raise FileNotFoundError(
                 "找不到 Qwen3-ASR 模型。请运行 `lcsay --fetch-model` 下载，"
-                "或在设置页点『下载模型』。"
+                "或在「语音识别」页点『下载模型』。"
             )
         gguf_path = str(found)
     return Qwen3ASR(str(gguf_path), backend=backend, hotwords=hotwords)

@@ -153,3 +153,12 @@ def test_mic_bubble_goes_out_with_three_lines():
     incr._emit_pairs([("很好", "いい", {}, "mic")])
     incr._emit_pairs([("很好", "いい", {}, "mic")])
     assert sent == ["很好\nhěn hǎo\n(いい)", "很好\nhěn hǎo\n(いい)\n很好\nhěn hǎo\n(いい)"]
+
+
+def test_self_test_exercises_pinyin_and_traditional_data(capsys):
+    """打包漏带词典时，依赖能 import 也照样不能用：自检要真转一次。"""
+    from lcsay.cli import _check_chinese_tools
+
+    assert _check_chinese_tools() is True
+    out = capsys.readouterr().out
+    assert "pīnyīn" in out and "軟體" in out
