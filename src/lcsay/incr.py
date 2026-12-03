@@ -24,6 +24,8 @@
   真正会丢的只剩三种真故障：空译文、请求异常、翻译器缺席。
 
 顺序只由发布线程保证：chatbox 只显示最新一条，乱序发等于说错话。
+发布分两条道、各有一个线程：麦克风进 chatbox（要节流、要翻页），扬声器通道与
+屏幕文字进窗口（立即送达）。两道各自保序，互不拖累。
 """
 
 from __future__ import annotations
@@ -40,6 +42,13 @@ from .chunking import build_messages, cap_pages, merge_bubble, resolve_separator
 
 log = logging.getLogger("incr")
 
+#: 发布道：mic 走 chatbox，window 是扬声器通道与屏幕文字
+LANES = ("mic", "window")
+
+
+def _lane(channel: str) -> str:
+    return "mic" if channel in ("", "mic") else "window"
+
 
 @dataclass
 class _Item:
@@ -50,13 +59,14 @@ class _Item:
     # 这条句子来自哪一路：mic（我说的话）/ speaker（扬声器通道）/ ocr（屏幕文字）。
     # 通道只影响三件事：用哪个目标语言、去哪个出口、要不要并条节流。
     channel: str = "mic"
+    order: int = 0                                # 在自己那条发布道里的序号
 
 
 class IncrementalTranslator:
     """生命周期：begin → feed* → end。发布出去的内容不再改写（chatbox 撤不回）。"""
 
     def __init__(self, translator_factory, config_provider, on_published=None, send=None,
-                 on_failed=None) -> None:
+                 on_failed=None, on_idle=None) -> None:
         self._translator_factory = translator_factory
         self._cfg = config_provider
         self.on_published = on_published      # callback(dst, src)，发布顺序调用
@@ -64,13 +74,14 @@ class IncrementalTranslator:
         #: 翻译没出结果时回调 (src, meta, channel)。窗口类出口靠它退回原文——
         #: 端点连不上就整条消失，用户只会看到「窗口里什么都没有」。
         self.on_failed = on_failed
+        self.on_idle = on_idle                # 麦克风那条道上没有句子在路上了
+        self._notify_lock = threading.Lock()  # on_published 不让两个发布线程同时进
 
         self._lock = threading.RLock()
         self._cv = threading.Condition(self._lock)
         self._send_lock = threading.Lock()    # chatbox 节流是有状态的，发送必须串行
         self._q: queue.Queue = queue.Queue()
         self._workers: list[threading.Thread] = []
-        self._publisher: threading.Thread | None = None
         #: 每个会话一个停止事件：旧会话的线程只认自己那个，换会话后一律作废
         self._stop = threading.Event()
         self._epoch = 0                       # 每次 begin() 加一
@@ -81,10 +92,8 @@ class IncrementalTranslator:
         self.failed: list[str] = []
         self.stats: dict = {}
         self._seq = 0
-        self._next_pub = 0
-        self._results: dict[int, tuple[str, str] | None] = {}
         self._ctx: list[str] = []
-        self._inflight = 0
+        self._reset_lanes_locked()
         # 屏幕上「当前这一条」的句子（**故意不随 begin() 清空**）：
         # 短句多的时候不换条，而是把下一句接在同一条后面再发一遍，
         # 屏幕上看到的是同一条气泡往下长。
@@ -98,6 +107,27 @@ class IncrementalTranslator:
             return self._cfg()
         except Exception:  # noqa: BLE001
             return None
+
+    def _reset_lanes_locked(self) -> None:
+        self._lane_seq = dict.fromkeys(LANES, 0)
+        self._lane_next = dict.fromkeys(LANES, 0)
+        self._lane_pending = dict.fromkeys(LANES, 0)
+        self._results: dict[str, dict] = {lane: {} for lane in LANES}
+        self._inflight = 0
+
+    def _done_locked(self, lane: str) -> bool:
+        """一句走完（发出或失败）。返回麦克风道是否刚好清空。"""
+        self._inflight = max(0, self._inflight - 1)
+        self._lane_pending[lane] = max(0, self._lane_pending[lane] - 1)
+        self._cv.notify_all()
+        return lane == "mic" and self._lane_pending[lane] == 0
+
+    def _notify_idle(self) -> None:
+        if self.on_idle is not None:
+            try:
+                self.on_idle()
+            except Exception:  # noqa: BLE001
+                pass
 
     # ---------- 生命周期 ----------
     def begin(self) -> dict:
@@ -113,13 +143,11 @@ class IncrementalTranslator:
                     self._shutdown_locked()
                 self._stop = threading.Event()
                 self._q = queue.Queue()
-                self._seq = self._next_pub = 0
-                self._results = {}
-                self._inflight = 0
+                self._seq = 0
+                self._reset_lanes_locked()
             self._seq_base = self._seq
             self.published, self.failed = [], []
             self._ctx_by_channel: dict[str, list[str]] = {}
-            self.current_channel = "mic"      # 发布线程写、send 回调读（同一线程）
             self.stats = {"sentences": 0, "published": 0, "failed": 0, "retries": 0,
                           "guard_passed": 0, "pages_sent": 0, "multi_page": 0,
                           "pages_max": 0, "page_hist": {},
@@ -134,10 +162,9 @@ class IncrementalTranslator:
                                          name=f"incr-tr-{i}", daemon=True)
                     t.start()
                     self._workers.append(t)
-                self._publisher = threading.Thread(
-                    target=self._publish_loop, args=(self._stop,), name="incr-pub",
-                    daemon=True)
-                self._publisher.start()
+                for lane in LANES:
+                    threading.Thread(target=self._publish_loop, args=(lane, self._stop),
+                                     name=f"incr-pub-{lane}", daemon=True).start()
         # 提前握手：别让第一句吃冷启动 —— 实测冷启动 11.4 s、热连接 0.28 s
         threading.Thread(target=self._warmup, name="incr-warmup", daemon=True).start()
         log.info("逐句同传启动：%d 路并发", concurrency)
@@ -176,8 +203,11 @@ class IncrementalTranslator:
                 return
             history = self._ctx_by_channel.setdefault(channel, [])
             item = _Item(seq=self._seq, src=sentence, ctx=list(history[-n:]) if n else [],
-                         meta=dict(meta or {}), channel=channel)
+                         meta=dict(meta or {}), channel=channel,
+                         order=self._lane_seq[_lane(channel)])
             self._seq += 1
+            self._lane_seq[_lane(channel)] += 1
+            self._lane_pending[_lane(channel)] += 1
             self._ctx_by_channel[channel] = ([*history, sentence])[-8:]
             self._inflight += 1
             self.stats["sentences"] = self._seq - self._seq_base
@@ -214,6 +244,15 @@ class IncrementalTranslator:
         return {"ok": True, "was_active": True, "pending": pending,
                 "published": list(self.published), "snapshot": snap}
 
+    def wait_drained(self, timeout: float) -> bool:
+        """等到所有句子都走完。超时或中途开了新会话返回 False。"""
+        deadline = time.time() + max(0.0, timeout)
+        with self._cv:
+            epoch = self._epoch
+            while self._inflight > 0 and epoch == self._epoch and time.time() < deadline:
+                self._cv.wait(timeout=0.2)
+            return self._inflight == 0 and epoch == self._epoch
+
     def reset(self) -> None:
         with self._lock:
             self.published, self.failed = [], []
@@ -234,7 +273,6 @@ class IncrementalTranslator:
         for _ in self._workers:
             self._q.put(None)
         self._workers = []
-        self._publisher = None
 
     def _worker(self, jobs: queue.Queue, stop: threading.Event) -> None:
         while not stop.is_set():
@@ -255,11 +293,13 @@ class IncrementalTranslator:
                 if pair is None:
                     self.failed.append(item.src)
                     self.stats["failed"] = len(self.failed)
-                    self._results[item.seq] = None   # 占位，避免发布线程卡在它身上
+                    # 占位，避免发布线程卡在它身上
+                    self._results[_lane(item.channel)][item.order] = None
                 else:
                     dst, src, metrics = pair
                     metrics["channel"] = item.channel
-                    self._results[item.seq] = (dst, src, metrics, item.channel)
+                    self._results[_lane(item.channel)][item.order] = (
+                        dst, src, metrics, item.channel)
                 self._cv.notify_all()
             # 回调放在锁外：出口可能同步进到引擎/界面，别在持锁时回调
             if pair is None and self.on_failed is not None:
@@ -320,6 +360,14 @@ class IncrementalTranslator:
             log.info("翻译器没有 translate_window，跳过这一句")
             return None
 
+        # 单句总时限：排在后面的句子都在等它，两次尝试加重连不能各拿一份超时
+        budget = float(getattr(self._settings(), "timeout_s", 12.0) or 12.0)
+        deadline = time.monotonic() + budget
+        try:
+            translator.deadline = deadline
+        except Exception:  # noqa: BLE001
+            pass
+
         # 带前文试一次；没拿到结果就退回「这一句」直译再试一次。
         # （撞车校验已随乐观输出移除：用户会说重复的话，那不该算失败。）
         plans: list[list[str]] = [list(item.ctx)]
@@ -327,6 +375,9 @@ class IncrementalTranslator:
             plans.append([])
 
         for index, plan_ctx in enumerate(plans):
+            if index and time.monotonic() >= deadline:
+                log.warning("逐句同传 超过单句时限（%.0f s），不再重试", budget)
+                break
             try:
                 translator.last_window_reason = ""
             except Exception:  # noqa: BLE001
@@ -371,40 +422,46 @@ class IncrementalTranslator:
         log.info("逐句同传重试：%s", why)
 
     # ---------- 发布 ----------
-    def _publish_loop(self, stop: threading.Event) -> None:
+    def _publish_loop(self, lane: str, stop: threading.Event) -> None:
         cfg = self._settings()
-        max_n = max(1, int(getattr(cfg, "batch_sentences", 3) or 1))
+        max_n = max(1, int(getattr(cfg, "batch_sentences", 3) or 1)) if lane == "mic" else 1
         hold = 0.4
+        went_idle = False
 
         def take_ready(limit: int) -> list[tuple[str, str, dict]]:
             """取已就绪的结果，最多 limit 条（并条上限要按累计条数算）。"""
+            nonlocal went_idle
             out: list[tuple[str, str, dict]] = []
-            while self._next_pub in self._results and len(out) < max(0, limit):
-                item = self._results.pop(self._next_pub)
-                self._next_pub += 1
+            ready = self._results[lane]
+            while self._lane_next[lane] in ready and len(out) < max(0, limit):
+                item = ready.pop(self._lane_next[lane])
+                self._lane_next[lane] += 1
                 if item and item[0]:
                     out.append(item)
                 else:                     # 翻译失败的那句：不发，只记账
-                    self._inflight = max(0, self._inflight - 1)
-                    self._cv.notify_all()
+                    went_idle = self._done_locked(lane) or went_idle
             return out
 
         while not stop.is_set():
             with self._cv:
-                while self._next_pub not in self._results and not stop.is_set():
+                while (self._lane_next[lane] not in self._results[lane]
+                       and not stop.is_set()):
                     self._cv.wait(timeout=0.2)
                 if stop is not self._stop:
                     return
                 batch = take_ready(max_n)
                 # 再等一小会儿，把紧随其后的短句凑进同一条消息（1 句一条时不等）
                 while max_n > 1 and len(batch) < max_n and not stop.is_set():
-                    if self._next_pub in self._results:
+                    if self._lane_next[lane] in self._results[lane]:
                         batch += take_ready(max_n - len(batch))
                         continue
                     if not self._cv.wait(timeout=hold):
                         break
                     batch += take_ready(max_n - len(batch))
             if not batch:
+                if went_idle:
+                    went_idle = False
+                    self._notify_idle()
                 continue
             try:
                 self._emit_pairs(batch)
@@ -416,13 +473,20 @@ class IncrementalTranslator:
                         return
                     self.published.append((dst, src))
                     self.stats["published"] = len(self.published)
-                    self._inflight = max(0, self._inflight - 1)
-                    self._cv.notify_all()
                 if self.on_published is not None:
                     try:
-                        self.on_published(dst, src, metrics)
+                        with self._notify_lock:
+                            self.on_published(dst, src, metrics)
                     except Exception:  # noqa: BLE001
                         pass
+                # 回调跑完才算走完：wait_drained 之后账目必须是齐的
+                with self._cv:
+                    if stop is not self._stop:
+                        return
+                    went_idle = self._done_locked(lane) or went_idle
+            if went_idle:
+                went_idle = False
+                self._notify_idle()
             log.info("逐句同传 已发 %d 句 [%d 字符]",
                      len(batch), sum(len(item[0]) for item in batch))
 
@@ -435,7 +499,6 @@ class IncrementalTranslator:
         send = self.send
         if send is None:
             return None
-        self.current_channel = channel     # 发布线程写、send 回调读，同一个线程
         extra = {k: v for k, v in extra.items() if v is not None}
         if extra:
             try:

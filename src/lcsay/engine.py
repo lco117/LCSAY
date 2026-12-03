@@ -59,6 +59,10 @@ PHASE_ERROR = "error"
 AUTO_STEP_MS = {"vulkan": 400, "cpu": 900}
 #: 录音中这么久一块音频都没有，就当麦克风没了（正常回调间隔 64 ms）
 MIC_STALL_S = 4.0
+#: 麦克风翻译失败的提示最多这么久弹一次
+MIC_FAIL_NOTICE_S = 30.0
+#: 整段自动粘贴最多等发送队列这么久（长句翻页时气泡要排很久）
+PASTE_WAIT_S = 120.0
 
 
 def rolling_config(s, backend: str = "") -> RollingConfig:
@@ -194,6 +198,7 @@ class Engine:
             on_published=self._on_published,
             send=self._send_chatbox,
             on_failed=self._on_translate_failed,
+            on_idle=lambda: self._typing(False),
         )
         self._history = HistoryLog()
         # 非麦克风通道的出口（屏幕固定窗口等）。界面启动时往这里注册，
@@ -238,7 +243,10 @@ class Engine:
         self.rms = 0.0
         self.last_error = ""
         self.recent: list[dict] = []      # 最近发布的几条，UI 直接画
-        self._session_pairs: list[tuple[str, str]] = []   # 本次会话（begin→end）的译文
+        self._session_pairs: list[tuple[str, str]] = []   # 本次会话（begin→end）我说的话
+        self._take = 0                    # 每次开始录音加一
+        self._paste_pending = False       # 上一段还在等发送队列排空后粘贴
+        self._mic_fail_at = float("-inf")
         self.duration = 0.0
         # 空段丢弃：判定在 _trim 里，裁剪动作在 _trim_feed 里。只在 ptt 模式生效 ——
         # vad 模式本来就没说话不产段，不需要裁。
@@ -277,7 +285,8 @@ class Engine:
             "chatbox": list(metrics.get("chatbox") or []),
         }
         self.recent = ([*self.recent, item])[-200:]
-        self._session_pairs.append((dst, src))
+        if channel == "mic":                  # 粘贴出去的只能是我自己说的话
+            self._session_pairs.append((dst, src))
         self._history.append(dst, src, s.target_lang)
         self._record_stats_publish(dst, src, s, metrics)
         if channel == "mic" and (s.clipboard_enabled or s.clipboard_auto_paste):
@@ -355,6 +364,33 @@ class Engine:
         if paste_text(payload, delay_ms=int(s.clipboard_paste_delay_ms)):
             log.info("已把本次会话译文粘贴到前台窗口（%d 字）", len(payload))
             self.emit("paste", {"chars": len(payload)})
+
+    def _paste_when_drained(self) -> None:
+        """整段粘贴要等气泡节流把这一段发完，否则贴出去的是半段。
+
+        等待放在单独线程里：收尾阶段不能被拖住，用户得能马上开始下一段。下一段
+        真的开始了就不在这里贴，句子留在本子上，下一段结束时一起贴。
+        """
+        s = self.settings()
+        if not s.clipboard_auto_paste or s.clipboard_paste_when != "session":
+            self._paste_pending = False
+            return
+        wait = getattr(self._incr, "wait_drained", None)
+        if wait is None or wait(0.0):
+            self._paste_pending = False
+            self._paste_session()
+            return
+        take = self._take
+        self._paste_pending = True
+
+        def later() -> None:
+            wait(PASTE_WAIT_S)
+            if take != self._take:
+                return
+            self._paste_pending = False
+            self._paste_session()
+
+        threading.Thread(target=later, name="paste-session", daemon=True).start()
 
     def _send_chatbox(self, text: str, min_interval: float,
                       channel: str = "mic", src: str | None = None,
@@ -983,12 +1019,16 @@ class Engine:
         return {"ok": True}
 
     def _on_translate_failed(self, src: str, meta: dict, channel: str) -> None:
-        """翻译没出结果：窗口类通道（扬声器通道 / 屏幕文字）直接退回原文。
+        """翻译没出结果：麦克风提示一声，窗口类通道（扬声器通道 / 屏幕文字）退回原文。
 
         端点挂了、本地服务没起来、超时……这些都发生在翻译层，出口一侧只会看到
         「这条没了」。窗口本来就只给自己看，先看到原文，比看到一片空白有用。
         """
         if channel not in ("speaker", "ocr"):
+            now = time.monotonic()
+            if now - self._mic_fail_at >= MIC_FAIL_NOTICE_S:
+                self._mic_fail_at = now
+                self.emit("error", {"message": tr("翻译失败，这句话没有发出去，请检查翻译服务")})
             return
         text = (src or "").strip()
         if not text:
@@ -1218,7 +1258,9 @@ class Engine:
             ))
             self._start_asr_worker()
         self._parts = []
-        self._session_pairs = []
+        self._take += 1
+        if not self._paste_pending:           # 上一段还没贴出去的话，接着往后记
+            self._session_pairs = []
         self._voiced_upto = 0
         self._trimmed_s = 0.0
         self._block_s = 0.0
@@ -1331,7 +1373,7 @@ class Engine:
                 self.stats.save()
             except Exception as exc:  # noqa: BLE001
                 log.info("记录翻页统计失败：%s", exc)
-            self._paste_session()
+            self._paste_when_drained()
         except Exception as exc:  # noqa: BLE001
             log.warning("收尾失败：%s", exc)
             self.emit("error", {"message": f"收尾失败：{exc}"})

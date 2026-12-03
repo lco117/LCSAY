@@ -573,7 +573,6 @@
  "chatbox 报文（{n} 条，一次发送一个 JSON 元素）：": "Mensajes chatbox ({n}, un elemento JSON por envío):",
  "{n} 字": "{n} caracteres",
  "已发 {n} 句 · 平均 {ms} ms · 重试 {retries}": "{n} enviadas · media {ms} ms · reintentos {retries}",
- "已自动粘贴到前台窗口": "Pegado automáticamente en la ventana activa",
  "开始下载…": "Iniciando descarga…",
  "加载中…": "Cargando…",
  "已加载 · {backend}": "Cargado · {backend}",
@@ -647,5 +646,6 @@
  "下载完成": "Descarga completada",
  "找不到麦克风「{name}」，这次用系统默认设备": "No se encontró el micrófono «{name}»; esta vez se usa el predeterminado",
  "默认播放设备变了，扬声器通道已切到：{name}": "Cambió el dispositivo de reproducción; el canal de altavoz usa ahora: {name}",
- "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "Sin datos del micrófono durante {s} s (¿desconectado u ocupado?); grabación detenida"
+ "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "Sin datos del micrófono durante {s} s (¿desconectado u ocupado?); grabación detenida",
+ "翻译失败，这句话没有发出去，请检查翻译服务": "Falló la traducción y la frase no se envió; revisa el servicio de traducción"
 }

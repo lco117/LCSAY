@@ -190,38 +190,37 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
 
     切页顺序是「先原文、再拿剩下的给译文」：原文短、标点密，锚点更可靠；
     反过来先切译文容易把原文挤成 2~3 个字的碎片。
+
+    页数不预先定死：断在标点上会让每页装不满，按剩下的内容一页页切到完为止，
+    否则最后一页超长，装箱时会被截掉。
     """
     translated = (translated or "").strip()
     source = (source or "").strip()
     if len(format_pair(translated, source, show_source)) <= limit:
         return [(translated, source)]
 
-    reserve = 3 if (source and show_source) else 0      # " ()" 三个字符
-    total = len(translated) + len(source) + reserve
-    pages = max(2, -(-total // limit))
-
     out: list[tuple[str, str]] = []
-    t_left, s_left = translated, source
-    for index in range(pages):
-        rest = pages - index
-        if rest == 1:
+    t_left = translated
+    s_left = source if show_source else ""
+    while t_left or s_left:
+        if len(format_pair(t_left, s_left, show_source)) <= limit:
             out.append((t_left, s_left))
-            t_left = s_left = ""
             break
-        s_room = 0
+        s_part = ""
+        room = limit
         if s_left:
-            share = len(s_left) / max(1, len(t_left) + len(s_left) + reserve)
-            s_room = max(0, int((limit - reserve) * share))
-        s_part = cut_at(s_left, s_room)
-        t_room = max(8, limit - reserve - len(s_part))
-        t_part = cut_at(t_left, t_room)
-        if not t_part and not s_part:
-            break
+            room = limit - 3                                 # " ()" 三个字符
+            s_room = room
+            if t_left:
+                share = len(s_left) / (len(t_left) + len(s_left))
+                s_room = max(1, min(room - 8, int(room * share)))
+            s_part = cut_at(s_left, s_room)
+        t_part = cut_at(t_left, room - len(s_part))
         out.append((t_part, s_part))
         t_left = t_left[len(t_part):]
         s_left = s_left[len(s_part):]
-    if t_left or s_left:
-        out.append((t_left, s_left))
+    if not show_source:                     # 原文不上屏，整段跟着第一页走
+        out[0] = (out[0][0], source)
     return out
 
 

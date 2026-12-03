@@ -142,10 +142,6 @@ class LcsayQtApp:
         data = payload if isinstance(payload, dict) else {}
         if name == "toggle":
             self._do_toggle()
-        elif name == "published":
-            s = self.ctx.settings
-            if s.clipboard_auto_paste and s.clipboard_paste_when == "session":
-                self.ctx.flash("已自动粘贴到前台窗口")
         elif name == "paste":
             self.ctx.flash(tr("已粘贴 {n} 字到前台窗口", n=data.get("chars", 0)))
         elif name in ("error", "info"):

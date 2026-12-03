@@ -573,7 +573,6 @@
  "chatbox 报文（{n} 条，一次发送一个 JSON 元素）：": "chatbox-Nachrichten ({n}, je Sendung ein JSON-Element):",
  "{n} 字": "{n} Zeichen",
  "已发 {n} 句 · 平均 {ms} ms · 重试 {retries}": "{n} gesendet · Ø {ms} ms · Wiederholungen {retries}",
- "已自动粘贴到前台窗口": "Automatisch ins Vordergrundfenster eingefügt",
  "开始下载…": "Download startet…",
  "加载中…": "Lädt…",
  "已加载 · {backend}": "Geladen · {backend}",
@@ -647,5 +646,6 @@
  "下载完成": "Download abgeschlossen",
  "找不到麦克风「{name}」，这次用系统默认设备": "Mikrofon „{name}“ nicht gefunden; diesmal wird das Standardgerät verwendet",
  "默认播放设备变了，扬声器通道已切到：{name}": "Standard-Wiedergabegerät geändert; Lautsprecherkanal nutzt jetzt: {name}",
- "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "Seit {s} s keine Mikrofondaten (abgezogen oder belegt?); Aufnahme gestoppt"
+ "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "Seit {s} s keine Mikrofondaten (abgezogen oder belegt?); Aufnahme gestoppt",
+ "翻译失败，这句话没有发出去，请检查翻译服务": "Übersetzung fehlgeschlagen, der Satz wurde nicht gesendet; Übersetzungsdienst prüfen"
 }

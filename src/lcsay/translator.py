@@ -297,6 +297,16 @@ class LLMTranslator:
         # 逐句同传是 2 路并发共用同一个翻译器，原因必须**按线程**存。
         self._reason = threading.local()
 
+    # ---------- 单句时限 ----------
+    @property
+    def deadline(self) -> float | None:
+        """当前线程这一句最晚到什么时候（time.monotonic()）；None 表示不限。"""
+        return getattr(self._reason, "deadline", None)
+
+    @deadline.setter
+    def deadline(self, value: float | None) -> None:
+        self._reason.deadline = value
+
     # ---------- 连接复用 ----------
     @property
     def last_window_reason(self) -> str:
@@ -342,7 +352,14 @@ class LLMTranslator:
     def _post(self, body: dict) -> dict:
         """POST `{base_url}/chat/completions`，返回解析好的 JSON。非 2xx 抛异常。"""
         url = (self.cfg.base_url or "").rstrip("/") + "/chat/completions"
-        resp = self._http.post(url, json=body, headers=self._auth, follow_redirects=True)
+        timeout = float(self.cfg.timeout)
+        if self.deadline is not None:
+            left = self.deadline - time.monotonic()
+            if left <= 0:
+                raise TranslatorError("超过单句时限")
+            timeout = min(timeout, left)
+        resp = self._http.post(url, json=body, headers=self._auth, follow_redirects=True,
+                               timeout=timeout)
         if resp.status_code >= 400:
             raise TranslatorError(f"HTTP {resp.status_code} - {resp.text[:300]}")
         data = resp.json()

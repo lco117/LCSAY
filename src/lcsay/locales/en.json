@@ -573,7 +573,6 @@
  "chatbox 报文（{n} 条，一次发送一个 JSON 元素）：": "chatbox payloads ({n}, one JSON element per send):",
  "{n} 字": "{n} chars",
  "已发 {n} 句 · 平均 {ms} ms · 重试 {retries}": "Sent {n} · avg {ms} ms · retries {retries}",
- "已自动粘贴到前台窗口": "Pasted into the foreground window",
  "开始下载…": "Starting download…",
  "加载中…": "Loading…",
  "已加载 · {backend}": "Loaded · {backend}",
@@ -647,5 +646,6 @@
  "下载完成": "Download finished",
  "找不到麦克风「{name}」，这次用系统默认设备": "Microphone “{name}” not found; using the system default this time",
  "默认播放设备变了，扬声器通道已切到：{name}": "Default playback device changed; the speaker channel now uses: {name}",
- "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "No microphone data for {s} s (unplugged or in use?); recording stopped"
+ "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "No microphone data for {s} s (unplugged or in use?); recording stopped",
+ "翻译失败，这句话没有发出去，请检查翻译服务": "Translation failed and the sentence was not sent; check the translation service"
 }
