@@ -2,15 +2,14 @@
 
 from __future__ import annotations
 
-import base64
 import hashlib
 import importlib.util
 import zipfile
 from pathlib import Path
 
 import pytest
+from signing_helpers import SECRET, SECRET_2, sign_payload, trusted_entry
 
-from lcsay import ed25519
 from lcsay import update as update_mod
 from lcsay.settings import Settings
 from lcsay.update import (
@@ -24,13 +23,10 @@ from lcsay.update import (
     verify_sums_signature,
 )
 
-SEED_MAIN = bytes(range(32))
-SEED_BACKUP = bytes(range(1, 33))
-PUB_MAIN, PUB_BACKUP = ed25519.public_key(SEED_MAIN), ed25519.public_key(SEED_BACKUP)
-ID_MAIN = hashlib.sha256(PUB_MAIN).hexdigest()[:8]
-ID_BACKUP = hashlib.sha256(PUB_BACKUP).hexdigest()[:8]
-TRUSTED = {ID_MAIN: base64.b64encode(PUB_MAIN).decode(),
-           ID_BACKUP: base64.b64encode(PUB_BACKUP).decode()}
+SEED_MAIN, SEED_BACKUP = SECRET, SECRET_2
+ID_MAIN, PUB_MAIN = trusted_entry(SEED_MAIN)
+ID_BACKUP, PUB_BACKUP = trusted_entry(SEED_BACKUP)
+TRUSTED = {ID_MAIN: PUB_MAIN, ID_BACKUP: PUB_BACKUP}
 ZIP_NAME = "LCSAY-1.2.0-win64.zip"
 
 
@@ -41,10 +37,8 @@ def isolated(monkeypatch, tmp_path):
     monkeypatch.setattr(update_mod, "REVOKED_KEYS", frozenset())
 
 
-def _sig(sums: str, seed: bytes) -> str:
-    keyid = hashlib.sha256(ed25519.public_key(seed)).hexdigest()[:8]
-    signature = ed25519.sign(sums.encode(), seed)
-    return f"lcsay-ed25519-v1\nkeyid:{keyid}\nsig:{base64.b64encode(signature).decode()}\n"
+def _sig(sums: str, secret: str) -> str:
+    return sign_payload(sums.encode(), secret)
 
 
 def _package(tmp_path: Path):
@@ -147,7 +141,7 @@ def _script():
 
 
 def test_sign_release_writes_signed_revoke_line_and_clients_honour_it(tmp_path, monkeypatch):
-    monkeypatch.setenv("LCSAY_SIGNING_KEY", SEED_BACKUP.hex())
+    monkeypatch.setenv("LCSAY_SIGNING_KEY", SEED_BACKUP)
     sums = tmp_path / "SHA256SUMS.txt"
     sums.write_text("# lcsay-version: 1.2.0\n" + "ab" * 32 + f"  {ZIP_NAME}\n", encoding="utf-8")
     assert _script().main(["--sums", str(sums), "--revoke", ID_MAIN]) == 0
@@ -160,7 +154,7 @@ def test_sign_release_writes_signed_revoke_line_and_clients_honour_it(tmp_path, 
 
 
 def test_sign_release_refuses_self_revoke_and_bad_ids(tmp_path, monkeypatch):
-    monkeypatch.setenv("LCSAY_SIGNING_KEY", SEED_BACKUP.hex())
+    monkeypatch.setenv("LCSAY_SIGNING_KEY", SEED_BACKUP)
     sums = tmp_path / "SHA256SUMS.txt"
     sums.write_text("# lcsay-version: 1.2.0\n" + "ab" * 32 + f"  {ZIP_NAME}\n", encoding="utf-8")
     with pytest.raises(SystemExit, match="自己"):

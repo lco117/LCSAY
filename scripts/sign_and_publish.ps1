@@ -17,7 +17,7 @@
 #>
 param(
     [Parameter(Mandatory = $true)][string]$Tag,
-    [string]$Key = "",          # 私钥文件；默认 ~/.lcsay-signing/lcsay-update.key，或环境变量 LCSAY_SIGNING_KEY
+    [string]$Key = "",          # 私钥文件；默认 ~/.lcsay-signing/v2/main/lcsay-update.key，或环境变量 LCSAY_SIGNING_KEY
     [string]$Repo = "",         # owner/repo；默认取当前目录的仓库
     [switch]$NoPublish,         # 只上传 .sig，不转正（想先去网页上确认一眼）
     [string[]]$Revoke = @()     # 要吊销的 keyid（主钥匙泄露时：用备用钥匙签，并吊销主钥匙）

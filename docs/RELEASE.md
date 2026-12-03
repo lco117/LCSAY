@@ -223,16 +223,20 @@ Worker（独立仓库 `lcsay-web`，D1 库 `LCSAY`）只记 `日期 × 版本号
 ### 签名怎么出、怎么验
 
 ```powershell
-# 1) 一次性：生成密钥对（私钥写 ~/.lcsay-signing/lcsay-update.key）
+# 1) 一次性：生成密钥对（私钥写 ~/.lcsay-signing/v2/main/lcsay-update.key）
 python scripts\gen_update_key.py                 # 换介质：--out E:\keys
-#    把打印出来的那行 "keyid": "base64" 填进 src/lcsay/update.py 的 TRUSTED_KEYS
+#    把同目录 lcsay-update.pub 里的片段贴进 src/lcsay/update_keys.py 的 TRUSTED_KEYS
 
 # 2) 每次出包：build_release.ps1 会自动签；也可以手动
 python scripts\sign_release.py --sums dist\SHA256SUMS.txt
-#    产物：dist\SHA256SUMS.txt.sig（三行：lcsay-ed25519-v1 / keyid / sig）
+#    产物：dist\SHA256SUMS.txt.sig（四行：lcsay-sig-v2 / keyid / ed25519 / mldsa87）
 
 # 3) 发版：把 .sig 和 SHA256SUMS.txt 一起传给 release（CI 已加进 files 列表）
 ```
+
+**后量子双签名**：每个发布同时带 Ed25519 与 ML-DSA-87（FIPS 204）两个签名，客户端要求
+**两个都验过**。任一算法单独被攻破都伪造不出可安装的更新。验签是纯 Python（依赖
+`mldsa`，只验不签）；签名端用开发依赖 `cryptography`，不进发布包。
 
 签名覆盖的是 `SHA256SUMS.txt` 的**原始字节**，不做换行归一化 —— 所以出包脚本要用
 `WriteAllText` 一次写死（现在是这么做的），别事后改动这个文件。
@@ -243,7 +247,7 @@ python scripts\sign_release.py --sums dist\SHA256SUMS.txt
 
 | | A. CI 签名 | B. 本机签名 |
 |---|---|---|
-| 前提 | 仓库配了 secret `LCSAY_SIGNING_KEY`（32 字节种子的 hex，即私钥文件的内容） | 没有 secret，或手动触发时勾 `skip_ci_signing` |
+| 前提 | 仓库配了 secret `LCSAY_SIGNING_KEY`（私钥文件的内容：128 个十六进制字符） | 没有 secret，或手动触发时勾 `skip_ci_signing` |
 | CI 做什么 | 构建 → 签名 → **公开发布** | 构建 → 只建**草稿**（zip + `SHA256SUMS.txt`，无 `.sig`；用户与更新接口都看不到） |
 | 你做什么 | 打 tag | 打 tag，等 CI 变绿后在本机运行 `scripts\sign_and_publish.ps1 -Tag vX.Y.Z` |
 | 私钥在哪 | GitHub secret（账号/CI 被盗时私钥可被利用） | 只在你本机，离线 |
@@ -269,8 +273,8 @@ tag 触发 CI；若 CI 已触发，它会用自己那次构建**整组**覆盖�
 某个已发布的版本（`TRUSTED_KEYS` 里同时有主钥匙和备用钥匙；老版本只认它编进去的那批，
 所以备用钥匙必须在出事**之前**就随正常版本发出去）。
 
-1. 备用钥匙在**离线机器**上生成：`python scripts\gen_update_key.py --out <离线目录>`，
-   只把打印出来的 `keyid` 与 base64 公钥带回来填进 `TRUSTED_KEYS`；私钥不进仓库、不进 CI。
+1. 备用钥匙最好在**离线机器**上生成：`python scripts\gen_update_key.py --out <离线目录>`，
+   只把 `lcsay-update.pub`（公钥片段）带回来填进 `TRUSTED_KEYS`；私钥不进仓库、不进 CI。
 2. 出事后：用**备用私钥**签一个新版本，并吊销主钥匙（吊销行被签名覆盖，客户端才信）：
    ```powershell
    scripts\sign_and_publish.ps1 -Tag vX.Y.Z -Key <备用私钥文件> -Revoke <主钥匙keyid>
@@ -302,10 +306,10 @@ tag 触发 CI；若 CI 已触发，它会用自己那次构建**整组**覆盖�
 发布说明里附一条镜像直链（`https://gh-proxy.com/https://github.com/...`）即可。
 
 **密钥保管**：私钥丢了就再也签不出这个 keyid 的包，老版本程序验不过新签名。换 key 时：
-`gen_update_key.py` 生成新对 → 新 keyid 加进 `TRUSTED_KEYS`（**旧的不删**，老版本只认它
+`gen_update_key.py` 生成新对 → 新 keyid 加进 `update_keys.py` 的 `TRUSTED_KEYS`（**旧的不删**，老版本只认它
 编进去那批）→ 发一版带新公钥的程序 → 之后才能只用新 key 签。
 
-排查：`LCSAY.exe check-update` 会打印命中的线路、签名有无与 keyid；更新卡住看
+排查：`LCSAY.exe --check-update` 会打印命中的线路、签名有无与 keyid；更新卡住看
 `%TEMP%\lcsay-update-<随机串>\` 下的 `.part` 与 `apply.log` 里的「线路 x/y 失败」。
 工作目录每次更新都是新的随机名（`tempfile.mkdtemp`），脚本本身不落盘 —— 参数内联后
 走 `powershell -EncodedCommand`，磁盘上没有可以被替换的 `.ps1`。

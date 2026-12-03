@@ -22,7 +22,7 @@
 4. **代理全优先，锚是签名。** 字节流（zip）和 release JSON 都可以先走前缀式镜像
    `https://v4.gh-proxy.org/` → `https://gh-proxy.com/` → 直连 —— 国内 `github.com`
    基本不通，这是唯一能用的形状。真正的信任锚是 `SHA256SUMS.txt.sig`：出包时用
-   **离机 Ed25519 私钥**签 `SHA256SUMS.txt`，公钥编在 `TRUSTED_KEYS` 里。
+   **离机私钥（Ed25519 + ML-DSA-87 双签名）**签 `SHA256SUMS.txt`，公钥编在 `TRUSTED_KEYS` 里。
    签名验不过、或压根没有签名，就拒绝安装（`require_signature=True`）。所以镜像能决定的
    只有「下载快慢」，决定不了「装的是不是原包」。查版本 JSON 因此也回到代理优先。
 
@@ -68,8 +68,11 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
 
+import mldsa
+
 from . import __version__, ed25519
 from .downloader import UnsafeArchive, validate_zip
+from .update_keys import TRUSTED_KEYS
 
 log = logging.getLogger("update")
 
@@ -114,7 +117,9 @@ APPLY_WAIT_SECONDS = 120
 
 #: 分离签名文件名（作为 release 资产一起上传）
 SIG_NAME = "SHA256SUMS.txt.sig"
-SIG_FORMAT = "lcsay-ed25519-v1"
+SIG_FORMAT = "lcsay-sig-v2"
+#: ML-DSA 的上下文串：把签名绑定在「lcsay 更新校验和」这个用途上
+SIG_CONTEXT = b"lcsay-update-v2"
 #: 写在 SHA256SUMS.txt 里的版本行（随校验和一起被签名）：`# lcsay-version: 1.2.0`。
 #: 没有它，攻击者能拿「旧版本的合法 sums + sig」配上伪造的新 tag 做回滚/替换。
 VERSION_LINE = "# lcsay-version:"
@@ -127,15 +132,6 @@ REVOKE_LINE = "# lcsay-revoke:"
 #: 写死在代码里的吊销名单：以后发版时把已作废的 keyid 加进来，新安装/新版本直接不信任它们
 #: （不需要等客户端先收到一个带吊销行的更新）。
 REVOKED_KEYS: frozenset[str] = frozenset()
-
-#: 内置的更新签名公钥：keyid = sha256(公钥)[:4].hex() → base64(32 字节公钥)。
-#: 私钥在离机介质上（scripts/gen_update_key.py 生成，scripts/sign_release.py 出包时签）。
-#: 换 key 时旧的**别删**：老版本程序只认它编进去那批，删了它们再也验不过新包。
-TRUSTED_KEYS: dict[str, str] = {
-    "0f805c0f": "1o5VHIOoDV9ciNG+EbptxWlRj5BbWZcrqBD7fI61ERQ=",
-    # 备用钥匙：私钥离线保管，只在主钥匙出事时用来签发并吊销主钥匙（docs/RELEASE.md）
-    "c4238682": "HMCk35bcIdJpRGxKUhYWAFbesJdm5xqsW55bSj6DFLg=",
-}
 
 
 # ------------------------------------------------ 私有临时目录（脚本不落盘）
@@ -510,59 +506,87 @@ def apply_revocations(sums_bytes: bytes, signer_keyid: str) -> list[str]:
     return added
 
 
-def load_trusted_keys(keys: dict[str, str] | None = None) -> dict[str, bytes]:
+def keyid_of(ed_public: bytes, mldsa_public: bytes) -> str:
+    """一组钥匙（两把公钥）的短标识。只用来挑钥匙，不承担任何安全判断。"""
+    return hashlib.sha256(ed_public + mldsa_public).hexdigest()[:8]
+
+
+def load_trusted_keys(
+        keys: dict[str, tuple[str, str]] | None = None) -> dict[str, tuple[bytes, bytes]]:
     source = TRUSTED_KEYS if keys is None else keys
-    out: dict[str, bytes] = {}
+    out: dict[str, tuple[bytes, bytes]] = {}
     for keyid, value in (source or {}).items():
         try:
-            out[str(keyid).strip().lower()] = base64.b64decode(str(value))
+            ed_public, mldsa_public = (base64.b64decode(str(part), validate=True)
+                                       for part in value)
         except (ValueError, TypeError):
             continue
+        out[_norm_keyid(keyid)] = (ed_public, mldsa_public)
     return out
 
 
+def _parse_signature(sig_text: str) -> tuple[str, bytes, bytes]:
+    """拆 `.sig` 文本 → (keyid, Ed25519 签名, ML-DSA-87 签名)。缺任何一项都拒绝。"""
+    lines = [line.strip() for line in (sig_text or "").splitlines()]
+    lines = [line for line in lines if line and not line.startswith("#")]
+    if not lines or lines[0] != SIG_FORMAT:
+        raise UpdateError(f"{SIG_NAME} 的格式不认识（需要 {SIG_FORMAT}）")
+    fields: dict[str, str] = {}
+    for line in lines[1:]:
+        name, sep, value = line.partition(":")
+        name = name.strip().lower()
+        if not sep or name in fields:
+            raise UpdateError(f"{SIG_NAME} 有无法识别或重复的行")
+        fields[name] = value.strip()
+    signatures: list[bytes] = []
+    for name in ("ed25519", "mldsa87"):
+        try:
+            data = base64.b64decode(fields.get(name, ""), validate=True)
+        except ValueError:
+            raise UpdateError(f"{SIG_NAME} 的 {name} 签名不是合法 base64") from None
+        if not data:
+            raise UpdateError(f"{SIG_NAME} 里没有 {name} 签名")
+        signatures.append(data)
+    keyid = _norm_keyid(fields.get("keyid"))
+    if not keyid:
+        raise UpdateError(f"{SIG_NAME} 里没有 keyid 行")
+    return keyid, signatures[0], signatures[1]
+
+
+def _mldsa_ok(payload: bytes, signature: bytes, public: bytes) -> bool:
+    try:
+        mldsa.VerificationKey(public, parameters=mldsa.ParameterSet.ML_DSA_87).verify(
+            signature, payload, context=SIG_CONTEXT)
+    except (mldsa.VerificationError, ValueError):
+        return False
+    return True
+
+
 def verify_sums_signature(sums_bytes: bytes, sig_text: str,
-                          keys: dict[str, str] | None = None,
+                          keys: dict[str, tuple[str, str]] | None = None,
                           revoked: frozenset[str] | set[str] | None = None) -> str:
     """验 `SHA256SUMS.txt` 的分离签名，返回命中的 keyid。
 
-    失败一律抛 UpdateError：没有 sig 行、base64 坏、keyid 不认识、验签不过。
+    Ed25519 与 ML-DSA-87（后量子）**两个签名都过**才算数：任一算法单独被攻破，
+    都伪造不出可安装的更新。失败一律抛 UpdateError。
     这是整条更新链上唯一一个「不依赖任何服务器」的判断。
     """
-    keyid, signature = "", b""
-    for raw in (sig_text or "").splitlines():
-        line = raw.strip()
-        if not line or line.startswith("#"):
-            continue
-        low = line.lower()
-        if low.startswith("keyid:"):
-            keyid = low.split(":", 1)[1].strip()
-        elif low.startswith("sig:"):
-            try:
-                signature = base64.b64decode(line.split(":", 1)[1].strip(), validate=True)
-            except Exception:  # noqa: BLE001
-                raise UpdateError(f"{SIG_NAME} 的签名不是合法 base64") from None
-        elif low.startswith("lcsay-ed25519-") and low != SIG_FORMAT:
-            raise UpdateError(f"{SIG_NAME} 的格式不认识：{line}")
-    if not signature:
-        raise UpdateError(f"{SIG_NAME} 里没有 sig 行")
+    keyid, ed_signature, mldsa_signature = _parse_signature(sig_text)
     trusted = load_trusted_keys(keys)
     if not trusted:
         raise UpdateError("内置公钥表是空的（TRUSTED_KEYS）")
     dead = revoked_keyids() if revoked is None else frozenset(_norm_keyid(k) for k in revoked)
-    if keyid and keyid in dead:
+    if keyid in dead:
         raise UpdateError(f"签名用的钥匙 {keyid} 已被吊销：拒绝（用备用钥匙签的版本才可信）")
-    trusted = {k: v for k, v in trusted.items() if k not in dead}
-    if not trusted:
+    if all(k in dead for k in trusted):
         raise UpdateError("内置公钥全部被吊销了：无法验证任何更新")
-    candidates = {keyid: trusted[keyid]} if keyid and keyid in trusted else (
-        trusted if not keyid else {})
-    if not candidates:
+    if keyid not in trusted:
         raise UpdateError(f"签名用的 keyid {keyid} 不在内置公钥表里（换过 key？）")
-    for kid, public in candidates.items():
-        if ed25519.verify(sums_bytes, signature, public):
-            return kid
-    raise UpdateError("SHA256SUMS.txt 签名验不过：包或校验和被改过")
+    ed_public, mldsa_public = trusted[keyid]
+    if not (ed25519.verify(sums_bytes, ed_signature, ed_public)
+            and _mldsa_ok(sums_bytes, mldsa_signature, mldsa_public)):
+        raise UpdateError("SHA256SUMS.txt 签名验不过：包或校验和被改过")
+    return keyid
 
 
 # ---------------------------------------------------------------- 主类

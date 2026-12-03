@@ -16,3 +16,5 @@ editables==0.6
 # （ANN101/ANN102 就是这么被删掉的），跟着 latest 跑会让 CI 无缘无故变红。
 ruff==0.17.6
 mypy==2.4.1
+# 发版签名端（scripts/sign_release.py）：ML-DSA-87 的带密钥运算。不进发布包
+cryptography==51.0.0

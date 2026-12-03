@@ -85,6 +85,8 @@ a = Analysis(
               "IPython", "pydoc", "doctest", "setuptools", "pip",
               # 开发工具：装在同一个环境里时会被依赖链顺手带进来
               "mypy", "mypyc", "ast_serialize", "librt", "ruff",
+              # 只在签名机 / CI 上用，客户端验签靠纯 Python 的 mldsa
+              "cryptography",
               *EXCLUDED_MODULES],
     noarchive=False,
 )

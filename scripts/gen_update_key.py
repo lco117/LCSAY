@@ -1,36 +1,32 @@
-r"""生成更新签名用的 Ed25519 密钥对（私钥离机，不进仓库）。
+r"""生成更新签名用的双密钥对（Ed25519 + ML-DSA-87；私钥离机，不进仓库）。
 
-    python scripts/gen_update_key.py                  # 默认写到 ~/.lcsay-signing/
-    python scripts/gen_update_key.py --out E:\keys   # 写 U 盘/离线介质
+    python scripts/gen_update_key.py                  # 默认写到 ~/.lcsay-signing/v2/main/
+    python scripts/gen_update_key.py --out E:\keys    # 写 U 盘/离线介质
 
-私钥文件 `lcsay-update.key` 只有 32 字节种子（hex 文本）：不要进仓库、不进发布包、
-不放 CI 明文。丢了就只能换新 key，而换 key 意味着老版本程序验不了新签名 ——
-所以 `update.py` 的 TRUSTED_KEYS 是张表，可以同时挂新旧公钥，老 key 继续能验老包。
+私钥文件 `lcsay-update.key` 是一行 128 个十六进制字符（两个 32 字节种子）：不要进
+仓库、不进发布包、不放 CI 明文。丢了就只能换新 key，而换 key 意味着老版本程序验不了
+新签名 —— 所以 `update_keys.py` 的 TRUSTED_KEYS 是张表，可以同时挂新旧公钥。
+
+本脚本**从不打印私钥**。`lcsay-update.pub` 里是可以直接贴进
+`src/lcsay/update_keys.py` 的公钥片段。
 """
 
 from __future__ import annotations
 
 import argparse
-import base64
-import hashlib
 import os
-import secrets
 import sys
 from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
 
-from lcsay.ed25519 import public_key
-
-
-def keyid_of(public: bytes) -> str:
-    return hashlib.sha256(public).hexdigest()[:8]
+from lcsay_signing import DEFAULT_KEY, entry_source, new_secret, trusted_entry
 
 
 def main(argv: list[str] | None = None) -> int:
-    parser = argparse.ArgumentParser(description="生成 Ed25519 更新签名密钥对")
-    parser.add_argument("--out", default=str(Path.home() / ".lcsay-signing"),
-                        help="输出目录（默认 ~/.lcsay-signing）")
+    parser = argparse.ArgumentParser(description="生成更新签名密钥对（Ed25519 + ML-DSA-87）")
+    parser.add_argument("--out", default=str(DEFAULT_KEY.parent),
+                        help="输出目录（默认 ~/.lcsay-signing/v2/main）")
     parser.add_argument("--force", action="store_true", help="覆盖已有私钥（危险）")
     args = parser.parse_args(argv)
 
@@ -42,11 +38,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"私钥已存在：{key_path}（要覆盖加 --force）")
         return 1
 
-    seed = secrets.token_bytes(32)
-    public = public_key(seed)
-    keyid = keyid_of(public)
-    key_path.write_text(seed.hex() + "\n", encoding="ascii")
-    pub_path.write_text(f"{keyid}:{base64.b64encode(public).decode()}\n", encoding="ascii")
+    secret = new_secret()
+    keyid, value = trusted_entry(secret)
+    key_path.write_text(secret + "\n", encoding="ascii")
+    pub_path.write_text(entry_source(keyid, value), encoding="ascii", newline="\n")
     try:
         os.chmod(key_path, 0o600)
     except OSError:
@@ -55,8 +50,7 @@ def main(argv: list[str] | None = None) -> int:
     print(f"私钥：{key_path}   ← 移到离线介质，别留在构建机")
     print(f"公钥：{pub_path}")
     print(f"keyid：{keyid}")
-    print("\n把这一行加进 src/lcsay/update.py 的 TRUSTED_KEYS：")
-    print(f'    "{keyid}": "{base64.b64encode(public).decode()}",')
+    print("\n把 .pub 文件里的片段贴进 src/lcsay/update_keys.py 的 TRUSTED_KEYS。")
     return 0
 
 

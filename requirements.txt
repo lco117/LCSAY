@@ -17,5 +17,7 @@ PyAudioWPatch==0.2.12.9
 openai==3.61.0
 httpx==0.29.0
 python-osc==1.10.3
+# 更新包的后量子签名验证（ML-DSA-87，纯 Python 单文件，只验不签）
+mldsa==1.0.1
 # 界面：Qt Widgets（只用 QtCore / QtGui / QtWidgets，Essentials 包就够，LGPL 动态链接）
 PySide6-Essentials==6.12.1

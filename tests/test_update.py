@@ -1,7 +1,6 @@
 from __future__ import annotations
 
 import base64
-import hashlib
 import json
 import os
 import shutil
@@ -10,8 +9,8 @@ import zipfile
 from pathlib import Path
 
 import pytest
+from signing_helpers import SECRET, SECRET_2, sign_payload, trusted_entry
 
-from lcsay import ed25519
 from lcsay.settings import Settings
 from lcsay.update import (
     WORK_PREFIX,
@@ -372,24 +371,18 @@ def test_download_falls_back_past_broken_mirror(monkeypatch, tmp_path):
 
 # ---------------------------------------------------------------- 信任锚（官方域名）
 # ---------------------------------------------------------------- 签名用的测试密钥
-TEST_SEED = bytes(range(32))
-TEST_PUB = ed25519.public_key(TEST_SEED)
-TEST_KEYID = hashlib.sha256(TEST_PUB).hexdigest()[:8]
+TEST_KEYID, TEST_PUBLIC = trusted_entry(SECRET)
 
 
 def _sig_for(payload: bytes) -> str:
-    signature = ed25519.sign(payload, TEST_SEED)
-    return ("lcsay-ed25519-v1\n"
-            f"keyid:{TEST_KEYID}\n"
-            f"sig:{base64.b64encode(signature).decode()}\n")
+    return sign_payload(payload, SECRET)
 
 
 @pytest.fixture
 def trust_test_key(monkeypatch):
     import lcsay.update as update_mod
 
-    monkeypatch.setattr(update_mod, "TRUSTED_KEYS",
-                        {TEST_KEYID: base64.b64encode(TEST_PUB).decode()})
+    monkeypatch.setattr(update_mod, "TRUSTED_KEYS", {TEST_KEYID: TEST_PUBLIC})
     return TEST_KEYID
 
 
@@ -473,15 +466,43 @@ def test_signature_rejects_tampered_sums(trust_test_key):
 
 
 def test_signature_rejects_wrong_key(monkeypatch):
-    other_seed = bytes(range(32, 64))
-    other_pub = ed25519.public_key(other_seed)
-    other_id = hashlib.sha256(other_pub).hexdigest()[:8]
+    other_id, other_public = trusted_entry(SECRET_2)
     import lcsay.update as update_mod
 
-    monkeypatch.setattr(update_mod, "TRUSTED_KEYS",
-                        {other_id: base64.b64encode(other_pub).decode()})
+    monkeypatch.setattr(update_mod, "TRUSTED_KEYS", {other_id: other_public})
     with pytest.raises(UpdateError):
         verify_sums_signature(b"abc\n", _sig_for(b"abc\n"))
+
+
+@pytest.mark.parametrize("name", ["ed25519", "mldsa87"])
+def test_signature_needs_both_algorithms(trust_test_key, name):
+    """任一算法的签名缺失、或换成别的钥匙签的，都不能装。"""
+    payload = b"abc  x.zip\n"
+    good = _sig_for(payload)
+    missing = "".join(line + "\n" for line in good.splitlines() if not line.startswith(name))
+    with pytest.raises(UpdateError, match=name):
+        verify_sums_signature(payload, missing)
+    foreign = next(line for line in sign_payload(payload, SECRET_2).splitlines()
+                   if line.startswith(name))
+    swapped = "".join((foreign if line.startswith(name) else line) + "\n"
+                      for line in good.splitlines())
+    with pytest.raises(UpdateError, match="验不过"):
+        verify_sums_signature(payload, swapped)
+
+
+def test_signature_rejects_old_single_algorithm_format(trust_test_key):
+    with pytest.raises(UpdateError, match="格式"):
+        verify_sums_signature(b"abc\n", "lcsay-ed25519-v1\nkeyid:00000000\nsig:AAAA\n")
+
+
+def test_shipped_keys_are_well_formed():
+    import lcsay.update as update_mod
+
+    keys = update_mod.load_trusted_keys()
+    assert len(keys) == len(update_mod.TRUSTED_KEYS) >= 2          # 主 + 备用
+    for keyid, (ed_public, mldsa_public) in keys.items():
+        assert (len(ed_public), len(mldsa_public)) == (32, 2592)
+        assert update_mod.keyid_of(ed_public, mldsa_public) == keyid
 
 
 def test_signature_rejects_unknown_keyid(trust_test_key):

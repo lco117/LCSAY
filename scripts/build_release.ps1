@@ -102,9 +102,9 @@ $sumLines = @(
     (New-Object System.Text.UTF8Encoding($false)))
 Write-Host "校验和：$sums" -ForegroundColor Green
 
-# 6) 分离签名（Ed25519，私钥离机）。更新客户端只认签名：没有 .sig 的包会被拒装，
+# 6) 分离签名（Ed25519 + ML-DSA-87，私钥离机）。更新客户端只认签名：没有 .sig 的包会被拒装，
 #    所以这里找不到私钥必须大声告警，别静默发出去。
-$keyPath = Join-Path $env:USERPROFILE ".lcsay-signing\lcsay-update.key"
+$keyPath = Join-Path $env:USERPROFILE ".lcsay-signing\v2\main\lcsay-update.key"
 if ($env:LCSAY_SIGNING_KEY -or (Test-Path $keyPath)) {
     $signer = Join-Path $root "scripts\sign_release.py"
     $py = Join-Path $root ".venv\Scripts\python.exe"
