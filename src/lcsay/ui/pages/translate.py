@@ -24,7 +24,7 @@ from ...settings import (
     refresh_languages,
 )
 from ..context import AppContext
-from ..forms import Card, FormBuilder, hbox, label_with_help
+from ..forms import Card, FormBuilder, hbox, label_with_help, lang_options
 from ..widgets.controls import Combo
 from . import Page, PageSpec
 
@@ -34,14 +34,6 @@ log = logging.getLogger("ui.translate")
 #: 页面底部那句说明（拆成常量：tr 调用里跨行拼接会让文案扫描只看到半句）
 BOTTOM_NOTE = ("Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 "
                "base_url/model 即可。本地模型那套地址/模型名由开关自动切换。")
-
-
-def lang_options(allow_auto: bool) -> list[tuple[str, str]]:
-    """语言下拉的选项：值是代码，显示「代码 名称」。"""
-    options = [(code, f"{code} {tr(name)}") for code, name in LANG_LABELS.items()]
-    if allow_auto:
-        options.insert(0, ("auto", f"auto {tr('自动')}"))
-    return options
 
 
 def iso_name(english: str, chinese: str) -> str:

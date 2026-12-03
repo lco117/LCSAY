@@ -152,3 +152,21 @@ def test_stats_page_renders_summary(qtbot, ctx):
     assert page.cards["recording"].text() == "1 h 02 m"
     assert page.cards["avg_stt"].text() == "800 ms"
     page.grab()                                          # 画一遍不抛异常
+
+
+def test_language_combos_write_settings(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    changed: list[str] = []
+    ctx.settings_changed.connect(changed.append)
+    assert page.mic_card.source.findData("auto") < 0           # 麦克风源语言没有「自动」
+    assert page.speaker_card.source.findData("auto") == 0
+    page.mic_card.target.setCurrentIndex(page.mic_card.target.findData("en"))
+    page.speaker_card.source.setCurrentIndex(page.speaker_card.source.findData("ja"))
+    assert ctx.settings.target_lang == "en" and ctx.settings.speaker_source_lang == "ja"
+    assert changed == ["target_lang", "speaker_source_lang"]
+    ctx.settings.source_lang = "ko"                            # 别处改的：保存后首页跟上
+    ctx.save_now()
+    assert page.mic_card.source.currentData() == "ko"
+    translate = win.pages[page_index("translate")]
+    assert translate.target_combo.currentData() == "en"
+    win.allow_close()

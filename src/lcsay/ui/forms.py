@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..i18n import tr
+from ..settings import LANG_LABELS
 from ..ui_common import HELP_TIPS
 from .context import AppContext
 from .widgets.controls import Combo, DoubleSpinBox, HelpDot, SpinBox, ToggleSwitch
@@ -53,6 +54,14 @@ def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
         row.addWidget(HelpDot(tip, holder))
     row.addStretch(1)
     return holder
+
+
+def lang_options(allow_auto: bool) -> list[tuple[str, str]]:
+    """语言下拉的选项：值是代码，显示「代码 名称」。"""
+    options = [(code, f"{code} {tr(name)}") for code, name in LANG_LABELS.items()]
+    if allow_auto:
+        options.insert(0, ("auto", f"auto {tr('自动')}"))
+    return options
 
 
 class Card(QFrame):

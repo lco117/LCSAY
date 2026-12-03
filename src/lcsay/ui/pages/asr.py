@@ -13,11 +13,10 @@ from ...pin_model import PinStyle, default_size
 from ...ui_common import BACKEND_LABELS, MODE_LABELS, OVERLAY_THEME_LABELS
 from ..context import AppContext
 from ..controllers import ensure_controllers
-from ..forms import Card, FormBuilder, hbox
+from ..forms import Card, FormBuilder, hbox, lang_options
 from ..widgets.controls import Combo
 from ..widgets.indicators import LevelMeter
 from . import Page, PageSpec
-from .translate import lang_options
 
 log = logging.getLogger("ui.asr")
 

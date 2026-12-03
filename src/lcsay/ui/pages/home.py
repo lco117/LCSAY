@@ -60,8 +60,9 @@ from ...ui_common import (
 from .. import icons
 from ..context import AppContext
 from ..controllers import ensure_controllers
+from ..forms import lang_options
 from ..theme import Tokens, current_tokens
-from ..widgets.controls import ToggleSwitch
+from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
 from . import Page, PageSpec
 
@@ -258,8 +259,22 @@ def _icon_button(name: str, parent: QWidget) -> QToolButton:
     return button
 
 
+LANG_COMBO_MIN_W = 84
+
+
+def _fill(combo: Combo, options: list[tuple[str, str]]) -> None:
+    for value, label in options:
+        combo.addItem(label, value)
+
+
+def _select(combo: Combo, value: str) -> None:
+    combo.blockSignals(True)
+    combo.setCurrentIndex(max(0, combo.findData(value)))
+    combo.blockSignals(False)
+
+
 class ChannelCard(QFrame):
-    """一条通道（麦克风 / 扬声器）：图标、名字、语言对、热键与状态。"""
+    """一条通道（麦克风 / 扬声器）：图标、名字、源 / 目标语言下拉、热键与状态。"""
 
     def __init__(self, icon: str, title: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -277,12 +292,22 @@ class ChannelCard(QFrame):
         text.setSpacing(3)
         self.title = QLabel(tr(title), self)
         self.title.setProperty("role", "h3")
-        self.detail = QLabel("", self)
-        self.detail.setProperty("role", "hint")
+        self.source = Combo(self)
+        self.target = Combo(self)
+        pair = QHBoxLayout()
+        pair.setSpacing(6)
+        arrow = QLabel("→", self)
+        arrow.setProperty("role", "hint")
+        for widget in (self.source, arrow, self.target):
+            if isinstance(widget, Combo):
+                widget.setMinimumWidth(LANG_COMBO_MIN_W)     # 两张卡并排，窄窗口也要放得下
+                pair.addWidget(widget, 1)
+            else:
+                pair.addWidget(widget)
         self.state = QLabel("", self)
         self.state.setProperty("role", "hint")
         text.addWidget(self.title)
-        text.addWidget(self.detail)
+        text.addLayout(pair)
         text.addWidget(self.state)
         layout.addLayout(text, 1)
         self.right = QHBoxLayout()
@@ -379,6 +404,12 @@ class HomePage(Page):
         self.speaker_switch = ToggleSwitch(parent=self.speaker_card)
         self.speaker_switch.toggled.connect(self._on_speaker_switch)
         self.speaker_card.right.addWidget(self.speaker_switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        for card, prefix in ((self.mic_card, ""), (self.speaker_card, "speaker_")):
+            for combo, side in ((card.source, "source"), (card.target, "target")):
+                key = f"{prefix}{side}_lang"
+                _fill(combo, lang_options(key == "speaker_source_lang"))
+                combo.currentIndexChanged.connect(
+                    lambda i, c=combo, k=key: self._on_language(k, c.itemData(i)))
         row.addWidget(self.mic_card, 1)
         row.addWidget(self.speaker_card, 1)
         self.body.addLayout(row)
@@ -387,11 +418,21 @@ class HomePage(Page):
         s = self.ctx.settings
         hk = format_hotkey(s.hotkey or HOTKEY_DEFAULTS["hotkey"])
         self.hotkey_label.setText(tr("   热键 {hk}", hk=hk).strip())
-        self.mic_card.detail.setText(f"{s.source_lang} → {s.target_lang}")
+        _select(self.mic_card.source, s.source_lang)
+        _select(self.mic_card.target, s.target_lang)
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
-        self.speaker_card.detail.setText(f"{s.speaker_source_lang} → {s.speaker_target_lang}")
+        _select(self.speaker_card.source, s.speaker_source_lang)
+        _select(self.speaker_card.target, s.speaker_target_lang)
         self._on_speaker_listening(bool(s.speaker_enabled), hotkey=speaker_hk)
+
+    def _on_language(self, key: str, value: object) -> None:
+        """首页改语言：写回设置，其它页的表单跟着刷新；下一句起生效。"""
+        if not value or getattr(self.ctx.settings, key) == value:
+            return
+        setattr(self.ctx.settings, key, str(value))
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit(key)
 
     def _on_speaker_listening(self, on: bool, hotkey: str | None = None) -> None:
         if hotkey is None:

@@ -14,10 +14,9 @@ from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 from ...i18n import tr
 from ...ui_common import OCR_CLIP_LABELS
 from ..context import AppContext
-from ..forms import Card, FormBuilder, hbox
+from ..forms import Card, FormBuilder, hbox, lang_options
 from ..widgets.controls import Combo
 from . import Page, PageSpec
-from .translate import lang_options
 
 log = logging.getLogger("ui.ocr")
 
