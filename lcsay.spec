@@ -8,7 +8,12 @@
 模型不打包（811 MB），首次运行下载；只有 1.7 MB 的 Silero VAD 内置。
 """
 
+import sys
+
 from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
+
+sys.path.insert(0, f"{SPECPATH}/packaging")
+from qt_trim import EXCLUDED_MODULES, trim
 
 datas = []
 binaries = []
@@ -40,11 +45,10 @@ hiddenimports += [
     "h11",
     "httpcore",
     "anyio",
-    "tkinter",
-    "tkinter.font",
-    "tkinter.ttk",
-    "tkinter.messagebox",
-    "tkinter.filedialog",
+    "PySide6.QtCore",
+    "PySide6.QtGui",
+    "PySide6.QtWidgets",
+    "PySide6.QtSvg",
 ]
 
 # 内置资源（Silero VAD v4）
@@ -52,13 +56,16 @@ datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
           ("src/lcsay/assets/fonts", "lcsay/assets/fonts"),
           # 界面语言包（i18n 运行时按 JSON 读取）
           ("src/lcsay/locales", "lcsay/locales"),
-          # 托盘图标：运行时用 LoadImageW 从文件读，必须在包里
+          # 托盘图标
           ("assets/lcsay.ico", "lcsay/assets"),
-          # 顶栏/任务栏图标（Tk 的 PhotoImage 只认 PNG，不认 ICO）
+          # 顶栏/任务栏图标
           ("assets/lcsay.png", "lcsay/assets"),
           # 「项目主页」按钮上的 GitHub 猫（白描边 + 透明底）
           ("assets/github.png", "lcsay/assets"),
           ("assets/github-dark.png", "lcsay/assets"),
+          # Qt 的许可证全文（LGPL-3.0 引用了 GPL-3.0，两份一起带）与第三方声明
+          ("licenses", "licenses"),
+          ("THIRD_PARTY_NOTICES.md", "licenses"),
           # 开启 OSC 的图文教程（三张实机截图）
           ("src/lcsay/assets/osc", "lcsay/assets/osc")]
 
@@ -71,9 +78,14 @@ a = Analysis(
     hookspath=[],
     runtime_hooks=[],
     excludes=["pytest", "_pytest", "PIL", "matplotlib", "scipy", "pandas",
-              "IPython", "pydoc", "doctest", "setuptools", "pip"],
+              "IPython", "pydoc", "doctest", "setuptools", "pip",
+              # 开发工具：装在同一个环境里时会被依赖链顺手带进来
+              "mypy", "mypyc", "ast_serialize", "librt", "ruff",
+              *EXCLUDED_MODULES],
     noarchive=False,
 )
+a.binaries = trim(a.binaries)
+a.datas = trim(a.datas)
 pyz = PYZ(a.pure)
 
 exe = EXE(

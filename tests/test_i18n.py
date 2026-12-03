@@ -23,13 +23,6 @@ def test_placeholder_substitution():
     assert i18n.tr("共 {n} 条", n=3) == "3 Zeilen"
 
 
-def test_untr_maps_back_to_msgid():
-    i18n.set_language("ja")
-    assert i18n.untr(i18n.tr("设置")) == "设置"
-    # 未知文案原样返回
-    assert i18n.untr("not-in-catalog") == "not-in-catalog"
-
-
 def test_chinese_language_is_identity():
     i18n.set_language("zh")
     assert i18n.tr("译文") == "译文"
@@ -67,7 +60,8 @@ def test_app_source_msgids_are_all_in_catalog():
     for code, _ in i18n.LANGUAGES:
         known.update(i18n.CATALOG.get(code, {}))
     missing = set()
-    for path in root.glob("*.py"):
+    # 顶层模块 + Qt 界面（ui/ 下各页）
+    for path in [*root.glob("*.py"), *(root / "ui").rglob("*.py")]:
         if path.name == "i18n.py":     # 它自己的文档里就写着 tr("…") 示例
             continue
         text = path.read_text(encoding="utf-8")

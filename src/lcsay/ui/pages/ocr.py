@@ -1,0 +1,254 @@
+"""图像识别页：开关、框选入口、识别语言与剪贴板、OCR 模型下载/加载。
+
+框选本身（全屏遮罩）与识别结果窗口
+是浮动窗口，这一页只发「要框选」的事件。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+
+from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
+
+from ...i18n import tr
+from ...ui_common import OCR_CLIP_LABELS
+from ..context import AppContext
+from ..forms import Card, FormBuilder, hbox
+from ..widgets.controls import Combo
+from . import Page, PageSpec
+from .translate import lang_options
+
+log = logging.getLogger("ui.ocr")
+
+
+def _mb(n: int) -> str:
+    return f"{n / 1048576:.1f} MB"
+
+
+class OcrPage(Page):
+    def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
+        super().__init__(ctx, spec, parent=parent)
+        self._downloading = False
+        self._cancel: threading.Event | None = None
+        self._percent = 0.0
+        # 默认关闭。开关只管「准不准用」；识别是一次性的：按一次快捷键 = 框一次 + 识别一次
+        head = Card(parent=self)
+        self.enable_switch = FormBuilder(ctx, head.grid, head).check(
+            "ocr_enabled", "启用图像文字识别", on_change=self._on_enabled)
+        self.body.addWidget(head)
+
+        card = Card(parent=self)
+        self.detail_card = card
+        form = FormBuilder(ctx, card.grid, card)
+        form.hint("按快捷键 → 整屏变暗 → 拖出矩形松手：只识别这一次，识别完就停，"
+                  "不会一直盯着屏幕，也不记住上次框在哪里。")
+        pick = QPushButton(tr("框选并识别一次"), card)
+        pick.clicked.connect(lambda: ctx.bridge.post("pick_ocr_region", {}))
+        where = QLabel(tr("快捷键在「关于」页配置"), card)
+        where.setProperty("role", "hint")
+        where.setWordWrap(True)                  # 长语言下让它换行，别把页面撑宽
+        row = hbox(pick, 10, where)
+        row.setStretchFactor(where, 1)
+        form.add_row("框选并识别", row)
+        form.combo("ocr_source_lang", "识别语言", lang_options(True), translate=False, width=240)
+        form.check("ocr_translate", "识别后翻译（关掉只显示原文）")
+        form.check("ocr_clipboard", "识别后写入剪贴板")
+        form.combo("ocr_clipboard_mode", "剪贴板内容",
+                   [(k, OCR_CLIP_LABELS[k]) for k in ("source", "translation")], width=200)
+        self.state_label = QLabel("", card)
+        self.state_label.setProperty("role", "hint")
+        form.add_full(self.state_label)
+        self.body.addWidget(card)
+
+        model = Card("图像识别模型",
+                     "下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，"
+                     "合计约 29.6 MB；下载后自动提取字符表（18708 个字符）。", parent=self)
+        self.model_card = model
+        mform = FormBuilder(ctx, model.grid, model)
+        self.model_label = QLabel("…", model)
+        mform.add_row("状态", self.model_label)
+        source = Combo(model)
+        source.addItem(tr("ModelScope 魔搭（魔搭社区，已核实）"))
+        mform.add_row("下载源", source, stretch=False)
+        self.download_btn = QPushButton(tr("下载模型"), model)
+        self.download_btn.clicked.connect(self._download)
+        # 中断：四个文件是挨着下的，中断后已下好的留着，下次只补缺的那个
+        self.cancel_btn = QPushButton(tr("中断"), model)
+        self.cancel_btn.setEnabled(False)
+        self.cancel_btn.clicked.connect(self._cancel_download)
+        self.load_btn = QPushButton(tr("加载模型"), model)
+        self.load_btn.clicked.connect(self._load)
+        holder = QWidget(model)
+        holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn, -1))
+        mform.add_full(holder)
+        self.progress = QProgressBar(model)
+        self.progress.setRange(0, 100)
+        self.progress.setFixedHeight(6)
+        mform.add_full(self.progress)
+        self.progress_text = QLabel("", model)
+        self.progress_text.setProperty("role", "hint")
+        self.progress_text.hide()                # 没在下载时不占那一行高度
+        mform.add_full(self.progress_text)
+        self.path_label = QLabel("", model)
+        self.path_label.setProperty("role", "hint")
+        self.path_label.setWordWrap(True)
+        mform.add_full(self.path_label)
+        self.body.addWidget(model)
+        self.body.addStretch(1)
+
+        ctx.bridge.engine_event.connect(self._on_engine_event)
+        self.refresh_labels()
+        self._apply_visibility()
+
+    # ---------- 显示 ----------
+    def _apply_visibility(self) -> None:
+        """关闭时整页只剩那个开关：状态行、配置、模型区全部收起。"""
+        enabled = bool(self.ctx.settings.ocr_enabled)
+        self.detail_card.setVisible(enabled)
+        self.model_card.setVisible(enabled)
+
+    def _on_enabled(self, on: object) -> None:
+        self._apply_visibility()
+        self.refresh_labels()
+        if not on:
+            self.ctx.last_ocr_result = ""
+            self.ctx.bridge.post("ocr_disabled", {})   # 结果窗口跟着收掉
+
+    def _set_progress_text(self, text: str) -> None:
+        self.progress_text.setText(text)
+        self.progress_text.setVisible(bool(text))
+
+    def refresh_labels(self) -> None:
+        try:
+            from ...ocr_models import status as ocr_status
+
+            info = ocr_status()
+        except Exception as exc:                # noqa: BLE001 - 状态读不到不该崩页面
+            info = {"installed": False, "total_bytes": 0, "present_bytes": 0}
+            log.info("读取 OCR 模型状态失败：%s", exc)
+        snap: dict = {}
+        engine = self.ctx.engine
+        if engine is not None:
+            try:
+                snap = engine.ocr_status()
+            except Exception:                   # noqa: BLE001
+                snap = {}
+        loaded = bool(snap.get("loaded"))
+        installed = bool(info.get("installed"))
+        if installed:
+            state = tr("已加载") if loaded else tr("未加载")
+            text = "{} · {}（{}）".format(tr("已下载"), state, _mb(info["total_bytes"]))
+        elif info.get("present_bytes"):
+            text = tr("下载中/未完成（{have} / {total}）").format(
+                have=_mb(info["present_bytes"]), total=_mb(info["total_bytes"]))
+        else:
+            text = tr("未下载（{size}）").format(size=_mb(info["total_bytes"]))
+        self.model_label.setText(text)
+        self.path_label.setText(str(info.get("dir", "")))
+        # 下载完就变灰：按钮该灰的时候得真的点不动
+        self.download_btn.setEnabled(not installed and not self._downloading)
+        self.load_btn.setEnabled(installed and not loaded)
+        self.progress.setValue(100 if installed else round(self._percent))
+        self.state_label.setText(self.ctx.last_ocr_result or tr("还没有识别过"))
+
+    # ---------- 下载 / 加载 ----------
+    def _download(self) -> None:
+        if self._downloading:
+            return
+        self._downloading = True
+        cancel = threading.Event()               # 每次一个新的：上次的中断不能掐掉这次
+        self._cancel = cancel
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            from ...models import DownloadCanceled
+            from ...ocr_models import download
+
+            def progress(have: int, total: int) -> None:
+                post("ocr_progress", {"have": have, "total": total})
+
+            try:
+                result = download(progress, cancel=cancel)
+            except DownloadCanceled:
+                post("ocr_download_done", {"ok": False, "canceled": True, "error": tr("已中断")})
+                return
+            except Exception as exc:            # noqa: BLE001
+                post("ocr_download_done", {"ok": False, "error": str(exc)})
+                return
+            post("ocr_download_done", {"ok": True, "result": result})
+
+        threading.Thread(target=work, name="ocr-download", daemon=True).start()
+        self.progress.setValue(0)
+        self._set_progress_text(tr("0% · 已下载 0.0 / 29.6 MB"))
+        self.download_btn.setEnabled(False)
+        self.cancel_btn.setEnabled(True)
+        self.ctx.flash(tr("正在下载图像识别模型（约 29.6 MB）…"))
+
+    def _cancel_download(self) -> None:
+        """中断：`.part` 留着，下次续传。"""
+        if self._cancel is None or not self._downloading:
+            return
+        self._cancel.set()
+        self.cancel_btn.setEnabled(False)
+        self._set_progress_text(tr("正在中断…（已下好的文件会保留）"))
+
+    def _load(self) -> None:
+        """「加载模型」：把两个 ONNX 会话建起来（首次一两秒），后台做。"""
+        engine = self.ctx.engine
+        if engine is None:
+            return
+        self.ctx.flash(tr("正在加载图像识别模型…"))
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            try:
+                result = engine.load_ocr_models()
+            except Exception as exc:            # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            if not result.get("ok"):
+                post("ocr_error", {"message": str(result.get("error") or "加载失败")})
+            else:
+                post("info", {"message": tr("图像识别模型已加载")})
+            post("refresh_ocr", {})
+
+        threading.Thread(target=work, name="ocr-load", daemon=True).start()
+
+    # ---------- 引擎事件 ----------
+    def _on_engine_event(self, name: str, payload: dict) -> None:
+        payload = payload or {}
+        if name == "ocr_progress":
+            total = max(1, int(payload.get("total") or 1))
+            have = int(payload.get("have") or 0)
+            self._percent = min(100.0, have / total * 100.0)
+            self.progress.setValue(round(self._percent))
+            self._set_progress_text(
+                f"{self._percent:.0f}% · {have / 1048576:.1f} / {total / 1048576:.1f} MB")
+        elif name == "ocr_download_done":
+            self._on_download_done(payload)
+        elif name in ("refresh_ocr", "ocr_text", "ocr_error", "ocr_empty"):
+            self.refresh_labels()
+
+    def _on_download_done(self, payload: dict) -> None:
+        self._downloading = False
+        self._cancel = None
+        self.cancel_btn.setEnabled(False)
+        ok = bool(payload.get("ok"))
+        self._percent = 100.0 if ok else 0.0
+        if payload.get("canceled"):
+            self.refresh_labels()
+            self._set_progress_text(tr("已中断（下次从断点继续）"))
+            self.ctx.flash(tr("已中断图像识别模型的下载"))
+            return
+        self.refresh_labels()
+        error = tr("下载失败：{err}").format(err=str(payload.get("error"))[:80])
+        self._set_progress_text("" if ok else error)
+        if ok:
+            result = payload.get("result") or {}
+            self.ctx.flash(tr("图像识别模型已就绪（{n} 个字符，{s} 秒）").format(
+                n=int(result.get("charset", 0)), s=result.get("seconds", 0)))
+        else:
+            self.ctx.flash(error)
+
+    def on_shown(self) -> None:
+        self.refresh_labels()

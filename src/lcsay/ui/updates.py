@@ -1,0 +1,510 @@
+"""更新流程：左下角提示卡、更新内容、下载进度、重启确认。
+
+下载、验签、替换脚本都在 `lcsay.update`（与界面无关）；这里只管界面与线程。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+import webbrowser
+from collections.abc import Callable
+from pathlib import Path
+
+from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QProgressBar,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..i18n import tr
+from ..release_notes import plain_summary, version_arrow
+from ..update import (
+    DownloadProgress,
+    ReleaseInfo,
+    ReleaseNote,
+    UpdateError,
+    Updater,
+    consume_update_result,
+    is_due,
+    save_state,
+)
+from .context import AppContext
+from .dialogs.changelog import ChangelogCard
+from .main_window import MainWindow
+
+log = logging.getLogger("ui.updates")
+
+TOAST_WIDTH = 372
+#: 启动后多久查一次更新（不阻塞界面、不打扰首次运行）
+CHECK_DELAY_MS = 6000
+#: 下载期间刷进度的间隔
+PROGRESS_MS = 80
+#: 替换脚本起来之后多久退出本进程
+QUIT_DELAY_MS = 900
+
+
+class UpdateToast(QFrame):
+    """主窗口左下角的更新卡片：标题 + 版本胶囊 + 更新摘要 + 三个按钮，默认隐藏。"""
+
+    def __init__(self, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setProperty("role", "dialog")
+        self.setFixedWidth(TOAST_WIDTH)
+        column = self._column = QVBoxLayout(self)
+        column.setContentsMargins(18, 14, 18, 14)
+        column.setSpacing(8)
+
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        self.title = QLabel(self)
+        self.title.setProperty("role", "h3")
+        self.pill = self._plain("chip")
+        self.pill.setContentsMargins(8, 1, 8, 1)
+        self.close_button = QPushButton("×", self)
+        self.close_button.setProperty("kind", "ghost")
+        self.close_button.setFixedWidth(30)
+        head.addWidget(self.title)
+        head.addWidget(self.pill)
+        head.addStretch(1)
+        head.addWidget(self.close_button)
+        column.addLayout(head)
+
+        self.summary = self._plain("body")
+        column.addWidget(self.summary)
+        self.link = QPushButton(self)
+        self.link.setProperty("kind", "link")
+        self.link.setCursor(Qt.CursorShape.PointingHandCursor)
+        column.addWidget(self.link, 0, Qt.AlignmentFlag.AlignLeft)
+
+        self.bar = QProgressBar(self)
+        self.bar.setRange(0, 1000)
+        self.bar.setFixedHeight(6)
+        self.bar.hide()
+        column.addWidget(self.bar)
+        self.detail = self._plain("hint")
+        column.addWidget(self.detail)
+
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        self.primary = QPushButton(self)
+        self.primary.setProperty("kind", "primary")
+        self.later = QPushButton(self)
+        self.skip = QPushButton(self)
+        self.skip.setProperty("kind", "ghost")
+        row.addWidget(self.primary)
+        row.addWidget(self.later)
+        row.addWidget(self.skip)
+        row.addStretch(1)
+        column.addLayout(row)
+        self.hide()
+        parent.installEventFilter(self)
+
+    def _plain(self, role: str) -> QLabel:
+        """版本号、摘要、错误原因都可能来自网络：一律纯文本。"""
+        label = QLabel(self)
+        label.setProperty("role", role)
+        label.setTextFormat(Qt.TextFormat.PlainText)
+        label.setWordWrap(role != "chip")
+        return label
+
+    def set_summary(self, text: str) -> None:
+        self.summary.setText(text)
+        self.summary.setVisible(bool(text))
+        self.place()
+
+    def place(self) -> None:
+        parent = self.parentWidget()
+        if parent is None:
+            return
+        self._column.activate()
+        self.resize(TOAST_WIDTH, self._height())
+        self.move(round(parent.width() * 0.014),
+                  max(0, round(parent.height() * 0.985) - self.height()))
+
+    def _height(self) -> int:
+        if self._column.hasHeightForWidth():
+            return self._column.totalHeightForWidth(TOAST_WIDTH)
+        return self.sizeHint().height()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
+            self.place()
+        return False
+
+    def event(self, event: QEvent) -> bool:
+        result = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest and self.isVisible():
+            height = self._height()
+            if height > 0 and height != self.height():
+                self.place()
+        return result
+
+
+class UpdateController(QObject):
+    """查更新 → 提示卡 → 下载验签 → 确认 → 起替换脚本并退出。"""
+
+    def __init__(self, ctx: AppContext, window: MainWindow, quit_app: Callable[[], None],
+                 updater: Updater | None = None, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.window = window
+        self._quit = quit_app
+        self.updater = updater or Updater(lambda: ctx.settings)
+        self.info: ReleaseInfo | None = None
+        self.progress = DownloadProgress()
+        self.cancel = threading.Event()
+        self.busy = False
+        self.notes: list[ReleaseNote] | None = None     # None = 还在取
+        self.notes_tag = ""
+        self.changelog: ChangelogCard | None = None
+        self._primary_text = "下载并安装"
+        self.toast = UpdateToast(window.body_area)
+        self.toast.close_button.clicked.connect(self.hide_toast)
+        self.toast.link.clicked.connect(self.open_changelog)
+        self.toast.primary.clicked.connect(self._on_primary)
+        self.toast.later.clicked.connect(self.remind_later)
+        self.toast.skip.clicked.connect(self.skip_version)
+        self._retranslate()
+        self._progress_timer = QTimer(self)
+        self._progress_timer.setInterval(PROGRESS_MS)
+        self._progress_timer.timeout.connect(self._on_progress)
+        self._check_timer = QTimer(self)
+        self._check_timer.setSingleShot(True)
+        self._check_timer.setInterval(CHECK_DELAY_MS)
+        self._check_timer.timeout.connect(self.check_if_due)
+        ctx.bridge.engine_event.connect(self._on_event)
+        ctx.update_check_requested.connect(self.manual_check)
+        ctx.rebuild_requested.connect(self._retranslate)
+
+    def schedule_check(self) -> None:
+        self._check_timer.start()
+
+    def close(self) -> None:
+        self._check_timer.stop()
+        self._progress_timer.stop()
+        for signal, slot in ((self.ctx.bridge.engine_event, self._on_event),
+                             (self.ctx.update_check_requested, self.manual_check),
+                             (self.ctx.rebuild_requested, self._retranslate)):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+
+    # ---------- 提示卡 ----------
+    def _set_primary(self, text: str) -> None:
+        self._primary_text = text
+        self.toast.primary.setText(tr(text))
+
+    def _retranslate(self) -> None:
+        toast = self.toast
+        toast.title.setText(tr("发现新版本"))
+        toast.link.setText(tr("查看更新内容 ›"))
+        toast.later.setText(tr("稍后"))
+        toast.skip.setText(tr("跳过此版本"))
+        self._set_primary(self._primary_text)
+        if self.info is not None and not self.busy:
+            self._set_size_detail()
+
+    def _set_size_detail(self) -> None:
+        asset = self.info.zip_asset if self.info is not None else None
+        size = asset.size if asset else 0
+        self.toast.detail.setText(tr("{size} MB · 下载后自动替换并重启",
+                                     size=f"{size / 1024 / 1024:.1f}"))
+
+    def _show_bar(self, show: bool) -> None:
+        self.toast.bar.setVisible(show)
+        if not show:
+            self.toast.bar.setValue(0)
+        self.toast.place()
+
+    def show_toast(self, info: ReleaseInfo) -> None:
+        if self.busy:
+            return                              # 正在下载上一次的：别把进度卡刷掉
+        self.info = info
+        self.toast.pill.setText(version_arrow(self.updater.current_version, info.tag))
+        self._set_size_detail()
+        notes = self.notes if self.notes_tag == info.tag else None
+        self.toast.set_summary(plain_summary(notes[0].body if notes else info.notes))
+        self._set_primary("下载并安装")
+        self._show_bar(False)
+        self.toast.show()
+        self.toast.place()
+        self.toast.raise_()
+        host = self.ctx.host
+        if host is not None and host.active:    # 对话框开着：提示卡垫在它下面
+            host.raise_()
+        self._ensure_notes(info)
+
+    def hide_toast(self) -> None:
+        self.toast.hide()
+
+    def remind_later(self) -> None:
+        self._cancel_download()
+        self.hide_toast()
+        save_state(last_check_ts=time.time())
+        self.ctx.flash("稍后提醒（24 小时内不再检查）")
+
+    def skip_version(self) -> None:
+        self._cancel_download()
+        if self.info is not None:
+            s = self.ctx.settings
+            s.skipped_version = self.info.tag.lstrip("v")
+            self.ctx.schedule_save()
+            save_state(skipped_version=s.skipped_version, last_check_ts=time.time())
+        self.hide_toast()
+        self.ctx.flash("已跳过这个版本")
+
+    # ---------- 检查 ----------
+    def check_if_due(self) -> None:
+        if not self.ctx.settings.check_updates or not is_due(24.0):
+            return
+        threading.Thread(target=self._check_worker, name="update-check", daemon=True).start()
+
+    def manual_check(self) -> None:
+        self.ctx.flash("正在检查更新…")
+        threading.Thread(target=self._check_worker, args=(True,),
+                         name="update-check-manual", daemon=True).start()
+
+    def _check_worker(self, manual: bool = False) -> None:
+        post = self.ctx.bridge.post
+        try:
+            info = self.updater.check(manual=manual)
+            save_state(last_check_ts=time.time())
+            if info is None:
+                if manual:
+                    post("info", {"message": "已经是最新版本"})
+                return
+            if info.tag.lstrip("v") == (self.ctx.settings.skipped_version or ""):
+                return
+            post("update", info)
+        except UpdateError as exc:
+            log.info("检查更新失败：%s", exc)
+            if manual:
+                post("update_error", {"message": str(exc)})
+        except Exception as exc:                # 更新坏了不能影响主功能
+            log.warning("检查更新异常：%s", exc, exc_info=True)
+            if manual:
+                post("update_error", {"message": f"检查更新失败：{exc}"})
+
+    # ---------- 更新内容 ----------
+    def _ensure_notes(self, info: ReleaseInfo) -> None:
+        """后台取「当前版本 → 新版本」之间每个版本的更新说明（取不到不影响更新）。"""
+        if self.notes_tag == info.tag:
+            return
+        self.notes_tag = info.tag
+        self.notes = None
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            try:
+                notes = self.updater.fetch_changelog(info)
+            except Exception as exc:            # noqa: BLE001
+                log.info("取更新内容失败：%s", exc)
+                post("update_notes", {"tag": info.tag, "notes": [],
+                                      "error": str(exc) or type(exc).__name__})
+                return
+            post("update_notes", {"tag": info.tag, "notes": notes})
+
+        threading.Thread(target=work, name="update-notes", daemon=True).start()
+
+    def _on_notes(self, payload: dict) -> None:
+        info = self.info
+        if info is None or payload.get("tag") != info.tag:
+            return
+        changelog = self.changelog if self.changelog and self.changelog.alive() else None
+        error = str(payload.get("error") or "")
+        if error:
+            # 没取到 ≠ 没写说明：清掉「已取过」标记，对话框里的「重试」才能再来一次
+            self.notes_tag, self.notes = "", None
+            if changelog is not None:
+                changelog.set_error(error)
+            return
+        notes = list(payload.get("notes") or [])
+        self.notes = notes
+        if notes and self.toast.isVisible() and not self.busy:
+            self.toast.set_summary(plain_summary(notes[0].body))
+        if changelog is not None:
+            changelog.set_notes(notes)
+
+    def open_changelog(self) -> None:
+        info, host = self.info, self.ctx.host
+        if info is None or host is None:
+            return
+        if self.changelog is not None and self.changelog.alive():
+            return
+        home = self.updater.home
+        web = f"{home}/changelog#{info.tag}" if home else info.html_url
+        self.changelog = ChangelogCard(
+            host, self.updater.current_version, info.tag, web,
+            on_install=None if self.busy else self.start_download,
+            on_retry=lambda: self._ensure_notes(info))
+        if self.notes is not None:
+            self.changelog.set_notes(self.notes)
+        elif (info.notes or "").strip():
+            self.changelog.set_notes([ReleaseNote(info.tag, info.name, info.published_at,
+                                                  info.notes)])
+        if self.notes is None and not self.notes_tag:
+            self._ensure_notes(info)            # 上次没取到：打开时顺手再取一次
+
+    # ---------- 下载与安装 ----------
+    def _on_primary(self) -> None:
+        """主按钮：空闲时「下载并安装」，下载中是「取消」。"""
+        if self.busy:
+            self.cancel.set()
+            self.toast.detail.setText(tr("正在取消…"))
+            return
+        self.start_download()
+
+    def _cancel_download(self) -> None:
+        """「稍后 / 跳过」时如果还在下载，先把下载停掉（.part 留着，下次接着下）。"""
+        if self.busy:
+            self.cancel.set()
+
+    def start_download(self) -> None:
+        """下载 → 校验 → 问一次 → 起替换脚本 → 退出本进程（脚本负责覆盖并重启）。"""
+        info = self.info
+        if info is None or self.busy:
+            return
+        if not self.updater.can_auto_install(info):
+            # JSON 过了代理：期望哈希也来自代理，校验是自证。不替换安装目录。
+            self.hide_toast()
+            self.ctx.flash(tr("{tag} 没有 SHA256SUMS.txt.sig，已打开下载页手动安装", tag=info.tag))
+            log.warning("拒绝自动安装：%s 无签名（Release 信息来自 %s）", info.tag, info.route)
+            try:
+                webbrowser.open(info.html_url)
+            except Exception:                   # noqa: BLE001
+                pass
+            return
+        self.busy = True
+        self.cancel.clear()
+        self.progress = DownloadProgress()
+        self._set_primary("取消")               # 下载中点它 = 取消
+        self._show_bar(True)
+        self._progress_timer.start()
+        progress, cancel, post = self.progress, self.cancel, self.ctx.bridge.post
+
+        def work() -> None:
+            try:
+                path = self.updater.download(info, progress=progress, cancel=cancel)
+                self.updater.verify_package(info, path)
+                # 到这里包已下完并验过签。真正「动手」（起替换脚本、关程序）要等用户确认：
+                # 录音和本地翻译模型会被打断，不能在用户没留意时发生。
+                post("update_ready", {"path": str(path), "tag": info.tag})
+            except UpdateError as exc:
+                post("update_error", {"message": str(exc), "canceled": cancel.is_set()})
+            except Exception as exc:
+                log.exception("更新失败")
+                post("update_error", {"message": f"更新失败：{exc}"})
+
+        threading.Thread(target=work, name="update-download", daemon=True).start()
+
+    def _on_progress(self) -> None:
+        if not self.busy:
+            self._progress_timer.stop()
+            return
+        progress = self.progress
+        total = progress.total or 0
+        if progress.phase in ("downloading", "verifying", "staged"):
+            fraction = 1.0 if progress.phase != "downloading" else progress.percent / 100.0
+            self.toast.bar.setValue(round(fraction * 1000))
+        if progress.phase == "downloading":
+            detail = tr("下载中 {pct}% · {done} / {total} MB",
+                        pct=f"{progress.percent:.0f}",
+                        done=f"{progress.done / 1024 / 1024:.1f}",
+                        total=f"{total / 1024 / 1024:.1f}")
+            if progress.route:
+                detail = f"{detail} · {progress.route}"
+            self.toast.detail.setText(detail)
+        elif progress.phase == "verifying":
+            self.toast.detail.setText(tr("校验安装包…"))
+        elif progress.phase == "staged":
+            self.toast.detail.setText(tr("准备重启安装…"))
+
+    def confirm_restart(self, payload: dict) -> None:
+        """包已校验通过：问一次，确认了才起替换脚本并退出。"""
+        host = self.ctx.host
+        if host is None:
+            return
+        self._progress_timer.stop()
+        path, tag = str(payload["path"]), str(payload.get("tag", ""))
+
+        def after(ok: object) -> None:
+            if not ok:
+                self.failed(tr("已取消安装，随时可以再点「下载并安装」"))
+                return
+            self.toast.detail.setText(tr("准备重启安装…"))
+            post = self.ctx.bridge.post
+
+            def work() -> None:
+                try:
+                    post("update_done", self.updater.apply(Path(path), restart=True))
+                except UpdateError as exc:
+                    post("update_error", {"message": str(exc)})
+                except Exception as exc:
+                    log.exception("启动替换脚本失败")
+                    post("update_error", {"message": f"更新失败：{exc}"})
+
+            threading.Thread(target=work, name="update-apply", daemon=True).start()
+
+        host.when_free(lambda: host.choice(
+            "安装更新并重启？",
+            tr("{tag} 已下载并校验通过。点「立即重启安装」后 LCSAY 会关闭：正在进行的录音和已加载的本地翻译模型会被中断，装完自动重新打开。",  # noqa: E501
+               tag=tag),
+            [("立即重启安装", True, "primary"), ("稍后", False, "ghost")],
+            on_done=after))
+
+    def failed(self, message: str, canceled: bool = False) -> None:
+        self.busy = False
+        self.cancel.clear()
+        self._progress_timer.stop()
+        self._show_bar(False)
+        if canceled:                            # 用户自己点的取消：回到初始状态，不算失败
+            self._set_primary("下载并安装")
+            self.toast.detail.setText(tr("已取消下载"))
+            self.ctx.flash(tr("已取消下载"))
+        else:
+            self._set_primary("重试")
+            self.toast.detail.setText(tr(message))
+            self.ctx.flash(message)
+        self.toast.place()
+
+    def finish(self, plan: dict) -> None:
+        self.toast.detail.setText(tr("正在重启安装，界面马上会关…"))
+        self.progress.phase = "staged"
+        log.info("替换脚本已启动（-EncodedCommand，不落盘）：工作目录 %s，日志 %s",
+                 plan.get("work"), plan.get("log"))
+        # 先关引擎和窗口，进程退出后替换脚本才会动手
+        QTimer.singleShot(QUIT_DELAY_MS, self, self._quit)
+
+    def report_last_failure(self) -> None:
+        """替换脚本在程序之外跑，失败时用户只会看到「怎么还是旧版本」：这里把原因说出来。"""
+        host = self.ctx.host
+        result = consume_update_result()
+        if host is None or not result or result.get("ok", True):
+            return
+        reason = str(result.get("message") or tr("未知原因"))
+        host.when_free(lambda: host.choice(
+            "上次更新没有完成", tr("上次更新没有完成，原因：{reason}", reason=reason),
+            [("知道了", True, "primary")]))
+
+    # ---------- 事件 ----------
+    def _on_event(self, name: str, payload: object) -> None:
+        if name == "update" and isinstance(payload, ReleaseInfo):
+            self.show_toast(payload)
+            return
+        data = payload if isinstance(payload, dict) else {}
+        if name == "update_notes":
+            self._on_notes(data)
+        elif name == "update_ready":
+            self.confirm_restart(data)
+        elif name == "update_error":
+            self.failed(str(data.get("message", "")), canceled=bool(data.get("canceled")))
+        elif name == "update_done":
+            self.finish(data)

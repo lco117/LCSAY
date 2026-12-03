@@ -25,6 +25,8 @@ import urllib.error
 import urllib.request
 from pathlib import Path
 
+from .i18n import tr
+
 log = logging.getLogger("local_engine")
 
 READY_TIMEOUT = 90.0            # 首次加载 1.3 GB 模型 + 编译着色器，给足时间
@@ -115,7 +117,7 @@ class LocalEngine:
                     log.info("本地翻译服务就绪：端口 %d，%.1f 秒", self.port, self.ready_seconds)
                     return {"ok": True, **self.status()}
                 time.sleep(POLL_INTERVAL)
-            self.last_error = f"等待就绪超时（{timeout:.0f} 秒）"
+            self.last_error = tr("等待就绪超时（{s} 秒）", s=f"{timeout:.0f}")
             self.stop()
             return {"ok": False, "error": self.last_error}
 

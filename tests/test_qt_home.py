@@ -1,0 +1,154 @@
+"""首页：表格、搜索、单击展开、换语言后记录还在。"""
+
+from __future__ import annotations
+
+import pytest
+
+from lcsay.i18n import current_language, set_language
+from lcsay.settings import Settings
+from lcsay.ui.context import AppContext
+from lcsay.ui.controllers import ensure_controllers
+from lcsay.ui.pages import page_index
+
+
+@pytest.fixture
+def ctx(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    previous = current_language()
+    set_language("zh")
+    context = AppContext(Settings(theme="dark", ui_lang="zh"))
+    ensure_controllers(context)
+    yield context
+    set_language(previous)
+
+
+ROWS = [
+    {"ts": 1.0, "channel": "mic", "src": "今天一起打副本吗", "dst": "ダンジョン行く？",
+     "stt_ms": 800, "translate_ms": 600, "chatbox": [{"ok": True}]},
+    {"ts": 2.0, "channel": "speaker", "src": "Sure thing", "dst": "好啊"},
+    {"ts": 3.0, "channel": "ocr", "src": "Quest\nDone", "dst": "任务完成"},
+]
+
+
+def _home(qtbot, ctx):
+    from lcsay.ui.main_window import MainWindow
+
+    win = MainWindow(ctx)
+    qtbot.addWidget(win)
+    win.show_page(page_index("home"))
+    return win, win.current_page
+
+
+def test_rows_search_and_hint(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    for row in ROWS:
+        ctx.bridge.engine_event.emit("published", row)
+    assert page.model.rowCount() == 3
+    assert page.table_hint.text() == "共 3 条"
+    assert page.model.data(page.model.index(2, 2)) == "Quest / Done"   # 换行折成 /
+    assert page.model.data(page.model.index(2, 6)) == "—"              # 屏幕文字不走 chatbox
+    page.search.setText("好啊")
+    assert page.model.rowCount() == 1
+    assert page.search_hint.text() == "匹配 1 条"
+    assert page.table_hint.text() == "共 3 条 · 显示 1 条"
+    win.allow_close()
+
+
+def test_single_click_toggles_detail(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    ctx.session.add(ROWS[0])
+    win.show()
+    page._on_row_clicked(page.model.index(0, 2))
+    assert page.detail.isVisible()
+    assert "单击同一行" in page.detail.text.toPlainText()
+    page._on_row_clicked(page.model.index(0, 3))        # 再点同一行：收起
+    assert page.detail is None and page.model.rowCount() == 1
+    page._on_row_clicked(page.model.index(0, 2))
+    page.detail.close_button.click()
+    assert page.detail is None
+    win.allow_close()
+
+
+def test_detail_opens_below_the_clicked_row(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    for row in ROWS:
+        ctx.session.add(row)
+    win.show()
+    page._on_row_clicked(page.model.index(1, 2))
+    assert page.model.rowCount() == 4 and page.model.item_index(2) is None
+    assert page.table.indexWidget(page.model.index(2, 0)) is page.detail
+    assert page.table.columnSpan(2, 0) == 7
+    assert page.table.rowViewportPosition(2) > page.table.rowViewportPosition(1)
+    assert page._selected_items() == [page.model.rows[1]]
+    ctx.session.add(dict(ROWS[0]))                      # 展开时又来一条：排在最后
+    assert page.model.item_index(4) == 3 and page.table_hint.text() == "共 4 条"
+    page._on_row_clicked(page.model.index(3, 2))        # 点详情行下面那条（记录下标 2）
+    assert page.model.expanded == 2 and page.table.columnSpan(2, 0) == 1
+    page.search.setText("好啊")                          # 过滤重建：收起
+    assert page.detail is None and page.model.rowCount() == 1
+    win.allow_close()
+
+
+def test_rows_survive_rebuild_and_clear(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    for row in ROWS:
+        ctx.session.add(row)
+    win.rebuild_pages()
+    fresh = win.current_page
+    assert fresh is not page
+    assert fresh.model.rowCount() == 3
+    fresh._clear()
+    assert fresh.model.rowCount() == 0
+    assert ctx.session.items == []
+    win.allow_close()
+
+
+def test_state_drives_pill_and_button(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    page.on_state({"phase": "recording", "recording_s": 2.4, "level": 0.5})
+    assert page.pill.text == "录音中 2s"
+    assert page.toggle_btn.text() == "结束"
+    page.on_state({"phase": "ready", "recording_s": 0.0, "level": 0.0})
+    assert page.pill.text == "就绪"
+    assert page.toggle_btn.text() == "开始说话"
+    win.allow_close()
+
+
+def test_log_page_tails_file(qtbot, ctx, tmp_path):
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.log import LogPage, log_file
+
+    path = log_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("\n".join(f"line {i}" for i in range(2500)), encoding="utf-8")
+    page = LogPage(ctx, PAGES[page_index("log")])
+    qtbot.addWidget(page)
+    page.show()
+    page.on_shown()
+    text = page.text.toPlainText().splitlines()
+    assert len(text) == 2000 and text[-1] == "line 2499"
+    assert "共 2500 行" in page.hint.text()
+    page.hide()
+    assert not page.timer.isActive()
+
+
+def test_stats_page_renders_summary(qtbot, ctx):
+    from types import SimpleNamespace
+
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.stats import StatsPage
+
+    summary = dict(sentences=1284, chars_target=5, recording_seconds=3725, active_days=2,
+                   avg_stt_ms=800.4, avg_translate_ms=0, guard_rejected=0, sessions=3,
+                   recent_days=[("2026-12-01", 3)], by_target={"ja": 3},
+                   channels={"mic": {"sentences": 3}}, longest_session=60,
+                   chars_per_minute=1.0, best_day="", best_day_sentences=0, retries=0,
+                   failed=0, osc_sent=0, clipboard_writes=0, model_loads=0, asr_backend="",
+                   first_used="")
+    ctx.engine = SimpleNamespace(stats=SimpleNamespace(summary=lambda: summary))
+    page = StatsPage(ctx, PAGES[page_index("stats")])
+    qtbot.addWidget(page)
+    assert page.cards["sentences"].text() == "1,284"
+    assert page.cards["recording"].text() == "1 h 02 m"
+    assert page.cards["avg_stt"].text() == "800 ms"
+    page.grab()                                          # 画一遍不抛异常

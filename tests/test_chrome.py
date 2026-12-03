@@ -1,140 +1,64 @@
-"""自绘窗口栏：拖动、缩放、最大化往返、状态同步。
-
-需要真实桌面会话（CI 的 windows runner 没有），否则跳过。
-"""
+"""自绘标题栏：按钮、可拖动区域、最大化往返、关闭回调、主题。"""
 
 from __future__ import annotations
 
-from types import SimpleNamespace
-
 import pytest
+from PySide6.QtCore import QPoint
 
-from lcsay.chrome import WindowChrome, work_area
-from lcsay.theme import DARK, LIGHT
-
-
-@pytest.fixture(scope="module")
-def chrome(tk_root):
-    tk_root.minsize(1000, 760)
-    tk_root.geometry("1000x760+160+120")
-    tk_root.update()
-    bar = WindowChrome(tk_root, DARK, "测试窗口")
-    tk_root.update()
-    yield bar
-    bar.destroy()
+from lcsay.i18n import current_language, set_language
+from lcsay.settings import Settings
+from lcsay.ui.context import AppContext
+from lcsay.ui.main_window import MainWindow
 
 
-def _event(x: int, y: int) -> SimpleNamespace:
-    return SimpleNamespace(x_root=x, y_root=y, widget=None)
+@pytest.fixture
+def window(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    previous = current_language()
+    set_language("zh")
+    win = MainWindow(AppContext(Settings(theme="dark", ui_lang="zh")))
+    qtbot.addWidget(win)
+    win.resize(1100, 760)
+    win.show()
+    qtbot.waitExposed(win)
+    yield win
+    win.allow_close()
+    win.close()
+    set_language(previous)
 
 
-def test_work_area_is_sane(tk_root):
-    x, y, w, h = work_area(tk_root)
-    assert w > 0 and h > 0
-    assert isinstance(x, int) and isinstance(y, int)
+def _center(win, widget) -> QPoint:
+    return widget.mapTo(win, widget.rect().center())
 
 
-def test_borderless_and_palette(chrome, tk_root):
-    if not chrome.host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    _x, _y, w, h = chrome.host.rect()
-    assert w > 1 and h > 1                     # 已经挂上且窗口有真实尺寸
-    chrome.apply_palette(LIGHT)
-    assert chrome.bar.cget("bg") == LIGHT.bg
-    chrome.apply_palette(DARK)
-    assert chrome.bar.cget("bg") == DARK.bg
+def test_blank_title_bar_drags_but_buttons_click(window):
+    bar = window.title_bar
+    assert window._is_caption_point(_center(window, bar.title_label))
+    assert window._is_caption_point(QPoint(window.width() // 2, 20))
+    for button in (bar.theme_button, bar.min_button, bar.max_button, bar.close_button):
+        assert not window._is_caption_point(_center(window, button))
+    assert not window._is_caption_point(QPoint(window.width() // 2, 200))
 
 
-def test_drag_moves_window(chrome, tk_root):
-    if not chrome.host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    tk_root.update()
-    x, y, _w, _h = chrome.host.rect()
-    chrome._drag_start(_event(x + 300, y + 12))
-    chrome._drag_move(_event(x + 340, y + 52))
-    tk_root.update()
-    nx, ny, _w2, _h2 = chrome.host.rect()
-    assert (nx, ny) == (x + 40, y + 40)
-    chrome._drag = None
+def test_maximize_roundtrip(window, qtbot):
+    window.title_bar.max_button.click()
+    qtbot.waitUntil(window.isMaximized, timeout=2000)
+    window.title_bar.max_button.click()
+    qtbot.waitUntil(lambda: not window.isMaximized(), timeout=2000)
 
 
-def test_resize_grip_changes_size(chrome, tk_root):
-    if not chrome.host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    tk_root.update()
-    wa = work_area(tk_root)
-    x, y, w, h = chrome.host.rect()
-    # 拉大多少得看工作区还剩多少：小桌面上窗口可能已经贴着上限（CI runner），
-    # 那再拖也不会变大 —— 这不是回归，是窗口管理器按上限截住了。
-    dx = min(77, max(0, wa[2] - w))
-    dy = min(55, max(0, wa[3] - h))
-    if dx < 8 or dy < 8:
-        pytest.skip(f"工作区只剩 {dx}x{dy} 可长，缩放先撞上限")
-    chrome._resize_start(_event(x + w - 3, y + h - 3), "se")
-    chrome._resize_move(_event(x + w + dx, y + h + dy))
-    tk_root.update()
-    nx, ny, nw, nh = chrome.host.rect()
-    assert nx == x and ny == y
-    assert nw > w and nh > h
-    chrome._resize = None
+def test_minimize_button(window, qtbot):
+    window.title_bar.min_button.click()
+    qtbot.waitUntil(window.isMinimized, timeout=2000)
 
 
-def test_resize_respects_min_size(chrome, tk_root):
-    if not chrome.host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    tk_root.update()
-    x, y, w, h = chrome.host.rect()
-    chrome._resize_start(_event(x + w - 3, y + h - 3), "se")
-    chrome._resize_move(_event(x - 2000, y - 2000))
-    tk_root.update()
-    nw, nh = chrome.host.rect()[2:]
-    assert (nw, nh) == chrome._resize_limits()
-    chrome._resize = None
+def test_close_button_only_asks(window, qtbot):
+    with qtbot.waitSignal(window.close_requested, timeout=2000):
+        window.title_bar.close_button.click()
+    assert window.isVisible()
 
 
-def test_maximize_roundtrip_and_button_glyph(chrome, tk_root):
-    if not chrome.host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    tk_root.update()
-    before = chrome.host.rect()
-    wa = work_area(tk_root)
-    if before[2] > wa[2] or before[3] > wa[3]:
-        pytest.skip(f"窗口 {before[2]}x{before[3]} 已超出工作区 {wa[2]}x{wa[3]}："
-                    "最大化/还原按工作区夹取，往返不可逐像素比")
-    chrome.toggle_maximize()
-    for _ in range(6):
-        tk_root.update()
-    assert chrome.host.is_zoomed() is True
-    assert chrome.btn_max.cget("text") == "❐"
-    chrome.toggle_maximize()
-    for _ in range(6):
-        tk_root.update()
-    assert chrome.host.is_zoomed() is False
-    assert chrome.btn_max.cget("text") == "□"
-    assert chrome.host.rect() == before
-
-
-def test_zoomed_window_ignores_grips(chrome, tk_root):
-    if not chrome.host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    chrome.toggle_maximize()
-    for _ in range(6):
-        tk_root.update()
-    try:
-        x, y, _w, _h = chrome.host.rect()
-        chrome._resize_start(_event(x + 5, y + 5), "se")
-        assert chrome._resize is None          # 最大化时热区不接管
-    finally:
-        chrome.toggle_maximize()
-        for _ in range(6):
-            tk_root.update()
-
-
-def test_close_uses_callback(tk_root):
-    called = []
-    pytest.importorskip("tkinter")
-    bar = WindowChrome(tk_root, DARK, "关闭测试", on_close=lambda: called.append(1))
-    tk_root.update()
-    bar.close()
-    assert called == [1]
-    bar.destroy()
+def test_theme_button_cycles_theme(window):
+    window.title_bar.theme_button.click()
+    assert window.ctx.tokens.name == "light"
+    assert window.title_bar.theme_button.text() == "主题：浅色"

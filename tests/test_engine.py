@@ -144,7 +144,7 @@ def test_finish_in_vad_mode_does_not_repost(monkeypatch):
 
 def test_button_label_follows_mode():
     from lcsay import i18n
-    from lcsay.app import button_label, status_text
+    from lcsay.ui_common import button_label, status_text
 
     i18n.set_language("zh")          # 默认界面语言是英文，这组断言针对中文文案
     assert button_label("ptt", False) == "开始说话"
@@ -176,7 +176,7 @@ def test_legacy_config_follows_new_default():
     legacy = Settings.from_dict({"auto_load_model": True, "hotkey": "ctrl+alt+k"})
     assert legacy.auto_load_model is False
     assert legacy.hotkey == "ctrl+alt+k"        # 其它设置一个都不能动
-    assert legacy.config_version == 3      # 一路补到当前版本
+    assert legacy.config_version == 4      # 一路补到当前版本
 
 
 def test_clipboard_payload_modes():

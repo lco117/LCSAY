@@ -38,6 +38,9 @@ runs:
 
     - name: 单元测试
       shell: pwsh
+      env:
+        # 界面测试走 Qt 离屏平台：runner 上没有交互桌面
+        QT_QPA_PLATFORM: offscreen
       run: python -m pytest -q
 
     # 文档也是产出物：链接失效、中英章节数对不上、图片改名没跟上，都在这里拦。

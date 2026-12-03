@@ -1,0 +1,120 @@
+"""界面层共用的运行时状态：设置、引擎、桥、防抖保存、主题。
+
+每页是独立的 QWidget，只拿一个 `AppContext`，需要什么从这里取，页面之间不互相引用。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+from collections.abc import Callable
+from typing import TYPE_CHECKING
+
+from PySide6.QtCore import QObject, QTimer, Signal
+
+from ..settings import Settings
+from ..ui_common import SAVE_DEBOUNCE_MS
+from .bridge import EngineBridge
+from .theme import Tokens, set_current_tokens, tokens_for
+
+if TYPE_CHECKING:
+    from ..engine import Engine
+    from .controllers import ModelController, SpeakerController
+    from .dialogs.host import OverlayHost
+    from .hotkeys import HotkeyController
+    from .session import SessionStore
+
+log = logging.getLogger("ui.context")
+
+
+class AppContext(QObject):
+    """`theme_changed(Tokens)`：换了主题；`status(text)`：往状态栏写一行；
+    `saved()`：设置刚落盘（页面据此刷新依赖设置的显示）。"""
+
+    theme_changed = Signal(object)
+    #: 页面要整体重建（换界面语言、加了自定义语言）
+    rebuild_requested = Signal()
+    #: 「首次设置向导」/「检查更新」按钮（流程在 app 层接）
+    wizard_requested = Signal()
+    update_check_requested = Signal()
+    status = Signal(str)
+    #: 页面之外改了某个设置（悬浮条右键关掉、托盘、热键…）：表单据此把控件刷回来
+    settings_changed = Signal(str)
+    saved = Signal()
+
+    def __init__(self, settings: Settings, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.settings = settings
+        self.tokens: Tokens = tokens_for(settings.theme)
+        set_current_tokens(self.tokens)
+        self.bridge = EngineBridge(parent=self)
+        self.engine: Engine | None = None       # 由 ui.app 建好后挂上
+        self.host: OverlayHost | None = None    # 主窗口里的浮层，由 MainWindow 挂上
+        self.models: ModelController | None = None
+        self.speaker: SpeakerController | None = None
+        self.hotkeys: HotkeyController | None = None
+        self.session: SessionStore | None = None
+        self.closing = False
+        #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
+        self.last_ocr_result = ""
+        self._save_timer = QTimer(self)
+        self._save_timer.setSingleShot(True)
+        self._save_timer.setInterval(SAVE_DEBOUNCE_MS)
+        self._save_timer.timeout.connect(self.save_now)
+        #: 落盘前各页把自己控件里的值写回 settings（FormBuilder 已经实时写，这里给特殊控件用）
+        self._collectors: list[Callable[[Settings], None]] = []
+
+    # ---------- 保存 ----------
+    def add_collector(self, collector: Callable[[Settings], None]) -> None:
+        self._collectors.append(collector)
+
+    def reset_collectors(self) -> None:
+        self._collectors.clear()
+
+    def schedule_save(self) -> None:
+        if not self.closing:
+            self._save_timer.start()
+
+    def save_now(self) -> None:
+        self._save_timer.stop()
+        for collector in list(self._collectors):
+            try:
+                collector(self.settings)
+            except Exception as exc:            # noqa: BLE001 - 一页出错不该拖垮保存
+                log.info("收集设置失败：%s", exc)
+        try:
+            self.settings.normalize()
+            self.settings.save()
+        except Exception as exc:                # noqa: BLE001
+            log.warning("保存配置失败：%s", exc)
+            return
+        self.saved.emit()
+
+    # ---------- 主题 ----------
+    def set_theme(self, name: str) -> None:
+        name = (name or "dark").strip().lower()
+        if name not in ("dark", "light"):
+            name = "dark"
+        if name == self.tokens.name:
+            return
+        self.settings.theme = name
+        self.tokens = tokens_for(name)
+        set_current_tokens(self.tokens)
+        self.theme_changed.emit(self.tokens)
+        self.schedule_save()
+
+    def cycle_theme(self) -> None:
+        self.set_theme("light" if self.tokens.name == "dark" else "dark")
+
+    # ---------- 其它 ----------
+    def open_path(self, path) -> None:
+        """用系统默认程序打开文件或文件夹。"""
+        try:
+            os.startfile(str(path))
+        except Exception as exc:                # noqa: BLE001
+            log.info("打开 %s 失败：%s", path, exc)
+            self.flash(f"打开失败：{exc}")
+
+    # ---------- 状态栏 ----------
+    def flash(self, text: str) -> None:
+        self.status.emit(str(text or ""))

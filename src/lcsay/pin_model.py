@@ -1,6 +1,6 @@
 """扬声器字幕窗的纯逻辑：数据行、显示配置、尺寸与文本规整。
 
-与界面框架无关 —— Tk 版（`pinbox.py`）与 Qt 版（`ui/pin_window.py`）共用。
+与界面库无关；窗口本体在 `ui/pin_window.py`。
 """
 
 from __future__ import annotations

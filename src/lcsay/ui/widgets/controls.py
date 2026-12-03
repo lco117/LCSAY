@@ -1,0 +1,236 @@
+"""表单用的小控件：开关、「?」说明点、滚轮不乱改值的下拉框与数字框。"""
+
+from __future__ import annotations
+
+from PySide6.QtCore import (
+    Property,
+    QEasingCurve,
+    QPoint,
+    QPointF,
+    QPropertyAnimation,
+    QRect,
+    QRectF,
+    QSize,
+    Qt,
+)
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen, QWheelEvent
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QComboBox,
+    QDoubleSpinBox,
+    QSizePolicy,
+    QSpinBox,
+    QToolTip,
+    QWidget,
+)
+
+from ...i18n import tr
+from ..theme import current_tokens
+
+#: 「?」气泡停留时长：够读完一段说明，又不至于一直挡着
+TIP_LINGER_MS = 20000
+
+TRACK_W, TRACK_H, KNOB = 40, 22, 16
+#: 下拉框最窄能收到多宽
+COMBO_MIN_W = 140
+
+
+class ToggleSwitch(QAbstractButton):
+    """40×22 的开关，可带文字（文字在右边，点文字也能切换）。"""
+
+    def __init__(self, text: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setCheckable(True)
+        self.setText(text)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
+        self._pos = 0.0
+        self._anim = QPropertyAnimation(self, b"knob", self)
+        self._anim.setDuration(140)
+        self._anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self.toggled.connect(self._animate)
+
+    def _get_knob(self) -> float:
+        return self._pos
+
+    def _set_knob(self, value: float) -> None:
+        self._pos = float(value)
+        self.update()
+
+    knob = Property(float, _get_knob, _set_knob)
+
+    def setChecked(self, checked: bool) -> None:
+        """代码里设值不播动画（回填设置时一页几十个开关一起动会很乱）。"""
+        blocked = self.signalsBlocked()
+        super().setChecked(checked)
+        if blocked or not self.isVisible():
+            self._anim.stop()
+            self._set_knob(1.0 if checked else 0.0)
+
+    def _animate(self, checked: bool) -> None:
+        self._anim.stop()
+        if not self.isVisible():
+            self._set_knob(1.0 if checked else 0.0)
+            return
+        self._anim.setStartValue(self._pos)
+        self._anim.setEndValue(1.0 if checked else 0.0)
+        self._anim.start()
+
+    def showEvent(self, event) -> None:
+        super().showEvent(event)
+        self._set_knob(1.0 if self.isChecked() else 0.0)
+
+    def sizeHint(self) -> QSize:
+        text = self.text()
+        width = TRACK_W
+        if text:
+            width += 10 + QFontMetrics(self.font()).horizontalAdvance(text)
+        return QSize(width, max(TRACK_H, QFontMetrics(self.font()).height() + 4))
+
+    def paintEvent(self, _event) -> None:
+        t = current_tokens()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        y = (self.height() - TRACK_H) / 2
+        track = QRectF(0, y, TRACK_W, TRACK_H)
+        on, off = QColor(t.accent), QColor(t.off)
+        mix = self._pos
+        color = QColor(round(off.red() + (on.red() - off.red()) * mix),
+                       round(off.green() + (on.green() - off.green()) * mix),
+                       round(off.blue() + (on.blue() - off.blue()) * mix))
+        if not self.isEnabled():
+            color.setAlphaF(0.45)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(color)
+        painter.drawRoundedRect(track, TRACK_H / 2, TRACK_H / 2)
+        x = 3 + (TRACK_W - KNOB - 6) * mix
+        painter.setBrush(QColor("#ffffff"))
+        painter.drawEllipse(QRectF(x, y + 3, KNOB, KNOB))
+        text = self.text()
+        if text:
+            painter.setPen(QColor(t.text if self.isEnabled() else t.dim))
+            painter.setFont(self.font())
+            rect = QRect(TRACK_W + 10, 0, self.width() - TRACK_W - 10, self.height())
+            painter.drawText(rect, int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft),
+                             text)
+        painter.end()
+
+    def hitButton(self, pos: QPoint) -> bool:
+        return self.rect().contains(pos)
+
+
+class HelpDot(QAbstractButton):
+    """「?」小圆点：点一下弹出说明，再点一下收起。文案是 HELP_TIPS 里的中文原文。"""
+
+    def __init__(self, tip: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._tip = tip
+        self.setFixedSize(18, 18)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip("")
+        self.setAccessibleName(tr(tip))
+        self.clicked.connect(self._toggle)
+        self._open = False
+
+    def _toggle(self) -> None:
+        if self._open and QToolTip.isVisible():
+            QToolTip.hideText()
+            self._open = False
+            return
+        pos = self.mapToGlobal(QPoint(0, self.height() + 4))
+        # 富文本才会按宽度自动换行；说明文字里没有 HTML，直接包一层
+        html = f"<div style='max-width: 460px'>{tr(self._tip)}</div>"
+        QToolTip.showText(pos, html, self, QRect(), TIP_LINGER_MS)
+        self._open = True
+
+    def paintEvent(self, _event) -> None:
+        t = current_tokens()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        hovered = self.underMouse() or self._open
+        painter.setPen(QColor(t.accent if hovered else t.dim))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        painter.drawEllipse(QRectF(1.5, 1.5, 15, 15))
+        font = self.font()
+        font.setPixelSize(11)
+        font.setWeight(font.Weight.Medium)
+        painter.setFont(font)
+        painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), "?")
+        painter.end()
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self.update()
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self.update()
+
+
+class _NoWheelMixin:
+    """滚轮滑过时只滚页面，不改值（没拿到焦点就把滚轮交给外层滚动区）。
+
+    要防的是：用户只想把设置页滚下去，下拉框和数字框却被悄悄改了。
+    """
+
+    def _wheel(self, event: QWheelEvent, base) -> None:
+        widget: QWidget = self  # type: ignore[assignment]
+        if widget.hasFocus():
+            base(event)
+        else:
+            event.ignore()
+
+
+class Combo(QComboBox, _NoWheelMixin):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToContentsOnFirstShow)
+
+    def minimumSizeHint(self) -> QSize:
+        """窗口窄或译文长时允许收窄（内容省略显示），免得把整页撑出可视区。"""
+        hint = super().minimumSizeHint()
+        return QSize(min(hint.width(), COMBO_MIN_W), hint.height())
+
+    def showPopup(self) -> None:
+        # 框收窄了，展开的列表仍按内容宽度给
+        self.view().setMinimumWidth(super().sizeHint().width())
+        super().showPopup()
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        self._wheel(event, super().wheelEvent)
+
+    def paintEvent(self, event) -> None:
+        """QSS 把原生下拉箭头去掉了（它在深色底上是一块灰），这里自己画个细线 V。"""
+        super().paintEvent(event)
+        t = current_tokens()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(t.dim if self.isEnabled() else t.off), 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        cx, cy = self.width() - 14, self.height() / 2
+        painter.drawPolyline([QPointF(cx - 4, cy - 2), QPointF(cx, cy + 2),
+                              QPointF(cx + 4, cy - 2)])
+        painter.end()
+
+
+class SpinBox(QSpinBox, _NoWheelMixin):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setButtonSymbols(QSpinBox.ButtonSymbols.NoButtons)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        self._wheel(event, super().wheelEvent)
+
+
+class DoubleSpinBox(QDoubleSpinBox, _NoWheelMixin):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setButtonSymbols(QDoubleSpinBox.ButtonSymbols.NoButtons)
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        self._wheel(event, super().wheelEvent)

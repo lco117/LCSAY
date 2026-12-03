@@ -1,0 +1,314 @@
+"""设置表单：分区卡片 + 「标签 / 控件」两列网格，控件直接绑定到 Settings 字段。
+
+约定：
+- 行首标签在 HELP_TIPS 里有说明的，后面挂一个「?」；
+- 控件一改就写回 `ctx.settings` 并防抖保存；
+- 下拉框存的是内部值，显示的是 tr() 过的文案。
+"""
+
+from __future__ import annotations
+
+from collections.abc import Callable, Sequence
+from typing import Any
+
+import shiboken6
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QLayout,
+    QLineEdit,
+    QPlainTextEdit,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..i18n import tr
+from ..ui_common import HELP_TIPS
+from .context import AppContext
+from .widgets.controls import Combo, DoubleSpinBox, HelpDot, SpinBox, ToggleSwitch
+
+OnChange = Callable[[Any], None] | None
+#: 行首标签超过这么宽就折行
+LABEL_MAX_W = 190
+
+
+def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
+    """行首标签；HELP_TIPS 里有这一条就在后面挂个「?」。"""
+    holder = QWidget(parent)
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(6)
+    label = QLabel(tr(text), holder)
+    if label.fontMetrics().horizontalAdvance(label.text()) > LABEL_MAX_W:
+        label.setWordWrap(True)                 # 德语、俄语的长标签折行，别把控件挤出去
+        label.setFixedWidth(LABEL_MAX_W)
+    row.addWidget(label)
+    tip = HELP_TIPS.get(text)
+    if tip:
+        row.addWidget(HelpDot(tip, holder))
+    row.addStretch(1)
+    return holder
+
+
+class Card(QFrame):
+    """圆角卡片：标题 + 一行白话说明 + 表单网格（`grid`）。"""
+
+    def __init__(self, title: str = "", hint: str = "", parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setProperty("role", "card")
+        column = QVBoxLayout(self)
+        column.setContentsMargins(20, 16, 20, 16)
+        column.setSpacing(6)
+        self.title_label: QLabel | None = None
+        if title:
+            self.title_label = QLabel(tr(title), self)
+            self.title_label.setProperty("role", "h2")
+            column.addWidget(self.title_label)
+        if hint:
+            hint_label = QLabel(tr(hint), self)
+            hint_label.setProperty("role", "hint")
+            hint_label.setWordWrap(True)
+            column.addWidget(hint_label)
+        if title or hint:
+            column.addSpacing(6)
+        self.grid = QGridLayout()
+        self.grid.setContentsMargins(0, 0, 0, 0)
+        self.grid.setHorizontalSpacing(18)
+        self.grid.setVerticalSpacing(10)
+        self.grid.setColumnStretch(1, 1)
+        column.addLayout(self.grid)
+
+
+class FormBuilder:
+    """往一个两列网格里逐行加设置项。`reload()` 把 settings 的当前值重新灌回控件。"""
+
+    def __init__(self, ctx: AppContext, grid: QGridLayout, parent: QWidget) -> None:
+        self.ctx = ctx
+        self.grid = grid
+        self.parent = parent
+        self.row = grid.rowCount() if grid.count() else 0
+        self.widgets: dict[str, QWidget] = {}
+        self._loaders: list[Callable[[], None]] = []
+        ctx.settings_changed.connect(self._on_settings_changed)
+
+    def _on_settings_changed(self, key: str) -> None:
+        """别处改了设置：本表单有这个键就把控件刷回来（页面已销毁就什么都不做）。"""
+        if key in self.widgets and shiboken6.isValid(self.parent):
+            self.reload()
+
+    # ---------- 基础 ----------
+    def _set(self, key: str, value: Any, on_change: OnChange) -> None:
+        if getattr(self.ctx.settings, key, None) == value:
+            return
+        setattr(self.ctx.settings, key, value)
+        self.ctx.schedule_save()
+        if on_change is not None:
+            on_change(value)
+
+    def add_row(self, text: str, item: QWidget | QLayout, stretch: bool = True) -> QWidget:
+        label = label_with_help(text, self.parent)
+        self.grid.addWidget(label, self.row, 0, Qt.AlignmentFlag.AlignVCenter)
+        if isinstance(item, QLayout):
+            holder = QWidget(self.parent)
+            item.setContentsMargins(0, 0, 0, 0)
+            holder.setLayout(item)
+            item_widget: QWidget = holder
+        else:
+            item_widget = item
+        if stretch:
+            self.grid.addWidget(item_widget, self.row, 1)
+        else:
+            self.grid.addWidget(item_widget, self.row, 1, Qt.AlignmentFlag.AlignLeft)
+        self.row += 1
+        return label
+
+    def add_full(self, widget: QWidget) -> None:
+        self.grid.addWidget(widget, self.row, 0, 1, 2)
+        self.row += 1
+
+    def hint(self, text: str, **kw: object) -> QLabel:
+        label = QLabel(tr(text, **kw), self.parent)
+        label.setProperty("role", "hint")
+        label.setWordWrap(True)
+        self.add_full(label)
+        return label
+
+    def widgets_since(self, start: int) -> list[QWidget]:
+        """从网格第 `start` 个条目起新加的控件（整组显示/隐藏用）。"""
+        found: list[QWidget] = []
+        for index in range(start, self.grid.count()):
+            item = self.grid.itemAt(index)
+            widget = item.widget() if item is not None else None
+            if widget is not None:
+                found.append(widget)
+        return found
+
+    def reload(self) -> None:
+        for loader in self._loaders:
+            loader()
+
+    # ---------- 控件 ----------
+    def check(self, key: str, text: str, on_change: OnChange = None) -> ToggleSwitch:
+        switch = ToggleSwitch(tr(text), self.parent)
+        tip = HELP_TIPS.get(text)
+        if tip:
+            holder = QWidget(self.parent)
+            row = QHBoxLayout(holder)
+            row.setContentsMargins(0, 0, 0, 0)
+            row.setSpacing(6)
+            row.addWidget(switch)
+            row.addWidget(HelpDot(tip, holder))
+            row.addStretch(1)
+            self.add_full(holder)
+        else:
+            self.grid.addWidget(switch, self.row, 0, 1, 2, Qt.AlignmentFlag.AlignLeft)
+            self.row += 1
+
+        def load() -> None:
+            switch.blockSignals(True)
+            switch.setChecked(bool(getattr(self.ctx.settings, key)))
+            switch.blockSignals(False)
+
+        load()
+        switch.toggled.connect(lambda on: self._set(key, bool(on), on_change))
+        self._loaders.append(load)
+        self.widgets[key] = switch
+        return switch
+
+    def spin(self, key: str, text: str | None, low: float, high: float, step: float = 1,
+             on_change: OnChange = None, width: int = 110,
+             decimals: int | None = None) -> SpinBox | DoubleSpinBox:
+        current = getattr(self.ctx.settings, key)
+        is_int = isinstance(current, int) and not isinstance(current, bool)
+        box: SpinBox | DoubleSpinBox
+        if is_int:
+            box = SpinBox(self.parent)
+            box.setRange(int(low), int(high))
+            box.setSingleStep(int(step) or 1)
+        else:
+            box = DoubleSpinBox(self.parent)
+            box.setDecimals(decimals if decimals is not None else _decimals_for(step))
+            box.setRange(float(low), float(high))
+            box.setSingleStep(float(step))
+        box.setFixedWidth(width)
+
+        def load() -> None:
+            box.blockSignals(True)
+            value = getattr(self.ctx.settings, key)
+            if isinstance(box, SpinBox):
+                box.setValue(int(value or 0))
+            else:
+                box.setValue(float(value or 0))
+            box.blockSignals(False)
+
+        load()
+        # 输入框里改到一半不算：失焦或回车（editingFinished）才写回，箭头/滚轮直接写
+        if is_int:
+            box.valueChanged.connect(lambda v: self._set(key, int(v), on_change))
+        else:
+            box.valueChanged.connect(lambda v: self._set(key, float(v), on_change))
+        box.setKeyboardTracking(False)
+        self._loaders.append(load)
+        self.widgets[key] = box
+        if text is not None:
+            self.add_row(text, box, stretch=False)
+        return box
+
+    def combo(self, key: str, text: str | None, options: Sequence[tuple[Any, str]],
+              on_change: OnChange = None, translate: bool = True,
+              width: int | None = None) -> Combo:
+        """`options`：[(存进设置的值, 中文文案), ...]。"""
+        box = Combo(self.parent)
+        for value, label in options:
+            box.addItem(tr(label) if translate else label, value)
+        if width:
+            box.setMinimumWidth(width)
+
+        def load() -> None:
+            box.blockSignals(True)
+            index = box.findData(getattr(self.ctx.settings, key))
+            box.setCurrentIndex(max(0, index))
+            box.blockSignals(False)
+
+        load()
+        box.currentIndexChanged.connect(
+            lambda i: self._set(key, box.itemData(i), on_change) if i >= 0 else None)
+        self._loaders.append(load)
+        self.widgets[key] = box
+        if text is not None:
+            self.add_row(text, box, stretch=width is None)
+        return box
+
+    def entry(self, key: str, text: str | None, password: bool = False,
+              on_change: OnChange = None, width: int | None = None) -> QLineEdit:
+        edit = QLineEdit(self.parent)
+        if password:
+            edit.setEchoMode(QLineEdit.EchoMode.Password)
+            edit.setProperty("role", "secret")
+        if width:
+            edit.setFixedWidth(width)
+
+        def load() -> None:
+            edit.blockSignals(True)
+            edit.setText(str(getattr(self.ctx.settings, key) or ""))
+            edit.blockSignals(False)
+
+        load()
+        edit.textChanged.connect(lambda v: self._set(key, str(v), on_change))
+        self._loaders.append(load)
+        self.widgets[key] = edit
+        if text is not None:
+            self.add_row(text, edit, stretch=width is None)
+        return edit
+
+    def text_area(self, key: str, text: str | None, rows: int = 3,
+                  on_change: OnChange = None) -> QPlainTextEdit:
+        edit = QPlainTextEdit(self.parent)
+        edit.setTabChangesFocus(True)
+        line = edit.fontMetrics().lineSpacing()
+        edit.setFixedHeight(line * rows + 20)
+        edit.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+
+        def load() -> None:
+            edit.blockSignals(True)
+            edit.setPlainText(str(getattr(self.ctx.settings, key) or ""))
+            edit.blockSignals(False)
+
+        load()
+        edit.textChanged.connect(
+            lambda: self._set(key, edit.toPlainText().strip(), on_change))
+        self._loaders.append(load)
+        self.widgets[key] = edit
+        if text is not None:
+            label = label_with_help(text, self.parent)
+            self.add_full(label)
+            self.add_full(edit)
+        return edit
+
+
+def _decimals_for(step: float) -> int:
+    text = f"{step:.6f}".rstrip("0")
+    return max(1, len(text.split(".")[1])) if "." in text else 0
+
+
+def hbox(*items: QWidget | int, spacing: int = 8) -> QHBoxLayout:
+    """一行横排：整数表示一段固定间距，-1 表示弹簧。"""
+    row = QHBoxLayout()
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(spacing)
+    for item in items:
+        if isinstance(item, int):
+            if item < 0:
+                row.addStretch(1)
+            else:
+                row.addSpacing(item)
+        else:
+            if isinstance(item, QAbstractButton):    # 按钮保持本来的宽度，不跟着行拉长
+                item.setSizePolicy(QSizePolicy.Policy.Maximum, item.sizePolicy().verticalPolicy())
+            row.addWidget(item)
+    return row

@@ -1,7 +1,6 @@
-"""Win32 窗口宿主：无边框、状态切换、几何一致性。
+"""无边框窗口的 Win32 部分：缩放热区、WM_NCCALCSIZE、非 Windows 降级。
 
-这些断言只在有桌面会话的 Windows 上跑（CI 的 windows runner 没有交互桌面，
-`tk.Tk()` 会失败 → 跳过），其余情况验证降级路径不抛异常。
+离屏平台上没有真 HWND，所以直接喂消息结构给 `nativeEvent`，指针位置用假的 QCursor。
 """
 
 from __future__ import annotations
@@ -10,150 +9,85 @@ import ctypes
 import os
 
 import pytest
+from PySide6.QtCore import QPoint
 
-from lcsay import winhost
-from lcsay.chrome import work_area
-from lcsay.winhost import Win32Window
+from lcsay.ui import window as winmod
+
+windows_only = pytest.mark.skipif(os.name != "nt", reason="Win32 专用")
 
 
-def _client_size(handle: int) -> tuple[int, int]:
+class _Cursor:
+    point = QPoint()
+
+    @classmethod
+    def pos(cls) -> QPoint:
+        return cls.point
+
+
+@pytest.fixture
+def frame(qtbot, monkeypatch):
+    win = winmod.FramelessWindow()
+    qtbot.addWidget(win)
+    win.resize(800, 600)
+    win.show()
+    qtbot.waitExposed(win)
+    monkeypatch.setattr(winmod, "QCursor", _Cursor)
+    return win
+
+
+def _hit(win, x: int, y: int) -> int:
+    _Cursor.point = win.mapToGlobal(QPoint(x, y))
+    return win._hit_test()
+
+
+def test_edges_are_resize_zones(frame):
+    assert _hit(frame, 1, 1) == winmod._HTTOPLEFT
+    assert _hit(frame, 799, 1) == winmod._HTTOPRIGHT
+    assert _hit(frame, 1, 599) == winmod._HTBOTTOMLEFT
+    assert _hit(frame, 799, 599) == winmod._HTBOTTOMRIGHT
+    assert _hit(frame, 1, 300) == winmod._HTLEFT
+    assert _hit(frame, 799, 300) == winmod._HTRIGHT
+    assert _hit(frame, 400, 1) == winmod._HTTOP
+    assert _hit(frame, 400, 599) == winmod._HTBOTTOM
+    assert _hit(frame, 400, 300) == winmod._HTCLIENT
+
+
+def test_maximized_window_ignores_resize_zones(frame, qtbot):
+    frame.showMaximized()
+    qtbot.waitUntil(frame.isMaximized, timeout=2000)
+    assert _hit(frame, 1, 1) == winmod._HTCLIENT
+
+
+def test_degrades_without_win32(qtbot, monkeypatch):
+    monkeypatch.setattr(winmod, "IS_WIN", False)
+    win = winmod.FramelessWindow()
+    qtbot.addWidget(win)
+    assert win._native is False
+
+
+@windows_only
+def test_nccalcsize_eats_the_frame_and_pads_when_maximized(frame, qtbot, monkeypatch):
     from ctypes import wintypes
 
-    u = ctypes.windll.user32
-    u.GetClientRect.argtypes = [ctypes.c_void_p, ctypes.POINTER(wintypes.RECT)]
-    r = wintypes.RECT()
-    u.GetClientRect(handle, ctypes.byref(r))
-    return (r.right, r.bottom)
+    monkeypatch.setattr(winmod, "_maximized_pad", lambda _hwnd: (8, 9))
+    frame._native = True
+    params = winmod._NCCALCSIZE_PARAMS()
+    params.rgrc[0] = wintypes.RECT(-8, -9, 1928, 1049)
+    msg = wintypes.MSG()
+    msg.message = winmod._WM_NCCALCSIZE
+    msg.wParam = 1
+    msg.lParam = ctypes.addressof(params)
+    kind = b"windows_generic_MSG"
+    assert frame.nativeEvent(kind, ctypes.addressof(msg)) == (True, 0)
+    assert params.rgrc[0].left == -8             # 普通状态：客户区 = 整个窗口矩形
+    frame.showMaximized()
+    qtbot.waitUntil(frame.isMaximized, timeout=2000)
+    frame.nativeEvent(kind, ctypes.addressof(msg))
+    rc = params.rgrc[0]
+    assert (rc.left, rc.top, rc.right, rc.bottom) == (0, 0, 1920, 1040)
 
 
-def test_degrades_without_win32(monkeypatch):
-    """非 Win32（或加载失败）时所有动作都是安全的空操作。"""
-    fake = Win32Window.__new__(Win32Window)
-    fake.root = None
-    fake._hwnd = 0
-    fake._proc = None
-    fake._old_proc = None
-    fake._frame = (0, 0, 0, 0)
-    fake._pad = (0, 0)
-    fake._min_size = (0, 0)
-    fake._restore_size = (0, 0)
-    fake.available = False
-    assert fake.handle() == 0
-    assert fake.attach() is False
-    assert fake.is_zoomed() is False
-    assert fake.rect() == (0, 0, 0, 0)
-    fake.detach()
-    fake.minimize()
-    fake.maximize()
-    fake.restore()
-    fake.move(0, 0)
-    fake.set_bounds(0, 0, 10, 10)
-    fake.remember_size()
-
-
-def test_signed_api_avoids_truncation():
-    """窗口过程指针必须按 64 位取，否则 CallWindowProcW 会访问违规。"""
-    if os.name != "nt":
-        pytest.skip("Win32 专用")
-    assert winhost._api() is not None
-    assert ctypes.sizeof(ctypes.c_void_p) == 8 or True  # 32 位也走 c_void_p
-
-
-def test_attach_makes_client_equal_window(tk_root):
-    """去边框后客户区恒等于窗口矩形（这是"不闪"的前提）。"""
-    tk_root.minsize(1, 1)
-    host = Win32Window(tk_root)
-    if not host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    assert host.attach((640, 480)) is True
-    try:
-        tk_root.update()
-        handle = host.handle()
-        _x, _y, w, h = host.rect()
-        assert _client_size(handle) == (w, h)
-    finally:
-        host.detach()
-
-
-def test_maximize_roundtrip_keeps_size(tk_root):
-    """最大化 → 还原回到原尺寸，且全程同一个 HWND（任务栏图标不重建）。"""
-    tk_root.minsize(1, 1)
-    host = Win32Window(tk_root)
-    if not host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    assert host.attach((640, 480)) is True
-    try:
-        tk_root.update()
-        before_handle = host.handle()
-        before_rect = host.rect()
-        _wx, _wy, wa_w, wa_h = work_area(tk_root)
-        if before_rect[2] > wa_w or before_rect[3] > wa_h:
-            pytest.skip(f"窗口 {before_rect[2]}x{before_rect[3]} 已超出工作区 "
-                        f"{wa_w}x{wa_h}：最大化/还原都会按工作区夹取，往返不可逐像素比")
-
-        host.toggle_maximize()
-        tk_root.update()
-        assert host.is_zoomed() is True
-        _mx, _my, mw, mh = host.rect()
-        # 最大化 = 铺满工作区（不是「比原来大」）。
-        assert mw >= wa_w - 2 and mh >= wa_h - 2, (mw, mh, wa_w, wa_h)
-
-        host.toggle_maximize()
-        tk_root.update()
-        assert host.is_zoomed() is False
-        assert host.rect() == before_rect
-        assert host.handle() == before_handle
-    finally:
-        # 断言中途失败也要退出最大化：tk_root 是 session 级共享的，
-        # 留一个 zoomed 窗口会把后面的 set_bounds 测试一起带崩。
-        try:
-            if host.is_zoomed():
-                host.restore()
-                tk_root.update()
-        finally:
-            host.detach()
-
-
-def test_minimize_restore_keeps_identity(tk_root):
-    """最小化/还原后 HWND 不变 —— 变了就意味着任务栏按钮被重建。"""
-    tk_root.minsize(1, 1)
-    host = Win32Window(tk_root)
-    if not host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    assert host.attach((640, 480)) is True
-    try:
-        tk_root.update()
-        before = host.handle()
-        host.minimize()
-        tk_root.update()
-        assert host.is_iconic() is True
-        host.restore()
-        tk_root.update()
-        assert host.is_iconic() is False
-        assert host.handle() == before
-    finally:
-        host.detach()
-
-
-def test_set_bounds_and_remember_size(tk_root):
-    tk_root.minsize(1, 1)
-    host = Win32Window(tk_root)
-    if not host.available:
-        pytest.skip("没有 Win32 窗口过程能力")
-    assert host.attach((640, 480)) is True
-    try:
-        # tk_root 是 session 共享的：先确保不在最大化状态，
-        # 否则 set_bounds 的尺寸会被系统按工作区接管。
-        if host.is_zoomed():
-            host.restore()
-            tk_root.update()
-        host.set_bounds(220, 180, 800, 600)
-        tk_root.update()
-        assert host.rect() == (220, 180, 800, 600)
-        host.remember_size()
-        assert host._restore_size == (800, 600)
-        host.move(260, 200)
-        tk_root.update()
-        assert host.rect() == (260, 200, 800, 600)
-    finally:
-        host.detach()
+@windows_only
+def test_maximized_pad_is_positive():
+    padx, pady = winmod._maximized_pad(0)
+    assert padx > 0 and pady > 0

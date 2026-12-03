@@ -1,8 +1,8 @@
 """生成 README 首屏的演示动图：悬浮字幕条「边说边出字」。
 
-不是合成的示意图，而是**真跑一遍界面再抓屏**：临时 LCSAY_HOME -> 建真的
+不是合成的示意图，而是**真的用界面控件画出来的**：临时 LCSAY_HOME -> 建真的
 `OverlayBar`（尺寸放大两倍，抓下来才够清晰）-> 逐帧调 `set_caption` / `set_level`
--> GDI 抓屏 -> 自己编码成 GIF。
+-> `QWidget.grab()` -> 自己编码成 GIF。
 
 为什么自己写 GIF 编码：项目里没有 Pillow（`lcsay.spec` 明确 exclude 了它），
 为一张动图把它拖进构建依赖不值。调色板 + LZW + 帧差分大约一百行。
@@ -17,13 +17,15 @@ import importlib.util
 import os
 import struct
 import sys
-import time
+import tempfile
 from collections import defaultdict
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
-os.environ.setdefault("LCSAY_HOME", str(ROOT / "_tmp" / "demo-home"))
+os.environ.setdefault("LCSAY_HOME", str(Path(tempfile.gettempdir()) / "lcsay-demo-home"))
+# 只在内存里画：不弹任何窗口
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 
 def _load(name: str):
@@ -33,7 +35,6 @@ def _load(name: str):
     return module
 
 
-capture_window = _load("capture_window")
 make_icon = _load("make_icon")
 
 FRAME_MS = 150
@@ -267,58 +268,54 @@ def write_gif(path: Path, width: int, height: int,
 
 # ---------------------------------------------------------------- 抓帧
 def capture(scale: int) -> tuple[int, int, list[tuple[bytes, bytearray]]]:
-    import tkinter as tk
+    from PySide6.QtGui import QImage
+    from PySide6.QtWidgets import QApplication
 
-    from lcsay import overlay as ov
-    from lcsay.theme import DARK
+    from lcsay.i18n import set_language
+    from lcsay.ui import overlay_bar as ov
+    from lcsay.ui.app import _load_fonts
+    from lcsay.ui.theme import tokens_for
 
-    # 放大**渲染**（不是把位图拉大）：抓下来就是原生 2x 像素
+    app = QApplication.instance() or QApplication(sys.argv[:1])
+    set_language("zh")
+    app.setFont(_font(_load_fonts()))
+    # 放大**渲染**（不是把位图拉大）：画出来就是原生 2x 像素
     ov.SIZES = {name: {key: value * scale for key, value in spec.items()}
                 for name, spec in ov.SIZES.items()}
-
-    root = tk.Tk()
-    root.geometry("260x110+24+24")
-    root.update()
-    time.sleep(0.2)
-
-    bar = ov.OverlayBar(root, DARK, "medium")
-    # 这两下都是为了「能被 GDI 抓到」，不改产品行为：
-    # 1) 整条胶囊是 WS_EX_TRANSPARENT（鼠标穿透、不挡游戏），分层窗口 GDI 抓出来是空的；
-    # 2) -alpha 0.92 同理。关掉透明后四个角露出 backdrop，由下面的圆角遮罩剔掉。
-    bar._make_clickthrough = lambda *a, **k: None       # type: ignore[method-assign]
-    bar.show()
-    bar.set_transparent(False, backdrop="#101418")
-    root.update()
-    time.sleep(0.3)
+    bar = ov.OverlayBar(tokens_for("dark"), "medium")
+    bar.show("监听中")
 
     width, height = int(bar.width), int(bar.height)
-    origin = (bar.win.winfo_rootx(), bar.win.winfo_rooty())
     radius = height / 2.0
     shots: list[tuple[bytes, bytearray]] = []
     for stable, tentative, level in script():
         bar.set_level(level)
         bar.set_caption(stable, tentative)
-        root.update()
-        time.sleep(0.02)
-        bgra = capture_window.grab_screen(origin[0], origin[1], width, height)
-        rgb = bytearray(width * height * 3)
+        image = bar.capsule.grab().toImage().convertToFormat(QImage.Format.Format_RGB888)
+        if (image.width(), image.height()) != (width, height):
+            image = image.scaled(width, height)
+        raw = bytes(image.constBits())
+        stride = image.bytesPerLine()
+        rgb = bytearray(b"".join(raw[row * stride:row * stride + width * 3]
+                                 for row in range(height)))
         alpha = bytearray(width * height)
         for pos in range(width * height):
             d = make_icon._sd_round_rect(pos % width + 0.5, pos // width + 0.5,
                                          width / 2.0, height / 2.0,
                                          width / 2.0, height / 2.0, radius)
-            if d > 0.0:                      # 圆角之外属于桌面，不要
-                continue
-            i = pos * 4
-            j = pos * 3
-            rgb[j] = bgra[i + 2]
-            rgb[j + 1] = bgra[i + 1]
-            rgb[j + 2] = bgra[i]
-            alpha[pos] = 1
+            if d <= 0.0:                     # 圆角之外透明
+                alpha[pos] = 1
         shots.append((bytes(rgb), alpha))
-    bar.destroy()
-    root.destroy()
+    bar.close()
     return width, height, shots
+
+
+def _font(family: str):
+    from PySide6.QtGui import QFont
+
+    font = QFont(family)
+    font.setPixelSize(13)
+    return font
 
 
 def main() -> int:
@@ -331,9 +328,6 @@ def main() -> int:
     parser.add_argument("--out", default=str(ROOT / "docs" / "assets" / "demo.gif"))
     args = parser.parse_args()
 
-    if os.name != "nt":
-        print("只支持 Windows（抓屏走 GDI）", file=sys.stderr)
-        return 2
     width, height, shots = capture(max(1, args.scale))
     print(f"抓到 {len(shots)} 帧，{width}x{height}")
     palette, mapping = build_palette(shots)

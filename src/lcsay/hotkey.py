@@ -1,13 +1,12 @@
 """全局热键（Windows RegisterHotKey），无需第三方库或管理员权限。
 
-GUI 版用 Tk 的 `after` 轮询投递回调进主线程；这里只负责「按下时通知一声」。
+界面经 `EngineBridge` 把回调投回主线程；这里只负责「按下时通知一声」。
 注意：RegisterHotKey 绑定在调用它的线程的消息队列上，所以注册和收消息必须在
 同一个线程里，不能注册完把句柄交给别的线程。
 
 另外两件事也放在这个模块里，因为它们都是「热键」的一部分：
 
-1. 录制：`modifiers_from_state` / `key_from_keysym` 把 Tk 的一次按键翻译成
-   `ctrl+alt+t` 这种写法，App 只负责挂 `<KeyPress>`。
+1. 写法：`ctrl+alt+t` 的解析、归一和显示（录制时的按键翻译在 `ui/hotkeys.py`）。
 2. 谁占着：RegisterHotKey 失败只回一个 1409（ERROR_HOTKEY_ALREADY_REGISTERED），
    系统没有任何公开 API 能查是谁注册的。所以这里按两张表推断：
      - Windows 自己攥着的组合（Win+L 锁屏、Ctrl+Shift+Esc 任务管理器……）；
@@ -49,36 +48,6 @@ _NAMED_KEYS = {
     "`": 0xC0,
 } | {f"f{i}": 0x6F + i for i in range(1, 25)}
 
-#: 只表示「按住修饰键」的 keysym：录制时看到它们不能收工
-MODIFIER_KEYSYMS = frozenset({
-    "Control_L", "Control_R", "Shift_L", "Shift_R", "Alt_L", "Alt_R",
-    "Meta_L", "Meta_R", "Super_L", "Super_R", "Win_L", "Win_R",
-    "ISO_Level3_Shift", "Mode_switch",
-})
-
-#: Tk keysym -> 我们认的主键写法（小写）
-_KEYSYM_KEYS = {
-    "Return": "enter", "KP_Enter": "enter", "Tab": "tab", "ISO_Left_Tab": "tab",
-    "space": "space", "BackSpace": "backspace", "Escape": "esc",
-    "Up": "up", "Down": "down", "Left": "left", "Right": "right",
-    "Home": "home", "End": "end", "Prior": "prior", "Next": "next",
-    "Insert": "insert", "Delete": "delete", "Print": "print",
-    "Pause": "pause", "Caps_Lock": "capslock", "Num_Lock": "numlock",
-    "Scroll_Lock": "scrolllock", "Menu": "apps",
-    "KP_Insert": "insert", "KP_Delete": "delete", "KP_Home": "home",
-    "KP_End": "end", "KP_Up": "up", "KP_Down": "down", "KP_Left": "left",
-    "KP_Right": "right", "KP_Add": "0x6b", "KP_Subtract": "0x6d",
-    "KP_Multiply": "0x6a", "KP_Divide": "0x6f", "KP_Decimal": "0x6e",
-}
-
-#: 修饰键在 Tk 的 event.state 里的位（Alt 在部分 Tk 版本还有 0x20000 这一位）
-STATE_SHIFT = 0x0001
-STATE_CONTROL = 0x0004
-STATE_ALT = 0x0008
-STATE_WIN = 0x0040
-STATE_ALT_EXTRA = 0x20000
-
-
 class HotkeyError(RuntimeError):
     """注册失败。带上是哪个热键、被谁占着，界面可以直接拿去显示。"""
 
@@ -103,7 +72,7 @@ def parse_hotkey(spec: str) -> tuple[int, int]:
         else:
             key_part = part
     if key_part is None:
-        raise HotkeyError(f"热键 {spec} 缺少主键")
+        raise HotkeyError(tr("热键 {spec} 缺少主键", spec=spec))
     if len(key_part) == 1 and key_part.isalnum():
         vk = ord(key_part.upper())
     elif key_part in _NAMED_KEYS:
@@ -167,53 +136,6 @@ def canonical(spec: str) -> str:
     if key:
         order.append(key)
     return "+".join(order)
-
-
-# ---------- 录制：Tk 事件 -> 热键写法 ----------
-def modifiers_from_state(state: int) -> str:
-    """Tk 的 event.state -> "ctrl+alt"（没有修饰键就是空串）。"""
-    state = int(state or 0)
-    mods = []
-    if state & STATE_CONTROL:
-        mods.append("ctrl")
-    if state & (STATE_ALT | STATE_ALT_EXTRA):
-        mods.append("alt")
-    if state & STATE_SHIFT:
-        mods.append("shift")
-    if state & STATE_WIN:
-        mods.append("win")
-    return "+".join(mods)
-
-
-def is_modifier_keysym(keysym: str) -> bool:
-    return (keysym or "") in MODIFIER_KEYSYMS
-
-
-def key_from_keysym(keysym: str, keycode=None) -> str | None:
-    """Tk 的 keysym -> 主键写法；纯修饰键或认不出来返回 None。
-
-    字母数字用小写；功能键/方向键走 `_KEYSYM_KEYS` 的名字；其余（标点、小键盘）
-    退回虚拟键码 `0xXX` —— parse_hotkey 三种写法都收。
-    """
-    keysym = keysym or ""
-    if not keysym or is_modifier_keysym(keysym):
-        return None
-    named = _KEYSYM_KEYS.get(keysym)
-    if named:
-        return named
-    if len(keysym) > 1 and keysym[0] in "Ff" and keysym[1:].isdigit():
-        number = int(keysym[1:])
-        return f"f{number}" if 1 <= number <= 24 else None
-    if len(keysym) == 1:
-        char = keysym.lower()
-        if char.isalnum():
-            return char
-    if keycode:                                 # 标点、小键盘、认不出的 keysym
-        try:
-            return f"0x{int(keycode):02x}"
-        except (TypeError, ValueError):
-            return None
-    return None
 
 
 def bare_key_allowed(key: str) -> bool:

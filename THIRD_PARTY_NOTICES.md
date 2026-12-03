@@ -11,11 +11,31 @@
 | openai | >=1.40 | Apache-2.0 | 翻译端点客户端（OpenAI 兼容） |
 | httpx | >=0.27 | BSD-3-Clause | HTTP 连接池 |
 | python-osc | >=1.8 | MIT | VRChat chatbox OSC |
+| PyAudioWPatch | 0.2.12.9 | MIT | 扬声器通道的 WASAPI 回环采集 |
+| PySide6-Essentials / shiboken6 | 6.12.1 | **LGPL-3.0**（另有 GPL / 商业授权可选） | 界面（Qt Widgets） |
 | PyInstaller | >=6.6 | GPL-2.0 with exception | 打包 exe（构建期工具，不进入运行时依赖树） |
 | Noto Sans SC | Regular / Medium | **SIL OFL 1.1** | 界面字体；`src/lcsay/assets/fonts/`，运行时私有注册，不安装到系统 |
 
 `silero_vad_v4.onnx` 取自 silero-vad v4 的官方 ONNX 导出（MIT），
 为方便离线首启而随仓库提供；如需自行获取，见 README「模型」一节。
+
+## Qt 与 PySide6（LGPL-3.0）
+
+界面使用 **Qt 6**（© The Qt Company Ltd. 及其他贡献者）和它的 Python 绑定
+**PySide6 / shiboken6**，本项目按 **GNU LGPL v3** 使用它们。许可证全文见
+[`licenses/LGPL-3.0.txt`](licenses/LGPL-3.0.txt)（它在
+[`licenses/GPL-3.0.txt`](licenses/GPL-3.0.txt) 之上追加许可），打包产物里放在
+`_internal\licenses\`。
+
+- **动态链接**：Qt 与 PySide6 以独立的 `.dll` / `.pyd` 文件分发（安装版与 zip 版在
+  `_internal\PySide6\`、`_internal\shiboken6\`），本项目没有修改它们，也没有静态链接。
+  你可以用自己编译或另外下载的同大版本文件直接替换。
+- **打包时只做删减**：用不到的模块、插件和翻译文件没有带上（清单见 `packaging/qt_trim.py`）。
+- **单文件 Portable 版**：同样的 DLL 打在一个 exe 里、运行时解压。想换 Qt 的话，用本仓库的
+  源码和 `lcsay-portable.spec` 在自己的环境里重新打包即可。
+- **源码**：<https://code.qt.io/cgit/pyside/pyside-setup.git/>（PySide6 6.12.1）、
+  <https://download.qt.io/official_releases/qt/>（Qt）。
+- LCSAY 自身的代码仍按 MIT 许可发布。
 
 ## 图标
 

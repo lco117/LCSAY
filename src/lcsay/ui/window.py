@@ -1,0 +1,328 @@
+"""无边框主窗口：自绘标题栏，但保留 Windows 原生的贴边、缩放、阴影与动画。
+
+在 `nativeEvent` 里改系统消息：
+
+- 窗口带 `FramelessWindowHint`（Qt 认为没有边框，几何不会错位），
+  再把 `WS_THICKFRAME | WS_CAPTION | WS_MIN/MAXIMIZEBOX` 加回去 ——
+  系统据此提供 Aero Snap、Win+方向键、最小化动画和 DWM 阴影；
+- `WM_NCCALCSIZE`：客户区 = 整个窗口矩形（吃掉系统标题栏与边框）；
+  最大化时系统会把窗口往外扩一圈边框厚度，这里收回来，免得内容被裁掉；
+- `WM_NCHITTEST`：窗口边缘返回缩放区，标题栏空白处返回 HTCAPTION
+  （拖动、双击最大化、拖到屏幕边贴靠都交给系统）。
+
+非 Windows 平台退化成普通的无边框窗口，标题栏拖动走 `startSystemMove`。
+"""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import os
+from ctypes import wintypes
+
+from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
+from PySide6.QtGui import QCursor, QMouseEvent, QPixmap
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QWidget,
+)
+
+from ..i18n import tr
+from . import icons
+from .theme import Tokens
+
+log = logging.getLogger("ui.window")
+
+IS_WIN = os.name == "nt"
+
+_GWL_STYLE = -16
+_WS_THICKFRAME = 0x00040000
+_WS_CAPTION = 0x00C00000
+_WS_SYSMENU = 0x00080000
+_WS_MINIMIZEBOX = 0x00020000
+_WS_MAXIMIZEBOX = 0x00010000
+
+_WM_NCCALCSIZE = 0x0083
+_WM_NCHITTEST = 0x0084
+
+_HTCLIENT = 1
+_HTCAPTION = 2
+_HTLEFT, _HTRIGHT, _HTTOP = 10, 11, 12
+_HTTOPLEFT, _HTTOPRIGHT, _HTBOTTOM = 13, 14, 15
+_HTBOTTOMLEFT, _HTBOTTOMRIGHT = 16, 17
+
+_SM_CXSIZEFRAME, _SM_CYSIZEFRAME, _SM_CXPADDEDBORDER = 32, 33, 92
+
+_SWP_NOSIZE, _SWP_NOMOVE, _SWP_NOZORDER, _SWP_FRAMECHANGED = 0x1, 0x2, 0x4, 0x20
+
+
+class _NCCALCSIZE_PARAMS(ctypes.Structure):
+    _fields_ = [("rgrc", wintypes.RECT * 3), ("lppos", ctypes.c_void_p)]
+
+
+class _MARGINS(ctypes.Structure):
+    _fields_ = [("left", ctypes.c_int), ("right", ctypes.c_int),
+                ("top", ctypes.c_int), ("bottom", ctypes.c_int)]
+
+
+def _user32():
+    if not IS_WIN:
+        return None
+    try:
+        return ctypes.windll.user32
+    except Exception:                           # noqa: BLE001
+        return None
+
+
+def _maximized_pad(hwnd: int) -> tuple[int, int]:
+    """最大化时系统往屏幕外多扩的边框厚度（物理像素，按窗口所在屏的 DPI）。"""
+    u = _user32()
+    if u is None:
+        return (8, 8)
+    try:                                        # pragma: no cover - Windows only
+        dpi = u.GetDpiForWindow(wintypes.HWND(hwnd)) or 96
+        pad = u.GetSystemMetricsForDpi(_SM_CXPADDEDBORDER, dpi)
+        return (u.GetSystemMetricsForDpi(_SM_CXSIZEFRAME, dpi) + pad,
+                u.GetSystemMetricsForDpi(_SM_CYSIZEFRAME, dpi) + pad)
+    except Exception:                           # noqa: BLE001
+        return (8, 8)
+
+
+class FramelessWindow(QWidget):
+    """自绘标题栏的顶层窗口基类。子类调用 `set_caption(title_bar)` 指定可拖动区域。"""
+
+    #: 窗口边缘多宽算「拖这里缩放」（逻辑像素）
+    RESIZE_BORDER = 6
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
+                            | Qt.WindowType.WindowMinMaxButtonsHint)
+        self._caption: QWidget | None = None
+        self._native = False
+        if IS_WIN:
+            self._native = self._install_native_frame()
+
+    # ---------- Win32 ----------
+    def _install_native_frame(self) -> bool:
+        u = _user32()
+        if u is None:
+            return False
+        try:                                    # pragma: no cover - Windows only
+            hwnd = int(self.winId())
+            style = u.GetWindowLongW(hwnd, _GWL_STYLE) & 0xFFFFFFFF
+            style |= (_WS_THICKFRAME | _WS_CAPTION | _WS_SYSMENU
+                      | _WS_MINIMIZEBOX | _WS_MAXIMIZEBOX)
+            u.SetWindowLongW(hwnd, _GWL_STYLE, ctypes.c_long(style - (1 << 32)
+                                                             if style >= 1 << 31 else style))
+            try:                                # 阴影：把 DWM 边框往客户区里延伸 1 px
+                margins = _MARGINS(1, 1, 1, 1)
+                ctypes.windll.dwmapi.DwmExtendFrameIntoClientArea(
+                    wintypes.HWND(hwnd), ctypes.byref(margins))
+            except Exception:                   # noqa: BLE001
+                pass
+            u.SetWindowPos(wintypes.HWND(hwnd), None, 0, 0, 0, 0,
+                           _SWP_NOMOVE | _SWP_NOSIZE | _SWP_NOZORDER | _SWP_FRAMECHANGED)
+            return True
+        except Exception as exc:                # noqa: BLE001
+            log.warning("原生窗口边框设置失败，退回普通无边框：%s", exc)
+            return False
+
+    def nativeEvent(self, event_type, message):
+        if not self._native or bytes(event_type) != b"windows_generic_MSG":
+            return super().nativeEvent(event_type, message)
+        try:                                    # pragma: no cover - Windows only
+            msg = wintypes.MSG.from_address(int(message))
+            if msg.message == _WM_NCCALCSIZE:
+                if msg.wParam and self.isMaximized():
+                    params = _NCCALCSIZE_PARAMS.from_address(msg.lParam)
+                    padx, pady = _maximized_pad(int(msg.hWnd or 0))
+                    rc = params.rgrc[0]
+                    rc.left += padx
+                    rc.top += pady
+                    rc.right -= padx
+                    rc.bottom -= pady
+                return True, 0
+            if msg.message == _WM_NCHITTEST:
+                return True, self._hit_test()
+        except Exception as exc:                # noqa: BLE001
+            log.debug("nativeEvent 处理失败：%s", exc)
+        return super().nativeEvent(event_type, message)
+
+    def _hit_test(self) -> int:
+        pos = self.mapFromGlobal(QCursor.pos())
+        x, y, w, h = pos.x(), pos.y(), self.width(), self.height()
+        if not self.isMaximized() and not self.isFullScreen():
+            b = self.RESIZE_BORDER
+            left, right = x < b, x >= w - b
+            top, bottom = y < b, y >= h - b
+            if top and left:
+                return _HTTOPLEFT
+            if top and right:
+                return _HTTOPRIGHT
+            if bottom and left:
+                return _HTBOTTOMLEFT
+            if bottom and right:
+                return _HTBOTTOMRIGHT
+            if left:
+                return _HTLEFT
+            if right:
+                return _HTRIGHT
+            if top:
+                return _HTTOP
+            if bottom:
+                return _HTBOTTOM
+        if self._is_caption_point(pos):
+            return _HTCAPTION
+        return _HTCLIENT
+
+    def _is_caption_point(self, pos: QPoint) -> bool:
+        caption = self._caption
+        if caption is None or not caption.isVisible():
+            return False
+        local = caption.mapFrom(self, pos)
+        if not caption.rect().contains(local):
+            return False
+        child = caption.childAt(local)
+        # 按钮自己要接点击；标签、图标、空白都算标题栏
+        while child is not None and child is not caption:
+            if isinstance(child, QAbstractButton) or child.property("interactive"):
+                return False
+            child = child.parentWidget()
+        return True
+
+    # ---------- 供子类用 ----------
+    def set_caption(self, widget: QWidget) -> None:
+        self._caption = widget
+
+    def toggle_maximized(self) -> None:
+        if self.isMaximized():
+            self.showNormal()
+        else:
+            self.showMaximized()
+
+    # 非 Windows：标题栏拖动退回 Qt 自己的系统移动
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if (not self._native and event.button() == Qt.MouseButton.LeftButton
+                and self._is_caption_point(event.position().toPoint())):
+            handle = self.windowHandle()
+            if handle is not None:
+                handle.startSystemMove()
+                return
+        super().mousePressEvent(event)
+
+    def mouseDoubleClickEvent(self, event: QMouseEvent) -> None:
+        if not self._native and self._is_caption_point(event.position().toPoint()):
+            self.toggle_maximized()
+            return
+        super().mouseDoubleClickEvent(event)
+
+
+class TitleBar(QWidget):
+    """40 px 高的自绘标题栏：侧边栏开合 + 图标 + 标题 + 主题切换 + 最小化/最大化/关闭。"""
+
+    theme_clicked = Signal()
+    sidebar_clicked = Signal()
+
+    HEIGHT = 40
+
+    def __init__(self, window: FramelessWindow, title: str, icon: QPixmap | None,
+                 tokens: Tokens, theme_text: str) -> None:
+        super().__init__(window)
+        self.setObjectName("TitleBar")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setFixedHeight(self.HEIGHT)
+        self._window = window
+        self._tokens = tokens
+
+        row = QHBoxLayout(self)
+        row.setContentsMargins(14, 0, 0, 0)       # 开合按钮与下面侧边栏的图标对齐
+        row.setSpacing(10)
+        self._collapsed = False
+        self.sidebar_button = QPushButton(self)
+        self.sidebar_button.setObjectName("SidebarButton")
+        self.sidebar_button.setFixedSize(36, 30)
+        self.sidebar_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.sidebar_button.setToolTip(tr("收起 / 展开侧边栏"))
+        self.sidebar_button.clicked.connect(self.sidebar_clicked)
+        row.addWidget(self.sidebar_button)
+        self.icon_label = QLabel(self)
+        if icon is not None and not icon.isNull():
+            ratio = self.devicePixelRatioF()
+            scaled = icon.scaled(round(18 * ratio), round(18 * ratio),
+                                 Qt.AspectRatioMode.KeepAspectRatio,
+                                 Qt.TransformationMode.SmoothTransformation)
+            scaled.setDevicePixelRatio(ratio)
+            self.icon_label.setPixmap(scaled)
+        self.icon_label.setFixedSize(18, 18)
+        row.addWidget(self.icon_label)
+        self.title_label = QLabel(title, self)
+        self.title_label.setObjectName("TitleText")
+        row.addWidget(self.title_label)
+        row.addStretch(1)
+
+        self.theme_button = QPushButton(theme_text, self)
+        self.theme_button.setObjectName("ThemeButton")
+        self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.theme_button.clicked.connect(self.theme_clicked)
+        row.addWidget(self.theme_button)
+        row.addSpacing(4)
+
+        self.min_button = self._win_button("min", "WinButton", window.showMinimized)
+        self.max_button = self._win_button("max", "WinButton", window.toggle_maximized)
+        self.close_button = self._win_button("win_close", "WinClose", window.close)
+        for button in (self.min_button, self.max_button, self.close_button):
+            row.addWidget(button)
+        self.refresh_icons()
+        window.installEventFilter(self)
+
+    def _win_button(self, name: str, object_name: str, slot) -> QPushButton:
+        button = QPushButton(self)
+        button.setObjectName(object_name)
+        button.setFixedSize(46, self.HEIGHT)
+        button.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
+        button.setProperty("glyph", name)
+        button.clicked.connect(slot)
+        button.installEventFilter(self)
+        return button
+
+    def refresh_icons(self) -> None:
+        t = self._tokens
+        ratio = self.devicePixelRatioF()
+        self.sidebar_button.setIcon(icons.icon("expand" if self._collapsed else "collapse",
+                                               t.dim, 18, 1.8, ratio))
+        self.sidebar_button.setIconSize(QSize(18, 18))
+        icon_name = "moon" if t.is_dark else "sun"
+        self.theme_button.setIcon(icons.icon(icon_name, t.dim, 15, 2.0, ratio))
+        maxed = self._window.isMaximized()
+        for button in (self.min_button, self.max_button, self.close_button):
+            glyph = str(button.property("glyph"))
+            if glyph == "max" and maxed:
+                glyph = "restore"
+            hovered = button.underMouse() and button is self.close_button
+            color = "#ffffff" if hovered else t.dim
+            button.setIcon(icons.icon(glyph, color, 12, 1.2, ratio))
+        self.max_button.setToolTip("")
+
+    def eventFilter(self, watched, event) -> bool:
+        kind = event.type()
+        state_changed = watched is self._window and kind == QEvent.Type.WindowStateChange
+        close_hover = (watched is self.close_button
+                       and kind in (QEvent.Type.Enter, QEvent.Type.Leave))
+        if state_changed or close_hover:
+            self.refresh_icons()
+        return False
+
+    def set_sidebar_collapsed(self, collapsed: bool) -> None:
+        self._collapsed = bool(collapsed)
+        self.refresh_icons()
+
+    def set_theme(self, tokens: Tokens, theme_text: str) -> None:
+        self._tokens = tokens
+        self.theme_button.setText(theme_text)
+        self.sidebar_button.setToolTip(tr("收起 / 展开侧边栏"))
+        self.refresh_icons()

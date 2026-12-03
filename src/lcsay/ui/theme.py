@@ -1,0 +1,276 @@
+"""Qt 界面的配色与 QSS。
+
+基础颜色仍来自 `lcsay.palette`（深 / 浅两套）；设计稿在它上面多加了几个
+派生色（侧边栏底色、分隔线、选中态的淡底……），统一在 `Tokens` 里算出来，
+QSS 与自绘控件都只从这里取色，不在各处硬编码。
+"""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+from ..palette import Palette, palette_for
+
+#: 设计稿用的字体；拿不到时由 Qt 按系统字体回退
+FONT_FAMILY = "Noto Sans SC"
+#: 后备字体：前两个补中文，Segoe UI Symbol 补 ✕ ↻ 这类内置字体没有的符号
+FONT_FALLBACKS = ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Segoe UI Symbol")
+#: 界面里的「粗体」。随包字体只有 Regular / Medium：要 600 以上时 Qt 会拿 Medium
+#: 再描粗一圈（假加粗），中文笔画糊在一起，所以最粗只用到 Medium
+BOLD = 500
+
+
+@dataclass(frozen=True)
+class Tokens:
+    """一套主题的全部颜色（#rrggbb，或带透明度的 rgba(...) 字符串只给 QSS 用）。"""
+
+    name: str
+    label: str
+    bg: str
+    side: str
+    surface: str
+    alt: str
+    border: str
+    line: str
+    text: str
+    dim: str
+    accent: str
+    accent_text: str
+    accent_fg: str
+    accent_soft: str          # rgba：侧边栏选中项、下拉与菜单选中项
+    ok: str
+    ok_soft: str              # rgba：状态胶囊底色
+    danger: str
+    off: str                  # 开关关闭时的轨道
+    warn: str
+    hover: str
+    track: str
+
+    @property
+    def is_dark(self) -> bool:
+        return self.name != "light"
+
+
+_EXTRA = {
+    "dark": {"side": "#0a0f14", "line": "#202b36", "accent_text": "#6cb4ff",
+             "accent_soft": "rgba(77,163,255,0.14)", "ok_soft": "rgba(77,212,168,0.13)",
+             "danger": "#e5484d", "off": "#3a4855", "warn": "#e0bd6a"},
+    "light": {"side": "#e8edf2", "line": "#e6ecf2", "accent_text": "#1d66c2",
+              "accent_soft": "rgba(47,127,224,0.12)", "ok_soft": "rgba(18,135,106,0.12)",
+              "danger": "#d23b40", "off": "#b8c4d0", "warn": "#8a5b00", "ok": "#0f7a5f",
+              "alt": "#eef2f6"},
+}
+
+
+def tokens_for(name: str | None) -> Tokens:
+    p: Palette = palette_for(name)
+    extra = _EXTRA.get(p.name, _EXTRA["dark"])
+    return Tokens(
+        name=p.name, label=p.label, bg=p.bg, side=extra["side"], surface=p.surface,
+        alt=extra.get("alt", p.surface_alt), border=p.border, line=extra["line"],
+        text=p.text, dim=p.text_dim, accent=p.accent, accent_text=extra["accent_text"],
+        accent_fg=p.accent_fg, accent_soft=extra["accent_soft"],
+        ok=extra.get("ok", p.ok), ok_soft=extra["ok_soft"], danger=extra["danger"],
+        off=extra["off"], warn=extra["warn"], hover=p.hover, track=p.track,
+    )
+
+
+_current: Tokens | None = None
+
+
+def current_tokens() -> Tokens:
+    """自绘控件取色用：当前主题（AppContext 换主题时会更新）。"""
+    global _current
+    if _current is None:
+        _current = tokens_for("dark")
+    return _current
+
+
+def set_current_tokens(tokens: Tokens) -> None:
+    global _current
+    _current = tokens
+
+
+def build_qss(t: Tokens) -> str:
+    """整个应用的样式表。控件用 objectName / 动态属性挂样式，不在代码里 setStyleSheet。"""
+    return f"""
+* {{
+    font-family: "{FONT_FAMILY}", "{FONT_FALLBACKS[0]}", "{FONT_FALLBACKS[1]}",
+        "{FONT_FALLBACKS[3]}";
+    font-size: 13px;
+    color: {t.text};
+    outline: 0;
+}}
+QWidget#Root, QWidget#Content, QStackedWidget#Pages, QWidget#Page {{
+    background: {t.bg};
+}}
+QMenu {{
+    background: {t.surface}; border: 1px solid {t.border}; padding: 4px;
+}}
+QMenu::item {{ padding: 6px 24px; border-radius: 6px; background: transparent; }}
+QMenu::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
+QMenu::separator {{ height: 1px; background: {t.line}; margin: 4px 8px; }}
+QToolTip {{
+    background: {t.alt}; color: {t.text}; border: 1px solid {t.border};
+    padding: 6px 8px; border-radius: 6px;
+}}
+
+/* ---- 标题栏 ---- */
+QWidget#TitleBar {{
+    background: {t.side}; border-bottom: 1px solid {t.border};
+}}
+QLabel#TitleText {{ color: {t.dim}; font-size: 13px; }}
+QPushButton#SidebarButton {{
+    min-height: 0; padding: 0; border: 0; border-radius: 7px; background: transparent;
+}}
+QPushButton#SidebarButton:hover {{ background: {t.hover}; }}
+QPushButton#ThemeButton {{
+    height: 28px; padding: 0 10px; border: 0; border-radius: 7px;
+    background: transparent; color: {t.dim}; font-size: 12px;
+}}
+QPushButton#ThemeButton:hover {{ background: {t.hover}; color: {t.text}; }}
+QPushButton#WinButton {{
+    width: 40px; height: 32px; border: 0; background: transparent; border-radius: 0;
+}}
+QPushButton#WinButton:hover {{ background: {t.hover}; }}
+QPushButton#WinClose {{
+    width: 40px; height: 32px; border: 0; background: transparent; border-radius: 0;
+}}
+QPushButton#WinClose:hover {{ background: #e81123; }}
+
+/* ---- 侧边栏 ---- */
+QWidget#Sidebar {{
+    background: {t.side}; border-right: 1px solid {t.border};
+}}
+QPushButton#NavItem {{
+    height: 40px; border: 0; border-radius: 8px; text-align: left;
+    padding-left: 13px; background: transparent; color: {t.dim}; font-size: 14px;
+}}
+QPushButton#NavItem:hover {{ background: {t.hover}; color: {t.text}; }}
+QPushButton#NavItem[active="true"] {{
+    background: {t.accent_soft}; color: {t.text}; font-weight: {BOLD};
+}}
+
+QLabel#NavGroup {{ color: {t.dim}; font-size: 12px; padding: 0 0 4px 13px; }}
+
+/* ---- 通用 ---- */
+QLabel[role="h1"] {{ font-size: 22px; font-weight: {BOLD}; }}
+QLabel[role="h2"] {{ font-size: 15px; font-weight: {BOLD}; }}
+QLabel[role="h3"] {{ font-size: 14px; font-weight: {BOLD}; }}
+QLabel[role="stat"] {{ font-size: 22px; font-weight: {BOLD}; }}
+QPlainTextEdit[role="log"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; padding: 6px 4px;
+}}
+QLabel[role="caption"] {{ font-size: 18px; font-weight: {BOLD}; color: {t.text}; }}
+QLabel[role="caption"][idle="true"] {{ font-size: 15px; font-weight: 400; color: {t.dim}; }}
+QLabel[role="chip"], QFrame[role="card"] QLabel[role="chip"],
+QFrame[role="dialog"] QLabel[role="chip"] {{
+    background: {t.accent_soft}; border-radius: 10px;
+}}
+QFrame[role="detail"] {{
+    background: {t.alt}; border: 1px solid {t.border}; border-radius: 10px;
+}}
+QPlainTextEdit[role="detail"] {{ background: transparent; border: 0; padding: 4px 8px; }}
+QTableView[role="session"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; outline: 0;
+    selection-color: {t.text};
+}}
+QTableView[role="session"]::item {{ padding: 0 8px; border: 0; }}
+QTableView[role="session"] QHeaderView::section {{
+    background: {t.surface}; color: {t.dim}; border: 0;
+    border-bottom: 1px solid {t.line}; padding: 8px 8px; font-size: 12px; font-weight: {BOLD};
+}}
+QPushButton[size="hero"] {{ font-size: 15px; border-radius: 12px; padding: 0 22px; }}
+QLabel[role="dim"] {{ color: {t.dim}; font-size: 12px; }}
+QLabel[role="hint"] {{ color: {t.dim}; font-size: 12px; }}
+QFrame[role="dialog"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px;
+}}
+QFrame[role="dialog"] QLabel {{ background: transparent; }}
+QLabel[role="body"] {{ color: {t.text}; font-size: 13px; }}
+QLabel[role="kicker"], QFrame[role="dialog"] QLabel[role="kicker"] {{
+    color: {t.accent_text}; font-size: 12px; font-weight: {BOLD};
+}}
+QLabel[role="badge"], QFrame[role="dialog"] QLabel[role="badge"] {{
+    background: {t.accent}; color: {t.accent_fg}; border-radius: 11px;
+    font-size: 11px; font-weight: {BOLD};
+}}
+QLabel[role="missing"], QFrame[role="dialog"] QLabel[role="missing"] {{
+    background: {t.alt}; border: 1px solid {t.border}; color: {t.dim};
+}}
+QLabel[role="ok"] {{ color: {t.ok}; font-size: 12px; }}
+QLabel[role="danger"] {{ color: {t.danger}; font-size: 12px; }}
+QLabel[role="placeholder"] {{ color: {t.dim}; font-size: 13px; }}
+QFrame[role="card"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+}}
+QFrame[role="card"] QLabel {{ background: transparent; }}
+QFrame[role="dashed"] {{
+    background: {t.surface}; border: 1px dashed {t.border}; border-radius: 12px;
+}}
+
+QPushButton {{
+    min-height: 30px; padding: 0 12px; border: 1px solid {t.border};
+    border-radius: 8px; background: transparent; color: {t.text};
+}}
+QPushButton:hover {{ background: {t.hover}; }}
+QPushButton:disabled {{ color: {t.dim}; border-color: {t.line}; }}
+QPushButton[kind="primary"] {{
+    background: {t.accent}; color: {t.accent_fg}; border: 0; font-weight: {BOLD};
+}}
+QPushButton[kind="primary"]:hover {{ background: {t.accent_text}; }}
+QPushButton[kind="danger"] {{
+    background: {t.danger}; color: #ffffff; border: 0; font-weight: {BOLD};
+}}
+QPushButton[kind="primary"]:disabled, QPushButton[kind="danger"]:disabled {{
+    background: {t.track}; color: {t.dim};
+}}
+QPushButton[kind="link"] {{
+    border: 0; padding: 0; min-height: 18px; text-align: left; color: {t.accent_text};
+}}
+QPushButton[kind="link"]:hover {{ background: transparent; text-decoration: underline; }}
+QPushButton[kind="ghost"] {{ border: 0; color: {t.dim}; }}
+QPushButton[kind="ghost"]:hover {{ color: {t.text}; }}
+
+QLineEdit, QPlainTextEdit, QTextEdit, QSpinBox, QDoubleSpinBox, QComboBox {{
+    background: {t.alt}; border: 1px solid {t.border}; border-radius: 8px;
+    padding: 4px 8px; min-height: 22px; selection-background-color: {t.accent};
+    selection-color: {t.accent_fg};
+}}
+/* 密码框：内置字体的 ● 又大又挤，换成 Segoe UI 的小圆点。
+   圆点字符要写在不带属性条件的规则上：输入框只在构造时读它 */
+QLineEdit {{ lineedit-password-character: 8226; }}
+QLineEdit[role="secret"] {{ font-family: "Segoe UI"; font-size: 15px; }}
+QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
+QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {t.accent}; }}
+QComboBox {{ padding-right: 26px; }}
+QComboBox::drop-down {{ border: 0; width: 24px; }}
+QComboBox::down-arrow {{ image: none; width: 0; height: 0; }}
+QComboBox QAbstractItemView {{
+    background: {t.surface}; border: 1px solid {t.border}; padding: 4px;
+    selection-background-color: {t.accent_soft}; selection-color: {t.text};
+}}
+QSpinBox::up-button, QSpinBox::down-button,
+QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: 0; }}
+
+QScrollArea {{ background: transparent; border: 0; }}
+QScrollArea > QWidget > QWidget {{ background: transparent; }}
+QScrollBar:vertical {{ background: transparent; width: 10px; margin: 2px; }}
+QScrollBar::handle:vertical {{ background: {t.border}; border-radius: 3px; min-height: 30px; }}
+QScrollBar::handle:vertical:hover {{ background: {t.off}; }}
+QScrollBar:horizontal {{ background: transparent; height: 10px; margin: 2px; }}
+QScrollBar::handle:horizontal {{ background: {t.border}; border-radius: 3px; min-width: 30px; }}
+QScrollBar::add-line, QScrollBar::sub-line {{ width: 0; height: 0; }}
+QScrollBar::add-page, QScrollBar::sub-page {{ background: transparent; }}
+
+QProgressBar {{
+    background: {t.track}; border: 0; border-radius: 3px; height: 6px;
+    text-align: center; color: transparent;
+}}
+QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
+
+QLabel#StatusBar {{ color: {t.dim}; font-size: 12px; padding: 0 2px; }}
+QLabel#StatusBar[level="info"] {{ color: {"#7fc7b6" if t.is_dark else "#0f6b60"}; }}
+QLabel#StatusBar[level="warn"] {{ color: {t.warn}; }}
+QLabel#StatusBar[level="error"] {{ color: {t.danger}; }}
+"""

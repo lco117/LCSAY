@@ -2,11 +2,15 @@
 
 from __future__ import annotations
 
+import os
 import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
+
+# Qt 测试不弹真窗口（CI 也没有显示器）
+os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 
 ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "src"
@@ -88,29 +92,3 @@ def incr_settings():
 def wav_path():
     path = ROOT / "tests" / "assets" / "zh_test.wav"
     return path if path.is_file() else None
-
-
-@pytest.fixture(scope="session")
-def tk_root():
-    """整个测试会话只建一个 Tk 根。
-
-    反复 `Tk()` / `destroy()` 在 Windows 上会失败（第二个解释器起不来，
-    表现为"没有可用的 Tk 显示"），所以所有用到 Tk 的测试共用这一个。
-    不限制最小尺寸，各用例自己按需要设。
-    """
-    tk = pytest.importorskip("tkinter")
-    try:
-        root = tk.Tk()
-    except tk.TclError:
-        pytest.skip("没有可用的 Tk 显示")
-    try:
-        root.minsize(1, 1)
-        root.geometry("1000x760+120+100")
-        root.update()
-    except Exception:  # noqa: BLE001
-        pass
-    yield root
-    try:
-        root.destroy()
-    except Exception:  # noqa: BLE001
-        pass

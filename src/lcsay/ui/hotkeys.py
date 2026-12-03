@@ -1,0 +1,175 @@
+"""三个全局热键：注册、注册结果、录制时把 Qt 按键翻译成我们的写法。
+
+注册仍走 `lcsay.hotkey.HotkeyListener`（Win32 RegisterHotKey 线程，与界面框架无关）；
+"""
+
+from __future__ import annotations
+
+import logging
+
+from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtGui import QKeyEvent
+
+from ..hotkey import (
+    _NAMED_KEYS,
+    HotkeyError,
+    HotkeyListener,
+    canonical,
+    format_hotkey,
+)
+from ..i18n import tr
+from ..ui_common import HOTKEY_DEFAULTS, HOTKEY_ROWS
+from .context import AppContext
+
+log = logging.getLogger("ui.hotkeys")
+
+#: 每个热键：(注册 id, 按下时发的引擎事件)
+HOTKEY_TARGETS = {
+    "hotkey": (None, "toggle"),
+    "speaker_hotkey": (0xB002, "toggle_speaker"),
+    "ocr_hotkey": (0xB003, "pick_ocr_region"),
+}
+
+#: 只表示「按住修饰键」的虚拟键码（Shift / Ctrl / Alt / Win，左右各一）
+_MODIFIER_VKS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5})
+_MODIFIER_QT = frozenset({Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt,
+                          Qt.Key.Key_Meta, Qt.Key.Key_AltGr})
+#: 虚拟键码 -> 名字（同一个码有多个名字时取 _NAMED_KEYS 里第一个出现的）
+_VK_NAMES: dict[int, str] = {}
+for _name, _vk in _NAMED_KEYS.items():
+    _VK_NAMES.setdefault(_vk, _name)
+
+
+def modifiers_from_qt(mods: Qt.KeyboardModifier) -> str:
+    """Qt 修饰键 -> "ctrl+alt"（顺序随后由 canonical 统一）。"""
+    parts = []
+    if mods & Qt.KeyboardModifier.ControlModifier:
+        parts.append("ctrl")
+    if mods & Qt.KeyboardModifier.AltModifier:
+        parts.append("alt")
+    if mods & Qt.KeyboardModifier.ShiftModifier:
+        parts.append("shift")
+    if mods & Qt.KeyboardModifier.MetaModifier:
+        parts.append("win")
+    return "+".join(parts)
+
+
+def is_modifier_event(event: QKeyEvent) -> bool:
+    vk = int(event.nativeVirtualKey() or 0)
+    return vk in _MODIFIER_VKS or event.key() in _MODIFIER_QT
+
+
+def key_from_vk(vk: int) -> str | None:
+    """Windows 虚拟键码 -> 主键写法（字母数字小写，F 键 f1…，其余走名字或 0xXX）。"""
+    if not vk or vk in _MODIFIER_VKS:
+        return None
+    if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39:
+        return chr(vk).lower()
+    if 0x70 <= vk <= 0x87:
+        return f"f{vk - 0x6F}"
+    name = _VK_NAMES.get(vk)
+    return name if name else f"0x{vk:02x}"
+
+
+def key_from_qt(event: QKeyEvent) -> str | None:
+    """录制时的一次按键 -> 主键写法。优先用系统虚拟键码（和 RegisterHotKey 同一套）。"""
+    if is_modifier_event(event):
+        return None
+    vk = int(event.nativeVirtualKey() or 0)
+    if vk:
+        return key_from_vk(vk)
+    key = int(event.key())                      # 离屏/非 Windows：退回 Qt 键值
+    if Qt.Key.Key_A.value <= key <= Qt.Key.Key_Z.value:
+        return chr(key).lower()
+    if Qt.Key.Key_0.value <= key <= Qt.Key.Key_9.value:
+        return chr(key)
+    if Qt.Key.Key_F1.value <= key <= Qt.Key.Key_F24.value:
+        return f"f{key - Qt.Key.Key_F1.value + 1}"
+    named = {Qt.Key.Key_Space.value: "space", Qt.Key.Key_Return.value: "enter",
+             Qt.Key.Key_Enter.value: "enter", Qt.Key.Key_Tab.value: "tab",
+             Qt.Key.Key_Escape.value: "esc", Qt.Key.Key_Backspace.value: "backspace",
+             Qt.Key.Key_Up.value: "up", Qt.Key.Key_Down.value: "down",
+             Qt.Key.Key_Left.value: "left", Qt.Key.Key_Right.value: "right",
+             Qt.Key.Key_Home.value: "home", Qt.Key.Key_End.value: "end",
+             Qt.Key.Key_Insert.value: "insert", Qt.Key.Key_Delete.value: "delete",
+             Qt.Key.Key_PageUp.value: "pageup", Qt.Key.Key_PageDown.value: "pagedown"}
+    return named.get(key)
+
+
+class HotkeyController(QObject):
+    """`changed()`：注册结果或「已生效的那组」变了。"""
+
+    changed = Signal()
+
+    def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.listeners: dict[str, HotkeyListener] = {}
+        #: 每行的注册结果：(文案, True=成功 / False=失败 / None=中性)
+        self.notes: dict[str, tuple[str, bool | None]] = {}
+        self.applied: dict[str, str] = self._current_specs()
+
+    def _current_specs(self) -> dict[str, str]:
+        return {key: canonical(getattr(self.ctx.settings, key, "") or "")
+                for key, _label in HOTKEY_ROWS}
+
+    def main_label(self) -> str:
+        return format_hotkey(self.ctx.settings.hotkey or HOTKEY_DEFAULTS["hotkey"])
+
+    # ---------- 注册 ----------
+    def stop_all(self) -> None:
+        for listener in self.listeners.values():
+            try:
+                listener.stop()
+            except Exception:                   # noqa: BLE001
+                pass
+        self.listeners.clear()
+
+    def register_all(self) -> None:
+        """三个热键各自独立：谁注册失败只影响谁。"""
+        self.stop_all()
+        s = self.ctx.settings
+        for key, _label in HOTKEY_ROWS:
+            spec = canonical((getattr(s, key, "") or "").strip()) or canonical(
+                HOTKEY_DEFAULTS[key])
+            setattr(s, key, spec)
+            if key == "speaker_hotkey" and spec == canonical(s.hotkey or ""):
+                continue                        # 和主热键撞了：只留主热键
+            self._register_one(key, spec)
+        self.applied = self._current_specs()
+        self.changed.emit()
+
+    def _register_one(self, key: str, spec: str) -> bool:
+        hotkey_id, event = HOTKEY_TARGETS[key]
+        post = self.ctx.bridge.post
+        try:
+            if hotkey_id is None:
+                listener = HotkeyListener(spec, lambda e=event: post(e, {}))
+            else:
+                listener = HotkeyListener(spec, lambda e=event: post(e, {}),
+                                          hotkey_id=hotkey_id)
+            listener.start()
+            listener.wait_ready()
+        except HotkeyError as exc:
+            # 失败原因里带着「被谁占着」：说「被 微信 占用」比甩一个 Win32 1409 有用
+            owner = getattr(exc, "owner", "") or tr("其它程序")
+            self.notes[key] = (tr("被 {owner} 占用").format(owner=owner), False)
+            if key == "hotkey":
+                self.ctx.flash(str(exc))
+            elif key == "speaker_hotkey":
+                self.ctx.flash(tr("扬声器热键 {hk} 注册失败：{why}").format(
+                    hk=spec, why=str(exc)[:60]))
+            else:
+                self.ctx.flash(tr("图像识别热键 {hk} 注册失败：{why}").format(
+                    hk=spec, why=str(exc)[:60]))
+            log.warning("热键 %s 注册失败：%s", key, exc)
+            return False
+        except Exception as exc:                # noqa: BLE001
+            log.warning("热键 %s 注册异常：%s", key, exc)
+            self.notes[key] = (tr("注册失败"), False)
+            if key == "hotkey":
+                self.ctx.flash(tr("热键注册异常：{err}").format(err=str(exc)[:60]))
+            return False
+        self.listeners[key] = listener
+        self.notes[key] = (tr("已生效"), True)
+        return True

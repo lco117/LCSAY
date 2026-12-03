@@ -2,7 +2,18 @@
 
 from __future__ import annotations
 
-from lcsay.app import _chatbox_badge, _clock, _row_detail
+import pytest
+
+from lcsay.i18n import current_language, set_language
+from lcsay.ui_common import _chatbox_badge, _clock, _row_detail
+
+
+@pytest.fixture(autouse=True)
+def _chinese():
+    previous = current_language()
+    set_language("zh")
+    yield
+    set_language(previous)
 
 
 def test_clock_formats_and_survives_garbage():

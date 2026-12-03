@@ -2,7 +2,14 @@
 
 from __future__ import annotations
 
-from lcsay.app import CSV_COLUMNS, _clock, _row_matches, _rows_to_csv, _rows_to_srt, _srt_stamp
+from lcsay.ui_common import (
+    CSV_COLUMNS,
+    _clock,
+    _row_matches,
+    _rows_to_csv,
+    _rows_to_srt,
+    _srt_stamp,
+)
 
 NL = chr(10)
 CRLF = chr(13) + chr(10)
@@ -87,9 +94,9 @@ def test_exporter_registry_has_builtins_and_accepts_new_formats():
 
 
 def test_export_module_is_the_single_implementation():
-    """app 里的旧名字只是 export 的别名，不是第二份实现。"""
-    from lcsay import app, export
+    """界面层的旧名字只是 export 的别名，不是第二份实现。"""
+    from lcsay import export, ui_common
 
-    assert app._rows_to_csv is export.rows_to_csv
-    assert app._rows_to_srt is export.rows_to_srt
-    assert app._srt_stamp is export.srt_stamp
+    assert ui_common._rows_to_csv is export.rows_to_csv
+    assert ui_common._rows_to_srt is export.rows_to_srt
+    assert ui_common._srt_stamp is export.srt_stamp

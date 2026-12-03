@@ -1,0 +1,679 @@
+"""首页：状态与主按钮、实时字幕与电平、两条通道、本次会话表格。
+
+表格固定七列（时间 / 来源 / 原文 / 译文 / STT / 翻译 / chatbox）；
+单击一行就在它下面插一行展开完整内容，再单击同一行、点 ✕ 或按 Esc 收起。
+"""
+
+from __future__ import annotations
+
+import logging
+import time
+from pathlib import Path
+
+from PySide6.QtCore import (
+    QAbstractTableModel,
+    QEvent,
+    QModelIndex,
+    QPersistentModelIndex,
+    Qt,
+    QTimer,
+)
+from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
+from PySide6.QtWidgets import (
+    QAbstractItemView,
+    QFileDialog,
+    QFrame,
+    QHBoxLayout,
+    QHeaderView,
+    QLabel,
+    QLineEdit,
+    QPlainTextEdit,
+    QPushButton,
+    QSizePolicy,
+    QStyle,
+    QStyledItemDelegate,
+    QStyleOptionViewItem,
+    QTableView,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ...export import NL, TAB, exporters, get_exporter
+from ...hotkey import format_hotkey
+from ...i18n import tr
+from ...outputs import set_clipboard
+from ...palette import blend
+from ...paths import history_path
+from ...ui_common import (
+    CHANNEL_LABELS,
+    COLLAPSE_HINT,
+    HOTKEY_DEFAULTS,
+    MODE_LABELS,
+    _chatbox_badge,
+    _clock,
+    _row_detail,
+    _row_matches,
+    button_label,
+    phase_status,
+)
+from .. import icons
+from ..context import AppContext
+from ..controllers import ensure_controllers
+from ..theme import Tokens, current_tokens
+from ..widgets.controls import ToggleSwitch
+from ..widgets.indicators import LevelMeter, StatusPill
+from . import Page, PageSpec
+
+log = logging.getLogger("ui.home")
+
+HEADLINE = "说一句话，VRChat 气泡里直接出译文"
+CAPTION_IDLE = "按热键开始说话；字幕会在这里和屏幕底部同时出现"
+
+
+COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译", "chatbox")
+#: (宽度, 是否拉伸, 对齐)
+COLUMN_LAYOUT = ((78, False, "left"), (96, False, "center"), (300, True, "left"),
+                 (300, True, "left"), (68, False, "right"), (68, False, "right"),
+                 (88, False, "center"))
+_ALIGN = {"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHCenter,
+          "right": Qt.AlignmentFlag.AlignRight}
+
+
+def row_values(item: dict) -> tuple[str, ...]:
+    """一条记录在表格里的七格文字。"""
+    stt = item.get("stt_ms")
+    tr_ms = item.get("translate_ms")
+    channel = str(item.get("channel") or "mic")
+    return (
+        _clock(item.get("ts")),
+        tr(CHANNEL_LABELS.get(channel, "麦克风")),
+        # 屏幕文字整块进来，表格一行放不下换行：显示时折成 /，展开详情里仍是原文
+        (item.get("src") or "").replace("\n", " / "),
+        item.get("dst") or "—",
+        f"{int(stt)} ms" if stt else "—",
+        f"{int(tr_ms)} ms" if tr_ms else "—",
+        # 屏幕文字不走 chatbox，这一列对它没有意义
+        "—" if channel != "mic" else _chatbox_badge(item.get("chatbox")),
+    )
+
+
+_ROOT = QModelIndex()
+
+
+class SessionModel(QAbstractTableModel):
+    """表格模型：`rows` 是当前显示的记录（已按搜索过滤）。
+
+    展开某条记录时，它下面多出一个「详情行」：视图行号与记录下标从那里起差一，
+    换算一律走 `item_index()`。
+    """
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.rows: list[dict] = []
+        self._cells: list[tuple[str, ...]] = []
+        self.expanded: int | None = None        # 展开着的记录下标
+
+    def rowCount(self, parent: QModelIndex | QPersistentModelIndex = _ROOT) -> int:
+        if parent.isValid():
+            return 0
+        return len(self.rows) + (self.expanded is not None)
+
+    def item_index(self, row: int) -> int | None:
+        """视图行号 → `rows` 下标；详情行与越界返回 None。"""
+        if self.expanded is not None and row > self.expanded:
+            if row == self.expanded + 1:
+                return None
+            row -= 1
+        return row if 0 <= row < len(self.rows) else None
+
+    def expand(self, index: int) -> int:
+        """在第 `index` 条记录下面插详情行，返回它的视图行号。"""
+        self.collapse()
+        self.beginInsertRows(QModelIndex(), index + 1, index + 1)
+        self.expanded = index
+        self.endInsertRows()
+        return index + 1
+
+    def collapse(self) -> None:
+        if self.expanded is None:
+            return
+        row = self.expanded + 1
+        self.beginRemoveRows(QModelIndex(), row, row)
+        self.expanded = None
+        self.endRemoveRows()
+
+    def flags(self, index: QModelIndex | QPersistentModelIndex) -> Qt.ItemFlag:
+        if index.isValid() and self.item_index(index.row()) is None:
+            return Qt.ItemFlag.ItemIsEnabled    # 详情行不参与选中
+        return super().flags(index)
+
+    def columnCount(self, parent: QModelIndex | QPersistentModelIndex = _ROOT) -> int:
+        return 0 if parent.isValid() else len(COLUMNS)
+
+    def data(self, index: QModelIndex | QPersistentModelIndex,
+             role: int = Qt.ItemDataRole.DisplayRole) -> object:
+        if not index.isValid():
+            return None
+        row = self.item_index(index.row())
+        if row is None:
+            return None
+        if role in (Qt.ItemDataRole.DisplayRole, Qt.ItemDataRole.ToolTipRole):
+            text = self._cells[row][index.column()]
+            if role == Qt.ItemDataRole.ToolTipRole:
+                return text if index.column() in (2, 3) and len(text) > 30 else None
+            return text
+        if role == Qt.ItemDataRole.TextAlignmentRole:
+            return _ALIGN[COLUMN_LAYOUT[index.column()][2]] | Qt.AlignmentFlag.AlignVCenter
+        return None
+
+    def headerData(self, section: int, orientation: Qt.Orientation,
+                   role: int = Qt.ItemDataRole.DisplayRole) -> object:
+        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.DisplayRole:
+            return tr(COLUMNS[section])
+        if orientation == Qt.Orientation.Horizontal and role == Qt.ItemDataRole.TextAlignmentRole:
+            return _ALIGN[COLUMN_LAYOUT[section][2]] | Qt.AlignmentFlag.AlignVCenter
+        return None
+
+    def set_rows(self, rows: list[dict]) -> None:
+        self.beginResetModel()
+        self.expanded = None
+        self.rows = list(rows)
+        self._cells = [row_values(item) for item in self.rows]
+        self.endResetModel()
+
+    def append(self, item: dict) -> None:
+        position = self.rowCount()
+        self.beginInsertRows(QModelIndex(), position, position)
+        self.rows.append(item)
+        self._cells.append(row_values(item))
+        self.endInsertRows()
+
+
+class _RowDelegate(QStyledItemDelegate):
+    """选中 / 展开的行只是整行亮一点。
+
+    系统样式会给每个选中的格子各画一道强调色竖线，所以底色在这里自己铺，
+    选中、焦点、悬停这几个状态不交给样式画。
+    """
+
+    def paint(self, painter: QPainter, option: QStyleOptionViewItem,
+              index: QModelIndex | QPersistentModelIndex) -> None:
+        model = index.model()
+        assert isinstance(model, SessionModel)
+        t = current_tokens()
+        row = model.item_index(index.row())
+        plain = QStyleOptionViewItem(option)
+        state = QStyle.StateFlag
+        selected = bool(option.state & state.State_Selected)
+        plain.state &= ~(state.State_Selected | state.State_HasFocus | state.State_MouseOver)
+        color = t.surface if row is None or row % 2 == 0 else t.alt
+        if row is not None and (selected or row == model.expanded):
+            color = blend(color, t.text, 0.09)
+        painter.fillRect(option.rect, QColor(color))
+        super().paint(painter, plain, index)
+
+
+class _DetailPanel(QWidget):
+    """详情行里的内容：只读文本（可选中复制）+ 右上角关闭。"""
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(8, 2, 8, 8)
+        self.box = QFrame(self)
+        self.box.setProperty("role", "detail")
+        outer.addWidget(self.box)
+        row = QHBoxLayout(self.box)
+        row.setContentsMargins(4, 4, 6, 4)
+        self.text = QPlainTextEdit(self.box)
+        self.text.setReadOnly(True)
+        self.text.setFrameShape(QFrame.Shape.NoFrame)
+        self.text.setProperty("role", "detail")
+        self.text.setPlainText(text)
+        row.addWidget(self.text, 1)
+        self.close_button = _icon_button("close", self.box)
+        row.addWidget(self.close_button, 0, Qt.AlignmentFlag.AlignTop)
+
+    def height_for(self, width: int, limit: int) -> int:
+        """给定行宽时需要多高（4~10 行，且不超过 `limit`）。"""
+        self.text.ensurePolished()
+        document = self.text.document().clone(self)
+        # 左右边距、关闭按钮和文本框内边距一共占掉约 80 px
+        document.setTextWidth(max(200, width - 80))
+        metrics = self.text.fontMetrics()
+        lines = document.documentLayout().documentSize().height()
+        if lines < 1 or lines > 200:            # 纯文本布局按行数给，富文本布局按像素给
+            lines = document.size().height() / metrics.lineSpacing()
+        document.deleteLater()
+        count = max(4, min(10, round(lines)))
+        return min(limit, count * metrics.lineSpacing() + 36)
+
+
+def _icon_button(name: str, parent: QWidget) -> QToolButton:
+    button = QToolButton(parent)
+    button.setProperty("icon_name", name)
+    button.setCursor(Qt.CursorShape.PointingHandCursor)
+    button.setAutoRaise(True)
+    return button
+
+
+class ChannelCard(QFrame):
+    """一条通道（麦克风 / 扬声器）：图标、名字、语言对、热键与状态。"""
+
+    def __init__(self, icon: str, title: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setProperty("role", "card")
+        self.icon_name = icon
+        layout = QHBoxLayout(self)
+        layout.setContentsMargins(18, 14, 18, 14)
+        layout.setSpacing(12)
+        self.icon = QLabel(self)
+        self.icon.setFixedSize(34, 34)
+        self.icon.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.icon.setProperty("role", "chip")
+        layout.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
+        text = QVBoxLayout()
+        text.setSpacing(3)
+        self.title = QLabel(tr(title), self)
+        self.title.setProperty("role", "h3")
+        self.detail = QLabel("", self)
+        self.detail.setProperty("role", "hint")
+        self.state = QLabel("", self)
+        self.state.setProperty("role", "hint")
+        text.addWidget(self.title)
+        text.addWidget(self.detail)
+        text.addWidget(self.state)
+        layout.addLayout(text, 1)
+        self.right = QHBoxLayout()
+        layout.addLayout(self.right)
+
+    def set_tokens(self, tokens: Tokens) -> None:
+        self.icon.setPixmap(icons.pixmap(self.icon_name, tokens.accent, 18,
+                                         ratio=self.devicePixelRatioF()))
+
+
+class HomePage(Page):
+    def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
+        super().__init__(ctx, spec, scrollable=False, parent=parent)
+        ensure_controllers(ctx)
+        assert ctx.session is not None
+        self.session = ctx.session
+        self._recording_key: tuple | None = None
+        self._detail_item: dict | None = None
+        self.detail: _DetailPanel | None = None
+        self._build_hero()
+        self._build_caption()
+        self._build_channels()
+        self._build_session()
+
+        self.session.added.connect(self._on_added)
+        self.session.cleared.connect(self._on_cleared)
+        self.session.caption_changed.connect(self._on_caption)
+        ctx.theme_changed.connect(self._on_theme)
+        assert ctx.speaker is not None
+        ctx.speaker.listening_changed.connect(self._on_speaker_listening)
+        if ctx.hotkeys is not None:
+            ctx.hotkeys.changed.connect(self._refresh_channels)
+        ctx.saved.connect(self._refresh_channels)
+
+        self._on_theme(ctx.tokens)
+        self._on_caption(*self.session.caption)
+        self._refresh_channels()
+        self._filter_rows()
+        self.on_state(self._snapshot())
+
+    # ---------- 抬头：标题 + 状态 + 主按钮 ----------
+    def _build_hero(self) -> None:
+        hero = QFrame(self)
+        hero.setProperty("role", "card")
+        layout = QHBoxLayout(hero)
+        layout.setContentsMargins(22, 18, 22, 18)
+        left = QVBoxLayout()
+        left.setSpacing(10)
+        headline = QLabel(tr(HEADLINE), hero)
+        headline.setProperty("role", "h1")
+        left.addWidget(headline)
+        chips = QHBoxLayout()
+        chips.setSpacing(12)
+        self.pill = StatusPill(tr("就绪"), "dim", hero)
+        self.hotkey_label = QLabel("", hero)
+        self.hotkey_label.setProperty("role", "hint")
+        chips.addWidget(self.pill)
+        chips.addWidget(self.hotkey_label)
+        chips.addStretch(1)
+        left.addLayout(chips)
+        layout.addLayout(left, 1)
+        self.toggle_btn = QPushButton(button_label(self.ctx.settings.mode, False), hero)
+        self.toggle_btn.setProperty("kind", "primary")
+        self.toggle_btn.setProperty("size", "hero")
+        self.toggle_btn.setMinimumWidth(170)
+        self.toggle_btn.setFixedHeight(46)
+        self.toggle_btn.clicked.connect(lambda: self.ctx.bridge.post("toggle", {}))
+        layout.addWidget(self.toggle_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.body.addWidget(hero)
+
+    # ---------- 实时字幕 + 电平 ----------
+    def _build_caption(self) -> None:
+        card = QFrame(self)
+        card.setProperty("role", "card")
+        layout = QHBoxLayout(card)
+        layout.setContentsMargins(22, 14, 22, 14)
+        layout.setSpacing(18)
+        self.caption = QLabel("", card)
+        self.caption.setProperty("role", "caption")
+        self.caption.setWordWrap(True)
+        self.caption.setMinimumHeight(44)
+        self.caption.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Preferred)
+        layout.addWidget(self.caption, 1)
+        self.meter = LevelMeter(card)
+        layout.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.body.addWidget(card)
+
+    # ---------- 两条通道 ----------
+    def _build_channels(self) -> None:
+        row = QHBoxLayout()
+        row.setSpacing(14)
+        self.mic_card = ChannelCard("mic", "麦克风（我说的话）", self)
+        self.speaker_card = ChannelCard("speaker", "扬声器通道", self)
+        self.speaker_switch = ToggleSwitch(parent=self.speaker_card)
+        self.speaker_switch.toggled.connect(self._on_speaker_switch)
+        self.speaker_card.right.addWidget(self.speaker_switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        row.addWidget(self.mic_card, 1)
+        row.addWidget(self.speaker_card, 1)
+        self.body.addLayout(row)
+
+    def _refresh_channels(self) -> None:
+        s = self.ctx.settings
+        hk = format_hotkey(s.hotkey or HOTKEY_DEFAULTS["hotkey"])
+        self.hotkey_label.setText(tr("   热键 {hk}", hk=hk).strip())
+        self.mic_card.detail.setText(f"{s.source_lang} → {s.target_lang}")
+        self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
+        speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
+        self.speaker_card.detail.setText(f"{s.speaker_source_lang} → {s.speaker_target_lang}")
+        self._on_speaker_listening(bool(s.speaker_enabled), hotkey=speaker_hk)
+
+    def _on_speaker_listening(self, on: bool, hotkey: str | None = None) -> None:
+        if hotkey is None:
+            s = self.ctx.settings
+            hotkey = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
+        self.speaker_switch.blockSignals(True)
+        self.speaker_switch.setChecked(bool(on))
+        self.speaker_switch.blockSignals(False)
+        state = tr("识别中") if on else tr("已暂停")
+        self.speaker_card.state.setText(f"{state} · {tr('   热键 {hk}', hk=hotkey).strip()}")
+
+    def _on_speaker_switch(self, on: bool) -> None:
+        if self.ctx.speaker is not None:
+            self.ctx.speaker.set_enabled(bool(on))
+
+    # ---------- 本次会话 ----------
+    def _build_session(self) -> None:
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        title = QLabel(tr("本次会话"), self)
+        title.setProperty("role", "h2")
+        head.addWidget(title)
+        head.addStretch(1)
+        self.search_hint = QLabel("", self)
+        self.search_hint.setProperty("role", "hint")
+        head.addWidget(self.search_hint)
+        self.search = QLineEdit(self)
+        self.search.setPlaceholderText(tr("搜索"))
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedWidth(220)
+        self.search.textChanged.connect(self._filter_rows)
+        head.addWidget(self.search)
+        history = QPushButton(tr("打开历史"), self)
+        history.clicked.connect(lambda: self.ctx.open_path(history_path()))
+        head.addWidget(history)
+        for exporter in exporters():
+            button = QPushButton(tr(exporter.button), self)
+            button.clicked.connect(lambda _c=False, n=exporter.name: self._export_with(n))
+            head.addWidget(button)
+        self.body.addLayout(head)
+
+        self.model = SessionModel(self)
+        self.table = QTableView(self)
+        self.table.setModel(self.model)
+        self.table.setProperty("role", "session")
+        self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
+        self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
+        self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
+        self.table.setItemDelegate(_RowDelegate(self.table))
+        self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.table.setShowGrid(False)
+        self.table.setWordWrap(False)
+        self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
+        self.table.verticalHeader().hide()
+        self.table.verticalHeader().setDefaultSectionSize(34)
+        self.table.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        header = self.table.horizontalHeader()
+        header.setHighlightSections(False)
+        header.setDefaultAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
+        for column, (width, stretch, _align) in enumerate(COLUMN_LAYOUT):
+            mode = QHeaderView.ResizeMode.Stretch if stretch else QHeaderView.ResizeMode.Fixed
+            header.setSectionResizeMode(column, mode)
+            if not stretch:
+                header.resizeSection(column, width)
+        self.table.clicked.connect(self._on_row_clicked)
+        self.table.viewport().installEventFilter(self)
+        self.body.addWidget(self.table, 1)
+        # Ctrl+C 复制选中行：只绑在表格上，在搜索框里按 Ctrl+C 还是复制文字
+        copy = QShortcut(QKeySequence.StandardKey.Copy, self.table)
+        copy.setContext(Qt.ShortcutContext.WidgetShortcut)
+        copy.activated.connect(self._copy_selected)
+        escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), self)
+        escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
+        escape.activated.connect(self._hide_detail)
+
+        bottom = QHBoxLayout()
+        bottom.setSpacing(8)
+        copy_btn = QPushButton(tr("复制选中"), self)
+        copy_btn.clicked.connect(self._copy_selected)
+        clear_btn = QPushButton(tr("清空"), self)
+        clear_btn.setProperty("kind", "ghost")
+        clear_btn.clicked.connect(self._clear)
+        bottom.addWidget(copy_btn)
+        bottom.addWidget(clear_btn)
+        bottom.addStretch(1)
+        self.table_hint = QLabel("", self)
+        self.table_hint.setProperty("role", "hint")
+        bottom.addWidget(self.table_hint)
+        self.body.addLayout(bottom)
+
+    def _query(self) -> str:
+        return self.search.text().strip().lower()
+
+    def _filter_rows(self) -> None:
+        """按搜索框重建表格。只改显示，「共 N 条」始终报真实总数。"""
+        self._hide_detail()
+        query = self._query()
+        rows = [item for item in self.session.items if not query or _row_matches(item, query)]
+        self.model.set_rows(rows)
+        self.search_hint.setText(tr("匹配 {n} 条", n=len(rows)) if query else "")
+        self._update_hint()
+
+    def _update_hint(self) -> None:
+        total = len(self.session.items)
+        if not total:
+            self.table_hint.setText("")
+        elif self._query():
+            self.table_hint.setText(tr("共 {n} 条 · 显示 {m} 条", n=total,
+                                       m=len(self.model.rows)))
+        else:
+            self.table_hint.setText(tr("共 {n} 条", n=total))
+
+    def _on_added(self, item: dict) -> None:
+        query = self._query()
+        if not query or _row_matches(item, query):
+            self.model.append(item)
+            if self.detail is None:             # 正看着某一条时别把它滚走
+                self.table.scrollToBottom()
+            if query:
+                self.search_hint.setText(tr("匹配 {n} 条", n=len(self.model.rows)))
+        self._update_hint()
+
+    def _on_cleared(self) -> None:
+        self._filter_rows()
+
+    def _clear(self) -> None:
+        self.session.clear()
+
+    # ---------- 行展开 ----------
+    def _on_row_clicked(self, index: QModelIndex) -> None:
+        from PySide6.QtWidgets import QApplication
+
+        mods = QApplication.keyboardModifiers()
+        if mods & (Qt.KeyboardModifier.ControlModifier | Qt.KeyboardModifier.ShiftModifier):
+            return                              # 多选时不展开
+        if not index.isValid():
+            return
+        row = self.model.item_index(index.row())
+        if row is None:
+            return
+        item = self.model.rows[row]
+        if self._detail_item is item:
+            self._hide_detail()
+            return
+        self._show_detail(item)
+
+    def _show_detail(self, item: dict) -> None:
+        self._hide_detail()
+        position = next(i for i, other in enumerate(self.model.rows) if other is item)
+        row = self.model.expand(position)
+        self._detail_item = item
+        panel = _DetailPanel(_row_detail(item, COLLAPSE_HINT), self.table.viewport())
+        panel.close_button.setIcon(icons.icon("close", self.ctx.tokens.dim, 14))
+        panel.close_button.clicked.connect(self._hide_detail)
+        self.detail = panel
+        self.table.setSpan(row, 0, 1, len(COLUMNS))
+        self.table.setIndexWidget(self.model.index(row, 0), panel)
+        self._fit_detail()
+        self.table.selectRow(position)
+        QTimer.singleShot(0, self, self._reveal_detail)        # 等滚动范围按新行高算好
+
+    def _reveal_detail(self) -> None:
+        """把详情行滚进视野；放不下时优先露出被点的那一行。"""
+        if self.model.expanded is None:
+            return
+        detail = self.model.expanded + 1
+        overflow = (self.table.rowViewportPosition(detail) + self.table.rowHeight(detail)
+                    - self.table.viewport().height())
+        room = self.table.rowViewportPosition(self.model.expanded)
+        if overflow > 0 and room > 0:
+            bar = self.table.verticalScrollBar()
+            bar.setValue(bar.value() + min(overflow, room))
+
+    def _fit_detail(self) -> None:
+        if self.detail is None or self.model.expanded is None:
+            return
+        view = self.table.viewport()
+        limit = max(110, view.height() - self.table.verticalHeader().defaultSectionSize())
+        self.table.setRowHeight(self.model.expanded + 1,
+                                self.detail.height_for(view.width(), limit))
+
+    def _hide_detail(self) -> None:
+        self._detail_item = None
+        panel, self.detail = self.detail, None
+        if panel is None:
+            return
+        panel.hide()
+        self.table.clearSpans()
+        self.model.collapse()                   # 详情行一删，Qt 连带销毁面板
+
+    def eventFilter(self, watched, event) -> bool:
+        if event.type() == QEvent.Type.Resize and watched is self.table.viewport():
+            self._fit_detail()
+        return super().eventFilter(watched, event)
+
+    # ---------- 复制 / 导出 ----------
+    def _selected_items(self) -> list[dict]:
+        rows = sorted({index.row() for index in self.table.selectionModel().selectedRows()})
+        if not rows:
+            current = self.table.currentIndex()
+            if current.isValid():
+                rows = [current.row()]
+        found = (self.model.item_index(r) for r in rows)
+        return [self.model.rows[i] for i in found if i is not None]
+
+    def _copy_selected(self) -> None:
+        """复制选中的行：一行一句「原文<Tab>译文」，粘进聊天框就能用。"""
+        items = self._selected_items()
+        if not items:
+            self.ctx.flash(tr("先选中一行（Ctrl+C 复制选中行）"))
+            return
+        content = NL.join((item.get("src") or "") + TAB + (item.get("dst") or "")
+                          for item in items)
+        if set_clipboard(content):
+            self.ctx.flash(tr("已复制 {n} 行（原文 / 译文）", n=len(items)))
+
+    def _export_with(self, name: str) -> None:
+        """导出当前显示的行。CSV 走 UTF-8 BOM（Excel 双击不乱码），SRT 走纯 UTF-8。"""
+        exporter = get_exporter(name)
+        if exporter is None:
+            return
+        items = list(self.model.rows)
+        if not items:
+            self.ctx.flash(tr("表格是空的，没有可导出的内容"))
+            return
+        default = f"lcsay-{time.strftime('%Y%m%d-%H%M%S')}{exporter.suffix}"
+        filters = ";;".join(f"{tr(label)} ({pattern})" for label, pattern in exporter.filetypes)
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr("导出 {kind}", kind=exporter.name.upper()), default, filters)
+        if not path:
+            return
+        if not Path(path).suffix:
+            path += exporter.suffix
+        try:
+            with open(path, "w", encoding=exporter.encoding, newline="") as fh:
+                fh.write(exporter.render(items))
+        except OSError as exc:
+            log.warning("导出 %s 失败：%s", exporter.name, exc)
+            self.ctx.flash(tr("导出失败：{err}", err=str(exc)))
+            return
+        self.ctx.flash(tr("已导出 {n} 行到 {name}", n=len(items), name=Path(path).name))
+
+    # ---------- 状态 ----------
+    def _snapshot(self) -> dict:
+        engine = self.ctx.engine
+        if engine is None:
+            return {"phase": "idle", "recording_s": 0.0, "level": 0.0}
+        try:
+            return engine.state()
+        except Exception:                       # noqa: BLE001
+            return {"phase": "idle", "recording_s": 0.0, "level": 0.0}
+
+    def on_state(self, state: dict) -> None:
+        mode = self.ctx.settings.mode
+        recording = state.get("phase") == "recording"
+        loading = bool(self.ctx.models is not None and self.ctx.models.loading)
+        self.pill.set_state(*phase_status(state, mode, loading))
+        key = (mode, recording)
+        if key != self._recording_key:
+            self._recording_key = key
+            self.toggle_btn.setText(button_label(mode, recording))
+            self.toggle_btn.setProperty("kind", "danger" if recording else "primary")
+            self.toggle_btn.style().unpolish(self.toggle_btn)
+            self.toggle_btn.style().polish(self.toggle_btn)
+        self.meter.set_level(float(state.get("level") or 0.0) if recording else 0.0)
+
+    def _on_caption(self, stable: str, tentative: str) -> None:
+        if not stable and not tentative:
+            self.caption.setText(tr(CAPTION_IDLE))
+            self.caption.setProperty("idle", True)
+        else:
+            self.caption.setText(stable + (f"  {tentative}" if tentative else ""))
+            self.caption.setProperty("idle", False)
+        self.caption.style().unpolish(self.caption)
+        self.caption.style().polish(self.caption)
+
+    def _on_theme(self, tokens: Tokens) -> None:
+        self.mic_card.set_tokens(tokens)
+        self.speaker_card.set_tokens(tokens)
+        if self.detail is not None:
+            self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))
+
+    def on_shown(self) -> None:
+        self._refresh_channels()
+

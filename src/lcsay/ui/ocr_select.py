@@ -1,0 +1,170 @@
+"""框选覆盖层：每块屏幕一层半透明遮罩，拖出一个矩形 = 一块识别区域，Esc 取消。
+
+坐标有两套：
+- 画框、摆结果窗口用 Qt 的逻辑坐标
+- 抓屏用物理像素（Qt 6 进程是按显示器感知 DPI 的，GDI 的 BitBlt 认物理像素）。
+  在 Windows 上直接问系统指针位置（GetCursorPos），各屏缩放不同也不会错位。
+"""
+
+from __future__ import annotations
+
+import ctypes
+import sys
+from collections.abc import Callable
+from ctypes import wintypes
+from dataclasses import dataclass
+
+from PySide6.QtCore import QPoint, QRect, QRectF, Qt
+from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter, QPen, QScreen
+from PySide6.QtWidgets import QWidget
+
+from ..i18n import tr
+
+MIN_SIDE = 16                 # 只点了一下（框比这小）就当取消
+HINT = "拖动鼠标框住要识别的区域，Esc 取消"
+
+
+@dataclass(frozen=True)
+class Selection:
+    """一次框选的结果。`physical` 给抓屏，`logical` 给摆窗口。"""
+
+    physical: tuple[int, int, int, int]       # left, top, right, bottom（物理像素）
+    logical: QRect                             # 全局逻辑坐标
+
+
+def cursor_physical(fallback: QPoint, screen: QScreen | None) -> tuple[int, int]:
+    """指针的物理像素坐标。非 Windows（或拿不到）就按这块屏的缩放比换算。"""
+    if sys.platform == "win32":
+        try:
+            point = wintypes.POINT()
+            if ctypes.windll.user32.GetCursorPos(ctypes.byref(point)):
+                return int(point.x), int(point.y)
+        except Exception:                       # noqa: BLE001
+            pass
+    ratio = screen.devicePixelRatio() if screen is not None else 1.0
+    return round(fallback.x() * ratio), round(fallback.y() * ratio)
+
+
+class _ScreenLayer(QWidget):
+    """盖住一块屏幕的那一层。"""
+
+    def __init__(self, picker: RegionPicker, screen: QScreen) -> None:
+        super().__init__(None, Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
+                         | Qt.WindowType.WindowStaysOnTopHint)
+        self.picker = picker
+        self.screen_ref = screen
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        self.setCursor(Qt.CursorShape.CrossCursor)
+        self.setGeometry(screen.geometry())
+        # armed：必须先在这一层里按下过鼠标，松手才算数（覆盖层弹出来时别处正按着的
+        # 那次松手会投给新窗口，没有这个标记就会拿一个假矩形去识别）
+        self.armed = False
+        self.start = QPoint()
+        self.current = QPoint()
+        self.start_physical = (0, 0)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.fillRect(self.rect(), QColor(0, 0, 0, 90))
+        if self.armed:
+            box = QRect(self.start, self.current).normalized()
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+            painter.fillRect(box, Qt.GlobalColor.transparent)
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            painter.fillRect(box, QColor(77, 163, 255, 28))
+            painter.setPen(QPen(QColor("#4da3ff"), 2))
+            painter.drawRect(QRectF(box).adjusted(1, 1, -1, -1))
+        if self.screen_ref is QGuiApplication.primaryScreen():
+            font = QFont()
+            font.setPixelSize(21)
+            painter.setFont(font)
+            text = tr(HINT)
+            width = painter.fontMetrics().horizontalAdvance(text) + 40
+            pill = QRectF((self.width() - width) / 2, 40, width, 44)
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(15, 20, 26, 200))
+            painter.drawRoundedRect(pill, 22, 22)
+            painter.setPen(QColor("#ffffff"))
+            painter.drawText(pill, int(Qt.AlignmentFlag.AlignCenter), text)
+        painter.end()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() != Qt.MouseButton.LeftButton:
+            self.picker.cancel()                # 右键 = 取消
+            return
+        self.armed = True
+        self.start = self.current = event.position().toPoint()
+        self.start_physical = cursor_physical(event.globalPosition().toPoint(), self.screen_ref)
+        self.update()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self.armed:
+            self.current = event.position().toPoint()
+            self.update()
+
+    def mouseReleaseEvent(self, event) -> None:
+        if not self.armed or event.button() != Qt.MouseButton.LeftButton:
+            return                              # 没在这里按下过：这次松手不是我的
+        self.armed = False
+        end_physical = cursor_physical(event.globalPosition().toPoint(), self.screen_ref)
+        local = QRect(self.start, event.position().toPoint()).normalized()
+        x0, y0 = self.start_physical
+        x1, y1 = end_physical
+        physical = (min(x0, x1), min(y0, y1), max(x0, x1), max(y0, y1))
+        logical = local.translated(self.geometry().topLeft())
+        if local.width() < MIN_SIDE or local.height() < MIN_SIDE:
+            self.picker.cancel()                # 只点了一下：当取消
+            return
+        self.picker.finish(Selection(physical=physical, logical=logical))
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.picker.cancel()
+            return
+        super().keyPressEvent(event)
+
+
+class RegionPicker:
+    """一次框选：每块屏幕一层，框完或取消就全部收掉。"""
+
+    def __init__(self, on_done: Callable[[Selection], None],
+                 on_cancel: Callable[[], None] | None = None) -> None:
+        self.on_done = on_done
+        self.on_cancel = on_cancel
+        self.layers: list[_ScreenLayer] = []
+        self.active = False
+
+    def start(self) -> None:
+        self.active = True
+        cursor_screen = QGuiApplication.screenAt(QCursor.pos())   # 键盘焦点给指针所在那块屏
+        for screen in QGuiApplication.screens():
+            layer = _ScreenLayer(self, screen)
+            self.layers.append(layer)
+            layer.show()
+        focus = next((layer for layer in self.layers if layer.screen_ref is cursor_screen),
+                     self.layers[0] if self.layers else None)
+        if focus is not None:
+            focus.raise_()
+            focus.activateWindow()
+            focus.setFocus()
+
+    def _close(self) -> None:
+        self.active = False
+        layers, self.layers = self.layers, []
+        for layer in layers:
+            layer.close()
+
+    def cancel(self) -> None:
+        if not self.active:
+            return
+        self._close()
+        if self.on_cancel is not None:
+            self.on_cancel()
+
+    def finish(self, selection: Selection) -> None:
+        if not self.active:
+            return
+        self._close()
+        self.on_done(selection)

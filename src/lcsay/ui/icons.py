@@ -1,0 +1,82 @@
+"""线条图标：设计稿里的 24×24 SVG path，按当前颜色渲染成 QIcon / QPixmap。
+
+图标只是几条 path，不值得为它们放一堆 .svg 文件；颜色要跟主题和选中态变，
+所以每次按颜色现画（有缓存，画过的直接拿）。
+"""
+
+from __future__ import annotations
+
+from functools import lru_cache
+
+from PySide6.QtCore import QByteArray, QRectF, QSize, Qt
+from PySide6.QtGui import QIcon, QPainter, QPixmap
+from PySide6.QtSvg import QSvgRenderer
+
+#: 侧边栏九个页签 + 若干通用图标
+PATHS: dict[str, str] = {
+    "home": "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+    "stats": "M4 20V11M10 20V4M16 20v-6M22 20H2",
+    "asr": "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+    "hotwords": "M4 6h16M4 12h16M4 18h10",
+    "ocr": ("M4 8V5a1 1 0 0 1 1-1h3M16 4h3a1 1 0 0 1 1 1v3M20 16v3a1 1 0 0 1-1 1h-3"
+            "M8 20H5a1 1 0 0 1-1-1v-3M8 12h8"),
+    "translate": ("M4 5h9M8.5 3v2M6 5c.5 3 2.5 6 6 8M11 5c-.5 3-3 6-7 8M13 21l4-10 4 10"
+                  "M14.5 17h5"),
+    "output": "M4 12 20 4l-6 16-3-7z",
+    "log": "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3",
+    "about": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01",
+    "mic": "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
+    "speaker": "M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13",
+    "search": "M11 18a7 7 0 1 0 0-14 7 7 0 0 0 0 14zM20 20l-4-4",
+    "moon": "M21 12.8A9 9 0 1 1 11.2 3a7 7 0 0 0 9.8 9.8z",
+    "sun": ("M12 17a5 5 0 1 0 0-10 5 5 0 0 0 0 10zM12 1v2M12 21v2M4.2 4.2l1.4 1.4"
+            "M18.4 18.4l1.4 1.4M1 12h2M21 12h2M4.2 19.8l1.4-1.4M18.4 5.6l1.4-1.4"),
+    "collapse": "M4 4h16v16H4zM9 4v16M15 10l-2 2 2 2",
+    "expand": "M4 4h16v16H4zM9 4v16M13 10l2 2-2 2",
+    "close": "M6 6l12 12M18 6 6 18",
+    "refresh": "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
+    "folder": "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
+    "copy": "M9 9h11v11H9zM5 15H4V4h11v1",
+}
+
+#: 标题栏三个窗口按钮：12×12 视框、细线
+WINDOW_PATHS: dict[str, str] = {
+    "min": "M1 6h10",
+    "max": "M1.5 1.5h9v9h-9z",
+    "restore": "M3.5 1.5h7v7M1.5 3.5h7v7h-7z",
+    "win_close": "M1.5 1.5l9 9M10.5 1.5l-9 9",
+}
+
+
+def _svg(path: str, color: str, width: float, box: int) -> bytes:
+    return (
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {box} {box}" fill="none" '
+        f'stroke="{color}" stroke-width="{width}" stroke-linecap="round" '
+        f'stroke-linejoin="round"><path d="{path}"/></svg>'
+    ).encode()
+
+
+@lru_cache(maxsize=256)
+def pixmap(name: str, color: str, size: int = 18, stroke: float = 1.8,
+           ratio: float = 1.0) -> QPixmap:
+    """按颜色画一张图标。`ratio` 是设备像素比：高缩放屏上要按物理像素画才不糊。"""
+    if name in PATHS:
+        data, box = _svg(PATHS[name], color, stroke, 24), 24
+    else:
+        data, box = _svg(WINDOW_PATHS.get(name, ""), color, 1.2, 12), 12
+    del box
+    renderer = QSvgRenderer(QByteArray(data))
+    px = max(1, round(size * ratio))
+    image = QPixmap(QSize(px, px))
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    renderer.render(painter, QRectF(0, 0, px, px))
+    painter.end()
+    image.setDevicePixelRatio(ratio)
+    return image
+
+
+def icon(name: str, color: str, size: int = 18, stroke: float = 1.8,
+         ratio: float = 1.0) -> QIcon:
+    return QIcon(pixmap(name, color, size, stroke, ratio))

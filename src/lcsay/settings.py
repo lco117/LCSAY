@@ -1,7 +1,7 @@
 """用户设置：一个 dataclass，一份 JSON。
 
 设计取舍：
-- 全部扁平字段，Tk 控件一一对应，不做嵌套 —— 设置页只有一屏，嵌套只会让
+- 全部扁平字段，界面控件一一对应，不做嵌套 —— 设置页只有一屏，嵌套只会让
   「保存/恢复默认」多出几层无用代码。
 - 读的时候对未知键静默忽略、对类型做宽松强转：老版本的配置文件永远能打开，
   坏值退回默认而不是让程序起不来。
@@ -396,21 +396,21 @@ LOCAL_QUANTS: dict[str, dict] = {
         "file": "Index-Translate-2B.Q3_K_M.gguf",
         "bytes": 1_127_802_368,
         "size_text": "1.13 GB",
-        "vram_text": "约 1.4 GiB",
+        "vram_text": "1.4 GiB",
     },
     "standard": {
         "label": "标准",
         "file": "Index-Translate-2B.Q4_K_M.gguf",
         "bytes": 1_312_164_352,
         "size_text": "1.31 GB",
-        "vram_text": "约 1.7 GiB",
+        "vram_text": "1.7 GiB",
     },
     "high": {
         "label": "高",
         "file": "Index-Translate-2B.Q5_K_M.gguf",
         "bytes": 1_454_787_072,
         "size_text": "1.45 GB",
-        "vram_text": "约 1.9 GiB",
+        "vram_text": "1.9 GiB",
     },
 }
 
@@ -493,9 +493,9 @@ class Settings:
     # chatbox 的「正在输入」指示：ASR 一出字就点亮，不等翻译。
     typing_indicator: bool = True
     max_speech_s: float = 12.0           # 单段硬上限
-    # 热词表：只作用于**识别**阶段（译名写死留给翻译层的 system prompt，不在这里）。
+    # 热词表：只作用于**识别**阶段，不改变翻译层怎么译。
     # 开关关掉等于整张表不生效，不用清空内容。
-    hotword_enabled: bool = True
+    hotword_enabled: bool = False
     hotwords: str = ""                   # 一行一个，也认逗号/顿号/分号
 
     # ---- 翻译 ----
@@ -504,7 +504,6 @@ class Settings:
     model: str = ENGINE_PRESETS[ENGINE_INDEX]["model"]
     api_key: str = ENGINE_PRESETS[ENGINE_INDEX]["api_key"]
     user_agent: str = ENGINE_PRESETS[ENGINE_INDEX]["user_agent"]
-    system_prompt: str = ""              # 留空用内置提示词
     source_lang: str = "zh"
     target_lang: str = "ja"
     # 自定义语言：一行一个 `code=名称`（例如 `yue=粤语`）。内置表里没有的语言
@@ -648,7 +647,8 @@ class Settings:
     #   2 = 扬声器窗口的行高改按实测字体走：旧的 speaker_pin_height 是按 22 px/行算的，
     #       升级时清成 0，让窗口按当前字体重新量十行。
     #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
-    config_version: int = 3
+    #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
+    config_version: int = 4
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -702,6 +702,12 @@ class Settings:
                 obj.speaker_pin_line_height = 26
                 obj.speaker_pin_height = 0
             obj.config_version = 3
+        if version < 4:
+            # 版本 4 起热词表默认关闭。写过词的人是在用它，保持原样；
+            # 空表开着本来就不起作用，跟一次新默认。
+            if not parse_hotwords(str(obj.hotwords or "")):
+                obj.hotword_enabled = False
+            obj.config_version = 4
         obj.normalize()
         return obj
 

@@ -1,0 +1,238 @@
+"""图像识别（一次性）：框选 → 识别一次 → 选区旁开一个**全新的**小窗显示原文 / 译文。
+
+无状态、一次性：
+每次框选都把上一个窗口整个收掉再新建，并换一个新令牌 —— 上一次还没回来的译文
+带着旧令牌，到了也会被丢掉，不会混进这一次的窗口。区域不记忆，每次重新框。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+
+from PySide6.QtCore import QObject, QRect
+from PySide6.QtGui import QGuiApplication
+
+from ..i18n import tr
+from ..outputs import set_clipboard
+from .context import AppContext
+from .ocr_select import RegionPicker, Selection
+from .pin_window import PinWindow
+from .theme import Tokens
+
+log = logging.getLogger("ui.ocr")
+
+
+class OcrController(QObject):
+    def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.window: PinWindow | None = None
+        self.picker: RegionPicker | None = None
+        self.token = 0
+        self._registered = False
+        self._closed = False
+        ctx.bridge.engine_event.connect(self._on_event)
+        ctx.theme_changed.connect(self._on_theme)
+
+    # ---------- 框选 ----------
+    def pick(self) -> None:
+        """页面上的「框选并识别一次」和全局快捷键都走这里。"""
+        if not self.ctx.settings.ocr_enabled:
+            self.ctx.flash(tr("图像识别没启用：先在「图像识别」页打开开关"))
+            return
+        if self.picker is not None and self.picker.active:
+            self.picker.cancel()                # 连按两次快捷键：先收掉上一块覆盖层
+        self.picker = RegionPicker(self.run_once)
+        self.picker.start()
+
+    def run_once(self, selection: Selection) -> None:
+        """框好了：小窗先摆到选区旁边，抓屏识别交给后台线程，识别完就停。"""
+        self._show_window(selection.logical)
+        self._set_last(tr("正在识别这一块…"))
+        self.ctx.flash(tr("正在识别选区…"))
+        engine = self.ctx.engine
+        if engine is None:
+            return
+        token, post, box = self.token, self.ctx.bridge.post, tuple(selection.physical)
+
+        def work() -> None:
+            try:
+                result = engine.ocr_once(box)
+            except Exception as exc:            # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            if not result.get("ok"):
+                post("ocr_error", {"message": str(result.get("error") or "识别失败"),
+                                   "token": token})
+                return
+            text = (result.get("text") or "").strip()
+            if not text:
+                post("ocr_empty", {"ms": result.get("ms"), "token": token})
+                return
+            post("ocr_text", {"text": text, "ms": result.get("ms"), "token": token})
+
+        threading.Thread(target=work, name="ocr-once", daemon=True).start()
+
+    def _show_window(self, area: QRect) -> None:
+        """位置取选区左下角；快贴到屏幕底部时改放到选区上方。"""
+        screen = QGuiApplication.screenAt(area.center()) or QGuiApplication.primaryScreen()
+        bottom = screen.availableGeometry().bottom() if screen is not None else 1080
+        y = area.bottom() + 6
+        if y + 200 > bottom:
+            y = max(0, area.top() - 200)
+        width = max(320, min(720, area.width()))
+        self.token += 1
+        self._drop_window()
+        try:
+            self.window = PinWindow(self.ctx.tokens, title=tr("图像识别"), x=area.left(), y=y,
+                                    lines=4, width=width, stateless=True,
+                                    placeholder=tr("正在识别这一块…"), on_close=self._on_closed)
+            self.window.set_status(tr("识别中"))
+            self.window.show()
+        except Exception as exc:                # noqa: BLE001
+            log.info("创建图像识别窗口失败：%s", exc)
+            self.window = None
+            return
+        engine = self.ctx.engine
+        if engine is not None and not self._registered:
+            try:
+                engine.router.register("ocr", self._on_pin_text)   # 同一个回调是幂等的
+                self._registered = True
+            except Exception as exc:            # noqa: BLE001
+                log.info("注册图像识别出口失败：%s", exc)
+
+    def _drop_window(self) -> None:
+        old, self.window = self.window, None
+        if old is not None:
+            old.destroy_window()
+
+    def _on_pin_text(self, text: str, meta: dict | None = None) -> None:
+        """发布线程里调：只投事件。"""
+        self.ctx.bridge.post("ocr_pin_append", {"text": text, "meta": dict(meta or {})})
+
+    def _unregister(self) -> None:
+        engine = self.ctx.engine
+        if engine is None or not self._registered:
+            return
+        try:
+            engine.router.unregister("ocr", self._on_pin_text)
+        except Exception as exc:                # noqa: BLE001
+            log.info("注销图像识别出口失败：%s", exc)
+        self._registered = False
+
+    def _on_closed(self) -> None:
+        """点了小窗的 ×：只关这个窗口，识别本身照旧可用（再按快捷键会重新建窗）。"""
+        self.window = None
+        self._unregister()
+        self.ctx.bridge.post("refresh_ocr", {})
+        self.ctx.flash(tr("图像识别窗口已关闭；再按快捷键可以重新框一次"))
+
+    # ---------- 结果 ----------
+    def _set_last(self, text: str) -> None:
+        """图像识别页那一行「上次识别结果」。"""
+        self.ctx.last_ocr_result = text
+        self.ctx.bridge.post("refresh_ocr", {})
+
+    def _stale(self, data: dict) -> bool:
+        """这条结果属于上一次框选：用户已经框了新的一块，旧结果不再显示。"""
+        token = data.get("token")
+        return token is not None and token != self.token
+
+    def _on_event(self, name: str, payload: object) -> None:
+        if self._closed:
+            return
+        data = payload if isinstance(payload, dict) else {}
+        if name == "pick_ocr_region":
+            try:
+                self.pick()
+            except Exception as exc:            # noqa: BLE001
+                log.info("唤起框选失败：%s", exc)
+                self.ctx.flash(f"框选失败：{exc}")
+        elif name == "ocr_text" and not self._stale(data):
+            self._on_text(data)
+        elif name == "ocr_error" and not self._stale(data):
+            message = str(data.get("message") or "识别失败")
+            log.warning("图像识别失败：%s", message)
+            self._set_last(tr("上次识别失败：{err}").format(err=message[:80]))
+            if self.window is not None:
+                self.window.append_error(tr("识别失败：{err}").format(err=message[:120]))
+            self.ctx.flash(tr("图像识别失败：{err}").format(err=message[:80]))
+        elif name == "ocr_empty" and not self._stale(data):
+            ms = int(data.get("ms") or 0)
+            self._set_last(tr("上次识别：没认出文字 · {ms} ms").format(ms=ms))
+            log.info("图像识别（一次性）：没认出文字（%d ms）", ms)
+            if self.window is not None:
+                self.window.append_note(tr("这一块没认出文字（{ms} ms）").format(ms=ms))
+            self.ctx.flash(tr("这一块没认出文字"))
+        elif name == "ocr_pin_append":
+            meta = dict(data.get("meta") or {})
+            if self._stale(meta):
+                return                          # 上一次框选迟到的译文：不进新窗口
+            text = str(data.get("text") or "")
+            if self.window is not None:
+                # 译文按原句挂到它那一行下面；翻译没出来时原文行已经在了
+                self.window.set_translation(text, meta)
+            s = self.ctx.settings
+            if (not meta.get("untranslated") and s.ocr_clipboard
+                    and s.ocr_clipboard_mode == "translation"):
+                set_clipboard(text)
+        elif name == "ocr_disabled":
+            self._drop_window()
+
+    def _on_text(self, data: dict) -> None:
+        text = str(data.get("text") or "").strip()
+        ms = int(data.get("ms") or 0)
+        lines = len(text.splitlines())
+        self._set_last(tr("上次识别：{n} 行 · {ms} ms").format(n=lines, ms=ms))
+        log.info("图像识别（一次性）：%d 行 / %d ms", lines, ms)
+        self.ctx.flash(tr("识别完成：{n} 行 · {ms} ms").format(n=lines, ms=ms))
+        s = self.ctx.settings
+        if (s.ocr_clipboard and (s.ocr_clipboard_mode or "source") == "source"
+                and set_clipboard(text)):
+            self.ctx.flash(tr("识别原文已写入剪贴板（{n} 字）").format(n=len(text)))
+        translate = bool(getattr(s, "ocr_translate", True))
+        # 原文先上窗口，一行一条；要翻译的话这些行等着译文按原句挂到下面
+        if self.window is not None:
+            self.window.append(text, pairable=translate)
+        engine = self.ctx.engine
+        if not translate:
+            if engine is not None:              # 不翻译也要进统计
+                try:
+                    engine.record_channel_display("ocr", text)
+                except Exception as exc:        # noqa: BLE001
+                    log.info("记录图像识别统计失败：%s", exc)
+            if self.ctx.session is not None:    # 也要进「本次会话」：译文、耗时列都是 —
+                self.ctx.session.add({"dst": "", "src": text, "channel": "ocr",
+                                      "ts": time.time(), "stt_ms": None,
+                                      "translate_ms": None, "chatbox": [],
+                                      "untranslated": True})
+            return
+        # 每行单独翻：屏幕上多半是菜单 / 说明，一行一句更像话；令牌跟着每一句走到出口
+        for line in text.splitlines() or [text]:
+            line = line.strip()
+            if line and engine is not None:
+                try:
+                    engine.feed_sentence(line, None, channel="ocr",
+                                         meta={"token": self.token})
+                except Exception as exc:        # noqa: BLE001
+                    log.info("图像识别投递翻译失败：%s", exc)
+
+    def _on_theme(self, tokens: Tokens) -> None:
+        if self.window is not None:
+            self.window.configure_style(tokens)
+
+    def close(self) -> None:
+        if self._closed:
+            return
+        self._closed = True
+        for signal, slot in ((self.ctx.bridge.engine_event, self._on_event),
+                             (self.ctx.theme_changed, self._on_theme)):
+            try:
+                signal.disconnect(slot)
+            except (RuntimeError, TypeError):
+                pass
+        if self.picker is not None and self.picker.active:
+            self.picker.cancel()
+        self._unregister()
+        self._drop_window()

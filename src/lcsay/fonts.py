@@ -70,26 +70,3 @@ def resolve() -> str:
         _resolved = FALLBACKS[0]
         log.info("随包字体不可用，回退到 %s", _resolved)
     return _resolved
-
-
-def describe() -> str:
-    """一行说明当前用的是随包字体还是回退字体（写进日志，方便排查）。"""
-    family = resolve()
-    source = "bundled" if family == FAMILY else "fallback"
-    files = ",".join(path.name for path in _registered) or "-"
-    return f"{family} ({source}; {files})"
-
-
-def unregister() -> None:
-    """进程退出时撤销私有注册（多实例运行时不至于把字体表越堆越大）。"""
-    if os.name != "nt":
-        return
-    try:
-        import ctypes
-
-        for path in _registered:
-            ctypes.windll.gdi32.RemoveFontResourceExW(
-                str(path), _FR_PRIVATE | _FR_NOT_ENUM, 0)
-    except Exception:                           # noqa: BLE001
-        pass
-    _registered.clear()

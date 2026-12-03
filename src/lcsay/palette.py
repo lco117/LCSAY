@@ -1,6 +1,6 @@
 """深 / 浅两套调色板：与界面框架无关的纯数据。
 
-Tk 版（`theme.py`）和 Qt 版（`ui/theme.py`）共用这一份，颜色只在这里定义一次。
+颜色只在这里定义一次；`ui/theme.py` 在它上面生成样式表。
 """
 
 from __future__ import annotations

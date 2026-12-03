@@ -1,0 +1,107 @@
+"""日志页：lcsay.log 的尾巴。切到本页时读一次，可见期间每秒看一次文件戳（没变就不动）。
+
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QTimer
+from PySide6.QtGui import QFont, QTextCursor
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPlainTextEdit, QPushButton, QToolButton, QWidget
+
+from ...i18n import tr
+from ...paths import logs_dir
+from ...ui_common import LOG_TAIL_LINES
+from .. import icons
+from ..context import AppContext
+from ..theme import Tokens
+from . import Page, PageSpec
+
+LOG_POLL_MS = 1000
+
+
+def log_file() -> Path:
+    return logs_dir() / "lcsay.log"
+
+
+class LogPage(Page):
+    def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
+        super().__init__(ctx, spec, scrollable=False, parent=parent)
+        self._stamp: tuple[int, int] | None = None
+        head = QHBoxLayout()
+        head.setSpacing(6)
+        self.hint = QLabel("", self)
+        self.hint.setProperty("role", "dim")
+        head.addWidget(self.hint, 1)
+        open_btn = QPushButton(tr("打开日志"), self)
+        open_btn.clicked.connect(lambda: ctx.open_path(log_file()))
+        head.addWidget(open_btn)
+        # 刷新 / 打开文件夹做成图标按钮：一天点不了几次，含义靠悬停提示补足
+        self.folder_btn = QToolButton(self)
+        self.folder_btn.setToolTip(tr("所在文件夹"))
+        self.folder_btn.clicked.connect(lambda: ctx.open_path(logs_dir()))
+        self.refresh_btn = QToolButton(self)
+        self.refresh_btn.setToolTip(tr("刷新"))
+        self.refresh_btn.clicked.connect(lambda: self.refresh(force=True))
+        for button in (self.folder_btn, self.refresh_btn):
+            button.setAutoRaise(True)
+            button.setFixedSize(30, 30)
+            head.addWidget(button)
+        self.body.addLayout(head)
+
+        self.text = QPlainTextEdit(self)
+        self.text.setReadOnly(True)
+        self.text.setLineWrapMode(QPlainTextEdit.LineWrapMode.NoWrap)
+        self.text.setProperty("role", "log")
+        mono = QFont("Consolas")
+        mono.setStyleHint(QFont.StyleHint.Monospace)
+        mono.setPixelSize(13)
+        self.text.setFont(mono)
+        self.body.addWidget(self.text, 1)
+
+        self.timer = QTimer(self)
+        self.timer.setInterval(LOG_POLL_MS)
+        self.timer.timeout.connect(self.refresh)
+        ctx.theme_changed.connect(self._on_theme)
+        self._on_theme(ctx.tokens)
+
+    def _on_theme(self, tokens: Tokens) -> None:
+        self.folder_btn.setIcon(icons.icon("folder", tokens.dim, 16))
+        self.refresh_btn.setIcon(icons.icon("refresh", tokens.dim, 16))
+
+    def refresh(self, force: bool = False) -> None:
+        """只在文件变了才重画（mtime+size 做戳）；手动点刷新用 force=True。"""
+        path = log_file()
+        try:
+            stat = path.stat()
+        except OSError:
+            stat = None
+        stamp = (stat.st_mtime_ns, stat.st_size) if stat is not None else None
+        if not force and stamp is not None and stamp == self._stamp:
+            return
+        self._stamp = stamp
+        if stat is None:
+            body = (tr("还没有日志文件：{path}", path=path) + "\n"
+                    + tr("（第一次写盘时创建；打包成窗口程序后日志也在这里）"))
+            hint = tr("日志文件：{path}（尚未创建）", path=path)
+        else:
+            try:
+                raw = path.read_text(encoding="utf-8", errors="replace")
+            except OSError as exc:
+                raw = tr("读取失败：{err}", err=exc)
+            lines = raw.splitlines()
+            body = "\n".join(lines[-LOG_TAIL_LINES:])
+            hint = tr("{path} · 共 {n} 行 · 切到本页时自动刷新", path=path, n=len(lines))
+        self.text.setPlainText(body)
+        self.text.moveCursor(QTextCursor.MoveOperation.End)   # 永远跟随最新
+        self.text.ensureCursorVisible()
+        self.hint.setText(hint)
+
+    def on_shown(self) -> None:
+        self.refresh(force=True)
+        self.timer.start()
+
+    def hideEvent(self, event) -> None:
+        self.timer.stop()
+        super().hideEvent(event)

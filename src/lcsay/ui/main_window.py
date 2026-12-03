@@ -1,0 +1,243 @@
+"""主窗口：标题栏 + 左侧边栏 + 页面区 + 底部状态栏。"""
+
+from __future__ import annotations
+
+import logging
+
+from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, Signal
+from PySide6.QtGui import QCloseEvent, QGuiApplication, QPixmap
+from PySide6.QtWidgets import (
+    QGraphicsOpacityEffect,
+    QHBoxLayout,
+    QLabel,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
+
+from .. import APP_TITLE, __version__
+from ..i18n import tr
+from ..paths import asset_path
+from ..ui_common import status_level
+from .context import AppContext
+from .dialogs.host import OverlayHost
+from .pages import PAGES, Page, build_page, page_index
+from .theme import Tokens
+from .widgets.sidebar import Sidebar
+from .window import FramelessWindow, TitleBar
+
+log = logging.getLogger("ui.main")
+
+#: 切页淡入时长（毫秒），与设计稿一致
+PAGE_FADE_MS = 160
+MIN_SIZE = (1000, 700)
+DEFAULT_SIZE = (1200, 820)
+
+
+def nav_groups() -> dict[int, str]:
+    """侧边栏分组标题：插在每组第一页的前面。"""
+    groups: dict[int, str] = {}
+    previous = ""
+    for index, spec in enumerate(PAGES):
+        if spec.group and spec.group != previous:
+            groups[index] = tr(spec.group)
+        previous = spec.group
+    return groups
+
+
+def theme_text(tokens: Tokens) -> str:
+    return tr("主题：{label}", label=tr(tokens.label))
+
+
+class MainWindow(FramelessWindow):
+    """`close_requested`：用户点了关闭（由 app 决定是收进托盘还是退出）。"""
+
+    close_requested = Signal()
+
+    def __init__(self, ctx: AppContext) -> None:
+        super().__init__()
+        self.ctx = ctx
+        self.setWindowTitle(f"{tr(APP_TITLE)} v{__version__}")
+        self.setMinimumSize(*MIN_SIZE)
+        self._allow_close = False
+        self._fade: QPropertyAnimation | None = None
+
+        icon = QPixmap(str(asset_path("lcsay.png")))
+        if not icon.isNull():
+            self.setWindowIcon(icon)
+
+        root = QWidget(self)
+        root.setObjectName("Root")
+        root.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        outer.addWidget(root)
+        column = QVBoxLayout(root)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(0)
+
+        self.title_bar = TitleBar(self, self.windowTitle(), icon, ctx.tokens,
+                                  theme_text(ctx.tokens))
+        self.title_bar.theme_clicked.connect(ctx.cycle_theme)
+        self.set_caption(self.title_bar)
+        column.addWidget(self.title_bar)
+
+        body = QWidget(root)
+        row = QHBoxLayout(body)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(0)
+        column.addWidget(body, 1)
+
+        self.sidebar = Sidebar([(spec.icon, tr(spec.label)) for spec in PAGES], ctx.tokens,
+                               groups=nav_groups())
+        self.sidebar.current_changed.connect(self.show_page)
+        self.title_bar.sidebar_clicked.connect(self.sidebar.toggle_collapsed)
+        self.sidebar.collapsed_changed.connect(self.title_bar.set_sidebar_collapsed)
+        row.addWidget(self.sidebar)
+
+        content = QWidget(body)
+        content.setObjectName("Content")
+        content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        content_col = QVBoxLayout(content)
+        content_col.setContentsMargins(0, 0, 0, 0)
+        content_col.setSpacing(0)
+        self.stack = QStackedWidget(content)
+        self.stack.setObjectName("Pages")
+        content_col.addWidget(self.stack, 1)
+        self.status_label = QLabel("", content)
+        self.status_label.setObjectName("StatusBar")
+        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
+        self.status_label.setContentsMargins(26, 0, 26, 8)
+        self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
+        content_col.addWidget(self.status_label)
+        row.addWidget(content, 1)
+
+        self.body_area = body                   # 向导卡片、更新提示卡贴在它上面
+        # 浮层只盖标题栏以下：遮罩出来时窗口按钮照样能点
+        self.host = OverlayHost(body)
+        ctx.host = self.host
+
+        self.pages: list[Page] = []
+        self._build_pages()
+        self.sidebar.set_current(0, animate=False)
+        self.stack.setCurrentIndex(0)
+
+        ctx.theme_changed.connect(self._on_theme)
+        ctx.rebuild_requested.connect(self.rebuild_pages)
+        ctx.status.connect(self.set_status)
+        ctx.bridge.state.connect(self._on_state)
+        self._place_initially()
+
+    # ---------- 页面 ----------
+    def _build_pages(self) -> None:
+        for spec in PAGES:
+            page = build_page(self.ctx, spec, self.stack)
+            self.pages.append(page)
+            self.stack.addWidget(page)
+
+    def rebuild_pages(self) -> None:
+        """重建全部页面（换界面语言、加了自定义语言之后）。停在原来那一页。
+
+        换主题不走这里：QSS 一换全窗口自动重绘，不用重建。
+        """
+        index = max(0, self.stack.currentIndex())
+        scroll = None
+        old_area = self.pages[index].scroll_area if self.pages else None
+        if old_area is not None:
+            scroll = old_area.verticalScrollBar().value()
+        self.ctx.reset_collectors()
+        for page in self.pages:
+            self.stack.removeWidget(page)
+            page.deleteLater()
+        self.pages = []
+        self._build_pages()
+        self.stack.setCurrentIndex(index)
+        self.sidebar.set_labels([tr(spec.label) for spec in PAGES], nav_groups())
+        self.setWindowTitle(f"{tr(APP_TITLE)} v{__version__}")
+        self.title_bar.title_label.setText(self.windowTitle())
+        self.title_bar.set_theme(self.ctx.tokens, theme_text(self.ctx.tokens))
+        new_area = self.pages[index].scroll_area
+        if scroll is not None and new_area is not None:
+            new_area.verticalScrollBar().setValue(scroll)
+
+    @property
+    def current_page(self) -> Page:
+        return self.pages[self.stack.currentIndex()]
+
+    def show_page(self, index: int) -> None:
+        if not 0 <= index < len(self.pages) or index == self.stack.currentIndex():
+            return
+        self.sidebar.set_current(index)
+        page = self.pages[index]
+        self.stack.setCurrentIndex(index)
+        self._fade_in(page)
+        try:
+            page.on_shown()
+        except Exception as exc:                # noqa: BLE001 - 一页出错不该卡住切页
+            log.info("页面刷新失败（%s）：%s", page.spec.key, exc)
+
+    def show_page_key(self, key: str) -> None:
+        self.show_page(page_index(key))
+
+    def _fade_in(self, page: QWidget) -> None:
+        """新页面 160 ms 淡入：整页一次合成，不会逐块闪。"""
+        if self._fade is not None:
+            self._fade.stop()
+        effect = QGraphicsOpacityEffect(page)
+        effect.setOpacity(0.0)
+        page.setGraphicsEffect(effect)
+        anim = QPropertyAnimation(effect, b"opacity", self)
+        anim.setDuration(PAGE_FADE_MS)
+        anim.setStartValue(0.0)
+        anim.setEndValue(1.0)
+        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        # 动画结束就拆掉效果：常驻的 QGraphicsEffect 会让整页每次重绘都走离屏缓冲
+        anim.finished.connect(lambda p=page: p.setGraphicsEffect(None))
+        self._fade = anim
+        anim.start()
+
+    def _on_state(self, state: dict) -> None:
+        if self.isMinimized() or not self.isVisible():
+            return
+        try:
+            self.current_page.on_state(state)
+        except Exception as exc:                # noqa: BLE001
+            log.debug("页面状态刷新失败：%s", exc)
+
+    # ---------- 状态栏 ----------
+    def set_status(self, text: str) -> None:
+        text = tr(text) if text else ""
+        self.status_label.setText(text)
+        self.status_label.setProperty("level", status_level(text) if text else "info")
+        style = self.status_label.style()
+        style.unpolish(self.status_label)
+        style.polish(self.status_label)
+
+    # ---------- 主题 ----------
+    def _on_theme(self, tokens: Tokens) -> None:
+        self.title_bar.set_theme(tokens, theme_text(tokens))
+        self.sidebar.set_tokens(tokens)
+
+    # ---------- 位置 / 关闭 ----------
+    def _place_initially(self) -> None:
+        screen = QGuiApplication.primaryScreen()
+        if screen is None:
+            self.resize(*DEFAULT_SIZE)
+            return
+        area = screen.availableGeometry()
+        width = min(DEFAULT_SIZE[0], max(MIN_SIZE[0], area.width() - 80))
+        height = min(DEFAULT_SIZE[1], max(MIN_SIZE[1], area.height() - 80))
+        self.resize(width, height)
+        self.move(area.x() + (area.width() - width) // 2,
+                  area.y() + (area.height() - height) // 2)
+
+    def allow_close(self) -> None:
+        """真正退出前调用：之后的 close() 不再被拦下。"""
+        self._allow_close = True
+
+    def closeEvent(self, event: QCloseEvent) -> None:
+        if self._allow_close:
+            event.accept()
+            return
+        event.ignore()
+        self.close_requested.emit()
