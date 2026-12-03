@@ -9,9 +9,9 @@ description: >-
 
 inputs:
   python-version:
-    description: Python 版本
+    description: Python 版本（发版包要求自带 OpenSSL ≥ 3.5，即 3.13.16 起）
     required: false
-    default: "3.13"
+    default: "3.13.18"
   package:
     description: '"true" 时产出可发布的 dist/ 文件；"false" 时只跑测试'
     required: false
@@ -35,6 +35,12 @@ runs:
       run: |
         pip install --require-hashes -r requirements-lock.txt
         pip install -e . --no-deps --no-build-isolation
+
+    # 后量子密钥交换（X25519MLKEM768）靠程序自带的 OpenSSL 3.5：版本倒退要在出包前拦住
+    - name: 检查 OpenSSL 版本
+      if: ${{ inputs.package == 'true' }}
+      shell: pwsh
+      run: python -c "import ssl; print(ssl.OPENSSL_VERSION); assert ssl.OPENSSL_VERSION_INFO >= (3, 5)"
 
     - name: 单元测试
       shell: pwsh
