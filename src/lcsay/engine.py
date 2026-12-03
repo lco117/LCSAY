@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import copy
+import functools
 import logging
 import queue
 import threading
@@ -25,7 +26,15 @@ import numpy as np
 from . import gpulib
 from .asr import build_asr
 from .asr_queue import AsrQueue
-from .audio import TARGET_SR, MicStream, level_ratio, levels, resample
+from .audio import (
+    TARGET_SR,
+    MicStream,
+    level_ratio,
+    levels,
+    list_devices,
+    match_input_device,
+    resample,
+)
 from .chunking import build_messages, split_for_translation
 from .gate import build_gate
 from .i18n import tr
@@ -48,6 +57,8 @@ PHASE_FINALIZING = "finalizing"
 PHASE_ERROR = "error"
 
 AUTO_STEP_MS = {"vulkan": 400, "cpu": 900}
+#: 录音中这么久一块音频都没有，就当麦克风没了（正常回调间隔 64 ms）
+MIC_STALL_S = 4.0
 
 
 def rolling_config(s, backend: str = "") -> RollingConfig:
@@ -72,6 +83,17 @@ def rolling_config(s, backend: str = "") -> RollingConfig:
 
 class EngineError(RuntimeError):
     pass
+
+
+def _lifecycle(method):
+    """开始 / 停止 / 卸载互斥：热键、界面按钮、看门狗可能同时进来。"""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        with self._life_lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
 
 
 class CaptionService:
@@ -184,6 +206,9 @@ class Engine:
 
         self._load_lock = threading.Lock()
         self._loader_lock = threading.Lock()   # 同一时间只有一个线程在加载模型
+        self._life_lock = threading.RLock()    # 开始 / 停止 / 卸载互斥
+        self._last_audio_at = 0.0
+        self._speaker_vad = None
         self._stream: MicStream | None = None
         self._parts: list[np.ndarray] = []
         self._segmenter = None
@@ -504,6 +529,7 @@ class Engine:
         return {"ok": True, "loaded": True, "count": count,
                 "supported": bool(getattr(asr, "supports_vocabulary", False))}
 
+    @_lifecycle
     def unload(self) -> None:
         """释放模型。凡是握着旧会话的东西（采集、字幕、识别队列）先停掉。"""
         if self._stream is not None or self.phase == PHASE_RECORDING:
@@ -527,6 +553,7 @@ class Engine:
         """麦克风回调：只做轻活，绝不阻塞（翻译与解码都在别的线程）。"""
         if chunk is None or not len(chunk):
             return
+        self._last_audio_at = time.time()
         s = self.settings()
         if s.mode == "vad":
             segmenter = self._segmenter
@@ -597,6 +624,7 @@ class Engine:
     def speaker_active(self) -> bool:
         return self._speaker_stream is not None
 
+    @_lifecycle
     def begin_speaker(self) -> dict:
         """开始采集扬声器通道。与麦克风完全独立：可以同时开，也可以只开这一路。"""
         s = self.settings()
@@ -622,7 +650,7 @@ class Engine:
                      rolling.cfg.step_ms, rolling.cfg.max_window_s,
                      rolling.cfg.min_silence_ms)
         else:
-            self._speaker_seg = StreamSegmenter(self._ensure_vad(), VadConfig(
+            self._speaker_seg = StreamSegmenter(self._ensure_speaker_vad(), VadConfig(
                 min_silence_ms=int(getattr(s, "speaker_vad_silence_ms", 450) or 450),
                 max_speech_s=float(s.max_speech_s)))
         self._ensure_asr_queue()
@@ -647,6 +675,7 @@ class Engine:
         log.info("扬声器通道采集开始：%s（%s）", stream.device.name, stream.backend)
         return {"ok": True, "device": self._speaker_device, "backend": stream.backend}
 
+    @_lifecycle
     def end_speaker(self) -> dict:
         stream, self._speaker_stream = self._speaker_stream, None
         if stream is not None:
@@ -676,6 +705,7 @@ class Engine:
         self.emit("state", self.state())
         return {"ok": True, "device": self._speaker_device}
 
+    @_lifecycle
     def toggle_speaker(self) -> dict:
         if self._speaker_stream is not None:
             return self.end_speaker()
@@ -735,12 +765,27 @@ class Engine:
             return
         from .audio_loop import DefaultDeviceWatcher
 
-        def on_change(old: str, new: str) -> None:
-            log.info("默认播放设备变化：%s → %s", old, new)
-            self.emit("speaker_device", {"old": old, "new": new})
-
-        self._speaker_watch = DefaultDeviceWatcher(on_change)
+        self._speaker_watch = DefaultDeviceWatcher(self._on_default_device_changed)
         self._speaker_watch.start()
+
+    def _on_default_device_changed(self, old: str, new: str) -> None:
+        """默认播放设备换了：旧的回环流此刻已经录不到声音，重建一条。"""
+        log.info("默认播放设备变化，重建扬声器通道：%s → %s", old, new)
+
+        def restart() -> None:
+            with self._life_lock:
+                if self._speaker_stream is None:
+                    return
+                try:
+                    self.end_speaker()
+                    result = self.begin_speaker()
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("重建扬声器通道失败：%s", exc)
+                    result = {"ok": False}
+            self.emit("speaker_device", {"ok": bool(result.get("ok")),
+                                         "device": result.get("device", "")})
+
+        threading.Thread(target=restart, name="speaker-restart", daemon=True).start()
 
     def _stop_device_watch(self) -> None:
         watcher, self._speaker_watch = self._speaker_watch, None
@@ -985,6 +1030,14 @@ class Engine:
             self._vad_model = SileroVadModel(default_model_path())
         return self._vad_model
 
+    def _ensure_speaker_vad(self):
+        """扬声器通道自己的一份 VAD：模型带循环状态，两条通道混喂会互相打断。"""
+        if self._speaker_vad is None:
+            from .vad import SileroVadModel, default_model_path
+
+            self._speaker_vad = SileroVadModel(default_model_path())
+        return self._speaker_vad
+
     def _ensure_channel_queue(self) -> None:
         """非麦克风通道用到翻译时，按需把逐句同传的队列拉起来。
 
@@ -1112,10 +1165,44 @@ class Engine:
             log.info("投递翻译失败：%s", exc)
 
     # ---------- 说话 ----------
+    def _mic_device(self, s) -> int | None:
+        name = str(getattr(s, "mic_device_name", "") or "")
+        devices = list_devices() if name else []
+        if not devices:
+            return s.device
+        index, found = match_input_device(devices, s.mic_device, name,
+                                          str(getattr(s, "mic_hostapi", "") or ""))
+        if not found:
+            message = tr("找不到麦克风「{name}」，这次用系统默认设备", name=name)
+            log.warning("%s", message)
+            self.emit("info", {"message": message})
+        return index
+
+    def _watch_mic(self, stream) -> None:
+        """拔掉麦克风时回调只是悄悄停下，不盯着就会一直显示「录音中」。"""
+        while True:
+            time.sleep(min(0.5, MIC_STALL_S / 3))
+            if self._stream is not stream or self.phase != PHASE_RECORDING:
+                return
+            if time.time() - self._last_audio_at <= MIC_STALL_S:
+                continue
+            with self._life_lock:
+                if self._stream is not stream:
+                    return
+                self.last_error = tr("麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音",
+                                     s=round(MIC_STALL_S))
+                log.warning("%s", self.last_error)
+                self.end()
+                self.emit("error", {"message": self.last_error})
+            return
+
+    @_lifecycle
     def begin(self) -> dict:
         s = self.settings()
         if self.phase == PHASE_RECORDING:
             return {"ok": True, "already": True}
+        if self.phase == PHASE_FINALIZING:
+            return {"ok": False, "reason": "正在收尾，稍等一下"}
         self.stats.record_session_start()
         if self.asr is None:
             self.load()      # 缺模型会抛 EngineError，由 UI 弹下载提示
@@ -1147,7 +1234,7 @@ class Engine:
             self._caption.begin(deliver=(s.mode == "ptt"))
         self._incr.begin()
         try:
-            self._stream = MicStream(s.device, self._on_audio, blocksize_16k=1024)
+            self._stream = MicStream(self._mic_device(s), self._on_audio, blocksize_16k=1024)
             self._stream.start()
         except Exception as exc:
             self.phase = PHASE_ERROR
@@ -1157,10 +1244,14 @@ class Engine:
         self._t0 = time.time()
         self.duration = 0.0
         self.phase = PHASE_RECORDING
+        self._last_audio_at = time.time()
+        threading.Thread(target=self._watch_mic, args=(self._stream,), name="mic-watch",
+                         daemon=True).start()
         self.emit("state", self.state())
         log.info("开始录音（%s）", s.mode)
         return {"ok": True, "mode": s.mode}
 
+    @_lifecycle
     def end(self) -> dict:
         if self.phase != PHASE_RECORDING:
             return {"ok": True, "was_active": False}
@@ -1193,6 +1284,7 @@ class Engine:
                  self.duration, len(finals), incr_snap.get("sentences", 0))
         return {"ok": True, "duration": round(self.duration, 2), "sentences": len(finals)}
 
+    @_lifecycle
     def toggle(self) -> dict:
         if self.phase == PHASE_RECORDING:
             return self.end()
@@ -1274,6 +1366,7 @@ class Engine:
         self._pending_stt_ms = result.infer_seconds * 1000 / max(1, len(sentences))
         return sentences
 
+    @_lifecycle
     def cancel(self) -> dict:
         stream, self._stream = self._stream, None
         if stream is not None:
@@ -1405,12 +1498,22 @@ class Engine:
                                                show_source=bool(s.show_source),
                                                separator=s.separator)]
 
+    @_lifecycle
     def close(self) -> None:
+        """退出：先停掉所有采集与子进程，最后才释放识别模型。"""
         try:
             self.stats.save()
         except Exception:  # noqa: BLE001
             pass
         self.cancel()
+        if self._speaker_stream is not None or self._speaker_rolling is not None:
+            self.end_speaker()
+        if self._ocr_watcher is not None:
+            self.stop_ocr()
+        try:
+            self.unload_local_model()          # llama-server 子进程不能留在后台占显存
+        except Exception as exc:  # noqa: BLE001
+            log.info("停本地翻译服务失败：%s", exc)
         self._incr.end(wait_s=0.5)
         self.unload()
         for translator in list(self._translators.values()):

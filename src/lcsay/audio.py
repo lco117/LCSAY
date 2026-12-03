@@ -55,6 +55,22 @@ def _hostapi_name(index) -> str:
         return ""
 
 
+def match_input_device(devices: list[dict], index: int | None, name: str,
+                       hostapi: str) -> tuple[int | None, bool]:
+    """按保存的**名称**找麦克风：拔插、装卸设备之后序号会挪位。
+
+    返回 (设备序号或 None=系统默认, 是否找到了用户选的那个)。同名多个时优先
+    同一驱动，其次原序号；没存名称（老配置、命令行指定）就按序号。
+    """
+    if not name:
+        return (index if index is not None and index >= 0 else None), True
+    same = [d for d in devices if d["name"] == name]
+    if not same:
+        return None, False
+    same.sort(key=lambda d: (d["hostapi"] != hostapi, d["index"] != index))
+    return int(same[0]["index"]), True
+
+
 def device_samplerate(device: int | str | None) -> float:
     """取设备默认采样率；查不到就用 48000。"""
     import sounddevice as sd

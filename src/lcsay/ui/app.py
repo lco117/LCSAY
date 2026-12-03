@@ -68,6 +68,7 @@ class LcsayQtApp:
         self.app = app
         gpulib.cleanup_install()                       # 覆盖升级留下的旧文件
         settings = settings or Settings.load()
+        settings.speaker_enabled = False               # 开关反映实际状态：启动时没有在采集
         set_language(settings.ui_lang)                 # 建界面前先定语言
         refresh_languages(settings.custom_langs)       # 内置 + 自定义语言表
         self.ctx = AppContext(settings)

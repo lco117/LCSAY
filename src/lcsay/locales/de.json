@@ -644,5 +644,8 @@
  "缺显卡加速库 · 需要 {size}": "GPU-Bibliothek fehlt · {size} nötig",
  "下载显卡加速库…": "GPU-Bibliothek wird geladen…",
  "显卡加速库下载失败：{err}": "Download der GPU-Bibliothek fehlgeschlagen: {err}",
- "下载完成": "Download abgeschlossen"
+ "下载完成": "Download abgeschlossen",
+ "找不到麦克风「{name}」，这次用系统默认设备": "Mikrofon „{name}“ nicht gefunden; diesmal wird das Standardgerät verwendet",
+ "默认播放设备变了，扬声器通道已切到：{name}": "Standard-Wiedergabegerät geändert; Lautsprecherkanal nutzt jetzt: {name}",
+ "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "Seit {s} s keine Mikrofondaten (abgezogen oder belegt?); Aufnahme gestoppt"
 }

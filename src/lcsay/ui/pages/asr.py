@@ -7,7 +7,7 @@ import logging
 
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
-from ...audio import list_devices
+from ...audio import list_devices, match_input_device
 from ...i18n import tr
 from ...pin_model import PinStyle, default_size
 from ...ui_common import BACKEND_LABELS, MODE_LABELS, OVERLAY_THEME_LABELS
@@ -109,7 +109,11 @@ class AsrPage(Page):
         combo.addItem(tr("系统默认"), -1)
         for device in self._host_devices:
             combo.addItem(f"{device['index']}: {device['name']}", device["index"])
-        current = self.ctx.settings.mic_device
+        s = self.ctx.settings
+        current: int | None = s.mic_device
+        if s.mic_device_name:                   # 序号会挪位，以名称为准
+            found, ok = match_input_device(self._host_devices, current, s.mic_device_name, host)
+            current = found if ok else -1
         index = combo.findData(current) if current is not None and current >= 0 else 0
         combo.setCurrentIndex(max(0, index))
         combo.blockSignals(False)
@@ -126,6 +130,7 @@ class AsrPage(Page):
         else:
             device = self._host_devices[index - 1]
             s.mic_device, s.mic_device_name = device["index"], device["name"]
+            s.mic_hostapi = device["hostapi"]
         self.ctx.schedule_save()
 
     # ---------- 识别模型 ----------

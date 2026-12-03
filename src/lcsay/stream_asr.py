@@ -76,6 +76,7 @@ class RollingStreamASR:
         # 和解码都要看这个：一点人声都没有、或者只有一声咳嗽（< MIN_VOICED_MS），
         # 这一窗直接丢掉，不进 ASR、更不进翻译队列。
         self._voiced_ms = 0.0
+        self._unheard = False     # 上次解码之后又进了人声
         self._since_pass = 0
         self.last_infer_ms = 0.0
         self.passes = 0
@@ -95,8 +96,19 @@ class RollingStreamASR:
         self._stop.set()
         self._q.put(None)
         if self._thread is not None:
-            self._thread.join(timeout=3.0)
+            self._thread.join(timeout=30.0)      # 它可能正在等会话做定稿解码
             self._thread = None
+        # 停下那一刻还排在队里的音频也要算进最后一句
+        while True:
+            try:
+                item = self._q.get_nowait()
+            except queue.Empty:
+                break
+            if item is not None:
+                self._push(item)
+                self._silence_commit()
+        if self._unheard and self._voiced_ms >= MIN_VOICED_MS:
+            self._decode_now(final=True)
         self._finalize()
 
     def feed(self, pcm: np.ndarray) -> None:
@@ -134,6 +146,7 @@ class RollingStreamASR:
             self._silence_run_ms = 0.0
             self._silence_done = False      # 又有声音了，下一次停顿可以再提交
             self._voiced_ms += dur_ms
+            self._unheard = True
 
     def _audio(self) -> np.ndarray:
         if not self._ring:
@@ -149,6 +162,7 @@ class RollingStreamASR:
         self._prev = ""
         self._silence_done = False
         self._voiced_ms = 0.0
+        self._unheard = False
 
     def _worker(self) -> None:
         step = self.cfg.step_ms / 1000.0
@@ -173,15 +187,19 @@ class RollingStreamASR:
             # 已经过期，worker 会背靠背解码、中间只塞进一块音频，解出来永远是碎片
             next_at = time.monotonic() + step
 
-    def _decode_now(self) -> bool:
-        """把当前窗口整段识别一次，更新 _hyp 并推 partial。返回是否拿到文本。"""
-        if self._ring_samples / SAMPLE_RATE * 1000.0 < self.cfg.min_decode_ms:
+    def _decode_now(self, final: bool = False) -> bool:
+        """把当前窗口整段识别一次，更新 _hyp 并推 partial。返回是否拿到文本。
+
+        预览轮次抢不到会话就跳过；定稿前的最后一次（`final`）必须等到，否则
+        发出去的是旧假设（残句），甚至整句没有。
+        """
+        if not final and self._ring_samples / SAMPLE_RATE * 1000.0 < self.cfg.min_decode_ms:
             return False
         window = self._audio()
         t0 = time.time()
         try:
             probe = getattr(self._asr, "try_transcribe", None)
-            if callable(probe):
+            if callable(probe) and not (final and hasattr(self._asr, "transcribe")):
                 got = probe(window)
                 if got is None:
                     self.skipped += 1
@@ -194,6 +212,7 @@ class RollingStreamASR:
         self.last_infer_ms = (time.time() - t0) * 1000.0
         self.infer_total += self.last_infer_ms / 1000.0
         self.passes += 1
+        self._unheard = False
         if not text:
             return False
         stable = longest_common_prefix(self._prev, text) if self._prev else ""
@@ -218,7 +237,7 @@ class RollingStreamASR:
             self._clear()
             return True
         if self._hyp or self._ring_samples >= int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000):
-            self._decode_now()
+            self._decode_now(final=True)
         self._silence_done = True
         self._finalize()
         return True
@@ -236,7 +255,7 @@ class RollingStreamASR:
         # 硬上限：一句超过 max_window_s 还没安静 —— 先解出最新音频再定稿重开
         if self._ring_samples > self.cfg.max_window_s * SAMPLE_RATE:
             self.forced_final += 1
-            self._decode_now()
+            self._decode_now(final=True)
             self._finalize()
             return
         self._since_pass = 0

@@ -20,13 +20,15 @@
 
 一个必须处理的现实问题：默认播放设备会变（拔耳机、切 HDMI、开虚拟声卡）。
 回环流的 device index 随之失效，表现为"采集还在跑但永远静音"。所以
-`DefaultDeviceWatcher` 每两秒比对一次默认输出设备的名字，变了就通知上层重建。
+`DefaultDeviceWatcher` 每两秒问一次 Windows 默认输出设备的 ID，变了就通知上层重建。
 """
 
 from __future__ import annotations
 
 import logging
+import os
 import threading
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
@@ -234,6 +236,98 @@ def find_device(preferred: str = "") -> tuple[LoopDevice | None, str]:
     return None, ""
 
 
+def default_output_id() -> str:
+    """默认播放设备的端点 ID，直接问 Windows Core Audio。拿不到返回空串。
+
+    不能靠 PortAudio 发现切换：它只在初始化时扫一遍设备，采集流开着的时候
+    新建的 PyAudio 实例看到的还是旧列表。
+    """
+    if os.name != "nt":
+        return ""
+    try:
+        import ctypes
+
+        class Guid(ctypes.Structure):
+            _fields_ = [("data", ctypes.c_ubyte * 16)]
+
+        ole32 = ctypes.OleDLL("ole32")
+
+        def guid(text: str) -> Guid:
+            value = Guid()
+            ole32.CLSIDFromString(ctypes.c_wchar_p(text), ctypes.byref(value))
+            return value
+
+        def method(obj, index: int, *argtypes):
+            table = ctypes.cast(obj, ctypes.POINTER(ctypes.POINTER(ctypes.c_void_p))).contents
+            call = ctypes.WINFUNCTYPE(ctypes.c_long, ctypes.c_void_p, *argtypes)(table[index])
+            return lambda *args: call(obj, *args)
+
+        started = ctypes.windll.ole32.CoInitializeEx(None, 0) in (0, 1)
+        try:
+            enumerator, device = ctypes.c_void_p(), ctypes.c_void_p()
+            ole32.CoCreateInstance(
+                ctypes.byref(guid("{BCDE0395-E52F-467C-8E3D-C4579291692E}")), None, 23,
+                ctypes.byref(guid("{A95664D2-9614-4F35-A746-DE8DB63617E6}")),
+                ctypes.byref(enumerator))
+            try:
+                # IMMDeviceEnumerator::GetDefaultAudioEndpoint(eRender, eConsole)
+                if method(enumerator, 4, ctypes.c_int, ctypes.c_int, ctypes.c_void_p)(
+                        0, 0, ctypes.byref(device)) != 0:
+                    return ""
+                try:
+                    text = ctypes.c_void_p()
+                    if method(device, 5, ctypes.c_void_p)(ctypes.byref(text)) != 0:
+                        return ""
+                    try:
+                        return ctypes.wstring_at(text)
+                    finally:
+                        ctypes.windll.ole32.CoTaskMemFree(text)
+                finally:
+                    method(device, 2)()
+            finally:
+                method(enumerator, 2)()
+        finally:
+            if started:
+                ctypes.windll.ole32.CoUninitialize()
+    except Exception as exc:  # noqa: BLE001
+        log.debug("查默认播放设备失败：%s", exc)
+        return ""
+
+
+def _output_key() -> str:
+    return default_output_id() or default_output_name()
+
+
+class SilenceFiller:
+    """回环在系统没有声音时**完全不回调**（实测），下游就永远等不到静音，
+    最后一句定不了稿。这里按实时节奏补静音块，补够 `max_s` 秒就停。"""
+
+    def __init__(self, emit: Callable[[np.ndarray], None], block: int, rate: int,
+                 idle_s: float = 0.25, max_s: float = 3.0) -> None:
+        self._emit = emit
+        self._block = int(block)
+        self._step = self._block / float(rate)
+        self.idle_s = idle_s
+        self.max_s = max_s
+        self._real_at: float | None = None
+        self._next: float | None = None
+        self._sent = 0
+
+    def mark(self, now: float) -> None:
+        """收到了一块真数据。"""
+        self._real_at, self._next, self._sent = now, None, 0
+
+    def tick(self, now: float) -> None:
+        if self._real_at is None or now - self._real_at < self.idle_s:
+            return
+        if self._next is None:
+            self._next = self._real_at + self.idle_s
+        while self._next <= now and self._sent * self._step < self.max_s:
+            self._sent += 1
+            self._next += self._step
+            self._emit(np.zeros(self._block, dtype=np.float32))
+
+
 # ---------- 采集流 ----------
 
 class LoopbackStream:
@@ -273,6 +367,11 @@ class LoopbackStream:
         self._res = StreamResampler(self.native_sr, self.target_sr)
         self._buf = np.zeros(0, dtype=np.float32)
         self._stream = None
+        self._emit_lock = threading.Lock()
+        self._filler = SilenceFiller(lambda chunk: self.on_chunk(chunk), self.block,
+                                     self.target_sr)
+        self._closing = threading.Event()
+        self._filler_thread: threading.Thread | None = None
 
         if self.backend == "wasapi":
             self._open_wasapi()
@@ -326,18 +425,36 @@ class LoopbackStream:
             self.error = str(exc)
 
     def _emit(self, pcm: np.ndarray) -> None:
-        resampled = self._res.process(pcm)
-        chunks, self._buf = chunk_stream(resampled, self._buf, self.block)
-        for chunk in chunks:
-            self.on_chunk(chunk)
+        with self._emit_lock:
+            self._filler.mark(time.monotonic())
+            resampled = self._res.process(pcm)
+            chunks, self._buf = chunk_stream(resampled, self._buf, self.block)
+            for chunk in chunks:
+                self.on_chunk(chunk)
+
+    def _fill_silence(self) -> None:
+        while not self._closing.wait(0.05):
+            try:
+                with self._emit_lock:
+                    self._filler.tick(time.monotonic())
+            except Exception as exc:  # noqa: BLE001
+                self.error = str(exc)
 
     def start(self) -> None:
         if self.backend == "wasapi":
             self._stream.start_stream()
+            self._closing.clear()
+            self._filler_thread = threading.Thread(
+                target=self._fill_silence, name="loopback-silence", daemon=True)
+            self._filler_thread.start()
         else:
             self._stream.start()
 
     def stop(self) -> None:
+        self._closing.set()
+        if self._filler_thread is not None:
+            self._filler_thread.join(timeout=1.0)
+            self._filler_thread = None
         try:
             if self.backend == "wasapi":
                 self._stream.stop_stream()
@@ -378,12 +495,12 @@ class DefaultDeviceWatcher(threading.Thread):
         self.on_change = on_change
         self.interval = max(0.5, float(interval))
         self._stop = threading.Event()
-        self._last = default_output_name()
+        self._last = _output_key()
 
     def run(self) -> None:
         while not self._stop.wait(self.interval):
             try:
-                now = default_output_name()
+                now = _output_key()
             except Exception:  # noqa: BLE001
                 continue
             if now and now != self._last:
@@ -399,6 +516,6 @@ class DefaultDeviceWatcher(threading.Thread):
     def refresh(self) -> None:
         """上层自己重建了流之后调一次，避免同一次变化被重复触发。"""
         try:
-            self._last = default_output_name()
+            self._last = _output_key()
         except Exception:  # noqa: BLE001
             pass

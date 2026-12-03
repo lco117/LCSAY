@@ -59,6 +59,7 @@ class ModelController(QObject):
         self.view = ModelView()
         self.loading = False
         self._cancelled = False
+        self._resume_speaker = False            # 换后端前扬声器通道开着，加载完接上
         self._dl_bytes: int | None = None
         self._dl_idle = 0.0
         self.downloader = ModelDownloader(on_progress=lambda d: ctx.bridge.post("model", d))
@@ -170,11 +171,18 @@ class ModelController(QObject):
             log.info("后端已改，等本次加载结束后再生效")
             return
         log.info("识别后端变了，卸载旧会话")
+        speaker = self.ctx.speaker
+        self._resume_speaker = speaker is not None and speaker.active()
         engine.unload()
+        if self._resume_speaker:
+            self.ctx.bridge.post("speaker_state", {"on": False, "quiet": True})
         self.start_load(auto=True)
 
     def _on_loaded(self, info: dict) -> None:
         self.loading = False
+        if self._resume_speaker and self.ctx.speaker is not None:
+            self._resume_speaker = False
+            self.ctx.speaker.set_enabled(True, quiet=True)
         backend = str(info.get("backend") or "")
         load_s = info.get("load_s") or 0
         warm = info.get("warmup_s") or 0
@@ -197,6 +205,7 @@ class ModelController(QObject):
 
     def _on_load_failed(self, payload: dict) -> None:
         self.loading = False
+        self._resume_speaker = False
         message = str(payload.get("message") or "加载模型失败")
         self.refresh()
         self.view.load_text = "加载模型"
@@ -336,9 +345,13 @@ class SpeakerController(QObject):
         if engine is None:
             return
         post = self.ctx.bridge.post
+        if not on:                              # 「关」立刻记下，不等采集线程
+            self.ctx.settings.speaker_enabled = False
+            self.ctx.schedule_save()
 
         def work() -> None:
             if bool(on) == self.active():
+                post("speaker_state", {"on": bool(on), "quiet": True})
                 return
             try:
                 result = engine.begin_speaker() if on else engine.end_speaker()
@@ -389,6 +402,15 @@ class SpeakerController(QObject):
     def _on_event(self, name: str, payload: dict) -> None:
         if name == "toggle_speaker":
             self.toggle()
+        elif name == "speaker_device":
+            data = payload or {}
+            if data.get("ok"):
+                self.ctx.flash(tr("默认播放设备变了，扬声器通道已切到：{name}",
+                                  name=data.get("device", "")))
+            else:
+                self.ctx.settings.speaker_enabled = False
+                self.ctx.schedule_save()
+                self.listening_changed.emit(False)
         elif name == "speaker_pin_open":
             self.ctx.settings.speaker_pin = True
             self.ctx.schedule_save()

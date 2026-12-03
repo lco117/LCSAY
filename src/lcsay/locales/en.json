@@ -644,5 +644,8 @@
  "缺显卡加速库 · 需要 {size}": "GPU library missing · {size} needed",
  "下载显卡加速库…": "Downloading the GPU library…",
  "显卡加速库下载失败：{err}": "GPU library download failed: {err}",
- "下载完成": "Download finished"
+ "下载完成": "Download finished",
+ "找不到麦克风「{name}」，这次用系统默认设备": "Microphone “{name}” not found; using the system default this time",
+ "默认播放设备变了，扬声器通道已切到：{name}": "Default playback device changed; the speaker channel now uses: {name}",
+ "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "No microphone data for {s} s (unplugged or in use?); recording stopped"
 }
