@@ -6,9 +6,10 @@
 from __future__ import annotations
 
 import logging
+import math
 
 from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -232,6 +233,13 @@ class ChannelBars(_Chart):
         super().__init__(200, parent)
         self.data: dict = {}
 
+    @staticmethod
+    def bar_origin() -> int:
+        """横条从哪开始：左边要放得下当前语言里最长的行名（德语「翻译」是 Übersetzen）。"""
+        metrics = QFontMetricsF(_font(11))
+        widest = max(metrics.horizontalAdvance(tr(name)) for name in ("识别", "翻译"))
+        return max(62, 24 + math.ceil(widest) + 8)
+
     def set_data(self, data: dict) -> None:
         self.data = dict(data or {})
         self.update()
@@ -246,7 +254,7 @@ class ChannelBars(_Chart):
         peak_stt = max([float(i.get("avg_stt_ms") or 0) for _k, _l, i in rows] + [1.0])
         peak_tr = max([float(i.get("avg_translate_ms") or 0) for _k, _l, i in rows] + [1.0])
         row_h = (height - 10) / max(1, len(rows))
-        bar_x, value_w, bar_h = 62, 74, 7
+        bar_x, value_w, bar_h = self.bar_origin(), 74, 7
         bar_max = max(40.0, width - bar_x - value_w)
         right = QRectF(0, 0, width - 4, 0)
         for index, (key, label, info) in enumerate(rows):

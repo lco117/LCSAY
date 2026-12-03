@@ -1,6 +1,11 @@
 from __future__ import annotations
 
+import pytest
+from PySide6.QtGui import QFontMetricsF
+
+from lcsay.i18n import current_language, set_language, tr
 from lcsay.stats import Stats
+from lcsay.ui.pages.stats import ChannelBars, _font
 
 
 def _stats(tmp_path) -> Stats:
@@ -131,3 +136,15 @@ def test_channel_sentence_keeps_timings_when_given(tmp_path):
     info = st.channel_summary()["ocr"]
     assert info["avg_stt_ms"] == 800
     assert info["avg_translate_ms"] == 1200
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "de", "es", "ru"])
+def test_channel_bar_labels_fit_before_the_bars(qapp, lang):
+    before = current_language()
+    set_language(lang)
+    try:
+        metrics = QFontMetricsF(_font(11))
+        for name in ("识别", "翻译"):
+            assert 24 + metrics.horizontalAdvance(tr(name)) < ChannelBars.bar_origin()
+    finally:
+        set_language(before)
