@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from dataclasses import replace
+
 import pytest
 
 pytest.importorskip("PySide6")
@@ -131,6 +133,35 @@ def test_download_confirm_then_quit(setup, qtbot):
     _button(ctx.host.card, "立即重启安装").click()
     qtbot.waitUntil(lambda: bool(quits), timeout=3000)
     assert updater.applied == ["pkg.zip"]
+
+
+def test_signed_release_downloads_quietly_and_installs_on_exit(setup, qtbot, tmp_path):
+    ctx, _win, ctl, updater, quits, _messages = setup
+    package = tmp_path / "pkg.zip"
+    package.write_bytes(b"package")
+    updater.download = lambda info, progress=None, cancel=None: package
+    info = release()
+    info = replace(info, sig_asset=info.zip_asset)
+    ctx.bridge.post("update", {"info": info, "manual": False})
+    qtbot.waitUntil(lambda: ctl.pending is not None, timeout=3000)
+    assert ctl.toast.isVisible() and "关闭软件时自动安装" in ctl.toast.detail.text()
+    assert not ctx.host.active and updater.applied == [] and quits == []
+    ctl.toast.later.click()
+    assert ctl.pending is not None
+    assert ctl.install_on_exit() and updater.applied == [str(package)]
+
+
+def test_exit_install_is_refused_for_changed_package_or_shutdown(setup, qtbot, tmp_path):
+    _ctx, _win, ctl, updater, _quits, _messages = setup
+    package = tmp_path / "pkg.zip"
+    package.write_bytes(b"package")
+    ctl.info = release()
+    ctl._hold(package)
+    package.write_bytes(b"tampered")
+    assert not ctl.install_on_exit()
+    ctl._hold(package)
+    ctl.session_ending = True
+    assert not ctl.install_on_exit() and updater.applied == []
 
 
 def test_confirm_declined(setup, qtbot):

@@ -906,5 +906,9 @@
   "界面缩放": "Escala de la interfaz",
   "缩小界面": "Reducir",
   "放大界面": "Ampliar",
-  "界面缩放重启软件后生效": "La escala se aplica al reiniciar"
+  "界面缩放重启软件后生效": "La escala se aplica al reiniciar",
+  "{tag} 已下载并验过签，关闭软件时自动安装": "{tag} descargada y verificada; se instalará al cerrar",
+  "自动更新：后台下载，关闭软件时安装": "Actualización automática: descarga en segundo plano e instala al salir",
+  "QQ 交流群": "Grupo de QQ",
+  "已复制 {text}": "{text} copiado"
 }

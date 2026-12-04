@@ -906,5 +906,9 @@
   "界面缩放": "Interface scale",
   "缩小界面": "Zoom out",
   "放大界面": "Zoom in",
-  "界面缩放重启软件后生效": "Interface scale applies after restart"
+  "界面缩放重启软件后生效": "Interface scale applies after restart",
+  "{tag} 已下载并验过签，关闭软件时自动安装": "{tag} downloaded and signature verified; installs when you close the app",
+  "自动更新：后台下载，关闭软件时安装": "Auto update: download in background, install on exit",
+  "QQ 交流群": "QQ group",
+  "已复制 {text}": "Copied {text}"
 }

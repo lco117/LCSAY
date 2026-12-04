@@ -683,6 +683,7 @@ class Settings:
 
     # ---- 更新 ----
     check_updates: bool = True
+    auto_update: bool = True            # 查到新版就后台下载验签，关软件时装
     usage_stats: bool = True            # 匿名使用统计（字段见 docs/TELEMETRY.md）
     update_repo: str = "lco117/LCSAY"   # GitHub owner/repo
     # 私有仓库必须给只读 token（fine-grained PAT，权限只要 Contents: read）；

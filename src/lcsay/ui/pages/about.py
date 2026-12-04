@@ -27,6 +27,9 @@ from ..widgets.controls import Combo
 from . import Page, PageSpec
 
 PROJECT_URL = "https://github.com/lco117/LCSAY"
+#: 交流群。留空 = 关于页不显示这一项
+QQ_GROUP = ""           # 群号
+DISCORD_URL = ""        # https://discord.gg/…
 
 
 class AboutPage(Page):
@@ -43,6 +46,7 @@ class AboutPage(Page):
         card = Card(parent=self)
         FormBuilder(ctx, card.grid, card).check(
             "auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
+        FormBuilder(ctx, card.grid, card).check("auto_update", "自动更新：后台下载，关闭软件时安装")
         self.body.addWidget(card)
 
         self.usage_card = Card(parent=self)
@@ -280,10 +284,28 @@ class AboutPage(Page):
         update = QPushButton(tr("检查更新"), card)
         update.clicked.connect(self.ctx.update_check_requested)
         holder = QWidget(card)
-        holder.setLayout(hbox(self.home_btn, update, -1))
+        community = [self._link_button(name, value, card)
+                     for name, value in (("QQ 交流群", QQ_GROUP), ("Discord", DISCORD_URL))
+                     if value]                  # 还没有群号 / 链接就不显示
+        holder.setLayout(hbox(self.home_btn, *community, update, -1))
         form.add_full(holder)
         self._on_theme(self.ctx.tokens)
         self.body.addWidget(card)
+
+    def _link_button(self, name: str, value: str, parent: QWidget) -> QPushButton:
+        """网址就打开；群号就复制。"""
+        button = QPushButton(tr(name), parent)
+        button.setProperty("kind", "ghost")
+        button.setToolTip(value)
+        if value.startswith("https://"):
+            button.clicked.connect(lambda: webbrowser.open(value))
+        else:
+            button.clicked.connect(lambda: self._copy(value))
+        return button
+
+    def _copy(self, value: str) -> None:
+        QApplication.clipboard().setText(value)
+        self.ctx.flash(tr("已复制 {text}", text=value))
 
     def _on_scale(self, value: float) -> None:
         self.ctx.settings.ui_scale = value

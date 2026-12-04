@@ -119,6 +119,8 @@ class LcsayQtApp:
         self.tray = TrayController(self.ctx, self.window, self.show_window, self.quit,
                                    parent=self.ctx)
         self.updates = UpdateController(self.ctx, self.window, self.quit, parent=self.ctx)
+        app.commitDataRequest.connect(
+            lambda _manager: setattr(self.updates, "session_ending", True))
         assert self.ctx.vr is not None
         self.ctx.vr.attach(self.window)
         self.startup = StartupController(self.ctx, self.window, self.updates, parent=self.ctx)
@@ -257,6 +259,10 @@ class LcsayQtApp:
             self.ctx.save_now()
         except Exception:                       # noqa: BLE001
             pass
+        try:
+            self.updates.install_on_exit()      # 替换脚本等本进程退干净才动手
+        except Exception as exc:                # noqa: BLE001
+            log.warning("退出时安装更新失败：%s", exc)
         self.window.allow_close()
         self.window.close()
         self.app.quit()

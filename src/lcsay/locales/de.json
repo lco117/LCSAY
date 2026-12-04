@@ -906,5 +906,9 @@
   "界面缩放": "Oberflächenskalierung",
   "缩小界面": "Verkleinern",
   "放大界面": "Vergrößern",
-  "界面缩放重启软件后生效": "Skalierung gilt nach Neustart"
+  "界面缩放重启软件后生效": "Skalierung gilt nach Neustart",
+  "{tag} 已下载并验过签，关闭软件时自动安装": "{tag} geladen und Signatur geprüft; Installation beim Beenden",
+  "自动更新：后台下载，关闭软件时安装": "Automatisch aktualisieren: im Hintergrund laden, beim Beenden installieren",
+  "QQ 交流群": "QQ-Gruppe",
+  "已复制 {text}": "{text} kopiert"
 }

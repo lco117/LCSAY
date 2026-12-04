@@ -166,6 +166,10 @@ class UpdateController(QObject):
         self.notes_tag = ""
         self.changelog: ChangelogCard | None = None
         self._primary_text = "下载并安装"
+        self.silent = False                             # 正在后台悄悄下载
+        #: 下好验过、等关软件时装的那一份：(发布, 包路径, 验签时的 sha256)
+        self.pending: tuple[ReleaseInfo, Path, str] | None = None
+        self.session_ending = False                     # 系统在关机 / 注销：别动手
         self.toast = UpdateToast(window.body_area)
         self.toast.close_button.clicked.connect(self.hide_toast)
         self.toast.link.clicked.connect(self.open_changelog)
@@ -210,7 +214,9 @@ class UpdateController(QObject):
         toast.later.setText(tr("稍后"))
         toast.skip.setText(tr("跳过此版本"))
         self._set_primary(self._primary_text)
-        if self.info is not None and not self.busy:
+        if self.pending is not None and not self.busy:
+            self._show_pending()
+        elif self.info is not None and not self.busy:
             self._set_size_detail()
 
     def _set_size_detail(self) -> None:
@@ -227,32 +233,49 @@ class UpdateController(QObject):
 
     def show_toast(self, info: ReleaseInfo) -> None:
         if self.busy:
+            if self.silent:
+                self._reveal()                  # 手动查更新撞上后台下载：把进度亮出来
             return                              # 正在下载上一次的：别把进度卡刷掉
+        if self.pending is not None and self.pending[0].tag != info.tag:
+            self.pending = None                 # 又出了更新的版本
+        self._fill(info)
+        if self.pending is not None:
+            self._show_pending()
+        self._reveal()
+        self._ensure_notes(info)
+
+    def _fill(self, info: ReleaseInfo) -> None:
         self.info = info
         self.toast.pill.setText(version_arrow(self.updater.current_version, info.tag))
+        self.toast.later.setText(tr("稍后"))
         self._set_size_detail()
         notes = self.notes if self.notes_tag == info.tag else None
         self.toast.set_summary(plain_summary(notes[0].body if notes else info.notes))
         self._set_primary("下载并安装")
         self._show_bar(False)
+
+    def _reveal(self) -> None:
         self.toast.show()
         self.toast.place()
         self.toast.raise_()
         host = self.ctx.host
         if host is not None and host.active:    # 对话框开着：提示卡垫在它下面
             host.raise_()
-        self._ensure_notes(info)
 
     def hide_toast(self) -> None:
         self.toast.hide()
 
     def remind_later(self) -> None:
+        if self.pending is not None and not self.busy:
+            self.hide_toast()                   # 包留着，关软件时照装
+            return
         self._cancel_download()
         self.hide_toast()
         save_state(last_check_ts=time.time())
         self.ctx.flash("稍后提醒（24 小时内不再检查）")
 
     def skip_version(self) -> None:
+        self.pending = None
         self._cancel_download()
         if self.info is not None:
             s = self.ctx.settings
@@ -284,7 +307,7 @@ class UpdateController(QObject):
                 return
             if info.tag.lstrip("v") == (self.ctx.settings.skipped_version or ""):
                 return
-            post("update", info)
+            post("update", {"info": info, "manual": manual})
         except UpdateError as exc:
             log.info("检查更新失败：%s", exc)
             if manual:
@@ -361,6 +384,10 @@ class UpdateController(QObject):
             self.cancel.set()
             self.toast.detail.setText(tr("正在取消…"))
             return
+        if self.pending is not None:
+            info, path, _digest = self.pending
+            self.confirm_restart({"path": str(path), "tag": info.tag})
+            return
         self.start_download()
 
     def _cancel_download(self) -> None:
@@ -368,7 +395,63 @@ class UpdateController(QObject):
         if self.busy:
             self.cancel.set()
 
-    def start_download(self) -> None:
+    # ---------- 后台下载，关软件时安装 ----------
+    def _may_auto(self, info: ReleaseInfo) -> bool:
+        """只有能验签、能原地替换的安装版才悄悄下。"""
+        root = getattr(self.updater, "install_root", None)
+        return (bool(self.ctx.settings.auto_update) and info.sig_asset is not None
+                and self.updater.can_auto_install(info) and (root is None or root() is not None))
+
+    def _offer(self, info: ReleaseInfo, manual: bool) -> None:
+        if manual or not self._may_auto(info) or self.busy or self.pending is not None:
+            self.show_toast(info)
+            return
+        self._fill(info)
+        self._ensure_notes(info)
+        self.start_download(silent=True)
+
+    def _hold(self, path: Path) -> None:
+        info = self.info
+        assert info is not None
+        try:
+            digest = Updater.sha256_of(path)
+        except OSError as exc:
+            self.failed(f"更新失败：{exc}")
+            return
+        self.pending = (info, path, digest)
+        self.busy = self.silent = False
+        self.cancel.clear()
+        self._progress_timer.stop()
+        self._show_bar(False)
+        self._show_pending()
+        self._reveal()
+
+    def _show_pending(self) -> None:
+        assert self.pending is not None
+        self._set_primary("立即重启安装")
+        self.toast.later.setText(tr("知道了"))
+        self.toast.detail.setText(tr("{tag} 已下载并验过签，关闭软件时自动安装",
+                                     tag=self.pending[0].tag))
+        self.toast.place()
+
+    def install_on_exit(self) -> bool:
+        """用户退出软件时装上后台下好的包（不重启）。系统关机时不装。"""
+        pending, self.pending = self.pending, None
+        if pending is None or self.session_ending or not self.ctx.settings.auto_update:
+            return False
+        info, path, digest = pending
+        try:
+            if Updater.sha256_of(path) != digest:
+                log.warning("待安装的包在下载后变了，放弃安装 %s", info.tag)
+                return False
+            self.updater.apply(path, restart=False)
+        except (OSError, UpdateError) as exc:
+            log.warning("退出时安装 %s 失败：%s", info.tag, exc)
+            return False
+        log.info("退出后安装 %s", info.tag)
+        return True
+
+    def start_download(self, silent: bool = False) -> None:
         """下载 → 校验 → 问一次 → 起替换脚本 → 退出本进程（脚本负责覆盖并重启）。"""
         info = self.info
         if info is None or self.busy:
@@ -388,7 +471,7 @@ class UpdateController(QObject):
             except Exception:                   # noqa: BLE001
                 pass
             return
-        self.busy = True
+        self.busy, self.silent = True, silent
         self.cancel.clear()
         self.progress = DownloadProgress()
         self._set_primary("取消")               # 下载中点它 = 取消
@@ -443,8 +526,12 @@ class UpdateController(QObject):
 
         def after(ok: object) -> None:
             if not ok:
-                self.failed(tr("已取消安装，随时可以再点「下载并安装」"))
+                if self.info is not None and self._may_auto(self.info):
+                    self._hold(Path(path))
+                else:
+                    self.failed(tr("已取消安装，随时可以再点「下载并安装」"))
                 return
+            self.pending = None                 # 现在就装，退出时别再装一遍
             self.toast.detail.setText(tr("准备重启安装…"))
             post = self.ctx.bridge.post
 
@@ -467,6 +554,14 @@ class UpdateController(QObject):
             on_done=after))
 
     def failed(self, message: str, canceled: bool = False) -> None:
+        if self.silent:                         # 后台下载没成：退回普通提示卡，让用户自己决定
+            self.busy = self.silent = False
+            self._progress_timer.stop()
+            log.info("后台下载更新失败：%s", message)
+            if self.info is not None and not canceled:
+                self._fill(self.info)
+                self._reveal()
+            return
         self.busy = False
         self.cancel.clear()
         self._progress_timer.stop()
@@ -506,10 +601,15 @@ class UpdateController(QObject):
             self.show_toast(payload)
             return
         data = payload if isinstance(payload, dict) else {}
-        if name == "update_notes":
+        if name == "update" and isinstance(data.get("info"), ReleaseInfo):
+            self._offer(data["info"], bool(data.get("manual")))
+        elif name == "update_notes":
             self._on_notes(data)
         elif name == "update_ready":
-            self.confirm_restart(data)
+            if self.silent:
+                self._hold(Path(str(data["path"])))
+            else:
+                self.confirm_restart(data)
         elif name == "update_error":
             self.failed(str(data.get("message", "")), canceled=bool(data.get("canceled")))
         elif name == "update_done":
