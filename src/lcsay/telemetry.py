@@ -135,6 +135,7 @@ def describe_settings(settings) -> dict:
         "speaker": settings.speaker_enabled, "mute_sync": settings.mute_sync_enabled,
         "hotwords": settings.hotword_enabled, "pinyin": settings.pinyin_enabled,
         "translate_proxy": settings.translate_proxy_enabled,
+        "speaker_id": settings.speaker_id_enabled, "vr": settings.vr_enabled,
     }
     return {
         "asrBackend": settings.asr_backend, "uiLang": settings.ui_lang,

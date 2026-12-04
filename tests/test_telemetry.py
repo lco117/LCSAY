@@ -114,6 +114,15 @@ def test_opting_out_of_our_site_also_opts_out(monkeypatch):
     assert telemetry.Telemetry(lambda: settings, Stats).url() == ""
 
 
+def test_components_list_speaker_id_and_vr_only_when_on():
+    settings = Settings()
+    off = telemetry.describe_settings(settings)["components"]
+    assert "speaker_id" not in off and "vr" not in off
+    settings.speaker_id_enabled = settings.vr_enabled = True
+    on = telemetry.describe_settings(settings)["components"]
+    assert "speaker_id" in on and "vr" in on
+
+
 def test_crash_fields_name_only_our_own_frames():
     try:
         telemetry.describe_settings(None)
