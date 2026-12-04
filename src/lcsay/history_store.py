@@ -147,7 +147,8 @@ class HistoryStore:
     def sessions(self, person: int | None = None, since: float = 0.0,
                  search: str = "") -> list[dict]:
         """会话卡片要的全部汇总，新的在前。"""
-        where, args = ["s.started >= ?"], [since]
+        where = ["s.started >= ?"]
+        args: list[object] = [since]
         if person is not None:
             where.append("EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND l.person=?)")
             args.append(person)
@@ -157,7 +158,7 @@ class HistoryStore:
             where.append("EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND "
                          "(l.src LIKE ? ESCAPE '\\' OR l.dst LIKE ? ESCAPE '\\'))")
             args += [like, like]
-        out = self._rows(f"SELECT s.* FROM sessions s WHERE {' AND '.join(where)} "  # noqa: S608
+        out = self._rows(f"SELECT s.* FROM sessions s WHERE {' AND '.join(where)} "
                          "ORDER BY s.started DESC", args)
         for item in out:
             sid = item["id"]
@@ -166,8 +167,11 @@ class HistoryStore:
                 "COALESCE(SUM(audio<>''),0) AS recorded FROM lines WHERE session=?", (sid,))
             item.update(totals or {})
             item["shares"] = self.shares(sid)
-            item["preview"] = self._rows(
-                "SELECT channel, src, person FROM lines WHERE session=? ORDER BY id LIMIT 2", (sid,))
+            first = self._rows(
+                "SELECT channel, src, person FROM lines WHERE session=? ORDER BY ts, id LIMIT 40",
+                (sid,))
+            item["preview"] = first[:2]
+            item["sample"] = [row["src"] for row in first]          # 卡片上猜语言用
         return out
 
     def shares(self, sid: str) -> list[dict]:
@@ -247,7 +251,7 @@ class HistoryStore:
 
     def lines(self, sid: str) -> list[dict]:
         return [self._decode(r) for r in
-                self._rows("SELECT * FROM lines WHERE session=? ORDER BY id", (sid,))]
+                self._rows("SELECT * FROM lines WHERE session=? ORDER BY ts, id", (sid,))]
 
     @staticmethod
     def _decode(row: dict) -> dict:
@@ -267,7 +271,7 @@ class HistoryStore:
             fields["parts"] = (json.dumps(fields["parts"], ensure_ascii=False)
                                if fields["parts"] else "")
         names = ", ".join(f"{key}=?" for key in fields)
-        self._run(f"UPDATE lines SET {names} WHERE id=?", (*fields.values(), line))  # noqa: S608
+        self._run(f"UPDATE lines SET {names} WHERE id=?", (*fields.values(), line))
 
     # ---------- 人物 ----------
     def new_person(self, sid: str = "") -> int:

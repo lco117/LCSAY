@@ -158,7 +158,7 @@ class VoiceModels:
             if not len(cls):
                 continue
             member = np.stack([np.isin(cls, s) for s in ((1, 4, 5), (2, 4, 6), (3, 5, 6))])
-            main = int(member.sum(1).argmax())
+            main = int(np.argmax(member.sum(1)))
             total += len(cls)
             over += int((cls >= 4).sum())
             other += int((cls != main + 1).sum())

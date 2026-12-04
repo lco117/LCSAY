@@ -21,8 +21,8 @@ AUDIO = np.full(4 * RATE, 0.1, np.float32)
 
 
 class FakeModels:
-    def __init__(self, voice=vec(0), crowd=(0.0, 0.0)):
-        self.vec, self.crowd = voice, crowd
+    def __init__(self, voice=None, crowd=(0.0, 0.0)):
+        self.vec, self.crowd = vec(0) if voice is None else voice, crowd
 
     def voiced(self, x):
         return x

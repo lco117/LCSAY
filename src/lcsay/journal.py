@@ -20,7 +20,7 @@ import numpy as np
 from . import speaker_models
 from .history_store import RATE, HistoryStore, history_dir
 from .i18n import tr
-from .speakers import SpeakerBook, make_part
+from .speakers import AssignResult, SpeakerBook, make_part
 from .vad import SileroVadModel, default_model_path, trim_silence
 from .voiceprint import STATUS_MULTI, VoiceModels
 
@@ -132,6 +132,25 @@ class Journal:
         if self._root is not None or (history_dir() / "history.db").is_file():
             self._submit(("purge",))
 
+    # ---------- 手动标记（界面的后台线程调） ----------
+    def assign(self, line: int, person: int | None, *, part: int | None = None,
+               span: tuple[int, int] | None = None, enrich: bool = True) -> AssignResult:
+        models = self.models()
+        # 重识别要等识别会话，别拿着认人的锁等
+        text = ""
+        if part is not None and span is not None and self._transcribe is not None:
+            row = self.store.line(line)
+            if row is not None and 0 <= part < len(row["parts"]):
+                old = row["parts"][part]
+                audio = self.store.load_audio(line)
+                if audio is not None and span != (old["s"], old["e"]):
+                    text = self._transcribe(audio[span[0]:span[1]])
+        with self.speaker_lock:
+            result = self.book().assign(line, person, part=part, span=span, enrich=enrich,
+                                        models=models, transcribe=lambda _pcm: text)
+        self._changed()
+        return result
+
     # ---------- 工作线程 ----------
     def _submit(self, job: tuple) -> None:
         with self._lock:
@@ -154,7 +173,7 @@ class Journal:
                     self._backfill()
                 elif job[0] == "purge":
                     self._purge()
-            except Exception as exc:  # noqa: BLE001 - 一句处理失败不能让线程退出
+            except Exception as exc:
                 log.warning("处理会话记录失败：%s", exc, exc_info=True)
             finally:
                 self._jobs.task_done()
@@ -191,7 +210,7 @@ class Journal:
         if models is None:
             if not self._warned_missing:
                 self._warned_missing = True
-                self._emit("info", {"message": tr("说话人识别模型还没下载，到「会话历史」页的设置里下载")})
+                self._emit("info", {"message": tr("说话人识别模型还没下载，到「会话历史」页的设置里下载")})  # noqa: E501
             return
         with self.speaker_lock:
             analysis = models.analyse(pcm)
