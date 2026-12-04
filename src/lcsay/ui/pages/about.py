@@ -15,6 +15,7 @@ from ...hotkey import HotkeyError, canonical, format_hotkey, parse_hotkey
 from ...i18n import LANGUAGES as UI_LANGUAGES
 from ...i18n import current_language, set_language, tr
 from ...paths import asset_path, data_dir, logs_dir
+from ...telemetry import DETAILS_URL
 from ...ui_common import HOTKEY_DEFAULTS, HOTKEY_ROWS
 from ..context import AppContext
 from ..controllers import ensure_controllers
@@ -43,8 +44,19 @@ class AboutPage(Page):
             "auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
         self.body.addWidget(card)
 
+        self.usage_card = Card(parent=self)
+        form = FormBuilder(ctx, self.usage_card.grid, self.usage_card)
+        form.check("usage_stats", "发送匿名使用统计（帮助改进 LCSAY）")
+        form.hint(tr("不含你说的话、翻译内容和密钥。"))
+        details = QPushButton(tr("查看收集哪些内容"), self.usage_card)
+        details.clicked.connect(lambda: webbrowser.open(DETAILS_URL))
+        holder = QWidget(self.usage_card)
+        holder.setLayout(hbox(details, -1))
+        form.add_full(holder)
+
         self._build_hotkeys()
         self._build_general()
+        self.body.addWidget(self.usage_card)
         self.body.addStretch(1)
 
         self.hotkeys.changed.connect(self._refresh_dirty)

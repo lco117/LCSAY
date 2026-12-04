@@ -709,5 +709,16 @@
  "静音联动已开启，正在监听端口 {port}": "Mute sync on, listening on port {port}",
  "注意": "Check",
  "异常": "Error",
- "气泡预览": "Bubble preview"
+ "气泡预览": "Bubble preview",
+  "发送匿名使用统计（帮助改进 LCSAY）": "Send anonymous usage statistics (help improve LCSAY)",
+  "不含你说的话、翻译内容和密钥。": "Your speech, translations and keys are not included.",
+  "查看收集哪些内容": "See what is collected",
+  "你是从哪里认识 LCSAY 的？": "Where did you hear about LCSAY?",
+  "不告诉你": "Rather not say",
+  "哔哩哔哩": "Bilibili",
+  "小红书": "Xiaohongshu",
+  "抖音": "Douyin",
+  "VRChat 里": "In VRChat",
+  "朋友推荐": "A friend",
+  "其它": "Other"
 }

@@ -19,6 +19,7 @@ from .theme import Tokens, set_current_tokens, tokens_for
 
 if TYPE_CHECKING:
     from ..engine import Engine
+    from ..telemetry import Telemetry
     from .controllers import ModelController, SpeakerController
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
@@ -60,6 +61,7 @@ class AppContext(QObject):
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
         self.mute_sync: MuteSyncController | None = None
+        self.telemetry: Telemetry | None = None
         self.closing = False
         #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""

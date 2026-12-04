@@ -709,5 +709,16 @@
  "静音联动已开启，正在监听端口 {port}": "Sincronización activa, escuchando en el puerto {port}",
  "注意": "Aviso",
  "异常": "Error",
- "气泡预览": "Vista del globo"
+ "气泡预览": "Vista del globo",
+  "发送匿名使用统计（帮助改进 LCSAY）": "Enviar estadísticas de uso anónimas (ayuda a mejorar LCSAY)",
+  "不含你说的话、翻译内容和密钥。": "No incluye lo que dices, las traducciones ni las claves.",
+  "查看收集哪些内容": "Ver qué se recopila",
+  "你是从哪里认识 LCSAY 的？": "¿Dónde conociste LCSAY?",
+  "不告诉你": "Prefiero no decirlo",
+  "哔哩哔哩": "Bilibili",
+  "小红书": "Xiaohongshu",
+  "抖音": "Douyin",
+  "VRChat 里": "En VRChat",
+  "朋友推荐": "Un amigo",
+  "其它": "Otro"
 }
