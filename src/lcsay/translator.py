@@ -22,6 +22,7 @@ from __future__ import annotations
 import json
 import logging
 import os
+import queue
 import re
 import threading
 import time
@@ -39,6 +40,7 @@ from .settings import (
     LANG_NAMES,
     SERVICE_ENGINES,
 )
+from .repetition import collapse, is_degenerate, squeeze_stutter
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")
@@ -63,6 +65,11 @@ BILI_STRICT_SUFFIX = "上一次输出不合格：只输出与输入等长的JSON
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
+#: 单句时限过了这个比例还没回话，就并发补一个请求
+HEDGE_FRACTION = 0.5
+#: 复读重试带的惩罚；端点不认这个参数时直接用折叠后的第一次结果
+REPEAT_PENALTY = 0.8
+
 
 @dataclass
 class TranslatorConfig:
@@ -85,6 +92,25 @@ class TranslatorConfig:
 
 class TranslatorError(RuntimeError):
     pass
+
+
+def failure_kind(exc: BaseException) -> str:
+    """一次失败归类，只用于日志：timeout / connect / http_NNN / error。"""
+    import httpx
+
+    node: BaseException | None = exc
+    for _ in range(5):
+        if node is None:
+            break
+        if isinstance(node, (httpx.TimeoutException, TimeoutError)):
+            return "timeout"
+        if isinstance(node, httpx.TransportError):
+            return "connect"
+        found = re.match(r"HTTP (\d{3})", str(node))
+        if found:
+            return f"http_{found.group(1)}"
+        node = node.__cause__
+    return "timeout" if "超过单句时限" in str(exc) else "error"
 
 
 @runtime_checkable
@@ -493,6 +519,81 @@ class LLMTranslator:
             ]
         return pairs
 
+    def _hedged(self, call: Callable[[], Any]) -> Any:
+        """跑一次请求；过了时限的一半还没回话就再发一个，谁先成功用谁。
+
+        端点变慢时单个请求会把整句时限吃光，轮不到重试。本机模型不补发：
+        那只会让同一张卡更忙。
+        """
+        deadline = self.deadline
+        if deadline is None or _is_loopback(self.cfg.base_url):
+            return call()
+        delay = (deadline - time.monotonic()) * HEDGE_FRACTION
+        if delay <= 0:
+            return call()
+        results: queue.Queue = queue.Queue()
+        extra = dict(getattr(self._reason, "extra", None) or {})
+
+        def run() -> None:
+            self.deadline = deadline
+            self._reason.extra = extra
+            try:
+                results.put((True, call()))
+            except Exception as exc:  # noqa: BLE001
+                results.put((False, exc))
+
+        def launch() -> None:
+            threading.Thread(target=run, name="translate-req", daemon=True).start()
+
+        launch()
+        pending, hedged = 1, False
+        while True:
+            wait = delay if not hedged else max(0.0, deadline - time.monotonic()) + 0.5
+            try:
+                ok, value = results.get(timeout=wait)
+            except queue.Empty:
+                if hedged:
+                    raise TranslatorError("超过单句时限") from TimeoutError()
+                log.info("翻译 %.1f s 还没回话，补发一个请求", delay)
+                launch()
+                pending, hedged = pending + 1, True
+                continue
+            if ok:
+                return value
+            pending -= 1
+            if not pending:
+                raise value
+
+    def _sentence_call(self, system: str, user: str, penalty: float = 0.0) -> tuple[str, str]:
+        """逐句同传的一次请求，返回 (正文, finish_reason)。"""
+        limit = min(self.cfg.max_tokens, max(160, len(user) * 6))
+
+        def call() -> tuple[str, str]:
+            self._reason.finish = ""
+            content = self._raw_chat(system, user, raw_user=True)
+            return content, getattr(self._reason, "finish", "")
+
+        self._reason.extra = {"max_tokens": limit}
+        if penalty:
+            self._reason.extra["frequency_penalty"] = penalty
+        try:
+            return self._hedged(call)
+        finally:
+            self._reason.extra = None
+
+    def _unloop(self, dst: str, sentence: str, system: str, user: str) -> str:
+        """译文陷进复读：带惩罚再要一次，还不行就把循环压短。"""
+        log.warning("译文复读（%d 字符，原文 %d 字符），重试", len(dst), len(sentence))
+        try:
+            content, _finish = self._sentence_call(system, user, REPEAT_PENALTY)
+        except TranslatorError as exc:
+            log.info("复读重试没成功：%s", failure_kind(exc))
+        else:
+            again = self._clean_text_out(content)
+            if again and not is_degenerate(again, sentence):
+                return again
+        return collapse(dst)
+
     def _chat(self, messages: list[dict]) -> str:
         kwargs = {
             "model": self.cfg.model,
@@ -502,6 +603,7 @@ class LLMTranslator:
         }
         if self.cfg.reasoning_effort is not None:
             kwargs["reasoning_effort"] = self.cfg.reasoning_effort
+        kwargs.update(getattr(self._reason, "extra", None) or {})
         t0 = time.time()
         try:
             resp = self._create(kwargs)
@@ -514,6 +616,7 @@ class LLMTranslator:
         self.last_usage = usage if isinstance(usage, dict) else None
         try:
             content = resp["choices"][0]["message"].get("content")
+            self._reason.finish = str(resp["choices"][0].get("finish_reason") or "")
         except (KeyError, IndexError, TypeError, AttributeError) as exc:
             raise TranslatorError("返回结构不是 chat.completions") from exc
         return str(content or "").strip()
@@ -620,16 +723,26 @@ class LLMTranslator:
         if local is not None:
             self.last_window_reason = ""
             return (sentence, local)
-        user = SENTENCE_TEMPLATE.format(target=self._target_name(), sentence=sentence)
+        system = SENTENCE_SYSTEM + self._style_suffix()
+        user = SENTENCE_TEMPLATE.format(target=self._target_name(),
+                                        sentence=squeeze_stutter(sentence))
+        started = time.monotonic()
         try:
-            content = self._raw_chat(
-                SENTENCE_SYSTEM + self._style_suffix(), user, raw_user=True)
-        except TranslatorError:
+            content, finish = self._sentence_call(system, user)
+        except TranslatorError as exc:
+            self.last_window_reason = failure_kind(exc)
+            log.warning("翻译请求没成功（%s，%.1f s）：%s", self.last_window_reason,
+                        time.monotonic() - started, str(exc)[:200])
             return None
         dst = self._clean_text_out(content)
         if not dst:
             self.last_window_reason = "empty"
             return None
+        long = finish == "length" or len(dst) > self._expansion_limit(sentence)
+        if long and is_degenerate(dst, sentence):
+            dst = self._unloop(dst, sentence, system, user)
+            self.last_window_reason = "repeat"
+            return (sentence, self._localize(dst))
         # 乐观输出：拿到非空译文就返回。诊断标签写进 last_window_reason 给上层记日志，
         # 但**不**因此丢弃 —— 只有空译文与请求异常才算失败。
         self.last_window_reason = self._suspect(dst, sentence)
@@ -694,6 +807,9 @@ class LLMTranslator:
                     raise TranslatorError(
                         f"{len(still_bad)} 条句子两次请求后仍未得到译文，已跳过本段")
 
+        out = [(src, collapse(dst) if len(dst) > self._expansion_limit(said)
+                and is_degenerate(dst, said) else dst)
+               for (src, dst), said in zip(out, sentences, strict=False)]
         return [(src, self._localize(dst)) for src, dst in out]
 
     @property

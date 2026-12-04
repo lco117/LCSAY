@@ -206,6 +206,7 @@ class Engine:
             on_published=self._on_published,
             send=self._send_chatbox,
             on_failed=self._on_translate_failed,
+            on_untranslated=self._on_untranslated,
             on_idle=lambda: self._typing(False),
         )
         self._history = HistoryLog()
@@ -1075,7 +1076,7 @@ class Engine:
             now = time.monotonic()
             if now - self._mic_fail_at >= MIC_FAIL_NOTICE_S:
                 self._mic_fail_at = now
-                self.emit("error", {"message": tr("翻译失败，这句话没有发出去，请检查翻译服务")})
+                self.emit("error", {"message": tr("翻译失败，改发原文，请检查翻译服务")})
             return
         text = (src or "").strip()
         if not text:
@@ -1092,6 +1093,14 @@ class Engine:
             "dst": "", "src": text, "channel": channel, "ts": time.time(),
             "stt_ms": (meta or {}).get("stt_ms"), "translate_ms": None,
             "chatbox": [], "untranslated": True,
+        })
+
+    def _on_untranslated(self, src: str, meta: dict) -> None:
+        """麦克风那句没翻出来、原文已经交给出口：给控制页记一条。"""
+        self.emit("untranslated", {
+            "dst": "", "src": src, "channel": "mic", "ts": time.time(),
+            "stt_ms": meta.get("stt_ms"), "translate_ms": None,
+            "chatbox": list(meta.get("chatbox") or []), "untranslated": True,
         })
 
     def _on_ocr_text(self, text: str, meta: dict | None = None) -> None:

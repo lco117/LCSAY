@@ -640,7 +640,7 @@
  "找不到麦克风「{name}」，这次用系统默认设备": "Microphone “{name}” not found; using the system default this time",
  "默认播放设备变了，扬声器通道已切到：{name}": "Default playback device changed; the speaker channel now uses: {name}",
  "麦克风 {s} 秒没有数据（拔掉了或被占用？），已停止录音": "No microphone data for {s} s (unplugged or in use?); recording stopped",
- "翻译失败，这句话没有发出去，请检查翻译服务": "Translation failed and the sentence was not sent; check the translation service",
+ "翻译失败，改发原文，请检查翻译服务": "Translation failed, sent the original text instead; check the translation service",
  "单文件版请下载新的 exe 替换旧的，已打开下载页": "Single-file build: download the new exe to replace the old one (download page opened)",
  "繁体中文": "Traditional Chinese",
  "中文译文带拼音（中文 / 拼音 / (原文) 分三行）": "Add pinyin to Chinese translations (Chinese / pinyin / (original) on three lines)",

@@ -59,7 +59,7 @@ class IncrementalTranslator:
     """生命周期：begin → feed* → end。发布出去的内容不再改写（chatbox 撤不回）。"""
 
     def __init__(self, translator_factory, config_provider, on_published=None, send=None,
-                 on_failed=None, on_idle=None) -> None:
+                 on_failed=None, on_idle=None, on_untranslated=None) -> None:
         self._translator_factory = translator_factory
         self._cfg = config_provider
         self.on_published = on_published      # callback(dst, src)，发布顺序调用
@@ -68,6 +68,8 @@ class IncrementalTranslator:
         #: 端点连不上就整条消失，用户只会看到「窗口里什么都没有」。
         self.on_failed = on_failed
         self.on_idle = on_idle                # 麦克风那条道上没有句子在路上了
+        #: 麦克风那句没翻出来、改发了原文：callback(src, meta)
+        self.on_untranslated = on_untranslated
         self._notify_lock = threading.Lock()  # on_published 不让两个发布线程同时进
 
         self._lock = threading.RLock()
@@ -277,8 +279,14 @@ class IncrementalTranslator:
                 if pair is None:
                     self.failed.append(item.src)
                     self.stats["failed"] = len(self.failed)
-                    # 占位，避免发布线程卡在它身上
-                    self._results[_lane(item.channel)][item.order] = None
+                    if _lane(item.channel) == "mic":
+                        # 翻不出来就发原文，对方至少看得到内容
+                        self._results["mic"][item.order] = (
+                            item.src, "",
+                            dict(item.meta or {}, channel="mic", untranslated=True), "mic")
+                    else:
+                        # 占位，避免发布线程卡在它身上
+                        self._results[_lane(item.channel)][item.order] = None
                 else:
                     dst, src, metrics = pair
                     metrics["channel"] = item.channel
@@ -362,10 +370,13 @@ class IncrementalTranslator:
 
         # 没拿到结果就再试一次。
         # （撞车校验已随乐观输出移除：用户会说重复的话，那不该算失败。）
+        reason = ""
         for index in range(2):
             if index and time.monotonic() >= deadline:
                 log.warning("逐句同传 超过单句时限（%.0f s），不再重试", budget)
                 break
+            if index:
+                self._note_retry(f"没拿到译文（{reason}）")
             try:
                 translator.last_window_reason = ""
             except Exception:  # noqa: BLE001
@@ -378,7 +389,6 @@ class IncrementalTranslator:
                 with self._lock:
                     self.stats["window_rejected"] = int(
                         self.stats.get("window_rejected", 0)) + 1
-                self._note_retry(f"没拿到译文（{reason}）")
                 log.warning("逐句同传 第 %d 次尝试无结果（%s）：原文 %d 字符",
                             index + 1, reason, len(item.src))
                 continue
@@ -399,7 +409,8 @@ class IncrementalTranslator:
                     self.stats["retried_ok"] = int(self.stats.get("retried_ok", 0)) + 1
             metrics = dict(item.meta or {})
             metrics["translate_ms"] = round(ms)
-            self._cache.put(item.src, target, dst, style)
+            if note != "repeat":              # 压短过的复读结果不留着复用
+                self._cache.put(item.src, target, dst, style)
             return (dst, src, metrics)
         return None
 
@@ -455,15 +466,21 @@ class IncrementalTranslator:
             except Exception as exc:  # noqa: BLE001
                 log.info("同传发送失败：%s", exc)
             for dst, src, metrics, *_ in batch:
+                failed = bool(metrics.get("untranslated"))
                 with self._cv:
                     if stop is not self._stop:
                         return
-                    self.published.append((dst, src))
-                    self.stats["published"] = len(self.published)
-                if self.on_published is not None:
+                    if not failed:
+                        self.published.append((dst, src))
+                        self.stats["published"] = len(self.published)
+                callback = self.on_untranslated if failed else self.on_published
+                if callback is not None:
                     try:
                         with self._notify_lock:
-                            self.on_published(dst, src, metrics)
+                            if failed:
+                                callback(dst, metrics)
+                            else:
+                                callback(dst, src, metrics)
                     except Exception:  # noqa: BLE001
                         pass
                 # 回调跑完才算走完：wait_drained 之后账目必须是齐的
@@ -543,7 +560,9 @@ class IncrementalTranslator:
 
         pairs = [(dst, src) for dst, src, *_ in originals]
         prefix = self._bubble_prefix(cfg, pairs, max_n)
-        pinyin = romanize.for_channel(cfg, "mic")
+        # 里面混着没翻出来的原文时不注音：那不是目标语言
+        raw = any(meta.get("untranslated") for _d, _s, meta, *_ in originals)
+        pinyin = None if raw else romanize.for_channel(cfg, "mic")
         display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
                                      separator=sep, max_pairs=max_n, romanize=pinyin)
         messages = build_messages(display, limit=limit, show_source=show_source, separator=sep,

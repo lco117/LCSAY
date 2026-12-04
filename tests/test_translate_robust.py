@@ -1,0 +1,112 @@
+"""端点变慢时补发请求、复读检测、翻不出来时改发原文。"""
+
+from __future__ import annotations
+
+import threading
+import time
+from types import SimpleNamespace
+
+import httpx
+
+from lcsay.incr import IncrementalTranslator
+from lcsay.repetition import collapse, is_degenerate, squeeze_stutter
+from lcsay.translator import LLMTranslator, TranslatorConfig, TranslatorError, failure_kind
+
+SAID = "你你你要你要读读，你你要读的话，你要读靠你去话吧，这是四个音都读出来，不是靠家，那你肯定是不是。"
+LOOPED = "お、お、" + "お前は" * 200
+
+
+def _translator() -> LLMTranslator:
+    return LLMTranslator(TranslatorConfig(base_url="https://example.invalid/v1", api_key="x"))
+
+
+def test_loop_is_detected_but_real_repetition_is_not():
+    assert is_degenerate(LOOPED, SAID)
+    assert len(collapse(LOOPED)) < 20
+    assert not is_degenerate("は" * 100, "哈" * 80)
+    assert not is_degenerate("今日はいい天気ですね", "今天天气不错")
+    assert squeeze_stutter("啊啊啊啊啊啊好") == "啊啊啊好"
+    assert squeeze_stutter("10000 wwwww") == "10000 wwwww"
+
+
+def test_looped_reply_is_retried_with_a_penalty(monkeypatch):
+    translator = _translator()
+    bodies: list[dict] = []
+
+    def post(body):
+        bodies.append(body)
+        text = "これは四つの音です" if "frequency_penalty" in body else LOOPED
+        return {"choices": [{"message": {"content": text}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(translator, "_post", post)
+    assert translator.translate_window(SAID) == (SAID, "これは四つの音です")
+    assert translator.last_window_reason == "repeat"
+    assert len(bodies) == 2 and bodies[0]["max_tokens"] <= 512
+    translator.close()
+
+
+def test_looped_twice_is_collapsed(monkeypatch):
+    translator = _translator()
+    monkeypatch.setattr(translator, "_post",
+                        lambda _b: {"choices": [{"message": {"content": LOOPED}}]})
+    got = translator.translate_window(SAID)
+    assert got is not None and len(got[1]) < 20
+    translator.close()
+
+
+def test_slow_request_gets_a_second_one(monkeypatch):
+    translator = _translator()
+    release = threading.Event()
+    calls: list[int] = []
+
+    def post(_body):
+        calls.append(1)
+        if len(calls) == 1:
+            release.wait(5)
+            raise TranslatorError("太慢")
+        return {"choices": [{"message": {"content": "こんにちは"}}]}
+
+    monkeypatch.setattr(translator, "_post", post)
+    translator.deadline = time.monotonic() + 1.0
+    assert translator.translate_window("你好") == ("你好", "こんにちは")
+    assert len(calls) == 2
+    release.set()
+    translator.close()
+
+
+def test_failure_kinds_are_told_apart():
+    wrapped = TranslatorError("翻译请求失败")
+    wrapped.__cause__ = httpx.ReadTimeout("x")
+    assert failure_kind(wrapped) == "timeout"
+    assert failure_kind(TranslatorError("HTTP 503 - busy")) == "http_503"
+    assert failure_kind(httpx.ConnectError("x")) == "connect"
+
+
+def test_failed_mic_sentence_sends_the_original():
+    sent: list[str] = []
+    lost: list[tuple[str, dict]] = []
+    cfg = SimpleNamespace(concurrency=1, batch_sentences=1, merge_below_chars=0, chunk_limit=140,
+                          page_max=10, page_dwell_s=0.0, show_source=True, separator="nl",
+                          min_interval_s=0.0, timeout_s=1.0)
+
+    class Dead:
+        last_window_reason = ""
+
+        def translate_window(self, _sentence):
+            return None
+
+    def send(text, _gap, channel="mic"):
+        sent.append(text)
+        return {"args": [text]}
+
+    incr = IncrementalTranslator(lambda *_a: Dead(), lambda: cfg, send=send,
+                                 on_untranslated=lambda src, meta: lost.append((src, meta)))
+    incr.begin()
+    incr.feed("发不出去的话")
+    assert incr.end(wait_s=5.0)["pending"] == 0
+    deadline = time.time() + 3
+    while not lost and time.time() < deadline:
+        time.sleep(0.02)
+    assert sent == ["发不出去的话"]
+    assert lost[0][0] == "发不出去的话" and lost[0][1]["chatbox"]
+    assert incr.published == []
