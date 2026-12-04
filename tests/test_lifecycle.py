@@ -133,7 +133,8 @@ def test_unplugged_mic_stops_recording_with_a_message(monkeypatch):
     engine.begin()
     try:
         assert _wait(lambda: engine.phase != PHASE_RECORDING)
-        assert any(name == "error" for name, _ in events)
+        # 错误事件在 end() 返回之后才发，机器忙的时候比 phase 变化晚一点
+        assert _wait(lambda: any(name == "error" for name, _ in events))
     finally:
         engine.cancel()
 
