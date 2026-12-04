@@ -96,22 +96,25 @@ def build_steps() -> list[WizardStep]:
         WizardStep("④ 选择说话方式",
                    ("按一下热键说一句（默认），或者开「常开连续监听」让程序自己断句。在 VR 里手都在控制器上、眼睛还被头显挡着，推荐常开连续监听；识别后端会自动测一次显卡和 CPU，标出推荐的那个。",),  # noqa: E501
                    "asr", lambda page: [page.form.widgets["mode"]]),  # type: ignore[attr-defined]
-        WizardStep("⑤ 选择目标语言",
+        WizardStep("⑤ 静音联动（可选）",
+                   ("打开这一项后，在游戏里解除静音就开始说话、静音就结束，不用再记热键。需要上一步的 VRChat OSC 开着；用不上就点跳过。",),  # noqa: E501
+                   "output", _one("mute_switch")),
+        WizardStep("⑥ 选择目标语言",
                    ("左边是你说的话的语言，右边是要翻成的语言。选完点「完成」，之后在这一页随时能改。",),
                    "translate", _one("target_combo")),
-        WizardStep("⑥ 看看用了多少",
+        WizardStep("⑦ 看看用了多少",
                    ("统计页只记数字、不记文本：说了多少句、多少字、平均识别与翻译耗时、最近 14 天的用量和目标语言分布。全部存在本地数据目录的 stats.json 里，随时能删掉重来。",),  # noqa: E501
                    "stats", lambda page: page.wizard_anchors),  # type: ignore[attr-defined]
-        WizardStep("⑦ 调一调底部悬浮条",
+        WizardStep("⑧ 调一调底部悬浮条",
                    ("输出页最下面是底部悬浮条：关掉「显示底部悬浮条」就完全不占屏幕；尺寸分小 / 中 / 大三档，主题可以跟随主界面也可以单独指定，透明度和离底距离也在这一组里。改完立刻生效，不用重启。",),  # noqa: E501
                    "output", _one("overlay_card")),
-        WizardStep("⑧ 换个顺手的键",
+        WizardStep("⑨ 换个顺手的键",
                    ("热键就是那个开关：按一次开始说话，再按一次结束；常开监听时就是开始 / 停止监听。点「录制」，按下想要的组合就改好了 —— 被别的程序占着时，下面这一行会直接写清被谁占用。",),  # noqa: E501
                    "about", _one("hotkey_card")),
-        WizardStep("⑨ 听懂扬声器里的声音（可选）",
+        WizardStep("⑩ 听懂扬声器里的声音（可选）",
                    ("想让程序听懂电脑里正在放的声音——游戏对白、别人在语音里说的话——就打开这一项。识别结果只显示在屏幕左上角那个固定窗口里，不会贴进 VRChat 气泡；它跟随系统默认播放设备，不需要装虚拟声卡；热键默认 shift+alt+r，和麦克风那个互不影响，可以同时开。这条通道不做边说边改的实时字幕，只显示整句定稿。用不上就点跳过。",),  # noqa: E501
                    "asr", _one("speaker_card")),
-        WizardStep("⑩ 读屏幕上的字（可选）",
+        WizardStep("⑪ 读屏幕上的字（可选）",
                    ("外语界面、菜单、说明看不清时，把这里打开（默认是关的），然后按 shift+alt+g 框一块屏幕区域：拖出矩形松手，程序就把这一块读出来再翻成你的语言。识别是一次性的——框一次识别一次，不会一直盯着屏幕，也不记住上次框在哪里。首次使用要先下载检测与识别两个模型（约 30 MB）。用不上就点跳过。",),  # noqa: E501
                    "ocr", _one("enable_switch")),
     ]

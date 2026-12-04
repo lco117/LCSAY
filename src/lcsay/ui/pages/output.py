@@ -36,7 +36,8 @@ class OutputPage(Page):
                      hbox(host, QLabel(":"), port, 12, self.osc_guide_btn, -1))
         form.check("play_sound", "发送时播放提示音")
         form.hint("VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。")
-        form.check("mute_sync_enabled", "VRChat 静音联动（解除静音开始说话，静音结束）")
+        self.mute_switch = form.check("mute_sync_enabled",
+                                      "VRChat 静音联动（解除静音开始说话，静音结束）")
         form.spin("osc_listen_port", "静音联动接收端口", 1, 65535, 1, width=90)
         form.hint("打开后在本机接收 VRChat 发出的静音状态（OSC，VRChat 默认发到 9001），"
                   "效果等同按说话热键，下一次开关麦起生效。关闭时不占端口。")

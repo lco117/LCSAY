@@ -51,11 +51,11 @@ def _button(widget, text: str) -> QPushButton:
                 if b.text() == text and not b.isHidden())
 
 
-def test_ten_steps_visit_their_pages_and_ring_targets(setup, qtbot):
+def test_steps_visit_their_pages_and_ring_targets(setup, qtbot):
     ctx, win, startup, _messages = setup
     startup.start_wizard()
     wizard = startup.wizard
-    assert wizard is not None and len(wizard.steps) == 10
+    assert wizard is not None and len(wizard.steps) == 11
     places = set()
     for index, step in enumerate(wizard.steps):
         assert wizard.index == index
@@ -116,7 +116,7 @@ def test_language_change_rerenders_card(setup, qtbot):
 def test_hotkey_recording_keeps_escape(setup, qtbot):
     _ctx, win, startup, _messages = setup
     startup.start_wizard()
-    startup.wizard.index = 7
+    startup.wizard.index = 8
     startup.wizard.render()
     about = win.pages[win.stack.currentIndex()]
     about.record_buttons["hotkey"].click()
