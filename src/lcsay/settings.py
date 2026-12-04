@@ -21,6 +21,7 @@ from pathlib import Path
 
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
+from .styles import NO_STYLE, STYLE_LABELS
 
 log = logging.getLogger("settings")
 
@@ -531,6 +532,8 @@ class Settings:
     # 自定义语言：一行一个 `code=名称`（例如 `yue=粤语`）。内置表里没有的语言
     # 从这里加，识别/翻译/界面三处一起生效，不用改代码也不用等新版本。
     custom_langs: str = ""
+    # 译文输出风格（见 styles.py）；只有 OpenAI 兼容端点生效，见 active_style
+    output_style: str = NO_STYLE
     timeout_s: float = 12.0
     # DeepL / Google 的密钥分开存：切引擎时上面那个 api_key 会被预设覆盖，这两个不动
     deepl_api_key: str = ""
@@ -539,7 +542,6 @@ class Settings:
     # 打开它等于所有翻译都连不上。本机与局域网端点永远直连。
     translate_proxy_enabled: bool = False
     translate_proxy_port: int = 7897
-    context_sentences: int = 1           # 前文句数（散文路只用到最后一句）
     # 译文缓存：OCR 与扬声器通道会反复看到同一句（菜单、"确定"、加载提示），
     # 命中就把 300~400 毫秒压到微秒级。只在进程内有效，退出即清。
     cache_enabled: bool = True
@@ -801,6 +803,8 @@ class Settings:
             # 端口可以改，base_url 跟着它走：本地服务永远是回环地址。
             self.base_url = f"http://127.0.0.1:{int(self.mt_local_port)}/v1"
             self.model = "index-translate-2b"
+        if self.output_style not in STYLE_LABELS:
+            self.output_style = NO_STYLE
         if not isinstance(self.custom_langs, str):
             self.custom_langs = ""
         refresh_languages(self.custom_langs)
@@ -808,7 +812,6 @@ class Settings:
             self.source_lang = "zh"
         if self.target_lang not in LANG_NAMES:
             self.target_lang = "ja"
-        self.context_sentences = _clamp(self.context_sentences, 0, 3)
         self.concurrency = _clamp(self.concurrency, 1, 4)
         self.cache_size = _clamp(self.cache_size, 0, 4096)
         self.batch_sentences = _clamp(self.batch_sentences, 1, 5)
@@ -982,6 +985,11 @@ class Settings:
     @property
     def bili_mode(self) -> bool:
         return self.engine == ENGINE_INDEX
+
+    @property
+    def active_style(self) -> str:
+        """实际生效的输出风格。换到不支持的引擎时选择照样留着，切回来继续用。"""
+        return self.output_style if self.engine == ENGINE_OPENAI else NO_STYLE
 
     @property
     def device(self) -> int | None:

@@ -1,0 +1,98 @@
+"""译文输出风格：提示词多一行、原文不动、只作用于麦克风通道。"""
+
+from __future__ import annotations
+
+import pytest
+
+from lcsay.cache import TranslationCache
+from lcsay.incr import IncrementalTranslator
+from lcsay.settings import ENGINE_INDEX, ENGINE_OPENAI, Settings
+from lcsay.styles import STYLE_LABELS, style_prompt
+from lcsay.translator import (
+    SENTENCE_SYSTEM,
+    SYSTEM_PROMPT,
+    LLMTranslator,
+    TranslatorConfig,
+    build_translator,
+)
+
+
+def _recording(monkeypatch, reply: str, **cfg):
+    translator = LLMTranslator(TranslatorConfig(api_key="x", bili_mode=False, **cfg))
+    systems: list[str] = []
+
+    def chat(messages):
+        systems.append(messages[0]["content"])
+        return reply
+
+    monkeypatch.setattr(translator, "_chat", chat)
+    return translator, systems
+
+
+def test_every_preset_but_plain_adds_a_line():
+    for style in STYLE_LABELS:
+        assert bool(style_prompt(style)) is bool(style)
+    assert style_prompt("nonsense") == ""
+
+
+def test_style_only_applies_to_openai_engine():
+    s = Settings(output_style="catgirl")
+    for engine, expected in ((ENGINE_OPENAI, "catgirl"), (ENGINE_INDEX, "")):
+        s.apply_engine_preset(engine)
+        assert s.active_style == expected
+        translator = build_translator(s)
+        assert translator.cfg.style == expected
+        translator.close()
+    assert s.output_style == "catgirl"          # 换引擎不丢选择
+
+
+def test_unknown_style_in_config_falls_back_to_plain():
+    assert Settings.from_dict({"output_style": "gone"}).output_style == ""
+    assert Settings.from_dict({"output_style": "tsundere"}).output_style == "tsundere"
+
+
+def test_plain_prompts_are_unchanged(monkeypatch):
+    translator, systems = _recording(monkeypatch, "こんにちは")
+    translator.translate_window("你好")
+    translator.translate_batch(["你好"])
+    assert systems[0] == SENTENCE_SYSTEM
+    assert systems[1] == SYSTEM_PROMPT.replace("{source}", "Chinese").replace(
+        "{target}", "Japanese")
+
+
+def test_styled_prompts_keep_recognized_source(monkeypatch):
+    reply = '[{"src":"你好喵","dst":"こんにちはにゃ"}]'
+    translator, systems = _recording(monkeypatch, reply, style="catgirl")
+    assert translator.translate_batch(["你好"]) == [("你好", "こんにちはにゃ")]
+    assert translator.translate_window("你好")[0] == "你好"
+    assert all(system.endswith(style_prompt("catgirl")) for system in systems)
+
+
+def test_same_language_rewrite_asks_the_model(monkeypatch):
+    translator, systems = _recording(
+        monkeypatch, "你今天真好看喵", style="catgirl",
+        source_lang="zh", target_lang="zh-Hant")
+    translator.translate_window("你真好看")
+    assert systems
+
+
+@pytest.mark.parametrize("channel", ["speaker", "ocr"])
+@pytest.mark.parametrize("target", ["", "zh"])      # 空 = 方向和麦克风一样
+def test_other_channels_never_get_the_style(channel, target):
+    s = Settings(output_style="tactful", speaker_target_lang=target or "ja",
+                 ocr_target_lang=target or "ja", speaker_source_lang="zh",
+                 ocr_source_lang="zh")
+    s.apply_engine_preset(ENGINE_OPENAI)
+    incr = IncrementalTranslator(translator_factory=lambda *_: None, config_provider=lambda: s)
+    assert incr._variant_for("mic") is None
+    assert incr._variant_for(channel).active_style == ""
+    assert s.output_style == "tactful"
+
+
+def test_cache_separates_styles():
+    cache = TranslationCache()
+    cache.put("你好", "ja", "こんにちは")
+    assert cache.get("你好", "ja", "catgirl") is None
+    cache.put("你好", "ja", "こんにちはにゃ", "catgirl")
+    assert cache.get("你好", "ja") == "こんにちは"
+    assert cache.get("你好", "ja", "catgirl") == "こんにちはにゃ"

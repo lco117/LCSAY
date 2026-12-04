@@ -1,4 +1,4 @@
-"""两条通道：各自的目标语言、各自的前文、各自的出口与统计。"""
+"""两条通道：各自的目标语言、各自的出口与统计。"""
 from __future__ import annotations
 
 from types import SimpleNamespace
@@ -11,7 +11,7 @@ from lcsay.stats import Stats
 
 def cfg(**kw):
     base = dict(
-        concurrency=2, context_sentences=1, batch_sentences=3, merge_below_chars=90,
+        concurrency=2, batch_sentences=3, merge_below_chars=90,
         chunk_limit=140, page_max=10, page_dwell_s=5.0, show_source=True,
         separator="nl", min_interval_s=0.05,
         target_lang="en", source_lang="zh",
@@ -87,21 +87,6 @@ def test_mic_channel_still_throttles():
     incr.feed("你好", channel="mic")
     incr.end(wait_s=5.0)
     assert sent and sent[0][2] == "mic"
-
-
-def test_context_is_per_channel():
-    fake = FakeTranslator()
-    incr = build(fake, cfg())
-    incr.begin()
-    incr.feed("我说的话", channel="mic")
-    incr.feed("对方说的话", channel="speaker")
-    incr.feed("我又说一句", channel="mic")
-    incr.end(wait_s=5.0)
-    # 麦克风的第二句只能看到自己的上一句，不能把系统声音那句当上下文
-    mic_calls = [c for c in fake.calls if c[1] != "对方说的话"]
-    assert ["我说的话"] in [c[0] for c in mic_calls]
-    same_call = next(c for c in mic_calls if c[1] == "我又说一句")
-    assert "对方说的话" not in same_call[0]
 
 
 def test_stats_split_by_channel():

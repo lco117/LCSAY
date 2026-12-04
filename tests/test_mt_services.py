@@ -54,14 +54,14 @@ def test_deepl_request_shape_and_free_host():
         seen.append(request)
         return _deepl_ok(" こんにちは ")
 
-    assert _deepl(handler).translate_window(["早上好"], "你好") == ("你好", "こんにちは")
+    assert _deepl(handler).translate_window("你好") == ("你好", "こんにちは")
     request = seen[0]
     assert str(request.url) == "https://api.deepl.com/v2/translate"
     assert request.headers["Authorization"] == f"DeepL-Auth-Key {KEY}"
     assert json.loads(request.content) == {
-        "text": ["你好"], "target_lang": "JA", "source_lang": "ZH", "context": "早上好"}
+        "text": ["你好"], "target_lang": "JA", "source_lang": "ZH"}
     free = _deepl(handler, key=KEY + ":fx")
-    free.translate_window([], "你好")
+    free.translate_window("你好")
     assert str(seen[-1].url) == "https://api-free.deepl.com/v2/translate"
 
 
@@ -77,7 +77,7 @@ def test_deepl_language_codes(source, target, expected):
         seen.append(json.loads(request.content))
         return _deepl_ok("x")
 
-    _deepl(handler, source, target).translate_window([], "hello")
+    _deepl(handler, source, target).translate_window("hello")
     assert (seen[0].get("source_lang"), seen[0]["target_lang"]) == expected
 
 
@@ -104,11 +104,11 @@ def test_traditional_target_is_converted_locally():
         seen.append(json.loads(request.content))
         return _google_ok("软件")
 
-    got = _google(handler, "en", "zh-Hant").translate_window([], "software")
+    got = _google(handler, "en", "zh-Hant").translate_window("software")
     assert seen[0]["target"] == "zh-CN" and got is not None and got[1] == "軟體"
     calls: list[int] = []
     same = _google(lambda r: calls.append(1), "zh", "zh-Hant")      # 中文简转繁不发请求
-    assert same.translate_window([], "软件") == ("软件", "軟體") and not calls
+    assert same.translate_window("软件") == ("软件", "軟體") and not calls
 
 
 @pytest.mark.parametrize(("make", "status", "body", "needle"), [
@@ -122,7 +122,7 @@ def test_traditional_target_is_converted_locally():
 def test_errors_are_explained_without_leaking_the_key(caplog, make, status, body, needle):
     service = make(lambda r: httpx.Response(status, json=body))
     with caplog.at_level(logging.DEBUG):
-        assert service.translate_window([], "你好") is None
+        assert service.translate_window("你好") is None
         assert service.warmup() == -1.0
     assert service.last_window_reason == "error"
     with pytest.raises(TranslatorError, match=needle) as caught:
@@ -164,7 +164,7 @@ def test_dropped_connection_is_retried_once():
         return _deepl_ok("ok")
 
     service = _deepl(handler)
-    assert service.translate_window([], "你好") == ("你好", "ok") and service.reconnects == 1
+    assert service.translate_window("你好") == ("你好", "ok") and service.reconnects == 1
 
 
 @pytest.mark.parametrize(("engine", "cls", "field"), [

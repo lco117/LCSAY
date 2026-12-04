@@ -122,7 +122,7 @@ class ServiceTranslator:
     def _scrub(self, text: str) -> str:
         return text.replace(self.api_key, "***") if self.api_key else text
 
-    def _translate(self, texts: list[str], context: str) -> list[str]:
+    def _translate(self, texts: list[str]) -> list[str]:
         raise NotImplementedError
 
     # ---------- 对外 ----------
@@ -158,10 +158,10 @@ class ServiceTranslator:
     def _localize(self, text: str) -> str:
         return for_translated(text, HANT) if self.target_lang == HANT else text
 
-    def _run(self, sentences: list[str], context: str = "") -> list[str]:
+    def _run(self, sentences: list[str]) -> list[str]:
         t0 = time.time()
         try:
-            out = self._translate(sentences, context)
+            out = self._translate(sentences)
         except TranslatorError as exc:
             self.last_error = str(exc)
             raise
@@ -171,7 +171,7 @@ class ServiceTranslator:
         self.last_error = ""
         return [self._localize(text.strip()) for text in out]
 
-    def translate_window(self, ctx: list[str], sentence: str) -> tuple[str, str] | None:
+    def translate_window(self, sentence: str) -> tuple[str, str] | None:
         sentence = (sentence or "").strip()
         if not sentence:
             return None
@@ -179,9 +179,8 @@ class ServiceTranslator:
         local = self._script_only(sentence)
         if local is not None:
             return (sentence, local)
-        context = next((c.strip() for c in reversed(ctx or []) if c and c.strip()), "")
         try:
-            dst = self._run([sentence], context)[0]
+            dst = self._run([sentence])[0]
         except TranslatorError as exc:
             self.last_window_reason = "error"
             log.warning("%s", exc)
@@ -249,12 +248,10 @@ class DeepLTranslator(ServiceTranslator):
             return ""
         return base_lang(self.source_lang).split("-")[0].upper()
 
-    def _translate(self, texts: list[str], context: str) -> list[str]:
+    def _translate(self, texts: list[str]) -> list[str]:
         body: dict[str, Any] = {"text": texts, "target_lang": self.target_code()}
         if self.source_code():
             body["source_lang"] = self.source_code()
-        if context:
-            body["context"] = context
         data = self._send("POST", f"{self.base_url}/v2/translate", json=body)
         return [str(item.get("text") or "") for item in data.get("translations") or []]
 
@@ -294,7 +291,7 @@ class GoogleTranslator(ServiceTranslator):
             return ""
         return self._CODES.get(self.source_lang, self.source_lang)
 
-    def _translate(self, texts: list[str], context: str) -> list[str]:
+    def _translate(self, texts: list[str]) -> list[str]:
         body: dict[str, Any] = {"q": texts, "target": self.target_code(), "format": "text"}
         if self.source_code():
             body["source"] = self.source_code()

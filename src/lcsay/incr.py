@@ -1,15 +1,7 @@
 """逐句同传：每定稿一句就翻译这一句，只发这一句的译文。
 
-提示词形状（`translator.WINDOW_TEMPLATE` / `PLAIN_TEMPLATE`）：
-  有前文 → 两行：「上一句是"X"」+「你的任务是翻译这句话为日语："Y"」
-  没前文 → 只要第二行（第一句、或者前文被判掉）
-一次请求只要 1 条译文，没有数组分支 —— 没有"翻第几条"的歧义，也就没有白算。
-
-为什么不能做成"上下文写进提示词让模型参考"（实测）：
-  * 只让它参考 → 目标句缺主语时它会硬填"我"，主语修复只有 1/5~3/5；
-  * 前文当待译内容一起送 → 主语修复 3/5~4/5，但每多输出一句 +0.30 s；
-  * 全量整段重发是 O(句数) 成本：讲到 20 句时单次约 7 s，滞后 145 s，不可用。
-所以上下文窗口固定为最近 N 句（默认 1），不是"全部前文"。
+提示词形状见 `translator.SENTENCE_TEMPLATE`：一次请求只翻当前这一句，不带之前的内容，
+没有数组分支 —— 没有"翻第几条"的歧义，也就没有白算。
 
 并发：端点不限制并发（连打 10 次全 200），而坏时段单飞会雪崩
 （3.94 s > 3.5 s 句间隔 → 滞后 27.9 s），2 路并发回到 4.0 s，所以默认 2 路。
@@ -17,7 +9,7 @@
 
 输出策略：**乐观输出**（1.0.4 起）。
   旧版有三道守卫——回声（长度超源句 3 倍 / 命中元话语）、跑偏（目标语没有对应
-  字符集）、撞车（与上一句译文相似度 ≥0.55）——判掉就不发。实测最伤人的是第一条：
+  字符集）、撞车（与前一条译文相似度 ≥0.55）——判掉就不发。实测最伤人的是第一条：
   中→西里 27 个汉字译出来 103 字符，超过 len*3+20=101 就被整句吞掉，屏幕上只剩
   ASR 原文，看起来像"没翻译"。现在这三条降级为诊断标签（`last_window_reason`），
   只写 WARN 日志，译文照样发出去：发一条带瑕疵的译文，好过整句消失。
@@ -56,7 +48,6 @@ def _lane(channel: str) -> str:
 class _Item:
     seq: int
     src: str
-    ctx: list[str] = field(default_factory=list)
     meta: dict = field(default_factory=dict)     # 例如 {"stt_ms": 420}
     # 这条句子来自哪一路：mic（我说的话）/ speaker（扬声器通道）/ ocr（屏幕文字）。
     # 通道只影响三件事：用哪个目标语言、去哪个出口、要不要并条节流。
@@ -94,7 +85,6 @@ class IncrementalTranslator:
         self.failed: list[str] = []
         self.stats: dict = {}
         self._seq = 0
-        self._ctx: list[str] = []
         self._reset_lanes_locked()
         # 屏幕上「当前这一条」的句子（**故意不随 begin() 清空**）：
         # 短句多的时候不换条，而是把下一句接在同一条后面再发一遍，
@@ -149,7 +139,6 @@ class IncrementalTranslator:
                 self._reset_lanes_locked()
             self._seq_base = self._seq
             self.published, self.failed = [], []
-            self._ctx_by_channel: dict[str, list[str]] = {}
             self.stats = {"sentences": 0, "published": 0, "failed": 0, "retries": 0,
                           "guard_passed": 0, "pages_sent": 0, "multi_page": 0,
                           "pages_max": 0, "page_hist": {},
@@ -189,28 +178,22 @@ class IncrementalTranslator:
 
     def feed(self, sentence: str, meta: dict | None = None,
              channel: str = "mic") -> None:
-        """一句定稿就投进来。前文只是"候选"，真正用哪几句在派发时现挑。
+        """一句定稿就投进来。
 
         meta 会原样带到 `on_published`（界面上用它显示 STT 耗时）。
-        前文按通道分开：麦克风说的话不该当扬声器通道的上下文，反之亦然。
         """
         sentence = (sentence or "").strip()
         if not sentence:
             return
         channel = channel or "mic"
-        cfg = self._settings()
-        n = max(0, min(3, int(getattr(cfg, "context_sentences", 1) or 0)))
         with self._lock:
             if not self.active:
                 return
-            history = self._ctx_by_channel.setdefault(channel, [])
-            item = _Item(seq=self._seq, src=sentence, ctx=list(history[-n:]) if n else [],
-                         meta=dict(meta or {}), channel=channel,
+            item = _Item(seq=self._seq, src=sentence, meta=dict(meta or {}), channel=channel,
                          order=self._lane_seq[_lane(channel)])
             self._seq += 1
             self._lane_seq[_lane(channel)] += 1
             self._lane_pending[_lane(channel)] += 1
-            self._ctx_by_channel[channel] = ([*history, sentence])[-8:]
             self._inflight += 1
             self.stats["sentences"] = self._seq - self._seq_base
             self.stats.setdefault("by_channel", {})
@@ -258,7 +241,6 @@ class IncrementalTranslator:
     def reset(self) -> None:
         with self._lock:
             self.published, self.failed = [], []
-            self._ctx_by_channel = {}
             self._bubble, self._bubble_text, self._bubble_at = [], "", 0.0
 
     # ---------- 内部 ----------
@@ -315,6 +297,7 @@ class IncrementalTranslator:
 
         麦克风那条路的目标语言是"对方的语言"，扬声器通道那条路是"我的语言"，
         两条方向相反，必须使用各自的设置，不能共用。
+        输出风格只属于"我说的话"：其它通道一律拿掉。
         """
         cfg = self._settings()
         if channel in ("", "mic"):
@@ -333,23 +316,22 @@ class IncrementalTranslator:
                           and "zh-Hant" not in (target, mine)):
             source = mine
         # 涉及繁体时 `auto` 必须原样带过去：沿用我的源语言会被当成简繁互换而不翻译
-        if target == getattr(cfg, "target_lang", "") and source == mine:
+        styled = bool(getattr(cfg, "active_style", ""))
+        if not styled and target == getattr(cfg, "target_lang", "") and source == mine:
             return None
         changed = copy.copy(cfg)
         changed.target_lang = target
         changed.source_lang = source
+        if styled:
+            changed.output_style = ""
         return changed
 
-    def _target_lang_for(self, item: _Item) -> str:
-        """这条句子最终翻成哪种语言（缓存键要用它）。"""
-        variant = self._variant_for(item.channel)
-        if variant is not None:
-            return str(getattr(variant, "target_lang", "") or "")
-        return str(getattr(self._settings(), "target_lang", "") or "")
-
     def _translate(self, item: _Item):
-        target = self._target_lang_for(item)
-        cached = self._cache.get(item.src, target)
+        variant = self._variant_for(item.channel)
+        wanted = self._settings() if variant is None else variant
+        target = str(getattr(wanted, "target_lang", "") or "")   # 缓存键要用
+        style = str(getattr(wanted, "active_style", "") or "")
+        cached = self._cache.get(item.src, target, style)
         if cached is not None:
             metrics = dict(item.meta or {})
             metrics["translate_ms"] = 0
@@ -357,12 +339,13 @@ class IncrementalTranslator:
             with self._lock:
                 self.stats["cache_hits"] = int(self.stats.get("cache_hits", 0)) + 1
             return (cached, item.src, metrics)
-        variant = self._variant_for(item.channel)
         try:
             translator = self._translator_factory(variant)
         except TypeError:
             # 外部注入的 factory 可能只接受零参（测试与 CLI 里的简单实现）
             translator = self._translator_factory()
+        # 查缓存之后用户可能刚换了风格：存缓存要按翻译器实际用的那个
+        style = str(getattr(getattr(translator, "cfg", None), "style", style) or "")
         t0 = time.time()
         translate_window = getattr(translator, "translate_window", None)
         if translate_window is None:
@@ -377,13 +360,9 @@ class IncrementalTranslator:
         except Exception:  # noqa: BLE001
             pass
 
-        # 带前文试一次；没拿到结果就退回「这一句」直译再试一次。
+        # 没拿到结果就再试一次。
         # （撞车校验已随乐观输出移除：用户会说重复的话，那不该算失败。）
-        plans: list[list[str]] = [list(item.ctx)]
-        if item.ctx:
-            plans.append([])
-
-        for index, plan_ctx in enumerate(plans):
+        for index in range(2):
             if index and time.monotonic() >= deadline:
                 log.warning("逐句同传 超过单句时限（%.0f s），不再重试", budget)
                 break
@@ -391,7 +370,7 @@ class IncrementalTranslator:
                 translator.last_window_reason = ""
             except Exception:  # noqa: BLE001
                 pass
-            got = translate_window(plan_ctx, item.src)
+            got = translate_window(item.src)
             if got is None:
                 # 只有"真的没拿到东西"才走到这里：空译文 / 请求异常 / 翻译器缺席。
                 # 守卫已经没权力丢句子了（见模块头「乐观输出」）。
@@ -417,11 +396,10 @@ class IncrementalTranslator:
                 self.stats.setdefault("req_ms", []).append(round(ms))
                 self.stats["window_1out"] = int(self.stats.get("window_1out", 0)) + 1
                 if index:
-                    self.stats["retried_standalone"] = int(
-                        self.stats.get("retried_standalone", 0)) + 1
+                    self.stats["retried_ok"] = int(self.stats.get("retried_ok", 0)) + 1
             metrics = dict(item.meta or {})
             metrics["translate_ms"] = round(ms)
-            self._cache.put(item.src, target, dst)
+            self._cache.put(item.src, target, dst, style)
             return (dst, src, metrics)
         return None
 
@@ -684,7 +662,7 @@ class IncrementalTranslator:
                 "multi_page": int(self.stats.get("multi_page", 0)),
                 "pages_max": int(self.stats.get("pages_max", 0)),
                 "page_hist": dict(self.stats.get("page_hist") or {}),
-                "retried_standalone": int(self.stats.get("retried_standalone", 0)),
+                "retried_ok": int(self.stats.get("retried_ok", 0)),
                 "by_channel": dict(self.stats.get("by_channel") or {}),
                 "cache_hits": int(self.stats.get("cache_hits", 0)),
                 "cache": (self._cache.snapshot() if getattr(self, "_cache", None) else {}),

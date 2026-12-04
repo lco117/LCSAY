@@ -68,16 +68,16 @@ def _bare_translator(monkeypatch, reply: str, bili: bool = True,
 
 def test_translate_window_accepts_clean_reply(monkeypatch):
     tr = _bare_translator(monkeypatch, "今日はいい天気ですね")
-    got = tr.translate_window(["昨日は雨だった"], "今天天气不错")
+    got = tr.translate_window("今天天气不错")
     assert got == ("今天天气不错", "今日はいい天気ですね")
     assert tr.last_window_reason == ""
 
 
 def test_translate_window_keeps_echo_but_flags(monkeypatch):
     """乐观输出：提示词回显只打标签，译文照样返回（不再整句丢弃）。"""
-    reply = "上一句是“昨日は雨だった”，所以"
+    reply = "你的任务是翻译这句话"
     tr = _bare_translator(monkeypatch, reply)
-    assert tr.translate_window(["昨日は雨だった"], "今天天气不错") == ("今天天气不错", reply)
+    assert tr.translate_window("今天天气不错") == ("今天天气不错", reply)
     assert tr.last_window_reason == "leak"
 
 
@@ -85,7 +85,7 @@ def test_translate_window_keeps_wrong_script_but_flags(monkeypatch):
     """跑到别的语言也照发，只记 wrong_script。"""
     reply = "The weather is nice today"
     tr = _bare_translator(monkeypatch, reply)
-    assert tr.translate_window([], "今天天气不错") == ("今天天气不错", reply)
+    assert tr.translate_window("今天天气不错") == ("今天天气不错", reply)
     assert tr.last_window_reason == "wrong_script"
 
 
@@ -99,7 +99,7 @@ def test_translate_window_long_translation_is_published(monkeypatch):
     reply = ("El significado de esta frase es: si derramo una lágrima, "
              "¿podría obtener a cambio un poco de compasión?")
     tr = _bare_translator(monkeypatch, reply, target="es")
-    got = tr.translate_window([], src)
+    got = tr.translate_window(src)
     assert got == (src, reply)
     assert tr.last_window_reason == ""     # 5.5 倍膨胀率下它不算异常
     assert len(reply) > max(40, len(src) * 3 + 20)   # 确实超过了旧阈值
@@ -107,7 +107,7 @@ def test_translate_window_long_translation_is_published(monkeypatch):
 
 def test_translate_window_empty_reply_still_fails(monkeypatch):
     tr = _bare_translator(monkeypatch, "   ")
-    assert tr.translate_window([], "今天天气不错") is None
+    assert tr.translate_window("今天天气不错") is None
     assert tr.last_window_reason == "empty"
 
 
@@ -115,7 +115,6 @@ def test_translate_batch_bili_mode_rewrites_source(monkeypatch):
     tr = _bare_translator(monkeypatch, "今日はいい天気")
     pairs = tr.translate_batch(["今天天气不错"])
     assert pairs == [("今天天气不错", "今日はいい天気")]
-    assert tr.cfg._history[-1] == "今天天气不错"
 
 
 def test_translate_batch_retries_single_bad_sentence(monkeypatch):
@@ -138,7 +137,7 @@ def test_translate_batch_retries_single_bad_sentence(monkeypatch):
 
 def test_mock_translator_interface():
     mock = MockTranslator(TranslatorConfig(target_lang="en"))
-    assert mock.translate_window([], "你好") == ("你好", "[EN] 你好")
+    assert mock.translate_window("你好") == ("你好", "[EN] 你好")
     assert mock.warmup() == 0.0
 
 

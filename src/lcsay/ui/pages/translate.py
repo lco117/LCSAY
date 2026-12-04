@@ -28,7 +28,7 @@ from ...settings import (
     refresh_languages,
 )
 from ..context import AppContext
-from ..forms import Card, FormBuilder, hbox, label_with_help, lang_options
+from ..forms import Card, FormBuilder, hbox, lang_options
 from ..widgets.controls import Combo
 from . import Page, PageSpec
 
@@ -111,9 +111,7 @@ class TranslatePage(Page):
 
         concurrency = form.spin("concurrency", None, 1, 4, 1, width=64)
         batch = form.spin("batch_sentences", None, 1, 5, 1, width=64)
-        context = form.spin("context_sentences", None, 0, 3, 1, width=64)
-        form.add_row("并发 / 并条句数",
-                     hbox(concurrency, batch, 10, label_with_help("前文句数", self), context, -1))
+        form.add_row("并发 / 并条句数", hbox(concurrency, batch, -1))
         form.spin("merge_below_chars", "短句并条上限字数", 0, 200, 10)
         form.spin("min_interval_s", "单条最短停留秒", 0.5, 30, 0.5)
         form.spin("timeout_s", "请求超时秒", 2, 60, 1)
