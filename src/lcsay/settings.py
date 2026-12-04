@@ -532,7 +532,7 @@ class Settings:
     # 自定义语言：一行一个 `code=名称`（例如 `yue=粤语`）。内置表里没有的语言
     # 从这里加，识别/翻译/界面三处一起生效，不用改代码也不用等新版本。
     custom_langs: str = ""
-    # 译文输出风格（见 styles.py）；只有 OpenAI 兼容端点生效，见 active_style
+    # 译文输出风格（见 styles.py）；只有大模型端点生效，见 active_style
     output_style: str = NO_STYLE
     timeout_s: float = 12.0
     # DeepL / Google 的密钥分开存：切引擎时上面那个 api_key 会被预设覆盖，这两个不动
@@ -989,7 +989,7 @@ class Settings:
     @property
     def active_style(self) -> str:
         """实际生效的输出风格。换到不支持的引擎时选择照样留着，切回来继续用。"""
-        return self.output_style if self.engine == ENGINE_OPENAI else NO_STYLE
+        return NO_STYLE if self.engine in SERVICE_ENGINES else self.output_style
 
     @property
     def device(self) -> int | None:

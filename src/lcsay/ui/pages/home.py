@@ -44,7 +44,7 @@ from ...i18n import tr
 from ...outputs import set_clipboard
 from ...palette import blend
 from ...paths import history_path
-from ...settings import ENGINE_OPENAI
+from ...settings import SERVICE_ENGINES
 from ...styles import STYLE_LABELS
 from ...ui_common import (
     CHANNEL_LABELS,
@@ -468,11 +468,11 @@ class HomePage(Page):
         _select(self.mic_card.target, s.target_lang)
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
         _select(self.style_combo, s.active_style)
-        supported = s.engine == ENGINE_OPENAI
+        supported = s.engine not in SERVICE_ENGINES
         self.style_combo.setEnabled(supported)
         self.style_combo.setToolTip(
             tr("只改译文的语气，原文照旧；下一句起生效") if supported
-            else tr("输出风格仅支持「OpenAI 兼容端点」翻译引擎"))
+            else tr("DeepL 和 Google 翻译不支持输出风格"))
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
         _select(self.speaker_card.source, s.speaker_source_lang)
         _select(self.speaker_card.target, s.speaker_target_lang)

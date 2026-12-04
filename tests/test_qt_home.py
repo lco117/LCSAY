@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 
 from lcsay.i18n import current_language, set_language
-from lcsay.settings import ENGINE_INDEX, ENGINE_OPENAI, Settings
+from lcsay.settings import ENGINE_DEEPL, Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.controllers import ensure_controllers
 from lcsay.ui.pages import page_index
@@ -175,16 +175,13 @@ def test_language_combos_write_settings(qtbot, ctx):
 def test_output_style_combo_follows_engine(qtbot, ctx):
     win, page = _home(qtbot, ctx)
     combo = page.style_combo
-    assert not combo.isEnabled() and combo.currentData() == ""     # 默认引擎不支持
-    ctx.settings.apply_engine_preset(ENGINE_OPENAI)
-    page._refresh_channels()
-    assert combo.isEnabled()
+    assert combo.isEnabled() and combo.currentData() == ""         # 默认引擎就能选
     combo.setCurrentIndex(combo.findData("catgirl"))
     assert ctx.settings.output_style == "catgirl"
     combo.setCurrentIndex(combo.findData(""))                      # 选回原样（空串）也要写回
     assert ctx.settings.output_style == ""
     combo.setCurrentIndex(combo.findData("tsundere"))
-    ctx.settings.apply_engine_preset(ENGINE_INDEX)
+    ctx.settings.apply_engine_preset(ENGINE_DEEPL)
     page._refresh_channels()
     assert not combo.isEnabled() and combo.currentData() == ""
     assert ctx.settings.output_style == "tsundere"                 # 置灰不丢选择

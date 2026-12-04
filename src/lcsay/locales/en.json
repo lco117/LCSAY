@@ -854,5 +854,5 @@
   "猫娘": "Catgirl",
   "傲娇": "Tsundere",
   "只改译文的语气，原文照旧；下一句起生效": "Changes only the tone of the translation, not the original; applies from the next sentence",
-  "输出风格仅支持「OpenAI 兼容端点」翻译引擎": "Output style requires the OpenAI-compatible translation engine"
+  "DeepL 和 Google 翻译不支持输出风格": "DeepL and Google Translate do not support output styles"
 }

@@ -6,7 +6,7 @@ import pytest
 
 from lcsay.cache import TranslationCache
 from lcsay.incr import IncrementalTranslator
-from lcsay.settings import ENGINE_INDEX, ENGINE_OPENAI, Settings
+from lcsay.settings import ENGINE_DEEPL, ENGINE_INDEX, ENGINE_OPENAI, Settings
 from lcsay.styles import STYLE_LABELS, style_prompt
 from lcsay.translator import (
     SENTENCE_SYSTEM,
@@ -35,14 +35,16 @@ def test_every_preset_but_plain_adds_a_line():
     assert style_prompt("nonsense") == ""
 
 
-def test_style_only_applies_to_openai_engine():
+def test_style_applies_to_llm_engines_only():
     s = Settings(output_style="catgirl")
-    for engine, expected in ((ENGINE_OPENAI, "catgirl"), (ENGINE_INDEX, "")):
+    for engine, expected in ((ENGINE_OPENAI, "catgirl"), (ENGINE_INDEX, "catgirl")):
         s.apply_engine_preset(engine)
         assert s.active_style == expected
         translator = build_translator(s)
         assert translator.cfg.style == expected
         translator.close()
+    s.apply_engine_preset(ENGINE_DEEPL)
+    assert s.active_style == ""
     assert s.output_style == "catgirl"          # 换引擎不丢选择
 
 
