@@ -43,6 +43,7 @@ class OcrPage(Page):
         form.hint("按快捷键 → 整屏变暗 → 拖出矩形松手：只识别这一次，识别完就停，"
                   "不会一直盯着屏幕，也不记住上次框在哪里。")
         pick = QPushButton(tr("框选并识别一次"), card)
+        pick.setProperty("desktopOnly", True)      # 在电脑屏幕上框
         pick.clicked.connect(lambda: ctx.bridge.post("pick_ocr_region", {}))
         where = QLabel(tr("快捷键在「关于」页配置"), card)
         where.setProperty("role", "hint")

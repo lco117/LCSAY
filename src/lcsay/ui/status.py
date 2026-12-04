@@ -45,6 +45,7 @@ class StatusController(QObject):
         super().__init__(parent)
         self.ctx = ctx
         self.probes: dict[str, Probe] = {name: Probe(WARN, tr("还没检查")) for name in NAMES}
+        self.probes["vr"] = Probe(WARN, tr("VR 功能未开启"))    # 由 VrController 写入
         self.started = False
         self._busy = False
         self._next = 0.0

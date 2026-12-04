@@ -643,6 +643,14 @@ class Settings:
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
     overlay_opacity: float = 0.92
     overlay_gap: int = 64               # 距屏幕底部的像素
+    # ---- SteamVR（默认关；尺寸 / 主题 / 透明度跟随上面的悬浮条）----
+    vr_enabled: bool = False
+    vr_bar_enabled: bool = True
+    vr_bar_width: float = 0.5           # 米
+    vr_bar_distance: float = 1.2        # 米，头显前方
+    vr_bar_drop: float = 0.35           # 米，低于视线中心
+    vr_gesture_enabled: bool = True     # 手柄抬到耳边 + 扳机 = 主热键
+    vr_ear_radius: float = 0.22         # 米
     chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_dwell_s: float = 5.0            # 翻页时每页停留秒数（单页仍走长度动态值）
@@ -813,6 +821,10 @@ class Settings:
         self.caption_step_ms = _clamp(self.caption_step_ms, 0, 3000)
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
+        self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)
+        self.vr_bar_distance = _clampf(self.vr_bar_distance, 0.5, 3.0)
+        self.vr_bar_drop = _clampf(self.vr_bar_drop, -0.8, 0.8)
+        self.vr_ear_radius = _clampf(self.vr_ear_radius, 0.12, 0.4)
         self.clipboard_paste_delay_ms = _clamp(self.clipboard_paste_delay_ms, 0, 5000)
         if not isinstance(self.hotwords, str):
             self.hotwords = ""

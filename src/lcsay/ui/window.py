@@ -265,7 +265,9 @@ class TitleBar(QWidget):
         row.addWidget(self.title_label)
         row.addStretch(1)
 
+        self.setProperty("desktopOnly", True)  # VR 里不许拖窗口、最小化、关闭
         self.theme_button = QPushButton(theme_text, self)
+        self.theme_button.setProperty("desktopOnly", False)
         self.theme_button.setObjectName("ThemeButton")
         self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
         self.theme_button.clicked.connect(self.theme_clicked)

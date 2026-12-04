@@ -65,6 +65,7 @@ class AboutPage(Page):
             entry.editingFinished.connect(lambda k=key: self._normalize(k))
             entry.installEventFilter(self)
             record = QPushButton(tr("录制"), card)
+            record.setProperty("desktopOnly", True)    # 要实体键盘
             record.clicked.connect(lambda _c=False, k=key: self._toggle_record(k))
             status = QLabel("", card)
             status.setProperty("role", "hint")
