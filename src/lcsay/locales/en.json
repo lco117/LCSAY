@@ -874,5 +874,10 @@
   "继续": "Resume",
   "回放这句": "Play this line",
   "点头像指认是谁": "Click the avatar to say who this is",
-  "开启说话人识别": "Turn on speaker ID"
+  "开启说话人识别": "Turn on speaker ID",
+  "试听麦克风": "Test microphone",
+  "停止试听": "Stop test",
+  "麦克风试听": "Mic test",
+  "把麦克风声音放给自己听，建议戴耳机": "Hear your own microphone; headphones recommended",
+  "麦克风试听打不开，换个设备试试": "Couldn't start the mic test; try another device"
 }

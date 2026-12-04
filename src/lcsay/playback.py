@@ -17,6 +17,7 @@ log = logging.getLogger("playback")
 
 RATE = 16000
 TAIL_S = 0.4            # 声卡缓冲里还没放完的那一截
+MONITOR_BACKLOG_S = 0.25
 
 
 class Player:
@@ -57,6 +58,55 @@ class Player:
     def duration(self) -> float:
         return len(self._pcm) / RATE
 
+    # ---------- 麦克风试听 ----------
+    @property
+    def monitoring(self) -> bool:
+        return self._monitor is not None
+
+    def start_monitor(self, device: int | None, mic_factory=None) -> bool:
+        """把麦克风直接放到播放设备上，听听自己是什么声音。打不开返回 False。"""
+        self.stop()
+        self.stop_monitor()
+        lock = threading.Lock()
+        waiting = [np.zeros(0, dtype=np.float32)]
+        keep = int(RATE * MONITOR_BACKLOG_S)
+
+        def push(chunk: np.ndarray) -> None:
+            with lock:                          # 两块声卡时钟不一样：攒多了丢旧的
+                waiting[0] = np.concatenate([waiting[0], chunk])[-keep:]
+
+        def fill(out, frames, _time=None, _status=None) -> None:
+            with lock:
+                chunk, waiting[0] = waiting[0][:frames], waiting[0][frames:]
+            out[:] = 0
+            out[:len(chunk), 0] = chunk * self.volume
+
+        opened: list[Any] = []
+        try:
+            if mic_factory is None:
+                from .audio import MicStream
+
+                mic_factory = MicStream
+            opened.append(mic_factory(device, push, blocksize_16k=320))
+            opened.append(self._open(fill))
+            for stream in opened:
+                stream.start()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("麦克风试听打不开：%s", exc)
+            for stream in opened:
+                _shut(stream)
+            return False
+        self._monitor = opened
+        return True
+
+    def stop_monitor(self) -> None:
+        streams, self._monitor = self._monitor, None
+        if streams is None:
+            return
+        for stream in streams:
+            _shut(stream)
+        self._quiet_after = time.monotonic() + TAIL_S
+
     def _open(self, callback):
         if self._opener is not None:
             return self._opener(callback)
@@ -78,6 +128,7 @@ class Player:
 
     def play(self, pcm: np.ndarray) -> bool:
         """放一段（打断正在放的）。打不开播放设备返回 False。"""
+        self.stop_monitor()
         self.stop()
         with self._lock:
             self._pcm = np.asarray(pcm, dtype=np.float32).reshape(-1)
@@ -129,6 +180,17 @@ class Player:
             return
         # 放完了的流让缓冲里剩下的走完；中途打断的立刻停
         _close(stream, "abort" if self._pos < len(self._pcm) else "stop")
+
+
+def _shut(stream: Any) -> None:
+    """麦克风流只有 stop()（自带 close），播放流还要单独 close。"""
+    for name in ("stop", "close"):
+        method = getattr(stream, name, None)
+        if method is not None:
+            try:
+                method()
+            except Exception as exc:  # noqa: BLE001
+                log.debug("关闭试听流失败：%s", exc)
 
 
 def _close(stream: Any, how: str) -> None:

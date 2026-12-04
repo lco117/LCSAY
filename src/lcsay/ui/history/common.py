@@ -14,9 +14,7 @@ from .. import icons
 from ..theme import current_tokens
 
 icons.PATHS.setdefault("back", "M15 5l-7 7 7 7")
-icons.PATHS.setdefault("play", "M8 5v14l11-7z")
 icons.PATHS.setdefault("stop", "M7 7h10v10H7z")
-icons.PATHS.setdefault("pause", "M9 5v14M15 5v14")
 icons.PATHS.setdefault(
     "ear", "M6 8.5a6 6 0 0 1 12 0c0 3-3 3.8-3.6 6.4-.4 2.6-1.8 4.1-3.9 4.1"
            "A2.5 2.5 0 0 1 8 16.5M9.5 8.5a2.5 2.5 0 0 1 5 0c0 1.5-1.5 2-2 3")

@@ -11,9 +11,12 @@ from ...audio import list_devices, match_input_device
 from ...i18n import tr
 from ...pin_model import PinStyle, default_size
 from ...ui_common import BACKEND_LABELS, MODE_LABELS, OVERLAY_THEME_LABELS
+from .. import icons
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox, lang_options
+from ..history.player import fill_output_combo, output_combo
+from ..theme import current_tokens
 from ..widgets.controls import Combo
 from ..widgets.indicators import LevelMeter
 from . import Page, PageSpec
@@ -39,6 +42,7 @@ class AsrPage(Page):
         self._render_model()
         self.refresh_devices()
         self.refresh_speaker_devices()
+        ctx.settings_changed.connect(self._on_setting)
 
     # ---------- 识别参数 ----------
     def _build_recognition(self) -> None:
@@ -56,6 +60,13 @@ class AsrPage(Page):
         self.meter = LevelMeter(card)           # 说句话看它动不动，就知道选对没有
         form.add_row("麦克风", hbox(self.device_combo, refresh, self.meter))
         self.device_combo.setSizePolicy(self.host_combo.sizePolicy())
+        self.monitor_btn = QPushButton(tr("试听麦克风"), card)
+        self.monitor_btn.setCheckable(True)
+        self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机"))
+        self.monitor_btn.clicked.connect(self._toggle_monitor)
+        self.monitor_output = output_combo(self.ctx, card)
+        form.add_row("麦克风试听", hbox(self.monitor_btn, self.monitor_output))
+        self._monitor_icon()
         form.combo("mode", "说话方式", [(k, MODE_LABELS[k]) for k in ("ptt", "vad")])
         form.combo("asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
                    on_change=lambda _v: self.models.unload_for_backend_change())
@@ -73,6 +84,48 @@ class AsrPage(Page):
         form.hint("连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，"
                   "避免同一句被翻两次；最后半句在停止时也会补上。")
         self.body.addWidget(card)
+
+    # ---------- 麦克风试听 ----------
+    @property
+    def _player(self):
+        return getattr(self.ctx.engine, "player", None)
+
+    def _toggle_monitor(self, on: bool) -> None:
+        player = self._player
+        if on and player is not None:
+            s = self.ctx.settings
+            device: int | None = s.mic_device if s.mic_device >= 0 else None
+            if s.mic_device_name:
+                found, ok = match_input_device(self._devices, s.mic_device,
+                                               s.mic_device_name, s.mic_hostapi)
+                device = found if ok else None
+            player.device, player.volume = s.playback_device, s.playback_volume
+            if not player.start_monitor(device):
+                self.ctx.flash(tr("麦克风试听打不开，换个设备试试"))
+        elif player is not None:
+            player.stop_monitor()
+        self._monitor_icon()
+
+    def _monitor_icon(self) -> None:
+        on = bool(self._player is not None and self._player.monitoring)
+        self.monitor_btn.setChecked(on)
+        self.monitor_btn.setText(tr("停止试听") if on else tr("试听麦克风"))
+        self.monitor_btn.setIcon(icons.icon("pause" if on else "play", current_tokens().dim, 14))
+
+    def _restart_monitor(self) -> None:
+        """换了麦克风或播放设备：正在试听就按新的重开。"""
+        if self._player is not None and self._player.monitoring:
+            self._toggle_monitor(True)
+
+    def hideEvent(self, event) -> None:
+        if self._player is not None and self._player.monitoring:
+            self._toggle_monitor(False)
+        super().hideEvent(event)
+
+    def _on_setting(self, key: str) -> None:
+        if key == "playback_device":
+            fill_output_combo(self.ctx, self.monitor_output)
+            self._restart_monitor()
 
     def refresh_devices(self) -> None:
         """刷新驱动列表与麦克风列表（麦克风按当前驱动过滤）。"""
@@ -131,6 +184,7 @@ class AsrPage(Page):
             s.mic_device, s.mic_device_name = device["index"], device["name"]
             s.mic_hostapi = device["hostapi"]
         self.ctx.schedule_save()
+        self._restart_monitor()
 
     # ---------- 识别模型 ----------
     def _build_model(self) -> None:

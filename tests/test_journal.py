@@ -112,6 +112,37 @@ def test_pause_holds_position_and_volume_scales():
     assert player.position == 800 / 16000
 
 
+def test_mic_monitor_passes_audio_and_mutes_speaker_channel():
+    streams = []
+
+    class Stream:
+        def __init__(self, callback):
+            self.callback, self.open = callback, True
+
+        def start(self):
+            pass
+
+        def stop(self):
+            self.open = False
+
+    def mic(_device, on_chunk, blocksize_16k):
+        streams.append(Stream(on_chunk))
+        return streams[-1]
+
+    def out(callback):
+        streams.append(Stream(callback))
+        return streams[-1]
+
+    player = Player(opener=out)
+    assert player.start_monitor(None, mic_factory=mic) and player.suppressing
+    streams[0].callback(np.full(100, 0.5, np.float32))
+    heard = np.zeros((200, 1), np.float32)
+    streams[1].callback(heard, 200)
+    assert heard[0, 0] == 0.5 and heard[150, 0] == 0
+    player.stop_monitor()
+    assert not player.monitoring and not any(s.open for s in streams)
+
+
 def test_playback_mutes_speaker_channel(monkeypatch):
     from lcsay.engine import Engine
 

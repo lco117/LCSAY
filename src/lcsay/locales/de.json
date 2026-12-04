@@ -874,5 +874,10 @@
   "继续": "Fortsetzen",
   "回放这句": "Diesen Satz abspielen",
   "点头像指认是谁": "Avatar anklicken, um den Sprecher zuzuordnen",
-  "开启说话人识别": "Sprechererkennung einschalten"
+  "开启说话人识别": "Sprechererkennung einschalten",
+  "试听麦克风": "Mikrofon anhören",
+  "停止试听": "Anhören beenden",
+  "麦克风试听": "Mikrofontest",
+  "把麦克风声音放给自己听，建议戴耳机": "Eigenes Mikrofon hören; Kopfhörer empfohlen",
+  "麦克风试听打不开，换个设备试试": "Mikrofontest startet nicht; anderes Gerät probieren"
 }

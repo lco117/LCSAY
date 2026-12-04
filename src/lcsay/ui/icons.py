@@ -40,6 +40,8 @@ PATHS: dict[str, str] = {
     "refresh": "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
     "folder": "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
     "copy": "M9 9h11v11H9zM5 15H4V4h11v1",
+    "play": "M8 5v14l11-7z",
+    "pause": "M9 5v14M15 5v14",
 }
 
 #: 标题栏三个窗口按钮：12×12 视框、细线
