@@ -849,5 +849,12 @@
   "抖音": "Douyin",
   "VRChat 里": "En VRChat",
   "朋友推荐": "Un amigo",
-  "其它": "Otro"
+  "其它": "Otro",
+  "输出风格": "Estilo de salida",
+  "原样": "Normal",
+  "高情商": "Diplomático",
+  "猫娘": "Chica gato",
+  "傲娇": "Tsundere",
+  "只改译文的语气，原文照旧；下一句起生效": "Solo cambia el tono de la traducción, no el original; se aplica desde la siguiente frase",
+  "输出风格仅支持「OpenAI 兼容端点」翻译引擎": "El estilo de salida requiere el motor de traducción compatible con OpenAI"
 }

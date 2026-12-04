@@ -44,6 +44,8 @@ from ...i18n import tr
 from ...outputs import set_clipboard
 from ...palette import blend
 from ...paths import history_path
+from ...settings import ENGINE_OPENAI
+from ...styles import STYLE_LABELS
 from ...ui_common import (
     CHANNEL_LABELS,
     COLLAPSE_HINT,
@@ -312,10 +314,24 @@ class ChannelCard(QFrame):
         self.state.setProperty("role", "hint")
         text.addWidget(self.title)
         text.addLayout(pair)
+        self._text = text
         text.addWidget(self.state)
         layout.addLayout(text, 1)
         self.right = QHBoxLayout()
         layout.addLayout(self.right)
+
+    def add_style_row(self) -> Combo:
+        """语言行下面加一行「输出风格」下拉。"""
+        label = QLabel(tr("输出风格"), self)
+        label.setProperty("role", "hint")
+        combo = Combo(self)
+        combo.setMinimumWidth(LANG_COMBO_MIN_W)
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        row.addWidget(label)
+        row.addWidget(combo, 1)
+        self._text.insertLayout(2, row)          # 标题、语言行之后
+        return combo
 
     def set_tokens(self, tokens: Tokens) -> None:
         self.icon.setPixmap(icons.pixmap(self.icon_name, tokens.accent, 18,
@@ -435,7 +451,11 @@ class HomePage(Page):
                 key = f"{prefix}{side}_lang"
                 _fill(combo, lang_options(key == "speaker_source_lang", with_code=False))
                 combo.currentIndexChanged.connect(
-                    lambda i, c=combo, k=key: self._on_language(k, c.itemData(i)))
+                    lambda i, c=combo, k=key: self._on_choice(k, c.itemData(i)))
+        self.style_combo = self.mic_card.add_style_row()
+        _fill(self.style_combo, [(key, tr(label)) for key, label in STYLE_LABELS.items()])
+        self.style_combo.currentIndexChanged.connect(
+            lambda i: self._on_choice("output_style", self.style_combo.itemData(i)))
         row.addWidget(self.mic_card, 1)
         row.addWidget(self.speaker_card, 1)
         self.body.addLayout(row)
@@ -447,14 +467,20 @@ class HomePage(Page):
         _select(self.mic_card.source, s.source_lang)
         _select(self.mic_card.target, s.target_lang)
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
+        _select(self.style_combo, s.active_style)
+        supported = s.engine == ENGINE_OPENAI
+        self.style_combo.setEnabled(supported)
+        self.style_combo.setToolTip(
+            tr("只改译文的语气，原文照旧；下一句起生效") if supported
+            else tr("输出风格仅支持「OpenAI 兼容端点」翻译引擎"))
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
         _select(self.speaker_card.source, s.speaker_source_lang)
         _select(self.speaker_card.target, s.speaker_target_lang)
         self._on_speaker_listening(bool(s.speaker_enabled), hotkey=speaker_hk)
 
-    def _on_language(self, key: str, value: object) -> None:
-        """首页改语言：写回设置，其它页的表单跟着刷新；下一句起生效。"""
-        if not value or getattr(self.ctx.settings, key) == value:
+    def _on_choice(self, key: str, value: object) -> None:
+        """首页改语言 / 输出风格：写回设置，其它页的表单跟着刷新；下一句起生效。"""
+        if value is None or getattr(self.ctx.settings, key) == value:
             return
         setattr(self.ctx.settings, key, str(value))
         self.ctx.schedule_save()
