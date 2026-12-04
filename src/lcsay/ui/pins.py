@@ -163,9 +163,7 @@ class SpeakerPinController(QObject):
             self.window.configure_style(tokens)
 
     def _on_setting(self, key: str) -> None:
-        if key == "speaker_pin" and self.ctx.settings.speaker_pin:
-            self.open()                          # 用户刚勾上「显示窗口」：马上能看到在哪
-        elif key == "speaker_pin" or key in PIN_KEYS:
+        if key == "speaker_pin" or key in PIN_KEYS:
             self.sync()
 
     def sync(self) -> None:

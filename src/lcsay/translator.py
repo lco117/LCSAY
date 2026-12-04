@@ -39,7 +39,6 @@ from .settings import (
     LANG_NAMES,
     SERVICE_ENGINES,
 )
-from .styles import style_prompt
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")
@@ -81,7 +80,7 @@ class TranslatorConfig:
     retry_on_untranslated: bool = True
     bili_mode: bool = True
     proxy: str = ""
-    style: str = ""                      # 译文输出风格 id（styles.py）
+    style: str = ""                      # 追加到系统提示词的风格行（styles.py），空 = 原样
 
 
 class TranslatorError(RuntimeError):
@@ -408,6 +407,9 @@ class LLMTranslator:
             return None
         return for_translated(sentence, target)
 
+    def _style_suffix(self) -> str:
+        return f"\n{self.cfg.style}" if self.cfg.style else ""
+
     def _localize(self, dst: str) -> str:
         return for_translated(dst, HANT) if self.cfg.target_lang == HANT else dst
 
@@ -477,7 +479,7 @@ class LLMTranslator:
         messages = [
             {"role": "system", "content": template
                 .replace("{source}", self._source_name())
-                .replace("{target}", self._target_name()) + style_prompt(self.cfg.style)},
+                .replace("{target}", self._target_name()) + self._style_suffix()},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]
         content = self._chat(messages)
@@ -621,7 +623,7 @@ class LLMTranslator:
         user = SENTENCE_TEMPLATE.format(target=self._target_name(), sentence=sentence)
         try:
             content = self._raw_chat(
-                SENTENCE_SYSTEM + style_prompt(self.cfg.style), user, raw_user=True)
+                SENTENCE_SYSTEM + self._style_suffix(), user, raw_user=True)
         except TranslatorError:
             return None
         dst = self._clean_text_out(content)

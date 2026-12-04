@@ -44,8 +44,6 @@ from ...i18n import tr
 from ...outputs import set_clipboard
 from ...palette import blend
 from ...paths import history_path
-from ...settings import SERVICE_ENGINES
-from ...styles import STYLE_LABELS
 from ...ui_common import (
     CHANNEL_LABELS,
     COLLAPSE_HINT,
@@ -66,6 +64,7 @@ from ..theme import Tokens, current_tokens
 from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
+from ..widgets.stylebar import StyleBar, StylePanel, refresh_bar
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.home")
@@ -320,18 +319,15 @@ class ChannelCard(QFrame):
         self.right = QHBoxLayout()
         layout.addLayout(self.right)
 
-    def add_style_row(self) -> Combo:
-        """语言行下面加一行「输出风格」下拉。"""
-        label = QLabel(tr("输出风格"), self)
+    def add_row(self, title: str, widget: QWidget) -> None:
+        """语言行下面加一行「名称 + 控件」。两张卡各加一行，高度才对得齐。"""
+        label = QLabel(tr(title), self)
         label.setProperty("role", "hint")
-        combo = Combo(self)
-        combo.setMinimumWidth(LANG_COMBO_MIN_W)
         row = QHBoxLayout()
-        row.setSpacing(6)
+        row.setSpacing(8)
         row.addWidget(label)
-        row.addWidget(combo, 1)
+        row.addWidget(widget, 1)
         self._text.insertLayout(2, row)          # 标题、语言行之后
-        return combo
 
     def set_tokens(self, tokens: Tokens) -> None:
         self.icon.setPixmap(icons.pixmap(self.icon_name, tokens.accent, 18,
@@ -452,10 +448,20 @@ class HomePage(Page):
                 _fill(combo, lang_options(key == "speaker_source_lang", with_code=False))
                 combo.currentIndexChanged.connect(
                     lambda i, c=combo, k=key: self._on_choice(k, c.itemData(i)))
-        self.style_combo = self.mic_card.add_style_row()
-        _fill(self.style_combo, [(key, tr(label)) for key, label in STYLE_LABELS.items()])
-        self.style_combo.currentIndexChanged.connect(
-            lambda i: self._on_choice("output_style", self.style_combo.itemData(i)))
+        self.style_bar = StyleBar(self.mic_card)
+        self.style_panel = StylePanel(self.ctx.settings, self.style_bar, self)
+        self.style_bar.more_clicked.connect(self.style_panel.toggle)
+        self.style_bar.chosen.connect(self.style_panel.pick)
+        self.style_panel.changed.connect(self._on_style_changed)
+        self.mic_card.add_row("风格", self.style_bar)
+        self.pin_combo = Combo(self.speaker_card)
+        self.pin_combo.setMinimumWidth(LANG_COMBO_MIN_W)
+        self.pin_combo.setFixedHeight(36)
+        self.pin_combo.addItem(tr("监听时显示"), True)
+        self.pin_combo.addItem(tr("不显示"), False)
+        self.pin_combo.currentIndexChanged.connect(
+            lambda i: self._on_choice("speaker_pin", self.pin_combo.itemData(i)))
+        self.speaker_card.add_row("字幕窗口", self.pin_combo)
         row.addWidget(self.mic_card, 1)
         row.addWidget(self.speaker_card, 1)
         self.body.addLayout(row)
@@ -467,24 +473,27 @@ class HomePage(Page):
         _select(self.mic_card.source, s.source_lang)
         _select(self.mic_card.target, s.target_lang)
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
-        _select(self.style_combo, s.active_style)
-        supported = s.engine not in SERVICE_ENGINES
-        self.style_combo.setEnabled(supported)
-        self.style_combo.setToolTip(
-            tr("只改译文的语气，原文照旧；下一句起生效") if supported
-            else tr("DeepL 和 Google 翻译不支持输出风格"))
+        refresh_bar(self.style_bar, s)
+        self.pin_combo.blockSignals(True)
+        self.pin_combo.setCurrentIndex(0 if s.speaker_pin else 1)
+        self.pin_combo.blockSignals(False)
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
         _select(self.speaker_card.source, s.speaker_source_lang)
         _select(self.speaker_card.target, s.speaker_target_lang)
         self._on_speaker_listening(bool(s.speaker_enabled), hotkey=speaker_hk)
 
     def _on_choice(self, key: str, value: object) -> None:
-        """首页改语言 / 输出风格：写回设置，其它页的表单跟着刷新；下一句起生效。"""
+        """首页改语言 / 字幕窗口：写回设置，其它页的表单跟着刷新；下一句起生效。"""
         if value is None or getattr(self.ctx.settings, key) == value:
             return
-        setattr(self.ctx.settings, key, str(value))
+        setattr(self.ctx.settings, key, value)
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit(key)
+
+    def _on_style_changed(self) -> None:
+        refresh_bar(self.style_bar, self.ctx.settings)
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("output_style")
 
     def _on_speaker_listening(self, on: bool, hotkey: str | None = None) -> None:
         if hotkey is None:

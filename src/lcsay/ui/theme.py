@@ -226,6 +226,18 @@ QPushButton[kind="link"] {{
     border: 0; padding: 0; min-height: 18px; text-align: left; color: {t.accent_text};
 }}
 QPushButton[kind="link"]:hover {{ background: transparent; text-decoration: underline; }}
+QFrame[role="segment"] {{
+    background: {t.bg}; border: 1px solid {t.border}; border-radius: 9px;
+}}
+QPushButton[kind="segment"] {{
+    min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; font-size: 12px;
+}}
+QPushButton[kind="segment"]:checked {{ background: {t.accent}; color: {t.accent_fg}; }}
+QPushButton[kind="segment"]:disabled:checked {{ background: {t.track}; color: {t.dim}; }}
+QFrame[role="popover"] {{
+    background: {t.surface}; border: 1px solid {t.accent}; border-radius: 12px;
+}}
+QFrame[role="popover"] QLabel {{ background: transparent; }}
 QPushButton[kind="ghost"] {{ border: 0; color: {t.dim}; }}
 QPushButton[kind="ghost"]:hover {{ color: {t.text}; }}
 

@@ -21,7 +21,7 @@ from pathlib import Path
 
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
-from .styles import NO_STYLE, STYLE_LABELS
+from .styles import NO_STYLE, format_custom, is_known, parse_custom, style_line
 
 log = logging.getLogger("settings")
 
@@ -534,6 +534,8 @@ class Settings:
     custom_langs: str = ""
     # 译文输出风格（见 styles.py）；只有大模型端点生效，见 active_style
     output_style: str = NO_STYLE
+    style_recent: str = "tsundere"       # 首页第四个风格按钮：最近用过的另一种
+    custom_styles: str = ""              # 自定义风格：一行一个 `名称=一句话说明`
     timeout_s: float = 12.0
     # DeepL / Google 的密钥分开存：切引擎时上面那个 api_key 会被预设覆盖，这两个不动
     deepl_api_key: str = ""
@@ -803,8 +805,13 @@ class Settings:
             # 端口可以改，base_url 跟着它走：本地服务永远是回环地址。
             self.base_url = f"http://127.0.0.1:{int(self.mt_local_port)}/v1"
             self.model = "index-translate-2b"
-        if self.output_style not in STYLE_LABELS:
+        if not isinstance(self.custom_styles, str):
+            self.custom_styles = ""
+        self.custom_styles = format_custom(parse_custom(self.custom_styles))
+        if not is_known(self.output_style, self.custom_styles):
             self.output_style = NO_STYLE
+        if not is_known(self.style_recent, self.custom_styles):
+            self.style_recent = "tsundere"
         if not isinstance(self.custom_langs, str):
             self.custom_langs = ""
         refresh_languages(self.custom_langs)
@@ -988,8 +995,13 @@ class Settings:
 
     @property
     def active_style(self) -> str:
-        """实际生效的输出风格。换到不支持的引擎时选择照样留着，切回来继续用。"""
-        return NO_STYLE if self.engine in SERVICE_ENGINES else self.output_style
+        """实际生效的那行风格提示词（原样为空串）。
+
+        机器翻译服务不吃提示词；换过去时选择照样留着，换回来继续用。
+        """
+        if self.engine in SERVICE_ENGINES:
+            return ""
+        return style_line(self.output_style, self.custom_styles)
 
     @property
     def device(self) -> int | None:

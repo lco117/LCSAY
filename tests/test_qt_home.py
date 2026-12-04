@@ -172,17 +172,55 @@ def test_language_combos_write_settings(qtbot, ctx):
     win.allow_close()
 
 
-def test_output_style_combo_follows_engine(qtbot, ctx):
+def _checked(page) -> str:
+    return next(b.property("style_id") for b in page.style_bar.buttons if b.isChecked())
+
+
+def test_style_bar_writes_and_follows_engine(qtbot, ctx):
     win, page = _home(qtbot, ctx)
-    combo = page.style_combo
-    assert combo.isEnabled() and combo.currentData() == ""         # 默认引擎就能选
-    combo.setCurrentIndex(combo.findData("catgirl"))
-    assert ctx.settings.output_style == "catgirl"
-    combo.setCurrentIndex(combo.findData(""))                      # 选回原样（空串）也要写回
+    assert page.style_bar.isEnabled() and _checked(page) == ""         # 默认引擎就能选
+    page.style_bar.buttons[2].click()
+    assert ctx.settings.output_style == "catgirl" and _checked(page) == "catgirl"
+    page.style_bar.buttons[0].click()                              # 选回原样（空串）也要写回
     assert ctx.settings.output_style == ""
-    combo.setCurrentIndex(combo.findData("tsundere"))
+    page.style_panel.pick("tsundere")
     ctx.settings.apply_engine_preset(ENGINE_DEEPL)
     page._refresh_channels()
-    assert not combo.isEnabled() and combo.currentData() == ""
+    assert not page.style_bar.isEnabled() and _checked(page) == ""
     assert ctx.settings.output_style == "tsundere"                 # 置灰不丢选择
+    win.allow_close()
+
+
+def test_custom_style_add_edit_delete(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    win.show()
+    panel = page.style_panel
+    page.style_bar.more.click()
+    assert panel.isVisible()
+    panel.edit("")
+    panel.save()                                                   # 空的存不下
+    assert ctx.settings.custom_styles == "" and panel.isVisible()
+    panel.name_edit.setText("古风")
+    panel.desc_edit.setText("用文言腔调翻译")
+    panel.save()
+    assert ctx.settings.output_style == "custom:古风" and not panel.isVisible()
+    assert page.style_bar.buttons[3].text() == "古风" and _checked(page) == "custom:古风"
+    page.style_bar.buttons[0].click()
+    assert page.style_bar.buttons[3].text() == "古风"                # 最近用过的留在第四个
+    panel.edit("古风")
+    panel.name_edit.setText("文言")
+    panel.save()
+    assert ctx.settings.custom_styles == "文言=用文言腔调翻译"
+    panel.delete("文言")
+    assert ctx.settings.output_style == "" and ctx.settings.custom_styles == ""
+    assert ctx.settings.style_recent == "tsundere"
+    win.allow_close()
+
+
+def test_caption_window_choice(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    page.pin_combo.setCurrentIndex(1)
+    assert ctx.settings.speaker_pin is False
+    page.pin_combo.setCurrentIndex(0)
+    assert ctx.settings.speaker_pin is True
     win.allow_close()

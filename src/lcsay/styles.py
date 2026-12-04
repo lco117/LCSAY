@@ -1,6 +1,7 @@
 """译文输出风格：在翻译提示词里多加一行，只改译文的语气，原文照旧是识别结果。
 
-只有能听懂提示词的大模型端点用得上（见 `Settings.active_style`）。
+只有听得懂提示词的大模型端点用得上（见 `Settings.active_style`）。
+除内置几种外，用户可以自己加：一个名称加一句话说明，配置里一行一个 `名称=说明`。
 """
 
 from __future__ import annotations
@@ -23,8 +24,49 @@ _STYLE_LINES: dict[str, str] = {
     "tsundere": "译文风格：傲娇。用嘴硬心软的傲娇语气翻译，但不改变要表达的事情。",
 }
 
+CUSTOM_PREFIX = "custom:"
+#: 名称要放得进首页按钮，说明只是提示词里的一行
+NAME_MAX = 8
+DESC_MAX = 60
 
-def style_prompt(style: str) -> str:
-    """要追加到系统提示词后面的内容；原样或不认识的 id 返回空串。"""
-    line = _STYLE_LINES.get(style or NO_STYLE)
-    return f"\n{line}" if line else ""
+
+def _one_line(text: str, limit: int) -> str:
+    return " ".join((text or "").split())[:limit].strip()
+
+
+def clean_name(name: str) -> str:
+    return _one_line((name or "").replace("=", " "), NAME_MAX)
+
+
+def clean_desc(desc: str) -> str:
+    return _one_line(desc, DESC_MAX)
+
+
+def parse_custom(text: str) -> dict[str, str]:
+    """配置里那段文字 → {名称: 说明}（按书写顺序；缺名称或说明的行跳过）。"""
+    found: dict[str, str] = {}
+    for line in (text or "").splitlines():
+        raw_name, _, raw_desc = line.partition("=")
+        name, desc = clean_name(raw_name), clean_desc(raw_desc)
+        if name and desc:
+            found[name] = desc
+    return found
+
+
+def format_custom(styles: dict[str, str]) -> str:
+    return "\n".join(f"{name}={desc}" for name, desc in styles.items())
+
+
+def is_known(style: str, custom: str = "") -> bool:
+    if style in STYLE_LABELS:
+        return True
+    return (style.startswith(CUSTOM_PREFIX)
+            and style[len(CUSTOM_PREFIX):] in parse_custom(custom))
+
+
+def style_line(style: str, custom: str = "") -> str:
+    """发给模型的那一行；原样或不认识的 id 返回空串。"""
+    if style.startswith(CUSTOM_PREFIX):
+        desc = parse_custom(custom).get(style[len(CUSTOM_PREFIX):], "")
+        return f"译文风格：{desc}" if desc else ""
+    return _STYLE_LINES.get(style, "")

@@ -7,7 +7,7 @@ import pytest
 from lcsay.cache import TranslationCache
 from lcsay.incr import IncrementalTranslator
 from lcsay.settings import ENGINE_DEEPL, ENGINE_INDEX, ENGINE_OPENAI, Settings
-from lcsay.styles import STYLE_LABELS, style_prompt
+from lcsay.styles import STYLE_LABELS, parse_custom, style_line
 from lcsay.translator import (
     SENTENCE_SYSTEM,
     SYSTEM_PROMPT,
@@ -31,13 +31,14 @@ def _recording(monkeypatch, reply: str, **cfg):
 
 def test_every_preset_but_plain_adds_a_line():
     for style in STYLE_LABELS:
-        assert bool(style_prompt(style)) is bool(style)
-    assert style_prompt("nonsense") == ""
+        assert bool(style_line(style)) is bool(style)
+    assert style_line("nonsense") == ""
 
 
 def test_style_applies_to_llm_engines_only():
     s = Settings(output_style="catgirl")
-    for engine, expected in ((ENGINE_OPENAI, "catgirl"), (ENGINE_INDEX, "catgirl")):
+    for engine, expected in ((ENGINE_OPENAI, style_line("catgirl")),
+                             (ENGINE_INDEX, style_line("catgirl"))):
         s.apply_engine_preset(engine)
         assert s.active_style == expected
         translator = build_translator(s)
@@ -46,6 +47,16 @@ def test_style_applies_to_llm_engines_only():
     s.apply_engine_preset(ENGINE_DEEPL)
     assert s.active_style == ""
     assert s.output_style == "catgirl"          # 换引擎不丢选择
+
+
+def test_custom_style_is_one_prompt_line():
+    s = Settings.from_dict({"custom_styles": "古风=用文言腔调翻译\n坏行\n名=",
+                            "output_style": "custom:古风", "style_recent": "custom:没有"})
+    assert parse_custom(s.custom_styles) == {"古风": "用文言腔调翻译"}
+    assert s.active_style == "译文风格：用文言腔调翻译"
+    assert s.style_recent == "tsundere"
+    gone = Settings.from_dict({"output_style": "custom:古风"})
+    assert gone.output_style == ""
 
 
 def test_unknown_style_in_config_falls_back_to_plain():
@@ -64,15 +75,15 @@ def test_plain_prompts_are_unchanged(monkeypatch):
 
 def test_styled_prompts_keep_recognized_source(monkeypatch):
     reply = '[{"src":"你好喵","dst":"こんにちはにゃ"}]'
-    translator, systems = _recording(monkeypatch, reply, style="catgirl")
+    translator, systems = _recording(monkeypatch, reply, style=style_line("catgirl"))
     assert translator.translate_batch(["你好"]) == [("你好", "こんにちはにゃ")]
     assert translator.translate_window("你好")[0] == "你好"
-    assert all(system.endswith(style_prompt("catgirl")) for system in systems)
+    assert all(system.endswith("\n" + style_line("catgirl")) for system in systems)
 
 
 def test_same_language_rewrite_asks_the_model(monkeypatch):
     translator, systems = _recording(
-        monkeypatch, "你今天真好看喵", style="catgirl",
+        monkeypatch, "你今天真好看喵", style=style_line("catgirl"),
         source_lang="zh", target_lang="zh-Hant")
     translator.translate_window("你真好看")
     assert systems

@@ -327,7 +327,9 @@ def test_controller_close_turns_channel_off(qtbot, ctx):
     assert controller.window is None
     assert ctx.settings.speaker_pin is False and ctx.settings.speaker_enabled is False
     ctx.settings.speaker_pin = True
-    ctx.settings_changed.emit("speaker_pin")             # 设置页重新勾上：窗口回来
+    ctx.settings_changed.emit("speaker_pin")             # 重新勾上、没在监听：不弹
+    assert controller.window is None
+    ctx.speaker.listening_changed.emit(True)             # 开始监听：窗口回来
     assert controller.window is not None and controller.window.rows == []
     controller.close()
 
