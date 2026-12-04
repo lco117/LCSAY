@@ -100,6 +100,18 @@ def wav_path():
 
 
 @pytest.fixture(autouse=True)
+def _isolated_history(monkeypatch, tmp_path_factory):
+    """会话记录默认是开的：测试里跑到引擎时绝不能写进用户真实的数据目录。"""
+    from lcsay import history_store, journal
+
+    def sandbox():
+        return tmp_path_factory.getbasetemp() / "history-sandbox"
+
+    monkeypatch.setattr(history_store, "history_dir", sandbox)
+    monkeypatch.setattr(journal, "history_dir", sandbox)
+
+
+@pytest.fixture(autouse=True)
 def _collect_qt_garbage(request):
     """界面测试留下的引用环要在主线程回收。
 

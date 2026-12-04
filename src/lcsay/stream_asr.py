@@ -79,6 +79,8 @@ class RollingStreamASR:
         self._unheard = False     # 上次解码之后又进了人声
         self._since_pass = 0
         self.last_infer_ms = 0.0
+        #: 最近一句定稿对应的整段音频（`on_final` 回调里读）
+        self.final_audio = np.zeros(0, dtype=np.float32)
         self.passes = 0
         self.forced_final = 0     # 窗口溢出强制定稿次数（长句会踩到，可观测）
         self.skipped = 0          # 抢不到会话锁而跳过的轮数（正式识别优先）
@@ -265,6 +267,7 @@ class RollingStreamASR:
         """把当前这句落地并清空窗口（静音达标 / 窗口溢出 / stop 都走这里）。"""
         text = self._hyp.strip()
         if text and self.on_final is not None:
+            self.final_audio = self._audio()
             self.on_final(text)
         self._clear()
 

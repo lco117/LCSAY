@@ -1,0 +1,111 @@
+"""会话记录服务与引擎接线。"""
+
+from __future__ import annotations
+
+from types import SimpleNamespace
+
+import numpy as np
+import pytest
+
+from lcsay.history_store import RATE
+from lcsay.journal import Journal
+from lcsay.playback import Player
+from lcsay.settings import Settings
+from lcsay.voiceprint import STATUS_MULTI, Analysis, Span
+
+VEC = np.array([1.0, 0.0], np.float32)
+
+
+class FakeModels:
+    def __init__(self):
+        self.status = ""
+        self.analysed = 0
+
+    def analyse(self, x):
+        self.analysed += 1
+        return Analysis(3.0, self.status, None if self.status else VEC)
+
+    def split(self, x, should_stop=None):
+        return [Span(0, len(x) // 2, "voice", 2.0, VEC)]
+
+
+def make(tmp_path, **kw):
+    settings = Settings(**kw)
+    events: list = []
+    journal = Journal(lambda: settings, emit=lambda n, p: events.append((n, p)),
+                      transcribe=lambda x: "切出段", root=tmp_path / "history")
+    fake = FakeModels()
+    journal._models = fake
+    journal._trim = lambda pcm: pcm
+    return journal, settings, events, fake
+
+
+def speech():
+    return np.full(3 * RATE, 0.1, np.float32)
+
+
+def test_disabled_history_records_nothing(tmp_path):
+    journal, *_ = make(tmp_path, history_enabled=False)
+    assert journal.line("speaker", "x", speech()) is None
+    assert not (tmp_path / "history").exists()
+
+
+def test_audio_off_by_default_and_mic_never_identified(tmp_path):
+    journal, settings, _events, fake = make(tmp_path)
+    assert settings.history_audio is False and settings.speaker_id_enabled is False
+    settings.speaker_id_enabled = True
+    line = journal.line("mic", "我说的", speech())
+    assert journal.wait_idle()
+    assert journal.store.line(line)["audio"] == "" and fake.analysed == 0
+    journal.close()
+
+
+def test_speaker_lines_are_labelled_and_multi_lines_split(tmp_path):
+    journal, _settings, events, fake = make(tmp_path, history_audio=True, speaker_id_enabled=True)
+    journal.line("speaker", "一", speech())
+    journal.line("speaker", "二", speech())
+    assert journal.wait_idle()
+    labels = [p for n, p in events if n == "speaker_label"]
+    assert [p["src"] for p in labels] == ["一", "二"] and labels[0]["number"] == 1
+    fake.status = STATUS_MULTI
+    mixed = journal.line("speaker", "混在一起", speech())
+    assert journal.wait_idle()
+    (part,) = journal.store.line(mixed)["parts"]
+    assert part["person"] == labels[0]["person"] and part["text"] == "切出段"
+    journal.close()
+
+
+def test_engine_links_translation_to_the_recorded_line(tmp_path):
+    from lcsay.engine import Engine
+
+    settings = Settings(osc_enabled=False)
+    engine = Engine(lambda: settings)
+    engine.journal = Journal(lambda: settings, root=tmp_path / "history")
+    fed: list = []
+    engine.feed_sentence = lambda *a, **k: fed.append((a, k))
+    engine._on_speaker_final("こんにちは", speech(), 12.0)
+    ((_args, kwargs),) = fed
+    line = kwargs["meta"]["line"]
+    engine._on_published("你好", "こんにちは", {"channel": "speaker", "line": line})
+    assert engine.journal.store.line(line)["dst"] == "你好"
+    engine.journal.close()
+
+
+def test_playback_mutes_speaker_channel(monkeypatch):
+    from lcsay.engine import Engine
+
+    class Stream:
+        def start(self):
+            pass
+
+        stop = abort = close = start
+
+    engine = Engine(lambda: Settings())
+    engine.player = Player(opener=lambda callback: Stream())
+    seen: list = []
+    engine._speaker_rolling = SimpleNamespace(feed=lambda c: seen.append(float(np.abs(c).max())))
+    engine._on_speaker_audio(np.ones(16, np.float32))
+    assert engine.player.play(np.ones(RATE, np.float32))
+    engine._on_speaker_audio(np.ones(16, np.float32))
+    assert seen == [pytest.approx(1.0), 0.0]
+    engine.player.stop()

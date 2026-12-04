@@ -222,7 +222,7 @@ def test_caption_delivers_only_when_asked():
     settings.osc_enabled = False
     engine, events = _engine(settings)
     fed: list[tuple[str, object]] = []
-    engine.feed_sentence = lambda sentence, stt_ms=None: fed.append((sentence, stt_ms))
+    engine.feed_sentence = lambda sentence, stt_ms=None, **_: fed.append((sentence, stt_ms))
 
     caption = engine._caption
     caption.deliver = False

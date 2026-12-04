@@ -579,6 +579,14 @@ class Settings:
     speaker_pin_theme: str = "auto"        # auto（跟随主界面）| dark | light
     # 扬声器通道**不加**音量门限：它的信号本来就有内容，多一道阈值只会漏句。
 
+    # ---- 会话历史与说话人识别 ----
+    # 每次启动一个会话：文字默认记；每句的录音与认人默认关。
+    history_enabled: bool = True
+    history_audio: bool = False
+    history_keep_days: int = 30            # 录音保留天数，0 = 永久
+    history_max_gb: float = 2.0            # 录音总量上限
+    speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
+
     # ---- 麦克风音量门限（只作用于麦克风）----
     # 开着外放的人希望"小的小的大"的都不投递：能量不到阈值的音频段整段丢掉。
     # 判据是均方根换算成 dBFS（满幅 0 dB，正常说话 -40 ~ -20 dB）。
@@ -868,6 +876,8 @@ class Settings:
         self.ocr_stable_frames = _clamp(self.ocr_stable_frames, 1, 10)
         self.speaker_pin_x = _clamp(self.speaker_pin_x, -10000, 10000)
         self.speaker_pin_y = _clamp(self.speaker_pin_y, -10000, 10000)
+        self.history_keep_days = _clamp(self.history_keep_days, 0, 3650)
+        self.history_max_gb = _clampf(self.history_max_gb, 0.1, 200.0)
 
     def apply_first_run_languages(self, ui_lang: str) -> bool:
         """第一次进向导时，把三条通道的语言对按界面语言定下来。

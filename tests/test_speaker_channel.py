@@ -345,7 +345,7 @@ def test_final_goes_into_translation_as_speaker_channel():
     engine, events, _ = make_engine()
     engine._speaker_rolling = FakeRolling()
     delivered: list[tuple[str, str]] = []
-    engine.feed_sentence = lambda text, stt_ms=None, channel="mic": delivered.append(
+    engine.feed_sentence = lambda text, stt_ms=None, channel="mic", **_: delivered.append(
         (text, channel))
     engine._on_speaker_final("  一句定稿的话  ")
     assert delivered == [("一句定稿的话", "speaker")]

@@ -1,0 +1,267 @@
+"""会话记录的后台服务：引擎把「一句定稿 + 它的音频」交过来，别的都在这里做。
+
+记一行文字是同步的（引擎马上要用句号把译文挂回来）；裁静音、写录音、认人、
+切多人句全在自己的工作线程里，和翻译链路并行，慢了也不拖住出字。
+
+麦克风只记文字和录音，从不提声纹。
+"""
+
+from __future__ import annotations
+
+import logging
+import queue
+import threading
+import time
+from collections.abc import Callable
+from pathlib import Path
+
+import numpy as np
+
+from . import speaker_models
+from .history_store import RATE, HistoryStore, history_dir
+from .i18n import tr
+from .speakers import SpeakerBook, make_part
+from .vad import SileroVadModel, default_model_path, trim_silence
+from .voiceprint import STATUS_MULTI, VoiceModels
+
+log = logging.getLogger("journal")
+
+MAX_BACKLOG = 20          # 认人排队超过这么多句就先只记录音
+PURGE_EVERY = 50          # 每写这么多条录音清理一次
+CLOSE_WAIT_S = 1.5
+GB = 1024 ** 3
+
+
+class Journal:
+    def __init__(self, settings_provider, emit: Callable[[str, dict], None] | None = None,
+                 transcribe: Callable[[np.ndarray], str] | None = None,
+                 root: Path | None = None) -> None:
+        self._settings = settings_provider
+        self._emit = emit or (lambda _name, _payload: None)
+        self._transcribe = transcribe
+        self._root = root
+        self._lock = threading.RLock()
+        #: 声纹模型和分人状态一次只给一个线程用（工作线程与界面上的手动标记）
+        self.speaker_lock = threading.Lock()
+        self._store: HistoryStore | None = None
+        self._session = ""
+        self._models: VoiceModels | None = None
+        self._models_failed = False
+        self._warned_missing = False
+        self._vad: SileroVadModel | None = None
+        self._jobs: queue.Queue = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self._closing = False
+        self._saved = 0
+
+    # ---------- 基础 ----------
+    def _flag(self, name: str) -> bool:
+        return bool(getattr(self._settings(), name, False))
+
+    @property
+    def store(self) -> HistoryStore:
+        with self._lock:
+            if self._store is None:
+                self._store = HistoryStore(self._root)
+            return self._store
+
+    @property
+    def session(self) -> str:
+        """本次启动的会话号；还没说过话就是空串。"""
+        return self._session
+
+    def book(self) -> SpeakerBook:
+        return SpeakerBook(self.store)
+
+    def models(self) -> VoiceModels | None:
+        """声纹模型：下载齐了才建；建失败只记一次，不反复试。"""
+        with self._lock:
+            if self._models is not None or self._models_failed:
+                return self._models
+            if not speaker_models.status()["installed"]:
+                return None
+            try:
+                self._models = VoiceModels(speaker_models.embed_path(),
+                                           speaker_models.segmentation_path())
+            except Exception as exc:  # noqa: BLE001
+                self._models_failed = True
+                log.warning("加载说话人识别模型失败：%s", exc)
+            return self._models
+
+    def reset_models(self) -> None:
+        """模型刚下载好：忘掉之前的失败。"""
+        with self._lock:
+            self._models_failed = self._warned_missing = False
+
+    # ---------- 引擎入口 ----------
+    def line(self, channel: str, text: str, audio: np.ndarray | None = None) -> int | None:
+        """记一句。返回句号；记录关着或写不了返回 None。"""
+        text = (text or "").strip()
+        if not text or self._closing or not self._flag("history_enabled"):
+            return None
+        pcm = None if audio is None or not len(audio) else np.array(audio, dtype=np.float32)
+        seconds = 0.0 if pcm is None else len(pcm) / RATE
+        try:
+            with self._lock:
+                if not self._session:
+                    self._session = self.store.new_session()
+            number = self.store.add_line(self._session, channel, text,
+                                         ts=time.time() - seconds, seconds=seconds)
+        except Exception as exc:  # noqa: BLE001 - 记录失败不能影响出字
+            log.warning("写会话记录失败：%s", exc)
+            return None
+        if pcm is not None:                   # 没音频的句子等译文回来时再通知界面
+            self._submit(("audio", number, channel, pcm))
+        return number
+
+    def translated(self, line: int, dst: str) -> None:
+        try:
+            self.store.add_translation(int(line), dst)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("回填译文失败：%s", exc)
+            return
+        self._changed()
+
+    def backfill(self) -> None:
+        """扬声器通道停下时回头补标一次。"""
+        if self._session and self._flag("speaker_id_enabled"):
+            self._submit(("backfill",))
+
+    def maintain(self) -> None:
+        """按保留天数和容量上限清理录音（启动时、改了设置时调）。"""
+        if self._root is not None or (history_dir() / "history.db").is_file():
+            self._submit(("purge",))
+
+    # ---------- 工作线程 ----------
+    def _submit(self, job: tuple) -> None:
+        with self._lock:
+            if self._closing:
+                return
+            if self._thread is None or not self._thread.is_alive():
+                self._thread = threading.Thread(target=self._worker, name="journal", daemon=True)
+                self._thread.start()
+            self._jobs.put(job)
+
+    def _worker(self) -> None:
+        while True:
+            job = self._jobs.get()
+            try:
+                if job is None:
+                    return
+                if job[0] == "audio":
+                    self._audio(*job[1:])
+                elif job[0] == "backfill":
+                    self._backfill()
+                elif job[0] == "purge":
+                    self._purge()
+            except Exception as exc:  # noqa: BLE001 - 一句处理失败不能让线程退出
+                log.warning("处理会话记录失败：%s", exc, exc_info=True)
+            finally:
+                self._jobs.task_done()
+
+    def wait_idle(self, timeout: float = 10.0) -> bool:
+        deadline = time.monotonic() + timeout
+        while self._jobs.unfinished_tasks:
+            if time.monotonic() > deadline:
+                return False
+            time.sleep(0.01)
+        return True
+
+    def _trim(self, pcm: np.ndarray) -> np.ndarray:
+        if self._vad is None:
+            self._vad = SileroVadModel(default_model_path())
+        trimmed = trim_silence(self._vad, pcm)
+        return trimmed if len(trimmed) >= RATE // 10 else pcm
+
+    def _audio(self, line: int, channel: str, pcm: np.ndarray) -> None:
+        pcm = self._trim(pcm)
+        keep = self._flag("history_audio")
+        if keep:
+            self.store.save_audio(line, pcm)
+            self._saved += 1
+            if self._saved % PURGE_EVERY == 0:
+                self._purge()
+        if (channel == "speaker" and self._flag("speaker_id_enabled") and not self._closing
+                and self._jobs.qsize() <= MAX_BACKLOG):
+            self._identify(line, pcm, keep)
+        self._changed()
+
+    def _identify(self, line: int, pcm: np.ndarray, keep: bool) -> None:
+        models = self.models()
+        if models is None:
+            if not self._warned_missing:
+                self._warned_missing = True
+                self._emit("info", {"message": tr("说话人识别模型还没下载，到「会话历史」页的设置里下载")})
+            return
+        with self.speaker_lock:
+            analysis = models.analyse(pcm)
+            book = self.book()
+            changed = book.observe(line, analysis, pcm)
+        self._labels(changed)
+        # 切出来的段要能点开听，没存录音就不切
+        if analysis.status == STATUS_MULTI and keep:
+            self._split(line, pcm, models, book)
+
+    def _split(self, line: int, pcm: np.ndarray, models: VoiceModels,
+               book: SpeakerBook) -> None:
+        with self.speaker_lock:
+            spans = models.split(pcm, should_stop=lambda: self._closing)
+        if not any(span.kind == "voice" for span in spans):
+            return
+        parts = [make_part(span) for span in spans]
+        if self._transcribe is not None:
+            for part in parts:
+                if part["kind"] == "voice" and not self._closing:
+                    part["text"] = self._transcribe(pcm[part["s"]:part["e"]])
+        row = self.store.line(line)
+        if row is None:
+            return
+        with self.speaker_lock:
+            book.match_parts(row["session"], parts)
+            self.store.update_line(line, parts=parts)
+
+    def _backfill(self) -> None:
+        with self.speaker_lock:
+            changed = self.book().backfill(self._session)
+        if changed:
+            self._labels(changed)
+            self._changed()
+
+    def _purge(self) -> None:
+        s = self._settings()
+        freed = self.store.purge(int(getattr(s, "history_keep_days", 30)),
+                                 int(float(getattr(s, "history_max_gb", 2.0)) * GB))
+        if freed:
+            log.info("清理了 %.1f MB 过期录音", freed / 1048576)
+            self._changed()
+
+    # ---------- 事件 ----------
+    def _changed(self) -> None:
+        self._emit("history_changed", {"session": self._session})
+
+    def _labels(self, lines: list[int]) -> None:
+        for number in lines:
+            row = self.store.line(number)
+            if row is None or not row["person"]:
+                continue
+            person = self.store.person(row["person"])
+            if person is None or not person["number"]:
+                continue
+            self._emit("speaker_label", {"line": number, "src": row["src"],
+                                         "person": person["id"], "number": person["number"],
+                                         "name": person["name"]})
+
+    def close(self) -> None:
+        with self._lock:
+            if self._closing:
+                return
+            self._closing = True
+            thread = self._thread
+        if thread is not None and thread.is_alive():
+            self._jobs.put(None)
+            thread.join(timeout=CLOSE_WAIT_S)
+        with self._lock:
+            # 线程还卡在一次推理里时不关库：让进程退出去收
+            if self._store is not None and (thread is None or not thread.is_alive()):
+                self._store.close()
+                self._store = None

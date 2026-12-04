@@ -41,7 +41,9 @@ from .chunking import build_messages, format_pair, split_for_translation
 from .gate import build_gate
 from .i18n import tr
 from .incr import IncrementalTranslator
+from .journal import Journal
 from .outputs import CHATBOX_INPUT, ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
+from .playback import Player
 from .router import ChannelRouter
 from .settings import parse_hotwords
 from .silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
@@ -65,6 +67,8 @@ MIC_STALL_S = 4.0
 MIC_FAIL_NOTICE_S = 30.0
 #: 整段自动粘贴最多等发送队列这么久（长句翻页时气泡要排很久）
 PASTE_WAIT_S = 120.0
+#: 重识别切出段时抢不到会话就隔这么久再试，最多这么多次（永远让位给实时出字）
+REDECODE_WAIT_S, REDECODE_TRIES = 0.2, 40
 
 
 def rolling_config(s, backend: str = "") -> RollingConfig:
@@ -137,7 +141,7 @@ class CaptionService:
                 self._rolling.stop()
             rolling = RollingStreamASR(asr, config)
             rolling.on_partial = self._on_partial
-            rolling.on_final = self._on_final
+            rolling.on_final = lambda text, r=rolling: self._on_final(text, r.final_audio)
             rolling.start()
             self._rolling = rolling
             self.active = True
@@ -150,7 +154,7 @@ class CaptionService:
         self.stable, self.tentative = stable, tentative
         self._engine.emit("caption", {"stable": stable, "tentative": tentative, "final": False})
 
-    def _on_final(self, text: str) -> None:
+    def _on_final(self, text: str, audio: np.ndarray | None = None) -> None:
         text = self._engine._recognized((text or "").strip())
         self.stable, self.tentative = text, ""
         if text:
@@ -160,7 +164,8 @@ class CaptionService:
         if text and self.deliver:
             rolling = self._rolling
             stt_ms = float(getattr(rolling, "last_infer_ms", 0.0) or 0.0)
-            self._engine.feed_sentence(text, stt_ms or None)
+            self._engine.feed_sentence(text, stt_ms or None,
+                                       **self._engine._record("mic", text, audio))
 
     def feed(self, pcm: np.ndarray) -> None:
         rolling = self._rolling
@@ -204,6 +209,9 @@ class Engine:
             on_idle=lambda: self._typing(False),
         )
         self._history = HistoryLog()
+        #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
+        self.journal = Journal(settings_provider, emit=self.emit, transcribe=self._redecode)
+        self.player = Player()
         # 非麦克风通道的出口（屏幕固定窗口等）。界面启动时往这里注册，
         # 引擎只负责把译文交过来，不知道它长什么样。
         self.router = ChannelRouter()
@@ -296,6 +304,8 @@ class Engine:
         if channel == "mic":                  # 粘贴出去的只能是我自己说的话
             self._session_pairs.append((dst, src))
         self._history.append(dst, src, s.target_lang)
+        if metrics.get("line"):
+            self.journal.translated(metrics["line"], dst)
         self._record_stats_publish(dst, src, s, metrics)
         if channel == "mic" and (s.clipboard_enabled or s.clipboard_auto_paste):
             payload = self.clipboard_payload([(dst, src)])
@@ -709,7 +719,8 @@ class Engine:
             rolling = RollingStreamASR(
                 self.asr, rolling_config(s, str(self.asr_info.get("backend") or "")))
             rolling.on_partial = self._on_speaker_partial
-            rolling.on_final = self._on_speaker_final
+            rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
+                text, r.final_audio, r.last_infer_ms)
             rolling.start()
             self._speaker_rolling = rolling
             log.info("扬声器通道实时字幕：step %d ms、单句窗口 %.1f s、定稿静音 %.0f ms",
@@ -767,6 +778,7 @@ class Engine:
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器通道尾段失败：%s", exc)
         self._stop_device_watch()
+        self.journal.backfill()
         self._speaker_phase = "idle"
         self.emit("state", self.state())
         return {"ok": True, "device": self._speaker_device}
@@ -782,6 +794,8 @@ class Engine:
 
         跑在回环采集线程里，所以这里只做「入队」这一件事，绝不解码。
         """
+        if self.player.suppressing and chunk is not None:
+            chunk = np.zeros_like(chunk)       # 回放历史录音时别把自己放的声音又认一遍
         rolling = self._speaker_rolling
         if rolling is not None:
             try:
@@ -812,7 +826,8 @@ class Engine:
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
                                       "final": False})
 
-    def _on_speaker_final(self, text: str) -> None:
+    def _on_speaker_final(self, text: str, audio: np.ndarray | None = None,
+                          infer_ms: float = 0.0) -> None:
         """一句定稿：先让窗口收掉实时行，再把这一句投进翻译通道。
 
         投递走 `feed_sentence(channel="speaker")` —— 和麦克风那条完全同一条路
@@ -822,11 +837,11 @@ class Engine:
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True})
         if not text:
             return
-        rolling = self._speaker_rolling
-        stt_ms = float(getattr(rolling, "last_infer_ms", 0.0) or 0.0)
+        stt_ms = float(infer_ms or 0.0)
         self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
                           "infer_ms": round(stt_ms)})
-        self.feed_sentence(text, stt_ms or None, channel="speaker")
+        self.feed_sentence(text, stt_ms or None, channel="speaker",
+                           **self._record("speaker", text, audio))
 
     def _start_device_watch(self) -> None:
         if self._speaker_watch is not None:
@@ -1170,8 +1185,9 @@ class Engine:
                           "infer_ms": infer_ms})
         sentences = split_for_translation(text)
         per_sentence = infer_ms / max(1, len(sentences))
+        extra = self._record(channel, text, getattr(job, "pcm", None))
         for sentence in sentences:
-            self.feed_sentence(sentence, per_sentence, channel=channel)
+            self.feed_sentence(sentence, per_sentence, channel=channel, **extra)
 
     def _drain_asr_queue(self, timeout: float = 10.0) -> None:
         """等共享队列把手上和排队的都做完（收尾用）。"""
@@ -1207,8 +1223,33 @@ class Engine:
                           "infer_ms": round(result.infer_seconds * 1000)})
         sentences = split_for_translation(text)
         per_sentence = (result.infer_seconds * 1000 / max(1, len(sentences)))
+        extra = self._record("mic", text, trimmed)
         for sentence in sentences:
-            self.feed_sentence(sentence, per_sentence)
+            self.feed_sentence(sentence, per_sentence, **extra)
+
+    def _record(self, channel: str, text: str, audio: np.ndarray | None) -> dict:
+        """把一句记进会话历史。返回要随 `feed_sentence` 带上的参数（没记就是空的）。"""
+        if channel not in ("mic", "speaker"):
+            return {}
+        line = self.journal.line(channel, text, audio)
+        return {} if line is None else {"meta": {"line": line}}
+
+    def _redecode(self, pcm: np.ndarray) -> str:
+        """给切出来的一小段补文字。抢不到会话就等，绝不挡住实时出字。"""
+        for _ in range(REDECODE_TRIES):
+            asr = self.asr
+            if asr is None:
+                return ""
+            probe = getattr(asr, "try_transcribe", None)
+            try:
+                result = probe(pcm) if callable(probe) else asr.transcribe(pcm)
+            except Exception as exc:  # noqa: BLE001
+                log.info("重识别切出段失败：%s", exc)
+                return ""
+            if result is not None:
+                return self._recognized((result.text or "").strip(), "speaker")
+            time.sleep(REDECODE_WAIT_S)
+        return ""
 
     def feed_sentence(self, sentence: str, stt_ms: float | None = None,
                       channel: str = "mic", meta: dict | None = None) -> None:
@@ -1404,8 +1445,9 @@ class Engine:
                 sentences = self._transcribe_parts()
             stt_ms = getattr(self, "_pending_stt_ms", None)
             self._pending_stt_ms = None
+            extra, self._pending_record = getattr(self, "_pending_record", {}), {}
             for sentence in sentences:
-                self.feed_sentence(sentence, stt_ms)
+                self.feed_sentence(sentence, stt_ms, **extra)
             if sentences:
                 log.info("收尾兜底投递 %d 句（字幕未定稿）", len(sentences))
             self._incr.end(wait_s=max(2.0, float(s.timeout_s) * 0.5))
@@ -1448,6 +1490,7 @@ class Engine:
                           "infer_ms": round(result.infer_seconds * 1000)})
         sentences = split_for_translation(text)
         self._pending_stt_ms = result.infer_seconds * 1000 / max(1, len(sentences))
+        self._pending_record = self._record("mic", text, pcm)
         return sentences
 
     @_lifecycle
@@ -1591,6 +1634,7 @@ class Engine:
             self.stats.save()
         except Exception:  # noqa: BLE001
             pass
+        self.player.stop()
         self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:
             self.end_speaker()
@@ -1601,6 +1645,7 @@ class Engine:
         except Exception as exc:  # noqa: BLE001
             log.info("停本地翻译服务失败：%s", exc)
         self._incr.end(wait_s=0.5)
+        self.journal.close()
         self.unload()
         for translator in list(self._translators.values()):
             try:
