@@ -17,14 +17,22 @@ from PySide6.QtWidgets import (
 from ...history_store import RATE
 from ...i18n import tr
 from ...speakers import NEW_PERSON
+from .. import icons
 from ..theme import current_tokens
 from ..widgets.controls import Combo
 from .common import text_label
 from .hub import Hub
+from .player import PlayButton
 
 GRAB_PX = 7
 MIN_SPAN = RATE * 3 // 10        # 拖动时一段至少留 0.3 秒
 _SKIP, _CLEAR = -2, -3           # 下拉框里的「请选择」与「不标」
+
+
+def part_numbers(parts: list[dict]) -> dict[int, int]:
+    """段下标 → 序号 1、2、3…（没人认领的重叠段不编号）。"""
+    listed = [i for i, p in enumerate(parts) if p["kind"] == "voice" or p.get("person")]
+    return {index: number for number, index in enumerate(listed, 1)}
 
 
 class SegmentStrip(QWidget):
@@ -82,7 +90,8 @@ class SegmentStrip(QWidget):
             painter.setPen(QPen(QColor(tokens.text), 1.5) if index == self.selected
                            else Qt.PenStyle.NoPen)
             painter.drawRoundedRect(area, 4, 4)
-            caption = name or (tr("重叠") if part["kind"] == "overlap" else "？")
+            number = part_numbers(self.parts).get(index)
+            caption = f"{number}  {name}".strip() if number else name or tr("重叠")
             painter.setPen(QColor(tokens.text))
             painter.drawText(area.adjusted(5, 2, -3, 0), Qt.AlignmentFlag.AlignTop,
                              painter.fontMetrics().elidedText(
@@ -171,20 +180,23 @@ class SegmentEditor(QWidget):
         hint.setProperty("role", "hint")
         hint.setWordWrap(True)
         column.addWidget(hint)
+        numbers = part_numbers(parts)
         for index, part in enumerate(parts):
-            if part["kind"] != "voice" and not part.get("person"):
+            if index not in numbers:
                 continue
             name, color = looks[index]
             row = QHBoxLayout()
             row.setSpacing(8)
-            who = QLabel(name or "？", self)
-            who.setFixedWidth(72)
+            who = QLabel(f"{numbers[index]}  {name}".strip(), self)
+            who.setFixedWidth(80)
             who.setStyleSheet(f"color: {color}; background: transparent;")
             row.addWidget(who)
             seconds = (part["e"] - part["s"]) / RATE
             button = QPushButton(f"{seconds:.1f} s", self)
             button.setProperty("kind", "chip")
             button.clicked.connect(lambda _c=False, i=index: self._pick(i))
+            row.addWidget(PlayButton(hub.bar, ("seg", line["id"], part["s"], part["e"]),
+                                     lambda i=index: self._pick(i), tr("试听"), self))
             row.addWidget(button)
             row.addWidget(text_label(part.get("text", ""), "", self, wrap=True), 1)
             column.addLayout(row)
@@ -193,6 +205,7 @@ class SegmentEditor(QWidget):
         bar.setSpacing(8)
         self.listen = QPushButton(tr("试听选中"), self)
         self.listen.clicked.connect(self._play)
+        hub.bar.state_changed.connect(self._sync_listen)
         bar.addWidget(self.listen)
         bar.addWidget(QLabel(tr("这段是"), self))
         self.who = Combo(self)
@@ -226,19 +239,32 @@ class SegmentEditor(QWidget):
         if has:
             person = self.line["parts"][self.strip.selected].get("person")
             self.who.setCurrentIndex(max(0, self.who.findData(person if person else _SKIP)))
+        self._sync_listen()
 
     def _pick(self, index: int) -> None:
         self.state.update(selected=index, span=None)
         self._show(index)
         self._play()
 
+    def _selected_key(self) -> object:
+        if self.strip.selected < 0:
+            return None
+        return ("seg", self.line["id"], *self.strip.span)
+
+    def _sync_listen(self) -> None:
+        playing = self.hub.bar.is_current(self._selected_key()) and not self.hub.bar.paused
+        self.listen.setText(tr("暂停") if playing else tr("试听选中"))
+        self.listen.setIcon(icons.icon("pause" if playing else "play", current_tokens().dim, 14))
+
     def _resized(self, start: int, stop: int) -> None:
         self.state["span"] = (start, stop)
+        self._sync_listen()
 
     def _play(self) -> None:
         if self.strip.selected >= 0:
             start, stop = self.strip.span
-            self.hub.play_range(self.line["id"], start, stop, tr("选中的一段"))
+            self.hub.bar.press(self._selected_key(), lambda: self.hub.play_range(
+                self.line["id"], start, stop, tr("选中的一段")))
 
     def _apply(self) -> None:
         index, choice = self.strip.selected, self.who.currentData()

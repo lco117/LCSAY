@@ -38,6 +38,7 @@ from .common import (
     text_label,
 )
 from .hub import Hub
+from .player import PlayButton
 
 PAGE_SIZE = 40
 SINCE = (("全部时间", 0), ("今天", 1), ("最近 7 天", 7), ("最近 30 天", 30))
@@ -204,9 +205,9 @@ class SessionList(QWidget):
             meta.append(tr("录音 {size}", size=size_label(item["bytes"])))
         info = text_label(" · ".join(meta), "dim", card, wrap=True)
         top.addWidget(info, 1)
-        play = icon_button("play", tr("连续播放这场会话"), card)
+        play = PlayButton(self.hub.bar, ("session", sid), lambda: self._play(sid),
+                          tr("连续播放这场会话"), card)
         play.setEnabled(bool(item["recorded"]))
-        play.clicked.connect(lambda: self._play(sid))
         top.addWidget(play)
         more = icon_button("more", tr("更多"), card)
         more.clicked.connect(
@@ -256,7 +257,7 @@ class SessionList(QWidget):
         if store is None:
             return
         self.hub.bar.play([self.hub.line_clip(line, clock(line["ts"]))
-                           for line in store.lines(sid) if line["audio"]])
+                           for line in store.lines(sid) if line["audio"]], owner=("session", sid))
 
     def _menu(self, item: dict, at: QPoint) -> QMenu:
         menu = QMenu(self)

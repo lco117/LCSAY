@@ -22,6 +22,7 @@ from ...i18n import tr
 from ..forms import Card, FormBuilder, hbox
 from .common import ScrollBody, icon_button, size_label
 from .hub import Hub
+from .player import fill_output_combo, output_combo
 
 log = logging.getLogger("ui.history")
 
@@ -63,6 +64,8 @@ class SetupView(QWidget):
         form.spin("history_keep_days", "录音保留天数（0 = 永久）", 0, 3650, 1)
         form.spin("history_max_gb", "录音容量上限 GB", 0.1, 200.0, 0.5)
         form.hint("超出天数或容量的录音在下次启动或继续录制时清理，文字记录不删；永久保留的会话不清理。回放时扬声器通道会暂时静音，免得把回放又认一遍。")
+        self.output = output_combo(ctx, record)
+        form.add_row("回放设备", self.output)
         body.addWidget(record)
 
         speaker = Card("说话人识别", "只认扬声器通道里别人的声音，麦克风从不提取声纹。全部在本机计算，和翻译并行，不拖慢出字。", parent=inner)  # noqa: E501
@@ -88,6 +91,7 @@ class SetupView(QWidget):
         self.refresh()
 
     def refresh(self) -> None:
+        fill_output_combo(self.hub.ctx, self.output)
         info = speaker_models.status()
         busy = self._cancel is not None
         if info["installed"]:

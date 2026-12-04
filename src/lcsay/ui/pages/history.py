@@ -8,8 +8,9 @@ from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 from ...i18n import tr
 from ..context import AppContext
 from ..history.chat_view import ChatView
-from ..history.hub import ENRICH_REASONS, Hub, PlayerBar
+from ..history.hub import ENRICH_REASONS, Hub
 from ..history.list_view import SessionList
+from ..history.player import PlayerBar
 from ..history.setup_view import SetupView
 from ..history.voices_view import VoicesView
 from . import Page, PageSpec

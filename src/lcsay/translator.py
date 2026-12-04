@@ -32,6 +32,7 @@ from typing import Any, Protocol, runtime_checkable
 
 from . import request_stats
 from .i18n import tr
+from .repetition import collapse, is_degenerate, squeeze_stutter
 from .settings import (
     ENGINE_INDEX,
     ENGINE_LOCAL,
@@ -40,7 +41,6 @@ from .settings import (
     LANG_NAMES,
     SERVICE_ENGINES,
 )
-from .repetition import collapse, is_degenerate, squeeze_stutter
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")

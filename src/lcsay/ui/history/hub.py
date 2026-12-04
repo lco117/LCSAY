@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable, Sequence
+from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
-    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -27,18 +26,13 @@ from ...i18n import tr
 from ...speakers import NEW_PERSON
 from ..context import AppContext
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR, person_color, person_name
-from .common import icon_button
+from .common import avatar_text
+from .player import Clip, PlayerBar
 
 if TYPE_CHECKING:
     from ...journal import Journal
-    from ...playback import Player
 
 log = logging.getLogger("ui.history")
-
-#: (显示的名字, 取音频)
-Clip = tuple[str, Callable[[], "np.ndarray | None"]]
-
-PLAY_POLL_MS = 100
 
 #: 手动标记没能充实声纹时告诉用户为什么
 ENRICH_REASONS = {
@@ -47,85 +41,6 @@ ENRICH_REASONS = {
     "noaudio": "已标记；这句没有保存录音，没法加进声纹",
     "nomodel": "已标记；说话人识别模型没下载，没法加进声纹",
 }
-
-
-class PlayerBar(QFrame):
-    """底部播放条：放一段或连续放一串；没在放就整条收起。"""
-
-    playing_changed = Signal(object)        # 正在放的那一项的键（None = 停了）
-
-    def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.ctx = ctx
-        self.setProperty("role", "player")
-        row = QHBoxLayout(self)
-        row.setContentsMargins(12, 6, 12, 6)
-        row.setSpacing(10)
-        stop = icon_button("stop", tr("停止"), self)
-        stop.clicked.connect(self.stop)
-        row.addWidget(stop)
-        self.who = QLabel("", self)
-        row.addWidget(self.who)
-        self.progress = QProgressBar(self)
-        self.progress.setRange(0, 1000)
-        self.progress.setFixedHeight(6)
-        row.addWidget(self.progress, 1)
-        self.time = QLabel("", self)
-        self.time.setProperty("role", "dim")
-        row.addWidget(self.time)
-        self._queue: list[tuple[object, Clip]] = []
-        self.timer = QTimer(self)
-        self.timer.setInterval(PLAY_POLL_MS)
-        self.timer.timeout.connect(self._tick)
-        self.hide()
-
-    @property
-    def player(self) -> Player | None:
-        return getattr(self.ctx.engine, "player", None)
-
-    def play(self, clips: Sequence[tuple[object, Clip]]) -> None:
-        """打断正在放的，改放这一串。取不到音频的跳过。"""
-        self._queue = list(clips)
-        if not self._next():
-            self.stop()
-            self.ctx.flash(tr("没有可以回放的录音"))
-
-    def _next(self) -> bool:
-        player = self.player
-        while self._queue and player is not None:
-            key, (label, load) = self._queue.pop(0)
-            pcm = load()
-            if pcm is None or not len(pcm):
-                continue
-            if not player.play(pcm):
-                self.ctx.flash(tr("打开播放设备失败"))
-                return False
-            self.who.setText(label)
-            self.show()
-            self.timer.start()
-            self.playing_changed.emit(key)
-            return True
-        return False
-
-    def _tick(self) -> None:
-        player = self.player
-        if player is None:
-            self.stop()
-            return
-        total = max(0.001, player.duration)
-        self.progress.setValue(round(min(1.0, player.position / total) * 1000))
-        self.time.setText(f"{player.position:.1f} / {player.duration:.1f} s")
-        if not player.playing and not self._next():
-            self.stop()
-
-    def stop(self) -> None:
-        self._queue = []
-        self.timer.stop()
-        player = self.player
-        if player is not None:
-            player.stop()
-        self.hide()
-        self.playing_changed.emit(None)
 
 
 class Hub(QObject):
@@ -174,6 +89,13 @@ class Hub(QObject):
         return (person_name(person.get("name", ""), person["number"]),
                 person_color(person["number"]))
 
+    def letter(self, person: dict | None, channel: str = "speaker") -> str:
+        """头像里写什么：没起名的声音写编号，没认出来是问号。"""
+        name = self.look(person, channel)[0]
+        if channel != "mic" and person is not None and name and not person.get("name"):
+            return str(person["number"])
+        return avatar_text(name)
+
     # ---------- 回放 ----------
     def line_clip(self, line: dict, label: str) -> tuple[object, Clip]:
         number = line["id"]
@@ -184,15 +106,16 @@ class Hub(QObject):
 
         return number, (label, load)
 
-    def play_range(self, line: int, start: int, stop: int, label: str) -> None:
+    def play_range(self, line: int, start: int, stop: int, label: str,
+                   key: object = None) -> None:
         def load() -> np.ndarray | None:
             store = self.store
             pcm = None if store is None else store.load_audio(line)
             return None if pcm is None else pcm[start:stop]
 
-        self.bar.play([(line, (label, load))])
+        self.bar.play([(key or ("seg", line, start, stop), (label, load))])
 
-    def play_file(self, relative: str, label: str) -> None:
+    def play_file(self, relative: str, label: str, key: object) -> None:
         def load() -> np.ndarray | None:
             store = self.store
             if store is None or not relative:
@@ -203,7 +126,7 @@ class Hub(QObject):
                 log.info("读试听片段失败：%s", exc)
                 return None
 
-        self.bar.play([(None, (label, load))])
+        self.bar.play([(key, (label, load))])
 
     def play_person(self, pid: int, label: str) -> None:
         store = self.store
@@ -211,7 +134,7 @@ class Hub(QObject):
             return
         clips = [p["audio"] for p in store.prints(pid) if p["audio"]]
         if clips:
-            self.play_file(clips[-1], label)
+            self.play_file(clips[-1], label, ("person", pid))
         else:
             self.ctx.flash(tr("没有可以回放的录音"))
 

@@ -12,7 +12,7 @@ MIN_REPEATS = 6
 #: 循环部分占到全文这个比例以上才处理
 MIN_COVER = 0.5
 
-_LOOP = re.compile(r"(.{1,30}?)\1{%d,}" % (MIN_REPEATS - 1), re.DOTALL)
+_LOOP = re.compile(rf"(.{{1,30}}?)\1{{{MIN_REPEATS - 1},}}", re.DOTALL)
 _TAIL = re.compile(r"(.{2,30}?)\1{2,}", re.DOTALL)
 # 只压汉字和假名：数字、字母里的连写（10000、www）是内容本身
 _STUTTER = re.compile(r"([぀-ヿ一-鿿])\1{3,}")

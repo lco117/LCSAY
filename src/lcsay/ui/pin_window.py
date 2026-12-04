@@ -219,6 +219,7 @@ class PinFeed(QAbstractListModel):
                 self._changed(self.rows[-1])
             return
         target.pairable = False                 # 这一句的配对机会用掉了
+        target.line = int(meta.get("line") or target.line)
         if untranslated:
             return                              # 翻译没出来：只留上面那行原文
         target.dst, target.roman = item, roman
@@ -237,8 +238,20 @@ class PinFeed(QAbstractListModel):
                     return row
         return waiting[0] if waiting else None
 
-    def set_speaker(self, src: str, label: str, color: str) -> bool:
-        """给原句挂上说话人。认人比出字慢，所以从新到旧找还没标过的那一行。"""
+    def add_source(self, text: str, line: int = 0) -> None:
+        """没开实时字幕时的原文行：先占一行，译文回来挂到它下面。"""
+        key = (text or "").strip()
+        if key:
+            self.add_row(cap_text(key), pairable=True, key=key).line = line
+
+    def set_speaker(self, src: str, label: str, color: str, line: int = 0) -> bool:
+        """给那一句挂上说话人。有句号按句号找；没有就按原文从新到旧找没标过的行。"""
+        mine = [row for row in self.rows if line and row.line == line]
+        for row in mine:
+            row.speaker, row.speaker_color = label, color
+            self._changed(row)
+        if mine:
+            return True
         key = (src or "").strip()
         same = [row for row in reversed(self.rows) if row.key == key and row.kind not in _LIVE]
         if not key or not same:
@@ -271,10 +284,11 @@ class PinFeed(QAbstractListModel):
         row.src, row.key, row.kind = src, src, kind
         self._changed(row)
 
-    def finish_caption(self, text: str | None = None) -> int | None:
+    def finish_caption(self, text: str | None = None, line: int = 0) -> int | None:
         row = self.by_uid(self.live_uid)
         if row is None:
             return None
+        row.line = line
         final = (text or "").strip()
         if final:
             row.src = cap_text(final)
@@ -782,11 +796,14 @@ class PinWindow(QWidget):
     def update_caption(self, stable: str, tentative: str = "") -> None:
         self.feed.update_caption(stable, tentative)
 
-    def finish_caption(self, text: str | None = None) -> int | None:
-        return self.feed.finish_caption(text)
+    def finish_caption(self, text: str | None = None, line: int = 0) -> int | None:
+        return self.feed.finish_caption(text, line)
 
-    def set_speaker(self, src: str, label: str, color: str) -> bool:
-        return self.feed.set_speaker(src, label, color)
+    def add_source(self, text: str, line: int = 0) -> None:
+        self.feed.add_source(text, line)
+
+    def set_speaker(self, src: str, label: str, color: str, line: int = 0) -> bool:
+        return self.feed.set_speaker(src, label, color, line)
 
     def drop_caption(self, uid: int | None = None) -> None:
         self.feed.drop_caption(uid)

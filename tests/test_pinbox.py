@@ -358,3 +358,14 @@ def test_speaker_label_attaches_to_newest_unlabelled_row():
     assert [row.speaker for row in feed.rows] == ["声音 1", "声音 1"]
     assert feed.copy_text(False, False).splitlines()[0] == "声音 1: 同一句话"
     assert not feed.set_speaker("没有这句", "声音 2", "#000")
+
+
+def test_speaker_label_finds_its_rows_by_history_line():
+    from lcsay.ui.pin_window import PinFeed
+
+    feed = PinFeed()
+    feed.add_source("第一句。", 7)                      # 没开实时字幕：原文行由引擎给
+    feed.add_source("第二句。", 7)
+    feed.set_translation("one", {"src": "第一句。", "line": 7})
+    assert feed.set_speaker("第一句。第二句。", "声音 1", "#fff", 7)
+    assert [(r.speaker, r.dst) for r in feed.rows] == [("声音 1", "one"), ("声音 1", "")]

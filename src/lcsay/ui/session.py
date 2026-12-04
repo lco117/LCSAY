@@ -8,18 +8,23 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, Signal
 
+from .speaker_names import person_name
+
 
 class SessionStore(QObject):
     """`added(item)`：新的一行；`cleared()`：清空了；
     `caption_changed(stable, tentative, final)`。"""
 
     added = Signal(dict)
+    relabelled = Signal(dict)               # 某一行认出了说话人
     cleared = Signal()
     caption_changed = Signal(str, str, bool)
 
     def __init__(self, bridge: QObject | None = None, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.items: list[dict] = []
+        #: 历史句号 → 说话人。认人和翻译谁先回来不一定
+        self._speakers: dict[int, str] = {}
         self.caption: tuple[str, str] = ("", "")
         engine_event = getattr(bridge, "engine_event", None)
         if engine_event is not None:
@@ -27,11 +32,14 @@ class SessionStore(QObject):
 
     def add(self, item: dict) -> None:
         item = dict(item or {})
+        if item.get("line") in self._speakers:
+            item["speaker"] = self._speakers[item["line"]]
         self.items.append(item)
         self.added.emit(item)
 
     def clear(self) -> None:
         self.items = []
+        self._speakers = {}
         self.cleared.emit()
 
     def set_caption(self, stable: str, tentative: str = "", final: bool = False) -> None:
@@ -43,6 +51,14 @@ class SessionStore(QObject):
         data = payload if isinstance(payload, dict) else {}
         if name in ("published", "untranslated"):
             self.add(data)
+        elif name == "speaker_label":
+            line = int(data.get("line") or 0)
+            label = person_name(str(data.get("name") or ""), int(data.get("number") or 0))
+            self._speakers[line] = label
+            for item in self.items:
+                if line and item.get("line") == line:
+                    item["speaker"] = label
+                    self.relabelled.emit(item)
         elif name == "caption":
             self.set_caption(str(data.get("stable") or ""), str(data.get("tentative") or ""),
                              bool(data.get("final")))

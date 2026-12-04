@@ -16,6 +16,14 @@ from ..theme import current_tokens
 icons.PATHS.setdefault("back", "M15 5l-7 7 7 7")
 icons.PATHS.setdefault("play", "M8 5v14l11-7z")
 icons.PATHS.setdefault("stop", "M7 7h10v10H7z")
+icons.PATHS.setdefault("pause", "M9 5v14M15 5v14")
+icons.PATHS.setdefault(
+    "ear", "M6 8.5a6 6 0 0 1 12 0c0 3-3 3.8-3.6 6.4-.4 2.6-1.8 4.1-3.9 4.1"
+           "A2.5 2.5 0 0 1 8 16.5M9.5 8.5a2.5 2.5 0 0 1 5 0c0 1.5-1.5 2-2 3")
+icons.PATHS.setdefault("speaker_off", "M11 5 6 9H3v6h3l5 4zM16 9.5l5 5M21 9.5l-5 5")
+icons.PATHS.setdefault(
+    "people", "M9 11a3.5 3.5 0 1 0 0-7 3.5 3.5 0 0 0 0 7zM2.5 20a6.5 6.5 0 0 1 13 0"
+              "M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8")
 icons.PATHS.setdefault("edit", "M4 20h4L19 9l-4-4L4 16zM14 6l4 4")
 icons.PATHS.setdefault("more", "M5 12h.01M12 12h.01M19 12h.01")
 
@@ -140,7 +148,27 @@ class ClickFrame(QFrame):
         super().mouseReleaseEvent(event)
 
 
+def avatar_text(name: str) -> str:
+    return name[-1:] or "?"
+
+
 class Avatar(QWidget):
+    #: 只有 `set_clickable` 过的头像会发
+    clicked = Signal()
+    _clickable = False
+
+    def set_clickable(self, tip: str) -> None:
+        self._clickable = True
+        self.setToolTip(tip)
+        self.setAccessibleName(tip)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        if (self._clickable and event.button() == Qt.MouseButton.LeftButton
+                and self.rect().contains(event.position().toPoint())):
+            self.clicked.emit()
+        super().mouseReleaseEvent(event)
+
     def __init__(self, letter: str, color: str, size: int = 30,
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)

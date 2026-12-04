@@ -553,7 +553,7 @@ class IncrementalTranslator:
             for dst, src, meta, *_ in originals:
                 meta["channel"] = channel
                 got = self._send_safe(dst, 0.0, channel, src=src,
-                                      token=meta.get("token"))
+                                      token=meta.get("token"), line=meta.get("line"))
                 if got:
                     meta["chatbox"] = [got]
             return 0

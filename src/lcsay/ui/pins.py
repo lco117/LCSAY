@@ -140,11 +140,14 @@ class SpeakerPinController(QObject):
             number = int(data.get("number") or 0)
             window.set_speaker(str(data.get("src") or ""),
                                person_name(str(data.get("name") or ""), number),
-                               person_color(number))
+                               person_color(number), int(data.get("line") or 0))
+        elif name == "speaker_source":
+            window.add_source(str(data.get("text") or ""), int(data.get("line") or 0))
         elif name == "speaker_caption":
             if data.get("final"):
                 # 定稿：那一行从「正在确定」变成正式字幕，留在历史里等译文
-                window.finish_caption(str(data.get("stable") or ""))
+                window.finish_caption(str(data.get("stable") or ""),
+                                      int(data.get("line") or 0))
             else:
                 window.update_caption(str(data.get("stable") or ""),
                                       str(data.get("tentative") or ""))

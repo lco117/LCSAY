@@ -47,6 +47,23 @@ def list_devices() -> list[dict]:
         return []
 
 
+def list_output_devices() -> list[dict]:
+    """播放设备。只列默认驱动那一套：同一块声卡在每套驱动里各出现一次，而默认
+    那套（MME）会自己重采样，16 kHz 一定打得开。"""
+    try:
+        import sounddevice as sd
+
+        default_out = int(sd.default.device[1])
+        devices = sd.query_devices()
+        api = devices[default_out]["hostapi"] if default_out >= 0 else 0
+        return [{"index": index, "name": str(info.get("name") or ""),
+                 "default": index == default_out}
+                for index, info in enumerate(devices)
+                if info.get("hostapi") == api and int(info.get("max_output_channels") or 0) > 0]
+    except Exception:  # noqa: BLE001
+        return []
+
+
 def _hostapi_name(index) -> str:
     try:
         import sounddevice as sd

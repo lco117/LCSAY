@@ -589,6 +589,8 @@ class Settings:
     history_audio: bool = False
     history_keep_days: int = 30            # 录音保留天数，0 = 永久
     history_max_gb: float = 2.0            # 录音总量上限
+    playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
+    playback_volume: float = 1.0
     speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
 
     # ---- 麦克风音量门限（只作用于麦克风）----
@@ -901,6 +903,8 @@ class Settings:
         self.speaker_pin_y = _clamp(self.speaker_pin_y, -10000, 10000)
         self.history_keep_days = _clamp(self.history_keep_days, 0, 3650)
         self.history_max_gb = _clampf(self.history_max_gb, 0.1, 200.0)
+        self.playback_device = str(self.playback_device or "")
+        self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)
 
     def apply_first_run_languages(self, ui_lang: str) -> bool:
         """第一次进向导时，把三条通道的语言对按界面语言定下来。

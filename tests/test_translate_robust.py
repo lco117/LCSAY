@@ -12,7 +12,8 @@ from lcsay.incr import IncrementalTranslator
 from lcsay.repetition import collapse, is_degenerate, squeeze_stutter
 from lcsay.translator import LLMTranslator, TranslatorConfig, TranslatorError, failure_kind
 
-SAID = "你你你要你要读读，你你要读的话，你要读靠你去话吧，这是四个音都读出来，不是靠家，那你肯定是不是。"
+SAID = ("你你你要你要读读，你你要读的话，你要读靠你去话吧，"
+        "这是四个音都读出来，不是靠家，那你肯定是不是。")
 LOOPED = "お、お、" + "お前は" * 200
 
 

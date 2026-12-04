@@ -75,7 +75,7 @@ CAPTION_IDLE = "按热键开始说话；字幕会在这里和屏幕底部同时�
 
 COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译", "chatbox")
 #: (宽度, 是否拉伸, 对齐)
-COLUMN_LAYOUT = ((78, False, "left"), (96, False, "center"), (300, True, "left"),
+COLUMN_LAYOUT = ((78, False, "left"), (130, False, "center"), (300, True, "left"),
                  (300, True, "left"), (68, False, "right"), (68, False, "right"),
                  (88, False, "center"))
 _ALIGN = {"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHCenter,
@@ -87,9 +87,12 @@ def row_values(item: dict) -> tuple[str, ...]:
     stt = item.get("stt_ms")
     tr_ms = item.get("translate_ms")
     channel = str(item.get("channel") or "mic")
+    source = tr(CHANNEL_LABELS.get(channel, "麦克风"))
+    if item.get("speaker"):
+        source = f"{source} · {item['speaker']}"
     return (
         _clock(item.get("ts")),
-        tr(CHANNEL_LABELS.get(channel, "麦克风")),
+        source,
         # 屏幕文字整块进来，表格一行放不下换行：显示时折成 /，展开详情里仍是原文
         (item.get("src") or "").replace("\n", " / "),
         item.get("dst") or "—",
@@ -183,6 +186,14 @@ class SessionModel(QAbstractTableModel):
         self.rows = list(rows)
         self._cells = [row_values(item) for item in self.rows]
         self.endResetModel()
+
+    def refresh_item(self, item: dict) -> None:
+        for index, row in enumerate(self.rows):
+            if row is item:
+                self._cells[index] = row_values(item)
+                view = index + (self.expanded is not None and index > self.expanded)
+                self.dataChanged.emit(self.index(view, 0), self.index(view, len(COLUMNS) - 1))
+                return
 
     def append(self, item: dict) -> None:
         position = self.rowCount()
@@ -350,6 +361,7 @@ class HomePage(Page):
 
         self.session.added.connect(self._on_added)
         self.session.cleared.connect(self._on_cleared)
+        self.session.relabelled.connect(self._on_relabelled)
         self.session.caption_changed.connect(self._on_caption)
         ctx.theme_changed.connect(self._on_theme)
         assert ctx.speaker is not None
@@ -461,7 +473,17 @@ class HomePage(Page):
         self.pin_combo.addItem(tr("不显示"), False)
         self.pin_combo.currentIndexChanged.connect(
             lambda i: self._on_choice("speaker_pin", self.pin_combo.itemData(i)))
-        self.speaker_card.add_row("字幕窗口", self.pin_combo)
+        pin_row = QWidget(self.speaker_card)
+        pin_layout = QHBoxLayout(pin_row)
+        pin_layout.setContentsMargins(0, 0, 0, 0)
+        pin_layout.setSpacing(8)
+        pin_layout.addWidget(self.pin_combo, 1)
+        #: 说话人识别默认关着，开关藏在历史页里：这里给个入口
+        self.speaker_id_link = QPushButton(tr("开启说话人识别"), pin_row)
+        self.speaker_id_link.setProperty("kind", "link")
+        self.speaker_id_link.clicked.connect(self._open_speaker_setup)
+        pin_layout.addWidget(self.speaker_id_link)
+        self.speaker_card.add_row("字幕窗口", pin_row)
         row.addWidget(self.mic_card, 1)
         row.addWidget(self.speaker_card, 1)
         self.body.addLayout(row)
@@ -477,10 +499,21 @@ class HomePage(Page):
         self.pin_combo.blockSignals(True)
         self.pin_combo.setCurrentIndex(0 if s.speaker_pin else 1)
         self.pin_combo.blockSignals(False)
+        self.speaker_id_link.setVisible(not (s.speaker_id_enabled and s.history_enabled))
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
         _select(self.speaker_card.source, s.speaker_source_lang)
         _select(self.speaker_card.target, s.speaker_target_lang)
         self._on_speaker_listening(bool(s.speaker_enabled), hotkey=speaker_hk)
+
+    def _open_speaker_setup(self) -> None:
+        window = self.window()
+        show = getattr(window, "show_page_key", None)
+        if show is None:
+            return
+        show("history")
+        page = getattr(window, "current_page", None)
+        if page is not None and hasattr(page, "setup"):
+            page.show_view(page.setup)
 
     def _on_choice(self, key: str, value: object) -> None:
         """首页改语言 / 字幕窗口：写回设置，其它页的表单跟着刷新；下一句起生效。"""
@@ -618,6 +651,9 @@ class HomePage(Page):
         self._update_hint()
         if _from_mic(item):
             self._show_in_bubble(item)
+
+    def _on_relabelled(self, item: dict) -> None:
+        self.model.refresh_item(item)
 
     def _on_cleared(self) -> None:
         self._filter_rows()

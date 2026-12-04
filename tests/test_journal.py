@@ -91,6 +91,27 @@ def test_engine_links_translation_to_the_recorded_line(tmp_path):
     engine.journal.close()
 
 
+def test_pause_holds_position_and_volume_scales():
+    class Stream:
+        def start(self):
+            pass
+
+        stop = abort = close = start
+
+    player = Player(opener=lambda _cb: Stream())
+    player.volume = 0.5
+    player.play(np.ones(1600, np.float32))
+    out = np.zeros((400, 1), np.float32)
+    player._fill(out, 400)
+    assert out[0, 0] == 0.5
+    player.pause()
+    player._fill(out, 400)
+    assert player.paused and out.max() == 0 and player.position == 400 / 16000
+    player.resume()
+    player._fill(out, 400)
+    assert player.position == 800 / 16000
+
+
 def test_playback_mutes_speaker_channel(monkeypatch):
     from lcsay.engine import Engine
 

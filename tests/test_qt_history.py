@@ -95,13 +95,30 @@ def test_filters_and_icon_only_panel_toggle(page):
     assert page.chat.panel.isHidden() and page.chat.panel_btn.toolTip() == "展开面板"
 
 
-def test_click_bubble_plays_and_mutes_speaker_channel(page):
+def test_ear_plays_pauses_and_mutes_speaker_channel(page):
     page.open_session(page.sid)
-    page.chat.frames[page.lines[1]].clicked.emit()
-    assert page.ctx.engine.player.playing and page.bar.isVisible()
+    player = page.ctx.engine.player
+    ear = page.chat.ears[page.lines[1]]
+    ear.click()
+    assert player.playing and page.bar.isVisible() and ear.shown_icon == "pause"
     assert page.chat.frames[page.lines[1]].property("playing")
-    page.bar.stop()
-    assert not page.ctx.engine.player.playing
+    page.chat.refresh()                                 # 重画出来的新按钮也认得状态
+    ear = page.chat.ears[page.lines[1]]
+    assert ear.shown_icon == "pause"
+    ear.click()
+    assert player.paused and ear.shown_icon == "ear"
+    ear.click()
+    assert not player.paused
+    page.bar.stop_button.click()
+    assert not player.playing and ear.shown_icon == "ear"
+
+
+def test_avatar_opens_assign_menu_and_unnamed_voice_shows_its_number(page):
+    page.open_session(page.sid)
+    assert page.lines[0] not in page.chat.avatars       # 自己那句不用指认
+    assert page.chat.avatars[page.lines[1]].letter == "1"
+    assert page.hub.letter({"id": 1, "number": 12, "name": ""}) == "12"
+    assert not any(b.text() in ("指给…", "改…") for b in page.chat.findChildren(QPushButton))
 
 
 def test_mark_segment_as_new_person(page, qtbot):

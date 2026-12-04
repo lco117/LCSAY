@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from ...i18n import tr
 from .common import Avatar, ClickFrame, clear_layout, icon_button, restyle, text_label
 from .hub import Hub
+from .player import PlayButton
 
 
 class PeopleList(QWidget):
@@ -57,14 +58,14 @@ class PeopleList(QWidget):
         row = QHBoxLayout(frame)
         row.setContentsMargins(8, 6, 4, 6)
         row.setSpacing(8)
-        row.addWidget(Avatar(name[-1:], color, 28, frame))
+        row.addWidget(Avatar(self.hub.letter(person), color, 28, frame))
         texts = QVBoxLayout()
         texts.setSpacing(0)
         texts.addWidget(text_label(name, "h3", frame))
         texts.addWidget(text_label(sub, "dim", frame))
         row.addLayout(texts, 1)
-        play = icon_button("play", tr("试听这个声音"), frame)
-        play.clicked.connect(lambda: self.hub.play_person(pid, name))
+        play = PlayButton(self.hub.bar, ("person", pid),
+                          lambda: self.hub.play_person(pid, name), tr("试听这个声音"), frame)
         edit = icon_button("edit", tr("改名"), frame)
         edit.clicked.connect(lambda: self.hub.rename(pid))
         more = icon_button("more", tr("更多"), frame)
@@ -99,10 +100,12 @@ class PeopleList(QWidget):
             label = QLabel(f"{kind} · {when} · {item['seconds']:.1f} s", holder)
             label.setProperty("role", "dim")
             row.addWidget(label, 1)
-            play = icon_button("play", tr("试听"), holder)
+            key = ("print", item["id"])
+            play = PlayButton(
+                self.hub.bar, key,
+                lambda f=item["audio"], n=name, k=key: self.hub.play_file(f, n, k),
+                tr("试听"), holder)
             play.setEnabled(bool(item["audio"]))
-            play.clicked.connect(
-                lambda _c=False, f=item["audio"], n=name: self.hub.play_file(f, n))
             drop = QPushButton(tr("移出"), holder)
             drop.setProperty("kind", "link")
             drop.clicked.connect(lambda _c=False, i=item["id"]: self.hub.delete_print(i))

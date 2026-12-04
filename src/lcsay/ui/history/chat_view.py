@@ -1,4 +1,4 @@
-"""一场会话的聊天视图：每句一个气泡，点击回放；右侧是可收起的人物与录音面板。"""
+"""一场会话的聊天视图：每句一个气泡，旁边的耳朵回放；点头像指认是谁；右侧是人物与录音面板。"""
 
 from __future__ import annotations
 
@@ -22,7 +22,6 @@ from .. import icons
 from ..theme import current_tokens
 from .common import (
     Avatar,
-    ClickFrame,
     ScrollBody,
     clear_layout,
     clock,
@@ -34,7 +33,8 @@ from .common import (
 )
 from .hub import Hub
 from .people import PeopleList
-from .segments import SegmentEditor
+from .player import PlayButton
+from .segments import SegmentEditor, part_numbers
 
 PAGE_SIZE = 150
 PANEL_W = 300
@@ -132,7 +132,9 @@ class ChatView(QWidget):
         #: 展开了手动标记的句子：句号 → 选中段与拖动范围
         self.editing: dict[int, dict] = {}
         self.bubbles: dict[int, tuple[str, QWidget]] = {}
-        self.frames: dict[int, ClickFrame] = {}
+        self.frames: dict[int, QFrame] = {}
+        self.ears: dict[int, PlayButton] = {}
+        self.avatars: dict[int, Avatar] = {}
         self._playing: object = None
 
         column = QVBoxLayout(self)
@@ -217,7 +219,7 @@ class ChatView(QWidget):
 
     def _clear_bubbles(self) -> None:
         clear_layout(self.list)
-        self.bubbles, self.frames = {}, {}
+        self.bubbles, self.frames, self.ears, self.avatars = {}, {}, {}, {}
 
     def _matches(self, line: dict, shown: dict[int, dict]) -> bool:
         text = self.search.text().strip().casefold()
@@ -252,7 +254,7 @@ class ChatView(QWidget):
         matched = [line for line in lines if self._matches(line, shown)]
         visible = matched[-self.limit:]
         old = self.bubbles
-        self.bubbles, self.frames = {}, {}
+        self.bubbles, self.frames, self.ears, self.avatars = {}, {}, {}, {}
         keep: list[QWidget] = []
         for line in visible:
             number = line["id"]
@@ -263,9 +265,7 @@ class ChatView(QWidget):
             else:
                 widget = self._bubble(line, shown)
             self.bubbles[number] = (signature, widget)
-            frame = widget.findChild(ClickFrame)
-            if isinstance(frame, ClickFrame):
-                self.frames[number] = frame
+            self._register(number, widget)
             keep.append(widget)
         container = self.list.parentWidget()
         assert container is not None
@@ -328,6 +328,18 @@ class ChatView(QWidget):
         self.filter, self.limit = key, PAGE_SIZE
         self.refresh(to_bottom=True)
 
+    def _register(self, number: int, widget: QWidget) -> None:
+        """沿用旧气泡时也要认得它里面的几样东西。"""
+        frame = widget.findChild(QFrame, "BubbleFrame")
+        if isinstance(frame, QFrame):
+            self.frames[number] = frame
+        ear = widget.findChild(PlayButton, "Ear")
+        if isinstance(ear, PlayButton):
+            self.ears[number] = ear
+        avatar = widget.findChild(Avatar, "Pick")
+        if isinstance(avatar, Avatar):
+            self.avatars[number] = avatar
+
     # ---------- 气泡 ----------
     def _bubble(self, line: dict, shown: dict[int, dict]) -> QWidget:
         number, mine = line["id"], line["channel"] == "mic"
@@ -337,7 +349,14 @@ class ChatView(QWidget):
         row = QHBoxLayout(holder)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        avatar = Avatar(name[-1:] or "?", color, 30, holder)
+        avatar = Avatar(self.hub.letter(person, line["channel"]), color, 30, holder)
+        if not mine:                            # 点头像 = 指认这句是谁说的
+            current = line["person"] if person else None
+            avatar.set_clickable(tr("点头像指认是谁"))
+            avatar.clicked.connect(lambda a=avatar, c=current: self.hub.person_menu(
+                a, self.sid, c, lambda p: self.hub.assign(number, p),
+                a.mapToGlobal(QPoint(0, a.height()))))
+            avatar.setObjectName("Pick")
         column = QVBoxLayout()
         column.setSpacing(3)
 
@@ -352,32 +371,33 @@ class ChatView(QWidget):
         stamp = QLabel(time.strftime("%H:%M:%S", time.localtime(line["ts"])), holder)
         stamp.setProperty("role", "dim")
         head.addWidget(stamp)
+        if line["parts"] and line["audio"]:
+            head.addWidget(self._mixed_button(holder, line))
         if not mine:
-            pick = QPushButton(tr("改…") if person else tr("指给…"), holder)
-            pick.setProperty("kind", "link")
-            current = line["person"] if person else None
-            pick.clicked.connect(lambda _c=False, b=pick, c=current: self.hub.person_menu(
-                b, self.sid, c, lambda p: self.hub.assign(number, p),
-                b.mapToGlobal(QPoint(0, b.height()))))
-            head.addWidget(pick)
             head.addStretch(1)
         column.addLayout(head)
 
         role = "bubbleMe" if mine else ("bubble" if name else "bubbleUnknown")
-        frame = ClickFrame(role, holder)
-        if line["audio"]:
-            frame.setToolTip(tr("点击回放"))
-            frame.clicked.connect(lambda: self.hub.bar.play(
-                [self.hub.line_clip(line, name or tr("未标记"))]))
-        else:
-            frame.setCursor(Qt.CursorShape.ArrowCursor)
+        frame = QFrame(holder)
+        frame.setProperty("role", role)
+        frame.setObjectName("BubbleFrame")
         inside = QVBoxLayout(frame)
         inside.setContentsMargins(12, 8, 12, 8)
         inside.setSpacing(4)
         inside.addWidget(text_label(line["src"], "body", frame, wrap=True))
         if line["dst"]:
             inside.addWidget(text_label(line["dst"], "dim", frame, wrap=True))
-        column.addWidget(frame)
+        said = QHBoxLayout()
+        said.setSpacing(4)
+        said.addWidget(frame, 1)
+        if line["audio"]:
+            label = name or tr("未标记")
+            ear = PlayButton(self.hub.bar, number,
+                             lambda: self.hub.bar.play([self.hub.line_clip(line, label)]),
+                             tr("回放这句"), holder, idle="ear")
+            ear.setObjectName("Ear")
+            said.insertWidget(0 if mine else 1, ear, 0, Qt.AlignmentFlag.AlignVCenter)
+        column.addLayout(said)
         if line["parts"] and line["audio"]:
             self._parts(column, holder, line, shown)
 
@@ -391,21 +411,27 @@ class ChatView(QWidget):
             row.addStretch(3)
         return holder
 
+    def _mixed_button(self, holder: QWidget, line: dict) -> QPushButton:
+        """多人混在一起的句子：一个双人图标加段数，展开着就是按下状态。"""
+        number = line["id"]
+        count = sum(1 for p in line["parts"] if p["kind"] == "voice")
+        button = QPushButton(str(count), holder)
+        button.setProperty("kind", "chip")
+        button.setCheckable(True)
+        button.setChecked(number in self.editing)
+        button.setIcon(icons.icon("people", current_tokens().dim, 14))
+        tip = (tr("收起标记") if number in self.editing
+               else tr("多人混在一起 · 切出 {n} 段，手动标记", n=count))
+        button.setToolTip(tip)
+        button.setAccessibleName(tip)
+        button.clicked.connect(lambda _c=False: self.toggle_editor(number))
+        button.setObjectName("MixedToggle")
+        return button
+
     def _parts(self, column: QVBoxLayout, holder: QWidget, line: dict,
                shown: dict[int, dict]) -> None:
         number = line["id"]
-        voices = [p for p in line["parts"] if p["kind"] == "voice"]
-        open_ = number in self.editing
-        row = QHBoxLayout()
-        row.setSpacing(6)
-        toggle = QPushButton(tr("收起标记") if open_ else tr("多人混在一起 · 切出 {n} 段，手动标记",
-                                                             n=len(voices)), holder)
-        toggle.setProperty("kind", "link")
-        toggle.clicked.connect(lambda: self.toggle_editor(number))
-        row.addWidget(toggle)
-        row.addStretch(1)
-        column.addLayout(row)
-        if open_:
+        if number in self.editing:
             store = self.hub.store
             audio = None if store is None else store.load_audio(number)
             if audio is not None:
@@ -413,20 +439,22 @@ class ChatView(QWidget):
                                                self.editing[number], holder))
             return
         # 收着的时候只列认出来的几段
-        for part in line["parts"]:
+        numbers = part_numbers(line["parts"])
+        for index, part in enumerate(line["parts"]):
             person = shown.get(part.get("person"))
             if person is None:
                 continue
             name, color = self.hub.look(person)
             item = QHBoxLayout()
             item.setSpacing(6)
-            button = QPushButton(f"▶ {name}", holder)
-            button.setProperty("kind", "chip")
-            button.setStyleSheet(f"color: {color};")
-            button.clicked.connect(
-                lambda _c=False, s=part["s"], e=part["e"], n=name:
-                self.hub.play_range(number, s, e, n))
-            item.addWidget(button)
+            start, stop = part["s"], part["e"]
+            item.addWidget(PlayButton(
+                self.hub.bar, ("seg", number, start, stop),
+                lambda s=start, e=stop, n=name: self.hub.play_range(number, s, e, n),
+                tr("试听"), holder))
+            who = text_label(f"{numbers.get(index, '')}  {name}".strip(), "dim", holder)
+            who.setStyleSheet(f"color: {color}; background: transparent;")
+            item.addWidget(who)
             item.addWidget(text_label(part.get("text", ""), "", holder, wrap=True), 1)
             column.addLayout(item)
 
@@ -436,6 +464,8 @@ class ChatView(QWidget):
         self.refresh()
 
     def _on_playing(self, key: object) -> None:
+        if isinstance(key, tuple):              # 放的是某一句里的一段
+            key = key[1] if key[0] == "seg" else None
         self._playing = key
         for number, frame in self.frames.items():
             on = number == key

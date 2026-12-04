@@ -296,8 +296,6 @@ QFrame[role="bubbleMe"] {{
 QFrame[role="bubbleUnknown"] {{
     background: transparent; border: 1px dashed {t.border}; border-radius: 10px;
 }}
-QFrame[role="bubble"]:hover, QFrame[role="bubbleMe"]:hover,
-QFrame[role="bubbleUnknown"]:hover {{ border-color: {t.accent}; }}
 QFrame[role="bubble"][playing="true"], QFrame[role="bubbleMe"][playing="true"],
 QFrame[role="bubbleUnknown"][playing="true"] {{ border: 2px solid {t.accent}; }}
 QFrame[role="bubble"] QLabel, QFrame[role="bubbleMe"] QLabel,
@@ -310,6 +308,7 @@ QFrame[role="player"] {{
     background: {t.side}; border: 1px solid {t.border}; border-radius: 10px;
 }}
 QFrame[role="player"] QLabel {{ background: transparent; }}
+QToolButton[kind="stop"] {{ background: {t.danger}; border: 0; border-radius: 8px; }}
 QPushButton[kind="chip"] {{
     min-height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px;
 }}

@@ -104,6 +104,8 @@ class Row:
     #: 说话人标记（认出来才有）与它的颜色
     speaker: str = ""
     speaker_color: str = ""
+    #: 对应的会话历史句号（没记历史就是 0）。认人结果按它找行
+    line: int = 0
 
 
 @dataclass

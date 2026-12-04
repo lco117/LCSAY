@@ -299,6 +299,7 @@ class Engine:
             # 这一句出去时 chatbox 实际收到的报文（一次发送一个元素；翻页/并条
             # 会让它变成多条）。OSC 关着或没发出去时是空列表。
             "chatbox": list(metrics.get("chatbox") or []),
+            "line": metrics.get("line"),
         }
         item["roman"] = self._roman(dst, channel)
         self.recent = ([*self.recent, item])[-200:]
@@ -427,7 +428,7 @@ class Engine:
 
     def _send_chatbox(self, text: str, min_interval: float,
                       channel: str = "mic", src: str | None = None,
-                      token: object = None) -> dict | None:
+                      token: object = None, line: int | None = None) -> dict | None:
         """发一条 chatbox，并把**实际发出去的报文**以 dict 交回去。
 
         返回的就是 VRChat 侧看到的那一包：地址 `/chatbox/input`，参数
@@ -446,6 +447,8 @@ class Engine:
                 meta["src"] = src
             if token is not None:
                 meta["token"] = token
+            if line:
+                meta["line"] = line
             roman = self._roman(text, channel)
             if roman:
                 meta["roman"] = roman
@@ -835,14 +838,15 @@ class Engine:
         （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
         """
         text = self._recognized((text or "").strip(), "speaker")
-        self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True})
+        extra = self._record("speaker", text, audio) if text else {}
+        self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
+                                      "line": extra.get("meta", {}).get("line", 0)})
         if not text:
             return
         stt_ms = float(infer_ms or 0.0)
         self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
                           "infer_ms": round(stt_ms)})
-        self.feed_sentence(text, stt_ms or None, channel="speaker",
-                           **self._record("speaker", text, audio))
+        self.feed_sentence(text, stt_ms or None, channel="speaker", **extra)
 
     def _start_device_watch(self) -> None:
         if self._speaker_watch is not None:
@@ -1092,7 +1096,7 @@ class Engine:
         self.emit("untranslated", {
             "dst": "", "src": text, "channel": channel, "ts": time.time(),
             "stt_ms": (meta or {}).get("stt_ms"), "translate_ms": None,
-            "chatbox": [], "untranslated": True,
+            "chatbox": [], "untranslated": True, "line": (meta or {}).get("line"),
         })
 
     def _on_untranslated(self, src: str, meta: dict) -> None:
@@ -1196,6 +1200,9 @@ class Engine:
         per_sentence = infer_ms / max(1, len(sentences))
         extra = self._record(channel, text, getattr(job, "pcm", None))
         for sentence in sentences:
+            if channel == "speaker":
+                self.emit("speaker_source",
+                          {"text": sentence, "line": extra.get("meta", {}).get("line", 0)})
             self.feed_sentence(sentence, per_sentence, channel=channel, **extra)
 
     def _drain_asr_queue(self, timeout: float = 10.0) -> None:
