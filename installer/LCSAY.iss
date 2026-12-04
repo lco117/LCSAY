@@ -46,11 +46,27 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
-Name: "chinesesimplified"; MessagesFile: "compiler:Default.isl"
+; 简体中文翻译随仓库带一份（Inno Setup 仓库的 Files/Languages/ChineseSimplified.isl），
+; 不依赖编译机装了哪些语言
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
 Name: "english"; MessagesFile: "compiler:Default.isl"
 
+[CustomMessages]
+chinesesimplified.DesktopIcon=创建桌面快捷方式
+english.DesktopIcon=Create a desktop shortcut
+chinesesimplified.ExtraTasks=附加任务：
+english.ExtraTasks=Additional tasks:
+chinesesimplified.OpenData=打开数据目录
+english.OpenData=Open data folder
+chinesesimplified.LaunchApp=启动 LCSAY
+english.LaunchApp=Launch LCSAY
+chinesesimplified.NotWritable=这个目录当前用户写不进去（可能需要管理员权限）。%n请换一个目录，例如 D:\LCSAY，或用户目录下的位置。
+english.NotWritable=This folder is not writable for the current user (it may need administrator rights).%nPick another one, such as D:\LCSAY or somewhere in your user folder.
+chinesesimplified.FinishedNote=安装目录：%1%n程序数据（配置、日志、识别模型）都在其中的 data 文件夹里。%n%n识别模型（约 811 MiB）不在安装包内：首次启动时会询问是否下载，支持断点续传。
+english.FinishedNote=Installed to: %1%nSettings, logs and the speech model live in its data folder.%n%nThe speech model (about 811 MiB) is not part of this installer: the app asks to download it on first launch (resumable).
+
 [Tasks]
-Name: "desktopicon"; Description: "创建桌面快捷方式"; GroupDescription: "附加任务:"
+Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:ExtraTasks}"
 
 [Files]
 Source: "..\dist\LCSAY\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -61,12 +77,12 @@ Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
 
 [Icons]
 Name: "{group}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"
-Name: "{group}\打开数据目录"; Filename: "{app}\data"
+Name: "{group}\{cm:OpenData}"; Filename: "{app}\data"
 Name: "{autodesktop}\{#MyAppName}"; Filename: "{app}\{#MyAppExeName}"; Tasks: desktopicon
 
 [Run]
 ; 只留一个「启动」勾选项，装完就结束，绝不在向导里等下载
-Filename: "{app}\{#MyAppExeName}"; Description: "启动 {#MyAppName}"; \
+Filename: "{app}\{#MyAppExeName}"; Description: "{cm:LaunchApp}"; \
   Flags: nowait postinstall skipifsilent
 
 [UninstallDelete]
@@ -97,9 +113,7 @@ begin
       DeleteFile(probe)
     else
     begin
-      MsgBox('这个目录当前用户写不进去（可能需要管理员权限）。' + #13#10 +
-             '请换一个目录，例如 D:\LCSAY，或用户目录下的位置。',
-             mbError, MB_OK);
+      MsgBox(CustomMessage('NotWritable'), mbError, MB_OK);
       Result := False;
     end;
   end;
@@ -129,10 +143,5 @@ begin
   if CurPageID = wpFinished then
     WizardForm.FinishedLabel.Caption :=
       WizardForm.FinishedLabel.Caption + #13#10#13#10 +
-      '安装目录：' + ExpandConstant('{app}') + #13#10 +
-      '程序数据（配置、日志、识别模型）都在 ' + ExpandConstant('{app}') +
-      '\data 下，模型下载后约 811 MiB。' + #13#10#13#10 +
-      'The speech model (Qwen3-ASR, about 811 MiB) is not part of this installer. ' +
-      'On first launch the app asks to download it (multi-threaded, resumable), ' +
-      'and you can start it any time from Settings > Download model.';
+      FmtMessage(CustomMessage('FinishedNote'), [ExpandConstant('{app}')]);
 end;
