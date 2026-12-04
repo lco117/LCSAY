@@ -489,6 +489,8 @@ class Settings:
     # 代价是常驻约 805 MiB 显存。没有可用显卡的机器会在加载时报错，
     # 用户可以在识别页切回 cpu（不占显存）。
     asr_backend: str = "vulkan"          # vulkan（默认，占显存）| cpu（不占显存）
+    asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
+    asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
     # 默认**不**在启动时加载：vulkan 后端一加载就常驻约 800 MiB 显存，
     # 开机顺手点开看一眼设置的人不该为此付掉显存（而且和游戏抢显卡）。
     # 第一次按热键时会自动加载，只是那一下要等 1~3 秒。
@@ -779,6 +781,9 @@ class Settings:
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
+        # 这个标记比后端选项晚加：老用户一律按「自己选过」处理
+        if data and "asr_backend_picked" not in data:
+            obj.asr_backend_picked = True
         obj.normalize()
         return obj
 
@@ -788,6 +793,8 @@ class Settings:
             self.mode = "ptt"
         if self.asr_backend not in ("cpu", "vulkan"):
             self.asr_backend = "vulkan"
+        if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
+            self.asr_recommended = ""
         if self.theme not in ("dark", "light"):
             self.theme = "dark"
         from .i18n import LANGUAGES

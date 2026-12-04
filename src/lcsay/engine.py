@@ -23,7 +23,7 @@ import time
 
 import numpy as np
 
-from . import gpulib, romanize, zhconv
+from . import asr_bench, gpulib, romanize, zhconv
 from .asr import build_asr
 from .asr_queue import AsrQueue
 from .audio import (
@@ -567,6 +567,18 @@ class Engine:
         """加载 ASR（约 0.7 s CPU / 2.9 s Vulkan）+ 预热翻译端点（约 0.3 s）。"""
         with self._loader_lock:
             return self._load(warmup)
+
+    def benchmark(self) -> asr_bench.BenchResult:
+        """测显卡和 CPU 哪个快。占着加载锁：这期间要加载模型的得等它跑完。"""
+        from .models import qwen3_path
+
+        path = qwen3_path()
+        if path is None:
+            raise EngineError("找不到 Qwen3-ASR 模型，请先在「语音识别」页下载")
+        usable, _note = gpulib.effective_backend("vulkan")
+        backends = ("vulkan", "cpu") if usable == "vulkan" else ("cpu",)
+        with self._loader_lock:
+            return asr_bench.run(str(path), backends)
 
     def _load(self, warmup: bool) -> dict:
         with self._load_lock:

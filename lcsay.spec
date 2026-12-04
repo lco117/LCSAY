@@ -60,6 +60,8 @@ hiddenimports += [
 # 内置资源（Silero VAD v4）
 datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
           ("src/lcsay/assets/zh_words.txt", "lcsay/assets"),
+          # 识别后端测速用的一小段合成语音
+          ("src/lcsay/assets/bench_zh.wav", "lcsay/assets"),
           # 界面语言包（i18n 运行时按 JSON 读取）
           ("src/lcsay/locales", "lcsay/locales"),
           # 托盘图标

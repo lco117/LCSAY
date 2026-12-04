@@ -13,8 +13,8 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from .. import gpulib
-from ..engine import EngineError
+from .. import asr_bench, gpulib
+from ..engine import PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
 from ..paths import human_mb, models_dir
@@ -163,8 +163,78 @@ class ModelController(QObject):
 
         threading.Thread(target=work, name="model-load", daemon=True).start()
 
+    # ---------- 测速 ----------
+    def bench_wanted(self) -> bool:
+        """第一次显卡和 CPU 都能用时自动测一次。"""
+        engine = self.ctx.engine
+        return (engine is not None and not self.ctx.settings.asr_recommended
+                and not self.loading and not self.downloader.running
+                and engine.phase != PHASE_RECORDING and model_status()["present"]
+                and gpulib.effective_backend("vulkan")[0] == "vulkan")
+
+    def start_bench(self, load_after: bool = False) -> bool:
+        """后台测速。原来加载着模型（或 `load_after`）的话测完按结果加载回来。"""
+        engine = self.ctx.engine
+        if engine is None or self.loading or not model_status()["present"]:
+            return False
+        if engine.phase == PHASE_RECORDING:
+            self.ctx.flash(tr("正在录音，停下来再测"))
+            return False
+        loaded = engine.asr is not None
+        speaker = self.ctx.speaker
+        self._resume_speaker = bool(loaded and speaker is not None and speaker.active())
+        self.loading = True
+        previous = self.ctx.settings.asr_recommended
+        self.ctx.settings.asr_recommended = asr_bench.PENDING
+        self.ctx.save_now()                    # 立刻落盘：万一测崩了，下次别再自动跑
+        self.view.hint = tr("正在测试显卡和 CPU 哪个识别更快…")
+        self.view.load_text, self.view.can_load = "加载中…", False
+        self.ctx.flash(self.view.hint)
+        self._emit()
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            payload: dict = {"load": loaded or load_after, "previous": previous}
+            try:
+                if loaded:
+                    engine.unload()
+                    if self._resume_speaker:
+                        post("speaker_state", {"on": False, "quiet": True})
+                result = engine.benchmark()
+                payload["recommended"] = result.recommended
+                payload["both"] = len(result.seconds) > 1
+            except Exception:
+                log.exception("识别后端测速失败")
+            finally:
+                post("asr_bench", payload)
+
+        threading.Thread(target=work, name="asr-bench", daemon=True).start()
+        return True
+
+    def _on_bench(self, payload: dict) -> None:
+        self.loading = False
+        s = self.ctx.settings
+        best = str(payload.get("recommended") or "")
+        s.asr_recommended = best or str(payload.get("previous") or "")
+        if best and not s.asr_backend_picked and s.asr_backend != best:
+            s.asr_backend = best
+            self.ctx.settings_changed.emit("asr_backend")
+        self.ctx.save_now()
+        self.refresh()
+        if not best:
+            self.ctx.flash(tr("测试没跑成，识别后端保持不变"))
+        else:
+            name = "CPU" if best == "cpu" else tr("显卡")
+            self.ctx.flash(tr("测试完成：推荐用{name}识别", name=name))
+        reload = self._reload_pending
+        self._reload_pending = False
+        if payload.get("load") or reload:
+            self.start_load(auto=True, force=True)
+
     def auto_load(self) -> None:
         """启动就加载：省掉第一次按热键时的等待。"""
+        if self.bench_wanted() and self.start_bench(self.ctx.settings.auto_load_model):
+            return
         engine = self.ctx.engine
         if (not self.ctx.settings.auto_load_model or engine is None
                 or engine.asr is not None or not model_status()["present"]):
@@ -311,6 +381,8 @@ class ModelController(QObject):
                     self.ctx.flash(tr(GPU_RESTART_HINT))
                 return
             # 刚点完下载就去加载：这是他明确表达过的「我现在要用」
+            if self.bench_wanted() and self.start_bench(load_after=True):
+                return
             self.start_load(auto=True)
         elif phase in ("error", "canceled"):
             self._timer.stop()
@@ -329,6 +401,8 @@ class ModelController(QObject):
             self._on_loaded(payload or {})
         elif name == "model_load_failed":
             self._on_load_failed(payload or {})
+        elif name == "asr_bench":
+            self._on_bench(payload or {})
 
 
 class SpeakerController(QObject):

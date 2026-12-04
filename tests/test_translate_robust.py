@@ -121,6 +121,41 @@ def test_edited_bubble_is_refreshed_and_new_text_waits_for_its_own_bubble():
     incr.end(wait_s=1)
 
 
+def test_bench_recommends_the_faster_backend_and_skips_a_broken_gpu():
+    from lcsay import asr_bench
+
+    def builder(times):
+        class Fake:
+            def __init__(self, _path, backend):
+                if times[backend] is None:
+                    raise RuntimeError("no device")
+                self.took = times[backend]
+
+            def warmup(self):
+                return 0.0
+
+            def transcribe(self, pcm):
+                assert pcm.size > 16000
+                return SimpleNamespace(infer_seconds=self.took)
+
+            def close(self):
+                pass
+
+        return Fake
+
+    assert asr_bench.run("m", build=builder({"vulkan": 0.9, "cpu": 0.4})).recommended == "cpu"
+    assert asr_bench.run("m", build=builder({"vulkan": 0.2, "cpu": 0.4})).recommended == "vulkan"
+    assert asr_bench.run("m", build=builder({"vulkan": None, "cpu": 1.4})).recommended == "cpu"
+
+
+def test_old_config_counts_as_a_picked_backend():
+    from lcsay.settings import Settings
+
+    assert Settings.from_dict({"asr_backend": "vulkan"}).asr_backend_picked
+    assert not Settings().asr_backend_picked
+    assert not Settings.from_dict(Settings().to_storage_dict()).asr_backend_picked
+
+
 def test_failed_mic_sentence_sends_the_original():
     sent: list[str] = []
     lost: list[tuple[str, dict]] = []

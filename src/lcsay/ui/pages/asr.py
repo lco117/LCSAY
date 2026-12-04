@@ -68,8 +68,12 @@ class AsrPage(Page):
         form.add_row("麦克风试听", hbox(self.monitor_btn, self.monitor_output))
         self._monitor_icon()
         form.combo("mode", "说话方式", [(k, MODE_LABELS[k]) for k in ("ptt", "hold", "vad")])
-        form.combo("asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
-                   on_change=lambda _v: self.models.unload_for_backend_change())
+        self.backend_combo = form.combo(
+            "asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
+            on_change=self._on_backend_picked)
+        self.bench_btn = QPushButton(tr("测试哪个快"), card)
+        self.bench_btn.clicked.connect(lambda: self.models.start_bench())
+        form.add_row("", hbox(self.bench_btn, -1))
         form.check("live_caption", "实时字幕")
         form.spin("caption_step_ms", "字幕重识别间隔 ms（0=自动）", 0, 3000, 100)
         form.spin("caption_window_s", "字幕窗口秒数", 2, 30, 1)
@@ -84,6 +88,21 @@ class AsrPage(Page):
         form.hint("连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，"
                   "避免同一句被翻两次；最后半句在停止时也会补上。")
         self.body.addWidget(card)
+
+    def _on_backend_picked(self, _value: object) -> None:
+        self.ctx.settings.asr_backend_picked = True
+        self.ctx.schedule_save()
+        self.models.unload_for_backend_change()
+
+    def _mark_recommended(self) -> None:
+        best = self.ctx.settings.asr_recommended
+        for index in range(self.backend_combo.count()):
+            key = self.backend_combo.itemData(index)
+            text = tr(BACKEND_LABELS[key])
+            if key == best:
+                text += tr("（推荐）")
+            self.backend_combo.setItemText(index, text)
+        self.bench_btn.setEnabled(not self.models.loading)
 
     # ---------- 麦克风试听 ----------
     @property
@@ -223,6 +242,7 @@ class AsrPage(Page):
 
     def _render_model(self) -> None:
         v = self.models.view
+        self._mark_recommended()
         self.model_label.setText(tr(v.label))
         self.model_hint.setText(tr(v.hint) if v.hint else "")
         if v.busy:
