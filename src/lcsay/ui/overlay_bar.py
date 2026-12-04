@@ -51,6 +51,61 @@ def fit_caption(metrics: QFontMetricsF, stable: str, tentative: str,
     return prefix + stable, tentative
 
 
+def caption_font(size: str, delta: int = 0) -> QFont:
+    font = QFont()
+    font.setPixelSize(round((int(SIZES[size]["font"]) + delta) * 4 / 3))
+    return font
+
+
+def paint_capsule(painter: QPainter, tokens: Tokens, size: str, caption: tuple[str, str],
+                  status: str, level: float, bands: Sequence[float]) -> None:
+    """画一条胶囊（逻辑尺寸见 `SIZES`）。桌面悬浮条与 VR 悬浮条共用这一份。"""
+    t = tokens
+    spec = SIZES[size]
+    w, h = float(spec["w"]), float(spec["h"])
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    # 胶囊底 + 一圈细边
+    painter.setPen(QPen(QColor(t.border), 1))
+    painter.setBrush(QColor(t.surface))
+    painter.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), h / 2, h / 2)
+
+    pad = int(spec["pad"])
+    cy = h / 2
+    meter_w = int(spec["meter"])
+    meter_h = h - 2 * max(7, int(h) // 5)
+    meter_x0 = w - pad - meter_w
+    # 小圆点：有输入电平就是 accent，安静时是灰
+    dot_r = max(3, int(h) // 10)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(t.accent if level > DOT_LEVEL else t.dim))
+    painter.drawEllipse(QRectF(pad, cy - dot_r, dot_r * 2, dot_r * 2))
+
+    text_x0 = pad + dot_r * 2 + 9
+    text_box = QRectF(text_x0, 0, max(24.0, meter_x0 - 10 - text_x0), h)
+    align = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+    stable, tentative = caption
+    if stable or tentative:
+        font = caption_font(size)
+        metrics = QFontMetricsF(font)
+        shown, guess = fit_caption(metrics, stable, tentative, text_box.width())
+        painter.setFont(font)
+        painter.setPen(QColor(t.text))
+        painter.drawText(text_box, align, shown)
+        painter.setPen(QColor(t.dim))
+        offset = metrics.horizontalAdvance(shown)
+        painter.drawText(text_box.adjusted(offset, 0, 0, 0), align, guess)
+    else:
+        painter.setFont(caption_font(size, -1))
+        painter.setPen(QColor(t.dim))
+        painter.drawText(text_box, align, tr(status or ""))
+
+    # 波形：条宽与间距沿用首页的 4 : 3
+    count = len(SILENT)
+    unit = meter_w / (count * 4 + (count - 1) * 3)
+    area = QRectF(meter_x0, cy - meter_h / 2, meter_w, meter_h)
+    paint_level_bars(painter, area, bands, t, unit * 4, unit * 3)
+
+
 class _Capsule(QWidget):
     """胶囊本体：整窗鼠标穿透。"""
 
@@ -119,11 +174,6 @@ class OverlayBar(QObject):
     @property
     def height(self) -> int:
         return int(self.spec["h"])
-
-    def _font(self, delta: int = 0) -> QFont:
-        font = QFont()
-        font.setPixelSize(round((int(self.spec["font"]) + delta) * 4 / 3))
-        return font
 
     def _apply_geometry(self) -> None:
         self.capsule.setFixedSize(self.width, self.height)
@@ -206,51 +256,9 @@ class OverlayBar(QObject):
 
     # ---------- 绘制 ----------
     def paint(self, widget: QWidget) -> None:
-        t = self.tokens
-        spec = self.spec
-        w, h = float(self.width), float(self.height)
         painter = QPainter(widget)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        # 胶囊底 + 一圈细边
-        painter.setPen(QPen(QColor(t.border), 1))
-        painter.setBrush(QColor(t.surface))
-        painter.drawRoundedRect(QRectF(0.5, 0.5, w - 1, h - 1), h / 2, h / 2)
-
-        pad = int(spec["pad"])
-        cy = h / 2
-        meter_w = int(spec["meter"])
-        meter_h = h - 2 * max(7, int(h) // 5)
-        meter_x0 = w - pad - meter_w
-        # 小圆点：有输入电平就是 accent，安静时是灰
-        dot_r = max(3, int(h) // 10)
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(t.accent if self._level > DOT_LEVEL else t.dim))
-        painter.drawEllipse(QRectF(pad, cy - dot_r, dot_r * 2, dot_r * 2))
-
-        text_x0 = pad + dot_r * 2 + 9
-        text_box = QRectF(text_x0, 0, max(24.0, meter_x0 - 10 - text_x0), h)
-        align = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
-        stable, tentative = self._caption
-        if stable or tentative:
-            font = self._font()
-            metrics = QFontMetricsF(font)
-            shown, guess = fit_caption(metrics, stable, tentative, text_box.width())
-            painter.setFont(font)
-            painter.setPen(QColor(t.text))
-            painter.drawText(text_box, align, shown)
-            painter.setPen(QColor(t.dim))
-            offset = metrics.horizontalAdvance(shown)
-            painter.drawText(text_box.adjusted(offset, 0, 0, 0), align, guess)
-        else:
-            painter.setFont(self._font(-1))
-            painter.setPen(QColor(t.dim))
-            painter.drawText(text_box, align, tr(self._status or ""))
-
-        # 波形：条宽与间距沿用首页的 4 : 3
-        count = len(SILENT)
-        unit = meter_w / (count * 4 + (count - 1) * 3)
-        area = QRectF(meter_x0, cy - meter_h / 2, meter_w, meter_h)
-        paint_level_bars(painter, area, self._bands, t, unit * 4, unit * 3)
+        paint_capsule(painter, self.tokens, self.size, self._caption, self._status,
+                      self._level, self._bands)
         painter.end()
 
     # ---------- 菜单 ----------
