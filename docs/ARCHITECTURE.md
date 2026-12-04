@@ -41,7 +41,8 @@
  本地           本地           本地        ↑ 这里出网             本地
 ```
 
-- 音频全程在进程内存里（`MicStream` → `numpy`），不落盘、不上传。
+- 音频在进程内存里处理（`MicStream` → `numpy`），不上传；只有打开「保存每句录音」或说话人识别时
+  才有片段落盘（见下面「会话历史与说话人识别」）。
 - 译文与原文会追加到 `history.jsonl`（明文，见 `outputs.HistoryLog`）。
 - 端点若配成 `127.0.0.1` / 局域网地址，整条链就完全离线；`translator._is_loopback()`
   会强制这类地址直连，免得被系统代理劫持到公网。
@@ -109,16 +110,28 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `ui/app.py` | 建 QApplication、字体与样式、把引擎和各控制器串起来、退出收尾 |
 | `ui/context.py` / `ui/bridge.py` | 页面共用的运行时状态、防抖保存；引擎桥 |
 | `ui/window.py` / `ui/main_window.py` | 无边框窗口（`nativeEvent` 保留贴边/缩放/阴影）、侧边栏与页面区 |
-| `ui/pages/` | 九个页面，一页一个模块；设置项经 `ui/forms.py` 直接绑定 `Settings` 字段 |
+| `ui/pages/` | 十个页面，一页一个模块；设置项经 `ui/forms.py` 直接绑定 `Settings` 字段 |
 | `ui/controllers.py` / `ui/session.py` / `ui/hotkeys.py` | 跨页状态：模型、扬声器通道、本次会话、全局热键 |
 | `ui/status.py` / `ui/mute_sync.py` | 状态点刷新、静音联动 |
 | `ui/dialogs/` | 窗口内浮层宿主、首次设置向导、更新内容、OSC 教程 |
 | `ui/tray.py` / `ui/updates.py` / `ui/startup.py` | 托盘与关闭行为、更新流程、启动收尾 |
+| `ui/history/` | 「会话历史」页的会话列表、聊天视图、手动标记、声纹库、记录设置与播放条 |
 | `ui/overlay_bar.py` / `ui/pin_window.py` / `ui/ocr_select.py` | 底部悬浮条、扬声器与图像识别小窗、框选遮罩 |
 
 几条约定：页面之间不互相引用，跨页状态放在 `AppContext` 上的控制器里；页面外改了设置
 发 `settings_changed` 让表单刷新；后台流程自己冒出来的对话框走 `OverlayHost.when_free`
 排队，不顶掉正开着的那张；浮层一律回调式，不开嵌套事件循环。
+
+## 会话历史与说话人识别
+
+定稿的每一句由 `engine._record` 交给 `journal.Journal`：文字当场写进 SQLite，录音落盘与说话人
+识别在它自己的后台线程里做，和翻译并行，不占出字链路。认出结果后发 `speaker_label` 事件，
+扬声器窗口给那一句补上标记。麦克风通道只记历史，不进声纹。
+
+识别一句：Silero 数人声时长（不足 2 秒不认）→ pyannote segmentation 看有没有重叠和第二个人 →
+单人句用 CAM++ 取声纹，和库里与本场的人比（前两条样本相似度的均值，要过阈值且甩开第二名）。
+保存了录音时，多人句按换人位置切段，切出的段只做匹配、不自动入库。阈值集中在
+`voiceprint.py` 与 `speakers.py` 顶部。回放录音时扬声器通道喂静音，避免把回放再认一遍。
 
 ## 不变式（改动时别破）
 
@@ -145,4 +158,7 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `osc_in.py` | 接收 VRChat 的 `MuteSelf`（静音联动） |
 | `probes.py` | 侧边栏状态点的判定与 UDP 端口归属查询 |
 | `ui/` | PySide6 界面（见下节） |
+| `journal.py` / `history_store.py` | 会话历史：记录队列 / SQLite、录音与保留清理 |
+| `speakers.py` / `voiceprint.py` / `speaker_models.py` | 认人与手动标记 / 声纹与分段推理 / 模型下载 |
+| `playback.py` | 历史录音回放 |
 | `models.py` | 模型定位、断点续传 |

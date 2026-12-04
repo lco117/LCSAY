@@ -126,7 +126,7 @@ translation.
 
 ### UI and themes
 
-Nine pages in the left sidebar: **Home, Statistics, Speech, Hotwords, Image text, Translate,
+Ten pages in the left sidebar: **Home, History, Statistics, Speech, Hotwords, Image text, Translate,
 Output, Log, About** (the last seven under "Settings"); it collapses to icons. Dark and light themes, toggled in the title bar,
 dark by default.
 
@@ -165,6 +165,37 @@ resized and restyled from its gear menu; gear, copy and close appear while the m
 The switch is always off when the app starts.
 
 ![Speaker window](assets/speaker-window-en.png)
+
+### Session history and speaker identification
+
+Each launch is one session. The History page lists sessions by day (duration, line count,
+languages, who spoke how much, first lines); open one to read it as a chat, your microphone on
+the right and the speaker channel on the left. The icon button at the top right hides and shows
+the people panel. Image text results are not logged.
+
+“Recording settings” has three switches:
+
+| Switch | Default | Notes |
+|---|---|---|
+| Keep session history | on | Text only |
+| Save audio of each line | off | Click a bubble to replay it; kept 30 days and at most 2 GB by default, any session can be kept forever |
+| Identify speakers on the speaker channel | off | Download the model (about 35 MB) on the same page first |
+
+With speaker identification on:
+
+- Recognized lines are tagged “Voice 1”, “Voice 2” in the speaker window and in history; a voice
+  gets a number from its second line. **Lines with under 2 s of speech and lines with several
+  voices stay unlabeled** — no label is better than a wrong one.
+- Naming a voice puts it in the voice library, so later sessions recognize it. Use “Merge into…”
+  when two numbers are the same person.
+- With line audio saved, mixed lines are cut into single-voice parts. Open the labeling view to
+  play each part, drag its edges, assign it and choose whether it enriches the voiceprint.
+  Overlapping speech can be labeled but never enters a voiceprint.
+- Fix a wrong label with “Change…” next to the bubble; voice samples can be played and removed.
+- Only other people on the speaker channel are identified, never your microphone. The speaker
+  channel is muted while a recording is replayed.
+
+See [Privacy and data flow](PRIVACY.md) for what is stored and how it is cleaned up.
 
 ### Screen OCR
 

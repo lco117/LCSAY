@@ -115,7 +115,8 @@ python -m venv .venv
 
 音频不出本机。识别出的文字会发给你配置的翻译端点（默认是公开的 Index-Translate；换成本地模型
 或局域网端点就不出去）。没有埋点和崩溃上报。更新检查只按日期和版本号计数，不存 IP 或标识，可关闭
-（`update_home = "none"`）。历史记录是你硬盘上的明文文件。完整说明：[docs/PRIVACY_CN.md](docs/PRIVACY_CN.md)。
+（`update_home = "none"`）。历史记录只在你的硬盘上，不加密；保存录音和说话人识别（会采集对方声纹，
+不采麦克风）默认关。完整说明：[docs/PRIVACY_CN.md](docs/PRIVACY_CN.md)。
 
 ## 模型与实测
 

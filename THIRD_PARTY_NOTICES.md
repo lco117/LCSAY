@@ -30,6 +30,8 @@
 | llama.cpp（Windows Vulkan 发布包） | b12855 | MIT | 跑本地翻译模型 |
 | Index-Translate-2B-GGUF（`IndexTeam`） | Q3_K_M / Q4_K_M / Q5_K_M | Apache-2.0 | 本地翻译模型 |
 | PP-OCRv6 small det / rec ONNX（`PaddlePaddle`） | — | Apache-2.0 | 图像识别模型 |
+| CAM++ 声纹模型 ONNX（[3D-Speaker](https://github.com/modelscope/3D-Speaker)，经 sherpa-onnx 发布页分发） | — | Apache-2.0 | 说话人识别 |
+| [pyannote segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) ONNX（经 sherpa-onnx 发布页分发） | 3.0 | MIT | 判断一句里是否多人、在哪换人 |
 
 ## Qt 与 PySide6（LGPL-3.0）
 
