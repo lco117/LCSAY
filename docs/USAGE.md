@@ -246,6 +246,25 @@ It lives in `%LOCALAPPDATA%\LCSAY\stats.json` and holds **numbers only — no so
 translated text**. Delete the file and it starts from zero. Text still goes to
 `history.jsonl` only (see "Privacy and data flow").
 
+## SteamVR (experimental)
+
+Only for headsets streaming to SteamVR on this PC (Pico Connect, Steam Link, Virtual Desktop,
+Quest Link, etc.). Turn it on in the **VR** page. LCSAY connects once SteamVR is running and
+never launches it for you.
+
+| Feature | How |
+|---|---|
+| Start / stop speaking | Raise either controller to your ear (light buzz) and pull the trigger (strong buzz). The game receives that trigger press too |
+| VR caption bar | Appears below your view while you speak; same content as the desktop bottom overlay |
+| Settings in VR | Press the system button to open the SteamVR dashboard and pick the LCSAY icon |
+
+Not available from VR: minimise / close / drag the window, file export, recording keyboard
+hotkeys, selecting a screen region.
+
+If it will not connect, read the status dot. The usual cause is **Steam / SteamVR running as
+administrator**: quit them, start Steam normally, then your streaming app and SteamVR. Remember to
+pick the headset or streaming microphone on the **Speech** page.
+
 ## Configuration
 
 Config lives in `%LOCALAPPDATA%\LCSAY\config.json` (portable mode: `data\` next to the exe;

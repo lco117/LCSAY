@@ -215,6 +215,22 @@ chatbox**。两列耗时是实测的：STT 来自识别（整段识别按句均�
 数据存在 `%LOCALAPPDATA%\LCSAY\stats.json`，**只有数字，没有任何原文或译文**；
 删掉这个文件就从零开始。原文/译文仍然只在 `history.jsonl`（见「隐私与数据流」）。
 
+## SteamVR（实验）
+
+只支持串流到电脑 SteamVR 的头显（Pico Connect、Steam Link、Virtual Desktop、Quest Link 等）。
+在「VR」页打开开关；LCSAY 检测到 SteamVR 在运行才连接，不会替你启动它。
+
+| 功能 | 怎么用 |
+|---|---|
+| 开始 / 结束说话 | 任一手柄抬到耳边（轻震一下），扣扳机（重震一下）。游戏同样会收到这次扳机 |
+| VR 悬浮条 | 说话时出现在视野下方，内容与桌面底部悬浮条一样 |
+| VR 里改设置 | 按系统键打开 SteamVR 仪表盘，选底部的 LCSAY 图标 |
+
+在 VR 里点不了的：窗口最小化 / 关闭 / 拖动、导出文件、录制键盘热键、框选屏幕识别。
+
+连不上时看状态点的说明。最常见的是 **Steam / SteamVR 以管理员身份运行**：退出后先用普通权限
+打开 Steam，再启动串流软件和 SteamVR。麦克风记得在「语音识别」页选串流软件的虚拟设备或头显麦克风。
+
 ## 配置
 
 配置存在 `%LOCALAPPDATA%\LCSAY\config.json`（便携模式在 exe 旁 `data\`，

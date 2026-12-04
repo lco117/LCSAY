@@ -145,4 +145,5 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `osc_in.py` | 接收 VRChat 的 `MuteSelf`（静音联动） |
 | `probes.py` | 侧边栏状态点的判定与 UDP 端口归属查询 |
 | `ui/` | PySide6 界面（见下节） |
+| `vr/`、`ui/vr/` | SteamVR 叠加层：检测与 OpenVR 封装、手势判定；纹理上传、VR 悬浮条、主窗口投进仪表盘。所有 OpenVR 调用在主线程 |
 | `models.py` | 模型定位、断点续传 |
