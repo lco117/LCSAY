@@ -69,11 +69,6 @@ class SpeakerPinController(QObject):
         ctx.settings_changed.connect(self._on_setting)
 
     # ---------- 窗口 ----------
-    def start(self) -> None:
-        """启动时：设置里开着窗口就按上次的位置摆出来。"""
-        if self.ctx.settings.speaker_pin:
-            self.open()
-
     def open(self) -> None:
         """把扬声器窗口叫出来（没有就建，有就显示）。"""
         s = self.ctx.settings
@@ -155,6 +150,8 @@ class SpeakerPinController(QObject):
                                       str(data.get("tentative") or ""))
 
     def _on_listening(self, on: bool) -> None:
+        if on and self.ctx.settings.speaker_pin:
+            self.open()
         if self.window is None:
             return
         self.window.set_status(tr("识别中") if on else tr("已暂停"))
@@ -166,17 +163,23 @@ class SpeakerPinController(QObject):
             self.window.configure_style(tokens)
 
     def _on_setting(self, key: str) -> None:
-        if key == "speaker_pin" or key in PIN_KEYS:
+        if key == "speaker_pin" and self.ctx.settings.speaker_pin:
+            self.open()                          # 用户刚勾上「显示窗口」：马上能看到在哪
+        elif key == "speaker_pin" or key in PIN_KEYS:
             self.sync()
 
     def sync(self) -> None:
-        """设置 → 窗口：显隐跟着开关，样式跟着那几项（窗口自己改的已经一致，不会来回打架）。"""
+        """设置 → 窗口：显隐与样式跟着设置（窗口自己改的已经一致，不会来回打架）。
+
+        还没出现过的窗口只在扬声器通道开着时才建：启动后随便一次存盘不该把它弹出来。
+        """
         s = self.ctx.settings
         if not s.speaker_pin:
             self.hide()
             return
         if self.window is None or not self.window.isVisible():
-            self.open()
+            if self.ctx.speaker is not None and self.ctx.speaker.active():
+                self.open()
             return
         style = pin_style_from(s)
         if style.to_dict() != self.window.pin_style.to_dict():
@@ -218,7 +221,7 @@ class SpeakerPinController(QObject):
         self.ctx.flash(tr("扬声器窗口已关闭，扬声器识别已停止"))
 
     def close(self) -> None:
-        """退出程序：窗口收掉，不改任何设置（下次启动照旧打开）。"""
+        """退出程序：窗口收掉，不改任何设置。"""
         ctx = self.ctx
         pairs = [(ctx.bridge.engine_event, self._on_event), (ctx.theme_changed, self._on_theme),
                  (ctx.saved, self.sync), (ctx.settings_changed, self._on_setting)]

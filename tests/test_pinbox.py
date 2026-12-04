@@ -317,7 +317,7 @@ def test_controller_close_turns_channel_off(qtbot, ctx):
     ctx.settings.speaker_pin = True
     ctx.settings.speaker_enabled = True
     controller = SpeakerPinController(ctx)
-    controller.start()
+    controller.open()
     assert controller.window is not None
     ctx.bridge.engine_event.emit("speaker_caption", {"stable": "hel", "tentative": "lo"})
     ctx.bridge.engine_event.emit("speaker_caption", {"stable": "hello", "final": True})
@@ -327,8 +327,20 @@ def test_controller_close_turns_channel_off(qtbot, ctx):
     assert controller.window is None
     assert ctx.settings.speaker_pin is False and ctx.settings.speaker_enabled is False
     ctx.settings.speaker_pin = True
-    controller.sync()                                    # 设置页重新勾上：窗口回来
+    ctx.settings_changed.emit("speaker_pin")             # 设置页重新勾上：窗口回来
     assert controller.window is not None and controller.window.rows == []
+    controller.close()
+
+
+def test_window_waits_until_the_channel_listens(qtbot, ctx):
+    from lcsay.ui.pins import SpeakerPinController
+
+    assert ctx.settings.speaker_pin                      # 「显示窗口」开着也不在启动时弹
+    controller = SpeakerPinController(ctx)
+    ctx.saved.emit()                                     # 随便一次存盘
+    assert controller.window is None
+    ctx.speaker.listening_changed.emit(True)
+    assert controller.window is not None
     controller.close()
 
 

@@ -197,7 +197,6 @@ class LcsayQtApp:
         self.ctx.bridge.start()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.register_all()
-        self.speaker_pin.start()
         if self.telemetry.active:
             self.telemetry.install_hooks()
             self.telemetry.start()
