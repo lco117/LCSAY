@@ -526,15 +526,16 @@ def test_status_dot_only_when_enabled(window, ctx):
 
 
 def test_sidebar_fits_the_minimum_height(window, qtbot):
-    """十个页签加五个状态点：窗口缩到最小时最下面那个点不能被挤出去或压扁。"""
+    """十一个页签加五个状态点：窗口缩到最小时最下面那个点不能被挤出去或压扁。"""
     from lcsay.ui.main_window import MIN_SIZE
+    from lcsay.ui.widgets.sidebar import ITEM_HEIGHT
 
     window.resize(*MIN_SIZE)
     qtbot.wait(30)
     sidebar = window.sidebar
     assert sidebar.minimumSizeHint().height() <= sidebar.height()
     last = sidebar.buttons[-1].geometry()
-    assert last.height() == 40
+    assert last.height() == ITEM_HEIGHT
     dot = window.dots["vr"]
     assert dot.geometry().bottom() <= sidebar.height()
     assert sidebar.footer_header.geometry().top() >= last.bottom()

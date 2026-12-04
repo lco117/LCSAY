@@ -1,4 +1,4 @@
-"""左侧边栏：九个页签（可分组）+ 选中指示条（滑动动画）+ 底部状态区 + 折叠成只剩图标。
+"""左侧边栏：页签（可分组）+ 选中指示条（滑动动画）+ 底部状态区 + 折叠成只剩图标。
 
 折叠按钮放在标题栏最左边（`window.TitleBar`），这里只管自己的宽度。
 """
@@ -24,7 +24,7 @@ from ..theme import Tokens
 
 EXPANDED_WIDTH = 208
 COLLAPSED_WIDTH = 64
-ITEM_HEIGHT = 40
+ITEM_HEIGHT = 36
 ITEM_GAP = 2
 GROUP_HEIGHT = 32              # 分组标题那一行；折叠时在这一行里画一条分隔线
 INDICATOR_HEIGHT = 22
