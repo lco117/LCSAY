@@ -33,7 +33,6 @@
  "模型名": "Modell",
  "源语言 → 目标语言": "Quelle → Ziel",
  "并发 / 并条句数": "Worker / Sätze pro Bubble",
- "前文句数": "Kontextsätze",
  "短句并条上限字数": "Kurze Bubbles zusammenfassen ab (Zeichen)",
  "单条最短停留秒": "Min. Anzeige pro Bubble (s)",
  "请求超时秒": "Zeitlimit (s)",
@@ -508,7 +507,6 @@
  "只在常开连续监听时有用：安静多久算一段话结束。它决定一整段什么时候收尾，不影响单句什么时候出译文。": "Nur beim Dauerzuhören relevant: Wie viel Stille einen Abschnitt beendet. Das bestimmt, wann der ganze Abschnitt abgeschlossen wird, nicht wann einzelne Sätze übersetzt erscheinen.",
  "用哪个翻译服务。Index-Translate 是 B 站公开的免费接口，不用填密钥；另一个用来接自己的网关、DeepSeek 或者本地跑的 Ollama。切换会顺带换掉下面的接口地址和模型名。": "Welcher Übersetzungsdienst. Index-Translate ist die kostenlose öffentliche Schnittstelle von Bilibili ohne Schlüssel; die anderen binden ein eigenes Gateway, DeepSeek oder ein lokales Ollama an. Beim Wechsel werden Adresse und Modellname darunter mit ersetzt.",
  "并发是最多同时发几个翻译请求，调大出译文更快，但容易被对方限速；并条句数是一条游戏气泡里最多把几句并在一起发。": "Parallelität ist die Zahl gleichzeitiger Übersetzungsanfragen: höher ist schneller, wird aber eher gedrosselt. Sätze pro Nachricht gibt an, wie viele Sätze höchstens in eine Sprechblase kommen.",
- "翻译这一句时，把前面几句一起交给模型看，让它保持人称和用词一致。0 = 完全不带上文，逐句独立翻；1 = 只带上一条（默认）；2~3 = 句子短、指代多（他／那个／那里）时更连贯，但每句要多花一点时间。给太多反而会让它顺着上文继续往下说，所以上限就是 3。": "Gibt dem Modell beim Übersetzen einige vorherige Sätze mit, damit Anrede und Wortwahl einheitlich bleiben. 0 = ohne Kontext; 1 = nur der letzte Satz (Standard); 2–3 = flüssiger bei kurzen Sätzen mit vielen Bezügen, dauert etwas länger. Zu viel verleitet zum Weiterschreiben, daher maximal 3.",
  "上一条译文太短时，把下一句接着往上加，省一次气泡刷新。填 0 就不合并。": "Ist die vorige Übersetzung sehr kurz, wird der nächste Satz angehängt und eine Aktualisierung gespart. 0 schaltet das Zusammenführen ab.",
  "一条游戏气泡最多放多少字符。VRChat 硬限 144，默认留 4 个字符给 1/3 这种翻页标记。": "Maximale Zeichenzahl pro Sprechblase. VRChat begrenzt auf 144; standardmäßig bleiben 4 Zeichen für Seitenmarken wie 1/3 frei.",
  "左边是你说的话的语言，右边是要翻成的语言。内置表只列了翻译端点见过的语种；没有你要的，点右边的「添加语言」自己加一行（代码 + 名称），加完立刻能选。": "Links die gesprochene Sprache, rechts die Zielsprache. Die eingebaute Liste enthält nur vom Dienst bekannte Sprachen; fehlt deine, füge sie rechts über „Sprache hinzufügen“ (Code + Name) hinzu, sie ist sofort wählbar.",
@@ -849,5 +847,12 @@
   "抖音": "Douyin",
   "VRChat 里": "In VRChat",
   "朋友推荐": "Von Freunden",
-  "其它": "Sonstiges"
+  "其它": "Sonstiges",
+  "输出风格": "Ausgabestil",
+  "原样": "Neutral",
+  "高情商": "Taktvoll",
+  "猫娘": "Katzenmädchen",
+  "傲娇": "Tsundere",
+  "只改译文的语气，原文照旧；下一句起生效": "Ändert nur den Ton der Übersetzung, nicht das Original; gilt ab dem nächsten Satz",
+  "输出风格仅支持「OpenAI 兼容端点」翻译引擎": "Der Ausgabestil erfordert die OpenAI-kompatible Übersetzungs-Engine"
 }

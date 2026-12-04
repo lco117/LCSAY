@@ -17,7 +17,7 @@ def _build(fake, cfg, sent=None, send_texts=None):
     return incr
 
 
-def test_publish_order_and_context(incr_settings):
+def test_publish_order(incr_settings):
     fake = FakeTranslator()
     sent: list[tuple[str, str]] = []
     incr = _build(fake, incr_settings, sent=sent)
@@ -27,9 +27,7 @@ def test_publish_order_and_context(incr_settings):
     result = incr.end(wait_s=5.0)
     assert result["snapshot"]["published"] == 3
     assert [s for _d, s in sent] == ["一。", "二。", "三。"]
-    # 第二句起应该带前文
-    assert fake.calls[0][0] == []
-    assert fake.calls[1][0] == ["一。"]
+    assert sorted(fake.calls) == sorted(["一。", "二。", "三。"])     # 只送当前这一句
 
 
 def test_sent_payloads_reach_publish_metrics(incr_settings):
@@ -65,7 +63,7 @@ def test_failed_sentence_is_skipped(incr_settings):
 
 
 def test_repeated_sentence_is_published(incr_settings):
-    """乐观输出：和上文一模一样也照发（用户会说重复的话，旧撞车守卫会吞掉第二句）。"""
+    """乐观输出：和前一条一模一样也照发（用户会说重复的话，旧撞车守卫会吞掉第二句）。"""
     fake = FakeTranslator(table={"第一句": "同じ", "第二句": "同じ"})
     sent: list[tuple[str, str]] = []
     incr = _build(fake, incr_settings, sent=sent)
