@@ -77,8 +77,8 @@
  "一句一行（nl）": "One per line (nl)",
  "空格隔开（space）": "Space separated (space)",
  "不分行，直接接在后面（none）": "Continuous (none)",
- "按住/按一下热键定界（ptt）": "Hold / toggle hotkey (ptt)",
- "常开连续监听，VAD 自动切句（vad）": "Always listening, VAD splits (vad)",
+ "按一下热键开始，再按一下结束": "Press the hotkey to start, press again to stop",
+ "常开连续监听，自动切句": "Always listening, splits sentences automatically",
  "cpu（不占显存，约 4 倍实时）": "cpu (no VRAM, ~4x realtime)",
  "vulkan（低延迟，占显存）": "vulkan (low latency, uses VRAM)",
  "原文（ASR）": "Source (ASR)",
@@ -259,7 +259,7 @@
  "底部悬浮条": "Bottom overlay",
  "录制": "Capture",
  "按组合键…": "Press keys…",
- "按下想用的组合键；单按 Esc 取消": "Press the shortcut you want; Esc alone cancels",
+ "按下想用的组合键或鼠标侧键；单按 Esc 取消": "Press the combination or a mouse side button; Esc alone cancels",
  "已取消录制": "Capture cancelled",
  "热键至少要带一个修饰键（Ctrl / Alt / Shift / Win）": "A hotkey needs a modifier (Ctrl / Alt / Shift / Win)",
  "热键 {hk} 已生效": "Hotkey {hk} is active",
@@ -494,7 +494,7 @@
  "设置": "Settings",
  "收起 / 展开侧边栏": "Collapse / expand sidebar",
  "用哪套音频接口跟麦克风说话。MME 兼容性最好，几乎什么麦克风都能用，所以默认选它；WASAPI 延迟最低但偶尔列不全设备；WDM-KS 最挑设备。换驱动之后，下面的麦克风列表会整份换掉。": "Which audio API is used to talk to the microphone. MME is the most compatible and works with almost any mic, so it is the default; WASAPI has the lowest latency but sometimes misses devices; WDM-KS is the pickiest. Changing the driver replaces the whole microphone list below.",
- "两种用法。按一下热键开始、再按一下结束，一句话从哪儿到哪儿由你自己切；或者开常开连续监听，让程序自己判断你什么时候说完，适合长时间连着说。": "Two ways to use it. Press the hotkey once to start and again to stop, so you decide where each sentence begins and ends; or turn on always-on listening and let the app detect when you have finished, which suits long stretches of talking.",
+ "按一下开始再按一下结束、按住说话松开结束，或常开监听自动判断说完。热键可以绑鼠标侧键，在「关于」页录制。": "Press to start and press again to stop, hold to talk, or keep listening and let it detect the end. Mouse side buttons can be recorded as hotkeys on the About page.",
  "用 CPU 还是显卡来识别。显卡快很多（约 30 倍实时，字幕跟得上），但要占大约 800 MB 显存，会和游戏抢显卡；CPU 慢一些（约 4 倍实时），不占显存，边玩游戏边用更稳。": "Whether recognition runs on the CPU or the graphics card. The GPU is much faster (about 30x real time, so captions keep up) but takes about 800 MB of VRAM and competes with your game; the CPU is slower (about 4x real time), uses no VRAM and is safer while gaming.",
  "边说边出字：一句话还没说完，下面那一行就开始滚动了。按热键说话和常开连续监听都会显示。它只负责「看着像在实时」，送去翻译的仍然是整段识别结果 —— 所以字幕可能有错字，最终译文更准。": "Text appears while you speak: the line below starts scrolling before the sentence is finished. It shows in both hotkey and continuous mode. It only gives a live impression; translation still uses the full-segment recognition, so captions may contain typos while the final translation is more accurate.",
  "滚动字幕每一轮最多往回看这么长的音频。调大：长句不容易被从中间切断，但每轮要解的音频更长、字幕更钝（实测 5 秒约 0.25 秒、10 秒约 0.5 秒、20 秒约 1 秒一轮）；调小：更跟手，长句容易被切成两截。": "The longest stretch of audio each caption pass looks back over. Larger: long sentences are less likely to be cut in the middle, but each pass decodes more audio and captions lag more (measured: 5 s about 0.25 s, 10 s about 0.5 s, 20 s about 1 s per pass). Smaller: snappier, but long sentences get split.",
@@ -879,5 +879,6 @@
   "停止试听": "Stop test",
   "麦克风试听": "Mic test",
   "把麦克风声音放给自己听，建议戴耳机": "Hear your own microphone; headphones recommended",
-  "麦克风试听打不开，换个设备试试": "Couldn't start the mic test; try another device"
+  "麦克风试听打不开，换个设备试试": "Couldn't start the mic test; try another device",
+  "按住热键说话，松开结束": "Hold the hotkey to talk, release to stop"
 }

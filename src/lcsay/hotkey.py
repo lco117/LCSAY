@@ -46,7 +46,15 @@ _NAMED_KEYS = {
     "print": 0x2C, "printscreen": 0x2C, "pause": 0x13,
     "capslock": 0x14, "numlock": 0x90, "scrolllock": 0x91, "apps": 0x5D,
     "`": 0xC0,
+    # 鼠标侧键：RegisterHotKey 不管鼠标，监听器里另走一条轮询的路
+    "mouse4": 0x05, "mouse5": 0x06,
 } | {f"f{i}": 0x6F + i for i in range(1, 25)}
+
+MOUSE_VKS = frozenset({0x05, 0x06})
+#: 轮询按键状态的间隔（鼠标侧键、等松开）
+POLL_S = 0.01
+_MOD_VKS = ((MOD_CONTROL, (0x11,)), (MOD_SHIFT, (0x10,)), (MOD_ALT, (0x12,)),
+            (MOD_WIN, (0x5B, 0x5C)))
 
 class HotkeyError(RuntimeError):
     """注册失败。带上是哪个热键、被谁占着，界面可以直接拿去显示。"""
@@ -139,8 +147,10 @@ def canonical(spec: str) -> str:
 
 
 def bare_key_allowed(key: str) -> bool:
-    """裸键只放 F1–F24：不带修饰的字母会被全局抢走，平时打字就打不出来了。"""
+    """裸键只放 F1–F24 和鼠标侧键：不带修饰的字母会被全局抢走，平时打字就打不出来了。"""
     key = (key or "").lower()
+    if key in ("mouse4", "mouse5"):
+        return True
     return key.startswith("f") and key[1:].isdigit() and 1 <= int(key[1:]) <= 24
 
 
@@ -259,14 +269,19 @@ def occupied_message(spec: str, code: int = ERROR_HOTKEY_ALREADY_REGISTERED,
 
 
 class HotkeyListener(threading.Thread):
-    """在独立线程里注册热键并等待消息。"""
+    """在独立线程里注册热键并等待消息。给了 `on_release` 的话，松开时也回调一次。
+
+    鼠标侧键不能 RegisterHotKey：轮询按键状态，不装全局钩子，也不拦截这个键。
+    """
 
     def __init__(self, spec: str, callback, hotkey_id: int = 0xB001,
-                 daemon: bool = True) -> None:
+                 daemon: bool = True, on_release=None) -> None:
         super().__init__(name="hotkey-listener", daemon=daemon)
         self.spec = spec
         self.mods, self.vk = parse_hotkey(spec)
         self.callback = callback
+        self.on_release = on_release
+        self._quit = threading.Event()
         self.hotkey_id = hotkey_id
         self._tid: int | None = None
         self._ready = threading.Event()
@@ -276,7 +291,41 @@ class HotkeyListener(threading.Thread):
         self._user32 = ctypes.WinDLL("user32", use_last_error=True)
         self._kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
 
+    def _down(self, vk: int) -> bool:
+        return bool(self._user32.GetAsyncKeyState(vk) & 0x8000)
+
+    def _held_mods(self) -> int:
+        return sum(flag for flag, keys in _MOD_VKS if any(self._down(vk) for vk in keys))
+
+    def _call(self, callback) -> None:
+        if callback is None:
+            return
+        try:
+            callback()
+        except Exception:  # noqa: BLE001
+            pass
+
+    def _wait_release(self) -> None:
+        while self._down(self.vk) and not self._quit.wait(POLL_S):
+            pass
+        self._call(self.on_release)          # 监听停掉时也当作松开了
+
+    def _poll_mouse(self) -> None:
+        was = self._down(self.vk)            # 注册时就按着的不算
+        while not self._quit.wait(POLL_S):
+            down = self._down(self.vk)
+            if down and not was and self._held_mods() == self.mods:
+                self._call(self.callback)
+                if self.on_release is not None:
+                    self._wait_release()
+                    down = False
+            was = down
+
     def run(self) -> None:
+        if self.vk in MOUSE_VKS:
+            self._ready.set()
+            self._poll_mouse()
+            return
         self._tid = self._kernel32.GetCurrentThreadId()
         # MOD_NOREPEAT：按住不放时只触发一次，避免连续开关
         if not self._user32.RegisterHotKey(None, self.hotkey_id,
@@ -295,10 +344,9 @@ class HotkeyListener(threading.Thread):
             if ret in (0, -1):
                 break
             if msg.message == WM_HOTKEY and msg.wParam == self.hotkey_id:
-                try:
-                    self.callback()
-                except Exception:  # noqa: BLE001
-                    pass
+                self._call(self.callback)
+                if self.on_release is not None:
+                    self._wait_release()
         self._user32.UnregisterHotKey(None, self.hotkey_id)
 
     def wait_ready(self, timeout: float = 3.0) -> None:
@@ -313,6 +361,7 @@ class HotkeyListener(threading.Thread):
         只投 WM_QUIT 就返回的话，线程还在 GetMessage 里，旧的 RegisterHotKey 仍然有效：
         换热键时新旧两个组合会同时触发，而且马上重注册同一个组合会被自己占着报 1409。
         """
+        self._quit.set()
         if self._tid:
             # PostThreadMessageW 是 user32 的导出，不是 kernel32 的 —— 写错了会抛
             # AttributeError，被调用处的 except 吞掉，热键就永远注销不掉：

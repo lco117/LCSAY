@@ -479,7 +479,7 @@ class Settings:
     mic_hostapi: str = "MME"             # 驱动（MME / DirectSound / WASAPI / WDM-KS）
     # 默认 MME：兼容性最好（同一支麦克风在 WASAPI / WDM-KS 下有一半机器列不出来），
     # 延迟高一点，但语音翻译不是打音游，先保证「插上就能用」。
-    mode: str = "ptt"                    # ptt = 按住/按一下热键；vad = 常开连续监听
+    mode: str = "ptt"                    # ptt = 按一下开始 / 结束；hold = 按住说话；vad = 常开
     hotkey: str = "shift+alt+t"
     quit_hotkey: str = "ctrl+alt+q"
 
@@ -783,7 +783,7 @@ class Settings:
 
     def normalize(self) -> None:
         """把越界值拉回可用范围；非法枚举退回默认。"""
-        if self.mode not in ("ptt", "vad"):
+        if self.mode not in ("ptt", "hold", "vad"):
             self.mode = "ptt"
         if self.asr_backend not in ("cpu", "vulkan"):
             self.asr_backend = "vulkan"

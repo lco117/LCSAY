@@ -77,8 +77,8 @@
  "一句一行（nl）": "Eine pro Zeile (nl)",
  "空格隔开（space）": "Mit Leerzeichen (space)",
  "不分行，直接接在后面（none）": "Fortlaufend (none)",
- "按住/按一下热键定界（ptt）": "Hotkey halten/umschalten (ptt)",
- "常开连续监听，VAD 自动切句（vad）": "Dauerhören, VAD trennt (vad)",
+ "按一下热键开始，再按一下结束": "Hotkey drücken zum Starten, erneut zum Beenden",
+ "常开连续监听，自动切句": "Dauerhaft zuhören, Sätze automatisch trennen",
  "cpu（不占显存，约 4 倍实时）": "cpu (kein VRAM, ca. 4x Echtzeit)",
  "vulkan（低延迟，占显存）": "vulkan (geringe Latenz, nutzt VRAM)",
  "原文（ASR）": "Original (ASR)",
@@ -259,7 +259,7 @@
  "底部悬浮条": "Untere Leiste",
  "录制": "Aufnehmen",
  "按组合键…": "Tasten drücken…",
- "按下想用的组合键；单按 Esc 取消": "Gewünschte Tastenkombination drücken; Esc allein bricht ab",
+ "按下想用的组合键或鼠标侧键；单按 Esc 取消": "Tastenkombination oder Maus-Seitentaste drücken; Esc allein bricht ab",
  "已取消录制": "Aufnahme abgebrochen",
  "热键至少要带一个修饰键（Ctrl / Alt / Shift / Win）": "Ein Hotkey braucht eine Modifikatortaste (Ctrl / Alt / Shift / Win)",
  "热键 {hk} 已生效": "Hotkey {hk} ist aktiv",
@@ -494,7 +494,7 @@
  "设置": "Einstellungen",
  "收起 / 展开侧边栏": "Seitenleiste ein-/ausklappen",
  "用哪套音频接口跟麦克风说话。MME 兼容性最好，几乎什么麦克风都能用，所以默认选它；WASAPI 延迟最低但偶尔列不全设备；WDM-KS 最挑设备。换驱动之后，下面的麦克风列表会整份换掉。": "Welche Audioschnittstelle für das Mikrofon genutzt wird. MME ist am kompatibelsten und funktioniert mit fast jedem Mikrofon, daher der Standard; WASAPI hat die geringste Latenz, listet aber manchmal nicht alle Geräte; WDM-KS ist am wählerischsten. Ein Treiberwechsel ersetzt die Mikrofonliste darunter komplett.",
- "两种用法。按一下热键开始、再按一下结束，一句话从哪儿到哪儿由你自己切；或者开常开连续监听，让程序自己判断你什么时候说完，适合长时间连着说。": "Zwei Arten der Nutzung. Einmal die Hotkey drücken zum Starten, nochmal zum Beenden – so bestimmst du selbst Anfang und Ende eines Satzes; oder Dauerzuhören einschalten und das Programm erkennen lassen, wann du fertig bist, passend für längeres Sprechen.",
+ "按一下开始再按一下结束、按住说话松开结束，或常开监听自动判断说完。热键可以绑鼠标侧键，在「关于」页录制。": "Drücken zum Starten und Beenden, gedrückt halten zum Sprechen oder dauerhaft zuhören. Maus-Seitentasten lassen sich auf der Info-Seite aufnehmen.",
  "用 CPU 还是显卡来识别。显卡快很多（约 30 倍实时，字幕跟得上），但要占大约 800 MB 显存，会和游戏抢显卡；CPU 慢一些（约 4 倍实时），不占显存，边玩游戏边用更稳。": "Erkennung auf CPU oder Grafikkarte. Die GPU ist viel schneller (etwa 30-fache Echtzeit, Untertitel kommen mit), belegt aber rund 800 MB VRAM und konkurriert mit dem Spiel; die CPU ist langsamer (etwa 4-fach), braucht keinen VRAM und ist beim Spielen stabiler.",
  "边说边出字：一句话还没说完，下面那一行就开始滚动了。按热键说话和常开连续监听都会显示。它只负责「看着像在实时」，送去翻译的仍然是整段识别结果 —— 所以字幕可能有错字，最终译文更准。": "Text erscheint beim Sprechen: Die Zeile darunter läuft schon, bevor der Satz zu Ende ist – im Hotkey- wie im Dauermodus. Sie dient nur dem Live-Eindruck; übersetzt wird weiterhin die Erkennung des ganzen Abschnitts. Untertitel können daher Fehler enthalten, die finale Übersetzung ist genauer.",
  "滚动字幕每一轮最多往回看这么长的音频。调大：长句不容易被从中间切断，但每轮要解的音频更长、字幕更钝（实测 5 秒约 0.25 秒、10 秒约 0.5 秒、20 秒约 1 秒一轮）；调小：更跟手，长句容易被切成两截。": "Wie viel Audio jeder Untertiteldurchlauf höchstens zurückblickt. Größer: lange Sätze werden seltener zerschnitten, aber jeder Durchlauf dekodiert mehr und die Untertitel werden träger (gemessen: 5 s ca. 0,25 s, 10 s ca. 0,5 s, 20 s ca. 1 s pro Durchlauf). Kleiner: flinker, lange Sätze werden eher geteilt.",
@@ -879,5 +879,6 @@
   "停止试听": "Anhören beenden",
   "麦克风试听": "Mikrofontest",
   "把麦克风声音放给自己听，建议戴耳机": "Eigenes Mikrofon hören; Kopfhörer empfohlen",
-  "麦克风试听打不开，换个设备试试": "Mikrofontest startet nicht; anderes Gerät probieren"
+  "麦克风试听打不开，换个设备试试": "Mikrofontest startet nicht; anderes Gerät probieren",
+  "按住热键说话，松开结束": "Hotkey gedrückt halten zum Sprechen"
 }

@@ -1363,14 +1363,14 @@ class Engine:
         self._block_s = 0.0
         self._trim = None
         trim_s = float(getattr(s, "ptt_silence_trim_s", 5.0) or 0.0)
-        if s.mode == "ptt" and trim_s > 0:
+        if s.mode != "vad" and trim_s > 0:
             self._trim = SilenceTrimmer(
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
         if s.live_caption:
             # 连续监听也要字幕：字幕只负责「边说边出字」，翻译仍由 VAD 定段后的
             # 整段识别投递 —— 否则同一句会被字幕和 VAD 各投一次（又变双条）。
-            self._caption.begin(deliver=(s.mode == "ptt"))
+            self._caption.begin(deliver=(s.mode != "vad"))
         self._incr.begin()
         try:
             self._stream = MicStream(self._mic_device(s), self._on_audio, blocksize_16k=1024)

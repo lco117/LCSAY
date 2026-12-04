@@ -71,6 +71,12 @@ def key_from_vk(vk: int) -> str | None:
     return name if name else f"0x{vk:02x}"
 
 
+def key_from_mouse(button: Qt.MouseButton) -> str | None:
+    """能绑成热键的鼠标键只有两个侧键。"""
+    return {Qt.MouseButton.BackButton: "mouse4",
+            Qt.MouseButton.ForwardButton: "mouse5"}.get(button)
+
+
 def key_from_qt(event: QKeyEvent) -> str | None:
     """录制时的一次按键 -> 主键写法。优先用系统虚拟键码（和 RegisterHotKey 同一套）。"""
     if is_modifier_event(event):
@@ -116,6 +122,13 @@ class HotkeyController(QObject):
     def main_label(self) -> str:
         return format_hotkey(self.ctx.settings.hotkey or HOTKEY_DEFAULTS["hotkey"])
 
+    def _main_down(self) -> None:
+        """主热键按下（监听线程里）：按住说话发「按下」，其余照旧是开关一次。"""
+        if self.ctx.settings.mode == "hold":
+            self.ctx.bridge.post("hold_key", {"down": True})
+        else:
+            self.ctx.bridge.post("toggle", {})
+
     # ---------- 注册 ----------
     def stop_all(self) -> None:
         for listener in self.listeners.values():
@@ -144,7 +157,8 @@ class HotkeyController(QObject):
         post = self.ctx.bridge.post
         try:
             if hotkey_id is None:
-                listener = HotkeyListener(spec, lambda e=event: post(e, {}))
+                listener = HotkeyListener(spec, self._main_down,
+                                          on_release=lambda: post("hold_key", {"down": False}))
             else:
                 listener = HotkeyListener(spec, lambda e=event: post(e, {}),
                                           hotkey_id=hotkey_id)

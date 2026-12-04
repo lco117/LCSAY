@@ -67,7 +67,7 @@ class AsrPage(Page):
         self.monitor_output = output_combo(self.ctx, card)
         form.add_row("麦克风试听", hbox(self.monitor_btn, self.monitor_output))
         self._monitor_icon()
-        form.combo("mode", "说话方式", [(k, MODE_LABELS[k]) for k in ("ptt", "vad")])
+        form.combo("mode", "说话方式", [(k, MODE_LABELS[k]) for k in ("ptt", "hold", "vad")])
         form.combo("asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
                    on_change=lambda _v: self.models.unload_for_backend_change())
         form.check("live_caption", "实时字幕")

@@ -57,6 +57,62 @@ def test_modifier_keys_are_skipped_while_recording():
         assert key_from_vk(vk) is None
 
 
+def test_mouse_side_buttons_parse_and_may_be_bare():
+    from lcsay.hotkey import format_hotkey, parse_hotkey
+
+    assert parse_hotkey("mouse4") == (0, 0x05)
+    assert format_hotkey("shift+mouse5") == "Shift+Mouse5"
+    assert bare_key_allowed("mouse4")
+
+
+def test_mouse_listener_reports_press_and_release(monkeypatch):
+    import threading
+
+    from lcsay.hotkey import HotkeyListener
+
+    states = iter([False, False, True, True, False])
+    seen: list[str] = []
+    done = threading.Event()
+    listener = HotkeyListener("mouse4", lambda: seen.append("down"),
+                              on_release=lambda: (seen.append("up"), done.set()))
+    monkeypatch.setattr(listener, "_down",
+                        lambda vk: next(states, False) if vk == 0x05 else False)
+    listener.start()
+    listener.wait_ready()
+    assert done.wait(3)
+    listener.stop()
+    assert seen[:2] == ["down", "up"]
+
+
+def test_hold_to_talk_begins_and_ends_in_order():
+    import time
+
+    from lcsay.ui.hold import HoldToTalk
+
+    calls: list[str] = []
+
+    class Engine:
+        phase = "ready"
+
+        def begin(self):
+            time.sleep(0.1)                     # 松手比启动快
+            calls.append("begin")
+            return {"ok": True}
+
+        def end(self):
+            calls.append("end")
+            return {"ok": True}
+
+    hold = HoldToTalk(Engine(), lambda *_a: None)
+    hold.set(True)
+    time.sleep(0.03)
+    hold.set(False)
+    deadline = time.time() + 3
+    while len(calls) < 2 and time.time() < deadline:
+        time.sleep(0.02)
+    assert calls == ["begin", "end"]
+
+
 def test_bare_keys_only_allowed_for_function_keys():
     assert bare_key_allowed("f1") and bare_key_allowed("F12")
     assert not bare_key_allowed("t")

@@ -20,6 +20,7 @@ from ..i18n import set_language, tr
 from ..logsetup import set_level, setup_logging
 from ..settings import Settings, refresh_languages
 from .context import AppContext
+from .hold import HoldToTalk
 from .main_window import MainWindow
 from .theme import build_qss
 
@@ -99,6 +100,7 @@ class LcsayQtApp:
 
         ensure_controllers(self.ctx)
 
+        self.hold = HoldToTalk(self.engine, self.ctx.bridge.post)
         self.ctx.saved.connect(self._after_save)
         self.ctx.bridge.engine_event.connect(self._on_engine_event)
         self._sent_summary = ""
@@ -155,6 +157,8 @@ class LcsayQtApp:
         data = payload if isinstance(payload, dict) else {}
         if name == "toggle":
             self._do_toggle()
+        elif name == "hold_key":
+            self.hold.set(bool(data.get("down")))
         elif name == "paste":
             self.ctx.flash(tr("已粘贴 {n} 字到前台窗口", n=data.get("chars", 0)))
         elif name in ("error", "info"):

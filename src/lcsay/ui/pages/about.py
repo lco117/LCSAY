@@ -7,11 +7,11 @@ from __future__ import annotations
 import webbrowser
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt
-from PySide6.QtGui import QIcon, QKeyEvent
-from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtGui import QIcon, QKeyEvent, QMouseEvent
+from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QWidget
 
 from ... import __version__
-from ...hotkey import HotkeyError, canonical, format_hotkey, parse_hotkey
+from ...hotkey import HotkeyError, bare_key_allowed, canonical, format_hotkey, parse_hotkey
 from ...i18n import LANGUAGES as UI_LANGUAGES
 from ...i18n import current_language, set_language, tr
 from ...paths import asset_path, data_dir, logs_dir
@@ -20,7 +20,7 @@ from ...ui_common import HOTKEY_DEFAULTS, HOTKEY_ROWS
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
-from ..hotkeys import is_modifier_event, key_from_qt, modifiers_from_qt
+from ..hotkeys import is_modifier_event, key_from_mouse, key_from_qt, modifiers_from_qt
 from ..theme import Tokens
 from ..widgets.controls import Combo
 from . import Page, PageSpec
@@ -144,16 +144,29 @@ class AboutPage(Page):
         self._recording = key
         self.record_buttons[key].setText(tr("按组合键…"))
         self.entries[key].setFocus()
-        self.ctx.flash(tr("按下想用的组合键；单按 Esc 取消"))
+        application = QApplication.instance()
+        if application is not None:
+            application.installEventFilter(self)     # 鼠标侧键按在哪儿都要录到
+        self.ctx.flash(tr("按下想用的组合键或鼠标侧键；单按 Esc 取消"))
 
     def _stop_record(self, cancel: bool = False) -> None:
         self._recording = None
+        application = QApplication.instance()
+        if application is not None:
+            application.removeEventFilter(self)
         for button in self.record_buttons.values():
             button.setText(tr("录制"))
         if cancel:
             self.ctx.flash(tr("已取消录制"))
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if self._recording is not None and event.type() == QEvent.Type.MouseButtonPress:
+            assert isinstance(event, QMouseEvent)
+            side = key_from_mouse(event.button())
+            if side is None:
+                return False
+            self._record_key(modifiers_from_qt(event.modifiers()), side)
+            return True
         if (self._recording is not None and event.type() == QEvent.Type.ShortcutOverride
                 and watched is self.entries.get(self._recording)):
             event.accept()                      # 录制中：Esc 等按键归录制，别被窗口快捷键截走
@@ -171,18 +184,23 @@ class AboutPage(Page):
             self._stop_record(cancel=True)
             return True
         key = key_from_qt(event)
-        if key is None:
-            return True
-        if not mods and not (key.startswith("f") and key[1:].isdigit()):
+        if key is not None:
+            self._record_key(mods, key)
+        return True
+
+    def _record_key(self, mods: str, key: str) -> None:
+        key_name = self._recording
+        if key_name is None:
+            return
+        if not mods and not bare_key_allowed(key):
             self.ctx.flash(tr("热键至少要带一个修饰键（Ctrl / Alt / Shift / Win）"))
-            return True
+            return
         # 只写进输入框：真正注册发生在「应用热键」（录一次就抢一次系统热键，半成品会先生效）
         spec = canonical(f"{mods}+{key}" if mods else key)
         self._stop_record(cancel=False)
         self.entries[key_name].setText(spec)
         self.ctx.flash(tr("已填入 {hk}；点「{apply}」生效",
                           hk=format_hotkey(spec), apply=tr("应用热键")))
-        return True
 
     def _reset(self) -> None:
         """三行一起回到默认值：只填输入框，和「录制」一样要经过「应用热键」。"""
