@@ -170,6 +170,9 @@ QTableView[role="session"] {{
     selection-color: {t.text};
 }}
 QTableView[role="session"]::item {{ padding: 0 8px; border: 0; }}
+QTableView[role="session"] QHeaderView {{ background: transparent; }}
+QTableView[role="session"] QHeaderView::section:first {{ border-top-left-radius: 9px; }}
+QTableView[role="session"] QHeaderView::section:last {{ border-top-right-radius: 9px; }}
 QTableView[role="session"] QHeaderView::section {{
     background: {t.surface}; color: {t.dim}; border: 0;
     border-bottom: 1px solid {t.line}; padding: 8px 8px; font-size: 12px; font-weight: {BOLD};
