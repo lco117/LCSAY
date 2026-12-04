@@ -1,0 +1,269 @@
+"""认人：声纹比对、分人、声纹库，以及手动标记。
+
+规则（在实录上定下来的）：
+- 每人存多条声纹，不压成平均值（喊叫、换语言都是同一个人的不同样子）；得分取最像的两条的均值。
+- 够像且明显胜过第二名才认；很不像才当新人；中间地带什么都不标。
+- 同一个声音出现第二次才给编号、在界面上显示。
+- 多人句里切出来的单人段只拿去匹配已经编号的人，从不自动写进声纹。
+- 回填只补原来没标的，从不改已有的标记。
+"""
+
+from __future__ import annotations
+
+import base64
+import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+
+import numpy as np
+
+from .history_store import RATE, HistoryStore, pack_vec, unpack_vec
+from .voiceprint import MIN_PIECE_S, OTHER_MAX, OVERLAP_MAX, Analysis, Span, VoiceModels
+
+log = logging.getLogger("speakers")
+
+JOIN, MARGIN, NEW_BELOW = 0.50, 0.05, 0.35
+AUTO_PRINTS, MANUAL_PRINTS = 8, 24
+REPLACE_ABOVE = 0.8                     # 自动声纹满了：只替换掉和新的几乎一样的那条
+LIB_SECONDS, LIB_LINES = 15.0, 3        # 说得够多的声音自动进声纹库
+CLIP_MAX_S = 8.0
+SHOW_LINES = 2
+STATUS_UNSURE = "unsure"
+NEW_PERSON = -1                         # assign() 里表示「新建一个人」
+
+#: 按编号轮着用的人物颜色（深浅两套主题上都看得清）
+COLORS = ("#4f9dff", "#2fb67f", "#e8953a", "#c466a8", "#22b0c9", "#e0605f", "#8d7ce8", "#a3a83a")
+
+
+def color_for(number: int) -> str:
+    return COLORS[(max(1, int(number)) - 1) % len(COLORS)]
+
+
+def encode_vec(vec: np.ndarray | None) -> str:
+    data = pack_vec(vec)
+    return "" if data is None else base64.b64encode(data).decode("ascii")
+
+
+def decode_vec(text: str) -> np.ndarray | None:
+    return unpack_vec(base64.b64decode(text)) if text else None
+
+
+def make_part(span: Span) -> dict:
+    return {"s": span.start, "e": span.stop, "kind": span.kind,
+            "seconds": round(span.seconds, 2), "person": None, "how": "", "text": "",
+            "vec": encode_vec(span.vec)}
+
+
+def score(prints: list[np.ndarray], vec: np.ndarray) -> float:
+    best = sorted((float(p @ vec) for p in prints), reverse=True)[:2]
+    return sum(best) / len(best) if best else -1.0
+
+
+@dataclass
+class AssignResult:
+    person: int | None
+    enriched: bool = False
+    why: str = ""                       # 没能充实声纹的原因：multi | short | noaudio | nomodel
+    backfilled: int = 0
+
+
+class SpeakerBook:
+    def __init__(self, store: HistoryStore) -> None:
+        self.store = store
+
+    # ---------- 比对 ----------
+    def _candidates(self, session: str, shown_only: bool) -> dict[int, list[np.ndarray]]:
+        """可比对的人：声纹库里的，加上本场出现过的。"""
+        people = {p["id"]: p for p in self.store.people()
+                  if p["library"] or p["session"] == session}
+        out: dict[int, list[np.ndarray]] = {}
+        for row in self.store.prints():
+            person = people.get(row["person"])
+            if person is None or (shown_only and not person["number"]):
+                continue
+            vec = unpack_vec(row["vec"])
+            if vec is not None:
+                out.setdefault(person["id"], []).append(vec)
+        return out
+
+    def rank(self, session: str, vec: np.ndarray,
+             shown_only: bool = False) -> tuple[int | None, float, float]:
+        """(最像的人, 他的得分, 第二名得分)。"""
+        ranked = sorted(((score(prints, vec), pid) for pid, prints in
+                         self._candidates(session, shown_only).items()), reverse=True)
+        if not ranked:
+            return None, -1.0, -1.0
+        return ranked[0][1], ranked[0][0], ranked[1][0] if len(ranked) > 1 else -1.0
+
+    def match(self, session: str, vec: np.ndarray) -> tuple[int | None, float]:
+        """只匹配：在已经编号的人里找，够把握才返回。"""
+        pid, best, second = self.rank(session, vec, shown_only=True)
+        ok = best >= JOIN and best - second >= MARGIN
+        return (pid if ok else None), best
+
+    # ---------- 声纹 ----------
+    def add_print(self, pid: int, vec: np.ndarray, audio: np.ndarray, *, source: str,
+                  session: str, line: int, start: int = 0, stop: int = 0,
+                  seconds: float = 0.0) -> bool:
+        mine = [r for r in self.store.prints(pid) if r["source"] == source]
+        cap = AUTO_PRINTS if source == "auto" else MANUAL_PRINTS
+        if len(mine) >= cap:
+            sims = [float(v @ vec) if (v := unpack_vec(r["vec"])) is not None else -1.0
+                    for r in mine]
+            nearest = int(np.argmax(sims))
+            if source == "auto" and sims[nearest] <= REPLACE_ABOVE:
+                return False                  # 差异大的老样本更有价值
+            self.store.delete_print(mine[nearest]["id"])
+        self.store.add_print(pid, vec, source=source, session=session, line=line, start=start,
+                             stop=stop, seconds=seconds, clip=audio[:int(CLIP_MAX_S * RATE)])
+        return True
+
+    def _promote(self, pid: int) -> None:
+        person = self.store.person(pid)
+        if person is None or person["library"] or not person["number"]:
+            return
+        lines, seconds = self.store.person_totals(pid)
+        if lines >= LIB_LINES and seconds >= LIB_SECONDS:
+            self.store.set_library(pid)
+
+    # ---------- 自动分人 ----------
+    def observe(self, line: int, analysis: Analysis, audio: np.ndarray) -> list[int]:
+        """一句定稿的扬声器音频。返回界面上需要（重新）打标签的句号。"""
+        row = self.store.line(line)
+        if row is None:
+            return []
+        if analysis.status or analysis.vec is None:
+            self.store.update_line(line, status=analysis.status)
+            return []
+        session, vec = row["session"], analysis.vec
+        pid, best, second = self.rank(session, vec)
+        if pid is not None and best >= JOIN and best - second >= MARGIN:
+            pass
+        elif best < NEW_BELOW:
+            pid = self.store.new_person(session)
+        else:
+            self.store.update_line(line, status=STATUS_UNSURE, score=best, vec=pack_vec(vec))
+            return []
+        assert pid is not None
+        self.store.update_line(line, person=pid, how="auto", status="", score=best,
+                               vec=pack_vec(vec))
+        self.add_print(pid, vec, audio, source="auto", session=session, line=line,
+                       seconds=analysis.seconds)
+        person = self.store.person(pid) or {}
+        changed: list[int] = []
+        if person.get("number"):
+            changed = [line]
+        elif self.store.person_totals(pid)[0] >= SHOW_LINES:
+            self.store.show_person(pid)
+            changed = [r["id"] for r in self.store.lines(session) if r["person"] == pid]
+        self._promote(pid)
+        return changed
+
+    def match_parts(self, session: str, parts: list[dict]) -> int:
+        """给还没标的单人段找人。返回新标上的段数。"""
+        hits = 0
+        for part in parts:
+            if part.get("person") or part.get("how") or part.get("kind") != "voice":
+                continue
+            vec = decode_vec(part.get("vec", ""))
+            if vec is None:
+                continue
+            pid, _best = self.match(session, vec)
+            if pid is not None:
+                part["person"], part["how"] = pid, "auto"
+                hits += 1
+        return hits
+
+    def backfill(self, session: str) -> list[int]:
+        """用现在手上的声纹回头补标本场没标出来的。返回有变化的句号。"""
+        changed = []
+        for row in self.store.lines(session):
+            if row["channel"] != "speaker":
+                continue
+            if not row["person"] and not row["how"] and row["status"] == STATUS_UNSURE:
+                vec = unpack_vec(row["vec"])
+                if vec is not None:
+                    pid, best = self.match(session, vec)
+                    if pid is not None:
+                        self.store.update_line(row["id"], person=pid, how="auto", status="",
+                                               score=best)
+                        changed.append(row["id"])
+            if row["parts"] and self.match_parts(session, row["parts"]):
+                self.store.update_line(row["id"], parts=row["parts"])
+                changed.append(row["id"])
+        return changed
+
+    # ---------- 手动标记 ----------
+    def assign(self, line: int, person: int | None, *, part: int | None = None,
+               span: tuple[int, int] | None = None, enrich: bool = True,
+               models: VoiceModels | None = None,
+               transcribe: Callable[[np.ndarray], str] | None = None) -> AssignResult:
+        """用户指认：整句，或多人句里的第 `part` 段（`span` 是拖动后的新范围）。
+
+        `person`：已有的人、`NEW_PERSON`、或 None（取消标记）。改标会撤掉这段之前
+        给别人贡献的声纹。重叠、轮流多人、人声不足 1.5 秒的只标名字，不进声纹。
+        """
+        row = self.store.line(line)
+        if row is None or row["channel"] != "speaker":
+            return AssignResult(None)
+        session = row["session"]
+        piece = None
+        if part is not None:
+            if not 0 <= part < len(row["parts"]):
+                return AssignResult(None)
+            piece = row["parts"][part]
+        before = piece.get("person") if piece is not None else row["person"]
+        if person == NEW_PERSON:
+            person = self.store.new_person(session)
+        if person is not None:
+            self.store.show_person(person)
+        audio = self.store.load_audio(line)
+        start, stop = 0, 0
+        if piece is not None:
+            start, stop = span if span is not None else (piece["s"], piece["e"])
+            if audio is not None:
+                start = max(0, min(int(start), len(audio) - 1))
+                stop = max(start + 1, min(int(stop), len(audio)))
+        moved = piece is not None and (start, stop) != (piece["s"], piece["e"])
+        if before != person or moved:
+            self.store.delete_prints_from(line, piece["s"] if piece else 0,
+                                          piece["e"] if piece else 0)
+        how = "manual"
+        if piece is not None:
+            if moved:
+                piece.update(s=start, e=stop, vec="", seconds=round((stop - start) / RATE, 2))
+                if audio is not None and transcribe is not None:
+                    piece["text"] = transcribe(audio[start:stop])
+            piece.update(person=person, how=how)
+            self.store.update_line(line, parts=row["parts"])
+        else:
+            self.store.update_line(line, person=person, how=how)
+        result = AssignResult(person)
+        if enrich and person is not None:
+            result.why = self._enrich(person, line, session, audio, start, stop, models)
+            result.enriched = not result.why
+            if result.enriched:
+                self.store.set_library(person)
+        if person is not None:
+            self._promote(person)
+        result.backfilled = len(self.backfill(session))
+        return result
+
+    def _enrich(self, pid: int, line: int, session: str, audio: np.ndarray | None,
+                start: int, stop: int, models: VoiceModels | None) -> str:
+        if audio is None:
+            return "noaudio"
+        if models is None:
+            return "nomodel"
+        clip = audio[start:stop] if stop else audio
+        voice = models.voiced(clip)
+        if len(voice) < MIN_PIECE_S * RATE:
+            return "short"
+        overlap, other = models.crowding(clip)
+        if overlap > OVERLAP_MAX or other > OTHER_MAX:
+            return "multi"
+        # 同一段重复确认：先撤掉旧的，免得一段声音占两条
+        self.store.delete_prints_from(line, start, stop)
+        self.add_print(pid, models.embed(voice), clip, source="manual", session=session,
+                       line=line, start=start, stop=stop, seconds=len(voice) / RATE)
+        return ""
