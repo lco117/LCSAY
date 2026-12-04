@@ -496,6 +496,7 @@ class HomePage(Page):
         head.addWidget(history)
         for exporter in exporters():
             button = QPushButton(tr(exporter.button), self)
+            button.setProperty("desktopOnly", True)    # 系统的另存为对话框
             button.clicked.connect(lambda _c=False, n=exporter.name: self._export_with(n))
             head.addWidget(button)
         self.body.addLayout(head)

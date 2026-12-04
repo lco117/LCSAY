@@ -31,11 +31,11 @@ def window(qtbot, tmp_path, monkeypatch):
     set_language(previous)
 
 
-def test_sidebar_has_ten_tabs(window):
+def test_sidebar_tabs(window):
     labels = [label for _icon, label in window.sidebar._items]
     assert labels == ["首页", "会话历史", "统计", "语音识别", "热词表", "图像识别",
-                      "翻译", "输出", "日志", "关于"]
-    assert window.stack.count() == len(PAGES) == 10
+                      "翻译", "输出", "VR", "日志", "关于"]
+    assert window.stack.count() == len(PAGES) == 11
 
 
 def test_click_switches_page(window, qtbot):

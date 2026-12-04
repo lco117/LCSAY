@@ -36,7 +36,7 @@ MIN_SIZE = (1000, 700)
 DEFAULT_SIZE = (1200, 820)
 #: (探测项, 圆点旁的短标签, 点了跳到哪一页)
 STATUS_DOTS = (("osc", "OSC", "output"), ("asr", "识别", "asr"), ("mt", "翻译", "translate"),
-               ("mic", "麦克风", "asr"))
+               ("mic", "麦克风", "asr"), ("vr", "SteamVR", "vr"))
 
 
 def nav_groups() -> dict[int, str]:
@@ -179,7 +179,9 @@ class MainWindow(FramelessWindow):
             self.dots[name] = dot
         self.sidebar.set_footer(tr("状态"), list(self.dots.values()))
         self.ctx.health.changed.connect(self._refresh_dots)
+        self.ctx.saved.connect(self._refresh_vr_dot)
         self._refresh_dots()
+        self._refresh_vr_dot()
 
     def _relabel_status(self) -> None:
         self.sidebar.set_footer_title(tr("状态"))
@@ -191,11 +193,17 @@ class MainWindow(FramelessWindow):
         for name, dot in self.dots.items():
             dot.set_probe(self.ctx.health.probes[name])
 
+    def _refresh_vr_dot(self) -> None:
+        """SteamVR 那一行只在开了 VR 功能时出现。"""
+        self.dots["vr"].setVisible(self.ctx.settings.vr_enabled)
+
     def _on_dot(self, name: str, page: str) -> None:
         """点圆点：重探一次，并跳到能改它的那一页。"""
         assert self.ctx.health is not None
         if name == "mt":
             self.ctx.health.check_translation()
+        if name == "vr" and self.ctx.vr is not None:
+            self.ctx.vr.retry()
         self.ctx.health.refresh()
         self.show_page_key(page)
 
@@ -236,7 +244,8 @@ class MainWindow(FramelessWindow):
         anim.start()
 
     def _on_state(self, state: dict) -> None:
-        if self.isMinimized() or not self.isVisible():
+        # 投在 VR 仪表盘里时，电脑上收进托盘也照样要刷新
+        if (self.isMinimized() or not self.isVisible()) and not self.property("mirrored"):
             return
         if self.ctx.health is not None:         # 状态点每一页都看得见：到点就重探
             self.ctx.health.tick()

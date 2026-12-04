@@ -1,0 +1,55 @@
+{
+  "default_bindings": [
+    {
+      "controller_type": "pico_controller",
+      "binding_url": "bindings_pico_controller.json"
+    },
+    {
+      "controller_type": "pico_controller_ice",
+      "binding_url": "bindings_pico_controller_ice.json"
+    },
+    {
+      "controller_type": "oculus_touch",
+      "binding_url": "bindings_oculus_touch.json"
+    },
+    {
+      "controller_type": "knuckles",
+      "binding_url": "bindings_knuckles.json"
+    },
+    {
+      "controller_type": "vive_controller",
+      "binding_url": "bindings_vive_controller.json"
+    }
+  ],
+  "action_sets": [
+    {
+      "name": "/actions/lcsay",
+      "usage": "leftright"
+    }
+  ],
+  "actions": [
+    {
+      "name": "/actions/lcsay/in/trigger",
+      "type": "boolean",
+      "requirement": "mandatory"
+    },
+    {
+      "name": "/actions/lcsay/out/haptic",
+      "type": "vibration"
+    }
+  ],
+  "localization": [
+    {
+      "language_tag": "en_US",
+      "/actions/lcsay": "LCSAY",
+      "/actions/lcsay/in/trigger": "Start / stop speaking (controller near ear)",
+      "/actions/lcsay/out/haptic": "Haptic feedback"
+    },
+    {
+      "language_tag": "zh_CN",
+      "/actions/lcsay": "LCSAY",
+      "/actions/lcsay/in/trigger": "开始 / 结束说话（手柄抬到耳边）",
+      "/actions/lcsay/out/haptic": "震动反馈"
+    }
+  ]
+}

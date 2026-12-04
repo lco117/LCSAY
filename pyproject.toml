@@ -44,6 +44,8 @@ dependencies = [
   "pypinyin==0.55.0",
   # 界面：Qt Widgets（LGPL-3.0，动态链接）
   "PySide6-Essentials>=6.8",
+  # SteamVR 叠加层（BSD）
+  "openvr>=2.12",
 ]
 
 [project.optional-dependencies]
@@ -156,6 +158,7 @@ files = [
     "src/lcsay/update.py",
     "src/lcsay/update_keys.py",
     "src/lcsay/vad.py",
+    "src/lcsay/vr",
 ]
 
 # 被 import 的模块照样解析（类型能传过来），但不报它们的错 ——
@@ -180,5 +183,5 @@ show_error_codes = true
 #   onnxruntime / sounddevice / pyaudiowpatch  —— 无存根
 #   transcribe_cpp / pythonosc / openai / httpx / numpy —— 自带 py.typed，
 #   写进这里等于把真类型降级成 Any，反而更差。
-module = ["sounddevice", "pyaudiowpatch", "onnxruntime"]
+module = ["sounddevice", "pyaudiowpatch", "onnxruntime", "openvr"]
 ignore_missing_imports = true

@@ -113,6 +113,8 @@ class LcsayQtApp:
         self.tray = TrayController(self.ctx, self.window, self.show_window, self.quit,
                                    parent=self.ctx)
         self.updates = UpdateController(self.ctx, self.window, self.quit, parent=self.ctx)
+        assert self.ctx.vr is not None
+        self.ctx.vr.attach(self.window)
         self.startup = StartupController(self.ctx, self.window, self.updates, parent=self.ctx)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self._quitting = False
@@ -198,6 +200,8 @@ class LcsayQtApp:
             self.ctx.health.start()
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.start()
+        if self.ctx.vr is not None:
+            self.ctx.vr.start()
         log.info("界面已就绪")
 
     def quit(self) -> None:
@@ -217,6 +221,8 @@ class LcsayQtApp:
             self.ctx.hotkeys.stop_all()
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.stop()
+        if self.ctx.vr is not None:
+            self.ctx.vr.close()
         self.overlay.close()
         self.speaker_pin.close()
         self.ocr.close()

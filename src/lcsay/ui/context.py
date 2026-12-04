@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from .mute_sync import MuteSyncController
     from .session import SessionStore
     from .status import StatusController
+    from .vr.controller import VrController
 
 log = logging.getLogger("ui.context")
 
@@ -60,6 +61,7 @@ class AppContext(QObject):
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
         self.mute_sync: MuteSyncController | None = None
+        self.vr: VrController | None = None
         self.closing = False
         #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""
