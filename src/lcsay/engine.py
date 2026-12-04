@@ -37,10 +37,12 @@ from .audio import (
     resample,
     spectrum,
 )
+from .bubble_edit import MIN_GAP_S as EDIT_MIN_GAP_S
+from .bubble_edit import BubbleEdit
 from .chunking import build_messages, format_pair, split_for_translation
 from .gate import build_gate
 from .i18n import tr
-from .incr import IncrementalTranslator
+from .incr import HELD, IncrementalTranslator
 from .journal import Journal
 from .outputs import CHATBOX_INPUT, ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
 from .playback import Player
@@ -60,6 +62,7 @@ PHASE_RECORDING = "recording"
 PHASE_FINALIZING = "finalizing"
 PHASE_ERROR = "error"
 
+EDIT_JOIN_S = 5.0                 # 上一次修正收尾最多等这么久
 AUTO_STEP_MS = {"vulkan": 400, "cpu": 900}
 #: 录音中这么久一块音频都没有，就当麦克风没了（正常回调间隔 64 ms）
 MIC_STALL_S = 4.0
@@ -272,6 +275,7 @@ class Engine:
         self._block_s = 0.0
         # chatbox「正在输入」：ASR 一出字就点亮，翻译队列排空后熄灭
         self._typing_lit = False
+        self._edit: BubbleEdit | None = None
 
     # ---------- 事件 ----------
     def emit(self, name: str, payload: dict | None = None) -> None:
@@ -464,6 +468,8 @@ class Engine:
             return None
         sender = self._sender(s)
         sender.wait_turn(min_interval)
+        if self._edit is not None and self._edit.active:
+            return HELD
         sent = sender.send(text)
         self.stats.record_osc()
         if not sent:
@@ -473,6 +479,37 @@ class Engine:
             "address": CHATBOX_INPUT,
             "args": [sent, True, bool(s.play_sound)],
         }
+
+    # ---------- 手动修正气泡 ----------
+    def begin_bubble_edit(self, text: str) -> None:
+        """开始改屏幕上那条：麦克风道的新结果先扣住，改的内容持续刷到 chatbox。"""
+        old = self._edit
+        if old is not None:
+            old.finish(old.text)
+            old.join(EDIT_JOIN_S)
+        self._incr.hold()
+
+        def send(content: str) -> None:
+            s = self.settings()
+            if s.osc_enabled:
+                sender = self._sender(s)
+                sender.wait_turn(EDIT_MIN_GAP_S)
+                sender.refresh(content)
+
+        def done(content: str, timed_out: bool) -> None:
+            if self._edit is edit:
+                self._incr.release()
+            self.emit("bubble_edit_done", {"text": content, "timed_out": timed_out})
+
+        edit = self._edit = BubbleEdit(text, send, done)
+
+    def update_bubble_edit(self, text: str) -> None:
+        if self._edit is not None:
+            self._edit.update(text)
+
+    def end_bubble_edit(self, text: str | None) -> None:
+        if self._edit is not None:
+            self._edit.finish(text)
 
     def _typing(self, active: bool) -> None:
         """点亮/熄灭 chatbox 的「正在输入」提示。

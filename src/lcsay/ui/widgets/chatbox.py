@@ -14,17 +14,19 @@ import html
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QPointF, QRectF, QSize, Qt, QTimer
+from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QFont,
+    QKeyEvent,
     QPainter,
     QPainterPath,
     QPen,
+    QTextCursor,
     QTextDocument,
     QTextOption,
 )
-from PySide6.QtWidgets import QSizePolicy, QWidget
+from PySide6.QtWidgets import QPlainTextEdit, QSizePolicy, QWidget
 
 from ...i18n import tr
 from ..theme import current_tokens
@@ -117,7 +119,89 @@ class BubbleState:
         return View(IDLE)
 
 
+class BubbleEditor(QPlainTextEdit):
+    """盖在气泡上的输入框：回车确认，Shift+回车换行，Esc 放弃。"""
+
+    committed = Signal(str)
+    cancelled = Signal()
+
+    def __init__(self, text: str, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setPlainText(text)
+        self.setStyleSheet(
+            f"QPlainTextEdit {{ background: {BUBBLE_BG.name()}; color: {TEXT};"
+            f" border: 2px solid {current_tokens().accent}; border-radius: {RADIUS}px;"
+            " font-size: 14px; padding: 4px 8px; }")
+        self.setAccessibleName(tr("修正气泡内容"))
+        self.textChanged.connect(self._limit)
+        self.moveCursor(QTextCursor.MoveOperation.End)
+
+    def _limit(self) -> None:
+        text = self.toPlainText()
+        if len(text) > CHATBOX_LIMIT:
+            self.setPlainText(text[:CHATBOX_LIMIT])
+            self.moveCursor(QTextCursor.MoveOperation.End)
+
+    def keyPressEvent(self, event: QKeyEvent) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.cancelled.emit()
+        elif (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            self.committed.emit(self.toPlainText())
+        else:
+            super().keyPressEvent(event)
+            return
+        event.accept()
+
+    def event(self, event: QEvent) -> bool:
+        if (event.type() == QEvent.Type.ShortcutOverride
+                and isinstance(event, QKeyEvent) and event.key() == Qt.Key.Key_Escape):
+            event.accept()
+            return True
+        return super().event(event)
+
+
 class ChatboxBubble(QWidget):
+    #: 双击已经发出去的气泡
+    edit_requested = Signal()
+    editor: BubbleEditor | None = None
+
+    def edit(self) -> BubbleEditor | None:
+        """把发出去的那条变成输入框。还没有可改的内容返回 None。"""
+        if self.state.message is None:
+            return None
+        if self.editor is None:
+            self.editor = BubbleEditor(self.state.message[0], self)
+            self._place_editor()
+            self.editor.show()
+        self.editor.setFocus()
+        return self.editor
+
+    def end_edit(self, text: str | None = None) -> None:
+        editor, self.editor = self.editor, None
+        if editor is not None:
+            editor.hide()
+            editor.deleteLater()
+        if text is not None and self.state.message is not None:
+            _old, pages, note = self.state.message
+            self.state.message = (text, pages, note)
+        self.state.pending.clear()
+        self._refresh()
+
+    def _place_editor(self) -> None:
+        if self.editor is not None:
+            width = min(MAX_BUBBLE_W, self.width() - 8)
+            self.editor.setGeometry((self.width() - width) // 2, 4, width,
+                                    self.height() - FOOT_H - 8)
+
+    def resizeEvent(self, event) -> None:
+        self._place_editor()
+        super().resizeEvent(event)
+
+    def mouseDoubleClickEvent(self, event) -> None:
+        self.edit_requested.emit()
+        super().mouseDoubleClickEvent(event)
+
     def __init__(self, idle_text: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.idle_text = idle_text

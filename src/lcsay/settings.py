@@ -481,6 +481,7 @@ class Settings:
     # 延迟高一点，但语音翻译不是打音游，先保证「插上就能用」。
     mode: str = "ptt"                    # ptt = 按一下开始 / 结束；hold = 按住说话；vad = 常开
     hotkey: str = "shift+alt+t"
+    edit_hotkey: str = "shift+alt+e"      # 呼出首页气泡做手动修正
     quit_hotkey: str = "ctrl+alt+q"
 
     # ---- 识别 ----

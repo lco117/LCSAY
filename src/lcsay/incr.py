@@ -36,6 +36,9 @@ from .settings import SERVICE_ENGINES
 
 log = logging.getLogger("incr")
 
+#: 出口回这个值表示「气泡正被手动修正，这条先别发」
+HELD = object()
+
 #: 发布道：mic 走 chatbox，window 是扬声器通道与屏幕文字
 LANES = ("mic", "window")
 
@@ -94,6 +97,24 @@ class IncrementalTranslator:
         self._bubble: list[tuple[str, str]] = []
         self._bubble_text = ""
         self._bubble_at = 0.0
+        #: 手动修正气泡期间扣住麦克风道
+        self._held = threading.Event()
+
+    def hold(self) -> None:
+        self._held.set()
+
+    def release(self) -> None:
+        """放行。改过的那条不能再往后接，下一句另起一条。"""
+        with self._lock:
+            self._bubble, self._bubble_text, self._bubble_at = [], "", 0.0
+        self._held.clear()
+
+    def _wait_released(self) -> bool:
+        """扣着就等。会话换了返回 False。"""
+        stop = self._stop
+        while self._held.is_set() and stop is self._stop and not stop.is_set():
+            time.sleep(0.05)
+        return stop is self._stop and not stop.is_set()
 
     # ---------- 配置 ----------
     def _settings(self):
@@ -558,6 +579,8 @@ class IncrementalTranslator:
                     meta["chatbox"] = [got]
             return 0
 
+        if not self._wait_released():
+            return 0
         pairs = [(dst, src) for dst, src, *_ in originals]
         prefix = self._bubble_prefix(cfg, pairs, max_n)
         # 里面混着没翻出来的原文时不注音：那不是目标语言
@@ -595,8 +618,18 @@ class IncrementalTranslator:
             for msg in messages:
                 gap = dwell if paging else self._interval_for(msg.text, floor)
                 got = self._send_safe(msg.text, gap, channel)
+                while got is HELD:               # 排队等节流时用户开始改气泡了
+                    if not self._wait_released():
+                        return 0
+                    if not sent_items:           # 一页还没出去：重新排版，别接在旧的后面
+                        break
+                    got = self._send_safe(msg.text, gap, channel)
+                if got is HELD:
+                    break
                 if got:
                     sent_items.append(got)
+        if got is HELD:
+            return self._emit_channel(channel, originals)
         if sent_items:
             for _dst, _src, meta, *_ in originals:
                 meta["channel"] = channel

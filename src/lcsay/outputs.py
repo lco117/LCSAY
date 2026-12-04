@@ -51,7 +51,7 @@ class ChatboxSender:
             self._client = SimpleUDPClient(self.cfg.host, self.cfg.port)
         return self._client
 
-    def send(self, text: str) -> str:
+    def send(self, text: str, sound: bool | None = None) -> str:
         """发送一条消息。返回实际发出的文本（已按 144 字符截断）。"""
         payload = (text or "").strip()
         if len(payload) > MAX_CHARS:
@@ -60,12 +60,18 @@ class ChatboxSender:
             return ""
         with self._lock:
             try:
-                self._ensure().send_message(CHATBOX_INPUT, [payload, True, self.cfg.play_sound])
+                self._ensure().send_message(
+                    CHATBOX_INPUT,
+                    [payload, True, self.cfg.play_sound if sound is None else sound])
             except Exception as exc:  # noqa: BLE001
                 log.warning("OSC 发送失败（VRChat 没开？）：%s", exc)
                 return ""
             self._last_send = time.monotonic()
         return payload
+
+    def refresh(self, text: str) -> str:
+        """重发屏幕上那条（手动修正时用）：不带提示音。"""
+        return self.send(text, sound=False)
 
     def typing(self, active: bool = True) -> None:
         """显示/隐藏「正在输入」气泡。"""

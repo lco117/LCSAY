@@ -425,9 +425,45 @@ class HomePage(Page):
         caption.setContentsMargins(0, 6, 0, 0)
         layout.addWidget(caption, 0, Qt.AlignmentFlag.AlignTop)
         self.bubble = ChatboxBubble(CAPTION_IDLE, card)
+        self.bubble.edit_requested.connect(self.edit_bubble)
+        self.bubble.setToolTip(tr("双击或按「{hk}」修正这条", hk=format_hotkey(
+            self.ctx.settings.edit_hotkey or HOTKEY_DEFAULTS["edit_hotkey"])))
+        self.ctx.bridge.engine_event.connect(self._on_bubble_event)
         layout.addWidget(self.bubble, 1)
         layout.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
         self.body.addWidget(card)
+
+    # ---------- 手动修正气泡 ----------
+    def edit_bubble(self) -> None:
+        """把气泡里发出去的那条变成输入框；改的内容持续刷到 chatbox。"""
+        engine = self.ctx.engine
+        if self.bubble.editor is not None:
+            self.bubble.editor.setFocus()
+            return
+        editor = self.bubble.edit()
+        if editor is None or engine is None:
+            self.bubble.end_edit()
+            self.ctx.flash(tr("气泡里还没有可以修正的内容"))
+            return
+        engine.begin_bubble_edit(editor.toPlainText())
+        editor.textChanged.connect(lambda: engine.update_bubble_edit(editor.toPlainText()))
+        editor.committed.connect(self._commit_bubble)
+        editor.cancelled.connect(self._cancel_bubble)
+        self.ctx.flash(tr("正在修正气泡：回车确认，Esc 还原；新的译文先排队"))
+
+    def _commit_bubble(self, text: str) -> None:
+        self.ctx.engine.end_bubble_edit(text)
+        self.bubble.end_edit(text)
+
+    def _cancel_bubble(self) -> None:
+        self.ctx.engine.end_bubble_edit(None)
+        self.bubble.end_edit()
+
+    def _on_bubble_event(self, name: str, payload: object) -> None:
+        data = payload if isinstance(payload, dict) else {}
+        if name == "bubble_edit_done" and data.get("timed_out"):
+            self.bubble.end_edit(str(data.get("text") or ""))
+            self.ctx.flash(tr("一分钟没动，已按当前内容结束修正"))
 
     def _show_in_bubble(self, item: dict) -> None:
         """一句麦克风的话有结果了：气泡里放对方实际看到的那条。"""

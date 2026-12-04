@@ -43,6 +43,7 @@ HOTKEY_ROWS = (
     ("hotkey", "说话热键（麦克风）"),
     ("speaker_hotkey", "扬声器热键"),
     ("ocr_hotkey", "图像识别框选热键"),
+    ("edit_hotkey", "修正气泡热键"),
 )
 
 
@@ -51,6 +52,7 @@ HOTKEY_DEFAULTS = {
     "hotkey": "shift+alt+t",
     "speaker_hotkey": "shift+alt+r",
     "ocr_hotkey": "shift+alt+g",
+    "edit_hotkey": "shift+alt+e",
 }
 
 

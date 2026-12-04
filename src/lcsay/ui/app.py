@@ -138,6 +138,21 @@ class LcsayQtApp:
         window.raise_()
         window.activateWindow()
 
+    def edit_bubble(self) -> None:
+        """修正气泡热键：主窗口叫到前面，首页的气泡变成输入框。"""
+        self.show_window()
+        if os.name == "nt":
+            try:
+                import ctypes
+
+                ctypes.windll.user32.SetForegroundWindow(int(self.window.winId()))
+            except Exception:                   # noqa: BLE001
+                pass
+        self.window.show_page_key("home")
+        page = self.window.current_page
+        if hasattr(page, "edit_bubble"):
+            page.edit_bubble()
+
     def show_settings(self) -> None:
         """悬浮条右键「打开设置」：主窗口叫到前面并切到「输出」页（开关在那儿）。"""
         self.show_window()
@@ -157,6 +172,8 @@ class LcsayQtApp:
         data = payload if isinstance(payload, dict) else {}
         if name == "toggle":
             self._do_toggle()
+        elif name == "edit_bubble":
+            self.edit_bubble()
         elif name == "hold_key":
             self.hold.set(bool(data.get("down")))
         elif name == "paste":

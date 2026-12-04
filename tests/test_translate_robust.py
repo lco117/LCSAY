@@ -83,6 +83,44 @@ def test_failure_kinds_are_told_apart():
     assert failure_kind(httpx.ConnectError("x")) == "connect"
 
 
+def test_edited_bubble_is_refreshed_and_new_text_waits_for_its_own_bubble():
+    from lcsay.bubble_edit import BubbleEdit
+
+    sent: list[str] = []
+    cfg = SimpleNamespace(concurrency=1, batch_sentences=3, merge_below_chars=50, chunk_limit=140,
+                          page_max=10, page_dwell_s=0.0, show_source=False, separator="nl",
+                          min_interval_s=0.0, timeout_s=2.0)
+
+    class Echo:
+        last_window_reason = ""
+
+        def translate_window(self, sentence):
+            return (sentence, "T:" + sentence)
+
+    incr = IncrementalTranslator(lambda *_a: Echo(), lambda: cfg,
+                                 send=lambda text, _gap, channel="mic": sent.append(text))
+    incr.begin()
+    incr.feed("一")
+    assert incr.wait_drained(3)
+    refreshed: list[str] = []
+    finished: list[tuple[str, bool]] = []
+    incr.hold()
+    edit = BubbleEdit("T:一", refreshed.append,
+                      lambda text, timed: (finished.append((text, timed)), incr.release()),
+                      min_gap=0.0, keepalive=0.2, idle=30)
+    incr.feed("二")
+    time.sleep(0.6)
+    assert sent == ["T:一"]                     # 排着队
+    edit.update("改过的")
+    time.sleep(0.4)
+    edit.finish("改好了")
+    assert incr.wait_drained(3)
+    assert refreshed.count("T:一") >= 2 and "改过的" in refreshed and refreshed[-1] == "改好了"
+    assert finished == [("改好了", False)]
+    assert sent == ["T:一", "T:二"]             # 另起一条，没有接在改过的后面
+    incr.end(wait_s=1)
+
+
 def test_failed_mic_sentence_sends_the_original():
     sent: list[str] = []
     lost: list[tuple[str, dict]] = []
