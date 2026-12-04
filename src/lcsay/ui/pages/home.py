@@ -452,11 +452,13 @@ class HomePage(Page):
         self.ctx.flash(tr("正在修正气泡：回车确认，Esc 还原；新的译文先排队"))
 
     def _commit_bubble(self, text: str) -> None:
-        self.ctx.engine.end_bubble_edit(text)
+        if self.ctx.engine is not None:
+            self.ctx.engine.end_bubble_edit(text)
         self.bubble.end_edit(text)
 
     def _cancel_bubble(self) -> None:
-        self.ctx.engine.end_bubble_edit(None)
+        if self.ctx.engine is not None:
+            self.ctx.engine.end_bubble_edit(None)
         self.bubble.end_edit()
 
     def _on_bubble_event(self, name: str, payload: object) -> None:

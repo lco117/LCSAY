@@ -62,8 +62,7 @@ class OcrPage(Page):
         self.body.addWidget(card)
 
         model = Card("图像识别模型",
-                     "下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，"
-                     "合计约 29.6 MB；下载后自动提取字符表（18708 个字符）。", parent=self)
+                     "首次使用要下载约 30 MB 模型（魔搭社区，Apache-2.0）。", more='下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，合计约 29.6 MB；下载后自动提取字符表（18708 个字符）。', parent=self)  # noqa: E501
         self.model_card = model
         mform = FormBuilder(ctx, model.grid, model)
         self.model_label = QLabel("…", model)

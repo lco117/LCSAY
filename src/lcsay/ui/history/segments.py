@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from functools import partial
+
 import numpy as np
 from PySide6.QtCore import QPointF, QRectF, Qt, Signal
 from PySide6.QtGui import QBrush, QColor, QMouseEvent, QPainter, QPen
@@ -196,7 +198,7 @@ class SegmentEditor(QWidget):
             button.setProperty("kind", "chip")
             button.clicked.connect(lambda _c=False, i=index: self._pick(i))
             row.addWidget(PlayButton(hub.bar, ("seg", line["id"], part["s"], part["e"]),
-                                     lambda i=index: self._pick(i), tr("试听"), self))
+                                     partial(self._pick, index), tr("试听"), self))
             row.addWidget(button)
             row.addWidget(text_label(part.get("text", ""), "", self, wrap=True), 1)
             column.addLayout(row)

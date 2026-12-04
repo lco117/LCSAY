@@ -30,8 +30,8 @@ class HotwordsPage(Page):
         self.detail_card = card
         form = FormBuilder(ctx, card.grid, card)
         self.form = form
-        form.hint("热词只作用于识别阶段：它决定 ASR 把你的口语听成哪个写法"
-                  "（小玲 → 小绫、同古何人 → 桐谷和人），不改变翻译层怎么译。")
+        form.hint("只决定识别成哪个写法，不改变翻译。",
+                  more='热词只作用于识别阶段：它决定 ASR 把你的口语听成哪个写法（小玲 → 小绫、同古何人 → 桐谷和人），不改变翻译层怎么译。')  # noqa: E501
         self.text = form.text_area("hotwords", "热词表", rows=12, on_change=self._on_edit)
         self.text.setLineWrapMode(self.text.LineWrapMode.NoWrap)
         self.count_label = QLabel("", card)
@@ -54,11 +54,9 @@ class HotwordsPage(Page):
         holder = QWidget(card)
         holder.setLayout(hbox(example, clear, self.save_btn, 2, self.dirty_hint, -1))
         form.add_full(holder)
-        form.hint("一行一个，也认逗号 / 顿号 / 分号；先写的更优先（词表按顺序进解码上下文）。")
-        form.hint("建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充：10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；vulkan 后端几乎不涨。超过 {max} 条只取前 {max} 条，单条超过 40 字会被丢掉。",  # noqa: E501
+        form.hint("一行一个，只放名词，建议 60 条以内。",
+                  more='建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充：10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；vulkan 后端几乎不涨。超过 {max} 条只取前 {max} 条，单条超过 40 字会被丢掉。',  # noqa: E501
                   max=HOTWORD_MAX)
-        form.hint("只放名词：朋友昵称、人名、游戏名、平台名。别放整句 —— "
-                  "热词是偏置不是替换，放句子只会白付预填充时间。")
         self.body.addWidget(card)
         self.body.addStretch(1)
 

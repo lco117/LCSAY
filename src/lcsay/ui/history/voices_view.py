@@ -6,6 +6,7 @@ from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ...i18n import tr
+from ..forms import with_help
 from .common import ScrollBody, icon_button
 from .hub import Hub
 from .people import PeopleList
@@ -29,10 +30,10 @@ class VoicesView(QWidget):
         head.addWidget(title)
         head.addStretch(1)
         column.addLayout(head)
-        hint = QLabel(tr("只收扬声器通道里别人的声音，全部存在本机。起过名字、手动标记过、或说得够多的人会留在这里，以后的会话里也能认出来。每条样本都能试听和移出。"), self)  # noqa: E501
+        hint = QLabel(tr("只收扬声器通道里别人的声音，全部存在本机。"), self)
         hint.setProperty("role", "hint")
         hint.setWordWrap(True)
-        column.addWidget(hint)
+        column.addWidget(with_help(hint, '只收扬声器通道里别人的声音，全部存在本机。起过名字、手动标记过、或说得够多的人会留在这里，以后的会话里也能认出来。每条样本都能试听和移出。', self))  # noqa: E501
         self.empty = QLabel(tr("声纹库还是空的"), self)
         self.empty.setProperty("role", "dim")
         column.addWidget(self.empty)

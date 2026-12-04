@@ -63,7 +63,8 @@ class SetupView(QWidget):
         form.check("history_audio", "保存每句录音（用于回放）")
         form.spin("history_keep_days", "录音保留天数（0 = 永久）", 0, 3650, 1)
         form.spin("history_max_gb", "录音容量上限 GB", 0.1, 200.0, 0.5)
-        form.hint("超出天数或容量的录音在下次启动或继续录制时清理，文字记录不删；永久保留的会话不清理。回放时扬声器通道会暂时静音，免得把回放又认一遍。")
+        form.hint("过期录音自动清理，文字记录不删。",
+                  more='超出天数或容量的录音在下次启动或继续录制时清理，文字记录不删；永久保留的会话不清理。回放时扬声器通道会暂时静音，免得把回放又认一遍。')
         self.output = output_combo(ctx, record)
         form.add_row("回放设备", self.output)
         body.addWidget(record)
@@ -72,7 +73,8 @@ class SetupView(QWidget):
         sform = FormBuilder(ctx, speaker.grid, speaker)
         sform.check("speaker_id_enabled", "识别扬声器通道的说话人",
                     on_change=lambda _on: self.refresh())
-        sform.hint("短句（人声不足 2 秒）和多人混在一起的句子不标。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频。保存了录音时，多人句还会切出单人部分供回放和手动标记。")  # noqa: E501
+        sform.hint("太短或多人混在一起的句子不标。",
+                  more='短句（人声不足 2 秒）和多人混在一起的句子不标。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频。保存了录音时，多人句还会切出单人部分供回放和手动标记。')  # noqa: E501
         self.state = QLabel("", speaker)
         sform.add_row("识别模型", self.state)
         self.download_btn = QPushButton(tr("下载模型"), speaker)

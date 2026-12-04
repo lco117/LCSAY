@@ -80,13 +80,6 @@ class AsrPage(Page):
         form.spin("caption_min_silence_ms", "字幕定稿静音 ms", 200, 2000, 50)
         form.spin("vad_min_silence_ms", "静音判定 ms（连续监听）", 200, 2000, 50)
         form.spin("max_speech_s", "单段上限秒", 3, 60, 1)
-        form.hint("字幕是滚动重解码，和最终译文用的整段识别是两条路："
-                  "cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。")
-        form.hint("「字幕定稿静音」就是 ptt 模式下的一句边界："
-                  "连续静音到这么久才封句投给翻译 —— 调小出译文更快，"
-                  "但换气会被切断，调大更稳但句末更慢。")
-        form.hint("连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，"
-                  "避免同一句被翻两次；最后半句在停止时也会补上。")
         self.body.addWidget(card)
 
     def _on_backend_picked(self, _value: object) -> None:
@@ -208,10 +201,7 @@ class AsrPage(Page):
     # ---------- 识别模型 ----------
     def _build_model(self) -> None:
         card = Card("语音识别模型",
-                    "首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。"
-                    "下载源可在下面切换；模型只影响识别，不影响翻译。"
-                    "识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库"
-                    "（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。", parent=self)
+                    "首次使用要下载识别模型（约 811 MiB，可断点续传）。", more='首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。下载源可在下面切换；模型只影响识别，不影响翻译。识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。', parent=self)  # noqa: E501
         self.model_card = card
         form = FormBuilder(self.ctx, card.grid, card)
         self.model_label = QLabel("…", card)
@@ -258,11 +248,7 @@ class AsrPage(Page):
     # ---------- 扬声器通道 ----------
     def _build_speaker(self) -> None:
         card = Card("扬声器通道",
-                    "采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在"
-                    "屏幕左上角那个固定窗口里，不进 VRChat 气泡。它跟着系统默认播放设备走，"
-                    "不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、"
-                    "单句窗口、定稿静音三处设置共用），窗口只显示已经确定的部分，一句定稿就"
-                    "送进翻译，同时继续听下一句；关掉识别页的「实时字幕」会退回整段识别。",
+                    "识别电脑正在播放的声音，只显示在固定窗口里，不进 VRChat 气泡。", more='采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在屏幕左上角那个固定窗口里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口、定稿静音三处设置共用），窗口只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉识别页的「实时字幕」会退回整段识别。',  # noqa: E501
                     parent=self)
         self.speaker_card = card
         form = FormBuilder(self.ctx, card.grid, card)
@@ -305,9 +291,8 @@ class AsrPage(Page):
         holder = QWidget(card)
         holder.setLayout(hbox(reset, -1))
         form.add_full(holder)
-        form.hint("触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，"
-                  "所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」"
-                  "由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。")
+        form.hint("热键在「关于」页改；跟随系统默认播放设备。",
+                  more='触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。')  # noqa: E501
         self.body.addWidget(card)
 
     def refresh_speaker_devices(self) -> None:

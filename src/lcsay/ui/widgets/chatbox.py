@@ -186,7 +186,8 @@ class ChatboxBubble(QWidget):
             _old, pages, note = self.state.message
             self.state.message = (text, pages, note)
         self.state.pending.clear()
-        self._refresh()
+        self._sync()
+        self.update()
 
     def _place_editor(self) -> None:
         if self.editor is not None:

@@ -19,7 +19,8 @@ class VrPage(Page):
         form = self._form(card)
         self.enable = form.check("vr_enabled", "启用 SteamVR 叠加层", on_change=self._on_enable)
         self.state_label = form.hint("")
-        form.hint("只支持串流到电脑 SteamVR 的头显（Pico Connect、Steam Link、Virtual Desktop、Quest Link 等）。开启后检测到 SteamVR 才连接，不会替你启动它。")  # noqa: E501
+        form.hint("只支持串流到电脑 SteamVR 的头显。",
+                  more='只支持串流到电脑 SteamVR 的头显（Pico Connect、Steam Link、Virtual Desktop、Quest Link 等）。开启后检测到 SteamVR 才连接，不会替你启动它。')  # noqa: E501
         form.hint("戴着头显时按系统键打开 SteamVR 仪表盘，选底部的 LCSAY 图标，就能在 VR 里操作这个界面。")  # noqa: E501
         self.body.addWidget(card)
 

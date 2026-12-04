@@ -56,6 +56,17 @@ def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
     return holder
 
 
+def with_help(label: QLabel, more: str, parent: QWidget, **kw: object) -> QWidget:
+    """一句话说明后面挂个「?」，细节点开看。"""
+    holder = QWidget(parent)
+    row = QHBoxLayout(holder)
+    row.setContentsMargins(0, 0, 0, 0)
+    row.setSpacing(6)
+    row.addWidget(label, 1)
+    row.addWidget(HelpDot(more, holder, **kw), 0, Qt.AlignmentFlag.AlignTop)
+    return holder
+
+
 def lang_options(allow_auto: bool, with_code: bool = True) -> list[tuple[str, str]]:
     """语言下拉的选项：值是代码，显示「代码 名称」；窄的地方只显示名称。"""
     options = [(code, f"{code} {tr(name)}" if with_code else tr(name))
@@ -68,7 +79,8 @@ def lang_options(allow_auto: bool, with_code: bool = True) -> list[tuple[str, st
 class Card(QFrame):
     """圆角卡片：标题 + 一行白话说明 + 表单网格（`grid`）。"""
 
-    def __init__(self, title: str = "", hint: str = "", parent: QWidget | None = None) -> None:
+    def __init__(self, title: str = "", hint: str = "", parent: QWidget | None = None,
+                 more: str = "") -> None:
         super().__init__(parent)
         self.setProperty("role", "card")
         column = QVBoxLayout(self)
@@ -83,7 +95,7 @@ class Card(QFrame):
             hint_label = QLabel(tr(hint), self)
             hint_label.setProperty("role", "hint")
             hint_label.setWordWrap(True)
-            column.addWidget(hint_label)
+            column.addWidget(with_help(hint_label, more, self) if more else hint_label)
         if title or hint:
             column.addSpacing(6)
         self.grid = QGridLayout()
@@ -141,11 +153,11 @@ class FormBuilder:
         self.grid.addWidget(widget, self.row, 0, 1, 2)
         self.row += 1
 
-    def hint(self, text: str, **kw: object) -> QLabel:
+    def hint(self, text: str, more: str = "", **kw: object) -> QLabel:
         label = QLabel(tr(text, **kw), self.parent)
         label.setProperty("role", "hint")
         label.setWordWrap(True)
-        self.add_full(label)
+        self.add_full(with_help(label, more, self.parent, **kw) if more else label)
         return label
 
     def widgets_since(self, start: int) -> list[QWidget]:

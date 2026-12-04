@@ -352,9 +352,7 @@ class StatsPage(Page):
         self.body.addLayout(charts)
 
         channels = Card("分通道统计",
-                        "麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均："
-                        "麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，"
-                        "右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。",
+                        "三条链路分开统计。", more='麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均：麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。',  # noqa: E501
                         parent=self)
         holder = QWidget(channels)
         row = QHBoxLayout(holder)

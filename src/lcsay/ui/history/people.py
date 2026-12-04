@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import time
+from functools import partial
 
 from PySide6.QtCore import QPoint, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
@@ -103,7 +104,7 @@ class PeopleList(QWidget):
             key = ("print", item["id"])
             play = PlayButton(
                 self.hub.bar, key,
-                lambda f=item["audio"], n=name, k=key: self.hub.play_file(f, n, k),
+                partial(self.hub.play_file, item["audio"], name, key),
                 tr("试听"), holder)
             play.setEnabled(bool(item["audio"]))
             drop = QPushButton(tr("移出"), holder)

@@ -122,13 +122,13 @@ class ToggleSwitch(QAbstractButton):
 class HelpDot(QAbstractButton):
     """「?」小圆点：点一下弹出说明，再点一下收起。文案是 HELP_TIPS 里的中文原文。"""
 
-    def __init__(self, tip: str, parent: QWidget | None = None) -> None:
+    def __init__(self, tip: str, parent: QWidget | None = None, **kw: object) -> None:
         super().__init__(parent)
-        self._tip = tip
+        self._tip, self._kw = tip, kw
         self.setFixedSize(18, 18)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setToolTip("")
-        self.setAccessibleName(tr(tip))
+        self.setAccessibleName(tr(tip, **kw))
         self.clicked.connect(self._toggle)
         self._open = False
 
@@ -139,7 +139,7 @@ class HelpDot(QAbstractButton):
             return
         pos = self.mapToGlobal(QPoint(0, self.height() + 4))
         # 富文本才会按宽度自动换行；说明文字里没有 HTML，直接包一层
-        html = f"<div style='max-width: 460px'>{tr(self._tip)}</div>"
+        html = f"<div style='max-width: 460px'>{tr(self._tip, **self._kw)}</div>"
         QToolTip.showText(pos, html, self, QRect(), TIP_LINGER_MS)
         self._open = True
 

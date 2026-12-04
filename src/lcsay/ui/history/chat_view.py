@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from functools import partial
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -450,7 +451,7 @@ class ChatView(QWidget):
             start, stop = part["s"], part["e"]
             item.addWidget(PlayButton(
                 self.hub.bar, ("seg", number, start, stop),
-                lambda s=start, e=stop, n=name: self.hub.play_range(number, s, e, n),
+                partial(self.hub.play_range, number, start, stop, name),
                 tr("试听"), holder))
             who = text_label(f"{numbers.get(index, '')}  {name}".strip(), "dim", holder)
             who.setStyleSheet(f"color: {color}; background: transparent;")

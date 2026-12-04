@@ -71,7 +71,7 @@ class AboutPage(Page):
     # ---------- 热键 ----------
     def _build_hotkeys(self) -> None:
         card = Card("热键",
-                    tr("三个热键各自独立。点「录制」按一次组合键，或者直接输；录完／改完要点「{apply}」才生效，没改动时那个按钮是灰的。留空按默认值处理。",
+                    tr("点「录制」按下新组合，点「{apply}」后生效；留空用默认值。",
                        apply=tr("应用热键")), parent=self)
         self.hotkey_card = card
         form = FormBuilder(self.ctx, card.grid, card)
@@ -305,7 +305,7 @@ class AboutPage(Page):
 
     def _copy(self, value: str) -> None:
         QApplication.clipboard().setText(value)
-        self.ctx.flash(tr("已复制 {text}", text=value))
+        self.ctx.flash(tr("已复制 {value}", value=value))
 
     def _on_scale(self, value: float) -> None:
         self.ctx.settings.ui_scale = value

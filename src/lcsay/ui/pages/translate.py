@@ -28,7 +28,7 @@ from ...settings import (
     refresh_languages,
 )
 from ..context import AppContext
-from ..forms import Card, FormBuilder, hbox, lang_options
+from ..forms import Card, FormBuilder, hbox, lang_options, with_help
 from ..widgets.controls import Combo
 from . import Page, PageSpec
 
@@ -90,8 +90,8 @@ class TranslatePage(Page):
         start = form.grid.count()
         form.check("translate_proxy_enabled", "翻译请求走本机代理端口")
         form.spin("translate_proxy_port", "代理端口", 1, 65535, 1, width=90)
-        form.hint("打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；"
-                  "本机与局域网地址仍直连。关闭时跟随系统代理。")
+        form.hint("本机和局域网地址仍然直连。",
+                  more='打开后远程翻译请求走 127.0.0.1 的这个 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。')  # noqa: E501
         self._remote_rows += form.widgets_since(start)
 
         self._local_rows = self._build_local_rows(form, card)
@@ -118,10 +118,10 @@ class TranslatePage(Page):
         form.check("show_source", "译文后面带上原文（译文 (原文)）")
         form.check("pinyin_enabled", "中文译文带拼音（中文 / 拼音 / (原文) 分三行）")
         form.text_area("pinyin_overrides", "拼音纠正", rows=3)
-        form.hint("只在目标语言是中文时生效。读错的词一行写一个："
-                  "重庆=chóng qìng（也认 chong2 qing4）。扬声器窗口的拼音开关在语音识别页。")
+        form.hint("纠错一行一个，如 重庆=chóng qìng。",
+                  more='只在目标语言是中文时生效。读错的词一行写一个：重庆=chóng qìng（也认 chong2 qing4）。扬声器窗口的拼音开关在语音识别页。')  # noqa: E501
         self.body.addWidget(card)
-        note = QLabel(tr(BOTTOM_NOTE), self)
+        note = QLabel(tr("默认接口免费、不用 Key；也可以换成自己的网关。"), self)
         note.setProperty("role", "hint")
         note.setWordWrap(True)
         self.body.addWidget(note)
@@ -205,11 +205,10 @@ class TranslatePage(Page):
         self.mt_state_label = QLabel("", parent)
         self.mt_state_label.setProperty("role", "hint")
         form.add_full(self.mt_state_label)
-        warn = QLabel(tr("注意：本地模型常驻显存，与语音识别同时使用约需 2.6 GB；"
-                         "六吉字节显卡运行 VRChat 时可能不足，建议需要时再加载。"), parent)
+        warn = QLabel(tr("本地模型常驻显存，6 GB 显卡跑 VRChat 可能不够。"), parent)
         warn.setWordWrap(True)
         warn.setProperty("role", "danger")
-        form.add_full(warn)
+        form.add_full(with_help(warn, '注意：本地模型常驻显存，与语音识别同时使用约需 2.6 GB；六吉字节显卡运行 VRChat 时可能不足，建议需要时再加载。', parent))  # noqa: E501
         return form.widgets_since(start)
 
     def _apply_local_visibility(self) -> None:

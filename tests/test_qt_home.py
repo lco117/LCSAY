@@ -54,6 +54,42 @@ def test_rows_search_and_hint(qtbot, ctx):
     win.allow_close()
 
 
+def test_bubble_edit_commits_and_reverts(qtbot, ctx):
+    calls: list[tuple] = []
+
+    class Engine:
+        def begin_bubble_edit(self, text):
+            calls.append(("begin", text))
+
+        def update_bubble_edit(self, text):
+            calls.append(("update", text))
+
+        def end_bubble_edit(self, text):
+            calls.append(("end", text))
+
+        def state(self):
+            return {}
+
+    win, page = _home(qtbot, ctx)
+    win.show()
+    ctx.engine = Engine()
+    page.edit_bubble()                              # 还没发过东西
+    assert page.bubble.editor is None and not calls
+    page.bubble.show_sent("hello wrold")
+    page.edit_bubble()
+    page.bubble.editor.setPlainText("hello world")
+    page.bubble.editor.committed.emit("hello world")
+    assert calls[0] == ("begin", "hello wrold") and calls[-1] == ("end", "hello world")
+    assert page.bubble.editor is None and page.bubble.view().stable == "hello world"
+    page.edit_bubble()
+    page.bubble.editor.setPlainText("x" * 200)
+    assert len(page.bubble.editor.toPlainText()) == 144
+    page.bubble.editor.cancelled.emit()
+    assert calls[-1] == ("end", None) and page.bubble.view().stable == "hello world"
+    ctx.engine = None
+    win.allow_close()
+
+
 def test_single_click_toggles_detail(qtbot, ctx):
     win, page = _home(qtbot, ctx)
     ctx.session.add(ROWS[0])
