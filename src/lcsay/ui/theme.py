@@ -263,6 +263,43 @@ QProgressBar {{
 }}
 QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
 
+/* ---- 会话历史 ---- */
+QFrame[role="session"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+}}
+QFrame[role="session"]:hover {{ border-color: {t.accent}; }}
+QFrame[role="session"] QLabel {{ background: transparent; }}
+QFrame[role="session"] QLabel[role="chip"] {{
+    background: {t.accent_soft}; font-size: 12px; padding: 2px 4px; border-radius: 8px;
+}}
+QFrame[role="bubble"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
+}}
+QFrame[role="bubbleMe"] {{
+    background: {t.accent_soft}; border: 1px solid {t.border}; border-radius: 10px;
+}}
+QFrame[role="bubbleUnknown"] {{
+    background: transparent; border: 1px dashed {t.border}; border-radius: 10px;
+}}
+QFrame[role="bubble"]:hover, QFrame[role="bubbleMe"]:hover,
+QFrame[role="bubbleUnknown"]:hover {{ border-color: {t.accent}; }}
+QFrame[role="bubble"][playing="true"], QFrame[role="bubbleMe"][playing="true"],
+QFrame[role="bubbleUnknown"][playing="true"] {{ border: 2px solid {t.accent}; }}
+QFrame[role="bubble"] QLabel, QFrame[role="bubbleMe"] QLabel,
+QFrame[role="bubbleUnknown"] QLabel {{ background: transparent; }}
+QFrame[role="person"] {{ border: 0; border-radius: 8px; background: transparent; }}
+QFrame[role="person"]:hover {{ background: {t.hover}; }}
+QFrame[role="person"][active="true"] {{ background: {t.accent_soft}; }}
+QFrame[role="person"] QLabel {{ background: transparent; }}
+QFrame[role="player"] {{
+    background: {t.side}; border: 1px solid {t.border}; border-radius: 10px;
+}}
+QFrame[role="player"] QLabel {{ background: transparent; }}
+QPushButton[kind="chip"] {{
+    min-height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px;
+}}
+QPushButton[kind="chip"]:checked {{ background: {t.accent_soft}; border-color: {t.accent}; }}
+
 QLabel#StatusBar {{ color: {t.dim}; font-size: 12px; padding: 0 2px; }}
 QLabel#StatusBar[level="info"] {{ color: {"#7fc7b6" if t.is_dark else "#0f6b60"}; }}
 QLabel#StatusBar[level="warn"] {{ color: {t.warn}; }}

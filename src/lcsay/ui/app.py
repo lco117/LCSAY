@@ -193,6 +193,7 @@ class LcsayQtApp:
             self.ctx.hotkeys.register_all()
         self.speaker_pin.start()
         self.startup.start()
+        self.engine.journal.maintain()              # 按保留天数与容量清理过期录音
         if self.ctx.health is not None:
             self.ctx.health.start()
         if self.ctx.mute_sync is not None:

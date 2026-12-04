@@ -1,4 +1,4 @@
-"""九个页面。顺序：首页 / 统计 / 设置分组（语音识别 … 关于）。"""
+"""十个页面。顺序：首页 / 会话历史 / 统计 / 设置分组（语音识别 … 关于）。"""
 
 from __future__ import annotations
 
@@ -23,6 +23,7 @@ SETTINGS_GROUP = "设置"
 
 PAGES: tuple[PageSpec, ...] = (
     PageSpec("home", "home", "首页"),
+    PageSpec("history", "history", "会话历史"),
     PageSpec("stats", "stats", "统计"),
     PageSpec("asr", "asr", "语音识别", SETTINGS_GROUP),
     PageSpec("hotwords", "hotwords", "热词表", SETTINGS_GROUP),
@@ -100,6 +101,10 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .home import HomePage
 
         return HomePage(ctx, spec, parent)
+    if spec.key == "history":
+        from .history import HistoryPage
+
+        return HistoryPage(ctx, spec, parent)
     if spec.key == "stats":
         from .stats import StatsPage
 

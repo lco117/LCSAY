@@ -15,6 +15,7 @@ from PySide6.QtSvg import QSvgRenderer
 #: 侧边栏九个页签 + 若干通用图标
 PATHS: dict[str, str] = {
     "home": "M3 10.5 12 3l9 7.5V20a1 1 0 0 1-1 1h-5v-6H9v6H4a1 1 0 0 1-1-1z",
+    "history": "M3.5 12a8.5 8.5 0 1 0 2.6-6.1M3 4v4h4M12 7.5V12l3.5 2",
     "stats": "M4 20V11M10 20V4M16 20v-6M22 20H2",
     "asr": "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
     "hotwords": "M4 6h16M4 12h16M4 18h10",

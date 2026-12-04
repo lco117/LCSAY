@@ -1,0 +1,444 @@
+"""一场会话的聊天视图：每句一个气泡，点击回放；右侧是可收起的人物与录音面板。"""
+
+from __future__ import annotations
+
+import json
+import time
+
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ...i18n import tr
+from .. import icons
+from ..theme import current_tokens
+from .common import (
+    Avatar,
+    ClickFrame,
+    ScrollBody,
+    clear_layout,
+    clock,
+    day_label,
+    icon_button,
+    restyle,
+    size_label,
+    text_label,
+)
+from .hub import Hub
+from .people import PeopleList
+from .segments import SegmentEditor
+
+PAGE_SIZE = 150
+PANEL_W = 300
+ALL, UNKNOWN, ME = "all", "unknown", "me"
+
+
+class SidePanel(QScrollArea):
+    def __init__(self, hub: Hub, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.hub = hub
+        self.sid = ""
+        self.setWidgetResizable(True)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setFixedWidth(PANEL_W)
+        inner = ScrollBody(self)
+        column = QVBoxLayout(inner)
+        column.setContentsMargins(10, 0, 8, 0)
+        column.setSpacing(6)
+        head = QLabel(tr("本场人物"), inner)
+        head.setProperty("role", "h3")
+        column.addWidget(head)
+        self.people = PeopleList(hub, inner)
+        column.addWidget(self.people)
+        self.unknown = QLabel("", inner)
+        self.unknown.setProperty("role", "dim")
+        self.unknown.setWordWrap(True)
+        column.addWidget(self.unknown)
+        record = QLabel(tr("录音"), inner)
+        record.setProperty("role", "h3")
+        column.addSpacing(14)
+        column.addWidget(record)
+        self.recording = QLabel("", inner)
+        self.recording.setProperty("role", "dim")
+        self.recording.setWordWrap(True)
+        column.addWidget(self.recording)
+        self.pin = QPushButton("", inner)
+        self.pin.clicked.connect(self._toggle_pin)
+        column.addWidget(self.pin)
+        self.drop = QPushButton(tr("删除这场会话"), inner)
+        self.drop.setProperty("kind", "ghost")
+        column.addWidget(self.drop)
+        column.addStretch(1)
+        self.setWidget(inner)
+
+    def refresh(self, sid: str, lines: list[dict]) -> None:
+        self.sid = sid
+        store = self.hub.store
+        session = None if store is None else store.session(sid)
+        if store is None or session is None:
+            return
+        rows = []
+        for person in store.session_people(sid):
+            sub = tr("{n} 句", n=person["lines"])
+            if person["pieces"]:
+                sub += " · " + tr("切出 {n} 段", n=person["pieces"])
+            if person["library"]:
+                sub += " · " + tr("已入声纹库")
+            rows.append((person, sub))
+        self.people.set_people(rows, sid)
+        shown = {person["id"] for person, _sub in rows}
+        unknown = sum(1 for x in lines if x["channel"] == "speaker" and x["person"] not in shown)
+        self.unknown.setText(tr("未标记 {n} 句", n=unknown) if unknown else "")
+        size = sum(x["audio_bytes"] for x in lines)
+        s = self.hub.ctx.settings
+        if not size:
+            text = (tr("本场没有保存录音") if s.history_audio
+                    else tr("没有保存录音；要回放得在「记录设置」里打开"))
+        elif session["pinned"]:
+            text = tr("本场 {size} · 永久保留", size=size_label(size))
+        elif s.history_keep_days > 0:
+            text = tr("本场 {size} · 保留 {n} 天", size=size_label(size), n=s.history_keep_days)
+        else:
+            text = tr("本场 {size} · 不按天数清理", size=size_label(size))
+        self.recording.setText(text)
+        self.pin.setText(tr("取消永久保留") if session["pinned"] else tr("永久保留本场"))
+
+    def _toggle_pin(self) -> None:
+        store = self.hub.store
+        session = None if store is None else store.session(self.sid)
+        if store is not None and session is not None:
+            store.set_pinned(self.sid, not session["pinned"])
+            self.hub.changed.emit()
+
+
+class ChatView(QWidget):
+    back = Signal()
+
+    def __init__(self, hub: Hub, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.hub = hub
+        self.sid = ""
+        self.filter: object = ALL
+        self.limit = PAGE_SIZE
+        #: 展开了手动标记的句子：句号 → 选中段与拖动范围
+        self.editing: dict[int, dict] = {}
+        self.bubbles: dict[int, tuple[str, QWidget]] = {}
+        self.frames: dict[int, ClickFrame] = {}
+        self._playing: object = None
+
+        column = QVBoxLayout(self)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        head = QHBoxLayout()
+        self.back_btn = icon_button("back", tr("返回会话列表"), self)
+        self.back_btn.clicked.connect(self.back)
+        head.addWidget(self.back_btn)
+        self.title = QLabel("", self)
+        self.title.setProperty("role", "h2")
+        head.addWidget(self.title)
+        self.count = QLabel("", self)
+        self.count.setProperty("role", "dim")
+        head.addWidget(self.count)
+        head.addStretch(1)
+        self.search = QLineEdit(self)
+        self.search.setPlaceholderText(tr("搜索原文和译文"))
+        self.search.setClearButtonEnabled(True)
+        self.search.setFixedWidth(220)
+        head.addWidget(self.search)
+        self.panel: SidePanel
+        self.panel_btn = icon_button("expand", "", self)
+        self.panel_btn.clicked.connect(lambda: self.set_panel(self.panel.isHidden()))
+        head.addWidget(self.panel_btn)
+        column.addLayout(head)
+
+        chips = QScrollArea(self)
+        chips.setWidgetResizable(True)
+        chips.setFrameShape(QFrame.Shape.NoFrame)
+        chips.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        chips.setFixedHeight(40)
+        holder = QWidget(chips)
+        self.chips = QHBoxLayout(holder)
+        self.chips.setContentsMargins(0, 0, 0, 0)
+        self.chips.setSpacing(6)
+        chips.setWidget(holder)
+        column.addWidget(chips)
+
+        body = QHBoxLayout()
+        body.setSpacing(0)
+        self.scroller = QScrollArea(self)
+        self.scroller.setWidgetResizable(True)
+        self.scroller.setFrameShape(QFrame.Shape.NoFrame)
+        self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        inner = ScrollBody(self.scroller)
+        self.list = QVBoxLayout(inner)
+        self.list.setContentsMargins(0, 0, 8, 0)
+        self.list.setSpacing(10)
+        self.scroller.setWidget(inner)
+        body.addWidget(self.scroller, 1)
+        self.panel = SidePanel(hub, self)
+        self.panel.drop.clicked.connect(lambda: hub.delete_session(self.sid, self.back.emit))
+        body.addWidget(self.panel)
+        column.addLayout(body, 1)
+
+        self._typing = QTimer(self)
+        self._typing.setSingleShot(True)
+        self._typing.setInterval(300)
+        self._typing.timeout.connect(self.refresh)
+        self.search.textChanged.connect(lambda _t: self._typing.start())
+        hub.bar.playing_changed.connect(self._on_playing)
+        self.set_panel(True)
+
+    def set_panel(self, on: bool) -> None:
+        """右侧面板的开关只是一个图标按钮。"""
+        self.panel.setVisible(on)
+        tip = tr("收起面板") if on else tr("展开面板")
+        self.panel_btn.setToolTip(tip)
+        self.panel_btn.setAccessibleName(tip)
+        self.panel_btn.setIcon(icons.icon("expand" if on else "collapse", current_tokens().dim, 16))
+
+    def open(self, sid: str) -> None:
+        if sid != self.sid:
+            self.sid, self.filter, self.limit = sid, ALL, PAGE_SIZE
+            self.editing = {}
+            self._clear_bubbles()
+            self.search.blockSignals(True)
+            self.search.clear()
+            self.search.blockSignals(False)
+        self.refresh(to_bottom=True)
+
+    def _clear_bubbles(self) -> None:
+        clear_layout(self.list)
+        self.bubbles, self.frames = {}, {}
+
+    def _matches(self, line: dict, shown: dict[int, dict]) -> bool:
+        text = self.search.text().strip().casefold()
+        if text and text not in f"{line['src']} {line['dst']}".casefold():
+            return False
+        if self.filter == ALL:
+            return True
+        if self.filter == ME:
+            return line["channel"] == "mic"
+        if line["channel"] == "mic":
+            return False
+        if self.filter == UNKNOWN:
+            return line["person"] not in shown
+        return self.filter in [line["person"], *(p.get("person") for p in line["parts"])]
+
+    def refresh(self, to_bottom: bool = False) -> None:
+        store = self.hub.store
+        session = None if store is None else store.session(self.sid)
+        if store is None or session is None:
+            self._clear_bubbles()
+            return
+        lines = store.lines(self.sid)
+        shown = {p["id"]: p for p in store.people() if p["number"]}
+        self.title.setText(f"{day_label(session['started'])} {clock(session['started'], False)}")
+        self.count.setText(tr("{n} 句", n=len(lines)))
+        self._chips(lines, shown)
+        self.panel.refresh(self.sid, lines)
+
+        bar = self.scroller.verticalScrollBar()
+        stick = to_bottom or bar.value() >= bar.maximum() - 4
+        position = bar.value()
+        matched = [line for line in lines if self._matches(line, shown)]
+        visible = matched[-self.limit:]
+        old = self.bubbles
+        self.bubbles, self.frames = {}, {}
+        keep: list[QWidget] = []
+        for line in visible:
+            number = line["id"]
+            signature = self._signature(line, shown)
+            cached = old.get(number)
+            if cached is not None and cached[0] == signature:
+                widget = cached[1]
+            else:
+                widget = self._bubble(line, shown)
+            self.bubbles[number] = (signature, widget)
+            frame = widget.findChild(ClickFrame)
+            if isinstance(frame, ClickFrame):
+                self.frames[number] = frame
+            keep.append(widget)
+        container = self.list.parentWidget()
+        assert container is not None
+        container.setUpdatesEnabled(False)
+        while self.list.count():
+            item = self.list.takeAt(0)
+            stale = None if item is None else item.widget()
+            if stale is not None and stale not in keep:
+                stale.hide()
+                stale.deleteLater()
+        if len(matched) > len(visible):
+            more = QPushButton(tr("显示更早的 {n} 句", n=len(matched) - len(visible)), container)
+            more.clicked.connect(self._more)
+            self.list.addWidget(more)
+        for widget in keep:
+            self.list.addWidget(widget)
+            widget.show()
+        self.list.addStretch(1)
+        container.setUpdatesEnabled(True)
+        self._on_playing(self._playing)
+        QTimer.singleShot(0, self, lambda: bar.setValue(bar.maximum() if stick else position))
+
+    def _more(self) -> None:
+        self.limit += PAGE_SIZE
+        self.refresh()
+
+    def _signature(self, line: dict, shown: dict[int, dict]) -> str:
+        ids = [line["person"], *(p.get("person") for p in line["parts"])]
+        people = [(i, shown[i]["name"], shown[i]["number"]) for i in ids if i in shown]
+        parts = [(p["s"], p["e"], p.get("person"), p.get("text")) for p in line["parts"]]
+        everyone = [(p["id"], p["name"]) for p in shown.values()] if line["id"] in self.editing else []  # noqa: E501
+        return json.dumps([line["src"], line["dst"], line["audio"], people, parts, everyone,
+                           line["id"] in self.editing], ensure_ascii=False)
+
+    def _chips(self, lines: list[dict], shown: dict[int, dict]) -> None:
+        clear_layout(self.chips)
+        mine = sum(1 for x in lines if x["channel"] == "mic")
+        unknown = sum(1 for x in lines if x["channel"] == "speaker" and x["person"] not in shown)
+        entries: list[tuple[object, str]] = [(ALL, tr("全部"))]
+        store = self.hub.store
+        for person in (store.session_people(self.sid) if store is not None else []):
+            total = person["lines"] + person["pieces"]
+            entries.append((person["id"], f"{self.hub.look(person)[0]} · {total}"))
+        if unknown:
+            entries.append((UNKNOWN, f"{tr('未标记')} · {unknown}"))
+        if mine:
+            entries.append((ME, f"{tr('我')} · {mine}"))
+        if self.filter not in [key for key, _label in entries]:
+            self.filter = ALL
+        for key, label in entries:
+            button = QPushButton(label.replace("&", "&&"), self)
+            button.setProperty("kind", "chip")
+            button.setCheckable(True)
+            button.setChecked(key == self.filter)
+            button.clicked.connect(lambda _c=False, k=key: self.set_filter(k))
+            self.chips.addWidget(button)
+        self.chips.addStretch(1)
+
+    def set_filter(self, key: object) -> None:
+        self.filter, self.limit = key, PAGE_SIZE
+        self.refresh(to_bottom=True)
+
+    # ---------- 气泡 ----------
+    def _bubble(self, line: dict, shown: dict[int, dict]) -> QWidget:
+        number, mine = line["id"], line["channel"] == "mic"
+        person = shown.get(line["person"])
+        name, color = self.hub.look(person, line["channel"])
+        holder = QWidget(self.scroller.widget())
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(8)
+        avatar = Avatar(name[-1:] or "?", color, 30, holder)
+        column = QVBoxLayout()
+        column.setSpacing(3)
+
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        if mine:
+            head.addStretch(1)
+        if name:
+            who = text_label(name, "dim", holder)
+            who.setStyleSheet(f"color: {color}; background: transparent;")
+            head.addWidget(who)
+        stamp = QLabel(time.strftime("%H:%M:%S", time.localtime(line["ts"])), holder)
+        stamp.setProperty("role", "dim")
+        head.addWidget(stamp)
+        if not mine:
+            pick = QPushButton(tr("改…") if person else tr("指给…"), holder)
+            pick.setProperty("kind", "link")
+            current = line["person"] if person else None
+            pick.clicked.connect(lambda _c=False, b=pick, c=current: self.hub.person_menu(
+                b, self.sid, c, lambda p: self.hub.assign(number, p),
+                b.mapToGlobal(QPoint(0, b.height()))))
+            head.addWidget(pick)
+            head.addStretch(1)
+        column.addLayout(head)
+
+        role = "bubbleMe" if mine else ("bubble" if name else "bubbleUnknown")
+        frame = ClickFrame(role, holder)
+        if line["audio"]:
+            frame.setToolTip(tr("点击回放"))
+            frame.clicked.connect(lambda: self.hub.bar.play(
+                [self.hub.line_clip(line, name or tr("未标记"))]))
+        else:
+            frame.setCursor(Qt.CursorShape.ArrowCursor)
+        inside = QVBoxLayout(frame)
+        inside.setContentsMargins(12, 8, 12, 8)
+        inside.setSpacing(4)
+        inside.addWidget(text_label(line["src"], "body", frame, wrap=True))
+        if line["dst"]:
+            inside.addWidget(text_label(line["dst"], "dim", frame, wrap=True))
+        column.addWidget(frame)
+        if line["parts"] and line["audio"]:
+            self._parts(column, holder, line, shown)
+
+        if mine:
+            row.addStretch(3)
+            row.addLayout(column, 7)
+            row.addWidget(avatar, 0, Qt.AlignmentFlag.AlignTop)
+        else:
+            row.addWidget(avatar, 0, Qt.AlignmentFlag.AlignTop)
+            row.addLayout(column, 7)
+            row.addStretch(3)
+        return holder
+
+    def _parts(self, column: QVBoxLayout, holder: QWidget, line: dict,
+               shown: dict[int, dict]) -> None:
+        number = line["id"]
+        voices = [p for p in line["parts"] if p["kind"] == "voice"]
+        open_ = number in self.editing
+        row = QHBoxLayout()
+        row.setSpacing(6)
+        toggle = QPushButton(tr("收起标记") if open_ else tr("多人混在一起 · 切出 {n} 段，手动标记",
+                                                             n=len(voices)), holder)
+        toggle.setProperty("kind", "link")
+        toggle.clicked.connect(lambda: self.toggle_editor(number))
+        row.addWidget(toggle)
+        row.addStretch(1)
+        column.addLayout(row)
+        if open_:
+            store = self.hub.store
+            audio = None if store is None else store.load_audio(number)
+            if audio is not None:
+                column.addWidget(SegmentEditor(self.hub, self.sid, line, audio,
+                                               self.editing[number], holder))
+            return
+        # 收着的时候只列认出来的几段
+        for part in line["parts"]:
+            person = shown.get(part.get("person"))
+            if person is None:
+                continue
+            name, color = self.hub.look(person)
+            item = QHBoxLayout()
+            item.setSpacing(6)
+            button = QPushButton(f"▶ {name}", holder)
+            button.setProperty("kind", "chip")
+            button.setStyleSheet(f"color: {color};")
+            button.clicked.connect(
+                lambda _c=False, s=part["s"], e=part["e"], n=name:
+                self.hub.play_range(number, s, e, n))
+            item.addWidget(button)
+            item.addWidget(text_label(part.get("text", ""), "", holder, wrap=True), 1)
+            column.addLayout(item)
+
+    def toggle_editor(self, number: int) -> None:
+        if self.editing.pop(number, None) is None:
+            self.editing[number] = {}
+        self.refresh()
+
+    def _on_playing(self, key: object) -> None:
+        self._playing = key
+        for number, frame in self.frames.items():
+            on = number == key
+            if bool(frame.property("playing")) != on:
+                frame.setProperty("playing", on)
+                restyle(frame)

@@ -31,11 +31,11 @@ def window(qtbot, tmp_path, monkeypatch):
     set_language(previous)
 
 
-def test_sidebar_has_original_nine_tabs(window):
+def test_sidebar_has_ten_tabs(window):
     labels = [label for _icon, label in window.sidebar._items]
-    assert labels == ["首页", "统计", "语音识别", "热词表", "图像识别",
+    assert labels == ["首页", "会话历史", "统计", "语音识别", "热词表", "图像识别",
                       "翻译", "输出", "日志", "关于"]
-    assert window.stack.count() == len(PAGES) == 9
+    assert window.stack.count() == len(PAGES) == 10
 
 
 def test_click_switches_page(window, qtbot):
@@ -50,7 +50,7 @@ def test_click_switches_page(window, qtbot):
 def test_settings_group_header(window):
     (index, header), = window.sidebar.headers.items()
     assert PAGES[index].key == "asr" and header.text() == "设置"
-    assert [spec.group for spec in PAGES[:index]] == ["", ""]
+    assert [spec.group for spec in PAGES[:index]] == ["", "", ""]
     window.sidebar.set_collapsed(True, animate=False)
     assert header.text() == ""
 
