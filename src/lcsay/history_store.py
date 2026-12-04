@@ -1,0 +1,455 @@
+"""会话历史与声纹库的落盘层：一个 SQLite 文件 + 两个音频目录。
+
+- 一次启动 = 一个会话；第一句话出现时才建，空会话不留痕。
+- `audio/<会话>/<句号>.wav`：每句的录音，受保留天数与容量上限清理（永久保留的会话除外）。
+- `voices/<声纹号>.wav`：声纹的试听片段，只跟着声纹走，不受录音清理影响。
+- 清理只删录音，文字记录留着；要删文字得整场删除。
+
+所有方法线程安全：识别线程写、翻译线程回填、界面线程读。
+"""
+
+from __future__ import annotations
+
+import json
+import logging
+import shutil
+import sqlite3
+import threading
+import time
+import wave
+from collections.abc import Iterable, Sequence
+from pathlib import Path
+from typing import Any
+
+import numpy as np
+
+from .paths import data_dir
+from .secrets import harden
+
+log = logging.getLogger("history")
+
+RATE = 16000
+DAY_S = 86400.0
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS sessions(
+    id TEXT PRIMARY KEY, started REAL NOT NULL, ended REAL NOT NULL,
+    pinned INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS lines(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
+    channel TEXT NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL DEFAULT '',
+    seconds REAL NOT NULL DEFAULT 0, audio TEXT NOT NULL DEFAULT '',
+    audio_bytes INTEGER NOT NULL DEFAULT 0, person INTEGER, how TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT '', score REAL, vec BLOB, parts TEXT NOT NULL DEFAULT '');
+CREATE INDEX IF NOT EXISTS lines_session ON lines(session, id);
+CREATE INDEX IF NOT EXISTS lines_person ON lines(person);
+CREATE TABLE IF NOT EXISTS people(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '',
+    number INTEGER NOT NULL DEFAULT 0, library INTEGER NOT NULL DEFAULT 0,
+    session TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
+CREATE TABLE IF NOT EXISTS prints(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, person INTEGER NOT NULL, vec BLOB NOT NULL,
+    source TEXT NOT NULL DEFAULT 'auto', session TEXT NOT NULL DEFAULT '', line INTEGER,
+    start INTEGER NOT NULL DEFAULT 0, stop INTEGER NOT NULL DEFAULT 0,
+    seconds REAL NOT NULL DEFAULT 0, audio TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
+CREATE INDEX IF NOT EXISTS prints_person ON prints(person);
+"""
+
+LINE_FIELDS = ("person", "how", "status", "score", "vec", "parts", "seconds")
+
+
+def history_dir() -> Path:
+    return data_dir() / "history"
+
+
+def write_wav(path: Path, pcm: np.ndarray) -> int:
+    """16 kHz 单声道 16-bit。返回文件字节数。"""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    data = (np.clip(pcm, -1.0, 1.0) * 32767).astype(np.int16).tobytes()
+    with wave.open(str(path), "wb") as wav:
+        wav.setnchannels(1)
+        wav.setsampwidth(2)
+        wav.setframerate(RATE)
+        wav.writeframes(data)
+    return path.stat().st_size
+
+
+def read_wav(path: Path) -> np.ndarray:
+    with wave.open(str(path), "rb") as wav:
+        frames = wav.readframes(wav.getnframes())
+    return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
+
+
+def pack_vec(vec: np.ndarray | None) -> bytes | None:
+    return None if vec is None else np.asarray(vec, dtype=np.float32).tobytes()
+
+
+def unpack_vec(blob: bytes | None) -> np.ndarray | None:
+    return None if not blob else np.frombuffer(blob, dtype=np.float32)
+
+
+class HistoryStore:
+    def __init__(self, root: Path | None = None) -> None:
+        self.root = Path(root) if root is not None else history_dir()
+        self.root.mkdir(parents=True, exist_ok=True)
+        self.path = self.root / "history.db"
+        self._lock = threading.RLock()
+        self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
+        self._db.row_factory = sqlite3.Row
+        with self._lock, self._db:
+            self._db.executescript(SCHEMA)
+        harden(self.path)                      # 里面是说过的话和声纹：只给本人读
+
+    def close(self) -> None:
+        with self._lock:
+            self._db.close()
+
+    # ---------- 底层 ----------
+    def _rows(self, sql: str, args: Sequence[Any] = ()) -> list[dict]:
+        with self._lock:
+            return [dict(row) for row in self._db.execute(sql, tuple(args)).fetchall()]
+
+    def _one(self, sql: str, args: Sequence[Any] = ()) -> dict | None:
+        rows = self._rows(sql, args)
+        return rows[0] if rows else None
+
+    def _run(self, sql: str, args: Sequence[Any] = ()) -> int:
+        with self._lock, self._db:
+            cursor = self._db.execute(sql, tuple(args))
+            return int(cursor.lastrowid or 0)
+
+    def file(self, relative: str) -> Path:
+        return self.root / relative
+
+    def _remove_file(self, relative: str) -> None:
+        if not relative:
+            return
+        try:
+            self.file(relative).unlink()
+        except OSError:
+            pass
+
+    # ---------- 会话 ----------
+    def new_session(self, started: float | None = None) -> str:
+        now = time.time() if started is None else float(started)
+        base = time.strftime("%Y%m%d-%H%M%S", time.localtime(now))
+        with self._lock:
+            sid, n = base, 1
+            while self._one("SELECT id FROM sessions WHERE id=?", (sid,)):
+                n += 1
+                sid = f"{base}-{n}"
+            self._run("INSERT INTO sessions(id, started, ended) VALUES(?,?,?)", (sid, now, now))
+        return sid
+
+    def session(self, sid: str) -> dict | None:
+        return self._one("SELECT * FROM sessions WHERE id=?", (sid,))
+
+    def sessions(self, person: int | None = None, since: float = 0.0,
+                 search: str = "") -> list[dict]:
+        """会话卡片要的全部汇总，新的在前。"""
+        where, args = ["s.started >= ?"], [since]
+        if person is not None:
+            where.append("EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND l.person=?)")
+            args.append(person)
+        text = (search or "").strip()
+        if text:
+            like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
+            where.append("EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND "
+                         "(l.src LIKE ? ESCAPE '\\' OR l.dst LIKE ? ESCAPE '\\'))")
+            args += [like, like]
+        out = self._rows(f"SELECT s.* FROM sessions s WHERE {' AND '.join(where)} "  # noqa: S608
+                         "ORDER BY s.started DESC", args)
+        for item in out:
+            sid = item["id"]
+            totals = self._one(
+                "SELECT COUNT(*) AS lines, COALESCE(SUM(audio_bytes),0) AS bytes, "
+                "COALESCE(SUM(audio<>''),0) AS recorded FROM lines WHERE session=?", (sid,))
+            item.update(totals or {})
+            item["shares"] = self.shares(sid)
+            item["preview"] = self._rows(
+                "SELECT channel, src, person FROM lines WHERE session=? ORDER BY id LIMIT 2", (sid,))
+        return out
+
+    def shares(self, sid: str) -> list[dict]:
+        """本场各人说了多少：`person` 为 None 且 `channel` 为 mic 的是我，其余 None 是未标记。"""
+        return self._rows(
+            "SELECT CASE WHEN l.channel='mic' THEN 'me' WHEN p.number>0 THEN 'person' "
+            "ELSE 'unknown' END AS kind, CASE WHEN p.number>0 THEN p.id END AS person, "
+            "COALESCE(p.name,'') AS name, COALESCE(p.number,0) AS number, COUNT(*) AS lines, "
+            "SUM(l.seconds) AS seconds FROM lines l LEFT JOIN people p ON p.id=l.person "
+            "WHERE l.session=? GROUP BY 1, 2 ORDER BY lines DESC", (sid,))
+
+    def set_pinned(self, sid: str, pinned: bool) -> None:
+        self._run("UPDATE sessions SET pinned=? WHERE id=?", (int(pinned), sid))
+
+    def delete_session(self, sid: str) -> None:
+        with self._lock:
+            for row in self._rows("SELECT audio FROM lines WHERE session=?", (sid,)):
+                self._remove_file(row["audio"])
+            self._run("DELETE FROM lines WHERE session=?", (sid,))
+            self._run("DELETE FROM sessions WHERE id=?", (sid,))
+            self._drop_orphans()
+        shutil.rmtree(self.root / "audio" / sid, ignore_errors=True)
+
+    def _drop_orphans(self) -> None:
+        """没进声纹库、又没有任何一句指着他的人：连声纹带试听片段一起删。"""
+        rows = self._rows(
+            "SELECT id FROM people p WHERE library=0 AND NOT EXISTS("
+            "SELECT 1 FROM lines l WHERE l.person=p.id)")
+        used = {part.get("person")
+                for r in self._rows("SELECT parts FROM lines WHERE parts<>''")
+                for part in self._decode(r)["parts"]}
+        for row in rows:
+            if row["id"] not in used:
+                self.delete_person(row["id"])
+
+    # ---------- 句子 ----------
+    def add_line(self, sid: str, channel: str, src: str, ts: float | None = None,
+                 seconds: float = 0.0) -> int:
+        now = time.time() if ts is None else float(ts)
+        with self._lock:
+            line = self._run(
+                "INSERT INTO lines(session, ts, channel, src, seconds) VALUES(?,?,?,?,?)",
+                (sid, now, channel, src, seconds))
+            self._run("UPDATE sessions SET ended=MAX(ended, ?) WHERE id=?", (now + seconds, sid))
+        return line
+
+    def add_translation(self, line: int, dst: str) -> None:
+        """一段音频可能拆成几句分别翻译：按到达顺序接在一起。"""
+        text = (dst or "").strip()
+        if text:
+            self._run("UPDATE lines SET dst = CASE WHEN dst='' THEN ? ELSE dst || ' ' || ? END "
+                      "WHERE id=?", (text, text, line))
+
+    def save_audio(self, line: int, pcm: np.ndarray) -> str:
+        row = self.line(line)
+        if row is None:
+            return ""
+        relative = f"audio/{row['session']}/{line}.wav"
+        size = write_wav(self.file(relative), pcm)
+        self._run("UPDATE lines SET audio=?, audio_bytes=?, seconds=? WHERE id=?",
+                  (relative, size, len(pcm) / RATE, line))
+        return relative
+
+    def load_audio(self, line: int) -> np.ndarray | None:
+        row = self.line(line)
+        if row is None or not row["audio"]:
+            return None
+        try:
+            return read_wav(self.file(row["audio"]))
+        except (OSError, wave.Error, EOFError) as exc:
+            log.info("读录音失败：%s", exc)
+            return None
+
+    def line(self, line: int) -> dict | None:
+        row = self._one("SELECT * FROM lines WHERE id=?", (line,))
+        return None if row is None else self._decode(row)
+
+    def lines(self, sid: str) -> list[dict]:
+        return [self._decode(r) for r in
+                self._rows("SELECT * FROM lines WHERE session=? ORDER BY id", (sid,))]
+
+    @staticmethod
+    def _decode(row: dict) -> dict:
+        try:
+            row["parts"] = json.loads(row["parts"]) if row["parts"] else []
+        except ValueError:
+            row["parts"] = []
+        return row
+
+    def update_line(self, line: int, **fields: Any) -> None:
+        if not fields:
+            return
+        unknown = set(fields) - set(LINE_FIELDS)
+        if unknown:
+            raise ValueError(f"不能改这些字段：{unknown}")
+        if "parts" in fields:
+            fields["parts"] = (json.dumps(fields["parts"], ensure_ascii=False)
+                               if fields["parts"] else "")
+        names = ", ".join(f"{key}=?" for key in fields)
+        self._run(f"UPDATE lines SET {names} WHERE id=?", (*fields.values(), line))  # noqa: S608
+
+    # ---------- 人物 ----------
+    def new_person(self, sid: str = "") -> int:
+        return self._run("INSERT INTO people(session, created) VALUES(?,?)", (sid, time.time()))
+
+    def person(self, pid: int) -> dict | None:
+        return self._one("SELECT * FROM people WHERE id=?", (pid,))
+
+    def people(self) -> list[dict]:
+        return self._rows("SELECT * FROM people ORDER BY number, id")
+
+    def library(self) -> list[dict]:
+        out = self._rows(
+            "SELECT p.*, (SELECT COUNT(*) FROM prints r WHERE r.person=p.id) AS prints, "
+            "(SELECT COUNT(*) FROM lines l WHERE l.person=p.id) AS lines "
+            "FROM people p WHERE library=1 ORDER BY name='', name, number")
+        return out
+
+    def session_people(self, sid: str) -> list[dict]:
+        """本场出现过（整句或切出段）且已经有编号的人，按首次出现排序。"""
+        seen: dict[int, dict] = {}
+        for line in self.lines(sid):
+            ids = [line["person"]] + [part.get("person") for part in line["parts"]]
+            for position, pid in enumerate(ids):
+                if not pid:
+                    continue
+                entry = seen.setdefault(pid, {"lines": 0, "pieces": 0})
+                entry["lines" if position == 0 else "pieces"] += 1
+        out = []
+        for pid, counts in seen.items():
+            row = self.person(pid)
+            if row is not None and row["number"] > 0:
+                out.append({**row, **counts})
+        return out
+
+    def show_person(self, pid: int) -> int:
+        """给这个人发编号（从此界面上看得见）。已经有了就原样返回。"""
+        with self._lock:
+            row = self.person(pid)
+            if row is None:
+                return 0
+            if row["number"] > 0:
+                return int(row["number"])
+            top = self._one("SELECT COALESCE(MAX(number),0) AS n FROM people")
+            number = int((top or {}).get("n") or 0) + 1
+            self._run("UPDATE people SET number=? WHERE id=?", (number, pid))
+        return number
+
+    def rename_person(self, pid: int, name: str) -> None:
+        """起了名字的人进声纹库。"""
+        text = (name or "").strip()[:40]
+        with self._lock:
+            self.show_person(pid)
+            self._run("UPDATE people SET name=?, library=MAX(library, ?) WHERE id=?",
+                      (text, int(bool(text)), pid))
+
+    def set_library(self, pid: int, on: bool = True) -> None:
+        self._run("UPDATE people SET library=? WHERE id=?", (int(on), pid))
+
+    def merge_people(self, source: int, target: int) -> None:
+        if source == target or self.person(target) is None:
+            return
+        with self._lock:
+            row = self.person(source)
+            if row is None:
+                return
+            self.show_person(target)
+            self._run("UPDATE lines SET person=? WHERE person=?", (target, source))
+            self._run("UPDATE prints SET person=? WHERE person=?", (target, source))
+            self._replace_in_parts(source, target)
+            if row["library"]:
+                self.set_library(target)
+            self._run("DELETE FROM people WHERE id=?", (source,))
+
+    def delete_person(self, pid: int) -> None:
+        with self._lock:
+            for row in self.prints(pid):
+                self.delete_print(row["id"])
+            self._run("UPDATE lines SET person=NULL, how='' WHERE person=?", (pid,))
+            self._replace_in_parts(pid, None)
+            self._run("DELETE FROM people WHERE id=?", (pid,))
+
+    def _replace_in_parts(self, old: int, new: int | None) -> None:
+        for row in self._rows("SELECT id, parts FROM lines WHERE parts<>''"):
+            parts = self._decode(row)["parts"]
+            hit = False
+            for part in parts:
+                if part.get("person") == old:
+                    part["person"] = new
+                    if new is None:
+                        part["how"] = ""
+                    hit = True
+            if hit:
+                self.update_line(row["id"], parts=parts)
+
+    def person_totals(self, pid: int) -> tuple[int, float]:
+        row = self._one("SELECT COUNT(*) AS n, COALESCE(SUM(seconds),0) AS s FROM lines "
+                        "WHERE person=?", (pid,))
+        return (int(row["n"]), float(row["s"])) if row else (0, 0.0)
+
+    # ---------- 声纹 ----------
+    def add_print(self, pid: int, vec: np.ndarray, *, source: str = "auto", session: str = "",
+                  line: int | None = None, start: int = 0, stop: int = 0,
+                  seconds: float = 0.0, clip: np.ndarray | None = None) -> int:
+        with self._lock:
+            new = self._run(
+                "INSERT INTO prints(person, vec, source, session, line, start, stop, seconds, "
+                "created) VALUES(?,?,?,?,?,?,?,?,?)",
+                (pid, pack_vec(vec), source, session, line, start, stop, seconds, time.time()))
+            if clip is not None and len(clip):
+                relative = f"voices/{new}.wav"
+                write_wav(self.file(relative), clip)
+                self._run("UPDATE prints SET audio=? WHERE id=?", (relative, new))
+        return new
+
+    def prints(self, pid: int | None = None) -> list[dict]:
+        if pid is None:
+            return self._rows("SELECT * FROM prints ORDER BY id")
+        return self._rows("SELECT * FROM prints WHERE person=? ORDER BY id", (pid,))
+
+    def delete_print(self, print_id: int) -> None:
+        with self._lock:
+            row = self._one("SELECT audio FROM prints WHERE id=?", (print_id,))
+            if row:
+                self._remove_file(row["audio"])
+            self._run("DELETE FROM prints WHERE id=?", (print_id,))
+
+    def delete_prints_from(self, line: int, start: int = 0, stop: int = 0) -> int:
+        """撤销某句（或其中一段，按采样点区间有重叠算）贡献过的声纹。返回删了几条。"""
+        hit = 0
+        with self._lock:
+            for row in self._rows("SELECT id, start, stop FROM prints WHERE line=?", (line,)):
+                whole = stop <= 0 or row["stop"] <= 0
+                if whole or (row["start"] < stop and start < row["stop"]):
+                    self.delete_print(row["id"])
+                    hit += 1
+        return hit
+
+    # ---------- 清理 ----------
+    def audio_bytes(self) -> int:
+        row = self._one("SELECT COALESCE(SUM(audio_bytes),0) AS n FROM lines")
+        return int(row["n"]) if row else 0
+
+    def _drop_audio(self, rows: Iterable[dict]) -> int:
+        freed = 0
+        for row in rows:
+            self._remove_file(row["audio"])
+            self._run("UPDATE lines SET audio='', audio_bytes=0 WHERE id=?", (row["id"],))
+            freed += int(row["audio_bytes"])
+        return freed
+
+    def purge(self, keep_days: int, max_bytes: int, now: float | None = None) -> int:
+        """按保留天数（0 = 永久）与总容量删录音，永久保留的会话不动。返回释放的字节数。"""
+        now = time.time() if now is None else now
+        query = ("SELECT l.id, l.audio, l.audio_bytes FROM lines l JOIN sessions s "
+                 "ON s.id=l.session WHERE l.audio<>'' AND s.pinned=0")
+        freed = 0
+        with self._lock:
+            if keep_days > 0:
+                freed += self._drop_audio(
+                    self._rows(query + " AND s.ended < ?", (now - keep_days * DAY_S,)))
+            if max_bytes > 0:
+                over = self.audio_bytes() - max_bytes
+                if over > 0:
+                    victims = []
+                    for row in self._rows(query + " ORDER BY l.ts"):
+                        if over <= 0:
+                            break
+                        victims.append(row)
+                        over -= int(row["audio_bytes"])
+                    freed += self._drop_audio(victims)
+            # 没进声纹库的人，声纹最多留一个保留期（永久保留录音时按 30 天）
+            stale = now - (keep_days or 30) * DAY_S
+            for row in self._rows(
+                    "SELECT r.id FROM prints r JOIN people p ON p.id=r.person "
+                    "WHERE p.library=0 AND r.created < ?", (stale,)):
+                self.delete_print(row["id"])
+        folder = self.root / "audio"
+        if folder.is_dir():
+            for child in folder.iterdir():
+                try:
+                    child.rmdir()                  # 只删得掉空目录
+                except OSError:
+                    pass
+        return freed
