@@ -5,11 +5,15 @@ from __future__ import annotations
 import gc
 import os
 import sys
+import tempfile
 from pathlib import Path
 from types import SimpleNamespace
 
 import pytest
 
+# 整个测试进程的数据目录一律换成临时目录（无条件覆盖外面带进来的值）：
+# 单个用例的 monkeypatch 撤销后，它排队的延迟存盘仍可能触发，不能落到用户的真实配置上
+os.environ["LCSAY_HOME"] = tempfile.mkdtemp(prefix="lcsay-test-home-")
 # Qt 测试不弹真窗口（CI 也没有显示器）
 os.environ.setdefault("QT_QPA_PLATFORM", "offscreen")
 # 离屏平台默认一个字体都看不到，版面宽度就量不准；程序用的是系统字体，指过去
