@@ -105,6 +105,25 @@ begin
   end;
 end;
 
+{ 卸载时报告一次安装编号（docs/TELEMETRY.md）。统计关着或从没发过数据时没有这个文件。
+  任何失败都忽略，不能拦着用户卸载。 }
+procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
+var
+  Id: AnsiString;
+  Http: Variant;
+begin
+  if (CurUninstallStep = usUninstall) and
+     LoadStringFromFile(ExpandConstant('{app}\data\telemetry-id'), Id) then
+  try
+    Http := CreateOleObject('WinHttp.WinHttpRequest.5.1');
+    Http.SetTimeouts(3000, 3000, 3000, 3000);
+    Http.Open('POST', 'https://lcsay.lamacoco.live/v1/uninstall', False);
+    Http.SetRequestHeader('Content-Type', 'application/json');
+    Http.Send('{"installId":"' + Trim(String(Id)) + '"}');
+  except
+  end;
+end;
+
 procedure CurPageChanged(CurPageID: Integer);
 begin
   if CurPageID = wpFinished then

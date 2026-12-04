@@ -16,6 +16,7 @@ import threading
 import time
 from typing import Any, ClassVar
 
+from . import request_stats
 from .i18n import tr
 from .settings import ENGINE_DEEPL, ENGINE_GOOGLE
 from .translator import TranslatorError, _http_client, _is_disconnect
@@ -81,25 +82,42 @@ class ServiceTranslator:
             if left <= 0:
                 raise TranslatorError("超过单句时限")
             limit = min(limit, left)
+        # 只数翻译请求（POST）；连通检查不带文本，不算
+        counted = method == "POST"
         for attempt in (0, 1):
+            started = time.monotonic()
             try:
                 resp = self._http.request(method, url, headers=self._headers(),
                                           timeout=limit, **kwargs)
                 break
             except Exception as exc:
                 if attempt or not _is_disconnect(exc):
+                    if counted:
+                        self._count(attempt + 1, "none", ok=False)
                     raise TranslatorError(self._scrub(f"翻译请求失败：{exc}")) from exc
                 self.reconnects += 1
+        seconds = time.monotonic() - started
         if resp.status_code >= 400:
+            if counted:
+                self._count(attempt + 1, str(resp.status_code), ok=False)
             raise TranslatorError(self._scrub(
                 self._explain(resp.status_code, _error_message(resp))))
         try:
             data = resp.json()
         except ValueError as exc:
+            if counted:
+                self._count(attempt + 1, str(resp.status_code), ok=False)
             raise TranslatorError(tr("{name} 返回的不是 JSON", name=self.label)) from exc
         if not isinstance(data, dict):
+            if counted:
+                self._count(attempt + 1, str(resp.status_code), ok=False)
             raise TranslatorError(tr("{name} 返回的结构不认识", name=self.label))
+        if counted:
+            self._count(attempt + 1, str(resp.status_code), ok=True, seconds=seconds)
         return data
+
+    def _count(self, attempts: int, status: str, ok: bool, seconds: float = 0.0) -> None:
+        request_stats.record((self.label.lower(), "", "builtin"), attempts, status, ok, seconds)
 
     def _scrub(self, text: str) -> str:
         return text.replace(self.api_key, "***") if self.api_key else text

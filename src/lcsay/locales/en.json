@@ -838,5 +838,16 @@
  "手柄手势": "Controller gesture",
  "手柄抬到耳边扣扳机：开始 / 结束说话": "Controller to your ear + trigger: start / stop speaking",
  "耳边判定距离（米）": "Ear detection radius (m)",
- "手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。": "A light buzz when the controller reaches your ear, a strong one when the trigger registers. The game receives that trigger press too."
+ "手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。": "A light buzz when the controller reaches your ear, a strong one when the trigger registers. The game receives that trigger press too.",
+  "发送匿名使用统计（帮助改进 LCSAY）": "Send anonymous usage statistics (help improve LCSAY)",
+  "不含你说的话、翻译内容和密钥。": "Your speech, translations and keys are not included.",
+  "查看收集哪些内容": "See what is collected",
+  "你是从哪里认识 LCSAY 的？": "Where did you hear about LCSAY?",
+  "不告诉你": "Rather not say",
+  "哔哩哔哩": "Bilibili",
+  "小红书": "Xiaohongshu",
+  "抖音": "Douyin",
+  "VRChat 里": "In VRChat",
+  "朋友推荐": "A friend",
+  "其它": "Other"
 }

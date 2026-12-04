@@ -53,7 +53,7 @@ leaves it. Only the recognized text goes to the translation endpoint you choose.
 | Screen OCR on any desktop region | ✅ | ❌ chat bubbles only | ❌ | ❌ in VR only |
 | Statistics page and per-sentence latency | ✅ | ❌ | ❌ | ❌ |
 | Clipboard output with auto-paste | ✅ | ✅ | ❌ | ❌ |
-| No usage telemetry | ✅ | ❌ on by default | ✅ | — |
+| No usage telemetry | ❌ anonymous, on by default, opt-out | ❌ on by default | ✅ | — |
 
 <sub>Checked December 2026 against public docs, store and release pages, and source code (VRCT, Kikitan).
 ❌ = not offered or not found there; — = not verified. LCSAY's size is the program only: the speech model (811 MiB) is a separate download, plus ~18 MB for GPU use. The table covers
@@ -123,12 +123,17 @@ python -m venv .venv
 
 ## Privacy and data flow
 
+**Anonymous usage statistics** go to `lcsay.lamacoco.live`: version, system and hardware summary (including the
+graphics card model), engines and features used, usage counts and time, some settings, code positions of errors
+and a random install ID. No speech, text, translations, screen content, keys, error messages or files. Every
+field is in [docs/TELEMETRY_EN.md](docs/TELEMETRY_EN.md). On by default; turn it off on the About page.
+
 Audio stays on your PC. Recognized text is sent to the translation endpoint you configured (by
-default the public Index-Translate endpoint; a local model or LAN endpoint keeps it local). No
-analytics or crash reporting. The update check is counted by date and version only, with no IP or
-ID stored, and can be turned off (`update_home = "none"`). History stays on your disk,
-unencrypted; saving audio and speaker identification (which takes voiceprints of the other side,
-never of your microphone) are off by default. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
+default the public Index-Translate endpoint; a local model or LAN endpoint keeps it local). The
+update check is counted by date and version only, with no IP or ID stored, and can be turned off
+(`update_home = "none"`). History stays on your disk, unencrypted; saving audio and speaker
+identification (which takes voiceprints of the other side, never of your microphone) are off by
+default. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Models and benchmarks
 

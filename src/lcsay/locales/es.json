@@ -838,5 +838,16 @@
  "手柄手势": "Gesto del mando",
  "手柄抬到耳边扣扳机：开始 / 结束说话": "Mando junto a la oreja + gatillo: empezar / terminar de hablar",
  "耳边判定距离（米）": "Radio de detección junto a la oreja (m)",
- "手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。": "Vibración suave al llegar a la oreja y fuerte al accionar el gatillo. El juego también recibe esa pulsación."
+ "手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。": "Vibración suave al llegar a la oreja y fuerte al accionar el gatillo. El juego también recibe esa pulsación.",
+  "发送匿名使用统计（帮助改进 LCSAY）": "Enviar estadísticas de uso anónimas (ayuda a mejorar LCSAY)",
+  "不含你说的话、翻译内容和密钥。": "No incluye lo que dices, las traducciones ni las claves.",
+  "查看收集哪些内容": "Ver qué se recopila",
+  "你是从哪里认识 LCSAY 的？": "¿Dónde conociste LCSAY?",
+  "不告诉你": "Prefiero no decirlo",
+  "哔哩哔哩": "Bilibili",
+  "小红书": "Xiaohongshu",
+  "抖音": "Douyin",
+  "VRChat 里": "En VRChat",
+  "朋友推荐": "Un amigo",
+  "其它": "Otro"
 }

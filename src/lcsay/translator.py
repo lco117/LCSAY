@@ -31,6 +31,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from typing import Any, Protocol, runtime_checkable
 
+from . import request_stats
 from .i18n import tr
 from .settings import (
     ENGINE_INDEX,
@@ -421,8 +422,10 @@ class LLMTranslator:
             if left <= 0:
                 raise TranslatorError("超过单句时限")
             timeout = min(timeout, left)
+        self._reason.status = "none"             # 从这里起才算发出了请求
         resp = self._http.post(url, json=body, headers=self._auth, follow_redirects=True,
                                timeout=timeout)
+        self._reason.status = str(resp.status_code)
         if resp.status_code >= 400:
             raise TranslatorError(f"HTTP {resp.status_code} - {resp.text[:300]}")
         data = resp.json()
@@ -435,15 +438,31 @@ class LLMTranslator:
 
         只重试一次：真连不上（代理挂了）就该报错，别把 12 s 超时放大成 24 s。
         """
+        attempts, started = 1, time.monotonic()
+        self._reason.status = None
         try:
-            return self._post(kwargs)
-        except Exception as exc:
-            if not _is_disconnect(exc):
-                raise
-            with self._reconnect_lock:
-                self.reconnects += 1
-            log.info("翻译连接被对端踢掉（%s），重连重试一次", type(exc).__name__)
-            return self._post(kwargs)
+            try:
+                data = self._post(kwargs)
+            except Exception as exc:
+                if not _is_disconnect(exc):
+                    raise
+                with self._reconnect_lock:
+                    self.reconnects += 1
+                log.info("翻译连接被对端踢掉（%s），重连重试一次", type(exc).__name__)
+                attempts, started = 2, time.monotonic()
+                data = self._post(kwargs)
+        except Exception:
+            self._count(attempts, ok=False)
+            raise
+        self._count(attempts, ok=True, seconds=time.monotonic() - started)
+        return data
+
+    def _count(self, attempts: int, ok: bool, seconds: float = 0.0) -> None:
+        status = getattr(self._reason, "status", None)
+        if status is not None:
+            request_stats.record(
+                request_stats.describe_endpoint(self.cfg.base_url, self.cfg.model),
+                attempts, status, ok, seconds)
 
     def _request(self, sentences: list[str], strict: bool = False) -> list[tuple[str, str]]:
         if self.cfg.bili_mode:

@@ -34,6 +34,7 @@ from ..context import AppContext
 from ..main_window import MainWindow
 from ..pages import Page, page_index
 from ..theme import current_tokens
+from ..widgets.controls import Combo
 from .osc_guide import BODY_PARTS, STEPS, step_column
 
 log = logging.getLogger("ui.wizard")
@@ -61,6 +62,21 @@ class WizardStep:
     page: str                      # 页面内部键
     anchor: Anchor                 # 从那一页上取要圈住的控件（一个或一整块）
     images: bool = False           # OSC 那一步配三张实机截图
+    source: bool = False           # 按钮行里带「从哪里认识的」
+
+
+#: 「从哪里认识的」选项：(代号, 显示名, 只在中文/非中文界面出现；None = 都出现)
+SOURCES: list[tuple[str, str, bool | None]] = [
+    ("", "不告诉你", None), ("bilibili", "哔哩哔哩", True), ("xiaohongshu", "小红书", True),
+    ("douyin", "抖音", True), ("youtube", "YouTube", False), ("reddit", "Reddit", False),
+    ("x", "X", False), ("tiktok", "TikTok", False), ("vrchat", "VRChat 里", None),
+    ("github", "GitHub", None), ("friend", "朋友推荐", None), ("other", "其它", None),
+]
+
+
+def source_options(ui_lang: str) -> list[tuple[str, str]]:
+    zh = ui_lang == "zh"
+    return [(code, tr(label)) for code, label, only in SOURCES if only is None or only == zh]
 
 
 def _one(name: str) -> Anchor:
@@ -71,7 +87,7 @@ def build_steps() -> list[WizardStep]:
     return [
         WizardStep("① 选择界面语言",
                    ("在下拉框里选你的语言，整份界面会立刻跟着变。之后在「关于」页随时能改。",),
-                   "about", _one("lang_combo")),
+                   "about", _one("lang_combo"), source=True),
         WizardStep("② 打开 VRChat 的 OSC", BODY_PARTS, "output", _one("osc_guide_btn"),
                    images=True),
         WizardStep("③ 选择麦克风",
@@ -135,6 +151,7 @@ class Wizard(QObject):
         self._padded: tuple[Page, int] | None = None    # 垫了留白的页和它原来的下边距
         self._area_size: QSize | None = None
         self._closed = False
+        self._source = ""                       # 翻页、换语言重画时保留已选项
         self._escape = QShortcut(QKeySequence(Qt.Key.Key_Escape), window)
         self._escape.activated.connect(self._on_escape)
         self._follow = QTimer(self)
@@ -185,6 +202,7 @@ class Wizard(QObject):
             self.ring = None
         self._escape.setEnabled(False)
         self._escape.deleteLater()
+        self._event("guide_closed" if skipped else "guide_finished", step=str(self.index + 1))
         self.finished.emit(bool(skipped))
 
     def advance(self, delta: int) -> None:
@@ -195,7 +213,33 @@ class Wizard(QObject):
             self.close(skipped=False)
             return
         self.index = target
+        self._event("guide_step", step=str(target + 1))
         self.render()
+
+    # ---------- 使用统计 ----------
+    def _event(self, kind: str, **fields: object) -> None:
+        if self.ctx.telemetry is not None:
+            self.ctx.telemetry.event(kind, **fields)
+
+    def _source_row(self, card: QFrame, height: int) -> QHBoxLayout:
+        row = QHBoxLayout()
+        row.setSpacing(8)
+        question = QLabel(tr("你是从哪里认识 LCSAY 的？"), card)
+        combo = Combo(card)
+        for code, label in source_options(self.ctx.settings.ui_lang):
+            combo.addItem(label, code)
+        combo.setCurrentIndex(max(0, combo.findData(self._source)))
+        combo.currentIndexChanged.connect(lambda _i: self._pick(str(combo.currentData() or "")))
+        for widget in (question, combo):
+            widget.setMaximumHeight(height)
+            row.addWidget(widget)
+        self.source_combo = combo
+        return row
+
+    def _pick(self, code: str) -> None:
+        self._source = code
+        if self.ctx.telemetry is not None:
+            self.ctx.telemetry.set_source(code)
 
     # ---------- 内容 ----------
     @staticmethod
@@ -272,6 +316,9 @@ class Wizard(QObject):
         forward.setMinimumWidth(112)
         forward.clicked.connect(lambda: self.advance(1))
         buttons.addWidget(skip)
+        if step.source:                         # 放在按钮行里：卡片高度和别的步一样
+            skip.ensurePolished()
+            buttons.addLayout(self._source_row(card, skip.sizeHint().height()))
         buttons.addStretch(1)
         buttons.addWidget(back)
         buttons.addWidget(forward)

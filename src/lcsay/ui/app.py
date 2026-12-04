@@ -90,6 +90,10 @@ class LcsayQtApp:
 
         self.engine = Engine(lambda: self.ctx.settings, on_event=self.ctx.bridge.post)
         self.ctx.engine = self.engine
+        from ..telemetry import Telemetry
+
+        self.telemetry = Telemetry(lambda: self.ctx.settings, lambda: self.engine.stats)
+        self.ctx.telemetry = self.telemetry
         self.ctx.bridge.set_state_provider(self.engine.state)
         from .controllers import ensure_controllers
 
@@ -194,6 +198,9 @@ class LcsayQtApp:
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.register_all()
         self.speaker_pin.start()
+        if self.telemetry.active:
+            self.telemetry.install_hooks()
+            self.telemetry.start()
         self.startup.start()
         self.engine.journal.maintain()              # 按保留天数与容量清理过期录音
         if self.ctx.health is not None:
@@ -237,6 +244,10 @@ class LcsayQtApp:
     def _on_about_to_quit(self) -> None:
         try:
             self.engine.close()
+        except Exception:                       # noqa: BLE001
+            pass
+        try:
+            self.telemetry.stop()               # 引擎关完再收尾，最后一段用量也算上
         except Exception:                       # noqa: BLE001
             pass
 
