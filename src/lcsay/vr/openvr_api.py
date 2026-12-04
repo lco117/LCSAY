@@ -22,7 +22,6 @@ ACTION_SET = "/actions/lcsay"
 TRIGGER_ACTION = f"{ACTION_SET}/in/trigger"
 HAPTIC_ACTION = f"{ACTION_SET}/out/haptic"
 HANDS = ("left", "right")
-_GL_TEXTURE_2D = 0x0DE1
 _KEYBOARD_MAX = 2048
 
 
@@ -107,6 +106,14 @@ class OpenVrBackend:
         self.vr = self.system = self.overlay = self.input = None
 
     # ---------- 系统事件 / 设备 ----------
+    def adapter_index(self) -> int:
+        """SteamVR 合成器用的显卡序号（DXGI）；问不到返回 -1。"""
+        try:
+            return int(self.system.getDXGIOutputInfo())
+        except Exception as exc:                # noqa: BLE001 - 退回系统默认显卡
+            log.info("查询 SteamVR 使用的显卡失败：%s", _describe(exc))
+            return -1
+
     def quit_requested(self) -> bool:
         """SteamVR 要退出了。回一声，让它别等我们。"""
         event = self.vr.VREvent_t()
@@ -197,11 +204,12 @@ class OpenVrBackend:
         else:
             self.overlay.hideOverlay(handle)
 
-    def set_texture(self, handle: int, texture_id: int) -> None:
+    def set_texture(self, handle: int, texture_pointer: int) -> None:
+        """`texture_pointer` 是 `ID3D11Texture2D*`。"""
         openvr = self.vr
         texture = openvr.Texture_t()
-        texture.handle = int(texture_id)
-        texture.eType = openvr.TextureType_OpenGL
+        texture.handle = int(texture_pointer)
+        texture.eType = openvr.TextureType_DirectX
         texture.eColorSpace = openvr.ColorSpace_Auto
         self.overlay.setOverlayTexture(handle, texture)
 

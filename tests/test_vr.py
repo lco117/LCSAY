@@ -145,6 +145,9 @@ class FakeBackend:
     def close(self):
         self.closed = True
 
+    def adapter_index(self):
+        return 0
+
     def quit_requested(self):
         if self.fail:
             raise RuntimeError("boom")
@@ -198,9 +201,16 @@ class FakeBackend:
 
 
 class FakeUploader:
+    def __init__(self, adapter_index=0):
+        self.log: list[str] = []
+
     def upload(self, key, image):
         assert not image.isNull()
+        self.log.append("upload")
         return 11
+
+    def flush(self):
+        self.log.append("flush")
 
     def close(self):
         pass
@@ -334,6 +344,18 @@ def test_gesture_is_ignored(rig, why):
     rig.backend.pressed = {"right": True}
     rig.vr.frame()
     assert "toggle" not in events
+
+
+def test_every_texture_is_flushed_after_submit(rig):
+    """SteamVR 的拷贝排在我们的设备上下文里：提交后不冲刷，画面就停在上一张。"""
+    rig.vr.start()
+    order = rig.vr.uploader.log
+    submit = rig.backend.set_texture
+    rig.backend.set_texture = lambda handle, texture: (order.append("submit"),
+                                                       submit(handle, texture))
+    rig.vr.bar.on_state({"phase": "recording", "level": 0.4})
+    rig.vr.frame()
+    assert order == ["upload", "submit", "flush"]
 
 
 def test_bar_follows_recording(rig):

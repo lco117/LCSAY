@@ -38,10 +38,10 @@ RETRY_S = 10.0
 MAX_ERRORS = 25
 
 
-def _uploader() -> Any:
-    from .gl import TextureUploader
+def _uploader(adapter_index: int) -> Any:
+    from .d3d import TextureUploader
 
-    return TextureUploader()
+    return TextureUploader(adapter_index)
 
 
 class VrController(QObject):
@@ -51,7 +51,7 @@ class VrController(QObject):
 
     def __init__(self, ctx: AppContext, parent: QObject | None = None,
                  backend_factory: Callable[[], Any] = OpenVrBackend,
-                 uploader_factory: Callable[[], Any] = _uploader,
+                 uploader_factory: Callable[[int], Any] = _uploader,
                  server_state: Callable[[], str] = host.server_state,
                  clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(parent)
@@ -153,7 +153,7 @@ class VrController(QObject):
         uploader = None
         try:
             backend.connect(asset_path("vr/actions.json"), data_dir() / "vr")
-            uploader = self._uploader_factory()
+            uploader = self._uploader_factory(backend.adapter_index())
             self.backend, self.uploader = backend, uploader
             self._bar_handle = backend.create_bar()
             self._place_bar()
@@ -242,6 +242,11 @@ class VrController(QObject):
                 backend.haptic(event.hand, 0.12, 1.0)
                 self.ctx.bridge.post("toggle", {})
 
+    def _submit(self, handle: int, key: str, image: QImage) -> None:
+        """换一张画面。顺序不能动：写纹理 → 交给 SteamVR → 冲刷。"""
+        self.backend.set_texture(handle, self.uploader.upload(key, image))
+        self.uploader.flush()
+
     def _place_bar(self) -> None:
         s = self.ctx.settings
         self.backend.place_on_head(self._bar_handle, s.vr_bar_width, s.vr_bar_distance,
@@ -251,7 +256,7 @@ class VrController(QObject):
     def _bar(self) -> None:
         image = self.bar.take_image()
         if image is not None:
-            self.backend.set_texture(self._bar_handle, self.uploader.upload("bar", image))
+            self._submit(self._bar_handle, "bar", image)
         if self.bar.visible != self._bar_shown:
             self.backend.set_visible(self._bar_handle, self.bar.visible)
             self._bar_shown = self.bar.visible
@@ -264,7 +269,7 @@ class VrController(QObject):
             return
         self._dash_image = image
         self.backend.set_mouse_scale(self._dash_handle, *self.mirror.logical_size())
-        self.backend.set_texture(self._dash_handle, self.uploader.upload("dashboard", image))
+        self._submit(self._dash_handle, "dashboard", image)
 
     def _dashboard(self) -> None:
         mirror = self.mirror
