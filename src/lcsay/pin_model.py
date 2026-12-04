@@ -101,6 +101,9 @@ class Row:
     pairable: bool = False
     #: 配对用的原句（未截断）。译文按它找自己的那一行，找不到才按先后顺序兜底。
     key: str = ""
+    #: 说话人标记（认出来才有）与它的颜色
+    speaker: str = ""
+    speaker_color: str = ""
 
 
 @dataclass

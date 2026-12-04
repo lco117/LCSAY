@@ -19,6 +19,7 @@ from ..i18n import tr
 from ..pin_model import PinStyle
 from .context import AppContext
 from .pin_window import PinWindow
+from .speaker_names import person_color, person_name
 from .theme import Tokens
 
 log = logging.getLogger("ui.pins")
@@ -140,6 +141,11 @@ class SpeakerPinController(QObject):
         if name == "pin_append":
             # 译文补在它那一句 ASR 下面（不是简单追加到末尾）
             window.set_translation(str(data.get("text") or ""), dict(data.get("meta") or {}))
+        elif name == "speaker_label":
+            number = int(data.get("number") or 0)
+            window.set_speaker(str(data.get("src") or ""),
+                               person_name(str(data.get("name") or ""), number),
+                               person_color(number))
         elif name == "speaker_caption":
             if data.get("final"):
                 # 定稿：那一行从「正在确定」变成正式字幕，留在历史里等译文

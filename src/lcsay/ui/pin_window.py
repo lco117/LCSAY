@@ -237,6 +237,17 @@ class PinFeed(QAbstractListModel):
                     return row
         return waiting[0] if waiting else None
 
+    def set_speaker(self, src: str, label: str, color: str) -> bool:
+        """给原句挂上说话人。认人比出字慢，所以从新到旧找还没标过的那一行。"""
+        key = (src or "").strip()
+        same = [row for row in reversed(self.rows) if row.key == key and row.kind not in _LIVE]
+        if not key or not same:
+            return False
+        row = next((item for item in same if not item.speaker), same[0])
+        row.speaker, row.speaker_color = label, color
+        self._changed(row)
+        return True
+
     # ---------- 实时字幕 ----------
     @property
     def live_uid(self) -> int | None:
@@ -289,7 +300,8 @@ class PinFeed(QAbstractListModel):
                 continue
             if row.src:
                 prefix = stamp(row.ts) if with_time else ""
-                out.append(f"{prefix}  {row.src}" if prefix else row.src)
+                body = f"{row.speaker}: {row.src}" if row.speaker else row.src
+                out.append(f"{prefix}  {body}" if prefix else body)
             if row.dst:
                 if with_time:
                     out.append(" " * 10 + row.dst)
@@ -349,19 +361,24 @@ def _pin_font(family: str) -> QFont:
 
 
 def _layout(text: str, font: QFont, width: float, line_h: float,
-            caret: tuple[int, int, str] | None = None) -> tuple[QTextLayout, float]:
+            *marks: tuple[int, int, str] | None) -> tuple[QTextLayout, float]:
     """按固定行高排版：中文没有空格，所以词边界和任意位置都允许断行。"""
     layout = QTextLayout(text, font)
     option = QTextOption()
     option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
     layout.setTextOption(option)
-    if caret is not None:
-        start, length, color = caret
+    spans = []
+    for mark in marks:                          # (起点, 长度, 颜色)：光标、说话人名
+        if mark is None:
+            continue
+        start, length, color = mark
         fmt = QTextCharFormat()
         fmt.setForeground(QColor(color))
         span = QTextLayout.FormatRange()
         span.start, span.length, span.format = start, length, fmt
-        layout.setFormats([span])
+        spans.append(span)
+    if spans:
+        layout.setFormats(spans)
     metrics = QFontMetricsF(font)
     pad = max(0.0, (line_h - metrics.height()) / 2)
     y = 0.0
@@ -389,13 +406,15 @@ class PinDelegate(QStyledItemDelegate):
         parts = []
         if row.kind in _LIVE and not row.src:
             layout, h = _layout("▍", view.font, width, view.line_h,
-                                caret=(0, 1, view.tokens.accent))
+                                (0, 1, view.tokens.accent))
             parts.append((layout, QPointF(0, top), view.tokens.accent))
             return parts, top + h
-        text = row.src + (" ▍" if row.kind in _LIVE else "")
-        caret = (len(row.src) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
+        head = f"{row.speaker}  " if row.speaker else ""
+        text = head + row.src + (" ▍" if row.kind in _LIVE else "")
+        caret = (len(head + row.src) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
+        name = (0, len(head), row.speaker_color) if head else None
         left = view.indent
-        layout, h = _layout(text, font, width - left, view.line_h, caret)
+        layout, h = _layout(text, font, width - left, view.line_h, caret, name)
         parts.append((layout, QPointF(left, top), color))
         y = top + h
         if row.dst:
@@ -765,6 +784,9 @@ class PinWindow(QWidget):
 
     def finish_caption(self, text: str | None = None) -> int | None:
         return self.feed.finish_caption(text)
+
+    def set_speaker(self, src: str, label: str, color: str) -> bool:
+        return self.feed.set_speaker(src, label, color)
 
     def drop_caption(self, uid: int | None = None) -> None:
         self.feed.drop_caption(uid)

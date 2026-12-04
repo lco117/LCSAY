@@ -330,3 +330,17 @@ def test_controller_close_turns_channel_off(qtbot, ctx):
     controller.sync()                                    # 设置页重新勾上：窗口回来
     assert controller.window is not None and controller.window.rows == []
     controller.close()
+
+
+def test_speaker_label_attaches_to_newest_unlabelled_row():
+    from lcsay.ui.pin_window import PinFeed
+
+    feed = PinFeed()
+    feed.add_row("同一句话")
+    feed.add_row("同一句话")
+    assert feed.set_speaker("同一句话", "声音 1", "#fff")
+    assert [row.speaker for row in feed.rows] == ["", "声音 1"]
+    feed.set_speaker("同一句话", "声音 1", "#fff")
+    assert [row.speaker for row in feed.rows] == ["声音 1", "声音 1"]
+    assert feed.copy_text(False, False).splitlines()[0] == "声音 1: 同一句话"
+    assert not feed.set_speaker("没有这句", "声音 2", "#000")
