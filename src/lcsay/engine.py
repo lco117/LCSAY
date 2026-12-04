@@ -502,14 +502,14 @@ class Engine:
         s = settings or self.settings()
         key = (s.engine, s.base_url, s.model, s.api_key, s.user_agent, s.source_lang,
                s.target_lang, float(s.timeout_s), bool(s.bili_mode), s.translate_proxy,
-               s.deepl_api_key, s.google_api_key)
+               s.deepl_api_key, s.google_api_key, s.active_style)
         with self._load_lock:
             cached = self._translators.get(key)
             if cached is not None:
                 self._translator = cached
                 self._translator_key = key
                 return cached
-            if len(self._translators) >= 3:
+            if len(self._translators) >= 4:
                 old_key, old = next(iter(self._translators.items()))
                 self._translators.pop(old_key, None)
                 try:

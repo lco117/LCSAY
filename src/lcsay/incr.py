@@ -315,6 +315,7 @@ class IncrementalTranslator:
 
         麦克风那条路的目标语言是"对方的语言"，扬声器通道那条路是"我的语言"，
         两条方向相反，必须使用各自的设置，不能共用。
+        输出风格只属于"我说的话"：其它通道一律拿掉。
         """
         cfg = self._settings()
         if channel in ("", "mic"):
@@ -333,23 +334,22 @@ class IncrementalTranslator:
                           and "zh-Hant" not in (target, mine)):
             source = mine
         # 涉及繁体时 `auto` 必须原样带过去：沿用我的源语言会被当成简繁互换而不翻译
-        if target == getattr(cfg, "target_lang", "") and source == mine:
+        styled = bool(getattr(cfg, "active_style", ""))
+        if not styled and target == getattr(cfg, "target_lang", "") and source == mine:
             return None
         changed = copy.copy(cfg)
         changed.target_lang = target
         changed.source_lang = source
+        if styled:
+            changed.output_style = ""
         return changed
 
-    def _target_lang_for(self, item: _Item) -> str:
-        """这条句子最终翻成哪种语言（缓存键要用它）。"""
-        variant = self._variant_for(item.channel)
-        if variant is not None:
-            return str(getattr(variant, "target_lang", "") or "")
-        return str(getattr(self._settings(), "target_lang", "") or "")
-
     def _translate(self, item: _Item):
-        target = self._target_lang_for(item)
-        cached = self._cache.get(item.src, target)
+        variant = self._variant_for(item.channel)
+        wanted = self._settings() if variant is None else variant
+        target = str(getattr(wanted, "target_lang", "") or "")   # 缓存键要用
+        style = str(getattr(wanted, "active_style", "") or "")
+        cached = self._cache.get(item.src, target, style)
         if cached is not None:
             metrics = dict(item.meta or {})
             metrics["translate_ms"] = 0
@@ -357,12 +357,13 @@ class IncrementalTranslator:
             with self._lock:
                 self.stats["cache_hits"] = int(self.stats.get("cache_hits", 0)) + 1
             return (cached, item.src, metrics)
-        variant = self._variant_for(item.channel)
         try:
             translator = self._translator_factory(variant)
         except TypeError:
             # 外部注入的 factory 可能只接受零参（测试与 CLI 里的简单实现）
             translator = self._translator_factory()
+        # 查缓存之后用户可能刚换了风格：存缓存要按翻译器实际用的那个
+        style = str(getattr(getattr(translator, "cfg", None), "style", style) or "")
         t0 = time.time()
         translate_window = getattr(translator, "translate_window", None)
         if translate_window is None:
@@ -421,7 +422,7 @@ class IncrementalTranslator:
                         self.stats.get("retried_standalone", 0)) + 1
             metrics = dict(item.meta or {})
             metrics["translate_ms"] = round(ms)
-            self._cache.put(item.src, target, dst)
+            self._cache.put(item.src, target, dst, style)
             return (dst, src, metrics)
         return None
 

@@ -41,6 +41,7 @@ from .settings import (
     LANG_NAMES,
     SERVICE_ENGINES,
 )
+from .styles import style_prompt
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")
@@ -85,6 +86,7 @@ class TranslatorConfig:
     retry_on_untranslated: bool = True
     bili_mode: bool = True
     proxy: str = ""
+    style: str = ""                      # 译文输出风格 id（styles.py）
     _history: list[str] = field(default_factory=list)
 
 
@@ -186,6 +188,7 @@ def _build_llm_translator(settings) -> LLMTranslator:
         context_size=settings.context_sentences,
         bili_mode=settings.bili_mode,
         proxy=settings.translate_proxy,
+        style=getattr(settings, "active_style", ""),
     )
     return LLMTranslator(cfg)
 
@@ -404,6 +407,8 @@ class LLMTranslator:
 
     def _script_only(self, sentence: str) -> str | None:
         """中文简繁互换不用问模型；返回 None 表示要正常翻译。"""
+        if self.cfg.style:
+            return None                  # 中文→中文改语气得问模型
         source, target = self.cfg.source_lang, self.cfg.target_lang
         if (HANT not in (source, target) or base_lang(source) != "zh"
                 or base_lang(target) != "zh" or has_kana_or_hangul(sentence)):
@@ -481,13 +486,14 @@ class LLMTranslator:
         messages = [
             {"role": "system", "content": template
                 .replace("{source}", self._source_name())
-                .replace("{target}", self._target_name())},
+                .replace("{target}", self._target_name()) + style_prompt(self.cfg.style)},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]
         content = self._chat(messages)
         pairs = self._parse(content, len(sentences), sentences)
-        if self.cfg.bili_mode:
-            # 该端点回的 src 是另一版译文、不是原文，一律回退成 STT 原句
+        if self.cfg.bili_mode or self.cfg.style:
+            # bili 端点回的 src 是另一版译文、不是原文；带风格时模型可能把风格也写进 src。
+            # 两种情况都回退成 STT 原句
             pairs = [
                 (sentences[i] if i < len(sentences) else src, dst)
                 for i, (src, dst) in enumerate(pairs)
@@ -631,7 +637,8 @@ class LLMTranslator:
         else:
             user = PLAIN_TEMPLATE.format(target=self._target_name(), sentence=sentence)
         try:
-            content = self._raw_chat(WINDOW_SYSTEM, user, raw_user=True)
+            content = self._raw_chat(
+                WINDOW_SYSTEM + style_prompt(self.cfg.style), user, raw_user=True)
         except TranslatorError:
             return None
         dst = self._clean_text_out(content)
