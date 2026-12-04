@@ -214,7 +214,8 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 
 Worker（独立仓库 `lcsay-web`，D1 库 `LCSAY`）只记 `日期 × 版本号 × 类型` 的计数：
 `check_auto` / `check_manual`（客户端带 `X-LCSAY-Check` 头）与 `install`（用户点了「下载并安装」
-后才会取 `.sig`）。不存 IP、UA 原文、国家或任何标识。看板在 `/stats`，受 Cloudflare Access 保护。
+后才会取 `.sig`）。这部分计数不存 IP、UA 原文、国家或任何标识。另有匿名使用统计（`/v1/report`，
+字段见 [TELEMETRY.md](TELEMETRY.md)）。看板在 `/stats`，受 Cloudflare Access 保护。
 
 **没有签名的发布默认不自动安装**（只打开下载页）。要自动装老的无签名包，必须显式设
 `update_allow_unsigned=true` / `LCSAY_UPDATE_ALLOW_UNSIGNED=1`，且 JSON 来自官方直连

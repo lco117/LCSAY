@@ -16,15 +16,17 @@ the recognized text does go over the network** (unless you point the endpoint at
 
 A few honest notes:
 
-- **There is no analytics, crash reporting or startup ping.** Outbound connections are: the
+- **Anonymous usage statistics are on by default** and can be turned off on the About page; every
+  field is listed in [TELEMETRY_EN.md](TELEMETRY_EN.md). No audio, text, translations or keys.
+  Other outbound connections are: the
   translation endpoint you configured; the update check and download; and, only when you click
   download, the models, the local-translation runtime and the GPU library (ModelScope, Hugging
   Face and its mirror, GitHub and its proxies, PyPI mirrors; every file is pinned by SHA-256).
   The update check goes first through `lcsay.lamacoco.live` (a Cloudflare Worker that relays
   GitHub's release JSON and `SHA256SUMS.txt`/`.sig`, then falls back to the mirrors and GitHub).
-  That server only adds one to a counter keyed by **date × app version × kind** — no IP, device
-  or account id is stored, and nothing you say is ever sent. It exists so the maintainer can tell
-  how many people are still on an old version. Turn it off with `update_home = "none"` in
+  For update checks that server adds one to a counter keyed by **date × app version × kind**;
+  usage statistics additionally carry a random install ID and a system and hardware summary. No IP
+  address is stored, and nothing you say is ever sent. Turn it off with `update_home = "none"` in
   `config.json` or `LCSAY_UPDATE_HOME=none`. The update zip never goes through it, and because
   the signatures on `SHA256SUMS.txt` are verified with keys built into the app, the relay can
   decide how fast an update arrives, not what it contains.
