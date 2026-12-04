@@ -49,6 +49,18 @@ HEARD = {
     "en": [("こんばんは、聞こえますか？", "Good evening, can you hear me?"),
            ("このワールド、すごくきれいですね", "This world is really beautiful"),
            ("次はどこに行きましょうか", "Where should we go next?")],
+    "ko": [("こんばんは、聞こえますか？", "안녕하세요, 들리세요?"),
+           ("このワールド、すごくきれいですね", "이 월드 정말 예쁘네요"),
+           ("次はどこに行きましょうか", "다음엔 어디로 갈까요?")],
+    "es": [("こんばんは、聞こえますか？", "Buenas noches, ¿me oyes?"),
+           ("このワールド、すごくきれいですね", "Este mundo es precioso"),
+           ("次はどこに行きましょうか", "¿Adónde vamos ahora?")],
+    "de": [("こんばんは、聞こえますか？", "Guten Abend, hörst du mich?"),
+           ("このワールド、すごくきれいですね", "Diese Welt ist wirklich schön"),
+           ("次はどこに行きましょうか", "Wohin gehen wir als Nächstes?")],
+    "ru": [("こんばんは、聞こえますか？", "Добрый вечер, меня слышно?"),
+           ("このワールド、すごくきれいですね", "Этот мир очень красивый"),
+           ("次はどこに行きましょうか", "Куда пойдём дальше?")],
     "ja": [("Good evening, can you hear me?", "こんばんは、聞こえますか？"),
            ("This world is really beautiful", "このワールド、すごくきれいですね"),
            ("Where should we go next?", "次はどこに行きましょうか")],
@@ -59,7 +71,8 @@ SHOTS = {
     "dark": [("home", "ui-dark.png"), ("home", "ui-dark-table.png"),
              ("stats", "ui-dark-stats.png"), ("asr", "ui-dark-asr.png"),
              ("translate", "ui-dark-translate.png"), ("output", "ui-dark-output.png"),
-             ("about", "ui-dark-model.png")],
+             ("about", "ui-dark-model.png"), ("hotwords", "ui-dark-hotwords.png"),
+             ("ocr", "ui-dark-ocr.png"), ("vr", "ui-dark-vr.png")],
     "light": [("home", "ui-light.png"), ("home", "ui-light-table.png"),
               ("stats", "ui-light-stats.png"), ("asr", "ui-light-asr.png"),
               ("output", "ui-light-output.png"), ("about", "ui-light-model.png")],
@@ -110,12 +123,47 @@ def _seed_stats(home: Path) -> None:
     st.save()
 
 
+#: 声纹库里示例人物的名字
+NAMES = {"zh": ("小雪", "阿凯"), "ja": ("ゆき", "けん")}
+
+
+def _seed_history(store, lang: str) -> str:
+    """给会话历史页灌几场示例会话，返回最新一场的 id。"""
+    import numpy as np
+
+    heard = HEARD.get(lang, HEARD["en"])
+    now = time.time()
+    people: list[int] = []
+    sid = ""
+    for days in (3, 1, 0):
+        start = now - days * 86400 - 1800
+        sid = store.new_session(start)
+        if not people:
+            for name in NAMES.get(lang, ("Yuki", "Ken")):
+                pid = store.new_person(sid)
+                store.show_person(pid)
+                store.rename_person(pid, name)
+                store.set_library(pid)
+                store.add_print(pid, np.ones(4, np.float32), clip=np.zeros(16000, np.float32))
+                people.append(pid)
+        for index, (src, dst) in enumerate(heard):
+            at = start + 90 * index
+            line = store.add_line(sid, "speaker", src, ts=at, seconds=3.2)
+            store.add_translation(line, dst)
+            store.update_line(line, person=people[index % 2], how="auto")
+            mine_src, mine_dst = ROWS[index][:2]
+            line = store.add_line(sid, "mic", mine_src, ts=at + 40, seconds=2.6)
+            store.add_translation(line, mine_dst)
+    return sid
+
+
 def _settings(lang: str):
-    from lcsay.settings import Settings
+    from lcsay.settings import HOTWORD_EXAMPLE, Settings
 
     return Settings(theme="dark", ui_lang=lang, check_updates=False, auto_load_model=False,
                     wizard_done=True, overlay_enabled=True, show_source=True, separator="nl",
-                    asr_backend="vulkan", speaker_pin=False)
+                    asr_backend="vulkan", speaker_pin=False, ocr_enabled=True,
+                    hotword_enabled=True, hotwords=HOTWORD_EXAMPLE)
 
 
 #: 更新提示里的示例发布说明（版本号是虚构的下一版，所以只放占位句）
@@ -152,7 +200,7 @@ def main() -> int:
     _seed_stats(home)
 
     from PySide6.QtCore import QEventLoop, Qt, QTimer
-    from PySide6.QtWidgets import QApplication
+    from PySide6.QtWidgets import QApplication, QLabel
 
     from lcsay.i18n import tr
     from lcsay.probes import OK, Probe
@@ -180,6 +228,14 @@ def main() -> int:
             print(f"skip  {target.name}")
             return
         settle()
+        for label in widget.findChildren(QLabel):       # 临时目录里带本机用户名，别进截图
+            text = label.text()
+            temp = Path(os.environ["LCSAY_HOME"])
+            for path_text in (str(temp), temp.as_posix()):
+                text = text.replace(path_text, r"%LOCALAPPDATA%\LCSAY")
+            if text != label.text():
+                label.setText(text)
+        settle(100)
         if not widget.grab().save(str(target)):
             raise OSError(f"写不出 {target}")
         print(f"write {target.name}  {target.stat().st_size / 1024:.1f} KB")
@@ -230,6 +286,16 @@ def main() -> int:
             shell.updates.show_toast(_release(args.lang))
             save(shell.updates.toast, "update-toast.png")
             shell.updates.hide_toast()
+
+    journal = shell.ctx.engine.journal
+    assert journal is not None
+    sid = _seed_history(journal.store, args.lang)
+    shell.ctx.set_theme("dark")
+    page("history")
+    window.current_page.on_shown()
+    save(window, "ui-dark-history.png")
+    window.current_page.open_session(sid)
+    save(window, "ui-dark-history-chat.png")
 
     pin = PinWindow(tokens_for("dark"), title=tr("扬声器通道"), width=520, lines=7)
     pin.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
