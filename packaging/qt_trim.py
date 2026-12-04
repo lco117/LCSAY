@@ -40,6 +40,9 @@ def _wanted(dest: str) -> bool:
             "/include/" in path or "/bin/" in path
             or name.endswith((".lib", ".cmake", ".pc"))):
         return False
+    # openvr 轮子带着各平台的库，只留 64 位 Windows 那个
+    if "openvr/" in path and ("api_32" in name or name.endswith((".so", ".dylib"))):
+        return False
     # 显卡加速库按需下载（lcsay/gpulib.py）
     if name == "ggml-vulkan.dll":
         return False

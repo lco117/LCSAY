@@ -37,7 +37,12 @@ for pkg in ("sounddevice", "opencc", "pypinyin"):
     binaries += pkg_binaries
     hiddenimports += pkg_hidden
 
+# openvr：只要绑定本身和它带的 openvr_api DLL（示例渲染模块依赖 PyOpenGL，不收）
+binaries += collect_dynamic_libs("openvr")
+
 hiddenimports += [
+    "openvr",
+    "openvr.error_code",
     "pythonosc",
     "pythonosc.udp_client",
     "pythonosc.dispatcher",
@@ -70,7 +75,9 @@ datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),
           ("LICENSE", "licenses"),
           ("THIRD_PARTY_NOTICES.md", "licenses"),
           # 开启 OSC 的图文教程（三张实机截图）
-          ("src/lcsay/assets/osc", "lcsay/assets/osc")]
+          ("src/lcsay/assets/osc", "lcsay/assets/osc"),
+          # SteamVR 手柄动作清单与默认绑定
+          ("src/lcsay/assets/vr", "lcsay/assets/vr")]
 
 a = Analysis(
     ["packaging/launcher.py"],

@@ -24,3 +24,5 @@ OpenCC==1.4.2
 pypinyin==0.55.0
 # 界面：Qt Widgets（只用 QtCore / QtGui / QtWidgets，Essentials 包就够，LGPL 动态链接）
 PySide6-Essentials==6.12.1
+# SteamVR 叠加层（pyopenvr，BSD；只在开了 VR 功能时才导入）
+openvr==2.12.1401

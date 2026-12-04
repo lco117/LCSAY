@@ -1,0 +1,266 @@
+"""pyopenvr 的薄封装：界面层只见到这里的方法与普通 Python 类型（测试用假实现替换）。
+
+所有调用都在主线程。`openvr` 在 `connect()` 里才导入：没开 VR 功能就不加载它的 DLL。
+"""
+
+from __future__ import annotations
+
+import ctypes
+import json
+import logging
+import os
+import sys
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger("vr.api")
+
+APP_KEY = "lco117.lcsay"
+BAR_KEY = f"{APP_KEY}.bar"
+DASHBOARD_KEY = f"{APP_KEY}.dashboard"
+ACTION_SET = "/actions/lcsay"
+TRIGGER_ACTION = f"{ACTION_SET}/in/trigger"
+HAPTIC_ACTION = f"{ACTION_SET}/out/haptic"
+HANDS = ("left", "right")
+_GL_TEXTURE_2D = 0x0DE1
+_KEYBOARD_MAX = 2048
+
+
+class VrError(Exception):
+    """连接或调用 SteamVR 失败。"""
+
+
+class OpenVrBackend:
+    def __init__(self) -> None:
+        self.vr: Any = None
+        self.system: Any = None
+        self.overlay: Any = None
+        self.input: Any = None
+        self._handles: list[int] = []
+        self._trigger = 0
+        self._haptic = 0
+        self._sources: dict[str, int] = {}
+        self._action_sets: Any = None
+
+    # ---------- 连接 ----------
+    def connect(self, action_manifest: Path, app_manifest_dir: Path) -> None:
+        try:
+            import openvr
+        except Exception as exc:
+            raise VrError(f"openvr 加载失败：{exc}") from exc
+        self.vr = openvr
+        try:
+            self.system = openvr.init(openvr.VRApplication_Overlay)
+            self.overlay = openvr.IVROverlay()
+        except Exception as exc:
+            self.close()
+            raise VrError(_describe(exc)) from exc
+        self._identify(app_manifest_dir)
+        try:
+            self._setup_input(action_manifest)
+        except Exception as exc:                # noqa: BLE001 - 手势用不了，其余照常
+            log.warning("SteamVR 手柄输入初始化失败：%s", _describe(exc))
+            self.input = None
+
+    def _identify(self, directory: Path) -> None:
+        """告诉 SteamVR 我们是谁：按键绑定按这个应用键保存。登记是临时的，不留在对方配置里。"""
+        try:
+            directory.mkdir(parents=True, exist_ok=True)
+            path = directory / "lcsay.vrmanifest"
+            path.write_text(json.dumps({"source": "builtin", "applications": [{
+                "app_key": APP_KEY, "launch_type": "binary",
+                "binary_path_windows": sys.executable, "is_dashboard_overlay": True,
+                "strings": {"en_us": {"name": "LCSAY", "description": "LCSAY"}},
+            }]}, indent=2), encoding="utf-8")
+            apps = self.vr.IVRApplications()
+            apps.addApplicationManifest(str(path), True)
+            apps.identifyApplication(os.getpid(), APP_KEY)
+        except Exception as exc:                # noqa: BLE001
+            log.info("向 SteamVR 登记应用失败：%s", _describe(exc))
+
+    def _setup_input(self, manifest: Path) -> None:
+        openvr = self.vr
+        vr_input = openvr.IVRInput()
+        vr_input.setActionManifestPath(str(manifest))
+        self._trigger = vr_input.getActionHandle(TRIGGER_ACTION)
+        self._haptic = vr_input.getActionHandle(HAPTIC_ACTION)
+        self._sources = {h: vr_input.getInputSourceHandle(f"/user/hand/{h}") for h in HANDS}
+        sets = (openvr.VRActiveActionSet_t * 1)()
+        sets[0].ulActionSet = vr_input.getActionSetHandle(ACTION_SET)
+        self._action_sets = sets
+        self.input = vr_input
+
+    def close(self) -> None:
+        if self.vr is None:
+            return
+        if self.overlay is not None:
+            for handle in self._handles:
+                try:
+                    self.overlay.destroyOverlay(handle)
+                except Exception:               # noqa: BLE001
+                    pass
+        self._handles.clear()
+        try:
+            self.vr.shutdown()
+        except Exception as exc:                # noqa: BLE001
+            log.info("断开 SteamVR 时出错：%s", exc)
+        self.vr = self.system = self.overlay = self.input = None
+
+    # ---------- 系统事件 / 设备 ----------
+    def quit_requested(self) -> bool:
+        """SteamVR 要退出了。回一声，让它别等我们。"""
+        event = self.vr.VREvent_t()
+        quitting = False
+        while self.system.pollNextEvent(event):
+            if event.eventType == self.vr.VREvent_Quit:
+                self.system.acknowledgeQuit_Exiting()
+                quitting = True
+        return quitting
+
+    def poses(self) -> tuple[list[list[float]] | None, dict[str, tuple | None]]:
+        """（头显的 3x4 矩阵, {手: 位置}）；没有有效跟踪的是 None。"""
+        openvr = self.vr
+        poses = (openvr.TrackedDevicePose_t * openvr.k_unMaxTrackedDeviceCount)()
+        self.system.getDeviceToAbsoluteTrackingPose(
+            openvr.TrackingUniverseStanding, 0.0, poses)
+
+        def matrix(index: int) -> list[list[float]] | None:
+            if index >= openvr.k_unMaxTrackedDeviceCount or not poses[index].bPoseIsValid:
+                return None
+            m = poses[index].mDeviceToAbsoluteTracking
+            return [[float(m[r][c]) for c in range(4)] for r in range(3)]
+
+        hands: dict[str, tuple | None] = {}
+        for hand, role in (("left", openvr.TrackedControllerRole_LeftHand),
+                           ("right", openvr.TrackedControllerRole_RightHand)):
+            found = matrix(self.system.getTrackedDeviceIndexForControllerRole(role))
+            hands[hand] = None if found is None else tuple(row[3] for row in found)
+        return matrix(openvr.k_unTrackedDeviceIndex_Hmd), hands
+
+    def triggers(self) -> dict[str, bool]:
+        if self.input is None:
+            return dict.fromkeys(HANDS, False)
+        self.input.updateActionState(self._action_sets)
+        found = {}
+        for hand in HANDS:
+            data = self.input.getDigitalActionData(self._trigger, self._sources[hand])
+            found[hand] = bool(data.bActive and data.bState)
+        return found
+
+    def haptic(self, hand: str, seconds: float, strength: float) -> None:
+        if self.input is None:
+            return
+        try:
+            self.input.triggerHapticVibrationAction(
+                self._haptic, 0.0, seconds, 100.0, strength, self._sources[hand])
+        except Exception as exc:                # noqa: BLE001 - 震不了不影响功能
+            log.debug("手柄震动失败：%s", exc)
+
+    # ---------- 叠加层 ----------
+    def create_bar(self) -> int:
+        handle = self.overlay.createOverlay(BAR_KEY, "LCSAY")
+        self._handles.append(handle)
+        return handle
+
+    def create_dashboard(self, icon: Path, width_m: float) -> int:
+        openvr = self.vr
+        handle, thumbnail = self.overlay.createDashboardOverlay(DASHBOARD_KEY, "LCSAY")
+        self._handles.append(handle)        # 缩略图随主叠加层一起销毁
+        self.overlay.setOverlayWidthInMeters(handle, width_m)
+        self.overlay.setOverlayInputMethod(handle, openvr.VROverlayInputMethod_Mouse)
+        self.overlay.setOverlayFlag(handle, openvr.VROverlayFlags_SendVRSmoothScrollEvents, True)
+        try:
+            self.overlay.setOverlayFromFile(thumbnail, str(icon))
+        except Exception as exc:                # noqa: BLE001
+            log.info("仪表盘图标加载失败：%s", _describe(exc))
+        return handle
+
+    def place_on_head(self, handle: int, width_m: float, distance: float, drop: float) -> None:
+        """固定在头显前方：`distance` 米远、比视线中心低 `drop` 米，面朝佩戴者。"""
+        openvr = self.vr
+        transform = openvr.HmdMatrix34_t()
+        for r in range(3):
+            for c in range(4):
+                transform[r][c] = 1.0 if r == c else 0.0
+        transform[1][3] = -drop
+        transform[2][3] = -distance
+        self.overlay.setOverlayWidthInMeters(handle, width_m)
+        self.overlay.setOverlayTransformTrackedDeviceRelative(
+            handle, openvr.k_unTrackedDeviceIndex_Hmd, transform)
+
+    def set_alpha(self, handle: int, alpha: float) -> None:
+        self.overlay.setOverlayAlpha(handle, alpha)
+
+    def set_visible(self, handle: int, visible: bool) -> None:
+        if visible:
+            self.overlay.showOverlay(handle)
+        else:
+            self.overlay.hideOverlay(handle)
+
+    def set_texture(self, handle: int, texture_id: int) -> None:
+        openvr = self.vr
+        texture = openvr.Texture_t()
+        texture.handle = int(texture_id)
+        texture.eType = openvr.TextureType_OpenGL
+        texture.eColorSpace = openvr.ColorSpace_Auto
+        self.overlay.setOverlayTexture(handle, texture)
+
+    def set_mouse_scale(self, handle: int, width: int, height: int) -> None:
+        scale = self.vr.HmdVector2_t()
+        scale.v[0], scale.v[1] = float(width), float(height)
+        self.overlay.setOverlayMouseScale(handle, scale)
+
+    def dashboard_shown(self, handle: int) -> bool:
+        """仪表盘开着、而且当前选中的是我们这一页。"""
+        return bool(self.overlay.isDashboardVisible()
+                    and self.overlay.isActiveDashboardOverlay(handle))
+
+    def dashboard_open(self) -> bool:
+        return bool(self.overlay.isDashboardVisible())
+
+    def events(self, handle: int) -> list[tuple]:
+        """("move"|"down"|"up", x, y) / ("scroll", dx, dy) / ("key_done",) / ("key_closed",)。
+        坐标是鼠标比例尺下的值，原点在**左下角**。"""
+        openvr = self.vr
+        kinds = {openvr.VREvent_MouseMove: "move", openvr.VREvent_MouseButtonDown: "down",
+                 openvr.VREvent_MouseButtonUp: "up"}
+        found: list[tuple] = []
+        event = openvr.VREvent_t()
+        while self.overlay.pollNextOverlayEvent(handle, event)[0]:
+            kind = event.eventType
+            if kind in kinds:
+                mouse = event.data.mouse
+                if kind == openvr.VREvent_MouseMove or mouse.button == openvr.VRMouseButton_Left:
+                    found.append((kinds[kind], float(mouse.x), float(mouse.y)))
+            elif kind in (openvr.VREvent_ScrollSmooth, openvr.VREvent_ScrollDiscrete):
+                scroll = event.data.scroll
+                found.append(("scroll", float(scroll.xdelta), float(scroll.ydelta)))
+            elif kind == openvr.VREvent_KeyboardDone:
+                found.append(("key_done",))
+            elif kind == openvr.VREvent_KeyboardClosed:
+                found.append(("key_closed",))
+        return found
+
+    def show_keyboard(self, handle: int, text: str, password: bool, multiline: bool,
+                      prompt: str) -> None:
+        openvr = self.vr
+        self.overlay.showKeyboardForOverlay(
+            handle,
+            (openvr.k_EGamepadTextInputModePassword if password
+             else openvr.k_EGamepadTextInputModeNormal),
+            (openvr.k_EGamepadTextInputLineModeMultipleLines if multiline
+             else openvr.k_EGamepadTextInputLineModeSingleLine),
+            openvr.KeyboardFlag_Modal, prompt, _KEYBOARD_MAX, text, 0)
+
+    def keyboard_text(self) -> str:
+        # pyopenvr 自带的 getKeyboardText 传参有误，直接走函数表
+        buffer = ctypes.create_string_buffer(_KEYBOARD_MAX * 4)
+        self.overlay.function_table.getKeyboardText(buffer, len(buffer))
+        return buffer.value.decode("utf-8", errors="replace")
+
+
+def _describe(exc: BaseException) -> str:
+    """pyopenvr 的异常大多没有消息，类名里带着错误码。"""
+    text = str(exc).strip()
+    name = type(exc).__name__.replace("InitError_", "")
+    return f"{name}: {text}" if text else name
