@@ -893,5 +893,18 @@
   "正在测试显卡和 CPU 哪个识别更快…": "Testing whether GPU or CPU recognises faster…",
   "测试没跑成，识别后端保持不变": "Test failed; backend unchanged",
   "测试完成：推荐用{name}识别": "Test done: {name} recommended",
-  "显卡": "GPU"
+  "显卡": "GPU",
+  "蓝色": "Blue",
+  "紫色": "Purple",
+  "粉色": "Pink",
+  "红色": "Red",
+  "橙色": "Orange",
+  "黄色": "Yellow",
+  "绿色": "Green",
+  "青色": "Teal",
+  "强调色": "Accent colour",
+  "界面缩放": "Interface scale",
+  "缩小界面": "Zoom out",
+  "放大界面": "Zoom in",
+  "界面缩放重启软件后生效": "Interface scale applies after restart"
 }

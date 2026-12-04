@@ -893,5 +893,18 @@
   "正在测试显卡和 CPU 哪个识别更快…": "Probando si es más rápida la GPU o la CPU…",
   "测试没跑成，识别后端保持不变": "La prueba falló; sin cambios",
   "测试完成：推荐用{name}识别": "Prueba terminada: se recomienda {name}",
-  "显卡": "GPU"
+  "显卡": "GPU",
+  "蓝色": "Azul",
+  "紫色": "Morado",
+  "粉色": "Rosa",
+  "红色": "Rojo",
+  "橙色": "Naranja",
+  "黄色": "Amarillo",
+  "绿色": "Verde",
+  "青色": "Turquesa",
+  "强调色": "Color de acento",
+  "界面缩放": "Escala de la interfaz",
+  "缩小界面": "Reducir",
+  "放大界面": "Ampliar",
+  "界面缩放重启软件后生效": "La escala se aplica al reiniciar"
 }

@@ -893,5 +893,18 @@
   "正在测试显卡和 CPU 哪个识别更快…": "Teste, ob GPU oder CPU schneller erkennt …",
   "测试没跑成，识别后端保持不变": "Test fehlgeschlagen; Einstellung unverändert",
   "测试完成：推荐用{name}识别": "Test fertig: {name} empfohlen",
-  "显卡": "GPU"
+  "显卡": "GPU",
+  "蓝色": "Blau",
+  "紫色": "Violett",
+  "粉色": "Pink",
+  "红色": "Rot",
+  "橙色": "Orange",
+  "黄色": "Gelb",
+  "绿色": "Grün",
+  "青色": "Türkis",
+  "强调色": "Akzentfarbe",
+  "界面缩放": "Oberflächenskalierung",
+  "缩小界面": "Verkleinern",
+  "放大界面": "Vergrößern",
+  "界面缩放重启软件后生效": "Skalierung gilt nach Neustart"
 }

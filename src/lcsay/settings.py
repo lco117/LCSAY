@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import json
 import logging
+import math
 import os
 import re
 import shutil
@@ -19,6 +20,7 @@ import tempfile
 from dataclasses import asdict, dataclass, fields
 from pathlib import Path
 
+from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
 from .styles import NO_STYLE, format_custom, is_known, parse_custom, style_line
@@ -26,6 +28,8 @@ from .styles import NO_STYLE, format_custom, is_known, parse_custom, style_line
 log = logging.getLogger("settings")
 
 # 落盘时要加密的字段：API key 与 GitHub 只读 token
+UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 0.8, 1.5, 0.1
+
 SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
                  "google_api_key")
 
@@ -701,6 +705,8 @@ class Settings:
 
     # ---- 外观 ----
     theme: str = "dark"              # dark | light
+    accent: str = ""                 # 强调色 #rrggbb（palette.ACCENTS 里的）；"" = 默认蓝
+    ui_scale: float = 1.0            # 整个界面缩放，重启生效
     # 界面语言默认英文：第一次打开的人多半还没选语言，英文是通用兜底；
     # 向导第一步就是选语言，选完立刻切过去。
     ui_lang: str = "en"
@@ -789,6 +795,9 @@ class Settings:
 
     def normalize(self) -> None:
         """把越界值拉回可用范围；非法枚举退回默认。"""
+        if self.accent not in {value for value, _name in ACCENTS}:
+            self.accent = ""
+        self.ui_scale = _clamp_scale(self.ui_scale)
         if self.mode not in ("ptt", "hold", "vad"):
             self.mode = "ptt"
         if self.asr_backend not in ("cpu", "vulkan"):
@@ -1063,6 +1072,25 @@ class Settings:
                 pass
             raise
         return target
+
+
+def _clamp_scale(value) -> float:
+    try:
+        number = float(value)
+    except (TypeError, ValueError):
+        return 1.0
+    if math.isnan(number):
+        return 1.0
+    return round(min(UI_SCALE_MAX, max(UI_SCALE_MIN, number)), 2)
+
+
+def read_ui_scale(path: Path | None = None) -> float:
+    """只读缩放这一项：建 QApplication 之前就要用，那时还不能走完整加载。"""
+    try:
+        data = json.loads((path or config_path()).read_text(encoding="utf-8-sig"))
+        return _clamp_scale(data.get("ui_scale", 1.0))
+    except (OSError, ValueError, AttributeError):
+        return 1.0
 
 
 def _clamp(value, low: int, high: int) -> int:

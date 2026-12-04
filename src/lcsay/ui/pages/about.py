@@ -22,6 +22,7 @@ from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
 from ..hotkeys import is_modifier_event, key_from_mouse, key_from_qt, modifiers_from_qt
 from ..theme import Tokens
+from ..widgets.appearance import AccentSwatches, ZoomControl
 from ..widgets.controls import Combo
 from . import Page, PageSpec
 
@@ -241,6 +242,13 @@ class AboutPage(Page):
             lambda _i: self.ctx.set_theme(str(self.theme_combo.currentData())))
         form.add_row("外观主题", self.theme_combo, stretch=False)
 
+        swatches = AccentSwatches(self.ctx.settings.accent, card)
+        swatches.picked.connect(self.ctx.set_accent)
+        form.add_row("强调色", swatches)
+        self.zoom = ZoomControl(self.ctx.settings.ui_scale, card)
+        self.zoom.changed.connect(self._on_scale)
+        form.add_row("界面缩放", self.zoom)
+
         self.lang_combo = Combo(card)
         for code, name in UI_LANGUAGES:
             self.lang_combo.addItem(f"{code} {name}", code)
@@ -276,6 +284,11 @@ class AboutPage(Page):
         form.add_full(holder)
         self._on_theme(self.ctx.tokens)
         self.body.addWidget(card)
+
+    def _on_scale(self, value: float) -> None:
+        self.ctx.settings.ui_scale = value
+        self.ctx.schedule_save()
+        self.ctx.flash(tr("界面缩放重启软件后生效"))
 
     def _on_theme(self, tokens: Tokens) -> None:
         name = "github.png" if tokens.is_dark else "github-dark.png"

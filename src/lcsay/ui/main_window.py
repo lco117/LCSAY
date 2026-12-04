@@ -277,8 +277,10 @@ class MainWindow(FramelessWindow):
             self.resize(*DEFAULT_SIZE)
             return
         area = screen.availableGeometry()
-        width = min(DEFAULT_SIZE[0], max(MIN_SIZE[0], area.width() - 80))
-        height = min(DEFAULT_SIZE[1], max(MIN_SIZE[1], area.height() - 80))
+        # 界面放大后屏幕可能装不下最小尺寸
+        self.setMinimumSize(min(MIN_SIZE[0], area.width()), min(MIN_SIZE[1], area.height()))
+        width = min(DEFAULT_SIZE[0], max(MIN_SIZE[0], area.width() - 80), area.width())
+        height = min(DEFAULT_SIZE[1], max(MIN_SIZE[1], area.height() - 80), area.height())
         self.resize(width, height)
         self.move(area.x() + (area.width() - width) // 2,
                   area.y() + (area.height() - height) // 2)

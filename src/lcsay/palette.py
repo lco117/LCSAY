@@ -49,6 +49,12 @@ LIGHT = Palette(
 
 PALETTES = {DARK.name: DARK, LIGHT.name: LIGHT}
 
+#: 可选的强调色：(存进设置的值, 名字)。"" = 两套主题自带的蓝
+ACCENTS = (
+    ("", "蓝色"), ("#a97bff", "紫色"), ("#f06ab2", "粉色"), ("#ff6b6b", "红色"),
+    ("#ff9142", "橙色"), ("#e5b93c", "黄色"), ("#4cc77a", "绿色"), ("#2fc1c9", "青色"),
+)
+
 
 def palette_for(name: str | None) -> Palette:
     return PALETTES.get((name or "").strip().lower(), DARK)

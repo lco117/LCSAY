@@ -148,6 +148,39 @@ def test_bench_recommends_the_faster_backend_and_skips_a_broken_gpu():
     assert asr_bench.run("m", build=builder({"vulkan": None, "cpu": 1.4})).recommended == "cpu"
 
 
+def test_accent_and_scale_settings(tmp_path, monkeypatch):
+    import os
+
+    from lcsay.settings import Settings, read_ui_scale
+    from lcsay.ui import theme
+    from lcsay.ui.app import apply_ui_scale
+
+    s = Settings.from_dict({"accent": "#123456", "ui_scale": 9})
+    assert s.accent == "" and s.ui_scale == 1.5
+    path = tmp_path / "config.json"
+    path.write_text('{"ui_scale": 1.2}', encoding="utf-8")
+    assert read_ui_scale(path) == 1.2 and read_ui_scale(tmp_path / "none.json") == 1.0
+
+    monkeypatch.delenv("QT_SCALE_FACTOR", raising=False)
+    monkeypatch.delenv("LCSAY_QT_SCALE", raising=False)
+    apply_ui_scale(1.2)
+    assert os.environ["QT_SCALE_FACTOR"] == "1.2"
+    apply_ui_scale(1.0)                         # 重启出来的子进程：自己设过的要能撤掉
+    assert "QT_SCALE_FACTOR" not in os.environ
+    monkeypatch.setenv("QT_SCALE_FACTOR", "2")
+    apply_ui_scale(1.2)
+    assert os.environ["QT_SCALE_FACTOR"] == "2"
+
+    try:
+        theme.set_accent("#e5b93c")
+        dark, light = theme.tokens_for("dark"), theme.tokens_for("light")
+        assert dark.accent == "#e5b93c" and dark.accent_fg == "#08121b"
+        assert light.accent != dark.accent and light.accent_fg == "#ffffff"
+    finally:
+        theme.set_accent("")
+    assert theme.tokens_for("dark").accent == "#4da3ff"
+
+
 def test_old_config_counts_as_a_picked_backend():
     from lcsay.settings import Settings
 

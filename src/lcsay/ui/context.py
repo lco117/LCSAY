@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 from ..settings import Settings
 from ..ui_common import SAVE_DEBOUNCE_MS
 from .bridge import EngineBridge
-from .theme import Tokens, set_current_tokens, tokens_for
+from .theme import Tokens, set_accent, set_current_tokens, tokens_for
 
 if TYPE_CHECKING:
     from ..engine import Engine
@@ -51,6 +51,7 @@ class AppContext(QObject):
     def __init__(self, settings: Settings, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.settings = settings
+        set_accent(settings.accent)
         self.tokens: Tokens = tokens_for(settings.theme)
         set_current_tokens(self.tokens)
         self.bridge = EngineBridge(parent=self)
@@ -108,6 +109,16 @@ class AppContext(QObject):
         if name == self.tokens.name:
             return
         self.settings.theme = name
+        self._retheme(name)
+
+    def set_accent(self, color: str) -> None:
+        if color == self.settings.accent:
+            return
+        self.settings.accent = color
+        set_accent(color)
+        self._retheme(self.tokens.name)
+
+    def _retheme(self, name: str) -> None:
         self.tokens = tokens_for(name)
         set_current_tokens(self.tokens)
         self.theme_changed.emit(self.tokens)

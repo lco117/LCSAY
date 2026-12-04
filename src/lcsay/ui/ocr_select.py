@@ -19,6 +19,7 @@ from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter, QPe
 from PySide6.QtWidgets import QWidget
 
 from ..i18n import tr
+from .theme import current_tokens
 
 MIN_SIDE = 16                 # 只点了一下（框比这小）就当取消
 HINT = "拖动鼠标框住要识别的区域，Esc 取消"
@@ -74,7 +75,7 @@ class _ScreenLayer(QWidget):
             painter.fillRect(box, Qt.GlobalColor.transparent)
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
             painter.fillRect(box, QColor(77, 163, 255, 28))
-            painter.setPen(QPen(QColor("#4da3ff"), 2))
+            painter.setPen(QPen(QColor(current_tokens().accent), 2))
             painter.drawRect(QRectF(box).adjusted(1, 1, -1, -1))
         if self.screen_ref is QGuiApplication.primaryScreen():
             font = QFont()

@@ -7,10 +7,10 @@ QSS 与自绘控件都只从这里取色，不在各处硬编码。
 
 from __future__ import annotations
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 
 from .. import fonts
-from ..palette import Palette, palette_for
+from ..palette import Palette, blend, palette_for
 
 #: 界面里的「粗体」。系统中文字体只有常规与粗体两档，600 会落到真正的粗体字形上
 BOLD = 600
@@ -58,10 +58,32 @@ _EXTRA = {
 }
 
 
+_accent = ""
+
+
+def set_accent(color: str) -> None:
+    """换强调色；"" = 主题自带的蓝。之后取的 Tokens 都跟着变。"""
+    global _accent
+    _accent = color or ""
+
+
+def _accent_tokens(dark: bool, color: str) -> dict[str, str]:
+    """从一个色板颜色派生一组：浅色主题要压深，白底上才看得清。"""
+    accent = color if dark else blend(color, "#000000", 0.3)
+    r, g, b = (int(accent[i:i + 2], 16) for i in (1, 3, 5))
+    bright = 0.299 * r + 0.587 * g + 0.114 * b > 140
+    return {
+        "accent": accent,
+        "accent_fg": "#08121b" if bright else "#ffffff",
+        "accent_text": blend(color, "#ffffff", 0.2) if dark else blend(color, "#000000", 0.42),
+        "accent_soft": f"rgba({r},{g},{b},{0.14 if dark else 0.12})",
+    }
+
+
 def tokens_for(name: str | None) -> Tokens:
     p: Palette = palette_for(name)
     extra = _EXTRA.get(p.name, _EXTRA["dark"])
-    return Tokens(
+    tokens = Tokens(
         name=p.name, label=p.label, bg=p.bg, side=extra["side"], surface=p.surface,
         alt=extra.get("alt", p.surface_alt), border=p.border, line=extra["line"],
         text=p.text, dim=p.text_dim, accent=p.accent, accent_text=extra["accent_text"],
@@ -69,6 +91,7 @@ def tokens_for(name: str | None) -> Tokens:
         ok=extra.get("ok", p.ok), ok_soft=extra["ok_soft"], danger=extra["danger"],
         off=extra["off"], warn=extra["warn"], hover=p.hover, track=p.track,
     )
+    return replace(tokens, **_accent_tokens(tokens.is_dark, _accent)) if _accent else tokens
 
 
 _current: Tokens | None = None

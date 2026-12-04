@@ -18,7 +18,7 @@ from PySide6.QtWidgets import QApplication, QMessageBox
 from .. import fonts, gpulib, secrets
 from ..i18n import set_language, tr
 from ..logsetup import set_level, setup_logging
-from ..settings import Settings, refresh_languages
+from ..settings import Settings, read_ui_scale, refresh_languages
 from .context import AppContext
 from .hold import HoldToTalk
 from .main_window import MainWindow
@@ -272,11 +272,27 @@ class LcsayQtApp:
             pass
 
 
+SCALE_ENV = "QT_SCALE_FACTOR"
+OUR_SCALE_ENV = "LCSAY_QT_SCALE"      # 记下是我们设的：重启出来的子进程会继承环境变量
+
+
+def apply_ui_scale(scale: float) -> None:
+    """整个界面（含字体）按比例缩放。必须在建 QApplication 之前；用户自己设的环境变量优先。"""
+    current = os.environ.get(SCALE_ENV)
+    if current is not None and current != os.environ.get(OUR_SCALE_ENV):
+        return
+    os.environ.pop(SCALE_ENV, None)
+    os.environ.pop(OUR_SCALE_ENV, None)
+    if scale != 1.0:
+        os.environ[SCALE_ENV] = os.environ[OUR_SCALE_ENV] = f"{scale:g}"
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv     # 已由 cli 校验过
     verbose = "-v" in args or "--verbose" in args
     setup_logging("DEBUG" if verbose else "INFO")
     _set_app_id()
+    apply_ui_scale(read_ui_scale())
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(sys.argv[:1])
