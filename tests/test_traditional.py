@@ -81,7 +81,7 @@ def _translator(source: str, target: str, reply: str = "这个软件"):
 
 def test_model_is_asked_for_simplified_and_result_converted():
     translator, asked = _translator("ja", "zh-Hant")
-    assert translator.translate_window([], "このソフト") == ("このソフト", "這個軟體")
+    assert translator.translate_window("このソフト") == ("このソフト", "這個軟體")
     assert "Traditional" not in asked[0] and "Chinese" in asked[0]
 
 
@@ -92,14 +92,14 @@ def test_model_is_asked_for_simplified_and_result_converted():
 ])
 def test_between_the_two_scripts_no_request_is_made(source, target, text, expected):
     translator, asked = _translator(source, target)
-    assert translator.translate_window([], text) == (text, expected)
+    assert translator.translate_window(text) == (text, expected)
     assert translator.translate_batch([text]) == [(text, expected)]
     assert asked == []
 
 
 def test_kana_is_still_translated_between_chinese_settings():
     translator, asked = _translator("zh", "zh-Hant")
-    translator.translate_window([], "こんにちは")
+    translator.translate_window("こんにちは")
     assert asked
 
 

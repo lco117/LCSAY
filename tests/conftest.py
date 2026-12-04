@@ -29,7 +29,7 @@ class FakeTranslator:
     def __init__(self, table: dict[str, str] | None = None, delay: float = 0.0) -> None:
         self.table = table or {}
         self.delay = delay
-        self.calls: list[tuple[list[str], str]] = []
+        self.calls: list = []
         self.last_window_reason = ""
         self.reconnects = 0
         self.last_latency = 0.0
@@ -40,8 +40,8 @@ class FakeTranslator:
     def close(self) -> None:
         return None
 
-    def translate_window(self, ctx: list[str], sentence: str):
-        self.calls.append((list(ctx), sentence))
+    def translate_window(self, sentence: str):
+        self.calls.append(sentence)
         if self.delay:
             import time
 
@@ -60,7 +60,7 @@ class FakeTranslator:
         return (sentence, mapped)
 
     def translate_batch(self, sentences):
-        self.calls.append(([], list(sentences)))
+        self.calls.append(list(sentences))
         return [(s, self.table.get(s, f"JA:{s}")) for s in sentences]
 
 
@@ -81,7 +81,6 @@ def incr_settings():
     """逐句同传需要的最小配置集合。"""
     return SimpleNamespace(
         concurrency=2,
-        context_sentences=1,
         batch_sentences=3,
         merge_below_chars=90,
         chunk_limit=140,

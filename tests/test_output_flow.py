@@ -24,7 +24,7 @@ def _wait(condition, timeout: float = 5.0) -> bool:
 
 
 def _cfg(**kw) -> SimpleNamespace:
-    base = {"concurrency": 2, "context_sentences": 1, "batch_sentences": 1,
+    base = {"concurrency": 2, "batch_sentences": 1,
             "merge_below_chars": 0, "chunk_limit": 140, "page_max": 10,
             "page_dwell_s": 0.0, "show_source": False, "separator": "nl",
             "min_interval_s": 0.0, "timeout_s": 12.0}
@@ -39,8 +39,8 @@ def _settings(**kw) -> Settings:
 
 # ---------------------------------------------------------------- 单句时限
 class SlowFail(FakeTranslator):
-    def translate_window(self, ctx, sentence):
-        self.calls.append((list(ctx), sentence))
+    def translate_window(self, sentence):
+        self.calls.append(sentence)
         if sentence == "超时的一句":
             time.sleep(0.4)
             return None
@@ -55,7 +55,7 @@ def test_no_second_attempt_once_the_deadline_has_passed():
     incr.feed("前一句")
     incr.feed("超时的一句")
     assert incr.end(wait_s=3.0)["pending"] == 0
-    assert [s for _c, s in translator.calls].count("超时的一句") == 1
+    assert translator.calls.count("超时的一句") == 1
 
 
 def test_request_timeout_never_exceeds_what_is_left_of_the_deadline(monkeypatch):
@@ -68,10 +68,10 @@ def test_request_timeout_never_exceeds_what_is_left_of_the_deadline(monkeypatch)
 
     monkeypatch.setattr(translator._http, "post", post)
     translator.deadline = time.monotonic() + 2.0
-    assert translator.translate_window([], "你好") is None
+    assert translator.translate_window("你好") is None
     assert seen and seen[0] <= 2.0
     translator.deadline = time.monotonic() - 1.0
-    assert translator.translate_window([], "你好") is None
+    assert translator.translate_window("你好") is None
     assert len(seen) == 1                               # 时限已过：请求都不发
     translator.close()
 

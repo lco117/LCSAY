@@ -9,8 +9,8 @@ from lcsay.incr import IncrementalTranslator
 from lcsay.settings import ENGINE_INDEX, ENGINE_OPENAI, Settings
 from lcsay.styles import STYLE_LABELS, style_prompt
 from lcsay.translator import (
+    SENTENCE_SYSTEM,
     SYSTEM_PROMPT,
-    WINDOW_SYSTEM,
     LLMTranslator,
     TranslatorConfig,
     build_translator,
@@ -53,9 +53,9 @@ def test_unknown_style_in_config_falls_back_to_plain():
 
 def test_plain_prompts_are_unchanged(monkeypatch):
     translator, systems = _recording(monkeypatch, "こんにちは")
-    translator.translate_window([], "你好")
+    translator.translate_window("你好")
     translator.translate_batch(["你好"])
-    assert systems[0] == WINDOW_SYSTEM
+    assert systems[0] == SENTENCE_SYSTEM
     assert systems[1] == SYSTEM_PROMPT.replace("{source}", "Chinese").replace(
         "{target}", "Japanese")
 
@@ -64,7 +64,7 @@ def test_styled_prompts_keep_recognized_source(monkeypatch):
     reply = '[{"src":"你好喵","dst":"こんにちはにゃ"}]'
     translator, systems = _recording(monkeypatch, reply, style="catgirl")
     assert translator.translate_batch(["你好"]) == [("你好", "こんにちはにゃ")]
-    assert translator.translate_window([], "你好")[0] == "你好"
+    assert translator.translate_window("你好")[0] == "你好"
     assert all(system.endswith(style_prompt("catgirl")) for system in systems)
 
 
@@ -72,7 +72,7 @@ def test_same_language_rewrite_asks_the_model(monkeypatch):
     translator, systems = _recording(
         monkeypatch, "你今天真好看喵", style="catgirl",
         source_lang="zh", target_lang="zh-Hant")
-    translator.translate_window([], "你真好看")
+    translator.translate_window("你真好看")
     assert systems
 
 

@@ -5,12 +5,10 @@
 1. **Index-Translate（默认）**：B 站公开的免费翻译端点，模型 Index-Nailong-9B。
    它有三条实测脾气，全部由 `bili_mode` 这个开关兜住：
      * 不认 {"src","dst"} 的语义，会把两版译文分别塞进 src / dst；
-     * 请求体给 {"sentences": [...]}，它就把这个结构抄成自己的输出格式；
-     * 带 context_before 会连整个请求体一起回显。
+     * 请求体给 {"sentences": [...]}，它就把这个结构抄成自己的输出格式。
    → 所以这条管线只发裸数组、只要译文、src 一律回退成 STT 原句。
    它只认自家 UA，别的 UA（例如 SDK 默认的那些）会被 412 挡回来。
-2. **任意 OpenAI 兼容端点**（本机网关 / DeepSeek / Ollama）：标准 {"sentences"} 载荷，
-   带 context_before 帮它保持人称与术语一致。
+2. **任意 OpenAI 兼容端点**（本机网关 / DeepSeek / Ollama）：标准 {"sentences"} 载荷。
 
 三条针对实际使用调过的点：
 - **批量请求**：一段里常含 2~4 个小句，逐句往返会把延迟放大数倍，一次请求翻整批。
@@ -28,7 +26,7 @@ import re
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
 from . import request_stats
@@ -57,11 +55,9 @@ BILI_SYSTEM_PROMPT = (
 )
 
 # 逐句同传（散文形式，一次请求只要 1 条译文）。
-# 为什么不用等长数组：数组形态下模型会按"每条都翻"的惯性把上文也译一遍（白算约 0.28 s），
-# 而要求它只回 1 条时它要么不听话，要么听话但翻错元素。散文形式没有"第几条"的歧义。
-WINDOW_TEMPLATE = "上一句是“{ctx}”" + chr(10) + "你的任务是翻译这句话为{target}：“{sentence}”"
-PLAIN_TEMPLATE = "你的任务是翻译这句话为{target}：“{sentence}”"
-WINDOW_SYSTEM = "只输出译文本身，不要解释。"
+# 散文形式没有"第几条"的歧义。
+SENTENCE_TEMPLATE = "你的任务是翻译这句话为{target}：“{sentence}”"
+SENTENCE_SYSTEM = "只输出译文本身，不要解释。"
 
 # bili 管线重试时追加的一句（不能用 retry_reason 字段，那会把裸数组变回对象）
 BILI_STRICT_SUFFIX = "上一次输出不合格：只输出与输入等长的JSON字符串数组，元素只有译文。"
@@ -82,12 +78,10 @@ class TranslatorConfig:
     timeout: float = 12.0
     reasoning_effort: str | None = "none"
     max_tokens: int = 512
-    context_size: int = 3
     retry_on_untranslated: bool = True
     bili_mode: bool = True
     proxy: str = ""
     style: str = ""                      # 译文输出风格 id（styles.py）
-    _history: list[str] = field(default_factory=list)
 
 
 class TranslatorError(RuntimeError):
@@ -114,8 +108,8 @@ class Translator(Protocol):
     def close(self) -> None:
         """释放连接。"""
 
-    def translate_window(self, ctx: list[str], sentence: str) -> tuple[str, str] | None:
-        """逐句同传：带上文翻一句，返回 (原文, 译文)；失败返回 None。"""
+    def translate_window(self, sentence: str) -> tuple[str, str] | None:
+        """逐句同传：翻一句，返回 (原文, 译文)；失败返回 None。"""
 
     def translate_batch(self, sentences: list[str]) -> list[tuple[str, str]]:
         """批量翻译，返回等长的 (原文, 译文) 列表。"""
@@ -185,7 +179,6 @@ def _build_llm_translator(settings) -> LLMTranslator:
         source_lang=settings.source_lang,
         target_lang=settings.target_lang,
         timeout=settings.timeout_s,
-        context_size=settings.context_sentences,
         bili_mode=settings.bili_mode,
         proxy=settings.translate_proxy,
         style=getattr(settings, "active_style", ""),
@@ -329,7 +322,7 @@ class LLMTranslator:
         self.last_error: str = ""
         self.reconnects: int = 0
         self._reconnect_lock = threading.Lock()
-        # "1 出被判掉的原因"："" = 没跑或被采纳；"echo" = 接着上文说；"bad" = 撞车/跑偏。
+        # 上一句译文的诊断标签（见 _suspect）："" = 没跑或干净。
         # 逐句同传是 2 路并发共用同一个翻译器，原因必须**按线程**存。
         self._reason = threading.local()
 
@@ -471,15 +464,13 @@ class LLMTranslator:
 
     def _request(self, sentences: list[str], strict: bool = False) -> list[tuple[str, str]]:
         if self.cfg.bili_mode:
-            # 裸数组 + 不注入上下文 + 只要译文的提示词：见模块头的三条实测脾气
+            # 裸数组 + 只要译文的提示词：见模块头的实测脾气
             payload = list(sentences)
             template = BILI_SYSTEM_PROMPT
             if strict:
                 template = template + BILI_STRICT_SUFFIX
         else:
             payload = {"sentences": sentences}
-            if self.cfg._history:
-                payload["context_before"] = self.cfg._history[-self.cfg.context_size:]
             if strict:
                 payload["retry_reason"] = "上一轮输出没有完成翻译，请确保输出全部是目标语言译文"
             template = SYSTEM_PROMPT
@@ -548,11 +539,8 @@ class LLMTranslator:
             return any("가" <= ch <= "힣" for ch in dst)
         return True
 
-    # 回声/元话语：模型把上一句接着说完、或者开始讨论任务本身。
-    # 提示词把「上一句是"X"」直接喂进去，Index-Translate 带前文时会把请求体一起
-    # 回显 —— 这两种形态现在**只记日志**，不再拦（乐观输出）。
-    _ECHO_RE = re.compile(r"上一句|上文|previous sentence|the sentence above|上面那句", re.I)
-    _LEAK_RE = re.compile(r"你的任务是翻译|上一句是")
+    # 回显：模型把提示词一起抄回来了。**只记日志**，不拦（乐观输出）。
+    _LEAK_RE = re.compile(r"你的任务是翻译")
 
     # 源=中文时目标语的字符膨胀倍数。汉字信息密度高，一个汉字常对到 3.5~4.2 个
     # 拉丁字符（实测「这句话的意思是：如果我落下一滴眼泪，能否换来一点同情？」
@@ -575,7 +563,7 @@ class LLMTranslator:
         是一句正常译文被整句吞掉（屏幕上什么都不剩），比偶尔发一条带瑕疵的译文
         糟糕得多。所以只诊断、不拦截。
         """
-        if self._LEAK_RE.search(dst) or self._ECHO_RE.search(dst):
+        if self._LEAK_RE.search(dst):
             return "leak"
         if looks_untranslated(sentence, dst, self.cfg.target_lang, self.cfg.source_lang):
             return "untranslated"
@@ -617,8 +605,8 @@ class LLMTranslator:
         t = re.sub(r"^(译文|翻译|translation)\s*[:：]\s*", "", t, flags=re.I)
         return t.strip()
 
-    def translate_window(self, ctx: list[str], sentence: str) -> tuple[str, str] | None:
-        """散文形式：给「上一句」当语境，只要求翻译这一句（ctx 为空就只翻这一句）。
+    def translate_window(self, sentence: str) -> tuple[str, str] | None:
+        """散文形式：只翻这一句。
 
         返回 (原文, 译文)；只有空译文才返回 None（原因在 `last_window_reason`）。
         回声/跑偏/超长都只写进 `last_window_reason` 当诊断标签，不拦。
@@ -630,15 +618,10 @@ class LLMTranslator:
         if local is not None:
             self.last_window_reason = ""
             return (sentence, local)
-        ctx = [c.strip() for c in (ctx or []) if c and c.strip()]
-        if ctx:
-            user = WINDOW_TEMPLATE.format(
-                ctx=ctx[-1], target=self._target_name(), sentence=sentence)
-        else:
-            user = PLAIN_TEMPLATE.format(target=self._target_name(), sentence=sentence)
+        user = SENTENCE_TEMPLATE.format(target=self._target_name(), sentence=sentence)
         try:
             content = self._raw_chat(
-                WINDOW_SYSTEM + style_prompt(self.cfg.style), user, raw_user=True)
+                SENTENCE_SYSTEM + style_prompt(self.cfg.style), user, raw_user=True)
         except TranslatorError:
             return None
         dst = self._clean_text_out(content)
@@ -655,7 +638,7 @@ class LLMTranslator:
 
         谁在用：**离线批量**（WAV 文件翻译、`/translate.text` 预览）。
         谁不用：**逐句同传**（incr.py）走 `translate_window()` ——
-        那边每句都是独立投递，把前文塞进数组就等于让模型多译一句（+0.30 s/句）。
+        那边每句都是独立投递。
 
         修正后的原文可能与输入不同（模型顺手改掉同音错字、漏字）。
         """
@@ -709,10 +692,6 @@ class LLMTranslator:
                     raise TranslatorError(
                         f"{len(still_bad)} 条句子两次请求后仍未得到译文，已跳过本段")
 
-        # bili 管线的 src 已经就是原句，但历史只存原句更保险：
-        # 一旦把模型回的 src 写进 context_before，后面每一轮都会继续漂
-        self.cfg._history.extend(sentences if self.cfg.bili_mode else (src for src, _ in out))
-        self.cfg._history = self.cfg._history[-20:]
         return [(src, self._localize(dst)) for src, dst in out]
 
     @property
@@ -797,7 +776,7 @@ class MockTranslator:
     def close(self) -> None:
         return None
 
-    def translate_window(self, ctx: list[str], sentence: str):
+    def translate_window(self, sentence: str):
         self.calls += 1
         time.sleep(0.01)
         self.last_latency = 0.01
