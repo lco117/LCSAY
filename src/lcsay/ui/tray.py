@@ -130,13 +130,12 @@ class TrayController(QObject):
                 self.minimize_to_tray()
 
         host.choice(
-            "要退出 LCSAY 吗？",
-            "「后台运行」会把窗口收进系统托盘，识别与翻译照常工作；"
-            "「最小化」同样不会退出程序。",
-            [("退出程序", "quit", "primary"),
+            "关闭 LCSAY？",
+            "后台运行时，识别和翻译照常工作。",
+            [("退出", "quit", "primary"),
              ("后台运行", "background", ""),
              ("取消", "cancel", "ghost")],
-            on_done=done, width=600,
+            on_done=done, width=420,
         )
 
     def minimize_to_tray(self) -> None:

@@ -189,9 +189,6 @@
  "点底部开关，等到它变成「已开启」": "Pulsa el interruptor de abajo hasta que diga «Activado»",
  "开好之后回到「发送与悬浮条」页：勾上「发送到 VRChat chatbox（OSC）」，端口保持 9000。": "Luego vuelve a «Envío y overlay»: marca «Enviar al chatbox de VRChat (OSC)» y deja el puerto en 9000.",
  "图片缺失": "Falta la imagen",
- "要退出 LCSAY 吗？": "¿Salir de LCSAY?",
- "「后台运行」会把窗口收进系统托盘，识别与翻译照常工作；「最小化」同样不会退出程序。": "«Seguir en segundo plano» oculta la ventana en la bandeja y mantiene el reconocimiento y la traducción; «Minimizar» tampoco sale.",
- "退出程序": "Salir",
  "后台运行": "Seguir en segundo plano",
  "取消": "Cancelar",
  "已收进托盘，右键托盘图标可以退出": "Guardado en la bandeja: clic derecho en el icono para salir",
@@ -936,5 +933,7 @@
   "时长": "Duración",
   "句数": "Frases",
   "人物": "Personas",
-  "没人说话": "Nadie habló"
+  "没人说话": "Nadie habló",
+  "关闭 LCSAY？": "¿Cerrar LCSAY?",
+  "后台运行时，识别和翻译照常工作。": "En segundo plano, el reconocimiento y la traducción siguen funcionando."
 }

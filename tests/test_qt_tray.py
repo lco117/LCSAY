@@ -42,11 +42,11 @@ def test_close_asks_three_ways(setup):
     ctx, win, _tray, calls = setup
     win.close()
     assert win.isVisible() and ctx.host.active
-    assert list(_buttons(ctx)) == ["退出程序", "后台运行", "取消"]
+    assert list(_buttons(ctx)) == ["退出", "后台运行", "取消"]
     _buttons(ctx)["取消"].click()
     assert not ctx.host.active and calls == []
     win.close()
-    _buttons(ctx)["退出程序"].click()
+    _buttons(ctx)["退出"].click()
     assert calls == ["quit"]
 
 
