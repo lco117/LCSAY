@@ -161,7 +161,7 @@ def test_legacy_config_follows_new_default():
     legacy = Settings.from_dict({"auto_load_model": True, "hotkey": "ctrl+alt+k"})
     assert legacy.auto_load_model is False
     assert legacy.hotkey == "ctrl+alt+k"        # 其它设置一个都不能动
-    assert legacy.config_version == 6      # 一路补到当前版本
+    assert legacy.config_version == 7      # 一路补到当前版本
 
 
 def test_old_trigger_settings_migrate():

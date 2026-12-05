@@ -1,4 +1,4 @@
-"""扬声器通道「监听哪个设备」：下拉框和一个放测试音的按钮，首页与语音识别页共用。"""
+"""扬声器通道「监听哪个设备」：下拉框和一个放测试音的按钮，设备下拉框首页与语音识别页共用。"""
 
 from __future__ import annotations
 
@@ -68,9 +68,9 @@ def fill_speaker_combo(ctx: AppContext, combo: Combo) -> str:
     return default_name
 
 
-def speaker_combo(ctx: AppContext, parent: QWidget) -> Combo:
+def speaker_combo(ctx: AppContext, parent: QWidget, combo: Combo | None = None) -> Combo:
     """选了就记住；正在监听的话换到新设备上接着听。别处改了这里跟着刷新。"""
-    combo = Combo(parent)
+    combo = Combo(parent) if combo is None else combo
     combo.setAccessibleName(tr("监听设备"))
     fill_speaker_combo(ctx, combo)
 

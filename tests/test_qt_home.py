@@ -293,22 +293,20 @@ def test_language_combos_write_settings(qtbot, ctx):
     win.allow_close()
 
 
-def _checked(page) -> str:
-    return next(b.property("style_id") for b in page.style_bar.buttons if b.isChecked())
-
-
-def test_style_bar_writes_and_follows_engine(qtbot, ctx):
+def test_style_pill_writes_and_follows_engine(qtbot, ctx):
     win, page = _home(qtbot, ctx)
-    assert page.style_bar.isEnabled() and _checked(page) == ""         # 默认引擎就能选
-    page.style_bar.buttons[2].click()
-    assert ctx.settings.output_style == "catgirl" and _checked(page) == "catgirl"
-    page.style_bar.buttons[0].click()                              # 选回原样（空串）也要写回
-    assert ctx.settings.output_style == ""
-    page.style_panel.pick("tsundere")
+    win.show()
+    pill, panel = page.style_pill, page.style_panel
+    assert pill.isEnabled() and pill.value() == "原样"                  # 默认引擎就能选
+    pill.click()
+    assert panel.isVisible()
+    panel.pick("catgirl")
+    assert ctx.settings.output_style == "catgirl" and pill.value() == "猫娘"
+    assert not panel.isVisible()
     ctx.settings.apply_engine_preset(ENGINE_DEEPL)
     page._refresh_channels()
-    assert not page.style_bar.isEnabled() and _checked(page) == ""
-    assert ctx.settings.output_style == "tsundere"                 # 置灰不丢选择
+    assert not pill.isEnabled() and pill.value() == "原样"
+    assert ctx.settings.output_style == "catgirl"                       # 置灰不丢选择
     win.allow_close()
 
 
@@ -316,8 +314,7 @@ def test_custom_style_add_edit_delete(qtbot, ctx):
     win, page = _home(qtbot, ctx)
     win.show()
     panel = page.style_panel
-    page.style_bar.more.click()
-    assert panel.isVisible()
+    page.style_pill.click()
     panel.edit("")
     panel.save()                                                   # 空的存不下
     assert ctx.settings.custom_styles == "" and panel.isVisible()
@@ -325,26 +322,44 @@ def test_custom_style_add_edit_delete(qtbot, ctx):
     panel.desc_edit.setText("用文言腔调翻译")
     panel.save()
     assert ctx.settings.output_style == "custom:古风" and not panel.isVisible()
-    assert page.style_bar.buttons[3].text() == "古风" and _checked(page) == "custom:古风"
-    page.style_bar.buttons[0].click()
-    assert page.style_bar.buttons[3].text() == "古风"                # 最近用过的留在第四个
+    assert page.style_pill.value() == "古风"
     panel.edit("古风")
     panel.name_edit.setText("文言")
     panel.save()
     assert ctx.settings.custom_styles == "文言=用文言腔调翻译"
     panel.delete("文言")
     assert ctx.settings.output_style == "" and ctx.settings.custom_styles == ""
-    assert ctx.settings.style_recent == "tsundere"
     win.allow_close()
 
 
-def test_speaker_device_choice_and_test_tone(qtbot, ctx):
+def test_speaker_device_pill_shows_whole_name_and_wraps(qtbot, ctx):
     win, page = _home(qtbot, ctx)
-    combo = page.device_combo
-    combo.addItem("Cable [Loopback]", "Cable [Loopback]")
+    win.resize(1500, 900)
+    win.show()
+    combo, row = page.device_combo, page.speaker_card.title_row
+    assert combo.value() == "自动"
+    long = "扬声器 (Realtek High Definition Audio Device 非常长的名字) [Loopback]"
+    combo.addItem(long, long)
     combo.setCurrentIndex(combo.count() - 1)
-    assert ctx.settings.speaker_device_name == "Cable [Loopback]"
+    assert ctx.settings.speaker_device_name == long
+    assert combo.value() == long.replace(" [Loopback]", "")          # 整个名字，不打省略号
+    assert row.wrapped and combo.y() >= row.title.height() - 1
+    assert combo.height() >= combo.height_for(combo.width())
+    assert combo.geometry().right() < row.width()
+    combo.setCurrentIndex(0)
+    qtbot.waitUntil(lambda: not row.wrapped)
+    assert combo.width() == combo.wanted_width()
+    assert combo.geometry().right() < row.trailing.x()               # 不和开关叠在一起
+    win.allow_close()
 
+
+def test_test_tone_is_audible_but_quiet(qtbot, ctx):
+    from PySide6.QtWidgets import QWidget
+
+    from lcsay.ui.widgets.speaker_device import ToneButton
+
+    holder = QWidget()
+    qtbot.addWidget(holder)
     played = []
 
     class Silent:
@@ -357,7 +372,5 @@ def test_speaker_device_choice_and_test_tone(qtbot, ctx):
         def stop(self):
             pass
 
-    page.tone_button.player = Silent()
-    page.tone_button.play()
+    ToneButton(ctx, holder, player=Silent()).play()
     assert played and 0.05 < played[0] <= 0.12           # 听得见但不大声
-    win.allow_close()

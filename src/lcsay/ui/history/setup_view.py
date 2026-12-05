@@ -2,9 +2,6 @@
 
 from __future__ import annotations
 
-import logging
-import threading
-
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QFrame,
@@ -19,11 +16,10 @@ from PySide6.QtWidgets import (
 
 from ... import speaker_models
 from ...i18n import tr
+from ..controllers import voice_models
 from ..forms import Card, FormBuilder, hbox
 from .common import ScrollBody, icon_button, size_label
 from .hub import Hub
-
-log = logging.getLogger("ui.history")
 
 
 class SetupView(QWidget):
@@ -33,8 +29,6 @@ class SetupView(QWidget):
         super().__init__(parent)
         self.hub = hub
         ctx = hub.ctx
-        self._cancel: threading.Event | None = None
-        self._failed = ""                   # 上次下载失败或中断的说明
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(10)
@@ -76,9 +70,10 @@ class SetupView(QWidget):
         self.state = QLabel("", speaker)
         sform.add_row("识别模型", self.state)
         self.download_btn = QPushButton(tr("下载模型"), speaker)
-        self.download_btn.clicked.connect(self._download)
+        self.voice = voice_models(ctx)
+        self.download_btn.clicked.connect(lambda: self.voice.start())
         self.cancel_btn = QPushButton(tr("中断"), speaker)
-        self.cancel_btn.clicked.connect(self._stop_download)
+        self.cancel_btn.clicked.connect(lambda: self.voice.stop())
         holder = QWidget(speaker)
         holder.setLayout(hbox(self.download_btn, self.cancel_btn, -1))
         sform.add_full(holder)
@@ -92,80 +87,30 @@ class SetupView(QWidget):
         sform.add_full(self.hint)
         body.addWidget(speaker)
         body.addStretch(1)
+        self.voice.changed.connect(self.refresh)
         self.refresh()
 
     def refresh(self) -> None:
         """样子照着识别页的模型卡：状态、按钮、整条进度、一行说明。"""
         info = speaker_models.status()
-        busy = self._cancel is not None
+        voice = self.voice
         total = size_label(info["total_bytes"])
-        if busy:
+        if voice.busy:
             self.state.setText(tr("正在下载 · {size}", size=total))
+            self.progress.setValue(voice.percent)
+            self.hint.setText(f"{size_label(voice.have)} / {size_label(voice.total)}"
+                              if voice.total else tr("开始下载…"))
         elif info["installed"]:
             self.state.setText(tr("已下载 · {size}", size=total))
             self.hint.setText(tr("下载完成 · {size} · 认人时自动加载 · {path}",
                                  size=total, path=info["dir"]))
+            self.progress.setValue(100)
         else:
             self.state.setText(tr("未下载 · 需要 {size}", size=total))
-            self.hint.setText(self._failed or tr("点『下载模型』，支持断点续传（下载到 {path}）",
-                                                 path=info["dir"]))
-        if not busy:
+            self.hint.setText(voice.note or tr(
+                "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）",  # noqa: E501
+                path=info["dir"]))
             self.progress.setValue(
-                100 if info["installed"]
-                else int(info["present_bytes"] * 100 / max(1, info["total_bytes"])))
-        self.download_btn.setEnabled(not info["installed"] and not busy)
-        self.cancel_btn.setEnabled(busy)
-
-    def _download(self) -> None:
-        if self._cancel is not None:
-            return
-        cancel = self._cancel = threading.Event()
-        self._failed = ""
-        post = self.hub.ctx.bridge.post
-        last = [-1]
-
-        def progress(have: int, total: int) -> None:
-            percent = int(have * 100 / max(1, total))
-            if percent != last[0]:
-                last[0] = percent
-                post("speaker_model_progress", {"percent": percent, "have": have, "total": total})
-
-        def work() -> None:
-            from ...models import DownloadCanceled
-
-            try:
-                speaker_models.download(progress, cancel=cancel)
-            except DownloadCanceled:
-                post("speaker_model_done", {"canceled": True})
-            except Exception as exc:            # noqa: BLE001
-                log.warning("下载说话人识别模型失败：%s", exc)
-                post("speaker_model_done", {"error": str(exc)})
-            else:
-                post("speaker_model_done", {})
-
-        self.progress.setValue(0)
-        self.hint.setText(tr("开始下载…"))
-        self.refresh()
-        threading.Thread(target=work, name="speaker-model-download", daemon=True).start()
-
-    def _stop_download(self) -> None:
-        if self._cancel is not None:
-            self._cancel.set()
-
-    def on_event(self, name: str, payload: dict) -> None:
-        if name == "speaker_model_progress" and self._cancel is not None:
-            self.progress.setValue(int(payload.get("percent") or 0))
-            self.hint.setText(f"{size_label(int(payload.get('have') or 0))} / "
-                              f"{size_label(int(payload.get('total') or 0))}")
-        elif name == "speaker_model_done":
-            self._cancel = None
-            if payload.get("error"):
-                self._failed = tr("下载失败：{err}", err=str(payload["error"])[:80])
-            elif payload.get("canceled"):
-                self._failed = tr("已中断（下次从断点继续）")
-            else:
-                journal = self.hub.journal
-                if journal is not None:
-                    journal.reset_models()
-                self.hub.ctx.flash(tr("说话人识别模型已就绪"))
-            self.refresh()
+                int(info["present_bytes"] * 100 / max(1, info["total_bytes"])))
+        self.download_btn.setEnabled(not info["installed"] and not voice.busy)
+        self.cancel_btn.setEnabled(voice.busy)

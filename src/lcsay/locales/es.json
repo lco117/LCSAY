@@ -681,7 +681,6 @@
  "注意": "Aviso",
  "异常": "Error",
  "气泡预览": "Vista del globo",
- "说话人识别模型还没下载，到「会话历史」页的设置里下载": "Falta el modelo de identificación de voz: descárgalo en los ajustes de la página Historial",
  "本场人物": "Personas de esta sesión",
  "录音": "Grabación",
  "删除这场会话": "Eliminar esta sesión",
@@ -821,7 +820,6 @@
   "继续": "Continuar",
   "回放这句": "Reproducir esta frase",
   "点头像指认是谁": "Haz clic en el avatar para indicar quién es",
-  "开启说话人识别": "Activar identificación de voz",
   "麦克风试听打不开，换个设备试试": "No se pudo iniciar la prueba; prueba otro dispositivo",
   "修正气泡热键": "Atajo para corregir el bocadillo",
   "修正气泡内容": "Corregir el texto del bocadillo",
@@ -910,5 +908,8 @@
   "留空就用自动起的名字。": "Déjalo vacío para usar el nombre automático.",
   "扬声器通道（别人说的话）": "Canal del altavoz (lo que dicen otros)",
   "详情": "Detalles",
-  "具体收集哪些内容": "Qué se recopila exactamente"
+  "具体收集哪些内容": "Qué se recopila exactamente",
+  "设备": "Dispositivo",
+  "正在下载说话人识别模型（{size}），装好后自动开始认人": "Descargando el modelo de hablantes ({size}); la identificación empieza al terminar",
+  "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）": "Con la identificación activa se descarga solo al usar el canal por primera vez; o pulsa «Descargar modelo» ahora (en {path})"
 }

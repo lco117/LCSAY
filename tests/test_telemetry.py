@@ -115,7 +115,7 @@ def test_opting_out_of_our_site_also_opts_out(monkeypatch):
 
 
 def test_components_list_speaker_id_and_vr_only_when_on():
-    settings = Settings()
+    settings = Settings(speaker_id_enabled=False)
     off = telemetry.describe_settings(settings)["components"]
     assert "speaker_id" not in off and "vr" not in off
     settings.speaker_id_enabled = settings.vr_enabled = True

@@ -115,6 +115,17 @@ def _isolated_history(monkeypatch, tmp_path_factory):
 
 
 @pytest.fixture(autouse=True)
+def _no_model_download(monkeypatch):
+    """说话人识别默认开着且会自己下模型：测试里一律不许联网。"""
+    from lcsay import speaker_models
+
+    def refuse(*_args, **_kwargs):
+        raise OSError("测试里不联网")
+
+    monkeypatch.setattr(speaker_models, "download_file", refuse)
+
+
+@pytest.fixture(autouse=True)
 def _collect_qt_garbage(request):
     """界面测试留下的引用环要在主线程回收。
 

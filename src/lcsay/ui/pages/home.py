@@ -64,8 +64,9 @@ from ..theme import Tokens, current_tokens
 from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
-from ..widgets.speaker_device import ToneButton, fill_speaker_combo, speaker_combo
-from ..widgets.stylebar import StyleBar, StylePanel, refresh_bar
+from ..widgets.pills import PillButton, PillCombo, TitleRow
+from ..widgets.speaker_device import fill_speaker_combo, speaker_combo
+from ..widgets.stylebar import StylePanel, refresh_pill
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.home")
@@ -291,9 +292,10 @@ def _select(combo: Combo, value: str) -> None:
 
 
 class ChannelCard(QFrame):
-    """一条通道（麦克风 / 扬声器）：图标、名字、源 / 目标语言下拉、热键与状态。"""
+    """一条通道（麦克风 / 扬声器）：图标、标题行（带胶囊和开关）、源 / 目标语言下拉、状态。"""
 
-    def __init__(self, icon: str, title: str, parent: QWidget | None = None) -> None:
+    def __init__(self, icon: str, title: str, pill: PillButton | PillCombo,
+                 trailing: QWidget | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.setProperty("role", "card")
         self.icon_name = icon
@@ -306,9 +308,10 @@ class ChannelCard(QFrame):
         self.icon.setProperty("role", "chip")
         layout.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         text = QVBoxLayout()
-        text.setSpacing(3)
+        text.setSpacing(8)
         self.title = QLabel(tr(title), self)
         self.title.setProperty("role", "h3")
+        self.title_row = TitleRow(self.title, pill, trailing, self)
         self.source = Combo(self)
         self.target = Combo(self)
         pair = QHBoxLayout()
@@ -323,28 +326,11 @@ class ChannelCard(QFrame):
                 pair.addWidget(widget)
         self.state = QLabel("", self)
         self.state.setProperty("role", "hint")
-        text.addWidget(self.title)
+        text.addWidget(self.title_row)
         text.addLayout(pair)
-        self._text = text
-        self._foot = QHBoxLayout()
-        self._foot.addWidget(self.state, 1)
-        text.addLayout(self._foot)
+        text.addWidget(self.state)
+        text.addStretch(1)                      # 另一张卡的胶囊换行时，这张内容仍靠上
         layout.addLayout(text, 1)
-        self.right = QHBoxLayout()
-        layout.addLayout(self.right)
-
-    def add_row(self, title: str, widget: QWidget) -> None:
-        """语言行下面加一行「名称 + 控件」。两张卡各加一行，高度才对得齐。"""
-        label = QLabel(tr(title), self)
-        label.setProperty("role", "hint")
-        row = QHBoxLayout()
-        row.setSpacing(8)
-        row.addWidget(label)
-        row.addWidget(widget, 1)
-        self._text.insertLayout(2, row)          # 标题、语言行之后
-
-    def add_beside_state(self, widget: QWidget) -> None:
-        self._foot.addWidget(widget)
 
     def set_tokens(self, tokens: Tokens) -> None:
         self.icon.setPixmap(icons.pixmap(self.icon_name, tokens.accent, 18,
@@ -493,42 +479,34 @@ class HomePage(Page):
     def _build_channels(self) -> None:
         row = QHBoxLayout()
         row.setSpacing(14)
-        self.mic_card = ChannelCard("mic", "麦克风（我说的话）", self)
-        self.speaker_card = ChannelCard("speaker", "扬声器通道（别人说的话）", self)
-        self.speaker_switch = ToggleSwitch(parent=self.speaker_card)
+        self.style_pill = PillButton(tr("风格"), self)
+        self.mic_card = ChannelCard("mic", "麦克风（我说的话）", self.style_pill, parent=self)
+        self.speaker_switch = ToggleSwitch(parent=self)
+        self.speaker_switch.setAccessibleName(tr("扬声器通道（别人说的话）"))
         self.speaker_switch.toggled.connect(self._on_speaker_switch)
-        self.speaker_card.right.addWidget(self.speaker_switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        self.device_combo = PillCombo(tr("设备"), tr("自动"), self)
+        speaker_combo(self.ctx, self, self.device_combo)
+        self.speaker_card = ChannelCard("speaker", "扬声器通道（别人说的话）", self.device_combo,
+                                        self.speaker_switch, self)
+        self.device_combo.currentIndexChanged.connect(
+            lambda _i: self.speaker_card.title_row.relayout())
+        self.ctx.settings_changed.connect(self._on_setting)
         for card, prefix in ((self.mic_card, ""), (self.speaker_card, "speaker_")):
             for combo, side in ((card.source, "source"), (card.target, "target")):
                 key = f"{prefix}{side}_lang"
                 _fill(combo, lang_options(key == "speaker_source_lang", with_code=False))
                 combo.currentIndexChanged.connect(
                     lambda i, c=combo, k=key: self._on_choice(k, c.itemData(i)))
-        self.style_bar = StyleBar(self.mic_card)
-        self.style_panel = StylePanel(self.ctx.settings, self.style_bar, self)
-        self.style_bar.more_clicked.connect(self.style_panel.toggle)
-        self.style_bar.chosen.connect(self.style_panel.pick)
+        self.style_panel = StylePanel(self.ctx.settings, self.style_pill, self)
+        self.style_pill.clicked.connect(self.style_panel.toggle)
         self.style_panel.changed.connect(self._on_style_changed)
-        self.mic_card.add_row("风格", self.style_bar)
-        device_row = QWidget(self.speaker_card)
-        device_layout = QHBoxLayout(device_row)
-        device_layout.setContentsMargins(0, 0, 0, 0)
-        device_layout.setSpacing(8)
-        self.device_combo = speaker_combo(self.ctx, device_row)
-        self.device_combo.setMinimumWidth(LANG_COMBO_MIN_W)
-        self.device_combo.setFixedHeight(36)
-        self.tone_button = ToneButton(self.ctx, device_row)
-        device_layout.addWidget(self.device_combo, 1)
-        device_layout.addWidget(self.tone_button)
-        self.speaker_card.add_row("监听设备", device_row)
-        #: 说话人识别默认关着，开关藏在历史页里：这里给个入口
-        self.speaker_id_link = QPushButton(tr("开启说话人识别"), self.speaker_card)
-        self.speaker_id_link.setProperty("kind", "link")
-        self.speaker_id_link.clicked.connect(self._open_speaker_setup)
-        self.speaker_card.add_beside_state(self.speaker_id_link)
         row.addWidget(self.mic_card, 1)
         row.addWidget(self.speaker_card, 1)
         self.body.addLayout(row)
+
+    def _on_setting(self, key: str) -> None:
+        if key == "speaker_device_name":                    # 语音识别页换了设备
+            self.speaker_card.title_row.relayout()
 
     def _refresh_channels(self) -> None:
         s = self.ctx.settings
@@ -537,22 +515,12 @@ class HomePage(Page):
         _select(self.mic_card.source, s.source_lang)
         _select(self.mic_card.target, s.target_lang)
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
-        refresh_bar(self.style_bar, s)
-        self.speaker_id_link.setVisible(not (s.speaker_id_enabled and s.history_enabled))
+        refresh_pill(self.style_pill, s)
+        self.mic_card.title_row.relayout()
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
         _select(self.speaker_card.source, s.speaker_source_lang)
         _select(self.speaker_card.target, s.speaker_target_lang)
         self._on_speaker_listening(bool(s.speaker_enabled), hotkey=speaker_hk)
-
-    def _open_speaker_setup(self) -> None:
-        window = self.window()
-        show = getattr(window, "show_page_key", None)
-        if show is None:
-            return
-        show("history")
-        page = getattr(window, "current_page", None)
-        if page is not None and hasattr(page, "setup"):
-            page.show_view(page.setup)
 
     def _on_choice(self, key: str, value: object) -> None:
         """首页改语言：写回设置，其它页的表单跟着刷新；下一句起生效。"""
@@ -563,7 +531,8 @@ class HomePage(Page):
         self.ctx.settings_changed.emit(key)
 
     def _on_style_changed(self) -> None:
-        refresh_bar(self.style_bar, self.ctx.settings)
+        refresh_pill(self.style_pill, self.ctx.settings)
+        self.mic_card.title_row.relayout()
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit("output_style")
 
@@ -836,5 +805,6 @@ class HomePage(Page):
 
     def on_shown(self) -> None:
         fill_speaker_combo(self.ctx, self.device_combo)    # 插拔过设备也跟上
+        self.speaker_card.title_row.relayout()
         self._refresh_channels()
 

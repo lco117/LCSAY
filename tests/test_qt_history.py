@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import threading
+
 import numpy as np
 import pytest
 
@@ -210,18 +212,42 @@ def test_session_cards_have_names_stars_and_search(page, qtbot):
     assert store.session(page.sid)["pinned"] and page.chat.star.isChecked()
 
 
+def test_playing_a_whole_session_shows_no_time_label(page, qtbot):
+    page.sessions._play(page.sid)
+    assert page.bar.current is not None and page.bar.who.isHidden()
+    page.bar.stop()
+
+
 def test_speaker_model_card_looks_like_the_asr_one(page):
     view = page.setup
     page.show_view(view)
     assert not view.progress.isHidden() and view.download_btn.isEnabled()
-    assert view.progress.value() == 0 and "断点续传" in view.hint.text()
-    view._cancel = __import__("threading").Event()
-    view.refresh()
-    view.on_event("speaker_model_progress", {"percent": 50, "have": 5, "total": 10})
+    assert view.progress.value() == 0 and "自动下载" in view.hint.text()
+    view.voice._cancel = threading.Event()
+    view.voice._on_event("speaker_model_progress", {"percent": 50, "have": 5, "total": 10})
     assert view.progress.value() == 50 and "/" in view.hint.text()
     assert view.cancel_btn.isEnabled() and not view.download_btn.isEnabled()
-    view.on_event("speaker_model_done", {"canceled": True})
+    view.voice._on_event("speaker_model_done", {"canceled": True})
     assert "已中断" in view.hint.text() and not view.cancel_btn.isEnabled()
+
+
+def test_missing_speaker_model_is_downloaded_when_needed(page, qtbot, monkeypatch):
+    from lcsay import speaker_models
+
+    asked: list[bool] = []
+    monkeypatch.setattr(speaker_models, "download", lambda *_a, **_k: asked.append(True))
+    voice = page.setup.voice
+    page.ctx.settings.speaker_id_enabled = False
+    page.ctx.bridge.post("speaker_state", {"on": True})
+    qtbot.wait(50)
+    assert not asked                                    # 关着识别不下
+    page.ctx.settings.speaker_id_enabled = True
+    page.ctx.bridge.post("speaker_state", {"on": True})
+    qtbot.waitUntil(lambda: bool(asked) and not voice.busy)
+    voice._declined = True                              # 按过中断：不再自己下
+    page.ctx.bridge.post("speaker_model_needed", {})
+    qtbot.wait(50)
+    assert len(asked) == 1
 
 
 def test_voice_samples_are_collapsed_until_clicked(page):
@@ -307,7 +333,7 @@ def test_voices_and_setup_views(page):
     assert any(b.text() == "移出" for b in page.voices.findChildren(QPushButton))
     page.show_view(page.setup)
     assert page.setup.download_btn.isEnabled()
-    assert not page.ctx.settings.speaker_id_enabled
+    assert page.ctx.settings.speaker_id_enabled
 
 
 def test_guess_languages():

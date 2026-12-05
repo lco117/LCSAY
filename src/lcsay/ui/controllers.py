@@ -13,7 +13,7 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from .. import asr_bench, gpulib
+from .. import asr_bench, gpulib, speaker_models
 from ..engine import PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
@@ -558,12 +558,110 @@ class SpeakerController(QObject):
             self.listening_changed.emit(on)
 
 
+class VoiceModelController(QObject):
+    """说话人识别模型（约 34 MB）：开着识别又用得上时自己下，记录设置页也能手动下 / 中断。"""
+
+    changed = Signal()
+
+    def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.percent = 0
+        self.have = self.total = 0
+        self.note = ""                          # 上次下载失败或中断的说明
+        self._cancel: threading.Event | None = None
+        self._declined = False                  # 用户按过中断：这次启动不再自己下
+        ctx.bridge.engine_event.connect(self._on_event)
+
+    @property
+    def busy(self) -> bool:
+        return self._cancel is not None
+
+    def ensure(self) -> None:
+        """要认人了而模型还没有：后台下载。"""
+        s = self.ctx.settings
+        if not (s.speaker_id_enabled and s.history_enabled) or self.busy or self._declined:
+            return
+        if getattr(self.ctx.engine, "journal", None) is None:
+            return
+        info = speaker_models.status()
+        if info["installed"]:
+            return
+        self.ctx.flash(tr("正在下载说话人识别模型（{size}），装好后自动开始认人",
+                          size=human_mb(info["total_bytes"])))
+        self.start()
+
+    def start(self) -> None:
+        if self.busy:
+            return
+        cancel = self._cancel = threading.Event()
+        self.note, self.percent, self.have, self.total = "", 0, 0, 0
+        post = self.ctx.bridge.post
+        last = [-1]
+
+        def progress(have: int, total: int) -> None:
+            percent = int(have * 100 / max(1, total))
+            if percent != last[0]:
+                last[0] = percent
+                post("speaker_model_progress", {"percent": percent, "have": have, "total": total})
+
+        def work() -> None:
+            from ..models import DownloadCanceled
+
+            try:
+                speaker_models.download(progress, cancel=cancel)
+            except DownloadCanceled:
+                post("speaker_model_done", {"canceled": True})
+            except Exception as exc:            # noqa: BLE001
+                log.warning("下载说话人识别模型失败：%s", exc)
+                post("speaker_model_done", {"error": str(exc)})
+            else:
+                post("speaker_model_done", {})
+
+        self.changed.emit()
+        threading.Thread(target=work, name="speaker-model-download", daemon=True).start()
+
+    def stop(self) -> None:
+        if self._cancel is not None:
+            self._declined = True
+            self._cancel.set()
+
+    def _on_event(self, name: str, payload: object) -> None:
+        data = payload if isinstance(payload, dict) else {}
+        if name == "speaker_model_needed" or (name == "speaker_state" and data.get("on")):
+            self.ensure()
+        elif name == "speaker_model_progress" and self.busy:
+            self.percent = int(data.get("percent") or 0)
+            self.have, self.total = int(data.get("have") or 0), int(data.get("total") or 0)
+            self.changed.emit()
+        elif name == "speaker_model_done":
+            self._cancel = None
+            if data.get("error"):
+                self.note = tr("下载失败：{err}", err=str(data["error"])[:80])
+                self.ctx.flash(self.note)
+            elif data.get("canceled"):
+                self.note = tr("已中断（下次从断点继续）")
+            else:
+                journal = getattr(self.ctx.engine, "journal", None)
+                if journal is not None:
+                    journal.reset_models()
+                self.ctx.flash(tr("说话人识别模型已就绪"))
+            self.changed.emit()
+
+
+def voice_models(ctx: AppContext) -> VoiceModelController:
+    if ctx.voice_models is None:
+        ctx.voice_models = VoiceModelController(ctx, parent=ctx)
+    return ctx.voice_models
+
+
 def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerController]:
     """拿到（没有就建）挂在 ctx 上的两个控制器。引擎要先挂到 ctx 上再调。"""
     if ctx.models is None:
         ctx.models = ModelController(ctx, parent=ctx)
     if ctx.speaker is None:
         ctx.speaker = SpeakerController(ctx, parent=ctx)
+    voice_models(ctx)
     if ctx.session is None:
         from .session import SessionStore
 

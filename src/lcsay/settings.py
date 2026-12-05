@@ -539,7 +539,6 @@ class Settings:
     custom_langs: str = ""
     # 译文输出风格（见 styles.py）；只有大模型端点生效，见 active_style
     output_style: str = NO_STYLE
-    style_recent: str = "tsundere"       # 首页第四个风格按钮：最近用过的另一种
     custom_styles: str = ""              # 自定义风格：一行一个 `名称=一句话说明`
     timeout_s: float = 12.0
     # DeepL / Google 的密钥分开存：切引擎时上面那个 api_key 会被预设覆盖，这两个不动
@@ -596,7 +595,7 @@ class Settings:
     history_max_gb: float = 2.0            # 录音总量上限
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
     playback_volume: float = 1.0
-    speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
+    speaker_id_enabled: bool = True        # 只认扬声器通道，麦克风从不提声纹
 
     # 切到本地翻译前的云端端点：存盘，重启后切回来还是原来那套
     remote_engine: str = ""
@@ -709,7 +708,7 @@ class Settings:
     #       升级时清成 0，让窗口按当前字体重新量十行。
     #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
     #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
-    config_version: int = 6
+    config_version: int = 7
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -784,6 +783,10 @@ class Settings:
             if obj.edit_hotkey == "shift+alt+f":
                 obj.edit_hotkey = "shift+alt+y"
             obj.config_version = 6
+        if version < 7:
+            # 说话人识别改成默认开：旧配置里的 False 只是当时的默认值
+            obj.speaker_id_enabled = True
+            obj.config_version = 7
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
@@ -829,8 +832,6 @@ class Settings:
         self.custom_styles = format_custom(parse_custom(self.custom_styles))
         if not is_known(self.output_style, self.custom_styles):
             self.output_style = NO_STYLE
-        if not is_known(self.style_recent, self.custom_styles):
-            self.style_recent = "tsundere"
         if not isinstance(self.custom_langs, str):
             self.custom_langs = ""
         refresh_languages(self.custom_langs)

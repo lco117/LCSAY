@@ -131,9 +131,10 @@ field is in [docs/TELEMETRY_EN.md](docs/TELEMETRY_EN.md). On by default; turn it
 Audio stays on your PC. Recognized text is sent to the translation endpoint you configured (by
 default the public Index-Translate endpoint; a local model or LAN endpoint keeps it local). The
 update check is counted by date and version only, with no IP or ID stored, and can be turned off
-(`update_home = "none"`). History stays on your disk, unencrypted; saving audio and speaker
-identification (which takes voiceprints of the other side, never of your microphone) are off by
-default. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
+(`update_home = "none"`). History stays on your disk, unencrypted; saving audio is off by
+default. Speaker identification (which takes voiceprints of the other side, never of your
+microphone) is on by default, works only while the speaker channel runs and downloads its 35 MB
+model the first time. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Models and benchmarks
 

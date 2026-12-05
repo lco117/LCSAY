@@ -19,7 +19,6 @@ import numpy as np
 
 from . import speaker_models
 from .history_store import RATE, HistoryStore, history_dir
-from .i18n import tr
 from .speakers import AssignResult, SpeakerBook, make_part
 from .vad import SileroVadModel, default_model_path, trim_silence
 from .voiceprint import STATUS_MULTI, VoiceModels
@@ -207,7 +206,7 @@ class Journal:
         if models is None:
             if not self._warned_missing:
                 self._warned_missing = True
-                self._emit("info", {"message": tr("说话人识别模型还没下载，到「会话历史」页的设置里下载")})  # noqa: E501
+                self._emit("speaker_model_needed", {})      # 界面接到后自动下载
             return
         with self.speaker_lock:
             analysis = models.analyse(pcm)

@@ -681,7 +681,6 @@
  "注意": "Check",
  "异常": "Error",
  "气泡预览": "Bubble preview",
- "说话人识别模型还没下载，到「会话历史」页的设置里下载": "Speaker ID model not downloaded — get it in the settings of the History page",
  "本场人物": "People in this session",
  "录音": "Recording",
  "删除这场会话": "Delete this session",
@@ -821,7 +820,6 @@
   "继续": "Resume",
   "回放这句": "Play this line",
   "点头像指认是谁": "Click the avatar to say who this is",
-  "开启说话人识别": "Turn on speaker ID",
   "麦克风试听打不开，换个设备试试": "Couldn't start the mic test; try another device",
   "修正气泡热键": "Edit bubble hotkey",
   "修正气泡内容": "Edit bubble text",
@@ -910,5 +908,8 @@
   "留空就用自动起的名字。": "Leave empty to use the automatic name.",
   "扬声器通道（别人说的话）": "Speaker channel (what others say)",
   "详情": "Details",
-  "具体收集哪些内容": "Exactly what is collected"
+  "具体收集哪些内容": "Exactly what is collected",
+  "设备": "Device",
+  "正在下载说话人识别模型（{size}），装好后自动开始认人": "Downloading the speaker model ({size}); identification starts when it is ready",
+  "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）": "With identification on, it downloads automatically the first time you use the speaker channel; or click “Download model” now (to {path})"
 }

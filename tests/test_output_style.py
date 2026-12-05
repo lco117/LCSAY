@@ -51,10 +51,9 @@ def test_style_applies_to_llm_engines_only():
 
 def test_custom_style_is_one_prompt_line():
     s = Settings.from_dict({"custom_styles": "古风=用文言腔调翻译\n坏行\n名=",
-                            "output_style": "custom:古风", "style_recent": "custom:没有"})
+                            "output_style": "custom:古风"})
     assert parse_custom(s.custom_styles) == {"古风": "用文言腔调翻译"}
     assert s.active_style == "译文风格：用文言腔调翻译"
-    assert s.style_recent == "tsundere"
     gone = Settings.from_dict({"output_style": "custom:古风"})
     assert gone.output_style == ""
 

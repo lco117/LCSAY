@@ -20,7 +20,7 @@ from .theme import Tokens, set_accent, set_current_tokens, tokens_for
 if TYPE_CHECKING:
     from ..engine import Engine
     from ..telemetry import Telemetry
-    from .controllers import ModelController, SpeakerController
+    from .controllers import ModelController, SpeakerController, VoiceModelController
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
     from .mute_sync import MuteSyncController
@@ -64,6 +64,7 @@ class AppContext(QObject):
         self.host: OverlayHost | None = None    # 主窗口里的浮层，由 MainWindow 挂上
         self.models: ModelController | None = None
         self.speaker: SpeakerController | None = None
+        self.voice_models: VoiceModelController | None = None
         self.hotkeys: HotkeyController | None = None
         self.session: SessionStore | None = None
         self.health: StatusController | None = None

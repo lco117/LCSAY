@@ -173,7 +173,7 @@ the people panel. Image text results are not logged.
 |---|---|---|
 | Keep session history | on | Text only |
 | Save audio of each line | off | Click a bubble to replay it; kept 30 days and at most 2 GB by default, favorite sessions are never cleaned up |
-| Identify speakers on the speaker channel | off | Download the model (about 35 MB) on the same page first |
+| Identify speakers on the speaker channel | on | The model (about 35 MB) downloads automatically the first time you use the speaker channel, or manually on the same page |
 
 With speaker identification on:
 

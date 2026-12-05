@@ -91,8 +91,6 @@ class HistoryPage(Page):
                 self._later.start()
         elif name == "history_assigned":
             self._assigned(data)
-        elif name.startswith("speaker_model_"):
-            self.setup.on_event(name, data)
 
     def _assigned(self, data: dict) -> None:
         if data.get("error"):

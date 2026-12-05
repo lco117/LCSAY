@@ -1,4 +1,4 @@
-"""首页的「风格」一行：几个常用按钮 +「更多」面板（全部风格、新建 / 编辑 / 删除自定义）。
+"""首页的「风格」胶囊点开的面板：全部风格、新建 / 编辑 / 删除自定义。
 
 面板是页面里的一个子控件而不是系统弹窗：VR 面板画的是主窗口，系统弹窗进不去。
 """
@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMenu,
     QPushButton,
-    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -34,9 +33,8 @@ from ...styles import (
     format_custom,
     parse_custom,
 )
+from .pills import PillButton
 
-#: 常驻在卡片上的几个；第四个位置留给最近用过的另一种
-PINNED = (NO_STYLE, "tactful", "catgirl")
 PANEL_WIDTH = 400
 COLUMNS = 4
 
@@ -65,64 +63,8 @@ def _clear(layout) -> None:
             widget.deleteLater()
 
 
-class StyleBar(QFrame):
-    """放不下的按钮直接收进「更多」；当前选中的那个永远看得见。"""
-
-    chosen = Signal(str)
-    more_clicked = Signal()
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setProperty("role", "segment")
-        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
-        layout = QHBoxLayout(self)
-        layout.setContentsMargins(3, 3, 3, 3)
-        layout.setSpacing(4)
-        self._row = QHBoxLayout()
-        self._row.setSpacing(4)
-        layout.addLayout(self._row, 1)
-        self.more = QPushButton(tr("更多") + " ▾", self)
-        self.more.setProperty("kind", "segment")
-        self.more.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.more.clicked.connect(self.more_clicked)
-        layout.addWidget(self.more)
-        self.buttons: list[QPushButton] = []
-        self.current = NO_STYLE
-        self.setFixedHeight(36)
-
-    def set_styles(self, current: str, recent: str) -> None:
-        self.current = current
-        fourth = current if current not in PINNED else recent
-        _clear(self._row)
-        self.buttons = []
-        for style in (*PINNED, fourth):
-            button = _button(style, current, self)
-            button.clicked.connect(lambda _c=False, s=style: self.chosen.emit(s))
-            self._row.addWidget(button, 1)
-            self.buttons.append(button)
-        self._fit()
-
-    def resizeEvent(self, event) -> None:
-        super().resizeEvent(event)
-        self._fit()
-
-    def _fit(self) -> None:
-        """按宽度决定露出哪几个：先当前的，再从左往右。"""
-        room = self.width() - self.more.sizeHint().width() - 6
-        order = sorted(self.buttons, key=lambda b: b.property("style_id") != self.current)
-        shown: set[int] = set()
-        for button in order:
-            button.ensurePolished()
-            need = button.sizeHint().width() + 4
-            if need <= room or not shown:
-                room -= need
-                shown.add(id(button))
-        for button in self.buttons:
-            button.setVisible(id(button) in shown)
-
-
 class StylePanel(QFrame):
-    """「更多」展开的面板。改动直接写进 settings，再发 changed 让页面存盘。"""
+    """风格面板。改动直接写进 settings，再发 changed 让页面存盘。"""
 
     changed = Signal()
 
@@ -257,7 +199,7 @@ class StylePanel(QFrame):
         return button
 
     def _place(self) -> None:
-        """贴着风格行下面；下面放不下就往上挪，不超出页面。"""
+        """贴着胶囊下面；下面放不下就往上挪，不超出页面。"""
         page = self.parentWidget()
         assert page is not None
         width = min(PANEL_WIDTH, page.width() - 8)
@@ -275,8 +217,6 @@ class StylePanel(QFrame):
     # ---------- 动作 ----------
     def pick(self, style: str) -> None:
         self.settings.output_style = style
-        if style not in PINNED:
-            self.settings.style_recent = style
         self.close_panel()
         self.changed.emit()
 
@@ -328,17 +268,15 @@ class StylePanel(QFrame):
         gone = CUSTOM_PREFIX + name
         if self.settings.output_style == gone:
             self.settings.output_style = NO_STYLE
-        if self.settings.style_recent == gone:
-            self.settings.style_recent = "tsundere"
         self._editing = None
         self.rebuild()
         self.changed.emit()
 
 
-def refresh_bar(bar: StyleBar, settings: Settings) -> None:
-    """按设置刷新那一行；机器翻译服务不吃提示词：置灰，显示原样（选择仍留着）。"""
+def refresh_pill(pill: PillButton, settings: Settings) -> None:
+    """按设置刷新胶囊；机器翻译服务不吃提示词：置灰，显示原样（选择仍留着）。"""
     supported = settings.engine not in SERVICE_ENGINES
-    bar.set_styles(settings.output_style if supported else NO_STYLE, settings.style_recent)
-    bar.setEnabled(supported)
-    bar.setToolTip(tr("只改译文的语气，原文照旧；下一句起生效") if supported
-                   else tr("DeepL 和 Google 翻译不支持输出风格"))
+    pill.set_value(style_name(settings.output_style if supported else NO_STYLE))
+    pill.setEnabled(supported)
+    pill.setToolTip(tr("只改译文的语气，原文照旧；下一句起生效") if supported
+                    else tr("DeepL 和 Google 翻译不支持输出风格"))
