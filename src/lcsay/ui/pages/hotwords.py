@@ -19,7 +19,7 @@ class HotwordsPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self._dirty = False
-        # 关闭状态这一页只有开关本身（和图像识别页一个规矩）
+        # 关闭状态这一页只有开关本身（和屏幕翻译页一个规矩）
         head = Card(parent=self)
         head_form = FormBuilder(ctx, head.grid, head)
         head_form.check("hotword_enabled", "启用热词表",

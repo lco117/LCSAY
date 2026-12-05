@@ -9,7 +9,7 @@ the recognized text does go over the network** (unless you point the endpoint at
 |---|---|---|---|
 | Microphone audio | **Stays local** (Silero VAD + Qwen3-ASR both run in-process) | By default memory only, dropped once the segment ends; with “Save audio of each line” on, one file per line in `history\` | That switch is off by default |
 | Speaker-channel audio | **Stays local** | Same as above | Same as above |
-| Recognized text + translation | Sent to the endpoint you configure; by default the public `index-translate.bilibili.com` | — | On the Translate tab, switch the engine to a local/LAN OpenAI-compatible endpoint |
+| Recognized text + translation | Sent to the endpoint you configure; by default the public `index-translate.bilibili.com` | — | On the Translation service page, switch the engine to a local/LAN OpenAI-compatible endpoint |
 | Same, with DeepL / Google selected | Sent to `api.deepl.com` (`api-free.deepl.com` for Free keys) or `translation.googleapis.com` with your API key, under their terms | — | Switch to another engine |
 | Source + translation per sentence | No network | `%LOCALAPPDATA%\LCSAY\history.jsonl` (plain JSONL, no size cap) | The Home table only shows this run; to really delete the data, remove the file or make it read-only |
 | Session history (text, time, channel and label of each line) | No network | `%LOCALAPPDATA%\LCSAY\history\history.db` (SQLite, not encrypted) | Turn off “Keep session history” under History → Recording settings; delete past sessions one by one |
@@ -20,7 +20,7 @@ the recognized text does go over the network** (unless you point the endpoint at
 
 A few honest notes:
 
-- **Anonymous usage statistics are on by default** and can be turned off on the About page; every
+- **Anonymous usage statistics are on by default** and can be turned off on the General & about page; every
   field is listed in [TELEMETRY_EN.md](TELEMETRY_EN.md). No audio, text, translations or keys.
   Other outbound connections are: the
   translation endpoint you configured; the update check and download; and, only when you click

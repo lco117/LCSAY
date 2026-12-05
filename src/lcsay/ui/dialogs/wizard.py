@@ -86,7 +86,7 @@ def _one(name: str) -> Anchor:
 def build_steps() -> list[WizardStep]:
     return [
         WizardStep("① 选择界面语言",
-                   ("在下拉框里选你的语言，整份界面会立刻跟着变。之后在「关于」页随时能改。",),
+                   ("在下拉框里选你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。",),
                    "about", _one("lang_combo"), source=True),
         WizardStep("② 打开 VRChat 的 OSC",
                    (*BODY_PARTS, "默认的触发方式是 VRChat 静音联动：游戏里解除静音就开始说话，静音就结束。想改用按键，在「语音识别」页的「触发方式」里换。"),  # noqa: E501

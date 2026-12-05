@@ -1,4 +1,4 @@
-"""输出页：VRChat chatbox（OSC）、剪贴板与自动粘贴、翻页、底部悬浮条。
+"""发送与悬浮条页：VRChat 气泡（OSC 与翻页）、剪贴板与自动粘贴、声音输出、底部悬浮条。
 """
 
 from __future__ import annotations
@@ -25,8 +25,8 @@ class OutputPage(Page):
         super().__init__(ctx, spec, parent=parent)
         self.forms: list[FormBuilder] = []
 
-        # ---- VRChat chatbox ----
-        card = Card(parent=self)
+        # ---- VRChat 气泡（含分页） ----
+        card = Card("VRChat 气泡", parent=self)
         form = self._form(card)
         form.check("osc_enabled", "发送到 VRChat chatbox（OSC）")
         host = form.entry("osc_host", None, width=160)
@@ -36,20 +36,18 @@ class OutputPage(Page):
         form.add_row("OSC 地址 / 端口",
                      hbox(host, QLabel(":"), port, 12, self.osc_guide_btn, -1))
         form.check("play_sound", "发送时播放提示音")
+        form.spin("chunk_limit", "单条字符上限", 20, 144, 4)
+        page_max = form.spin("page_max", None, 1, 40, 1, width=80)
+        dwell = form.spin("page_dwell_s", None, 1, 30, 0.5, width=80)
+        form.add_row("翻页上限 / 每页秒", hbox(page_max, dwell, -1))
+        form.combo("separator", "句间分隔", [(key, SEP_LABELS[key]) for key in SEP_ORDER],
+                   width=260)
         form.hint("VRChat 里要先打开 OSC。",
                   more='VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。')  # noqa: E501
         self.body.addWidget(card)
 
-        # ---- 播放设备 ----
-        card = Card("声音输出", parent=self)
-        form = self._form(card)
-        self.output_device = output_combo(ctx, card)
-        form.add_row("播放设备", self.output_device)
-        form.hint("试听麦克风和回放录音用它；和扬声器通道监听哪个设备互不影响。")
-        self.body.addWidget(card)
-
         # ---- 剪贴板 ----
-        card = Card(parent=self)
+        card = Card("剪贴板", parent=self)
         form = self._form(card)
         form.check("clipboard_enabled", "同时写入系统剪贴板")
         form.combo("clipboard_mode", "剪贴板内容",
@@ -62,15 +60,12 @@ class OutputPage(Page):
         form.hint("自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，默认关闭。")
         self.body.addWidget(card)
 
-        # ---- 气泡分页 ----
-        card = Card(parent=self)
+        # ---- 播放设备 ----
+        card = Card("声音输出", parent=self)
         form = self._form(card)
-        form.spin("chunk_limit", "单条字符上限", 20, 144, 4)
-        page_max = form.spin("page_max", None, 1, 40, 1, width=80)
-        dwell = form.spin("page_dwell_s", None, 1, 30, 0.5, width=80)
-        form.add_row("翻页上限 / 每页秒", hbox(page_max, dwell, -1))
-        form.combo("separator", "句间分隔", [(key, SEP_LABELS[key]) for key in SEP_ORDER],
-                   width=260)
+        self.output_device = output_combo(ctx, card)
+        form.add_row("播放设备", self.output_device)
+        form.hint("试听麦克风和回放录音用它；和扬声器通道监听哪个设备互不影响。")
         self.body.addWidget(card)
 
         # ---- 底部悬浮条：「看着不满意随手改」的一组，向导最后一步也指着这里 ----

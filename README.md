@@ -126,7 +126,7 @@ python -m venv .venv
 **Anonymous usage statistics** go to `lcsay.lamacoco.live`: version, system and hardware summary (including the
 graphics card model), engines and features used, usage counts and time, some settings, code positions of errors
 and a random install ID. No speech, text, translations, screen content, keys, error messages or files. Every
-field is in [docs/TELEMETRY_EN.md](docs/TELEMETRY_EN.md). On by default; turn it off on the About page.
+field is in [docs/TELEMETRY_EN.md](docs/TELEMETRY_EN.md). On by default; turn it off on the General & about page.
 
 Audio stays on your PC. Recognized text is sent to the translation endpoint you configured (by
 default the public Index-Translate endpoint; a local model or LAN endpoint keeps it local). The

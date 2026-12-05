@@ -159,7 +159,7 @@ class LcsayQtApp:
             page.edit_bubble()
 
     def show_settings(self) -> None:
-        """悬浮条右键「打开设置」：主窗口叫到前面并切到「输出」页（开关在那儿）。"""
+        """悬浮条右键「打开设置」：主窗口叫到前面并切到「发送与悬浮条」页（开关在那儿）。"""
         self.show_window()
         self.window.show_page_key("output")
 

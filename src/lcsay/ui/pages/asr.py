@@ -1,4 +1,4 @@
-"""语音识别页：麦克风与识别参数、识别模型下载/加载、扬声器通道与它的窗口样式。
+"""语音识别页：麦克风、触发方式、实时字幕、识别模型下载/加载。
 """
 
 from __future__ import annotations
@@ -10,16 +10,14 @@ from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from ...audio import level_ratio, list_devices, match_input_device
 from ...i18n import tr
-from ...pin_model import PinStyle, default_size
-from ...ui_common import BACKEND_LABELS, MODE_LABELS, OVERLAY_THEME_LABELS
+from ...ui_common import BACKEND_LABELS, MODE_LABELS
 from .. import icons
 from ..context import AppContext
 from ..controllers import ensure_controllers
-from ..forms import Card, FormBuilder, hbox, lang_options
+from ..forms import Card, FormBuilder, hbox
 from ..theme import current_tokens
 from ..widgets.controls import Combo
 from ..widgets.indicators import LevelBar
-from ..widgets.speaker_device import ToneButton, fill_speaker_combo, speaker_combo
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.asr")
@@ -31,25 +29,23 @@ HOST_ORDER = ["Windows WASAPI", "Windows DirectSound", "MME", "Windows WDM-KS"]
 class AsrPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
-        self.models, self.speaker = ensure_controllers(ctx)
+        self.models, _speaker = ensure_controllers(ctx)
         self._devices: list[dict] = []
         self._host_devices: list[dict] = []
-        self._build_recognition()
+        self._build_microphone()
+        self._build_trigger()
+        self._build_caption()
         self._build_model()
-        self._build_speaker()
         self.body.addStretch(1)
         self.models.changed.connect(self._render_model)
-        self.speaker.listening_changed.connect(self._on_listening)
         self._render_model()
         self.refresh_devices()
-        self.refresh_speaker_devices()
         ctx.settings_changed.connect(self._on_setting)
 
-    # ---------- 识别参数 ----------
-    def _build_recognition(self) -> None:
-        card = Card(parent=self)
+    # ---------- 麦克风 ----------
+    def _build_microphone(self) -> None:
+        card = Card("麦克风", parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
-        self.form = form
         # 驱动单独一栏：同一支麦克风在四套接口下各出现一次，全塞一个下拉里会重名
         self.host_combo = Combo(card)
         self.host_combo.currentIndexChanged.connect(self._on_host_change)
@@ -60,7 +56,7 @@ class AsrPage(Page):
         refresh.clicked.connect(self.refresh_devices)
         self.monitor_btn = QPushButton(tr("试听"), card)
         self.monitor_btn.setCheckable(True)
-        self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机；播放设备在「输出」页选"))
+        self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机；播放设备在「发送与悬浮条」页选"))
         self.monitor_btn.clicked.connect(self._toggle_monitor)
         self.meter = LevelBar(card)             # 说句话看它动不动，就知道选对没有
         form.add_row("麦克风", hbox(self.monitor_btn, self.device_combo, refresh, self.meter))
@@ -69,6 +65,12 @@ class AsrPage(Page):
         self._monitor_timer.timeout.connect(self._show_monitor_level)
         self.device_combo.setSizePolicy(self.host_combo.sizePolicy())
         self._monitor_icon()
+        self.body.addWidget(card)
+
+    # ---------- 触发方式 ----------
+    def _build_trigger(self) -> None:
+        card = Card("触发方式", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
         form.combo("mode", "触发方式", [(k, MODE_LABELS[k]) for k in ("mute", "ptt", "hold")],
                    on_change=lambda _v: self._show_mute_rows())
         start = card.grid.count()
@@ -80,17 +82,12 @@ class AsrPage(Page):
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.changed.connect(self._show_mute_rows)
         self._show_mute_rows()
-        self.backend_combo = form.combo(
-            "asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
-            on_change=self._on_backend_picked)
-        self.bench_btn = QPushButton(tr("测试哪个快"), card)
-        self.bench_btn.clicked.connect(lambda: self.models.start_bench())
-        self.bench_label = QLabel("", card)
-        self.bench_label.setProperty("role", "hint")
-        self.bench_label.setWordWrap(True)
-        bench_row = hbox(self.bench_btn, self.bench_label)
-        bench_row.setStretch(1, 1)
-        form.add_row("", bench_row)
+        self.body.addWidget(card)
+
+    # ---------- 实时字幕 ----------
+    def _build_caption(self) -> None:
+        card = Card("实时字幕", "扬声器通道也用这里的字幕设置。", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
         form.check("live_caption", "实时字幕")
         form.spin("caption_step_ms", "字幕重识别间隔 ms（0=自动）", 0, 3000, 100)
         form.spin("caption_window_s", "字幕窗口秒数", 2, 30, 1)
@@ -238,6 +235,17 @@ class AsrPage(Page):
                     "首次使用要下载识别模型（约 811 MiB，可断点续传）。", more='首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。下载源可在下面切换；模型只影响识别，不影响翻译。识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。', parent=self)  # noqa: E501
         self.model_card = card
         form = FormBuilder(self.ctx, card.grid, card)
+        self.backend_combo = form.combo(
+            "asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
+            on_change=self._on_backend_picked)
+        self.bench_btn = QPushButton(tr("测试哪个快"), card)
+        self.bench_btn.clicked.connect(lambda: self.models.start_bench())
+        self.bench_label = QLabel("", card)
+        self.bench_label.setProperty("role", "hint")
+        self.bench_label.setWordWrap(True)
+        bench_row = hbox(self.bench_btn, self.bench_label)
+        bench_row.setStretch(1, 1)
+        form.add_row("", bench_row)
         self.model_label = QLabel("…", card)
         form.add_row("状态", self.model_label)
         self.mirror_combo = Combo(card)
@@ -278,85 +286,6 @@ class AsrPage(Page):
         self.cancel_btn.setEnabled(v.can_cancel)
         self.load_btn.setText(tr(v.load_text))
         self.load_btn.setEnabled(v.can_load)
-
-    # ---------- 扬声器通道 ----------
-    def _build_speaker(self) -> None:
-        card = Card("扬声器通道（别人说的话）",
-                    "识别电脑正在播放的声音，只显示在固定窗口里，不进 VRChat 气泡。", more='采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在屏幕左上角那个固定窗口里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口、定稿静音三处设置共用），窗口只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉识别页的「实时字幕」会退回整段识别。',  # noqa: E501
-                    parent=self)
-        self.speaker_card = card
-        form = FormBuilder(self.ctx, card.grid, card)
-        self.speaker_form = form
-        self.speaker_switch = form.check("speaker_enabled", "启用扬声器识别",
-                                         on_change=lambda on: self.speaker.set_enabled(bool(on)))
-        self.speaker_device_combo = speaker_combo(self.ctx, card)
-        refresh = QPushButton(tr("刷新"), card)
-        refresh.setProperty("kind", "ghost")
-        refresh.clicked.connect(self.refresh_speaker_devices)
-        self.speaker_device_label = QLabel("", card)
-        self.speaker_device_label.setProperty("role", "hint")
-        self.speaker_device_label.setWordWrap(True)
-        self.speaker_device_label.setMinimumWidth(96)
-        device_row = hbox(self.speaker_device_combo, refresh, ToneButton(self.ctx, card),
-                          self.speaker_device_label)
-        device_row.setStretch(3, 1)
-        form.add_row("监听设备", device_row)
-        source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
-                            width=150)
-        target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
-                            width=150)
-        form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
-        form.check("speaker_pinyin_enabled", "窗口里的中文译文带拼音")
-        form.spin("speaker_vad_silence_ms", "句界静音 ms", 200, 2000, 50)
-        form.check("speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）",
-                   on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin"))
-        # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
-        form.spin("speaker_pin_font_size", "窗口字号", 8, 32, 1)
-        form.spin("speaker_pin_line_height", "窗口行高像素", 12, 64, 2)
-        form.spin("speaker_pin_opacity", "窗口不透明度", 0.3, 1.0, 0.02)
-        form.spin("speaker_pin_history_limit", "窗口历史条数（0=无限）", 0, 9999, 10)
-        form.combo("speaker_pin_theme", "窗口配色",
-                   [(k, OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")], width=180)
-        form.check("speaker_pin_show_time", "窗口里显示时间戳")
-        form.check("speaker_pin_show_scrollbar", "窗口里显示滚动条")
-        reset = QPushButton(tr("恢复默认样式与尺寸"), card)
-        reset.setProperty("kind", "ghost")
-        reset.clicked.connect(self._reset_pin_style)
-        holder = QWidget(card)
-        holder.setLayout(hbox(reset, -1))
-        form.add_full(holder)
-        form.hint("热键在「关于」页改；跟随系统默认播放设备。",
-                  more='触发热键在「关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。')  # noqa: E501
-        self.body.addWidget(card)
-
-    def refresh_speaker_devices(self) -> None:
-        default_name = fill_speaker_combo(self.ctx, self.speaker_device_combo)
-        self.speaker_device_label.setText(
-            tr("默认输出：{name}").format(name=default_name) if default_name else "")
-
-    def _on_listening(self, on: bool) -> None:
-        self.speaker_switch.blockSignals(True)
-        self.speaker_switch.setChecked(bool(on))
-        self.speaker_switch.blockSignals(False)
-
-    def _reset_pin_style(self) -> None:
-        """恢复默认样式，尺寸一起重置回「宽 520 × 约十行」。"""
-        width, height = default_size()
-        fresh = PinStyle()
-        s = self.ctx.settings
-        s.speaker_pin_font_size = fresh.font_size
-        s.speaker_pin_line_height = fresh.line_height
-        s.speaker_pin_opacity = fresh.opacity
-        s.speaker_pin_show_time = fresh.show_time
-        s.speaker_pin_show_scrollbar = fresh.show_scrollbar
-        s.speaker_pin_theme = fresh.theme
-        s.speaker_pin_history_limit = fresh.history_limit
-        s.speaker_pin_width = width
-        s.speaker_pin_height = height
-        self.speaker_form.reload()
-        self.ctx.schedule_save()
-        self.ctx.settings_changed.emit("speaker_pin_width")   # 开着的窗口立刻跟着变
-        self.ctx.flash(tr("扬声器窗口已恢复默认样式与尺寸"))
 
     def on_shown(self) -> None:
         self._render_model()

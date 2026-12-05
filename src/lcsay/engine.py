@@ -933,10 +933,10 @@ class Engine:
             return {"ok": False, "error": str(exc)}
         info = model_status(settings.mt_local_quant)
         if not info["installed"]:
-            return {"ok": False, "error": "本地翻译模型还没下载（翻译页 → 下载模型）"}
+            return {"ok": False, "error": "本地翻译模型还没下载（翻译服务页 → 下载模型）"}
         exe = runtime_exe()
         if exe is None:
-            return {"ok": False, "error": "推理运行时还没下载（翻译页 → 下载模型）"}
+            return {"ok": False, "error": "推理运行时还没下载（翻译服务页 → 下载模型）"}
         if self._local_engine is not None and self._local_engine.running:
             return {"ok": True, "already": True, **self._local_engine.status()}
         from .local_engine import LocalEngine
@@ -1011,7 +1011,7 @@ class Engine:
 
     @staticmethod
     def _missing_ocr(missing: str) -> str:
-        return tr("缺少图像识别模型（{missing}），请先在「图像识别」页下载",
+        return tr("缺少图像识别模型（{missing}），请先在「屏幕翻译」页下载",
                   missing=missing)
 
     def ocr_once(self, region=None) -> dict:

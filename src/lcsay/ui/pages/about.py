@@ -1,5 +1,5 @@
-"""关于页：自动加载模型、三个热键（录制 / 应用 / 恢复默认）、主题、界面语言、日志级别、
-数据目录与日志、向导、版本与检查更新、项目主页。
+"""通用与关于页：启动与更新、热键（录制 / 应用 / 恢复默认）、外观与语言、隐私，
+最后是日志级别、数据目录、向导、版本与检查更新、项目主页。
 """
 
 from __future__ import annotations
@@ -43,13 +43,13 @@ class AboutPage(Page):
         self.record_buttons: dict[str, QPushButton] = {}
         self.status_labels: dict[str, QLabel] = {}
 
-        card = Card(parent=self)
-        FormBuilder(ctx, card.grid, card).check(
-            "auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
-        FormBuilder(ctx, card.grid, card).check("auto_update", "自动更新：后台下载，关闭软件时安装")
+        card = Card("启动与更新", parent=self)
+        form = FormBuilder(ctx, card.grid, card)
+        form.check("auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
+        form.check("auto_update", "自动更新：后台下载，关闭软件时安装")
         self.body.addWidget(card)
 
-        self.usage_card = Card(parent=self)
+        self.usage_card = Card("隐私", parent=self)
         form = FormBuilder(ctx, self.usage_card.grid, self.usage_card)
         switch = form.check("usage_stats", "发送匿名使用统计（帮助改进 LCSAY）")
         # 开关和「收集哪些内容」挤在一行：它只是一条链接，不该占一个大按钮
@@ -66,8 +66,9 @@ class AboutPage(Page):
         form.hint(tr("不含你说的话、翻译内容和密钥。"))
 
         self._build_hotkeys()
-        self._build_general()
+        self._build_appearance()
         self.body.addWidget(self.usage_card)
+        self._build_about()
         self.body.addStretch(1)
 
         self.hotkeys.changed.connect(self._refresh_dirty)
@@ -240,9 +241,9 @@ class AboutPage(Page):
         self.hotkeys.register_all()
         self.ctx.flash(tr("热键已应用：{hk}", hk=format_hotkey(specs["hotkey"])))
 
-    # ---------- 外观 / 语言 / 日志 / 其它 ----------
-    def _build_general(self) -> None:
-        card = Card(parent=self)
+    # ---------- 外观 / 语言 ----------
+    def _build_appearance(self) -> None:
+        card = Card("外观与语言", parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
         self.theme_combo = Combo(card)
         for name, label in (("dark", "深色"), ("light", "浅色")):
@@ -266,7 +267,12 @@ class AboutPage(Page):
         self.lang_combo.setCurrentIndex(max(0, self.lang_combo.findData(current_language())))
         self.lang_combo.currentIndexChanged.connect(self._on_lang_change)
         form.add_row("界面语言", self.lang_combo, stretch=False)
+        self.body.addWidget(card)
 
+    # ---------- 关于：日志级别 / 数据目录 / 版本 / 社群 ----------
+    def _build_about(self) -> None:
+        card = Card("关于", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
         form.combo("log_level", "日志级别",
                    [(level, level) for level in ("DEBUG", "INFO", "WARNING", "ERROR")],
                    translate=False, width=180)

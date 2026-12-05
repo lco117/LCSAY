@@ -30,7 +30,7 @@ class VrPage(Page):
         form.spin("vr_bar_width", "宽度（米）", 0.2, 1.5, 0.05)
         form.spin("vr_bar_distance", "距离（米）", 0.5, 3.0, 0.1)
         form.spin("vr_bar_drop", "低于视线（米）", -0.8, 0.8, 0.05)
-        form.hint("尺寸、主题和透明度跟随「输出」页的底部悬浮条。")
+        form.hint("尺寸、主题和透明度跟随「发送与悬浮条」页的底部悬浮条。")
         self.body.addWidget(card)
 
         card = Card("手柄手势", parent=self)

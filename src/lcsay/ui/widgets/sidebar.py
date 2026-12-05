@@ -223,7 +223,8 @@ class Sidebar(QWidget):
     def _refresh_texts(self) -> None:
         show = not self._collapsed
         for button, (_icon, label) in zip(self.buttons, self._items, strict=True):
-            button.setText(f"  {label}" if show else "")
+            # 按钮把单个 & 当快捷键记号吞掉，标题里的要写成两个
+            button.setText("  " + label.replace("&", "&&") if show else "")
         for header in self.headers.values():
             header.show_title(show, self._tokens.border)
 

@@ -121,7 +121,7 @@ python -m venv .venv
 **匿名使用统计**：发到 `lcsay.lamacoco.live`，内容是版本号、系统和硬件概况（含显卡型号）、用的哪种
 引擎、开了哪些功能、使用次数和时长、部分设置、出错的代码位置，以及一个随机生成的安装编号；不含你
 说的话、识别和翻译出的文字、屏幕内容、密钥、错误消息和你的文件。每个字段见
-[docs/TELEMETRY.md](docs/TELEMETRY.md)。默认开启，在「关于」页可以关掉。
+[docs/TELEMETRY.md](docs/TELEMETRY.md)。默认开启，在「通用与关于」页可以关掉。
 
 完整说明：[docs/PRIVACY_CN.md](docs/PRIVACY_CN.md)。
 
