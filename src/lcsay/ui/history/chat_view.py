@@ -56,8 +56,19 @@ from .segments import SegmentList
 PAGE_SIZE = 100          # 先画这么多句；滚到顶再往前加这么多
 LOAD_AT_PX = 80          # 离顶这么近就开始加载
 PANEL_W = 300
+BUBBLE_PAD = 12
 SLIDE_MS = 180
 ALL, UNKNOWN, ME = "all", "unknown", "me"
+
+
+def _hug(frame: QFrame, labels: list[QLabel]) -> None:
+    """气泡最宽只到最长那一行字；更长的照常按可用宽度换行。"""
+    widest = 0
+    for label in labels:
+        label.ensurePolished()
+        metrics = label.fontMetrics()
+        widest = max([widest, *(metrics.horizontalAdvance(x) for x in label.text().split("\n"))])
+    frame.setMaximumWidth(widest + 2 * BUBBLE_PAD + 8)
 
 
 class SidePanel(QScrollArea):
@@ -516,21 +527,29 @@ class ChatView(QWidget):
         frame.setProperty("role", role)
         frame.setObjectName("BubbleFrame")
         inside = QVBoxLayout(frame)
-        inside.setContentsMargins(12, 8, 12, 8)
+        inside.setContentsMargins(BUBBLE_PAD, 8, BUBBLE_PAD, 8)
         inside.setSpacing(4)
-        inside.addWidget(text_label(line["src"], "body", frame, wrap=True))
+        labels = [text_label(line["src"], "body", frame, wrap=True)]
         if line["dst"]:
-            inside.addWidget(text_label(line["dst"], "dim", frame, wrap=True))
+            labels.append(text_label(line["dst"], "dim", frame, wrap=True))
+        for part in labels:
+            inside.addWidget(part)
+        _hug(frame, labels)
         said = QHBoxLayout()
         said.setSpacing(4)
-        said.addWidget(frame, 1)
+        if mine:
+            said.addStretch(1)
+        said.addWidget(frame, 1000)             # 先让气泡长到字那么宽，剩下的才是空白
+        if not mine:
+            said.addStretch(1)
         if line["audio"]:
             label = name or tr("未标记")
             ear = PlayButton(self.hub.bar, number,
                              lambda: self.hub.bar.play([self.hub.line_clip(line, label)]),
                              tr("回放这句"), holder, idle="ear")
             ear.setObjectName("Ear")
-            said.insertWidget(0 if mine else 1, ear, 0, Qt.AlignmentFlag.AlignVCenter)
+            said.insertWidget(said.indexOf(frame) + (0 if mine else 1), ear, 0,
+                              Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(said)
         if line["parts"] and line["audio"] and number in self.editing:
             # 分段只在按下多人按钮后露出来

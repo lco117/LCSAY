@@ -161,6 +161,22 @@ def test_mark_segment_as_new_person_then_undo(page, qtbot):
     assert len(store.people()) == people                # 为它新建的人也收掉了
 
 
+def test_chat_bubbles_hug_their_text(page, qtbot):
+    from PySide6.QtWidgets import QFrame
+
+    store = page.hub.store
+    short = store.add_line(page.sid, "speaker", "好")
+    long = store.add_line(page.sid, "speaker", "这是一句长得多的话，" * 12)
+    page.open_session(page.sid)
+
+    def width(number):
+        return page.chat.bubbles[number][1].findChild(QFrame, "BubbleFrame").width()
+
+    qtbot.waitUntil(lambda: width(long) > 200)
+    assert width(short) < 80
+    assert width(long) <= page.chat.bubbles[long][1].width() * 0.75
+
+
 def test_session_cards_have_names_stars_and_search(page, qtbot):
     store = page.hub.store
     other = store.new_session()
