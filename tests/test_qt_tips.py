@@ -1,4 +1,4 @@
-"""悬浮说明气泡：一进去就出、浮在目标上方、分块的跟着鼠标、问号移开就收。"""
+"""悬浮说明气泡：一进去就出、浮在目标上方、分块的各有固定位置、问号点了才出。"""
 
 from __future__ import annotations
 
@@ -87,8 +87,11 @@ def test_each_face_and_bar_has_its_own_tip(box):
     bubble = tips().bubble
     move(faces, 4)
     assert bubble.text() == "我 2 句"
+    first = bubble.pos()
+    move(faces, 14)                                     # 同一张头像上挪动：气泡不动
+    assert bubble.pos() == first
     move(faces, 30)
-    assert bubble.text() == "Juke 63 句"
+    assert bubble.text() == "Juke 63 句" and bubble.pos() != first
     move(bars, bars.width() - 2)
     assert bubble.text() == "第二段" and bars.hover == 1
     leave(bars)
@@ -106,6 +109,8 @@ def test_help_dot_tip_goes_away_on_leave_or_click_elsewhere(box, qtbot):
     box.layout().addWidget(other)
     QApplication.processEvents()
     manager = tips()
+    enter(dot)
+    assert not manager.bubble.isVisible()               # 只停上去不弹
     qtbot.mouseClick(dot, Qt.MouseButton.LeftButton)
     assert manager.showing(dot)
     leave(dot)
@@ -115,6 +120,6 @@ def test_help_dot_tip_goes_away_on_leave_or_click_elsewhere(box, qtbot):
     assert not manager.bubble.isVisible()
 
 
-def test_latin_names_use_their_initial():
-    names = ("Juke", "juke", "阿月", "我", "")
-    assert [avatar_text(x) for x in names] == ["J", "J", "月", "我", "?"]
+def test_avatars_use_the_first_character():
+    names = ("Juke", "juke", "阿月", "さくら", "민수", "我", "")
+    assert [avatar_text(x) for x in names] == ["J", "J", "阿", "さ", "민", "我", "?"]

@@ -1,7 +1,8 @@
 """全应用的悬浮说明：一进去就出现的气泡，浮在目标上方，底色跟强调色。
 
 `setToolTip` 照常用，这里接管显示。一个控件上分好几块的（头像叠、柱子图）实现
-`tip_at(pos) -> str`（空串 = 这里没有说明），气泡跟着鼠标走；有 `tip_left()` 的话鼠标离开时会叫它。
+`tip_at(pos) -> (说明, 那一块的矩形)`（空串 = 这里没有说明），气泡固定在那一块上方；
+有 `tip_left()` 的话鼠标离开时会叫它。
 """
 
 from __future__ import annotations
@@ -18,7 +19,6 @@ PAD_X, PAD_Y = 10, 6
 ARROW_W, ARROW_H = 12, 6
 RADIUS = 8
 GAP = 2                          # 箭头尖到目标之间
-CURSOR_GAP = 8                   # 跟着鼠标时离指针多远
 WATCH_MS = 200
 
 
@@ -58,16 +58,16 @@ class Bubble(QWidget):
         self.resize(max(size.width() + 2 * PAD_X, ARROW_W + 2 * RADIUS),
                     size.height() + 2 * PAD_Y + ARROW_H)
 
-    def popup(self, text: str, target: QRect, gap: int = GAP) -> None:
+    def popup(self, text: str, target: QRect) -> None:
         """`target` 是屏幕坐标：气泡放在它上方，上面放不下才放下面。"""
         self._measure(text)
         center = target.center().x()
         screen = QGuiApplication.screenAt(target.center()) or QGuiApplication.primaryScreen()
         area = screen.availableGeometry()
-        y = target.top() - gap - self.height()
+        y = target.top() - GAP - self.height()
         self.above = y >= area.top()
         if not self.above:
-            y = target.bottom() + gap + (CURSOR_GAP if gap == CURSOR_GAP else 0)
+            y = target.bottom() + GAP
         x = max(area.left(), min(center - self.width() // 2, area.right() - self.width()))
         self.tip_x = max(RADIUS + ARROW_W // 2,
                          min(center - x, self.width() - RADIUS - ARROW_W // 2))
@@ -126,18 +126,14 @@ class TipManager(QObject):
         self._watch.timeout.connect(self._check)
 
     # ---------- 显示与收起 ----------
-    def show_for(self, widget: QWidget, text: str, rect: QRect | None = None,
-                 follow: bool = False) -> None:
+    def show_for(self, widget: QWidget, text: str, rect: QRect | None = None) -> None:
+        """`rect` 是控件里要指着的那一块；不给就是整个控件。"""
         if not text:
             self.hide()
             return
         self.owner = widget
-        if follow:
-            at = QCursor.pos()
-            self.bubble.popup(text, QRect(at, at), CURSOR_GAP)
-        else:
-            area = widget.rect() if rect is None else rect
-            self.bubble.popup(text, QRect(widget.mapToGlobal(area.topLeft()), area.size()))
+        area = widget.rect() if rect is None else rect
+        self.bubble.popup(text, QRect(widget.mapToGlobal(area.topLeft()), area.size()))
         self._watch.start()
 
     def hide(self) -> None:
@@ -216,7 +212,7 @@ class TipManager(QObject):
             self._leave(obj)
         elif (isinstance(event, QMouseEvent) and kind == QEvent.Type.MouseMove
               and hasattr(obj, "tip_at")):
-            self.show_for(obj, obj.tip_at(event.position().toPoint()), follow=True)
+            self.show_for(obj, *obj.tip_at(event.position().toPoint()))
         elif kind == QEvent.Type.ToolTipChange and obj is self.owner:
             if not hasattr(obj, "tip_at"):
                 self.show_for(obj, obj.toolTip())

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 
-from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QLabel, QLayout, QSizePolicy, QToolButton, QWidget
 
@@ -182,12 +182,17 @@ class _Segmented(QWidget):
     def segment_at(self, x: float) -> int:
         raise NotImplementedError
 
-    def tip_at(self, pos: QPoint) -> str:
+    def segment_rect(self, index: int) -> QRect:
+        raise NotImplementedError
+
+    def tip_at(self, pos: QPoint) -> tuple[str, QRect]:
         index = self.segment_at(pos.x())
         if index != self.hover:
             self.hover = index
             self.update()
-        return self.tips[index] if 0 <= index < len(self.tips) else ""
+        if not 0 <= index < len(self.tips):
+            return "", QRect()
+        return self.tips[index], self.segment_rect(index)
 
     def tip_left(self) -> None:
         self.hover = -1
@@ -212,6 +217,10 @@ class ActivityBars(_Segmented):
         if not self.columns or self.width() <= 0:
             return -1
         return max(0, min(len(self.columns) - 1, int(x * len(self.columns) / self.width())))
+
+    def segment_rect(self, index: int) -> QRect:
+        step = self.width() / len(self.columns)
+        return QRect(round(index * step), 0, max(1, round(step - 2)), self.height())
 
     def paintEvent(self, _event) -> None:
         top = max((sum(w for w, _c in c) for c in self.columns), default=0.0)
@@ -296,10 +305,8 @@ class ClickFrame(QFrame):
 
 
 def avatar_text(name: str) -> str:
-    """头像里的那个字：拼音文字取首字母（Juke → J），中日韩取最后一个字。"""
-    if name and name[0].isalpha() and ord(name[0]) < 0x2E80:
-        return name[0].upper()
-    return name[-1:] or "?"
+    """头像里的那个字：名字的第一个（Juke → J，阿月 → 阿）。"""
+    return name.strip()[:1].upper() or "?"
 
 
 class Avatar(QWidget):
@@ -357,14 +364,14 @@ class AvatarStack(Avatar):
         self.letter = "".join(letter for letter, _color in self.faces)
         self.setFixedSize(size + int(size * step) * (len(self.faces) - 1), size)
 
-    def tip_at(self, pos: QPoint) -> str:
+    def tip_at(self, pos: QPoint) -> tuple[str, QRect]:
         if not self.tips:
-            return self.toolTip()
+            return self.toolTip(), self.rect()
         for index, tip in enumerate(self.tips):       # 从左数起第一个盖住这点的就是最上面那张
             left = index * int(self.height() * self.step)
             if left <= pos.x() < left + self.height():
-                return tip
-        return ""
+                return tip, QRect(left, 0, self.height(), self.height())
+        return "", QRect()
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -424,6 +431,12 @@ class ShareBar(_Segmented):
             if x < end:
                 return index
         return len(self.parts) - 1
+
+    def segment_rect(self, index: int) -> QRect:
+        total = sum(weight for weight, _color in self.parts)
+        left = self.width() * sum(w for w, _c in self.parts[:index]) / total
+        width = self.width() * self.parts[index][0] / total
+        return QRect(round(left), 0, max(1, round(width)), self.height())
 
     def paintEvent(self, _event) -> None:
         total = sum(weight for weight, _color in self.parts)

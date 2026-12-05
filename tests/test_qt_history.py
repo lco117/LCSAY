@@ -324,7 +324,7 @@ def test_only_one_split_line_open_and_avatars_follow_parts(page):
     shown = {p["id"]: p for p in store.people()}
     assert not is_unmarked(store.line(both), shown) and is_unmarked(store.line(half), shown)
     face = page.chat.avatars[both]
-    assert isinstance(face, AvatarStack) and [x for x, _c in face.faces] == ["1", "月"]
+    assert isinstance(face, AvatarStack) and [x for x, _c in face.faces] == ["1", "阿"]
     assert [x for x, _c in page.chat.avatars[half].faces] == ["1", "?"]
     assert "阿月" in [x.text() for x in page.chat.bubbles[both][1].findChildren(QLabel)]
     page.chat.toggle_editor(both)

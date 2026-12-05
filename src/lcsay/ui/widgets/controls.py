@@ -119,7 +119,7 @@ class ToggleSwitch(QAbstractButton):
 
 
 class HelpDot(QAbstractButton):
-    """「?」小圆点：鼠标停上去或点一下出说明，移开、点别处就收。文案是 HELP_TIPS 里的中文原文。"""
+    """「?」小圆点：点一下出说明，移开、点别处就收。文案是 HELP_TIPS 里的中文原文。"""
 
     def __init__(self, tip: str, parent: QWidget | None = None, **kw: object) -> None:
         super().__init__(parent)
@@ -150,7 +150,7 @@ class HelpDot(QAbstractButton):
 
     def enterEvent(self, event) -> None:
         super().enterEvent(event)
-        self.explain()
+        self.update()
 
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
