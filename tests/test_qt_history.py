@@ -109,7 +109,7 @@ def test_ear_plays_pauses_and_mutes_speaker_channel(page):
     assert player.paused and ear.shown_icon == "ear"
     ear.click()
     assert not player.paused
-    page.bar.stop_button.click()
+    page.bar.stop()
     assert not player.playing and ear.shown_icon == "ear"
 
 

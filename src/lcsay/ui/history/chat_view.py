@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import time
-from functools import partial
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
@@ -35,7 +34,7 @@ from .common import (
 from .hub import Hub
 from .people import PeopleList
 from .player import PlayButton
-from .segments import SegmentEditor, part_numbers
+from .segments import SegmentEditor
 
 PAGE_SIZE = 150
 PANEL_W = 300
@@ -399,8 +398,8 @@ class ChatView(QWidget):
             ear.setObjectName("Ear")
             said.insertWidget(0 if mine else 1, ear, 0, Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(said)
-        if line["parts"] and line["audio"]:
-            self._parts(column, holder, line, shown)
+        if line["parts"] and line["audio"] and number in self.editing:
+            self._parts(column, holder, line)       # 分段只在按下多人按钮后露出来
 
         if mine:
             row.addStretch(3)
@@ -429,35 +428,13 @@ class ChatView(QWidget):
         button.setObjectName("MixedToggle")
         return button
 
-    def _parts(self, column: QVBoxLayout, holder: QWidget, line: dict,
-               shown: dict[int, dict]) -> None:
+    def _parts(self, column: QVBoxLayout, holder: QWidget, line: dict) -> None:
         number = line["id"]
-        if number in self.editing:
-            store = self.hub.store
-            audio = None if store is None else store.load_audio(number)
-            if audio is not None:
-                column.addWidget(SegmentEditor(self.hub, self.sid, line, audio,
-                                               self.editing[number], holder))
-            return
-        # 收着的时候只列认出来的几段
-        numbers = part_numbers(line["parts"])
-        for index, part in enumerate(line["parts"]):
-            person = shown.get(part.get("person"))
-            if person is None:
-                continue
-            name, color = self.hub.look(person)
-            item = QHBoxLayout()
-            item.setSpacing(6)
-            start, stop = part["s"], part["e"]
-            item.addWidget(PlayButton(
-                self.hub.bar, ("seg", number, start, stop),
-                partial(self.hub.play_range, number, start, stop, name),
-                tr("试听"), holder))
-            who = text_label(f"{numbers.get(index, '')}  {name}".strip(), "dim", holder)
-            who.setStyleSheet(f"color: {color}; background: transparent;")
-            item.addWidget(who)
-            item.addWidget(text_label(part.get("text", ""), "", holder, wrap=True), 1)
-            column.addLayout(item)
+        store = self.hub.store
+        audio = None if store is None else store.load_audio(number)
+        if audio is not None:
+            column.addWidget(SegmentEditor(self.hub, self.sid, line, audio,
+                                           self.editing[number], holder))
 
     def toggle_editor(self, number: int) -> None:
         if self.editing.pop(number, None) is None:

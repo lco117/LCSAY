@@ -331,7 +331,6 @@ QFrame[role="player"] {{
     background: {t.side}; border: 1px solid {t.border}; border-radius: 10px;
 }}
 QFrame[role="player"] QLabel {{ background: transparent; }}
-QToolButton[kind="stop"] {{ background: {t.danger}; border: 0; border-radius: 8px; }}
 QPushButton[kind="chip"] {{
     min-height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px;
 }}

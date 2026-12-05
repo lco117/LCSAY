@@ -187,15 +187,6 @@ class PlayerBar(QFrame):
         self.progress.setRange(0, 1000)
         self.progress.setFixedHeight(6)
         row.addWidget(self.progress, 1)
-        self.stop_button = QToolButton(self)
-        self.stop_button.setProperty("kind", "stop")
-        self.stop_button.setFixedSize(28, 28)
-        self.stop_button.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.stop_button.setToolTip(tr("停止"))
-        self.stop_button.setAccessibleName(tr("停止"))
-        self.stop_button.setIcon(icons.icon("stop", "#ffffff", 14, 3.5))
-        self.stop_button.clicked.connect(self.stop)
-        row.addWidget(self.stop_button)
         self.time = QLabel("", self)
         self.time.setProperty("role", "dim")
         row.addWidget(self.time)
@@ -297,7 +288,7 @@ class PlayerBar(QFrame):
             return
         total = max(0.001, player.duration)
         self.progress.setValue(round(min(1.0, player.position / total) * 1000))
-        self.time.setText(f"{player.position:.1f} / {player.duration:.1f} s")
+        self.time.setText(f"{player.position:.2f} / {player.duration:.2f} s")
         if not player.playing and not self._next():
             self.stop()
 
