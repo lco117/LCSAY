@@ -78,7 +78,7 @@ def test_skip_then_asks_for_model(setup, qtbot):
     ctx, _win, startup, messages = setup
     startup.start_wizard()
     startup.wizard.skip_button.click()
-    assert messages[-1] == "向导已跳过（「关于」页可以重看）"
+    assert messages[-1] == "向导已跳过（「通用与关于」页可以重看）"
     qtbot.waitUntil(lambda: ctx.host.active, timeout=2000)
     _button(ctx.host.card, "稍后").click()
     assert not ctx.host.active

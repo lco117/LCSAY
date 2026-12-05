@@ -32,7 +32,9 @@ class AsrPage(Page):
         self.models, _speaker = ensure_controllers(ctx)
         self._devices: list[dict] = []
         self._host_devices: list[dict] = []
-        self._build_recognition()
+        self._build_microphone()
+        self._build_trigger()
+        self._build_caption()
         self._build_model()
         self.body.addStretch(1)
         self.models.changed.connect(self._render_model)
@@ -40,11 +42,10 @@ class AsrPage(Page):
         self.refresh_devices()
         ctx.settings_changed.connect(self._on_setting)
 
-    # ---------- 识别参数 ----------
-    def _build_recognition(self) -> None:
-        card = Card(parent=self)
+    # ---------- 麦克风 ----------
+    def _build_microphone(self) -> None:
+        card = Card("麦克风", parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
-        self.form = form
         # 驱动单独一栏：同一支麦克风在四套接口下各出现一次，全塞一个下拉里会重名
         self.host_combo = Combo(card)
         self.host_combo.currentIndexChanged.connect(self._on_host_change)
@@ -64,6 +65,12 @@ class AsrPage(Page):
         self._monitor_timer.timeout.connect(self._show_monitor_level)
         self.device_combo.setSizePolicy(self.host_combo.sizePolicy())
         self._monitor_icon()
+        self.body.addWidget(card)
+
+    # ---------- 触发方式 ----------
+    def _build_trigger(self) -> None:
+        card = Card("触发方式", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
         form.combo("mode", "触发方式", [(k, MODE_LABELS[k]) for k in ("mute", "ptt", "hold")],
                    on_change=lambda _v: self._show_mute_rows())
         start = card.grid.count()
@@ -75,17 +82,12 @@ class AsrPage(Page):
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.changed.connect(self._show_mute_rows)
         self._show_mute_rows()
-        self.backend_combo = form.combo(
-            "asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
-            on_change=self._on_backend_picked)
-        self.bench_btn = QPushButton(tr("测试哪个快"), card)
-        self.bench_btn.clicked.connect(lambda: self.models.start_bench())
-        self.bench_label = QLabel("", card)
-        self.bench_label.setProperty("role", "hint")
-        self.bench_label.setWordWrap(True)
-        bench_row = hbox(self.bench_btn, self.bench_label)
-        bench_row.setStretch(1, 1)
-        form.add_row("", bench_row)
+        self.body.addWidget(card)
+
+    # ---------- 实时字幕 ----------
+    def _build_caption(self) -> None:
+        card = Card("实时字幕", "扬声器通道也用这里的字幕设置。", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
         form.check("live_caption", "实时字幕")
         form.spin("caption_step_ms", "字幕重识别间隔 ms（0=自动）", 0, 3000, 100)
         form.spin("caption_window_s", "字幕窗口秒数", 2, 30, 1)
@@ -233,6 +235,17 @@ class AsrPage(Page):
                     "首次使用要下载识别模型（约 811 MiB，可断点续传）。", more='首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。下载源可在下面切换；模型只影响识别，不影响翻译。识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。', parent=self)  # noqa: E501
         self.model_card = card
         form = FormBuilder(self.ctx, card.grid, card)
+        self.backend_combo = form.combo(
+            "asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
+            on_change=self._on_backend_picked)
+        self.bench_btn = QPushButton(tr("测试哪个快"), card)
+        self.bench_btn.clicked.connect(lambda: self.models.start_bench())
+        self.bench_label = QLabel("", card)
+        self.bench_label.setProperty("role", "hint")
+        self.bench_label.setWordWrap(True)
+        bench_row = hbox(self.bench_btn, self.bench_label)
+        bench_row.setStretch(1, 1)
+        form.add_row("", bench_row)
         self.model_label = QLabel("…", card)
         form.add_row("状态", self.model_label)
         self.mirror_combo = Combo(card)

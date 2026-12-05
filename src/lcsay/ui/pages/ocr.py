@@ -37,7 +37,7 @@ class OcrPage(Page):
             "ocr_enabled", "启用屏幕翻译", on_change=self._on_enabled)
         self.body.addWidget(head)
 
-        card = Card(parent=self)
+        card = Card("框选与识别", parent=self)
         self.detail_card = card
         form = FormBuilder(ctx, card.grid, card)
         form.hint("按快捷键 → 整屏变暗 → 拖出矩形松手：只识别这一次，识别完就停，"

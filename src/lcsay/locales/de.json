@@ -918,5 +918,16 @@
  "发送与悬浮条": "Senden & Overlay",
  "VR 头显": "VR-Headset",
  "通用与关于": "Allgemein & Info",
- "固定窗口": "Festes Fenster"
+ "固定窗口": "Festes Fenster",
+ "扬声器通道也用这里的字幕设置。": "Der Lautsprecher-Kanal nutzt diese Untertitel-Einstellungen mit.",
+ "引擎与接口": "Engine & Verbindung",
+ "语言": "Sprachen",
+ "发送节奏": "Sendetakt",
+ "译文格式": "Format der Übersetzung",
+ "VRChat 气泡": "VRChat-Chatbox",
+ "剪贴板": "Zwischenablage",
+ "框选与识别": "Auswählen & Erkennen",
+ "启动与更新": "Start & Updates",
+ "外观与语言": "Darstellung & Sprache",
+ "隐私": "Datenschutz"
 }

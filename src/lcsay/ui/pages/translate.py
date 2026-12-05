@@ -66,7 +66,7 @@ class TranslatePage(Page):
         self._mt_cancel: threading.Event | None = None
         self._mt_stage = ""
 
-        card = Card(parent=self)
+        card = Card("引擎与接口", parent=self)
         form = FormBuilder(ctx, card.grid, card)
         self.form = form
         # 本地 / 云端是两套互斥的端点配置：开关放最上面，一拨连配置一起换
@@ -95,7 +95,10 @@ class TranslatePage(Page):
         self._remote_rows += form.widgets_since(start)
 
         self._local_rows = self._build_local_rows(form, card)
+        self.body.addWidget(card)
 
+        card = Card("语言", parent=self)
+        form = FormBuilder(ctx, card.grid, card)
         # 源语言 → 目标语言 + 添加语言
         self.source_combo = form.combo("source_lang", None, lang_options(False),
                                        translate=False, width=150)
@@ -109,12 +112,20 @@ class TranslatePage(Page):
         form.add_row("源语言 → 目标语言",
                      hbox(self.source_combo, QLabel("→"), self.target_combo, 10, add_lang, -1))
 
+        self.body.addWidget(card)
+
+        card = Card("发送节奏", parent=self)
+        form = FormBuilder(ctx, card.grid, card)
         concurrency = form.spin("concurrency", None, 1, 4, 1, width=64)
         batch = form.spin("batch_sentences", None, 1, 5, 1, width=64)
         form.add_row("并发 / 并条句数", hbox(concurrency, batch, -1))
         form.spin("merge_below_chars", "短句并条上限字数", 0, 200, 10)
         form.spin("min_interval_s", "单条最短停留秒", 0.5, 30, 0.5)
         form.spin("timeout_s", "请求超时秒", 2, 60, 1)
+        self.body.addWidget(card)
+
+        card = Card("译文格式", parent=self)
+        form = FormBuilder(ctx, card.grid, card)
         form.check("show_source", "译文后面带上原文（译文 (原文)）")
         form.check("pinyin_enabled", "中文译文带拼音（中文 / 拼音 / (原文) 分三行）")
         form.text_area("pinyin_overrides", "拼音纠正", rows=3)

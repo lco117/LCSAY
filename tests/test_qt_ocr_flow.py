@@ -93,7 +93,7 @@ def test_pick_requires_enabled(qtbot, ctx):
     try:
         ctx.bridge.engine_event.emit("pick_ocr_region", {})
         assert flow.picker is None
-        assert any("图像识别没启用" in text for text in seen)
+        assert any("屏幕翻译没启用" in text for text in seen)
     finally:
         flow.close()
 

@@ -918,5 +918,16 @@
  "发送与悬浮条": "Send & overlay",
  "VR 头显": "VR headset",
  "通用与关于": "General & about",
- "固定窗口": "Fixed window"
+ "固定窗口": "Fixed window",
+ "扬声器通道也用这里的字幕设置。": "The speaker channel uses these caption settings too.",
+ "引擎与接口": "Engine & endpoint",
+ "语言": "Languages",
+ "发送节奏": "Pacing",
+ "译文格式": "Translation format",
+ "VRChat 气泡": "VRChat chatbox",
+ "剪贴板": "Clipboard",
+ "框选与识别": "Select & recognize",
+ "启动与更新": "Startup & updates",
+ "外观与语言": "Appearance & language",
+ "隐私": "Privacy"
 }
