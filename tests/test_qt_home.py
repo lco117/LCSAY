@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+from PySide6.QtCore import QPoint, Qt
 
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import ENGINE_DEEPL, Settings
@@ -86,6 +87,52 @@ def test_bubble_edit_commits_and_reverts(qtbot, ctx):
     assert len(page.bubble.editor.toPlainText()) == 144
     page.bubble.editor.cancelled.emit()
     assert calls[-1] == ("end", None) and page.bubble.view().stable == "hello world"
+    ctx.engine = None
+    win.allow_close()
+
+
+def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
+    calls: list[tuple] = []
+
+    class Engine:
+        def begin_bubble_edit(self, text):
+            calls.append(("begin", text))
+
+        def update_bubble_edit(self, text):
+            calls.append(("update", text))
+
+        def end_bubble_edit(self, text):
+            calls.append(("end", text))
+
+        def state(self):
+            return {}
+
+    win, page = _home(qtbot, ctx)
+    win.show()
+    ctx.engine = Engine()
+    bubble = page.bubble
+    middle = QPoint(bubble.width() // 2, 40)
+    bubble.grab()
+    qtbot.mouseClick(bubble, Qt.MouseButton.LeftButton, pos=middle)
+    assert bubble.editor is None                    # 空闲提示点不动
+    bubble.show_sent("hello wrold")
+    bubble.grab()
+    qtbot.mouseMove(bubble, middle)
+    assert bubble.cursor().shape() == Qt.CursorShape.PointingHandCursor
+    qtbot.mouseClick(bubble, Qt.MouseButton.LeftButton, pos=middle)
+    editor = bubble.editor
+    assert editor is not None
+    qtbot.mouseClick(editor.viewport(), Qt.MouseButton.LeftButton)
+    assert bubble.editor is editor                  # 点在框里照常打字
+    editor.setPlainText("hello world")
+    qtbot.mouseClick(page.table_hint, Qt.MouseButton.LeftButton)     # 点一行普通文字
+    assert bubble.editor is None and bubble.view().stable == "hello world"
+    assert [c for c in calls if c[0] == "end"] == [("end", "hello world")]
+    page.edit_bubble()
+    bubble.editor.setPlainText("  ")
+    page.search.setFocus()                          # 焦点走了也算；删空按放弃算
+    assert bubble.editor is None and bubble.view().stable == "hello world"
+    assert calls[-1] == ("end", None)
     ctx.engine = None
     win.allow_close()
 

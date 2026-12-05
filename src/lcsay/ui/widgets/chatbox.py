@@ -14,11 +14,13 @@ import html
 import time
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
+    QFocusEvent,
     QFont,
     QKeyEvent,
+    QMouseEvent,
     QPainter,
     QPainterPath,
     QPen,
@@ -26,7 +28,7 @@ from PySide6.QtGui import (
     QTextDocument,
     QTextOption,
 )
-from PySide6.QtWidgets import QPlainTextEdit, QSizePolicy, QWidget
+from PySide6.QtWidgets import QApplication, QPlainTextEdit, QSizePolicy, QWidget
 
 from ...i18n import tr
 from ..theme import current_tokens
@@ -120,7 +122,7 @@ class BubbleState:
 
 
 class BubbleEditor(QPlainTextEdit):
-    """盖在气泡上的输入框：回车确认，Shift+回车换行，Esc 放弃。"""
+    """盖在气泡上的输入框：回车或点别处保存，Shift+回车换行，Esc 放弃。"""
 
     committed = Signal(str)
     cancelled = Signal()
@@ -135,6 +137,52 @@ class BubbleEditor(QPlainTextEdit):
         self.setAccessibleName(tr("修正气泡内容"))
         self.textChanged.connect(self._limit)
         self.moveCursor(QTextCursor.MoveOperation.End)
+        self._closed = False
+        application = QApplication.instance()
+        if application is not None:
+            # 点在空白、文字这类不抢焦点的地方不会有 focusOut，得盯着全局的按下
+            application.installEventFilter(self)
+
+    def close_edit(self) -> None:
+        """收尾了：之后的失焦、别处点击都不再算数。"""
+        self._closed = True
+        application = QApplication.instance()
+        if application is not None:
+            application.removeEventFilter(self)
+
+    def commit(self) -> None:
+        """保存并结束；删空了当作放弃（chatbox 发不了空消息）。"""
+        if self._closed:
+            return
+        self.close_edit()
+        text = self.toPlainText()
+        if text.strip():
+            self.committed.emit(text)
+        else:
+            self.cancelled.emit()
+
+    def _is_outside(self, watched: QObject, event: QEvent) -> bool:
+        if not isinstance(watched, QWidget) or watched is self or self.isAncestorOf(watched):
+            return False
+        if QApplication.activePopupWidget() is not None:       # 输入框自己的右键菜单
+            return False
+        if watched.isAncestorOf(self) and isinstance(event, QMouseEvent):
+            # 输入框没收下的按下会传给父控件：落点还在框里就不算点别处
+            point = self.mapFromGlobal(event.globalPosition().toPoint())
+            return not self.rect().contains(point)
+        return True
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if (event.type() in (QEvent.Type.MouseButtonPress,
+                             QEvent.Type.NonClientAreaMouseButtonPress)
+                and self._is_outside(watched, event)):
+            self.commit()
+        return super().eventFilter(watched, event)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        super().focusOutEvent(event)
+        if event.reason() != Qt.FocusReason.PopupFocusReason:  # 切去别的窗口也算点别处
+            self.commit()
 
     def _limit(self) -> None:
         text = self.toPlainText()
@@ -147,7 +195,7 @@ class BubbleEditor(QPlainTextEdit):
             self.cancelled.emit()
         elif (event.key() in (Qt.Key.Key_Return, Qt.Key.Key_Enter)
                 and not event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
-            self.committed.emit(self.toPlainText())
+            self.commit()
         else:
             super().keyPressEvent(event)
             return
@@ -162,7 +210,7 @@ class BubbleEditor(QPlainTextEdit):
 
 
 class ChatboxBubble(QWidget):
-    #: 双击已经发出去的气泡
+    #: 点了一下已经发出去的气泡
     edit_requested = Signal()
     editor: BubbleEditor | None = None
 
@@ -180,6 +228,7 @@ class ChatboxBubble(QWidget):
     def end_edit(self, text: str | None = None) -> None:
         editor, self.editor = self.editor, None
         if editor is not None:
+            editor.close_edit()
             editor.hide()
             editor.deleteLater()
         if text is not None and self.state.message is not None:
@@ -199,9 +248,33 @@ class ChatboxBubble(QWidget):
         self._place_editor()
         super().resizeEvent(event)
 
-    def mouseDoubleClickEvent(self, event) -> None:
-        self.edit_requested.emit()
-        super().mouseDoubleClickEvent(event)
+    def _clickable(self, point: QPointF) -> bool:
+        """指着一条已经发出去、还没在改的气泡。"""
+        return (self.editor is None and self.view().mode == SENT
+                and self._body.contains(point))
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if self._clickable(event.position()):
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
+        super().mouseMoveEvent(event)
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        self._pressed = (event.button() == Qt.MouseButton.LeftButton
+                         and self._clickable(event.position()))
+        if self._pressed:
+            event.accept()
+            return
+        super().mousePressEvent(event)
+
+    def mouseReleaseEvent(self, event: QMouseEvent) -> None:
+        pressed, self._pressed = self._pressed, False
+        if pressed and self._clickable(event.position()):
+            self.unsetCursor()
+            self.edit_requested.emit()
+            return
+        super().mouseReleaseEvent(event)
 
     def __init__(self, idle_text: str, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -209,6 +282,9 @@ class ChatboxBubble(QWidget):
         self.state = BubbleState()
         self._step = 0
         self._shown = View(IDLE)
+        self._body = QRectF()                   # 上一次画出来的气泡框，点击只认它
+        self._pressed = False
+        self.setMouseTracking(True)
         self.setFixedHeight(HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
         self._timer = QTimer(self)
@@ -307,6 +383,7 @@ class ChatboxBubble(QWidget):
         left = (self.width() - width) / 2
         top = max(0.0, (HEIGHT - height - TAIL_H - FOOT_H) / 2)
 
+        self._body = QRectF(left, top, width, height)
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath()

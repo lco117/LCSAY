@@ -432,7 +432,7 @@ class HomePage(Page):
         layout.addWidget(caption, 0, Qt.AlignmentFlag.AlignTop)
         self.bubble = ChatboxBubble(CAPTION_IDLE, card)
         self.bubble.edit_requested.connect(self.edit_bubble)
-        self.bubble.setToolTip(tr("双击或按「{hk}」修正这条", hk=format_hotkey(
+        self.bubble.setToolTip(tr("点一下或按「{hk}」修正这条", hk=format_hotkey(
             self.ctx.settings.edit_hotkey or HOTKEY_DEFAULTS["edit_hotkey"])))
         self.ctx.bridge.engine_event.connect(self._on_bubble_event)
         layout.addWidget(self.bubble, 1)
@@ -455,7 +455,7 @@ class HomePage(Page):
         editor.textChanged.connect(lambda: engine.update_bubble_edit(editor.toPlainText()))
         editor.committed.connect(self._commit_bubble)
         editor.cancelled.connect(self._cancel_bubble)
-        self.ctx.flash(tr("正在修正气泡：回车确认，Esc 还原；新的译文先排队"))
+        self.ctx.flash(tr("正在修正气泡：回车或点别处保存，Esc 还原；新的译文先排队"))
 
     def _commit_bubble(self, text: str) -> None:
         if self.ctx.engine is not None:
