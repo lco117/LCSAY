@@ -241,6 +241,7 @@ class PlayerBar(QFrame):
                 return False
             self.current = key
             self.who.setText(label)
+            self.who.setVisible(bool(label))
             self.show()
             self.timer.start()
             self._sync_toggle()

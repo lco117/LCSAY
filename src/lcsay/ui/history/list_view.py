@@ -321,7 +321,7 @@ class SessionList(QWidget):
         store = self.hub.store
         if store is None:
             return
-        self.hub.bar.play([self.hub.line_clip(line, clock(line["ts"]))
+        self.hub.bar.play([self.hub.line_clip(line, "")
                            for line in store.lines(sid) if line["audio"]], owner=("session", sid))
 
     def _menu(self, item: dict, at: QPoint) -> QMenu:
