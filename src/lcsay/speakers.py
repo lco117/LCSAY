@@ -30,8 +30,9 @@ SHOW_LINES = 2
 STATUS_UNSURE = "unsure"
 NEW_PERSON = -1                         # assign() 里表示「新建一个人」
 
-#: 按编号轮着用的人物颜色（深浅两套主题上都看得清）
-COLORS = ("#4f9dff", "#2fb67f", "#e8953a", "#c466a8", "#22b0c9", "#e0605f", "#8d7ce8", "#a3a83a")
+#: 按编号轮着用的人物颜色（深浅两套主题上都看得清）。
+#: 蓝色留给「我」，别人从绿色起
+COLORS = ("#2fb67f", "#e8953a", "#c466a8", "#e0605f", "#8d7ce8", "#d9c04a", "#e583a6", "#9aa83a")
 
 
 def color_for(number: int) -> str:

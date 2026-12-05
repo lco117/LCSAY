@@ -152,6 +152,65 @@ def restyle(widget: QWidget) -> None:
     style.polish(widget)
 
 
+BUCKETS = 20                     # 一场会话切成几段画热闹程度
+
+
+def activity(voices: Sequence[tuple[float, Sequence[object]]],
+             buckets: int = BUCKETS) -> list[dict[object, float]]:
+    """把「每句是谁说的」按时间分段：每段里各人几句（几个人合说的一句平分）。"""
+    out: list[dict[object, float]] = [{} for _ in range(buckets)]
+    if not voices:
+        return out
+    first = voices[0][0]
+    span = max(voices[-1][0] - first, 1e-6)
+    for ts, keys in voices:
+        slot = out[min(buckets - 1, int((ts - first) / span * buckets))]
+        for key in keys:
+            slot[key] = slot.get(key, 0.0) + 1.0 / len(keys)
+    return out
+
+
+class ActivityBars(QWidget):
+    """一排小柱子：高度是那段时间的句数，柱子里按人分颜色。`columns`：[[(句数, 颜色)]]。"""
+
+    HEIGHT = 30
+
+    def __init__(self, columns: Sequence[Sequence[tuple[float, str]]],
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.columns = [list(c) for c in columns]
+        self.setFixedHeight(self.HEIGHT)
+
+    def paintEvent(self, _event) -> None:
+        top = max((sum(w for w, _c in c) for c in self.columns), default=0.0)
+        if not self.columns:
+            return
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        step = self.width() / len(self.columns)
+        for index, column in enumerate(self.columns):
+            total = sum(w for w, _c in column)
+            box = QRectF(index * step, 0, max(1.0, step - 2), 2.0)
+            if total <= 0:                          # 这段没人说话：留一道浅底
+                box.moveBottom(self.height())
+                painter.fillRect(box, QColor(current_tokens().border))
+                continue
+            height = max(3.0, self.height() * total / top)
+            box.setHeight(height)
+            box.moveBottom(self.height())
+            clip = QPainterPath()
+            clip.addRoundedRect(box, 1.5, 1.5)
+            painter.save()
+            painter.setClipPath(clip)
+            y = box.bottom()
+            for weight, color in column:
+                part = height * weight / total
+                y -= part
+                painter.fillRect(QRectF(box.x(), y, box.width(), part + 0.5), QColor(color))
+            painter.restore()
+        painter.end()
+
+
 class ElidedLabel(QLabel):
     """一行放不下就在末尾打省略号；`text()` 还是完整的。"""
 
@@ -246,11 +305,14 @@ class AvatarStack(Avatar):
     STEP = 0.6                      # 相邻两个错开直径的几成
 
     def __init__(self, faces: Sequence[tuple[str, str]], size: int = 30,
-                 parent: QWidget | None = None) -> None:
+                 parent: QWidget | None = None, ring: str = "",
+                 step: float = STEP) -> None:
         super().__init__("", "#000000", size, parent)
+        self.step = step
         self.faces = list(faces)
+        self.ring = ring or current_tokens().bg       # 描边用底下那层的颜色
         self.letter = "".join(letter for letter, _color in self.faces)
-        self.setFixedSize(size + int(size * self.STEP) * (len(self.faces) - 1), size)
+        self.setFixedSize(size + int(size * step) * (len(self.faces) - 1), size)
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -262,8 +324,8 @@ class AvatarStack(Avatar):
         painter.setFont(font)
         for index in range(len(self.faces) - 1, -1, -1):
             letter, color = self.faces[index]
-            circle = QRectF(index * int(size * self.STEP), 0, size, size).adjusted(1, 1, -1, -1)
-            painter.setPen(QPen(QColor(current_tokens().bg), 2))      # 描一圈底色分开两张
+            circle = QRectF(index * int(size * self.step), 0, size, size).adjusted(1, 1, -1, -1)
+            painter.setPen(QPen(QColor(self.ring), 2))                # 描一圈底色分开两张
             painter.setBrush(QColor(color))
             painter.drawEllipse(circle)
             painter.setPen(QColor("#071018"))
@@ -292,13 +354,13 @@ def is_unmarked(line: dict, shown: dict[int, dict]) -> bool:
 
 
 class ShareBar(QWidget):
-    """各人发言占比条。`parts`：[(权重, 颜色)]。"""
+    """百分百横条：各人说了几句按比例分颜色。`parts`：[(权重, 颜色)]。"""
 
     def __init__(self, parts: Sequence[tuple[float, str]],
                  parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.parts = [(max(0.0, w), c) for w, c in parts]
-        self.setFixedHeight(6)
+        self.setFixedHeight(8)
 
     def paintEvent(self, _event) -> None:
         total = sum(weight for weight, _color in self.parts)
@@ -307,7 +369,7 @@ class ShareBar(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         clip = QPainterPath()
-        clip.addRoundedRect(QRectF(self.rect()), 3, 3)
+        clip.addRoundedRect(QRectF(self.rect()), 4, 4)
         painter.setClipPath(clip)
         x = 0.0
         for weight, color in self.parts:

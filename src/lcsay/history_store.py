@@ -207,7 +207,7 @@ class HistoryStore:
             first = self._rows(
                 "SELECT channel, src, person FROM lines WHERE session=? ORDER BY ts, id LIMIT 40",
                 (sid,))
-            item["preview"] = first[:2]
+            item["voices"] = self.voices(sid)
             item["sample"] = [row["src"] for row in first]          # 卡片上猜语言用
         return out
 
@@ -219,6 +219,29 @@ class HistoryStore:
             "COALESCE(p.name,'') AS name, COALESCE(p.number,0) AS number, COUNT(*) AS lines, "
             "SUM(l.seconds) AS seconds FROM lines l LEFT JOIN people p ON p.id=l.person "
             "WHERE l.session=? GROUP BY 1, 2 ORDER BY lines DESC", (sid,))
+
+    def voices(self, sid: str) -> list[tuple[float, list[tuple[str, int]]]]:
+        """本场每一句是谁说的：`(时刻, [(kind, 人物号)])`，kind 同 `shares`。
+
+        没标整句、但切出的段标了人的，算在那几个人头上；还有段没标就再带一个未标记。
+        """
+        known = {r["id"] for r in self._rows("SELECT id FROM people WHERE number>0")}
+        out = []
+        for row in self._rows("SELECT ts, channel, person, parts FROM lines WHERE session=? "
+                              "ORDER BY ts, id", (sid,)):
+            if row["channel"] == "mic":
+                found = [("me", 0)]
+            elif row["person"] in known:
+                found = [("person", row["person"])]
+            else:
+                parts = self._decode(row)["parts"]
+                ids = dict.fromkeys(p.get("person") for p in parts if p.get("person") in known)
+                found = [("person", pid) for pid in ids]
+                if not found or any(p.get("kind") == "voice" and p.get("person") not in known
+                                    for p in parts):
+                    found.append(("unknown", 0))
+            out.append((row["ts"], found))
+        return out
 
     def rename_session(self, sid: str, title: str) -> None:
         """空串 = 回到自动起的名字。"""

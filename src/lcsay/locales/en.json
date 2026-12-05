@@ -911,5 +911,13 @@
   "具体收集哪些内容": "Exactly what is collected",
   "设备": "Device",
   "正在下载说话人识别模型（{size}），装好后自动开始认人": "Downloading the speaker model ({size}); identification starts when it is ready",
-  "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）": "With identification on, it downloads automatically the first time you use the speaker channel; or click “Download model” now (to {path})"
+  "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）": "With identification on, it downloads automatically the first time you use the speaker channel; or click “Download model” now (to {path})",
+  "卡片": "Cards",
+  "列表": "List",
+  "编号": "No.",
+  "名称": "Name",
+  "发言占比": "Who spoke",
+  "时长": "Length",
+  "句数": "Lines",
+  "人物": "People"
 }

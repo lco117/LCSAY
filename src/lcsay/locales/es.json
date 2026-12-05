@@ -911,5 +911,13 @@
   "具体收集哪些内容": "Qué se recopila exactamente",
   "设备": "Dispositivo",
   "正在下载说话人识别模型（{size}），装好后自动开始认人": "Descargando el modelo de hablantes ({size}); la identificación empieza al terminar",
-  "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）": "Con la identificación activa se descarga solo al usar el canal por primera vez; o pulsa «Descargar modelo» ahora (en {path})"
+  "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）": "Con la identificación activa se descarga solo al usar el canal por primera vez; o pulsa «Descargar modelo» ahora (en {path})",
+  "卡片": "Tarjetas",
+  "列表": "Lista",
+  "编号": "N.º",
+  "名称": "Nombre",
+  "发言占比": "Quién habló",
+  "时长": "Duración",
+  "句数": "Frases",
+  "人物": "Personas"
 }

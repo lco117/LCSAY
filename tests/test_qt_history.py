@@ -80,7 +80,7 @@ def texts(widget):
 def test_list_shows_card_and_opens_chat(page, qtbot):
     assert list(page.sessions.cards) == [page.sid]
     assert "#1  <b>对方</b>的话" in texts(page.sessions)       # 尖括号原样显示
-    assert "我说的话" in texts(page.sessions)
+    assert "我说的话" not in texts(page.sessions)              # 卡片上不放开头那句
     page.sessions.cards[page.sid].clicked.emit()
     assert page.stack.currentWidget() is page.chat
     assert list(page.chat.bubbles) == list(page.lines)
@@ -210,6 +210,42 @@ def test_session_cards_have_names_stars_and_search(page, qtbot):
     assert page.chat.title.text() == "#1  周末闲聊" and not page.chat.star.isChecked()
     page.chat.star.click()
     assert store.session(page.sid)["pinned"] and page.chat.star.isChecked()
+
+
+def test_card_bars_are_split_by_speaker_over_time(page):
+    from lcsay.ui.history.common import ActivityBars, activity
+
+    voices = [(0.0, [("me", 0)]), (1.0, [("person", 1), ("unknown", 0)]), (100.0, [("me", 0)])]
+    slots = activity(voices, 4)
+    assert slots[0] == {("me", 0): 1.0, ("person", 1): 0.5, ("unknown", 0): 0.5}
+    assert slots[1] == slots[2] == {} and slots[3] == {("me", 0): 1.0}
+    store = page.hub.store
+    # 三句：我、认出来的人、一句切段里一半认出来
+    found = [keys for _ts, keys in store.voices(page.sid)]
+    assert found == [[("me", 0)], [("person", page.pid)], [("person", page.pid)]]
+    bars = page.sessions.cards[page.sid].findChild(ActivityBars)
+    colors = {c for column in bars.columns for _w, c in column}
+    assert len(colors) == 2                             # 我和他两种颜色
+
+
+def test_list_can_switch_to_rows_and_remembers(page, qtbot):
+    from lcsay.ui.history.common import ShareBar
+
+    assert page.ctx.settings.history_view == "cards"
+    page.sessions.views["rows"].click()
+    assert page.ctx.settings.history_view == "rows"
+    row = page.sessions.cards[page.sid]
+    bar = row.findChild(ShareBar)
+    assert sorted(w for w, _c in bar.parts) == [1.0, 2.0]      # 按句数分
+    assert row.findChild(QLabel, "SessionTitle").text() == "<b>对方</b>的话"
+    page.resize(1100, 700)
+    qtbot.waitUntil(lambda: all(not c.isHidden() for c in page.sessions.rows[1]))
+    page.resize(560, 700)
+    qtbot.waitUntil(lambda: page.sessions.rows[1][5].isHidden())
+    with qtbot.waitSignal(page.sessions.opened):
+        row.clicked.emit()
+    page.sessions.views["cards"].click()
+    assert page.ctx.settings.history_view == "cards" and not page.sessions.rows
 
 
 def test_playing_a_whole_session_shows_no_time_label(page, qtbot):

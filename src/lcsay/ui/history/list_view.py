@@ -1,9 +1,10 @@
-"""会话列表：按天分组的卡片，带时长、语言、各人发言占比、开头几句和录音情况。"""
+"""会话列表：两种样子。卡片按天分组，带按人分色的热闹程度；列表一场一行，带发言占比。"""
 
 from __future__ import annotations
 
 import math
 import time
+from dataclasses import dataclass
 from html import escape
 
 from PySide6.QtCore import QPoint, Qt, QTimer, Signal
@@ -28,10 +29,13 @@ from ...settings import LANG_LABELS
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR
 from ..widgets.controls import Combo
 from .common import (
+    ActivityBars,
+    AvatarStack,
     ClickFrame,
     ElidedLabel,
     ScrollBody,
     ShareBar,
+    activity,
     clear_layout,
     clock,
     day_label,
@@ -49,6 +53,26 @@ from .player import PlayButton
 PAGE_SIZE = 40
 CARD_MIN_W = 270             # 卡片最窄这么宽，放得下几张就排几列
 CARD_GAP = 10
+CARDS, ROWS = "cards", "rows"
+FACE = 24
+MAX_FACES = 4
+FACE_STEP = 0.8              # 叠得浅一点，每个头像上的字都看得见
+CLEAN_SOON_DAYS = 7          # 录音快到期了才提醒
+#: 列表各列：(表头, 宽度；0 = 吃掉剩下的)
+COLUMNS = (("", 28), ("编号", 38), ("名称", 0), ("发言占比", 150), ("时间", 88),
+           ("时长", 78), ("句数", 44), ("人物", 84), ("", 28), ("", 28))
+NAME_COL, SHARE_COL = 2, 3
+#: 窄了先收这两列：(列号, 列表至少这么宽才显示)
+OPTIONAL = ((5, 760), (7, 680))
+
+
+@dataclass
+class Speaker:
+    key: tuple[str, int]
+    name: str
+    letter: str
+    color: str
+    lines: float
 SINCE = (("全部时间", 0), ("今天", 1), ("最近 7 天", 7), ("最近 30 天", 30))
 
 
@@ -73,6 +97,7 @@ class SessionList(QWidget):
         self.cards: dict[str, ClickFrame] = {}
         self.columns = 0
         self._days: list[tuple[QGridLayout, list[ClickFrame]]] = []
+        self.rows: list[list[QWidget]] = []         # 列表样式的各行单元格（含表头）
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(10)
@@ -85,6 +110,16 @@ class SessionList(QWidget):
         self.usage.setProperty("role", "dim")
         head.addWidget(self.usage)
         head.addStretch(1)
+        self.views: dict[str, QPushButton] = {}
+        for key, text in ((CARDS, "卡片"), (ROWS, "列表")):
+            button = QPushButton(tr(text), self)
+            button.setProperty("kind", "chip")
+            button.setCheckable(True)
+            button.setChecked(hub.ctx.settings.history_view == key)
+            button.clicked.connect(lambda _c=False, k=key: self.set_view(k))
+            head.addWidget(button)
+            self.views[key] = button
+        head.addSpacing(8)
         voices = QPushButton(tr("声纹库"), self)
         voices.clicked.connect(self.voices_requested)
         head.addWidget(voices)
@@ -132,6 +167,16 @@ class SessionList(QWidget):
         self.since.currentIndexChanged.connect(lambda _i: self.render_list())
         self.favorite.toggled.connect(lambda _on: self.render_list())
 
+    def set_view(self, view: str) -> None:
+        """卡片 / 列表，记住选的哪个。"""
+        for key, button in self.views.items():
+            button.setChecked(key == view)
+        s = self.hub.ctx.settings
+        if s.history_view != view:
+            s.history_view = view
+            self.hub.ctx.schedule_save()
+            self.render_list()
+
     def _fill_people(self) -> None:
         store = self.hub.store
         chosen = self.person.currentData()
@@ -150,7 +195,7 @@ class SessionList(QWidget):
 
     def render_list(self) -> None:
         clear_layout(self.list)
-        self.cards, self._days = {}, []
+        self.cards, self._days, self.rows = {}, [], []
         store = self.hub.store
         sessions = [] if store is None else store.sessions(
             person=self.person.currentData() or None,
@@ -169,8 +214,26 @@ class SessionList(QWidget):
             empty.setProperty("role", "hint")
             empty.setWordWrap(True)
             self.list.addWidget(empty)
+        if s.history_view == ROWS:
+            if sessions:
+                self.list.addWidget(self._table(sessions[:self.limit]))
+        else:
+            self._grids(sessions[:self.limit])
+        if len(sessions) > self.limit:
+            more = QPushButton(tr("显示更早的会话"), self)
+            more.clicked.connect(self._more)
+            self.list.addWidget(more)
+        self.list.addStretch(1)
+        self.columns = 0
+        self._fit()
+
+    def _more(self) -> None:
+        self.limit += PAGE_SIZE
+        self.render_list()
+
+    def _grids(self, sessions: list[dict]) -> None:
         day = ""
-        for item in sessions[:self.limit]:
+        for item in sessions:
             label = day_label(item["started"])
             if label != day:
                 day = label
@@ -182,17 +245,14 @@ class SessionList(QWidget):
                 self.list.addLayout(grid)
                 self._days.append((grid, []))
             self._days[-1][1].append(self._card(item))
-        self.columns = 0
-        self._place_cards()
-        if len(sessions) > self.limit:
-            more = QPushButton(tr("显示更早的会话"), self)
-            more.clicked.connect(self._more)
-            self.list.addWidget(more)
-        self.list.addStretch(1)
 
-    def _more(self) -> None:
-        self.limit += PAGE_SIZE
-        self.render_list()
+    def _fit(self) -> None:
+        """按现在的宽度摆：卡片决定一行几张，列表决定收不收次要的列。"""
+        self._place_cards()
+        width = self.area.viewport().width()
+        for cells in self.rows:
+            for column, need in OPTIONAL:
+                cells[column].setVisible(width >= need)
 
     def _place_cards(self) -> None:
         """按现在的宽度决定一行排几张，列数变了才重摆。"""
@@ -220,11 +280,11 @@ class SessionList(QWidget):
 
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
-        self._place_cards()
+        self._fit()
 
     def showEvent(self, event) -> None:
         super().showEvent(event)
-        QTimer.singleShot(0, self, self._place_cards)
+        QTimer.singleShot(0, self, self._fit)
 
     def _tags(self, item: dict) -> list[str]:
         s = self.hub.ctx.settings
@@ -237,85 +297,199 @@ class SessionList(QWidget):
             tags.append(tr("{n} 个待命名", n=unnamed))
         if not item["pinned"] and item["recorded"] and s.history_keep_days > 0:
             left = math.ceil((item["ended"] + s.history_keep_days * DAY_S - time.time()) / DAY_S)
-            tags.append(tr("录音 {n} 天后清理", n=max(0, left)))
+            if left <= CLEAN_SOON_DAYS:
+                tags.append(tr("录音 {n} 天后清理", n=max(0, left)))
         return tags
 
-    def _card(self, item: dict) -> ClickFrame:
-        sid = item["id"]
-        card = ClickFrame("session", self)
-        card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
-        card.clicked.connect(lambda: self.opened.emit(sid))
-        column = QVBoxLayout(card)
-        column.setContentsMargins(12, 8, 8, 10)
-        column.setSpacing(4)
-
-        looks = []
-        for share in item["shares"]:
-            if share["kind"] == "me":
-                looks.append((tr("我"), ME_COLOR, share))
-            elif share["kind"] == "person":
-                name, color = self.hub.look(share)
-                looks.append((name, color, share))
+    def _speakers(self, item: dict) -> list[Speaker]:
+        """本场说过话的人，句数多的在前；颜色和头像同聊天页一致。"""
+        counts: dict[tuple[str, int], float] = {}
+        for _ts, keys in item["voices"]:
+            for key in keys:
+                counts[key] = counts.get(key, 0.0) + 1.0 / len(keys)
+        store = self.hub.store
+        found = []
+        for key, lines in sorted(counts.items(), key=lambda kv: -kv[1]):
+            kind, pid = key
+            if kind == "me":
+                name, color, letter = tr("我"), ME_COLOR, tr("我")
+            elif kind == "person":
+                person = None if store is None else store.person(pid)
+                name, color = self.hub.look(person)
+                letter = self.hub.letter(person)
             else:
-                looks.append((tr("未标记"), UNKNOWN_COLOR, share))
+                name, color, letter = tr("未标记"), UNKNOWN_COLOR, "?"
+            found.append(Speaker(key, name, letter, color, lines))
+        return found
+
+    def _faces(self, speakers: list[Speaker], parent: QWidget) -> QWidget:
+        shown = speakers[:MAX_FACES]
+        faces = AvatarStack([(x.letter, x.color) for x in shown] or [("?", UNKNOWN_COLOR)],
+                            FACE, parent, ring=self.hub.ctx.tokens.surface, step=FACE_STEP)
+        faces.setObjectName("Faces")
+        faces.setToolTip(self._legend(speakers))
+        return faces
+
+    @staticmethod
+    def _legend(speakers: list[Speaker]) -> str:
+        return "\n".join(f"{x.name} {tr('{n} 句', n=round(x.lines))}" for x in speakers)
+
+    @staticmethod
+    def _details(item: dict) -> str:
+        """卡片上放不下的：起止时间、语言、录音大小。"""
+        text = [f"{clock(item['started'], False)} – {clock(item['ended'], False)}"]
+        codes = " · ".join(tr(LANG_LABELS.get(c, c)) for c in guess_languages(item["sample"]))
+        if codes:
+            text.append(codes)
+        if item["bytes"]:
+            text.append(tr("录音 {size}", size=size_label(item["bytes"])))
+        return "\n".join(text)
+
+    def _name(self, item: dict) -> str:
         named = [x["name"] for x in item["shares"] if x["kind"] == "person" and x["name"]]
+        return session_title(item, named, item["sample"])
+
+    def _frame(self, sid: str, role: str) -> ClickFrame:
+        frame = ClickFrame(role, self)
+        frame.clicked.connect(lambda: self.opened.emit(sid))
+        self.cards[sid] = frame
+        return frame
+
+    def _star(self, item: dict, parent: QWidget) -> QWidget:
+        star = star_button(bool(item["pinned"]), parent)
+        star.clicked.connect(
+            lambda _c=False: self.hub.set_favorite(item["id"], not item["pinned"]))
+        return star
+
+    def _more_button(self, item: dict, parent: QWidget) -> QWidget:
+        more = icon_button("more", tr("更多"), parent)
+        more.clicked.connect(
+            lambda: self._menu(item, more.mapToGlobal(QPoint(0, more.height()))))
+        return more
+
+    def _play_button(self, item: dict, parent: QWidget) -> PlayButton:
+        sid = item["id"]
+        play = PlayButton(self.hub.bar, ("session", sid), lambda: self._play(sid),
+                          tr("连续播放这场会话"), parent)
+        play.setEnabled(bool(item["recorded"]))
+        return play
+
+    def _chips(self, item: dict, row: QHBoxLayout, parent: QWidget) -> None:
+        for tag in self._tags(item):
+            chip = QLabel(f" {tag} ", parent)
+            chip.setProperty("role", "chip")
+            row.addWidget(chip)
+
+    def _card(self, item: dict) -> ClickFrame:
+        card = self._frame(item["id"], "session")
+        card.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Preferred)
+        column = QVBoxLayout(card)
+        column.setContentsMargins(12, 8, 8, 8)
+        column.setSpacing(6)
 
         top = QHBoxLayout()
         top.setSpacing(0)
-        title = session_title(item, named, item["sample"])
+        title = self._name(item)
         heading = ElidedLabel(title, "h3", card)
         heading.setObjectName("SessionTitle")
         heading.setToolTip(escape(title))
         top.addWidget(heading, 1)
-        star = star_button(bool(item["pinned"]), card)
-        star.clicked.connect(lambda _c=False: self.hub.set_favorite(sid, not item["pinned"]))
-        top.addWidget(star)
-        more = icon_button("more", tr("更多"), card)
-        more.clicked.connect(
-            lambda: self._menu(item, more.mapToGlobal(QPoint(0, more.height()))))
-        top.addWidget(more)
+        top.addWidget(self._star(item, card))
+        top.addWidget(self._more_button(item, card))
         column.addLayout(top)
 
-        codes = " · ".join(tr(LANG_LABELS.get(c, c)) for c in guess_languages(item["sample"]))
-        meta = [f"{clock(item['started'], False)} – {clock(item['ended'], False)}",
-                duration_label(item["ended"] - item["started"]), tr("{n} 句", n=item["lines"])]
-        if codes:
-            meta.append(codes)
-        if item["bytes"]:
-            meta.append(tr("录音 {size}", size=size_label(item["bytes"])))
-        column.addWidget(text_label(" · ".join(meta), "dim", card, wrap=True))
+        meta = text_label(" · ".join([clock(item["started"], False),
+                                      duration_label(item["ended"] - item["started"]),
+                                      tr("{n} 句", n=item["lines"])]), "dim", card, wrap=True)
+        meta.setToolTip(self._details(item))
+        column.addWidget(meta)
 
-        column.addWidget(ShareBar([(x["seconds"] or x["lines"], c) for _n, c, x in looks], card))
-        # 图例要能换行，用一条富文本；人名是用户填的，得转义
-        entries = []
-        for name, color, share in looks[:4]:
-            text = escape(f"{name} {tr('{n} 句', n=share['lines'])}").replace(" ", "&nbsp;")
-            entries.append(f'<span style="color:{color}">●</span>&nbsp;{text}')
-        if len(looks) > 4:
-            entries.append(f"+{len(looks) - 4}")
-        legend = text_label("", "dim", card, wrap=True)
-        legend.setTextFormat(Qt.TextFormat.RichText)
-        legend.setText("&nbsp;&nbsp; ".join(entries))
-        column.addWidget(legend)
-        spoken = [x["src"].replace("\n", " ") for x in item["preview"]]
-        for text in [x for x in spoken if x not in title][:1]:      # 别和名字重复
-            column.addWidget(ElidedLabel(text, "hint", card))
+        speakers = self._speakers(item)
+        order = {x.key: x for x in speakers}
+        bars = ActivityBars(
+            [[(slot[key], order[key].color) for key in order if key in slot]
+             for slot in activity(item["voices"])], card)
+        bars.setToolTip(self._legend(speakers))
+        column.addWidget(bars)
         column.addStretch(1)
 
         bottom = QHBoxLayout()
         bottom.setSpacing(6)
-        for tag in self._tags(item):
-            chip = QLabel(f" {tag} ", card)
-            chip.setProperty("role", "chip")
-            bottom.addWidget(chip)
+        bottom.addWidget(self._faces(speakers, card))
+        self._chips(item, bottom, card)
         bottom.addStretch(1)
-        play = PlayButton(self.hub.bar, ("session", sid), lambda: self._play(sid),
-                          tr("连续播放这场会话"), card)
-        play.setEnabled(bool(item["recorded"]))
-        bottom.addWidget(play)
+        bottom.addWidget(self._play_button(item, card))
         column.addLayout(bottom)
-        self.cards[sid] = card
         return card
+
+    # ---------- 列表样式 ----------
+    def _table(self, sessions: list[dict]) -> QFrame:
+        table = QFrame(self)
+        table.setProperty("role", "table")
+        column = QVBoxLayout(table)
+        column.setContentsMargins(1, 1, 1, 1)
+        column.setSpacing(0)
+        head = QFrame(table)
+        head.setProperty("role", "tablehead")
+        names: list[QWidget] = []
+        for text, _width in COLUMNS:
+            label = QLabel(tr(text) if text else "", head)
+            label.setProperty("role", "dim")
+            names.append(label)
+        self._line(head, names)
+        column.addWidget(head)
+        for item in sessions:
+            column.addWidget(self._row(item))
+        return table
+
+    def _line(self, frame: QFrame, cells: list[QWidget]) -> None:
+        """表头和每一行按同一套列宽摆。"""
+        row = QHBoxLayout(frame)
+        row.setContentsMargins(8, 4, 8, 4)
+        row.setSpacing(10)
+        for cell, (_text, width) in zip(cells, COLUMNS, strict=True):
+            if width:
+                cell.setFixedWidth(width)
+                row.addWidget(cell, 0, Qt.AlignmentFlag.AlignVCenter)
+            else:
+                row.addWidget(cell, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.rows.append(cells)
+
+    def _row(self, item: dict) -> ClickFrame:
+        frame = self._frame(item["id"], "row")
+        title = self._name(item)
+        number, _sep, name = title.partition("  ")
+        speakers = self._speakers(item)
+
+        def dim(text: str) -> QLabel:
+            label = QLabel(text, frame)
+            label.setProperty("role", "dim")
+            return label
+
+        heading = QWidget(frame)
+        inside = QHBoxLayout(heading)
+        inside.setContentsMargins(0, 0, 0, 0)
+        inside.setSpacing(6)
+        label = ElidedLabel(name, "h3", heading)
+        label.setObjectName("SessionTitle")
+        label.setToolTip(escape(title))
+        inside.addWidget(label, 1)
+        self._chips(item, inside, heading)
+
+        share = ShareBar([(x.lines, x.color) for x in speakers], frame)
+        share.setToolTip(self._legend(speakers))
+        when = dim(f"{day_label(item['started'])} {clock(item['started'], False)}")
+        when.setToolTip(self._details(item))
+        faces = QWidget(frame)
+        holder = QHBoxLayout(faces)
+        holder.setContentsMargins(0, 0, 0, 0)
+        holder.addWidget(self._faces(speakers, faces))
+        holder.addStretch(1)
+        self._line(frame, [
+            self._star(item, frame), dim(number), heading, share, when,
+            dim(duration_label(item["ended"] - item["started"])), dim(str(item["lines"])),
+            faces, self._play_button(item, frame), self._more_button(item, frame)])
+        return frame
 
     def _play(self, sid: str) -> None:
         store = self.hub.store

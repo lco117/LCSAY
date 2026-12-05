@@ -594,6 +594,7 @@ class Settings:
     history_keep_days: int = 30            # 录音保留天数，0 = 永久
     history_max_gb: float = 2.0            # 录音总量上限
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
+    history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
     playback_volume: float = 1.0
     speaker_id_enabled: bool = True        # 只认扬声器通道，麦克风从不提声纹
 
@@ -809,6 +810,8 @@ class Settings:
             self.asr_recommended = ""
         if self.theme not in ("dark", "light"):
             self.theme = "dark"
+        if self.history_view not in ("cards", "rows"):
+            self.history_view = "cards"
         from .i18n import LANGUAGES
 
         if self.ui_lang not in dict(LANGUAGES):

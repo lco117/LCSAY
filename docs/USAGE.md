@@ -158,8 +158,11 @@ The switch is always off when the app starts.
 
 ### Session history and speaker identification
 
-Each launch is one session. The History page shows sessions by day as cards, several per row when
-the window is wide (duration, line count, languages, who spoke how much, first line). Every session
+Each launch is one session. The History page switches between cards and a list (top right; the
+choice is remembered, cards by default). Cards are grouped by day, several per row when the window
+is wide: duration, line count, a row of activity bars (time slices, split by speaker color, gray
+for unlabeled) and who spoke; hover the time line for the end time, languages and recording size.
+The list has one session per row, with a bar showing each person's share of the lines. Every session
 has a number that is never reused and an automatic name (“With …” when named people were
 recognized, otherwise the first line); you can rename it. The star marks a favorite, whose
 recordings are never auto-deleted. Search covers names, `#number`, people, text and translations.

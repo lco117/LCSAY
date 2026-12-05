@@ -339,6 +339,16 @@ QPushButton[kind="section"] {{
 QPushButton[kind="section"]:hover {{ background: {t.hover}; }}
 QToolButton#Star:checked {{ background: transparent; border: 0; }}
 QToolButton#Star:hover {{ background: {t.hover}; }}
+QFrame[role="table"] {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+}}
+QFrame[role="tablehead"] {{ background: transparent; border: 0; }}
+QFrame[role="row"] {{ background: transparent; border: 0; border-top: 1px solid {t.line}; }}
+QFrame[role="row"]:hover {{ background: {t.hover}; }}
+QFrame[role="table"] QLabel, QFrame[role="row"] QLabel {{ background: transparent; }}
+QFrame[role="row"] QLabel[role="chip"] {{
+    background: {t.accent_soft}; font-size: 12px; padding: 2px 4px; border-radius: 8px;
+}}
 QFrame[role="player"] {{
     background: {t.side}; border: 1px solid {t.border}; border-radius: 10px;
 }}
