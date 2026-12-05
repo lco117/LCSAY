@@ -3,6 +3,7 @@
 只管麦克风通道。样子是自己画的（深色半透明圆角框 + 小尾巴 + 居中白字），不用任何游戏素材；
 两套主题里它都是深色的，和游戏里一致。气泡在控件里上下居中，附注和字数贴着气泡底边：
 附注在尾巴左边，字数在尾巴右边。
+鼠标指着能改的气泡时，描边换成主题色，附注的位置临时换成修改提示。
 
 状态逻辑单独放在 `BubbleState`（不碰绘图，好单测），优先级：
 正在说 > 等翻译 > 刚开麦还没出字 > 已发出的内容 > 空闲提示。
@@ -254,19 +255,39 @@ class BubbleEditor(QTextEdit):
 
 
 class ChatboxBubble(QWidget):
-    #: 点了一下已经发出去的气泡
+    #: 点了一下可以改的气泡（发出去的那条，或空着的）
     edit_requested = Signal()
     editor: BubbleEditor | None = None
+    #: 指着能改的气泡时贴在它下面的一行小字
+    hover_hint = ""
+    _hover = False
+
+    def hovering(self) -> bool:
+        return self._hover and self.editor is None and self.view().mode in (IDLE, SENT)
+
+    def _set_hover(self, hover: bool) -> None:
+        if hover:
+            self.setCursor(Qt.CursorShape.PointingHandCursor)
+        else:
+            self.unsetCursor()
+        if hover != self._hover:
+            self._hover = hover
+            self.update()
+
+    def foot_note(self, view: View) -> str:
+        """气泡左下角那行：悬停时是修改提示，平时是附注。"""
+        return self.hover_hint if self.hovering() and self.hover_hint else view.note
 
     def edit(self) -> BubbleEditor | None:
-        """在发出去的那条上直接改。还没有可改的内容返回 None。"""
-        if self.state.message is None:
+        """在发出去的那条上直接改；气泡空着就从头打字。正在出第一句时返回 None。"""
+        if self.state.message is None and self.view().mode != IDLE:
             return None
         if self.editor is None:
-            self.editor = BubbleEditor(self.state.message[0], self)
+            text = self.state.message[0] if self.state.message is not None else ""
+            self.editor = BubbleEditor(text, self)
             self.editor.keeps = self._inside_bubble
             self.editor.reflow.connect(self._place_editor)
-            self.unsetCursor()
+            self._set_hover(False)
             self._place_editor()
             self.editor.show()
         self.editor.setFocus()
@@ -281,9 +302,11 @@ class ChatboxBubble(QWidget):
             editor.close_edit()
             editor.hide()
             editor.deleteLater()
-        if text is not None and self.state.message is not None:
-            _old, pages, note = self.state.message
+        if text:
+            _old, pages, note = self.state.message or ("", 1, "")
             self.state.message = (text, pages, note)
+            if not self.state.message_at:         # 从空气泡打出来的：下次开麦时照样收起
+                self.state.message_at = time.monotonic()
         self.state.pending.clear()
         self._sync()
         self.update()
@@ -315,16 +338,17 @@ class ChatboxBubble(QWidget):
         super().resizeEvent(event)
 
     def _clickable(self, point: QPointF) -> bool:
-        """指着一条已经发出去、还没在改的气泡。"""
-        return (self.editor is None and self.view().mode == SENT
+        """指着一只能改（发出去的或空着的）、还没在改的气泡。"""
+        return (self.editor is None and self.view().mode in (IDLE, SENT)
                 and self._body.contains(point))
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
-        if self._clickable(event.position()):
-            self.setCursor(Qt.CursorShape.PointingHandCursor)
-        else:
-            self.unsetCursor()
+        self._set_hover(self._clickable(event.position()))
         super().mouseMoveEvent(event)
+
+    def leaveEvent(self, event: QEvent) -> None:
+        self._set_hover(False)
+        super().leaveEvent(event)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         self._pressed = (event.button() == Qt.MouseButton.LeftButton
@@ -337,7 +361,7 @@ class ChatboxBubble(QWidget):
     def mouseReleaseEvent(self, event: QMouseEvent) -> None:
         pressed, self._pressed = self._pressed, False
         if pressed and self._clickable(event.position()):
-            self.unsetCursor()
+            self._set_hover(False)
             self.edit_requested.emit()
             return
         super().mouseReleaseEvent(event)
@@ -475,7 +499,7 @@ class ChatboxBubble(QWidget):
         tail.closeSubpath()
         shape = path.united(tail)
         painter.fillPath(shape, BUBBLE_BG)
-        edge = QColor(current_tokens().accent) if editing else BUBBLE_EDGE
+        edge = QColor(current_tokens().accent) if editing or self.hovering() else BUBBLE_EDGE
         painter.strokePath(shape, QPen(edge, 1.0))
 
         if document is not None and not editing:    # 改着的时候字由输入框画
@@ -502,10 +526,11 @@ class ChatboxBubble(QWidget):
         metrics = painter.fontMetrics()
         under = bottom + FOOT_GAP
         align = Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
-        if view.note:                             # 贴气泡左下角，窄气泡时让开尾巴往外伸
-            need = metrics.horizontalAdvance(view.note) + 2
+        note = self.foot_note(view)
+        if note:                                  # 贴气泡左下角，窄气泡时让开尾巴往外伸
+            need = metrics.horizontalAdvance(note) + 2
             end = min(middle - TAIL_W, left + need + 4)
-            painter.drawText(QRectF(max(0.0, end - need), under, need, FOOT_H), align, view.note)
+            painter.drawText(QRectF(max(0.0, end - need), under, need, FOOT_H), align, note)
         count = len(view.stable) + len(view.tentative)
         if view.mode in (SPEAKING, SENT, EDITING) and count:
             label = f"{count}/{CHATBOX_LIMIT}"

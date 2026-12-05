@@ -418,8 +418,6 @@ class HomePage(Page):
         layout.addWidget(caption, 0, Qt.AlignmentFlag.AlignTop)
         self.bubble = ChatboxBubble(CAPTION_IDLE, card)
         self.bubble.edit_requested.connect(self.edit_bubble)
-        self.bubble.setToolTip(tr("点一下或按「{hk}」修正这条", hk=format_hotkey(
-            self.ctx.settings.edit_hotkey or HOTKEY_DEFAULTS["edit_hotkey"])))
         self.ctx.bridge.engine_event.connect(self._on_bubble_event)
         layout.addWidget(self.bubble, 1)
         layout.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -446,7 +444,10 @@ class HomePage(Page):
     def _commit_bubble(self, text: str) -> None:
         if self.ctx.engine is not None:
             self.ctx.engine.end_bubble_edit(text)
+        fresh = self.bubble.state.message is None
         self.bubble.end_edit(text)
+        if fresh and not self.ctx.settings.osc_enabled:    # 空气泡打的字：别让人以为发出去了
+            self.bubble.show_sent(text, note=tr("OSC 已关闭 · 预览"))
 
     def _cancel_bubble(self) -> None:
         if self.ctx.engine is not None:
@@ -517,6 +518,8 @@ class HomePage(Page):
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
         refresh_pill(self.style_pill, s)
         self.mic_card.title_row.relayout()
+        self.bubble.hover_hint = tr("点击修改 · {hk}", hk=format_hotkey(
+            s.edit_hotkey or HOTKEY_DEFAULTS["edit_hotkey"]))
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
         _select(self.speaker_card.source, s.speaker_source_lang)
         _select(self.speaker_card.target, s.speaker_target_lang)
@@ -565,6 +568,7 @@ class HomePage(Page):
         self.search.setPlaceholderText(tr("搜索"))
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(220)
+        self.search.setFocusPolicy(Qt.FocusPolicy.ClickFocus)    # 只有点它才聚焦
         self.search.textChanged.connect(self._filter_rows)
         head.addWidget(self.search)
         history = QPushButton(tr("打开历史"), self)

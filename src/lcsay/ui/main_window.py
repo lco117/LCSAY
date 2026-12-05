@@ -5,11 +5,17 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, Signal
-from PySide6.QtGui import QCloseEvent, QGuiApplication, QPixmap
+from PySide6.QtGui import QCloseEvent, QGuiApplication, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
+    QApplication,
+    QComboBox,
     QGraphicsOpacityEffect,
     QHBoxLayout,
+    QLineEdit,
+    QPlainTextEdit,
     QStackedWidget,
+    QTextEdit,
     QVBoxLayout,
     QWidget,
 )
@@ -49,6 +55,16 @@ def nav_groups() -> dict[int, str]:
             groups[index] = tr(spec.group)
         previous = spec.group
     return groups
+
+
+_INPUTS = (QLineEdit, QPlainTextEdit, QTextEdit, QAbstractSpinBox, QComboBox)
+
+
+def _blur_input(within: QWidget) -> None:
+    """焦点停在 `within` 里的某个输入框上就拿掉。"""
+    focus = QApplication.focusWidget()
+    if isinstance(focus, _INPUTS) and within.isAncestorOf(focus):
+        focus.clearFocus()
 
 
 def theme_text(tokens: Tokens) -> str:
@@ -222,6 +238,7 @@ class MainWindow(FramelessWindow):
         if not 0 <= index < len(self.pages) or index == self.stack.currentIndex():
             return
         self.sidebar.set_current(index)
+        _blur_input(self.current_page)          # 否则下次回到这页，Qt 会把焦点还给那个输入框
         page = self.pages[index]
         self.stack.setCurrentIndex(index)
         self._fade_in(page)
@@ -271,6 +288,12 @@ class MainWindow(FramelessWindow):
         self.sidebar.set_tokens(tokens)
         for dot in self.dots.values():
             dot.update()
+
+    # ---------- 焦点 ----------
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        # 空白、卡片、文字都不接焦点，点击一路传到这里：让输入框失焦
+        _blur_input(self)
+        super().mousePressEvent(event)
 
     # ---------- 位置 / 关闭 ----------
     def _place_initially(self) -> None:

@@ -817,7 +817,7 @@
   "麦克风试听打不开，换个设备试试": "Mikrofontest startet nicht; anderes Gerät probieren",
   "修正气泡热键": "Hotkey: Sprechblase bearbeiten",
   "修正气泡内容": "Sprechblasentext bearbeiten",
-  "点一下或按「{hk}」修正这条": "Klicken oder {hk}, um diese Nachricht zu korrigieren",
+  "点击修改 · {hk}": "Zum Bearbeiten klicken · {hk}",
   "气泡里还没有可以修正的内容": "Noch nichts zu korrigieren",
   "正在修正气泡：回车或点别处保存，Esc 还原；新的译文先排队": "Sprechblase wird bearbeitet: Enter oder Klick daneben speichert, Esc verwirft; neue Übersetzungen warten",
   "一分钟没动，已按当前内容结束修正": "Eine Minute ohne Eingabe; aktueller Text übernommen",

@@ -74,8 +74,16 @@ def test_bubble_edit_commits_and_reverts(qtbot, ctx):
     win, page = _home(qtbot, ctx)
     win.show()
     ctx.engine = Engine()
-    page.edit_bubble()                              # 还没发过东西
-    assert page.bubble.editor is None and not calls
+    page.edit_bubble()                              # 还没发过东西：空着直接打
+    assert page.bubble.editor.toPlainText() == "" and calls == [("begin", "")]
+    page.bubble.editor.cancelled.emit()
+    assert page.bubble.view().mode == "idle"
+    page.edit_bubble()
+    page.bubble.editor.setPlainText("hi")
+    page.bubble.editor.committed.emit("hi")
+    assert page.bubble.view().stable == "hi"
+    page.bubble.reset()
+    calls.clear()
     page.bubble.show_sent("hello wrold")
     page.edit_bubble()
     page.bubble.editor.setPlainText("hello world")
@@ -114,11 +122,17 @@ def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
     middle = QPoint(bubble.width() // 2, 40)
     bubble.grab()
     qtbot.mouseClick(bubble, Qt.MouseButton.LeftButton, pos=middle)
-    assert bubble.editor is None                    # 空闲提示点不动
+    assert bubble.editor is not None                # 空气泡点一下就能打字
+    bubble.editor.cancelled.emit()
+    calls.clear()
     bubble.show_sent("hello wrold")
     bubble.grab()
     qtbot.mouseMove(bubble, middle)
     assert bubble.cursor().shape() == Qt.CursorShape.PointingHandCursor
+    assert bubble.foot_note(bubble.view()).startswith("点击修改 · ")   # 提示贴在气泡下面
+    assert not bubble.toolTip()
+    qtbot.mouseMove(bubble, QPoint(2, 2))           # 移出气泡就收起
+    assert not bubble.hovering() and bubble.foot_note(bubble.view()) == bubble.view().note
     qtbot.mouseClick(bubble, Qt.MouseButton.LeftButton, pos=middle)
     editor = bubble.editor
     assert editor is not None
@@ -392,3 +406,20 @@ def test_device_combo_can_outlive_or_predecease_the_context(ctx, qtbot, capfd):
     shiboken6.delete(ctx)                       # 退出时上下文先走
     shiboken6.delete(kept.children()[0])
     assert "Signal source has been deleted" not in capfd.readouterr().err
+
+
+def test_search_focus_only_on_click(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    win.show()
+    win.activateWindow()
+    qtbot.waitUntil(win.isActiveWindow)
+    assert page.search.focusPolicy() == Qt.FocusPolicy.ClickFocus
+    qtbot.mouseClick(page.search, Qt.MouseButton.LeftButton)
+    assert page.search.hasFocus()
+    qtbot.mouseClick(page, Qt.MouseButton.LeftButton, pos=QPoint(2, 2))     # 点空白处
+    assert not page.search.hasFocus()
+    page.search.setFocus()
+    win.show_page(page_index("about"))
+    win.show_page(page_index("home"))
+    assert not page.search.hasFocus()
+    win.allow_close()
