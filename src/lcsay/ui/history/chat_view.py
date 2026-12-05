@@ -64,9 +64,11 @@ class SidePanel(QScrollArea):
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.setFixedWidth(PANEL_W)
+        self.setObjectName("SidePanel")             # 底色和聊天区分开
         inner = ScrollBody(self)
+        inner.setObjectName("SidePanelBody")
         column = QVBoxLayout(inner)
-        column.setContentsMargins(10, 0, 8, 0)
+        column.setContentsMargins(10, 10, 8, 10)
         column.setSpacing(6)
         head = QLabel(tr("本场人物"), inner)
         head.setProperty("role", "h3")

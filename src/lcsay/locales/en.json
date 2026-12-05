@@ -901,5 +901,6 @@
   "已撤销": "Undone",
   "后面又改过，撤销不了了": "Changed again since, cannot undo",
   "已标为 {name}": "Labelled as {name}",
-  "点头像展开分段标记": "Click the avatar to label each part"
+  "点头像展开分段标记": "Click the avatar to label each part",
+  "样本是认人用的参考录音，不是每句一条：自动最多留 {a} 条，手动标记最多 {m} 条。": "Samples are reference clips for recognizing this voice, not one per line: up to {a} automatic and {m} manually labelled ones are kept."
 }

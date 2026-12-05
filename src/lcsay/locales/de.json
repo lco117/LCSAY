@@ -901,5 +901,6 @@
   "已撤销": "Rückgängig gemacht",
   "后面又改过，撤销不了了": "Inzwischen geändert, nicht rückgängig zu machen",
   "已标为 {name}": "Als {name} markiert",
-  "点头像展开分段标记": "Symbol anklicken, um Abschnitte zu markieren"
+  "点头像展开分段标记": "Symbol anklicken, um Abschnitte zu markieren",
+  "样本是认人用的参考录音，不是每句一条：自动最多留 {a} 条，手动标记最多 {m} 条。": "Proben sind Referenzaufnahmen zum Erkennen der Stimme, nicht eine pro Satz: bis zu {a} automatische und {m} manuell markierte werden behalten."
 }

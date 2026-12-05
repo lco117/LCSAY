@@ -160,6 +160,20 @@ def test_mark_segment_as_new_person_then_undo(page, qtbot):
     assert len(store.people()) == people                # 为它新建的人也收掉了
 
 
+def test_voice_samples_are_collapsed_until_clicked(page):
+    page.open_session(page.sid)
+    people = page.chat.panel.people
+    people._pick(page.pid)
+
+    def removes():
+        return [b for b in people.findChildren(QPushButton)
+                if b.text() == "移出" and not b.parentWidget().isHidden() and b.isVisibleTo(people)]
+
+    assert not people.samples_open and not removes()
+    people.findChildren(QPushButton, "SamplesToggle")[-1].click()
+    assert people.samples_open
+
+
 def add_mixed(page, people):
     store = page.hub.store
     line = store.add_line(page.sid, "speaker", "两个人的话")
@@ -225,6 +239,7 @@ def test_voices_and_setup_views(page):
     page.hub.apply_name(page.pid, "阿月")
     page.show_view(page.voices)
     assert "阿月" in texts(page.voices)
+    page.voices.people.toggle_samples()
     assert any(b.text() == "移出" for b in page.voices.findChildren(QPushButton))
     page.show_view(page.setup)
     assert page.setup.download_btn.isEnabled()

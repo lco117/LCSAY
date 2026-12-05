@@ -327,6 +327,16 @@ QFrame[role="person"] {{ border: 0; border-radius: 8px; background: transparent;
 QFrame[role="person"]:hover {{ background: {t.hover}; }}
 QFrame[role="person"][active="true"] {{ background: {t.accent_soft}; }}
 QFrame[role="person"] QLabel {{ background: transparent; }}
+QScrollArea#SidePanel {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+}}
+QScrollArea#SidePanel > QWidget#qt_scrollarea_viewport, QWidget#SidePanelBody,
+QWidget#SidePanelBody QLabel {{ background: transparent; }}
+QPushButton[kind="section"] {{
+    background: transparent; border: 0; border-radius: 6px; padding: 6px 4px;
+    text-align: left; color: {t.text}; font-size: 12px; font-weight: 600;
+}}
+QPushButton[kind="section"]:hover {{ background: {t.hover}; }}
 QFrame[role="player"] {{
     background: {t.side}; border: 1px solid {t.border}; border-radius: 10px;
 }}

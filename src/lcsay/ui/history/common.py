@@ -112,7 +112,10 @@ def icon_button(name: str, tip: str, parent: QWidget | None = None) -> QToolButt
     button.setToolTip(tip)
     button.setAccessibleName(tip)
     button.setCursor(Qt.CursorShape.PointingHandCursor)
-    button.setIcon(icons.icon(name, current_tokens().dim, 16))
+    tokens = current_tokens()
+    # 「···」本身就只有三个小点，用暗色几乎看不见
+    button.setIcon(icons.icon(name, tokens.text if name == "more" else tokens.dim, 16,
+                              2.8 if name == "more" else 1.8))
     return button
 
 

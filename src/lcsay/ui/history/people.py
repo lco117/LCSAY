@@ -5,10 +5,11 @@ from __future__ import annotations
 import time
 from functools import partial
 
-from PySide6.QtCore import QPoint, Signal
+from PySide6.QtCore import QPoint, Qt, Signal
 from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ...i18n import tr
+from ...speakers import AUTO_PRINTS, MANUAL_PRINTS
 from .common import Avatar, ClickFrame, clear_layout, icon_button, restyle, text_label
 from .hub import Hub
 from .player import PlayButton
@@ -22,6 +23,7 @@ class PeopleList(QWidget):
         self.hub = hub
         self.current = 0
         self.session = ""
+        self.samples_open = False               # 样本默认收着，点标题才展开
         self._people: list[tuple[dict, str]] = []
         self.column = QVBoxLayout(self)
         self.column.setContentsMargins(0, 0, 0, 0)
@@ -48,6 +50,10 @@ class PeopleList(QWidget):
             self.column.addWidget(self._row(person, sub))
         if self.current:
             self._samples(self.current)
+
+    def toggle_samples(self) -> None:
+        self.samples_open = not self.samples_open
+        self._render()
 
     def _row(self, person: dict, sub: str) -> QWidget:
         pid = person["id"]
@@ -82,15 +88,24 @@ class PeopleList(QWidget):
         store = self.hub.store
         if store is None:
             return
-        head = QLabel(tr("声纹样本"), self)
-        head.setProperty("role", "kicker")
-        head.setContentsMargins(0, 10, 0, 2)
-        self.column.addWidget(head)
         prints = store.prints(pid)
+        arrow = "▾" if self.samples_open else "▸"
+        head = QPushButton(f"{arrow}  {tr('声纹样本')} · {len(prints)}", self)
+        head.setObjectName("SamplesToggle")
+        head.setProperty("kind", "section")
+        head.setCursor(Qt.CursorShape.PointingHandCursor)
+        head.clicked.connect(self.toggle_samples)
+        self.column.addWidget(head)
+        if not self.samples_open:
+            return
         if not prints:
             empty = QLabel(tr("还没有样本"), self)
             empty.setProperty("role", "dim")
             self.column.addWidget(empty)
+        else:
+            rule = text_label(tr("样本是认人用的参考录音，不是每句一条：自动最多留 {a} 条，手动标记最多 {m} 条。",  # noqa: E501
+                                 a=AUTO_PRINTS, m=MANUAL_PRINTS), "dim", self, wrap=True)
+            self.column.addWidget(rule)
         name = self.hub.look(store.person(pid))[0]
         for item in reversed(prints):
             holder = QWidget(self)
