@@ -163,3 +163,33 @@ def test_speaker_settings_live_on_their_own_page(window):
     box = speaker.window_form.widgets["speaker_pin_font_size"]
     assert box.value() == window.ctx.settings.speaker_pin_font_size != 20
     assert not hasattr(asr, "speaker_card")
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "de", "es", "ja", "ko", "ru"])
+def test_sidebar_titles_are_not_clipped(qtbot, tmp_path, monkeypatch, lang):
+    from lcsay.ui.app import _load_fonts
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    previous = current_language()
+    set_language(lang)
+    app = QApplication.instance()
+    old_font, old_sheet = app.font(), app.styleSheet()
+    font = QFont(_load_fonts())
+    font.setPixelSize(13)
+    app.setFont(font)
+    ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False))
+    app.setStyleSheet(build_qss(ctx.tokens))
+    win = MainWindow(ctx)
+    qtbot.addWidget(win)
+    try:
+        win.show()
+        qtbot.waitExposed(win)
+        for button, (_icon, label) in zip(win.sidebar.buttons, win.sidebar._items, strict=True):
+            assert button.text().strip() == label.replace("&", "&&")
+            assert button.sizeHint().width() <= button.width(), (lang, label)
+    finally:
+        win.allow_close()
+        win.close()
+        app.setFont(old_font)
+        app.setStyleSheet(old_sheet)
+        set_language(previous)
