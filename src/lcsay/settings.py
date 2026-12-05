@@ -485,7 +485,7 @@ class Settings:
     # 延迟高一点，但语音翻译不是打音游，先保证「插上就能用」。
     mode: str = "mute"                   # mute = VRChat 静音联动；ptt = 按键开关；hold = 按住说话
     hotkey: str = "shift+alt+t"
-    edit_hotkey: str = "shift+alt+f"      # 呼出首页气泡做手动修正
+    edit_hotkey: str = "shift+alt+y"      # 呼出首页气泡做手动修正
     quit_hotkey: str = "ctrl+alt+q"
 
     # ---- 识别 ----
@@ -709,7 +709,7 @@ class Settings:
     #       升级时清成 0，让窗口按当前字体重新量十行。
     #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
     #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
-    config_version: int = 5
+    config_version: int = 6
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -779,6 +779,11 @@ class Settings:
             if obj.edit_hotkey == "shift+alt+e":
                 obj.edit_hotkey = "shift+alt+f"
             obj.config_version = 5
+        if version < 6:
+            # F 在不少机器上被别的程序占着：还停在旧默认值的换成 Y
+            if obj.edit_hotkey == "shift+alt+f":
+                obj.edit_hotkey = "shift+alt+y"
+            obj.config_version = 6
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
@@ -867,7 +872,7 @@ class Settings:
         for _attr, _default in (("hotkey", "shift+alt+t"),
                                 ("speaker_hotkey", "shift+alt+r"),
                                 ("ocr_hotkey", "shift+alt+g"),
-                                ("edit_hotkey", "shift+alt+f")):
+                                ("edit_hotkey", "shift+alt+y")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):

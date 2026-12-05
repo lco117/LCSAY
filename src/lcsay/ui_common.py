@@ -52,7 +52,7 @@ HOTKEY_DEFAULTS = {
     "hotkey": "shift+alt+t",
     "speaker_hotkey": "shift+alt+r",
     "ocr_hotkey": "shift+alt+g",
-    "edit_hotkey": "shift+alt+f",
+    "edit_hotkey": "shift+alt+y",
 }
 
 
