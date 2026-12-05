@@ -16,6 +16,7 @@ from ...ui_common import (
 )
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
+from ..history.player import fill_output_combo, output_combo
 from . import Page, PageSpec
 
 
@@ -37,6 +38,14 @@ class OutputPage(Page):
         form.check("play_sound", "发送时播放提示音")
         form.hint("VRChat 里要先打开 OSC。",
                   more='VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。')  # noqa: E501
+        self.body.addWidget(card)
+
+        # ---- 播放设备 ----
+        card = Card("声音输出", parent=self)
+        form = self._form(card)
+        self.output_device = output_combo(ctx, card)
+        form.add_row("播放设备", self.output_device)
+        form.hint("试听麦克风和回放录音用它；和扬声器通道监听哪个设备互不影响。")
         self.body.addWidget(card)
 
         # ---- 剪贴板 ----
@@ -86,6 +95,9 @@ class OutputPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         self.forms.append(form)
         return form
+
+    def on_shown(self) -> None:
+        fill_output_combo(self.ctx, self.output_device)     # 插拔过设备也跟上
 
     def _open_osc_guide(self) -> None:
         host = self.ctx.host

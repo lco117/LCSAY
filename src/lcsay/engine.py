@@ -573,7 +573,10 @@ class Engine:
         usable, _note = gpulib.effective_backend("vulkan")
         backends = ("vulkan", "cpu") if usable == "vulkan" else ("cpu",)
         with self._loader_lock:
-            return asr_bench.run(str(path), backends)
+            return asr_bench.run(
+                str(path), backends,
+                progress=lambda name, done: self.emit("asr_bench_step",
+                                                      {"backend": name, "seconds": done}))
 
     def _load(self, warmup: bool) -> dict:
         with self._load_lock:

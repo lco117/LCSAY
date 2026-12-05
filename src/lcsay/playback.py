@@ -31,6 +31,7 @@ class Player:
         self._quiet_after = 0.0
         self._paused = False
         self._monitor: Any = None
+        self.monitor_rms = 0.0              # 试听时麦克风的音量，给界面画反馈条
         #: 播放设备名（空 = 系统默认）与音量 0~1
         self.device = ""
         self.volume = 1.0
@@ -72,6 +73,8 @@ class Player:
         keep = int(RATE * MONITOR_BACKLOG_S)
 
         def push(chunk: np.ndarray) -> None:
+            if len(chunk):
+                self.monitor_rms = float(np.sqrt(np.mean(np.square(chunk))))
             with lock:                          # 两块声卡时钟不一样：攒多了丢旧的
                 waiting[0] = np.concatenate([waiting[0], chunk])[-keep:]
 
@@ -101,6 +104,7 @@ class Player:
 
     def stop_monitor(self) -> None:
         streams, self._monitor = self._monitor, None
+        self.monitor_rms = 0.0
         if streams is None:
             return
         for stream in streams:

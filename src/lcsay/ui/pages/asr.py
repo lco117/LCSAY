@@ -5,9 +5,10 @@ from __future__ import annotations
 
 import logging
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
-from ...audio import list_devices, match_input_device
+from ...audio import level_ratio, list_devices, match_input_device
 from ...i18n import tr
 from ...pin_model import PinStyle, default_size
 from ...ui_common import BACKEND_LABELS, MODE_LABELS, OVERLAY_THEME_LABELS
@@ -15,10 +16,9 @@ from .. import icons
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox, lang_options
-from ..history.player import fill_output_combo, output_combo
 from ..theme import current_tokens
 from ..widgets.controls import Combo
-from ..widgets.indicators import LevelMeter
+from ..widgets.indicators import LevelBar
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.asr")
@@ -57,15 +57,17 @@ class AsrPage(Page):
         self.device_combo.currentIndexChanged.connect(self._on_device_change)
         refresh = QPushButton(tr("刷新"), card)
         refresh.clicked.connect(self.refresh_devices)
-        self.meter = LevelMeter(card)           # 说句话看它动不动，就知道选对没有
-        form.add_row("麦克风", hbox(self.device_combo, refresh, self.meter))
-        self.device_combo.setSizePolicy(self.host_combo.sizePolicy())
-        self.monitor_btn = QPushButton(tr("试听麦克风"), card)
+        self.monitor_btn = QPushButton(tr("试听"), card)
         self.monitor_btn.setCheckable(True)
-        self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机"))
+        self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机；播放设备在「输出」页选"))
         self.monitor_btn.clicked.connect(self._toggle_monitor)
-        self.monitor_output = output_combo(self.ctx, card)
-        form.add_row("麦克风试听", hbox(self.monitor_btn, self.monitor_output))
+        self.meter = LevelBar(card)             # 说句话看它动不动，就知道选对没有
+        form.add_row("麦克风", hbox(self.monitor_btn, self.device_combo, refresh, self.meter))
+        self._monitor_timer = QTimer(self)
+        self._monitor_timer.setInterval(50)
+        self._monitor_timer.timeout.connect(self._show_monitor_level)
+        self.device_combo.setSizePolicy(self.host_combo.sizePolicy())
+        refresh.setProperty("kind", "ghost")
         self._monitor_icon()
         form.combo("mode", "触发方式", [(k, MODE_LABELS[k]) for k in ("mute", "ptt", "hold")],
                    on_change=lambda _v: self._show_mute_rows())
@@ -83,7 +85,12 @@ class AsrPage(Page):
             on_change=self._on_backend_picked)
         self.bench_btn = QPushButton(tr("测试哪个快"), card)
         self.bench_btn.clicked.connect(lambda: self.models.start_bench())
-        form.add_row("", hbox(self.bench_btn, -1))
+        self.bench_label = QLabel("", card)
+        self.bench_label.setProperty("role", "hint")
+        self.bench_label.setWordWrap(True)
+        bench_row = hbox(self.bench_btn, self.bench_label)
+        bench_row.setStretch(1, 1)
+        form.add_row("", bench_row)
         form.check("live_caption", "实时字幕")
         form.spin("caption_step_ms", "字幕重识别间隔 ms（0=自动）", 0, 3000, 100)
         form.spin("caption_window_s", "字幕窗口秒数", 2, 30, 1)
@@ -113,6 +120,7 @@ class AsrPage(Page):
                 text += tr("（推荐）")
             self.backend_combo.setItemText(index, text)
         self.bench_btn.setEnabled(not self.models.loading)
+        self.bench_label.setText(self.models.bench_text)
 
     # ---------- 麦克风试听 ----------
     @property
@@ -138,8 +146,18 @@ class AsrPage(Page):
     def _monitor_icon(self) -> None:
         on = bool(self._player is not None and self._player.monitoring)
         self.monitor_btn.setChecked(on)
-        self.monitor_btn.setText(tr("停止试听") if on else tr("试听麦克风"))
+        self.monitor_btn.setText(tr("停止") if on else tr("试听"))
         self.monitor_btn.setIcon(icons.icon("pause" if on else "play", current_tokens().dim, 14))
+        if on:
+            self._monitor_timer.start()
+        else:
+            self._monitor_timer.stop()
+            self.meter.set_level(None)
+
+    def _show_monitor_level(self) -> None:
+        player = self._player
+        if player is not None:
+            self.meter.set_level(level_ratio(player.monitor_rms))
 
     def _restart_monitor(self) -> None:
         """换了麦克风或播放设备：正在试听就按新的重开。"""
@@ -153,7 +171,6 @@ class AsrPage(Page):
 
     def _on_setting(self, key: str) -> None:
         if key == "playback_device":
-            fill_output_combo(self.ctx, self.monitor_output)
             self._restart_monitor()
 
     def refresh_devices(self) -> None:
@@ -378,5 +395,7 @@ class AsrPage(Page):
         self._render_model()
 
     def on_state(self, state: dict) -> None:
+        if self._monitor_timer.isActive():
+            return                              # 试听时由定时器喂电平
         recording = state.get("phase") == "recording"
-        self.meter.set_bands(state.get("spectrum") if recording else None)
+        self.meter.set_level(state.get("level") if recording else None)

@@ -35,13 +35,12 @@ Clip = tuple[str, Callable[[], "np.ndarray | None"]]
 
 PLAY_POLL_MS = 100
 VOLUME_HIDE_MS = 300
-DEVICE_W = 150
 
 
 def output_combo(ctx: AppContext, parent: QWidget | None = None) -> Combo:
     """播放设备下拉：第一项跟随系统默认，选了就记住。"""
     combo = Combo(parent)
-    combo.setToolTip(tr("回放用哪个播放设备"))
+    combo.setToolTip(tr("回放和麦克风试听用哪个播放设备"))
     combo.setAccessibleName(tr("播放设备"))
     fill_output_combo(ctx, combo)
 
@@ -203,9 +202,6 @@ class PlayerBar(QFrame):
         self.volume = VolumeButton(ctx.settings.playback_volume, self)
         self.volume.changed.connect(self._set_volume)
         row.addWidget(self.volume)
-        self.device = output_combo(ctx, self)
-        self.device.setFixedWidth(DEVICE_W)
-        row.addWidget(self.device)
         ctx.settings_changed.connect(self._on_setting)
         self._queue: list[tuple[object, Clip]] = []
         self.timer = QTimer(self)
@@ -289,7 +285,6 @@ class PlayerBar(QFrame):
     def _on_setting(self, key: str) -> None:
         if key != "playback_device":
             return
-        fill_output_combo(self.ctx, self.device)
         player = self.player
         if player is not None and not player.set_device(self.ctx.settings.playback_device):
             self.ctx.flash(tr("打开播放设备失败"))

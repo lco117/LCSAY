@@ -41,12 +41,18 @@ def load_clip(path: Path = CLIP) -> np.ndarray:
     return np.frombuffer(frames, dtype="<i2").astype(np.float32) / 32768.0
 
 
-def run(model_path: str, backends=BACKENDS, build: Callable = build_asr) -> BenchResult:
-    """逐个后端加载、预热、识别，用完就释放。耗时几秒到十几秒。"""
+def run(model_path: str, backends=BACKENDS, build: Callable = build_asr,
+        progress: Callable[[str, dict[str, float | None]], None] | None = None) -> BenchResult:
+    """逐个后端加载、预热、识别，用完就释放。耗时几秒到十几秒。
+
+    `progress(后端, 已经测完的耗时)`：开始测下一个之前调一次。
+    """
     pcm = load_clip()
     result = BenchResult()
     for backend in backends:
         asr = None
+        if progress is not None:
+            progress(backend, dict(result.seconds))
         try:
             asr = build(model_path, backend=backend)
             asr.warmup()

@@ -101,6 +101,38 @@ class StatusPill(QWidget):
         painter.end()
 
 
+class LevelBar(QWidget):
+    """一条横着的音量反馈：0~1。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.shown = 0.0
+        self.setFixedSize(72, 8)
+        self.setAccessibleName(tr("输入电平"))
+
+    def set_level(self, level: float | None) -> None:
+        """传 None 表示没在听，慢慢落回去。"""
+        shown = smooth_level(self.shown, max(0.0, min(1.0, float(level or 0.0))))
+        if abs(shown - self.shown) > 0.004:
+            self.shown = shown
+            self.update()
+
+    def paintEvent(self, _event) -> None:
+        t = current_tokens()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        area = QRectF(self.rect())
+        radius = area.height() / 2
+        painter.setBrush(QColor(t.track))
+        painter.drawRoundedRect(area, radius, radius)
+        if self.shown > 0.01:
+            area.setWidth(max(area.height(), area.width() * self.shown))
+            painter.setBrush(QColor(t.accent))
+            painter.drawRoundedRect(area, radius, radius)
+        painter.end()
+
+
 class LevelMeter(QWidget):
     """14 根 4 px 宽的竖条：麦克风声音的实时频谱，左低右高频。"""
 

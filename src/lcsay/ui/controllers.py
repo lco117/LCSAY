@@ -61,6 +61,7 @@ class ModelController(QObject):
         self._cancelled = False
         self._resume_speaker = False            # 重载前扬声器通道开着，加载完接上
         self._reload_pending = False            # 加载途中改了后端
+        self.bench_text = ""                    # 识别页「测试哪个快」旁边那句
         self._dl_bytes: int | None = None
         self._dl_idle = 0.0
         self.downloader = ModelDownloader(on_progress=lambda d: ctx.bridge.post("model", d))
@@ -172,6 +173,23 @@ class ModelController(QObject):
                 and engine.phase != PHASE_RECORDING and model_status()["present"]
                 and gpulib.effective_backend("vulkan")[0] == "vulkan")
 
+    @staticmethod
+    def _bench_times(seconds: dict) -> str:
+        """「显卡 0.62 s · CPU 1.65 s」。"""
+        parts = []
+        for backend, took in seconds.items():
+            name = "CPU" if backend == "cpu" else tr("显卡")
+            parts.append(f"{name} {took:.2f} s" if took is not None
+                         else tr("{name}跑不起来", name=name))
+        return " · ".join(parts)
+
+    def _on_bench_step(self, payload: dict) -> None:
+        name = "CPU" if payload.get("backend") == "cpu" else tr("显卡")
+        text = tr("正在用内置语音测试{name}…", name=name)
+        done = self._bench_times(payload.get("seconds") or {})
+        self.bench_text = f"{text}（{done}）" if done else text
+        self._emit()
+
     def start_bench(self, load_after: bool = False) -> bool:
         """后台测速。原来加载着模型（或 `load_after`）的话测完按结果加载回来。"""
         engine = self.ctx.engine
@@ -188,6 +206,7 @@ class ModelController(QObject):
         self.ctx.settings.asr_recommended = asr_bench.PENDING
         self.ctx.save_now()                    # 立刻落盘：万一测崩了，下次别再自动跑
         self.view.hint = tr("正在测试显卡和 CPU 哪个识别更快…")
+        self.bench_text = tr("准备测试…")
         self.view.load_text, self.view.can_load = "加载中…", False
         self.ctx.flash(self.view.hint)
         self._emit()
@@ -202,6 +221,7 @@ class ModelController(QObject):
                         post("speaker_state", {"on": False, "quiet": True})
                 result = engine.benchmark()
                 payload["recommended"] = result.recommended
+                payload["seconds"] = result.seconds
                 payload["both"] = len(result.seconds) > 1
             except Exception:
                 log.exception("识别后端测速失败")
@@ -220,12 +240,15 @@ class ModelController(QObject):
             s.asr_backend = best
             self.ctx.settings_changed.emit("asr_backend")
         self.ctx.save_now()
-        self.refresh()
         if not best:
-            self.ctx.flash(tr("测试没跑成，识别后端保持不变"))
+            message = tr("测试没跑成，识别后端保持不变")
+            self.bench_text = message
         else:
             name = "CPU" if best == "cpu" else tr("显卡")
-            self.ctx.flash(tr("测试完成：推荐用{name}识别", name=name))
+            message = tr("测试完成：推荐用{name}识别", name=name)
+            self.bench_text = f"{self._bench_times(payload.get('seconds') or {})}，{message}"
+        self.refresh()
+        self.ctx.flash(message)
         reload = self._reload_pending
         self._reload_pending = False
         if payload.get("load") or reload:
@@ -401,6 +424,8 @@ class ModelController(QObject):
             self._on_loaded(payload or {})
         elif name == "model_load_failed":
             self._on_load_failed(payload or {})
+        elif name == "asr_bench_step":
+            self._on_bench_step(payload or {})
         elif name == "asr_bench":
             self._on_bench(payload or {})
 
