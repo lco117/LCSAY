@@ -5,7 +5,7 @@ from __future__ import annotations
 import json
 import time
 
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEasingCurve, QPoint, Qt, QTimer, QVariantAnimation, Signal
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -38,6 +38,7 @@ from .segments import SegmentEditor
 
 PAGE_SIZE = 150
 PANEL_W = 300
+SLIDE_MS = 180
 ALL, UNKNOWN, ME = "all", "unknown", "me"
 
 
@@ -92,7 +93,7 @@ class SidePanel(QScrollArea):
             if person["pieces"]:
                 sub += " · " + tr("切出 {n} 段", n=person["pieces"])
             if person["library"]:
-                sub += " · " + tr("已入声纹库")
+                sub += "\n" + tr("已入声纹库")
             rows.append((person, sub))
         self.people.set_people(rows, sid)
         shown = {person["id"] for person, _sub in rows}
@@ -118,6 +119,45 @@ class SidePanel(QScrollArea):
         if store is not None and session is not None:
             store.set_pinned(self.sid, not session["pinned"])
             self.hub.changed.emit()
+
+
+class Drawer(QWidget):
+    """侧栏的抽屉：开合时只改自己的宽度，里面的面板宽度不变，字不会跟着重排。"""
+
+    def __init__(self, panel: QWidget, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.panel = panel
+        panel.setParent(self)
+        self.opened = True
+        self.setFixedWidth(PANEL_W)
+        self._slide = QVariantAnimation(self)
+        self._slide.setDuration(SLIDE_MS)
+        self._slide.setEasingCurve(QEasingCurve.Type.OutCubic)
+        self._slide.valueChanged.connect(lambda width: self.setFixedWidth(int(width)))
+        self._slide.finished.connect(self._settle)
+
+    def set_open(self, on: bool, animate: bool = True) -> None:
+        self.opened = on
+        self._slide.stop()
+        target = PANEL_W if on else 0
+        if not animate or not self.isVisible():
+            self.setFixedWidth(target)
+            self._settle()
+            return
+        start = self.width() if not self.isHidden() else 0
+        self.setFixedWidth(start)
+        self.show()
+        self._slide.setStartValue(start)
+        self._slide.setEndValue(target)
+        self._slide.start()
+
+    def _settle(self) -> None:
+        self.setFixedWidth(PANEL_W if self.opened else 0)
+        self.setVisible(self.opened)
+
+    def resizeEvent(self, event) -> None:
+        self.panel.setGeometry(0, 0, PANEL_W, self.height())
+        super().resizeEvent(event)
 
 
 class ChatView(QWidget):
@@ -156,9 +196,10 @@ class ChatView(QWidget):
         self.search.setClearButtonEnabled(True)
         self.search.setFixedWidth(220)
         head.addWidget(self.search)
+        self.drawer: Drawer
         self.panel: SidePanel
         self.panel_btn = icon_button("expand", "", self)
-        self.panel_btn.clicked.connect(lambda: self.set_panel(self.panel.isHidden()))
+        self.panel_btn.clicked.connect(lambda: self.set_panel(not self.drawer.opened))
         head.addWidget(self.panel_btn)
         column.addLayout(head)
 
@@ -188,7 +229,8 @@ class ChatView(QWidget):
         body.addWidget(self.scroller, 1)
         self.panel = SidePanel(hub, self)
         self.panel.drop.clicked.connect(lambda: hub.delete_session(self.sid, self.back.emit))
-        body.addWidget(self.panel)
+        self.drawer = Drawer(self.panel, self)
+        body.addWidget(self.drawer)
         column.addLayout(body, 1)
 
         self._typing = QTimer(self)
@@ -197,11 +239,11 @@ class ChatView(QWidget):
         self._typing.timeout.connect(self.refresh)
         self.search.textChanged.connect(lambda _t: self._typing.start())
         hub.bar.playing_changed.connect(self._on_playing)
-        self.set_panel(True)
+        self.set_panel(True, animate=False)
 
-    def set_panel(self, on: bool) -> None:
+    def set_panel(self, on: bool, animate: bool = True) -> None:
         """右侧面板的开关只是一个图标按钮。"""
-        self.panel.setVisible(on)
+        self.drawer.set_open(on, animate)
         tip = tr("收起面板") if on else tr("展开面板")
         self.panel_btn.setToolTip(tip)
         self.panel_btn.setAccessibleName(tip)

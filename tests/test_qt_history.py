@@ -84,7 +84,7 @@ def test_list_shows_card_and_opens_chat(page, qtbot):
     assert "<b>对方</b>的话" in texts(page.chat)
 
 
-def test_filters_and_icon_only_panel_toggle(page):
+def test_filters_and_icon_only_panel_toggle(page, qtbot):
     page.open_session(page.sid)
     page.chat.set_filter("me")
     assert list(page.chat.bubbles) == [page.lines[0]]
@@ -92,7 +92,24 @@ def test_filters_and_icon_only_panel_toggle(page):
     assert list(page.chat.bubbles) == list(page.lines[1:])
     assert page.chat.panel_btn.text() == ""
     page.chat.panel_btn.click()
-    assert page.chat.panel.isHidden() and page.chat.panel_btn.toolTip() == "展开面板"
+    assert page.chat.panel_btn.toolTip() == "展开面板"
+    qtbot.waitUntil(page.chat.drawer.isHidden)
+    assert page.chat.panel.width() == 300                  # 收起途中面板不变窄，字不重排
+    page.chat.panel_btn.click()
+    qtbot.waitUntil(lambda: page.chat.drawer.width() == 300)
+
+
+def test_long_person_summary_does_not_widen_the_side_panel(page, qtbot):
+    store = page.chat.hub.store
+    for _ in range(11):
+        line = store.add_line(page.sid, "speaker", "混合句")
+        store.update_line(line, status="multi", parts=[
+            {"s": 0, "e": RATE, "kind": "voice", "person": page.pid, "how": "auto", "text": "甲",
+             "vec": ""}])
+    store.set_library(page.pid)
+    page.open_session(page.sid)
+    qtbot.wait(50)
+    assert page.chat.panel.horizontalScrollBar().maximum() == 0
 
 
 def test_ear_plays_pauses_and_mutes_speaker_channel(page):

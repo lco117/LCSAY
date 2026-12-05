@@ -62,8 +62,9 @@ class PeopleList(QWidget):
         row.addWidget(Avatar(self.hub.letter(person), color, 28, frame))
         texts = QVBoxLayout()
         texts.setSpacing(0)
-        texts.addWidget(text_label(name, "h3", frame))
-        texts.addWidget(text_label(sub, "dim", frame))
+        # 都得能换行：长一点就会把整个侧栏撑宽，点右边的按钮时内容横着滚走
+        texts.addWidget(text_label(name, "h3", frame, wrap=True))
+        texts.addWidget(text_label(sub, "dim", frame, wrap=True))
         row.addLayout(texts, 1)
         play = PlayButton(self.hub.bar, ("person", pid),
                           lambda: self.hub.play_person(pid, name), tr("试听这个声音"), frame)
@@ -98,8 +99,8 @@ class PeopleList(QWidget):
             row.setSpacing(4)
             kind = tr("手动添加") if item["source"] == "manual" else tr("自动")
             when = time.strftime("%m-%d %H:%M", time.localtime(item["created"]))
-            label = QLabel(f"{kind} · {when} · {item['seconds']:.1f} s", holder)
-            label.setProperty("role", "dim")
+            label = text_label(f"{kind} · {when} · {item['seconds']:.1f} s", "dim", holder,
+                               wrap=True)
             row.addWidget(label, 1)
             key = ("print", item["id"])
             play = PlayButton(
