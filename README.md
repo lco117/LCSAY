@@ -31,7 +31,9 @@
   <a href="#install">Install</a> ·
   <a href="docs/USAGE.md">Usage</a> ·
   <a href="docs/FAQ.md">FAQ</a> ·
-  <a href="https://github.com/lco117/LCSAY/discussions">Discussions</a>
+  <a href="https://github.com/lco117/LCSAY/discussions">Discussions</a> ·
+  <a href="https://discord.gg/QtdZzfbsJ5">Discord</a> ·
+  <a href="#community">QQ group</a>
 </p>
 
 A free Windows tool that translates your speech in real time into **VRChat's chatbox**, the
@@ -57,7 +59,7 @@ leaves it. Only the recognized text goes to the translation endpoint you choose.
 
 <sub>Checked December 2026 against public docs, store and release pages, and source code (VRCT, Kikitan).
 ❌ = not offered or not found there; — = not verified. LCSAY's size is the program only: the speech model (811 MiB) is a separate download, plus ~18 MB for GPU use. The table covers
-LCSAY's focus; a SteamVR overlay and TTS are not in LCSAY yet. Corrections welcome in issues.</sub>
+LCSAY's focus; SteamVR support in LCSAY is experimental and TTS is not there yet. Corrections welcome in issues.</sub>
 
 ## Seen in VRChat
 
@@ -75,6 +77,11 @@ Statistics: per-sentence latency, counters and a 14-day chart.
 
 ![Statistics page](docs/assets/ui-dark-stats-en.png)
 
+History: each launch is one session, read back like a chat; with speaker identification on, you can
+tell who said what.
+
+![Session history](docs/assets/ui-dark-history-chat-en.png)
+
 Speaker channel: what the other side says is recognized, translated and shown in an
 always-on-top window, never in the VRChat chatbox.
 
@@ -89,7 +96,13 @@ always-on-top window, never in the VRChat chatbox.
 - **Small** — ~40 MB installer; about 100 MB of RAM before the model loads; runs on CPU if the game needs the GPU.
 - **Your chatbox, your way** — translation only or with the original; new lines, spaces or run-on;
   pīnyīn; "typing…" indicator.
-- **Hands-free in game** — optional VRChat mute sync: unmute to talk, mute to stop.
+- **Hands-free in game** — VRChat mute sync by default: unmute to talk, mute to stop; or switch to
+  hotkey toggle or push-to-talk (mouse side buttons work).
+- **Translation style** — as is, tactful, catgirl, tsundere, or your own; only the translation changes.
+- **Look back** — session history with optional audio; speaker identification for the speaker channel
+  (off by default, computed on your PC).
+- **Works in VR (experimental, off by default)** — SteamVR caption bar, the window in the dashboard,
+  raise a controller to your ear and pull the trigger to talk.
 - **Pick your translator** — free default endpoint, a local model, your own OpenAI-compatible
   endpoint, or DeepL / Google with your API key; optional local proxy port.
 - **Nothing gets lost** — paging within 144 characters / 9 lines, adjustable seconds per page and
@@ -107,8 +120,8 @@ always-on-top window, never in the VRChat chatbox.
 1. Get `LCSAY-<version>-win64-Setup.exe` (or the portable zip) from
    [Releases](https://github.com/lco117/LCSAY/releases). Windows 10 / 11.
 2. On first launch, let it download the speech model (811 MiB, fast mirror in mainland China).
-3. Enable OSC in VRChat, pick your microphone and languages, press `Shift+Alt+T`, speak, press
-   again.
+3. Enable OSC in VRChat and pick your microphone and languages. Unmute to talk and mute to finish,
+   or press `Shift+Alt+T` to start and stop.
 
 More: [usage](docs/USAGE.md) · [FAQ](docs/FAQ.md). From source (Python 3.10+):
 
@@ -143,9 +156,15 @@ Recognition: Qwen3-ASR 0.6B (local). Translation: Index-Translate (free endpoint
 
 ## Roadmap
 
-Next: **TTS** and a **glossary** for translations. Planned: **SteamVR overlay** and controller input.
-Known limits: Windows only; the default translation endpoint needs a network and is a free public
+Next: **TTS** and a **glossary** for translations.
+Known limits: Windows only; SteamVR features are experimental; the default translation endpoint needs a network and is a free public
 service; Chinese is the best-tuned source language.
+
+## Community
+
+- Discord: <https://discord.gg/QtdZzfbsJ5>
+- QQ group: `1136657020`
+- [GitHub Discussions](https://github.com/lco117/LCSAY/discussions)
 
 ## License
 

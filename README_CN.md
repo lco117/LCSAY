@@ -34,7 +34,9 @@
   <a href="#安装">安装</a> ·
   <a href="docs/USAGE_CN.md">使用</a> ·
   <a href="docs/FAQ.md">常见问题</a> ·
-  <a href="https://github.com/lco117/LCSAY/discussions">讨论区</a>
+  <a href="https://github.com/lco117/LCSAY/discussions">讨论区</a> ·
+  <a href="https://discord.gg/QtdZzfbsJ5">Discord</a> ·
+  <a href="#社群">QQ 群</a>
 </p>
 
 免费的 Windows 小工具：把你说的话实时翻译到 **VRChat 聊天框**、**剪贴板**和**屏幕字幕条**。
@@ -58,7 +60,7 @@
 | 没有使用遥测 | ❌ 匿名，默认开启可关 | ❌ 默认开启 | ✅ | — |
 
 <sub>2026 年 12 月对照公开文档、商店页、发布页及源码（VRCT、Kikitan）核实。❌ = 没有提供或没有找到；
-— = 未核实。LCSAY 的体积是程序本体，识别模型（811 MiB）另外下载，用显卡再加约 18 MB 加速库。本表只比 LCSAY 的侧重点；SteamVR overlay 与 TTS 目前还没有。
+— = 未核实。LCSAY 的体积是程序本体，识别模型（811 MiB）另外下载，用显卡再加约 18 MB 加速库。本表只比 LCSAY 的侧重点；LCSAY 的 SteamVR 支持是实验功能，TTS 目前还没有。
 有出入欢迎提 issue。</sub>
 
 ## VRChat 里的实际使用
@@ -76,6 +78,10 @@
 
 ![统计页](docs/assets/ui-dark-stats.png)
 
+会话历史：每次启动算一场，按聊天记录回看；打开说话人识别后能分清是谁说的。
+
+![会话历史](docs/assets/ui-dark-history-chat.png)
+
 扬声器通道：对面说的话识别、翻译后显示在置顶小窗里，不进 VRChat 气泡。
 
 ![扬声器窗口](docs/assets/speaker-window.png)
@@ -86,7 +92,10 @@
 - **准**：新一代本地识别模型 + 专门的翻译模型，还有你自己的热词表。
 - **小**：安装包约 40 MB，加载模型前内存约 100 MB；游戏吃显卡时可以只用 CPU。
 - **聊天框显示什么你定**：只发译文或带原文；分行、空格或直接接在后面；拼音；「正在输入…」提示。
-- **游戏里不用按键**：可选的 VRChat 静音联动，开麦即说、闭麦即停。
+- **游戏里不用按键**：默认 VRChat 静音联动，开麦即说、闭麦即停；也可以改成按键开关或按住说话（支持鼠标侧键）。
+- **译文风格**：原样、高情商、猫娘、傲娇，或自己写；只改译文，不改原文。
+- **聊过什么能回看**：会话历史，可选保存录音；扬声器通道可识别说话人（默认关，本机计算）。
+- **VR 里也能用（实验，默认关）**：SteamVR 悬浮条、仪表盘里操作窗口、手柄抬到耳边扣扳机说话。
 - **翻译端点随你换**：默认免费端点、本地模型、自己的 OpenAI 兼容端点，或填密钥用 DeepL / Google；可指定本机代理端口。
 - **不丢字**：144 字符 / 9 行内翻页，每页停留秒数和最短停留时间可调，短句自动并条。
 - **字幕与剪贴板**：鼠标穿透的悬浮字幕条；复制译文、原文或两者，可自动粘贴。
@@ -98,7 +107,7 @@
 
 1. 到 [Releases](https://github.com/lco117/LCSAY/releases) 下载 `LCSAY-<版本>-win64-Setup.exe`（或便携 zip）。支持 Windows 10 / 11。
 2. 首次启动按提示下载识别模型（811 MiB，国内默认走 ModelScope）。
-3. 在 VRChat 里打开 OSC，选麦克风和语言，按 `Shift+Alt+T`，说话，再按一次。
+3. 在 VRChat 里打开 OSC，选麦克风和语言。解除静音说话，静音结束；也可以按 `Shift+Alt+T` 开始和结束。
 
 更多：[使用说明](docs/USAGE_CN.md) · [常见问题](docs/FAQ.md)。从源码运行（Python 3.10+）：
 
@@ -133,8 +142,14 @@ python -m venv .venv
 
 ## 路线图
 
-下一项：**TTS** 和翻译**术语表**。计划中：**SteamVR overlay** 与手柄操作。已知限制：只支持 Windows；
+下一项：**TTS** 和翻译**术语表**。已知限制：只支持 Windows；SteamVR 功能仍是实验性的；
 默认翻译端点需要联网，且是免费公开服务；中文是调得最好的源语言。
+
+## 社群
+
+- QQ 群：`1136657020`
+- Discord：<https://discord.gg/QtdZzfbsJ5>
+- [GitHub 讨论区](https://github.com/lco117/LCSAY/discussions)
 
 ## 许可
 
