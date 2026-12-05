@@ -769,7 +769,6 @@
  "声纹库还是空的": "La biblioteca de voces está vacía",
  "{n} 句 · {k} 条样本": "{n} frases · {k} muestras",
  "手动标记失败：{err}": "Error al etiquetar: {err}",
- "已标记": "Etiquetado",
  "声音 {n}": "Voz {n}",
  "VR 功能未开启": "Las funciones de VR están desactivadas",
  "SteamVR 没有运行": "SteamVR no se está ejecutando",
@@ -897,15 +896,10 @@
   "往监听的设备放一声轻柔的提示音": "Reproduce un tono suave en el dispositivo escuchado",
   "重启并应用": "Reiniciar y aplicar",
   "已取消标记": "Etiqueta quitada",
-  "已标记，并记住了这个声音": "Etiquetado y voz recordada",
-  "已标记；这段不止一个人在说，没记这个声音": "Etiquetado; hablan varias personas, voz no guardada",
-  "已标记；人声不足 1.5 秒，没记这个声音": "Etiquetado; menos de 1,5 s de voz, no se guardó",
-  "已标记；没有保存录音，没记这个声音": "Etiquetado; no hay grabación, voz no guardada",
-  "已标记；识别模型没下载，没记这个声音": "Etiquetado; falta el modelo, voz no guardada",
-  "顺带认出了 {n} 句": "además se reconocieron {n} frases",
   "撤销": "Deshacer",
   "这是谁？": "¿Quién es?",
   "（这段没认出文字）": "(sin texto reconocido)",
   "已撤销": "Deshecho",
-  "后面又改过，撤销不了了": "Se cambió después, no se puede deshacer"
+  "后面又改过，撤销不了了": "Se cambió después, no se puede deshacer",
+  "已标为 {name}": "Marcado como {name}"
 }

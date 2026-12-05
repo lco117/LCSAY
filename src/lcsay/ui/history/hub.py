@@ -133,6 +133,16 @@ class Hub(QObject):
         if journal is not None:
             self._in_background(lambda: {"mark": journal.assign(line, person, part=part)})
 
+    def mark_done(self, done: AssignResult) -> None:
+        """标完只在底部提示一句，旁边给撤销。"""
+        if not done.line:
+            return
+        store = self.store
+        person = None if store is None or done.person is None else store.person(done.person)
+        text = (tr("已取消标记") if done.person is None
+                else tr("已标为 {name}", name=self.look(person)[0]))
+        self.ctx.offer(text, tr("撤销"), lambda: self.undo(done))
+
     def undo(self, done: AssignResult) -> None:
         journal = self.journal
         if journal is not None:

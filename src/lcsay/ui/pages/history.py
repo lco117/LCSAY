@@ -98,8 +98,7 @@ class HistoryPage(Page):
         if data.get("error"):
             self.ctx.flash(tr("手动标记失败：{err}", err=str(data["error"])[:80]))
         elif "mark" in data:
-            self.chat.marked(data["mark"])
+            self.hub.mark_done(data["mark"])
         elif "undone" in data:
-            self.chat.unmarked(data["undone"])
             self.ctx.flash(tr("已撤销") if data.get("ok") else tr("后面又改过，撤销不了了"))
         self.refresh()

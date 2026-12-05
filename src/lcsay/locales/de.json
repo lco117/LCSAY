@@ -769,7 +769,6 @@
  "声纹库还是空的": "Die Stimmbibliothek ist leer",
  "{n} 句 · {k} 条样本": "{n} Sätze · {k} Proben",
  "手动标记失败：{err}": "Zuordnen fehlgeschlagen: {err}",
- "已标记": "Zugeordnet",
  "声音 {n}": "Stimme {n}",
  "VR 功能未开启": "VR-Funktionen sind aus",
  "SteamVR 没有运行": "SteamVR läuft nicht",
@@ -897,15 +896,10 @@
   "往监听的设备放一声轻柔的提示音": "Leisen Ton auf dem abgehörten Gerät abspielen",
   "重启并应用": "Neu starten und anwenden",
   "已取消标记": "Markierung entfernt",
-  "已标记，并记住了这个声音": "Markiert, Stimme gemerkt",
-  "已标记；这段不止一个人在说，没记这个声音": "Markiert; mehrere Sprecher, Stimme nicht gemerkt",
-  "已标记；人声不足 1.5 秒，没记这个声音": "Markiert; unter 1,5 s Sprache, Stimme nicht gemerkt",
-  "已标记；没有保存录音，没记这个声音": "Markiert; keine Aufnahme, Stimme nicht gemerkt",
-  "已标记；识别模型没下载，没记这个声音": "Markiert; Modell fehlt, Stimme nicht gemerkt",
-  "顺带认出了 {n} 句": "außerdem {n} Sätze erkannt",
   "撤销": "Rückgängig",
   "这是谁？": "Wer ist das?",
   "（这段没认出文字）": "(kein Text erkannt)",
   "已撤销": "Rückgängig gemacht",
-  "后面又改过，撤销不了了": "Inzwischen geändert, nicht rückgängig zu machen"
+  "后面又改过，撤销不了了": "Inzwischen geändert, nicht rückgängig zu machen",
+  "已标为 {name}": "Als {name} markiert"
 }

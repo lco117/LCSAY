@@ -769,7 +769,6 @@
  "声纹库还是空的": "The voice library is empty",
  "{n} 句 · {k} 条样本": "{n} lines · {k} samples",
  "手动标记失败：{err}": "Labeling failed: {err}",
- "已标记": "Labeled",
  "声音 {n}": "Voice {n}",
  "VR 功能未开启": "VR features are off",
  "SteamVR 没有运行": "SteamVR is not running",
@@ -897,15 +896,10 @@
   "往监听的设备放一声轻柔的提示音": "Play a soft tone on the device being listened to",
   "重启并应用": "Restart to apply",
   "已取消标记": "Label removed",
-  "已标记，并记住了这个声音": "Labelled, and this voice is remembered",
-  "已标记；这段不止一个人在说，没记这个声音": "Labelled; more than one person here, voice not saved",
-  "已标记；人声不足 1.5 秒，没记这个声音": "Labelled; under 1.5 s of speech, voice not saved",
-  "已标记；没有保存录音，没记这个声音": "Labelled; no recording saved, voice not saved",
-  "已标记；识别模型没下载，没记这个声音": "Labelled; speaker model not downloaded, voice not saved",
-  "顺带认出了 {n} 句": "also recognised {n} more lines",
   "撤销": "Undo",
   "这是谁？": "Who is this?",
   "（这段没认出文字）": "(no text recognised)",
   "已撤销": "Undone",
-  "后面又改过，撤销不了了": "Changed again since, cannot undo"
+  "后面又改过，撤销不了了": "Changed again since, cannot undo",
+  "已标为 {name}": "Labelled as {name}"
 }

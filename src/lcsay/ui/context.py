@@ -46,6 +46,8 @@ class AppContext(QObject):
     #: 改了要重启才生效的设置（界面缩放）
     restart_requested = Signal()
     status = Signal(str)
+    #: 带一个按钮的提示：(文字, 按钮文字, 点了做什么)
+    offered = Signal(str, str, object)
     #: 页面之外改了某个设置（悬浮条右键关掉、托盘、热键…）：表单据此把控件刷回来
     settings_changed = Signal(str)
     saved = Signal()
@@ -142,3 +144,7 @@ class AppContext(QObject):
     # ---------- 状态栏 ----------
     def flash(self, text: str) -> None:
         self.status.emit(str(text or ""))
+
+    def offer(self, text: str, action: str, run: Callable[[], None]) -> None:
+        """提示一句话并给一个按钮；`text`、`action` 传已经翻译好的。"""
+        self.offered.emit(text, action, run)

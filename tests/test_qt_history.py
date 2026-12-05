@@ -141,6 +141,8 @@ def test_avatar_opens_assign_menu_and_unnamed_voice_shows_its_number(page):
 def test_mark_segment_as_new_person_then_undo(page, qtbot):
     from lcsay.ui.history.segments import SegmentList
 
+    offers: list[tuple] = []
+    page.ctx.offered.connect(lambda text, action, run: offers.append((text, action, run)))
     page.open_session(page.sid)
     page.chat.toggle_editor(page.lines[2])
     store = page.hub.store
@@ -148,14 +150,13 @@ def test_mark_segment_as_new_person_then_undo(page, qtbot):
     assert list(rows.pickers) == [0]                    # 没人认领的重叠段不列
     people = len(store.people())
     rows.choose(0, NEW_PERSON)
-    qtbot.waitUntil(lambda: bool(page.chat.marks))
+    qtbot.waitUntil(lambda: bool(offers))
     assert store.line(page.lines[2])["parts"][0]["how"] == "manual"
-    note = page.chat.bubbles[page.lines[2]][1].findChild(QLabel, "MarkNote")
-    assert note is not None and note.text().startswith("已标记")
-    page.chat.bubbles[page.lines[2]][1].findChild(QPushButton, "MarkUndo").click()
-    qtbot.waitUntil(lambda: not page.chat.marks)
-    part = store.line(page.lines[2])["parts"][0]
-    assert (part["person"], part["how"]) == (page.pid, "auto")
+    text, action, run = offers[0]
+    assert text.startswith("已标为 ") and action == "撤销"
+    run()
+    qtbot.waitUntil(lambda: store.line(page.lines[2])["parts"][0]["how"] == "auto")
+    assert store.line(page.lines[2])["parts"][0]["person"] == page.pid
     assert len(store.people()) == people                # 为它新建的人也收掉了
 
 

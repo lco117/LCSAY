@@ -337,10 +337,12 @@ QPushButton[kind="chip"] {{
 QPushButton[kind="chip"]:checked {{ background: {t.accent_soft}; border-color: {t.accent}; }}
 
 QWidget#StatusStrip {{ background: {t.side}; border-top: 1px solid {t.border}; }}
-QLabel#Toast {{
+QFrame#Toast {{
     background: {t.alt}; border: 1px solid {t.border}; border-radius: 10px;
-    padding: 8px 14px; font-size: 13px; color: {t.text};
 }}
-QLabel#Toast[level="warn"] {{ color: {t.warn}; border-color: {t.warn}; }}
-QLabel#Toast[level="error"] {{ color: {t.danger}; border-color: {t.danger}; }}
+QFrame#Toast QLabel {{ background: transparent; font-size: 13px; color: {t.text}; }}
+QFrame#Toast[level="warn"] {{ border-color: {t.warn}; }}
+QFrame#Toast[level="warn"] QLabel {{ color: {t.warn}; }}
+QFrame#Toast[level="error"] {{ border-color: {t.danger}; }}
+QFrame#Toast[level="error"] QLabel {{ color: {t.danger}; }}
 """

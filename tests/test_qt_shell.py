@@ -88,6 +88,14 @@ def test_status_level(window):
     assert window.toast.property("level") == "info"
     window.set_status("")
     assert window.toast.isHidden()
+    ran: list[bool] = []
+    window.ctx.offer("已标为 阿月", "撤销", lambda: ran.append(True))
+    assert not window.toast.button.isHidden()
+    window.toast.button.click()
+    assert ran == [True] and window.toast.isHidden()
+    window.ctx.offer("已标为 阿月", "撤销", lambda: ran.append(True))
+    window.set_status("别的消息")
+    assert window.toast.button.isHidden()
 
 
 def test_close_is_intercepted(window, qtbot):
