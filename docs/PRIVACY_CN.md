@@ -8,7 +8,7 @@
 |---|---|---|---|
 | 麦克风音频 | **不出本机**（Silero VAD + Qwen3-ASR 都在本地进程里跑） | 默认只在内存里，说完即弃；打开「保存每句录音」后按句存在 `history\` | 该开关默认关 |
 | 扬声器通道音频 | **不出本机** | 同上 | 同上 |
-| 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
+| 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译服务」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
 | 同上（选了 DeepL / Google 时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）或 `translation.googleapis.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |
 | 每句原文与译文 | 不联网 | `%LOCALAPPDATA%\LCSAY\history.jsonl`（明文 JSONL，无上限） | 首页表格只显示本次运行的内容；要真删就删这个文件，或把它设成只读 |
 | 会话历史（每句文字、时间、通道、标记） | 不联网 | `%LOCALAPPDATA%\LCSAY\history\history.db`（SQLite，不加密） | 「会话历史 → 记录设置」关掉「记录会话历史」；已记的可按场删除 |
@@ -19,7 +19,7 @@
 
 补充几条实话：
 
-- **匿名使用统计默认开启**，可在「关于」页关掉；发送的全部字段见 [TELEMETRY.md](TELEMETRY.md)。
+- **匿名使用统计默认开启**，可在「通用与关于」页关掉；发送的全部字段见 [TELEMETRY.md](TELEMETRY.md)。
   不含音频、原文、译文和密钥。会连出去的还有：你配的翻译端点、更新检查与下载，以及你点了
   下载才发生的模型（说话人识别模型例外：开着识别时第一次用扬声器通道会自动下载）/ 运行时 / 显卡加速库下载（ModelScope、Hugging Face 及其镜像、GitHub
   及其代理、PyPI 镜像；每个文件都钉了 SHA-256）。更新检查先走 `lcsay.lamacoco.live`（一个

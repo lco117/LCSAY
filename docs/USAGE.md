@@ -9,13 +9,13 @@ Back to the [README](../README.md).
 1. Launch `LCSAY.exe` and pick a **driver** first, then the **microphone** (the same mic
    appears once per host API — MME / DirectSound / WASAPI / WDM-KS — so they are split into
    two dropdowns instead of one long list of duplicates). The ASR model is **not** loaded at
-   start-up by default (there is a switch for that on "About"); it loads on the
+   start-up by default (there is a switch for that on "General & about"); it loads on the
    first hotkey press (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry
-   by hand, use "Speech → Reload". If the model or the GPU library has not been downloaded
-   yet, one button on the Speech page fetches whatever is missing (the app also asks).
+   by hand, use "Speech recognition → Reload". If the model or the GPU library has not been downloaded
+   yet, one button on the Speech recognition page fetches whatever is missing (the app also asks).
 2. The default trigger is **VRChat mute sync**: unmute in game to start talking, mute to
    stop. **Shift+Alt+T** works too (press to start, press again to finish). "Trigger" on the
-   Speech page also offers a toggle key or hold-to-talk.
+   Speech recognition page also offers a toggle key or hold-to-talk.
 3. About a second after you stop, the translation appears in the chatbox, the overlay, and
    the list on the Home tab.
 
@@ -27,7 +27,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+R` | Start / stop the speaker channel |
 | `Shift+Alt+G` | Drag a box for screen OCR |
 
-To change it: "About" → press **Capture** next to the hotkey, hit the combination you want
+To change it: "General & about" → press **Capture** next to the hotkey, hit the combination you want
 (a lone Esc cancels), then press **Apply hotkey**. If another program already owns it, the
 line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another combination."
 - so you are not left guessing.
@@ -92,7 +92,7 @@ otherwise), nor user files such as `portable.txt`.
 
 Mute sync needs OSC enabled in VRChat. The app listens on a local port (9001 by default) only
 while this trigger is selected; it does not know your current mute state at first, so it takes
-effect from your next toggle. If another OSC program holds the port, the Speech page says so;
+effect from your next toggle. If another OSC program holds the port, the Speech recognition page says so;
 use another port with a matching VRChat OSC launch option, or have that program forward the
 messages.
 
@@ -116,8 +116,9 @@ translation.
 
 ### UI and themes
 
-Ten pages in the left sidebar: **Home, History, Statistics, Speech, Hotwords, Image text, Translate,
-Output, Log, About** (the last seven under "Settings"); it collapses to icons. Dark and light themes, toggled in the title bar,
+Twelve pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
+recognition, Speaker channel, Hotwords, Screen translation, Translation service**; under "Display & send"
+**Send & overlay, VR headset**; under "App" **Log, General & about**. It collapses to icons. Dark and light themes, toggled in the title bar,
 dark by default.
 
 Dark:
@@ -135,7 +136,7 @@ system's snapping, resize borders and shadow.
 UI language (Microsoft YaHei UI for Chinese, Yu Gothic UI for Japanese, Malgun Gothic for
 Korean, Segoe UI otherwise); the others fill in missing glyphs.
 
-The UI language is switched under "About → UI language" — 7 of them (中文 / English / 日本語 /
+The UI language is switched under "General & about → UI language" — 7 of them (中文 / English / 日本語 /
 Deutsch / 한국어 / Español / Русский), applied immediately. New installs start in English and the
 first-run wizard asks.
 
@@ -147,7 +148,7 @@ first-run wizard asks.
 
 ### Speaker channel (hearing the other side)
 
-Use the switch on the speaker card on Home or on the Speech page (or press `Shift+Alt+R`): the app records the default playback
+Use the switch on the speaker card on Home or on the Speaker channel page (or press `Shift+Alt+R`): the app records the default playback
 device, recognizes and translates it and shows the result in a small pinned window, never in the
 VRChat chatbox. It has its own language pair; with the source set to "Auto" the ASR model
 decides. It follows when you change the default playback device. The window can be moved,
@@ -165,7 +166,7 @@ recognized, otherwise the first line); you can rename it. The star marks a favor
 recordings are never auto-deleted. Search covers names, `#number`, people, text and translations.
 Scrolling to the top of a session loads older lines. Open one to read it as a chat, your microphone on
 the right and the speaker channel on the left. The icon button at the top right hides and shows
-the people panel. Image text results are not logged.
+the people panel. Screen translation results are not logged.
 
 “Recording settings” has three switches:
 
@@ -195,7 +196,7 @@ With speaker identification on:
 
 See [Privacy and data flow](PRIVACY.md) for what is stored and how it is cleaned up.
 
-### Screen OCR
+### Screen translation
 
 Enable it on its page, press the hotkey and drag a box: it recognizes once, translates and shows
 the result in a small window. Its models (about 30 MB) are downloaded on that page.
@@ -207,9 +208,9 @@ them your way. Off by default.
 
 ### Pinyin and Traditional Chinese
 
-- When the target is Chinese, the Translate page can add pinyin: the chatbox and clipboard get
+- When the target is Chinese, the Translation service page can add pinyin: the chatbox and clipboard get
   three lines, "Chinese / pīnyīn / (original)". The speaker window has its own switch on the
-  Speech page. Fix a wrong reading in the corrections box, one per line: `重庆=chóng qìng`.
+  Speaker channel page. Fix a wrong reading in the corrections box, one per line: `重庆=chóng qìng`.
 - Choosing "Traditional Chinese" as source converts recognized text to Taiwan Traditional; as
   target the translation comes out in Taiwan Traditional.
 
@@ -223,7 +224,7 @@ end opens a menu (open settings / close overlay / hide this time).
 
 ![Overlay · light · small](assets/overlay-light.png)
 
-The bottom group on the Output page switches it off or tunes it:
+The bottom group on the Send & overlay page switches it off or tunes it:
 
 | Item | Values | Notes |
 |---|---|---|
@@ -237,7 +238,7 @@ Status only, before any captions (large):
 
 ### Clipboard
 
-Four clipboard-related settings live on the Output tab:
+Four clipboard-related settings live on the Send & overlay page:
 
 | Setting | Values | Notes |
 |---|---|---|
@@ -344,7 +345,7 @@ The settings people actually touch:
 
 ### Using your own endpoint
 
-On the Translate tab, switch the engine to **OpenAI-compatible endpoint** and fill in
+On the Translation service page, switch the engine to **OpenAI-compatible endpoint** and fill in
 `base_url` / `model` / `api_key`:
 
 | Endpoint | base_url | model |
@@ -365,7 +366,7 @@ Choose "DeepL" or "Google Translate" in the engine list, enter your own API key 
 
 ### Translation proxy
 
-Turn on "Send translation requests through a local proxy port" on the Translate page and set the
+Turn on "Send translation requests through a local proxy port" on the Translation service page and set the
 port (Clash commonly uses `7897`). Remote translation endpoints, DeepL and Google included, then
 go through `http://127.0.0.1:<port>`; local and LAN addresses still connect directly. When off,
 the system proxy applies. Model downloads and updates are not affected.
