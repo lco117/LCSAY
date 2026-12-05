@@ -81,11 +81,13 @@ def test_theme_cycle_updates_title(window):
 
 def test_status_level(window):
     window.set_status("保存失败")
-    assert window.status_label.property("level") == "error"
+    assert window.toast.property("level") == "error" and not window.toast.isHidden()
     window.set_status("请先加载模型")
-    assert window.status_label.property("level") == "warn"
+    assert window.toast.property("level") == "warn"
     window.set_status("模型已下载完成")
-    assert window.status_label.property("level") == "info"
+    assert window.toast.property("level") == "info"
+    window.set_status("")
+    assert window.toast.isHidden()
 
 
 def test_close_is_intercepted(window, qtbot):

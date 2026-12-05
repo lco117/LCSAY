@@ -525,8 +525,8 @@ def test_status_dot_only_when_enabled(window, ctx):
     assert window.dots["vr"].isHidden()
 
 
-def test_sidebar_fits_the_minimum_height(window, qtbot):
-    """十一个页签加五个状态点：窗口缩到最小时最下面那个点不能被挤出去或压扁。"""
+def test_sidebar_and_status_bar_fit_the_minimum_window(window, qtbot):
+    """十一个页签加底部状态条：窗口缩到最小时谁也不能被挤出去或压扁。"""
     from lcsay.ui.main_window import MIN_SIZE
     from lcsay.ui.widgets.sidebar import ITEM_HEIGHT
 
@@ -534,11 +534,10 @@ def test_sidebar_fits_the_minimum_height(window, qtbot):
     qtbot.wait(30)
     sidebar = window.sidebar
     assert sidebar.minimumSizeHint().height() <= sidebar.height()
-    last = sidebar.buttons[-1].geometry()
-    assert last.height() == ITEM_HEIGHT
+    assert sidebar.buttons[-1].geometry().height() == ITEM_HEIGHT
     dot = window.dots["vr"]
-    assert dot.geometry().bottom() <= sidebar.height()
-    assert sidebar.footer_header.geometry().top() >= last.bottom()
+    assert dot.geometry().right() <= window.status_bar.width()
+    assert window.status_bar.geometry().bottom() <= window.height()
 
 
 def test_hidden_window_still_updates_while_mirrored(window, qtbot):

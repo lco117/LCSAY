@@ -336,8 +336,11 @@ QPushButton[kind="chip"] {{
 }}
 QPushButton[kind="chip"]:checked {{ background: {t.accent_soft}; border-color: {t.accent}; }}
 
-QLabel#StatusBar {{ color: {t.dim}; font-size: 12px; padding: 0 2px; }}
-QLabel#StatusBar[level="info"] {{ color: {"#7fc7b6" if t.is_dark else "#0f6b60"}; }}
-QLabel#StatusBar[level="warn"] {{ color: {t.warn}; }}
-QLabel#StatusBar[level="error"] {{ color: {t.danger}; }}
+QWidget#StatusStrip {{ background: {t.side}; border-top: 1px solid {t.border}; }}
+QLabel#Toast {{
+    background: {t.alt}; border: 1px solid {t.border}; border-radius: 10px;
+    padding: 8px 14px; font-size: 13px; color: {t.text};
+}}
+QLabel#Toast[level="warn"] {{ color: {t.warn}; border-color: {t.warn}; }}
+QLabel#Toast[level="error"] {{ color: {t.danger}; border-color: {t.danger}; }}
 """

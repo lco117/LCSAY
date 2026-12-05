@@ -128,13 +128,12 @@ def test_dots_follow_results_and_jump_to_pages(qtbot, ctx):
     assert win.dots["mt"].level == OK and "320" in win.dots["mt"].toolTip()
     ctx.bridge.engine_event.emit("untranslated", {"src": "a"})
     assert win.dots["mt"].level == BAD
-    assert win.dots["mt"].badge() == "异常"
+    assert "异常" in win.dots["mt"].toolTip()
     ctx.bridge.engine_event.emit("status_probe", {"osc": Probe(OK, "好")})
-    assert win.dots["osc"].level == OK and win.dots["osc"].badge() == ""
+    assert win.dots["osc"].level == OK and "注意" not in win.dots["osc"].toolTip()
     win.dots["osc"].click()
     assert win.current_page.spec.key == "output"
-    win.sidebar.set_collapsed(True, animate=False)        # 折叠后标题收成细线，圆点还在
-    assert win.sidebar.footer_header is not None and win.sidebar.footer_header.text() == ""
+    assert win.dots["osc"].parentWidget() is win.status_bar
     ticked: list[bool] = []
     health.tick = lambda: ticked.append(True)             # 不在首页也照样重探
     win.show()

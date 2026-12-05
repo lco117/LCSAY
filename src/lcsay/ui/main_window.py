@@ -1,4 +1,4 @@
-"""主窗口：标题栏 + 左侧边栏（底部是四个状态点）+ 页面区 + 底部状态栏。"""
+"""主窗口：标题栏 + 左侧边栏 + 页面区（提示浮在它下方）+ 底部一行状态点。"""
 
 from __future__ import annotations
 
@@ -9,7 +9,6 @@ from PySide6.QtGui import QCloseEvent, QGuiApplication, QPixmap
 from PySide6.QtWidgets import (
     QGraphicsOpacityEffect,
     QHBoxLayout,
-    QLabel,
     QStackedWidget,
     QVBoxLayout,
     QWidget,
@@ -18,7 +17,6 @@ from PySide6.QtWidgets import (
 from .. import APP_TITLE, __version__
 from ..i18n import tr
 from ..paths import asset_path
-from ..ui_common import status_level
 from .context import AppContext
 from .controllers import ensure_controllers
 from .dialogs.host import OverlayHost
@@ -26,6 +24,7 @@ from .pages import PAGES, Page, build_page, page_index
 from .theme import Tokens
 from .widgets.sidebar import Sidebar
 from .widgets.statusdot import StatusDot
+from .widgets.toast import Toast
 from .window import FramelessWindow, TitleBar
 
 log = logging.getLogger("ui.main")
@@ -34,6 +33,7 @@ log = logging.getLogger("ui.main")
 PAGE_FADE_MS = 160
 MIN_SIZE = (1000, 700)
 DEFAULT_SIZE = (1200, 820)
+STATUS_BAR_HEIGHT = 28
 #: (探测项, 圆点旁的短标签, 点了跳到哪一页)
 STATUS_DOTS = (("osc", "OSC", "output"), ("asr", "识别", "asr"), ("mt", "翻译", "translate"),
                ("mic", "麦克风", "asr"), ("vr", "SteamVR", "vr"))
@@ -109,18 +109,19 @@ class MainWindow(FramelessWindow):
         self.stack = QStackedWidget(content)
         self.stack.setObjectName("Pages")
         content_col.addWidget(self.stack, 1)
-        self.status_label = QLabel("", content)
-        self.status_label.setObjectName("StatusBar")
-        self.status_label.setTextFormat(Qt.TextFormat.PlainText)
-        self.status_label.setContentsMargins(26, 0, 26, 8)
-        self.status_label.setTextInteractionFlags(Qt.TextInteractionFlag.TextSelectableByMouse)
-        content_col.addWidget(self.status_label)
         row.addWidget(content, 1)
+
+        self.status_bar = QWidget(root)
+        self.status_bar.setObjectName("StatusStrip")
+        self.status_bar.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.status_bar.setFixedHeight(STATUS_BAR_HEIGHT)
+        column.addWidget(self.status_bar)
 
         self.body_area = body                   # 向导卡片、更新提示卡贴在它上面
         # 浮层只盖标题栏以下：遮罩出来时窗口按钮照样能点
         self.host = OverlayHost(body)
         ctx.host = self.host
+        self.toast = Toast(body, content)
 
         self.pages: list[Page] = []
         self._build_pages()
@@ -173,18 +174,21 @@ class MainWindow(FramelessWindow):
         ensure_controllers(self.ctx)
         assert self.ctx.health is not None
         self.dots: dict[str, StatusDot] = {}
+        strip = QHBoxLayout(self.status_bar)
+        strip.setContentsMargins(8, 0, 8, 0)
+        strip.setSpacing(4)
         for name, label, page in STATUS_DOTS:
-            dot = StatusDot(label, self.sidebar)
+            dot = StatusDot(label, self.status_bar)
             dot.clicked.connect(lambda _c=False, n=name, k=page: self._on_dot(n, k))
             self.dots[name] = dot
-        self.sidebar.set_footer(tr("状态"), list(self.dots.values()))
+            strip.addWidget(dot)
+        strip.addStretch(1)
         self.ctx.health.changed.connect(self._refresh_dots)
         self.ctx.saved.connect(self._refresh_vr_dot)
         self._refresh_dots()
         self._refresh_vr_dot()
 
     def _relabel_status(self) -> None:
-        self.sidebar.set_footer_title(tr("状态"))
         for name, label, _page in STATUS_DOTS:
             self.dots[name].set_label(label)
 
@@ -254,14 +258,9 @@ class MainWindow(FramelessWindow):
         except Exception as exc:                # noqa: BLE001
             log.debug("页面状态刷新失败：%s", exc)
 
-    # ---------- 状态栏 ----------
+    # ---------- 提示 ----------
     def set_status(self, text: str) -> None:
-        text = tr(text) if text else ""
-        self.status_label.setText(text)
-        self.status_label.setProperty("level", status_level(text) if text else "info")
-        style = self.status_label.style()
-        style.unpolish(self.status_label)
-        style.polish(self.status_label)
+        self.toast.show_text(tr(text) if text else "")
 
     # ---------- 主题 ----------
     def _on_theme(self, tokens: Tokens) -> None:
