@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 import numpy as np
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QObject, QTimer, Slot
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from ...audio import list_output_devices
@@ -68,6 +68,21 @@ def fill_speaker_combo(ctx: AppContext, combo: Combo) -> str:
     return default_name
 
 
+class _Follow(QObject):
+    """别处改了设备，下拉框跟着刷新。挂在下拉框下面，一起销毁时连接由 Qt 自己断开。"""
+
+    def __init__(self, ctx: AppContext, combo: Combo) -> None:
+        super().__init__(combo)
+        self.ctx, self.combo = ctx, combo
+        ctx.settings_changed.connect(self.changed)
+
+    @Slot(str)
+    def changed(self, key: str) -> None:
+        if (key == "speaker_device_name"
+                and self.combo.currentData() != self.ctx.settings.speaker_device_name):
+            fill_speaker_combo(self.ctx, self.combo)
+
+
 def speaker_combo(ctx: AppContext, parent: QWidget, combo: Combo | None = None) -> Combo:
     """选了就记住；正在监听的话换到新设备上接着听。别处改了这里跟着刷新。"""
     combo = Combo(parent) if combo is None else combo
@@ -84,13 +99,8 @@ def speaker_combo(ctx: AppContext, parent: QWidget, combo: Combo | None = None) 
         if ctx.speaker is not None:
             ctx.speaker.restart()
 
-    def changed(key: str) -> None:
-        if key == "speaker_device_name" and combo.currentData() != ctx.settings.speaker_device_name:
-            fill_speaker_combo(ctx, combo)
-
     combo.currentIndexChanged.connect(chosen)
-    ctx.settings_changed.connect(changed)
-    combo.destroyed.connect(lambda: ctx.settings_changed.disconnect(changed))
+    _Follow(ctx, combo)
     return combo
 
 

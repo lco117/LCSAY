@@ -374,3 +374,21 @@ def test_test_tone_is_audible_but_quiet(qtbot, ctx):
 
     ToneButton(ctx, holder, player=Silent()).play()
     assert played and 0.05 < played[0] <= 0.12           # 听得见但不大声
+
+
+def test_device_combo_can_outlive_or_predecease_the_context(ctx, qtbot, capfd):
+    import shiboken6
+    from PySide6.QtWidgets import QWidget
+
+    from lcsay.ui.widgets.speaker_device import speaker_combo
+
+    gone = QWidget()
+    speaker_combo(ctx, gone)
+    shiboken6.delete(gone)                      # 下拉框先走：之后发信号不该找它
+    ctx.settings_changed.emit("speaker_device_name")
+    kept = QWidget()
+    qtbot.addWidget(kept)
+    speaker_combo(ctx, kept)
+    shiboken6.delete(ctx)                       # 退出时上下文先走
+    shiboken6.delete(kept.children()[0])
+    assert "Signal source has been deleted" not in capfd.readouterr().err
