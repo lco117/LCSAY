@@ -12,7 +12,8 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import Qt
+from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtGui import QTextLayout, QTextOption
 from PySide6.QtWidgets import (
     QAbstractButton,
     QFrame,
@@ -58,13 +59,81 @@ def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
 
 def with_help(label: QLabel, more: str, parent: QWidget, **kw: object) -> QWidget:
     """一句话说明后面挂个「?」，细节点开看。"""
-    holder = QWidget(parent)
-    row = QHBoxLayout(holder)
-    row.setContentsMargins(0, 0, 0, 0)
-    row.setSpacing(6)
-    row.addWidget(label, 1)
-    row.addWidget(HelpDot(more, holder, **kw), 0, Qt.AlignmentFlag.AlignTop)
-    return holder
+    return HintRow(label, HelpDot(more, parent, **kw), parent)
+
+
+class HintRow(QWidget):
+    """说明文字 +「?」：问号紧跟在最后一行的字后面，不甩到卡片最右边。"""
+
+    GAP = 6
+
+    def __init__(self, label: QLabel, dot: HelpDot, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.label, self.dot = label, dot
+        label.setParent(self)
+        dot.setParent(self)
+        label.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignTop)
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Preferred)
+        policy.setHeightForWidth(True)
+        self.setSizePolicy(policy)
+
+    def _room(self, width: int) -> int:
+        return max(40, width - self.dot.width() - self.GAP)
+
+    def _last_line(self, room: int) -> tuple[float, float, float]:
+        """按这个宽度折行后，最后一行的 (字尾横坐标, 行顶, 行高)。"""
+        self.label.ensurePolished()
+        layout = QTextLayout(self.label.text().replace("\n", chr(0x2028)), self.label.font())
+        option = QTextOption()
+        option.setWrapMode(QTextOption.WrapMode.WordWrap)
+        layout.setTextOption(option)
+        layout.beginLayout()
+        end, top, height = 0.0, 0.0, float(self.label.fontMetrics().height())
+        y = 0.0
+        while True:
+            line = layout.createLine()
+            if not line.isValid():
+                break
+            line.setLineWidth(room)
+            end, top, height = line.naturalTextWidth(), y, line.height()
+            y += line.height()
+        layout.endLayout()
+        return min(end, float(room)), top, height
+
+    def hasHeightForWidth(self) -> bool:
+        return True
+
+    def heightForWidth(self, width: int) -> int:
+        return max(self.dot.height(), self.label.heightForWidth(self._room(width)))
+
+    def sizeHint(self) -> QSize:
+        self.label.ensurePolished()
+        width = (self.label.fontMetrics().horizontalAdvance(self.label.text())
+                 + self.dot.width() + self.GAP + 2)
+        width = min(width, 640)
+        return QSize(width, self.heightForWidth(width))
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(160, self.dot.height())
+
+    def place(self) -> None:
+        room = self._room(self.width())
+        height = self.heightForWidth(self.width())
+        self.label.setGeometry(0, 0, room, height)
+        end, top, line = self._last_line(room)
+        y = max(0, min(round(top + (line - self.dot.height()) / 2), height - self.dot.height()))
+        self.dot.move(round(end) + self.GAP, y)
+        if self.minimumHeight() != height:
+            self.setMinimumHeight(height)
+
+    def resizeEvent(self, event) -> None:
+        super().resizeEvent(event)
+        self.place()
+
+    def event(self, event: QEvent) -> bool:
+        if event.type() in (QEvent.Type.Show, QEvent.Type.LayoutRequest):
+            self.place()                        # 字换了（切语言、状态变化）跟着挪
+        return super().event(event)
 
 
 def lang_options(allow_auto: bool, with_code: bool = True) -> list[tuple[str, str]]:

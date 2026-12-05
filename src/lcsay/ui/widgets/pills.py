@@ -9,7 +9,7 @@ from collections.abc import Callable
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPen
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
 from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QSizePolicy, QWidget
 
 from ..theme import current_tokens
@@ -76,8 +76,7 @@ class _PillPaint:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         area = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
-        hot = self.isEnabled() and (self.underMouse() or self.hasFocus())
-        painter.setPen(QPen(QColor(t.accent), 1) if hot else Qt.PenStyle.NoPen)
+        painter.setPen(Qt.PenStyle.NoPen)                # 悬停不描边
         painter.setBrush(_rgba(t.accent_soft))
         radius = min(area.height() / 2, HEIGHT / 2)
         painter.drawRoundedRect(area, radius, radius)
@@ -107,7 +106,6 @@ class PillButton(QPushButton, _PillPaint):
         self._value = ""
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(f"QPushButton {_BARE}")
-        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
 
     def label(self) -> str:
         return self._label
@@ -136,7 +134,6 @@ class PillCombo(Combo, _PillPaint):
         self._auto = auto
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setStyleSheet(f"QComboBox {_BARE}")
-        self.setAttribute(Qt.WidgetAttribute.WA_Hover)
         # 别的策略会让下拉框自己改大小，把标题行摆好的位置冲掉
         self.setSizeAdjustPolicy(QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
 

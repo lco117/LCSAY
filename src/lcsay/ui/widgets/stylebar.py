@@ -21,7 +21,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...i18n import tr
-from ...settings import ENGINE_OPENAI, SERVICE_ENGINES, Settings
+from ...settings import SERVICE_ENGINES, Settings
 from ...styles import (
     CUSTOM_PREFIX,
     DESC_MAX,
@@ -78,7 +78,13 @@ class StylePanel(QFrame):
         column = QVBoxLayout(self)
         column.setContentsMargins(12, 12, 12, 12)
         column.setSpacing(8)
-        column.addWidget(self._hint("内置"))
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        head.addWidget(self._hint("内置"))
+        self.about = self._hint("只改译文的语气，原文照旧；下一句起生效")
+        self.about.setWordWrap(True)
+        head.addWidget(self.about, 1)
+        column.addLayout(head)
         self.builtin_grid = self._grid(column)
         column.addWidget(self._hint("我的风格"))
         self.custom_grid = self._grid(column)
@@ -106,9 +112,6 @@ class StylePanel(QFrame):
         form.addLayout(line)
         form.addWidget(self.error)
         column.addWidget(self.form)
-        self.note = self._hint("Index-Translate 等翻译模型对自定义风格多半效果有限。")
-        self.note.setWordWrap(True)
-        column.addWidget(self.note)
         self.hide()
 
     def _hint(self, text: str) -> QLabel:
@@ -188,7 +191,6 @@ class StylePanel(QFrame):
         self.custom_grid.addWidget(add, len(names) // COLUMNS, len(names) % COLUMNS)
         add.show()
         self.form.setVisible(self._editing is not None)
-        self.note.setVisible(self.settings.engine != ENGINE_OPENAI)
         self._place()
 
     def _add(self, grid: QGridLayout, index: int, style: str, current: str) -> QPushButton:
@@ -278,5 +280,5 @@ def refresh_pill(pill: PillButton, settings: Settings) -> None:
     supported = settings.engine not in SERVICE_ENGINES
     pill.set_value(style_name(settings.output_style if supported else NO_STYLE))
     pill.setEnabled(supported)
-    pill.setToolTip(tr("只改译文的语气，原文照旧；下一句起生效") if supported
-                    else tr("DeepL 和 Google 翻译不支持输出风格"))
+    # 能用的时候悬停什么也不弹，说明写在面板里；置灰时才说为什么
+    pill.setToolTip("" if supported else tr("DeepL 和 Google 翻译不支持输出风格"))

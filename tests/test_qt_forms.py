@@ -11,7 +11,7 @@ from PySide6.QtWidgets import QWidget
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import ENGINE_INDEX, ENGINE_LOCAL, Settings
 from lcsay.ui.context import AppContext
-from lcsay.ui.forms import Card, FormBuilder
+from lcsay.ui.forms import Card, FormBuilder, HintRow
 from lcsay.ui.pages import PAGES, page_index
 
 
@@ -100,3 +100,20 @@ def test_language_change_rebuilds_pages(qtbot, ctx):
     assert win.stack.currentIndex() == page_index("about")
     assert win.sidebar.buttons[0].text().strip() == "Home"
     win.allow_close()
+
+
+def test_help_dot_sits_right_after_the_hint_text(qtbot):
+    from PySide6.QtWidgets import QWidget
+
+    from lcsay.ui.forms import Card
+
+    host = QWidget()
+    qtbot.addWidget(host)
+    card = Card("扬声器通道（别人说的话）", "监听设备", host, more="监听设备")
+    card.setGeometry(0, 0, 900, 160)
+    host.resize(900, 200)
+    host.show()
+    row = card.findChild(HintRow)
+    qtbot.waitUntil(lambda: row.width() > 600)
+    text = row.label.fontMetrics().horizontalAdvance(row.label.text())
+    assert text <= row.dot.x() <= text + 20                 # 紧跟着字，不在最右边
