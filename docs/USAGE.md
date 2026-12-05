@@ -158,8 +158,12 @@ The switch is always off when the app starts.
 
 ### Session history and speaker identification
 
-Each launch is one session. The History page lists sessions by day (duration, line count,
-languages, who spoke how much, first lines); open one to read it as a chat, your microphone on
+Each launch is one session. The History page shows sessions by day as cards, several per row when
+the window is wide (duration, line count, languages, who spoke how much, first line). Every session
+has a number that is never reused and an automatic name (“With …” when named people were
+recognized, otherwise the first line); you can rename it. The star marks a favorite, whose
+recordings are never auto-deleted. Search covers names, `#number`, people, text and translations.
+Scrolling to the top of a session loads older lines. Open one to read it as a chat, your microphone on
 the right and the speaker channel on the left. The icon button at the top right hides and shows
 the people panel. Image text results are not logged.
 
@@ -168,7 +172,7 @@ the people panel. Image text results are not logged.
 | Switch | Default | Notes |
 |---|---|---|
 | Keep session history | on | Text only |
-| Save audio of each line | off | Click a bubble to replay it; kept 30 days and at most 2 GB by default, any session can be kept forever |
+| Save audio of each line | off | Click a bubble to replay it; kept 30 days and at most 2 GB by default, favorite sessions are never cleaned up |
 | Identify speakers on the speaker channel | off | Download the model (about 35 MB) on the same page first |
 
 With speaker identification on:
@@ -179,10 +183,13 @@ With speaker identification on:
 - Naming a voice puts it in the voice library, so later sessions recognize it. Use “Merge into…”
   when two numbers are the same person.
 - With line audio saved, mixed lines are cut into single-voice parts. Press the two-people button
-  above the bubble to get one row per part: play it, press “Who is this?” and pick a name.
+  above the bubble to get one row per part: play it, press “Who is this?” and pick a name. The
+  line’s avatar follows (overlapping avatars for several people). One line is open at a time.
 - Fix a wrong whole-line label by clicking the avatar. Manual labels also remember the voice, with
-  “Undo” right under the line; very short or overlapping speech is labeled only. Voice samples can
-  be played and removed.
+  “Undo” in the message at the bottom; very short or overlapping speech is labeled only.
+- Labeling adds a reference clip for that person, which improves recognition; the model itself never
+  grows. Samples are not one per line: at most 8 automatic and 24 manual ones per person. Expand
+  “Voice samples” to play or remove them.
 - Only other people on the speaker channel are identified, never your microphone. The speaker
   channel is muted while a recording is replayed.
 
