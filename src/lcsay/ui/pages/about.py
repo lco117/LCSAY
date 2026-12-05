@@ -29,7 +29,7 @@ from . import Page, PageSpec
 PROJECT_URL = "https://github.com/lco117/LCSAY"
 #: 交流群。留空 = 关于页不显示这一项
 QQ_GROUP = "1136657020" # 群号
-DISCORD_URL = ""        # https://discord.gg/…
+DISCORD_URL = "https://discord.gg/QtdZzfbsJ5"
 
 
 class AboutPage(Page):
@@ -51,13 +51,18 @@ class AboutPage(Page):
 
         self.usage_card = Card(parent=self)
         form = FormBuilder(ctx, self.usage_card.grid, self.usage_card)
-        form.check("usage_stats", "发送匿名使用统计（帮助改进 LCSAY）")
-        form.hint(tr("不含你说的话、翻译内容和密钥。"))
-        details = QPushButton(tr("查看收集哪些内容"), self.usage_card)
-        details.clicked.connect(lambda: webbrowser.open(DETAILS_URL))
+        switch = form.check("usage_stats", "发送匿名使用统计（帮助改进 LCSAY）")
+        # 开关和「收集哪些内容」挤在一行：它只是一条链接，不该占一个大按钮
+        self.usage_link = QPushButton(tr("查看收集哪些内容"), self.usage_card)
+        self.usage_link.setProperty("kind", "link")
+        self.usage_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.usage_link.clicked.connect(lambda: webbrowser.open(DETAILS_URL))
+        self.usage_card.grid.removeWidget(switch)
         holder = QWidget(self.usage_card)
-        holder.setLayout(hbox(details, -1))
+        holder.setLayout(hbox(switch, 12, self.usage_link, -1))
+        form.row -= 1
         form.add_full(holder)
+        form.hint(tr("不含你说的话、翻译内容和密钥。"))
 
         self._build_hotkeys()
         self._build_general()
