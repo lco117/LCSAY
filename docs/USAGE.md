@@ -110,7 +110,7 @@ translation.
   click again or press Esc to close
 - The search box filters on original or translation (display only; the footer still reports the
   true total)
-- Select rows and press **Ctrl+C** to copy original / translation, or use "Copy selection"
+- Select rows and press **Ctrl+C** to copy original / translation
 - "Export CSV" for spreadsheets, "Export SRT" for editing software; both export exactly the rows
   your filter is showing
 

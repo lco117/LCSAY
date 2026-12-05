@@ -137,6 +137,44 @@ def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
     win.allow_close()
 
 
+def test_bubble_grows_while_typing_in_place(qtbot, ctx):
+    class Engine:
+        def begin_bubble_edit(self, text):
+            pass
+
+        def update_bubble_edit(self, text):
+            pass
+
+        def end_bubble_edit(self, text):
+            pass
+
+        def state(self):
+            return {}
+
+    win, page = _home(qtbot, ctx)
+    win.show()
+    ctx.engine = Engine()
+    bubble = page.bubble
+    bubble.show_sent("hi")
+    bubble.grab()
+    sent = bubble._body
+    page.edit_bubble()
+    editor = bubble.editor
+    assert abs(bubble._body.width() - sent.width()) <= 4        # 点开时气泡还是原样
+    assert bubble._body.contains(editor.geometry().center())
+    # 点在气泡自己的边距上不算点别处
+    edge = QPoint(int(bubble._body.left()) + 3, int(bubble._body.center().y()))
+    qtbot.mouseClick(bubble, Qt.MouseButton.LeftButton, pos=edge)
+    assert bubble.editor is editor
+    narrow = bubble._body.width()
+    editor.setPlainText("a considerably longer message typed in place")
+    assert bubble._body.width() > narrow + 100
+    assert editor.width() <= bubble._body.width()
+    editor.cancelled.emit()
+    ctx.engine = None
+    win.allow_close()
+
+
 def test_single_click_toggles_detail(qtbot, ctx):
     win, page = _home(qtbot, ctx)
     ctx.session.add(ROWS[0])
@@ -180,7 +218,7 @@ def test_rows_survive_rebuild_and_clear(qtbot, ctx):
     fresh = win.current_page
     assert fresh is not page
     assert fresh.model.rowCount() == 3
-    fresh._clear()
+    ctx.session.clear()
     assert fresh.model.rowCount() == 0
     assert ctx.session.items == []
     win.allow_close()

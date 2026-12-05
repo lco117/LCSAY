@@ -494,7 +494,7 @@ class HomePage(Page):
         row = QHBoxLayout()
         row.setSpacing(14)
         self.mic_card = ChannelCard("mic", "麦克风（我说的话）", self)
-        self.speaker_card = ChannelCard("speaker", "扬声器通道", self)
+        self.speaker_card = ChannelCard("speaker", "扬声器通道（别人说的话）", self)
         self.speaker_switch = ToggleSwitch(parent=self.speaker_card)
         self.speaker_switch.toggled.connect(self._on_speaker_switch)
         self.speaker_card.right.addWidget(self.speaker_switch, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -642,20 +642,9 @@ class HomePage(Page):
         escape.setContext(Qt.ShortcutContext.WidgetWithChildrenShortcut)
         escape.activated.connect(self._hide_detail)
 
-        bottom = QHBoxLayout()
-        bottom.setSpacing(8)
-        copy_btn = QPushButton(tr("复制选中"), self)
-        copy_btn.clicked.connect(self._copy_selected)
-        clear_btn = QPushButton(tr("清空"), self)
-        clear_btn.setProperty("kind", "ghost")
-        clear_btn.clicked.connect(self._clear)
-        bottom.addWidget(copy_btn)
-        bottom.addWidget(clear_btn)
-        bottom.addStretch(1)
         self.table_hint = QLabel("", self)
         self.table_hint.setProperty("role", "hint")
-        bottom.addWidget(self.table_hint)
-        self.body.addLayout(bottom)
+        self.body.addWidget(self.table_hint, 0, Qt.AlignmentFlag.AlignRight)
 
     def _query(self) -> str:
         return self.search.text().strip().lower()
@@ -697,9 +686,6 @@ class HomePage(Page):
     def _on_cleared(self) -> None:
         self._filter_rows()
         self.bubble.reset()
-
-    def _clear(self) -> None:
-        self.session.clear()
 
     # ---------- 行展开 ----------
     def _on_row_clicked(self, index: QModelIndex) -> None:

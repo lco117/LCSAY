@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import html
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
@@ -19,6 +20,7 @@ from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QFont,
+    QInputMethodEvent,
     QKeyEvent,
     QMouseEvent,
     QPainter,
@@ -28,7 +30,7 @@ from PySide6.QtGui import (
     QTextDocument,
     QTextOption,
 )
-from PySide6.QtWidgets import QApplication, QPlainTextEdit, QSizePolicy, QWidget
+from PySide6.QtWidgets import QApplication, QFrame, QSizePolicy, QTextEdit, QWidget
 
 from ...i18n import tr
 from ..theme import current_tokens
@@ -52,6 +54,8 @@ FADED = "#9aa3ad"
 DOTS_MS = 130
 
 IDLE, LISTENING, SPEAKING, WAITING, SENT = "idle", "listening", "speaking", "waiting", "sent"
+EDITING = "editing"              # 正在气泡里改字
+CARET_W = 3                      # 输入框比字宽一点，光标才露得出来
 _BUSY = ("recording", "finalizing")
 
 
@@ -62,6 +66,15 @@ class View:
     tentative: str = ""
     note: str = ""
     pages: int = 1
+
+
+@dataclass
+class Layout:
+    body: QRectF
+    document: QTextDocument | None
+    text_w: float
+    text_h: float
+    dot_h: float
 
 
 class BubbleState:
@@ -121,27 +134,56 @@ class BubbleState:
         return View(IDLE)
 
 
-class BubbleEditor(QPlainTextEdit):
-    """盖在气泡上的输入框：回车或点别处保存，Shift+回车换行，Esc 放弃。"""
+class BubbleEditor(QTextEdit):
+    """直接在气泡里打字：自己是透明的，气泡还是那只气泡，跟着字数长大缩小。
+
+    回车或点别处保存，Shift+回车换行，Esc 放弃。
+    """
 
     committed = Signal(str)
     cancelled = Signal()
+    #: 字（含输入法还没上屏的拼音）变了，气泡该重排了
+    reflow = Signal()
 
     def __init__(self, text: str, parent: QWidget) -> None:
         super().__init__(parent)
+        self.preedit = ""
+        self.setAcceptRichText(False)
+        self.setFrameShape(QFrame.Shape.NoFrame)
+        self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.document().setDocumentMargin(0)
+        option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
+        option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
+        self.document().setDefaultTextOption(option)
+        self.set_pixel_size(FONT_SIZES[0])
         self.setPlainText(text)
-        self.setStyleSheet(
-            f"QPlainTextEdit {{ background: {BUBBLE_BG.name()}; color: {TEXT};"
-            f" border: 2px solid {current_tokens().accent}; border-radius: {RADIUS}px;"
-            " font-size: 14px; padding: 4px 8px; }")
         self.setAccessibleName(tr("修正气泡内容"))
         self.textChanged.connect(self._limit)
+        self.textChanged.connect(self.reflow)
         self.moveCursor(QTextCursor.MoveOperation.End)
         self._closed = False
+        #: 落在这里的点击（气泡自己的边距）不算点别处
+        self.keeps: Callable[[QPointF], bool] = lambda _global: False
         application = QApplication.instance()
         if application is not None:
             # 点在空白、文字这类不抢焦点的地方不会有 focusOut，得盯着全局的按下
             application.installEventFilter(self)
+
+    def set_pixel_size(self, size: int) -> None:
+        if getattr(self, "_size", 0) == size:
+            return
+        self._size = size
+        # 字号写在样式表里：全局样式表的字号会盖掉 setFont
+        self.setStyleSheet(
+            f"QTextEdit {{ background: transparent; color: {TEXT}; border: 0; padding: 0;"
+            f" min-height: 0; font-size: {size}px; selection-background-color:"
+            f" {current_tokens().accent}; }}")
+
+    def inputMethodEvent(self, event: QInputMethodEvent) -> None:
+        super().inputMethodEvent(event)
+        self.preedit = event.preeditString()
+        self.reflow.emit()
 
     def close_edit(self) -> None:
         """收尾了：之后的失焦、别处点击都不再算数。"""
@@ -163,6 +205,8 @@ class BubbleEditor(QPlainTextEdit):
 
     def _is_outside(self, watched: QObject, event: QEvent) -> bool:
         if not isinstance(watched, QWidget) or watched is self or self.isAncestorOf(watched):
+            return False
+        if isinstance(event, QMouseEvent) and self.keeps(event.globalPosition()):
             return False
         if QApplication.activePopupWidget() is not None:       # 输入框自己的右键菜单
             return False
@@ -215,15 +259,21 @@ class ChatboxBubble(QWidget):
     editor: BubbleEditor | None = None
 
     def edit(self) -> BubbleEditor | None:
-        """把发出去的那条变成输入框。还没有可改的内容返回 None。"""
+        """在发出去的那条上直接改。还没有可改的内容返回 None。"""
         if self.state.message is None:
             return None
         if self.editor is None:
             self.editor = BubbleEditor(self.state.message[0], self)
+            self.editor.keeps = self._inside_bubble
+            self.editor.reflow.connect(self._place_editor)
+            self.unsetCursor()
             self._place_editor()
             self.editor.show()
         self.editor.setFocus()
         return self.editor
+
+    def _inside_bubble(self, point: QPointF) -> bool:
+        return self.isVisible() and self._body.contains(self.mapFromGlobal(point))
 
     def end_edit(self, text: str | None = None) -> None:
         editor, self.editor = self.editor, None
@@ -239,10 +289,26 @@ class ChatboxBubble(QWidget):
         self.update()
 
     def _place_editor(self) -> None:
-        if self.editor is not None:
-            width = min(MAX_BUBBLE_W, self.width() - 8)
-            self.editor.setGeometry((self.width() - width) // 2, 4, width,
-                                    self.height() - FOOT_H - 8)
+        """按现在的字排气泡，把透明的输入框正好放在字的位置上。"""
+        if self.editor is None:
+            return
+        layout = self._layout(self._editing_view())
+        assert layout.document is not None
+        self._body = layout.body
+        self.editor.set_pixel_size(layout.document.defaultFont().pixelSize())
+        width = int(layout.text_w) + CARET_W
+        self.editor.setGeometry(round(layout.body.center().x() - width / 2),
+                                round(layout.body.top() + PAD_Y), width,
+                                int(layout.text_h) + 2)
+        self.editor.ensureCursorVisible()
+        self.update()
+
+    def _editing_view(self) -> View:
+        assert self.editor is not None
+        note = self.state.message[2] if self.state.message is not None else ""
+        cursor = self.editor.textCursor().position()
+        text = self.editor.toPlainText()
+        return View(EDITING, text[:cursor] + self.editor.preedit + text[cursor:], note=note)
 
     def resizeEvent(self, event) -> None:
         self._place_editor()
@@ -353,7 +419,10 @@ class ChatboxBubble(QWidget):
         option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         document.setDefaultTextOption(option)
-        document.setHtml(body)
+        if view.mode == EDITING:
+            document.setPlainText(view.stable)      # 打字时行尾空格也得算宽度
+        else:
+            document.setHtml(body)
         limit = IDLE_FONT_MAX if view.mode == IDLE else FONT_SIZES[0]
         sizes = [size for size in FONT_SIZES if size <= limit]
         for size in sizes:
@@ -366,8 +435,7 @@ class ChatboxBubble(QWidget):
                 break
         return document
 
-    def paintEvent(self, event) -> None:
-        view = self.view()
+    def _layout(self, view: View) -> Layout:
         dots = view.mode in (LISTENING, WAITING)
         max_w = min(float(MAX_BUBBLE_W), float(self.width()))
         avail_h = HEIGHT - TAIL_H - FOOT_H - PAD_Y * 2
@@ -375,15 +443,26 @@ class ChatboxBubble(QWidget):
         document = None
         text_w = text_h = 0.0
         if view.mode != LISTENING:
-            document = self._document(view, max_w - PAD_X * 2, avail_h - dot_h)
+            document = self._document(view, max_w - PAD_X * 2 - CARET_W, avail_h - dot_h)
             text_w = document.textWidth()
             text_h = min(document.size().height(), avail_h - dot_h)
         width = max(MIN_BUBBLE_W, min(max_w, text_w + PAD_X * 2))
         height = text_h + dot_h + PAD_Y * 2
         left = (self.width() - width) / 2
         top = max(0.0, (HEIGHT - height - TAIL_H - FOOT_H) / 2)
+        return Layout(QRectF(left, top, width, height), document, text_w, text_h, dot_h)
 
-        self._body = QRectF(left, top, width, height)
+    def paintEvent(self, event) -> None:
+        editing = self.editor is not None
+        view = self._editing_view() if editing else self.view()
+        dots = view.mode in (LISTENING, WAITING)
+        layout = self._layout(view)
+        document, text_w, text_h = layout.document, layout.text_w, layout.text_h
+        dot_h = layout.dot_h
+        left, top = layout.body.left(), layout.body.top()
+        width, height = layout.body.width(), layout.body.height()
+
+        self._body = layout.body
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         path = QPainterPath()
@@ -396,9 +475,10 @@ class ChatboxBubble(QWidget):
         tail.closeSubpath()
         shape = path.united(tail)
         painter.fillPath(shape, BUBBLE_BG)
-        painter.strokePath(shape, QPen(BUBBLE_EDGE, 1.0))
+        edge = QColor(current_tokens().accent) if editing else BUBBLE_EDGE
+        painter.strokePath(shape, QPen(edge, 1.0))
 
-        if document is not None:
+        if document is not None and not editing:    # 改着的时候字由输入框画
             painter.save()
             painter.translate(left + (width - text_w) / 2, top + PAD_Y)
             painter.setClipRect(QRectF(0, 0, text_w, text_h))
@@ -427,7 +507,7 @@ class ChatboxBubble(QWidget):
             end = min(middle - TAIL_W, left + need + 4)
             painter.drawText(QRectF(max(0.0, end - need), under, need, FOOT_H), align, view.note)
         count = len(view.stable) + len(view.tentative)
-        if view.mode in (SPEAKING, SENT) and count:
+        if view.mode in (SPEAKING, SENT, EDITING) and count:
             label = f"{count}/{CHATBOX_LIMIT}"
             if view.pages > 1:
                 label = tr("第 {n} 页", n=view.pages) + " · " + label

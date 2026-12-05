@@ -236,7 +236,6 @@
  "搜索": "Search",
  "导出 CSV": "Export CSV",
  "导出 SRT": "Export SRT",
- "复制选中": "Copy selection",
  "匹配 {n} 条": "{n} matches",
  "共 {n} 条 · 显示 {m} 条": "{n} rows - showing {m}",
  "导出 {kind}": "Export {kind}",
@@ -790,7 +789,6 @@
  "手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。": "A light buzz when the controller reaches your ear, a strong one when the trigger registers. The game receives that trigger press too.",
   "发送匿名使用统计（帮助改进 LCSAY）": "Send anonymous usage statistics (help improve LCSAY)",
   "不含你说的话、翻译内容和密钥。": "Your speech, translations and keys are not included.",
-  "查看收集哪些内容": "See what is collected",
   "你是从哪里认识 LCSAY 的？": "Where did you hear about LCSAY?",
   "不告诉你": "Rather not say",
   "哔哩哔哩": "Bilibili",
@@ -909,5 +907,8 @@
   "搜索会话名、#编号、人名、原文和译文": "Search name, #number, person, text, translation",
   "没有符合条件的会话": "No sessions match",
   "给会话 #{n} 改名": "Rename session #{n}",
-  "留空就用自动起的名字。": "Leave empty to use the automatic name."
+  "留空就用自动起的名字。": "Leave empty to use the automatic name.",
+  "扬声器通道（别人说的话）": "Speaker channel (what others say)",
+  "详情": "Details",
+  "具体收集哪些内容": "Exactly what is collected"
 }

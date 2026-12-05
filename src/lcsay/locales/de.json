@@ -236,7 +236,6 @@
  "搜索": "Suchen",
  "导出 CSV": "CSV exportieren",
  "导出 SRT": "SRT exportieren",
- "复制选中": "Auswahl kopieren",
  "匹配 {n} 条": "{n} Treffer",
  "共 {n} 条 · 显示 {m} 条": "{n} Zeilen - {m} sichtbar",
  "导出 {kind}": "{kind} exportieren",
@@ -790,7 +789,6 @@
  "手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。": "Kurzes Vibrieren am Ohr, kräftiges beim Auslösen. Das Spiel erhält den Trigger ebenfalls.",
   "发送匿名使用统计（帮助改进 LCSAY）": "Anonyme Nutzungsstatistiken senden (hilft, LCSAY zu verbessern)",
   "不含你说的话、翻译内容和密钥。": "Gesprochenes, Übersetzungen und Schlüssel sind nicht enthalten.",
-  "查看收集哪些内容": "Was wird erfasst?",
   "你是从哪里认识 LCSAY 的？": "Wie hast du von LCSAY erfahren?",
   "不告诉你": "Keine Angabe",
   "哔哩哔哩": "Bilibili",
@@ -909,5 +907,8 @@
   "搜索会话名、#编号、人名、原文和译文": "Name, #Nummer, Person, Text, Übersetzung",
   "没有符合条件的会话": "Keine passenden Sitzungen",
   "给会话 #{n} 改名": "Sitzung #{n} umbenennen",
-  "留空就用自动起的名字。": "Leer lassen für den automatischen Namen."
+  "留空就用自动起的名字。": "Leer lassen für den automatischen Namen.",
+  "扬声器通道（别人说的话）": "Lautsprecherkanal (was andere sagen)",
+  "详情": "Details",
+  "具体收集哪些内容": "Was genau erfasst wird"
 }
