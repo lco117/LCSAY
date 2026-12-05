@@ -130,8 +130,8 @@ QMenu::item {{ padding: 6px 24px; border-radius: 6px; background: transparent; }
 QMenu::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
 QMenu::separator {{ height: 1px; background: {t.line}; margin: 4px 8px; }}
 QToolTip {{
-    background: {t.alt}; color: {t.text}; border: 1px solid {t.border};
-    padding: 6px 8px; border-radius: 6px;
+    background: #262c33; color: #e8edf2; border: 1px solid #3b444e;
+    padding: 3px 7px; border-radius: 6px; font-size: 11px;
 }}
 
 /* ---- 标题栏 ---- */
@@ -188,15 +188,15 @@ QFrame[role="detail"] {{
     background: {t.alt}; border: 1px solid {t.border}; border-radius: 10px;
 }}
 QPlainTextEdit[role="detail"] {{ background: transparent; border: 0; padding: 4px 8px; }}
-QTableView[role="session"] {{
+QTableView[role="live"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; outline: 0;
     selection-color: {t.text};
 }}
-QTableView[role="session"]::item {{ padding: 0 8px; border: 0; }}
-QTableView[role="session"] QHeaderView {{ background: transparent; }}
-QTableView[role="session"] QHeaderView::section:first {{ border-top-left-radius: 9px; }}
-QTableView[role="session"] QHeaderView::section:last {{ border-top-right-radius: 9px; }}
-QTableView[role="session"] QHeaderView::section {{
+QTableView[role="live"]::item {{ padding: 0 8px; border: 0; }}
+QTableView[role="live"] QHeaderView {{ background: transparent; }}
+QTableView[role="live"] QHeaderView::section:first {{ border-top-left-radius: 9px; }}
+QTableView[role="live"] QHeaderView::section:last {{ border-top-right-radius: 9px; }}
+QTableView[role="live"] QHeaderView::section {{
     background: {t.surface}; color: {t.dim}; border: 0;
     border-bottom: 1px solid {t.line}; padding: 8px 8px; font-size: 12px; font-weight: {BOLD};
 }}

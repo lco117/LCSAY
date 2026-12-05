@@ -906,7 +906,6 @@
   "留空就用自动起的名字。": "Leave empty to use the automatic name.",
   "扬声器通道（别人说的话）": "Speaker channel (what others say)",
   "详情": "Details",
-  "具体收集哪些内容": "Exactly what is collected",
   "设备": "Device",
   "正在下载说话人识别模型（{size}），装好后自动开始认人": "Downloading the speaker model ({size}); identification starts when it is ready",
   "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）": "With identification on, it downloads automatically the first time you use the speaker channel; or click “Download model” now (to {path})",

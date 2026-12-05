@@ -56,7 +56,6 @@ class AboutPage(Page):
         self.usage_link = QPushButton(tr("详情"), self.usage_card)
         self.usage_link.setProperty("kind", "link")
         self.usage_link.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.usage_link.setToolTip(tr("具体收集哪些内容"))
         self.usage_link.clicked.connect(lambda: webbrowser.open(DETAILS_URL))
         self.usage_card.grid.removeWidget(switch)
         holder = QWidget(self.usage_card)

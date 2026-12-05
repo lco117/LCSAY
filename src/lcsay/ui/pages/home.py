@@ -580,7 +580,7 @@ class HomePage(Page):
         self.model = SessionModel(self)
         self.table = QTableView(self)
         self.table.setModel(self.model)
-        self.table.setProperty("role", "session")
+        self.table.setProperty("role", "live")   # 别叫 session：会话卡片的悬停描边会套上来
         self.table.setSelectionBehavior(QAbstractItemView.SelectionBehavior.SelectRows)
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)

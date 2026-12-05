@@ -906,7 +906,6 @@
   "留空就用自动起的名字。": "Déjalo vacío para usar el nombre automático.",
   "扬声器通道（别人说的话）": "Canal del altavoz (lo que dicen otros)",
   "详情": "Detalles",
-  "具体收集哪些内容": "Qué se recopila exactamente",
   "设备": "Dispositivo",
   "正在下载说话人识别模型（{size}），装好后自动开始认人": "Descargando el modelo de hablantes ({size}); la identificación empieza al terminar",
   "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）": "Con la identificación activa se descarga solo al usar el canal por primera vez; o pulsa «Descargar modelo» ahora (en {path})",

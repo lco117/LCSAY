@@ -1,4 +1,4 @@
-"""全应用的悬浮说明：一进去就出现的气泡，浮在目标上方，底色跟强调色。
+"""全应用的悬浮说明：一进去就出现的灰黑小气泡，浮在目标上方。
 
 `setToolTip` 照常用，这里接管显示。一个控件上分好几块的（头像叠、柱子图）实现
 `tip_at(pos) -> (说明, 那一块的矩形)`（空串 = 这里没有说明），气泡固定在那一块上方；
@@ -12,12 +12,13 @@ from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, 
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QMouseEvent, QPainter, QPainterPath
 from PySide6.QtWidgets import QAbstractItemView, QApplication, QLabel, QWidget
 
-from ..theme import current_tokens
-
 MAX_TEXT_W = 420
-PAD_X, PAD_Y = 10, 6
-ARROW_W, ARROW_H = 12, 6
-RADIUS = 8
+PAD_X, PAD_Y = 7, 3
+ARROW_W, ARROW_H = 8, 4
+RADIUS = 6
+FONT_PX = 11
+#: 深浅两套主题都用同一种灰黑底
+BACK, EDGE, TEXT = "#262c33", "#3b444e", "#e8edf2"
 GAP = 2                          # 箭头尖到目标之间
 WATCH_MS = 200
 
@@ -41,9 +42,8 @@ class Bubble(QWidget):
         return self.label.text()
 
     def _measure(self, text: str) -> None:
-        color = current_tokens().accent_fg
         self.label.setStyleSheet(
-            f"QLabel {{ background: transparent; color: {color}; font-size: 12px; }}")
+            f"QLabel {{ background: transparent; color: {TEXT}; font-size: {FONT_PX}px; }}")
         self.label.setWordWrap(False)
         self.label.setMinimumSize(0, 0)
         self.label.setMaximumSize(16777215, 16777215)
@@ -79,22 +79,21 @@ class Bubble(QWidget):
         self.update()
 
     def paintEvent(self, _event) -> None:
-        t = current_tokens()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         top = 0 if self.above else ARROW_H
-        body = QRectF(0, top, self.width(), self.height() - ARROW_H)
+        body = QRectF(0.5, top + 0.5, self.width() - 1, self.height() - ARROW_H - 1)
         path = QPainterPath()
         path.addRoundedRect(body, RADIUS, RADIUS)
         base = body.bottom() - 1 if self.above else body.top() + 1
-        point = self.height() if self.above else 0
+        point = self.height() - 0.5 if self.above else 0.5
         arrow = QPainterPath()
         arrow.moveTo(QPointF(self.tip_x - ARROW_W / 2, base))
         arrow.lineTo(QPointF(self.tip_x, point))
         arrow.lineTo(QPointF(self.tip_x + ARROW_W / 2, base))
         arrow.closeSubpath()
-        painter.setPen(Qt.PenStyle.NoPen)
-        painter.setBrush(QColor(t.accent))
+        painter.setPen(QColor(EDGE))
+        painter.setBrush(QColor(BACK))
         painter.drawPath(path.united(arrow))
         painter.end()
 
