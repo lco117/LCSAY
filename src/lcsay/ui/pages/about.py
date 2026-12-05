@@ -1,5 +1,5 @@
-"""通用与关于页：启动与更新、热键（录制 / 应用 / 恢复默认）、外观与语言、隐私，
-最后是日志级别、数据目录、向导、版本与检查更新、项目主页。
+"""通用与关于页：启动与更新、热键（录制 / 应用 / 恢复默认）、外观与语言，
+关于（日志级别、数据目录、向导、版本与检查更新、项目主页），最后是隐私。
 """
 
 from __future__ import annotations
@@ -66,8 +66,8 @@ class AboutPage(Page):
 
         self._build_hotkeys()
         self._build_appearance()
-        self.body.addWidget(self.usage_card)
         self._build_about()
+        self.body.addWidget(self.usage_card)
         self.body.addStretch(1)
 
         self.hotkeys.changed.connect(self._refresh_dirty)
@@ -290,7 +290,6 @@ class AboutPage(Page):
         form.add_full(version)
         # 项目主页：GitHub 的猫头。深色主题用白的、浅色用深灰的（白图在浅色按钮上会糊）
         self.home_btn = QPushButton(tr("项目主页"), card)
-        self.home_btn.setProperty("kind", "ghost")
         self.home_btn.setIconSize(QSize(18, 18))
         self.home_btn.clicked.connect(lambda: webbrowser.open(PROJECT_URL))
         update = QPushButton(tr("检查更新"), card)
@@ -307,7 +306,6 @@ class AboutPage(Page):
     def _link_button(self, name: str, value: str, parent: QWidget) -> QPushButton:
         """网址就打开；群号就复制。"""
         button = QPushButton(tr(name), parent)
-        button.setProperty("kind", "ghost")
         button.setToolTip(value)
         if value.startswith("https://"):
             button.clicked.connect(lambda: webbrowser.open(value))
