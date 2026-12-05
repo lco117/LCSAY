@@ -53,9 +53,10 @@ class AboutPage(Page):
         form = FormBuilder(ctx, self.usage_card.grid, self.usage_card)
         switch = form.check("usage_stats", "发送匿名使用统计（帮助改进 LCSAY）")
         # 开关和「收集哪些内容」挤在一行：它只是一条链接，不该占一个大按钮
-        self.usage_link = QPushButton(tr("查看收集哪些内容"), self.usage_card)
+        self.usage_link = QPushButton(tr("详情"), self.usage_card)
         self.usage_link.setProperty("kind", "link")
         self.usage_link.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.usage_link.setToolTip(tr("具体收集哪些内容"))
         self.usage_link.clicked.connect(lambda: webbrowser.open(DETAILS_URL))
         self.usage_card.grid.removeWidget(switch)
         holder = QWidget(self.usage_card)
