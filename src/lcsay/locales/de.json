@@ -697,7 +697,6 @@
  "本场 {size} · 永久保留": "Diese Sitzung {size} · dauerhaft",
  "取消永久保留": "Dauerhaftes Behalten aufheben",
  "永久保留本场": "Diese Sitzung dauerhaft behalten",
- "显示更早的 {n} 句": "{n} frühere Sätze anzeigen",
  "全部": "Alle",
  "收起标记": "Zuordnung schließen",
  "多人混在一起 · 切出 {n} 段，手动标记": "Mehrere Stimmen · {n} Abschnitte, von Hand zuordnen",
@@ -901,5 +900,6 @@
   "（这段没认出文字）": "(kein Text erkannt)",
   "已撤销": "Rückgängig gemacht",
   "后面又改过，撤销不了了": "Inzwischen geändert, nicht rückgängig zu machen",
-  "已标为 {name}": "Als {name} markiert"
+  "已标为 {name}": "Als {name} markiert",
+  "点头像展开分段标记": "Symbol anklicken, um Abschnitte zu markieren"
 }

@@ -6,7 +6,7 @@ import time
 from collections.abc import Sequence
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath
+from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QLabel, QLayout, QSizePolicy, QToolButton, QWidget
 
 from ...i18n import tr
@@ -98,7 +98,9 @@ def text_label(text: str, role: str = "", parent: QWidget | None = None,
         label.setProperty("role", role)
     if wrap:
         label.setWordWrap(True)
-        label.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
+        policy = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Minimum)
+        policy.setHeightForWidth(True)      # 换掉整个策略会丢掉它，滚动区就算不出总高
+        label.setSizePolicy(policy)
         label.setMinimumWidth(80)
     return label
 
@@ -186,6 +188,57 @@ class Avatar(QWidget):
         painter.setPen(QColor("#071018"))
         painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter, self.letter)
         painter.end()
+
+
+class AvatarStack(Avatar):
+    """几个人混在一句里：头像错开摊成一排，左边的压在右边上面。`faces`：[(字, 颜色)]。"""
+
+    STEP = 0.6                      # 相邻两个错开直径的几成
+
+    def __init__(self, faces: Sequence[tuple[str, str]], size: int = 30,
+                 parent: QWidget | None = None) -> None:
+        super().__init__("", "#000000", size, parent)
+        self.faces = list(faces)
+        self.letter = "".join(letter for letter, _color in self.faces)
+        self.setFixedSize(size + int(size * self.STEP) * (len(self.faces) - 1), size)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        size = self.height()
+        font = QFont(self.font())
+        font.setPixelSize(max(10, size * 2 // 5))
+        font.setBold(True)
+        painter.setFont(font)
+        for index in range(len(self.faces) - 1, -1, -1):
+            letter, color = self.faces[index]
+            circle = QRectF(index * int(size * self.STEP), 0, size, size).adjusted(1, 1, -1, -1)
+            painter.setPen(QPen(QColor(current_tokens().bg), 2))      # 描一圈底色分开两张
+            painter.setBrush(QColor(color))
+            painter.drawEllipse(circle)
+            painter.setPen(QColor("#071018"))
+            painter.drawText(circle, Qt.AlignmentFlag.AlignCenter, letter)
+        painter.end()
+
+
+def line_people(line: dict, shown: dict[int, dict]) -> list[int | None]:
+    """一句里认出来的人（按出现顺序）。切出的段只标了一部分时，末尾补一个 None。"""
+    found: list[int | None] = [line["person"]] if line["person"] in shown else []
+    voices = [p for p in line["parts"] if p["kind"] == "voice"]
+    for part in line["parts"]:
+        if part.get("person") in shown and part["person"] not in found:
+            found.append(part["person"])
+    if found and not line["person"] and any(p.get("person") not in shown for p in voices):
+        found.append(None)
+    return found
+
+
+def is_unmarked(line: dict, shown: dict[int, dict]) -> bool:
+    """扬声器通道里还没认全的句子：整句没人认领，切出的段也没有全标上。"""
+    if line["channel"] != "speaker" or line["person"] in shown:
+        return False
+    voices = [p for p in line["parts"] if p["kind"] == "voice"]
+    return not voices or any(p.get("person") not in shown for p in voices)
 
 
 class ShareBar(QWidget):

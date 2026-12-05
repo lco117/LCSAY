@@ -5,8 +5,17 @@ from __future__ import annotations
 import json
 import time
 
-from PySide6.QtCore import QEasingCurve, QPoint, Qt, QTimer, QVariantAnimation, Signal
+from PySide6.QtCore import (
+    QEasingCurve,
+    QEvent,
+    QPoint,
+    Qt,
+    QTimer,
+    QVariantAnimation,
+    Signal,
+)
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -22,11 +31,14 @@ from .. import icons
 from ..theme import current_tokens
 from .common import (
     Avatar,
+    AvatarStack,
     ScrollBody,
     clear_layout,
     clock,
     day_label,
     icon_button,
+    is_unmarked,
+    line_people,
     restyle,
     size_label,
     text_label,
@@ -36,7 +48,8 @@ from .people import PeopleList
 from .player import PlayButton
 from .segments import SegmentList
 
-PAGE_SIZE = 150
+PAGE_SIZE = 100          # 先画这么多句；滚到顶再往前加这么多
+LOAD_AT_PX = 80          # 离顶这么近就开始加载
 PANEL_W = 300
 SLIDE_MS = 180
 ALL, UNKNOWN, ME = "all", "unknown", "me"
@@ -96,8 +109,8 @@ class SidePanel(QScrollArea):
                 sub += "\n" + tr("已入声纹库")
             rows.append((person, sub))
         self.people.set_people(rows, sid)
-        shown = {person["id"] for person, _sub in rows}
-        unknown = sum(1 for x in lines if x["channel"] == "speaker" and x["person"] not in shown)
+        shown = {person["id"]: person for person, _sub in rows}
+        unknown = sum(1 for x in lines if is_unmarked(x, shown))
         self.unknown.setText(tr("未标记 {n} 句", n=unknown) if unknown else "")
         size = sum(x["audio_bytes"] for x in lines)
         s = self.hub.ctx.settings
@@ -176,6 +189,8 @@ class ChatView(QWidget):
         self.ears: dict[int, PlayButton] = {}
         self.avatars: dict[int, Avatar] = {}
         self._playing: object = None
+        self._hidden = 0                    # 更早的还有几句没画
+        self._settling = 0                  # 正在重排：这期间的滚动不是用户滚的
 
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
@@ -226,6 +241,7 @@ class ChatView(QWidget):
         self.list.setContentsMargins(0, 0, 8, 0)
         self.list.setSpacing(10)
         self.scroller.setWidget(inner)
+        self.scroller.verticalScrollBar().valueChanged.connect(self._on_scroll)
         body.addWidget(self.scroller, 1)
         self.panel = SidePanel(hub, self)
         self.panel.drop.clicked.connect(lambda: hub.delete_session(self.sid, self.back.emit))
@@ -274,10 +290,11 @@ class ChatView(QWidget):
         if line["channel"] == "mic":
             return False
         if self.filter == UNKNOWN:
-            return line["person"] not in shown
+            return is_unmarked(line, shown)
         return self.filter in [line["person"], *(p.get("person") for p in line["parts"])]
 
-    def refresh(self, to_bottom: bool = False) -> None:
+    def refresh(self, to_bottom: bool = False, anchor: int | None = None) -> None:
+        """`anchor`：这一句重画后还停在屏幕上原来的高度；不给就盯住最上面看得见的那句。"""
         store = self.hub.store
         session = None if store is None else store.session(self.sid)
         if store is None or session is None:
@@ -291,10 +308,16 @@ class ChatView(QWidget):
         self.panel.refresh(self.sid, lines)
 
         bar = self.scroller.verticalScrollBar()
-        stick = to_bottom or bar.value() >= bar.maximum() - 4
+        stick = anchor is None and (to_bottom or bar.value() >= bar.maximum() - 4)
         position = bar.value()
+        if anchor is None and not stick:
+            anchor = next((number for number, (_s, w) in self.bubbles.items()
+                           if w.y() + w.height() > position), None)
+        offset = self.bubbles[anchor][1].y() - position if anchor in self.bubbles else None
+        self._settling += 1
         matched = [line for line in lines if self._matches(line, shown)]
         visible = matched[-self.limit:]
+        self._hidden = len(matched) - len(visible)
         old = self.bubbles
         self.bubbles, self.frames, self.ears, self.avatars = {}, {}, {}, {}
         keep: list[QWidget] = []
@@ -318,19 +341,34 @@ class ChatView(QWidget):
             if stale is not None and stale not in keep:
                 stale.hide()
                 stale.deleteLater()
-        if len(matched) > len(visible):
-            more = QPushButton(tr("显示更早的 {n} 句", n=len(matched) - len(visible)), container)
-            more.clicked.connect(self._more)
-            self.list.addWidget(more)
         for widget in keep:
             self.list.addWidget(widget)
             widget.show()
         self.list.addStretch(1)
         container.setUpdatesEnabled(True)
         self._on_playing(self._playing)
-        QTimer.singleShot(0, self, lambda: bar.setValue(bar.maximum() if stick else position))
+        QTimer.singleShot(0, self, lambda: self._settle(stick, position, anchor, offset))
 
-    def _more(self) -> None:
+    def _settle(self, stick: bool, position: int, anchor: int | None,
+                offset: int | None) -> None:
+        """排版算完了，把滚动条放回该在的地方。"""
+        QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        bar = self.scroller.verticalScrollBar()
+        if stick:
+            bar.setValue(bar.maximum())
+        elif anchor in self.bubbles and offset is not None:
+            widget = self.bubbles[anchor][1]
+            bar.setValue(widget.y() - offset)
+            if anchor in self.editing:              # 刚展开的分段尽量露全
+                self.scroller.ensureWidgetVisible(widget, 0, 0)
+        else:
+            bar.setValue(position)
+        self._settling -= 1
+
+    def _on_scroll(self, value: int) -> None:
+        """滚到最上面自动接上更早的句子，眼前看的那句不动。"""
+        if self._settling or self._hidden <= 0 or value > LOAD_AT_PX:
+            return
         self.limit += PAGE_SIZE
         self.refresh()
 
@@ -344,7 +382,7 @@ class ChatView(QWidget):
     def _chips(self, lines: list[dict], shown: dict[int, dict]) -> None:
         clear_layout(self.chips)
         mine = sum(1 for x in lines if x["channel"] == "mic")
-        unknown = sum(1 for x in lines if x["channel"] == "speaker" and x["person"] not in shown)
+        unknown = sum(1 for x in lines if is_unmarked(x, shown))
         entries: list[tuple[object, str]] = [(ALL, tr("全部"))]
         store = self.hub.store
         for person in (store.session_people(self.sid) if store is not None else []):
@@ -385,18 +423,37 @@ class ChatView(QWidget):
     def _bubble(self, line: dict, shown: dict[int, dict]) -> QWidget:
         number, mine = line["id"], line["channel"] == "mic"
         person = shown.get(line["person"])
-        name, color = self.hub.look(person, line["channel"])
         holder = QWidget(self.scroller.widget())
         row = QHBoxLayout(holder)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(8)
-        avatar = Avatar(self.hub.letter(person, line["channel"]), color, 30, holder)
+        # 切出段的句子：头像和名字跟着段上标的人走
+        split = not mine and person is None and bool(line["parts"])
+        found = line_people(line, shown) if split else []
+        mixed = split and bool(line["audio"])               # 有录音才能展开分段
+        faces = [(shown.get(pid) if pid else None) for pid in found]
+        looks = [self.hub.look(p) for p in faces] if faces else [
+            self.hub.look(person, line["channel"])]
+        names = [(n, c) for n, c in looks if n]
+        name = "、".join(n for n, _c in names)
+        complete = bool(name) and None not in found
+        if len(faces) > 1:
+            avatar: Avatar = AvatarStack(
+                [(self.hub.letter(p), c) for p, (_n, c) in zip(faces, looks, strict=True)][:4],
+                30, holder)
+        else:
+            first = faces[0] if faces else person
+            avatar = Avatar(self.hub.letter(first, line["channel"]), looks[0][1], 30, holder)
         if not mine:                            # 点头像 = 指认这句是谁说的
-            current = line["person"] if person else None
-            avatar.set_clickable(tr("点头像指认是谁"))
-            avatar.clicked.connect(lambda a=avatar, c=current: self.hub.person_menu(
-                a, self.sid, c, lambda p: self.hub.assign(number, p),
-                a.mapToGlobal(QPoint(0, a.height()))))
+            if mixed:
+                avatar.set_clickable(tr("点头像展开分段标记"))
+                avatar.clicked.connect(lambda: self.toggle_editor(number))
+            else:
+                current = line["person"] if person else None
+                avatar.set_clickable(tr("点头像指认是谁"))
+                avatar.clicked.connect(lambda a=avatar, c=current: self.hub.person_menu(
+                    a, self.sid, c, lambda p: self.hub.assign(number, p),
+                    a.mapToGlobal(QPoint(0, a.height()))))
             avatar.setObjectName("Pick")
         column = QVBoxLayout()
         column.setSpacing(3)
@@ -405,8 +462,8 @@ class ChatView(QWidget):
         head.setSpacing(8)
         if mine:
             head.addStretch(1)
-        if name:
-            who = text_label(name, "dim", holder)
+        for text, color in names:
+            who = text_label(text, "dim", holder)
             who.setStyleSheet(f"color: {color}; background: transparent;")
             head.addWidget(who)
         stamp = QLabel(time.strftime("%H:%M:%S", time.localtime(line["ts"])), holder)
@@ -418,7 +475,7 @@ class ChatView(QWidget):
             head.addStretch(1)
         column.addLayout(head)
 
-        role = "bubbleMe" if mine else ("bubble" if name else "bubbleUnknown")
+        role = "bubbleMe" if mine else ("bubble" if complete else "bubbleUnknown")
         frame = QFrame(holder)
         frame.setProperty("role", role)
         frame.setObjectName("BubbleFrame")
@@ -471,8 +528,9 @@ class ChatView(QWidget):
         return button
 
     def toggle_editor(self, number: int) -> None:
-        self.editing ^= {number}
-        self.refresh()
+        """一次只展开一句：开新的，原来那句自己收回去。"""
+        self.editing = set() if number in self.editing else {number}
+        self.refresh(anchor=number)
 
     def _on_playing(self, key: object) -> None:
         if isinstance(key, tuple):              # 放的是某一句里的一段

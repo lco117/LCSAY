@@ -160,6 +160,58 @@ def test_mark_segment_as_new_person_then_undo(page, qtbot):
     assert len(store.people()) == people                # 为它新建的人也收掉了
 
 
+def add_mixed(page, people):
+    store = page.hub.store
+    line = store.add_line(page.sid, "speaker", "两个人的话")
+    store.save_audio(line, np.zeros(3 * RATE, np.float32))
+    store.update_line(line, status="multi", parts=[
+        {"s": i * RATE, "e": (i + 1) * RATE, "kind": "voice", "person": pid,
+         "how": "manual" if pid else "", "text": "段", "vec": ""}
+        for i, pid in enumerate(people)])
+    return line
+
+
+def test_only_one_split_line_open_and_avatars_follow_parts(page):
+    from lcsay.ui.history.common import AvatarStack, is_unmarked
+
+    store = page.hub.store
+    other = store.new_person(page.sid)
+    store.show_person(other)
+    store.rename_person(other, "阿月")
+    both = add_mixed(page, [page.pid, other])
+    half = add_mixed(page, [page.pid, None])
+    page.open_session(page.sid)
+    shown = {p["id"]: p for p in store.people()}
+    assert not is_unmarked(store.line(both), shown) and is_unmarked(store.line(half), shown)
+    face = page.chat.avatars[both]
+    assert isinstance(face, AvatarStack) and [x for x, _c in face.faces] == ["1", "月"]
+    assert [x for x, _c in page.chat.avatars[half].faces] == ["1", "?"]
+    assert "阿月" in [x.text() for x in page.chat.bubbles[both][1].findChildren(QLabel)]
+    page.chat.toggle_editor(both)
+    page.chat.toggle_editor(half)
+    assert page.chat.editing == {half}
+    page.chat.avatars[half].clicked.emit()              # 再点头像收起
+    assert page.chat.editing == set()
+
+
+def test_scrolling_to_top_loads_older_lines_in_place(page, qtbot):
+    from lcsay.ui.history import chat_view
+
+    store = page.hub.store
+    sid = store.new_session()
+    ids = [store.add_line(sid, "speaker", f"第 {i} 句") for i in range(230)]
+    page.open_session(sid)
+    bar = page.chat.scroller.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0 and bar.value() == bar.maximum())
+    assert list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:]
+    assert not any("更早" in b.text() for b in page.chat.findChildren(QPushButton))
+    oldest = ids[-chat_view.PAGE_SIZE]
+    bar.setValue(0)
+    qtbot.waitUntil(lambda: len(page.chat.bubbles) == 200 and page.chat._settling == 0)
+    assert bar.value() > chat_view.LOAD_AT_PX            # 没有跳到最上面
+    assert 0 <= page.chat.bubbles[oldest][1].y() - bar.value() < 40
+
+
 def test_assign_menu_has_no_enrich_toggle(page):
     from PySide6.QtCore import QPoint
 

@@ -697,7 +697,6 @@
  "本场 {size} · 永久保留": "Esta sesión {size} · se conserva siempre",
  "取消永久保留": "Dejar de conservar siempre",
  "永久保留本场": "Conservar siempre esta sesión",
- "显示更早的 {n} 句": "Mostrar {n} frases anteriores",
  "全部": "Todo",
  "收起标记": "Cerrar etiquetado",
  "多人混在一起 · 切出 {n} 段，手动标记": "Varias voces · {n} tramos, etiquetar a mano",
@@ -901,5 +900,6 @@
   "（这段没认出文字）": "(sin texto reconocido)",
   "已撤销": "Deshecho",
   "后面又改过，撤销不了了": "Se cambió después, no se puede deshacer",
-  "已标为 {name}": "Marcado como {name}"
+  "已标为 {name}": "Marcado como {name}",
+  "点头像展开分段标记": "Pulsa el avatar para etiquetar cada parte"
 }

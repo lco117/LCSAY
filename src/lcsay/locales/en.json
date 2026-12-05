@@ -697,7 +697,6 @@
  "本场 {size} · 永久保留": "This session {size} · kept forever",
  "取消永久保留": "Stop keeping forever",
  "永久保留本场": "Keep this session forever",
- "显示更早的 {n} 句": "Show {n} earlier lines",
  "全部": "All",
  "收起标记": "Close labeling",
  "多人混在一起 · 切出 {n} 段，手动标记": "Several voices · {n} clean parts, label by hand",
@@ -901,5 +900,6 @@
   "（这段没认出文字）": "(no text recognised)",
   "已撤销": "Undone",
   "后面又改过，撤销不了了": "Changed again since, cannot undo",
-  "已标为 {name}": "Labelled as {name}"
+  "已标为 {name}": "Labelled as {name}",
+  "点头像展开分段标记": "Click the avatar to label each part"
 }
