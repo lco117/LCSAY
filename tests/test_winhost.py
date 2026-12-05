@@ -66,7 +66,7 @@ def test_degrades_without_win32(qtbot, monkeypatch):
 
 
 @windows_only
-def test_nccalcsize_eats_the_frame_and_pads_when_maximized(frame, qtbot, monkeypatch):
+def test_nccalcsize_eats_the_frame_and_pads_when_maximized(frame, monkeypatch):
     from ctypes import wintypes
 
     monkeypatch.setattr(winmod, "_maximized_pad", lambda _hwnd: (8, 9))
@@ -80,8 +80,9 @@ def test_nccalcsize_eats_the_frame_and_pads_when_maximized(frame, qtbot, monkeyp
     kind = b"windows_generic_MSG"
     assert frame.nativeEvent(kind, ctypes.addressof(msg)) == (True, 0)
     assert params.rgrc[0].left == -8             # 普通状态：客户区 = 整个窗口矩形
-    frame.showMaximized()
-    qtbot.waitUntil(frame.isMaximized, timeout=2000)
+    # 双击标题栏最大化：系统已经是最大化，Qt 的状态还没跟上
+    monkeypatch.setattr(winmod, "_is_zoomed", lambda _hwnd: True)
+    assert not frame.isMaximized()
     frame.nativeEvent(kind, ctypes.addressof(msg))
     rc = params.rgrc[0]
     assert (rc.left, rc.top, rc.right, rc.bottom) == (0, 0, 1920, 1040)

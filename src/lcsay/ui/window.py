@@ -78,6 +78,13 @@ def _user32():
         return None
 
 
+def _is_zoomed(hwnd: int) -> bool:
+    """问系统而不是 `isMaximized()`：双击标题栏是系统自己最大化 / 还原，
+    `WM_NCCALCSIZE` 到的时候 Qt 的窗口状态还是旧的。"""
+    u = _user32()
+    return u is not None and bool(u.IsZoomed(wintypes.HWND(hwnd)))
+
+
 def _maximized_pad(hwnd: int) -> tuple[int, int]:
     """最大化时系统往屏幕外多扩的边框厚度（物理像素，按窗口所在屏的 DPI）。"""
     u = _user32()
@@ -138,7 +145,7 @@ class FramelessWindow(QWidget):
         try:                                    # pragma: no cover - Windows only
             msg = wintypes.MSG.from_address(int(message))
             if msg.message == _WM_NCCALCSIZE:
-                if msg.wParam and self.isMaximized():
+                if msg.wParam and _is_zoomed(int(msg.hWnd or 0)):
                     params = _NCCALCSIZE_PARAMS.from_address(msg.lParam)
                     padx, pady = _maximized_pad(int(msg.hWnd or 0))
                     rc = params.rgrc[0]
