@@ -66,7 +66,7 @@ LCSAY's focus; a SteamVR overlay and TTS are not in LCSAY yet. Corrections welco
 ## Interface
 
 Home: pick languages and watch your own words appear in a VRChat-style bubble next to a live
-spectrum of your microphone; four dots at the bottom of the sidebar show at a glance whether OSC,
+spectrum of your microphone; four dots along the bottom of the window show at a glance whether OSC,
 recognition, translation and the microphone are working.
 
 ![Home page](docs/assets/ui-dark-en.png)

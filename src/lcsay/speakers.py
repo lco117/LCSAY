@@ -12,7 +12,6 @@ from __future__ import annotations
 
 import base64
 import logging
-from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -63,8 +62,16 @@ def score(prints: list[np.ndarray], vec: np.ndarray) -> float:
 class AssignResult:
     person: int | None
     enriched: bool = False
-    why: str = ""                       # 没能充实声纹的原因：multi | short | noaudio | nomodel
+    why: str = ""                       # 没能记住声音的原因：multi | short | noaudio | nomodel
     backfilled: int = 0
+    # 以下是撤销要用的：改的是哪句哪段、原来标的是谁
+    line: int = 0
+    part: int | None = None
+    before: int | None = None
+    before_how: str = ""
+    created: bool = False               # 这个人是这次标记时新建的
+    was_library: bool = False
+    dropped: int = 0                    # 原来那个人因此撤掉的声纹条数
 
 
 class SpeakerBook:
@@ -195,10 +202,8 @@ class SpeakerBook:
 
     # ---------- 手动标记 ----------
     def assign(self, line: int, person: int | None, *, part: int | None = None,
-               span: tuple[int, int] | None = None, enrich: bool = True,
-               models: VoiceModels | None = None,
-               transcribe: Callable[[np.ndarray], str] | None = None) -> AssignResult:
-        """用户指认：整句，或多人句里的第 `part` 段（`span` 是拖动后的新范围）。
+               enrich: bool = True, models: VoiceModels | None = None) -> AssignResult:
+        """用户指认：整句，或多人句里的第 `part` 段。
 
         `person`：已有的人、`NEW_PERSON`、或 None（取消标记）。改标会撤掉这段之前
         给别人贡献的声纹。重叠、轮流多人、人声不足 1.5 秒的只标名字，不进声纹。
@@ -212,33 +217,22 @@ class SpeakerBook:
             if not 0 <= part < len(row["parts"]):
                 return AssignResult(None)
             piece = row["parts"][part]
-        before = piece.get("person") if piece is not None else row["person"]
+        holder = piece if piece is not None else row
+        result = AssignResult(None, line=line, part=part, before=holder.get("person"),
+                              before_how=holder.get("how") or "",
+                              created=person == NEW_PERSON)
         if person == NEW_PERSON:
             person = self.store.new_person(session)
         if person is not None:
+            result.was_library = bool((self.store.person(person) or {}).get("library"))
             self.store.show_person(person)
+        result.person = person
         audio = self.store.load_audio(line)
-        start, stop = 0, 0
-        if piece is not None:
-            start, stop = span if span is not None else (piece["s"], piece["e"])
-            if audio is not None:
-                start = max(0, min(int(start), len(audio) - 1))
-                stop = max(start + 1, min(int(stop), len(audio)))
-        moved = piece is not None and (start, stop) != (piece["s"], piece["e"])
-        if before != person or moved:
-            self.store.delete_prints_from(line, piece["s"] if piece else 0,
-                                          piece["e"] if piece else 0)
-        how = "manual"
-        if piece is not None:
-            if moved:
-                piece.update(s=start, e=stop, vec="", seconds=round((stop - start) / RATE, 2))
-                if audio is not None and transcribe is not None:
-                    piece["text"] = transcribe(audio[start:stop])
-            piece.update(person=person, how=how)
-            self.store.update_line(line, parts=row["parts"])
-        else:
-            self.store.update_line(line, person=person, how=how)
-        result = AssignResult(person)
+        start, stop = (piece["s"], piece["e"]) if piece is not None else (0, 0)
+        if result.before != person:
+            removed = self.store.delete_prints_from(line, start, stop)
+            result.dropped = removed if result.before else 0
+        self._label(line, row["parts"], part, person, "manual")
         if enrich and person is not None:
             result.why = self._enrich(person, line, session, audio, start, stop, models)
             result.enriched = not result.why
@@ -248,6 +242,40 @@ class SpeakerBook:
             self._promote(person)
         result.backfilled = len(self.backfill(session))
         return result
+
+    def undo(self, done: AssignResult, models: VoiceModels | None = None) -> bool:
+        """撤销一次手动标记。之后又改过就不动；顺带回头补标出来的句子不跟着撤。"""
+        row = self.store.line(done.line)
+        if row is None:
+            return False
+        piece = None
+        if done.part is not None:
+            if not 0 <= done.part < len(row["parts"]):
+                return False
+            piece = row["parts"][done.part]
+        if (piece if piece is not None else row).get("person") != done.person:
+            return False
+        start, stop = (piece["s"], piece["e"]) if piece is not None else (0, 0)
+        if done.person is not None:
+            self.store.delete_prints_from(done.line, start, stop)
+        self._label(done.line, row["parts"], done.part, done.before, done.before_how)
+        if done.person is not None:
+            if done.created:                    # 为这次标记建的人，连人一起收掉
+                self.store.delete_person(done.person)
+            elif not done.was_library:
+                self.store.set_library(done.person, False)
+        if done.dropped and done.before is not None:
+            self._enrich(done.before, done.line, row["session"],
+                         self.store.load_audio(done.line), start, stop, models)
+        return True
+
+    def _label(self, line: int, parts: list[dict], part: int | None, person: int | None,
+               how: str) -> None:
+        if part is None:
+            self.store.update_line(line, person=person, how=how)
+        else:
+            parts[part].update(person=person, how=how)
+            self.store.update_line(line, parts=parts)
 
     def _enrich(self, pid: int, line: int, session: str, audio: np.ndarray | None,
                 start: int, stop: int, models: VoiceModels | None) -> str:

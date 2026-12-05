@@ -9,7 +9,6 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from PySide6.QtCore import QObject, QPoint, QTimer, Signal
-from PySide6.QtGui import QAction
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -23,7 +22,7 @@ from PySide6.QtWidgets import (
 
 from ...history_store import HistoryStore, read_wav
 from ...i18n import tr
-from ...speakers import NEW_PERSON
+from ...speakers import NEW_PERSON, AssignResult
 from ..context import AppContext
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR, person_color, person_name
 from .common import avatar_text
@@ -34,15 +33,6 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("ui.history")
 
-#: 手动标记没能充实声纹时告诉用户为什么
-ENRICH_REASONS = {
-    "multi": "已标记；这段里不止一个人，没有加进声纹",
-    "short": "已标记；这段人声不足 1.5 秒，没有加进声纹",
-    "noaudio": "已标记；这句没有保存录音，没法加进声纹",
-    "nomodel": "已标记；说话人识别模型没下载，没法加进声纹",
-}
-
-
 class Hub(QObject):
     """`changed()`：人物或标记改过了，当前视图该重画。"""
 
@@ -52,8 +42,6 @@ class Hub(QObject):
         super().__init__(parent)
         self.ctx = ctx
         self.bar = bar
-        #: 手动标记时「同时用来充实声纹」的勾选，一次启动内记住
-        self.enrich = True
 
     # ---------- 数据 ----------
     @property
@@ -139,25 +127,27 @@ class Hub(QObject):
             self.ctx.flash(tr("没有可以回放的录音"))
 
     # ---------- 手动标记 ----------
-    def assign(self, line: int, person: int | None, part: int | None = None,
-               span: tuple[int, int] | None = None) -> None:
-        """后台做（要跑声纹模型，可能还要重识别），完了发 `history_assigned`。"""
+    def assign(self, line: int, person: int | None, part: int | None = None) -> None:
+        """后台做（要跑声纹模型），完了发 `history_assigned`。"""
         journal = self.journal
-        if journal is None:
-            return
-        enrich = self.enrich
+        if journal is not None:
+            self._in_background(lambda: {"mark": journal.assign(line, person, part=part)})
+
+    def undo(self, done: AssignResult) -> None:
+        journal = self.journal
+        if journal is not None:
+            self._in_background(lambda: {"undone": done, "ok": journal.undo(done)})
+
+    def _in_background(self, job: Callable[[], dict]) -> None:
         post = self.ctx.bridge.post
 
         def work() -> None:
             try:
-                result = journal.assign(line, person, part=part, span=span, enrich=enrich)
+                payload = job()
             except Exception as exc:
                 log.warning("手动标记失败：%s", exc, exc_info=True)
-                post("history_assigned", {"error": str(exc)})
-                return
-            post("history_assigned", {
-                "why": result.why if enrich and person is not None else "",
-                "enriched": result.enriched, "backfilled": result.backfilled})
+                payload = {"error": str(exc)}
+            post("history_assigned", payload)
 
         threading.Thread(target=work, name="history-assign", daemon=True).start()
 
@@ -173,17 +163,8 @@ class Hub(QObject):
         menu.addAction(tr("新建一个人")).triggered.connect(lambda: choose(NEW_PERSON))
         if current is not None:
             menu.addAction(tr("取消标记")).triggered.connect(lambda: choose(None))
-        menu.addSeparator()
-        toggle = QAction(tr("同时用来充实声纹"), menu)
-        toggle.setCheckable(True)
-        toggle.setChecked(self.enrich)
-        toggle.toggled.connect(self._set_enrich)
-        menu.addAction(toggle)
         menu.popup(at)
         return menu
-
-    def _set_enrich(self, on: bool) -> None:
-        self.enrich = bool(on)
 
     # ---------- 人物 ----------
     def rename(self, pid: int) -> None:

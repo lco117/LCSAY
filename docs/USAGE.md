@@ -72,7 +72,7 @@ otherwise), nor user files such as `portable.txt`.
 - The bars next to the bubble are a live spectrum of your microphone (low frequencies on the
   left); they move only while recording. If they stay flat while you talk, the device is
   probably wrong.
-- Four status dots sit at the bottom of the sidebar, visible on every page. Hover for the reason;
+- Four status dots sit in a strip along the bottom of the window, on every page. Hover for the reason;
   click to re-check and open the matching page:
 
 | Dot | Green | Amber | Red |
@@ -178,10 +178,11 @@ With speaker identification on:
   voices stay unlabeled** — no label is better than a wrong one.
 - Naming a voice puts it in the voice library, so later sessions recognize it. Use “Merge into…”
   when two numbers are the same person.
-- With line audio saved, mixed lines are cut into single-voice parts. Open the labeling view to
-  play each part, drag its edges, assign it and choose whether it enriches the voiceprint.
-  Overlapping speech can be labeled but never enters a voiceprint.
-- Fix a wrong label with “Change…” next to the bubble; voice samples can be played and removed.
+- With line audio saved, mixed lines are cut into single-voice parts. Press the two-people button
+  above the bubble to get one row per part: play it, press “Who is this?” and pick a name.
+- Fix a wrong whole-line label by clicking the avatar. Manual labels also remember the voice, with
+  “Undo” right under the line; very short or overlapping speech is labeled only. Voice samples can
+  be played and removed.
 - Only other people on the speaker channel are identified, never your microphone. The speaker
   channel is muted while a recording is replayed.
 

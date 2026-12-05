@@ -133,23 +133,20 @@ class Journal:
             self._submit(("purge",))
 
     # ---------- 手动标记（界面的后台线程调） ----------
-    def assign(self, line: int, person: int | None, *, part: int | None = None,
-               span: tuple[int, int] | None = None, enrich: bool = True) -> AssignResult:
+    def assign(self, line: int, person: int | None, *,
+               part: int | None = None) -> AssignResult:
         models = self.models()
-        # 重识别要等识别会话，别拿着认人的锁等
-        text = ""
-        if part is not None and span is not None and self._transcribe is not None:
-            row = self.store.line(line)
-            if row is not None and 0 <= part < len(row["parts"]):
-                old = row["parts"][part]
-                audio = self.store.load_audio(line)
-                if audio is not None and span != (old["s"], old["e"]):
-                    text = self._transcribe(audio[span[0]:span[1]])
         with self.speaker_lock:
-            result = self.book().assign(line, person, part=part, span=span, enrich=enrich,
-                                        models=models, transcribe=lambda _pcm: text)
+            result = self.book().assign(line, person, part=part, models=models)
         self._changed()
         return result
+
+    def undo(self, done: AssignResult) -> bool:
+        models = self.models()
+        with self.speaker_lock:
+            ok = self.book().undo(done, models=models)
+        self._changed()
+        return ok
 
     # ---------- 工作线程 ----------
     def _submit(self, job: tuple) -> None:

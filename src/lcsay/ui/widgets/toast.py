@@ -61,7 +61,7 @@ class Toast(QLabel):
         anim.setStartValue(0.0)
         anim.setEndValue(1.0)
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        anim.finished.connect(lambda: self.setGraphicsEffect(None))
+        anim.finished.connect(lambda: self.setGraphicsEffect(None))  # type: ignore[arg-type]
         self._fade = anim
         anim.start()
 

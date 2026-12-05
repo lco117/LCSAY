@@ -8,7 +8,7 @@ from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
 from ...i18n import tr
 from ..context import AppContext
 from ..history.chat_view import ChatView
-from ..history.hub import ENRICH_REASONS, Hub
+from ..history.hub import Hub
 from ..history.list_view import SessionList
 from ..history.player import PlayerBar
 from ..history.setup_view import SetupView
@@ -97,10 +97,9 @@ class HistoryPage(Page):
     def _assigned(self, data: dict) -> None:
         if data.get("error"):
             self.ctx.flash(tr("手动标记失败：{err}", err=str(data["error"])[:80]))
-        elif data.get("why") in ENRICH_REASONS:
-            self.ctx.flash(tr(ENRICH_REASONS[data["why"]]))
-        elif data.get("backfilled"):
-            self.ctx.flash(tr("已标记，并回头补标了 {n} 句", n=data["backfilled"]))
-        else:
-            self.ctx.flash(tr("已标记"))
+        elif "mark" in data:
+            self.chat.marked(data["mark"])
+        elif "undone" in data:
+            self.chat.unmarked(data["undone"])
+            self.ctx.flash(tr("已撤销") if data.get("ok") else tr("后面又改过，撤销不了了"))
         self.refresh()

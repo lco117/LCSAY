@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...i18n import tr
+from ...speakers import AssignResult
 from .. import icons
 from ..theme import current_tokens
 from .common import (
@@ -34,7 +35,7 @@ from .common import (
 from .hub import Hub
 from .people import PeopleList
 from .player import PlayButton
-from .segments import SegmentEditor
+from .segments import SegmentList, mark_note
 
 PAGE_SIZE = 150
 PANEL_W = 300
@@ -169,8 +170,10 @@ class ChatView(QWidget):
         self.sid = ""
         self.filter: object = ALL
         self.limit = PAGE_SIZE
-        #: 展开了手动标记的句子：句号 → 选中段与拖动范围
-        self.editing: dict[int, dict] = {}
+        #: 展开了分段标记的句子
+        self.editing: set[int] = set()
+        #: 这一场里刚做的手动标记（挂着「撤销」）：(句号, 段下标；整句是 None) → 结果
+        self.marks: dict[tuple[int, int | None], AssignResult] = {}
         self.bubbles: dict[int, tuple[str, QWidget]] = {}
         self.frames: dict[int, QFrame] = {}
         self.ears: dict[int, PlayButton] = {}
@@ -252,7 +255,7 @@ class ChatView(QWidget):
     def open(self, sid: str) -> None:
         if sid != self.sid:
             self.sid, self.filter, self.limit = sid, ALL, PAGE_SIZE
-            self.editing = {}
+            self.editing, self.marks = set(), {}
             self._clear_bubbles()
             self.search.blockSignals(True)
             self.search.clear()
@@ -267,6 +270,8 @@ class ChatView(QWidget):
         text = self.search.text().strip().casefold()
         if text and text not in f"{line['src']} {line['dst']}".casefold():
             return False
+        if any(number == line["id"] for number, _part in self.marks):
+            return True                 # 刚标完的先别从筛选里消失，撤销按钮在它身上
         if self.filter == ALL:
             return True
         if self.filter == ME:
@@ -338,9 +343,10 @@ class ChatView(QWidget):
         ids = [line["person"], *(p.get("person") for p in line["parts"])]
         people = [(i, shown[i]["name"], shown[i]["number"]) for i in ids if i in shown]
         parts = [(p["s"], p["e"], p.get("person"), p.get("text")) for p in line["parts"]]
-        everyone = [(p["id"], p["name"]) for p in shown.values()] if line["id"] in self.editing else []  # noqa: E501
-        return json.dumps([line["src"], line["dst"], line["audio"], people, parts, everyone,
-                           line["id"] in self.editing], ensure_ascii=False)
+        marks = sorted((str(part), repr(done)) for (number, part), done in self.marks.items()
+                       if number == line["id"])
+        return json.dumps([line["src"], line["dst"], line["audio"], people, parts,
+                           marks, line["id"] in self.editing], ensure_ascii=False)
 
     def _chips(self, lines: list[dict], shown: dict[int, dict]) -> None:
         clear_layout(self.chips)
@@ -440,8 +446,11 @@ class ChatView(QWidget):
             ear.setObjectName("Ear")
             said.insertWidget(0 if mine else 1, ear, 0, Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(said)
+        if (number, None) in self.marks:
+            column.addWidget(mark_note(self.hub, self.marks[number, None], holder))
         if line["parts"] and line["audio"] and number in self.editing:
-            self._parts(column, holder, line)       # 分段只在按下多人按钮后露出来
+            # 分段只在按下多人按钮后露出来
+            column.addWidget(SegmentList(self.hub, self.sid, line, self.marks, holder))
 
         if mine:
             row.addStretch(3)
@@ -470,18 +479,16 @@ class ChatView(QWidget):
         button.setObjectName("MixedToggle")
         return button
 
-    def _parts(self, column: QVBoxLayout, holder: QWidget, line: dict) -> None:
-        number = line["id"]
-        store = self.hub.store
-        audio = None if store is None else store.load_audio(number)
-        if audio is not None:
-            column.addWidget(SegmentEditor(self.hub, self.sid, line, audio,
-                                           self.editing[number], holder))
-
     def toggle_editor(self, number: int) -> None:
-        if self.editing.pop(number, None) is None:
-            self.editing[number] = {}
+        self.editing ^= {number}
         self.refresh()
+
+    def marked(self, done: AssignResult) -> None:
+        if done.line:
+            self.marks[done.line, done.part] = done
+
+    def unmarked(self, done: AssignResult) -> None:
+        self.marks.pop((done.line, done.part), None)
 
     def _on_playing(self, key: object) -> None:
         if isinstance(key, tuple):              # 放的是某一句里的一段

@@ -122,12 +122,31 @@ def test_manual_mark_refuses_to_enrich_crowded_or_short_audio(book):
     short = book.assign(line, NEW_PERSON, part=0, models=FakeModels())
     assert short.why == "short" and not short.enriched
     assert book.store.line(line)["parts"][0]["person"] == short.person
-    crowded = book.assign(line, short.person, part=0, span=(0, 3 * RATE),
-                          models=FakeModels(crowd=(0.5, 0.5)), transcribe=lambda x: "新文字")
+    parts = book.store.line(line)["parts"]
+    parts[0]["e"] = 3 * RATE
+    book.store.update_line(line, parts=parts)
+    crowded = book.assign(line, short.person, part=0, models=FakeModels(crowd=(0.5, 0.5)))
     assert crowded.why == "multi"
-    part = book.store.line(line)["parts"][0]
-    assert part["e"] == 3 * RATE and part["text"] == "新文字"
     assert book.store.prints(short.person) == []
+
+
+def test_undo_restores_label_voiceprints_and_library(book):
+    sid = book.store.new_session()
+    say(book, sid, 0)
+    line, _ = say(book, sid, 0)
+    first = book.store.line(line)["person"]
+    other = book.store.new_person(sid)
+    prints = len(book.store.prints(first))
+    done = book.assign(line, other, models=FakeModels(vec(0)))
+    assert done.enriched and done.dropped == 1 and book.store.person(other)["library"]
+    assert book.undo(done, models=FakeModels(vec(0)))
+    row = book.store.line(line)
+    assert (row["person"], row["how"]) == (first, "auto")
+    assert book.store.prints(other) == [] and not book.store.person(other)["library"]
+    assert len(book.store.prints(first)) == prints, "原来那个人的声纹补回来"
+    again = book.assign(line, other, models=FakeModels(vec(0)))
+    book.assign(line, None, models=FakeModels())
+    assert not book.undo(again), "后面又改过就不动"
 
 
 def test_mic_lines_cannot_be_assigned(book):

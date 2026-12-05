@@ -138,18 +138,34 @@ def test_avatar_opens_assign_menu_and_unnamed_voice_shows_its_number(page):
     assert not any(b.text() in ("指给…", "改…") for b in page.chat.findChildren(QPushButton))
 
 
-def test_mark_segment_as_new_person(page, qtbot):
+def test_mark_segment_as_new_person_then_undo(page, qtbot):
+    from lcsay.ui.history.segments import SegmentList
+
     page.open_session(page.sid)
     page.chat.toggle_editor(page.lines[2])
-    from lcsay.ui.history.segments import SegmentEditor
-
-    editor = page.chat.findChildren(SegmentEditor)[-1]
-    editor._pick(0)
-    editor.who.setCurrentIndex(editor.who.findData(NEW_PERSON))
     store = page.hub.store
-    editor._apply()
-    qtbot.waitUntil(lambda: store.line(page.lines[2])["parts"][0]["person"] != page.pid)
+    rows = page.chat.findChildren(SegmentList)[-1]
+    assert list(rows.pickers) == [0]                    # 没人认领的重叠段不列
+    people = len(store.people())
+    rows.choose(0, NEW_PERSON)
+    qtbot.waitUntil(lambda: bool(page.chat.marks))
     assert store.line(page.lines[2])["parts"][0]["how"] == "manual"
+    note = page.chat.bubbles[page.lines[2]][1].findChild(QLabel, "MarkNote")
+    assert note is not None and note.text().startswith("已标记")
+    page.chat.bubbles[page.lines[2]][1].findChild(QPushButton, "MarkUndo").click()
+    qtbot.waitUntil(lambda: not page.chat.marks)
+    part = store.line(page.lines[2])["parts"][0]
+    assert (part["person"], part["how"]) == (page.pid, "auto")
+    assert len(store.people()) == people                # 为它新建的人也收掉了
+
+
+def test_assign_menu_has_no_enrich_toggle(page):
+    from PySide6.QtCore import QPoint
+
+    page.open_session(page.sid)
+    menu = page.hub.person_menu(page, page.sid, None, lambda _p: None, QPoint(0, 0))
+    assert "同时用来充实声纹" not in [a.text() for a in menu.actions()]
+    menu.close()
 
 
 def test_voices_and_setup_views(page):
