@@ -48,18 +48,21 @@ leaves it. Only the recognized text goes to the translation endpoint you choose.
 | Works without a VR headset | ✅ | ✅ | ✅ | ❌ SteamVR only |
 | Local speech recognition by default | ✅ | ❌ Google online | ❌ online only | ✅ |
 | Small full download | ✅ **~40 MB** installer | ❌ 510 MB (CUDA 1.8 GB) | ✅ 44 MB | ❌ 10 GB disk |
-| Light on hardware | ✅ **~100 MB** RAM before the model loads, GPU optional | — | — | ❌ 16 GB RAM + GTX 1060 |
-| Hotword list for names and game terms | ✅ | ❌ | ❌ | ❌ |
+| Hotword list for names and game terms | ✅ | ✅ Whisper only | ❌ | ❌ |
 | Long text paged, each page with its original | ✅ | ❌ | ❌ | ❌ |
-| Pīnyīn under Chinese translations | ✅ | ❌ | ❌ | ❌ |
+| Pīnyīn under Chinese translations | ✅ configurable: on/off, custom readings | ❌ | ❌ | ❌ |
 | Screen OCR on any desktop region | ✅ | ❌ chat bubbles only | ❌ | ❌ in VR only |
 | Statistics page and per-sentence latency | ✅ | ❌ | ❌ | ❌ |
 | Clipboard output with auto-paste | ✅ | ✅ | ❌ | ❌ |
-| No usage telemetry | ❌ anonymous, on by default, opt-out | ❌ on by default | ✅ | — |
+| Session history with per-line audio replay | ✅ off by default | ❌ | ❌ | — |
+| Speaker identification (who on the other side said it) | ✅ on your PC | ❌ | ❌ | — |
+| One-click translation styles (tactful / catgirl / tsundere / custom) | ✅ | ❌ | ❌ | — |
+| Captions inside SteamVR | ✅ experimental | ✅ | ✅ | ✅ |
+| Post-quantum double-signed updates | ✅ Ed25519 + ML-DSA-87 | ❌ SHA-256 only | ❌ single signature | — |
 
 <sub>Checked December 2026 against public docs, store and release pages, and source code (VRCT, Kikitan).
 ❌ = not offered or not found there; — = not verified. LCSAY's size is the program only: the speech model (811 MiB) is a separate download, plus ~18 MB for GPU use. The table covers
-LCSAY's focus; SteamVR support in LCSAY is experimental and TTS is not there yet. Corrections welcome in issues.</sub>
+LCSAY's focus; TTS is not in LCSAY yet. Corrections welcome in issues.</sub>
 
 ## Seen in VRChat
 
@@ -168,7 +171,7 @@ service; Chinese is the best-tuned source language.
 
 ## License
 
-[AGPL-3.0-only](LICENSE), Copyright (c) 2025 LCSAY contributors. You may use, modify and
+[AGPL-3.0-only](LICENSE), Copyright (c) 2026 LCSAY contributors. You may use, modify and
 redistribute LCSAY; if you distribute a modified version, or let others use it over a network, you
 must offer them its source under the same license. Releases up to and including 1.2.0 were
 published under the MIT license and stay MIT. Third-party components and model licenses:
