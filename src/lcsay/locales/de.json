@@ -513,7 +513,6 @@
  "语音识别模型": "Spracherkennungsmodell",
  "状态": "Status",
  "采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在屏幕左上角那个固定窗口里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口、定稿静音三处设置共用），窗口只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉识别页的「实时字幕」会退回整段识别。": "Nimmt auf, was der PC abspielt (Spieldialoge, andere im Voice-Chat). Ergebnisse erscheinen nur im festen Fenster oben links, nie in der VRChat-Sprechblase. Folgt dem Standard-Wiedergabegerät, ohne virtuelle Soundkarte. Der Kanal nutzt **dieselben** Live-Untertitel-Einstellungen wie das Mikrofon (Neuerkennung, Satzfenster, Abschluss-Stille); das Fenster zeigt nur Bestätigtes, jeder fertige Satz geht zur Übersetzung, während weiter zugehört wird. Ist „Live-Untertitel“ ausgeschaltet, wird wieder abschnittsweise erkannt.",
- "采集设备": "Aufnahmegerät",
  "句界静音 ms": "Satzgrenze: Stille ms",
  "输入电平": "Eingangspegel",
  "启用图像文字识别": "Bildschirm-Texterkennung aktivieren",
@@ -837,9 +836,6 @@
   "编辑": "Bearbeiten",
   "名称和说明都要填": "Name und Beschreibung ausfüllen",
   "这个名称已经有了": "Dieser Name ist bereits vergeben",
-  "字幕窗口": "Untertitelfenster",
-  "监听时显示": "Beim Zuhören",
-  "不显示": "Ausblenden",
   "播放设备": "Ausgabegerät",
   "跟随系统默认": "Systemstandard",
   "音量": "Lautstärke",
@@ -874,7 +870,6 @@
   "界面缩放": "Oberflächenskalierung",
   "缩小界面": "Verkleinern",
   "放大界面": "Vergrößern",
-  "界面缩放重启软件后生效": "Skalierung gilt nach Neustart",
   "{tag} 已下载并验过签，关闭软件时自动安装": "{tag} geladen und Signatur geprüft; Installation beim Beenden",
   "自动更新：后台下载，关闭软件时安装": "Automatisch aktualisieren: im Hintergrund laden, beim Beenden installieren",
   "QQ 交流群": "QQ-Gruppe",
@@ -909,5 +904,9 @@
   "准备测试…": "Test wird vorbereitet…",
   "声音输出": "Tonausgabe",
   "试听麦克风和回放录音用它；和扬声器通道监听哪个设备互不影响。": "Für Mikrofontest und Wiedergabe; unabhängig vom Gerät, das der Lautsprecherkanal abhört.",
-  "回放和麦克风试听用哪个播放设备": "Gerät für Wiedergabe und Mikrofontest"
+  "回放和麦克风试听用哪个播放设备": "Gerät für Wiedergabe und Mikrofontest",
+  "监听设备": "Abgehörtes Gerät",
+  "测试声音": "Testton",
+  "往监听的设备放一声轻柔的提示音": "Leisen Ton auf dem abgehörten Gerät abspielen",
+  "重启并应用": "Neu starten und anwenden"
 }

@@ -253,10 +253,26 @@ def test_custom_style_add_edit_delete(qtbot, ctx):
     win.allow_close()
 
 
-def test_caption_window_choice(qtbot, ctx):
+def test_speaker_device_choice_and_test_tone(qtbot, ctx):
     win, page = _home(qtbot, ctx)
-    page.pin_combo.setCurrentIndex(1)
-    assert ctx.settings.speaker_pin is False
-    page.pin_combo.setCurrentIndex(0)
-    assert ctx.settings.speaker_pin is True
+    combo = page.device_combo
+    combo.addItem("Cable [Loopback]", "Cable [Loopback]")
+    combo.setCurrentIndex(combo.count() - 1)
+    assert ctx.settings.speaker_device_name == "Cable [Loopback]"
+
+    played = []
+
+    class Silent:
+        device = ""
+
+        def play(self, pcm):
+            played.append(float(abs(pcm).max()))
+            return True
+
+        def stop(self):
+            pass
+
+    page.tone_button.player = Silent()
+    page.tone_button.play()
+    assert played and 0.05 < played[0] <= 0.12           # 听得见但不大声
     win.allow_close()

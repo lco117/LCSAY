@@ -19,6 +19,7 @@ from ..forms import Card, FormBuilder, hbox, lang_options
 from ..theme import current_tokens
 from ..widgets.controls import Combo
 from ..widgets.indicators import LevelBar
+from ..widgets.speaker_device import ToneButton, fill_speaker_combo, speaker_combo
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.asr")
@@ -67,7 +68,6 @@ class AsrPage(Page):
         self._monitor_timer.setInterval(50)
         self._monitor_timer.timeout.connect(self._show_monitor_level)
         self.device_combo.setSizePolicy(self.host_combo.sizePolicy())
-        refresh.setProperty("kind", "ghost")
         self._monitor_icon()
         form.combo("mode", "触发方式", [(k, MODE_LABELS[k]) for k in ("mute", "ptt", "hold")],
                    on_change=lambda _v: self._show_mute_rows())
@@ -289,18 +289,18 @@ class AsrPage(Page):
         self.speaker_form = form
         self.speaker_switch = form.check("speaker_enabled", "启用扬声器识别",
                                          on_change=lambda on: self.speaker.set_enabled(bool(on)))
-        self.speaker_device_combo = Combo(card)
-        self.speaker_device_combo.currentIndexChanged.connect(self._on_speaker_device_change)
+        self.speaker_device_combo = speaker_combo(self.ctx, card)
         refresh = QPushButton(tr("刷新"), card)
         refresh.setProperty("kind", "ghost")
         refresh.clicked.connect(self.refresh_speaker_devices)
         self.speaker_device_label = QLabel("", card)
         self.speaker_device_label.setProperty("role", "hint")
         self.speaker_device_label.setWordWrap(True)
-        self.speaker_device_label.setMinimumWidth(120)
-        device_row = hbox(self.speaker_device_combo, refresh, self.speaker_device_label)
-        device_row.setStretch(2, 1)
-        form.add_row("采集设备", device_row)
+        self.speaker_device_label.setMinimumWidth(96)
+        device_row = hbox(self.speaker_device_combo, refresh, ToneButton(self.ctx, card),
+                          self.speaker_device_label)
+        device_row.setStretch(3, 1)
+        form.add_row("监听设备", device_row)
         source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
                             width=150)
         target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
@@ -330,42 +330,9 @@ class AsrPage(Page):
         self.body.addWidget(card)
 
     def refresh_speaker_devices(self) -> None:
-        """默认的 WASAPI 回环排第一（自动），其余回环与混音设备跟在后面。"""
-        try:
-            from ...audio_loop import (
-                default_output_name,
-                list_loopback_devices,
-                list_mix_devices,
-            )
-
-            default_name = default_output_name()
-            devices = list_loopback_devices() + list_mix_devices()
-        except Exception as exc:                # noqa: BLE001
-            devices, default_name = [], ""
-            log.info("探测扬声器设备失败：%s", exc)
-        names: list[str] = []
-        for device in devices:
-            if device.name not in names:
-                names.append(device.name)
-        combo = self.speaker_device_combo
-        combo.blockSignals(True)
-        combo.clear()
-        combo.addItem(tr("（自动：跟随默认播放设备）"), "")
-        for name in names:
-            combo.addItem(name, name)
-        wanted = (self.ctx.settings.speaker_device_name or "").strip()
-        combo.setCurrentIndex(max(0, combo.findData(wanted)) if wanted in names else 0)
-        combo.blockSignals(False)
+        default_name = fill_speaker_combo(self.ctx, self.speaker_device_combo)
         self.speaker_device_label.setText(
             tr("默认输出：{name}").format(name=default_name) if default_name else "")
-
-    def _on_speaker_device_change(self, _index: int) -> None:
-        s = self.ctx.settings
-        s.speaker_device_name = str(self.speaker_device_combo.currentData() or "")
-        s.speaker_device_index = -1
-        self.ctx.schedule_save()
-        self.ctx.flash(tr("扬声器设备已切换：{name}").format(
-            name=s.speaker_device_name or tr("自动")))
 
     def _on_listening(self, on: bool) -> None:
         self.speaker_switch.blockSignals(True)

@@ -65,11 +65,14 @@ class AccentSwatches(QWidget):
 
 
 class ZoomControl(QWidget):
-    changed = Signal(float)
+    """`applied`：本次启动实际用的比例；调得和它不一样时露出重启按钮。"""
 
-    def __init__(self, value: float, parent: QWidget) -> None:
+    changed = Signal(float)
+    restart = Signal()
+
+    def __init__(self, value: float, applied: float, parent: QWidget) -> None:
         super().__init__(parent)
-        self.value = value
+        self.value, self.applied = value, applied
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
@@ -84,7 +87,10 @@ class ZoomControl(QWidget):
             button.setStyleSheet("padding: 0")
             button.setAccessibleName(tr(name))
             button.clicked.connect(lambda _on=False, d=step: self._step(d))
-        for widget in (self.minus, self.label, self.plus):
+        self.apply = QPushButton(tr("重启并应用"), self)
+        self.apply.setProperty("kind", "primary")
+        self.apply.clicked.connect(self.restart)
+        for widget in (self.minus, self.label, self.plus, self.apply):
             row.addWidget(widget)
         row.addStretch(1)
         self._show()
@@ -100,3 +106,4 @@ class ZoomControl(QWidget):
         self.label.setText(f"{round(self.value * 100)}%")
         self.minus.setEnabled(self.value > UI_SCALE_MIN)
         self.plus.setEnabled(self.value < UI_SCALE_MAX)
+        self.apply.setVisible(self.value != self.applied)

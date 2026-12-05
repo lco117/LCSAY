@@ -250,7 +250,7 @@ QPushButton[kind="link"] {{
 }}
 QPushButton[kind="link"]:hover {{ background: transparent; text-decoration: underline; }}
 QFrame[role="segment"] {{
-    background: {t.bg}; border: 1px solid {t.border}; border-radius: 9px;
+    background: {t.alt}; border: 1px solid {t.border}; border-radius: 9px;
 }}
 QPushButton[kind="segment"] {{
     min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; font-size: 12px;

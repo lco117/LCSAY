@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import subprocess
 import sys
 import threading
 import traceback
@@ -125,7 +126,9 @@ class LcsayQtApp:
         self.ctx.vr.attach(self.window)
         self.startup = StartupController(self.ctx, self.window, self.updates, parent=self.ctx)
         app.aboutToQuit.connect(self._on_about_to_quit)
+        self.ctx.restart_requested.connect(self.restart)
         self._quitting = False
+        self.restarting = False
 
     def _refont(self) -> None:
         self.font_family = apply_fonts(self.app)
@@ -233,12 +236,17 @@ class LcsayQtApp:
             self.ctx.vr.start()
         log.info("界面已就绪")
 
+    def restart(self) -> None:
+        """存盘退出，等一切释放干净后再开一个新进程（见 `main`）。"""
+        self.restarting = True
+        self.quit()
+
     def quit(self) -> None:
         """真正退出：存盘、关引擎、退事件循环。"""
         if self._quitting:
             return
         self._quitting = True
-        watchdog = threading.Timer(QUIT_WATCHDOG_S, lambda: os._exit(0))
+        watchdog = threading.Timer(QUIT_WATCHDOG_S, self._force_exit)
         watchdog.daemon = True
         watchdog.start()
         self.ctx.closing = True
@@ -260,12 +268,19 @@ class LcsayQtApp:
         except Exception:                       # noqa: BLE001
             pass
         try:
-            self.updates.install_on_exit()      # 替换脚本等本进程退干净才动手
+            if not self.restarting:             # 马上要重开：这次不换文件
+                self.updates.install_on_exit()  # 替换脚本等本进程退干净才动手
         except Exception as exc:                # noqa: BLE001
             log.warning("退出时安装更新失败：%s", exc)
         self.window.allow_close()
         self.window.close()
         self.app.quit()
+
+    def _force_exit(self) -> None:
+        """退出收尾卡住了：直接结束进程。"""
+        if self.restarting:
+            relaunch()
+        os._exit(0)
 
     def _on_about_to_quit(self) -> None:
         try:
@@ -293,6 +308,17 @@ def apply_ui_scale(scale: float) -> None:
         os.environ[SCALE_ENV] = os.environ[OUR_SCALE_ENV] = f"{scale:g}"
 
 
+def relaunch(args: list[str] | None = None) -> None:
+    """按原来的参数再开一个自己。"""
+    args = sys.argv[1:] if args is None else args
+    head = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "lcsay"]
+    env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")     # 单文件版要重新解包
+    try:
+        subprocess.Popen([*head, *args], env=env, close_fds=True)
+    except OSError as exc:
+        log.error("重启失败：%s", exc)
+
+
 def main(argv: list[str] | None = None) -> int:
     args = sys.argv[1:] if argv is None else argv     # 已由 cli 校验过
     verbose = "-v" in args or "--verbose" in args
@@ -315,6 +341,8 @@ def main(argv: list[str] | None = None) -> int:
     if "--smoke-ui" in args:                    # 打包冒烟：界面起得来就退
         QTimer.singleShot(SMOKE_UI_MS, shell.quit)
     code = app.exec()
+    if shell.restarting:
+        relaunch(args)
     try:
         logging.shutdown()
     except Exception:                           # noqa: BLE001

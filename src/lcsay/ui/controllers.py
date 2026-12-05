@@ -481,6 +481,24 @@ class SpeakerController(QObject):
 
         threading.Thread(target=work, name="speaker-channel", daemon=True).start()
 
+    def restart(self) -> None:
+        """换了监听设备：正在听就停掉按新设备重开。"""
+        engine = self.ctx.engine
+        if engine is None or not self.active():
+            return
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            try:
+                engine.end_speaker()
+                result = engine.begin_speaker()
+            except Exception as exc:            # noqa: BLE001
+                post("error", {"message": f"扬声器切换失败：{exc}"})
+                result = {"ok": False}
+            post("speaker_state", {"on": bool(result.get("ok", True)), "quiet": True})
+
+        threading.Thread(target=work, name="speaker-device", daemon=True).start()
+
     def toggle(self) -> None:
         """扬声器热键：没在听就叫出窗口并开始；在听就只停识别，窗口留着。"""
         engine = self.ctx.engine

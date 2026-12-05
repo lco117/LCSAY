@@ -249,8 +249,9 @@ class AboutPage(Page):
         swatches = AccentSwatches(self.ctx.settings.accent, card)
         swatches.picked.connect(self.ctx.set_accent)
         form.add_row("强调色", swatches)
-        self.zoom = ZoomControl(self.ctx.settings.ui_scale, card)
+        self.zoom = ZoomControl(self.ctx.settings.ui_scale, self.ctx.applied_scale, card)
         self.zoom.changed.connect(self._on_scale)
+        self.zoom.restart.connect(self.ctx.restart_requested)
         form.add_row("界面缩放", self.zoom)
 
         self.lang_combo = Combo(card)
@@ -310,7 +311,6 @@ class AboutPage(Page):
     def _on_scale(self, value: float) -> None:
         self.ctx.settings.ui_scale = value
         self.ctx.schedule_save()
-        self.ctx.flash(tr("界面缩放重启软件后生效"))
 
     def _on_theme(self, tokens: Tokens) -> None:
         name = "github.png" if tokens.is_dark else "github-dark.png"

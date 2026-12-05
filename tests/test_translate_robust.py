@@ -217,3 +217,24 @@ def test_failed_mic_sentence_sends_the_original():
     assert sent == ["发不出去的话"]
     assert lost[0][0] == "发不出去的话" and lost[0][1]["chatbox"]
     assert incr.published == []
+
+
+def test_zoom_offers_restart_and_relaunches(qtbot, monkeypatch):
+    from PySide6.QtWidgets import QWidget
+
+    from lcsay.ui import app as app_module
+    from lcsay.ui.widgets.appearance import ZoomControl
+
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    zoom = ZoomControl(1.0, 1.0, parent)
+    assert zoom.apply.isHidden()
+    zoom.plus.click()
+    assert not zoom.apply.isHidden()
+    zoom.minus.click()
+    assert zoom.apply.isHidden()                    # 调回本次启动的比例就不用重启
+
+    started: list[list[str]] = []
+    monkeypatch.setattr(app_module.subprocess, "Popen", lambda cmd, **_kw: started.append(cmd))
+    app_module.relaunch(["-v"])
+    assert started[0][1:] == ["-m", "lcsay", "-v"]

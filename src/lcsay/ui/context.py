@@ -43,6 +43,8 @@ class AppContext(QObject):
     #: 跳到某一页（首页状态点）：参数是 PageSpec.key
     navigate = Signal(str)
     update_check_requested = Signal()
+    #: 改了要重启才生效的设置（界面缩放）
+    restart_requested = Signal()
     status = Signal(str)
     #: 页面之外改了某个设置（悬浮条右键关掉、托盘、热键…）：表单据此把控件刷回来
     settings_changed = Signal(str)
@@ -51,6 +53,7 @@ class AppContext(QObject):
     def __init__(self, settings: Settings, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.settings = settings
+        self.applied_scale = settings.ui_scale    # 本次启动用的缩放
         set_accent(settings.accent)
         self.tokens: Tokens = tokens_for(settings.theme)
         set_current_tokens(self.tokens)

@@ -64,6 +64,7 @@ from ..theme import Tokens, current_tokens
 from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
+from ..widgets.speaker_device import ToneButton, fill_speaker_combo, speaker_combo
 from ..widgets.stylebar import StyleBar, StylePanel, refresh_bar
 from . import Page, PageSpec
 
@@ -325,7 +326,9 @@ class ChannelCard(QFrame):
         text.addWidget(self.title)
         text.addLayout(pair)
         self._text = text
-        text.addWidget(self.state)
+        self._foot = QHBoxLayout()
+        self._foot.addWidget(self.state, 1)
+        text.addLayout(self._foot)
         layout.addLayout(text, 1)
         self.right = QHBoxLayout()
         layout.addLayout(self.right)
@@ -339,6 +342,9 @@ class ChannelCard(QFrame):
         row.addWidget(label)
         row.addWidget(widget, 1)
         self._text.insertLayout(2, row)          # 标题、语言行之后
+
+    def add_beside_state(self, widget: QWidget) -> None:
+        self._foot.addWidget(widget)
 
     def set_tokens(self, tokens: Tokens) -> None:
         self.icon.setPixmap(icons.pixmap(self.icon_name, tokens.accent, 18,
@@ -504,24 +510,22 @@ class HomePage(Page):
         self.style_bar.chosen.connect(self.style_panel.pick)
         self.style_panel.changed.connect(self._on_style_changed)
         self.mic_card.add_row("风格", self.style_bar)
-        self.pin_combo = Combo(self.speaker_card)
-        self.pin_combo.setMinimumWidth(LANG_COMBO_MIN_W)
-        self.pin_combo.setFixedHeight(36)
-        self.pin_combo.addItem(tr("监听时显示"), True)
-        self.pin_combo.addItem(tr("不显示"), False)
-        self.pin_combo.currentIndexChanged.connect(
-            lambda i: self._on_choice("speaker_pin", self.pin_combo.itemData(i)))
-        pin_row = QWidget(self.speaker_card)
-        pin_layout = QHBoxLayout(pin_row)
-        pin_layout.setContentsMargins(0, 0, 0, 0)
-        pin_layout.setSpacing(8)
-        pin_layout.addWidget(self.pin_combo, 1)
+        device_row = QWidget(self.speaker_card)
+        device_layout = QHBoxLayout(device_row)
+        device_layout.setContentsMargins(0, 0, 0, 0)
+        device_layout.setSpacing(8)
+        self.device_combo = speaker_combo(self.ctx, device_row)
+        self.device_combo.setMinimumWidth(LANG_COMBO_MIN_W)
+        self.device_combo.setFixedHeight(36)
+        self.tone_button = ToneButton(self.ctx, device_row)
+        device_layout.addWidget(self.device_combo, 1)
+        device_layout.addWidget(self.tone_button)
+        self.speaker_card.add_row("监听设备", device_row)
         #: 说话人识别默认关着，开关藏在历史页里：这里给个入口
-        self.speaker_id_link = QPushButton(tr("开启说话人识别"), pin_row)
+        self.speaker_id_link = QPushButton(tr("开启说话人识别"), self.speaker_card)
         self.speaker_id_link.setProperty("kind", "link")
         self.speaker_id_link.clicked.connect(self._open_speaker_setup)
-        pin_layout.addWidget(self.speaker_id_link)
-        self.speaker_card.add_row("字幕窗口", pin_row)
+        self.speaker_card.add_beside_state(self.speaker_id_link)
         row.addWidget(self.mic_card, 1)
         row.addWidget(self.speaker_card, 1)
         self.body.addLayout(row)
@@ -534,9 +538,6 @@ class HomePage(Page):
         _select(self.mic_card.target, s.target_lang)
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
         refresh_bar(self.style_bar, s)
-        self.pin_combo.blockSignals(True)
-        self.pin_combo.setCurrentIndex(0 if s.speaker_pin else 1)
-        self.pin_combo.blockSignals(False)
         self.speaker_id_link.setVisible(not (s.speaker_id_enabled and s.history_enabled))
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
         _select(self.speaker_card.source, s.speaker_source_lang)
@@ -554,7 +555,7 @@ class HomePage(Page):
             page.show_view(page.setup)
 
     def _on_choice(self, key: str, value: object) -> None:
-        """首页改语言 / 字幕窗口：写回设置，其它页的表单跟着刷新；下一句起生效。"""
+        """首页改语言：写回设置，其它页的表单跟着刷新；下一句起生效。"""
         if value is None or getattr(self.ctx.settings, key) == value:
             return
         setattr(self.ctx.settings, key, value)
@@ -848,5 +849,6 @@ class HomePage(Page):
             self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))
 
     def on_shown(self) -> None:
+        fill_speaker_combo(self.ctx, self.device_combo)    # 插拔过设备也跟上
         self._refresh_channels()
 
