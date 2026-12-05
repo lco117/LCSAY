@@ -351,7 +351,7 @@ class HomePage(Page):
         ensure_controllers(ctx)
         assert ctx.session is not None
         self.session = ctx.session
-        self._recording_key: tuple | None = None
+        self._recording_key: bool | None = None
         self._detail_item: dict | None = None
         self.detail: _DetailPanel | None = None
         self._build_hero()
@@ -400,7 +400,7 @@ class HomePage(Page):
         chips.addStretch(1)
         left.addLayout(chips)
         layout.addLayout(left, 1)
-        self.toggle_btn = QPushButton(button_label(self.ctx.settings.mode, False), hero)
+        self.toggle_btn = QPushButton(button_label(False), hero)
         self.toggle_btn.setProperty("kind", "primary")
         self.toggle_btn.setProperty("size", "hero")
         self.toggle_btn.setMinimumWidth(170)
@@ -825,14 +825,12 @@ class HomePage(Page):
             return {"phase": "idle", "recording_s": 0.0, "level": 0.0}
 
     def on_state(self, state: dict) -> None:
-        mode = self.ctx.settings.mode
         recording = state.get("phase") == "recording"
         loading = bool(self.ctx.models is not None and self.ctx.models.loading)
-        self.pill.set_state(*phase_status(state, mode, loading))
-        key = (mode, recording)
-        if key != self._recording_key:
-            self._recording_key = key
-            self.toggle_btn.setText(button_label(mode, recording))
+        self.pill.set_state(*phase_status(state, loading))
+        if recording != self._recording_key:
+            self._recording_key = recording
+            self.toggle_btn.setText(button_label(recording))
             self.toggle_btn.setProperty("kind", "danger" if recording else "primary")
             self.toggle_btn.style().unpolish(self.toggle_btn)
             self.toggle_btn.style().polish(self.toggle_btn)

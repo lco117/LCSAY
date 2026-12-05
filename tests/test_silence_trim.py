@@ -123,15 +123,6 @@ def test_engine_keeps_spoken_part_when_trimming():
     assert engine._trimmed_s > 0
 
 
-def test_vad_mode_has_no_trimmer():
-    # begin() 才会建 trimmer；vad 模式即使配置了也不建
-    settings = Settings()
-    settings.mode = "vad"
-    settings.ptt_silence_trim_s = 5.0
-    e2 = Engine(lambda: settings)
-    assert e2._trim is None
-
-
 # ---------------- 引擎层：typing ----------------
 
 def test_typing_lights_on_first_sentence_and_goes_off():

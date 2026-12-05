@@ -81,26 +81,6 @@ def test_queue_stays_busy_until_result_is_handled():
         queue.stop()
 
 
-def test_vad_stop_translates_last_segment(monkeypatch):
-    settings = _quiet_settings(mode="vad")
-    engine = Engine(lambda: settings)
-    engine.asr = SlowAsr()
-    engine._incr = RecordingIncr()
-    monkeypatch.setattr(engine.stats, "save", lambda: None)
-
-    class Segmenter:
-        def flush(self):
-            return [SimpleNamespace(duration=1.0, audio=[0.1] * 1600)]
-
-    engine._segmenter = Segmenter()
-    engine._start_asr_worker()
-    try:
-        engine._finish([])
-        assert engine._incr.log == ["feed:最后一句", "end"]
-    finally:
-        engine._asr_queue.stop()
-
-
 # ---------------------------------------------------------------- 卸载后队列仍绑着旧模型
 def test_unload_releases_queue_bound_to_old_model():
     engine = Engine(lambda: _quiet_settings())

@@ -126,7 +126,6 @@ files = [
     "src/lcsay/ed25519.py",
     "src/lcsay/export.py",
     "src/lcsay/fonts.py",
-    "src/lcsay/gate.py",
     "src/lcsay/history_store.py",
     "src/lcsay/journal.py",
     "src/lcsay/playback.py",

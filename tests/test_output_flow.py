@@ -140,7 +140,7 @@ def test_idle_callback_fires_once_my_queue_is_empty():
 
 
 def test_typing_indicator_goes_out_when_queue_drains(monkeypatch):
-    settings = Settings(mode="vad")
+    settings = Settings(mode="ptt")
     engine = Engine(lambda: settings)
     states: list[bool] = []
     monkeypatch.setattr(engine, "_sender",

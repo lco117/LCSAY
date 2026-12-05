@@ -55,7 +55,7 @@ def test_steps_visit_their_pages_and_ring_targets(setup, qtbot):
     ctx, win, startup, _messages = setup
     startup.start_wizard()
     wizard = startup.wizard
-    assert wizard is not None and len(wizard.steps) == 11
+    assert wizard is not None and len(wizard.steps) == 3
     places = set()
     for index, step in enumerate(wizard.steps):
         assert wizard.index == index
@@ -71,6 +71,7 @@ def test_steps_visit_their_pages_and_ring_targets(setup, qtbot):
         wizard.next_button.click()
     assert len(places) == 1, places                      # 卡片从头到尾钉在同一个位置
     assert startup.wizard is None and ctx.settings.wizard_done
+    assert PAGES[win.stack.currentIndex()].key == "home"     # 收尾落在首页
 
 
 def test_skip_then_asks_for_model(setup, qtbot):
@@ -116,7 +117,7 @@ def test_language_change_rerenders_card(setup, qtbot):
 def test_hotkey_recording_keeps_escape(setup, qtbot):
     _ctx, win, startup, _messages = setup
     startup.start_wizard()
-    startup.wizard.index = 8
+    startup.wizard.index = 0
     startup.wizard.render()
     about = win.pages[win.stack.currentIndex()]
     about.record_buttons["hotkey"].click()

@@ -219,13 +219,6 @@ def main() -> int:
                 window.current_page._hide_detail()
                 window.current_page.table.clearSelection()      # 别带到下一个主题的图里
         if theme == "dark":
-            mode = shell.ctx.settings.mode
-            shell.ctx.settings.mode = "vad"     # 连续监听那张：按钮和卡片说明跟着模式走
-            page("home", live=True)
-            window.current_page.on_shown()
-            save(window, "ui-dark-vad-caption.png")
-            shell.ctx.settings.mode = mode
-            window.current_page.on_shown()
             shell.updates.toast.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
             shell.updates.show_toast(_release(args.lang))
             save(shell.updates.toast, "update-toast.png")

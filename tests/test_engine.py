@@ -130,29 +130,14 @@ def test_finish_falls_back_when_no_caption_finals(monkeypatch):
     assert fed == ["兜底整段识别。"]   # 只投一次，不是两次
 
 
-def test_finish_in_vad_mode_does_not_repost(monkeypatch):
-    settings = Settings()
-    settings.mode = "vad"
-    engine, _events, fed, ended = _recording_engine(monkeypatch, settings)
-    import queue
-
-    engine._asr_q = queue.Queue()
-    engine._finish([])
-    assert fed == []
-    assert ended["n"] == 1
-
-
-def test_button_label_follows_mode():
+def test_button_label():
     from lcsay import i18n
     from lcsay.ui_common import button_label, status_text
 
     i18n.set_language("zh")          # 默认界面语言是英文，这组断言针对中文文案
-    assert button_label("ptt", False) == "开始说话"
-    assert button_label("ptt", True) == "结束"
-    assert button_label("vad", False) == "开始监听"
-    assert button_label("vad", True) == "停止监听"
-    assert status_text("vad", 3.2).startswith("监听中")
-    assert status_text("ptt", 3.2).startswith("录音中")
+    assert button_label(False) == "开始说话"
+    assert button_label(True) == "结束"
+    assert status_text(3.2).startswith("录音中")
     i18n.set_language("en")
 
 
@@ -176,7 +161,20 @@ def test_legacy_config_follows_new_default():
     legacy = Settings.from_dict({"auto_load_model": True, "hotkey": "ctrl+alt+k"})
     assert legacy.auto_load_model is False
     assert legacy.hotkey == "ctrl+alt+k"        # 其它设置一个都不能动
-    assert legacy.config_version == 4      # 一路补到当前版本
+    assert legacy.config_version == 5      # 一路补到当前版本
+
+
+def test_old_trigger_settings_migrate():
+    """常开监听和旧的静音联动开关并进「触发方式」；还停在旧默认的气泡热键换成 F。"""
+    from lcsay.settings import Settings
+
+    assert Settings().mode == "mute"
+    assert Settings.from_dict({"config_version": 4, "mode": "vad"}).mode == "mute"
+    synced = Settings.from_dict({"config_version": 4, "mode": "ptt", "mute_sync_enabled": True,
+                                 "edit_hotkey": "shift+alt+e"})
+    assert (synced.mode, synced.edit_hotkey) == ("mute", "shift+alt+f")
+    kept = Settings.from_dict({"config_version": 4, "mode": "ptt", "edit_hotkey": "ctrl+alt+k"})
+    assert (kept.mode, kept.edit_hotkey) == ("ptt", "ctrl+alt+k")
 
 
 def test_clipboard_payload_modes():
@@ -236,35 +234,6 @@ def test_caption_delivers_only_when_asked():
     caption.deliver = True
     caption._on_final("这句要翻译")
     assert [s for s, _ in fed] == ["这句要翻译"]
-
-
-def test_begin_starts_caption_in_vad_mode(monkeypatch):
-    settings = Settings()
-    settings.mode = "vad"
-    settings.live_caption = True
-    settings.auto_load_model = False
-    engine, _events = _engine(settings)
-    engine.asr = object()                       # 不让 load() 真的去建会话
-
-    monkeypatch.setattr(engine, "_ensure_vad", lambda: FakeVad())
-    import lcsay.engine as engine_mod
-
-    class DummyStream:
-        def __init__(self, *a, **kw):
-            self.started = False
-
-        def start(self):
-            self.started = True
-
-        def stop(self):
-            return None
-
-    monkeypatch.setattr(engine_mod, "MicStream", DummyStream)
-    monkeypatch.setattr(engine._incr, "begin", lambda: {"ok": True})
-
-    engine.begin()
-    assert engine._caption.deliver is False     # vad：字幕只显示
-    engine.cancel()
 
 
 def test_begin_starts_caption_delivering_in_ptt_mode(monkeypatch):
@@ -344,41 +313,6 @@ def test_published_item_has_time_and_chatbox(monkeypatch, tmp_path):
     # 没有报文时不塞假的：空列表
     engine._on_published("译文2", "原文2", {"stt_ms": 1, "translate_ms": 2})
     assert engine.recent[-1]["chatbox"] == []
-
-
-def test_finish_flushes_vad_tail(monkeypatch):
-    """vad 收尾要把还没到静音时长的最后半句也识别掉。"""
-    import queue
-
-    settings = Settings()
-    settings.mode = "vad"
-    engine, _events = _engine(settings)
-
-    class Segment:
-        duration = 1.2
-        audio = "PCM"
-
-    class FakeSegmenter:
-        def __init__(self):
-            self.flushed = False
-
-        def flush(self):
-            self.flushed = True
-            return [Segment()]
-
-    segmenter = FakeSegmenter()
-    engine._segmenter = segmenter
-    engine._asr_q = queue.Queue()
-    engine._asr_thread = None
-    engine.asr = None
-
-    engine._finish([])
-    assert segmenter.flushed is True
-    items = []
-    while not engine._asr_q.empty():
-        items.append(engine._asr_q.get())
-    assert "PCM" in items            # 尾部段被投进识别队列
-    assert items[-1] is None         # 然后才收工
 
 
 def test_non_mic_sentence_starts_translation_queue(monkeypatch):

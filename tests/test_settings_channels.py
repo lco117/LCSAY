@@ -12,12 +12,6 @@ def test_channel_defaults():
     assert s.speaker_target_lang == "zh"
     assert s.speaker_pin is True
     assert s.speaker_device is None
-    # 系统声音通道不加门限，门限字段只服务麦克风
-    assert s.mic_gate_enabled is False
-    assert s.mic_gate_dbfs == -38.0
-    assert s.mic_gate_hyst_db == 6.0
-    assert s.mic_gate_min_ms == 200
-    assert s.mic_gate_ratio == 0.3
 
 
 def test_local_model_defaults_are_off():
@@ -93,10 +87,6 @@ def test_new_fields_survive_roundtrip(tmp_path):
 
 def test_normalize_clamps_new_numbers():
     s = Settings()
-    s.mic_gate_dbfs = -120
-    s.mic_gate_hyst_db = 99
-    s.mic_gate_min_ms = -5
-    s.mic_gate_ratio = 2.5
     s.mt_local_port = 1
     s.mt_local_ctx = 1
     s.ocr_interval_ms = 0
@@ -105,10 +95,6 @@ def test_normalize_clamps_new_numbers():
     s.mt_local_quant = "ultra"
     s.speaker_target_lang = "klingon"
     s.normalize()
-    assert s.mic_gate_dbfs == -60.0
-    assert s.mic_gate_hyst_db == 20.0
-    assert s.mic_gate_min_ms == 0
-    assert s.mic_gate_ratio == 1.0
     assert s.mt_local_port == 1024
     assert s.mt_local_ctx == 256
     assert s.ocr_interval_ms == 50

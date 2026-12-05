@@ -132,7 +132,7 @@ def system_info() -> dict:
 def describe_settings(settings) -> dict:
     flags = {
         "mt_local": settings.mt_local_enabled, "ocr": settings.ocr_enabled,
-        "speaker": settings.speaker_enabled, "mute_sync": settings.mute_sync_enabled,
+        "speaker": settings.speaker_enabled, "mute_sync": settings.mode == "mute",
         "hotwords": settings.hotword_enabled, "pinyin": settings.pinyin_enabled,
         "translate_proxy": settings.translate_proxy_enabled,
         "speaker_id": settings.speaker_id_enabled, "vr": settings.vr_enabled,

@@ -64,7 +64,7 @@ class FakeEngine:
 @pytest.fixture
 def ctx(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
-    context = AppContext(Settings(mute_sync_enabled=True, osc_listen_port=_free_port()))
+    context = AppContext(Settings(mode="mute", osc_listen_port=_free_port()))
     ensure_controllers(context)
     context.engine = FakeEngine()
     yield context
@@ -126,6 +126,6 @@ def test_switch_off_and_busy_port(qtbot, ctx):
         assert sync.listener is None and str(ctx.settings.osc_listen_port) in sync.note
     ctx.save_now()                                              # 端口放出来后保存即重试
     assert sync.listener is not None
-    ctx.settings.mute_sync_enabled = False
+    ctx.settings.mode = "ptt"
     ctx.save_now()
     assert sync.listener is None and sync.note == ""

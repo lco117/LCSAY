@@ -81,7 +81,6 @@ VAD silence, bubble throttling and VRChat's own rendering):
 | cpu | English | 6.9 s | 1.58 s | 0.73 s | **2.34 s** | 2.29 / 2.68 s |
 | cpu | Japanese | 6.9 s | 1.58 s | 0.79 s | **2.36 s** | 2.21 / 2.57 s |
 
-In always-listening (VAD) mode, add the silence that ends a sentence (600 ms by default).
 
 | Stage | Mode | Load | First / warm-up | Steady state | vs realtime |
 |---|---|---|---|---|---|

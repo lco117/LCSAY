@@ -67,7 +67,17 @@ class AsrPage(Page):
         self.monitor_output = output_combo(self.ctx, card)
         form.add_row("麦克风试听", hbox(self.monitor_btn, self.monitor_output))
         self._monitor_icon()
-        form.combo("mode", "说话方式", [(k, MODE_LABELS[k]) for k in ("ptt", "hold", "vad")])
+        form.combo("mode", "触发方式", [(k, MODE_LABELS[k]) for k in ("mute", "ptt", "hold")],
+                   on_change=lambda _v: self._show_mute_rows())
+        start = card.grid.count()
+        form.spin("osc_listen_port", "静音联动接收端口", 1, 65535, 1, width=90)
+        form.hint("需要 VRChat 打开 OSC；只在本机接收。",
+                  more='在本机接收 VRChat 发出的静音状态（OSC，VRChat 默认发到 9001），下一次开关麦起生效。其它触发方式下不占端口。')  # noqa: E501
+        self.mute_note = form.hint("")
+        self._mute_rows = form.widgets_since(start)
+        if self.ctx.mute_sync is not None:
+            self.ctx.mute_sync.changed.connect(self._show_mute_rows)
+        self._show_mute_rows()
         self.backend_combo = form.combo(
             "asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
             on_change=self._on_backend_picked)
@@ -78,9 +88,16 @@ class AsrPage(Page):
         form.spin("caption_step_ms", "字幕重识别间隔 ms（0=自动）", 0, 3000, 100)
         form.spin("caption_window_s", "字幕窗口秒数", 2, 30, 1)
         form.spin("caption_min_silence_ms", "字幕定稿静音 ms", 200, 2000, 50)
-        form.spin("vad_min_silence_ms", "静音判定 ms（连续监听）", 200, 2000, 50)
         form.spin("max_speech_s", "单段上限秒", 3, 60, 1)
         self.body.addWidget(card)
+
+    def _show_mute_rows(self) -> None:
+        """静音联动的端口与状态只在选了它时露出来。"""
+        on = self.ctx.settings.mode == "mute"
+        note = self.ctx.mute_sync.note if self.ctx.mute_sync is not None else ""
+        self.mute_note.setText(note)
+        for widget in self._mute_rows:
+            widget.setVisible(on and (widget is not self.mute_note or bool(note)))
 
     def _on_backend_picked(self, _value: object) -> None:
         self.ctx.settings.asr_backend_picked = True

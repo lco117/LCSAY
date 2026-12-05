@@ -59,6 +59,6 @@ A few honest notes:
   usage / language list, with your key).
 - **The other status dots look only at this PC**: process names, which process holds a UDP port,
   and the audio device list; read-only and never sent anywhere.
-- **Mute sync** (off by default) receives VRChat's mute state on `127.0.0.1:9001` while on.
+- **Mute sync** (the default trigger) receives VRChat's mute state on `127.0.0.1:9001` while selected.
 - **Translation proxy** (off by default) routes remote translation requests through your local
   port; that proxy program can see where they connect.

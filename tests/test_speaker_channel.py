@@ -1,8 +1,6 @@
 """第二路（系统声音）：投递、收尾、门限只作用于麦克风。"""
 from __future__ import annotations
 
-import queue
-
 import numpy as np
 
 from lcsay.engine import CaptionService, Engine, rolling_config
@@ -98,34 +96,6 @@ def test_state_exposes_speaker_block():
     assert state["speaker"]["enabled"] is True
     assert state["speaker"]["phase"] == "idle"
     assert state["speaker"]["hotkey"] == "shift+alt+r"
-
-
-def test_mic_gate_drops_quiet_segment():
-    settings = Settings()
-    settings.mic_gate_enabled = True
-    engine, events, _ = make_engine(settings)
-    engine._asr_q = queue.Queue()
-    quiet = np.zeros(16000, dtype=np.float32)
-    assert engine._gate_segment(quiet) is False
-    assert engine._asr_q.empty()
-    assert any(name == "gate" for name, _payload in events)
-
-
-def test_mic_gate_passes_loud_segment():
-    settings = Settings()
-    settings.mic_gate_enabled = True
-    engine, _events, _ = make_engine(settings)
-    engine._asr_q = queue.Queue()
-    loud = np.full(16000, 0.2, dtype=np.float32)
-    assert engine._gate_segment(loud) is True
-    assert engine._asr_q.qsize() == 1
-
-
-def test_gate_off_by_default_passes_everything():
-    engine, _events, _ = make_engine()
-    engine._asr_q = queue.Queue()
-    assert engine._gate_segment(np.zeros(16000, dtype=np.float32)) is True
-    assert engine._asr_q.qsize() == 1
 
 
 # ---------- 热键 = 开关（界面层：不碰真声卡，只看它下了什么命令） ----------

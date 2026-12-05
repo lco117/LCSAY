@@ -344,7 +344,7 @@ class OverlayDriver(QObject):
         if phase in ("recording", "finalizing"):
             self._idle_since = None
             loading = bool(self.ctx.models is not None and self.ctx.models.loading)
-            self.bar.show(phase_status(state, s.mode, loading)[0])
+            self.bar.show(phase_status(state, loading)[0])
             recording = phase == "recording"    # 收尾时麦克风已经关了，别停在最后一帧
             self.bar.set_audio(float(state.get("level") or 0.0) if recording else 0.0,
                                state.get("spectrum") if recording else None)

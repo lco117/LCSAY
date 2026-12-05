@@ -37,15 +37,6 @@ class OutputPage(Page):
         form.check("play_sound", "发送时播放提示音")
         form.hint("VRChat 里要先打开 OSC。",
                   more='VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。')  # noqa: E501
-        self.mute_switch = form.check("mute_sync_enabled",
-                                      "VRChat 静音联动（解除静音开始说话，静音结束）")
-        form.spin("osc_listen_port", "静音联动接收端口", 1, 65535, 1, width=90)
-        form.hint("解除静音开始说话，静音结束；只在本机接收。",
-                  more='打开后在本机接收 VRChat 发出的静音状态（OSC，VRChat 默认发到 9001），效果等同按说话热键，下一次开关麦起生效。关闭时不占端口。')  # noqa: E501
-        self.mute_note = form.hint("")
-        if ctx.mute_sync is not None:
-            ctx.mute_sync.changed.connect(self._refresh_mute_note)
-        self._refresh_mute_note()
         self.body.addWidget(card)
 
         # ---- 剪贴板 ----
@@ -95,11 +86,6 @@ class OutputPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         self.forms.append(form)
         return form
-
-    def _refresh_mute_note(self) -> None:
-        note = self.ctx.mute_sync.note if self.ctx.mute_sync is not None else ""
-        self.mute_note.setText(note)
-        self.mute_note.setVisible(bool(note))
 
     def _open_osc_guide(self) -> None:
         host = self.ctx.host

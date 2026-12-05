@@ -8,17 +8,14 @@
 ## 数据流
 
 ```
-           ┌───────────── MicStream（原生采样率 → 16 kHz）─────────────┐
-           │                    _on_audio(chunk)                     │
-           ▼                                                          ▼
-   [ptt 模式] 攒进 _parts                              [vad 模式] StreamSegmenter
-           │                                                          │ 每段 → _asr_q
-           │                                                          ▼
-   CaptionService（滚动窗口重解码）                          vad-asr 线程：trim → ASR
-     ├─ on_partial → UI 字幕（稳定/猜测）                              │
-     └─ on_final  → feed_sentence()                                    │
-           │                                                          │
-           └────────────────► IncrementalTranslator ◄──────────────────┘
+           MicStream（原生采样率 → 16 kHz）→ _on_audio(chunk)
+                                    │ 攒进 _parts
+                                    ▼
+   CaptionService（滚动窗口重解码）
+     ├─ on_partial → UI 字幕（稳定/猜测）
+     └─ on_final  → feed_sentence()
+                                    ▼
+                              IncrementalTranslator
                                     │  queue → N 个翻译 worker
                                     │  每句一次 translate_window(sentence)
                                     ▼
@@ -53,7 +50,6 @@
 |---|---|---|
 | PortAudio 回调 | 攒音频、发字幕、算电平 | 任何阻塞调用（解码/网络/磁盘） |
 | `rolling-asr` | 每 300~900 ms 重解码当前窗口 | 和正式识别抢会话锁（抢不到就跳过这轮） |
-| `vad-asr`（vad 模式） | 逐段整段识别 | 并发跑多个（会话锁是串行的） |
 | `incr-tr-*` | 翻译单句（HTTP） | 直接发 chatbox（顺序由发布线程保证） |
 | `incr-pub` | 按 seq 顺序发、并条、节流 | 阻塞在翻译上 |
 | `finish` | 收尾、兜底识别、等队列 | 卡住 UI（UI 只定时读 `state()`） |

@@ -66,7 +66,7 @@ class MuteSyncController(QObject):
         if not self.started:
             return
         s = self.ctx.settings
-        if not s.mute_sync_enabled:
+        if s.mode != "mute":
             self._close()
             self._set_note("")
             return

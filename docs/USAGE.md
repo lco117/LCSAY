@@ -1,6 +1,6 @@
 # Usage
 
-Everything past "install it and press the hotkey" — the talk modes, live captions, the
+Everything past "install it and press the hotkey" — the trigger modes, live captions, the
 translation table, overlay, clipboard, statistics, every setting, and the command line.
 Back to the [README](../README.md).
 
@@ -13,9 +13,9 @@ Back to the [README](../README.md).
    first hotkey press (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry
    by hand, use "Speech → Reload". If the model or the GPU library has not been downloaded
    yet, one button on the Speech page fetches whatever is missing (the app also asks).
-2. Press **Shift+Alt+T** to start talking (press again to finish). Switch "Talk mode" to
-   **always listening** and the button and hotkey become "Start/Stop listening", with VAD
-   cutting sentences for you.
+2. The default trigger is **VRChat mute sync**: unmute in game to start talking, mute to
+   stop. **Shift+Alt+T** works too (press to start, press again to finish). "Trigger" on the
+   Speech page also offers a toggle key or hold-to-talk.
 3. About a second after you stop, the translation appears in the chatbox, the overlay, and
    the list on the Home tab.
 
@@ -82,29 +82,19 @@ otherwise), nor user files such as `portable.txt`.
 | Translate | Last translation or connection check succeeded | Checking, or the local model is not running | Last attempt failed |
 | Mic | Selected device is available | Selected device missing; system default will be used | No input device, open failure or stalled capture |
 
-### VRChat mute sync
+### Trigger modes
 
-Turn on "VRChat mute sync" on the Output page and **unmuting in game starts talking, muting
-stops**, just like `Shift+Alt+T` (the hotkey keeps working). OSC must be enabled in VRChat. The
-app listens on a local port (9001 by default) only while the switch is on; it does not know your
-current mute state when you enable it, so it takes effect from your next toggle. If another OSC
-program holds the port, the line under the switch says so; use another port with a matching
-VRChat OSC launch option, or have that program forward the messages.
+| Trigger | Start and stop |
+|---|---|
+| VRChat mute sync (default) | Unmuting in game starts, muting stops; the hotkey keeps working |
+| Toggle key | Press the hotkey to start, press again to stop |
+| Hold to talk | Hold the hotkey, release to stop |
 
-### Live captions in both talk modes
-
-| | Press-to-talk (ptt) | Always listening (vad) |
-|---|---|---|
-| What delimits a sentence | You press the hotkey | VAD cuts on silence |
-| Live captions | Yes, typed as you speak | Yes, typed as you speak |
-| Role of captions | Display **and** feed the finalized sentence to translation | **Display only** (translation runs after VAD closes the segment) |
-| Why | Lowest latency: finish a sentence, it translates | Avoids translating the same sentence twice (captions + VAD) |
-
-In vad mode the captions scroll out first; once VAD decides the sentence ended (600 ms of
-silence by default) the whole segment is re-recognized (with punctuation, more accurate)
-and only then translated. Stopping the listener also flushes the trailing half-sentence.
-
-![Always listening + live captions](assets/ui-dark-vad-caption.png)
+Mute sync needs OSC enabled in VRChat. The app listens on a local port (9001 by default) only
+while this trigger is selected; it does not know your current mute state at first, so it takes
+effect from your next toggle. If another OSC program holds the port, the Speech page says so;
+use another port with a matching VRChat OSC launch option, or have that program forward the
+messages.
 
 ### Translation table
 
@@ -312,10 +302,10 @@ The settings people actually touch:
 | Key | Default | Meaning |
 |---|---|---|
 | `mic_device` | `-1` | `-1` = system default input |
-| `mode` | `ptt` | `ptt` = hotkey-delimited / `vad` = always listening |
+| `mode` | `mute` | `mute` = VRChat mute sync / `ptt` = toggle key / `hold` = hold to talk |
 | `hotkey` | `shift+alt+t` | Global hotkey |
 | `asr_backend` | `vulkan` | `cpu` uses no VRAM but is 5–10x slower; vulkan reserves ~805 MiB and downloads its library on demand |
-| `live_caption` | `true` | Type-as-you-speak; works in both ptt and vad (sluggish on cpu) |
+| `live_caption` | `true` | Type-as-you-speak (sluggish on cpu) |
 | `source_lang` | `zh` | Source language; changeable (nothing hard-codes Chinese) |
 | `target_lang` | `ja` | Target language (set once when you first pick the UI language) |
 | `ui_lang` | `en` | UI language: `zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |
@@ -324,7 +314,6 @@ The settings people actually touch:
 | `deepl_api_key` / `google_api_key` | — | DeepL / Google keys, DPAPI-encrypted too |
 | `translate_proxy_enabled` | `false` | Send remote translation requests through a local proxy |
 | `translate_proxy_port` | `7897` | Local HTTP proxy port |
-| `mute_sync_enabled` | `false` | VRChat mute sync |
 | `osc_listen_port` | `9001` | Receive port for mute sync |
 | `concurrency` | `2` | Translation workers; 2 halves the lag when the endpoint is slow |
 | `batch_sentences` | `3` | Max sentences per chatbox message |

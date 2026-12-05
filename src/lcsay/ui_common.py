@@ -52,7 +52,7 @@ HOTKEY_DEFAULTS = {
     "hotkey": "shift+alt+t",
     "speaker_hotkey": "shift+alt+r",
     "ocr_hotkey": "shift+alt+g",
-    "edit_hotkey": "shift+alt+e",
+    "edit_hotkey": "shift+alt+f",
 }
 
 
@@ -125,8 +125,9 @@ HELP_TIPS: dict[str, str] = {
     # 只给「名字看不出含义」的项挂问号，一看就懂的（麦克风、主题、日志级别……）不挂。
     # key 是界面上那行的中文原文（tr() 之前），换界面语言不影响命中。
     "驱动": "麦克风走哪套音频接口。默认 MME 兼容性最好；换驱动后麦克风列表会跟着换。",
-    "说话方式": "按一下开始再按一下结束、按住说话松开结束，或常开监听自动判断说完。"
-               "热键可以绑鼠标侧键，在「关于」页录制。",
+    "触发方式": "静音联动：游戏里解除静音就开始、静音就结束（热键照样能用）。"
+               "按键开关：按一下开始，再按一下结束。按住说话：长按热键，松开结束。"
+               "热键在「关于」页改，可以绑鼠标侧键。",
     "识别后端": "用 CPU 还是显卡来识别。显卡通常更快，但占约 800 MB 显存、会和游戏抢显卡；"
                "有的机器 CPU 反而更快，点「测试哪个快」就知道。",
     "实时字幕": "边说边出下面那行字幕，只是预览；译文按整段识别结果翻，所以更准。用 CPU 识别时字幕会慢一些。",  # noqa: E501
@@ -144,8 +145,6 @@ HELP_TIPS: dict[str, str] = {
     "字幕定稿静音 ms": "一句话之后安静多久，才算这句说完了、可以送去翻译和显示。"
                       "调小出译文更快，但换气时容易把一句话切成两半；"
                       "调大不容易切碎，但每句译文会晚一点出来。",
-    "静音判定 ms（连续监听）": "只在常开连续监听时有用：安静多久算一段话结束。"
-                              "它决定一整段什么时候收尾，不影响单句什么时候出译文。",
     "翻译引擎": "用哪个翻译服务。Index-Translate 是 B 站公开的免费接口，不用填密钥；"
                "另一个用来接自己的网关、DeepSeek 或者本地跑的 Ollama。"
                "切换会顺带换掉下面的接口地址和模型名。",
@@ -184,16 +183,12 @@ def status_level(text: str) -> str:
     return "info"
 
 
-def button_label(mode: str, recording: bool) -> str:
-    """主按钮文案：连续监听叫「监听」，按次说话叫「说话」。"""
-    if mode == "vad":
-        return tr("停止监听") if recording else tr("开始监听")
+def button_label(recording: bool) -> str:
+    """主按钮文案。"""
     return tr("结束") if recording else tr("开始说话")
 
 
-def status_text(mode: str, seconds: float) -> str:
-    if mode == "vad":
-        return tr("监听中 {s}s", s=f"{seconds:.0f}")
+def status_text(seconds: float) -> str:
     return tr("录音中 {s}s", s=f"{seconds:.0f}")
 
 
@@ -203,20 +198,20 @@ PHASE_LABELS = {"idle": ("就绪", "dim"), "ready": ("就绪", "ok"),
                 "finalizing": ("翻译中…", "accent"), "error": ("出错了", "danger")}
 
 
-def phase_status(state: dict, mode: str, model_loading: bool = False) -> tuple[str, str]:
+def phase_status(state: dict, model_loading: bool = False) -> tuple[str, str]:
     """状态胶囊 / 悬浮条的那句话与色调（已翻译）。"""
     phase = str(state.get("phase") or "idle")
     text, tone = PHASE_LABELS.get(phase, (phase, "dim"))
     text = tr(text)
     if phase == "recording":
-        text = status_text(mode, float(state.get("recording_s") or 0.0))
+        text = status_text(float(state.get("recording_s") or 0.0))
     if model_loading and phase in ("idle", "ready"):
         text, tone = tr(PHASE_LABELS["loading"][0]), "warn"
     return text, tone
 
 
-MODE_LABELS = {"ptt": "按一下热键开始，再按一下结束", "hold": "按住热键说话，松开结束",
-               "vad": "常开连续监听，自动切句"}
+MODE_LABELS = {"mute": "VRChat 静音联动（默认）", "ptt": "按键开关：按一下开始，再按一下结束",
+               "hold": "按住说话：长按热键，松开结束"}
 
 
 BACKEND_LABELS = {"cpu": "CPU（不占显存）", "vulkan": "显卡 vulkan（约占 800 MiB 显存）"}

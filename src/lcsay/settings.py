@@ -483,9 +483,9 @@ class Settings:
     mic_hostapi: str = "MME"             # 驱动（MME / DirectSound / WASAPI / WDM-KS）
     # 默认 MME：兼容性最好（同一支麦克风在 WASAPI / WDM-KS 下有一半机器列不出来），
     # 延迟高一点，但语音翻译不是打音游，先保证「插上就能用」。
-    mode: str = "ptt"                    # ptt = 按一下开始 / 结束；hold = 按住说话；vad = 常开
+    mode: str = "mute"                   # mute = VRChat 静音联动；ptt = 按键开关；hold = 按住说话
     hotkey: str = "shift+alt+t"
-    edit_hotkey: str = "shift+alt+e"      # 呼出首页气泡做手动修正
+    edit_hotkey: str = "shift+alt+f"      # 呼出首页气泡做手动修正
     quit_hotkey: str = "ctrl+alt+q"
 
     # ---- 识别 ----
@@ -508,13 +508,11 @@ class Settings:
     caption_window_s: float = 10.0
     # 字幕定稿阈值：滚动窗口连续静音达到这么久，就把当前窗口封成一句投给翻译。
     # 调小 = 出译文更快，但换气会被切断、残句变多；调大 = 更稳，句末延迟变长。
-    # 和 vad_min_silence_ms 是两回事：那条决定「一段」，这条只决定「一句什么时候投递」。
     caption_min_silence_ms: int = 500
-    vad_min_silence_ms: int = 600        # 连续监听时判定一句话结束的静音时长
     # 空段丢弃（**不是**静音自动收尾）：录音开着却一直没人说话时，把那段静音从
     # 缓冲里删掉 —— 录音继续、热键状态不变、不投递、也不跑 ASR。热键是「按一下
     # 开始、再按一下结束」，忘了按第二下时不会攒出一段垃圾音频。
-    # 只在 ptt 模式生效：vad 模式本来就没说话不产段。0 = 关掉。
+    # 0 = 关掉。
     ptt_silence_trim_s: float = 5.0
     # 「有人在说话」的判定阈值（16 kHz float32 的 RMS）：正常说话 0.01~0.05，
     # 安静房间底噪通常 < 0.003。太小会把底噪当说话（永远不裁），
@@ -600,16 +598,6 @@ class Settings:
     playback_volume: float = 1.0
     speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
 
-    # ---- 麦克风音量门限（只作用于麦克风）----
-    # 开着外放的人希望"小的小的大"的都不投递：能量不到阈值的音频段整段丢掉。
-    # 判据是均方根换算成 dBFS（满幅 0 dB，正常说话 -40 ~ -20 dB）。
-    mic_gate_enabled: bool = False
-    mic_gate_dbfs: float = -38.0
-    mic_gate_hyst_db: float = 6.0
-    mic_gate_min_ms: int = 200
-    # 一段音频里"超过阈值的时长"占比低于这个比例就当整段无效（挡咳嗽、键盘声）。
-    mic_gate_ratio: float = 0.3
-
     # 切到本地翻译前的云端端点：存盘，重启后切回来还是原来那套
     remote_engine: str = ""
     remote_base_url: str = ""
@@ -650,8 +638,7 @@ class Settings:
     osc_enabled: bool = True
     osc_host: str = "127.0.0.1"
     osc_port: int = 9000
-    # 静音联动：听 VRChat 发出的 MuteSelf，解除静音开始说话、静音结束。默认关（不占端口）
-    mute_sync_enabled: bool = False
+    # 静音联动（mode = mute）时在这个端口听 VRChat 发出的 MuteSelf
     osc_listen_port: int = 9001
     play_sound: bool = False
     clipboard_enabled: bool = False
@@ -722,7 +709,7 @@ class Settings:
     #       升级时清成 0，让窗口按当前字体重新量十行。
     #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
     #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
-    config_version: int = 4
+    config_version: int = 5
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -785,6 +772,13 @@ class Settings:
             if not parse_hotwords(str(obj.hotwords or "")):
                 obj.hotword_enabled = False
             obj.config_version = 4
+        if version < 5:
+            # 版本 5 起静音联动是一种触发方式，常开监听去掉了；气泡热键换成 F
+            if data.get("mode") == "vad" or data.get("mute_sync_enabled") is True:
+                obj.mode = "mute"
+            if obj.edit_hotkey == "shift+alt+e":
+                obj.edit_hotkey = "shift+alt+f"
+            obj.config_version = 5
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
@@ -799,8 +793,8 @@ class Settings:
         if self.accent not in {value for value, _name in ACCENTS}:
             self.accent = ""
         self.ui_scale = _clamp_scale(self.ui_scale)
-        if self.mode not in ("ptt", "hold", "vad"):
-            self.mode = "ptt"
+        if self.mode not in ("mute", "ptt", "hold"):
+            self.mode = "mute"
         if self.asr_backend not in ("cpu", "vulkan"):
             self.asr_backend = "vulkan"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
@@ -851,7 +845,6 @@ class Settings:
         self.caption_window_s = _clampf(self.caption_window_s, 2.0, 30.0)
         self.caption_min_silence_ms = _clamp(self.caption_min_silence_ms, 200, 2000)
         self.max_speech_s = _clampf(self.max_speech_s, 3.0, 60.0)
-        self.vad_min_silence_ms = _clamp(self.vad_min_silence_ms, 200, 2000)
         self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)
         self.ptt_speech_rms = _clampf(self.ptt_speech_rms, 0.0005, 0.2)
         self.osc_port = _clamp(self.osc_port, 1, 65535)
@@ -869,11 +862,12 @@ class Settings:
             self.hotwords = ""
         if not isinstance(self.speaker_device_name, str):
             self.speaker_device_name = ""
-        # 三个热键都有默认值：清空（或存档里写了空串）也要有一组能用的组合，
+        # 热键都有默认值：清空（或存档里写了空串）也要有一组能用的组合，
         # 否则对应那条通道的快捷键就静默失效。
         for _attr, _default in (("hotkey", "shift+alt+t"),
                                 ("speaker_hotkey", "shift+alt+r"),
-                                ("ocr_hotkey", "shift+alt+g")):
+                                ("ocr_hotkey", "shift+alt+g"),
+                                ("edit_hotkey", "shift+alt+f")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):
@@ -907,10 +901,6 @@ class Settings:
             self.speaker_pin_theme = "auto"
         for _attr in ("speaker_pin_show_time", "speaker_pin_show_scrollbar"):
             setattr(self, _attr, bool(getattr(self, _attr)))
-        self.mic_gate_dbfs = _clampf(self.mic_gate_dbfs, -60.0, -20.0)
-        self.mic_gate_hyst_db = _clampf(self.mic_gate_hyst_db, 0.0, 20.0)
-        self.mic_gate_min_ms = _clamp(self.mic_gate_min_ms, 0, 2000)
-        self.mic_gate_ratio = _clampf(self.mic_gate_ratio, 0.0, 1.0)
         self.mt_local_port = _clamp(self.mt_local_port, 1024, 65535)
         self.mt_local_ctx = _clamp(self.mt_local_ctx, 256, 32768)
         self.mt_local_ngl = _clamp(self.mt_local_ngl, 0, 999)

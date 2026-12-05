@@ -98,7 +98,7 @@ class TrayController(QObject):
             recording = False
         self.icon.setToolTip(tr(APP_TITLE))
         self.actions["show"].setText(tr("显示窗口"))
-        self.actions["toggle"].setText(button_label(self.ctx.settings.mode, recording))
+        self.actions["toggle"].setText(button_label(recording))
         self.actions["quit"].setText(tr("退出"))
 
     def _toggle(self) -> None:

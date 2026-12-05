@@ -80,7 +80,7 @@ class VrBar(QObject):
         if phase in ("recording", "finalizing"):
             self._idle_since = None
             loading = bool(self.ctx.models is not None and self.ctx.models.loading)
-            status = phase_status(state, s.mode, loading)[0]
+            status = phase_status(state, loading)[0]
             if status != self._status:
                 self._status = status
                 self.dirty = True

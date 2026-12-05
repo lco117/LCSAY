@@ -17,7 +17,6 @@ from __future__ import annotations
 import copy
 import functools
 import logging
-import queue
 import threading
 import time
 
@@ -40,7 +39,6 @@ from .audio import (
 from .bubble_edit import MIN_GAP_S as EDIT_MIN_GAP_S
 from .bubble_edit import BubbleEdit
 from .chunking import build_messages, format_pair, split_for_translation
-from .gate import build_gate
 from .i18n import tr
 from .incr import HELD, IncrementalTranslator
 from .journal import Journal
@@ -231,10 +229,7 @@ class Engine:
         self._speaker_vad = None
         self._stream: MicStream | None = None
         self._parts: list[np.ndarray] = []
-        self._segmenter = None
         self._vad_model = None
-        self._asr_q: queue.Queue = queue.Queue()
-        self._asr_thread: threading.Thread | None = None
         # 两条通道共用的识别队列：一个会话、一个工作线程、按通道优先级出队。
         self._asr_queue: AsrQueue | None = None
         # 第二路（扬声器通道）：采集流、切分器、独立的热键状态。
@@ -680,17 +675,9 @@ class Engine:
         if chunk is None or not len(chunk):
             return
         self._last_audio_at = time.time()
-        s = self.settings()
-        if s.mode == "vad":
-            segmenter = self._segmenter
-            if segmenter is not None:
-                for segment in segmenter.feed(chunk):
-                    if segment.duration >= 0.25:
-                        self._gate_segment(segment.audio)
-        else:
-            self._parts.append(chunk)
-            if not self._block_s:
-                self._block_s = chunk.size / float(TARGET_SR)
+        self._parts.append(chunk)
+        if not self._block_s:
+            self._block_s = chunk.size / float(TARGET_SR)
         if self._caption.active:
             self._caption.feed(chunk)
 
@@ -731,23 +718,6 @@ class Engine:
         self._parts = parts
         self._voiced_upto = len(parts) - min(trim.keep_blocks, len(parts))
         self._trimmed_s += dropped * (self._block_s or 0.064)
-
-    def _gate_segment(self, pcm: np.ndarray) -> bool:
-        """麦克风音量门限。返回 False 表示整段被丢弃。
-
-        只作用于麦克风通道：扬声器通道那条路的信号本来就有内容，
-        多一道阈值只会漏句。
-        """
-        gate = build_gate(self.settings())
-        if gate is None:
-            self._asr_q.put(pcm)
-            return True
-        if not gate.accept(pcm):
-            self.emit("gate", {"dropped": True, "db": round(gate.last_db, 1),
-                               "active_ms": round(gate.active_ms)})
-            return False
-        self._asr_q.put(pcm)
-        return True
 
     # ---------- 第二路：扬声器通道 ----------
     def speaker_active(self) -> bool:
@@ -1212,30 +1182,6 @@ class Engine:
             self._asr_queue.start()
         return self._asr_queue
 
-    def _start_asr_worker(self) -> None:
-        """启动 vad 模式的转发线程：`_asr_q` 里的段转投共享队列。
-
-        保留 `_asr_q` 这一跳是为了兼容既有行为（flush 出来的尾段先进这个
-        无界队列，再按优先级进识别队列），代价是一次 queue 的进出。
-        """
-        if self._asr_thread is not None and self._asr_thread.is_alive():
-            return
-        self._asr_q = queue.Queue()
-        shared = self._ensure_asr_queue()
-
-        def loop() -> None:
-            while True:
-                pcm = self._asr_q.get()
-                if pcm is None:
-                    return
-                try:
-                    shared.submit("mic", pcm)
-                except Exception as exc:  # noqa: BLE001
-                    log.info("投递 VAD 段失败：%s", exc)
-
-        self._asr_thread = threading.Thread(target=loop, name="vad-asr", daemon=True)
-        self._asr_thread.start()
-
     def _on_asr_result(self, channel: str, job, result) -> None:
         """识别队列的回调：一段音频的识别结果 → 一句原文 → 翻译队列。"""
         text = self._recognized((result.text or "").strip(), channel)
@@ -1391,17 +1337,6 @@ class Engine:
         self.stats.record_session_start()
         if self.asr is None:
             self.load()      # 缺模型会抛 EngineError，由 UI 弹下载提示
-        if s.mode == "vad":
-            # 用 _ensure_vad() 的返回值，别直接读 self._vad_model：
-            # 那一层可能被替换/延迟初始化（测试里就踩到过 None）
-            vad_model = self._ensure_vad()
-            from .vad import StreamSegmenter, VadConfig
-
-            self._segmenter = StreamSegmenter(vad_model, VadConfig(
-                min_silence_ms=int(s.vad_min_silence_ms),
-                max_speech_s=float(s.max_speech_s),
-            ))
-            self._start_asr_worker()
         self._parts = []
         self.spectrum = [0.0] * SPECTRUM_BANDS     # 别让上一段的柱子闪一下
         self._take += 1
@@ -1412,14 +1347,12 @@ class Engine:
         self._block_s = 0.0
         self._trim = None
         trim_s = float(getattr(s, "ptt_silence_trim_s", 5.0) or 0.0)
-        if s.mode != "vad" and trim_s > 0:
+        if trim_s > 0:
             self._trim = SilenceTrimmer(
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
         if s.live_caption:
-            # 连续监听也要字幕：字幕只负责「边说边出字」，翻译仍由 VAD 定段后的
-            # 整段识别投递 —— 否则同一句会被字幕和 VAD 各投一次（又变双条）。
-            self._caption.begin(deliver=(s.mode != "vad"))
+            self._caption.begin(deliver=True)
         self._incr.begin()
         try:
             self._stream = MicStream(self._mic_device(s), self._on_audio, blocksize_16k=1024)
@@ -1485,29 +1418,11 @@ class Engine:
     def _finish(self, finals: list[str]) -> None:
         s = self.settings()
         # 收尾**只补投那些还没投过的句子**：
-        #   * vad 模式：每段识别完就 feed 过了；
         #   * 字幕开着：每定稿一句 CaptionService._on_final 就 feed 过了；
         # 以前这里把 finals 再 feed 一遍，于是每句翻两次、chatbox 发两次、日志两条
         # （这就是"结束时会重发一遍"的根因）。只有字幕一句都没定稿时才走整段兜底。
         try:
-            if s.mode == "vad":
-                segmenter = self._segmenter
-                if segmenter is not None:
-                    for segment in segmenter.flush():
-                        if segment.duration >= 0.25:
-                            self._asr_q.put(segment.audio)
-                    self._segmenter = None
-                self._asr_q.put(None)          # 让 VAD 识别线程把剩余段处理完
-                if self._asr_thread is not None:
-                    self._asr_thread.join(timeout=float(s.timeout_s) * 2)
-                self._asr_thread = None
-                # 转发线程退出只说明段都进了识别队列；等识别完、投进翻译队列才能收
-                self._drain_asr_queue()
-                sentences = []
-            elif finals:
-                sentences = []
-            else:
-                sentences = self._transcribe_parts()
+            sentences = [] if finals else self._transcribe_parts()
             stt_ms = getattr(self, "_pending_stt_ms", None)
             self._pending_stt_ms = None
             extra, self._pending_record = getattr(self, "_pending_record", {}), {}
@@ -1568,13 +1483,9 @@ class Engine:
                 pass
         self._typing(False)
         self._caption.end()
-        self._segmenter = None
         self._parts = []
         self._trim = None
         self._voiced_upto = 0
-        if self._asr_thread is not None:
-            self._asr_q.put(None)
-            self._asr_thread = None
         self.phase = PHASE_READY if self.asr is not None else PHASE_IDLE
         self.emit("state", self.state())
         return {"ok": True}
