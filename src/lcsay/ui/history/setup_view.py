@@ -34,6 +34,7 @@ class SetupView(QWidget):
         self.hub = hub
         ctx = hub.ctx
         self._cancel: threading.Event | None = None
+        self._failed = ""                   # 上次下载失败或中断的说明
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(10)
@@ -85,25 +86,41 @@ class SetupView(QWidget):
         self.progress.setRange(0, 100)
         self.progress.setFixedHeight(6)
         sform.add_full(self.progress)
+        self.hint = QLabel("", speaker)
+        self.hint.setProperty("role", "hint")
+        self.hint.setWordWrap(True)
+        sform.add_full(self.hint)
         body.addWidget(speaker)
         body.addStretch(1)
         self.refresh()
 
     def refresh(self) -> None:
+        """样子照着识别页的模型卡：状态、按钮、整条进度、一行说明。"""
         info = speaker_models.status()
         busy = self._cancel is not None
-        if info["installed"]:
-            self.state.setText(tr("已下载"))
+        total = size_label(info["total_bytes"])
+        if busy:
+            self.state.setText(tr("正在下载 · {size}", size=total))
+        elif info["installed"]:
+            self.state.setText(tr("已下载 · {size}", size=total))
+            self.hint.setText(tr("下载完成 · {size} · 认人时自动加载 · {path}",
+                                 size=total, path=info["dir"]))
         else:
-            self.state.setText(tr("未下载（{size}）").format(size=size_label(info["total_bytes"])))
+            self.state.setText(tr("未下载 · 需要 {size}", size=total))
+            self.hint.setText(self._failed or tr("点『下载模型』，支持断点续传（下载到 {path}）",
+                                                 path=info["dir"]))
+        if not busy:
+            self.progress.setValue(
+                100 if info["installed"]
+                else int(info["present_bytes"] * 100 / max(1, info["total_bytes"])))
         self.download_btn.setEnabled(not info["installed"] and not busy)
-        self.cancel_btn.setVisible(busy)
-        self.progress.setVisible(busy)
+        self.cancel_btn.setEnabled(busy)
 
     def _download(self) -> None:
         if self._cancel is not None:
             return
         cancel = self._cancel = threading.Event()
+        self._failed = ""
         post = self.hub.ctx.bridge.post
         last = [-1]
 
@@ -111,7 +128,7 @@ class SetupView(QWidget):
             percent = int(have * 100 / max(1, total))
             if percent != last[0]:
                 last[0] = percent
-                post("speaker_model_progress", {"percent": percent})
+                post("speaker_model_progress", {"percent": percent, "have": have, "total": total})
 
         def work() -> None:
             from ...models import DownloadCanceled
@@ -127,6 +144,7 @@ class SetupView(QWidget):
                 post("speaker_model_done", {})
 
         self.progress.setValue(0)
+        self.hint.setText(tr("开始下载…"))
         self.refresh()
         threading.Thread(target=work, name="speaker-model-download", daemon=True).start()
 
@@ -135,14 +153,16 @@ class SetupView(QWidget):
             self._cancel.set()
 
     def on_event(self, name: str, payload: dict) -> None:
-        if name == "speaker_model_progress":
+        if name == "speaker_model_progress" and self._cancel is not None:
             self.progress.setValue(int(payload.get("percent") or 0))
+            self.hint.setText(f"{size_label(int(payload.get('have') or 0))} / "
+                              f"{size_label(int(payload.get('total') or 0))}")
         elif name == "speaker_model_done":
             self._cancel = None
             if payload.get("error"):
-                self.hub.ctx.flash(tr("下载失败：{err}").format(err=str(payload["error"])[:80]))
+                self._failed = tr("下载失败：{err}", err=str(payload["error"])[:80])
             elif payload.get("canceled"):
-                self.hub.ctx.flash(tr("已中断（下次从断点继续）"))
+                self._failed = tr("已中断（下次从断点继续）")
             else:
                 journal = self.hub.journal
                 if journal is not None:

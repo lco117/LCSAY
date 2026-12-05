@@ -160,6 +160,20 @@ def test_mark_segment_as_new_person_then_undo(page, qtbot):
     assert len(store.people()) == people                # 为它新建的人也收掉了
 
 
+def test_speaker_model_card_looks_like_the_asr_one(page):
+    view = page.setup
+    page.show_view(view)
+    assert not view.progress.isHidden() and view.download_btn.isEnabled()
+    assert view.progress.value() == 0 and "断点续传" in view.hint.text()
+    view._cancel = __import__("threading").Event()
+    view.refresh()
+    view.on_event("speaker_model_progress", {"percent": 50, "have": 5, "total": 10})
+    assert view.progress.value() == 50 and "/" in view.hint.text()
+    assert view.cancel_btn.isEnabled() and not view.download_btn.isEnabled()
+    view.on_event("speaker_model_done", {"canceled": True})
+    assert "已中断" in view.hint.text() and not view.cancel_btn.isEnabled()
+
+
 def test_voice_samples_are_collapsed_until_clicked(page):
     page.open_session(page.sid)
     people = page.chat.panel.people

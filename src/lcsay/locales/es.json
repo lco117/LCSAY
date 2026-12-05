@@ -902,5 +902,6 @@
   "后面又改过，撤销不了了": "Se cambió después, no se puede deshacer",
   "已标为 {name}": "Marcado como {name}",
   "点头像展开分段标记": "Pulsa el avatar para etiquetar cada parte",
-  "样本是认人用的参考录音，不是每句一条：自动最多留 {a} 条，手动标记最多 {m} 条。": "Las muestras son grabaciones de referencia para reconocer la voz, no una por frase: se guardan hasta {a} automáticas y {m} etiquetadas a mano."
+  "样本是认人用的参考录音，不是每句一条：自动最多留 {a} 条，手动标记最多 {m} 条。": "Las muestras son grabaciones de referencia para reconocer la voz, no una por frase: se guardan hasta {a} automáticas y {m} etiquetadas a mano.",
+  "下载完成 · {size} · 认人时自动加载 · {path}": "Descargado · {size} · se carga solo cuando hace falta · {path}"
 }
