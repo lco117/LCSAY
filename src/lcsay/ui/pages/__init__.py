@@ -1,4 +1,4 @@
-"""十二个页面。顺序：首页 / 会话历史 / 统计 / 设置分组（语音识别 … 关于）。"""
+"""十二个页面。顺序：首页 / 会话历史 / 统计，然后是识别与翻译、显示与发送、软件三组。"""
 
 from __future__ import annotations
 
@@ -19,21 +19,23 @@ class PageSpec:
     group: str = ""  # 侧边栏分组标题（中文原文）；空 = 不归组
 
 
-SETTINGS_GROUP = "设置"
+RECOGNIZE_GROUP = "识别与翻译"
+SEND_GROUP = "显示与发送"
+APP_GROUP = "软件"
 
 PAGES: tuple[PageSpec, ...] = (
     PageSpec("home", "home", "首页"),
     PageSpec("history", "history", "会话历史"),
     PageSpec("stats", "stats", "统计"),
-    PageSpec("asr", "asr", "语音识别", SETTINGS_GROUP),
-    PageSpec("speaker", "speaker", "扬声器通道", SETTINGS_GROUP),
-    PageSpec("hotwords", "hotwords", "热词表", SETTINGS_GROUP),
-    PageSpec("ocr", "ocr", "图像识别", SETTINGS_GROUP),
-    PageSpec("translate", "translate", "翻译", SETTINGS_GROUP),
-    PageSpec("output", "output", "输出", SETTINGS_GROUP),
-    PageSpec("vr", "vr", "VR", SETTINGS_GROUP),
-    PageSpec("log", "log", "日志", SETTINGS_GROUP),
-    PageSpec("about", "about", "关于", SETTINGS_GROUP),
+    PageSpec("asr", "asr", "语音识别", RECOGNIZE_GROUP),
+    PageSpec("speaker", "speaker", "扬声器通道", RECOGNIZE_GROUP),
+    PageSpec("hotwords", "hotwords", "热词表", RECOGNIZE_GROUP),
+    PageSpec("ocr", "ocr", "屏幕翻译", RECOGNIZE_GROUP),
+    PageSpec("translate", "translate", "翻译服务", RECOGNIZE_GROUP),
+    PageSpec("output", "output", "发送与悬浮条", SEND_GROUP),
+    PageSpec("vr", "vr", "VR 头显", SEND_GROUP),
+    PageSpec("log", "log", "日志", APP_GROUP),
+    PageSpec("about", "about", "通用与关于", APP_GROUP),
 )
 
 

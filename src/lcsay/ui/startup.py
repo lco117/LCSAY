@@ -82,7 +82,7 @@ class StartupController(QObject):
             except Exception:                   # noqa: BLE001
                 running = False
             if not running:
-                self.ctx.flash(tr("本地翻译模型还没加载：到「翻译」页点「加载模型」；在那之前窗口里只显示识别到的原文"))
+                self.ctx.flash(tr("本地翻译模型还没加载：到「翻译服务」页点「加载模型」；在那之前窗口里只显示识别到的原文"))
 
     # ---------- 向导 ----------
     def start_wizard(self) -> None:
@@ -106,7 +106,7 @@ class StartupController(QObject):
         self.ctx.settings.wizard_done = True
         self.ctx.schedule_save()
         if skipped:
-            self.ctx.flash(tr("向导已跳过（「关于」页可以重看）"))
+            self.ctx.flash(tr("向导已跳过（「通用与关于」页可以重看）"))
         self._later(AFTER_WIZARD_MS, self.first_run_check)
 
     # ---------- 首次运行 ----------

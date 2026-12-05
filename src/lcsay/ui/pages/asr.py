@@ -55,7 +55,7 @@ class AsrPage(Page):
         refresh.clicked.connect(self.refresh_devices)
         self.monitor_btn = QPushButton(tr("试听"), card)
         self.monitor_btn.setCheckable(True)
-        self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机；播放设备在「输出」页选"))
+        self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机；播放设备在「发送与悬浮条」页选"))
         self.monitor_btn.clicked.connect(self._toggle_monitor)
         self.meter = LevelBar(card)             # 说句话看它动不动，就知道选对没有
         form.add_row("麦克风", hbox(self.monitor_btn, self.device_combo, refresh, self.meter))

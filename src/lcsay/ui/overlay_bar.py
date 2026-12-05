@@ -321,7 +321,7 @@ class OverlayDriver(QObject):
         """右键菜单「关闭悬浮栏」：只改显示开关，其余链路一概不动。"""
         self.ctx.settings.overlay_enabled = False
         self.ctx.schedule_save()
-        self.ctx.flash("悬浮条已关闭（「输出」页可重新打开）")
+        self.ctx.flash("悬浮条已关闭（「发送与悬浮条」页可重新打开）")
         self.ctx.settings_changed.emit("overlay_enabled")
 
     def _on_event(self, name: str, payload: object) -> None:

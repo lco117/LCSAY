@@ -1,4 +1,4 @@
-"""图像识别页：开关、框选入口、识别语言与剪贴板、OCR 模型下载/加载。
+"""屏幕翻译页：开关、框选入口、识别语言与剪贴板、OCR 模型下载/加载。
 
 框选本身（全屏遮罩）与识别结果窗口
 是浮动窗口，这一页只发「要框选」的事件。
@@ -34,7 +34,7 @@ class OcrPage(Page):
         # 默认关闭。开关只管「准不准用」；识别是一次性的：按一次快捷键 = 框一次 + 识别一次
         head = Card(parent=self)
         self.enable_switch = FormBuilder(ctx, head.grid, head).check(
-            "ocr_enabled", "启用图像文字识别", on_change=self._on_enabled)
+            "ocr_enabled", "启用屏幕翻译", on_change=self._on_enabled)
         self.body.addWidget(head)
 
         card = Card(parent=self)
@@ -45,7 +45,7 @@ class OcrPage(Page):
         pick = QPushButton(tr("框选并识别一次"), card)
         pick.setProperty("desktopOnly", True)      # 在电脑屏幕上框
         pick.clicked.connect(lambda: ctx.bridge.post("pick_ocr_region", {}))
-        where = QLabel(tr("快捷键在「关于」页配置"), card)
+        where = QLabel(tr("快捷键在「通用与关于」页配置"), card)
         where.setProperty("role", "hint")
         where.setWordWrap(True)                  # 长语言下让它换行，别把页面撑宽
         row = hbox(pick, 10, where)

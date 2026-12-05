@@ -505,7 +505,7 @@ class HomePage(Page):
         self.body.addLayout(row)
 
     def _on_setting(self, key: str) -> None:
-        if key == "speaker_device_name":                    # 语音识别页换了设备
+        if key == "speaker_device_name":                    # 扬声器通道页换了设备
             self.speaker_card.title_row.relayout()
 
     def _refresh_channels(self) -> None:

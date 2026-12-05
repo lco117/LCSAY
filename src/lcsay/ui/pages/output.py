@@ -1,4 +1,4 @@
-"""输出页：VRChat chatbox（OSC）、剪贴板与自动粘贴、翻页、底部悬浮条。
+"""发送与悬浮条页：VRChat chatbox（OSC）、剪贴板与自动粘贴、翻页、底部悬浮条。
 """
 
 from __future__ import annotations

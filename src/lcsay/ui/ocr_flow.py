@@ -41,7 +41,7 @@ class OcrController(QObject):
     def pick(self) -> None:
         """页面上的「框选并识别一次」和全局快捷键都走这里。"""
         if not self.ctx.settings.ocr_enabled:
-            self.ctx.flash(tr("图像识别没启用：先在「图像识别」页打开开关"))
+            self.ctx.flash(tr("屏幕翻译没启用：先在「屏幕翻译」页打开开关"))
             return
         if self.picker is not None and self.picker.active:
             self.picker.cancel()                # 连按两次快捷键：先收掉上一块覆盖层
@@ -131,7 +131,7 @@ class OcrController(QObject):
 
     # ---------- 结果 ----------
     def _set_last(self, text: str) -> None:
-        """图像识别页那一行「上次识别结果」。"""
+        """屏幕翻译页那一行「上次识别结果」。"""
         self.ctx.last_ocr_result = text
         self.ctx.bridge.post("refresh_ocr", {})
 

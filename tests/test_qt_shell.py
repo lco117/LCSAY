@@ -33,8 +33,8 @@ def window(qtbot, tmp_path, monkeypatch):
 
 def test_sidebar_tabs(window):
     labels = [label for _icon, label in window.sidebar._items]
-    assert labels == ["首页", "会话历史", "统计", "语音识别", "扬声器通道", "热词表", "图像识别",
-                      "翻译", "输出", "VR", "日志", "关于"]
+    assert labels == ["首页", "会话历史", "统计", "语音识别", "扬声器通道", "热词表", "屏幕翻译",
+                      "翻译服务", "发送与悬浮条", "VR 头显", "日志", "通用与关于"]
     assert window.stack.count() == len(PAGES) == 12
 
 
@@ -47,12 +47,13 @@ def test_click_switches_page(window, qtbot):
     assert window.sidebar.buttons[page_index("log")].property("active") == "true"
 
 
-def test_settings_group_header(window):
-    (index, header), = window.sidebar.headers.items()
-    assert PAGES[index].key == "asr" and header.text() == "设置"
-    assert [spec.group for spec in PAGES[:index]] == ["", "", ""]
+def test_sidebar_group_headers(window):
+    headers = window.sidebar.headers
+    assert {PAGES[i].key: h.text() for i, h in headers.items()} == {
+        "asr": "识别与翻译", "output": "显示与发送", "log": "软件"}
+    assert [spec.group for spec in PAGES[:min(headers)]] == ["", "", ""]
     window.sidebar.set_collapsed(True, animate=False)
-    assert header.text() == ""
+    assert all(h.text() == "" for h in headers.values())
 
 
 def test_title_bar_button_toggles_sidebar(window):

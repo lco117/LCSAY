@@ -72,7 +72,7 @@ class AppContext(QObject):
         self.vr: VrController | None = None
         self.telemetry: Telemetry | None = None
         self.closing = False
-        #: 图像识别页那一行「上次识别结果」（框选流程写，页面读）
+        #: 屏幕翻译页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)

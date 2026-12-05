@@ -1,4 +1,4 @@
-"""翻译页：本地 / 云端端点、语言对、并发与并条；本地翻译模型的下载与加载。
+"""翻译服务页：本地 / 云端端点、语言对、并发与并条；本地翻译模型的下载与加载。
 
 """
 
@@ -119,7 +119,7 @@ class TranslatePage(Page):
         form.check("pinyin_enabled", "中文译文带拼音（中文 / 拼音 / (原文) 分三行）")
         form.text_area("pinyin_overrides", "拼音纠正", rows=3)
         form.hint("纠错一行一个，如 重庆=chóng qìng。",
-                  more='只在目标语言是中文时生效。读错的词一行写一个：重庆=chóng qìng（也认 chong2 qing4）。扬声器窗口的拼音开关在语音识别页。')  # noqa: E501
+                  more='只在目标语言是中文时生效。读错的词一行写一个：重庆=chóng qìng（也认 chong2 qing4）。扬声器窗口的拼音开关在「扬声器通道」页。')  # noqa: E501
         self.body.addWidget(card)
         note = QLabel(tr("默认接口免费、不用 Key；也可以换成自己的网关。"), self)
         note.setProperty("role", "hint")

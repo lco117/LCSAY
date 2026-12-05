@@ -26,7 +26,7 @@ STEPS: tuple[tuple[str, str, str], ...] = (
     ("3-osc.png", "3", "点底部开关，等到它变成「已开启」"),
 )
 SUBTITLE = "VRChat 的 Action Menu 默认按 R 打开；下面三步做完，游戏才会开始接收本程序发出的消息。"
-FOOTER_HINT = "开好之后回到「输出」页：勾上「发送到 VRChat chatbox（OSC）」，端口保持 9000。"
+FOOTER_HINT = "开好之后回到「发送与悬浮条」页：勾上「发送到 VRChat chatbox（OSC）」，端口保持 9000。"  # noqa: E501
 #: 向导那一步的正文由这两段拼起来（存 msgid，渲染时才翻译）
 BODY_PARTS = (SUBTITLE, FOOTER_HINT)
 
