@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import time
+from html import escape
 
 from PySide6.QtCore import (
     QEasingCurve,
@@ -22,6 +23,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QPushButton,
     QScrollArea,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -32,6 +34,7 @@ from ..theme import current_tokens
 from .common import (
     Avatar,
     AvatarStack,
+    ElidedLabel,
     ScrollBody,
     clear_layout,
     clock,
@@ -40,7 +43,9 @@ from .common import (
     is_unmarked,
     line_people,
     restyle,
+    session_title,
     size_label,
+    star_button,
     text_label,
 )
 from .hub import Hub
@@ -120,13 +125,13 @@ class SidePanel(QScrollArea):
             text = (tr("本场没有保存录音") if s.history_audio
                     else tr("没有保存录音；要回放得在「记录设置」里打开"))
         elif session["pinned"]:
-            text = tr("本场 {size} · 永久保留", size=size_label(size))
+            text = tr("本场 {size} · 已收藏，不清理", size=size_label(size))
         elif s.history_keep_days > 0:
             text = tr("本场 {size} · 保留 {n} 天", size=size_label(size), n=s.history_keep_days)
         else:
             text = tr("本场 {size} · 不按天数清理", size=size_label(size))
         self.recording.setText(text)
-        self.pin.setText(tr("取消永久保留") if session["pinned"] else tr("永久保留本场"))
+        self.pin.setText(tr("取消收藏") if session["pinned"] else tr("收藏本场"))
 
     def _toggle_pin(self) -> None:
         store = self.hub.store
@@ -201,9 +206,16 @@ class ChatView(QWidget):
         self.back_btn = icon_button("back", tr("返回会话列表"), self)
         self.back_btn.clicked.connect(self.back)
         head.addWidget(self.back_btn)
-        self.title = QLabel("", self)
-        self.title.setProperty("role", "h2")
+        self.title = ElidedLabel("", "h2", self)
+        self.title.setSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         head.addWidget(self.title)
+        rename = icon_button("edit", tr("改名"), self)
+        rename.setObjectName("RenameSession")
+        rename.clicked.connect(lambda: hub.rename_session(self.sid))
+        head.addWidget(rename)
+        self.star = star_button(False, self)
+        self.star.clicked.connect(lambda _c=False: self._toggle_star())
+        head.addWidget(self.star)
         self.count = QLabel("", self)
         self.count.setProperty("role", "dim")
         head.addWidget(self.count)
@@ -304,8 +316,15 @@ class ChatView(QWidget):
             return
         lines = store.lines(self.sid)
         shown = {p["id"]: p for p in store.people() if p["number"]}
-        self.title.setText(f"{day_label(session['started'])} {clock(session['started'], False)}")
-        self.count.setText(tr("{n} 句", n=len(lines)))
+        present = store.session_people(self.sid)
+        title = session_title(session, [p["name"] for p in present if p["name"]],
+                              [x["src"] for x in lines[:40]])
+        self.title.setText(title)
+        self.title.setToolTip(escape(title))
+        self.title.updateGeometry()
+        when = f"{day_label(session['started'])} {clock(session['started'], False)}"
+        self.count.setText(f"{when} · {tr('{n} 句', n=len(lines))}")
+        self._show_star(bool(session["pinned"]))
         self._chips(lines, shown)
         self.panel.refresh(self.sid, lines)
 
@@ -366,6 +385,21 @@ class ChatView(QWidget):
         else:
             bar.setValue(position)
         self._settling -= 1
+
+    def _show_star(self, on: bool) -> None:
+        tokens = current_tokens()
+        tip = tr("取消收藏") if on else tr("收藏（录音不会被自动清理）")
+        self.star.setChecked(on)
+        self.star.setToolTip(tip)
+        self.star.setAccessibleName(tip)
+        self.star.setIcon(icons.icon("star_on" if on else "star",
+                                     tokens.warn if on else tokens.dim, 16))
+
+    def _toggle_star(self) -> None:
+        store = self.hub.store
+        session = None if store is None else store.session(self.sid)
+        if session is not None:
+            self.hub.set_favorite(self.sid, not session["pinned"])
 
     def _on_scroll(self, value: int) -> None:
         """滚到最上面自动接上更早的句子，眼前看的那句不动。"""

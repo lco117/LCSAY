@@ -40,6 +40,21 @@ def day_label(ts: float, now: float | None = None) -> str:
     return day
 
 
+def auto_title(names: Sequence[str], texts: Sequence[str]) -> str:
+    """没手动起名的会话叫什么：认出了有名字的人就写和谁，否则取开头第一句像样的话。"""
+    if names:
+        return tr("和 {names}", names="、".join(names[:3])) + (" …" if len(names) > 3 else "")
+    cleaned = [" ".join(text.split()) for text in texts]
+    first = next((t for t in cleaned if len(t) >= 6), next((t for t in cleaned if t), ""))
+    return first if len(first) <= 24 else first[:24] + "…"
+
+
+def session_title(session: dict, names: Sequence[str], texts: Sequence[str]) -> str:
+    """「#编号 名字」。"""
+    name = session.get("title") or auto_title(names, texts) or tr("会话")
+    return f"#{session['number']}  {name}"
+
+
 def duration_label(seconds: float) -> str:
     minutes = int(seconds // 60)
     if minutes < 1:
@@ -119,10 +134,42 @@ def icon_button(name: str, tip: str, parent: QWidget | None = None) -> QToolButt
     return button
 
 
+def star_button(on: bool, parent: QWidget | None = None) -> QToolButton:
+    """收藏开关：收藏的会话录音不会被自动清理。"""
+    tip = tr("取消收藏") if on else tr("收藏（录音不会被自动清理）")
+    button = icon_button("star", tip, parent)
+    button.setObjectName("Star")
+    button.setCheckable(True)
+    button.setChecked(on)
+    tokens = current_tokens()
+    button.setIcon(icons.icon("star_on" if on else "star", tokens.warn if on else tokens.dim, 16))
+    return button
+
+
 def restyle(widget: QWidget) -> None:
     style = widget.style()
     style.unpolish(widget)
     style.polish(widget)
+
+
+class ElidedLabel(QLabel):
+    """一行放不下就在末尾打省略号；`text()` 还是完整的。"""
+
+    def __init__(self, text: str, role: str, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+        self.setProperty("role", role)
+        self.setSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
+        self.setMinimumWidth(40)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setPen(self.palette().color(self.foregroundRole()))
+        area = self.contentsRect()
+        shown = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight,
+                                              area.width())
+        painter.drawText(area, self.alignment(), shown)
+        painter.end()
 
 
 class ScrollBody(QWidget):

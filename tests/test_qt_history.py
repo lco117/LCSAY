@@ -77,7 +77,8 @@ def texts(widget):
 
 def test_list_shows_card_and_opens_chat(page, qtbot):
     assert list(page.sessions.cards) == [page.sid]
-    assert "<b>对方</b>的话" in texts(page.sessions)
+    assert "#1  <b>对方</b>的话" in texts(page.sessions)       # 尖括号原样显示
+    assert "我说的话" in texts(page.sessions)
     page.sessions.cards[page.sid].clicked.emit()
     assert page.stack.currentWidget() is page.chat
     assert list(page.chat.bubbles) == list(page.lines)
@@ -158,6 +159,39 @@ def test_mark_segment_as_new_person_then_undo(page, qtbot):
     qtbot.waitUntil(lambda: store.line(page.lines[2])["parts"][0]["how"] == "auto")
     assert store.line(page.lines[2])["parts"][0]["person"] == page.pid
     assert len(store.people()) == people                # 为它新建的人也收掉了
+
+
+def test_session_cards_have_names_stars_and_search(page, qtbot):
+    store = page.hub.store
+    other = store.new_session()
+    store.add_line(other, "speaker", "完全不同的另一场话题")
+    page.refresh()
+
+    def title(sid):
+        return page.sessions.cards[sid].findChild(QLabel, "SessionTitle").text()
+
+    assert title(page.sid).startswith("#1  ") and title(other) == "#2  完全不同的另一场话题"
+    page.hub.apply_name(page.pid, "阿月")
+    assert title(page.sid) == "#1  和 阿月"
+    page.hub.apply_title(page.sid, "周末闲聊")
+    assert title(page.sid) == "#1  周末闲聊"
+    for query in ("周末", "#1", "阿月"):
+        page.sessions.search.setText(query)
+        page.sessions.render_list()
+        assert list(page.sessions.cards) == [page.sid], query
+    page.sessions.search.setText("")
+    page.hub.set_favorite(other, True)
+    page.sessions.favorite.setChecked(True)
+    assert list(page.sessions.cards) == [other]
+    page.sessions.favorite.setChecked(False)
+    page.resize(1000, 700)
+    qtbot.waitUntil(lambda: page.sessions.columns >= 2)
+    page.resize(420, 700)
+    qtbot.waitUntil(lambda: page.sessions.columns == 1)
+    page.open_session(page.sid)
+    assert page.chat.title.text() == "#1  周末闲聊" and not page.chat.star.isChecked()
+    page.chat.star.click()
+    assert store.session(page.sid)["pinned"] and page.chat.star.isChecked()
 
 
 def test_speaker_model_card_looks_like_the_asr_one(page):

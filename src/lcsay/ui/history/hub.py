@@ -271,6 +271,54 @@ class Hub(QObject):
             self.store.delete_print(print_id)
             self.changed.emit()
 
+    def rename_session(self, sid: str) -> None:
+        store, host = self.store, self.ctx.host
+        session = None if store is None else store.session(sid)
+        if session is None or host is None:
+            return
+
+        def build(card: QFrame, column: QVBoxLayout) -> None:
+            head = QLabel(tr("给会话 #{n} 改名", n=session["number"]), card)
+            head.setProperty("role", "h2")
+            column.addWidget(head)
+            hint = QLabel(tr("留空就用自动起的名字。"), card)
+            hint.setProperty("role", "hint")
+            column.addWidget(hint)
+            edit = QLineEdit(session["title"], card)
+            edit.setObjectName("SessionName")
+            edit.setMaxLength(60)
+            column.addWidget(edit)
+            row = QHBoxLayout()
+            row.addStretch(1)
+            cancel = QPushButton(tr("取消"), card)
+            cancel.clicked.connect(host.close_card)
+            row.addWidget(cancel)
+            ok = QPushButton(tr("确定"), card)
+            ok.setProperty("kind", "primary")
+            row.addWidget(ok)
+            column.addLayout(row)
+
+            def accept() -> None:
+                text = edit.text()
+                host.close_card()
+                self.apply_title(sid, text)
+
+            ok.clicked.connect(accept)
+            edit.returnPressed.connect(accept)
+            QTimer.singleShot(0, edit, edit.setFocus)
+
+        host.show_card(build, width=420, escape=host.close_card)
+
+    def apply_title(self, sid: str, title: str) -> None:
+        if self.store is not None:
+            self.store.rename_session(sid, title)
+            self.changed.emit()
+
+    def set_favorite(self, sid: str, on: bool) -> None:
+        if self.store is not None:
+            self.store.set_pinned(sid, on)
+            self.changed.emit()
+
     def delete_session(self, sid: str, after: Callable[[], None] | None = None) -> None:
         def done(value: object) -> None:
             if value and self.store is not None:

@@ -95,3 +95,24 @@ def test_merge_and_delete_person_rewrite_lines_and_parts(store):
     row = store.line(line)
     assert row["person"] is None and row["parts"][0]["person"] is None
     assert store.prints() == []
+
+
+def test_old_database_gets_numbers_and_numbers_are_never_reused(tmp_path):
+    import sqlite3
+
+    db = sqlite3.connect(tmp_path / "history.db")
+    db.execute("CREATE TABLE sessions(id TEXT PRIMARY KEY, started REAL NOT NULL, "
+               "ended REAL NOT NULL, pinned INTEGER NOT NULL DEFAULT 0)")
+    db.execute("INSERT INTO sessions VALUES('b', 20, 20, 0), ('a', 10, 10, 1)")
+    db.commit()
+    db.close()
+    store = HistoryStore(tmp_path)
+    assert [store.session(s)["number"] for s in ("a", "b")] == [1, 2]
+    third = store.new_session()
+    assert store.session(third)["number"] == 3
+    store.delete_session(third)
+    assert store.session(store.new_session())["number"] == 4
+    store.close()
+    again = HistoryStore(tmp_path)
+    assert again.session("a")["number"] == 1 and again.session("a")["title"] == ""
+    again.close()

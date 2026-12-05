@@ -337,6 +337,8 @@ QPushButton[kind="section"] {{
     text-align: left; color: {t.text}; font-size: 12px; font-weight: 600;
 }}
 QPushButton[kind="section"]:hover {{ background: {t.hover}; }}
+QToolButton#Star:checked {{ background: transparent; border: 0; }}
+QToolButton#Star:hover {{ background: {t.hover}; }}
 QFrame[role="player"] {{
     background: {t.side}; border: 1px solid {t.border}; border-radius: 10px;
 }}

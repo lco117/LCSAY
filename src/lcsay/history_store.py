@@ -1,7 +1,7 @@
 """会话历史与声纹库的落盘层：一个 SQLite 文件 + 两个音频目录。
 
 - 一次启动 = 一个会话；第一句话出现时才建，空会话不留痕。
-- `audio/<会话>/<句号>.wav`：每句的录音，受保留天数与容量上限清理（永久保留的会话除外）。
+- `audio/<会话>/<句号>.wav`：每句的录音，受保留天数与容量上限清理（收藏的会话除外）。
 - `voices/<声纹号>.wav`：声纹的试听片段，只跟着声纹走，不受录音清理影响。
 - 清理只删录音，文字记录留着；要删文字得整场删除。
 
@@ -34,7 +34,9 @@ DAY_S = 86400.0
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
     id TEXT PRIMARY KEY, started REAL NOT NULL, ended REAL NOT NULL,
-    pinned INTEGER NOT NULL DEFAULT 0);
+    pinned INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '',
+    number INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
     channel TEXT NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL DEFAULT '',
@@ -98,7 +100,29 @@ class HistoryStore:
         self._db.row_factory = sqlite3.Row
         with self._lock, self._db:
             self._db.executescript(SCHEMA)
+            self._migrate()
         harden(self.path)                      # 里面是说过的话和声纹：只给本人读
+
+    def _migrate(self) -> None:
+        """旧库补上会话名和编号两列；没编号的按开始时间补号。"""
+        have = {row["name"] for row in self._db.execute("PRAGMA table_info(sessions)")}
+        if "title" not in have:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''")
+        if "number" not in have:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN number INTEGER NOT NULL DEFAULT 0")
+        for row in self._db.execute(
+                "SELECT id FROM sessions WHERE number=0 ORDER BY started, id").fetchall():
+            self._db.execute("UPDATE sessions SET number=? WHERE id=?",
+                             (self._next_number(), row["id"]))
+
+    def _next_number(self) -> int:
+        """会话编号只增不减：删掉的号不再发给别人。调用方已经在事务里。"""
+        row = self._db.execute("SELECT value FROM counters WHERE name='session'").fetchone()
+        top = self._db.execute("SELECT COALESCE(MAX(number),0) AS n FROM sessions").fetchone()
+        value = max(row["value"] if row else 0, top["n"]) + 1
+        self._db.execute("INSERT OR REPLACE INTO counters(name, value) VALUES('session', ?)",
+                         (value,))
+        return value
 
     def close(self) -> None:
         with self._lock:
@@ -138,26 +162,39 @@ class HistoryStore:
             while self._one("SELECT id FROM sessions WHERE id=?", (sid,)):
                 n += 1
                 sid = f"{base}-{n}"
-            self._run("INSERT INTO sessions(id, started, ended) VALUES(?,?,?)", (sid, now, now))
+            with self._db:
+                self._db.execute(
+                    "INSERT INTO sessions(id, started, ended, number) VALUES(?,?,?,?)",
+                    (sid, now, now, self._next_number()))
         return sid
 
     def session(self, sid: str) -> dict | None:
         return self._one("SELECT * FROM sessions WHERE id=?", (sid,))
 
     def sessions(self, person: int | None = None, since: float = 0.0,
-                 search: str = "") -> list[dict]:
-        """会话卡片要的全部汇总，新的在前。"""
+                 search: str = "", favorite: bool = False) -> list[dict]:
+        """会话卡片要的全部汇总，新的在前。`search` 找会话名、编号、人名、原文和译文。"""
         where = ["s.started >= ?"]
         args: list[object] = [since]
+        if favorite:
+            where.append("s.pinned=1")
         if person is not None:
             where.append("EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND l.person=?)")
             args.append(person)
         text = (search or "").strip()
         if text:
             like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
-            where.append("EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND "
-                         "(l.src LIKE ? ESCAPE '\\' OR l.dst LIKE ? ESCAPE '\\'))")
-            args += [like, like]
+            found = ["s.title LIKE ? ESCAPE '\\'",
+                     "EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND "
+                     "(l.src LIKE ? ESCAPE '\\' OR l.dst LIKE ? ESCAPE '\\'))",
+                     "EXISTS(SELECT 1 FROM lines l JOIN people p ON p.id=l.person "
+                     "WHERE l.session=s.id AND p.name LIKE ? ESCAPE '\\')"]
+            args += [like] * 4
+            digits = text.removeprefix("#").strip()
+            if digits.isascii() and digits.isdigit() and len(digits) < 10:
+                found.append("s.number=?")
+                args.append(int(digits))
+            where.append("(" + " OR ".join(found) + ")")
         out = self._rows(f"SELECT s.* FROM sessions s WHERE {' AND '.join(where)} "
                          "ORDER BY s.started DESC", args)
         for item in out:
@@ -182,6 +219,10 @@ class HistoryStore:
             "COALESCE(p.name,'') AS name, COALESCE(p.number,0) AS number, COUNT(*) AS lines, "
             "SUM(l.seconds) AS seconds FROM lines l LEFT JOIN people p ON p.id=l.person "
             "WHERE l.session=? GROUP BY 1, 2 ORDER BY lines DESC", (sid,))
+
+    def rename_session(self, sid: str, title: str) -> None:
+        """空串 = 回到自动起的名字。"""
+        self._run("UPDATE sessions SET title=? WHERE id=?", (title.strip(), sid))
 
     def set_pinned(self, sid: str, pinned: bool) -> None:
         self._run("UPDATE sessions SET pinned=? WHERE id=?", (int(pinned), sid))
@@ -424,7 +465,7 @@ class HistoryStore:
         return freed
 
     def purge(self, keep_days: int, max_bytes: int, now: float | None = None) -> int:
-        """按保留天数（0 = 永久）与总容量删录音，永久保留的会话不动。返回释放的字节数。"""
+        """按保留天数（0 = 永久）与总容量删录音，收藏的会话不动。返回释放的字节数。"""
         now = time.time() if now is None else now
         query = ("SELECT l.id, l.audio, l.audio_bytes FROM lines l JOIN sessions s "
                  "ON s.id=l.session WHERE l.audio<>'' AND s.pinned=0")
@@ -443,7 +484,7 @@ class HistoryStore:
                         victims.append(row)
                         over -= int(row["audio_bytes"])
                     freed += self._drop_audio(victims)
-            # 没进声纹库的人，声纹最多留一个保留期（永久保留录音时按 30 天）
+            # 没进声纹库的人，声纹最多留一个保留期（录音永久保留时按 30 天）
             stale = now - (keep_days or 30) * DAY_S
             for row in self._rows(
                     "SELECT r.id FROM prints r JOIN people p ON p.id=r.person "

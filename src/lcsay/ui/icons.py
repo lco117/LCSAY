@@ -41,6 +41,7 @@ PATHS: dict[str, str] = {
     "folder": "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
     "copy": "M9 9h11v11H9zM5 15H4V4h11v1",
     "play": "M8 5v14l11-7z",
+    "star": "M12 3.5l2.6 5.4 5.9.8-4.3 4.1 1.1 5.8L12 16.8l-5.3 2.8 1.1-5.8-4.3-4.1 5.9-.8z",
     "pause": "M9 5v14M15 5v14",
 }
 
@@ -65,7 +66,10 @@ def _svg(path: str, color: str, width: float, box: int) -> bytes:
 def pixmap(name: str, color: str, size: int = 18, stroke: float = 1.8,
            ratio: float = 1.0) -> QPixmap:
     """按颜色画一张图标。`ratio` 是设备像素比：高缩放屏上要按物理像素画才不糊。"""
-    if name in PATHS:
+    if name == "star_on":
+        data, box = _svg(PATHS["star"], color, stroke, 24).replace(
+            b'fill="none"', f'fill="{color}"'.encode()), 24
+    elif name in PATHS:
         data, box = _svg(PATHS[name], color, stroke, 24), 24
     else:
         data, box = _svg(WINDOW_PATHS.get(name, ""), color, 1.2, 12), 12
