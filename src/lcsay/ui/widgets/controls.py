@@ -20,15 +20,14 @@ from PySide6.QtWidgets import (
     QDoubleSpinBox,
     QSizePolicy,
     QSpinBox,
-    QToolTip,
     QWidget,
 )
 
 from ...i18n import tr
 from ..theme import current_tokens
+from .bubble import tips
 
 #: 「?」气泡停留时长：够读完一段说明，又不至于一直挡着
-TIP_LINGER_MS = 20000
 
 TRACK_W, TRACK_H, KNOB = 40, 22, 16
 #: 下拉框最窄能收到多宽
@@ -120,34 +119,25 @@ class ToggleSwitch(QAbstractButton):
 
 
 class HelpDot(QAbstractButton):
-    """「?」小圆点：点一下弹出说明，再点一下收起。文案是 HELP_TIPS 里的中文原文。"""
+    """「?」小圆点：鼠标停上去或点一下出说明，移开、点别处就收。文案是 HELP_TIPS 里的中文原文。"""
 
     def __init__(self, tip: str, parent: QWidget | None = None, **kw: object) -> None:
         super().__init__(parent)
         self._tip, self._kw = tip, kw
         self.setFixedSize(18, 18)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setToolTip("")
         self.setAccessibleName(tr(tip, **kw))
-        self.clicked.connect(self._toggle)
-        self._open = False
+        self.clicked.connect(self.explain)
 
-    def _toggle(self) -> None:
-        if self._open and QToolTip.isVisible():
-            QToolTip.hideText()
-            self._open = False
-            return
-        pos = self.mapToGlobal(QPoint(0, self.height() + 4))
-        # 富文本才会按宽度自动换行；说明文字里没有 HTML，直接包一层
-        html = f"<div style='max-width: 460px'>{tr(self._tip, **self._kw)}</div>"
-        QToolTip.showText(pos, html, self, QRect(), TIP_LINGER_MS)
-        self._open = True
+    def explain(self) -> None:
+        tips().show_for(self, tr(self._tip, **self._kw))
+        self.update()
 
     def paintEvent(self, _event) -> None:
         t = current_tokens()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        hovered = self.underMouse() or self._open
+        hovered = self.underMouse() or tips().showing(self)
         painter.setPen(QColor(t.accent if hovered else t.dim))
         painter.setBrush(Qt.BrushStyle.NoBrush)
         painter.drawEllipse(QRectF(1.5, 1.5, 15, 15))
@@ -160,11 +150,18 @@ class HelpDot(QAbstractButton):
 
     def enterEvent(self, event) -> None:
         super().enterEvent(event)
-        self.update()
+        self.explain()
 
     def leaveEvent(self, event) -> None:
         super().leaveEvent(event)
+        if tips().showing(self):
+            tips().hide()
         self.update()
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        if tips().showing(self):
+            tips().hide()
 
 
 class _NoWheelMixin:

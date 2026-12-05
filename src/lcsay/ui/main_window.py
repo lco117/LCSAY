@@ -22,6 +22,7 @@ from .controllers import ensure_controllers
 from .dialogs.host import OverlayHost
 from .pages import PAGES, Page, build_page, page_index
 from .theme import Tokens
+from .widgets.bubble import tips
 from .widgets.sidebar import Sidebar
 from .widgets.statusdot import StatusDot
 from .widgets.toast import Toast
@@ -61,6 +62,7 @@ class MainWindow(FramelessWindow):
 
     def __init__(self, ctx: AppContext) -> None:
         super().__init__()
+        tips()                                  # 悬浮说明全应用换成气泡
         self.ctx = ctx
         self.setWindowTitle(f"{tr(APP_TITLE)} v{__version__}")
         self.setMinimumSize(*MIN_SIZE)

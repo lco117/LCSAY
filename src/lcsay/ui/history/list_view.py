@@ -325,14 +325,39 @@ class SessionList(QWidget):
     def _faces(self, speakers: list[Speaker], parent: QWidget) -> QWidget:
         shown = speakers[:MAX_FACES]
         faces = AvatarStack([(x.letter, x.color) for x in shown] or [("?", UNKNOWN_COLOR)],
-                            FACE, parent, ring=self.hub.ctx.tokens.surface, step=FACE_STEP)
+                            FACE, parent, ring=self.hub.ctx.tokens.surface, step=FACE_STEP,
+                            tips=[self._said(x.name, x.lines) for x in shown])
         faces.setObjectName("Faces")
-        faces.setToolTip(self._legend(speakers))
         return faces
 
     @staticmethod
-    def _legend(speakers: list[Speaker]) -> str:
-        return "\n".join(f"{x.name} {tr('{n} 句', n=round(x.lines))}" for x in speakers)
+    def _said(name: str, lines: float) -> str:
+        """「Juke 63 句」；几个人合说的一句平分，所以可能有小数。"""
+        return f"{name} {tr('{n} 句', n=f'{round(lines, 1):g}')}"
+
+    def _slot_tips(self, voices: list, slots: list[dict],
+                   order: dict[tuple[str, int], Speaker]) -> list[str]:
+        """每根柱子的说明：哪段时间、共几句、各人几句。"""
+        if not voices:
+            return []
+        first = voices[0][0]
+        width = max(voices[-1][0] - first, 0.0) / len(slots)
+        seconds = width < 60                        # 一段不到一分钟：时间写到秒
+        out = []
+        for index, slot in enumerate(slots):
+            begin = clock(first + index * width, seconds)
+            end = clock(first + (index + 1) * width, seconds)
+            total = sum(slot.values())
+            lines = [f"{begin} – {end} · " + (tr("{n} 句", n=f"{round(total, 1):g}")
+                                             if total else tr("没人说话"))]
+            lines += [self._said(order[key].name, slot[key]) for key in order if key in slot]
+            out.append("\n".join(lines))
+        return out
+
+    @staticmethod
+    def _share_tips(speakers: list[Speaker]) -> list[str]:
+        total = sum(x.lines for x in speakers) or 1.0
+        return [f"{SessionList._said(x.name, x.lines)} · {x.lines / total:.0%}" for x in speakers]
 
     @staticmethod
     def _details(item: dict) -> str:
@@ -406,10 +431,10 @@ class SessionList(QWidget):
 
         speakers = self._speakers(item)
         order = {x.key: x for x in speakers}
+        slots = activity(item["voices"])
         bars = ActivityBars(
-            [[(slot[key], order[key].color) for key in order if key in slot]
-             for slot in activity(item["voices"])], card)
-        bars.setToolTip(self._legend(speakers))
+            [[(slot[key], order[key].color) for key in order if key in slot] for slot in slots],
+            card, tips=self._slot_tips(item["voices"], slots, order))
         column.addWidget(bars)
         column.addStretch(1)
 
@@ -476,8 +501,8 @@ class SessionList(QWidget):
         inside.addWidget(label, 1)
         self._chips(item, inside, heading)
 
-        share = ShareBar([(x.lines, x.color) for x in speakers], frame)
-        share.setToolTip(self._legend(speakers))
+        share = ShareBar([(x.lines, x.color) for x in speakers], frame,
+                         tips=self._share_tips(speakers))
         when = dim(f"{day_label(item['started'])} {clock(item['started'], False)}")
         when.setToolTip(self._details(item))
         faces = QWidget(frame)

@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from collections.abc import Sequence
 
-from PySide6.QtCore import QRectF, QSize, Qt, Signal
+from PySide6.QtCore import QPoint, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QLabel, QLayout, QSizePolicy, QToolButton, QWidget
 
@@ -170,16 +170,48 @@ def activity(voices: Sequence[tuple[float, Sequence[object]]],
     return out
 
 
-class ActivityBars(QWidget):
+class _Segmented(QWidget):
+    """分成几段、每段各有说明的图：指着哪段哪段亮，其余压暗。"""
+
+    def __init__(self, tips: Sequence[str], parent: QWidget | None) -> None:
+        super().__init__(parent)
+        self.tips = list(tips)
+        self.hover = -1
+        self.setMouseTracking(True)
+
+    def segment_at(self, x: float) -> int:
+        raise NotImplementedError
+
+    def tip_at(self, pos: QPoint) -> str:
+        index = self.segment_at(pos.x())
+        if index != self.hover:
+            self.hover = index
+            self.update()
+        return self.tips[index] if 0 <= index < len(self.tips) else ""
+
+    def tip_left(self) -> None:
+        self.hover = -1
+        self.update()
+
+    def _fade(self, painter: QPainter, index: int) -> None:
+        painter.setOpacity(1.0 if self.hover in (-1, index) else 0.4)
+
+
+class ActivityBars(_Segmented):
     """一排小柱子：高度是那段时间的句数，柱子里按人分颜色。`columns`：[[(句数, 颜色)]]。"""
 
     HEIGHT = 30
 
     def __init__(self, columns: Sequence[Sequence[tuple[float, str]]],
-                 parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+                 parent: QWidget | None = None, tips: Sequence[str] = ()) -> None:
+        super().__init__(tips, parent)
         self.columns = [list(c) for c in columns]
         self.setFixedHeight(self.HEIGHT)
+
+    def segment_at(self, x: float) -> int:
+        if not self.columns or self.width() <= 0:
+            return -1
+        return max(0, min(len(self.columns) - 1, int(x * len(self.columns) / self.width())))
 
     def paintEvent(self, _event) -> None:
         top = max((sum(w for w, _c in c) for c in self.columns), default=0.0)
@@ -191,6 +223,12 @@ class ActivityBars(QWidget):
         for index, column in enumerate(self.columns):
             total = sum(w for w, _c in column)
             box = QRectF(index * step, 0, max(1.0, step - 2), 2.0)
+            if index == self.hover:                 # 指着的那段垫一层强调色
+                back = QColor(current_tokens().accent)
+                back.setAlphaF(0.25)
+                painter.setOpacity(1.0)
+                painter.fillRect(QRectF(box.x(), 0, box.width(), self.height()), back)
+            self._fade(painter, index)
             if total <= 0:                          # 这段没人说话：留一道浅底
                 box.moveBottom(self.height())
                 painter.fillRect(box, QColor(current_tokens().border))
@@ -258,6 +296,9 @@ class ClickFrame(QFrame):
 
 
 def avatar_text(name: str) -> str:
+    """头像里的那个字：拼音文字取首字母（Juke → J），中日韩取最后一个字。"""
+    if name and name[0].isalpha() and ord(name[0]) < 0x2E80:
+        return name[0].upper()
     return name[-1:] or "?"
 
 
@@ -306,13 +347,24 @@ class AvatarStack(Avatar):
 
     def __init__(self, faces: Sequence[tuple[str, str]], size: int = 30,
                  parent: QWidget | None = None, ring: str = "",
-                 step: float = STEP) -> None:
+                 step: float = STEP, tips: Sequence[str] = ()) -> None:
         super().__init__("", "#000000", size, parent)
         self.step = step
+        self.tips = list(tips)                        # 给了就一个头像一条说明
+        self.setMouseTracking(True)
         self.faces = list(faces)
         self.ring = ring or current_tokens().bg       # 描边用底下那层的颜色
         self.letter = "".join(letter for letter, _color in self.faces)
         self.setFixedSize(size + int(size * step) * (len(self.faces) - 1), size)
+
+    def tip_at(self, pos: QPoint) -> str:
+        if not self.tips:
+            return self.toolTip()
+        for index, tip in enumerate(self.tips):       # 从左数起第一个盖住这点的就是最上面那张
+            left = index * int(self.height() * self.step)
+            if left <= pos.x() < left + self.height():
+                return tip
+        return ""
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -353,14 +405,25 @@ def is_unmarked(line: dict, shown: dict[int, dict]) -> bool:
     return not voices or any(p.get("person") not in shown for p in voices)
 
 
-class ShareBar(QWidget):
+class ShareBar(_Segmented):
     """百分百横条：各人说了几句按比例分颜色。`parts`：[(权重, 颜色)]。"""
 
     def __init__(self, parts: Sequence[tuple[float, str]],
-                 parent: QWidget | None = None) -> None:
-        super().__init__(parent)
+                 parent: QWidget | None = None, tips: Sequence[str] = ()) -> None:
+        super().__init__(tips, parent)
         self.parts = [(max(0.0, w), c) for w, c in parts]
         self.setFixedHeight(8)
+
+    def segment_at(self, x: float) -> int:
+        total = sum(weight for weight, _color in self.parts)
+        if total <= 0:
+            return -1
+        end = 0.0
+        for index, (weight, _color) in enumerate(self.parts):
+            end += self.width() * weight / total
+            if x < end:
+                return index
+        return len(self.parts) - 1
 
     def paintEvent(self, _event) -> None:
         total = sum(weight for weight, _color in self.parts)
@@ -372,8 +435,9 @@ class ShareBar(QWidget):
         clip.addRoundedRect(QRectF(self.rect()), 4, 4)
         painter.setClipPath(clip)
         x = 0.0
-        for weight, color in self.parts:
+        for index, (weight, color) in enumerate(self.parts):
             width = self.width() * weight / total
+            self._fade(painter, index)
             painter.fillRect(QRectF(x, 0, width + 0.5, self.height()), QColor(color))
             x += width
         painter.end()

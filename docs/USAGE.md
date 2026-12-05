@@ -162,7 +162,8 @@ The switch is always off when the app starts.
 Each launch is one session. The History page switches between cards and a list (top right; the
 choice is remembered, cards by default). Cards are grouped by day, several per row when the window
 is wide: duration, line count, a row of activity bars (time slices, split by speaker color, gray
-for unlabeled) and who spoke; hover the time line for the end time, languages and recording size.
+for unlabeled) and who spoke; hover the time line for the end time, languages and recording size, a bar for its time range and
+lines per person, or an avatar for that person's count.
 The list has one session per row, with a bar showing each person's share of the lines. Every session
 has a number that is never reused and an automatic name (“With …” when named people were
 recognized, otherwise the first line); you can rename it. The star marks a favorite, whose
