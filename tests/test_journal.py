@@ -52,7 +52,8 @@ def test_disabled_history_records_nothing(tmp_path):
 
 def test_audio_off_by_default_and_mic_never_identified(tmp_path):
     journal, settings, _events, fake = make(tmp_path)
-    assert settings.history_audio is False and settings.speaker_id_enabled is True
+    assert settings.history_audio is False and settings.speaker_id_enabled is False
+    settings.speaker_id_enabled = True
     line = journal.line("mic", "我说的", speech())
     assert journal.wait_idle()
     assert journal.store.line(line)["audio"] == "" and fake.analysed == 0

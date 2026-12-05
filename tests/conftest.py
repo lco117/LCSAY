@@ -116,7 +116,7 @@ def _isolated_history(monkeypatch, tmp_path_factory):
 
 @pytest.fixture(autouse=True)
 def _no_model_download(monkeypatch):
-    """说话人识别默认开着且会自己下模型：测试里一律不许联网。"""
+    """开着说话人识别会自己下模型：测试里一律不许联网。"""
     from lcsay import speaker_models
 
     def refuse(*_args, **_kwargs):

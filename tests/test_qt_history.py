@@ -369,7 +369,7 @@ def test_voices_and_setup_views(page):
     assert any(b.text() == "移出" for b in page.voices.findChildren(QPushButton))
     page.show_view(page.setup)
     assert page.setup.download_btn.isEnabled()
-    assert page.ctx.settings.speaker_id_enabled
+    assert not page.ctx.settings.speaker_id_enabled
 
 
 def test_guess_languages():

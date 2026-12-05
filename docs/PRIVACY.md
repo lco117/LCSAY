@@ -14,7 +14,7 @@ the recognized text does go over the network** (unless you point the endpoint at
 | Source + translation per sentence | No network | `%LOCALAPPDATA%\LCSAY\history.jsonl` (plain JSONL, no size cap) | The Home table only shows this run; to really delete the data, remove the file or make it read-only |
 | Session history (text, time, channel and label of each line) | No network | `%LOCALAPPDATA%\LCSAY\history\history.db` (SQLite, not encrypted) | Turn off “Keep session history” under History → Recording settings; delete past sessions one by one |
 | Audio of each line (off by default) | No network | `history\audio\` (16 kHz WAV, not encrypted); kept 30 days and at most 2 GB by default, adjustable, any session can be kept forever | “Save audio of each line” on the same page |
-| Other people's voiceprints and sample clips (on by default) | No network | Vectors in `history.db`, each with a clip of a few seconds in `history\voices\` | “Identify speakers on the speaker channel” on the same page; every sample and every person can be deleted |
+| Other people's voiceprints and sample clips (off by default) | No network | Vectors in `history.db`, each with a clip of a few seconds in `history\voices\` | “Identify speakers on the speaker channel” on the same page; every sample and every person can be deleted |
 | `api_key` / `deepl_api_key` / `google_api_key` / `update_token` | Sent only with requests to the matching service | `config.json`, encrypted with **Windows DPAPI** (`dpapi:` prefix), bound to your account | Clear the field in settings |
 | Config and logs | No network | `%LOCALAPPDATA%\LCSAY\`, ACL restricted to "this account + SYSTEM + Administrators" | Delete the folder |
 
@@ -24,7 +24,7 @@ A few honest notes:
   field is listed in [TELEMETRY_EN.md](TELEMETRY_EN.md). No audio, text, translations or keys.
   Other outbound connections are: the
   translation endpoint you configured; the update check and download; and, only when you click
-  download, the models (the speaker identification model downloads on its own when first needed), the local-translation runtime and the GPU library (ModelScope, Hugging
+  download, the models (including speaker identification, which downloads when first needed after you turn it on), the local-translation runtime and the GPU library (ModelScope, Hugging
   Face and its mirror, GitHub and its proxies, PyPI mirrors; every file is pinned by SHA-256).
   The update check goes first through `lcsay.lamacoco.live` (a Cloudflare Worker that relays
   GitHub's release JSON and `SHA256SUMS.txt`/`.sig`, then falls back to the mirrors and GitHub).
@@ -34,9 +34,8 @@ A few honest notes:
   `config.json` or `LCSAY_UPDATE_HOME=none`. The update zip never goes through it, and because
   the signatures on `SHA256SUMS.txt` are verified with keys built into the app, the relay can
   decide how fast an update arrives, not what it contains.
-- **Speaker identification collects other people's voiceprints** (on by default, and active
-  while the speaker channel runs; turn it off under History → Recording settings). Its model
-  (about 35 MB) downloads automatically the first time it is needed. It only
+- **Speaker identification collects other people's voiceprints** (off by default). Once on, its
+  model (about 35 MB) downloads automatically the first time it is needed. It only
   processes the other side on the speaker channel — **no voiceprint is ever taken from your
   microphone** — and runs entirely on your machine. While it is on, every voiceprint keeps a
   sample clip of a few seconds even if saving line audio is off, so you can hear who it is and

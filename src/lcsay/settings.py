@@ -596,7 +596,7 @@ class Settings:
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
     playback_volume: float = 1.0
-    speaker_id_enabled: bool = True        # 只认扬声器通道，麦克风从不提声纹
+    speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
 
     # 切到本地翻译前的云端端点：存盘，重启后切回来还是原来那套
     remote_engine: str = ""
@@ -709,7 +709,7 @@ class Settings:
     #       升级时清成 0，让窗口按当前字体重新量十行。
     #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
     #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
-    config_version: int = 7
+    config_version: int = 6
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -784,10 +784,6 @@ class Settings:
             if obj.edit_hotkey == "shift+alt+f":
                 obj.edit_hotkey = "shift+alt+y"
             obj.config_version = 6
-        if version < 7:
-            # 说话人识别改成默认开：旧配置里的 False 只是当时的默认值
-            obj.speaker_id_enabled = True
-            obj.config_version = 7
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
