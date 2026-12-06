@@ -684,8 +684,8 @@ class Engine:
         peak, rms = levels(chunk)
         shown_chunk = chunk
         s = self.settings()
-        gate_db = int(getattr(s, "mic_gate_db", -70))
-        if gate_db > -70:                        # 最左端 = 不过滤
+        gate_db = int(getattr(s, "mic_gate_db", -100))
+        if gate_db > -100:                       # 最左端 = 不过滤
             dur_ms = chunk.size * 1000.0 / TARGET_SR
             if not self._gate.passes(rms, float(gate_db), dur_ms):
                 chunk = np.zeros_like(chunk)     # 时间轴不变，下游当静音；界面仍显示真实电平
@@ -706,7 +706,7 @@ class Engine:
             self._last_level_ts = now
             self.rms = rms
             self.level = level_ratio(rms)
-            self.emit("level", {"level": round(self.level, 3), "rms": round(rms, 5),
+            self.emit("level", {"level": round(self.level, 3), "rms": round(rms, 8),
                                 "peak": round(peak, 4)})
 
     def _trim_feed(self, rms: float, now: float | None = None) -> None:

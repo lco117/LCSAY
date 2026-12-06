@@ -8,7 +8,7 @@ import logging
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
-from ...audio import level_ratio, list_devices, match_input_device
+from ...audio import list_devices, match_input_device
 from ...i18n import tr
 from ...ui_common import BACKEND_LABELS, MODE_LABELS
 from .. import icons
@@ -175,7 +175,7 @@ class AsrPage(Page):
     def _show_monitor_level(self) -> None:
         player = self._player
         if player is not None:
-            self.meter.set_level(level_ratio(player.monitor_rms))
+            self.meter.set_rms(player.monitor_rms)
 
     def _restart_monitor(self) -> None:
         """换了麦克风或播放设备：正在试听就按新的重开。"""
@@ -315,4 +315,4 @@ class AsrPage(Page):
         if self._monitor_timer.isActive():
             return                              # 试听时由定时器喂电平
         recording = state.get("phase") == "recording"
-        self.meter.set_level(state.get("level") if recording else None)
+        self.meter.set_rms(float(state.get("rms") or 0.0) if recording else None)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 from PySide6.QtCore import QRectF, QSize, Qt, Signal
@@ -133,14 +134,14 @@ class LevelBar(QWidget):
         painter.end()
 
 
-GATE_MIN_DB, GATE_MAX_DB = -70, -20     # 与 audio.level_ratio 同一把尺
+GATE_MIN_DB, GATE_MAX_DB = -100, 0      # 阈值条的量程，条长与圆点用同一把尺
 
 
 class ThresholdBar(QWidget):
     """放大的横向电平条 + 可拖的音量阈值圆点。
 
     条的长度是实时输入电平（`level_ratio`，-70 ~ -20 dB）；圆点是阈值。
-    圆点在最左端表示「不过滤」，此时不画圆点；拖开后，条没越过圆点的部分画成灰色，
+    圆点在最左端表示「不过滤」，此时不画圆点；拖开后，圆点左边整段罩上暗色遮罩，电平落在遮罩里显示成灰色，
     一眼看出「现在这个音量会不会被收」。
     """
 
@@ -166,11 +167,18 @@ class ThresholdBar(QWidget):
         return (db - GATE_MIN_DB) / float(GATE_MAX_DB - GATE_MIN_DB)
 
     def set_level(self, level: float | None) -> None:
-        """传 None 表示没在听，慢慢落回去。"""
+        """传 0~1（本条量程内的比例）；None 表示没在听，慢慢落回去。"""
         shown = smooth_level(self.shown, max(0.0, min(1.0, float(level or 0.0))))
         if abs(shown - self.shown) > 0.004:
             self.shown = shown
             self.update()
+
+    def set_rms(self, rms: float | None) -> None:
+        """直接喂 RMS（0~1 满量程），按本条的 dB 量程换算。"""
+        if not rms or rms <= 0:
+            self.set_level(None if rms is None else 0.0)
+            return
+        self.set_level(self.ratio_of(20.0 * math.log10(rms)))
 
     def clear_level(self) -> None:
         """立刻清空电平（停止试听后不留残影）。"""
@@ -219,12 +227,24 @@ class ThresholdBar(QWidget):
         painter.setBrush(QColor(t.track))
         painter.drawRoundedRect(bar, radius, radius)
         mark = left + (right - left) * self.ratio_of(self.threshold_db)
+        if self.gate_on:
+            # 遮罩：圆点左边整段罩暗，表示这一段音量会被丢掉
+            painter.save()
+            painter.setClipRect(QRectF(0, 0, mark, self.height()))
+            masked = QColor(t.dim)
+            masked.setAlpha(110)
+            painter.setBrush(masked)
+            painter.drawRoundedRect(bar, radius, radius)
+            painter.restore()
         if self.shown > 0.01:
             width = max(bar.height(), bar.width() * self.shown)
             fill = QRectF(bar.left(), bar.top(), width, bar.height())
             if self.gate_on:
-                painter.setBrush(QColor(t.dim))          # 没越过圆点的部分：会被丢掉
+                painter.save()                           # 遮罩里的电平：灰，不会被收
+                painter.setClipRect(QRectF(0, 0, mark, self.height()))
+                painter.setBrush(QColor(t.dim))
                 painter.drawRoundedRect(fill, radius, radius)
+                painter.restore()
             painter.save()
             painter.setClipRect(QRectF(mark if self.gate_on else 0, 0,
                                        self.width(), self.height()))
