@@ -964,5 +964,14 @@
   "还没有会话可以导出": "Noch keine Sitzungen zum Exportieren",
   "预估体积约 {size}": "Geschätzte Größe: ca. {size}",
   "；{failed} 场失败：{err}": "; {failed} fehlgeschlagen: {err}",
-  "会话导出包": "Sitzungs-Exportpaket"
+  "会话导出包": "Sitzungs-Exportpaket",
+  "选择": "Auswählen",
+  "已选 {n} 场": "{n} ausgewählt",
+  "全选": "Alle auswählen",
+  "导出所选…": "Auswahl exportieren…",
+  "导出所选 {n} 场": "Die {n} ausgewählten Sitzungen exportieren",
+  "正在导出…": "Exportiere…",
+  "正在导入…": "Importiere…",
+  "已取消导出": "Export abgebrochen",
+  "已取消导入，已导入 {n} 场": "Import abgebrochen; {n} Sitzungen waren schon importiert"
 }
