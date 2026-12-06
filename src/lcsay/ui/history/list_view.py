@@ -235,7 +235,9 @@ class SessionList(QWidget):
         menu.addSeparator()
         label = tr("结束选择") if self.picking else tr("选择多场导出")
         menu.addAction(label).triggered.connect(lambda: self.set_picking(not self.picking))
-        menu.popup(self.more.mapToGlobal(QPoint(0, self.more.height())))
+        # 菜单右缘对齐「···」按钮，免得伸出窗口右边
+        left = self.more.width() - menu.sizeHint().width()
+        menu.popup(self.more.mapToGlobal(QPoint(left, self.more.height())))
 
     def _fill_people(self) -> None:
         store = self.hub.store
