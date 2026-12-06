@@ -28,6 +28,7 @@ from .asr_queue import AsrQueue
 from .audio import (
     SPECTRUM_BANDS,
     TARGET_SR,
+    MicGate,
     MicStream,
     level_ratio,
     levels,
@@ -249,6 +250,7 @@ class Engine:
         self._local_engine = None
         self._t0 = 0.0
         self._last_level_ts = 0.0
+        self._gate = MicGate()
         self.level = 0.0
         self.rms = 0.0
         self.spectrum = [0.0] * SPECTRUM_BANDS     # 界面频谱柱
@@ -678,6 +680,16 @@ class Engine:
         if chunk is None or not len(chunk):
             return
         self._last_audio_at = time.time()
+        # 电平只算一次：音量阈值、空段判定和界面电平条用的是同一个 RMS
+        peak, rms = levels(chunk)
+        shown_chunk = chunk
+        s = self.settings()
+        if bool(getattr(s, "mic_gate_enabled", False)):
+            dur_ms = chunk.size * 1000.0 / TARGET_SR
+            if not self._gate.passes(rms, float(getattr(s, "mic_gate_db", -45)), dur_ms):
+                chunk = np.zeros_like(chunk)     # 时间轴不变，下游当静音；界面仍显示真实电平
+        else:
+            self._gate.reset()
         self._parts.append(chunk)
         if not self._block_s:
             self._block_s = chunk.size / float(TARGET_SR)
@@ -685,11 +697,8 @@ class Engine:
             self._caption.feed(chunk)
 
         # 频谱每块都算（约 0.2 ms）：整组替换列表，界面线程读到的总是完整的一组
-        self.spectrum = spectrum(chunk)
-
-        # 电平只算一次：空段判定和界面电平条用的是同一个 RMS
-        peak, rms = levels(chunk)
-        self._trim_feed(rms)
+        self.spectrum = spectrum(shown_chunk)
+        self._trim_feed(rms if chunk is shown_chunk else 0.0)
 
         now = time.monotonic()
         if now - self._last_level_ts >= 0.06:

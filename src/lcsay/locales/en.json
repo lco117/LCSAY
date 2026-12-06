@@ -936,5 +936,8 @@
   "没人说话": "Nobody spoke",
   "关闭 LCSAY？": "Close LCSAY?",
   "后台运行时，识别和翻译照常工作。": "In the background, recognition and translation keep working.",
- "按人声断句（多人说话、有背景音乐时更准）": "Split sentences by voice (more accurate with several speakers or background music)"
+ "按人声断句（多人说话、有背景音乐时更准）": "Split sentences by voice (more accurate with several speakers or background music)",
+ "音量阈值": "Volume threshold",
+ "外放时麦克风会拾到喇叭的声音：打开后把竖线拖到「比自己说话低、比喇叭声高」的位置，低于竖线的声音不会被识别。": "With speakers on, the mic picks up the speaker sound: turn this on and drag the line to a level below your voice but above the speaker sound. Anything below the line is not recognized.",
+ "条的长度是麦克风实时音量（试听或录音时会动）。竖线以下的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过竖线才会被识别。只作用于麦克风，不影响扬声器通道。": "The bar shows the live microphone volume (it moves while listening or recording). The part below the line is gray: that volume is treated as silence and dropped. Speech is recognized only while the bar passes the line. Microphone only; the speaker channel is not affected."
 }

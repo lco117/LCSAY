@@ -16,8 +16,8 @@ from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
 from ..theme import current_tokens
-from ..widgets.controls import Combo
-from ..widgets.indicators import LevelBar
+from ..widgets.controls import Combo, ToggleSwitch
+from ..widgets.indicators import ThresholdBar
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.asr")
@@ -58,8 +58,24 @@ class AsrPage(Page):
         self.monitor_btn.setCheckable(True)
         self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机；播放设备在「发送与悬浮条」页选"))
         self.monitor_btn.clicked.connect(self._toggle_monitor)
-        self.meter = LevelBar(card)             # 说句话看它动不动，就知道选对没有
-        form.add_row("麦克风", hbox(self.monitor_btn, self.device_combo, refresh, self.meter))
+        form.add_row("麦克风", hbox(self.monitor_btn, self.device_combo, refresh))
+        # 音量阈值：低于它的声音不送识别（外放时挡掉喇叭声）；条就是实时输入电平，
+        # 说句话看它动不动，就知道选对麦克风没有
+        s = self.ctx.settings
+        self.gate_switch = ToggleSwitch("", card)
+        self.gate_switch.setChecked(bool(s.mic_gate_enabled))
+        self.gate_switch.toggled.connect(self._on_gate_toggled)
+        self.meter = ThresholdBar(card)
+        self.meter.set_threshold(s.mic_gate_db)
+        self.meter.set_gate_on(bool(s.mic_gate_enabled))
+        self.meter.threshold_changed.connect(self._on_gate_moved)
+        self.gate_label = QLabel("", card)
+        self.gate_label.setProperty("role", "hint")
+        self.gate_label.setMinimumWidth(56)
+        self._show_gate_db(s.mic_gate_db)
+        form.add_row("音量阈值", hbox(self.gate_switch, self.meter, self.gate_label))
+        form.hint("外放时麦克风会拾到喇叭的声音：打开后把竖线拖到「比自己说话低、比喇叭声高」的位置，低于竖线的声音不会被识别。",
+                  more="条的长度是麦克风实时音量（试听或录音时会动）。竖线以下的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过竖线才会被识别。只作用于麦克风，不影响扬声器通道。")  # noqa: E501
         self._monitor_timer = QTimer(self)
         self._monitor_timer.setInterval(50)
         self._monitor_timer.timeout.connect(self._show_monitor_level)
@@ -118,6 +134,20 @@ class AsrPage(Page):
             self.backend_combo.setItemText(index, text)
         self.bench_btn.setEnabled(not self.models.loading)
         self.bench_label.setText(self.models.bench_text)
+
+    # ---------- 音量阈值 ----------
+    def _show_gate_db(self, db: int) -> None:
+        self.gate_label.setText(f"{int(db)} dB")
+
+    def _on_gate_toggled(self, on: bool) -> None:
+        self.ctx.settings.mic_gate_enabled = bool(on)
+        self.meter.set_gate_on(bool(on))
+        self.ctx.schedule_save()
+
+    def _on_gate_moved(self, db: int) -> None:
+        self.ctx.settings.mic_gate_db = int(db)
+        self._show_gate_db(db)
+        self.ctx.schedule_save()
 
     # ---------- 麦克风试听 ----------
     @property

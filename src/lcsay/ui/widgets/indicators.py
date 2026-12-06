@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from collections.abc import Sequence
 
-from PySide6.QtCore import QRectF, QSize, Qt
+from PySide6.QtCore import QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFontMetrics, QPainter
 from PySide6.QtWidgets import QSizePolicy, QWidget
 
@@ -130,6 +130,100 @@ class LevelBar(QWidget):
             area.setWidth(max(area.height(), area.width() * self.shown))
             painter.setBrush(QColor(t.accent))
             painter.drawRoundedRect(area, radius, radius)
+        painter.end()
+
+
+GATE_MIN_DB, GATE_MAX_DB = -70, -20     # 与 audio.level_ratio 同一把尺
+
+
+class ThresholdBar(QWidget):
+    """放大的横向电平条 + 可拖的音量阈值线。
+
+    条的长度是实时输入电平（`level_ratio`，-70 ~ -20 dB）；竖线是阈值，
+    条没越过竖线的部分画成灰色，一眼看出「现在这个音量会不会被收」。
+    """
+
+    threshold_changed = Signal(int)
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.shown = 0.0
+        self.threshold_db = -45
+        self.gate_on = False
+        self.setFixedHeight(24)
+        self.setMinimumWidth(180)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setCursor(Qt.CursorShape.SizeHorCursor)
+        self.setAccessibleName(tr("音量阈值"))
+
+    @staticmethod
+    def ratio_of(db: float) -> float:
+        return (db - GATE_MIN_DB) / float(GATE_MAX_DB - GATE_MIN_DB)
+
+    def set_level(self, level: float | None) -> None:
+        """传 None 表示没在听，慢慢落回去。"""
+        shown = smooth_level(self.shown, max(0.0, min(1.0, float(level or 0.0))))
+        if abs(shown - self.shown) > 0.004:
+            self.shown = shown
+            self.update()
+
+    def set_threshold(self, db: int) -> None:
+        db = max(GATE_MIN_DB, min(GATE_MAX_DB, int(db)))
+        if db != self.threshold_db:
+            self.threshold_db = db
+            self.update()
+
+    def set_gate_on(self, on: bool) -> None:
+        if on != self.gate_on:
+            self.gate_on = on
+            self.update()
+
+    def _db_at(self, x: float) -> int:
+        ratio = max(0.0, min(1.0, x / max(1, self.width())))
+        return round(GATE_MIN_DB + ratio * (GATE_MAX_DB - GATE_MIN_DB))
+
+    def _drag(self, event) -> None:
+        db = self._db_at(event.position().x())
+        if db != self.threshold_db:
+            self.threshold_db = db
+            self.update()
+            self.threshold_changed.emit(db)
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._drag(event)
+
+    def mouseMoveEvent(self, event) -> None:
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._drag(event)
+
+    def paintEvent(self, _event) -> None:
+        t = current_tokens()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        full = QRectF(self.rect())
+        bar = QRectF(0, full.height() / 2 - 6, full.width(), 12)
+        radius = bar.height() / 2
+        painter.setBrush(QColor(t.track))
+        painter.drawRoundedRect(bar, radius, radius)
+        mark = full.width() * self.ratio_of(self.threshold_db)
+        if self.shown > 0.01:
+            width = max(bar.height(), bar.width() * self.shown)
+            fill = QRectF(bar.left(), bar.top(), width, bar.height())
+            painter.setBrush(QColor(t.dim))
+            painter.drawRoundedRect(fill, radius, radius)
+            if self.gate_on and fill.right() > mark or not self.gate_on:
+                # 越过阈值的部分（没开阈值时整条）亮色；没越过的灰色
+                painter.save()
+                painter.setClipRect(QRectF(mark if self.gate_on else 0, 0,
+                                           full.width(), full.height()))
+                painter.setBrush(QColor(t.accent))
+                painter.drawRoundedRect(fill, radius, radius)
+                painter.restore()
+        line = QColor(t.accent if self.gate_on else t.dim)
+        painter.setBrush(line)
+        painter.drawRoundedRect(QRectF(mark - 1.5, 1, 3, full.height() - 2), 1.5, 1.5)
         painter.end()
 
 
