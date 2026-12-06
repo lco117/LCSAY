@@ -39,6 +39,9 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
+; 语言框默认选 English，不跟随系统语言（覆盖安装时仍沿用上次选的）
+ShowLanguageDialog=yes
+LanguageDetectionMethod=none
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; 允许覆盖安装：老版本进程先退出
@@ -46,24 +49,66 @@ CloseApplications=yes
 RestartApplications=no
 
 [Languages]
+; 和界面语言一致（src/lcsay/i18n.py 的 LANGUAGES，共七种）。
+; English 必须排第一：LanguageDetectionMethod=none 时语言框默认选中第一项。
 ; 简体中文翻译随仓库带一份（Inno Setup 仓库的 Files/Languages/ChineseSimplified.isl），
-; 不依赖编译机装了哪些语言
-Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
+; 其余用编译机上 Inno Setup 自带的
 Name: "english"; MessagesFile: "compiler:Default.isl"
+Name: "chinesesimplified"; MessagesFile: "ChineseSimplified.isl"
+Name: "japanese"; MessagesFile: "compiler:Languages\Japanese.isl"
+Name: "german"; MessagesFile: "compiler:Languages\German.isl"
+Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
+Name: "spanish"; MessagesFile: "compiler:Languages\Spanish.isl"
+Name: "russian"; MessagesFile: "compiler:Languages\Russian.isl"
 
 [CustomMessages]
-chinesesimplified.DesktopIcon=创建桌面快捷方式
 english.DesktopIcon=Create a desktop shortcut
-chinesesimplified.ExtraTasks=附加任务：
+chinesesimplified.DesktopIcon=创建桌面快捷方式
+japanese.DesktopIcon=デスクトップにショートカットを作成する
+german.DesktopIcon=Desktop-Verknüpfung erstellen
+korean.DesktopIcon=바탕 화면에 바로 가기 만들기
+spanish.DesktopIcon=Crear un acceso directo en el escritorio
+russian.DesktopIcon=Создать ярлык на рабочем столе
+
 english.ExtraTasks=Additional tasks:
-chinesesimplified.OpenData=打开数据目录
+chinesesimplified.ExtraTasks=附加任务：
+japanese.ExtraTasks=追加タスク:
+german.ExtraTasks=Zusätzliche Aufgaben:
+korean.ExtraTasks=추가 작업:
+spanish.ExtraTasks=Tareas adicionales:
+russian.ExtraTasks=Дополнительные задачи:
+
 english.OpenData=Open data folder
-chinesesimplified.LaunchApp=启动 LCSAY
+chinesesimplified.OpenData=打开数据目录
+japanese.OpenData=データフォルダーを開く
+german.OpenData=Datenordner öffnen
+korean.OpenData=데이터 폴더 열기
+spanish.OpenData=Abrir la carpeta de datos
+russian.OpenData=Открыть папку данных
+
 english.LaunchApp=Launch LCSAY
-chinesesimplified.NotWritable=这个目录当前用户写不进去（可能需要管理员权限）。%n请换一个目录，例如 D:\LCSAY，或用户目录下的位置。
+chinesesimplified.LaunchApp=启动 LCSAY
+japanese.LaunchApp=LCSAY を起動する
+german.LaunchApp=LCSAY starten
+korean.LaunchApp=LCSAY 실행
+spanish.LaunchApp=Iniciar LCSAY
+russian.LaunchApp=Запустить LCSAY
+
 english.NotWritable=This folder is not writable for the current user (it may need administrator rights).%nPick another one, such as D:\LCSAY or somewhere in your user folder.
-chinesesimplified.FinishedNote=安装目录：%1%n程序数据（配置、日志、识别模型）都在其中的 data 文件夹里。%n%n识别模型（约 811 MiB）不在安装包内：首次启动时会询问是否下载，支持断点续传。
+chinesesimplified.NotWritable=这个目录当前用户写不进去（可能需要管理员权限）。%n请换一个目录，例如 D:\LCSAY，或用户目录下的位置。
+japanese.NotWritable=このフォルダーには現在のユーザーで書き込めません（管理者権限が必要な可能性があります）。%nD:\LCSAY やユーザーフォルダー内など、別の場所を選んでください。
+german.NotWritable=In diesen Ordner kann der aktuelle Benutzer nicht schreiben (eventuell sind Administratorrechte nötig).%nWählen Sie einen anderen, zum Beispiel D:\LCSAY oder einen Ort in Ihrem Benutzerordner.
+korean.NotWritable=현재 사용자는 이 폴더에 쓸 수 없습니다(관리자 권한이 필요할 수 있습니다).%nD:\LCSAY 또는 사용자 폴더 안의 위치처럼 다른 폴더를 선택하세요.
+spanish.NotWritable=El usuario actual no puede escribir en esta carpeta (puede requerir permisos de administrador).%nElija otra, por ejemplo D:\LCSAY o una ubicación dentro de su carpeta de usuario.
+russian.NotWritable=Текущий пользователь не может записывать в эту папку (возможно, нужны права администратора).%nВыберите другую, например D:\LCSAY или место в папке пользователя.
+
 english.FinishedNote=Installed to: %1%nSettings, logs and the speech model live in its data folder.%n%nThe speech model (about 811 MiB) is not part of this installer: the app asks to download it on first launch (resumable).
+chinesesimplified.FinishedNote=安装目录：%1%n程序数据（配置、日志、识别模型）都在其中的 data 文件夹里。%n%n识别模型（约 811 MiB）不在安装包内：首次启动时会询问是否下载，支持断点续传。
+japanese.FinishedNote=インストール先: %1%n設定、ログ、音声認識モデルはその中の data フォルダーに保存されます。%n%n音声認識モデル（約 811 MiB）はインストーラーに含まれていません。初回起動時にダウンロードするか確認します（中断しても再開できます）。
+german.FinishedNote=Installiert in: %1%nEinstellungen, Protokolle und das Sprachmodell liegen im Unterordner data.%n%nDas Sprachmodell (etwa 811 MiB) ist nicht im Installationsprogramm enthalten: Beim ersten Start fragt die App, ob es heruntergeladen werden soll (fortsetzbar).
+korean.FinishedNote=설치 위치: %1%n설정, 로그, 음성 인식 모델은 그 안의 data 폴더에 저장됩니다.%n%n음성 인식 모델(약 811 MiB)은 설치 프로그램에 포함되어 있지 않습니다. 처음 실행할 때 다운로드할지 묻습니다(이어받기 지원).
+spanish.FinishedNote=Instalado en: %1%nLa configuración, los registros y el modelo de voz se guardan en su carpeta data.%n%nEl modelo de voz (unos 811 MiB) no está incluido en este instalador: la aplicación preguntará si desea descargarlo en el primer inicio (la descarga se puede reanudar).
+russian.FinishedNote=Установлено в: %1%nНастройки, журналы и модель распознавания речи хранятся в папке data внутри неё.%n%nМодель распознавания (около 811 MiB) не входит в установщик: при первом запуске приложение предложит её скачать (с докачкой).
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:ExtraTasks}"

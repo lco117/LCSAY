@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
 from ...i18n import tr
@@ -10,7 +11,7 @@ from ...ui_common import OVERLAY_THEME_LABELS
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox, lang_options
-from ..widgets.speaker_device import ToneButton, fill_speaker_combo, speaker_combo
+from ..widgets.speaker_device import ToneButton, device_scan, speaker_combo
 from . import Page, PageSpec
 
 
@@ -22,7 +23,8 @@ class SpeakerPage(Page):
         self._build_window()
         self.body.addStretch(1)
         self.speaker.listening_changed.connect(self._on_listening)
-        self.refresh_speaker_devices()
+        device_scan(ctx).changed.connect(self._show_default_output)
+        self._show_default_output()
 
     # ---------- 识别 ----------
     def _build_speaker(self) -> None:
@@ -82,9 +84,12 @@ class SpeakerPage(Page):
         self.body.addWidget(card)
 
     def refresh_speaker_devices(self) -> None:
-        default_name = fill_speaker_combo(self.ctx, self.speaker_device_combo)
-        self.speaker_device_label.setText(
-            tr("默认输出：{name}").format(name=default_name) if default_name else "")
+        device_scan(self.ctx).request(again=True)
+
+    @Slot()
+    def _show_default_output(self) -> None:
+        name = device_scan(self.ctx).default_name
+        self.speaker_device_label.setText(tr("默认输出：{name}").format(name=name) if name else "")
 
     def _on_listening(self, on: bool) -> None:
         self.speaker_switch.blockSignals(True)

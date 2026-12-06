@@ -1,11 +1,15 @@
-"""扬声器通道「监听哪个设备」：下拉框和一个放测试音的按钮，设备下拉框首页与扬声器通道页共用。"""
+"""扬声器通道「监听哪个设备」：下拉框和一个放测试音的按钮，设备下拉框首页与扬声器通道页共用。
+
+扫声卡要几百毫秒，放在后台线程里：下拉框先摆上次扫到的列表，扫完有变化才换。
+"""
 
 from __future__ import annotations
 
 import logging
+import threading
 
 import numpy as np
-from PySide6.QtCore import QObject, QTimer, Slot
+from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from ...audio import list_output_devices
@@ -22,6 +26,8 @@ TONE_GAIN = 0.12                # 够听见、不吓人
 TONE_FADE_S = 0.08
 #: 声卡缓冲里的尾巴放完再关流
 TONE_CLOSE_MS = int(TONE_S * 1000) + 400
+#: 多久看一眼后台扫描完了没有
+SCAN_POLL_MS = 30
 
 
 def test_tone() -> np.ndarray:
@@ -43,44 +49,117 @@ def output_for_capture(name: str) -> str:
     return ""
 
 
-def fill_speaker_combo(ctx: AppContext, combo: Combo) -> str:
-    """默认的 WASAPI 回环排第一（自动），其余回环与混音设备跟在后面。返回默认输出名。"""
+def _probe() -> tuple[str, list[str]]:
+    """(默认输出名, 去重后的设备名)。在后台线程里跑，不碰任何控件。"""
     try:
-        from ...audio_loop import default_output_name, list_loopback_devices, list_mix_devices
+        from ...audio_loop import scan_devices
 
-        default_name = default_output_name()
-        devices = list_loopback_devices() + list_mix_devices()
+        default_name, devices = scan_devices()
     except Exception as exc:                    # noqa: BLE001
-        devices, default_name = [], ""
         log.info("探测扬声器设备失败：%s", exc)
-    names: list[str] = []
-    for device in devices:
-        if device.name not in names:
-            names.append(device.name)
+        return "", []
+    return default_name, list(dict.fromkeys(device.name for device in devices))
+
+
+class DeviceScan(QObject):
+    """全部设备下拉框共用的扫描结果，挂在 `AppContext` 下面。`changed()`：扫完一轮。
+
+    后台线程只往列表里放结果，由界面线程的定时器来取：线程不碰 Qt 对象，
+    扫到一半上下文被销毁也不会出事。
+    """
+
+    changed = Signal()
+
+    def __init__(self, parent: QObject) -> None:
+        super().__init__(parent)
+        self.default_name = ""
+        self.names: list[str] = []
+        self.done = False                       # 扫完过至少一轮
+        self._thread: threading.Thread | None = None
+        self._box: list[tuple[str, list[str]]] = []
+        self._again = False
+        self._timer = QTimer(self)
+        self._timer.setInterval(SCAN_POLL_MS)
+        self._timer.timeout.connect(self._poll)
+
+    @property
+    def busy(self) -> bool:
+        return self._thread is not None
+
+    def request(self, again: bool = False) -> None:
+        """扫一轮。正在扫就不另起；`again`：这一轮完了再扫一次（用户点了刷新）。"""
+        if self._thread is not None:
+            self._again = self._again or again
+            return
+        box: list[tuple[str, list[str]]] = []
+        self._box = box
+        self._thread = threading.Thread(target=lambda: box.append(_probe()),
+                                        name="speaker-scan", daemon=True)
+        self._thread.start()
+        self._timer.start()
+
+    @Slot()
+    def _poll(self) -> None:
+        if self._thread is None or self._thread.is_alive():
+            return
+        self._thread = None
+        self._timer.stop()
+        if self._box:
+            self.default_name, self.names = self._box[0]
+            self.done = True
+            self.changed.emit()
+        if self._again:
+            self._again = False
+            self.request()
+
+
+def device_scan(ctx: AppContext) -> DeviceScan:
+    """这个上下文的扫描器；第一次要的时候建好并开扫。"""
+    scan = ctx.findChild(DeviceScan)
+    if scan is None:
+        scan = DeviceScan(ctx)
+        scan.request()
+    return scan
+
+
+def fill_speaker_combo(ctx: AppContext, combo: Combo) -> None:
+    """按手头的扫描结果摆下拉框（不扫声卡）。默认的 WASAPI 回环排第一（自动）。"""
+    scan = device_scan(ctx)
     wanted = (ctx.settings.speaker_device_name or "").strip()
+    names = list(scan.names)
+    if wanted and not scan.done:                # 还没扫完：先照着存的名字显示
+        names = [wanted]
+    items = [(tr("（自动：跟随默认播放设备）"), ""), *((name, name) for name in names)]
+    index = names.index(wanted) + 1 if wanted in names else 0
     combo.blockSignals(True)
-    combo.clear()
-    combo.addItem(tr("（自动：跟随默认播放设备）"), "")
-    for name in names:
-        combo.addItem(name, name)
-    combo.setCurrentIndex(max(0, combo.findData(wanted)) if wanted in names else 0)
+    if [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())] != items:
+        combo.clear()                           # 没变就不动：展开着的列表不会闪
+        for label, value in items:
+            combo.addItem(label, value)
+    combo.setCurrentIndex(index)
     combo.blockSignals(False)
-    return default_name
 
 
 class _Follow(QObject):
-    """别处改了设备，下拉框跟着刷新。挂在下拉框下面，一起销毁时连接由 Qt 自己断开。"""
+    """扫到新结果、别处改了设备，下拉框跟着刷新。挂在下拉框下面，一起销毁时连接由 Qt 自己断开。"""
 
     def __init__(self, ctx: AppContext, combo: Combo) -> None:
         super().__init__(combo)
         self.ctx, self.combo = ctx, combo
         ctx.settings_changed.connect(self.changed)
+        device_scan(ctx).changed.connect(self.refill)
+
+    @Slot()
+    def refill(self) -> None:
+        fill_speaker_combo(self.ctx, self.combo)
 
     @Slot(str)
     def changed(self, key: str) -> None:
         if (key == "speaker_device_name"
                 and self.combo.currentData() != self.ctx.settings.speaker_device_name):
-            fill_speaker_combo(self.ctx, self.combo)
+            self.refill()
+            if self.combo.currentData() != self.ctx.settings.speaker_device_name:
+                device_scan(self.ctx).request()         # 手头的列表里没有：重扫一遍
 
 
 def speaker_combo(ctx: AppContext, parent: QWidget, combo: Combo | None = None) -> Combo:

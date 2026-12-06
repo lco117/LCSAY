@@ -80,7 +80,8 @@ def _accent_tokens(dark: bool, color: str) -> dict[str, str]:
     }
 
 
-def tokens_for(name: str | None) -> Tokens:
+def tokens_for(name: str | None, accent: str | None = None) -> Tokens:
+    """一套主题的颜色。`accent`：指定强调色（"" = 主题自带的蓝）；不给就用 `set_accent` 设的。"""
     p: Palette = palette_for(name)
     extra = _EXTRA.get(p.name, _EXTRA["dark"])
     tokens = Tokens(
@@ -91,7 +92,8 @@ def tokens_for(name: str | None) -> Tokens:
         ok=extra.get("ok", p.ok), ok_soft=extra["ok_soft"], danger=extra["danger"],
         off=extra["off"], warn=extra["warn"], hover=p.hover, track=p.track,
     )
-    return replace(tokens, **_accent_tokens(tokens.is_dark, _accent)) if _accent else tokens
+    color = _accent if accent is None else accent
+    return replace(tokens, **_accent_tokens(tokens.is_dark, color)) if color else tokens
 
 
 _current: Tokens | None = None

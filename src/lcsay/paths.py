@@ -11,7 +11,6 @@
 from __future__ import annotations
 
 import os
-import shutil
 import sys
 from pathlib import Path
 
@@ -65,6 +64,9 @@ def _migrate_legacy_home(target: Path) -> None:
     legacy = _legacy_local_root() / "SayLine"
     if target.exists() or not legacy.is_dir():
         return
+    # 用到才导入：启动画面线程也要导入本模块，越轻越好
+    import shutil
+
     target.mkdir(parents=True, exist_ok=True)
     for name in ("config.json", "portable.txt"):
         src = legacy / name
@@ -75,15 +77,20 @@ def _migrate_legacy_home(target: Path) -> None:
                 pass
 
 
-def data_dir() -> Path:
-    """可写的数据根目录：配置、日志、模型、历史都在这下面。"""
+def data_root() -> Path:
+    """数据根目录在哪：只算路径，不建目录、不搬旧数据（启动画面读配置用）。"""
     env = (os.environ.get(DATA_ENV) or "").strip()
     if env:
-        return _ensure(Path(env).expanduser())
+        return Path(env).expanduser()
     if (exe_dir() / "portable.txt").is_file():
-        return _ensure(exe_dir() / "data")
-    target = _legacy_local_root() / APP_NAME
-    if not target.exists():
+        return exe_dir() / "data"
+    return _legacy_local_root() / APP_NAME
+
+
+def data_dir() -> Path:
+    """可写的数据根目录：配置、日志、模型、历史都在这下面。"""
+    target = data_root()
+    if target == _legacy_local_root() / APP_NAME and not target.exists():
         _migrate_legacy_home(target)
     return _ensure(target)
 

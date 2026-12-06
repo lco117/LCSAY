@@ -88,7 +88,8 @@ a = Analysis(
     datas=datas,
     hiddenimports=hiddenimports,
     hookspath=[],
-    runtime_hooks=[],
+    # 先挂启动画面，再让 PySide6 的钩子去装载 Qt
+    runtime_hooks=["packaging/rthook_splash.py"],
     excludes=["pytest", "_pytest", "PIL", "matplotlib", "scipy", "pandas",
               "IPython", "pydoc", "doctest", "setuptools", "pip",
               # 开发工具：装在同一个环境里时会被依赖链顺手带进来

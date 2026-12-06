@@ -7,13 +7,16 @@ from __future__ import annotations
 
 import logging
 import threading
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from ..engine import PHASE_FINALIZING, PHASE_LOADING, PHASE_RECORDING, EngineError
 from ..i18n import tr
-from ..osc_in import MuteListener
 from .context import AppContext
+
+if TYPE_CHECKING:
+    from ..osc_in import MuteListener
 
 log = logging.getLogger("ui.mute")
 
@@ -74,6 +77,9 @@ class MuteSyncController(QObject):
         if self.listener is not None and self.listener.port == port:
             return
         self._close()
+        # 用到才导入：OSC 接收端会带进整个 asyncio，没开联动的人启动时白白多等
+        from ..osc_in import MuteListener
+
         post = self.ctx.bridge.post
         try:
             self.listener = MuteListener(port, lambda muted: post("mute_self", {"muted": muted}))

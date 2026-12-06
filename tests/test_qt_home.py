@@ -267,6 +267,23 @@ def test_log_page_tails_file(qtbot, ctx, tmp_path):
     assert not page.timer.isActive()
 
 
+def test_log_page_wraps_long_lines(qtbot, ctx):
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.log import LogPage, log_file
+
+    path = log_file()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text("短的一行\n" + "x" * 600 + "\n" + "很长的一句 " * 80, encoding="utf-8")
+    page = LogPage(ctx, PAGES[page_index("log")])
+    qtbot.addWidget(page)
+    page.resize(600, 400)
+    page.show()
+    page.on_shown()
+    qtbot.waitUntil(lambda: page.text.document().lineCount() > 3)   # 三段折成了好几行
+    assert page.text.horizontalScrollBar().maximum() == 0
+    assert not page.text.horizontalScrollBar().isVisible()
+
+
 def test_stats_page_renders_summary(qtbot, ctx):
     from types import SimpleNamespace
 
@@ -365,6 +382,39 @@ def test_speaker_device_pill_shows_whole_name_and_wraps(qtbot, ctx):
     assert combo.width() == combo.wanted_width()
     assert combo.geometry().right() < row.trailing.x()               # 不和开关叠在一起
     win.allow_close()
+
+
+def test_device_scan_runs_off_the_ui_thread(qtbot, ctx, monkeypatch):
+    import threading
+
+    from PySide6.QtWidgets import QWidget
+
+    from lcsay.ui.widgets import speaker_device
+
+    release, threads = threading.Event(), []
+
+    def slow():
+        threads.append(threading.current_thread())
+        release.wait(5)
+        return "扬声器", ["扬声器 [Loopback]", "CABLE Output"]
+
+    monkeypatch.setattr(speaker_device, "_probe", slow)
+    ctx.settings.speaker_device_name = "CABLE Output"
+    holder = QWidget()
+    qtbot.addWidget(holder)
+    combo = speaker_device.speaker_combo(ctx, holder)          # 不等扫描就返回
+    scan = speaker_device.device_scan(ctx)
+    assert scan.busy and combo.currentData() == "CABLE Output"  # 先照着存的名字显示
+    scan.request()                                              # 正在扫：不另起
+    release.set()
+    qtbot.waitUntil(lambda: not scan.busy)
+    assert [combo.itemData(i) for i in range(combo.count())] == [
+        "", "扬声器 [Loopback]", "CABLE Output"]
+    assert combo.currentData() == "CABLE Output" and scan.default_name == "扬声器"
+    assert len(threads) == 1 and threads[0] is not threading.main_thread()
+    scan.request()
+    scan.request(again=True)                                    # 点了刷新：完了再扫一轮
+    qtbot.waitUntil(lambda: not scan.busy and len(threads) == 3)
 
 
 def test_test_tone_is_audible_but_quiet(qtbot, ctx):

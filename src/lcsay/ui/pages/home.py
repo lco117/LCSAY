@@ -17,6 +17,7 @@ from PySide6.QtCore import (
     QPersistentModelIndex,
     Qt,
     QTimer,
+    Slot,
 )
 from PySide6.QtGui import QColor, QKeySequence, QPainter, QShortcut
 from PySide6.QtWidgets import (
@@ -65,7 +66,7 @@ from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
 from ..widgets.pills import PillButton, PillCombo, TitleRow
-from ..widgets.speaker_device import fill_speaker_combo, speaker_combo
+from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
 from . import Page, PageSpec
 
@@ -487,6 +488,7 @@ class HomePage(Page):
         self.speaker_switch.toggled.connect(self._on_speaker_switch)
         self.device_combo = PillCombo(tr("设备"), tr("自动"), self)
         speaker_combo(self.ctx, self, self.device_combo)
+        device_scan(self.ctx).changed.connect(self._on_devices)
         self.speaker_card = ChannelCard("speaker", "扬声器通道（别人说的话）", self.device_combo,
                                         self.speaker_switch, self)
         self.device_combo.currentIndexChanged.connect(
@@ -504,6 +506,10 @@ class HomePage(Page):
         row.addWidget(self.mic_card, 1)
         row.addWidget(self.speaker_card, 1)
         self.body.addLayout(row)
+
+    @Slot()
+    def _on_devices(self) -> None:
+        self.speaker_card.title_row.relayout()             # 设备名长短变了
 
     def _on_setting(self, key: str) -> None:
         if key == "speaker_device_name":                    # 扬声器通道页换了设备
@@ -808,7 +814,7 @@ class HomePage(Page):
             self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))
 
     def on_shown(self) -> None:
-        fill_speaker_combo(self.ctx, self.device_combo)    # 插拔过设备也跟上
+        device_scan(self.ctx).request()        # 插拔过设备也跟上（后台扫，不卡切页）
         self.speaker_card.title_row.relayout()
         self._refresh_channels()
 

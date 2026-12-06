@@ -126,6 +126,13 @@ def _no_model_download(monkeypatch):
 
 
 @pytest.fixture(autouse=True)
+def _no_device_scan(request, monkeypatch):
+    """界面测试不扫真声卡：结果随机器变，后台线程也会拖到用例之外。"""
+    if "qtbot" in request.fixturenames:
+        monkeypatch.setattr("lcsay.ui.widgets.speaker_device._probe", lambda: ("", []))
+
+
+@pytest.fixture(autouse=True)
 def _collect_qt_garbage(request):
     """界面测试留下的引用环要在主线程回收。
 

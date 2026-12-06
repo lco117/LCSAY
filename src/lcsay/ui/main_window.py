@@ -23,6 +23,7 @@ from PySide6.QtWidgets import (
 from .. import APP_TITLE, __version__
 from ..i18n import tr
 from ..paths import asset_path
+from .appicon import app_icon
 from .context import AppContext
 from .controllers import ensure_controllers
 from .dialogs.host import OverlayHost
@@ -67,6 +68,50 @@ def _blur_input(within: QWidget) -> None:
         focus.clearFocus()
 
 
+class PageList:
+    """按 `PAGES` 顺序排的页面，第一次取到哪页才建哪页（启动时只建首页）。
+
+    没建的页在 `stack` 里是空白占位，序号始终和 `PAGES` 对得上。
+    """
+
+    def __init__(self, ctx: AppContext, stack: QStackedWidget) -> None:
+        self.ctx = ctx
+        self.stack = stack
+        self._pages: list[Page | None] = [None] * len(PAGES)
+        for _spec in PAGES:
+            stack.addWidget(QWidget(stack))
+
+    def __len__(self) -> int:
+        return len(self._pages)
+
+    def __getitem__(self, index: int) -> Page:
+        page = self._pages[index]
+        if page is None:
+            index %= len(PAGES)
+            page = build_page(self.ctx, PAGES[index], self.stack)
+            placeholder = self.stack.widget(index)
+            assert placeholder is not None
+            current = self.stack.currentIndex()
+            self.stack.insertWidget(index, page)
+            self.stack.removeWidget(placeholder)
+            placeholder.deleteLater()
+            self.stack.setCurrentIndex(current)
+            self._pages[index] = page
+        return page
+
+    def built(self, key: str) -> bool:
+        return self._pages[page_index(key)] is not None
+
+    def clear(self) -> None:
+        """拆掉全部页面和占位。"""
+        while self.stack.count():
+            widget = self.stack.widget(0)
+            assert widget is not None
+            self.stack.removeWidget(widget)
+            widget.deleteLater()
+        self._pages = []
+
+
 def theme_text(tokens: Tokens) -> str:
     return tr("主题：{label}", label=tr(tokens.label))
 
@@ -87,7 +132,7 @@ class MainWindow(FramelessWindow):
 
         icon = QPixmap(str(asset_path("lcsay.png")))
         if not icon.isNull():
-            self.setWindowIcon(icon)
+            self.setWindowIcon(app_icon())
 
         root = QWidget(self)
         root.setObjectName("Root")
@@ -141,8 +186,7 @@ class MainWindow(FramelessWindow):
         ctx.host = self.host
         self.toast = Toast(body, content)
 
-        self.pages: list[Page] = []
-        self._build_pages()
+        self.pages = self._new_pages()
         self._build_status()
         self.sidebar.set_current(0, animate=False)
         self.stack.setCurrentIndex(0)
@@ -156,28 +200,26 @@ class MainWindow(FramelessWindow):
         self._place_initially()
 
     # ---------- 页面 ----------
-    def _build_pages(self) -> None:
-        for spec in PAGES:
-            page = build_page(self.ctx, spec, self.stack)
-            self.pages.append(page)
-            self.stack.addWidget(page)
+    def _new_pages(self) -> PageList:
+        pages = PageList(self.ctx, self.stack)
+        pages[0]                                # 首页要从一开始就收字幕和气泡事件
+        self.stack.setCurrentIndex(0)
+        return pages
 
     def rebuild_pages(self) -> None:
-        """重建全部页面（换界面语言、加了自定义语言之后）。停在原来那一页。
+        """扔掉建过的页面（换界面语言、加了自定义语言之后）。停在原来那一页。
 
         换主题不走这里：QSS 一换全窗口自动重绘，不用重建。
         """
         index = max(0, self.stack.currentIndex())
         scroll = None
-        old_area = self.pages[index].scroll_area if self.pages else None
+        old_area = self.pages[index].scroll_area
         if old_area is not None:
             scroll = old_area.verticalScrollBar().value()
         self.ctx.reset_collectors()
-        for page in self.pages:
-            self.stack.removeWidget(page)
-            page.deleteLater()
-        self.pages = []
-        self._build_pages()
+        self.pages.clear()
+        self.pages = self._new_pages()
+        self.pages[index]
         self.stack.setCurrentIndex(index)
         self.sidebar.set_labels([tr(spec.label) for spec in PAGES], nav_groups())
         self._relabel_status()

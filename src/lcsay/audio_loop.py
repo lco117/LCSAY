@@ -29,7 +29,8 @@ import logging
 import os
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass
 
 import numpy as np
@@ -43,6 +44,10 @@ MIX_HINTS = (
     "cable output", "voicemeeter", "stereo mix", "立体声混音", "what u hear",
     "wave out mix", "混音", "loopback", "pc speaker", "monitor of",
 )
+
+#: PortAudio 的初始化 / 销毁不是线程安全的：设备扫描在后台线程里跑，
+#: 可能正撞上采集流在开或关，建销实例一律串行
+_PA_LOCK = threading.RLock()
 
 
 @dataclass(frozen=True)
@@ -126,15 +131,23 @@ def _pyaudio():
     return pa_mod
 
 
-def list_loopback_devices() -> list[LoopDevice]:
-    """PyAudioWPatch 的真回环设备（WASAPI 默认输出的 loopback）。"""
-    pa_mod = _pyaudio()
-    if pa_mod is None:
-        return []
-    out: list[LoopDevice] = []
-    pa = None
-    try:
+@contextmanager
+def _pa_session(pa_mod) -> Iterator:
+    """临时开一个 PyAudio 实例（建它会扫一遍全部声卡，几百毫秒），用完销毁。"""
+    with _PA_LOCK:
         pa = pa_mod.PyAudio()
+        try:
+            yield pa
+        finally:
+            try:
+                pa.terminate()
+            except Exception:  # noqa: BLE001
+                pass
+
+
+def _loopbacks(pa) -> list[LoopDevice]:
+    out: list[LoopDevice] = []
+    try:
         for info in pa.get_loopback_device_info_generator():
             out.append(LoopDevice(
                 index=int(info["index"]),
@@ -146,14 +159,20 @@ def list_loopback_devices() -> list[LoopDevice]:
             ))
     except Exception as exc:  # noqa: BLE001
         log.info("枚举 WASAPI 回环设备失败：%s", exc)
-        return out
-    finally:
-        if pa is not None:
-            try:
-                pa.terminate()
-            except Exception:  # noqa: BLE001
-                pass
     return out
+
+
+def list_loopback_devices() -> list[LoopDevice]:
+    """PyAudioWPatch 的真回环设备（WASAPI 默认输出的 loopback）。"""
+    pa_mod = _pyaudio()
+    if pa_mod is None:
+        return []
+    try:
+        with _pa_session(pa_mod) as pa:
+            return _loopbacks(pa)
+    except Exception as exc:  # noqa: BLE001
+        log.info("枚举 WASAPI 回环设备失败：%s", exc)
+        return []
 
 
 def list_mix_devices() -> list[LoopDevice]:
@@ -194,24 +213,16 @@ def list_mix_devices() -> list[LoopDevice]:
     return sorted(out, key=rank)
 
 
-def default_output_name() -> str:
-    """当前默认播放设备的名字。优先问 PyAudio 的 WASAPI，退回 sounddevice。"""
-    pa_mod = _pyaudio()
-    if pa_mod is not None:
-        pa = None
-        try:
-            pa = pa_mod.PyAudio()
-            wasapi = pa.get_host_api_info_by_type(pa_mod.paWASAPI)
-            info = pa.get_device_info_by_index(wasapi["defaultOutputDevice"])
-            return str(info.get("name") or "")
-        except Exception:  # noqa: BLE001
-            pass
-        finally:
-            if pa is not None:
-                try:
-                    pa.terminate()
-                except Exception:  # noqa: BLE001
-                    pass
+def _wasapi_default_name(pa, pa_mod) -> str:
+    try:
+        wasapi = pa.get_host_api_info_by_type(pa_mod.paWASAPI)
+        info = pa.get_device_info_by_index(wasapi["defaultOutputDevice"])
+        return str(info.get("name") or "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
+def _sd_default_name() -> str:
     try:
         import sounddevice as sd
 
@@ -219,6 +230,36 @@ def default_output_name() -> str:
         return str(info.get("name") or "")
     except Exception:  # noqa: BLE001
         return ""
+
+
+def default_output_name() -> str:
+    """当前默认播放设备的名字。优先问 PyAudio 的 WASAPI，退回 sounddevice。"""
+    pa_mod = _pyaudio()
+    if pa_mod is not None:
+        try:
+            with _pa_session(pa_mod) as pa:
+                name = _wasapi_default_name(pa, pa_mod)
+            if name:
+                return name
+        except Exception:  # noqa: BLE001
+            pass
+    return _sd_default_name()
+
+
+def scan_devices() -> tuple[str, list[LoopDevice]]:
+    """(默认输出名, 全部可监听的设备)。只建一个 PyAudio 实例，比分开问两次快一半。
+
+    仍要几百毫秒，别在界面线程里调。
+    """
+    name, loops = "", []
+    pa_mod = _pyaudio()
+    if pa_mod is not None:
+        try:
+            with _pa_session(pa_mod) as pa:
+                name, loops = _wasapi_default_name(pa, pa_mod), _loopbacks(pa)
+        except Exception as exc:  # noqa: BLE001
+            log.info("枚举 WASAPI 回环设备失败：%s", exc)
+    return name or _sd_default_name(), loops + list_mix_devices()
 
 
 def find_device(preferred: str = "") -> tuple[LoopDevice | None, str]:
@@ -383,17 +424,18 @@ class LoopbackStream:
         pa_mod = _pyaudio()
         if pa_mod is None:
             raise RuntimeError("PyAudioWPatch 不可用，无法打开回环流")
-        self._pa = pa_mod.PyAudio()
         need = max(256, int(self.block * self.native_sr / self.target_sr))
-        self._stream = self._pa.open(
-            format=pa_mod.paFloat32,
-            channels=self.channels,
-            rate=self.native_sr,
-            input=True,
-            input_device_index=int(self.device.index),
-            frames_per_buffer=need,
-            stream_callback=self._wasapi_callback,
-        )
+        with _PA_LOCK:
+            self._pa = pa_mod.PyAudio()
+            self._stream = self._pa.open(
+                format=pa_mod.paFloat32,
+                channels=self.channels,
+                rate=self.native_sr,
+                input=True,
+                input_device_index=int(self.device.index),
+                frames_per_buffer=need,
+                stream_callback=self._wasapi_callback,
+            )
 
     def _wasapi_callback(self, in_data, frame_count, time_info, status):
         pa_mod = _pyaudio()
@@ -468,7 +510,8 @@ class LoopbackStream:
             pa = getattr(self, "_pa", None)
             if pa is not None:
                 try:
-                    pa.terminate()
+                    with _PA_LOCK:
+                        pa.terminate()
                 except Exception:  # noqa: BLE001
                     pass
                 self._pa = None

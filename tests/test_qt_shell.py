@@ -38,6 +38,21 @@ def test_sidebar_tabs(window):
     assert window.stack.count() == len(PAGES) == 12
 
 
+def test_pages_are_built_on_first_visit(window):
+    assert [spec.key for spec in PAGES if window.pages.built(spec.key)] == ["home"]
+    window.show_page_key("log")
+    assert window.pages.built("log") and not window.pages.built("asr")
+    assert window.current_page is window.pages[page_index("log")]
+    assert window.stack.count() == len(PAGES)
+    window.rebuild_pages()
+    assert window.stack.currentIndex() == page_index("log")
+    assert [spec.key for spec in PAGES if window.pages.built(spec.key)] == ["home", "log"]
+    assert window.stack.count() == len(PAGES)
+    for index, spec in enumerate(PAGES):        # 倒着建、跳着建，序号都要对得上
+        assert window.pages[index].spec == spec
+        assert window.stack.indexOf(window.pages[index]) == index
+
+
 def test_click_switches_page(window, qtbot):
     window.show()
     qtbot.waitExposed(window)

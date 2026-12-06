@@ -19,12 +19,17 @@ vocabulary=True（context_prompt 也 True，但那条是「短语境」，本模
 
 例外是「回吐」：vocabulary 是拼进模型提示里的一段文字，遇到听不出内容的声音
 （拟声词、杂音、被误判成某种语言的短促怪声），模型可能把热词表照抄成识别结果。
-所以结果**整句只有热词**时会不带热词再解一次，只看那一次有没有内容：
-空的就判为回吐丢掉；有内容就照用带热词的结果（热词本来就是为了纠正那一次的听错）。
+所以结果可疑时会不带热词再解一次（裸解码）：
+- 照词表顺序连着出现两个及以上热词（前后可以还有别的话），或带乱码 U+FFFD：
+  直接用裸解码的结果，空的就等于丢掉。
+- 否则整句只有热词时：裸解码是空的，或两次字数差到一倍及以上（「嗯」对上两个字
+  以上的热词），用裸解码的结果；字数相近则照用带热词的结果（热词本来就是为了
+  纠正那一次的听错）。
 """
 
 from __future__ import annotations
 
+import itertools
 import logging
 import threading
 import time
@@ -57,6 +62,19 @@ def only_hotwords(text: str, vocab) -> bool:
             if target.startswith(term, i):
                 reachable[i + len(term)] = True
     return reachable[-1]
+
+
+def recites_vocab(text: str, vocab) -> bool:
+    """是否照词表顺序连着出现了两个相邻热词（中间只隔空白或标点也算连着）。"""
+    target = _letters(text or "")
+    terms = [t for t in (_letters(v) for v in vocab) if t]
+    return any(a + b in target for a, b in itertools.pairwise(terms))
+
+
+def _lengths_far_apart(a: str, b: str) -> bool:
+    """两段识别结果的字数是否差到一倍及以上（空串与任何非空串都算）。"""
+    short, long = sorted((len(_letters(a)), len(_letters(b))))
+    return long >= 2 * short
 
 
 @dataclass
@@ -133,18 +151,22 @@ class Qwen3ASR:
     def _decode(self, pcm: np.ndarray):
         """一次解码：有词表就带上，没词表就走裸调用（省 prefill）。
 
-        结果整句只有热词时多做一次裸解码来排除回吐（见模块说明）。
+        结果可疑时多做一次裸解码来排除回吐（判定规则见模块说明）。
         """
         vocab = self.hotwords
         if not vocab:
             return self._session.run(pcm)
         result = self._session.run(pcm, vocabulary=list(vocab))
-        if not only_hotwords(result.text or "", vocab):
+        text = result.text or ""
+        recited = "�" in text or recites_vocab(text, vocab)
+        if not recited and not only_hotwords(text, vocab):
             return result
         bare = self._session.run(pcm)
-        if (bare.text or "").strip():
+        if not recited and not _lengths_far_apart(text, bare.text or ""):
             return result
-        log.info("丢弃热词回吐：去掉热词后这段音频识别不出内容（词表 %d 条）", len(vocab))
+        log.info("疑似热词回吐（%s），改用裸解码结果（%d 字 → %d 字，词表 %d 条）",
+                 "连背词表或乱码" if recited else "字数相差太远",
+                 len(_letters(text)), len(_letters(bare.text or "")), len(vocab))
         return bare
 
     def warmup(self, seconds: float = 1.0) -> float:

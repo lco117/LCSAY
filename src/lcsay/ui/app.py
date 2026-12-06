@@ -1,42 +1,65 @@
 """Qt 界面入口：建 QApplication、加载字体与样式、接上引擎、显示主窗口。
 
-启动顺序：先定语言与语言表，再建引擎，再建界面。
+启动顺序：Windows 上原生启动画面已经挂好（打包版在运行时钩子里，源码直跑在 `__main__`）；
+这里建 QApplication，
+让字体库在后台线程里填着（见 `fontwarm`），同时导入界面模块、定语言、建引擎，
+最后才设字体、建主窗口。主窗口第一次画出来时收起启动画面、记一行启动耗时。
 """
 
 from __future__ import annotations
 
+import importlib
 import logging
 import os
 import subprocess
 import sys
 import threading
 import traceback
+from typing import TYPE_CHECKING
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPropertyAnimation, Qt, QTimer
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
-from PySide6.QtWidgets import QApplication, QMessageBox
+from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
-from .. import fonts, gpulib, secrets
+from .. import fonts, winsplash
+from ..boot import BootTimer
 from ..i18n import set_language, tr
 from ..logsetup import set_level, setup_logging
 from ..settings import Settings, read_ui_scale, refresh_languages
-from .context import AppContext
-from .hold import HoldToTalk
-from .main_window import MainWindow
-from .theme import build_qss
+from .appicon import app_icon
+from .fontwarm import installed, warm_in_background
+from .splash import show_splash
+
+if TYPE_CHECKING:
+    from ..engine import Engine
 
 log = logging.getLogger("ui.app")
 
 #: 退出时最多等这么久；真卡住了直接结束进程，绝不留一个没有窗口的僵尸
 QUIT_WATCHDOG_S = 4.0
 SMOKE_UI_MS = 2000
+#: 主窗口迟迟画不出来时，最多等这么久就收起启动画面、照常起后台服务
+FIRST_FRAME_TIMEOUT_MS = 5000
+#: 主窗口淡入的时长（启动画面同时淡出）
+FADE_MS = 200
+
+#: 建界面要用到的模块，启动时按这个顺序导入（顺序即处理消息的间隔）。都放在建好
+#: QApplication 之后：那时字体库已经在后台填着，导入跟它同时进行
+#: （`gpulib` 会带进 urllib，也是因此没放在文件顶上）
+UI_MODULES = (
+    "..engine", "..telemetry", ".context", ".controllers", ".hold", ".main_window",
+    ".ocr_flow", ".overlay_bar", ".pins", ".startup", ".theme", ".tray", ".updates",
+)
 
 
 def _load_fonts() -> str:
     """当前界面语言的字体链里第一个装在本机上的字体族名。"""
-    installed = set(QFontDatabase.families())
-    for family in fonts.families():
-        if family in installed:
+    chain = fonts.families()
+    found = installed(chain)                    # Windows 上问 GDI，不等后台填字体库
+    if found is None:
+        found = set(QFontDatabase.families())
+    for family in chain:
+        if family in found:
             return family
     return QApplication.font().family()
 
@@ -52,8 +75,12 @@ def apply_fonts(app: QApplication) -> str:
 
 
 def _set_app_id() -> None:
-    """任务栏按自己的图标分组（否则 python.exe 源码直跑时显示 Python 的图标）。"""
-    if os.name != "nt":
+    """源码直跑时让任务栏按自己的图标分组（否则显示 Python 的图标）。
+
+    打包版不设：安装程序的快捷方式不带这个 ID，设了之后任务栏对不上号，
+    会显示成 Windows 默认的程序图标。
+    """
+    if os.name != "nt" or getattr(sys, "frozen", False):
         return
     try:
         import ctypes
@@ -64,12 +91,53 @@ def _set_app_id() -> None:
         pass
 
 
+class FirstFrame(QObject):
+    """窗口第一次画出来之后调一次 `on_done`（画完、贴上屏之后，不在绘制过程中）。"""
+
+    def __init__(self, window: QWidget, on_done) -> None:
+        super().__init__(window)
+        self._on_done = on_done
+        self._fired = False
+        window.installEventFilter(self)
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.Paint and not self._fired:
+            self._fired = True
+            watched.removeEventFilter(self)
+            QTimer.singleShot(0, self._on_done)
+        return False
+
+
 class LcsayQtApp:
     """把 QApplication、AppContext、引擎和主窗口串起来，并负责退出收尾。"""
 
     def __init__(self, app: QApplication, settings: Settings | None = None,
-                 verbose: bool = False) -> None:
+                 verbose: bool = False, boot: BootTimer | None = None) -> None:
+        boot = boot or BootTimer()
         self.app = app
+        # Qt 画的启动画面跟主线程同住：逐个导入、每步之间处理一次窗口消息，它才不会被系统
+        # 当成「无响应」（转圈光标）。原生启动画面有自己的线程，不用管。
+        breathe = app.processEvents if winsplash.shown_ms() is None else (lambda: None)
+        for name in UI_MODULES:
+            importlib.import_module(name, __package__)
+            breathe()
+        from .. import gpulib, secrets
+        from ..engine import Engine
+        from ..telemetry import Telemetry
+        from .context import AppContext
+        from .controllers import ensure_controllers
+        from .hold import HoldToTalk
+        from .main_window import MainWindow
+        from .ocr_flow import OcrController
+        from .overlay_bar import OverlayDriver
+        from .pins import SpeakerPinController
+        from .startup import StartupController
+        from .theme import build_qss
+        from .tray import TrayController
+        from .updates import UpdateController
+
+        boot.mark("导入界面模块")
+        self.boot = boot
         self.verbose = verbose                         # 命令行 -v 压过设置里的日志级别
         gpulib.cleanup_install()                       # 覆盖升级留下的旧文件
         settings = settings or Settings.load()
@@ -78,28 +146,29 @@ class LcsayQtApp:
             set_level(settings.log_level)
         set_language(settings.ui_lang)                 # 建界面前先定语言
         refresh_languages(settings.custom_langs)       # 内置 + 自定义语言表
+        boot.mark("读设置")
+        breathe()
         self.ctx = AppContext(settings)
+        secrets.set_failure_handler(
+            lambda why: self.ctx.bridge.post("secret_error", {"why": why}))
+        self.engine: Engine = Engine(lambda: self.ctx.settings, on_event=self.ctx.bridge.post)
+        self.ctx.engine = self.engine
+        self.telemetry = Telemetry(lambda: self.ctx.settings, lambda: self.engine.stats)
+        self.ctx.telemetry = self.telemetry
+        self.ctx.bridge.set_state_provider(self.engine.state)
+        ensure_controllers(self.ctx)
+        boot.mark("引擎与控制器")
+        breathe()
+
+        # 字体放到这里才设：前面这些都不碰字体，后台线程正好趁这段时间填字体库
         self.font_family = apply_fonts(app)
         log.info("界面字体：%s", self.font_family)
         app.setStyleSheet(build_qss(self.ctx.tokens))
         self.ctx.theme_changed.connect(lambda t: app.setStyleSheet(build_qss(t)))
+        boot.mark("字体与样式")
+        breathe()
         # 要在建主窗口之前接上：换语言时先换字体，页面再重建
         self.ctx.rebuild_requested.connect(self._refont)
-
-        secrets.set_failure_handler(
-            lambda why: self.ctx.bridge.post("secret_error", {"why": why}))
-        from ..engine import Engine
-
-        self.engine = Engine(lambda: self.ctx.settings, on_event=self.ctx.bridge.post)
-        self.ctx.engine = self.engine
-        from ..telemetry import Telemetry
-
-        self.telemetry = Telemetry(lambda: self.ctx.settings, lambda: self.engine.stats)
-        self.ctx.telemetry = self.telemetry
-        self.ctx.bridge.set_state_provider(self.engine.state)
-        from .controllers import ensure_controllers
-
-        ensure_controllers(self.ctx)
 
         self.hold = HoldToTalk(self.engine, self.ctx.bridge.post)
         self.ctx.saved.connect(self._after_save)
@@ -107,13 +176,8 @@ class LcsayQtApp:
         self._sent_summary = ""
         self.ctx.bridge.state.connect(self._on_state)
         self.window = MainWindow(self.ctx)
-        from .ocr_flow import OcrController
-        from .overlay_bar import OverlayDriver
-        from .pins import SpeakerPinController
-        from .startup import StartupController
-        from .tray import TrayController
-        from .updates import UpdateController
-
+        boot.mark("主窗口")
+        breathe()
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.ocr = OcrController(self.ctx, parent=self.ctx)
@@ -129,9 +193,12 @@ class LcsayQtApp:
         self.ctx.restart_requested.connect(self.restart)
         self._quitting = False
         self.restarting = False
+        boot.mark("悬浮条与托盘等")
 
     def _refont(self) -> None:
         self.font_family = apply_fonts(self.app)
+        from .theme import build_qss
+
         self.app.setStyleSheet(build_qss(self.ctx.tokens))
 
     def show_window(self) -> None:
@@ -217,9 +284,36 @@ class LcsayQtApp:
 
         threading.Thread(target=work, name="toggle", daemon=True).start()
 
-    def start(self) -> None:
+    def start(self, on_first_frame=None, fade: bool = False) -> None:
+        """显示主窗口，接上热键。
+
+        不影响第一帧的服务（托盘、静音联动、状态探测、录音清理、VR）等主窗口画出来再起：
+        它们要么费时（静音联动要导入 asyncio、占端口），要么开线程跟绘制抢 GIL。
+        `on_first_frame`：主窗口第一次画出来时调（收起启动画面，它自己淡出）。
+        `fade`：主窗口先透明着显示，画出来后跟启动画面交叉淡入。
+        """
+        done = False
+
+        def first_frame() -> None:
+            nonlocal done
+            if done:
+                return
+            done = True
+            self.boot.mark("首帧")
+            self.boot.report()
+            if on_first_frame is not None:
+                on_first_frame()
+            if fade:
+                self._fade_in(self._start_services)
+            else:
+                self._start_services()
+
+        FirstFrame(self.window, first_frame)
+        QTimer.singleShot(FIRST_FRAME_TIMEOUT_MS, first_frame)    # 一直画不出来也不能耽误
+        if fade:
+            self.window.setWindowOpacity(0.0)
         self.window.show()
-        self.tray.start()
+        self.boot.mark("显示窗口")
         self.ctx.bridge.start()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.register_all()
@@ -227,6 +321,27 @@ class LcsayQtApp:
             self.telemetry.install_hooks()
             self.telemetry.start()
         self.startup.start()
+        self.boot.mark("热键等")
+        log.info("界面已就绪")
+
+    def _fade_in(self, on_done) -> None:
+        animation = QPropertyAnimation(self.window, b"windowOpacity", self.window)
+        animation.setDuration(FADE_MS)
+        animation.setStartValue(0.0)
+        animation.setEndValue(1.0)
+        animation.setEasingCurve(QEasingCurve.Type.OutCubic)
+
+        def done() -> None:
+            self.window.setWindowOpacity(1.0)
+            on_done()
+
+        animation.finished.connect(done)
+        animation.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
+
+    def _start_services(self) -> None:
+        if self._quitting:
+            return
+        self.tray.start()
         self.engine.journal.maintain()              # 按保留天数与容量清理过期录音
         if self.ctx.health is not None:
             self.ctx.health.start()
@@ -234,7 +349,6 @@ class LcsayQtApp:
             self.ctx.mute_sync.start()
         if self.ctx.vr is not None:
             self.ctx.vr.start()
-        log.info("界面已就绪")
 
     def restart(self) -> None:
         """存盘退出，等一切释放干净后再开一个新进程（见 `main`）。"""
@@ -320,6 +434,7 @@ def relaunch(args: list[str] | None = None) -> None:
 
 
 def main(argv: list[str] | None = None) -> int:
+    boot = BootTimer()
     args = sys.argv[1:] if argv is None else argv     # 已由 cli 校验过
     verbose = "-v" in args or "--verbose" in args
     setup_logging("DEBUG" if verbose else "INFO")
@@ -329,15 +444,36 @@ def main(argv: list[str] | None = None) -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     assert isinstance(app, QApplication)
+    warm_in_background()                        # 越早越好：它跟后面的导入、建引擎同时跑
     app.setApplicationName("LCSAY")
     app.setQuitOnLastWindowClosed(False)        # 收进托盘时没有可见窗口，也不能退
+    app.setWindowIcon(app_icon())
+    boot.mark("QApplication")
+    boot.splash_ms = winsplash.wait_shown()     # 入口处已经开始挂了，这时多半早就出来了
+    splash = None
+    if boot.splash_ms is None:                  # 原生的没挂上（不是 Windows，或者失败了）
+        splash = show_splash(app)
+        boot.mark("启动画面")
+
+    def drop_splash() -> None:
+        frames = winsplash.stats()
+        winsplash.close()
+        if splash is not None:
+            splash.close()
+        if frames is not None:
+            count, worst, started, stalls = frames
+            stalled = "，".join(f"{at - ms:.0f}~{at:.0f}" for at, ms in stalls) or "无"
+            log.info("启动画面（%.0f ms 时开始挂）：动画 %d 帧，拼图标时相邻两帧最长隔 %.0f ms，"
+                     "卡住的时段（ms）：%s", started, count, worst, stalled)
+
     try:
-        shell = LcsayQtApp(app, verbose=verbose)
+        shell = LcsayQtApp(app, verbose=verbose, boot=boot)
+        shell.start(on_first_frame=drop_splash, fade=boot.splash_ms is not None)
     except Exception:
+        drop_splash()
         log.exception("界面启动失败")
         QMessageBox.critical(None, tr("LCSAY 启动失败"), traceback.format_exc())
         return 1
-    shell.start()
     if "--smoke-ui" in args:                    # 打包冒烟：界面起得来就退
         QTimer.singleShot(SMOKE_UI_MS, shell.quit)
     code = app.exec()

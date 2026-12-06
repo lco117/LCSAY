@@ -1,4 +1,4 @@
-"""热词回吐守卫：整句只有热词时，用一次裸解码判断这段音频里到底有没有内容。"""
+"""热词回吐守卫：结果可疑时，用一次裸解码判断这段音频里到底说了什么。"""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from lcsay.asr import Qwen3ASR, only_hotwords
+from lcsay.asr import Qwen3ASR, only_hotwords, recites_vocab
 
 VOCAB = ["浇地", "茶茶", "公主", "好尼", "乙女"]
 
@@ -71,6 +71,31 @@ def test_echo_is_dropped(method):
 def test_spoken_hotword_keeps_biased_text():
     session = FakeSession("浇地。", "教弟。")
     assert make_asr(session).transcribe(PCM).text == "浇地。"
+    assert session.calls == [True, False]
+
+
+@pytest.mark.parametrize("text, expected", [
+    ("浇地茶茶", True),
+    ("我说的是公主、好尼。", True),
+    ("茶茶浇地", False),                   # 顺序反了
+    ("浇地公主", False),                   # 词表里不相邻
+    ("浇地以后喝茶茶", False),             # 中间隔着别的话
+])
+def test_recites_vocab(text, expected):
+    assert recites_vocab(text, VOCAB) is expected
+
+
+@pytest.mark.parametrize("biased, bare", [
+    ("浇地 茶茶", "嗯。"),                                  # 整句连背
+    ("浇地 �茶茶 公主", "嗯嗯嗯嗯嗯嗯。"),
+    ("我后面哦，我说的是公主 好尼 乙女。", "我后面哦，我说的是。"),   # 话后面接着背
+    ("今天�记得浇地。", "今天记得教弟。"),               # 只有乱码
+    ("浇地。", "嗯。"),                                     # 单个热词，字数差一倍
+    ("乙女", "那我们明天再说吧"),
+])
+def test_suspicious_result_uses_bare_text(biased, bare):
+    session = FakeSession(biased, bare)
+    assert make_asr(session).transcribe(PCM).text == bare
     assert session.calls == [True, False]
 
 

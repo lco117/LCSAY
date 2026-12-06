@@ -57,9 +57,11 @@ PyInstaller → 冒烟（`--version` 与离屏启动界面）→ 打包与校验
 811 MiB 在国内单连接要十几分钟，用户分不清是卡死还是在下载，直接杀进程，
 `.part` 留在硬盘上，反馈成「装坏了」。安装器只做确定、秒级的事。
 
-语言：向导有简体中文和 English。中文翻译是 `installer/ChineseSimplified.isl`
-（取自 Inno Setup 仓库，随仓库带着，编译机不用另装）；脚本自己的文案在 `[CustomMessages]` 里中英各一份。
-升级 Inno Setup 后若编译报缺消息，从同一仓库换一份新的。
+语言：向导和界面语言一样有七种（中文 / English / 日本語 / Deutsch / 한국어 / Español / Русский）。
+语言框默认选 English、不跟随系统语言（`LanguageDetectionMethod=none` + English 排第一），覆盖安装时沿用上次选的。
+中文翻译是 `installer/ChineseSimplified.isl`（取自 Inno Setup 仓库，随仓库带着），其余用 Inno Setup 自带的；
+脚本自己的文案在 `[CustomMessages]` 里每种语言各一份，加界面语言时这里要一起加。
+升级 Inno Setup 后若编译报缺中文消息，从同一仓库换一份新的。
 
 ## 5. 模型分发
 
