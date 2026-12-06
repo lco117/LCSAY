@@ -172,6 +172,8 @@ Scrolling to the top of a session loads older lines. Open one to read it as a ch
 the right and the speaker channel on the left. The icon button at the top right hides and shows
 the people panel. Screen translation results are not logged.
 
+**Export and import:** the “···” menu in the title row has “Import sessions”, “Export all sessions” and “Select sessions to export” (tick cards, then “Export selected”); the “···” on a single card exports just that session. The export is one `.lcsay.zip` with every line (source and translation) and a readable transcript; “Also export recordings” adds the audio of each line. Voiceprints are never included, and imported people have names only.
+
 “Recording settings” has three switches:
 
 | Switch | Default | Notes |
