@@ -935,5 +935,6 @@
   "人物": "People",
   "没人说话": "Nobody spoke",
   "关闭 LCSAY？": "Close LCSAY?",
-  "后台运行时，识别和翻译照常工作。": "In the background, recognition and translation keep working."
+  "后台运行时，识别和翻译照常工作。": "In the background, recognition and translation keep working.",
+ "按人声断句（多人说话、有背景音乐时更准）": "Split sentences by voice (more accurate with several speakers or background music)"
 }

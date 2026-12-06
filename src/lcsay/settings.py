@@ -518,6 +518,9 @@ class Settings:
     # 安静房间底噪通常 < 0.003。太小会把底噪当说话（永远不裁），
     # 太大则一直裁（说话开头被切）。
     ptt_speech_rms: float = 0.008
+    # 麦克风音量阈值（类似 VRChat）：低于阈值的声音当静音，不送识别。外放时挡掉喇叭声。
+    mic_gate_enabled: bool = False
+    mic_gate_db: int = -45
     # chatbox 的「正在输入」指示：ASR 一出字就点亮，不等翻译。
     typing_indicator: bool = True
     max_speech_s: float = 12.0           # 单段硬上限
@@ -570,6 +573,8 @@ class Settings:
     speaker_hotkey: str = "shift+alt+r"
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     speaker_vad_silence_ms: int = 450
+    # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
+    speaker_use_vad: bool = True
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16
@@ -626,6 +631,10 @@ class Settings:
     ocr_target_lang: str = "zh"
     ocr_route: str = "overlay"
     ocr_hotkey: str = "shift+alt+g"
+    # 识别结果小窗固定在同一个位置（默认关：跟着每次框选的位置走）。-1 = 还没记录过
+    ocr_pin_fixed: bool = False
+    ocr_pin_x: int = -1
+    ocr_pin_y: int = -1
     # 识别完要不要顺手写剪贴板；写原文还是写译文
     ocr_clipboard: bool = False
     ocr_clipboard_mode: str = "source"      # source（识别原文）| translation（译文）
@@ -894,6 +903,9 @@ class Settings:
         if not isinstance(self.ocr_region, str):
             self.ocr_region = ""
         self.speaker_vad_silence_ms = _clamp(self.speaker_vad_silence_ms, 200, 2000)
+        self.mic_gate_db = _clamp(self.mic_gate_db, -70, -20)
+        self.ocr_pin_x = _clamp(self.ocr_pin_x, -10000, 10000)
+        self.ocr_pin_y = _clamp(self.ocr_pin_y, -10000, 10000)
         # 窗口显示配置：手工改配置文件改坏了也不能让窗口开不出来
         self.speaker_pin_width = _clamp(self.speaker_pin_width, 280, 4000)
         self.speaker_pin_height = _clamp(self.speaker_pin_height, 0, 4000)

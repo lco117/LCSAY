@@ -122,3 +122,59 @@ def test_window_overflow_forces_final():
         rolling.poll(np.full(512, 0.05, dtype=np.float32))
     assert rolling.forced_final >= 1
     assert finals
+
+
+class FakeVad:
+    """按块序号给出人声概率：voiced(i) 为真则 0.9，否则 0.05。"""
+
+    def __init__(self, voiced) -> None:
+        self.voiced = voiced
+        self.i = 0
+
+    def probability(self, block):
+        p = 0.9 if self.voiced(self.i) else 0.05
+        self.i += 1
+        return p
+
+
+def _vad_rolling(voiced, **cfg):
+    asr = ScriptedAsr(["甲乙丙丁"])
+    conf = RollingConfig(live=False, step_ms=100, min_decode_ms=100, **cfg)
+    return RollingStreamASR(asr, conf, vad=FakeVad(voiced))
+
+
+def test_vad_background_noise_does_not_block_finalize():
+    # 背景音乐一直很响（RMS 远高于阈值），但 VAD 说中间 30 块（~1 s）没人说话
+    rolling = _vad_rolling(lambda i: i < 20)
+    finals: list[str] = []
+    rolling.on_final = finals.append
+    for _ in range(50):
+        rolling.poll(np.full(512, 0.2, dtype=np.float32))
+    assert finals == ["甲乙丙丁"]
+
+
+def test_vad_valley_cut_keeps_all_audio():
+    # 说 0~99 块，第 60~69 块是缝，之后继续说；窗口上限 ~2.5 s 强切
+    rolling = _vad_rolling(lambda i: not (60 <= i < 70), max_window_s=2.5, min_silence_ms=2000)
+    finals: list[str] = []
+    audios: list[int] = []
+    rolling.on_final = lambda t: (finals.append(t), audios.append(rolling.final_audio.size))
+    total = 0
+    for _ in range(90):
+        rolling.poll(np.full(512, 0.2, dtype=np.float32))
+        total += 512
+    assert rolling.valley_cuts >= 1
+    assert finals
+    # 切点落在缝里（60~69 块之间），前半句不会把后面的话也吞进去
+    assert 60 * 512 <= audios[0] <= 70 * 512
+    assert audios[0] + rolling._ring_samples == total
+
+
+def test_without_vad_forced_cut_is_unchanged():
+    asr = ScriptedAsr(["甲乙丙丁"])
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=100, min_decode_ms=100,
+                                                  max_window_s=1.0))
+    for _ in range(60):
+        rolling.poll(np.full(512, 0.05, dtype=np.float32))
+    assert rolling.forced_final >= 1
+    assert rolling.valley_cuts == 0
