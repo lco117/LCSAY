@@ -11,7 +11,8 @@ name: release
 #      scripts/sign_and_publish.ps1 补上 .sig 并转正。zip 与校验和始终出自同一次 CI 构建。
 # 无论哪条路，都不会公开发布没有签名的 Release（客户端对它也只会引导去下载页）。
 permissions:
-  contents: write      # 唯一需要写权限的地方
+  contents: write      # 发 Release 要写权限
+  actions: read        # SignPath 的 action 要读本次运行的制品（只在启用 SignPath 时用到）
 
 on:
   push:
@@ -46,9 +47,16 @@ jobs:
       # 与 test（build.yml）共用同一个复合 action；package: true 才会真的打包。
       # 单元测试在打包之前就跑完，过不了测试就不会走到发 Release 那一步。
       # 构建产物直接留在本 job 的 dist/ 下，下一步就地发 Release。
+      # Authenticode 代码签名（SignPath Foundation）默认关闭：证书批下来之前什么都不变。
+      # 打开方法：仓库 Variables 里加 SIGNPATH_ENABLED=true 与 SIGNPATH_ORGANIZATION_ID，
+      # Secrets 里加 SIGNPATH_API_TOKEN（见 docs/RELEASE.md「Authenticode 代码签名」）。
+      # 这与下面的 Ed25519/ML-DSA 更新包签名是两回事，互不替代。
       - uses: ./.github/actions/build-win
         with:
           package: "true"
+          signpath: ${{ vars.SIGNPATH_ENABLED == 'true' && 'true' || 'false' }}
+          signpath-api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
+          signpath-organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
 
       # sign_release.py 签完会用客户端内置公钥再验一遍：secret 贴错、换了 key 没更新
       # TRUSTED_KEYS 都会在这里失败，而不是发出一个所有客户端都拒装的 Release。

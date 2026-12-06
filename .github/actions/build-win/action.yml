@@ -5,7 +5,8 @@ description: >-
   用 --require-hashes 装 —— PyPI 上「同名同版本换个 wheel」会在这一步直接失败。
   package=false：装依赖后只跑单元测试（分支 / PR 用，不打包）。
   package=true ：再产出 exe / Portable / Setup.exe / zip（发版用）。
-  全程不使用 actions/upload-artifact，产物留在 runner 的 dist/ 下，由调用方决定怎么用。
+  默认不使用 actions/upload-artifact，产物留在 runner 的 dist/ 下，由调用方决定怎么用；
+  只有开了 signpath 才会短暂上传待签 exe（留存 1 天）。
 
 inputs:
   python-version:
@@ -16,6 +17,21 @@ inputs:
     description: '"true" 时产出可发布的 dist/ 文件；"false" 时只跑测试'
     required: false
     default: "false"
+  signpath:
+    description: >-
+      "true" 时在打包中途把 exe 交给 SignPath 做 Authenticode 签名（要先在仓库设好
+      SignPath 的 secret 与变量，见 docs/RELEASE.md「Authenticode 代码签名」）。
+      默认 "false"：行为与以前完全一致。
+    required: false
+    default: "false"
+  signpath-api-token:
+    description: SignPath 的 API token（调用方传 secrets.SIGNPATH_API_TOKEN）
+    required: false
+    default: ""
+  signpath-organization-id:
+    description: SignPath 组织 ID（调用方传 vars.SIGNPATH_ORGANIZATION_ID）
+    required: false
+    default: ""
 
 runs:
   using: composite
@@ -69,7 +85,104 @@ runs:
       shell: pwsh
       run: choco install innosetup --no-progress -y
 
+    # ---- 不用 SignPath：一口气打包（与以前一样）----
     - name: 打 release 包
-      if: ${{ inputs.package == 'true' }}
+      if: ${{ inputs.package == 'true' && inputs.signpath != 'true' }}
       shell: pwsh
       run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -SkipBuild
+
+    # ---- 用 SignPath：exe → 签 → zip/Setup → 签 Setup → 算校验和 → 再签更新包 ----
+    # 顺序不能换：代码签名会改 exe 的字节，SHA256SUMS 必须在所有 exe 签完之后才算，
+    # 否则更新器会因为哈希对不上而拒装。
+    # 例外：这里要用 actions/upload-artifact 把待签文件交给 SignPath（它只认 GitHub 制品），
+    # 所以留存期设成 1 天，用完即过期，占用的配额很小。
+    - name: 收集待签 exe（主程序 + Portable）
+      if: ${{ inputs.package == 'true' && inputs.signpath == 'true' }}
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force signpath/unsigned-app | Out-Null
+        Copy-Item dist/LCSAY/LCSAY.exe signpath/unsigned-app/
+        Get-ChildItem dist -Filter 'LCSAY-*-win64-Portable.exe' | Copy-Item -Destination signpath/unsigned-app/
+        Get-ChildItem signpath/unsigned-app
+
+    - name: 上传待签 exe
+      id: upload-app
+      if: ${{ inputs.package == 'true' && inputs.signpath == 'true' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: unsigned-app
+        path: signpath/unsigned-app/*
+        retention-days: 1
+        if-no-files-found: error
+
+    - name: SignPath 签主程序与 Portable
+      if: ${{ inputs.package == 'true' && inputs.signpath == 'true' }}
+      uses: signpath/github-action-submit-signing-request@v1
+      with:
+        api-token: ${{ inputs.signpath-api-token }}
+        organization-id: ${{ inputs.signpath-organization-id }}
+        project-slug: lcsay
+        signing-policy-slug: release-signing
+        artifact-configuration-slug: exe
+        github-artifact-id: ${{ steps.upload-app.outputs.artifact-id }}
+        wait-for-completion: true
+        output-artifact-directory: signpath/signed-app
+
+    - name: 用已签的 exe 替换，再打 zip 与 Setup.exe
+      if: ${{ inputs.package == 'true' && inputs.signpath == 'true' }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        Copy-Item signpath/signed-app/LCSAY.exe dist/LCSAY/LCSAY.exe -Force
+        Get-ChildItem signpath/signed-app -Filter 'LCSAY-*-Portable.exe' | Copy-Item -Destination dist -Force
+        # 断言真的签上了，别把没签的包发出去
+        foreach ($f in @(Get-Item dist/LCSAY/LCSAY.exe) + @(Get-ChildItem dist -Filter 'LCSAY-*-Portable.exe')) {
+          $st = (Get-AuthenticodeSignature $f.FullName).Status
+          if ($st -ne 'Valid') { throw "$($f.Name) 签名状态是 $st，不是 Valid" }
+        }
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -SkipBuild -Stage package
+        if ($LASTEXITCODE -ne 0) { throw "打包失败" }
+
+    - name: 收集待签 Setup.exe
+      if: ${{ inputs.package == 'true' && inputs.signpath == 'true' }}
+      shell: pwsh
+      run: |
+        New-Item -ItemType Directory -Force signpath/unsigned-setup | Out-Null
+        $setup = Get-ChildItem dist -Filter 'LCSAY-*-win64-Setup.exe'
+        if (-not $setup) { throw "没有生成 Setup.exe" }
+        $setup | Copy-Item -Destination signpath/unsigned-setup/
+
+    - name: 上传待签 Setup.exe
+      id: upload-setup
+      if: ${{ inputs.package == 'true' && inputs.signpath == 'true' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: unsigned-setup
+        path: signpath/unsigned-setup/*
+        retention-days: 1
+        if-no-files-found: error
+
+    - name: SignPath 签 Setup.exe
+      if: ${{ inputs.package == 'true' && inputs.signpath == 'true' }}
+      uses: signpath/github-action-submit-signing-request@v1
+      with:
+        api-token: ${{ inputs.signpath-api-token }}
+        organization-id: ${{ inputs.signpath-organization-id }}
+        project-slug: lcsay
+        signing-policy-slug: release-signing
+        artifact-configuration-slug: exe
+        github-artifact-id: ${{ steps.upload-setup.outputs.artifact-id }}
+        wait-for-completion: true
+        output-artifact-directory: signpath/signed-setup
+
+    - name: 换上已签 Setup.exe，算校验和并签更新包
+      if: ${{ inputs.package == 'true' && inputs.signpath == 'true' }}
+      shell: pwsh
+      run: |
+        $ErrorActionPreference = 'Stop'
+        Get-ChildItem signpath/signed-setup -Filter 'LCSAY-*-win64-Setup.exe' | Copy-Item -Destination dist -Force
+        foreach ($f in Get-ChildItem dist -Filter 'LCSAY-*-win64-Setup.exe') {
+          $st = (Get-AuthenticodeSignature $f.FullName).Status
+          if ($st -ne 'Valid') { throw "$($f.Name) 签名状态是 $st，不是 Valid" }
+        }
+        powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_release.ps1 -SkipBuild -Stage sums

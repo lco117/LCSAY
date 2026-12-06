@@ -10,7 +10,14 @@ param(
     [string]$Version = "",
     [switch]$SkipBuild,
     [switch]$SkipZip,
-    [switch]$Portable
+    [switch]$Portable,
+    # 分阶段（给 SignPath 代码签名插手用，见 docs/RELEASE.md「Authenticode 代码签名」）：
+    #   all     默认，一口气做完（本机出包照旧）
+    #   package 只打 zip 与 Setup.exe，不算校验和、不签名
+    #   sums    只对 dist\ 里现有的 zip/exe 算 SHA256SUMS 并签名
+    # 代码签名会改变 exe 的字节，所以校验和必须在所有 exe 签完之后才算。
+    [ValidateSet("all", "package", "sums")]
+    [string]$Stage = "all"
 )
 
 # 让中文在 PowerShell 5.1 窗口里正常显示
@@ -27,7 +34,7 @@ if (-not $Version) {
 if (-not $Version) { throw "无法确定版本号，请用 -Version 指定" }
 Write-Host "版本：$Version" -ForegroundColor Cyan
 
-if (-not $SkipBuild) {
+if ($Stage -ne "sums" -and -not $SkipBuild) {
     & (Join-Path $PSScriptRoot "build_exe.ps1")
     if ($LASTEXITCODE -ne 0) { throw "构建失败" }
     if ($Portable) {
@@ -38,8 +45,9 @@ if (-not $SkipBuild) {
 
 $dist = Join-Path $root "dist"
 $appDir = Join-Path $dist "LCSAY"
-if (-not (Test-Path (Join-Path $appDir "LCSAY.exe"))) { throw "缺少 dist\LCSAY\LCSAY.exe" }
+if ($Stage -ne "sums" -and -not (Test-Path (Join-Path $appDir "LCSAY.exe"))) { throw "缺少 dist\LCSAY\LCSAY.exe" }
 
+if ($Stage -ne "sums") {
 # 便携包：exe + 一键安装脚本 + 文档
 foreach ($doc in @("README.md", "README_CN.md", "LICENSE", "THIRD_PARTY_NOTICES.md")) {
     Copy-Item (Join-Path $root $doc) $appDir -Force
@@ -75,6 +83,7 @@ if ($iscc) {
 } else {
     Write-Host "未找到 Inno Setup 6，跳过 Setup.exe（只有 zip）" -ForegroundColor Yellow
 }
+}
 
 # 校验和（不依赖 Get-FileHash：受限环境里那个 cmdlet 可能不存在）
 function Get-Sha256([string]$Path) {
@@ -86,6 +95,11 @@ function Get-Sha256([string]$Path) {
         $stream.Dispose()
         $sha.Dispose()
     }
+}
+
+if ($Stage -eq "package") {
+    Write-Host "已打包（Stage=package）：校验和与签名留给后续的 -Stage sums" -ForegroundColor Green
+    exit 0
 }
 
 $sums = Join-Path $dist "SHA256SUMS.txt"

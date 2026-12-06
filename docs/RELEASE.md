@@ -349,3 +349,34 @@ pip install -e . --no-deps --no-build-isolation
 - 更新依赖时先看 `pip index versions <包>`，改版本 → 重生成 → 本地跑一遍
   `pytest` 再提。lock 只覆盖 Windows + 3.13；其它平台上请直接用
   `requirements-dev.txt`（不保证与出包一致）。
+
+## Authenticode 代码签名（SignPath Foundation，证书批下来后再开）
+
+这和上面「更新包签名」（Ed25519 + ML-DSA，保护更新通道）是两回事：它让 Windows 的
+SmartScreen / 浏览器下载提示里显示发布者，**不替代**更新包签名，两者并存。
+
+**现状：开关默认关。** 不设下面的变量，`release.yml` 的行为与以前完全一致。
+
+### 申请与开启
+
+1. 在 <https://signpath.org> 申请开源项目（需要仓库公开、OSI 许可证、已发布过、
+   [`CODE_SIGNING_POLICY.md`](../CODE_SIGNING_POLICY.md) 已放在仓库首页可见处）。
+2. 批准后在 SignPath 里建项目 `lcsay`、签名策略 `release-signing`、制品配置 `exe`
+   （把 zip 里每个 `.exe` 用 Authenticode 签；slug 要与
+   `.github/actions/build-win/action.yml` 里一致，不一致就改其中一边）。
+3. 在 SignPath 里把 GitHub 设为受信任的构建系统，并限定只签 `release.yml` 从 `v*` 标签构建的产物。
+4. 仓库 Settings → Secrets and variables → Actions：
+   - Secret `SIGNPATH_API_TOKEN`
+   - Variable `SIGNPATH_ORGANIZATION_ID`
+   - Variable `SIGNPATH_ENABLED` = `true`（最后再设，这是总开关）
+
+### 流程（打开后）
+
+`build_exe` / `build_portable` → 把 `LCSAY.exe` 与 Portable.exe 交 SignPath 签 → 用签好的 exe
+打 zip、编 Setup.exe（`build_release.ps1 -Stage package`）→ 再签 Setup.exe →
+对**签完之后的**文件算 `SHA256SUMS.txt` 并做更新包签名（`-Stage sums`）→ 发 Release。
+
+铁律：校验和必须在所有 exe 签完之后才算，否则更新器会因哈希对不上拒装。
+签名这一段**没有在真实 SignPath 上跑过**，首次启用请先用测试标签在私有 fork 演练，
+并确认 `Get-AuthenticodeSignature` 的断言通过。启用 SignPath 时 CI 会短暂用到
+`actions/upload-artifact`（留存 1 天），这是它与「全程不占 Actions 配额」那条的唯一例外。
