@@ -34,13 +34,13 @@ def _page(qtbot, ctx):
     return win, win.current_page
 
 
-def test_gate_defaults_off_and_toggle_persists(qtbot, ctx):
+def test_gate_defaults_off_and_has_no_switch(qtbot, ctx):
     _win, page = _page(qtbot, ctx)
-    assert ctx.settings.mic_gate_enabled is False
-    assert not page.gate_switch.isChecked()
-    page.gate_switch.setChecked(True)
-    assert ctx.settings.mic_gate_enabled is True
-    assert page.meter.gate_on
+    assert ctx.settings.mic_gate_db == -70
+    assert not page.meter.gate_on                  # 最左端 = 不过滤，不画圆点
+    assert page.gate_label.text() == "关闭"
+    assert not hasattr(page, "gate_switch")
+    assert page.meter.cursor().shape() == Qt.CursorShape.PointingHandCursor
 
 
 def test_drag_sets_threshold_in_range(qtbot, ctx):
@@ -48,8 +48,12 @@ def test_drag_sets_threshold_in_range(qtbot, ctx):
     bar = page.meter
     qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(bar.width() // 2, 10))
     assert -50 <= ctx.settings.mic_gate_db <= -40            # 条中点 ≈ -45 dB
+    assert bar.gate_on
     assert page.gate_label.text() == f"{ctx.settings.mic_gate_db} dB"
     qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(bar.width() + 50, 10))
     assert ctx.settings.mic_gate_db == -20                   # 拖出右边也夹在量程内
+    qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(-50, 10))
+    assert ctx.settings.mic_gate_db == -70                   # 拖回最左 = 关
+    assert not bar.gate_on and page.gate_label.text() == "关闭"
     bar.set_level(0.8)
     assert bar.shown > 0

@@ -519,8 +519,8 @@ class Settings:
     # 太大则一直裁（说话开头被切）。
     ptt_speech_rms: float = 0.008
     # 麦克风音量阈值（类似 VRChat）：低于阈值的声音当静音，不送识别。外放时挡掉喇叭声。
-    mic_gate_enabled: bool = False
-    mic_gate_db: int = -45
+    # -70 dB（条的最左端）= 不过滤，所以没有单独的开关
+    mic_gate_db: int = -70
     # chatbox 的「正在输入」指示：ASR 一出字就点亮，不等翻译。
     typing_indicator: bool = True
     max_speech_s: float = 12.0           # 单段硬上限

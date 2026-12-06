@@ -137,24 +137,29 @@ GATE_MIN_DB, GATE_MAX_DB = -70, -20     # 与 audio.level_ratio 同一把尺
 
 
 class ThresholdBar(QWidget):
-    """放大的横向电平条 + 可拖的音量阈值线。
+    """放大的横向电平条 + 可拖的音量阈值圆点。
 
-    条的长度是实时输入电平（`level_ratio`，-70 ~ -20 dB）；竖线是阈值，
-    条没越过竖线的部分画成灰色，一眼看出「现在这个音量会不会被收」。
+    条的长度是实时输入电平（`level_ratio`，-70 ~ -20 dB）；圆点是阈值。
+    圆点在最左端表示「不过滤」，此时不画圆点；拖开后，条没越过圆点的部分画成灰色，
+    一眼看出「现在这个音量会不会被收」。
     """
 
     threshold_changed = Signal(int)
+    HANDLE_R = 8
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.shown = 0.0
-        self.threshold_db = -45
-        self.gate_on = False
-        self.setFixedHeight(24)
+        self.threshold_db = GATE_MIN_DB
+        self.setFixedHeight(28)
         self.setMinimumWidth(180)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setCursor(Qt.CursorShape.SizeHorCursor)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setAccessibleName(tr("音量阈值"))
+
+    @property
+    def gate_on(self) -> bool:
+        return self.threshold_db > GATE_MIN_DB
 
     @staticmethod
     def ratio_of(db: float) -> float:
@@ -173,13 +178,13 @@ class ThresholdBar(QWidget):
             self.threshold_db = db
             self.update()
 
-    def set_gate_on(self, on: bool) -> None:
-        if on != self.gate_on:
-            self.gate_on = on
-            self.update()
+    def _track(self) -> tuple[float, float]:
+        """圆点能走的横向范围（两端留出圆点半径，圆点不会被裁掉）。"""
+        return float(self.HANDLE_R), float(self.width() - self.HANDLE_R)
 
     def _db_at(self, x: float) -> int:
-        ratio = max(0.0, min(1.0, x / max(1, self.width())))
+        left, right = self._track()
+        ratio = max(0.0, min(1.0, (x - left) / max(1.0, right - left)))
         return round(GATE_MIN_DB + ratio * (GATE_MAX_DB - GATE_MIN_DB))
 
     def _drag(self, event) -> None:
@@ -202,28 +207,31 @@ class ThresholdBar(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        full = QRectF(self.rect())
-        bar = QRectF(0, full.height() / 2 - 6, full.width(), 12)
+        left, right = self._track()
+        bar = QRectF(left, self.height() / 2 - 6, right - left, 12)
         radius = bar.height() / 2
         painter.setBrush(QColor(t.track))
         painter.drawRoundedRect(bar, radius, radius)
-        mark = full.width() * self.ratio_of(self.threshold_db)
+        mark = left + (right - left) * self.ratio_of(self.threshold_db)
         if self.shown > 0.01:
             width = max(bar.height(), bar.width() * self.shown)
             fill = QRectF(bar.left(), bar.top(), width, bar.height())
-            painter.setBrush(QColor(t.dim))
-            painter.drawRoundedRect(fill, radius, radius)
-            if not self.gate_on or fill.right() > mark:
-                # 越过阈值的部分（没开阈值时整条）亮色；没越过的灰色
-                painter.save()
-                painter.setClipRect(QRectF(mark if self.gate_on else 0, 0,
-                                           full.width(), full.height()))
-                painter.setBrush(QColor(t.accent))
+            if self.gate_on:
+                painter.setBrush(QColor(t.dim))          # 没越过圆点的部分：会被丢掉
                 painter.drawRoundedRect(fill, radius, radius)
-                painter.restore()
-        line = QColor(t.accent if self.gate_on else t.dim)
-        painter.setBrush(line)
-        painter.drawRoundedRect(QRectF(mark - 1.5, 1, 3, full.height() - 2), 1.5, 1.5)
+            painter.save()
+            painter.setClipRect(QRectF(mark if self.gate_on else 0, 0,
+                                       self.width(), self.height()))
+            painter.setBrush(QColor(t.accent))
+            painter.drawRoundedRect(fill, radius, radius)
+            painter.restore()
+        if self.gate_on:
+            r = self.HANDLE_R
+            cy = self.height() / 2
+            painter.setBrush(QColor(t.accent))
+            painter.drawEllipse(QRectF(mark - r, cy - r, 2 * r, 2 * r))
+            painter.setBrush(QColor("#ffffff"))
+            painter.drawEllipse(QRectF(mark - r / 2, cy - r / 2, r, r))
         painter.end()
 
 
