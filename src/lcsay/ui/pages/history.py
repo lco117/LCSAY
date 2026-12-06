@@ -2,8 +2,8 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer
-from PySide6.QtWidgets import QApplication, QStackedWidget, QWidget
+from PySide6.QtCore import Qt, QTimer
+from PySide6.QtWidgets import QApplication, QProgressDialog, QStackedWidget, QWidget
 
 from ...i18n import tr
 from ..context import AppContext
@@ -12,6 +12,7 @@ from ..history.hub import Hub
 from ..history.list_view import SessionList
 from ..history.player import PlayerBar
 from ..history.setup_view import SetupView
+from ..history.transfer import ask_export, ask_import
 from ..history.voices_view import VoicesView
 from . import Page, PageSpec
 
@@ -37,9 +38,13 @@ class HistoryPage(Page):
         self.sessions.opened.connect(self.open_session)
         self.sessions.voices_requested.connect(lambda: self.show_view(self.voices))
         self.sessions.settings_requested.connect(lambda: self.show_view(self.setup))
+        self.sessions.import_requested.connect(lambda: ask_import(self.hub, self))
+        self.sessions.export_requested.connect(
+            lambda sids: ask_export(self.hub, self, sids or None))
         for view in (self.chat, self.voices, self.setup):
             view.back.connect(lambda: self.show_view(self.sessions))
         self.hub.changed.connect(self.refresh)
+        self._progress: QProgressDialog | None = None
 
         self._later = QTimer(self)
         self._later.setSingleShot(True)
@@ -91,6 +96,64 @@ class HistoryPage(Page):
                 self._later.start()
         elif name == "history_assigned":
             self._assigned(data)
+        elif name == "history_transfer":
+            self._transfer(data)
+
+    def _progress_dialog(self, exporting: bool) -> QProgressDialog:
+        """导出 / 导入时的进度窗：能点「取消」。"""
+        dialog = self._progress
+        if dialog is None:
+            dialog = QProgressDialog(tr("正在导出…") if exporting else tr("正在导入…"),
+                                     tr("取消"), 0, 100, self.window())
+            dialog.setWindowTitle(tr("导出会话") if exporting else tr("导入会话"))
+            dialog.setWindowModality(Qt.WindowModality.WindowModal)
+            dialog.setMinimumDuration(0)
+            dialog.setAutoClose(False)
+            dialog.setAutoReset(False)
+            dialog.canceled.connect(self._cancel_transfer)
+            self._progress = dialog
+        return dialog
+
+    def _cancel_transfer(self) -> None:
+        self.hub.cancel_transfer()
+        if self._progress is not None:
+            self._progress.setLabelText(tr("正在取消…"))
+            self._progress.setCancelButton(None)
+
+    def _close_progress(self) -> None:
+        dialog, self._progress = self._progress, None
+        if dialog is not None:
+            dialog.canceled.disconnect()
+            dialog.close()
+            dialog.deleteLater()
+
+    def _transfer(self, data: dict) -> None:
+        exporting = data.get("what") == "export"
+        state = data.get("state")
+        if state == "progress":
+            dialog = self._progress_dialog(exporting)
+            dialog.setValue(int(data.get("percent", 0)))
+            return
+        self._close_progress()
+        self.hub.transfer_finished()
+        if state == "error":
+            err = str(data.get("error", ""))[:80]
+            self.ctx.flash(tr("导出失败：{err}", err=err) if exporting
+                           else tr("导入失败：{err}", err=err))
+        elif data.get("cancelled"):
+            self.ctx.flash(tr("已取消导出") if exporting else
+                           tr("已取消导入，已导入 {n} 场", n=data.get("imported", 0)))
+        elif exporting:
+            self.ctx.flash(tr("已导出 {n} 场到 {name}", n=data.get("count", 0),
+                              name=data.get("name", "")))
+        else:
+            text = tr("已导入 {n} 场，跳过 {skipped} 场（本机已有）",
+                      n=data.get("imported", 0), skipped=data.get("skipped", 0))
+            if data.get("failed"):
+                text += tr("；{failed} 场失败：{err}", failed=data["failed"],
+                           err=str(data.get("reason", ""))[:60])
+            self.ctx.flash(text)
+        self.refresh()
 
     def _assigned(self, data: dict) -> None:
         if data.get("error"):

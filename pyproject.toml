@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "lcsay"
-version = "1.3.0"
+dynamic = ["version"]
 description = "实时语音翻译核心：Qwen3-ASR + Index-Translate，输出到 VRChat chatbox / 悬浮字幕 / 剪贴板"
 readme = "README.md"
 requires-python = ">=3.10"
@@ -59,6 +59,10 @@ lcsay = "lcsay.cli:main"
 Homepage = "https://github.com/lco117/LCSAY"
 Issues = "https://github.com/lco117/LCSAY/issues"
 
+[tool.hatch.version]
+# 版本号唯一来源：src/lcsay/__init__.py 的 __version__（构建脚本、安装包都读它）。
+path = "src/lcsay/__init__.py"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/lcsay"]
 
@@ -70,6 +74,18 @@ testpaths = ["tests"]
 addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]
 
+
+[tool.coverage.run]
+# 只统计本包；分支覆盖才看得出 engine.py 里没走过的 if/except。
+source = ["lcsay"]
+branch = true
+
+[tool.coverage.report]
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
 
 [tool.ruff]
 # 与 .editorconfig / 现有代码风格一致：100 列。
@@ -121,6 +137,7 @@ files = [
     "src/lcsay/audio.py",
     "src/lcsay/cache.py",
     "src/lcsay/chunking.py",
+    "src/lcsay/diagnostics.py",
     "src/lcsay/downloader.py",
     "src/lcsay/gpulib.py",
     "src/lcsay/ed25519.py",

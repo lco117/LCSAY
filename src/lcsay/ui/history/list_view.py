@@ -89,12 +89,16 @@ class SessionList(QWidget):
     opened = Signal(str)
     voices_requested = Signal()
     settings_requested = Signal()
+    import_requested = Signal()
+    export_requested = Signal(list)      # 要导出的会话 id；空表 = 全部
 
     def __init__(self, hub: Hub, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.hub = hub
         self.limit = PAGE_SIZE
         self.cards: dict[str, ClickFrame] = {}
+        self.picking = False                        # 多选模式：点一下是勾选，不是打开
+        self.picked: set[str] = set()
         self.columns = 0
         self._days: list[tuple[QGridLayout, list[ClickFrame]]] = []
         self.rows: list[list[QWidget]] = []         # 列表样式的各行单元格（含表头）
@@ -145,6 +149,38 @@ class SessionList(QWidget):
         filters.addWidget(self.favorite)
         filters.addWidget(self.search, 1)
         column.addLayout(filters)
+
+        tools = QHBoxLayout()                       # 多选、导入、导出：单独一行，窄窗口也放得下
+        tools.addStretch(1)
+        self.pick = QPushButton(tr("选择"), self)
+        self.pick.setProperty("kind", "chip")
+        self.pick.setCheckable(True)
+        self.pick.clicked.connect(lambda on: self.set_picking(bool(on)))
+        load = QPushButton(tr("导入"), self)
+        load.clicked.connect(self.import_requested)
+        save = QPushButton(tr("导出"), self)
+        save.clicked.connect(lambda: self.export_requested.emit([]))
+        for button in (self.pick, load, save):
+            tools.addWidget(button)
+        column.addLayout(tools)
+
+        self.picks = QFrame(self)                   # 多选时的操作条
+        bar = QHBoxLayout(self.picks)
+        bar.setContentsMargins(0, 0, 0, 0)
+        self.picked_label = QLabel("", self.picks)
+        bar.addWidget(self.picked_label)
+        bar.addStretch(1)
+        every = QPushButton(tr("全选"), self.picks)
+        every.clicked.connect(self._pick_all)
+        self.export_picked = QPushButton(tr("导出所选…"), self.picks)
+        self.export_picked.clicked.connect(
+            lambda: self.export_requested.emit(sorted(self.picked)))
+        done = QPushButton(tr("完成"), self.picks)
+        done.clicked.connect(lambda: self.set_picking(False))
+        for button in (every, self.export_picked, done):
+            bar.addWidget(button)
+        self.picks.setVisible(False)
+        column.addWidget(self.picks)
 
         scroll = QScrollArea(self)
         scroll.setWidgetResizable(True)
@@ -224,6 +260,9 @@ class SessionList(QWidget):
             more.clicked.connect(self._more)
             self.list.addWidget(more)
         self.list.addStretch(1)
+        if self.picking:
+            self.picked &= set(self.cards)          # 筛掉的会话不算选中
+            self._picks_changed()
         self.columns = 0
         self._fit()
 
@@ -376,9 +415,47 @@ class SessionList(QWidget):
 
     def _frame(self, sid: str, role: str) -> ClickFrame:
         frame = ClickFrame(role, self)
-        frame.clicked.connect(lambda: self.opened.emit(sid))
+        frame.clicked.connect(lambda: self._clicked(sid))
         self.cards[sid] = frame
+        self._mark(frame, sid)
         return frame
+
+    def _clicked(self, sid: str) -> None:
+        if not self.picking:
+            self.opened.emit(sid)
+            return
+        self.picked.symmetric_difference_update({sid})
+        frame = self.cards.get(sid)
+        if frame is not None:
+            self._mark(frame, sid)
+        self._picks_changed()
+
+    def _mark(self, frame: QFrame, sid: str) -> None:
+        on = self.picking and sid in self.picked
+        if bool(frame.property("picked")) != on:
+            frame.setProperty("picked", on)
+            frame.style().unpolish(frame)
+            frame.style().polish(frame)
+
+    def set_picking(self, on: bool) -> None:
+        self.picking = on
+        self.pick.setChecked(on)
+        if not on:
+            self.picked.clear()
+        for sid, frame in self.cards.items():
+            self._mark(frame, sid)
+        self._picks_changed()
+
+    def _pick_all(self) -> None:
+        self.picked = set(self.cards)
+        for sid, frame in self.cards.items():
+            self._mark(frame, sid)
+        self._picks_changed()
+
+    def _picks_changed(self) -> None:
+        self.picks.setVisible(self.picking)
+        self.picked_label.setText(tr("已选 {n} 场", n=len(self.picked)))
+        self.export_picked.setEnabled(bool(self.picked))
 
     def _star(self, item: dict, parent: QWidget) -> QWidget:
         star = star_button(bool(item["pinned"]), parent)
@@ -530,6 +607,8 @@ class SessionList(QWidget):
         label = tr("取消收藏") if item["pinned"] else tr("收藏（录音不会被自动清理）")
         menu.addAction(label).triggered.connect(
             lambda: self.hub.set_favorite(sid, not item["pinned"]))
+        menu.addAction(tr("导出这场会话…")).triggered.connect(
+            lambda: self.export_requested.emit([sid]))
         menu.addAction(tr("删除这场会话")).triggered.connect(
             lambda: self.hub.delete_session(sid))
         menu.popup(at)

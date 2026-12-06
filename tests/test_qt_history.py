@@ -374,3 +374,64 @@ def test_voices_and_setup_views(page):
 
 def test_guess_languages():
     assert guess_languages(["こんにちは", "你好", "你好吗", "hello", "…"]) == ["zh", "ja", "en"]
+
+
+def test_export_then_import_through_the_hub(qtbot, page, tmp_path):
+    """界面这一层：Hub 后台导出 → 删掉 → 导入，事件回到页面后列表里又有这一场。"""
+    store = page.hub.store
+    target = tmp_path / "out.lcsay.zip"
+    page.hub.export_sessions([page.sid], str(target), True)
+    qtbot.waitUntil(lambda: target.exists() and not page.hub._transferring, timeout=10000)
+    store.delete_session(page.sid)
+    assert store.sessions() == []
+    page.hub.import_package(str(target))
+    qtbot.waitUntil(lambda: len(store.sessions()) == 1 and not page.hub._transferring,
+                    timeout=10000)
+    assert any(line["src"] == "我说的话" for line in store.lines(store.sessions()[0]["id"]))
+
+
+def test_multi_select_exports_only_the_picked(qtbot, page, monkeypatch):
+    store = page.hub.store
+    other = store.new_session()
+    store.add_line(other, "mic", "另一场")
+    page.sessions.render_list()
+    sessions = page.sessions
+    sessions.pick.click()
+    assert sessions.picking and not sessions.export_picked.isEnabled()
+    sessions.cards[page.sid].clicked.emit()
+    assert sessions.picked == {page.sid} and sessions.export_picked.isEnabled()
+    assert sessions.cards[page.sid].property("picked") is True
+    asked = []
+    monkeypatch.setattr("lcsay.ui.pages.history.ask_export",
+                        lambda _hub, _parent, sids=None: asked.append(sids))
+    sessions.export_picked.click()
+    assert asked == [[page.sid]]
+    sessions.cards[other].clicked.emit()
+    sessions.cards[other].clicked.emit()               # 再点一次取消
+    assert sessions.picked == {page.sid}
+    sessions.set_picking(False)
+    assert not sessions.picked and not sessions.picks.isVisible()
+    opened = []
+    sessions.opened.connect(opened.append)
+    sessions.cards[page.sid].clicked.emit()
+    assert opened == [page.sid]
+
+
+def test_cancel_export_from_the_progress_dialog(qtbot, page, tmp_path):
+    target = tmp_path / "never.zip"
+    page.hub.cancel_transfer()                         # 先占位，下面 _transfer 会换新的事件
+    import threading
+    gate = threading.Event()
+    real = page.hub.store.lines
+
+    def slow(sid):
+        gate.wait(5)
+        return real(sid)
+
+    page.hub.store.lines = slow
+    page.hub.export_sessions([page.sid], str(target), True)
+    qtbot.waitUntil(lambda: page._progress is not None, timeout=5000)
+    page._progress.canceled.emit()
+    gate.set()
+    qtbot.waitUntil(lambda: not page.hub._transferring, timeout=10000)
+    assert not target.exists() and page._progress is None

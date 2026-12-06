@@ -18,12 +18,6 @@ config.local.json
 logs/
 *.log
 
-# Tauri / 前端
-app/node_modules/
-app/dist/
-app/src-tauri/target/
-app/src-tauri/gen/
-
 # 系统
 .DS_Store
 Thumbs.db
@@ -52,3 +46,7 @@ _wiz/
 
 # 临时参考资料（克隆的外部项目、实验脚本与模型），不进版本库
 scratch/
+
+# 覆盖率产物
+.coverage
+coverage.xml

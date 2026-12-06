@@ -58,12 +58,35 @@ runs:
       shell: pwsh
       run: python -c "import ssl; print(ssl.OPENSSL_VERSION); assert ssl.OPENSSL_VERSION_INFO >= (3, 5)"
 
+    # 分支 / PR（package=false）顺带出覆盖率：只汇报、不设门槛，先看清盲区在哪。
+    # 发版（package=true）不测覆盖率，少一道开销，也不让它影响出包。
     - name: 单元测试
       shell: pwsh
       env:
         # 界面测试走 Qt 离屏平台：runner 上没有交互桌面
         QT_QPA_PLATFORM: offscreen
-      run: python -m pytest -q
+      run: |
+        if ('${{ inputs.package }}' -eq 'true') {
+          python -m pytest -q
+        } else {
+          python -m pytest -q --cov --cov-report=term:skip-covered --cov-report=xml
+        }
+        if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+
+    - name: 覆盖率摘要
+      if: ${{ always() && inputs.package != 'true' && hashFiles('coverage.xml') != '' }}
+      shell: pwsh
+      run: |
+        "## 测试覆盖率（仅汇报，无门槛）" | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+        python -m coverage report --format=markdown --skip-covered | Out-File $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+    - name: 上传覆盖率 XML
+      if: ${{ always() && inputs.package != 'true' && hashFiles('coverage.xml') != '' }}
+      uses: actions/upload-artifact@v4
+      with:
+        name: coverage-xml
+        path: coverage.xml
+        retention-days: 7
 
     # 文档也是产出物：链接失效、中英章节数对不上、图片改名没跟上，都在这里拦。
     - name: 文档一致性检查（README / USAGE）
