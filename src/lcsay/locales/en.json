@@ -973,5 +973,10 @@
   "正在导出…": "Exporting…",
   "正在导入…": "Importing…",
   "已取消导出": "Export cancelled",
-  "已取消导入，已导入 {n} 场": "Import cancelled; {n} sessions were already imported"
+  "已取消导入，已导入 {n} 场": "Import cancelled; {n} sessions were already imported",
+  "导出诊断包": "Export diagnostics",
+  "诊断包": "Diagnostics",
+  "把版本、设备和日志打成一个 zip，方便发给开发者排查。密钥、用户名和词表内容已去掉；发出前可以先解压看一眼。": "Bundles version, devices and logs into one zip for the developers. Keys, user names and word-list contents are stripped; you can unzip and look before sending.",
+  "导出诊断包失败：{err}": "Could not export diagnostics: {err}",
+  "诊断包已保存：{name}": "Diagnostics saved: {name}"
 }

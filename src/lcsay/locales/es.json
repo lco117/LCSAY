@@ -973,5 +973,10 @@
   "正在导出…": "Exportando…",
   "正在导入…": "Importando…",
   "已取消导出": "Exportación cancelada",
-  "已取消导入，已导入 {n} 场": "Importación cancelada; ya se importaron {n} sesiones"
+  "已取消导入，已导入 {n} 场": "Importación cancelada; ya se importaron {n} sesiones",
+  "导出诊断包": "Exportar diagnóstico",
+  "诊断包": "Diagnóstico",
+  "把版本、设备和日志打成一个 zip，方便发给开发者排查。密钥、用户名和词表内容已去掉；发出前可以先解压看一眼。": "Reúne versión, dispositivos y registros en un zip para los desarrolladores. Se quitan claves, nombres de usuario y el contenido de las listas de palabras; puedes descomprimirlo y revisarlo antes de enviarlo.",
+  "导出诊断包失败：{err}": "No se pudo exportar el diagnóstico: {err}",
+  "诊断包已保存：{name}": "Diagnóstico guardado: {name}"
 }

@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import re
-import tomllib
 from pathlib import Path
 
 import lcsay
@@ -12,10 +11,13 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 def test_pyproject_reads_version_dynamically():
-    cfg = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    assert "version" not in cfg["project"], "pyproject 不要再写死 version"
-    assert "version" in cfg["project"]["dynamic"]
-    assert cfg["tool"]["hatch"]["version"]["path"] == "src/lcsay/__init__.py"
+    # 不用 tomllib：项目最低支持 3.10，标准库里还没有它
+    text = (ROOT / "pyproject.toml").read_text(encoding="utf-8")
+    project = text.split("[project]", 1)[1].split("\n[", 1)[0]
+    assert not re.search(r"(?m)^version\s*=", project), "pyproject 不要再写死 version"
+    assert 'dynamic = ["version"]' in project
+    assert re.search(r'(?m)^\[tool\.hatch\.version\]\s*\n(#.*\n)*path = "src/lcsay/__init__\.py"',
+                     text)
 
 
 def test_version_is_semver():

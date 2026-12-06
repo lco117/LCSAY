@@ -104,6 +104,7 @@ chatbox / 悬浮字幕 / 剪贴板。目标用户是自己坐在电脑前、想�
 - **边界用 `tests/conftest.py` 的 `FakeTranslator`**，别把被测逻辑本身 mock 掉。
 - **修复必须带一个「修之前红」的测试**。只改代码不带测试的 bug 修复会被要求补上。
 - **界面改动请真跑一次**。`scripts/make_demo_gif.py` 生成动图、`scripts/make_screenshots.py` 出截图，贴到 PR 里比文字描述有用。
+- **看覆盖率**：`pytest --cov --cov-report=term-missing`（分支覆盖，配置在 pyproject 的 `[tool.coverage]`）。CI 在 PR 的 Summary 里贴一份，只汇报、不设门槛——用它找没被测到的分支，别为了数字写没断言的测试。
 
 ## 改依赖
 

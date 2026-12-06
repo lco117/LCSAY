@@ -5,12 +5,20 @@
 from __future__ import annotations
 
 import webbrowser
+from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QIcon, QKeyEvent, QMouseEvent
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QWidget,
+)
 
-from ... import __version__
+from ... import __version__, diagnostics
 from ...hotkey import HotkeyError, bare_key_allowed, canonical, format_hotkey, parse_hotkey
 from ...i18n import LANGUAGES as UI_LANGUAGES
 from ...i18n import current_language, set_language, tr
@@ -282,8 +290,12 @@ class AboutPage(Page):
         open_logs.clicked.connect(lambda: self.ctx.open_path(logs_dir()))
         wizard = QPushButton(tr("首次设置向导"), card)
         wizard.clicked.connect(self.ctx.wizard_requested)
+        diag = QPushButton(tr("导出诊断包"), card)
+        diag.setToolTip(tr("把版本、设备和日志打成一个 zip，方便发给开发者排查。"
+                           "密钥、用户名和词表内容已去掉；发出前可以先解压看一眼。"))
+        diag.clicked.connect(self._export_diagnostics)
         holder = QWidget(card)
-        holder.setLayout(hbox(open_data, open_logs, wizard, -1))
+        holder.setLayout(hbox(open_data, open_logs, diag, wizard, -1))
         form.add_full(holder)
         version = QLabel(f"LCSAY v{__version__} · AGPL-3.0 · Qwen3-ASR + Index-Translate", card)
         version.setProperty("role", "hint")
@@ -302,6 +314,23 @@ class AboutPage(Page):
         form.add_full(holder)
         self._on_theme(self.ctx.tokens)
         self.body.addWidget(card)
+
+    def _export_diagnostics(self) -> None:
+        """选个位置，把诊断包写出去，然后在资源管理器里指给用户看。"""
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr("导出诊断包"), str(Path.home() / "Desktop" / diagnostics.default_filename()),
+            f"{tr('诊断包')} (*.zip)")
+        if not path:
+            return
+        if not path.lower().endswith(".zip"):
+            path += ".zip"
+        try:
+            saved = diagnostics.build_bundle(path, self.ctx.settings)
+        except Exception as exc:  # noqa: BLE001
+            self.ctx.flash(tr("导出诊断包失败：{err}", err=str(exc)))
+            return
+        self.ctx.flash(tr("诊断包已保存：{name}", name=saved.name))
+        self.ctx.open_path(saved.parent)
 
     def _link_button(self, name: str, value: str, parent: QWidget) -> QPushButton:
         """网址就打开；群号就复制。"""
