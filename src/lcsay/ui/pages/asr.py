@@ -170,7 +170,7 @@ class AsrPage(Page):
             self._monitor_timer.start()
         else:
             self._monitor_timer.stop()
-            self.meter.set_level(None)
+            self.meter.clear_level()
 
     def _show_monitor_level(self) -> None:
         player = self._player

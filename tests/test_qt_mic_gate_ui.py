@@ -57,3 +57,12 @@ def test_drag_sets_threshold_in_range(qtbot, ctx):
     assert not bar.gate_on and page.gate_label.text() == "关闭"
     bar.set_level(0.8)
     assert bar.shown > 0
+
+
+def test_stop_monitor_clears_bar_at_once(qtbot, ctx):
+    _win, page = _page(qtbot, ctx)
+    for _ in range(5):
+        page.meter.set_level(0.9)
+    assert page.meter.shown > 0.5
+    page._monitor_icon()                    # 没在试听：等同刚点了「停止」
+    assert page.meter.shown == 0.0

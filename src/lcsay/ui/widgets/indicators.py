@@ -172,6 +172,12 @@ class ThresholdBar(QWidget):
             self.shown = shown
             self.update()
 
+    def clear_level(self) -> None:
+        """立刻清空电平（停止试听后不留残影）。"""
+        if self.shown:
+            self.shown = 0.0
+            self.update()
+
     def set_threshold(self, db: int) -> None:
         db = max(GATE_MIN_DB, min(GATE_MAX_DB, int(db)))
         if db != self.threshold_db:
