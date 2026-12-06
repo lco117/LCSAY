@@ -807,7 +807,7 @@ class Engine:
         if rolling is not None:
             try:
                 rolling.stop()          # 内部会把最后半句 flush 成 final
-                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次（其中切在停顿处 %d 次）",
+                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次（停顿处 %d）",
                          rolling.passes, rolling.skipped, rolling.forced_final,
                          rolling.valley_cuts)
             except Exception as exc:  # noqa: BLE001

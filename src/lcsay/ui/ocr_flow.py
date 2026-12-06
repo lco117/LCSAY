@@ -20,6 +20,7 @@ from ..outputs import set_clipboard
 from .context import AppContext
 from .ocr_select import RegionPicker, Selection
 from .pin_window import PinWindow
+from .pins import on_screen
 from .theme import Tokens
 
 log = logging.getLogger("ui.ocr")
@@ -75,20 +76,41 @@ class OcrController(QObject):
 
         threading.Thread(target=work, name="ocr-once", daemon=True).start()
 
-    def _show_window(self, area: QRect) -> None:
-        """位置取选区左下角；快贴到屏幕底部时改放到选区上方。"""
+    def _below_or_above(self, area: QRect) -> int:
+        """选区下方；快贴到屏幕底部时改放到选区上方。"""
         screen = QGuiApplication.screenAt(area.center()) or QGuiApplication.primaryScreen()
         bottom = screen.availableGeometry().bottom() if screen is not None else 1080
         y = area.bottom() + 6
         if y + 200 > bottom:
             y = max(0, area.top() - 200)
+        return y
+
+    def _on_moved(self, x: int, y: int) -> None:
+        """固定模式下用户把窗口拖到哪，就记到哪。"""
+        self.ctx.settings.ocr_pin_x = int(x)
+        self.ctx.settings.ocr_pin_y = int(y)
+        self.ctx.schedule_save()
+
+    def _show_window(self, area: QRect) -> None:
+        """默认：位置取选区左下角，每次跟着选区走；开了「固定位置」则回到记着的位置。"""
+        s = self.ctx.settings
         width = max(320, min(720, area.width()))
+        fixed = bool(getattr(s, "ocr_pin_fixed", False))
+        if fixed and s.ocr_pin_x >= 0 and s.ocr_pin_y >= 0:
+            # 固定模式：每次都回到记着的位置（拖到哪记到哪），不跟选区走
+            x, y = on_screen(s.ocr_pin_x, s.ocr_pin_y, width)
+        else:
+            x, y = area.left(), self._below_or_above(area)
+            if fixed:                           # 第一次：先记下，之后固定在这
+                s.ocr_pin_x, s.ocr_pin_y = x, y
+                self.ctx.schedule_save()
         self.token += 1
         self._drop_window()
         try:
-            self.window = PinWindow(self.ctx.tokens, title=tr("图像识别"), x=area.left(), y=y,
+            self.window = PinWindow(self.ctx.tokens, title=tr("图像识别"), x=x, y=y,
                                     lines=4, width=width, stateless=True,
-                                    placeholder=tr("正在识别这一块…"), on_close=self._on_closed)
+                                    placeholder=tr("正在识别这一块…"), on_close=self._on_closed,
+                                    on_move=self._on_moved if fixed else None)
             self.window.set_status(tr("识别中"))
             self.window.show()
         except Exception as exc:                # noqa: BLE001

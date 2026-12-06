@@ -75,7 +75,7 @@ class AsrPage(Page):
         self._show_gate_db(s.mic_gate_db)
         form.add_row("音量阈值", hbox(self.gate_switch, self.meter, self.gate_label))
         form.hint("外放时麦克风会拾到喇叭的声音：打开后把竖线拖到「比自己说话低、比喇叭声高」的位置，低于竖线的声音不会被识别。",
-                  more="条的长度是麦克风实时音量（试听或录音时会动）。竖线以下的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过竖线才会被识别。只作用于麦克风，不影响扬声器通道。")  # noqa: E501
+                  more="条的长度是麦克风实时音量（试听或录音时会动）。竖线以下的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过竖线才会被识别。只作用于麦克风，不影响扬声器通道。")
         self._monitor_timer = QTimer(self)
         self._monitor_timer.setInterval(50)
         self._monitor_timer.timeout.connect(self._show_monitor_level)

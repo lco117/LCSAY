@@ -213,7 +213,7 @@ class ThresholdBar(QWidget):
             fill = QRectF(bar.left(), bar.top(), width, bar.height())
             painter.setBrush(QColor(t.dim))
             painter.drawRoundedRect(fill, radius, radius)
-            if self.gate_on and fill.right() > mark or not self.gate_on:
+            if not self.gate_on or fill.right() > mark:
                 # 越过阈值的部分（没开阈值时整条）亮色；没越过的灰色
                 painter.save()
                 painter.setClipRect(QRectF(mark if self.gate_on else 0, 0,
