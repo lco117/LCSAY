@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QPushButton,
     QScrollArea,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -26,7 +27,9 @@ from PySide6.QtWidgets import (
 from ...history_store import DAY_S
 from ...i18n import tr
 from ...settings import LANG_LABELS
+from .. import icons
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR
+from ..theme import current_tokens
 from ..widgets.controls import Combo
 from .common import (
     ActivityBars,
@@ -114,15 +117,28 @@ class SessionList(QWidget):
         self.usage.setProperty("role", "dim")
         head.addWidget(self.usage)
         head.addStretch(1)
-        self.views: dict[str, QPushButton] = {}
-        for key, text in ((CARDS, "卡片"), (ROWS, "列表")):
-            button = QPushButton(tr(text), self)
-            button.setProperty("kind", "chip")
-            button.setCheckable(True)
-            button.setChecked(hub.ctx.settings.history_view == key)
-            button.clicked.connect(lambda _c=False, k=key: self.set_view(k))
-            head.addWidget(button)
-            self.views[key] = button
+        seg = QFrame(self)                          # 卡片 / 列表：两个图标合成一个分段控件
+        seg.setProperty("role", "seg")
+        seg_row = QHBoxLayout(seg)
+        seg_row.setContentsMargins(0, 0, 0, 0)
+        seg_row.setSpacing(0)
+        self.views: dict[str, QToolButton] = {}
+        for key, icon_name, text in ((CARDS, "grid", "卡片"), (ROWS, "rows", "列表")):
+            view_btn = QToolButton(seg)
+            view_btn.setProperty("seg", True)
+            view_btn.setCheckable(True)
+            view_btn.setAutoExclusive(True)
+            view_btn.setFixedSize(30, 28)
+            view_btn.setToolTip(tr(text))
+            view_btn.setAccessibleName(tr(text))
+            view_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            view_btn.setChecked(hub.ctx.settings.history_view == key)
+            view_btn.setProperty("icon_name", icon_name)
+            view_btn.clicked.connect(lambda _c=False, k=key: self.set_view(k))
+            seg_row.addWidget(view_btn)
+            self.views[key] = view_btn
+        head.addWidget(seg)
+        self._paint_views()
         head.addSpacing(8)
         voices = QPushButton(tr("声纹库"), self)
         voices.clicked.connect(self.voices_requested)
@@ -130,6 +146,9 @@ class SessionList(QWidget):
         setup = QPushButton(tr("记录设置"), self)
         setup.clicked.connect(self.settings_requested)
         head.addWidget(setup)
+        self.more = icon_button("more", tr("更多"), self)     # 导入 / 导出 / 多选导出
+        self.more.clicked.connect(self._tools_menu)
+        head.addWidget(self.more)
         column.addLayout(head)
 
         filters = QHBoxLayout()
@@ -149,20 +168,6 @@ class SessionList(QWidget):
         filters.addWidget(self.favorite)
         filters.addWidget(self.search, 1)
         column.addLayout(filters)
-
-        tools = QHBoxLayout()                       # 多选、导入、导出：单独一行，窄窗口也放得下
-        tools.addStretch(1)
-        self.pick = QPushButton(tr("选择"), self)
-        self.pick.setProperty("kind", "chip")
-        self.pick.setCheckable(True)
-        self.pick.clicked.connect(lambda on: self.set_picking(bool(on)))
-        load = QPushButton(tr("导入"), self)
-        load.clicked.connect(self.import_requested)
-        save = QPushButton(tr("导出"), self)
-        save.clicked.connect(lambda: self.export_requested.emit([]))
-        for button in (self.pick, load, save):
-            tools.addWidget(button)
-        column.addLayout(tools)
 
         self.picks = QFrame(self)                   # 多选时的操作条
         bar = QHBoxLayout(self.picks)
@@ -205,13 +210,32 @@ class SessionList(QWidget):
 
     def set_view(self, view: str) -> None:
         """卡片 / 列表，记住选的哪个。"""
-        for key, button in self.views.items():
-            button.setChecked(key == view)
+        for key, view_btn in self.views.items():
+            view_btn.setChecked(key == view)
+        self._paint_views()
         s = self.hub.ctx.settings
         if s.history_view != view:
             s.history_view = view
             self.hub.ctx.schedule_save()
             self.render_list()
+
+    def _paint_views(self) -> None:
+        """分段图标按选中与否上色（选中的用强调色）。"""
+        tokens = current_tokens()
+        for view_btn in self.views.values():
+            color = tokens.accent if view_btn.isChecked() else tokens.dim
+            view_btn.setIcon(icons.icon(str(view_btn.property("icon_name")), color, 16, 1.8))
+
+    def _tools_menu(self) -> None:
+        """「···」：导入、导出全部、多选导出（再点一次结束多选）。"""
+        menu = QMenu(self)
+        menu.addAction(tr("导入会话…")).triggered.connect(self.import_requested)
+        menu.addAction(tr("导出全部会话…")).triggered.connect(
+            lambda: self.export_requested.emit([]))
+        menu.addSeparator()
+        label = tr("结束选择") if self.picking else tr("选择多场导出")
+        menu.addAction(label).triggered.connect(lambda: self.set_picking(not self.picking))
+        menu.popup(self.more.mapToGlobal(QPoint(0, self.more.height())))
 
     def _fill_people(self) -> None:
         store = self.hub.store
@@ -439,7 +463,6 @@ class SessionList(QWidget):
 
     def set_picking(self, on: bool) -> None:
         self.picking = on
-        self.pick.setChecked(on)
         if not on:
             self.picked.clear()
         for sid, frame in self.cards.items():

@@ -396,7 +396,7 @@ def test_multi_select_exports_only_the_picked(qtbot, page, monkeypatch):
     store.add_line(other, "mic", "另一场")
     page.sessions.render_list()
     sessions = page.sessions
-    sessions.pick.click()
+    sessions.set_picking(True)
     assert sessions.picking and not sessions.export_picked.isEnabled()
     sessions.cards[page.sid].clicked.emit()
     assert sessions.picked == {page.sid} and sessions.export_picked.isEnabled()

@@ -978,5 +978,9 @@
   "诊断包": "Diagnosepaket",
   "把版本、设备和日志打成一个 zip，方便发给开发者排查。密钥、用户名和词表内容已去掉；发出前可以先解压看一眼。": "Packt Version, Geräte und Logs in eine ZIP-Datei für die Entwickler. Schlüssel, Benutzernamen und Wortlisten-Inhalte sind entfernt; vor dem Senden kannst du sie entpacken und prüfen.",
   "导出诊断包失败：{err}": "Diagnosepaket konnte nicht exportiert werden: {err}",
-  "诊断包已保存：{name}": "Diagnosepaket gespeichert: {name}"
+  "诊断包已保存：{name}": "Diagnosepaket gespeichert: {name}",
+  "导入会话…": "Sitzungen importieren…",
+  "导出全部会话…": "Alle Sitzungen exportieren…",
+  "选择多场导出": "Sitzungen zum Export auswählen",
+  "结束选择": "Auswahl beenden"
 }

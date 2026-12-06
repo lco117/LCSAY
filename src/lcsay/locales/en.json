@@ -978,5 +978,9 @@
   "诊断包": "Diagnostics",
   "把版本、设备和日志打成一个 zip，方便发给开发者排查。密钥、用户名和词表内容已去掉；发出前可以先解压看一眼。": "Bundles version, devices and logs into one zip for the developers. Keys, user names and word-list contents are stripped; you can unzip and look before sending.",
   "导出诊断包失败：{err}": "Could not export diagnostics: {err}",
-  "诊断包已保存：{name}": "Diagnostics saved: {name}"
+  "诊断包已保存：{name}": "Diagnostics saved: {name}",
+  "导入会话…": "Import sessions…",
+  "导出全部会话…": "Export all sessions…",
+  "选择多场导出": "Select sessions to export",
+  "结束选择": "Done selecting"
 }

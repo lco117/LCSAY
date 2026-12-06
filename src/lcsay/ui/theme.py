@@ -343,6 +343,10 @@ QPushButton[kind="section"] {{
 }}
 QPushButton[kind="section"]:hover {{ background: {t.hover}; }}
 QToolButton#Star:checked {{ background: transparent; border: 0; }}
+QFrame[role="seg"] {{ background: transparent; border: 1px solid {t.border}; border-radius: 7px; }}
+QFrame[role="seg"] QToolButton {{ background: transparent; border: 0; border-radius: 0; }}
+QFrame[role="seg"] QToolButton:hover {{ background: {t.hover}; }}
+QFrame[role="seg"] QToolButton:checked {{ background: {t.accent_soft}; }}
 QToolButton#Star:hover {{ background: {t.hover}; }}
 QFrame[role="table"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;

@@ -24,6 +24,8 @@ icons.PATHS.setdefault(
               "M16 4.3a3.5 3.5 0 0 1 0 6.4M18 14.2a6.5 6.5 0 0 1 3.5 5.8")
 icons.PATHS.setdefault("edit", "M4 20h4L19 9l-4-4L4 16zM14 6l4 4")
 icons.PATHS.setdefault("more", "M5 12h.01M12 12h.01M19 12h.01")
+icons.PATHS.setdefault("grid", "M4 4h7v7H4zM13 4h7v7h-7zM4 13h7v7H4zM13 13h7v7h-7z")
+icons.PATHS.setdefault("rows", "M9 6h11M9 12h11M9 18h11M4.5 6h.01M4.5 12h.01M4.5 18h.01")
 
 
 def clock(ts: float, seconds: bool = True) -> str:
