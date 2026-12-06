@@ -5,7 +5,8 @@
 LCSAY sends anonymous usage statistics to the project's own server, `https://lcsay.lamacoco.live`, to learn how
 many people use it, for how long, which features are used and where it breaks. This page lists every field.
 
-**On by default. To turn it off**, untick "Send anonymous usage statistics" on the General & about page. Nothing is sent
+**On by default. To turn it off**, untick "Send anonymous usage statistics" in the installer (the
+"Select Additional Tasks" page, fresh installs only) or later on the General & about page. Nothing is sent
 either with `update_home = "none"` (or `LCSAY_UPDATE_HOME=none`), or when running from source.
 
 **When**: a few seconds after the first start, then every 30 minutes while the app runs, and once on quit.

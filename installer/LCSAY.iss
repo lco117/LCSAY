@@ -69,6 +69,13 @@ german.DesktopIcon=Desktop-Verknüpfung erstellen
 korean.DesktopIcon=바탕 화면에 바로 가기 만들기
 spanish.DesktopIcon=Crear un acceso directo en el escritorio
 russian.DesktopIcon=Создать ярлык на рабочем столе
+english.UsageStats=Send anonymous usage statistics (no audio or text; can be changed in Settings)
+chinesesimplified.UsageStats=发送匿名使用统计（不含语音和文字，可随时在设置里关闭）
+japanese.UsageStats=匿名の利用統計を送信する（音声やテキストは含まれません。設定でいつでも変更できます）
+german.UsageStats=Anonyme Nutzungsstatistik senden (ohne Audio und Text; jederzeit in den Einstellungen änderbar)
+korean.UsageStats=익명 사용 통계 보내기(음성·텍스트 미포함, 설정에서 언제든 변경 가능)
+spanish.UsageStats=Enviar estadísticas de uso anónimas (sin audio ni texto; se puede cambiar en Ajustes)
+russian.UsageStats=Отправлять анонимную статистику использования (без аудио и текста; можно изменить в настройках)
 
 english.ExtraTasks=Additional tasks:
 chinesesimplified.ExtraTasks=附加任务：
@@ -112,6 +119,8 @@ russian.FinishedNote=Установлено в: %1%nНастройки, журн
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:ExtraTasks}"
+; 默认勾选：统计默认开启。取消勾选只影响全新安装（见 CurStepChanged）。详情 docs/PRIVACY.md
+Name: "usagestats"; Description: "{cm:UsageStats}"; GroupDescription: "{cm:ExtraTasks}"
 
 [Files]
 Source: "..\dist\LCSAY\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
@@ -140,9 +149,20 @@ Type: filesandordirs; Name: "{app}\data"
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then
+  begin
     SaveStringToFile(ExpandConstant('{app}\portable.txt'),
       'LCSAY portable data marker: config, logs and the ASR model live in the data folder next to this file.' + #13#10,
       False);
+    { 取消勾选「匿名使用统计」：只在全新安装（还没有 config.json）时留一个标记，
+      程序首次读配置时据此把统计关掉并删掉标记。升级安装不动用户已有的设置。
+      静默安装（/S）按默认处理（勾选）；要关用 /TASKS="!usagestats"。 }
+    if (not WizardIsTaskSelected('usagestats')) and
+       (not FileExists(ExpandConstant('{app}\data\config.json'))) then
+    begin
+      ForceDirectories(ExpandConstant('{app}\data'));
+      SaveStringToFile(ExpandConstant('{app}\data\install-no-stats'), '1' + #13#10, False);
+    end;
+  end;
 end;
 
 function NextButtonClick(CurPageID: Integer): Boolean;

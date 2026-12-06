@@ -1029,7 +1029,10 @@ class Settings:
     def load(cls, path: Path | None = None) -> Settings:
         target = path or config_path()
         if not target.is_file():
-            return cls()
+            fresh = cls()
+            if path is None:
+                _apply_installer_choice(fresh, target.parent)
+            return fresh
         try:
             return cls.from_dict(json.loads(target.read_text(encoding="utf-8-sig")))
         except (OSError, ValueError, TypeError, AttributeError) as exc:
@@ -1068,6 +1071,25 @@ class Settings:
                 pass
             raise
         return target
+
+
+INSTALLER_NO_STATS = "install-no-stats"   # 安装向导里取消勾选「匿名使用统计」时写下的标记
+
+
+def _apply_installer_choice(settings: Settings, data_folder: Path) -> None:
+    """全新安装、还没有 config.json 时，照安装向导里的勾选来：
+
+    向导（installer/LCSAY.iss）只在**没有** config.json 时才写这个标记，所以升级安装、
+    已有配置的人不受影响。标记用过即删，之后一切以设置页为准。
+    """
+    marker = data_folder / INSTALLER_NO_STATS
+    if not marker.is_file():
+        return
+    settings.usage_stats = False
+    try:
+        marker.unlink()
+    except OSError:
+        pass
 
 
 def _clamp_scale(value) -> float:

@@ -52,7 +52,8 @@ is stored and how to turn each part off is in [docs/PRIVACY.md](docs/PRIVACY.md)
 - the update check and download (GitHub, its mirrors and a relay);
 - the model and runtime downloads you start yourself, each pinned by SHA-256;
 - anonymous usage statistics, listed field by field in [docs/TELEMETRY_EN.md](docs/TELEMETRY_EN.md),
-  which can be turned off on the General & about page.
+  which is shown as an option on the installer's "Select Additional Tasks" page and can be turned
+  off there or later on the General & about page.
 
 Third-party services you choose to use (for example DeepL or Google Translate with your own API key)
 apply their own privacy policies.

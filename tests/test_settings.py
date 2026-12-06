@@ -230,3 +230,20 @@ def test_hotwords_off_by_default_and_migrated():
 
 def test_ocr_off_by_default():
     assert Settings().ocr_enabled is False
+
+
+def test_installer_no_stats_marker_applies_once_on_fresh_install(tmp_path, monkeypatch):
+    # 安装向导取消勾选「匿名使用统计」→ 全新安装时留标记，首次读配置关统计并删标记
+    monkeypatch.setattr("lcsay.settings.config_path", lambda: tmp_path / "config.json")
+    marker = tmp_path / "install-no-stats"
+    marker.write_text("1")
+    assert Settings.load().usage_stats is False
+    assert not marker.exists()
+    assert Settings.load().usage_stats is True      # 标记只用一次
+
+
+def test_installer_marker_ignored_when_config_exists(tmp_path, monkeypatch):
+    monkeypatch.setattr("lcsay.settings.config_path", lambda: tmp_path / "config.json")
+    Settings().save()
+    (tmp_path / "install-no-stats").write_text("1")
+    assert Settings.load().usage_stats is True
