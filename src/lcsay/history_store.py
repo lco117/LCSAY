@@ -188,7 +188,7 @@ class HistoryStore:
 
         `people` 是 包内人物键 -> 名字；导入的人只有名字，不进声纹库、没有声纹。
         每个 `lines` 项：ts/channel/src/dst/seconds/person(键或 None)/how/status/parts，
-        可带 `wav`（16 kHz 单声道 16-bit 的整个 wav 文件字节）。编号一律重新发。
+        可带 `wav`（16 kHz 单声道 16-bit 的整个 wav 文件字节，或返回它的函数）。编号一律重新发。
         """
         started = float(meta["started"])
         base = time.strftime("%Y%m%d-%H%M%S", time.localtime(started))
@@ -239,6 +239,7 @@ class HistoryStore:
                  str(item.get("status") or ""),
                  json.dumps(parts, ensure_ascii=False) if parts else ""))
             wav = item.get("wav")
+            wav = wav() if callable(wav) else wav          # 可以是按需取字节的函数
             if wav:
                 line = int(cursor.lastrowid or 0)
                 relative = f"audio/{sid}/{line}.wav"
