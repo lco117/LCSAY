@@ -68,6 +68,11 @@ BLUE_LIT = 0xFFCFE6FF
 _WS_POPUP = 0x80000000
 _WS_EX_LAYERED = 0x00080000
 _WS_EX_TOOLWINDOW = 0x00000080
+_WS_EX_TRANSPARENT = 0x00000020
+# 鼠标穿透（WS_EX_TRANSPARENT）：系统对窗口做命中测试、问光标时，是给窗口所在线程发**同步**消息，
+# 该线程没空应答（主线程占着 GIL 导入 Qt 的那几百毫秒里，这个 Python 线程拿不到 GIL）就会显示
+# 「忙」的转圈光标。穿透后系统根本不来问这个线程，光标就是下面窗口的，画面也不需要接收鼠标。
+_EX_STYLE = _WS_EX_LAYERED | _WS_EX_TOOLWINDOW | _WS_EX_TRANSPARENT
 _SW_SHOWNORMAL = 1
 _WM_USER = 0x0400
 _WM_QUIT = 0x0012
@@ -558,7 +563,7 @@ class NativeSplash:
             work = info.rcWork
             left = (work.left + work.right - size) // 2
             top = (work.top + work.bottom - size) // 2
-            hwnd = api.CreateWindowExW(_WS_EX_LAYERED | _WS_EX_TOOLWINDOW, "STATIC", "LCSAY",
+            hwnd = api.CreateWindowExW(_EX_STYLE, "STATIC", "LCSAY",
                                        _WS_POPUP, left, top, size, size, None, None, None, None)
             if not hwnd:
                 return
