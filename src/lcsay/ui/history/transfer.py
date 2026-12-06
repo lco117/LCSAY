@@ -33,17 +33,19 @@ def human_size(size: int) -> str:
 class ExportDialog(QDialog):
     """范围（本场 / 全部）和是否带录音，并显示预估体积。"""
 
-    def __init__(self, hub: Hub, sid: str | None, parent: QWidget | None = None) -> None:
+    def __init__(self, hub: Hub, preset: list[str] | None,
+                 parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.hub = hub
         self.setWindowTitle(tr("导出会话"))
         column = QVBoxLayout(self)
-        self.one = QRadioButton(tr("只导出这一场"), self)
+        self.one = QRadioButton(tr("只导出这一场") if preset is not None and len(preset) == 1
+                                else tr("导出所选 {n} 场", n=len(preset or [])), self)
         self.every = QRadioButton(tr("导出全部会话"), self)
         column.addWidget(self.one)
         column.addWidget(self.every)
-        self.one.setVisible(sid is not None)
-        (self.one if sid is not None else self.every).setChecked(True)
+        self.one.setVisible(preset is not None)
+        (self.one if preset is not None else self.every).setChecked(True)
         self.audio = QCheckBox(tr("同时导出录音"), self)
         column.addWidget(self.audio)
         hint = QLabel(tr("说话人只带名字，声纹不会导出。"), self)
@@ -61,14 +63,14 @@ class ExportDialog(QDialog):
         row.addWidget(cancel)
         row.addWidget(ok)
         column.addLayout(row)
-        self._sid = sid
+        self._preset = preset
         for box in (self.one, self.every, self.audio):
             box.toggled.connect(self._update)
         self._update()
 
     def sids(self) -> list[str] | None:
         """`None` = 全部。"""
-        return [self._sid] if self.one.isChecked() and self._sid else None
+        return list(self._preset) if self.one.isChecked() and self._preset else None
 
     def _update(self) -> None:
         store = self.hub.store
@@ -78,11 +80,12 @@ class ExportDialog(QDialog):
         self.estimate.setText(tr("预估体积约 {size}", size=human_size(size)))
 
 
-def ask_export(hub: Hub, parent: QWidget, sid: str | None = None) -> None:
+def ask_export(hub: Hub, parent: QWidget, sids: list[str] | None = None) -> None:
+    """`sids` 是预先选好的会话（右键某场、多选）；`None` 表示只能导出全部。"""
     store = hub.store
     if store is None:
         return
-    dialog = ExportDialog(hub, sid, parent)
+    dialog = ExportDialog(hub, sids, parent)
     if not dialog.exec():
         return
     chosen = dialog.sids()

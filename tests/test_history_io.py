@@ -131,3 +131,24 @@ def test_estimate_size(pair):
     a, _ = pair
     sid = make_session(a)
     assert history_io.estimate_size(a, [sid], True) > history_io.estimate_size(a, [sid], False)
+
+
+def test_import_cancel_keeps_finished_sessions_and_rolls_back_the_current(pair, tmp_path):
+    a, b = pair
+    first = make_session(a)
+    second = a.new_session(2000.0)
+    line = a.add_line(second, "speaker", "第二场", ts=2001.0, seconds=1.0)
+    a.save_audio(line, tone(1.0))
+    out = tmp_path / "two.zip"
+    history_io.export_sessions(a, [first, second], out, with_audio=True)
+    seen = []
+
+    def cancel() -> bool:                    # 第一场导完后（读第二场录音时）才取消
+        seen.append(1)
+        return len(b.sessions()) >= 1 and len(seen) > 3
+
+    result = history_io.import_package(b, out, cancel=cancel)
+    assert result.cancelled and len(result.imported) == 1
+    assert len(b.sessions()) == 1
+    assert not any((b.root / "audio").rglob("*.wav")) or all(
+        s["id"] == result.imported[0] for s in b.sessions())

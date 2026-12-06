@@ -308,6 +308,9 @@ QFrame[role="session"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
 }}
 QFrame[role="session"]:hover {{ border-color: {t.accent}; }}
+QFrame[role="session"][picked="true"] {{
+    border: 2px solid {t.accent}; background: {t.accent_soft};
+}}
 QFrame[role="session"] QLabel {{ background: transparent; }}
 QFrame[role="session"] QLabel[role="chip"] {{
     background: {t.accent_soft}; font-size: 12px; padding: 2px 4px; border-radius: 8px;
@@ -347,6 +350,7 @@ QFrame[role="table"] {{
 QFrame[role="tablehead"] {{ background: transparent; border: 0; }}
 QFrame[role="row"] {{ background: transparent; border: 0; border-top: 1px solid {t.line}; }}
 QFrame[role="row"]:hover {{ background: {t.hover}; }}
+QFrame[role="row"][picked="true"] {{ background: {t.accent_soft}; }}
 QFrame[role="table"] QLabel, QFrame[role="row"] QLabel {{ background: transparent; }}
 QFrame[role="row"] QLabel[role="chip"] {{
     background: {t.accent_soft}; font-size: 12px; padding: 2px 4px; border-radius: 8px;

@@ -53,6 +53,7 @@ class ImportResult:
     skipped: int = 0                                       # 本机已有同一场，跳过
     failed: list[tuple[str, str]] = field(default_factory=list)   # (哪一场, 原因)
     bad_audio: int = 0                                     # 格式不对被丢掉的录音
+    cancelled: bool = False                                # 中途取消：已导入的整场保留
 
 
 # ---------------- 导出 ----------------
@@ -233,7 +234,8 @@ def import_package(store: HistoryStore, src: str | os.PathLike[str],
     with pack_file as pack:
         for index, entry in enumerate(entries, 1):
             if cancel is not None and cancel():
-                raise Cancelled
+                result.cancelled = True
+                break
             folder = str(entry.get("dir", "")) if isinstance(entry, dict) else ""
             label = str(entry.get("title") or folder) if isinstance(entry, dict) else "?"
             if progress is not None:
@@ -242,17 +244,20 @@ def import_package(store: HistoryStore, src: str | os.PathLike[str],
                 result.failed.append((label, "目录名不合法"))
                 continue
             try:
-                _import_one(store, pack, folder, result)
+                _import_one(store, pack, folder, result, cancel)
+            except Cancelled:                    # 正写的这一场已整场回滚
+                result.cancelled = True
+                break
             except (PackageError, KeyError, ValueError, TypeError, OSError) as exc:
                 log.warning("导入 %s 失败：%s", folder, exc)
                 result.failed.append((label, str(exc)))
-        if progress is not None:
+        if progress is not None and not result.cancelled:
             progress(len(entries), len(entries))
     return result
 
 
 def _import_one(store: HistoryStore, pack: zipfile.ZipFile, folder: str,
-                result: ImportResult) -> None:
+                result: ImportResult, cancel: Callable[[], bool] | None = None) -> None:
     data = json.loads(_read_limited(pack, f"sessions/{folder}/session.json", MAX_JSON))
     meta = dict(data["session"])
     uid = str(meta.get("uid") or "")
@@ -270,15 +275,17 @@ def _import_one(store: HistoryStore, pack: zipfile.ZipFile, folder: str,
             base = name.removeprefix("audio/")
             if name != f"audio/{base}" or not _WAV.match(base):
                 raise PackageError("录音路径不合法")
-            item["wav"] = _wav_reader(pack, f"sessions/{folder}/{name}", result)
+            item["wav"] = _wav_reader(pack, f"sessions/{folder}/{name}", result, cancel)
         lines.append(item)
     sid = store.import_session(meta, lines, people)
     result.imported.append(sid)
 
 
-def _wav_reader(pack: zipfile.ZipFile, name: str,
-                result: ImportResult) -> Callable[[], bytes | None]:
+def _wav_reader(pack: zipfile.ZipFile, name: str, result: ImportResult,
+                cancel: Callable[[], bool] | None = None) -> Callable[[], bytes | None]:
     def read() -> bytes | None:
+        if cancel is not None and cancel():
+            raise Cancelled
         try:
             data = _read_limited(pack, name, MAX_WAV)
         except PackageError:
