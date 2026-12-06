@@ -75,6 +75,18 @@ addopts = "-q"
 filterwarnings = ["ignore::DeprecationWarning"]
 
 
+[tool.coverage.run]
+# 只统计本包；分支覆盖才看得出 engine.py 里没走过的 if/except。
+source = ["lcsay"]
+branch = true
+
+[tool.coverage.report]
+exclude_also = [
+    "if TYPE_CHECKING:",
+    "raise NotImplementedError",
+    "if __name__ == .__main__.:",
+]
+
 [tool.ruff]
 # 与 .editorconfig / 现有代码风格一致：100 列。
 line-length = 100
@@ -125,6 +137,7 @@ files = [
     "src/lcsay/audio.py",
     "src/lcsay/cache.py",
     "src/lcsay/chunking.py",
+    "src/lcsay/diagnostics.py",
     "src/lcsay/downloader.py",
     "src/lcsay/gpulib.py",
     "src/lcsay/ed25519.py",

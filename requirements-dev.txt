@@ -4,6 +4,8 @@
 pytest==9.2.0
 # Qt 界面测试（qtbot 夹具；CI 用 QT_QPA_PLATFORM=offscreen 无头跑）
 pytest-qt==4.5.0
+# 覆盖率报告（CI 只汇报、不设门槛；本地：pytest --cov）
+pytest-cov==7.1.0
 pyinstaller==6.22.3
 # 构建后端（pyproject.toml 的 build-system.requires）。CI 用
 # `pip install -e . --no-deps --no-build-isolation` 装本包，所以它必须进 lock，

@@ -46,3 +46,7 @@ _wiz/
 
 # 临时参考资料（克隆的外部项目、实验脚本与模型），不进版本库
 scratch/
+
+# 覆盖率产物
+.coverage
+coverage.xml
