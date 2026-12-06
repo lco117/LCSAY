@@ -21,7 +21,7 @@ dist\SHA256SUMS.txt
 
 ## 2. 版本号
 
-只改 `pyproject.toml` 的 `version`；`build_release.ps1` 没有 `-Version` 时会读它。
+只改 `src/lcsay/__init__.py` 的 `__version__`（唯一来源，`pyproject.toml` 动态读它）；`build_release.ps1` 没有 `-Version` 时也读它。
 `src/lcsay/__init__.py` 的 `__version__` 同步改（界面与 `--version` 用它）。
 
 ## 3. CI 发布
@@ -142,7 +142,7 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 - [ ] 干净机器上跑 `install.bat`：复制、快捷方式、启动；模型在程序里下（24 路并发）
 - [ ] VRChat 里确认 chatbox 能收到（OSC 开着）
 - [ ] `README.md`（英文主体）与 `README_CN.md`（中文）同步更新，章节结构保持一致
-- [ ] `CHANGELOG.md` / 版本号三处一致（`__init__.py`、`pyproject.toml`、git tag）
+- [ ] `CHANGELOG.md` / 版本号两处一致（`__init__.py`、git tag），且 CHANGELOG 有对应小节（`tests/test_version.py` 会检查）
 
 ## 7. 回滚
 

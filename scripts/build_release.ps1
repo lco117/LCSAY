@@ -28,8 +28,8 @@ $root = Split-Path -Parent $PSScriptRoot
 Set-Location $root
 
 if (-not $Version) {
-    $pyproject = Get-Content (Join-Path $root "pyproject.toml") -Raw
-    if ($pyproject -match '(?m)^version\s*=\s*"([^"]+)"') { $Version = $Matches[1] }
+    $initPy = Get-Content (Join-Path $root "src\lcsay\__init__.py") -Raw
+    if ($initPy -match '(?m)^__version__\s*=\s*"([^"]+)"') { $Version = $Matches[1] }
 }
 if (-not $Version) { throw "无法确定版本号，请用 -Version 指定" }
 Write-Host "版本：$Version" -ForegroundColor Cyan
