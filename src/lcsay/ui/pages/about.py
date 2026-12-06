@@ -29,7 +29,7 @@ from . import Page, PageSpec
 PROJECT_URL = "https://github.com/lco117/LCSAY"
 #: 交流群。留空 = 关于页不显示这一项
 QQ_GROUP = "1136657020" # 群号
-DISCORD_URL = "https://discord.gg/QtdZzfbsJ5"
+DISCORD_URL = "https://discord.gg/mEtQ5APEm2"
 
 
 class AboutPage(Page):

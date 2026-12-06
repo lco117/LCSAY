@@ -32,7 +32,7 @@
   <a href="docs/USAGE.md">Usage</a> ·
   <a href="docs/FAQ.md">FAQ</a> ·
   <a href="https://github.com/lco117/LCSAY/discussions">Discussions</a> ·
-  <a href="https://discord.gg/QtdZzfbsJ5">Discord</a> ·
+  <a href="https://discord.gg/mEtQ5APEm2">Discord</a> ·
   <a href="#community">QQ group</a>
 </p>
 
@@ -168,7 +168,7 @@ service; Chinese is the best-tuned source language.
 
 ## Community
 
-- Discord: <https://discord.gg/QtdZzfbsJ5>
+- Discord: <https://discord.gg/mEtQ5APEm2>
 - QQ group: `1136657020`
 - [GitHub Discussions](https://github.com/lco117/LCSAY/discussions)
 

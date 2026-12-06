@@ -35,7 +35,7 @@
   <a href="docs/USAGE_CN.md">使用</a> ·
   <a href="docs/FAQ.md">常见问题</a> ·
   <a href="https://github.com/lco117/LCSAY/discussions">讨论区</a> ·
-  <a href="https://discord.gg/QtdZzfbsJ5">Discord</a> ·
+  <a href="https://discord.gg/mEtQ5APEm2">Discord</a> ·
   <a href="#社群">QQ 群</a>
 </p>
 
@@ -154,7 +154,7 @@ python -m venv .venv
 ## 社群
 
 - QQ 群：`1136657020`
-- Discord：<https://discord.gg/QtdZzfbsJ5>
+- Discord：<https://discord.gg/mEtQ5APEm2>
 - [GitHub 讨论区](https://github.com/lco117/LCSAY/discussions)
 
 ## 许可
