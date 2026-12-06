@@ -35,7 +35,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
     id TEXT PRIMARY KEY, started REAL NOT NULL, ended REAL NOT NULL,
     pinned INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '',
-    number INTEGER NOT NULL DEFAULT 0);
+    number INTEGER NOT NULL DEFAULT 0, uid TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
@@ -110,6 +110,8 @@ class HistoryStore:
             self._db.execute("ALTER TABLE sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''")
         if "number" not in have:
             self._db.execute("ALTER TABLE sessions ADD COLUMN number INTEGER NOT NULL DEFAULT 0")
+        if "uid" not in have:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
         for row in self._db.execute(
                 "SELECT id FROM sessions WHERE number=0 ORDER BY started, id").fetchall():
             self._db.execute("UPDATE sessions SET number=? WHERE id=?",
@@ -170,6 +172,83 @@ class HistoryStore:
 
     def session(self, sid: str) -> dict | None:
         return self._one("SELECT * FROM sessions WHERE id=?", (sid,))
+
+    @staticmethod
+    def session_uid(row: dict) -> str:
+        """一场会话跨机器的唯一标识：导入的沿用原来的，本机录的由 id 和开始时刻推出。"""
+        return row.get("uid") or f"{row['id']}-{round(float(row['started']) * 1000)}"
+
+    def has_session_uid(self, uid: str) -> bool:
+        return any(self.session_uid(r) == uid for r in
+                   self._rows("SELECT id, started, uid FROM sessions"))
+
+    def import_session(self, meta: dict, lines: Sequence[dict],
+                       people: dict[str, str]) -> str:
+        """把导出包里的一场会话整场写进来（一个事务，失败不留残渣）。
+
+        `people` 是 包内人物键 -> 名字；导入的人只有名字，不进声纹库、没有声纹。
+        每个 `lines` 项：ts/channel/src/dst/seconds/person(键或 None)/how/status/parts，
+        可带 `wav`（16 kHz 单声道 16-bit 的整个 wav 文件字节）。编号一律重新发。
+        """
+        started = float(meta["started"])
+        base = time.strftime("%Y%m%d-%H%M%S", time.localtime(started))
+        with self._lock:
+            sid, n = base, 1
+            while self._one("SELECT id FROM sessions WHERE id=?", (sid,)):
+                n += 1
+                sid = f"{base}-{n}"
+            try:
+                with self._db:
+                    self._import_rows(sid, meta, lines, people)
+            except BaseException:
+                shutil.rmtree(self.root / "audio" / sid, ignore_errors=True)
+                raise
+        return sid
+
+    def _import_rows(self, sid: str, meta: dict, lines: Sequence[dict],
+                     people: dict[str, str]) -> None:
+        started = float(meta["started"])
+        ended = max(float(meta.get("ended") or started), started)
+        self._db.execute(
+            "INSERT INTO sessions(id, started, ended, title, number, uid) VALUES(?,?,?,?,?,?)",
+            (sid, started, ended, str(meta.get("title") or "")[:200], self._next_number(),
+             str(meta.get("uid") or "")))
+        mapped: dict[str, int] = {}
+        top = self._db.execute("SELECT COALESCE(MAX(number),0) AS n FROM people").fetchone()["n"]
+        for key, name in people.items():
+            top += 1
+            cursor = self._db.execute(
+                "INSERT INTO people(name, number, library, session, created) VALUES(?,?,0,?,?)",
+                (str(name or "").strip()[:40], top, sid, time.time()))
+            mapped[str(key)] = int(cursor.lastrowid or 0)
+        for item in lines:
+            parts = []
+            for part in item.get("parts") or []:
+                part = {k: v for k, v in part.items() if k != "vec"}
+                if part.get("person") is not None:
+                    part["person"] = mapped.get(str(part["person"]))
+                parts.append(part)
+            person = mapped.get(str(item["person"])) if item.get("person") is not None else None
+            ts = float(item["ts"])
+            seconds = float(item.get("seconds") or 0.0)
+            cursor = self._db.execute(
+                "INSERT INTO lines(session, ts, channel, src, dst, seconds, person, how, status, "
+                "parts) VALUES(?,?,?,?,?,?,?,?,?,?)",
+                (sid, ts, str(item["channel"]), str(item.get("src") or ""),
+                 str(item.get("dst") or ""), seconds, person, str(item.get("how") or ""),
+                 str(item.get("status") or ""),
+                 json.dumps(parts, ensure_ascii=False) if parts else ""))
+            wav = item.get("wav")
+            if wav:
+                line = int(cursor.lastrowid or 0)
+                relative = f"audio/{sid}/{line}.wav"
+                path = self.file(relative)
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_bytes(wav)
+                self._db.execute("UPDATE lines SET audio=?, audio_bytes=? WHERE id=?",
+                                 (relative, len(wav), line))
+            ended = max(ended, ts + seconds)
+        self._db.execute("UPDATE sessions SET ended=? WHERE id=?", (ended, sid))
 
     def sessions(self, person: int | None = None, since: float = 0.0,
                  search: str = "", favorite: bool = False) -> list[dict]:

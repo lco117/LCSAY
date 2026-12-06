@@ -116,3 +116,50 @@ def test_old_database_gets_numbers_and_numbers_are_never_reused(tmp_path):
     again = HistoryStore(tmp_path)
     assert again.session("a")["number"] == 1 and again.session("a")["title"] == ""
     again.close()
+
+
+def _wav_bytes(tmp_path, seconds: float) -> bytes:
+    from lcsay.history_store import write_wav
+    path = tmp_path / "x.wav"
+    write_wav(path, tone(seconds))
+    return path.read_bytes()
+
+
+def test_import_session_maps_people_and_keeps_audio(store, tmp_path):
+    meta = {"started": 5000.0, "ended": 5010.0, "title": "导入的", "uid": "u-1"}
+    lines = [
+        {"ts": 5001.0, "channel": "speaker", "src": "你好", "dst": "hello", "seconds": 1.0,
+         "person": "7", "how": "auto", "parts": [{"s": 0, "e": 5, "person": "7", "vec": "AA=="}],
+         "wav": _wav_bytes(tmp_path, 1.0)},
+        {"ts": 5003.0, "channel": "mic", "src": "我", "seconds": 0.5, "person": None},
+    ]
+    sid = store.import_session(meta, lines, {"7": "小王"})
+    got = store.lines(sid)
+    assert [r["src"] for r in got] == ["你好", "我"]
+    person = store.person(got[0]["person"])
+    assert person["name"] == "小王" and person["number"] > 0 and person["library"] == 0
+    assert got[0]["parts"][0]["person"] == got[0]["person"]
+    assert "vec" not in got[0]["parts"][0] and got[0]["vec"] is None
+    assert len(store.load_audio(got[0]["id"])) == RATE
+    assert store.session(sid)["title"] == "导入的"
+    assert store.has_session_uid("u-1")
+    assert not store.has_session_uid("u-2")
+    again = store.import_session(meta, lines[1:], {})
+    assert again != sid
+    assert store.session(again)["number"] > store.session(sid)["number"]
+
+
+def test_import_session_rolls_back_on_bad_line(store, tmp_path):
+    meta = {"started": 6000.0, "uid": "u-bad"}
+    good = {"ts": 6001.0, "channel": "mic", "src": "a", "wav": _wav_bytes(tmp_path, 0.5)}
+    with pytest.raises(KeyError):
+        store.import_session(meta, [good, {"channel": "mic"}], {})
+    assert store.sessions() == []
+    assert not (store.root / "audio").exists() or not any((store.root / "audio").rglob("*.wav"))
+
+
+def test_session_uid_is_stable_for_local_sessions(store):
+    sid = store.new_session(1234.5)
+    row = store.session(sid)
+    assert HistoryStore.session_uid(row) == f"{sid}-1234500"
+    assert store.has_session_uid(f"{sid}-1234500")
