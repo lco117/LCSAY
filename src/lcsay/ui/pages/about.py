@@ -291,8 +291,7 @@ class AboutPage(Page):
         wizard = QPushButton(tr("首次设置向导"), card)
         wizard.clicked.connect(self.ctx.wizard_requested)
         diag = QPushButton(tr("导出诊断包"), card)
-        diag.setToolTip(tr("把版本、设备和日志打成一个 zip，方便发给开发者排查。"
-                           "密钥、用户名和词表内容已去掉；发出前可以先解压看一眼。"))
+        diag.setToolTip(tr("把版本、设备和日志打成一个 zip，方便发给开发者排查。密钥、用户名和词表内容已去掉；发出前可以先解压看一眼。"))  # noqa: E501
         diag.clicked.connect(self._export_diagnostics)
         holder = QWidget(card)
         holder.setLayout(hbox(open_data, open_logs, diag, wizard, -1))
