@@ -270,6 +270,32 @@ def level_ratio(rms: float) -> float:
     return max(0.0, min(1.0, (db + 70.0) / 50.0))
 
 
+class MicGate:
+    """麦克风音量阈值（类似 VRChat）：低于阈值的块当静音，不送识别。
+
+    外放时麦克风会拾到喇叭的声音；把阈值调到「比自己说话低、比喇叭声高」就只收自己。
+    越过阈值立刻放行；之后 `hold_ms` 内即使又掉下去也继续放行，免得字中间的小停顿、
+    字尾的轻声被截断。阈值用的是界面电平条同一把 dB 尺（-70 ~ -20 dB）。
+    """
+
+    def __init__(self, hold_ms: float = 250.0) -> None:
+        self.hold_ms = hold_ms
+        self._left = 0.0
+
+    def reset(self) -> None:
+        self._left = 0.0
+
+    def passes(self, rms: float, threshold_db: float, dur_ms: float) -> bool:
+        db = 20.0 * float(np.log10(rms)) if rms > 0 else -200.0
+        if db >= threshold_db:
+            self._left = self.hold_ms
+            return True
+        if self._left > 0:
+            self._left -= dur_ms
+            return True
+        return False
+
+
 #: 界面频谱的柱数与频率范围（对数分段，覆盖人声）
 SPECTRUM_BANDS = 14
 SPECTRUM_LOW_HZ, SPECTRUM_HIGH_HZ = 80.0, 7500.0

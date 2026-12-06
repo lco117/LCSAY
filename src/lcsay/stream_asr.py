@@ -26,7 +26,7 @@ from dataclasses import dataclass
 
 import numpy as np
 
-from .vad import SAMPLE_RATE
+from .vad import BLOCK_SAMPLES, SAMPLE_RATE
 
 # 一窗里至少要有这么多毫秒的人声才值得解码/定稿。250 ms ≈ 三四个字的音量，
 # 比一声咳嗽/键盘声长，又短于 min_decode_ms（400 ms）要求的窗口长度，不会误伤
@@ -50,12 +50,22 @@ class RollingConfig:
     min_silence_ms: float = 300.0 # 静音到这么久就定稿
     silence_rms: float = 0.006    # 静音判定阈值
     live: bool = True             # False 时不启线程，测试/manual 用 poll() 驱动
+    # 以下三项只在传入 VAD 时生效（扬声器通道）：回环里有背景音乐、多人抢话，
+    # 能量阈值几乎永远不「静音」，句界改看 Silero 的人声概率。
+    vad_start: float = 0.5        # 还没开口时，概率达到这个值才算人声
+    vad_end: float = 0.35         # 已经在说话时，概率低于这个值才算停顿（迟滞）
+    valley_ms: float = 150.0      # 超长句强切时，要找的停顿至少这么长
 
 
 class RollingStreamASR:
-    def __init__(self, asr, config: RollingConfig | None = None) -> None:
+    def __init__(self, asr, config: RollingConfig | None = None, vad=None) -> None:
         self._asr = asr
         self.cfg = config or RollingConfig()
+        #: 可选的 SileroVadModel：给了就按人声概率判句界，否则按 RMS 能量
+        self._vad = vad
+        self._vbuf = np.zeros(0, dtype=np.float32)       # 还凑不满一个 VAD 块的残留
+        #: (块末尾在窗口里的采样位置, 人声概率)：强切时用来找停顿
+        self._probs: list[tuple[int, float]] = []
 
         self.on_partial = None   # (stable: str, tentative: str)
         self.on_final = None     # (text: str)
@@ -83,6 +93,7 @@ class RollingStreamASR:
         self.final_audio = np.zeros(0, dtype=np.float32)
         self.passes = 0
         self.forced_final = 0     # 窗口溢出强制定稿次数（长句会踩到，可观测）
+        self.valley_cuts = 0      # 其中切在停顿处（而不是句子中间）的次数
         self.skipped = 0          # 抢不到会话锁而跳过的轮数（正式识别优先）
         self.infer_total = 0.0
 
@@ -137,18 +148,41 @@ class RollingStreamASR:
     def _push(self, chunk: np.ndarray) -> None:
         if chunk.size == 0:
             return
+        base = self._ring_samples - self._vbuf.size     # 残留 + 新块 从窗口的这个位置起
         self._ring.append(chunk)
         self._ring_samples += chunk.size
         self._since_pass += chunk.size
+        if self._vad is not None:
+            try:
+                self._push_vad(chunk, base)
+                return
+            except Exception:  # noqa: BLE001
+                self._vad = None                        # 模型出问题：退回能量判定
+                self._vbuf = np.zeros(0, dtype=np.float32)
         rms = float(np.sqrt(np.mean(chunk.astype(np.float64) ** 2)))
-        dur_ms = chunk.size / SAMPLE_RATE * 1000.0
-        if rms < self.cfg.silence_rms:
+        self._account(rms >= self.cfg.silence_rms, chunk.size / SAMPLE_RATE * 1000.0)
+
+    def _account(self, voiced: bool, dur_ms: float) -> None:
+        if not voiced:
             self._silence_run_ms += dur_ms
-        else:
-            self._silence_run_ms = 0.0
-            self._silence_done = False      # 又有声音了，下一次停顿可以再提交
-            self._voiced_ms += dur_ms
-            self._unheard = True
+            return
+        self._silence_run_ms = 0.0
+        self._silence_done = False      # 又有声音了，下一次停顿可以再提交
+        self._voiced_ms += dur_ms
+        self._unheard = True
+
+    def _push_vad(self, chunk: np.ndarray, base: int) -> None:
+        data = chunk.astype(np.float32, copy=False)
+        self._vbuf = np.concatenate([self._vbuf, data]) if self._vbuf.size else data
+        blocks = self._vbuf.size // BLOCK_SAMPLES
+        block_ms = BLOCK_SAMPLES * 1000.0 / SAMPLE_RATE
+        for j in range(blocks):
+            prob = self._vad.probability(self._vbuf[j * BLOCK_SAMPLES:(j + 1) * BLOCK_SAMPLES])
+            self._probs.append((base + (j + 1) * BLOCK_SAMPLES, prob))
+            # 迟滞：开口要 vad_start，说话中只要不掉到 vad_end 以下就不算停顿
+            gate = self.cfg.vad_end if self._voiced_ms > 0 else self.cfg.vad_start
+            self._account(prob >= gate, block_ms)
+        self._vbuf = self._vbuf[blocks * BLOCK_SAMPLES:]
 
     def _audio(self) -> np.ndarray:
         if not self._ring:
@@ -165,6 +199,7 @@ class RollingStreamASR:
         self._silence_done = False
         self._voiced_ms = 0.0
         self._unheard = False
+        self._probs = []
 
     def _worker(self) -> None:
         step = self.cfg.step_ms / 1000.0
@@ -257,11 +292,69 @@ class RollingStreamASR:
         # 硬上限：一句超过 max_window_s 还没安静 —— 先解出最新音频再定稿重开
         if self._ring_samples > self.cfg.max_window_s * SAMPLE_RATE:
             self.forced_final += 1
+            cut = self._find_valley()
+            if cut:
+                self.valley_cuts += 1
+                self._split_at(cut)
+                return
             self._decode_now(final=True)
             self._finalize()
             return
         self._since_pass = 0
         self._decode_now()
+
+    def _find_valley(self) -> int:
+        """窗口里最靠后的一段人声停顿的中点（采样位置）；没有 VAD 或找不到返回 0。
+
+        一句话说太长被迫切开时，切在句子中间会让两半各翻各的、译文莫名其妙；
+        能切在两个人 / 两句话之间的缝里就不会。停顿的两侧都得留够音频，
+        否则一半只剩半个字，反而更碎。
+        """
+        if self._vad is None or not self._probs:
+            return 0
+        block_ms = BLOCK_SAMPLES * 1000.0 / SAMPLE_RATE
+        need = max(1, int(self.cfg.valley_ms / block_ms))
+        min_side = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        low = self.cfg.vad_end
+        best = 0
+        run: list[int] = []
+
+        def close() -> None:
+            nonlocal best
+            if len(run) >= need:
+                mid = run[len(run) // 2] - BLOCK_SAMPLES // 2
+                if min_side <= mid <= self._ring_samples - min_side:
+                    best = mid                  # 越往后的越优先：前半句留得长
+            run.clear()
+
+        for end, prob in self._probs:
+            if prob < low:
+                run.append(end)
+            else:
+                close()
+        close()
+        return best
+
+    def _split_at(self, cut: int) -> None:
+        """在 cut 处把窗口拆成两句：前半定稿，后半留着当下一句的开头。"""
+        audio = self._audio()
+        head, tail = audio[:cut], audio[cut:]
+        tail_probs = [(end - cut, p) for end, p in self._probs if end > cut]
+        self._ring, self._ring_samples = [head], head.size
+        self._decode_now(final=True)
+        self._finalize()                    # 内部 _clear 会把窗口清空
+        self._ring, self._ring_samples = [tail], tail.size
+        self._probs = tail_probs
+        block_ms = BLOCK_SAMPLES * 1000.0 / SAMPLE_RATE
+        voiced = [p >= self.cfg.vad_end for _e, p in tail_probs]
+        self._voiced_ms = sum(voiced) * block_ms
+        self._unheard = self._voiced_ms > 0
+        run = 0
+        for v in reversed(voiced):          # 尾巴末端已经连着静音多久了
+            if v:
+                break
+            run += 1
+        self._silence_run_ms = run * block_ms
 
     def _finalize(self) -> None:
         """把当前这句落地并清空窗口（静音达标 / 窗口溢出 / stop 都走这里）。"""

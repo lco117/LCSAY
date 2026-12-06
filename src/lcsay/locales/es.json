@@ -935,5 +935,12 @@
   "人物": "Personas",
   "没人说话": "Nadie habló",
   "关闭 LCSAY？": "¿Cerrar LCSAY?",
-  "后台运行时，识别和翻译照常工作。": "En segundo plano, el reconocimiento y la traducción siguen funcionando."
+  "后台运行时，识别和翻译照常工作。": "En segundo plano, el reconocimiento y la traducción siguen funcionando.",
+ "按人声断句（多人说话、有背景音乐时更准）": "Dividir frases por voz (más preciso con varios hablantes o música de fondo)",
+ "音量阈值": "Umbral de volumen",
+ "外放时麦克风会拾到喇叭的声音：打开后把竖线拖到「比自己说话低、比喇叭声高」的位置，低于竖线的声音不会被识别。": "Con altavoces, el micrófono capta el sonido del altavoz: actívalo y arrastra la línea a un nivel por debajo de tu voz y por encima del altavoz. Lo que quede bajo la línea no se reconoce.",
+ "条的长度是麦克风实时音量（试听或录音时会动）。竖线以下的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过竖线才会被识别。只作用于麦克风，不影响扬声器通道。": "La barra muestra el volumen del micrófono en directo (se mueve al escuchar o grabar). La parte bajo la línea es gris: ese volumen se trata como silencio y se descarta. Solo se reconoce la voz cuando la barra supera la línea. Solo micrófono; el canal de altavoz no se ve afectado.",
+ "识别结果窗口固定位置（拖到哪里，之后每次都出现在哪里）": "Mantener fija la ventana de resultados (arrástrala donde quieras; aparecerá siempre ahí)",
+ "外放时麦克风会拾到喇叭的声音：把圆点拖到「比自己说话低、比喇叭声高」的位置，低于圆点的声音不会被识别；拖到最左边就是不过滤。": "Con altavoces, el micrófono capta su sonido: arrastra el punto a un nivel por debajo de tu voz y por encima del altavoz. Lo que quede por debajo no se reconoce; el extremo izquierdo significa sin filtro.",
+ "条的长度是麦克风实时音量（试听或录音时会动）。圆点左边的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过圆点才会被识别。只作用于麦克风，不影响扬声器通道。": "La barra muestra el volumen del micrófono en directo (se mueve al escuchar o grabar). La parte a la izquierda del punto es gris: ese volumen se trata como silencio y se descarta. Solo se reconoce la voz cuando la barra supera el punto. Solo micrófono; el canal de altavoz no se ve afectado."
 }

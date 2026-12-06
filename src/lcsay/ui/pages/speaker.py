@@ -53,6 +53,7 @@ class SpeakerPage(Page):
                             width=150)
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
         form.spin("speaker_vad_silence_ms", "句界静音 ms", 200, 2000, 50)
+        form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
         form.hint("热键在「通用与关于」页改；跟随系统默认播放设备。",
                   more='触发热键在「通用与关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。')  # noqa: E501
         self.body.addWidget(card)

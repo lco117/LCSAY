@@ -116,3 +116,37 @@ def test_picker_drag_and_click_cancel(qtbot):
     origin = layer.geometry().topLeft()
     assert done[0].logical == QRect(origin + QPoint(40, 40), origin + QPoint(240, 140))
     assert not picker.active
+
+
+def _moved_selection(left: int, top: int) -> Selection:
+    return Selection(physical=(left, top, left + 300, top + 100),
+                     logical=QRect(left, top, 300, 100))
+
+
+def test_window_follows_selection_by_default(qtbot, ctx):
+    assert ctx.settings.ocr_pin_fixed is False
+    flow = OcrController(ctx)
+    try:
+        flow.run_once(_moved_selection(100, 100))
+        first = (flow.window.x(), flow.window.y())
+        flow.run_once(_moved_selection(300, 250))
+        assert (flow.window.x(), flow.window.y()) != first
+        assert ctx.settings.ocr_pin_x == -1            # 没开固定：什么也不记
+    finally:
+        flow.close()
+
+
+def test_fixed_window_stays_put_and_remembers_drag(qtbot, ctx):
+    ctx.settings.ocr_pin_fixed = True
+    flow = OcrController(ctx)
+    try:
+        flow.run_once(_moved_selection(100, 100))
+        first = (flow.window.x(), flow.window.y())
+        assert (ctx.settings.ocr_pin_x, ctx.settings.ocr_pin_y) == first   # 第一次的位置被记下
+        flow.run_once(_moved_selection(300, 250))
+        assert (flow.window.x(), flow.window.y()) == first                 # 之后不再跟选区
+        flow._on_moved(60, 70)                                             # 用户拖了窗口
+        flow.run_once(_moved_selection(500, 400))
+        assert (flow.window.x(), flow.window.y()) == (60, 70)
+    finally:
+        flow.close()

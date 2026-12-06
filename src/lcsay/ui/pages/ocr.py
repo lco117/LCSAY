@@ -53,6 +53,7 @@ class OcrPage(Page):
         form.add_row("框选并识别", row)
         form.combo("ocr_source_lang", "识别语言", lang_options(True), translate=False, width=240)
         form.check("ocr_translate", "识别后翻译（关掉只显示原文）")
+        form.check("ocr_pin_fixed", "识别结果窗口固定位置（拖到哪里，之后每次都出现在哪里）")
         form.check("ocr_clipboard", "识别后写入剪贴板")
         form.combo("ocr_clipboard_mode", "剪贴板内容",
                    [(k, OCR_CLIP_LABELS[k]) for k in ("source", "translation")], width=200)

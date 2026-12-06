@@ -935,5 +935,12 @@
   "人物": "Personen",
   "没人说话": "Niemand sprach",
   "关闭 LCSAY？": "LCSAY schließen?",
-  "后台运行时，识别和翻译照常工作。": "Im Hintergrund laufen Erkennung und Übersetzung weiter."
+  "后台运行时，识别和翻译照常工作。": "Im Hintergrund laufen Erkennung und Übersetzung weiter.",
+ "按人声断句（多人说话、有背景音乐时更准）": "Sätze nach Stimme trennen (genauer bei mehreren Sprechern oder Hintergrundmusik)",
+ "音量阈值": "Lautstärke-Schwelle",
+ "外放时麦克风会拾到喇叭的声音：打开后把竖线拖到「比自己说话低、比喇叭声高」的位置，低于竖线的声音不会被识别。": "Bei Lautsprecherwiedergabe nimmt das Mikrofon den Lautsprecherton auf: Aktivieren und die Linie unter die eigene Stimme, aber über den Lautsprecherton ziehen. Alles unter der Linie wird nicht erkannt.",
+ "条的长度是麦克风实时音量（试听或录音时会动）。竖线以下的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过竖线才会被识别。只作用于麦克风，不影响扬声器通道。": "Der Balken zeigt die aktuelle Mikrofonlautstärke (bewegt sich beim Mithören oder Aufnehmen). Der Teil unter der Linie ist grau: Diese Lautstärke gilt als Stille und wird verworfen. Sprache wird nur erkannt, solange der Balken die Linie überschreitet. Nur Mikrofon, der Lautsprecherkanal bleibt unberührt.",
+ "识别结果窗口固定位置（拖到哪里，之后每次都出现在哪里）": "Ergebnisfenster an fester Position halten (beliebig ziehen; es erscheint danach immer dort)",
+ "外放时麦克风会拾到喇叭的声音：把圆点拖到「比自己说话低、比喇叭声高」的位置，低于圆点的声音不会被识别；拖到最左边就是不过滤。": "Bei Lautsprecherwiedergabe nimmt das Mikrofon den Lautsprecherton auf: Den Punkt unter die eigene Stimme, aber über den Lautsprecherton ziehen. Alles darunter wird nicht erkannt; ganz links bedeutet kein Filter.",
+ "条的长度是麦克风实时音量（试听或录音时会动）。圆点左边的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过圆点才会被识别。只作用于麦克风，不影响扬声器通道。": "Der Balken zeigt die aktuelle Mikrofonlautstärke (bewegt sich beim Mithören oder Aufnehmen). Der Teil links vom Punkt ist grau: Diese Lautstärke gilt als Stille und wird verworfen. Sprache wird nur erkannt, solange der Balken den Punkt überschreitet. Nur Mikrofon, der Lautsprecherkanal bleibt unberührt."
 }

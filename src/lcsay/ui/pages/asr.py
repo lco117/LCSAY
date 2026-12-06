@@ -8,7 +8,7 @@ import logging
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
-from ...audio import level_ratio, list_devices, match_input_device
+from ...audio import list_devices, match_input_device
 from ...i18n import tr
 from ...ui_common import BACKEND_LABELS, MODE_LABELS
 from .. import icons
@@ -17,7 +17,7 @@ from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
 from ..theme import current_tokens
 from ..widgets.controls import Combo
-from ..widgets.indicators import LevelBar
+from ..widgets.indicators import GATE_MIN_DB, ThresholdBar
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.asr")
@@ -58,8 +58,20 @@ class AsrPage(Page):
         self.monitor_btn.setCheckable(True)
         self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机；播放设备在「发送与悬浮条」页选"))
         self.monitor_btn.clicked.connect(self._toggle_monitor)
-        self.meter = LevelBar(card)             # 说句话看它动不动，就知道选对没有
-        form.add_row("麦克风", hbox(self.monitor_btn, self.device_combo, refresh, self.meter))
+        form.add_row("麦克风", hbox(self.monitor_btn, self.device_combo, refresh))
+        # 音量阈值：低于它的声音不送识别（外放时挡掉喇叭声）；条就是实时输入电平，
+        # 说句话看它动不动，就知道选对麦克风没有
+        s = self.ctx.settings
+        self.meter = ThresholdBar(card)
+        self.meter.set_threshold(s.mic_gate_db)
+        self.meter.threshold_changed.connect(self._on_gate_moved)
+        self.gate_label = QLabel("", card)
+        self.gate_label.setProperty("role", "hint")
+        self.gate_label.setMinimumWidth(56)
+        self._show_gate_db(s.mic_gate_db)
+        form.add_row("音量阈值", hbox(self.meter, self.gate_label))
+        form.hint("外放时麦克风会拾到喇叭的声音：把圆点拖到「比自己说话低、比喇叭声高」的位置，低于圆点的声音不会被识别；拖到最左边就是不过滤。",
+                  more="条的长度是麦克风实时音量（试听或录音时会动）。圆点左边的部分显示成灰色，表示这个音量会被当成静音丢掉；说话时条越过圆点才会被识别。只作用于麦克风，不影响扬声器通道。")
         self._monitor_timer = QTimer(self)
         self._monitor_timer.setInterval(50)
         self._monitor_timer.timeout.connect(self._show_monitor_level)
@@ -119,6 +131,15 @@ class AsrPage(Page):
         self.bench_btn.setEnabled(not self.models.loading)
         self.bench_label.setText(self.models.bench_text)
 
+    # ---------- 音量阈值 ----------
+    def _show_gate_db(self, db: int) -> None:
+        self.gate_label.setText(f"{int(db)} dB" if db > GATE_MIN_DB else tr("关闭"))
+
+    def _on_gate_moved(self, db: int) -> None:
+        self.ctx.settings.mic_gate_db = int(db)
+        self._show_gate_db(db)
+        self.ctx.schedule_save()
+
     # ---------- 麦克风试听 ----------
     @property
     def _player(self):
@@ -149,12 +170,12 @@ class AsrPage(Page):
             self._monitor_timer.start()
         else:
             self._monitor_timer.stop()
-            self.meter.set_level(None)
+            self.meter.clear_level()
 
     def _show_monitor_level(self) -> None:
         player = self._player
         if player is not None:
-            self.meter.set_level(level_ratio(player.monitor_rms))
+            self.meter.set_rms(player.monitor_rms)
 
     def _restart_monitor(self) -> None:
         """换了麦克风或播放设备：正在试听就按新的重开。"""
@@ -294,4 +315,4 @@ class AsrPage(Page):
         if self._monitor_timer.isActive():
             return                              # 试听时由定时器喂电平
         recording = state.get("phase") == "recording"
-        self.meter.set_level(state.get("level") if recording else None)
+        self.meter.set_rms(float(state.get("rms") or 0.0) if recording else None)

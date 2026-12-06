@@ -28,6 +28,7 @@ from .asr_queue import AsrQueue
 from .audio import (
     SPECTRUM_BANDS,
     TARGET_SR,
+    MicGate,
     MicStream,
     level_ratio,
     levels,
@@ -249,6 +250,7 @@ class Engine:
         self._local_engine = None
         self._t0 = 0.0
         self._last_level_ts = 0.0
+        self._gate = MicGate()
         self.level = 0.0
         self.rms = 0.0
         self.spectrum = [0.0] * SPECTRUM_BANDS     # 界面频谱柱
@@ -678,6 +680,17 @@ class Engine:
         if chunk is None or not len(chunk):
             return
         self._last_audio_at = time.time()
+        # 电平只算一次：音量阈值、空段判定和界面电平条用的是同一个 RMS
+        peak, rms = levels(chunk)
+        shown_chunk = chunk
+        s = self.settings()
+        gate_db = int(getattr(s, "mic_gate_db", -100))
+        if gate_db > -100:                       # 最左端 = 不过滤
+            dur_ms = chunk.size * 1000.0 / TARGET_SR
+            if not self._gate.passes(rms, float(gate_db), dur_ms):
+                chunk = np.zeros_like(chunk)     # 时间轴不变，下游当静音；界面仍显示真实电平
+        else:
+            self._gate.reset()
         self._parts.append(chunk)
         if not self._block_s:
             self._block_s = chunk.size / float(TARGET_SR)
@@ -685,18 +698,15 @@ class Engine:
             self._caption.feed(chunk)
 
         # 频谱每块都算（约 0.2 ms）：整组替换列表，界面线程读到的总是完整的一组
-        self.spectrum = spectrum(chunk)
-
-        # 电平只算一次：空段判定和界面电平条用的是同一个 RMS
-        peak, rms = levels(chunk)
-        self._trim_feed(rms)
+        self.spectrum = spectrum(shown_chunk)
+        self._trim_feed(rms if chunk is shown_chunk else 0.0)
 
         now = time.monotonic()
         if now - self._last_level_ts >= 0.06:
             self._last_level_ts = now
             self.rms = rms
             self.level = level_ratio(rms)
-            self.emit("level", {"level": round(self.level, 3), "rms": round(rms, 5),
+            self.emit("level", {"level": round(self.level, 3), "rms": round(rms, 8),
                                 "peak": round(peak, 4)})
 
     def _trim_feed(self, rms: float, now: float | None = None) -> None:
@@ -742,16 +752,24 @@ class Engine:
             # 与麦克风同一条路：滚动窗口重解码，稳定部分给窗口、定稿那句投翻译。
             # 解码走 `try_transcribe()`（抢不到会话锁就跳过），所以永远让位给
             # 识别队列里的正式识别 —— 那就是「优先级队列」在解码侧的体现。
+            vad = None
+            if bool(getattr(s, "speaker_use_vad", True)):
+                try:
+                    vad = self._ensure_speaker_vad()
+                    vad.reset()
+                except Exception as exc:  # noqa: BLE001
+                    log.info("扬声器句界 VAD 加载失败，改用能量判定：%s", exc)
+                    vad = None
             rolling = RollingStreamASR(
-                self.asr, rolling_config(s, str(self.asr_info.get("backend") or "")))
+                self.asr, rolling_config(s, str(self.asr_info.get("backend") or "")), vad=vad)
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms)
             rolling.start()
             self._speaker_rolling = rolling
-            log.info("扬声器通道实时字幕：step %d ms、单句窗口 %.1f s、定稿静音 %.0f ms",
+            log.info("扬声器通道实时字幕：step %d ms、单句窗口 %.1f s、定稿静音 %.0f ms、句界 %s",
                      rolling.cfg.step_ms, rolling.cfg.max_window_s,
-                     rolling.cfg.min_silence_ms)
+                     rolling.cfg.min_silence_ms, "VAD" if vad is not None else "能量")
         else:
             self._speaker_seg = StreamSegmenter(self._ensure_speaker_vad(), VadConfig(
                 min_silence_ms=int(getattr(s, "speaker_vad_silence_ms", 450) or 450),
@@ -790,8 +808,9 @@ class Engine:
         if rolling is not None:
             try:
                 rolling.stop()          # 内部会把最后半句 flush 成 final
-                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次",
-                         rolling.passes, rolling.skipped, rolling.forced_final)
+                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次（停顿处 %d）",
+                         rolling.passes, rolling.skipped, rolling.forced_final,
+                         rolling.valley_cuts)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器实时字幕失败：%s", exc)
             self.emit("speaker_caption", {"stable": "", "tentative": "", "final": True})
