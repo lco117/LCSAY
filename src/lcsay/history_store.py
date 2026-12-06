@@ -291,6 +291,16 @@ class HistoryStore:
             item["sample"] = [row["src"] for row in first]          # 卡片上猜语言用
         return out
 
+    def totals(self, sids: Sequence[str] | None = None) -> tuple[int, int]:
+        """(句数, 录音字节)：这些会话的合计，`None` = 全部。"""
+        if sids is None:
+            row = self._one("SELECT COUNT(*) AS n, COALESCE(SUM(audio_bytes),0) AS b FROM lines")
+        else:
+            marks = ",".join("?" * len(sids)) or "NULL"
+            row = self._one("SELECT COUNT(*) AS n, COALESCE(SUM(audio_bytes),0) AS b FROM lines "
+                            f"WHERE session IN ({marks})", list(sids))
+        return int((row or {}).get("n") or 0), int((row or {}).get("b") or 0)
+
     def shares(self, sid: str) -> list[dict]:
         """本场各人说了多少：`person` 为 None 且 `channel` 为 mic 的是我，其余 None 是未标记。"""
         return self._rows(

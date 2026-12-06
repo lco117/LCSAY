@@ -12,6 +12,7 @@ from ..history.hub import Hub
 from ..history.list_view import SessionList
 from ..history.player import PlayerBar
 from ..history.setup_view import SetupView
+from ..history.transfer import ask_export, ask_import
 from ..history.voices_view import VoicesView
 from . import Page, PageSpec
 
@@ -37,6 +38,9 @@ class HistoryPage(Page):
         self.sessions.opened.connect(self.open_session)
         self.sessions.voices_requested.connect(lambda: self.show_view(self.voices))
         self.sessions.settings_requested.connect(lambda: self.show_view(self.setup))
+        self.sessions.import_requested.connect(lambda: ask_import(self.hub, self))
+        self.sessions.export_requested.connect(
+            lambda sid: ask_export(self.hub, self, sid or None))
         for view in (self.chat, self.voices, self.setup):
             view.back.connect(lambda: self.show_view(self.sessions))
         self.hub.changed.connect(self.refresh)
@@ -91,6 +95,32 @@ class HistoryPage(Page):
                 self._later.start()
         elif name == "history_assigned":
             self._assigned(data)
+        elif name == "history_transfer":
+            self._transfer(data)
+
+    def _transfer(self, data: dict) -> None:
+        exporting = data.get("what") == "export"
+        state = data.get("state")
+        if state == "progress":
+            self.ctx.flash(tr("正在导出… {pct}%", pct=data.get("percent", 0)) if exporting
+                           else tr("正在导入… {pct}%", pct=data.get("percent", 0)))
+            return
+        self.hub.transfer_finished()
+        if state == "error":
+            err = str(data.get("error", ""))[:80]
+            self.ctx.flash(tr("导出失败：{err}", err=err) if exporting
+                           else tr("导入失败：{err}", err=err))
+        elif exporting:
+            self.ctx.flash(tr("已导出 {n} 场到 {name}", n=data.get("count", 0),
+                              name=data.get("name", "")))
+        else:
+            text = tr("已导入 {n} 场，跳过 {skipped} 场（本机已有）",
+                      n=data.get("imported", 0), skipped=data.get("skipped", 0))
+            if data.get("failed"):
+                text += tr("；{failed} 场失败：{err}", failed=data["failed"],
+                           err=str(data.get("reason", ""))[:60])
+            self.ctx.flash(text)
+        self.refresh()
 
     def _assigned(self, data: dict) -> None:
         if data.get("error"):

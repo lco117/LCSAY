@@ -89,6 +89,8 @@ class SessionList(QWidget):
     opened = Signal(str)
     voices_requested = Signal()
     settings_requested = Signal()
+    import_requested = Signal()
+    export_requested = Signal(str)       # 会话 id；空串 = 导出全部
 
     def __init__(self, hub: Hub, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -144,6 +146,12 @@ class SessionList(QWidget):
         filters.addWidget(self.since)
         filters.addWidget(self.favorite)
         filters.addWidget(self.search, 1)
+        load = QPushButton(tr("导入"), self)
+        load.clicked.connect(self.import_requested)
+        save = QPushButton(tr("导出"), self)
+        save.clicked.connect(lambda: self.export_requested.emit(""))
+        filters.addWidget(load)
+        filters.addWidget(save)
         column.addLayout(filters)
 
         scroll = QScrollArea(self)
@@ -530,6 +538,8 @@ class SessionList(QWidget):
         label = tr("取消收藏") if item["pinned"] else tr("收藏（录音不会被自动清理）")
         menu.addAction(label).triggered.connect(
             lambda: self.hub.set_favorite(sid, not item["pinned"]))
+        menu.addAction(tr("导出这场会话…")).triggered.connect(
+            lambda: self.export_requested.emit(sid))
         menu.addAction(tr("删除这场会话")).triggered.connect(
             lambda: self.hub.delete_session(sid))
         menu.popup(at)

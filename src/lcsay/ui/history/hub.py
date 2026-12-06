@@ -5,6 +5,7 @@ from __future__ import annotations
 import logging
 import threading
 from collections.abc import Callable
+from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
@@ -20,6 +21,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ... import history_io
 from ...history_store import HistoryStore, read_wav
 from ...i18n import tr
 from ...speakers import NEW_PERSON, AssignResult
@@ -160,6 +162,58 @@ class Hub(QObject):
             post("history_assigned", payload)
 
         threading.Thread(target=work, name="history-assign", daemon=True).start()
+
+    # ---------- 导出 / 导入 ----------
+    _transferring = False
+
+    def export_sessions(self, sids: list[str], path: str, with_audio: bool) -> None:
+        store = self.store
+        if store is not None:
+            labels = {"me": tr("我"), "other": tr("对方"), "person": tr("说话人"),
+                      "session": tr("会话")}
+            self._transfer("export", lambda progress: {
+                "count": history_io.export_sessions(store, sids, path, with_audio,
+                                                    progress, labels=labels),
+                "name": Path(path).name})
+
+    def import_package(self, path: str) -> None:
+        store = self.store
+        if store is not None:
+            def job(progress: history_io.Progress) -> dict:
+                found = history_io.import_package(store, path, progress)
+                return {"imported": len(found.imported), "skipped": found.skipped,
+                        "failed": len(found.failed), "bad_audio": found.bad_audio,
+                        "reason": found.failed[0][1] if found.failed else ""}
+            self._transfer("import", job)
+
+    def _transfer(self, what: str, job: Callable[[history_io.Progress], dict]) -> None:
+        """后台干导出 / 导入；进度和结果用 `history_transfer` 事件报给页面。同时只干一件。"""
+        if self._transferring:
+            self.ctx.flash(tr("正在导出或导入，请稍等"))
+            return
+        self._transferring = True
+        post = self.ctx.bridge.post
+        last = [-1]
+
+        def progress(done: int, total: int) -> None:
+            percent = done * 100 // max(total, 1)
+            if percent != last[0]:
+                last[0] = percent
+                post("history_transfer", {"what": what, "state": "progress", "percent": percent})
+
+        def work() -> None:
+            try:
+                payload = {"what": what, "state": "done", **job(progress)}
+            except Exception as exc:
+                log.warning("会话%s失败：%s", what, exc, exc_info=True)
+                payload = {"what": what, "state": "error", "error": str(exc)}
+            post("history_transfer", payload)
+
+        post("history_transfer", {"what": what, "state": "progress", "percent": 0})
+        threading.Thread(target=work, name=f"history-{what}", daemon=True).start()
+
+    def transfer_finished(self) -> None:
+        self._transferring = False
 
     def person_menu(self, parent: QWidget, session: str, current: int | None,
                     choose: Callable[[int | None], None], at: QPoint) -> QMenu:

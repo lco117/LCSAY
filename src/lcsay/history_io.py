@@ -61,15 +61,10 @@ def package_uid(row: dict) -> str:
     return HistoryStore.session_uid(row)
 
 
-def estimate_size(store: HistoryStore, sids: Sequence[str], with_audio: bool) -> int:
-    """预估包体积（字节）：录音不压缩，文字按每句约 1 KB 估。"""
-    total = 0
-    for sid in sids:
-        for line in store.lines(sid):
-            total += 1024
-            if with_audio:
-                total += int(line.get("audio_bytes") or 0)
-    return total
+def estimate_size(store: HistoryStore, sids: Sequence[str] | None, with_audio: bool) -> int:
+    """预估包体积（字节）：录音不压缩，文字按每句约 1 KB 估。`sids=None` 表示全部。"""
+    lines, audio = store.totals(sids)
+    return lines * 1024 + (audio if with_audio else 0)
 
 
 def _clock(ts: float) -> str:

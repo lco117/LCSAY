@@ -374,3 +374,17 @@ def test_voices_and_setup_views(page):
 
 def test_guess_languages():
     assert guess_languages(["こんにちは", "你好", "你好吗", "hello", "…"]) == ["zh", "ja", "en"]
+
+
+def test_export_then_import_through_the_hub(qtbot, page, tmp_path):
+    """界面这一层：Hub 后台导出 → 删掉 → 导入，事件回到页面后列表里又有这一场。"""
+    store = page.hub.store
+    target = tmp_path / "out.lcsay.zip"
+    page.hub.export_sessions([page.sid], str(target), True)
+    qtbot.waitUntil(lambda: target.exists() and not page.hub._transferring, timeout=10000)
+    store.delete_session(page.sid)
+    assert store.sessions() == []
+    page.hub.import_package(str(target))
+    qtbot.waitUntil(lambda: len(store.sessions()) == 1 and not page.hub._transferring,
+                    timeout=10000)
+    assert any(line["src"] == "我说的话" for line in store.lines(store.sessions()[0]["id"]))
