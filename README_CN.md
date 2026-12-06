@@ -109,6 +109,9 @@
 ## 安装
 
 1. 到 [Releases](https://github.com/lco117/LCSAY/releases) 下载 `LCSAY-<版本>-win64-Setup.exe`（或便携 zip）。支持 Windows 10 / 11。
+   目前安装包还没有代码签名，Windows 可能弹出「Windows 已保护你的电脑」：
+   点 **更多信息** → **仍要运行** 即可。便携 zip 不需要安装；每个版本的 `SHA256SUMS.txt`
+   里有 SHA-256，可以核对下载文件。
 2. 首次启动按提示下载识别模型（811 MiB，国内默认走 ModelScope）。
 3. 在 VRChat 里打开 OSC，选麦克风和语言。解除静音说话，静音结束；也可以按 `Shift+Alt+T` 开始和结束。
 

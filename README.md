@@ -122,6 +122,9 @@ always-on-top window, never in the VRChat chatbox.
 
 1. Get `LCSAY-<version>-win64-Setup.exe` (or the portable zip) from
    [Releases](https://github.com/lco117/LCSAY/releases). Windows 10 / 11.
+   The installer is not code-signed yet, so Windows may show "Windows protected your PC":
+   click **More info** → **Run anyway**. The portable zip needs no installer, and every
+   release lists its SHA-256 in `SHA256SUMS.txt` so you can check the download.
 2. On first launch, let it download the speech model (811 MiB, fast mirror in mainland China).
 3. Enable OSC in VRChat and pick your microphone and languages. Unmute to talk and mute to finish,
    or press `Shift+Alt+T` to start and stop.
