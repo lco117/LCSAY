@@ -1,0 +1,187 @@
+"""只读 VRChat 自己写的日志，得到「现在在哪个世界、房间里有谁」。
+
+不联网、不登录、不写任何东西。名单只放在内存里；日志内容和里面的名字也不写进
+本程序的日志。默认关（`vrchat_roster_enabled`）。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import re
+import threading
+import time
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+
+log = logging.getLogger("vrchat_log")
+
+POLL_S = 2.0
+#: 日志这么久没动过，当作 VRChat 已经不在跑（崩了或被杀时不会写退出行）
+STALE_S = 600.0
+CHUNK = 1 << 20
+MAX_LINE = 4096
+NAME_MAX = 40
+WORLD_MAX = 60
+
+#: 只认行首时间戳后面紧跟的 [Behaviour] 行：别的内容里夹着同样的字不算
+_LINE = re.compile(
+    r"^\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d \w+\s+-\s+"
+    r"(?:\[Behaviour\] (?P<body>.*)|(?P<quit>VRCApplication: (?:HandleApplicationQuit|OnApplicationQuit)).*)$")  # noqa: E501
+_PLAYER = re.compile(r"^OnPlayer(?P<what>Joined|Left) (?P<name>.+?)(?: \((?P<uid>usr_[^)]*)\))?$")
+_LOCAL = re.compile(r'^Initialized PlayerAPI "(?P<name>.*)" is local$')
+_ENTER = "Entering Room: "
+
+
+def log_dir() -> Path:
+    base = os.environ.get("USERPROFILE") or str(Path.home())
+    return Path(base) / "AppData" / "LocalLow" / "VRChat" / "VRChat"
+
+
+@dataclass(frozen=True)
+class Room:
+    world: str = ""
+    players: tuple[str, ...] = ()       # 不含自己，按名字排好
+
+
+class RoomState:
+    """一行一行喂日志，攒出当前房间。"""
+
+    def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
+        self.world = ""
+        self.me = ""
+        self._players: dict[str, str] = {}      # usr id（没有就用名字）-> 名字
+
+    def _leave_room(self) -> None:
+        self.world = ""
+        self._players.clear()
+
+    def feed(self, line: str) -> None:
+        found = _LINE.match(line.rstrip("\r\n"))
+        if found is None:
+            return
+        if found["quit"]:
+            self._leave_room()
+            return
+        body = found["body"]
+        if body.startswith(_ENTER):
+            self._leave_room()
+            self.world = body[len(_ENTER):].strip()[:WORLD_MAX]
+        elif body == "OnLeftRoom":
+            self._leave_room()
+        elif player := _PLAYER.match(body):
+            name = player["name"].strip()
+            key = player["uid"] or name
+            if player["what"] == "Joined":
+                self._players[key] = name[:NAME_MAX]
+            else:
+                self._players.pop(key, None)
+        elif local := _LOCAL.match(body):
+            self.me = local["name"].strip()[:NAME_MAX]
+
+    def room(self) -> Room:
+        names = {n for n in self._players.values() if n and n != self.me}
+        return Room(self.world, tuple(sorted(names, key=str.casefold)))
+
+
+class LogTail:
+    """跟着最新的一份日志读；换了新文件或文件变短就从头来。"""
+
+    def __init__(self, folder: Path) -> None:
+        self.folder = folder
+        self.state = RoomState()
+        self.path: Path | None = None
+        self._offset = 0
+        self._rest = b""
+        self._mtime = 0.0
+
+    def _newest(self) -> Path | None:
+        # 文件名带启动时刻，按名字取最后一个就是最新的那次
+        return max(self.folder.glob("output_log_*.txt"), key=lambda p: p.name, default=None)
+
+    def poll(self, should_stop: Callable[[], bool] = lambda: False) -> None:
+        path = self._newest()
+        if path is None:
+            self.path = None
+            self.state.reset()
+            return
+        info = path.stat()
+        if path != self.path or info.st_size < self._offset:
+            self.path, self._offset, self._rest = path, 0, b""
+            self.state.reset()
+        self._mtime = info.st_mtime
+        if info.st_size <= self._offset:
+            return
+        with path.open("rb") as handle:
+            handle.seek(self._offset)
+            while not should_stop():
+                block = handle.read(CHUNK)
+                if not block:
+                    break
+                self._offset += len(block)
+                *lines, self._rest = (self._rest + block).split(b"\n")
+                self._rest = self._rest[:MAX_LINE]
+                for raw in lines:
+                    if b"[Behaviour]" in raw or b"VRCApplication" in raw:
+                        self.state.feed(raw[:MAX_LINE].decode("utf-8", "replace"))
+
+    def room(self, now: float | None = None) -> Room:
+        if self.path is None or (time.time() if now is None else now) - self._mtime > STALE_S:
+            return Room()
+        return self.state.room()
+
+
+class VRChatRoster:
+    """开关开着时在后台跟日志；`room()` 随时给一份快照。"""
+
+    def __init__(self, enabled: Callable[[], bool], folder: Path | None = None) -> None:
+        self._enabled = enabled
+        self._folder = folder
+        self._lock = threading.Lock()
+        self._room = Room()
+        self._thread: threading.Thread | None = None
+        self._stop = threading.Event()
+
+    def sync(self) -> None:
+        """按开关起停读日志的线程。"""
+        if not self._enabled():
+            self.stop()
+            return
+        with self._lock:
+            if self._thread is not None and self._thread.is_alive():
+                return
+            stop = self._stop = threading.Event()
+            self._thread = threading.Thread(target=self._run, args=(stop,), name="vrchat-log",
+                                            daemon=True)
+            self._thread.start()
+
+    def stop(self) -> None:
+        with self._lock:
+            self._stop.set()
+            self._thread = None
+            self._room = Room()
+
+    def room(self) -> Room:
+        if not self._enabled():
+            return Room()
+        with self._lock:
+            return self._room
+
+    def _run(self, stop: threading.Event) -> None:
+        tail = LogTail(self._folder or log_dir())
+        while not stop.is_set() and self._enabled():
+            try:
+                tail.poll(stop.is_set)
+                room = tail.room()
+            except OSError as exc:
+                log.debug("读 VRChat 日志失败：%s", type(exc).__name__)
+                room = Room()
+            with self._lock:
+                if stop.is_set():
+                    break
+                self._room = room
+            stop.wait(POLL_S)

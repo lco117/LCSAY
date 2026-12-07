@@ -452,3 +452,42 @@ def test_cancel_export_from_the_progress_dialog(qtbot, page, tmp_path):
     gate.set()
     qtbot.waitUntil(lambda: not page.hub._transferring, timeout=10000)
     assert not target.exists() and page._progress is None
+
+
+def test_room_names_only_in_the_live_session(page, qtbot, monkeypatch):
+    from PySide6.QtCore import QPoint
+
+    from lcsay.vrchat_log import Room
+
+    journal = page.hub.journal
+    monkeypatch.setattr(journal.roster, "room", lambda: Room("猫咖", ("A&B", "阿月")))
+    picked: list[tuple] = []
+
+    def menu_for(session):
+        return page.hub.person_menu(page, session, None, lambda *a: picked.append(a),
+                                    QPoint(0, 0))
+
+    def labels(menu):
+        return [a.text() for a in menu.actions()]
+
+    assert not any("房间" in t for t in labels(menu_for(page.sid)))      # 不是正在录的那一场
+    journal._session = page.sid
+    assert "从 VRChat 房间名单里选…" in labels(menu_for(page.sid))
+    page.ctx.settings.vrchat_roster_enabled = True
+    menu = menu_for(page.sid)
+    sub = next(a.menu() for a in menu.actions() if a.menu() is not None)
+    assert [a.text() for a in sub.actions()] == ["A&&B", "阿月"]
+    sub.actions()[1].trigger()
+    assert picked == [(NEW_PERSON, "阿月")]
+    page.hub.store.rename_person(page.pid, "阿月")
+    page.hub._choose_name("阿月", lambda *a: picked.append(a))
+    assert picked[-1] == (page.pid,)
+    menu.close()
+
+
+def test_picking_a_room_name_creates_a_named_person_and_undo_removes_it(page):
+    journal = page.hub.journal
+    line = journal.store.add_line(page.sid, "speaker", "新来的人")
+    done = journal.assign(line, NEW_PERSON, name="阿月")
+    assert journal.store.person(done.person)["name"] == "阿月"
+    assert journal.undo(done) and journal.store.person(done.person) is None

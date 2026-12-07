@@ -160,7 +160,8 @@ def export_sessions(store: HistoryStore, sids: Sequence[str], dest: str | os.Pat
                         progress(done, total)
                 uid = package_uid(row)
                 meta = {"uid": uid, "id": sid, "started": row["started"], "ended": row["ended"],
-                        "title": row["title"], "number": row["number"]}
+                        "title": row["title"], "number": row["number"],
+                        "world": row["world"]}
                 pack.writestr(f"{folder}/session.json", json.dumps(
                     {"session": meta, "people": names, "lines": out_lines},
                     ensure_ascii=False))

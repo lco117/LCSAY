@@ -163,3 +163,16 @@ def test_session_uid_is_stable_for_local_sessions(store):
     row = store.session(sid)
     assert HistoryStore.session_uid(row) == f"{sid}-1234500"
     assert store.has_session_uid(f"{sid}-1234500")
+
+
+def test_world_names_a_session_once_and_is_searchable(tmp_path):
+    from lcsay.history_store import HistoryStore
+
+    store = HistoryStore(tmp_path)
+    sid = store.new_session()
+    store.add_line(sid, "speaker", "hi")
+    store.set_world(sid, "Black Cat")
+    store.set_world(sid, "Second World")
+    assert store.session(sid)["world"] == "Black Cat"
+    assert [s["id"] for s in store.sessions(search="black cat")] == [sid]
+    store.close()

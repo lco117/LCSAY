@@ -53,7 +53,8 @@ def auto_title(names: Sequence[str], texts: Sequence[str]) -> str:
 
 def session_title(session: dict, names: Sequence[str], texts: Sequence[str]) -> str:
     """「#编号 名字」。"""
-    name = session.get("title") or auto_title(names, texts) or tr("会话")
+    name = (session.get("title") or session.get("world")
+            or auto_title(names, texts) or tr("会话"))
     return f"#{session['number']}  {name}"
 
 

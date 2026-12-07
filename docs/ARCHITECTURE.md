@@ -155,6 +155,7 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `ui/` | PySide6 界面（见下节） |
 | `journal.py` / `history_store.py` | 会话历史：记录队列 / SQLite、录音与保留清理 |
 | `speakers.py` / `voiceprint.py` / `speaker_models.py` | 认人与手动标记 / 声纹与分段推理 / 模型下载 |
+| `vrchat_log.py` | 只读 VRChat 本机日志：当前世界与房间名单（默认关，只放内存） |
 | `playback.py` | 历史录音回放 |
 | `vr/`、`ui/vr/` | SteamVR 叠加层：检测与 OpenVR 封装、手势判定；纹理上传、VR 悬浮条、主窗口投进仪表盘。所有 OpenVR 调用在主线程 |
 | `models.py` | 模型定位、断点续传 |

@@ -1,7 +1,8 @@
-"""「说话人识别」卡片：开关、识别模型的下载、声纹库入口。放在扬声器通道页。"""
+"""「说话人识别」卡片：开关、识别模型的下载、房间名单、声纹库入口。放在扬声器通道页。"""
 
 from __future__ import annotations
 
+from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from ... import speaker_models
@@ -25,8 +26,9 @@ class SpeakerIdCard(Card):
         note.setProperty("role", "hint")
         enable = QPushButton(tr("开启会话历史"), self.history_off)
         enable.clicked.connect(self._enable_history)
-        self.history_off.setLayout(hbox(note, enable, -1))
-        self.history_off.layout().setContentsMargins(0, 0, 0, 0)
+        row_off = hbox(note, enable, -1)
+        row_off.setContentsMargins(0, 0, 0, 0)
+        self.history_off.setLayout(row_off)
         form.add_full(self.history_off)
         form.hint("太短或多人混在一起的句子不标。",
                   more='短句（人声不足 2 秒）和多人混在一起的句子不标。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频。保存了录音时，多人句还会切出单人部分供回放和手动标记。')  # noqa: E501
@@ -48,8 +50,19 @@ class SpeakerIdCard(Card):
         self.hint.setProperty("role", "hint")
         self.hint.setWordWrap(True)
         form.add_full(self.hint)
+        form.check("vrchat_roster_enabled", "读取 VRChat 房间名单（标记说话人时直接选名字）",
+                   on_change=lambda _on: self._roster_changed())
+        form.hint("只读本机的 VRChat 日志，不联网、不登录，名单不保存。",
+                  more='开着时读 VRChat 写在本机的日志文件，拿到当前世界和房间里的名字：点「这是谁？」可以直接选，会话没手动起名时用世界名。你点选过的名字才会记下来。')  # noqa: E501
+        self.room = QLabel("", self)
+        self.room.setProperty("role", "hint")
+        self.room.setWordWrap(True)
+        form.add_full(self.room)
+        self._room_timer = QTimer(self)
+        self._room_timer.setInterval(2000)
+        self._room_timer.timeout.connect(self._show_room)
+        self._room_timer.start()
         self.voices_btn = QPushButton(tr("打开声纹库"), self)
-        self.voices_btn.setProperty("kind", "ghost")
         self.voices_btn.clicked.connect(lambda: ctx.navigate.emit("history/voices"))
         row = QWidget(self)
         row.setLayout(hbox(self.voices_btn, -1))
@@ -57,6 +70,25 @@ class SpeakerIdCard(Card):
         self.voice.changed.connect(self.refresh)
         ctx.saved.connect(self.refresh)             # 记录设置里改了会话历史
         self.refresh()
+
+    def _roster_changed(self) -> None:
+        journal = getattr(self.ctx.engine, "journal", None)
+        if journal is not None:
+            journal.roster.sync()
+        self._show_room()
+
+    def _show_room(self) -> None:
+        on = self.ctx.settings.vrchat_roster_enabled
+        self.room.setVisible(on)
+        journal = getattr(self.ctx.engine, "journal", None)
+        if not on or journal is None:
+            return
+        room = journal.roster.room()
+        if room.world:
+            text = tr("当前世界：{world} · 另有 {n} 人", world=room.world, n=len(room.players))
+        else:
+            text = tr("还没读到房间（VRChat 没在运行时就是这样）")
+        self.room.setText(text)
 
     def _enable_history(self) -> None:
         self.ctx.settings.history_enabled = True
@@ -67,6 +99,7 @@ class SpeakerIdCard(Card):
     def refresh(self) -> None:
         """样子照着识别页的模型卡：状态、按钮、整条进度、一行说明。"""
         self.history_off.setVisible(not self.ctx.settings.history_enabled)
+        self._show_room()
         info = speaker_models.status()
         voice = self.voice
         total = size_label(info["total_bytes"])
