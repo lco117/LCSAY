@@ -140,16 +140,18 @@ class _ScreenLayer(QWidget):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         shot = self.picker.shot
         rect = window_physical(int(self.winId())) if shot is not None else None
-        source = shot.source(rect) if rect is not None else None
-        if source is not None:
-            painter.drawImage(QRectF(self.rect()), shot.image, source)
+        # 定格图和它在本屏上的区域；两样缺一就走半透明遮罩
+        frozen = (None if shot is None or rect is None
+                  else (shot.image, shot.source(rect)))
+        if frozen is not None:
+            painter.drawImage(QRectF(self.rect()), *frozen)
         painter.fillRect(self.rect(), QColor(0, 0, 0, 90))
         if self.armed:
             box = QRect(self.start, self.current).normalized()
-            if source is not None:              # 选区里露出没压暗的定格图
+            if frozen is not None:              # 选区里露出没压暗的定格图
                 painter.save()
                 painter.setClipRect(box)
-                painter.drawImage(QRectF(self.rect()), shot.image, source)
+                painter.drawImage(QRectF(self.rect()), *frozen)
                 painter.restore()
             else:                               # 没有定格图：挖个洞露出实时画面
                 painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
