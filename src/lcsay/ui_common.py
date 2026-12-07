@@ -214,7 +214,8 @@ MODE_LABELS = {"mute": "VRChat 静音联动（默认）", "ptt": "按键开关�
                "hold": "按住说话：长按热键，松开结束"}
 
 
-BACKEND_LABELS = {"cpu": "CPU（不占显存）", "vulkan": "显卡 vulkan（约占 800 MiB 显存）"}
+BACKEND_LABELS = {"cpu": "CPU（不占显存）", "vulkan": "显卡 vulkan（约占 800 MiB 显存）",
+                  "sensevoice": "SenseVoice · CPU（不占显卡）"}
 
 
 class _EngineValues(Mapping):

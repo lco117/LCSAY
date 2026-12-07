@@ -10,6 +10,8 @@ from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from ...audio import list_devices, match_input_device
 from ...i18n import tr
+from ...sensevoice import supported_language
+from ...settings import LANG_LABELS
 from ...ui_common import BACKEND_LABELS, MODE_LABELS
 from .. import icons
 from ..context import AppContext
@@ -39,6 +41,7 @@ class AsrPage(Page):
         self.body.addStretch(1)
         self.models.changed.connect(self._render_model)
         self._render_model()
+        self._show_backend_note()
         self.refresh_devices()
         ctx.settings_changed.connect(self._on_setting)
 
@@ -119,6 +122,31 @@ class AsrPage(Page):
         self.ctx.settings.asr_backend_picked = True
         self.ctx.schedule_save()
         self.models.unload_for_backend_change()
+        self._show_backend_note()
+
+    def _show_backend_note(self) -> None:
+        """选了 SenseVoice：说清它的取舍；源语言不在它认得的五种里就直说。"""
+        s = self.ctx.settings
+        sensevoice = s.asr_backend == "sensevoice"
+        for widget in self._qwen_only:
+            widget.setVisible(not sensevoice)
+        if not sensevoice:
+            self.backend_note.setVisible(False)
+            return
+        text = tr("SenseVoice 只用 CPU、不占显卡；只认中文、英语、日语、韩语、粤语，不支持热词。")
+        codes = [s.source_lang] + ([s.speaker_source_lang] if s.speaker_enabled else [])
+        bad = [c for c in dict.fromkeys(codes) if not supported_language(c)]
+        if bad:
+            names = " / ".join(tr(LANG_LABELS.get(c, c)) for c in bad)
+            text += " " + tr("当前源语言（{langs}）不在其中，会识别不准，建议换回 Qwen3-ASR。", langs=names)  # noqa: E501
+            self.backend_note.setProperty("role", "danger")
+        else:
+            self.backend_note.setProperty("role", "hint")
+        style = self.backend_note.style()
+        style.unpolish(self.backend_note)
+        style.polish(self.backend_note)
+        self.backend_note.setText(text)
+        self.backend_note.setVisible(True)
 
     def _mark_recommended(self) -> None:
         best = self.ctx.settings.asr_recommended
@@ -190,6 +218,8 @@ class AsrPage(Page):
     def _on_setting(self, key: str) -> None:
         if key == "playback_device":
             self._restart_monitor()
+        elif key in ("asr_backend", "source_lang", "speaker_source_lang", "speaker_enabled"):
+            self._show_backend_note()
 
     def refresh_devices(self) -> None:
         """刷新驱动列表与麦克风列表（麦克风按当前驱动过滤）。"""
@@ -253,12 +283,16 @@ class AsrPage(Page):
     # ---------- 识别模型 ----------
     def _build_model(self) -> None:
         card = Card("语音识别模型",
-                    "首次使用要下载识别模型（约 811 MiB，可断点续传）。", more='首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。下载源可在下面切换；模型只影响识别，不影响翻译。识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。', parent=self)  # noqa: E501
+                    "首次使用要下载识别模型（可断点续传）。", more='首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。下载源可在下面切换；模型只影响识别，不影响翻译。识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。', parent=self)  # noqa: E501
         self.model_card = card
         form = FormBuilder(self.ctx, card.grid, card)
         self.backend_combo = form.combo(
-            "asr_backend", "识别后端", [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan")],
+            "asr_backend", "识别后端",
+            [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan", "sensevoice")],
             on_change=self._on_backend_picked)
+        self.backend_note = form.hint("")
+        self.backend_note.setWordWrap(True)
+        start = card.grid.count()
         self.bench_btn = QPushButton(tr("测试哪个快"), card)
         self.bench_btn.clicked.connect(lambda: self.models.start_bench())
         self.bench_label = QLabel("", card)
@@ -267,12 +301,16 @@ class AsrPage(Page):
         bench_row = hbox(self.bench_btn, self.bench_label)
         bench_row.setStretch(1, 1)
         form.add_row("", bench_row)
+        # 测速和下载源都只对 Qwen3-ASR 有意义：选了 SenseVoice 就收起来
+        self._qwen_only = form.widgets_since(start)
         self.model_label = QLabel("…", card)
         form.add_row("状态", self.model_label)
         self.mirror_combo = Combo(card)
         for name, label in self.models.mirrors():
             self.mirror_combo.addItem(tr(label), name)
+        start = card.grid.count()
         form.add_row("下载源", self.mirror_combo, stretch=False)
+        self._qwen_only += form.widgets_since(start)
         self.download_btn = QPushButton(tr("下载模型"), card)
         self.download_btn.clicked.connect(
             lambda: self.models.start_download(self.mirror_combo.currentData()))
@@ -310,6 +348,7 @@ class AsrPage(Page):
 
     def on_shown(self) -> None:
         self._render_model()
+        self._show_backend_note()
 
     def on_state(self, state: dict) -> None:
         if self._monitor_timer.isActive():

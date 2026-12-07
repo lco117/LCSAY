@@ -985,5 +985,11 @@
   "结束选择": "Done selecting",
   "连接 ModelScope…": "Connecting to ModelScope…",
   "先点『下载模型』把 SenseVoice 拉下来（约 231 MiB），再加载。": "Click “Download model” first to fetch SenseVoice (~231 MiB), then load it.",
-  "SenseVoice 模型约 231 MiB（支持断点续传），只用 CPU，不占显卡。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。": "The SenseVoice model is about 231 MiB (resumable). It runs on the CPU only and leaves your GPU alone.\nYou can start speaking once it finishes, or click “Download model” later on the Speech recognition page."
+  "SenseVoice 模型约 231 MiB（支持断点续传），只用 CPU，不占显卡。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。": "The SenseVoice model is about 231 MiB (resumable). It runs on the CPU only and leaves your GPU alone.\nYou can start speaking once it finishes, or click “Download model” later on the Speech recognition page.",
+  "SenseVoice · CPU（不占显卡）": "SenseVoice · CPU (no GPU)",
+  "首次使用要下载识别模型（可断点续传）。": "First use downloads the speech model (resumable).",
+  "SenseVoice 只用 CPU、不占显卡；只认中文、英语、日语、韩语、粤语，不支持热词。": "SenseVoice runs on the CPU only and leaves your GPU alone. It understands Chinese, English, Japanese, Korean and Cantonese only, and does not support hotwords.",
+  "当前源语言（{langs}）不在其中，会识别不准，建议换回 Qwen3-ASR。": "Your source language ({langs}) is not one of them, so recognition will be poor. Switch back to Qwen3-ASR.",
+  "当前识别后端是 SenseVoice，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。": "The ASR backend is SenseVoice, which does not support hotwords, so this list has no effect for now (it is kept). Switch back to Qwen3-ASR on the Speech page to use it again.",
+  "SenseVoice 不支持热词，这张表现在不生效。": "SenseVoice does not support hotwords, so this list has no effect right now."
 }

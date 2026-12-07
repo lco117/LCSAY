@@ -22,8 +22,12 @@ class HotwordsPage(Page):
         # 关闭状态这一页只有开关本身（和屏幕翻译页一个规矩）
         head = Card(parent=self)
         head_form = FormBuilder(ctx, head.grid, head)
-        head_form.check("hotword_enabled", "启用热词表",
-                        on_change=lambda _v: self._apply_visibility())
+        self.enable_switch = head_form.check("hotword_enabled", "启用热词表",
+                                             on_change=lambda _v: self._apply_visibility())
+        # 选了 SenseVoice：模型没有塞词表的入口，开关置灰并说明（不假装生效）
+        self.backend_note = head_form.hint(
+            "当前识别后端是 SenseVoice，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。")  # noqa: E501
+        self.backend_note.setWordWrap(True)
         self.body.addWidget(head)
 
         card = Card(parent=self)
@@ -65,6 +69,9 @@ class HotwordsPage(Page):
         self._apply_visibility()
 
     def _apply_visibility(self) -> None:
+        sensevoice = self.ctx.settings.asr_backend == "sensevoice"
+        self.enable_switch.setEnabled(not sensevoice)
+        self.backend_note.setVisible(sensevoice)
         self.detail_card.setVisible(bool(self.ctx.settings.hotword_enabled))
         self.refresh_status()
 
@@ -111,7 +118,9 @@ class HotwordsPage(Page):
 
         engine = self.ctx.engine
         asr = engine.asr if engine is not None else None
-        if not self.ctx.settings.hotword_enabled:
+        if self.ctx.settings.asr_backend == "sensevoice":
+            state = tr("SenseVoice 不支持热词，这张表现在不生效。")
+        elif not self.ctx.settings.hotword_enabled:
             state = tr("已关闭：整张表不生效（内容保留，勾上就恢复）。")
         elif asr is None:
             state = tr("模型未加载：下次加载时带上这张表。")
@@ -123,4 +132,4 @@ class HotwordsPage(Page):
         self.state_label.setText(state)
 
     def on_shown(self) -> None:
-        self.refresh_status()
+        self._apply_visibility()
