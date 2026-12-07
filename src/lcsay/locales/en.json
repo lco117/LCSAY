@@ -999,5 +999,9 @@
   "Edge 在线识别不支持热词，这张表现在不生效。": "Edge online recognition does not support hotwords, so this list has no effect right now.",
   "已连接 · Edge 在线识别": "Connected · Edge online recognition",
   "在线识别 · 无需下载": "Online · nothing to download",
-  "不用下载模型；点「加载模型」会先连一次微软语音服务，确认连得上。": "No model to download. \"Load model\" connects to Microsoft's speech service once to check that it is reachable."
+  "不用下载模型；点「加载模型」会先连一次微软语音服务，确认连得上。": "No model to download. \"Load model\" connects to Microsoft's speech service once to check that it is reachable.",
+  "字幕不限频（高级）": "Unthrottled captions (advanced)",
+  "默认会按识别耗时自动放慢字幕刷新：显卡识别最多占约 20% 的时间（CPU 约 35%），减少游戏掉帧。打开后回到不限频：按上面的间隔一直刷，字幕更跟手，但更吃显卡 / CPU。只影响字幕预览，不影响每句定稿的准确率；Edge 在线识别不受影响。": "By default caption refreshes slow down automatically based on recognition time, so recognition uses at most about 20% of GPU time (about 35% on CPU) and games drop fewer frames. Turn this on to go back to unthrottled: captions refresh at the interval above every time, which feels snappier but uses more GPU / CPU. It only affects the caption preview, not the accuracy of each finished sentence, and has no effect on Edge online recognition.",
+  "SenseVoice 线程数": "SenseVoice threads",
+  "默认 2；调到 4 识别更快，但更抢游戏的 CPU。改完点「重新加载」生效。": "Default 2. Setting it to 4 recognizes faster but takes more CPU from your game. Click \"Reload\" to apply."
 }

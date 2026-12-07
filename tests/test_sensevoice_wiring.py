@@ -135,3 +135,12 @@ def test_duty_cap_follows_backend():
     assert rolling_config(Settings(), backend="vulkan").max_duty == AUTO_DUTY["vulkan"] == 0.2
     assert rolling_config(Settings(), backend="cpu").max_duty == 0.35
     assert rolling_config(Settings(), backend="sensevoice").max_duty == 0.35
+
+
+def test_unthrottled_option_restores_plain_step():
+    s = Settings(caption_unthrottled=True)
+    assert rolling_config(s, backend="vulkan").max_duty == 1.0
+    assert rolling_config(s, backend="cpu").max_duty == 1.0
+    back = Settings.from_dict(s.to_dict())
+    assert back.caption_unthrottled is True
+    assert Settings().caption_unthrottled is False

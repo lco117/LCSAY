@@ -106,6 +106,7 @@ class AsrPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         form.check("live_caption", "实时字幕")
         form.spin("caption_step_ms", "字幕重识别间隔 ms（0=自动）", 0, 3000, 100)
+        form.check("caption_unthrottled", "字幕不限频（高级）")
         form.spin("caption_window_s", "字幕窗口秒数", 2, 30, 1)
         form.spin("caption_min_silence_ms", "字幕定稿静音 ms", 200, 2000, 50)
         form.spin("max_speech_s", "单段上限秒", 3, 60, 1)
@@ -132,6 +133,8 @@ class AsrPage(Page):
         other = backend in ("sensevoice", "edge")
         for widget in self._qwen_only:
             widget.setVisible(not other)
+        for widget in self._sv_only:
+            widget.setVisible(backend == "sensevoice")
         if not other:
             self.backend_note.setVisible(False)
             return
@@ -299,6 +302,10 @@ class AsrPage(Page):
             on_change=self._on_backend_picked)
         self.backend_note = form.hint("")
         self.backend_note.setWordWrap(True)
+        start = card.grid.count()
+        form.spin("sensevoice_threads", "SenseVoice 线程数", 1, 4, 1, width=90)
+        form.hint("默认 2；调到 4 识别更快，但更抢游戏的 CPU。改完点「重新加载」生效。")
+        self._sv_only = form.widgets_since(start)
         start = card.grid.count()
         self.bench_btn = QPushButton(tr("测试哪个快"), card)
         self.bench_btn.clicked.connect(lambda: self.models.start_bench())

@@ -92,7 +92,8 @@ def rolling_config(s, backend: str = "") -> RollingConfig:
     step = int(getattr(s, "caption_step_ms", 0) or 0) or AUTO_STEP_MS.get(name, 900)
     return RollingConfig(
         step_ms=step,
-        max_duty=AUTO_DUTY.get(name, 0.35),
+        # 高级选项「字幕不限频」：1.0 = 只按步长刷，不看识别占了多少时间
+        max_duty=1.0 if getattr(s, "caption_unthrottled", False) else AUTO_DUTY.get(name, 0.35),
         max_window_s=float(getattr(s, "caption_window_s", 10.0) or 10.0),
         min_decode_ms=400.0,
         # 定稿阈值（默认 500 ms）：决定「什么时候把当前窗口封成一句投给翻译」。
@@ -633,7 +634,7 @@ class Engine:
             if backend == SENSEVOICE:
                 from .sensevoice import SenseVoiceASR
 
-                asr = SenseVoiceASR(path)
+                asr = SenseVoiceASR(path, threads=int(getattr(s, "sensevoice_threads", 2) or 2))
             elif backend == EDGE:
                 from .edge_asr import EdgeASR
 
@@ -663,6 +664,8 @@ class Engine:
                 "model": str(path),
                 "backend": backend,
                 "backend_note": note,
+                "threads": int(getattr(s, "sensevoice_threads", 0) or 0)
+                if backend == SENSEVOICE else 0,
                 "load_s": round(asr.load_seconds, 2),
                 "warmup_s": round(warm, 2),
                 "translator_warmup_s": round(warm_translate, 3),

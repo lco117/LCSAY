@@ -999,5 +999,9 @@
   "Edge 在线识别不支持热词，这张表现在不生效。": "El reconocimiento en línea de Edge no admite palabras clave, así que esta lista no tiene efecto ahora.",
   "已连接 · Edge 在线识别": "Conectado · Reconocimiento en línea de Edge",
   "在线识别 · 无需下载": "En línea · no hay nada que descargar",
-  "不用下载模型；点「加载模型」会先连一次微软语音服务，确认连得上。": "No hay modelo que descargar. «Cargar modelo» se conecta una vez al servicio de voz de Microsoft para comprobar que responde."
+  "不用下载模型；点「加载模型」会先连一次微软语音服务，确认连得上。": "No hay modelo que descargar. «Cargar modelo» se conecta una vez al servicio de voz de Microsoft para comprobar que responde.",
+  "字幕不限频（高级）": "Subtítulos sin límite de refresco (avanzado)",
+  "默认会按识别耗时自动放慢字幕刷新：显卡识别最多占约 20% 的时间（CPU 约 35%），减少游戏掉帧。打开后回到不限频：按上面的间隔一直刷，字幕更跟手，但更吃显卡 / CPU。只影响字幕预览，不影响每句定稿的准确率；Edge 在线识别不受影响。": "Por defecto, los subtítulos se refrescan más despacio según lo que tarda el reconocimiento, para que use como máximo un 20 % del tiempo de la GPU (35 % en CPU) y los juegos pierdan menos fotogramas. Actívalo para volver a sin límite: se refresca siempre al intervalo de arriba, más ágil pero con más uso de GPU / CPU. Solo afecta a la vista previa, no a la precisión de cada frase final, y no influye en el reconocimiento en línea de Edge.",
+  "SenseVoice 线程数": "Hilos de SenseVoice",
+  "默认 2；调到 4 识别更快，但更抢游戏的 CPU。改完点「重新加载」生效。": "Por defecto 2. Con 4 reconoce más rápido, pero le quita más CPU al juego. Pulsa «Recargar» para aplicarlo."
 }

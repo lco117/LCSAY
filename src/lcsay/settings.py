@@ -503,6 +503,11 @@ class Settings:
     auto_load_model: bool = False        # 启动就加载 ASR（不用等第一次按热键）
     live_caption: bool = True            # 边说边出字（滚动窗口重解码）
     caption_step_ms: int = 0             # 0 = 按后端自动（cpu 900 / vulkan 400）
+    # 高级：字幕预览不按占用限频（回到每个间隔都整句重识别）。更跟手，但更吃显卡 / CPU；
+    # 只影响预览，定稿那次本来就不限。
+    caption_unthrottled: bool = False
+    # SenseVoice 用几个 CPU 线程：默认 2（少抢游戏的 CPU），最多 4（更快、更占 CPU）
+    sensevoice_threads: int = 2
     # 单句音频上限：滚动窗口一句话最长攒到这么多秒，超了强制定稿（切一刀）。
     # 调大 = 长句不再被从中间切断，但每轮重解码的音频变长（耗时随长度线性涨：
     # 5 s ≈ 0.25 s、10 s ≈ 0.5 s、20 s ≈ 1 s，按实测比值推算），字幕刷新变钝、
@@ -860,6 +865,7 @@ class Settings:
         self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
         self.caption_window_s = _clampf(self.caption_window_s, 2.0, 30.0)
         self.caption_min_silence_ms = _clamp(self.caption_min_silence_ms, 200, 2000)
+        self.sensevoice_threads = _clamp(self.sensevoice_threads, 1, 4)
         self.max_speech_s = _clampf(self.max_speech_s, 3.0, 60.0)
         self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)
         self.ptt_speech_rms = _clampf(self.ptt_speech_rms, 0.0005, 0.2)
