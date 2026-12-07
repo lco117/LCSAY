@@ -982,5 +982,10 @@
   "导入会话…": "Importar sesiones…",
   "导出全部会话…": "Exportar todas las sesiones…",
   "选择多场导出": "Elegir sesiones para exportar",
-  "结束选择": "Terminar selección"
+  "结束选择": "Terminar selección",
+  "会话历史没开，认不了人。": "El historial de sesiones está desactivado, así que no se puede identificar a los hablantes.",
+  "开启会话历史": "Activar historial de sesiones",
+  "打开声纹库": "Abrir biblioteca de voces",
+  "已移到「扬声器通道」页。": "Se ha movido a la página «Canal de altavoz».",
+  "前往扬声器通道": "Ir al canal de altavoz"
 }

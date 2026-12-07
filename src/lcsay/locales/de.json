@@ -982,5 +982,10 @@
   "导入会话…": "Sitzungen importieren…",
   "导出全部会话…": "Alle Sitzungen exportieren…",
   "选择多场导出": "Sitzungen zum Export auswählen",
-  "结束选择": "Auswahl beenden"
+  "结束选择": "Auswahl beenden",
+  "会话历史没开，认不了人。": "Der Sitzungsverlauf ist aus, daher können Sprecher nicht erkannt werden.",
+  "开启会话历史": "Sitzungsverlauf einschalten",
+  "打开声纹库": "Stimmenbibliothek öffnen",
+  "已移到「扬声器通道」页。": "Auf die Seite „Lautsprecherkanal“ verschoben.",
+  "前往扬声器通道": "Zum Lautsprecherkanal"
 }

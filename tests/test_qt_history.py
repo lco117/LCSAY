@@ -18,9 +18,11 @@ from lcsay.playback import Player
 from lcsay.settings import Settings
 from lcsay.speakers import NEW_PERSON
 from lcsay.ui.context import AppContext
+from lcsay.ui.controllers import voice_models
 from lcsay.ui.history.common import guess_languages
 from lcsay.ui.pages import PAGES, page_index
 from lcsay.ui.pages.history import HistoryPage
+from lcsay.ui.widgets.speaker_id import SpeakerIdCard
 
 
 class Stream:
@@ -255,8 +257,7 @@ def test_playing_a_whole_session_shows_no_time_label(page, qtbot):
 
 
 def test_speaker_model_card_looks_like_the_asr_one(page):
-    view = page.setup
-    page.show_view(view)
+    view = SpeakerIdCard(page.ctx, page)
     assert not view.progress.isHidden() and view.download_btn.isEnabled()
     assert view.progress.value() == 0 and "自动下载" in view.hint.text()
     view.voice._cancel = threading.Event()
@@ -272,7 +273,7 @@ def test_missing_speaker_model_is_downloaded_when_needed(page, qtbot, monkeypatc
 
     asked: list[bool] = []
     monkeypatch.setattr(speaker_models, "download", lambda *_a, **_k: asked.append(True))
-    voice = page.setup.voice
+    voice = voice_models(page.ctx)
     page.ctx.settings.speaker_id_enabled = False
     page.ctx.bridge.post("speaker_state", {"on": True})
     qtbot.wait(50)
@@ -361,15 +362,31 @@ def test_assign_menu_has_no_enrich_toggle(page):
     menu.close()
 
 
-def test_voices_and_setup_views(page):
+def test_voices_and_setup_views(page, qtbot):
     page.hub.apply_name(page.pid, "阿月")
     page.show_view(page.voices)
     assert "阿月" in texts(page.voices)
     page.voices.people.toggle_samples()
     assert any(b.text() == "移出" for b in page.voices.findChildren(QPushButton))
     page.show_view(page.setup)
-    assert page.setup.download_btn.isEnabled()
-    assert not page.ctx.settings.speaker_id_enabled
+    with qtbot.waitSignal(page.ctx.navigate) as jump:
+        page.setup.moved_btn.click()
+    assert jump.args == ["speaker"]
+
+
+def test_speaker_id_card_links_voices_and_turns_history_on(page, qtbot):
+    card = SpeakerIdCard(page.ctx, page)
+    assert card.history_off.isHidden() and not page.ctx.settings.speaker_id_enabled
+    with qtbot.waitSignal(page.ctx.navigate) as jump:
+        card.voices_btn.click()
+    assert jump.args == ["history/voices"]
+    page.show_sub("voices")
+    assert page.stack.currentWidget() is page.voices
+    page.ctx.settings.history_enabled = False
+    card.refresh()
+    assert not card.history_off.isHidden()
+    card._enable_history()
+    assert page.ctx.settings.history_enabled and card.history_off.isHidden()
 
 
 def test_guess_languages():

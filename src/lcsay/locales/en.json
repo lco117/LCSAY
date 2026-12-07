@@ -982,5 +982,10 @@
   "导入会话…": "Import sessions…",
   "导出全部会话…": "Export all sessions…",
   "选择多场导出": "Select sessions to export",
-  "结束选择": "Done selecting"
+  "结束选择": "Done selecting",
+  "会话历史没开，认不了人。": "Session history is off, so speakers can't be identified.",
+  "开启会话历史": "Turn on session history",
+  "打开声纹库": "Open voice library",
+  "已移到「扬声器通道」页。": "Moved to the Speaker channel page.",
+  "前往扬声器通道": "Go to Speaker channel"
 }

@@ -1,4 +1,4 @@
-"""扬声器通道页：识别别人说的话，以及显示它的固定窗口。"""
+"""扬声器通道页：识别别人说的话、认出是谁，以及显示它的固定窗口。"""
 
 from __future__ import annotations
 
@@ -12,6 +12,7 @@ from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox, lang_options
 from ..widgets.speaker_device import ToneButton, device_scan, speaker_combo
+from ..widgets.speaker_id import SpeakerIdCard
 from . import Page, PageSpec
 
 
@@ -20,6 +21,8 @@ class SpeakerPage(Page):
         super().__init__(ctx, spec, parent=parent)
         _models, self.speaker = ensure_controllers(ctx)
         self._build_speaker()
+        self.speaker_id = SpeakerIdCard(ctx, self)
+        self.body.addWidget(self.speaker_id)
         self._build_window()
         self.body.addStretch(1)
         self.speaker.listening_changed.connect(self._on_listening)
@@ -86,6 +89,9 @@ class SpeakerPage(Page):
 
     def refresh_speaker_devices(self) -> None:
         device_scan(self.ctx).request(again=True)
+
+    def on_shown(self) -> None:
+        self.speaker_id.refresh()
 
     @Slot()
     def _show_default_output(self) -> None:

@@ -1,0 +1,91 @@
+"""「说话人识别」卡片：开关、识别模型的下载、声纹库入口。放在扬声器通道页。"""
+
+from __future__ import annotations
+
+from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
+
+from ... import speaker_models
+from ...i18n import tr
+from ..context import AppContext
+from ..controllers import voice_models
+from ..forms import Card, FormBuilder, hbox
+from ..history.common import size_label
+
+
+class SpeakerIdCard(Card):
+    def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
+        super().__init__("说话人识别", "只认扬声器通道里别人的声音，麦克风从不提取声纹。全部在本机计算，和翻译并行，不拖慢出字。", parent=parent)  # noqa: E501
+        self.ctx = ctx
+        form = self.form = FormBuilder(ctx, self.grid, self)
+        form.check("speaker_id_enabled", "识别扬声器通道的说话人",
+                   on_change=lambda _on: self.refresh())
+        # 认人要靠会话历史：关着时把原因和开关一起摆出来
+        self.history_off = QWidget(self)
+        note = QLabel(tr("会话历史没开，认不了人。"), self.history_off)
+        note.setProperty("role", "hint")
+        enable = QPushButton(tr("开启会话历史"), self.history_off)
+        enable.clicked.connect(self._enable_history)
+        self.history_off.setLayout(hbox(note, enable, -1))
+        self.history_off.layout().setContentsMargins(0, 0, 0, 0)
+        form.add_full(self.history_off)
+        form.hint("太短或多人混在一起的句子不标。",
+                  more='短句（人声不足 2 秒）和多人混在一起的句子不标。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频。保存了录音时，多人句还会切出单人部分供回放和手动标记。')  # noqa: E501
+        self.state = QLabel("", self)
+        form.add_row("识别模型", self.state)
+        self.download_btn = QPushButton(tr("下载模型"), self)
+        self.voice = voice_models(ctx)
+        self.download_btn.clicked.connect(lambda: self.voice.start())
+        self.cancel_btn = QPushButton(tr("中断"), self)
+        self.cancel_btn.clicked.connect(lambda: self.voice.stop())
+        holder = QWidget(self)
+        holder.setLayout(hbox(self.download_btn, self.cancel_btn, -1))
+        form.add_full(holder)
+        self.progress = QProgressBar(self)
+        self.progress.setRange(0, 100)
+        self.progress.setFixedHeight(6)
+        form.add_full(self.progress)
+        self.hint = QLabel("", self)
+        self.hint.setProperty("role", "hint")
+        self.hint.setWordWrap(True)
+        form.add_full(self.hint)
+        self.voices_btn = QPushButton(tr("打开声纹库"), self)
+        self.voices_btn.setProperty("kind", "ghost")
+        self.voices_btn.clicked.connect(lambda: ctx.navigate.emit("history/voices"))
+        row = QWidget(self)
+        row.setLayout(hbox(self.voices_btn, -1))
+        form.add_full(row)
+        self.voice.changed.connect(self.refresh)
+        ctx.saved.connect(self.refresh)             # 记录设置里改了会话历史
+        self.refresh()
+
+    def _enable_history(self) -> None:
+        self.ctx.settings.history_enabled = True
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("history_enabled")
+        self.refresh()
+
+    def refresh(self) -> None:
+        """样子照着识别页的模型卡：状态、按钮、整条进度、一行说明。"""
+        self.history_off.setVisible(not self.ctx.settings.history_enabled)
+        info = speaker_models.status()
+        voice = self.voice
+        total = size_label(info["total_bytes"])
+        if voice.busy:
+            self.state.setText(tr("正在下载 · {size}", size=total))
+            self.progress.setValue(voice.percent)
+            self.hint.setText(f"{size_label(voice.have)} / {size_label(voice.total)}"
+                              if voice.total else tr("开始下载…"))
+        elif info["installed"]:
+            self.state.setText(tr("已下载 · {size}", size=total))
+            self.hint.setText(tr("下载完成 · {size} · 认人时自动加载 · {path}",
+                                 size=total, path=info["dir"]))
+            self.progress.setValue(100)
+        else:
+            self.state.setText(tr("未下载 · 需要 {size}", size=total))
+            self.hint.setText(voice.note or tr(
+                "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）",  # noqa: E501
+                path=info["dir"]))
+            self.progress.setValue(
+                int(info["present_bytes"] * 100 / max(1, info["total_bytes"])))
+        self.download_btn.setEnabled(not info["installed"] and not voice.busy)
+        self.cancel_btn.setEnabled(voice.busy)

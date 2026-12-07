@@ -81,6 +81,9 @@ class Page(QWidget):
     def on_state(self, state: dict) -> None:
         """引擎状态快照（约 30 fps）；只有当前可见的页面会收到。"""
 
+    def show_sub(self, name: str) -> None:
+        """跳到页内子视图（`navigate` 传「页/子视图」）。"""
+
 
 class PlaceholderPage(Page):
     """还没搬过来的页面：虚线框里写一句说明。迁移完成后不再使用。"""
