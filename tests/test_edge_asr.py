@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import socket
 import struct
 import threading
 import time
@@ -301,3 +302,28 @@ def test_engine_reports_unreachable_edge(home, monkeypatch):
 
     with pytest.raises(EngineError, match="Edge"):
         engine.load(warmup=True)
+
+
+def test_connects_through_an_http_proxy():
+    """开了代理就先发 CONNECT，代理回 200 之后这条线路才算通。"""
+    from lcsay.edge_asr import open_socket
+
+    server = socket.create_server(("127.0.0.1", 0))
+    seen: list[bytes] = []
+
+    def serve() -> None:
+        for reply in (b"HTTP/1.1 200 Connection established", b"HTTP/1.1 403 Forbidden"):
+            conn, _ = server.accept()
+            with conn:
+                seen.append(conn.recv(4096))
+                conn.sendall(reply + b"\r\n\r\n")
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    proxy = f"http://127.0.0.1:{server.getsockname()[1]}"
+    open_socket("example.invalid", 443, 5, proxy).close()
+    with pytest.raises(ConnectionError, match="403"):
+        open_socket("example.invalid", 443, 5, proxy)
+    thread.join(5)
+    server.close()
+    assert seen[0].startswith(b"CONNECT example.invalid:443 HTTP/1.1\r\n")

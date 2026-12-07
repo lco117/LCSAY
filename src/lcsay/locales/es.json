@@ -989,7 +989,7 @@
   "当前识别后端是 SenseVoice，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。": "El backend ASR es SenseVoice, que no admite palabras clave, así que esta lista no tiene efecto por ahora (se conserva). Vuelve a Qwen3-ASR en la página Reconocer voz para usarla de nuevo.",
   "SenseVoice 不支持热词，这张表现在不生效。": "SenseVoice no admite palabras clave, así que esta lista no tiene efecto ahora.",
   "Edge 在线识别（几乎不占本机，随时可能失效）": "Reconocimiento en línea de Edge (casi sin carga local, puede dejar de funcionar en cualquier momento)",
-  "Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要能直连微软，不支持热词。字幕关着时也是边说边识别，只是不显示。": "El reconocimiento en línea de Edge envía tu voz a los servidores de Microsoft, así que apenas usa la CPU o la tarjeta gráfica: ideal para PCs modestos. Usa una interfaz interna del navegador Edge, no un servicio oficial, así que puede dejar de funcionar en cuanto Microsoft la cambie. Necesita conexión directa con Microsoft y no admite palabras clave. Aunque los subtítulos en vivo estén apagados, reconoce mientras hablas; solo no los muestra.",
+  "Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要连得上微软（连不上可以打开下面的代理开关），不支持热词。字幕关着时也是边说边识别，只是不显示。": "El reconocimiento en línea de Edge envía tu voz a los servidores de Microsoft, así que apenas usa la CPU o la tarjeta gráfica: ideal para PCs modestos. Usa una interfaz interna del navegador Edge, no un servicio oficial, así que puede dejar de funcionar en cuanto Microsoft la cambie. Necesita poder conectar con Microsoft (si no, activa el proxy de abajo) y no admite palabras clave. Aunque los subtítulos en vivo estén apagados, reconoce mientras hablas; solo no los muestra.",
   "当前源语言（{langs}）Edge 在线识别不支持，建议换回 Qwen3-ASR。": "El reconocimiento en línea de Edge no admite tu idioma de origen ({langs}). Mejor vuelve a Qwen3-ASR.",
   "当前识别后端是 Edge 在线识别，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。": "El backend ASR es el reconocimiento en línea de Edge, que no admite palabras clave, así que esta lista no tiene efecto por ahora (se conserva). Vuelve a Qwen3-ASR en la página Reconocer voz para usarla de nuevo.",
   "Edge 在线识别不支持热词，这张表现在不生效。": "El reconocimiento en línea de Edge no admite palabras clave, así que esta lista no tiene efecto ahora.",
@@ -1065,7 +1065,7 @@
   "端口在「通用与关于」页改；本机和局域网地址仍然直连。": "El puerto se cambia en General y acerca de; las direcciones locales y LAN siguen siendo directas.",
   "打开后远程翻译请求走 127.0.0.1 上的 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。": "Si está activado, las peticiones de traducción remotas usan el puerto proxy HTTP de 127.0.0.1 (Clash suele usar 7897); las locales y LAN van directas. Si no, se usa el proxy del sistema.",
   "网络代理": "Proxy de red",
-  "翻译和同声传译要不要走代理，在各自的页面里开。": "El uso del proxy se activa por separado en las páginas de traducción e intérprete.",
+  "翻译、语音识别和同声传译要不要走代理，在各自的页面里开。": "El uso del proxy se activa por separado en las páginas de traducción, reconocimiento de voz e intérprete.",
   "朗读时需要保持开麦，请改用按键触发。": "El micrófono debe seguir activo mientras se lee; cambia a activación por tecla.",
   "正在输出到「{name}」。": "Enviando a «{name}».",
   "译文会发给 {name}。失败时改用系统语音。": "Las traducciones se envían a {name}. Si falla, se usa la voz de Windows.",
@@ -1084,5 +1084,6 @@
   "选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。": "Con otro idioma, cada frase se traduce dos veces a la vez: una para leer y otra para el chatbox.",
   "这句没翻出来，没有朗读": "No se pudo traducir la frase y no se ha leído",
   "双语": "Bilingüe",
-  "气泡同时发第二种语言": "Enviar también un segundo idioma al chatbox"
+  "气泡同时发第二种语言": "Enviar también un segundo idioma al chatbox",
+  "识别走本机代理端口": "Enviar el reconocimiento por el puerto proxy local"
 }

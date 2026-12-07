@@ -37,7 +37,8 @@ import time
 import uuid
 from collections import deque
 from dataclasses import dataclass
-from urllib.parse import urlsplit
+from urllib.parse import unquote, urlsplit
+from urllib.request import getproxies, proxy_bypass
 
 import numpy as np
 
@@ -166,6 +167,42 @@ class WsClosed(ConnectionError):
     pass
 
 
+def system_proxy(host: str) -> str:
+    """系统（或环境变量）里给这个地址配的 HTTP 代理；没有是空串。"""
+    if proxy_bypass(host):
+        return ""
+    return getproxies().get("https", "")
+
+
+def open_socket(host: str, port: int, timeout: float, proxy: str = "") -> socket.socket:
+    """连到 host:port。有代理就让它开一条 CONNECT 隧道（只认 HTTP 代理）。"""
+    if not proxy:
+        return socket.create_connection((host, port), timeout=timeout)
+    via = urlsplit(proxy if "://" in proxy else f"http://{proxy}")
+    if not via.hostname:
+        raise ConnectionError(f"代理地址看不懂：{proxy}")
+    sock = socket.create_connection((via.hostname, via.port or 80), timeout=timeout)
+    try:
+        lines = [f"CONNECT {host}:{port} HTTP/1.1", f"Host: {host}:{port}"]
+        if via.username:
+            token = f"{unquote(via.username)}:{unquote(via.password or '')}".encode()
+            lines.append(f"Proxy-Authorization: Basic {base64.b64encode(token).decode('ascii')}")
+        sock.sendall(("\r\n".join(lines) + "\r\n\r\n").encode("ascii"))
+        head = b""
+        while b"\r\n\r\n" not in head:       # 隧道通了之后是我们先说话，不会读过头
+            chunk = sock.recv(4096)
+            if not chunk or len(head) > 65536:
+                raise ConnectionError("代理没有应答")
+            head += chunk
+        status = head.split(b"\r\n", 1)[0].decode("latin-1")
+        if status.split(" ")[1:2] != ["200"]:
+            raise ConnectionError(f"代理拒绝连接：{status}")
+    except BaseException:
+        sock.close()
+        raise
+    return sock
+
+
 class WebSocket:
     """够这个接口用的最小 WebSocket 客户端（RFC 6455）：TLS、掩码、分片、ping。
 
@@ -175,13 +212,13 @@ class WebSocket:
     GUID = "258EAFA5-E914-47DA-95CA-C5AB0DC85B11"
 
     def __init__(self, url: str, headers: dict[str, str] | None = None,
-                 timeout: float = CONNECT_TIMEOUT) -> None:
+                 timeout: float = CONNECT_TIMEOUT, proxy: str = "") -> None:
         parts = urlsplit(url)
         if parts.scheme != "wss" or not parts.hostname:
             raise ValueError(f"只支持 wss://：{url}")
         host, port = parts.hostname, parts.port or 443
         target = parts.path + (f"?{parts.query}" if parts.query else "")
-        raw = socket.create_connection((host, port), timeout=timeout)
+        raw = open_socket(host, port, timeout, proxy or system_proxy(host))
         try:
             context = ssl.create_default_context()
             self._sock = context.wrap_socket(raw, server_hostname=host)

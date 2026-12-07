@@ -503,6 +503,7 @@ class Settings:
     tts_volume: float = 1.0
     tts_stop_hotkey: str = "shift+alt+x"  # 只在朗读开着时注册
     tts_proxy_enabled: bool = False      # 在线朗读走本机代理端口（端口同翻译）
+    asr_proxy_enabled: bool = False      # Edge 在线识别走本机代理端口（端口同翻译）
     tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
 
     # ---- 识别 ----
@@ -1074,6 +1075,13 @@ class Settings:
     def speech_lang(self) -> str:
         """朗读读的是哪种语言。"""
         return self.tts_target_lang or self.target_lang
+
+    @property
+    def asr_proxy(self) -> str:
+        """Edge 在线识别用的代理地址；没开时是空串（= 跟随系统代理）。"""
+        if not self.asr_proxy_enabled:
+            return ""
+        return f"http://127.0.0.1:{int(self.translate_proxy_port)}"
 
     @property
     def tts_proxy(self) -> str:

@@ -106,7 +106,7 @@ Pick one on the Speech recognition page; the default is Qwen3-ASR on the GPU.
 | Qwen3-ASR · vulkan (default) | Stays on your PC | ~805 MiB of VRAM; 811 MiB model plus a ~18 MB GPU library | — |
 | Qwen3-ASR · cpu | Stays on your PC | No VRAM, 5–10x slower | — |
 | SenseVoice | Stays on your PC | CPU only (2 threads by default, up to 4); ~231 MiB model | Chinese, English, Japanese, Korean and Cantonese only; no hotwords |
-| Edge online recognition | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs a direct connection to Microsoft; no hotwords |
+| Edge online recognition | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs to reach Microsoft (proxy optional); no hotwords |
 
 With Edge only speech is sent; when the speaker channel is on, the other side's voice goes to
 Microsoft too.
@@ -375,7 +375,7 @@ The settings people actually touch:
 | `mic_device` | `-1` | `-1` = system default input |
 | `mode` | `mute` | `mute` = VRChat mute sync / `ptt` = toggle key / `hold` = hold to talk |
 | `hotkey` | `shift+alt+t` | Global hotkey |
-| `asr_backend` | `vulkan` | `cpu` uses no VRAM but is 5–10x slower; vulkan reserves ~805 MiB and downloads its library on demand; `sensevoice` is a separate ~231 MiB CPU-only model (2 threads, no GPU) that only understands Chinese, English, Japanese, Korean and Cantonese and ignores hotwords; `edge` sends your voice to Microsoft's speech service through the Edge browser's internal interface (almost no local CPU/GPU, no download, needs a direct connection, no hotwords, may stop working whenever Microsoft changes it; only speech is sent, and it always streams, even with live captions off). Live-caption previews are rate-limited so recognition stays under 20% of GPU time on vulkan and 35% on cpu / sensevoice; the final text of each sentence is still decoded in full |
+| `asr_backend` | `vulkan` | `cpu` uses no VRAM but is 5–10x slower; vulkan reserves ~805 MiB and downloads its library on demand; `sensevoice` is a separate ~231 MiB CPU-only model (2 threads, no GPU) that only understands Chinese, English, Japanese, Korean and Cantonese and ignores hotwords; `edge` sends your voice to Microsoft's speech service through the Edge browser's internal interface (almost no local CPU/GPU, no download, needs to reach Microsoft (proxy optional), no hotwords, may stop working whenever Microsoft changes it; only speech is sent, and it always streams, even with live captions off). Live-caption previews are rate-limited so recognition stays under 20% of GPU time on vulkan and 35% on cpu / sensevoice; the final text of each sentence is still decoded in full |
 | `live_caption` | `true` | Type-as-you-speak (sluggish on cpu) |
 | `caption_unthrottled` | `false` | Unthrottled live captions (snappier, more GPU / CPU) |
 | `sensevoice_threads` | `2` | CPU threads for SenseVoice (1–4) |
@@ -433,7 +433,7 @@ Choose "DeepL" or "Google Translate" in the engine list, enter your own API key 
 Set the port on the General & about page (Clash commonly uses `7897`), then turn on "Send translation
 requests through a local proxy port" on the Translation service page. Remote translation endpoints, DeepL and Google included, then
 go through `http://127.0.0.1:<port>`; local and LAN addresses still connect directly. When off,
-the system proxy applies. The Interpreter's online engines have their own switch. Model downloads and
+the system proxy applies. Edge online recognition and the Interpreter's online engines have their own switches. Model downloads and
 updates are not affected.
 
 ## Command line

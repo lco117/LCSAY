@@ -642,9 +642,12 @@ class Engine:
 
                 asr = SenseVoiceASR(path, threads=int(getattr(s, "sensevoice_threads", 2) or 2))
             elif backend == EDGE:
-                from .edge_asr import EdgeASR
+                from .edge_asr import EdgeASR, WebSocket
 
-                asr = EdgeASR(language_of=self._source_lang_of)
+                # 每次建连接时现读代理开关：改了下一句就生效，不用重新加载
+                asr = EdgeASR(language_of=self._source_lang_of,
+                              connect=lambda url, headers: WebSocket(
+                                  url, headers, proxy=self.settings().asr_proxy))
             else:
                 asr = build_asr(str(path), backend=backend, hotwords=hotwords)
             warm = asr.warmup() if warmup else 0.0

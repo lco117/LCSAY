@@ -66,4 +66,4 @@ A few honest notes:
   and the audio device list; read-only and never sent anywhere.
 - **Mute sync** (the default trigger) receives VRChat's mute state on `127.0.0.1:9001` while selected.
 - **Translation proxy** (off by default) routes remote translation requests (and, with its own
-  switch, online speech requests) through your local port; that proxy program can see where they connect.
+  switches, Edge online recognition and online speech requests) through your local port; that proxy program can see where they connect.

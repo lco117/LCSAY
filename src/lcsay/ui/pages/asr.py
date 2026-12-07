@@ -135,12 +135,14 @@ class AsrPage(Page):
             widget.setVisible(not other)
         for widget in self._sv_only:
             widget.setVisible(backend == "sensevoice")
+        for widget in self._edge_only:
+            widget.setVisible(backend == "edge")
         if not other:
             self.backend_note.setVisible(False)
             return
         codes = [s.source_lang] + ([s.speaker_source_lang] if s.speaker_enabled else [])
         if backend == "edge":
-            text = tr("Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要能直连微软，不支持热词。字幕关着时也是边说边识别，只是不显示。")  # noqa: E501
+            text = tr("Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要连得上微软（连不上可以打开下面的代理开关），不支持热词。字幕关着时也是边说边识别，只是不显示。")  # noqa: E501
             bad = [c for c in dict.fromkeys(codes) if not edge_supported(c)]
             names = " / ".join(tr(LANG_LABELS.get(c, c)) for c in bad)
             if bad:
@@ -302,6 +304,10 @@ class AsrPage(Page):
             on_change=self._on_backend_picked)
         self.backend_note = form.hint("")
         self.backend_note.setWordWrap(True)
+        start = card.grid.count()
+        form.check("asr_proxy_enabled", "识别走本机代理端口")
+        form.hint("端口在「通用与关于」页改。")
+        self._edge_only = form.widgets_since(start)
         start = card.grid.count()
         form.spin("sensevoice_threads", "SenseVoice 线程数", 1, 4, 1, width=90)
         form.hint("默认 2；调到 4 识别更快，但更抢游戏的 CPU。改完点「重新加载」生效。")

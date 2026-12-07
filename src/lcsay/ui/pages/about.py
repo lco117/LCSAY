@@ -60,7 +60,7 @@ class AboutPage(Page):
         card = Card("网络代理", parent=self)
         form = FormBuilder(ctx, card.grid, card)
         form.spin("translate_proxy_port", "代理端口", 1, 65535, 1, width=90)
-        form.hint("翻译和同声传译要不要走代理，在各自的页面里开。")
+        form.hint("翻译、语音识别和同声传译要不要走代理，在各自的页面里开。")
         self.body.addWidget(card)
 
         self.usage_card = Card("隐私", parent=self)
