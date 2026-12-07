@@ -116,7 +116,8 @@ class StartupController(QObject):
         models = self.ctx.models
         if host is None or models is None or self._asking_model or models.downloader.running:
             return
-        present = model_status()["present"]
+        sensevoice = self.ctx.settings.asr_backend == "sensevoice"
+        present = model_status(self.ctx.settings.asr_backend)["present"]
         if present and not gpulib.needed(self.ctx.settings.asr_backend):
             return
         self._asking_model = True
@@ -133,6 +134,9 @@ class StartupController(QObject):
         if present:
             title = "需要下载显卡加速库"
             body = "用显卡识别（vulkan）还需要下载约 17 MB 的加速库；不下载的话暂时用 CPU 识别。\n也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501
+        elif sensevoice:
+            title = "需要下载识别模型"
+            body = "SenseVoice 模型约 231 MiB（支持断点续传），只用 CPU，不占显卡。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501
         else:
             title = "需要下载识别模型"
             body = "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）；用显卡识别（vulkan）时另带约 17 MB 的加速库。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501

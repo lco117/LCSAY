@@ -23,7 +23,7 @@ import time
 import numpy as np
 
 from . import asr_bench, gpulib, romanize, zhconv
-from .asr import build_asr
+from .asr import SENSEVOICE, asr_model_path, build_asr
 from .asr_queue import AsrQueue
 from .audio import (
     SPECTRUM_BANDS,
@@ -62,7 +62,7 @@ PHASE_FINALIZING = "finalizing"
 PHASE_ERROR = "error"
 
 EDIT_JOIN_S = 5.0                 # 上一次修正收尾最多等这么久
-AUTO_STEP_MS = {"vulkan": 400, "cpu": 900}
+AUTO_STEP_MS = {"vulkan": 400, "cpu": 900, SENSEVOICE: 900}
 #: 录音中这么久一块音频都没有，就当麦克风没了（正常回调间隔 64 ms）
 MIC_STALL_S = 4.0
 #: 麦克风翻译失败的提示最多这么久弹一次
@@ -584,15 +584,14 @@ class Engine:
         with self._load_lock:
             if self.asr is not None:
                 return {"ok": True, "cached": True, **self.asr_info}
-        from .models import qwen3_path
-
-        path = qwen3_path()
+        s = self.settings()
+        path = asr_model_path(s.asr_backend)
         if path is None:
             self.phase = PHASE_ERROR
             self.last_error = "缺少 ASR 模型"
-            raise EngineError("找不到 Qwen3-ASR 模型，请先在「语音识别」页下载")
+            name = "SenseVoice" if s.asr_backend == SENSEVOICE else "Qwen3-ASR"
+            raise EngineError(f"找不到 {name} 模型，请先在「语音识别」页下载")
 
-        s = self.settings()
         self.phase = PHASE_LOADING
         self.emit("state", self.state())
         t0 = time.time()
@@ -603,7 +602,12 @@ class Engine:
             log.warning("本次用 cpu 识别（显卡加速库 %s）", note)
         asr = None
         try:
-            asr = build_asr(str(path), backend=backend, hotwords=hotwords)
+            if backend == SENSEVOICE:
+                from .sensevoice import SenseVoiceASR
+
+                asr = SenseVoiceASR(path)
+            else:
+                asr = build_asr(str(path), backend=backend, hotwords=hotwords)
             warm = asr.warmup() if warmup else 0.0
         except Exception as exc:
             if asr is not None:

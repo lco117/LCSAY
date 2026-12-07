@@ -181,7 +181,7 @@ def _controllers(monkeypatch):
     from lcsay.ui.controllers import ensure_controllers
 
     monkeypatch.setattr("lcsay.ui.controllers.model_status",
-                        lambda: {"present": True, "size_label": "1", "path": "p"})
+                        lambda *_a: {"present": True, "size_label": "1", "path": "p"})
     ctx = AppContext(Settings(ui_lang="zh"))
     ctx.engine = FakeEngine()
     models, _speaker = ensure_controllers(ctx)

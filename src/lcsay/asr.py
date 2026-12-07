@@ -239,6 +239,23 @@ class Qwen3ASR:
         self.close()
 
 
+#: 识别后端（设置里的 `asr_backend`）：前两个是 Qwen3-ASR 跑在哪儿，
+#: 第三个换成 SenseVoice（只用 CPU）
+SENSEVOICE = "sensevoice"
+BACKENDS = ("vulkan", "cpu", SENSEVOICE)
+
+
+def asr_model_path(backend: str):
+    """这个后端要用的模型在不在：在就返回路径（SenseVoice 是目录），不在返回 None。"""
+    if backend == SENSEVOICE:
+        from .sensevoice_models import model_path
+
+        return model_path()
+    from .models import qwen3_path
+
+    return qwen3_path()
+
+
 def build_asr(gguf_path: str | None = None, backend: str = "cpu",
              hotwords: list[str] | None = None) -> Qwen3ASR:
     """构建识别会话；gguf_path 为空时按 models 目录/旧位置自动找。"""

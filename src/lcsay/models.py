@@ -200,7 +200,10 @@ def qwen3_target() -> Path:
     return models_dir() / QWEN3_FILE
 
 
-def model_status() -> dict:
+def model_status(backend: str | None = None) -> dict:
+    """识别模型的状态。`backend="sensevoice"` 时看 SenseVoice，字段和 Qwen3-ASR 的一样。"""
+    if backend == "sensevoice":
+        return _sensevoice_status()
     found = qwen3_path()
     target = qwen3_target()
     part = target.with_suffix(target.suffix + ".part")
@@ -213,6 +216,24 @@ def model_status() -> dict:
         "partial_bytes": int(part.stat().st_size) if part.is_file() else 0,
         "mirrors": [{"name": m["name"], "label": m["label"]} for m in MIRRORS],
         "connections": max_connections(),
+    }
+
+
+def _sensevoice_status() -> dict:
+    from . import sensevoice_models as svm
+
+    st = svm.status()
+    total = svm.TOTAL_BYTES
+    part = svm.model_dir() / "model_quant.onnx.part"
+    return {
+        "filename": "SenseVoiceSmall-onnx",
+        "path": st["dir"],
+        "present": bool(st["installed"]),
+        "size": total if st["installed"] else 0,
+        "size_label": human_mb(total),
+        "partial_bytes": int(part.stat().st_size) if part.is_file() else 0,
+        "mirrors": [{"name": "modelscope", "label": "ModelScope 魔搭（国内 CDN，最快）"}],
+        "connections": 1,
     }
 
 
@@ -322,9 +343,14 @@ class ModelDownloader:
         with self._lock:
             if self.running:
                 return self.task.to_dict()
+            sensevoice = backend == "sensevoice"
+            if sensevoice:
+                from .sensevoice_models import TOTAL_BYTES as total
+            else:
+                total = QWEN3_SIZE
             task = DownloadTask(mirror=mirror or "", started_at=time.time(),
-                                total_bytes=QWEN3_SIZE,
-                                connections=max_connections())
+                                total_bytes=total,
+                                connections=1 if sensevoice else max_connections())
             self.task = task
             task.thread = threading.Thread(
                 target=self._run, args=(task, mirror, backend), name="model-download",
@@ -364,7 +390,46 @@ class ModelDownloader:
         gpulib.download(progress=progress, cancel=task.cancel)
         task.extra_done = task.extra_total
 
+    def _run_sensevoice(self, task: DownloadTask) -> None:
+        """SenseVoice：三个小文件按顺序下（魔搭官方仓优先），进度写进同一个任务对象。"""
+        from . import sensevoice_models as svm
+
+        task.mirror = "modelscope"
+        task.phase = "connecting"
+        task.message = tr("连接 ModelScope…")
+        self._emit()
+        last = {"at": 0.0}
+
+        def progress(done: int, _total: int) -> None:
+            now = time.time()
+            task.phase = "downloading"
+            task.done_bytes = done
+            task.speed_bps = done / max(1e-3, now - (task.started_at or now))
+            if now - last["at"] >= 0.2 or done >= task.total_bytes:
+                last["at"] = now
+                self._emit()
+
+        try:
+            svm.download(progress=progress, cancel=task.cancel)
+        except _Canceled:
+            task.phase = "canceled"
+            task.message = "已取消（下次会从断点继续）"
+        except Exception as exc:  # noqa: BLE001
+            log.warning("SenseVoice 模型下载失败：%s", exc)
+            task.phase = "error"
+            task.error = str(exc)
+            task.message = "下载失败"
+        else:
+            task.phase = "done"
+            task.done_bytes = task.total_bytes
+            task.path = str(svm.model_dir())
+            task.message = tr("已下载 {size}", size=human_mb(task.total_bytes))
+        self._emit()
+
     def _run(self, task: DownloadTask, mirror: str | None, backend: str | None = None) -> None:
+        if backend == "sensevoice":
+            self._run_sensevoice(task)
+            return
         if backend:
             from . import gpulib
 

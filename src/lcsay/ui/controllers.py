@@ -14,6 +14,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import asr_bench, gpulib, speaker_models
+from ..asr import SENSEVOICE
 from ..engine import PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
@@ -77,11 +78,11 @@ class ModelController(QObject):
 
     def refresh(self) -> None:
         """按模型文件与引擎的当前状态重算一遍（不在下载中时）。"""
-        status = model_status()
+        wanted = self.ctx.settings.asr_backend
+        status = model_status(wanted)
         v = self.view
         running = bool(self.downloader.running)
         engine = self.ctx.engine
-        wanted = self.ctx.settings.asr_backend
         gpu_missing = gpulib.needed(wanted)
         if running:
             v.label = tr("正在下载 · {size}", size=status["size_label"])
@@ -130,11 +131,12 @@ class ModelController(QObject):
         engine = self.ctx.engine
         if self.loading or engine is None:
             return
-        if not model_status()["present"]:
+        if not model_status(self.ctx.settings.asr_backend)["present"]:
             if not auto and self.ctx.host is not None:
-                self.ctx.host.choice(
-                    "还没有模型", "先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MiB），再加载。",
-                    [("知道了", True, "primary")])
+                body = ("先点『下载模型』把 SenseVoice 拉下来（约 231 MiB），再加载。"
+                        if self.ctx.settings.asr_backend == SENSEVOICE
+                        else "先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MiB），再加载。")
+                self.ctx.host.choice("还没有模型", body, [("知道了", True, "primary")])
             return
         if auto and not force and engine.asr is not None:
             return                                      # 自动加载不打断已经在用的会话
@@ -168,7 +170,9 @@ class ModelController(QObject):
     def bench_wanted(self) -> bool:
         """第一次显卡和 CPU 都能用时自动测一次。"""
         engine = self.ctx.engine
+        # 测的是 Qwen3-ASR 显卡 / CPU 哪个快；选了 SenseVoice 就跟它没关系
         return (engine is not None and not self.ctx.settings.asr_recommended
+                and self.ctx.settings.asr_backend != SENSEVOICE
                 and not self.loading and not self.downloader.running
                 and engine.phase != PHASE_RECORDING and model_status()["present"]
                 and gpulib.effective_backend("vulkan")[0] == "vulkan")
@@ -260,7 +264,8 @@ class ModelController(QObject):
             return
         engine = self.ctx.engine
         if (not self.ctx.settings.auto_load_model or engine is None
-                or engine.asr is not None or not model_status()["present"]):
+                or engine.asr is not None
+                or not model_status(self.ctx.settings.asr_backend)["present"]):
             return
         self.start_load(auto=True)
 

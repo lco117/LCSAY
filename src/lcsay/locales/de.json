@@ -982,5 +982,8 @@
   "导入会话…": "Sitzungen importieren…",
   "导出全部会话…": "Alle Sitzungen exportieren…",
   "选择多场导出": "Sitzungen zum Export auswählen",
-  "结束选择": "Auswahl beenden"
+  "结束选择": "Auswahl beenden",
+  "连接 ModelScope…": "Verbinde mit ModelScope…",
+  "先点『下载模型』把 SenseVoice 拉下来（约 231 MiB），再加载。": "Zuerst „Modell herunterladen“ für SenseVoice (~231 MiB), dann laden.",
+  "SenseVoice 模型约 231 MiB（支持断点续传），只用 CPU，不占显卡。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。": "Das SenseVoice-Modell hat ca. 231 MiB (fortsetzbar). Es läuft nur auf der CPU und lässt die Grafikkarte in Ruhe.\nDanach kannst du sofort sprechen oder später auf der Seite „Spracherkennung“ „Modell herunterladen“ klicken."
 }
