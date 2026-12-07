@@ -129,11 +129,13 @@ class Hub(QObject):
             self.ctx.flash(tr("没有可以回放的录音"))
 
     # ---------- 手动标记 ----------
-    def assign(self, line: int, person: int | None, part: int | None = None) -> None:
+    def assign(self, line: int, person: int | None, part: int | None = None,
+               name: str = "") -> None:
         """后台做（要跑声纹模型），完了发 `history_assigned`。"""
         journal = self.journal
         if journal is not None:
-            self._in_background(lambda: {"mark": journal.assign(line, person, part=part)})
+            self._in_background(
+                lambda: {"mark": journal.assign(line, person, part=part, name=name)})
 
     def mark_done(self, done: AssignResult) -> None:
         """标完只在底部提示一句，旁边给撤销。"""
@@ -228,7 +230,7 @@ class Hub(QObject):
         self._transferring = False
 
     def person_menu(self, parent: QWidget, session: str, current: int | None,
-                    choose: Callable[[int | None], None], at: QPoint) -> QMenu:
+                    choose: Callable[..., None], at: QPoint) -> QMenu:
         """「指给…」菜单。"""
         menu = QMenu(parent)
         for person in self.shown_people(session):
@@ -237,10 +239,56 @@ class Hub(QObject):
             action.setChecked(person["id"] == current)
             action.triggered.connect(lambda _c=False, p=person["id"]: choose(p))
         menu.addAction(tr("新建一个人")).triggered.connect(lambda: choose(NEW_PERSON))
+        self._room_entries(menu, session, choose)
         if current is not None:
             menu.addAction(tr("取消标记")).triggered.connect(lambda: choose(None))
         menu.popup(at)
         return menu
+
+    def _room_entries(self, menu: QMenu, session: str, choose: Callable[..., None]) -> None:
+        """VRChat 房间名单。只在正在录的这一场里给：旧会话时房间里是另一批人。"""
+        journal = self.journal
+        if journal is None or not session or session != journal.session:
+            return
+        if not self.ctx.settings.vrchat_roster_enabled:
+            menu.addAction(tr("从 VRChat 房间名单里选…")).triggered.connect(self.ask_roster)
+            return
+        listed = {self.look(p)[0] for p in self.shown_people(session)}
+        names = [n for n in journal.roster.room().players if n not in listed]
+        if not names:
+            menu.addAction(tr("房间名单里没有别人")).setEnabled(False)
+            return
+        sub = menu.addMenu(tr("房间里的人（{n}）", n=len(names)))
+        for name in names:
+            sub.addAction(name.replace("&", "&&")).triggered.connect(
+                lambda _c=False, n=name: self._choose_name(n, choose))
+
+    def _choose_name(self, name: str, choose: Callable[..., None]) -> None:
+        """名单里点的人：已经有同名的就是他，没有就新建一个叫这个名字的。"""
+        store = self.store
+        if store is None:
+            return
+        known = next((p["id"] for p in store.people() if p["name"] == name), None)
+        if known is None:
+            choose(NEW_PERSON, name)
+        else:
+            choose(known)
+
+    def ask_roster(self) -> None:
+        def done(value: object) -> None:
+            journal = self.journal
+            if not value or journal is None:
+                return
+            self.ctx.settings.vrchat_roster_enabled = True
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("vrchat_roster_enabled")
+            journal.roster.sync()
+            self.ctx.flash(tr("已开启房间名单，稍等一两秒再点开「这是谁？」"))
+
+        host = self.ctx.host
+        if host is not None:
+            host.choice("读取 VRChat 房间名单", "只读本机的 VRChat 日志，拿到当前世界和房间里的名字。不联网、不登录，名单不保存；你点选某个名字后，才会按这个名字记下声纹。随时可以在「扬声器通道」页关掉。",  # noqa: E501
+                        [("取消", False, "ghost"), ("开启", True, "primary")], on_done=done)
 
     # ---------- 人物 ----------
     def rename(self, pid: int) -> None:

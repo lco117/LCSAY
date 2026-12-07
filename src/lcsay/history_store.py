@@ -35,7 +35,8 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
     id TEXT PRIMARY KEY, started REAL NOT NULL, ended REAL NOT NULL,
     pinned INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '',
-    number INTEGER NOT NULL DEFAULT 0, uid TEXT NOT NULL DEFAULT '');
+    number INTEGER NOT NULL DEFAULT 0, uid TEXT NOT NULL DEFAULT '',
+    world TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
@@ -104,7 +105,7 @@ class HistoryStore:
         harden(self.path)                      # 里面是说过的话和声纹：只给本人读
 
     def _migrate(self) -> None:
-        """旧库补上会话名和编号两列；没编号的按开始时间补号。"""
+        """旧库补上后来加的列；没编号的会话按开始时间补号。"""
         have = {row["name"] for row in self._db.execute("PRAGMA table_info(sessions)")}
         if "title" not in have:
             self._db.execute("ALTER TABLE sessions ADD COLUMN title TEXT NOT NULL DEFAULT ''")
@@ -112,6 +113,8 @@ class HistoryStore:
             self._db.execute("ALTER TABLE sessions ADD COLUMN number INTEGER NOT NULL DEFAULT 0")
         if "uid" not in have:
             self._db.execute("ALTER TABLE sessions ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
+        if "world" not in have:
+            self._db.execute("ALTER TABLE sessions ADD COLUMN world TEXT NOT NULL DEFAULT ''")
         for row in self._db.execute(
                 "SELECT id FROM sessions WHERE number=0 ORDER BY started, id").fetchall():
             self._db.execute("UPDATE sessions SET number=? WHERE id=?",
@@ -210,9 +213,10 @@ class HistoryStore:
         started = float(meta["started"])
         ended = max(float(meta.get("ended") or started), started)
         self._db.execute(
-            "INSERT INTO sessions(id, started, ended, title, number, uid) VALUES(?,?,?,?,?,?)",
+            "INSERT INTO sessions(id, started, ended, title, number, uid, world) "
+            "VALUES(?,?,?,?,?,?,?)",
             (sid, started, ended, str(meta.get("title") or "")[:200], self._next_number(),
-             str(meta.get("uid") or "")))
+             str(meta.get("uid") or ""), str(meta.get("world") or "")[:200]))
         mapped: dict[str, int] = {}
         top = self._db.execute("SELECT COALESCE(MAX(number),0) AS n FROM people").fetchone()["n"]
         for key, name in people.items():
@@ -265,11 +269,12 @@ class HistoryStore:
         if text:
             like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             found = ["s.title LIKE ? ESCAPE '\\'",
+                     "s.world LIKE ? ESCAPE '\\'",
                      "EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND "
                      "(l.src LIKE ? ESCAPE '\\' OR l.dst LIKE ? ESCAPE '\\'))",
                      "EXISTS(SELECT 1 FROM lines l JOIN people p ON p.id=l.person "
                      "WHERE l.session=s.id AND p.name LIKE ? ESCAPE '\\')"]
-            args += [like] * 4
+            args += [like] * 5
             digits = text.removeprefix("#").strip()
             if digits.isascii() and digits.isdigit() and len(digits) < 10:
                 found.append("s.number=?")
@@ -336,6 +341,10 @@ class HistoryStore:
     def rename_session(self, sid: str, title: str) -> None:
         """空串 = 回到自动起的名字。"""
         self._run("UPDATE sessions SET title=? WHERE id=?", (title.strip(), sid))
+
+    def set_world(self, sid: str, world: str) -> None:
+        """会话的自动名：只记第一个，之后换世界不改。"""
+        self._run("UPDATE sessions SET world=? WHERE id=? AND world=''", (world.strip(), sid))
 
     def set_pinned(self, sid: str, pinned: bool) -> None:
         self._run("UPDATE sessions SET pinned=? WHERE id=?", (int(pinned), sid))

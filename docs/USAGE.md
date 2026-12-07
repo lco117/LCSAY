@@ -165,8 +165,8 @@ is wide: duration, line count, a row of activity bars (time slices, split by spe
 for unlabeled) and who spoke; hover the time line for the end time, languages and recording size, a bar for its time range and
 lines per person, or an avatar for that person's count.
 The list has one session per row, with a bar showing each person's share of the lines. Every session
-has a number that is never reused and an automatic name (“With …” when named people were
-recognized, otherwise the first line); you can rename it. The star marks a favorite, whose
+has a number that is never reused and an automatic name (the world name when the VRChat
+instance list is on, else “With …” when named people were recognized, else the first line); you can rename it. The star marks a favorite, whose
 recordings are never auto-deleted. Search covers names, `#number`, people, text and translations.
 Scrolling to the top of a session loads older lines. Open one to read it as a chat, your microphone on
 the right and the speaker channel on the left. The icon button at the top right hides and shows
@@ -174,13 +174,14 @@ the people panel. Screen translation results are not logged.
 
 **Export and import:** the “···” menu in the title row has “Import sessions”, “Export all sessions” and “Select sessions to export” (tick cards, then “Export selected”); the “···” on a single card exports just that session. The export is one `.lcsay.zip` with every line (source and translation) and a readable transcript; “Also export recordings” adds the audio of each line. Voiceprints are never included, and imported people have names only.
 
-“Recording settings” has three switches:
+“Recording settings” covers history and audio; the speaker identification switch is on the Speaker
+channel page:
 
 | Switch | Default | Notes |
 |---|---|---|
 | Keep session history | on | Text only |
 | Save audio of each line | off | Click a bubble to replay it; kept 30 days and at most 2 GB by default, favorite sessions are never cleaned up |
-| Identify speakers on the speaker channel | off | Once on, the model (about 35 MB) downloads automatically the first time you use the speaker channel, or manually on the same page |
+| Identify speakers on the speaker channel | off | Once on, the model (about 35 MB) downloads automatically the first time you use the speaker channel, or manually on the Speaker channel page |
 
 With speaker identification on:
 
@@ -199,6 +200,11 @@ With speaker identification on:
   “Voice samples” to play or remove them.
 - Only other people on the speaker channel are identified, never your microphone. The speaker
   channel is muted while a recording is replayed.
+
+**VRChat instance list** (off by default): turn it on under speaker identification on the Speaker
+channel page and the app reads VRChat's local log. In the session being recorded, “Who is this?” and
+the avatar menu let you pick a name from the room, and sessions you haven't renamed use the world
+name. No network, no login, and the list is not saved.
 
 See [Privacy and data flow](PRIVACY.md) for what is stored and how it is cleaned up.
 

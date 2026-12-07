@@ -159,6 +159,7 @@ files = [
     "src/lcsay/speaker_models.py",
     "src/lcsay/speakers.py",
     "src/lcsay/voiceprint.py",
+    "src/lcsay/vrchat_log.py",
     "src/lcsay/i18n.py",
     "src/lcsay/zhconv.py",
     "src/lcsay/romanize.py",

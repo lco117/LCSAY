@@ -22,6 +22,7 @@ from .history_store import RATE, HistoryStore, history_dir
 from .speakers import AssignResult, SpeakerBook, make_part
 from .vad import SileroVadModel, default_model_path, trim_silence
 from .voiceprint import STATUS_MULTI, VoiceModels
+from .vrchat_log import VRChatRoster
 
 log = logging.getLogger("journal")
 
@@ -52,6 +53,9 @@ class Journal:
         self._thread: threading.Thread | None = None
         self._closing = False
         self._saved = 0
+        self._world_set = False
+        #: VRChat 房间名单（开关关着时什么都不读）
+        self.roster = VRChatRoster(lambda: self._flag("vrchat_roster_enabled"))
 
     # ---------- 基础 ----------
     def _flag(self, name: str) -> bool:
@@ -106,6 +110,9 @@ class Journal:
                     self._session = self.store.new_session()
             number = self.store.add_line(self._session, channel, text,
                                          ts=time.time() - seconds, seconds=seconds)
+            if not self._world_set and (world := self.roster.room().world):
+                self.store.set_world(self._session, world)
+                self._world_set = True
         except Exception as exc:  # noqa: BLE001 - 记录失败不能影响出字
             log.warning("写会话记录失败：%s", exc)
             return None
@@ -128,15 +135,19 @@ class Journal:
 
     def maintain(self) -> None:
         """按保留天数和容量上限清理录音（启动时、改了设置时调）。"""
+        self.roster.sync()
         if self._root is not None or (history_dir() / "history.db").is_file():
             self._submit(("purge",))
 
     # ---------- 手动标记（界面的后台线程调） ----------
     def assign(self, line: int, person: int | None, *,
-               part: int | None = None) -> AssignResult:
+               part: int | None = None, name: str = "") -> AssignResult:
+        """`name`：给这次新建的人直接起名（从房间名单里点的）。"""
         models = self.models()
         with self.speaker_lock:
             result = self.book().assign(line, person, part=part, models=models)
+            if name and result.created and result.person is not None:
+                self.store.rename_person(result.person, name)
         self._changed()
         return result
 
@@ -272,6 +283,7 @@ class Journal:
                 return
             self._closing = True
             thread = self._thread
+        self.roster.stop()
         if thread is not None and thread.is_alive():
             self._jobs.put(None)
             thread.join(timeout=CLOSE_WAIT_S)

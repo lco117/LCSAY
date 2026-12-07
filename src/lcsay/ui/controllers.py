@@ -571,7 +571,7 @@ class SpeakerController(QObject):
 
 
 class VoiceModelController(QObject):
-    """说话人识别模型（约 34 MB）：开着识别又用得上时自己下，记录设置页也能手动下 / 中断。"""
+    """说话人识别模型（约 34 MB）：开着识别又用得上时自己下，扬声器通道页也能手动下 / 中断。"""
 
     changed = Signal()
 

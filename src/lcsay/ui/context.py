@@ -40,7 +40,7 @@ class AppContext(QObject):
     rebuild_requested = Signal()
     #: 「首次设置向导」/「检查更新」按钮（流程在 app 层接）
     wizard_requested = Signal()
-    #: 跳到某一页（首页状态点）：参数是 PageSpec.key
+    #: 跳到某一页（首页状态点）：参数是 PageSpec.key，可带「/子视图」
     navigate = Signal(str)
     update_check_requested = Signal()
     #: 改了要重启才生效的设置（界面缩放）

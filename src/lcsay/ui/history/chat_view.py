@@ -499,7 +499,8 @@ class ChatView(QWidget):
                 current = line["person"] if person else None
                 avatar.set_clickable(tr("点头像指认是谁"))
                 avatar.clicked.connect(lambda a=avatar, c=current: self.hub.person_menu(
-                    a, self.sid, c, lambda p: self.hub.assign(number, p),
+                    a, self.sid, c,
+                    lambda p, n="": self.hub.assign(number, p, name=n),
                     a.mapToGlobal(QPoint(0, a.height()))))
             avatar.setObjectName("Pick")
         column = QVBoxLayout()

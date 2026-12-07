@@ -56,6 +56,10 @@ class HistoryPage(Page):
         self.stack.setCurrentWidget(view)
         self.refresh()
 
+    def show_sub(self, name: str) -> None:
+        if name == "voices":
+            self.show_view(self.voices)
+
     def open_session(self, sid: str) -> None:
         self.stack.setCurrentWidget(self.chat)
         self.chat.open(sid)
@@ -68,8 +72,6 @@ class HistoryPage(Page):
             self.chat.refresh()
         elif view is self.voices:
             self.voices.refresh()
-        else:
-            self.setup.refresh()
 
     def on_shown(self) -> None:
         self.refresh()
@@ -86,8 +88,7 @@ class HistoryPage(Page):
         if QApplication.activePopupWidget() is not None:
             self._later.start()                 # 菜单或下拉开着：重画会把它抽走
             return
-        if self.stack.currentWidget() is not self.setup:
-            self.refresh()
+        self.refresh()
 
     def _on_engine_event(self, name: str, payload: object) -> None:
         data = payload if isinstance(payload, dict) else {}

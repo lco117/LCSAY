@@ -290,7 +290,10 @@ class MainWindow(FramelessWindow):
             log.info("页面刷新失败（%s）：%s", page.spec.key, exc)
 
     def show_page_key(self, key: str) -> None:
+        key, _, sub = key.partition("/")
         self.show_page(page_index(key))
+        if sub and page_index(key) >= 0:
+            self.pages[page_index(key)].show_sub(sub)
 
     def _fade_in(self, page: QWidget) -> None:
         """新页面 160 ms 淡入：整页一次合成，不会逐块闪。"""
