@@ -319,7 +319,7 @@ The settings people actually touch:
 | `mic_device` | `-1` | `-1` = system default input |
 | `mode` | `mute` | `mute` = VRChat mute sync / `ptt` = toggle key / `hold` = hold to talk |
 | `hotkey` | `shift+alt+t` | Global hotkey |
-| `asr_backend` | `vulkan` | `cpu` uses no VRAM but is 5–10x slower; vulkan reserves ~805 MiB and downloads its library on demand |
+| `asr_backend` | `vulkan` | `cpu` uses no VRAM but is 5–10x slower; vulkan reserves ~805 MiB and downloads its library on demand; `sensevoice` is a separate ~231 MiB CPU-only model (2 threads, no GPU) that only understands Chinese, English, Japanese, Korean and Cantonese and ignores hotwords |
 | `live_caption` | `true` | Type-as-you-speak (sluggish on cpu) |
 | `source_lang` | `zh` | Source language; changeable (nothing hard-codes Chinese) |
 | `target_lang` | `ja` | Target language (set once when you first pick the UI language) |

@@ -273,7 +273,7 @@ chatbox**。两列耗时是实测的：STT 来自识别（整段识别按句均�
 | `mic_device` | `-1` | `-1` = 系统默认输入 |
 | `mode` | `mute` | `mute` 静音联动 / `ptt` 按键开关 / `hold` 按住说话 |
 | `hotkey` | `shift+alt+t` | 全局热键 |
-| `asr_backend` | `vulkan` | `cpu` 不占显存但慢 5~10 倍；vulkan 约占 805 MiB 显存，加速库按需下载 |
+| `asr_backend` | `vulkan` | `cpu` 不占显存但慢 5~10 倍；vulkan 约占 805 MiB 显存，加速库按需下载；`sensevoice` 是另一个约 231 MiB 的纯 CPU 模型（2 线程、不占显卡），只认中英日韩粤，不支持热词 |
 | `live_caption` | `true` | 边说边出字（cpu 下会钝） |
 | `source_lang` | `zh` | 源语言，可换（不是写死中文出外语） |
 | `target_lang` | `ja` | 目标语言（首次选界面语言时会定一次） |
