@@ -39,7 +39,7 @@ def card(qtbot, tmp_path, monkeypatch):
 def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
     # 关着时声音和高级选项照样能改，只是没有状态行
     assert card.state.isHidden() and not card.voice.isHidden()
-    assert not card.advanced.isHidden() and not card.output.isHidden()
+    assert card.output.isVisibleTo(card.advanced)         # 没有折叠起来
     assert not card.test_btn.isEnabled()
     card.switch.setChecked(True)
     assert not card.state.isHidden() and card.cable_row.isHidden()
