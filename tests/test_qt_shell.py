@@ -8,14 +8,16 @@ pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QFont
-from PySide6.QtWidgets import QApplication
+from PySide6.QtWidgets import QApplication, QVBoxLayout, QWidget
 
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.main_window import MainWindow
 from lcsay.ui.pages import PAGES, page_index
+from lcsay.ui.pages.home import ChannelCard
 from lcsay.ui.theme import build_qss, tokens_for
+from lcsay.ui.widgets.pills import PillButton
 
 
 @pytest.fixture()
@@ -211,8 +213,11 @@ def test_sidebar_titles_are_not_clipped(qtbot, tmp_path, monkeypatch, lang):
         set_language(previous)
 
 
-def test_bilingual_toggle_never_moves_the_channel_card(window, qtbot):
-    """只量最终高度不够：中间帧撑高过一次，下面整块就跟着跳。"""
+def test_bilingual_toggle_never_moves_the_channel_card(qtbot):
+    """只量最终高度不够：中间帧撑高过一次，下面整块就跟着跳。
+
+    只建一张卡：整页里扬声器那张的设备扫描是异步的，会自己改行高。
+    """
     heights: list[int] = []
 
     class Watch(QObject):
@@ -221,16 +226,22 @@ def test_bilingual_toggle_never_moves_the_channel_card(window, qtbot):
                 heights.append(obj.height())
             return False
 
-    window.resize(1200, 820)
-    window.show()
-    qtbot.wait(100)
-    page = window.current_page                      # 启动就在首页
+    host = QWidget()
+    qtbot.addWidget(host)
+    column = QVBoxLayout(host)
+    card = ChannelCard("mic", "麦克风（我说的话）", PillButton("风格", host), parent=host)
+    card.state.setText("VRChat 静音联动（默认）")
+    column.addWidget(card)
+    column.addStretch(1)
+    card.set_second(False)
+    host.resize(480, 400)
+    host.show()
+    qtbot.wait(50)
+    before = card.height()
     watch = Watch()
-    page.mic_card.installEventFilter(watch)
-    before = page.mic_card.height()
-    for _ in range(4):
-        page.second_pill.click()
-        qtbot.wait(100)
-        assert page.mic_card.height() == before
+    card.installEventFilter(watch)
+    for on in (True, False, True, False):
+        card.set_second(on)
+        qtbot.wait(50)
+        assert card.height() == before
     assert set(heights) <= {before}
-

@@ -349,14 +349,14 @@ class ChannelCard(QFrame):
         self.state = QLabel("", self)
         self.state.setProperty("role", "hint")
         # 下拉框和状态装在定高的盒子里：切双语时里面分几步换，外面一像素都不动
-        self.lower = QWidget(self)
-        lower = QVBoxLayout(self.lower)
+        self.pair_box = QWidget(self)
+        lower = QVBoxLayout(self.pair_box)
         lower.setContentsMargins(0, 0, 0, 0)
         lower.setSpacing(TEXT_GAP)
         lower.addLayout(self.pair)
         lower.addWidget(self.state)
         text.addWidget(self.title_row)
-        text.addWidget(self.lower)
+        text.addWidget(self.pair_box)
         text.addStretch(1)                      # 另一张卡的胶囊换行时，这张内容仍靠上
         layout.addLayout(text, 1)
         self.set_second(False)
@@ -371,7 +371,7 @@ class ChannelCard(QFrame):
         self.state.ensurePolished()
         line = max(self.state.sizeHint().height(), self.state.fontMetrics().height())
         room = self.source.sizeHint().height() + TEXT_GAP + line   # 单目标时两行占的高度
-        self.lower.setFixedHeight(room)                            # 先定住，再换里面的东西
+        self.pair_box.setFixedHeight(room)                         # 先定住，再换里面的东西
         self.arrow.setVisible(not on)
         self.fork.setVisible(on)
         self.target2.setVisible(on)
