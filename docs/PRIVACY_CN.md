@@ -11,6 +11,7 @@
 | 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译服务」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
 | 同上（选了 DeepL / Google 时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）或 `translation.googleapis.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |
 | 每句原文与译文 | 不联网 | `%LOCALAPPDATA%\LCSAY\history.jsonl`（明文 JSONL，无上限） | 首页表格只显示本次运行的内容；要真删就删这个文件，或把它设成只读 |
+| 朗读的译文（默认关；默认引擎在本机） | 选 Edge TTS 时发给微软，选 Fish Audio 时发给 Fish Audio | 本机不另存 | 「发送与悬浮条」页「朗读」里的「语音引擎」 |
 | 会话历史（每句文字、时间、通道、标记） | 不联网 | `%LOCALAPPDATA%\LCSAY\history\history.db`（SQLite，不加密） | 「会话历史 → 记录设置」关掉「记录会话历史」；已记的可按场删除 |
 | 每句录音（默认关） | 不联网 | `history\audio\`（16 kHz WAV，不加密）；默认保留 30 天、总量最多 2 GB，可改，可按场设为永久 | 同页「保存每句录音」 |
 | 别人声音的声纹与试听片段（默认关） | 不联网 | 声纹向量在 `history.db`，每条配一段几秒的试听音频在 `history\voices\` | 同页「识别扬声器通道的说话人」；每条样本、每个人都能删 |

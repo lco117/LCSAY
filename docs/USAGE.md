@@ -202,6 +202,28 @@ With speaker identification on:
 
 See [Privacy and data flow](PRIVACY.md) for what is stored and how it is cleaned up.
 
+### Read aloud (TTS)
+
+Turn it on from the Send & overlay page and the translation of what you say is spoken with a Windows
+voice so others can hear it. Off by default.
+
+- **No mixer software**: install [VB-CABLE](https://vb-audio.com/Cable/) (restart the PC afterwards)
+  and choose “CABLE Output” as your mic in VRChat. The app sends your real microphone and the speech
+  into it, so that path is silent when the app is closed.
+- **With mixer software** (Voicemeeter, ASIO Link …): under Advanced, point speech output at a spare
+  virtual playback device, turn off “Also send my microphone into it”, and mix it into your VRChat
+  bus. Your voice never goes through the app. The recognition mic must carry voice only, or the app
+  recognizes its own speech; the “Test” button checks this.
+- **Keep your mic on**: speech starts about a second after you finish. With mute-synced triggering,
+  muting cuts others off from it; switch to hotkey triggering.
+- The voice follows the target language, or pick one under Advanced. Add missing languages in Windows
+  speech settings.
+- **Engine**: Windows voices by default (local and fastest). Edge TTS and Fish Audio sound more natural
+  but send the translation to Microsoft or Fish Audio and are slower. Edge uses an unofficial endpoint
+  that may stop working. Fish needs your own API key (or the FISHAUDIO_API_KEY variable) and starts with the free model and a default
+  voice; paste a fish.audio link or ID into “Voice ID” to change it. On failure the Windows voice is used.
+- Stop speaking with the button or Shift+Alt+X. More than 15 s of backlog drops the old audio.
+
 ### Screen translation
 
 Enable it on its page, press the hotkey and drag a box: it recognizes once, translates and shows

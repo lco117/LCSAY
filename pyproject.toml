@@ -46,6 +46,14 @@ dependencies = [
   "PySide6-Essentials>=6.8",
   # SteamVR 叠加层（BSD）
   "openvr>=2.12",
+  # 朗读：Windows 自带语音（WinRT）
+  "edge-tts>=7.4",
+  "miniaudio>=1.60",
+  "winrt-runtime>=4.2.1",
+  "winrt-Windows.Foundation>=4!10.0",
+  "winrt-Windows.Foundation.Collections>=4!10.0",
+  "winrt-Windows.Media.SpeechSynthesis>=4!10.0",
+  "winrt-Windows.Storage.Streams>=4!10.0",
 ]
 
 [project.optional-dependencies]
@@ -176,6 +184,10 @@ files = [
     "src/lcsay/update.py",
     "src/lcsay/update_keys.py",
     "src/lcsay/vad.py",
+    "src/lcsay/tts.py",
+    "src/lcsay/tts_online.py",
+    "src/lcsay/tts_route.py",
+    "src/lcsay/tts_voices.py",
     "src/lcsay/vr",
 ]
 
@@ -201,5 +213,5 @@ show_error_codes = true
 #   onnxruntime / sounddevice / pyaudiowpatch  —— 无存根
 #   transcribe_cpp / pythonosc / openai / httpx / numpy —— 自带 py.typed，
 #   写进这里等于把真类型降级成 Any，反而更差。
-module = ["sounddevice", "pyaudiowpatch", "onnxruntime", "openvr"]
+module = ["sounddevice", "pyaudiowpatch", "onnxruntime", "openvr", "miniaudio"]
 ignore_missing_imports = true

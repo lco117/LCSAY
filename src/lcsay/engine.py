@@ -52,6 +52,7 @@ from .silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
 from .stats import Stats
 from .stream_asr import RollingConfig, RollingStreamASR
 from .translator import build_translator
+from .tts import TtsService
 
 log = logging.getLogger("engine")
 
@@ -239,7 +240,10 @@ class Engine:
             on_failed=self._on_translate_failed,
             on_untranslated=self._on_untranslated,
             on_idle=lambda: self._typing(False),
+            on_translated=lambda dst: self.tts.say(dst),
         )
+        #: 朗读麦克风那句的译文（开关关着时什么都不做）
+        self.tts = TtsService(settings_provider, emit=self.emit)
         self._history = HistoryLog()
         #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
         self.journal = Journal(settings_provider, emit=self.emit, transcribe=self._redecode)
@@ -886,8 +890,8 @@ class Engine:
 
         跑在回环采集线程里，所以这里只做「入队」这一件事，绝不解码。
         """
-        if self.player.suppressing and chunk is not None:
-            chunk = np.zeros_like(chunk)       # 回放历史录音时别把自己放的声音又认一遍
+        if (self.player.suppressing or self.tts.suppressing_speaker) and chunk is not None:
+            chunk = np.zeros_like(chunk)       # 回放、朗读时别把自己放的声音又认一遍
         rolling = self._speaker_rolling
         if rolling is not None:
             try:
@@ -1690,6 +1694,7 @@ class Engine:
         except Exception:  # noqa: BLE001
             pass
         self.player.stop()
+        self.tts.close()
         self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:
             self.end_speaker()

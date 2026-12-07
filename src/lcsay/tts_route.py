@@ -1,0 +1,193 @@
+"""朗读的声音往哪儿放。
+
+一路输出到虚拟声卡（VRChat 把它当麦克风），可选两样：把真麦克风原样混进去（没有
+调音软件的人要靠它，否则对方只听得到朗读），以及在自己的播放设备上监听朗读。
+
+虚拟声卡那路走 WASAPI 低延迟；采样率交给系统换算（auto_convert），所以一律 48 kHz。
+例外是 ASIO Link 的虚拟设备（ASIOVADPRO）：实测 WASAPI 共享模式会把波形整流，改走 MME。
+"""
+
+from __future__ import annotations
+
+import logging
+import threading
+import time
+from typing import Any
+
+import numpy as np
+
+log = logging.getLogger("tts.route")
+
+RATE = 48000
+BLOCK = 480                     # 10 ms
+#: 麦克风与虚拟声卡两个时钟不同步：直通最多攒这么多，超了丢旧的
+MIC_BACKLOG = RATE * 60 // 1000
+TAIL_S = 0.4                    # 声卡缓冲里还没放完的那一截
+CABLE_OUT = "CABLE Input"       # VB-CABLE 的播放端（我们往里放）
+CABLE_IN = "CABLE Output"       # VB-CABLE 的录音端（VRChat 选它当麦克风）
+
+
+def wasapi_devices(kind: str) -> list[dict]:
+    """`kind`：input / output。返回 [{index, name, default}]。"""
+    try:
+        import sounddevice as sd
+
+        apis = sd.query_hostapis()
+        api = next((i for i, a in enumerate(apis) if "WASAPI" in a["name"]), None)
+        if api is None:
+            return []
+        default = apis[api].get(f"default_{kind}_device", -1)
+        return [{"index": i, "name": str(d["name"]), "default": i == default}
+                for i, d in enumerate(sd.query_devices())
+                if d["hostapi"] == api and int(d.get(f"max_{kind}_channels") or 0) > 0]
+    except Exception as exc:  # noqa: BLE001
+        log.info("列 WASAPI 设备失败：%s", exc)
+        return []
+
+
+NEEDS_MME = "ASIOVADPRO"
+
+
+def mme_twin(devices: list[dict], hostapis: list[dict], index: int, kind: str) -> int | None:
+    """这个设备要不要换成 MME 里的同一个；要就返回它的设备号。MME 名字只有前 31 个字符。"""
+    name = str(devices[index]["name"])
+    if NEEDS_MME not in name:
+        return None
+    for i, d in enumerate(devices):
+        if (hostapis[d["hostapi"]]["name"] == "MME"
+                and int(d.get(f"max_{kind}_channels") or 0) > 0
+                and name.startswith(str(d["name"]))):
+            return i
+    return None
+
+
+def default_cable(outputs: list[dict]) -> str:
+    return next((d["name"] for d in outputs if d["name"].startswith(CABLE_OUT)), "")
+
+
+def match_mic(inputs: list[dict], name: str) -> dict | None:
+    """识别用的麦克风在 WASAPI 里是哪个。MME 的设备名只有前 31 个字符。"""
+    if not name:
+        return next((d for d in inputs if d["default"]), None)
+    return next((d for d in inputs if d["name"] == name),
+                next((d for d in inputs if d["name"].startswith(name)), None))
+
+
+def is_loop(output: str, mic: str) -> bool:
+    """往虚拟线缆里放、又从同一根线缆里录：会自己认自己，没完没了。"""
+    return output.startswith("CABLE In") and mic.startswith(CABLE_IN)
+
+
+class Mixer:
+    """两个缓冲：麦克风直通和朗读。回调线程取，其它线程放。"""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._mic = np.zeros(0, dtype=np.float32)
+        self._voice = np.zeros(0, dtype=np.float32)
+        self._monitor = np.zeros(0, dtype=np.float32)
+        self.voice_until = 0.0
+        self.monitor_until = 0.0
+
+    def push_mic(self, chunk: np.ndarray) -> None:
+        with self._lock:
+            self._mic = np.concatenate([self._mic, chunk])[-MIC_BACKLOG:]
+
+    def say(self, pcm: np.ndarray, monitor: bool) -> None:
+        with self._lock:
+            self._voice = np.concatenate([self._voice, pcm])
+            if monitor:
+                self._monitor = np.concatenate([self._monitor, pcm])
+
+    def clear(self) -> None:
+        with self._lock:
+            self._voice = np.zeros(0, dtype=np.float32)
+            self._monitor = np.zeros(0, dtype=np.float32)
+
+    def pending_s(self) -> float:
+        return len(self._voice) / RATE
+
+    def pull(self, frames: int) -> np.ndarray:
+        out = np.zeros(frames, dtype=np.float32)
+        with self._lock:
+            mic, self._mic = self._mic[:frames], self._mic[frames:]
+            voice, self._voice = self._voice[:frames], self._voice[frames:]
+        out[:len(mic)] += mic
+        if len(voice):
+            out[:len(voice)] += voice
+            self.voice_until = time.monotonic() + TAIL_S
+        return np.clip(out, -1.0, 1.0)
+
+    def pull_monitor(self, frames: int) -> np.ndarray:
+        out = np.zeros(frames, dtype=np.float32)
+        with self._lock:
+            chunk, self._monitor = self._monitor[:frames], self._monitor[frames:]
+        if len(chunk):
+            out[:len(chunk)] = chunk
+            self.monitor_until = time.monotonic() + TAIL_S
+        return out
+
+
+class Route:
+    """打开着的几条声卡流。任何一条打不开都抛异常；监听那路例外（只记日志）。"""
+
+    def __init__(self, output: int, mic: int | None, monitor: int | None,
+                 use_monitor: bool) -> None:
+        import sounddevice as sd
+
+        self.mixer = Mixer()
+        self.monitoring = False
+        self.has_mic = mic is not None
+        self.last_mic = time.monotonic()
+        self._streams: list[Any] = []
+        common = {"samplerate": RATE, "dtype": "float32", "blocksize": BLOCK, "latency": "low"}
+
+        def pick(index: int, kind: str) -> dict:
+            twin = mme_twin(sd.query_devices(), sd.query_hostapis(), index, kind)
+            if twin is None:
+                return {"device": index, "extra_settings": sd.WasapiSettings(auto_convert=True)}
+            return {"device": twin}
+
+        try:
+            self._streams.append(sd.OutputStream(
+                channels=2, callback=self._out, **pick(output, "output"), **common))
+            if mic is not None:
+                self._streams.append(sd.InputStream(
+                    channels=1, callback=self._in, **pick(mic, "input"), **common))
+            for stream in self._streams:
+                stream.start()
+        except Exception:
+            self.close()
+            raise
+        if use_monitor:
+            try:                                # 默认驱动（MME）那套设备号，不带 WASAPI 参数
+                listen = sd.OutputStream(samplerate=RATE, channels=1, dtype="float32",
+                                         device=monitor, callback=self._listen)
+                listen.start()
+                self._streams.append(listen)
+                self.monitoring = True
+            except Exception as exc:  # noqa: BLE001
+                log.warning("打开监听设备失败：%s", exc)
+
+    def _out(self, out, frames, _time=None, _status=None) -> None:
+        out[:] = self.mixer.pull(frames)[:, None]
+
+    def _in(self, indata, _frames, _time=None, _status=None) -> None:
+        self.last_mic = time.monotonic()
+        self.mixer.push_mic(indata[:, 0].copy())
+
+    def _listen(self, out, frames, _time=None, _status=None) -> None:
+        out[:, 0] = self.mixer.pull_monitor(frames)
+
+    def stalled(self, limit_s: float) -> bool:
+        """直通的麦克风没数据了（拔掉了或被独占）。"""
+        return self.has_mic and time.monotonic() - self.last_mic > limit_s
+
+    def close(self) -> None:
+        streams, self._streams = self._streams, []
+        for stream in streams:
+            for name in ("abort", "close"):
+                try:
+                    getattr(stream, name)()
+                except Exception as exc:  # noqa: BLE001
+                    log.debug("关闭朗读音频流失败：%s", exc)

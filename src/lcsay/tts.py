@@ -1,0 +1,329 @@
+"""朗读服务：把麦克风那句的译文读出来。
+
+一个后台线程管两件事：按当前设置开关声卡流（换了设备、麦克风掉线会自己重开），
+以及按顺序合成、播放。`say()` 只入队，翻译线程里调也不会卡。
+"""
+
+from __future__ import annotations
+
+import ctypes
+import logging
+import queue
+import threading
+import time
+from collections.abc import Callable, Iterable, Iterator
+from typing import Any
+
+import numpy as np
+
+from . import tts_online, tts_route, tts_voices
+from .audio import StreamResampler
+
+log = logging.getLogger("tts")
+
+POLL_S = 0.5
+RETRY_S = 5.0
+STALL_S = 3.0
+BACKLOG_LIMIT_S = 15.0          # 积压超过这么久：丢掉旧的，读最新的
+TEST_HZ = 1000
+PREBUFFER_S = 0.2               # 边下边放：先攒这么多再开口，免得一卡一卡
+TEST_SAMPLE = {
+    "zh": "这是朗读测试。", "ja": "読み上げのテストです。", "en": "This is a speech test.",
+    "ko": "음성 테스트입니다.", "de": "Dies ist ein Sprachtest.",
+    "es": "Esto es una prueba de voz.", "ru": "Это проверка голоса.",
+}
+
+
+def tone_present(pcm: np.ndarray, rate: int, hz: float = TEST_HZ) -> bool:
+    """录音里有没有那声测试音：该频率占了总能量的大头，且不是纯底噪。"""
+    pcm = np.asarray(pcm, dtype=np.float32)
+    window = rate // 10
+    for start in range(0, len(pcm) - window + 1, window // 2):
+        piece = pcm[start:start + window]
+        energy = float(np.dot(piece, piece))
+        if energy < 1e-4 * window * 0.01:
+            continue
+        probe = np.exp(-2j * np.pi * hz * np.arange(window) / rate)
+        share = 2 * abs(np.dot(piece, probe)) ** 2 / (window * energy)
+        if share > 0.5:
+            return True
+    return False
+
+
+class TtsService:
+    def __init__(self, settings_provider, emit: Callable[[str, dict], None] | None = None,
+                 route_factory: Callable[..., Any] = tts_route.Route,
+                 devices: Callable[[str], list[dict]] = tts_route.wasapi_devices,
+                 synth: Callable[..., tuple[np.ndarray, int]] = tts_voices.synthesize,
+                 voices: Callable[[], list[tts_voices.Voice]] = tts_voices.list_voices,
+                 edge: Callable[..., Iterator] = tts_online.stream_edge,
+                 fish: Callable[..., Iterator] = tts_online.stream_fish) -> None:
+        self._settings = settings_provider
+        self._emit = emit or (lambda _name, _payload: None)
+        self._route_factory = route_factory
+        self._devices = devices
+        self._synth = synth
+        self._voices = voices
+        self._edge = edge
+        self._fish = fish
+        self._warned_online = ""
+        self._lock = threading.Lock()
+        self._jobs: queue.Queue = queue.Queue()
+        self._thread: threading.Thread | None = None
+        self._route: Any = None
+        self._key: tuple | None = None
+        self._retry_at = 0.0
+        self._generation = 0
+        self._closed = False
+        self._warned_lang = ""
+        #: (状态, 细节)：off / starting / ok / no_cable / loop / error
+        self.status: tuple[str, str] = ("off", "")
+
+    # ---------- 外部入口 ----------
+    @property
+    def enabled(self) -> bool:
+        return bool(getattr(self._settings(), "tts_enabled", False))
+
+    def sync(self) -> None:
+        """开关打开了就把线程拉起来；关掉时线程自己收摊。"""
+        with self._lock:
+            if self._closed or not self.enabled:
+                return
+            if self._thread is None or not self._thread.is_alive():
+                self.status = ("starting", "")
+                self._thread = threading.Thread(target=self._run, name="tts", daemon=True)
+                self._thread.start()
+
+    def say(self, text: str) -> None:
+        text = (text or "").strip()
+        # 纯符号、表情没什么可读的，在线引擎还会把它们念成怪音
+        if any(ch.isalnum() for ch in text) and self.enabled:
+            self._jobs.put(("say", text, self._generation))
+            self.sync()
+
+    def test(self) -> None:
+        """放一声测试音看识别麦克风收不收得到，再读一句样例。结果发 `tts_test`。"""
+        if self.enabled:
+            self._jobs.put(("test", "", self._generation))
+            self.sync()
+
+    def stop_speaking(self) -> None:
+        self._generation += 1                   # 排着队的、正在合成的一律作废
+        route = self._route
+        if route is not None:
+            route.mixer.clear()
+
+    @property
+    def suppressing_speaker(self) -> bool:
+        """扬声器通道这会儿会不会听到我们自己的朗读。"""
+        route = self._route
+        if route is None:
+            return False
+        now = time.monotonic()
+        if route.monitoring and now < route.mixer.monitor_until:
+            return True
+        loopback = str(getattr(self._settings(), "speaker_device_name", "") or "")
+        output = self._key[0] if self._key else ""
+        return bool(output) and loopback.startswith(output) and now < route.mixer.voice_until
+
+    def close(self) -> None:
+        with self._lock:
+            self._closed = True
+            thread = self._thread
+        self._jobs.put(("quit", "", 0))
+        if thread is not None and thread.is_alive():
+            thread.join(timeout=2.0)
+
+    # ---------- 线程 ----------
+    def _wanted(self) -> tuple:
+        s = self._settings()
+        outputs = self._devices("output")
+        output = str(s.tts_output or "") or tts_route.default_cable(outputs)
+        return (output, bool(s.tts_passthrough), str(s.mic_device_name or ""),
+                bool(s.tts_monitor), str(s.playback_device or ""))
+
+    def _drop_route(self) -> None:
+        route, self._route = self._route, None
+        if route is not None:
+            route.close()
+
+    def _ensure_route(self) -> None:
+        key = self._wanted()
+        if key != self._key:
+            self._drop_route()
+            self._key, self._retry_at = key, 0.0
+        if self._route is not None and self._route.stalled(STALL_S):
+            log.warning("朗读直通的麦克风没数据了，重开")
+            self._drop_route()
+            self._retry_at = time.monotonic() + RETRY_S
+            self.status = ("error", "mic")
+        if self._route is None and time.monotonic() >= self._retry_at:
+            self._open_route(*key)
+
+    def _open_route(self, output: str, passthrough: bool, mic_name: str, monitor: bool,
+                    listen_name: str) -> None:
+        self._retry_at = time.monotonic() + RETRY_S
+        out = next((d for d in self._devices("output") if d["name"] == output), None)
+        if out is None:
+            self.status = ("no_cable", output)
+            return
+        mic = tts_route.match_mic(self._devices("input"), mic_name)
+        if mic is not None and tts_route.is_loop(output, mic["name"]):
+            self.status = ("loop", mic["name"])
+            return
+        if passthrough and mic is None:
+            self.status = ("error", "mic")
+            return
+        try:
+            from .playback import output_index
+
+            self._route = self._route_factory(
+                out["index"], mic["index"] if passthrough and mic else None,
+                output_index(listen_name), monitor)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("打开朗读音频设备失败：%s", exc)
+            self.status = ("error", str(exc)[:80])
+            return
+        self.status = ("ok", output)
+
+    def _run(self) -> None:
+        # WASAPI 的流在没初始化 COM 的后台线程里起不来（报一个看着像 WDM-KS 的错）
+        ole32 = getattr(getattr(ctypes, "windll", None), "ole32", None)
+        com = ole32 is not None and ole32.CoInitializeEx(None, 0) in (0, 1)
+        try:
+            while not self._closed and self.enabled:
+                try:
+                    self._ensure_route()
+                    job = self._jobs.get(timeout=POLL_S)
+                except queue.Empty:
+                    continue
+                except Exception as exc:
+                    log.warning("朗读线程出错：%s", exc, exc_info=True)
+                    time.sleep(POLL_S)
+                    continue
+                kind, text, generation = job
+                if kind == "quit":
+                    break
+                if generation != self._generation:
+                    continue
+                try:
+                    if kind == "say":
+                        self._speak(text, generation)
+                    else:
+                        self._run_test()
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("朗读失败：%s", exc)
+                    self._emit("tts_error", {"message": str(exc)[:80]})
+        finally:
+            self._drop_route()
+            self._key = None
+            self.status = ("off", "")
+            while not self._jobs.empty():       # 关掉之后不能留着，下次打开突然念旧话
+                self._jobs.get_nowait()
+            if com and ole32 is not None:
+                ole32.CoUninitialize()
+
+    def _speak(self, text: str, generation: int) -> None:
+        route = self._route
+        if route is None:
+            return
+        if route.mixer.pending_s() > BACKLOG_LIMIT_S:
+            route.mixer.clear()
+        s = self._settings()
+        engine = str(s.tts_engine)
+        if engine in ("edge", "fish"):
+            played: list[bool] = []
+            try:
+                self._play(route, self._online(engine, text), generation, played)
+                self._warned_online = ""
+                return
+            except Exception as exc:  # noqa: BLE001
+                log.warning("在线语音失败（%s）：%s", engine, exc)
+                why = str(exc)[:80] or type(exc).__name__
+                if why != self._warned_online:      # 同一个毛病只提示一次
+                    self._warned_online = why
+                    self._emit("tts_fallback", {"engine": engine, "message": why})
+                if played:                          # 已经读出一半：别换个声音再读一遍
+                    return
+        self._speak_local(route, text, generation)
+
+    def _online(self, engine: str, text: str) -> Iterator:
+        s = self._settings()
+        proxy = str(getattr(s, "translate_proxy", "") or "")
+        if engine == "fish":
+            port = int(getattr(s, "translate_proxy_port", 0) or 0)
+            return self._fish(text, s.fish_api_key, s.tts_fish_ref, s.tts_fish_model,
+                              float(s.tts_rate), proxy, str(s.target_lang or ""),
+                              f"http://127.0.0.1:{port}" if port and not proxy else "")
+        voice = tts_online.edge_voice_for(str(s.target_lang or ""), str(s.tts_edge_voice), proxy)
+        if not voice:
+            raise RuntimeError("Edge 没有这个目标语言的声音")
+        return self._edge(text, voice, float(s.tts_rate), proxy)
+
+    def _speak_local(self, route: Any, text: str, generation: int) -> None:
+        s = self._settings()
+        target = str(s.target_lang or "")
+        voice = tts_voices.pick_voice(self._voices(), target, str(s.tts_voice or ""))
+        if voice is None:
+            if self._warned_lang != target:
+                self._warned_lang = target
+                self._emit("tts_no_voice", {"lang": target})
+            return
+        self._play(route, [self._synth(text, voice.id, float(s.tts_rate))], generation, [])
+
+    def _play(self, route: Any, chunks: Iterable, generation: int, played: list[bool]) -> None:
+        """一块一块送进混音器；中途按了停止就丢掉剩下的。`played` 记有没有出过声。"""
+        resampler: StreamResampler | None = None
+        held: list[np.ndarray] = []
+        size = 0
+
+        def flush() -> None:
+            nonlocal held, size
+            if held:
+                pcm = np.concatenate(held) * float(self._settings().tts_volume)
+                route.mixer.say(pcm, route.monitoring)
+                played.append(True)
+                held, size = [], 0
+
+        for pcm, rate in chunks:
+            if generation != self._generation:
+                return
+            if resampler is None:
+                resampler = StreamResampler(rate, tts_route.RATE)
+            out = resampler.process(pcm)
+            held.append(out)
+            size += len(out)
+            if played or size >= tts_route.RATE * PREBUFFER_S:
+                flush()
+        if generation == self._generation:
+            flush()
+
+    def _run_test(self) -> None:
+        route = self._route
+        if route is None:
+            self._emit("tts_test", {"ok": False})
+            return
+        loop = self._hears_itself(route)
+        self._emit("tts_test", {"ok": True, "loop": loop})
+        target = str(self._settings().target_lang or "")
+        self._speak(TEST_SAMPLE.get(target.split("-")[0], TEST_SAMPLE["en"]), self._generation)
+
+    def _hears_itself(self, route: Any) -> bool:
+        """往输出里放测试音，同时用识别麦克风录。录得到 = 朗读会被自己认回去。"""
+        from .audio import MicStream
+
+        mic = tts_route.match_mic(self._devices("input"),
+                                  str(self._settings().mic_device_name or ""))
+        if mic is None:
+            return False
+        heard: list[np.ndarray] = []
+        stream = MicStream(mic["index"], heard.append)
+        try:
+            stream.start()
+            t = np.arange(int(tts_route.RATE * 0.6)) / tts_route.RATE
+            route.mixer.say((0.2 * np.sin(2 * np.pi * TEST_HZ * t)).astype(np.float32),
+                            route.monitoring)
+            time.sleep(1.2)
+        finally:
+            stream.stop()
+        return bool(heard) and tone_present(np.concatenate(heard), 16000)

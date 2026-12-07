@@ -44,11 +44,13 @@ HOTKEY_ROWS = (
     ("speaker_hotkey", "扬声器热键"),
     ("ocr_hotkey", "屏幕翻译框选热键"),
     ("edit_hotkey", "修正气泡热键"),
+    ("tts_stop_hotkey", "停止朗读热键"),
 )
 
 
 #: 清空或填错时的兜底值
 HOTKEY_DEFAULTS = {
+    "tts_stop_hotkey": "shift+alt+x",
     "hotkey": "shift+alt+t",
     "speaker_hotkey": "shift+alt+r",
     "ocr_hotkey": "shift+alt+g",

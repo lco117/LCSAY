@@ -29,6 +29,7 @@ HOTKEY_TARGETS = {
     "speaker_hotkey": (0xB002, "toggle_speaker"),
     "ocr_hotkey": (0xB003, "pick_ocr_region"),
     "edit_hotkey": (0xB004, "edit_bubble"),
+    "tts_stop_hotkey": (0xB005, "tts_stop"),
 }
 
 #: 只表示「按住修饰键」的虚拟键码（Shift / Ctrl / Alt / Win，左右各一）
@@ -149,6 +150,9 @@ class HotkeyController(QObject):
             setattr(s, key, spec)
             if key == "speaker_hotkey" and spec == canonical(s.hotkey or ""):
                 continue                        # 和主热键撞了：只留主热键
+            if key == "tts_stop_hotkey" and not s.tts_enabled:
+                self.notes.pop(key, None)       # 朗读没开就不占这组键
+                continue
             self._register_one(key, spec)
         self.applied = self._current_specs()
         self.changed.emit()
@@ -174,7 +178,7 @@ class HotkeyController(QObject):
             elif key == "speaker_hotkey":
                 self.ctx.flash(tr("扬声器热键 {hk} 注册失败：{why}").format(
                     hk=spec, why=str(exc)[:60]))
-            elif key == "edit_hotkey":
+            elif key in ("edit_hotkey", "tts_stop_hotkey"):
                 self.ctx.flash(str(exc))
             else:
                 self.ctx.flash(tr("图像识别热键 {hk} 注册失败：{why}").format(

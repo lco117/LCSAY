@@ -31,7 +31,7 @@ log = logging.getLogger("settings")
 UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 0.8, 1.5, 0.1
 
 SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
-                 "google_api_key")
+                 "google_api_key", "fish_api_key")
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -488,6 +488,21 @@ class Settings:
     edit_hotkey: str = "shift+alt+y"      # 呼出首页气泡做手动修正
     quit_hotkey: str = "ctrl+alt+q"
 
+    # ---- 朗读（TTS）----
+    tts_enabled: bool = False
+    tts_engine: str = "windows"          # windows 本机 / edge / fish（后两个会把译文发出去）
+    tts_edge_voice: str = ""             # 空 = 按目标语言挑
+    fish_api_key: str = ""
+    tts_fish_ref: str = ""               # 声线 ID 或链接，空 = 默认声线
+    tts_fish_model: str = "s2.1-pro-free"
+    tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
+    tts_passthrough: bool = True         # 把真麦克风一起送进去；用调音软件混音的人关掉
+    tts_monitor: bool = True             # 自己也听得到（走 playback_device）
+    tts_voice: str = ""                  # 系统语音 id，空 = 按目标语言挑
+    tts_rate: float = 1.0
+    tts_volume: float = 1.0
+    tts_stop_hotkey: str = "shift+alt+x"  # 只在朗读开着时注册
+
     # ---- 识别 ----
     # 默认 vulkan：实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，字幕才跟得上；
     # 代价是常驻约 805 MiB 显存。没有可用显卡的机器会在加载时报错，
@@ -889,7 +904,8 @@ class Settings:
         for _attr, _default in (("hotkey", "shift+alt+t"),
                                 ("speaker_hotkey", "shift+alt+r"),
                                 ("ocr_hotkey", "shift+alt+g"),
-                                ("edit_hotkey", "shift+alt+y")):
+                                ("edit_hotkey", "shift+alt+y"),
+                                ("tts_stop_hotkey", "shift+alt+x")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):
@@ -938,6 +954,17 @@ class Settings:
         self.history_max_gb = _clampf(self.history_max_gb, 0.1, 200.0)
         self.playback_device = str(self.playback_device or "")
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)
+        self.tts_output = str(self.tts_output or "")
+        self.tts_voice = str(self.tts_voice or "")
+        if self.tts_engine not in ("windows", "edge", "fish"):
+            self.tts_engine = "windows"
+        self.tts_edge_voice = str(self.tts_edge_voice or "")
+        self.fish_api_key = str(self.fish_api_key or "")
+        self.tts_fish_ref = str(self.tts_fish_ref or "")
+        if self.tts_fish_model not in ("s2.1-pro-free", "s3-pro-free", "s3-pro"):
+            self.tts_fish_model = "s2.1-pro-free"
+        self.tts_rate = _clampf(self.tts_rate, 0.5, 2.0)
+        self.tts_volume = _clampf(self.tts_volume, 0.05, 1.0)
 
     def apply_first_run_languages(self, ui_lang: str) -> bool:
         """第一次进向导时，把三条通道的语言对按界面语言定下来。
