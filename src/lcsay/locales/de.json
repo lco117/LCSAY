@@ -1085,5 +1085,12 @@
   "这句没翻出来，没有朗读": "Satz nicht übersetzt, daher nicht vorgelesen",
   "双语": "Zwei",
   "气泡同时发第二种语言": "Zweite Sprache mit in die Chatbox senden",
-  "识别走本机代理端口": "Erkennung über den lokalen Proxy-Port senden"
+  "识别走本机代理端口": "Erkennung über den lokalen Proxy-Port senden",
+  "正在后台下载 {tag}：{pct}%": "{tag} wird im Hintergrund geladen: {pct} %",
+  "{tag} 已下好，关闭软件时自动安装": "{tag} ist geladen und wird beim Schließen der App installiert",
+  "下完会自动安装并退出": "Nach dem Download wird installiert und beendet",
+  "更新还没下完": "Das Update ist noch nicht fertig geladen",
+  "{tag} 正在后台下载（{pct}%）。现在退出会中断下载，下次启动要从头再下。": "{tag} wird im Hintergrund geladen ({pct} %). Wenn du jetzt beendest, bricht der Download ab und beginnt beim nächsten Start von vorn.",
+  "下完再退出": "Nach dem Download beenden",
+  "直接退出": "Jetzt beenden"
 }

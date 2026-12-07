@@ -55,6 +55,9 @@ class AboutPage(Page):
         form = FormBuilder(ctx, card.grid, card)
         form.check("auto_load_model", "启动时自动加载模型（不用等第一次按热键）")
         form.check("auto_update", "自动更新：后台下载，关闭软件时安装")
+        self.update_state = form.hint("")
+        self._show_update_state(ctx.update_status_text)
+        ctx.update_status.connect(self._show_update_state)
         self.body.addWidget(card)
 
         card = Card("网络代理", parent=self)
@@ -89,6 +92,11 @@ class AboutPage(Page):
         self._refresh_dirty()
 
     # ---------- 热键 ----------
+    def _show_update_state(self, text: str) -> None:
+        """自动更新开关下面那一行：后台下载进度 / 已下好待装；没有就藏起来。"""
+        self.update_state.setText(text)
+        self.update_state.setVisible(bool(text))
+
     def _build_hotkeys(self) -> None:
         card = Card("热键",
                     tr("点「录制」按下新组合，点「{apply}」后生效；留空用默认值。",

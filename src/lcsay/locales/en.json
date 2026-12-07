@@ -1085,5 +1085,12 @@
   "这句没翻出来，没有朗读": "This sentence couldn't be translated, so it wasn't read",
   "双语": "Bilingual",
   "气泡同时发第二种语言": "Also send a second language to the chatbox",
-  "识别走本机代理端口": "Send recognition through the local proxy port"
+  "识别走本机代理端口": "Send recognition through the local proxy port",
+  "正在后台下载 {tag}：{pct}%": "Downloading {tag} in the background: {pct}%",
+  "{tag} 已下好，关闭软件时自动安装": "{tag} is downloaded and will install when you close the app",
+  "下完会自动安装并退出": "It will install and quit once the download finishes",
+  "更新还没下完": "The update isn't finished downloading",
+  "{tag} 正在后台下载（{pct}%）。现在退出会中断下载，下次启动要从头再下。": "{tag} is downloading in the background ({pct}%). Quitting now stops the download, and it will start over next time.",
+  "下完再退出": "Quit after download",
+  "直接退出": "Quit now"
 }

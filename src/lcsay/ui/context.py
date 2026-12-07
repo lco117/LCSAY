@@ -43,6 +43,8 @@ class AppContext(QObject):
     #: 跳到某一页（首页状态点）：参数是 PageSpec.key，可带「/子视图」
     navigate = Signal(str)
     update_check_requested = Signal()
+    #: 后台更新的一句状态（已翻译好；空串 = 没有在进行的更新），关于页显示
+    update_status = Signal(str)
     #: 改了要重启才生效的设置（界面缩放）
     restart_requested = Signal()
     status = Signal(str)
@@ -74,6 +76,8 @@ class AppContext(QObject):
         self.closing = False
         #: 屏幕翻译页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""
+        #: 最近一次 `update_status` 的内容：页面重建时据此补上
+        self.update_status_text = ""
         self._save_timer = QTimer(self)
         self._save_timer.setSingleShot(True)
         self._save_timer.setInterval(SAVE_DEBOUNCE_MS)
