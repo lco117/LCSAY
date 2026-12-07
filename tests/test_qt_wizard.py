@@ -23,7 +23,7 @@ from lcsay.ui.updates import UpdateController
 def setup(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
     monkeypatch.setattr(startup_module, "AFTER_WIZARD_MS", 1)
-    monkeypatch.setattr(startup_module, "model_status", lambda: {"present": False})
+    monkeypatch.setattr(startup_module, "model_status", lambda *_a: {"present": False})
     previous = current_language()
     set_language("zh")
     ctx = AppContext(Settings(theme="dark", ui_lang="zh"))

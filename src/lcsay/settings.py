@@ -492,7 +492,9 @@ class Settings:
     # 默认 vulkan：实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，字幕才跟得上；
     # 代价是常驻约 805 MiB 显存。没有可用显卡的机器会在加载时报错，
     # 用户可以在识别页切回 cpu（不占显存）。
-    asr_backend: str = "vulkan"          # vulkan（默认，占显存）| cpu（不占显存）
+    # sensevoice = 换成 SenseVoice 模型，只用 CPU、不占显卡（不支持热词，只认中英日韩粤）
+    # edge = 微软在线识别（借 Edge 浏览器的接口，不占本机资源，随时可能失效）
+    asr_backend: str = "vulkan"          # vulkan（默认）| cpu（不占显存）| sensevoice | edge
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
     asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
     # 默认**不**在启动时加载：vulkan 后端一加载就常驻约 800 MiB 显存，
@@ -501,6 +503,11 @@ class Settings:
     auto_load_model: bool = False        # 启动就加载 ASR（不用等第一次按热键）
     live_caption: bool = True            # 边说边出字（滚动窗口重解码）
     caption_step_ms: int = 0             # 0 = 按后端自动（cpu 900 / vulkan 400）
+    # 高级：字幕预览不按占用限频（回到每个间隔都整句重识别）。更跟手，但更吃显卡 / CPU；
+    # 只影响预览，定稿那次本来就不限。
+    caption_unthrottled: bool = False
+    # SenseVoice 用几个 CPU 线程：默认 2（少抢游戏的 CPU），最多 4（更快、更占 CPU）
+    sensevoice_threads: int = 2
     # 单句音频上限：滚动窗口一句话最长攒到这么多秒，超了强制定稿（切一刀）。
     # 调大 = 长句不再被从中间切断，但每轮重解码的音频变长（耗时随长度线性涨：
     # 5 s ≈ 0.25 s、10 s ≈ 0.5 s、20 s ≈ 1 s，按实测比值推算），字幕刷新变钝、
@@ -809,7 +816,7 @@ class Settings:
         self.ui_scale = _clamp_scale(self.ui_scale)
         if self.mode not in ("mute", "ptt", "hold"):
             self.mode = "mute"
-        if self.asr_backend not in ("cpu", "vulkan"):
+        if self.asr_backend not in ("cpu", "vulkan", "sensevoice", "edge"):
             self.asr_backend = "vulkan"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
             self.asr_recommended = ""
@@ -858,6 +865,7 @@ class Settings:
         self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
         self.caption_window_s = _clampf(self.caption_window_s, 2.0, 30.0)
         self.caption_min_silence_ms = _clamp(self.caption_min_silence_ms, 200, 2000)
+        self.sensevoice_threads = _clamp(self.sensevoice_threads, 1, 4)
         self.max_speech_s = _clampf(self.max_speech_s, 3.0, 60.0)
         self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)
         self.ptt_speech_rms = _clampf(self.ptt_speech_rms, 0.0005, 0.2)

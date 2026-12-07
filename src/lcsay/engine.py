@@ -19,11 +19,12 @@ import functools
 import logging
 import threading
 import time
+from typing import Any
 
 import numpy as np
 
 from . import asr_bench, gpulib, romanize, zhconv
-from .asr import build_asr
+from .asr import EDGE, SENSEVOICE, asr_model_path, build_asr
 from .asr_queue import AsrQueue
 from .audio import (
     SPECTRUM_BANDS,
@@ -62,7 +63,11 @@ PHASE_FINALIZING = "finalizing"
 PHASE_ERROR = "error"
 
 EDIT_JOIN_S = 5.0                 # 上一次修正收尾最多等这么久
-AUTO_STEP_MS = {"vulkan": 400, "cpu": 900}
+AUTO_STEP_MS = {"vulkan": 400, "cpu": 900, SENSEVOICE: 900}
+#: 实时字幕预览解码的占用上限（定稿不受限）。实测（137 s 回放，Qwen3-ASR vulkan）：
+#: 0.2 把识别累计时间从 47.7 s 降到 35.7 s，首字 / 定稿延迟中位数不变、整段错字率不变。
+#: CPU 后端定稿本身就重（占空比 ~70%），收得太紧只会让字幕卡顿，留 0.35。
+AUTO_DUTY = {"vulkan": 0.2, "cpu": 0.35, SENSEVOICE: 0.35}
 #: 录音中这么久一块音频都没有，就当麦克风没了（正常回调间隔 64 ms）
 MIC_STALL_S = 4.0
 #: 麦克风翻译失败的提示最多这么久弹一次
@@ -79,13 +84,16 @@ def rolling_config(s, backend: str = "") -> RollingConfig:
     麦克风与扬声器通道**必须一模一样**：步长、单句窗口、定稿静音都取自同一批
     设置，否则同一句话在两个窗口里出字的节奏会不一样，用户会以为哪一路坏了。
     步长 0 表示按后端自动 —— vulkan 400 ms（3 s 窗口实测 106 ms，占空比约 35%），
-    cpu 900 ms（再快也跑不完，只会把队列堆满）。`backend` 是实际加载用的后端
+    cpu 900 ms（再快也跑不完，只会把队列堆满）。步长只是下限：句子变长、解一次变慢时
+    RollingStreamASR 会按 max_duty 自动拉开间隔。`backend` 是实际加载用的后端
     （缺显卡加速库时设置里是 vulkan、实际跑在 cpu 上），不给就按设置。
     """
-    step = int(getattr(s, "caption_step_ms", 0) or 0) or AUTO_STEP_MS.get(
-        backend or getattr(s, "asr_backend", "vulkan"), 900)
+    name = backend or getattr(s, "asr_backend", "vulkan")
+    step = int(getattr(s, "caption_step_ms", 0) or 0) or AUTO_STEP_MS.get(name, 900)
     return RollingConfig(
         step_ms=step,
+        # 高级选项「字幕不限频」：1.0 = 只按步长刷，不看识别占了多少时间
+        max_duty=1.0 if getattr(s, "caption_unthrottled", False) else AUTO_DUTY.get(name, 0.35),
         max_window_s=float(getattr(s, "caption_window_s", 10.0) or 10.0),
         min_decode_ms=400.0,
         # 定稿阈值（默认 500 ms）：决定「什么时候把当前窗口封成一句投给翻译」。
@@ -95,6 +103,18 @@ def rolling_config(s, backend: str = "") -> RollingConfig:
 
 class EngineError(RuntimeError):
     pass
+
+
+def new_stream(asr, config: RollingConfig, vad=None, channel: str = "mic"):
+    """实时字幕用的流：自带流式的后端（Edge）走它自己的，其余走滚动窗口重解码。"""
+    if getattr(asr, "streaming", False):
+        return asr.stream(config, vad=vad, channel=channel)
+    return RollingStreamASR(asr, config, vad=vad)
+
+
+def streaming_only(asr) -> bool:
+    """这个后端只能边说边推（Edge）：字幕关着也得走流式，只是不显示中间结果。"""
+    return bool(getattr(asr, "streaming", False))
 
 
 def _lifecycle(method):
@@ -122,17 +142,19 @@ class CaptionService:
 
     def __init__(self, engine: Engine) -> None:
         self._engine = engine
-        self._rolling: RollingStreamASR | None = None
+        self._rolling: Any = None          # RollingStreamASR，或 Edge 的 EdgeStream
         self.active = False
         self.stable = ""
         self.tentative = ""
         self.finals: list[str] = []
         self.deliver = True        # 定稿是否投递翻译（vad 模式由 VAD 段负责，这里只显示）
+        self.show = True           # False：只为流式后端识别，字幕本身关着、不往界面推
         self._lock = threading.Lock()
 
-    def begin(self, deliver: bool = True) -> dict:
+    def begin(self, deliver: bool = True, show: bool = True) -> dict:
         s = self._engine.settings()
         self.deliver = bool(deliver)
+        self.show = bool(show)
         asr = self._engine.asr
         if asr is None:
             return {"ok": False, "reason": "识别引擎未加载"}
@@ -141,9 +163,12 @@ class CaptionService:
         with self._lock:
             if self._rolling is not None:
                 self._rolling.stop()
-            rolling = RollingStreamASR(asr, config)
+            rolling = new_stream(asr, config, channel="mic")
             rolling.on_partial = self._on_partial
             rolling.on_final = lambda text, r=rolling: self._on_final(text, r.final_audio)
+            if hasattr(rolling, "on_error"):
+                rolling.on_error = lambda message: self._engine.emit(
+                    "error", {"message": message})
             rolling.start()
             self._rolling = rolling
             self.active = True
@@ -154,7 +179,9 @@ class CaptionService:
     def _on_partial(self, stable: str, tentative: str) -> None:
         stable, tentative = self._engine._recognized(stable), self._engine._recognized(tentative)
         self.stable, self.tentative = stable, tentative
-        self._engine.emit("caption", {"stable": stable, "tentative": tentative, "final": False})
+        if self.show:
+            self._engine.emit("caption", {"stable": stable, "tentative": tentative,
+                                          "final": False})
 
     def _on_final(self, text: str, audio: np.ndarray | None = None) -> None:
         text = self._engine._recognized((text or "").strip())
@@ -162,7 +189,8 @@ class CaptionService:
         if text:
             with self._lock:
                 self.finals.append(text)
-        self._engine.emit("caption", {"stable": text, "tentative": "", "final": True})
+        if self.show:
+            self._engine.emit("caption", {"stable": text, "tentative": "", "final": True})
         if text and self.deliver:
             rolling = self._rolling
             stt_ms = float(getattr(rolling, "last_infer_ms", 0.0) or 0.0)
@@ -180,8 +208,9 @@ class CaptionService:
             self.active = False
         if rolling is not None:
             rolling.stop()          # 内部会把最后半句 flush 成 final
-            log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次",
-                     rolling.passes, rolling.skipped, rolling.forced_final)
+            log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，窗口强切 %d 次，"
+                     "识别累计 %.1f s", rolling.passes, rolling.skipped, rolling.idle_skips,
+                     rolling.forced_final, rolling.infer_total)
         with self._lock:
             return list(self.finals)
 
@@ -584,15 +613,14 @@ class Engine:
         with self._load_lock:
             if self.asr is not None:
                 return {"ok": True, "cached": True, **self.asr_info}
-        from .models import qwen3_path
-
-        path = qwen3_path()
+        s = self.settings()
+        path = asr_model_path(s.asr_backend)
         if path is None:
             self.phase = PHASE_ERROR
             self.last_error = "缺少 ASR 模型"
-            raise EngineError("找不到 Qwen3-ASR 模型，请先在「语音识别」页下载")
+            name = {SENSEVOICE: "SenseVoice", EDGE: "Edge"}.get(s.asr_backend, "Qwen3-ASR")
+            raise EngineError(f"找不到 {name} 模型，请先在「语音识别」页下载")
 
-        s = self.settings()
         self.phase = PHASE_LOADING
         self.emit("state", self.state())
         t0 = time.time()
@@ -603,13 +631,24 @@ class Engine:
             log.warning("本次用 cpu 识别（显卡加速库 %s）", note)
         asr = None
         try:
-            asr = build_asr(str(path), backend=backend, hotwords=hotwords)
+            if backend == SENSEVOICE:
+                from .sensevoice import SenseVoiceASR
+
+                asr = SenseVoiceASR(path, threads=int(getattr(s, "sensevoice_threads", 2) or 2))
+            elif backend == EDGE:
+                from .edge_asr import EdgeASR
+
+                asr = EdgeASR(language_of=self._source_lang_of)
+            else:
+                asr = build_asr(str(path), backend=backend, hotwords=hotwords)
             warm = asr.warmup() if warmup else 0.0
         except Exception as exc:
             if asr is not None:
                 asr.close()
             self.phase = PHASE_ERROR
-            self.last_error = self.asr_error = f"加载识别模型失败：{exc}"
+            self.last_error = self.asr_error = (
+                f"连不上 Edge 在线识别（微软语音服务）：{exc}" if backend == EDGE
+                else f"加载识别模型失败：{exc}")
             log.warning("%s", self.last_error, exc_info=True)
             self.emit("state", self.state())
             raise EngineError(self.last_error) from exc
@@ -625,6 +664,8 @@ class Engine:
                 "model": str(path),
                 "backend": backend,
                 "backend_note": note,
+                "threads": int(getattr(s, "sensevoice_threads", 0) or 0)
+                if backend == SENSEVOICE else 0,
                 "load_s": round(asr.load_seconds, 2),
                 "warmup_s": round(warm, 2),
                 "translator_warmup_s": round(warm_translate, 3),
@@ -748,7 +789,8 @@ class Engine:
 
         self._speaker_seg = None
         self._speaker_rolling = None
-        if bool(getattr(s, "live_caption", True)):
+        self._speaker_show = bool(getattr(s, "live_caption", True))
+        if self._speaker_show or streaming_only(self.asr):
             # 与麦克风同一条路：滚动窗口重解码，稳定部分给窗口、定稿那句投翻译。
             # 解码走 `try_transcribe()`（抢不到会话锁就跳过），所以永远让位给
             # 识别队列里的正式识别 —— 那就是「优先级队列」在解码侧的体现。
@@ -760,11 +802,15 @@ class Engine:
                 except Exception as exc:  # noqa: BLE001
                     log.info("扬声器句界 VAD 加载失败，改用能量判定：%s", exc)
                     vad = None
-            rolling = RollingStreamASR(
-                self.asr, rolling_config(s, str(self.asr_info.get("backend") or "")), vad=vad)
+            rolling = new_stream(
+                self.asr, rolling_config(s, str(self.asr_info.get("backend") or "")), vad=vad,
+                channel="speaker")
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms)
+            if hasattr(rolling, "on_error"):
+                rolling.on_error = lambda message: self.emit(
+                    "error", {"message": message, "channel": "speaker"})
             rolling.start()
             self._speaker_rolling = rolling
             log.info("扬声器通道实时字幕：step %d ms、单句窗口 %.1f s、定稿静音 %.0f ms、句界 %s",
@@ -808,9 +854,10 @@ class Engine:
         if rolling is not None:
             try:
                 rolling.stop()          # 内部会把最后半句 flush 成 final
-                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次（停顿处 %d）",
-                         rolling.passes, rolling.skipped, rolling.forced_final,
-                         rolling.valley_cuts)
+                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，"
+                         "窗口强切 %d 次（停顿处 %d），识别累计 %.1f s",
+                         rolling.passes, rolling.skipped, rolling.idle_skips,
+                         rolling.forced_final, rolling.valley_cuts, rolling.infer_total)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器实时字幕失败：%s", exc)
             self.emit("speaker_caption", {"stable": "", "tentative": "", "final": True})
@@ -866,6 +913,8 @@ class Engine:
 
     def _on_speaker_partial(self, stable: str, tentative: str) -> None:
         """滚动解码的中间结果：窗口只画「已经确定」的那部分。"""
+        if not getattr(self, "_speaker_show", True):
+            return                                  # 字幕关着（Edge 照样流式识别，只是不画）
         stable = self._recognized(stable, "speaker")
         tentative = self._recognized(tentative, "speaker")
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
@@ -1164,6 +1213,11 @@ class Engine:
         for line in (payload.splitlines() or [payload]):
             self.feed_sentence(line, None, channel="ocr")
 
+    def _source_lang_of(self, channel: str = "mic") -> str:
+        """这一路说的是什么语言（Edge 在线识别要明说，不会自动判）。"""
+        key = "speaker_source_lang" if channel == "speaker" else "source_lang"
+        return str(getattr(self.settings(), key, "") or "zh")
+
     def _recognized(self, text: str, channel: str = "mic") -> str:
         """识别出来的原文按这一路的源语言整理（繁体在这里转）。"""
         key = {"speaker": "speaker_source_lang", "ocr": "ocr_source_lang"}.get(
@@ -1373,8 +1427,8 @@ class Engine:
             self._trim = SilenceTrimmer(
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
-        if s.live_caption:
-            self._caption.begin(deliver=True)
+        if s.live_caption or streaming_only(self.asr):
+            self._caption.begin(deliver=True, show=bool(s.live_caption))
         self._incr.begin()
         try:
             self._stream = MicStream(self._mic_device(s), self._on_audio, blocksize_16k=1024)

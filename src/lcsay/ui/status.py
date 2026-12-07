@@ -96,7 +96,7 @@ class StatusController(QObject):
                 owners = None if remote else udp_port_owners(int(s.osc_port))
                 result["osc"] = osc_probe(s.osc_enabled, s.osc_host, int(s.osc_port),
                                           processes, owners)
-                present = loaded or bool(model_status()["present"])
+                present = loaded or bool(model_status(s.asr_backend)["present"])
                 result["asr"] = asr_probe(loaded, loading, asr_error, present, backend)
                 result["mic"] = mic_probe(list_devices(), s.mic_device, s.mic_device_name,
                                           s.mic_hostapi, mic_error)

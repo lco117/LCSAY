@@ -15,6 +15,13 @@
     asr.start(); asr.feed(chunk); asr.stop()
 
 线程模型：feed() 只入队，绝不阻塞采集回调；解码在内部工作线程里按 step_ms 节流。
+
+省资源（不动定稿精度）：
+  * 上次预览之后没进新的人声（句中停顿）就不再预览 —— 同一段音频再解一遍结果一样；
+  * 两次预览之间至少隔「这一窗预计解码耗时 × (1/max_duty − 1)」：句子越长、解一次越久，
+    刷得越疏，识别占显卡 / CPU 的时间比例不超过 max_duty。预计耗时按「每秒音频花多少
+    毫秒」× 当前窗口长度算，新一句开头窗口短，照样按 step_ms 快刷，首字不变慢。
+  定稿那一次照旧整句解码、必须等到，所以最终文本和不省时一样。
 """
 
 from __future__ import annotations
@@ -55,6 +62,8 @@ class RollingConfig:
     vad_start: float = 0.5        # 还没开口时，概率达到这个值才算人声
     vad_end: float = 0.35         # 已经在说话时，概率低于这个值才算停顿（迟滞）
     valley_ms: float = 150.0      # 超长句强切时，要找的停顿至少这么长
+    #: 预览解码占用时间的上限（0~1；1 = 不限，只按 step_ms）。只管预览，不管定稿。
+    max_duty: float = 0.35
 
 
 class RollingStreamASR:
@@ -95,7 +104,9 @@ class RollingStreamASR:
         self.forced_final = 0     # 窗口溢出强制定稿次数（长句会踩到，可观测）
         self.valley_cuts = 0      # 其中切在停顿处（而不是句子中间）的次数
         self.skipped = 0          # 抢不到会话锁而跳过的轮数（正式识别优先）
+        self.idle_skips = 0       # 没有新人声、省掉的预览轮数
         self.infer_total = 0.0
+        self._ms_per_audio_s = 0.0   # 最近一次解码：每秒音频花了多少毫秒（估下一次的耗时）
 
     # ---------- 生命周期 ----------
     def start(self) -> None:
@@ -133,8 +144,15 @@ class RollingStreamASR:
         self._push(chunk)
 
     def should_pass(self) -> bool:
-        step_samples = self.cfg.step_ms * SAMPLE_RATE / 1000.0
-        return self._since_pass >= step_samples
+        return self._since_pass >= self.gap_ms() * SAMPLE_RATE / 1000.0
+
+    def gap_ms(self) -> float:
+        """下一次预览前至少要等多久：step_ms，和「占空比不超过 max_duty」取大的。"""
+        duty = self.cfg.max_duty
+        if not 0.0 < duty < 1.0:
+            return float(self.cfg.step_ms)
+        expect = self._ms_per_audio_s * self._ring_samples / SAMPLE_RATE
+        return max(float(self.cfg.step_ms), expect * (1.0 / duty - 1.0))
 
     def poll(self, chunk: np.ndarray | None = None) -> None:
         if chunk is not None:
@@ -222,7 +240,7 @@ class RollingStreamASR:
             self._pass()
             # 计时点在解码**之后**：解码一旦比 step 还慢，在解码前算出来的 next_at
             # 已经过期，worker 会背靠背解码、中间只塞进一块音频，解出来永远是碎片
-            next_at = time.monotonic() + step
+            next_at = time.monotonic() + self.gap_ms() / 1000.0
 
     def _decode_now(self, final: bool = False) -> bool:
         """把当前窗口整段识别一次，更新 _hyp 并推 partial。返回是否拿到文本。
@@ -247,6 +265,8 @@ class RollingStreamASR:
         except Exception:  # noqa: BLE001
             return False
         self.last_infer_ms = (time.time() - t0) * 1000.0
+        if window.size:
+            self._ms_per_audio_s = self.last_infer_ms * SAMPLE_RATE / window.size
         self.infer_total += self.last_infer_ms / 1000.0
         self.passes += 1
         self._unheard = False
@@ -301,6 +321,10 @@ class RollingStreamASR:
             self._finalize()
             return
         self._since_pass = 0
+        if not self._unheard and self._hyp:
+            # 句中停顿：上次预览之后没有新的人声，重解只会得到同样的字
+            self.idle_skips += 1
+            return
         self._decode_now()
 
     def _find_valley(self) -> int:

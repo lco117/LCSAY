@@ -4,6 +4,7 @@
 |---|---|---|---|
 | transcribe-cpp | 0.4.2 | MIT | Qwen3-ASR 的 C++/Python 推理运行时 |
 | Qwen3-ASR-0.6B-Q8_0.gguf | Q8_0 | Apache-2.0（Qwen） | 语音识别模型，运行时下载，不随仓库分发 |
+| SenseVoiceSmall-onnx（iic/SenseVoiceSmall-onnx） | model_quant.onnx | Apache-2.0（FunAudioLLM / 阿里通义实验室） | 可选的 CPU 语音识别模型，运行时从魔搭下载，不随仓库分发 |
 | Silero VAD v4 (ONNX) | v4 | MIT | 语音段检测；`src/lcsay/assets/silero_vad_v4.onnx` 内置 |
 | onnxruntime | 1.32.0 | MIT | 跑 Silero VAD 与图像识别模型 |
 | sounddevice | 0.5.6 | MIT | 麦克风采集（内含 PortAudio，MIT） |
