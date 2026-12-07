@@ -54,6 +54,35 @@ def on_screen(x: int, y: int, width: int = 200) -> tuple[int, int]:
     return area.x() + 16, area.y() + 16
 
 
+def feed_pin(window: PinWindow, name: str, payload: object,
+             append: str = "pin_append") -> bool:
+    """把一个扬声器通道事件写进窗口；不是这几种事件返回 False。
+
+    桌面的扬声器窗口和 VR 里那一块都走这里（`append` 是各自出口投回来的事件名）。
+    """
+    data = payload if isinstance(payload, dict) else {}
+    if name == append:
+        # 译文补在它那一句 ASR 下面（不是简单追加到末尾）
+        window.set_translation(str(data.get("text") or ""), dict(data.get("meta") or {}))
+    elif name == "speaker_label":
+        number = int(data.get("number") or 0)
+        window.set_speaker(str(data.get("src") or ""),
+                           person_name(str(data.get("name") or ""), number),
+                           person_color(number), int(data.get("line") or 0))
+    elif name == "speaker_source":
+        window.add_source(str(data.get("text") or ""), int(data.get("line") or 0))
+    elif name == "speaker_caption":
+        if data.get("final"):
+            # 定稿：那一行从「正在确定」变成正式字幕，留在历史里等译文
+            window.finish_caption(str(data.get("stable") or ""), int(data.get("line") or 0))
+        else:
+            window.update_caption(str(data.get("stable") or ""),
+                                  str(data.get("tentative") or ""))
+    else:
+        return False
+    return True
+
+
 class SpeakerPinController(QObject):
     def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -129,28 +158,8 @@ class SpeakerPinController(QObject):
 
     # ---------- 事件 ----------
     def _on_event(self, name: str, payload: object) -> None:
-        window = self.window
-        data = payload if isinstance(payload, dict) else {}
-        if window is None:
-            return
-        if name == "pin_append":
-            # 译文补在它那一句 ASR 下面（不是简单追加到末尾）
-            window.set_translation(str(data.get("text") or ""), dict(data.get("meta") or {}))
-        elif name == "speaker_label":
-            number = int(data.get("number") or 0)
-            window.set_speaker(str(data.get("src") or ""),
-                               person_name(str(data.get("name") or ""), number),
-                               person_color(number), int(data.get("line") or 0))
-        elif name == "speaker_source":
-            window.add_source(str(data.get("text") or ""), int(data.get("line") or 0))
-        elif name == "speaker_caption":
-            if data.get("final"):
-                # 定稿：那一行从「正在确定」变成正式字幕，留在历史里等译文
-                window.finish_caption(str(data.get("stable") or ""),
-                                      int(data.get("line") or 0))
-            else:
-                window.update_caption(str(data.get("stable") or ""),
-                                      str(data.get("tentative") or ""))
+        if self.window is not None:
+            feed_pin(self.window, name, payload)
 
     def _on_listening(self, on: bool) -> None:
         if on and self.ctx.settings.speaker_pin:

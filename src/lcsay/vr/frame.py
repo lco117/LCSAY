@@ -116,3 +116,29 @@ def pointer_ray(hand: Matrix34, tilt_deg: float = 0.0) -> tuple[Vec3, Vec3]:
 def eye_half(width: int, height: int, aspect: float) -> bool:
     """镜像纹理是不是左右两眼拼在一起的：宽高比远大于单眼视锥就是。"""
     return height > 0 and width / height > aspect * 1.5
+
+
+def in_front(hmd: Matrix34, distance: float, drop: float = 0.0) -> list[list[float]]:
+    """视线正前方 `distance` 米、低 `drop` 米处一块竖直的板，面朝人（只跟偏航，不跟低头歪头）。"""
+    fx, fz = -float(hmd[0][2]), -float(hmd[2][2])
+    length = math.hypot(fx, fz)
+    if length < 1e-6:                           # 正对天 / 地：随便给个朝向
+        fx, fz, length = 0.0, -1.0, 1.0
+    fx, fz = fx / length, fz / length
+    # 板的 +z 朝向人（= -前方），+y 朝上，+x = y × z
+    z = (-fx, 0.0, -fz)
+    x = (z[2], 0.0, -z[0])
+    head = _column(hmd, 3)
+    center = (head[0] + fx * distance, head[1] - drop, head[2] + fz * distance)
+    return [[x[0], 0.0, z[0], center[0]],
+            [x[1], 1.0, z[1], center[1]],
+            [x[2], 0.0, z[2], center[2]]]
+
+
+def on_wrist(tilt_deg: float = -60.0, back: float = 0.1, up: float = 0.05) -> list[list[float]]:
+    """挂在手柄上的板：往手腕方向退 `back` 米、往上 `up` 米，绕 x 轴转到朝向脸。"""
+    a = math.radians(tilt_deg)
+    c, s = math.cos(a), math.sin(a)
+    return [[1.0, 0.0, 0.0, 0.0],
+            [0.0, c, -s, up],
+            [0.0, s, c, back]]

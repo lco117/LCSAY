@@ -23,6 +23,8 @@ from ...vr.openvr_api import OpenVrBackend
 from ..context import AppContext
 from .bar import VrBar
 from .mirror import BLOCKED, TOO_LONG, TextRequest, WindowMirror, apply_text
+from .ocr import VrOcr
+from .speaker import VrSpeakerPanel
 
 log = logging.getLogger("ui.vr")
 
@@ -67,6 +69,8 @@ class VrController(QObject):
         self.uploader: Any = None
         self.bar = VrBar(ctx, clock=clock, parent=self)
         self.gesture = gesture.EarGesture(ctx.settings.vr_ear_radius)
+        self.ocr = VrOcr(ctx, self._submit, clock=clock)
+        self.speaker = VrSpeakerPanel(ctx, self._submit, clock=clock, parent=self)
         self.started = False
         self._closed = False
         self._bar_handle = 0
@@ -107,6 +111,7 @@ class VrController(QObject):
             return
         s = self.ctx.settings
         self.gesture.radius = s.vr_ear_radius
+        self.gesture.forehead_radius = s.vr_ocr_radius if s.vr_ocr_enabled else 0.0
         if not s.vr_enabled:
             self._detect.stop()
             self.disconnect_vr()
@@ -120,6 +125,11 @@ class VrController(QObject):
         if self.connected:
             self._guard(self._place_bar)
             self.bar.dirty = True
+            self.speaker.apply()
+
+    def recenter_speaker(self) -> None:
+        """VR 页「叫到面前」：固定在空间里的扬声器窗口重新摆到视线前方。"""
+        self.speaker.recenter()
 
     def retry(self) -> None:
         self._retry_at = 0.0
@@ -159,6 +169,8 @@ class VrController(QObject):
             self._place_bar()
             self._dash_handle = backend.create_dashboard(asset_path("lcsay.png"),
                                                          DASHBOARD_WIDTH_M)
+            self.ocr.attach(backend, uploader)
+            self.speaker.attach(backend)
             if self.mirror is not None:
                 self._push_dashboard(force=True)    # 先放一张，打开仪表盘时不是空白
         except Exception as exc:                # noqa: BLE001
@@ -191,6 +203,8 @@ class VrController(QObject):
         self.backend = self.uploader = None
         self._keyboard = None
         self._dash_image = None
+        self.ocr.detach()
+        self.speaker.detach()
         self._dash_shown = self._bar_shown = False
         if self.mirror is not None:
             self.mirror.leave()
@@ -227,20 +241,33 @@ class VrController(QObject):
         self._dashboard()
         self._gesture()
         self._bar()
+        self.speaker.step()
 
     def _gesture(self) -> None:
         backend = self.backend
-        if not self.ctx.settings.vr_gesture_enabled or backend.dashboard_open():
+        s = self.ctx.settings
+        if not (s.vr_gesture_enabled or s.vr_ocr_enabled) or backend.dashboard_open():
             self.gesture.reset()                # 仪表盘开着时扳机是用来点界面的
             return
         hmd, hands = backend.poses()
-        for event in self.gesture.update(hmd, hands, backend.triggers(), self.clock()):
+        triggers = backend.triggers()
+        for event in self.gesture.update(hmd, hands, triggers, self.clock()):
+            brow = event.target == gesture.BROW
+            if brow and not s.vr_ocr_enabled:
+                continue
+            if not brow and (not s.vr_gesture_enabled or self.ocr.picking):
+                continue                        # 框选时扳机是拿来拖框的
             if event.kind == gesture.ENTER:
                 backend.haptic(event.hand, 0.02, 0.4)
-            else:
-                log.info("VR 手势：%s 手", event.hand)
-                backend.haptic(event.hand, 0.12, 1.0)
-                self.ctx.bridge.post("toggle", {})
+                continue
+            backend.haptic(event.hand, 0.12, 1.0)
+            if brow:
+                log.info("VR 手势：%s 手额头前（框选翻译）", event.hand)
+                self.ocr.begin(event.hand)
+                return                          # 这一次扳机别再喂给框选
+            log.info("VR 手势：%s 手", event.hand)
+            self.ctx.bridge.post("toggle", {})
+        self.ocr.step(triggers)
 
     def _submit(self, handle: int, key: str, image: QImage) -> None:
         """换一张画面。顺序不能动：写纹理 → 交给 SteamVR → 冲刷。"""
@@ -329,6 +356,8 @@ class VrController(QObject):
         self._detect.stop()
         self.disconnect_vr()
         self.bar.close()
+        self.ocr.close()
+        self.speaker.close()
         try:
             self.ctx.saved.disconnect(self.apply)
         except (RuntimeError, TypeError):

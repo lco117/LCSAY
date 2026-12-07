@@ -269,13 +269,15 @@ class OpenVrBackend:
             log.info("仪表盘图标加载失败：%s", _describe(exc))
         return handle
 
-    def place_on_head(self, handle: int, width_m: float, distance: float, drop: float) -> None:
-        """固定在头显前方：`distance` 米远、比视线中心低 `drop` 米，面朝佩戴者。"""
+    def place_on_head(self, handle: int, width_m: float, distance: float, drop: float,
+                      side: float = 0.0) -> None:
+        """固定在头显前方：`distance` 米远、比视线中心低 `drop` 米、往右偏 `side` 米，面朝佩戴者。"""
         openvr = self.vr
         transform = openvr.HmdMatrix34_t()
         for r in range(3):
             for c in range(4):
                 transform[r][c] = 1.0 if r == c else 0.0
+        transform[0][3] = side
         transform[1][3] = -drop
         transform[2][3] = -distance
         self.overlay.setOverlayWidthInMeters(handle, width_m)
