@@ -38,6 +38,8 @@ def setup(qtbot, tmp_path, monkeypatch):
     win.show()
     qtbot.waitExposed(win)
     yield ctx, win, startup, messages
+    if startup.wizard is not None:              # 没走完的向导：定时器不停会去摸已删掉的窗口
+        startup.wizard.close(skipped=True)
     startup.close()
     updates.close()
     ctx.hotkeys.stop_all()

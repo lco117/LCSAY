@@ -36,7 +36,8 @@ def test_fade_in_ends_opaque_then_calls_back(qtbot):
     pytest.importorskip("PySide6")
     from types import SimpleNamespace
 
-    from PySide6.QtWidgets import QWidget
+    from PySide6.QtCore import QEvent
+    from PySide6.QtWidgets import QApplication, QWidget
 
     from lcsay.ui.app import LcsayQtApp
 
@@ -49,6 +50,9 @@ def test_fade_in_ends_opaque_then_calls_back(qtbot):
                         lambda: seen.append(widget.windowOpacity()))
     qtbot.waitUntil(lambda: bool(seen), timeout=3000)
     assert seen == [1.0]
+    # 动画是 widget 的子对象，而 widget 只靠动画回调里的闭包撑着：要趁这里还拿着它，把动画
+    # 删掉。留到函数返回后再删，释放闭包会连父窗口一起析构，删到一半的动画被再删一次（崩进程）
+    QApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete.value)
 
 
 def test_first_frame_fires_once_after_paint(qtbot):
