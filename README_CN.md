@@ -39,8 +39,9 @@
   <a href="#社群">QQ 群</a>
 </p>
 
-免费的 Windows 小工具：把你说的话实时翻译到 **VRChat 聊天框**、**剪贴板**和**屏幕字幕条**。
-语音识别在你电脑上跑，音频不出本机；只有识别出的文字会发给你选的翻译端点。
+免费的 Windows 小工具：把你说的话实时翻译到 **VRChat 聊天框**、**剪贴板**和**屏幕字幕条**，还能把译文读出来。
+语音识别默认在你电脑上跑，音频不出本机，只有识别出的文字会发给你选的翻译端点。例外是可选的
+Edge 在线识别：它把声音发给微软。
 
 ## 跟同类比
 
@@ -63,7 +64,7 @@
 | 更新包后量子双签名 | ✅ Ed25519 + ML-DSA-87 | ❌ 仅 SHA-256 | ❌ 仅单签名 | — |
 
 <sub>2026 年 12 月对照公开文档、商店页、发布页及源码（VRCT、Kikitan）核实。❌ = 没有提供或没有找到；
-— = 未核实。LCSAY 的体积是程序本体，识别模型（811 MiB）另外下载，用显卡再加约 18 MB 加速库。本表只比 LCSAY 的侧重点；TTS 目前还没有。
+— = 未核实。LCSAY 的体积是程序本体，识别模型（811 MiB）另外下载，用显卡再加约 18 MB 加速库。本表只比 LCSAY 的侧重点。
 有出入欢迎提 issue。</sub>
 
 ## VRChat 里的实际使用
@@ -103,6 +104,8 @@
 - **不丢字**：144 字符 / 9 行内翻页，每页停留秒数和最短停留时间可调，短句自动并条。
 - **字幕与剪贴板**：鼠标穿透的悬浮字幕条；复制译文、原文或两者，可自动粘贴。
 - **双向加屏幕**：你的麦克风、固定小窗里对方的声音、框一下就翻的屏幕 OCR。
+- **朗读**：让对方听到译文（默认关）：本机的 Windows 语音，或联网的 Edge TTS / Fish Audio。
+- **低配电脑**：另有两个识别引擎：SenseVoice（只用 CPU），或 Edge 在线识别（几乎不占本机，声音发给微软）。
 - **统计**：逐句识别与翻译耗时、20 多项计数、14 天图表、导出 CSV / SRT。
 - **省心**：不用账号和密钥；20 种语言还能自己加；界面 7 种语言。
 
@@ -128,7 +131,8 @@ python -m venv .venv
 
 ## 隐私与数据流
 
-音频不出本机。识别出的文字会发给你配置的翻译端点（默认是公开的 Index-Translate；换成本地模型
+音频默认不出本机；选了 Edge 在线识别时会发给微软（扬声器通道开着时也包括对方的声音）。
+识别出的文字会发给你配置的翻译端点（默认是公开的 Index-Translate；换成本地模型
 或局域网端点就不出去）。更新检查只按日期和版本号计数，不存 IP 或标识，可关闭
 （`update_home = "none"`）。历史记录只在你的硬盘上，不加密；保存录音和说话人识别（会采集对方声纹，
 不采麦克风）默认关。
@@ -142,13 +146,13 @@ python -m venv .venv
 
 ## 模型与实测
 
-识别：Qwen3-ASR 0.6B（本地）。翻译：Index-Translate（免费端点，或可选本地 2B）。耗时表、精度数据、
+识别：Qwen3-ASR 0.6B（本地，默认）；可选 SenseVoice Small（本地 CPU）或 Edge 在线识别。翻译：Index-Translate（免费端点，或可选本地 2B）。耗时表、精度数据、
 内存占用与模型下载见 [docs/BENCHMARKS_CN.md](docs/BENCHMARKS_CN.md)；实现见
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 
 ## 路线图
 
-下一项：**TTS** 和翻译**术语表**。已知限制：只支持 Windows；SteamVR 功能仍是实验性的；
+下一项：翻译**术语表**。已知限制：只支持 Windows；SteamVR 功能仍是实验性的；
 默认翻译端点需要联网，且是免费公开服务；中文是调得最好的源语言。
 
 ## 社群
@@ -168,6 +172,7 @@ MIT 发布，仍适用 MIT。第三方组件与模型许可见 [THIRD_PARTY_NOTI
 
 - [Qwen3-ASR](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) 与 [transcribe.cpp](https://github.com/ggml-org/transcribe.cpp)
 - [Silero VAD](https://github.com/snakers4/silero-vad)
+- [SenseVoice](https://github.com/FunAudioLLM/SenseVoice)
 - [VRChat OSC](https://docs.vrchat.com/docs/osc-overview)
 
 ## Star 历史

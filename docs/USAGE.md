@@ -26,6 +26,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+T` | Start / stop a segment |
 | `Shift+Alt+R` | Start / stop the speaker channel |
 | `Shift+Alt+G` | Drag a box for screen OCR |
+| `Shift+Alt+X` | Stop speech (taken only while Read aloud is on) |
 
 To change it: "General & about" → press **Capture** next to the hotkey, hit the combination you want
 (a lone Esc cancels), then press **Apply hotkey**. If another program already owns it, the
@@ -95,6 +96,24 @@ while this trigger is selected; it does not know your current mute state at firs
 effect from your next toggle. If another OSC program holds the port, the Speech recognition page says so;
 use another port with a matching VRChat OSC launch option, or have that program forward the
 messages.
+
+### Recognition engines
+
+Pick one on the Speech recognition page; the default is Qwen3-ASR on the GPU.
+
+| Engine | Where audio goes | Load and download | Limits |
+|---|---|---|---|
+| Qwen3-ASR · vulkan (default) | Stays on your PC | ~805 MiB of VRAM; 811 MiB model plus a ~18 MB GPU library | — |
+| Qwen3-ASR · cpu | Stays on your PC | No VRAM, 5–10x slower | — |
+| SenseVoice | Stays on your PC | CPU only (2 threads by default, up to 4); ~231 MiB model | Chinese, English, Japanese, Korean and Cantonese only; no hotwords |
+| Edge online recognition | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs a direct connection to Microsoft; no hotwords |
+
+With Edge only speech is sent; when the speaker channel is on, the other side's voice goes to
+Microsoft too.
+
+Live-caption previews are rate-limited by default according to recognition time (at most about 20%
+of the time on vulkan, 35% on cpu / SenseVoice) so games drop fewer frames; each finished sentence
+is still decoded in full. For a fixed refresh interval, turn on “Unthrottled captions (advanced)”.
 
 ### Translation table
 
@@ -233,7 +252,9 @@ voice so others can hear it. Off by default.
 ### Screen translation
 
 Enable it on its page, press the hotkey and drag a box: it recognizes once, translates and shows
-the result in a small window. Its models (about 30 MB) are downloaded on that page.
+the result in a small window. The screen freezes the moment you press the hotkey, so you select and
+read that still image; Esc or right-click cancels. Lines that wrap one sentence are joined before
+translating. Its models (about 30 MB) are downloaded on that page.
 
 ### Hotwords
 
@@ -349,6 +370,8 @@ The settings people actually touch:
 | `hotkey` | `shift+alt+t` | Global hotkey |
 | `asr_backend` | `vulkan` | `cpu` uses no VRAM but is 5–10x slower; vulkan reserves ~805 MiB and downloads its library on demand; `sensevoice` is a separate ~231 MiB CPU-only model (2 threads, no GPU) that only understands Chinese, English, Japanese, Korean and Cantonese and ignores hotwords; `edge` sends your voice to Microsoft's speech service through the Edge browser's internal interface (almost no local CPU/GPU, no download, needs a direct connection, no hotwords, may stop working whenever Microsoft changes it; only speech is sent, and it always streams, even with live captions off). Live-caption previews are rate-limited so recognition stays under 20% of GPU time on vulkan and 35% on cpu / sensevoice; the final text of each sentence is still decoded in full |
 | `live_caption` | `true` | Type-as-you-speak (sluggish on cpu) |
+| `caption_unthrottled` | `false` | Unthrottled live captions (snappier, more GPU / CPU) |
+| `sensevoice_threads` | `2` | CPU threads for SenseVoice (1–4) |
 | `source_lang` | `zh` | Source language; changeable (nothing hard-codes Chinese) |
 | `target_lang` | `ja` | Target language (set once when you first pick the UI language) |
 | `ui_lang` | `en` | UI language: `zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |

@@ -2,7 +2,7 @@
 
 ## 一句话
 
-音频进来，句子出去：`麦克风 → VAD 切句 → Qwen3-ASR → 逐句翻译 → OSC/剪贴板/悬浮条`。
+音频进来，句子出去：`麦克风 → VAD 切句 → 识别（默认 Qwen3-ASR）→ 逐句翻译 → OSC/剪贴板/悬浮条`。
 所有可能慢的事情都在自己的线程里，音频回调只做入队、电平与频谱统计。
 
 ## 数据流
@@ -30,8 +30,9 @@
 
 ### 数据边界（哪一段出网）
 
-这条链上**只有翻译那一步出网**，发出去的是识别后的文本，不是音频（更新检查与按需下载
-是链外的联网，见 SECURITY.md）：
+默认配置下这条链上**只有翻译那一步出网**，发出去的是识别后的文本，不是音频。两个可选项例外：Edge
+在线识别发音频给微软，在线朗读发译文给微软或 Fish Audio（更新检查与按需下载是链外的联网，见
+SECURITY.md）：
 
 ```
 音频 ──► VAD ──► Qwen3-ASR ──► 文本 ──► [翻译端点] ──► 译文 ──► OSC/剪贴板/悬浮条
@@ -71,6 +72,9 @@ vulkan 下 3 s 窗口一轮约 106 ms，占空比 ~35%；cpu 下自动放宽到 
 `caption_min_silence_ms`（默认 500 ms）：达标那一轮先补一次解码再 finalize，
 否则发出去的是上一个 step 的旧假设，表现为句尾丢字。热键不参与句子边界 ——
 `RegisterHotKey` 只有按下、没有抬起，它只负责一次「说话」的开头与结尾。
+
+以上说的是 Qwen3-ASR。SenseVoice 也走滚动窗口；Edge 在线识别是服务端流式，见 `edge_asr.py`。
+预览按占空比限频（`stream_asr.py`），定稿那次照常整句解码。
 
 ### 2. 为什么翻译是「一句一请求」而不是「整段一请求」
 
@@ -145,6 +149,9 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `translator.py` | 双端点、散文路、容错解析、重连、后端注册、代理与直连判定 |
 | `mt_services.py` | DeepL / Google 官方接口 |
 | `asr.py` / `stream_asr.py` | 会话封装 / 滚动窗口 |
+| `sensevoice.py` / `sensevoice_models.py` | SenseVoice 推理（纯 CPU）/ 模型下载 |
+| `edge_asr.py` | Edge 在线识别（标准库 WebSocket） |
+| `ocr.py` | 屏幕文字检测与识别、折行拼句 |
 | `vad.py` / `audio.py` | 切句 / 采集与重采样 |
 | `chunking.py` | 140 字符装箱、对齐切分、带拼音的三行分页 |
 | `romanize.py` / `zhconv.py` | 拼音（首次使用才加载）/ 简繁转换 |

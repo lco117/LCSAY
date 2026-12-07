@@ -2,13 +2,15 @@
 
 [README](../README.md) · [中文](PRIVACY_CN.md)
 
-Let us be precise about the boundary: **microphone audio never leaves the machine;
-the recognized text does go over the network** (unless you point the endpoint at your LAN).
+Let us be precise about the boundary: **with the default recognition, microphone audio never leaves
+the machine; the recognized text does go over the network** (unless you point the endpoint at your
+LAN). The exception is Edge online recognition, which you have to pick yourself: it sends audio to
+Microsoft.
 
 | Data | Where it goes | Where it is stored | How to turn it off |
 |---|---|---|---|
-| Microphone audio | **Stays local** (Silero VAD + Qwen3-ASR both run in-process) | By default memory only, dropped once the segment ends; with “Save audio of each line” on, one file per line in `history\` | That switch is off by default |
-| Speaker-channel audio | **Stays local** | Same as above | Same as above |
+| Microphone audio | Qwen3-ASR (default) and SenseVoice: **stays local**. With Edge online recognition: speech is sent to Microsoft (`speech.platform.bing.com`) | By default memory only, dropped once the segment ends; with “Save audio of each line” on, one file per line in `history\` | That switch is off by default |
+| Speaker-channel audio (the other side) | Same: sent to Microsoft only with Edge online recognition | Same as above | Use a local engine, or turn the speaker channel off |
 | Recognized text + translation | Sent to the endpoint you configure; by default the public `index-translate.bilibili.com` | — | On the Translation service page, switch the engine to a local/LAN OpenAI-compatible endpoint |
 | Same, with DeepL / Google selected | Sent to `api.deepl.com` (`api-free.deepl.com` for Free keys) or `translation.googleapis.com` with your API key, under their terms | — | Switch to another engine |
 | Source + translation per sentence | No network | `%LOCALAPPDATA%\LCSAY\history.jsonl` (plain JSONL, no size cap) | The Home table only shows this run; to really delete the data, remove the file or make it read-only |
@@ -17,7 +19,7 @@ the recognized text does go over the network** (unless you point the endpoint at
 | Audio of each line (off by default) | No network | `history\audio\` (16 kHz WAV, not encrypted); kept 30 days and at most 2 GB by default, adjustable, any session can be kept forever | “Save audio of each line” on the same page |
 | Other people's voiceprints and sample clips (off by default) | No network | Vectors in `history.db`, each with a clip of a few seconds in `history\voices\` | “Identify speakers on the speaker channel” on the Speaker channel page; every sample and every person can be deleted |
 | VRChat instance list and world name (off by default) | No network | The list stays in memory; names you pick and the session's world name are in `history.db` | “Read the VRChat instance list” on the Speaker channel page; while on, only VRChat's local log file is read |
-| `api_key` / `deepl_api_key` / `google_api_key` / `update_token` | Sent only with requests to the matching service | `config.json`, encrypted with **Windows DPAPI** (`dpapi:` prefix), bound to your account | Clear the field in settings |
+| `api_key` / `deepl_api_key` / `google_api_key` / `fish_api_key` / `update_token` | Sent only with requests to the matching service | `config.json`, encrypted with **Windows DPAPI** (`dpapi:` prefix), bound to your account | Clear the field in settings |
 | Config and logs | No network | `%LOCALAPPDATA%\LCSAY\`, ACL restricted to "this account + SYSTEM + Administrators" | Delete the folder |
 
 A few honest notes:

@@ -2,12 +2,13 @@
 
 [README](../README_CN.md) · [English](PRIVACY.md)
 
-先把边界说清楚：**麦克风音频不出本机，识别出来的文字会出网**（除非你把端点换到局域网）。
+先把边界说清楚：**默认识别下麦克风音频不出本机，识别出来的文字会出网**（除非你把端点换到局域网）。
+例外是手动选「Edge 在线识别」：声音会发给微软。
 
 | 数据 | 去哪儿 | 存在哪 | 怎么关 |
 |---|---|---|---|
-| 麦克风音频 | **不出本机**（Silero VAD + Qwen3-ASR 都在本地进程里跑） | 默认只在内存里，说完即弃；打开「保存每句录音」后按句存在 `history\` | 该开关默认关 |
-| 扬声器通道音频 | **不出本机** | 同上 | 同上 |
+| 麦克风音频 | Qwen3-ASR（默认）与 SenseVoice：**不出本机**。选 Edge 在线识别：说话的部分发给微软 `speech.platform.bing.com` | 默认只在内存里，说完即弃；打开「保存每句录音」后按句存在 `history\` | 该开关默认关 |
+| 扬声器通道音频（对方的声音） | 同上：只有选 Edge 在线识别时发给微软 | 同上 | 换回本机识别引擎，或关掉扬声器通道 |
 | 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译服务」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
 | 同上（选了 DeepL / Google 时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）或 `translation.googleapis.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |
 | 每句原文与译文 | 不联网 | `%LOCALAPPDATA%\LCSAY\history.jsonl`（明文 JSONL，无上限） | 首页表格只显示本次运行的内容；要真删就删这个文件，或把它设成只读 |
@@ -16,7 +17,7 @@
 | 每句录音（默认关） | 不联网 | `history\audio\`（16 kHz WAV，不加密）；默认保留 30 天、总量最多 2 GB，可改，可按场设为永久 | 同页「保存每句录音」 |
 | 别人声音的声纹与试听片段（默认关） | 不联网 | 声纹向量在 `history.db`，每条配一段几秒的试听音频在 `history\voices\` | 「扬声器通道」页「识别扬声器通道的说话人」；每条样本、每个人都能删 |
 | VRChat 房间名单与世界名（默认关） | 不联网 | 名单只在内存里；你点选的名字、会话的世界名在 `history.db` | 「扬声器通道」页「读取 VRChat 房间名单」；开着时只读本机的 VRChat 日志文件 |
-| `api_key` / `deepl_api_key` / `google_api_key` / `update_token` | 只随请求发给对应服务 | `config.json`，用 **Windows DPAPI** 加密（`dpapi:` 前缀），绑定当前账户 | 清空设置项即删除 |
+| `api_key` / `deepl_api_key` / `google_api_key` / `fish_api_key` / `update_token` | 只随请求发给对应服务 | `config.json`，用 **Windows DPAPI** 加密（`dpapi:` 前缀），绑定当前账户 | 清空设置项即删除 |
 | 配置文件与日志 | 不联网 | `%LOCALAPPDATA%\LCSAY\`，ACL 已收紧到「本账户 + SYSTEM + 管理员」 | 删目录即可 |
 
 补充几条实话：

@@ -4,12 +4,12 @@
       → VRChat chatbox(OSC) / 剪贴板 / 悬浮字幕。
 
 只有三件东西会被长期维护：识别（qwen3asr）、翻译（biliapi / 任意 OpenAI 兼容端点）、
-输出（OSC + 剪贴板 + 悬浮条）。TTS、桌宠、对话、WebUI 都不在这里。
+输出（OSC + 剪贴板 + 悬浮条，朗读可选）。桌宠、对话、WebUI 都不在这里。
 """
 
 from __future__ import annotations
 
-__version__ = "1.3.1"
+__version__ = "1.4.0"
 APP_NAME = "LCSAY"
 APP_TITLE = "LCSAY · 实时语音翻译"
 

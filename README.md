@@ -37,8 +37,10 @@
 </p>
 
 A free Windows tool that translates your speech in real time into **VRChat's chatbox**, the
-**clipboard** and an **on-screen caption bar**. Speech recognition runs on your PC: audio never
-leaves it. Only the recognized text goes to the translation endpoint you choose.
+**clipboard** and an **on-screen caption bar**, and can read the translation aloud. Speech
+recognition runs on your PC by default: audio never leaves it, and only the recognized text goes to
+the translation endpoint you choose. The optional Edge online recognition is the exception: it sends
+audio to Microsoft.
 
 ## How it compares
 
@@ -62,7 +64,7 @@ leaves it. Only the recognized text goes to the translation endpoint you choose.
 
 <sub>Checked December 2026 against public docs, store and release pages, and source code (VRCT, Kikitan).
 ❌ = not offered or not found there; — = not verified. LCSAY's size is the program only: the speech model (811 MiB) is a separate download, plus ~18 MB for GPU use. The table covers
-LCSAY's focus; TTS is not in LCSAY yet. Corrections welcome in issues.</sub>
+LCSAY's focus. Corrections welcome in issues.</sub>
 
 ## Seen in VRChat
 
@@ -114,6 +116,10 @@ always-on-top window, never in the VRChat chatbox.
   auto-paste.
 - **Both sides and the screen** — your mic, the other person's voice in a pinned window, and
   drag-a-box OCR.
+- **Read aloud** — the other side can hear your translation (off by default): Windows voices on your
+  PC, or Edge TTS / Fish Audio online.
+- **Low-end PC?** — two more recognition engines: SenseVoice (CPU only) or Edge online recognition
+  (almost no local load, sends audio to Microsoft).
 - **Statistics** — per-sentence recognition and translation time, 20+ counters, 14-day chart,
   CSV / SRT export.
 - **Easy** — no account or API key; 20 languages plus your own; 7 UI languages.
@@ -147,7 +153,8 @@ graphics card model), engines and features used, usage counts and time, some set
 and a random install ID. No speech, text, translations, screen content, keys, error messages or files. Every
 field is in [docs/TELEMETRY_EN.md](docs/TELEMETRY_EN.md). On by default; turn it off on the General & about page.
 
-Audio stays on your PC. Recognized text is sent to the translation endpoint you configured (by
+Audio stays on your PC unless you pick Edge online recognition, which sends it to Microsoft
+(including the other side's voice when the speaker channel is on). Recognized text is sent to the translation endpoint you configured (by
 default the public Index-Translate endpoint; a local model or LAN endpoint keeps it local). The
 update check is counted by date and version only, with no IP or ID stored, and can be turned off
 (`update_home = "none"`). History stays on your disk, unencrypted; saving audio and speaker
@@ -156,13 +163,14 @@ default. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Models and benchmarks
 
-Recognition: Qwen3-ASR 0.6B (local). Translation: Index-Translate (free endpoint or optional local
+Recognition: Qwen3-ASR 0.6B (local, default); optionally SenseVoice Small (local, CPU) or Edge
+online recognition. Translation: Index-Translate (free endpoint or optional local
 2B). Latency tables, accuracy figures, memory use and model downloads:
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Roadmap
 
-Next: **TTS** and a **glossary** for translations.
+Next: a **glossary** for translations.
 Known limits: Windows only; SteamVR features are experimental; the default translation endpoint needs a network and is a free public
 service; Chinese is the best-tuned source language.
 
@@ -185,6 +193,7 @@ Contributions require signing the [CLA](CLA.md).
 
 - [Qwen3-ASR](https://huggingface.co/handy-computer/Qwen3-ASR-0.6B-gguf) and [transcribe.cpp](https://github.com/ggml-org/transcribe.cpp)
 - [Silero VAD](https://github.com/snakers4/silero-vad)
+- [SenseVoice](https://github.com/FunAudioLLM/SenseVoice)
 - [VRChat OSC](https://docs.vrchat.com/docs/osc-overview)
 
 ## Star history

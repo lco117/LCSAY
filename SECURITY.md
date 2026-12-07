@@ -18,8 +18,8 @@
 
 | 版本 | 安全修复 |
 |---|---|
-| 1.2.x（当前） | ✅ |
-| < 1.2 | ❌ 请先升级 |
+| 1.4.x（当前） | ✅ |
+| < 1.4 | ❌ 请先升级 |
 
 ## 这个程序的安全模型
 
@@ -27,10 +27,11 @@
 
 **不出本机的**
 
-- 麦克风与扬声器通道音频：不上传。默认只在进程内存里；打开「保存每句录音」后按句存在本机。
+- 麦克风与扬声器通道音频：默认的识别引擎下不上传（Edge 在线识别见下面「会出网的」）。默认只在进程
+  内存里；打开「保存每句录音」后按句存在本机。
 - 会话历史、录音、别人声音的声纹与试听片段：只在本机数据目录的 `history\` 里，不上传。
-- 识别（Qwen3-ASR）与切句（Silero VAD）：本地推理。
-- `api_key` / `deepl_api_key` / `google_api_key` / `update_token`：落盘前用 Windows DPAPI 加密（`dpapi:` 前缀），
+- 识别（Qwen3-ASR、SenseVoice）与切句（Silero VAD）：本地推理。
+- `api_key` / `deepl_api_key` / `google_api_key` / `fish_api_key` / `update_token`：落盘前用 Windows DPAPI 加密（`dpapi:` 前缀），
   绑定当前 Windows 账户；`config.json` 与数据目录 ACL 收紧到
   「本账户 + SYSTEM + Administrators」。
 - 聊天框输出：本机 OSC（默认 `127.0.0.1:9000`）。
@@ -53,7 +54,11 @@
 4. **匿名使用统计**（默认开启，「关于」页可关）：发到 `lcsay.lamacoco.live`，含随机安装编号、版本、
    系统与硬件概况、使用次数、部分设置和崩溃位置，字段见 [docs/TELEMETRY.md](docs/TELEMETRY.md)。
 
-任何一条都不上传音频。
+5. **Edge 在线识别**（手动选择才用）：麦克风里说话的部分，以及扬声器通道开着时对方的声音，经 TLS
+   发给 `speech.platform.bing.com`。
+6. **在线朗读**（默认关）：选 Edge TTS 时把译文发给微软，选 Fish Audio 时发给 Fish Audio。
+
+只有第 5 条上传音频。
 
 **完整性**
 
