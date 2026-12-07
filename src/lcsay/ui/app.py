@@ -246,6 +246,12 @@ class LcsayQtApp:
             self._do_toggle()
         elif name == "edit_bubble":
             self.edit_bubble()
+        elif name == "tts_stop":
+            self.engine.tts.stop_speaking()
+        elif name == "tts_no_voice":
+            self.ctx.flash(tr("系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）"))
+        elif name == "tts_error":
+            self.ctx.flash(tr("朗读失败：{err}", err=str(data.get("message", ""))))
         elif name == "hold_key":
             self.hold.set(bool(data.get("down")))
         elif name == "paste":
@@ -343,6 +349,7 @@ class LcsayQtApp:
             return
         self.tray.start()
         self.engine.journal.maintain()              # 按保留天数与容量清理过期录音
+        self.engine.tts.sync()                      # 朗读开着就把虚拟声卡那路接上
         if self.ctx.health is not None:
             self.ctx.health.start()
         if self.ctx.mute_sync is not None:

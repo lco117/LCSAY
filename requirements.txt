@@ -26,3 +26,9 @@ pypinyin==0.55.0
 PySide6-Essentials==6.12.1
 # SteamVR 叠加层（pyopenvr，BSD；只在开了 VR 功能时才导入）
 openvr==2.12.1401
+# 朗读：Windows 自带语音（WinRT 绑定，MIT；只在开了朗读功能时才导入）
+winrt-runtime==4.2.1
+winrt-Windows.Foundation==4!10.0.28000.2957
+winrt-Windows.Foundation.Collections==4!10.0.28000.2957
+winrt-Windows.Media.SpeechSynthesis==4!10.0.28000.2957
+winrt-Windows.Storage.Streams==4!10.0.28000.2957

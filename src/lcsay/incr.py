@@ -62,7 +62,8 @@ class IncrementalTranslator:
     """生命周期：begin → feed* → end。发布出去的内容不再改写（chatbox 撤不回）。"""
 
     def __init__(self, translator_factory, config_provider, on_published=None, send=None,
-                 on_failed=None, on_idle=None, on_untranslated=None) -> None:
+                 on_failed=None, on_idle=None, on_untranslated=None,
+                 on_translated=None) -> None:
         self._translator_factory = translator_factory
         self._cfg = config_provider
         self.on_published = on_published      # callback(dst, src)，发布顺序调用
@@ -73,6 +74,9 @@ class IncrementalTranslator:
         self.on_idle = on_idle                # 麦克风那条道上没有句子在路上了
         #: 麦克风那句没翻出来、改发了原文：callback(src, meta)
         self.on_untranslated = on_untranslated
+        #: 麦克风那句的译文一好就按说话顺序回调 (dst)，不等 chatbox 节流。
+        #: 持锁调用：里面只许入队。
+        self.on_translated = on_translated
         self._notify_lock = threading.Lock()  # on_published 不让两个发布线程同时进
 
         self._lock = threading.RLock()
@@ -129,6 +133,19 @@ class IncrementalTranslator:
         self._lane_pending = dict.fromkeys(LANES, 0)
         self._results: dict[str, dict] = {lane: {} for lane in LANES}
         self._inflight = 0
+        self._say: dict[int, str] = {}        # 麦克风道：order -> 译文（失败的是空串）
+        self._say_next = 0
+
+    def _say_locked(self, order: int, dst: str) -> None:
+        self._say[order] = dst
+        while self._say_next in self._say:
+            text = self._say.pop(self._say_next)
+            self._say_next += 1
+            if text and self.on_translated is not None:
+                try:
+                    self.on_translated(text)
+                except Exception:  # noqa: BLE001
+                    pass
 
     def _done_locked(self, lane: str) -> bool:
         """一句走完（发出或失败）。返回麦克风道是否刚好清空。"""
@@ -313,6 +330,8 @@ class IncrementalTranslator:
                     metrics["channel"] = item.channel
                     self._results[_lane(item.channel)][item.order] = (
                         dst, src, metrics, item.channel)
+                if _lane(item.channel) == "mic":
+                    self._say_locked(item.order, "" if pair is None else pair[0])
                 self._cv.notify_all()
             # 回调放在锁外：出口可能同步进到引擎/界面，别在持锁时回调
             if pair is None and self.on_failed is not None:

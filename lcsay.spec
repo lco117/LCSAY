@@ -41,6 +41,12 @@ for pkg in ("sounddevice", "opencc", "pypinyin"):
 binaries += collect_dynamic_libs("openvr")
 
 hiddenimports += [
+    # 朗读用的 WinRT 绑定：函数里才导入，静态分析看不全
+    "winrt.system",
+    "winrt.windows.foundation",
+    "winrt.windows.foundation.collections",
+    "winrt.windows.media.speechsynthesis",
+    "winrt.windows.storage.streams",
     "openvr",
     "openvr.error_code",
     "pythonosc",

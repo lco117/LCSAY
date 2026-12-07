@@ -1,0 +1,157 @@
+"""朗读：选声音、混音、路由决策、顺序、停止；声卡和合成都用假的。"""
+
+from __future__ import annotations
+
+import time
+from typing import ClassVar
+
+import numpy as np
+import pytest
+
+from lcsay import tts_route
+from lcsay.incr import IncrementalTranslator
+from lcsay.settings import Settings
+from lcsay.tts import TtsService, tone_present
+from lcsay.tts_voices import Voice, pick_voice
+
+VOICES = [Voice("ja1", "Haruka", "ja-JP"), Voice("ja2", "Ayumi", "ja-JP"),
+          Voice("cn", "Huihui", "zh-CN"), Voice("tw", "Hanhan", "zh-TW")]
+OUTPUTS = [{"index": 1, "name": "CABLE Input (VB-Audio Virtual Cable)", "default": False},
+           {"index": 2, "name": "Speakers", "default": True}]
+INPUTS = [{"index": 7, "name": "麦克风 (USB Audio Device)", "default": True},
+          {"index": 8, "name": "CABLE Output (VB-Audio Virtual Cable)", "default": False}]
+
+
+class FakeRoute:
+    made: ClassVar[list[tuple]] = []
+
+    def __init__(self, output, mic, monitor, use_monitor):
+        FakeRoute.made.append((output, mic, use_monitor))
+        self.mixer = tts_route.Mixer()
+        self.monitoring = use_monitor
+        self.closed = False
+
+    def stalled(self, _limit):
+        return False
+
+    def close(self):
+        self.closed = True
+
+
+def service(settings, **kw):
+    FakeRoute.made = []
+    spoken: list[str] = []
+
+    def synth(text, voice_id, rate):
+        spoken.append(f"{voice_id}:{text}")
+        return np.full(1600, 0.5, np.float32), 16000
+
+    made = TtsService(lambda: settings, route_factory=FakeRoute,
+                      devices=lambda kind: OUTPUTS if kind == "output" else INPUTS,
+                      synth=synth, voices=lambda: VOICES, **kw)
+    return made, spoken
+
+
+def wait_for(check, timeout=5.0):
+    deadline = time.monotonic() + timeout
+    while not check() and time.monotonic() < deadline:
+        time.sleep(0.01)
+    assert check()
+
+
+def test_pick_voice_follows_the_target_language():
+    assert pick_voice(VOICES, "ja").id == "ja1"
+    assert pick_voice(VOICES, "ja", "ja2").id == "ja2"
+    assert pick_voice(VOICES, "zh", "ja2").id == "cn"       # 指定的声音语言对不上就不用
+    assert pick_voice(VOICES, "zh-Hant").id == "tw"
+    assert pick_voice(VOICES, "ru") is None
+
+
+def test_mixer_adds_voice_over_mic_and_caps_the_mic_backlog():
+    mixer = tts_route.Mixer()
+    mixer.push_mic(np.full(tts_route.RATE, 0.25, np.float32))
+    assert len(mixer.pull(tts_route.RATE)[np.nonzero(mixer.pull(0))]) == 0
+    mixer.push_mic(np.full(480, 0.25, np.float32))
+    mixer.say(np.full(240, 0.5, np.float32), monitor=True)
+    out = mixer.pull(480)
+    assert out[0] == pytest.approx(0.75) and out[-1] == pytest.approx(0.25)
+    assert mixer.pull_monitor(480)[0] == pytest.approx(0.5)
+    mixer.push_mic(np.ones(tts_route.RATE, np.float32))
+    assert np.count_nonzero(mixer.pull(tts_route.RATE)) == tts_route.MIC_BACKLOG
+
+
+def test_default_is_cable_with_microphone_passthrough():
+    settings = Settings(tts_enabled=True, target_lang="ja")
+    tts, spoken = service(settings)
+    tts.say("こんにちは")
+    wait_for(lambda: spoken == ["ja1:こんにちは"])
+    assert FakeRoute.made[0] == (1, 7, True)
+    assert tts.status[0] == "ok"
+    route = tts._route
+    wait_for(lambda: route.mixer.pending_s() > 0)
+    tts.stop_speaking()
+    assert route.mixer.pending_s() == 0
+    tts.close()
+    assert route.closed
+
+
+def test_passthrough_off_and_reopen_on_setting_change():
+    settings = Settings(tts_enabled=True, tts_passthrough=False, tts_output="Speakers")
+    tts, _spoken = service(settings)
+    tts.sync()
+    wait_for(lambda: tts.status[0] == "ok")
+    assert FakeRoute.made[-1] == (2, None, True)
+    settings.tts_monitor = False
+    wait_for(lambda: FakeRoute.made[-1] == (2, None, False))
+    settings.tts_enabled = False
+    wait_for(lambda: tts.status[0] == "off")
+    tts.close()
+
+
+@pytest.mark.parametrize(("changes", "state"), [
+    ({"tts_output": "没有这个设备"}, "no_cable"),
+    ({"mic_device_name": "CABLE Output (VB-Audio Virtual Cable)"}, "loop"),
+])
+def test_refuses_to_open_when_it_would_not_work(changes, state):
+    tts, _spoken = service(Settings(tts_enabled=True, **changes))
+    tts.sync()
+    wait_for(lambda: tts.status[0] == state)
+    assert not FakeRoute.made
+    tts.close()
+
+
+def test_disabled_says_nothing():
+    tts, spoken = service(Settings())
+    tts.say("hello")
+    assert tts._thread is None and not spoken
+
+
+def test_tone_detection():
+    t = np.arange(16000) / 16000
+    tone = (0.05 * np.sin(2 * np.pi * 1000 * t)).astype(np.float32)
+    noise = np.random.default_rng(1).normal(0, 0.05, 16000).astype(np.float32)
+    assert tone_present(tone, 16000)
+    assert not tone_present(noise, 16000) and not tone_present(np.zeros(16000), 16000)
+
+
+def test_translations_are_handed_over_in_speaking_order():
+    """第二句先翻完也要等第一句；翻失败的跳过；扬声器那路不读。"""
+    heard: list[str] = []
+    incr = IncrementalTranslator(lambda: None, lambda: Settings(), on_translated=heard.append)
+    with incr._lock:
+        incr._say_locked(1, "二")
+        assert heard == []
+        incr._say_locked(0, "一")
+        incr._say_locked(2, "")
+        incr._say_locked(3, "四")
+    assert heard == ["一", "二", "四"]
+
+
+def test_silence_around_the_speech_is_trimmed():
+    from lcsay.tts_voices import trim_edges
+
+    pcm = np.zeros(16000, np.float32)
+    pcm[3000:5000] = 0.5
+    out = trim_edges(pcm, 16000)
+    assert len(out) == 320 + 2000 + 2399 and out[320] == pytest.approx(0.5)
+    assert not len(trim_edges(np.zeros(100, np.float32), 16000))
