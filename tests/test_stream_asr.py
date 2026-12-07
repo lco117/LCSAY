@@ -178,3 +178,79 @@ def test_without_vad_forced_cut_is_unchanged():
         rolling.poll(np.full(512, 0.05, dtype=np.float32))
     assert rolling.forced_final >= 1
     assert rolling.valley_cuts == 0
+
+
+# ---------------------------------------------------------------- 省资源（不动定稿）
+class TimedAsr(ScriptedAsr):
+    """解码「耗时」可控：把 time.time 往前拨，不真的睡。"""
+
+    def __init__(self, texts, cost_s, clock):
+        super().__init__(texts)
+        self.cost_s, self.clock = cost_s, clock
+
+    def try_transcribe(self, pcm):
+        self.clock[0] += self.cost_s
+        return super().try_transcribe(pcm)
+
+    def transcribe(self, pcm):
+        return self.try_transcribe(pcm)
+
+
+def test_pause_mid_sentence_skips_preview_but_final_still_decodes():
+    asr = ScriptedAsr(["你好", "你好世界", "你好世界啊"])
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=100, min_decode_ms=100,
+                                                  min_silence_ms=800, max_duty=1.0))
+    finals: list[str] = []
+    rolling.on_final = finals.append
+    for _ in range(12):
+        rolling.poll(np.full(512, 0.05, dtype=np.float32))
+    calls = asr.n
+    for _ in range(15):                                  # 480 ms 停顿，不到定稿阈值
+        rolling.poll(np.zeros(512, dtype=np.float32))
+    assert asr.n == calls and rolling.idle_skips > 0     # 停顿里没重解
+    for _ in range(4):
+        rolling.poll(np.full(512, 0.05, dtype=np.float32))
+    rolling.poll(np.zeros(512 * 30, dtype=np.float32))
+    assert asr.n > calls                                 # 又开口就接着解，定稿照样整句解
+    assert len(finals) == 1 and finals[0]
+
+
+def test_duty_cap_stretches_gap_with_decode_time(monkeypatch):
+    clock = [0.0]
+    monkeypatch.setattr("lcsay.stream_asr.time.time", lambda: clock[0])
+    asr = TimedAsr(["一"], cost_s=0.3, clock=clock)
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=100, min_decode_ms=100,
+                                                  max_duty=0.25))
+    assert rolling.gap_ms() == 100                       # 还没解过：按 step
+    for _ in range(12):
+        rolling.poll(np.full(512, 0.05, dtype=np.float32))
+    assert round(rolling.last_infer_ms) == 300
+    first = rolling.gap_ms()
+    assert first > 100                       # 解一次 300 ms，占空比 25%：要等 900 ms 往上
+    rolling.feed_sync(np.full(rolling._ring_samples, 0.05, dtype=np.float32))
+    assert round(rolling.gap_ms()) == round(first * 2)   # 窗口翻倍，预计耗时也翻倍
+    rolling.cfg.max_duty = 1.0
+    assert rolling.gap_ms() == 100                       # 1 = 不限
+    rolling.cfg.max_duty = 0.25
+    rolling._clear()
+    assert rolling.gap_ms() == 100                       # 新一句开头窗口空：按 step 快刷
+
+
+def test_duty_cap_cuts_preview_passes_not_finals(monkeypatch):
+    def run(duty):
+        clock = [0.0]
+        monkeypatch.setattr("lcsay.stream_asr.time.time", lambda: clock[0])
+        asr = TimedAsr(["好"], cost_s=0.2, clock=clock)
+        rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=100,
+                                                      min_decode_ms=100, max_duty=duty))
+        finals: list[str] = []
+        rolling.on_final = finals.append
+        for _ in range(60):
+            rolling.poll(np.full(512, 0.05, dtype=np.float32))
+        rolling.poll(np.zeros(512 * 30, dtype=np.float32))
+        return rolling.passes, finals
+
+    loose, loose_finals = run(1.0)
+    tight, tight_finals = run(0.25)
+    assert tight < loose
+    assert tight_finals == loose_finals == ["好"]

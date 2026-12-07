@@ -127,3 +127,11 @@ def test_engine_reports_missing_sensevoice_model(home, monkeypatch):
     engine = Engine(lambda: _settings(asr_backend="sensevoice"))
     with pytest.raises(EngineError, match="SenseVoice"):
         engine.load()
+
+
+def test_duty_cap_follows_backend():
+    from lcsay.engine import AUTO_DUTY, rolling_config
+
+    assert rolling_config(Settings(), backend="vulkan").max_duty == AUTO_DUTY["vulkan"] == 0.2
+    assert rolling_config(Settings(), backend="cpu").max_duty == 0.35
+    assert rolling_config(Settings(), backend="sensevoice").max_duty == 0.35

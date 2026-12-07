@@ -63,6 +63,10 @@ PHASE_ERROR = "error"
 
 EDIT_JOIN_S = 5.0                 # 上一次修正收尾最多等这么久
 AUTO_STEP_MS = {"vulkan": 400, "cpu": 900, SENSEVOICE: 900}
+#: 实时字幕预览解码的占用上限（定稿不受限）。实测（137 s 回放，Qwen3-ASR vulkan）：
+#: 0.2 把识别累计时间从 47.7 s 降到 35.7 s，首字 / 定稿延迟中位数不变、整段错字率不变。
+#: CPU 后端定稿本身就重（占空比 ~70%），收得太紧只会让字幕卡顿，留 0.35。
+AUTO_DUTY = {"vulkan": 0.2, "cpu": 0.35, SENSEVOICE: 0.35}
 #: 录音中这么久一块音频都没有，就当麦克风没了（正常回调间隔 64 ms）
 MIC_STALL_S = 4.0
 #: 麦克风翻译失败的提示最多这么久弹一次
@@ -79,13 +83,15 @@ def rolling_config(s, backend: str = "") -> RollingConfig:
     麦克风与扬声器通道**必须一模一样**：步长、单句窗口、定稿静音都取自同一批
     设置，否则同一句话在两个窗口里出字的节奏会不一样，用户会以为哪一路坏了。
     步长 0 表示按后端自动 —— vulkan 400 ms（3 s 窗口实测 106 ms，占空比约 35%），
-    cpu 900 ms（再快也跑不完，只会把队列堆满）。`backend` 是实际加载用的后端
+    cpu 900 ms（再快也跑不完，只会把队列堆满）。步长只是下限：句子变长、解一次变慢时
+    RollingStreamASR 会按 max_duty 自动拉开间隔。`backend` 是实际加载用的后端
     （缺显卡加速库时设置里是 vulkan、实际跑在 cpu 上），不给就按设置。
     """
-    step = int(getattr(s, "caption_step_ms", 0) or 0) or AUTO_STEP_MS.get(
-        backend or getattr(s, "asr_backend", "vulkan"), 900)
+    name = backend or getattr(s, "asr_backend", "vulkan")
+    step = int(getattr(s, "caption_step_ms", 0) or 0) or AUTO_STEP_MS.get(name, 900)
     return RollingConfig(
         step_ms=step,
+        max_duty=AUTO_DUTY.get(name, 0.35),
         max_window_s=float(getattr(s, "caption_window_s", 10.0) or 10.0),
         min_decode_ms=400.0,
         # 定稿阈值（默认 500 ms）：决定「什么时候把当前窗口封成一句投给翻译」。
@@ -180,8 +186,9 @@ class CaptionService:
             self.active = False
         if rolling is not None:
             rolling.stop()          # 内部会把最后半句 flush 成 final
-            log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次",
-                     rolling.passes, rolling.skipped, rolling.forced_final)
+            log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，窗口强切 %d 次，"
+                     "识别累计 %.1f s", rolling.passes, rolling.skipped, rolling.idle_skips,
+                     rolling.forced_final, rolling.infer_total)
         with self._lock:
             return list(self.finals)
 
@@ -812,9 +819,10 @@ class Engine:
         if rolling is not None:
             try:
                 rolling.stop()          # 内部会把最后半句 flush 成 final
-                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，窗口强切 %d 次（停顿处 %d）",
-                         rolling.passes, rolling.skipped, rolling.forced_final,
-                         rolling.valley_cuts)
+                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，"
+                         "窗口强切 %d 次（停顿处 %d），识别累计 %.1f s",
+                         rolling.passes, rolling.skipped, rolling.idle_skips,
+                         rolling.forced_final, rolling.valley_cuts, rolling.infer_total)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器实时字幕失败：%s", exc)
             self.emit("speaker_caption", {"stable": "", "tentative": "", "final": True})
