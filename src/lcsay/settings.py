@@ -31,7 +31,7 @@ log = logging.getLogger("settings")
 UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 0.8, 1.5, 0.1
 
 SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
-                 "google_api_key")
+                 "google_api_key", "fish_api_key")
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -490,6 +490,11 @@ class Settings:
 
     # ---- 朗读（TTS）----
     tts_enabled: bool = False
+    tts_engine: str = "windows"          # windows 本机 / edge / fish（后两个会把译文发出去）
+    tts_edge_voice: str = ""             # 空 = 按目标语言挑
+    fish_api_key: str = ""
+    tts_fish_ref: str = ""               # 声线 ID 或链接，空 = 默认声线
+    tts_fish_model: str = "s3-pro-free"
     tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     tts_passthrough: bool = True         # 把真麦克风一起送进去；用调音软件混音的人关掉
     tts_monitor: bool = True             # 自己也听得到（走 playback_device）
@@ -943,6 +948,13 @@ class Settings:
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)
         self.tts_output = str(self.tts_output or "")
         self.tts_voice = str(self.tts_voice or "")
+        if self.tts_engine not in ("windows", "edge", "fish"):
+            self.tts_engine = "windows"
+        self.tts_edge_voice = str(self.tts_edge_voice or "")
+        self.fish_api_key = str(self.fish_api_key or "")
+        self.tts_fish_ref = str(self.tts_fish_ref or "")
+        if self.tts_fish_model not in ("s3-pro-free", "s3-pro"):
+            self.tts_fish_model = "s3-pro-free"
         self.tts_rate = _clampf(self.tts_rate, 0.5, 2.0)
         self.tts_volume = _clampf(self.tts_volume, 0.1, 1.0)
 

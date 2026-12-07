@@ -32,3 +32,6 @@ winrt-Windows.Foundation==4!10.0.28000.2957
 winrt-Windows.Foundation.Collections==4!10.0.28000.2957
 winrt-Windows.Media.SpeechSynthesis==4!10.0.28000.2957
 winrt-Windows.Storage.Streams==4!10.0.28000.2957
+# 朗读的在线引擎：Edge（LGPL-3.0 / MIT）与它的 MP3 解码（MIT）
+edge-tts==7.4.2
+miniaudio==1.73

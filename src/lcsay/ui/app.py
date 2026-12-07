@@ -250,6 +250,8 @@ class LcsayQtApp:
             self.engine.tts.stop_speaking()
         elif name == "tts_no_voice":
             self.ctx.flash(tr("系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）"))
+        elif name == "tts_fallback":
+            self.ctx.flash(tr("在线语音失败，这句改用系统语音：{err}", err=str(data.get("message", ""))))  # noqa: E501
         elif name == "tts_error":
             self.ctx.flash(tr("朗读失败：{err}", err=str(data.get("message", ""))))
         elif name == "hold_key":

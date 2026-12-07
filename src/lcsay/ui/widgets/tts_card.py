@@ -1,13 +1,14 @@
-"""「朗读」卡片：开关、状态、监听、测试；声音和输出设备收在高级选项里。"""
+"""「朗读」卡片：开关、引擎、状态、监听、测试；声音和输出设备收在高级选项里。"""
 
 from __future__ import annotations
 
+import threading
 import webbrowser
 
-from PySide6.QtCore import QTimer
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
-from ... import tts_route, tts_voices
+from ... import tts_online, tts_route, tts_voices
 from ...hotkey import format_hotkey
 from ...i18n import tr
 from ..context import AppContext
@@ -15,6 +16,9 @@ from ..forms import Card, FormBuilder, hbox
 from .controls import Combo
 
 CABLE_URL = "https://vb-audio.com/Cable/"
+ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
+           ("fish", "Fish Audio（联网，自备 Key）"))
+FISH_MODEL_LABELS = (("s3-pro-free", "s3-pro-free（免费，有限额）"), ("s3-pro", "s3-pro（付费）"))
 
 
 def _row(parent: QWidget, *items: QWidget | int) -> QWidget:
@@ -33,12 +37,27 @@ def _hint(parent: QWidget, text: str = "") -> QLabel:
 
 
 class TtsCard(Card):
+    #: 后台取到了 Edge 声音列表
+    edge_listed = Signal()
+
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
-        super().__init__("朗读（TTS）", "把你说话的译文读出来，让对方听到。用系统自带语音，在本机合成。", parent=parent)  # noqa: E501
+        super().__init__("朗读（TTS）", "把你说话的译文读出来，让对方听到。", parent=parent)
         self.ctx = ctx
         form = self.form = FormBuilder(ctx, self.grid, self)
         self.switch = form.check("tts_enabled", "启用朗读", on_change=lambda _on: self._enabled())
         start = self.grid.count()
+
+        form.combo("tts_engine", "语音引擎", list(ENGINES),
+                   on_change=lambda _v: self.reload_choices())
+        self.online_note = _hint(self)
+        form.add_full(self.online_note)
+
+        fish_start = self.grid.count()
+        form.entry("fish_api_key", "Fish API Key", password=True)
+        ref = form.entry("tts_fish_ref", "声线 ID（reference_id）")
+        ref.setPlaceholderText(tts_online.FISH_REF_DEFAULT)
+        form.add_full(_hint(self, tr("留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。")))  # noqa: E501
+        self.fish_widgets = form.widgets_since(fish_start)
 
         self.state = _hint(self)
         form.add_full(self.state)
@@ -68,7 +87,18 @@ class TtsCard(Card):
         start = self.grid.count()
         self.voice = Combo(self)
         self.voice.currentIndexChanged.connect(lambda _i: self._chosen(self.voice, "tts_voice"))
+        local_start = self.grid.count()
         form.add_row("声音", self.voice)
+        self.local_widgets = form.widgets_since(local_start)
+        edge_start = self.grid.count()
+        self.edge_voice = Combo(self)
+        self.edge_voice.currentIndexChanged.connect(
+            lambda _i: self._chosen(self.edge_voice, "tts_edge_voice"))
+        form.add_row("Edge 声音", self.edge_voice)
+        self.edge_widgets = form.widgets_since(edge_start)
+        model_start = self.grid.count()
+        form.combo("tts_fish_model", "Fish 模型", list(FISH_MODEL_LABELS))
+        self.model_widgets = form.widgets_since(model_start)
         self.output = Combo(self)
         self.output.currentIndexChanged.connect(lambda _i: self._chosen(self.output, "tts_output"))
         form.add_row("朗读输出到", self.output)
@@ -84,6 +114,8 @@ class TtsCard(Card):
         self._timer.timeout.connect(self._tick)
         self._timer.start()
         ctx.bridge.engine_event.connect(self._on_event)
+        self.edge_listed.connect(self._fill_edge)
+        self._listing = False
         self.reload_choices()
 
     # ---------- 显示 ----------
@@ -104,7 +136,35 @@ class TtsCard(Card):
             if s.tts_output and s.tts_output not in names:
                 names.append(s.tts_output)
             self._fill(self.output, tr("自动（VB-CABLE）"), [(n, n) for n in names], s.tts_output)
+            if s.tts_engine == "edge":
+                self._fill_edge()
+                self._list_edge()
         self._show_parts()
+
+    def _fill_edge(self) -> None:
+        s = self.ctx.settings
+        code = (s.target_lang or "").split("-")[0].lower()
+        family = "zh" if code == "yue" else code
+        names = [v.id for v in tts_online._edge_cache if v.lang.lower().split("-")[0] == family]
+        if s.tts_edge_voice and s.tts_edge_voice not in names:
+            names.append(s.tts_edge_voice)
+        self._fill(self.edge_voice, tr("自动（按目标语言）"), [(n, n) for n in names],
+                   s.tts_edge_voice)
+
+    def _list_edge(self) -> None:
+        """声音列表要联网取：放后台，取到了再填。"""
+        if self._listing or tts_online._edge_cache:
+            return
+        self._listing = True
+        proxy = self.ctx.settings.translate_proxy
+
+        def work() -> None:
+            found = tts_online.edge_voices(proxy)
+            self._listing = False
+            if found:
+                self.edge_listed.emit()
+
+        threading.Thread(target=work, name="edge-voices", daemon=True).start()
 
     def _fill(self, combo: Combo, first: str, items: list[tuple[str, str]], wanted: str) -> None:
         combo.blockSignals(True)
@@ -121,6 +181,17 @@ class TtsCard(Card):
             widget.setVisible(on)
         for widget in self.advanced_widgets:
             widget.setVisible(on and self.more_btn.isChecked())
+        engine = self.ctx.settings.tts_engine
+        for widgets, wanted in ((self.local_widgets, "windows"), (self.edge_widgets, "edge"),
+                                (self.model_widgets, "fish")):
+            for widget in widgets:
+                widget.setVisible(on and self.more_btn.isChecked() and engine == wanted)
+        for widget in self.fish_widgets:
+            widget.setVisible(on and engine == "fish")
+        self.online_note.setVisible(on and engine != "windows")
+        service_name = "Fish Audio" if engine == "fish" else "Microsoft"
+        self.online_note.setText(tr("译文会发给 {name}；走「翻译服务」页的代理设置。失败时改用系统语音。",  # noqa: E501
+                                    name=service_name))
         self._tick()                            # 按状态出现的那几行再收一遍
 
     def _tick(self) -> None:

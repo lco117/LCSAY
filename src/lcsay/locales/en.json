@@ -1014,5 +1014,19 @@
   "识别麦克风听得到朗读，会自己认自己：换一个只有人声的麦克风": "The recognition mic hears the speech and would recognize itself: use a voice-only microphone",
   "识别麦克风听不到朗读，没有回环": "The recognition mic doesn't hear the speech: no feedback loop",
   "系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）": "No voice installed for this target language (Windows Settings → Time & language → Speech)",
-  "朗读失败：{err}": "Read aloud failed: {err}"
+  "朗读失败：{err}": "Read aloud failed: {err}",
+  "在线语音失败，这句改用系统语音：{err}": "Online voice failed, using the Windows voice for this line: {err}",
+  "把你说话的译文读出来，让对方听到。": "Speaks the translation of what you say so others can hear it.",
+  "语音引擎": "Voice engine",
+  "Windows 自带语音（本机）": "Windows voices (on this PC)",
+  "Edge TTS（联网，非官方）": "Edge TTS (online, unofficial)",
+  "Fish Audio（联网，自备 Key）": "Fish Audio (online, your own key)",
+  "s3-pro-free（免费，有限额）": "s3-pro-free (free, fair-use limits)",
+  "s3-pro（付费）": "s3-pro (paid)",
+  "Fish API Key": "Fish API key",
+  "声线 ID（reference_id）": "Voice ID (reference_id)",
+  "留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。": "Leave empty for the default voice; pick one on fish.audio and paste its link or ID.",
+  "Edge 声音": "Edge voice",
+  "Fish 模型": "Fish model",
+  "译文会发给 {name}；走「翻译服务」页的代理设置。失败时改用系统语音。": "Translations are sent to {name}, using the proxy from the Translation page. Falls back to the Windows voice on failure."
 }

@@ -1014,5 +1014,19 @@
   "识别麦克风听得到朗读，会自己认自己：换一个只有人声的麦克风": "El micro de reconocimiento oye la voz leída: usa un micrófono solo de voz",
   "识别麦克风听不到朗读，没有回环": "El micro de reconocimiento no oye la voz: no hay bucle",
   "系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）": "No hay voz instalada para este idioma (Configuración de Windows → Hora e idioma → Voz)",
-  "朗读失败：{err}": "Error al leer en voz alta: {err}"
+  "朗读失败：{err}": "Error al leer en voz alta: {err}",
+  "在线语音失败，这句改用系统语音：{err}": "Falló la voz en línea; esta frase usa la voz de Windows: {err}",
+  "把你说话的译文读出来，让对方听到。": "Lee en voz alta la traducción de lo que dices para que la oigan.",
+  "语音引擎": "Motor de voz",
+  "Windows 自带语音（本机）": "Voces de Windows (en este PC)",
+  "Edge TTS（联网，非官方）": "Edge TTS (en línea, no oficial)",
+  "Fish Audio（联网，自备 Key）": "Fish Audio (en línea, tu propia clave)",
+  "s3-pro-free（免费，有限额）": "s3-pro-free (gratis, con límites)",
+  "s3-pro（付费）": "s3-pro (de pago)",
+  "Fish API Key": "Clave API de Fish",
+  "声线 ID（reference_id）": "ID de voz (reference_id)",
+  "留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。": "Vacío usa la voz predeterminada; elige una en fish.audio y pega su enlace o ID.",
+  "Edge 声音": "Voz de Edge",
+  "Fish 模型": "Modelo de Fish",
+  "译文会发给 {name}；走「翻译服务」页的代理设置。失败时改用系统语音。": "Las traducciones se envían a {name}, con el proxy de la página de traducción. Si falla, usa la voz de Windows."
 }

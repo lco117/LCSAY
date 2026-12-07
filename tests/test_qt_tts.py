@@ -45,6 +45,12 @@ def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
     assert not card.voice.isHidden() and card.cable_row.isHidden()
     card.trigger_btn.click()
     assert card.ctx.settings.mode == "ptt" and card.trigger_row.isHidden()
+    assert card.online_note.isHidden()
+    card.ctx.settings.tts_engine = "fish"
+    card.reload_choices()
+    assert not card.online_note.isHidden() and "Fish Audio" in card.online_note.text()
+    assert all(not w.isHidden() for w in card.fish_widgets)
+    assert card.voice.isHidden() and card.edge_voice.isHidden()
     monkeypatch.setattr(card.ctx.engine.tts, "status", ("no_cable", ""))
     card._tick()
     assert not card.cable_row.isHidden() and "虚拟声卡" in card.state.text()

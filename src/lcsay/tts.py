@@ -11,13 +11,13 @@ import logging
 import queue
 import threading
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterable, Iterator
 from typing import Any
 
 import numpy as np
 
-from . import tts_route, tts_voices
-from .audio import resample
+from . import tts_online, tts_route, tts_voices
+from .audio import StreamResampler
 
 log = logging.getLogger("tts")
 
@@ -26,6 +26,7 @@ RETRY_S = 5.0
 STALL_S = 3.0
 BACKLOG_LIMIT_S = 15.0          # 积压超过这么久：丢掉旧的，读最新的
 TEST_HZ = 1000
+PREBUFFER_S = 0.2               # 边下边放：先攒这么多再开口，免得一卡一卡
 TEST_SAMPLE = {
     "zh": "这是朗读测试。", "ja": "読み上げのテストです。", "en": "This is a speech test.",
     "ko": "음성 테스트입니다.", "de": "Dies ist ein Sprachtest.",
@@ -54,13 +55,18 @@ class TtsService:
                  route_factory: Callable[..., Any] = tts_route.Route,
                  devices: Callable[[str], list[dict]] = tts_route.wasapi_devices,
                  synth: Callable[..., tuple[np.ndarray, int]] = tts_voices.synthesize,
-                 voices: Callable[[], list[tts_voices.Voice]] = tts_voices.list_voices) -> None:
+                 voices: Callable[[], list[tts_voices.Voice]] = tts_voices.list_voices,
+                 edge: Callable[..., Iterator] = tts_online.stream_edge,
+                 fish: Callable[..., Iterator] = tts_online.stream_fish) -> None:
         self._settings = settings_provider
         self._emit = emit or (lambda _name, _payload: None)
         self._route_factory = route_factory
         self._devices = devices
         self._synth = synth
         self._voices = voices
+        self._edge = edge
+        self._fish = fish
+        self._warned_online = ""
         self._lock = threading.Lock()
         self._jobs: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
@@ -220,6 +226,38 @@ class TtsService:
         route = self._route
         if route is None:
             return
+        if route.mixer.pending_s() > BACKLOG_LIMIT_S:
+            route.mixer.clear()
+        s = self._settings()
+        engine = str(s.tts_engine)
+        if engine in ("edge", "fish"):
+            played: list[bool] = []
+            try:
+                self._play(route, self._online(engine, text), generation, played)
+                self._warned_online = ""
+                return
+            except Exception as exc:  # noqa: BLE001
+                log.warning("在线语音失败（%s）：%s", engine, exc)
+                why = str(exc)[:80] or type(exc).__name__
+                if why != self._warned_online:      # 同一个毛病只提示一次
+                    self._warned_online = why
+                    self._emit("tts_fallback", {"engine": engine, "message": why})
+                if played:                          # 已经读出一半：别换个声音再读一遍
+                    return
+        self._speak_local(route, text, generation)
+
+    def _online(self, engine: str, text: str) -> Iterator:
+        s = self._settings()
+        proxy = str(getattr(s, "translate_proxy", "") or "")
+        if engine == "fish":
+            return self._fish(text, s.fish_api_key, s.tts_fish_ref, s.tts_fish_model,
+                              float(s.tts_rate), proxy)
+        voice = tts_online.edge_voice_for(str(s.target_lang or ""), str(s.tts_edge_voice), proxy)
+        if not voice:
+            raise RuntimeError("Edge 没有这个目标语言的声音")
+        return self._edge(text, voice, float(s.tts_rate), proxy)
+
+    def _speak_local(self, route: Any, text: str, generation: int) -> None:
         s = self._settings()
         target = str(s.target_lang or "")
         voice = tts_voices.pick_voice(self._voices(), target, str(s.tts_voice or ""))
@@ -228,13 +266,34 @@ class TtsService:
                 self._warned_lang = target
                 self._emit("tts_no_voice", {"lang": target})
             return
-        pcm, rate = self._synth(text, voice.id, float(s.tts_rate))
-        if generation != self._generation or not len(pcm):
-            return
-        if route.mixer.pending_s() > BACKLOG_LIMIT_S:
-            route.mixer.clear()
-        route.mixer.say(resample(pcm, rate, tts_route.RATE) * float(s.tts_volume),
-                        route.monitoring)
+        self._play(route, [self._synth(text, voice.id, float(s.tts_rate))], generation, [])
+
+    def _play(self, route: Any, chunks: Iterable, generation: int, played: list[bool]) -> None:
+        """一块一块送进混音器；中途按了停止就丢掉剩下的。`played` 记有没有出过声。"""
+        resampler: StreamResampler | None = None
+        held: list[np.ndarray] = []
+        size = 0
+
+        def flush() -> None:
+            nonlocal held, size
+            if held:
+                pcm = np.concatenate(held) * float(self._settings().tts_volume)
+                route.mixer.say(pcm, route.monitoring)
+                played.append(True)
+                held, size = [], 0
+
+        for pcm, rate in chunks:
+            if generation != self._generation:
+                return
+            if resampler is None:
+                resampler = StreamResampler(rate, tts_route.RATE)
+            out = resampler.process(pcm)
+            held.append(out)
+            size += len(out)
+            if played or size >= tts_route.RATE * PREBUFFER_S:
+                flush()
+        if generation == self._generation:
+            flush()
 
     def _run_test(self) -> None:
         route = self._route

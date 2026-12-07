@@ -155,3 +155,80 @@ def test_silence_around_the_speech_is_trimmed():
     out = trim_edges(pcm, 16000)
     assert len(out) == 320 + 2000 + 2399 and out[320] == pytest.approx(0.5)
     assert not len(trim_edges(np.zeros(100, np.float32), 16000))
+
+
+def test_fish_ref_accepts_id_link_or_nothing():
+    from lcsay import tts_online
+
+    ref = "0123456789abcdef0123456789abcdef"
+    assert tts_online.fish_ref("") == tts_online.FISH_REF_DEFAULT
+    assert tts_online.fish_ref(f" https://fish.audio/m/{ref}/ ") == ref
+    assert tts_online.fish_ref(ref.upper()) == ref
+
+
+def test_edge_voice_and_rate():
+    from lcsay import tts_online
+
+    assert tts_online.edge_voice_for("ja") == "ja-JP-NanamiNeural"
+    assert tts_online.edge_voice_for("zh-Hant") == "zh-TW-HsiaoChenNeural"
+    assert tts_online.edge_voice_for("ja", "ja-JP-KeitaNeural") == "ja-JP-KeitaNeural"
+    assert tts_online.edge_voice_for("en", "ja-JP-KeitaNeural").startswith("en-")
+    assert tts_online.edge_rate(1.2) == "+20%" and tts_online.edge_rate(0.8) == "-20%"
+
+
+def test_fish_request_and_split_samples():
+    import json
+
+    import httpx
+
+    from lcsay import tts_online
+
+    seen = {}
+
+    class Pieces(httpx.SyncByteStream):
+        def __iter__(self):
+            yield b"\x00\x40\x00"             # 第二个采样被切成两半
+            yield b"\x40"
+
+    def handler(request):
+        seen.update(json.loads(request.content), model=request.headers["model"],
+                    auth=request.headers["authorization"])
+        return httpx.Response(200, stream=Pieces())
+
+    client = httpx.Client(transport=httpx.MockTransport(handler))
+    got = list(tts_online.stream_fish("こんにちは", "k", "", "s3-pro-free", client=client))
+    assert np.concatenate([pcm for pcm, _r in got]).tolist() == [0.5, 0.5]
+    assert seen["reference_id"] == tts_online.FISH_REF_DEFAULT and seen["format"] == "pcm"
+    assert seen["model"] == "s3-pro-free" and seen["latency"] == "balanced"
+    assert seen["auth"] == "Bearer k"
+    refused = httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(402)))
+    with pytest.raises(RuntimeError, match="余额"):
+        list(tts_online.stream_fish("x", "k", "", "s3-pro", client=refused))
+
+
+def test_online_failure_falls_back_to_the_windows_voice_once_told():
+    events: list[str] = []
+
+    def broken(*_a):
+        raise RuntimeError("连不上")
+        yield
+
+    settings = Settings(tts_enabled=True, tts_engine="fish", target_lang="ja")
+    tts, spoken = service(settings, fish=broken, emit=lambda name, _p: events.append(name))
+    tts.say("一")
+    tts.say("二")
+    wait_for(lambda: len(spoken) == 2)
+    assert events == ["tts_fallback"]
+    tts.close()
+
+
+def test_online_audio_is_played_without_touching_the_local_voice():
+    def edge(text, voice, rate, proxy):
+        yield np.full(24000, 0.5, np.float32), 24000
+
+    settings = Settings(tts_enabled=True, tts_engine="edge", target_lang="ja")
+    tts, spoken = service(settings, edge=edge)
+    tts.say("一")
+    wait_for(lambda: tts._route is not None and tts._route.mixer.pending_s() > 0.9)
+    assert not spoken
+    tts.close()

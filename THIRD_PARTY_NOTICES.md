@@ -17,6 +17,9 @@
 | PyAudioWPatch | 0.2.12.9 | Apache-2.0 | 扬声器通道的 WASAPI 回环采集（内含 PortAudio，MIT） |
 | PySide6-Essentials / shiboken6 | 6.12.1 | **LGPL-3.0**（另有 GPL / 商业授权可选） | 界面（Qt Widgets） |
 | openvr（pyopenvr，内含 Valve 的 openvr_api） | 2.12.1401 | BSD-3-Clause | SteamVR 叠加层与手柄输入 |
+| edge-tts | 7.4.2 | LGPL-3.0（部分文件 MIT） | 朗读的 Edge 引擎 |
+| aiohttp 及其依赖（multidict、yarl、frozenlist、propcache、aiosignal、aiohappyeyeballs、attrs）、tabulate | 见锁文件 | Apache-2.0 / MIT | edge-tts 的依赖 |
+| miniaudio（Python 绑定）与 cffi、pycparser | 1.73 | MIT / BSD-3-Clause | 解码 Edge 返回的 MP3 |
 | winrt-runtime 及 winrt-Windows.*（pywinrt） | 4.2.1 / 10.0.28000 | MIT | 朗读：调用 Windows 自带语音 |
 | PyInstaller | 6.22.3 | GPL-2.0 with exception | 打包 exe（构建期工具，不进入运行时依赖树） |
 
