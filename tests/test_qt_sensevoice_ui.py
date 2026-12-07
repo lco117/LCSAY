@@ -18,7 +18,7 @@ def ctx(tmp_path, monkeypatch):
     monkeypatch.setattr("lcsay.ui.pages.asr.list_devices", lambda: [])
     previous = current_language()
     set_language("zh")
-    yield AppContext(Settings(ui_lang="zh"))
+    yield AppContext(Settings(ui_lang="zh", asr_backend="vulkan"))   # 从本地 Qwen3-ASR 出发
     set_language(previous)
 
 

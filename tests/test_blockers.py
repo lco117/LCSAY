@@ -109,7 +109,7 @@ def test_failed_load_leaves_error_state(monkeypatch, tmp_path):
         raise RuntimeError("no vulkan device")
 
     monkeypatch.setattr("lcsay.engine.build_asr", boom)
-    engine = Engine(lambda: _quiet_settings())
+    engine = Engine(lambda: _quiet_settings(asr_backend="vulkan"))
     with pytest.raises(EngineError, match="no vulkan device"):
         engine.load()
     assert engine.phase == PHASE_ERROR and "no vulkan device" in engine.last_error
