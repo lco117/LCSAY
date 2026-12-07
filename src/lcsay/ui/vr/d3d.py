@@ -13,6 +13,7 @@ import uuid
 from ctypes import wintypes
 from typing import Any
 
+import numpy as np
 from PySide6.QtGui import QImage
 
 log = logging.getLogger("ui.vr.d3d")
@@ -24,6 +25,14 @@ _SDK_VERSION = 7
 _FORMAT_R8G8B8A8_UNORM = 28
 _BIND_SHADER_RESOURCE, _BIND_RENDER_TARGET = 0x8, 0x20
 _MISC_SHARED = 0x2
+_USAGE_STAGING = 3
+_CPU_ACCESS_READ = 0x20000
+_MAP_READ = 1
+#: 镜像纹理可能的格式 → 读法
+_RGBA8 = {28, 29}                   # R8G8B8A8_UNORM(_SRGB)
+_BGRA8 = {87, 91}                   # B8G8R8A8_UNORM(_SRGB)
+_RGB10A2 = 24                       # R10G10B10A2_UNORM
+_RGBA16F = 10                       # R16G16B16A16_FLOAT（线性）
 
 # 虚函数表里的位置（按 d3d11.h / dxgi.h 的声明顺序）
 _RELEASE = 2
@@ -31,6 +40,11 @@ _FACTORY_ENUM_ADAPTERS = 7
 _ADAPTER_GET_DESC = 8
 _DEVICE_CREATE_TEXTURE2D = 5
 _CONTEXT_UPDATE_SUBRESOURCE = 48
+_CONTEXT_MAP = 14
+_CONTEXT_UNMAP = 15
+_CONTEXT_COPY_RESOURCE = 47
+_VIEW_GET_RESOURCE = 7
+_TEXTURE_GET_DESC = 10
 _CONTEXT_FLUSH = 111
 
 
@@ -42,6 +56,11 @@ class _TextureDesc(ctypes.Structure):
     _fields_ = [(name, ctypes.c_uint) for name in (
         "Width", "Height", "MipLevels", "ArraySize", "Format", "SampleCount",
         "SampleQuality", "Usage", "BindFlags", "CPUAccessFlags", "MiscFlags")]
+
+
+class _Mapped(ctypes.Structure):
+    _fields_ = [("pData", ctypes.c_void_p), ("RowPitch", ctypes.c_uint),
+                ("DepthPitch", ctypes.c_uint)]
 
 
 class _AdapterDesc(ctypes.Structure):
@@ -158,6 +177,45 @@ class TextureUploader:
               texture, 0, None, ctypes.addressof(pixels), image.bytesPerLine(), 0)
         return int(texture.value or 0)
 
+    def read_view(self, view: int) -> np.ndarray:
+        """把一个 `ID3D11ShaderResourceView*` 背后的纹理读回内存，返回 BGR（高, 宽, 3）。
+
+        给 VR 框选用：SteamVR 的镜像纹理只能在显卡上看，要先拷进一张 CPU 可读的纹理。
+        """
+        resource = ctypes.c_void_p()
+        _call(ctypes.c_void_p(view), _VIEW_GET_RESOURCE, None,
+              (ctypes.POINTER(ctypes.c_void_p),), ctypes.byref(resource))
+        if not resource:
+            raise D3dError("镜像纹理是空的")
+        staging = ctypes.c_void_p()
+        try:
+            desc = _TextureDesc()
+            _call(resource, _TEXTURE_GET_DESC, None, (ctypes.POINTER(_TextureDesc),),
+                  ctypes.byref(desc))
+            copy = _TextureDesc(desc.Width, desc.Height, 1, 1, desc.Format, 1, 0,
+                                _USAGE_STAGING, 0, _CPU_ACCESS_READ, 0)
+            _check(_call(self.device, _DEVICE_CREATE_TEXTURE2D, ctypes.c_long,
+                         (ctypes.POINTER(_TextureDesc), ctypes.c_void_p,
+                          ctypes.POINTER(ctypes.c_void_p)),
+                         ctypes.byref(copy), None, ctypes.byref(staging)), "创建读回纹理")
+            _call(self.context, _CONTEXT_COPY_RESOURCE, None,
+                  (ctypes.c_void_p, ctypes.c_void_p), staging, resource)
+            mapped = _Mapped()
+            _check(_call(self.context, _CONTEXT_MAP, ctypes.c_long,
+                         (ctypes.c_void_p, ctypes.c_uint, ctypes.c_uint, ctypes.c_uint,
+                          ctypes.POINTER(_Mapped)),
+                         staging, 0, _MAP_READ, 0, ctypes.byref(mapped)), "读取纹理")
+            try:
+                pitch, height = int(mapped.RowPitch), int(desc.Height)
+                raw = ctypes.string_at(mapped.pData, pitch * height)
+            finally:
+                _call(self.context, _CONTEXT_UNMAP, None, (ctypes.c_void_p, ctypes.c_uint),
+                      staging, 0)
+            return to_bgr(raw, int(desc.Width), height, pitch, int(desc.Format))
+        finally:
+            _release(staging)
+            _release(resource)              # GetResource 加过引用
+
     def flush(self) -> None:
         _call(self.context, _CONTEXT_FLUSH, None, ())
         while self._retired:
@@ -173,3 +231,26 @@ class TextureUploader:
         _release(self.device)
         self.context = ctypes.c_void_p()
         self.device = ctypes.c_void_p()
+
+
+def to_bgr(raw: bytes, width: int, height: int, pitch: int, fmt: int) -> np.ndarray:
+    """按纹理格式把一块显存转成 BGR 字节图。"""
+    if fmt == _RGBA16F:
+        rows = np.frombuffer(raw, np.uint8).reshape(height, pitch)[:, :width * 8]
+        linear = rows.copy().view(np.float16).reshape(height, width, 4)[..., :3]
+        linear = np.clip(linear.astype(np.float32), 0.0, 1.0)
+        srgb = np.where(linear <= 0.0031308, linear * 12.92,
+                        1.055 * np.power(linear, 1 / 2.4) - 0.055)
+        rgb = (srgb * 255.0 + 0.5).astype(np.uint8)
+        return np.ascontiguousarray(rgb[..., ::-1])
+    rows = np.frombuffer(raw, np.uint8).reshape(height, pitch)[:, :width * 4]
+    pixels = rows.reshape(height, width, 4)
+    if fmt in _RGBA8:
+        return np.ascontiguousarray(pixels[..., 2::-1])
+    if fmt in _BGRA8:
+        return np.ascontiguousarray(pixels[..., :3])
+    if fmt == _RGB10A2:
+        words = pixels.copy().view(np.uint32).reshape(height, width)
+        channels = [((words >> shift) & 0x3FF) >> 2 for shift in (20, 10, 0)]   # B G R
+        return np.stack(channels, axis=-1).astype(np.uint8)
+    raise D3dError(f"不认识的画面格式（DXGI {fmt}）")

@@ -1,4 +1,7 @@
-"""「手柄抬到耳边 + 扳机」：纯判定，喂位置和扳机状态，吐事件。
+"""手柄手势：手抬到耳边或额头前 + 扳机。纯判定，喂位置和扳机状态，吐事件。
+
+- 耳边 + 扳机：开始 / 结束说话（主热键）
+- 额头前 + 扳机：VR 里框选翻译
 
 坐标用 OpenVR 的约定：米；头显本地系 +x 右、+y 上、-z 前。
 """
@@ -12,12 +15,17 @@ from dataclasses import dataclass
 HANDS = ("left", "right")
 #: 两只耳朵在头显本地系里的位置（瞳孔中点略往后、略往下）
 EARS = ((-0.09, -0.03, 0.09), (0.09, -0.03, 0.09))
+#: 额头正前方：像手搭凉棚那样把手柄举到眉前
+FOREHEAD = (0.0, 0.05, -0.15)
 #: 离开判定圈比进入宽这么多倍：手在边界上轻微晃动不会反复进出
 EXIT_RATIO = 1.3
 COOLDOWN_S = 0.8
 
-ENTER = "enter"                # 手刚进到耳边（给一下震动，让人知道扣扳机有效了）
-FIRE = "fire"                  # 在耳边扣下了扳机
+ENTER = "enter"                # 手刚进到判定圈（给一下震动，让人知道扣扳机有效了）
+FIRE = "fire"                  # 在判定圈里扣下了扳机
+
+EAR = "ear"
+BROW = "forehead"
 
 Matrix34 = Sequence[Sequence[float]]
 Vec3 = Sequence[float]
@@ -27,31 +35,65 @@ Vec3 = Sequence[float]
 class GestureEvent:
     kind: str
     hand: str
+    target: str = EAR
+
+
+def to_world(hmd: Matrix34, point: Vec3) -> tuple[float, float, float]:
+    x, y, z = (sum(hmd[r][c] * point[c] for c in range(3)) + hmd[r][3] for r in range(3))
+    return x, y, z
 
 
 def ear_positions(hmd: Matrix34) -> list[tuple[float, float, float]]:
     """两只耳朵的世界坐标。"""
-    found = []
-    for ear in EARS:
-        x, y, z = (sum(hmd[r][c] * ear[c] for c in range(3)) + hmd[r][3] for r in range(3))
-        found.append((x, y, z))
-    return found
+    return [to_world(hmd, ear) for ear in EARS]
+
+
+def forehead_position(hmd: Matrix34) -> tuple[float, float, float]:
+    return to_world(hmd, FOREHEAD)
 
 
 def ear_distance(hmd: Matrix34, hand: Vec3) -> float:
     return min(math.dist(ear, tuple(hand)) for ear in ear_positions(hmd))
 
 
+def forehead_distance(hmd: Matrix34, hand: Vec3) -> float:
+    return math.dist(forehead_position(hmd), tuple(hand))
+
+
 class EarGesture:
-    def __init__(self, radius: float = 0.22) -> None:
+    """耳边与额头两个判定圈。`forehead_radius <= 0` 表示不认额头。
+
+    两个圈有交叠时，手归「按半径折算更近」的那个，同一时刻只在一个圈里。
+    """
+
+    def __init__(self, radius: float = 0.22, forehead_radius: float = 0.0) -> None:
         self.radius = float(radius)
-        self.near = dict.fromkeys(HANDS, False)
+        self.forehead_radius = float(forehead_radius)
+        self.zone: dict[str, str | None] = dict.fromkeys(HANDS, None)
         self._pressed = dict.fromkeys(HANDS, False)
         self._last_fire = -math.inf
 
+    @property
+    def near(self) -> dict[str, bool]:
+        """哪只手在耳边。"""
+        return {hand: zone == EAR for hand, zone in self.zone.items()}
+
     def reset(self) -> None:
-        self.near = dict.fromkeys(HANDS, False)
+        self.zone = dict.fromkeys(HANDS, None)
         self._pressed = dict.fromkeys(HANDS, False)
+
+    def _zone(self, hmd: Matrix34, position: Vec3, current: str | None) -> str | None:
+        best: tuple[float, str] | None = None
+        for target, radius, distance in (
+                (EAR, self.radius, ear_distance),
+                (BROW, self.forehead_radius, forehead_distance)):
+            if radius <= 0:
+                continue
+            limit = radius * (EXIT_RATIO if current == target else 1.0)
+            ratio = distance(hmd, position) / limit
+            if ratio <= 1.0 and (best is None or ratio < best[0]):
+                best = (ratio, target)
+        return best[1] if best else None
 
     def update(self, hmd: Matrix34 | None, hands: Mapping[str, Vec3 | None],
                triggers: Mapping[str, bool], now: float) -> list[GestureEvent]:
@@ -62,15 +104,14 @@ class EarGesture:
             pressed = bool(triggers.get(hand))
             edge = pressed and not self._pressed[hand]
             self._pressed[hand] = pressed
-            if hmd is None or position is None:     # 跟踪丢了：当作不在耳边
-                self.near[hand] = False
+            if hmd is None or position is None:     # 跟踪丢了：当作不在判定圈里
+                self.zone[hand] = None
                 continue
-            limit = self.radius * (EXIT_RATIO if self.near[hand] else 1.0)
-            near = ear_distance(hmd, position) <= limit
-            if near and not self.near[hand]:
-                events.append(GestureEvent(ENTER, hand))
-            self.near[hand] = near
-            if near and edge and now - self._last_fire >= COOLDOWN_S:
+            zone = self._zone(hmd, position, self.zone[hand])
+            if zone is not None and zone != self.zone[hand]:
+                events.append(GestureEvent(ENTER, hand, zone))
+            self.zone[hand] = zone
+            if zone is not None and edge and now - self._last_fire >= COOLDOWN_S:
                 self._last_fire = now
-                events.append(GestureEvent(FIRE, hand))
+                events.append(GestureEvent(FIRE, hand, zone))
         return events

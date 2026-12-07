@@ -17,6 +17,9 @@ log = logging.getLogger("vr.api")
 
 APP_KEY = "lco117.lcsay"
 BAR_KEY = f"{APP_KEY}.bar"
+OCR_KEY = f"{APP_KEY}.ocr"
+RESULT_KEY = f"{APP_KEY}.ocr_result"
+SPEAKER_KEY = f"{APP_KEY}.speaker"
 DASHBOARD_KEY = f"{APP_KEY}.dashboard"
 ACTION_SET = "/actions/lcsay"
 TRIGGER_ACTION = f"{ACTION_SET}/in/trigger"
@@ -144,6 +147,50 @@ class OpenVrBackend:
             hands[hand] = None if found is None else tuple(row[3] for row in found)
         return matrix(openvr.k_unTrackedDeviceIndex_Hmd), hands
 
+    def hand_matrices(self) -> dict[str, list[list[float]] | None]:
+        """{手: 3x4 矩阵}（站立坐标系）；手柄的 -z 是它指着的方向。"""
+        openvr = self.vr
+        poses = (openvr.TrackedDevicePose_t * openvr.k_unMaxTrackedDeviceCount)()
+        self.system.getDeviceToAbsoluteTrackingPose(
+            openvr.TrackingUniverseStanding, 0.0, poses)
+        found: dict[str, list[list[float]] | None] = {}
+        for hand, role in (("left", openvr.TrackedControllerRole_LeftHand),
+                           ("right", openvr.TrackedControllerRole_RightHand)):
+            index = self.system.getTrackedDeviceIndexForControllerRole(role)
+            if index >= openvr.k_unMaxTrackedDeviceCount or not poses[index].bPoseIsValid:
+                found[hand] = None
+                continue
+            m = poses[index].mDeviceToAbsoluteTracking
+            found[hand] = [[float(m[r][c]) for c in range(4)] for r in range(3)]
+        return found
+
+    def left_eye(self) -> tuple[list[list[float]], tuple[float, float, float, float]]:
+        """左眼相对头显的 3x4 矩阵，和投影的四个正切（左、右、上、下；上为负、下为正）。"""
+        openvr = self.vr
+        m = self.system.getEyeToHeadTransform(openvr.Eye_Left)
+        eye = [[float(m[r][c]) for c in range(4)] for r in range(3)]
+        left, right, top, bottom = self.system.getProjectionRaw(openvr.Eye_Left)
+        return eye, (float(left), float(right), float(top), float(bottom))
+
+    def mirror_view(self, device: int) -> int:
+        """左眼画面（合成后、未畸变）的 `ID3D11ShaderResourceView*`；用完要 `release_mirror`。
+
+        pyopenvr 包装的这两个函数把指针再取了一次地址，直接走函数表。
+        """
+        openvr = self.vr
+        compositor = openvr.VRCompositor()
+        view = ctypes.c_void_p()
+        error = compositor.function_table.getMirrorTextureD3D11(
+            openvr.Eye_Left, ctypes.c_void_p(device), ctypes.byref(view))
+        if error:
+            raise VrError(f"取不到 VR 画面（CompositorError {int(error)}）")
+        return int(view.value or 0)
+
+    def release_mirror(self, view: int) -> None:
+        if view:
+            self.vr.VRCompositor().function_table.releaseMirrorTextureD3D11(
+                ctypes.c_void_p(view))
+
     def triggers(self) -> dict[str, bool]:
         if self.input is None:
             return dict.fromkeys(HANDS, False)
@@ -165,9 +212,49 @@ class OpenVrBackend:
 
     # ---------- 叠加层 ----------
     def create_bar(self) -> int:
-        handle = self.overlay.createOverlay(BAR_KEY, "LCSAY")
+        return self.create_overlay(BAR_KEY, "LCSAY")
+
+    def create_overlay(self, key: str, name: str) -> int:
+        handle = self.overlay.createOverlay(key, name)
         self._handles.append(handle)
         return handle
+
+    def _matrix(self, rows: list[list[float]]) -> Any:
+        transform = self.vr.HmdMatrix34_t()
+        for r in range(3):
+            for c in range(4):
+                transform[r][c] = float(rows[r][c])
+        return transform
+
+    def place_absolute(self, handle: int, matrix: list[list[float]], width_m: float) -> None:
+        """固定在空间里（站立坐标系），转头不跟着动。"""
+        self.overlay.setOverlayWidthInMeters(handle, width_m)
+        self.overlay.setOverlayTransformAbsolute(
+            handle, self.vr.TrackingUniverseStanding, self._matrix(matrix))
+
+    def place_on_hand(self, handle: int, hand: str, matrix: list[list[float]],
+                      width_m: float) -> bool:
+        """挂在手柄上；手柄没连上返回 False。"""
+        openvr = self.vr
+        role = (openvr.TrackedControllerRole_LeftHand if hand == "left"
+                else openvr.TrackedControllerRole_RightHand)
+        index = self.system.getTrackedDeviceIndexForControllerRole(role)
+        if index >= openvr.k_unMaxTrackedDeviceCount:
+            return False
+        self.overlay.setOverlayWidthInMeters(handle, width_m)
+        self.overlay.setOverlayTransformTrackedDeviceRelative(handle, index,
+                                                               self._matrix(matrix))
+        return True
+
+    def set_sort_order(self, handle: int, order: int) -> None:
+        self.overlay.setOverlaySortOrder(handle, order)
+
+    def image_data(self, handle: int) -> tuple[int, int, bytes]:
+        """回读叠加层当前的画面（RGBA）。只给自检用：确认 SteamVR 真拿到了图。"""
+        size = 4096 * 4096 * 4
+        buffer = (ctypes.c_ubyte * size)()
+        width, height = self.overlay.getOverlayImageData(handle, buffer, size)
+        return width, height, bytes(buffer[:width * height * 4])
 
     def create_dashboard(self, icon: Path, width_m: float) -> int:
         openvr = self.vr
