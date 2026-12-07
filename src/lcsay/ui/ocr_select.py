@@ -1,4 +1,7 @@
-"""框选覆盖层：每块屏幕一层半透明遮罩，拖出一个矩形 = 一块识别区域，Esc 取消。
+"""框选覆盖层：每块屏幕一层遮罩，拖出一个矩形 = 一块识别区域，Esc 取消。
+
+唤起的那一刻先抓一张整个虚拟屏幕，覆盖层铺的是这张定格图，识别用的也是从它上面
+裁下来的像素 —— 框的过程中画面不动，看到什么就识别什么。抓不到时退回半透明遮罩。
 
 坐标有两套：
 - 画框、摆结果窗口用 Qt 的逻辑坐标
@@ -9,17 +12,31 @@
 from __future__ import annotations
 
 import ctypes
+import logging
 import sys
 from collections.abc import Callable
 from ctypes import wintypes
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
+import numpy as np
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt
-from PySide6.QtGui import QColor, QCursor, QFont, QGuiApplication, QPainter, QPen, QScreen
+from PySide6.QtGui import (
+    QColor,
+    QCursor,
+    QFont,
+    QGuiApplication,
+    QImage,
+    QPainter,
+    QPen,
+    QScreen,
+)
 from PySide6.QtWidgets import QWidget
 
 from ..i18n import tr
+from ..screen import grab, virtual_screen
 from .theme import current_tokens
+
+log = logging.getLogger("ui.ocr")
 
 MIN_SIDE = 16                 # 只点了一下（框比这小）就当取消
 HINT = "拖动鼠标框住要识别的区域，Esc 取消"
@@ -31,6 +48,8 @@ class Selection:
 
     physical: tuple[int, int, int, int]       # left, top, right, bottom（物理像素）
     logical: QRect                             # 全局逻辑坐标
+    # 从定格图上裁下的 BGR 像素；没抓到定格图时是 None，由引擎现抓
+    frame: np.ndarray | None = field(default=None, compare=False)
 
 
 def cursor_physical(fallback: QPoint, screen: QScreen | None) -> tuple[int, int]:
@@ -44,6 +63,57 @@ def cursor_physical(fallback: QPoint, screen: QScreen | None) -> tuple[int, int]
             pass
     ratio = screen.devicePixelRatio() if screen is not None else 1.0
     return round(fallback.x() * ratio), round(fallback.y() * ratio)
+
+
+def window_physical(hwnd: int) -> tuple[int, int, int, int] | None:
+    """窗口在虚拟屏幕上的物理像素矩形。各屏缩放不同时，自己按比例换算会错位。"""
+    if sys.platform != "win32":
+        return None
+    try:
+        rect = wintypes.RECT()
+        if ctypes.windll.user32.GetWindowRect(wintypes.HWND(hwnd), ctypes.byref(rect)):
+            return rect.left, rect.top, rect.right, rect.bottom
+    except Exception:                           # noqa: BLE001
+        pass
+    return None
+
+
+class Snapshot:
+    """唤起框选那一刻的整个虚拟屏幕。"""
+
+    def __init__(self, frame: np.ndarray, left: int, top: int) -> None:
+        self.frame, self.left, self.top = frame, left, top
+        height, width = frame.shape[:2]
+        # 转一次 RGB32：拖动时每次重画都要贴它，别让 Qt 每次现转
+        self.image = QImage(frame.data, width, height, width * 3,
+                            QImage.Format.Format_BGR888).convertToFormat(
+                                QImage.Format.Format_RGB32)
+
+    @classmethod
+    def take(cls) -> Snapshot | None:
+        if sys.platform != "win32":
+            return None
+        try:
+            left, top, _width, _height = virtual_screen()
+            frame = grab(None)
+        except Exception as exc:                # noqa: BLE001
+            log.info("定格画面失败：%s", exc)
+            return None
+        return None if frame is None else cls(frame, left, top)
+
+    def source(self, rect: tuple[int, int, int, int]) -> QRectF:
+        """虚拟屏幕物理矩形 → 定格图里的区域。"""
+        x0, y0, x1, y1 = rect
+        return QRectF(x0 - self.left, y0 - self.top, x1 - x0, y1 - y0)
+
+    def crop(self, rect: tuple[int, int, int, int]) -> np.ndarray | None:
+        x0, y0, x1, y1 = rect
+        height, width = self.frame.shape[:2]
+        x0, x1 = (min(max(v - self.left, 0), width) for v in (x0, x1))
+        y0, y1 = (min(max(v - self.top, 0), height) for v in (y0, y1))
+        if x1 - x0 < 8 or y1 - y0 < 8:
+            return None
+        return self.frame[y0:y1, x0:x1].copy()
 
 
 class _ScreenLayer(QWidget):
@@ -68,12 +138,23 @@ class _ScreenLayer(QWidget):
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        shot = self.picker.shot
+        rect = window_physical(int(self.winId())) if shot is not None else None
+        source = shot.source(rect) if rect is not None else None
+        if source is not None:
+            painter.drawImage(QRectF(self.rect()), shot.image, source)
         painter.fillRect(self.rect(), QColor(0, 0, 0, 90))
         if self.armed:
             box = QRect(self.start, self.current).normalized()
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
-            painter.fillRect(box, Qt.GlobalColor.transparent)
-            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            if source is not None:              # 选区里露出没压暗的定格图
+                painter.save()
+                painter.setClipRect(box)
+                painter.drawImage(QRectF(self.rect()), shot.image, source)
+                painter.restore()
+            else:                               # 没有定格图：挖个洞露出实时画面
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_Clear)
+                painter.fillRect(box, Qt.GlobalColor.transparent)
+                painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
             painter.fillRect(box, QColor(77, 163, 255, 28))
             painter.setPen(QPen(QColor(current_tokens().accent), 2))
             painter.drawRect(QRectF(box).adjusted(1, 1, -1, -1))
@@ -118,7 +199,9 @@ class _ScreenLayer(QWidget):
         if local.width() < MIN_SIDE or local.height() < MIN_SIDE:
             self.picker.cancel()                # 只点了一下：当取消
             return
-        self.picker.finish(Selection(physical=physical, logical=logical))
+        shot = self.picker.shot
+        frame = shot.crop(physical) if shot is not None else None
+        self.picker.finish(Selection(physical=physical, logical=logical, frame=frame))
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Escape:
@@ -136,8 +219,10 @@ class RegionPicker:
         self.on_cancel = on_cancel
         self.layers: list[_ScreenLayer] = []
         self.active = False
+        self.shot: Snapshot | None = None
 
     def start(self) -> None:
+        self.shot = Snapshot.take()             # 必须在任何一层覆盖层露面之前
         self.active = True
         cursor_screen = QGuiApplication.screenAt(QCursor.pos())   # 键盘焦点给指针所在那块屏
         for screen in QGuiApplication.screens():
@@ -153,6 +238,7 @@ class RegionPicker:
 
     def _close(self) -> None:
         self.active = False
+        self.shot = None                        # 整屏像素不小，用完就放
         layers, self.layers = self.layers, []
         for layer in layers:
             layer.close()

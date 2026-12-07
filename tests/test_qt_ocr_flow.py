@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from types import SimpleNamespace
 
+import numpy as np
 import pytest
 from PySide6.QtCore import QPoint, QRect, Qt
 
@@ -12,7 +13,7 @@ from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.controllers import ensure_controllers
 from lcsay.ui.ocr_flow import OcrController
-from lcsay.ui.ocr_select import RegionPicker, Selection
+from lcsay.ui.ocr_select import RegionPicker, Selection, Snapshot
 
 
 class FakeRouter:
@@ -35,7 +36,7 @@ def ctx(qtbot, tmp_path, monkeypatch):
     fed: list[tuple] = []
     context.engine = SimpleNamespace(
         router=FakeRouter(),
-        ocr_once=lambda box: {"ok": True, "text": "Start\nOptions", "ms": 42},
+        ocr_once=lambda box, frame=None: {"ok": True, "text": "Start\nOptions", "ms": 42},
         feed_sentence=lambda line, _x, channel, meta: fed.append((line, channel, meta)),
         record_channel_display=lambda *_a: None,
         speaker_active=lambda: False,
@@ -116,6 +117,32 @@ def test_picker_drag_and_click_cancel(qtbot):
     origin = layer.geometry().topLeft()
     assert done[0].logical == QRect(origin + QPoint(40, 40), origin + QPoint(240, 140))
     assert not picker.active
+
+
+def test_snapshot_crop_uses_virtual_screen_origin():
+    frame = np.zeros((100, 200, 3), dtype=np.uint8)
+    frame[10:30, 20:60] = 255
+    shot = Snapshot(frame, left=-100, top=-50)               # 左上方有副屏
+    crop = shot.crop((-80, -40, -40, -20))
+    assert crop.shape == (20, 40, 3) and crop.min() == 255
+    assert shot.crop((90, 40, 500, 500)).shape == (10, 10, 3)   # 出界部分夹掉
+    assert shot.crop((500, 500, 600, 600)) is None
+
+
+def test_picker_freezes_screen_and_hands_over_pixels(qtbot, monkeypatch):
+    frame = np.full((600, 800, 3), 7, dtype=np.uint8)
+    shot = Snapshot(frame, 0, 0)
+    monkeypatch.setattr(Snapshot, "take", classmethod(lambda cls: shot))
+    points = iter([(40, 40), (240, 140)])
+    monkeypatch.setattr("lcsay.ui.ocr_select.cursor_physical", lambda *_a: next(points))
+    done: list[Selection] = []
+    picker = RegionPicker(done.append)
+    picker.start()
+    layer = picker.layers[0]
+    qtbot.mousePress(layer, Qt.MouseButton.LeftButton, pos=QPoint(40, 40))
+    qtbot.mouseRelease(layer, Qt.MouseButton.LeftButton, pos=QPoint(240, 140))
+    assert done[0].frame.shape == (100, 200, 3)
+    assert picker.shot is None
 
 
 def _moved_selection(left: int, top: int) -> Selection:
