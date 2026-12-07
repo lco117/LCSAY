@@ -290,7 +290,7 @@
  "图像识别模型已就绪（{n} 个字符，{s} 秒）": "Modelos OCR listos ({n} caracteres, {s} s)",
  "下载失败：{err}": "Error de descarga: {err}",
  "识别区域已设为 {box}": "Recognition region set to {box}",
- "拖动鼠标框住要识别的区域，Esc 取消": "Arrastra para marcar la zona; Esc cancela",
+ "框选区域 · Esc 取消": "Marca la zona · Esc cancela",
  "框选区域": "Select region",
  "模型已下载": "Modelo descargado",
  "模型未下载": "Modelo no descargado",

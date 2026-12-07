@@ -39,7 +39,7 @@ from .theme import current_tokens
 log = logging.getLogger("ui.ocr")
 
 MIN_SIDE = 16                 # 只点了一下（框比这小）就当取消
-HINT = "拖动鼠标框住要识别的区域，Esc 取消"
+HINT = "框选区域 · Esc 取消"
 
 
 @dataclass(frozen=True)
@@ -162,15 +162,15 @@ class _ScreenLayer(QWidget):
             painter.drawRect(QRectF(box).adjusted(1, 1, -1, -1))
         if self.screen_ref is QGuiApplication.primaryScreen():
             font = QFont()
-            font.setPixelSize(21)
+            font.setPixelSize(12)
             painter.setFont(font)
             text = tr(HINT)
-            width = painter.fontMetrics().horizontalAdvance(text) + 40
-            pill = QRectF((self.width() - width) / 2, 40, width, 44)
+            width = painter.fontMetrics().horizontalAdvance(text) + 20
+            pill = QRectF((self.width() - width) / 2, 12, width, 24)
             painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(15, 20, 26, 200))
-            painter.drawRoundedRect(pill, 22, 22)
-            painter.setPen(QColor("#ffffff"))
+            painter.setBrush(QColor(15, 20, 26, 150))
+            painter.drawRoundedRect(pill, 12, 12)
+            painter.setPen(QColor(255, 255, 255, 200))
             painter.drawText(pill, int(Qt.AlignmentFlag.AlignCenter), text)
         painter.end()
 
