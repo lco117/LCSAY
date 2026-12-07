@@ -57,6 +57,12 @@ class AboutPage(Page):
         form.check("auto_update", "自动更新：后台下载，关闭软件时安装")
         self.body.addWidget(card)
 
+        card = Card("网络代理", parent=self)
+        form = FormBuilder(ctx, card.grid, card)
+        form.spin("translate_proxy_port", "代理端口", 1, 65535, 1, width=90)
+        form.hint("翻译和同声传译要不要走代理，在各自的页面里开。")
+        self.body.addWidget(card)
+
         self.usage_card = Card("隐私", parent=self)
         form = FormBuilder(ctx, self.usage_card.grid, self.usage_card)
         switch = form.check("usage_stats", "发送匿名使用统计（帮助改进 LCSAY）")

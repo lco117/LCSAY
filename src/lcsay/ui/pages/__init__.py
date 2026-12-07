@@ -1,4 +1,4 @@
-"""十二个页面。顺序：首页 / 会话历史 / 统计，然后是识别与翻译、显示与发送、软件三组。"""
+"""十三个页面。顺序：首页 / 会话历史 / 统计，然后是识别与翻译、显示与发送、软件三组。"""
 
 from __future__ import annotations
 
@@ -29,6 +29,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("stats", "stats", "统计"),
     PageSpec("asr", "asr", "语音识别", RECOGNIZE_GROUP),
     PageSpec("speaker", "speaker", "扬声器通道", RECOGNIZE_GROUP),
+    PageSpec("interpret", "interpret", "同声传译", RECOGNIZE_GROUP),
     PageSpec("hotwords", "hotwords", "热词表", RECOGNIZE_GROUP),
     PageSpec("ocr", "ocr", "屏幕翻译", RECOGNIZE_GROUP),
     PageSpec("translate", "translate", "翻译服务", RECOGNIZE_GROUP),
@@ -132,6 +133,10 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .speaker import SpeakerPage
 
         return SpeakerPage(ctx, spec, parent)
+    if spec.key == "interpret":
+        from .interpret import InterpretPage
+
+        return InterpretPage(ctx, spec, parent)
     if spec.key == "hotwords":
         from .hotwords import HotwordsPage
 

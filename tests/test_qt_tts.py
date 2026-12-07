@@ -1,4 +1,4 @@
-"""朗读卡片：默认收起、按状态出提示、静音联动时给改按键触发的按钮。"""
+"""同声传译卡片：按状态和引擎出行、高级选项常开、静音联动时给改按键触发的按钮。"""
 
 from __future__ import annotations
 
@@ -37,20 +37,27 @@ def card(qtbot, tmp_path, monkeypatch):
 
 
 def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
-    assert card.state.isHidden() and card.voice.isHidden()
+    # 关着时声音和高级选项照样能改，只是没有状态行
+    assert card.state.isHidden() and not card.voice.isHidden()
+    assert not card.advanced.isHidden() and not card.output.isHidden()
+    assert not card.test_btn.isEnabled()
     card.switch.setChecked(True)
     assert not card.state.isHidden() and card.cable_row.isHidden()
-    assert card.voice.isHidden() and not card.trigger_row.isHidden()
-    card.more_btn.setChecked(True)
-    assert not card.voice.isHidden() and card.cable_row.isHidden()
+    assert card.state.text() == "正在输出到「CABLE Input」。" and card.test_btn.isEnabled()
+    assert not card.trigger_row.isHidden()
     card.trigger_btn.click()
     assert card.ctx.settings.mode == "ptt" and card.trigger_row.isHidden()
+    card.advanced_form.widgets["tts_volume"].setValue(0)
+    assert card.ctx.settings.tts_volume == 0.05
     assert card.online_note.isHidden()
     card.ctx.settings.tts_engine = "fish"
     card.reload_choices()
     assert not card.online_note.isHidden() and "Fish Audio" in card.online_note.text()
-    assert all(not w.isHidden() for w in card.fish_widgets)
+    assert all(not w.isHidden() for w in card.fish_widgets + card.online_widgets)
     assert card.voice.isHidden() and card.edge_voice.isHidden()
+    card.form.widgets["tts_proxy_enabled"].setChecked(True)
+    assert card.ctx.settings.tts_proxy == "http://127.0.0.1:7897"
+    assert card.ctx.settings.translate_proxy == ""              # 两个开关各管各的
     monkeypatch.setattr(card.ctx.engine.tts, "status", ("no_cable", ""))
     card._tick()
     assert not card.cable_row.isHidden() and "虚拟声卡" in card.state.text()

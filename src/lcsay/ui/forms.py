@@ -32,7 +32,7 @@ from ..i18n import tr
 from ..settings import LANG_LABELS
 from ..ui_common import HELP_TIPS
 from .context import AppContext
-from .widgets.controls import Combo, DoubleSpinBox, HelpDot, SpinBox, ToggleSwitch
+from .widgets.controls import Combo, DoubleSpinBox, HelpDot, Slider, SpinBox, ToggleSwitch
 
 OnChange = Callable[[Any], None] | None
 #: 行首标签超过这么宽就折行
@@ -309,6 +309,36 @@ class FormBuilder:
         if text is not None:
             self.add_row(text, box, stretch=False)
         return box
+
+    def slider(self, key: str, text: str, low: float, high: float, step: float,
+               show: Callable[[float], str], width: int = 240) -> Slider:
+        """小数设置项的滑块；右边跟着当前值。"""
+        bar = Slider(self.parent)
+        bar.setRange(0, round((high - low) / step))
+        bar.setFixedWidth(width)
+        value_label = QLabel("", self.parent)
+        value_label.setMinimumWidth(48)
+
+        def value_at(position: int) -> float:
+            return round(low + position * step, 4)
+
+        def load() -> None:
+            current = float(getattr(self.ctx.settings, key))
+            bar.blockSignals(True)
+            bar.setValue(round((current - low) / step))
+            bar.blockSignals(False)
+            value_label.setText(show(current))
+
+        def moved(position: int) -> None:
+            value_label.setText(show(value_at(position)))
+            self._set(key, value_at(position), None)
+
+        load()
+        bar.valueChanged.connect(moved)
+        self._loaders.append(load)
+        self.widgets[key] = bar
+        self.add_row(text, hbox(bar, value_label, -1))
+        return bar
 
     def combo(self, key: str, text: str | None, options: Sequence[tuple[Any, str]],
               on_change: OnChange = None, translate: bool = True,

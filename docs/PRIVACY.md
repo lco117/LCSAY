@@ -14,7 +14,7 @@ Microsoft.
 | Recognized text + translation | Sent to the endpoint you configure; by default the public `index-translate.bilibili.com` | — | On the Translation service page, switch the engine to a local/LAN OpenAI-compatible endpoint |
 | Same, with DeepL / Google selected | Sent to `api.deepl.com` (`api-free.deepl.com` for Free keys) or `translation.googleapis.com` with your API key, under their terms | — | Switch to another engine |
 | Source + translation per sentence | No network | `%LOCALAPPDATA%\LCSAY\history.jsonl` (plain JSONL, no size cap) | The Home table only shows this run; to really delete the data, remove the file or make it read-only |
-| Text read aloud (off by default; the default engine is local) | Sent to Microsoft with Edge TTS, to Fish Audio with Fish Audio | Not stored separately | “Voice engine” under Read aloud on the Send & overlay page |
+| Text read aloud (off by default; the default engine is local) | Sent to Microsoft with Edge TTS, to Fish Audio with Fish Audio | Not stored separately | “Voice engine” on the Interpreter page |
 | Session history (text, time, channel and label of each line) | No network | `%LOCALAPPDATA%\LCSAY\history\history.db` (SQLite, not encrypted) | Turn off “Keep session history” under History → Recording settings; delete past sessions one by one |
 | Audio of each line (off by default) | No network | `history\audio\` (16 kHz WAV, not encrypted); kept 30 days and at most 2 GB by default, adjustable, any session can be kept forever | “Save audio of each line” on the same page |
 | Other people's voiceprints and sample clips (off by default) | No network | Vectors in `history.db`, each with a clip of a few seconds in `history\voices\` | “Identify speakers on the speaker channel” on the Speaker channel page; every sample and every person can be deleted |
@@ -65,5 +65,5 @@ A few honest notes:
 - **The other status dots look only at this PC**: process names, which process holds a UDP port,
   and the audio device list; read-only and never sent anywhere.
 - **Mute sync** (the default trigger) receives VRChat's mute state on `127.0.0.1:9001` while selected.
-- **Translation proxy** (off by default) routes remote translation requests through your local
-  port; that proxy program can see where they connect.
+- **Translation proxy** (off by default) routes remote translation requests (and, with its own
+  switch, online speech requests) through your local port; that proxy program can see where they connect.

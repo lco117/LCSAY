@@ -249,7 +249,7 @@ class TtsService:
 
     def _online(self, engine: str, text: str) -> Iterator:
         s = self._settings()
-        proxy = str(getattr(s, "translate_proxy", "") or "")
+        proxy = str(getattr(s, "tts_proxy", "") or "")
         if engine == "fish":
             port = int(getattr(s, "translate_proxy_port", 0) or 0)
             return self._fish(text, s.fish_api_key, s.tts_fish_ref, s.tts_fish_model,

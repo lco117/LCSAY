@@ -1,4 +1,4 @@
-"""语音识别页：麦克风、触发方式、实时字幕、识别模型下载/加载。
+"""语音识别页：麦克风、触发方式、识别模型下载/加载、实时字幕。
 """
 
 from __future__ import annotations
@@ -37,8 +37,8 @@ class AsrPage(Page):
         self._host_devices: list[dict] = []
         self._build_microphone()
         self._build_trigger()
-        self._build_caption()
         self._build_model()
+        self._build_caption()
         self.body.addStretch(1)
         self.models.changed.connect(self._render_model)
         self._render_model()

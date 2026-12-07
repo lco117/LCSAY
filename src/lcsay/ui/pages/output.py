@@ -1,4 +1,4 @@
-"""发送与悬浮条页：VRChat 气泡（OSC 与翻页）、剪贴板与自动粘贴、声音输出、朗读、底部悬浮条。
+"""发送与悬浮条页：VRChat 气泡（OSC 与翻页）、剪贴板与自动粘贴、声音输出、底部悬浮条。
 """
 
 from __future__ import annotations
@@ -17,7 +17,6 @@ from ...ui_common import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import fill_output_combo, output_combo
-from ..widgets.tts_card import TtsCard
 from . import Page, PageSpec
 
 
@@ -69,9 +68,6 @@ class OutputPage(Page):
         form.hint("试听麦克风、回放录音、监听朗读都用它；和扬声器通道监听哪个设备互不影响。")
         self.body.addWidget(card)
 
-        self.tts_card = TtsCard(ctx, self)
-        self.body.addWidget(self.tts_card)
-
         # ---- 底部悬浮条：「看着不满意随手改」的一组，向导最后一步也指着这里 ----
         card = Card("底部悬浮条", parent=self)
         self.overlay_card = card
@@ -97,7 +93,6 @@ class OutputPage(Page):
 
     def on_shown(self) -> None:
         fill_output_combo(self.ctx, self.output_device)     # 插拔过设备也跟上
-        self.tts_card.reload_choices()
 
     def _open_osc_guide(self) -> None:
         host = self.ctx.host

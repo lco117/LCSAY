@@ -135,8 +135,8 @@ translation.
 
 ### UI and themes
 
-Twelve pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
-recognition, Speaker channel, Hotwords, Screen translation, Translation service**; under "Display & send"
+Thirteen pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
+recognition, Speaker channel, Interpreter, Hotwords, Screen translation, Translation service**; under "Display & send"
 **Send & overlay, VR headset**; under "App" **Log, General & about**. It collapses to icons. Dark and light themes, toggled in the title bar,
 dark by default.
 
@@ -227,10 +227,11 @@ name. No network, no login, and the list is not saved.
 
 See [Privacy and data flow](PRIVACY.md) for what is stored and how it is cleaned up.
 
-### Read aloud (TTS)
+### Interpreter (read aloud)
 
-Turn it on from the Send & overlay page and the translation of what you say is spoken with a Windows
-voice so others can hear it. Off by default.
+Turn it on from the Interpreter page and the translation of what you say is spoken with a Windows
+voice so others can hear it. Off by default. “Setup steps” on that page walks through the VB-CABLE
+route and has the download button.
 
 - **No mixer software**: install [VB-CABLE](https://vb-audio.com/Cable/) (restart the PC afterwards)
   and choose “CABLE Output” as your mic in VRChat. The app sends your real microphone and the speech
@@ -240,13 +241,15 @@ voice so others can hear it. Off by default.
   bus. Your voice never goes through the app. The recognition mic must carry voice only, or the app
   recognizes its own speech; the “Test” button checks this.
 - **Keep your mic on**: speech starts about a second after you finish. With mute-synced triggering,
-  muting cuts others off from it; switch to hotkey triggering.
-- The voice follows the target language, or pick one under Advanced. Add missing languages in Windows
+  muting cuts others off from it; please switch to hotkey triggering.
+- The voice follows the target language, or pick one yourself; speed, volume and the output device are
+  on the Advanced card. Add missing languages in Windows
   speech settings.
 - **Engine**: Windows voices by default (local and fastest). Edge TTS and Fish Audio sound more natural
   but send the translation to Microsoft or Fish Audio and are slower. Edge uses an unofficial endpoint
   that may stop working. Fish needs your own API key (or the FISHAUDIO_API_KEY variable) and starts with the free model and a default
   voice; paste a fish.audio link or ID into “Voice ID” to change it. On failure the Windows voice is used.
+  To send an online engine through a proxy, turn on its local-proxy switch on the same page.
 - Stop speaking with the button or Shift+Alt+X. More than 15 s of backlog drops the old audio.
 
 ### Screen translation
@@ -423,10 +426,11 @@ Choose "DeepL" or "Google Translate" in the engine list, enter your own API key 
 
 ### Translation proxy
 
-Turn on "Send translation requests through a local proxy port" on the Translation service page and set the
-port (Clash commonly uses `7897`). Remote translation endpoints, DeepL and Google included, then
+Set the port on the General & about page (Clash commonly uses `7897`), then turn on "Send translation
+requests through a local proxy port" on the Translation service page. Remote translation endpoints, DeepL and Google included, then
 go through `http://127.0.0.1:<port>`; local and LAN addresses still connect directly. When off,
-the system proxy applies. Model downloads and updates are not affected.
+the system proxy applies. The Interpreter's online engines have their own switch. Model downloads and
+updates are not affected.
 
 ## Command line
 

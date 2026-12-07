@@ -502,6 +502,7 @@ class Settings:
     tts_rate: float = 1.0
     tts_volume: float = 1.0
     tts_stop_hotkey: str = "shift+alt+x"  # 只在朗读开着时注册
+    tts_proxy_enabled: bool = False      # 在线朗读走本机代理端口（端口同翻译）
 
     # ---- 识别 ----
     # 默认 vulkan：实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，字幕才跟得上；
@@ -1051,6 +1052,13 @@ class Settings:
     def translate_proxy(self) -> str:
         """翻译请求用的代理地址；没开时是空串（= 跟随系统代理）。"""
         if not self.translate_proxy_enabled:
+            return ""
+        return f"http://127.0.0.1:{int(self.translate_proxy_port)}"
+
+    @property
+    def tts_proxy(self) -> str:
+        """在线朗读用的代理地址；没开时是空串（= 跟随系统代理）。"""
+        if not self.tts_proxy_enabled:
             return ""
         return f"http://127.0.0.1:{int(self.translate_proxy_port)}"
 

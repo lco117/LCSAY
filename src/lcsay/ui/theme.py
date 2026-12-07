@@ -303,6 +303,14 @@ QProgressBar {{
 }}
 QProgressBar::chunk {{ background: {t.accent}; border-radius: 3px; }}
 
+QSlider[role="setting"]::groove:horizontal {{
+    height: 4px; background: {t.track}; border-radius: 2px;
+}}
+QSlider[role="setting"]::sub-page:horizontal {{ background: {t.accent}; border-radius: 2px; }}
+QSlider[role="setting"]::handle:horizontal {{
+    width: 14px; margin: -5px 0; border-radius: 7px; background: {t.accent};
+}}
+
 /* ---- 会话历史 ---- */
 QFrame[role="session"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;

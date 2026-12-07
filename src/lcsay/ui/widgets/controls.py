@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QComboBox,
     QDoubleSpinBox,
     QSizePolicy,
+    QSlider,
     QSpinBox,
     QWidget,
 )
@@ -176,6 +177,16 @@ class _NoWheelMixin:
             base(event)
         else:
             event.ignore()
+
+
+class Slider(QSlider, _NoWheelMixin):
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(Qt.Orientation.Horizontal, parent)
+        self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
+        self.setProperty("role", "setting")
+
+    def wheelEvent(self, event: QWheelEvent) -> None:
+        self._wheel(event, super().wheelEvent)
 
 
 class Combo(QComboBox, _NoWheelMixin):
