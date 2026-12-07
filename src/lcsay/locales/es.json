@@ -991,5 +991,13 @@
   "SenseVoice 只用 CPU、不占显卡；只认中文、英语、日语、韩语、粤语，不支持热词。": "SenseVoice solo usa la CPU y no toca la tarjeta gráfica. Solo entiende chino, inglés, japonés, coreano y cantonés, y no admite palabras clave.",
   "当前源语言（{langs}）不在其中，会识别不准，建议换回 Qwen3-ASR。": "Tu idioma de origen ({langs}) no está entre ellos, así que el reconocimiento será malo. Mejor vuelve a Qwen3-ASR.",
   "当前识别后端是 SenseVoice，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。": "El backend ASR es SenseVoice, que no admite palabras clave, así que esta lista no tiene efecto por ahora (se conserva). Vuelve a Qwen3-ASR en la página Reconocer voz para usarla de nuevo.",
-  "SenseVoice 不支持热词，这张表现在不生效。": "SenseVoice no admite palabras clave, así que esta lista no tiene efecto ahora."
+  "SenseVoice 不支持热词，这张表现在不生效。": "SenseVoice no admite palabras clave, así que esta lista no tiene efecto ahora.",
+  "Edge 在线识别（几乎不占本机，随时可能失效）": "Reconocimiento en línea de Edge (casi sin carga local, puede dejar de funcionar en cualquier momento)",
+  "Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要能直连微软，不支持热词。字幕关着时也是边说边识别，只是不显示。": "El reconocimiento en línea de Edge envía tu voz a los servidores de Microsoft, así que apenas usa la CPU o la tarjeta gráfica: ideal para PCs modestos. Usa una interfaz interna del navegador Edge, no un servicio oficial, así que puede dejar de funcionar en cuanto Microsoft la cambie. Necesita conexión directa con Microsoft y no admite palabras clave. Aunque los subtítulos en vivo estén apagados, reconoce mientras hablas; solo no los muestra.",
+  "当前源语言（{langs}）Edge 在线识别不支持，建议换回 Qwen3-ASR。": "El reconocimiento en línea de Edge no admite tu idioma de origen ({langs}). Mejor vuelve a Qwen3-ASR.",
+  "当前识别后端是 Edge 在线识别，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。": "El backend ASR es el reconocimiento en línea de Edge, que no admite palabras clave, así que esta lista no tiene efecto por ahora (se conserva). Vuelve a Qwen3-ASR en la página Reconocer voz para usarla de nuevo.",
+  "Edge 在线识别不支持热词，这张表现在不生效。": "El reconocimiento en línea de Edge no admite palabras clave, así que esta lista no tiene efecto ahora.",
+  "已连接 · Edge 在线识别": "Conectado · Reconocimiento en línea de Edge",
+  "在线识别 · 无需下载": "En línea · no hay nada que descargar",
+  "不用下载模型；点「加载模型」会先连一次微软语音服务，确认连得上。": "No hay modelo que descargar. «Cargar modelo» se conecta una vez al servicio de voz de Microsoft para comprobar que responde."
 }

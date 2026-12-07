@@ -9,6 +9,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from ...audio import list_devices, match_input_device
+from ...edge_asr import supported_language as edge_supported
 from ...i18n import tr
 from ...sensevoice import supported_language
 from ...settings import LANG_LABELS
@@ -125,23 +126,29 @@ class AsrPage(Page):
         self._show_backend_note()
 
     def _show_backend_note(self) -> None:
-        """选了 SenseVoice：说清它的取舍；源语言不在它认得的五种里就直说。"""
+        """选了 SenseVoice / Edge：说清它的取舍；源语言它不认就直说。"""
         s = self.ctx.settings
-        sensevoice = s.asr_backend == "sensevoice"
+        backend = s.asr_backend
+        other = backend in ("sensevoice", "edge")
         for widget in self._qwen_only:
-            widget.setVisible(not sensevoice)
-        if not sensevoice:
+            widget.setVisible(not other)
+        if not other:
             self.backend_note.setVisible(False)
             return
-        text = tr("SenseVoice 只用 CPU、不占显卡；只认中文、英语、日语、韩语、粤语，不支持热词。")
         codes = [s.source_lang] + ([s.speaker_source_lang] if s.speaker_enabled else [])
-        bad = [c for c in dict.fromkeys(codes) if not supported_language(c)]
-        if bad:
+        if backend == "edge":
+            text = tr("Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要能直连微软，不支持热词。字幕关着时也是边说边识别，只是不显示。")  # noqa: E501
+            bad = [c for c in dict.fromkeys(codes) if not edge_supported(c)]
             names = " / ".join(tr(LANG_LABELS.get(c, c)) for c in bad)
-            text += " " + tr("当前源语言（{langs}）不在其中，会识别不准，建议换回 Qwen3-ASR。", langs=names)  # noqa: E501
-            self.backend_note.setProperty("role", "danger")
+            if bad:
+                text += " " + tr("当前源语言（{langs}）Edge 在线识别不支持，建议换回 Qwen3-ASR。", langs=names)  # noqa: E501
         else:
-            self.backend_note.setProperty("role", "hint")
+            text = tr("SenseVoice 只用 CPU、不占显卡；只认中文、英语、日语、韩语、粤语，不支持热词。")  # noqa: E501
+            bad = [c for c in dict.fromkeys(codes) if not supported_language(c)]
+            names = " / ".join(tr(LANG_LABELS.get(c, c)) for c in bad)
+            if bad:
+                text += " " + tr("当前源语言（{langs}）不在其中，会识别不准，建议换回 Qwen3-ASR。", langs=names)  # noqa: E501
+        self.backend_note.setProperty("role", "danger" if bad else "hint")
         style = self.backend_note.style()
         style.unpolish(self.backend_note)
         style.polish(self.backend_note)
@@ -288,7 +295,7 @@ class AsrPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         self.backend_combo = form.combo(
             "asr_backend", "识别后端",
-            [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan", "sensevoice")],
+            [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan", "sensevoice", "edge")],
             on_change=self._on_backend_picked)
         self.backend_note = form.hint("")
         self.backend_note.setWordWrap(True)

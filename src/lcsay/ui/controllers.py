@@ -14,7 +14,7 @@ from dataclasses import dataclass
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import asr_bench, gpulib, speaker_models
-from ..asr import SENSEVOICE
+from ..asr import EDGE, SENSEVOICE
 from ..engine import PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
@@ -84,7 +84,14 @@ class ModelController(QObject):
         running = bool(self.downloader.running)
         engine = self.ctx.engine
         gpu_missing = gpulib.needed(wanted)
-        if running:
+        if wanted == EDGE:
+            # 在线识别：没有模型要下载，「加载」就是先连一次微软确认连得上
+            loaded = engine is not None and engine.asr is not None
+            v.label = tr("已连接 · Edge 在线识别") if loaded else tr("在线识别 · 无需下载")
+            v.hint = "" if loaded else tr("不用下载模型；点「加载模型」会先连一次微软语音服务，确认连得上。")  # noqa: E501
+            v.busy, v.percent, v.can_download, v.can_cancel = False, 100.0 if loaded else 0.0, False, False  # noqa: E501
+            v.load_text = "重新加载" if loaded else "加载模型"
+        elif running:
             v.label = tr("正在下载 · {size}", size=status["size_label"])
             v.can_download = False
             v.can_cancel = not self._cancelled
@@ -172,7 +179,7 @@ class ModelController(QObject):
         engine = self.ctx.engine
         # 测的是 Qwen3-ASR 显卡 / CPU 哪个快；选了 SenseVoice 就跟它没关系
         return (engine is not None and not self.ctx.settings.asr_recommended
-                and self.ctx.settings.asr_backend != SENSEVOICE
+                and self.ctx.settings.asr_backend not in (SENSEVOICE, EDGE)
                 and not self.loading and not self.downloader.running
                 and engine.phase != PHASE_RECORDING and model_status()["present"]
                 and gpulib.effective_backend("vulkan")[0] == "vulkan")

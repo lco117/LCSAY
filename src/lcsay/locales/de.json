@@ -991,5 +991,13 @@
   "SenseVoice 只用 CPU、不占显卡；只认中文、英语、日语、韩语、粤语，不支持热词。": "SenseVoice läuft nur auf der CPU und lässt die Grafikkarte in Ruhe. Es versteht nur Chinesisch, Englisch, Japanisch, Koreanisch und Kantonesisch und unterstützt keine Hotwords.",
   "当前源语言（{langs}）不在其中，会识别不准，建议换回 Qwen3-ASR。": "Deine Ausgangssprache ({langs}) gehört nicht dazu, die Erkennung wird ungenau. Wechsle lieber zurück zu Qwen3-ASR.",
   "当前识别后端是 SenseVoice，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。": "Das ASR-Backend ist SenseVoice und unterstützt keine Hotwords, daher wirkt diese Liste gerade nicht (sie bleibt erhalten). Wechsle auf der Seite „Spracherkennung“ zurück zu Qwen3-ASR, dann gilt sie wieder.",
-  "SenseVoice 不支持热词，这张表现在不生效。": "SenseVoice unterstützt keine Hotwords, daher wirkt diese Liste gerade nicht."
+  "SenseVoice 不支持热词，这张表现在不生效。": "SenseVoice unterstützt keine Hotwords, daher wirkt diese Liste gerade nicht.",
+  "Edge 在线识别（几乎不占本机，随时可能失效）": "Edge-Onlineerkennung (kaum lokale Last, kann jederzeit ausfallen)",
+  "Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要能直连微软，不支持热词。字幕关着时也是边说边识别，只是不显示。": "Die Edge-Onlineerkennung schickt deine Stimme an Microsofts Server und belastet CPU und Grafikkarte daher kaum – gut für schwächere PCs. Sie nutzt eine interne Schnittstelle des Edge-Browsers und keinen offiziellen Dienst, kann also jederzeit ausfallen, wenn Microsoft etwas ändert. Sie braucht eine direkte Verbindung zu Microsoft und unterstützt keine Hotwords. Auch bei ausgeschalteten Live-Untertiteln wird beim Sprechen erkannt, nur nicht angezeigt.",
+  "当前源语言（{langs}）Edge 在线识别不支持，建议换回 Qwen3-ASR。": "Die Edge-Onlineerkennung unterstützt deine Ausgangssprache ({langs}) nicht. Wechsle lieber zurück zu Qwen3-ASR.",
+  "当前识别后端是 Edge 在线识别，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。": "Das ASR-Backend ist die Edge-Onlineerkennung und unterstützt keine Hotwords, daher wirkt diese Liste gerade nicht (sie bleibt erhalten). Wechsle auf der Seite „Spracherkennung“ zurück zu Qwen3-ASR, dann gilt sie wieder.",
+  "Edge 在线识别不支持热词，这张表现在不生效。": "Die Edge-Onlineerkennung unterstützt keine Hotwords, daher wirkt diese Liste gerade nicht.",
+  "已连接 · Edge 在线识别": "Verbunden · Edge-Onlineerkennung",
+  "在线识别 · 无需下载": "Online · kein Download nötig",
+  "不用下载模型；点「加载模型」会先连一次微软语音服务，确认连得上。": "Kein Modell nötig. „Modell laden“ verbindet sich einmal mit Microsofts Sprachdienst, um zu prüfen, ob er erreichbar ist."
 }

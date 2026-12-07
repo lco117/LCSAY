@@ -34,7 +34,7 @@ def _asr_page(qtbot, ctx):
 def test_backend_combo_offers_sensevoice(qtbot, ctx):
     page = _asr_page(qtbot, ctx)
     keys = [page.backend_combo.itemData(i) for i in range(page.backend_combo.count())]
-    assert keys == ["cpu", "vulkan", "sensevoice"]
+    assert keys == ["cpu", "vulkan", "sensevoice", "edge"]
 
 
 def test_sensevoice_note_and_qwen_rows(qtbot, ctx):

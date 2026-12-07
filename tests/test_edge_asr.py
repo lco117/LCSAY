@@ -1,0 +1,303 @@
+"""Edge 在线识别：报文、WebSocket 帧、流式句界、引擎接线。全程假服务器，不联网。"""
+
+from __future__ import annotations
+
+import struct
+import threading
+import time
+
+import numpy as np
+import pytest
+
+from lcsay import edge_asr, models
+from lcsay.edge_asr import (
+    EdgeASR,
+    EdgeStream,
+    WebSocket,
+    audio_message,
+    parse_message,
+    sec_ms_gec,
+    text_message,
+)
+from lcsay.engine import Engine, new_stream, rolling_config, streaming_only
+from lcsay.settings import Settings
+from lcsay.stream_asr import RollingStreamASR
+
+
+@pytest.fixture
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    return tmp_path
+
+
+# ---------------------------------------------------------------- 报文
+def test_gec_is_stable_within_five_minutes():
+    base = 1_800_000_000 - (1_800_000_000 + 11644473600) % 300
+    assert sec_ms_gec(base) == sec_ms_gec(base + 299)
+    assert sec_ms_gec(base) != sec_ms_gec(base + 300)
+    assert len(sec_ms_gec(base)) == 64 and sec_ms_gec(base).isupper()
+
+
+def test_messages_round_trip():
+    path, data = parse_message(text_message("speech.hypothesis", {"Text": "你好"}, "r1"))
+    assert (path, data) == ("speech.hypothesis", {"Text": "你好"})
+    raw = audio_message("r1", b"\x01\x02", "audio/x-wav")
+    n = struct.unpack(">H", raw[:2])[0]
+    head = raw[2:2 + n].decode()
+    assert "Path:audio" in head and "X-RequestId:r1" in head and raw[2 + n:] == b"\x01\x02"
+    assert parse_message(b"\x00") == ("", {})
+
+
+def test_locales_and_support():
+    assert edge_asr.locale_for("zh") == "zh-CN" and edge_asr.locale_for("ja") == "ja-JP"
+    assert edge_asr.supported_language("fr")
+    assert not edge_asr.supported_language("xx-custom")
+
+
+# ---------------------------------------------------------------- WebSocket 帧
+class _Sock:
+    def __init__(self, data: bytes) -> None:
+        self.data = data
+        self.sent: list[bytes] = []
+        self.reads = 0
+
+    def recv(self, _n):
+        self.reads += 1
+        if not self.data:
+            raise TimeoutError
+        chunk, self.data = self.data[:3], self.data[3:]   # 故意一次只给 3 字节
+        return chunk
+
+    def settimeout(self, _t):
+        pass
+
+    def sendall(self, b):
+        self.sent.append(b)
+
+    def close(self):
+        pass
+
+
+def _ws(data: bytes) -> WebSocket:
+    ws = WebSocket.__new__(WebSocket)
+    ws._sock, ws._buf, ws.closed = _Sock(data), b"", False
+    ws._fragments, ws._frag_op = [], 0
+    return ws
+
+
+def _frame(op: int, payload: bytes, fin: bool = True) -> bytes:
+    n = len(payload)
+    head = bytes([(0x80 if fin else 0) | op])
+    head += bytes([n]) if n < 126 else bytes([126]) + struct.pack("!H", n)
+    return head + payload
+
+
+def test_ws_reads_fragmented_and_long_messages_and_answers_ping():
+    long = b"x" * 300
+    data = (_frame(0x9, b"hi") + _frame(0x1, "你".encode(), fin=False)
+            + _frame(0x0, "好".encode()) + _frame(0x2, long))
+    ws = _ws(data)
+    assert ws.recv(1.0) == "你好"
+    assert ws.recv(1.0) == long
+    pong = ws._sock.sent[0]
+    assert pong[0] == 0x8A and pong[1] & 0x80                  # 客户端帧必须带掩码
+    with pytest.raises(TimeoutError):
+        ws.recv(0.01)
+
+
+def test_ws_zero_timeout_still_reads_socket():
+    ws = _ws(_frame(0x1, b"ok"))
+    assert ws.recv(0.0) == "ok"                    # 轮询用 0 超时：必须真去读 socket
+    with pytest.raises(TimeoutError):
+        ws.recv(0.0)
+    assert ws._sock.reads > 1
+
+
+def test_ws_masks_outgoing_frames():
+    ws = _ws(b"")
+    ws.send_binary(b"abcd")
+    frame = ws._sock.sent[0]
+    mask, body = frame[2:6], frame[6:]
+    assert bytes(b ^ mask[i % 4] for i, b in enumerate(body)) == b"abcd"
+
+
+def test_ws_close_frame_raises_closed():
+    ws = _ws(_frame(0x8, b""))
+    with pytest.raises(edge_asr.WsClosed):
+        ws.recv(1.0)
+
+
+# ---------------------------------------------------------------- 假服务器
+class FakeServer:
+    """记下每条连接收到的音频；收到收尾空帧就回定稿 + turn.end。"""
+
+    def __init__(self, text: str = "你好世界") -> None:
+        self.text = text
+        self.connections: list[FakeWs] = []
+
+    def __call__(self, url, headers):
+        ws = FakeWs(self)
+        self.connections.append(ws)
+        return ws
+
+
+class FakeWs:
+    def __init__(self, server: FakeServer) -> None:
+        self.server = server
+        self.audio = 0
+        self.turns = 0
+        self.inbox: list[str] = []
+        self.lock = threading.Lock()
+        self.closed = False
+
+    def send_text(self, text: str) -> None:
+        if "Path:speech.context" in text:
+            self.turns += 1
+
+    def send_binary(self, data: bytes) -> None:
+        n = struct.unpack(">H", data[:2])[0]
+        body = data[2 + n:]
+        with self.lock:
+            if body == b"":
+                self.inbox += [text_message("speech.phrase", {
+                    "RecognitionStatus": "Success", "DisplayText": self.server.text}),
+                    text_message("turn.end", {})]
+            elif not body.startswith(b"RIFF"):
+                self.audio += len(body)
+                if self.audio >= 16000:                       # 说了半秒给一次中间结果
+                    self.inbox.append(text_message("speech.hypothesis", {"Text": "你好"}))
+
+    def recv(self, timeout):
+        with self.lock:
+            if self.inbox:
+                return self.inbox.pop(0)
+        time.sleep(min(timeout, 0.005))
+        raise TimeoutError
+
+    def close(self):
+        self.closed = True
+
+
+def _run(stream: EdgeStream, chunks: list[np.ndarray]) -> None:
+    stream.start()
+    for c in chunks:
+        stream.feed(c)
+    time.sleep(0.2)
+    stream.stop()
+
+
+def _voice(n):
+    return [np.full(1600, 0.05, dtype=np.float32) for _ in range(n)]          # 每块 100 ms
+
+
+def _quiet(n):
+    return [np.zeros(1600, dtype=np.float32) for _ in range(n)]
+
+
+def test_stream_sends_only_speech_and_finalizes():
+    server = FakeServer()
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=server)
+    partials, finals = [], []
+    stream.on_partial = lambda s, t: partials.append(s + t)
+    stream.on_final = finals.append
+    _run(stream, _quiet(30) + _voice(10) + _quiet(10))
+    assert finals == ["你好世界"]
+    assert "你好" in partials
+    sent = sum(c.audio for c in server.connections)
+    # 开口前 3 s 静音只补约 0.5 s；说话 1 s；静音满 500 ms 收尾
+    assert sent <= (0.6 + 1.0 + 0.6) * 16000 * 2                # 远少于 4 s 全量
+    assert stream.final_audio.size > 0
+
+
+def test_pure_silence_sends_nothing():
+    server = FakeServer()
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=server)
+    finals: list[str] = []
+    stream.on_final = finals.append
+    _run(stream, _quiet(40))
+    assert finals == [] and sum(c.audio for c in server.connections) == 0
+
+
+def test_two_sentences_reuse_warm_connection():
+    server = FakeServer()
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=server)
+    finals: list[str] = []
+    stream.on_final = finals.append
+    chunks = _voice(8) + _quiet(8)
+    stream.start()
+    for c in chunks:
+        stream.feed(c)
+    time.sleep(0.3)
+    for c in chunks:
+        stream.feed(c)
+    time.sleep(0.3)
+    stream.stop()
+    assert finals == ["你好世界", "你好世界"]
+    assert len(server.connections) <= 2                        # 不是每句都新连
+
+
+def test_connect_failure_reports_error_once():
+    def refuse(url, headers):
+        raise OSError("被墙了")
+
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=refuse)
+    errors: list[str] = []
+    stream.on_error = errors.append
+    _run(stream, _voice(5) + _quiet(8) + _voice(5) + _quiet(8))
+    assert len(errors) == 1 and "微软" in errors[0]
+
+
+# ---------------------------------------------------------------- 引擎接线
+def test_settings_keep_edge_and_status_is_present(home):
+    s = Settings(asr_backend="edge")
+    s.normalize()
+    assert s.asr_backend == "edge"
+    assert models.model_status("edge")["present"] is True
+
+
+def test_new_stream_picks_edge_stream():
+    asr = EdgeASR(language_of=lambda ch: "ja" if ch == "speaker" else "zh",
+                  connect=FakeServer())
+    assert streaming_only(asr)
+    mic = new_stream(asr, rolling_config(Settings()), channel="mic")
+    spk = new_stream(asr, rolling_config(Settings()), channel="speaker")
+    assert isinstance(mic, EdgeStream) and mic.locale == "zh-CN"
+    assert spk.locale == "ja-JP"
+
+    class Plain:
+        pass
+
+    assert isinstance(new_stream(Plain(), rolling_config(Settings())), RollingStreamASR)
+
+
+def test_engine_loads_edge_without_model(home, monkeypatch):
+    monkeypatch.setattr(EdgeASR, "warmup", lambda self: 0.0)
+
+    def no_qwen(*_a, **_kw):
+        raise AssertionError("选了 Edge 不该构建 Qwen3-ASR")
+
+    monkeypatch.setattr("lcsay.engine.build_asr", no_qwen)
+    settings = Settings(asr_backend="edge", source_lang="ko", speaker_source_lang="en")
+    settings.osc_enabled = False
+    engine = Engine(lambda: settings)
+    try:
+        info = engine.load(warmup=True)
+        assert info["backend"] == "edge" and info["hotword_support"] is False
+        assert engine.asr.locale("mic") == "ko-KR"
+        assert engine.asr.locale("speaker") == "en-US"
+    finally:
+        engine.unload()
+
+
+def test_engine_reports_unreachable_edge(home, monkeypatch):
+    def boom(self):
+        raise OSError("timed out")
+
+    monkeypatch.setattr(EdgeASR, "warmup", boom)
+    settings = Settings(asr_backend="edge")
+    settings.osc_enabled = False
+    engine = Engine(lambda: settings)
+    from lcsay.engine import EngineError
+
+    with pytest.raises(EngineError, match="Edge"):
+        engine.load(warmup=True)

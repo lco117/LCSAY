@@ -24,9 +24,8 @@ class HotwordsPage(Page):
         head_form = FormBuilder(ctx, head.grid, head)
         self.enable_switch = head_form.check("hotword_enabled", "启用热词表",
                                              on_change=lambda _v: self._apply_visibility())
-        # 选了 SenseVoice：模型没有塞词表的入口，开关置灰并说明（不假装生效）
-        self.backend_note = head_form.hint(
-            "当前识别后端是 SenseVoice，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。")  # noqa: E501
+        # 选了 SenseVoice / Edge：没有塞词表的入口，开关置灰并说明（不假装生效）
+        self.backend_note = head_form.hint("")
         self.backend_note.setWordWrap(True)
         self.body.addWidget(head)
 
@@ -69,9 +68,14 @@ class HotwordsPage(Page):
         self._apply_visibility()
 
     def _apply_visibility(self) -> None:
-        sensevoice = self.ctx.settings.asr_backend == "sensevoice"
-        self.enable_switch.setEnabled(not sensevoice)
-        self.backend_note.setVisible(sensevoice)
+        backend = self.ctx.settings.asr_backend
+        unsupported = backend in ("sensevoice", "edge")
+        self.enable_switch.setEnabled(not unsupported)
+        self.backend_note.setVisible(unsupported)
+        if backend == "edge":
+            self.backend_note.setText(tr("当前识别后端是 Edge 在线识别，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。"))  # noqa: E501
+        elif unsupported:
+            self.backend_note.setText(tr("当前识别后端是 SenseVoice，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。"))  # noqa: E501
         self.detail_card.setVisible(bool(self.ctx.settings.hotword_enabled))
         self.refresh_status()
 
@@ -120,6 +124,8 @@ class HotwordsPage(Page):
         asr = engine.asr if engine is not None else None
         if self.ctx.settings.asr_backend == "sensevoice":
             state = tr("SenseVoice 不支持热词，这张表现在不生效。")
+        elif self.ctx.settings.asr_backend == "edge":
+            state = tr("Edge 在线识别不支持热词，这张表现在不生效。")
         elif not self.ctx.settings.hotword_enabled:
             state = tr("已关闭：整张表不生效（内容保留，勾上就恢复）。")
         elif asr is None:

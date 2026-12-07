@@ -240,9 +240,10 @@ class Qwen3ASR:
 
 
 #: 识别后端（设置里的 `asr_backend`）：前两个是 Qwen3-ASR 跑在哪儿，
-#: 第三个换成 SenseVoice（只用 CPU）
+#: 第三个换成 SenseVoice（只用 CPU），最后一个是 Edge 在线识别（不占本机资源，随时可能失效）
 SENSEVOICE = "sensevoice"
-BACKENDS = ("vulkan", "cpu", SENSEVOICE)
+EDGE = "edge"
+BACKENDS = ("vulkan", "cpu", SENSEVOICE, EDGE)
 
 
 def asr_model_path(backend: str):
@@ -251,6 +252,12 @@ def asr_model_path(backend: str):
         from .sensevoice_models import model_path
 
         return model_path()
+    if backend == EDGE:
+        from pathlib import Path
+
+        from .edge_asr import HOST
+
+        return Path(HOST)                       # 在线识别没有模型文件：拿服务器地址占位
     from .models import qwen3_path
 
     return qwen3_path()

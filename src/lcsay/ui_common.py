@@ -215,7 +215,8 @@ MODE_LABELS = {"mute": "VRChat 静音联动（默认）", "ptt": "按键开关�
 
 
 BACKEND_LABELS = {"cpu": "CPU（不占显存）", "vulkan": "显卡 vulkan（约占 800 MiB 显存）",
-                  "sensevoice": "SenseVoice · CPU（不占显卡）"}
+                  "sensevoice": "SenseVoice · CPU（不占显卡）",
+                  "edge": "Edge 在线识别（几乎不占本机，随时可能失效）"}
 
 
 class _EngineValues(Mapping):

@@ -204,6 +204,12 @@ def model_status(backend: str | None = None) -> dict:
     """识别模型的状态。`backend="sensevoice"` 时看 SenseVoice，字段和 Qwen3-ASR 的一样。"""
     if backend == "sensevoice":
         return _sensevoice_status()
+    if backend == "edge":
+        from .edge_asr import HOST
+
+        # 在线识别：没有要下载的东西，永远「在」
+        return {"filename": "Edge", "path": HOST, "present": True, "size": 0,
+                "size_label": "—", "partial_bytes": 0, "mirrors": [], "connections": 0}
     found = qwen3_path()
     target = qwen3_target()
     part = target.with_suffix(target.suffix + ".part")

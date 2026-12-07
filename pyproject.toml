@@ -139,6 +139,8 @@ files = [
     "src/lcsay/chunking.py",
     "src/lcsay/diagnostics.py",
     "src/lcsay/downloader.py",
+    "src/lcsay/edge_asr.py",
+    "src/lcsay/sensevoice.py",
     "src/lcsay/gpulib.py",
     "src/lcsay/ed25519.py",
     "src/lcsay/export.py",

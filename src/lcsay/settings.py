@@ -493,7 +493,8 @@ class Settings:
     # 代价是常驻约 805 MiB 显存。没有可用显卡的机器会在加载时报错，
     # 用户可以在识别页切回 cpu（不占显存）。
     # sensevoice = 换成 SenseVoice 模型，只用 CPU、不占显卡（不支持热词，只认中英日韩粤）
-    asr_backend: str = "vulkan"          # vulkan（默认，占显存）| cpu（不占显存）| sensevoice
+    # edge = 微软在线识别（借 Edge 浏览器的接口，不占本机资源，随时可能失效）
+    asr_backend: str = "vulkan"          # vulkan（默认）| cpu（不占显存）| sensevoice | edge
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
     asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
     # 默认**不**在启动时加载：vulkan 后端一加载就常驻约 800 MiB 显存，
@@ -810,7 +811,7 @@ class Settings:
         self.ui_scale = _clamp_scale(self.ui_scale)
         if self.mode not in ("mute", "ptt", "hold"):
             self.mode = "mute"
-        if self.asr_backend not in ("cpu", "vulkan", "sensevoice"):
+        if self.asr_backend not in ("cpu", "vulkan", "sensevoice", "edge"):
             self.asr_backend = "vulkan"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
             self.asr_recommended = ""
