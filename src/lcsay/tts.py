@@ -96,7 +96,8 @@ class TtsService:
 
     def say(self, text: str) -> None:
         text = (text or "").strip()
-        if text and self.enabled:
+        # 纯符号、表情没什么可读的，在线引擎还会把它们念成怪音
+        if any(ch.isalnum() for ch in text) and self.enabled:
             self._jobs.put(("say", text, self._generation))
             self.sync()
 
@@ -250,8 +251,10 @@ class TtsService:
         s = self._settings()
         proxy = str(getattr(s, "translate_proxy", "") or "")
         if engine == "fish":
+            port = int(getattr(s, "translate_proxy_port", 0) or 0)
             return self._fish(text, s.fish_api_key, s.tts_fish_ref, s.tts_fish_model,
-                              float(s.tts_rate), proxy)
+                              float(s.tts_rate), proxy, str(s.target_lang or ""),
+                              f"http://127.0.0.1:{port}" if port and not proxy else "")
         voice = tts_online.edge_voice_for(str(s.target_lang or ""), str(s.tts_edge_voice), proxy)
         if not voice:
             raise RuntimeError("Edge 没有这个目标语言的声音")

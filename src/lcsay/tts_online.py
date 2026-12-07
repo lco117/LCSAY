@@ -7,6 +7,7 @@ Edge 用的是浏览器「大声朗读」的非官方接口，随时可能失效
 from __future__ import annotations
 
 import logging
+import os
 import re
 import threading
 from collections.abc import Iterator
@@ -33,13 +34,17 @@ EDGE_VOICES = {
 FISH_URL = "https://api.fish.audio/v1/tts"
 #: Fish 官方文档示例里用的声线：官方账号做的合成声音「Hannah」，不是克隆某个真人
 FISH_REF_DEFAULT = "9a9cf47702da476aa4629e2506d4a857"
-FISH_MODELS = ("s3-pro-free", "s3-pro")     # 前者免费（有公平使用限制）
+#: 第一个是默认：translate01 里实际用过的免费模型
+FISH_MODELS = ("s2.1-pro-free", "s3-pro-free", "s3-pro")
+FISH_KEY_ENV = ("FISHAUDIO_API_KEY", "FISH_API_KEY")
+KEEPALIVE_S = 60                            # httpx 默认 5 秒就断，两句话之间留不住
 
 _REF = re.compile(r"[0-9a-fA-F]{32}")
 
 _edge_cache: list[Voice] = []
 _clients: dict[str, Any] = {}
 _clients_lock = threading.Lock()
+_via_local = False                          # 直连不通、走本地代理通了：之后直接走代理
 
 
 def fish_ref(value: str) -> str:
@@ -47,6 +52,30 @@ def fish_ref(value: str) -> str:
     text = (value or "").strip()
     found = _REF.search(text)
     return found.group(0).lower() if found else (text or FISH_REF_DEFAULT)
+
+
+def fish_key(configured: str) -> str:
+    """设置里填的优先；没填就读环境变量（用户级变量改完不用重启电脑也读得到）。"""
+    if (configured or "").strip():
+        return configured.strip()
+    for name in FISH_KEY_ENV:
+        value = os.environ.get(name, "").strip()
+        if value:
+            return value
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
+            for name in FISH_KEY_ENV:
+                try:
+                    value = str(winreg.QueryValueEx(key, name)[0]).strip()
+                except OSError:
+                    continue
+                if value:
+                    return value
+    except (ImportError, OSError):
+        pass
+    return ""
 
 
 def edge_rate(rate: float) -> str:
@@ -110,30 +139,60 @@ def stream_edge(text: str, voice: str, rate: float = 1.0,
 
 
 def _client(proxy: str) -> Any:
-    """连接留着复用：每句重新握手要多花几百毫秒。"""
+    """连接留着复用：每句重新握手要多花几百毫秒。没指定代理时认系统和环境变量里的。"""
     import httpx
 
     with _clients_lock:
         if proxy not in _clients:
             _clients[proxy] = httpx.Client(
-                proxy=proxy or None, trust_env=False,
+                proxy=proxy or None, trust_env=not proxy,
+                limits=httpx.Limits(keepalive_expiry=KEEPALIVE_S),
                 timeout=httpx.Timeout(READ_S, connect=CONNECT_S))
         return _clients[proxy]
 
 
 def stream_fish(text: str, key: str, ref: str, model: str, rate: float = 1.0,
-                proxy: str = "", client: Any = None) -> Iterator[tuple[np.ndarray, int]]:
-    if not (key or "").strip():
+                proxy: str = "", language: str = "", local_proxy: str = "",
+                client: Any = None) -> Iterator[tuple[np.ndarray, int]]:
+    """`local_proxy`：没开代理又连不上时再试一次的本机代理地址。"""
+    import httpx
+
+    global _via_local
+    key = fish_key(key)
+    if not key:
         raise RuntimeError("没填 Fish Audio 的 API Key")
     model = model if model in FISH_MODELS else FISH_MODELS[0]
-    body = {
+    body: dict[str, Any] = {
         "text": text, "reference_id": fish_ref(ref), "format": "pcm", "sample_rate": RATE,
-        # 最低延迟档免费模型用不了
-        "latency": "balanced" if model.endswith("-free") else "low",
-        "prosody": {"speed": rate},
+        "latency": "balanced", "normalize": True, "prosody": {"speed": rate},
     }
-    headers = {"Authorization": f"Bearer {key.strip()}", "model": model}
-    with (client or _client(proxy)).stream("POST", FISH_URL, json=body, headers=headers) as reply:
+    if language:
+        body["language"] = language.lower()     # 只影响数字、日期怎么念
+    headers = {"Authorization": f"Bearer {key}", "model": model}
+    use = proxy or (local_proxy if _via_local else "")
+    sent = False
+    for attempt in (1, 2):
+        try:
+            for pcm in _fish_once(client or _client(use), body, headers):
+                sent = True
+                yield pcm, RATE
+            if use and use == local_proxy:
+                _via_local = True
+            if not sent:
+                raise RuntimeError("Fish Audio 返回了空音频")
+            return
+        except (httpx.ConnectError, httpx.ConnectTimeout) as exc:
+            if attempt == 2 or proxy or not local_proxy:
+                raise RuntimeError("连不上 Fish Audio，请在「翻译服务」页开启代理") from exc
+            use = "" if use else local_proxy
+            _via_local = False
+        except (httpx.RemoteProtocolError, httpx.ReadError, httpx.WriteError):
+            if attempt == 2 or sent:            # 留着的连接被对端掐了才值得重来
+                raise
+
+
+def _fish_once(client: Any, body: dict, headers: dict) -> Iterator[np.ndarray]:
+    with client.stream("POST", FISH_URL, json=body, headers=headers) as reply:
         if reply.status_code != 200:
             reply.read()
             reason = {401: "API Key 无效", 402: "账户余额不足"}.get(reply.status_code, "")
@@ -144,4 +203,4 @@ def stream_fish(text: str, key: str, ref: str, model: str, rate: float = 1.0,
             even = len(data) - len(data) % 2
             data, rest = data[:even], data[even:]
             if data:
-                yield np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0, RATE
+                yield np.frombuffer(data, dtype="<i2").astype(np.float32) / 32768.0

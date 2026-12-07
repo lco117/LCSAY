@@ -1028,5 +1028,6 @@
   "留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。": "Leave empty for the default voice; pick one on fish.audio and paste its link or ID.",
   "Edge 声音": "Edge voice",
   "Fish 模型": "Fish model",
-  "译文会发给 {name}；走「翻译服务」页的代理设置。失败时改用系统语音。": "Translations are sent to {name}, using the proxy from the Translation page. Falls back to the Windows voice on failure."
+  "译文会发给 {name}；走「翻译服务」页的代理设置。失败时改用系统语音。": "Translations are sent to {name}, using the proxy from the Translation page. Falls back to the Windows voice on failure.",
+  "留空则读环境变量 FISHAUDIO_API_KEY": "Empty: use the FISHAUDIO_API_KEY environment variable"
 }

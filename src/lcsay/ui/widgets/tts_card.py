@@ -18,7 +18,8 @@ from .controls import Combo
 CABLE_URL = "https://vb-audio.com/Cable/"
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
            ("fish", "Fish Audio（联网，自备 Key）"))
-FISH_MODEL_LABELS = (("s3-pro-free", "s3-pro-free（免费，有限额）"), ("s3-pro", "s3-pro（付费）"))
+FISH_MODEL_LABELS = (("s2.1-pro-free", "s2.1-pro-free（免费，有限额）"),
+                     ("s3-pro-free", "s3-pro-free（免费，有限额）"), ("s3-pro", "s3-pro（付费）"))
 
 
 def _row(parent: QWidget, *items: QWidget | int) -> QWidget:
@@ -53,7 +54,8 @@ class TtsCard(Card):
         form.add_full(self.online_note)
 
         fish_start = self.grid.count()
-        form.entry("fish_api_key", "Fish API Key", password=True)
+        key = form.entry("fish_api_key", "Fish API Key", password=True)
+        key.setPlaceholderText(tr("留空则读环境变量 FISHAUDIO_API_KEY"))
         ref = form.entry("tts_fish_ref", "声线 ID（reference_id）")
         ref.setPlaceholderText(tts_online.FISH_REF_DEFAULT)
         form.add_full(_hint(self, tr("留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。")))  # noqa: E501
@@ -105,7 +107,7 @@ class TtsCard(Card):
         form.check("tts_passthrough", "把我的麦克风一起送进去")
         form.add_full(_hint(self, tr("用调音软件自己混音的话，关掉这一项，原声不经过本软件、不增加延迟。")))  # noqa: E501
         form.spin("tts_rate", "语速", 0.5, 2.0, 0.1)
-        form.spin("tts_volume", "朗读音量", 0.1, 1.0, 0.05)
+        form.spin("tts_volume", "朗读音量", 0.05, 1.0, 0.05)
         self.advanced_widgets = form.widgets_since(start)
         self.more_btn.toggled.connect(lambda _on: self._show_parts())
 

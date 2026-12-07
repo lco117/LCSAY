@@ -4,6 +4,7 @@
 调音软件的人要靠它，否则对方只听得到朗读），以及在自己的播放设备上监听朗读。
 
 虚拟声卡那路走 WASAPI 低延迟；采样率交给系统换算（auto_convert），所以一律 48 kHz。
+例外是 ASIO Link 的虚拟设备（ASIOVADPRO）：实测 WASAPI 共享模式会把波形整流，改走 MME。
 """
 
 from __future__ import annotations
@@ -42,6 +43,22 @@ def wasapi_devices(kind: str) -> list[dict]:
     except Exception as exc:  # noqa: BLE001
         log.info("列 WASAPI 设备失败：%s", exc)
         return []
+
+
+NEEDS_MME = "ASIOVADPRO"
+
+
+def mme_twin(devices: list[dict], hostapis: list[dict], index: int, kind: str) -> int | None:
+    """这个设备要不要换成 MME 里的同一个；要就返回它的设备号。MME 名字只有前 31 个字符。"""
+    name = str(devices[index]["name"])
+    if NEEDS_MME not in name:
+        return None
+    for i, d in enumerate(devices):
+        if (hostapis[d["hostapi"]]["name"] == "MME"
+                and int(d.get(f"max_{kind}_channels") or 0) > 0
+                and name.startswith(str(d["name"]))):
+            return i
+    return None
 
 
 def default_cable(outputs: list[dict]) -> str:
@@ -123,14 +140,20 @@ class Route:
         self.has_mic = mic is not None
         self.last_mic = time.monotonic()
         self._streams: list[Any] = []
-        extra = sd.WasapiSettings(auto_convert=True)
         common = {"samplerate": RATE, "dtype": "float32", "blocksize": BLOCK, "latency": "low"}
+
+        def pick(index: int, kind: str) -> dict:
+            twin = mme_twin(sd.query_devices(), sd.query_hostapis(), index, kind)
+            if twin is None:
+                return {"device": index, "extra_settings": sd.WasapiSettings(auto_convert=True)}
+            return {"device": twin}
+
         try:
             self._streams.append(sd.OutputStream(
-                device=output, channels=2, extra_settings=extra, callback=self._out, **common))
+                channels=2, callback=self._out, **pick(output, "output"), **common))
             if mic is not None:
                 self._streams.append(sd.InputStream(
-                    device=mic, channels=1, extra_settings=extra, callback=self._in, **common))
+                    channels=1, callback=self._in, **pick(mic, "input"), **common))
             for stream in self._streams:
                 stream.start()
         except Exception:

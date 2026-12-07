@@ -494,7 +494,7 @@ class Settings:
     tts_edge_voice: str = ""             # 空 = 按目标语言挑
     fish_api_key: str = ""
     tts_fish_ref: str = ""               # 声线 ID 或链接，空 = 默认声线
-    tts_fish_model: str = "s3-pro-free"
+    tts_fish_model: str = "s2.1-pro-free"
     tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     tts_passthrough: bool = True         # 把真麦克风一起送进去；用调音软件混音的人关掉
     tts_monitor: bool = True             # 自己也听得到（走 playback_device）
@@ -953,10 +953,10 @@ class Settings:
         self.tts_edge_voice = str(self.tts_edge_voice or "")
         self.fish_api_key = str(self.fish_api_key or "")
         self.tts_fish_ref = str(self.tts_fish_ref or "")
-        if self.tts_fish_model not in ("s3-pro-free", "s3-pro"):
-            self.tts_fish_model = "s3-pro-free"
+        if self.tts_fish_model not in ("s2.1-pro-free", "s3-pro-free", "s3-pro"):
+            self.tts_fish_model = "s2.1-pro-free"
         self.tts_rate = _clampf(self.tts_rate, 0.5, 2.0)
-        self.tts_volume = _clampf(self.tts_volume, 0.1, 1.0)
+        self.tts_volume = _clampf(self.tts_volume, 0.05, 1.0)
 
     def apply_first_run_languages(self, ui_lang: str) -> bool:
         """第一次进向导时，把三条通道的语言对按界面语言定下来。

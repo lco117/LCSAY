@@ -196,10 +196,10 @@ def test_fish_request_and_split_samples():
         return httpx.Response(200, stream=Pieces())
 
     client = httpx.Client(transport=httpx.MockTransport(handler))
-    got = list(tts_online.stream_fish("こんにちは", "k", "", "s3-pro-free", client=client))
+    got = list(tts_online.stream_fish("こんにちは", "k", "", "", language="ja", client=client))
     assert np.concatenate([pcm for pcm, _r in got]).tolist() == [0.5, 0.5]
     assert seen["reference_id"] == tts_online.FISH_REF_DEFAULT and seen["format"] == "pcm"
-    assert seen["model"] == "s3-pro-free" and seen["latency"] == "balanced"
+    assert seen["model"] == "s2.1-pro-free" and seen["language"] == "ja"
     assert seen["auth"] == "Bearer k"
     refused = httpx.Client(transport=httpx.MockTransport(lambda _r: httpx.Response(402)))
     with pytest.raises(RuntimeError, match="余额"):
@@ -232,3 +232,59 @@ def test_online_audio_is_played_without_touching_the_local_voice():
     wait_for(lambda: tts._route is not None and tts._route.mixer.pending_s() > 0.9)
     assert not spoken
     tts.close()
+
+
+def test_fish_retries_a_dropped_connection_and_falls_back_to_the_local_proxy(monkeypatch):
+    import httpx
+
+    from lcsay import tts_online
+
+    def client(*errors):
+        left = list(errors)
+
+        def handler(_request):
+            if left:
+                raise left.pop(0)
+            return httpx.Response(200, content=b"\x00\x40")
+
+        return httpx.Client(transport=httpx.MockTransport(handler))
+
+    dropped = client(httpx.RemoteProtocolError("gone"))
+    assert len(list(tts_online.stream_fish("a", "k", "", "", client=dropped))) == 1
+
+    used: list[str] = []
+    direct, local = client(httpx.ConnectTimeout("no")), client()
+    monkeypatch.setattr(tts_online, "_via_local", False)
+    monkeypatch.setattr(tts_online, "_client",
+                        lambda proxy: used.append(proxy) or (local if proxy else direct))
+    for _ in range(2):
+        list(tts_online.stream_fish("a", "k", "", "", local_proxy="http://127.0.0.1:7897"))
+    assert used == ["", "http://127.0.0.1:7897", "http://127.0.0.1:7897"]
+    with pytest.raises(RuntimeError, match="代理"):
+        list(tts_online.stream_fish("a", "k", "", "",
+                                    client=client(httpx.ConnectError("no"))))
+
+
+def test_fish_key_prefers_the_setting_then_the_environment(monkeypatch):
+    from lcsay import tts_online
+
+    monkeypatch.setenv("FISHAUDIO_API_KEY", "from-env")
+    assert tts_online.fish_key(" typed ") == "typed"
+    assert tts_online.fish_key("") == "from-env"
+
+
+def test_symbols_only_are_not_spoken():
+    tts, spoken = service(Settings(tts_enabled=True))
+    tts.say("……！？ ♪")
+    assert tts._thread is None and not spoken
+
+
+def test_asio_link_devices_are_opened_through_mme():
+    apis = [{"name": "MME"}, {"name": "Windows WASAPI"}]
+    long = "Speakers5 (ASIOVADPRO Driver) extra"
+    devices = [{"name": long[:31], "hostapi": 0, "max_output_channels": 2},
+               {"name": long, "hostapi": 1, "max_output_channels": 2},
+               {"name": "CABLE Input (VB-Audio Virtual Cable)", "hostapi": 1,
+                "max_output_channels": 2}]
+    assert tts_route.mme_twin(devices, apis, 1, "output") == 0
+    assert tts_route.mme_twin(devices, apis, 2, "output") is None

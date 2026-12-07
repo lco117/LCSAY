@@ -220,7 +220,7 @@ voice so others can hear it. Off by default.
   speech settings.
 - **Engine**: Windows voices by default (local and fastest). Edge TTS and Fish Audio sound more natural
   but send the translation to Microsoft or Fish Audio and are slower. Edge uses an unofficial endpoint
-  that may stop working. Fish needs your own API key and starts with the free model and a default
+  that may stop working. Fish needs your own API key (or the FISHAUDIO_API_KEY variable) and starts with the free model and a default
   voice; paste a fish.audio link or ID into “Voice ID” to change it. On failure the Windows voice is used.
 - Stop speaking with the button or Shift+Alt+X. More than 15 s of backlog drops the old audio.
 
