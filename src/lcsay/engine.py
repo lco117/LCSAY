@@ -241,6 +241,8 @@ class Engine:
             on_untranslated=self._on_untranslated,
             on_idle=lambda: self._typing(False),
             on_translated=lambda dst: self.tts.say(dst),
+            on_speech_failed=lambda: self.emit(
+                "tts_error", {"message": tr("这句没翻出来，没有朗读")}),
         )
         #: 朗读麦克风那句的译文（开关关着时什么都不做）
         self.tts = TtsService(settings_provider, emit=self.emit)
@@ -580,7 +582,7 @@ class Engine:
                 self._translator = cached
                 self._translator_key = key
                 return cached
-            if len(self._translators) >= 4:
+            if len(self._translators) >= 6:
                 old_key, old = next(iter(self._translators.items()))
                 self._translators.pop(old_key, None)
                 try:

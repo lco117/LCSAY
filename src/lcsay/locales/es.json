@@ -1078,5 +1078,9 @@
   "在 VRChat 的设置里把麦克风选成「CABLE Output」。你的真麦克风和译文都从这一路过去。": "En los ajustes de VRChat elige «CABLE Output» como micrófono. Tu micrófono real y la traducción pasan por ahí.",
   "朗读时需要保持开麦：把「语音识别」页的触发方式改成按键开关或按住说话。": "El micrófono debe seguir activo: en Reconocimiento de voz elige activar con tecla o pulsar para hablar.",
   "点「测试」，确认识别用的麦克风听不到朗读（否则会自己认自己）。": "Pulsa «Probar» para comprobar que el micrófono de reconocimiento no oye la lectura (si no, se reconoce a sí mismo).",
-  "用 Voicemeeter、ASIO Link 等自己混音的话不用装：在「高级选项」里把「朗读输出到」选成空闲的虚拟播放设备，并关掉「把我的麦克风一起送进去」。走 VB-CABLE 时，本软件关掉后对方就听不到你了。": "Si mezclas con Voicemeeter, ASIO Link o similar no hace falta instalar nada: en «Avanzado» envía la voz a un dispositivo virtual libre y desactiva el envío del micrófono. Con VB-CABLE, al cerrar la app dejan de oírte."
+  "用 Voicemeeter、ASIO Link 等自己混音的话不用装：在「高级选项」里把「朗读输出到」选成空闲的虚拟播放设备，并关掉「把我的麦克风一起送进去」。走 VB-CABLE 时，本软件关掉后对方就听不到你了。": "Si mezclas con Voicemeeter, ASIO Link o similar no hace falta instalar nada: en «Avanzado» envía la voz a un dispositivo virtual libre y desactiva el envío del micrófono. Con VB-CABLE, al cerrar la app dejan de oírte.",
+  "朗读语言": "Idioma de lectura",
+  "和 VRChat 气泡一样": "Igual que el chatbox de VRChat",
+  "选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。": "Con otro idioma, cada frase se traduce dos veces a la vez: una para leer y otra para el chatbox.",
+  "这句没翻出来，没有朗读": "No se pudo traducir la frase y no se ha leído"
 }

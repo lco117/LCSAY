@@ -503,6 +503,7 @@ class Settings:
     tts_volume: float = 1.0
     tts_stop_hotkey: str = "shift+alt+x"  # 只在朗读开着时注册
     tts_proxy_enabled: bool = False      # 在线朗读走本机代理端口（端口同翻译）
+    tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
 
     # ---- 识别 ----
     # 默认 vulkan：实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，字幕才跟得上；
@@ -871,6 +872,8 @@ class Settings:
             self.source_lang = "zh"
         if self.target_lang not in LANG_NAMES:
             self.target_lang = "ja"
+        if self.tts_target_lang not in LANG_NAMES:
+            self.tts_target_lang = ""
         self.concurrency = _clamp(self.concurrency, 1, 4)
         self.cache_size = _clamp(self.cache_size, 0, 4096)
         self.batch_sentences = _clamp(self.batch_sentences, 1, 5)
@@ -1054,6 +1057,11 @@ class Settings:
         if not self.translate_proxy_enabled:
             return ""
         return f"http://127.0.0.1:{int(self.translate_proxy_port)}"
+
+    @property
+    def speech_lang(self) -> str:
+        """朗读读的是哪种语言。"""
+        return self.tts_target_lang or self.target_lang
 
     @property
     def tts_proxy(self) -> str:

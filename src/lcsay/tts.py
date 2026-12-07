@@ -253,16 +253,16 @@ class TtsService:
         if engine == "fish":
             port = int(getattr(s, "translate_proxy_port", 0) or 0)
             return self._fish(text, s.fish_api_key, s.tts_fish_ref, s.tts_fish_model,
-                              float(s.tts_rate), proxy, str(s.target_lang or ""),
+                              float(s.tts_rate), proxy, str(s.speech_lang or ""),
                               f"http://127.0.0.1:{port}" if port and not proxy else "")
-        voice = tts_online.edge_voice_for(str(s.target_lang or ""), str(s.tts_edge_voice), proxy)
+        voice = tts_online.edge_voice_for(str(s.speech_lang or ""), str(s.tts_edge_voice), proxy)
         if not voice:
             raise RuntimeError("Edge 没有这个目标语言的声音")
         return self._edge(text, voice, float(s.tts_rate), proxy)
 
     def _speak_local(self, route: Any, text: str, generation: int) -> None:
         s = self._settings()
-        target = str(s.target_lang or "")
+        target = str(s.speech_lang or "")
         voice = tts_voices.pick_voice(self._voices(), target, str(s.tts_voice or ""))
         if voice is None:
             if self._warned_lang != target:
@@ -305,7 +305,7 @@ class TtsService:
             return
         loop = self._hears_itself(route)
         self._emit("tts_test", {"ok": True, "loop": loop})
-        target = str(self._settings().target_lang or "")
+        target = str(self._settings().speech_lang or "")
         self._speak(TEST_SAMPLE.get(target.split("-")[0], TEST_SAMPLE["en"]), self._generation)
 
     def _hears_itself(self, route: Any) -> bool:

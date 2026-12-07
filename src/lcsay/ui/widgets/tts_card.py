@@ -13,7 +13,7 @@ from ...hotkey import format_hotkey
 from ...i18n import tr
 from ..context import AppContext
 from ..dialogs.tts_guide import CABLE_URL, show_tts_guide
-from ..forms import Card, FormBuilder, hbox
+from ..forms import Card, FormBuilder, hbox, lang_options
 from .controls import Combo
 
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
@@ -67,6 +67,10 @@ class TtsCard(Card):
             self, _hint(self, tr("朗读时需要保持开麦，请改用按键触发。")), self.trigger_btn, -1)
         form.add_full(self.trigger_row)
 
+        form.combo("tts_target_lang", "朗读语言",
+                   [("", tr("和 VRChat 气泡一样")), *lang_options(False)], translate=False,
+                   on_change=lambda _v: self.reload_choices())
+        form.add_full(_hint(self, tr("选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。")))
         form.combo("tts_engine", "语音引擎", list(ENGINES),
                    on_change=lambda _v: self.reload_choices())
         self.online_note = _hint(self)
@@ -138,7 +142,7 @@ class TtsCard(Card):
     def reload_choices(self) -> None:
         """下拉框重填（进页面时：语音和设备可能变过）。"""
         s = self.ctx.settings
-        target = (s.target_lang or "").split("-")[0].lower()
+        target = (s.speech_lang or "").split("-")[0].lower()
         voices = [v for v in tts_voices.list_voices()
                   if v.lang.lower().startswith("zh" if target == "yue" else target)]
         self._fill(self.voice, tr("自动（按目标语言）"),
@@ -154,7 +158,7 @@ class TtsCard(Card):
 
     def _fill_edge(self) -> None:
         s = self.ctx.settings
-        code = (s.target_lang or "").split("-")[0].lower()
+        code = (s.speech_lang or "").split("-")[0].lower()
         family = "zh" if code == "yue" else code
         names = [v.id for v in tts_online._edge_cache if v.lang.lower().split("-")[0] == family]
         if s.tts_edge_voice and s.tts_edge_voice not in names:

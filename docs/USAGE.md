@@ -242,7 +242,9 @@ route and has the download button.
   recognizes its own speech; the “Test” button checks this.
 - **Keep your mic on**: speech starts about a second after you finish. With mute-synced triggering,
   muting cuts others off from it; please switch to hotkey triggering.
-- The voice follows the target language, or pick one yourself; speed, volume and the output device are
+- **Speech language**: same as the chatbox by default. With another language each sentence sends two
+  translation requests at once, one to read and one for the chatbox (twice the translation usage).
+- The voice follows the speech language, or pick one yourself; speed, volume and the output device are
   on the Advanced card. Add missing languages in Windows
   speech settings.
 - **Engine**: Windows voices by default (local and fastest). Edge TTS and Fish Audio sound more natural

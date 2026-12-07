@@ -147,6 +147,35 @@ def test_translations_are_handed_over_in_speaking_order():
     assert heard == ["一", "二", "四"]
 
 
+def test_other_speech_language_translates_twice_and_reads_its_own():
+    """朗读语言不同：气泡照旧发它那份，朗读单独翻一份，两个请求都发出。"""
+    asked: list[tuple[str, str]] = []
+    heard: list[str] = []
+    sent: list[str] = []
+    settings = Settings(tts_enabled=True, target_lang="ja", tts_target_lang="en",
+                        min_interval_s=0.05, batch_sentences=1)
+
+    class Translator:
+        def __init__(self, target: str) -> None:
+            self.target = target
+
+        def translate_window(self, sentence: str):
+            asked.append((self.target, sentence))
+            return (sentence, f"{self.target}:{sentence}")
+
+    incr = IncrementalTranslator(lambda variant=None: Translator((variant or settings).target_lang),
+                                 lambda: settings, on_translated=heard.append,
+                                 send=lambda text, _gap, **_kw: sent.append(text))
+    incr.begin()
+    incr.feed("你好")
+    incr.feed("再见")
+    assert incr.wait_drained(10)
+    incr.end()
+    assert heard == ["en:你好", "en:再见"]
+    assert sorted(asked) == sorted((lang, s) for lang in ("ja", "en") for s in ("你好", "再见"))
+    assert "ja:你好" in sent[0] and not any("en:" in text for text in sent)
+
+
 def test_silence_around_the_speech_is_trimmed():
     from lcsay.tts_voices import trim_edges
 

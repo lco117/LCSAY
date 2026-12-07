@@ -56,6 +56,8 @@ class _Item:
     # 通道只影响三件事：用哪个目标语言、去哪个出口、要不要并条节流。
     channel: str = "mic"
     order: int = 0                                # 在自己那条发布道里的序号
+    #: 朗读要另一种语言时，为它单独翻译用的设置副本；None = 朗读气泡那份译文
+    speech: object = None
 
 
 class IncrementalTranslator:
@@ -63,7 +65,7 @@ class IncrementalTranslator:
 
     def __init__(self, translator_factory, config_provider, on_published=None, send=None,
                  on_failed=None, on_idle=None, on_untranslated=None,
-                 on_translated=None) -> None:
+                 on_translated=None, on_speech_failed=None) -> None:
         self._translator_factory = translator_factory
         self._cfg = config_provider
         self.on_published = on_published      # callback(dst, src)，发布顺序调用
@@ -77,6 +79,8 @@ class IncrementalTranslator:
         #: 麦克风那句的译文一好就按说话顺序回调 (dst)，不等 chatbox 节流。
         #: 持锁调用：里面只许入队。
         self.on_translated = on_translated
+        #: 朗读那份单独的翻译没出结果时回调（气泡那份不受影响）
+        self.on_speech_failed = on_speech_failed
         self._notify_lock = threading.Lock()  # on_published 不让两个发布线程同时进
 
         self._lock = threading.RLock()
@@ -226,11 +230,12 @@ class IncrementalTranslator:
         if not sentence:
             return
         channel = channel or "mic"
+        speech = self._speech_variant() if channel == "mic" else None
         with self._lock:
             if not self.active:
                 return
             item = _Item(seq=self._seq, src=sentence, meta=dict(meta or {}), channel=channel,
-                         order=self._lane_seq[_lane(channel)])
+                         order=self._lane_seq[_lane(channel)], speech=speech)
             self._seq += 1
             self._lane_seq[_lane(channel)] += 1
             self._lane_pending[_lane(channel)] += 1
@@ -240,6 +245,46 @@ class IncrementalTranslator:
             self.stats["by_channel"][channel] = int(
                 self.stats["by_channel"].get(channel, 0)) + 1
             self._q.put(item)
+            if speech is not None:
+                # 和气泡那份同时发，各走各的；算进 _inflight，收尾和换会话时不会把它丢掉
+                self._inflight += 1
+                threading.Thread(target=self._speak_apart, args=(item, self._stop),
+                                 name="incr-speech", daemon=True).start()
+
+    def _speech_variant(self):
+        """朗读语言和气泡不同时，给朗读单独翻译用的设置副本。"""
+        cfg = self._settings()
+        if self.on_translated is None or not getattr(cfg, "tts_enabled", False):
+            return None
+        language = str(getattr(cfg, "tts_target_lang", "") or "")
+        if not language or language == getattr(cfg, "target_lang", ""):
+            return None
+        changed = copy.copy(cfg)
+        changed.target_lang = language
+        return changed
+
+    def _speak_apart(self, item: _Item, stop: threading.Event) -> None:
+        wanted = item.speech
+        if wanted.target_lang == getattr(wanted, "source_lang", ""):
+            dst = item.src                        # 读的就是我说的语言：不用翻
+        else:
+            try:
+                pair = self._translate(item, wanted)
+            except Exception as exc:  # noqa: BLE001
+                log.info("朗读用的翻译失败（原文 %d 字符）：%s", len(item.src), exc)
+                pair = None
+            dst = pair[0] if pair is not None else ""
+        with self._cv:
+            if stop is not self._stop:
+                return                            # 会话已经换了：结果作废
+            self._say_locked(item.order, dst)     # 空串也要报，后面的句子在排它
+            self._inflight = max(0, self._inflight - 1)
+            self._cv.notify_all()
+        if not dst and self.on_speech_failed is not None:
+            try:
+                self.on_speech_failed()
+            except Exception:  # noqa: BLE001
+                pass
 
     def end(self, wait_s: float = 2.0) -> dict:
         """收尾：最多等 wait_s 秒，剩下的继续在后台发（chatbox 节流很慢）。"""
@@ -330,7 +375,7 @@ class IncrementalTranslator:
                     metrics["channel"] = item.channel
                     self._results[_lane(item.channel)][item.order] = (
                         dst, src, metrics, item.channel)
-                if _lane(item.channel) == "mic":
+                if _lane(item.channel) == "mic" and item.speech is None:
                     self._say_locked(item.order, "" if pair is None else pair[0])
                 self._cv.notify_all()
             # 回调放在锁外：出口可能同步进到引擎/界面，别在持锁时回调
@@ -374,8 +419,8 @@ class IncrementalTranslator:
             changed.output_style = ""
         return changed
 
-    def _translate(self, item: _Item):
-        variant = self._variant_for(item.channel)
+    def _translate(self, item: _Item, variant=None):
+        variant = variant or self._variant_for(item.channel)
         wanted = self._settings() if variant is None else variant
         target = str(getattr(wanted, "target_lang", "") or "")   # 缓存键要用
         style = str(getattr(wanted, "active_style", "") or "")
