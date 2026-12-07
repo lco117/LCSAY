@@ -45,7 +45,7 @@ class OcrController(QObject):
             self.ctx.flash(tr("屏幕翻译没启用：先在「屏幕翻译」页打开开关"))
             return
         if self.picker is not None and self.picker.active:
-            self.picker.cancel()                # 连按两次快捷键：先收掉上一块覆盖层
+            return                              # 连按快捷键：沿用这一层（重抓会把遮罩抓进去）
         self.picker = RegionPicker(self.run_once)
         self.picker.start()
 
@@ -58,10 +58,11 @@ class OcrController(QObject):
         if engine is None:
             return
         token, post, box = self.token, self.ctx.bridge.post, tuple(selection.physical)
+        frame = selection.frame
 
         def work() -> None:
             try:
-                result = engine.ocr_once(box)
+                result = engine.ocr_once(box, frame=frame)
             except Exception as exc:            # noqa: BLE001
                 result = {"ok": False, "error": str(exc)}
             if not result.get("ok"):

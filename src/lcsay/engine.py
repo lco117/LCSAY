@@ -1082,8 +1082,10 @@ class Engine:
         return tr("缺少图像识别模型（{missing}），请先在「屏幕翻译」页下载",
                   missing=missing)
 
-    def ocr_once(self, region=None) -> dict:
-        """抓一帧、识别一次，用完即止 —— 不做轮询，也不记住区域。
+    def ocr_once(self, region=None, frame=None) -> dict:
+        """识别一次，用完即止 —— 不做轮询，也不记住区域。
+
+        `frame` 是框选时定格下来的像素；给了就认它，不给才按 `region` 现抓。
 
         返回 {"ok": True, "text", "ms"} 或 {"ok": False, "error"}。
         """
@@ -1091,9 +1093,10 @@ class Engine:
         if not loaded.get("ok"):
             return {"ok": False, "error": loaded.get("error") or "图像识别模型不可用"}
         try:
-            from .screen import grab
+            if frame is None:
+                from .screen import grab
 
-            frame = grab(tuple(region) if region else None)
+                frame = grab(tuple(region) if region else None)
         except Exception as exc:  # noqa: BLE001
             return {"ok": False, "error": f"抓屏失败：{exc}"}
         if frame is None:

@@ -31,6 +31,16 @@ DET_MEAN = np.array([0.485, 0.456, 0.406], dtype=np.float32)
 DET_STD = np.array([0.229, 0.224, 0.225], dtype=np.float32)
 REC_HEIGHT = 48
 
+# 折行合并的几何阈值，单位都是「框高」。检测框紧贴字形，高度只有字号的一半左右：
+# 1.2~1.4 倍行距的两行，中心距实测是框高的 1.9~3.5 倍。
+WRAP_PITCH = 3.6         # 上下两行中心距上限
+WRAP_HEIGHT_RATIO = 1.5   # 两行框高相差上限（倍）
+WRAP_ALIGN = 1.5          # 左边缘或中线的偏差上限
+WRAP_MIN_WIDTH = 12.0     # 上一行至少这么宽才可能是「写满了换行」；菜单项达不到
+WRAP_PREV_RATIO = 0.75    # 上一行不能明显短于下一行
+SENTENCE_END = "。！？.!?…"
+CLOSERS = "」』）)】\"'”’ "
+
 
 @dataclass
 class Box:
@@ -189,6 +199,51 @@ def rec_input(crop: np.ndarray) -> np.ndarray:
     return np.ascontiguousarray(chw, dtype=np.float32)
 
 
+def _spaced(char: str) -> bool:
+    """拼接处要不要空格：汉字、假名、全角标点之间不要，西文和谚文要。"""
+    code = ord(char)
+    return not (0x2E80 <= code <= 0x9FFF or 0xF900 <= code <= 0xFAFF
+                or 0xFF00 <= code <= 0xFF9F or 0x20000 <= code <= 0x3FFFF)
+
+
+def _wraps(upper: Box, text: str, lower: Box) -> bool:
+    """`lower` 是不是 `upper`（内容为 `text`）写不下折下来的那一行。"""
+    if upper.height <= 0 or lower.height <= 0:
+        return False
+    tall, short = max(upper.height, lower.height), min(upper.height, lower.height)
+    height = (upper.height + lower.height) / 2.0
+    pitch = (lower.top + lower.bottom - upper.top - upper.bottom) / 2.0
+    off_left = abs(upper.left - lower.left)
+    off_center = abs(upper.left + upper.right - lower.left - lower.right) / 2.0
+    ending = text.rstrip(CLOSERS)
+    return (tall <= short * WRAP_HEIGHT_RATIO
+            and 0 < pitch <= height * WRAP_PITCH
+            and min(off_left, off_center) <= height * WRAP_ALIGN
+            and upper.width >= height * WRAP_MIN_WIDTH
+            and upper.width >= lower.width * WRAP_PREV_RATIO
+            and not (ending and ending[-1] in SENTENCE_END))
+
+
+def join_wrapped(lines: list[tuple[Box, str]]) -> list[str]:
+    """把一句话折成的几行拼回一句。`lines` 按从上到下排好，一行一个 (外框, 文字)。
+
+    翻译是按行投递的，不拼的话半句各翻各的。宁可漏拼也别把菜单项、两条发言粘在
+    一起，所以条件要全部满足才拼。
+    """
+    joined: list[str] = []
+    previous: tuple[Box, str] | None = None
+    for box, text in lines:
+        if not text:
+            continue
+        if previous is not None and _wraps(previous[0], previous[1], box):
+            space = " " if _spaced(joined[-1][-1]) and _spaced(text[0]) else ""
+            joined[-1] += space + text
+        else:
+            joined.append(text)
+        previous = (box, text)                  # 几何条件只和紧挨着的那一行比
+    return joined
+
+
 class OcrEngine:
     """两个 ONNX 会话：检测找框，识别读字。线程安全用一把锁（onnx 会话可并发但没必要）。"""
 
@@ -257,8 +312,10 @@ class OcrEngine:
         rendered = []
         for line in lines:
             line.sort(key=lambda item: item[0].left)
-            rendered.append(" ".join(text for _box, text in line))
-        merged = "\n".join(part for part in rendered if part).strip()
+            outline = Box(min(b.left for b, _t in line), min(b.top for b, _t in line),
+                          max(b.right for b, _t in line), max(b.bottom for b, _t in line))
+            rendered.append((outline, " ".join(text for _box, text in line)))
+        merged = "\n".join(join_wrapped(rendered)).strip()
         return OcrResult(text=merged, boxes=[box for box, _t, _s in pieces],
                          det_ms=det_ms, rec_ms=rec_ms)
 
