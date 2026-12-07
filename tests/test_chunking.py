@@ -124,3 +124,13 @@ def test_cap_pages_truncates_tail():
 def test_cap_pages_noop_when_under_limit():
     messages = build_messages([("你好", "hello")], limit=140)
     assert cap_pages(messages, 10, 140) == messages
+
+
+def test_bilingual_pages_keep_each_language_on_its_own_line():
+    from lcsay.chunking import build_messages
+
+    translated = "a" * 80 + "
+" + "b" * 80
+    pages = [m.text for m in build_messages([(translated, "c" * 20)], limit=140)]
+    assert pages == ["a" * 80, "b" * 80 + "
+" + "c" * 20]

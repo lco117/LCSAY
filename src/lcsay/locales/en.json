@@ -1082,5 +1082,7 @@
   "朗读语言": "Speech language",
   "和 VRChat 气泡一样": "Same as the VRChat chatbox",
   "选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。": "With a different language each sentence is translated twice at once: one to read, one for the chatbox.",
-  "这句没翻出来，没有朗读": "This sentence couldn't be translated, so it wasn't read"
+  "这句没翻出来，没有朗读": "This sentence couldn't be translated, so it wasn't read",
+  "双语": "Bilingual",
+  "气泡同时发第二种语言": "Also send a second language to the chatbox"
 }

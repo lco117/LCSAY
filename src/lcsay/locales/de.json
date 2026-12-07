@@ -1082,5 +1082,7 @@
   "朗读语言": "Vorlesesprache",
   "和 VRChat 气泡一样": "Wie die VRChat-Chatbox",
   "选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。": "Bei anderer Sprache wird jeder Satz gleichzeitig zweimal übersetzt: zum Vorlesen und für die Chatbox.",
-  "这句没翻出来，没有朗读": "Satz nicht übersetzt, daher nicht vorgelesen"
+  "这句没翻出来，没有朗读": "Satz nicht übersetzt, daher nicht vorgelesen",
+  "双语": "Zwei",
+  "气泡同时发第二种语言": "Zweite Sprache mit in die Chatbox senden"
 }

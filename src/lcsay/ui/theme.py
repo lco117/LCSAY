@@ -278,6 +278,7 @@ QLineEdit[role="secret"] {{ font-family: "Segoe UI"; font-size: 15px; }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
 QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {t.accent}; }}
 QComboBox {{ padding-right: 26px; }}
+QComboBox[tight="true"] {{ padding-top: 0; padding-bottom: 0; min-height: 0; }}
 QComboBox::drop-down {{ border: 0; width: 24px; }}
 QComboBox::down-arrow {{ image: none; width: 0; height: 0; }}
 QComboBox QAbstractItemView {{

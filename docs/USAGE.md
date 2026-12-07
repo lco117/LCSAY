@@ -242,6 +242,8 @@ route and has the download button.
   recognizes its own speech; the “Test” button checks this.
 - **Keep your mic on**: speech starts about a second after you finish. With mute-synced triggering,
   muting cuts others off from it; please switch to hotkey triggering.
+- **Two languages in the chatbox** (Home page, next to Style): adds a second target; each translation
+  gets its own line, with the original (no parentheses) third. Twice the translation usage, more paging past 144 characters, and no pinyin while on.
 - **Speech language**: same as the chatbox by default. With another language each sentence sends two
   translation requests at once, one to read and one for the chatbox (twice the translation usage).
 - The voice follows the speech language, or pick one yourself; speed, volume and the output device are

@@ -8,9 +8,16 @@ from __future__ import annotations
 from collections.abc import Callable
 from typing import TYPE_CHECKING
 
-from PySide6.QtCore import QRect, QRectF, QSize, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter
-from PySide6.QtWidgets import QComboBox, QLabel, QPushButton, QSizePolicy, QWidget
+from PySide6.QtCore import QPointF, QRect, QRectF, QSize, Qt
+from PySide6.QtGui import QColor, QFont, QFontMetrics, QPainter, QPainterPath, QPen
+from PySide6.QtWidgets import (
+    QAbstractButton,
+    QComboBox,
+    QLabel,
+    QPushButton,
+    QSizePolicy,
+    QWidget,
+)
 
 from ..theme import current_tokens
 from .controls import Combo
@@ -159,6 +166,87 @@ class PillCombo(Combo, _PillPaint):
         self._paint()
 
 
+class TogglePill(QAbstractButton):
+    """开关胶囊：关着是描边的「＋ 双语」，开着是实心的「✓ 双语」。挤不下时只剩一个「2」。"""
+
+    def __init__(self, text: str, short: str, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setText(text)
+        self.short = short
+        self.compact = False
+        self.setCheckable(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+
+    def _font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(12)
+        font.setBold(True)
+        return font
+
+    def _label(self) -> str:
+        return f"{'✓' if self.isChecked() else '＋'} {self.text()}"
+
+    def full_width(self) -> int:
+        """开和关两种写法取宽的那个：切换时不跳。"""
+        metrics = QFontMetrics(self._font())
+        return max(metrics.horizontalAdvance(f"{mark} {self.text()}")
+                   for mark in ("✓", "＋")) + 2 * PAD
+
+    def sizeHint(self) -> QSize:
+        return QSize(HEIGHT if self.compact else self.full_width(), HEIGHT)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(HEIGHT, HEIGHT)
+
+    def paintEvent(self, _event) -> None:
+        t = current_tokens()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        area = QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5)
+        hot = self.underMouse() or self.hasFocus()
+        if self.isChecked():
+            painter.setPen(Qt.PenStyle.NoPen)
+            painter.setBrush(QColor(t.accent))
+            ink = QColor(t.accent_fg)
+        else:
+            painter.setPen(QPen(QColor(t.accent if hot else t.border), 1))
+            painter.setBrush(Qt.BrushStyle.NoBrush)
+            ink = QColor(t.text if hot else t.dim)
+        painter.drawRoundedRect(area, HEIGHT / 2, HEIGHT / 2)
+        painter.setFont(self._font())
+        painter.setPen(ink)
+        painter.drawText(self.rect(), Qt.AlignmentFlag.AlignCenter,
+                         self.short if self.compact else self._label())
+        painter.end()
+
+
+class ForkArrow(QWidget):
+    """从左边中点分出两支箭头，指向右边上下两个框的中线。"""
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.box_height = HEIGHT                 # 右边每个框的高度
+        self.setFixedWidth(26)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        pen = QPen(QColor(current_tokens().accent), 1.5)
+        pen.setCapStyle(Qt.PenCapStyle.RoundCap)
+        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+        painter.setPen(pen)
+        middle, tip = self.height() / 2, self.width() - 1.5
+        bend = self.width() * 0.55
+        for end in (self.box_height / 2, self.height() - self.box_height / 2):
+            path = QPainterPath(QPointF(1.0, middle))
+            path.cubicTo(QPointF(bend, middle), QPointF(self.width() * 0.3, end),
+                         QPointF(tip, end))
+            painter.drawPath(path)
+            painter.drawPolyline([QPointF(tip - 4, end - 3.5), QPointF(tip, end),
+                                  QPointF(tip - 4, end + 3.5)])
+        painter.end()
+
+
 class TitleRow(QWidget):
     """标题 +（右侧）胶囊 + 可选的开关。胶囊放不下就换到下一行。"""
 
@@ -166,6 +254,7 @@ class TitleRow(QWidget):
                  trailing: QWidget | None = None, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.title, self.pill, self.trailing = title, pill, trailing
+        # 挤不下时尾部的开关胶囊先缩小，免得风格胶囊换行把卡片撑高
         for widget in (title, pill, trailing):
             if widget is not None:
                 widget.setParent(self)
@@ -177,7 +266,8 @@ class TitleRow(QWidget):
         return QSize(0, 0) if self.trailing is None else self.trailing.sizeHint()
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(self.title.sizeHint().width() + self._trail().width(), self.height())
+        trail = (HEIGHT if isinstance(self.trailing, TogglePill) else self._trail().width())
+        return QSize(self.title.sizeHint().width() + trail, self.height())
 
     def sizeHint(self) -> QSize:
         return QSize(self.minimumSizeHint().width() + self.pill.wanted_width() + 2 * ROW_GAP,
@@ -186,6 +276,11 @@ class TitleRow(QWidget):
     def relayout(self) -> None:
         self.title.ensurePolished()
         width = self.width()
+        if isinstance(self.trailing, TogglePill):
+            need = (self.title.sizeHint().width() + self.pill.wanted_width()
+                    + self.trailing.full_width() + 2 * ROW_GAP)
+            self.trailing.compact = need > width
+            self.trailing.update()
         title, trail = self.title.sizeHint(), self._trail()
         first = max(HEIGHT, title.height(), trail.height())
         edge = width

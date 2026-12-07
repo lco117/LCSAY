@@ -176,6 +176,38 @@ def test_other_speech_language_translates_twice_and_reads_its_own():
     assert "ja:你好" in sent[0] and not any("en:" in text for text in sent)
 
 
+@pytest.mark.parametrize(("speech", "spoken", "requests"), [
+    ("", "ja:你好", 2),            # 朗读第一种
+    ("en", "en:你好", 2),          # 和第二种相同：不多发一遍
+    ("ko", "ko:你好", 3),
+])
+def test_bilingual_bubble_sends_both_and_reads_one(speech, spoken, requests):
+    asked: list[str] = []
+    heard: list[str] = []
+    sent: list[str] = []
+    settings = Settings(tts_enabled=True, target_lang="ja", second_lang_enabled=True,
+                        second_target_lang="en", tts_target_lang=speech,
+                        min_interval_s=0.05, batch_sentences=1)
+
+    class Translator:
+        def __init__(self, target: str) -> None:
+            self.target = target
+
+        def translate_window(self, sentence: str):
+            asked.append(self.target)
+            return (sentence, f"{self.target}:{sentence}")
+
+    incr = IncrementalTranslator(lambda variant=None: Translator((variant or settings).target_lang),
+                                 lambda: settings, on_translated=heard.append,
+                                 send=lambda text, _gap, **_kw: sent.append(text))
+    incr.begin()
+    incr.feed("你好")
+    assert incr.wait_drained(10)
+    incr.end()
+    assert sent == ["ja:你好\nen:你好\n你好"]
+    assert heard == [spoken] and len(asked) == requests
+
+
 def test_silence_around_the_speech_is_trimmed():
     from lcsay.tts_voices import trim_edges
 

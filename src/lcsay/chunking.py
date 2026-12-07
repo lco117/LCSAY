@@ -107,6 +107,7 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     """格式化成 "Hola (你好)"；两侧的句尾句号都抹掉。
 
     带拼音时固定分三行：中文 / 拼音 / (原文)。
+    译文本身是两行（气泡双语）时原文另起第三行，不加括号。
     """
     translated = strip_tail_period((translated or "").strip())
     source = strip_tail_period((source or "").strip().strip(QUOTES).strip())
@@ -116,6 +117,8 @@ def format_pair(translated: str, source: str, show_source: bool = True,
         return NL.join(line for line in lines if line)
     if not show_source or not source:
         return translated
+    if NL in translated:
+        return f"{translated}{NL}{source}"
     return f"{translated} ({source})"
 
 
@@ -221,6 +224,8 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
     source = (source or "").strip()
     if len(format_pair(translated, source, show_source)) <= limit:
         return [(translated, source)]
+    if NL in translated:
+        return _split_lines(translated.split(NL) + ([source] if show_source else []), limit)
 
     out: list[tuple[str, str]] = []
     t_left = translated
@@ -245,6 +250,26 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
     if not show_source:                     # 原文不上屏，整段跟着第一页走
         out[0] = (out[0][0], source)
     return out
+
+
+def _split_lines(lines: list[str], limit: int) -> list[tuple[str, str]]:
+    """双语超长时按行装页：一种语言不和另一种挤在半行里。"""
+    pages: list[str] = []
+    buf = ""
+    for line in lines:
+        left = line.strip()
+        while left:
+            part = cut_at(left, limit)
+            left = left[len(part):].strip()
+            joined = f"{buf}{NL}{part.strip()}" if buf else part.strip()
+            if len(joined) <= limit:
+                buf = joined
+            else:
+                pages.append(buf)
+                buf = part.strip()
+    if buf:
+        pages.append(buf)
+    return [(page, "") for page in pages]
 
 
 def _cut_phrase(text: str, room: int) -> str:
@@ -368,7 +393,7 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             continue
 
         # 三行块之间只能换行，否则下一句会接在上一句原文的尾巴上
-        glue = NL if roman else separator
+        glue = NL if roman or NL in candidate_text or NL in current.text else separator
         merged = ((current.text + glue + candidate_text).strip()
                   if current.text else candidate_text)
         if not _fits(merged, limit):

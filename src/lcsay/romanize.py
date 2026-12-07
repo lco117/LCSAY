@@ -208,7 +208,12 @@ def to_pinyin(text: str, overrides: str = "") -> str:
 
 
 def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
-    """这一路要不要带拼音：开关打开且输出语言是中文。屏幕文字不带。"""
+    """这一路要不要带拼音：开关打开且输出语言是中文。屏幕文字不带。
+
+    气泡双语时麦克风这路不注音：两种译文加拼音，144 字的气泡放不下。
+    """
+    if channel == "mic" and getattr(cfg, "second_target", ""):
+        return None
     keys = {"mic": ("pinyin_enabled", "target_lang"),
             "speaker": ("speaker_pinyin_enabled", "speaker_target_lang")}.get(channel)
     if keys is None or not getattr(cfg, keys[0], False):

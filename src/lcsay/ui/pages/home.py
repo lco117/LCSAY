@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QAbstractItemView,
     QFileDialog,
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QHeaderView,
     QLabel,
@@ -65,7 +66,7 @@ from ..theme import Tokens, current_tokens
 from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
-from ..widgets.pills import PillButton, PillCombo, TitleRow
+from ..widgets.pills import ForkArrow, PillButton, PillCombo, TitleRow, TogglePill
 from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
 from . import Page, PageSpec
@@ -98,7 +99,7 @@ def row_values(item: dict) -> tuple[str, ...]:
         source,
         # 屏幕文字整块进来，表格一行放不下换行：显示时折成 /，展开详情里仍是原文
         (item.get("src") or "").replace("\n", " / "),
-        item.get("dst") or "—",
+        (item.get("dst") or "—").replace("\n", " / "),     # 双语的两行
         f"{int(stt)} ms" if stt else "—",
         f"{int(tr_ms)} ms" if tr_ms else "—",
         # 屏幕文字不走 chatbox，这一列对它没有意义
@@ -275,6 +276,8 @@ def _icon_button(name: str, parent: QWidget) -> QToolButton:
 
 
 LANG_COMBO_MIN_W = 84
+TEXT_GAP = 8                      # 通道卡里各行的间距
+QWIDGETSIZE_MAX = 16777215
 
 
 def _from_mic(item: dict) -> bool:
@@ -290,6 +293,13 @@ def _select(combo: Combo, value: str) -> None:
     combo.blockSignals(True)
     combo.setCurrentIndex(max(0, combo.findData(value)))
     combo.blockSignals(False)
+
+
+def _set_tight(box: Combo, tight: bool) -> None:
+    """样式表按属性去掉上下内边距，改完要重新套一遍。"""
+    box.setProperty("tight", tight)
+    box.style().unpolish(box)
+    box.style().polish(box)
 
 
 class ChannelCard(QFrame):
@@ -309,29 +319,64 @@ class ChannelCard(QFrame):
         self.icon.setProperty("role", "chip")
         layout.addWidget(self.icon, 0, Qt.AlignmentFlag.AlignTop)
         text = QVBoxLayout()
-        text.setSpacing(8)
+        text.setSpacing(TEXT_GAP)
         self.title = QLabel(tr(title), self)
         self.title.setProperty("role", "h3")
         self.title_row = TitleRow(self.title, pill, trailing, self)
         self.source = Combo(self)
         self.target = Combo(self)
-        pair = QHBoxLayout()
-        pair.setSpacing(6)
-        arrow = QLabel("→", self)
-        arrow.setProperty("role", "hint")
-        for widget in (self.source, arrow, self.target):
-            if isinstance(widget, Combo):
-                widget.setMinimumWidth(LANG_COMBO_MIN_W)     # 两张卡并排，窄窗口也要放得下
-                pair.addWidget(widget, 1)
-            else:
-                pair.addWidget(widget)
+        self.target2 = Combo(self)
+        for combo in (self.source, self.target, self.target2):
+            combo.setMinimumWidth(LANG_COMBO_MIN_W)          # 两张卡并排，窄窗口也要放得下
+        self.arrow = QLabel("→", self)
+        self.arrow.setProperty("role", "hint")
+        self.fork = ForkArrow(self)
+        # 一行：源 → 目标。双语时源语言分出两支箭头，指向上下两个目标
+        self.pair = QGridLayout()
+        self.pair.setContentsMargins(0, 0, 0, 0)
+        self.pair.setHorizontalSpacing(6)
+        self.pair.setVerticalSpacing(4)
+        self.pair.addWidget(self.source, 0, 0, 2, 1, Qt.AlignmentFlag.AlignVCenter)
+        self.pair.addWidget(self.arrow, 0, 1, 2, 1)
+        self.pair.addWidget(self.fork, 0, 2, 2, 1)
+        self.pair.addWidget(self.target, 0, 3)
+        self.pair.addWidget(self.target2, 1, 3)
+        self.pair.setColumnStretch(0, 1)
+        self.pair.setColumnStretch(3, 1)
+        self.arrow.hide()
+        self.fork.hide()
+        self.target2.hide()
         self.state = QLabel("", self)
         self.state.setProperty("role", "hint")
         text.addWidget(self.title_row)
-        text.addLayout(pair)
+        text.addLayout(self.pair)
         text.addWidget(self.state)
         text.addStretch(1)                      # 另一张卡的胶囊换行时，这张内容仍靠上
         layout.addLayout(text, 1)
+        self.set_second(False)
+
+    def set_second(self, on: bool) -> None:
+        """切换第二个目标语言。开着时两个目标框占掉状态那一行，卡片高度不变。"""
+        self.arrow.setVisible(not on)
+        self.fork.setVisible(on)
+        self.target2.setVisible(on)
+        self.state.setVisible(not on)
+        self.source.setToolTip(self.state.text() if on else "")
+        boxes = (self.source, self.target, self.target2)
+        for box in boxes:
+            box.setMinimumHeight(0)
+            box.setMaximumHeight(QWIDGETSIZE_MAX)
+            _set_tight(box, False)
+        if not on:
+            return
+        self.state.ensurePolished()
+        room = self.source.sizeHint().height() + TEXT_GAP + self.state.sizeHint().height()
+        each = (room - self.pair.verticalSpacing()) // 2
+        for box in boxes:
+            _set_tight(box, True)
+            box.setFixedHeight(each)
+        self.fork.box_height = each
+        self.fork.setFixedHeight(2 * each + self.pair.verticalSpacing())
 
     def set_tokens(self, tokens: Tokens) -> None:
         self.icon.setPixmap(icons.pixmap(self.icon_name, tokens.accent, 18,
@@ -482,7 +527,12 @@ class HomePage(Page):
         row = QHBoxLayout()
         row.setSpacing(14)
         self.style_pill = PillButton(tr("风格"), self)
-        self.mic_card = ChannelCard("mic", "麦克风（我说的话）", self.style_pill, parent=self)
+        self.second_pill = TogglePill(tr("双语"), "2", self)
+        self.second_pill.setAccessibleName(tr("气泡同时发第二种语言"))
+        self.second_pill.setToolTip(tr("气泡同时发第二种语言"))
+        self.second_pill.toggled.connect(self._on_second_toggled)
+        self.mic_card = ChannelCard("mic", "麦克风（我说的话）", self.style_pill,
+                                    self.second_pill, parent=self)
         self.speaker_switch = ToggleSwitch(parent=self)
         self.speaker_switch.setAccessibleName(tr("扬声器通道（别人说的话）"))
         self.speaker_switch.toggled.connect(self._on_speaker_switch)
@@ -500,6 +550,9 @@ class HomePage(Page):
                 _fill(combo, lang_options(key == "speaker_source_lang", with_code=False))
                 combo.currentIndexChanged.connect(
                     lambda i, c=combo, k=key: self._on_choice(k, c.itemData(i)))
+        _fill(self.mic_card.target2, lang_options(False, with_code=False))
+        self.mic_card.target2.currentIndexChanged.connect(
+            lambda i: self._on_choice("second_target_lang", self.mic_card.target2.itemData(i)))
         self.style_panel = StylePanel(self.ctx.settings, self.style_pill, self)
         self.style_pill.clicked.connect(self.style_panel.toggle)
         self.style_panel.changed.connect(self._on_style_changed)
@@ -521,7 +574,12 @@ class HomePage(Page):
         self.hotkey_label.setText(tr("   热键 {hk}", hk=hk).strip())
         _select(self.mic_card.source, s.source_lang)
         _select(self.mic_card.target, s.target_lang)
+        _select(self.mic_card.target2, s.second_target_lang)
+        self.second_pill.blockSignals(True)
+        self.second_pill.setChecked(s.second_lang_enabled)
+        self.second_pill.blockSignals(False)
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
+        self.mic_card.set_second(s.second_lang_enabled)
         refresh_pill(self.style_pill, s)
         self.mic_card.title_row.relayout()
         self.bubble.hover_hint = tr("点击修改 · {hk}", hk=format_hotkey(
@@ -538,6 +596,14 @@ class HomePage(Page):
         setattr(self.ctx.settings, key, value)
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit(key)
+
+    def _on_second_toggled(self, on: bool) -> None:
+        s = self.ctx.settings
+        if on and s.second_target_lang == s.target_lang:     # 两个一样等于没开
+            s.second_target_lang = "ja" if s.target_lang == "en" else "en"
+            _select(self.mic_card.target2, s.second_target_lang)
+        self.mic_card.set_second(on)
+        self._on_choice("second_lang_enabled", on)
 
     def _on_style_changed(self) -> None:
         refresh_pill(self.style_pill, self.ctx.settings)
@@ -749,7 +815,7 @@ class HomePage(Page):
         if not items:
             self.ctx.flash(tr("先选中一行（Ctrl+C 复制选中行）"))
             return
-        content = NL.join((item.get("src") or "") + TAB + (item.get("dst") or "")
+        content = NL.join((item.get("src") or "") + TAB + (item.get("dst") or "").replace(NL, " / ")
                           for item in items)
         if set_clipboard(content):
             self.ctx.flash(tr("已复制 {n} 行（原文 / 译文）", n=len(items)))

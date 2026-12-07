@@ -561,6 +561,9 @@ class Settings:
     user_agent: str = ENGINE_PRESETS[ENGINE_INDEX]["user_agent"]
     source_lang: str = "zh"
     target_lang: str = "ja"
+    #: 气泡双语：同一句再翻一种语言，排在第一种下面（首页开关）
+    second_lang_enabled: bool = False
+    second_target_lang: str = "en"
     # 自定义语言：一行一个 `code=名称`（例如 `yue=粤语`）。内置表里没有的语言
     # 从这里加，识别/翻译/界面三处一起生效，不用改代码也不用等新版本。
     custom_langs: str = ""
@@ -872,6 +875,8 @@ class Settings:
             self.source_lang = "zh"
         if self.target_lang not in LANG_NAMES:
             self.target_lang = "ja"
+        if self.second_target_lang not in LANG_NAMES:
+            self.second_target_lang = "en"
         if self.tts_target_lang not in LANG_NAMES:
             self.tts_target_lang = ""
         self.concurrency = _clamp(self.concurrency, 1, 4)
@@ -1057,6 +1062,13 @@ class Settings:
         if not self.translate_proxy_enabled:
             return ""
         return f"http://127.0.0.1:{int(self.translate_proxy_port)}"
+
+    @property
+    def second_target(self) -> str:
+        """气泡里实际要加的第二种语言；没开、或和第一种相同时是空串。"""
+        if not self.second_lang_enabled or self.second_target_lang == self.target_lang:
+            return ""
+        return self.second_target_lang
 
     @property
     def speech_lang(self) -> str:

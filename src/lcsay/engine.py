@@ -416,7 +416,7 @@ class Engine:
             elif roman:                       # 和气泡一样分行：中文 / 拼音 / (原文)
                 line = format_pair(dst, src, mode == "both", roman)
             elif mode == "both":
-                line = f"{dst} ({src})" if dst and src else (dst or src)
+                line = format_pair(dst, src) if dst and src else (dst or src)
             else:
                 line = dst
             if line:

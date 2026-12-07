@@ -31,7 +31,14 @@ from dataclasses import dataclass, field
 
 from . import romanize
 from .cache import TranslationCache
-from .chunking import build_messages, cap_pages, format_pair, merge_bubble, resolve_separator
+from .chunking import (
+    build_messages,
+    cap_pages,
+    format_pair,
+    merge_bubble,
+    resolve_separator,
+    strip_tail_period,
+)
 from .settings import SERVICE_ENGINES
 
 log = logging.getLogger("incr")
@@ -58,6 +65,9 @@ class _Item:
     order: int = 0                                # 在自己那条发布道里的序号
     #: 朗读要另一种语言时，为它单独翻译用的设置副本；None = 朗读气泡那份译文
     speech: object = None
+    #: 气泡双语时第二种语言的设置副本
+    second: object = None
+    say_second: bool = False                      # 朗读读第二种那份（语言正好相同）
 
 
 class IncrementalTranslator:
@@ -230,12 +240,19 @@ class IncrementalTranslator:
         if not sentence:
             return
         channel = channel or "mic"
-        speech = self._speech_variant() if channel == "mic" else None
+        speech = second = None
+        if channel == "mic":
+            speech, second = self._speech_variant(), self._second_variant()
+        say_second = (speech is not None and second is not None
+                      and speech.target_lang == second.target_lang)
+        if say_second:
+            speech = None                         # 已经在翻了，别为朗读再发一遍
         with self._lock:
             if not self.active:
                 return
             item = _Item(seq=self._seq, src=sentence, meta=dict(meta or {}), channel=channel,
-                         order=self._lane_seq[_lane(channel)], speech=speech)
+                         order=self._lane_seq[_lane(channel)], speech=speech,
+                         second=second, say_second=say_second)
             self._seq += 1
             self._lane_seq[_lane(channel)] += 1
             self._lane_pending[_lane(channel)] += 1
@@ -263,17 +280,50 @@ class IncrementalTranslator:
         changed.target_lang = language
         return changed
 
+    def _second_variant(self):
+        cfg = self._settings()
+        language = str(getattr(cfg, "second_target", "") or "")
+        if not language:
+            return None
+        changed = copy.copy(cfg)
+        changed.target_lang = language
+        return changed
+
+    def _attempt(self, item: _Item, wanted=None):
+        """翻一份；出什么错都只算这一份没结果。"""
+        if wanted is not None and wanted.target_lang == getattr(wanted, "source_lang", ""):
+            return (item.src, item.src, dict(item.meta or {}))   # 就是我说的语言：不用翻
+        try:
+            return self._translate(item, wanted)
+        except Exception as exc:  # noqa: BLE001
+            log.info("逐句同传失败（原文 %d 字符）：%s", len(item.src or ""), exc)
+            return None
+
+    def _translate_item(self, item: _Item):
+        """返回 (发出去的结果, 朗读用的那句)。双语时两个请求同时发。"""
+        if item.second is None:
+            pair = self._attempt(item)
+            return pair, "" if pair is None else pair[0]
+        box: list = []
+        other = threading.Thread(target=lambda: box.append(self._attempt(item, item.second)),
+                                 name="incr-second", daemon=True)
+        other.start()
+        first = self._attempt(item)
+        other.join()
+        second = box[0] if box else None
+        spoken = second if item.say_second else first
+        said = "" if spoken is None else spoken[0]
+        if first is None or second is None:       # 只成了一种：发成了的那种
+            return first or second, said
+        metrics = dict(first[2], bilingual=True)
+        metrics["translate_ms"] = max(first[2].get("translate_ms") or 0,
+                                      second[2].get("translate_ms") or 0)
+        dst = strip_tail_period(first[0].strip()) + "\n" + second[0].strip()
+        return (dst, first[1], metrics), said
+
     def _speak_apart(self, item: _Item, stop: threading.Event) -> None:
-        wanted = item.speech
-        if wanted.target_lang == getattr(wanted, "source_lang", ""):
-            dst = item.src                        # 读的就是我说的语言：不用翻
-        else:
-            try:
-                pair = self._translate(item, wanted)
-            except Exception as exc:  # noqa: BLE001
-                log.info("朗读用的翻译失败（原文 %d 字符）：%s", len(item.src), exc)
-                pair = None
-            dst = pair[0] if pair is not None else ""
+        pair = self._attempt(item, item.speech)
+        dst = pair[0] if pair is not None else ""
         with self._cv:
             if stop is not self._stop:
                 return                            # 会话已经换了：结果作废
@@ -351,11 +401,7 @@ class IncrementalTranslator:
                 continue
             if item is None:
                 return
-            try:
-                pair = self._translate(item)
-            except Exception as exc:  # noqa: BLE001
-                log.info("逐句同传失败（原文 %d 字符）：%s", len(item.src or ""), exc)
-                pair = None
+            pair, said = self._translate_item(item)
             with self._cv:
                 if stop is not self._stop:
                     return                       # 会话已经换了：结果作废
@@ -376,7 +422,7 @@ class IncrementalTranslator:
                     self._results[_lane(item.channel)][item.order] = (
                         dst, src, metrics, item.channel)
                 if _lane(item.channel) == "mic" and item.speech is None:
-                    self._say_locked(item.order, "" if pair is None else pair[0])
+                    self._say_locked(item.order, said)
                 self._cv.notify_all()
             # 回调放在锁外：出口可能同步进到引擎/界面，别在持锁时回调
             if pair is None and self.on_failed is not None:
