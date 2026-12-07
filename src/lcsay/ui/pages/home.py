@@ -348,29 +348,37 @@ class ChannelCard(QFrame):
         self.target2.hide()
         self.state = QLabel("", self)
         self.state.setProperty("role", "hint")
+        # 下拉框和状态装在定高的盒子里：切双语时里面分几步换，外面一像素都不动
+        self.lower = QWidget(self)
+        lower = QVBoxLayout(self.lower)
+        lower.setContentsMargins(0, 0, 0, 0)
+        lower.setSpacing(TEXT_GAP)
+        lower.addLayout(self.pair)
+        lower.addWidget(self.state)
         text.addWidget(self.title_row)
-        text.addLayout(self.pair)
-        text.addWidget(self.state)
+        text.addWidget(self.lower)
         text.addStretch(1)                      # 另一张卡的胶囊换行时，这张内容仍靠上
         layout.addLayout(text, 1)
         self.set_second(False)
 
     def set_second(self, on: bool) -> None:
         """切换第二个目标语言。开着时两个目标框占掉状态那一行，卡片高度不变。"""
-        self.arrow.setVisible(not on)
-        self.fork.setVisible(on)
-        self.target2.setVisible(on)
-        self.state.setVisible(not on)
-        self.source.setToolTip(self.state.text() if on else "")
         boxes = (self.source, self.target, self.target2)
         for box in boxes:
             box.setMinimumHeight(0)
             box.setMaximumHeight(QWIDGETSIZE_MAX)
             _set_tight(box, False)
+        self.state.ensurePolished()
+        line = max(self.state.sizeHint().height(), self.state.fontMetrics().height())
+        room = self.source.sizeHint().height() + TEXT_GAP + line   # 单目标时两行占的高度
+        self.lower.setFixedHeight(room)                            # 先定住，再换里面的东西
+        self.arrow.setVisible(not on)
+        self.fork.setVisible(on)
+        self.target2.setVisible(on)
+        self.state.setVisible(not on)
+        self.source.setToolTip(self.state.text() if on else "")
         if not on:
             return
-        self.state.ensurePolished()
-        room = self.source.sizeHint().height() + TEXT_GAP + self.state.sizeHint().height()
         each = (room - self.pair.verticalSpacing()) // 2
         for box in boxes:
             _set_tight(box, True)

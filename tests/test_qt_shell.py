@@ -6,6 +6,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import QEvent, QObject
 from PySide6.QtGui import QFont
 from PySide6.QtWidgets import QApplication
 
@@ -208,3 +209,28 @@ def test_sidebar_titles_are_not_clipped(qtbot, tmp_path, monkeypatch, lang):
         app.setFont(old_font)
         app.setStyleSheet(old_sheet)
         set_language(previous)
+
+
+def test_bilingual_toggle_never_moves_the_channel_card(window, qtbot):
+    """只量最终高度不够：中间帧撑高过一次，下面整块就跟着跳。"""
+    heights: list[int] = []
+
+    class Watch(QObject):
+        def eventFilter(self, obj, event):
+            if event.type() == QEvent.Type.Resize:
+                heights.append(obj.height())
+            return False
+
+    window.resize(1200, 820)
+    window.show()
+    qtbot.wait(100)
+    page = window.current_page                      # 启动就在首页
+    watch = Watch()
+    page.mic_card.installEventFilter(watch)
+    before = page.mic_card.height()
+    for _ in range(4):
+        page.second_pill.click()
+        qtbot.wait(100)
+        assert page.mic_card.height() == before
+    assert set(heights) <= {before}
+
