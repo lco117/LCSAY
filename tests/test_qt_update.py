@@ -227,3 +227,56 @@ def test_last_failure_is_reported(setup, monkeypatch):
     ctl.report_last_failure()
     assert ctx.host.active
     _button(ctx.host.card, "知道了").click()
+
+
+# ---------------------------------------------------------------- 后台下载中退出
+def _downloading_quietly(ctl) -> None:
+    """装成「后台正在悄悄下载」：不真起下载线程。"""
+    ctl.info = release()
+    ctl.busy = ctl.silent = True
+    ctl.progress.phase, ctl.progress.total, ctl.progress.done = "downloading", 100, 40
+
+
+def test_quit_goes_straight_through_when_nothing_downloads(setup):
+    _ctx, _win, ctl, _updater, _quits, _messages = setup
+    proceeded: list[bool] = []
+    ctl.guard_quit(lambda: proceeded.append(True))
+    assert proceeded == [True]
+
+
+def test_quit_during_quiet_download_asks_and_can_wait(setup, qtbot, tmp_path):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    _downloading_quietly(ctl)
+    ctl._publish_status()
+    assert ctx.update_status_text == "正在后台下载 v2.0.0：40%"
+    proceeded: list[bool] = []
+    ctl.guard_quit(lambda: proceeded.append(True))
+    qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
+    _button(ctx.host.card, "下完再退出").click()
+    assert proceeded == [] and ctl.toast.isVisible()
+    package = tmp_path / "pkg.zip"
+    package.write_bytes(b"package")
+    ctl._hold(package)                          # 下完验过签
+    assert proceeded == [True] and ctl.pending is not None
+    assert ctx.update_status_text == "v2.0.0 已下好，关闭软件时自动安装"
+
+
+def test_quit_during_quiet_download_can_quit_now(setup, qtbot):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    _downloading_quietly(ctl)
+    proceeded: list[bool] = []
+    ctl.guard_quit(lambda: proceeded.append(True))
+    qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
+    _button(ctx.host.card, "直接退出").click()
+    assert proceeded == [True]
+
+
+def test_waiting_quit_still_quits_when_quiet_download_fails(setup, qtbot):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    _downloading_quietly(ctl)
+    proceeded: list[bool] = []
+    ctl.guard_quit(lambda: proceeded.append(True))
+    qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
+    _button(ctx.host.card, "下完再退出").click()
+    ctl.failed("网络断了")
+    assert proceeded == [True] and ctx.update_status_text == ""

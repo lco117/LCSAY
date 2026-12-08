@@ -507,12 +507,12 @@ class Settings:
     tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
 
     # ---- 识别 ----
-    # 默认 vulkan：实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，字幕才跟得上；
-    # 代价是常驻约 805 MiB 显存。没有可用显卡的机器会在加载时报错，
-    # 用户可以在识别页切回 cpu（不占显存）。
-    # sensevoice = 换成 SenseVoice 模型，只用 CPU、不占显卡（不支持热词，只认中英日韩粤）
-    # edge = 微软在线识别（借 Edge 浏览器的接口，不占本机资源，随时可能失效）
-    asr_backend: str = "vulkan"          # vulkan（默认）| cpu（不占显存）| sensevoice | edge
+    # 新装默认 edge = 微软在线识别（借 Edge 浏览器的接口）：不用下模型、不占显卡和 CPU，
+    # 装完就能说；代价是音频要发给微软，接口也随时可能失效。
+    # 本地后端：vulkan 实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，但常驻约 805 MiB 显存；
+    # sensevoice = 换成 SenseVoice 模型，只用 CPU、不占显卡（不支持热词，只认中英日韩粤）。
+    # 老配置都存了自己的 asr_backend（落盘是完整字典），改这里的默认值不会动到老用户。
+    asr_backend: str = "edge"            # edge（默认）| vulkan | cpu（不占显存）| sensevoice
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
     asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
     # 默认**不**在启动时加载：vulkan 后端一加载就常驻约 800 MiB 显存，
@@ -828,6 +828,9 @@ class Settings:
         # 这个标记比后端选项晚加：老用户一律按「自己选过」处理
         if data and "asr_backend_picked" not in data:
             obj.asr_backend_picked = True
+        # 默认值从 vulkan 换成了 edge：手工删掉这一项的老配置仍按当年的默认读
+        if data and "asr_backend" not in data:
+            obj.asr_backend = "vulkan"
         obj.normalize()
         return obj
 

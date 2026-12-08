@@ -73,7 +73,7 @@ SHOTS = {
              ("translate", "ui-dark-translate.png"), ("output", "ui-dark-output.png"),
              ("about", "ui-dark-model.png"), ("hotwords", "ui-dark-hotwords.png"),
              ("ocr", "ui-dark-ocr.png"), ("vr", "ui-dark-vr.png"),
-             ("interpret", "ui-dark-interpret.png")],
+             ("speaker", "ui-dark-speaker.png"), ("interpret", "ui-dark-interpret.png")],
     "light": [("home", "ui-light.png"), ("home", "ui-light-table.png"),
               ("stats", "ui-light-stats.png"), ("asr", "ui-light-asr.png"),
               ("output", "ui-light-output.png"), ("about", "ui-light-model.png")],
@@ -163,8 +163,8 @@ def _settings(lang: str):
 
     return Settings(theme="dark", ui_lang=lang, check_updates=False, auto_load_model=False,
                     wizard_done=True, overlay_enabled=True, show_source=True, separator="nl",
-                    asr_backend="vulkan", speaker_pin=False, ocr_enabled=True,
-                    hotword_enabled=True, hotwords=HOTWORD_EXAMPLE)
+                    asr_backend="edge", speaker_pin=False, ocr_enabled=True,
+                    hotword_enabled=True, hotwords=HOTWORD_EXAMPLE, tts_enabled=True)
 
 
 #: 更新提示里的示例发布说明（版本号是虚构的下一版，所以只放占位句）
@@ -251,6 +251,8 @@ def main() -> int:
     assert shell.ctx.health is not None
     for name in shell.ctx.health.probes:            # 没 start：状态点用示例值
         shell.ctx.health.set(name, Probe(OK, "OK"))
+    assert shell.ctx.engine is not None             # 朗读也没起线程：卡片状态用示例值
+    shell.ctx.engine.tts.status = ("ok", "CABLE Input (VB-Audio Virtual Cable)")
 
     def page(key: str, live: bool = False) -> None:
         window.show_page_key(key)

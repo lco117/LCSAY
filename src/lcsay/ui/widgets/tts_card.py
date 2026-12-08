@@ -273,6 +273,6 @@ class TtsCard(Card):
         if not payload.get("ok"):
             self.ctx.flash(tr("输出设备还没打开，测不了"))
         elif payload.get("loop"):
-            self.ctx.flash(tr("识别麦克风听得到朗读，会自己认自己：换一个只有人声的麦克风"))
+            self.ctx.flash(tr("识别麦克风录到了朗读，会把朗读当成你说的话再翻一遍：换一个只收人声的真麦克风"))
         else:
-            self.ctx.flash(tr("识别麦克风听不到朗读，没有回环"))
+            self.ctx.flash(tr("测试通过：朗读只送进了虚拟声卡，你的识别麦克风没录到它，不会自己翻译自己"))

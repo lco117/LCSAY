@@ -2,12 +2,13 @@
 
 [README](../README_CN.md) · [English](PRIVACY.md)
 
-先把边界说清楚：**默认识别下麦克风音频不出本机，识别出来的文字会出网**（除非你把端点换到局域网）。
-例外是手动选「Edge 在线识别」：声音会发给微软。
+先把边界说清楚：**新装默认用 Edge 在线识别，麦克风音频会发给微软；换成本地识别（Qwen3-ASR 或
+SenseVoice）后音频不出本机。** 识别出来的文字都会出网（除非你把端点换到局域网）。1.4.0 及更早装的
+保持原来的引擎（默认本地）。
 
 | 数据 | 去哪儿 | 存在哪 | 怎么关 |
 |---|---|---|---|
-| 麦克风音频 | Qwen3-ASR（默认）与 SenseVoice：**不出本机**。选 Edge 在线识别：说话的部分发给微软 `speech.platform.bing.com` | 默认只在内存里，说完即弃；打开「保存每句录音」后按句存在 `history\` | 该开关默认关 |
+| 麦克风音频 | Edge 在线识别（新装默认）：说话的部分发给微软 `speech.platform.bing.com`。Qwen3-ASR 与 SenseVoice：**不出本机** | 默认只在内存里，说完即弃；打开「保存每句录音」后按句存在 `history\` | 该开关默认关 |
 | 扬声器通道音频（对方的声音） | 同上：只有选 Edge 在线识别时发给微软 | 同上 | 换回本机识别引擎，或关掉扬声器通道 |
 | 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译服务」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
 | 同上（选了 DeepL / Google 时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）或 `translation.googleapis.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |

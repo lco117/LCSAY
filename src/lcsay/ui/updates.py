@@ -170,6 +170,8 @@ class UpdateController(QObject):
         #: 下好验过、等关软件时装的那一份：(发布, 包路径, 验签时的 sha256)
         self.pending: tuple[ReleaseInfo, Path, str] | None = None
         self.session_ending = False                     # 系统在关机 / 注销：别动手
+        #: 「下完再退出」：后台包验完签（或下载失败）时调它退出
+        self._quit_when_ready: Callable[[], None] | None = None
         self.toast = UpdateToast(window.body_area)
         self.toast.close_button.clicked.connect(self.hide_toast)
         self.toast.link.clicked.connect(self.open_changelog)
@@ -218,6 +220,7 @@ class UpdateController(QObject):
             self._show_pending()
         elif self.info is not None and not self.busy:
             self._set_size_detail()
+        self._publish_status()
 
     def _set_size_detail(self) -> None:
         asset = self.info.zip_asset if self.info is not None else None
@@ -277,6 +280,7 @@ class UpdateController(QObject):
     def skip_version(self) -> None:
         self.pending = None
         self._cancel_download()
+        self._publish_status()
         if self.info is not None:
             s = self.ctx.settings
             s.skipped_version = self.info.tag.lstrip("v")
@@ -395,6 +399,52 @@ class UpdateController(QObject):
         if self.busy:
             self.cancel.set()
 
+    # ---------- 后台更新的状态与退出 ----------
+    def status_text(self) -> str:
+        """给关于页的一句话：后台下载进度，或「已下好、关软件时装」。"""
+        if self.busy and self.silent and self.info is not None:
+            pct = self.progress.percent if self.progress.phase == "downloading" else 100.0
+            return tr("正在后台下载 {tag}：{pct}%", tag=self.info.tag, pct=f"{pct:.0f}")
+        if self.pending is not None:
+            return tr("{tag} 已下好，关闭软件时自动安装", tag=self.pending[0].tag)
+        return ""
+
+    def _publish_status(self) -> None:
+        text = self.status_text()
+        if text != self.ctx.update_status_text:
+            self.ctx.update_status_text = text
+            self.ctx.update_status.emit(text)
+
+    def guard_quit(self, proceed: Callable[[], None]) -> None:
+        """退出前：后台还在下更新就问一句，免得下载被悄悄掐断、下次从头再下。"""
+        host = self.ctx.host
+        if not (self.busy and self.silent) or host is None or self.session_ending:
+            proceed()
+            return
+
+        def done(choice: object) -> None:
+            if choice == "quit":
+                proceed()
+            elif choice == "wait":
+                self._quit_when_ready = proceed
+                self._reveal()                  # 把进度亮出来，看得到还要等多久
+                self.ctx.flash(tr("下完会自动安装并退出"))
+
+        pct = f"{self.progress.percent:.0f}"
+        tag = self.info.tag if self.info is not None else ""
+        host.when_free(lambda: host.choice(
+            "更新还没下完",
+            tr("{tag} 正在后台下载（{pct}%）。现在退出会中断下载，下次启动要从头再下。",
+               tag=tag, pct=pct),
+            [("下完再退出", "wait", "primary"), ("直接退出", "quit", ""),
+             ("取消", "cancel", "ghost")],
+            on_done=done, width=440))
+
+    def _quit_if_waiting(self) -> None:
+        proceed, self._quit_when_ready = self._quit_when_ready, None
+        if proceed is not None:
+            proceed()
+
     # ---------- 后台下载，关软件时安装 ----------
     def _may_auto(self, info: ReleaseInfo) -> bool:
         """只有能验签、能原地替换的安装版才悄悄下。"""
@@ -425,6 +475,8 @@ class UpdateController(QObject):
         self._show_bar(False)
         self._show_pending()
         self._reveal()
+        self._publish_status()
+        self._quit_if_waiting()             # 选过「下完再退出」：退出时 install_on_exit 会装
 
     def _show_pending(self) -> None:
         assert self.pending is not None
@@ -493,6 +545,7 @@ class UpdateController(QObject):
                 post("update_error", {"message": f"更新失败：{exc}"})
 
         threading.Thread(target=work, name="update-download", daemon=True).start()
+        self._publish_status()
 
     def _on_progress(self) -> None:
         if not self.busy:
@@ -500,6 +553,8 @@ class UpdateController(QObject):
             return
         progress = self.progress
         total = progress.total or 0
+        if self.silent:
+            self._publish_status()
         if progress.phase in ("downloading", "verifying", "staged"):
             fraction = 1.0 if progress.phase != "downloading" else progress.percent / 100.0
             self.toast.bar.setValue(round(fraction * 1000))
@@ -558,6 +613,12 @@ class UpdateController(QObject):
             self.busy = self.silent = False
             self._progress_timer.stop()
             log.info("后台下载更新失败：%s", message)
+            self._publish_status()
+            if canceled:
+                self._quit_when_ready = None    # 自己点了取消：那就不替他退出
+            elif self._quit_when_ready is not None:
+                self._quit_if_waiting()         # 下不成也照他说的退出，下次启动再来
+                return
             if self.info is not None and not canceled:
                 self._fill(self.info)
                 self._reveal()

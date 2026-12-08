@@ -2,14 +2,14 @@
 
 [README](../README.md) · [中文](PRIVACY_CN.md)
 
-Let us be precise about the boundary: **with the default recognition, microphone audio never leaves
-the machine; the recognized text does go over the network** (unless you point the endpoint at your
-LAN). The exception is Edge online recognition, which you have to pick yourself: it sends audio to
-Microsoft.
+Let us be precise about the boundary: **new installs use Edge online recognition, which sends
+microphone audio to Microsoft. With a local engine (Qwen3-ASR or SenseVoice) audio never leaves the
+machine.** Either way, the recognized text goes over the network (unless you point the endpoint at
+your LAN). Installs from 1.4.0 or earlier keep the engine they had (local by default).
 
 | Data | Where it goes | Where it is stored | How to turn it off |
 |---|---|---|---|
-| Microphone audio | Qwen3-ASR (default) and SenseVoice: **stays local**. With Edge online recognition: speech is sent to Microsoft (`speech.platform.bing.com`) | By default memory only, dropped once the segment ends; with “Save audio of each line” on, one file per line in `history\` | That switch is off by default |
+| Microphone audio | Edge online recognition (default for new installs): speech is sent to Microsoft (`speech.platform.bing.com`). Qwen3-ASR and SenseVoice: **stays local** | By default memory only, dropped once the segment ends; with “Save audio of each line” on, one file per line in `history\` | That switch is off by default |
 | Speaker-channel audio (the other side) | Same: sent to Microsoft only with Edge online recognition | Same as above | Use a local engine, or turn the speaker channel off |
 | Recognized text + translation | Sent to the endpoint you configure; by default the public `index-translate.bilibili.com` | — | On the Translation service page, switch the engine to a local/LAN OpenAI-compatible endpoint |
 | Same, with DeepL / Google selected | Sent to `api.deepl.com` (`api-free.deepl.com` for Free keys) or `translation.googleapis.com` with your API key, under their terms | — | Switch to another engine |

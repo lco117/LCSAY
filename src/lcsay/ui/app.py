@@ -181,7 +181,7 @@ class LcsayQtApp:
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.ocr = OcrController(self.ctx, parent=self.ctx)
-        self.tray = TrayController(self.ctx, self.window, self.show_window, self.quit,
+        self.tray = TrayController(self.ctx, self.window, self.show_window, self.request_quit,
                                    parent=self.ctx)
         self.updates = UpdateController(self.ctx, self.window, self.quit, parent=self.ctx)
         app.commitDataRequest.connect(
@@ -363,6 +363,10 @@ class LcsayQtApp:
         """存盘退出，等一切释放干净后再开一个新进程（见 `main`）。"""
         self.restarting = True
         self.quit()
+
+    def request_quit(self) -> None:
+        """用户点「退出」：后台更新还在下的话先问一句（见 `UpdateController.guard_quit`）。"""
+        self.updates.guard_quit(self.quit)
 
     def quit(self) -> None:
         """真正退出：存盘、关引擎、退事件循环。"""

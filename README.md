@@ -6,7 +6,7 @@
 </h1>
 
 <p align="center">
-  <b>Say a line — the translation shows up on screen and in VRChat's chatbox.</b><br>
+  <b>What you say, what others say, what's on screen — LCSAY translates it all, and can read it aloud for you.</b><br>
   <a href="README_CN.md">中文</a> | <b>English</b>
 </p>
 
@@ -19,7 +19,7 @@
   <img src="https://img.shields.io/badge/UI%20languages-7-4da3ff" alt="7 UI languages">
 </p>
 
-<p align="center"><strong>⚡ translation in VRChat&#39;s chatbox in about <code>0.8–1.1 s</code></strong><br><sub>RTX 3060, measured 2026-12-03 · CPU: 1.7–2.4 s · <a href="docs/BENCHMARKS.md">how it was measured</a></sub></p>
+<p align="center"><strong>⚡ translation in VRChat&#39;s chatbox in about <code>0.8–1.1 s</code></strong><br><sub>RTX 3060, local GPU recognition, measured 2026-12-03 · CPU: 1.7–2.4 s · <a href="docs/BENCHMARKS.md">how it was measured</a></sub></p>
 
 <p align="center">
   <img src="docs/assets/demo.gif" width="720" alt="Live captions while you speak">
@@ -36,11 +36,13 @@
   <a href="#community">QQ group</a>
 </p>
 
-A free Windows tool that translates your speech in real time into **VRChat's chatbox**, the
-**clipboard** and an **on-screen caption bar**, and can read the translation aloud. Speech
-recognition runs on your PC by default: audio never leaves it, and only the recognized text goes to
-the translation endpoint you choose. The optional Edge online recognition is the exception: it sends
-audio to Microsoft.
+A free Windows tool for talking across languages in VRChat: your speech is translated in real time
+into **VRChat's chatbox**, the **clipboard** and an **on-screen caption bar**; what the other side
+says appears translated in a pinned window; drag a box over anything on screen to translate it; and
+your translation can be read aloud for others to hear. New installs use Edge online recognition:
+nothing to download and almost no load on your PC, but audio goes to Microsoft. Switch to local
+recognition on the Speech page and audio never leaves your PC. Only the recognized text goes to the
+translation endpoint you choose.
 
 ## How it compares
 
@@ -48,7 +50,7 @@ audio to Microsoft.
 |---|---|---|---|---|
 | Free and open source | ✅ AGPL-3.0 | ✅ | ✅ | ❌ US$8.99 |
 | Works without a VR headset | ✅ | ✅ | ✅ | ❌ SteamVR only |
-| Local speech recognition by default | ✅ | ❌ Google online | ❌ online only | ✅ |
+| Local speech recognition (audio stays on your PC) | ✅ one click (new installs start online) | ✅ Whisper | ❌ online only | ✅ |
 | Small full download | ✅ **~40 MB** installer | ❌ 510 MB (CUDA 1.8 GB) | ✅ 44 MB | ❌ 10 GB disk |
 | Hotword list for names and game terms | ✅ | ✅ Whisper only | ❌ | ❌ |
 | Long text paged, each page with its original | ✅ | ❌ | ❌ | ❌ |
@@ -63,7 +65,7 @@ audio to Microsoft.
 | Post-quantum double-signed updates | ✅ Ed25519 + ML-DSA-87 | ❌ SHA-256 only | ❌ single signature | — |
 
 <sub>Checked December 2026 against public docs, store and release pages, and source code (VRCT, Kikitan).
-❌ = not offered or not found there; — = not verified. LCSAY's size is the program only: the speech model (811 MiB) is a separate download, plus ~18 MB for GPU use. The table covers
+❌ = not offered or not found there; — = not verified. LCSAY's size is the program only: for local recognition the speech model (811 MiB) is a separate download, plus ~18 MB for GPU use. The table covers
 LCSAY's focus. Corrections welcome in issues.</sub>
 
 ## Seen in VRChat
@@ -92,11 +94,20 @@ always-on-top window, never in the VRChat chatbox.
 
 ![Speaker window](docs/assets/speaker-window-en.png)
 
+Interpreter: your translation is read aloud into VB-CABLE, so people in VRChat hear it.
+
+![Interpreter page](docs/assets/ui-dark-interpret-en.png)
+
+Screen translation: press the hotkey, drag a box over anything on screen, and the text is recognized
+and translated.
+
+![Screen translation page](docs/assets/ui-dark-ocr-en.png)
+
 ## Why LCSAY
 
 - **Fast** — "typing…" lights up as soon as your words are recognized; captions appear while you
   are still talking.
-- **Accurate** — a current local speech model and a dedicated translation model, plus your own
+- **Accurate** — an optional current local speech model and a dedicated translation model, plus your own
   hotword list.
 - **Small** — ~40 MB installer; about 100 MB of RAM before the model loads; runs on CPU if the game needs the GPU.
 - **Your chatbox, your way** — translation only or with the original; new lines, spaces or run-on;
@@ -118,8 +129,9 @@ always-on-top window, never in the VRChat chatbox.
   drag-a-box OCR.
 - **Read aloud** — the other side can hear your translation (off by default): Windows voices on your
   PC, or Edge TTS / Fish Audio online.
-- **Low-end PC?** — two more recognition engines: SenseVoice (CPU only) or Edge online recognition
-  (almost no local load, sends audio to Microsoft).
+- **Runs on any PC** — Edge online recognition by default: nothing to download, almost no local load
+  (sends audio to Microsoft). To keep audio on your PC, switch to local Qwen3-ASR (GPU or CPU) or
+  SenseVoice (CPU only).
 - **Statistics** — per-sentence recognition and translation time, 20+ counters, 14-day chart,
   CSV / SRT export.
 - **Easy** — no account or API key; 20 languages plus your own; 7 UI languages.
@@ -131,7 +143,9 @@ always-on-top window, never in the VRChat chatbox.
    The installer is not code-signed yet, so Windows may show "Windows protected your PC":
    click **More info** → **Run anyway**. The portable zip needs no installer, and every
    release lists its SHA-256 in `SHA256SUMS.txt` so you can check the download.
-2. On first launch, let it download the speech model (811 MiB, fast mirror in mainland China).
+2. New installs use Edge online recognition, so you can talk right away. To keep audio on your PC,
+   switch to local recognition on the Speech page and download the model (811 MiB, fast mirror in
+   mainland China).
 3. Enable OSC in VRChat and pick your microphone and languages. Unmute to talk and mute to finish,
    or press `Shift+Alt+T` to start and stop.
 
@@ -153,8 +167,8 @@ graphics card model), engines and features used, usage counts and time, some set
 and a random install ID. No speech, text, translations, screen content, keys, error messages or files. Every
 field is in [docs/TELEMETRY_EN.md](docs/TELEMETRY_EN.md). On by default; turn it off on the General & about page.
 
-Audio stays on your PC unless you pick Edge online recognition, which sends it to Microsoft
-(including the other side's voice when the speaker channel is on). Recognized text is sent to the translation endpoint you configured (by
+New installs use Edge online recognition, which sends audio to Microsoft (including the other
+side's voice when the speaker channel is on); switch to local recognition and audio stays on your PC. Recognized text is sent to the translation endpoint you configured (by
 default the public Index-Translate endpoint; a local model or LAN endpoint keeps it local). The
 update check is counted by date and version only, with no IP or ID stored, and can be turned off
 (`update_home = "none"`). History stays on your disk, unencrypted; saving audio and speaker
@@ -163,8 +177,8 @@ default. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Models and benchmarks
 
-Recognition: Qwen3-ASR 0.6B (local, default); optionally SenseVoice Small (local, CPU) or Edge
-online recognition. Translation: Index-Translate (free endpoint or optional local
+Recognition: Edge online recognition (default for new installs); locally, Qwen3-ASR 0.6B (GPU or
+CPU) or SenseVoice Small (CPU). Translation: Index-Translate (free endpoint or optional local
 2B). Latency tables, accuracy figures, memory use and model downloads:
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
