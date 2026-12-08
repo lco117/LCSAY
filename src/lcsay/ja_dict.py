@@ -77,6 +77,11 @@ def remove() -> None:
             path.unlink(missing_ok=True)
 
 
+def pending() -> bool:
+    """装了但还没进内存：这时调 `tokenizer()` 要等几秒，界面线程别直接调。"""
+    return _tokenizer is None and not _failed and installed()
+
+
 def tokenizer() -> Any:
     """装好了返回分词器，否则 None。加载失败只记一次，不反复试。"""
     global _tokenizer, _failed

@@ -1,4 +1,7 @@
-"""「说话人识别」卡片：开关、识别模型的下载、房间名单、声纹库入口。放在扬声器通道页。"""
+"""扬声器通道页里认人相关的三张卡：说话人识别（开关与声纹库）、识别模型、VRChat 房间。
+
+`SpeakerIdCard` 是第一张，另两张挂在它的 `model_card` / `room_card` 上，由页面依次摆放。
+"""
 
 from __future__ import annotations
 
@@ -33,36 +36,47 @@ class SpeakerIdCard(Card):
         form.add_full(self.history_off)
         form.hint("太短或多人混在一起的句子不标。",
                   more='短句（人声不足 2 秒）和多人混在一起的句子不标。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频。保存了录音时，多人句还会切出单人部分供回放和手动标记。')  # noqa: E501
-        self.state = QLabel("", self)
-        form.add_row("识别模型", self.state)
-        self.download_btn = QPushButton(tr("下载模型"), self)
+        self.voices_btn = QPushButton(tr("打开声纹库"), self)
+        self.voices_btn.clicked.connect(lambda: ctx.navigate.emit("history/voices"))
+        row = QWidget(self)
+        row.setLayout(hbox(self.voices_btn, -1))
+        form.add_full(row)
+
+        model = self.model_card = Card("说话人识别模型", parent=parent)
+        form = FormBuilder(ctx, model.grid, model)
+        self.state = QLabel("", model)
+        form.add_row("状态", self.state)
+        self.download_btn = QPushButton(tr("下载模型"), model)
         self.voice = voice_models(ctx)
         self.download_btn.clicked.connect(lambda: self.voice.start())
-        self.cancel_btn = QPushButton(tr("中断"), self)
+        self.cancel_btn = QPushButton(tr("中断"), model)
         self.cancel_btn.clicked.connect(lambda: self.voice.stop())
         self.delete_btn = delete_button(
-            ctx, self, self.voice.delete, self.refresh,
+            ctx, model, self.voice.delete, self.refresh,
             note="开着说话人识别时，下次启动后用到扬声器通道会再自动下载。")
-        holder = QWidget(self)
+        holder = QWidget(model)
         holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.delete_btn, -1))
         form.add_full(holder)
-        self.progress = QProgressBar(self)
+        self.progress = QProgressBar(model)
         self.progress.setRange(0, 100)
         self.progress.setFixedHeight(6)
         form.add_full(self.progress)
-        self.hint = QLabel("", self)
+        self.hint = QLabel("", model)
         self.hint.setProperty("role", "hint")
         self.hint.setWordWrap(True)
         form.add_full(self.hint)
-        self.path = path_label(self)
+        self.path = path_label(model)
         form.add_full(self.path)
+
+        rooms = self.room_card = Card("VRChat 房间", parent=parent)
+        form = FormBuilder(ctx, rooms.grid, rooms)
         form.check("vrchat_roster_enabled", "读取 VRChat 房间名单（标记说话人时直接选名字）",
                    on_change=lambda _on: self._roster_changed())
         form.hint("只读本机的 VRChat 日志，不联网、不登录。",
                   more='开着时读 VRChat 写在本机的日志文件，拿到当前世界和房间里的名字：点「这是谁？」可以直接选；会话历史里标出换世界的时刻，会话没手动起名时用世界名。别人的名字只在你点选过、或打开下面的进出记录后才会存下来。')  # noqa: E501
         self.events_switch = form.check("vrchat_events_enabled", "把别人进出房间记进会话历史")
         form.hint("别人的名字和进出时间存在本机，导出会话时不带。")
-        self.room = QLabel("", self)
+        self.room = QLabel("", rooms)
         self.room.setProperty("role", "hint")
         self.room.setWordWrap(True)
         form.add_full(self.room)
@@ -70,11 +84,6 @@ class SpeakerIdCard(Card):
         self._room_timer.setInterval(2000)
         self._room_timer.timeout.connect(self._show_room)
         self._room_timer.start()
-        self.voices_btn = QPushButton(tr("打开声纹库"), self)
-        self.voices_btn.clicked.connect(lambda: ctx.navigate.emit("history/voices"))
-        row = QWidget(self)
-        row.setLayout(hbox(self.voices_btn, -1))
-        form.add_full(row)
         self.voice.changed.connect(self.refresh)
         ctx.saved.connect(self.refresh)             # 记录设置里改了会话历史
         self.refresh()
@@ -119,7 +128,7 @@ class SpeakerIdCard(Card):
                               if voice.total else tr("开始下载…"))
         elif info["installed"]:
             self.state.setText(tr("已下载 · {size}", size=total))
-            self.hint.setText(tr("下载完成 · {size} · 认人时自动加载", size=total))
+            self.hint.setText("")                   # 上面的状态已经说清楚了
             self.progress.setValue(100)
         else:
             self.state.setText(tr("未下载 · 需要 {size}", size=total))
@@ -127,6 +136,7 @@ class SpeakerIdCard(Card):
                 "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』"))
             self.progress.setValue(
                 int(info["present_bytes"] * 100 / max(1, info["total_bytes"])))
+        self.hint.setVisible(bool(self.hint.text()))
         self.download_btn.setEnabled(not info["installed"] and not voice.busy)
         self.cancel_btn.setEnabled(voice.busy)
         self.delete_btn.setEnabled(not voice.busy and model_cleanup.speaker_deletable())

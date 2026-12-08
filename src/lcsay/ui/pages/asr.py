@@ -139,6 +139,7 @@ class AsrPage(Page):
             widget.setVisible(backend == "sensevoice")
         for widget in self._edge_only:
             widget.setVisible(backend == "edge")
+        self._show_bench()
         if not other:
             self.backend_note.setVisible(False)
             return
@@ -172,6 +173,12 @@ class AsrPage(Page):
             self.backend_combo.setItemText(index, text)
         self.bench_btn.setEnabled(not self.models.loading)
         self.bench_label.setText(self.models.bench_text)
+        self._show_bench()
+
+    def _show_bench(self) -> None:
+        """没测过时那一行不占位置。"""
+        qwen = self.ctx.settings.asr_backend not in ("sensevoice", "edge")
+        self.bench_label.setVisible(qwen and bool(self.bench_label.text()))
 
     # ---------- 音量阈值 ----------
     def _show_gate_db(self, db: int) -> None:
@@ -301,9 +308,18 @@ class AsrPage(Page):
         self.model_card = card
         form = FormBuilder(self.ctx, card.grid, card)
         self.backend_combo = form.combo(
-            "asr_backend", "识别后端",
+            "asr_backend", None,
             [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan", "sensevoice", "edge")],
             on_change=self._on_backend_picked)
+        self.bench_btn = QPushButton(tr("测试哪个快"), card)
+        self.bench_btn.clicked.connect(lambda: self.models.start_bench())
+        backend_row = hbox(self.backend_combo, self.bench_btn)
+        backend_row.setStretch(0, 1)
+        form.add_row("识别后端", backend_row)
+        self.bench_label = QLabel("", card)
+        self.bench_label.setProperty("role", "hint")
+        self.bench_label.setWordWrap(True)
+        form.add_full(self.bench_label)          # 隐藏时整行不占位置
         self.backend_note = form.hint("")
         self.backend_note.setWordWrap(True)
         start = card.grid.count()
@@ -314,17 +330,8 @@ class AsrPage(Page):
         form.spin("sensevoice_threads", "SenseVoice 线程数", 1, 4, 1, width=90)
         form.hint("默认 2；调到 4 识别更快，但更抢游戏的 CPU。改完点「重新加载」生效。")
         self._sv_only = form.widgets_since(start)
-        start = card.grid.count()
-        self.bench_btn = QPushButton(tr("测试哪个快"), card)
-        self.bench_btn.clicked.connect(lambda: self.models.start_bench())
-        self.bench_label = QLabel("", card)
-        self.bench_label.setProperty("role", "hint")
-        self.bench_label.setWordWrap(True)
-        bench_row = hbox(self.bench_btn, self.bench_label)
-        bench_row.setStretch(1, 1)
-        form.add_row("", bench_row)
         # 测速和下载源都只对 Qwen3-ASR 有意义：选了 SenseVoice 就收起来
-        self._qwen_only = form.widgets_since(start)
+        self._qwen_only: list[QWidget] = [self.bench_btn]
         self.model_label = QLabel("…", card)
         form.add_row("状态", self.model_label)
         self.mirror_combo = Combo(card)

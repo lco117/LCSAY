@@ -38,6 +38,8 @@ log = logging.getLogger("ui.app")
 #: 退出时最多等这么久；真卡住了直接结束进程，绝不留一个没有窗口的僵尸
 QUIT_WATCHDOG_S = 4.0
 SMOKE_UI_MS = 2000
+#: 主窗口出来后隔这么久再做切页用的预热，别和开头那阵抢
+WARM_DELAY_MS = 800
 #: 主窗口迟迟画不出来时，最多等这么久就收起启动画面、照常起后台服务
 FIRST_FRAME_TIMEOUT_MS = 5000
 #: 主窗口淡入的时长（启动画面同时淡出）
@@ -346,6 +348,26 @@ class LcsayQtApp:
         animation.finished.connect(done)
         animation.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)
 
+    def _warm_up(self) -> None:
+        """切页要用到的慢东西提前备好：历史库（收紧权限要跑系统命令）、日语词典、各页排版。"""
+        settings = self.ctx.settings
+        journal = getattr(self.ctx.engine, "journal", None)
+
+        def work() -> None:
+            from .. import ja_dict
+
+            try:
+                if journal is not None:
+                    _ = journal.store
+                if (settings.ja_bubble_enabled or settings.ja_speaker_enabled
+                        or settings.ja_source_enabled):
+                    ja_dict.tokenizer()
+            except Exception as exc:  # noqa: BLE001 - 预热失败不影响使用
+                log.info("预热失败：%s", exc)
+
+        threading.Thread(target=work, name="warm-up", daemon=True).start()
+        self.window.warm_pages()
+
     def _start_services(self) -> None:
         if self._quitting:
             return
@@ -358,6 +380,7 @@ class LcsayQtApp:
             self.ctx.mute_sync.start()
         if self.ctx.vr is not None:
             self.ctx.vr.start()
+        QTimer.singleShot(WARM_DELAY_MS, self.window, self._warm_up)
 
     def restart(self) -> None:
         """存盘退出，等一切释放干净后再开一个新进程（见 `main`）。"""

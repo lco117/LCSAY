@@ -24,28 +24,34 @@ class AnnotatePage(Page):
     #: 后台下载线程 → 界面
     progress = Signal(int, int)         # 已下字节, 总字节
     downloaded = Signal(str)            # 空串 = 成功或中断
+    warmed = Signal()                   # 词典进内存了
 
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.forms: list[FormBuilder] = []
         self._cancel: threading.Event | None = None
         self._note = ""
+        self._warming = False
 
         card = Card("中文加拼音",
                     "译成中文时，在旁边标出拼音，方便照着念。要哪里显示就打开哪一项。",
                     parent=self)
         form = self._form(card)
-        form.check("pinyin_enabled", "发到 VRChat 气泡的中文译文", on_change=self._changed)
-        form.check("speaker_pinyin_enabled", "扬声器窗口里的中文译文", on_change=self._changed)
+        form.check("pinyin_enabled", "在 VRChat 气泡的中文译文下方加拼音", on_change=self._changed)
+        form.check("speaker_pinyin_enabled", "在扬声器窗口的中文译文下方加拼音",
+                   on_change=self._changed)
         form.text_area("pinyin_overrides", "读错了在这改", rows=3, on_change=self._changed)
         form.hint("一行一个，如 重庆=chóng qìng。")
         self.body.addWidget(card)
 
         card = Card("日语加读音", "给日语标出罗马字或平假名。要先下载下面的日语词典。", parent=self)
         form = self._form(card)
-        form.check("ja_bubble_enabled", "发到 VRChat 气泡的日语译文", on_change=self._changed)
-        form.check("ja_speaker_enabled", "扬声器窗口里的日语译文", on_change=self._changed)
-        form.check("ja_source_enabled", "扬声器窗口里对方说的日语原文", on_change=self._changed)
+        form.check("ja_bubble_enabled", "在 VRChat 气泡的日语译文下方加读音",
+                   on_change=self._changed)
+        form.check("ja_speaker_enabled", "在扬声器窗口的日语译文下方加读音",
+                   on_change=self._changed)
+        form.check("ja_source_enabled", "在扬声器窗口里对方的日语原话下方加读音",
+                   on_change=self._changed)
         form.combo("ja_reading", "读音写成", [("romaji", "罗马字"), ("kana", "平假名")],
                    on_change=self._changed, width=180)
         form.text_area("ja_overrides", "读错了在这改", rows=3, on_change=self._changed)
@@ -89,6 +95,7 @@ class AnnotatePage(Page):
         self.sample.textChanged.connect(lambda _t: self._preview())
         self.progress.connect(self._on_progress)
         self.downloaded.connect(self._on_downloaded)
+        self.warmed.connect(self._on_warmed)
         ctx.settings_changed.connect(self._changed)
         self._refresh()
 
@@ -119,8 +126,14 @@ class AnnotatePage(Page):
         """样例按当前写法和排版显示；不看开关，好让人先看效果再决定开不开。"""
         s = self.ctx.settings
         text = self.sample.text()
+        japanese = furigana.is_japanese(text)
+        if japanese and ja_dict.pending():
+            self.result.setText(tr("正在加载词典…"))
+            if self.isVisible():
+                self._warm()
+            return
         try:
-            if furigana.is_japanese(text):
+            if japanese:
                 roman = furigana.annotate(text, s.ja_reading, s.ja_overrides)
             else:
                 roman = romanize.to_pinyin(text, s.pinyin_overrides)
@@ -130,6 +143,22 @@ class AnnotatePage(Page):
         if roman and s.annotate_inline:
             roman = Inline(roman)
         self.result.setText(format_pair(text, "", False, roman) if roman else "—")
+
+    def _warm(self) -> None:
+        """首次加载词典要几秒，放后台，页面照常能点。"""
+        if self._warming:
+            return
+        self._warming = True
+
+        def work() -> None:
+            ja_dict.tokenizer()
+            self.warmed.emit()
+
+        threading.Thread(target=work, name="ja-dict-load", daemon=True).start()
+
+    def _on_warmed(self) -> None:
+        self._warming = False
+        self._preview()
 
     def _download(self) -> None:
         if self._cancel is not None:

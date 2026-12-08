@@ -4,13 +4,12 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import QEasingCurve, QPropertyAnimation, Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
     QComboBox,
-    QGraphicsOpacityEffect,
     QHBoxLayout,
     QLineEdit,
     QPlainTextEdit,
@@ -37,8 +36,8 @@ from .window import FramelessWindow, TitleBar
 
 log = logging.getLogger("ui.main")
 
-#: 切页淡入时长（毫秒），与设计稿一致
-PAGE_FADE_MS = 160
+#: 启动后预排版页面，两页之间歇这么久，不堵住界面
+WARM_STEP_MS = 60
 MIN_SIZE = (1000, 700)
 DEFAULT_SIZE = (1200, 820)
 STATUS_BAR_HEIGHT = 28
@@ -128,7 +127,6 @@ class MainWindow(FramelessWindow):
         self.setWindowTitle(f"{tr(APP_TITLE)} v{__version__}")
         self.setMinimumSize(*MIN_SIZE)
         self._allow_close = False
-        self._fade: QPropertyAnimation | None = None
 
         icon = QPixmap(str(asset_path("lcsay.png")))
         if not icon.isNull():
@@ -283,7 +281,6 @@ class MainWindow(FramelessWindow):
         _blur_input(self.current_page)          # 否则下次回到这页，Qt 会把焦点还给那个输入框
         page = self.pages[index]
         self.stack.setCurrentIndex(index)
-        self._fade_in(page)
         try:
             page.on_shown()
         except Exception as exc:                # noqa: BLE001 - 一页出错不该卡住切页
@@ -295,22 +292,15 @@ class MainWindow(FramelessWindow):
         if sub and page_index(key) >= 0:
             self.pages[page_index(key)].show_sub(sub)
 
-    def _fade_in(self, page: QWidget) -> None:
-        """新页面 160 ms 淡入：整页一次合成，不会逐块闪。"""
-        if self._fade is not None:
-            self._fade.stop()
-        effect = QGraphicsOpacityEffect(page)
-        effect.setOpacity(0.0)
-        page.setGraphicsEffect(effect)
-        anim = QPropertyAnimation(effect, b"opacity", self)
-        anim.setDuration(PAGE_FADE_MS)
-        anim.setStartValue(0.0)
-        anim.setEndValue(1.0)
-        anim.setEasingCurve(QEasingCurve.Type.OutCubic)
-        # 动画结束就拆掉效果：常驻的 QGraphicsEffect 会让整页每次重绘都走离屏缓冲
-        anim.finished.connect(lambda p=page: p.setGraphicsEffect(None))
-        self._fade = anim
-        anim.start()
+    def warm_pages(self, index: int = 0) -> None:
+        """启动后趁空闲把各页先排一遍版，第一次切过去就不用现做。一次一页。"""
+        if index >= len(self.pages):
+            return
+        page = self.pages[index]
+        if page is not self.current_page:
+            page.resize(self.stack.size())
+            page.grab()
+        QTimer.singleShot(WARM_STEP_MS, self, lambda: self.warm_pages(index + 1))
 
     def _on_state(self, state: dict) -> None:
         # 投在 VR 仪表盘里时，电脑上收进托盘也照样要刷新

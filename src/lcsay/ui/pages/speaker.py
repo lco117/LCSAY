@@ -23,6 +23,8 @@ class SpeakerPage(Page):
         self._build_speaker()
         self.speaker_id = SpeakerIdCard(ctx, self)
         self.body.addWidget(self.speaker_id)
+        self.body.addWidget(self.speaker_id.model_card)
+        self.body.addWidget(self.speaker_id.room_card)
         self._build_window()
         self.body.addStretch(1)
         self.speaker.listening_changed.connect(self._on_listening)
@@ -45,11 +47,10 @@ class SpeakerPage(Page):
         self.speaker_device_label = QLabel("", card)
         self.speaker_device_label.setProperty("role", "hint")
         self.speaker_device_label.setWordWrap(True)
-        self.speaker_device_label.setMinimumWidth(96)
-        device_row = hbox(self.speaker_device_combo, refresh, ToneButton(self.ctx, card),
-                          self.speaker_device_label)
-        device_row.setStretch(3, 1)
+        device_row = hbox(self.speaker_device_combo, refresh, ToneButton(self.ctx, card))
+        device_row.setStretch(0, 1)
         form.add_row("监听设备", device_row)
+        form.add_row("", self.speaker_device_label)
         source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
                             width=150)
         target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
