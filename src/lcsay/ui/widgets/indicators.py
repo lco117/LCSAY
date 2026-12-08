@@ -138,15 +138,15 @@ GATE_MIN_DB, GATE_MAX_DB = -100, 0      # 阈值条的量程，条长与圆点�
 
 
 class ThresholdBar(QWidget):
-    """放大的横向电平条 + 可拖的音量阈值圆点。
+    """放大的横向电平条 + 可拖的音量阈值竖条。
 
-    条的长度是实时输入电平（`level_ratio`，-70 ~ -20 dB）；圆点是阈值。
-    圆点在最左端表示「不过滤」，此时不画圆点；拖开后，圆点左边整段罩上暗色遮罩，电平落在遮罩里显示成灰色，
+    条的长度是实时输入电平；竖条是阈值。
+    竖条一直画着，停在最左端表示「不过滤」；拖开后，它左边整段罩上暗色遮罩，电平落在遮罩里显示成灰色，
     一眼看出「现在这个音量会不会被收」。
     """
 
     threshold_changed = Signal(int)
-    HANDLE_R = 8
+    HANDLE_W, HANDLE_H = 6, 24             # 阈值竖条的宽高
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -193,8 +193,9 @@ class ThresholdBar(QWidget):
             self.update()
 
     def _track(self) -> tuple[float, float]:
-        """圆点能走的横向范围（两端留出圆点半径，圆点不会被裁掉）。"""
-        return float(self.HANDLE_R), float(self.width() - self.HANDLE_R)
+        """竖条能走的横向范围（两端留出竖条半径，竖条不会被裁掉）。"""
+        half = self.HANDLE_W / 2
+        return half, float(self.width()) - half
 
     def _db_at(self, x: float) -> int:
         left, right = self._track()
@@ -228,7 +229,7 @@ class ThresholdBar(QWidget):
         painter.drawRoundedRect(bar, radius, radius)
         mark = left + (right - left) * self.ratio_of(self.threshold_db)
         if self.gate_on:
-            # 遮罩：圆点左边整段罩暗，表示这一段音量会被丢掉
+            # 遮罩：竖条左边整段罩暗，表示这一段音量会被丢掉
             painter.save()
             painter.setClipRect(QRectF(0, 0, mark, self.height()))
             masked = QColor(t.dim)
@@ -251,13 +252,10 @@ class ThresholdBar(QWidget):
             painter.setBrush(QColor(t.accent))
             painter.drawRoundedRect(fill, radius, radius)
             painter.restore()
-        if self.gate_on:
-            r = self.HANDLE_R
-            cy = self.height() / 2
-            painter.setBrush(QColor(t.accent))
-            painter.drawEllipse(QRectF(mark - r, cy - r, 2 * r, 2 * r))
-            painter.setBrush(QColor("#ffffff"))
-            painter.drawEllipse(QRectF(mark - r / 2, cy - r / 2, r, r))
+        painter.setBrush(QColor(t.text))
+        top = (self.height() - self.HANDLE_H) / 2
+        painter.drawRoundedRect(
+            QRectF(mark - self.HANDLE_W / 2, top, self.HANDLE_W, self.HANDLE_H), 1.5, 1.5)
         painter.end()
 
 

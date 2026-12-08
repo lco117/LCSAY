@@ -34,11 +34,10 @@ def _page(qtbot, ctx):
     return win, win.current_page
 
 
-def test_gate_defaults_off_and_has_no_switch(qtbot, ctx):
+def test_gate_defaults_to_the_lowest_step_and_has_no_switch(qtbot, ctx):
     _win, page = _page(qtbot, ctx)
-    assert ctx.settings.mic_gate_db == -100
-    assert not page.meter.gate_on                  # 最左端 = 不过滤，不画圆点
-    assert page.gate_label.text() == "关闭"
+    assert ctx.settings.mic_gate_db == -99
+    assert page.gate_label.text() == "-99 dB"
     assert not hasattr(page, "gate_switch")
     assert page.meter.cursor().shape() == Qt.CursorShape.PointingHandCursor
 
