@@ -6,7 +6,7 @@
 </h1>
 
 <p align="center">
-  <b>What you say, what others say, what's on screen — LCSAY translates it all, and can read it aloud for you.</b><br>
+  <b>What you say, what others say, what's on screen — LCSAY translates it all, and can say it for you in another voice.</b><br>
   <a href="README_CN.md">中文</a> | <b>English</b>
 </p>
 
@@ -27,6 +27,7 @@
 
 <p align="center">
   <a href="#how-it-compares">Compare</a> ·
+  <a href="#beyond-vrchat">Beyond VRChat</a> ·
   <a href="#why-lcsay">Why LCSAY</a> ·
   <a href="#install">Install</a> ·
   <a href="docs/USAGE.md">Usage</a> ·
@@ -36,7 +37,8 @@
   <a href="#community">QQ group</a>
 </p>
 
-A free Windows tool for talking across languages in VRChat: your speech is translated in real time
+A free Windows tool for voice chat across languages. Built for VRChat, and
+[usable with Discord, in-game voice and other apps](#beyond-vrchat): your speech is translated in real time
 into **VRChat's chatbox**, the **clipboard** and an **on-screen caption bar**; what the other side
 says appears translated in a pinned window; drag a box over anything on screen to translate it; and
 your translation can be read aloud for others to hear. New installs use Edge online recognition:
@@ -52,21 +54,35 @@ translation endpoint you choose.
 | Works without a VR headset | ✅ | ✅ | ✅ | ❌ SteamVR only |
 | Local speech recognition (audio stays on your PC) | ✅ one click (new installs start online) | ✅ Whisper | ❌ online only | ✅ |
 | Small full download | ✅ **~40 MB** installer | ❌ 510 MB (CUDA 1.8 GB) | ✅ 44 MB | ❌ 10 GB disk |
+| Reads your translation aloud to others | ✅ Windows / Edge / Fish | ❌ | ❌ | ✅ |
+| Choice of read-aloud voice | ✅ Fish voices (your API key) | ❌ | ❌ | ✅ cloud voice cloning |
 | Hotword list for names and game terms | ✅ | ✅ Whisper only | ❌ | ❌ |
 | Long text paged, each page with its original | ✅ | ❌ | ❌ | ❌ |
 | Pīnyīn under Chinese translations | ✅ configurable: on/off, custom readings | ❌ | ❌ | ❌ |
-| Screen OCR on any desktop region | ✅ | ❌ chat bubbles only | ❌ | ❌ in VR only |
-| Statistics page and per-sentence latency | ✅ | ❌ | ❌ | ❌ |
+| Drag-a-box screen translation | ✅ desktop and in VR | ❌ chat bubbles only | ❌ | ❌ in VR only |
 | Clipboard output with auto-paste | ✅ | ✅ | ❌ | ❌ |
 | Session history with per-line audio replay | ✅ off by default | ❌ | ❌ | — |
 | Speaker identification (who on the other side said it) | ✅ on your PC | ❌ | ❌ | — |
 | One-click translation styles (tactful / catgirl / tsundere / custom) | ✅ | ❌ | ❌ | — |
 | Captions inside SteamVR | ✅ experimental | ✅ | ✅ | ✅ |
-| Post-quantum double-signed updates | ✅ Ed25519 + ML-DSA-87 | ❌ SHA-256 only | ❌ single signature | — |
 
-<sub>Checked December 2026 against public docs, store and release pages, and source code (VRCT, Kikitan).
+<sub>Checked December 2026 against public docs, store and release pages, and source code (VRCT, Kikitan); OVR Overlay Translator's read-aloud rows come from its Steam update notes.
 ❌ = not offered or not found there; — = not verified. LCSAY's size is the program only: for local recognition the speech model (811 MiB) is a separate download, plus ~18 MB for GPU use. The table covers
 LCSAY's focus. Corrections welcome in issues.</sub>
+
+## Beyond VRChat
+
+Sending to the chatbox is VRChat-only; the rest works with other software:
+
+| To | In other apps and games |
+|---|---|
+| Understand the other side | Turn on the speaker channel: it records the default playback device and shows translations in a pinned window |
+| Understand text on screen | Press the hotkey and drag a box |
+| Type your translation into their chat | Turn on clipboard and auto-paste: it goes into the focused text field, you press Enter |
+| Let others hear your translation | Turn on read-aloud, install VB-CABLE and pick "CABLE Output" as the microphone in that app |
+
+Mute sync and the room roster are VRChat-only too, so elsewhere switch the trigger to hotkey toggle or
+push-to-talk. The speaker channel records the whole playback device, so game sound and music come along.
 
 ## Seen in VRChat
 
@@ -128,7 +144,8 @@ and translated.
 - **Both sides and the screen** — your mic, the other person's voice in a pinned window, and
   drag-a-box OCR.
 - **Read aloud** — the other side can hear your translation (off by default): Windows voices on your
-  PC, or Edge TTS / Fish Audio online.
+  PC, or Edge TTS / Fish Audio online. With Fish you can change the voice: pick one on fish.audio and
+  paste its link or ID.
 - **Runs on any PC** — Edge online recognition by default: nothing to download, almost no local load
   (sends audio to Microsoft). To keep audio on your PC, switch to local Qwen3-ASR (GPU or CPU) or
   SenseVoice (CPU only).
