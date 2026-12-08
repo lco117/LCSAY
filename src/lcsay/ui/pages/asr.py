@@ -353,6 +353,10 @@ class AsrPage(Page):
         row_holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
                                   self.delete_btn, -1))
         form.add_full(row_holder)
+        form.combo("asr_idle_unload_min", "闲置时省内存",
+                   [(0, "模型一直留着"), (10, "10 分钟不用就卸载"), (30, "30 分钟不用就卸载"),
+                    (60, "1 小时不用就卸载")], width=220)
+        form.hint("卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。")  # noqa: E501
         self.progress = QProgressBar(card)
         self.progress.setRange(0, 100)
         self.progress.setFixedHeight(6)

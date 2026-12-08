@@ -508,6 +508,7 @@ class Settings:
     tts_stop_hotkey: str = "shift+alt+x"  # 只在朗读开着时注册
     tts_toggle_hotkey: str = "shift+alt+v"  # 开 / 关同声传译
     type_hotkey: str = "shift+alt+c"      # 呼出悬浮输入条打字说话
+    asr_idle_unload_min: int = 0          # 识别模型闲置这么多分钟就卸掉省内存；0 = 不卸
     phrases: list = field(default_factory=list)   # 常用语，见 phrases.py
     tts_proxy_enabled: bool = False      # 在线朗读走本机代理端口（端口同翻译）
     asr_proxy_enabled: bool = False      # Edge 在线识别走本机代理端口（端口同翻译）

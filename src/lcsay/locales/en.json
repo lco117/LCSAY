@@ -1283,5 +1283,12 @@
   "已存为常用语": "Saved as a phrase",
   "常用语": "Phrases",
   "允许通过接口控制（打字发送、开关通道）": "Allow control through the API (send text, toggle channels)",
-  "给 Stream Deck、脚本用。拿到口令的程序就能替你往气泡里发话。": "For Stream Deck and scripts. Any program with the token can speak into your chatbox."
+  "给 Stream Deck、脚本用。拿到口令的程序就能替你往气泡里发话。": "For Stream Deck and scripts. Any program with the token can speak into your chatbox.",
+  "识别模型闲置太久，已卸载省内存；下次说话时自动加载": "Recognition model unloaded after being idle; it reloads when you next speak",
+  "闲置时省内存": "When idle",
+  "模型一直留着": "Keep the model loaded",
+  "10 分钟不用就卸载": "Unload after 10 minutes",
+  "30 分钟不用就卸载": "Unload after 30 minutes",
+  "1 小时不用就卸载": "Unload after 1 hour",
+  "卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。": "Frees about 0.3–1.4 GB of memory (plus video memory with GPU acceleration). Next time it takes a second or two to reload, so the first words may be missed."
 }

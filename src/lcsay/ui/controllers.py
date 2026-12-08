@@ -15,7 +15,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import asr_bench, gpulib, model_cleanup, speaker_models
 from ..asr import EDGE, SENSEVOICE
-from ..engine import PHASE_RECORDING, EngineError
+from ..engine import PHASE_IDLE, PHASE_READY, PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
 from ..paths import human_mb
@@ -26,6 +26,7 @@ log = logging.getLogger("ui.controllers")
 
 #: 下载期间多久按下载器快照刷一次界面（连 CDN、校验时几十秒没有字节进来，不能只靠事件）
 DOWNLOAD_POLL_MS = 200
+IDLE_CHECK_MS = 30_000          # 「闲置卸模型」多久看一眼
 
 
 @dataclass
@@ -70,11 +71,42 @@ class ModelController(QObject):
         self._timer.setInterval(DOWNLOAD_POLL_MS)
         self._timer.timeout.connect(self._poll_download)
         ctx.bridge.engine_event.connect(self._on_event)
+        self._idle_since: tuple[float, int] | None = None    # (从几时起闲着, 那时录过几次)
+        self._idle_timer = QTimer(self)
+        self._idle_timer.setInterval(IDLE_CHECK_MS)
+        self._idle_timer.timeout.connect(self.check_idle)
+        self._idle_timer.start()
         self.refresh()
 
     # ---------- 状态 ----------
     def _emit(self) -> None:
         self.changed.emit()
+
+    # ---------- 闲置卸载 ----------
+    def check_idle(self, now: float | None = None) -> bool:
+        """设了「闲置多久卸模型」时定时看一眼。返回这次有没有动手。"""
+        minutes = int(self.ctx.settings.asr_idle_unload_min or 0)
+        engine = self.ctx.engine
+        if (minutes <= 0 or engine is None or engine.asr is None or self.loading
+                or engine.phase not in (PHASE_IDLE, PHASE_READY) or engine.speaker_active()):
+            self._idle_since = None
+            return False
+        now = time.monotonic() if now is None else now
+        if self._idle_since is None or self._idle_since[1] != engine.takes:
+            self._idle_since = (now, engine.takes)
+            return False
+        if now - self._idle_since[0] < minutes * 60:
+            return False
+        self._idle_since = None
+        post = self.ctx.bridge.post
+
+        def work() -> None:
+            if engine.unload_if_idle():
+                log.info("识别模型闲置 %d 分钟，已卸载", minutes)
+                post("model_idle_unloaded", {})
+
+        threading.Thread(target=work, name="model-idle", daemon=True).start()
+        return True
 
     def refresh(self) -> None:
         """按模型文件与引擎的当前状态重算一遍（不在下载中时）。"""
@@ -443,6 +475,9 @@ class ModelController(QObject):
             self._on_progress(payload or {})
         elif name == "model_loaded":
             self._on_loaded(payload or {})
+        elif name == "model_idle_unloaded":
+            self.refresh()
+            self.ctx.flash(tr("识别模型闲置太久，已卸载省内存；下次说话时自动加载"))
         elif name == "model_load_failed":
             self._on_load_failed(payload or {})
         elif name == "asr_bench_step":

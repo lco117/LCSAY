@@ -765,6 +765,20 @@ class Engine:
                 pass
         self.phase = PHASE_IDLE
 
+    @_lifecycle
+    def unload_if_idle(self) -> bool:
+        """闲着才卸模型。在生命周期锁里再查一遍：刚好按下热键的话不能把录音掐掉。"""
+        if (self.asr is None or self.phase not in (PHASE_IDLE, PHASE_READY)
+                or self._speaker_stream is not None or self._speaker_rolling is not None):
+            return False
+        self.unload()
+        return True
+
+    @property
+    def takes(self) -> int:
+        """一共开过几次录音。"""
+        return self._take
+
     # ---------- 采集 ----------
     def _on_audio(self, chunk: np.ndarray) -> None:
         """麦克风回调：只做轻活，绝不阻塞（翻译与解码都在别的线程）。"""

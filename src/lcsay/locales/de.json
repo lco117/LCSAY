@@ -1283,5 +1283,12 @@
   "已存为常用语": "Als Phrase gespeichert",
   "常用语": "Phrasen",
   "允许通过接口控制（打字发送、开关通道）": "Steuerung über die API erlauben (Text senden, Kanäle schalten)",
-  "给 Stream Deck、脚本用。拿到口令的程序就能替你往气泡里发话。": "Für Stream Deck und Skripte. Wer das Token hat, kann in deine Chatbox schreiben."
+  "给 Stream Deck、脚本用。拿到口令的程序就能替你往气泡里发话。": "Für Stream Deck und Skripte. Wer das Token hat, kann in deine Chatbox schreiben.",
+  "识别模型闲置太久，已卸载省内存；下次说话时自动加载": "Erkennungsmodell wegen Leerlauf entladen; beim nächsten Sprechen wird es neu geladen",
+  "闲置时省内存": "Bei Leerlauf",
+  "模型一直留着": "Modell geladen lassen",
+  "10 分钟不用就卸载": "Nach 10 Minuten entladen",
+  "30 分钟不用就卸载": "Nach 30 Minuten entladen",
+  "1 小时不用就卸载": "Nach 1 Stunde entladen",
+  "卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。": "Gibt etwa 0,3–1,4 GB Speicher frei (bei GPU auch VRAM). Beim nächsten Mal dauert das Laden ein bis zwei Sekunden; die ersten Wörter können fehlen."
 }
