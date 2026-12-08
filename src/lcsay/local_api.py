@@ -5,7 +5,7 @@
 - 只监听 127.0.0.1，局域网和公网够不着；
 - 除了说明页，每个请求都要带口令（`?token=` 或 `Authorization: Bearer`）；
 - Host 必须是本机（挡掉 DNS rebinding），不发任何 CORS 头（网页读不到响应）；
-- 会话历史另有开关，不开就 403；
+- 会话历史另有开关，不开就 403；控制（打字发送、开关通道）也是另一个开关；
 - 请求行里带口令，所以访问日志一律不写。
 
 接口见 `docs/local-api.md`。`/translate` 的请求和响应字段按 DeepLX 的公开约定，
@@ -46,6 +46,11 @@ SESSIONS_MAX = 200
 
 #: 翻译回调：(原文, 源语言代码或 "auto", 目标语言代码) -> 译文
 Translate = Callable[[str, str, str], str]
+#: 控制回调：(动作, 参数)。在请求线程里调，实现方自己转到界面线程
+Control = Callable[[str, dict], None]
+
+ACTIONS = ("toggle_mic", "toggle_speaker", "toggle_tts", "stop_speaking")
+SAY_MAX = 500
 
 
 def new_token() -> str:
@@ -136,7 +141,9 @@ class _Server(ThreadingHTTPServer):
 class ApiServer:
     def __init__(self, feed: LiveFeed, token: str, translate: Translate | None = None,
                  history: Callable[[], Any] | None = None,
-                 history_allowed: Callable[[], bool] = lambda: False) -> None:
+                 history_allowed: Callable[[], bool] = lambda: False,
+                 control: Control | None = None,
+                 control_allowed: Callable[[], bool] = lambda: False) -> None:
         if len(token) < 16:
             raise ValueError("口令太短")
         self.feed = feed
@@ -144,6 +151,8 @@ class ApiServer:
         self.translate = translate
         self.history = history
         self.history_allowed = history_allowed
+        self.control = control
+        self.control_allowed = control_allowed
         self.stopping = threading.Event()
         self.translating = threading.Semaphore(4)
         self._server: _Server | None = None
@@ -253,7 +262,8 @@ class _Handler(BaseHTTPRequestHandler):
                 self._events()
             elif path == "/v1/status":
                 self._json({"app": "LCSAY", "version": __version__,
-                            "history": bool(self.api.history_allowed())})
+                            "history": bool(self.api.history_allowed()),
+                            "control": bool(self.api.control_allowed())})
             elif path == "/v1/recent":
                 self._json({"items": self.api.feed.recent()})
             elif path == "/v1/sessions":
@@ -272,11 +282,13 @@ class _Handler(BaseHTTPRequestHandler):
         found = self._route()
         if found is None:
             return
-        if found[0] not in ("/translate", "/v1/translate"):
+        handler = {"/translate": self._translate, "/v1/translate": self._translate,
+                   "/v1/say": self._say, "/v1/action": self._action}.get(found[0])
+        if handler is None:
             self._error(404, "not found")
             return
         try:
-            self._translate()
+            handler()
         except (BrokenPipeError, ConnectionError):
             self.close_connection = True
 
@@ -311,25 +323,71 @@ class _Handler(BaseHTTPRequestHandler):
         finally:
             self.api.feed.unsubscribe(items)
 
-    # ---------- 翻译 ----------
-    def _translate(self) -> None:
-        if self.api.translate is None:
-            self._error(503, "translation unavailable")
-            return
+    def _body(self) -> dict | None:
+        """请求体里的 JSON 对象。不对就回错误、返回 None。"""
         try:
             length = int(self.headers.get("Content-Length") or 0)
         except ValueError:
             length = -1
         if not 0 < length <= BODY_MAX:
             self._error(413 if length > BODY_MAX else 400, "bad body")
-            return
+            return None
         try:
             body = json.loads(self.rfile.read(length).decode("utf-8"))
+        except (ValueError, UnicodeDecodeError):
+            body = None
+        if not isinstance(body, dict):
+            self._error(400, "expect a JSON object")
+            return None
+        return body
+
+    # ---------- 控制 ----------
+    def _control(self) -> tuple[Control, dict] | None:
+        if not self.api.control_allowed() or self.api.control is None:
+            self._error(403, "control is off")
+            return None
+        body = self._body()
+        return None if body is None else (self.api.control, body)
+
+    def _say(self) -> None:
+        found = self._control()
+        if found is None:
+            return
+        control, body = found
+        text = body.get("text")
+        text = text.strip() if isinstance(text, str) else ""
+        if not 0 < len(text) <= SAY_MAX:
+            self._error(400, f"text must be 1..{SAY_MAX} characters")
+            return
+        control("say", {"text": text})
+        self._json({"code": 200}, 200)
+
+    def _action(self) -> None:
+        found = self._control()
+        if found is None:
+            return
+        control, body = found
+        action = body.get("action")
+        if action not in ACTIONS:
+            self._error(400, "action must be one of: " + ", ".join(ACTIONS))
+            return
+        control(action, {})
+        self._json({"code": 200}, 200)
+
+    # ---------- 翻译 ----------
+    def _translate(self) -> None:
+        if self.api.translate is None:
+            self._error(503, "translation unavailable")
+            return
+        body = self._body()
+        if body is None:
+            return
+        try:
             text = body["text"]
             if isinstance(text, list):           # 有的客户端按 DeepL 官方写法传数组
                 text = "\n".join(str(part) for part in text)
             text = str(text)
-        except (ValueError, KeyError, TypeError, UnicodeDecodeError):
+        except (KeyError, TypeError):
             self._error(400, "expect JSON with a text field")
             return
         if not text.strip() or len(text) > TEXT_MAX:

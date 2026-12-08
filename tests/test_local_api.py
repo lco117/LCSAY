@@ -160,3 +160,29 @@ def test_controller_follows_the_switch(qtbot, tmp_path, monkeypatch):
     ctx.settings.api_enabled = False
     controller.sync()
     assert not controller.running
+
+
+def test_control_is_off_until_allowed(api):
+    done: list[tuple] = []
+    api.control = lambda action, data: done.append((action, data))
+    say = json.dumps({"text": " 等我一下 "}).encode()
+    assert call(api, "POST", f"/v1/say?token={TOKEN}", say)[0] == 403
+    assert call(api, "POST", "/v1/say", say)[0] == 401
+    api.control_allowed = lambda: True
+    assert call(api, "POST", f"/v1/say?token={TOKEN}", say)[0] == 200
+    assert call(api, "POST", f"/v1/action?token={TOKEN}",
+                json.dumps({"action": "toggle_mic"}).encode())[0] == 200
+    assert done == [("say", {"text": "等我一下"}), ("toggle_mic", {})]
+    for path, body in (("say", {"text": ""}), ("say", {"text": "x" * 501}), ("say", [1]),
+                       ("action", {"action": "format_disk"}), ("action", {})):
+        assert call(api, "POST", f"/v1/{path}?token={TOKEN}",
+                    json.dumps(body).encode())[0] == 400
+    assert len(done) == 2
+    assert json.loads(call(api, "GET", f"/v1/status?token={TOKEN}")[1])["control"] is True
+
+
+def test_control_events_cover_every_action():
+    pytest.importorskip("PySide6")
+    from lcsay.ui.local_api_ctl import CONTROL_EVENTS
+
+    assert set(CONTROL_EVENTS) == {"say", *local_api.ACTIONS}

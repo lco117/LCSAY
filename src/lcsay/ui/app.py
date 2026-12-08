@@ -266,6 +266,8 @@ class LcsayQtApp:
             self.edit_bubble()
         elif name == "quick_input":
             self.quick_input()
+        elif name == "api_say":
+            self._say_text(str(data.get("text") or ""))
         elif name == "tts_stop":
             self.engine.tts.stop_speaking()
         elif name == "tts_toggle":
@@ -282,6 +284,13 @@ class LcsayQtApp:
             self.ctx.flash(tr("已粘贴 {n} 字到前台窗口", n=data.get("chars", 0)))
         elif name in ("error", "info"):
             self.ctx.flash(str(data.get("message", "")))
+
+    def _say_text(self, text: str) -> None:
+        try:
+            self.engine.say_text(text)
+        except Exception as exc:                # noqa: BLE001
+            log.warning("接口发来的话没发出去：%s", exc)
+            self.ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
 
     def _toggle_tts(self) -> None:
         """开关同声传译（热键）。放在这一层：同声传译页没打开过也要能用。"""

@@ -1281,5 +1281,7 @@
   "先打一句，再点这里存下来": "Erst etwas tippen, dann speichern",
   "已经存过了，或者满 {n} 条了": "Schon gespeichert oder alle {n} Plätze voll",
   "已存为常用语": "Als Phrase gespeichert",
-  "常用语": "Phrasen"
+  "常用语": "Phrasen",
+  "允许通过接口控制（打字发送、开关通道）": "Steuerung über die API erlauben (Text senden, Kanäle schalten)",
+  "给 Stream Deck、脚本用。拿到口令的程序就能替你往气泡里发话。": "Für Stream Deck und Skripte. Wer das Token hat, kann in deine Chatbox schreiben."
 }

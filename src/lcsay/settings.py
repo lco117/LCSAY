@@ -658,6 +658,7 @@ class Settings:
     api_port: int = 38420
     api_token: str = ""                   # 第一次打开时生成
     api_history: bool = False             # 另外允许经接口读会话历史
+    api_control: bool = False             # 另外允许经接口发话、开关通道
 
     # 切到本地翻译前的云端端点：存盘，重启后切回来还是原来那套
     remote_engine: str = ""

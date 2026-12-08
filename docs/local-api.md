@@ -52,3 +52,21 @@ curl -X POST "http://127.0.0.1:38420/translate?token=$TOKEN" \
 
 - `GET /v1/sessions?limit=20&search=猫咖`
 - `GET /v1/sessions/<id>`：每句的时间、通道、原文、译文、说话人，以及待过的世界。别人的进出记录和房间名单不从这里给出。
+
+## 控制（Stream Deck、脚本）
+
+需要另外打开「允许通过接口控制」。拿到口令的程序可以替你往气泡里发话，口令别给别人。
+
+- `POST /v1/say`：`{"text":"等我一下"}`。和打字说话一样：翻译后进气泡、按设置朗读、记进会话历史。最多 500 字。
+- `POST /v1/action`：`{"action":"..."}`，可选值：
+  - `toggle_mic` 开始 / 结束说话
+  - `toggle_speaker` 开关扬声器通道
+  - `toggle_tts` 开关同声传译
+  - `stop_speaking` 停止正在念的话
+
+```bash
+curl -X POST "http://127.0.0.1:38420/v1/say?token=$TOKEN" -d '{"text":"等我一下"}'
+curl -X POST "http://127.0.0.1:38420/v1/action?token=$TOKEN" -d '{"action":"toggle_mic"}'
+```
+
+返回 200 表示指令已经收到；有没有翻出来看 `/events`。

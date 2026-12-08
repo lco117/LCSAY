@@ -40,6 +40,8 @@ class LocalApiCard(Card):
         holder.setLayout(hbox(self.copy_overlay, self.copy_token, self.renew, self.help, -1))
         form.add_full(holder)
         form.check("api_history", "允许通过接口读取会话历史")
+        form.check("api_control", "允许通过接口控制（打字发送、开关通道）")
+        form.hint("给 Stream Deck、脚本用。拿到口令的程序就能替你往气泡里发话。")
         form.hint("OBS：来源里加「浏览器」，贴上字幕页地址，宽 1280、高 360 左右。口令等于钥匙，别发给别人。")  # noqa: E501
         if ctx.local_api is not None:
             ctx.local_api.changed.connect(self.refresh)

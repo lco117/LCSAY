@@ -16,6 +16,10 @@ from .context import AppContext
 
 log = logging.getLogger("ui.local_api")
 
+#: 接口里的动作名 -> 总线事件
+CONTROL_EVENTS = {"say": "api_say", "toggle_mic": "toggle", "toggle_speaker": "toggle_speaker",
+                  "toggle_tts": "tts_toggle", "stop_speaking": "tts_stop"}
+
 #: 这些设置变了，缓存着的翻译器就得重建
 TRANSLATOR_KEYS = ("engine", "base_url", "model", "api_key", "deepl_api_key", "google_api_key",
                    "user_agent", "timeout_s", "translate_proxy", "active_style", "bili_mode")
@@ -110,7 +114,9 @@ class LocalApiController(QObject):
         self.stop()
         server = local_api.ApiServer(
             self.feed, s.api_token, translate=self.translator, history=self._history,
-            history_allowed=lambda: bool(self.ctx.settings.api_history))
+            history_allowed=lambda: bool(self.ctx.settings.api_history),
+            control=self._control,
+            control_allowed=lambda: bool(self.ctx.settings.api_control))
         try:
             server.start(s.api_port)
         except OSError as exc:
@@ -130,6 +136,11 @@ class LocalApiController(QObject):
     def close(self) -> None:
         self.stop()
         self.translator.close()
+
+    def _control(self, action: str, data: dict) -> None:
+        """请求线程里调：只往总线上丢一条事件，真正的动作在界面线程做（和热键同一套）。"""
+        log.info("本机接口控制：%s", action)
+        self.ctx.bridge.post(CONTROL_EVENTS[action], data)
 
     def _history(self):
         journal = getattr(self.ctx.engine, "journal", None)

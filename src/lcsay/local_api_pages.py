@@ -13,6 +13,8 @@ background:#0f141a;color:#dbe4ee}code{background:#1a222c;padding:2px 6px;border-
 <li><code>GET /events</code>：实时事件（Server-Sent Events）</li>
 <li><code>GET /v1/recent</code>：最近的译文</li>
 <li><code>POST /translate</code>：<code>{"text","source_lang","target_lang"}</code></li>
+<li><code>POST /v1/say</code> <code>{"text"}</code>、<code>POST /v1/action</code>
+<code>{"action"}</code>：控制（要另外打开）</li>
 <li><code>GET /v1/sessions</code>、<code>/v1/sessions/&lt;id&gt;</code>：会话历史（要另外打开）</li>
 </ul>
 """
