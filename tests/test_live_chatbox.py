@@ -1,0 +1,31 @@
+"""流式识别上屏：气泡内容与节流，默认关闭。"""
+
+from __future__ import annotations
+
+from lcsay import outputs
+from lcsay.settings import Settings
+
+
+def test_off_by_default():
+    assert Settings().chatbox_live_asr is False
+
+
+def test_live_text_keeps_the_translation_when_it_fits():
+    assert outputs.live_text("今天天气") == "今天天气…"
+    assert outputs.live_text("然后呢", "こんにちは (你好)") == "こんにちは (你好)\n然后呢…"
+    long = outputs.live_text("啊" * 200, "译文")
+    assert len(long) == outputs.MAX_CHARS and long.startswith("…") and long.endswith("啊…")
+
+
+def test_live_updates_are_throttled_and_do_not_delay_messages(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(outputs.time, "monotonic", lambda: clock[0])
+    sent: list[list] = []
+    sender = outputs.ChatboxSender()
+    sender._client = type("C", (), {"send_message": lambda _s, _a, args: sent.append(args)})()
+    assert sender.live("一…")
+    clock[0] += 0.5
+    assert not sender.live("一二…")
+    clock[0] += 2.0
+    assert sender.live("一二三…") and sent[-1] == ["一二三…", True, False]
+    assert sender._last_send == 0.0                      # 正式消息的计时没被动过

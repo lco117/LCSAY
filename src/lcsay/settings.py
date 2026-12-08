@@ -589,6 +589,7 @@ class Settings:
     batch_sentences: int = 3             # 一条 chatbox 里最多几句
     merge_below_chars: int = 50          # 上一条短于这个字数就接着往上长
     min_interval_s: float = 3.5          # chatbox 单条最短停留
+    chatbox_live_asr: bool = False       # 说话时把识别到的原文实时刷进气泡
 
     # ---- 第二路：扬声器通道（扬声器回环）----
     # 采集默认播放设备的输出。只做"整段识别"，不做边说边改的滚动字幕。

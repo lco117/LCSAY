@@ -1100,6 +1100,8 @@
   "短句（人声不足 2 秒）的声纹不太准，只会标成已经编号的声音，认不出就空着，不新建人、不写进声纹库。多人混在一起的句子切开后分别认。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频；保存了录音时，切出的部分可以回放和手动标记。": "Short sentences (under 2 s of speech) give unreliable voiceprints: they are only labelled as an already numbered voice, otherwise left blank, with no new person and nothing added to the voice library. Mixed sentences are split and matched separately. Session history must be on; the library keeps a short clip per voiceprint; with recordings saved, the split parts can be played back and labelled by hand.",
   "打开后这里显示当前世界和人数": "Shows the current world and head count when on",
   "正在加载词典…": "Loading dictionary…",
+  "说话时在气泡里实时显示识别到的原文": "Show recognized text in the bubble while speaking",
+  "边说边刷新（每 1.5 秒一次，不响提示音），译文好了接着替换。": "Updates as you speak (every 1.5 s, no sound), then the translation takes its place.",
   "把别人进出房间记进会话历史": "Record others joining and leaving in session history",
   "别人的名字和进出时间存在本机，导出会话时不带。": "Their names and times are stored on this PC and left out of exports.",
   "{world} 等 {n} 个世界": "{world} and others ({n} worlds)",

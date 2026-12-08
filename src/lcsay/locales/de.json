@@ -1100,6 +1100,8 @@
   "短句（人声不足 2 秒）的声纹不太准，只会标成已经编号的声音，认不出就空着，不新建人、不写进声纹库。多人混在一起的句子切开后分别认。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频；保存了录音时，切出的部分可以回放和手动标记。": "Kurze Sätze (unter 2 s Sprache) ergeben ungenaue Stimmabdrücke: Sie werden nur einer bereits nummerierten Stimme zugeordnet, sonst bleiben sie leer; es entsteht keine neue Person und nichts kommt in die Stimmbibliothek. Gemischte Sätze werden getrennt zugeordnet. Der Gesprächsverlauf muss an sein; die Bibliothek speichert je Stimmabdruck einen kurzen Clip; mit gespeicherten Aufnahmen lassen sich die Teile abspielen und manuell zuordnen.",
   "打开后这里显示当前世界和人数": "Zeigt bei Aktivierung die aktuelle Welt und Personenzahl",
   "正在加载词典…": "Wörterbuch wird geladen…",
+  "说话时在气泡里实时显示识别到的原文": "Erkannten Text beim Sprechen in der Sprechblase anzeigen",
+  "边说边刷新（每 1.5 秒一次，不响提示音），译文好了接着替换。": "Aktualisiert beim Sprechen (alle 1,5 s, ohne Ton), danach ersetzt die Übersetzung den Text.",
   "把别人进出房间记进会话历史": "Beitreten und Verlassen anderer im Verlauf speichern",
   "别人的名字和进出时间存在本机，导出会话时不带。": "Namen und Zeiten bleiben auf diesem PC und werden nicht exportiert.",
   "{world} 等 {n} 个世界": "{world} u. a. ({n} Welten)",

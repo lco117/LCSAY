@@ -44,7 +44,15 @@ from .chunking import build_messages, format_pair, split_for_translation
 from .i18n import tr
 from .incr import HELD, IncrementalTranslator
 from .journal import Journal
-from .outputs import CHATBOX_INPUT, ChatboxSender, HistoryLog, OscConfig, paste_text, set_clipboard
+from .outputs import (
+    CHATBOX_INPUT,
+    ChatboxSender,
+    HistoryLog,
+    OscConfig,
+    live_text,
+    paste_text,
+    set_clipboard,
+)
 from .playback import Player
 from .router import ChannelRouter
 from .settings import parse_hotwords
@@ -64,6 +72,7 @@ PHASE_FINALIZING = "finalizing"
 PHASE_ERROR = "error"
 
 EDIT_JOIN_S = 5.0                 # 上一次修正收尾最多等这么久
+LIVE_KEEP_S = 20.0                # 流式识别时，这么新的上一条译文留在气泡上面
 AUTO_STEP_MS = {"vulkan": 400, "cpu": 900, SENSEVOICE: 900}
 #: 实时字幕预览解码的占用上限（定稿不受限）。实测（137 s 回放，Qwen3-ASR vulkan）：
 #: 0.2 把识别累计时间从 47.7 s 降到 35.7 s，首字 / 定稿延迟中位数不变、整段错字率不变。
@@ -180,6 +189,7 @@ class CaptionService:
     def _on_partial(self, stable: str, tentative: str) -> None:
         stable, tentative = self._engine._recognized(stable), self._engine._recognized(tentative)
         self.stable, self.tentative = stable, tentative
+        self._engine.show_live_asr(stable + tentative)
         if self.show:
             self._engine.emit("caption", {"stable": stable, "tentative": tentative,
                                           "final": False})
@@ -308,6 +318,7 @@ class Engine:
         # chatbox「正在输入」：ASR 一出字就点亮，翻译队列排空后熄灭
         self._typing_lit = False
         self._edit: BubbleEdit | None = None
+        self._screen = ("", 0.0)           # 气泡里上一条正式消息与发出的时刻
 
     # ---------- 事件 ----------
     def emit(self, name: str, payload: dict | None = None) -> None:
@@ -518,11 +529,27 @@ class Engine:
         self.stats.record_osc()
         if not sent:
             return None
+        self._screen = (sent, time.monotonic())
         return {
             "ts": time.time(),
             "address": CHATBOX_INPUT,
             "args": [sent, True, bool(s.play_sound)],
         }
+
+    def show_live_asr(self, partial: str) -> None:
+        """麦克风还在说：开了开关就把识别到的原文刷进气泡。"""
+        s = self.settings()
+        if not (s.osc_enabled and s.chatbox_live_asr) or not partial.strip():
+            return
+        if self._edit is not None and self._edit.active:
+            return
+        sent, at = self._screen
+        age = time.monotonic() - at
+        above = sent if sent and age < LIVE_KEEP_S else ""
+        text = live_text(partial, above)
+        if above and not text.startswith(above) and age < float(s.min_interval_s):
+            return                          # 放不下上一条译文时，先让它停够时间再盖掉
+        self._sender(s).live(text)
 
     # ---------- 手动修正气泡 ----------
     def begin_bubble_edit(self, text: str) -> None:
@@ -1461,7 +1488,7 @@ class Engine:
             self._trim = SilenceTrimmer(
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
-        if s.live_caption or streaming_only(self.asr):
+        if s.live_caption or s.chatbox_live_asr or streaming_only(self.asr):
             self._caption.begin(deliver=True, show=bool(s.live_caption))
         self._incr.begin()
         try:

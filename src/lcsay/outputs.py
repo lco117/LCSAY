@@ -20,6 +20,21 @@ log = logging.getLogger("outputs")
 CHATBOX_INPUT = "/chatbox/input"
 CHATBOX_TYPING = "/chatbox/typing"
 MAX_CHARS = 144
+#: 两个气泡包之间至少隔这么久（流式识别刷新用；发得太密 VRChat 会吞掉）
+LIVE_GAP_S = 1.5
+
+
+def live_text(partial: str, above: str = "", limit: int = MAX_CHARS) -> str:
+    """流式识别时的气泡内容：还没说完的原文带省略号；放得下就把上一条译文留在上面。
+
+    原文太长只留末尾（正在说的那部分）。
+    """
+    tail = partial.strip() + "…"
+    if len(tail) > limit:
+        tail = "…" + tail[-(limit - 1):]
+    if above and len(above) + 1 + len(tail) <= limit:
+        return f"{above}\n{tail}"
+    return tail
 
 
 @dataclass
@@ -42,6 +57,7 @@ class ChatboxSender:
         self.cfg = config or OscConfig()
         self._client = None
         self._last_send = 0.0
+        self._last_live = 0.0          # 流式刷新单独记时：不占正式消息的停留时间
         self._lock = threading.Lock()
 
     def _ensure(self):
@@ -73,6 +89,20 @@ class ChatboxSender:
         """重发屏幕上那条（手动修正时用）：不带提示音。"""
         return self.send(text, sound=False)
 
+    def live(self, text: str) -> bool:
+        """流式刷新气泡（不带提示音）。离上一个包太近就跳过这一次。"""
+        with self._lock:
+            now = time.monotonic()
+            if now - max(self._last_live, self._last_send) < LIVE_GAP_S:
+                return False
+            try:
+                self._ensure().send_message(CHATBOX_INPUT, [text[:MAX_CHARS], True, False])
+            except Exception as exc:  # noqa: BLE001
+                log.debug("流式气泡发送失败：%s", exc)
+                return False
+            self._last_live = now
+        return True
+
     def typing(self, active: bool = True) -> None:
         """显示/隐藏「正在输入」气泡。"""
         try:
@@ -87,8 +117,10 @@ class ChatboxSender:
         后发的会覆盖前一条而对方来不及读完，因此按消息长度动态取值。
         """
         with self._lock:
-            elapsed = time.monotonic() - self._last_send
-            remain = min_interval - elapsed
+            now = time.monotonic()
+            remain = min_interval - (now - self._last_send)
+            if self._last_live:                    # 刚刷过流式内容也要隔开
+                remain = max(remain, min(min_interval, LIVE_GAP_S) - (now - self._last_live))
         if remain > 0:
             time.sleep(remain)
             return remain
