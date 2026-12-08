@@ -177,6 +177,7 @@ class LcsayQtApp:
         breathe()
         # 要在建主窗口之前接上：换语言时先换字体，页面再重建
         self.ctx.rebuild_requested.connect(self._refont)
+        self.ctx.rebuild_requested.connect(self._drop_quick_input)
 
         self.hold = HoldToTalk(self.engine, self.ctx.bridge.post)
         self.ctx.saved.connect(self._after_save)
@@ -242,6 +243,13 @@ class LcsayQtApp:
 
             self._quick = QuickInput(self.ctx)
         self._quick.toggle()
+
+    def _drop_quick_input(self) -> None:
+        """换了界面语言：输入条下次呼出时按新语言重建。"""
+        quick, self._quick = self._quick, None
+        if quick is not None:
+            quick.hide()
+            quick.deleteLater()
 
     def show_settings(self) -> None:
         """悬浮条右键「打开设置」：主窗口叫到前面并切到「发送与悬浮条」页（开关在那儿）。"""
