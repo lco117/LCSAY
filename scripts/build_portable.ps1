@@ -77,7 +77,10 @@ Write-Host ("[3/3] 完成：{0}  {1:N1} MB" -f $target, $mb) -ForegroundColor Gr
 
 # 冒烟：打包后的 exe 能不能起来、界面能不能开出来。窗口程序直接用 & 调用不会等它
 # 退出，$LASTEXITCODE 也不是它的，必须 Start-Process -Wait -PassThru。
-$saved = @{ LCSAY_HOME = $env:LCSAY_HOME; QT_QPA_PLATFORM = $env:QT_QPA_PLATFORM }
+$saved = @{ LCSAY_HOME = $env:LCSAY_HOME; QT_QPA_PLATFORM = $env:QT_QPA_PLATFORM
+            LCSAY_UPDATE_HOME = $env:LCSAY_UPDATE_HOME }
+# 冒烟起的是打包版、数据目录每次全新：不关掉联网，统计会把每次打包算成一个新用户
+$env:LCSAY_UPDATE_HOME = "none"
 $env:LCSAY_HOME = Join-Path ([System.IO.Path]::GetTempPath()) ("lcsay-smoke-" + [guid]::NewGuid())
 $env:QT_QPA_PLATFORM = "offscreen"
 try {
@@ -89,5 +92,6 @@ try {
     Remove-Item -Recurse -Force $env:LCSAY_HOME -ErrorAction SilentlyContinue
     $env:LCSAY_HOME = $saved.LCSAY_HOME
     $env:QT_QPA_PLATFORM = $saved.QT_QPA_PLATFORM
+    $env:LCSAY_UPDATE_HOME = $saved.LCSAY_UPDATE_HOME
 }
 Write-Host "冒烟测试通过" -ForegroundColor Green

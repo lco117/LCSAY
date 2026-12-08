@@ -208,6 +208,7 @@ class Telemetry:
         self._info: dict | None = None
         self._last: dict = {}
         self._state: dict | None = None
+        self._unreadable = False         # 状态文件在但读不出来：本次运行不写不发
 
     # ---------- 开关与地址 ----------
     def url(self) -> str:
@@ -239,8 +240,12 @@ class Telemetry:
                 return self._state
             try:
                 data = json.loads(self._path(STATE_FILE).read_text(encoding="utf-8"))
-            except (OSError, ValueError):
+            except (FileNotFoundError, ValueError):
                 data = None
+            except OSError as exc:       # 被占用之类：当成「没有」会换编号，多算一个人
+                log.info("读统计状态失败：%s", exc)
+                self._unreadable = True
+                data = {}
             fresh = {"installId": str(uuid.uuid4()), "firstDate": date.today().isoformat(),
                      "sent": False, "enabled": True,
                      "queue": [], "days": {}}
@@ -252,7 +257,7 @@ class Telemetry:
             return self._state
 
     def _save(self) -> None:
-        if self._state is None:
+        if self._state is None or self._unreadable:
             return
         try:
             path = self._path(STATE_FILE)
@@ -374,7 +379,7 @@ class Telemetry:
         with self._lock:
             state = self._load()
             self._sync()
-            if not state["enabled"] and not state["queue"]:
+            if self._unreadable or (not state["enabled"] and not state["queue"]):
                 return False
             if self._info is None:
                 self._info = system_info() if state["enabled"] else {}

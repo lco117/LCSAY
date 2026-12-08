@@ -160,3 +160,23 @@ def test_translator_counts_status_and_duration(monkeypatch, status, failed):
 
 def test_duration_buckets():
     assert [request_stats.bucket(s) for s in (0.2, 0.9, 4, 60)] == ["0.5s", "1s", "5s", "more"]
+
+
+def test_unreadable_state_file_does_not_mint_a_new_id(setup, monkeypatch):
+    usage, _settings, stats, sent, directory = setup
+    _use(usage, stats)
+    assert usage.send()
+    saved = (directory / telemetry.STATE_FILE).read_bytes()
+    real = type(directory).read_text
+
+    def locked(path, *args, **kwargs):
+        if path.name == telemetry.STATE_FILE:
+            raise PermissionError("in use")
+        return real(path, *args, **kwargs)
+
+    monkeypatch.setattr(type(directory), "read_text", locked)
+    again = telemetry.Telemetry(usage._settings, usage._stats, directory=directory,
+                                post=usage._post)
+    _use(again, stats)
+    assert not again.send() and len(sent) == 1
+    assert (directory / telemetry.STATE_FILE).read_bytes() == saved
