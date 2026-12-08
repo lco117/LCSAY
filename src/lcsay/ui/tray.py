@@ -63,13 +63,17 @@ class TrayController(QObject):
         icon = QSystemTrayIcon(image, self)
         menu = QMenu()
         for key, handler in (("show", self._show_window), ("toggle", self._toggle),
+                             ("type", lambda: self._post("quick_input")),
+                             ("speaker", lambda: self._post("toggle_speaker")),
+                             ("tts", lambda: self._post("tts_toggle")),
                              ("pet", self._toggle_pet), ("quit", self._quit)):
             if key == "quit":
                 menu.addSeparator()
             action = menu.addAction("")
             action.triggered.connect(lambda _c=False, h=handler: h())
             self.actions[key] = action
-        self.actions["pet"].setCheckable(True)
+        for key in ("speaker", "tts", "pet"):
+            self.actions[key].setCheckable(True)
         menu.aboutToShow.connect(self.refresh_labels)
         icon.setContextMenu(menu)
         icon.activated.connect(self._on_activated)
@@ -100,12 +104,21 @@ class TrayController(QObject):
         self.icon.setToolTip(tr(APP_TITLE))
         self.actions["show"].setText(tr("显示窗口"))
         self.actions["toggle"].setText(button_label(recording))
+        self.actions["type"].setText(tr("打字说话"))
+        self.actions["speaker"].setText(tr("扬声器通道"))
+        self.actions["speaker"].setChecked(bool(self.ctx.speaker and self.ctx.speaker.active()))
+        self.actions["tts"].setText(tr("同声传译"))
+        self.actions["tts"].setChecked(self.ctx.settings.tts_enabled)
         self.actions["pet"].setText(tr("桌宠"))
         self.actions["pet"].setChecked(self.ctx.settings.pet_enabled)
         self.actions["quit"].setText(tr("退出"))
 
     def _toggle(self) -> None:
-        self.ctx.bridge.post("toggle", {})
+        self._post("toggle")
+
+    def _post(self, event: str) -> None:
+        """和对应热键走同一条路，行为不会两样。"""
+        self.ctx.bridge.post(event, {})
 
     def _toggle_pet(self) -> None:
         s = self.ctx.settings
