@@ -1269,5 +1269,11 @@
   "打开扬声器通道": "Start speaker channel",
   "打开主窗口": "Open main window",
   "睡一会儿": "Take a nap",
-  "收起桌宠": "Hide the pet"
+  "收起桌宠": "Hide the pet",
+  "打字说话：回车翻译并发送": "Type to speak: Enter translates and sends",
+  "还没准备好，稍等一下": "Not ready yet, just a moment",
+  "发送失败：{err}": "Send failed: {err}",
+  "打字说话": "Type to speak",
+  "回车发送 · Esc 关闭 · ↑↓ 翻之前打过的": "Enter to send · Esc to close · ↑↓ earlier entries",
+  "打字说话热键": "Type-to-speak hotkey"
 }

@@ -72,6 +72,7 @@ class AppContext(QObject):
         self.hotkeys: HotkeyController | None = None
         self.local_api: LocalApiController | None = None
         self.pet: PetController | None = None
+        self.typed: list[str] = []                # 打字说话最近打过的几句（不落盘）
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
         self.mute_sync: MuteSyncController | None = None

@@ -336,6 +336,7 @@ class Engine:
         s = self.settings()
         metrics = metrics or {}
         channel = str(metrics.get("channel") or "mic")
+        typed = bool(metrics.get("typed"))     # 打字的不自动粘贴：前台就是我们的输入框
         item = {
             "dst": dst,
             "src": src,
@@ -350,18 +351,19 @@ class Engine:
         }
         item["roman"] = self._roman(dst, channel)
         self.recent = ([*self.recent, item])[-200:]
-        if channel == "mic":                  # 粘贴出去的只能是我自己说的话
+        if channel == "mic" and not typed:    # 粘贴出去的只能是我自己说的话
             self._session_pairs.append((dst, src))
         self._history.append(dst, src, s.target_lang)
         if metrics.get("line"):
             self.journal.translated(metrics["line"], dst)
         self._record_stats_publish(dst, src, s, metrics)
+        auto_paste = s.clipboard_auto_paste and not typed
         if channel == "mic" and (s.clipboard_enabled or s.clipboard_auto_paste):
             payload = self.clipboard_payload([(dst, src)])
-            if payload and not s.clipboard_auto_paste and set_clipboard(payload):
+            if payload and not auto_paste and set_clipboard(payload):
                 self.stats.record_clipboard()
         self.emit("published", item)
-        if channel == "mic" and s.clipboard_auto_paste and s.clipboard_paste_when == "each":
+        if channel == "mic" and auto_paste and s.clipboard_paste_when == "each":
             payload = self.clipboard_payload([(dst, src)])
             if payload:
                 paste_text(payload, delay_ms=int(s.clipboard_paste_delay_ms))
@@ -1675,6 +1677,24 @@ class Engine:
         if not self._t0:
             return 0.0
         return round(max(0.0, time.time() - self._t0), 1)
+
+    # ---------- 打字说话 ----------
+    def say_text(self, text: str) -> dict:
+        """打的字和说出来的一句走同一条路（翻译、气泡、朗读、历史），只是不用识别。"""
+        text = (text or "").strip()
+        sentences = split_for_translation(text)
+        if not sentences:
+            return {"ok": False, "sentences": 0}
+        self._ensure_channel_queue()
+        extra = self._record("mic", text, None)
+        meta = dict(extra.get("meta") or {}, typed=True)
+        for sentence in sentences:
+            self.feed_sentence(sentence, meta=meta)
+        return {"ok": True, "sentences": len(sentences)}
+
+    def set_typing(self, active: bool) -> None:
+        """打字框里有没有字：让对方看到「正在输入」。"""
+        self._typing(active)
 
     # ---------- 离线用法（CLI / 自检 / 文件翻译） ----------
     def translate_text(self, text: str, target: str | None = None) -> list[dict]:

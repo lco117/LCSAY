@@ -69,6 +69,7 @@ from ..widgets.indicators import LevelMeter, StatusPill
 from ..widgets.pills import ForkArrow, PillButton, PillCombo, TitleRow, TogglePill
 from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
+from ..widgets.type_box import TypeLine
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.home")
@@ -443,9 +444,13 @@ class HomePage(Page):
         self.hotkey_label.setProperty("role", "hint")
         chips.addWidget(self.pill)
         chips.addWidget(self.hotkey_label)
-        chips.addStretch(1)
+        self.type_line = TypeLine(self.ctx, hero)    # 不想开口时打字，走同一条翻译链路
+        self.type_line.setMinimumWidth(220)
+        chips.addSpacing(6)
+        chips.addWidget(self.type_line, 1)
         left.addLayout(chips)
         layout.addLayout(left, 1)
+        layout.addSpacing(18)
         self.toggle_btn = QPushButton(button_label(False), hero)
         self.toggle_btn.setProperty("kind", "primary")
         self.toggle_btn.setProperty("size", "hero")

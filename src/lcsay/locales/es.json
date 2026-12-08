@@ -1269,5 +1269,11 @@
   "打开扬声器通道": "Activar canal del altavoz",
   "打开主窗口": "Abrir ventana principal",
   "睡一会儿": "Echar una siesta",
-  "收起桌宠": "Ocultar la mascota"
+  "收起桌宠": "Ocultar la mascota",
+  "打字说话：回车翻译并发送": "Escribe para hablar: Enter traduce y envía",
+  "还没准备好，稍等一下": "Aún no está listo, un momento",
+  "发送失败：{err}": "Error al enviar: {err}",
+  "打字说话": "Escribir para hablar",
+  "回车发送 · Esc 关闭 · ↑↓ 翻之前打过的": "Enter envía · Esc cierra · ↑↓ anteriores",
+  "打字说话热键": "Atajo para escribir"
 }

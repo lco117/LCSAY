@@ -1,0 +1,104 @@
+"""打字说话：和说出来的一句走同一条路，但不自动粘贴回自己的输入框。"""
+
+from __future__ import annotations
+
+import pytest
+
+from lcsay import engine as engine_module
+from lcsay.engine import Engine
+from lcsay.settings import Settings
+
+
+@pytest.fixture()
+def engine(tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    settings = Settings(osc_enabled=False, clipboard_auto_paste=True,
+                        clipboard_paste_when="each", history_enabled=True)
+    events: list[tuple[str, dict]] = []
+    made = Engine(lambda: settings, on_event=lambda n, p: events.append((n, p)))
+    made.events = events
+    made.settings_obj = settings
+    yield made
+    made.journal.close()
+
+
+def test_typed_sentences_go_down_the_mic_path(engine, monkeypatch):
+    fed: list[tuple] = []
+    monkeypatch.setattr(engine, "_ensure_channel_queue", lambda: fed.append(("queue",)))
+    monkeypatch.setattr(engine._incr, "feed",
+                        lambda s, meta=None, channel="mic": fed.append((s, meta, channel)))
+    assert engine.say_text("  你好。今天天气不错。 ") == {"ok": True, "sentences": 2}
+    assert fed[0] == ("queue",)                # 没在录音也得先把翻译队列拉起来
+    assert [c for _s, _m, c in fed[1:]] == ["mic", "mic"]
+    assert all(m["typed"] and m["line"] for _s, m, _c in fed[1:])
+    assert engine.say_text("   ") == {"ok": False, "sentences": 0}
+
+
+def test_typed_publish_never_auto_pastes(engine, monkeypatch):
+    pasted: list[str] = []
+    monkeypatch.setattr(engine_module, "paste_text", lambda text, **_kw: pasted.append(text))
+    engine._on_published("hello", "你好", {"channel": "mic", "typed": True})
+    assert pasted == [] and engine._session_pairs == []
+    engine._on_published("bye", "再见", {"channel": "mic"})
+    assert len(pasted) == 1
+    assert [n for n, _p in engine.events].count("published") == 2
+
+
+def test_type_line_sends_and_recalls(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import Qt
+
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.widgets.type_box import TypeLine
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    ctx = AppContext(Settings())
+    said: list[str] = []
+    typing: list[bool] = []
+
+    class Fake:
+        def say_text(self, text):
+            said.append(text)
+
+        def set_typing(self, on):
+            typing.append(on)
+
+    line = TypeLine(ctx)
+    qtbot.addWidget(line)
+    line.setText("先打的")
+    assert line.submit() is False and line.text() == "先打的"   # 引擎没好：字不能丢
+    ctx.engine = Fake()
+    qtbot.keyClick(line, Qt.Key.Key_Return)
+    qtbot.keyClicks(line, "second")
+    qtbot.keyClick(line, Qt.Key.Key_Return)
+    assert said == ["先打的", "second"] and typing and line.text() == ""
+    qtbot.keyClicks(line, "x")
+    qtbot.keyClick(line, Qt.Key.Key_Up)
+    qtbot.keyClick(line, Qt.Key.Key_Up)
+    assert line.text() == "先打的"
+    qtbot.keyClick(line, Qt.Key.Key_Down)
+    qtbot.keyClick(line, Qt.Key.Key_Down)
+    assert line.text() == "x"                              # 翻回来是正在打的那句
+    qtbot.keyClick(line, Qt.Key.Key_Escape)
+    assert line.text() == "" and typing[-1] is False
+
+
+def test_quick_input_pops_up_and_hides_after_sending(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import Qt
+
+    from lcsay.ui import quick_input
+    from lcsay.ui.context import AppContext
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    monkeypatch.setattr(quick_input, "bring_to_front", lambda _h: None)
+    ctx = AppContext(Settings())
+    ctx.engine = type("E", (), {"say_text": lambda self, t: None,
+                                "set_typing": lambda self, on: None})()
+    box = quick_input.QuickInput(ctx)
+    qtbot.addWidget(box)
+    box.popup()
+    assert box.isVisible()
+    box.line.setText("hi")
+    qtbot.keyClick(box.line, Qt.Key.Key_Return)
+    assert not box.isVisible() and ctx.typed == ["hi"]

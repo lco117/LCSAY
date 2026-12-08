@@ -1269,5 +1269,11 @@
   "打开扬声器通道": "Lautsprecherkanal starten",
   "打开主窗口": "Hauptfenster öffnen",
   "睡一会儿": "Nickerchen machen",
-  "收起桌宠": "Haustier ausblenden"
+  "收起桌宠": "Haustier ausblenden",
+  "打字说话：回车翻译并发送": "Tippen statt sprechen: Enter übersetzt und sendet",
+  "还没准备好，稍等一下": "Noch nicht bereit, einen Moment",
+  "发送失败：{err}": "Senden fehlgeschlagen: {err}",
+  "打字说话": "Tippen statt sprechen",
+  "回车发送 · Esc 关闭 · ↑↓ 翻之前打过的": "Enter senden · Esc schließen · ↑↓ frühere Eingaben",
+  "打字说话热键": "Tastenkürzel zum Tippen"
 }

@@ -507,6 +507,7 @@ class Settings:
     tts_volume: float = 1.0
     tts_stop_hotkey: str = "shift+alt+x"  # 只在朗读开着时注册
     tts_toggle_hotkey: str = "shift+alt+v"  # 开 / 关同声传译
+    type_hotkey: str = "shift+alt+c"      # 呼出悬浮输入条打字说话
     tts_proxy_enabled: bool = False      # 在线朗读走本机代理端口（端口同翻译）
     asr_proxy_enabled: bool = False      # Edge 在线识别走本机代理端口（端口同翻译）
     tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
@@ -968,7 +969,8 @@ class Settings:
                                 ("ocr_hotkey", "shift+alt+g"),
                                 ("edit_hotkey", "shift+alt+y"),
                                 ("tts_stop_hotkey", "shift+alt+x"),
-                                ("tts_toggle_hotkey", "shift+alt+v")):
+                                ("tts_toggle_hotkey", "shift+alt+v"),
+                                ("type_hotkey", "shift+alt+c")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):

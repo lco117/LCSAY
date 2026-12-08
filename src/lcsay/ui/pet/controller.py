@@ -310,6 +310,7 @@ class PetController(QObject):
         menu = QMenu()
         post = self.ctx.bridge.post
         menu.addAction(tr("开始 / 结束说话")).triggered.connect(lambda: post("toggle", {}))
+        menu.addAction(tr("打字说话")).triggered.connect(lambda: post("quick_input", {}))
         speaker = self.ctx.speaker
         if speaker is not None:
             label = tr("停止扬声器通道") if speaker.active() else tr("打开扬声器通道")

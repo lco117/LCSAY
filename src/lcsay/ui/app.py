@@ -32,6 +32,7 @@ from .splash import show_splash
 
 if TYPE_CHECKING:
     from ..engine import Engine
+    from .quick_input import QuickInput
 
 log = logging.getLogger("ui.app")
 
@@ -118,6 +119,7 @@ class LcsayQtApp:
                  verbose: bool = False, boot: BootTimer | None = None) -> None:
         boot = boot or BootTimer()
         self.app = app
+        self._quick: QuickInput | None = None
         # Qt 画的启动画面跟主线程同住：逐个导入、每步之间处理一次窗口消息，它才不会被系统
         # 当成「无响应」（转圈光标）。原生启动画面有自己的线程，不用管。
         breathe = app.processEvents if winsplash.shown_ms() is None else (lambda: None)
@@ -233,6 +235,14 @@ class LcsayQtApp:
         if hasattr(page, "edit_bubble"):
             page.edit_bubble()
 
+    def quick_input(self) -> None:
+        """打字热键：屏幕下方弹出一条输入框，发完焦点还给游戏。"""
+        if self._quick is None:
+            from .quick_input import QuickInput
+
+            self._quick = QuickInput(self.ctx)
+        self._quick.toggle()
+
     def show_settings(self) -> None:
         """悬浮条右键「打开设置」：主窗口叫到前面并切到「发送与悬浮条」页（开关在那儿）。"""
         self.show_window()
@@ -254,6 +264,8 @@ class LcsayQtApp:
             self._do_toggle()
         elif name == "edit_bubble":
             self.edit_bubble()
+        elif name == "quick_input":
+            self.quick_input()
         elif name == "tts_stop":
             self.engine.tts.stop_speaking()
         elif name == "tts_toggle":
@@ -440,6 +452,8 @@ class LcsayQtApp:
         self.overlay.close()
         self.speaker_pin.close()
         self.ocr.close()
+        if self._quick is not None:
+            self._quick.close()
         if self.ctx.pet is not None:
             self.ctx.pet.close()                     # 记下它站在哪儿，下面一起存盘
         try:

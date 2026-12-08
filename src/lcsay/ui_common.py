@@ -46,6 +46,7 @@ HOTKEY_ROWS = (
     ("edit_hotkey", "修正气泡热键"),
     ("tts_stop_hotkey", "停止朗读热键"),
     ("tts_toggle_hotkey", "同声传译开关热键"),
+    ("type_hotkey", "打字说话热键"),
 )
 
 
@@ -57,6 +58,7 @@ HOTKEY_DEFAULTS = {
     "speaker_hotkey": "shift+alt+r",
     "ocr_hotkey": "shift+alt+g",
     "edit_hotkey": "shift+alt+y",
+    "type_hotkey": "shift+alt+c",
 }
 
 
