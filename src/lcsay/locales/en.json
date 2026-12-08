@@ -1097,6 +1097,7 @@
   "在扬声器窗口里对方的日语原话下方加读音": "Add readings below the other person's Japanese in the speaker window",
   "说话人识别模型": "Speaker identification model",
   "VRChat 房间": "VRChat room",
+  "正在加载词典…": "Loading dictionary…",
   "把别人进出房间记进会话历史": "Record others joining and leaving in session history",
   "别人的名字和进出时间存在本机，导出会话时不带。": "Their names and times are stored on this PC and left out of exports.",
   "{world} 等 {n} 个世界": "{world} and others ({n} worlds)",
