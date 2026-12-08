@@ -80,6 +80,56 @@ def test_mixer_adds_voice_over_mic_and_caps_the_mic_backlog():
     assert np.count_nonzero(mixer.pull(tts_route.RATE)) == tts_route.MIC_BACKLOG
 
 
+def test_mixer_ducks_the_microphone_only_while_reading():
+    mixer = tts_route.Mixer()
+    mixer.duck = True
+    mixer.push_mic(np.full(480, 0.25, np.float32))
+    assert mixer.pull(480)[0] == pytest.approx(0.25)        # 没在朗读：照常直通
+    mixer.push_mic(np.full(480, 0.25, np.float32))
+    mixer.say(np.full(240, 0.5, np.float32), monitor=False)
+    out = mixer.pull(480)
+    assert out[0] == pytest.approx(0.5) and out[-1] == 0.0
+    assert mixer.speaking()
+    mixer.voice_until = 0.0
+    mixer.push_mic(np.full(480, 0.25, np.float32))
+    assert mixer.pull(480)[0] == pytest.approx(0.25)
+
+
+def test_echo_suppression_follows_the_setting():
+    settings = Settings(tts_enabled=True, target_lang="ja")
+    tts, _spoken = service(settings)
+    tts.sync()
+    wait_for(lambda: tts.status[0] == "ok")
+    route = tts._route
+    assert not route.mixer.duck                              # 默认关
+    settings.tts_echo_suppress = True
+    wait_for(lambda: route.mixer.duck)
+    assert tts._route is route                               # 切开关不重开声卡
+    tts.close()
+
+
+def test_only_for_me_keeps_the_voice_off_the_cable():
+    mixer = tts_route.Mixer()
+    mixer.push_mic(np.full(480, 0.25, np.float32))
+    mixer.say(np.full(480, 0.5, np.float32), monitor=True, send=False)
+    assert mixer.pending_s() > 0                             # 积压上限照样管得到
+    assert mixer.pull(480)[0] == pytest.approx(0.25)         # 对方只听到原声
+    assert mixer.pull_monitor(480)[0] == pytest.approx(0.5)
+
+
+def test_only_for_me_works_without_a_virtual_cable():
+    settings = Settings(tts_enabled=True, tts_to_others=False, tts_monitor=False,
+                        tts_output="没有这个设备", target_lang="ja")
+    tts, spoken = service(settings)
+    tts.say("こんにちは")
+    wait_for(lambda: spoken == ["ja1:こんにちは"])
+    assert FakeRoute.made[-1] == (None, None, True)          # 只开监听，开关关着也要放
+    assert tts.status == ("ok", "")
+    settings.tts_to_others = True
+    wait_for(lambda: tts.status[0] == "no_cable")
+    tts.close()
+
+
 def test_default_is_cable_with_microphone_passthrough():
     settings = Settings(tts_enabled=True, target_lang="ja")
     tts, spoken = service(settings)

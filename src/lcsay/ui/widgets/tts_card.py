@@ -104,7 +104,11 @@ class TtsCard(Card):
         form.add_row("Edge 声音", self.edge_voice)
         self.edge_widgets = form.widgets_since(start)
 
-        form.check("tts_monitor", "自己也听得到（用「发送与悬浮条」页的播放设备）")
+        form.check("tts_to_others", "让对方听到朗读", on_change=lambda _on: self._tick())
+        form.add_full(_hint(self, tr("关掉后朗读只在你这边播放，对方听到的还是你的原声。")))
+        self.monitor_switch = form.check("tts_monitor", "自己也听得到（用「发送与悬浮条」页的播放设备）")  # noqa: E501
+        form.check("tts_echo_suppress", "回声抑制（朗读时不把我的原声送给对方）")
+        form.add_full(_hint(self, tr("有回音时打开。朗读的这几秒对方听不到你的原声，你说的话照常识别和翻译。")))  # noqa: E501
         self.test_btn = QPushButton(tr("测试"), self)
         self.test_btn.clicked.connect(self._test)
         self.stop_btn = QPushButton(tr("停止朗读"), self)
@@ -214,13 +218,16 @@ class TtsCard(Card):
         self.test_btn.setEnabled(on)
         self.stop_btn.setEnabled(on)
         self.stop_hint.setText(tr("热键 {hk}", hk=format_hotkey(s.tts_stop_hotkey)))
-        self.trigger_row.setVisible(on and s.mode == "mute")
+        self.trigger_row.setVisible(on and s.mode == "mute" and s.tts_to_others)
+        self.monitor_switch.setEnabled(s.tts_to_others)     # 只给自己听时必然要放
         if not on:
             self.cable_row.setVisible(False)
             return
         service = self.service
         state, detail = service.status if service is not None else ("off", "")
-        if state == "ok":
+        if state == "ok" and not s.tts_to_others:
+            text = tr("朗读只在你这边播放，对方听不到。")
+        elif state == "ok":
             text = tr("正在输出到「{name}」。", name=detail)
         elif state == "no_cable" and not s.tts_output:
             text = tr("没找到虚拟声卡。装好 VB-CABLE（装完重启电脑），或在高级选项里指定输出设备。")
@@ -245,7 +252,8 @@ class TtsCard(Card):
         if hotkeys is not None and hotkeys.listeners:
             hotkeys.register_all()              # 停止朗读的热键只在朗读开着时占用
         self.reload_choices()
-        if self.ctx.settings.tts_enabled and self.ctx.settings.mode == "mute":
+        s = self.ctx.settings
+        if s.tts_enabled and s.tts_to_others and s.mode == "mute":
             self.ctx.flash(tr("朗读时需要保持开麦，请改用按键触发。"))
 
     def _open_guide(self) -> None:
@@ -277,5 +285,7 @@ class TtsCard(Card):
             self.ctx.flash(tr("输出设备还没打开，测不了"))
         elif payload.get("loop"):
             self.ctx.flash(tr("识别麦克风录到了朗读，会把朗读当成你说的话再翻一遍：换一个只收人声的真麦克风"))
+        elif not self.ctx.settings.tts_to_others:
+            self.ctx.flash(tr("测试通过：识别麦克风没录到朗读，不会自己翻译自己"))
         else:
             self.ctx.flash(tr("测试通过：朗读只送进了虚拟声卡，你的识别麦克风没录到它，不会自己翻译自己"))

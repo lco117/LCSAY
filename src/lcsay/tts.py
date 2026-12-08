@@ -140,7 +140,7 @@ class TtsService:
         outputs = self._devices("output")
         output = str(s.tts_output or "") or tts_route.default_cable(outputs)
         return (output, bool(s.tts_passthrough), str(s.mic_device_name or ""),
-                bool(s.tts_monitor), str(s.playback_device or ""))
+                bool(s.tts_monitor), str(s.playback_device or ""), bool(s.tts_to_others))
 
     def _drop_route(self) -> None:
         route, self._route = self._route, None
@@ -159,32 +159,36 @@ class TtsService:
             self.status = ("error", "mic")
         if self._route is None and time.monotonic() >= self._retry_at:
             self._open_route(*key)
+        if self._route is not None:             # 不进 key：切这个开关不用重开声卡
+            self._route.mixer.duck = bool(getattr(self._settings(), "tts_echo_suppress", False))
 
     def _open_route(self, output: str, passthrough: bool, mic_name: str, monitor: bool,
-                    listen_name: str) -> None:
+                    listen_name: str, to_others: bool) -> None:
+        monitor = monitor or not to_others      # 不给对方又不给自己，就等于没开
         self._retry_at = time.monotonic() + RETRY_S
         out = next((d for d in self._devices("output") if d["name"] == output), None)
-        if out is None:
+        if out is None and to_others:
             self.status = ("no_cable", output)
             return
-        mic = tts_route.match_mic(self._devices("input"), mic_name)
+        # 没有虚拟声卡、又只给自己听：只开监听那一路，麦克风不用碰
+        mic = tts_route.match_mic(self._devices("input"), mic_name) if out else None
         if mic is not None and tts_route.is_loop(output, mic["name"]):
             self.status = ("loop", mic["name"])
             return
-        if passthrough and mic is None:
+        if out and passthrough and mic is None:
             self.status = ("error", "mic")
             return
         try:
             from .playback import output_index
 
             self._route = self._route_factory(
-                out["index"], mic["index"] if passthrough and mic else None,
+                out["index"] if out else None, mic["index"] if passthrough and mic else None,
                 output_index(listen_name), monitor)
         except Exception as exc:  # noqa: BLE001
             log.warning("打开朗读音频设备失败：%s", exc)
             self.status = ("error", str(exc)[:80])
             return
-        self.status = ("ok", output)
+        self.status = ("ok", output if out else "")
 
     def _run(self) -> None:
         # WASAPI 的流在没初始化 COM 的后台线程里起不来（报一个看着像 WDM-KS 的错）
@@ -281,7 +285,7 @@ class TtsService:
             nonlocal held, size
             if held:
                 pcm = np.concatenate(held) * float(self._settings().tts_volume)
-                route.mixer.say(pcm, route.monitoring)
+                route.mixer.say(pcm, route.monitoring, bool(self._settings().tts_to_others))
                 played.append(True)
                 held, size = [], 0
 
@@ -322,7 +326,7 @@ class TtsService:
             stream.start()
             t = np.arange(int(tts_route.RATE * 0.6)) / tts_route.RATE
             route.mixer.say((0.2 * np.sin(2 * np.pi * TEST_HZ * t)).astype(np.float32),
-                            route.monitoring)
+                            route.monitoring, bool(self._settings().tts_to_others))
             time.sleep(1.2)
         finally:
             stream.stop()

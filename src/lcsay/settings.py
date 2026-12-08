@@ -498,6 +498,8 @@ class Settings:
     tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     tts_passthrough: bool = True         # 把真麦克风一起送进去；用调音软件混音的人关掉
     tts_monitor: bool = True             # 自己也听得到（走 playback_device）
+    tts_to_others: bool = True           # 让对方听到朗读；关掉只在自己这边放
+    tts_echo_suppress: bool = False      # 回声抑制：朗读时麦克风不直通（识别照常）
     tts_voice: str = ""                  # 系统语音 id，空 = 按目标语言挑
     tts_rate: float = 1.0
     tts_volume: float = 1.0

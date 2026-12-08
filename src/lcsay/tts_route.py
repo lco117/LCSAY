@@ -88,14 +88,21 @@ class Mixer:
         self._monitor = np.zeros(0, dtype=np.float32)
         self.voice_until = 0.0
         self.monitor_until = 0.0
+        self.duck = False               # 回声抑制：朗读时麦克风不直通
+
+    def speaking(self) -> bool:
+        """朗读（或监听）正在放，含声卡缓冲里没放完的那一截。"""
+        return time.monotonic() < max(self.voice_until, self.monitor_until)
 
     def push_mic(self, chunk: np.ndarray) -> None:
         with self._lock:
             self._mic = np.concatenate([self._mic, chunk])[-MIC_BACKLOG:]
 
-    def say(self, pcm: np.ndarray, monitor: bool) -> None:
+    def say(self, pcm: np.ndarray, monitor: bool, send: bool = True) -> None:
+        """`send`：送给对方（虚拟声卡那路）；`monitor`：自己这边放。"""
         with self._lock:
-            self._voice = np.concatenate([self._voice, pcm])
+            if send:
+                self._voice = np.concatenate([self._voice, pcm])
             if monitor:
                 self._monitor = np.concatenate([self._monitor, pcm])
 
@@ -105,17 +112,18 @@ class Mixer:
             self._monitor = np.zeros(0, dtype=np.float32)
 
     def pending_s(self) -> float:
-        return len(self._voice) / RATE
+        return max(len(self._voice), len(self._monitor)) / RATE
 
     def pull(self, frames: int) -> np.ndarray:
         out = np.zeros(frames, dtype=np.float32)
         with self._lock:
             mic, self._mic = self._mic[:frames], self._mic[frames:]
             voice, self._voice = self._voice[:frames], self._voice[frames:]
-        out[:len(mic)] += mic
         if len(voice):
             out[:len(voice)] += voice
             self.voice_until = time.monotonic() + TAIL_S
+        if not (self.duck and self.speaking()):
+            out[:len(mic)] += mic
         return np.clip(out, -1.0, 1.0)
 
     def pull_monitor(self, frames: int) -> np.ndarray:
@@ -129,9 +137,12 @@ class Mixer:
 
 
 class Route:
-    """打开着的几条声卡流。任何一条打不开都抛异常；监听那路例外（只记日志）。"""
+    """打开着的几条声卡流。任何一条打不开都抛异常；监听那路例外（只记日志）。
 
-    def __init__(self, output: int, mic: int | None, monitor: int | None,
+    `output` 为 None = 只在自己这边放（朗读不给对方、又没有虚拟声卡），这时监听打不开也抛。
+    """
+
+    def __init__(self, output: int | None, mic: int | None, monitor: int | None,
                  use_monitor: bool) -> None:
         import sounddevice as sd
 
@@ -149,8 +160,9 @@ class Route:
             return {"device": twin}
 
         try:
-            self._streams.append(sd.OutputStream(
-                channels=2, callback=self._out, **pick(output, "output"), **common))
+            if output is not None:
+                self._streams.append(sd.OutputStream(
+                    channels=2, callback=self._out, **pick(output, "output"), **common))
             if mic is not None:
                 self._streams.append(sd.InputStream(
                     channels=1, callback=self._in, **pick(mic, "input"), **common))
@@ -166,8 +178,11 @@ class Route:
                 listen.start()
                 self._streams.append(listen)
                 self.monitoring = True
-            except Exception as exc:  # noqa: BLE001
+            except Exception as exc:
                 log.warning("打开监听设备失败：%s", exc)
+                if output is None:
+                    self.close()
+                    raise
 
     def _out(self, out, frames, _time=None, _status=None) -> None:
         out[:] = self.mixer.pull(frames)[:, None]

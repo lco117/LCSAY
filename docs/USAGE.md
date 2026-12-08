@@ -258,6 +258,11 @@ route and has the “Install VB-CABLE” button.
   that may stop working. Fish needs your own API key (or the FISHAUDIO_API_KEY variable) and starts with the free model and a default
   voice; paste a fish.audio link or ID into “Voice ID” to change it. On failure the Windows voice is used.
   To send an online engine through a proxy, turn on its local-proxy switch on the same page.
+- **Only for yourself**: turn off “Let others hear the speech” and it plays only on your playback device,
+  while others still hear your own voice. Works without VB-CABLE.
+- **Echo suppression** (off by default): while speech plays, your own voice is not passed on; recognition
+  and translation continue. Turn it on if others hear echo. It only affects “Also send my microphone into
+  it”, so it does nothing if you mix with your own mixer software.
 - Stop speaking with the button or Shift+Alt+X. More than 15 s of backlog drops the old audio.
 
 ### Screen translation
