@@ -11,6 +11,7 @@ from PySide6.QtCore import QObject, QPoint, QRect, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QScreen
 from PySide6.QtWidgets import QMenu
 
+from ... import phrases
 from ...i18n import tr
 from ...pet_brain import Area, PetBrain
 from ..context import AppContext
@@ -305,12 +306,29 @@ class PetController(QObject):
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit(key)
 
+    def _say_phrase(self, text: str) -> None:
+        engine = self.ctx.engine
+        if engine is None:
+            return
+        try:
+            engine.say_text(text)
+        except Exception as exc:                # noqa: BLE001
+            log.warning("发常用语失败：%s", exc)
+            self.ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
+
     def build_menu(self) -> QMenu:
         s = self.ctx.settings
         menu = QMenu()
         post = self.ctx.bridge.post
         menu.addAction(tr("开始 / 结束说话")).triggered.connect(lambda: post("toggle", {}))
         menu.addAction(tr("打字说话")).triggered.connect(lambda: post("quick_input", {}))
+        saved = phrases.clean(s.phrases)
+        if saved:
+            sub_menu = menu.addMenu(tr("常用语"))
+            for text in saved:
+                short = text if len(text) <= 20 else text[:19] + "…"
+                sub_menu.addAction(short.replace("&", "&&")).triggered.connect(
+                    lambda _c=False, t=text: self._say_phrase(t))
         speaker = self.ctx.speaker
         if speaker is not None:
             label = tr("停止扬声器通道") if speaker.active() else tr("打开扬声器通道")

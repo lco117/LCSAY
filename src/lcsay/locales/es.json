@@ -1275,5 +1275,11 @@
   "发送失败：{err}": "Error al enviar: {err}",
   "打字说话": "Escribir para hablar",
   "回车发送 · Esc 关闭 · ↑↓ 翻之前打过的": "Enter envía · Esc cierra · ↑↓ anteriores",
-  "打字说话热键": "Atajo para escribir"
+  "打字说话热键": "Atajo para escribir",
+  "☆ 存为常用语": "☆ Guardar frase",
+  "Alt+{n} 发送 · 右键删除\n{phrase}": "Alt+{n} envía · clic derecho borra\n{phrase}",
+  "先打一句，再点这里存下来": "Escribe algo antes de guardarlo",
+  "已经存过了，或者满 {n} 条了": "Ya guardada, o las {n} plazas llenas",
+  "已存为常用语": "Frase guardada",
+  "常用语": "Frases"
 }

@@ -1275,5 +1275,11 @@
   "发送失败：{err}": "Senden fehlgeschlagen: {err}",
   "打字说话": "Tippen statt sprechen",
   "回车发送 · Esc 关闭 · ↑↓ 翻之前打过的": "Enter senden · Esc schließen · ↑↓ frühere Eingaben",
-  "打字说话热键": "Tastenkürzel zum Tippen"
+  "打字说话热键": "Tastenkürzel zum Tippen",
+  "☆ 存为常用语": "☆ Als Phrase speichern",
+  "Alt+{n} 发送 · 右键删除\n{phrase}": "Alt+{n} sendet · Rechtsklick löscht\n{phrase}",
+  "先打一句，再点这里存下来": "Erst etwas tippen, dann speichern",
+  "已经存过了，或者满 {n} 条了": "Schon gespeichert oder alle {n} Plätze voll",
+  "已存为常用语": "Als Phrase gespeichert",
+  "常用语": "Phrasen"
 }

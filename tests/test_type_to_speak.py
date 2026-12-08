@@ -102,3 +102,41 @@ def test_quick_input_pops_up_and_hides_after_sending(qtbot, tmp_path, monkeypatc
     box.line.setText("hi")
     qtbot.keyClick(box.line, Qt.Key.Key_Return)
     assert not box.isVisible() and ctx.typed == ["hi"]
+
+
+def test_phrases_are_kept_short_and_unique():
+    from lcsay import phrases
+
+    assert phrases.clean([" a ", "a", "", 3, "b"]) == ["a", "b"]
+    assert phrases.clean("junk") == []
+    items, added = phrases.add([str(i) for i in range(phrases.LIMIT)], "more")
+    assert not added and len(items) == phrases.LIMIT
+    assert phrases.add(["a"], " a ") == (["a"], False)
+    assert phrases.add(["a"], "b") == (["a", "b"], True)
+    assert phrases.remove(["a", "b"], "a") == ["b"]
+
+
+def test_quick_input_saves_and_sends_phrases(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from lcsay.ui import quick_input
+    from lcsay.ui.context import AppContext
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    monkeypatch.setattr(quick_input, "bring_to_front", lambda _h: None)
+    ctx = AppContext(Settings())
+    said: list[str] = []
+    ctx.engine = type("E", (), {"say_text": lambda self, t: said.append(t),
+                                "set_typing": lambda self, on: None})()
+    box = quick_input.QuickInput(ctx)
+    qtbot.addWidget(box)
+    assert box.keep_phrase() is False and box.chips == []
+    box.line.setText("等我一下")
+    assert box.keep_phrase() and ctx.settings.phrases == ["等我一下"]
+    box.line.setText("打到一半")
+    box.chips[0].click()
+    assert said == ["等我一下"] and box.line.text() == "打到一半"
+    box.say_phrase(5)                                   # 没有第 6 条：什么都不发
+    assert said == ["等我一下"]
+    box.forget_phrase("等我一下")
+    assert ctx.settings.phrases == [] and box.chips == []
+    assert Settings.from_dict({"phrases": ["x"]}).phrases == ["x"]
