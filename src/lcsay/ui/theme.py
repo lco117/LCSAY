@@ -172,7 +172,7 @@ QPushButton#NavItem[active="true"] {{
     background: {t.accent_soft}; color: {t.text}; font-weight: {BOLD};
 }}
 
-QLabel#NavGroup {{ color: {t.dim}; font-size: 12px; padding: 0 0 4px 13px; }}
+QLabel#NavGroup {{ color: {t.dim}; font-size: 12px; padding: 0 0 0 13px; }}
 
 /* ---- 通用 ---- */
 QLabel[role="h1"] {{ font-size: 22px; font-weight: {BOLD}; }}

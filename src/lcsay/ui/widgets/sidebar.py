@@ -26,7 +26,7 @@ EXPANDED_WIDTH = 208
 COLLAPSED_WIDTH = 64
 ITEM_HEIGHT = 34
 ITEM_GAP = 2
-GROUP_HEIGHT = 34              # 分组那一行和普通项等高：上面一条分隔线，下面小号标题
+GROUP_HEIGHT = 34              # 分组那一行和普通项等高，标题上下居中；折叠时画一条分隔线
 INDICATOR_HEIGHT = 22
 ANIM_MS = 180
 
@@ -69,7 +69,7 @@ class _GroupHeader(QLabel):
         super().__init__(parent)
         self.setObjectName("NavGroup")
         self.setFixedHeight(GROUP_HEIGHT)
-        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignBottom)
+        self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.title = text
         self._line = QColor()
 
@@ -80,11 +80,10 @@ class _GroupHeader(QLabel):
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        painter = QPainter(self)
-        # 展开时线靠上、标题在线下面；折叠时没有标题，线居中
-        y = 8 if self.text() else self.height() // 2
-        painter.fillRect(QRect(10, y, self.width() - 20, 1), self._line)
-        painter.end()
+        if not self.text():
+            painter = QPainter(self)
+            painter.fillRect(QRect(10, self.height() // 2, self.width() - 20, 1), self._line)
+            painter.end()
 
 
 class Sidebar(QWidget):
