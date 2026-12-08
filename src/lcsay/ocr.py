@@ -325,9 +325,10 @@ class OcrEngine:
             outline = Box(min(b.left for b, _t in line), min(b.top for b, _t in line),
                           max(b.right for b, _t in line), max(b.bottom for b, _t in line))
             rendered.append((outline, " ".join(text for _box, text in line)))
-        merged = "\n".join(join_wrapped(rendered)).strip()
+        blocks = join_blocks(rendered)
+        merged = "\n".join(sentence for _box, sentence in blocks).strip()
         return OcrResult(text=merged, boxes=[box for box, _t, _s in pieces],
-                         det_ms=det_ms, rec_ms=rec_ms)
+                         blocks=blocks, det_ms=det_ms, rec_ms=rec_ms)
 
 
 class OcrWatcher(threading.Thread):
