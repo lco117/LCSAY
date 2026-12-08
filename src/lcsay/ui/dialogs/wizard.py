@@ -435,12 +435,19 @@ class Wizard(QObject):
     def _restack(self) -> None:
         """红框 < 卡片 < 对话框浮层。"""
         assert self.card is not None
-        if self.ring is not None:
-            self.ring.raise_()
-        self.card.raise_()
+        layers: list[QWidget] = [w for w in (self.ring, self.card) if w is not None]
         host = self.ctx.host
         if host is not None and host.active:
-            host.raise_()
+            layers.append(host)
+        # 顺序本来就对就别动：raise_ 会让整个窗口重画，而这里每 60 ms 走一次
+        area = self.card.parentWidget()
+        assert area is not None
+        stacked = [c for c in area.children() if isinstance(c, QWidget) and not c.isHidden()]
+        wanted = [w for w in layers if w.parentWidget() is area and not w.isHidden()]
+        if wanted and stacked[-len(wanted):] == wanted:
+            return
+        for widget in layers:
+            widget.raise_()
 
     def _tick(self) -> None:
         if not self.active:

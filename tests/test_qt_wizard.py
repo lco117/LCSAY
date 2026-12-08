@@ -7,7 +7,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QLabel, QPushButton
+from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
@@ -155,3 +155,20 @@ def test_start_checks_open_wizard_only_first_time(setup, qtbot):
     startup._asking_model = False
     startup.after_start_checks()
     assert startup.wizard is None and ctx.host.active
+
+
+def test_ring_stays_under_the_card_and_both_stay_on_top(setup, qtbot):
+    """只在顺序乱了时才置顶：每 60 ms 无条件 raise 会让整个窗口一直重画。"""
+    _ctx, win, startup, _messages = setup
+    startup.start_wizard()
+    wizard = startup.wizard
+    qtbot.waitUntil(lambda: wizard.ring is not None and not wizard.ring.isHidden(), timeout=2000)
+
+    def stacked():
+        return [c for c in win.body_area.children()
+                if isinstance(c, QWidget) and not c.isHidden()]
+
+    assert stacked()[-2:] == [wizard.ring, wizard.card]
+    intruder = QWidget(win.body_area)
+    intruder.show()
+    qtbot.waitUntil(lambda: stacked()[-2:] == [wizard.ring, wizard.card], timeout=2000)
