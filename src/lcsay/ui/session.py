@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from PySide6.QtCore import QObject, Signal
 
-from .speaker_names import person_name
+from .speaker_names import label_of
 
 
 class SessionStore(QObject):
@@ -53,7 +53,7 @@ class SessionStore(QObject):
             self.add(data)
         elif name == "speaker_label":
             line = int(data.get("line") or 0)
-            label = person_name(str(data.get("name") or ""), int(data.get("number") or 0))
+            label = label_of(data)
             self._speakers[line] = label
             for item in self.items:
                 if line and item.get("line") == line:

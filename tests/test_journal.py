@@ -21,11 +21,11 @@ class FakeModels:
         self.status = ""
         self.analysed = 0
 
-    def analyse(self, x):
+    def analyse(self, x, loose=False):
         self.analysed += 1
         return Analysis(3.0, self.status, None if self.status else VEC)
 
-    def split(self, x, should_stop=None):
+    def split(self, x, should_stop=None, loose=False):
         return [Span(0, len(x) // 2, "voice", 2.0, VEC)]
 
 

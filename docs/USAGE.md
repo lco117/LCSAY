@@ -207,8 +207,10 @@ channel page:
 With speaker identification on:
 
 - Recognized lines are tagged “Voice 1”, “Voice 2” in the speaker window and in history; a voice
-  gets a number from its second line. **Lines with under 2 s of speech and lines with several
-  voices stay unlabeled** — no label is better than a wrong one.
+  gets a number from its second line. By default short lines (under 2 s of speech) and mixed
+  lines are labelled too: short ones only match already numbered voices (otherwise left blank), mixed ones are
+  split and every voice recognized is listed. Turn off “Also split and label very short or multi-speaker
+  sentences” if you don't want that.
 - Naming a voice puts it in the voice library, so later sessions recognize it. Use “Merge into…”
   when two numbers are the same person.
 - With line audio saved, mixed lines are cut into single-voice parts. Press the two-people button

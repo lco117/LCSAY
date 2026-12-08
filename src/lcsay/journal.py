@@ -264,23 +264,24 @@ class Journal:
                 self._warned_missing = True
                 self._emit("speaker_model_needed", {})      # 界面接到后自动下载
             return
+        loose = self._flag("speaker_id_all")
         with self.speaker_lock:
-            analysis = models.analyse(pcm)
+            analysis = models.analyse(pcm, loose)
             book = self.book()
             changed = book.observe(line, analysis, pcm)
         self._labels(changed)
-        # 切出来的段要能点开听，没存录音就不切
-        if analysis.status == STATUS_MULTI and keep:
-            self._split(line, pcm, models, book)
+        # 开了「也分也标」就切开认人；没开时只在存了录音时切，供回放和手动标记
+        if analysis.status == STATUS_MULTI and (loose or keep):
+            self._split(line, pcm, models, book, loose, keep)
 
-    def _split(self, line: int, pcm: np.ndarray, models: VoiceModels,
-               book: SpeakerBook) -> None:
+    def _split(self, line: int, pcm: np.ndarray, models: VoiceModels, book: SpeakerBook,
+               loose: bool, keep: bool) -> None:
         with self.speaker_lock:
-            spans = models.split(pcm, should_stop=lambda: self._closing)
+            spans = models.split(pcm, should_stop=lambda: self._closing, loose=loose)
         if not any(span.kind == "voice" for span in spans):
             return
         parts = [make_part(span) for span in spans]
-        if self._transcribe is not None:
+        if self._transcribe is not None and keep:      # 分段文字只在能回放时看得到
             for part in parts:
                 if part["kind"] == "voice" and not self._closing:
                     part["text"] = self._transcribe(pcm[part["s"]:part["e"]])
@@ -288,12 +289,14 @@ class Journal:
         if row is None:
             return
         with self.speaker_lock:
-            book.match_parts(row["session"], parts)
+            if loose:
+                book.match_parts(row["session"], parts)
             self.store.update_line(line, parts=parts)
+        self._labels([line])
 
     def _backfill(self) -> None:
         with self.speaker_lock:
-            changed = self.book().backfill(self._session)
+            changed = self.book().backfill(self._session, self._flag("speaker_id_all"))
         if changed:
             self._labels(changed)
             self._changed()
@@ -313,14 +316,20 @@ class Journal:
     def _labels(self, lines: list[int]) -> None:
         for number in lines:
             row = self.store.line(number)
-            if row is None or not row["person"]:
+            if row is None:
                 continue
-            person = self.store.person(row["person"])
-            if person is None or not person["number"]:
+            # 整句没标人时看切出来的段：一句里认出几个人就一起挂上
+            ids = [row["person"]] if row["person"] else [
+                part.get("person") for part in row["parts"] or []]
+            people = [p for p in (self.store.person(i) for i in dict.fromkeys(ids) if i)
+                      if p is not None and p["number"]]
+            if not people:
                 continue
-            self._emit("speaker_label", {"line": number, "src": row["src"],
-                                         "person": person["id"], "number": person["number"],
-                                         "name": person["name"]})
+            first = people[0]
+            self._emit("speaker_label", {
+                "line": number, "src": row["src"], "person": first["id"],
+                "number": first["number"], "name": first["name"],
+                "also": [{"name": p["name"], "number": p["number"]} for p in people[1:]]})
 
     def close(self) -> None:
         with self._lock:

@@ -19,7 +19,7 @@ from ..i18n import tr
 from ..pin_model import PinStyle
 from .context import AppContext
 from .pin_window import PinWindow
-from .speaker_names import person_color, person_name
+from .speaker_names import label_of, person_color
 from .theme import Tokens
 
 log = logging.getLogger("ui.pins")
@@ -66,8 +66,7 @@ def feed_pin(window: PinWindow, name: str, payload: object,
         window.set_translation(str(data.get("text") or ""), dict(data.get("meta") or {}))
     elif name == "speaker_label":
         number = int(data.get("number") or 0)
-        window.set_speaker(str(data.get("src") or ""),
-                           person_name(str(data.get("name") or ""), number),
+        window.set_speaker(str(data.get("src") or ""), label_of(data),
                            person_color(number), int(data.get("line") or 0))
     elif name == "speaker_source":
         window.add_source(str(data.get("text") or ""), int(data.get("line") or 0))

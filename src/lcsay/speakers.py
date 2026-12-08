@@ -17,7 +17,15 @@ from dataclasses import dataclass
 import numpy as np
 
 from .history_store import RATE, HistoryStore, pack_vec, unpack_vec
-from .voiceprint import MIN_PIECE_S, OTHER_MAX, OVERLAP_MAX, Analysis, Span, VoiceModels
+from .voiceprint import (
+    MIN_PIECE_S,
+    OTHER_MAX,
+    OVERLAP_MAX,
+    STATUS_SHORT,
+    Analysis,
+    Span,
+    VoiceModels,
+)
 
 log = logging.getLogger("speakers")
 
@@ -140,6 +148,12 @@ class SpeakerBook:
         row = self.store.line(line)
         if row is None:
             return []
+        if analysis.status == STATUS_SHORT and analysis.vec is not None:
+            # 短句的声纹不可靠：只对已经编号的人，不建新人、不写声纹
+            pid, best = self.match(row["session"], analysis.vec)
+            if pid is not None:
+                self.store.update_line(line, person=pid, how="auto", status="", score=best)
+                return [line]
         if analysis.status or analysis.vec is None:
             self.store.update_line(line, status=analysis.status)
             return []
@@ -182,7 +196,7 @@ class SpeakerBook:
                 hits += 1
         return hits
 
-    def backfill(self, session: str) -> list[int]:
+    def backfill(self, session: str, parts: bool = True) -> list[int]:
         """用现在手上的声纹回头补标本场没标出来的。返回有变化的句号。"""
         changed = []
         for row in self.store.lines(session):
@@ -196,7 +210,7 @@ class SpeakerBook:
                         self.store.update_line(row["id"], person=pid, how="auto", status="",
                                                score=best)
                         changed.append(row["id"])
-            if row["parts"] and self.match_parts(session, row["parts"]):
+            if parts and row["parts"] and self.match_parts(session, row["parts"]):
                 self.store.update_line(row["id"], parts=row["parts"])
                 changed.append(row["id"])
         return changed

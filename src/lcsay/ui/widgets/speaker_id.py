@@ -34,8 +34,9 @@ class SpeakerIdCard(Card):
         row_off.setContentsMargins(0, 0, 0, 0)
         self.history_off.setLayout(row_off)
         form.add_full(self.history_off)
-        form.hint("太短或多人混在一起的句子不标。",
-                  more='短句（人声不足 2 秒）和多人混在一起的句子不标。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频。保存了录音时，多人句还会切出单人部分供回放和手动标记。')  # noqa: E501
+        form.check("speaker_id_all", "太短或多人混在一起的句子也分、也标")
+        form.hint("短句只认已经编号的声音，多人句切开分别认。",
+                  more='短句（人声不足 2 秒）的声纹不太准，只会标成已经编号的声音，认不出就空着，不新建人、不写进声纹库。多人混在一起的句子切开后分别认。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频；保存了录音时，切出的部分可以回放和手动标记。')  # noqa: E501
         self.voices_btn = QPushButton(tr("打开声纹库"), self)
         self.voices_btn.clicked.connect(lambda: ctx.navigate.emit("history/voices"))
         row = QWidget(self)
@@ -97,9 +98,10 @@ class SpeakerIdCard(Card):
     def _show_room(self) -> None:
         on = self.ctx.settings.vrchat_roster_enabled
         self.events_switch.setEnabled(on)
-        self.room.setVisible(on)
+        # 这一行一直占着位置，开关时卡片高度不跳
         journal = getattr(self.ctx.engine, "journal", None)
         if not on or journal is None:
+            self.room.setText(tr("打开后这里显示当前世界和人数"))
             return
         room = journal.roster.room()
         if room.world:

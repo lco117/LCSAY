@@ -632,6 +632,7 @@ class Settings:
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
     playback_volume: float = 1.0
     speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
+    speaker_id_all: bool = True            # 太短的、多人混在一起的句子也切开、也标
     vrchat_roster_enabled: bool = False    # 只读本机 VRChat 日志拿房间名单和世界名
     vrchat_events_enabled: bool = False    # 另外把别人进出房间记进会话历史（导出时不带）
 

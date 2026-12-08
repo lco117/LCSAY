@@ -22,6 +22,7 @@ RATE = 16000
 
 MIN_LINE_S = 2.0         # 整句人声短于此不匹配
 MIN_PIECE_S = 1.5        # 多人句里切出的单人段，人声短于此不匹配、也不能入声纹
+MIN_LOOSE_S = 0.6        # 开了「短句也标」：人声到这么长就试着对已编号的人
 OVERLAP_MAX = 0.10       # 重叠帧占人声帧超过此视为多人
 OTHER_MAX = 0.20         # 非主要说话人帧占比超过此视为多人
 WINDOW_MIN = 0.30        # 句内相隔窗口相似度低于此视为多人
@@ -173,27 +174,29 @@ class VoiceModels:
                 for a in range(0, len(voice) - window + 1, hop)]
         return all(float(vecs[i] @ vecs[i + 3]) >= WINDOW_MIN for i in range(len(vecs) - 3))
 
-    def analyse(self, x: np.ndarray) -> Analysis:
-        """整句：能认就给声纹，认不了说明原因。"""
+    def analyse(self, x: np.ndarray, loose: bool = False) -> Analysis:
+        """整句：能认就给声纹，认不了说明原因。`loose`：短句也给声纹（只用来匹配）。"""
         voice = self.voiced(x)
         seconds = len(voice) / RATE
         if seconds < MIN_LINE_S:
-            return Analysis(seconds, STATUS_SHORT)
+            vec = self.embed(voice) if loose and seconds >= MIN_LOOSE_S else None
+            return Analysis(seconds, STATUS_SHORT, vec)
         overlap, other = self.crowding(x)
         if overlap > OVERLAP_MAX or other > OTHER_MAX or not self.consistent(voice):
             return Analysis(seconds, STATUS_MULTI)
         return Analysis(seconds, "", self.embed(voice))
 
-    def piece(self, x: np.ndarray) -> tuple[float, np.ndarray | None]:
+    def piece(self, x: np.ndarray, loose: bool = False) -> tuple[float, np.ndarray | None]:
         """一个单人段：(人声时长, 声纹或 None)。"""
         voice = self.voiced(x)
         seconds = len(voice) / RATE
-        if seconds < MIN_PIECE_S or not self.consistent(voice):
+        shortest = MIN_LOOSE_S if loose else MIN_PIECE_S
+        if seconds < shortest or not self.consistent(voice):
             return seconds, None
         return seconds, self.embed(voice)
 
-    def split(self, x: np.ndarray,
-              should_stop: Callable[[], bool] | None = None) -> list[Span]:
+    def split(self, x: np.ndarray, should_stop: Callable[[], bool] | None = None,
+              loose: bool = False) -> list[Span]:
         """把多人的一句切成单人段与重叠段。"""
         found: list[tuple[int, int, str]] = []
         for a in range(0, len(x), SEG_WINDOW):
@@ -206,6 +209,6 @@ class VoiceModels:
                 break
             span = Span(start, stop, kind)
             if kind == "voice":
-                span.seconds, span.vec = self.piece(x[start:stop])
+                span.seconds, span.vec = self.piece(x[start:stop], loose)
             spans.append(span)
         return spans
