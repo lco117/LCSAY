@@ -55,7 +55,7 @@ def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
     assert not card.online_note.isHidden() and "Fish Audio" in card.online_note.text()
     assert all(not w.isHidden() for w in card.fish_widgets + card.online_widgets)
     assert card.voice.isHidden() and card.edge_voice.isHidden()
-    card.form.widgets["tts_proxy_enabled"].setChecked(True)
+    card.voice_form.widgets["tts_proxy_enabled"].setChecked(True)
     assert card.ctx.settings.tts_proxy == "http://127.0.0.1:7897"
     assert card.ctx.settings.translate_proxy == ""              # 两个开关各管各的
     monkeypatch.setattr(card.ctx.engine.tts, "status", ("no_cable", ""))

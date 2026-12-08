@@ -1,4 +1,4 @@
-"""「同声传译」页的两张卡片：常用项（开关、引擎、声音、状态、测试）与高级选项。"""
+"""「同声传译」页的四张卡片：开关与状态、朗读声音、谁能听到、高级选项。"""
 
 from __future__ import annotations
 
@@ -38,7 +38,7 @@ def _hint(parent: QWidget, text: str = "") -> QLabel:
 
 
 class TtsCard(Card):
-    """`advanced` 是另一张常开的卡片，由页面摆在本卡下面。"""
+    """本卡是开关与状态；`voice_card`、`listen_card`、`advanced` 由页面依次摆在下面。"""
 
     #: 后台取到了 Edge 声音列表
     edge_listed = Signal()
@@ -69,52 +69,57 @@ class TtsCard(Card):
         self.trigger_row = _row(
             self, _hint(self, tr("朗读时需要保持开麦，请改用按键触发。")), self.trigger_btn, -1)
         form.add_full(self.trigger_row)
-
-        form.combo("tts_target_lang", "朗读语言",
-                   [("", tr("和 VRChat 气泡一样")), *lang_options(False)], translate=False,
-                   on_change=lambda _v: self.reload_choices())
-        form.add_full(_hint(self, tr("选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。")))
-        form.combo("tts_engine", "语音引擎", list(ENGINES),
-                   on_change=lambda _v: self.reload_choices())
-        self.online_note = _hint(self)
-        form.add_full(self.online_note)
-        start = self.grid.count()
-        form.check("tts_proxy_enabled", "朗读走本机代理端口",
-                   on_change=lambda _on: self.reload_choices())
-        form.add_full(_hint(self, tr("端口在「通用与关于」页改。")))
-        self.online_widgets = form.widgets_since(start)
-
-        start = self.grid.count()
-        key = form.entry("fish_api_key", "Fish API Key", password=True)
-        key.setPlaceholderText(tr("留空则读环境变量 FISHAUDIO_API_KEY"))
-        ref = form.entry("tts_fish_ref", "声线 ID（reference_id）")
-        ref.setPlaceholderText(tts_online.FISH_REF_DEFAULT)
-        form.add_full(_hint(self, tr("留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。")))  # noqa: E501
-        self.fish_widgets = form.widgets_since(start)
-
-        start = self.grid.count()
-        self.voice = Combo(self)
-        self.voice.currentIndexChanged.connect(lambda _i: self._chosen(self.voice, "tts_voice"))
-        form.add_row("声音", self.voice)
-        self.local_widgets = form.widgets_since(start)
-        start = self.grid.count()
-        self.edge_voice = Combo(self)
-        self.edge_voice.currentIndexChanged.connect(
-            lambda _i: self._chosen(self.edge_voice, "tts_edge_voice"))
-        form.add_row("Edge 声音", self.edge_voice)
-        self.edge_widgets = form.widgets_since(start)
-
-        form.check("tts_to_others", "让对方听到朗读", on_change=lambda _on: self._tick())
-        form.add_full(_hint(self, tr("关掉后朗读只在你这边播放，对方听到的还是你的原声。")))
-        self.monitor_switch = form.check("tts_monitor", "自己也听得到（用「发送与悬浮条」页的播放设备）")  # noqa: E501
-        form.check("tts_echo_suppress", "回声抑制（朗读时不把我的原声送给对方）")
-        form.add_full(_hint(self, tr("有回音时打开。朗读的这几秒对方听不到你的原声，你说的话照常识别和翻译。")))  # noqa: E501
         self.test_btn = QPushButton(tr("测试"), self)
         self.test_btn.clicked.connect(self._test)
         self.stop_btn = QPushButton(tr("停止朗读"), self)
         self.stop_btn.clicked.connect(self._stop)
         self.stop_hint = _hint(self)
         form.add_full(_row(self, self.test_btn, self.stop_btn, self.stop_hint, -1))
+
+        voices = self.voice_card = Card("朗读什么、用什么声音", parent=parent)
+        form = self.voice_form = FormBuilder(ctx, voices.grid, voices)
+        form.combo("tts_target_lang", "朗读语言",
+                   [("", tr("和 VRChat 气泡一样")), *lang_options(False)], translate=False,
+                   on_change=lambda _v: self.reload_choices())
+        form.add_full(_hint(voices, tr("选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。")))
+        form.combo("tts_engine", "语音引擎", list(ENGINES),
+                   on_change=lambda _v: self.reload_choices())
+        self.online_note = _hint(voices)
+        form.add_full(self.online_note)
+        start = voices.grid.count()
+        form.check("tts_proxy_enabled", "朗读走本机代理端口",
+                   on_change=lambda _on: self.reload_choices())
+        form.add_full(_hint(voices, tr("端口在「通用与关于」页改。")))
+        self.online_widgets = form.widgets_since(start)
+
+        start = voices.grid.count()
+        key = form.entry("fish_api_key", "Fish API Key", password=True)
+        key.setPlaceholderText(tr("留空则读环境变量 FISHAUDIO_API_KEY"))
+        ref = form.entry("tts_fish_ref", "声线 ID（reference_id）")
+        ref.setPlaceholderText(tts_online.FISH_REF_DEFAULT)
+        form.add_full(_hint(voices, tr("留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。")))  # noqa: E501
+        self.fish_widgets = form.widgets_since(start)
+
+        start = voices.grid.count()
+        self.voice = Combo(voices)
+        self.voice.currentIndexChanged.connect(lambda _i: self._chosen(self.voice, "tts_voice"))
+        form.add_row("声音", self.voice)
+        self.local_widgets = form.widgets_since(start)
+        start = voices.grid.count()
+        self.edge_voice = Combo(voices)
+        self.edge_voice.currentIndexChanged.connect(
+            lambda _i: self._chosen(self.edge_voice, "tts_edge_voice"))
+        form.add_row("Edge 声音", self.edge_voice)
+        self.edge_widgets = form.widgets_since(start)
+
+        listen = self.listen_card = Card("谁能听到朗读", parent=parent)
+        form = self.listen_form = FormBuilder(ctx, listen.grid, listen)
+        form.check("tts_to_others", "对方能听到朗读", on_change=lambda _on: self._tick())
+        form.add_full(_hint(listen, tr("关掉后朗读只在你这边播放，对方听到的还是你的原声。")))
+        self.monitor_switch = form.check("tts_monitor", "我自己也能听到朗读")
+        form.add_full(_hint(listen, tr("播放设备在「发送与悬浮条」页选。")))
+        form.check("tts_echo_suppress", "朗读时，对方听不到我的原声（消除回音）")
+        form.add_full(_hint(listen, tr("有回音时打开。朗读的这几秒对方听不到你的原声，你说的话照常识别和翻译。")))  # noqa: E501
 
         self._build_advanced(parent)
 

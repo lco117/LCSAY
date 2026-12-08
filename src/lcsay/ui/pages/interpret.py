@@ -13,8 +13,9 @@ class InterpretPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.tts_card = TtsCard(ctx, self)
-        self.body.addWidget(self.tts_card)
-        self.body.addWidget(self.tts_card.advanced)
+        for card in (self.tts_card, self.tts_card.voice_card, self.tts_card.listen_card,
+                     self.tts_card.advanced):
+            self.body.addWidget(card)
         self.body.addStretch(1)
 
     def on_shown(self) -> None:
