@@ -15,6 +15,7 @@ from ..dialogs.tts_guide import show_tts_guide
 from ..forms import Card, FormBuilder, hbox, lang_options
 from .cable_button import CableInstallButton, cable_credit
 from .controls import Combo
+from .fish_favorites import FishFavorites
 
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
            ("fish", "Fish Audio（联网，自备 Key）"))
@@ -53,7 +54,8 @@ class TtsCard(Card):
         self.guide_btn.clicked.connect(self._open_guide)
         self.grid.removeWidget(self.switch)
         form.row -= 1
-        form.add_full(_row(self, self.switch, 12, self.guide_btn, -1))
+        self.switch_row = _row(self, self.switch, 12, self.guide_btn, -1)
+        form.add_full(self.switch_row)
 
         self.state = _hint(self)
         form.add_full(self.state)
@@ -98,6 +100,9 @@ class TtsCard(Card):
         key.setPlaceholderText(tr("留空则读环境变量 FISHAUDIO_API_KEY"))
         ref = form.entry("tts_fish_ref", "声线 ID（reference_id）")
         ref.setPlaceholderText(tts_online.FISH_REF_DEFAULT)
+        self.favorites = FishFavorites(ctx, self, voices)
+        ref.textChanged.connect(lambda _t: self.favorites.refresh())
+        form.add_row("收藏", _row(voices, self.favorites.star, self.favorites.name, -1))
         form.add_full(_hint(voices, tr("留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。")))  # noqa: E501
         self.fish_widgets = form.widgets_since(start)
 
@@ -121,6 +126,12 @@ class TtsCard(Card):
         form.add_full(_hint(listen, tr("播放设备在「发送与悬浮条」页选。")))
         form.check("tts_echo_suppress", "朗读时，对方听不到我的原声（消除回音）")
         form.add_full(_hint(listen, tr("有回音时打开。朗读的这几秒对方听不到你的原声，你说的话照常识别和翻译。")))  # noqa: E501
+
+        row = self.switch_row.layout()
+        row.insertSpacing(row.count() - 1, 12)
+        row.insertWidget(row.count() - 1, self.favorites.picker)   # 放在末尾的弹性空白之前
+        ctx.settings_changed.connect(
+            lambda key: self._show_picker() if key == "tts_fish_favorites" else None)
 
         self._build_advanced(parent)
 
@@ -212,10 +223,16 @@ class TtsCard(Card):
                                (self.online_widgets, engine != "windows")):
             for widget in widgets:
                 widget.setVisible(shown)
+        self._show_picker()
         self.online_note.setVisible(engine != "windows")
         service_name = "Fish Audio" if engine == "fish" else "Microsoft"
         self.online_note.setText(tr("译文会发给 {name}。失败时改用系统语音。", name=service_name))
         self._tick()                            # 按状态出现的那几行再收一遍
+
+    def _show_picker(self) -> None:
+        """开关旁的声线框：用 Fish 且收藏过东西时才出现。"""
+        self.favorites.picker.setVisible(
+            self.ctx.settings.tts_engine == "fish" and self.favorites.has_choices())
 
     def _tick(self) -> None:
         s = self.ctx.settings

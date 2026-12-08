@@ -1207,5 +1207,14 @@
   "停止朗读 {stop} · 开关同声传译 {toggle}": "Stop speech {stop} · Toggle interpretation {toggle}",
   "同声传译已开启": "Interpretation on",
   "同声传译已关闭": "Interpretation off",
-  "Shift + 小键盘的组合按不出来，换一个键": "Shift + numpad combinations never fire; pick another key"
+  "Shift + 小键盘的组合按不出来，换一个键": "Shift + numpad combinations never fire; pick another key",
+  "收藏的声线": "Favorite voices",
+  "给这个声线起个名字": "Name this voice",
+  "默认声线": "Default voice",
+  "未收藏的声线": "Unsaved voice",
+  "★ 取消收藏": "★ Remove favorite",
+  "☆ 收藏这个声线": "☆ Add to favorites",
+  "默认声线不用收藏；先贴一个声线链接或 ID": "The default voice needs no favorite; paste a voice link or ID first",
+  "最多收藏 {n} 个声线": "Up to {n} favorite voices",
+  "收藏": "Favorite"
 }

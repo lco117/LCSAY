@@ -32,6 +32,7 @@ EDGE_VOICES = {
 }
 
 FISH_URL = "https://api.fish.audio/v1/tts"
+FISH_MODEL_URL = "https://api.fish.audio/model/"
 #: Fish 官方文档示例里用的声线：官方账号做的合成声音「Hannah」，不是克隆某个真人
 FISH_REF_DEFAULT = "9a9cf47702da476aa4629e2506d4a857"
 #: 第一个是默认：translate01 里实际用过的免费模型
@@ -149,6 +150,23 @@ def _client(proxy: str) -> Any:
                 limits=httpx.Limits(keepalive_expiry=KEEPALIVE_S),
                 timeout=httpx.Timeout(READ_S, connect=CONNECT_S))
         return _clients[proxy]
+
+
+def fish_title(ref: str, key: str, proxy: str = "", client: Any = None) -> str:
+    """声线在 Fish 上的名字；任何失败都返回空串（只是用来省得用户自己起名）。"""
+    key = fish_key(key)
+    ref = fish_ref(ref)
+    if not key or not _REF.fullmatch(ref):
+        return ""
+    try:
+        reply = (client or _client(proxy)).get(
+            FISH_MODEL_URL + ref, headers={"Authorization": f"Bearer {key}"})
+        if reply.status_code != 200:
+            return ""
+        return " ".join(str(reply.json().get("title") or "").split())
+    except Exception as exc:                    # noqa: BLE001
+        log.info("取 Fish 声线名字失败：%s", exc)
+        return ""
 
 
 def stream_fish(text: str, key: str, ref: str, model: str, rate: float = 1.0,

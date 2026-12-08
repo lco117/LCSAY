@@ -17,9 +17,10 @@ import os
 import re
 import shutil
 import tempfile
-from dataclasses import asdict, dataclass, fields
+from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
+from . import fish_favorites
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -494,6 +495,7 @@ class Settings:
     tts_edge_voice: str = ""             # 空 = 按目标语言挑
     fish_api_key: str = ""
     tts_fish_ref: str = ""               # 声线 ID 或链接，空 = 默认声线
+    tts_fish_favorites: list = field(default_factory=list)   # 见 fish_favorites
     tts_fish_model: str = "s2.1-pro-free"
     tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     tts_passthrough: bool = True         # 把真麦克风一起送进去；用调音软件混音的人关掉
@@ -1002,6 +1004,7 @@ class Settings:
         self.tts_edge_voice = str(self.tts_edge_voice or "")
         self.fish_api_key = str(self.fish_api_key or "")
         self.tts_fish_ref = str(self.tts_fish_ref or "")
+        self.tts_fish_favorites = fish_favorites.clean(self.tts_fish_favorites)
         if self.tts_fish_model not in ("s2.1-pro-free", "s3-pro-free", "s3-pro"):
             self.tts_fish_model = "s2.1-pro-free"
         self.tts_rate = _clampf(self.tts_rate, 0.5, 2.0)
