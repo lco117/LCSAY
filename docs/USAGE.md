@@ -231,9 +231,11 @@ See [Privacy and data flow](PRIVACY.md) for what is stored and how it is cleaned
 
 Turn it on from the Interpreter page and the translation of what you say is spoken with a Windows
 voice so others can hear it. Off by default. “Setup steps” on that page walks through the VB-CABLE
-route and has the download button.
+route and has the “Install VB-CABLE” button.
 
-- **No mixer software**: install [VB-CABLE](https://vb-audio.com/Cable/) (restart the PC afterwards)
+- **No mixer software**: click “Install VB-CABLE” (the app downloads the unmodified official package,
+  checks it and opens its own installer; click “Install Driver” and restart the PC afterwards. VB-CABLE
+  is donationware by VB-Audio, [website](https://vb-audio.com/Cable/))
   and choose “CABLE Output” as your mic in VRChat. The app sends your real microphone and the speech
   into it, so that path is silent when the app is closed.
 - **With mixer software** (Voicemeeter, ASIO Link …): under Advanced, point speech output at a spare
@@ -349,9 +351,11 @@ never launches it for you.
 | Start / stop speaking | Raise either controller to your ear (light buzz) and pull the trigger (strong buzz). The game receives that trigger press too |
 | VR caption bar | Appears below your view while you speak; same content as the desktop bottom overlay |
 | Settings in VR | Press the system button to open the SteamVR dashboard and pick the LCSAY icon |
+| Translate a region | Raise a controller to your forehead and pull the trigger: the view freezes. Point the same controller, hold the trigger and drag a box, release to recognize. The translation covers the original text and stays there when you turn your head; forehead + trigger again dismisses it. Uses the Screen translation model and source language |
+| Speaker window | Pick a position on the **VR** page: left wrist, lower right of view (follows head), or fixed in space (“Bring in front of me” re-places it). Shown while the speaker channel is listening |
 
 Not available from VR: minimise / close / drag the window, file export, recording keyboard
-hotkeys, selecting a screen region.
+hotkeys, the desktop screen-region picker (use the forehead gesture in VR instead).
 
 If it will not connect, read the status dot. The usual cause is **Steam / SteamVR running as
 administrator**: quit them, start Steam normally, then your streaming app and SteamVR. Remember to
