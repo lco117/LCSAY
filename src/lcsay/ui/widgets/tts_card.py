@@ -3,17 +3,17 @@
 from __future__ import annotations
 
 import threading
-import webbrowser
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ... import tts_online, tts_route, tts_voices
 from ...hotkey import format_hotkey
 from ...i18n import tr
 from ..context import AppContext
-from ..dialogs.tts_guide import CABLE_URL, show_tts_guide
+from ..dialogs.tts_guide import show_tts_guide
 from ..forms import Card, FormBuilder, hbox, lang_options
+from .cable_button import CableInstallButton, cable_credit
 from .controls import Combo
 
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
@@ -57,9 +57,12 @@ class TtsCard(Card):
 
         self.state = _hint(self)
         form.add_full(self.state)
-        self.cable_btn = QPushButton(tr("下载 VB-CABLE"), self)
-        self.cable_btn.clicked.connect(lambda: webbrowser.open(CABLE_URL))
-        self.cable_row = _row(self, self.cable_btn, -1)
+        self.cable_btn = CableInstallButton(ctx.flash, self)
+        self.cable_row = QWidget(self)
+        column = QVBoxLayout(self.cable_row)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(_row(self.cable_row, self.cable_btn, -1))
+        column.addWidget(cable_credit(self.cable_row))
         form.add_full(self.cable_row)
         self.trigger_btn = QPushButton(tr("改用按键触发"), self)
         self.trigger_btn.clicked.connect(self._use_hotkey)
@@ -247,7 +250,7 @@ class TtsCard(Card):
 
     def _open_guide(self) -> None:
         if self.ctx.host is not None:
-            show_tts_guide(self.ctx.host)
+            show_tts_guide(self.ctx.host, self.ctx.flash)
 
     def _use_hotkey(self) -> None:
         self.ctx.settings.mode = "ptt"
