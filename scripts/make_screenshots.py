@@ -115,15 +115,17 @@ def _seed_stats(home: Path) -> None:
         st.channel_translate_seconds[channel] = n * translate_ms / 1000
     today = date.today()
     pattern = [0, 3, 8, 15, 22, 31, 12, 0, 6, 19, 27]
-    for i in range(30):
-        day = (today - timedelta(days=29 - i)).isoformat()
+    for i in range(90):
+        day = (today - timedelta(days=89 - i)).isoformat()
         n = pattern[i % len(pattern)]
         st.daily[day] = {"sentences": n, "chars": n * 14, "seconds": round(n * 7.4, 1)}
-    st.first_used = (today - timedelta(days=29)).isoformat()
+    st.first_used = (today - timedelta(days=89)).isoformat()
     st.last_used = today.isoformat()
     st.save()
 
 
+#: 示例世界名（虚构）
+WORLDS = ("Sakura Terrace", "Midnight Café", "Cloud Harbor")
 #: 声纹库里示例人物的名字
 NAMES = {"zh": ("小雪", "阿凯"), "ja": ("ゆき", "けん")}
 
@@ -136,9 +138,10 @@ def _seed_history(store, lang: str) -> str:
     now = time.time()
     people: list[int] = []
     sid = ""
-    for days in (3, 1, 0):
-        start = now - days * 86400 - 1800
+    for days, world in zip((3, 1, 0), WORLDS, strict=True):
+        start = now - days * 86400 - 1800 - days * 4000     # 错开钟点，活跃时段那张才有起伏
         sid = store.new_session(start)
+        store.add_event(sid, "world", world, start, 6 + days)
         if not people:
             for name in NAMES.get(lang, ("Yuki", "Ken")):
                 pid = store.new_person(sid)
@@ -201,7 +204,7 @@ def main() -> int:
     _seed_stats(home)
 
     from PySide6.QtCore import QEventLoop, Qt, QTimer
-    from PySide6.QtWidgets import QApplication, QLabel
+    from PySide6.QtWidgets import QApplication, QLabel, QScrollArea
 
     from lcsay.i18n import tr
     from lcsay.probes import OK, Probe
@@ -234,6 +237,9 @@ def main() -> int:
             temp = Path(os.environ["LCSAY_HOME"])
             for path_text in (str(temp), temp.as_posix()):
                 text = text.replace(path_text, r"%LOCALAPPDATA%\LCSAY")
+            output = tr("默认输出：{name}")               # 本机声卡名同样换掉
+            if text.startswith(output.split("{name}")[0]):
+                text = output.format(name="Speakers (High Definition Audio)")
             if text != label.text():
                 label.setText(text)
         settle(100)
@@ -265,6 +271,10 @@ def main() -> int:
         for _ in range(30):             # 频谱柱是逐帧回落的：多喂几帧让它落到位
             window.current_page.on_state(state)
 
+    journal = shell.ctx.engine.journal          # 先灌历史：统计页的世界和常聊的人要用
+    assert journal is not None
+    sid = _seed_history(journal.store, args.lang)
+
     for theme, shots in SHOTS.items():
         shell.ctx.set_theme(theme)
         for key, name in shots:
@@ -274,6 +284,12 @@ def main() -> int:
                 home = window.current_page
                 home._on_row_clicked(home.model.index(1, 0))
             save(window, name)
+            if name == "ui-dark-stats.png":         # 统计页一屏放不下：再拍下半截
+                area = window.current_page.findChild(QScrollArea)
+                bar = area.verticalScrollBar()
+                bar.setValue(window.current_page.body.itemAt(3).geometry().top() - 12)
+                save(window, "ui-dark-stats-more.png")
+                bar.setValue(0)
             if table:
                 window.current_page._hide_detail()
                 window.current_page.table.clearSelection()      # 别带到下一个主题的图里
@@ -283,9 +299,6 @@ def main() -> int:
             save(shell.updates.toast, "update-toast.png")
             shell.updates.hide_toast()
 
-    journal = shell.ctx.engine.journal
-    assert journal is not None
-    sid = _seed_history(journal.store, args.lang)
     shell.ctx.set_theme("dark")
     page("history")
     window.current_page.on_shown()

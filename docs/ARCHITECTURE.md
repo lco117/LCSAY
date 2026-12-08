@@ -162,6 +162,7 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `probes.py` | 侧边栏状态点的判定与 UDP 端口归属查询 |
 | `ui/` | PySide6 界面（见下节） |
 | `journal.py` / `history_store.py` | 会话历史：记录队列 / SQLite、录音与保留清理 |
+| `history_insights.py` | 统计页从会话历史现算的时段、语言、常聊的人和常去的世界 |
 | `tts.py` / `tts_voices.py` / `tts_online.py` / `tts_route.py` | 朗读服务 / Windows 语音 / Edge 与 Fish Audio / 虚拟声卡输出、麦克风直通、监听 |
 | `speakers.py` / `voiceprint.py` / `speaker_models.py` | 认人与手动标记 / 声纹与分段推理 / 模型下载 |
 | `vbcable.py` | VB-CABLE 驱动包下载、核对、打开官方安装程序 |
@@ -169,3 +170,4 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `playback.py` | 历史录音回放 |
 | `vr/`、`ui/vr/` | SteamVR 叠加层：检测与 OpenVR 封装、手势判定、画面与空间的几何换算；纹理上传、VR 悬浮条、框选翻译、扬声器窗口、主窗口投进仪表盘。所有 OpenVR 调用在主线程 |
 | `models.py` | 模型定位、断点续传 |
+| `model_cleanup.py` | 删除下载过的模型和词典 |

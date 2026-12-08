@@ -110,6 +110,8 @@ from 1.4.0 or earlier keep their choice (Qwen3-ASR on the GPU by default).
 | SenseVoice | Stays on your PC | CPU only (2 threads by default, up to 4); ~231 MiB model | Chinese, English, Japanese, Korean and Cantonese only; no hotwords |
 | Edge online recognition (default for new installs) | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs to reach Microsoft (proxy optional); no hotwords |
 
+Each downloaded model shows where it is stored and has a “Delete model” button; you can download it again later (speech, speaker, screen-text and local translation models and the Japanese dictionary).
+
 With Edge only speech is sent; when the speaker channel is on, the other side's voice goes to
 Microsoft too.
 
@@ -255,6 +257,8 @@ route and has the “Install VB-CABLE” button.
   recognizes its own speech; the “Test” button checks this.
 - **Keep your mic on**: speech starts about a second after you finish. With mute-synced triggering,
   muting cuts others off from it; please switch to hotkey triggering.
+- **Show what you are saying** (Send & overlay page, off by default): the recognized text appears in the bubble
+  while you speak, below the previous translation if both fit, and the translation replaces it.
 - **Two languages in the chatbox** (Home page, next to Style): adds a second target; each translation
   gets its own line, with the original (no parentheses) third. Twice the translation usage, more paging past 144 characters, and no pinyin while on.
 - **Speech language**: same as the chatbox by default. With another language each sentence sends two
@@ -267,9 +271,9 @@ route and has the “Install VB-CABLE” button.
   that may stop working. Fish needs your own API key (or the FISHAUDIO_API_KEY variable) and starts with the free model and a default
   voice; paste a fish.audio link or ID into “Voice ID” to change it. On failure the Windows voice is used.
   To send an online engine through a proxy, turn on its local-proxy switch on the same page.
-- **Only for yourself**: turn off “Let others hear the speech” and it plays only on your playback device,
+- **Only for yourself**: turn off “The other side hears the speech” and it plays only on your playback device,
   while others still hear your own voice. Works without VB-CABLE.
-- **Echo suppression** (off by default): while speech plays, your own voice is not passed on; recognition
+- **Echo suppression** (“While speaking, mute my own voice to others”, off by default): while speech plays, your own voice is not passed on; recognition
   and translation continue. Turn it on if others hear echo. It only affects “Also send my microphone into
   it”, so it does nothing if you mix with your own mixer software.
 - Stop speaking with the button or Shift+Alt+X. More than 15 s of backlog drops the old audio.
@@ -355,15 +359,26 @@ Right below Home sits Statistics — the whole usage picture on one screen:
 | Avg ASR / Avg translate | Per-sentence round-trip in milliseconds |
 | Guard rejects / Sessions | Lines dropped by the guards (echo / wrong language / collision), recording sessions |
 
-Below that: a 14-day bar chart of sentences, a target-language breakdown, and one line of
-extras — longest session, chars per minute, best day, retries, failures, chatbox sends,
-clipboard writes, model loads and backend, first use.
+Further down:
+
+- a **14-day** bar chart (sentences, characters or talk time) and a target-language breakdown;
+- an **activity calendar** of the last 90 days (hover a day for its numbers) and your **active hours**;
+- **favourite worlds** (needs the VRChat instance list) and **people you talk with** (needs speaker
+  identification; named voices only);
+- **languages you speak and hear**, guessed from the script (all Latin-alphabet text counts as English);
+- per-channel figures and one line of extras: longest session, chars per minute, best day, retries,
+  failures, chatbox sends, clipboard writes, model loads and backend, first use.
+
+Hours, worlds, people and languages are worked out from the session history on your PC (imported sessions
+are left out). When the matching feature is off, the card offers a button to turn it on.
 
 ![Statistics page](assets/ui-dark-stats.png)
 
-It lives in `%LOCALAPPDATA%\LCSAY\stats.json` and holds **numbers only — no source or
-translated text**. Delete the file and it starts from zero. Text still goes to
-`history.jsonl` only (see "Privacy and data flow").
+![Statistics calendar and rankings](assets/ui-dark-stats-more-en.png)
+
+The counters live in `%LOCALAPPDATA%\LCSAY\stats.json` and hold **numbers only — no source or translated
+text**; delete the file and they start from zero. Worlds, names and languages are not stored again: they are
+read from the session history when you open the page (see "Privacy and data flow").
 
 ## SteamVR (experimental)
 

@@ -96,7 +96,8 @@ recognition, translation and the microphone are working.
 
 ![Home page](docs/assets/ui-dark-en.png)
 
-Statistics: per-sentence latency, counters and a 14-day chart.
+Statistics: latency and counters, trends, a 90-day activity calendar, active hours, favourite worlds and
+people you talk with.
 
 ![Statistics page](docs/assets/ui-dark-stats-en.png)
 
@@ -150,8 +151,8 @@ and translated.
 - **Runs on any PC** — Edge online recognition by default: nothing to download, almost no local load
   (sends audio to Microsoft). To keep audio on your PC, switch to local Qwen3-ASR (GPU or CPU) or
   SenseVoice (CPU only).
-- **Statistics** — per-sentence recognition and translation time, 20+ counters, 14-day chart,
-  CSV / SRT export.
+- **Statistics** — per-sentence recognition and translation time, activity calendar and hours, favourite
+  worlds and people (computed on your PC); the translation table exports to CSV / SRT.
 - **Easy** — no account or API key; 20 languages plus your own; 7 UI languages.
 
 ## Install
