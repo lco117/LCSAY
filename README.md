@@ -134,7 +134,8 @@ and translated.
 - **Look back** — session history with optional audio; speaker identification for the speaker channel
   (off by default, computed on your PC).
 - **Works in VR (experimental, off by default)** — SteamVR caption bar, the window in the dashboard,
-  raise a controller to your ear and pull the trigger to talk.
+  raise a controller to your ear and pull the trigger to talk, or to your forehead to translate a region;
+  the other person's lines can sit on your wrist.
 - **Pick your translator** — free default endpoint, a local model, your own OpenAI-compatible
   endpoint, or DeepL / Google with your API key; optional local proxy port.
 - **Nothing gets lost** — paging within 144 characters / 9 lines, adjustable seconds per page and

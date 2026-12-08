@@ -2,7 +2,7 @@
 
 ## 一句话
 
-音频进来，句子出去：`麦克风 → VAD 切句 → 识别（默认 Qwen3-ASR）→ 逐句翻译 → OSC/剪贴板/悬浮条`。
+音频进来，句子出去：`麦克风 → VAD 切句 → 识别（Edge 在线或本地 Qwen3-ASR / SenseVoice）→ 逐句翻译 → OSC/剪贴板/悬浮条`。
 所有可能慢的事情都在自己的线程里，音频回调只做入队、电平与频谱统计。
 
 ## 数据流
@@ -30,9 +30,9 @@
 
 ### 数据边界（哪一段出网）
 
-默认配置下这条链上**只有翻译那一步出网**，发出去的是识别后的文本，不是音频。两个可选项例外：Edge
-在线识别发音频给微软，在线朗读发译文给微软或 Fish Audio（更新检查与按需下载是链外的联网，见
-SECURITY.md）：
+用本地识别时这条链上**只有翻译那一步出网**，发出去的是识别后的文本，不是音频。两处例外：Edge
+在线识别（新装默认）发音频给微软，在线朗读（默认关）发译文给微软或 Fish Audio（更新检查与按需下载是链外的联网，见
+SECURITY.md）。本地识别的链路：
 
 ```
 音频 ──► VAD ──► Qwen3-ASR ──► 文本 ──► [翻译端点] ──► 译文 ──► OSC/剪贴板/悬浮条
@@ -163,7 +163,8 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `journal.py` / `history_store.py` | 会话历史：记录队列 / SQLite、录音与保留清理 |
 | `tts.py` / `tts_voices.py` / `tts_online.py` / `tts_route.py` | 朗读服务 / Windows 语音 / Edge 与 Fish Audio / 虚拟声卡输出、麦克风直通、监听 |
 | `speakers.py` / `voiceprint.py` / `speaker_models.py` | 认人与手动标记 / 声纹与分段推理 / 模型下载 |
+| `vbcable.py` | VB-CABLE 驱动包下载、核对、打开官方安装程序 |
 | `vrchat_log.py` | 只读 VRChat 本机日志：当前世界与房间名单（默认关，只放内存） |
 | `playback.py` | 历史录音回放 |
-| `vr/`、`ui/vr/` | SteamVR 叠加层：检测与 OpenVR 封装、手势判定；纹理上传、VR 悬浮条、主窗口投进仪表盘。所有 OpenVR 调用在主线程 |
+| `vr/`、`ui/vr/` | SteamVR 叠加层：检测与 OpenVR 封装、手势判定、画面与空间的几何换算；纹理上传、VR 悬浮条、框选翻译、扬声器窗口、主窗口投进仪表盘。所有 OpenVR 调用在主线程 |
 | `models.py` | 模型定位、断点续传 |

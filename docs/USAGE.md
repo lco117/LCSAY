@@ -8,7 +8,8 @@ Back to the [README](../README.md).
 
 1. Launch `LCSAY.exe` and pick a **driver** first, then the **microphone** (the same mic
    appears once per host API — MME / DirectSound / WASAPI / WDM-KS — so they are split into
-   two dropdowns instead of one long list of duplicates). The ASR model is **not** loaded at
+   two dropdowns instead of one long list of duplicates). New installs use Edge online recognition:
+   nothing to download (audio is sent to Microsoft). With a local engine, the ASR model is **not** loaded at
    start-up by default (there is a switch for that on "General & about"); it loads on the
    first hotkey press (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry
    by hand, use "Speech recognition → Reload". If the model or the GPU library has not been downloaded
@@ -99,14 +100,15 @@ messages.
 
 ### Recognition engines
 
-Pick one on the Speech recognition page; the default is Qwen3-ASR on the GPU.
+Pick one on the Speech recognition page. New installs default to Edge online recognition; installs
+from 1.4.0 or earlier keep their choice (Qwen3-ASR on the GPU by default).
 
 | Engine | Where audio goes | Load and download | Limits |
 |---|---|---|---|
-| Qwen3-ASR · vulkan (default) | Stays on your PC | ~805 MiB of VRAM; 811 MiB model plus a ~18 MB GPU library | — |
+| Qwen3-ASR · vulkan | Stays on your PC | ~805 MiB of VRAM; 811 MiB model plus a ~18 MB GPU library | — |
 | Qwen3-ASR · cpu | Stays on your PC | No VRAM, 5–10x slower | — |
 | SenseVoice | Stays on your PC | CPU only (2 threads by default, up to 4); ~231 MiB model | Chinese, English, Japanese, Korean and Cantonese only; no hotwords |
-| Edge online recognition | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs to reach Microsoft (proxy optional); no hotwords |
+| Edge online recognition (default for new installs) | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs to reach Microsoft (proxy optional); no hotwords |
 
 With Edge only speech is sent; when the speaker channel is on, the other side's voice goes to
 Microsoft too.
@@ -263,7 +265,7 @@ route and has the “Install VB-CABLE” button.
 Enable it on its page, press the hotkey and drag a box: it recognizes once, translates and shows
 the result in a small window. The screen freezes the moment you press the hotkey, so you select and
 read that still image; Esc or right-click cancels. Lines that wrap one sentence are joined before
-translating. Its models (about 30 MB) are downloaded on that page.
+translating, and tilted lines (signs, posters) are read too. Its models (about 30 MB) are downloaded on that page.
 
 ### Hotwords
 

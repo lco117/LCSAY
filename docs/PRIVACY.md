@@ -28,7 +28,8 @@ A few honest notes:
   field is listed in [TELEMETRY_EN.md](TELEMETRY_EN.md). No audio, text, translations or keys.
   Other outbound connections are: the
   translation endpoint you configured; the update check and download; and, only when you click
-  download, the models (including speaker identification, which downloads when first needed after you turn it on), the local-translation runtime and the GPU library (ModelScope, Hugging
+  download, the VB-CABLE driver package (an unmodified copy on `lcsay.lamacoco.live`, falling back to
+  VB-Audio), the models (including speaker identification, which downloads when first needed after you turn it on), the local-translation runtime and the GPU library (ModelScope, Hugging
   Face and its mirror, GitHub and its proxies, PyPI mirrors; every file is pinned by SHA-256).
   The update check goes first through `lcsay.lamacoco.live` (a Cloudflare Worker that relays
   GitHub's release JSON and `SHA256SUMS.txt`/`.sig`, then falls back to the mirrors and GitHub).
@@ -57,6 +58,8 @@ A few honest notes:
   matches and `SHA256SUMS.txt` carries valid Ed25519 **and** ML-DSA-87 signatures; the ASR model
   is pinned to its official SHA256 (`f081b2d5…`, matching HuggingFace's `lfs.oid`), and a mirror
   that cannot provide a hash is refused. `LCSAY_SKIP_MODEL_HASH=1` is the emergency escape hatch.
+- **Translate-a-region in VR** reads one frame of the headset view and recognizes text on your PC; the
+  image is neither saved nor uploaded. The recognized text goes to the translation endpoint as usual.
 - **Chatbox output goes through local OSC** (default `127.0.0.1:9000`) and never touches
   a server.
 - **Translation connection check**: at startup, when translation settings change, or when you

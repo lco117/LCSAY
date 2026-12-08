@@ -21,8 +21,7 @@ dist\SHA256SUMS.txt
 
 ## 2. 版本号
 
-只改 `src/lcsay/__init__.py` 的 `__version__`（唯一来源，`pyproject.toml` 动态读它）；`build_release.ps1` 没有 `-Version` 时也读它。
-`src/lcsay/__init__.py` 的 `__version__` 同步改（界面与 `--version` 用它）。
+只改 `src/lcsay/__init__.py` 的 `__version__`（唯一来源，`pyproject.toml` 动态读它）；`build_release.ps1` 没有 `-Version` 时也读它，界面与 `--version` 用的也是它。
 
 ## 3. CI 发布
 
