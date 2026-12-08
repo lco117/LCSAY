@@ -6,7 +6,6 @@ import webbrowser
 
 from PySide6.QtWidgets import QApplication, QLabel, QPushButton, QWidget
 
-from ... import local_api
 from ...i18n import tr
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
@@ -75,6 +74,8 @@ class LocalApiCard(Card):
         self.ctx.flash(tr("口令已复制"))
 
     def _renew(self) -> None:
+        from ... import local_api
+
         self.ctx.settings.api_token = local_api.new_token()
         self.ctx.schedule_save()
         self._sync()

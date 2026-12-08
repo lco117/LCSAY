@@ -5,14 +5,18 @@ from __future__ import annotations
 import copy
 import logging
 import threading
+from functools import cached_property
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
-from .. import local_api
 from ..i18n import tr
 from ..settings import LANG_NAMES
 from ..translator import Translator, build_translator
 from .context import AppContext
+
+if TYPE_CHECKING:
+    from .. import local_api  # 运行时用到才导入：默认关，别让每次启动都带上 http.server
 
 log = logging.getLogger("ui.local_api")
 
@@ -76,18 +80,25 @@ class LocalApiController(QObject):
     def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.feed = local_api.LiveFeed()
         self.translator = ApiTranslator(ctx)
         self.server: local_api.ApiServer | None = None
         self.error = ""
         self._running_as: tuple | None = None
         ctx.bridge.engine_event.connect(self._on_event)
 
+    @cached_property
+    def feed(self) -> local_api.LiveFeed:
+        from .. import local_api
+
+        return local_api.LiveFeed()
+
     @property
     def running(self) -> bool:
         return self.server is not None
 
     def base_url(self) -> str:
+        from .. import local_api
+
         port = self.server.port if self.server else self.ctx.settings.api_port
         return f"http://{local_api.HOST}:{port}"
 
@@ -95,6 +106,8 @@ class LocalApiController(QObject):
         return f"{self.base_url()}/overlay?token={self.ctx.settings.api_token}"
 
     def ensure_token(self) -> None:
+        from .. import local_api
+
         if len(self.ctx.settings.api_token) < 16:
             self.ctx.settings.api_token = local_api.new_token()
             self.ctx.schedule_save()
@@ -112,6 +125,8 @@ class LocalApiController(QObject):
         if self.server is not None and wanted == self._running_as:
             return
         self.stop()
+        from .. import local_api
+
         server = local_api.ApiServer(
             self.feed, s.api_token, translate=self.translator, history=self._history,
             history_allowed=lambda: bool(self.ctx.settings.api_history),

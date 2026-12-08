@@ -216,3 +216,17 @@ def test_a_kept_alive_connection_dies_with_the_server(api):
     finally:
         conn.close()
     assert done == ["toggle_mic"]
+
+
+def test_nothing_is_imported_while_the_api_is_off():
+    """默认关：启动界面不该把 http.server 带进来。"""
+    pytest.importorskip("PySide6")
+    import os
+    import subprocess
+    import sys
+
+    code = ("import sys, lcsay.ui.local_api_ctl, lcsay.ui.widgets.local_api_card;"
+            "print('lcsay.local_api' in sys.modules)")
+    out = subprocess.run([sys.executable, "-c", code], capture_output=True, text=True,
+                         timeout=60, env=dict(os.environ), check=True)
+    assert out.stdout.strip() == "False"
