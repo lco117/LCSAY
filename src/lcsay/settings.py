@@ -641,6 +641,16 @@ class Settings:
     vrchat_roster_enabled: bool = False    # 只读本机 VRChat 日志拿房间名单和世界名
     vrchat_events_enabled: bool = False    # 另外把别人进出房间记进会话历史（导出时不带）
 
+    # ---- 桌宠 ----
+    pet_enabled: bool = False
+    pet_size: str = "medium"              # small / medium / large
+    pet_walk: bool = True                 # 闲着时走两步
+    pet_gravity: bool = True              # 松手掉到任务栏上；关掉停在原地
+    pet_bubble: bool = True               # 头顶气泡显示译文
+    pet_hide_fullscreen: bool = True      # 有程序全屏时躲起来
+    pet_x: int = -1                       # 上次站的位置，-1 = 主屏右下角
+    pet_y: int = -1
+
     # ---- 本机实时接口（local_api.py）----
     api_enabled: bool = False
     api_port: int = 38420
@@ -940,6 +950,8 @@ class Settings:
         self.ja_overrides = str(self.ja_overrides or "")
         if self.vr_speaker_mode not in ("off", "wrist", "head", "world"):
             self.vr_speaker_mode = "off"
+        if self.pet_size not in ("small", "medium", "large"):
+            self.pet_size = "medium"
         self.api_port = _clamp(self.api_port, 1024, 65535)
         self.api_token = str(self.api_token or "")
         self.vr_bar_drop = _clampf(self.vr_bar_drop, -0.8, 0.8)

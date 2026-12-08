@@ -24,6 +24,7 @@ if TYPE_CHECKING:
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
     from .local_api_ctl import LocalApiController
+    from .pet.controller import PetController
     from .mute_sync import MuteSyncController
     from .session import SessionStore
     from .status import StatusController
@@ -70,6 +71,7 @@ class AppContext(QObject):
         self.voice_models: VoiceModelController | None = None
         self.hotkeys: HotkeyController | None = None
         self.local_api: LocalApiController | None = None
+        self.pet: PetController | None = None
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
         self.mute_sync: MuteSyncController | None = None

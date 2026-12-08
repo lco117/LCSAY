@@ -1,0 +1,172 @@
+"""桌宠：心情与物理（纯逻辑），控制器按设置起停、把事件变成反应。"""
+
+from __future__ import annotations
+
+import random
+
+import pytest
+
+from lcsay import pet_brain
+from lcsay.pet_brain import Area, PetBrain
+
+AREA = Area(0, 0, 1800, 900)
+
+
+def brain(**kw) -> PetBrain:
+    made = PetBrain(0.0, random.Random(1))
+    for key, value in kw.items():
+        setattr(made, key, value)
+    return made
+
+
+def run(b: PetBrain, start: float, seconds: float, area: Area = AREA) -> float:
+    now = start
+    while now < start + seconds:
+        now += 0.033
+        b.tick(now, 0.033, area)
+    return now
+
+
+def test_dropped_from_the_air_lands_on_the_floor():
+    b = brain(x=500.0, y=100.0, wander=False)
+    run(b, 0.0, 3.0)
+    assert b.y == AREA.bottom and not b.airborne
+
+
+def test_without_gravity_it_stays_where_dropped():
+    b = brain(gravity=False, wander=False)
+    b.drag_start(0.0)
+    b.drag_to(300.0, 200.0)
+    b.drag_end(0.1)
+    run(b, 0.1, 2.0)
+    assert (b.x, b.y) == (300.0, 200.0)
+
+
+def test_a_throw_stays_inside_the_screen():
+    b = brain(x=1700.0, y=300.0, wander=False)
+    b.vx, b.vy = 900.0, -900.0
+    now = 0.0
+    for _ in range(200):
+        now += 0.033
+        b.tick(now, 0.033, AREA)
+        assert AREA.left <= b.x <= AREA.right and AREA.top <= b.y <= AREA.bottom
+    assert b.y == AREA.bottom
+
+
+def test_wanders_when_idle_but_not_while_listening():
+    b = brain(x=900.0, y=900.0)
+    run(b, 0.0, 60.0)
+    assert b.x != 900.0
+    still = brain(x=900.0, y=900.0)
+    still.set_mic(True, 0.0)
+    run(still, 0.0, 60.0)
+    assert still.x == 900.0
+
+
+@pytest.mark.parametrize("act, mood", [
+    (lambda b: b.caption(0.0), "listening"),
+    (lambda b: b.caption(0.0, final=True), "thinking"),
+    (lambda b: b.translated(0.0, "mic"), "said"),
+    (lambda b: b.translated(0.0, "speaker"), "heard"),
+    (lambda b: b.error(0.0), "error"),
+    (lambda b: b.pet(0.0), "petted"),
+    (lambda b: b.cheer(0.0), "cheer"),
+])
+def test_events_set_the_mood_then_wear_off(act, mood):
+    b = brain(gravity=False)
+    act(b)
+    assert b.mood(0.1) == mood
+    assert b.mood(30.0) == "idle"
+
+
+def test_falls_asleep_and_wakes_up():
+    b = brain(wander=False)
+    late = pet_brain.SLEEP_AFTER_S + 1
+    assert b.mood(late) == "sleeping" and b.pose(late).zzz >= 0
+    b.set_mic(True, late)
+    assert b.mood(late) == "listening" and b.pose(late).glow > 0
+    b.set_mic(False, late)
+    assert b.mood(late + 1) == "idle"
+    b.sleep_now(late + 2)
+    assert b.mood(late + 2) == "sleeping"
+
+
+def test_stroking_needs_back_and_forth():
+    pytest.importorskip("PySide6")
+    from lcsay.ui.pet.window import StrokeDetector
+
+    straight = StrokeDetector()
+    assert not any(straight.move(x, x / 1000) for x in range(0, 400, 10))
+    rubbing = StrokeDetector()
+    xs = [0, 20, 40, 20, 0, 20, 40, 20, 0, 20]
+    assert any(rubbing.move(x, i * 0.05) for i, x in enumerate(xs))
+
+
+def controller(qtbot, tmp_path, monkeypatch, **settings):
+    pytest.importorskip("PySide6")
+    from lcsay.settings import Settings
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pet import controller as module
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    monkeypatch.setattr(module, "fullscreen_busy", lambda: False)
+    ctx = AppContext(Settings(**settings))
+    made = module.PetController(ctx, parent=ctx)
+    return ctx, made
+
+
+def test_off_by_default_makes_no_window(qtbot, tmp_path, monkeypatch):
+    _ctx, pet = controller(qtbot, tmp_path, monkeypatch)
+    pet.sync()
+    assert pet.window is None
+
+
+def test_translation_shows_in_the_bubble(qtbot, tmp_path, monkeypatch):
+    ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
+    pet.sync()
+    try:
+        pet._on_event("published", {"channel": "speaker", "src": "こんばんは", "dst": "晚上好"})
+        assert not pet.bubble.isHidden() and pet.bubble.text == "晚上好"
+        assert pet.brain.mood(pet.clock()) in ("heard", "falling")
+        pet.tick()
+        ctx.settings.pet_bubble = False
+        pet.sync()
+        assert pet.bubble.isHidden()
+    finally:
+        pet.close()
+
+
+def test_milestone_cheers(qtbot, tmp_path, monkeypatch):
+    _ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
+    pet.sync()
+    try:
+        for n in range(50):
+            pet._on_event("published", {"dst": str(n), "src": "x"})
+        assert pet.brain.active("cheer", pet.clock()) and "50" in pet.bubble.text
+    finally:
+        pet.close()
+
+
+def test_menu_turns_it_off_and_position_is_remembered(qtbot, tmp_path, monkeypatch):
+    ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True, pet_gravity=False)
+    pet.sync()
+    pet._drag_start()
+    pet._drag(120, 90)
+    pet._drag_end()
+    pet.tick()
+    pet.tick()
+    assert (ctx.settings.pet_x, ctx.settings.pet_y) == (120, 90)
+    menu = pet.build_menu()
+    menu.actions()[-1].trigger()
+    assert not ctx.settings.pet_enabled and pet.window is None
+
+
+def test_preview_cycles_every_mood(qtbot):
+    pytest.importorskip("PySide6")
+    from lcsay.ui.pages.pet import PetPreview
+
+    preview = PetPreview()
+    qtbot.addWidget(preview)
+    seen = [preview.next_mood() for _ in PetPreview.SHOW]
+    assert seen == list(PetPreview.SHOW)
+    preview.grab()

@@ -1,0 +1,114 @@
+"""桌宠页：开关、预览、尺寸和习性。"""
+
+from __future__ import annotations
+
+import time
+
+from PySide6.QtCore import QRectF, Qt, QTimer
+from PySide6.QtGui import QMouseEvent, QPainter
+from PySide6.QtWidgets import QPushButton, QWidget
+
+from ...i18n import tr
+from ...pet_brain import PetBrain
+from ..context import AppContext
+from ..forms import Card, FormBuilder, hbox
+from ..pet import art
+from ..pet.controller import SIZE_LABELS
+from . import Page, PageSpec
+
+
+class PetPreview(QWidget):
+    """页面里那只不会跑的：点一下换个表情，看看它都会什么。"""
+
+    SHOW = ("wave", "listening", "thinking", "said", "petted", "cheer", "error", "sleeping")
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.setFixedSize(150, 178)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setToolTip(tr("点一下换个表情"))
+        self.brain = PetBrain(time.monotonic())
+        self.brain.wander = False
+        self._next = 0
+        self._timer = QTimer(self)
+        self._timer.setInterval(60)
+        self._timer.timeout.connect(self.update)
+
+    def showEvent(self, event) -> None:
+        self.brain.wake(time.monotonic())
+        self._timer.start()
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()                      # 看不见就不画
+        super().hideEvent(event)
+
+    def next_mood(self) -> str:
+        mood = self.SHOW[self._next % len(self.SHOW)]
+        self._next += 1
+        now = time.monotonic()
+        brain = self.brain
+        brain._until.clear()
+        brain.wake(now)
+        {"wave": lambda: brain.wave(now), "listening": lambda: brain.caption(now),
+         "thinking": lambda: brain.caption(now, final=True),
+         "said": lambda: brain.translated(now, "mic"), "petted": lambda: brain.pet(now),
+         "cheer": lambda: brain.cheer(now), "error": lambda: brain.error(now),
+         "sleeping": lambda: brain.sleep_now(now)}[mood]()
+        self.update()
+        return mood
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        self.next_mood()
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        art.draw(painter, QRectF(self.rect()), self.brain.pose(time.monotonic()))
+        painter.end()
+
+
+class PetPage(Page):
+    def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
+        super().__init__(ctx, spec, parent=parent)
+        card = Card("桌宠", "让吉祥物待在桌面上：听你说话、替你念译文、陪着你。默认关闭。",
+                    parent=self)
+        form = self.form = FormBuilder(ctx, card.grid, card)
+        self.preview = PetPreview(card)
+        self.switch = form.check("pet_enabled", "显示桌宠", on_change=lambda _on: self._sync())
+        self.try_btn = QPushButton(tr("让它说句话"), card)
+        self.try_btn.clicked.connect(self._try)
+        holder = QWidget(card)
+        holder.setLayout(hbox(self.preview, 18, self.try_btn, -1))
+        form.add_full(holder)
+        form.combo("pet_size", "大小", list(SIZE_LABELS), width=160,
+                   on_change=lambda _v: self._sync())
+        form.check("pet_bubble", "气泡里显示译文", on_change=lambda _on: self._sync())
+        form.check("pet_walk", "到处走走", on_change=lambda _on: self._sync())
+        form.check("pet_gravity", "站在任务栏上", on_change=lambda _on: self._sync())
+        form.hint("关掉后拖到哪儿就停在哪儿。")
+        form.check("pet_hide_fullscreen", "有程序全屏时躲起来",
+                   on_change=lambda _on: self._sync())
+        self.body.addWidget(card)
+
+        card = Card("和它玩", parent=self)
+        form = FormBuilder(ctx, card.grid, card)
+        for text in ("拖着走，松手会掉下去；使劲甩会弹几下。",
+                     "单击戳它一下；在它头上左右蹭是摸头。",
+                     "双击打开主窗口；右键有开始说话、扬声器通道和各种开关。",
+                     "天线灯亮红色是麦克风在听，亮白色是扬声器通道开着。好一会儿没事做它会睡着。"):
+            form.hint(text)
+        self.body.addWidget(card)
+        self.body.addStretch(1)
+
+    def _sync(self) -> None:
+        if self.ctx.pet is not None:
+            self.ctx.pet.sync()
+
+    def _try(self) -> None:
+        self.preview.next_mood()
+        pet = self.ctx.pet
+        if pet is None or pet.window is None:
+            self.ctx.flash(tr("先打开「显示桌宠」"))
+            return
+        pet.brain.translated(pet.clock(), "mic")
+        pet.say(tr("你好呀！我会在这里陪你聊天。"), "Hi! I'll keep you company.", "mic")

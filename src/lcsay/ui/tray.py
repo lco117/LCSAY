@@ -63,12 +63,13 @@ class TrayController(QObject):
         icon = QSystemTrayIcon(image, self)
         menu = QMenu()
         for key, handler in (("show", self._show_window), ("toggle", self._toggle),
-                             ("quit", self._quit)):
+                             ("pet", self._toggle_pet), ("quit", self._quit)):
             if key == "quit":
                 menu.addSeparator()
             action = menu.addAction("")
             action.triggered.connect(lambda _c=False, h=handler: h())
             self.actions[key] = action
+        self.actions["pet"].setCheckable(True)
         menu.aboutToShow.connect(self.refresh_labels)
         icon.setContextMenu(menu)
         icon.activated.connect(self._on_activated)
@@ -99,10 +100,18 @@ class TrayController(QObject):
         self.icon.setToolTip(tr(APP_TITLE))
         self.actions["show"].setText(tr("显示窗口"))
         self.actions["toggle"].setText(button_label(recording))
+        self.actions["pet"].setText(tr("桌宠"))
+        self.actions["pet"].setChecked(self.ctx.settings.pet_enabled)
         self.actions["quit"].setText(tr("退出"))
 
     def _toggle(self) -> None:
         self.ctx.bridge.post("toggle", {})
+
+    def _toggle_pet(self) -> None:
+        s = self.ctx.settings
+        s.pet_enabled = not s.pet_enabled
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("pet_enabled")     # 桌宠控制器和页面开关跟着变
 
     def _on_activated(self, reason: QSystemTrayIcon.ActivationReason) -> None:
         if reason in (QSystemTrayIcon.ActivationReason.Trigger,

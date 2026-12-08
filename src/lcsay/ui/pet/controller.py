@@ -1,0 +1,343 @@
+"""桌宠控制器：按设置起停，把软件里发生的事告诉它，让它动起来。"""
+
+from __future__ import annotations
+
+import logging
+import os
+import time
+from collections.abc import Callable
+
+from PySide6.QtCore import QObject, QPoint, QRect, QTimer, Signal
+from PySide6.QtGui import QCursor, QGuiApplication, QScreen
+from PySide6.QtWidgets import QMenu
+
+from ...i18n import tr
+from ...pet_brain import Area, PetBrain
+from ..context import AppContext
+from .window import SIZES, PetBubble, PetWindow
+
+log = logging.getLogger("ui.pet")
+
+FAST_MS = 33            # 拖着、掉着、走着
+IDLE_MS = 80            # 站着呼吸
+SLEEP_MS = 160
+CHECK_S = 2.0           # 全屏、换世界这些慢事情多久看一次
+MILESTONES = (50, 100, 200, 500, 1000)
+KEYS = ("pet_enabled", "pet_size", "pet_walk", "pet_gravity", "pet_bubble",
+        "pet_hide_fullscreen")
+SIZE_LABELS = (("small", "小"), ("medium", "中"), ("large", "大"))
+
+
+def fullscreen_busy() -> bool:
+    """有程序在全屏（游戏、演示）：这时候别挡着。问的是系统自己的通知状态。"""
+    if os.name != "nt":
+        return False
+    try:
+        import ctypes
+
+        state = ctypes.c_int(0)
+        if ctypes.windll.shell32.SHQueryUserNotificationState(ctypes.byref(state)) != 0:
+            return False
+        return state.value in (2, 3, 4)         # BUSY / D3D 全屏 / 演示模式
+    except Exception:                           # noqa: BLE001
+        return False
+
+
+def bubble_seconds(text: str) -> float:
+    return min(10.0, 3.0 + len(text) / 9.0)
+
+
+class PetController(QObject):
+    #: 右键菜单、双击要用到的外部动作
+    open_window = Signal()
+
+    def __init__(self, ctx: AppContext, clock: Callable[[], float] = time.monotonic,
+                 parent: QObject | None = None) -> None:
+        super().__init__(parent)
+        self.ctx = ctx
+        self.clock = clock
+        self.brain = PetBrain(clock())
+        self.window: PetWindow | None = None
+        self.bubble: PetBubble | None = None
+        self._bubble_until = 0.0
+        self._last_tick = clock()
+        self._checked = 0.0
+        self._hidden = False
+        self._moved = False
+        self._world = ""
+        self._said = 0
+        self._drag_at = 0.0
+        self._timer = QTimer(self)
+        self._timer.timeout.connect(self.tick)
+        ctx.bridge.engine_event.connect(self._on_event)
+        ctx.bridge.state.connect(self._on_state)
+        ctx.settings_changed.connect(self._on_setting)
+        ctx.saved.connect(self.sync)
+        if ctx.speaker is not None:
+            ctx.speaker.listening_changed.connect(self._on_speaker)
+
+    # ---------- 起停 ----------
+    def sync(self) -> None:
+        """按设置建 / 收窗口、改尺寸和习性。"""
+        s = self.ctx.settings
+        if not s.pet_enabled:
+            self.close_pet()
+            return
+        self.brain.wander = bool(s.pet_walk)
+        self.brain.gravity = bool(s.pet_gravity)
+        if self.window is None:
+            self._create()
+            return
+        self.window.set_size(s.pet_size)
+        if not s.pet_bubble:
+            self.say("")
+
+    def _create(self) -> None:
+        s = self.ctx.settings
+        window = self.window = PetWindow(s.pet_size)
+        self.bubble = PetBubble()
+        window.clicked.connect(lambda: self.brain.poke(self.clock()))
+        window.petted.connect(lambda: self.brain.pet(self.clock()))
+        window.double_clicked.connect(self.open_window)
+        window.drag_started.connect(self._drag_start)
+        window.dragged.connect(self._drag)
+        window.drag_finished.connect(self._drag_end)
+        window.menu_requested.connect(self._menu)
+        self.brain.x, self.brain.y = self._start_position()
+        now = self.clock()
+        self._last_tick, self._checked = now, now
+        self.brain.wake(now)
+        self.brain.wave(now)
+        window.move(int(self.brain.x), int(self.brain.y))
+        window.show()
+        self._timer.start(FAST_MS)
+
+    def _start_position(self) -> tuple[float, float]:
+        """上次的位置；没记过或那块屏幕不在了就放主屏右下角。"""
+        s = self.ctx.settings
+        assert self.window is not None
+        w, h = self.window.width(), self.window.height()
+        if s.pet_x >= 0 and QGuiApplication.screenAt(QPoint(s.pet_x + w // 2, s.pet_y + h // 2)):
+            return float(s.pet_x), float(s.pet_y)
+        screen = QGuiApplication.primaryScreen()
+        area = screen.availableGeometry() if screen else QRect(0, 0, 1280, 720)
+        return float(area.right() - w - 60), float(area.bottom() - h + 1)
+
+    def close_pet(self) -> None:
+        self._timer.stop()
+        for widget in (self.window, self.bubble):
+            if widget is not None:
+                widget.hide()
+                widget.deleteLater()
+        self.window = self.bubble = None
+        self._hidden = False
+
+    def close(self) -> None:
+        if self.window is not None:
+            self._remember()
+        self.close_pet()
+
+    # ---------- 每帧 ----------
+    def _screen(self) -> QScreen | None:
+        assert self.window is not None
+        center = QPoint(int(self.brain.x) + self.window.width() // 2,
+                        int(self.brain.y) + self.window.height() // 2)
+        return QGuiApplication.screenAt(center) or QGuiApplication.primaryScreen()
+
+    def _area(self) -> Area:
+        assert self.window is not None
+        screen = self._screen()
+        rect = screen.availableGeometry() if screen else QRect(0, 0, 1280, 720)
+        return Area(rect.left(), rect.top(), rect.left() + rect.width() - self.window.width(),
+                    rect.top() + rect.height() - self.window.height())
+
+    def tick(self) -> None:
+        window = self.window
+        if window is None:
+            return
+        now = self.clock()
+        dt, self._last_tick = now - self._last_tick, now
+        if now - self._checked >= CHECK_S:
+            self._checked = now
+            self._slow_checks(now)
+        if self._hidden:
+            return
+        before = (int(self.brain.x), int(self.brain.y))
+        self.brain.tick(now, dt, self._area())
+        after = (int(self.brain.x), int(self.brain.y))
+        if after != (window.x(), window.y()):
+            window.move(*after)
+        if self._moved and after == before and not self.brain.dragging:
+            self._moved = False
+            self._remember()
+        window.set_pose(self.brain.pose(now, self._look()))
+        self._place_bubble(now)
+        mood = self.brain.mood(now)
+        wanted = (FAST_MS if mood in ("dragged", "falling", "walking")
+                  else SLEEP_MS if mood == "sleeping" else IDLE_MS)
+        if self._timer.interval() != wanted:
+            self._timer.setInterval(wanted)
+
+    def _look(self) -> tuple[float, float]:
+        """眼睛跟着鼠标。"""
+        assert self.window is not None
+        delta = QCursor.pos() - self.window.geometry().center()
+        distance = max(1.0, (delta.x() ** 2 + delta.y() ** 2) ** 0.5)
+        reach = min(1.0, distance / 160.0)
+        return delta.x() / distance * reach, delta.y() / distance * reach
+
+    def _slow_checks(self, now: float) -> None:
+        assert self.window is not None
+        hide = self.ctx.settings.pet_hide_fullscreen and fullscreen_busy()
+        if hide != self._hidden:
+            self._hidden = hide
+            self.window.setVisible(not hide)
+            if hide and self.bubble is not None:
+                self.bubble.hide()
+        self._watch_world()
+
+    def _watch_world(self) -> None:
+        """开着房间名单时，换了世界说一声。"""
+        journal = getattr(self.ctx.engine, "journal", None)
+        if journal is None or not self.ctx.settings.vrchat_roster_enabled:
+            return
+        room = journal.roster.room()
+        if not room.arrived_at or room.world == self._world:
+            return
+        self._world = room.world
+        self.brain.wave(self.clock())
+        self.say(tr("到「{world}」啦", world=room.world),
+                 tr("房间里还有 {n} 人", n=len(room.players)), seconds=6.0)
+
+    # ---------- 气泡 ----------
+    def say(self, text: str, sub: str = "", channel: str = "note",
+            seconds: float | None = None) -> None:
+        bubble = self.bubble
+        if bubble is None:
+            return
+        if not text or not self.ctx.settings.pet_bubble or self._hidden:
+            self._bubble_until = 0.0
+            bubble.hide()
+            return
+        self._bubble_until = self.clock() + (seconds or bubble_seconds(text))
+        bubble.show_text(text, sub, channel)
+        self._place_bubble(self.clock())
+        bubble.show()
+
+    def _place_bubble(self, now: float) -> None:
+        bubble = self.bubble
+        if bubble is None or self.window is None or bubble.isHidden():
+            return
+        if now >= self._bubble_until:
+            bubble.hide()
+            return
+        screen = self._screen()
+        area = screen.availableGeometry() if screen else QRect(0, 0, 1280, 720)
+        bubble.place(self.window.geometry(), area)
+
+    # ---------- 软件里发生的事 ----------
+    def _on_event(self, name: str, payload: object) -> None:
+        if self.window is None:
+            return
+        data = payload if isinstance(payload, dict) else {}
+        now = self.clock()
+        if name in ("caption", "speaker_caption"):
+            self.brain.caption(now, bool(data.get("final")))
+        elif name == "published":
+            dst, src = str(data.get("dst") or ""), str(data.get("src") or "")
+            channel = str(data.get("channel") or "mic")
+            self.brain.translated(now, channel, bubble_seconds(dst))
+            self.say(dst, src, channel)
+            self._count()
+        elif name in ("untranslated", "error"):
+            self.brain.error(now)
+            if name == "error" and data.get("message"):
+                self.say(str(data["message"])[:120], seconds=5.0)
+
+    def _count(self) -> None:
+        self._said += 1
+        if self._said in MILESTONES:
+            self.brain.cheer(self.clock())
+            self.say(tr("这次已经翻了 {n} 句啦！", n=self._said), seconds=5.0)
+
+    def _on_state(self, state: dict) -> None:
+        if self.window is not None:
+            self.brain.set_mic(state.get("phase") == "recording", self.clock(),
+                               float(state.get("level") or 0.0))
+
+    def _on_speaker(self, on: bool) -> None:
+        self.brain.set_speaker(bool(on), self.clock())
+
+    def _on_setting(self, key: str) -> None:
+        if key in KEYS:
+            self.sync()
+
+    # ---------- 拖拽与菜单 ----------
+    def _drag_start(self) -> None:
+        self._drag_at = self.clock()
+        self.brain.drag_start(self._drag_at)
+        self._timer.setInterval(FAST_MS)
+
+    def _drag(self, x: int, y: int) -> None:
+        now = self.clock()
+        self.brain.drag_to(float(x), float(y), now - self._drag_at)
+        self._drag_at = now
+        if self.window is not None:
+            self.window.move(x, y)
+
+    def _drag_end(self) -> None:
+        now = self.clock()
+        if now - self._drag_at > 0.1:           # 停住了才松手：不是甩
+            self.brain.vx = self.brain.vy = 0.0
+        self.brain.drag_end(now)
+        self._last_tick = now
+        self._moved = True
+
+    def _remember(self) -> None:
+        s = self.ctx.settings
+        x, y = int(self.brain.x), int(self.brain.y)
+        if (x, y) != (s.pet_x, s.pet_y):
+            s.pet_x, s.pet_y = x, y
+            self.ctx.schedule_save()
+
+    def _set(self, key: str, value: object) -> None:
+        setattr(self.ctx.settings, key, value)
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit(key)
+
+    def build_menu(self) -> QMenu:
+        s = self.ctx.settings
+        menu = QMenu()
+        post = self.ctx.bridge.post
+        menu.addAction(tr("开始 / 结束说话")).triggered.connect(lambda: post("toggle", {}))
+        speaker = self.ctx.speaker
+        if speaker is not None:
+            label = tr("停止扬声器通道") if speaker.active() else tr("打开扬声器通道")
+            menu.addAction(label).triggered.connect(lambda: speaker.toggle())
+        menu.addAction(tr("打开主窗口")).triggered.connect(self.open_window)
+        menu.addSeparator()
+        sizes = menu.addMenu(tr("大小"))
+        for key, text in SIZE_LABELS:
+            action = sizes.addAction(tr(text))
+            action.setCheckable(True)
+            action.setChecked(s.pet_size == key)
+            action.triggered.connect(lambda _c=False, k=key: self._set("pet_size", k))
+        for key, text in (("pet_walk", "到处走走"), ("pet_gravity", "站在任务栏上"),
+                          ("pet_bubble", "气泡里显示译文")):
+            action = menu.addAction(tr(text))
+            action.setCheckable(True)
+            action.setChecked(bool(getattr(s, key)))
+            action.triggered.connect(lambda on, k=key: self._set(k, bool(on)))
+        menu.addSeparator()
+        menu.addAction(tr("睡一会儿")).triggered.connect(
+            lambda: self.brain.sleep_now(self.clock()))
+        menu.addAction(tr("收起桌宠")).triggered.connect(
+            lambda: self._set("pet_enabled", False))
+        return menu
+
+    def _menu(self, where: QPoint) -> None:
+        self._open_menu = self.build_menu()     # 留个引用，否则弹出来就被回收
+        self._open_menu.popup(where)
+
+
+assert set(SIZES) == {key for key, _label in SIZE_LABELS}

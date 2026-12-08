@@ -50,7 +50,7 @@ FADE_MS = 200
 #: （`gpulib` 会带进 urllib，也是因此没放在文件顶上）
 UI_MODULES = (
     "..engine", "..telemetry", ".context", ".controllers", ".hold", ".main_window",
-    ".ocr_flow", ".overlay_bar", ".pins", ".startup", ".theme", ".tray", ".updates",
+    ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup", ".theme", ".tray", ".updates",
 )
 
 
@@ -132,6 +132,7 @@ class LcsayQtApp:
         from .main_window import MainWindow
         from .ocr_flow import OcrController
         from .overlay_bar import OverlayDriver
+        from .pet.controller import PetController
         from .pins import SpeakerPinController
         from .startup import StartupController
         from .theme import build_qss
@@ -185,6 +186,8 @@ class LcsayQtApp:
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.ocr = OcrController(self.ctx, parent=self.ctx)
+        self.ctx.pet = PetController(self.ctx, parent=self.ctx)
+        self.ctx.pet.open_window.connect(self.show_window)
         self.tray = TrayController(self.ctx, self.window, self.show_window, self.request_quit,
                                    parent=self.ctx)
         self.updates = UpdateController(self.ctx, self.window, self.quit, parent=self.ctx)
@@ -397,6 +400,8 @@ class LcsayQtApp:
             self.ctx.mute_sync.start()
         if self.ctx.local_api is not None:
             self.ctx.local_api.sync()                # 默认关：关着时什么都不开
+        if self.ctx.pet is not None:
+            self.ctx.pet.sync()
         if self.ctx.vr is not None:
             self.ctx.vr.start()
         QTimer.singleShot(WARM_DELAY_MS, self.window, self._warm_up)
@@ -434,6 +439,8 @@ class LcsayQtApp:
         self.overlay.close()
         self.speaker_pin.close()
         self.ocr.close()
+        if self.ctx.pet is not None:
+            self.ctx.pet.close()                     # 记下它站在哪儿，下面一起存盘
         try:
             self.ctx.save_now()
         except Exception:                       # noqa: BLE001

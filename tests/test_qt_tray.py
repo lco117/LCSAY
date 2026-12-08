@@ -83,11 +83,12 @@ def test_menu_labels_and_actions(setup, monkeypatch):
     ctx, _win, tray, calls = setup
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
     tray.start()
-    assert [a.text() for a in tray.actions.values()][::2] == ["显示窗口", "退出"]
+    assert [a.text() for k, a in tray.actions.items() if k != "toggle"] == ["显示窗口", "桌宠", "退出"]
     events: list[str] = []
     ctx.bridge.engine_event.connect(lambda name, _p: events.append(name))
     for action in tray.actions.values():
         action.trigger()
     assert events == ["toggle"] and calls == ["show", "quit"]
+    assert ctx.settings.pet_enabled                  # 托盘里点一下就打开桌宠
     tray._on_activated(QSystemTrayIcon.ActivationReason.Trigger)
     assert calls[-1] == "show"
