@@ -45,6 +45,10 @@ CREATE TABLE IF NOT EXISTS lines(
     audio_bytes INTEGER NOT NULL DEFAULT 0, person INTEGER, how TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT '', score REAL, vec BLOB, parts TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS lines_session ON lines(session, id);
+CREATE TABLE IF NOT EXISTS events(
+    id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
+    kind TEXT NOT NULL, name TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0);
+CREATE INDEX IF NOT EXISTS events_session ON events(session, ts);
 CREATE INDEX IF NOT EXISTS lines_person ON lines(person);
 CREATE TABLE IF NOT EXISTS people(
     id INTEGER PRIMARY KEY AUTOINCREMENT, name TEXT NOT NULL DEFAULT '',
@@ -174,7 +178,50 @@ class HistoryStore:
         return sid
 
     def session(self, sid: str) -> dict | None:
-        return self._one("SELECT * FROM sessions WHERE id=?", (sid,))
+        row = self._one("SELECT * FROM sessions WHERE id=?", (sid,))
+        if row is not None:
+            self._name_worlds(row)
+        return row
+
+    # ---------- 房间事件 ----------
+    def add_event(self, sid: str, kind: str, name: str, ts: float, count: int = 0) -> int:
+        """`kind`：world 换到某个世界 / join、leave 别人进出。"""
+        return self._run("INSERT INTO events(session, ts, kind, name, count) VALUES(?,?,?,?,?)",
+                         (sid, ts, kind, name, count))
+
+    def set_event_count(self, event: int, count: int) -> None:
+        self._run("UPDATE events SET count=? WHERE id=?", (count, event))
+
+    def events(self, sid: str) -> list[dict]:
+        return self._rows("SELECT * FROM events WHERE session=? ORDER BY ts, id", (sid,))
+
+    def world_segments(self, sid: str) -> list[dict]:
+        """本场依次待过的世界：{id, world, start, end, lines, people}。"""
+        visits = [e for e in self.events(sid) if e["kind"] == "world"]
+        if not visits:
+            return []
+        times = [r["ts"] for r in self._rows("SELECT ts FROM lines WHERE session=?", (sid,))]
+        row = self._one("SELECT ended FROM sessions WHERE id=?", (sid,))
+        ended = float(row["ended"]) if row else 0.0
+        out = []
+        for index, visit in enumerate(visits):
+            start = visit["ts"]
+            following = visits[index + 1]["ts"] if index + 1 < len(visits) else None
+            lines = sum(1 for t in times
+                        if (index == 0 or t >= start) and (following is None or t < following))
+            out.append({"id": visit["id"], "world": visit["name"], "start": start,
+                        "end": following if following is not None else max(ended, start),
+                        "lines": lines, "people": visit["count"]})
+        return out
+
+    def _name_worlds(self, item: dict) -> None:
+        """有进房记录时：自动名用说话最多的那个世界，`worlds` 是去过几个。"""
+        totals: dict[str, int] = {}
+        for part in self.world_segments(item["id"]):
+            totals[part["world"]] = totals.get(part["world"], 0) + part["lines"]
+        if totals:
+            item["world"] = max(totals, key=lambda name: totals[name])
+            item["worlds"] = len(totals)
 
     @staticmethod
     def session_uid(row: dict) -> str:
@@ -217,6 +264,12 @@ class HistoryStore:
             "VALUES(?,?,?,?,?,?,?)",
             (sid, started, ended, str(meta.get("title") or "")[:200], self._next_number(),
              str(meta.get("uid") or ""), str(meta.get("world") or "")[:200]))
+        # 只认换世界的记录：别人的进出不随导出包走
+        for visit in list(meta.get("visits") or [])[:1000]:
+            self._db.execute(
+                "INSERT INTO events(session, ts, kind, name, count) VALUES(?,?,'world',?,?)",
+                (sid, float(visit["ts"]), str(visit["name"])[:200],
+                 max(0, int(visit.get("count") or 0))))
         mapped: dict[str, int] = {}
         top = self._db.execute("SELECT COALESCE(MAX(number),0) AS n FROM people").fetchone()["n"]
         for key, name in people.items():
@@ -270,11 +323,13 @@ class HistoryStore:
             like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             found = ["s.title LIKE ? ESCAPE '\\'",
                      "s.world LIKE ? ESCAPE '\\'",
+                     "EXISTS(SELECT 1 FROM events e WHERE e.session=s.id AND e.kind='world' "
+                     "AND e.name LIKE ? ESCAPE '\\')",
                      "EXISTS(SELECT 1 FROM lines l WHERE l.session=s.id AND "
                      "(l.src LIKE ? ESCAPE '\\' OR l.dst LIKE ? ESCAPE '\\'))",
                      "EXISTS(SELECT 1 FROM lines l JOIN people p ON p.id=l.person "
                      "WHERE l.session=s.id AND p.name LIKE ? ESCAPE '\\')"]
-            args += [like] * 5
+            args += [like] * 6
             digits = text.removeprefix("#").strip()
             if digits.isascii() and digits.isdigit() and len(digits) < 10:
                 found.append("s.number=?")
@@ -292,6 +347,7 @@ class HistoryStore:
             first = self._rows(
                 "SELECT channel, src, person FROM lines WHERE session=? ORDER BY ts, id LIMIT 40",
                 (sid,))
+            self._name_worlds(item)
             item["voices"] = self.voices(sid)
             item["sample"] = [row["src"] for row in first]          # 卡片上猜语言用
         return out
@@ -354,6 +410,7 @@ class HistoryStore:
             for row in self._rows("SELECT audio FROM lines WHERE session=?", (sid,)):
                 self._remove_file(row["audio"])
             self._run("DELETE FROM lines WHERE session=?", (sid,))
+            self._run("DELETE FROM events WHERE session=?", (sid,))
             self._run("DELETE FROM sessions WHERE id=?", (sid,))
             self._drop_orphans()
         shutil.rmtree(self.root / "audio" / sid, ignore_errors=True)

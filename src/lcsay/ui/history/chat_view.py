@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPushButton,
     QScrollArea,
     QSizePolicy,
@@ -42,7 +43,9 @@ from .common import (
     icon_button,
     is_unmarked,
     line_people,
+    presence_text,
     restyle,
+    segment_label,
     session_title,
     size_label,
     star_button,
@@ -58,6 +61,7 @@ LOAD_AT_PX = 80          # 离顶这么近就开始加载
 PANEL_W = 300
 BUBBLE_PAD = 12
 SLIDE_MS = 180
+GROUP_S = 120            # 这么近的几条进出合成一行
 ALL, UNKNOWN, ME = "all", "unknown", "me"
 
 
@@ -230,6 +234,13 @@ class ChatView(QWidget):
         self.count = QLabel("", self)
         self.count.setProperty("role", "dim")
         head.addWidget(self.count)
+        self.worlds_btn = QPushButton("", self)
+        self.worlds_btn.setProperty("kind", "ghost")
+        self.worlds_btn.clicked.connect(self._pick_world)
+        self.worlds_btn.hide()
+        head.addWidget(self.worlds_btn)
+        #: 换世界的分隔条，按事件号找（跳转用）
+        self.dividers: dict[int, QLabel] = {}
         head.addStretch(1)
         self.search = QLineEdit(self)
         self.search.setPlaceholderText(tr("搜索原文和译文"))
@@ -336,6 +347,9 @@ class ChatView(QWidget):
         when = f"{day_label(session['started'])} {clock(session['started'], False)}"
         self.count.setText(f"{when} · {tr('{n} 句', n=len(lines))}")
         self._show_star(bool(session["pinned"]))
+        worlds = int(session.get("worlds") or 0)
+        self.worlds_btn.setVisible(worlds > 1)
+        self.worlds_btn.setText(tr("{n} 个世界", n=worlds) + " ▾")
         self._chips(lines, shown)
         self.panel.refresh(self.sid, lines)
 
@@ -373,13 +387,96 @@ class ChatView(QWidget):
             if stale is not None and stale not in keep:
                 stale.hide()
                 stale.deleteLater()
-        for widget in keep:
+        for widget in self._timeline(visible, keep):
             self.list.addWidget(widget)
             widget.show()
         self.list.addStretch(1)
         container.setUpdatesEnabled(True)
         self._on_playing(self._playing)
         QTimer.singleShot(0, self, lambda: self._settle(stick, position, anchor, offset))
+
+    # ---------- 换世界与进出 ----------
+    def _timeline(self, lines: list[dict], bubbles: list[QWidget]) -> list[QWidget]:
+        """气泡之间插上居中的提示。按人筛选或搜索时只看话，不插。"""
+        self.dividers = {}
+        store = self.hub.store
+        if store is None or self.filter != ALL or self.search.text().strip():
+            return bubbles
+        events = store.events(self.sid)
+        if self._hidden and lines:                  # 更早的还没画出来，它们的提示也先不画
+            events = [e for e in events if e["ts"] >= lines[0]["ts"]]
+        first = next((e["id"] for e in store.events(self.sid) if e["kind"] == "world"), 0)
+        out: list[QWidget] = []
+        group: list[dict] = []
+
+        def flush() -> None:
+            if group:
+                out.append(self._notice(presence_text(group)))
+                group.clear()
+
+        def place(event: dict) -> None:
+            if event["kind"] != "world":
+                if group and event["ts"] - group[0]["ts"] > GROUP_S:
+                    flush()
+                group.append(event)
+                return
+            flush()
+            template = "进入「{world}」" if event["id"] == first else "移动到「{world}」"
+            text = f"{clock(event['ts'], False)} · {tr(template, world=event['name'])}"
+            if event["count"]:
+                text += " · " + tr("房间里已有 {n} 人", n=event["count"])
+            self.dividers[event["id"]] = self._notice(text)
+            out.append(self.dividers[event["id"]])
+
+        at = 0
+        for line, bubble in zip(lines, bubbles, strict=True):
+            while at < len(events) and events[at]["ts"] <= line["ts"]:
+                place(events[at])
+                at += 1
+            flush()
+            out.append(bubble)
+        for event in events[at:]:
+            place(event)
+        flush()
+        return out
+
+    def _notice(self, text: str) -> QLabel:
+        label = QLabel(self.scroller.widget())
+        label.setTextFormat(Qt.TextFormat.PlainText)    # 里面是别人起的名字
+        label.setText(text)
+        label.setProperty("role", "dim")
+        label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        label.setWordWrap(True)
+        return label
+
+    def _pick_world(self) -> None:
+        store = self.hub.store
+        if store is None:
+            return
+        menu = QMenu(self)
+        for part in store.world_segments(self.sid):
+            action = menu.addAction(segment_label(part).replace("&", "&&"))
+            action.triggered.connect(lambda _c=False, p=part: self.jump_to(p))
+        menu.popup(self.worlds_btn.mapToGlobal(self.worlds_btn.rect().bottomLeft()))
+
+    def jump_to(self, part: dict) -> None:
+        store = self.hub.store
+        if store is None:
+            return
+        self.filter = ALL
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        after = sum(1 for x in store.lines(self.sid) if x["ts"] >= part["start"])
+        self.limit = max(self.limit, after + 1)
+        self.refresh()
+        QTimer.singleShot(0, self, lambda: self._scroll_to(part["id"]))
+
+    def _scroll_to(self, event: int) -> None:
+        label = self.dividers.get(event)
+        if label is not None:
+            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+            self.scroller.verticalScrollBar().setValue(label.y())
 
     def _settle(self, stick: bool, position: int, anchor: int | None,
                 offset: int | None) -> None:

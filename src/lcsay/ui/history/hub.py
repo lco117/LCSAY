@@ -27,7 +27,8 @@ from ...i18n import tr
 from ...speakers import NEW_PERSON, AssignResult
 from ..context import AppContext
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR, person_color, person_name
-from .common import avatar_text
+from ..widgets.controls import Combo
+from .common import avatar_text, segment_label
 from .player import Clip, PlayerBar
 
 if TYPE_CHECKING:
@@ -401,6 +402,19 @@ class Hub(QObject):
             edit = QLineEdit(session["title"], card)
             edit.setObjectName("SessionName")
             edit.setMaxLength(60)
+            parts = store.world_segments(sid) if store is not None else []
+            if parts:
+                pick = Combo(card)
+                pick.setObjectName("SessionWorld")
+                pick.addItem(tr("用去过的世界名…"), "")
+                for part in parts:
+                    pick.addItem(segment_label(part), part["world"])
+                def use(_index: int, box: Combo = pick) -> None:
+                    if box.currentData():
+                        edit.setText(str(box.currentData()))
+
+                pick.activated.connect(use)
+                column.addWidget(pick)
             column.addWidget(edit)
             row = QHBoxLayout()
             row.addStretch(1)
@@ -421,7 +435,7 @@ class Hub(QObject):
             edit.returnPressed.connect(accept)
             QTimer.singleShot(0, edit, edit.setFocus)
 
-        host.show_card(build, width=420, escape=host.close_card)
+        host.show_card(build, width=460, escape=host.close_card)
 
     def apply_title(self, sid: str, title: str) -> None:
         if self.store is not None:

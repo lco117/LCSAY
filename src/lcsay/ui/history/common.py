@@ -53,9 +53,38 @@ def auto_title(names: Sequence[str], texts: Sequence[str]) -> str:
 
 def session_title(session: dict, names: Sequence[str], texts: Sequence[str]) -> str:
     """「#编号 名字」。"""
-    name = (session.get("title") or session.get("world")
+    world = session.get("world")
+    if world and int(session.get("worlds") or 0) > 1:
+        world = tr("{world} 等 {n} 个世界", world=world, n=session["worlds"])
+    name = (session.get("title") or world
             or auto_title(names, texts) or tr("会话"))
     return f"#{session['number']}  {name}"
+
+
+def segment_label(part: dict) -> str:
+    """「世界名 · 21:34–22:10 · 18 句 · 12 人」。"""
+    text = (f"{part['world']} · {clock(part['start'], False)}–{clock(part['end'], False)}"
+            f" · {tr('{n} 句', n=part['lines'])}")
+    if part["people"]:
+        text += " · " + tr("{n} 人", n=part["people"])
+    return text
+
+
+def _names(names: list[str]) -> str:
+    text = "、".join(names[:4])
+    return text if len(names) <= 4 else tr("{names} 等 {n} 人", names=text, n=len(names))
+
+
+def presence_text(events: list[dict]) -> str:
+    """挨在一起的几条进出合成一行。"""
+    parts = [clock(events[0]["ts"], False)]
+    joined = list(dict.fromkeys(e["name"] for e in events if e["kind"] == "join"))
+    left = list(dict.fromkeys(e["name"] for e in events if e["kind"] == "leave"))
+    if joined:
+        parts.append(tr("{names} 加入了", names=_names(joined)))
+    if left:
+        parts.append(tr("{names} 离开了", names=_names(left)))
+    return " · ".join(parts)
 
 
 def duration_label(seconds: float) -> str:

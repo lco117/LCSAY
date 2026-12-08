@@ -31,7 +31,8 @@ def test_join_leave_and_myself_is_excluded():
                  joined("我", "me"), joined("阿月", "a"), joined("Bob (alt)", "b"),
                  joined("carol"), line("OnPlayerLeftRoom")):
         state.feed(text)
-    assert state.room() == Room("猫咖", ("Bob (alt)", "carol", "阿月"))
+    room = state.room()
+    assert (room.world, room.players) == ("猫咖", ("Bob (alt)", "carol", "阿月"))
     state.feed(left("阿月", "a"))
     state.feed(left("carol"))
     assert state.room().players == ("Bob (alt)",)

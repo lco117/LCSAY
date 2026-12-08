@@ -161,7 +161,10 @@ def export_sessions(store: HistoryStore, sids: Sequence[str], dest: str | os.Pat
                 uid = package_uid(row)
                 meta = {"uid": uid, "id": sid, "started": row["started"], "ended": row["ended"],
                         "title": row["title"], "number": row["number"],
-                        "world": row["world"]}
+                        "world": row["world"],
+                        # 换世界的记录带走，别人的进出（join / leave）不带
+                        "visits": [{"ts": e["ts"], "name": e["name"], "count": e["count"]}
+                                   for e in store.events(sid) if e["kind"] == "world"]}
                 pack.writestr(f"{folder}/session.json", json.dumps(
                     {"session": meta, "people": names, "lines": out_lines},
                     ensure_ascii=False))

@@ -1,7 +1,8 @@
 """只读 VRChat 自己写的日志，得到「现在在哪个世界、房间里有谁」。
 
-不联网、不登录、不写任何东西。名单只放在内存里；日志内容和里面的名字也不写进
-本程序的日志。默认关（`vrchat_roster_enabled`）。
+不联网、不登录、不改 VRChat 的任何东西。名单只放在内存里（别人的进出要另开
+`vrchat_events_enabled` 才记进会话历史）；日志内容和里面的名字不写进本程序的日志。
+默认关（`vrchat_roster_enabled`）。
 """
 
 from __future__ import annotations
@@ -11,6 +12,7 @@ import os
 import re
 import threading
 import time
+from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
@@ -24,10 +26,13 @@ CHUNK = 1 << 20
 MAX_LINE = 4096
 NAME_MAX = 40
 WORLD_MAX = 60
+#: 到达房间后这么多秒内冒出来的人算「本来就在」，不算新加入
+SETTLE_S = 5.0
+MAX_EVENTS = 2000
 
 #: 只认行首时间戳后面紧跟的 [Behaviour] 行：别的内容里夹着同样的字不算
 _LINE = re.compile(
-    r"^\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d \w+\s+-\s+"
+    r"^(?P<ts>\d{4}\.\d\d\.\d\d \d\d:\d\d:\d\d) \w+\s+-\s+"
     r"(?:\[Behaviour\] (?P<body>.*)|(?P<quit>VRCApplication: (?:HandleApplicationQuit|OnApplicationQuit)).*)$")  # noqa: E501
 _PLAYER = re.compile(r"^OnPlayer(?P<what>Joined|Left) (?P<name>.+?)(?: \((?P<uid>usr_[^)]*)\))?$")
 _LOCAL = re.compile(r'^Initialized PlayerAPI "(?P<name>.*)" is local$')
@@ -43,21 +48,44 @@ def log_dir() -> Path:
 class Room:
     world: str = ""
     players: tuple[str, ...] = ()       # 不含自己，按名字排好
+    arrived_at: float = 0.0             # 真正进到房间的时刻；还在加载为 0
+    present: int = 0                    # 进房时本来就在的人数
+
+
+#: (时刻, "join" / "leave", 名字)
+Event = tuple[float, str, str]
+
+
+def _stamp(text: str) -> float:
+    try:
+        return time.mktime(time.strptime(text, "%Y.%m.%d %H:%M:%S"))
+    except (ValueError, OverflowError):
+        return 0.0
 
 
 class RoomState:
     """一行一行喂日志，攒出当前房间。"""
 
     def __init__(self) -> None:
+        self.events: deque[Event] = deque(maxlen=MAX_EVENTS)
         self.reset()
+
+    def drain(self) -> list[Event]:
+        out = list(self.events)
+        self.events.clear()
+        return out
 
     def reset(self) -> None:
         self.world = ""
         self.me = ""
+        self.arrived_at = 0.0
+        self.present = 0
         self._players: dict[str, str] = {}      # usr id（没有就用名字）-> 名字
 
     def _leave_room(self) -> None:
         self.world = ""
+        self.arrived_at = 0.0
+        self.present = 0
         self._players.clear()
 
     def feed(self, line: str) -> None:
@@ -76,16 +104,31 @@ class RoomState:
         elif player := _PLAYER.match(body):
             name = player["name"].strip()
             key = player["uid"] or name
+            short = name[:NAME_MAX]
             if player["what"] == "Joined":
-                self._players[key] = name[:NAME_MAX]
-            else:
-                self._players.pop(key, None)
+                new = key not in self._players
+                self._players[key] = short
+                if self.arrived_at:
+                    at = _stamp(found["ts"])
+                    if at - self.arrived_at <= SETTLE_S:
+                        self.present = len(self._others())
+                    elif new and short != self.me:
+                        self.events.append((at, "join", short))
+            # 自己退房时日志会把所有人再报一遍离开：名单已清空，pop 不到就不记
+            elif self._players.pop(key, None) and self.arrived_at and short != self.me:
+                self.events.append((_stamp(found["ts"]), "leave", short))
         elif local := _LOCAL.match(body):
             self.me = local["name"].strip()[:NAME_MAX]
+            if self.world and not self.arrived_at:
+                self.arrived_at = _stamp(found["ts"])
+                self.present = len(self._others())
+
+    def _others(self) -> set[str]:
+        return {n for n in self._players.values() if n and n != self.me}
 
     def room(self) -> Room:
-        names = {n for n in self._players.values() if n and n != self.me}
-        return Room(self.world, tuple(sorted(names, key=str.casefold)))
+        return Room(self.world, tuple(sorted(self._others(), key=str.casefold)),
+                    self.arrived_at, self.present)
 
 
 class LogTail:
@@ -138,8 +181,10 @@ class LogTail:
 class VRChatRoster:
     """开关开着时在后台跟日志；`room()` 随时给一份快照。"""
 
-    def __init__(self, enabled: Callable[[], bool], folder: Path | None = None) -> None:
+    def __init__(self, enabled: Callable[[], bool], folder: Path | None = None,
+                 on_update: Callable[[Room, list[Event]], None] | None = None) -> None:
         self._enabled = enabled
+        self._on_update = on_update
         self._folder = folder
         self._lock = threading.Lock()
         self._room = Room()
@@ -177,11 +222,17 @@ class VRChatRoster:
             try:
                 tail.poll(stop.is_set)
                 room = tail.room()
+                events = tail.state.drain()
             except OSError as exc:
                 log.debug("读 VRChat 日志失败：%s", type(exc).__name__)
-                room = Room()
+                room, events = Room(), []
             with self._lock:
                 if stop.is_set():
                     break
                 self._room = room
+            if self._on_update is not None:
+                try:
+                    self._on_update(room, events)
+                except Exception as exc:  # noqa: BLE001 - 记录失败不能停掉名单
+                    log.warning("记录房间变化失败：%s", type(exc).__name__)
             stop.wait(POLL_S)

@@ -225,7 +225,14 @@ With speaker identification on:
 **VRChat instance list** (off by default): turn it on under speaker identification on the Speaker
 channel page and the app reads VRChat's local log. In the session being recorded, “Who is this?” and
 the avatar menu let you pick a name from the room, and sessions you haven't renamed use the world
-name. No network, no login, and the list is not saved.
+name. No network, no login.
+
+With the instance list on, session history marks each world change with its time and how many people were
+already there. When a session spans several worlds, its automatic name uses the one you talked in most, the
+“N worlds” button next to the title jumps to each part, and renaming lets you pick one. A separate switch,
+“Record others joining and leaving in session history” (off by default), also shows who came and went; those
+records stay on this PC and are left out of exports. Only changes while the app is running, after the session's
+first line, are recorded; older sessions cannot be filled in.
 
 See [Privacy and data flow](PRIVACY.md) for what is stored and how it is cleaned up.
 

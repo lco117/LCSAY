@@ -22,7 +22,7 @@ from .history_store import RATE, HistoryStore, history_dir
 from .speakers import AssignResult, SpeakerBook, make_part
 from .vad import SileroVadModel, default_model_path, trim_silence
 from .voiceprint import STATUS_MULTI, VoiceModels
-from .vrchat_log import VRChatRoster
+from .vrchat_log import Room, VRChatRoster
 
 log = logging.getLogger("journal")
 
@@ -54,8 +54,13 @@ class Journal:
         self._closing = False
         self._saved = 0
         self._world_set = False
+        self._started = 0.0                       # 本场第一句的时刻
+        self._visit: tuple[str, float] | None = None
+        self._visit_row = 0
+        self._present = 0
         #: VRChat 房间名单（开关关着时什么都不读）
-        self.roster = VRChatRoster(lambda: self._flag("vrchat_roster_enabled"))
+        self.roster = VRChatRoster(lambda: self._flag("vrchat_roster_enabled"),
+                                   on_update=self._on_room)
 
     # ---------- 基础 ----------
     def _flag(self, name: str) -> bool:
@@ -108,17 +113,51 @@ class Journal:
             with self._lock:
                 if not self._session:
                     self._session = self.store.new_session()
+                    self._started = time.time() - seconds
             number = self.store.add_line(self._session, channel, text,
                                          ts=time.time() - seconds, seconds=seconds)
             if not self._world_set and (world := self.roster.room().world):
                 self.store.set_world(self._session, world)
                 self._world_set = True
+            self._record_world(self.roster.room())
         except Exception as exc:  # noqa: BLE001 - 记录失败不能影响出字
             log.warning("写会话记录失败：%s", exc)
             return None
         if pcm is not None:                   # 没音频的句子等译文回来时再通知界面
             self._submit(("audio", number, channel, pcm))
         return number
+
+    # ---------- VRChat 房间 ----------
+    def _record_world(self, room: Room) -> bool:
+        """换了房间就记一笔；同一次进房只更新「本来就在几人」。返回有没有写库。"""
+        with self._lock:
+            if not self._session or not room.arrived_at or not room.world:
+                return False
+            visit = (room.world, room.arrived_at)
+            if visit != self._visit:
+                self._visit, self._present = visit, room.present
+                self._visit_row = self.store.add_event(
+                    self._session, "world", room.world,
+                    max(room.arrived_at, self._started), room.present)
+                return True
+            if room.present != self._present:
+                self._present = room.present
+                self.store.set_event_count(self._visit_row, room.present)
+                return True
+            return False
+
+    def _on_room(self, room: Room, events: list) -> None:
+        """名单线程每轮调一次。别人的进出只在单独的开关打开时记。"""
+        if self._closing or not self._session or not self._flag("history_enabled"):
+            return
+        changed = self._record_world(room)
+        if self._flag("vrchat_events_enabled"):
+            for ts, kind, name in events:
+                if ts >= self._started:
+                    self.store.add_event(self._session, kind, name, ts)
+                    changed = True
+        if changed:
+            self._changed()
 
     def translated(self, line: int, dst: str) -> None:
         try:

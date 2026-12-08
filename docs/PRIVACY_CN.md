@@ -17,7 +17,8 @@ SenseVoice）后音频不出本机。** 识别出来的文字都会出网（除�
 | 会话历史（每句文字、时间、通道、标记） | 不联网 | `%LOCALAPPDATA%\LCSAY\history\history.db`（SQLite，不加密） | 「会话历史 → 记录设置」关掉「记录会话历史」；已记的可按场删除 |
 | 每句录音（默认关） | 不联网 | `history\audio\`（16 kHz WAV，不加密）；默认保留 30 天、总量最多 2 GB，可改，可按场设为永久 | 同页「保存每句录音」 |
 | 别人声音的声纹与试听片段（默认关） | 不联网 | 声纹向量在 `history.db`，每条配一段几秒的试听音频在 `history\voices\` | 「扬声器通道」页「识别扬声器通道的说话人」；每条样本、每个人都能删 |
-| VRChat 房间名单与世界名（默认关） | 不联网 | 名单只在内存里；你点选的名字、会话的世界名在 `history.db` | 「扬声器通道」页「读取 VRChat 房间名单」；开着时只读本机的 VRChat 日志文件 |
+| VRChat 房间名单与世界名（默认关） | 不联网 | 名单只在内存里；你点选的名字、换世界的时刻与进房人数在 `history.db` | 「扬声器通道」页「读取 VRChat 房间名单」；开着时只读本机的 VRChat 日志文件 |
+| 别人进出房间的名字与时间（默认关） | 不联网；导出会话时不带 | `history.db`，删除会话时一起删 | 「扬声器通道」页「把别人进出房间记进会话历史」 |
 | `api_key` / `deepl_api_key` / `google_api_key` / `fish_api_key` / `update_token` | 只随请求发给对应服务 | `config.json`，用 **Windows DPAPI** 加密（`dpapi:` 前缀），绑定当前账户 | 清空设置项即删除 |
 | 配置文件与日志 | 不联网 | `%LOCALAPPDATA%\LCSAY\`，ACL 已收紧到「本账户 + SYSTEM + 管理员」 | 删目录即可 |
 
