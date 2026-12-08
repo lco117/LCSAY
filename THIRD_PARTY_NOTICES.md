@@ -38,6 +38,7 @@
 | PP-OCRv6 small det / rec ONNX（`PaddlePaddle`） | — | Apache-2.0 | 图像识别模型 |
 | CAM++ 声纹模型 ONNX（[3D-Speaker](https://github.com/modelscope/3D-Speaker)，经 sherpa-onnx 发布页分发） | — | Apache-2.0 | 说话人识别 |
 | [pyannote segmentation-3.0](https://huggingface.co/pyannote/segmentation-3.0) ONNX（经 sherpa-onnx 发布页分发） | 3.0 | MIT | 判断一句里是否多人、在哪换人 |
+| [janome](https://github.com/mocobeta/janome)（含 mecab-ipadic 词典） | 0.5.2 | Apache-2.0（词典沿用 IPADIC 许可） | 日语注音；按需从 PyPI 镜像下载，不随发行包带 |
 | VB-CABLE 驱动包（VB-Audio，[www.vb-cable.com](https://www.vb-cable.com)） | Pack46 | 捐赠软件（donationware），作者允许原样复制传播；见包内 readme.txt | 同声传译的虚拟声卡。「一键安装」下载原样的官方压缩包（先走本项目官网的原样转存，不通再回官网，两边都要对上钉死的 sha256），再打开它自己的安装程序；不静默安装、不并入本软件的安装流程。VB-CABLE 是捐赠软件，欢迎到官网支持作者 |
 
 ## Qt 与 PySide6（LGPL-3.0）

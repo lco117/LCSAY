@@ -126,10 +126,6 @@ class TranslatePage(Page):
         card = Card("译文格式", parent=self)
         form = FormBuilder(ctx, card.grid, card)
         form.check("show_source", "译文后面带上原文（译文 (原文)）")
-        form.check("pinyin_enabled", "中文译文带拼音（中文 / 拼音 / (原文) 分三行）")
-        form.text_area("pinyin_overrides", "拼音纠正", rows=3)
-        form.hint("纠错一行一个，如 重庆=chóng qìng。",
-                  more='只在目标语言是中文时生效。读错的词一行写一个：重庆=chóng qìng（也认 chong2 qing4）。扬声器窗口的拼音开关在「扬声器通道」页。')  # noqa: E501
         self.body.addWidget(card)
         note = QLabel(tr("默认接口免费、不用 Key；也可以换成自己的网关。"), self)
         note.setProperty("role", "hint")

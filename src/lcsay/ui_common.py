@@ -102,7 +102,7 @@ def _row_detail(item: dict, collapse_hint: str = COLLAPSE_HINT) -> str:
     out.append(tr("原文：{body}", body=item.get("src") or ""))
     out.append(tr("译文：{body}", body=item.get("dst") or ""))
     if item.get("roman"):
-        out.append(tr("拼音：{body}", body=item["roman"]))
+        out.append(tr("注音：{body}", body=item["roman"]))
     out.append("")
     payloads = item.get("chatbox") or []
     if not payloads:

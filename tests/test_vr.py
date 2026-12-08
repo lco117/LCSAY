@@ -564,7 +564,7 @@ def test_status_dot_only_when_enabled(window, ctx):
 
 
 def test_sidebar_and_status_bar_fit_the_minimum_window(window, qtbot):
-    """十一个页签加底部状态条：窗口缩到最小时谁也不能被挤出去或压扁。"""
+    """十四个页签加底部状态条：窗口缩到最小时谁也不能被挤出去或压扁。"""
     from lcsay.ui.main_window import MIN_SIZE
     from lcsay.ui.widgets.sidebar import ITEM_HEIGHT
 

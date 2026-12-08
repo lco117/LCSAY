@@ -37,8 +37,9 @@ def window(qtbot, tmp_path, monkeypatch):
 def test_sidebar_tabs(window):
     labels = [label for _icon, label in window.sidebar._items]
     assert labels == ["首页", "会话历史", "统计", "语音识别", "扬声器通道", "同声传译", "热词表",
-                      "屏幕翻译", "翻译服务", "发送与悬浮条", "VR 头显", "日志", "通用与关于"]
-    assert window.stack.count() == len(PAGES) == 13
+                      "屏幕翻译", "翻译服务", "发送与悬浮条", "注音",
+                      "VR 头显", "日志", "通用与关于"]
+    assert window.stack.count() == len(PAGES) == 14
 
 
 def test_pages_are_built_on_first_visit(window):

@@ -127,7 +127,7 @@ and translated.
   hotword list.
 - **Small** — ~40 MB installer; about 100 MB of RAM before the model loads; runs on CPU if the game needs the GPU.
 - **Your chatbox, your way** — translation only or with the original; new lines, spaces or run-on;
-  pīnyīn; "typing…" indicator.
+  pinyin for Chinese, romaji or kana for Japanese; "typing…" indicator.
 - **Hands-free in game** — VRChat mute sync by default: unmute to talk, mute to stop; or switch to
   hotkey toggle or push-to-talk (mouse side buttons work).
 - **Translation style** — as is, tactful, catgirl, tsundere, or your own; only the translation changes.

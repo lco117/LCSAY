@@ -708,9 +708,12 @@ class Settings:
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_dwell_s: float = 5.0            # 翻页时每页停留秒数（单页仍走长度动态值）
     show_source: bool = True             # 显示「译文 (原文)」
-    pinyin_enabled: bool = False         # 麦克风：中文译文下面带一行拼音
-    speaker_pinyin_enabled: bool = False  # 扬声器窗口：同上
+    # 注音开关沿用拼音时代的字段名，老配置不用迁移
+    pinyin_enabled: bool = False         # 麦克风：中文 / 日语译文下面带一行注音
+    speaker_pinyin_enabled: bool = False  # 扬声器窗口：同上，日语原文也注
     pinyin_overrides: str = ""           # 用户词典，一行一个「词=pīn yīn」
+    ja_reading: str = "romaji"           # 日语注法：romaji 罗马字 / kana 平假名
+    ja_overrides: str = ""               # 日语读音纠正，一行一个「词=かな」
     separator: str = "nl"                # nl = 一句一行；space = 空格隔开；none = 直接接在后面
 
     # ---- 更新 ----
@@ -915,6 +918,9 @@ class Settings:
         self.vr_bar_distance = _clampf(self.vr_bar_distance, 0.5, 3.0)
         self.vr_ocr_radius = _clampf(self.vr_ocr_radius, 0.08, 0.3)
         self.vr_speaker_width = _clampf(self.vr_speaker_width, 0.15, 1.2)
+        if self.ja_reading not in ("romaji", "kana"):
+            self.ja_reading = "romaji"
+        self.ja_overrides = str(self.ja_overrides or "")
         if self.vr_speaker_mode not in ("off", "wrist", "head", "world"):
             self.vr_speaker_mode = "off"
         self.vr_bar_drop = _clampf(self.vr_bar_drop, -0.8, 0.8)

@@ -12,6 +12,7 @@ import re
 import threading
 from collections.abc import Callable
 
+from . import furigana, ja_dict
 from .paths import asset_path
 from .zhconv import base_lang, has_kana_or_hangul, to_simplified
 
@@ -208,7 +209,7 @@ def to_pinyin(text: str, overrides: str = "") -> str:
 
 
 def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
-    """这一路要不要带拼音：开关打开且输出语言是中文。屏幕文字不带。
+    """这一路要不要带注音：开关打开且输出语言是中文（拼音）或日语（读音）。屏幕文字不带。
 
     气泡双语时麦克风这路不注音：两种译文加拼音，144 字的气泡放不下。
     """
@@ -218,7 +219,31 @@ def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
             "speaker": ("speaker_pinyin_enabled", "speaker_target_lang")}.get(channel)
     if keys is None or not getattr(cfg, keys[0], False):
         return None
-    if base_lang(str(getattr(cfg, keys[1], "") or "")) != "zh":
+    lang = base_lang(str(getattr(cfg, keys[1], "") or ""))
+    if lang == "ja":
+        return _japanese(cfg)
+    if lang != "zh":
         return None
     overrides = str(getattr(cfg, "pinyin_overrides", "") or "")
     return lambda text: to_pinyin(text, overrides)
+
+
+def _japanese(cfg: object) -> Callable[[str], str] | None:
+    if not ja_dict.installed():
+        return None
+    style = str(getattr(cfg, "ja_reading", "romaji") or "romaji")
+    overrides = str(getattr(cfg, "ja_overrides", "") or "")
+    return lambda text: furigana.annotate(text, style, overrides)
+
+
+def for_source(cfg: object, channel: str, text: str) -> str:
+    """扬声器窗口里给对方说的日语**原文**注音；其它情况返回空串。"""
+    if channel != "speaker" or not getattr(cfg, "speaker_pinyin_enabled", False):
+        return ""
+    if base_lang(str(getattr(cfg, "speaker_target_lang", "") or "")) == "ja":
+        return ""                       # 译文就是日语，注译文那一行就够了
+    spoken = str(getattr(cfg, "speaker_source_lang", "") or "")
+    if base_lang(spoken) != "ja" and not furigana.is_japanese(text):
+        return ""
+    annotate = _japanese(cfg)
+    return annotate(text) if annotate else ""

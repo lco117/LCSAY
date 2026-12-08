@@ -49,7 +49,7 @@
    不记 IP、设备或账户标识；`update_home = "none"` 或 `LCSAY_UPDATE_HOME=none` 关闭中转。
 3. **你点了下载才发生的**：识别模型（ModelScope → hf-mirror → Hugging Face）、图像识别与本地
    翻译模型（ModelScope）、说话人识别模型与本地翻译运行时（GitHub，经上面的代理）、显卡加速库（清华 → 阿里 →
-   腾讯 → 中科大 → PyPI 官方源）、VB-CABLE 驱动包（`lcsay.lamacoco.live` 原样转存 → VB-Audio 官网）。
+   腾讯 → 中科大 → PyPI 官方源）、日语注音词典（janome，同显卡加速库的 PyPI 镜像）、VB-CABLE 驱动包（`lcsay.lamacoco.live` 原样转存 → VB-Audio 官网）。
    每个文件都钉了大小与 SHA-256，对不上不落盘。VB-CABLE 核对通过后会请求管理员权限打开它自己的安装程序。
 
 4. **匿名使用统计**（默认开启，「关于」页可关）：发到 `lcsay.lamacoco.live`，含随机安装编号、版本、

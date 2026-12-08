@@ -25,7 +25,7 @@ SenseVoice）后音频不出本机。** 识别出来的文字都会出网（除�
 
 - **匿名使用统计默认开启**，可在「通用与关于」页关掉；发送的全部字段见 [TELEMETRY.md](TELEMETRY.md)。
   不含音频、原文、译文和密钥。会连出去的还有：你配的翻译端点、更新检查与下载，以及你点了
-  下载才发生的 VB-CABLE 驱动包（`lcsay.lamacoco.live` 原样转存，不通回 VB-Audio 官网）、模型（含说话人识别模型：打开识别后第一次用扬声器通道会自动下载）/ 运行时 / 显卡加速库下载（ModelScope、Hugging Face 及其镜像、GitHub
+  下载才发生的日语注音词典（PyPI 镜像）、VB-CABLE 驱动包（`lcsay.lamacoco.live` 原样转存，不通回 VB-Audio 官网）、模型（含说话人识别模型：打开识别后第一次用扬声器通道会自动下载）/ 运行时 / 显卡加速库下载（ModelScope、Hugging Face 及其镜像、GitHub
   及其代理、PyPI 镜像；每个文件都钉了 SHA-256）。更新检查先走 `lcsay.lamacoco.live`（一个
   Cloudflare Worker，转发 GitHub 的版本信息与 `SHA256SUMS.txt` / `.sig`，失败再退回镜像和
   GitHub）。更新检查只按**日期 × 版本号 × 类型**累加计数；使用统计另带随机安装编号和系统、

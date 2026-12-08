@@ -14,7 +14,7 @@ Switching it off sends one last `telemetry_disabled`, discards anything queued, 
 
 ## Never sent
 
-- microphone or speaker audio, recognized text, translations, history, hotwords, pinyin dictionary;
+- microphone or speaker audio, recognized text, translations, history, hotwords, pinyin and Japanese reading corrections;
 - screenshots or screen-OCR content;
 - API keys, the update token, error messages, file paths, user or device names, hardware serial numbers;
 - addresses and model names of custom translation endpoints (reported as `custom`).

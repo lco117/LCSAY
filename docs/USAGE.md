@@ -137,9 +137,9 @@ translation.
 
 ### UI and themes
 
-Thirteen pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
+fourteen pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
 recognition, Speaker channel, Interpreter, Hotwords, Screen translation, Translation service**; under "Display & send"
-**Send & overlay, VR headset**; under "App" **Log, General & about**. It collapses to icons. Dark and light themes, toggled in the title bar,
+**Send & overlay, Readings, VR headset**; under "App" **Log, General & about**. It collapses to icons. Dark and light themes, toggled in the title bar,
 dark by default.
 
 Dark:
@@ -277,11 +277,17 @@ translating, and tilted lines (signs, posters) are read too. Its models (about 3
 List friends' nicknames, names and game titles on the Hotwords page and recognition will spell
 them your way. Off by default.
 
-### Pinyin and Traditional Chinese
+### Readings and Traditional Chinese
 
-- When the target is Chinese, the Translation service page can add pinyin: the chatbox and clipboard get
-  three lines, "Chinese / pīnyīn / (original)". The speaker window has its own switch on the
-  Speaker channel page. Fix a wrong reading in the corrections box, one per line: `重庆=chóng qìng`.
+The **Readings** page, under "Display & send":
+
+- **Where**: the VRChat bubble (and clipboard) gets three lines, "translation / reading / (original)"; the
+  speaker window has its own switch. The bubble annotates translations only; the speaker window also
+  annotates Japanese spoken by others. No readings while the bubble is bilingual.
+- **Chinese** gets pinyin. Fix a wrong reading in the corrections box, one per line: `重庆=chóng qìng`.
+- **Japanese** gets romaji or hiragana after you download the dictionary on that page (about 19 MB,
+  112 MB unpacked). Names and words with several readings are often wrong; correct them like `一人=ひとり`.
+- The preview box at the bottom shows the result as you type.
 - Choosing "Traditional Chinese" as source converts recognized text to Taiwan Traditional; as
   target the translation comes out in Taiwan Traditional.
 

@@ -28,7 +28,7 @@ A few honest notes:
   field is listed in [TELEMETRY_EN.md](TELEMETRY_EN.md). No audio, text, translations or keys.
   Other outbound connections are: the
   translation endpoint you configured; the update check and download; and, only when you click
-  download, the VB-CABLE driver package (an unmodified copy on `lcsay.lamacoco.live`, falling back to
+  download, the Japanese reading dictionary (PyPI mirrors), the VB-CABLE driver package (an unmodified copy on `lcsay.lamacoco.live`, falling back to
   VB-Audio), the models (including speaker identification, which downloads when first needed after you turn it on), the local-translation runtime and the GPU library (ModelScope, Hugging
   Face and its mirror, GitHub and its proxies, PyPI mirrors; every file is pinned by SHA-256).
   The update check goes first through `lcsay.lamacoco.live` (a Cloudflare Worker that relays

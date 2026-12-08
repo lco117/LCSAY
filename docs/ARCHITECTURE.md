@@ -109,7 +109,7 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `ui/app.py` | 建 QApplication、字体与样式、把引擎和各控制器串起来、退出收尾 |
 | `ui/context.py` / `ui/bridge.py` | 页面共用的运行时状态、防抖保存；引擎桥 |
 | `ui/window.py` / `ui/main_window.py` | 无边框窗口（`nativeEvent` 保留贴边/缩放/阴影）、侧边栏与页面区 |
-| `ui/pages/` | 十个页面，一页一个模块；设置项经 `ui/forms.py` 直接绑定 `Settings` 字段 |
+| `ui/pages/` | 十四个页面，一页一个模块；设置项经 `ui/forms.py` 直接绑定 `Settings` 字段 |
 | `ui/controllers.py` / `ui/session.py` / `ui/hotkeys.py` | 跨页状态：模型、扬声器通道、本次会话、全局热键 |
 | `ui/status.py` / `ui/mute_sync.py` | 状态点刷新、静音联动 |
 | `ui/dialogs/` | 窗口内浮层宿主、首次设置向导、更新内容、OSC 教程 |
@@ -153,8 +153,9 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `edge_asr.py` | Edge 在线识别（标准库 WebSocket） |
 | `ocr.py` | 屏幕文字检测与识别、折行拼句 |
 | `vad.py` / `audio.py` | 切句 / 采集与重采样 |
-| `chunking.py` | 140 字符装箱、对齐切分、带拼音的三行分页 |
-| `romanize.py` / `zhconv.py` | 拼音（首次使用才加载）/ 简繁转换 |
+| `chunking.py` | 140 字符装箱、对齐切分、带注音的三行分页 |
+| `romanize.py` / `zhconv.py` | 注音开关与拼音（首次使用才加载）/ 简繁转换 |
+| `furigana.py` / `ja_dict.py` | 日语读音（罗马字、假名）/ 词典按需下载与加载 |
 | `gpulib.py` | 显卡加速库按需下载：把内置原生库与下载的 Vulkan 库拼到数据目录，首次 `import transcribe_cpp` 前用 `TRANSCRIBE_LIBRARY` 指过去 |
 | `outputs.py` | OSC、剪贴板、历史 |
 | `osc_in.py` | 接收 VRChat 的 `MuteSelf`（静音联动） |

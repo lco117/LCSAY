@@ -45,6 +45,8 @@ for pkg in ("sounddevice", "opencc", "pypinyin"):
 binaries += collect_dynamic_libs("openvr")
 
 hiddenimports += [
+    # 按需下载的日语词典（janome）在运行时导入，它用到的标准库要先收进来
+    "csv", "gzip", "pickle", "pkgutil", "unicodedata", "zlib",
     # 朗读用的 WinRT 绑定：函数里才导入，静态分析看不全
     "edge_tts",
     "miniaudio",

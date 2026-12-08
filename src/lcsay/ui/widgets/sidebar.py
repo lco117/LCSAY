@@ -26,7 +26,7 @@ EXPANDED_WIDTH = 208
 COLLAPSED_WIDTH = 64
 ITEM_HEIGHT = 36
 ITEM_GAP = 2
-GROUP_HEIGHT = 32              # 分组标题那一行；折叠时在这一行里画一条分隔线
+GROUP_HEIGHT = 24              # 分组标题那一行；折叠时在这一行里画一条分隔线
 INDICATOR_HEIGHT = 22
 ANIM_MS = 180
 

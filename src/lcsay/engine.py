@@ -389,14 +389,21 @@ class Engine:
             log.info("通道统计记录失败：%s", exc)
 
     def _roman(self, text: str, channel: str = "mic") -> str:
-        """这一路开了拼音、输出又是中文时的拼音行；否则空串。"""
+        """这一路开了注音、输出是中文或日语时的注音行；否则空串。"""
         pinyin = romanize.for_channel(self.settings(), channel)
         if pinyin is None:
             return ""
         try:
             return pinyin(text)
         except Exception as exc:  # noqa: BLE001 - 拼音失败不能连累译文
-            log.warning("生成拼音失败：%s", exc)
+            log.warning("生成注音失败：%s", exc)
+            return ""
+
+    def _source_roman(self, text: str, channel: str) -> str:
+        try:
+            return romanize.for_source(self.settings(), channel, text)
+        except Exception as exc:  # noqa: BLE001 - 注音失败不能连累译文
+            log.warning("生成原文注音失败：%s", exc)
             return ""
 
     def clipboard_payload(self, pairs: list[tuple[str, str]] | None = None) -> str:
@@ -488,6 +495,9 @@ class Engine:
             roman = self._roman(text, channel)
             if roman:
                 meta["roman"] = roman
+            source_roman = self._source_roman(src, channel) if src else ""
+            if source_roman:
+                meta["src_roman"] = source_roman
             self.router.deliver(channel, text, meta)
             return None
         if self.router.has("mic"):

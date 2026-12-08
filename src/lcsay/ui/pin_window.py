@@ -220,7 +220,10 @@ class PinFeed(QAbstractListModel):
             return
         target.pairable = False                 # 这一句的配对机会用掉了
         target.line = int(meta.get("line") or target.line)
+        target.src_roman = str(meta.get("src_roman") or "")
         if untranslated:
+            if target.src_roman:
+                self._changed(target)
             return                              # 翻译没出来：只留上面那行原文
         target.dst, target.roman = item, roman
         self._changed(target)
@@ -316,6 +319,8 @@ class PinFeed(QAbstractListModel):
                 prefix = stamp(row.ts) if with_time else ""
                 body = f"{row.speaker}: {row.src}" if row.speaker else row.src
                 out.append(f"{prefix}  {body}" if prefix else body)
+            if row.src_roman:
+                out.append((" " * 10 if with_time else "") + row.src_roman)
             if row.dst:
                 if with_time:
                     out.append(" " * 10 + row.dst)
@@ -431,6 +436,10 @@ class PinDelegate(QStyledItemDelegate):
         layout, h = _layout(text, font, width - left, view.line_h, caret, name)
         parts.append((layout, QPointF(left, top), color))
         y = top + h
+        if row.src_roman:
+            layout, h = _layout(row.src_roman, view.small, width - left, view.line_h)
+            parts.append((layout, QPointF(left, y), view.tokens.dim))
+            y += h
         if row.dst:
             layout, h = _layout(row.dst, view.font, width - view.dst_indent, view.line_h)
             parts.append((layout, QPointF(view.dst_indent, y + 2), view.tokens.accent))

@@ -69,7 +69,7 @@ class SpeakerPage(Page):
         self.window_form = form
         form.check("speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin"))
-        form.check("speaker_pinyin_enabled", "窗口里的中文译文带拼音")
+        form.check("speaker_pinyin_enabled", "窗口里带注音（读法在「注音」页设置）")
         # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
         form.spin("speaker_pin_font_size", "窗口字号", 8, 32, 1)
         form.spin("speaker_pin_line_height", "窗口行高像素", 12, 64, 2)
