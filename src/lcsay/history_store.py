@@ -96,6 +96,36 @@ def unpack_vec(blob: bytes | None) -> np.ndarray | None:
     return None if not blob else np.frombuffer(blob, dtype=np.float32)
 
 
+def rosters(events: Sequence[dict]) -> dict[int, dict]:
+    """按进房记录分段数人：`{进房事件号: {"here": …, "joined": …, "left": …}}`。
+
+    三项依次是进来时就在的、后来加入的、走了的。
+
+    事件要按时间排好。三个都是空列表就是没记下名单。扫一遍就够，长会话实时刷新用得上。
+    """
+    out: dict[int, tuple[list[str], dict, dict]] = {}
+    current: tuple[list[str], dict, dict] | None = None
+    for event in events:
+        if event["kind"] == "world":
+            here: list[str] = []
+            if event["members"]:
+                try:
+                    here = [str(n) for n in json.loads(event["members"])]
+                except (ValueError, TypeError):
+                    here = []
+            current = out[event["id"]] = (here, {}, {})
+        elif current is None:
+            continue
+        elif event["kind"] == "join":
+            if event["name"] not in current[0]:
+                current[1][event["name"]] = None
+            current[2].pop(event["name"], None)
+        elif event["kind"] == "leave":
+            current[2][event["name"]] = None
+    return {visit: {"here": here, "joined": list(joined), "left": list(gone)}
+            for visit, (here, joined, gone) in out.items()}
+
+
 class HistoryStore:
     def __init__(self, root: Path | None = None) -> None:
         self.root = Path(root) if root is not None else history_dir()
@@ -202,29 +232,8 @@ class HistoryStore:
                   (json.dumps(list(names), ensure_ascii=False) if names else "", event))
 
     def room_people(self, sid: str, visit: int) -> dict:
-        """某次进房见到过谁：`{"here": 进来时就在, "joined": 后来加入, "left": 走了的}`。
-
-        三个都是空列表就是没记下名单。
-        """
-        here: list[str] = []
-        joined: dict[str, None] = {}
-        gone: dict[str, None] = {}
-        inside = False
-        for event in self.events(sid):
-            if event["kind"] == "world":
-                inside = event["id"] == visit
-                if inside and event["members"]:
-                    try:
-                        here = [str(n) for n in json.loads(event["members"])]
-                    except (ValueError, TypeError):
-                        here = []
-            elif inside and event["kind"] == "join":
-                if event["name"] not in here:
-                    joined[event["name"]] = None
-                gone.pop(event["name"], None)
-            elif inside and event["kind"] == "leave":
-                gone[event["name"]] = None
-        return {"here": here, "joined": list(joined), "left": list(gone)}
+        """某次进房见到过谁，见 `rosters`。"""
+        return rosters(self.events(sid)).get(visit) or {"here": [], "joined": [], "left": []}
 
     def events(self, sid: str) -> list[dict]:
         return self._rows("SELECT * FROM events WHERE session=? ORDER BY ts, id", (sid,))

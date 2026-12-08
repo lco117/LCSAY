@@ -338,6 +338,14 @@ class PetController(QObject):
     def _menu(self, where: QPoint) -> None:
         self._open_menu = self.build_menu()     # 留个引用，否则弹出来就被回收
         self._open_menu.popup(where)
+        if os.name == "nt":
+            # 桌宠不抢焦点，菜单弹出时我们不在前台：不拉过来的话点别处它不会收
+            try:
+                import ctypes
+
+                ctypes.windll.user32.SetForegroundWindow(int(self._open_menu.winId()))
+            except Exception:                   # noqa: BLE001
+                pass
 
 
 assert set(SIZES) == {key for key, _label in SIZE_LABELS}

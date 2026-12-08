@@ -20,6 +20,7 @@ import logging
 import queue
 import re
 import secrets as _random
+import socketserver
 import threading
 import time
 from collections import deque
@@ -125,6 +126,11 @@ class _Server(ThreadingHTTPServer):
     # Windows 上 SO_REUSEADDR 允许别的进程抢同一个端口：不开
     allow_reuse_address = False
     api: ApiServer
+
+    def server_bind(self) -> None:
+        # 标准库的 HTTPServer 在这里做一次反向域名解析，个别机器上能卡好几秒（我们在界面线程里）
+        socketserver.TCPServer.server_bind(self)
+        self.server_name, self.server_port = HOST, self.server_address[1]
 
 
 class ApiServer:

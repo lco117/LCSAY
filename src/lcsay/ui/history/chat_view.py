@@ -29,6 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ...history_store import rosters
 from ...i18n import tr
 from .. import icons
 from ..theme import current_tokens
@@ -409,7 +410,9 @@ class ChatView(QWidget):
         events = store.events(self.sid)
         if self._hidden and lines:                  # 更早的还没画出来，它们的提示也先不画
             events = [e for e in events if e["ts"] >= lines[0]["ts"]]
-        first = next((e["id"] for e in store.events(self.sid) if e["kind"] == "world"), 0)
+        everything = store.events(self.sid)
+        first = next((e["id"] for e in everything if e["kind"] == "world"), 0)
+        people = rosters(everything)
         out: list[QWidget] = []
         group: list[dict] = []
 
@@ -429,7 +432,7 @@ class ChatView(QWidget):
             text = f"{clock(event['ts'], False)} · {tr(template, world=event['name'])}"
             if event["count"]:
                 text += " · " + tr("房间里已有 {n} 人", n=event["count"])
-            self.dividers[event["id"]] = self._room_notice(event["id"], text)
+            self.dividers[event["id"]] = self._room_notice(event["id"], text, people[event["id"]])
             out.append(self.dividers[event["id"]])
 
         at = 0
@@ -453,9 +456,7 @@ class ChatView(QWidget):
         label.setWordWrap(True)
         return label
 
-    def _room_notice(self, visit: int, text: str) -> RoomNotice:
-        assert self.hub.store is not None
-        people = self.hub.store.room_people(self.sid, visit)
+    def _room_notice(self, visit: int, text: str, people: dict) -> RoomNotice:
         settings = self.hub.ctx.settings
         recording = settings.vrchat_roster_enabled and settings.vrchat_events_enabled
         notice = RoomNotice(text, people, recording, visit in self.rooms_open,
