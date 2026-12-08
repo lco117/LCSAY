@@ -63,7 +63,7 @@ def lang_code(raw: object, fallback: str) -> str:
     if not text:
         return fallback
     if text in ("zh-hant", "zh-tw", "zh-hk", "zh-mo"):
-        return "zh-hant"
+        return "zh-Hant"                         # 语言表里就是这个大小写
     return "auto" if text == "auto" else text.split("-")[0]
 
 

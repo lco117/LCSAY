@@ -77,7 +77,7 @@ def test_translate_speaks_the_deeplx_shape(api):
 
 
 def test_language_codes():
-    assert local_api.lang_code("ZH-HANT", "") == "zh-hant"
+    assert local_api.lang_code("ZH-HANT", "") == "zh-Hant"
     assert local_api.lang_code("EN-US", "") == "en"
     assert local_api.lang_code("", "auto") == "auto"
 
@@ -186,3 +186,11 @@ def test_control_events_cover_every_action():
     from lcsay.ui.local_api_ctl import CONTROL_EVENTS
 
     assert set(CONTROL_EVENTS) == {"say", *local_api.ACTIONS}
+
+
+def test_deepl_codes_land_in_the_real_language_table():
+    from lcsay.settings import LANG_NAMES
+
+    for code in ("ZH", "ZH-HANS", "ZH-HANT", "ZH-TW", "EN-US", "EN-GB", "JA", "KO", "DE",
+                 "FR", "ES", "RU", "PT-BR"):
+        assert local_api.lang_code(code, "") in LANG_NAMES, code
