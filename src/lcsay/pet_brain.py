@@ -160,9 +160,11 @@ class PetBrain:
     def mood(self, now: float) -> str:
         if self.dragging:
             return "dragged"
+        if self.active("poked", now):             # 被戳会蹦起来：空中也还是那张俏皮脸
+            return "poked"
         if self.airborne:
             return "falling"
-        for name in ("petted", "poked", "error", "cheer", "said", "heard", "listening",
+        for name in ("petted", "error", "cheer", "said", "heard", "listening",
                      "thinking", "wave"):
             if self.active(name, now):
                 return name

@@ -178,3 +178,9 @@ def test_saving_while_quitting_does_not_bring_it_back(qtbot, tmp_path, monkeypat
     pet.close()
     ctx.save_now()                                  # 退出流程：收完桌宠才存盘
     assert pet.window is None
+
+
+def test_a_poke_hops_with_a_wink_not_a_scare():
+    b = brain(x=100.0, y=900.0, wander=False)
+    b.poke(0.0)
+    assert b.vy < 0 and b.mood(0.05) == "poked" and b.pose(0.05).eyes == "wink"
