@@ -59,6 +59,8 @@ class HistoryPage(Page):
     def show_sub(self, name: str) -> None:
         if name == "voices":
             self.show_view(self.voices)
+        elif name == "setup":
+            self.show_view(self.setup)
 
     def open_session(self, sid: str) -> None:
         self.stack.setCurrentWidget(self.chat)

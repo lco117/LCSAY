@@ -5,7 +5,8 @@ from PySide6.QtGui import QFontMetricsF
 
 from lcsay.i18n import current_language, set_language, tr
 from lcsay.stats import Stats
-from lcsay.ui.pages.stats import ChannelBars, _font
+from lcsay.ui.pages.stats import ChannelBars
+from lcsay.ui.widgets.stat_charts import font as _font
 
 
 def _stats(tmp_path) -> Stats:

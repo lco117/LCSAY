@@ -296,13 +296,13 @@ class Stats:
         key = max(self.daily, key=lambda k: int(self.daily[k].get("sentences", 0)))
         return (key, int(self.daily[key].get("sentences", 0)))
 
-    def recent_days(self, count: int = 14) -> list[tuple[str, int]]:
-        """最近 N 天（含今天）的句数，缺的那天补 0，方便画柱状图。"""
+    def recent_days(self, count: int = 14, field: str = "sentences") -> list[tuple[str, int]]:
+        """最近 N 天（含今天）的句数 / 字数 / 秒数，缺的那天补 0，方便画柱状图。"""
         out = []
         day = date.today()
         for offset in range(count - 1, -1, -1):
             key = (day - timedelta(days=offset)).isoformat()
-            out.append((key, int(self.daily.get(key, {}).get("sentences", 0))))
+            out.append((key, int(self.daily.get(key, {}).get(field, 0))))
         return out
 
     def channel_summary(self) -> dict:
@@ -363,4 +363,8 @@ class Stats:
             "by_channel": dict(self.by_channel),
             "channels": self.channel_summary(),
             "recent_days": self.recent_days(14),
+            "recent_chars": self.recent_days(14, "chars"),
+            "recent_seconds": self.recent_days(14, "seconds"),
+            "calendar": [(day, count, float(self.daily.get(day, {}).get("seconds", 0)))
+                         for day, count in self.recent_days(MAX_DAYS)],
         }

@@ -9,6 +9,7 @@ from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QFrame, QLabel, QLayout, QSizePolicy, QToolButton, QWidget
 
+from ...history_insights import script_lang
 from ...i18n import tr
 from .. import icons
 from ..theme import current_tokens
@@ -106,19 +107,9 @@ def guess_languages(texts: Sequence[str], limit: int = 3) -> list[str]:
     """按文字种类粗分这场出现过哪些语言（识别结果不带语言标记）。多的在前。"""
     counts: dict[str, int] = {}
     for text in texts:
-        if any("぀" <= ch <= "ヿ" for ch in text):
-            code = "ja"
-        elif any("가" <= ch <= "힣" for ch in text):
-            code = "ko"
-        elif any("Ѐ" <= ch <= "ӿ" for ch in text):
-            code = "ru"
-        elif any("一" <= ch <= "鿿" for ch in text):
-            code = "zh"
-        elif any(ch.isascii() and ch.isalpha() for ch in text):
-            code = "en"
-        else:
-            continue
-        counts[code] = counts.get(code, 0) + 1
+        code = script_lang(text)
+        if code:
+            counts[code] = counts.get(code, 0) + 1
     return sorted(counts, key=lambda c: -counts[c])[:limit]
 
 

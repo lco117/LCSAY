@@ -1,30 +1,36 @@
-"""统计页：八张数字卡、最近 14 天、目标语言分布、分通道统计（环 + 横条）、杂项一行。
+"""统计页：八张数字卡、最近 14 天、目标语言分布、使用日历、活跃时段、常去的世界、常聊的人、
+说和听的语言、分通道统计、杂项一行。
 
-图表用 QPainter 自己画；
+时段 / 世界 / 人 / 语言从会话历史里算（后台线程），其余是 `stats.json` 里的计数。
 """
 
 from __future__ import annotations
 
 import logging
 import math
+import threading
 
-from PySide6.QtCore import QRectF, Qt
-from PySide6.QtGui import QColor, QFont, QFontMetricsF, QPainter, QPen
+from PySide6.QtCore import QRectF, Qt, Signal
+from PySide6.QtGui import QColor, QFontMetricsF, QPainter, QPen
 from PySide6.QtWidgets import (
+    QButtonGroup,
     QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
-    QSizePolicy,
+    QPushButton,
     QVBoxLayout,
     QWidget,
 )
 
+from ...history_insights import collect
 from ...i18n import tr
+from ...settings import LANG_LABELS
 from ...ui_common import CHANNEL_ROWS, _mix
 from ..context import AppContext
 from ..forms import Card
 from ..theme import Tokens, current_tokens
+from ..widgets.stat_charts import NO_DATA, Bars, Chart, Heatmap, RankBars, Slot, font
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.stats")
@@ -33,7 +39,7 @@ CARD_SPECS = (("sentences", "总句数"), ("chars_target", "总字数"),
               ("recording", "累计说话"), ("active_days", "使用天数"),
               ("avg_stt", "平均识别"), ("avg_translate", "平均翻译"),
               ("guard_rejected", "守卫拦截"), ("sessions", "会话数"))
-NO_DATA = "还没有数据：说几句话就有了。"
+TRENDS = (("recent_days", "句数"), ("recent_chars", "字数"), ("recent_seconds", "时长"))
 
 
 def channel_color(key: str, t: Tokens) -> str:
@@ -60,74 +66,7 @@ def fmt_ms(value: float) -> str:
     return f"{round(value or 0)} ms"
 
 
-def _font(px: int, bold: bool = False) -> QFont:
-    font = QFont()
-    font.setPixelSize(px)
-    font.setWeight(QFont.Weight.Medium if bold else QFont.Weight.Normal)
-    return font
-
-
-class _Chart(QWidget):
-    """所有图表的基类：数据变了只调 update()。"""
-
-    def __init__(self, height: int, parent: QWidget | None = None) -> None:
-        super().__init__(parent)
-        self.setMinimumHeight(height)
-        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self.setFixedHeight(height)
-
-    def _empty(self, painter: QPainter, text: str) -> None:
-        painter.setPen(QColor(current_tokens().dim))
-        painter.setFont(_font(13))
-        painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), tr(text))
-
-
-class DayBars(_Chart):
-    """最近 14 天每天的句数。"""
-
-    def __init__(self, parent: QWidget | None = None) -> None:
-        super().__init__(180, parent)
-        self.data: list[tuple[str, int]] = []
-
-    def set_data(self, data: list) -> None:
-        self.data = [(str(day), int(count or 0)) for day, count in (data or [])]
-        self.update()
-
-    def paintEvent(self, _event) -> None:
-        t = current_tokens()
-        painter = QPainter(self)
-        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        if not self.data:
-            self._empty(painter, NO_DATA)
-            return
-        width, height = self.width(), self.height()
-        pad_l, pad_r, pad_t, pad_b = 8, 8, 16, 22
-        plot_w = max(10, width - pad_l - pad_r)
-        plot_h = max(10, height - pad_t - pad_b)
-        peak = max([n for _, n in self.data] + [1])
-        slot = plot_w / len(self.data)
-        bar_w = max(6.0, slot * 0.55)
-        base = pad_t + plot_h
-        painter.setFont(_font(11))
-        for i, (day, count) in enumerate(self.data):
-            x = pad_l + slot * (i + 0.5)
-            bar_h = plot_h * (count / peak) if count else 0
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(t.accent if count else t.alt))
-            painter.drawRoundedRect(QRectF(x - bar_w / 2, base - max(bar_h, 3), bar_w,
-                                           max(bar_h, 3)), 3, 3)
-            painter.setPen(QColor(t.dim))
-            if count:
-                painter.drawText(QRectF(x - 30, base - bar_h - 16, 60, 14),
-                                 int(Qt.AlignmentFlag.AlignCenter), str(count))
-            if i % 2 == 0 or i == len(self.data) - 1:
-                painter.drawText(QRectF(x - 30, base + 4, 60, 16),
-                                 int(Qt.AlignmentFlag.AlignCenter), day[5:])
-        painter.setPen(QPen(QColor(t.border), 1))
-        painter.drawLine(pad_l, base, pad_l + plot_w, base)
-
-
-class LangBars(_Chart):
+class LangBars(Chart):
     """目标语言分布：前 7 种。"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -152,7 +91,7 @@ class LangBars(_Chart):
         for i, (code, count) in enumerate(self.rows):
             y = 6 + i * row_h
             painter.setPen(QColor(t.text))
-            painter.setFont(_font(12, bold=True))
+            painter.setFont(font(12, bold=True))
             painter.drawText(QRectF(4, y, label_w, 16),
                              int(Qt.AlignmentFlag.AlignVCenter), code.upper())
             bar_w = max(3.0, bar_max * (count / peak))
@@ -160,7 +99,7 @@ class LangBars(_Chart):
             painter.setBrush(QColor(t.accent))
             painter.drawRoundedRect(QRectF(label_w, y + 1, bar_w, 14), 3, 3)
             painter.setPen(QColor(t.dim))
-            painter.setFont(_font(12))
+            painter.setFont(font(12))
             painter.drawText(QRectF(label_w + bar_w + 8, y, 60, 16),
                              int(Qt.AlignmentFlag.AlignVCenter), str(count))
 
@@ -199,10 +138,10 @@ class ChannelDonut(QWidget):
         painter.drawEllipse(box)
         if total <= 0:
             painter.setPen(QColor(t.dim))
-            painter.setFont(_font(13))
+            painter.setFont(font(13))
             painter.drawText(QRectF(0, center - 20, self.SIZE, 18),
                              int(Qt.AlignmentFlag.AlignCenter), tr("还没有数据"))
-            painter.setFont(_font(12))
+            painter.setFont(font(12))
             painter.drawText(QRectF(0, center + 2, self.SIZE, 18),
                              int(Qt.AlignmentFlag.AlignCenter), tr("说几句话就有了"))
             return
@@ -217,16 +156,16 @@ class ChannelDonut(QWidget):
             painter.drawArc(box, start, span)
             start += span
         painter.setPen(QColor(t.text))
-        painter.setFont(_font(26, bold=True))
+        painter.setFont(font(26, bold=True))
         painter.drawText(QRectF(0, center - 30, self.SIZE, 32),
                          int(Qt.AlignmentFlag.AlignCenter), f"{total:,}")
         painter.setPen(QColor(t.dim))
-        painter.setFont(_font(12))
+        painter.setFont(font(12))
         painter.drawText(QRectF(0, center + 4, self.SIZE, 18),
                          int(Qt.AlignmentFlag.AlignCenter), tr("总句数"))
 
 
-class ChannelBars(_Chart):
+class ChannelBars(Chart):
     """每一路两条横条：平均识别 / 平均翻译耗时。"""
 
     def __init__(self, parent: QWidget | None = None) -> None:
@@ -236,7 +175,7 @@ class ChannelBars(_Chart):
     @staticmethod
     def bar_origin() -> int:
         """横条从哪开始：左边要放得下当前语言里最长的行名（德语「翻译」是 Übersetzen）。"""
-        metrics = QFontMetricsF(_font(11))
+        metrics = QFontMetricsF(font(11))
         widest = max(metrics.horizontalAdvance(tr(name)) for name in ("识别", "翻译"))
         return max(62, 24 + math.ceil(widest) + 8)
 
@@ -266,11 +205,11 @@ class ChannelBars(_Chart):
             painter.setBrush(color)
             painter.drawEllipse(QRectF(8, y + 3, 10, 10))
             painter.setPen(QColor(t.text))
-            painter.setFont(_font(13, bold=True))
+            painter.setFont(font(13, bold=True))
             painter.drawText(QRectF(24, y, width, 16), int(Qt.AlignmentFlag.AlignVCenter),
                              tr(label))
             painter.setPen(QColor(t.dim))
-            painter.setFont(_font(12))
+            painter.setFont(font(12))
             share_text = (tr("{n} 句 · {pct}%").format(n=count, pct=f"{share:.0f}")
                           if count else tr("0 句"))
             painter.drawText(QRectF(0, y, right.width(), 16),
@@ -281,7 +220,7 @@ class ChannelBars(_Chart):
                     (2, "翻译", float(info.get("avg_translate_ms") or 0), peak_tr)):
                 by = y + 24 + (line - 1) * (bar_h + 8)
                 painter.setPen(QColor(t.dim))
-                painter.setFont(_font(11))
+                painter.setFont(font(11))
                 painter.drawText(QRectF(24, by - 4, bar_x - 24, bar_h + 8),
                                  int(Qt.AlignmentFlag.AlignVCenter), tr(name))
                 painter.setPen(Qt.PenStyle.NoPen)
@@ -300,12 +239,15 @@ class ChannelBars(_Chart):
 
 
 class StatsPage(Page):
+    #: 后台从会话历史里算完了（dict；读不了是 None）
+    insights_ready = Signal(object)
+
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         head = QHBoxLayout()
         title = QLabel(tr("统计"), self)
         title.setProperty("role", "h1")
-        note = QLabel(tr("统计只记数字，不记任何文本内容。"), self)
+        note = QLabel(tr("只在本机统计；世界、人和语言从会话历史里读。"), self)
         note.setProperty("role", "dim")
         head.addWidget(title)
         head.addSpacing(12)
@@ -341,8 +283,22 @@ class StatsPage(Page):
         charts = QHBoxLayout()
         charts.setSpacing(14)
         days_card = Card("最近 14 天", parent=self)
-        self.days = DayBars(days_card)
-        days_card.grid.addWidget(self.days, 2, 0, 1, 2)
+        switches = QHBoxLayout()
+        switches.setSpacing(4)
+        self.trend = QButtonGroup(self)
+        for index, (_key, label) in enumerate(TRENDS):
+            button = QPushButton(tr(label), days_card)
+            button.setProperty("kind", "segment")
+            button.setCheckable(True)
+            button.setChecked(index == 0)
+            self.trend.addButton(button, index)
+            switches.addWidget(button)
+        switches.addStretch(1)
+        self.trend.idClicked.connect(lambda _i: self._show_trend())
+        days_card.grid.addLayout(switches, 2, 0, 1, 2)
+        self.days = Bars(parent=days_card)
+        days_card.grid.addWidget(self.days, 3, 0, 1, 2)
+        self._summary: dict = {}
         langs_card = Card("目标语言分布", parent=self)
         langs_card.setFixedWidth(340)
         self.langs = LangBars(langs_card)
@@ -350,6 +306,8 @@ class StatsPage(Page):
         charts.addWidget(days_card, 1)
         charts.addWidget(langs_card)
         self.body.addLayout(charts)
+
+        self._build_insights()
 
         channels = Card("分通道统计",
                         "三条链路分开统计。", more='麦克风、扬声器通道、屏幕文字走的是三条链路，延迟不放在一起平均：麦克风一条慢与扬声器一条慢是两回事。左边的环是句数占比，右边每一路各有两条横条，比的是这一路的平均识别 / 平均翻译耗时。',  # noqa: E501
@@ -377,8 +335,124 @@ class StatsPage(Page):
             ctx.session.added.connect(self._on_added)
         self.refresh()
 
+    def _build_insights(self) -> None:
+        go = self.ctx.navigate.emit
+
+        def card(row: QHBoxLayout, title: str, chart: QWidget, hint: str = "",
+                 stretch: int = 1) -> Slot:
+            box = Card(title, hint, parent=self)
+            slot = Slot(chart, go, box)
+            box.grid.addWidget(slot, 2, 0, 1, 2)
+            box.grid.setRowStretch(3, 1)
+            row.addWidget(box, stretch)
+            return slot
+
+        def line() -> QHBoxLayout:
+            row = QHBoxLayout()
+            row.setSpacing(14)
+            self.body.addLayout(row)
+            return row
+
+        row = line()
+        self.calendar = Heatmap(self)
+        card(row, "使用日历（最近 90 天）", self.calendar, stretch=0)
+        self.hours = Bars(150, every=3, values=False, parent=self)
+        self.hours_slot = card(row, "活跃时段", self.hours, "一天里几点说得多（按句数）。")
+        row = line()
+        self.worlds = RankBars(parent=self)
+        self.worlds_slot = card(row, "常去的世界", self.worlds, "在哪些 VRChat 世界里聊得最多。")
+        self.people = RankBars(parent=self)
+        self.people_slot = card(row, "常聊的人", self.people, "扬声器通道里起过名字的声音。")
+        row = line()
+        self.mine = RankBars(5, parent=self)
+        self.mine_slot = card(row, "我说的语言", self.mine, "按文字种类粗分，拉丁字母都算英语。")
+        self.heard = RankBars(5, parent=self)
+        self.heard_slot = card(row, "听到的语言", self.heard, "扬声器通道里别人说的话。")
+        self._loading = False
+        self.insights_ready.connect(self._show_insights)
+
+    def _load_insights(self) -> None:
+        journal = getattr(self.ctx.engine, "journal", None)
+        if journal is None:
+            self._show_insights(None)
+            return
+        if self._loading:
+            return
+        self._loading = True
+
+        def work() -> None:
+            try:
+                found = collect(journal.store)
+            except Exception as exc:            # noqa: BLE001 - 库坏了其余统计照样看
+                log.info("读取会话历史统计失败：%s", exc)
+                found = None
+            try:
+                self.insights_ready.emit(found)
+            except RuntimeError:                # 页面已经销毁（换语言重建界面）
+                pass
+
+        threading.Thread(target=work, name="stats-insights", daemon=True).start()
+
+    def _show_insights(self, found: dict | None) -> None:
+        self._loading = False
+        data = found or {}
+        s = self.ctx.settings
+
+        def blank(slot: Slot, otherwise: str, *needs: tuple[bool, str, str, str]) -> None:
+            """第一个没开的功能决定提示和按钮；都开了就说还没数据。"""
+            off = (s.history_enabled, "暂无数据。开启会话记录后才有。", "去开启记录",
+                   "history/setup")
+            for on, text, button, target in (off, *needs):
+                if not on:
+                    slot.show_empty(tr(text), tr(button), target)
+                    return
+            slot.show_empty(tr(otherwise))
+
+        speaker = (s.speaker_enabled, "暂无数据。到「扬声器通道」页开启扬声器识别。",
+                   "去开启", "speaker")
+        voice_id = (s.speaker_id_enabled, "暂无数据。到「扬声器通道」页开启说话人识别。",
+                    "去开启", "speaker")
+        roster = (s.vrchat_roster_enabled,
+                  "暂无数据。到「扬声器通道」页开启「读取 VRChat 房间名单」。", "去开启", "speaker")
+
+        def fill(slot: Slot, chart, rows: list, otherwise: str, *needs) -> None:
+            chart.set_data(rows)
+            if rows:                            # 现在关了开关，以前记下的照样显示
+                slot.show_chart()
+            else:
+                blank(slot, otherwise, *needs)
+
+        hours = data.get("hours") or []
+        fill(self.hours_slot, self.hours,
+             [(str(h), n) for h, n in enumerate(hours)] if any(hours) else [], NO_DATA)
+        fill(self.worlds_slot, self.worlds,
+             [(name, n, tr("{n} 句 · {s} 场", n=n, s=count))
+              for name, n, count in data.get("worlds") or []],
+             "进过世界并说过话后就有了。", roster)
+        fill(self.people_slot, self.people,
+             [(name, n, tr("{n} 句", n=n)) for name, n in data.get("people") or []],
+             "在会话历史里给声音起个名字，就会出现在这里。", speaker, voice_id)
+
+        def langs(counts: dict) -> list:
+            total = sum(counts.values()) or 1
+            ranked = sorted(counts.items(), key=lambda kv: -kv[1])[:5]
+            return [(tr(LANG_LABELS.get(code, code)), n, f"{n * 100 / total:.0f}%")
+                    for code, n in ranked]
+
+        fill(self.mine_slot, self.mine, langs(data.get("mine") or {}), NO_DATA)
+        fill(self.heard_slot, self.heard, langs(data.get("heard") or {}), NO_DATA, speaker)
+
+    def _show_trend(self) -> None:
+        index = max(0, self.trend.checkedId())
+        key = TRENDS[index][0]
+        formats = (lambda v: str(int(v)), lambda v: str(int(v)),
+                   lambda v: f"{v / 60:.0f}m" if v >= 60 else f"{v:.0f}s")
+        self.days.set_data([(day[5:], n) for day, n in self._summary.get(key) or []],
+                           formats[index])
+
     def _on_theme(self, _tokens: Tokens) -> None:
-        for chart in (self.days, self.langs, self.donut, self.channel_bars):
+        for chart in (self.days, self.langs, self.donut, self.channel_bars, self.calendar,
+                      self.hours, self.worlds, self.people, self.mine, self.heard):
             chart.update()
 
     def _on_added(self, _item: dict) -> None:
@@ -403,7 +477,9 @@ class StatsPage(Page):
         c["avg_translate"].setText(fmt_ms(summary["avg_translate_ms"]))
         c["guard_rejected"].setText(fmt_int(summary["guard_rejected"]))
         c["sessions"].setText(fmt_int(summary["sessions"]))
-        self.days.set_data(summary["recent_days"])
+        self._summary = summary
+        self._show_trend()
+        self.calendar.set_data(summary.get("calendar") or [])
         self.langs.set_data(summary["by_target"])
         channels = summary.get("channels") or {}
         self.donut.set_data(channels)
@@ -423,3 +499,4 @@ class StatsPage(Page):
 
     def on_shown(self) -> None:
         self.refresh()
+        self._load_insights()
