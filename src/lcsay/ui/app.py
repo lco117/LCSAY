@@ -395,6 +395,8 @@ class LcsayQtApp:
             self.ctx.health.start()
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.start()
+        if self.ctx.local_api is not None:
+            self.ctx.local_api.sync()                # 默认关：关着时什么都不开
         if self.ctx.vr is not None:
             self.ctx.vr.start()
         QTimer.singleShot(WARM_DELAY_MS, self.window, self._warm_up)
@@ -425,6 +427,8 @@ class LcsayQtApp:
             self.ctx.hotkeys.stop_all()
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.stop()
+        if self.ctx.local_api is not None:
+            self.ctx.local_api.close()
         if self.ctx.vr is not None:
             self.ctx.vr.close()
         self.overlay.close()

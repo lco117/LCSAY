@@ -32,7 +32,7 @@ log = logging.getLogger("settings")
 UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 0.8, 1.5, 0.1
 
 SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
-                 "google_api_key", "fish_api_key")
+                 "google_api_key", "fish_api_key", "api_token")
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -641,6 +641,12 @@ class Settings:
     vrchat_roster_enabled: bool = False    # 只读本机 VRChat 日志拿房间名单和世界名
     vrchat_events_enabled: bool = False    # 另外把别人进出房间记进会话历史（导出时不带）
 
+    # ---- 本机实时接口（local_api.py）----
+    api_enabled: bool = False
+    api_port: int = 38420
+    api_token: str = ""                   # 第一次打开时生成
+    api_history: bool = False             # 另外允许经接口读会话历史
+
     # 切到本地翻译前的云端端点：存盘，重启后切回来还是原来那套
     remote_engine: str = ""
     remote_base_url: str = ""
@@ -934,6 +940,8 @@ class Settings:
         self.ja_overrides = str(self.ja_overrides or "")
         if self.vr_speaker_mode not in ("off", "wrist", "head", "world"):
             self.vr_speaker_mode = "off"
+        self.api_port = _clamp(self.api_port, 1024, 65535)
+        self.api_token = str(self.api_token or "")
         self.vr_bar_drop = _clampf(self.vr_bar_drop, -0.8, 0.8)
         self.vr_ear_radius = _clampf(self.vr_ear_radius, 0.12, 0.4)
         self.clipboard_paste_delay_ms = _clamp(self.clipboard_paste_delay_ms, 0, 5000)

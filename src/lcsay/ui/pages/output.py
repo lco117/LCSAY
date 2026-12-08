@@ -17,6 +17,7 @@ from ...ui_common import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import fill_output_combo, output_combo
+from ..widgets.local_api_card import LocalApiCard
 from . import Page, PageSpec
 
 
@@ -86,6 +87,10 @@ class OutputPage(Page):
         self.overlay_tweak = form.add_row(
             "透明度 / 底部间距", hbox(opacity, 8, QLabel(tr("距底 px")), gap, -1))
         self.body.addWidget(card)
+
+        self.api_card = LocalApiCard(ctx, self)
+        self.forms.append(self.api_card.form)
+        self.body.addWidget(self.api_card)
         self.body.addStretch(1)
 
     def _form(self, card: Card) -> FormBuilder:

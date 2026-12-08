@@ -706,6 +706,10 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
         from .hotkeys import HotkeyController
 
         ctx.hotkeys = HotkeyController(ctx, parent=ctx)
+    if ctx.local_api is None:
+        from .local_api_ctl import LocalApiController
+
+        ctx.local_api = LocalApiController(ctx, parent=ctx)
     if ctx.health is None:
         from .status import StatusController
 

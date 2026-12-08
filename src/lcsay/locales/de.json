@@ -1226,5 +1226,21 @@
   "这次没记到别人": "Diesmal wurde niemand sonst erfasst",
   "没记下名单": "Liste wurde nicht gespeichert",
   "开始记名单（只存在本机，导出时不带）": "Liste speichern (nur auf diesem PC, wird nie exportiert)",
-  "已开启：之后进的房间会记下名单": "Aktiv: Ab jetzt wird die Liste je Raum gespeichert"
+  "已开启：之后进的房间会记下名单": "Aktiv: Ab jetzt wird die Liste je Raum gespeichert",
+  "实时接口（OBS 字幕、给别的软件用）": "Live-API (OBS-Untertitel, andere Programme)",
+  "把识别和译文交给本机上的其它软件。只能从这台电脑访问，要带口令。": "Gibt Text und Übersetzung an andere Programme weiter. Nur von diesem PC und mit Token erreichbar.",
+  "开启实时接口": "Live-API aktivieren",
+  "端口": "Port",
+  "复制字幕页地址": "Untertitel-URL kopieren",
+  "复制口令": "Token kopieren",
+  "换一个口令": "Neues Token",
+  "接口说明": "API-Hilfe",
+  "允许通过接口读取会话历史": "Verlauf über die API lesen lassen",
+  "OBS：来源里加「浏览器」，贴上字幕页地址，宽 1280、高 360 左右。口令等于钥匙，别发给别人。": "OBS: „Browser“-Quelle mit der Untertitel-URL anlegen, etwa 1280×360. Das Token ist ein Schlüssel – nicht weitergeben.",
+  "已开启：{url}": "Läuft: {url}",
+  "没有开启": "Aus",
+  "端口 {port} 打不开，换一个试试": "Port {port} lässt sich nicht öffnen; anderen wählen",
+  "字幕页地址已复制（里面带着口令）": "Untertitel-URL kopiert (enthält das Token)",
+  "口令已复制": "Token kopiert",
+  "口令已更换，原来贴出去的地址失效了": "Token geändert; alte URLs funktionieren nicht mehr"
 }

@@ -1226,5 +1226,21 @@
   "这次没记到别人": "No one else was recorded this time",
   "没记下名单": "The list wasn’t recorded",
   "开始记名单（只存在本机，导出时不带）": "Start recording the list (stays on this PC, never exported)",
-  "已开启：之后进的房间会记下名单": "On: rooms you enter from now on will keep their list"
+  "已开启：之后进的房间会记下名单": "On: rooms you enter from now on will keep their list",
+  "实时接口（OBS 字幕、给别的软件用）": "Live API (OBS subtitles, other apps)",
+  "把识别和译文交给本机上的其它软件。只能从这台电脑访问，要带口令。": "Hand transcripts and translations to other apps. Reachable only from this PC, with a token.",
+  "开启实时接口": "Enable the live API",
+  "端口": "Port",
+  "复制字幕页地址": "Copy subtitle page URL",
+  "复制口令": "Copy token",
+  "换一个口令": "New token",
+  "接口说明": "API help",
+  "允许通过接口读取会话历史": "Allow reading chat history through the API",
+  "OBS：来源里加「浏览器」，贴上字幕页地址，宽 1280、高 360 左右。口令等于钥匙，别发给别人。": "OBS: add a “Browser” source with the subtitle URL, about 1280×360. The token is a key; don’t share it.",
+  "已开启：{url}": "Running: {url}",
+  "没有开启": "Off",
+  "端口 {port} 打不开，换一个试试": "Can’t open port {port}; try another",
+  "字幕页地址已复制（里面带着口令）": "Subtitle URL copied (it contains the token)",
+  "口令已复制": "Token copied",
+  "口令已更换，原来贴出去的地址失效了": "Token changed; previously shared URLs no longer work"
 }
