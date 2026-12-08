@@ -4,10 +4,12 @@
 "这一行是什么字"（输入 48 像素高的单行图，输出字符序列）。缺一个都出不了字。
 
 为什么不用 cv2 / scipy 做后处理：项目里没有这两个依赖，而我们需要的东西很少。
-检测的后处理不用连通域，改用**行投影 + 词块投影**：游戏与软件界面几乎都是
-水平排布的文字，投影法又快又稳（numpy 一次 reduce），还能天然把同一行里的
-多个词块分开送识别。多栏文本会被切成多块，但每块单独识别、最后按坐标排序，
-结果依然正确。
+检测的后处理以**行投影 + 词块投影**为主：游戏与软件界面几乎都是水平排布的
+文字，投影法又快又稳（numpy 一次 reduce），还能天然把同一行里的多个词块分开
+送识别。多栏文本会被切成多块，但每块单独识别、最后按坐标排序，结果依然正确。
+
+投影法对歪着的行无效（外框大半是空的，分数不过线，歪 2 度就开始丢字），所以先按
+连通域把明显倾斜的行挑出来（`tilted_boxes`），沿它自己的方向取图、转正再识别。
 
 字符表：18708 个字符从模型的 `inference.yml` 里取（见 `ocr_models.py`）。
 CTC 的类别数是 18710 = 1 个 blank + 18708 个字符 + 1 个空格，所以索引映射是
@@ -17,6 +19,7 @@ CTC 的类别数是 18710 = 1 个 blank + 18708 个字符 + 1 个空格，所以
 from __future__ import annotations
 
 import logging
+import math
 import threading
 import time
 from dataclasses import dataclass, field
@@ -38,6 +41,12 @@ WRAP_HEIGHT_RATIO = 1.5   # 两行框高相差上限（倍）
 WRAP_ALIGN = 1.5          # 左边缘或中线的偏差上限
 WRAP_MIN_WIDTH = 12.0     # 上一行至少这么宽才可能是「写满了换行」；菜单项达不到
 WRAP_PREV_RATIO = 0.75    # 上一行不能明显短于下一行
+# 倾斜行的判定。水平文字一条都不该命中，它们照旧走投影法。
+TILT_MIN_DEG = 1.0
+TILT_MAX_DEG = 45.0
+TILT_ELONGATION = 2.5     # 长至少是厚的几倍：太短的块量不准角度
+TILT_DRIFT = 0.5          # 首尾高低差超过半个行厚，投影法才会出问题
+TILT_FILL = 0.6           # 沿倾斜方向量的外框要填得满：两行粘成的一团不算
 SENTENCE_END = "。！？.!?…"
 CLOSERS = "」』）)】\"'”’ "
 
@@ -51,6 +60,13 @@ class Box:
     right: int
     bottom: int
     score: float = 0.0
+    #: 倾斜行才有：上面四个数是「转正之后」的位置（排序、拼行用），
+    #: `shown` 是它在原图上实际占的外框。
+    shown: Box | None = None
+
+    @property
+    def outline(self) -> Box:
+        return self.shown or self
 
     @property
     def width(self) -> int:
@@ -120,6 +136,132 @@ def segment_boxes(prob: np.ndarray, thresh: float = 0.2, box_thresh: float = 0.4
                 right=round(right / scale), bottom=round(bottom / scale),
                 score=round(score, 3)))
     return boxes
+
+
+@dataclass
+class TiltedBox:
+    """一行歪着的文字（原图坐标）。角度为正表示往右下斜。"""
+
+    cx: float
+    cy: float
+    length: float
+    thickness: float
+    angle: float            # 弧度
+    score: float = 0.0
+
+    def layout(self, width: int, height: int) -> Box:
+        """绕画面中心转正后的框，平行的几行转完仍然上下对齐；`shown` 是原图外框。"""
+        cos, sin = math.cos(self.angle), math.sin(self.angle)
+        dx, dy = self.cx - width / 2.0, self.cy - height / 2.0
+        x = width / 2.0 + dx * cos + dy * sin
+        y = height / 2.0 - dx * sin + dy * cos
+        half_w = (self.length * abs(cos) + self.thickness * abs(sin)) / 2.0
+        half_h = (self.length * abs(sin) + self.thickness * abs(cos)) / 2.0
+        shown = Box(max(0, round(self.cx - half_w)), max(0, round(self.cy - half_h)),
+                    min(width, round(self.cx + half_w)), min(height, round(self.cy + half_h)),
+                    self.score)
+        return Box(round(x - self.length / 2), round(y - self.thickness / 2),
+                   round(x + self.length / 2), round(y + self.thickness / 2),
+                   self.score, shown)
+
+    def crop(self, frame: np.ndarray, ratio: float = 0.5, pad: int = 2) -> np.ndarray:
+        """沿文字方向双线性取样出一张转正的单行图。外扩量和水平框一致。"""
+        grow = self.length * self.thickness * ratio / (2 * (self.length + self.thickness)) + pad
+        out_w = max(1, round(self.length + 2 * grow))
+        out_h = max(1, round(self.thickness + 2 * grow))
+        along = np.arange(out_w, dtype=np.float32) - (out_w - 1) / 2.0
+        across = (np.arange(out_h, dtype=np.float32) - (out_h - 1) / 2.0)[:, None]
+        cos, sin = math.cos(self.angle), math.sin(self.angle)
+        height, width = frame.shape[:2]
+        x = np.clip(self.cx + along * cos - across * sin, 0, width - 1)
+        y = np.clip(self.cy + along * sin + across * cos, 0, height - 1)
+        x0, y0 = x.astype(np.int32), y.astype(np.int32)
+        x1, y1 = np.minimum(x0 + 1, width - 1), np.minimum(y0 + 1, height - 1)
+        fx, fy = (x - x0)[..., None], (y - y0)[..., None]
+        top = frame[y0, x0] * (1 - fx) + frame[y0, x1] * fx
+        bottom = frame[y1, x0] * (1 - fx) + frame[y1, x1] * fx
+        return (top * (1 - fy) + bottom * fy + 0.5).astype(np.uint8)
+
+
+def _components(mask: np.ndarray) -> list[list[tuple[int, int, int]]]:
+    """八连通域，每个域是一串 (行, 起, 止)。按行程做并查集，不用 scipy。"""
+    parent: list[int] = []
+    runs: list[tuple[int, int, int]] = []
+
+    def root(index: int) -> int:
+        while parent[index] != index:
+            parent[index] = parent[parent[index]]
+            index = parent[index]
+        return index
+
+    edges = np.diff(np.pad(mask.astype(np.int8), ((0, 0), (1, 1))), axis=1)
+    rows, starts = np.nonzero(edges == 1)
+    ends = np.nonzero(edges == -1)[1]
+    above: list[int] = []
+    current: list[int] = []
+    row = -1
+    for y, left, right in zip(rows.tolist(), starts.tolist(), ends.tolist(), strict=True):
+        if y != row:
+            above = current if y == row + 1 else []
+            current = []
+            row = y
+        index = len(runs)
+        runs.append((y, left, right))
+        parent.append(index)
+        for other in above:
+            if runs[other][1] <= right and left <= runs[other][2]:
+                parent[root(other)] = root(index)
+        current.append(index)
+    groups: dict[int, list[tuple[int, int, int]]] = {}
+    for index, run in enumerate(runs):
+        groups.setdefault(root(index), []).append(run)
+    return list(groups.values())
+
+
+def tilted_boxes(prob: np.ndarray, thresh: float = 0.2, box_thresh: float = 0.45,
+                 min_height: int = 6, scale: tuple[float, float] = (1.0, 1.0),
+                 ) -> tuple[list[TiltedBox], np.ndarray]:
+    """挑出明显倾斜的行。返回 (这些行, 去掉它们之后的概率图)。
+
+    `scale` 是 det 输入相对原图的 (横, 纵) 缩放倍数。
+    """
+    found: list[TiltedBox] = []
+    rest = prob
+    sx, sy = scale
+    for runs in _components(prob > thresh):
+        count = sum(right - left for _y, left, right in runs)
+        if count < min_height * min_height * TILT_ELONGATION:
+            continue
+        ys = np.concatenate([np.full(right - left, y) for y, left, right in runs])
+        xs = np.concatenate([np.arange(left, right) for _y, left, right in runs])
+        x, y = (xs + 0.5) / sx, (ys + 0.5) / sy
+        mx, my = x.mean(), y.mean()
+        dx, dy = x - mx, y - my
+        angle = 0.5 * math.atan2(2 * float((dx * dy).mean()),
+                                 float((dx * dx).mean() - (dy * dy).mean()))
+        if not TILT_MIN_DEG <= abs(math.degrees(angle)) <= TILT_MAX_DEG:
+            continue
+        cos, sin = math.cos(angle), math.sin(angle)
+        along, across = dx * cos + dy * sin, dy * cos - dx * sin
+        first, last = float(np.min(along)), float(np.max(along))
+        low, high = float(np.min(across)), float(np.max(across))
+        length = last - first + 1 / sx
+        thickness = high - low + 1 / sy
+        if (thickness * sy < min_height or length < thickness * TILT_ELONGATION
+                or length * abs(sin) < thickness * TILT_DRIFT
+                or count / (sx * sy) < length * thickness * TILT_FILL):
+            continue
+        score = float(prob[ys, xs].mean())
+        if rest is prob:
+            rest = prob.copy()
+        rest[ys, xs] = 0.0              # 分数不够的也要拿掉，免得投影法切出碎框
+        if score < box_thresh:
+            continue
+        middle, off = (first + last) / 2, (low + high) / 2
+        found.append(TiltedBox(float(mx + middle * cos - off * sin),
+                               float(my + middle * sin + off * cos),
+                               length, thickness, angle, round(score, 3)))
+    return found, rest
 
 
 def unclip(box: Box, ratio: float = 1.4, limit_w: int = 0, limit_h: int = 0) -> Box:
@@ -245,13 +387,23 @@ def join_blocks(lines: list[tuple[Box, str]]) -> list[tuple[Box, str]]:
         if previous is not None and _wraps(previous[0], previous[1], box):
             area, sentence = joined[-1]
             space = " " if _spaced(sentence[-1]) and _spaced(text[0]) else ""
-            joined[-1] = (Box(min(area.left, box.left), min(area.top, box.top),
-                              max(area.right, box.right), max(area.bottom, box.bottom)),
-                          sentence + space + text)
+            joined[-1] = (_union([area, box]), sentence + space + text)
         else:
             joined.append((box, text))
         previous = (box, text)                  # 几何条件只和紧挨着的那一行比
     return joined
+
+
+def _union(boxes: list[Box]) -> Box:
+    """几个框的并集。有倾斜行时，原图外框另算一份并集。"""
+    def around(items: list[Box]) -> Box:
+        return Box(min(b.left for b in items), min(b.top for b in items),
+                   max(b.right for b in items), max(b.bottom for b in items))
+
+    whole = around(boxes)
+    if any(box.shown for box in boxes):
+        whole.shown = around([box.outline for box in boxes])
+    return whole
 
 
 class OcrEngine:
@@ -278,24 +430,33 @@ class OcrEngine:
             return OcrResult(text="")
         began = time.time()
         det_in, scale = det_input(frame, self.det_limit)
+        height, width = frame.shape[:2]
         with self._lock:
             prob = self._det.run(None, {self._det.get_inputs()[0].name: det_in})[0]
             det_ms = (time.time() - began) * 1000.0
             prob = np.asarray(prob).reshape(prob.shape[-2], prob.shape[-1])
-            boxes = segment_boxes(prob, thresh=det_thresh, box_thresh=box_thresh, scale=scale)
+            tilted, level = tilted_boxes(
+                prob, thresh=det_thresh, box_thresh=box_thresh,
+                scale=(det_in.shape[3] / width, det_in.shape[2] / height))
+            boxes = segment_boxes(level, thresh=det_thresh, box_thresh=box_thresh, scale=scale)
+            slanted = [(item.layout(width, height), item) for item in tilted]
+            boxes += [box for box, _line in slanted]
             if not boxes:
                 return OcrResult(text="", det_ms=det_ms)
 
             rec_began = time.time()
-            height, width = frame.shape[:2]
             pieces: list[tuple[Box, str, float]] = []
             for box in boxes:
                 # 外扩 + 额外留 2 像素：投影法的框常常正好切在字形边缘，
                 # 差一列像素就会把 "M" 读成 "1"（实测踩到过）。
                 grown = unclip(box, ratio=0.5, limit_w=width, limit_h=height)
                 pad = 2
-                crop = frame[max(0, grown.top - pad):max(1, grown.bottom + pad),
-                             max(0, grown.left - pad):max(1, grown.right + pad)]
+                slant = next((item for key, item in slanted if key is box), None)
+                if slant is not None:
+                    crop = slant.crop(frame)
+                else:
+                    crop = frame[max(0, grown.top - pad):max(1, grown.bottom + pad),
+                                 max(0, grown.left - pad):max(1, grown.right + pad)]
                 if crop.size == 0:
                     continue
                 tensor = rec_input(crop)
@@ -308,7 +469,8 @@ class OcrEngine:
             rec_ms = (time.time() - rec_began) * 1000.0
 
         if not pieces:
-            return OcrResult(text="", boxes=boxes, det_ms=det_ms, rec_ms=rec_ms)
+            return OcrResult(text="", boxes=[box.outline for box in boxes],
+                             det_ms=det_ms, rec_ms=rec_ms)
         pieces.sort(key=lambda item: (item[0].top, item[0].left))
         lines: list[list[tuple[Box, str]]] = []
         for box, text, _score in pieces:
@@ -322,12 +484,11 @@ class OcrEngine:
         rendered = []
         for line in lines:
             line.sort(key=lambda item: item[0].left)
-            outline = Box(min(b.left for b, _t in line), min(b.top for b, _t in line),
-                          max(b.right for b, _t in line), max(b.bottom for b, _t in line))
-            rendered.append((outline, " ".join(text for _box, text in line)))
-        blocks = join_blocks(rendered)
+            rendered.append((_union([b for b, _t in line]),
+                             " ".join(text for _box, text in line)))
+        blocks = [(box.outline, sentence) for box, sentence in join_blocks(rendered)]
         merged = "\n".join(sentence for _box, sentence in blocks).strip()
-        return OcrResult(text=merged, boxes=[box for box, _t, _s in pieces],
+        return OcrResult(text=merged, boxes=[box.outline for box, _t, _s in pieces],
                          blocks=blocks, det_ms=det_ms, rec_ms=rec_ms)
 
 
