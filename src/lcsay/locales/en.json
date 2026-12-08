@@ -1291,5 +1291,13 @@
   "30 分钟不用就卸载": "Unload after 30 minutes",
   "1 小时不用就卸载": "Unload after 1 hour",
   "卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。": "Frees about 0.3–1.4 GB of memory (plus video memory with GPU acceleration). Next time it takes a second or two to reload, so the first words may be missed.",
-  "关于": "About"
+  "关于": "About",
+  "这场会话里还没有内容": "Nothing in this session yet",
+  "整场会话的文字已复制": "Session text copied",
+  "保存失败：{err}": "Save failed: {err}",
+  "已保存：{path}": "Saved: {path}",
+  "存成文本或字幕": "Save as text or subtitles",
+  "文本": "Text",
+  "复制全文": "Copy all text",
+  "存成文本或字幕…": "Save as text or subtitles…"
 }

@@ -53,6 +53,19 @@ def rows_to_csv(items) -> str:
     return buf.getvalue()
 
 
+def transcript(items, speaker: Callable[[dict], str]) -> str:
+    """一场会话 -> 人读的文本：时间、谁说的、原文，下一行是译文。"""
+    out = []
+    for item in items:
+        src, dst = str(item.get("src") or ""), str(item.get("dst") or "")
+        if not (src or dst):
+            continue
+        out.append(f"[{clock(item.get('ts'))}] {speaker(item)}: {src}")
+        if dst and dst != src:
+            out.append(f"    → {dst}")
+    return NL.join(out) + NL if out else ""
+
+
 def srt_stamp(seconds: float) -> str:
     """秒 -> SRT 的 HH:MM:SS,mmm。"""
     total = max(0, round(float(seconds or 0) * 1000))

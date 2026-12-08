@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
+import time
 from collections.abc import Callable
 from pathlib import Path
 from typing import TYPE_CHECKING
@@ -11,6 +12,8 @@ from typing import TYPE_CHECKING
 import numpy as np
 from PySide6.QtCore import QObject, QPoint, QTimer, Signal
 from PySide6.QtWidgets import (
+    QApplication,
+    QFileDialog,
     QFrame,
     QHBoxLayout,
     QLabel,
@@ -22,6 +25,7 @@ from PySide6.QtWidgets import (
 )
 
 from ... import history_io
+from ...export import rows_to_srt, transcript
 from ...history_store import HistoryStore, read_wav
 from ...i18n import tr
 from ...speakers import NEW_PERSON, AssignResult
@@ -165,6 +169,60 @@ class Hub(QObject):
             post("history_assigned", payload)
 
         threading.Thread(target=work, name="history-assign", daemon=True).start()
+
+    # ---------- 存成文字 ----------
+    def transcript_text(self, sid: str) -> str:
+        """整场会话的文本：我 / 对方起过的名字 / 声音 N。"""
+        store = self.store
+        if store is None:
+            return ""
+        people = {p["id"]: person_name(p["name"], p["number"]) for p in store.people()}
+        own = {"mic": tr("我"), "ocr": tr("屏幕")}
+
+        def speaker(line: dict) -> str:
+            return own.get(line["channel"]) or people.get(line["person"]) or tr("对方")
+
+        return transcript(store.lines(sid), speaker)
+
+    def copy_transcript(self, sid: str) -> bool:
+        text = self.transcript_text(sid)
+        if not text:
+            self.ctx.flash(tr("这场会话里还没有内容"))
+            return False
+        QApplication.clipboard().setText(text)
+        self.ctx.flash(tr("整场会话的文字已复制"))
+        return True
+
+    def write_transcript(self, sid: str, path: str) -> bool:
+        """按后缀存：.srt 是字幕，别的是文本。"""
+        store = self.store
+        subtitles = path.lower().endswith(".srt")
+        if store is None:
+            return False
+        text = rows_to_srt(store.lines(sid)) if subtitles else self.transcript_text(sid)
+        if not text:
+            self.ctx.flash(tr("这场会话里还没有内容"))
+            return False
+        try:
+            # 记事本认得带 BOM 的 UTF-8；字幕软件要不带的
+            Path(path).write_text(text, encoding="utf-8" if subtitles else "utf-8-sig")
+        except OSError as exc:
+            self.ctx.flash(tr("保存失败：{err}", err=str(exc)[:80]))
+            return False
+        self.ctx.flash(tr("已保存：{path}", path=path))
+        return True
+
+    def save_transcript(self, sid: str, parent: QWidget) -> None:
+        store = self.store
+        row = None if store is None else store.session(sid)
+        if row is None:
+            return
+        name = time.strftime("LCSAY-%Y%m%d-%H%M", time.localtime(row["started"]))
+        path, _picked = QFileDialog.getSaveFileName(
+            parent, tr("存成文本或字幕"), f"{name}.txt",
+            f"{tr('文本')} (*.txt);;SubRip (*.srt)")
+        if path:
+            self.write_transcript(sid, path)
 
     # ---------- 导出 / 导入 ----------
     _transferring = False

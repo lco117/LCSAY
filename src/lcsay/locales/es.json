@@ -1291,5 +1291,13 @@
   "30 分钟不用就卸载": "Descargar tras 30 minutos",
   "1 小时不用就卸载": "Descargar tras 1 hora",
   "卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。": "Libera unos 0,3–1,4 GB de memoria (y VRAM con GPU). La próxima vez tarda uno o dos segundos en recargar y pueden perderse las primeras palabras.",
-  "关于": "Acerca de"
+  "关于": "Acerca de",
+  "这场会话里还没有内容": "Esta sesión aún está vacía",
+  "整场会话的文字已复制": "Texto de la sesión copiado",
+  "保存失败：{err}": "Error al guardar: {err}",
+  "已保存：{path}": "Guardado: {path}",
+  "存成文本或字幕": "Guardar como texto o subtítulos",
+  "文本": "Texto",
+  "复制全文": "Copiar todo",
+  "存成文本或字幕…": "Guardar como texto o subtítulos…"
 }

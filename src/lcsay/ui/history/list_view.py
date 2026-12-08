@@ -632,6 +632,10 @@ class SessionList(QWidget):
         label = tr("取消收藏") if item["pinned"] else tr("收藏（录音不会被自动清理）")
         menu.addAction(label).triggered.connect(
             lambda: self.hub.set_favorite(sid, not item["pinned"]))
+        menu.addAction(tr("复制全文")).triggered.connect(
+            lambda: self.hub.copy_transcript(sid))
+        menu.addAction(tr("存成文本或字幕…")).triggered.connect(
+            lambda: self.hub.save_transcript(sid, self))
         menu.addAction(tr("导出这场会话…")).triggered.connect(
             lambda: self.export_requested.emit([sid]))
         menu.addAction(tr("删除这场会话")).triggered.connect(
