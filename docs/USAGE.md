@@ -28,6 +28,9 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+R` | Start / stop the speaker channel |
 | `Shift+Alt+G` | Drag a box for screen OCR |
 | `Shift+Alt+X` | Stop speech (taken only while Read aloud is on) |
+| `Shift+Alt+V` | Interpreter on / off |
+| `Shift+Alt+C` | Pop up the input bar to type instead of talking |
+| `Shift+Alt+Y` | Fix the chat bubble you just sent |
 
 To change it: "General & about" → press **Capture** next to the hotkey, hit the combination you want
 (a lone Esc cancels), then press **Apply hotkey**. If another program already owns it, the
@@ -277,6 +280,26 @@ route and has the “Install VB-CABLE” button.
   and translation continue. Turn it on if others hear echo. It only affects “Also send my microphone into
   it”, so it does nothing if you mix with your own mixer software.
 - Stop speaking with the button or Shift+Alt+X. More than 15 s of backlog drops the old audio.
+
+### Typing instead of talking, and phrases
+
+Use the input box at the top of the home page, or press `Shift+Alt+C` for an input bar at the bottom of the screen.
+Enter translates the text into the chat bubble, reads it aloud and records it like speech (it never auto-pastes).
+The bar closes itself and returns focus to the game; `↑` `↓` bring back earlier entries.
+Exclusive full-screen games cover the bar; use borderless window mode.
+
+"☆ Save as phrase" keeps up to 9 lines; click one or press `Alt+number` to send, right-click to delete.
+
+### Desktop pet
+
+Off by default; turn it on in the "Desktop pet" page. A red antenna light means the mic is listening, white means
+the speaker channel is on; translations appear in its bubble. Drag it, throw it, click to poke, rub its head to pet
+it; double-click opens the main window, right-click has talk, type, phrases and options. It hides while an app is
+full screen.
+
+### Local API
+
+For OBS captions, scripts and Stream Deck. Off by default; see [local-api.md](local-api.md) (Chinese).
 
 ### Screen translation
 

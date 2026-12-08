@@ -151,6 +151,11 @@ and translated.
 - **Runs on any PC** — Edge online recognition by default: nothing to download, almost no local load
   (sends audio to Microsoft). To keep audio on your PC, switch to local Qwen3-ASR (GPU or CPU) or
   SenseVoice (CPU only).
+- **Type instead of talking** — a hotkey pops up an input bar; the text is translated into the chatbox and read
+  aloud like speech. Keep frequent lines as one-key phrases.
+- **Plug into other software** (off by default) — a [local API](docs/local-api.md) for OBS captions, scripts and
+  Stream Deck, with a DeepLX-compatible translate endpoint.
+- **Desktop pet** (off by default) — the mascot sits on your desktop, listens and shows translations.
 - **Statistics** — per-sentence recognition and translation time, activity calendar and hours, favourite
   worlds and people (computed on your PC); the translation table exports to CSV / SRT.
 - **Easy** — no account or API key; 20 languages plus your own; 7 UI languages.
