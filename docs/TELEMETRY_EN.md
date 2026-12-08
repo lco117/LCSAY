@@ -45,7 +45,7 @@ Sent every 30 minutes while the app runs; the server keeps the latest one for ea
 | `sttCount`, `sttSeconds`, `modelLoads`, `modelLoadSeconds` | recognition and model-load counts and time |
 | `engines` | engine, model name (built-in presets and the local model only, otherwise `custom`), endpoint kind; `calls` (HTTP requests, each retry counted), `failed` (requests that failed including retries), `failedStatus` (by HTTP status of the last attempt; `200` = unusable reply, `none` = no status), `durations` (successful requests bucketed: `0.5s`, `1s`, `2s`, `5s`, `10s`, `more`) |
 | `asrBackend`, `uiLang`, `sourceLang`, `targetLang`, `mode`, `theme` | current settings |
-| `components` | optional features that are on: local translation, screen recognition, speaker channel, mute sync, hotwords, pinyin, translation proxy, speaker identification, SteamVR (only whether the switch is on) |
+| `components` | optional features that are on: local translation, screen recognition, speaker channel, mute sync, hotwords, pinyin, translation proxy, speaker identification, SteamVR, VR box translation, spoken translation (and its self-only and echo suppression options), Japanese readings, one-line annotation, live recognition in the chatbox, bilingual bubble, room roster, join/leave record (only whether the switch is on) |
 | `oscEnabled`, `overlayEnabled`, `clipboardEnabled`, `historyEnabled`, `checkUpdates` | switches |
 
 ## One-off events

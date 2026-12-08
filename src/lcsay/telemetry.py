@@ -130,12 +130,24 @@ def system_info() -> dict:
 
 
 def describe_settings(settings) -> dict:
+    tts = settings.tts_enabled
+    annotated = (settings.pinyin_enabled or settings.speaker_pinyin_enabled,
+                 settings.ja_bubble_enabled or settings.ja_speaker_enabled
+                 or settings.ja_source_enabled)
+    # 服务器最多收 20 个，加新项前先数
     flags = {
         "mt_local": settings.mt_local_enabled, "ocr": settings.ocr_enabled,
         "speaker": settings.speaker_enabled, "mute_sync": settings.mode == "mute",
-        "hotwords": settings.hotword_enabled, "pinyin": settings.pinyin_enabled,
+        "hotwords": settings.hotword_enabled, "pinyin": annotated[0],
         "translate_proxy": settings.translate_proxy_enabled,
         "speaker_id": settings.speaker_id_enabled, "vr": settings.vr_enabled,
+        "vr_ocr": settings.vr_enabled and settings.vr_ocr_enabled,
+        "tts": tts, "tts_private": tts and not settings.tts_to_others,
+        "tts_echo": tts and settings.tts_echo_suppress,
+        "ja_reading": annotated[1], "annotate_inline": any(annotated) and settings.annotate_inline,
+        "live_asr": settings.chatbox_live_asr, "bilingual": settings.second_lang_enabled,
+        "vrc_room": settings.vrchat_roster_enabled,
+        "vrc_events": settings.vrchat_roster_enabled and settings.vrchat_events_enabled,
     }
     return {
         "asrBackend": settings.asr_backend, "uiLang": settings.ui_lang,
