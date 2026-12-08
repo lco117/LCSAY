@@ -5,7 +5,7 @@ from __future__ import annotations
 import threading
 
 from PySide6.QtCore import QTimer, Signal
-from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ... import tts_online, tts_route, tts_voices
 from ...hotkey import format_hotkey
@@ -128,6 +128,7 @@ class TtsCard(Card):
         form.add_full(_hint(listen, tr("有回音时打开。朗读的这几秒对方听不到你的原声，你说的话照常识别和翻译。")))  # noqa: E501
 
         row = self.switch_row.layout()
+        assert isinstance(row, QHBoxLayout)
         row.insertSpacing(row.count() - 1, 12)
         row.insertWidget(row.count() - 1, self.favorites.picker)   # 放在末尾的弹性空白之前
         ctx.settings_changed.connect(

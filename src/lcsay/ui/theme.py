@@ -164,7 +164,7 @@ QWidget#Sidebar {{
     background: {t.side}; border-right: 1px solid {t.border};
 }}
 QPushButton#NavItem {{
-    height: 34px; border: 0; border-radius: 8px; text-align: left;
+    height: 32px; border: 0; border-radius: 8px; text-align: left;
     padding-left: 13px; background: transparent; color: {t.dim}; font-size: 14px;
 }}
 QPushButton#NavItem:hover {{ background: {t.hover}; color: {t.text}; }}

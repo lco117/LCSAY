@@ -24,8 +24,8 @@ if TYPE_CHECKING:
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
     from .local_api_ctl import LocalApiController
-    from .pet.controller import PetController
     from .mute_sync import MuteSyncController
+    from .pet.controller import PetController
     from .session import SessionStore
     from .status import StatusController
     from .vr.controller import VrController

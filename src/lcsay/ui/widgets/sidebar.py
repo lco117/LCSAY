@@ -24,9 +24,9 @@ from ..theme import Tokens
 
 EXPANDED_WIDTH = 208
 COLLAPSED_WIDTH = 64
-ITEM_HEIGHT = 34
+ITEM_HEIGHT = 32
 ITEM_GAP = 2
-GROUP_HEIGHT = 34              # 分组那一行和普通项等高，标题上下居中；折叠时画一条分隔线
+GROUP_HEIGHT = 30              # 分组那一行：标题上下居中；折叠时画一条分隔线
 INDICATOR_HEIGHT = 22
 ANIM_MS = 180
 

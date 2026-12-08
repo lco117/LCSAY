@@ -40,7 +40,7 @@ class LocalApiCard(Card):
         holder.setLayout(hbox(self.copy_overlay, self.copy_token, self.renew, self.help, -1))
         form.add_full(holder)
         form.check("api_history", "允许通过接口读取会话历史")
-        form.hint("OBS：来源里加「浏览器」，贴上字幕页地址，宽 1280、高 360 左右。口令等于钥匙，别发给别人。")
+        form.hint("OBS：来源里加「浏览器」，贴上字幕页地址，宽 1280、高 360 左右。口令等于钥匙，别发给别人。")  # noqa: E501
         if ctx.local_api is not None:
             ctx.local_api.changed.connect(self.refresh)
         self.refresh()
@@ -53,7 +53,7 @@ class LocalApiCard(Card):
     def refresh(self) -> None:
         api = self.ctx.local_api
         running = api is not None and api.running
-        if running:
+        if api is not None and api.running:
             text = tr("已开启：{url}", url=api.base_url())
         elif api is not None and api.error:
             text = api.error

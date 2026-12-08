@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import time
+from typing import ClassVar
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QPainterPath, QPen
@@ -152,7 +153,8 @@ class PetBubble(QWidget):
     TEXT_PX = 15
     SUB_PX = 12
     LINES_MAX = 6
-    COLORS = {"mic": "#37c28d", "speaker": "#4da3ff", "ocr": "#e8953a", "note": "#9aa8b8"}
+    COLORS: ClassVar[dict[str, str]] = {
+        "mic": "#37c28d", "speaker": "#4da3ff", "ocr": "#e8953a", "note": "#9aa8b8"}
 
     def __init__(self) -> None:
         super().__init__(None, _FLAGS | Qt.WindowType.WindowTransparentForInput)

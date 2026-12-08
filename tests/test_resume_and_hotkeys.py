@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 from types import SimpleNamespace
+from typing import ClassVar
 
 import pytest
 
@@ -12,9 +13,9 @@ from lcsay.settings import Settings
 
 pytest.importorskip("PySide6")
 
-from lcsay.ui.context import AppContext  # noqa: E402
-from lcsay.ui.controllers import SpeakerController  # noqa: E402
-from lcsay.ui.hotkeys import HotkeyController  # noqa: E402
+from lcsay.ui.context import AppContext
+from lcsay.ui.controllers import SpeakerController
+from lcsay.ui.hotkeys import HotkeyController
 
 
 def _speaker(qtbot, tmp_path, monkeypatch, running=False, ok=True):
@@ -72,7 +73,7 @@ def test_failed_start_keeps_the_wish(qtbot, tmp_path, monkeypatch):
 
 
 class _FakeListener:
-    made: list = []
+    made: ClassVar[list] = []
 
     def __init__(self, spec, callback, hotkey_id=0xB001, on_release=None):
         self.spec, self.callback, self.stopped = spec, callback, False

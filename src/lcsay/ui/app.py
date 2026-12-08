@@ -50,7 +50,8 @@ FADE_MS = 200
 #: （`gpulib` 会带进 urllib，也是因此没放在文件顶上）
 UI_MODULES = (
     "..engine", "..telemetry", ".context", ".controllers", ".hold", ".main_window",
-    ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup", ".theme", ".tray", ".updates",
+    ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup", ".theme", ".tray",
+    ".updates",
 )
 
 

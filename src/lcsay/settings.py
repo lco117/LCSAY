@@ -1105,10 +1105,10 @@ class Settings:
         if engine not in ENGINE_PRESETS or engine == ENGINE_LOCAL:
             engine = ENGINE_INDEX
         self.apply_engine_preset(engine)
-        for field, value in (("base_url", self.remote_base_url), ("model", self.remote_model),
+        for name, value in (("base_url", self.remote_base_url), ("model", self.remote_model),
                              ("api_key", self.remote_api_key)):
             if value:
-                setattr(self, field, value)
+                setattr(self, name, value)
 
     @property
     def translate_proxy(self) -> str:

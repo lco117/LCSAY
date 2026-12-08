@@ -100,7 +100,7 @@ def test_events_stream_and_recent(api):
             seen.append(json.loads(line[6:]))
     assert [e["type"] for e in seen] == ["caption", "translation"]
     conn.close()
-    status, data, _ = call(api, "GET", f"/v1/recent?token={TOKEN}")
+    _status, data, _ = call(api, "GET", f"/v1/recent?token={TOKEN}")
     assert [e["translation"] for e in json.loads(data)["items"]] == ["こんにちは"]
 
 
