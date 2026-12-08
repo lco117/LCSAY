@@ -170,3 +170,11 @@ def test_preview_cycles_every_mood(qtbot):
     seen = [preview.next_mood() for _ in PetPreview.SHOW]
     assert seen == list(PetPreview.SHOW)
     preview.grab()
+
+
+def test_saving_while_quitting_does_not_bring_it_back(qtbot, tmp_path, monkeypatch):
+    ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
+    pet.sync()
+    pet.close()
+    ctx.save_now()                                  # 退出流程：收完桌宠才存盘
+    assert pet.window is None

@@ -5,7 +5,7 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import Qt, Signal
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtGui import QFocusEvent, QHideEvent, QKeyEvent
 from PySide6.QtWidgets import QLineEdit, QWidget
 
 from ...i18n import tr
@@ -38,6 +38,19 @@ class TypeLine(QLineEdit):
         engine = self.ctx.engine
         if engine is not None:
             engine.set_typing(bool(text.strip()))     # 对方看得到「正在输入」
+
+    def _stop_typing(self) -> None:
+        """字还留在框里、人走开了：「正在输入」得灭。"""
+        if self.text().strip() and self.ctx.engine is not None:
+            self.ctx.engine.set_typing(False)
+
+    def focusOutEvent(self, event: QFocusEvent) -> None:
+        self._stop_typing()
+        super().focusOutEvent(event)
+
+    def hideEvent(self, event: QHideEvent) -> None:
+        self._stop_typing()
+        super().hideEvent(event)
 
     def submit(self) -> bool:
         text = self.text().strip()
@@ -79,8 +92,7 @@ class TypeLine(QLineEdit):
         elif key == Qt.Key.Key_Down:
             self.recall(-1)
         elif key == Qt.Key.Key_Escape:
-            if self.text() and self.ctx.engine is not None:
-                self.ctx.engine.set_typing(False)
+            self._stop_typing()
             self.clear()
             self._at = 0
             self.dismissed.emit()

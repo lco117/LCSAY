@@ -140,3 +140,20 @@ def test_quick_input_saves_and_sends_phrases(qtbot, tmp_path, monkeypatch):
     box.forget_phrase("等我一下")
     assert ctx.settings.phrases == [] and box.chips == []
     assert Settings.from_dict({"phrases": ["x"]}).phrases == ["x"]
+
+
+def test_typing_indicator_goes_out_when_the_box_is_hidden(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.widgets.type_box import TypeLine
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    ctx = AppContext(Settings())
+    typing: list[bool] = []
+    ctx.engine = type("E", (), {"set_typing": lambda self, on: typing.append(on)})()
+    line = TypeLine(ctx)
+    qtbot.addWidget(line)
+    line.show()
+    qtbot.keyClicks(line, "half")
+    line.hide()
+    assert typing[-1] is False and line.text() == "half"

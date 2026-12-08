@@ -68,6 +68,7 @@ class PetController(QObject):
         self._world = ""
         self._said = 0
         self._drag_at = 0.0
+        self._closed = False                    # 软件在退出：别再把窗口建回来
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
         ctx.bridge.engine_event.connect(self._on_event)
@@ -81,6 +82,8 @@ class PetController(QObject):
     def sync(self) -> None:
         """按设置建 / 收窗口、改尺寸和习性。"""
         s = self.ctx.settings
+        if self._closed:
+            return
         if not s.pet_enabled:
             self.close_pet()
             return
@@ -134,6 +137,8 @@ class PetController(QObject):
         self._hidden = False
 
     def close(self) -> None:
+        """退出软件时调。之后的存盘还会触发 `sync`，那时不能复活。"""
+        self._closed = True
         if self.window is not None:
             self._remember()
         self.close_pet()
