@@ -13,6 +13,7 @@ import threading
 from collections.abc import Callable
 
 from . import furigana, ja_dict
+from .chunking import Inline
 from .paths import asset_path
 from .zhconv import base_lang, has_kana_or_hangul, to_simplified
 
@@ -208,24 +209,36 @@ def to_pinyin(text: str, overrides: str = "") -> str:
     return "".join(pieces).strip()
 
 
+#: (通道, 输出语言) → 开关。每一处单独开，默认都关
+_SWITCHES = {("mic", "zh"): "pinyin_enabled", ("mic", "ja"): "ja_bubble_enabled",
+             ("speaker", "zh"): "speaker_pinyin_enabled", ("speaker", "ja"): "ja_speaker_enabled"}
+
+
+def _layout(cfg: object, annotate: Callable[[str], str]) -> Callable[[str], str]:
+    if not getattr(cfg, "annotate_inline", False):
+        return annotate
+    return lambda text: Inline(annotate(text))
+
+
 def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
-    """这一路要不要带注音：开关打开且输出语言是中文（拼音）或日语（读音）。屏幕文字不带。
+    """这一路要不要带注音：输出是中文（拼音）或日语（读音）且对应开关打开。屏幕文字不带。
 
     气泡双语时麦克风这路不注音：两种译文加拼音，144 字的气泡放不下。
     """
     if channel == "mic" and str(getattr(cfg, "second_target", "") or ""):
         return None
-    keys = {"mic": ("pinyin_enabled", "target_lang"),
-            "speaker": ("speaker_pinyin_enabled", "speaker_target_lang")}.get(channel)
-    if keys is None or not getattr(cfg, keys[0], False):
+    target = {"mic": "target_lang", "speaker": "speaker_target_lang"}.get(channel)
+    if target is None:
         return None
-    lang = base_lang(str(getattr(cfg, keys[1], "") or ""))
+    lang = base_lang(str(getattr(cfg, target, "") or ""))
+    switch = _SWITCHES.get((channel, lang))
+    if switch is None or not getattr(cfg, switch, False):
+        return None
     if lang == "ja":
-        return _japanese(cfg)
-    if lang != "zh":
-        return None
+        japanese = _japanese(cfg)
+        return _layout(cfg, japanese) if japanese else None
     overrides = str(getattr(cfg, "pinyin_overrides", "") or "")
-    return lambda text: to_pinyin(text, overrides)
+    return _layout(cfg, lambda text: to_pinyin(text, overrides))
 
 
 def _japanese(cfg: object) -> Callable[[str], str] | None:
@@ -238,7 +251,7 @@ def _japanese(cfg: object) -> Callable[[str], str] | None:
 
 def for_source(cfg: object, channel: str, text: str) -> str:
     """扬声器窗口里给对方说的日语**原文**注音；其它情况返回空串。"""
-    if channel != "speaker" or not getattr(cfg, "speaker_pinyin_enabled", False):
+    if channel != "speaker" or not getattr(cfg, "ja_source_enabled", False):
         return ""
     if base_lang(str(getattr(cfg, "speaker_target_lang", "") or "")) == "ja":
         return ""                       # 译文就是日语，注译文那一行就够了

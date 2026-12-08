@@ -11,6 +11,7 @@ from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 from ...audio import list_devices, match_input_device
 from ...edge_asr import supported_language as edge_supported
 from ...i18n import tr
+from ...model_cleanup import asr_deletable, asr_location
 from ...sensevoice import supported_language
 from ...settings import LANG_LABELS
 from ...ui_common import BACKEND_LABELS, MODE_LABELS
@@ -21,6 +22,7 @@ from ..forms import Card, FormBuilder, hbox
 from ..theme import current_tokens
 from ..widgets.controls import Combo
 from ..widgets.indicators import GATE_MIN_DB, ThresholdBar
+from ..widgets.model_files import delete_button, path_label, show_path
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.asr")
@@ -338,8 +340,11 @@ class AsrPage(Page):
         self.cancel_btn.clicked.connect(self.models.cancel_download)
         self.load_btn = QPushButton(tr("加载模型"), card)
         self.load_btn.clicked.connect(lambda: self.models.start_load())
+        self.delete_btn = delete_button(self.ctx, card, self.models.delete_model,
+                                        self.models.refresh)
         row_holder = QWidget(card)
-        row_holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn, -1))
+        row_holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
+                                  self.delete_btn, -1))
         form.add_full(row_holder)
         self.progress = QProgressBar(card)
         self.progress.setRange(0, 100)
@@ -349,6 +354,8 @@ class AsrPage(Page):
         self.model_hint.setProperty("role", "hint")
         self.model_hint.setWordWrap(True)
         form.add_full(self.model_hint)
+        self.path_label = path_label(card)
+        form.add_full(self.path_label)
         self.body.addWidget(card)
 
     def _render_model(self) -> None:
@@ -365,6 +372,13 @@ class AsrPage(Page):
         self.cancel_btn.setEnabled(v.can_cancel)
         self.load_btn.setText(tr(v.load_text))
         self.load_btn.setEnabled(v.can_load)
+        backend = self.ctx.settings.asr_backend
+        online = backend == "edge"
+        self.delete_btn.setVisible(not online)
+        self.delete_btn.setEnabled(not v.can_cancel and not self.models.loading
+                                   and asr_deletable(backend))
+        show_path(self.path_label, "" if online else asr_location(backend))
+        self.path_label.setVisible(not online)
 
     def on_shown(self) -> None:
         self._render_model()

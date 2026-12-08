@@ -24,9 +24,9 @@ from ..theme import Tokens
 
 EXPANDED_WIDTH = 208
 COLLAPSED_WIDTH = 64
-ITEM_HEIGHT = 36
+ITEM_HEIGHT = 34
 ITEM_GAP = 2
-GROUP_HEIGHT = 24              # 分组标题那一行；折叠时在这一行里画一条分隔线
+GROUP_HEIGHT = 34              # 分组那一行和普通项等高：上面一条分隔线，下面小号标题
 INDICATOR_HEIGHT = 22
 ANIM_MS = 180
 
@@ -80,10 +80,11 @@ class _GroupHeader(QLabel):
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
-        if not self.text():
-            painter = QPainter(self)
-            painter.fillRect(QRect(10, self.height() // 2, self.width() - 20, 1), self._line)
-            painter.end()
+        painter = QPainter(self)
+        # 展开时线靠上、标题在线下面；折叠时没有标题，线居中
+        y = 8 if self.text() else self.height() // 2
+        painter.fillRect(QRect(10, y, self.width() - 20, 1), self._line)
+        painter.end()
 
 
 class Sidebar(QWidget):

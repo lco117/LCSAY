@@ -16,9 +16,12 @@ from PySide6.QtWidgets import (
 )
 
 from ...i18n import current_language, tr
+from ...local_models import model_path
+from ...model_cleanup import delete_local_mt, local_mt_deletable
 from ...settings import (
     ENGINE_DEEPL,
     ENGINE_GOOGLE,
+    ENGINE_INDEX,
     ENGINE_LOCAL,
     ENGINE_PRESETS,
     ISO_LANGS,
@@ -30,14 +33,10 @@ from ...settings import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox, lang_options, with_help
 from ..widgets.controls import Combo
+from ..widgets.model_files import delete_button, path_label, show_path
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.translate")
-
-
-#: 页面底部那句说明（拆成常量：tr 调用里跨行拼接会让文案扫描只看到半句）
-BOTTOM_NOTE = ("Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 "
-               "base_url/model 即可。本地模型那套地址/模型名由开关自动切换。")
 
 
 def iso_name(english: str, chinese: str) -> str:
@@ -127,7 +126,8 @@ class TranslatePage(Page):
         form = FormBuilder(ctx, card.grid, card)
         form.check("show_source", "译文后面带上原文（译文 (原文)）")
         self.body.addWidget(card)
-        note = QLabel(tr("默认接口免费、不用 Key；也可以换成自己的网关。"), self)
+        note = QLabel(tr("默认接口免费、不用填任何东西；要用自己的网关，翻译引擎选「OpenAI 兼容端点」。"),  # noqa: E501
+                      self)
         note.setProperty("role", "hint")
         note.setWordWrap(True)
         self.body.addWidget(note)
@@ -191,8 +191,12 @@ class TranslatePage(Page):
         self.mt_size_label = QLabel("", parent)
         self.mt_size_label.setProperty("role", "hint")
         form.add_row("", self.mt_size_label)
-        download = QPushButton(tr("下载模型"), parent)
-        download.clicked.connect(self._mt_local_download)
+        # 样子和语音识别页的模型卡一致：状态、按钮、进度条、说明、位置
+        self.mt_state_label = QLabel("", parent)
+        self.mt_state_label.setWordWrap(True)
+        form.add_row("状态", self.mt_state_label)
+        self.mt_download_btn = QPushButton(tr("下载模型"), parent)
+        self.mt_download_btn.clicked.connect(self._mt_local_download)
         self.mt_cancel_btn = QPushButton(tr("中断"), parent)
         self.mt_cancel_btn.clicked.connect(self._mt_local_cancel)
         self.mt_cancel_btn.setEnabled(False)
@@ -200,7 +204,12 @@ class TranslatePage(Page):
         load.clicked.connect(self._mt_local_load)
         unload = QPushButton(tr("卸载"), parent)
         unload.clicked.connect(self._mt_local_unload)
-        form.add_row("", hbox(download, self.mt_cancel_btn, load, unload, -1))
+        self.mt_delete_btn = delete_button(self.ctx, parent, self._mt_local_delete,
+                                           self._refresh_mt_local_labels)
+        holder = QWidget(parent)
+        holder.setLayout(hbox(self.mt_download_btn, self.mt_cancel_btn, load, unload,
+                              self.mt_delete_btn, -1))
+        form.add_full(holder)
         self.mt_progress = QProgressBar(parent)
         self.mt_progress.setRange(0, 100)
         self.mt_progress.setFixedHeight(6)
@@ -208,9 +217,8 @@ class TranslatePage(Page):
         self.mt_progress_text = QLabel("", parent)
         self.mt_progress_text.setProperty("role", "hint")
         form.add_full(self.mt_progress_text)
-        self.mt_state_label = QLabel("", parent)
-        self.mt_state_label.setProperty("role", "hint")
-        form.add_full(self.mt_state_label)
+        self.mt_path_label = path_label(parent)
+        form.add_full(self.mt_path_label)
         warn = QLabel(tr("本地模型常驻显存，6 GB 显卡跑 VRChat 可能不够。"), parent)
         warn.setWordWrap(True)
         warn.setProperty("role", "danger")
@@ -223,8 +231,12 @@ class TranslatePage(Page):
         engine = self.ctx.settings.engine
         for widget in self._remote_rows:
             widget.setVisible(not local)
+        # Index-Translate 内置好了，不用填；以前在它下面改过地址或 Key 的仍显示出来
+        built_in = engine == ENGINE_INDEX and all(
+            str(getattr(self.ctx.settings, key)) == preset_of(engine).get(key, "")
+            for key in ("base_url", "model", "api_key"))
         for widget in self._llm_rows:
-            widget.setVisible(not local and engine not in SERVICE_ENGINES)
+            widget.setVisible(not local and engine not in SERVICE_ENGINES and not built_in)
         for name, rows in self._service_rows.items():
             for widget in rows:
                 widget.setVisible(not local and engine == name)
@@ -291,6 +303,10 @@ class TranslatePage(Page):
              if service.get("running") else tr("服务未运行")),
         ]
         self.mt_state_label.setText(" · ".join(parts))
+        quant = s.mt_local_quant
+        self.mt_download_btn.setEnabled(not self._mt_downloading and not model.get("installed"))
+        self.mt_delete_btn.setEnabled(not self._mt_downloading and local_mt_deletable(quant))
+        show_path(self.mt_path_label, model_path(quant))
 
     # ---------- 下载 / 加载 / 卸载 ----------
     def _mt_local_download(self) -> None:
@@ -365,6 +381,13 @@ class TranslatePage(Page):
         self._refresh_mt_local_labels()
         self.ctx.flash(tr("已卸载本地模型") if result.get("was_running")
                        else tr("当前没有已加载的本地模型。"))
+
+    def _mt_local_delete(self) -> None:
+        if self._mt_downloading or self._mt_loading:
+            return
+        if self.ctx.engine is not None:
+            self.ctx.engine.unload_local_model()
+        delete_local_mt(self.ctx.settings.mt_local_quant)
 
     # ---------- 引擎事件 ----------
     def _on_engine_event(self, name: str, payload: dict) -> None:

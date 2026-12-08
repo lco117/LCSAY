@@ -71,7 +71,7 @@ def test_overrides_and_builtin_words():
 def test_channels_and_source_annotation(monkeypatch):
     monkeypatch.setattr(ja_dict, "installed", lambda: True)
     monkeypatch.setattr(ja_dict, "tokenizer", lambda: TOKENS)
-    s = Settings(target_lang="ja", pinyin_enabled=True, speaker_pinyin_enabled=True,
+    s = Settings(target_lang="ja", ja_bubble_enabled=True, ja_source_enabled=True,
                  speaker_target_lang="zh")
     assert romanize.for_channel(s, "mic")("私は") == "watashi wa"
     assert romanize.for_source(s, "speaker", "私は") == "watashi wa"
@@ -83,5 +83,5 @@ def test_channels_and_source_annotation(monkeypatch):
 
 def test_nothing_without_the_dictionary(monkeypatch):
     monkeypatch.setattr(ja_dict, "installed", lambda: False)
-    s = Settings(target_lang="ja", pinyin_enabled=True)
+    s = Settings(target_lang="ja", ja_bubble_enabled=True)
     assert romanize.for_channel(s, "mic") is None

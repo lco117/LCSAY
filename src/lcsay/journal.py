@@ -96,6 +96,12 @@ class Journal:
                 log.warning("加载说话人识别模型失败：%s", exc)
             return self._models
 
+    def drop_models(self) -> None:
+        """放掉声纹模型（删模型文件前）。"""
+        with self._lock:
+            self._models = None
+            self._models_failed = False
+
     def reset_models(self) -> None:
         """模型刚下载好：忘掉之前的失败。"""
         with self._lock:

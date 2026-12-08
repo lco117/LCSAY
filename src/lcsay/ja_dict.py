@@ -65,6 +65,18 @@ def download(progress: downloader.Progress | None = None,
         raise OSError("日语词典装好了但加载不了")
 
 
+def remove() -> None:
+    """删掉词典（含没下完的半截包）；之后可以重新下载。"""
+    global _tokenizer, _failed
+    with _lock:
+        _tokenizer, _failed = None, False
+        root = folder()
+        if root.exists():
+            shutil.rmtree(root)
+        for path in root.parent.glob(WHEEL + "*"):
+            path.unlink(missing_ok=True)
+
+
 def tokenizer() -> Any:
     """装好了返回分词器，否则 None。加载失败只记一次，不反复试。"""
     global _tokenizer, _failed
@@ -76,7 +88,7 @@ def tokenizer() -> Any:
             try:
                 from janome.tokenizer import Tokenizer  # type: ignore[import-not-found]
 
-                _tokenizer = Tokenizer()
+                _tokenizer = Tokenizer(mmap=False)      # mmap 会占住文件，删不掉
             except Exception as exc:  # noqa: BLE001
                 _failed = True
                 log.warning("加载日语词典失败：%s", exc)

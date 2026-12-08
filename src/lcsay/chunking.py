@@ -102,15 +102,22 @@ def line_count(text: str) -> int:
     return total
 
 
+class Inline(str):
+    """注音要和正文排在同一行时，用它包住注音串。"""
+
+
 def format_pair(translated: str, source: str, show_source: bool = True,
                 roman: str = "") -> str:
     """格式化成 "Hola (你好)"；两侧的句尾句号都抹掉。
 
-    带拼音时固定分三行：中文 / 拼音 / (原文)。
+    带注音时默认分三行：译文 / 注音 / (原文)；注音是 `Inline` 时排成一行：译文 [注音] (原文)。
     译文本身是两行（气泡双语）时原文另起第三行，不加括号。
     """
     translated = strip_tail_period((translated or "").strip())
     source = strip_tail_period((source or "").strip().strip(QUOTES).strip())
+    if isinstance(roman, Inline) and roman:
+        line = f"{translated} [{strip_tail_period(roman)}]"
+        return f"{line} ({source})" if show_source and source else line
     if roman:
         lines = [translated, strip_tail_period(roman),
                  f"({source})" if show_source and source else ""]

@@ -1,4 +1,4 @@
-"""注音页：在哪显示、中文拼音与日语读音的设置、日语词典下载、当场预览。"""
+"""注音页：中文拼音、日语读音各自在哪儿显示，日语词典，排版，当场预览。"""
 
 from __future__ import annotations
 
@@ -6,12 +6,15 @@ import logging
 import threading
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QLabel, QLineEdit, QProgressBar, QPushButton, QWidget
 
 from ... import furigana, ja_dict, romanize
+from ...chunking import Inline, format_pair
 from ...i18n import tr
+from ...models import DownloadCanceled
 from ..context import AppContext
-from ..forms import Card, FormBuilder
+from ..forms import Card, FormBuilder, hbox
+from ..widgets.model_files import delete_button, path_label, show_path
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.annotate")
@@ -19,46 +22,67 @@ log = logging.getLogger("ui.annotate")
 
 class AnnotatePage(Page):
     #: 后台下载线程 → 界面
-    progress = Signal(int)
-    downloaded = Signal(str)            # 空串 = 成功
+    progress = Signal(int, int)         # 已下字节, 总字节
+    downloaded = Signal(str)            # 空串 = 成功或中断
 
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.forms: list[FormBuilder] = []
-        self._busy = False
+        self._cancel: threading.Event | None = None
+        self._note = ""
 
-        card = Card("在哪里显示", parent=self)
+        card = Card("中文加拼音",
+                    "译成中文时，在旁边标出拼音，方便照着念。要哪里显示就打开哪一项。",
+                    parent=self)
         form = self._form(card)
-        form.check("pinyin_enabled", "VRChat 气泡里的译文带注音（译文 / 注音 / (原文) 分三行）")
-        form.check("speaker_pinyin_enabled", "扬声器窗口带注音")
-        form.hint("气泡只给译文注音；扬声器窗口里，对方说的日语原文也会注音。气泡开着双语时不注音。")
+        form.check("pinyin_enabled", "发到 VRChat 气泡的中文译文", on_change=self._changed)
+        form.check("speaker_pinyin_enabled", "扬声器窗口里的中文译文", on_change=self._changed)
+        form.text_area("pinyin_overrides", "读错了在这改", rows=3, on_change=self._changed)
+        form.hint("一行一个，如 重庆=chóng qìng。")
         self.body.addWidget(card)
 
-        card = Card("中文：拼音", parent=self)
+        card = Card("日语加读音", "给日语标出罗马字或平假名。要先下载下面的日语词典。", parent=self)
         form = self._form(card)
-        form.text_area("pinyin_overrides", "拼音纠正", rows=3, on_change=self._changed)
-        form.hint("纠错一行一个，如 重庆=chóng qìng。")
-        self.body.addWidget(card)
-
-        card = Card("日语：读音", parent=self)
-        form = self._form(card)
-        form.combo("ja_reading", "注法", [("romaji", "罗马字"), ("kana", "平假名")],
+        form.check("ja_bubble_enabled", "发到 VRChat 气泡的日语译文", on_change=self._changed)
+        form.check("ja_speaker_enabled", "扬声器窗口里的日语译文", on_change=self._changed)
+        form.check("ja_source_enabled", "扬声器窗口里对方说的日语原文", on_change=self._changed)
+        form.combo("ja_reading", "读音写成", [("romaji", "罗马字"), ("kana", "平假名")],
                    on_change=self._changed, width=180)
-        self.state = form.hint("")
-        self.download_btn = QPushButton(tr("下载日语词典"), card)
-        self.download_btn.clicked.connect(self._download)
-        form.add_row("", self.download_btn, stretch=False)
-        form.text_area("ja_overrides", "读音纠正", rows=3, on_change=self._changed)
-        form.hint("纠错一行一个，如 一人=ひとり。人名和多音词容易读错。")
+        form.text_area("ja_overrides", "读错了在这改", rows=3, on_change=self._changed)
+        form.hint("一行一个，如 一人=ひとり。人名和多音词容易读错。")
         self.body.addWidget(card)
 
-        card = Card("预览", parent=self)
+        card = Card("日语词典", "只有日语读音需要它；约 19 MB，解开约 112 MB。", parent=self)
         form = self._form(card)
+        self.state = QLabel("", card)
+        form.add_row("状态", self.state)
+        self.download_btn = QPushButton(tr("下载词典"), card)
+        self.download_btn.clicked.connect(self._download)
+        self.cancel_btn = QPushButton(tr("中断"), card)
+        self.cancel_btn.clicked.connect(self._stop)
+        self.delete_btn = delete_button(ctx, card, ja_dict.remove, self._refresh, text="删除词典")
+        holder = QWidget(card)
+        holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.delete_btn, -1))
+        form.add_full(holder)
+        self.bar = QProgressBar(card)
+        self.bar.setRange(0, 100)
+        self.bar.setFixedHeight(6)
+        form.add_full(self.bar)
+        self.path = path_label(card)
+        form.add_full(self.path)
+        self.body.addWidget(card)
+
+        card = Card("排版和预览", parent=self)
+        form = self._form(card)
+        form.combo("annotate_inline", "注音放在",
+                   [(False, "另起一行（默认）"), (True, "和正文同一行")],
+                   on_change=self._changed, width=220)
         self.sample = QLineEdit("今日はいい天気ですね。", card)
-        form.add_row("输入一句译文", self.sample)
+        form.add_row("试一句译文", self.sample)
         self.result = QLabel("", card)
         self.result.setWordWrap(True)
-        form.add_row("注音", self.result)
+        form.add_row("显示成", self.result)
+        form.hint("气泡开着双语时不加注音。")
         self.body.addWidget(card)
         self.body.addStretch(1)
 
@@ -80,52 +104,67 @@ class AnnotatePage(Page):
         self._refresh()
 
     def _refresh(self) -> None:
+        busy = self._cancel is not None
         ready = ja_dict.installed()
-        self.download_btn.setVisible(not ready)
-        self.download_btn.setEnabled(not self._busy)
-        if not self._busy:
-            self.state.setText(tr("日语词典已就绪。") if ready else
-                               tr("需要先下载日语词典（约 19 MB，解开约 112 MB）。"))
+        if not busy:
+            self.state.setText(self._note or (tr("已下载") if ready else tr("未下载")))
+            self.bar.setValue(100 if ready else 0)
+        self.download_btn.setEnabled(not busy and not ready)
+        self.cancel_btn.setEnabled(busy)
+        self.delete_btn.setEnabled(not busy and ready)
+        show_path(self.path, ja_dict.folder())
         self._preview()
 
     def _preview(self) -> None:
+        """样例按当前写法和排版显示；不看开关，好让人先看效果再决定开不开。"""
         s = self.ctx.settings
         text = self.sample.text()
         try:
             if furigana.is_japanese(text):
-                line = furigana.annotate(text, s.ja_reading, s.ja_overrides)
+                roman = furigana.annotate(text, s.ja_reading, s.ja_overrides)
             else:
-                line = romanize.to_pinyin(text, s.pinyin_overrides)
+                roman = romanize.to_pinyin(text, s.pinyin_overrides)
         except Exception as exc:  # noqa: BLE001 - 预览出错不能影响页面
             log.info("注音预览失败：%s", exc)
-            line = ""
-        self.result.setText(line or "—")
+            roman = ""
+        if roman and s.annotate_inline:
+            roman = Inline(roman)
+        self.result.setText(format_pair(text, "", False, roman) if roman else "—")
 
     def _download(self) -> None:
-        if self._busy:
+        if self._cancel is not None:
             return
-        self._busy = True
-        self.download_btn.setEnabled(False)
+        cancel = self._cancel = threading.Event()
+        self._note = ""
+        self.state.setText(tr("正在下载 {n}%", n=0))
+        self._refresh()
 
         def work() -> None:
             try:
-                ja_dict.download(lambda have, total: self.progress.emit(
-                    int(have * 100 / total) if total else 0))
+                ja_dict.download(lambda have, total: self.progress.emit(have, total), cancel)
+            except DownloadCanceled:
+                self.downloaded.emit("")
             except Exception as exc:  # noqa: BLE001
                 log.warning("下载日语词典失败：%s", exc)
                 self.downloaded.emit(str(exc)[:120] or type(exc).__name__)
-                return
-            self.downloaded.emit("")
+            else:
+                self.downloaded.emit("")
 
         threading.Thread(target=work, name="ja-dict", daemon=True).start()
 
-    def _on_progress(self, percent: int) -> None:
-        # 下完还要编译词典，停在 100% 的那十来秒得说清楚在干什么
+    def _stop(self) -> None:
+        if self._cancel is not None:
+            self._cancel.set()
+            self.cancel_btn.setEnabled(False)
+
+    def _on_progress(self, have: int, total: int) -> None:
+        percent = int(have * 100 / total) if total else 0
+        self.bar.setValue(percent)
+        # 下完还要解压、编译词典，停在 100% 的那十来秒得说清楚在干什么
         self.state.setText(tr("正在准备词典…") if percent >= 100 else
                            tr("正在下载 {n}%", n=percent))
 
     def _on_downloaded(self, error: str) -> None:
-        self._busy = False
+        self._cancel = None
+        self._note = tr("下载失败：{err}", err=error) if error else ""
         self._refresh()
-        if error:
-            self.state.setText(tr("下载失败：{err}", err=error))

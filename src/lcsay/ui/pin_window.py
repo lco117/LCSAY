@@ -216,11 +216,13 @@ class PinFeed(QAbstractListModel):
             self.append(item, meta, kind="note" if untranslated else "normal")
             if roman and self.rows:
                 self.rows[-1].roman = roman
+                self.rows[-1].inline = bool(meta.get("roman_inline"))
                 self._changed(self.rows[-1])
             return
         target.pairable = False                 # 这一句的配对机会用掉了
         target.line = int(meta.get("line") or target.line)
         target.src_roman = str(meta.get("src_roman") or "")
+        target.inline = bool(meta.get("roman_inline"))
         if untranslated:
             if target.src_roman:
                 self._changed(target)
@@ -315,22 +317,23 @@ class PinFeed(QAbstractListModel):
         for row in self.rows:
             if row.kind in _LIVE and not row.src:
                 continue
-            if row.src:
+            src, src_roman, dst, roman = row.shown()
+            if src:
                 prefix = stamp(row.ts) if with_time else ""
-                body = f"{row.speaker}: {row.src}" if row.speaker else row.src
+                body = f"{row.speaker}: {src}" if row.speaker else src
                 out.append(f"{prefix}  {body}" if prefix else body)
-            if row.src_roman:
-                out.append((" " * 10 if with_time else "") + row.src_roman)
-            if row.dst:
+            if src_roman:
+                out.append((" " * 10 if with_time else "") + src_roman)
+            if dst:
                 if with_time:
-                    out.append(" " * 10 + row.dst)
+                    out.append(" " * 10 + dst)
                 elif stateless:
-                    out.append(row.dst)
+                    out.append(dst)
                 else:
-                    out.append("  " + row.dst)
-            if row.roman:
-                pad = " " * 10 if with_time else ("" if stateless or not row.dst else "  ")
-                out.append(pad + row.roman)
+                    out.append("  " + dst)
+            if roman:
+                pad = " " * 10 if with_time else ("" if stateless or not dst else "  ")
+                out.append(pad + roman)
         return "\n".join(out)
 
 
@@ -429,25 +432,26 @@ class PinDelegate(QStyledItemDelegate):
             parts.append((layout, QPointF(0, top), view.tokens.accent))
             return parts, top + h
         head = f"{row.speaker}  " if row.speaker else ""
-        text = head + row.src + (" ▍" if row.kind in _LIVE else "")
-        caret = (len(head + row.src) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
+        src, src_roman, dst, roman = row.shown()
+        text = head + src + (" ▍" if row.kind in _LIVE else "")
+        caret = (len(head + src) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
         name = (0, len(head), row.speaker_color) if head else None
         left = view.indent
         layout, h = _layout(text, font, width - left, view.line_h, caret, name)
         parts.append((layout, QPointF(left, top), color))
         y = top + h
-        if row.src_roman:
-            layout, h = _layout(row.src_roman, view.small, width - left, view.line_h)
+        if src_roman:
+            layout, h = _layout(src_roman, view.small, width - left, view.line_h)
             parts.append((layout, QPointF(left, y), view.tokens.dim))
             y += h
-        if row.dst:
-            layout, h = _layout(row.dst, view.font, width - view.dst_indent, view.line_h)
+        if dst:
+            layout, h = _layout(dst, view.font, width - view.dst_indent, view.line_h)
             parts.append((layout, QPointF(view.dst_indent, y + 2), view.tokens.accent))
             y += h + 2
-        if row.roman:
+        if roman:
             # 没配到原句时译文就在原文位置上，拼音跟它对齐
-            offset = view.dst_indent if row.dst else left
-            layout, h = _layout(row.roman, view.small, width - offset, view.line_h)
+            offset = view.dst_indent if dst else left
+            layout, h = _layout(roman, view.small, width - offset, view.line_h)
             parts.append((layout, QPointF(offset, y), view.tokens.dim))
             y += h
         return parts, y

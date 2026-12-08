@@ -12,10 +12,12 @@ import threading
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from ...i18n import tr
+from ...model_cleanup import delete_ocr, ocr_deletable
 from ...ui_common import OCR_CLIP_LABELS
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox, lang_options
 from ..widgets.controls import Combo
+from ..widgets.model_files import delete_button, path_label, show_path
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.ocr")
@@ -79,8 +81,10 @@ class OcrPage(Page):
         self.cancel_btn.clicked.connect(self._cancel_download)
         self.load_btn = QPushButton(tr("加载模型"), model)
         self.load_btn.clicked.connect(self._load)
+        self.delete_btn = delete_button(ctx, model, self._delete_models, self.refresh_labels)
         holder = QWidget(model)
-        holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn, -1))
+        holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
+                              self.delete_btn, -1))
         mform.add_full(holder)
         self.progress = QProgressBar(model)
         self.progress.setRange(0, 100)
@@ -90,9 +94,7 @@ class OcrPage(Page):
         self.progress_text.setProperty("role", "hint")
         self.progress_text.hide()                # 没在下载时不占那一行高度
         mform.add_full(self.progress_text)
-        self.path_label = QLabel("", model)
-        self.path_label.setProperty("role", "hint")
-        self.path_label.setWordWrap(True)
+        self.path_label = path_label(model)
         mform.add_full(self.path_label)
         self.body.addWidget(model)
         self.body.addStretch(1)
@@ -145,7 +147,8 @@ class OcrPage(Page):
         else:
             text = tr("未下载（{size}）").format(size=_mb(info["total_bytes"]))
         self.model_label.setText(text)
-        self.path_label.setText(str(info.get("dir", "")))
+        show_path(self.path_label, info.get("dir", ""))
+        self.delete_btn.setEnabled(not self._downloading and ocr_deletable())
         # 下载完就变灰：按钮该灰的时候得真的点不动
         self.download_btn.setEnabled(not installed and not self._downloading)
         self.load_btn.setEnabled(installed and not loaded)
@@ -153,6 +156,14 @@ class OcrPage(Page):
         self.state_label.setText(self.ctx.last_ocr_result or tr("还没有识别过"))
 
     # ---------- 下载 / 加载 ----------
+    def _delete_models(self) -> None:
+        if self._downloading:
+            return
+        if self.ctx.engine is not None:
+            self.ctx.engine.unload_ocr_models()
+        self._percent = 0.0
+        delete_ocr()
+
     def _download(self) -> None:
         if self._downloading:
             return

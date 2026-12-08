@@ -288,13 +288,16 @@ them your way. Off by default.
 
 The **Readings** page, under "Display & send":
 
-- **Where**: the VRChat bubble (and clipboard) gets three lines, "translation / reading / (original)"; the
-  speaker window has its own switch. The bubble annotates translations only; the speaker window also
-  annotates Japanese spoken by others. No readings while the bubble is bilingual.
+- **Each place has its own switch, all off by default**: pinyin for Chinese translations in the bubble and in
+  the speaker window; Japanese readings for translations in the bubble and speaker window, and for Japanese
+  spoken by others. No readings while the bubble is bilingual.
+- **Layout**: readings go on their own line by default ("translation / reading / (original)"), or on the same
+  line as "translation [reading] (original)".
 - **Chinese** gets pinyin. Fix a wrong reading in the corrections box, one per line: `重庆=chóng qìng`.
 - **Japanese** gets romaji or hiragana after you download the dictionary on that page (about 19 MB,
-  112 MB unpacked). Names and words with several readings are often wrong; correct them like `一人=ひとり`.
-- The preview box at the bottom shows the result as you type.
+  112 MB unpacked; you can delete and re-download it). Names and words with several readings are often
+  wrong; correct them like `一人=ひとり`.
+- The bottom of the page previews a sentence as you type.
 - Choosing "Traditional Chinese" as source converts recognized text to Taiwan Traditional; as
   target the translation comes out in Taiwan Traditional.
 
@@ -418,7 +421,7 @@ The settings people actually touch:
 | `min_interval_s` | `3.5` | Minimum dwell per chatbox message (too small = messages overwrite each other) |
 | `timeout_s` | `12` | Total time limit per translated sentence (seconds) |
 | `show_source` | `true` | Append "(original)" after the translation |
-| `pinyin_enabled` | `false` | Pinyin under Chinese translations |
+| `pinyin_enabled` | `false` | Pinyin for Chinese translations in the bubble |
 | `check_updates` | `true` | Automatic update check |
 | `update_home` | empty | `none` turns the update relay off |
 | `osc_enabled` | `true` | Off = translate only, no chatbox output |

@@ -710,8 +710,12 @@ class Settings:
     page_dwell_s: float = 5.0            # 翻页时每页停留秒数（单页仍走长度动态值）
     show_source: bool = True             # 显示「译文 (原文)」
     # 注音开关沿用拼音时代的字段名，老配置不用迁移
-    pinyin_enabled: bool = False         # 麦克风：中文 / 日语译文下面带一行注音
-    speaker_pinyin_enabled: bool = False  # 扬声器窗口：同上，日语原文也注
+    pinyin_enabled: bool = False         # 气泡里的中文译文带拼音
+    speaker_pinyin_enabled: bool = False  # 扬声器窗口里的中文译文带拼音
+    ja_bubble_enabled: bool = False      # 气泡里的日语译文带读音
+    ja_speaker_enabled: bool = False     # 扬声器窗口里的日语译文带读音
+    ja_source_enabled: bool = False      # 扬声器窗口里对方说的日语原文带读音
+    annotate_inline: bool = False        # 注音和正文排同一行；默认另起一行
     pinyin_overrides: str = ""           # 用户词典，一行一个「词=pīn yīn」
     ja_reading: str = "romaji"           # 日语注法：romaji 罗马字 / kana 平假名
     ja_overrides: str = ""               # 日语读音纠正，一行一个「词=かな」

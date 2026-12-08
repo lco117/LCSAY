@@ -96,6 +96,7 @@ class Row:
     dst: str = ""
     roman: str = ""             # 译文的拼音行（开了拼音且译文是中文时）
     src_roman: str = ""         # 原文的注音（扬声器窗口里的日语原文）
+    inline: bool = False        # 注音和正文排同一行
     kind: str = "normal"        # normal / note / error / live（确定）/ live-dim（还在猜）
     #: 这条是不是在等译文 —— 只有它会被后来的译文配对。错误提示这种普通行
     #: 不该抢别人的译文。
@@ -107,6 +108,18 @@ class Row:
     speaker_color: str = ""
     #: 对应的会话历史句号（没记历史就是 0）。认人结果按它找行
     line: int = 0
+
+    def shown(self) -> tuple[str, str, str, str]:
+        """(原文, 原文注音行, 译文, 译文注音行)；同行排版时注音并进正文。"""
+        src, src_roman, dst, roman = self.src, self.src_roman, self.dst, self.roman
+        if self.inline:
+            if src_roman:
+                src, src_roman = f"{src} [{src_roman}]", ""
+            if roman and dst:
+                dst, roman = f"{dst} [{roman}]", ""
+            elif roman:
+                src, roman = f"{src} [{roman}]", ""
+        return src, src_roman, dst, roman
 
 
 @dataclass

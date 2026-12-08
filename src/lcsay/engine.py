@@ -498,6 +498,8 @@ class Engine:
             source_roman = self._source_roman(src, channel) if src else ""
             if source_roman:
                 meta["src_roman"] = source_roman
+            if (roman or source_roman) and s.annotate_inline:
+                meta["roman_inline"] = True
             self.router.deliver(channel, text, meta)
             return None
         if self.router.has("mic"):
@@ -1066,6 +1068,13 @@ class Engine:
             "running": bool(watcher is not None and watcher.is_alive()),
             "snapshot": (watcher.snapshot() if watcher is not None else {}),
         }
+
+    def unload_ocr_models(self) -> None:
+        """放掉图像识别会话（删模型文件前）。"""
+        if self._ocr_watcher is not None:
+            self.stop_ocr()
+        self._ocr_engine = None
+        self._ocr_phase = "idle"
 
     def load_ocr_models(self) -> dict:
         """把检测 + 识别两个 ONNX 会话建起来（首次一两秒）。已经建过就直接返回。"""

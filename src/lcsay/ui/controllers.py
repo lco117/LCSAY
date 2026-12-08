@@ -13,12 +13,12 @@ from dataclasses import dataclass
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
-from .. import asr_bench, gpulib, speaker_models
+from .. import asr_bench, gpulib, model_cleanup, speaker_models
 from ..asr import EDGE, SENSEVOICE
 from ..engine import PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
-from ..paths import human_mb, models_dir
+from ..paths import human_mb
 from ..ui_common import MODEL_MIRROR_NAMES
 from .context import AppContext
 
@@ -114,12 +114,11 @@ class ModelController(QObject):
             v.busy, v.percent, v.can_download, v.can_cancel = False, 0.0, True, False
         elif status["present"]:
             v.label = tr("已下载 · {size}", size=status["size_label"])
-            v.hint = tr("下载完成 · {size} · 点「加载模型」开始用 · {path}",
-                        size=status["size_label"], path=status["path"])
+            v.hint = tr("下载完成 · {size} · 点「加载模型」开始用", size=status["size_label"])
             v.busy, v.percent, v.can_download, v.can_cancel = False, 100.0, False, False
         else:
             v.label = tr("未下载 · 需要 {size}", size=status["size_label"])
-            v.hint = tr("点『下载模型』，支持断点续传（下载到 {path}）", path=models_dir())
+            v.hint = tr("点『下载模型』，支持断点续传")
             v.busy, v.percent, v.can_download, v.can_cancel = False, 0.0, True, False
         if self.loading:
             v.load_text, v.can_load = "加载中…", False
@@ -131,6 +130,16 @@ class ModelController(QObject):
     def mirrors() -> list[tuple[str, str]]:
         """[(镜像名, 中文文案)]"""
         return [(str(m["name"]), str(m["label"])) for m in MODEL_MIRROR_NAMES]
+
+    def delete_model(self) -> None:
+        """删当前后端的识别模型文件；正在用就先卸掉。"""
+        if self.loading or self.downloader.running:
+            return
+        engine = self.ctx.engine
+        if engine is not None and engine.asr is not None:
+            engine.unload()                          # 扬声器通道跟着停
+            self.ctx.bridge.post("speaker_state", {"on": False, "quiet": True})
+        model_cleanup.delete_asr(self.ctx.settings.asr_backend)
 
     # ---------- 加载 ----------
     def start_load(self, auto: bool = False, force: bool = False) -> None:
@@ -637,6 +646,17 @@ class VoiceModelController(QObject):
         if self._cancel is not None:
             self._declined = True
             self._cancel.set()
+
+    def delete(self) -> None:
+        """删声纹模型。这次启动不再自动下回来。"""
+        if self.busy:
+            return
+        journal = getattr(self.ctx.engine, "journal", None)
+        if journal is not None:
+            journal.drop_models()
+        self._declined = True
+        self.note = ""
+        model_cleanup.delete_speaker()
 
     def _on_event(self, name: str, payload: object) -> None:
         data = payload if isinstance(payload, dict) else {}

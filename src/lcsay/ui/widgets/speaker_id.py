@@ -5,12 +5,13 @@ from __future__ import annotations
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
-from ... import speaker_models
+from ... import model_cleanup, speaker_models
 from ...i18n import tr
 from ..context import AppContext
 from ..controllers import voice_models
 from ..forms import Card, FormBuilder, hbox
 from ..history.common import size_label
+from .model_files import delete_button, path_label, show_path
 
 
 class SpeakerIdCard(Card):
@@ -39,8 +40,11 @@ class SpeakerIdCard(Card):
         self.download_btn.clicked.connect(lambda: self.voice.start())
         self.cancel_btn = QPushButton(tr("中断"), self)
         self.cancel_btn.clicked.connect(lambda: self.voice.stop())
+        self.delete_btn = delete_button(
+            ctx, self, self.voice.delete, self.refresh,
+            note="开着说话人识别时，下次启动后用到扬声器通道会再自动下载。")
         holder = QWidget(self)
-        holder.setLayout(hbox(self.download_btn, self.cancel_btn, -1))
+        holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.delete_btn, -1))
         form.add_full(holder)
         self.progress = QProgressBar(self)
         self.progress.setRange(0, 100)
@@ -50,6 +54,8 @@ class SpeakerIdCard(Card):
         self.hint.setProperty("role", "hint")
         self.hint.setWordWrap(True)
         form.add_full(self.hint)
+        self.path = path_label(self)
+        form.add_full(self.path)
         form.check("vrchat_roster_enabled", "读取 VRChat 房间名单（标记说话人时直接选名字）",
                    on_change=lambda _on: self._roster_changed())
         form.hint("只读本机的 VRChat 日志，不联网、不登录。",
@@ -113,15 +119,15 @@ class SpeakerIdCard(Card):
                               if voice.total else tr("开始下载…"))
         elif info["installed"]:
             self.state.setText(tr("已下载 · {size}", size=total))
-            self.hint.setText(tr("下载完成 · {size} · 认人时自动加载 · {path}",
-                                 size=total, path=info["dir"]))
+            self.hint.setText(tr("下载完成 · {size} · 认人时自动加载", size=total))
             self.progress.setValue(100)
         else:
             self.state.setText(tr("未下载 · 需要 {size}", size=total))
             self.hint.setText(voice.note or tr(
-                "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』（下载到 {path}）",  # noqa: E501
-                path=info["dir"]))
+                "开着识别时，第一次用扬声器通道会自动下载；也可以现在点『下载模型』"))
             self.progress.setValue(
                 int(info["present_bytes"] * 100 / max(1, info["total_bytes"])))
         self.download_btn.setEnabled(not info["installed"] and not voice.busy)
         self.cancel_btn.setEnabled(voice.busy)
+        self.delete_btn.setEnabled(not voice.busy and model_cleanup.speaker_deletable())
+        show_path(self.path, info["dir"])
