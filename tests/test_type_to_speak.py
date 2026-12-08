@@ -157,3 +157,26 @@ def test_typing_indicator_goes_out_when_the_box_is_hidden(qtbot, tmp_path, monke
     qtbot.keyClicks(line, "half")
     line.hide()
     assert typing[-1] is False and line.text() == "half"
+
+
+def test_alt_number_sends_a_phrase_while_typing(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtCore import Qt
+
+    from lcsay.ui import quick_input
+    from lcsay.ui.context import AppContext
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    monkeypatch.setattr(quick_input, "bring_to_front", lambda _h: None)
+    ctx = AppContext(Settings(phrases=["一", "二"]))
+    said: list[str] = []
+    ctx.engine = type("E", (), {"say_text": lambda self, t: said.append(t),
+                                "set_typing": lambda self, on: None})()
+    box = quick_input.QuickInput(ctx)
+    qtbot.addWidget(box)
+    box.popup()
+    box.activateWindow()
+    qtbot.waitUntil(box.isActiveWindow, timeout=2000)
+    qtbot.keyClick(box.line, Qt.Key.Key_2, Qt.KeyboardModifier.AltModifier)
+    qtbot.waitUntil(lambda: said == ["二"], timeout=2000)
+    assert not box.isVisible() and box.line.text() == ""
