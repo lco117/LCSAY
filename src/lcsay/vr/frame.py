@@ -85,7 +85,8 @@ class Panel:
     width: float
     height: float
 
-    def hit(self, origin: Sequence[float], direction: Sequence[float]) -> tuple[float, float] | None:
+    def hit(self, origin: Sequence[float],
+            direction: Sequence[float]) -> tuple[float, float] | None:
         """射线打在板上的 (u, v)（0..1，原点左上）；打不中返回 None。"""
         normal = _column(self.matrix, 2)
         center = _column(self.matrix, 3)

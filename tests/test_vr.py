@@ -774,7 +774,7 @@ def test_vr_ocr_freeze_pick_and_paste_back(rig, qtbot, monkeypatch):
     frame(hands={"left": FAR, "right": brow}, pressed=dict(NOTHING))
     frame(pressed={"left": False, "right": True})          # 额头前再扣一次：收掉
     assert ocr.state == vr_ocr.IDLE
-    assert backend.calls[-1][:2] == ("visible", result) or ("visible", result, False) in backend.calls
+    assert ("visible", result, False) in backend.calls
 
 
 def test_stale_translation_is_ignored(rig, qtbot):

@@ -271,7 +271,7 @@ class OpenVrBackend:
 
     def place_on_head(self, handle: int, width_m: float, distance: float, drop: float,
                       side: float = 0.0) -> None:
-        """固定在头显前方：`distance` 米远、比视线中心低 `drop` 米、往右偏 `side` 米，面朝佩戴者。"""
+        """固定在头显前方：`distance` 米远、低于视线中心 `drop` 米、往右 `side` 米，面朝人。"""
         openvr = self.vr
         transform = openvr.HmdMatrix34_t()
         for r in range(3):

@@ -699,7 +699,8 @@ class Settings:
     vr_ear_radius: float = 0.22         # 米
     vr_ocr_enabled: bool = True         # 手柄举到额头前 + 扳机 = VR 里框选翻译
     vr_ocr_radius: float = 0.15         # 米
-    vr_speaker_mode: str = "off"        # 扬声器窗口：off | wrist（左手腕）| head（跟头）| world（固定在空间）
+    # 扬声器窗口：off | wrist（左手腕）| head（跟头）| world（固定在空间）
+    vr_speaker_mode: str = "off"
     vr_speaker_width: float = 0.35      # 米
     chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）

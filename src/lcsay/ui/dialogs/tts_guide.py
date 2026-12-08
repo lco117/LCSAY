@@ -11,10 +11,9 @@ from ...i18n import tr
 from ..widgets.cable_button import CableInstallButton, cable_credit
 from .host import OverlayHost
 
-
 SUBTITLE = "译文要经过一块虚拟声卡，才能被 VRChat 当成麦克风听到。没有调音软件的话，按下面做一遍。"
 STEPS: tuple[str, ...] = (
-    "点右边的「一键安装 VB-CABLE」，允许管理员授权，在弹出的安装程序里点「Install Driver」，装完重启电脑。",
+    "点右边的「一键安装 VB-CABLE」，允许管理员授权，在弹出的安装程序里点「Install Driver」，装完重启电脑。",  # noqa: E501
     "回到「同声传译」页打开开关，状态显示「正在输出到 CABLE Input」就接上了。",
     "在 VRChat 的设置里把麦克风选成「CABLE Output」。你的真麦克风和译文都从这一路过去。",
     "朗读时需要保持开麦：把「语音识别」页的触发方式改成按键开关或按住说话。",

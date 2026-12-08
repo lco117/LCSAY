@@ -195,9 +195,8 @@ class VrSpeakerPanel(QObject):
         if backend is None or not self.handle:
             return
         visible = self.mode != "off" and self.window is not None and self.listening
-        if visible and self._placed_mode != self.mode:
-            if not self._place():
-                visible = False
+        if visible and self._placed_mode != self.mode and not self._place():
+            visible = False
         if visible and self.dirty and self.clock() - self._drawn_at >= REFRESH_S:
             self.submit(self.handle, "speaker", self.image())
             self.dirty = False
