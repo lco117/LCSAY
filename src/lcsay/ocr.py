@@ -69,6 +69,8 @@ class Box:
 class OcrResult:
     text: str
     boxes: list[Box] = field(default_factory=list)
+    #: 拼好的每一段和它在图上的位置（VR 框选要把译文贴回去）
+    blocks: list[tuple[Box, str]] = field(default_factory=list)
     det_ms: float = 0.0
     rec_ms: float = 0.0
 
@@ -230,16 +232,24 @@ def join_wrapped(lines: list[tuple[Box, str]]) -> list[str]:
     翻译是按行投递的，不拼的话半句各翻各的。宁可漏拼也别把菜单项、两条发言粘在
     一起，所以条件要全部满足才拼。
     """
-    joined: list[str] = []
+    return [text for _box, text in join_blocks(lines)]
+
+
+def join_blocks(lines: list[tuple[Box, str]]) -> list[tuple[Box, str]]:
+    """同 `join_wrapped`，但每段带上它占的那块地方（所含各行外框的并集）。"""
+    joined: list[tuple[Box, str]] = []
     previous: tuple[Box, str] | None = None
     for box, text in lines:
         if not text:
             continue
         if previous is not None and _wraps(previous[0], previous[1], box):
-            space = " " if _spaced(joined[-1][-1]) and _spaced(text[0]) else ""
-            joined[-1] += space + text
+            area, sentence = joined[-1]
+            space = " " if _spaced(sentence[-1]) and _spaced(text[0]) else ""
+            joined[-1] = (Box(min(area.left, box.left), min(area.top, box.top),
+                              max(area.right, box.right), max(area.bottom, box.bottom)),
+                          sentence + space + text)
         else:
-            joined.append(text)
+            joined.append((box, text))
         previous = (box, text)                  # 几何条件只和紧挨着的那一行比
     return joined
 

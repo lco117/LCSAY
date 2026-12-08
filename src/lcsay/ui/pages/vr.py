@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QWidget
+from PySide6.QtWidgets import QPushButton, QWidget
 
 from ...i18n import tr
 from ..context import AppContext
@@ -39,6 +39,26 @@ class VrPage(Page):
         form.spin("vr_ear_radius", "耳边判定距离（米）", 0.12, 0.4, 0.01)
         form.hint("手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。")
         self.body.addWidget(card)
+
+        card = Card("VR 框选翻译", parent=self)
+        form = self._form(card)
+        form.check("vr_ocr_enabled", "手柄举到额头前扣扳机：框选画面里的文字翻译")
+        form.spin("vr_ocr_radius", "额头前判定距离（米）", 0.08, 0.3, 0.01)
+        form.hint("画面会定格，用同一只手柄指着扣住扳机拖一个框，松开就识别。译文盖在原文的位置上，转头也留在那里；额头前再扣一次扳机收掉。")
+        form.hint("用的是「屏幕翻译」页的识别模型和源语言，没下载模型时先去那里下载。")
+        self.body.addWidget(card)
+
+        card = Card("VR 扬声器窗口", parent=self)
+        form = self._form(card)
+        form.combo("vr_speaker_mode", "显示位置", [
+            ("off", "不显示"), ("wrist", "挂在左手腕上"), ("head", "视野右下（跟着头）"),
+            ("world", "固定在空间里")])
+        form.spin("vr_speaker_width", "宽度（米）", 0.15, 1.2, 0.05)
+        recenter = QPushButton(tr("叫到面前"), card)
+        recenter.clicked.connect(self._recenter)
+        form.add_row("固定在空间里时", recenter, stretch=False)
+        form.hint("扬声器通道在听的时候才显示，内容和电脑上的扬声器窗口一样。")
+        self.body.addWidget(card)
         self.body.addStretch(1)
 
         if ctx.vr is not None:
@@ -52,6 +72,10 @@ class VrPage(Page):
 
     def _on_enable(self, _on: bool) -> None:
         self.ctx.save_now()                     # 开关要立刻生效，别等防抖
+
+    def _recenter(self) -> None:
+        if self.ctx.vr is not None:
+            self.ctx.vr.recenter_speaker()
 
     def _refresh_state(self) -> None:
         vr = self.ctx.vr

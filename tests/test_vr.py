@@ -138,6 +138,7 @@ class FakeBackend:
         self.typed = ""
         self.fail = False
         self.closed = False
+        self.aims: dict = {"left": None, "right": None}
 
     def connect(self, manifest, folder):
         assert manifest.is_file()
@@ -168,7 +169,36 @@ class FakeBackend:
     def create_dashboard(self, icon, width):
         return 2
 
-    def place_on_head(self, handle, width, distance, drop):
+    def create_overlay(self, key, name):
+        self.keys = getattr(self, "keys", {})
+        self.keys[key] = 10 + len(self.keys)
+        return self.keys[key]
+
+    def set_sort_order(self, handle, order):
+        pass
+
+    def place_absolute(self, handle, matrix, width):
+        self.calls.append(("absolute", handle, width))
+
+    def place_on_hand(self, handle, hand, matrix, width):
+        self.calls.append(("hand", handle, hand))
+        return True
+
+    def hand_matrices(self):
+        return dict(self.aims)
+
+    def left_eye(self):
+        eye = [[1.0, 0.0, 0.0, -0.03], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+        return eye, (-1.0, 1.0, -1.0, 1.0)
+
+    def mirror_view(self, device):
+        self.calls.append(("mirror", device))
+        return 77
+
+    def release_mirror(self, view):
+        self.calls.append(("release", view))
+
+    def place_on_head(self, handle, width, distance, drop, side=0.0):
         self.calls.append(("place", width, distance, drop))
 
     def set_alpha(self, handle, alpha):
@@ -203,6 +233,14 @@ class FakeBackend:
 class FakeUploader:
     def __init__(self, adapter_index=0):
         self.log: list[str] = []
+        self.device = 5
+
+    def read_view(self, view):
+        import numpy as np
+
+        frame = np.zeros((400, 400, 3), np.uint8)
+        frame[100:140, 60:340] = 255
+        return frame
 
     def upload(self, key, image):
         assert not image.isNull()
@@ -550,3 +588,247 @@ def test_hidden_window_still_updates_while_mirrored(window, qtbot):
     window._on_state({})
     assert len(seen) == 1
     assert not window.testAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+
+
+# ---------- 额头手势 ----------
+def test_forehead_fires_its_own_target():
+    from lcsay.vr.gesture import BROW, EAR, forehead_position
+
+    g = EarGesture(forehead_radius=0.15)
+    brow = forehead_position(HEAD)
+    g.update(HEAD, {"right": brow}, NOTHING, 0.0)
+    events = g.update(HEAD, {"right": brow}, {"right": True}, 0.1)
+    assert [(e.kind, e.target) for e in events] == [(FIRE, BROW)]
+    g.update(HEAD, {"right": RIGHT_EAR}, NOTHING, 2.0)
+    events = g.update(HEAD, {"right": RIGHT_EAR}, {"right": True}, 2.1)
+    assert [(e.kind, e.target) for e in events] == [(FIRE, EAR)]
+
+
+def test_forehead_is_off_without_radius():
+    from lcsay.vr.gesture import forehead_position
+
+    g = EarGesture()
+    brow = forehead_position(HEAD)
+    g.update(HEAD, {"right": brow}, NOTHING, 0.0)
+    assert g.update(HEAD, {"right": brow}, {"right": True}, 0.1) == []
+
+
+# ---------- 摆板几何 ----------
+EYE = [[1.0, 0.0, 0.0, -0.03], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+
+
+def _shot(tangents=(-1.0, 1.0, -1.0, 1.0)):
+    from lcsay.vr.frame import EyeShot
+
+    return EyeShot.from_poses(HEAD, EYE, tangents)
+
+
+def test_panel_covers_the_view_frustum():
+    panel = _shot((-1.2, 0.8, -1.0, 1.4)).panel(distance=2.0)
+    assert panel.width == pytest.approx(4.0)
+    assert panel.height == pytest.approx(4.8)
+    # 视锥中心偏左（-0.2）、偏下（上 -1.0 下 1.4 → 中心往下 0.2）
+    assert panel.matrix[0][3] == pytest.approx(-0.03 - 0.4)
+    assert panel.matrix[1][3] == pytest.approx(1.6 - 0.4)
+    assert panel.matrix[2][3] == pytest.approx(-2.0)
+
+
+def test_ray_hits_map_to_image_coordinates():
+    panel = _shot().panel()
+    eye = (-0.03, 1.6, 0.0)
+    assert panel.hit(eye, (0.0, 0.0, -1.0)) == pytest.approx((0.5, 0.5))
+    u, v = panel.hit(eye, (-0.5, 0.5, -1.0))          # 往左上：tan = -0.5 / +0.5
+    assert (u, v) == pytest.approx((0.25, 0.25))
+    assert panel.hit(eye, (0.0, 0.0, 1.0)) is None    # 背对着
+    assert panel.hit(eye, (3.0, 0.0, -1.0)) is None   # 出了边
+
+
+def test_sub_panel_lines_up_with_the_full_one():
+    shot = _shot((-1.2, 0.8, -1.0, 1.4))
+    full, part = shot.panel(), shot.panel(0.1, 0.2, 0.5, 0.6)
+    eye = (-0.03, 1.6, 0.0)
+    # 选区中心那个方向：在整块上是 (0.3, 0.4)，在子板上是正中
+    tx, ty = -1.2 + 0.3 * 2.0, -1.0 + 0.4 * 2.4
+    direction = (tx, -ty, -1.0)
+    assert full.hit(eye, direction) == pytest.approx((0.3, 0.4))
+    assert part.hit(eye, direction) == pytest.approx((0.5, 0.5))
+
+
+def test_side_by_side_mirror_is_detected():
+    from lcsay.vr.frame import eye_half
+
+    assert eye_half(2000, 1000, 0.9)
+    assert not eye_half(1000, 1100, 0.9)
+
+
+def test_in_front_faces_the_user_upright():
+    from lcsay.vr.frame import in_front
+
+    tilted = [[1.0, 0.0, 0.0, 0.0], [0.0, 0.8, 0.6, 1.6], [0.0, -0.6, 0.8, 0.0]]   # 低着头
+    m = in_front(tilted, 1.0, 0.2)
+    assert [m[r][1] for r in range(3)] == [0.0, 1.0, 0.0]
+    assert (m[0][3], m[1][3], m[2][3]) == pytest.approx((0.0, 1.4, -1.0))
+    assert m[2][2] == pytest.approx(1.0)                 # 板面朝向人（+z）
+
+
+# ---------- 纹理读回 ----------
+def test_texture_bytes_become_bgr():
+    import numpy as np
+
+    from lcsay.ui.vr.d3d import to_bgr
+
+    rgba = bytes([10, 20, 30, 255, 40, 50, 60, 255]) + b"\0" * 8      # 一行两像素 + 对齐
+    out = to_bgr(rgba, 2, 1, 16, 28)
+    assert out.tolist() == [[[30, 20, 10], [60, 50, 40]]]
+    out = to_bgr(rgba, 2, 1, 16, 87)
+    assert out.tolist() == [[[10, 20, 30], [40, 50, 60]]]
+    half = np.array([[[1.0, 0.0, 0.0, 1.0]]], np.float16).tobytes()
+    assert to_bgr(half, 1, 1, 8, 10).tolist() == [[[0, 0, 255]]]
+
+
+# ---------- 段落位置 ----------
+def test_wrapped_lines_keep_their_union_box():
+    from lcsay.ocr import Box, join_blocks
+
+    lines = [(Box(10, 10, 300, 30), "This sentence is long and"),
+             (Box(10, 34, 200, 54), "wraps here."),
+             (Box(10, 90, 120, 110), "Menu")]
+    blocks = join_blocks(lines)
+    assert [text for _b, text in blocks] == ["This sentence is long and wraps here.", "Menu"]
+    first = blocks[0][0]
+    assert (first.left, first.top, first.right, first.bottom) == (10, 10, 300, 54)
+
+
+# ---------- VR 框选翻译 ----------
+class FakeEngine:
+    def __init__(self):
+        from lcsay.router import ChannelRouter
+
+        self.router = ChannelRouter()
+        self.fed: list[tuple] = []
+        self.frames: list = []
+
+    def ocr_once(self, region=None, frame=None):
+        self.frames.append(frame)
+        return {"ok": True, "text": "HELLO", "ms": 3,
+                "blocks": [{"text": "HELLO", "x": 10, "y": 5, "w": 100, "h": 20}]}
+
+    def feed_sentence(self, sentence, stt_ms=None, channel="mic", meta=None):
+        self.fed.append((sentence, channel, dict(meta or {})))
+
+
+def _aim_at(u, v):
+    """手柄放在左眼位置、正朝前（激光不下压时）打到整块板的 (u, v)。"""
+    x, y = -0.03 + (u - 0.5) * 3.0, 1.6 + (0.5 - v) * 3.0
+    return [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, 0.0]]
+
+
+def test_vr_ocr_freeze_pick_and_paste_back(rig, qtbot, monkeypatch):
+    from lcsay.ui.vr import ocr as vr_ocr
+    from lcsay.vr.gesture import forehead_position
+    from lcsay.vr.openvr_api import OCR_KEY, RESULT_KEY
+
+    monkeypatch.setattr(vr_ocr, "POINTER_TILT_DEG", 0.0)
+    engine = FakeEngine()
+    rig.ctx.engine = engine
+    rig.vr.start()
+    backend, ocr = rig.backend, rig.vr.ocr
+    pick, result = backend.keys[OCR_KEY], backend.keys[RESULT_KEY]
+
+    def frame(**changes):
+        for key, value in changes.items():
+            setattr(backend, key, value)
+        rig.now += 0.1
+        rig.vr.frame()
+
+    brow = forehead_position(HEAD)
+    frame(hands={"left": FAR, "right": brow})
+    frame(pressed={"left": False, "right": True})
+    assert ocr.state == vr_ocr.PICKING
+    assert ("mirror", 5) in backend.calls and ("release", 77) in backend.calls
+    assert ("visible", pick, True) in backend.calls
+
+    events: list[str] = []
+    rig.ctx.bridge.engine_event.connect(lambda name, _p: events.append(name))
+    frame(hands={"left": FAR, "right": FAR}, pressed=dict(NOTHING),
+          aims={"left": None, "right": _aim_at(0.1, 0.2)})
+    frame(pressed={"left": False, "right": True})          # 按下：起点
+    frame(aims={"left": None, "right": _aim_at(0.9, 0.4)})
+    frame(pressed=dict(NOTHING))                           # 松开：识别
+    assert "toggle" not in events                          # 框选时的扳机不算耳边手势
+    assert ocr.state in (vr_ocr.WORKING, vr_ocr.SHOWING)
+    assert ("visible", pick, False) in backend.calls
+    assert ("visible", result, True) in backend.calls
+    qtbot.waitUntil(lambda: ocr.state == vr_ocr.SHOWING, timeout=3000)
+    crop = engine.frames[0]
+    assert crop.shape[:2] == (80, 320)                     # 400x400 画面的 0.1..0.9 × 0.2..0.4
+    assert [b.source for b in ocr.blocks] == ["HELLO"]
+    sentence, channel, meta = engine.fed[0]
+    assert (sentence, channel, meta["vr_index"]) == ("HELLO", "ocr", 0)
+
+    engine.router.deliver("ocr", "你好", meta)
+    qtbot.waitUntil(lambda: ocr.blocks and ocr.blocks[0].done, timeout=2000)
+    assert ocr.blocks[0].translation == "你好"
+
+    rig.now += 2
+    frame(hands={"left": FAR, "right": brow}, pressed=dict(NOTHING))
+    frame(pressed={"left": False, "right": True})          # 额头前再扣一次：收掉
+    assert ocr.state == vr_ocr.IDLE
+    assert ("visible", result, False) in backend.calls
+
+
+def test_stale_translation_is_ignored(rig, qtbot):
+    from lcsay.ui.vr import ocr as vr_ocr
+
+    rig.vr.start()
+    ocr = rig.vr.ocr
+    ocr.state = vr_ocr.SHOWING
+    ocr.blocks = [vr_ocr.Block(0, 0, 1, 1, "A")]
+    ocr.token = 5
+    rig.ctx.bridge.post("vr_ocr_pin", {"text": "旧", "meta": {"vr": 4, "vr_index": 0}})
+    assert not ocr.blocks[0].done
+
+
+def test_result_image_paints_blocks_in_place():
+    from lcsay.ui.vr.ocr import Block, paint_result
+
+    image = paint_result([Block(0.5, 0.5, 0.4, 0.2, "src", "译文", True)], 400, 200)
+    assert image.pixelColor(10, 10).alpha() == 0                 # 选区里没字的地方是透明的
+    assert image.pixelColor(300, 120).alpha() > 200
+
+
+# ---------- VR 扬声器窗口 ----------
+@pytest.mark.parametrize("mode, placed", [("wrist", "hand"), ("head", "place"),
+                                          ("world", "absolute")])
+def test_speaker_panel_modes(rig, monkeypatch, mode, placed):
+    from lcsay.vr.openvr_api import SPEAKER_KEY
+
+    rig.ctx.settings.vr_speaker_mode = mode
+    monkeypatch.setattr(rig.ctx.speaker, "active", lambda: True)
+    rig.vr.start()
+    backend = rig.backend
+    handle = backend.keys[SPEAKER_KEY]
+    rig.vr.frame()
+    assert any(call[0] == placed for call in backend.calls)
+    assert ("texture", handle) in backend.calls
+    assert ("visible", handle, True) in backend.calls
+    rig.ctx.bridge.post("speaker_caption", {"stable": "hello", "tentative": "", "final": True,
+                                            "line": 1})
+    backend.calls.clear()
+    rig.now += 1
+    rig.vr.frame()
+    assert ("texture", handle) in backend.calls
+    rig.ctx.settings.vr_speaker_mode = "off"
+    rig.vr.apply()
+    rig.vr.frame()
+    assert ("visible", handle, False) in backend.calls
+
+
+def test_speaker_panel_hidden_while_not_listening(rig, monkeypatch):
+    from lcsay.vr.openvr_api import SPEAKER_KEY
+
+    rig.ctx.settings.vr_speaker_mode = "head"
+    monkeypatch.setattr(rig.ctx.speaker, "active", lambda: False)
+    rig.vr.start()
+    rig.vr.frame()
+    assert ("visible", rig.backend.keys[SPEAKER_KEY], True) not in rig.backend.calls

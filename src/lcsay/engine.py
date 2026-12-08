@@ -1096,7 +1096,8 @@ class Engine:
 
         `frame` 是框选时定格下来的像素；给了就认它，不给才按 `region` 现抓。
 
-        返回 {"ok": True, "text", "ms"} 或 {"ok": False, "error"}。
+        返回 {"ok": True, "text", "ms", "lines", "blocks"} 或 {"ok": False, "error"}；
+        `blocks` 是拼好的每一段和它在 `frame` 里的外框 {text, x, y, w, h}。
         """
         loaded = self.load_ocr_models()
         if not loaded.get("ok"):
@@ -1121,8 +1122,10 @@ class Engine:
         self._ocr_ms = (time.time() - began) * 1000.0
         self._ocr_phase = "idle"
         text = (result.text or "").strip()
+        blocks = [{"text": t, "x": b.left, "y": b.top, "w": b.width, "h": b.height}
+                  for b, t in getattr(result, "blocks", None) or [] if t.strip()]
         return {"ok": True, "text": text, "ms": round(self._ocr_ms),
-                "lines": len(text.splitlines())}
+                "lines": len(text.splitlines()), "blocks": blocks}
 
     def start_ocr(self) -> dict:
         """开始识别屏幕文字。模型没装就明确说缺什么，不去偷偷下载 30 MB。"""
