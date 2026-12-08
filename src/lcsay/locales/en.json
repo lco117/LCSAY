@@ -1216,5 +1216,15 @@
   "☆ 收藏这个声线": "☆ Add to favorites",
   "默认声线不用收藏；先贴一个声线链接或 ID": "The default voice needs no favorite; paste a voice link or ID first",
   "最多收藏 {n} 个声线": "Up to {n} favorite voices",
-  "收藏": "Favorite"
+  "收藏": "Favorite",
+  "把房间里的人记进会话历史（名单和进出）": "Save who is in the room to history (list and joins/leaves)",
+  "这次一共见到 {n} 人": "{n} people seen during this visit",
+  "进来时就在（{n}）：{names}": "Already there ({n}): {names}",
+  "后来加入（{n}）：{names}": "Joined later ({n}): {names}",
+  "中途离开（{n}）：{names}": "Left ({n}): {names}",
+  "点开看房间里的人": "Click to see who was in the room",
+  "这次没记到别人": "No one else was recorded this time",
+  "没记下名单": "The list wasn’t recorded",
+  "开始记名单（只存在本机，导出时不带）": "Start recording the list (stays on this PC, never exported)",
+  "已开启：之后进的房间会记下名单": "On: rooms you enter from now on will keep their list"
 }

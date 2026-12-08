@@ -47,7 +47,8 @@ CREATE TABLE IF NOT EXISTS lines(
 CREATE INDEX IF NOT EXISTS lines_session ON lines(session, id);
 CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
-    kind TEXT NOT NULL, name TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0);
+    kind TEXT NOT NULL, name TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
+    members TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS events_session ON events(session, ts);
 CREATE INDEX IF NOT EXISTS lines_person ON lines(person);
 CREATE TABLE IF NOT EXISTS people(
@@ -119,6 +120,9 @@ class HistoryStore:
             self._db.execute("ALTER TABLE sessions ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
         if "world" not in have:
             self._db.execute("ALTER TABLE sessions ADD COLUMN world TEXT NOT NULL DEFAULT ''")
+        columns = {row["name"] for row in self._db.execute("PRAGMA table_info(events)")}
+        if "members" not in columns:
+            self._db.execute("ALTER TABLE events ADD COLUMN members TEXT NOT NULL DEFAULT ''")
         for row in self._db.execute(
                 "SELECT id FROM sessions WHERE number=0 ORDER BY started, id").fetchall():
             self._db.execute("UPDATE sessions SET number=? WHERE id=?",
@@ -191,6 +195,36 @@ class HistoryStore:
 
     def set_event_count(self, event: int, count: int) -> None:
         self._run("UPDATE events SET count=? WHERE id=?", (count, event))
+
+    def set_event_members(self, event: int, names: Sequence[str]) -> None:
+        """进房时本来就在的人（只有开了「记进会话历史」才会写）。"""
+        self._run("UPDATE events SET members=? WHERE id=?",
+                  (json.dumps(list(names), ensure_ascii=False) if names else "", event))
+
+    def room_people(self, sid: str, visit: int) -> dict:
+        """某次进房见到过谁：`{"here": 进来时就在, "joined": 后来加入, "left": 走了的}`。
+
+        三个都是空列表就是没记下名单。
+        """
+        here: list[str] = []
+        joined: dict[str, None] = {}
+        gone: dict[str, None] = {}
+        inside = False
+        for event in self.events(sid):
+            if event["kind"] == "world":
+                inside = event["id"] == visit
+                if inside and event["members"]:
+                    try:
+                        here = [str(n) for n in json.loads(event["members"])]
+                    except (ValueError, TypeError):
+                        here = []
+            elif inside and event["kind"] == "join":
+                if event["name"] not in here:
+                    joined[event["name"]] = None
+                gone.pop(event["name"], None)
+            elif inside and event["kind"] == "leave":
+                gone[event["name"]] = None
+        return {"here": here, "joined": list(joined), "left": list(gone)}
 
     def events(self, sid: str) -> list[dict]:
         return self._rows("SELECT * FROM events WHERE session=? ORDER BY ts, id", (sid,))

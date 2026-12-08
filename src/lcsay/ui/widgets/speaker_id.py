@@ -75,7 +75,7 @@ class SpeakerIdCard(Card):
                    on_change=lambda _on: self._roster_changed())
         form.hint("只读本机的 VRChat 日志，不联网、不登录。",
                   more='开着时读 VRChat 写在本机的日志文件，拿到当前世界和房间里的名字：点「这是谁？」可以直接选；会话历史里标出换世界的时刻，会话没手动起名时用世界名。别人的名字只在你点选过、或打开下面的进出记录后才会存下来。')  # noqa: E501
-        self.events_switch = form.check("vrchat_events_enabled", "把别人进出房间记进会话历史")
+        self.events_switch = form.check("vrchat_events_enabled", "把房间里的人记进会话历史（名单和进出）")
         form.hint("别人的名字和进出时间存在本机，导出会话时不带。")
         self.room = QLabel("", rooms)
         self.room.setProperty("role", "hint")

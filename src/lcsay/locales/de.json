@@ -1216,5 +1216,15 @@
   "☆ 收藏这个声线": "☆ Als Favorit speichern",
   "默认声线不用收藏；先贴一个声线链接或 ID": "Standardstimme braucht keinen Favoriten; erst Link oder ID einfügen",
   "最多收藏 {n} 个声线": "Höchstens {n} Lieblingsstimmen",
-  "收藏": "Favorit"
+  "收藏": "Favorit",
+  "把房间里的人记进会话历史（名单和进出）": "Anwesende im Verlauf speichern (Liste und Beitritte)",
+  "这次一共见到 {n} 人": "{n} Personen bei diesem Besuch",
+  "进来时就在（{n}）：{names}": "Schon da ({n}): {names}",
+  "后来加入（{n}）：{names}": "Später dazu ({n}): {names}",
+  "中途离开（{n}）：{names}": "Gegangen ({n}): {names}",
+  "点开看房间里的人": "Klicken, um die Anwesenden zu sehen",
+  "这次没记到别人": "Diesmal wurde niemand sonst erfasst",
+  "没记下名单": "Liste wurde nicht gespeichert",
+  "开始记名单（只存在本机，导出时不带）": "Liste speichern (nur auf diesem PC, wird nie exportiert)",
+  "已开启：之后进的房间会记下名单": "Aktiv: Ab jetzt wird die Liste je Raum gespeichert"
 }

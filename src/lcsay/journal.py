@@ -58,6 +58,7 @@ class Journal:
         self._visit: tuple[str, float] | None = None
         self._visit_row = 0
         self._present = 0
+        self._members: tuple[str, ...] = ()       # 已经写进这次进房记录的名单
         #: VRChat 房间名单（开关关着时什么都不读）
         self.roster = VRChatRoster(lambda: self._flag("vrchat_roster_enabled"),
                                    on_update=self._on_room)
@@ -145,12 +146,24 @@ class Journal:
                 self._visit_row = self.store.add_event(
                     self._session, "world", room.world,
                     max(room.arrived_at, self._started), room.present)
+                self._members = ()
+                self._record_members(room)
                 return True
+            changed = False
             if room.present != self._present:
                 self._present = room.present
                 self.store.set_event_count(self._visit_row, room.present)
-                return True
+                self._members = ()          # 刚进房那几秒人还在冒出来：名单跟着重写
+                changed = True
+            return self._record_members(room) or changed
+
+    def _record_members(self, room: Room) -> bool:
+        """开了「记进会话历史」才存名字；进房后才打开开关的，补上当时房间里的人。"""
+        if self._members or not room.players or not self._flag("vrchat_events_enabled"):
             return False
+        self._members = room.players
+        self.store.set_event_members(self._visit_row, room.players)
+        return True
 
     def _on_room(self, room: Room, events: list) -> None:
         """名单线程每轮调一次。别人的进出只在单独的开关打开时记。"""

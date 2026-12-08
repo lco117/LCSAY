@@ -54,6 +54,7 @@ from .common import (
 from .hub import Hub
 from .people import PeopleList
 from .player import PlayButton
+from .room_notice import RoomNotice
 from .segments import SegmentList
 
 PAGE_SIZE = 100          # 先画这么多句；滚到顶再往前加这么多
@@ -240,7 +241,9 @@ class ChatView(QWidget):
         self.worlds_btn.hide()
         head.addWidget(self.worlds_btn)
         #: 换世界的分隔条，按事件号找（跳转用）
-        self.dividers: dict[int, QLabel] = {}
+        self.dividers: dict[int, QWidget] = {}
+        #: 点开了名单的进房记录
+        self.rooms_open: set[int] = set()
         head.addStretch(1)
         self.search = QLineEdit(self)
         self.search.setPlaceholderText(tr("搜索原文和译文"))
@@ -305,6 +308,7 @@ class ChatView(QWidget):
         if sid != self.sid:
             self.sid, self.filter, self.limit = sid, ALL, PAGE_SIZE
             self.editing = set()
+            self.rooms_open = set()
             self._clear_bubbles()
             self.search.blockSignals(True)
             self.search.clear()
@@ -425,7 +429,7 @@ class ChatView(QWidget):
             text = f"{clock(event['ts'], False)} · {tr(template, world=event['name'])}"
             if event["count"]:
                 text += " · " + tr("房间里已有 {n} 人", n=event["count"])
-            self.dividers[event["id"]] = self._notice(text)
+            self.dividers[event["id"]] = self._room_notice(event["id"], text)
             out.append(self.dividers[event["id"]])
 
         at = 0
@@ -448,6 +452,31 @@ class ChatView(QWidget):
         label.setAlignment(Qt.AlignmentFlag.AlignCenter)
         label.setWordWrap(True)
         return label
+
+    def _room_notice(self, visit: int, text: str) -> RoomNotice:
+        assert self.hub.store is not None
+        people = self.hub.store.room_people(self.sid, visit)
+        settings = self.hub.ctx.settings
+        recording = settings.vrchat_roster_enabled and settings.vrchat_events_enabled
+        notice = RoomNotice(text, people, recording, visit in self.rooms_open,
+                            self.scroller.widget())
+        notice.toggled.connect(
+            lambda on, v=visit: self.rooms_open.add(v) if on else self.rooms_open.discard(v))
+        notice.enable_requested.connect(self._record_rooms)
+        return notice
+
+    def _record_rooms(self) -> None:
+        """名单面板里的「开始记名单」：两个开关一起打开。"""
+        ctx = self.hub.ctx
+        ctx.settings.vrchat_roster_enabled = ctx.settings.vrchat_events_enabled = True
+        ctx.schedule_save()
+        for key in ("vrchat_roster_enabled", "vrchat_events_enabled"):
+            ctx.settings_changed.emit(key)
+        journal = getattr(ctx.engine, "journal", None)
+        if journal is not None:
+            journal.roster.sync()
+        ctx.flash(tr("已开启：之后进的房间会记下名单"))
+        self.refresh()
 
     def _pick_world(self) -> None:
         store = self.hub.store

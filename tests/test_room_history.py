@@ -91,3 +91,71 @@ def test_joins_are_kept_only_with_the_switch_and_never_exported(tmp_path, monkey
     assert not other.events(result.imported[0])
     other.close()
     book.close()
+
+
+def test_members_are_stored_only_with_the_switch_and_counted_per_visit(tmp_path, monkeypatch):
+    book, settings = journal(tmp_path)
+    room = [Room("猫咖", ("甲", "乙"), time.time() - 60, 2)]
+    monkeypatch.setattr(book.roster, "room", lambda: room[0])
+    book.line("mic", "一")
+    sid = book.session
+    visit = book.store.events(sid)[0]["id"]
+    assert book.store.room_people(sid, visit) == {"here": [], "joined": [], "left": []}
+    settings.vrchat_events_enabled = True                    # 进房后才打开：补上现在的名单
+    book._on_room(room[0], [(time.time() + 1, "join", "丙"), (time.time() + 2, "leave", "甲")])
+    assert book.store.room_people(sid, visit) == {
+        "here": ["甲", "乙"], "joined": ["丙"], "left": ["甲"]}
+    room[0] = Room("屋顶", ("丁",), time.time() + 3, 1)
+    book._on_room(room[0], [(time.time() + 4, "join", "甲")])
+    second = [e for e in book.store.events(sid) if e["kind"] == "world"][1]["id"]
+    assert book.store.room_people(sid, second) == {"here": ["丁"], "joined": ["甲"], "left": []}
+    assert book.store.room_people(sid, visit)["left"] == ["甲"]
+    book.close()
+
+
+def test_exported_visits_carry_no_names(tmp_path, monkeypatch):
+    book, _settings = journal(tmp_path / "a", vrchat_events_enabled=True)
+    room = Room("猫咖", ("某个名字",), time.time() - 60, 1)
+    monkeypatch.setattr(book.roster, "room", lambda: room)
+    book.line("mic", "一")
+    target = tmp_path / "out.zip"
+    history_io.export_sessions(book.store, [book.session], target, with_audio=False)
+    with zipfile.ZipFile(target) as pack:
+        text = "".join(pack.read(n).decode("utf-8", "replace") for n in pack.namelist())
+    assert "某个名字" not in text
+    book.close()
+
+
+def test_old_database_gets_the_members_column(tmp_path):
+    import sqlite3
+
+    db = sqlite3.connect(tmp_path / "history.db")
+    db.execute("CREATE TABLE events(id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, "
+               "ts REAL NOT NULL, kind TEXT NOT NULL, name TEXT NOT NULL, "
+               "count INTEGER NOT NULL DEFAULT 0)")
+    db.execute("INSERT INTO events(session, ts, kind, name) VALUES('s', 1, 'world', 'w')")
+    db.commit()
+    db.close()
+    store = HistoryStore(tmp_path)
+    assert store.events("s")[0]["members"] == ""
+    store.close()
+
+
+def test_room_notice_expands_and_offers_to_record(qtbot):
+    import pytest
+
+    pytest.importorskip("PySide6")
+    from lcsay.ui.history.room_notice import RoomNotice
+
+    empty = {"here": [], "joined": [], "left": []}
+    notice = RoomNotice("21:00 · 进入「猫咖」", empty, recording=False)
+    qtbot.addWidget(notice)
+    assert not notice.is_open()
+    asked = []
+    notice.enable_requested.connect(lambda: asked.append(True))
+    notice.toggle()
+    assert notice.is_open() and notice.title.text().endswith("▾")
+    from PySide6.QtWidgets import QPushButton
+
+    notice.body.findChild(QPushButton).click()
+    assert asked
