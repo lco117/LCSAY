@@ -121,6 +121,7 @@ class VoiceModels:
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = max(1, int(threads))    # 机器还要跑游戏
+        options.enable_cpu_mem_arena = False    # 否则按最长那句攒着不还（多占约 130 MB）
         providers = ["CPUExecutionProvider"]
         self._embed = ort.InferenceSession(str(embed_model), options, providers=providers)
         self._seg = ort.InferenceSession(str(segmentation_model), options, providers=providers)

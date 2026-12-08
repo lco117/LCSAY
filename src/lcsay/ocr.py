@@ -416,6 +416,8 @@ class OcrEngine:
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = max(1, int(threads) or 0) if threads else 0
+        # 内存池会按见过的最大画面攒着不还（实测几百 MB）；关掉后识别耗时没有差别
+        options.enable_cpu_mem_arena = False
         use = providers or ["CPUExecutionProvider"]
         self._det = ort.InferenceSession(str(det_path), options, providers=use)
         self._rec = ort.InferenceSession(str(rec_path), options, providers=use)

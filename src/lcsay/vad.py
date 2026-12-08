@@ -60,7 +60,12 @@ class SileroVadModel:
             raise ValueError("Silero VAD v4 在此封装下仅支持 16 kHz")
         import onnxruntime as ort
 
-        self._session = ort.InferenceSession(str(model_path), providers=["CPUExecutionProvider"])
+        # 模型很小、每 32 ms 跑一次：一个线程就够。默认会按核数开一池自旋等活的线程
+        options = ort.SessionOptions()
+        options.intra_op_num_threads = 1
+        options.inter_op_num_threads = 1
+        self._session = ort.InferenceSession(str(model_path), options,
+                                             providers=["CPUExecutionProvider"])
         self._sr = np.array(sample_rate, dtype=np.int64)
         self.reset()
 
