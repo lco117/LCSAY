@@ -1290,5 +1290,6 @@
   "10 分钟不用就卸载": "Nach 10 Minuten entladen",
   "30 分钟不用就卸载": "Nach 30 Minuten entladen",
   "1 小时不用就卸载": "Nach 1 Stunde entladen",
-  "卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。": "Gibt etwa 0,3–1,4 GB Speicher frei (bei GPU auch VRAM). Beim nächsten Mal dauert das Laden ein bis zwei Sekunden; die ersten Wörter können fehlen."
+  "卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。": "Gibt etwa 0,3–1,4 GB Speicher frei (bei GPU auch VRAM). Beim nächsten Mal dauert das Laden ein bis zwei Sekunden; die ersten Wörter können fehlen.",
+  "关于": "Über"
 }

@@ -1290,5 +1290,6 @@
   "10 分钟不用就卸载": "Descargar tras 10 minutos",
   "30 分钟不用就卸载": "Descargar tras 30 minutos",
   "1 小时不用就卸载": "Descargar tras 1 hora",
-  "卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。": "Libera unos 0,3–1,4 GB de memoria (y VRAM con GPU). La próxima vez tarda uno o dos segundos en recargar y pueden perderse las primeras palabras."
+  "卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。": "Libera unos 0,3–1,4 GB de memoria (y VRAM con GPU). La próxima vez tarda uno o dos segundos en recargar y pueden perderse las primeras palabras.",
+  "关于": "Acerca de"
 }

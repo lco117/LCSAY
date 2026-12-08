@@ -436,6 +436,7 @@ class HomePage(Page):
         left.setSpacing(10)
         headline = QLabel(tr(HEADLINE), hero)
         headline.setProperty("role", "h1")
+        headline.setWordWrap(True)               # 德语、俄语一行放不下
         left.addWidget(headline)
         chips = QHBoxLayout()
         chips.setSpacing(12)
@@ -687,8 +688,9 @@ class HomePage(Page):
         for column, (width, stretch, _align) in enumerate(COLUMN_LAYOUT):
             mode = QHeaderView.ResizeMode.Stretch if stretch else QHeaderView.ResizeMode.Fixed
             header.setSectionResizeMode(column, mode)
-            if not stretch:
-                header.resizeSection(column, width)
+            if not stretch:                        # 表头文字比写死的列宽长就按文字来
+                needed = header.fontMetrics().horizontalAdvance(tr(COLUMNS[column])) + 26
+                header.resizeSection(column, max(width, needed))
         self.table.clicked.connect(self._on_row_clicked)
         self.table.viewport().installEventFilter(self)
         self.body.addWidget(self.table, 1)
