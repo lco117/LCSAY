@@ -194,3 +194,25 @@ def test_deepl_codes_land_in_the_real_language_table():
     for code in ("ZH", "ZH-HANS", "ZH-HANT", "ZH-TW", "EN-US", "EN-GB", "JA", "KO", "DE",
                  "FR", "ES", "RU", "PT-BR"):
         assert local_api.lang_code(code, "") in LANG_NAMES, code
+
+
+def test_a_kept_alive_connection_dies_with_the_server(api):
+    """换口令、关接口之后，旧连接不能接着用旧口令。"""
+    done: list[str] = []
+    api.control = lambda action, data: done.append(action)
+    api.control_allowed = lambda: True
+    conn = http.client.HTTPConnection("127.0.0.1", api.port, timeout=5)
+    body = json.dumps({"action": "toggle_mic"}).encode()
+    conn.request("POST", f"/v1/action?token={TOKEN}", body)
+    reply = conn.getresponse()
+    reply.read()
+    assert reply.status == 200
+    api.stop()
+    try:
+        conn.request("POST", f"/v1/action?token={TOKEN}", body)
+        assert conn.getresponse().status == 503
+    except (ConnectionError, http.client.HTTPException):
+        pass                                        # 直接掐断也行
+    finally:
+        conn.close()
+    assert done == ["toggle_mic"]

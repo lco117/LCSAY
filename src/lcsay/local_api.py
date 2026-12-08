@@ -237,6 +237,9 @@ class _Handler(BaseHTTPRequestHandler):
     def _route(self) -> tuple[str, dict] | None:
         url = urlsplit(self.path)
         query = parse_qs(url.query)
+        if self.api.stopping.is_set():            # 接口关了 / 换口令了，旧的长连接到此为止
+            self._error(503, "closed")
+            return None
         if not self._local_host():
             self._error(403, "bad host")
             return None
