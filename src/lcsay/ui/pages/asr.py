@@ -353,10 +353,6 @@ class AsrPage(Page):
         row_holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
                                   self.delete_btn, -1))
         form.add_full(row_holder)
-        form.combo("asr_idle_unload_min", "闲置时省内存",
-                   [(0, "模型一直留着"), (10, "10 分钟不用就卸载"), (30, "30 分钟不用就卸载"),
-                    (60, "1 小时不用就卸载")], width=220)
-        form.hint("卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。")  # noqa: E501
         self.progress = QProgressBar(card)
         self.progress.setRange(0, 100)
         self.progress.setFixedHeight(6)
@@ -367,6 +363,12 @@ class AsrPage(Page):
         form.add_full(self.model_hint)
         self.path_label = path_label(card)
         form.add_full(self.path_label)
+        start = card.grid.count()
+        form.combo("asr_idle_unload_min", "闲置时省内存",
+                   [(0, "模型一直留着"), (10, "10 分钟不用就卸载"), (30, "30 分钟不用就卸载"),
+                    (60, "1 小时不用就卸载")], width=220)
+        form.hint("卸掉后能腾出约 0.3～1.4 GB 内存（显卡加速还有显存）。下次说话要先等一两秒重新加载，开头几个字可能漏掉。")  # noqa: E501
+        self._idle_rows = form.widgets_since(start)     # 在线识别没有模型可卸
         self.body.addWidget(card)
 
     def _render_model(self) -> None:
@@ -390,6 +392,8 @@ class AsrPage(Page):
                                    and asr_deletable(backend))
         show_path(self.path_label, "" if online else asr_location(backend))
         self.path_label.setVisible(not online)
+        for widget in self._idle_rows:
+            widget.setVisible(not online)
 
     def on_shown(self) -> None:
         self._render_model()
