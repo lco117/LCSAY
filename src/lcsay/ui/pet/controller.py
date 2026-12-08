@@ -121,7 +121,9 @@ class PetController(QObject):
         s = self.ctx.settings
         assert self.window is not None
         w, h = self.window.width(), self.window.height()
-        if s.pet_x >= 0 and QGuiApplication.screenAt(QPoint(s.pet_x + w // 2, s.pet_y + h // 2)):
+        # 主屏左边、上边的副屏坐标是负数：只有 (-1, -1) 才表示没记过
+        recorded = (s.pet_x, s.pet_y) != (-1, -1)
+        if recorded and QGuiApplication.screenAt(QPoint(s.pet_x + w // 2, s.pet_y + h // 2)):
             return float(s.pet_x), float(s.pet_y)
         screen = QGuiApplication.primaryScreen()
         area = screen.availableGeometry() if screen else QRect(0, 0, 1280, 720)

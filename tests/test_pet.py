@@ -184,3 +184,18 @@ def test_a_poke_hops_with_a_wink_not_a_scare():
     b = brain(x=100.0, y=900.0, wander=False)
     b.poke(0.0)
     assert b.vy < 0 and b.mood(0.05) == "poked" and b.pose(0.05).eyes == "wink"
+
+
+def test_a_spot_on_a_screen_left_of_the_primary_is_remembered(qtbot, tmp_path, monkeypatch):
+    _ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True,
+                           pet_x=-900, pet_y=300, pet_gravity=False)
+    from lcsay.ui.pet import controller as module
+
+    monkeypatch.setattr(module.QGuiApplication, "screenAt", staticmethod(lambda _p: object()))
+    monkeypatch.setattr(module.PetController, "_area",
+                        lambda self: pet_brain.Area(-1920, 0, -200, 900))
+    pet.sync()
+    try:
+        assert (pet.brain.x, pet.brain.y) == (-900.0, 300.0)
+    finally:
+        pet.close()
