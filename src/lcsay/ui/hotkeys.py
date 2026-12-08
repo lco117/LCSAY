@@ -1,4 +1,4 @@
-"""三个全局热键：注册、注册结果、录制时把 Qt 按键翻译成我们的写法。
+"""全局热键：注册、注册结果、录制时把 Qt 按键翻译成我们的写法。
 
 注册仍走 `lcsay.hotkey.HotkeyListener`（Win32 RegisterHotKey 线程，与界面框架无关）；
 """
@@ -30,6 +30,7 @@ HOTKEY_TARGETS = {
     "ocr_hotkey": (0xB003, "pick_ocr_region"),
     "edit_hotkey": (0xB004, "edit_bubble"),
     "tts_stop_hotkey": (0xB005, "tts_stop"),
+    "tts_toggle_hotkey": (0xB006, "tts_toggle"),
 }
 
 #: 只表示「按住修饰键」的虚拟键码（Shift / Ctrl / Alt / Win，左右各一）
@@ -126,6 +127,7 @@ class HotkeyController(QObject):
 
     def _main_down(self) -> None:
         """主热键按下（监听线程里）：按住说话发「按下」，其余照旧是开关一次。"""
+        log.info("热键触发：hotkey")
         if self.ctx.settings.mode == "hold":
             self.ctx.bridge.post("hold_key", {"down": True})
         else:
@@ -141,20 +143,48 @@ class HotkeyController(QObject):
         self.listeners.clear()
 
     def register_all(self) -> None:
-        """三个热键各自独立：谁注册失败只影响谁。"""
+        """每个热键各自独立：谁注册失败只影响谁。"""
         self.stop_all()
+        self.notes.clear()                      # 上一轮的「已生效」不能留到这一轮
         s = self.ctx.settings
-        for key, _label in HOTKEY_ROWS:
+        taken: dict[str, str] = {}              # 组合 -> 先占到它的那一行
+        for key, label in HOTKEY_ROWS:
             spec = canonical((getattr(s, key, "") or "").strip()) or canonical(
                 HOTKEY_DEFAULTS[key])
             setattr(s, key, spec)
-            if key == "speaker_hotkey" and spec == canonical(s.hotkey or ""):
-                continue                        # 和主热键撞了：只留主热键
             if key == "tts_stop_hotkey" and not s.tts_enabled:
-                self.notes.pop(key, None)       # 朗读没开就不占这组键
+                continue                        # 朗读没开就不占这组键
+            if spec in taken:
+                self._note_duplicate(key, label, spec, taken[spec])
                 continue
+            taken[spec] = label
             self._register_one(key, spec)
         self.applied = self._current_specs()
+        self.changed.emit()
+
+    def _note_duplicate(self, key: str, label: str, spec: str, first: str) -> None:
+        self.notes[key] = (tr("和「{name}」重复，没有生效", name=tr(first)), False)
+        self.ctx.flash(tr("{name} {hk} 没有生效：和「{other}」用了同一组键",
+                          name=tr(label), hk=format_hotkey(spec), other=tr(first)))
+        log.warning("热键 %s 与前面的重复：%s", key, spec)
+
+    def sync_tts_stop(self) -> None:
+        """朗读开关变了：只动「停止朗读」这一个，别的监听不重来（按住说话可能正按着）。"""
+        key = "tts_stop_hotkey"
+        listener = self.listeners.pop(key, None)
+        if listener is not None:
+            listener.stop()
+        self.notes.pop(key, None)
+        s = self.ctx.settings
+        if s.tts_enabled:
+            spec = self.applied.get(key) or canonical(HOTKEY_DEFAULTS[key])
+            first = next((label for other, label in HOTKEY_ROWS
+                          if other != key and other in self.listeners
+                          and self.applied.get(other) == spec), "")
+            if first:
+                self._note_duplicate(key, dict(HOTKEY_ROWS)[key], spec, first)
+            else:
+                self._register_one(key, spec)
         self.changed.emit()
 
     def _register_one(self, key: str, spec: str) -> bool:
@@ -165,8 +195,11 @@ class HotkeyController(QObject):
                 listener = HotkeyListener(spec, self._main_down,
                                           on_release=lambda: post("hold_key", {"down": False}))
             else:
-                listener = HotkeyListener(spec, lambda e=event: post(e, {}),
-                                          hotkey_id=hotkey_id)
+                def fire(e=event, name=key) -> None:
+                    log.info("热键触发：%s", name)    # 「按了没反应」时先看有没有这行
+                    post(e, {})
+
+                listener = HotkeyListener(spec, fire, hotkey_id=hotkey_id)
             listener.start()
             listener.wait_ready()
         except HotkeyError as exc:
@@ -178,7 +211,7 @@ class HotkeyController(QObject):
             elif key == "speaker_hotkey":
                 self.ctx.flash(tr("扬声器热键 {hk} 注册失败：{why}").format(
                     hk=spec, why=str(exc)[:60]))
-            elif key in ("edit_hotkey", "tts_stop_hotkey"):
+            elif key in ("edit_hotkey", "tts_stop_hotkey", "tts_toggle_hotkey"):
                 self.ctx.flash(str(exc))
             else:
                 self.ctx.flash(tr("图像识别热键 {hk} 注册失败：{why}").format(

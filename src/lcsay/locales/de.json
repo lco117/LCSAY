@@ -1200,5 +1200,12 @@
   "已打开 VB-CABLE 安装程序：点「Install Driver」，装完重启电脑": "VB-CABLE-Installer geöffnet: „Install Driver“ klicken, danach den PC neu starten",
   "下载 VB-CABLE 失败，已打开官网下载页：{err}": "VB-CABLE konnte nicht geladen werden; offizielle Downloadseite geöffnet: {err}",
   "VB-CABLE 由 VB-Audio 出品，是捐赠软件：": "VB-CABLE stammt von VB-Audio und ist Donationware: ",
-  "点右边的「一键安装 VB-CABLE」，允许管理员授权，在弹出的安装程序里点「Install Driver」，装完重启电脑。": "Rechts auf „VB-CABLE installieren“ klicken, Administratorrechte erlauben, im Installer „Install Driver“ klicken und danach den PC neu starten."
+  "点右边的「一键安装 VB-CABLE」，允许管理员授权，在弹出的安装程序里点「Install Driver」，装完重启电脑。": "Rechts auf „VB-CABLE installieren“ klicken, Administratorrechte erlauben, im Installer „Install Driver“ klicken und danach den PC neu starten.",
+  "同声传译开关热键": "Hotkey: Dolmetschen ein/aus",
+  "和「{name}」重复，没有生效": "gleich wie „{name}“, nicht aktiv",
+  "{name} {hk} 没有生效：和「{other}」用了同一组键": "{name} {hk} ist nicht aktiv: gleiche Tasten wie „{other}“",
+  "停止朗读 {stop} · 开关同声传译 {toggle}": "Vorlesen stoppen {stop} · Dolmetschen ein/aus {toggle}",
+  "同声传译已开启": "Dolmetschen ein",
+  "同声传译已关闭": "Dolmetschen aus",
+  "Shift + 小键盘的组合按不出来，换一个键": "Shift + Ziffernblock löst nie aus; andere Taste wählen"
 }

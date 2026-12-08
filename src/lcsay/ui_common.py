@@ -38,19 +38,21 @@ TIP_LINGER_MS = 20000
 LOG_TAIL_LINES = 2000
 
 
-#: 三个热键：配置统一在「通用与关于」页，顺序就是这里的顺序
+#: 全局热键：配置统一在「通用与关于」页，顺序就是这里的顺序
 HOTKEY_ROWS = (
     ("hotkey", "说话热键（麦克风）"),
     ("speaker_hotkey", "扬声器热键"),
     ("ocr_hotkey", "屏幕翻译框选热键"),
     ("edit_hotkey", "修正气泡热键"),
     ("tts_stop_hotkey", "停止朗读热键"),
+    ("tts_toggle_hotkey", "同声传译开关热键"),
 )
 
 
 #: 清空或填错时的兜底值
 HOTKEY_DEFAULTS = {
     "tts_stop_hotkey": "shift+alt+x",
+    "tts_toggle_hotkey": "shift+alt+v",
     "hotkey": "shift+alt+t",
     "speaker_hotkey": "shift+alt+r",
     "ocr_hotkey": "shift+alt+g",

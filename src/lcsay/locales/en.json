@@ -1200,5 +1200,12 @@
   "已打开 VB-CABLE 安装程序：点「Install Driver」，装完重启电脑": "VB-CABLE installer opened: click “Install Driver”, then restart the PC",
   "下载 VB-CABLE 失败，已打开官网下载页：{err}": "Could not download VB-CABLE; opened the official download page: {err}",
   "VB-CABLE 由 VB-Audio 出品，是捐赠软件：": "VB-CABLE is made by VB-Audio and is donationware: ",
-  "点右边的「一键安装 VB-CABLE」，允许管理员授权，在弹出的安装程序里点「Install Driver」，装完重启电脑。": "Click “Install VB-CABLE” on the right, allow administrator access, click “Install Driver” in the installer, then restart the PC."
+  "点右边的「一键安装 VB-CABLE」，允许管理员授权，在弹出的安装程序里点「Install Driver」，装完重启电脑。": "Click “Install VB-CABLE” on the right, allow administrator access, click “Install Driver” in the installer, then restart the PC.",
+  "同声传译开关热键": "Toggle interpretation hotkey",
+  "和「{name}」重复，没有生效": "same keys as “{name}”, not active",
+  "{name} {hk} 没有生效：和「{other}」用了同一组键": "{name} {hk} is not active: it uses the same keys as “{other}”",
+  "停止朗读 {stop} · 开关同声传译 {toggle}": "Stop speech {stop} · Toggle interpretation {toggle}",
+  "同声传译已开启": "Interpretation on",
+  "同声传译已关闭": "Interpretation off",
+  "Shift + 小键盘的组合按不出来，换一个键": "Shift + numpad combinations never fire; pick another key"
 }

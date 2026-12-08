@@ -50,6 +50,12 @@ _NAMED_KEYS = {
     "mouse4": 0x05, "mouse5": 0x06,
 } | {f"f{i}": 0x6F + i for i in range(1, 25)}
 
+#: 只用于显示：这些键的写法仍是 0xXX（和已经存下来的配置一致）
+_KEY_LABELS = {0xBA: ";", 0xBB: "=", 0xBC: ",", 0xBD: "-", 0xBE: ".", 0xBF: "/", 0xC0: "`",
+               0xDB: "[", 0xDC: "\\", 0xDD: "]", 0xDE: "'",
+               **{0x60 + i: f"Num{i}" for i in range(10)},
+               0x6A: "Num*", 0x6B: "Num+", 0x6D: "Num-", 0x6E: "Num.", 0x6F: "Num/"}
+
 MOUSE_VKS = frozenset({0x05, 0x06})
 #: 轮询按键状态的间隔（鼠标侧键、等松开）
 POLL_S = 0.01
@@ -114,6 +120,8 @@ def format_hotkey(spec: str) -> str:
         names.append("Win")
     if 0x41 <= vk <= 0x5A or 0x30 <= vk <= 0x39:
         names.append(chr(vk))
+    elif vk in _KEY_LABELS:
+        names.append(_KEY_LABELS[vk])
     else:
         for name, code in _NAMED_KEYS.items():
             if code == vk and len(name) > 1:
@@ -137,7 +145,7 @@ def canonical(spec: str) -> str:
         if not token:
             continue
         if token in _MOD_NAMES:
-            mods.add("ctrl" if token in ("ctrl", "control") else token)
+            mods.add({"control": "ctrl", "super": "win"}.get(token, token))
         else:
             key = token
     order = [name for name in ("ctrl", "shift", "alt", "win") if name in mods]

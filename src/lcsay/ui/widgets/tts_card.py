@@ -74,7 +74,8 @@ class TtsCard(Card):
         self.stop_btn = QPushButton(tr("停止朗读"), self)
         self.stop_btn.clicked.connect(self._stop)
         self.stop_hint = _hint(self)
-        form.add_full(_row(self, self.test_btn, self.stop_btn, self.stop_hint, -1))
+        form.add_full(_row(self, self.test_btn, self.stop_btn, -1))
+        form.add_full(self.stop_hint)
 
         voices = self.voice_card = Card("朗读什么、用什么声音", parent=parent)
         form = self.voice_form = FormBuilder(ctx, voices.grid, voices)
@@ -222,7 +223,9 @@ class TtsCard(Card):
         self.state.setVisible(on)
         self.test_btn.setEnabled(on)
         self.stop_btn.setEnabled(on)
-        self.stop_hint.setText(tr("热键 {hk}", hk=format_hotkey(s.tts_stop_hotkey)))
+        self.stop_hint.setText(tr("停止朗读 {stop} · 开关同声传译 {toggle}",
+                                  stop=format_hotkey(s.tts_stop_hotkey),
+                                  toggle=format_hotkey(s.tts_toggle_hotkey)))
         self.trigger_row.setVisible(on and s.mode == "mute" and s.tts_to_others)
         self.monitor_switch.setEnabled(s.tts_to_others)     # 只给自己听时必然要放
         if not on:
@@ -255,7 +258,7 @@ class TtsCard(Card):
             self.service.sync()
         hotkeys = self.ctx.hotkeys
         if hotkeys is not None and hotkeys.listeners:
-            hotkeys.register_all()              # 停止朗读的热键只在朗读开着时占用
+            hotkeys.sync_tts_stop()             # 停止朗读的热键只在朗读开着时占用
         self.reload_choices()
         s = self.ctx.settings
         if s.tts_enabled and s.tts_to_others and s.mode == "mute":

@@ -504,6 +504,7 @@ class Settings:
     tts_rate: float = 1.0
     tts_volume: float = 1.0
     tts_stop_hotkey: str = "shift+alt+x"  # 只在朗读开着时注册
+    tts_toggle_hotkey: str = "shift+alt+v"  # 开 / 关同声传译
     tts_proxy_enabled: bool = False      # 在线朗读走本机代理端口（端口同翻译）
     asr_proxy_enabled: bool = False      # Edge 在线识别走本机代理端口（端口同翻译）
     tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
@@ -594,6 +595,7 @@ class Settings:
     # ---- 第二路：扬声器通道（扬声器回环）----
     # 采集默认播放设备的输出。只做"整段识别"，不做边说边改的滚动字幕。
     speaker_enabled: bool = False
+    speaker_resume: bool = False        # 上次是开着的：启动后自动接上
     # 设备用**名字**记：WASAPI 回环的设备索引在拔插耳机、切默认设备后会变，
     # 名字相对稳定；重连时先按名字找，找不到再退回默认输出的回环。
     speaker_device_name: str = ""
@@ -943,7 +945,8 @@ class Settings:
                                 ("speaker_hotkey", "shift+alt+r"),
                                 ("ocr_hotkey", "shift+alt+g"),
                                 ("edit_hotkey", "shift+alt+y"),
-                                ("tts_stop_hotkey", "shift+alt+x")):
+                                ("tts_stop_hotkey", "shift+alt+x"),
+                                ("tts_toggle_hotkey", "shift+alt+v")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):

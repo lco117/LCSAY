@@ -483,6 +483,7 @@ class SpeakerController(QObject):
         post = self.ctx.bridge.post
         if not on:                              # 「关」立刻记下，不等采集线程
             self.ctx.settings.speaker_enabled = False
+            self.ctx.settings.speaker_resume = False
             self.ctx.schedule_save()
 
         def work() -> None:
@@ -537,7 +538,7 @@ class SpeakerController(QObject):
                 if not result.get("ok", True):
                     post("error", {"message": result.get("error") or "扬声器切换失败"})
                     return
-                post("speaker_state", {"on": False})
+                post("speaker_state", {"on": False, "forget": True})
                 return
             post("speaker_pin_open", {})        # 窗口先摆出来，第一下就能看见在哪显示
             try:
@@ -572,6 +573,9 @@ class SpeakerController(QObject):
         elif name == "speaker_state":
             on = bool((payload or {}).get("on"))
             self.ctx.settings.speaker_enabled = on
+            # 用户自己关的才忘掉；启动失败、设备掉了下次照样接
+            if on or (payload or {}).get("forget"):
+                self.ctx.settings.speaker_resume = on
             self.ctx.schedule_save()
             if not (payload or {}).get("quiet"):
                 self.ctx.flash(tr("扬声器识别已开始（窗口已打开）") if on

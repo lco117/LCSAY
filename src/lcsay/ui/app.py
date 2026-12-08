@@ -143,7 +143,9 @@ class LcsayQtApp:
         self.verbose = verbose                         # 命令行 -v 压过设置里的日志级别
         gpulib.cleanup_install()                       # 覆盖升级留下的旧文件
         settings = settings or Settings.load()
-        settings.speaker_enabled = False               # 开关反映实际状态：启动时没有在采集
+        # 开关反映实际状态：启动时还没在采集；上次开着的记下来，界面出来后接上
+        settings.speaker_resume = settings.speaker_resume or settings.speaker_enabled
+        settings.speaker_enabled = False
         if not verbose:
             set_level(settings.log_level)
         set_language(settings.ui_lang)                 # 建界面前先定语言
@@ -250,6 +252,8 @@ class LcsayQtApp:
             self.edit_bubble()
         elif name == "tts_stop":
             self.engine.tts.stop_speaking()
+        elif name == "tts_toggle":
+            self._toggle_tts()
         elif name == "tts_no_voice":
             self.ctx.flash(tr("系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）"))
         elif name == "tts_fallback":
@@ -262,6 +266,17 @@ class LcsayQtApp:
             self.ctx.flash(tr("已粘贴 {n} 字到前台窗口", n=data.get("chars", 0)))
         elif name in ("error", "info"):
             self.ctx.flash(str(data.get("message", "")))
+
+    def _toggle_tts(self) -> None:
+        """开关同声传译（热键）。放在这一层：同声传译页没打开过也要能用。"""
+        s = self.ctx.settings
+        s.tts_enabled = not s.tts_enabled
+        self.engine.tts.sync()
+        if self.ctx.hotkeys is not None:
+            self.ctx.hotkeys.sync_tts_stop()
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("tts_enabled")
+        self.ctx.flash(tr("同声传译已开启") if s.tts_enabled else tr("同声传译已关闭"))
 
     def _on_state(self, state: dict) -> None:
         """一段话发完后在状态栏写发送统计；只在数字变了时写，免得盖掉别的提示。"""
@@ -374,6 +389,8 @@ class LcsayQtApp:
         self.tray.start()
         self.engine.journal.maintain()              # 按保留天数与容量清理过期录音
         self.engine.tts.sync()                      # 朗读开着就把虚拟声卡那路接上
+        if self.ctx.settings.speaker_resume and self.ctx.speaker is not None:
+            self.ctx.speaker.set_enabled(True, quiet=True)
         if self.ctx.health is not None:
             self.ctx.health.start()
         if self.ctx.mute_sync is not None:

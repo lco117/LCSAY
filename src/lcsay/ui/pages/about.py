@@ -216,6 +216,11 @@ class AboutPage(Page):
         if event.key() == Qt.Key.Key_Escape and not mods:
             self._stop_record(cancel=True)
             return True
+        if (event.modifiers() & Qt.KeyboardModifier.KeypadModifier
+                and event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
+            # Windows 在 Shift+小键盘时会先替你松开 Shift，录得到、按不出
+            self.ctx.flash(tr("Shift + 小键盘的组合按不出来，换一个键"))
+            return True
         key = key_from_qt(event)
         if key is not None:
             self._record_key(mods, key)
@@ -236,7 +241,7 @@ class AboutPage(Page):
                           hk=format_hotkey(spec), apply=tr("应用热键")))
 
     def _reset(self) -> None:
-        """三行一起回到默认值：只填输入框，和「录制」一样要经过「应用热键」。"""
+        """所有热键一起回到默认值：只填输入框，和「录制」一样要经过「应用热键」。"""
         for key, _label in HOTKEY_ROWS:
             self.entries[key].setText(HOTKEY_DEFAULTS[key])
         self.ctx.flash(tr("已填入默认热键；点「{apply}」生效", apply=tr("应用热键")))
