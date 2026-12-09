@@ -1315,5 +1315,11 @@
   "识别模型已从内存卸载；下次说话时自动加载": "Modelo descargado; se volverá a cargar cuando hables",
   "边说边翻：话没说完先出译文": "Traducir mientras hablas: mostrar la traducción antes de terminar",
   "已经成句的部分先翻出来顶在气泡和字幕上，说完用整句覆盖。翻译请求会多好几倍，按量计费的服务要留意。需要打开上面的「实时字幕」。": "La parte que ya forma una frase se traduce al momento en el globo y los subtítulos, y luego se sustituye por la frase completa. Multiplica las peticiones de traducción; cuidado con los servicios de pago. Requiere los subtítulos en vivo de arriba.",
-  "反过来：原句在前，译文放括号里（原句 (译文)）": "Invertir: original primero, traducción entre paréntesis (original (traducción))"
+  "反过来：原句在前，译文放括号里（原句 (译文)）": "Invertir: original primero, traducción entre paréntesis (original (traducción))",
+  "学习模式：我说的已经是朗读语言时不再朗读": "Modo aprendizaje: no leer en voz alta si ya hablo el idioma de lectura",
+  "练口语用：闭麦说一句中文，听它用目标语言读一遍，再开麦跟着读；识别到你说的就是朗读语言，这句就不朗读了（翻译和气泡照常）。": "Para practicar la conversación: di una frase en chino con el micro silenciado, escucha cómo la lee en el idioma de destino y luego activa el micro y repítela. Si lo que dices se reconoce como el idioma de lectura, esa frase no se lee en voz alta (la traducción y el globo siguen igual).",
+  "打开 Windows 语音设置": "Abrir la configuración de voz de Windows",
+  "这台电脑还没有这种语言的 Windows 语音，朗读会没声音或改用别的语言。到 Windows 设置里添加语音包后，回来再点一下页面即可。": "Este PC no tiene una voz de Windows para este idioma, así que la lectura puede quedar muda o usar otro idioma. Añade un paquete de voz en la configuración de Windows y vuelve a hacer clic en la página.",
+  "Windows 语音在本机合成，延迟最低。想要更多语言或声音，可以去 Windows 设置里添加。": "Las voces de Windows se generan en este PC, así que la latencia es la más baja. Para más idiomas o voces, añádelos en la configuración de Windows.",
+  "打不开 Windows 设置：{err}": "No se pudo abrir la configuración de Windows: {err}"
 }

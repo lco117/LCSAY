@@ -513,6 +513,7 @@ class Settings:
     tts_proxy_enabled: bool = False      # 在线朗读走本机代理端口（端口同翻译）
     asr_proxy_enabled: bool = False      # Edge 在线识别走本机代理端口（端口同翻译）
     tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
+    tts_learning_mode: bool = False      # 学习模式：我说的已经是朗读语言就不再朗读（跟读练口语）
 
     # ---- 识别 ----
     # 默认 vulkan = 本地 Qwen3-ASR：音频不出本机；实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，

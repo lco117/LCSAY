@@ -1315,5 +1315,11 @@
   "识别模型已从内存卸载；下次说话时自动加载": "Erkennungsmodell entladen; es lädt beim nächsten Sprechen neu",
   "边说边翻：话没说完先出译文": "Beim Sprechen übersetzen: Übersetzung schon vor Satzende",
   "已经成句的部分先翻出来顶在气泡和字幕上，说完用整句覆盖。翻译请求会多好几倍，按量计费的服务要留意。需要打开上面的「实时字幕」。": "Der schon abgeschlossene Teil wird sofort in Chatbox und Untertitel übersetzt und später durch den ganzen Satz ersetzt. Das erzeugt ein Mehrfaches an Anfragen – bei kostenpflichtigen Diensten aufpassen. Benötigt die Live-Untertitel oben.",
-  "反过来：原句在前，译文放括号里（原句 (译文)）": "Umdrehen: Original zuerst, Übersetzung in Klammern (Original (Übersetzung))"
+  "反过来：原句在前，译文放括号里（原句 (译文)）": "Umdrehen: Original zuerst, Übersetzung in Klammern (Original (Übersetzung))",
+  "学习模式：我说的已经是朗读语言时不再朗读": "Lernmodus: nicht vorlesen, wenn ich schon die Vorlesesprache spreche",
+  "练口语用：闭麦说一句中文，听它用目标语言读一遍，再开麦跟着读；识别到你说的就是朗读语言，这句就不朗读了（翻译和气泡照常）。": "Zum Sprechenüben: Mit stummem Mikro einen Satz auf Chinesisch sagen, die Vorlesung in der Zielsprache anhören, dann Mikro an und nachsprechen. Wird das Gesagte als Vorlesesprache erkannt, wird der Satz nicht vorgelesen (Übersetzung und Chatbox wie gewohnt).",
+  "打开 Windows 语音设置": "Windows-Spracheinstellungen öffnen",
+  "这台电脑还没有这种语言的 Windows 语音，朗读会没声音或改用别的语言。到 Windows 设置里添加语音包后，回来再点一下页面即可。": "Dieser PC hat keine Windows-Stimme für diese Sprache; das Vorlesen bleibt stumm oder nutzt eine andere Sprache. Sprachpaket in den Windows-Einstellungen hinzufügen, dann hier auf die Seite klicken.",
+  "Windows 语音在本机合成，延迟最低。想要更多语言或声音，可以去 Windows 设置里添加。": "Windows-Stimmen werden lokal erzeugt – die Verzögerung ist am geringsten. Weitere Sprachen oder Stimmen lassen sich in den Windows-Einstellungen hinzufügen.",
+  "打不开 Windows 设置：{err}": "Windows-Einstellungen lassen sich nicht öffnen: {err}"
 }

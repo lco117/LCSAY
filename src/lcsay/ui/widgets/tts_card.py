@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import threading
 
 from PySide6.QtCore import QTimer, Signal
@@ -85,6 +86,8 @@ class TtsCard(Card):
                    [("", tr("和 VRChat 气泡一样")), *lang_options(False)], translate=False,
                    on_change=lambda _v: self.reload_choices())
         form.add_full(_hint(voices, tr("选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。")))
+        form.check("tts_learning_mode", "学习模式：我说的已经是朗读语言时不再朗读")
+        form.add_full(_hint(voices, tr("练口语用：闭麦说一句中文，听它用目标语言读一遍，再开麦跟着读；识别到你说的就是朗读语言，这句就不朗读了（翻译和气泡照常）。")))  # noqa: E501
         form.combo("tts_engine", "语音引擎", list(ENGINES),
                    on_change=lambda _v: self.reload_choices())
         self.online_note = _hint(voices)
@@ -110,6 +113,11 @@ class TtsCard(Card):
         self.voice = Combo(voices)
         self.voice.currentIndexChanged.connect(lambda _i: self._chosen(self.voice, "tts_voice"))
         form.add_row("声音", self.voice)
+        self.voice_help = _hint(voices)
+        form.add_full(self.voice_help)
+        self.voice_settings_btn = QPushButton(tr("打开 Windows 语音设置"), voices)
+        self.voice_settings_btn.clicked.connect(self._open_voice_settings)
+        form.add_full(_row(voices, self.voice_settings_btn, -1))
         self.local_widgets = form.widgets_since(start)
         start = voices.grid.count()
         self.edge_voice = Combo(voices)
@@ -172,6 +180,10 @@ class TtsCard(Card):
                   if v.lang.lower().startswith("zh" if target == "yue" else target)]
         self._fill(self.voice, tr("自动（按目标语言）"),
                    [(v.id, f"{v.name} ({v.lang})") for v in voices], s.tts_voice)
+        self.voice_help.setText(
+            tr("这台电脑还没有这种语言的 Windows 语音，朗读会没声音或改用别的语言。到 Windows 设置里添加语音包后，回来再点一下页面即可。")  # noqa: E501
+            if not voices else
+            tr("Windows 语音在本机合成，延迟最低。想要更多语言或声音，可以去 Windows 设置里添加。"))
         names = [d["name"] for d in tts_route.wasapi_devices("output")]
         if s.tts_output and s.tts_output not in names:
             names.append(s.tts_output)
@@ -281,6 +293,13 @@ class TtsCard(Card):
         s = self.ctx.settings
         if s.tts_enabled and s.tts_to_others and s.mode == "mute":
             self.ctx.flash(tr("朗读时需要保持开麦，请改用按键触发。"))
+
+    def _open_voice_settings(self) -> None:
+        """Windows 设置 → 时间和语言 → 语音（添加语音包的地方）。"""
+        try:
+            os.startfile("ms-settings:speech")
+        except (OSError, AttributeError) as exc:
+            self.ctx.flash(tr("打不开 Windows 设置：{err}", err=str(exc)[:60]))
 
     def _open_guide(self) -> None:
         if self.ctx.host is not None:

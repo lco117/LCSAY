@@ -29,7 +29,7 @@ import threading
 import time
 from dataclasses import dataclass, field
 
-from . import romanize
+from . import langguess, romanize
 from .cache import TranslationCache
 from .chunking import (
     build_messages,
@@ -68,6 +68,7 @@ class _Item:
     #: 气泡双语时第二种语言的设置副本
     second: object = None
     say_second: bool = False                      # 朗读读第二种那份（语言正好相同）
+    silent: bool = False                          # 学习模式：这句不朗读
 
 
 class IncrementalTranslator:
@@ -243,16 +244,17 @@ class IncrementalTranslator:
         speech = second = None
         if channel == "mic":
             speech, second = self._speech_variant(), self._second_variant()
+        silent = channel == "mic" and self._learning(sentence, meta)
         say_second = (speech is not None and second is not None
-                      and speech.target_lang == second.target_lang)
-        if say_second:
-            speech = None                         # 已经在翻了，别为朗读再发一遍
+                      and speech.target_lang == second.target_lang and not silent)
+        if say_second or silent:
+            speech = None                         # 已经在翻了 / 不朗读，别为朗读再发一遍
         with self._lock:
             if not self.active:
                 return
             item = _Item(seq=self._seq, src=sentence, meta=dict(meta or {}), channel=channel,
                          order=self._lane_seq[_lane(channel)], speech=speech,
-                         second=second, say_second=say_second)
+                         second=second, say_second=say_second, silent=silent)
             self._seq += 1
             self._lane_seq[_lane(channel)] += 1
             self._lane_pending[_lane(channel)] += 1
@@ -267,6 +269,21 @@ class IncrementalTranslator:
                 self._inflight += 1
                 threading.Thread(target=self._speak_apart, args=(item, self._stop),
                                  name="incr-speech", daemon=True).start()
+
+    def _learning(self, sentence: str, meta: dict | None) -> bool:
+        """学习模式：我说的就是朗读用的那种语言（跟读练口语），不再念一遍。
+
+        打字发的话是特意要念的，不算。
+        """
+        cfg = self._settings()
+        if (cfg is None or not getattr(cfg, "tts_learning_mode", False)
+                or not getattr(cfg, "tts_enabled", False) or (meta or {}).get("typed")):
+            return False
+        lang = str(getattr(cfg, "tts_target_lang", "") or getattr(cfg, "target_lang", "") or "")
+        if not langguess.matches(sentence, lang):
+            return False
+        log.info("学习模式：识别到的就是朗读语言（%s），这句不朗读", lang)
+        return True
 
     def _speech_variant(self):
         """朗读语言和气泡不同时，给朗读单独翻译用的设置副本。"""
@@ -422,7 +439,7 @@ class IncrementalTranslator:
                     self._results[_lane(item.channel)][item.order] = (
                         dst, src, metrics, item.channel)
                 if _lane(item.channel) == "mic" and item.speech is None:
-                    self._say_locked(item.order, said)
+                    self._say_locked(item.order, "" if item.silent else said)
                 self._cv.notify_all()
             # 回调放在锁外：出口可能同步进到引擎/界面，别在持锁时回调
             if pair is None and self.on_failed is not None:
