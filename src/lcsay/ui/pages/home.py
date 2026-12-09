@@ -887,7 +887,9 @@ class HomePage(Page):
                               float(state.get("recording_s") or 0.0))
 
     def _on_partial_translation(self, name: str, payload: object) -> None:
-        if name == "partial_translation" and isinstance(payload, dict) \
+        if name == "chatbox_live" and isinstance(payload, dict):
+            self.bubble.set_box(str(payload.get("text") or ""))
+        elif name == "partial_translation" and isinstance(payload, dict) \
                 and payload.get("channel") == "mic":
             self.bubble.set_draft(str(payload.get("dst") or ""))
 

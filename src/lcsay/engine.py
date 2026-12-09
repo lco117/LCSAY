@@ -579,7 +579,8 @@ class Engine:
         s = self.settings()
         self._partial_src = partial
         draft = self._partial_dst if s.partial_translate else ""
-        if not s.osc_enabled or not partial.strip() or not (draft or s.chatbox_live_asr):
+        if not partial.strip() or not (draft or s.chatbox_live_asr):
+            self.emit("chatbox_live", {"text": ""})       # 气泡里这会儿不放识别内容
             return
         if self._edit is not None and self._edit.active:
             return
@@ -593,7 +594,10 @@ class Engine:
                 text = both
         if above and not text.startswith(above) and age < float(s.min_interval_s):
             return                          # 放不下上一条译文时，先让它停够时间再盖掉
-        self._sender(s).live(text)
+        shown = text[:MAX_CHARS]
+        # 首页气泡放的就是发给 VRChat 的这一串字，一个字符都不差（OSC 关着时就是「本来会发」的）
+        if not s.osc_enabled or self._sender(s).live(text):
+            self.emit("chatbox_live", {"text": shown})
 
     # ---------- 手动修正气泡 ----------
     def begin_bubble_edit(self, text: str) -> None:

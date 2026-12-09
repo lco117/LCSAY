@@ -99,3 +99,24 @@ def test_home_feeds_the_bubble(qtbot, ctx):
     ctx.session.clear()
     assert win.current_page.bubble.view().mode == IDLE
     win.allow_close()
+
+
+def test_live_bubble_shows_exactly_what_vrchat_shows():
+    b = BubbleState()
+    b.sent("こんにちは (你好)", "你好", now=1.0)
+    b.caption("今天一起", "打", False, now=2.0)
+    b.box = "こんにちは (你好)\n今天一起打…"                 # 引擎报的、实际发给 chatbox 的字
+    view = b.view()
+    assert (view.mode, view.stable, view.tentative) == (SPEAKING, b.box, "")
+
+
+def test_when_vrchat_shows_nothing_live_the_last_message_stays():
+    b = BubbleState()
+    b.sent("こんにちは (你好)", "你好", now=1.0)
+    b.caption("今天一起", "打", False, now=2.0)
+    b.box = ""
+    view = b.view()
+    assert (view.mode, view.stable) == (SENT, "こんにちは (你好)")
+    assert "今天一起打" in view.note
+    b.caption("今天一起打吗", "", True, now=3.0)           # 定稿：回到原来的流程，并清掉
+    assert b.box is None

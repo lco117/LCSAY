@@ -1321,5 +1321,6 @@
   "打开 Windows 语音设置": "Open Windows speech settings",
   "这台电脑还没有这种语言的 Windows 语音，朗读会没声音或改用别的语言。到 Windows 设置里添加语音包后，回来再点一下页面即可。": "This PC has no Windows voice for this language, so reading may be silent or use another language. Add a voice pack in Windows settings, then come back and click anywhere on the page.",
   "Windows 语音在本机合成，延迟最低。想要更多语言或声音，可以去 Windows 设置里添加。": "Windows voices are synthesized on this PC, so latency is lowest. For more languages or voices, add them in Windows settings.",
-  "打不开 Windows 设置：{err}": "Couldn't open Windows settings: {err}"
+  "打不开 Windows 设置：{err}": "Couldn't open Windows settings: {err}",
+  "识别中：{phrase}": "Recognizing: {phrase}"
 }

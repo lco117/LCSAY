@@ -1321,5 +1321,6 @@
   "打开 Windows 语音设置": "Windows-Spracheinstellungen öffnen",
   "这台电脑还没有这种语言的 Windows 语音，朗读会没声音或改用别的语言。到 Windows 设置里添加语音包后，回来再点一下页面即可。": "Dieser PC hat keine Windows-Stimme für diese Sprache; das Vorlesen bleibt stumm oder nutzt eine andere Sprache. Sprachpaket in den Windows-Einstellungen hinzufügen, dann hier auf die Seite klicken.",
   "Windows 语音在本机合成，延迟最低。想要更多语言或声音，可以去 Windows 设置里添加。": "Windows-Stimmen werden lokal erzeugt – die Verzögerung ist am geringsten. Weitere Sprachen oder Stimmen lassen sich in den Windows-Einstellungen hinzufügen.",
-  "打不开 Windows 设置：{err}": "Windows-Einstellungen lassen sich nicht öffnen: {err}"
+  "打不开 Windows 设置：{err}": "Windows-Einstellungen lassen sich nicht öffnen: {err}",
+  "识别中：{phrase}": "Erkenne: {phrase}"
 }
