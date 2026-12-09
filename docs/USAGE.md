@@ -8,8 +8,7 @@ Back to the [README](../README.md).
 
 1. Launch `LCSAY.exe` and pick a **driver** first, then the **microphone** (the same mic
    appears once per host API — MME / DirectSound / WASAPI / WDM-KS — so they are split into
-   two dropdowns instead of one long list of duplicates). New installs use Edge online recognition:
-   nothing to download (audio is sent to Microsoft). With a local engine, the ASR model is **not** loaded at
+   two dropdowns instead of one long list of duplicates). New installs use local Qwen3-ASR: the ASR model is **not** loaded at
    start-up by default (there is a switch for that on "General & about"); it loads on the
    first hotkey press (~1–3 s; the status pill goes "Loading model…" → "Ready"). To retry
    by hand, use "Speech recognition → Reload". If the model or the GPU library has not been downloaded
@@ -103,15 +102,15 @@ messages.
 
 ### Recognition engines
 
-Pick one on the Speech recognition page. New installs default to Edge online recognition; installs
-from 1.4.0 or earlier keep their choice (Qwen3-ASR on the GPU by default).
+Pick one on the Speech recognition page. New installs default to Qwen3-ASR on the GPU; installs
+that picked something else (including Edge) keep their choice.
 
 | Engine | Where audio goes | Load and download | Limits |
 |---|---|---|---|
 | Qwen3-ASR · vulkan | Stays on your PC | ~805 MiB of VRAM; 811 MiB model plus a ~18 MB GPU library | — |
 | Qwen3-ASR · cpu | Stays on your PC | No VRAM, 5–10x slower | — |
 | SenseVoice | Stays on your PC | CPU only (2 threads by default, up to 4); ~231 MiB model | Chinese, English, Japanese, Korean and Cantonese only; no hotwords |
-| Edge online recognition (default for new installs) | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs to reach Microsoft (proxy optional); no hotwords |
+| Edge online recognition | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs to reach Microsoft (proxy optional); no hotwords |
 
 Each downloaded model shows where it is stored and has a “Delete model” button; you can download it again later (speech, speaker, screen-text and local translation models and the Japanese dictionary).
 

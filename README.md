@@ -41,10 +41,9 @@ A free Windows tool for voice chat across languages. Built for VRChat, and
 [usable with Discord, in-game voice and other apps](#beyond-vrchat): your speech is translated in real time
 into **VRChat's chatbox**, the **clipboard** and an **on-screen caption bar**; what the other side
 says appears translated in a pinned window; drag a box over anything on screen to translate it; and
-your translation can be read aloud for others to hear. New installs use Edge online recognition:
-nothing to download and almost no load on your PC, but audio goes to Microsoft. Switch to local
-recognition on the Speech page and audio never leaves your PC. Only the recognized text goes to the
-translation endpoint you choose.
+your translation can be read aloud for others to hear. Recognition runs on your PC (Qwen3-ASR),
+so audio never leaves it; only the recognized text goes to the translation endpoint you choose.
+An optional Edge online recognition needs no download but sends audio to Microsoft.
 
 ## How it compares
 
@@ -148,9 +147,9 @@ and translated.
 - **Read aloud** — the other side can hear your translation (off by default): Windows voices on your
   PC, or Edge TTS / Fish Audio online. With Fish you can change the voice: pick one on fish.audio and
   paste its link or ID.
-- **Runs on any PC** — Edge online recognition by default: nothing to download, almost no local load
-  (sends audio to Microsoft). To keep audio on your PC, switch to local Qwen3-ASR (GPU or CPU) or
-  SenseVoice (CPU only).
+- **Runs on any PC** — local Qwen3-ASR by default (GPU or CPU, audio stays on your PC); SenseVoice
+  (CPU only) is lighter. Short on resources? Switch to Edge online recognition: nothing to
+  download, almost no local load (audio goes to Microsoft).
 - **Type instead of talking** — a hotkey pops up an input bar; the text is translated into the chatbox and read
   aloud like speech. Keep frequent lines as one-key phrases.
 - **Plug into other software** (off by default) — a [local API](docs/local-api.md) for OBS captions, scripts and
@@ -167,9 +166,9 @@ and translated.
    The installer is not code-signed yet, so Windows may show "Windows protected your PC":
    click **More info** → **Run anyway**. The portable zip needs no installer, and every
    release lists its SHA-256 in `SHA256SUMS.txt` so you can check the download.
-2. New installs use Edge online recognition, so you can talk right away. To keep audio on your PC,
-   switch to local recognition on the Speech page and download the model (811 MiB, fast mirror in
-   mainland China).
+2. New installs use local Qwen3-ASR: download the model on the Speech page (811 MiB, fast mirror in
+   mainland China). Want to talk right away? Switch to Edge online recognition there (audio goes to
+   Microsoft).
 3. Enable OSC in VRChat and pick your microphone and languages. Unmute to talk and mute to finish,
    or press `Shift+Alt+T` to start and stop.
 
@@ -191,8 +190,8 @@ graphics card model), engines and features used, usage counts and time, some set
 and a random install ID. No speech, text, translations, screen content, keys, error messages or files. Every
 field is in [docs/TELEMETRY_EN.md](docs/TELEMETRY_EN.md). On by default; turn it off on the General & about page.
 
-New installs use Edge online recognition, which sends audio to Microsoft (including the other
-side's voice when the speaker channel is on); switch to local recognition and audio stays on your PC. Recognized text is sent to the translation endpoint you configured (by
+Recognition is local by default, so audio stays on your PC. If you switch to Edge online recognition,
+audio goes to Microsoft (including the other side's voice when the speaker channel is on). Recognized text is sent to the translation endpoint you configured (by
 default the public Index-Translate endpoint; a local model or LAN endpoint keeps it local). The
 update check is counted by date and version only, with no IP or ID stored, and can be turned off
 (`update_home = "none"`). History stays on your disk, unencrypted; saving audio and speaker
@@ -201,8 +200,8 @@ default. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Models and benchmarks
 
-Recognition: Edge online recognition (default for new installs); locally, Qwen3-ASR 0.6B (GPU or
-CPU) or SenseVoice Small (CPU). Translation: Index-Translate (free endpoint or optional local
+Recognition: Qwen3-ASR 0.6B (GPU or CPU, default), SenseVoice Small (CPU) or
+Edge online recognition. Translation: Index-Translate (free endpoint or optional local
 2B). Latency tables, accuracy figures, memory use and model downloads:
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

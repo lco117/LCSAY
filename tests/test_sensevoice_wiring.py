@@ -34,12 +34,12 @@ def test_settings_keep_sensevoice():
 
 
 
-def test_new_install_defaults_to_edge_old_config_keeps_vulkan():
-    assert Settings().asr_backend == "edge"
-    assert Settings.from_dict({}).asr_backend == "edge"           # 没有配置 = 新装
-    # 老配置手工删掉了这一项：按当年的默认 vulkan 读，不悄悄换成在线识别
+def test_new_install_defaults_to_local_qwen3_and_keeps_an_explicit_choice():
+    assert Settings().asr_backend == "vulkan"
+    assert Settings.from_dict({}).asr_backend == "vulkan"         # 没有配置 = 新装
     assert Settings.from_dict({"theme": "dark"}).asr_backend == "vulkan"
     assert Settings.from_dict({"asr_backend": "cpu"}).asr_backend == "cpu"
+    assert Settings.from_dict({"asr_backend": "edge"}).asr_backend == "edge"
 
 def test_caption_step_for_sensevoice_is_relaxed():
     assert AUTO_STEP_MS["sensevoice"] >= AUTO_STEP_MS["cpu"]
