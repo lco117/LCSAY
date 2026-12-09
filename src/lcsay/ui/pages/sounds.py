@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import webbrowser
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import Qt
 from PySide6.QtGui import QKeyEvent
@@ -89,12 +91,85 @@ class HotkeyButton(QPushButton):
         self._finish(canonical(f"{mods}+{key}" if mods else key))
 
 
+#: 推荐的音效站（只给链接，软件不托管、不推荐具体某条音效）
+SOUND_SITES = (
+    ("Myinstants", "https://www.myinstants.com"),
+    ("101soundboards", "https://www.101soundboards.com"),
+    ("Uwupad", "https://uwupad.me"),
+    ("Freesound", "https://freesound.org"),
+)
+
+
+def audio_paths(urls: list[str]) -> list[str]:
+    """拖进来的路径：文件原样收，文件夹取其中（一层）的音频文件。"""
+    out: list[str] = []
+    for raw in urls:
+        path = Path(raw)
+        if path.is_dir():
+            out.extend(str(f) for f in sorted(path.iterdir())
+                       if f.suffix.lower() in soundpad.EXTENSIONS)
+        else:
+            out.append(raw)
+    return out
+
+
+class DropZone(QFrame):
+    """虚线框：把音频文件拖进来就导入，点一下是浏览选文件。"""
+
+    def __init__(self, on_files: Callable[[list[str]], None], on_browse: Callable[[], None],
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._on_files = on_files
+        self._on_browse = on_browse
+        self.setProperty("role", "dashed")
+        self.setAcceptDrops(True)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(20, 22, 20, 22)
+        lay.setSpacing(4)
+        self.title = QLabel(tr("把音频文件拖到这里，或点击选择文件"), self)
+        self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sub = QLabel(tr("wav / mp3 / flac / ogg，可一次拖入多个文件，也可以拖整个文件夹"), self)
+        sub.setProperty("role", "hint")
+        sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        sub.setWordWrap(True)
+        lay.addWidget(self.title)
+        lay.addWidget(sub)
+
+    def _local_files(self, event) -> list[str]:
+        return [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
+
+    def dragEnterEvent(self, event) -> None:
+        if event.mimeData().hasUrls() and self._local_files(event):
+            event.acceptProposedAction()
+            self.title.setText(tr("松开鼠标，导入这些文件"))
+        else:
+            event.ignore()
+
+    def dragLeaveEvent(self, event) -> None:
+        self.title.setText(tr("把音频文件拖到这里，或点击选择文件"))
+        super().dragLeaveEvent(event)
+
+    def dropEvent(self, event) -> None:
+        self.title.setText(tr("把音频文件拖到这里，或点击选择文件"))
+        files = audio_paths(self._local_files(event))
+        if files:
+            event.acceptProposedAction()
+            self._on_files(files)
+
+    def mouseReleaseEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.rect().contains(event.pos()):
+            self._on_browse()
+        super().mouseReleaseEvent(event)
+
+
 class SoundsPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.rows: list[QWidget] = []
         self._build_top()
         self._build_list()
+        self._build_sites()
         self.body.addStretch(1)
         self.reload_devices()
         self.rebuild()
@@ -113,21 +188,40 @@ class SoundsPage(Page):
         self.form.hint("自己听用的设备，就是「发送与悬浮条」页里选的播放设备。")
         self.form.slider("soundpad_volume", "音量", 0.05, 1.0, 0.05,
                          lambda v: f"{round(v * 100)}%")
-        self.import_btn = QPushButton(tr("导入音频…"), card)
-        self.import_btn.setProperty("kind", "primary")
-        self.import_btn.clicked.connect(self.import_dialog)
+        self.drop = DropZone(self.import_paths, self.import_dialog, card)
+        self.form.add_full(self.drop)
         self.stop_btn = QPushButton(tr("全部停止"), card)
         self.stop_btn.clicked.connect(lambda: self.ctx.bridge.post("sound_stop", {}))
         holder = QWidget(card)
-        holder.setLayout(hbox(self.import_btn, self.stop_btn, -1))
+        holder.setLayout(hbox(self.stop_btn, -1))
         self.form.add_full(holder)
-        copy = tr("支持 wav / mp3 / flac / ogg，可以一次选多个；文件会复制一份到软件的数据目录。")
+        copy = tr("导入的文件会复制一份到软件的数据目录，原文件可以随便挪动或删除。")
         cable = tr("要让对方听到，「播放到」选虚拟声卡（VB-CABLE），并把它设成游戏里的麦克风。")
         stop = tr("「停止所有音效」的热键在「通用与关于」页的热键里设置。")
         hint = QLabel(f"{copy}\n{cable}\n{stop}", card)
         hint.setProperty("role", "hint")
         hint.setWordWrap(True)
         self.form.add_full(hint)
+        self.body.addWidget(card)
+
+    # ---------- 找音效 ----------
+    def _build_sites(self) -> None:
+        card = Card("找音效",
+                    tr("软件不自带也不提供音效（比如各种 meme 音效）。可以到下面这些网站自己找，下载后拖进上面的虚线框。"),  # noqa: E501
+                    parent=self)
+        buttons = []
+        for name, url in SOUND_SITES:
+            btn = QPushButton(name, card)
+            btn.setToolTip(url)
+            btn.clicked.connect(lambda _c=False, u=url: webbrowser.open(u))
+            buttons.append(btn)
+        holder = QWidget(card)
+        holder.setLayout(hbox(*buttons, -1))
+        card.grid.addWidget(holder, 0, 0, 1, 2)
+        note = QLabel(tr("版权提示：这类音效多半出自影视、游戏、视频，版权属于原作者；网站上的内容由网友上传，软件无法确认来源。请自行确认能不能用，直播、录视频或公开发布前尤其要留意。Freesound 上每个文件的许可证不同，下载前先看清。"), card)  # noqa: E501
+        note.setProperty("role", "hint")
+        note.setWordWrap(True)
+        card.grid.addWidget(note, 1, 0, 1, 2)
         self.body.addWidget(card)
 
     def reload_devices(self) -> None:
@@ -165,7 +259,7 @@ class SoundsPage(Page):
         self.rows.clear()
         items = self.ctx.settings.soundpad_items
         if not items:
-            empty = QLabel(tr("还没有音效。点上面的「导入音频…」，一次可以选很多个文件。"),
+            empty = QLabel(tr("还没有音效。把音频文件拖进上面的虚线框，或点一下它选择文件。"),
                            self.list_card)
             empty.setProperty("role", "hint")
             self.list_box.addWidget(empty)

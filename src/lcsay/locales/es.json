@@ -1349,7 +1349,6 @@
   "有 {n} 个文件没收进来（格式不支持或打不开）：{names}": "{n} archivos no se añadieron (formato no admitido o no se pudo abrir): {names}",
   "未设置": "Sin asignar",
   "自动（优先 VB-CABLE）": "Automático (VB-CABLE primero)",
-  "还没有音效。点上面的「导入音频…」，一次可以选很多个文件。": "Aún no hay sonidos. Pulsa «Importar audio…» arriba; puedes elegir muchos archivos a la vez.",
   "试听（放到上面选的设备）": "Escuchar (en el dispositivo elegido arriba)",
   "选择音频（可多选）": "Elegir audio (varios permitidos)",
   "音频": "Audio",
@@ -1379,5 +1378,13 @@
   "对方耳朵里实际听到的顺序": "Lo que la otra persona oye realmente, en orden",
   "① 你的原声": "① Tu voz",
   "② 译文朗读": "② Traducción hablada",
-  "约 1 秒": "~1 s"
+  "约 1 秒": "~1 s",
+ "把音频文件拖到这里，或点击选择文件": "Arrastra aquí los archivos de audio o haz clic para elegirlos",
+ "wav / mp3 / flac / ogg，可一次拖入多个文件，也可以拖整个文件夹": "wav / mp3 / flac / ogg: arrastra varios archivos a la vez, o una carpeta entera",
+ "松开鼠标，导入这些文件": "Suelta para importar estos archivos",
+ "导入的文件会复制一份到软件的数据目录，原文件可以随便挪动或删除。": "Los archivos importados se copian a la carpeta de datos de la app; puedes mover o borrar los originales.",
+ "还没有音效。把音频文件拖进上面的虚线框，或点一下它选择文件。": "Aún no hay sonidos. Arrastra archivos de audio al recuadro de arriba o haz clic en él para elegirlos.",
+ "找音效": "Buscar sonidos",
+ "软件不自带也不提供音效（比如各种 meme 音效）。可以到下面这些网站自己找，下载后拖进上面的虚线框。": "La app no incluye ni ofrece efectos de sonido (como sonidos de memes). Búscalos en los sitios de abajo y arrastra lo descargado al recuadro de arriba.",
+ "版权提示：这类音效多半出自影视、游戏、视频，版权属于原作者；网站上的内容由网友上传，软件无法确认来源。请自行确认能不能用，直播、录视频或公开发布前尤其要留意。Freesound 上每个文件的许可证不同，下载前先看清。": "Aviso de derechos de autor: estos sonidos suelen venir de películas, juegos o vídeos y pertenecen a sus autores originales. El contenido de estos sitios lo suben los usuarios y la app no puede comprobar su origen. Comprueba tú mismo si puedes usar un sonido, sobre todo antes de hacer directos, grabar vídeo o publicar. En Freesound cada archivo tiene su propia licencia; léela antes de descargar."
 }
