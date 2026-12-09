@@ -726,6 +726,9 @@ class Settings:
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
     overlay_opacity: float = 0.92
     overlay_gap: int = 64               # 距屏幕底部的像素
+    overlay_history: bool = False       # 胶囊上方浮出我最近说的几句（原文 + 译文）
+    overlay_history_count: int = 2      # 最多几句
+    overlay_history_s: float = 10.0     # 每句停留多少秒
     # ---- SteamVR（默认关；尺寸 / 主题 / 透明度跟随上面的悬浮条）----
     vr_enabled: bool = False
     vr_bar_enabled: bool = True
@@ -951,6 +954,8 @@ class Settings:
         self.caption_step_ms = _clamp(self.caption_step_ms, 0, 3000)
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
+        self.overlay_history_count = _clamp(self.overlay_history_count, 1, 5)
+        self.overlay_history_s = _clampf(self.overlay_history_s, 3.0, 60.0)
         self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)
         self.vr_bar_distance = _clampf(self.vr_bar_distance, 0.5, 3.0)
         self.vr_ocr_radius = _clampf(self.vr_ocr_radius, 0.08, 0.3)

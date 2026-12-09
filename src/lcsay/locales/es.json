@@ -1322,5 +1322,9 @@
   "这台电脑还没有这种语言的 Windows 语音，朗读会没声音或改用别的语言。到 Windows 设置里添加语音包后，回来再点一下页面即可。": "Este PC no tiene una voz de Windows para este idioma, así que la lectura puede quedar muda o usar otro idioma. Añade un paquete de voz en la configuración de Windows y vuelve a hacer clic en la página.",
   "Windows 语音在本机合成，延迟最低。想要更多语言或声音，可以去 Windows 设置里添加。": "Las voces de Windows se generan en este PC, así que la latencia es la más baja. Para más idiomas o voces, añádelos en la configuración de Windows.",
   "打不开 Windows 设置：{err}": "No se pudo abrir la configuración de Windows: {err}",
-  "识别中：{phrase}": "Reconociendo: {phrase}"
+  "识别中：{phrase}": "Reconociendo: {phrase}",
+  "胶囊上方显示我最近说的几句": "Mostrar mis últimas frases sobre la cápsula",
+  "最近几句：句数 / 停留秒数": "Últimas frases: número / segundos",
+  "句": "frases",
+  "秒": "s"
 }

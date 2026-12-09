@@ -86,6 +86,11 @@ class OutputPage(Page):
         gap = form.spin("overlay_gap", None, 0, 400, 8, width=80)
         self.overlay_tweak = form.add_row(
             "透明度 / 底部间距", hbox(opacity, 8, QLabel(tr("距底 px")), gap, -1))
+        form.check("overlay_history", "胶囊上方显示我最近说的几句")
+        count = form.spin("overlay_history_count", None, 1, 5, width=80)
+        seconds = form.spin("overlay_history_s", None, 3, 60, 1, width=80, decimals=0)
+        form.add_row("最近几句：句数 / 停留秒数",
+                     hbox(count, 8, QLabel(tr("句")), 16, seconds, 8, QLabel(tr("秒")), -1))
         self.body.addWidget(card)
 
         self.api_card = LocalApiCard(ctx, self)

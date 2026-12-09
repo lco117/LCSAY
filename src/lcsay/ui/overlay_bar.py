@@ -12,7 +12,7 @@ from __future__ import annotations
 import time
 from collections.abc import Callable, Sequence
 
-from PySide6.QtCore import QObject, QPoint, QRectF, Qt
+from PySide6.QtCore import QObject, QPoint, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QMenu, QWidget
 
@@ -139,6 +139,58 @@ class _Grip(QWidget):
         self.bar.popup_menu(event.globalPosition().toPoint())
 
 
+HISTORY_ROW_H = 44
+HISTORY_GAP = 6
+HISTORY_FADE_S = 2.0         # 到期前最后这么久淡出
+
+
+def paint_history(painter: QPainter, tokens: Tokens, width: float,
+                  rows: Sequence[tuple[str, str, float]]) -> None:
+    """画几条「译文 + 原文」小条，rows 从旧到新，每条带自己的透明度（0~1）。"""
+    t = tokens
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    font = QFont()
+    font.setPixelSize(16)
+    small = QFont()
+    small.setPixelSize(12)
+    align = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
+    for i, (src, dst, alpha) in enumerate(rows):
+        y = i * (HISTORY_ROW_H + HISTORY_GAP)
+        painter.setOpacity(max(0.0, min(1.0, alpha)))
+        painter.setPen(QPen(QColor(t.border), 1))
+        painter.setBrush(QColor(t.surface))
+        painter.drawRoundedRect(QRectF(0.5, y + 0.5, width - 1, HISTORY_ROW_H - 1), 12, 12)
+        top, bottom = (dst, src) if dst else (src, "")
+        box = QRectF(14, y + 3, width - 28, 22)
+        painter.setFont(font)
+        painter.setPen(QColor(t.text))
+        painter.drawText(box, align, QFontMetricsF(font).elidedText(
+            top, Qt.TextElideMode.ElideRight, box.width()))
+        if bottom:
+            box = QRectF(14, y + 24, width - 28, 17)
+            painter.setFont(small)
+            painter.setPen(QColor(t.dim))
+            painter.drawText(box, align, QFontMetricsF(small).elidedText(
+                bottom, Qt.TextElideMode.ElideRight, box.width()))
+    painter.setOpacity(1.0)
+
+
+class _History(QWidget):
+    """胶囊上方的最近几句：整窗鼠标穿透，到期自己淡出。"""
+
+    def __init__(self, bar: OverlayBar) -> None:
+        super().__init__(None, _FLAGS | Qt.WindowType.WindowTransparentForInput)
+        self.bar = bar
+        self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setWindowTitle("LCSAY overlay history")
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        paint_history(painter, self.bar.tokens, float(self.width()), self.bar.history_rows())
+        painter.end()
+
+
 class OverlayBar(QObject):
     """底部悬浮胶囊。只在主线程里调。"""
 
@@ -161,6 +213,15 @@ class OverlayBar(QObject):
         self._bands = SILENT                    # 画着的频谱柱：回落比声音慢
         self.capsule = _Capsule(self)
         self.grip = _Grip(self)
+        # 最近几句（只有我自己说的）：(原文, 译文, 说完的时刻)
+        self.history_on = False
+        self.history_count = 2
+        self.history_hold_s = 10.0
+        self._history: list[tuple[str, str, float]] = []
+        self.history_win = _History(self)
+        self._history_timer = QTimer(self)
+        self._history_timer.setInterval(120)
+        self._history_timer.timeout.connect(self._history_tick)
         self._apply_geometry()
 
     # ---------- 配置 ----------
@@ -199,13 +260,67 @@ class OverlayBar(QObject):
         self.capsule.update()
 
     # ---------- 位置 / 显隐 ----------
-    def _place(self) -> None:
+    def _capsule_pos(self) -> QPoint | None:
         screen = QGuiApplication.primaryScreen()
         if screen is None:
-            return
+            return None
         area = screen.geometry()
-        x = area.x() + (area.width() - self.width) // 2
-        y = area.y() + area.height() - self.height - self.gap
+        return QPoint(area.x() + (area.width() - self.width) // 2,
+                      area.y() + area.height() - self.height - self.gap)
+
+    # ---------- 最近几句 ----------
+    def configure_history(self, on: bool, count: int, hold_s: float) -> None:
+        self.history_on = bool(on)
+        self.history_count = max(1, min(5, int(count)))
+        self.history_hold_s = max(3.0, min(60.0, float(hold_s)))
+        if not self.history_on:
+            self._history.clear()
+        self._history = self._history[-self.history_count:]
+        self._history_tick()
+
+    def add_history(self, src: str, dst: str, now: float | None = None) -> None:
+        src, dst = (src or "").strip(), (dst or "").strip()
+        if not self.history_on or not (src or dst):
+            return
+        stamp = time.monotonic() if now is None else now
+        self._history = [*self._history, (src, dst, stamp)][-self.history_count:]
+        self._history_tick(stamp)
+
+    def history_rows(self, now: float | None = None) -> list[tuple[str, str, float]]:
+        """还没到期的几条，附上透明度：越旧越淡，最后两秒渐隐。"""
+        now = time.monotonic() if now is None else now
+        live = [h for h in self._history if now - h[2] < self.history_hold_s]
+        rows = []
+        for index, (src, dst, at) in enumerate(live):
+            newest = index == len(live) - 1
+            fade = min(1.0, (self.history_hold_s - (now - at)) / HISTORY_FADE_S)
+            rows.append((src, dst, fade * (0.92 if newest else 0.6)))
+        return rows
+
+    def _history_tick(self, now: float | None = None) -> None:
+        now = time.monotonic() if now is None else now
+        self._history = [h for h in self._history if now - h[2] < self.history_hold_s]
+        origin = self._capsule_pos()
+        if not self.history_on or not self._history or origin is None:
+            self._history_timer.stop()
+            self.history_win.hide()
+            return
+        count = len(self._history)
+        height = count * HISTORY_ROW_H + (count - 1) * HISTORY_GAP
+        self.history_win.setFixedSize(self.width, height)
+        self.history_win.move(origin.x(), origin.y() - 8 - height)
+        self.history_win.setWindowOpacity(self.opacity)
+        if not self.history_win.isVisible():
+            self.history_win.show()
+        self.history_win.update()
+        if not self._history_timer.isActive():
+            self._history_timer.start()
+
+    def _place(self) -> None:
+        origin = self._capsule_pos()
+        if origin is None:
+            return
+        x, y = origin.x(), origin.y()
         self.capsule.move(x, y)
         # 热区贴胶囊右端（往里缩 2 px，别贴到圆角外面）
         self.grip.move(x + self.width - GRIP_W - 2, y)
@@ -290,7 +405,8 @@ class OverlayBar(QObject):
         self.hide()
 
     def close(self) -> None:
-        for window in (self.grip, self.capsule):
+        self._history_timer.stop()
+        for window in (self.grip, self.capsule, self.history_win):
             window.close()
             window.deleteLater()
 
@@ -308,6 +424,9 @@ class OverlayDriver(QObject):
                               on_open_settings=on_open_settings,
                               on_disable=self._disable, parent=self)
         self._closed = False
+        s = ctx.settings
+        self.bar.configure_history(s.overlay_enabled and s.overlay_history,
+                                   s.overlay_history_count, s.overlay_history_s)
         ctx.bridge.state.connect(self.on_state)
         ctx.bridge.engine_event.connect(self._on_event)
         ctx.theme_changed.connect(self._on_theme)
@@ -326,6 +445,8 @@ class OverlayDriver(QObject):
         s = self.ctx.settings
         self.bar.configure_style(tokens=self._tokens(), size=s.overlay_size,
                                  opacity=s.overlay_opacity, gap=s.overlay_gap)
+        self.bar.configure_history(s.overlay_enabled and s.overlay_history,
+                                   s.overlay_history_count, s.overlay_history_s)
         if not s.overlay_enabled:
             self.bar.hide()
 
@@ -344,6 +465,9 @@ class OverlayDriver(QObject):
             if data.get("final"):
                 self.bar.set_draft("")
             self.bar.set_caption(str(data.get("stable") or ""), str(data.get("tentative") or ""))
+        elif (name == "published" and self.ctx.settings.overlay_enabled
+              and isinstance(payload, dict) and payload.get("channel", "mic") == "mic"):
+            self.bar.add_history(str(payload.get("src") or ""), str(payload.get("dst") or ""))
         elif name == "partial_translation" and self.ctx.settings.overlay_enabled:
             data = payload if isinstance(payload, dict) else {}
             if data.get("channel") == "mic":
