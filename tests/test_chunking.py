@@ -132,3 +132,44 @@ def test_bilingual_pages_keep_each_language_on_its_own_line():
     translated = "a" * 80 + "\n" + "b" * 80
     pages = [m.text for m in build_messages([(translated, "c" * 20)], limit=140)]
     assert pages == ["a" * 80, "b" * 80 + "\n" + "c" * 20]
+
+
+def test_source_first_puts_the_translation_in_brackets():
+    assert format_pair("Hello", "你好", source_first=True) == "你好 (Hello)"
+    assert format_pair("Hello", "你好") == "Hello (你好)"                  # 默认不变
+    assert format_pair("Hello", "你好", show_source=False, source_first=True) == "Hello"
+    assert format_pair("Hello", "", source_first=True) == "Hello"
+    assert format_pair("Hola\nHello", "你好", source_first=True) == "你好 (Hola / Hello)"
+    from lcsay.chunking import Inline
+
+    assert format_pair("こんにちは", "你好", roman=Inline("konnichiwa"),
+                       source_first=True) == "你好 (こんにちは [konnichiwa])"
+    assert format_pair("こんにちは", "你好", roman="konnichiwa",
+                       source_first=True) == "你好\n(こんにちは)\nkonnichiwa"
+
+
+def test_source_first_messages_and_pages_still_fit_the_limit():
+    pairs = [("Hello there", "你好呀"), ("How are you", "你好吗")]
+    messages = build_messages(pairs, limit=140, source_first=True)
+    assert [m.text for m in messages] == ["你好呀 (Hello there)\n你好吗 (How are you)"]
+    long_pair = [("word " * 60, "这是一个很长的句子，" * 12)]
+    pages = build_messages(long_pair, limit=100, source_first=True)
+    assert len(pages) > 1 and all(len(m.text) <= 100 for m in pages)
+    assert all(m.text.startswith("这") for m in pages)
+    merged, grew = merge_bubble([("Hi", "嗨")], [("Yo", "哟")], source_first=True)
+    assert grew and merged == [("Hi", "嗨"), ("Yo", "哟")]
+
+
+def test_engine_preview_and_clipboard_follow_the_setting(tmp_path, monkeypatch):
+    from lcsay.engine import Engine
+    from lcsay.settings import Settings
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    for flipped, expected in ((False, "Hello (你好)"), (True, "你好 (Hello)")):
+        settings = Settings(source_first=flipped, clipboard_mode="both")
+        engine = Engine(lambda s=settings: s)
+        try:
+            assert engine.preview_messages([("Hello", "你好")]) == [expected]
+            assert engine.clipboard_payload([("Hello", "你好")]) == expected
+        finally:
+            engine.journal.close()

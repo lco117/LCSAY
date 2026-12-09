@@ -125,6 +125,7 @@ class TranslatePage(Page):
         card = Card("译文格式", parent=self)
         form = FormBuilder(ctx, card.grid, card)
         form.check("show_source", "译文后面带上原文（译文 (原文)）")
+        form.check("source_first", "反过来：原句在前，译文放括号里（原句 (译文)）")
         self.body.addWidget(card)
         note = QLabel(tr("默认接口免费、不用填任何东西；要用自己的网关，翻译引擎选「OpenAI 兼容端点」。"),  # noqa: E501
                       self)

@@ -107,14 +107,18 @@ class Inline(str):
 
 
 def format_pair(translated: str, source: str, show_source: bool = True,
-                roman: str = "") -> str:
+                roman: str = "", source_first: bool = False) -> str:
     """格式化成 "Hola (你好)"；两侧的句尾句号都抹掉。
+
+    `source_first`：反过来，原文在前、译文放进括号："你好 (Hola)"。
 
     带注音时默认分三行：译文 / 注音 / (原文)；注音是 `Inline` 时排成一行：译文 [注音] (原文)。
     译文本身是两行（气泡双语）时原文另起第三行，不加括号。
     """
     translated = strip_tail_period((translated or "").strip())
     source = strip_tail_period((source or "").strip().strip(QUOTES).strip())
+    if source_first and show_source and source and translated:
+        return _source_first(translated, source, roman)
     if isinstance(roman, Inline) and roman:
         line = f"{translated} [{strip_tail_period(roman)}]"
         return f"{line} ({source})" if show_source and source else line
@@ -127,6 +131,16 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     if NL in translated:
         return f"{translated}{NL}{source}"
     return f"{translated} ({source})"
+
+
+def _source_first(translated: str, source: str, roman: str) -> str:
+    """原句在前，译文（连同它的注音）都放在括号里；双语的两行并成一行。"""
+    inner = translated.replace(NL, " / ")
+    if isinstance(roman, Inline) and roman:
+        return f"{source} ({inner} [{strip_tail_period(roman)}])"
+    if roman:
+        return NL.join((source, f"({inner})", strip_tail_period(roman)))
+    return f"{source} ({inner})"
 
 
 def split_for_translation(text: str, max_source_chars: int = 48) -> list[str]:
@@ -213,7 +227,8 @@ def cut_at(text: str, room: int) -> str:
     return head
 
 
-def align_split(translated: str, source: str, limit: int = 140, show_source: bool = True):
+def align_split(translated: str, source: str, limit: int = 140, show_source: bool = True,
+                source_first: bool = False):
     """一对超长的 (译文, 原文) 切页，每页尽量装满 limit。
 
     旧版按 `limit // 2 - 4` 给两边各分一半预算，等于假设译文和原文一样长。
@@ -229,16 +244,19 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
     """
     translated = (translated or "").strip()
     source = (source or "").strip()
-    if len(format_pair(translated, source, show_source)) <= limit:
+    if len(format_pair(translated, source, show_source, source_first=source_first)) <= limit:
         return [(translated, source)]
     if NL in translated:
-        return _split_lines(translated.split(NL) + ([source] if show_source else []), limit)
+        lines = translated.split(NL)
+        if show_source:
+            lines = [source, *lines] if source_first else [*lines, source]
+        return _split_lines(lines, limit)
 
     out: list[tuple[str, str]] = []
     t_left = translated
     s_left = source if show_source else ""
     while t_left or s_left:
-        if len(format_pair(t_left, s_left, show_source)) <= limit:
+        if len(format_pair(t_left, s_left, show_source, source_first=source_first)) <= limit:
             out.append((t_left, s_left))
             break
         s_part = ""
@@ -294,13 +312,13 @@ def _fits(block: str, limit: int) -> bool:
 
 
 def _split_annotated(translated: str, source: str, limit: int, show_source: bool,
-                     romanize: Romanize) -> list[tuple[str, str]]:
+                     romanize: Romanize, source_first: bool = False) -> list[tuple[str, str]]:
     """带拼音的分页：每页的中文、它的拼音和对应比例的原文放在一起。"""
     out: list[tuple[str, str]] = []
     t_left = translated
     s_left = source if show_source else ""
     while t_left or s_left:
-        if _fits(format_pair(t_left, s_left, show_source, romanize(t_left)), limit):
+        if _fits(format_pair(t_left, s_left, show_source, romanize(t_left), source_first), limit):
             out.append((t_left, s_left))
             break
         room = min(len(t_left), limit)
@@ -309,7 +327,8 @@ def _split_annotated(translated: str, source: str, limit: int, show_source: bool
             t_part = _cut_phrase(t_left, room)
             want = -(-len(s_left) * len(t_part) // len(t_left))
             s_part = cut_at(s_left, want)
-            if _fits(format_pair(t_part, s_part, show_source, romanize(t_part)), limit):
+            if _fits(format_pair(t_part, s_part, show_source, romanize(t_part), source_first),
+                     limit):
                 break
             room = len(t_part) - 1
         if room <= 0:                          # 只剩原文，或原文长得连一个字都配不下
@@ -317,7 +336,8 @@ def _split_annotated(translated: str, source: str, limit: int, show_source: bool
             roman = romanize(t_part) if t_part else ""
             s_room = min(len(s_left), limit)
             s_part = cut_at(s_left, s_room)
-            while s_part and not _fits(format_pair(t_part, s_part, show_source, roman), limit):
+            while s_part and not _fits(
+                    format_pair(t_part, s_part, show_source, roman, source_first), limit):
                 s_room = len(s_part) - 1
                 s_part = cut_at(s_left, s_room)
         out.append((t_part, s_part))
@@ -353,7 +373,7 @@ def rest_head(text: str, room: int) -> str:
 
 
 def build_messages(pairs, limit: int = 140, show_source: bool = True, separator: str = NL,
-                   romanize: Romanize | None = None):
+                   romanize: Romanize | None = None, source_first: bool = False):
     """把 (译文, 原文) 序列装箱成若干条消息。
 
     贪心策略：能合并就合并，合并后超过 limit 就开新消息。译文与原文永不拆散。
@@ -382,18 +402,19 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
         roman = romanize(translated) if romanize and translated else ""
         if roman:
             assert romanize is not None
-            aligned = _split_annotated(translated, source, limit, show_source, romanize)
+            aligned = _split_annotated(translated, source, limit, show_source, romanize,
+                                       source_first)
         else:
-            aligned = align_split(translated, source, limit, show_source)
+            aligned = align_split(translated, source, limit, show_source, source_first)
         if len(aligned) > 1:
             flush()
             for t, s in aligned:
                 part = romanize(t) if roman and romanize and t else ""
-                text = format_pair(t, s, show_source, part)[:limit]
+                text = format_pair(t, s, show_source, part, source_first)[:limit]
                 messages.append(Message(text=strip_tail_period(text), pairs=[(t, s)]))
             continue
 
-        candidate_text = format_pair(translated, source, show_source, roman)
+        candidate_text = format_pair(translated, source, show_source, roman, source_first)
         if len(candidate_text) > limit:  # 兜底：任何情况下都不得超出上限
             flush()
             messages.append(Message(text=candidate_text[:limit], pairs=[(translated, source)]))
@@ -423,6 +444,7 @@ def merge_bubble(
     separator: str = NL,
     max_pairs: int = 3,
     romanize: Romanize | None = None,
+    source_first: bool = False,
 ):
     """把新句子接在「屏幕上那条」后面，判它接不接得上。
 
@@ -437,6 +459,7 @@ def merge_bubble(
         return fresh, False
     merged = list(prev_pairs) + fresh
     if len(build_messages(merged, limit=limit, show_source=show_source,
-                          separator=separator, romanize=romanize)) != 1:
+                          separator=separator, romanize=romanize,
+                          source_first=source_first)) != 1:
         return fresh, False
     return merged, True

@@ -1314,5 +1314,6 @@
   "图像识别模型已从内存卸载": "Image recognition model unloaded from memory",
   "识别模型已从内存卸载；下次说话时自动加载": "Recognition model unloaded; it reloads the next time you speak",
   "边说边翻：话没说完先出译文": "Translate while speaking: show a translation before the sentence ends",
-  "已经成句的部分先翻出来顶在气泡和字幕上，说完用整句覆盖。翻译请求会多好几倍，按量计费的服务要留意。需要打开上面的「实时字幕」。": "The part that already forms a clause is translated right away into the chatbox and captions, then replaced by the full sentence. It sends several times as many translation requests, so watch paid services. Requires live captions above."
+  "已经成句的部分先翻出来顶在气泡和字幕上，说完用整句覆盖。翻译请求会多好几倍，按量计费的服务要留意。需要打开上面的「实时字幕」。": "The part that already forms a clause is translated right away into the chatbox and captions, then replaced by the full sentence. It sends several times as many translation requests, so watch paid services. Requires live captions above.",
+  "反过来：原句在前，译文放括号里（原句 (译文)）": "Flip it: original first, translation in brackets (original (translation))"
 }

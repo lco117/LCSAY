@@ -742,6 +742,7 @@ class Settings:
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_dwell_s: float = 5.0            # 翻页时每页停留秒数（单页仍走长度动态值）
     show_source: bool = True             # 显示「译文 (原文)」
+    source_first: bool = False           # 反过来：原文在前，「原文 (译文)」
     # 注音开关沿用拼音时代的字段名，老配置不用迁移
     pinyin_enabled: bool = False         # 气泡里的中文译文带拼音
     speaker_pinyin_enabled: bool = False  # 扬声器窗口里的中文译文带拼音

@@ -670,6 +670,7 @@ class IncrementalTranslator:
         cfg = self._settings()
         limit = int(getattr(cfg, "chunk_limit", 140) or 140)
         show_source = bool(getattr(cfg, "show_source", True))
+        source_first = bool(getattr(cfg, "source_first", False))
         max_n = max(1, int(getattr(cfg, "batch_sentences", 3) or 1))
         sep = resolve_separator(getattr(cfg, "separator", "nl"))
 
@@ -697,11 +698,13 @@ class IncrementalTranslator:
         raw = any(meta.get("untranslated") for _d, _s, meta, *_ in originals)
         pinyin = None if raw else romanize.for_channel(cfg, "mic")
         display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
-                                     separator=sep, max_pairs=max_n, romanize=pinyin)
+                                     separator=sep, max_pairs=max_n, romanize=pinyin,
+                                     source_first=source_first)
         messages = build_messages(display, limit=limit, show_source=show_source, separator=sep,
-                                  romanize=pinyin)
+                                  romanize=pinyin, source_first=source_first)
         # 「短句并条」按说了多少话算，拼音那一行不占这个额度
-        plain = (sep.join(format_pair(t, s, show_source) for t, s in display)
+        plain = (sep.join(format_pair(t, s, show_source, source_first=source_first)
+                          for t, s in display)
                  if pinyin else None)
         max_pages = int(getattr(cfg, "page_max", 10) or 0)
         if max_pages > 0:

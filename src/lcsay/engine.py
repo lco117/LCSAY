@@ -435,6 +435,7 @@ class Engine:
         if not items:
             return ""
         mode = str(getattr(s, "clipboard_mode", "translation") or "translation")
+        flipped = bool(getattr(s, "source_first", False))
         lines: list[str] = []
         for dst, src in items:
             dst = (dst or "").strip()
@@ -443,9 +444,10 @@ class Engine:
             if mode == "source":
                 line = src
             elif roman:                       # 和气泡一样分行：中文 / 拼音 / (原文)
-                line = format_pair(dst, src, mode == "both", roman)
+                line = format_pair(dst, src, mode == "both", roman, flipped)
             elif mode == "both":
-                line = format_pair(dst, src) if dst and src else (dst or src)
+                line = (format_pair(dst, src, source_first=flipped)
+                        if dst and src else (dst or src))
             else:
                 line = dst
             if line:
@@ -1813,10 +1815,12 @@ class Engine:
     def preview_messages(self, pairs: list[tuple[str, str]]) -> list[str]:
         """格式化预览：GUI 与 CLI 都要，放在这里免得两边各写一遍。"""
         s = self.settings()
+        flipped = bool(getattr(s, "source_first", False))
         return [m.text for m in build_messages(pairs, limit=int(s.chunk_limit),
                                                show_source=bool(s.show_source),
                                                separator=s.separator,
-                                               romanize=romanize.for_channel(s, "mic"))]
+                                               romanize=romanize.for_channel(s, "mic"),
+                                               source_first=flipped)]
 
     @_lifecycle
     def close(self) -> None:
