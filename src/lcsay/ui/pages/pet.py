@@ -102,7 +102,7 @@ class PetPage(Page):
         form.check("pet_hit_windows", "撞到别的窗口会弹开", on_change=lambda _on: self._sync())
         form.hint("打开后也能站在别的窗口顶上。")
         form.spin("pet_wraps", "穿越次数", 0, 20, on_change=lambda _v: self._sync())
-        form.hint("掉出屏幕底、从顶上出来这么多次，才落到地面或窗口上；0 是不穿越。")
+        form.hint("掉出屏幕底、从顶上出来这么多次，才落到地面或窗口上；拖拽松手、甩出去、自由落体都算；0 是不穿越。")  # noqa: E501
         drop = QPushButton(tr("自由落体"), card)
         drop.clicked.connect(self._drop)
         holder = QWidget(card)

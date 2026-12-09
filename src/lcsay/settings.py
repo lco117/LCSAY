@@ -728,9 +728,9 @@ class Settings:
     # ---- 音效板（用户自己导入的音频；不带任何内置）----
     soundpad_items: list = field(default_factory=list)     # 见 soundpad.clean
     soundpad_output: str = ""            # 播放到哪个设备，空 = 优先 VB-CABLE，没有则系统默认
-    soundpad_monitor: str = ""           # 同时放到哪个设备给自己听，空 = 不监听
+    soundpad_monitor: bool = True        # 同时放给自己听，设备用「发送与悬浮条」页的播放设备
     soundpad_volume: float = 1.0
-    soundpad_stop_hotkey: str = ""       # 停掉所有正在放的音效，空 = 不设
+    sound_stop_hotkey: str = "shift+alt+z"   # 停掉所有正在放的音效（在「通用与关于」页设）
     overlay_history: bool = False       # 胶囊上方浮出我最近说的几句（原文 + 译文）
     overlay_history_count: int = 2      # 最多几句
     overlay_history_s: float = 10.0     # 每句停留多少秒
@@ -993,7 +993,8 @@ class Settings:
                                 ("edit_hotkey", "shift+alt+y"),
                                 ("tts_stop_hotkey", "shift+alt+x"),
                                 ("tts_toggle_hotkey", "shift+alt+v"),
-                                ("type_hotkey", "shift+alt+c")):
+                                ("type_hotkey", "shift+alt+c"),
+                                ("sound_stop_hotkey", "shift+alt+z")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):
@@ -1052,9 +1053,9 @@ class Settings:
         self.tts_fish_favorites = fish_favorites.clean(self.tts_fish_favorites)
         self.soundpad_items = soundpad.clean(self.soundpad_items)
         self.soundpad_output = str(self.soundpad_output or "")
-        self.soundpad_monitor = str(self.soundpad_monitor or "")
+        if not isinstance(self.soundpad_monitor, bool):     # 旧版这里存的是设备名
+            self.soundpad_monitor = True
         self.soundpad_volume = _clampf(self.soundpad_volume, 0.05, 1.0)
-        self.soundpad_stop_hotkey = str(self.soundpad_stop_hotkey or "").strip()
         if self.tts_fish_model not in ("s2.1-pro-free", "s3-pro-free", "s3-pro"):
             self.tts_fish_model = "s2.1-pro-free"
         self.tts_rate = _clampf(self.tts_rate, 0.5, 2.0)

@@ -30,6 +30,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+V` | Interpreter on / off |
 | `Shift+Alt+C` | Pop up the input bar to type instead of talking |
 | `Shift+Alt+Y` | Fix the chat bubble you just sent |
+| `Shift+Alt+Z` | Stop all sound effects that are playing |
 
 To change it: "General & about" → press **Capture** next to the hotkey, hit the combination you want
 (a lone Esc cancels), then press **Apply hotkey**. If another program already owns it, the

@@ -32,6 +32,7 @@ HOTKEY_TARGETS = {
     "tts_stop_hotkey": (0xB005, "tts_stop"),
     "tts_toggle_hotkey": (0xB006, "tts_toggle"),
     "type_hotkey": (0xB007, "quick_input"),
+    "sound_stop_hotkey": (0xB008, "sound_stop"),
 }
 
 #: 只表示「按住修饰键」的虚拟键码（Shift / Ctrl / Alt / Win，左右各一）
@@ -181,9 +182,6 @@ class HotkeyController(QObject):
             if spec:
                 out.append((f"sound:{item['id']}", spec, item["name"], "sound_play",
                             {"id": item["id"]}))
-        stop = canonical(s.soundpad_stop_hotkey or "")
-        if stop:
-            out.append(("sound:stop", stop, tr("停止所有音效"), "sound_stop", {}))
         return out
 
     def _register_sounds(self, taken: dict[str, str]) -> None:
@@ -272,7 +270,8 @@ class HotkeyController(QObject):
             elif key == "speaker_hotkey":
                 self.ctx.flash(tr("扬声器热键 {hk} 注册失败：{why}").format(
                     hk=spec, why=str(exc)[:60]))
-            elif key in ("edit_hotkey", "tts_stop_hotkey", "tts_toggle_hotkey", "type_hotkey"):
+            elif key in ("edit_hotkey", "tts_stop_hotkey", "tts_toggle_hotkey", "type_hotkey",
+                         "sound_stop_hotkey"):
                 self.ctx.flash(str(exc))
             else:
                 self.ctx.flash(tr("图像识别热键 {hk} 注册失败：{why}").format(

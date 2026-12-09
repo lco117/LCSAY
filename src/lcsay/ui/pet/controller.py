@@ -294,13 +294,32 @@ class PetController(QObject):
         elif name == "published":
             dst, src = str(data.get("dst") or ""), str(data.get("src") or "")
             channel = str(data.get("channel") or "mic")
-            self.brain.translated(now, channel, bubble_seconds(dst))
-            self.say(dst, src, channel)
+            if channel == "mic":                # 和首页、VRChat 里是同一串字，不另加原文小字
+                shown = self.chatbox_text(data)
+                self.brain.translated(now, channel, bubble_seconds(shown))
+                self.say(shown, "", channel)
+            else:
+                self.brain.translated(now, channel, bubble_seconds(dst))
+                self.say(dst, src, channel)
             self._count()
+        elif name == "chatbox_live":
+            live = str(data.get("text") or "")
+            if live:                            # 边说边翻：VRChat 里此刻显示什么，这里就是什么
+                self.say(live, "", "mic", seconds=4.0)
         elif name in ("untranslated", "error"):
             self.brain.error(now)
             if name == "error" and data.get("message"):
                 self.say(str(data["message"])[:120], seconds=5.0)
+
+    def chatbox_text(self, item: dict) -> str:
+        """这一句在 VRChat 里实际显示的那串字（和首页气泡同一个取法）。"""
+        boxes = [b for b in item.get("chatbox") or [] if isinstance(b, dict) and b.get("args")]
+        if boxes:                               # 翻页时屏幕上停着的是最后一页
+            return str(boxes[-1]["args"][0])
+        src, dst = str(item.get("src") or ""), str(item.get("dst") or "")
+        engine = self.ctx.engine
+        preview = engine.preview_messages([(dst, src)]) if engine is not None else []
+        return preview[-1] if preview else dst
 
     def _count(self) -> None:
         self._said += 1

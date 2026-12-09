@@ -101,8 +101,8 @@ def wait(cond, seconds=3.0):
 
 def test_play_goes_to_the_output_and_the_monitor():
     s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}],
-                 soundpad_output="CABLE Input (VB-Audio)", soundpad_monitor="耳机",
-                 soundpad_volume=0.5)
+                 soundpad_output="CABLE Input (VB-Audio)", soundpad_monitor=True,
+                 playback_device="耳机", soundpad_volume=0.5)
     pad, streams = make_pad(s)
     assert pad.play("a")
     assert wait(lambda: len(streams) == 2)
@@ -119,13 +119,32 @@ def test_play_goes_to_the_output_and_the_monitor():
 
 def test_same_device_for_monitor_plays_once_and_unknown_id_is_ignored():
     s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}],
-                 soundpad_output="X", soundpad_monitor="X")
+                 soundpad_output="X", soundpad_monitor=True, playback_device="X")
     pad, streams = make_pad(s)
     assert not pad.play("nope")
     assert pad.play("a")
     assert wait(lambda: len(streams) == 1)
     time.sleep(0.1)
     assert len(streams) == 1
+
+
+def test_monitor_is_a_switch_that_follows_the_send_page_device():
+    s = Settings(soundpad_output="CABLE Input (VB-Audio)", playback_device="耳机")
+    assert s.soundpad_monitor is True                         # 默认就放给自己听
+    pad, _streams = make_pad(s)
+    assert pad.targets() == ["CABLE Input (VB-Audio)", "耳机"]
+    s.playback_device = ""                                    # 发送页没选：系统默认
+    assert pad.targets() == ["CABLE Input (VB-Audio)", soundpad.SYSTEM_DEFAULT]
+    s.soundpad_monitor = False
+    assert pad.targets() == ["CABLE Input (VB-Audio)"]
+
+
+def test_stop_hotkey_is_a_normal_hotkey_row():
+    from lcsay.ui_common import HOTKEY_DEFAULTS, HOTKEY_ROWS
+
+    assert "sound_stop_hotkey" in dict(HOTKEY_ROWS)
+    assert Settings().sound_stop_hotkey == HOTKEY_DEFAULTS["sound_stop_hotkey"]
+    assert Settings.from_dict({"sound_stop_hotkey": ""}).sound_stop_hotkey == "shift+alt+z"
 
 
 def test_a_missing_device_reports_and_does_not_crash():

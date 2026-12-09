@@ -21,6 +21,7 @@ from . import paths
 log = logging.getLogger("soundpad")
 
 RATE = 48000
+SYSTEM_DEFAULT = "<系统默认设备>"    # 给「自己听」用：不指定设备，交给系统
 EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg")
 LIMIT = 200                       # 最多导入几条
 NAME_MAX = 40
@@ -171,6 +172,9 @@ class SoundPad:
 
         from . import tts_route
 
+        if name == SYSTEM_DEFAULT:              # 监听：就是系统默认播放设备
+            return sd.OutputStream(samplerate=RATE, channels=2, dtype="float32",
+                                   callback=callback)
         outputs = tts_route.wasapi_devices("output")
         pick = next((d for d in outputs if d["name"] == name), None) if name else None
         if pick is None and not name:
@@ -189,11 +193,24 @@ class SoundPad:
         """这次要放到哪些设备（设备名；"" = 自动）。监听设备和主设备相同时只放一次。"""
         s = self._settings()
         main = str(getattr(s, "soundpad_output", "") or "")
-        listen = str(getattr(s, "soundpad_monitor", "") or "")
         out: list[str | None] = [main]
-        if listen and listen != main:
-            out.append(listen)
+        if getattr(s, "soundpad_monitor", False):
+            # 自己听用「发送与悬浮条」页选的播放设备；没选就是系统默认
+            listen = str(getattr(s, "playback_device", "") or "") or SYSTEM_DEFAULT
+            if listen != main and not (not main and self._auto_is(listen)):
+                out.append(listen)
         return out
+
+    def _auto_is(self, listen: str) -> bool:
+        """「自动」没找到 VB-CABLE 时会落到系统默认设备：监听也是它就别重复放一遍。"""
+        if listen != SYSTEM_DEFAULT:
+            return False
+        try:
+            from . import tts_route
+
+            return tts_route.default_cable(tts_route.wasapi_devices("output")) is None
+        except Exception:  # noqa: BLE001
+            return False
 
     # ---------- 播放 ----------
     def _pcm(self, item: dict) -> Any:

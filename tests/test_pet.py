@@ -136,6 +136,21 @@ def test_translation_shows_in_the_bubble(qtbot, tmp_path, monkeypatch):
         pet.close()
 
 
+def test_my_bubble_is_exactly_what_vrchat_shows(qtbot, tmp_path, monkeypatch):
+    _ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
+    pet.sync()
+    try:
+        sent = "Hello (你好)"
+        box = {"address": "/chatbox/input", "args": [sent, True]}
+        pet._on_event("published", {"channel": "mic", "src": "你好", "dst": "Hello",
+                                    "chatbox": [box]})
+        assert pet.bubble.text == sent and pet.bubble.sub == ""
+        pet._on_event("chatbox_live", {"text": "Bye (再见"})     # 边说边翻时 VRChat 里的那串
+        assert pet.bubble.text == "Bye (再见"
+    finally:
+        pet.close()
+
+
 def test_milestone_cheers(qtbot, tmp_path, monkeypatch):
     _ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
     pet.sync()
@@ -291,12 +306,47 @@ def test_wraps_through_the_screen_before_landing():
     assert jumps == 3 and b.y == 600.0          # 穿完三次才落到窗口上
 
 
-def test_free_fall_from_the_floor_starts_at_the_top():
+def test_free_fall_from_the_floor_without_wraps_hops_instead_of_vanishing():
     b = brain(x=500.0, y=AREA.bottom, wander=False, size=(100.0, 100.0))
     b.free_fall(0.0, AREA)
-    assert b.y < AREA.top
-    run(b, 0.0, 4.0)
+    assert b.y == AREA.bottom and b.vy < 0          # 原地蹦起来，不是瞬移到屏幕外
+    now, top = 0.0, b.y
+    for _ in range(200):
+        now += 0.02
+        b.tick(now, 0.02, AREA)
+        top = min(top, b.y)
+    assert AREA.top <= top < AREA.bottom             # 一直在屏幕里
     assert b.y == AREA.bottom and not b.moving
+
+
+def test_free_fall_from_the_floor_with_wraps_starts_from_below():
+    b = brain(x=500.0, y=AREA.bottom, wander=False, wraps=2, size=(100.0, 100.0))
+    b.free_fall(0.0, AREA)
+    jumps, last, now = 0, b.y, 0.0
+    for _ in range(600):
+        now += 0.016
+        b.tick(now, 0.016, AREA)
+        jumps += b.y < last - 500
+        last = b.y
+    assert jumps == 2 and b.y == AREA.bottom
+
+
+@pytest.mark.parametrize("gravity", [True, False])
+def test_a_plain_drag_and_throw_also_wraps(gravity):
+    """普通拖拽松手也算穿越，不只是点「自由落体」。"""
+    b = brain(x=500.0, y=300.0, wander=False, gravity=gravity, wraps=2,
+              size=(100.0, 100.0))
+    b.drag_start(0.0)
+    for k in range(10):                              # 往下甩
+        b.drag_to(500.0, 300.0 + 40 * k, 0.016)
+    b.drag_end(0.2, still=False)
+    jumps, last, now = 0, b.y, 0.2
+    for _ in range(900):
+        now += 0.016
+        b.tick(now, 0.016, AREA)
+        jumps += b.y < last - 500
+        last = b.y
+    assert jumps >= 1
 
 
 def test_free_fall_drops_through_the_window_it_stands_on():

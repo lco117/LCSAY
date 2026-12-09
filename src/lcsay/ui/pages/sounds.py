@@ -109,15 +109,10 @@ class SoundsPage(Page):
         self.output.currentIndexChanged.connect(lambda _i: self._chosen(self.output,
                                                                         "soundpad_output"))
         self.form.add_row("播放到", self.output)
-        self.monitor = Combo(card)
-        self.monitor.currentIndexChanged.connect(lambda _i: self._chosen(self.monitor,
-                                                                        "soundpad_monitor"))
-        self.form.add_row("同时放给自己听", self.monitor)
+        self.monitor = self.form.check("soundpad_monitor", "同时放给自己听")
+        self.form.hint("自己听用的设备，就是「发送与悬浮条」页里选的播放设备。")
         self.form.slider("soundpad_volume", "音量", 0.05, 1.0, 0.05,
                          lambda v: f"{round(v * 100)}%")
-        self.stop_key = HotkeyButton(self.ctx.settings.soundpad_stop_hotkey, card)
-        self.stop_key.on_change = self._set_stop_key
-        self.form.add_row("停止所有音效的热键", hbox(self.stop_key, -1))
         self.import_btn = QPushButton(tr("导入音频…"), card)
         self.import_btn.setProperty("kind", "primary")
         self.import_btn.clicked.connect(self.import_dialog)
@@ -128,7 +123,8 @@ class SoundsPage(Page):
         self.form.add_full(holder)
         copy = tr("支持 wav / mp3 / flac / ogg，可以一次选多个；文件会复制一份到软件的数据目录。")
         cable = tr("要让对方听到，「播放到」选虚拟声卡（VB-CABLE），并把它设成游戏里的麦克风。")
-        hint = QLabel(f"{copy}\n{cable}", card)
+        stop = tr("「停止所有音效」的热键在「通用与关于」页的热键里设置。")
+        hint = QLabel(f"{copy}\n{cable}\n{stop}", card)
         hint.setProperty("role", "hint")
         hint.setWordWrap(True)
         self.form.add_full(hint)
@@ -137,25 +133,20 @@ class SoundsPage(Page):
     def reload_devices(self) -> None:
         s = self.ctx.settings
         names = [d["name"] for d in tts_route.wasapi_devices("output")]
-        for combo, first, wanted in ((self.output, tr("自动（优先 VB-CABLE）"), s.soundpad_output),
-                                     (self.monitor, tr("不监听"), s.soundpad_monitor)):
-            shown = [*names, wanted] if wanted and wanted not in names else names
-            combo.blockSignals(True)
-            combo.clear()
-            combo.addItem(first, "")
-            for name in shown:
-                combo.addItem(name, name)
-            combo.setCurrentIndex(max(0, combo.findData(wanted)))
-            combo.blockSignals(False)
+        wanted = s.soundpad_output
+        shown = [*names, wanted] if wanted and wanted not in names else names
+        combo = self.output
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(tr("自动（优先 VB-CABLE）"), "")
+        for name in shown:
+            combo.addItem(name, name)
+        combo.setCurrentIndex(max(0, combo.findData(wanted)))
+        combo.blockSignals(False)
 
     def _chosen(self, combo: Combo, key: str) -> None:
         setattr(self.ctx.settings, key, str(combo.currentData() or ""))
         self.ctx.schedule_save()
-
-    def _set_stop_key(self, spec: str) -> None:
-        self.ctx.settings.soundpad_stop_hotkey = spec
-        self.ctx.schedule_save()
-        self.ctx.settings_changed.emit("soundpad_hotkeys")
 
     # ---------- 下半：列表 ----------
     def _build_list(self) -> None:

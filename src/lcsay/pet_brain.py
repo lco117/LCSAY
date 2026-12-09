@@ -15,6 +15,7 @@ WALK_SPEED = 46.0
 #: 飞行：速度上限、撞完还剩这么快才弹（否则贴住）、每个子步最多走多远（免得穿过窗口边）
 MAX_SPEED = 5000.0
 REST_SPEED = 120.0
+HOP_SPEED = 900.0                           # 自由落体前在地上先蹦起来的初速
 STEP_PX = 16.0
 #: 松手时拿最后这么长一段手的轨迹算速度
 THROW_WINDOW_S = 0.09
@@ -189,7 +190,8 @@ class PetBrain:
                 self.vx, self.vy = (x1 - x0) / (t1 - t0), (y1 - y0) / (t1 - t0)
                 self._limit_speed()
         self._trail = []
-        self.wraps_left = self.wraps if self.gravity else 0
+        # 穿越次数对所有松手都算：开着重力，松手就掉；没开重力，只有甩出去在飘的才算
+        self.wraps_left = self.wraps if (self.gravity or self.vx or self.vy) else 0
         self.wake(now)
 
     def free_fall(self, now: float, area: Area) -> None:
@@ -199,11 +201,11 @@ class PetBrain:
         support = self.support()
         if support is not None:
             self._ghosts.add(support.key)
-        elif self.y >= area.bottom - 0.5 and not self.wraps:
-            self.y = area.top - self.size[1]
         self.wraps_left = self.wraps
         self._dropping = True
         self.vx, self.vy = 0.0, 60.0
+        if support is None and not self.wraps and self.y >= area.bottom - 0.5:
+            self.vy = -HOP_SPEED                # 本来就在地上又不穿越：蹦起来再落下，别凭空消失
         self.wake(now)
 
     def _settle(self) -> None:
@@ -335,6 +337,7 @@ class PetBrain:
                     return
         if not falls and math.hypot(self.vx, self.vy) < 30.0:
             self.vx = self.vy = 0.0             # 没有重力：飘到快停就停住
+            self._settle()
 
     def _move_x(self, nx: float, area: Area) -> None:
         if not self.wraps_left:
