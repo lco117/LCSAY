@@ -32,6 +32,7 @@ from .splash import show_splash
 
 if TYPE_CHECKING:
     from ..engine import Engine
+    from ..soundpad import SoundPad
     from .quick_input import QuickInput
 
 log = logging.getLogger("ui.app")
@@ -120,6 +121,7 @@ class LcsayQtApp:
         boot = boot or BootTimer()
         self.app = app
         self._quick: QuickInput | None = None
+        self._soundpad: SoundPad | None = None
         # Qt 画的启动画面跟主线程同住：逐个导入、每步之间处理一次窗口消息，它才不会被系统
         # 当成「无响应」（转圈光标）。原生启动画面有自己的线程，不用管。
         breathe = app.processEvents if winsplash.shown_ms() is None else (lambda: None)
@@ -236,6 +238,16 @@ class LcsayQtApp:
         if hasattr(page, "edit_bubble"):
             page.edit_bubble()
 
+    def soundpad(self):
+        """音效板：第一次用到才建；界面的试听按钮和热键共用这一个。"""
+        if self._soundpad is None:
+            from ..soundpad import SoundPad
+
+            self._soundpad = SoundPad(lambda: self.ctx.settings)
+            self._soundpad.on_error = lambda why: self.ctx.flash(
+                tr("音效没放出来：{err}", err=why[:80]))
+        return self._soundpad
+
     def quick_input(self) -> None:
         """打字热键：屏幕下方弹出一条输入框，发完焦点还给游戏。"""
         if self._quick is None:
@@ -274,6 +286,10 @@ class LcsayQtApp:
             self.edit_bubble()
         elif name == "quick_input":
             self.quick_input()
+        elif name == "sound_play":
+            self.soundpad().play(str(data.get("id") or ""))
+        elif name == "sound_stop":
+            self.soundpad().stop_all()
         elif name == "api_say":
             self._say_text(str(data.get("text") or ""))
         elif name == "tts_stop":
@@ -460,6 +476,8 @@ class LcsayQtApp:
         self.updates.close()
         if self.ctx.hotkeys is not None:
             self.ctx.hotkeys.stop_all()
+        if self._soundpad is not None:
+            self._soundpad.stop_all()
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.stop()
         if self.ctx.local_api is not None:

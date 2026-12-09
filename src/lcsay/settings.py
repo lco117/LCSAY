@@ -20,7 +20,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import fish_favorites
+from . import fish_favorites, soundpad
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -725,6 +725,12 @@ class Settings:
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
     overlay_opacity: float = 0.92
     overlay_gap: int = 64               # 距屏幕底部的像素
+    # ---- 音效板（用户自己导入的音频；不带任何内置）----
+    soundpad_items: list = field(default_factory=list)     # 见 soundpad.clean
+    soundpad_output: str = ""            # 播放到哪个设备，空 = 优先 VB-CABLE，没有则系统默认
+    soundpad_monitor: str = ""           # 同时放到哪个设备给自己听，空 = 不监听
+    soundpad_volume: float = 1.0
+    soundpad_stop_hotkey: str = ""       # 停掉所有正在放的音效，空 = 不设
     overlay_history: bool = False       # 胶囊上方浮出我最近说的几句（原文 + 译文）
     overlay_history_count: int = 2      # 最多几句
     overlay_history_s: float = 10.0     # 每句停留多少秒
@@ -1044,6 +1050,11 @@ class Settings:
         self.fish_api_key = str(self.fish_api_key or "")
         self.tts_fish_ref = str(self.tts_fish_ref or "")
         self.tts_fish_favorites = fish_favorites.clean(self.tts_fish_favorites)
+        self.soundpad_items = soundpad.clean(self.soundpad_items)
+        self.soundpad_output = str(self.soundpad_output or "")
+        self.soundpad_monitor = str(self.soundpad_monitor or "")
+        self.soundpad_volume = _clampf(self.soundpad_volume, 0.05, 1.0)
+        self.soundpad_stop_hotkey = str(self.soundpad_stop_hotkey or "").strip()
         if self.tts_fish_model not in ("s2.1-pro-free", "s3-pro-free", "s3-pro"):
             self.tts_fish_model = "s2.1-pro-free"
         self.tts_rate = _clampf(self.tts_rate, 0.5, 2.0)

@@ -108,7 +108,7 @@ class AsrPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         form.check("live_caption", "实时字幕")
         form.check("partial_translate", "边说边翻：话没说完先出译文")
-        form.hint("已经成句的部分先翻出来顶在气泡和字幕上，说完用整句覆盖。翻译请求会多好几倍，按量计费的服务要留意。需要打开上面的「实时字幕」。")
+        form.hint("已经成句的部分先翻出来，说完用整句覆盖。VRChat 气泡里实时刷新成「译文 (正在说的原文)」，排法跟下面「翻译服务」页的两个格式开关一致；想在首页、悬浮条和扬声器窗口也看到，需要打开上面的「实时字幕」。翻译请求会多好几倍，按量计费的服务要留意。")  # noqa: E501
         form.spin("caption_step_ms", "字幕重识别间隔 ms（0=自动）", 0, 3000, 100)
         form.check("caption_unthrottled", "字幕不限频（高级）")
         form.spin("caption_window_s", "字幕窗口秒数", 2, 30, 1)

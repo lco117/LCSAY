@@ -259,8 +259,10 @@ route and has the “Install VB-CABLE” button.
   recognizes its own speech; the “Test” button checks this.
 - **Keep your mic on**: speech starts about a second after you finish. With mute-synced triggering,
   muting cuts others off from it; please switch to hotkey triggering.
-- **Show what you are saying** (Send & overlay page, off by default): the recognized text appears in the bubble
-  while you speak, below the previous translation if both fit, and the translation replaces it.
+- **Bubble while translate-while-speaking is on** (Speech recognition page): the VRChat bubble refreshes live as
+  "translation (what you are saying)", laid out like the two format switches on the Translation page; the previous
+  translation stays above if both fit, and the full sentence replaces it when you stop. The separate
+  "show recognized text" switch was removed.
 - **Two languages in the chatbox** (Home page, next to Style): adds a second target; each translation
   gets its own line, with the original (no parentheses) third. Twice the translation usage, more paging past 144 characters, and no pinyin while on.
 - **Speech language**: same as the chatbox by default. With another language each sentence sends two

@@ -1,0 +1,257 @@
+"""音效板：用户自己导入的音频，按热键播放到选定的设备。
+
+软件不带任何音效：文件由用户导入，复制进数据目录的 `sounds/`（原文件之后删了也不影响）。
+一条音效 = `{"id", "name", "file", "hotkey"}`，列表存在设置里的 `soundpad_items`。
+播放走 WASAPI（和朗读一样，采样率交给系统换算），可以同时放到两个设备：
+一个给对方听（通常是 VB-CABLE），一个自己监听。多个音效可以叠着放。
+"""
+
+from __future__ import annotations
+
+import logging
+import shutil
+import threading
+import uuid
+from collections.abc import Callable, Iterable
+from pathlib import Path
+from typing import Any
+
+from . import paths
+
+log = logging.getLogger("soundpad")
+
+RATE = 48000
+EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg")
+LIMIT = 200                       # 最多导入几条
+NAME_MAX = 40
+CACHE_MAX = 12                    # 解码后的音频最多缓存几条（48 kHz 立体声一分钟约 23 MB）
+MAX_SECONDS = 300                 # 再长的当成不是音效，不收
+
+
+def sounds_dir() -> Path:
+    return paths.data_dir() / "sounds"
+
+
+def clean(items: object) -> list[dict]:
+    """设置读进来后的整理：去掉坏项、重复 id，名字和热键都转成字符串。"""
+    out: list[dict] = []
+    seen: set[str] = set()
+    if not isinstance(items, list):
+        return out
+    for raw in items:
+        if not isinstance(raw, dict):
+            continue
+        ident = str(raw.get("id") or "").strip()
+        file = str(raw.get("file") or "").strip()
+        if not ident or not file or ident in seen or "/" in file or "\\" in file:
+            continue
+        seen.add(ident)
+        name = str(raw.get("name") or "").strip()[:NAME_MAX] or Path(file).stem
+        out.append({"id": ident, "name": name, "file": file,
+                    "hotkey": str(raw.get("hotkey") or "").strip()})
+        if len(out) >= LIMIT:
+            break
+    return out
+
+
+def find(items: list[dict], ident: str) -> dict | None:
+    return next((i for i in items if i["id"] == ident), None)
+
+
+def decode(path: Path) -> Any:
+    """解码成 48 kHz 立体声 float32 的 numpy 数组（n, 2）。失败抛异常。"""
+    import miniaudio
+    import numpy as np
+
+    sound = miniaudio.decode_file(str(path), output_format=miniaudio.SampleFormat.FLOAT32,
+                                  nchannels=2, sample_rate=RATE)
+    pcm = np.frombuffer(sound.samples, dtype=np.float32).reshape(-1, 2).copy()
+    if len(pcm) > RATE * MAX_SECONDS:
+        raise ValueError("音频太长")
+    return pcm
+
+
+def import_files(sources: Iterable[str | Path], items: list[dict],
+                 decoder: Callable[[Path], Any] | None = None) -> tuple[list[dict], list[str]]:
+    """把几个音频文件收进音效板。返回（新增的条目, 没收进来的文件名）。"""
+    decoder = decoder or decode
+    folder = sounds_dir()
+    added: list[dict] = []
+    failed: list[str] = []
+    for source in sources:
+        src = Path(source)
+        if len(items) + len(added) >= LIMIT:
+            failed.append(src.name)
+            continue
+        if src.suffix.lower() not in EXTENSIONS or not src.is_file():
+            failed.append(src.name)
+            continue
+        try:
+            decoder(src)                      # 先确认能解开，坏文件不进库
+        except Exception as exc:  # noqa: BLE001
+            log.info("音效 %s 解不开：%s", src.name, exc)
+            failed.append(src.name)
+            continue
+        ident = uuid.uuid4().hex[:8]
+        target = folder / f"{ident}{src.suffix.lower()}"
+        try:
+            folder.mkdir(parents=True, exist_ok=True)
+            shutil.copyfile(src, target)
+        except OSError as exc:
+            log.warning("复制音效失败：%s", exc)
+            failed.append(src.name)
+            continue
+        added.append({"id": ident, "name": src.stem[:NAME_MAX] or ident, "file": target.name,
+                      "hotkey": ""})
+    return added, failed
+
+
+def remove_file(item: dict) -> None:
+    try:
+        (sounds_dir() / item["file"]).unlink(missing_ok=True)
+    except OSError as exc:
+        log.info("删音效文件失败：%s", exc)
+
+
+class _Voice:
+    """一次播放：把一段音频送到一个输出流里。"""
+
+    def __init__(self, pcm: Any, volume: float, stream_factory: Callable[..., Any]) -> None:
+        self.pcm = pcm
+        self.pos = 0
+        self.volume = volume
+        self.done = False
+        self.stream: Any = stream_factory(self._fill)
+
+    def _fill(self, out, frames, _time, _status) -> None:
+        chunk = self.pcm[self.pos:self.pos + frames]
+        out[:len(chunk)] = chunk * self.volume
+        if len(chunk) < frames:
+            out[len(chunk):] = 0
+            self.done = True
+            raise_stop()
+        self.pos += frames
+
+    def start(self) -> None:
+        self.stream.start()
+
+    def close(self) -> None:
+        self.done = True
+        try:
+            self.stream.stop()
+            self.stream.close()
+        except Exception:  # noqa: BLE001
+            pass
+
+
+def raise_stop() -> None:
+    import sounddevice as sd
+
+    raise sd.CallbackStop
+
+
+class SoundPad:
+    """按条目 id 播放。`settings` 是返回当前设置的函数；`opener` 给测试替换。"""
+
+    def __init__(self, settings: Callable[[], Any], opener: Callable[..., Any] | None = None,
+                 decoder: Callable[[Path], Any] | None = None) -> None:
+        self._settings = settings
+        self._opener = opener or self._open_device
+        self._decoder = decoder or decode
+        self._lock = threading.Lock()
+        self._cache: dict[str, Any] = {}
+        self._voices: list[_Voice] = []
+        self.last_error = ""
+        self.on_error: Callable[[str], None] | None = None      # 一个设备都没打开时通知界面
+
+    # ---------- 设备 ----------
+    @staticmethod
+    def _open_device(name: str, callback: Callable[..., Any]) -> Any:
+        import sounddevice as sd
+
+        from . import tts_route
+
+        outputs = tts_route.wasapi_devices("output")
+        pick = next((d for d in outputs if d["name"] == name), None) if name else None
+        if pick is None and not name:
+            cable = tts_route.default_cable(outputs)
+            pick = next((d for d in outputs if d["name"] == cable), None) if cable else None
+        if pick is None and name:
+            raise RuntimeError(f"找不到播放设备：{name}")
+        kwargs: dict[str, Any] = {}
+        if pick is not None:
+            kwargs = {"device": pick["index"],
+                      "extra_settings": sd.WasapiSettings(auto_convert=True)}
+        return sd.OutputStream(samplerate=RATE, channels=2, dtype="float32",
+                               callback=callback, **kwargs)
+
+    def targets(self) -> list[str | None]:
+        """这次要放到哪些设备（设备名；"" = 自动）。监听设备和主设备相同时只放一次。"""
+        s = self._settings()
+        main = str(getattr(s, "soundpad_output", "") or "")
+        listen = str(getattr(s, "soundpad_monitor", "") or "")
+        out: list[str | None] = [main]
+        if listen and listen != main:
+            out.append(listen)
+        return out
+
+    # ---------- 播放 ----------
+    def _pcm(self, item: dict) -> Any:
+        with self._lock:
+            cached = self._cache.get(item["id"])
+        if cached is not None:
+            return cached
+        pcm = self._decoder(sounds_dir() / item["file"])
+        with self._lock:
+            while len(self._cache) >= CACHE_MAX:
+                self._cache.pop(next(iter(self._cache)))
+            self._cache[item["id"]] = pcm
+        return pcm
+
+    def play(self, ident: str) -> bool:
+        """放一条（后台线程里解码、开流，不卡调用者）。条目不存在返回 False。"""
+        item = find(clean(self._settings().soundpad_items), ident)
+        if item is None:
+            return False
+        threading.Thread(target=self._play, args=(item,), name="soundpad", daemon=True).start()
+        return True
+
+    def _play(self, item: dict) -> None:
+        s = self._settings()
+        volume = max(0.0, min(1.0, float(getattr(s, "soundpad_volume", 1.0))))
+        try:
+            pcm = self._pcm(item)
+        except Exception as exc:  # noqa: BLE001
+            self.last_error = f"{item['name']}：{exc}"
+            log.warning("音效解码失败：%s", self.last_error)
+            return
+        opened = 0
+        for device in self.targets():
+            try:
+                voice = _Voice(pcm, volume,
+                               lambda cb, d=device: self._opener(d or "", cb))
+                voice.start()
+            except Exception as exc:  # noqa: BLE001
+                self.last_error = f"{device or '自动'}：{exc}"
+                log.warning("音效播放失败：%s", self.last_error)
+                continue
+            opened += 1
+            with self._lock:
+                self._voices = [v for v in self._voices if not v.done] + [voice]
+        if not opened and self.on_error is not None:
+            self.on_error(self.last_error)
+
+    def stop_all(self) -> None:
+        with self._lock:
+            voices, self._voices = self._voices, []
+        for voice in voices:
+            voice.close()
+
+    @property
+    def playing(self) -> bool:
+        with self._lock:
+            return any(not v.done for v in self._voices)
+
+    def forget(self, ident: str) -> None:
+        with self._lock:
+            self._cache.pop(ident, None)

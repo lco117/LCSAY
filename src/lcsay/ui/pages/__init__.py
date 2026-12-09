@@ -1,4 +1,4 @@
-"""十五个页面。顺序：首页 / 会话历史 / 统计，然后是识别与翻译、显示与发送、软件三组。"""
+"""十六个页面。顺序：首页 / 会话历史 / 统计，然后是识别与翻译、显示与发送、软件三组。"""
 
 from __future__ import annotations
 
@@ -37,6 +37,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("annotate", "annotate", "注音", SEND_GROUP),
     PageSpec("vr", "vr", "VR 头显", SEND_GROUP),
     PageSpec("pet", "pet", "译译", SEND_GROUP),
+    PageSpec("sounds", "sounds", "音效板", SEND_GROUP),
     PageSpec("log", "log", "日志", APP_GROUP),
     PageSpec("about", "about", "通用与关于", APP_GROUP),
 )
@@ -155,6 +156,10 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .pet import PetPage
 
         return PetPage(ctx, spec, parent)
+    if spec.key == "sounds":
+        from .sounds import SoundsPage
+
+        return SoundsPage(ctx, spec, parent)
     if spec.key == "vr":
         from .vr import VrPage
 

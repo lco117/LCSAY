@@ -118,6 +118,11 @@ class HotkeyController(QObject):
         #: 每行的注册结果：(文案, True=成功 / False=失败 / None=中性)
         self.notes: dict[str, tuple[str, bool | None]] = {}
         self.applied: dict[str, str] = self._current_specs()
+        ctx.settings_changed.connect(self._on_setting)
+
+    def _on_setting(self, key: str) -> None:
+        if key == "soundpad_hotkeys":
+            self.sync_sounds()
 
     def _current_specs(self) -> dict[str, str]:
         return {key: canonical(getattr(self.ctx.settings, key, "") or "")
@@ -161,6 +166,61 @@ class HotkeyController(QObject):
             taken[spec] = label
             self._register_one(key, spec)
         self.applied = self._current_specs()
+        self._register_sounds(taken)
+        self.changed.emit()
+
+    # ---------- 音效板：每条音效一个热键，动态注册 ----------
+    SOUND_ID_BASE = 0xC000
+
+    def _sound_specs(self) -> list[tuple[str, str, str, str, dict]]:
+        """(监听键, 热键, 显示名, 事件, 载荷)，没设热键的不在里面。"""
+        s = self.ctx.settings
+        out = []
+        for item in s.soundpad_items:
+            spec = canonical(item.get("hotkey") or "")
+            if spec:
+                out.append((f"sound:{item['id']}", spec, item["name"], "sound_play",
+                            {"id": item["id"]}))
+        stop = canonical(s.soundpad_stop_hotkey or "")
+        if stop:
+            out.append(("sound:stop", stop, tr("停止所有音效"), "sound_stop", {}))
+        return out
+
+    def _register_sounds(self, taken: dict[str, str]) -> None:
+        for number, (key, spec, label, event, payload) in enumerate(self._sound_specs()):
+            if spec in taken:
+                self.notes[key] = (tr("和「{name}」重复，没有生效", name=taken[spec]), False)
+                self.ctx.flash(tr("{name} {hk} 没有生效：和「{other}」用了同一组键",
+                                  name=label, hk=format_hotkey(spec), other=taken[spec]))
+                continue
+            taken[spec] = label
+            try:
+                listener = HotkeyListener(
+                    spec, lambda e=event, p=payload: self.ctx.bridge.post(e, dict(p)),
+                    hotkey_id=self.SOUND_ID_BASE + number)
+                listener.start()
+                listener.wait_ready()
+            except HotkeyError as exc:
+                self.notes[key] = (tr("被 {owner} 占用").format(
+                    owner=getattr(exc, "owner", "") or tr("其它程序")), False)
+                self.ctx.flash(str(exc))
+                continue
+            except Exception as exc:            # noqa: BLE001
+                log.warning("音效热键 %s 注册异常：%s", key, exc)
+                self.notes[key] = (tr("注册失败"), False)
+                continue
+            self.listeners[key] = listener
+            self.notes[key] = (tr("已生效"), True)
+
+    def sync_sounds(self) -> None:
+        """音效或它们的热键变了：只重来音效这一组，别的监听（比如按住说话）不动。"""
+        for key in [k for k in self.listeners if k.startswith("sound:")]:
+            self.listeners.pop(key).stop()
+        for key in [k for k in self.notes if k.startswith("sound:")]:
+            del self.notes[key]
+        taken = {spec: dict(HOTKEY_ROWS)[key] for key, spec in self.applied.items()
+                 if key in self.listeners}
+        self._register_sounds({k: tr(v) for k, v in taken.items()})
         self.changed.emit()
 
     def _note_duplicate(self, key: str, label: str, spec: str, first: str) -> None:

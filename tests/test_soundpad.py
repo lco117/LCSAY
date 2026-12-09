@@ -1,0 +1,172 @@
+"""音效板：导入、整理、播放到选定设备（设备和解码都用假的）。"""
+
+from __future__ import annotations
+
+import threading
+import time
+
+import numpy as np
+import pytest
+import sounddevice as sd
+
+from lcsay import soundpad
+from lcsay.settings import Settings
+
+
+@pytest.fixture(autouse=True)
+def home(tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    return tmp_path
+
+
+def fake_decode(_path):
+    return np.ones((480, 2), dtype=np.float32) * 0.5
+
+
+def test_clean_drops_bad_items_and_duplicates():
+    items = soundpad.clean([
+        {"id": "a", "file": "a.wav", "name": "  鼓  ", "hotkey": " ctrl+1 "},
+        {"id": "a", "file": "b.wav"},                       # 重复 id
+        {"id": "b", "file": "../evil.wav"},                 # 想跳出目录
+        {"id": "", "file": "c.wav"},
+        {"id": "d", "file": "d.mp3"},                       # 没名字：用文件名
+        "垃圾",
+    ])
+    assert items == [{"id": "a", "name": "鼓", "file": "a.wav", "hotkey": "ctrl+1"},
+                     {"id": "d", "name": "d", "file": "d.mp3", "hotkey": ""}]
+    assert soundpad.clean("x") == []
+    assert Settings.from_dict({"soundpad_items": [{"id": "z", "file": "z.wav"}]}
+                              ).soundpad_items[0]["name"] == "z"
+
+
+def test_nothing_is_built_in():
+    assert Settings().soundpad_items == []
+
+
+def test_import_many_copies_files_and_skips_bad_ones(tmp_path):
+    src = tmp_path / "src"
+    src.mkdir()
+    for name in ("鼓.wav", "笑声.MP3", "说明.txt", "坏.ogg"):
+        (src / name).write_bytes(b"x")
+
+    def decoder(path):
+        if path.name == "坏.ogg":
+            raise ValueError("bad")
+        return fake_decode(path)
+
+    names = ("鼓.wav", "笑声.MP3", "说明.txt", "坏.ogg", "不存在.wav")
+    added, failed = soundpad.import_files([src / n for n in names], [], decoder)
+    assert [a["name"] for a in added] == ["鼓", "笑声"]
+    assert sorted(failed) == ["不存在.wav", "坏.ogg", "说明.txt"]
+    for item in added:
+        assert (soundpad.sounds_dir() / item["file"]).is_file()
+    assert len({a["id"] for a in added}) == 2
+    soundpad.remove_file(added[0])
+    assert not (soundpad.sounds_dir() / added[0]["file"]).exists()
+
+
+class FakeStream:
+    def __init__(self, device, callback):
+        self.device, self.callback = device, callback
+        self.started = self.closed = False
+
+    def start(self):
+        self.started = True
+
+    def stop(self):
+        pass
+
+    def close(self):
+        self.closed = True
+
+
+def make_pad(settings):
+    streams: list[FakeStream] = []
+
+    def opener(device, callback):
+        stream = FakeStream(device, callback)
+        streams.append(stream)
+        return stream
+
+    pad = soundpad.SoundPad(lambda: settings, opener=opener, decoder=fake_decode)
+    return pad, streams
+
+
+def wait(cond, seconds=3.0):
+    end = time.monotonic() + seconds
+    while time.monotonic() < end and not cond():
+        time.sleep(0.01)
+    return cond()
+
+
+def test_play_goes_to_the_output_and_the_monitor():
+    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}],
+                 soundpad_output="CABLE Input (VB-Audio)", soundpad_monitor="耳机",
+                 soundpad_volume=0.5)
+    pad, streams = make_pad(s)
+    assert pad.play("a")
+    assert wait(lambda: len(streams) == 2)
+    assert sorted(st.device for st in streams) == ["CABLE Input (VB-Audio)", "耳机"]
+    assert all(st.started for st in streams)
+    out = np.zeros((512, 2), dtype=np.float32)
+    with pytest.raises(sd.CallbackStop):
+        streams[0].callback(out, 512, None, None)             # 音频只有 480 帧：放完就停
+    assert np.allclose(out[:480], 0.25)                       # 0.5 的样本 × 音量 0.5
+    assert np.allclose(out[480:], 0.0)
+    pad.stop_all()
+    assert all(st.closed for st in streams)
+
+
+def test_same_device_for_monitor_plays_once_and_unknown_id_is_ignored():
+    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}],
+                 soundpad_output="X", soundpad_monitor="X")
+    pad, streams = make_pad(s)
+    assert not pad.play("nope")
+    assert pad.play("a")
+    assert wait(lambda: len(streams) == 1)
+    time.sleep(0.1)
+    assert len(streams) == 1
+
+
+def test_a_missing_device_reports_and_does_not_crash():
+    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}])
+    errors: list[str] = []
+
+    def opener(device, callback):
+        raise RuntimeError("没有这个设备")
+
+    pad = soundpad.SoundPad(lambda: s, opener=opener, decoder=fake_decode)
+    pad.on_error = errors.append
+    pad.play("a")
+    assert wait(lambda: bool(errors))
+    assert "没有这个设备" in errors[0]
+    assert threading.active_count() >= 1
+
+
+def test_page_imports_lists_and_deletes(qtbot, tmp_path):
+    pytest.importorskip("PySide6")
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.sounds import SoundsPage
+
+    src = tmp_path / "a.wav"
+    src.write_bytes(b"x")
+    ctx = AppContext(Settings())
+    spec = next(p for p in PAGES if p.key == "sounds")
+    page = SoundsPage(ctx, spec)
+    qtbot.addWidget(page)
+    orig = soundpad.decode
+    soundpad.decode = fake_decode
+    try:
+        page.import_paths([str(src)])
+    finally:
+        soundpad.decode = orig
+    assert [i["name"] for i in ctx.settings.soundpad_items] == ["a"]
+    item = ctx.settings.soundpad_items[0]
+    page._set_hotkey(item["id"], "ctrl+alt+1")
+    assert ctx.settings.soundpad_items[0]["hotkey"] == "ctrl+alt+1"
+    page._rename(item["id"], "鼓点")
+    assert ctx.settings.soundpad_items[0]["name"] == "鼓点"
+    page._delete(item["id"])
+    assert ctx.settings.soundpad_items == []
+    assert not (soundpad.sounds_dir() / item["file"]).exists()
