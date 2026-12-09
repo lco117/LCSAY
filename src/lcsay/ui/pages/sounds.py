@@ -175,9 +175,9 @@ class DropZone(QFrame):
         lay = QVBoxLayout(self)
         lay.setContentsMargins(20, 22, 20, 22)
         lay.setSpacing(4)
-        self.title = QLabel(tr("把音频文件拖到这里，或点击选择文件"), self)
+        self.title = QLabel(tr("拖音频文件到这里，或点击选择"), self)
         self.title.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        sub = QLabel(tr("wav / mp3 / flac / ogg，可一次拖入多个文件，也可以拖整个文件夹"), self)
+        sub = QLabel(tr("wav · mp3 · flac · ogg，可多选或拖文件夹"), self)
         sub.setProperty("role", "hint")
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         sub.setWordWrap(True)
@@ -190,16 +190,16 @@ class DropZone(QFrame):
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls() and self._local_files(event):
             event.acceptProposedAction()
-            self.title.setText(tr("松开鼠标，导入这些文件"))
+            self.title.setText(tr("松开即导入"))
         else:
             event.ignore()
 
     def dragLeaveEvent(self, event) -> None:
-        self.title.setText(tr("把音频文件拖到这里，或点击选择文件"))
+        self.title.setText(tr("拖音频文件到这里，或点击选择"))
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event) -> None:
-        self.title.setText(tr("把音频文件拖到这里，或点击选择文件"))
+        self.title.setText(tr("拖音频文件到这里，或点击选择"))
         files = audio_paths(self._local_files(event))
         if files:
             event.acceptProposedAction()
@@ -229,39 +229,31 @@ class SoundsPage(Page):
 
     # ---------- 上半：设备、音量、导入 ----------
     def _build_top(self) -> None:
-        card = Card("音效包",
-                    tr("导入你自己的音频，给每个设一个热键，按键就播放到下面选的设备。软件不自带任何音效。"),
-                    parent=self)
+        card = Card("音效包", "按热键播放你导入的音频。", parent=self)
         self.form = FormBuilder(self.ctx, card.grid, card)
         self.output = Combo(card)
         self.output.currentIndexChanged.connect(lambda _i: self._chosen(self.output,
                                                                         "soundpad_output"))
         self.form.add_row("播放到", self.output)
+        self.form.hint("对方要听到：选 VB-CABLE。")
         self.monitor = self.form.check("soundpad_monitor", "同时放给自己听")
-        self.form.hint("自己听用的设备，就是「发送与悬浮条」页里选的播放设备。")
+        self.form.hint("用「发送与悬浮条」页选的播放设备。")
         self.form.slider("soundpad_volume", "音量", 0.05, 1.0, 0.05,
                          lambda v: f"{round(v * 100)}%")
-        self.drop = DropZone(self.import_paths, self.import_dialog, card)
-        self.form.add_full(self.drop)
         self.stop_btn = QPushButton(tr("全部停止"), card)
         self.stop_btn.clicked.connect(lambda: self.ctx.bridge.post("sound_stop", {}))
         holder = QWidget(card)
         holder.setLayout(hbox(self.stop_btn, -1))
         self.form.add_full(holder)
-        copy = tr("导入的文件会复制一份到软件的数据目录，原文件可以随便挪动或删除。")
-        cable = tr("要让对方听到，「播放到」选虚拟声卡（VB-CABLE），并把它设成游戏里的麦克风。")
-        stop = tr("「停止所有音效」的热键在「通用与关于」页的热键里设置。")
-        hint = QLabel(f"{copy}\n{cable}\n{stop}", card)
-        hint.setProperty("role", "hint")
-        hint.setWordWrap(True)
-        self.form.add_full(hint)
         self.body.addWidget(card)
+        add = Card("添加音效", "文件会复制一份保存，原文件可以删。", parent=self)
+        self.drop = DropZone(self.import_paths, self.import_dialog, add)
+        add.grid.addWidget(self.drop, 0, 0, 1, 2)
+        self.body.addWidget(add)
 
     # ---------- 找音效 ----------
     def _build_sites(self) -> None:
-        card = Card("找音效",
-                    tr("软件不自带也不提供音效（比如各种 meme 音效）。可以到下面这些网站自己找，下载后拖进上面的虚线框。"),  # noqa: E501
-                    parent=self)
+        card = Card("找音效", "软件不带音效，可以去这些网站找。", parent=self)
         buttons = []
         for name, url in SOUND_SITES:
             btn = QPushButton(name, card)
@@ -271,7 +263,7 @@ class SoundsPage(Page):
         holder = QWidget(card)
         holder.setLayout(hbox(*buttons, -1))
         card.grid.addWidget(holder, 0, 0, 1, 2)
-        note = QLabel(tr("版权提示：这类音效多半出自影视、游戏、视频，版权属于原作者；网站上的内容由网友上传，软件无法确认来源。请自行确认能不能用，直播、录视频或公开发布前尤其要留意。Freesound 上每个文件的许可证不同，下载前先看清。"), card)  # noqa: E501
+        note = QLabel(tr("版权归原作者，使用前请确认许可。"), card)
         note.setProperty("role", "hint")
         note.setWordWrap(True)
         card.grid.addWidget(note, 1, 0, 1, 2)
@@ -314,7 +306,7 @@ class SoundsPage(Page):
         self._shown_state.clear()
         items = self.ctx.settings.soundpad_items
         if not items:
-            empty = QLabel(tr("还没有音效。把音频文件拖进上面的虚线框，或点一下它选择文件。"),
+            empty = QLabel(tr("还没有音效。"),
                            self.list_card)
             empty.setProperty("role", "hint")
             self.list_box.addWidget(empty)
