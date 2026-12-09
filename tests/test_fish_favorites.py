@@ -61,9 +61,9 @@ def test_title_lookup():
     assert tts_online.fish_title(A, "k", client=_Client(_Reply(404, {}))) == ""
 
 
-def test_card_star_and_pick(qtbot, tmp_path, monkeypatch):
+def test_card_menu_star_pick_and_rename(qtbot, tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
-    from PySide6.QtWidgets import QWidget
+    from PySide6.QtWidgets import QInputDialog, QWidget
 
     from lcsay.ui.context import AppContext
     from lcsay.ui.widgets.fish_favorites import FishFavorites
@@ -73,14 +73,27 @@ def test_card_star_and_pick(qtbot, tmp_path, monkeypatch):
     ctx = AppContext(Settings(tts_fish_ref=A))
     parent = QWidget()
     qtbot.addWidget(parent)
-    widget = FishFavorites(ctx, parent, parent)
-    widget.star.click()
+    widget = FishFavorites(ctx, parent)
+
+    def actions():
+        return [a.text().strip() for a in widget.build_menu().actions() if not a.isSeparator()]
+
+    from lcsay.i18n import tr
+
+    assert actions() == [tr("还没有收藏"), tr("☆ 收藏当前声线")]
+    widget.build_menu().actions()[-1].trigger()                 # 收藏当前
     assert ctx.settings.tts_fish_favorites[0]["ref"] == A
     widget._got_name(A, "Hannah")
-    assert ctx.settings.tts_fish_favorites[0]["name"] == "Hannah"
+    assert actions()[0].endswith("Hannah") and actions()[0].startswith("✓")
+    assert tr("★ 取消收藏当前声线") in actions()
     ctx.settings.tts_fish_ref = B
-    widget.refresh()
-    widget._pick(widget.picker.findData(A))
+    menu = widget.build_menu()
+    first = next(a for a in menu.actions() if "Hannah" in a.text())
+    assert not first.text().startswith("✓")
+    first.trigger()                                             # 挑收藏
     assert ctx.settings.tts_fish_ref == A
-    widget.star.click()
+    monkeypatch.setattr(QInputDialog, "getText", lambda *a, **k: ("小哈", True))
+    next(a for a in widget.build_menu().actions() if tr("✎ 重命名当前收藏…") == a.text()).trigger()
+    assert ctx.settings.tts_fish_favorites[0]["name"] == "小哈"
+    next(a for a in widget.build_menu().actions() if tr("★ 取消收藏当前声线") == a.text()).trigger()
     assert ctx.settings.tts_fish_favorites == []

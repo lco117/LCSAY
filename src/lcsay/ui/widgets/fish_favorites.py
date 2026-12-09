@@ -1,82 +1,66 @@
-"""Fish 声线收藏：开关旁的快速切换框，和声音卡里的「收藏 / 改名」一行。"""
+"""Fish 声线收藏：声线 ID 旁边的「★ 收藏夹」按钮，点开是菜单。"""
 
 from __future__ import annotations
 
 import threading
 
 from PySide6.QtCore import QObject, Signal
-from PySide6.QtWidgets import QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import QInputDialog, QMenu, QPushButton, QWidget
 
 from ... import fish_favorites as favorites
 from ... import tts_online
 from ...i18n import tr
 from ..context import AppContext
-from .controls import Combo
 
 
 class FishFavorites(QObject):
-    """两处控件共用一份状态。`picker` 放在开关旁，`star`、`name` 放在声线 ID 那一行下面。"""
+    """声线 ID 那一行右边的按钮：点开挑收藏、收藏 / 取消收藏当前、给当前改名。"""
 
     #: 后台取到了声线的名字：(ref, 名字)
     named = Signal(str, str)
 
-    def __init__(self, ctx: AppContext, picker_parent: QWidget, row_parent: QWidget) -> None:
-        super().__init__(row_parent)
+    def __init__(self, ctx: AppContext, parent: QWidget) -> None:
+        super().__init__(parent)
         self.ctx = ctx
-        self.picker = Combo(picker_parent)
-        self.picker.setMinimumWidth(180)
-        self.picker.setToolTip(tr("收藏的声线"))
-        self.picker.activated.connect(self._pick)
-        self.star = QPushButton(row_parent)
-        self.star.clicked.connect(self._toggle_star)
-        self.name = QLineEdit(row_parent)
-        self.name.setMaximumWidth(240)
-        self.name.setMaxLength(favorites.NAME_MAX)
-        self.name.setPlaceholderText(tr("给这个声线起个名字"))
-        self.name.editingFinished.connect(self._rename)
+        self.button = QPushButton(tr("★ 收藏夹  ▾"), parent)
+        self.button.setToolTip(tr("收藏的声线"))
+        self.button.clicked.connect(self.popup)
         self.named.connect(self._got_name)
-        ctx.settings_changed.connect(self._on_setting)
-        self.refresh()
-
-    def _on_setting(self, key: str) -> None:
-        if key in ("tts_fish_ref", "tts_fish_favorites"):
-            self.refresh()
-
-    def refresh(self) -> None:
-        s = self.ctx.settings
-        items = s.tts_fish_favorites
-        at = favorites.index_of(items, s.tts_fish_ref)
-        self.picker.blockSignals(True)
-        self.picker.clear()
-        if at < 0:
-            self.picker.addItem(tr("默认声线") if not s.tts_fish_ref.strip()
-                                else tr("未收藏的声线"), None)
-        for item in items:
-            self.picker.addItem("★ " + item["name"], item["ref"])
-        if at < 0 and s.tts_fish_ref.strip():
-            self.picker.addItem(tr("默认声线"), "")
-        self.picker.setCurrentIndex(0 if at < 0 else at)
-        self.picker.blockSignals(False)
-        ref = favorites.ref_of(s.tts_fish_ref)
-        self.star.setEnabled(bool(ref))
-        self.star.setText(tr("★ 取消收藏") if at >= 0 else tr("☆ 收藏这个声线"))
-        self.star.setToolTip("" if ref else tr("默认声线不用收藏；先贴一个声线链接或 ID"))
-        self.name.setVisible(at >= 0)
-        if at >= 0 and not self.name.hasFocus():
-            self.name.setText(items[at]["name"])
 
     def has_choices(self) -> bool:
         return bool(self.ctx.settings.tts_fish_favorites)
+
+    def build_menu(self) -> QMenu:
+        s = self.ctx.settings
+        menu = QMenu(self.button)
+        current = favorites.ref_of(s.tts_fish_ref)
+        for item in s.tts_fish_favorites:
+            mark = "✓  " if item["ref"] == current else "      "
+            action = menu.addAction(mark + item["name"])
+            action.triggered.connect(lambda _c=False, ref=item["ref"]: self._pick(ref))
+        if not s.tts_fish_favorites:
+            hint = menu.addAction(tr("还没有收藏"))
+            hint.setEnabled(False)
+        menu.addSeparator()
+        at = favorites.index_of(s.tts_fish_favorites, s.tts_fish_ref)
+        toggle = menu.addAction(tr("★ 取消收藏当前声线") if at >= 0 else tr("☆ 收藏当前声线"))
+        toggle.setEnabled(bool(current))
+        toggle.triggered.connect(lambda _c=False: self._toggle_star())
+        if at >= 0:
+            menu.addAction(tr("✎ 重命名当前收藏…")).triggered.connect(
+                lambda _c=False: self._rename())
+        return menu
+
+    def popup(self) -> None:
+        menu = self.build_menu()
+        menu.exec(self.button.mapToGlobal(self.button.rect().bottomLeft()))
 
     def _store(self, items: list[dict]) -> None:
         self.ctx.settings.tts_fish_favorites = items
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit("tts_fish_favorites")
 
-    def _pick(self, index: int) -> None:
-        ref = self.picker.itemData(index)
-        if ref is None:                         # 占位项：什么都不改
-            return
+    def _pick(self, ref: str) -> None:
         self.ctx.settings.tts_fish_ref = ref
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit("tts_fish_ref")
@@ -119,6 +103,10 @@ class FishFavorites(QObject):
     def _rename(self) -> None:
         s = self.ctx.settings
         at = favorites.index_of(s.tts_fish_favorites, s.tts_fish_ref)
-        text = self.name.text().strip()
-        if at >= 0 and text != s.tts_fish_favorites[at]["name"]:
+        if at < 0:
+            return
+        text, ok = QInputDialog.getText(self.button, tr("重命名收藏"), tr("给这个声线起个名字"),
+                                        text=s.tts_fish_favorites[at]["name"])
+        text = text.strip()
+        if ok and text and text != s.tts_fish_favorites[at]["name"]:
             self._store(favorites.rename(s.tts_fish_favorites, s.tts_fish_ref, text))

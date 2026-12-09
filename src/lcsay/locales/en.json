@@ -1326,5 +1326,11 @@
   "胶囊上方显示我最近说的几句": "Show my last few sentences above the capsule",
   "最近几句：句数 / 停留秒数": "Last sentences: count / seconds shown",
   "句": "lines",
-  "秒": "s"
+  "秒": "s",
+  "★ 收藏夹  ▾": "★ Favorites  ▾",
+  "还没有收藏": "No favorites yet",
+  "★ 取消收藏当前声线": "★ Remove current voice from favorites",
+  "☆ 收藏当前声线": "☆ Add current voice to favorites",
+  "✎ 重命名当前收藏…": "✎ Rename current favorite…",
+  "重命名收藏": "Rename favorite"
 }
