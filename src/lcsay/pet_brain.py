@@ -12,7 +12,12 @@ from dataclasses import dataclass
 #: 重力与走路（像素 / 秒）
 GRAVITY = 2200.0
 WALK_SPEED = 46.0
-BOUNCE = 0.35
+#: 飞行：速度上限、撞完还剩这么快才弹（否则贴住）、每个子步最多走多远（免得穿过窗口边）
+MAX_SPEED = 5000.0
+REST_SPEED = 120.0
+STEP_PX = 16.0
+#: 松手时拿最后这么长一段手的轨迹算速度
+THROW_WINDOW_S = 0.09
 SLEEP_AFTER_S = 240.0
 #: 空闲时隔多久考虑走两步
 WANDER_S = (14.0, 40.0)
@@ -35,6 +40,20 @@ class Area:
     def clamp(self, x: float, y: float) -> tuple[float, float]:
         return (min(max(x, self.left), max(self.left, self.right)),
                 min(max(y, self.top), max(self.top, self.bottom)))
+
+
+@dataclass(frozen=True)
+class Obstacle:
+    """桌面上一扇别的窗口。列表按层叠顺序排，靠前的盖着靠后的。"""
+
+    key: int
+    left: float
+    top: float
+    right: float
+    bottom: float
+
+    def contains(self, x: float, y: float) -> bool:
+        return self.left < x < self.right and self.top < y < self.bottom
 
 
 @dataclass(frozen=True)
@@ -65,6 +84,17 @@ class PetBrain:
         self.gravity = True
         self.wander = True
         self.dragging = False
+        # 手感，由设置给
+        self.bounce = 0.55                  # 撞完还剩几成速度
+        self.inertia = 0.6                  # 0 很快停下，1 滑很久
+        self.weight = 1.0                   # 重力倍数
+        self.wraps = 0                      # 掉出屏幕底后从顶上出来几次才落地
+        self.size = (1.0, 1.0)
+        self.obstacles: list[Obstacle] = []
+        self.wraps_left = 0
+        self._dropping = False              # 「自由落体」：没开重力也往下掉到停
+        self._ghosts: set[int] = set()      # 这次下落要穿过去的窗口
+        self._trail: list[tuple[float, float, float]] = []
         self.mic_on = False
         self.speaker_on = False
         self.level = 0.0
@@ -115,7 +145,7 @@ class PetBrain:
 
     def poke(self, now: float) -> None:
         self._hold("poked", now)
-        if not self.dragging and self.gravity:
+        if not self.dragging and self.gravity and not self.airborne:
             self.vy = -360.0                    # 戳一下跳起来
 
     def pet(self, now: float) -> None:
@@ -132,26 +162,99 @@ class PetBrain:
         self._walk_to = None
         self.last_active = now - SLEEP_AFTER_S - 1
 
-    # ---------- 拖拽 ----------
+    # ---------- 拖拽与抛出 ----------
     def drag_start(self, now: float) -> None:
         self.dragging = True
         self.vx = self.vy = 0.0
         self._walk_to = None
+        self._settle()
+        self._trail = [(0.0, self.x, self.y)]
         self.wake(now)
 
     def drag_to(self, x: float, y: float, dt: float = 0.016) -> None:
-        if dt > 0:                              # 记下手速，松手时能甩出去
-            self.vx = self.vx * 0.5 + (x - self.x) / dt * 0.5
-            self.vy = self.vy * 0.5 + (y - self.y) / dt * 0.5
+        """记下手的轨迹，松手时按最后一小段的速度甩出去。"""
+        at = self._trail[-1][0] + max(0.0, dt) if self._trail else 0.0
+        self._trail.append((at, x, y))
+        while len(self._trail) > 2 and at - self._trail[1][0] >= THROW_WINDOW_S:
+            self._trail.pop(0)
         self.x, self.y = x, y
 
-    def drag_end(self, now: float) -> None:
+    def drag_end(self, now: float, still: bool = False) -> None:
+        """`still`：手停住了才松开，不算甩。"""
         self.dragging = False
-        self.vx = max(-900.0, min(900.0, self.vx))
-        self.vy = max(-900.0, min(900.0, self.vy))
-        if not self.gravity:
-            self.vx = self.vy = 0.0
+        self.vx = self.vy = 0.0
+        if not still and len(self._trail) >= 2:
+            (t0, x0, y0), (t1, x1, y1) = self._trail[0], self._trail[-1]
+            if t1 - t0 >= 0.008:
+                self.vx, self.vy = (x1 - x0) / (t1 - t0), (y1 - y0) / (t1 - t0)
+                self._limit_speed()
+        self._trail = []
+        self.wraps_left = self.wraps if self.gravity else 0
         self.wake(now)
+
+    def free_fall(self, now: float, area: Area) -> None:
+        """从现在的位置掉下去。已经站在地上就先回到屏幕顶，站在窗口上就穿过它。"""
+        self._settle()
+        self._walk_to = None
+        support = self.support()
+        if support is not None:
+            self._ghosts.add(support.key)
+        elif self.y >= area.bottom - 0.5 and not self.wraps:
+            self.y = area.top - self.size[1]
+        self.wraps_left = self.wraps
+        self._dropping = True
+        self.vx, self.vy = 0.0, 60.0
+        self.wake(now)
+
+    def _settle(self) -> None:
+        self.wraps_left = 0
+        self._dropping = False
+        self._ghosts.clear()
+
+    def _limit_speed(self) -> None:
+        speed = math.hypot(self.vx, self.vy)
+        if speed > MAX_SPEED:
+            self.vx, self.vy = self.vx * MAX_SPEED / speed, self.vy * MAX_SPEED / speed
+
+    # ---------- 别的窗口 ----------
+    def _covered(self, index: int, x: float, y: float) -> bool:
+        """这个点是不是被层叠在上面的窗口挡住了（看不见的边不该弹人）。"""
+        return any(o.contains(x, y) for o in self.obstacles[:index])
+
+    def support(self) -> Obstacle | None:
+        """脚底下踩着的窗口。"""
+        width, height = self.size
+        for index, o in enumerate(self.obstacles):
+            if (o.key not in self._ghosts and abs(self.y + height - o.top) <= 2.0
+                    and self.x + width * 0.25 < o.right and self.x + width * 0.75 > o.left
+                    and not self._covered(index, self.x + width / 2, o.top + 0.5)):
+                return o
+        return None
+
+    def _hit(self, nx: float, ny: float) -> Obstacle | None:
+        """从当前位置挪到 (nx, ny) 会撞上哪扇窗。本来就在窗口范围里的不算。"""
+        width, height = self.size
+        for index, o in enumerate(self.obstacles):
+            if o.key in self._ghosts:
+                continue
+            inside = (self.x < o.right and self.x + width > o.left
+                      and self.y < o.bottom and self.y + height > o.top)
+            if inside or not (nx < o.right and nx + width > o.left
+                              and ny < o.bottom and ny + height > o.top):
+                continue
+            if nx != self.x:
+                edge_x = o.left + 0.5 if nx > self.x else o.right - 0.5
+                edge_y = (max(ny, o.top) + min(ny + height, o.bottom)) / 2
+            else:
+                edge_x = (max(nx, o.left) + min(nx + width, o.right)) / 2
+                edge_y = o.top + 0.5 if ny > self.y else o.bottom - 0.5
+            if not self._covered(index, edge_x, edge_y):
+                return o
+        return None
+
+    def _rebound(self, speed: float) -> float:
+        back = -speed * self.bounce
+        return back if abs(back) >= REST_SPEED else 0.0
 
     # ---------- 时间 ----------
     def active(self, name: str, now: float) -> bool:
@@ -180,6 +283,10 @@ class PetBrain:
     def airborne(self) -> bool:
         return abs(self.vy) > 1.0 or abs(self.vx) > 40.0
 
+    @property
+    def moving(self) -> bool:
+        return abs(self.vy) > 1.0 or abs(self.vx) > 1.0 or self.wraps_left > 0
+
     def tick(self, now: float, dt: float, area: Area) -> None:
         dt = max(0.0, min(0.1, dt))             # 电脑睡过一觉回来别飞出去
         if now >= self._next_blink:
@@ -187,29 +294,88 @@ class PetBrain:
             self._next_blink = now + self.rng.uniform(*BLINK_S)
         if self.dragging:
             return
-        if self.gravity and (self.y < area.bottom - 0.5 or self.vy < 0 or abs(self.vx) > 1):
-            self._fall(now, dt, area)
-        else:
-            if self.gravity:
-                self.y = area.bottom
-            self.vx = self.vy = 0.0
-            self._stroll(now, dt, area)
-        self.x, self.y = area.clamp(self.x, self.y)
+        support = self.support()
+        falls = self.gravity or self._dropping
+        floating = falls and support is None and self.y < area.bottom - 0.5
+        if self.moving or floating:
+            self._fly(now, dt, area, falls)
+            return
+        self._settle()
+        self.vx = self.vy = 0.0
+        if self.gravity:
+            self.y = support.top - self.size[1] if support else area.bottom
+        if support is not None:                 # 在窗口顶上只在这扇窗的宽度里走
+            width = self.size[0]
+            area = Area(max(area.left, support.left - width * 0.25), area.top,
+                        min(area.right, support.right - width * 0.75), area.bottom)
+        self._stroll(now, dt, area)
+        if support is None:
+            self.x, self.y = area.clamp(self.x, self.y)
 
-    def _fall(self, now: float, dt: float, area: Area) -> None:
-        self.vy += GRAVITY * dt
-        self.x += self.vx * dt
-        self.y += self.vy * dt
-        self.vx *= max(0.0, 1.0 - 1.6 * dt)
-        if self.x <= area.left or self.x >= area.right:
-            self.vx = -self.vx * BOUNCE         # 撞到屏幕边弹回来
-        if self.y >= area.bottom:
-            self.y = area.bottom
-            self._landed = now
-            if self.vy > 420:
-                self.vy = -self.vy * BOUNCE
-            else:
-                self.vx = self.vy = 0.0
+    def _fly(self, now: float, dt: float, area: Area, falls: bool) -> None:
+        fastest = max(abs(self.vx), abs(self.vy) + GRAVITY * self.weight * dt)
+        steps = max(1, min(24, math.ceil(fastest * dt / STEP_PX)))
+        h = dt / steps
+        slip = min(1.0, max(0.0, self.inertia))
+        drag = 2.2 - 2.15 * slip                # 空气阻力
+        friction = 2600.0 - 2300.0 * slip       # 贴着地面滑时的摩擦
+        for _ in range(steps):
+            if falls:
+                self.vy += GRAVITY * self.weight * h
+            decay = max(0.0, 1.0 - drag * h)
+            self.vx *= decay
+            self.vy *= decay
+            self._limit_speed()
+            self._move_x(self.x + self.vx * h, area)
+            if self._move_y(now, self.y + self.vy * h, area):
+                slow = friction * h
+                self.vx = 0.0 if abs(self.vx) <= slow else self.vx - math.copysign(slow, self.vx)
+                if not self.vx and not self.vy:
+                    self._settle()
+                    return
+        if not falls and math.hypot(self.vx, self.vy) < 30.0:
+            self.vx = self.vy = 0.0             # 没有重力：飘到快停就停住
+
+    def _move_x(self, nx: float, area: Area) -> None:
+        if not self.wraps_left:
+            wall = self._hit(nx, self.y)
+            if wall is not None:
+                nx = wall.left - self.size[0] if self.vx > 0 else wall.right
+                self.vx = self._rebound(self.vx)
+        right = max(area.left, area.right)
+        if nx <= area.left and self.vx < 0:
+            nx, self.vx = area.left, self._rebound(self.vx)
+        elif nx >= right and self.vx > 0:
+            nx, self.vx = right, self._rebound(self.vx)
+        self.x = nx
+
+    def _move_y(self, now: float, ny: float, area: Area) -> bool:
+        """竖直走一步；返回这一步有没有踩在地面或窗口顶上。"""
+        height = self.size[1]
+        if self.wraps_left and self.vy > 0 and ny > area.bottom + height:
+            self.wraps_left -= 1                # 掉出屏幕底，从顶上出来
+            self.y = area.top - height
+            return False
+        landing = None
+        if not self.wraps_left:
+            wall = self._hit(self.x, ny)
+            if wall is not None:
+                if self.vy > 0:
+                    landing = wall.top - height
+                else:
+                    ny, self.vy = wall.bottom, self._rebound(self.vy)
+            if landing is None and ny >= area.bottom and self.vy >= 0:
+                landing = area.bottom
+        if landing is not None:
+            if self.vy > REST_SPEED:
+                self._landed = now
+                self.vx *= 0.9
+            self.y, self.vy = landing, self._rebound(self.vy)
+            return not self.vy
+        if ny <= area.top and self.vy < 0:
+            ny, self.vy = area.top, self._rebound(self.vy)
+        self.y = ny
+        return False
 
     def _stroll(self, now: float, dt: float, area: Area) -> None:
         busy = any(self.active(n, now) for n in HOLD) or self.mic_on
@@ -246,6 +412,7 @@ class PetBrain:
         elif mood == "falling":
             eyes, antenna, bob = "shock", -14.0 * self.facing, 0.0
             squash = 1.04
+            lean = max(-18.0, min(18.0, self.vx / 90.0))      # 顺着飞的方向歪
         elif mood == "petted":
             eyes, blush, hearts = "heart", True, (now * 0.8) % 1.0
             squash = 1.0 + math.sin(now * 9) * 0.03

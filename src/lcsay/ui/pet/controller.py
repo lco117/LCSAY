@@ -15,17 +15,23 @@ from ... import phrases
 from ...i18n import tr
 from ...pet_brain import Area, PetBrain
 from ..context import AppContext
+from . import winrects
 from .window import SIZES, PetBubble, PetWindow
 
 log = logging.getLogger("ui.pet")
 
-FAST_MS = 33            # 拖着、掉着、走着
+FLY_MS = 16             # 拖着、飞着
+FAST_MS = 33            # 走着
 IDLE_MS = 80            # 站着呼吸
 SLEEP_MS = 160
 CHECK_S = 2.0           # 全屏、换世界这些慢事情多久看一次
+#: 别的窗口多久重新看一次：飞着时勤一点
+WINDOWS_FLY_S = 0.1
+WINDOWS_IDLE_S = 0.4
 MILESTONES = (50, 100, 200, 500, 1000)
 KEYS = ("pet_enabled", "pet_size", "pet_walk", "pet_gravity", "pet_bubble",
-        "pet_hide_fullscreen")
+        "pet_hide_fullscreen", "pet_bounce", "pet_inertia", "pet_weight",
+        "pet_hit_windows", "pet_wraps")
 SIZE_LABELS = (("small", "小"), ("medium", "中"), ("large", "大"))
 
 
@@ -68,6 +74,8 @@ class PetController(QObject):
         self._world = ""
         self._said = 0
         self._drag_at = 0.0
+        self._windows_at = 0.0
+        self._screen_now: QScreen | None = None
         self._closed = False                    # 软件在退出：别再把窗口建回来
         self._timer = QTimer(self)
         self._timer.timeout.connect(self.tick)
@@ -89,10 +97,17 @@ class PetController(QObject):
             return
         self.brain.wander = bool(s.pet_walk)
         self.brain.gravity = bool(s.pet_gravity)
+        self.brain.bounce = float(s.pet_bounce)
+        self.brain.inertia = float(s.pet_inertia)
+        self.brain.weight = float(s.pet_weight)
+        self.brain.wraps = int(s.pet_wraps)
+        if not s.pet_hit_windows:
+            self.brain.obstacles = []
         if self.window is None:
             self._create()
             return
         self.window.set_size(s.pet_size)
+        self.brain.size = (self.window.width(), self.window.height())
         if not s.pet_bubble:
             self.say("")
 
@@ -107,6 +122,8 @@ class PetController(QObject):
         window.dragged.connect(self._drag)
         window.drag_finished.connect(self._drag_end)
         window.menu_requested.connect(self._menu)
+        self.brain.size = (window.width(), window.height())
+        self._screen_now = None
         self.brain.x, self.brain.y = self._start_position()
         now = self.clock()
         self._last_tick, self._checked = now, now
@@ -137,6 +154,7 @@ class PetController(QObject):
                 widget.deleteLater()
         self.window = self.bubble = None
         self._hidden = False
+        self._screen_now = None
 
     def close(self) -> None:
         """退出软件时调。之后的存盘还会触发 `sync`，那时不能复活。"""
@@ -150,7 +168,11 @@ class PetController(QObject):
         assert self.window is not None
         center = QPoint(int(self.brain.x) + self.window.width() // 2,
                         int(self.brain.y) + self.window.height() // 2)
-        return QGuiApplication.screenAt(center) or QGuiApplication.primaryScreen()
+        found = QGuiApplication.screenAt(center)
+        if found is not None:
+            self._screen_now = found
+        # 穿越时它在屏幕上下沿外面：还算原来那块屏
+        return found or self._screen_now or QGuiApplication.primaryScreen()
 
     def _area(self) -> Area:
         assert self.window is not None
@@ -158,6 +180,21 @@ class PetController(QObject):
         rect = screen.availableGeometry() if screen else QRect(0, 0, 1280, 720)
         return Area(rect.left(), rect.top(), rect.left() + rect.width() - self.window.width(),
                     rect.top() + rect.height() - self.window.height())
+
+    def _watch_windows(self, now: float) -> None:
+        """开着「撞窗口」时记下别的窗口在哪。"""
+        if not self.ctx.settings.pet_hit_windows or self.window is None:
+            return
+        every = WINDOWS_FLY_S if self.brain.moving else WINDOWS_IDLE_S
+        if now - self._windows_at < every:
+            return
+        self._windows_at = now
+        screen = self._screen()
+        if screen is not None:
+            box = screen.geometry()
+            self.brain.obstacles = winrects.obstacles(
+                box.left(), box.top(), box.width(), box.height(), screen.devicePixelRatio(),
+                {int(self.window.winId())})
 
     def tick(self) -> None:
         window = self.window
@@ -171,17 +208,20 @@ class PetController(QObject):
         if self._hidden:
             return
         before = (int(self.brain.x), int(self.brain.y))
+        self._watch_windows(now)
         self.brain.tick(now, dt, self._area())
         after = (int(self.brain.x), int(self.brain.y))
         if after != (window.x(), window.y()):
             window.move(*after)
-        if self._moved and after == before and not self.brain.dragging:
+        if (self._moved and after == before and not self.brain.dragging
+                and not self.brain.moving):
             self._moved = False
             self._remember()
         window.set_pose(self.brain.pose(now, self._look()))
         self._place_bubble(now)
         mood = self.brain.mood(now)
-        wanted = (FAST_MS if mood in ("dragged", "falling", "walking")
+        wanted = (FLY_MS if mood == "dragged" or self.brain.moving
+                  else FAST_MS if mood in ("falling", "walking", "poked")
                   else SLEEP_MS if mood == "sleeping" else IDLE_MS)
         if self._timer.interval() != wanted:
             self._timer.setInterval(wanted)
@@ -284,7 +324,7 @@ class PetController(QObject):
     def _drag_start(self) -> None:
         self._drag_at = self.clock()
         self.brain.drag_start(self._drag_at)
-        self._timer.setInterval(FAST_MS)
+        self._timer.setInterval(FLY_MS)
 
     def _drag(self, x: int, y: int) -> None:
         now = self.clock()
@@ -295,11 +335,11 @@ class PetController(QObject):
 
     def _drag_end(self) -> None:
         now = self.clock()
-        if now - self._drag_at > 0.1:           # 停住了才松手：不是甩
-            self.brain.vx = self.brain.vy = 0.0
-        self.brain.drag_end(now)
+        self.brain.drag_end(now, still=now - self._drag_at > 0.1)
         self._last_tick = now
+        self._windows_at = 0.0
         self._moved = True
+        self._timer.setInterval(FLY_MS)
 
     def _remember(self) -> None:
         s = self.ctx.settings
@@ -323,6 +363,15 @@ class PetController(QObject):
             log.warning("发常用语失败：%s", exc)
             self.ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
 
+    def free_fall(self) -> None:
+        if self.window is None:
+            return
+        self._windows_at = 0.0
+        self._watch_windows(self.clock())
+        self.brain.free_fall(self.clock(), self._area())
+        self._moved = True
+        self._timer.setInterval(FLY_MS)
+
     def build_menu(self) -> QMenu:
         s = self.ctx.settings
         menu = QMenu()
@@ -342,6 +391,7 @@ class PetController(QObject):
             menu.addAction(label).triggered.connect(lambda: speaker.toggle())
         menu.addAction(tr("打开主窗口")).triggered.connect(self.open_window)
         menu.addSeparator()
+        menu.addAction(tr("自由落体")).triggered.connect(self.free_fall)
         sizes = menu.addMenu(tr("大小"))
         for key, text in SIZE_LABELS:
             action = sizes.addAction(tr(text))
@@ -349,6 +399,7 @@ class PetController(QObject):
             action.setChecked(s.pet_size == key)
             action.triggered.connect(lambda _c=False, k=key: self._set("pet_size", k))
         for key, text in (("pet_walk", "到处走走"), ("pet_gravity", "站在任务栏上"),
+                          ("pet_hit_windows", "撞到别的窗口会弹开"),
                           ("pet_bubble", "气泡里显示译文")):
             action = menu.addAction(tr(text))
             action.setCheckable(True)

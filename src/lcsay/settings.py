@@ -651,6 +651,11 @@ class Settings:
     pet_gravity: bool = True              # 松手掉到任务栏上；关掉停在原地
     pet_bubble: bool = True               # 头顶气泡显示译文
     pet_hide_fullscreen: bool = True      # 有程序全屏时躲起来
+    pet_bounce: float = 0.55              # 撞完还剩几成速度（0 不弹）
+    pet_inertia: float = 0.6              # 甩出去滑多久：0 很快停，1 很久
+    pet_weight: float = 1.0               # 重力倍数
+    pet_hit_windows: bool = False         # 别的窗口当实体：能站、能撞
+    pet_wraps: int = 0                    # 掉出屏幕底、从顶上出来几次才落地
     pet_x: int = -1                       # 上次站的位置，-1 = 主屏右下角
     pet_y: int = -1
 
@@ -956,6 +961,10 @@ class Settings:
             self.vr_speaker_mode = "off"
         if self.pet_size not in ("small", "medium", "large"):
             self.pet_size = "medium"
+        self.pet_bounce = _clampf(self.pet_bounce, 0.0, 0.95)
+        self.pet_inertia = _clampf(self.pet_inertia, 0.0, 1.0)
+        self.pet_weight = _clampf(self.pet_weight, 0.2, 2.5)
+        self.pet_wraps = _clamp(self.pet_wraps, 0, 20)
         self.api_port = _clamp(self.api_port, 1024, 65535)
         self.api_token = str(self.api_token or "")
         self.vr_bar_drop = _clampf(self.vr_bar_drop, -0.8, 0.8)

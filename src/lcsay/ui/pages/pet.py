@@ -67,6 +67,10 @@ class PetPreview(QWidget):
         painter.end()
 
 
+def _percent(value: float) -> str:
+    return f"{round(value * 100)}%"
+
+
 class PetPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
@@ -90,9 +94,25 @@ class PetPage(Page):
                    on_change=lambda _on: self._sync())
         self.body.addWidget(card)
 
+        card = Card("甩和弹", parent=self)
+        form = self.physics = FormBuilder(ctx, card.grid, card)
+        form.slider("pet_bounce", "弹性", 0.0, 0.95, 0.05, _percent)
+        form.slider("pet_inertia", "惯性", 0.0, 1.0, 0.05, _percent)
+        form.slider("pet_weight", "重力", 0.2, 2.5, 0.1, _percent)
+        form.check("pet_hit_windows", "撞到别的窗口会弹开", on_change=lambda _on: self._sync())
+        form.hint("打开后也能站在别的窗口顶上。")
+        form.spin("pet_wraps", "穿越次数", 0, 20, on_change=lambda _v: self._sync())
+        form.hint("掉出屏幕底、从顶上出来这么多次，才落到地面或窗口上；0 是不穿越。")
+        drop = QPushButton(tr("自由落体"), card)
+        drop.clicked.connect(self._drop)
+        holder = QWidget(card)
+        holder.setLayout(hbox(drop, -1))
+        form.add_full(holder)
+        self.body.addWidget(card)
+
         card = Card("和它玩", parent=self)
         form = FormBuilder(ctx, card.grid, card)
-        for text in ("拖着走，松手会掉下去；使劲甩会弹几下。",
+        for text in ("拖着走，松手会按手速飞出去；右键可以让它自由落体。",
                      "单击戳它一下；在它头上左右蹭是摸头。",
                      "双击打开主窗口；右键有开始说话、扬声器通道和各种开关。",
                      "天线灯亮红色是麦克风在听，亮白色是扬声器通道开着。好一会儿没事做它会睡着。"):
@@ -103,6 +123,13 @@ class PetPage(Page):
     def _sync(self) -> None:
         if self.ctx.pet is not None:
             self.ctx.pet.sync()
+
+    def _drop(self) -> None:
+        pet = self.ctx.pet
+        if pet is None or pet.window is None:
+            self.ctx.flash(tr("先打开「显示桌宠」"))
+            return
+        pet.free_fall()
 
     def _try(self) -> None:
         self.preview.next_mood()

@@ -7,7 +7,7 @@ import random
 import pytest
 
 from lcsay import pet_brain
-from lcsay.pet_brain import Area, PetBrain
+from lcsay.pet_brain import Area, Obstacle, PetBrain
 
 AREA = Area(0, 0, 1800, 900)
 
@@ -37,7 +37,7 @@ def test_without_gravity_it_stays_where_dropped():
     b = brain(gravity=False, wander=False)
     b.drag_start(0.0)
     b.drag_to(300.0, 200.0)
-    b.drag_end(0.1)
+    b.drag_end(0.1, still=True)
     run(b, 0.1, 2.0)
     assert (b.x, b.y) == (300.0, 200.0)
 
@@ -199,3 +199,123 @@ def test_a_spot_on_a_screen_left_of_the_primary_is_remembered(qtbot, tmp_path, m
         assert (pet.brain.x, pet.brain.y) == (-900.0, 300.0)
     finally:
         pet.close()
+
+
+def thrown(b: PetBrain, dx: float, dy: float) -> None:
+    """手按每帧挪 (dx, dy) 甩出去。"""
+    b.drag_start(0.0)
+    for _ in range(8):
+        b.drag_to(b.x + dx, b.y + dy, 0.016)
+    b.drag_end(0.13)
+
+
+def test_a_throw_keeps_going_and_bounces_off_the_wall():
+    b = brain(x=900.0, y=300.0, wander=False, gravity=False, inertia=1.0)
+    thrown(b, 30.0, 0.0)
+    assert b.vx > 1500
+    xs = []
+    now = 0.2
+    for _ in range(40):
+        now += 0.016
+        b.tick(now, 0.016, AREA)
+        xs.append(b.x)
+    assert AREA.right - 40 < max(xs) <= AREA.right and xs[-1] < max(xs) and b.vx < 0
+
+
+def test_bounce_setting_decides_how_much_it_comes_back():
+    def rebound(bounce: float) -> float:
+        b = brain(x=500.0, y=0.0, wander=False, bounce=bounce)
+        lowest, back = 0.0, 0.0
+        now = 0.0
+        for _ in range(240):
+            now += 0.016
+            b.tick(now, 0.016, AREA)
+            if b.y >= AREA.bottom - 0.5:
+                lowest = 1.0
+            elif lowest:
+                back = max(back, AREA.bottom - b.y)
+        return back
+
+    assert rebound(0.0) == 0.0
+    assert rebound(0.9) > rebound(0.4) > 0.0
+
+
+def window(left, top, right, bottom, key=1):
+    return Obstacle(key, left, top, right, bottom)
+
+
+def test_it_lands_and_walks_on_a_window_then_falls_when_it_closes():
+    b = brain(x=500.0, y=100.0, size=(100.0, 100.0))
+    b.obstacles = [window(400, 600, 900, 800)]
+    run(b, 0.0, 3.0)
+    assert b.y == 500.0 and b.support() is not None
+    run(b, 3.0, 120.0)
+    assert b.y == 500.0 and 400 - 25 <= b.x <= 900 - 75      # 走来走去不掉下去
+    b.obstacles = []
+    run(b, 123.0, 3.0)
+    assert b.y == AREA.bottom
+
+
+def test_a_throw_bounces_off_the_side_of_a_window():
+    b = brain(x=100.0, y=500.0, wander=False, gravity=False, size=(100.0, 100.0), inertia=1.0)
+    b.obstacles = [window(600, 300, 900, 900)]
+    thrown(b, 25.0, 0.0)
+    now = 0.2
+    for _ in range(30):
+        now += 0.016
+        b.tick(now, 0.016, AREA)
+        assert b.x <= 500.0
+    assert b.vx < 0
+
+
+def test_a_window_hidden_behind_another_does_not_block():
+    b = brain(x=500.0, y=100.0, wander=False, size=(100.0, 100.0))
+    # 上面那扇把下面那扇的顶边整个盖住了
+    b.obstacles = [window(300, 300, 1000, 950, key=1), window(400, 600, 900, 800, key=2)]
+    b.x, b.y = 500.0, 320.0                      # 已经在上面那扇的范围里
+    run(b, 0.0, 3.0)
+    assert b.y == AREA.bottom
+
+
+def test_wraps_through_the_screen_before_landing():
+    b = brain(x=500.0, y=400.0, wander=False, wraps=3, size=(100.0, 100.0))
+    b.obstacles = [window(400, 700, 900, 800)]
+    b.drag_start(0.0)
+    b.drag_end(0.1, still=True)
+    jumps, last, now = 0, b.y, 0.1
+    for _ in range(600):
+        now += 0.016
+        b.tick(now, 0.016, AREA)
+        jumps += b.y < last - 500
+        last = b.y
+    assert jumps == 3 and b.y == 600.0          # 穿完三次才落到窗口上
+
+
+def test_free_fall_from_the_floor_starts_at_the_top():
+    b = brain(x=500.0, y=AREA.bottom, wander=False, size=(100.0, 100.0))
+    b.free_fall(0.0, AREA)
+    assert b.y < AREA.top
+    run(b, 0.0, 4.0)
+    assert b.y == AREA.bottom and not b.moving
+
+
+def test_free_fall_drops_through_the_window_it_stands_on():
+    b = brain(x=500.0, y=500.0, wander=False, size=(100.0, 100.0))
+    b.obstacles = [window(400, 600, 900, 800)]
+    b.free_fall(0.0, AREA)
+    run(b, 0.0, 4.0)
+    assert b.y == AREA.bottom
+
+
+def test_free_fall_works_without_gravity_then_stays_floating():
+    b = brain(x=500.0, y=200.0, wander=False, gravity=False)
+    b.free_fall(0.0, AREA)
+    run(b, 0.0, 4.0)
+    assert b.y == AREA.bottom and not b.moving
+
+
+def test_window_rects_are_converted_from_physical_pixels():
+    from lcsay.ui.pet.winrects import to_logical
+
+    assert to_logical((1920, 0, 3420, 750), 1920, 0, 1.5) == (1920.0, 0.0, 2920.0, 500.0)
+    assert to_logical((-300, 150, 0, 300), -1280, 0, 1.0) == (-300.0, 150.0, 0.0, 300.0)
