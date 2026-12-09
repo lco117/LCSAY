@@ -1299,5 +1299,20 @@
   "存成文本或字幕": "Save as text or subtitles",
   "文本": "Text",
   "复制全文": "Copy all text",
-  "存成文本或字幕…": "Save as text or subtitles…"
+  "存成文本或字幕…": "Save as text or subtitles…",
+  "甩和弹": "Throwing and bouncing",
+  "弹性": "Bounciness",
+  "惯性": "Inertia",
+  "重力": "Gravity",
+  "撞到别的窗口会弹开": "Bounce off other windows",
+  "打开后也能站在别的窗口顶上。": "It can also stand on top of other windows.",
+  "穿越次数": "Wrap-arounds",
+  "掉出屏幕底、从顶上出来这么多次，才落到地面或窗口上；0 是不穿越。": "It falls out of the bottom and reappears at the top this many times before landing on the floor or a window; 0 turns this off.",
+  "自由落体": "Free fall",
+  "拖着走，松手会按手速飞出去；右键可以让它自由落体。": "Drag it around; it flies off at the speed of your hand when you let go. Right-click for free fall.",
+  "从内存里卸掉，模型文件还在": "Unload from memory; the model files stay",
+  "图像识别模型已从内存卸载": "Image recognition model unloaded from memory",
+  "识别模型已从内存卸载；下次说话时自动加载": "Recognition model unloaded; it reloads the next time you speak",
+  "边说边翻：话没说完先出译文": "Translate while speaking: show a translation before the sentence ends",
+  "已经成句的部分先翻出来顶在气泡和字幕上，说完用整句覆盖。翻译请求会多好几倍，按量计费的服务要留意。需要打开上面的「实时字幕」。": "The part that already forms a clause is translated right away into the chatbox and captions, then replaced by the full sentence. It sends several times as many translation requests, so watch paid services. Requires live captions above."
 }

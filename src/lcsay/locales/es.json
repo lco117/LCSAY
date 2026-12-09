@@ -1299,5 +1299,20 @@
   "存成文本或字幕": "Guardar como texto o subtítulos",
   "文本": "Texto",
   "复制全文": "Copiar todo",
-  "存成文本或字幕…": "Guardar como texto o subtítulos…"
+  "存成文本或字幕…": "Guardar como texto o subtítulos…",
+  "甩和弹": "Lanzar y rebotar",
+  "弹性": "Rebote",
+  "惯性": "Inercia",
+  "重力": "Gravedad",
+  "撞到别的窗口会弹开": "Rebotar en otras ventanas",
+  "打开后也能站在别的窗口顶上。": "Así también puede posarse sobre otras ventanas.",
+  "穿越次数": "Vueltas de pantalla",
+  "掉出屏幕底、从顶上出来这么多次，才落到地面或窗口上；0 是不穿越。": "Sale por abajo y reaparece arriba tantas veces antes de caer sobre el suelo o una ventana; 0 lo desactiva.",
+  "自由落体": "Caída libre",
+  "拖着走，松手会按手速飞出去；右键可以让它自由落体。": "Arrástralo; al soltarlo sale disparado a la velocidad de tu mano. Clic derecho para caída libre.",
+  "从内存里卸掉，模型文件还在": "Descargar de la memoria; los archivos se conservan",
+  "图像识别模型已从内存卸载": "Modelo de reconocimiento de imagen descargado de la memoria",
+  "识别模型已从内存卸载；下次说话时自动加载": "Modelo descargado; se volverá a cargar cuando hables",
+  "边说边翻：话没说完先出译文": "Traducir mientras hablas: mostrar la traducción antes de terminar",
+  "已经成句的部分先翻出来顶在气泡和字幕上，说完用整句覆盖。翻译请求会多好几倍，按量计费的服务要留意。需要打开上面的「实时字幕」。": "La parte que ya forma una frase se traduce al momento en el globo y los subtítulos, y luego se sustituye por la frase completa. Multiplica las peticiones de traducción; cuidado con los servicios de pago. Requiere los subtítulos en vivo de arriba."
 }
