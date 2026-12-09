@@ -8,7 +8,7 @@ from __future__ import annotations
 import logging
 import os
 from collections.abc import Callable
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Any
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -72,6 +72,8 @@ class AppContext(QObject):
         self.hotkeys: HotkeyController | None = None
         self.local_api: LocalApiController | None = None
         self.pet: PetController | None = None
+        #: 音效包（第一次用到才建，由 ui.app 挂上取用函数）；页面据此查播放进度
+        self.soundpad: Callable[[], Any] | None = None
         self.typed: list[str] = []                # 打字说话最近打过的几句（不落盘）
         self.session: SessionStore | None = None
         self.health: StatusController | None = None

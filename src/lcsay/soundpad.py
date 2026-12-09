@@ -1,4 +1,4 @@
-"""音效板：用户自己导入的音频，按热键播放到选定的设备。
+"""音效包：用户自己导入的音频，按热键播放到选定的设备。
 
 软件不带任何音效：文件由用户导入，复制进数据目录的 `sounds/`（原文件之后删了也不影响）。
 一条音效 = `{"id", "name", "file", "hotkey"}`，列表存在设置里的 `soundpad_items`。
@@ -74,7 +74,7 @@ def decode(path: Path) -> Any:
 
 def import_files(sources: Iterable[str | Path], items: list[dict],
                  decoder: Callable[[Path], Any] | None = None) -> tuple[list[dict], list[str]]:
-    """把几个音频文件收进音效板。返回（新增的条目, 没收进来的文件名）。"""
+    """把几个音频文件收进音效包。返回（新增的条目, 没收进来的文件名）。"""
     decoder = decoder or decode
     folder = sounds_dir()
     added: list[dict] = []
@@ -107,6 +107,22 @@ def import_files(sources: Iterable[str | Path], items: list[dict],
     return added, failed
 
 
+def missing(item: dict) -> bool:
+    """这条音效在数据目录里的那份文件还在不在（被手动删了、数据目录被清了都会不在）。"""
+    return not (sounds_dir() / item["file"]).is_file()
+
+
+def move(items: list[dict], ident: str, step: int) -> list[dict]:
+    """把一条往前（step<0）或往后（step>0）挪，返回新列表；挪不动就原样返回。"""
+    index = next((n for n, i in enumerate(items) if i["id"] == ident), -1)
+    target = index + step
+    if index < 0 or not 0 <= target < len(items):
+        return items
+    out = list(items)
+    out[index], out[target] = out[target], out[index]
+    return out
+
+
 def remove_file(item: dict) -> None:
     try:
         (sounds_dir() / item["file"]).unlink(missing_ok=True)
@@ -117,14 +133,24 @@ def remove_file(item: dict) -> None:
 class _Voice:
     """一次播放：把一段音频送到一个输出流里。"""
 
-    def __init__(self, pcm: Any, volume: float, stream_factory: Callable[..., Any]) -> None:
+    def __init__(self, pcm: Any, volume: float, stream_factory: Callable[..., Any],
+                 ident: str = "") -> None:
         self.pcm = pcm
+        self.ident = ident
         self.pos = 0
         self.volume = volume
         self.done = False
+        self.paused = False
         self.stream: Any = stream_factory(self._fill)
 
+    @property
+    def fraction(self) -> float:
+        return min(1.0, self.pos / max(1, len(self.pcm)))
+
     def _fill(self, out, frames, _time, _status) -> None:
+        if self.paused:                          # 暂停：流照开着，只送静音，位置不动
+            out[:] = 0
+            return
         chunk = self.pcm[self.pos:self.pos + frames]
         out[:len(chunk)] = chunk * self.volume
         if len(chunk) < frames:
@@ -241,12 +267,15 @@ class SoundPad:
         except Exception as exc:  # noqa: BLE001
             self.last_error = f"{item['name']}：{exc}"
             log.warning("音效解码失败：%s", self.last_error)
+            if self.on_error is not None:
+                self.on_error(self.last_error)
             return
         opened = 0
         for device in self.targets():
             try:
                 voice = _Voice(pcm, volume,
-                               lambda cb, d=device: self._opener(d or "", cb))
+                               lambda cb, d=device: self._opener(d or "", cb),
+                               item["id"])
                 voice.start()
             except Exception as exc:  # noqa: BLE001
                 self.last_error = f"{device or '自动'}：{exc}"
@@ -257,6 +286,29 @@ class SoundPad:
                 self._voices = [v for v in self._voices if not v.done] + [voice]
         if not opened and self.on_error is not None:
             self.on_error(self.last_error)
+
+    # ---------- 单条的状态与暂停（界面的 ▶ / ⏸ 和进度条用） ----------
+    def _of(self, ident: str) -> list[_Voice]:
+        with self._lock:
+            return [v for v in self._voices if v.ident == ident and not v.done]
+
+    def state(self, ident: str) -> tuple[str, float]:
+        """("idle" | "playing" | "paused", 0..1 的进度)。同一条放到两个设备时取第一个的进度。"""
+        voices = self._of(ident)
+        if not voices:
+            return "idle", 0.0
+        paused = all(v.paused for v in voices)
+        return ("paused" if paused else "playing"), voices[0].fraction
+
+    def toggle(self, ident: str) -> bool:
+        """▶ 按钮：没在放就放；在放就暂停；暂停着就接着放。"""
+        voices = self._of(ident)
+        if not voices:
+            return self.play(ident)
+        pause = not all(v.paused for v in voices)
+        for voice in voices:
+            voice.paused = pause
+        return True
 
     def stop_all(self) -> None:
         with self._lock:

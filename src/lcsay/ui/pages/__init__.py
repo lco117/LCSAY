@@ -37,7 +37,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("annotate", "annotate", "注音", SEND_GROUP),
     PageSpec("vr", "vr", "VR 头显", SEND_GROUP),
     PageSpec("pet", "pet", "译译", SEND_GROUP),
-    PageSpec("sounds", "sounds", "音效板", SEND_GROUP),
+    PageSpec("sounds", "sounds", "音效包", SEND_GROUP),
     PageSpec("log", "log", "日志", APP_GROUP),
     PageSpec("about", "about", "通用与关于", APP_GROUP),
 )

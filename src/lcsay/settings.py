@@ -725,7 +725,7 @@ class Settings:
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
     overlay_opacity: float = 0.92
     overlay_gap: int = 64               # 距屏幕底部的像素
-    # ---- 音效板（用户自己导入的音频；不带任何内置）----
+    # ---- 音效包（用户自己导入的音频；不带任何内置）----
     soundpad_items: list = field(default_factory=list)     # 见 soundpad.clean
     soundpad_output: str = ""            # 播放到哪个设备，空 = 优先 VB-CABLE，没有则系统默认
     soundpad_monitor: bool = True        # 同时放给自己听，设备用「发送与悬浮条」页的播放设备

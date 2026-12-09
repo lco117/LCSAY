@@ -1,4 +1,4 @@
-"""音效板页：导入自己的音频（可一次选多个），每条设热键，播放到选定的设备。"""
+"""音效包页：导入自己的音频（可一次选多个），每条设热键，播放到选定的设备。"""
 
 from __future__ import annotations
 
@@ -6,7 +6,7 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt
+from PySide6.QtCore import Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QProgressBar,
     QPushButton,
     QVBoxLayout,
     QWidget,
@@ -167,6 +168,11 @@ class SoundsPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.rows: list[QWidget] = []
+        self.live: dict[str, tuple[QPushButton, QProgressBar]] = {}    # 每行的 ▶ 按钮与进度条
+        self._shown_state: dict[str, tuple[str, int]] = {}
+        self._timer = QTimer(self)
+        self._timer.setInterval(80)
+        self._timer.timeout.connect(self._tick)
         self._build_top()
         self._build_list()
         self._build_sites()
@@ -176,7 +182,7 @@ class SoundsPage(Page):
 
     # ---------- 上半：设备、音量、导入 ----------
     def _build_top(self) -> None:
-        card = Card("音效板",
+        card = Card("音效包",
                     tr("导入你自己的音频，给每个设一个热键，按键就播放到下面选的设备。软件不自带任何音效。"),
                     parent=self)
         self.form = FormBuilder(self.ctx, card.grid, card)
@@ -257,6 +263,8 @@ class SoundsPage(Page):
             row.setParent(None)
             row.deleteLater()
         self.rows.clear()
+        self.live.clear()
+        self._shown_state.clear()
         items = self.ctx.settings.soundpad_items
         if not items:
             empty = QLabel(tr("还没有音效。把音频文件拖进上面的虚线框，或点一下它选择文件。"),
@@ -277,9 +285,18 @@ class SoundsPage(Page):
         line.setSpacing(8)
         play = QPushButton("▶", row)
         play.setFixedWidth(40)
-        play.setToolTip(tr("试听（放到上面选的设备）"))
+        play.setToolTip(tr("播放 / 暂停（放到上面选的设备）"))
         play.clicked.connect(lambda _c=False, i=item["id"]: self.ctx.bridge.post(
-            "sound_play", {"id": i}))
+            "sound_toggle", {"id": i}))
+        if soundpad.missing(item):
+            play.setText("⚠")
+            play.setEnabled(False)
+            play.setToolTip(tr("这条音效的文件找不到了（可能被删了）。删掉这条，重新导入原文件。"))
+        bar = QProgressBar(row)
+        bar.setRange(0, 1000)
+        bar.setTextVisible(False)
+        bar.setFixedSize(110, 6)
+        self.live[item["id"]] = (play, bar)
         name = QLineEdit(item["name"], row)
         name.setMaxLength(soundpad.NAME_MAX)
         name.editingFinished.connect(lambda i=item["id"], w=name: self._rename(i, w.text()))
@@ -289,9 +306,44 @@ class SoundsPage(Page):
         delete.clicked.connect(lambda _c=False, i=item["id"]: self._delete(i))
         line.addWidget(play)
         line.addWidget(name, 1)
+        line.addWidget(bar)
         line.addWidget(key)
+        for text, step, tip in (("▲", -1, tr("上移")), ("▼", 1, tr("下移"))):
+            arrow = QPushButton(text, row)
+            arrow.setFixedWidth(34)
+            arrow.setToolTip(tip)
+            arrow.clicked.connect(lambda _c=False, i=item["id"], d=step: self._move(i, d))
+            line.addWidget(arrow)
         line.addWidget(delete)
         return row
+
+    def _move(self, ident: str, step: int) -> None:
+        items = self.ctx.settings.soundpad_items
+        moved = soundpad.move(items, ident, step)
+        if moved is not items:
+            self._store(moved)
+            self.rebuild()
+
+    # ---------- 播放进度（▶ 变 ⏸、进度条） ----------
+    def _tick(self) -> None:
+        pad = self.ctx.soundpad() if self.ctx.soundpad is not None else None
+        for ident, (play, bar) in self.live.items():
+            state, frac = pad.state(ident) if pad is not None else ("idle", 0.0)
+            shown = (state, round(frac * 1000))
+            if self._shown_state.get(ident) == shown:
+                continue
+            self._shown_state[ident] = shown
+            if play.isEnabled():
+                play.setText("⏸" if state == "playing" else "▶")
+            bar.setValue(shown[1])
+
+    def showEvent(self, event) -> None:
+        self._timer.start()
+        super().showEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self._timer.stop()
+        super().hideEvent(event)
 
     def _store(self, items: list[dict], hotkeys: bool = False) -> None:
         self.ctx.settings.soundpad_items = items

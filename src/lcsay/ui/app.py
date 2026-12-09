@@ -193,6 +193,7 @@ class LcsayQtApp:
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.ocr = OcrController(self.ctx, parent=self.ctx)
         self.ctx.pet = PetController(self.ctx, parent=self.ctx)
+        self.ctx.soundpad = lambda: self._soundpad
         self.ctx.pet.open_window.connect(self.show_window)
         self.tray = TrayController(self.ctx, self.window, self.show_window, self.request_quit,
                                    parent=self.ctx)
@@ -239,7 +240,7 @@ class LcsayQtApp:
             page.edit_bubble()
 
     def soundpad(self):
-        """音效板：第一次用到才建；界面的试听按钮和热键共用这一个。"""
+        """音效包：第一次用到才建；界面的试听按钮和热键共用这一个。"""
         if self._soundpad is None:
             from ..soundpad import SoundPad
 
@@ -288,6 +289,8 @@ class LcsayQtApp:
             self.quick_input()
         elif name == "sound_play":
             self.soundpad().play(str(data.get("id") or ""))
+        elif name == "sound_toggle":
+            self.soundpad().toggle(str(data.get("id") or ""))
         elif name == "sound_stop":
             self.soundpad().stop_all()
         elif name == "api_say":

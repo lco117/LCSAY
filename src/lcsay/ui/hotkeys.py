@@ -170,7 +170,7 @@ class HotkeyController(QObject):
         self._register_sounds(taken)
         self.changed.emit()
 
-    # ---------- 音效板：每条音效一个热键，动态注册 ----------
+    # ---------- 音效包：每条音效一个热键，动态注册 ----------
     SOUND_ID_BASE = 0xC000
 
     def _sound_specs(self) -> list[tuple[str, str, str, str, dict]]:

@@ -1333,7 +1333,7 @@
   "☆ 收藏当前声线": "☆ Aktuelle Stimme zu Favoriten",
   "✎ 重命名当前收藏…": "✎ Aktuellen Favoriten umbenennen…",
   "重命名收藏": "Favorit umbenennen",
-  "音效板": "Soundpad",
+  "音效包": "Soundpaket",
   "音效列表": "Klänge",
   "不监听": "Nicht mithören",
   "播放到": "Wiedergabe über",
@@ -1349,7 +1349,6 @@
   "有 {n} 个文件没收进来（格式不支持或打不开）：{names}": "{n} Dateien wurden nicht übernommen (Format nicht unterstützt oder nicht lesbar): {names}",
   "未设置": "Nicht gesetzt",
   "自动（优先 VB-CABLE）": "Automatisch (VB-CABLE zuerst)",
-  "试听（放到上面选的设备）": "Anhören (über das oben gewählte Gerät)",
   "选择音频（可多选）": "Audio wählen (Mehrfachauswahl)",
   "音频": "Audio",
   "音效没放出来：{err}": "Klang konnte nicht abgespielt werden: {err}",
@@ -1386,5 +1385,9 @@
  "还没有音效。把音频文件拖进上面的虚线框，或点一下它选择文件。": "Noch keine Sounds. Zieh Audiodateien auf das gestrichelte Feld oben oder klicke darauf, um Dateien zu wählen.",
  "找音效": "Sounds finden",
  "软件不自带也不提供音效（比如各种 meme 音效）。可以到下面这些网站自己找，下载后拖进上面的虚线框。": "Die App enthält und liefert keine Soundeffekte (etwa Meme-Sounds). Such sie auf den folgenden Seiten und zieh die Downloads auf das gestrichelte Feld oben.",
- "版权提示：这类音效多半出自影视、游戏、视频，版权属于原作者；网站上的内容由网友上传，软件无法确认来源。请自行确认能不能用，直播、录视频或公开发布前尤其要留意。Freesound 上每个文件的许可证不同，下载前先看清。": "Urheberrechtshinweis: Solche Sounds stammen meist aus Filmen, Spielen oder Videos und gehören ihren ursprünglichen Urhebern. Die Inhalte der Seiten werden von Nutzern hochgeladen, die App kann die Herkunft nicht prüfen. Prüfe selbst, ob du einen Sound verwenden darfst – besonders vor Streams, Videoaufnahmen oder Veröffentlichungen. Bei Freesound hat jede Datei eine eigene Lizenz; lies sie vor dem Download."
+ "版权提示：这类音效多半出自影视、游戏、视频，版权属于原作者；网站上的内容由网友上传，软件无法确认来源。请自行确认能不能用，直播、录视频或公开发布前尤其要留意。Freesound 上每个文件的许可证不同，下载前先看清。": "Urheberrechtshinweis: Solche Sounds stammen meist aus Filmen, Spielen oder Videos und gehören ihren ursprünglichen Urhebern. Die Inhalte der Seiten werden von Nutzern hochgeladen, die App kann die Herkunft nicht prüfen. Prüfe selbst, ob du einen Sound verwenden darfst – besonders vor Streams, Videoaufnahmen oder Veröffentlichungen. Bei Freesound hat jede Datei eine eigene Lizenz; lies sie vor dem Download.",
+ "播放 / 暂停（放到上面选的设备）": "Abspielen / Pause (auf dem oben gewählten Gerät)",
+ "这条音效的文件找不到了（可能被删了）。删掉这条，重新导入原文件。": "Die Datei dieses Sounds wurde nicht gefunden (vielleicht gelöscht). Entferne den Eintrag und importiere die Originaldatei erneut.",
+ "上移": "Nach oben",
+ "下移": "Nach unten"
 }

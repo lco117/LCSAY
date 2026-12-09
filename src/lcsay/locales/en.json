@@ -1333,7 +1333,7 @@
   "☆ 收藏当前声线": "☆ Add current voice to favorites",
   "✎ 重命名当前收藏…": "✎ Rename current favorite…",
   "重命名收藏": "Rename favorite",
-  "音效板": "Sound pad",
+  "音效包": "Sound pack",
   "音效列表": "Sounds",
   "不监听": "No monitoring",
   "播放到": "Play to",
@@ -1349,7 +1349,6 @@
   "有 {n} 个文件没收进来（格式不支持或打不开）：{names}": "{n} files were not added (unsupported format or could not be opened): {names}",
   "未设置": "Not set",
   "自动（优先 VB-CABLE）": "Auto (VB-CABLE first)",
-  "试听（放到上面选的设备）": "Preview (plays to the device chosen above)",
   "选择音频（可多选）": "Choose audio (multiple allowed)",
   "音频": "Audio",
   "音效没放出来：{err}": "Sound didn't play: {err}",
@@ -1386,5 +1385,9 @@
  "还没有音效。把音频文件拖进上面的虚线框，或点一下它选择文件。": "No sounds yet. Drop audio files onto the dashed box above, or click it to choose files.",
  "找音效": "Find sounds",
  "软件不自带也不提供音效（比如各种 meme 音效）。可以到下面这些网站自己找，下载后拖进上面的虚线框。": "The app doesn't include or provide sound effects (such as meme sounds). Find them on the sites below, then drop the downloads onto the dashed box above.",
- "版权提示：这类音效多半出自影视、游戏、视频，版权属于原作者；网站上的内容由网友上传，软件无法确认来源。请自行确认能不能用，直播、录视频或公开发布前尤其要留意。Freesound 上每个文件的许可证不同，下载前先看清。": "Copyright note: sounds like these usually come from films, games or videos and belong to their original authors. The sites' content is uploaded by users and the app can't verify where it came from. Check for yourself whether you may use a sound — especially before streaming, recording video or publishing. On Freesound each file has its own license, so read it before downloading."
+ "版权提示：这类音效多半出自影视、游戏、视频，版权属于原作者；网站上的内容由网友上传，软件无法确认来源。请自行确认能不能用，直播、录视频或公开发布前尤其要留意。Freesound 上每个文件的许可证不同，下载前先看清。": "Copyright note: sounds like these usually come from films, games or videos and belong to their original authors. The sites' content is uploaded by users and the app can't verify where it came from. Check for yourself whether you may use a sound — especially before streaming, recording video or publishing. On Freesound each file has its own license, so read it before downloading.",
+ "播放 / 暂停（放到上面选的设备）": "Play / pause (to the device chosen above)",
+ "这条音效的文件找不到了（可能被删了）。删掉这条，重新导入原文件。": "This sound's file can't be found (it may have been deleted). Remove this entry and import the original file again.",
+ "上移": "Move up",
+ "下移": "Move down"
 }
