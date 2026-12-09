@@ -6,13 +6,13 @@
 from __future__ import annotations
 
 import time
-from typing import ClassVar
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QPainterPath, QPen
 from PySide6.QtWidgets import QWidget
 
 from ...pet_brain import Pose
+from ..widgets.chatbox import BUBBLE_BG, BUBBLE_EDGE, FADED, RADIUS, TEXT
 from . import art
 
 SIZES = {"small": 92, "medium": 128, "large": 176}
@@ -145,7 +145,7 @@ class PetWindow(QWidget):
 
 
 class PetBubble(QWidget):
-    """头顶的话泡。`channel` 决定左边那道色条：我说的绿、对方蓝、别的灰。"""
+    """头顶的话泡：和首页的聊天气泡同一套样式（深底、细边、白字居中），不带色条之类的装饰。"""
 
     MAX_WIDTH = 300
     PAD = 12
@@ -153,8 +153,6 @@ class PetBubble(QWidget):
     TEXT_PX = 15
     SUB_PX = 12
     LINES_MAX = 6
-    COLORS: ClassVar[dict[str, str]] = {
-        "mic": "#37c28d", "speaker": "#4da3ff", "ocr": "#e8953a", "note": "#9aa8b8"}
 
     def __init__(self) -> None:
         super().__init__(None, _FLAGS | Qt.WindowType.WindowTransparentForInput)
@@ -218,7 +216,7 @@ class PetBubble(QWidget):
         top = self.TAIL if self.below else 0
         box = QRectF(1.5, top + 1.5, self.width() - 3, self.height() - self.TAIL - 3)
         path = QPainterPath()
-        path.addRoundedRect(box, 12, 12)
+        path.addRoundedRect(box, RADIUS, RADIUS)
         tail = QPainterPath()
         edge = box.top() + 1 if self.below else box.bottom() - 1
         tip = 0.5 if self.below else self.height() - 0.5
@@ -226,21 +224,20 @@ class PetBubble(QWidget):
         tail.lineTo(self.tail_x, tip)
         tail.lineTo(self.tail_x + 8, edge)
         tail.closeSubpath()
-        painter.setPen(QPen(QColor("#17212b"), 2))
-        painter.setBrush(QColor("#f3f7fb"))
-        painter.drawPath(path.united(tail))
-        painter.fillRect(QRectF(box.left() + 5, box.top() + 9, 3, box.height() - 18),
-                         QColor(self.COLORS.get(self.channel, self.COLORS["note"])))
+        shape = path.united(tail)
+        painter.fillPath(shape, BUBBLE_BG)
+        painter.strokePath(shape, QPen(BUBBLE_EDGE, 1.0))
         main, small = self._rects()
         font_main, font_small = self._fonts()
-        flags = int(Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere)
-        left, width = self.PAD + 2, self.width() - 2 * self.PAD - 2
+        flags = int(Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere
+                    | Qt.AlignmentFlag.AlignHCenter)
+        left, width = self.PAD, self.width() - 2 * self.PAD
         painter.setFont(font_main)
-        painter.setPen(QColor("#17212b"))
+        painter.setPen(QColor(TEXT))
         painter.drawText(QRect(left, int(top) + self.PAD, width, main.height()), flags, self.text)
         if self.sub:
             painter.setFont(font_small)
-            painter.setPen(QColor("#5a6b7d"))
+            painter.setPen(QColor(FADED))
             painter.drawText(QRect(left, int(top) + self.PAD + main.height() + 3, width,
                                    small.height()), flags, self.sub)
         painter.end()

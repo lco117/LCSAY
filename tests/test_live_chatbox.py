@@ -6,8 +6,13 @@ from lcsay import outputs
 from lcsay.settings import Settings
 
 
-def test_off_by_default():
-    assert Settings().chatbox_live_asr is False
+def test_the_old_raw_recognition_switch_is_gone():
+    assert not hasattr(Settings(), "chatbox_live_asr")
+    assert Settings().partial_translate is False                # 实时上屏只跟「边说边翻」走
+
+
+def test_live_text_without_ellipsis_for_pairs():
+    assert outputs.live_text("Hello (你好)", ellipsis=False) == "Hello (你好)"
 
 
 def test_live_text_keeps_the_translation_when_it_fits():

@@ -74,11 +74,11 @@ def _percent(value: float) -> str:
 class PetPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
-        card = Card("桌宠", "让吉祥物待在桌面上：听你说话、替你念译文、陪着你。默认关闭。",
+        card = Card("译译", "让吉祥物待在桌面上：听你说话、替你念译文、陪着你。默认关闭。",
                     parent=self)
         form = self.form = FormBuilder(ctx, card.grid, card)
         self.preview = PetPreview(card)
-        self.switch = form.check("pet_enabled", "显示桌宠", on_change=lambda _on: self._sync())
+        self.switch = form.check("pet_enabled", "显示译译", on_change=lambda _on: self._sync())
         self.try_btn = QPushButton(tr("让它说句话"), card)
         self.try_btn.clicked.connect(self._try)
         holder = QWidget(card)
@@ -127,7 +127,7 @@ class PetPage(Page):
     def _drop(self) -> None:
         pet = self.ctx.pet
         if pet is None or pet.window is None:
-            self.ctx.flash(tr("先打开「显示桌宠」"))
+            self.ctx.flash(tr("先打开「显示译译」"))
             return
         pet.free_fall()
 
@@ -135,7 +135,7 @@ class PetPage(Page):
         self.preview.next_mood()
         pet = self.ctx.pet
         if pet is None or pet.window is None:
-            self.ctx.flash(tr("先打开「显示桌宠」"))
+            self.ctx.flash(tr("先打开「显示译译」"))
             return
         pet.brain.translated(pet.clock(), "mic")
         pet.say(tr("你好呀！我会在这里陪你聊天。"), "Hi! I'll keep you company.", "mic")

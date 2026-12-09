@@ -575,11 +575,11 @@ class Engine:
         self.emit("partial_translation", {"channel": channel, "src": src, "dst": dst})
 
     def show_live_asr(self, partial: str) -> None:
-        """麦克风还在说：把半句译文（开了边说边翻）或识别到的原文刷进气泡。"""
+        """麦克风还在说（开了边说边翻）：把「半句译文 (正在说的原文)」刷进气泡，两边一起更新。"""
         s = self.settings()
         self._partial_src = partial
         draft = self._partial_dst if s.partial_translate else ""
-        if not partial.strip() or not (draft or s.chatbox_live_asr):
+        if not partial.strip() or not draft:
             self.emit("chatbox_live", {"text": ""})       # 气泡里这会儿不放识别内容
             return
         if self._edit is not None and self._edit.active:
@@ -587,11 +587,9 @@ class Engine:
         sent, at = self._screen
         age = time.monotonic() - at
         above = sent if sent and age < LIVE_KEEP_S else ""
-        text = live_text(draft or partial, above)
-        if draft and s.chatbox_live_asr:                    # 两个都开：译文下面带原文
-            both = f"{live_text(draft)}\n{live_text(partial)}"
-            if len(both) <= MAX_CHARS:
-                text = both
+        pair = format_pair(draft, partial.strip(), bool(s.show_source), "",
+                           bool(getattr(s, "source_first", False)))
+        text = live_text(pair, above, ellipsis=False)
         if above and not text.startswith(above) and age < float(s.min_interval_s):
             return                          # 放不下上一条译文时，先让它停够时间再盖掉
         shown = text[:MAX_CHARS]
@@ -1554,7 +1552,7 @@ class Engine:
             self._trim = SilenceTrimmer(
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
-        if s.live_caption or s.chatbox_live_asr or streaming_only(self.asr):
+        if s.live_caption or s.partial_translate or streaming_only(self.asr):
             self._caption.begin(deliver=True, show=bool(s.live_caption))
         self._incr.begin()
         try:

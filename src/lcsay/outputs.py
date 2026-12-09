@@ -24,12 +24,13 @@ MAX_CHARS = 144
 LIVE_GAP_S = 1.5
 
 
-def live_text(partial: str, above: str = "", limit: int = MAX_CHARS) -> str:
+def live_text(partial: str, above: str = "", limit: int = MAX_CHARS,
+              ellipsis: bool = True) -> str:
     """流式识别时的气泡内容：还没说完的原文带省略号；放得下就把上一条译文留在上面。
 
     原文太长只留末尾（正在说的那部分）。
     """
-    tail = partial.strip() + "…"
+    tail = partial.strip() + ("…" if ellipsis else "")
     if len(tail) > limit:
         tail = "…" + tail[-(limit - 1):]
     if above and len(above) + 1 + len(tail) <= limit:

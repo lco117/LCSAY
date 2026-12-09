@@ -91,14 +91,16 @@ class FakeSender:
         return True
 
 
-@pytest.mark.parametrize("show_source, expected", [
-    (False, "こんにちは…"),
-    (True, "こんにちは…\n今天天气不错，我们…"),
+@pytest.mark.parametrize("show_source, source_first, expected", [
+    (False, False, "こんにちは"),
+    (True, False, "こんにちは (今天天气不错，我们)"),
+    (True, True, "今天天气不错，我们 (こんにちは)"),
 ])
-def test_chatbox_shows_the_half_translation_then_clears_it(tmp_path, monkeypatch,
-                                                           show_source, expected):
+def test_chatbox_shows_the_half_translation_then_clears_it(tmp_path, monkeypatch, show_source,
+                                                           source_first, expected):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
-    settings = Settings(partial_translate=True, osc_enabled=True, chatbox_live_asr=show_source)
+    settings = Settings(partial_translate=True, osc_enabled=True, show_source=show_source,
+                        source_first=source_first)
     events = []
     engine = Engine(lambda: settings, on_event=lambda n, p: events.append((n, p)))
     sender = FakeSender()

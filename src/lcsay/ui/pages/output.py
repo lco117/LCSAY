@@ -37,8 +37,6 @@ class OutputPage(Page):
         form.add_row("OSC 地址 / 端口",
                      hbox(host, QLabel(":"), port, 12, self.osc_guide_btn, -1))
         form.check("play_sound", "发送时播放提示音")
-        form.check("chatbox_live_asr", "说话时在气泡里实时显示识别到的原文")
-        form.hint("边说边刷新（每 1.5 秒一次，不响提示音），译文好了接着替换。")
         form.spin("chunk_limit", "单条字符上限", 20, 144, 4)
         page_max = form.spin("page_max", None, 1, 40, 1, width=80)
         dwell = form.spin("page_dwell_s", None, 1, 30, 0.5, width=80)

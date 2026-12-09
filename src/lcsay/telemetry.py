@@ -145,7 +145,7 @@ def describe_settings(settings) -> dict:
         "tts": tts, "tts_private": tts and not settings.tts_to_others,
         "tts_echo": tts and settings.tts_echo_suppress,
         "ja_reading": annotated[1], "annotate_inline": any(annotated) and settings.annotate_inline,
-        "live_asr": settings.chatbox_live_asr, "bilingual": settings.second_lang_enabled,
+        "live_asr": settings.partial_translate, "bilingual": settings.second_lang_enabled,
         "vrc_room": settings.vrchat_roster_enabled,
         "vrc_events": settings.vrchat_roster_enabled and settings.vrchat_events_enabled,
     }

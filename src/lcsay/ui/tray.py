@@ -109,7 +109,7 @@ class TrayController(QObject):
         self.actions["speaker"].setChecked(bool(self.ctx.speaker and self.ctx.speaker.active()))
         self.actions["tts"].setText(tr("同声传译"))
         self.actions["tts"].setChecked(self.ctx.settings.tts_enabled)
-        self.actions["pet"].setText(tr("桌宠"))
+        self.actions["pet"].setText(tr("译译"))
         self.actions["pet"].setChecked(self.ctx.settings.pet_enabled)
         self.actions["quit"].setText(tr("退出"))
 

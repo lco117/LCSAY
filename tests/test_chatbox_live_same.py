@@ -16,18 +16,19 @@ def _engine(tmp_path, monkeypatch, **kw):
 
 
 def test_live_text_event_matches_what_would_be_sent(tmp_path, monkeypatch):
-    engine, events = _engine(tmp_path, monkeypatch, chatbox_live_asr=True)
+    engine, events = _engine(tmp_path, monkeypatch, partial_translate=True)
     try:
         engine._screen = ("Hello (你好)", __import__("time").monotonic())
+        engine._partial_dst = "Let's"
         engine.show_live_asr("今天一起")
     finally:
         engine.journal.close()
     live = [p for n, p in events if n == "chatbox_live"]
-    assert live == [{"text": "Hello (你好)\n今天一起…"}]
+    assert live == [{"text": "Hello (你好)\nLet's (今天一起)"}]
 
 
 def test_nothing_live_is_reported_as_empty(tmp_path, monkeypatch):
-    engine, events = _engine(tmp_path, monkeypatch, chatbox_live_asr=False)
+    engine, events = _engine(tmp_path, monkeypatch, partial_translate=False)
     try:
         engine.show_live_asr("今天一起")
     finally:

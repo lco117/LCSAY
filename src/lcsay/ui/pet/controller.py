@@ -408,7 +408,7 @@ class PetController(QObject):
         menu.addSeparator()
         menu.addAction(tr("睡一会儿")).triggered.connect(
             lambda: self.brain.sleep_now(self.clock()))
-        menu.addAction(tr("收起桌宠")).triggered.connect(
+        menu.addAction(tr("收起译译")).triggered.connect(
             lambda: self._set("pet_enabled", False))
         return menu
 

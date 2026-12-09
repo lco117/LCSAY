@@ -84,7 +84,7 @@ def test_menu_labels_and_actions(setup, monkeypatch):
     monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", staticmethod(lambda: True))
     tray.start()
     labels = [a.text() for k, a in tray.actions.items() if k != "toggle"]
-    assert labels == ["显示窗口", "打字说话", "扬声器通道", "同声传译", "桌宠", "退出"]
+    assert labels == ["显示窗口", "打字说话", "扬声器通道", "同声传译", "译译", "退出"]
     events: list[str] = []
     ctx.bridge.engine_event.connect(lambda name, _p: events.append(name))
     for action in tray.actions.values():
