@@ -1389,5 +1389,7 @@
  "播放 / 暂停（放到上面选的设备）": "Abspielen / Pause (auf dem oben gewählten Gerät)",
  "这条音效的文件找不到了（可能被删了）。删掉这条，重新导入原文件。": "Die Datei dieses Sounds wurde nicht gefunden (vielleicht gelöscht). Entferne den Eintrag und importiere die Originaldatei erneut.",
  "上移": "Nach oben",
- "下移": "Nach unten"
+ "下移": "Nach unten",
+ "这条音效自己的音量（和上面的总音量相乘）": "Eigene Lautstärke dieses Sounds (wird mit der Gesamtlautstärke oben multipliziert)",
+ "重置为 100%": "Auf 100 % zurücksetzen"
 }

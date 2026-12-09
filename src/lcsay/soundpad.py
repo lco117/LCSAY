@@ -25,6 +25,7 @@ SYSTEM_DEFAULT = "<系统默认设备>"    # 给「自己听」用：不指定�
 EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg")
 LIMIT = 200                       # 最多导入几条
 NAME_MAX = 40
+VOL_MIN, VOL_MAX = 0.1, 2.0       # 每条音效自己的音量倍数（和总音量相乘）
 CACHE_MAX = 12                    # 解码后的音频最多缓存几条（48 kHz 立体声一分钟约 23 MB）
 MAX_SECONDS = 300                 # 再长的当成不是音效，不收
 
@@ -49,10 +50,20 @@ def clean(items: object) -> list[dict]:
         seen.add(ident)
         name = str(raw.get("name") or "").strip()[:NAME_MAX] or Path(file).stem
         out.append({"id": ident, "name": name, "file": file,
-                    "hotkey": str(raw.get("hotkey") or "").strip()})
+                    "hotkey": str(raw.get("hotkey") or "").strip(),
+                    "volume": clamp_volume(raw.get("volume"))})
         if len(out) >= LIMIT:
             break
     return out
+
+
+def clamp_volume(value: object) -> float:
+    """每条音效的音量倍数：缺省或坏值当 1.0，限在 0.1～2.0。"""
+    try:
+        v = float(value)  # type: ignore[arg-type]
+    except (TypeError, ValueError):
+        return 1.0
+    return round(max(VOL_MIN, min(VOL_MAX, v)), 2) if v == v else 1.0
 
 
 def find(items: list[dict], ident: str) -> dict | None:
@@ -103,7 +114,7 @@ def import_files(sources: Iterable[str | Path], items: list[dict],
             failed.append(src.name)
             continue
         added.append({"id": ident, "name": src.stem[:NAME_MAX] or ident, "file": target.name,
-                      "hotkey": ""})
+                      "hotkey": "", "volume": 1.0})
     return added, failed
 
 
@@ -152,7 +163,7 @@ class _Voice:
             out[:] = 0
             return
         chunk = self.pcm[self.pos:self.pos + frames]
-        out[:len(chunk)] = chunk * self.volume
+        out[:len(chunk)] = (chunk * self.volume).clip(-1.0, 1.0)     # 放大后限幅，不破音
         if len(chunk) < frames:
             out[len(chunk):] = 0
             self.done = True
@@ -262,6 +273,7 @@ class SoundPad:
     def _play(self, item: dict) -> None:
         s = self._settings()
         volume = max(0.0, min(1.0, float(getattr(s, "soundpad_volume", 1.0))))
+        volume *= clamp_volume(item.get("volume"))
         try:
             pcm = self._pcm(item)
         except Exception as exc:  # noqa: BLE001

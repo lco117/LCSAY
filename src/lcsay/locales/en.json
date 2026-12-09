@@ -1389,5 +1389,7 @@
  "播放 / 暂停（放到上面选的设备）": "Play / pause (to the device chosen above)",
  "这条音效的文件找不到了（可能被删了）。删掉这条，重新导入原文件。": "This sound's file can't be found (it may have been deleted). Remove this entry and import the original file again.",
  "上移": "Move up",
- "下移": "Move down"
+ "下移": "Move down",
+ "这条音效自己的音量（和上面的总音量相乘）": "This sound's own volume (multiplied by the master volume above)",
+ "重置为 100%": "Reset to 100%"
 }

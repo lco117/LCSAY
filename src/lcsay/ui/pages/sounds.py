@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QPushButton,
+    QSlider,
     QVBoxLayout,
     QWidget,
 )
@@ -90,6 +91,52 @@ class HotkeyButton(QPushButton):
         if key is None:
             return
         self._finish(canonical(f"{mods}+{key}" if mods else key))
+
+
+class VolumePopup(QFrame):
+    """单条音效的音量：点喇叭按钮弹出，一根 10%～200% 的滑块；松手自动试听一下。"""
+
+    def __init__(self, name: str, volume: float, on_change: Callable[[float], None],
+                 on_release: Callable[[], None], parent: QWidget | None = None) -> None:
+        super().__init__(parent, Qt.WindowType.Popup)
+        self.setProperty("role", "card")
+        self._on_change = on_change
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(14, 12, 14, 12)
+        lay.setSpacing(6)
+        head = QHBoxLayout()
+        title = QLabel(name, self)
+        title.setProperty("role", "h2")
+        self.value = QLabel("", self)
+        head.addWidget(title, 1)
+        head.addWidget(self.value)
+        lay.addLayout(head)
+        self.slider = QSlider(Qt.Orientation.Horizontal, self)
+        self.slider.setRange(round(soundpad.VOL_MIN * 100), round(soundpad.VOL_MAX * 100))
+        self.slider.setValue(round(volume * 100))
+        self.slider.setMinimumWidth(240)
+        self.slider.valueChanged.connect(self._changed)
+        self.slider.sliderReleased.connect(on_release)
+        lay.addWidget(self.slider)
+        ticks = QHBoxLayout()
+        for text in ("10%", "100%", "200%"):
+            label = QLabel(text, self)
+            label.setProperty("role", "hint")
+            ticks.addWidget(label)
+            if text != "200%":
+                ticks.addStretch(1)
+        lay.addLayout(ticks)
+        reset = QPushButton(tr("重置为 100%"), self)
+        reset.clicked.connect(lambda: (self.slider.setValue(100), on_release()))
+        lay.addWidget(reset)
+        self._show_value()
+
+    def _show_value(self) -> None:
+        self.value.setText(f"{self.slider.value()}%")
+
+    def _changed(self, pct: int) -> None:
+        self._show_value()
+        self._on_change(pct / 100)
 
 
 #: 推荐的音效站（只给链接，软件不托管、不推荐具体某条音效）
@@ -300,6 +347,11 @@ class SoundsPage(Page):
         name = QLineEdit(item["name"], row)
         name.setMaxLength(soundpad.NAME_MAX)
         name.editingFinished.connect(lambda i=item["id"], w=name: self._rename(i, w.text()))
+        vol = QPushButton("", row)
+        vol.setMinimumWidth(78)
+        vol.setToolTip(tr("这条音效自己的音量（和上面的总音量相乘）"))
+        self._paint_volume(vol, item.get("volume", 1.0))
+        vol.clicked.connect(lambda _c=False, i=item["id"], b=vol: self._volume_popup(i, b))
         key = HotkeyButton(item["hotkey"], row)
         key.on_change = lambda spec, i=item["id"]: self._set_hotkey(i, spec)
         delete = QPushButton(tr("删除"), row)
@@ -307,6 +359,7 @@ class SoundsPage(Page):
         line.addWidget(play)
         line.addWidget(name, 1)
         line.addWidget(bar)
+        line.addWidget(vol)
         line.addWidget(key)
         for text, step, tip in (("▲", -1, tr("上移")), ("▼", 1, tr("下移"))):
             arrow = QPushButton(text, row)
@@ -316,6 +369,30 @@ class SoundsPage(Page):
             line.addWidget(arrow)
         line.addWidget(delete)
         return row
+
+    @staticmethod
+    def _paint_volume(button: QPushButton, volume: float) -> None:
+        pct = round(soundpad.clamp_volume(volume) * 100)
+        button.setText(f"🔊 {pct}%")
+        button.setStyleSheet("" if pct == 100 else "color: #ffb454;")      # 调过的显眼一点
+
+    def _volume_popup(self, ident: str, button: QPushButton) -> None:
+        items = self.ctx.settings.soundpad_items
+        item = soundpad.find(items, ident)
+        if item is None:
+            return
+
+        def changed(v: float) -> None:
+            item["volume"] = soundpad.clamp_volume(v)
+            self._paint_volume(button, item["volume"])
+            self._store(items)
+
+        pop = VolumePopup(item["name"], item.get("volume", 1.0), changed,
+                          lambda: self.ctx.bridge.post("sound_play", {"id": ident}), self)
+        pop.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        pop.adjustSize()
+        pop.move(button.mapToGlobal(button.rect().bottomLeft()))
+        pop.show()
 
     def _move(self, ident: str, step: int) -> None:
         items = self.ctx.settings.soundpad_items

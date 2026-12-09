@@ -32,8 +32,9 @@ def test_clean_drops_bad_items_and_duplicates():
         {"id": "d", "file": "d.mp3"},                       # 没名字：用文件名
         "垃圾",
     ])
-    assert items == [{"id": "a", "name": "鼓", "file": "a.wav", "hotkey": "ctrl+1"},
-                     {"id": "d", "name": "d", "file": "d.mp3", "hotkey": ""}]
+    assert items == [{"id": "a", "name": "鼓", "file": "a.wav", "hotkey": "ctrl+1",
+                      "volume": 1.0},
+                     {"id": "d", "name": "d", "file": "d.mp3", "hotkey": "", "volume": 1.0}]
     assert soundpad.clean("x") == []
     assert Settings.from_dict({"soundpad_items": [{"id": "z", "file": "z.wav"}]}
                               ).soundpad_items[0]["name"] == "z"
@@ -235,3 +236,26 @@ def test_missing_file_is_detected_and_a_bad_decode_is_reported():
     assert pad.play("a")
     assert wait(lambda: bool(errors))
     assert "鼓" in errors[0]
+
+
+def test_per_sound_volume_is_clamped_multiplied_and_limited():
+    assert soundpad.clamp_volume(None) == 1.0
+    assert soundpad.clamp_volume("坏") == 1.0
+    assert soundpad.clamp_volume(0) == 0.1
+    assert soundpad.clamp_volume(9) == 2.0
+    assert soundpad.clamp_volume(0.456) == 0.46
+    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓", "volume": 1.5}],
+                 soundpad_output="X", soundpad_monitor=False, soundpad_volume=0.5)
+    pad, streams = make_pad(s)
+    assert pad.play("a")
+    assert wait(lambda: len(streams) == 1)
+    out = np.zeros((480, 2), dtype=np.float32)
+    streams[0].callback(out, 480, None, None)
+    assert np.allclose(out, 0.375)                            # 0.5 × 总音量 0.5 × 本条 1.5
+    loud = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓", "volume": 2.0}],
+                    soundpad_output="X", soundpad_monitor=False, soundpad_volume=1.0)
+    pad2, streams2 = make_pad(loud)
+    pad2.play("a")
+    assert wait(lambda: len(streams2) == 1)
+    streams2[0].callback(out, 480, None, None)
+    assert out.max() <= 1.0                                   # 0.5×2.0 刚好 1.0，不会超
