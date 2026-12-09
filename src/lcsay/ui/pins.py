@@ -77,6 +77,8 @@ def feed_pin(window: PinWindow, name: str, payload: object,
         else:
             window.update_caption(str(data.get("stable") or ""),
                                   str(data.get("tentative") or ""))
+    elif name == "partial_translation" and data.get("channel") == "speaker":
+        window.draft_translation(str(data.get("dst") or ""))
     else:
         return False
     return True

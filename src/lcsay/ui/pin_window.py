@@ -224,15 +224,20 @@ class PinFeed(QAbstractListModel):
         target.src_roman = str(meta.get("src_roman") or "")
         target.inline = bool(meta.get("roman_inline"))
         if untranslated:
-            if target.src_roman:
+            if target.draft:                    # 半句译文不能冒充整句的
+                target.dst, target.draft = "", False
+                self._changed(target)
+            elif target.src_roman:
                 self._changed(target)
             return                              # 翻译没出来：只留上面那行原文
+        target.draft = False
         target.dst, target.roman = item, roman
         self._changed(target)
 
     def find_pairable(self, src: str) -> Row | None:
         key = (src or "").strip()
-        waiting = [row for row in self.rows if row.pairable and not row.dst and row.src]
+        waiting = [row for row in self.rows
+                   if row.pairable and (not row.dst or row.draft) and row.src]
         if key:
             for row in waiting:
                 if row.key == key:
@@ -287,6 +292,15 @@ class PinFeed(QAbstractListModel):
         if src == row.src and kind == row.kind:
             return                              # 没变化就不重画
         row.src, row.key, row.kind = src, src, kind
+        self._changed(row)
+
+    def draft_translation(self, text: str) -> None:
+        """正在说的那一行下面先挂半句译文。"""
+        row = self.by_uid(self.live_uid)
+        item = cap_text(" ".join(split_lines(text)))
+        if row is None or not item or item == row.dst:
+            return
+        row.dst, row.draft = item, True
         self._changed(row)
 
     def finish_caption(self, text: str | None = None, line: int = 0) -> int | None:
@@ -808,6 +822,9 @@ class PinWindow(QWidget):
 
     def update_caption(self, stable: str, tentative: str = "") -> None:
         self.feed.update_caption(stable, tentative)
+
+    def draft_translation(self, text: str) -> None:
+        self.feed.draft_translation(text)
 
     def finish_caption(self, text: str | None = None, line: int = 0) -> int | None:
         return self.feed.finish_caption(text, line)

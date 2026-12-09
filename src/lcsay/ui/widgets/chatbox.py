@@ -85,6 +85,7 @@ class BubbleState:
 
     def reset(self) -> None:
         self.live: tuple[str, str] | None = None
+        self.draft = ""                                  # 正在说的这句的半句译文
         self.pending: list[tuple[str, float]] = []       # (定稿原文, 定稿时刻)
         self.message: tuple[str, int, str] | None = None  # (内容, 页数, 附注)
         self.message_at = 0.0
@@ -92,7 +93,7 @@ class BubbleState:
     def caption(self, stable: str, tentative: str, final: bool,
                 now: float | None = None) -> None:
         if final:
-            self.live = None
+            self.live, self.draft = None, ""
             if stable:
                 self.pending.append((stable, time.monotonic() if now is None else now))
         else:
@@ -119,11 +120,13 @@ class BubbleState:
         if phase == "recording" and self.message_at < now - recording_s - 0.5:
             self.message = None                   # 新的一段开始：上一段的内容收起来
         if self.phase in _BUSY and phase not in _BUSY:
-            self.live = None                      # 没定稿就结束了（取消 / 出错）
+            self.live, self.draft = None, ""      # 没定稿就结束了（取消 / 出错）
         self.phase = phase
 
     def view(self) -> View:
         if self.live is not None:
+            if self.draft:                        # 上面译文，下面灰着的是原文
+                return View(SPEAKING, self.draft + "\n", "".join(self.live))
             return View(SPEAKING, *self.live)
         if self.pending:
             return View(WAITING, " ".join(text for text, _at in self.pending))
@@ -390,6 +393,10 @@ class ChatboxBubble(QWidget):
     # ---------- 输入 ----------
     def set_caption(self, stable: str, tentative: str = "", final: bool = False) -> None:
         self.state.caption(stable, tentative, final)
+        self._sync()
+
+    def set_draft(self, text: str) -> None:
+        self.state.draft = text.strip()
         self._sync()
 
     def show_sent(self, text: str, src: str = "", pages: int = 1, note: str = "") -> None:

@@ -169,6 +169,10 @@ class LocalApiController(QObject):
                               text=str(payload.get("src") or ""),
                               translation=str(payload.get("dst") or "")
                               if name == "published" else "")
+        elif name == "partial_translation":
+            self.feed.publish("partial", str(payload.get("channel") or "mic"),
+                              text=str(payload.get("src") or ""),
+                              translation=str(payload.get("dst") or ""))
         elif name in ("caption", "speaker_caption"):
             stable = str(payload.get("stable") or "")
             self.feed.publish("caption", "mic" if name == "caption" else "speaker",

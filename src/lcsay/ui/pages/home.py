@@ -410,6 +410,7 @@ class HomePage(Page):
         self.session.cleared.connect(self._on_cleared)
         self.session.relabelled.connect(self._on_relabelled)
         self.session.caption_changed.connect(self._on_caption)
+        self.ctx.bridge.engine_event.connect(self._on_partial_translation)
         ctx.theme_changed.connect(self._on_theme)
         assert ctx.speaker is not None
         ctx.speaker.listening_changed.connect(self._on_speaker_listening)
@@ -884,6 +885,11 @@ class HomePage(Page):
         self.meter.set_bands(state.get("spectrum") if recording else None)
         self.bubble.set_phase(str(state.get("phase") or ""),
                               float(state.get("recording_s") or 0.0))
+
+    def _on_partial_translation(self, name: str, payload: object) -> None:
+        if name == "partial_translation" and isinstance(payload, dict) \
+                and payload.get("channel") == "mic":
+            self.bubble.set_draft(str(payload.get("dst") or ""))
 
     def _on_caption(self, stable: str, tentative: str, final: bool = False) -> None:
         self.bubble.set_caption(stable, tentative, final)

@@ -155,6 +155,7 @@ class OverlayBar(QObject):
         self._on_disable = on_disable
         self._visible = False
         self._caption = ("", "")
+        self._draft = ""                        # 半句译文（边说边翻）
         self._status = "监听中"                 # msgid；绘制时才 tr
         self._level = 0.0
         self._bands = SILENT                    # 画着的频谱柱：回落比声音慢
@@ -227,6 +228,7 @@ class OverlayBar(QObject):
             self.grip.hide()
             self._visible = False
         self._caption = ("", "")
+        self._draft = ""
         self._level = 0.0
         self._bands = SILENT
 
@@ -245,8 +247,18 @@ class OverlayBar(QObject):
             self._bands = shown
             self.capsule.update()
 
-    def set_caption(self, stable: str, tentative: str = "") -> None:
+    def set_draft(self, text: str) -> None:
+        """半句译文：有它的时候条上显示译文，不显示原文。"""
+        self._draft = text.strip()
+        if self._draft:
+            self.set_caption(self._draft, "", draft=True)
+
+    def set_caption(self, stable: str, tentative: str = "", draft: bool = False) -> None:
         caption = ((stable or "").strip(), (tentative or "").strip())
+        if not caption[0] and not caption[1]:
+            self._draft = ""
+        elif self._draft and not draft:
+            return
         if caption == self._caption:
             return
         self._caption = caption
@@ -329,7 +341,13 @@ class OverlayDriver(QObject):
             return
         if name == "caption" and self.ctx.settings.overlay_enabled:
             data = payload if isinstance(payload, dict) else {}
+            if data.get("final"):
+                self.bar.set_draft("")
             self.bar.set_caption(str(data.get("stable") or ""), str(data.get("tentative") or ""))
+        elif name == "partial_translation" and self.ctx.settings.overlay_enabled:
+            data = payload if isinstance(payload, dict) else {}
+            if data.get("channel") == "mic":
+                self.bar.set_draft(str(data.get("dst") or ""))
 
     def on_state(self, state: dict) -> None:
         if self._closed:

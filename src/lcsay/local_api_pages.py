@@ -47,7 +47,7 @@ root.setProperty("--align", align);
 root.setProperty("--text", q.get("align") || "center");
 const box = document.getElementById("box"), err = document.getElementById("err");
 box.style.fontSize = num("size", 36, 12, 120) + "px";
-const live = {};
+const live = {}, said = {}, draft = {};
 
 function row(channel, text, source, isLive) {
   const el = document.createElement("div");
@@ -82,10 +82,16 @@ stream.onmessage = (message) => {
   if (!channels.includes(e.channel)) return;
   if (e.type === "translation") { show(row(e.channel, e.translation || e.text,
                                            e.translation ? e.text : "", false)); return; }
-  if (e.type !== "caption" || !showLive) return;
+  if (!showLive) return;
+  if (e.type === "partial") { draft[e.channel] = e.translation; }
+  else if (e.type !== "caption") return;
+  else if (e.final) delete draft[e.channel];
+  else said[e.channel] = e.text;
   drop(e.channel);
-  if (!e.final && e.text) { live[e.channel] = row(e.channel, e.text, "", true);
-                            box.appendChild(live[e.channel]); }
+  const text = said[e.channel], half = draft[e.channel];
+  if (e.final || !(text || half)) { delete said[e.channel]; return; }
+  live[e.channel] = row(e.channel, half || text, half ? text : "", true);
+  box.appendChild(live[e.channel]);
 };
 </script>
 """

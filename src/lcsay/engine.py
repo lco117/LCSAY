@@ -46,6 +46,7 @@ from .incr import HELD, IncrementalTranslator
 from .journal import Journal
 from .outputs import (
     CHATBOX_INPUT,
+    MAX_CHARS,
     ChatboxSender,
     HistoryLog,
     OscConfig,
@@ -53,6 +54,7 @@ from .outputs import (
     paste_text,
     set_clipboard,
 )
+from .partial import PartialTranslator
 from .playback import Player
 from .router import ChannelRouter
 from .settings import parse_hotwords
@@ -73,6 +75,7 @@ PHASE_ERROR = "error"
 
 EDIT_JOIN_S = 5.0                 # 上一次修正收尾最多等这么久
 LIVE_KEEP_S = 20.0                # 流式识别时，这么新的上一条译文留在气泡上面
+PARTIAL_TIMEOUT_S = 5.0           # 半句译文过时得快，别让它挂太久
 AUTO_STEP_MS = {"vulkan": 400, "cpu": 900, SENSEVOICE: 900}
 #: 实时字幕预览解码的占用上限（定稿不受限）。实测（137 s 回放，Qwen3-ASR vulkan）：
 #: 0.2 把识别累计时间从 47.7 s 降到 35.7 s，首字 / 定稿延迟中位数不变、整段错字率不变。
@@ -190,11 +193,13 @@ class CaptionService:
         stable, tentative = self._engine._recognized(stable), self._engine._recognized(tentative)
         self.stable, self.tentative = stable, tentative
         self._engine.show_live_asr(stable + tentative)
+        self._engine.offer_partial("mic", stable, tentative)
         if self.show:
             self._engine.emit("caption", {"stable": stable, "tentative": tentative,
                                           "final": False})
 
     def _on_final(self, text: str, audio: np.ndarray | None = None) -> None:
+        self._engine.finish_partial("mic")
         text = self._engine._recognized((text or "").strip())
         self.stable, self.tentative = text, ""
         if text:
@@ -242,6 +247,10 @@ class Engine:
         # 只缓存最老的三个，防止用户反复改语言时连接泄漏。
         self._translators: dict[tuple, object] = {}
         self._caption = CaptionService(self)
+        #: 边说边翻（开关关着时什么都不做）
+        self._partial = PartialTranslator(self._translate_partial, self._on_partial_translation)
+        self._partial_dst = ""                 # 我这一句目前的半句译文
+        self._partial_src = ""                 # 对应时刻识别到的原文
         self._incr = IncrementalTranslator(
             translator_factory=self.get_translator,
             config_provider=settings_provider,
@@ -538,17 +547,48 @@ class Engine:
             "args": [sent, True, bool(s.play_sound)],
         }
 
+    # ---------- 边说边翻 ----------
+    def offer_partial(self, channel: str, stable: str, tentative: str) -> None:
+        if self.settings().partial_translate:
+            self._partial.offer(channel, stable, tentative)
+
+    def finish_partial(self, channel: str) -> None:
+        self._partial.finish(channel)
+        if channel == "mic":
+            self._partial_dst = self._partial_src = ""
+
+    def _translate_partial(self, channel: str, text: str) -> str | None:
+        """半句的翻译：单独一个翻译器实例，时限短，不影响定稿那条路。"""
+        s = copy.copy(self._incr._variant_for(channel) or self.settings())
+        s.timeout_s = min(float(s.timeout_s), PARTIAL_TIMEOUT_S)
+        translator = self.get_translator(s, purpose="partial")
+        translator.deadline = time.monotonic() + s.timeout_s
+        result = translator.translate_window(text)
+        return result[1] if result else None
+
+    def _on_partial_translation(self, channel: str, src: str, dst: str) -> None:
+        if channel == "mic":
+            self._partial_dst = dst
+            self.show_live_asr(self._partial_src or src)
+        self.emit("partial_translation", {"channel": channel, "src": src, "dst": dst})
+
     def show_live_asr(self, partial: str) -> None:
-        """麦克风还在说：开了开关就把识别到的原文刷进气泡。"""
+        """麦克风还在说：把半句译文（开了边说边翻）或识别到的原文刷进气泡。"""
         s = self.settings()
-        if not (s.osc_enabled and s.chatbox_live_asr) or not partial.strip():
+        self._partial_src = partial
+        draft = self._partial_dst if s.partial_translate else ""
+        if not s.osc_enabled or not partial.strip() or not (draft or s.chatbox_live_asr):
             return
         if self._edit is not None and self._edit.active:
             return
         sent, at = self._screen
         age = time.monotonic() - at
         above = sent if sent and age < LIVE_KEEP_S else ""
-        text = live_text(partial, above)
+        text = live_text(draft or partial, above)
+        if draft and s.chatbox_live_asr:                    # 两个都开：译文下面带原文
+            both = f"{live_text(draft)}\n{live_text(partial)}"
+            if len(both) <= MAX_CHARS:
+                text = both
         if above and not text.startswith(above) and age < float(s.min_interval_s):
             return                          # 放不下上一条译文时，先让它停够时间再盖掉
         self._sender(s).live(text)
@@ -611,19 +651,20 @@ class Engine:
         return self._osc
 
     # ---------- 模型 ----------
-    def get_translator(self, settings=None):
+    def get_translator(self, settings=None, purpose: str = ""):
         """按当前配置返回翻译器；端点没变就复用同一个（一条 keep-alive 池）。"""
         s = settings or self.settings()
         key = (s.engine, s.base_url, s.model, s.api_key, s.user_agent, s.source_lang,
                s.target_lang, float(s.timeout_s), bool(s.bili_mode), s.translate_proxy,
-               s.deepl_api_key, s.google_api_key, s.active_style)
+               s.deepl_api_key, s.google_api_key, s.active_style, purpose)
         with self._load_lock:
             cached = self._translators.get(key)
             if cached is not None:
-                self._translator = cached
-                self._translator_key = key
+                if not purpose:
+                    self._translator = cached
+                    self._translator_key = key
                 return cached
-            if len(self._translators) >= 6:
+            if len(self._translators) >= 8:
                 old_key, old = next(iter(self._translators.items()))
                 self._translators.pop(old_key, None)
                 try:
@@ -632,8 +673,9 @@ class Engine:
                     pass
             built = build_translator(s)
             self._translators[key] = built
-            self._translator = built
-            self._translator_key = key
+            if not purpose:
+                self._translator = built
+                self._translator_key = key
             return built
 
     def load(self, warmup: bool = True) -> dict:
@@ -983,6 +1025,7 @@ class Engine:
         tentative = self._recognized(tentative, "speaker")
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
                                       "final": False})
+        self.offer_partial("speaker", stable, tentative)
 
     def _on_speaker_final(self, text: str, audio: np.ndarray | None = None,
                           infer_ms: float = 0.0) -> None:
@@ -991,6 +1034,7 @@ class Engine:
         投递走 `feed_sentence(channel="speaker")` —— 和麦克风那条完全同一条路
         （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
         """
+        self.finish_partial("speaker")
         text = self._recognized((text or "").strip(), "speaker")
         extra = self._record("speaker", text, audio) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
@@ -1783,6 +1827,7 @@ class Engine:
             pass
         self.player.stop()
         self.tts.close()
+        self._partial.stop()
         self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:
             self.end_speaker()

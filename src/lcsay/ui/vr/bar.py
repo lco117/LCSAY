@@ -30,6 +30,7 @@ class VrBar(QObject):
         self.visible = False
         self.dirty = True
         self._caption = ("", "")
+        self._draft = ""                    # 半句译文（边说边翻）
         self._status = "监听中"
         self._level = 0.0
         self._bands = SILENT
@@ -49,6 +50,7 @@ class VrBar(QObject):
     def _hide(self) -> None:
         self.visible = False
         self._caption = ("", "")
+        self._draft = ""
         self._level = 0.0
         self._bands = SILENT
         self._idle_since = None
@@ -60,11 +62,21 @@ class VrBar(QObject):
             self.dirty = True
 
     def _on_event(self, name: str, payload: object) -> None:
-        if name != "caption" or not self.ctx.settings.vr_bar_enabled:
+        if name not in ("caption", "partial_translation") or not self.ctx.settings.vr_bar_enabled:
             return
         data = payload if isinstance(payload, dict) else {}
-        caption = (str(data.get("stable") or "").strip(),
-                   str(data.get("tentative") or "").strip())
+        if name == "partial_translation":
+            if data.get("channel") != "mic":
+                return
+            self._draft = str(data.get("dst") or "").strip()
+            caption = (self._draft, "")
+        else:
+            caption = (str(data.get("stable") or "").strip(),
+                       str(data.get("tentative") or "").strip())
+            if data.get("final") or caption == ("", ""):
+                self._draft = ""
+            elif self._draft:                   # 有半句译文时条上显示译文
+                return
         if caption != self._caption:
             self._caption = caption
             self._show()

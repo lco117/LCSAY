@@ -30,8 +30,10 @@ OBS →来源 → 浏览器，地址用界面上「复制字幕页地址」得�
 ```json
 {"type": "translation", "channel": "speaker", "ts": 1781000000.0, "text": "こんばんは", "translation": "晚上好"}
 {"type": "caption", "channel": "mic", "ts": 1781000001.0, "text": "今天晚上要不要", "final": false}
+{"type": "partial", "channel": "mic", "ts": 1781000001.5, "text": "今天晚上要不要，", "translation": "今夜、"}
 ```
 
+`partial` 是话还没说完时的半句译文，只有打开「边说边翻」才有；定稿后以 `translation` 为准。
 没翻出来的句子 `translation` 为空。`GET /v1/recent` 给最近 100 条 `translation`。
 
 ## 翻译
