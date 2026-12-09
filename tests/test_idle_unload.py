@@ -71,3 +71,26 @@ def test_controller_waits_the_full_time(qtbot, tmp_path, monkeypatch):
     assert not models.check_idle(2001)
     assert models.check_idle(2001 + 600)
     assert done.wait(5)
+
+
+def test_manual_unload_frees_the_model_and_resumes_the_speaker_later(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.controllers import ModelController
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+
+    class FakeEngine:
+        asr = object()
+        asr_info: dict = {}                            # noqa: RUF012
+
+        def unload(self):
+            self.asr = None
+
+    ctx = AppContext(Settings())
+    ctx.engine = engine = FakeEngine()
+    ctx.speaker = type("S", (), {"active": lambda self: True})()
+    models = ModelController(ctx, parent=ctx)
+    assert models.unload() is True and engine.asr is None
+    assert models._resume_speaker is True
+    assert models.unload() is False                     # 已经卸了

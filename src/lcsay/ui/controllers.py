@@ -173,6 +173,20 @@ class ModelController(QObject):
             self.ctx.bridge.post("speaker_state", {"on": False, "quiet": True})
         model_cleanup.delete_asr(self.ctx.settings.asr_backend)
 
+    def unload(self) -> bool:
+        """手动把识别模型从内存里卸掉；扬声器通道开着的话，下次加载完接上。"""
+        engine = self.ctx.engine
+        if self.loading or engine is None or engine.asr is None:
+            return False
+        speaker = self.ctx.speaker
+        if speaker is not None and speaker.active():
+            self._resume_speaker = True
+        engine.unload()
+        self.ctx.bridge.post("speaker_state", {"on": False, "quiet": True})
+        self.refresh()
+        self.ctx.flash(tr("识别模型已从内存卸载；下次说话时自动加载"))
+        return True
+
     # ---------- 加载 ----------
     def start_load(self, auto: bool = False, force: bool = False) -> None:
         """后台加载 ASR 会话（vulkan 首次约 3 s，cpu 约 0.7 s）。"""

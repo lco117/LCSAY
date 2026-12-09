@@ -347,11 +347,14 @@ class AsrPage(Page):
         self.cancel_btn.clicked.connect(self.models.cancel_download)
         self.load_btn = QPushButton(tr("加载模型"), card)
         self.load_btn.clicked.connect(lambda: self.models.start_load())
+        self.unload_btn = QPushButton(tr("卸载"), card)
+        self.unload_btn.setToolTip(tr("从内存里卸掉，模型文件还在"))
+        self.unload_btn.clicked.connect(lambda: self.models.unload())
         self.delete_btn = delete_button(self.ctx, card, self.models.delete_model,
                                         self.models.refresh)
         row_holder = QWidget(card)
         row_holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
-                                  self.delete_btn, -1))
+                                  self.unload_btn, self.delete_btn, -1))
         form.add_full(row_holder)
         self.progress = QProgressBar(card)
         self.progress.setRange(0, 100)
@@ -388,6 +391,10 @@ class AsrPage(Page):
         backend = self.ctx.settings.asr_backend
         online = backend == "edge"
         self.delete_btn.setVisible(not online)
+        engine = self.ctx.engine
+        self.unload_btn.setVisible(not online)
+        self.unload_btn.setEnabled(engine is not None and engine.asr is not None
+                                   and not self.models.loading)
         self.delete_btn.setEnabled(not v.can_cancel and not self.models.loading
                                    and asr_deletable(backend))
         show_path(self.path_label, "" if online else asr_location(backend))

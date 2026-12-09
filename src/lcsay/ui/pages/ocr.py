@@ -81,10 +81,14 @@ class OcrPage(Page):
         self.cancel_btn.clicked.connect(self._cancel_download)
         self.load_btn = QPushButton(tr("加载模型"), model)
         self.load_btn.clicked.connect(self._load)
+        self.unload_btn = QPushButton(tr("卸载"), model)
+        self.unload_btn.setToolTip(tr("从内存里卸掉，模型文件还在"))
+        self.unload_btn.setEnabled(False)
+        self.unload_btn.clicked.connect(self._unload)
         self.delete_btn = delete_button(ctx, model, self._delete_models, self.refresh_labels)
         holder = QWidget(model)
         holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
-                              self.delete_btn, -1))
+                              self.unload_btn, self.delete_btn, -1))
         mform.add_full(holder)
         self.progress = QProgressBar(model)
         self.progress.setRange(0, 100)
@@ -152,6 +156,7 @@ class OcrPage(Page):
         # 下载完就变灰：按钮该灰的时候得真的点不动
         self.download_btn.setEnabled(not installed and not self._downloading)
         self.load_btn.setEnabled(installed and not loaded)
+        self.unload_btn.setEnabled(bool(loaded))
         self.progress.setValue(100 if installed else round(self._percent))
         self.state_label.setText(self.ctx.last_ocr_result or tr("还没有识别过"))
 
@@ -195,6 +200,14 @@ class OcrPage(Page):
         self.download_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
         self.ctx.flash(tr("正在下载图像识别模型（约 29.6 MB）…"))
+
+    def _unload(self) -> None:
+        engine = self.ctx.engine
+        if engine is None:
+            return
+        engine.unload_ocr_models()
+        self.refresh_labels()
+        self.ctx.flash(tr("图像识别模型已从内存卸载"))
 
     def _cancel_download(self) -> None:
         """中断：`.part` 留着，下次续传。"""
