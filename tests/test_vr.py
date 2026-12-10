@@ -644,6 +644,7 @@ def _point_at_window(rig, window, widget):
 
 
 def test_window_can_be_summoned_and_clicked_in_game(rig, window, qtbot):
+    rig.ctx.settings.vr_window_overhead = True
     rig.vr.attach(window)
     rig.vr.start()
     _raise_hand_overhead(rig)
@@ -658,6 +659,36 @@ def test_window_can_be_summoned_and_clicked_in_game(rig, window, qtbot):
     rig.backend.open = True                               # 打开 SteamVR 菜单就收掉
     rig.vr.frame()
     assert not rig.vr.panel.is_open and (window.width(), window.height()) == (1200, 820)
+
+
+def _hands(rig, span, pressed=True):
+    rig.backend.hands = {"left": (-span / 2, 1.3, -0.4), "right": (span / 2, 1.3, -0.4)}
+    rig.backend.pressed = {"left": pressed, "right": pressed}
+    rig.vr.frame()
+
+
+def test_two_hands_pull_the_window_open_and_fold_it(rig, window, ctx):
+    rig.vr.attach(window)
+    rig.vr.start()
+    _hands(rig, 0.1)
+    assert not rig.vr.panel.is_open                       # 只是靠拢扣住，还没拉
+    _hands(rig, 0.6)
+    _hands(rig, 0.8)
+    assert rig.vr.panel.is_open and rig.vr.panel.panel.width == pytest.approx(1.28)
+    _hands(rig, 0.8, pressed=False)
+    assert rig.vr.panel.is_open and ctx.settings.vr_window_width == pytest.approx(1.28)
+    _hands(rig, 0.8)
+    _hands(rig, 0.2)
+    assert not rig.vr.panel.is_open and window.width() == 1200
+
+
+@pytest.mark.parametrize("start, end", [(0.4, 0.8), (0.1, 0.18)])
+def test_two_hands_ignore_other_motions(rig, window, start, end):
+    rig.vr.attach(window)
+    rig.vr.start()
+    _hands(rig, start)
+    _hands(rig, end)
+    assert not rig.vr.panel.is_open
 
 
 def test_pet_shows_in_view_and_keeps_the_last_translation(rig, ctx):

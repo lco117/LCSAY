@@ -18,7 +18,9 @@ from ...vr.openvr_api import WINDOW_KEY
 from .mirror import RENDER_SCALE, WindowMirror
 from .ocr import ACCENT, POINTER_TILT_DEG
 
-WIDTH_M = 1.2
+#: 两手拉开多远对应多宽：窗口宽 = 两手距离 × 这个数
+WIDTH_PER_SPAN = 1.6
+MIN_WIDTH_M, MAX_WIDTH_M = 0.5, 2.4
 DISTANCE_M = 1.0
 DROP_M = 0.1
 REFRESH_S = 1 / 8
@@ -57,7 +59,7 @@ class VrWindow:
         self.is_open = self._down = False
         self.panel = None
 
-    def open(self, mirror: WindowMirror, hand: str) -> bool:
+    def open(self, mirror: WindowMirror, hand: str, width_m: float) -> bool:
         backend = self.backend
         if backend is None:
             return False
@@ -66,16 +68,29 @@ class VrWindow:
             return False
         self.mirror, self.hand = mirror, hand
         mirror.enter()
-        width, height = mirror.logical_size()
-        self.panel = geometry.Panel(geometry.in_front(hmd, DISTANCE_M, DROP_M), WIDTH_M,
-                                    WIDTH_M * height / width)
-        backend.place_absolute(self.handle, self.panel.matrix, self.panel.width)
+        self.panel = geometry.Panel(geometry.in_front(hmd, DISTANCE_M, DROP_M), 1.0, 1.0)
+        self.resize(width_m)
         self.is_open = True
         self._armed = self._down = False
         self._cursor = None
         self._draw()
         backend.set_visible(self.handle, True)
         return True
+
+    def resize(self, width_m: float) -> float:
+        """改宽度（高按窗口比例），位置不动；返回实际用的宽度。"""
+        assert self.panel is not None and self.mirror is not None
+        width_m = max(MIN_WIDTH_M, min(MAX_WIDTH_M, width_m))
+        width, height = self.mirror.logical_size()
+        self.panel = geometry.Panel(self.panel.matrix, width_m, width_m * height / width)
+        self.backend.place_absolute(self.handle, self.panel.matrix, width_m)
+        return width_m
+
+    def hold(self) -> None:
+        """扳机另有用处（双手手势）：按着的点击作废，松开之前不再认。"""
+        if self._down and self.mirror is not None:
+            self.mirror.pointer("up", -1000, -1000)
+        self._down = self._armed = False
 
     def close(self) -> None:
         if not self.is_open:

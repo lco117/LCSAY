@@ -3,6 +3,7 @@
 - 耳边 + 扳机：开始 / 结束说话（主热键）
 - 额头前 + 扳机：VR 里框选翻译
 - 头顶上方 + 扳机：在游戏里叫出 / 收起软件窗口
+- 双手靠拢扣住扳机再拉开 / 分开扣住再合拢：同上，拉开时两手距离决定窗口大小
 
 坐标用 OpenVR 的约定：米；头显本地系 +x 右、+y 上、-z 前。
 """
@@ -131,3 +132,60 @@ class EarGesture:
                 self._last_fire = now
                 events.append(GestureEvent(FIRE, hand, zone))
         return events
+
+
+#: 两手相距不到这么远算「靠拢」，超过 `APART` 算「分开」（米）
+TOGETHER = 0.3
+APART = 0.45
+#: 靠拢起手后至少拉开这么多才算数
+PULL_MIN = 0.15
+
+PULL = "pull"                  # 正在拉开：`span` 是两手此刻的距离
+PULL_END = "pull_end"          # 拉开后松手
+FOLD = "fold"                  # 从分开合到一起：收起
+
+
+class TwoHandPull:
+    """双手同时扣住扳机：靠拢起手往两边拉 = 展开，分开起手往中间合 = 收起。
+
+    `engaged` 为真时这两下扳机归它，别再当成点击或别的手势。
+    """
+
+    def __init__(self) -> None:
+        self.engaged = False
+        self._held = False
+        self._start: float | None = None        # 起手时两手距离；None = 这一次不认
+        self._pulling = False
+
+    def reset(self) -> None:
+        self.__init__()
+
+    def update(self, hmd: Matrix34 | None, hands: Mapping[str, Vec3 | None],
+               triggers: Mapping[str, bool]) -> tuple[str, float] | None:
+        both = all(triggers.get(hand) for hand in HANDS)
+        positions = [hands.get(hand) for hand in HANDS]
+        if not both:
+            ended = self._pulling
+            span = 0.0
+            self._held = self._pulling = self.engaged = False
+            self._start = None
+            return (PULL_END, span) if ended else None
+        if hmd is None or any(p is None for p in positions):
+            return None
+        span = math.dist(tuple(positions[0]), tuple(positions[1]))
+        if not self._held:                      # 刚凑齐两个扳机
+            self._held = True
+            ahead = all(sum(hmd[r][2] * (p[r] - hmd[r][3]) for r in range(3)) < 0
+                        for p in positions)     # 两手都在身前
+            self._start = span if ahead and (span < TOGETHER or span > APART) else None
+            self.engaged = self._start is not None
+            return None
+        if self._start is None:
+            return None
+        if self._start < TOGETHER:
+            self._pulling = self._pulling or span - self._start >= PULL_MIN
+            return (PULL, span) if self._pulling else None
+        if span < TOGETHER:
+            self._start = None                  # 只收一次
+            return (FOLD, span)
+        return None

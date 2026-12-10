@@ -27,7 +27,7 @@ from .mirror import BLOCKED, TOO_LONG, TextRequest, WindowMirror, apply_text
 from .ocr import POINTER_TILT_DEG, VrOcr
 from .pet import VrPet
 from .speaker import VrSpeakerPanel
-from .window import VrWindow
+from .window import WIDTH_PER_SPAN, VrWindow
 
 log = logging.getLogger("ui.vr")
 
@@ -72,6 +72,8 @@ class VrController(QObject):
         self.uploader: Any = None
         self.bar = VrBar(ctx, clock=clock, parent=self)
         self.gesture = gesture.EarGesture(ctx.settings.vr_ear_radius)
+        self.pull = gesture.TwoHandPull()
+        self._pull_sized = False                # 这一次拉开已经把窗口展开了
         self.ocr = VrOcr(ctx, self._submit, clock=clock)
         self.speaker = VrSpeakerPanel(ctx, self._submit, clock=clock, parent=self)
         self.pet = VrPet(ctx, self._submit, clock=clock, parent=self)
@@ -118,7 +120,7 @@ class VrController(QObject):
         s = self.ctx.settings
         self.gesture.radius = s.vr_ear_radius
         self.gesture.forehead_radius = s.vr_ocr_radius if s.vr_ocr_enabled else 0.0
-        self.gesture.top_radius = gesture.TOP_RADIUS if s.vr_window_enabled else 0.0
+        self.gesture.top_radius = gesture.TOP_RADIUS if s.vr_window_overhead else 0.0
         if not s.vr_enabled:
             self._detect.stop()
             self.disconnect_vr()
@@ -133,7 +135,7 @@ class VrController(QObject):
             self._guard(self._place_bar)
             self.bar.dirty = True
             self.speaker.apply()
-            if not s.vr_window_enabled:
+            if not (s.vr_window_pull or s.vr_window_overhead):
                 self._guard(self.panel.close)
 
     def recenter_speaker(self) -> None:
@@ -267,15 +269,18 @@ class VrController(QObject):
     def _gesture(self) -> None:
         backend = self.backend
         s = self.ctx.settings
-        wanted = (s.vr_gesture_enabled or s.vr_ocr_enabled or s.vr_window_enabled
-                  or self.panel.is_open)
+        wanted = (s.vr_gesture_enabled or s.vr_ocr_enabled or s.vr_window_pull
+                  or s.vr_window_overhead or self.panel.is_open)
         if not wanted or backend.dashboard_open():
             self.gesture.reset()                # 仪表盘开着时扳机是用来点界面的
+            self.pull.reset()
             return
         hmd, hands = backend.poses()
         triggers = backend.triggers()
         pulled = [hand for hand, on in triggers.items() if on and not self._pulled.get(hand)]
         self._pulled = dict(triggers)
+        if s.vr_window_pull and self._two_hands(hmd, hands, triggers):
+            return
         for event in self.gesture.update(hmd, hands, triggers, self.clock()):
             brow = event.target == gesture.BROW
             top = event.target == gesture.OVERHEAD
@@ -302,9 +307,44 @@ class VrController(QObject):
         self.panel.step(triggers)
         self.ocr.step(triggers)
 
+    def _two_hands(self, hmd: list | None, hands: dict, triggers: dict[str, bool]) -> bool:
+        """双手拉开 / 合拢。返回 True 表示扳机这会儿归这个手势。"""
+        if self.ocr.picking or self.mirror is None:
+            return False
+        event = self.pull.update(hmd, hands, triggers)
+        if self.pull.engaged:
+            self.panel.hold()
+            self.gesture.reset()
+        if event is None:
+            return self.pull.engaged
+        kind, span = event
+        if kind == gesture.PULL:
+            if not self._pull_sized:            # 刚拉出来：按现在的位置重新摆到面前
+                self.panel.close()
+                if not self.panel.open(self.mirror, "right", span * WIDTH_PER_SPAN):
+                    return True
+                log.info("VR：双手拉开窗口")
+                self._buzz(0.08)
+                self.panel.hold()
+                self._pull_sized = True
+            self.ctx.settings.vr_window_width = self.panel.resize(span * WIDTH_PER_SPAN)
+            self.panel.step(triggers)           # 边拉边出画面
+        elif kind == gesture.PULL_END:
+            self._pull_sized = False
+            self.ctx.schedule_save()
+        elif kind == gesture.FOLD and self.panel.is_open:
+            self.panel.close()
+            self._buzz(0.08)
+        return True
+
+    def _buzz(self, seconds: float) -> None:
+        for hand in gesture.HANDS:
+            self.backend.haptic(hand, seconds, 0.8)
+
     def _pet_clicked(self, hmd: list, pulled: list[str]) -> bool:
         """指着译译扣扳机 = 叫出 / 收起窗口。"""
-        if not self.ctx.settings.vr_window_enabled:
+        s = self.ctx.settings
+        if not (s.vr_window_pull or s.vr_window_overhead):
             return False
         matrices = self.backend.hand_matrices()
         for hand in pulled:
@@ -322,7 +362,7 @@ class VrController(QObject):
             self.panel.close()
         elif self.mirror is not None and self.ocr.state != "picking":
             log.info("VR：游戏里叫出窗口")
-            self.panel.open(self.mirror, hand)
+            self.panel.open(self.mirror, hand, self.ctx.settings.vr_window_width)
 
     def _window_events(self) -> None:
         """游戏里那块窗口弹出的虚拟键盘，结果回在它自己的事件里。"""

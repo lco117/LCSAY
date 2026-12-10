@@ -42,8 +42,9 @@ class VrPage(Page):
 
         card = Card("游戏里叫出窗口", parent=self)
         form = self._form(card)
-        form.check("vr_window_enabled", "手柄举过头顶扣扳机：叫出 / 收起软件窗口")
-        form.hint("不用开 SteamVR 菜单。指着扣扳机点按，按住上下拖可以滚动；开着译译时指着它扣扳机也行。游戏同样会收到这些扳机。")  # noqa: E501
+        form.check("vr_window_pull", "双手扣住扳机拉开：展开软件窗口；合拢：收起")
+        form.check("vr_window_overhead", "手柄举过头顶扣扳机：叫出 / 收起软件窗口")
+        form.hint("不用开 SteamVR 菜单。两手靠拢扣住扳机往两边拉，拉多开窗口就多大；两手分开扣住往中间合就收起。指着扣扳机点按，按住上下拖可以滚动。游戏同样会收到这些扳机。")  # noqa: E501
         self.body.addWidget(card)
 
         card = Card("VR 里的译译", parent=self)
