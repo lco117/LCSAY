@@ -6,8 +6,8 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer
-from PySide6.QtGui import QKeyEvent
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRectF, Qt, QTimer
+from PySide6.QtGui import QColor, QKeyEvent, QPainter, QPen
 from PySide6.QtWidgets import (
     QFileDialog,
     QFrame,
@@ -237,7 +237,7 @@ class DropZone(QFrame):
         super().__init__(parent)
         self._on_files = on_files
         self._on_browse = on_browse
-        self.setProperty("role", "drop")
+        self._over = False
         self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         lay = QVBoxLayout(self)
@@ -249,17 +249,40 @@ class DropZone(QFrame):
         sub.setProperty("role", "hint")
         sub.setAlignment(Qt.AlignmentFlag.AlignCenter)
         sub.setWordWrap(True)
-        lay.addWidget(self.title)
-        lay.addWidget(sub)
+        for label in (self.title, sub):
+            label.setStyleSheet("background: transparent;")
+            lay.addWidget(label)
+
+    def paintEvent(self, event) -> None:
+        """虚线框自己画：样式表画圆角虚线时四个角是实线、直边时有时无。"""
+        over = self._over
+        accent = QColor(current_tokens().accent)
+        fill, line = QColor(accent), QColor(accent)
+        fill.setAlpha(40 if over else 22 if self.underMouse() else 12)
+        line.setAlpha(255 if over else 210 if self.underMouse() else 165)
+        pen = QPen(line, 2.0 if over else 1.5)
+        pen.setDashPattern([5, 4])
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(pen)
+        painter.setBrush(fill)
+        painter.drawRoundedRect(QRectF(self.rect()).adjusted(1, 1, -1, -1), 12, 12)
+
+    def enterEvent(self, event) -> None:
+        self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        self.update()
+        super().leaveEvent(event)
 
     def _local_files(self, event) -> list[str]:
         return [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
 
     def _set_over(self, over: bool) -> None:
         """拖着文件悬在框上时换成亮一些的样子。"""
-        self.setProperty("over", over)
-        self.style().unpolish(self)
-        self.style().polish(self)
+        self._over = over
+        self.update()
         self.title.setText(tr("松开即导入") if over else tr("拖音频文件到这里，或点击选择"))
 
     def dragEnterEvent(self, event) -> None:
