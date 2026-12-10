@@ -310,7 +310,7 @@ def main() -> int:
             page(key, live=key == "home" and not table)
             if table:                   # 表格那张展开一行，让详情看得见
                 home = window.current_page
-                home._on_row_clicked(home.model.index(1, 0))
+                home._on_row_double_clicked(home.model.index(1, 0))
             save(window, name)
             if name == "ui-dark-stats.png":         # 统计页一屏放不下：再拍下半截
                 area = window.current_page.findChild(QScrollArea)

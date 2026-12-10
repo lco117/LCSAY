@@ -131,8 +131,8 @@ translation.
 
 ![Translation table](assets/ui-dark-table.png)
 
-- Click a row to expand its details (original, translation, pinyin, the exact chatbox payload);
-  click again or press Esc to close
+- Click selects a row (Ctrl+C copies it); double-click expands its details (original, translation, pinyin, the exact chatbox payload);
+  double-click again or press Esc to close
 - The search box filters on original or translation (display only; the footer still reports the
   true total)
 - Select rows and press **Ctrl+C** to copy original / translation
@@ -476,6 +476,7 @@ The settings people actually touch:
 | `merge_below_chars` | `50` | If the previous message is shorter than this, append to it |
 | `min_interval_s` | `3.5` | Minimum dwell per chatbox message (too small = messages overwrite each other) |
 | `timeout_s` | `12` | Total time limit per translated sentence (seconds) |
+| `translate_enabled` | `true` | Off = what you say is sent as recognized, untranslated (speaker channel and screen translation are unaffected) |
 | `show_source` | `true` | Append "(original)" after the translation |
 | `pinyin_enabled` | `false` | Pinyin for Chinese translations in the bubble |
 | `check_updates` | `true` | Automatic update check |
@@ -513,7 +514,7 @@ Choose "DeepL" or "Google Translate" in the engine list, enter your own API key 
 
 ### Keyless backup engines
 
-The engine list also has Microsoft Edge, Google web, Bing web and Tencent TranSmart, none of which
+The engine list also has Microsoft Edge, Google web and Bing web, none of which
 needs a key. They are not officially offered APIs: no guarantees, they may rate-limit or stop
 working at any time, and hotwords, context and output styles do not apply. Bing has to load a web
 page first to get a token, so it is slower.

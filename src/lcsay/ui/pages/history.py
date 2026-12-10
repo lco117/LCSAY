@@ -14,7 +14,7 @@ from ..history.player import PlayerBar
 from ..history.setup_view import SetupView
 from ..history.transfer import ask_export, ask_import
 from ..history.voices_view import VoicesView
-from . import Page, PageSpec
+from . import WIDE_MAX_W, Page, PageSpec
 
 #: 录着的时候页面最多这么久重画一次
 REFRESH_MS = 900
@@ -34,6 +34,7 @@ class HistoryPage(Page):
             self.stack.addWidget(view)
         self.body.addWidget(self.stack, 1)
         self.body.addWidget(self.bar)
+        self._pad()
 
         self.sessions.opened.connect(self.open_session)
         self.sessions.voices_requested.connect(lambda: self.show_view(self.voices))
@@ -53,11 +54,22 @@ class HistoryPage(Page):
         ctx.bridge.engine_event.connect(self._on_engine_event)
 
     def _show(self, view: QWidget) -> None:
-        """聊天视图的顶栏要贴边，这一页不留页边距；其它子页照常。"""
         self.stack.setCurrentWidget(view)
-        flush = view is self.chat
-        self.body.setContentsMargins(*((0, 0, 0, 0) if flush else (26, 22, 26, 22)))
-        self.body.setSpacing(0 if flush else 14)
+        self._pad()
+
+    def _pad(self) -> None:
+        """聊天视图的顶栏要贴边，不留页边距；其它子页限宽居中。"""
+        if self.stack.currentWidget() is self.chat:
+            self.body.setContentsMargins(0, 0, 0, 0)
+            self.body.setSpacing(0)
+            return
+        side = max(26, (self.width() - WIDE_MAX_W) // 2)
+        self.body.setContentsMargins(side, 22, side, 22)
+        self.body.setSpacing(14)
+
+    def resizeEvent(self, event) -> None:
+        self._pad()
+        super().resizeEvent(event)
 
     def show_view(self, view: QWidget) -> None:
         self._show(view)

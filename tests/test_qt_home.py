@@ -81,7 +81,7 @@ def test_bubble_edit_commits_and_reverts(qtbot, ctx):
     page.edit_bubble()
     page.bubble.editor.setPlainText("hi")
     page.bubble.editor.committed.emit("hi")
-    assert page.bubble.view().stable == "hi"
+    assert page.bubble.view().text == "hi"
     page.bubble.reset()
     calls.clear()
     page.bubble.show_sent("hello wrold")
@@ -89,12 +89,12 @@ def test_bubble_edit_commits_and_reverts(qtbot, ctx):
     page.bubble.editor.setPlainText("hello world")
     page.bubble.editor.committed.emit("hello world")
     assert calls[0] == ("begin", "hello wrold") and calls[-1] == ("end", "hello world")
-    assert page.bubble.editor is None and page.bubble.view().stable == "hello world"
+    assert page.bubble.editor is None and page.bubble.view().text == "hello world"
     page.edit_bubble()
     page.bubble.editor.setPlainText("x" * 200)
     assert len(page.bubble.editor.toPlainText()) == 144
     page.bubble.editor.cancelled.emit()
-    assert calls[-1] == ("end", None) and page.bubble.view().stable == "hello world"
+    assert calls[-1] == ("end", None) and page.bubble.view().text == "hello world"
     ctx.engine = None
     win.allow_close()
 
@@ -140,12 +140,12 @@ def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
     assert bubble.editor is editor                  # 点在框里照常打字
     editor.setPlainText("hello world")
     qtbot.mouseClick(page.table_hint, Qt.MouseButton.LeftButton)     # 点一行普通文字
-    assert bubble.editor is None and bubble.view().stable == "hello world"
+    assert bubble.editor is None and bubble.view().text == "hello world"
     assert [c for c in calls if c[0] == "end"] == [("end", "hello world")]
     page.edit_bubble()
     bubble.editor.setPlainText("  ")
     page.search.setFocus()                          # 焦点走了也算；删空按放弃算
-    assert bubble.editor is None and bubble.view().stable == "hello world"
+    assert bubble.editor is None and bubble.view().text == "hello world"
     assert calls[-1] == ("end", None)
     ctx.engine = None
     win.allow_close()
@@ -189,16 +189,19 @@ def test_bubble_grows_while_typing_in_place(qtbot, ctx):
     win.allow_close()
 
 
-def test_single_click_toggles_detail(qtbot, ctx):
+def test_double_click_toggles_detail(qtbot, ctx):
     win, page = _home(qtbot, ctx)
     ctx.session.add(ROWS[0])
     win.show()
-    page._on_row_clicked(page.model.index(0, 2))
+    cell = page.table.visualRect(page.model.index(0, 2)).center()
+    qtbot.mouseClick(page.table.viewport(), Qt.MouseButton.LeftButton, pos=cell)
+    assert page.detail is None and page._selected_items() == [page.model.rows[0]]   # 单击只选中
+    page._on_row_double_clicked(page.model.index(0, 2))
     assert page.detail.isVisible()
-    assert "单击同一行" in page.detail.text.toPlainText()
-    page._on_row_clicked(page.model.index(0, 3))        # 再点同一行：收起
+    assert "双击同一行" in page.detail.text.toPlainText()
+    page._on_row_double_clicked(page.model.index(0, 3))        # 再双击同一行：收起
     assert page.detail is None and page.model.rowCount() == 1
-    page._on_row_clicked(page.model.index(0, 2))
+    page._on_row_double_clicked(page.model.index(0, 2))
     page.detail.close_button.click()
     assert page.detail is None
     win.allow_close()
@@ -209,7 +212,7 @@ def test_detail_opens_below_the_clicked_row(qtbot, ctx):
     for row in ROWS:
         ctx.session.add(row)
     win.show()
-    page._on_row_clicked(page.model.index(1, 2))
+    page._on_row_double_clicked(page.model.index(1, 2))
     assert page.model.rowCount() == 4 and page.model.item_index(2) is None
     assert page.table.indexWidget(page.model.index(2, 0)) is page.detail
     assert page.table.columnSpan(2, 0) == 7
@@ -217,7 +220,7 @@ def test_detail_opens_below_the_clicked_row(qtbot, ctx):
     assert page._selected_items() == [page.model.rows[1]]
     ctx.session.add(dict(ROWS[0]))                      # 展开时又来一条：排在最后
     assert page.model.item_index(4) == 3 and page.table_hint.text() == "共 4 条"
-    page._on_row_clicked(page.model.index(3, 2))        # 点详情行下面那条（记录下标 2）
+    page._on_row_double_clicked(page.model.index(3, 2))        # 点详情行下面那条（记录下标 2）
     assert page.model.expanded == 2 and page.table.columnSpan(2, 0) == 1
     page.search.setText("好啊")                          # 过滤重建：收起
     assert page.detail is None and page.model.rowCount() == 1

@@ -35,6 +35,7 @@ from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox, lang_options, with_help
 from ..widgets.controls import Combo
 from ..widgets.model_files import delete_button, path_label, show_path
+from ..widgets.segment_row import SegmentRow
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.translate")
@@ -55,6 +56,16 @@ def quant_label(key: str) -> str:
     info = LOCAL_QUANTS.get(key) or LOCAL_QUANTS["standard"]
     return tr("{label}（{size}，显存约 {vram}）", label=tr(info["label"]),
               size=info["size_text"], vram=info["vram_text"])
+
+
+#: VRChat 气泡里放什么：(键, 按钮文字, 选中后下面那行例子)
+FORMATS = (
+    ("both", "译文 (原文)", "气泡里是：こんにちは (你好)"),
+    ("translation", "只发译文", "气泡里是：こんにちは"),
+    ("source_first", "原文 (译文)", "气泡里是：你好 (こんにちは)"),
+    ("original", "只发原文",
+     "气泡里是：你好。我说的话不翻译、不发给翻译服务，双语也不生效；扬声器通道和屏幕翻译照常翻译。"),
+)
 
 
 class TranslatePage(Page):
@@ -96,7 +107,7 @@ class TranslatePage(Page):
         start = form.grid.count()
         form.check("mt_fallback_enabled", "默认引擎连不上时自动改用备用引擎")
         form.hint("备用是免密钥的公开接口，用到时你的话会发给对应的公司。",
-                  more="默认引擎连续失败两次后，按微软 Edge → Google → Bing → 腾讯的顺序换用，过 3 分钟再试回默认；换过去和换回来时状态栏会说一声。这几个都不是官方开放的接口，随时可能失效。")  # noqa: E501
+                  more="默认引擎连续失败两次后，按微软 Edge → Google → Bing 的顺序换用，过 3 分钟再试回默认；换过去和换回来时状态栏会说一声。这几个都不是官方开放的接口，随时可能失效。")  # noqa: E501
         self._fallback_rows = form.widgets_since(start)
         self._remote_rows += self._fallback_rows
 
@@ -132,10 +143,12 @@ class TranslatePage(Page):
 
         card = Card("译文格式", parent=self)
         form = FormBuilder(ctx, card.grid, card)
-        form.check("show_source", "译文后面带上原文（译文 (原文)）")
-        form.check("source_first", "反过来：原句在前，译文放括号里（原句 (译文)）")
-        form.hint("VRChat 气泡（包括边说边翻的实时气泡）：要先开上面「译文后面带上原文」，这一项才会生效。")  # noqa: E501
-        form.hint("剪贴板选「译文 + 原文」时：不用开上面那项，也按这一项的顺序排。")
+        self.format_row = SegmentRow([(key, tr(label)) for key, label, _example in FORMATS], card)
+        self.format_row.picked.connect(self._on_format)
+        form.add_full(self.format_row)
+        self.format_example = form.hint("")
+        form.hint("剪贴板选「译文 + 原文」时，也按这里的先后顺序排。")
+        self._show_format()
         self.body.addWidget(card)
         note = QLabel(tr("默认接口免费、不用填任何东西；要用自己的网关，翻译引擎选「OpenAI 兼容端点」。"),  # noqa: E501
                       self)
@@ -147,6 +160,31 @@ class TranslatePage(Page):
         ctx.bridge.engine_event.connect(self._on_engine_event)
         self._apply_local_visibility()
         self._refresh_mt_local_labels()
+
+    # ---------- 译文格式 ----------
+    def _on_format(self, key: str) -> None:
+        s = self.ctx.settings
+        changed = {"translate_enabled": key != "original"}
+        if key != "original":                   # 只发原文时留着原来的格式，切回来还是它
+            changed["show_source"] = key != "translation"
+            changed["source_first"] = key == "source_first"
+        for name, value in changed.items():
+            setattr(s, name, value)
+        self.ctx.schedule_save()
+        for name in changed:
+            self.ctx.settings_changed.emit(name)
+        self._show_format()
+
+    def _show_format(self) -> None:
+        s = self.ctx.settings
+        if not s.translate_enabled:
+            key = "original"
+        elif not s.show_source:
+            key = "translation"
+        else:
+            key = "source_first" if s.source_first else "both"
+        self.format_row.select(key)
+        self.format_example.setText(tr(next(e for k, _label, e in FORMATS if k == key)))
 
     # ---------- DeepL / Google ----------
     def _build_service_rows(self, form: FormBuilder,

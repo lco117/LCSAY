@@ -148,7 +148,7 @@ def test_builtin_backends_are_registered_and_satisfy_protocol():
     assert {"index", "openai", "local"} <= set(tm.backend_names())
     # local 需要本机服务，不进 CLI
     assert tm.cli_backend_names() == ["index", "openai", "deepl", "google", "edge", "gtx",
-                                      "bing", "transmart"]
+                                      "bing"]
     assert isinstance(tm.MockTranslator(), tm.Translator)
     assert isinstance(tm.LLMTranslator(tm.TranslatorConfig()), tm.Translator)
 

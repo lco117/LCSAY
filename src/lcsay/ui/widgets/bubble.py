@@ -7,6 +7,9 @@
 
 from __future__ import annotations
 
+from collections.abc import Iterator
+from contextlib import contextmanager
+
 import shiboken6
 from PySide6.QtCore import QEvent, QObject, QPoint, QPointF, QRect, QRectF, Qt, QTimer
 from PySide6.QtGui import QColor, QCursor, QGuiApplication, QMouseEvent, QPainter, QPainterPath
@@ -223,6 +226,22 @@ class TipManager(QObject):
 
 
 _manager: TipManager | None = None
+
+
+@contextmanager
+def paused() -> Iterator[None]:
+    """整个应用换样式表时先摘掉过滤器：那会儿每个控件发一串事件，全过一遍 Python 要好几秒。"""
+    app = QApplication.instance()
+    manager = _manager if _manager is not None and shiboken6.isValid(_manager) else None
+    if app is None or manager is None:
+        yield
+        return
+    manager.hide()
+    app.removeEventFilter(manager)
+    try:
+        yield
+    finally:
+        app.installEventFilter(manager)
 
 
 def tips() -> TipManager:

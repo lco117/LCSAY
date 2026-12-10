@@ -25,7 +25,7 @@ def _handler(request: httpx.Request) -> httpx.Response:
             return httpx.Response(200, text=PAGE)
         assert b"token=tok" in request.content and b"key=123" in request.content
         return httpx.Response(200, json=[{"translations": [{"text": "B"}]}])
-    return httpx.Response(200, json={"auto_translation": ["T"]})
+    raise AssertionError(f"没料到的请求：{host}")
 
 
 def _service(name: str):
@@ -34,7 +34,7 @@ def _service(name: str):
     return service
 
 
-@pytest.mark.parametrize(("name", "expected"), list(zip(FREE_ENGINES, ["E", "G1G2", "B", "T"],
+@pytest.mark.parametrize(("name", "expected"), list(zip(FREE_ENGINES, ["E", "G1G2", "B"],
                                                         strict=True)))
 def test_free_engines_parse_their_answers(name, expected):
     service = _service(name)

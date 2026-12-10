@@ -1,7 +1,7 @@
 """首页：状态与主按钮、实时字幕与电平、两条通道、本次会话表格。
 
 表格固定七列（时间 / 来源 / 原文 / 译文 / STT / 翻译 / chatbox）；
-单击一行就在它下面插一行展开完整内容，再单击同一行、点 ✕ 或按 Esc 收起。
+单击选中一行（Ctrl+C 复制）；双击在它下面插一行展开完整内容，再双击同一行、点 ✕ 或按 Esc 收起。
 """
 
 from __future__ import annotations
@@ -45,7 +45,6 @@ from ...hotkey import format_hotkey
 from ...i18n import tr
 from ...outputs import set_clipboard
 from ...palette import blend
-from ...paths import history_path
 from ...ui_common import (
     CHANNEL_LABELS,
     COLLAPSE_HINT,
@@ -410,7 +409,6 @@ class HomePage(Page):
         self.session.cleared.connect(self._on_cleared)
         self.session.relabelled.connect(self._on_relabelled)
         self.session.caption_changed.connect(self._on_caption)
-        self.ctx.bridge.engine_event.connect(self._on_partial_translation)
         ctx.theme_changed.connect(self._on_theme)
         assert ctx.speaker is not None
         ctx.speaker.listening_changed.connect(self._on_speaker_listening)
@@ -507,7 +505,13 @@ class HomePage(Page):
 
     def _on_bubble_event(self, name: str, payload: object) -> None:
         data = payload if isinstance(payload, dict) else {}
-        if name == "bubble_edit_done" and data.get("timed_out"):
+        if name == "chatbox_live":                # 边说边翻：VRChat 上换成了这串字
+            self.bubble.set_box(str(data.get("text") or ""))
+        elif name == "chatbox_page":              # 发出去一页就换一页，长句从第 1 页看起
+            self.bubble.show_page(str(data.get("text") or ""), int(data.get("page") or 1),
+                                  int(data.get("pages") or 1),
+                                  tuple(data.get("sources") or ()))
+        elif name == "bubble_edit_done" and data.get("timed_out"):
             self.bubble.end_edit(str(data.get("text") or ""))
             self.ctx.flash(tr("一分钟没动，已按当前内容结束修正"))
 
@@ -583,7 +587,8 @@ class HomePage(Page):
         self.second_pill.blockSignals(True)
         self.second_pill.setChecked(s.second_lang_enabled)
         self.second_pill.blockSignals(False)
-        self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)))
+        self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)) if s.translate_enabled
+                                    else tr("只发原文，不翻译"))
         self.mic_card.set_second(s.second_lang_enabled)
         refresh_pill(self.style_pill, s)
         self.mic_card.title_row.relayout()
@@ -649,7 +654,7 @@ class HomePage(Page):
         self.search.textChanged.connect(self._filter_rows)
         head.addWidget(self.search)
         history = QPushButton(tr("打开历史"), self)
-        history.clicked.connect(lambda: self.ctx.open_path(history_path()))
+        history.clicked.connect(lambda: self.ctx.navigate.emit("history"))
         head.addWidget(history)
         for exporter in exporters():
             button = QPushButton(tr(exporter.button), self)
@@ -682,7 +687,7 @@ class HomePage(Page):
             if not stretch:                        # 表头文字比写死的列宽长就按文字来
                 needed = header.fontMetrics().horizontalAdvance(tr(COLUMNS[column])) + 26
                 header.resizeSection(column, max(width, needed))
-        self.table.clicked.connect(self._on_row_clicked)
+        self.table.doubleClicked.connect(self._on_row_double_clicked)
         self.table.viewport().installEventFilter(self)
         self.table.setMinimumHeight(TABLE_MIN_H)
         self.body.addWidget(self.table, 1)
@@ -740,7 +745,7 @@ class HomePage(Page):
         self.bubble.reset()
 
     # ---------- 行展开 ----------
-    def _on_row_clicked(self, index: QModelIndex) -> None:
+    def _on_row_double_clicked(self, index: QModelIndex) -> None:
         from PySide6.QtWidgets import QApplication
 
         mods = QApplication.keyboardModifiers()
@@ -872,15 +877,7 @@ class HomePage(Page):
             self.toggle_btn.style().unpolish(self.toggle_btn)
             self.toggle_btn.style().polish(self.toggle_btn)
         self.meter.set_bands(state.get("spectrum") if recording else None)
-        self.bubble.set_phase(str(state.get("phase") or ""),
-                              float(state.get("recording_s") or 0.0))
-
-    def _on_partial_translation(self, name: str, payload: object) -> None:
-        if name == "chatbox_live" and isinstance(payload, dict):
-            self.bubble.set_box(str(payload.get("text") or ""))
-        elif name == "partial_translation" and isinstance(payload, dict) \
-                and payload.get("channel") == "mic":
-            self.bubble.set_draft(str(payload.get("dst") or ""))
+        self.bubble.set_phase(str(state.get("phase") or ""))
 
     def _on_caption(self, stable: str, tentative: str, final: bool = False) -> None:
         self.bubble.set_caption(stable, tentative, final)

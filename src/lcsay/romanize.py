@@ -225,8 +225,9 @@ def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
 
     气泡双语时麦克风这路不注音：两种译文加拼音，144 字的气泡放不下。
     """
-    if channel == "mic" and str(getattr(cfg, "second_target", "") or ""):
-        return None
+    if channel == "mic" and (str(getattr(cfg, "second_target", "") or "")
+                             or not getattr(cfg, "translate_enabled", True)):
+        return None                             # 不翻译时发的是原话，不按目标语言注音
     target = {"mic": "target_lang", "speaker": "speaker_target_lang"}.get(channel)
     if target is None:
         return None

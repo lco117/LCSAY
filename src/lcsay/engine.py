@@ -365,7 +365,7 @@ class Engine:
         if channel == "mic" and not typed:    # 粘贴出去的只能是我自己说的话
             self._session_pairs.append((dst, src))
         self._history.append(dst, src, s.target_lang)
-        if metrics.get("line"):
+        if metrics.get("line") and not metrics.get("plain"):
             self.journal.translated(metrics["line"], dst)
         self._record_stats_publish(dst, src, s, metrics)
         auto_paste = s.clipboard_auto_paste and not typed
@@ -497,7 +497,9 @@ class Engine:
 
     def _send_chatbox(self, text: str, min_interval: float,
                       channel: str = "mic", src: str | None = None,
-                      token: object = None, line: int | None = None) -> dict | None:
+                      token: object = None, line: int | None = None,
+                      page: int = 1, pages: int = 1,
+                      sources: tuple[str, ...] = ()) -> dict | None:
         """发一条 chatbox，并把**实际发出去的报文**以 dict 交回去。
 
         返回的就是 VRChat 侧看到的那一包：地址 `/chatbox/input`，参数
@@ -545,6 +547,9 @@ class Engine:
         if not sent:
             return None
         self._screen = (sent, time.monotonic())
+        # 长句翻页时整句发完才有 published；界面上的气泡要跟着每一页换
+        self.emit("chatbox_page", {"text": sent, "page": page, "pages": pages,
+                                   "sources": list(sources)})
         return {
             "ts": time.time(),
             "address": CHATBOX_INPUT,
@@ -553,7 +558,8 @@ class Engine:
 
     # ---------- 边说边翻 ----------
     def offer_partial(self, channel: str, stable: str, tentative: str) -> None:
-        if self.settings().partial_translate:
+        s = self.settings()
+        if s.partial_translate and (channel != "mic" or s.translate_enabled):
             self._partial.offer(channel, stable, tentative)
 
     def finish_partial(self, channel: str) -> None:

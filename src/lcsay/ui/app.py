@@ -140,7 +140,7 @@ class LcsayQtApp:
         from .pet.controller import PetController
         from .pins import SpeakerPinController
         from .startup import StartupController
-        from .theme import build_qss
+        from .theme import apply_stylesheet
         from .tray import TrayController
         from .updates import UpdateController
 
@@ -173,8 +173,8 @@ class LcsayQtApp:
         # 字体放到这里才设：前面这些都不碰字体，后台线程正好趁这段时间填字体库
         self.font_family = apply_fonts(app)
         log.info("界面字体：%s", self.font_family)
-        app.setStyleSheet(build_qss(self.ctx.tokens))
-        self.ctx.theme_changed.connect(lambda t: app.setStyleSheet(build_qss(t)))
+        apply_stylesheet(app, self.ctx.tokens)
+        self.ctx.theme_changed.connect(lambda t: apply_stylesheet(app, t))
         boot.mark("字体与样式")
         breathe()
         # 要在建主窗口之前接上：换语言时先换字体，页面再重建
@@ -211,9 +211,9 @@ class LcsayQtApp:
 
     def _refont(self) -> None:
         self.font_family = apply_fonts(self.app)
-        from .theme import build_qss
+        from .theme import apply_stylesheet
 
-        self.app.setStyleSheet(build_qss(self.ctx.tokens))
+        apply_stylesheet(self.app, self.ctx.tokens)
 
     def show_window(self) -> None:
         """把主窗口叫到前面（托盘、悬浮条菜单、第二个实例都走这里）。"""

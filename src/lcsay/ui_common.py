@@ -93,7 +93,7 @@ def _chatbox_badge(items) -> str:
 
 
 #: 展开详情最后那句操作提示
-COLLAPSE_HINT = "（单击同一行、点右上角 ✕ 或按 Esc 收起）"
+COLLAPSE_HINT = "（双击同一行、点右上角 ✕ 或按 Esc 收起）"
 
 
 def _row_detail(item: dict, collapse_hint: str = COLLAPSE_HINT) -> str:

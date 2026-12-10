@@ -26,7 +26,6 @@ from .settings import (
     ENGINE_EDGE,
     ENGINE_GOOGLE,
     ENGINE_GTX,
-    ENGINE_TRANSMART,
 )
 from .translator import TranslatorError, _http_client, _is_disconnect
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
@@ -457,23 +456,6 @@ class BingTranslator(FreeTranslator):
         return out
 
 
-class TransmartTranslator(FreeTranslator):
-    label = "TranSmart"
-    url = "https://transmart.qq.com/api/imt"
-    _CODES: ClassVar[dict[str, str]] = {HANT: "zh"}
-
-    def _translate(self, texts: list[str], counted: bool = True) -> list[str]:
-        data = self._send("POST", self.base_url, counted=counted, json={
-            "header": {"fn": "auto_translation", "client_key": "browser-lcsay"},
-            "type": "plain", "model_category": "normal",
-            "source": {"lang": self.source_code(), "text_list": texts},
-            "target": {"lang": self.target_code()}})
-        out = data.get("auto_translation")
-        if not isinstance(out, list):
-            raise self._bad_shape()
-        return [str(item) for item in out]
-
-
 #: 引擎 → (类, 设置里存密钥的字段；免密钥的是空串)
 _SERVICES: dict[str, tuple[type[ServiceTranslator], str]] = {
     ENGINE_DEEPL: (DeepLTranslator, "deepl_api_key"),
@@ -481,7 +463,6 @@ _SERVICES: dict[str, tuple[type[ServiceTranslator], str]] = {
     ENGINE_EDGE: (EdgeTranslator, ""),
     ENGINE_GTX: (GtxTranslator, ""),
     ENGINE_BING: (BingTranslator, ""),
-    ENGINE_TRANSMART: (TransmartTranslator, ""),
 }
 
 

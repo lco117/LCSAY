@@ -301,6 +301,10 @@ class PetController(QObject):
                 if self.ctx.settings.pet_bubble_speaker:
                     self.say(f"{dst} ({src})" if src else dst, "", channel)
             self._count()
+        elif name == "chatbox_page":
+            if int(data.get("pages") or 1) > 1:   # 翻页：话泡和 VRChat 一页一页换
+                shown = str(data.get("text") or "")
+                self.say(shown, "", "mic", seconds=bubble_seconds(shown))
         elif name == "chatbox_live":
             live = str(data.get("text") or "")
             if live:                            # 边说边翻：VRChat 里此刻显示什么，这里就是什么

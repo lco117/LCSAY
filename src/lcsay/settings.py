@@ -434,8 +434,7 @@ ENGINE_GOOGLE = "google"
 ENGINE_EDGE = "edge"
 ENGINE_GTX = "gtx"
 ENGINE_BING = "bing"
-ENGINE_TRANSMART = "transmart"
-FREE_ENGINES = (ENGINE_EDGE, ENGINE_GTX, ENGINE_BING, ENGINE_TRANSMART)
+FREE_ENGINES = (ENGINE_EDGE, ENGINE_GTX, ENGINE_BING)
 SERVICE_ENGINES = (ENGINE_DEEPL, ENGINE_GOOGLE, *FREE_ENGINES)
 
 ENGINE_PRESETS = {
@@ -497,13 +496,6 @@ ENGINE_PRESETS = {
         "label": "Bing 网页翻译（免密钥，非官方接口）",
         "base_url": "https://www.bing.com/translator",
         "model": "bing",
-        "api_key": "",
-        "user_agent": "",
-    },
-    ENGINE_TRANSMART: {
-        "label": "腾讯 TranSmart（免密钥，非官方接口）",
-        "base_url": "https://transmart.qq.com/api/imt",
-        "model": "transmart",
         "api_key": "",
         "user_agent": "",
     },
@@ -794,6 +786,8 @@ class Settings:
     chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_hold_s: float = 8.0             # 长条气泡停几秒；短的按长度缩到 3 秒
+    #: 关掉 = 我说的话不翻译，识别到什么发什么（扬声器通道、屏幕翻译不受影响）
+    translate_enabled: bool = True
     show_source: bool = True             # 显示「译文 (原文)」
     source_first: bool = False           # 反过来：原文在前，「原文 (译文)」
     # 注音开关沿用拼音时代的字段名，老配置不用迁移
@@ -961,6 +955,8 @@ class Settings:
         if self.clipboard_paste_when not in ("session", "each"):
             self.clipboard_paste_when = "session"
         if self.engine not in ENGINE_PRESETS:
+            if self.engine == "transmart":       # 删掉的引擎：连地址一起换回默认
+                self.apply_engine_preset(ENGINE_INDEX)
             self.engine = ENGINE_INDEX
         if self.engine == ENGINE_LOCAL:
             # 端口可以改，base_url 跟着它走：本地服务永远是回环地址。
@@ -1203,14 +1199,19 @@ class Settings:
     @property
     def second_target(self) -> str:
         """气泡里实际要加的第二种语言；没开、或和第一种相同时是空串。"""
-        if not self.second_lang_enabled or self.second_target_lang == self.target_lang:
+        if (not self.translate_enabled or not self.second_lang_enabled
+                or self.second_target_lang == self.target_lang):
             return ""
         return self.second_target_lang
 
     @property
     def speech_lang(self) -> str:
         """朗读读的是哪种语言。"""
-        return self.tts_target_lang or self.target_lang
+        if self.tts_target_lang:
+            return self.tts_target_lang
+        if not self.translate_enabled and self.source_lang != "auto":
+            return self.source_lang             # 念的是原话
+        return self.target_lang
 
     @property
     def asr_proxy(self) -> str:

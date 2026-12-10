@@ -143,15 +143,3 @@ def test_the_full_translation_replaces_the_half_one_in_the_speaker_window(qtbot)
     assert [(r.dst, r.draft) for r in feed.rows] == [("半句", True)]
     feed.set_translation("整句", {"src": "今天天气不错，我们走吧"})
     assert [(r.dst, r.draft) for r in feed.rows] == [("整句", False)]
-
-
-def test_bubble_preview_puts_the_half_translation_on_top():
-    from lcsay.ui.widgets.chatbox import BubbleState
-
-    state = BubbleState()
-    state.caption("今天天气不错，", "我们", False)
-    state.draft = "こんにちは"
-    view = state.view()
-    assert view.stable == "こんにちは\n" and view.tentative == "今天天气不错，我们"
-    state.caption("今天天气不错，我们走吧", "", True)
-    assert state.draft == ""

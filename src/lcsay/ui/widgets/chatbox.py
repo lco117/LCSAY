@@ -1,12 +1,14 @@
-"""首页中间那只仿 VRChat 的聊天气泡：边说边出字，发出去后显示对方看到的内容。
+"""首页中间那只仿 VRChat 的聊天气泡：里面永远是 VRChat 屏幕上现在那串字。
 
 只管麦克风通道。样子是自己画的（深色半透明圆角框 + 小尾巴 + 居中白字），不用任何游戏素材；
 两套主题里它都是深色的，和游戏里一致。气泡在控件里上下居中，附注和字数贴着气泡底边：
 附注在尾巴左边，字数在尾巴右边。
 鼠标指着能改的气泡时，描边换成主题色，附注的位置临时换成修改提示。
 
-状态逻辑单独放在 `BubbleState`（不碰绘图，好单测），优先级：
-正在说 > 等翻译 > 刚开麦还没出字 > 已发出的内容 > 空闲提示。
+气泡里的字只在真的发给 VRChat 时才换（定稿、翻页的每一页、边说边翻的半句）。
+正在识别、等翻译这些状态只写在气泡下面的附注里，不动气泡里的字。
+
+状态逻辑单独放在 `BubbleState`（不碰绘图，好单测）。
 """
 
 from __future__ import annotations
@@ -16,7 +18,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPointF, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QFocusEvent,
@@ -38,7 +40,7 @@ from ..theme import current_tokens
 
 #: VRChat 聊天框一条最多的字符数
 CHATBOX_LIMIT = 144
-#: 定稿后这么久还没等到译文，就不再显示三个点（那句多半被丢掉了）
+#: 定稿后这么久还没等到译文，附注就不再写「翻译中」（那句多半被丢掉了）
 PENDING_TIMEOUT_S = 15.0
 HEIGHT = 114
 MAX_BUBBLE_W = 540
@@ -52,9 +54,11 @@ BUBBLE_BG = QColor(36, 40, 48, 238)
 BUBBLE_EDGE = QColor(255, 255, 255, 56)
 TEXT = "#ffffff"
 FADED = "#9aa3ad"
-DOTS_MS = 130
+PHRASE_TAIL = 40               # 附注里最多带这么多字的原文
+#: 开着麦、还什么都没发出去时气泡里的占位字
+BUSY_PLACEHOLDER = "发出去的内容显示在这里"
 
-IDLE, LISTENING, SPEAKING, WAITING, SENT = "idle", "listening", "speaking", "waiting", "sent"
+IDLE, SENT = "idle", "sent"
 EDITING = "editing"              # 正在气泡里改字
 CARET_W = 3                      # 输入框比字宽一点，光标才露得出来
 _BUSY = ("recording", "finalizing")
@@ -63,9 +67,9 @@ _BUSY = ("recording", "finalizing")
 @dataclass(frozen=True)
 class View:
     mode: str
-    stable: str = ""
-    tentative: str = ""
+    text: str = ""
     note: str = ""
+    page: int = 1
     pages: int = 1
 
 
@@ -75,7 +79,6 @@ class Layout:
     document: QTextDocument | None
     text_w: float
     text_h: float
-    dot_h: float
 
 
 class BubbleState:
@@ -84,68 +87,75 @@ class BubbleState:
         self.phase = ""
 
     def reset(self) -> None:
-        self.live: tuple[str, str] | None = None
-        self.draft = ""                                  # 正在说的这句的半句译文
-        #: 此刻发给 VRChat 的那串字（逐字相同）；None = 引擎没报过，按原来的样子显示
-        self.box: str | None = None
+        self.live = ""                                   # 正在识别的这句
         self.pending: list[tuple[str, float]] = []       # (定稿原文, 定稿时刻)
-        self.message: tuple[str, int, str] | None = None  # (内容, 页数, 附注)
-        self.message_at = 0.0
+        self.message: tuple[str, int, int, str] | None = None   # (内容, 第几页, 共几页, 附注)
+        self._paged: list[str] = []                      # 翻页时已经上屏、不用再等的原文
 
     def caption(self, stable: str, tentative: str, final: bool,
                 now: float | None = None) -> None:
         if final:
-            self.live, self.draft, self.box = None, "", None
+            self.live = ""
             if stable:
                 self.pending.append((stable, time.monotonic() if now is None else now))
         else:
-            self.live = (stable, tentative) if stable or tentative else None
+            self.live = (stable + tentative).strip()
 
-    def sent(self, text: str, src: str = "", pages: int = 1, note: str = "",
-             now: float | None = None) -> None:
-        """一句发出去了（或确定发不出去了）：它和排在它前面的定稿都不用再等。"""
+    def live_box(self, text: str) -> None:
+        """边说边翻：这串半句已经发到 VRChat 上了。空串 = 这次没发，屏幕上还是原来那条。"""
+        if text:
+            self.message = (text, 1, 1, "")
+
+    def page(self, text: str, page: int, pages: int, sources: tuple[str, ...] = ()) -> None:
+        """一页刚发到 VRChat（长句翻页时每页各来一次）。"""
+        for src in sources:
+            if self._drop_pending(src):
+                self._paged.append(src)
+        del self._paged[:-8]
+        self.message = (text, max(1, page), max(1, pages), "")
+
+    def _drop_pending(self, src: str) -> bool:
         for index, (waiting, _at) in enumerate(self.pending):
             if src and (src in waiting or waiting in src):
                 del self.pending[:index + 1]
-                break
-        else:
-            self.pending.clear()
-        self.message = (text, max(1, pages), note)
-        self.message_at = time.monotonic() if now is None else now
+                return True
+        return False
 
-    def set_phase(self, phase: str, recording_s: float = 0.0,
-                  now: float | None = None) -> None:
+    def sent(self, text: str, src: str = "", pages: int = 1, note: str = "") -> None:
+        """一句发出去了（或确定发不出去了）：它和排在它前面的定稿都不用再等。"""
+        if src in self._paged:
+            self._paged.remove(src)              # 翻页时已经划掉了，别误伤后面排着的
+        elif not self._drop_pending(src):
+            self.pending.clear()
+        self.message = (text, max(1, pages), max(1, pages), note)
+
+    def set_phase(self, phase: str, now: float | None = None) -> None:
         now = time.monotonic() if now is None else now
         self.pending = [p for p in self.pending if now - p[1] < PENDING_TIMEOUT_S]
-        if phase == self.phase:
-            return
-        if phase == "recording" and self.message_at < now - recording_s - 0.5:
-            self.message = None                   # 新的一段开始：上一段的内容收起来
         if self.phase in _BUSY and phase not in _BUSY:
-            self.live, self.draft, self.box = None, "", None   # 没定稿就结束了（取消 / 出错）
+            self.live = ""                       # 没定稿就结束了（取消 / 出错）
         self.phase = phase
 
-    def view(self) -> View:
-        if self.live is not None:
-            if self.box:                          # VRChat 里显示什么，这里就是什么
-                return View(SPEAKING, self.box)
-            if self.box == "" and self.message is not None:
-                # VRChat 里没有实时内容：留着上一条，识别到的放小字
-                text, pages, _note = self.message
-                said = "".join(self.live).strip()
-                return View(SENT, text, note=tr("识别中：{phrase}", phrase=said[-40:]),
-                            pages=pages)
-            if self.draft:                        # 上面译文，下面灰着的是原文
-                return View(SPEAKING, self.draft + "\n", "".join(self.live))
-            return View(SPEAKING, *self.live)
+    @property
+    def busy(self) -> bool:
+        """有话还在路上（在录、在识别、在翻译）。"""
+        return bool(self.live or self.pending or self.phase in _BUSY)
+
+    def status(self) -> str:
+        """气泡下面那句进行中的状态；没有在忙是空串。"""
+        if self.live:
+            return tr("识别中：{phrase}", phrase=self.live[-PHRASE_TAIL:])
         if self.pending:
-            return View(WAITING, " ".join(text for text, _at in self.pending))
-        if self.message is not None:
-            text, pages, note = self.message
-            return View(SENT, text, note=note, pages=pages)
-        if self.phase in _BUSY:
-            return View(LISTENING)
-        return View(IDLE)
+            said = " ".join(text for text, _at in self.pending)
+            return tr("翻译中：{phrase}", phrase=said[-PHRASE_TAIL:])
+        return tr("识别中…") if self.phase in _BUSY else ""
+
+    def view(self) -> View:
+        status = self.status()
+        if self.message is None:
+            return View(IDLE, tr(BUSY_PLACEHOLDER) if status else "", status)
+        text, page, pages, note = self.message
+        return View(SENT, text, status or note, page, pages)
 
 
 class BubbleEditor(QTextEdit):
@@ -276,7 +286,7 @@ class ChatboxBubble(QWidget):
     _hover = False
 
     def hovering(self) -> bool:
-        return self._hover and self.editor is None and self.view().mode in (IDLE, SENT)
+        return self._hover and self.editor is None
 
     def _set_hover(self, hover: bool) -> None:
         if hover:
@@ -292,8 +302,8 @@ class ChatboxBubble(QWidget):
         return self.hover_hint if self.hovering() and self.hover_hint else view.note
 
     def edit(self) -> BubbleEditor | None:
-        """在发出去的那条上直接改；气泡空着就从头打字。正在出第一句时返回 None。"""
-        if self.state.message is None and self.view().mode != IDLE:
+        """在发出去的那条上直接改；气泡空着就从头打字。第一句还在路上时返回 None。"""
+        if self.state.message is None and self.state.busy:
             return None
         if self.editor is None:
             text = self.state.message[0] if self.state.message is not None else ""
@@ -316,10 +326,8 @@ class ChatboxBubble(QWidget):
             editor.hide()
             editor.deleteLater()
         if text:
-            _old, pages, note = self.state.message or ("", 1, "")
-            self.state.message = (text, pages, note)
-            if not self.state.message_at:         # 从空气泡打出来的：下次开麦时照样收起
-                self.state.message_at = time.monotonic()
+            _old, page, pages, note = self.state.message or ("", 1, 1, "")
+            self.state.message = (text, page, pages, note)
         self.state.pending.clear()
         self._sync()
         self.update()
@@ -341,10 +349,10 @@ class ChatboxBubble(QWidget):
 
     def _editing_view(self) -> View:
         assert self.editor is not None
-        note = self.state.message[2] if self.state.message is not None else ""
+        note = self.state.message[3] if self.state.message is not None else ""
         cursor = self.editor.textCursor().position()
         text = self.editor.toPlainText()
-        return View(EDITING, text[:cursor] + self.editor.preedit + text[cursor:], note=note)
+        return View(EDITING, text[:cursor] + self.editor.preedit + text[cursor:], note)
 
     def resizeEvent(self, event) -> None:
         self._place_editor()
@@ -352,8 +360,7 @@ class ChatboxBubble(QWidget):
 
     def _clickable(self, point: QPointF) -> bool:
         """指着一只能改（发出去的或空着的）、还没在改的气泡。"""
-        return (self.editor is None and self.view().mode in (IDLE, SENT)
-                and self._body.contains(point))
+        return self.editor is None and self._body.contains(point)
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         self._set_hover(self._clickable(event.position()))
@@ -383,16 +390,12 @@ class ChatboxBubble(QWidget):
         super().__init__(parent)
         self.idle_text = idle_text
         self.state = BubbleState()
-        self._step = 0
         self._shown = View(IDLE)
         self._body = QRectF()                   # 上一次画出来的气泡框，点击只认它
         self._pressed = False
         self.setMouseTracking(True)
         self.setFixedHeight(HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
-        self._timer = QTimer(self)
-        self._timer.setInterval(DOTS_MS)
-        self._timer.timeout.connect(self._animate)
 
     def sizeHint(self) -> QSize:
         return QSize(MAX_BUBBLE_W, HEIGHT)
@@ -406,19 +409,20 @@ class ChatboxBubble(QWidget):
         self._sync()
 
     def set_box(self, text: str) -> None:
-        self.state.box = text
+        self.state.live_box(text)
         self._sync()
 
-    def set_draft(self, text: str) -> None:
-        self.state.draft = text.strip()
+    def show_page(self, text: str, page: int, pages: int,
+                  sources: tuple[str, ...] = ()) -> None:
+        self.state.page(text, page, pages, sources)
         self._sync()
 
     def show_sent(self, text: str, src: str = "", pages: int = 1, note: str = "") -> None:
         self.state.sent(text, src, pages, note)
         self._sync()
 
-    def set_phase(self, phase: str, recording_s: float = 0.0) -> None:
-        self.state.set_phase(phase, recording_s)
+    def set_phase(self, phase: str) -> None:
+        self.state.set_phase(phase)
         self._sync()
 
     def reset(self) -> None:
@@ -431,41 +435,27 @@ class ChatboxBubble(QWidget):
     # ---------- 刷新 ----------
     def _sync(self) -> None:
         view = self.view()
-        animate = view.mode in (LISTENING, WAITING)
-        if animate != self._timer.isActive():
-            if animate:
-                self._timer.start()
-            else:
-                self._timer.stop()
         if view != self._shown:
             self._shown = view
-            self.setAccessibleDescription(view.stable + view.tentative)
-            self.update()
-
-    def _animate(self) -> None:
-        self._step += 1
-        if self.isVisible():
+            self.setAccessibleDescription(view.text)
             self.update()
 
     # ---------- 绘制 ----------
     def _document(self, view: View, width: float, height: float) -> QTextDocument:
         """排版气泡里的字：装不下就缩字号。"""
         if view.mode == IDLE:
-            parts = [(tr(self.idle_text), FADED)]
-        elif view.mode == WAITING:
-            parts = [(view.stable, FADED)]
+            body, color = view.text or tr(self.idle_text), FADED
         else:
-            parts = [(view.stable, TEXT), (view.tentative, FADED)]
-        body = "".join(f'<span style="color:{color}">'
-                       f'{html.escape(text).replace(chr(10), "<br>")}</span>'
-                       for text, color in parts if text)
+            body, color = view.text, TEXT
+        body = (f'<span style="color:{color}">'
+                f'{html.escape(body).replace(chr(10), "<br>")}</span>')
         document = QTextDocument(self)
         document.setDocumentMargin(0)
         option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
         document.setDefaultTextOption(option)
         if view.mode == EDITING:
-            document.setPlainText(view.stable)      # 打字时行尾空格也得算宽度
+            document.setPlainText(view.text)        # 打字时行尾空格也得算宽度
         else:
             document.setHtml(body)
         limit = IDLE_FONT_MAX if view.mode == IDLE else FONT_SIZES[0]
@@ -481,29 +471,22 @@ class ChatboxBubble(QWidget):
         return document
 
     def _layout(self, view: View) -> Layout:
-        dots = view.mode in (LISTENING, WAITING)
         max_w = min(float(MAX_BUBBLE_W), float(self.width()))
         avail_h = HEIGHT - TAIL_H - FOOT_H - PAD_Y * 2
-        dot_h = 14.0 if dots else 0.0
-        document = None
-        text_w = text_h = 0.0
-        if view.mode != LISTENING:
-            document = self._document(view, max_w - PAD_X * 2 - CARET_W, avail_h - dot_h)
-            text_w = document.textWidth()
-            text_h = min(document.size().height(), avail_h - dot_h)
+        document = self._document(view, max_w - PAD_X * 2 - CARET_W, avail_h)
+        text_w = document.textWidth()
+        text_h = min(document.size().height(), avail_h)
         width = max(MIN_BUBBLE_W, min(max_w, text_w + PAD_X * 2))
-        height = text_h + dot_h + PAD_Y * 2
+        height = text_h + PAD_Y * 2
         left = (self.width() - width) / 2
         top = max(0.0, (HEIGHT - height - TAIL_H - FOOT_H) / 2)
-        return Layout(QRectF(left, top, width, height), document, text_w, text_h, dot_h)
+        return Layout(QRectF(left, top, width, height), document, text_w, text_h)
 
     def paintEvent(self, event) -> None:
         editing = self.editor is not None
         view = self._editing_view() if editing else self.view()
-        dots = view.mode in (LISTENING, WAITING)
         layout = self._layout(view)
         document, text_w, text_h = layout.document, layout.text_w, layout.text_h
-        dot_h = layout.dot_h
         left, top = layout.body.left(), layout.body.top()
         width, height = layout.body.width(), layout.body.height()
 
@@ -527,18 +510,10 @@ class ChatboxBubble(QWidget):
             painter.save()
             painter.translate(left + (width - text_w) / 2, top + PAD_Y)
             painter.setClipRect(QRectF(0, 0, text_w, text_h))
-            # 缩到最小还装不下：露出结尾（正在说的时候最新的字最要紧）
+            # 缩到最小还装不下：露出结尾
             painter.translate(0, min(0.0, text_h - document.size().height()))
             document.drawContents(painter)
             painter.restore()
-        if dots:
-            painter.setPen(Qt.PenStyle.NoPen)
-            center_y = bottom - PAD_Y - dot_h / 2
-            for index in range(3):
-                lit = (self._step // 2) % 3 == index
-                painter.setBrush(QColor(TEXT if lit else FADED))
-                radius = 3.6 if lit else 2.8
-                painter.drawEllipse(QPointF(middle + (index - 1) * 12, center_y), radius, radius)
 
         font = QFont(self.font())
         font.setPixelSize(11)
@@ -549,14 +524,17 @@ class ChatboxBubble(QWidget):
         align = Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
         note = self.foot_note(view)
         if note:                                  # 贴气泡左下角，窄气泡时让开尾巴往外伸
+            # 放不下时省掉开头：最新识别到的字在末尾
+            note = metrics.elidedText(note, Qt.TextElideMode.ElideLeft,
+                                      max(0, int(middle - TAIL_W) - 2))
             need = metrics.horizontalAdvance(note) + 2
             end = min(middle - TAIL_W, left + need + 4)
             painter.drawText(QRectF(max(0.0, end - need), under, need, FOOT_H), align, note)
-        count = len(view.stable) + len(view.tentative)
-        if view.mode in (SPEAKING, SENT, EDITING) and count:
+        count = len(view.text)
+        if view.mode in (SENT, EDITING) and count:
             label = f"{count}/{CHATBOX_LIMIT}"
             if view.pages > 1:
-                label = tr("第 {n} 页", n=view.pages) + " · " + label
+                label = tr("第 {n} 页", n=view.page) + " · " + label
             need = metrics.horizontalAdvance(label) + 2
             right = min(float(self.width()), max(left + width - 4, middle + TAIL_W + need))
             painter.drawText(QRectF(right - need, under, need, FOOT_H), align, label)

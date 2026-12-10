@@ -116,6 +116,7 @@ class ModelController(QObject):
         running = bool(self.downloader.running)
         engine = self.ctx.engine
         gpu_missing = gpulib.needed(wanted)
+        v.load_text = "加载模型"       # 测速、卸载之后别停在「加载中…」「重新加载」
         if wanted == EDGE:
             # 在线识别：没有模型要下载，「加载」就是先连一次微软确认连得上
             loaded = engine is not None and engine.asr is not None

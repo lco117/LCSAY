@@ -54,6 +54,9 @@ def page_index(key: str) -> int:
 CONTENT_MAX_W = 860
 NARROW_PAGES = frozenset({"asr", "speaker", "interpret", "hotwords", "ocr", "translate",
                           "output", "annotate", "vr", "pet", "sounds", "about"})
+#: 带表格和图表的页面放得宽一些；会话历史自己按这个宽度留边（它不是滚动页）
+WIDE_MAX_W = 1100
+WIDE_PAGES = frozenset({"home", "stats"})
 
 
 class Page(QWidget):
@@ -79,8 +82,10 @@ class Page(QWidget):
             scroll.setFrameShape(QFrame.Shape.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             scroll.setWidget(inner)
-            if spec.key in NARROW_PAGES:
-                inner.setMaximumWidth(CONTENT_MAX_W + 52)       # 52 = 左右留白
+            limit = (CONTENT_MAX_W if spec.key in NARROW_PAGES
+                     else WIDE_MAX_W if spec.key in WIDE_PAGES else 0)
+            if limit:
+                inner.setMaximumWidth(limit + 52)               # 52 = 左右留白
                 scroll.setAlignment(Qt.AlignmentFlag.AlignHCenter)
             outer.addWidget(scroll)
             self.scroll_area: QScrollArea | None = scroll

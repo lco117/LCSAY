@@ -387,4 +387,8 @@ class AboutPage(Page):
         s.apply_first_run_languages(code)
         s.ui_lang = set_language(code)
         self.ctx.schedule_save()
-        self.ctx.rebuild_requested.emit()
+        QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)   # 整个界面重建要一两秒
+        try:
+            self.ctx.rebuild_requested.emit()
+        finally:
+            QApplication.restoreOverrideCursor()

@@ -11,51 +11,75 @@ from lcsay.ui.controllers import ensure_controllers
 from lcsay.ui.pages import page_index
 from lcsay.ui.widgets.chatbox import (
     IDLE,
-    LISTENING,
     PENDING_TIMEOUT_S,
     SENT,
-    SPEAKING,
-    WAITING,
     BubbleState,
 )
 
 
-def test_state_priority():
+@pytest.fixture(autouse=True)
+def _chinese():
+    previous = current_language()
+    set_language("zh")
+    yield
+    set_language(previous)
+
+
+def test_bubble_only_changes_when_something_reaches_vrchat():
     b = BubbleState()
-    assert b.view().mode == IDLE
-    b.set_phase("recording", 0.0, now=100.0)
-    assert b.view().mode == LISTENING
+    b.sent("こんにちは", "你好")
+    b.set_phase("recording", now=100.0)                  # 开麦：上一条还在
+    assert (b.view().mode, b.view().text, b.view().note) == (SENT, "こんにちは", "识别中…")
     b.caption("今天", "一起", False, now=101.0)
-    assert (b.view().mode, b.view().stable, b.view().tentative) == (SPEAKING, "今天", "一起")
-    b.caption("今天一起打吗", "", True, now=102.0)
-    assert (b.view().mode, b.view().stable) == (WAITING, "今天一起打吗")
-    b.sent("今日一緒にどう？", "今天一起打吗", now=103.0)
-    assert (b.view().mode, b.view().stable) == (SENT, "今日一緒にどう？")
-    b.caption("好", "", False, now=104.0)                  # 又开口了：盖过上一条
-    assert b.view().mode == SPEAKING
+    assert (b.view().text, b.view().note) == ("こんにちは", "识别中：今天一起")
+    b.caption("今天一起打吗", "", True, now=102.0)          # 定稿等翻译：气泡不换成原文
+    assert (b.view().text, b.view().note) == ("こんにちは", "翻译中：今天一起打吗")
+    b.set_phase("ready", now=103.0)
+    b.sent("今日一緒にどう？", "今天一起打吗")
+    assert (b.view().text, b.view().note) == ("今日一緒にどう？", "")
+
+
+def test_first_sentence_never_puts_recognized_text_in_the_bubble():
+    b = BubbleState()
+    assert (b.view().mode, b.view().note) == (IDLE, "")
+    b.set_phase("recording", now=1.0)
+    b.caption("你好", "啊", False, now=2.0)
+    view = b.view()
+    assert (view.mode, view.note) == (IDLE, "识别中：你好啊")
+    assert "你好" not in view.text
+
+
+def test_every_page_shows_as_it_is_sent():
+    b = BubbleState()
+    b.caption("很长的一句", "", True, now=1.0)
+    b.caption("下一句", "", True, now=2.0)
+    b.page("page one", 1, 2, ("很长的一句",))
+    assert (b.view().text, b.view().page, b.view().pages) == ("page one", 1, 2)
+    assert b.view().note == "翻译中：下一句"
+    b.page("page two", 2, 2, ("很长的一句",))
+    b.sent("page two", "很长的一句", pages=2)              # 整句发完：后面排着的还在等
+    assert (b.view().text, b.view().page, b.view().note) == ("page two", 2, "翻译中：下一句")
 
 
 def test_later_sentences_keep_waiting():
     b = BubbleState()
     b.caption("第一句", "", True, now=1.0)
     b.caption("第二句", "", True, now=2.0)
-    b.sent("one", "第一句", now=3.0)
-    assert (b.view().mode, b.view().stable) == (WAITING, "第二句")
-    b.sent("two", "对不上的原文", now=4.0)                    # 认不出是哪句：都不再等
-    assert b.view().mode == SENT
+    b.sent("one", "第一句")
+    assert b.view().note == "翻译中：第二句"
+    b.sent("two", "对不上的原文")                            # 认不出是哪句：都不再等
+    assert b.view().note == ""
 
 
-def test_phase_changes_clear_stale_content():
+def test_status_clears_when_nothing_is_on_the_way():
     b = BubbleState()
-    b.sent("old", now=10.0)
-    b.set_phase("recording", 0.0, now=100.0)               # 新的一段：收起上一段
-    assert b.view().mode == LISTENING
+    b.set_phase("recording", now=100.0)
     b.caption("说一半", "", False, now=101.0)
     b.set_phase("ready", now=102.0)                        # 没定稿就取消了
-    assert b.view().mode == IDLE
+    assert (b.view().mode, b.view().note) == (IDLE, "")
     b.caption("丢了的句子", "", True, now=103.0)
     b.set_phase("ready", now=103.0 + PENDING_TIMEOUT_S + 1)
-    assert b.view().mode == IDLE
+    assert b.view().note == ""
 
 
 @pytest.fixture
@@ -78,16 +102,19 @@ def test_home_feeds_the_bubble(qtbot, ctx):
     page = win.current_page
     emit = ctx.bridge.engine_event.emit
     page.on_state({"phase": "recording", "recording_s": 0.1})
-    assert page.bubble.view().mode == LISTENING
+    assert page.bubble.view().note == "识别中…"
     emit("caption", {"stable": "你好", "tentative": "啊", "final": False})
-    assert page.bubble.view().mode == SPEAKING
+    assert (page.bubble.view().mode, page.bubble.view().note) == (IDLE, "识别中：你好啊")
     emit("caption", {"stable": "你好啊", "tentative": "", "final": True})
-    assert page.bubble.view().mode == WAITING
+    assert (page.bubble.view().mode, page.bubble.view().note) == (IDLE, "翻译中：你好啊")
+    emit("chatbox_page", {"text": "第一页", "page": 1, "pages": 2, "sources": ["你好啊"]})
+    assert (page.bubble.view().text, page.bubble.view().page) == ("第一页", 1)
     box = {"address": "/chatbox/input", "args": ["こんにちは\n(你好啊)", True, False]}
     emit("published", {"channel": "mic", "src": "你好啊", "dst": "こんにちは", "chatbox": [box]})
-    assert page.bubble.view().stable == "こんにちは\n(你好啊)"
+    assert page.bubble.view().text == "こんにちは\n(你好啊)"
     emit("published", {"channel": "speaker", "src": "hi", "dst": "对方的话", "chatbox": []})
-    assert page.bubble.view().stable == "こんにちは\n(你好啊)"        # 对方的不进气泡
+    assert page.bubble.view().text == "こんにちは\n(你好啊)"        # 对方的不进气泡
+    page.on_state({"phase": "ready"})
     ctx.settings.osc_enabled = False
     emit("published", {"channel": "mic", "src": "再见", "dst": "またね", "chatbox": []})
     assert page.bubble.view().note == "OSC 已关闭 · 预览"
@@ -103,20 +130,10 @@ def test_home_feeds_the_bubble(qtbot, ctx):
 
 def test_live_bubble_shows_exactly_what_vrchat_shows():
     b = BubbleState()
-    b.sent("こんにちは (你好)", "你好", now=1.0)
+    b.sent("こんにちは (你好)", "你好")
     b.caption("今天一起", "打", False, now=2.0)
-    b.box = "こんにちは (你好)\n今天一起打…"                 # 引擎报的、实际发给 chatbox 的字
-    view = b.view()
-    assert (view.mode, view.stable, view.tentative) == (SPEAKING, b.box, "")
-
-
-def test_when_vrchat_shows_nothing_live_the_last_message_stays():
-    b = BubbleState()
-    b.sent("こんにちは (你好)", "你好", now=1.0)
-    b.caption("今天一起", "打", False, now=2.0)
-    b.box = ""
-    view = b.view()
-    assert (view.mode, view.stable) == (SENT, "こんにちは (你好)")
-    assert "今天一起打" in view.note
-    b.caption("今天一起打吗", "", True, now=3.0)           # 定稿：回到原来的流程，并清掉
-    assert b.box is None
+    b.live_box("こんにちは (你好)\n今天一起打…")            # 引擎报的、实际发给 chatbox 的字
+    assert b.view().text == "こんにちは (你好)\n今天一起打…"
+    b.live_box("")                                         # 这次没发：屏幕上还是那条
+    b.caption("今天一起打吗", "", True, now=3.0)
+    assert b.view().text == "こんにちは (你好)\n今天一起打…"

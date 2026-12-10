@@ -9,8 +9,12 @@ from __future__ import annotations
 
 from dataclasses import dataclass, replace
 
+from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QApplication
+
 from .. import fonts
 from ..palette import Palette, blend, palette_for
+from .widgets import bubble
 
 #: 界面里的「粗体」。系统中文字体只有常规与粗体两档，600 会落到真正的粗体字形上
 BOLD = 600
@@ -110,6 +114,23 @@ def current_tokens() -> Tokens:
 def set_current_tokens(tokens: Tokens) -> None:
     global _current
     _current = tokens
+
+
+def apply_stylesheet(app: QApplication, tokens: Tokens) -> None:
+    """给整个应用换样式表。
+
+    在已有的样式表上直接换，Qt 要逐个控件撤掉旧的再套新的，页面都建过时要十秒上下；
+    先清空再设快好几倍。两步之间不回事件循环，屏幕上看不到没样式的一帧。
+    """
+    qss = build_qss(tokens)
+    QApplication.setOverrideCursor(Qt.CursorShape.WaitCursor)
+    try:
+        with bubble.paused():
+            if app.styleSheet():
+                app.setStyleSheet("")
+            app.setStyleSheet(qss)
+    finally:
+        QApplication.restoreOverrideCursor()
 
 
 def build_qss(t: Tokens) -> str:

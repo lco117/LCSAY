@@ -117,6 +117,8 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     """
     translated = strip_tail_period((translated or "").strip())
     source = strip_tail_period((source or "").strip().strip(QUOTES).strip())
+    if source == translated:                    # 不翻译 / 说的就是目标语言：别排成「A (A)」
+        source = ""
     if source_first and show_source and source and translated:
         return _source_first(translated, source, roman)
     if isinstance(roman, Inline) and roman:
@@ -397,6 +399,8 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
         source = (source or "").strip()
         if not translated and not source:
             continue
+        if source == translated:                # 只有一份内容，分页时别按两份算
+            source = ""
 
         # 单条本身就超长：按片对齐切开，每片各带自己的原文
         roman = romanize(translated) if romanize and translated else ""

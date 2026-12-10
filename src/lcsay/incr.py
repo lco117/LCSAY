@@ -296,7 +296,8 @@ class IncrementalTranslator:
         if self.on_translated is None or not getattr(cfg, "tts_enabled", False):
             return None
         language = str(getattr(cfg, "tts_target_lang", "") or "")
-        if not language or language == getattr(cfg, "target_lang", ""):
+        if not language or (language == getattr(cfg, "target_lang", "")
+                            and getattr(cfg, "translate_enabled", True)):
             return None
         changed = copy.copy(cfg)
         changed.target_lang = language
@@ -315,6 +316,9 @@ class IncrementalTranslator:
         """翻一份；出什么错都只算这一份没结果。"""
         if wanted is not None and wanted.target_lang == getattr(wanted, "source_lang", ""):
             return (item.src, item.src, dict(item.meta or {}))   # 就是我说的语言：不用翻
+        if (wanted is None and _lane(item.channel) == "mic"
+                and not getattr(self._settings(), "translate_enabled", True)):
+            return (item.src, item.src, dict(item.meta or {}, plain=True))   # 只发原文
         try:
             return self._translate(item, wanted)
         except Exception as exc:  # noqa: BLE001
@@ -752,16 +756,18 @@ class IncrementalTranslator:
         floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
         full = float(getattr(cfg, "page_hold_s", 8.0) or 0.0)
         sent_items = []
+        sources = tuple(src for _dst, src, *_ in originals)
         with self._send_lock:
-            for msg in messages:
+            for number, msg in enumerate(messages, 1):
                 gap = self._screen_hold
-                got = self._send_safe(msg.text, gap, channel)
+                paging = {"page": number, "pages": len(messages), "sources": sources}
+                got = self._send_safe(msg.text, gap, channel, **paging)
                 while got is HELD:               # 排队等节流时用户开始改气泡了
                     if not self._wait_released():
                         return 0
                     if not sent_items:           # 一页还没出去：重新排版，别接在旧的后面
                         break
-                    got = self._send_safe(msg.text, gap, channel)
+                    got = self._send_safe(msg.text, gap, channel, **paging)
                 if got is HELD:
                     break
                 self._screen_hold = self._hold_for(msg.text, floor, full)
