@@ -46,9 +46,9 @@ _WS_SYSMENU = 0x00080000
 _WS_MINIMIZEBOX = 0x00020000
 _WS_MAXIMIZEBOX = 0x00010000
 
-_WM_ERASEBKGND = 0x0014
 _WM_NCCALCSIZE = 0x0083
 _WM_NCHITTEST = 0x0084
+_DWMWA_USE_IMMERSIVE_DARK_MODE = 20
 
 _HTCLIENT = 1
 _HTCAPTION = 2
@@ -100,24 +100,6 @@ def _maximized_pad(hwnd: int) -> tuple[int, int]:
         return (8, 8)
 
 
-def _fill(hwnd: int, hdc: int, color: str) -> None:
-    """把整个客户区刷成 `color`（#rrggbb）。"""
-    user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
-    user32.GetClientRect.argtypes = [wintypes.HWND, ctypes.POINTER(wintypes.RECT)]
-    user32.FillRect.argtypes = [wintypes.HDC, ctypes.POINTER(wintypes.RECT), wintypes.HBRUSH]
-    gdi32.CreateSolidBrush.restype = wintypes.HBRUSH
-    gdi32.CreateSolidBrush.argtypes = [wintypes.DWORD]
-    gdi32.DeleteObject.argtypes = [wintypes.HGDIOBJ]
-    rect = wintypes.RECT()
-    user32.GetClientRect(wintypes.HWND(hwnd), ctypes.byref(rect))
-    red, green, blue = (int(color[i:i + 2], 16) for i in (1, 3, 5))
-    brush = gdi32.CreateSolidBrush(red | green << 8 | blue << 16)
-    try:
-        user32.FillRect(wintypes.HDC(hdc), ctypes.byref(rect), brush)
-    finally:
-        gdi32.DeleteObject(brush)
-
-
 class FramelessWindow(QWidget):
     """自绘标题栏的顶层窗口基类。子类调用 `set_caption(title_bar)` 指定可拖动区域。"""
 
@@ -129,7 +111,6 @@ class FramelessWindow(QWidget):
         self.setWindowFlags(Qt.WindowType.Window | Qt.WindowType.FramelessWindowHint
                             | Qt.WindowType.WindowMinMaxButtonsHint)
         self._caption: QWidget | None = None
-        self._backdrop = ""                     # 拖大窗口时新露出来的地方先刷这个色
         self._native = False
         if IS_WIN:
             self._native = self._install_native_frame()
@@ -176,10 +157,6 @@ class FramelessWindow(QWidget):
                 return True, 0
             if msg.message == _WM_NCHITTEST:
                 return True, self._hit_test()
-            if msg.message == _WM_ERASEBKGND and self._backdrop:
-                # Qt 不擦背景：拖边缘时重画跟不上，新露出的地方会闪一下白
-                _fill(int(msg.hWnd or 0), int(msg.wParam), self._backdrop)
-                return True, 1
         except Exception as exc:                # noqa: BLE001
             log.debug("nativeEvent 处理失败：%s", exc)
         return super().nativeEvent(event_type, message)
@@ -227,8 +204,21 @@ class FramelessWindow(QWidget):
         return True
 
     # ---------- 供子类用 ----------
-    def set_backdrop(self, color: str) -> None:
-        self._backdrop = color
+    def set_dark_frame(self, dark: bool) -> None:
+        """告诉系统窗框是深色还是浅色。
+
+        拖大窗口时程序还没来得及画的地方由系统先垫上，不说的话它按浅色垫，深色主题下
+        右边和底边会闪白。别改成在 WM_ERASEBKGND 里自己刷：整个内容区会跟着闪。
+        """
+        if not self._native:
+            return
+        try:                                    # pragma: no cover - Windows only
+            value = ctypes.c_int(1 if dark else 0)
+            ctypes.windll.dwmapi.DwmSetWindowAttribute(
+                wintypes.HWND(int(self.winId())), _DWMWA_USE_IMMERSIVE_DARK_MODE,
+                ctypes.byref(value), ctypes.sizeof(value))
+        except Exception as exc:                # noqa: BLE001
+            log.debug("设置深色窗框失败：%s", exc)
 
     def set_caption(self, widget: QWidget) -> None:
         self._caption = widget

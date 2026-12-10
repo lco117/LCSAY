@@ -190,7 +190,7 @@ class MainWindow(FramelessWindow):
         self.stack.setCurrentIndex(0)
 
         ctx.theme_changed.connect(self._on_theme)
-        self.set_backdrop(ctx.tokens.bg)
+        self.set_dark_frame(ctx.tokens.is_dark)
         ctx.rebuild_requested.connect(self.rebuild_pages)
         ctx.status.connect(self.set_status)
         ctx.offered.connect(self.toast.show_text)
@@ -320,7 +320,7 @@ class MainWindow(FramelessWindow):
 
     # ---------- 主题 ----------
     def _on_theme(self, tokens: Tokens) -> None:
-        self.set_backdrop(tokens.bg)
+        self.set_dark_frame(tokens.is_dark)
         self.title_bar.set_theme(tokens, theme_text(tokens))
         self.sidebar.set_tokens(tokens)
         for dot in self.dots.values():

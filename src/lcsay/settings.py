@@ -768,7 +768,7 @@ class Settings:
     sound_stop_hotkey: str = "shift+alt+z"   # 停掉所有正在放的音效（在「通用与关于」页设）
     overlay_history: bool = False       # 胶囊上方浮出我最近说的几句（原文 + 译文）
     overlay_history_count: int = 2      # 最多几句
-    overlay_history_s: float = 10.0     # 每句停留多少秒
+    overlay_history_s: float = 4.0      # 每句停留多少秒
     # ---- SteamVR（默认关；尺寸 / 主题 / 透明度跟随上面的悬浮条）----
     vr_enabled: bool = False
     vr_bar_enabled: bool = True
