@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 from pathlib import Path
 
 import pytest
@@ -30,6 +31,8 @@ from lcsay.ui.vr.mirror import (
     WindowMirror,
     apply_text,
 )
+from lcsay.ui.vr.ocr import POINTER_TILT_DEG
+from lcsay.vr import frame as geometry
 from lcsay.vr import host
 from lcsay.vr.gesture import ENTER, FIRE, EarGesture, ear_positions
 from lcsay.vr.openvr_api import HAPTIC_ACTION, TRIGGER_ACTION
@@ -177,8 +180,15 @@ class FakeBackend:
     def set_sort_order(self, handle, order):
         pass
 
+    def accept_pointer(self, handle):
+        pass
+
+    def place_on_head_at(self, handle, matrix, width):
+        self.calls.append(("head_at", handle, matrix))
+
     def place_absolute(self, handle, matrix, width):
         self.calls.append(("absolute", handle, width))
+        self.last_absolute = matrix
 
     def place_on_hand(self, handle, hand, matrix, width):
         self.calls.append(("hand", handle, hand))
@@ -799,7 +809,7 @@ def test_result_image_paints_blocks_in_place():
 
 # ---------- VR 扬声器窗口 ----------
 @pytest.mark.parametrize("mode, placed", [("wrist", "hand"), ("head", "place"),
-                                          ("world", "absolute")])
+                                          ("world", "absolute"), ("body", "absolute")])
 def test_speaker_panel_modes(rig, monkeypatch, mode, placed):
     from lcsay.vr.openvr_api import SPEAKER_KEY
 
@@ -832,3 +842,65 @@ def test_speaker_panel_hidden_while_not_listening(rig, monkeypatch):
     rig.vr.start()
     rig.vr.frame()
     assert ("visible", rig.backend.keys[SPEAKER_KEY], True) not in rig.backend.calls
+
+
+def test_speaker_panel_drag_is_remembered(rig, monkeypatch):
+    """菜单开着时用右手激光按住窗口拖：窗口跟手走，松手记住相对头的位置。"""
+    rig.ctx.settings.vr_speaker_mode = "head"
+    monkeypatch.setattr(rig.ctx.speaker, "active", lambda: True)
+    rig.vr.start()
+    backend, panel = rig.backend, rig.vr.speaker
+    # 假的头在 (0, 1.6, 0) 附近、朝 -z；右手在窗口正后方指着它
+    hmd, _ = backend.poses()
+    target = geometry.compose(hmd, panel._offset("head"))
+    tilt = math.radians(POINTER_TILT_DEG)
+    c, s = math.cos(tilt), math.sin(tilt)
+    # 绕 x 抬起 tilt，让下压后的射线正好朝 -z
+    hand = [[1.0, 0.0, 0.0, target[0][3]], [0.0, c, -s, target[1][3]],
+            [0.0, s, c, target[2][3] + 0.5]]
+    backend.aims = {"left": None, "right": hand}
+    backend.open = True
+    panel.step()
+    backend.pending = [("down", 0.0, 0.0)]
+    panel.step()
+    moved = [list(row) for row in hand]
+    moved[0][3] -= 0.4                                    # 手往左挪 40 厘米
+    backend.aims["right"] = moved
+    panel.step()
+    assert backend.last_absolute[0][3] == pytest.approx(target[0][3] - 0.4)
+    backend.pending = [("up", 0.0, 0.0)]
+    backend.calls.clear()
+    panel.step()
+    saved = rig.ctx.settings.vr_speaker_pose["head"]
+    assert saved[3] == pytest.approx(panel._offset("head")[0][3])
+    panel.step()
+    assert any(call[0] == "head_at" for call in backend.calls)
+    panel.reset_pose()
+    assert rig.ctx.settings.vr_speaker_pose == {}
+
+
+def test_body_mode_ignores_pitch_and_small_turns(rig, monkeypatch):
+    rig.ctx.settings.vr_speaker_mode = "body"
+    monkeypatch.setattr(rig.ctx.speaker, "active", lambda: True)
+    rig.vr.start()
+    backend, panel = rig.backend, rig.vr.speaker
+    head = {"m": geometry.yaw_frame((0.0, 1.6, 0.0), 0.0)}
+    monkeypatch.setattr(backend, "poses", lambda: (head["m"], backend.hands))
+
+    def look(yaw_deg: float, pitch_deg: float = 0.0, steps: int = 40) -> list[list[float]]:
+        a = math.radians(pitch_deg)
+        pitch = [[1.0, 0.0, 0.0, 0.0], [0.0, math.cos(a), -math.sin(a), 0.0],
+                 [0.0, math.sin(a), math.cos(a), 0.0]]
+        head["m"] = geometry.compose(
+            geometry.yaw_frame((0.0, 1.6, 0.0), math.radians(yaw_deg)), pitch)
+        for _ in range(steps):
+            rig.now += 0.05
+            panel.step()
+        return [list(row) for row in backend.last_absolute]
+
+    start = look(0)
+    assert look(0, pitch_deg=-50) == start                 # 低头不动
+    assert look(20) == start                               # 瞥一眼不动
+    turned = look(90)
+    assert turned[0][3] > start[0][3] + 0.5                # 转过身，窗口跟到右边去了
+

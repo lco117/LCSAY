@@ -246,6 +246,16 @@ class OpenVrBackend:
                                                                self._matrix(matrix))
         return True
 
+    def place_on_head_at(self, handle: int, matrix: list[list[float]], width_m: float) -> None:
+        """相对头显任意摆放（用户拖过位置之后）。"""
+        self.overlay.setOverlayWidthInMeters(handle, width_m)
+        self.overlay.setOverlayTransformTrackedDeviceRelative(
+            handle, self.vr.k_unTrackedDeviceIndex_Hmd, self._matrix(matrix))
+
+    def accept_pointer(self, handle: int) -> None:
+        """让仪表盘打开时的激光能点到这块叠加层（`events` 里收得到按下 / 松开）。"""
+        self.overlay.setOverlayInputMethod(handle, self.vr.VROverlayInputMethod_Mouse)
+
     def set_sort_order(self, handle: int, order: int) -> None:
         self.overlay.setOverlaySortOrder(handle, order)
 

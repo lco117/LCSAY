@@ -52,11 +52,15 @@ class VrPage(Page):
         form = self._form(card)
         form.combo("vr_speaker_mode", "显示位置", [
             ("off", "不显示"), ("wrist", "挂在左手腕上"), ("head", "视野右下（跟着头）"),
-            ("world", "固定在空间里")])
-        form.spin("vr_speaker_width", "宽度（米）", 0.15, 1.2, 0.05)
+            ("body", "跟着身体（低头抬头不动）"), ("world", "固定在空间里")])
+        form.slider("vr_speaker_width", "大小", 0.15, 1.2, 0.05, lambda v: f"{v:.2f} m")
         recenter = QPushButton(tr("叫到面前"), card)
         recenter.clicked.connect(self._recenter)
         form.add_row("固定在空间里时", recenter, stretch=False)
+        reset = QPushButton(tr("恢复默认位置"), card)
+        reset.clicked.connect(self._reset_pose)
+        form.add_row("拖乱了", reset, stretch=False)
+        form.hint("打开 SteamVR 菜单，用激光指着这个窗口按住扳机拖走，松手就记住位置。")
         form.hint("扬声器通道在听的时候才显示，内容和电脑上的扬声器窗口一样。")
         self.body.addWidget(card)
         self.body.addStretch(1)
@@ -76,6 +80,10 @@ class VrPage(Page):
     def _recenter(self) -> None:
         if self.ctx.vr is not None:
             self.ctx.vr.recenter_speaker()
+
+    def _reset_pose(self) -> None:
+        if self.ctx.vr is not None:
+            self.ctx.vr.reset_speaker_pose()
 
     def _refresh_state(self) -> None:
         vr = self.ctx.vr

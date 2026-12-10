@@ -1,9 +1,13 @@
 """VR 里的扬声器通道窗口：和桌面那个同一种聊天式字幕窗，画到图片上传给 SteamVR。
 
-三种位置（设置 `vr_speaker_mode`）：
+四种位置（设置 `vr_speaker_mode`）：
 - wrist：挂在左手柄上，抬起左手看，放下就不挡
 - head：跟着头，固定在视野右下
+- body：跟着人走和转身，低头抬头时不动
 - world：固定在空间里，开启时（或点「叫到面前」）摆到视线正前方
+
+打开 SteamVR 菜单后用激光指着窗口按住就能拖走，松手记住（设置 `vr_speaker_pose`，
+每种位置各记各的：相对左手 / 头 / 身体，world 是房间里的绝对位置）。
 
 窗口本身不上桌面屏幕（`WA_DontShowOnScreen`），内容走同一套事件；译文出口单独注册，
 桌面窗口关着时这里也能收到。只在扬声器通道在听时显示。
@@ -12,6 +16,7 @@
 from __future__ import annotations
 
 import logging
+import math
 import time
 from collections.abc import Callable
 from typing import Any
@@ -25,10 +30,11 @@ from ...vr.openvr_api import SPEAKER_KEY
 from ..context import AppContext
 from ..pin_window import PinWindow
 from ..pins import feed_pin, pin_style_from
+from .ocr import POINTER_TILT_DEG
 
 log = logging.getLogger("ui.vr.speaker")
 
-MODES = ("off", "wrist", "head", "world")
+MODES = ("off", "wrist", "head", "body", "world")
 #: 两次传图至少隔这么久（秒）：字幕一直在变，没必要每帧都传
 REFRESH_S = 0.2
 RENDER_SCALE = 2
@@ -37,6 +43,12 @@ PANEL_SIZE = (440, 300)
 #: head：视野右下；world：正前方
 HEAD_PLACE = (1.0, 0.25, 0.32)         # 距离、低于视线、往右
 WORLD_PLACE = (1.0, 0.15)               # 距离、低于视线
+BODY_PLACE = (1.0, 0.35, 0.35)         # 距离、低于视线、往右
+#: body：头转开超过这么多度才跟过去（只是瞥一眼窗口时它不能跟着跑）
+BODY_SLACK_DEG = 35.0
+#: body：跟过去时每秒追上剩下角度的多少倍；追到几度以内就停
+BODY_RATE = 4.0
+BODY_SETTLE_DEG = 3.0
 APPEND_EVENT = "vr_pin_append"
 
 
@@ -56,6 +68,13 @@ class VrSpeakerPanel(QObject):
         self._placed_mode = ""
         self._drawn_at = 0.0
         self._registered = False
+        self._world: list[list[float]] | None = None    # world：还没拖过时记住摆在哪
+        self._yaw: float | None = None                  # body：窗口现在朝哪
+        self._turning = False
+        self._yaw_at = 0.0
+        self._grab_hand = ""
+        self._grab_offset: list[list[float]] = []
+        self._grab_world: list[list[float]] = []
         ctx.bridge.engine_event.connect(self._on_event)
         if ctx.speaker is not None:
             ctx.speaker.listening_changed.connect(self._on_listening)
@@ -77,6 +96,8 @@ class VrSpeakerPanel(QObject):
     def attach(self, backend: Any) -> None:
         self.backend = backend
         self.handle = backend.create_overlay(SPEAKER_KEY, "LCSAY speaker")
+        backend.accept_pointer(self.handle)
+        self._grab_hand = ""
         self._shown = False
         self._placed_mode = ""
         self.dirty = True
@@ -87,6 +108,7 @@ class VrSpeakerPanel(QObject):
         self.handle = 0
         self._shown = False
         self._placed_mode = ""
+        self._grab_hand = ""
 
     def apply(self) -> None:
         """设置变了：模式 / 宽度 / 样式。"""
@@ -105,7 +127,16 @@ class VrSpeakerPanel(QObject):
 
     def recenter(self) -> None:
         """「叫到面前」：world 模式下重新摆到视线正前方。"""
+        self._world = None
         self._placed_mode = ""
+        self._remember("world", None)
+
+    def reset_pose(self) -> None:
+        """忘掉所有拖过的位置，回到默认摆法。"""
+        self._world = self._yaw = None
+        self._placed_mode = ""
+        self.ctx.settings.vr_speaker_pose = {}
+        self.ctx.save_now()
 
     # ---------- 窗口 ----------
     def _ensure_window(self) -> None:
@@ -197,6 +228,9 @@ class VrSpeakerPanel(QObject):
         visible = self.mode != "off" and self.window is not None and self.listening
         if visible and self._placed_mode != self.mode and not self._place():
             visible = False
+        self._pointer(backend, visible)
+        if visible and not self._grab_hand and self.mode == "body":
+            self._follow()
         if visible and self.dirty and self.clock() - self._drawn_at >= REFRESH_S:
             self.submit(self.handle, "speaker", self.image())
             self.dirty = False
@@ -205,24 +239,152 @@ class VrSpeakerPanel(QObject):
             backend.set_visible(self.handle, visible)
             self._shown = visible
 
+    # ---------- 摆放 ----------
+    @property
+    def width(self) -> float:
+        return float(self.ctx.settings.vr_speaker_width)
+
+    def _saved(self, mode: str) -> list[list[float]] | None:
+        flat = self.ctx.settings.vr_speaker_pose.get(mode)
+        return [list(flat[i:i + 4]) for i in (0, 4, 8)] if flat else None
+
+    def _remember(self, mode: str, matrix: list[list[float]] | None) -> None:
+        poses = dict(self.ctx.settings.vr_speaker_pose)
+        if matrix is None:
+            if poses.pop(mode, None) is None:
+                return
+        else:
+            poses[mode] = [round(float(v), 4) for row in matrix for v in row]
+        self.ctx.settings.vr_speaker_pose = poses
+        self.ctx.save_now()
+
+    def _offset(self, mode: str) -> list[list[float]]:
+        """窗口相对它的参照物（手 / 头 / 身体）在哪；拖过就用拖过的。"""
+        saved = self._saved(mode)
+        if saved:
+            return saved
+        if mode == "wrist":
+            return geometry.on_wrist()
+        distance, drop, side = HEAD_PLACE if mode == "head" else BODY_PLACE
+        return geometry.offset(side, -drop, -distance)
+
+    def _anchor(self, mode: str) -> list[list[float]] | None:
+        """参照物现在在房间里的位姿；world 就是房间本身。"""
+        if mode == "world":
+            return geometry.offset()
+        if mode == "wrist":
+            return self.backend.hand_matrices().get("left")
+        hmd, _hands = self.backend.poses()
+        if hmd is None or mode == "head":
+            return hmd
+        if self._yaw is None:
+            self._yaw = geometry.yaw_of(hmd)
+        return geometry.yaw_frame([row[3] for row in hmd], self._yaw)
+
+    def _current(self, mode: str) -> list[list[float]] | None:
+        """窗口现在在房间里的位姿。"""
+        if mode == "world":
+            return self._saved(mode) or self._world
+        anchor = self._anchor(mode)
+        return None if anchor is None else geometry.compose(anchor, self._offset(mode))
+
     def _place(self) -> bool:
         backend, mode = self.backend, self.mode
-        width = float(self.ctx.settings.vr_speaker_width)
         if mode == "wrist":
-            if not backend.place_on_hand(self.handle, "left", geometry.on_wrist(), width):
+            if not backend.place_on_hand(self.handle, "left", self._offset(mode), self.width):
                 return False
         elif mode == "head":
-            distance, drop, side = HEAD_PLACE
-            backend.place_on_head(self.handle, width, distance, drop, side)
+            saved = self._saved(mode)
+            if saved:
+                backend.place_on_head_at(self.handle, saved, self.width)
+            else:
+                distance, drop, side = HEAD_PLACE
+                backend.place_on_head(self.handle, self.width, distance, drop, side)
         else:
-            hmd, _hands = backend.poses()
-            if hmd is None:
+            if mode == "world" and not self._saved(mode) and self._world is None:
+                hmd, _hands = backend.poses()
+                if hmd is None:
+                    return False
+                distance, drop = WORLD_PLACE
+                self._world = geometry.in_front(hmd, distance, drop)
+            matrix = self._current(mode)
+            if matrix is None:
                 return False
-            distance, drop = WORLD_PLACE
-            backend.place_absolute(self.handle, geometry.in_front(hmd, distance, drop), width)
+            backend.place_absolute(self.handle, matrix, self.width)
         backend.set_alpha(self.handle, 1.0)
         self._placed_mode = mode
         return True
+
+    def _follow(self) -> None:
+        """body：位置一直跟着人；朝向只在头转开够多之后才慢慢追过去。"""
+        hmd, _hands = self.backend.poses()
+        if hmd is None:
+            return
+        now = self.clock()
+        elapsed, self._yaw_at = min(0.1, max(0.0, now - self._yaw_at)), now
+        head = geometry.yaw_of(hmd)
+        if self._yaw is None:
+            self._yaw = head
+        diff = (head - self._yaw + math.pi) % (2 * math.pi) - math.pi
+        if abs(diff) > math.radians(BODY_SLACK_DEG):
+            self._turning = True
+        if self._turning:
+            self._yaw += diff * min(1.0, elapsed * BODY_RATE)
+            self._turning = abs(diff) > math.radians(BODY_SETTLE_DEG)
+        matrix = self._current("body")
+        if matrix is not None:
+            self.backend.place_absolute(self.handle, matrix, self.width)
+
+    # ---------- 拖动 ----------
+    def _pointer(self, backend: Any, visible: bool) -> None:
+        for event in backend.events(self.handle):
+            if event[0] == "down" and visible:
+                self._grab()
+            elif event[0] == "up":
+                self._drop()
+        if not self._grab_hand:
+            return
+        if not visible or not backend.dashboard_open():    # 菜单关了收不到松开
+            self._drop()
+            return
+        hand = backend.hand_matrices().get(self._grab_hand)
+        if hand is not None:
+            self._grab_world = geometry.compose(hand, self._grab_offset)
+            backend.place_absolute(self.handle, self._grab_world, self.width)
+
+    def _grab(self) -> None:
+        """按下了：哪只手正指着窗口，就让窗口跟着那只手走。"""
+        world = self._current(self.mode)
+        if world is None:
+            return
+        best, hand_name, hand_matrix = math.cos(math.radians(45)), "", None
+        for name, matrix in self.backend.hand_matrices().items():
+            if matrix is None or (self.mode == "wrist" and name == "left"):
+                continue                        # 挂在左手上的窗口只能用右手拖
+            origin, aim = geometry.pointer_ray(matrix, POINTER_TILT_DEG)
+            to = [world[i][3] - origin[i] for i in range(3)]
+            length = math.sqrt(sum(v * v for v in to)) or 1.0
+            score = sum(aim[i] * to[i] for i in range(3)) / length
+            if score > best:
+                best, hand_name, hand_matrix = score, name, matrix
+        if hand_matrix is None:
+            return
+        self._grab_hand = hand_name
+        self._grab_offset = geometry.compose(geometry.invert(hand_matrix), world)
+        self._grab_world = world
+
+    def _drop(self) -> None:
+        """松手：换算成相对参照物的位置记下来。"""
+        if not self._grab_hand:
+            return
+        self._grab_hand = ""
+        mode = self.mode
+        if mode == "off" or self.backend is None:
+            return
+        anchor = self._anchor(mode)
+        self._placed_mode = ""
+        if anchor is not None:
+            self._remember(mode, geometry.compose(geometry.invert(anchor), self._grab_world))
 
     def close(self) -> None:
         pairs: list[tuple[Any, Any]] = [(self.ctx.bridge.engine_event, self._on_event)]

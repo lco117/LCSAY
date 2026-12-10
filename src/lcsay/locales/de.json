@@ -1403,5 +1403,9 @@
  "一句译文太长时会拆成几条气泡轮流显示：翻页上限是最多分几条（再多就并进最后一条并截断）。长条秒数是约 140 字的气泡停多久，短的按长度缩到 3 秒。": "Eine lange Übersetzung wird in mehrere Chat-Blasen geteilt. Max. Seiten begrenzt die Anzahl (der Rest wird in die letzte gepackt und gekürzt). Die Sekundenzahl gilt für eine Blase mit ca. 140 Zeichen; kürzere bleiben anteilig bis hinunter zu 3 s.",
  "默认和 VRChat 气泡一致，只放你发出去的话。": "Standardmäßig wie die VRChat-Chatbox: nur was du sendest.",
  "也显示别人说的话（扬声器通道）": "Auch zeigen, was andere sagen (Lautsprecherkanal)",
- "也显示报错和警告": "Auch Fehler und Warnungen zeigen"
+ "也显示报错和警告": "Auch Fehler und Warnungen zeigen",
+ "跟着身体（低头抬头不动）": "Folgt dem Körper (bleibt beim Hoch-/Runterschauen)",
+ "恢复默认位置": "Position zurücksetzen",
+ "拖乱了": "Verschoben",
+ "打开 SteamVR 菜单，用激光指着这个窗口按住扳机拖走，松手就记住位置。": "SteamVR-Menü öffnen, mit dem Laser auf das Fenster zeigen, Trigger halten und ziehen; beim Loslassen wird die Position gespeichert."
 }

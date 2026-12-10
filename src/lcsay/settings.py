@@ -754,6 +754,7 @@ class Settings:
     # 扬声器窗口：off | wrist（左手腕）| head（跟头）| world（固定在空间）
     vr_speaker_mode: str = "off"
     vr_speaker_width: float = 0.35      # 米
+    vr_speaker_pose: dict = field(default_factory=dict)  # 拖过的位置：{显示位置: 12 个数}
     chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_hold_s: float = 8.0             # 长条气泡停几秒；短的按长度缩到 3 秒
@@ -975,8 +976,14 @@ class Settings:
         if self.ja_reading not in ("romaji", "kana"):
             self.ja_reading = "romaji"
         self.ja_overrides = str(self.ja_overrides or "")
-        if self.vr_speaker_mode not in ("off", "wrist", "head", "world"):
+        if self.vr_speaker_mode not in ("off", "wrist", "head", "body", "world"):
             self.vr_speaker_mode = "off"
+        poses = self.vr_speaker_pose if isinstance(self.vr_speaker_pose, dict) else {}
+        self.vr_speaker_pose = {
+            key: [float(v) for v in value] for key, value in poses.items()
+            if key in ("wrist", "head", "body", "world") and isinstance(value, list)
+            and len(value) == 12
+            and all(isinstance(v, (int, float)) and math.isfinite(v) for v in value)}
         if self.pet_size not in ("small", "medium", "large"):
             self.pet_size = "medium"
         self.pet_bounce = _clampf(self.pet_bounce, 0.0, 0.95)

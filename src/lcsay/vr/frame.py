@@ -143,3 +143,27 @@ def on_wrist(tilt_deg: float = -60.0, back: float = 0.1, up: float = 0.05) -> li
     return [[1.0, 0.0, 0.0, 0.0],
             [0.0, c, -s, up],
             [0.0, s, c, back]]
+
+
+def offset(x: float = 0.0, y: float = 0.0, z: float = 0.0) -> list[list[float]]:
+    """只平移、不转的 3x4。"""
+    return [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, z]]
+
+
+def invert(m: Matrix34) -> list[list[float]]:
+    """刚体变换的逆：旋转转置，平移跟着转回去。"""
+    return [[float(m[0][r]), float(m[1][r]), float(m[2][r]),
+             -sum(m[k][r] * m[k][3] for k in range(3))] for r in range(3)]
+
+
+def yaw_of(hmd: Matrix34) -> float:
+    """头朝水平哪个方向（弧度，右转为正）；低头抬头、歪头不影响。"""
+    return math.atan2(-float(hmd[0][2]), float(hmd[2][2]))
+
+
+def yaw_frame(position: Sequence[float], yaw: float) -> list[list[float]]:
+    """立在 `position`、只带偏航的坐标系：-z 是 `yaw` 指的前方，+y 永远朝上。"""
+    c, s = math.cos(yaw), math.sin(yaw)
+    return [[c, 0.0, -s, float(position[0])],
+            [0.0, 1.0, 0.0, float(position[1])],
+            [s, 0.0, c, float(position[2])]]
