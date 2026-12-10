@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import random
+from types import SimpleNamespace
 
 import pytest
 
@@ -127,7 +128,7 @@ def test_translation_shows_in_the_bubble(qtbot, tmp_path, monkeypatch):
     pet.sync()
     try:
         pet._on_event("published", {"channel": "speaker", "src": "こんばんは", "dst": "晚上好"})
-        assert not pet.bubble.isHidden() and pet.bubble.text == "晚上好"
+        assert not pet.bubble.isHidden() and pet.bubble.text == "晚上好 (こんばんは)"
         assert pet.brain.mood(pet.clock()) in ("heard", "falling")
         pet.tick()
         ctx.settings.pet_bubble = False
@@ -163,7 +164,7 @@ def test_bubble_extras_are_opt_in(qtbot, tmp_path, monkeypatch):
         assert pet.bubble.isHidden()                     # 默认只有自己发出去的话
         ctx.settings.pet_bubble_speaker = True
         pet._on_event("published", {"channel": "speaker", "src": "hi", "dst": "嗨"})
-        assert pet.bubble.text == "嗨"
+        assert pet.bubble.text == "嗨 (hi)"
         ctx.settings.pet_bubble_errors = True
         pet._on_event("error", {"message": "出错了"})
         assert pet.bubble.text == "出错了"
@@ -389,3 +390,22 @@ def test_window_rects_are_converted_from_physical_pixels():
 
     assert to_logical((1920, 0, 3420, 750), 1920, 0, 1.5) == (1920.0, 0.0, 2920.0, 500.0)
     assert to_logical((-300, 150, 0, 300), -1280, 0, 1.0) == (-300.0, 150.0, 0.0, 300.0)
+
+
+def test_try_button_looks_like_the_vrchat_bubble(qtbot, tmp_path, monkeypatch):
+    from lcsay.ui.pages import PAGES, page_index
+    from lcsay.ui.pages.pet import PetPage
+
+    ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
+    ctx.pet = pet
+    ctx.engine = SimpleNamespace(preview_messages=lambda pairs: [f"{d} ({o})" for d, o in pairs])
+    page = PetPage(ctx, PAGES[page_index("pet")])
+    qtbot.addWidget(page)
+    pet.sync()
+    try:
+        page._try()
+        assert pet.bubble.sub == ""                      # 没有小字那一行
+        assert pet.bubble.text.endswith(")") and " (" in pet.bubble.text   # 原句在括号里
+    finally:
+        pet.close()
+

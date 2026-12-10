@@ -8,7 +8,7 @@ from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QMouseEvent, QPainter
 from PySide6.QtWidgets import QPushButton, QWidget
 
-from ...i18n import tr
+from ...i18n import current_language, tr
 from ...pet_brain import PetBrain
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
@@ -141,4 +141,8 @@ class PetPage(Page):
             self.ctx.flash(tr("先打开「显示译译」"))
             return
         pet.brain.translated(pet.clock(), "mic")
-        pet.say(tr("你好呀！我会在这里陪你聊天。"), "Hi! I'll keep you company.", "mic")
+        # 当成刚说完的一句话来摆：排法和 VRChat 气泡一样（跟「翻译服务」页的格式开关走）
+        src = tr("你好呀！我会在这里陪你聊天。")
+        dst = ("こんにちは！ここでおしゃべりに付き合います。" if current_language() == "en"
+               else "Hi! I'll keep you company.")
+        pet.say(pet.chatbox_text({"src": src, "dst": dst}), "", "mic")

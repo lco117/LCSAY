@@ -299,7 +299,7 @@ class PetController(QObject):
             else:                               # 别人说的话：默认只做动作，不进话泡
                 self.brain.translated(now, channel, bubble_seconds(dst))
                 if self.ctx.settings.pet_bubble_speaker:
-                    self.say(dst, src, channel)
+                    self.say(f"{dst} ({src})" if src else dst, "", channel)
             self._count()
         elif name == "chatbox_live":
             live = str(data.get("text") or "")
