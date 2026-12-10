@@ -24,6 +24,7 @@ from ...settings import (
     ENGINE_INDEX,
     ENGINE_LOCAL,
     ENGINE_PRESETS,
+    FREE_ENGINES,
     ISO_LANGS,
     LANG_LABELS,
     LOCAL_QUANTS,
@@ -92,6 +93,13 @@ class TranslatePage(Page):
                   more='打开后远程翻译请求走 127.0.0.1 上的 HTTP 代理端口（Clash 常用 7897）；本机与局域网地址仍直连。关闭时跟随系统代理。')  # noqa: E501
         self._remote_rows += form.widgets_since(start)
 
+        start = form.grid.count()
+        form.check("mt_fallback_enabled", "默认引擎连不上时自动改用备用引擎")
+        form.hint("备用是免密钥的公开接口，用到时你的话会发给对应的公司。",
+                  more="默认引擎连续失败两次后，按微软 Edge → Google → Bing → 腾讯的顺序换用，过 3 分钟再试回默认；换过去和换回来时状态栏会说一声。这几个都不是官方开放的接口，随时可能失效。")  # noqa: E501
+        self._fallback_rows = form.widgets_since(start)
+        self._remote_rows += self._fallback_rows
+
         self._local_rows = self._build_local_rows(form, card)
         self.body.addWidget(card)
 
@@ -152,15 +160,25 @@ class TranslatePage(Page):
             form.add_row(label, form.entry(key, None, password=True))
             button = QPushButton(tr("测试连接"), parent)
             button.clicked.connect(lambda _c=False, e=engine: self._test_service(e))
-            result = QLabel("", parent)
-            result.setProperty("role", "hint")
-            result.setWordWrap(True)
-            row = hbox(button, 10, result)
-            row.setStretchFactor(result, 1)
-            form.add_row("", row)
-            self.test_labels[engine] = result
+            self._test_row(form, engine, button)
+            groups[engine] = form.widgets_since(start)
+        for engine in FREE_ENGINES:
+            start = form.grid.count()
+            form.hint("不是官方开放的接口，没有保证；不吃热词、前文和输出风格。")
+            button = QPushButton(tr("测试连接"), parent)
+            button.clicked.connect(lambda _c=False, e=engine: self._test_service(e))
+            self._test_row(form, engine, button)
             groups[engine] = form.widgets_since(start)
         return groups
+
+    def _test_row(self, form: FormBuilder, engine: str, button: QPushButton) -> None:
+        result = QLabel("", button.parentWidget())
+        result.setProperty("role", "hint")
+        result.setWordWrap(True)
+        row = hbox(button, 10, result)
+        row.setStretchFactor(result, 1)
+        form.add_row("", row)
+        self.test_labels[engine] = result
 
     def _test_service(self, engine: str) -> None:
         s = copy.copy(self.ctx.settings)
@@ -243,6 +261,8 @@ class TranslatePage(Page):
         for name, rows in self._service_rows.items():
             for widget in rows:
                 widget.setVisible(not local and engine == name)
+        for widget in self._fallback_rows:
+            widget.setVisible(not local and engine == ENGINE_INDEX)
         for widget in self._local_rows:
             widget.setVisible(local)
         self.mt_progress_text.setVisible(local and bool(self.mt_progress_text.text()))

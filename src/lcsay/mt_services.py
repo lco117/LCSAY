@@ -1,6 +1,7 @@
-"""机器翻译服务：DeepL 与 Google Cloud Translation（官方接口，用户自己填密钥）。
+"""机器翻译服务：DeepL 与 Google Cloud Translation（官方接口，用户自己填密钥），
+外加几个免密钥的公开接口（非官方，随时可能失效，主要当备用）。
 
-两家都实现 `translator.Translator`，由 `translator.py` 末尾登记进后端表。
+都实现 `translator.Translator`，由 `translator.py` 末尾登记进后端表。
 
 和大模型那条路的不同：
 
@@ -12,13 +13,21 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from typing import Any, ClassVar
 
 from . import request_stats
 from .i18n import tr
-from .settings import ENGINE_DEEPL, ENGINE_GOOGLE
+from .settings import (
+    ENGINE_BING,
+    ENGINE_DEEPL,
+    ENGINE_EDGE,
+    ENGINE_GOOGLE,
+    ENGINE_GTX,
+    ENGINE_TRANSMART,
+)
 from .translator import TranslatorError, _http_client, _is_disconnect
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
@@ -30,9 +39,11 @@ GOOGLE_URL = "https://translation.googleapis.com/language/translate/v2"
 
 
 class ServiceTranslator:
-    """两家共用的部分：连接池、单句时限、断线重试一次、繁体处理。"""
+    """各家共用的部分：连接池、单句时限、断线重试一次、繁体处理。"""
 
     label = ""
+    needs_key: ClassVar[bool] = True
+    stat_id: ClassVar[str] = ""                 # 统计里的名字；空 = label 的小写
 
     def __init__(self, api_key: str, source_lang: str, target_lang: str,
                  timeout: float = 12.0, proxy: str = "", base_url: str = "") -> None:
@@ -73,8 +84,8 @@ class ServiceTranslator:
         raise NotImplementedError
 
     def _send(self, method: str, url: str, timeout: float | None = None,
-              **kwargs: Any) -> dict:
-        if not self.api_key:
+              counted: bool | None = None, shape: type = dict, **kwargs: Any) -> Any:
+        if self.needs_key and not self.api_key:
             raise TranslatorError(tr("还没填写 {name} 的 API Key", name=self.label))
         limit = self.timeout if timeout is None else timeout
         if self.deadline is not None:
@@ -82,13 +93,14 @@ class ServiceTranslator:
             if left <= 0:
                 raise TranslatorError("超过单句时限")
             limit = min(limit, left)
-        # 只数翻译请求（POST）；连通检查不带文本，不算
-        counted = method == "POST"
+        # 只数翻译请求（默认按 POST 认）；连通检查不算
+        counted = method == "POST" if counted is None else counted
         for attempt in (0, 1):
             started = time.monotonic()
             try:
                 resp = self._http.request(method, url, headers=self._headers(),
-                                          timeout=limit, **kwargs)
+                                          timeout=limit, follow_redirects=not self.needs_key,
+                                          **kwargs)
                 break
             except Exception as exc:
                 if attempt or not _is_disconnect(exc):
@@ -108,7 +120,7 @@ class ServiceTranslator:
             if counted:
                 self._count(attempt + 1, str(resp.status_code), ok=False)
             raise TranslatorError(tr("{name} 返回的不是 JSON", name=self.label)) from exc
-        if not isinstance(data, dict):
+        if not isinstance(data, shape):
             if counted:
                 self._count(attempt + 1, str(resp.status_code), ok=False)
             raise TranslatorError(tr("{name} 返回的结构不认识", name=self.label))
@@ -117,7 +129,8 @@ class ServiceTranslator:
         return data
 
     def _count(self, attempts: int, status: str, ok: bool, seconds: float = 0.0) -> None:
-        request_stats.record((self.label.lower(), "", "builtin"), attempts, status, ok, seconds)
+        request_stats.record((self.stat_id or self.label.lower(), "", "builtin"),
+                             attempts, status, ok, seconds)
 
     def _scrub(self, text: str) -> str:
         return text.replace(self.api_key, "***") if self.api_key else text
@@ -304,13 +317,176 @@ class GoogleTranslator(ServiceTranslator):
         return tr("Google 翻译可用")
 
 
-_SERVICES: dict[str, tuple[type[DeepLTranslator] | type[GoogleTranslator], str]] = {
+class FreeTranslator(ServiceTranslator):
+    """免密钥公开接口的公共部分。语言代码各家只差几个。"""
+
+    needs_key = False
+    _CODES: ClassVar[dict[str, str]] = {}
+    _AUTO: ClassVar[str] = "auto"
+
+    def __init__(self, api_key: str, source_lang: str, target_lang: str,
+                 timeout: float = 12.0, proxy: str = "", url: str = "") -> None:
+        super().__init__("", source_lang, target_lang, timeout, proxy, url or self.url)
+
+    url: ClassVar[str] = ""
+
+    def _headers(self) -> dict[str, str]:
+        return {}
+
+    def _explain(self, status: int, message: str) -> str:
+        if status == 429:
+            return tr("{name} 限流了（{status}），稍后再试", name=self.label, status=status)
+        return f"{self.label} HTTP {status}"       # 错误页是整页网页，不往提示里塞
+
+    def _code(self, lang: str) -> str:
+        return self._CODES.get(lang, lang)
+
+    def target_code(self) -> str:
+        return self._code(self.target_lang)
+
+    def source_code(self) -> str:
+        return self._AUTO if self.source_lang in ("", "auto") else self._code(self.source_lang)
+
+    def _bad_shape(self) -> TranslatorError:
+        return TranslatorError(tr("{name} 返回的结构不认识", name=self.label))
+
+    def check(self, timeout: float = 8.0) -> str:
+        """这些接口没有单独的连通检查：翻一个固定的单词（不是用户的话）。"""
+        deadline, self.deadline = self.deadline, time.monotonic() + timeout
+        try:
+            self._translate(["hello"], counted=False)
+        finally:
+            self.deadline = deadline
+        return tr("{name} 可用", name=self.label)
+
+    def _translate(self, texts: list[str], counted: bool = True) -> list[str]:
+        raise NotImplementedError
+
+
+#: 微软两个接口的代码写法
+_MS_CODES = {"zh": "zh-Hans", HANT: "zh-Hans", "no": "nb", "tl": "fil", "sr": "sr-Cyrl",
+             "mn": "mn-Cyrl"}
+
+
+class EdgeTranslator(FreeTranslator):
+    label = "Edge"
+    url = "https://edge.microsoft.com/translate/translatetext"
+    _CODES: ClassVar[dict[str, str]] = _MS_CODES
+    _AUTO = ""
+
+    def _translate(self, texts: list[str], counted: bool = True) -> list[str]:
+        data = self._send("POST", self.base_url, counted=counted, shape=list, json=texts,
+                          params={"from": self.source_code(), "to": self.target_code(),
+                                  "isEnterpriseClient": "false"})
+        try:
+            return [str(item["translations"][0]["text"]) for item in data]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise self._bad_shape() from exc
+
+
+class GtxTranslator(FreeTranslator):
+    label = "Google gtx"
+    stat_id = "gtx"
+    url = "https://translate.googleapis.com/translate_a/single"
+    _CODES: ClassVar[dict[str, str]] = {"zh": "zh-CN", HANT: "zh-CN", "fil": "tl", "nb": "no"}
+
+    def _translate(self, texts: list[str], counted: bool = True) -> list[str]:
+        out = []
+        for text in texts:
+            data = self._send("GET", self.base_url, counted=counted, shape=list,
+                              params={"client": "gtx", "sl": self.source_code(),
+                                      "tl": self.target_code(), "dt": "t", "q": text})
+            try:
+                out.append("".join(str(part[0]) for part in data[0] if part[0]))
+            except (KeyError, IndexError, TypeError) as exc:
+                raise self._bad_shape() from exc
+        return out
+
+
+class BingTranslator(FreeTranslator):
+    """要先打开一次翻译网页拿令牌（一小时有效），比别家慢。"""
+
+    label = "Bing"
+    url = "https://www.bing.com/translator"
+    _CODES: ClassVar[dict[str, str]] = _MS_CODES
+    _AUTO = "auto-detect"
+    TOKEN_TTL_S = 3000.0
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._token: tuple[float, str, dict[str, str], dict[str, str]] | None = None
+
+    def _session(self) -> tuple[str, dict[str, str], dict[str, str]]:
+        """(接口地址, 查询参数, 表单里的令牌)。"""
+        if self._token is not None and time.monotonic() < self._token[0]:
+            return self._token[1], self._token[2], self._token[3]
+        limit = self.timeout
+        if self.deadline is not None:
+            limit = max(0.1, min(limit, self.deadline - time.monotonic()))
+        try:
+            page = self._http.get(self.base_url, timeout=limit, follow_redirects=True)
+        except Exception as exc:
+            raise TranslatorError(f"翻译请求失败：{exc}") from exc
+        ig = re.search(r'IG:"([^"]+)"', page.text)
+        token = re.search(r'params_AbusePreventionHelper\s*=\s*\[(\d+),"([^"]+)"', page.text)
+        if page.status_code >= 400 or not ig or not token:
+            raise self._bad_shape()
+        iid = re.search(r'data-iid="([^"]+)"', page.text)
+        url = str(page.url.copy_with(path="/ttranslatev3", query=None))   # 国内会跳到 cn.bing
+        params = {"isVertical": "1", "IG": ig[1],
+                  "IID": (iid[1] if iid else "translator.5023") + ".1"}
+        form = {"key": token[1], "token": token[2]}
+        self._token = (time.monotonic() + self.TOKEN_TTL_S, url, params, form)
+        return url, params, form
+
+    def _translate(self, texts: list[str], counted: bool = True) -> list[str]:
+        out = []
+        for text in texts:
+            url, params, form = self._session()
+            try:
+                data = self._send("POST", url, counted=counted, shape=list, params=params,
+                                  data={"fromLang": self.source_code(), "to": self.target_code(),
+                                        "text": text, **form})
+                out.append(str(data[0]["translations"][0]["text"]))
+            except (KeyError, IndexError, TypeError) as exc:
+                self._token = None
+                raise self._bad_shape() from exc
+            except TranslatorError:
+                self._token = None                  # 令牌可能过期或被要求验证：下次重拿
+                raise
+        return out
+
+
+class TransmartTranslator(FreeTranslator):
+    label = "TranSmart"
+    url = "https://transmart.qq.com/api/imt"
+    _CODES: ClassVar[dict[str, str]] = {HANT: "zh"}
+
+    def _translate(self, texts: list[str], counted: bool = True) -> list[str]:
+        data = self._send("POST", self.base_url, counted=counted, json={
+            "header": {"fn": "auto_translation", "client_key": "browser-lcsay"},
+            "type": "plain", "model_category": "normal",
+            "source": {"lang": self.source_code(), "text_list": texts},
+            "target": {"lang": self.target_code()}})
+        out = data.get("auto_translation")
+        if not isinstance(out, list):
+            raise self._bad_shape()
+        return [str(item) for item in out]
+
+
+#: 引擎 → (类, 设置里存密钥的字段；免密钥的是空串)
+_SERVICES: dict[str, tuple[type[ServiceTranslator], str]] = {
     ENGINE_DEEPL: (DeepLTranslator, "deepl_api_key"),
     ENGINE_GOOGLE: (GoogleTranslator, "google_api_key"),
+    ENGINE_EDGE: (EdgeTranslator, ""),
+    ENGINE_GTX: (GtxTranslator, ""),
+    ENGINE_BING: (BingTranslator, ""),
+    ENGINE_TRANSMART: (TransmartTranslator, ""),
 }
 
 
 def build_service(settings: Any) -> ServiceTranslator:
     cls, key = _SERVICES[settings.engine]
-    return cls(getattr(settings, key, ""), settings.source_lang, settings.target_lang,
+    secret = getattr(settings, key, "") if key else ""
+    return cls(secret, settings.source_lang, settings.target_lang,
                timeout=settings.timeout_s, proxy=settings.translate_proxy)

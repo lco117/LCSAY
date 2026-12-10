@@ -44,6 +44,7 @@ from .chunking import build_messages, format_pair, split_for_translation
 from .i18n import tr
 from .incr import HELD, IncrementalTranslator
 from .journal import Journal
+from .mt_fallback import FallbackTranslator
 from .outputs import (
     CHATBOX_INPUT,
     MAX_CHARS,
@@ -661,7 +662,7 @@ class Engine:
         s = settings or self.settings()
         key = (s.engine, s.base_url, s.model, s.api_key, s.user_agent, s.source_lang,
                s.target_lang, float(s.timeout_s), bool(s.bili_mode), s.translate_proxy,
-               s.deepl_api_key, s.google_api_key, s.active_style, purpose)
+               s.deepl_api_key, s.google_api_key, s.mt_fallback_enabled, s.active_style, purpose)
         with self._load_lock:
             cached = self._translators.get(key)
             if cached is not None:
@@ -677,6 +678,9 @@ class Engine:
                 except Exception:  # noqa: BLE001
                     pass
             built = build_translator(s)
+            if isinstance(built, FallbackTranslator):
+                built.counts_failures = purpose != "partial"
+                built.on_notice = lambda message: self.emit("info", {"message": message})
             self._translators[key] = built
             if not purpose:
                 self._translator = built

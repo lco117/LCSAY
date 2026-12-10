@@ -1411,5 +1411,18 @@
  "页": "págs.",
  "字": "car.",
  "次": "veces",
- "24 小时内不再提醒这个版本": "No se volverá a avisar de esta versión en 24 h"
+ "24 小时内不再提醒这个版本": "No se volverá a avisar de esta versión en 24 h",
+ "{name} 可用": "{name} funciona",
+ "{name} 限流了（{status}），稍后再试": "{name} limita las peticiones ({status}); inténtalo más tarde",
+ "默认和备用翻译引擎都连不上": "No se puede conectar con el motor predeterminado ni con los de reserva",
+ "默认翻译引擎恢复了": "El motor de traducción predeterminado ha vuelto",
+ "默认翻译引擎连不上，先临时改用 {name}，过几分钟再试回来": "El motor predeterminado no responde; se usa {name} de momento y se reintentará en unos minutos",
+ "默认引擎连不上时自动改用备用引擎": "Usar un motor de reserva si falla el predeterminado",
+ "备用是免密钥的公开接口，用到时你的话会发给对应的公司。": "Las reservas son interfaces públicas sin clave; al usarlas, tu texto va a esa empresa.",
+ "默认引擎连续失败两次后，按微软 Edge → Google → Bing → 腾讯的顺序换用，过 3 分钟再试回默认；换过去和换回来时状态栏会说一声。这几个都不是官方开放的接口，随时可能失效。": "Tras dos fallos seguidos del predeterminado, se prueban en este orden: Microsoft Edge → Google → Bing → Tencent. A los 3 minutos se vuelve a intentar el predeterminado y la barra de estado avisa de cada cambio. Ninguna es una API ofrecida oficialmente; pueden dejar de funcionar en cualquier momento.",
+ "不是官方开放的接口，没有保证；不吃热词、前文和输出风格。": "No es una API oficial, sin garantías; no admite palabras clave, contexto ni estilos.",
+ "微软翻译 Edge（免密钥，非官方接口）": "Traductor de Microsoft Edge (sin clave, no oficial)",
+ "Google 网页翻译（免密钥，非官方接口）": "Traductor web de Google (sin clave, no oficial)",
+ "Bing 网页翻译（免密钥，非官方接口）": "Traductor web de Bing (sin clave, no oficial)",
+ "腾讯 TranSmart（免密钥，非官方接口）": "Tencent TranSmart (sin clave, no oficial)"
 }

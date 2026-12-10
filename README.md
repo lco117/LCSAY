@@ -137,7 +137,7 @@ and translated.
   raise a controller to your ear and pull the trigger to talk, or to your forehead to translate a region;
   the other person's lines can sit on your wrist.
 - **Pick your translator** — free default endpoint, a local model, your own OpenAI-compatible
-  endpoint, or DeepL / Google with your API key; optional local proxy port.
+  endpoint, or DeepL / Google with your API key; keyless backups take over if the default fails (optional); local proxy port.
 - **Nothing gets lost** — paging within 144 characters / 9 lines, each bubble stays long enough to read (longer text, longer),
   minimum time on screen, short sentences merged.
 - **Captions and clipboard** — click-through caption bar; copy translation, original or both, with

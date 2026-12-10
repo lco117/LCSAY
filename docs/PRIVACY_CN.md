@@ -11,6 +11,7 @@ SenseVoice）后音频不出本机。** 识别出来的文字都会出网（除�
 | 麦克风音频 | Edge 在线识别（新装默认）：说话的部分发给微软 `speech.platform.bing.com`。Qwen3-ASR 与 SenseVoice：**不出本机** | 默认只在内存里，说完即弃；打开「保存每句录音」后按句存在 `history\` | 该开关默认关 |
 | 扬声器通道音频（对方的声音） | 同上：只有选 Edge 在线识别时发给微软 | 同上 | 换回本机识别引擎，或关掉扬声器通道 |
 | 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译服务」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
+| 同上（默认引擎连不上、自动换备用时） | 依次尝试 `edge.microsoft.com`、`translate.googleapis.com`、`www.bing.com`、`transmart.qq.com` 的免密钥公开接口，用哪个就发给哪家 | — | 「翻译服务」页关掉「默认引擎连不上时自动改用备用引擎」（默认开）；手动选这几个引擎时同样发给对应公司 |
 | 同上（选了 DeepL / Google 时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）或 `translation.googleapis.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |
 | 每句原文与译文 | 不联网 | `%LOCALAPPDATA%\LCSAY\history.jsonl`（明文 JSONL，无上限） | 首页表格只显示本次运行的内容；要真删就删这个文件，或把它设成只读 |
 | 朗读的译文（默认关；默认引擎在本机） | 选 Edge TTS 时发给微软，选 Fish Audio 时发给 Fish Audio | 本机不另存 | 「同声传译」页的「语音引擎」 |

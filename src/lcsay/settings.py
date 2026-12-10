@@ -430,7 +430,13 @@ ENGINE_LOCAL = "local"
 ENGINE_DEEPL = "deepl"
 ENGINE_GOOGLE = "google"
 #: 机器翻译服务（不是大模型端点）：各用各的密钥字段，源语言 auto 会原样交给服务
-SERVICE_ENGINES = (ENGINE_DEEPL, ENGINE_GOOGLE)
+#: 免密钥的公开接口（非官方，没有保证）。这个顺序也是下拉框和自动切换的顺序
+ENGINE_EDGE = "edge"
+ENGINE_GTX = "gtx"
+ENGINE_BING = "bing"
+ENGINE_TRANSMART = "transmart"
+FREE_ENGINES = (ENGINE_EDGE, ENGINE_GTX, ENGINE_BING, ENGINE_TRANSMART)
+SERVICE_ENGINES = (ENGINE_DEEPL, ENGINE_GOOGLE, *FREE_ENGINES)
 
 ENGINE_PRESETS = {
     ENGINE_LOCAL: {
@@ -470,6 +476,34 @@ ENGINE_PRESETS = {
         "label": "Google 翻译（Cloud Translation，需填 API Key）",
         "base_url": "https://translation.googleapis.com/language/translate/v2",
         "model": "nmt",
+        "api_key": "",
+        "user_agent": "",
+    },
+    ENGINE_EDGE: {
+        "label": "微软翻译 Edge（免密钥，非官方接口）",
+        "base_url": "https://edge.microsoft.com/translate/translatetext",
+        "model": "edge",
+        "api_key": "",
+        "user_agent": "",
+    },
+    ENGINE_GTX: {
+        "label": "Google 网页翻译（免密钥，非官方接口）",
+        "base_url": "https://translate.googleapis.com/translate_a/single",
+        "model": "gtx",
+        "api_key": "",
+        "user_agent": "",
+    },
+    ENGINE_BING: {
+        "label": "Bing 网页翻译（免密钥，非官方接口）",
+        "base_url": "https://www.bing.com/translator",
+        "model": "bing",
+        "api_key": "",
+        "user_agent": "",
+    },
+    ENGINE_TRANSMART: {
+        "label": "腾讯 TranSmart（免密钥，非官方接口）",
+        "base_url": "https://transmart.qq.com/api/imt",
+        "model": "transmart",
         "api_key": "",
         "user_agent": "",
     },
@@ -566,6 +600,8 @@ class Settings:
 
     # ---- 翻译 ----
     engine: str = ENGINE_INDEX
+    #: 默认引擎连续失败时，临时改用免密钥备用引擎（mt_fallback.py）
+    mt_fallback_enabled: bool = True
     base_url: str = ENGINE_PRESETS[ENGINE_INDEX]["base_url"]
     model: str = ENGINE_PRESETS[ENGINE_INDEX]["model"]
     api_key: str = ENGINE_PRESETS[ENGINE_INDEX]["api_key"]

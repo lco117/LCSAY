@@ -1411,5 +1411,18 @@
  "页": "Seiten",
  "字": "Zeichen",
  "次": "mal",
- "24 小时内不再提醒这个版本": "24 h lang keine Erinnerung an diese Version"
+ "24 小时内不再提醒这个版本": "24 h lang keine Erinnerung an diese Version",
+ "{name} 可用": "{name} funktioniert",
+ "{name} 限流了（{status}），稍后再试": "{name} drosselt ({status}); später erneut versuchen",
+ "默认和备用翻译引擎都连不上": "Weder Standard- noch Ersatzdienste sind erreichbar",
+ "默认翻译引擎恢复了": "Der Standard-Übersetzer ist wieder erreichbar",
+ "默认翻译引擎连不上，先临时改用 {name}，过几分钟再试回来": "Standard-Übersetzer nicht erreichbar; vorerst {name}, neuer Versuch in ein paar Minuten",
+ "默认引擎连不上时自动改用备用引擎": "Bei Ausfall des Standarddienstes automatisch Ersatz verwenden",
+ "备用是免密钥的公开接口，用到时你的话会发给对应的公司。": "Ersatzdienste sind öffentliche Schnittstellen ohne Schlüssel; bei Nutzung geht dein Text an diese Firma.",
+ "默认引擎连续失败两次后，按微软 Edge → Google → Bing → 腾讯的顺序换用，过 3 分钟再试回默认；换过去和换回来时状态栏会说一声。这几个都不是官方开放的接口，随时可能失效。": "Nach zwei Fehlern in Folge werden Ersatzdienste in dieser Reihenfolge versucht: Microsoft Edge → Google → Bing → Tencent. Nach 3 Minuten wird wieder der Standard versucht; die Statusleiste meldet jeden Wechsel. Keiner davon ist eine offiziell angebotene API; sie können jederzeit ausfallen.",
+ "不是官方开放的接口，没有保证；不吃热词、前文和输出风格。": "Keine offiziell angebotene API, ohne Garantie; Hotwords, Kontext und Stile wirken nicht.",
+ "微软翻译 Edge（免密钥，非官方接口）": "Microsoft Edge Übersetzer (ohne Schlüssel, inoffiziell)",
+ "Google 网页翻译（免密钥，非官方接口）": "Google Web-Übersetzer (ohne Schlüssel, inoffiziell)",
+ "Bing 网页翻译（免密钥，非官方接口）": "Bing Web-Übersetzer (ohne Schlüssel, inoffiziell)",
+ "腾讯 TranSmart（免密钥，非官方接口）": "Tencent TranSmart (ohne Schlüssel, inoffiziell)"
 }

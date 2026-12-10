@@ -511,6 +511,18 @@ Choose "DeepL" or "Google Translate" in the engine list, enter your own API key 
 - Google: an API key from a Google Cloud project with the Cloud Translation API enabled; billed
   at Google's prices.
 
+### Keyless backup engines
+
+The engine list also has Microsoft Edge, Google web, Bing web and Tencent TranSmart, none of which
+needs a key. They are not officially offered APIs: no guarantees, they may rate-limit or stop
+working at any time, and hotwords, context and output styles do not apply. Bing has to load a web
+page first to get a token, so it is slower.
+
+With the default engine, "Switch to a backup engine when the default one fails" is on: after two
+failures in a row the engines above are tried in that order, the default is retried after 3 minutes,
+and the status bar tells you on each switch. Turn it off if you do not want your text sent to these
+companies.
+
 ### Translation proxy
 
 Set the port on the General & about page (Clash commonly uses `7897`), then turn on "Send translation

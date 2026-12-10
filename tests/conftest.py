@@ -68,6 +68,15 @@ class FakeTranslator:
         return [(s, self.table.get(s, f"JA:{s}")) for s in sentences]
 
 
+@pytest.fixture(autouse=True)
+def _no_backup_engines(monkeypatch):
+    """默认引擎在用例里「失败」时别真去连备用接口；要测切换的用例自己换回来。"""
+    from lcsay import mt_fallback
+
+    monkeypatch.setattr(mt_fallback, "ORDER", ())
+    mt_fallback.BREAKER.reset()
+
+
 @pytest.fixture
 def fake_translator():
     return FakeTranslator()

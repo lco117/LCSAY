@@ -1411,5 +1411,18 @@
  "页": "pages",
  "字": "chars",
  "次": "times",
- "24 小时内不再提醒这个版本": "Won't remind you about this version for 24 h"
+ "24 小时内不再提醒这个版本": "Won't remind you about this version for 24 h",
+ "{name} 可用": "{name} is working",
+ "{name} 限流了（{status}），稍后再试": "{name} is rate limiting ({status}); try again later",
+ "默认和备用翻译引擎都连不上": "Neither the default nor the backup engines are reachable",
+ "默认翻译引擎恢复了": "The default translation engine is back",
+ "默认翻译引擎连不上，先临时改用 {name}，过几分钟再试回来": "Default engine unreachable; using {name} for now, will retry in a few minutes",
+ "默认引擎连不上时自动改用备用引擎": "Switch to a backup engine when the default one fails",
+ "备用是免密钥的公开接口，用到时你的话会发给对应的公司。": "Backups are keyless public endpoints; when used, your text goes to that company.",
+ "默认引擎连续失败两次后，按微软 Edge → Google → Bing → 腾讯的顺序换用，过 3 分钟再试回默认；换过去和换回来时状态栏会说一声。这几个都不是官方开放的接口，随时可能失效。": "After the default engine fails twice in a row, backups are tried in this order: Microsoft Edge → Google → Bing → Tencent. The default is retried after 3 minutes, and the status bar tells you on each switch. None of these is an officially offered API; they may stop working at any time.",
+ "不是官方开放的接口，没有保证；不吃热词、前文和输出风格。": "Not an officially offered API, no guarantees; hotwords, context and output styles do not apply.",
+ "微软翻译 Edge（免密钥，非官方接口）": "Microsoft Edge translator (no key, unofficial)",
+ "Google 网页翻译（免密钥，非官方接口）": "Google web translate (no key, unofficial)",
+ "Bing 网页翻译（免密钥，非官方接口）": "Bing web translator (no key, unofficial)",
+ "腾讯 TranSmart（免密钥，非官方接口）": "Tencent TranSmart (no key, unofficial)"
 }

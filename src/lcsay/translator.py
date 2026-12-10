@@ -208,6 +208,10 @@ def _build_llm_translator(settings) -> LLMTranslator:
         proxy=settings.translate_proxy,
         style=getattr(settings, "active_style", ""),
     )
+    if settings.engine == ENGINE_INDEX and getattr(settings, "mt_fallback_enabled", False):
+        from .mt_fallback import FallbackTranslator  # 它继承本模块的类
+
+        return FallbackTranslator(cfg, settings)
     return LLMTranslator(cfg)
 
 
