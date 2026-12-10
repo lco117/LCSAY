@@ -1284,6 +1284,9 @@ class Settings:
         if not target.is_file():
             fresh = cls()
             if path is None:
+                from .i18n import system_language
+
+                fresh.ui_lang = system_language()      # 全新安装：照 Windows 的显示语言来
                 _apply_installer_choice(fresh, target.parent)
             return fresh
         try:

@@ -68,10 +68,10 @@ def test_steps_visit_their_pages_and_ring_targets(setup, qtbot):
         assert win.body_area.rect().contains(card), (step.title, card)
         # 第 ② 步带三张截图，卡片很高；其余步骤卡片位置不变，也不压住红框
         if not step.images:
-            places.add(card.getRect())
+            places.add((card.x(), card.width(), card.y() + card.height()))
             assert not card.intersects(wizard.ring_box()), (step.title, card, wizard.ring_box())
         wizard.next_button.click()
-    assert len(places) == 1, places                      # 卡片从头到尾钉在同一个位置
+    assert len(places) == 1, places                      # 卡片从头到尾钉在同一个底边上
     assert startup.wizard is None and ctx.settings.wizard_done
     assert PAGES[win.stack.currentIndex()].key == "home"     # 收尾落在首页
 
@@ -172,3 +172,21 @@ def test_ring_stays_under_the_card_and_both_stay_on_top(setup, qtbot):
     intruder = QWidget(win.body_area)
     intruder.show()
     qtbot.waitUntil(lambda: stacked()[-2:] == [wizard.ring, wizard.card], timeout=2000)
+
+
+def test_language_buttons_switch_the_interface_and_default_pairs(setup, qtbot):
+    ctx, _win, startup, _messages = setup
+    startup.start_wizard()
+    startup.wizard.card.findChild(QPushButton, "Lang_ja").click()
+    qtbot.waitUntil(lambda: ctx.settings.ui_lang == "ja", timeout=2000)
+    assert ctx.settings.source_lang == "ja" and ctx.settings.speaker_target_lang == "ja"
+    qtbot.waitUntil(lambda: startup.wizard.card.findChild(QPushButton, "Lang_ja").isChecked(),
+                    timeout=2000)
+
+
+def test_keeping_the_suggested_language_still_sets_the_pairs(setup, qtbot):
+    ctx, _win, startup, _messages = setup
+    ctx.settings.ui_lang, ctx.settings.speaker_target_lang = "ko", "en"
+    startup.start_wizard()
+    startup.wizard.skip_button.click()
+    assert ctx.settings.langs_init and ctx.settings.speaker_target_lang == "ko"

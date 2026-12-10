@@ -29,7 +29,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ...i18n import tr
+from ...i18n import LANGUAGES, tr
 from ..context import AppContext
 from ..main_window import MainWindow
 from ..pages import Page, page_index
@@ -86,7 +86,7 @@ def _one(name: str) -> Anchor:
 def build_steps() -> list[WizardStep]:
     return [
         WizardStep("① 选择界面语言",
-                   ("在下拉框里选你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。",),
+                   ("点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。",),
                    "about", _one("lang_combo"), source=True),
         WizardStep("② 打开 VRChat 的 OSC",
                    (*BODY_PARTS, "默认的触发方式是 VRChat 静音联动：游戏里解除静音就开始说话，静音就结束。想改用按键，在「语音识别」页的「触发方式」里换。"),  # noqa: E501
@@ -168,6 +168,7 @@ class Wizard(QObject):
         if self._closed:
             return
         self._closed = True
+        self._settle_languages()
         self._follow.stop()
         self._settle.stop()
         try:
@@ -276,6 +277,9 @@ class Wizard(QObject):
                 for other in self.steps if not other.images))
         column.addWidget(body)
 
+        if step.source:                         # 第 ① 步：语言直接做成大按钮，看不懂界面也认得
+            column.addLayout(self._language_grid(card))
+
         if step.images:
             grid = QGridLayout()
             grid.setHorizontalSpacing(20)
@@ -306,6 +310,52 @@ class Wizard(QObject):
         column.addLayout(buttons)
         self.back_button, self.next_button, self.skip_button = back, forward, skip
         return card
+
+    # ---------- 界面语言 ----------
+    def _language_grid(self, card: QFrame) -> QVBoxLayout:
+        column = QVBoxLayout()
+        column.setSpacing(6)
+        words = QLabel("Language · 语言 · 言語 · 언어 · Sprache · Idioma · Язык", card)
+        words.setProperty("role", "hint")
+        words.setWordWrap(True)
+        column.addWidget(words)
+        grid = QGridLayout()
+        grid.setSpacing(8)
+        for index, (code, name) in enumerate(LANGUAGES):
+            button = QPushButton(name, card)
+            button.setObjectName(f"Lang_{code}")
+            button.setProperty("kind", "chip")
+            button.setCheckable(True)
+            button.setChecked(code == self.ctx.settings.ui_lang)
+            button.setMinimumHeight(34)
+            button.clicked.connect(lambda _c=False, c=code: self._choose_language(c))
+            grid.addWidget(button, index // 4, index % 4)
+        column.addLayout(grid)
+        return column
+
+    def _choose_language(self, code: str) -> None:
+        if code == self.ctx.settings.ui_lang:
+            self.render()                       # 再点一下选中的：别让它弹起来
+            return
+        # 还在首次设置：识别 / 翻译语言跟着最后点的那个走
+        if not self.ctx.settings.wizard_done:
+            self.ctx.settings.langs_init = False
+
+        def switch() -> None:                   # 换语言会拆掉这张卡，等点击处理完
+            combo = getattr(self._page(self.steps[0]), "lang_combo", None)
+            if combo is not None:
+                combo.setCurrentIndex(combo.findData(code))
+
+        QTimer.singleShot(0, self, switch)
+
+    def _settle_languages(self) -> None:
+        """第一次走向导、直接用了推荐的界面语言：识别和翻译语言也照它定下来。"""
+        settings = self.ctx.settings
+        if settings.wizard_done or not settings.apply_first_run_languages(settings.ui_lang):
+            return
+        self.ctx.schedule_save()
+        for key in ("source_lang", "target_lang", "speaker_target_lang", "ocr_target_lang"):
+            self.ctx.settings_changed.emit(key)
 
     # ---------- 定位 ----------
     def _page(self, step: WizardStep) -> Page:

@@ -60,6 +60,24 @@ CATALOG: dict[str, dict[str, str]] = _load_catalog()
 
 
 
+#: Windows 语言号的主语言部分（LANGID & 0x3FF）-> 界面语言
+_PRIMARY_LANG = {0x04: "zh", 0x09: "en", 0x11: "ja", 0x07: "de", 0x12: "ko", 0x0A: "es", 0x19: "ru"}
+
+
+def system_language() -> str:
+    """Windows 的显示语言对应哪种界面语言；不在清单里、或拿不到就是英文。
+
+    只看显示语言，不看时区和区域格式：同一个时区里语言差得远。
+    """
+    try:
+        import ctypes
+
+        langid = int(ctypes.windll.kernel32.GetUserDefaultUILanguage())
+    except (AttributeError, OSError, ValueError):
+        return DEFAULT
+    return _PRIMARY_LANG.get(langid & 0x3FF, DEFAULT)
+
+
 def available_languages() -> list[tuple[str, str]]:
     """界面语言清单：[(code, 该语言自己的写法), ...]。"""
     return list(LANGUAGES)

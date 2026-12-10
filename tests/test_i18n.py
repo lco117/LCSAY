@@ -82,3 +82,15 @@ def test_stats_msgids_present():
         table = i18n.CATALOG[code]
         missing = [k for k in keys if k not in table]
         assert not missing, f"{code} 缺 {missing}"
+
+
+@pytest.mark.parametrize(("langid", "code"), [
+    (0x0804, "zh"), (0x0404, "zh"), (0x0409, "en"), (0x0411, "ja"), (0x0407, "de"),
+    (0x0412, "ko"), (0x0C0A, "es"), (0x0419, "ru"), (0x040C, "en")])
+def test_system_language_follows_windows_display_language(monkeypatch, langid, code):
+    import ctypes
+    from types import SimpleNamespace
+
+    kernel32 = SimpleNamespace(GetUserDefaultUILanguage=lambda: langid)
+    monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
+    assert i18n.system_language() == code

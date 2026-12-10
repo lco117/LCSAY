@@ -39,9 +39,9 @@ UninstallDisplayIcon={app}\{#MyAppExeName}
 Compression=lzma2/max
 SolidCompression=yes
 WizardStyle=modern
-; 语言框默认选 English，不跟随系统语言（覆盖安装时仍沿用上次选的）
+; 语言框默认选 Windows 的显示语言，认不出就是第一项 English（覆盖安装时仍沿用上次选的）
 ShowLanguageDialog=yes
-LanguageDetectionMethod=none
+LanguageDetectionMethod=uilanguage
 ArchitecturesAllowed=x64compatible
 ArchitecturesInstallIn64BitMode=x64compatible
 ; 允许覆盖安装：老版本进程先退出
@@ -50,7 +50,7 @@ RestartApplications=no
 
 [Languages]
 ; 和界面语言一致（src/lcsay/i18n.py 的 LANGUAGES，共七种）。
-; English 必须排第一：LanguageDetectionMethod=none 时语言框默认选中第一项。
+; English 必须排第一：系统语言不在清单里时语言框默认选中第一项。
 ; 简体中文翻译随仓库带一份（Inno Setup 仓库的 Files/Languages/ChineseSimplified.isl），
 ; 其余用编译机上 Inno Setup 自带的
 Name: "english"; MessagesFile: "compiler:Default.isl"
