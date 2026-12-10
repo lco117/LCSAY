@@ -1395,5 +1395,10 @@
  "设置热键": "Set hotkey",
  "总音量": "Master volume",
  "响度对齐": "Match loudness",
- "每条音效录得有大有小。打开后播放时自动拉到差不多响，不改原文件；本来很小又带尖锐声的，可能仍略小。": "Sounds are recorded at different levels. When on, they are played at a similar loudness; files are not changed. Very quiet sounds with sharp peaks may stay slightly quieter."
+ "每条音效录得有大有小。打开后播放时自动拉到差不多响，不改原文件；本来很小又带尖锐声的，可能仍略小。": "Sounds are recorded at different levels. When on, they are played at a similar loudness; files are not changed. Very quiet sounds with sharp peaks may stay slightly quieter.",
+ "监听来源": "Source",
+ "整个系统声音": "All system audio",
+ "只听 {name}": "Only {name}",
+ "{name} 没在运行，打开后自动接上。": "{name} isn't running; it connects when you open it.",
+ "只识别 {name} 发出的声音。": "Only audio from {name} is recognized."
 }

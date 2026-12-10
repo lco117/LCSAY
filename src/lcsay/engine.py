@@ -289,6 +289,7 @@ class Engine:
         self._asr_queue: AsrQueue | None = None
         # 第二路（扬声器通道）：采集流、切分器、独立的热键状态。
         self._speaker_stream = None
+        self._speaker_only = ""                 # 非空：这次扬声器通道只听这个程序
         self._speaker_seg = None
         #: 扬声器通道的滚动重解码器（实时字幕）。和麦克风那条是同一套
         #: `RollingStreamASR`，只在 `live_caption` 打开时建。
@@ -931,11 +932,19 @@ class Engine:
                 min_silence_ms=int(getattr(s, "speaker_vad_silence_ms", 450) or 450),
                 max_speech_s=float(s.max_speech_s)))
         self._ensure_asr_queue()
+        from . import audio_process
         from .audio_loop import LoopbackStream
 
+        exe = str(getattr(s, "speaker_process", "") or "").strip()
+        if exe and not audio_process.supported():
+            exe = ""                                # 设置是从别的机器带来的：照旧听整个系统
+        self._speaker_only = exe
         try:
-            stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
-                                    preferred_name=s.speaker_device_name)
+            if exe:
+                stream = audio_process.ProcessStream(exe, self._on_speaker_audio, 1024)
+            else:
+                stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
+                                        preferred_name=s.speaker_device_name)
             stream.start()
         except Exception as exc:  # noqa: BLE001
             self._speaker_seg = None
@@ -945,12 +954,15 @@ class Engine:
             self.emit("error", {"message": message, "channel": "speaker"})
             return {"ok": False, "error": str(exc)}
         self._speaker_stream = stream
-        self._speaker_device = stream.device.name
+        name = exe or stream.device.name
+        backend = "process" if exe else stream.backend
+        self._speaker_device = name
         self._speaker_phase = "recording"
-        self._start_device_watch()
+        if not exe:                                 # 按程序采集和默认设备无关，不用盯
+            self._start_device_watch()
         self.emit("state", self.state())
-        log.info("扬声器通道采集开始：%s（%s）", stream.device.name, stream.backend)
-        return {"ok": True, "device": self._speaker_device, "backend": stream.backend}
+        log.info("扬声器通道采集开始：%s（%s）", name, backend)
+        return {"ok": True, "device": self._speaker_device, "backend": backend}
 
     @_lifecycle
     def end_speaker(self) -> dict:
@@ -996,7 +1008,9 @@ class Engine:
 
         跑在回环采集线程里，所以这里只做「入队」这一件事，绝不解码。
         """
-        if (self.player.suppressing or self.tts.suppressing_speaker) and chunk is not None:
+        # 只听某个程序时本来就录不到自己放的声音，不用挖掉
+        if (not self._speaker_only and chunk is not None
+                and (self.player.suppressing or self.tts.suppressing_speaker)):
             chunk = np.zeros_like(chunk)       # 回放、朗读时别把自己放的声音又认一遍
         rolling = self._speaker_rolling
         if rolling is not None:

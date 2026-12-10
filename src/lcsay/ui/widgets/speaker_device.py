@@ -122,6 +122,13 @@ def device_scan(ctx: AppContext) -> DeviceScan:
     return scan
 
 
+PROCESS_ITEM = "\0process"
+
+
+def app_label(exe: str) -> str:
+    return exe[:-4] if exe.lower().endswith(".exe") else exe
+
+
 def fill_speaker_combo(ctx: AppContext, combo: Combo) -> None:
     """按手头的扫描结果摆下拉框（不扫声卡）。默认的 WASAPI 回环排第一（自动）。"""
     scan = device_scan(ctx)
@@ -131,6 +138,10 @@ def fill_speaker_combo(ctx: AppContext, combo: Combo) -> None:
         names = [wanted]
     items = [(tr("（自动：跟随默认播放设备）"), ""), *((name, name) for name in names)]
     index = names.index(wanted) + 1 if wanted in names else 0
+    only = ctx.settings.speaker_process
+    if only:                                    # 正在只听某个程序：照实显示，选设备就切回整个系统
+        items = [(tr("只听 {name}", name=app_label(only)), PROCESS_ITEM), *items]
+        index = 0
     combo.blockSignals(True)
     if [(combo.itemText(i), combo.itemData(i)) for i in range(combo.count())] != items:
         combo.clear()                           # 没变就不动：展开着的列表不会闪
@@ -155,6 +166,9 @@ class _Follow(QObject):
 
     @Slot(str)
     def changed(self, key: str) -> None:
+        if key == "speaker_process":
+            self.refill()
+            return
         if (key == "speaker_device_name"
                 and self.combo.currentData() != self.ctx.settings.speaker_device_name):
             self.refill()
@@ -170,10 +184,14 @@ def speaker_combo(ctx: AppContext, parent: QWidget, combo: Combo | None = None) 
 
     def chosen(_index: int) -> None:
         s = ctx.settings
+        if combo.currentData() == PROCESS_ITEM:
+            return
+        s.speaker_process = ""
         s.speaker_device_name = str(combo.currentData() or "")
         s.speaker_device_index = -1
         ctx.schedule_save()
         ctx.settings_changed.emit("speaker_device_name")
+        ctx.settings_changed.emit("speaker_process")
         ctx.flash(tr("扬声器设备已切换：{name}").format(name=s.speaker_device_name or tr("自动")))
         if ctx.speaker is not None:
             ctx.speaker.restart()

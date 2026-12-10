@@ -5,13 +5,15 @@ from __future__ import annotations
 from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
+from ... import audio_process
 from ...i18n import tr
 from ...pin_model import PinStyle, default_size
 from ...ui_common import OVERLAY_THEME_LABELS
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox, lang_options
-from ..widgets.speaker_device import ToneButton, device_scan, speaker_combo
+from ..widgets.controls import Combo
+from ..widgets.speaker_device import ToneButton, app_label, device_scan, speaker_combo
 from ..widgets.speaker_id import SpeakerIdCard
 from . import Page, PageSpec
 
@@ -29,6 +31,8 @@ class SpeakerPage(Page):
         self.body.addStretch(1)
         self.speaker.listening_changed.connect(self._on_listening)
         device_scan(ctx).changed.connect(self._show_default_output)
+        ctx.settings_changed.connect(self._on_setting)
+        self._fill_sources()
         self._show_default_output()
 
     # ---------- 识别 ----------
@@ -49,6 +53,12 @@ class SpeakerPage(Page):
         self.speaker_device_label.setWordWrap(True)
         device_row = hbox(self.speaker_device_combo, refresh, ToneButton(self.ctx, card))
         device_row.setStretch(0, 1)
+        self.source_combo = None
+        if audio_process.supported():
+            self.source_combo = Combo(card)
+            self.source_combo.setAccessibleName(tr("监听来源"))
+            self.source_combo.currentIndexChanged.connect(self._source_chosen)
+            form.add_row("监听来源", self.source_combo)
         form.add_row("监听设备", device_row)
         form.add_row("", self.speaker_device_label)
         source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
@@ -61,6 +71,40 @@ class SpeakerPage(Page):
         form.hint("热键在「通用与关于」页改；跟随系统默认播放设备。",
                   more='触发热键在「通用与关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。')  # noqa: E501
         self.body.addWidget(card)
+
+    # ---------- 听哪个来源 ----------
+    def _fill_sources(self) -> None:
+        combo = self.source_combo
+        if combo is None:
+            return
+        wanted = self.ctx.settings.speaker_process
+        running = audio_process.list_audio_apps()
+        apps = {a.lower(): a for a in running}
+        for extra in ("VRChat.exe", wanted):          # VRChat 没开着也能先选上
+            if extra:
+                apps.setdefault(extra.lower(), extra)
+        combo.blockSignals(True)
+        combo.clear()
+        combo.addItem(tr("整个系统声音"), "")
+        for exe in sorted(apps.values(), key=str.lower):
+            combo.addItem(tr("只听 {name}", name=app_label(exe)), exe)
+        combo.setCurrentIndex(max(0, combo.findData(wanted)))
+        combo.blockSignals(False)
+        self.speaker_device_combo.setEnabled(not wanted)
+        self._show_default_output()
+
+    def _source_chosen(self, _index: int) -> None:
+        assert self.source_combo is not None
+        s = self.ctx.settings
+        s.speaker_process = str(self.source_combo.currentData() or "")
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("speaker_process")
+        if self.ctx.speaker is not None:
+            self.ctx.speaker.restart()
+
+    def _on_setting(self, key: str) -> None:
+        if key == "speaker_process":
+            self._fill_sources()
 
     # ---------- 固定窗口 ----------
     def _build_window(self) -> None:
@@ -90,14 +134,24 @@ class SpeakerPage(Page):
 
     def refresh_speaker_devices(self) -> None:
         device_scan(self.ctx).request(again=True)
+        self._fill_sources()
 
     def on_shown(self) -> None:
         self.speaker_id.refresh()
+        self._fill_sources()
 
     @Slot()
     def _show_default_output(self) -> None:
-        name = device_scan(self.ctx).default_name
-        self.speaker_device_label.setText(tr("默认输出：{name}").format(name=name) if name else "")
+        only = self.ctx.settings.speaker_process
+        if only and audio_process.supported():
+            if audio_process.find_pid(only) is None:
+                text = tr("{name} 没在运行，打开后自动接上。", name=app_label(only))
+            else:
+                text = tr("只识别 {name} 发出的声音。", name=app_label(only))
+        else:
+            name = device_scan(self.ctx).default_name
+            text = tr("默认输出：{name}").format(name=name) if name else ""
+        self.speaker_device_label.setText(text)
 
     def _on_listening(self, on: bool) -> None:
         self.speaker_switch.blockSignals(True)

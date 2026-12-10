@@ -1395,5 +1395,10 @@
  "设置热键": "Asignar atajo",
  "总音量": "Volumen general",
  "响度对齐": "Igualar volumen",
- "每条音效录得有大有小。打开后播放时自动拉到差不多响，不改原文件；本来很小又带尖锐声的，可能仍略小。": "Cada sonido está grabado a distinto nivel. Activado, se reproducen con un volumen parecido sin modificar los archivos. Los muy bajos con picos pueden quedar algo más bajos."
+ "每条音效录得有大有小。打开后播放时自动拉到差不多响，不改原文件；本来很小又带尖锐声的，可能仍略小。": "Cada sonido está grabado a distinto nivel. Activado, se reproducen con un volumen parecido sin modificar los archivos. Los muy bajos con picos pueden quedar algo más bajos.",
+ "监听来源": "Origen",
+ "整个系统声音": "Todo el audio del sistema",
+ "只听 {name}": "Solo {name}",
+ "{name} 没在运行，打开后自动接上。": "{name} no está abierto; se conectará al abrirlo.",
+ "只识别 {name} 发出的声音。": "Solo se reconoce el audio de {name}."
 }

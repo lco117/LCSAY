@@ -607,6 +607,8 @@ class Settings:
     # 名字相对稳定；重连时先按名字找，找不到再退回默认输出的回环。
     speaker_device_name: str = ""
     speaker_device_index: int = -1
+    # 非空 = 只听这个程序（可执行文件名，如 VRChat.exe），不采整个系统；见 audio_process.py
+    speaker_process: str = ""
     # 源语言 auto = 由识别模型自己判断（对方说日语、英语都可能）。
     speaker_source_lang: str = "auto"
     speaker_target_lang: str = "zh"
@@ -986,6 +988,8 @@ class Settings:
             self.hotwords = ""
         if not isinstance(self.speaker_device_name, str):
             self.speaker_device_name = ""
+        if not isinstance(self.speaker_process, str):
+            self.speaker_process = ""
         # 热键都有默认值：清空（或存档里写了空串）也要有一组能用的组合，
         # 否则对应那条通道的快捷键就静默失效。
         for _attr, _default in (("hotkey", "shift+alt+t"),

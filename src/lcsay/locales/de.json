@@ -1395,5 +1395,10 @@
  "设置热键": "Hotkey festlegen",
  "总音量": "Gesamtlautstärke",
  "响度对齐": "Lautheit angleichen",
- "每条音效录得有大有小。打开后播放时自动拉到差不多响，不改原文件；本来很小又带尖锐声的，可能仍略小。": "Sounds sind unterschiedlich laut aufgenommen. Eingeschaltet werden sie ähnlich laut abgespielt; die Dateien bleiben unverändert. Sehr leise Sounds mit Spitzen können etwas leiser bleiben."
+ "每条音效录得有大有小。打开后播放时自动拉到差不多响，不改原文件；本来很小又带尖锐声的，可能仍略小。": "Sounds sind unterschiedlich laut aufgenommen. Eingeschaltet werden sie ähnlich laut abgespielt; die Dateien bleiben unverändert. Sehr leise Sounds mit Spitzen können etwas leiser bleiben.",
+ "监听来源": "Quelle",
+ "整个系统声音": "Gesamter Systemton",
+ "只听 {name}": "Nur {name}",
+ "{name} 没在运行，打开后自动接上。": "{name} läuft nicht; nach dem Start wird automatisch verbunden.",
+ "只识别 {name} 发出的声音。": "Nur Ton von {name} wird erkannt."
 }

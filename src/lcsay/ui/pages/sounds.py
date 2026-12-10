@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import webbrowser
 from collections.abc import Callable
+from functools import partial
 from pathlib import Path
 
 from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, QRectF, Qt, QTimer
@@ -436,7 +437,7 @@ class SoundsPage(Page):
         line = QHBoxLayout(row)
         line.setContentsMargins(12, 6, 12, 6)
         line.setSpacing(10)
-        grip = DragHandle(lambda y, i=ident: self._drag_start(i, y), self._drag,
+        grip = DragHandle(partial(self._drag_start, ident), self._drag,
                           self._drop_done, row)
         play = icon_button("play", tr("播放"), row)
         play.clicked.connect(lambda _c=False, i=ident: self.ctx.bridge.post(
@@ -444,7 +445,7 @@ class SoundsPage(Page):
         if soundpad.missing(item):
             play.setEnabled(False)
             play.setToolTip(tr("文件丢失，请删除后重新导入"))
-        name = NameField(item["name"], lambda text, i=ident: self._rename(i, text), row)
+        name = NameField(item["name"], partial(self._rename, ident), row)
         bar = QProgressBar(row)
         bar.setRange(0, 1000)
         bar.setTextVisible(False)
@@ -459,8 +460,8 @@ class SoundsPage(Page):
         for widget in (grip, play, name):
             line.addWidget(widget)
         line.addWidget(bar, 1)
-        for widget in (time, volume, more):
-            line.addWidget(widget)
+        for tail in (time, volume, more):
+            line.addWidget(tail)
         self.live[ident] = (play, bar, time, volume)
         return row
 
@@ -472,8 +473,8 @@ class SoundsPage(Page):
         menu = QMenu(self)
         label = (tr("热键：{key}", key=format_hotkey(item["hotkey"])) if item["hotkey"]
                  else tr("设置热键"))
-        menu.addAction(label, lambda: self._record_hotkey(ident, anchor))
-        menu.addAction(tr("删除"), lambda: self._delete(ident))
+        menu.addAction(label, partial(self._record_hotkey, ident, anchor))
+        menu.addAction(tr("删除"), partial(self._delete, ident))
         return menu
 
     def _open_menu(self, ident: str, anchor: QWidget) -> None:
@@ -520,7 +521,9 @@ class SoundsPage(Page):
             return
         old = self._order.index(self._dragging)
         row = self.rows[old]
-        top = row.parentWidget().mapFromGlobal(QPoint(0, global_y)).y() - self._grab
+        holder = row.parentWidget()
+        assert holder is not None
+        top = holder.mapFromGlobal(QPoint(0, global_y)).y() - self._grab
         top = max(self._slots[0].y(), min(self._slots[-1].y(), top))
         row.move(row.x(), top)
         new = min(range(len(self._slots)), key=lambda n: abs(self._slots[n].y() - top))
