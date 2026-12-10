@@ -432,9 +432,10 @@ ENGINE_GOOGLE = "google"
 #: 机器翻译服务（不是大模型端点）：各用各的密钥字段，源语言 auto 会原样交给服务
 #: 免密钥的公开接口（非官方，没有保证）。这个顺序也是下拉框和自动切换的顺序
 ENGINE_EDGE = "edge"
+ENGINE_VOLC = "volc"
 ENGINE_GTX = "gtx"
 ENGINE_BING = "bing"
-FREE_ENGINES = (ENGINE_EDGE, ENGINE_GTX, ENGINE_BING)
+FREE_ENGINES = (ENGINE_EDGE, ENGINE_VOLC, ENGINE_GTX, ENGINE_BING)
 SERVICE_ENGINES = (ENGINE_DEEPL, ENGINE_GOOGLE, *FREE_ENGINES)
 
 ENGINE_PRESETS = {
@@ -482,6 +483,13 @@ ENGINE_PRESETS = {
         "label": "微软翻译 Edge（免密钥，非官方接口）",
         "base_url": "https://edge.microsoft.com/translate/translatetext",
         "model": "edge",
+        "api_key": "",
+        "user_agent": "",
+    },
+    ENGINE_VOLC: {
+        "label": "火山翻译（免密钥，非官方接口）",
+        "base_url": "https://translate.volcengine.com/crx/translate/v1/",
+        "model": "volc",
         "api_key": "",
         "user_agent": "",
     },

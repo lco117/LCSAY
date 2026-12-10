@@ -107,7 +107,7 @@ class TranslatePage(Page):
         start = form.grid.count()
         form.check("mt_fallback_enabled", "默认引擎连不上时自动改用备用引擎")
         form.hint("备用是免密钥的公开接口，用到时你的话会发给对应的公司。",
-                  more="默认引擎连续失败两次后，按微软 Edge → Google → Bing 的顺序换用，过 3 分钟再试回默认；换过去和换回来时状态栏会说一声。这几个都不是官方开放的接口，随时可能失效。")  # noqa: E501
+                  more="默认引擎连续失败两次后，按微软 Edge → 火山 → Google → Bing 的顺序换用，过 3 分钟再试回默认；换过去和换回来时状态栏会说一声。这几个都不是官方开放的接口，随时可能失效。")  # noqa: E501
         self._fallback_rows = form.widgets_since(start)
         self._remote_rows += self._fallback_rows
 

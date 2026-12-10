@@ -18,6 +18,8 @@ def _handler(request: httpx.Request) -> httpx.Response:
     if host == "edge.microsoft.com":
         assert request.url.params["to"] == "ja"
         return httpx.Response(200, json=[{"translations": [{"text": "E"}]}])
+    if host == "translate.volcengine.com":
+        return httpx.Response(200, json={"translation": "V"})
     if host == "translate.googleapis.com":
         return httpx.Response(200, json=[[["G1", "a"], ["G2", "b"]], None, "zh"])
     if host == "www.bing.com":
@@ -34,12 +36,26 @@ def _service(name: str):
     return service
 
 
-@pytest.mark.parametrize(("name", "expected"), list(zip(FREE_ENGINES, ["E", "G1G2", "B"],
+@pytest.mark.parametrize(("name", "expected"), list(zip(FREE_ENGINES, ["E", "V", "G1G2", "B"],
                                                         strict=True)))
 def test_free_engines_parse_their_answers(name, expected):
     service = _service(name)
     assert service.translate_window("你好") == ("你好", expected)
     assert name in FREE_ENGINES and service.check()
+
+
+def test_volc_retries_random_500_and_refuses_unknown_targets():
+    codes = [500, 500, 200]
+
+    def flaky(request):
+        return httpx.Response(codes.pop(0), json={"translation": "V"})
+
+    service = _service("volc")
+    service._http = httpx.Client(transport=httpx.MockTransport(flaky))
+    assert service.translate_window("你好") == ("你好", "V") and not codes
+
+    service.target_lang = "yue"                                 # 它会原样返回原文，不能发
+    assert service.translate_window("你好") is None
 
 
 def test_default_engine_falls_back_after_two_failures(monkeypatch):

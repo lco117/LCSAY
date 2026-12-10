@@ -58,7 +58,7 @@ from .outputs import (
 from .partial import PartialTranslator
 from .playback import Player
 from .router import ChannelRouter
-from .settings import parse_hotwords
+from .settings import ENGINE_VOLC, parse_hotwords
 from .silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
 from .stats import Stats
 from .stream_asr import RollingConfig, RollingStreamASR
@@ -559,6 +559,8 @@ class Engine:
     # ---------- 边说边翻 ----------
     def offer_partial(self, channel: str, stable: str, tentative: str) -> None:
         s = self.settings()
+        if s.engine == ENGINE_VOLC and (channel != "mic" or s.translate_enabled):
+            self.get_translator(self._incr._variant_for(channel) or s).preconnect()
         if s.partial_translate and (channel != "mic" or s.translate_enabled):
             self._partial.offer(channel, stable, tentative)
 

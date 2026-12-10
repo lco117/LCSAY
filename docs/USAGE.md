@@ -514,10 +514,11 @@ Choose "DeepL" or "Google Translate" in the engine list, enter your own API key 
 
 ### Keyless backup engines
 
-The engine list also has Microsoft Edge, Google web and Bing web, none of which
+The engine list also has Microsoft Edge, Volcengine, Google web and Bing web, none of which
 needs a key. They are not officially offered APIs: no guarantees, they may rate-limit or stop
 working at any time, and hotwords, context and output styles do not apply. Bing has to load a web
-page first to get a token, so it is slower.
+page first to get a token, so it is slower. Volcengine fails at random now and then and is
+retried on the spot; it does not support some less common languages.
 
 With the default engine, "Switch to a backup engine when the default one fails" is on: after two
 failures in a row the engines above are tried in that order, the default is retried after 3 minutes,

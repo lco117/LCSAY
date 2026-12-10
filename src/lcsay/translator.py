@@ -312,7 +312,8 @@ def _is_disconnect(exc: BaseException) -> bool:
 KEEPALIVE_EXPIRY_S = 60.0
 
 
-def _http_client(url: str, timeout: float, headers: dict | None = None, proxy: str = ""):
+def _http_client(url: str, timeout: float, headers: dict | None = None, proxy: str = "",
+                 keepalive: float = KEEPALIVE_EXPIRY_S):
     """回环 → 直连（trust_env=False）；远程 → 跟随系统代理（trust_env=True）。
     设了 `proxy` 时远程一律走它，本机与局域网地址直连。
 
@@ -329,7 +330,7 @@ def _http_client(url: str, timeout: float, headers: dict | None = None, proxy: s
         # 如实报自己是谁：默认的 python-httpx 标识会被默认翻译端点的网关整个拦掉（HTTP 412）
         headers={"User-Agent": f"LCSAY/{__version__}", **(headers or {})},
         limits=httpx.Limits(max_connections=8, max_keepalive_connections=4,
-                            keepalive_expiry=KEEPALIVE_EXPIRY_S),
+                            keepalive_expiry=keepalive),
     )
 
 

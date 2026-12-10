@@ -26,8 +26,9 @@ from .settings import (
     ENGINE_EDGE,
     ENGINE_GOOGLE,
     ENGINE_GTX,
+    ENGINE_VOLC,
 )
-from .translator import TranslatorError, _http_client, _is_disconnect
+from .translator import KEEPALIVE_EXPIRY_S, TranslatorError, _http_client, _is_disconnect
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")
@@ -40,6 +41,10 @@ GOOGLE_URL = "https://translation.googleapis.com/language/translate/v2"
 class ServiceTranslator:
     """各家共用的部分：连接池、单句时限、断线重试一次、繁体处理。"""
 
+    attempts: ClassVar[int] = 2                   # 一个请求最多发几次
+    retry_status: ClassVar[tuple[int, ...]] = ()  # 这些状态码也当场重发
+    keepalive_s: ClassVar[float] = KEEPALIVE_EXPIRY_S
+
     label = ""
     needs_key: ClassVar[bool] = True
     stat_id: ClassVar[str] = ""                 # 统计里的名字；空 = label 的小写
@@ -51,7 +56,8 @@ class ServiceTranslator:
         self.target_lang = target_lang
         self.timeout = float(timeout)
         self.base_url = base_url.rstrip("/")
-        self._http = _http_client(self.base_url, self.timeout, proxy=proxy)
+        self._http = _http_client(self.base_url, self.timeout, proxy=proxy,
+                                  keepalive=self.keepalive_s)
         self.last_latency = 0.0
         self.last_usage: Any = None
         self.last_error = ""
@@ -94,13 +100,14 @@ class ServiceTranslator:
             limit = min(limit, left)
         # 只数翻译请求（默认按 POST 认）；连通检查不算
         counted = method == "POST" if counted is None else counted
-        for attempt in (0, 1):
+        for attempt in range(self.attempts):
             started = time.monotonic()
             try:
                 resp = self._http.request(method, url, headers=self._headers(),
                                           timeout=limit, follow_redirects=not self.needs_key,
                                           **kwargs)
-                break
+                if resp.status_code not in self.retry_status or attempt == self.attempts - 1:
+                    break
             except Exception as exc:
                 if attempt or not _is_disconnect(exc):
                     if counted:
@@ -152,6 +159,9 @@ class ServiceTranslator:
             return -1.0
         self.last_error = ""
         return time.time() - t0
+
+    def preconnect(self) -> None:
+        """有人开口了：需要提前握手的引擎在这里做。"""
 
     def close(self) -> None:
         try:
@@ -383,6 +393,63 @@ class EdgeTranslator(FreeTranslator):
             raise self._bad_shape() from exc
 
 
+class VolcTranslator(FreeTranslator):
+    """火山翻译浏览器插件用的接口。偶尔随机回 500，当场重发就好。
+
+    不认识的目标语言它不报错、原样返回原文，所以支持哪些要在这边拦。
+    """
+
+    label = "Volcengine"
+    stat_id = "volc"
+    url = "https://translate.volcengine.com/crx/translate/v1/"
+    attempts = 3
+    retry_status = (500,)
+    keepalive_s = 90.0                      # 实测空闲 90 秒连接还在，150 秒已断
+    #: 空闲超过这么久，开口时先握手
+    IDLE_RECONNECT_S = 60.0
+    _CODES: ClassVar[dict[str, str]] = {HANT: "zh", "fil": "tl"}
+    _SUPPORTED: ClassVar[frozenset[str]] = frozenset("""
+        ab af am ar ay az ba bg bi bn bs ca cs cv cy da de ee el en eo es et fa fi fj fr gl gu ha
+        he hi ho hr ht hu hy id ig it iu ja ka kg ki kj kl km kn ko lg ln lo lt lu lv mh mk ml mn
+        mr ms my nb nd ng nl no nr ny om os pa pl pt qu ro ru sg sk sl sm sn so sq sr ss st sv sw
+        ta te th ti tk tl tn to tr ts tt tw ty uk ur vi wo xh yo zh zu""".split())  # noqa: SIM905
+
+    def __init__(self, *args: Any, **kwargs: Any) -> None:
+        super().__init__(*args, **kwargs)
+        self._used = float("-inf")
+
+    def _translate(self, texts: list[str], counted: bool = True) -> list[str]:
+        target, source = self.target_code(), self.source_code()
+        if target not in self._SUPPORTED:
+            raise TranslatorError(tr("{name} 不支持这个目标语言：{lang}",
+                                     name=self.label, lang=self.target_lang))
+        out = []
+        for text in texts:
+            body = {"text": text, "target_language": target}
+            if source in self._SUPPORTED:               # auto 不发，让它自己认
+                body["source_language"] = source
+            self._used = time.monotonic()
+            data = self._send("POST", self.base_url, counted=counted, json=body)
+            if not isinstance(data.get("translation"), str):
+                raise self._bad_shape()
+            out.append(data["translation"])
+        return out
+
+    def preconnect(self) -> None:
+        now = time.monotonic()
+        if now - self._used < self.IDLE_RECONNECT_S:
+            return
+        self._used = now                                # 半句一直在来，只发一次
+
+        def ping() -> None:
+            try:
+                self.check(5.0)
+            except TranslatorError as exc:
+                log.debug("提前握手没成功：%s", exc)
+
+        threading.Thread(target=ping, name="mt-preconnect", daemon=True).start()
+
+
 class GtxTranslator(FreeTranslator):
     label = "Google gtx"
     stat_id = "gtx"
@@ -461,6 +528,7 @@ _SERVICES: dict[str, tuple[type[ServiceTranslator], str]] = {
     ENGINE_DEEPL: (DeepLTranslator, "deepl_api_key"),
     ENGINE_GOOGLE: (GoogleTranslator, "google_api_key"),
     ENGINE_EDGE: (EdgeTranslator, ""),
+    ENGINE_VOLC: (VolcTranslator, ""),
     ENGINE_GTX: (GtxTranslator, ""),
     ENGINE_BING: (BingTranslator, ""),
 }

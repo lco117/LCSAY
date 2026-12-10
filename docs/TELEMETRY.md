@@ -48,7 +48,7 @@ LCSAY 向项目自己的服务器 `https://lcsay.lamacoco.live` 发送匿名使�
 | `byChannel` | 麦克风 / 扬声器 / 图像识别各多少句 |
 | `oscSent`、`clipboardWrites` | 发往 VRChat 和剪贴板的次数 |
 | `sttCount`、`sttSeconds`、`modelLoads`、`modelLoadSeconds` | 识别与模型加载的次数和耗时 |
-| `engines` | 翻译引擎（`index` / `openai` / `local` / `deepl` / `google` / `edge` / `gtx` / `bing`）、模型名（仅内置预设和本地模型，其余 `custom`）、端点类型；`calls`（HTTP 请求数，重试各算一次）、`failed`（连同重试都没成功的请求）、`failedStatus`（按最后一次的 HTTP 状态码计数；`200` 表示回来的内容用不了，`none` 表示没拿到状态码）、`durations`（成功请求按耗时分档：`0.5s`、`1s`、`2s`、`5s`、`10s`、`more`） |
+| `engines` | 翻译引擎（`index` / `openai` / `local` / `deepl` / `google` / `edge` / `volc` / `gtx` / `bing`）、模型名（仅内置预设和本地模型，其余 `custom`）、端点类型；`calls`（HTTP 请求数，重试各算一次）、`failed`（连同重试都没成功的请求）、`failedStatus`（按最后一次的 HTTP 状态码计数；`200` 表示回来的内容用不了，`none` 表示没拿到状态码）、`durations`（成功请求按耗时分档：`0.5s`、`1s`、`2s`、`5s`、`10s`、`more`） |
 | `asrBackend`、`uiLang`、`sourceLang`、`targetLang`、`mode`、`theme` | 当前设置 |
 | `components` | 开着的可选功能：本地翻译、图像识别、扬声器通道、静音联动、热词、拼音、翻译代理、说话人识别、SteamVR、VR 框选翻译、同声传译（及“只给自己听”“回声抑制”）、日语读音、注音同行、流式识别上屏、气泡双语、房间名单、进出记录（只看开关是否打开） |
 | `oscEnabled`、`overlayEnabled`、`clipboardEnabled`、`historyEnabled`、`checkUpdates` | 开关状态 |
