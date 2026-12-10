@@ -58,7 +58,7 @@ from .player import PlayButton
 from .room_notice import RoomNotice
 from .segments import SegmentList
 
-PAGE_SIZE = 100          # 先画这么多句；滚到顶再往前加这么多
+PAGE_SIZE = 40           # 先画这么多句；滚到顶再往前加这么多。每句十来个控件，多了打开就卡
 LOAD_AT_PX = 80          # 离顶这么近就开始加载
 PANEL_W = 300
 BUBBLE_PAD = 12
@@ -321,6 +321,7 @@ class ChatView(QWidget):
             self.sid, self.filter, self.limit = sid, ALL, PAGE_SIZE
             self.editing = set()
             self.rooms_open = set()
+            self._hidden = 0
             self._clear_bubbles()
             self.search.blockSignals(True)
             self.search.clear()
@@ -352,6 +353,8 @@ class ChatView(QWidget):
         if store is None or session is None:
             self._clear_bubbles()
             return
+        # 下面显隐控件会让滚动条报「滚到顶了」，不挡住就会在重画途中再叠一页、整个重画
+        self._settling += 1
         lines = store.lines(self.sid)
         shown = {p["id"]: p for p in store.people() if p["number"]}
         present = store.session_people(self.sid)
@@ -376,7 +379,6 @@ class ChatView(QWidget):
             anchor = next((number for number, (_s, w) in self.bubbles.items()
                            if w.y() + w.height() > position), None)
         offset = self.bubbles[anchor][1].y() - position if anchor in self.bubbles else None
-        self._settling += 1
         matched = [line for line in lines if self._matches(line, shown)]
         visible = matched[-self.limit:]
         self._hidden = len(matched) - len(visible)

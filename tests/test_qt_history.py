@@ -348,9 +348,28 @@ def test_scrolling_to_top_loads_older_lines_in_place(page, qtbot):
     assert not any("更早" in b.text() for b in page.chat.findChildren(QPushButton))
     oldest = ids[-chat_view.PAGE_SIZE]
     bar.setValue(0)
-    qtbot.waitUntil(lambda: len(page.chat.bubbles) == 200 and page.chat._settling == 0)
+    qtbot.waitUntil(lambda: len(page.chat.bubbles) == 2 * chat_view.PAGE_SIZE and page.chat._settling == 0)
     assert bar.value() > chat_view.LOAD_AT_PX            # 没有跳到最上面
     assert 0 <= page.chat.bubbles[oldest][1].y() - bar.value() < 40
+
+
+def test_opening_another_session_from_the_list_draws_one_page_only(page, qtbot):
+    """重画途中的滚动信号不能当成「滚到顶了」：以前会再叠一页、整个画两遍。"""
+    from lcsay.ui.history import chat_view
+
+    store = page.hub.store
+    sids = [store.new_session(), store.new_session()]
+    for name in ("世界一", "世界二"):           # 两个世界才露出跳转按钮：显隐它会冲刷布局
+        store.add_event(sids[1], "world", name, 1.0)
+    for sid in sids:
+        for i in range(3 * chat_view.PAGE_SIZE):
+            store.add_line(sid, "speaker", f"第 {i} 句")
+    for sid in sids:
+        page.show_view(page.sessions)
+        qtbot.wait(20)
+        page.open_session(sid)
+        assert len(page.chat.bubbles) == chat_view.PAGE_SIZE
+        qtbot.waitUntil(lambda: page.chat._settling == 0)
 
 
 def test_assign_menu_has_no_enrich_toggle(page):
