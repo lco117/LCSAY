@@ -64,7 +64,7 @@ class FakeEngine:
 @pytest.fixture
 def ctx(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
-    context = AppContext(Settings(mode="mute", osc_listen_port=_free_port()))
+    context = AppContext(Settings(mode="mute", osc_query=False, osc_listen_port=_free_port()))
     ensure_controllers(context)
     context.engine = FakeEngine()
     yield context

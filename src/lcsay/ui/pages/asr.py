@@ -92,9 +92,13 @@ class AsrPage(Page):
         form.combo("mode", "触发方式", [(k, MODE_LABELS[k]) for k in ("mute", "ptt", "hold")],
                    on_change=lambda _v: self._show_mute_rows())
         start = card.grid.count()
+        form.check("osc_query", "自动分配端口（OSCQuery）",
+                   on_change=lambda _on: self._show_mute_rows())
+        before_port = card.grid.count()
         form.spin("osc_listen_port", "静音联动接收端口", 1, 65535, 1, width=90)
+        self._port_row = form.widgets_since(before_port)
         form.hint("需要 VRChat 打开 OSC；只在本机接收。",
-                  more='在本机接收 VRChat 发出的静音状态（OSC，VRChat 默认发到 9001），下一次开关麦起生效。其它触发方式下不占端口。')  # noqa: E501
+                  more='在本机接收 VRChat 发出的静音状态，下一次开关麦起生效。其它触发方式下不占端口。')  # noqa: E501
         self.mute_note = form.hint("")
         self._mute_rows = form.widgets_since(start)
         if self.ctx.mute_sync is not None:

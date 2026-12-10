@@ -716,6 +716,8 @@ class Settings:
     osc_port: int = 9000
     # 静音联动（mode = mute）时在这个端口听 VRChat 发出的 MuteSelf
     osc_listen_port: int = 9001
+    # 开着：端口自动挑，用 OSCQuery 告诉 VRChat（和面捕等程序共存）；关掉才用上面的固定端口
+    osc_query: bool = True
     play_sound: bool = False
     clipboard_enabled: bool = False
     clipboard_mode: str = "translation"      # translation | source | both

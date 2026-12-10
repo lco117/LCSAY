@@ -17,6 +17,7 @@ from .context import AppContext
 
 if TYPE_CHECKING:
     from ..osc_in import MuteListener
+    from ..oscquery import QueryService
 
 log = logging.getLogger("ui.mute")
 
@@ -34,6 +35,8 @@ class MuteSyncController(QObject):
         self.ctx = ctx
         self.started = False
         self.listener: MuteListener | None = None
+        self.query: QueryService | None = None
+        self._key: tuple[bool, int] = (False, 0)    # 现在按哪套设置开着：(自动端口, 固定端口)
         self.note = ""
         self._want: bool | None = None          # 想要的状态：True 录音中
         self._busy = False
@@ -55,6 +58,9 @@ class MuteSyncController(QObject):
     def _close(self) -> None:
         self._timer.stop()
         self._want = None
+        query, self.query = self.query, None
+        if query is not None:
+            query.close()
         listener, self.listener = self.listener, None
         if listener is not None:
             listener.close()
@@ -73,10 +79,23 @@ class MuteSyncController(QObject):
             self._close()
             self._set_note("")
             return
-        port = int(s.osc_listen_port)
-        if self.listener is not None and self.listener.port == port:
+        key = (bool(s.osc_query), int(s.osc_listen_port))
+        if self.listener is not None and self._key == key:
             return
         self._close()
+        self._key = key
+        auto, port = key
+        if auto and self._open(0):
+            self._advertise()
+            return
+        if self._open(port):                        # 固定端口；自动方式起不来也退到这里
+            self._set_note(tr("静音联动已开启，正在监听端口 {port}", port=port))
+            return
+        message = tr("静音联动没启动：端口 {port} 打不开（被别的程序占着？）", port=port)
+        self._set_note(message)
+        self.ctx.flash(message)
+
+    def _open(self, port: int) -> bool:
         # 用到才导入：OSC 接收端会带进整个 asyncio，没开联动的人启动时白白多等
         from ..osc_in import MuteListener
 
@@ -85,11 +104,27 @@ class MuteSyncController(QObject):
             self.listener = MuteListener(port, lambda muted: post("mute_self", {"muted": muted}))
         except OSError as exc:
             log.warning("静音联动监听端口 %d 失败：%s", port, exc)
-            message = tr("静音联动没启动：端口 {port} 打不开（被别的程序占着？）", port=port)
-            self._set_note(message)
-            self.ctx.flash(message)
+            return False
+        return True
+
+    def _advertise(self) -> None:
+        from ..oscquery import QueryService
+
+        assert self.listener is not None
+        post = self.ctx.bridge.post
+        try:
+            self.query = QueryService(self.listener.bound_port,
+                                      on_fail=lambda why: post("osc_query_failed", {"why": why}))
+        except OSError as exc:
+            log.warning("OSCQuery 启动失败：%s", exc)
+            self._query_failed()
             return
-        self._set_note(tr("静音联动已开启，正在监听端口 {port}", port=port))
+        self._set_note(tr("静音联动已开启（OSCQuery，自动分配端口）"))
+
+    def _query_failed(self) -> None:
+        message = tr("OSCQuery 没启动成功，可以关掉「自动分配端口」改用固定端口。")
+        self._set_note(message)
+        self.ctx.flash(message)
 
     def _on_event(self, name: str, payload: object) -> None:
         data = payload if isinstance(payload, dict) else {}
@@ -97,6 +132,9 @@ class MuteSyncController(QObject):
             if self.listener is not None:
                 self._want = not data.get("muted")
                 self._timer.start()
+        elif name == "osc_query_failed":
+            if self.query is not None:
+                self._query_failed()
         elif name == "mute_sync_done":
             self._busy = False
             if self._want is None and data.get("retry") is not None and self.listener is not None:

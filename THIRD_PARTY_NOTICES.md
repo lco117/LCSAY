@@ -15,6 +15,8 @@
 | pypinyin | 0.55.0 | MIT | 中文译文注音（含拼音词典） |
 | jieba 词典（裁剪） | 0.42.1 | MIT | `assets/zh_words.txt`，拼音按词连写；见 [`licenses/jieba-MIT.txt`](licenses/jieba-MIT.txt) |
 | python-osc | 1.10.3 | Unlicense | VRChat 的 OSC 收发 |
+| zeroconf | 0.154.1 | **LGPL-2.1-or-later** | OSCQuery 的 mDNS 广播 |
+| ifaddr | 0.2.0 | MIT | zeroconf 的依赖 |
 | PyAudioWPatch | 0.2.12.9 | Apache-2.0 | 扬声器通道的 WASAPI 回环采集（内含 PortAudio，MIT） |
 | PySide6-Essentials / shiboken6 | 6.12.1 | **LGPL-3.0**（另有 GPL / 商业授权可选） | 界面（Qt Widgets） |
 | openvr（pyopenvr，内含 Valve 的 openvr_api） | 2.12.1401 | BSD-3-Clause | SteamVR 叠加层与手柄输入 |

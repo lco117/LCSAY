@@ -859,7 +859,6 @@
   "按键开关：按一下开始，再按一下结束": "Umschalttaste: drücken startet, nochmal beendet",
   "按住说话：长按热键，松开结束": "Gedrückt halten: loslassen beendet",
   "需要 VRChat 打开 OSC；只在本机接收。": "Benötigt aktiviertes OSC in VRChat; Empfang nur lokal.",
-  "在本机接收 VRChat 发出的静音状态（OSC，VRChat 默认发到 9001），下一次开关麦起生效。其它触发方式下不占端口。": "Empfängt lokal den Stummschaltstatus von VRChat (OSC, Standardport 9001), wirksam ab dem nächsten Umschalten. Andere Auslöser belegen den Port nicht.",
   "静音联动：游戏里解除静音就开始、静音就结束（热键照样能用）。按键开关：按一下开始，再按一下结束。按住说话：长按热键，松开结束。热键在「通用与关于」页改，可以绑鼠标侧键。": "Stummschaltung: im Spiel aufheben startet, stummschalten beendet (die Taste geht weiterhin). Umschalttaste: einmal starten, nochmal beenden. Gedrückt halten: loslassen beendet. Tasten auf der Seite „Allgemein & Info“ ändern; Maus-Seitentasten gehen.",
   "把麦克风声音放给自己听，建议戴耳机；播放设备在「发送与悬浮条」页选": "Eigenes Mikrofon anhören (Kopfhörer empfohlen); Wiedergabegerät auf der Seite „Senden & Overlay“ wählen",
   "{name}跑不起来": "{name} läuft nicht",
@@ -1399,5 +1398,10 @@
  "添加语音…": "Stimmen hinzufügen…",
  "电脑里没有这种语言的语音，请先添加。": "Für diese Sprache ist keine Stimme installiert. Bitte zuerst hinzufügen.",
  "选了别的语言时，每句翻两份：一份朗读，一份发气泡。": "Bei einer anderen Sprache wird jeder Satz zweimal übersetzt: einmal zum Vorlesen, einmal für die Chatbox.",
- "识别出的话已经是朗读语言时不再念（翻译和气泡照常），适合跟读练口语。判断只看文字：中、日、韩、俄能分清；英、法、德、西等都用拉丁字母，彼此分不开（朗读语言是英语时，带重音符号的字母稍多就不算英语）。打字发的话照常朗读。": "Ist das Gesagte schon in der Vorlesesprache, wird es nicht vorgelesen (Übersetzung und Chatbox laufen weiter) – gut zum Üben. Geprüft wird nur die Schrift: Chinesisch, Japanisch, Koreanisch und Russisch sind unterscheidbar; Englisch, Französisch, Deutsch, Spanisch usw. nutzen lateinische Buchstaben und nicht (bei Englisch zählt Text mit vielen Akzentbuchstaben nicht). Getippte Nachrichten werden immer vorgelesen."
+ "识别出的话已经是朗读语言时不再念（翻译和气泡照常），适合跟读练口语。判断只看文字：中、日、韩、俄能分清；英、法、德、西等都用拉丁字母，彼此分不开（朗读语言是英语时，带重音符号的字母稍多就不算英语）。打字发的话照常朗读。": "Ist das Gesagte schon in der Vorlesesprache, wird es nicht vorgelesen (Übersetzung und Chatbox laufen weiter) – gut zum Üben. Geprüft wird nur die Schrift: Chinesisch, Japanisch, Koreanisch und Russisch sind unterscheidbar; Englisch, Französisch, Deutsch, Spanisch usw. nutzen lateinische Buchstaben und nicht (bei Englisch zählt Text mit vielen Akzentbuchstaben nicht). Getippte Nachrichten werden immer vorgelesen.",
+ "自动分配端口（OSCQuery）": "Port automatisch (OSCQuery)",
+ "静音联动已开启（OSCQuery，自动分配端口）": "Stumm-Kopplung aktiv (OSCQuery, automatischer Port)",
+ "OSCQuery 没启动成功，可以关掉「自动分配端口」改用固定端口。": "OSCQuery konnte nicht starten. „Port automatisch“ ausschalten, um einen festen Port zu nutzen.",
+ "在本机接收 VRChat 发出的静音状态，下一次开关麦起生效。其它触发方式下不占端口。": "Empfängt auf diesem PC den Stummstatus von VRChat; gilt ab dem nächsten Umschalten. In anderen Modi wird kein Port belegt.",
+ "开着时 VRChat 自己找到本软件，能和面捕等其他 OSC 程序同时用。用 OSC 路由工具转发静音状态时才需要关掉、填固定端口。": "Eingeschaltet findet VRChat die App selbst; sie läuft neben Face-Tracking und anderen OSC-Programmen. Nur ausschalten und festen Port setzen, wenn ein OSC-Router den Stummstatus weiterleitet."
 }

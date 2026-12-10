@@ -10,7 +10,7 @@
 
 import sys
 
-from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs
+from PyInstaller.utils.hooks import collect_all, collect_data_files, collect_dynamic_libs, collect_submodules
 
 sys.path.insert(0, f"{SPECPATH}/packaging")
 from qt_trim import EXCLUDED_MODULES, trim
@@ -68,6 +68,9 @@ hiddenimports += [
     "PySide6.QtWidgets",
     "PySide6.QtSvg",
 ]
+
+# OSCQuery 的 mDNS：zeroconf 的子模块是编译过的扩展，静态分析看不全
+hiddenimports += collect_submodules("zeroconf") + ["ifaddr"]
 
 # 内置资源（Silero VAD v4）
 datas += [("src/lcsay/assets/silero_vad_v4.onnx", "lcsay/assets"),

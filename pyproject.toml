@@ -36,6 +36,8 @@ dependencies = [
   "httpx>=0.27",
   # OSC 输出到 VRChat chatbox
   "python-osc>=1.8",
+  # OSCQuery 的 mDNS 广播（LGPL-2.1-or-later，动态链接）
+  "zeroconf>=0.130",
   # 更新包的后量子签名验证（ML-DSA-87，只验不签）
   "mldsa==1.0.1",
   # 简繁转换（台湾正体 + 用词）

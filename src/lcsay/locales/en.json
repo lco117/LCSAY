@@ -859,7 +859,6 @@
   "按键开关：按一下开始，再按一下结束": "Toggle key: press to start, press again to stop",
   "按住说话：长按热键，松开结束": "Hold to talk: hold the hotkey, release to stop",
   "需要 VRChat 打开 OSC；只在本机接收。": "Needs OSC enabled in VRChat; received on this PC only.",
-  "在本机接收 VRChat 发出的静音状态（OSC，VRChat 默认发到 9001），下一次开关麦起生效。其它触发方式下不占端口。": "Receives VRChat's mute state on this PC (OSC, VRChat sends to 9001 by default), effective from the next mute change. Other trigger modes do not use the port.",
   "静音联动：游戏里解除静音就开始、静音就结束（热键照样能用）。按键开关：按一下开始，再按一下结束。按住说话：长按热键，松开结束。热键在「通用与关于」页改，可以绑鼠标侧键。": "Mute sync: unmuting in game starts, muting ends (the hotkey still works). Toggle key: press to start, press again to stop. Hold to talk: hold the hotkey, release to stop. Change hotkeys on the General & about page; mouse side buttons work.",
   "把麦克风声音放给自己听，建议戴耳机；播放设备在「发送与悬浮条」页选": "Hear your own microphone (headphones recommended); pick the playback device on the Send & overlay page",
   "{name}跑不起来": "{name} failed to run",
@@ -1399,5 +1398,10 @@
  "添加语音…": "Add voices…",
  "电脑里没有这种语言的语音，请先添加。": "No voice for this language on this PC. Add one first.",
  "选了别的语言时，每句翻两份：一份朗读，一份发气泡。": "With another language, each sentence is translated twice: one is read aloud, one goes to the chatbox.",
- "识别出的话已经是朗读语言时不再念（翻译和气泡照常），适合跟读练口语。判断只看文字：中、日、韩、俄能分清；英、法、德、西等都用拉丁字母，彼此分不开（朗读语言是英语时，带重音符号的字母稍多就不算英语）。打字发的话照常朗读。": "If what you said is already in the read-aloud language, it isn't read (translation and chatbox still work) — handy for practicing. Only the writing system is checked: Chinese, Japanese, Korean and Russian are told apart; English, French, German, Spanish etc. all use Latin letters and can't be (for English, text with many accented letters doesn't count). Typed messages are always read."
+ "识别出的话已经是朗读语言时不再念（翻译和气泡照常），适合跟读练口语。判断只看文字：中、日、韩、俄能分清；英、法、德、西等都用拉丁字母，彼此分不开（朗读语言是英语时，带重音符号的字母稍多就不算英语）。打字发的话照常朗读。": "If what you said is already in the read-aloud language, it isn't read (translation and chatbox still work) — handy for practicing. Only the writing system is checked: Chinese, Japanese, Korean and Russian are told apart; English, French, German, Spanish etc. all use Latin letters and can't be (for English, text with many accented letters doesn't count). Typed messages are always read.",
+ "自动分配端口（OSCQuery）": "Automatic port (OSCQuery)",
+ "静音联动已开启（OSCQuery，自动分配端口）": "Mute sync is on (OSCQuery, automatic port)",
+ "OSCQuery 没启动成功，可以关掉「自动分配端口」改用固定端口。": "OSCQuery failed to start. Turn off “Automatic port” to use a fixed port.",
+ "在本机接收 VRChat 发出的静音状态，下一次开关麦起生效。其它触发方式下不占端口。": "Receives your mute state from VRChat on this PC; applies from the next mute toggle. No port is used in other trigger modes.",
+ "开着时 VRChat 自己找到本软件，能和面捕等其他 OSC 程序同时用。用 OSC 路由工具转发静音状态时才需要关掉、填固定端口。": "When on, VRChat finds this app by itself and it can run alongside face tracking and other OSC apps. Turn off and set a fixed port only if an OSC router forwards your mute state."
 }
