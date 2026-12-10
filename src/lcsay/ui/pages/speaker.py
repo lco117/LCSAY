@@ -66,7 +66,7 @@ class SpeakerPage(Page):
         target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
                             width=150)
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
-        form.spin("speaker_vad_silence_ms", "句界静音 ms", 200, 2000, 50)
+        form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms")
         form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
         form.hint("热键在「通用与关于」页改；跟随系统默认播放设备。",
                   more='触发热键在「通用与关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。')  # noqa: E501
@@ -117,9 +117,9 @@ class SpeakerPage(Page):
         form.hint("要给对方的话加拼音或日语读音，到「注音」页打开。")
         # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
         form.spin("speaker_pin_font_size", "窗口字号", 8, 32, 1)
-        form.spin("speaker_pin_line_height", "窗口行高像素", 12, 64, 2)
+        form.spin("speaker_pin_line_height", "窗口行高", 12, 64, 2, unit="px")
         form.spin("speaker_pin_opacity", "窗口不透明度", 0.3, 1.0, 0.02)
-        form.spin("speaker_pin_history_limit", "窗口历史条数（0=无限）", 0, 9999, 10)
+        form.spin("speaker_pin_history_limit", "窗口历史条数（0=无限）", 0, 9999, 10, unit="条")
         form.combo("speaker_pin_theme", "窗口配色",
                    [(k, OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")], width=180)
         form.check("speaker_pin_show_time", "窗口里显示时间戳")

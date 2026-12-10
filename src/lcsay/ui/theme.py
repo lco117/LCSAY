@@ -181,6 +181,10 @@ QScrollArea#NavScroll QScrollBar::handle:vertical {{
 QScrollArea#NavScroll QScrollBar[shown="true"]::handle:vertical {{ background: {t.off}; }}
 QLabel#NavGroup {{ color: {t.dim}; font-size: 12px; padding: 0 0 0 4px; }}
 
+QFrame#ChatHead {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
+}}
+
 /* ---- 通用 ---- */
 QLabel[role="h1"] {{ font-size: 22px; font-weight: {BOLD}; }}
 QLabel[role="h2"] {{ font-size: 15px; font-weight: {BOLD}; }}

@@ -50,6 +50,12 @@ def page_index(key: str) -> int:
     return -1
 
 
+#: 设置类页面的内容最宽这么多（像素），窗口再宽就居中，控件不至于挤在左边一小条
+CONTENT_MAX_W = 860
+NARROW_PAGES = frozenset({"asr", "speaker", "interpret", "hotwords", "ocr", "translate",
+                          "output", "annotate", "vr", "pet", "sounds", "about"})
+
+
 class Page(QWidget):
     """页面基类。`scrollable=True` 的页面内容放进滚动区，`body` 是往里加东西的布局。"""
 
@@ -73,6 +79,9 @@ class Page(QWidget):
             scroll.setFrameShape(QFrame.Shape.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             scroll.setWidget(inner)
+            if spec.key in NARROW_PAGES:
+                inner.setMaximumWidth(CONTENT_MAX_W + 52)       # 52 = 左右留白
+                scroll.setAlignment(Qt.AlignmentFlag.AlignHCenter)
             outer.addWidget(scroll)
             self.scroll_area: QScrollArea | None = scroll
         else:

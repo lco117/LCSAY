@@ -117,9 +117,9 @@ class TranslatePage(Page):
         concurrency = form.spin("concurrency", None, 1, 4, 1, width=64)
         batch = form.spin("batch_sentences", None, 1, 5, 1, width=64)
         form.add_row("并发 / 并条句数", hbox(concurrency, batch, -1))
-        form.spin("merge_below_chars", "短句并条上限字数", 0, 200, 10)
-        form.spin("min_interval_s", "单条最短停留秒", 0.5, 30, 0.5)
-        form.spin("timeout_s", "请求超时秒", 2, 60, 1)
+        form.spin("merge_below_chars", "短句并条上限", 0, 200, 10, unit="字")
+        form.spin("min_interval_s", "单条最短停留", 0.5, 30, 0.5, unit="秒")
+        form.spin("timeout_s", "请求超时", 2, 60, 1, unit="秒")
         self.body.addWidget(card)
 
         card = Card("译文格式", parent=self)

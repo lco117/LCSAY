@@ -92,7 +92,7 @@ class SidePanel(QScrollArea):
         column = QVBoxLayout(inner)
         column.setContentsMargins(10, 10, 8, 10)
         column.setSpacing(6)
-        head = QLabel(tr("本场人物"), inner)
+        head = self.head = QLabel(tr("本场人物"), inner)
         head.setProperty("role", "h3")
         column.addWidget(head)
         self.people = PeopleList(hub, inner)
@@ -103,7 +103,6 @@ class SidePanel(QScrollArea):
         column.addWidget(self.unknown)
         record = QLabel(tr("录音"), inner)
         record.setProperty("role", "h3")
-        column.addSpacing(14)
         column.addWidget(record)
         self.recording = QLabel("", inner)
         self.recording.setProperty("role", "dim")
@@ -136,6 +135,8 @@ class SidePanel(QScrollArea):
         shown = {person["id"]: person for person, _sub in rows}
         unknown = sum(1 for x in lines if is_unmarked(x, shown))
         self.unknown.setText(tr("未标记 {n} 句", n=unknown) if unknown else "")
+        for widget in (self.head, self.people, self.unknown):   # 只有自己说话时别留一块空白
+            widget.setVisible(bool(rows or unknown))
         size = sum(x["audio_bytes"] for x in lines)
         s = self.hub.ctx.settings
         if not size:
@@ -219,7 +220,10 @@ class ChatView(QWidget):
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(8)
-        head = QHBoxLayout()
+        bar = QFrame(self)                      # 顶栏单独一块底色，和下面的聊天分开
+        bar.setObjectName("ChatHead")
+        head = QHBoxLayout(bar)
+        head.setContentsMargins(8, 6, 8, 6)
         self.back_btn = icon_button("back", tr("返回会话列表"), self)
         self.back_btn.clicked.connect(self.back)
         head.addWidget(self.back_btn)
@@ -256,7 +260,7 @@ class ChatView(QWidget):
         self.panel_btn = icon_button("expand", "", self)
         self.panel_btn.clicked.connect(lambda: self.set_panel(not self.drawer.opened))
         head.addWidget(self.panel_btn)
-        column.addLayout(head)
+        column.addWidget(bar)
 
         chips = QScrollArea(self)
         chips.setWidgetResizable(True)
@@ -268,7 +272,6 @@ class ChatView(QWidget):
         self.chips.setContentsMargins(0, 0, 0, 0)
         self.chips.setSpacing(6)
         chips.setWidget(holder)
-        column.addWidget(chips)
 
         body = QHBoxLayout()
         body.setSpacing(0)
@@ -282,7 +285,11 @@ class ChatView(QWidget):
         self.list.setSpacing(10)
         self.scroller.setWidget(inner)
         self.scroller.verticalScrollBar().valueChanged.connect(self._on_scroll)
-        body.addWidget(self.scroller, 1)
+        talk = QVBoxLayout()                    # 筛选和聊天在左，侧栏从顶栏下面直接开始
+        talk.setSpacing(8)
+        talk.addWidget(chips)
+        talk.addWidget(self.scroller, 1)
+        body.addLayout(talk, 1)
         self.panel = SidePanel(hub, self)
         self.panel.drop.clicked.connect(lambda: hub.delete_session(self.sid, self.back.emit))
         self.drawer = Drawer(self.panel, self)

@@ -273,7 +273,7 @@ class FormBuilder:
 
     def spin(self, key: str, text: str | None, low: float, high: float, step: float = 1,
              on_change: OnChange = None, width: int = 110,
-             decimals: int | None = None) -> SpinBox | DoubleSpinBox:
+             decimals: int | None = None, unit: str = "") -> SpinBox | DoubleSpinBox:
         current = getattr(self.ctx.settings, key)
         is_int = isinstance(current, int) and not isinstance(current, bool)
         box: SpinBox | DoubleSpinBox
@@ -287,6 +287,8 @@ class FormBuilder:
             box.setRange(float(low), float(high))
             box.setSingleStep(float(step))
         box.setFixedWidth(width)
+        if unit:                                    # 框里带单位，一眼看出这个数是什么
+            box.setSuffix(" " + (unit if unit.isascii() else tr(unit)))
 
         def load() -> None:
             box.blockSignals(True)

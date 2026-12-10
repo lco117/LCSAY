@@ -74,7 +74,6 @@ from . import Page, PageSpec
 
 log = logging.getLogger("ui.home")
 
-HEADLINE = "说一句话，VRChat 气泡里直接出译文"
 CAPTION_IDLE = "按热键开始说话；字幕会在这里和屏幕底部同时出现"
 
 
@@ -428,39 +427,29 @@ class HomePage(Page):
         self._filter_rows()
         self.on_state(self._snapshot())
 
-    # ---------- 抬头：标题 + 状态 + 主按钮 ----------
+    # ---------- 抬头：状态 + 打字框 + 主按钮 ----------
     def _build_hero(self) -> None:
         hero = QFrame(self)
         hero.setProperty("role", "card")
         layout = QHBoxLayout(hero)
-        layout.setContentsMargins(22, 18, 22, 18)
-        left = QVBoxLayout()
-        left.setSpacing(10)
-        headline = QLabel(tr(HEADLINE), hero)
-        headline.setProperty("role", "h1")
-        headline.setWordWrap(True)               # 德语、俄语一行放不下
-        left.addWidget(headline)
-        chips = QHBoxLayout()
-        chips.setSpacing(12)
+        layout.setContentsMargins(18, 12, 18, 12)
+        layout.setSpacing(12)
         self.pill = StatusPill(tr("就绪"), "dim", hero)
         self.hotkey_label = QLabel("", hero)
         self.hotkey_label.setProperty("role", "hint")
-        chips.addWidget(self.pill)
-        chips.addWidget(self.hotkey_label)
+        layout.addWidget(self.pill)
+        layout.addWidget(self.hotkey_label)
         self.type_line = TypeLine(self.ctx, hero)    # 不想开口时打字，走同一条翻译链路
         self.type_line.setMinimumWidth(220)
-        chips.addSpacing(6)
-        chips.addWidget(self.type_line, 1)
-        left.addLayout(chips)
-        layout.addLayout(left, 1)
-        layout.addSpacing(18)
+        layout.addSpacing(6)
+        layout.addWidget(self.type_line, 1)
         self.toggle_btn = QPushButton(button_label(False), hero)
         self.toggle_btn.setProperty("kind", "primary")
         self.toggle_btn.setProperty("size", "hero")
         self.toggle_btn.setMinimumWidth(170)
-        self.toggle_btn.setFixedHeight(46)
+        self.toggle_btn.setFixedHeight(40)
         self.toggle_btn.clicked.connect(lambda: self.ctx.bridge.post("toggle", {}))
-        layout.addWidget(self.toggle_btn, 0, Qt.AlignmentFlag.AlignVCenter)
+        layout.addWidget(self.toggle_btn)
         self.body.addWidget(hero)
 
     # ---------- 聊天气泡 + 电平 ----------
@@ -677,7 +666,7 @@ class HomePage(Page):
         self.table.setSelectionMode(QAbstractItemView.SelectionMode.ExtendedSelection)
         self.table.setEditTriggers(QAbstractItemView.EditTrigger.NoEditTriggers)
         self.table.setItemDelegate(_RowDelegate(self.table))
-        self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerPixel)
+        self.table.setVerticalScrollMode(QAbstractItemView.ScrollMode.ScrollPerItem)  # 顶上不露半行
         self.table.setShowGrid(False)
         self.table.setWordWrap(False)
         self.table.setTextElideMode(Qt.TextElideMode.ElideRight)
@@ -787,13 +776,11 @@ class HomePage(Page):
         """把详情行滚进视野；放不下时优先露出被点的那一行。"""
         if self.model.expanded is None:
             return
-        detail = self.model.expanded + 1
-        overflow = (self.table.rowViewportPosition(detail) + self.table.rowHeight(detail)
-                    - self.table.viewport().height())
-        room = self.table.rowViewportPosition(self.model.expanded)
-        if overflow > 0 and room > 0:
-            bar = self.table.verticalScrollBar()
-            bar.setValue(bar.value() + min(overflow, room))
+        row = self.model.expanded
+        self.table.scrollTo(self.model.index(row + 1, 0))       # 先露出详情
+        if self.table.rowViewportPosition(row) < 0:             # 把被点的那行顶掉了：退回来
+            top = QAbstractItemView.ScrollHint.PositionAtTop
+            self.table.scrollTo(self.model.index(row, 0), top)
 
     def _fit_detail(self) -> None:
         if self.detail is None or self.model.expanded is None:

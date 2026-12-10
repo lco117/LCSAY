@@ -37,10 +37,10 @@ class OutputPage(Page):
         form.add_row("OSC 地址 / 端口",
                      hbox(host, QLabel(":"), port, 12, self.osc_guide_btn, -1))
         form.check("play_sound", "发送时播放提示音")
-        form.spin("chunk_limit", "单条字符上限", 20, 144, 4)
-        page_max = form.spin("page_max", None, 1, 40, 1, width=80)
-        dwell = form.spin("page_hold_s", None, 3, 30, 0.5, width=80)
-        form.add_row("翻页上限 / 长条秒数", hbox(page_max, dwell, -1))
+        form.spin("chunk_limit", "单条字符上限", 20, 144, 4, unit="字")
+        page_max = form.spin("page_max", None, 1, 40, 1, width=96, unit="页")
+        dwell = form.spin("page_hold_s", None, 3, 30, 0.5, width=96, unit="秒")
+        form.add_row("翻页上限 / 长条停留", hbox(page_max, dwell, -1))
         form.combo("separator", "句间分隔", [(key, SEP_LABELS[key]) for key in SEP_ORDER],
                    width=260)
         form.hint("VRChat 里要先打开 OSC。",
@@ -57,7 +57,7 @@ class OutputPage(Page):
         form.check("clipboard_auto_paste", "自动粘贴到当前前台窗口（Ctrl+V）")
         form.combo("clipboard_paste_when", "粘贴时机",
                    [(key, PASTE_WHEN_LABELS[key]) for key in ("session", "each")], width=220)
-        form.spin("clipboard_paste_delay_ms", "粘贴前延迟 ms", 0, 5000, 50)
+        form.spin("clipboard_paste_delay_ms", "粘贴前延迟", 0, 5000, 50, unit="ms")
         form.hint("自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，默认关闭。")
         self.body.addWidget(card)
 
@@ -85,10 +85,11 @@ class OutputPage(Page):
         self.overlay_tweak = form.add_row(
             "透明度 / 底部间距", hbox(opacity, 8, QLabel(tr("距底 px")), gap, -1))
         form.check("overlay_history", "胶囊上方显示我最近说的几句")
-        count = form.spin("overlay_history_count", None, 1, 5, width=80)
-        seconds = form.spin("overlay_history_s", None, 3, 60, 1, width=80, decimals=0)
+        count = form.spin("overlay_history_count", None, 1, 5, width=96, unit="句")
+        seconds = form.spin("overlay_history_s", None, 3, 60, 1, width=96, decimals=0,
+                            unit="秒")
         form.add_row("最近几句：句数 / 停留秒数",
-                     hbox(count, 8, QLabel(tr("句")), 16, seconds, 8, QLabel(tr("秒")), -1))
+                     hbox(count, 16, seconds, -1))
         self.body.addWidget(card)
 
         self.api_card = LocalApiCard(ctx, self)
