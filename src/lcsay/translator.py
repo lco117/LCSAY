@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from . import request_stats
+from . import __version__, request_stats
 from .i18n import tr
 from .repetition import collapse, is_degenerate, squeeze_stutter
 from .settings import (
@@ -322,7 +322,8 @@ def _http_client(url: str, timeout: float, headers: dict | None = None, proxy: s
         proxy=None if direct or not proxy else proxy,
         trust_env=not (direct or proxy),
         timeout=timeout,
-        headers=headers or None,
+        # 如实报自己是谁：默认的 python-httpx 标识会被默认翻译端点的网关整个拦掉（HTTP 412）
+        headers={"User-Agent": f"LCSAY/{__version__}", **(headers or {})},
         limits=httpx.Limits(max_connections=8, max_keepalive_connections=4,
                             keepalive_expiry=KEEPALIVE_EXPIRY_S),
     )
