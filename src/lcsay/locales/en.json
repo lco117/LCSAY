@@ -1394,5 +1394,6 @@
  "热键：{key}": "Hotkey: {key}",
  "设置热键": "Set hotkey",
  "总音量": "Master volume",
- "响度对齐": "Match loudness"
+ "响度对齐": "Match loudness",
+ "每条音效录得有大有小。打开后播放时自动拉到差不多响，不改原文件；本来很小又带尖锐声的，可能仍略小。": "Sounds are recorded at different levels. When on, they are played at a similar loudness; files are not changed. Very quiet sounds with sharp peaks may stay slightly quieter."
 }
