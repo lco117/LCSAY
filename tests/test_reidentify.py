@@ -29,8 +29,9 @@ def setup(tmp_path):
     store.show_person(stale)
     store.add_print(stale, OTHER, source="auto", session=sid)
     lines = {}
-    for name, v, person, how in (("hers", KNOWN, stale, "auto"), ("stranger", OTHER, stale, "auto"),
-                                 ("blurry", BLURRY, named, "auto"), ("hand", OTHER, named, "manual")):
+    for name, v, person, how in (
+            ("hers", KNOWN, stale, "auto"), ("stranger", OTHER, stale, "auto"),
+            ("blurry", BLURRY, named, "auto"), ("hand", OTHER, named, "manual")):
         line = store.add_line(sid, "speaker", name, seconds=3)
         store.update_line(line, person=person, how=how, vec=v.tobytes())
         lines[name] = line

@@ -18,7 +18,7 @@ AUDIO, VOICE = "audio", "voice"
 #: 种类 -> (功能开关, 确认标记, 这一项会存什么)
 KINDS: dict[str, tuple[str, str, str]] = {
     AUDIO: ("history_audio", "record_consent",
-            "保存每句录音：麦克风和扬声器通道听到的每一句话（包括别人说的）会作为音频文件存在这台电脑上，到期或超出容量后自动清理，收藏的会话一直保留。"),  # noqa: E501
+            "保存每句录音：麦克风和扬声器通道听到的每一句话（包括别人说的）会作为音频文件存在这台电脑上，到期或超出容量后自动清理，收藏的会话一直保留。"),
     VOICE: ("speaker_id_enabled", "voiceprint_consent",
             "说话人识别：即使没开录音，也会为别人的声音提取声纹，并各留几段最长 8 秒的声音样本；进了声纹库的会一直保留。"),  # noqa: E501
 }
@@ -45,7 +45,7 @@ def _apply(ctx: AppContext, kinds: Sequence[str], agreed: bool) -> None:
 
 def guard(ctx: AppContext, kind: str, on: bool) -> None:
     """开关刚被拨动时调用：没确认过就先拨回去，弹窗点了同意才真的打开。"""
-    switch, flag, _text = KINDS[kind]
+    _switch, flag, _text = KINDS[kind]
     if not on or getattr(ctx.settings, flag):
         return
     _apply(ctx, [kind], False)

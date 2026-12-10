@@ -175,7 +175,8 @@ class SpeakerPage(Page):
         form.combo("subtitle_background", "字幕背景",
                    [("box", "半透明黑底"), ("clear", "全透明（文字描边）")], width=240,
                    on_change=changed("subtitle_background"))
-        form.check("subtitle_show_source", "同时显示原文", on_change=changed("subtitle_show_source"))
+        form.check("subtitle_show_source", "同时显示原文",
+                   on_change=changed("subtitle_show_source"))
         form.spin("subtitle_font_size", "字幕字号", 14, 72, 2, unit="px",
                   on_change=changed("subtitle_font_size"))
         form.spin("subtitle_lines", "同时显示几句", 1, 3, 1, on_change=changed("subtitle_lines"))

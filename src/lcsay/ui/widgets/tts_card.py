@@ -302,7 +302,7 @@ class TtsCard(Card):
             self.readback_btn.setText(tr("切回原来的设置"))
             text = tr("现在是只朗读原话：不翻译，说什么读什么，气泡也发原文。")
             if s.source_lang == "auto":
-                text += " " + tr("识别语言还是「自动」，声音会按目标语言挑；请到首页把它改成你说的语言。")
+                text += " " + tr("识别语言还是「自动」，声音会按目标语言挑；请到首页把它改成你说的语言。")  # noqa: E501
         else:
             self.readback_btn.setText(tr("改成只朗读原话（不翻译）"))
             text = tr("想让别人听到你说的原话时用：识别后直接朗读，不翻译。再点一次改回来。")

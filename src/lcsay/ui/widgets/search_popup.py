@@ -25,7 +25,8 @@ from .controls import Combo
 
 #: 各语言自己的写法：按它搜也要搜得到
 NATIVE_NAMES = {
-    "zh": "中文 汉语", "zh-Hant": "繁體中文 正體中文", "en": "English", "ja": "日本語", "ko": "한국어",
+    "zh": "中文 汉语", "zh-Hant": "繁體中文 正體中文", "en": "English", "ja": "日本語",
+    "ko": "한국어",
     "es": "Español", "fr": "Français", "de": "Deutsch", "ru": "Русский", "pt": "Português",
     "it": "Italiano", "th": "ไทย", "vi": "Tiếng Việt", "id": "Bahasa Indonesia", "ar": "العربية",
     "tr": "Türkçe", "pl": "Polski", "nl": "Nederlands", "uk": "Українська", "hi": "हिन्दी",

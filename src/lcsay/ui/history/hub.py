@@ -425,7 +425,7 @@ class Hub(QObject):
         pick.triggered.connect(lambda: QTimer.singleShot(
             0, self, lambda: self.pick_from_room(menu.parentWidget(), names, choose, at)))
 
-    def pick_from_room(self, parent: QWidget, names: list[str], choose: Callable[..., None],
+    def pick_from_room(self, parent: QWidget | None, names: list[str], choose: Callable[..., None],
                        at: QPoint) -> SearchPopup:
         """房间几十个人：打几个字就能找到。"""
         popup = SearchPopup([(n, "") for n in names], parent)
