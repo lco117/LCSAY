@@ -1475,5 +1475,19 @@
  "每句停留": "Tiempo en pantalla",
  "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）": "Fijar posición (fijados ignoran el ratón; desactiva para arrastrar)",
  "回到默认位置": "Volver a la posición inicial",
- "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。": "Los juegos en pantalla completa exclusiva tapan los subtítulos; usa ventana sin bordes. En VR elige la posición en la página VR; «seguir la cabeza» los fija abajo en el centro."
+ "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。": "Los juegos en pantalla completa exclusiva tapan los subtítulos; usa ventana sin bordes. En VR elige la posición en la página VR; «seguir la cabeza» los fija abajo en el centro.",
+ "先到「扬声器通道」页开启说话人识别": "Activa primero el reconocimiento de hablantes en la página del canal de altavoz",
+ "重新识别这场会话": "Volver a identificar esta sesión",
+ "清掉这一场里自动做的标记，只按起过名字、手动标过、声纹库里的人重新认。手动标过的不动，做完可以撤销。": "Borra las etiquetas automáticas de esta sesión y vuelve a comparar solo con las personas que nombraste, etiquetaste a mano o están en la biblioteca de voces. Las manuales se mantienen; se puede deshacer.",
+ "不标记新人（拿不准的一律不标）": "No añadir personas nuevas (lo dudoso queda sin etiqueta)",
+ "开始": "Empezar",
+ "正在忙别的，请稍等": "Ocupado con otra tarea, espera",
+ "说话人识别模型还没下好，下完再试一次": "El modelo de hablantes aún no está descargado; inténtalo después",
+ "重新识别失败：{err}": "Error al volver a identificar: {err}",
+ "还没有认定过的人：先给几个声音起名或手动标记": "Aún no hay con quién comparar: nombra o etiqueta algunas voces",
+ "已取消，标记保持原样": "Cancelado; las etiquetas no cambian",
+ "重新识别完成：认出 {n} 句，没标 {skipped} 句": "Listo: {n} frases identificadas, {skipped} sin etiqueta",
+ "重新识别这场会话…": "Volver a identificar…",
+ "正在重新识别…": "Identificando de nuevo…",
+ "重新识别": "Volver a identificar"
 }

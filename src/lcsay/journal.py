@@ -17,6 +17,7 @@ from pathlib import Path
 
 import numpy as np
 
+from . import reidentify as relabel
 from . import speaker_models
 from .history_store import RATE, HistoryStore, history_dir
 from .speakers import AssignResult, SpeakerBook, make_part
@@ -196,6 +197,28 @@ class Journal:
         self.roster.sync()
         if self._root is not None or (history_dir() / "history.db").is_file():
             self._submit(("purge",))
+
+    # ---------- 重新识别一整场（界面的后台线程调） ----------
+    def reidentify(self, session: str, allow_new: bool,
+                   progress: Callable[[int, int], None],
+                   cancelled: Callable[[], bool]) -> tuple[relabel.Report, relabel.Snapshot] | None:
+        """有录音要重算、模型却还没下好时返回 None（顺手让界面去下载）。"""
+        models = self.models()
+        if models is None and any(r["audio"] for r in self.store.lines(session)
+                                  if r["channel"] == "speaker"):
+            self._emit("speaker_model_needed", {})
+            return None
+        result = relabel.reidentify(
+            self.store, models, session, allow_new=allow_new,
+            loose=self._flag("speaker_id_all"), lock=self.speaker_lock,
+            transcribe=self._transcribe, progress=progress, cancelled=cancelled)
+        self._changed()
+        return result
+
+    def undo_reidentify(self, snapshot: relabel.Snapshot) -> None:
+        with self.speaker_lock:
+            relabel.undo(self.store, snapshot)
+        self._changed()
 
     # ---------- 手动标记（界面的后台线程调） ----------
     def assign(self, line: int, person: int | None, *,

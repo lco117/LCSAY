@@ -1475,5 +1475,19 @@
  "每句停留": "Anzeigedauer",
  "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）": "Position sperren (gesperrt ignorieren Untertitel die Maus; aus = verschiebbar)",
  "回到默认位置": "Zur Standardposition",
- "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。": "Spiele im exklusiven Vollbild verdecken die Untertitel; nutzen Sie randloses Fenster. In VR die Position auf der VR-Seite wählen; „folgt dem Kopf“ hält sie unten mittig."
+ "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。": "Spiele im exklusiven Vollbild verdecken die Untertitel; nutzen Sie randloses Fenster. In VR die Position auf der VR-Seite wählen; „folgt dem Kopf“ hält sie unten mittig.",
+ "先到「扬声器通道」页开启说话人识别": "Zuerst die Sprechererkennung auf der Seite Lautsprecherkanal einschalten",
+ "重新识别这场会话": "Diese Sitzung neu zuordnen",
+ "清掉这一场里自动做的标记，只按起过名字、手动标过、声纹库里的人重新认。手动标过的不动，做完可以撤销。": "Löscht die automatischen Zuordnungen dieser Sitzung und gleicht neu ab – nur mit benannten, von Hand zugeordneten oder in der Stimmbibliothek gespeicherten Personen. Manuelle bleiben; rückgängig möglich.",
+ "不标记新人（拿不准的一律不标）": "Keine neuen Personen (Unsicheres bleibt ohne Zuordnung)",
+ "开始": "Starten",
+ "正在忙别的，请稍等": "Gerade beschäftigt, bitte warten",
+ "说话人识别模型还没下好，下完再试一次": "Das Sprechermodell ist noch nicht heruntergeladen; danach erneut versuchen",
+ "重新识别失败：{err}": "Neuzuordnung fehlgeschlagen: {err}",
+ "还没有认定过的人：先给几个声音起名或手动标记": "Noch niemand zum Vergleichen: zuerst Stimmen benennen oder von Hand zuordnen",
+ "已取消，标记保持原样": "Abgebrochen; Zuordnungen unverändert",
+ "重新识别完成：认出 {n} 句，没标 {skipped} 句": "Fertig: {n} Sätze zugeordnet, {skipped} ohne Zuordnung",
+ "重新识别这场会话…": "Sitzung neu zuordnen…",
+ "正在重新识别…": "Wird neu zugeordnet…",
+ "重新识别": "Neu zuordnen"
 }

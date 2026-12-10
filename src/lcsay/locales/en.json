@@ -1475,5 +1475,19 @@
  "每句停留": "Time on screen",
  "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）": "Lock position (locked subtitles ignore the mouse; turn off to drag)",
  "回到默认位置": "Back to default position",
- "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。": "Exclusive-fullscreen games cover the subtitles; use borderless windowed mode. In VR, pick the position on the VR page; “follow head” pins them to the lower middle of your view."
+ "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。": "Exclusive-fullscreen games cover the subtitles; use borderless windowed mode. In VR, pick the position on the VR page; “follow head” pins them to the lower middle of your view.",
+ "先到「扬声器通道」页开启说话人识别": "Turn on speaker recognition on the Speaker channel page first",
+ "重新识别这场会话": "Re-identify this session",
+ "清掉这一场里自动做的标记，只按起过名字、手动标过、声纹库里的人重新认。手动标过的不动，做完可以撤销。": "Clears the automatic labels in this session and matches again, using only people you named, labelled by hand, or keep in the voice library. Manual labels stay; you can undo afterwards.",
+ "不标记新人（拿不准的一律不标）": "Don't add new people (leave unsure lines unlabelled)",
+ "开始": "Start",
+ "正在忙别的，请稍等": "Busy with something else, please wait",
+ "说话人识别模型还没下好，下完再试一次": "The speaker model isn't downloaded yet; try again when it is",
+ "重新识别失败：{err}": "Re-identification failed: {err}",
+ "还没有认定过的人：先给几个声音起名或手动标记": "Nobody to compare with yet: name some voices or label them by hand first",
+ "已取消，标记保持原样": "Cancelled; labels are unchanged",
+ "重新识别完成：认出 {n} 句，没标 {skipped} 句": "Done: {n} lines identified, {skipped} left unlabelled",
+ "重新识别这场会话…": "Re-identify this session…",
+ "正在重新识别…": "Re-identifying…",
+ "重新识别": "Re-identify"
 }

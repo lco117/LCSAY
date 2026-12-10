@@ -101,6 +101,10 @@ class SidePanel(QScrollArea):
         self.unknown.setProperty("role", "dim")
         self.unknown.setWordWrap(True)
         column.addWidget(self.unknown)
+        self.again = QPushButton(tr("重新识别这场会话…"), inner)
+        self.again.setObjectName("Reidentify")
+        self.again.clicked.connect(lambda _c=False: hub.ask_reidentify(self.sid))
+        column.addWidget(self.again)
         record = QLabel(tr("录音"), inner)
         record.setProperty("role", "h3")
         column.addWidget(record)
@@ -137,6 +141,7 @@ class SidePanel(QScrollArea):
         self.unknown.setText(tr("未标记 {n} 句", n=unknown) if unknown else "")
         for widget in (self.head, self.people, self.unknown):   # 只有自己说话时别留一块空白
             widget.setVisible(bool(rows or unknown))
+        self.again.setVisible(any(x["channel"] == "speaker" for x in lines))
         size = sum(x["audio_bytes"] for x in lines)
         s = self.hub.ctx.settings
         if not size:

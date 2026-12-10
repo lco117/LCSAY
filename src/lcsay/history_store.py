@@ -591,6 +591,10 @@ class HistoryStore:
             self._run("UPDATE people SET name=?, library=MAX(library, ?) WHERE id=?",
                       (text, int(bool(text)), pid))
 
+    def set_person_session(self, pid: int, sid: str) -> None:
+        """这个人算哪一场见过的（空串 = 不再算任何一场，回头补标时不会拿他比）。"""
+        self._run("UPDATE people SET session=? WHERE id=?", (sid, pid))
+
     def set_library(self, pid: int, on: bool = True) -> None:
         self._run("UPDATE people SET library=? WHERE id=?", (int(on), pid))
 

@@ -23,6 +23,7 @@ from lcsay.ui.history.common import guess_languages
 from lcsay.ui.pages import PAGES, page_index
 from lcsay.ui.pages.history import HistoryPage
 from lcsay.ui.widgets.speaker_id import SpeakerIdCard
+from lcsay.voiceprint import Analysis
 
 
 class Stream:
@@ -544,3 +545,35 @@ def test_consent_dialog_needs_the_checkbox(page, qtbot):
     ctx.host.card.findChild(QCheckBox, "ConsentCheck").setChecked(True)
     yes.click()
     assert ctx.settings.saves_audio and not ctx.host.active
+
+
+def test_reidentify_from_the_side_panel_with_progress_and_undo(page, qtbot):
+    from PySide6.QtWidgets import QCheckBox
+
+    from lcsay.ui.dialogs.host import OverlayHost
+
+    ctx = page.ctx
+    ctx.host = OverlayHost(page)
+    ctx.settings.speaker_id_enabled = True
+    store = page.hub.store
+    mine, theirs, mixed = page.lines
+    store.rename_person(page.pid, "阿月")
+    stale = store.new_person(page.sid)
+    store.show_person(stale)
+    other = store.add_line(page.sid, "speaker", "认错的")
+    store.update_line(other, person=stale, how="auto")
+    class Models:
+        def analyse(self, x, loose=False):
+            return Analysis(3.0, "short")
+
+    page.hub.journal._models = Models()
+    offered = []
+    ctx.offer = lambda text, label, action: offered.append(action)
+    page.open_session(page.sid)
+    page.chat.panel.again.click()
+    assert ctx.host.card.findChild(QCheckBox, "OnlyKnown").isChecked()
+    ctx.host.card.findChild(QPushButton, "StartReidentify").click()
+    qtbot.waitUntil(lambda: bool(offered), timeout=5000)
+    assert store.line(other)["person"] is None and not page.hub._transferring
+    offered[0]()
+    assert store.line(other)["person"] == stale

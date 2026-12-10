@@ -14,6 +14,7 @@ from PySide6.QtCore import QObject, QPoint, QTimer, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QApplication,
+    QCheckBox,
     QFileDialog,
     QFrame,
     QHBoxLayout,
@@ -289,6 +290,104 @@ class Hub(QObject):
 
     def transfer_finished(self) -> None:
         self._transferring = False
+
+    # ---------- 重新识别一整场 ----------
+    def ask_reidentify(self, sid: str) -> None:
+        host = self.ctx.host
+        if host is None:
+            return
+        if not self.ctx.settings.saves_voices:
+            self.ctx.flash(tr("先到「扬声器通道」页开启说话人识别"))
+            return
+
+        def build(card: QFrame, column: QVBoxLayout) -> None:
+            head = QLabel(tr("重新识别这场会话"), card)
+            head.setProperty("role", "h2")
+            column.addWidget(head)
+            text = QLabel(tr("清掉这一场里自动做的标记，只按起过名字、手动标过、声纹库里的人重新认。手动标过的不动，做完可以撤销。"), card)  # noqa: E501
+            text.setWordWrap(True)
+            column.addWidget(text)
+            only = QCheckBox(tr("不标记新人（拿不准的一律不标）"), card)
+            only.setObjectName("OnlyKnown")
+            only.setChecked(True)
+            column.addWidget(only)
+            row = QHBoxLayout()
+            row.addStretch(1)
+            cancel = QPushButton(tr("取消"), card)
+            cancel.clicked.connect(host.close_card)
+            row.addWidget(cancel)
+            ok = QPushButton(tr("开始"), card)
+            ok.setObjectName("StartReidentify")
+            ok.setProperty("kind", "primary")
+            row.addWidget(ok)
+            column.addLayout(row)
+
+            def accept() -> None:
+                allow_new = not only.isChecked()
+                host.close_card()
+                self.reidentify(sid, allow_new)
+
+            ok.clicked.connect(accept)
+
+        host.show_card(build, width=460, escape=host.close_card)
+
+    def reidentify(self, sid: str, allow_new: bool) -> None:
+        """后台逐句重认；进度和结果用 `history_reidentify` 事件报给页面。和导出导入同时只干一件。"""
+        journal = self.journal
+        if journal is None:
+            return
+        if self._transferring:
+            self.ctx.flash(tr("正在忙别的，请稍等"))
+            return
+        self._transferring = True
+        cancel = threading.Event()
+        self._cancel = cancel
+        post = self.ctx.bridge.post
+        last = [-1]
+
+        def progress(done: int, total: int) -> None:
+            percent = done * 100 // max(total, 1)
+            if percent != last[0]:
+                last[0] = percent
+                post("history_reidentify", {"state": "progress", "percent": percent})
+
+        def work() -> None:
+            try:
+                result = journal.reidentify(sid, allow_new, progress, cancel.is_set)
+                payload: dict = ({"state": "need_model"} if result is None else
+                                 {"state": "done", "report": result[0], "snapshot": result[1]})
+            except Exception as exc:
+                log.warning("重新识别失败：%s", exc, exc_info=True)
+                payload = {"state": "error", "error": str(exc)}
+            post("history_reidentify", payload)
+
+        post("history_reidentify", {"state": "progress", "percent": 0})
+        threading.Thread(target=work, name="history-reidentify", daemon=True).start()
+
+    def reidentify_finished(self, data: dict) -> None:
+        self._transferring = False
+        if data["state"] == "need_model":
+            self.ctx.flash(tr("说话人识别模型还没下好，下完再试一次"))
+            return
+        if data["state"] == "error":
+            self.ctx.flash(tr("重新识别失败：{err}", err=str(data.get("error", ""))[:80]))
+            return
+        report, snapshot = data["report"], data["snapshot"]
+        if report.no_reference:
+            self.ctx.flash(tr("还没有认定过的人：先给几个声音起名或手动标记"))
+        elif report.cancelled:
+            self.ctx.flash(tr("已取消，标记保持原样"))
+        else:
+            text = tr("重新识别完成：认出 {n} 句，没标 {skipped} 句", n=report.marked,
+                      skipped=report.unmarked)
+            self.ctx.offer(text, tr("撤销"), lambda: self.undo_reidentify(snapshot))
+
+    def undo_reidentify(self, snapshot: object) -> None:
+        journal = self.journal
+        if journal is not None:
+            journal.undo_reidentify(snapshot)          # type: ignore[arg-type]
+            self.changed.emit()
+            self.ctx.flash(tr("已撤销"))
 
     def person_menu(self, parent: QWidget, session: str, current: int | None,
                     choose: Callable[..., None], at: QPoint) -> QMenu:

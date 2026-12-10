@@ -120,14 +120,15 @@ class HistoryPage(Page):
             self._assigned(data)
         elif name == "history_transfer":
             self._transfer(data)
+        elif name == "history_reidentify":
+            self._reidentify(data)
 
-    def _progress_dialog(self, exporting: bool) -> QProgressDialog:
-        """导出 / 导入时的进度窗：能点「取消」。"""
+    def _progress_dialog(self, label: str, title: str) -> QProgressDialog:
+        """耗时操作的进度窗：能点「取消」。"""
         dialog = self._progress
         if dialog is None:
-            dialog = QProgressDialog(tr("正在导出…") if exporting else tr("正在导入…"),
-                                     tr("取消"), 0, 100, self.window())
-            dialog.setWindowTitle(tr("导出会话") if exporting else tr("导入会话"))
+            dialog = QProgressDialog(label, tr("取消"), 0, 100, self.window())
+            dialog.setWindowTitle(title)
             dialog.setWindowModality(Qt.WindowModality.WindowModal)
             dialog.setMinimumDuration(0)
             dialog.setAutoClose(False)
@@ -153,7 +154,9 @@ class HistoryPage(Page):
         exporting = data.get("what") == "export"
         state = data.get("state")
         if state == "progress":
-            dialog = self._progress_dialog(exporting)
+            dialog = self._progress_dialog(
+                tr("正在导出…") if exporting else tr("正在导入…"),
+                tr("导出会话") if exporting else tr("导入会话"))
             dialog.setValue(int(data.get("percent", 0)))
             return
         self._close_progress()
@@ -175,6 +178,15 @@ class HistoryPage(Page):
                 text += tr("；{failed} 场失败：{err}", failed=data["failed"],
                            err=str(data.get("reason", ""))[:60])
             self.ctx.flash(text)
+        self.refresh()
+
+    def _reidentify(self, data: dict) -> None:
+        if data.get("state") == "progress":
+            self._progress_dialog(tr("正在重新识别…"), tr("重新识别")).setValue(
+                int(data.get("percent", 0)))
+            return
+        self._close_progress()
+        self.hub.reidentify_finished(data)
         self.refresh()
 
     def _assigned(self, data: dict) -> None:
