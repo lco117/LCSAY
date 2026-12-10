@@ -57,6 +57,9 @@ class TtsCard(Card):
         form.row -= 1
         self.switch_row = _row(self, self.switch, 12, self.guide_btn, -1)
         form.add_full(self.switch_row)
+        form.check("mic_passthrough_always", "不开同声传译时，麦克风也照常通过",
+                   on_change=lambda _on: self._passthrough())
+        form.add_full(_hint(self, tr("原声送进虚拟声卡，VRChat 一直选它当麦克风就行，不用来回换。")))  # noqa: E501
 
         self.state = _hint(self)
         form.add_full(self.state)
@@ -126,8 +129,8 @@ class TtsCard(Card):
         listen = self.listen_card = Card("谁能听到朗读", parent=parent)
         form = self.listen_form = FormBuilder(ctx, listen.grid, listen)
         form.check("tts_to_others", "对方能听到朗读", on_change=lambda _on: self._tick())
-        form.add_full(_hint(listen, tr("关掉后朗读只在你这边播放，对方听到的还是你的原声。")))
-        self.monitor_switch = form.check("tts_monitor", "我自己也能听到朗读")
+        form.add_full(_hint(listen, tr("关掉后对方听不到朗读，听到的还是你的原声。")))
+        form.check("tts_monitor", "我自己也能听到朗读", on_change=lambda _on: self._tick())
         form.add_full(_hint(listen, tr("播放设备在「发送与悬浮条」页选。")))
         form.check("tts_echo_suppress", "朗读时，对方听不到我的原声（消除回音）")
         form.add_full(_hint(listen, tr("有回音时打开。朗读的这几秒对方听不到你的原声，你说的话照常识别和翻译。")))  # noqa: E501
@@ -233,20 +236,26 @@ class TtsCard(Card):
     def _tick(self) -> None:
         s = self.ctx.settings
         on = bool(s.tts_enabled)
-        self.state.setVisible(on)
+        mic_only = not on and bool(s.mic_passthrough_always)
+        self.state.setVisible(on or mic_only)
         self.test_btn.setEnabled(on)
         self.stop_btn.setEnabled(on)
         self.stop_hint.setText(tr("停止朗读 {stop} · 开关同声传译 {toggle}",
                                   stop=format_hotkey(s.tts_stop_hotkey),
                                   toggle=format_hotkey(s.tts_toggle_hotkey)))
         self.trigger_row.setVisible(on and s.mode == "mute" and s.tts_to_others)
-        self.monitor_switch.setEnabled(s.tts_to_others)     # 只给自己听时必然要放
-        if not on:
+        if not (on or mic_only):
             self.cable_row.setVisible(False)
             return
         service = self.service
         state, detail = service.status if service is not None else ("off", "")
-        if state == "ok" and not s.tts_to_others:
+        if state == "ok" and not detail and s.mic_passthrough_always:
+            state, detail = "no_cable", s.tts_output     # 只开了监听那一路，麦克风没地方送
+        if state == "ok" and mic_only:
+            text = tr("麦克风正在送到「{name}」。", name=detail)
+        elif on and not (s.tts_to_others or s.tts_monitor):
+            text = tr("朗读的两个开关都关着，哪边都听不到。")
+        elif state == "ok" and not s.tts_to_others:
             text = tr("朗读只在你这边播放，对方听不到。")
         elif state == "ok":
             text = tr("正在输出到「{name}」。", name=detail)
@@ -266,6 +275,11 @@ class TtsCard(Card):
         self.cable_row.setVisible(state == "no_cable" and not s.tts_output)
 
     # ---------- 动作 ----------
+    def _passthrough(self) -> None:
+        if self.service is not None:
+            self.service.sync()
+        self._tick()
+
     def _enabled(self) -> None:
         if self.service is not None:
             self.service.sync()
@@ -313,6 +327,8 @@ class TtsCard(Card):
             self.ctx.flash(tr("输出设备还没打开，测不了"))
         elif payload.get("loop"):
             self.ctx.flash(tr("识别麦克风录到了朗读，会把朗读当成你说的话再翻一遍：换一个只收人声的真麦克风"))
+        elif not (self.ctx.settings.tts_to_others or self.ctx.settings.tts_monitor):
+            self.ctx.flash(tr("朗读的两个开关都关着，哪边都听不到。"))
         elif not self.ctx.settings.tts_to_others:
             self.ctx.flash(tr("测试通过：识别麦克风没录到朗读，不会自己翻译自己"))
         else:

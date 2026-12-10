@@ -533,6 +533,7 @@ class Settings:
     tts_fish_model: str = "s2.1-pro-free"
     tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     tts_passthrough: bool = True         # 把真麦克风一起送进去；用调音软件混音的人关掉
+    mic_passthrough_always: bool = False  # 不开同声传译时也把麦克风送进虚拟声卡
     tts_monitor: bool = True             # 自己也听得到（走 playback_device）
     tts_to_others: bool = True           # 让对方听到朗读；关掉只在自己这边放
     tts_echo_suppress: bool = False      # 回声抑制：朗读时麦克风不直通（识别照常）

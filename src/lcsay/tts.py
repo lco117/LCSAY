@@ -84,10 +84,15 @@ class TtsService:
     def enabled(self) -> bool:
         return bool(getattr(self._settings(), "tts_enabled", False))
 
+    @property
+    def active(self) -> bool:
+        """声卡流要不要开着：同声传译开着，或者只让麦克风通过。"""
+        return self.enabled or bool(getattr(self._settings(), "mic_passthrough_always", False))
+
     def sync(self) -> None:
         """开关打开了就把线程拉起来；关掉时线程自己收摊。"""
         with self._lock:
-            if self._closed or not self.enabled:
+            if self._closed or not self.active:
                 return
             if self._thread is None or not self._thread.is_alive():
                 self.status = ("starting", "")
@@ -139,8 +144,12 @@ class TtsService:
         s = self._settings()
         outputs = self._devices("output")
         output = str(s.tts_output or "") or tts_route.default_cable(outputs)
-        return (output, bool(s.tts_passthrough), str(s.mic_device_name or ""),
-                bool(s.tts_monitor), str(s.playback_device or ""), bool(s.tts_to_others))
+        mic_name, listen = str(s.mic_device_name or ""), str(s.playback_device or "")
+        passthrough = bool(s.tts_passthrough or s.mic_passthrough_always)
+        if not self.enabled:                    # 只通麦克风：不监听，一定要有虚拟声卡
+            return (output, True, mic_name, False, listen, True)
+        return (output, passthrough, mic_name, bool(s.tts_monitor), listen,
+                bool(s.tts_to_others))
 
     def _drop_route(self) -> None:
         route, self._route = self._route, None
@@ -160,11 +169,12 @@ class TtsService:
         if self._route is None and time.monotonic() >= self._retry_at:
             self._open_route(*key)
         if self._route is not None:             # 不进 key：切这个开关不用重开声卡
+            if not self.enabled:
+                self._route.mixer.clear()       # 同声传译刚关掉：没读完的不再放
             self._route.mixer.duck = bool(getattr(self._settings(), "tts_echo_suppress", False))
 
     def _open_route(self, output: str, passthrough: bool, mic_name: str, monitor: bool,
                     listen_name: str, to_others: bool) -> None:
-        monitor = monitor or not to_others      # 不给对方又不给自己，就等于没开
         self._retry_at = time.monotonic() + RETRY_S
         out = next((d for d in self._devices("output") if d["name"] == output), None)
         if out is None and to_others:
@@ -195,7 +205,7 @@ class TtsService:
         ole32 = getattr(getattr(ctypes, "windll", None), "ole32", None)
         com = ole32 is not None and ole32.CoInitializeEx(None, 0) in (0, 1)
         try:
-            while not self._closed and self.enabled:
+            while not self._closed and self.active:
                 try:
                     self._ensure_route()
                     job = self._jobs.get(timeout=POLL_S)
@@ -208,7 +218,7 @@ class TtsService:
                 kind, text, generation = job
                 if kind == "quit":
                     break
-                if generation != self._generation:
+                if generation != self._generation or not self.enabled:
                     continue
                 try:
                     if kind == "say":
@@ -231,9 +241,11 @@ class TtsService:
         route = self._route
         if route is None:
             return
+        s = self._settings()
+        if not (s.tts_to_others or s.tts_monitor):  # 两边都关了：不用合成，也不发给在线引擎
+            return
         if route.mixer.pending_s() > BACKLOG_LIMIT_S:
             route.mixer.clear()
-        s = self._settings()
         engine = str(s.tts_engine)
         if engine in ("edge", "fish"):
             played: list[bool] = []

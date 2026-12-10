@@ -139,7 +139,7 @@ class Mixer:
 class Route:
     """打开着的几条声卡流。任何一条打不开都抛异常；监听那路例外（只记日志）。
 
-    `output` 为 None = 只在自己这边放（朗读不给对方、又没有虚拟声卡），这时监听打不开也抛。
+    `output` 为 None = 没有虚拟声卡、朗读又不给对方，这时监听打不开也抛。
     """
 
     def __init__(self, output: int | None, mic: int | None, monitor: int | None,

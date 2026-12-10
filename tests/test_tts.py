@@ -118,15 +118,40 @@ def test_only_for_me_keeps_the_voice_off_the_cable():
 
 
 def test_only_for_me_works_without_a_virtual_cable():
-    settings = Settings(tts_enabled=True, tts_to_others=False, tts_monitor=False,
+    settings = Settings(tts_enabled=True, tts_to_others=False,
                         tts_output="没有这个设备", target_lang="ja")
     tts, spoken = service(settings)
     tts.say("こんにちは")
     wait_for(lambda: spoken == ["ja1:こんにちは"])
-    assert FakeRoute.made[-1] == (None, None, True)          # 只开监听，开关关着也要放
+    assert FakeRoute.made[-1] == (None, None, True)          # 只开监听那一路
     assert tts.status == ("ok", "")
     settings.tts_to_others = True
     wait_for(lambda: tts.status[0] == "no_cable")
+    tts.close()
+
+
+def test_two_listening_switches_are_independent():
+    settings = Settings(tts_enabled=True, tts_to_others=False, tts_monitor=False,
+                        target_lang="ja")
+    tts, spoken = service(settings)
+    tts.say("こんにちは")
+    wait_for(lambda: tts.status[0] == "ok" and tts._jobs.empty())
+    assert FakeRoute.made[-1] == (1, 7, False)               # 麦克风照通，监听不开
+    tts.close()
+    assert not spoken                                        # 两边都关：不合成
+
+
+def test_microphone_passes_without_the_interpreter():
+    settings = Settings(mic_passthrough_always=True, tts_passthrough=False,
+                        tts_to_others=False, target_lang="ja")
+    tts, spoken = service(settings)
+    tts.sync()
+    wait_for(lambda: tts.status[0] == "ok")
+    assert FakeRoute.made[-1] == (1, 7, False)
+    tts.say("こんにちは")
+    assert tts._jobs.empty() and not spoken
+    settings.mic_passthrough_always = False
+    wait_for(lambda: tts.status[0] == "off")
     tts.close()
 
 
