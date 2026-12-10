@@ -219,11 +219,11 @@ class ChatView(QWidget):
 
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
-        column.setSpacing(8)
-        bar = QFrame(self)                      # 顶栏单独一块底色，和下面的聊天分开
+        column.setSpacing(0)
+        bar = QFrame(self)                      # 通栏顶栏：贴着上边和左右
         bar.setObjectName("ChatHead")
         head = QHBoxLayout(bar)
-        head.setContentsMargins(8, 6, 8, 6)
+        head.setContentsMargins(14, 10, 14, 10)
         self.back_btn = icon_button("back", tr("返回会话列表"), self)
         self.back_btn.clicked.connect(self.back)
         head.addWidget(self.back_btn)
@@ -266,10 +266,12 @@ class ChatView(QWidget):
         chips.setWidgetResizable(True)
         chips.setFrameShape(QFrame.Shape.NoFrame)
         chips.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        chips.setFixedHeight(40)
+        chips.setObjectName("ChatChips")
+        chips.setFixedHeight(48)
         holder = QWidget(chips)
+        holder.setObjectName("ChatChipsBody")
         self.chips = QHBoxLayout(holder)
-        self.chips.setContentsMargins(0, 0, 0, 0)
+        self.chips.setContentsMargins(18, 8, 12, 8)
         self.chips.setSpacing(6)
         chips.setWidget(holder)
 
@@ -279,14 +281,16 @@ class ChatView(QWidget):
         self.scroller.setWidgetResizable(True)
         self.scroller.setFrameShape(QFrame.Shape.NoFrame)
         self.scroller.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.scroller.setObjectName("ChatArea")         # 聊天区单独一个底色
         inner = ScrollBody(self.scroller)
+        inner.setObjectName("ChatAreaBody")
         self.list = QVBoxLayout(inner)
-        self.list.setContentsMargins(0, 0, 8, 0)
+        self.list.setContentsMargins(18, 12, 14, 12)
         self.list.setSpacing(10)
         self.scroller.setWidget(inner)
         self.scroller.verticalScrollBar().valueChanged.connect(self._on_scroll)
         talk = QVBoxLayout()                    # 筛选和聊天在左，侧栏从顶栏下面直接开始
-        talk.setSpacing(8)
+        talk.setSpacing(0)
         talk.addWidget(chips)
         talk.addWidget(self.scroller, 1)
         body.addLayout(talk, 1)

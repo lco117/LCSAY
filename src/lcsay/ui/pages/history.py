@@ -52,8 +52,15 @@ class HistoryPage(Page):
         self._later.timeout.connect(self._auto_refresh)
         ctx.bridge.engine_event.connect(self._on_engine_event)
 
-    def show_view(self, view: QWidget) -> None:
+    def _show(self, view: QWidget) -> None:
+        """聊天视图的顶栏要贴边，这一页不留页边距；其它子页照常。"""
         self.stack.setCurrentWidget(view)
+        flush = view is self.chat
+        self.body.setContentsMargins(*((0, 0, 0, 0) if flush else (26, 22, 26, 22)))
+        self.body.setSpacing(0 if flush else 14)
+
+    def show_view(self, view: QWidget) -> None:
+        self._show(view)
         self.refresh()
 
     def show_sub(self, name: str) -> None:
@@ -63,7 +70,7 @@ class HistoryPage(Page):
             self.show_view(self.setup)
 
     def open_session(self, sid: str) -> None:
-        self.stack.setCurrentWidget(self.chat)
+        self._show(self.chat)
         self.chat.open(sid)
 
     def refresh(self) -> None:

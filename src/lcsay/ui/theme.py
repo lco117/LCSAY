@@ -182,7 +182,15 @@ QScrollArea#NavScroll QScrollBar[shown="true"]::handle:vertical {{ background: {
 QLabel#NavGroup {{ color: {t.dim}; font-size: 12px; padding: 0 0 0 4px; }}
 
 QFrame#ChatHead {{
-    background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px;
+    background: {t.surface}; border: 0; border-bottom: 1px solid {t.border}; border-radius: 0;
+}}
+QScrollArea#ChatChips {{ background: {t.surface}; border: 0; border-bottom: 1px solid {t.border}; }}
+QScrollArea#ChatChips > QWidget#qt_scrollarea_viewport, QWidget#ChatChipsBody {{
+    background: transparent;
+}}
+QScrollArea#ChatArea {{ background: {t.side}; border: 0; }}
+QScrollArea#ChatArea > QWidget#qt_scrollarea_viewport, QWidget#ChatAreaBody {{
+    background: transparent;
 }}
 
 /* ---- 通用 ---- */
@@ -353,7 +361,7 @@ QFrame[role="person"]:hover {{ background: {t.hover}; }}
 QFrame[role="person"][active="true"] {{ background: {t.accent_soft}; }}
 QFrame[role="person"] QLabel {{ background: transparent; }}
 QScrollArea#SidePanel {{
-    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+    background: {t.surface}; border: 0; border-left: 1px solid {t.border}; border-radius: 0;
 }}
 QScrollArea#SidePanel > QWidget#qt_scrollarea_viewport, QWidget#SidePanelBody,
 QWidget#SidePanelBody QLabel {{ background: transparent; }}
