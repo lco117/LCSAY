@@ -152,31 +152,31 @@ class TwoHandPull:
     """
 
     def __init__(self) -> None:
+        self.reset()
+
+    def reset(self) -> None:
         self.engaged = False
         self._held = False
         self._start: float | None = None        # 起手时两手距离；None = 这一次不认
         self._pulling = False
 
-    def reset(self) -> None:
-        self.__init__()
-
     def update(self, hmd: Matrix34 | None, hands: Mapping[str, Vec3 | None],
                triggers: Mapping[str, bool]) -> tuple[str, float] | None:
         both = all(triggers.get(hand) for hand in HANDS)
-        positions = [hands.get(hand) for hand in HANDS]
+        left, right = (hands.get(hand) for hand in HANDS)
         if not both:
             ended = self._pulling
             span = 0.0
             self._held = self._pulling = self.engaged = False
             self._start = None
             return (PULL_END, span) if ended else None
-        if hmd is None or any(p is None for p in positions):
+        if hmd is None or left is None or right is None:
             return None
-        span = math.dist(tuple(positions[0]), tuple(positions[1]))
+        span = math.dist(tuple(left), tuple(right))
         if not self._held:                      # 刚凑齐两个扳机
             self._held = True
             ahead = all(sum(hmd[r][2] * (p[r] - hmd[r][3]) for r in range(3)) < 0
-                        for p in positions)     # 两手都在身前
+                        for p in (left, right))     # 两手都在身前
             self._start = span if ahead and (span < TOGETHER or span > APART) else None
             self.engaged = self._start is not None
             return None

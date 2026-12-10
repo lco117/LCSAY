@@ -133,7 +133,7 @@ and translated.
 - **Translation style** — as is, tactful, catgirl, tsundere, or your own; only the translation changes.
 - **Look back** — session history with optional audio; speaker identification for the speaker channel
   (off by default, computed on your PC).
-- **Works in VR (experimental, off by default)** — SteamVR caption bar, the window in the dashboard,
+- **Works in VR (experimental, off by default)** — SteamVR caption bar, the window in the dashboard or pulled open in game with two hands, the mascot YiYi in your view,
   raise a controller to your ear and pull the trigger to talk, or to your forehead to translate a region;
   the other person's lines can sit on your wrist.
 - **Pick your translator** — free default endpoint, a local model, your own OpenAI-compatible

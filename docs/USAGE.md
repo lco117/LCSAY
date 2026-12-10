@@ -435,9 +435,11 @@ never launches it for you.
 |---|---|
 | Start / stop speaking | Raise either controller to your ear (light buzz) and pull the trigger (strong buzz). The game receives that trigger press too |
 | VR caption bar | Appears below your view while you speak; same content as the desktop bottom overlay |
-| Settings in VR | Press the system button to open the SteamVR dashboard and pick the LCSAY icon |
+| Settings in VR | Press the system button to open the SteamVR dashboard and pick the LCSAY icon. Scroll with the thumbstick, or hold the trigger and drag up or down |
+| Window in game | No SteamVR menu needed: bring both hands together in front of you, hold both triggers and pull apart. The window appears, sized by how far you pull. Hold both with hands apart and bring them together to close. Point and pull the trigger to click, drag to scroll. The game receives these trigger pulls too. The **VR** page also has “raise a controller above your head” (off by default) |
+| YiYi in VR | Turn it on in the **VR** page (off by default): the mascot follows your view, only you can see it, and its bubble keeps the latest translation (up to 60 s). Sliders set position and size. The bubble switches follow the Desktop pet page. Point a controller at it (it grows and buzzes) and pull the trigger to show / hide the window |
 | Translate a region | Raise a controller to your forehead and pull the trigger: the view freezes. Point the same controller, hold the trigger and drag a box, release to recognize. The translation covers the original text and stays there when you turn your head; forehead + trigger again dismisses it. Uses the Screen translation model and source language |
-| Speaker window | Pick a position on the **VR** page: left wrist, lower right of view (follows head), follows your body (stays put when you look up or down), or fixed in space (“Bring in front of me” re-places it). With the SteamVR menu open, point the laser at the window, hold the trigger and drag it; the position is remembered per mode (“Reset position” clears it). A slider sets the size. Shown while the speaker channel is listening |
+| Speaker window | Pick a position on the **VR** page: left wrist, lower right of view (follows head), follows your body (stays put when you look up or down), or fixed in space (“Bring in front of me” re-places it). With the SteamVR menu open, point the laser at the window, hold the trigger and drag it; the position is remembered per mode (“Reset position” clears it). A slider sets the size. Shown while the speaker channel is listening or the SteamVR menu is open |
 
 Not available from VR: minimise / close / drag the window, file export, recording keyboard
 hotkeys, the desktop screen-region picker (use the forehead gesture in VR instead).
