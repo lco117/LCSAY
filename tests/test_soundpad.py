@@ -192,13 +192,12 @@ def test_page_imports_lists_and_deletes(qtbot, tmp_path):
     assert not (soundpad.sounds_dir() / item["file"]).exists()
 
 
-def test_move_swaps_neighbours_and_stops_at_the_ends():
+def test_reorder_moves_one_item_to_a_position():
     items = [{"id": c} for c in "abc"]
-    assert [i["id"] for i in soundpad.move(items, "b", -1)] == ["b", "a", "c"]
-    assert [i["id"] for i in soundpad.move(items, "b", 1)] == ["a", "c", "b"]
-    assert soundpad.move(items, "a", -1) is items
-    assert soundpad.move(items, "c", 1) is items
-    assert soundpad.move(items, "zzz", 1) is items
+    assert [i["id"] for i in soundpad.reorder(items, "c", 0)] == ["c", "a", "b"]
+    assert [i["id"] for i in soundpad.reorder(items, "a", 9)] == ["b", "c", "a"]
+    assert soundpad.reorder(items, "b", 1) is items
+    assert soundpad.reorder(items, "zzz", 1) is items
 
 
 def test_toggle_pauses_resumes_and_reports_progress():
@@ -238,24 +237,20 @@ def test_missing_file_is_detected_and_a_bad_decode_is_reported():
     assert "鼓" in errors[0]
 
 
-def test_per_sound_volume_is_clamped_multiplied_and_limited():
+def test_per_sound_volume_is_clamped_multiplied_and_changes_live():
     assert soundpad.clamp_volume(None) == 1.0
     assert soundpad.clamp_volume("坏") == 1.0
-    assert soundpad.clamp_volume(0) == 0.1
-    assert soundpad.clamp_volume(9) == 2.0
+    assert soundpad.clamp_volume(-1) == 0.0
+    assert soundpad.clamp_volume(9) == 1.0
     assert soundpad.clamp_volume(0.456) == 0.46
-    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓", "volume": 1.5}],
+    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓", "volume": 0.5}],
                  soundpad_output="X", soundpad_monitor=False, soundpad_volume=0.5)
     pad, streams = make_pad(s)
     assert pad.play("a")
     assert wait(lambda: len(streams) == 1)
-    out = np.zeros((480, 2), dtype=np.float32)
-    streams[0].callback(out, 480, None, None)
-    assert np.allclose(out, 0.375)                            # 0.5 × 总音量 0.5 × 本条 1.5
-    loud = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓", "volume": 2.0}],
-                    soundpad_output="X", soundpad_monitor=False, soundpad_volume=1.0)
-    pad2, streams2 = make_pad(loud)
-    pad2.play("a")
-    assert wait(lambda: len(streams2) == 1)
-    streams2[0].callback(out, 480, None, None)
-    assert out.max() <= 1.0                                   # 0.5×2.0 刚好 1.0，不会超
+    out = np.zeros((240, 2), dtype=np.float32)
+    streams[0].callback(out, 240, None, None)
+    assert np.allclose(out, 0.125)                            # 0.5 × 总音量 0.5 × 本条 0.5
+    pad.set_volume("a", 1.0)                                  # 放着的时候改，立刻生效
+    streams[0].callback(out, 240, None, None)
+    assert np.allclose(out, 0.25)

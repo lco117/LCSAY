@@ -1375,12 +1375,6 @@
   "② 译文朗读": "② Gesprochene Übersetzung",
   "约 1 秒": "ca. 1 s",
  "找音效": "Sounds finden",
- "播放 / 暂停（放到上面选的设备）": "Abspielen / Pause (auf dem oben gewählten Gerät)",
- "这条音效的文件找不到了（可能被删了）。删掉这条，重新导入原文件。": "Die Datei dieses Sounds wurde nicht gefunden (vielleicht gelöscht). Entferne den Eintrag und importiere die Originaldatei erneut.",
- "上移": "Nach oben",
- "下移": "Nach unten",
- "这条音效自己的音量（和上面的总音量相乘）": "Eigene Lautstärke dieses Sounds (wird mit der Gesamtlautstärke oben multipliziert)",
- "重置为 100%": "Auf 100 % zurücksetzen",
  "按热键播放你导入的音频。": "Spiele deine importierten Audios per Hotkey ab.",
  "对方要听到：选 VB-CABLE。": "Damit andere es hören: VB-CABLE wählen.",
  "用「发送与悬浮条」页选的播放设备。": "Nutzt das Wiedergabegerät der Seite „Senden & Leiste“.",
@@ -1391,5 +1385,8 @@
  "松开即导入": "Loslassen zum Importieren",
  "还没有音效。": "Noch keine Sounds.",
  "软件不带音效，可以去这些网站找。": "Es sind keine Sounds enthalten. Auf diesen Seiten findest du welche.",
- "版权归原作者，使用前请确认许可。": "Urheberrecht liegt bei den Urhebern; prüfe vor der Nutzung die Lizenz."
+ "版权归原作者，使用前请确认许可。": "Urheberrecht liegt bei den Urhebern; prüfe vor der Nutzung die Lizenz.",
+ "拖动排序": "Zum Sortieren ziehen",
+ "播放": "Abspielen",
+ "文件丢失，请删除后重新导入": "Datei fehlt. Löschen und neu importieren."
 }

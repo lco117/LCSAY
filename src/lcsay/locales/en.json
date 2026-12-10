@@ -1375,12 +1375,6 @@
   "② 译文朗读": "② Spoken translation",
   "约 1 秒": "~1 s",
  "找音效": "Find sounds",
- "播放 / 暂停（放到上面选的设备）": "Play / pause (to the device chosen above)",
- "这条音效的文件找不到了（可能被删了）。删掉这条，重新导入原文件。": "This sound's file can't be found (it may have been deleted). Remove this entry and import the original file again.",
- "上移": "Move up",
- "下移": "Move down",
- "这条音效自己的音量（和上面的总音量相乘）": "This sound's own volume (multiplied by the master volume above)",
- "重置为 100%": "Reset to 100%",
  "按热键播放你导入的音频。": "Play your imported audio with a hotkey.",
  "对方要听到：选 VB-CABLE。": "To be heard by others: choose VB-CABLE.",
  "用「发送与悬浮条」页选的播放设备。": "Uses the playback device chosen on the Send & overlay page.",
@@ -1391,5 +1385,8 @@
  "松开即导入": "Release to import",
  "还没有音效。": "No sounds yet.",
  "软件不带音效，可以去这些网站找。": "No sounds are included. Find some on these sites.",
- "版权归原作者，使用前请确认许可。": "Copyright belongs to the original authors; check the license before use."
+ "版权归原作者，使用前请确认许可。": "Copyright belongs to the original authors; check the license before use.",
+ "拖动排序": "Drag to reorder",
+ "播放": "Play",
+ "文件丢失，请删除后重新导入": "File missing. Delete and import again."
 }

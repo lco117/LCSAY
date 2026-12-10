@@ -16,7 +16,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QProgressBar,
     QPushButton,
-    QSlider,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -24,9 +24,13 @@ from PySide6.QtWidgets import (
 from ... import soundpad, tts_route
 from ...hotkey import canonical, format_hotkey
 from ...i18n import tr
+from .. import icons
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
+from ..history.common import icon_button
+from ..history.player import VolumeButton
 from ..hotkeys import is_modifier_event, key_from_qt, modifiers_from_qt
+from ..theme import current_tokens
 from ..widgets.controls import Combo
 from . import Page, PageSpec
 
@@ -93,50 +97,30 @@ class HotkeyButton(QPushButton):
         self._finish(canonical(f"{mods}+{key}" if mods else key))
 
 
-class VolumePopup(QFrame):
-    """单条音效的音量：点喇叭按钮弹出，一根 10%～200% 的滑块；松手自动试听一下。"""
+class DragHandle(QLabel):
+    """行首的拖拽手柄：按住上下拖就换顺序。"""
 
-    def __init__(self, name: str, volume: float, on_change: Callable[[float], None],
-                 on_release: Callable[[], None], parent: QWidget | None = None) -> None:
-        super().__init__(parent, Qt.WindowType.Popup)
-        self.setProperty("role", "card")
-        self._on_change = on_change
-        lay = QVBoxLayout(self)
-        lay.setContentsMargins(14, 12, 14, 12)
-        lay.setSpacing(6)
-        head = QHBoxLayout()
-        title = QLabel(name, self)
-        title.setProperty("role", "h2")
-        self.value = QLabel("", self)
-        head.addWidget(title, 1)
-        head.addWidget(self.value)
-        lay.addLayout(head)
-        self.slider = QSlider(Qt.Orientation.Horizontal, self)
-        self.slider.setRange(round(soundpad.VOL_MIN * 100), round(soundpad.VOL_MAX * 100))
-        self.slider.setValue(round(volume * 100))
-        self.slider.setMinimumWidth(240)
-        self.slider.valueChanged.connect(self._changed)
-        self.slider.sliderReleased.connect(on_release)
-        lay.addWidget(self.slider)
-        ticks = QHBoxLayout()
-        for text in ("10%", "100%", "200%"):
-            label = QLabel(text, self)
-            label.setProperty("role", "hint")
-            ticks.addWidget(label)
-            if text != "200%":
-                ticks.addStretch(1)
-        lay.addLayout(ticks)
-        reset = QPushButton(tr("重置为 100%"), self)
-        reset.clicked.connect(lambda: (self.slider.setValue(100), on_release()))
-        lay.addWidget(reset)
-        self._show_value()
+    def __init__(self, on_move: Callable[[int], None], on_drop: Callable[[], None],
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._on_move, self._on_drop = on_move, on_drop
+        self.setPixmap(icons.icon("grip", current_tokens().dim, 16, 2.8).pixmap(16, 16))
+        self.setFixedSize(20, 28)
+        self.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self.setToolTip(tr("拖动排序"))
 
-    def _show_value(self) -> None:
-        self.value.setText(f"{self.slider.value()}%")
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self.setCursor(Qt.CursorShape.ClosedHandCursor)
 
-    def _changed(self, pct: int) -> None:
-        self._show_value()
-        self._on_change(pct / 100)
+    def mouseMoveEvent(self, event) -> None:
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self._on_move(round(event.globalPosition().y()))
+
+    def mouseReleaseEvent(self, event) -> None:
+        self.setCursor(Qt.CursorShape.OpenHandCursor)
+        self._on_drop()
 
 
 #: 推荐的音效站（只给链接，软件不托管、不推荐具体某条音效）
@@ -215,8 +199,10 @@ class SoundsPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.rows: list[QWidget] = []
-        self.live: dict[str, tuple[QPushButton, QProgressBar]] = {}    # 每行的 ▶ 按钮与进度条
-        self._shown_state: dict[str, tuple[str, int]] = {}
+        # 每行的：播放按钮、进度条、时间、音量按钮
+        self.live: dict[str, tuple[QToolButton, QProgressBar, QLabel, VolumeButton]] = {}
+        self._shown_state: dict[str, tuple[str, int, float]] = {}
+        self._order: list[str] = []
         self._timer = QTimer(self)
         self._timer.setInterval(80)
         self._timer.timeout.connect(self._tick)
@@ -302,6 +288,9 @@ class SoundsPage(Page):
             row.setParent(None)
             row.deleteLater()
         self.rows.clear()
+        for *_rest, volume in self.live.values():
+            if volume.popup is not None:                  # 弹出的滑条挂在窗口上，一起收掉
+                volume.popup.deleteLater()
         self.live.clear()
         self._shown_state.clear()
         items = self.ctx.settings.soundpad_items
@@ -312,99 +301,112 @@ class SoundsPage(Page):
             self.list_box.addWidget(empty)
             self.rows.append(empty)
             return
+        self._order = [i["id"] for i in items]
         for item in items:
             row = self._row(item)
             self.list_box.addWidget(row)
             self.rows.append(row)
 
     def _row(self, item: dict) -> QWidget:
+        """一条音效：样子和会话历史底部的回放条一样。"""
+        ident = item["id"]
         row = QFrame(self.list_card)
+        row.setProperty("role", "player")
         line = QHBoxLayout(row)
-        line.setContentsMargins(0, 0, 0, 0)
-        line.setSpacing(8)
-        play = QPushButton("▶", row)
-        play.setFixedWidth(40)
-        play.setToolTip(tr("播放 / 暂停（放到上面选的设备）"))
-        play.clicked.connect(lambda _c=False, i=item["id"]: self.ctx.bridge.post(
+        line.setContentsMargins(12, 6, 12, 6)
+        line.setSpacing(10)
+        grip = DragHandle(lambda y, i=ident: self._drag(i, y), self._drop_done, row)
+        play = icon_button("play", tr("播放"), row)
+        play.clicked.connect(lambda _c=False, i=ident: self.ctx.bridge.post(
             "sound_toggle", {"id": i}))
         if soundpad.missing(item):
-            play.setText("⚠")
             play.setEnabled(False)
-            play.setToolTip(tr("这条音效的文件找不到了（可能被删了）。删掉这条，重新导入原文件。"))
+            play.setToolTip(tr("文件丢失，请删除后重新导入"))
+        name = QLineEdit(item["name"], row)
+        name.setMaxLength(soundpad.NAME_MAX)
+        name.setFixedWidth(170)
+        name.editingFinished.connect(lambda i=ident, w=name: self._rename(i, w.text()))
         bar = QProgressBar(row)
         bar.setRange(0, 1000)
         bar.setTextVisible(False)
-        bar.setFixedSize(110, 6)
-        self.live[item["id"]] = (play, bar)
-        name = QLineEdit(item["name"], row)
-        name.setMaxLength(soundpad.NAME_MAX)
-        name.editingFinished.connect(lambda i=item["id"], w=name: self._rename(i, w.text()))
-        vol = QPushButton("", row)
-        vol.setMinimumWidth(78)
-        vol.setToolTip(tr("这条音效自己的音量（和上面的总音量相乘）"))
-        self._paint_volume(vol, item.get("volume", 1.0))
-        vol.clicked.connect(lambda _c=False, i=item["id"], b=vol: self._volume_popup(i, b))
+        bar.setFixedHeight(6)
+        total = item.get("seconds", 0.0)
+        time = QLabel(f"0.00 / {total:.2f} s" if total else "", row)
+        time.setProperty("role", "dim")
+        volume = VolumeButton(item.get("volume", 1.0), row)
+        volume.changed.connect(lambda v, i=ident: self._set_volume(i, v))
         key = HotkeyButton(item["hotkey"], row)
-        key.on_change = lambda spec, i=item["id"]: self._set_hotkey(i, spec)
-        delete = QPushButton(tr("删除"), row)
-        delete.clicked.connect(lambda _c=False, i=item["id"]: self._delete(i))
-        line.addWidget(play)
-        line.addWidget(name, 1)
-        line.addWidget(bar)
-        line.addWidget(vol)
-        line.addWidget(key)
-        for text, step, tip in (("▲", -1, tr("上移")), ("▼", 1, tr("下移"))):
-            arrow = QPushButton(text, row)
-            arrow.setFixedWidth(34)
-            arrow.setToolTip(tip)
-            arrow.clicked.connect(lambda _c=False, i=item["id"], d=step: self._move(i, d))
-            line.addWidget(arrow)
-        line.addWidget(delete)
+        key.on_change = lambda spec, i=ident: self._set_hotkey(i, spec)
+        delete = icon_button("close", tr("删除"), row)
+        delete.clicked.connect(lambda _c=False, i=ident: self._delete(i))
+        for widget in (grip, play, name):
+            line.addWidget(widget)
+        line.addWidget(bar, 1)
+        for widget in (time, volume, key, delete):
+            line.addWidget(widget)
+        self.live[ident] = (play, bar, time, volume)
         return row
 
-    @staticmethod
-    def _paint_volume(button: QPushButton, volume: float) -> None:
-        pct = round(soundpad.clamp_volume(volume) * 100)
-        button.setText(f"🔊 {pct}%")
-        button.setStyleSheet("" if pct == 100 else "color: #ffb454;")      # 调过的显眼一点
-
-    def _volume_popup(self, ident: str, button: QPushButton) -> None:
+    def _set_volume(self, ident: str, value: float) -> None:
         items = self.ctx.settings.soundpad_items
         item = soundpad.find(items, ident)
         if item is None:
             return
+        item["volume"] = soundpad.clamp_volume(value)
+        pad = self.ctx.soundpad() if self.ctx.soundpad is not None else None
+        if pad is not None:
+            pad.set_volume(ident, item["volume"])
+        self._store(items)
 
-        def changed(v: float) -> None:
-            item["volume"] = soundpad.clamp_volume(v)
-            self._paint_volume(button, item["volume"])
-            self._store(items)
+    # ---------- 拖拽排序 ----------
+    def _drag(self, ident: str, global_y: int) -> None:
+        """拖到哪一行的位置，就把这一行挪过去（只挪界面，松手才存）。"""
+        old = self._order.index(ident)
+        new = old
+        for n, row in enumerate(self.rows):
+            top = row.mapToGlobal(row.rect().topLeft()).y()
+            if (n < old and global_y < top + row.height() / 2) or (
+                    n > old and global_y > top + row.height() / 2):
+                new = n
+                if n < old:
+                    break
+        if new == old:
+            return
+        row = self.rows.pop(old)
+        self.rows.insert(new, row)
+        self._order.insert(new, self._order.pop(old))
+        self.list_box.removeWidget(row)
+        self.list_box.insertWidget(new, row)
+        self.list_box.activate()
 
-        pop = VolumePopup(item["name"], item.get("volume", 1.0), changed,
-                          lambda: self.ctx.bridge.post("sound_play", {"id": ident}), self)
-        pop.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
-        pop.adjustSize()
-        pop.move(button.mapToGlobal(button.rect().bottomLeft()))
-        pop.show()
-
-    def _move(self, ident: str, step: int) -> None:
+    def _drop_done(self) -> None:
         items = self.ctx.settings.soundpad_items
-        moved = soundpad.move(items, ident, step)
-        if moved is not items:
-            self._store(moved)
-            self.rebuild()
+        by_id = {i["id"]: i for i in items}
+        ordered = [by_id[i] for i in self._order if i in by_id]
+        if len(ordered) == len(items) and ordered != items:
+            self._store(ordered)
 
-    # ---------- 播放进度（▶ 变 ⏸、进度条） ----------
+    # ---------- 播放进度（图标换成暂停、进度条、时间） ----------
     def _tick(self) -> None:
         pad = self.ctx.soundpad() if self.ctx.soundpad is not None else None
-        for ident, (play, bar) in self.live.items():
+        items = {i["id"]: i for i in self.ctx.settings.soundpad_items}
+        for ident, (play, bar, time, _volume) in self.live.items():
             state, frac = pad.state(ident) if pad is not None else ("idle", 0.0)
-            shown = (state, round(frac * 1000))
+            total = items.get(ident, {}).get("seconds", 0.0)
+            if not total and pad is not None:
+                total = pad.duration(ident)               # 早先导入的没记时长，放过一次就有了
+            shown = (state, round(frac * 1000), total)
             if self._shown_state.get(ident) == shown:
                 continue
             self._shown_state[ident] = shown
+            name = "pause" if state == "playing" else "play"
+            tip = tr("暂停") if state == "playing" else tr("播放")
+            play.setIcon(icons.icon(name, current_tokens().dim, 16))
             if play.isEnabled():
-                play.setText("⏸" if state == "playing" else "▶")
+                play.setToolTip(tip)
+                play.setAccessibleName(tip)
             bar.setValue(shown[1])
+            time.setText(f"{frac * total:.2f} / {total:.2f} s" if total else "")
 
     def showEvent(self, event) -> None:
         self._timer.start()

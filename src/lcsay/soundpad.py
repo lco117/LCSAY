@@ -25,7 +25,7 @@ SYSTEM_DEFAULT = "<系统默认设备>"    # 给「自己听」用：不指定�
 EXTENSIONS = (".wav", ".mp3", ".flac", ".ogg")
 LIMIT = 200                       # 最多导入几条
 NAME_MAX = 40
-VOL_MIN, VOL_MAX = 0.1, 2.0       # 每条音效自己的音量倍数（和总音量相乘）
+VOL_MIN, VOL_MAX = 0.0, 1.0       # 每条音效自己的音量倍数（和总音量相乘）
 CACHE_MAX = 12                    # 解码后的音频最多缓存几条（48 kHz 立体声一分钟约 23 MB）
 MAX_SECONDS = 300                 # 再长的当成不是音效，不收
 
@@ -52,13 +52,16 @@ def clean(items: object) -> list[dict]:
         out.append({"id": ident, "name": name, "file": file,
                     "hotkey": str(raw.get("hotkey") or "").strip(),
                     "volume": clamp_volume(raw.get("volume"))})
+        seconds = raw.get("seconds")
+        if isinstance(seconds, (int, float)) and 0 < seconds <= MAX_SECONDS:
+            out[-1]["seconds"] = float(seconds)
         if len(out) >= LIMIT:
             break
     return out
 
 
 def clamp_volume(value: object) -> float:
-    """每条音效的音量倍数：缺省或坏值当 1.0，限在 0.1～2.0。"""
+    """每条音效的音量倍数：缺省或坏值当 1.0，限在 0～1。"""
     try:
         v = float(value)  # type: ignore[arg-type]
     except (TypeError, ValueError):
@@ -99,7 +102,7 @@ def import_files(sources: Iterable[str | Path], items: list[dict],
             failed.append(src.name)
             continue
         try:
-            decoder(src)                      # 先确认能解开，坏文件不进库
+            seconds = len(decoder(src)) / RATE          # 先确认能解开，坏文件不进库
         except Exception as exc:  # noqa: BLE001
             log.info("音效 %s 解不开：%s", src.name, exc)
             failed.append(src.name)
@@ -114,7 +117,8 @@ def import_files(sources: Iterable[str | Path], items: list[dict],
             failed.append(src.name)
             continue
         added.append({"id": ident, "name": src.stem[:NAME_MAX] or ident, "file": target.name,
-                      "hotkey": "", "volume": 1.0})
+                      "hotkey": "", "volume": 1.0,
+                      "seconds": round(seconds, 2)})
     return added, failed
 
 
@@ -123,14 +127,14 @@ def missing(item: dict) -> bool:
     return not (sounds_dir() / item["file"]).is_file()
 
 
-def move(items: list[dict], ident: str, step: int) -> list[dict]:
-    """把一条往前（step<0）或往后（step>0）挪，返回新列表；挪不动就原样返回。"""
-    index = next((n for n, i in enumerate(items) if i["id"] == ident), -1)
-    target = index + step
-    if index < 0 or not 0 <= target < len(items):
+def reorder(items: list[dict], ident: str, index: int) -> list[dict]:
+    """把一条挪到第 index 个位置，返回新列表；本来就在那里就原样返回。"""
+    old = next((n for n, i in enumerate(items) if i["id"] == ident), -1)
+    index = max(0, min(len(items) - 1, index))
+    if old < 0 or old == index:
         return items
     out = list(items)
-    out[index], out[target] = out[target], out[index]
+    out.insert(index, out.pop(old))
     return out
 
 
@@ -163,7 +167,7 @@ class _Voice:
             out[:] = 0
             return
         chunk = self.pcm[self.pos:self.pos + frames]
-        out[:len(chunk)] = (chunk * self.volume).clip(-1.0, 1.0)     # 放大后限幅，不破音
+        out[:len(chunk)] = chunk * self.volume
         if len(chunk) < frames:
             out[len(chunk):] = 0
             self.done = True
@@ -311,6 +315,18 @@ class SoundPad:
             return "idle", 0.0
         paused = all(v.paused for v in voices)
         return ("paused" if paused else "playing"), voices[0].fraction
+
+    def duration(self, ident: str) -> float:
+        """解过码的才知道多长（秒），不知道返回 0。"""
+        with self._lock:
+            pcm = self._cache.get(ident)
+        return len(pcm) / RATE if pcm is not None else 0.0
+
+    def set_volume(self, ident: str, volume: float) -> None:
+        """改某一条的音量，正在放的立刻跟着变。"""
+        master = max(0.0, min(1.0, float(getattr(self._settings(), "soundpad_volume", 1.0))))
+        for voice in self._of(ident):
+            voice.volume = master * clamp_volume(volume)
 
     def toggle(self, ident: str) -> bool:
         """▶ 按钮：没在放就放；在放就暂停；暂停着就接着放。"""
