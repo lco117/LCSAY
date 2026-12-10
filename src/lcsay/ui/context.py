@@ -28,6 +28,7 @@ if TYPE_CHECKING:
     from .pet.controller import PetController
     from .session import SessionStore
     from .status import StatusController
+    from .subtitle import SubtitleController
     from .vr.controller import VrController
 
 log = logging.getLogger("ui.context")
@@ -72,6 +73,7 @@ class AppContext(QObject):
         self.hotkeys: HotkeyController | None = None
         self.local_api: LocalApiController | None = None
         self.pet: PetController | None = None
+        self.subtitle: SubtitleController | None = None
         #: 音效包（第一次用到才建，由 ui.app 挂上取用函数）；页面据此查播放进度
         self.soundpad: Callable[[], Any] | None = None
         self.typed: list[str] = []                # 打字说话最近打过的几句（不落盘）

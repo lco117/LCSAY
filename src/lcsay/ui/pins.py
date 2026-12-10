@@ -18,7 +18,7 @@ from PySide6.QtGui import QGuiApplication
 from ..i18n import tr
 from ..pin_model import PinStyle
 from .context import AppContext
-from .pin_window import PinWindow
+from .pin_window import PinFeed, PinWindow
 from .speaker_names import label_of, person_color
 from .theme import Tokens
 
@@ -27,7 +27,7 @@ log = logging.getLogger("ui.pins")
 #: 改了这些设置就要把窗口重新对一遍
 PIN_KEYS = ("speaker_pin_font_size", "speaker_pin_line_height", "speaker_pin_opacity",
             "speaker_pin_show_time", "speaker_pin_show_scrollbar", "speaker_pin_theme",
-            "speaker_pin_history_limit", "speaker_pin_width", "speaker_pin_height")
+            "speaker_pin_history_limit", "speaker_pin_width", "speaker_pin_height", "speaker_view")
 
 
 def pin_style_from(settings) -> PinStyle:
@@ -54,7 +54,7 @@ def on_screen(x: int, y: int, width: int = 200) -> tuple[int, int]:
     return area.x() + 16, area.y() + 16
 
 
-def feed_pin(window: PinWindow, name: str, payload: object,
+def feed_pin(window: PinWindow | PinFeed, name: str, payload: object,
              append: str = "pin_append") -> bool:
     """把一个扬声器通道事件写进窗口；不是这几种事件返回 False。
 
@@ -106,7 +106,11 @@ class SpeakerPinController(QObject):
             s.speaker_pin = True
             self.ctx.schedule_save()
             self.ctx.settings_changed.emit("speaker_pin")
+        if s.speaker_view == "subtitle":        # 屏幕字幕样式由 ui/subtitle.py 接手
+            self._drop()
+            return
         if self.window is not None:
+            self._register()
             self.window.show()
             return
         style = pin_style_from(s)
@@ -130,6 +134,13 @@ class SpeakerPinController(QObject):
     def hide(self) -> None:
         if self.window is not None:
             self.window.hide()
+
+    def _drop(self) -> None:
+        """换成屏幕字幕：聊天窗口整个收掉，不动任何设置。"""
+        self._unregister()
+        window, self.window = self.window, None
+        if window is not None:
+            window.destroy_window()
 
     def _register(self) -> None:
         engine = self.ctx.engine
@@ -185,6 +196,9 @@ class SpeakerPinController(QObject):
         还没出现过的窗口只在扬声器通道开着时才建：启动后随便一次存盘不该把它弹出来。
         """
         s = self.ctx.settings
+        if s.speaker_view == "subtitle":
+            self._drop()
+            return
         if not s.speaker_pin:
             self.hide()
             return

@@ -670,6 +670,17 @@ class Settings:
     speaker_pin_show_scrollbar: bool = True
     speaker_pin_history_limit: int = 0     # 0 = 无限历史
     speaker_pin_theme: str = "auto"        # auto（跟随主界面）| dark | light
+    # 扬声器通道的另一种样式：屏幕字幕（ui/subtitle.py），桌面和 VR 共用
+    speaker_view: str = "window"           # window 聊天窗口 | subtitle 屏幕字幕
+    subtitle_background: str = "box"       # box 半透明黑底 | clear 全透明（描边）
+    subtitle_show_source: bool = False     # 原文 + 译文
+    subtitle_lines: int = 2                # 同时显示几句
+    subtitle_hold_s: float = 6.0           # 每句停几秒
+    subtitle_font_size: int = 28
+    subtitle_locked: bool = True           # 锁定后鼠标点不到
+    subtitle_placed: bool = False          # 拖过位置；没拖过在屏幕中间偏下
+    subtitle_x: int = 0                    # 底边中点
+    subtitle_y: int = 0
     # 扬声器通道**不加**音量门限：它的信号本来就有内容，多一道阈值只会漏句。
 
     # ---- 会话历史与说话人识别 ----
@@ -1098,6 +1109,15 @@ class Settings:
             self.speaker_pin_line_height, self.speaker_pin_font_size + 4, 64)
         self.speaker_pin_opacity = _clampf(self.speaker_pin_opacity, 0.25, 1.0)
         self.speaker_pin_history_limit = _clamp(self.speaker_pin_history_limit, 0, 9999)
+        if self.speaker_view not in ("window", "subtitle"):
+            self.speaker_view = "window"
+        if self.subtitle_background not in ("box", "clear"):
+            self.subtitle_background = "box"
+        self.subtitle_lines = _clamp(self.subtitle_lines, 1, 3)
+        self.subtitle_hold_s = _clampf(self.subtitle_hold_s, 2.0, 60.0)
+        self.subtitle_font_size = _clamp(self.subtitle_font_size, 14, 72)
+        self.subtitle_x = _clamp(self.subtitle_x, -20000, 20000)
+        self.subtitle_y = _clamp(self.subtitle_y, -20000, 20000)
         if self.speaker_pin_theme not in ("auto", "dark", "light"):
             self.speaker_pin_theme = "auto"
         for _attr in ("speaker_pin_show_time", "speaker_pin_show_scrollbar"):

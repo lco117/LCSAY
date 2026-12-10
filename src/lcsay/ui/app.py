@@ -52,7 +52,7 @@ FADE_MS = 200
 #: （`gpulib` 会带进 urllib，也是因此没放在文件顶上）
 UI_MODULES = (
     "..engine", "..telemetry", ".context", ".controllers", ".hold", ".main_window",
-    ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup", ".theme", ".tray",
+    ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup", ".subtitle", ".theme", ".tray",
     ".updates",
 )
 
@@ -140,6 +140,7 @@ class LcsayQtApp:
         from .pet.controller import PetController
         from .pins import SpeakerPinController
         from .startup import StartupController
+        from .subtitle import SubtitleController
         from .theme import apply_stylesheet
         from .tray import TrayController
         from .updates import UpdateController
@@ -191,6 +192,8 @@ class LcsayQtApp:
         breathe()
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
+        self.subtitle = SubtitleController(self.ctx, parent=self.ctx)
+        self.ctx.subtitle = self.subtitle
         self.ocr = OcrController(self.ctx, parent=self.ctx)
         self.ctx.pet = PetController(self.ctx, parent=self.ctx)
         self.ctx.soundpad = lambda: self._soundpad
@@ -489,6 +492,7 @@ class LcsayQtApp:
             self.ctx.vr.close()
         self.overlay.close()
         self.speaker_pin.close()
+        self.subtitle.close()
         self.ocr.close()
         if self._quick is not None:
             self._quick.close()

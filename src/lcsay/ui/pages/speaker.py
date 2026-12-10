@@ -128,6 +128,8 @@ class SpeakerPage(Page):
             self.ctx.speaker.restart()
 
     def _on_setting(self, key: str) -> None:
+        if key == "speaker_view":
+            self._show_view_rows()
         if key == "speaker_process":
             self._fill_sources()
 
@@ -139,6 +141,11 @@ class SpeakerPage(Page):
         self.window_form = form
         form.check("speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin"))
+        form.combo("speaker_view", "显示样式",
+                   [("window", "聊天窗口"), ("subtitle", "屏幕字幕（像游戏里的对白）")], width=240,
+                   on_change=lambda _v: self._view_changed())
+        self._build_subtitle_rows(card, form)
+        window_start = card.grid.count()
         form.hint("要给对方的话加拼音或日语读音，到「注音」页打开。")
         # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
         form.spin("speaker_pin_font_size", "窗口字号", 8, 32, 1)
@@ -155,7 +162,50 @@ class SpeakerPage(Page):
         holder = QWidget(card)
         holder.setLayout(hbox(reset, -1))
         form.add_full(holder)
+        self.window_rows = form.widgets_since(window_start)
         self.body.addWidget(card)
+        self._show_view_rows()
+
+    def _build_subtitle_rows(self, card: Card, form: FormBuilder) -> None:
+        start = card.grid.count()
+
+        def changed(key: str):
+            return lambda _v: self.ctx.settings_changed.emit(key)
+
+        form.combo("subtitle_background", "字幕背景",
+                   [("box", "半透明黑底"), ("clear", "全透明（文字描边）")], width=240,
+                   on_change=changed("subtitle_background"))
+        form.check("subtitle_show_source", "同时显示原文", on_change=changed("subtitle_show_source"))
+        form.spin("subtitle_font_size", "字幕字号", 14, 72, 2, unit="px",
+                  on_change=changed("subtitle_font_size"))
+        form.spin("subtitle_lines", "同时显示几句", 1, 3, 1, on_change=changed("subtitle_lines"))
+        form.spin("subtitle_hold_s", "每句停留", 2.0, 60.0, 1.0, unit="秒",
+                  on_change=changed("subtitle_hold_s"))
+        form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
+                   on_change=changed("subtitle_locked"))
+        reset = QPushButton(tr("回到默认位置"), card)
+        reset.setProperty("kind", "ghost")
+        reset.clicked.connect(lambda _c=False: self._reset_subtitle())
+        holder = QWidget(card)
+        holder.setLayout(hbox(reset, -1))
+        form.add_full(holder)
+        form.hint("独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。")  # noqa: E501
+        self.subtitle_rows = form.widgets_since(start)
+
+    def _view_changed(self) -> None:
+        self._show_view_rows()
+        self.ctx.settings_changed.emit("speaker_view")
+
+    def _show_view_rows(self) -> None:
+        subtitle = self.ctx.settings.speaker_view == "subtitle"
+        for widget in self.subtitle_rows:
+            widget.setVisible(subtitle)
+        for widget in self.window_rows:
+            widget.setVisible(not subtitle)
+
+    def _reset_subtitle(self) -> None:
+        if self.ctx.subtitle is not None:
+            self.ctx.subtitle.reset_position()
 
     def refresh_speaker_devices(self) -> None:
         device_scan(self.ctx).request(again=True)

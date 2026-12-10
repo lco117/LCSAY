@@ -30,6 +30,7 @@ from ...vr.openvr_api import SPEAKER_KEY
 from ..context import AppContext
 from ..pin_window import PinWindow
 from ..pins import feed_pin, pin_style_from
+from ..subtitle import Entry, SubtitleStore, height_for, paint
 from .ocr import POINTER_TILT_DEG
 
 log = logging.getLogger("ui.vr.speaker")
@@ -50,6 +51,10 @@ BODY_SLACK_DEG = 35.0
 BODY_RATE = 4.0
 BODY_SETTLE_DEG = 3.0
 APPEND_EVENT = "vr_pin_append"
+#: 屏幕字幕样式：画布大小、跟头时的（距离、低于视线）、比聊天窗口宽几倍
+SUBTITLE_SIZE = (900, 260)
+SUBTITLE_PLACE = (1.0, 0.28)
+SUBTITLE_WIDEN = 2.6
 
 
 class VrSpeakerPanel(QObject):
@@ -62,6 +67,8 @@ class VrSpeakerPanel(QObject):
         self.clock = clock
         self.backend: Any = None
         self.window: PinWindow | None = None
+        self.board: SubtitleStore | None = None      # 屏幕字幕样式时用它，不建聊天窗口
+        self._entries: list[Entry] = []
         self.handle = 0
         self.dirty = True
         self._shown = False
@@ -114,7 +121,15 @@ class VrSpeakerPanel(QObject):
         """设置变了：模式 / 宽度 / 样式。"""
         if self.mode == "off":
             self._drop_window()
+        elif self.ctx.settings.speaker_view == "subtitle":
+            if self.window is not None:
+                self._drop_window()
+            if self.board is None:
+                self.board = SubtitleStore(self.clock, self)
+                self._register()
         else:
+            if self.board is not None:
+                self._drop_window()
             self._ensure_window()
             if self.window is not None:
                 style = pin_style_from(self.ctx.settings)
@@ -161,6 +176,10 @@ class VrSpeakerPanel(QObject):
 
     def _drop_window(self) -> None:
         window, self.window = self.window, None
+        board, self.board = self.board, None
+        self._entries = []
+        if board is not None:
+            board.deleteLater()
         self._unregister()
         if window is not None:
             window.destroy_window()
@@ -195,10 +214,15 @@ class VrSpeakerPanel(QObject):
         self.ctx.bridge.post(APPEND_EVENT, {"text": text, "meta": info})
 
     def _on_event(self, name: str, payload: object) -> None:
-        if self.window is not None and feed_pin(self.window, name, payload, APPEND_EVENT):
+        target = self.board.feed if self.board is not None else self.window
+        if target is not None and feed_pin(target, name, payload, APPEND_EVENT):
             self.dirty = True
 
     def _on_listening(self, on: bool) -> None:
+        if self.board is not None:
+            if not on:
+                self.board.feed.drop_caption()
+            self.dirty = True
         if self.window is None:
             return
         self.window.set_status(tr("识别中") if on else tr("已暂停"))
@@ -206,7 +230,39 @@ class VrSpeakerPanel(QObject):
             self.window.drop_caption()
         self.dirty = True
 
+    def _subtitle_image(self) -> QImage:
+        s = self.ctx.settings
+        width, height = SUBTITLE_SIZE
+        font = int(s.subtitle_font_size)
+        entries = list(self._entries)
+        while len(entries) > 1 and height_for(entries, width, font) > height:
+            entries.pop(0)                      # 画布装不下：先丢旧的
+        image = QImage(width * RENDER_SCALE, height * RENDER_SCALE,
+                       QImage.Format.Format_RGBA8888_Premultiplied)
+        image.fill(Qt.GlobalColor.transparent)
+        painter = QPainter(image)
+        try:
+            painter.scale(RENDER_SCALE, RENDER_SCALE)
+            paint(painter, entries, width, height - 4, font, s.subtitle_background)
+        finally:
+            painter.end()
+        return image
+
+    def _update_entries(self, placing: bool) -> None:
+        """字幕会自己过期：每帧对一下该显示哪几句，变了才重画。"""
+        assert self.board is not None
+        s = self.ctx.settings
+        entries = (self.board.entries(s.subtitle_show_source, s.subtitle_lines, s.subtitle_hold_s)
+                   if self.listening else [])
+        if not entries and placing:             # 菜单开着：给个能指着拖的东西
+            entries = [Entry(tr("扬声器通道的字幕显示在这里"))]
+        if entries != self._entries:
+            self._entries = entries
+            self.dirty = True
+
     def image(self) -> QImage:
+        if self.board is not None:
+            return self._subtitle_image()
         assert self.window is not None
         window = self.window
         image = QImage(window.width() * RENDER_SCALE, window.height() * RENDER_SCALE,
@@ -226,7 +282,10 @@ class VrSpeakerPanel(QObject):
         if backend is None or not self.handle:
             return
         # SteamVR 菜单开着时没在听也显示（状态写着已暂停），否则摆放时找不到它在哪
-        visible = (self.mode != "off" and self.window is not None
+        if self.board is not None:
+            self._update_entries(backend.dashboard_open())
+        shows = self.window is not None or bool(self._entries)
+        visible = (self.mode != "off" and shows
                    and (self.listening or backend.dashboard_open()))
         if visible and self._placed_mode != self.mode and not self._place():
             visible = False
@@ -244,7 +303,8 @@ class VrSpeakerPanel(QObject):
     # ---------- 摆放 ----------
     @property
     def width(self) -> float:
-        return float(self.ctx.settings.vr_speaker_width)
+        width = float(self.ctx.settings.vr_speaker_width)
+        return min(2.0, width * SUBTITLE_WIDEN) if self.board is not None else width
 
     def _saved(self, mode: str) -> list[list[float]] | None:
         flat = self.ctx.settings.vr_speaker_pose.get(mode)
@@ -267,8 +327,14 @@ class VrSpeakerPanel(QObject):
             return saved
         if mode == "wrist":
             return geometry.on_wrist()
-        distance, drop, side = HEAD_PLACE if mode == "head" else BODY_PLACE
+        distance, drop, side = self._default_place(mode)
         return geometry.offset(side, -drop, -distance)
+
+    def _default_place(self, mode: str) -> tuple[float, float, float]:
+        """(距离、低于视线、往右)。字幕放正中偏下，聊天窗口放右下。"""
+        if self.board is not None:
+            return (*SUBTITLE_PLACE, 0.0)
+        return HEAD_PLACE if mode == "head" else BODY_PLACE
 
     def _anchor(self, mode: str) -> list[list[float]] | None:
         """参照物现在在房间里的位姿；world 就是房间本身。"""
@@ -300,7 +366,7 @@ class VrSpeakerPanel(QObject):
             if saved:
                 backend.place_on_head_at(self.handle, saved, self.width)
             else:
-                distance, drop, side = HEAD_PLACE
+                distance, drop, side = self._default_place("head")
                 backend.place_on_head(self.handle, self.width, distance, drop, side)
         else:
             if mode == "world" and not self._saved(mode) and self._world is None:

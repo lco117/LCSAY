@@ -1460,5 +1460,20 @@
  "现在是只朗读原话：不翻译，说什么读什么，气泡也发原文。": "Nur Originaltext vorlesen: keine Übersetzung, das Gesagte wird vorgelesen, und auch die Chatbox erhält das Original.",
  "识别语言还是「自动」，声音会按目标语言挑；请到首页把它改成你说的语言。": "Die Erkennungssprache steht noch auf „Auto“, daher richtet sich die Stimme nach der Zielsprache; stellen Sie auf der Startseite Ihre Sprache ein.",
  "改成只朗读原话（不翻译）": "Nur Originaltext vorlesen (ohne Übersetzung)",
- "想让别人听到你说的原话时用：识别后直接朗读，不翻译。再点一次改回来。": "Wenn andere Ihre eigenen Worte hören sollen: erkennen und direkt vorlesen, ohne Übersetzung. Erneut klicken stellt zurück."
+ "想让别人听到你说的原话时用：识别后直接朗读，不翻译。再点一次改回来。": "Wenn andere Ihre eigenen Worte hören sollen: erkennen und direkt vorlesen, ohne Übersetzung. Erneut klicken stellt zurück.",
+ "字幕显示在这里，拖到想要的位置后回到软件里锁定": "Hier erscheinen die Untertitel. An die gewünschte Stelle ziehen und in der App sperren",
+ "扬声器通道的字幕显示在这里": "Hier erscheinen die Untertitel des Lautsprecherkanals",
+ "显示样式": "Darstellung",
+ "聊天窗口": "Chatfenster",
+ "屏幕字幕（像游戏里的对白）": "Bildschirm-Untertitel (wie Spieldialoge)",
+ "字幕背景": "Untertitel-Hintergrund",
+ "半透明黑底": "Halbtransparent schwarz",
+ "全透明（文字描边）": "Ganz transparent (Text mit Kontur)",
+ "同时显示原文": "Auch das Original anzeigen",
+ "字幕字号": "Untertitel-Schriftgröße",
+ "同时显示几句": "Sätze gleichzeitig",
+ "每句停留": "Anzeigedauer",
+ "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）": "Position sperren (gesperrt ignorieren Untertitel die Maus; aus = verschiebbar)",
+ "回到默认位置": "Zur Standardposition",
+ "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。": "Spiele im exklusiven Vollbild verdecken die Untertitel; nutzen Sie randloses Fenster. In VR die Position auf der VR-Seite wählen; „folgt dem Kopf“ hält sie unten mittig."
 }
