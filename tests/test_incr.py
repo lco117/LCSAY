@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import itertools
 from types import SimpleNamespace
 
 from conftest import FakeTranslator
@@ -188,36 +189,31 @@ def test_page_max_truncates_long_sentence(incr_settings):
     assert all(len(t) <= 140 for t in texts)
 
 
-def test_multi_page_uses_page_dwell(incr_settings):
-    """翻页时每页用 page_dwell_s；单页仍走长度动态值。"""
+def test_each_send_waits_for_the_bubble_already_on_screen(incr_settings):
+    """停留时间按屏幕上那条的长度算：长页后面跟短句，长页照样停够。"""
     cfg = SimpleNamespace(**vars(incr_settings))
-    cfg.page_dwell_s = 5.0
+    cfg.page_hold_s = 8.0
+    cfg.min_interval_s = 3.5
     fake = FakeTranslator(table={"长句": "あ" * 400, "短句": "短"})
-    gaps: list[float] = []
+    sent: list[tuple[str, float]] = []
 
     incr = IncrementalTranslator(
         translator_factory=lambda: fake,
         config_provider=lambda: cfg,
         on_published=None,
-        send=lambda text, iv: gaps.append(iv),
+        send=lambda text, iv: sent.append((text, iv)),
     )
-    incr.begin()
-    incr.feed("短句")
-    incr.end(wait_s=5.0)
-    assert gaps and all(g < 5.0 for g in gaps)      # 单页：3~5 秒动态
-
-    gaps.clear()
-    incr2 = IncrementalTranslator(
-        translator_factory=lambda: fake,
-        config_provider=lambda: cfg,
-        on_published=None,
-        send=lambda text, iv: gaps.append(iv),
-    )
-    incr2.begin()
-    incr2.feed("长句")
-    incr2.end(wait_s=5.0)
-    assert len(gaps) > 1
-    assert all(g == 5.0 for g in gaps)              # 多页：固定 page_dwell_s
+    for sentence in ("长句", "短句", "短句"):
+        incr.begin()
+        incr.feed(sentence)
+        incr.end(wait_s=5.0)
+    assert len(sent) > 3
+    assert sent[0][1] == 0.0                                  # 屏幕上还没东西
+    for (shown, _), (_text, gap) in itertools.pairwise(sent):
+        assert gap == IncrementalTranslator._hold_for(shown, 3.5, 8.0)
+    hold = IncrementalTranslator._hold_for
+    assert hold("あ" * 140, 3.5, 8.0) == 8.0 and hold("短", 3.5, 8.0) == 3.5
+    assert 5.0 < hold("あ" * 70, 3.5, 8.0) < 6.0
 
 
 def test_logs_never_contain_transcript_text(incr_settings, caplog):

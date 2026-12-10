@@ -10,7 +10,7 @@ from lcsay.incr import IncrementalTranslator
 
 def cfg(**kw):
     base = dict(concurrency=1, batch_sentences=1,
-                merge_below_chars=0, chunk_limit=140, page_max=10, page_dwell_s=5.0,
+                merge_below_chars=0, chunk_limit=140, page_max=10, page_hold_s=5.0,
                 show_source=False, separator="nl", min_interval_s=0.0,
                 target_lang="en", source_lang="zh", cache_enabled=True, cache_size=64)
     base.update(kw)

@@ -26,7 +26,7 @@ def _wait(condition, timeout: float = 5.0) -> bool:
 def _cfg(**kw) -> SimpleNamespace:
     base = {"concurrency": 2, "batch_sentences": 1,
             "merge_below_chars": 0, "chunk_limit": 140, "page_max": 10,
-            "page_dwell_s": 0.0, "show_source": False, "separator": "nl",
+            "page_hold_s": 0.0, "show_source": False, "separator": "nl",
             "min_interval_s": 0.0, "timeout_s": 12.0}
     return SimpleNamespace(**{**base, **kw})
 

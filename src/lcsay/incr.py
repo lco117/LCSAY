@@ -43,6 +43,9 @@ from .settings import SERVICE_ENGINES
 
 log = logging.getLogger("incr")
 
+MIN_HOLD_S = 3.0            # 气泡里一条最少停这么久
+FULL_PAGE_CHARS = 140       # 到这个字数算「长条」，停满 page_hold_s
+
 #: 出口回这个值表示「气泡正被手动修正，这条先别发」
 HELD = object()
 
@@ -92,6 +95,8 @@ class IncrementalTranslator:
         self.on_translated = on_translated
         #: 朗读那份单独的翻译没出结果时回调（气泡那份不受影响）
         self.on_speech_failed = on_speech_failed
+        #: 气泡里现在这条还该停多久：下一条要等够这么久才发（按屏幕上这条的长度，不是下一条的）
+        self._screen_hold = 0.0
         self._notify_lock = threading.Lock()  # on_published 不让两个发布线程同时进
 
         self._lock = threading.RLock()
@@ -745,12 +750,11 @@ class IncrementalTranslator:
             return len(prefix) if grew else 0
 
         floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
-        dwell = float(getattr(cfg, "page_dwell_s", 5.0) or 0.0)
-        paging = len(messages) > 1 and dwell > 0
+        full = float(getattr(cfg, "page_hold_s", 8.0) or 0.0)
         sent_items = []
         with self._send_lock:
             for msg in messages:
-                gap = dwell if paging else self._interval_for(msg.text, floor)
+                gap = self._screen_hold
                 got = self._send_safe(msg.text, gap, channel)
                 while got is HELD:               # 排队等节流时用户开始改气泡了
                     if not self._wait_released():
@@ -760,6 +764,7 @@ class IncrementalTranslator:
                     got = self._send_safe(msg.text, gap, channel)
                 if got is HELD:
                     break
+                self._screen_hold = self._hold_for(msg.text, floor, full)
                 if got:
                     sent_items.append(got)
         if got is HELD:
@@ -825,11 +830,12 @@ class IncrementalTranslator:
             self._bubble_at = time.time()
 
     @staticmethod
-    def _interval_for(text: str, floor: float) -> float:
-        """这一条要在 chatbox 上停多久：长度算出的 3~5 s 与配置下限取大值。"""
-        ratio = min(1.0, len(text) / 120.0)
-        base = 3.0 + 2.0 * ratio
-        return max(base, floor) if floor > 0 else base
+    def _hold_for(text: str, floor: float, full: float) -> float:
+        """这一条在气泡里要停多久：3 秒起，越长停越久，满一页（约 140 字）停 `full` 秒；
+        不短于配置的最短停留。"""
+        full = max(MIN_HOLD_S, full)
+        ratio = min(1.0, len(text) / FULL_PAGE_CHARS)
+        return max(MIN_HOLD_S + (full - MIN_HOLD_S) * ratio, floor)
 
     # ---------- 观测 ----------
     def snapshot(self) -> dict:

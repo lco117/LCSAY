@@ -119,7 +119,7 @@ def test_failed_load_leaves_error_state(monkeypatch, tmp_path):
 def _incr(delay: float) -> tuple[IncrementalTranslator, list[str]]:
     cfg = SimpleNamespace(concurrency=2, batch_sentences=1,
                           merge_below_chars=0, chunk_limit=140, page_max=10,
-                          page_dwell_s=0.0, show_source=False, separator="nl",
+                          page_hold_s=0.0, show_source=False, separator="nl",
                           min_interval_s=0.0)
     published: list[str] = []
     translator = FakeTranslator(delay=delay)

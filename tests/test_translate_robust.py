@@ -88,7 +88,7 @@ def test_edited_bubble_is_refreshed_and_new_text_waits_for_its_own_bubble():
 
     sent: list[str] = []
     cfg = SimpleNamespace(concurrency=1, batch_sentences=3, merge_below_chars=50, chunk_limit=140,
-                          page_max=10, page_dwell_s=0.0, show_source=False, separator="nl",
+                          page_max=10, page_hold_s=0.0, show_source=False, separator="nl",
                           min_interval_s=0.0, timeout_s=2.0)
 
     class Echo:
@@ -193,7 +193,7 @@ def test_failed_mic_sentence_sends_the_original():
     sent: list[str] = []
     lost: list[tuple[str, dict]] = []
     cfg = SimpleNamespace(concurrency=1, batch_sentences=1, merge_below_chars=0, chunk_limit=140,
-                          page_max=10, page_dwell_s=0.0, show_source=True, separator="nl",
+                          page_max=10, page_hold_s=0.0, show_source=True, separator="nl",
                           min_interval_s=0.0, timeout_s=1.0)
 
     class Dead:

@@ -754,7 +754,7 @@ class Settings:
     vr_speaker_width: float = 0.35      # 米
     chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
-    page_dwell_s: float = 5.0            # 翻页时每页停留秒数（单页仍走长度动态值）
+    page_hold_s: float = 8.0             # 长条气泡停几秒；短的按长度缩到 3 秒
     show_source: bool = True             # 显示「译文 (原文)」
     source_first: bool = False           # 反过来：原文在前，「原文 (译文)」
     # 注音开关沿用拼音时代的字段名，老配置不用迁移
@@ -949,7 +949,7 @@ class Settings:
         self.merge_below_chars = _clamp(self.merge_below_chars, 0, 200)
         self.chunk_limit = _clamp(self.chunk_limit, 20, 144)
         self.page_max = _clamp(self.page_max, 1, 40)
-        self.page_dwell_s = _clampf(self.page_dwell_s, 1.0, 30.0)
+        self.page_hold_s = _clampf(self.page_hold_s, 3.0, 30.0)
         self.min_interval_s = _clampf(self.min_interval_s, 0.5, 30.0)
         self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
         self.caption_window_s = _clampf(self.caption_window_s, 2.0, 30.0)

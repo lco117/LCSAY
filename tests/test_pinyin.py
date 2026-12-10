@@ -145,7 +145,7 @@ def test_mic_bubble_goes_out_with_three_lines():
 
     cfg = SimpleNamespace(pinyin_enabled=True, target_lang="zh", pinyin_overrides="",
                           show_source=True, chunk_limit=140, batch_sentences=3,
-                          separator="nl", merge_below_chars=50, page_max=10, page_dwell_s=0,
+                          separator="nl", merge_below_chars=50, page_max=10, page_hold_s=0,
                           min_interval_s=0)
     sent: list = []
     incr = IncrementalTranslator(lambda *_a: None, lambda: cfg,

@@ -12,7 +12,7 @@ from lcsay.stats import Stats
 def cfg(**kw):
     base = dict(
         concurrency=2, batch_sentences=3, merge_below_chars=90,
-        chunk_limit=140, page_max=10, page_dwell_s=5.0, show_source=True,
+        chunk_limit=140, page_max=10, page_hold_s=5.0, show_source=True,
         separator="nl", min_interval_s=0.05,
         target_lang="en", source_lang="zh",
         speaker_target_lang="zh", speaker_source_lang="auto",

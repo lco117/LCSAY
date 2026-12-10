@@ -43,7 +43,6 @@
  "显示底部悬浮条（鼠标穿透）": "Show bottom overlay (click-through)",
  "气泡单条硬限 144 字符。": "VRChat caps a bubble at 144 characters.",
  "单条字符上限": "Chars per bubble",
- "翻页上限 / 每页秒": "Max pages / dwell per page (s)",
  "句间分隔": "Sentence separator",
  "悬浮条尺寸": "Overlay size",
  "悬浮条主题": "Overlay theme",
@@ -472,7 +471,6 @@
  "字幕多久刷新一次，0 = 自动。调小更跟手，但更吃性能。": "How often captions refresh; 0 = automatic. Lower feels livelier but costs performance.",
  "一直不停地说时，到这么长就强制切一句送去翻译。": "If you keep talking, a sentence is cut and translated at this length.",
  "上一条游戏气泡至少停这么久，才发下一条 —— 免得刷屏刷得看不清。发得比这更快时，新译文会排队，或者并进上一条往上加。嫌气泡翻得太慢就调小，嫌刷得太快就调大。": "The previous in-game bubble stays at least this long before the next one is sent, so messages stay readable. Faster results are queued or appended to the previous bubble. Lower it if bubbles change too slowly, raise it if they flood.",
- "一句译文太长时会被拆成几条气泡轮流显示：翻页上限是最多分几条（再多就并进最后一条并截断），每页秒是每条停留多久再翻到下一页。": "A translation that is too long is split into several bubbles shown in turn: the page limit is the maximum number of bubbles (anything more is merged into the last one and truncated); seconds per page is how long each stays before the next.",
  "一次发出去好几句时，句子之间怎么接：一句一行、空格隔开，或者干脆不分行直接接在后面（最省字符，但读起来最挤）。": "How sentences are joined when several are sent at once: one per line, separated by spaces, or run together without breaks (saves the most characters but is the hardest to read).",
  "一句话之后安静多久，才算这句说完了、可以送去翻译和显示。调小出译文更快，但换气时容易把一句话切成两半；调大不容易切碎，但每句译文会晚一点出来。": "How much silence after a sentence counts as finished, so it can be translated and shown. Lower gives faster translations but a breath may cut a sentence in two; higher is less choppy but each translation arrives a little later.",
  "用哪个翻译服务。Index-Translate 是 B 站公开的免费接口，不用填密钥；另一个用来接自己的网关、DeepSeek 或者本地跑的 Ollama。切换会顺带换掉下面的接口地址和模型名。": "Which translation service to use. Index-Translate is Bilibili's free public endpoint and needs no key; the other options connect your own gateway, DeepSeek or a local Ollama. Switching also replaces the endpoint URL and model name below.",
@@ -1403,5 +1401,7 @@
  "静音联动已开启（OSCQuery，自动分配端口）": "Mute sync is on (OSCQuery, automatic port)",
  "OSCQuery 没启动成功，可以关掉「自动分配端口」改用固定端口。": "OSCQuery failed to start. Turn off “Automatic port” to use a fixed port.",
  "在本机接收 VRChat 发出的静音状态，下一次开关麦起生效。其它触发方式下不占端口。": "Receives your mute state from VRChat on this PC; applies from the next mute toggle. No port is used in other trigger modes.",
- "开着时 VRChat 自己找到本软件，能和面捕等其他 OSC 程序同时用。用 OSC 路由工具转发静音状态时才需要关掉、填固定端口。": "When on, VRChat finds this app by itself and it can run alongside face tracking and other OSC apps. Turn off and set a fixed port only if an OSC router forwards your mute state."
+ "开着时 VRChat 自己找到本软件，能和面捕等其他 OSC 程序同时用。用 OSC 路由工具转发静音状态时才需要关掉、填固定端口。": "When on, VRChat finds this app by itself and it can run alongside face tracking and other OSC apps. Turn off and set a fixed port only if an OSC router forwards your mute state.",
+ "翻页上限 / 长条秒数": "Max pages / long-bubble seconds",
+ "一句译文太长时会拆成几条气泡轮流显示：翻页上限是最多分几条（再多就并进最后一条并截断）。长条秒数是约 140 字的气泡停多久，短的按长度缩到 3 秒。": "A long translation is split into several chat bubbles shown in turn. Max pages caps how many (the rest is merged into the last and cut). Long-bubble seconds is how long a ~140-character bubble stays; shorter ones scale down to 3 s."
 }

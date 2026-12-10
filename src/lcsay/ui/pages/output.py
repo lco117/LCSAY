@@ -39,8 +39,8 @@ class OutputPage(Page):
         form.check("play_sound", "发送时播放提示音")
         form.spin("chunk_limit", "单条字符上限", 20, 144, 4)
         page_max = form.spin("page_max", None, 1, 40, 1, width=80)
-        dwell = form.spin("page_dwell_s", None, 1, 30, 0.5, width=80)
-        form.add_row("翻页上限 / 每页秒", hbox(page_max, dwell, -1))
+        dwell = form.spin("page_hold_s", None, 3, 30, 0.5, width=80)
+        form.add_row("翻页上限 / 长条秒数", hbox(page_max, dwell, -1))
         form.combo("separator", "句间分隔", [(key, SEP_LABELS[key]) for key in SEP_ORDER],
                    width=260)
         form.hint("VRChat 里要先打开 OSC。",
