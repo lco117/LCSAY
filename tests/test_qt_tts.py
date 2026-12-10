@@ -61,3 +61,17 @@ def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
     monkeypatch.setattr(card.ctx.engine.tts, "status", ("no_cable", ""))
     card._tick()
     assert not card.cable_row.isHidden() and "虚拟声卡" in card.state.text()
+
+
+def test_readback_button_switches_there_and_back(card):
+    s = card.ctx.settings
+    s.tts_target_lang, s.tts_learning_mode, s.source_lang = "ja", True, "auto"
+    card.readback_btn.click()
+    assert s.tts_enabled and not s.translate_enabled
+    assert s.tts_target_lang == "" and not s.tts_learning_mode
+    assert card.readback_btn.text() == "切回原来的设置" and "自动" in card.readback_hint.text()
+    assert card.switch.isChecked()
+    card.readback_btn.click()
+    assert s.translate_enabled and not s.tts_enabled
+    assert s.tts_target_lang == "ja" and s.tts_learning_mode
+    assert card.readback_btn.text() == "改成只朗读原话（不翻译）" and not card.switch.isChecked()

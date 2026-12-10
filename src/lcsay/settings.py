@@ -549,6 +549,7 @@ class Settings:
     asr_proxy_enabled: bool = False      # Edge 在线识别走本机代理端口（端口同翻译）
     tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
     tts_learning_mode: bool = False      # 学习模式：我说的已经是朗读语言就不再朗读（跟读练口语）
+    tts_readback_restore: dict = field(default_factory=dict)   # 切到「只朗读原话」前的设置
 
     # ---- 识别 ----
     # 默认 vulkan = 本地 Qwen3-ASR：音频不出本机；实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，
@@ -1115,6 +1116,8 @@ class Settings:
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)
         self.tts_output = str(self.tts_output or "")
         self.tts_voice = str(self.tts_voice or "")
+        if not isinstance(self.tts_readback_restore, dict):
+            self.tts_readback_restore = {}
         if self.tts_engine not in ("windows", "edge", "fish"):
             self.tts_engine = "windows"
         self.tts_edge_voice = str(self.tts_edge_voice or "")

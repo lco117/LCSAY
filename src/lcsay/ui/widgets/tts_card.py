@@ -39,6 +39,11 @@ def _hint(parent: QWidget, text: str = "") -> QLabel:
     return label
 
 
+#: 「只朗读原话」要改的几项：不翻译、开朗读、朗读语言跟着原话、关学习模式（否则一句都不读）
+READBACK = {"translate_enabled": False, "tts_enabled": True, "tts_target_lang": "",
+            "tts_learning_mode": False}
+
+
 class TtsCard(Card):
     """本卡是开关与状态；`voice_card`、`listen_card`、`advanced` 由页面依次摆在下面。"""
 
@@ -57,6 +62,14 @@ class TtsCard(Card):
         form.row -= 1
         self.switch_row = _row(self, self.switch, 12, self.guide_btn, -1)
         form.add_full(self.switch_row)
+        self.readback_btn = QPushButton("", self)
+        self.readback_btn.setObjectName("Readback")
+        self.readback_btn.clicked.connect(lambda _c=False: self._toggle_readback())
+        form.add_full(_row(self, self.readback_btn, -1))
+        self.readback_hint = _hint(self)
+        form.add_full(self.readback_hint)
+        ctx.settings_changed.connect(lambda _key: self._show_readback())
+        ctx.saved.connect(self._show_readback)
         form.check("mic_passthrough_always", "不开同声传译时，麦克风也照常通过",
                    on_change=lambda _on: self._passthrough())
         form.add_full(_hint(self, tr("原声送进虚拟声卡，VRChat 一直选它当麦克风就行，不用来回换。")))  # noqa: E501
@@ -147,6 +160,7 @@ class TtsCard(Card):
         ctx.bridge.engine_event.connect(self._on_event)
         self.edge_listed.connect(self._fill_edge)
         self._listing = False
+        self._show_readback()
         self.reload_choices()
 
     def _build_advanced(self, parent: QWidget | None) -> None:
@@ -276,6 +290,42 @@ class TtsCard(Card):
             text = tr("正在准备…")
         self.state.setText(text)
         self.cable_row.setVisible(state == "no_cable" and not s.tts_output)
+
+    # ---------- 只朗读原话 ----------
+    @property
+    def reading_back(self) -> bool:
+        return all(getattr(self.ctx.settings, key) == value for key, value in READBACK.items())
+
+    def _show_readback(self) -> None:
+        s = self.ctx.settings
+        if self.reading_back:
+            self.readback_btn.setText(tr("切回原来的设置"))
+            text = tr("现在是只朗读原话：不翻译，说什么读什么，气泡也发原文。")
+            if s.source_lang == "auto":
+                text += " " + tr("识别语言还是「自动」，声音会按目标语言挑；请到首页把它改成你说的语言。")
+        else:
+            self.readback_btn.setText(tr("改成只朗读原话（不翻译）"))
+            text = tr("想让别人听到你说的原话时用：识别后直接朗读，不翻译。再点一次改回来。")
+        self.readback_hint.setText(text)
+
+    def _toggle_readback(self) -> None:
+        s = self.ctx.settings
+        if self.reading_back:
+            # 没存过（用户自己配成这样的）就只把翻译开回来
+            changes = {key: value for key, value in s.tts_readback_restore.items()
+                       if key in READBACK} or {"translate_enabled": True}
+            s.tts_readback_restore = {}
+        else:
+            s.tts_readback_restore = {key: getattr(s, key) for key in READBACK}
+            changes = dict(READBACK)
+        for key, value in changes.items():
+            setattr(s, key, value)
+        self.ctx.schedule_save()
+        for key in changes:
+            self.ctx.settings_changed.emit(key)
+        self.voice_form.reload()
+        self._enabled()
+        self._show_readback()
 
     # ---------- 动作 ----------
     def _passthrough(self) -> None:
