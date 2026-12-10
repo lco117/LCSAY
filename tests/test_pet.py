@@ -147,6 +147,8 @@ def test_my_bubble_is_exactly_what_vrchat_shows(qtbot, tmp_path, monkeypatch):
         assert pet.bubble.text == sent and pet.bubble.sub == ""
         pet._on_event("chatbox_live", {"text": "Bye (再见"})     # 边说边翻时 VRChat 里的那串
         assert pet.bubble.text == "Bye (再见"
+        pet._on_event("error", {"message": "翻译失败，改发原文"})    # 报错不进话泡
+        assert pet.bubble.text == "Bye (再见"
     finally:
         pet.close()
 
@@ -157,7 +159,7 @@ def test_milestone_cheers(qtbot, tmp_path, monkeypatch):
     try:
         for n in range(50):
             pet._on_event("published", {"dst": str(n), "src": "x"})
-        assert pet.brain.active("cheer", pet.clock()) and "50" in pet.bubble.text
+        assert pet.brain.active("cheer", pet.clock()) and pet.bubble.text == "49"   # 庆祝只做动作
     finally:
         pet.close()
 

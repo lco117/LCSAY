@@ -245,7 +245,7 @@ class PetController(QObject):
         self._watch_world()
 
     def _watch_world(self) -> None:
-        """开着房间名单时，换了世界说一声。"""
+        """开着房间名单时，换了世界招招手。话泡只放发出去的话，所以不出声。"""
         journal = getattr(self.ctx.engine, "journal", None)
         if journal is None or not self.ctx.settings.vrchat_roster_enabled:
             return
@@ -254,8 +254,6 @@ class PetController(QObject):
             return
         self._world = room.world
         self.brain.wave(self.clock())
-        self.say(tr("到「{world}」啦", world=room.world),
-                 tr("房间里还有 {n} 人", n=len(room.players)), seconds=6.0)
 
     # ---------- 气泡 ----------
     def say(self, text: str, sub: str = "", channel: str = "note",
@@ -307,9 +305,7 @@ class PetController(QObject):
             if live:                            # 边说边翻：VRChat 里此刻显示什么，这里就是什么
                 self.say(live, "", "mic", seconds=4.0)
         elif name in ("untranslated", "error"):
-            self.brain.error(now)
-            if name == "error" and data.get("message"):
-                self.say(str(data["message"])[:120], seconds=5.0)
+            self.brain.error(now)               # 只做表情：报错文字在状态栏，别像是发出去了
 
     def chatbox_text(self, item: dict) -> str:
         """这一句在 VRChat 里实际显示的那串字（和首页气泡同一个取法）。"""
@@ -325,7 +321,6 @@ class PetController(QObject):
         self._said += 1
         if self._said in MILESTONES:
             self.brain.cheer(self.clock())
-            self.say(tr("这次已经翻了 {n} 句啦！", n=self._said), seconds=5.0)
 
     def _on_state(self, state: dict) -> None:
         if self.window is not None:
