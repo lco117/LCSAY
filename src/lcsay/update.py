@@ -302,9 +302,9 @@ def consume_update_result() -> dict | None:
     return data if isinstance(data, dict) else None
 
 
-def is_due(interval_hours: float = 24.0) -> bool:
-    """距上次检查是否够久了（启动时不要每次都打 GitHub）。"""
-    last = float(load_state().get("last_check_ts") or 0)
+def is_due(interval_hours: float = 24.0, key: str = "last_check_ts") -> bool:
+    """状态文件里 key 记的那个时刻，距现在是否够久了。"""
+    last = float(load_state().get(key) or 0)
     return (time.time() - last) >= interval_hours * 3600
 
 
@@ -628,7 +628,7 @@ class Updater:
         self.current_version = current_version or __version__
         self.last_route = ""        # 最近一次成功的绝对 URL
         self.last_sums_route = ""
-        self._check_kind = ""       # "auto" | "manual"：只发给自家入口，用来区分手点与自动
+        self._check_kind = ""       # "auto" | "manual" | "poll"：只发给自家入口，poll 不计数
 
     # ---------- 配置 ----------
     def settings(self):
@@ -783,12 +783,13 @@ class Updater:
         return headers
 
     # ---------- 查询 ----------
-    def check(self, timeout: float = 10.0, manual: bool = False) -> ReleaseInfo | None:
+    def check(self, timeout: float = 10.0, manual: bool = False,
+              poll: bool = False) -> ReleaseInfo | None:
         """有更新返回 ReleaseInfo，已是最新返回 None；网络/权限问题抛 UpdateError。"""
         if not manual and not bool(getattr(self.settings(), "check_updates", True)):
             return None
         url = f"{API_ROOT}/repos/{self.repo}/releases/latest"
-        self._check_kind = "manual" if manual else "auto"
+        self._check_kind = "manual" if manual else "poll" if poll else "auto"
         payload = self._get_json(url, timeout)
         info = self._parse_release(payload)
         info.route = self._route_label(self.last_route)

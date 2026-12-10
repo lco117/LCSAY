@@ -28,9 +28,13 @@ class FakeUpdater:
                                   "## 新增\n\n- **Qt** 界面\n\n<script>x</script>\n")]
         self.download_error: Exception | None = None
         self.applied: list[str] = []
+        self.polls: list[bool] = []
 
-    def check(self, manual: bool = False):
-        return None
+    latest: ReleaseInfo | None = None
+
+    def check(self, manual: bool = False, poll: bool = False):
+        self.polls.append(poll)
+        return self.latest
 
     def fetch_changelog(self, info):
         return self.notes
@@ -280,3 +284,18 @@ def test_waiting_quit_still_quits_when_quiet_download_fails(setup, qtbot):
     _button(ctx.host.card, "下完再退出").click()
     ctl.failed("网络断了")
     assert proceeded == [True] and ctx.update_status_text == ""
+
+
+def test_periodic_check_counts_once_and_respects_dismiss(setup, qtbot):
+    ctx, ctl, updater = setup[0], setup[2], setup[3]
+    ctx.settings.auto_update = False
+    updater.latest = release()
+    ctl._check_worker()
+    qtbot.waitUntil(lambda: not ctl.toast.isHidden(), timeout=2000)
+    ctl.dismiss()
+    ctl._check_worker()                     # 半小时后又查到同一个版本
+    qtbot.wait(50)
+    assert ctl.toast.isHidden()
+    assert updater.polls == [False, True]   # 一天只有第一次算数
+    ctl._check_worker(manual=True)          # 手动查照样弹
+    qtbot.waitUntil(lambda: not ctl.toast.isHidden(), timeout=2000)

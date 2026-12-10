@@ -39,8 +39,8 @@ line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another comb
 
 ### Auto-update
 
-Six seconds after start-up the app quietly checks for a new version (at most once every 24 h)
-and shows a card in the **bottom-left corner** (see [Privacy and data flow](PRIVACY.md)):
+Six seconds after start-up the app quietly checks for a new version, then every 30 minutes
+while it is running (after "Later" or ×, the same version stays quiet for 24 h), and shows a card in the **bottom-left corner** (see [Privacy and data flow](PRIVACY.md)):
 
 ![Update card](assets/update-toast.png)
 

@@ -108,7 +108,6 @@
  "自动粘贴到当前前台窗口（Ctrl+V）": "Auto-paste into the focused window (Ctrl+V)",
  "正在检查更新…": "Checking for updates…",
  "已跳过这个版本": "This version is skipped",
- "稍后提醒（24 小时内不再检查）": "Remind me later (no check for 24 h)",
  "正在加载识别模型…": "Loading ASR model…",
  "LCSAY {ver} 可用": "LCSAY {ver} is available",
  "当前 {cur} · 新版本 {size} MB · 下载后自动替换并重启": "Current {cur} · new {size} MB · replaces itself and restarts",
@@ -1411,5 +1410,6 @@
  "条": "lines",
  "页": "pages",
  "字": "chars",
- "次": "times"
+ "次": "times",
+ "24 小时内不再提醒这个版本": "Won't remind you about this version for 24 h"
 }

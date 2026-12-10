@@ -34,6 +34,7 @@ from ..update import (
     Updater,
     consume_update_result,
     is_due,
+    load_state,
     save_state,
 )
 from .context import AppContext
@@ -45,6 +46,10 @@ log = logging.getLogger("ui.updates")
 TOAST_WIDTH = 372
 #: 启动后多久查一次更新（不阻塞界面、不打扰首次运行）
 CHECK_DELAY_MS = 6000
+#: 开着的时候每隔这么久再查一次
+CHECK_EVERY_MS = 30 * 60 * 1000
+#: 提示卡被收起后，同一个版本多久内不再自己弹出来
+SNOOZE_HOURS = 24.0
 #: 下载期间刷进度的间隔
 PROGRESS_MS = 80
 #: 替换脚本起来之后多久退出本进程
@@ -173,7 +178,7 @@ class UpdateController(QObject):
         #: 「下完再退出」：后台包验完签（或下载失败）时调它退出
         self._quit_when_ready: Callable[[], None] | None = None
         self.toast = UpdateToast(window.body_area)
-        self.toast.close_button.clicked.connect(self.hide_toast)
+        self.toast.close_button.clicked.connect(self.dismiss)
         self.toast.link.clicked.connect(self.open_changelog)
         self.toast.primary.clicked.connect(self._on_primary)
         self.toast.later.clicked.connect(self.remind_later)
@@ -185,16 +190,21 @@ class UpdateController(QObject):
         self._check_timer = QTimer(self)
         self._check_timer.setSingleShot(True)
         self._check_timer.setInterval(CHECK_DELAY_MS)
-        self._check_timer.timeout.connect(self.check_if_due)
+        self._check_timer.timeout.connect(self.auto_check)
+        self._poll_timer = QTimer(self)
+        self._poll_timer.setInterval(CHECK_EVERY_MS)
+        self._poll_timer.timeout.connect(self.auto_check)
         ctx.bridge.engine_event.connect(self._on_event)
         ctx.update_check_requested.connect(self.manual_check)
         ctx.rebuild_requested.connect(self._retranslate)
 
     def schedule_check(self) -> None:
         self._check_timer.start()
+        self._poll_timer.start()
 
     def close(self) -> None:
         self._check_timer.stop()
+        self._poll_timer.stop()
         self._progress_timer.stop()
         for signal, slot in ((self.ctx.bridge.engine_event, self._on_event),
                              (self.ctx.update_check_requested, self.manual_check),
@@ -268,14 +278,22 @@ class UpdateController(QObject):
     def hide_toast(self) -> None:
         self.toast.hide()
 
+    def dismiss(self) -> None:
+        """用户自己收起的：记下来，定时检查别过一会儿又弹出来。"""
+        if self.info is not None:
+            save_state(snoozed_tag=self.info.tag, snoozed_ts=time.time())
+        self.hide_toast()
+
+    def _snoozed(self, tag: str) -> bool:
+        return load_state().get("snoozed_tag") == tag and not is_due(SNOOZE_HOURS, "snoozed_ts")
+
     def remind_later(self) -> None:
         if self.pending is not None and not self.busy:
-            self.hide_toast()                   # 包留着，关软件时照装
+            self.dismiss()                      # 包留着，关软件时照装
             return
         self._cancel_download()
-        self.hide_toast()
-        save_state(last_check_ts=time.time())
-        self.ctx.flash("稍后提醒（24 小时内不再检查）")
+        self.dismiss()
+        self.ctx.flash("24 小时内不再提醒这个版本")
 
     def skip_version(self) -> None:
         self.pending = None
@@ -290,8 +308,8 @@ class UpdateController(QObject):
         self.ctx.flash("已跳过这个版本")
 
     # ---------- 检查 ----------
-    def check_if_due(self) -> None:
-        if not self.ctx.settings.check_updates or not is_due(24.0):
+    def auto_check(self) -> None:
+        if not self.ctx.settings.check_updates:
             return
         threading.Thread(target=self._check_worker, name="update-check", daemon=True).start()
 
@@ -303,8 +321,12 @@ class UpdateController(QObject):
     def _check_worker(self, manual: bool = False) -> None:
         post = self.ctx.bridge.post
         try:
-            info = self.updater.check(manual=manual)
+            # 定时查得勤，自家入口一天只计一次数
+            poll = not manual and not is_due(24.0, "counted_ts")
+            info = self.updater.check(manual=manual, poll=poll)
             save_state(last_check_ts=time.time())
+            if not manual and not poll:
+                save_state(counted_ts=time.time())
             if info is None:
                 if manual:
                     post("info", {"message": "已经是最新版本"})
@@ -453,12 +475,20 @@ class UpdateController(QObject):
                 and self.updater.can_auto_install(info) and (root is None or root() is not None))
 
     def _offer(self, info: ReleaseInfo, manual: bool) -> None:
+        if not manual and (self._snoozed(info.tag) or self._on_screen(info.tag)):
+            return
         if manual or not self._may_auto(info) or self.busy or self.pending is not None:
             self.show_toast(info)
             return
         self._fill(info)
         self._ensure_notes(info)
         self.start_download(silent=True)
+
+    def _on_screen(self, tag: str) -> bool:
+        """这个版本已经在卡片上，或已下好等着装：定时检查不用再动它。"""
+        if self.pending is not None and self.pending[0].tag == tag:
+            return True
+        return self.toast.isVisible() and self.info is not None and self.info.tag == tag
 
     def _hold(self, path: Path) -> None:
         info = self.info
