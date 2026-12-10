@@ -265,6 +265,11 @@ def test_sidebar_scrolls_on_short_windows(qtbot):
     assert bar.value() > 0
     side.set_current(0, animate=False)
     assert bar.value() < GROUP_ROW
+    assert bar.property("shown") == "false"         # 鼠标不在侧边栏时看不见
+    QApplication.sendEvent(side, QEvent(QEvent.Type.Enter))
+    assert bar.property("shown") == "true"
+    QApplication.sendEvent(side, QEvent(QEvent.Type.Leave))
+    assert bar.property("shown") == "false"
 
 
 def test_home_scrolls_instead_of_squashing(window, qtbot):

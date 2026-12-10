@@ -115,12 +115,12 @@ class Sidebar(QWidget):
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Expanding)
 
         outer = QVBoxLayout(self)
-        outer.setContentsMargins(10, 10, 10, 12)
+        outer.setContentsMargins(10, 10, 3, 12)       # 右边那条缝给滚动条，贴着侧边栏的边
         outer.setSpacing(0)
 
         self._list = QWidget(self)
         list_layout = QVBoxLayout(self._list)
-        list_layout.setContentsMargins(0, 0, 0, 0)
+        list_layout.setContentsMargins(0, 0, 3, 0)
         list_layout.setSpacing(ITEM_GAP)
         self.buttons: list[QPushButton] = []
         self.headers: dict[int, _GroupHeader] = {}
@@ -147,6 +147,7 @@ class Sidebar(QWidget):
         self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self._scroll.setWidget(self._list)
         outer.addWidget(self._scroll, 1)
+        self._show_scrollbar(False)
 
         self._indicator = _Indicator(self._list, tokens.accent)
         self._indicator.raise_()
@@ -192,6 +193,21 @@ class Sidebar(QWidget):
         """热键、状态点跳页时，把选中的那一项滚进可见处。"""
         if self.isVisible():
             self._scroll.ensureWidgetVisible(self.buttons[self._index], 0, GROUP_HEIGHT)
+
+    def _show_scrollbar(self, show: bool) -> None:
+        """滚动条只在鼠标进了侧边栏时露出来；位置一直留着，按钮不跟着挪。"""
+        bar = self._scroll.verticalScrollBar()
+        bar.setProperty("shown", "true" if show else "false")
+        bar.style().unpolish(bar)
+        bar.style().polish(bar)
+
+    def enterEvent(self, event) -> None:
+        super().enterEvent(event)
+        self._show_scrollbar(True)
+
+    def leaveEvent(self, event) -> None:
+        super().leaveEvent(event)
+        self._show_scrollbar(False)
 
     def _on_click(self, index: int) -> None:
         if index != self._index:
