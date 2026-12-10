@@ -112,6 +112,12 @@ def set_current_tokens(tokens: Tokens) -> None:
     _current = tokens
 
 
+def _alpha(color: str, alpha: int) -> str:
+    """"#rrggbb" 配上不透明度（0～255），给样式表用。"""
+    r, g, b = (int(color[n:n + 2], 16) for n in (1, 3, 5))
+    return f"rgba({r}, {g}, {b}, {alpha})"
+
+
 def build_qss(t: Tokens) -> str:
     """整个应用的样式表。控件用 objectName / 动态属性挂样式，不在代码里 setStyleSheet。"""
     stack = ", ".join(f'"{name}"' for name in fonts.families())
@@ -228,9 +234,12 @@ QFrame[role="card"] {{
 }}
 QFrame[role="card"] QLabel {{ background: transparent; }}
 QFrame[role="drop"] {{
-    background: {t.accent_soft}; border: 2px dashed {t.accent}; border-radius: 12px;
+    background: transparent; border: 1px dashed {_alpha(t.accent, 90)}; border-radius: 12px;
 }}
-QFrame[role="drop"]:hover {{ background: {t.hover}; }}
+QFrame[role="drop"]:hover {{ border-color: {_alpha(t.accent, 140)}; }}
+QFrame[role="drop"][over="true"] {{
+    background: {_alpha(t.accent, 28)}; border: 2px dashed {_alpha(t.accent, 180)};
+}}
 QFrame[role="drop"] QLabel {{ background: transparent; }}
 QFrame[role="dashed"] {{
     background: {t.surface}; border: 1px dashed {t.border}; border-radius: 12px;

@@ -255,19 +255,26 @@ class DropZone(QFrame):
     def _local_files(self, event) -> list[str]:
         return [u.toLocalFile() for u in event.mimeData().urls() if u.isLocalFile()]
 
+    def _set_over(self, over: bool) -> None:
+        """拖着文件悬在框上时换成亮一些的样子。"""
+        self.setProperty("over", over)
+        self.style().unpolish(self)
+        self.style().polish(self)
+        self.title.setText(tr("松开即导入") if over else tr("拖音频文件到这里，或点击选择"))
+
     def dragEnterEvent(self, event) -> None:
         if event.mimeData().hasUrls() and self._local_files(event):
             event.acceptProposedAction()
-            self.title.setText(tr("松开即导入"))
+            self._set_over(True)
         else:
             event.ignore()
 
     def dragLeaveEvent(self, event) -> None:
-        self.title.setText(tr("拖音频文件到这里，或点击选择"))
+        self._set_over(False)
         super().dragLeaveEvent(event)
 
     def dropEvent(self, event) -> None:
-        self.title.setText(tr("拖音频文件到这里，或点击选择"))
+        self._set_over(False)
         files = audio_paths(self._local_files(event))
         if files:
             event.acceptProposedAction()
