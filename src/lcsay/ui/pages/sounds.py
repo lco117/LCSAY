@@ -480,8 +480,8 @@ class SoundsPage(Page):
     def _open_menu(self, ident: str, anchor: QWidget) -> None:
         menu = self._menu(ident, anchor)
         if menu is not None:
-            menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
-            menu.deleteLater()
+            menu.aboutToHide.connect(menu.deleteLater)     # 不用 exec()：VR 里会停住画面
+            menu.popup(anchor.mapToGlobal(anchor.rect().bottomLeft()))
 
     def _record_hotkey(self, ident: str, anchor: QWidget) -> None:
         item = soundpad.find(self.ctx.settings.soundpad_items, ident)

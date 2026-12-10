@@ -105,7 +105,10 @@ class TtsCard(Card):
         ref = form.entry("tts_fish_ref", None)
         ref.setPlaceholderText(tts_online.FISH_REF_DEFAULT)
         self.favorites = FishFavorites(ctx, voices)
-        form.add_row("声线 ID（reference_id）", _row(voices, ref, self.favorites.button))
+        clear = QPushButton(tr("清空"), voices)     # VR 键盘删不干净，给个一键清掉
+        clear.clicked.connect(lambda _c=False: ref.clear())
+        form.add_row("声线 ID（reference_id）",
+                     _row(voices, ref, clear, self.favorites.button))
         form.add_full(_hint(voices, tr("留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。")))  # noqa: E501
         self.fish_widgets = form.widgets_since(start)
 

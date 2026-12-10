@@ -53,7 +53,9 @@ class FishFavorites(QObject):
 
     def popup(self) -> None:
         menu = self.build_menu()
-        menu.exec(self.button.mapToGlobal(self.button.rect().bottomLeft()))
+        # 不能用 exec()：它开嵌套事件循环，VR 的刷新定时器会停住，头显里看不到菜单
+        menu.aboutToHide.connect(menu.deleteLater)
+        menu.popup(self.button.mapToGlobal(self.button.rect().bottomLeft()))
 
     def _store(self, items: list[dict]) -> None:
         self.ctx.settings.tts_fish_favorites = items
@@ -104,6 +106,9 @@ class FishFavorites(QObject):
         s = self.ctx.settings
         at = favorites.index_of(s.tts_fish_favorites, s.tts_fish_ref)
         if at < 0:
+            return
+        if self.button.window().property("mirrored"):   # 对话框是独立窗口，VR 里看不到
+            self.ctx.flash(tr("这个操作需要回到电脑上做"))
             return
         text, ok = QInputDialog.getText(self.button, tr("重命名收藏"), tr("给这个声线起个名字"),
                                         text=s.tts_fish_favorites[at]["name"])

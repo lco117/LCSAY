@@ -549,6 +549,59 @@ def test_empty_password_keeps_the_old_one(qtbot):
     assert edit.text() == "secret"
 
 
+def _scrollable_page(window, qtbot, key):
+    window.show_page(page_index(key))
+    mirror = WindowMirror(window)
+    mirror.enter()
+    qtbot.wait(30)
+    bar = window.current_page.scroll_area.verticalScrollBar()
+    assert bar.maximum() > 0
+    bar.setValue(0)
+    return mirror, bar
+
+
+def test_thumbstick_scrolls_the_page_under_the_pointer(window, qtbot):
+    mirror, bar = _scrollable_page(window, qtbot, "interpret")
+    mirror.pointer("move", 600.0, 300.0)                # 指着卡片里的控件，不是滚动区本身
+    mirror.scroll(0.0, -1.0)
+    assert bar.value() > 0
+    bar.setValue(0)
+    for _ in range(100):                                # 很小的增量也要攒起来
+        mirror.scroll(0.0, -0.003)
+    assert bar.value() > 0
+
+
+def test_dragging_scrolls_without_clicking(window, qtbot):
+    mirror, bar = _scrollable_page(window, qtbot, "interpret")
+    switch = window.current_page.tts_card.switch
+    before = switch.isChecked()
+    x, y = _vr_xy(window, switch)
+    mirror.pointer("down", x, y)
+    mirror.pointer("move", x, y + 150)                  # SteamVR 的 y 朝上：往上拖
+    assert bar.value() > 0
+    mirror.pointer("move", x, y)
+    assert bar.value() == 0
+    assert mirror.pointer("up", x, y) is None
+    assert switch.isChecked() == before
+
+
+def test_favorites_menu_does_not_block_the_frame_loop(window, ctx, qtbot):
+    ctx.settings.tts_engine = "fish"
+    mirror, _bar = _scrollable_page(window, qtbot, "interpret")
+    card = window.current_page.tts_card
+    card.reload_choices()
+    window.current_page.scroll_area.ensureWidgetVisible(card.favorites.button)
+    qtbot.wait(20)
+    _click(mirror, window, card.favorites.button)       # 走到这里就说明没卡在 exec() 里
+    popup = QApplication.activePopupWidget()
+    assert popup is not None
+    mirror.frame()
+    top_left = window.mapFromGlobal(popup.mapToGlobal(popup.rect().topLeft()))
+    bottom_right = window.mapFromGlobal(popup.mapToGlobal(popup.rect().bottomRight()))
+    assert window.rect().contains(top_left) and window.rect().contains(bottom_right)
+    popup.close()
+
+
 def test_dashboard_flow_through_controller(rig, window):
     rig.vr.attach(window)
     rig.vr.start()
