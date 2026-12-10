@@ -545,8 +545,12 @@ class IncrementalTranslator:
             if note:
                 with self._lock:
                     self.stats["guard_passed"] = int(self.stats.get("guard_passed", 0)) + 1
-                log.warning("逐句同传 照发（诊断 %s）：原文 %d 字符，译文 %d 字符",
-                            note, len(item.src), len(got[1]))
+                # 说的本来就是目标语言，译文和原文一样是应该的，不算异常
+                expected = note == "untranslated" and langguess.matches(
+                    item.src, str(getattr(self._settings(), "target_lang", "") or ""))
+                log.log(logging.INFO if expected else logging.WARNING,
+                        "逐句同传 照发（诊断 %s）：原文 %d 字符，译文 %d 字符",
+                        note, len(item.src), len(got[1]))
             ms = (time.time() - t0) * 1000
             # translate_window 返回 (原文, 译文)，本模块内部统一 (译文, 原文)
             dst, src = got[1], got[0]
