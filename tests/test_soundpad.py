@@ -300,3 +300,34 @@ def test_drag_reorders_and_menu_holds_hotkey_and_delete(qtbot):
     assert len(menu.actions()) == 2
     menu.actions()[1].trigger()
     assert [i["id"] for i in ctx.settings.soundpad_items] == ["b", "c"]
+
+
+def test_loudness_gain_levels_quiet_and_loud_sounds():
+    t = np.arange(soundpad.RATE) / soundpad.RATE
+    tone = np.sin(2 * np.pi * 440 * t, dtype=np.float32)[:, None].repeat(2, axis=1)
+
+    def level(pcm):
+        out = pcm * soundpad.loudness_gain(pcm)
+        voiced = out[np.abs(out).sum(axis=1) > 0]
+        return float(np.sqrt(np.mean(voiced ** 2)))
+
+    assert level(tone * 0.9) == pytest.approx(soundpad.TARGET_RMS, rel=0.02)
+    assert level(tone * 0.05) == pytest.approx(soundpad.TARGET_RMS, rel=0.02)
+    padded = np.concatenate([tone * 0.05, np.zeros_like(tone), np.zeros_like(tone)])
+    assert level(padded) == pytest.approx(soundpad.TARGET_RMS, rel=0.05)     # 静音不算
+    spiky = tone * 0.01
+    spiky[100] = 0.9                                                         # 有尖峰：受峰值限制
+    assert np.abs(spiky * soundpad.loudness_gain(spiky)).max() <= soundpad.PEAK_CEIL + 1e-6
+    assert soundpad.loudness_gain(np.zeros((100, 2), dtype=np.float32)) == 1.0
+
+
+def test_normalize_switch_applies_the_gain_only_when_on():
+    for on in (False, True):
+        s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}],
+                     soundpad_output="X", soundpad_monitor=False, soundpad_normalize=on)
+        pad, streams = make_pad(s)
+        pad.play("a")
+        assert wait(lambda st=streams: len(st) == 1)
+        out = np.zeros((480, 2), dtype=np.float32)
+        streams[0].callback(out, 480, None, None)
+        assert out[0, 0] == pytest.approx(soundpad.TARGET_RMS if on else 0.5, rel=0.01)

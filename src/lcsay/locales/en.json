@@ -1392,5 +1392,7 @@
  "点击改名": "Click to rename",
  "按组合键。Esc 取消，Delete 清空。": "Press a key combo. Esc cancels, Delete clears.",
  "热键：{key}": "Hotkey: {key}",
- "设置热键": "Set hotkey"
+ "设置热键": "Set hotkey",
+ "总音量": "Master volume",
+ "响度对齐": "Match loudness"
 }

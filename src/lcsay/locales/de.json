@@ -1392,5 +1392,7 @@
  "点击改名": "Zum Umbenennen klicken",
  "按组合键。Esc 取消，Delete 清空。": "Tastenkombination drücken. Esc bricht ab, Entf löscht.",
  "热键：{key}": "Hotkey: {key}",
- "设置热键": "Hotkey festlegen"
+ "设置热键": "Hotkey festlegen",
+ "总音量": "Gesamtlautstärke",
+ "响度对齐": "Lautheit angleichen"
 }

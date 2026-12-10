@@ -341,8 +341,6 @@ class SoundsPage(Page):
         self.form.hint("对方要听到：选 VB-CABLE。")
         self.monitor = self.form.check("soundpad_monitor", "同时放给自己听")
         self.form.hint("用「发送与悬浮条」页选的播放设备。")
-        self.form.slider("soundpad_volume", "音量", 0.05, 1.0, 0.05,
-                         lambda v: f"{round(v * 100)}%")
         self.stop_btn = QPushButton(tr("全部停止"), card)
         self.stop_btn.clicked.connect(lambda: self.ctx.bridge.post("sound_stop", {}))
         holder = QWidget(card)
@@ -397,7 +395,12 @@ class SoundsPage(Page):
         self.list_box.setSpacing(6)
         holder = QWidget(self.list_card)
         holder.setLayout(self.list_box)
-        self.list_card.grid.addWidget(holder, 0, 0, 1, 2)
+        # 管全部音效的两项放在列表上头，和行里「只管这一条」的喇叭分开
+        self.list_form = FormBuilder(self.ctx, self.list_card.grid, self.list_card)
+        self.list_form.slider("soundpad_volume", "总音量", 0.05, 1.0, 0.05,
+                              lambda v: f"{round(v * 100)}%")
+        self.list_form.check("soundpad_normalize", "响度对齐")
+        self.list_form.add_full(holder)
         self.body.addWidget(self.list_card)
 
     def rebuild(self) -> None:

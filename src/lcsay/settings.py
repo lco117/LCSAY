@@ -730,6 +730,7 @@ class Settings:
     soundpad_output: str = ""            # 播放到哪个设备，空 = 优先 VB-CABLE，没有则系统默认
     soundpad_monitor: bool = True        # 同时放给自己听，设备用「发送与悬浮条」页的播放设备
     soundpad_volume: float = 1.0
+    soundpad_normalize: bool = False  # 响度对齐：播放时按各条的响度自动补偿，不改文件
     sound_stop_hotkey: str = "shift+alt+z"   # 停掉所有正在放的音效（在「通用与关于」页设）
     overlay_history: bool = False       # 胶囊上方浮出我最近说的几句（原文 + 译文）
     overlay_history_count: int = 2      # 最多几句

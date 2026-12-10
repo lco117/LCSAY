@@ -27,6 +27,9 @@ LIMIT = 200                       # 最多导入几条
 NAME_MAX = 40
 VOL_MIN, VOL_MAX = 0.0, 1.0       # 每条音效自己的音量倍数（和总音量相乘）
 CACHE_MAX = 12                    # 解码后的音频最多缓存几条（48 kHz 立体声一分钟约 23 MB）
+TARGET_RMS = 10 ** (-18 / 20)     # 响度对齐的目标：有声部分的均方根约 -18 dBFS
+PEAK_CEIL = 0.98                  # 补偿后峰值不超过这个，免得破音
+GAIN_MAX = 8.0                    # 最多放大 18 dB：近乎静音的文件不硬拉
 MAX_SECONDS = 300                 # 再长的当成不是音效，不收
 
 
@@ -84,6 +87,24 @@ def decode(path: Path) -> Any:
     if len(pcm) > RATE * MAX_SECONDS:
         raise ValueError("音频太长")
     return pcm
+
+
+def loudness_gain(pcm: Any) -> float:
+    """响度对齐要乘的系数。按 50 ms 分块算能量，只算有声的块（比最响的块低 20 dB 以内），
+    所以前后的静音不会把结果拉低；放大受峰值限制，尖峰多的小声音效可能到不了目标。"""
+    import numpy as np
+
+    if not len(pcm):
+        return 1.0
+    energy = np.square(pcm, dtype=np.float64).mean(axis=1)
+    block = RATE // 20
+    blocks = np.array([energy[i:i + block].mean() for i in range(0, len(energy), block)])
+    peak = float(np.abs(pcm).max())
+    if peak <= 1e-4:                  # 全是静音
+        return 1.0
+    loud = blocks[blocks >= blocks.max() * 0.01]
+    rms = float(np.sqrt(loud.mean()))
+    return float(min(TARGET_RMS / rms, PEAK_CEIL / peak, GAIN_MAX))
 
 
 def import_files(sources: Iterable[str | Path], items: list[dict],
@@ -149,9 +170,10 @@ class _Voice:
     """一次播放：把一段音频送到一个输出流里。"""
 
     def __init__(self, pcm: Any, volume: float, stream_factory: Callable[..., Any],
-                 ident: str = "") -> None:
+                 ident: str = "", gain: float = 1.0) -> None:
         self.pcm = pcm
         self.ident = ident
+        self.gain = gain                          # 响度对齐的系数（没开就是 1）
         self.pos = 0
         self.volume = volume
         self.done = False
@@ -202,6 +224,7 @@ class SoundPad:
         self._decoder = decoder or decode
         self._lock = threading.Lock()
         self._cache: dict[str, Any] = {}
+        self._gains: dict[str, float] = {}
         self._voices: list[_Voice] = []
         self.last_error = ""
         self.on_error: Callable[[str], None] | None = None      # 一个设备都没打开时通知界面
@@ -266,6 +289,15 @@ class SoundPad:
             self._cache[item["id"]] = pcm
         return pcm
 
+    def _gain(self, ident: str, pcm: Any) -> float:
+        with self._lock:
+            known = self._gains.get(ident)
+        if known is None:
+            known = loudness_gain(pcm)
+            with self._lock:
+                self._gains[ident] = known
+        return known
+
     def play(self, ident: str) -> bool:
         """放一条（后台线程里解码、开流，不卡调用者）。条目不存在返回 False。"""
         item = find(clean(self._settings().soundpad_items), ident)
@@ -277,7 +309,7 @@ class SoundPad:
     def _play(self, item: dict) -> None:
         s = self._settings()
         volume = max(0.0, min(1.0, float(getattr(s, "soundpad_volume", 1.0))))
-        volume *= clamp_volume(item.get("volume"))
+        own = clamp_volume(item.get("volume"))
         try:
             pcm = self._pcm(item)
         except Exception as exc:  # noqa: BLE001
@@ -286,13 +318,14 @@ class SoundPad:
             if self.on_error is not None:
                 self.on_error(self.last_error)
             return
+        gain = self._gain(item["id"], pcm) if getattr(s, "soundpad_normalize", False) else 1.0
         self._make_way(item["id"])
         opened = 0
         for device in self.targets():
             try:
-                voice = _Voice(pcm, volume,
+                voice = _Voice(pcm, volume * own * gain,
                                lambda cb, d=device: self._opener(d or "", cb),
-                               item["id"])
+                               item["id"], gain)
                 voice.start()
             except Exception as exc:  # noqa: BLE001
                 self.last_error = f"{device or '自动'}：{exc}"
@@ -327,7 +360,7 @@ class SoundPad:
         """改某一条的音量，正在放的立刻跟着变。"""
         master = max(0.0, min(1.0, float(getattr(self._settings(), "soundpad_volume", 1.0))))
         for voice in self._of(ident):
-            voice.volume = master * clamp_volume(volume)
+            voice.volume = master * clamp_volume(volume) * voice.gain
 
     def _make_way(self, ident: str) -> None:
         """要出声的是 ident：别的暂停住；它自己上一遍收掉，从头放。"""
@@ -367,3 +400,4 @@ class SoundPad:
     def forget(self, ident: str) -> None:
         with self._lock:
             self._cache.pop(ident, None)
+            self._gains.pop(ident, None)
