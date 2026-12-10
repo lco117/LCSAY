@@ -68,6 +68,9 @@ A few honest notes:
   usage / language list, with your key).
 - **The other status dots look only at this PC**: process names, which process holds a UDP port,
   and the audio device list; read-only and never sent anywhere.
-- **Mute sync** (the default trigger) receives VRChat's mute state on `127.0.0.1:9001` while selected.
+- **Mute sync** (the default trigger) receives VRChat's mute state on `127.0.0.1` while selected. With the automatic
+  port (OSCQuery, default) it also runs a small HTTP service on loopback and announces itself over mDNS: others on
+  your local network can see the service name (`LCSAY-<process id>`) and port numbers, but cannot connect, since both
+  listen on this PC only. Turn off "Automatic port" to stop the announcement (fixed port 9001).
 - **Translation proxy** (off by default) routes remote translation requests (and, with its own
   switches, Edge online recognition and online speech requests) through your local port; that proxy program can see where they connect.

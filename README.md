@@ -75,13 +75,13 @@ Sending to the chatbox is VRChat-only; the rest works with other software:
 
 | To | In other apps and games |
 |---|---|
-| Understand the other side | Turn on the speaker channel: it records the default playback device and shows translations in a pinned window |
+| Understand the other side | Turn on the speaker channel: it records the default playback device, or just one program you pick, and shows translations in a pinned window |
 | Understand text on screen | Press the hotkey and drag a box |
 | Type your translation into their chat | Turn on clipboard and auto-paste: it goes into the focused text field, you press Enter |
 | Let others hear your translation | Turn on read-aloud, install VB-CABLE and pick "CABLE Output" as the microphone in that app |
 
 Mute sync and the room roster are VRChat-only too, so elsewhere switch the trigger to hotkey toggle or
-push-to-talk. The speaker channel records the whole playback device, so game sound and music come along.
+push-to-talk. The speaker channel records the whole playback device by default; pick a single program (Windows 10 2004+) to leave game sound and music out.
 
 ## Seen in VRChat
 
@@ -138,7 +138,7 @@ and translated.
   the other person's lines can sit on your wrist.
 - **Pick your translator** — free default endpoint, a local model, your own OpenAI-compatible
   endpoint, or DeepL / Google with your API key; optional local proxy port.
-- **Nothing gets lost** — paging within 144 characters / 9 lines, adjustable seconds per page and
+- **Nothing gets lost** — paging within 144 characters / 9 lines, each bubble stays long enough to read (longer text, longer),
   minimum time on screen, short sentences merged.
 - **Captions and clipboard** — click-through caption bar; copy translation, original or both, with
   auto-paste.
@@ -154,7 +154,9 @@ and translated.
   aloud like speech. Keep frequent lines as one-key phrases.
 - **Plug into other software** (off by default) — a [local API](docs/local-api.md) for OBS captions, scripts and
   Stream Deck, with a DeepLX-compatible translate endpoint.
-- **Desktop pet** (off by default) — the mascot sits on your desktop, listens and shows translations.
+- **Desktop pet** (off by default) — the mascot sits on your desktop, listens, and shows exactly what you sent to VRChat.
+- **Sound pack** — drop in your own clips and play them to the virtual mic with a hotkey; per-clip volume and loudness
+  matching. No sounds are bundled.
 - **Statistics** — per-sentence recognition and translation time, activity calendar and hours, favourite
   worlds and people (computed on your PC); the translation table exports to CSV / SRT.
 - **Easy** — no account or API key; 20 languages plus your own; 7 UI languages.

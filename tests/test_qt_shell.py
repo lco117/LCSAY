@@ -246,3 +246,23 @@ def test_bilingual_toggle_never_moves_the_channel_card(qtbot):
         qtbot.wait(50)
         assert card.height() == before
     assert set(heights) <= {before}
+
+
+GROUP_ROW = 40
+
+
+def test_sidebar_scrolls_on_short_windows(qtbot):
+    from lcsay.ui.theme import tokens_for
+    from lcsay.ui.widgets.sidebar import Sidebar
+
+    side = Sidebar([("home", f"页 {n}") for n in range(16)], tokens_for("dark"))
+    qtbot.addWidget(side)
+    side.resize(side.width(), 260)
+    side.show()
+    bar = side._scroll.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0)
+    side.set_current(15, animate=False)             # 跳到最后一页：要滚得到
+    assert bar.value() > 0
+    side.set_current(0, animate=False)
+    assert bar.value() < GROUP_ROW
+

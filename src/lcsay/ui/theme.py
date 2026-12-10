@@ -172,6 +172,9 @@ QPushButton#NavItem[active="true"] {{
     background: {t.accent_soft}; color: {t.text}; font-weight: {BOLD};
 }}
 
+QScrollArea#NavScroll, QScrollArea#NavScroll > QWidget,
+QScrollArea#NavScroll > QWidget > QWidget {{ background: transparent; }}
+QScrollArea#NavScroll QScrollBar:vertical {{ width: 4px; margin: 0; }}
 QLabel#NavGroup {{ color: {t.dim}; font-size: 12px; padding: 0 0 0 4px; }}
 
 /* ---- 通用 ---- */

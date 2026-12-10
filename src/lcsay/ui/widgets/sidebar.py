@@ -17,7 +17,15 @@ from PySide6.QtCore import (
     Signal,
 )
 from PySide6.QtGui import QColor, QPainter
-from PySide6.QtWidgets import QLabel, QPushButton, QSizePolicy, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QSizePolicy,
+    QVBoxLayout,
+    QWidget,
+)
 
 from .. import icons
 from ..theme import Tokens
@@ -131,7 +139,14 @@ class Sidebar(QWidget):
             list_layout.addWidget(button)
             self.buttons.append(button)
         list_layout.addStretch(1)
-        outer.addWidget(self._list, 1)
+        # 小屏幕上装不下时滚轮往下翻；装得下时看不出区别
+        self._scroll = QScrollArea(self)
+        self._scroll.setObjectName("NavScroll")
+        self._scroll.setFrameShape(QFrame.Shape.NoFrame)
+        self._scroll.setWidgetResizable(True)
+        self._scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self._scroll.setWidget(self._list)
+        outer.addWidget(self._scroll, 1)
 
         self._indicator = _Indicator(self._list, tokens.accent)
         self._indicator.raise_()
@@ -171,6 +186,12 @@ class Sidebar(QWidget):
             style.polish(button)
         self._refresh_icons()
         self._place_indicator(animate)
+        self._reveal_current()
+
+    def _reveal_current(self) -> None:
+        """热键、状态点跳页时，把选中的那一项滚进可见处。"""
+        if self.isVisible():
+            self._scroll.ensureWidgetVisible(self.buttons[self._index], 0, GROUP_HEIGHT)
 
     def _on_click(self, index: int) -> None:
         if index != self._index:

@@ -15,7 +15,7 @@ import os
 # 就占掉三百多 MB。这里的矩阵运算只有梅尔滤波和向量点积，一个线程足够。用户自己设过的优先。
 os.environ.setdefault("OPENBLAS_NUM_THREADS", "1")
 
-__version__ = "1.4.5"
+__version__ = "1.5.0"
 APP_NAME = "LCSAY"
 APP_TITLE = "LCSAY · 实时语音翻译"
 

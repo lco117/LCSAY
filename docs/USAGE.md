@@ -95,11 +95,10 @@ otherwise), nor user files such as `portable.txt`.
 | Toggle key | Press the hotkey to start, press again to stop |
 | Hold to talk | Hold the hotkey, release to stop |
 
-Mute sync needs OSC enabled in VRChat. The app listens on a local port (9001 by default) only
-while this trigger is selected; it does not know your current mute state at first, so it takes
-effect from your next toggle. If another OSC program holds the port, the Speech recognition page says so;
-use another port with a matching VRChat OSC launch option, or have that program forward the
-messages.
+Mute sync needs OSC enabled in VRChat. "Automatic port (OSCQuery)" is on by default: the app picks a free port and
+announces it to VRChat, so it coexists with face tracking and other OSC tools without launch options; it takes
+effect from the next mute / unmute. Turn it off to listen on the fixed port 9001 (also the fallback when the
+automatic way fails); the "Speech recognition" page says so if the port is taken.
 
 ### Recognition engines
 
@@ -142,9 +141,9 @@ translation.
 
 ### UI and themes
 
-fourteen pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
+sixteen pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
 recognition, Speaker channel, Interpreter, Hotwords, Screen translation, Translation service**; under "Display & send"
-**Send & overlay, Readings, VR headset**; under "App" **Log, General & about**. It collapses to icons. Dark and light themes, toggled in the title bar,
+**Send & overlay, Readings, VR headset, Desktop pet, Sound pack**; under "App" **Log, General & about**. It collapses to icons. Dark and light themes, toggled in the title bar,
 dark by default.
 
 Dark:
@@ -179,9 +178,12 @@ device, recognizes and translates it and shows the result in a small pinned wind
 VRChat chatbox. It has its own language pair; with the source set to "Auto" the ASR model
 decides. It follows when you change the default playback device. The window can be moved,
 resized and restyled from its gear menu; gear, copy and close appear while the mouse is over it.
-The switch is always off when the app starts.
 
 ![Speaker window](assets/speaker-window-en.png)
+
+The switch is remembered between launches. "Listen to" defaults to all system audio; pick one program (for example
+`VRChat.exe`) to hear only that, leaving music and voice apps out. The program has to be running to be listed, and is
+picked up again after a restart. Needs Windows 10 2004 or later.
 
 ### Session history and speaker identification
 
@@ -295,9 +297,21 @@ Exclusive full-screen games cover the bar; use borderless window mode.
 ### Desktop pet
 
 Off by default; turn it on in the "Desktop pet" page. A red antenna light means the mic is listening, white means
-the speaker channel is on; translations appear in its bubble. Drag it, throw it, click to poke, rub its head to pet
+the speaker channel is on. By default its bubble matches the VRChat chatbox exactly (only what you send); what
+others say, and errors and warnings, are separate switches on the same page. Drag it, throw it, click to poke, rub its head to pet
 it; double-click opens the main window, right-click has talk, type, phrases and options. It hides while an app is
 full screen.
+
+### Sound pack
+
+The page starts empty; no sounds are bundled. Drop audio files (wav / mp3 / flac / ogg; several files or folders)
+on the dashed box or click it. Files are copied into the data folder. Each row has play / pause, progress, its own
+volume, a drag handle for ordering, click-to-rename, and a "…" menu for the hotkey and delete. One clip plays at a
+time. "Play to" prefers VB-CABLE so the other side hears it; "Play to me too" is on by default. "Match loudness"
+evens out clips at playback without changing files. Stop-all defaults to `Shift+Alt+Z`. Sounds belong to their
+authors; check the license before using them.
+
+![Sound pack](assets/ui-dark-sounds-en.png)
 
 ### Local API
 

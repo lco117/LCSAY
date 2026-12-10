@@ -73,7 +73,8 @@ SHOTS = {
              ("translate", "ui-dark-translate.png"), ("output", "ui-dark-output.png"),
              ("about", "ui-dark-model.png"), ("hotwords", "ui-dark-hotwords.png"),
              ("ocr", "ui-dark-ocr.png"), ("vr", "ui-dark-vr.png"),
-             ("speaker", "ui-dark-speaker.png"), ("interpret", "ui-dark-interpret.png")],
+             ("speaker", "ui-dark-speaker.png"), ("interpret", "ui-dark-interpret.png"),
+             ("sounds", "ui-dark-sounds.png"), ("pet", "ui-dark-pet.png")],
     "light": [("home", "ui-light.png"), ("home", "ui-light-table.png"),
               ("stats", "ui-light-stats.png"), ("asr", "ui-light-asr.png"),
               ("output", "ui-light-output.png"), ("about", "ui-light-model.png")],
@@ -161,6 +162,31 @@ def _seed_history(store, lang: str) -> str:
     return sid
 
 
+#: 音效包页的示例条目：(名字, 秒数, 热键)
+CLIPS = (("bruh", 1.2, "Ctrl+Num1"), ("airhorn", 2.6, "Ctrl+Num2"), ("drumroll", 4.0, ""))
+
+
+def _seed_sounds(home: Path) -> list[dict]:
+    """生成几段静音当示例音效（文件要真的在，页面才不会标「丢失」）。"""
+    import wave
+
+    from lcsay.soundpad import import_files
+
+    sources = []
+    for name, seconds, _key in CLIPS:
+        path = home / f"{name}.wav"
+        with wave.open(str(path), "wb") as out:
+            out.setnchannels(1)
+            out.setsampwidth(2)
+            out.setframerate(16000)
+            out.writeframes(bytes(int(seconds * 16000) * 2))
+        sources.append(path)
+    items, _failed = import_files(sources, [])
+    for item, (_name, _seconds, key) in zip(items, CLIPS, strict=True):
+        item["hotkey"] = key
+    return items
+
+
 def _settings(lang: str):
     from lcsay.settings import HOTWORD_EXAMPLE, Settings
 
@@ -214,7 +240,9 @@ def main() -> int:
     from lcsay.ui.theme import tokens_for
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
-    shell = LcsayQtApp(app, _settings(args.lang))      # 不调 start()：不抢热键、不开设备
+    settings = _settings(args.lang)
+    settings.soundpad_items = _seed_sounds(home)
+    shell = LcsayQtApp(app, settings)                   # 不调 start()：不抢热键、不开设备
     window = shell.window
     window.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     window.resize(*WINDOW_SIZE)
