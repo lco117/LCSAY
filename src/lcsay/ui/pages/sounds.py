@@ -237,7 +237,7 @@ class DropZone(QFrame):
         super().__init__(parent)
         self._on_files = on_files
         self._on_browse = on_browse
-        self.setProperty("role", "dashed")
+        self.setProperty("role", "drop")
         self.setAcceptDrops(True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
         lay = QVBoxLayout(self)

@@ -227,6 +227,11 @@ QFrame[role="card"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
 }}
 QFrame[role="card"] QLabel {{ background: transparent; }}
+QFrame[role="drop"] {{
+    background: {t.accent_soft}; border: 2px dashed {t.accent}; border-radius: 12px;
+}}
+QFrame[role="drop"]:hover {{ background: {t.hover}; }}
+QFrame[role="drop"] QLabel {{ background: transparent; }}
 QFrame[role="dashed"] {{
     background: {t.surface}; border: 1px dashed {t.border}; border-radius: 12px;
 }}
