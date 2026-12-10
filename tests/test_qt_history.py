@@ -495,9 +495,13 @@ def test_room_names_only_in_the_live_session(page, qtbot, monkeypatch):
     assert "从 VRChat 房间名单里选…" in labels(menu_for(page.sid))
     page.ctx.settings.vrchat_roster_enabled = True
     menu = menu_for(page.sid)
-    sub = next(a.menu() for a in menu.actions() if a.menu() is not None)
-    assert [a.text() for a in sub.actions()] == ["A&&B", "阿月"]
-    sub.actions()[1].trigger()
+    assert menu.findChild(type(menu.actions()[0]), "RoomPick") is not None
+    popup = page.hub.pick_from_room(page, ["A&B", "阿月"], lambda *a: picked.append(a),
+                                    QPoint(0, 0))
+    assert popup.visible_labels() == ["A&B", "阿月"]
+    popup.edit.setText("阿")
+    assert popup.visible_labels() == ["阿月"]
+    popup.edit.returnPressed.emit()
     assert picked == [(NEW_PERSON, "阿月")]
     page.hub.store.rename_person(page.pid, "阿月")
     page.hub._choose_name("阿月", lambda *a: picked.append(a))

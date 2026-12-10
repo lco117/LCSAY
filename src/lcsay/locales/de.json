@@ -1453,5 +1453,7 @@
  "不开启": "Nicht aktivieren",
  "正在保存录音：识别到的每一句话（包括别人的）都会存到本机": "Aufnahme läuft: Jeder erkannte Satz (auch von anderen) wird auf diesem PC gespeichert",
  "说话人识别开着：会保存别人的声音样本": "Sprechererkennung aktiv: Hörproben anderer werden gespeichert",
- "点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。": "Klicken Sie auf Ihre Sprache, die Oberfläche wechselt sofort. Später jederzeit auf der Seite „Allgemein und Info“ änderbar."
+ "点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。": "Klicken Sie auf Ihre Sprache, die Oberfläche wechselt sofort. Später jederzeit auf der Seite „Allgemein und Info“ änderbar.",
+ "输入搜索": "Zum Suchen tippen",
+ "房间里的人（{n}）…": "Personen im Raum ({n})…"
 }

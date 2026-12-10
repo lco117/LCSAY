@@ -81,9 +81,9 @@ class SpeakerPage(Page):
         form.add_row("监听设备", device_row)
         form.add_row("", self.speaker_device_label)
         source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
-                            width=150)
+                            width=150, search=True)
         target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
-                            width=150)
+                            width=150, search=True)
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
         form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms")
         form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")

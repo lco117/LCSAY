@@ -11,6 +11,7 @@ from typing import TYPE_CHECKING
 
 import numpy as np
 from PySide6.QtCore import QObject, QPoint, QTimer, Signal
+from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -32,6 +33,7 @@ from ...speakers import NEW_PERSON, AssignResult
 from ..context import AppContext
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR, person_color, person_name
 from ..widgets.controls import Combo
+from ..widgets.search_popup import SearchPopup
 from .common import avatar_text, segment_label
 from .player import Clip, PlayerBar
 
@@ -317,10 +319,20 @@ class Hub(QObject):
         if not names:
             menu.addAction(tr("房间名单里没有别人")).setEnabled(False)
             return
-        sub = menu.addMenu(tr("房间里的人（{n}）", n=len(names)))
-        for name in names:
-            sub.addAction(name.replace("&", "&&")).triggered.connect(
-                lambda _c=False, n=name: self._choose_name(n, choose))
+        pick = menu.addAction(tr("房间里的人（{n}）…", n=len(names)))
+        pick.setObjectName("RoomPick")
+        at = QCursor.pos()
+        # 菜单关掉之后再弹：两个弹层叠着，焦点会抢乱
+        pick.triggered.connect(lambda: QTimer.singleShot(
+            0, self, lambda: self.pick_from_room(menu.parentWidget(), names, choose, at)))
+
+    def pick_from_room(self, parent: QWidget, names: list[str], choose: Callable[..., None],
+                       at: QPoint) -> SearchPopup:
+        """房间几十个人：打几个字就能找到。"""
+        popup = SearchPopup([(n, "") for n in names], parent)
+        popup.picked.connect(lambda i: self._choose_name(names[i], choose))
+        popup.open_at(at, at.y(), 260)
+        return popup
 
     def _choose_name(self, name: str, choose: Callable[..., None]) -> None:
         """名单里点的人：已经有同名的就是他，没有就新建一个叫这个名字的。"""

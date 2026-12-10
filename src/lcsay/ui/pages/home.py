@@ -67,6 +67,7 @@ from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
 from ..widgets.pills import ForkArrow, PillButton, PillCombo, TitleRow, TogglePill
 from ..widgets.record_badge import RecordBadge
+from ..widgets.search_popup import SearchCombo
 from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
 from ..widgets.type_box import TypeLine
@@ -324,9 +325,9 @@ class ChannelCard(QFrame):
         self.title = QLabel(tr(title), self)
         self.title.setProperty("role", "h3")
         self.title_row = TitleRow(self.title, pill, trailing, self)
-        self.source = Combo(self)
-        self.target = Combo(self)
-        self.target2 = Combo(self)
+        self.source = SearchCombo(self)
+        self.target = SearchCombo(self)
+        self.target2 = SearchCombo(self)
         for combo in (self.source, self.target, self.target2):
             combo.setMinimumWidth(LANG_COMBO_MIN_W)          # 两张卡并排，窄窗口也要放得下
         self.arrow = QLabel("→", self)

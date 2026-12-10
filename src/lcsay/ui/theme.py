@@ -330,6 +330,10 @@ QComboBox QAbstractItemView {{
     background: {t.surface}; border: 1px solid {t.border}; padding: 4px;
     selection-background-color: {t.accent_soft}; selection-color: {t.text};
 }}
+QFrame#SearchPopup {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; }}
+QFrame#SearchPopup QListWidget {{ background: transparent; border: 0; outline: 0; }}
+QFrame#SearchPopup QListWidget::item {{ padding: 4px 8px; border-radius: 6px; }}
+QFrame#SearchPopup QListWidget::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: 0; }}
 

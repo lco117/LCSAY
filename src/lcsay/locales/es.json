@@ -1453,5 +1453,7 @@
  "不开启": "No activar",
  "正在保存录音：识别到的每一句话（包括别人的）都会存到本机": "Grabando: cada frase reconocida (incluidas las de otros) se guarda en este equipo",
  "说话人识别开着：会保存别人的声音样本": "Reconocimiento de hablantes activo: se guardan muestras de voz de otros",
- "点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。": "Pulsa tu idioma y toda la interfaz cambia al instante. Puedes cambiarlo cuando quieras en la página General y acerca de."
+ "点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。": "Pulsa tu idioma y toda la interfaz cambia al instante. Puedes cambiarlo cuando quieras en la página General y acerca de.",
+ "输入搜索": "Escribe para buscar",
+ "房间里的人（{n}）…": "Personas en la sala ({n})…"
 }

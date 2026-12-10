@@ -33,6 +33,7 @@ from ..settings import LANG_LABELS
 from ..ui_common import HELP_TIPS
 from .context import AppContext
 from .widgets.controls import Combo, DoubleSpinBox, HelpDot, Slider, SpinBox, ToggleSwitch
+from .widgets.search_popup import SearchCombo
 
 OnChange = Callable[[Any], None] | None
 #: 行首标签超过这么宽就折行
@@ -344,9 +345,9 @@ class FormBuilder:
 
     def combo(self, key: str, text: str | None, options: Sequence[tuple[Any, str]],
               on_change: OnChange = None, translate: bool = True,
-              width: int | None = None) -> Combo:
-        """`options`：[(存进设置的值, 中文文案), ...]。"""
-        box = Combo(self.parent)
+              width: int | None = None, search: bool = False) -> Combo:
+        """`options`：[(存进设置的值, 中文文案), ...]。`search`：清单长，展开后能打字筛。"""
+        box = SearchCombo(self.parent) if search else Combo(self.parent)
         for value, label in options:
             box.addItem(tr(label) if translate else label, value)
         if width:

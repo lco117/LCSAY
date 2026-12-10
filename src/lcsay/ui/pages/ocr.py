@@ -53,7 +53,8 @@ class OcrPage(Page):
         row = hbox(pick, 10, where)
         row.setStretchFactor(where, 1)
         form.add_row("框选并识别", row)
-        form.combo("ocr_source_lang", "识别语言", lang_options(True), translate=False, width=240)
+        form.combo("ocr_source_lang", "识别语言", lang_options(True), translate=False, width=240,
+                   search=True)
         form.check("ocr_translate", "识别后翻译（关掉只显示原文）")
         form.check("ocr_pin_fixed", "识别结果窗口固定位置（拖到哪里，之后每次都出现在哪里）")
         form.check("ocr_clipboard", "识别后写入剪贴板")

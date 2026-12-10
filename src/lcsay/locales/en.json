@@ -1453,5 +1453,7 @@
  "不开启": "Don't turn on",
  "正在保存录音：识别到的每一句话（包括别人的）都会存到本机": "Recording: every recognized sentence (including other people's) is saved on this PC",
  "说话人识别开着：会保存别人的声音样本": "Speaker recognition is on: other people's voice samples are saved",
- "点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。": "Tap your language and the whole interface switches right away. You can change it any time on the General & About page."
+ "点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。": "Tap your language and the whole interface switches right away. You can change it any time on the General & About page.",
+ "输入搜索": "Type to search",
+ "房间里的人（{n}）…": "People in the room ({n})…"
 }

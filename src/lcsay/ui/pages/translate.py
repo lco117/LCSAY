@@ -34,6 +34,7 @@ from ...settings import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox, lang_options, with_help
 from ..widgets.controls import Combo
+from ..widgets.search_popup import SearchCombo
 from ..widgets.model_files import delete_button, path_label, show_path
 from ..widgets.segment_row import SegmentRow
 from . import Page, PageSpec
@@ -118,9 +119,9 @@ class TranslatePage(Page):
         form = FormBuilder(ctx, card.grid, card)
         # 源语言 → 目标语言 + 添加语言
         self.source_combo = form.combo("source_lang", None, lang_options(False),
-                                       translate=False, width=150)
+                                       translate=False, width=150, search=True)
         self.target_combo = form.combo("target_lang", None, lang_options(False),
-                                       translate=False, width=150)
+                                       translate=False, width=150, search=True)
         for combo in (self.source_combo, self.target_combo):
             combo.setMinimumWidth(120)          # 窗口最小时和「添加语言」挤在一行也放得下
         add_lang = QPushButton(tr("添加语言"), self)
@@ -530,9 +531,9 @@ class TranslatePage(Page):
         holder: dict[str, Combo] = {}
 
         def extra(card, column) -> None:
-            combo = Combo(card)
+            combo = SearchCombo(card)
             for code, en, cn in pending:
-                combo.addItem(f"{code} · {iso_name(en, cn)}")
+                combo.addItem(f"{code} · {iso_name(en, cn)}", code)
             column.addWidget(combo)
             holder["combo"] = combo
 

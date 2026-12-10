@@ -86,7 +86,7 @@ class TtsCard(Card):
         voices = self.voice_card = Card("朗读声音", parent=parent)
         form = self.voice_form = FormBuilder(ctx, voices.grid, voices)
         form.combo("tts_target_lang", "朗读语言",
-                   [("", tr("和气泡一样")), *lang_options(False)], translate=False,
+                   [("", tr("和气泡一样")), *lang_options(False)], translate=False, search=True,
                    on_change=lambda _v: self.reload_choices())
         form.check("tts_learning_mode", "学习模式")
         form.combo("tts_engine", "语音引擎", list(ENGINES),
