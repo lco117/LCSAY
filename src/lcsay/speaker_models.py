@@ -19,7 +19,7 @@ from pathlib import Path
 
 from .downloader import download_file
 from .local_models import github_routes
-from .paths import models_dir
+from .paths import model_home, models_dir, require_model_home
 
 log = logging.getLogger("speaker_models")
 
@@ -42,9 +42,7 @@ TOTAL_BYTES = EMBED_SIZE + SEG_ARCHIVE_SIZE
 
 
 def speaker_dir() -> Path:
-    path = Path(models_dir()) / "speaker"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return model_home("speaker", Path(models_dir()) / "speaker")
 
 
 def embed_path() -> Path:
@@ -96,6 +94,7 @@ def download(progress: Callable[[int, int], None] | None = None,
             return None
         return lambda have, _total: progress(base + have, TOTAL_BYTES)
 
+    require_model_home("speaker")
     if not _present(embed_path(), EMBED_SIZE):
         download_file(github_routes(EMBED_URL), embed_path(), size=EMBED_SIZE,
                       sha256=EMBED_SHA256, progress=report(0), cancel=cancel)

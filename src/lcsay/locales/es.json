@@ -1489,5 +1489,19 @@
  "重新识别完成：认出 {n} 句，没标 {skipped} 句": "Listo: {n} frases identificadas, {skipped} sin etiqueta",
  "重新识别这场会话…": "Volver a identificar…",
  "正在重新识别…": "Identificando de nuevo…",
- "重新识别": "Volver a identificar"
+ "重新识别": "Volver a identificar",
+ "模型文件夹不在：{path}（移动盘没插上？）": "No se encuentra la carpeta del modelo: {path} (¿está conectada la unidad?)",
+ "更改位置…": "Cambiar ubicación…",
+ "选择文件夹…": "Elegir carpeta…",
+ "搬回默认位置": "Volver a la ubicación original",
+ "现在的位置：{path}": "Ubicación actual: {path}",
+ "选一个文件夹，模型会搬到它下面对应的子文件夹里。正在用的模型会先卸掉。搬到软件目录之外的文件，卸载软件时不会一起删。移动硬盘没插时会显示未下载。": "Elige una carpeta; el modelo se mueve a una subcarpeta correspondiente. Si está cargado, primero se descarga de memoria. Los archivos fuera de la carpeta del programa no se borran al desinstalar. Si la unidad no está conectada, aparecerá como no descargado.",
+ "更改模型位置": "Cambiar ubicación del modelo",
+ "正在移动模型…": "Moviendo el modelo…",
+ "移动失败，原位置没动：{err}": "No se pudo mover; todo sigue igual: {err}",
+ "已取消，模型还在原来的位置": "Cancelado; el modelo sigue donde estaba",
+ "已搬好；原位置有文件删不掉，重启软件后可以手动删": "Movido. Algunos archivos antiguos no se pudieron borrar; bórralos tras reiniciar",
+ "模型位置已更改": "Ubicación del modelo cambiada",
+ "那个盘空间不够：需要 {need} MB，只剩 {free} MB": "No hay espacio suficiente: se necesitan {need} MB, quedan {free} MB",
+ "复制过去的文件和原件对不上：{name}": "La copia no coincide con el original: {name}"
 }

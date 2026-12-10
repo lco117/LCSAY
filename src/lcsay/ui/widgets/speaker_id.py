@@ -15,7 +15,7 @@ from ..context import AppContext
 from ..controllers import voice_models
 from ..forms import Card, FormBuilder, hbox
 from ..history.common import size_label
-from .model_files import delete_button, path_label, show_path
+from .model_files import delete_button, move_button, path_label, path_row, show_path
 
 
 class SpeakerIdCard(Card):
@@ -56,6 +56,8 @@ class SpeakerIdCard(Card):
         self.delete_btn = delete_button(
             ctx, model, self.voice.delete, self.refresh,
             note="开着说话人识别时，下次启动后用到扬声器通道会再自动下载。")
+        move = move_button(ctx, model, lambda: "speaker", lambda: self.voice.release(),
+                           self.refresh, busy=lambda: self.voice.busy)
         holder = QWidget(model)
         holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.delete_btn, -1))
         form.add_full(holder)
@@ -68,7 +70,7 @@ class SpeakerIdCard(Card):
         self.hint.setWordWrap(True)
         form.add_full(self.hint)
         self.path = path_label(model)
-        form.add_full(self.path)
+        form.add_full(path_row(model, self.path, move))
 
         rooms = self.room_card = Card("VRChat 房间", parent=parent)
         form = FormBuilder(ctx, rooms.grid, rooms)
@@ -148,4 +150,4 @@ class SpeakerIdCard(Card):
         self.download_btn.setEnabled(not info["installed"] and not voice.busy)
         self.cancel_btn.setEnabled(voice.busy)
         self.delete_btn.setEnabled(not voice.busy and model_cleanup.speaker_deletable())
-        show_path(self.path, info["dir"])
+        show_path(self.path, info["dir"], "speaker")

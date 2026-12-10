@@ -701,13 +701,17 @@ class VoiceModelController(QObject):
             self._declined = True
             self._cancel.set()
 
+    def release(self) -> None:
+        """把声纹模型从内存里放掉。"""
+        journal = getattr(self.ctx.engine, "journal", None)
+        if journal is not None:
+            journal.drop_models()
+
     def delete(self) -> None:
         """删声纹模型。这次启动不再自动下回来。"""
         if self.busy:
             return
-        journal = getattr(self.ctx.engine, "journal", None)
-        if journal is not None:
-            journal.drop_models()
+        self.release()
         self._declined = True
         self.note = ""
         model_cleanup.delete_speaker()

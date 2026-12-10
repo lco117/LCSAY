@@ -33,7 +33,7 @@ from pathlib import Path
 
 from . import __version__
 from .i18n import tr
-from .paths import human_mb, models_dir
+from .paths import human_mb, model_home, models_dir, require_model_home
 
 log = logging.getLogger("models")
 
@@ -174,7 +174,7 @@ def qwen3_path() -> Path | None:
     """找现成的 GGUF：数据目录 -> 项目 models/ -> HuggingFace 缓存。"""
     import glob
 
-    target = models_dir() / QWEN3_FILE
+    target = qwen3_target()
     if target.is_file() and target.stat().st_size >= QWEN3_MIN_VALID:
         return target
     candidates = [
@@ -197,7 +197,7 @@ def qwen3_path() -> Path | None:
 
 
 def qwen3_target() -> Path:
-    return models_dir() / QWEN3_FILE
+    return model_home("asr", models_dir()) / QWEN3_FILE
 
 
 def model_status(backend: str | None = None) -> dict:
@@ -470,6 +470,12 @@ class ModelDownloader:
         order = [m for m in mirrors if not mirror or m["name"] == mirror] or mirrors
         if mirror:
             order += [m for m in mirrors if m["name"] != mirror]
+        try:
+            require_model_home("asr")
+        except OSError as exc:
+            task.phase, task.error, task.message = "error", str(exc), "下载失败"
+            self._emit()
+            return
         target = qwen3_target()
         part = target.with_suffix(target.suffix + ".part")
         errors: list[str] = []

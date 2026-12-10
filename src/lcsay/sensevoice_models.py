@@ -27,7 +27,7 @@ from pathlib import Path
 
 from .downloader import download_file
 from .models import DownloadCanceled  # noqa: F401  (界面层从这里取中断异常)
-from .paths import models_dir
+from .paths import model_home, models_dir, require_model_home
 
 log = logging.getLogger("sensevoice_models")
 
@@ -51,7 +51,7 @@ MODELSCOPE_API = "https://modelscope.cn/api/v1/models/{repo}/repo?Revision=maste
 
 
 def model_dir() -> Path:
-    return Path(models_dir()) / "sensevoice"
+    return model_home("sensevoice", Path(models_dir()) / "sensevoice", create=False)
 
 
 def _present(name: str, size: int) -> bool:
@@ -99,6 +99,7 @@ def download(progress: Callable[[int, int], None] | None = None,
     `cancel` 被 set 时当前文件立刻收手并抛 `DownloadCanceled`：已下好的文件留着，
     正在下的 `.part` 也留着供下次续传。
     """
+    require_model_home("sensevoice")
     model_dir().mkdir(parents=True, exist_ok=True)
     done = 0
     began = time.time()

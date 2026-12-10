@@ -350,7 +350,8 @@ def test_scrolling_to_top_loads_older_lines_in_place(page, qtbot):
     assert not any("更早" in b.text() for b in page.chat.findChildren(QPushButton))
     oldest = ids[-chat_view.PAGE_SIZE]
     bar.setValue(0)
-    qtbot.waitUntil(lambda: len(page.chat.bubbles) == 2 * chat_view.PAGE_SIZE and page.chat._settling == 0)
+    qtbot.waitUntil(lambda: len(page.chat.bubbles) == 2 * chat_view.PAGE_SIZE
+                    and page.chat._settling == 0)
     assert bar.value() > chat_view.LOAD_AT_PX            # 没有跳到最上面
     assert 0 <= page.chat.bubbles[oldest][1].y() - bar.value() < 40
 
@@ -556,7 +557,6 @@ def test_reidentify_from_the_side_panel_with_progress_and_undo(page, qtbot):
     ctx.host = OverlayHost(page)
     ctx.settings.speaker_id_enabled = True
     store = page.hub.store
-    mine, theirs, mixed = page.lines
     store.rename_person(page.pid, "阿月")
     stale = store.new_person(page.sid)
     store.show_person(stale)
@@ -577,3 +577,32 @@ def test_reidentify_from_the_side_panel_with_progress_and_undo(page, qtbot):
     assert store.line(other)["person"] is None and not page.hub._transferring
     offered[0]()
     assert store.line(other)["person"] == stale
+
+
+def test_model_move_button_moves_and_reports(qtbot, tmp_path, monkeypatch):
+    from PySide6.QtWidgets import QFileDialog, QWidget
+
+    from lcsay import speaker_models
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.widgets.model_files import move_button
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path / "data"))
+    (speaker_models.speaker_dir() / "campplus.onnx").write_bytes(b"a" * 10)
+    monkeypatch.setattr(QFileDialog, "getExistingDirectory",
+                        lambda *a, **k: str(tmp_path / "disk"))
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    flashes, released, done = [], [], []
+
+    class Host:
+        def choice(self, title, message, choices, on_done):
+            on_done("pick")
+
+    ctx = AppContext.__new__(AppContext)
+    ctx.host, ctx.flash = Host(), flashes.append
+    button = move_button(ctx, parent, lambda: "speaker", lambda: released.append(1),
+                         lambda: done.append(1))
+    button.click()
+    qtbot.waitUntil(lambda: bool(done), timeout=5000)
+    assert (tmp_path / "disk" / "speaker" / "campplus.onnx").is_file()
+    assert released and flashes == ["模型位置已更改"]

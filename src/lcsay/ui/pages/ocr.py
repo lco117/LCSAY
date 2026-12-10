@@ -17,7 +17,7 @@ from ...ui_common import OCR_CLIP_LABELS
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox, lang_options
 from ..widgets.controls import Combo
-from ..widgets.model_files import delete_button, path_label, show_path
+from ..widgets.model_files import delete_button, move_button, path_label, path_row, show_path
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.ocr")
@@ -87,6 +87,8 @@ class OcrPage(Page):
         self.unload_btn.setEnabled(False)
         self.unload_btn.clicked.connect(self._unload)
         self.delete_btn = delete_button(ctx, model, self._delete_models, self.refresh_labels)
+        move = move_button(ctx, model, lambda: "ocr", self._release_models, self.refresh_labels,
+                           busy=lambda: self._downloading)
         holder = QWidget(model)
         holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
                               self.unload_btn, self.delete_btn, -1))
@@ -100,7 +102,7 @@ class OcrPage(Page):
         self.progress_text.hide()                # 没在下载时不占那一行高度
         mform.add_full(self.progress_text)
         self.path_label = path_label(model)
-        mform.add_full(self.path_label)
+        mform.add_full(path_row(model, self.path_label, move))
         self.body.addWidget(model)
         self.body.addStretch(1)
 
@@ -152,7 +154,7 @@ class OcrPage(Page):
         else:
             text = tr("未下载（{size}）").format(size=_mb(info["total_bytes"]))
         self.model_label.setText(text)
-        show_path(self.path_label, info.get("dir", ""))
+        show_path(self.path_label, info.get("dir", ""), "ocr")
         self.delete_btn.setEnabled(not self._downloading and ocr_deletable())
         # 下载完就变灰：按钮该灰的时候得真的点不动
         self.download_btn.setEnabled(not installed and not self._downloading)
@@ -162,6 +164,10 @@ class OcrPage(Page):
         self.state_label.setText(self.ctx.last_ocr_result or tr("还没有识别过"))
 
     # ---------- 下载 / 加载 ----------
+    def _release_models(self) -> None:
+        if self.ctx.engine is not None:
+            self.ctx.engine.unload_ocr_models()
+
     def _delete_models(self) -> None:
         if self._downloading:
             return

@@ -1489,5 +1489,19 @@
  "重新识别完成：认出 {n} 句，没标 {skipped} 句": "Done: {n} lines identified, {skipped} left unlabelled",
  "重新识别这场会话…": "Re-identify this session…",
  "正在重新识别…": "Re-identifying…",
- "重新识别": "Re-identify"
+ "重新识别": "Re-identify",
+ "模型文件夹不在：{path}（移动盘没插上？）": "Model folder not found: {path} (is the drive plugged in?)",
+ "更改位置…": "Change location…",
+ "选择文件夹…": "Choose folder…",
+ "搬回默认位置": "Move back to default",
+ "现在的位置：{path}": "Current location: {path}",
+ "选一个文件夹，模型会搬到它下面对应的子文件夹里。正在用的模型会先卸掉。搬到软件目录之外的文件，卸载软件时不会一起删。移动硬盘没插时会显示未下载。": "Pick a folder; the model moves into a matching subfolder inside it. A loaded model is unloaded first. Files outside the app folder are not removed when you uninstall. If an external drive is unplugged, the model shows as not downloaded.",
+ "更改模型位置": "Change model location",
+ "正在移动模型…": "Moving model…",
+ "移动失败，原位置没动：{err}": "Move failed; nothing changed: {err}",
+ "已取消，模型还在原来的位置": "Cancelled; the model is still where it was",
+ "已搬好；原位置有文件删不掉，重启软件后可以手动删": "Moved. Some old files could not be deleted; delete them after restarting the app",
+ "模型位置已更改": "Model location changed",
+ "那个盘空间不够：需要 {need} MB，只剩 {free} MB": "Not enough space on that drive: {need} MB needed, {free} MB free",
+ "复制过去的文件和原件对不上：{name}": "Copied file does not match the original: {name}"
 }

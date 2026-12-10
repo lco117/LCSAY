@@ -32,7 +32,7 @@ from pathlib import Path
 
 from .downloader import download_file, safe_extract
 from .models import DownloadCanceled  # noqa: F401  (界面层从这里取中断异常)
-from .paths import models_dir
+from .paths import model_home, models_dir, require_model_home
 from .update import DEFAULT_MIRRORS
 
 log = logging.getLogger("local_models")
@@ -78,9 +78,7 @@ GITHUB_FALLBACKS = DEFAULT_MIRRORS     # 与 update.py 共用同一张线路表�
 
 
 def model_dir() -> Path:
-    path = Path(models_dir()) / "local"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return model_home("local", Path(models_dir()) / "local")
 
 
 def model_path(quant: str) -> Path:
@@ -132,6 +130,7 @@ def download_model(quant: str = "standard",
     info = model_status(quant)
     if info["installed"]:
         return {"ok": True, "cached": True, **info}
+    require_model_home("local")
     name, size = QUANT_FILES.get(quant, QUANT_FILES["standard"])
     sha256 = QUANT_SHA256.get(quant, QUANT_SHA256["standard"])
     url = MODELSCOPE_API.format(repo=urllib.parse.quote(MODEL_REPO),

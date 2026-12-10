@@ -22,7 +22,7 @@ from ..forms import Card, FormBuilder, hbox
 from ..theme import current_tokens
 from ..widgets.controls import Combo
 from ..widgets.indicators import GATE_MIN_DB, ThresholdBar
-from ..widgets.model_files import delete_button, path_label, show_path
+from ..widgets.model_files import delete_button, move_button, path_label, path_row, show_path
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.asr")
@@ -358,6 +358,11 @@ class AsrPage(Page):
         self.unload_btn.clicked.connect(lambda: self.models.unload())
         self.delete_btn = delete_button(self.ctx, card, self.models.delete_model,
                                         self.models.refresh)
+        self.move_btn = move_button(
+            self.ctx, card,
+            lambda: "sensevoice" if self.ctx.settings.asr_backend == "sensevoice" else "asr",
+            lambda: self.models.unload(), self.models.refresh,
+            busy=lambda: self.models.loading or self.models.view.can_cancel)
         row_holder = QWidget(card)
         row_holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
                                   self.unload_btn, self.delete_btn, -1))
@@ -371,7 +376,7 @@ class AsrPage(Page):
         self.model_hint.setWordWrap(True)
         form.add_full(self.model_hint)
         self.path_label = path_label(card)
-        form.add_full(self.path_label)
+        form.add_full(path_row(card, self.path_label, self.move_btn))
         start = card.grid.count()
         form.combo("asr_idle_unload_min", "闲置时省内存",
                    [(0, "模型一直留着"), (10, "10 分钟不用就卸载"), (30, "30 分钟不用就卸载"),
@@ -397,13 +402,15 @@ class AsrPage(Page):
         backend = self.ctx.settings.asr_backend
         online = backend == "edge"
         self.delete_btn.setVisible(not online)
+        self.move_btn.setVisible(not online)
         engine = self.ctx.engine
         self.unload_btn.setVisible(not online)
         self.unload_btn.setEnabled(engine is not None and engine.asr is not None
                                    and not self.models.loading)
         self.delete_btn.setEnabled(not v.can_cancel and not self.models.loading
                                    and asr_deletable(backend))
-        show_path(self.path_label, "" if online else asr_location(backend))
+        show_path(self.path_label, "" if online else asr_location(backend),
+                  "" if online else "sensevoice" if backend == "sensevoice" else "asr")
         self.path_label.setVisible(not online)
         for widget in self._idle_rows:
             widget.setVisible(not online)

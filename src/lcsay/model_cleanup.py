@@ -2,25 +2,15 @@
 
 from __future__ import annotations
 
-import shutil
 from pathlib import Path
 
-from . import local_models, models, ocr_models, sensevoice_models, speaker_models
+from . import local_models, model_move, models, sensevoice_models
 
 
 def _drop_file(target: Path) -> None:
     """连同半截下载（.part 及其进度记录）一起删。"""
     for path in target.parent.glob(target.name + "*"):
         path.unlink(missing_ok=True)
-
-
-def _drop_folder(folder: Path) -> None:
-    if folder.exists():
-        shutil.rmtree(folder)
-
-
-def _has_files(folder: Path) -> bool:
-    return folder.is_dir() and any(p.is_file() for p in folder.rglob("*"))
 
 
 def asr_location(backend: str) -> Path:
@@ -32,7 +22,7 @@ def asr_location(backend: str) -> Path:
 def asr_deletable(backend: str) -> bool:
     """别处找到的模型（HuggingFace 缓存、项目 models/）不归本软件管，不删。"""
     if backend == "sensevoice":
-        return _has_files(sensevoice_models.model_dir())
+        return bool(model_move.files("sensevoice"))
     if backend == "edge":
         return False
     target = models.qwen3_target()
@@ -40,26 +30,24 @@ def asr_deletable(backend: str) -> bool:
 
 
 def delete_asr(backend: str) -> None:
-    if backend == "sensevoice":
-        _drop_folder(sensevoice_models.model_dir())
-    elif backend != "edge":
-        _drop_file(models.qwen3_target())
+    if backend != "edge":
+        model_move.delete("sensevoice" if backend == "sensevoice" else "asr")
 
 
 def speaker_deletable() -> bool:
-    return _has_files(speaker_models.speaker_dir())
+    return bool(model_move.files("speaker"))
 
 
 def delete_speaker() -> None:
-    _drop_folder(speaker_models.speaker_dir())
+    model_move.delete("speaker")
 
 
 def ocr_deletable() -> bool:
-    return _has_files(ocr_models.ocr_dir())
+    return bool(model_move.files("ocr"))
 
 
 def delete_ocr() -> None:
-    _drop_folder(ocr_models.ocr_dir())
+    model_move.delete("ocr")
 
 
 def local_mt_deletable(quant: str) -> bool:

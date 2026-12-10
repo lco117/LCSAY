@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import json
 import os
 import sys
 from pathlib import Path
@@ -97,6 +98,52 @@ def data_dir() -> Path:
 
 def models_dir() -> Path:
     return _ensure(data_dir() / "models")
+
+
+# ---------- 用户给某个模型单独指定的位置 ----------
+#: 单独放一个小文件：模型模块不用读整份设置就能知道自己在哪
+MODEL_DIRS_FILE = "model_dirs.json"
+
+
+def custom_model_dirs() -> dict[str, str]:
+    try:
+        data = json.loads((data_dir() / MODEL_DIRS_FILE).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(data, dict):
+        return {}
+    return {str(k): v for k, v in data.items() if isinstance(v, str) and v}
+
+
+def model_home(key: str, default: Path, create: bool = True) -> Path:
+    """这个模型的文件夹。用户指定过就用指定的，且**不替他建**：移动盘没插时
+    宁可显示「没下载」，也别在原地悄悄建个空的再下一份。"""
+    custom = custom_model_dirs().get(key)
+    if custom:
+        return Path(custom)
+    return _ensure(default) if create else default
+
+
+def set_model_home(key: str, folder: Path | None) -> None:
+    """None = 回到默认位置。"""
+    dirs = custom_model_dirs()
+    if folder is None:
+        dirs.pop(key, None)
+    else:
+        dirs[key] = str(folder)
+    target = data_dir() / MODEL_DIRS_FILE
+    temp = target.with_suffix(".tmp")
+    temp.write_text(json.dumps(dirs, ensure_ascii=False, indent=1), encoding="utf-8")
+    os.replace(temp, target)
+
+
+def require_model_home(key: str) -> None:
+    """下载前问一下：指定的文件夹不见了就直接报错。"""
+    custom = custom_model_dirs().get(key)
+    if custom and not Path(custom).is_dir():
+        from .i18n import tr
+
+        raise OSError(tr("模型文件夹不在：{path}（移动盘没插上？）", path=custom))
 
 
 def logs_dir() -> Path:

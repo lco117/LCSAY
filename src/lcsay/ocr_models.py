@@ -25,7 +25,7 @@ from pathlib import Path
 
 from .downloader import download_file
 from .models import DownloadCanceled  # noqa: F401  (界面层从这里取中断异常)
-from .paths import models_dir
+from .paths import model_home, models_dir, require_model_home
 
 log = logging.getLogger("ocr_models")
 
@@ -50,9 +50,7 @@ TOTAL_BYTES = sum(item[3] for item in FILES)
 
 
 def ocr_dir() -> Path:
-    path = Path(models_dir()) / "ocr"
-    path.mkdir(parents=True, exist_ok=True)
-    return path
+    return model_home("ocr", Path(models_dir()) / "ocr")
 
 
 def det_path() -> Path:
@@ -113,6 +111,7 @@ def download(progress: Callable[[int, int], None] | None = None,
     `cancel` 一旦被 set，当前文件立刻收手并抛 `DownloadCanceled`：已下好的
     文件留着，正在下的 `.part` 也留着（下次续传）。
     """
+    require_model_home("ocr")
     done = 0
     began = time.time()
     for kind, repo, name, size, sha256 in FILES:

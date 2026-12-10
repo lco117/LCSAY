@@ -34,8 +34,8 @@ from ...settings import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox, lang_options, with_help
 from ..widgets.controls import Combo
+from ..widgets.model_files import delete_button, move_button, path_label, path_row, show_path
 from ..widgets.search_popup import SearchCombo
-from ..widgets.model_files import delete_button, path_label, show_path
 from ..widgets.segment_row import SegmentRow
 from . import Page, PageSpec
 
@@ -266,6 +266,9 @@ class TranslatePage(Page):
         unload.clicked.connect(self._mt_local_unload)
         self.mt_delete_btn = delete_button(self.ctx, parent, self._mt_local_delete,
                                            self._refresh_mt_local_labels)
+        move = move_button(self.ctx, parent, lambda: "local", self._release_mt_local,
+                           self._refresh_mt_local_labels,
+                           busy=lambda: self._mt_downloading or self._mt_loading)
         holder = QWidget(parent)
         holder.setLayout(hbox(self.mt_download_btn, self.mt_cancel_btn, load, unload,
                               self.mt_delete_btn, -1))
@@ -278,7 +281,7 @@ class TranslatePage(Page):
         self.mt_progress_text.setProperty("role", "hint")
         form.add_full(self.mt_progress_text)
         self.mt_path_label = path_label(parent)
-        form.add_full(self.mt_path_label)
+        form.add_full(path_row(parent, self.mt_path_label, move))
         warn = QLabel(tr("本地模型常驻显存，6 GB 显卡跑 VRChat 可能不够。"), parent)
         warn.setWordWrap(True)
         warn.setProperty("role", "danger")
@@ -368,7 +371,7 @@ class TranslatePage(Page):
         quant = s.mt_local_quant
         self.mt_download_btn.setEnabled(not self._mt_downloading and not model.get("installed"))
         self.mt_delete_btn.setEnabled(not self._mt_downloading and local_mt_deletable(quant))
-        show_path(self.mt_path_label, model_path(quant))
+        show_path(self.mt_path_label, model_path(quant), "local")
 
     # ---------- 下载 / 加载 / 卸载 ----------
     def _mt_local_download(self) -> None:
@@ -443,6 +446,10 @@ class TranslatePage(Page):
         self._refresh_mt_local_labels()
         self.ctx.flash(tr("已卸载本地模型") if result.get("was_running")
                        else tr("当前没有已加载的本地模型。"))
+
+    def _release_mt_local(self) -> None:
+        if self.ctx.engine is not None:
+            self.ctx.engine.unload_local_model()
 
     def _mt_local_delete(self) -> None:
         if self._mt_downloading or self._mt_loading:
