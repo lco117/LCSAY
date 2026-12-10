@@ -43,7 +43,8 @@ def page(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
     previous = current_language()
     set_language("zh")
-    settings = Settings(ui_lang="zh", history_audio=True)
+    settings = Settings(ui_lang="zh", history_audio=True, record_consent=True,
+                        voiceprint_consent=True)
     ctx = AppContext(settings)
     journal = Journal(lambda: settings, root=tmp_path / "history")
     ctx.engine = FakeEngine(journal)
@@ -510,3 +511,32 @@ def test_picking_a_room_name_creates_a_named_person_and_undo_removes_it(page):
     done = journal.assign(line, NEW_PERSON, name="阿月")
     assert journal.store.person(done.person)["name"] == "阿月"
     assert journal.undo(done) and journal.store.person(done.person) is None
+
+
+def test_recording_stays_off_until_the_user_confirms(page, qtbot):
+    from lcsay.ui import consent
+
+    ctx = page.ctx
+    ctx.settings.history_audio, ctx.settings.record_consent = True, False   # 老版本开着的
+    assert consent.pending(ctx.settings) == [consent.AUDIO]
+    assert not ctx.settings.saves_audio                                     # 确认前不录
+    consent.guard(ctx, consent.AUDIO, True)                                 # 没有浮层宿主：关掉
+    assert not ctx.settings.history_audio and not ctx.settings.record_consent
+
+
+def test_consent_dialog_needs_the_checkbox(page, qtbot):
+    from PySide6.QtWidgets import QCheckBox
+
+    from lcsay.ui import consent
+    from lcsay.ui.dialogs.host import OverlayHost
+
+    ctx = page.ctx
+    ctx.host = OverlayHost(page)
+    ctx.settings.record_consent, ctx.settings.history_audio = False, True
+    consent.guard(ctx, consent.AUDIO, True)
+    assert not ctx.settings.history_audio                       # 还没点同意，先拨回去
+    yes = ctx.host.card.findChild(QPushButton, "ConsentYes")
+    assert not yes.isEnabled()
+    ctx.host.card.findChild(QCheckBox, "ConsentCheck").setChecked(True)
+    yes.click()
+    assert ctx.settings.saves_audio and not ctx.host.active

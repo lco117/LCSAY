@@ -675,6 +675,8 @@ class Settings:
     # 每次启动一个会话：文字默认记；每句的录音与认人默认关。
     history_enabled: bool = True
     history_audio: bool = False
+    record_consent: bool = False           # 点过「我已了解」才真的录，见 ui/consent.py
+    voiceprint_consent: bool = False       # 认人同理：它会存别人的声音样本
     history_keep_days: int = 30            # 录音保留天数，0 = 永久
     history_max_gb: float = 2.0            # 录音总量上限
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
@@ -1223,6 +1225,16 @@ class Settings:
                 or self.second_target_lang == self.target_lang):
             return ""
         return self.second_target_lang
+
+    @property
+    def saves_audio(self) -> bool:
+        """真的在存每句录音：开关开着，而且用户确认过。"""
+        return self.history_audio and self.record_consent
+
+    @property
+    def saves_voices(self) -> bool:
+        """真的在认人（会存别人的声纹和样本）。"""
+        return self.speaker_id_enabled and self.voiceprint_consent
 
     @property
     def speech_lang(self) -> str:

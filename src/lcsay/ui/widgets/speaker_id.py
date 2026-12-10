@@ -10,6 +10,7 @@ from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from ... import model_cleanup, speaker_models
 from ...i18n import tr
+from .. import consent
 from ..context import AppContext
 from ..controllers import voice_models
 from ..forms import Card, FormBuilder, hbox
@@ -23,7 +24,7 @@ class SpeakerIdCard(Card):
         self.ctx = ctx
         form = self.form = FormBuilder(ctx, self.grid, self)
         form.check("speaker_id_enabled", "识别扬声器通道的说话人",
-                   on_change=lambda _on: self.refresh())
+                   on_change=self._switched)
         # 认人要靠会话历史：关着时把原因和开关一起摆出来
         self.history_off = QWidget(self)
         note = QLabel(tr("会话历史没开，认不了人。"), self.history_off)
@@ -88,6 +89,10 @@ class SpeakerIdCard(Card):
         self._room_timer.start()
         self.voice.changed.connect(self.refresh)
         ctx.saved.connect(self.refresh)             # 记录设置里改了会话历史
+        self.refresh()
+
+    def _switched(self, on: bool) -> None:
+        consent.guard(self.ctx, consent.VOICE, bool(on))
         self.refresh()
 
     def _roster_changed(self) -> None:

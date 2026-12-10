@@ -30,6 +30,8 @@ class FakeModels:
 
 
 def make(tmp_path, **kw):
+    kw.setdefault("record_consent", True)
+    kw.setdefault("voiceprint_consent", True)
     settings = Settings(**kw)
     events: list = []
     journal = Journal(lambda: settings, emit=lambda n, p: events.append((n, p)),

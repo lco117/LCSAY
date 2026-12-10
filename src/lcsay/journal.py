@@ -188,7 +188,7 @@ class Journal:
 
     def backfill(self) -> None:
         """扬声器通道停下时回头补标一次。"""
-        if self._session and self._flag("speaker_id_enabled"):
+        if self._session and self._flag("saves_voices"):
             self._submit(("backfill",))
 
     def maintain(self) -> None:
@@ -259,13 +259,13 @@ class Journal:
 
     def _audio(self, line: int, channel: str, pcm: np.ndarray) -> None:
         pcm = self._trim(pcm)
-        keep = self._flag("history_audio")
+        keep = self._flag("saves_audio")
         if keep:
             self.store.save_audio(line, pcm)
             self._saved += 1
             if self._saved % PURGE_EVERY == 0:
                 self._purge()
-        if (channel == "speaker" and self._flag("speaker_id_enabled") and not self._closing
+        if (channel == "speaker" and self._flag("saves_voices") and not self._closing
                 and self._jobs.qsize() <= MAX_BACKLOG):
             self._identify(line, pcm, keep)
         self._changed()

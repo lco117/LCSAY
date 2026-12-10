@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...i18n import tr
+from .. import consent
 from ..forms import Card, FormBuilder, hbox
 from .common import ScrollBody, icon_button
 from .hub import Hub
@@ -51,7 +52,8 @@ class SetupView(QWidget):
         record = Card("会话历史", "每次启动算一场会话。麦克风和扬声器通道的识别结果会记下来，图像识别不记。", parent=inner)  # noqa: E501
         form = FormBuilder(ctx, record.grid, record)
         form.check("history_enabled", "记录会话历史")
-        form.check("history_audio", "保存每句录音（用于回放）")
+        form.check("history_audio", "保存每句录音（用于回放）",
+                   on_change=lambda on: consent.guard(ctx, consent.AUDIO, bool(on)))
         form.spin("history_keep_days", "录音保留天数（0 = 永久）", 0, 3650, 1)
         form.spin("history_max_gb", "录音容量上限 GB", 0.1, 200.0, 0.5)
         form.hint("过期录音自动清理，文字记录不删。",

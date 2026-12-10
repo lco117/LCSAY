@@ -655,7 +655,7 @@ class VoiceModelController(QObject):
     def ensure(self) -> None:
         """要认人了而模型还没有：后台下载。"""
         s = self.ctx.settings
-        if not (s.speaker_id_enabled and s.history_enabled) or self.busy or self._declined:
+        if not (s.saves_voices and s.history_enabled) or self.busy or self._declined:
             return
         if getattr(self.ctx.engine, "journal", None) is None:
             return

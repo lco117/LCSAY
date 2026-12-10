@@ -66,6 +66,7 @@ from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
 from ..widgets.pills import ForkArrow, PillButton, PillCombo, TitleRow, TogglePill
+from ..widgets.record_badge import RecordBadge
 from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
 from ..widgets.type_box import TypeLine
@@ -400,6 +401,7 @@ class HomePage(Page):
         self._recording_key: bool | None = None
         self._detail_item: dict | None = None
         self.detail: _DetailPanel | None = None
+        self.body.addWidget(RecordBadge(ctx, self))
         self._build_hero()
         self._build_caption()
         self._build_channels()

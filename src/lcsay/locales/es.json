@@ -1444,5 +1444,13 @@
  "气泡里是：こんにちは": "En el chatbox: こんにちは",
  "气泡里是：你好 (こんにちは)": "En el chatbox: 你好 (こんにちは)",
  "气泡里是：你好。我说的话不翻译、不发给翻译服务，双语也不生效；扬声器通道和屏幕翻译照常翻译。": "En el chatbox: 你好. Lo que dices no se traduce ni se envía a ningún servicio de traducción, y el segundo idioma se ignora; el canal de altavoces y la traducción de pantalla siguen igual.",
- "剪贴板选「译文 + 原文」时，也按这里的先后顺序排。": "Con el portapapeles en «traducción + original» se usa el mismo orden."
+ "剪贴板选「译文 + 原文」时，也按这里的先后顺序排。": "Con el portapapeles en «traducción + original» se usa el mismo orden.",
+ "保存每句录音：麦克风和扬声器通道听到的每一句话（包括别人说的）会作为音频文件存在这台电脑上，到期或超出容量后自动清理，收藏的会话一直保留。": "Guardar grabaciones: cada frase oída en los canales de micrófono y altavoz (incluido lo que dicen otros) se guarda como audio en este equipo. Se limpian por antigüedad y tamaño; las sesiones favoritas se conservan.",
+ "说话人识别：即使没开录音，也会为别人的声音提取声纹，并各留几段最长 8 秒的声音样本；进了声纹库的会一直保留。": "Reconocimiento de hablantes: aunque la grabación esté desactivada, extrae huellas de voz de otras personas y guarda algunas muestras de hasta 8 segundos; las de la biblioteca de voces se conservan siempre.",
+ "这会保存别人的声音": "Esto guarda las voces de otras personas",
+ "很多地区规定录音要先征得对方同意。要不要告诉房间里的人、能不能录，由你负责。": "En muchos lugares se necesita consentimiento antes de grabar. Avisar a las personas de la sala, y si puedes grabar, es tu responsabilidad.",
+ "我已了解": "Lo entiendo",
+ "不开启": "No activar",
+ "正在保存录音：识别到的每一句话（包括别人的）都会存到本机": "Grabando: cada frase reconocida (incluidas las de otros) se guarda en este equipo",
+ "说话人识别开着：会保存别人的声音样本": "Reconocimiento de hablantes activo: se guardan muestras de voz de otros"
 }

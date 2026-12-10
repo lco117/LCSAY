@@ -15,6 +15,7 @@ from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox, lang_options
 from ..widgets.controls import Combo
+from ..widgets.record_badge import RecordBadge
 from ..widgets.speaker_device import ToneButton, app_label, device_scan, speaker_combo
 from ..widgets.speaker_id import SpeakerIdCard
 from . import Page, PageSpec
@@ -39,6 +40,7 @@ class SpeakerPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         _models, self.speaker = ensure_controllers(ctx)
+        self.body.addWidget(RecordBadge(ctx, self))
         self._build_speaker()
         self.speaker_id = SpeakerIdCard(ctx, self)
         self.body.addWidget(self.speaker_id)
