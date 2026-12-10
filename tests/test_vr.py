@@ -23,6 +23,7 @@ from lcsay.ui.controllers import ensure_controllers
 from lcsay.ui.main_window import MainWindow
 from lcsay.ui.pages import page_index
 from lcsay.ui.vr.controller import MAX_ERRORS, VrController
+from lcsay.ui.vr.d3d import to_bgr
 from lcsay.ui.vr.mirror import (
     BLOCKED,
     RENDER_SCALE,
@@ -600,6 +601,23 @@ def test_favorites_menu_does_not_block_the_frame_loop(window, ctx, qtbot):
     bottom_right = window.mapFromGlobal(popup.mapToGlobal(popup.rect().bottomRight()))
     assert window.rect().contains(top_left) and window.rect().contains(bottom_right)
     popup.close()
+
+
+@pytest.mark.parametrize("fmt", [27, 28, 29])
+def test_mirror_formats_include_typeless(fmt):
+    assert to_bgr(bytes([1, 2, 3, 4]), 1, 1, 4, fmt).tolist() == [[[3, 2, 1]]]
+
+
+def test_speaker_window_is_findable_in_the_menu_when_not_listening(rig, ctx):
+    ctx.settings.vr_speaker_mode = "world"
+    rig.vr.start()
+    key = rig.backend.keys
+    handle = next(v for k, v in key.items() if "speaker" in k.lower())
+    rig.vr.frame()
+    assert ("visible", handle, True) not in rig.backend.calls
+    rig.backend.open = True
+    rig.vr.frame()
+    assert ("visible", handle, True) in rig.backend.calls
 
 
 def test_dashboard_flow_through_controller(rig, window):

@@ -29,10 +29,11 @@ _USAGE_STAGING = 3
 _CPU_ACCESS_READ = 0x20000
 _MAP_READ = 1
 #: 镜像纹理可能的格式 → 读法
-_RGBA8 = {28, 29}                   # R8G8B8A8_UNORM(_SRGB)
-_BGRA8 = {87, 91}                   # B8G8R8A8_UNORM(_SRGB)
-_RGB10A2 = 24                       # R10G10B10A2_UNORM
-_RGBA16F = 10                       # R16G16B16A16_FLOAT（线性）
+# 每组都带 _TYPELESS：镜像纹理常是无类型的（实机上拿到过 27），字节排法和有类型的一样
+_RGBA8 = {27, 28, 29}               # R8G8B8A8_TYPELESS / _UNORM(_SRGB)
+_BGRA8 = {87, 90, 91}               # B8G8R8A8_UNORM / _TYPELESS / _UNORM_SRGB
+_RGB10A2 = {23, 24}                 # R10G10B10A2_TYPELESS / _UNORM
+_RGBA16F = {9, 10}                  # R16G16B16A16_TYPELESS / _FLOAT（线性）
 
 # 虚函数表里的位置（按 d3d11.h / dxgi.h 的声明顺序）
 _RELEASE = 2
@@ -235,7 +236,7 @@ class TextureUploader:
 
 def to_bgr(raw: bytes, width: int, height: int, pitch: int, fmt: int) -> np.ndarray:
     """按纹理格式把一块显存转成 BGR 字节图。"""
-    if fmt == _RGBA16F:
+    if fmt in _RGBA16F:
         rows = np.frombuffer(raw, np.uint8).reshape(height, pitch)[:, :width * 8]
         linear = rows.copy().view(np.float16).reshape(height, width, 4)[..., :3]
         linear = np.clip(linear.astype(np.float32), 0.0, 1.0)
@@ -249,7 +250,7 @@ def to_bgr(raw: bytes, width: int, height: int, pitch: int, fmt: int) -> np.ndar
         return np.ascontiguousarray(pixels[..., 2::-1])
     if fmt in _BGRA8:
         return np.ascontiguousarray(pixels[..., :3])
-    if fmt == _RGB10A2:
+    if fmt in _RGB10A2:
         words = pixels.copy().view(np.uint32).reshape(height, width)
         channels = [((words >> shift) & 0x3FF) >> 2 for shift in (20, 10, 0)]   # B G R
         return np.stack(channels, axis=-1).astype(np.uint8)

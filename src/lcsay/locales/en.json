@@ -1171,7 +1171,7 @@
   "固定在空间里": "Fixed in space",
   "叫到面前": "Bring in front of me",
   "固定在空间里时": "When fixed in space",
-  "扬声器通道在听的时候才显示，内容和电脑上的扬声器窗口一样。": "Shown only while the speaker channel is listening. Same content as the speaker window on the PC.",
+  "扬声器通道在听、或 SteamVR 菜单开着时显示，内容和电脑上的扬声器窗口一样。": "Shown while the speaker channel is listening or the SteamVR menu is open; same content as the speaker window on your PC.",
   "一键安装 VB-CABLE": "Install VB-CABLE",
   "正在下载…": "Downloading…",
   "正在下载… {pct}%": "Downloading… {pct}%",

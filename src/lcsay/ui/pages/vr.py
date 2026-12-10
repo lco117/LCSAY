@@ -61,7 +61,7 @@ class VrPage(Page):
         reset.clicked.connect(self._reset_pose)
         form.add_row("拖乱了", reset, stretch=False)
         form.hint("打开 SteamVR 菜单，用激光指着这个窗口按住扳机拖走，松手就记住位置。")
-        form.hint("扬声器通道在听的时候才显示，内容和电脑上的扬声器窗口一样。")
+        form.hint("扬声器通道在听、或 SteamVR 菜单开着时显示，内容和电脑上的扬声器窗口一样。")
         self.body.addWidget(card)
         self.body.addStretch(1)
 

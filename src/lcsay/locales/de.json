@@ -1171,7 +1171,7 @@
   "固定在空间里": "Fest im Raum",
   "叫到面前": "Vor mich holen",
   "固定在空间里时": "Wenn fest im Raum",
-  "扬声器通道在听的时候才显示，内容和电脑上的扬声器窗口一样。": "Nur sichtbar, während der Lautsprecherkanal zuhört. Gleicher Inhalt wie das Lautsprecherfenster am PC.",
+  "扬声器通道在听、或 SteamVR 菜单开着时显示，内容和电脑上的扬声器窗口一样。": "Sichtbar, während der Lautsprecherkanal zuhört oder das SteamVR-Menü offen ist; gleicher Inhalt wie das Lautsprecherfenster am PC.",
   "一键安装 VB-CABLE": "VB-CABLE installieren",
   "正在下载…": "Wird heruntergeladen…",
   "正在下载… {pct}%": "Wird heruntergeladen… {pct}%",

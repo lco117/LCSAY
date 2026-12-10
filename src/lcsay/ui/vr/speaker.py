@@ -10,7 +10,7 @@
 每种位置各记各的：相对左手 / 头 / 身体，world 是房间里的绝对位置）。
 
 窗口本身不上桌面屏幕（`WA_DontShowOnScreen`），内容走同一套事件；译文出口单独注册，
-桌面窗口关着时这里也能收到。只在扬声器通道在听时显示。
+桌面窗口关着时这里也能收到。扬声器通道在听、或 SteamVR 菜单开着时显示。
 """
 
 from __future__ import annotations
@@ -225,7 +225,9 @@ class VrSpeakerPanel(QObject):
         backend = self.backend
         if backend is None or not self.handle:
             return
-        visible = self.mode != "off" and self.window is not None and self.listening
+        # SteamVR 菜单开着时没在听也显示（状态写着已暂停），否则摆放时找不到它在哪
+        visible = (self.mode != "off" and self.window is not None
+                   and (self.listening or backend.dashboard_open()))
         if visible and self._placed_mode != self.mode and not self._place():
             visible = False
         self._pointer(backend, visible)
