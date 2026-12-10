@@ -80,14 +80,12 @@ class TtsCard(Card):
         form.add_full(_row(self, self.test_btn, self.stop_btn, -1))
         form.add_full(self.stop_hint)
 
-        voices = self.voice_card = Card("朗读什么、用什么声音", parent=parent)
+        voices = self.voice_card = Card("朗读声音", parent=parent)
         form = self.voice_form = FormBuilder(ctx, voices.grid, voices)
         form.combo("tts_target_lang", "朗读语言",
-                   [("", tr("和 VRChat 气泡一样")), *lang_options(False)], translate=False,
+                   [("", tr("和气泡一样")), *lang_options(False)], translate=False,
                    on_change=lambda _v: self.reload_choices())
-        form.add_full(_hint(voices, tr("选了别的语言时，每句同时翻两份：一份读出来，一份发气泡。")))
-        form.check("tts_learning_mode", "学习模式：我说的已经是朗读语言时不再朗读")
-        form.add_full(_hint(voices, tr("练口语用：闭麦说一句中文，听它用目标语言读一遍，再开麦跟着读；识别到你说的就是朗读语言，这句就不朗读了（翻译和气泡照常）。")))  # noqa: E501
+        form.check("tts_learning_mode", "学习模式")
         form.combo("tts_engine", "语音引擎", list(ENGINES),
                    on_change=lambda _v: self.reload_choices())
         self.online_note = _hint(voices)
@@ -114,7 +112,7 @@ class TtsCard(Card):
         form.add_row("声音", self.voice)
         self.voice_help = _hint(voices)
         form.add_full(self.voice_help)
-        self.voice_settings_btn = QPushButton(tr("打开 Windows 语音设置"), voices)
+        self.voice_settings_btn = QPushButton(tr("添加语音…"), voices)
         self.voice_settings_btn.clicked.connect(self._open_voice_settings)
         form.add_full(_row(voices, self.voice_settings_btn, -1))
         self.local_widgets = form.widgets_since(start)
@@ -172,10 +170,8 @@ class TtsCard(Card):
                   if v.lang.lower().startswith("zh" if target == "yue" else target)]
         self._fill(self.voice, tr("自动（按目标语言）"),
                    [(v.id, f"{v.name} ({v.lang})") for v in voices], s.tts_voice)
-        self.voice_help.setText(
-            tr("这台电脑还没有这种语言的 Windows 语音，朗读会没声音或改用别的语言。到 Windows 设置里添加语音包后，回来再点一下页面即可。")  # noqa: E501
-            if not voices else
-            tr("Windows 语音在本机合成，延迟最低。想要更多语言或声音，可以去 Windows 设置里添加。"))
+        # 一切正常时不说话，缺语音才提示
+        self.voice_help.setText("" if voices else tr("电脑里没有这种语言的语音，请先添加。"))
         names = [d["name"] for d in tts_route.wasapi_devices("output")]
         if s.tts_output and s.tts_output not in names:
             names.append(s.tts_output)
@@ -228,6 +224,7 @@ class TtsCard(Card):
                                (self.online_widgets, engine != "windows")):
             for widget in widgets:
                 widget.setVisible(shown)
+        self.voice_help.setVisible(engine == "windows" and bool(self.voice_help.text()))
         self.online_note.setVisible(engine != "windows")
         service_name = "Fish Audio" if engine == "fish" else "Microsoft"
         self.online_note.setText(tr("译文会发给 {name}。失败时改用系统语音。", name=service_name))
