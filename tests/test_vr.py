@@ -703,6 +703,29 @@ def test_pet_shows_in_view_and_keeps_the_last_translation(rig, ctx):
     assert ("visible", pet.handle, False) in rig.backend.calls
 
 
+def test_pointing_at_the_pet_gives_feedback_then_opens_the_window(rig, window, ctx):
+    ctx.settings.vr_pet_enabled = True
+    rig.vr.attach(window)
+    rig.vr.start()
+    rig.vr.frame()
+    assert not rig.vr.pet.hovered
+    s = ctx.settings
+    tilt = math.radians(POINTER_TILT_DEG)
+    c, k = math.cos(tilt), math.sin(tilt)
+    # 站在译译正后方，抬起下压角度，射线正好水平打过去
+    rig.backend.aims = {"left": None, "right": [[1, 0, 0, s.vr_pet_x],
+                                                [0, c, -k, 1.6 - s.vr_pet_drop],
+                                                [0, k, c, -0.5]]}
+    rig.backend.calls.clear()
+    rig.vr.frame()
+    rig.vr.frame()
+    assert rig.vr.pet.hovered and rig.backend.calls.count(("haptic", "right")) == 1
+    assert not rig.vr.panel.is_open
+    rig.backend.pressed = {"left": False, "right": True}
+    rig.vr.frame()
+    assert rig.vr.panel.is_open
+
+
 def test_dashboard_flow_through_controller(rig, window):
     rig.vr.attach(window)
     rig.vr.start()

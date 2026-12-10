@@ -274,6 +274,7 @@ class VrController(QObject):
         if not wanted or backend.dashboard_open():
             self.gesture.reset()                # 仪表盘开着时扳机是用来点界面的
             self.pull.reset()
+            self.pet.hovered = False
             return
         hmd, hands = backend.poses()
         triggers = backend.triggers()
@@ -302,7 +303,11 @@ class VrController(QObject):
                 return                          # 这一次别再喂给框选
             log.info("VR 手势：%s 手", event.hand)
             self.ctx.bridge.post("toggle", {})
-        if pulled and hmd is not None and not self.ocr.picking and self._pet_clicked(hmd, pulled):
+        aimed = self._aim_pet(hmd)
+        clicked = next((hand for hand in pulled if hand in aimed), None)
+        if clicked is not None:
+            self.backend.haptic(clicked, 0.08, 0.8)
+            self._toggle_window(clicked)
             return
         self.panel.step(triggers)
         self.ocr.step(triggers)
@@ -341,21 +346,21 @@ class VrController(QObject):
         for hand in gesture.HANDS:
             self.backend.haptic(hand, seconds, 0.8)
 
-    def _pet_clicked(self, hmd: list, pulled: list[str]) -> bool:
-        """指着译译扣扳机 = 叫出 / 收起窗口。"""
+    def _aim_pet(self, hmd: list | None) -> list[str]:
+        """哪些手正指着译译（指着它扣扳机 = 叫出 / 收起窗口）。刚指上时给反馈。"""
         s = self.ctx.settings
-        if not (s.vr_window_pull or s.vr_window_overhead):
-            return False
-        matrices = self.backend.hand_matrices()
-        for hand in pulled:
-            matrix = matrices.get(hand)
-            if matrix is None or self.panel.aim(matrix) is not None:
-                continue
-            if self.pet.hit(hmd, *geometry.pointer_ray(matrix, POINTER_TILT_DEG)):
-                self.backend.haptic(hand, 0.08, 0.8)
-                self._toggle_window(hand)
-                return True
-        return False
+        aimed: list[str] = []
+        if (hmd is not None and not self.ocr.picking
+                and (s.vr_window_pull or s.vr_window_overhead)):
+            for hand, matrix in self.backend.hand_matrices().items():
+                if matrix is None or self.panel.aim(matrix) is not None:    # 窗口挡在前面
+                    continue
+                if self.pet.hit(hmd, *geometry.pointer_ray(matrix, POINTER_TILT_DEG)):
+                    aimed.append(hand)
+        if aimed and not self.pet.hovered:
+            self.backend.haptic(aimed[0], 0.02, 0.4)
+        self.pet.hovered = bool(aimed)
+        return aimed
 
     def _toggle_window(self, hand: str) -> None:
         if self.panel.is_open:

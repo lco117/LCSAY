@@ -33,6 +33,10 @@ SCALE = 2
 DISTANCE = 1.0
 #: 气泡里的话留多久（秒）：下一句来了就换掉
 HOLD_S = 60.0
+#: 手柄指着它时放大多少（游戏里没有激光线，靠这个知道指中了）
+HOVER_SCALE = 1.18
+#: 指中之后判定范围也放宽这么多：手轻微晃动不会忽大忽小
+HOVER_SLACK = 1.3
 #: 两次传图至少隔这么久
 REFRESH_S = 1 / 15
 
@@ -51,6 +55,7 @@ class VrPet(QObject):
         self.brain.wander = self.brain.gravity = False
         self.bubble: PetBubble | None = None
         self.text = ""
+        self.hovered = False
         self.channel = "note"
         self._until = 0.0
         self._shown = False
@@ -129,20 +134,23 @@ class VrPet(QObject):
         if not self._shown:
             return False
         s = self.ctx.settings
+        size = s.vr_pet_size * (HOVER_SLACK if self.hovered else 1.0)
         panel = geometry.Panel(
             geometry.compose(hmd, geometry.offset(s.vr_pet_x, -s.vr_pet_drop, -DISTANCE)),
-            s.vr_pet_size, s.vr_pet_size * PET_H / PET_W)
+            size, size * PET_H / PET_W)
         return panel.hit(origin, direction) is not None
 
     # ---------- 每帧 ----------
-    def image(self, pose: Any, text: str) -> QImage:
+    def image(self, pose: Any, text: str, hovered: bool = False) -> QImage:
         image = QImage(CANVAS_W * SCALE, CANVAS_H * SCALE,
                        QImage.Format.Format_RGBA8888_Premultiplied)
         image.fill(Qt.GlobalColor.transparent)
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.scale(SCALE, SCALE)
-        art.draw(painter, QRectF((CANVAS_W - PET_W) / 2, BUBBLE_H, PET_W, PET_H), pose)
+        grow = HOVER_SCALE if hovered else 1.0      # 脚底不动，往上长（画布下沿没有余量）
+        art.draw(painter, QRectF((CANVAS_W - PET_W * grow) / 2, CANVAS_H - PET_H * grow,
+                                 PET_W * grow, PET_H * grow), pose)
         if text:
             if self.bubble is None:
                 self.bubble = PetBubble()
@@ -175,7 +183,7 @@ class VrPet(QObject):
             self.brain.tick(now, dt, Area(0, 0, 0, 0))
             self.brain.x = self.brain.y = 0.0
             text = self.text if now < self._until and self.ctx.settings.pet_bubble else ""
-            key = (self.brain.pose(now), text)
+            key = (self.brain.pose(now), text, self.hovered)
             if key != self._drawn:
                 self.submit(self.handle, "pet", self.image(*key))
                 self._drawn = key
