@@ -71,9 +71,9 @@ otherwise), nor user files such as `portable.txt`.
 
 - Pick "source → target" right on the two channel cards; it applies from the next sentence and is
   the same setting as on the Translate and Speech pages.
-- The bubble in the middle shows only your own speech: text appears while you talk (the faded
-  part is still a guess), three dots while the translation is pending, then exactly what others
-  see; under the bubble are the character count (limit 144) and the page number when paged.
+- The bubble in the middle shows exactly the text VRChat is showing right now. Speaking does not
+  clear it; what is being recognized or translated appears below it. Long sentences turn pages
+  along with VRChat, with the character count (limit 144) and page number underneath.
 - The bars next to the bubble are a live spectrum of your microphone (low frequencies on the
   left); they move only while recording. If they stay flat while you talk, the device is
   probably wrong.
@@ -120,6 +120,12 @@ Microsoft too.
 Live-caption previews are rate-limited by default according to recognition time (at most about 20%
 of the time on vulkan, 35% on cpu / SenseVoice) so games drop fewer frames; each finished sentence
 is still decoded in full. For a fixed refresh interval, turn on “Unthrottled captions (advanced)”.
+
+### Translation format
+
+"Translation format" on the Translation service page is a row of four buttons: **translation (original) /
+translation only / original (translation) / original only**. With "original only" your own speech is not
+translated or sent to any translation service; the speaker channel and screen translation work as before.
 
 ### Translation table
 

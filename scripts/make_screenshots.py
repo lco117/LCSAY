@@ -232,12 +232,18 @@ def main() -> int:
     from PySide6.QtCore import QEventLoop, Qt, QTimer
     from PySide6.QtWidgets import QApplication, QLabel, QScrollArea
 
+    from lcsay import audio_process
     from lcsay.i18n import tr
     from lcsay.probes import OK, Probe
     from lcsay.ui.app import LcsayQtApp
     from lcsay.ui.overlay_bar import OverlayBar
     from lcsay.ui.pin_window import PinWindow
     from lcsay.ui.theme import tokens_for
+
+    # 「监听来源」列的是本机开着的窗口（带标题），别进截图
+    windows = [("VRChat.exe", "VRChat"), ("msedge.exe", "Microsoft Edge")]
+    audio_process.list_window_apps = lambda: windows
+    audio_process.find_pid = lambda _exe: None
 
     app = QApplication.instance() or QApplication(sys.argv[:1])
     settings = _settings(args.lang)
