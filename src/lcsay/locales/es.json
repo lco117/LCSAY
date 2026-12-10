@@ -1388,5 +1388,9 @@
  "版权归原作者，使用前请确认许可。": "Los derechos son de sus autores; comprueba la licencia antes de usarlos.",
  "拖动排序": "Arrastra para ordenar",
  "播放": "Reproducir",
- "文件丢失，请删除后重新导入": "Falta el archivo. Elimínalo e impórtalo de nuevo."
+ "文件丢失，请删除后重新导入": "Falta el archivo. Elimínalo e impórtalo de nuevo.",
+ "点击改名": "Haz clic para renombrar",
+ "按组合键。Esc 取消，Delete 清空。": "Pulsa una combinación. Esc cancela, Supr borra.",
+ "热键：{key}": "Atajo: {key}",
+ "设置热键": "Asignar atajo"
 }

@@ -254,3 +254,49 @@ def test_per_sound_volume_is_clamped_multiplied_and_changes_live():
     pad.set_volume("a", 1.0)                                  # 放着的时候改，立刻生效
     streams[0].callback(out, 240, None, None)
     assert np.allclose(out, 0.25)
+
+
+def test_playing_another_pauses_the_current_one():
+    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"},
+                                 {"id": "b", "file": "b.wav", "name": "钟"}],
+                 soundpad_output="X", soundpad_monitor=False)
+    pad, streams = make_pad(s)
+    pad.play("a")
+    assert wait(lambda: pad.state("a")[0] == "playing")
+    pad.play("b")
+    assert wait(lambda: pad.state("b")[0] == "playing")
+    assert pad.state("a")[0] == "paused"
+    pad.toggle("a")                                  # 接着放 a：b 让出来
+    assert (pad.state("a")[0], pad.state("b")[0]) == ("playing", "paused")
+    pad.play("a")                                    # 再按一次热键：从头放，不叠两层
+    assert wait(lambda: len(streams) == 3)
+    assert streams[0].closed
+    pad.stop_all()
+
+
+def test_drag_reorders_and_menu_holds_hotkey_and_delete(qtbot):
+    pytest.importorskip("PySide6")
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.sounds import SoundsPage
+
+    ctx = AppContext(Settings(soundpad_items=[
+        {"id": c, "file": f"{c}.wav", "name": c * 40, "hotkey": ""} for c in "abc"]))
+    page = SoundsPage(ctx, next(p for p in PAGES if p.key == "sounds"))
+    qtbot.addWidget(page)
+    page.resize(900, 900)
+    page.show()
+    qtbot.wait(50)
+    last = page.rows[2]
+    bottom = last.mapToGlobal(last.rect().center()).y()
+    first = page.rows[0]
+    page._drag_start("a", first.mapToGlobal(first.rect().center()).y())
+    page._drag(bottom)
+    page._drop_done()
+    assert [i["id"] for i in ctx.settings.soundpad_items] == ["b", "c", "a"]
+    qtbot.wait(250)
+    assert [page.list_box.indexOf(r) for r in page.rows] == [0, 1, 2]
+    menu = page._menu("a", page.rows[0])
+    assert len(menu.actions()) == 2
+    menu.actions()[1].trigger()
+    assert [i["id"] for i in ctx.settings.soundpad_items] == ["b", "c"]

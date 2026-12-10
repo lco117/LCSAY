@@ -1388,5 +1388,9 @@
  "版权归原作者，使用前请确认许可。": "Urheberrecht liegt bei den Urhebern; prüfe vor der Nutzung die Lizenz.",
  "拖动排序": "Zum Sortieren ziehen",
  "播放": "Abspielen",
- "文件丢失，请删除后重新导入": "Datei fehlt. Löschen und neu importieren."
+ "文件丢失，请删除后重新导入": "Datei fehlt. Löschen und neu importieren.",
+ "点击改名": "Zum Umbenennen klicken",
+ "按组合键。Esc 取消，Delete 清空。": "Tastenkombination drücken. Esc bricht ab, Entf löscht.",
+ "热键：{key}": "Hotkey: {key}",
+ "设置热键": "Hotkey festlegen"
 }

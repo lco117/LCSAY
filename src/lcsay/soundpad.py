@@ -3,7 +3,7 @@
 软件不带任何音效：文件由用户导入，复制进数据目录的 `sounds/`（原文件之后删了也不影响）。
 一条音效 = `{"id", "name", "file", "hotkey"}`，列表存在设置里的 `soundpad_items`。
 播放走 WASAPI（和朗读一样，采样率交给系统换算），可以同时放到两个设备：
-一个给对方听（通常是 VB-CABLE），一个自己监听。多个音效可以叠着放。
+一个给对方听（通常是 VB-CABLE），一个自己监听。同一时间只有一条在响：放新的一条，别的在放的会暂停。
 """
 
 from __future__ import annotations
@@ -286,6 +286,7 @@ class SoundPad:
             if self.on_error is not None:
                 self.on_error(self.last_error)
             return
+        self._make_way(item["id"])
         opened = 0
         for device in self.targets():
             try:
@@ -328,12 +329,26 @@ class SoundPad:
         for voice in self._of(ident):
             voice.volume = master * clamp_volume(volume)
 
+    def _make_way(self, ident: str) -> None:
+        """要出声的是 ident：别的暂停住；它自己上一遍收掉，从头放。"""
+        with self._lock:
+            old = [v for v in self._voices if v.ident == ident]
+            self._voices = [v for v in self._voices if v.ident != ident and not v.done]
+            for voice in self._voices:
+                voice.paused = True
+        for voice in old:
+            voice.close()
+
     def toggle(self, ident: str) -> bool:
         """▶ 按钮：没在放就放；在放就暂停；暂停着就接着放。"""
         voices = self._of(ident)
         if not voices:
             return self.play(ident)
         pause = not all(v.paused for v in voices)
+        if not pause:                       # 接着放这一条：别的让出来
+            with self._lock:
+                for other in self._voices:
+                    other.paused = True
         for voice in voices:
             voice.paused = pause
         return True

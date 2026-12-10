@@ -6,7 +6,7 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import Qt, QTimer
+from PySide6.QtCore import QEasingCurve, QEvent, QPoint, QPropertyAnimation, Qt, QTimer
 from PySide6.QtGui import QKeyEvent
 from PySide6.QtWidgets import (
     QFileDialog,
@@ -14,8 +14,10 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QProgressBar,
     QPushButton,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -34,6 +36,8 @@ from ..theme import current_tokens
 from ..widgets.controls import Combo
 from . import Page, PageSpec
 
+SLIDE_MS = 150                          # 拖拽换位的滑动时长
+
 
 class HotkeyButton(QPushButton):
     """一个按钮：点一下进入录制，按下组合键就记下来；Esc 取消，Delete / Backspace 清空。"""
@@ -46,6 +50,7 @@ class HotkeyButton(QPushButton):
         self._show()
         self.clicked.connect(self._start)
         self.on_change: Callable[[str], None] | None = None
+        self.on_done: Callable[[], object] | None = None
 
     def _show(self) -> None:
         if self.recording:
@@ -65,6 +70,8 @@ class HotkeyButton(QPushButton):
             if self.on_change is not None:
                 self.on_change(spec)
         self._show()
+        if self.on_done is not None:
+            self.on_done()
 
     def focusOutEvent(self, event) -> None:
         if self.recording:
@@ -98,12 +105,12 @@ class HotkeyButton(QPushButton):
 
 
 class DragHandle(QLabel):
-    """行首的拖拽手柄：按住上下拖就换顺序。"""
+    """行首的拖拽手柄：按住上下拖就换顺序。三个回调拿到的都是屏幕 y 坐标。"""
 
-    def __init__(self, on_move: Callable[[int], None], on_drop: Callable[[], None],
-                 parent: QWidget | None = None) -> None:
+    def __init__(self, on_press: Callable[[int], None], on_move: Callable[[int], None],
+                 on_drop: Callable[[], None], parent: QWidget | None = None) -> None:
         super().__init__(parent)
-        self._on_move, self._on_drop = on_move, on_drop
+        self._on_press, self._on_move, self._on_drop = on_press, on_move, on_drop
         self.setPixmap(icons.icon("grip", current_tokens().dim, 16, 2.8).pixmap(16, 16))
         self.setFixedSize(20, 28)
         self.setAlignment(Qt.AlignmentFlag.AlignCenter)
@@ -113,6 +120,7 @@ class DragHandle(QLabel):
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self.setCursor(Qt.CursorShape.ClosedHandCursor)
+            self._on_press(round(event.globalPosition().y()))
 
     def mouseMoveEvent(self, event) -> None:
         if event.buttons() & Qt.MouseButton.LeftButton:
@@ -121,6 +129,82 @@ class DragHandle(QLabel):
     def mouseReleaseEvent(self, event) -> None:
         self.setCursor(Qt.CursorShape.OpenHandCursor)
         self._on_drop()
+
+
+class NameField(QStackedWidget):
+    """名字：平时是一行字，放不下以「…」结尾；点一下才变成输入框。"""
+
+    def __init__(self, name: str, on_rename: Callable[[str], None],
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self.name = name
+        self._on_rename = on_rename
+        self.setFixedSize(200, 30)
+        self.label = QLabel(self)
+        self.label.setCursor(Qt.CursorShape.IBeamCursor)
+        self.label.installEventFilter(self)
+        self.edit = QLineEdit(self)
+        self.edit.setMaxLength(soundpad.NAME_MAX)
+        self.edit.editingFinished.connect(self.commit)
+        self.edit.installEventFilter(self)
+        self.addWidget(self.label)
+        self.addWidget(self.edit)
+        self._show_name()
+
+    def _show_name(self) -> None:
+        self.label.setText(self.label.fontMetrics().elidedText(
+            self.name, Qt.TextElideMode.ElideRight, self.width() - 8))
+        self.label.setToolTip(f"{self.name}\n{tr('点击改名')}")
+
+    def start(self) -> None:
+        self.edit.setText(self.name)
+        self.setCurrentWidget(self.edit)
+        self.edit.setFocus()
+        self.edit.selectAll()
+
+    def commit(self) -> None:
+        if self.currentWidget() is not self.edit:
+            return
+        text = self.edit.text().strip()
+        self.setCurrentWidget(self.label)
+        if text and text != self.name:
+            self.name = text
+            self._on_rename(text)
+        self._show_name()
+
+    def changeEvent(self, event) -> None:
+        super().changeEvent(event)
+        if event.type() in (QEvent.Type.FontChange, QEvent.Type.StyleChange) and hasattr(
+                self, "edit"):
+            self._show_name()                    # 样式表换了字体，省略号的位置要重算
+
+    def eventFilter(self, obj, event) -> bool:
+        if obj is self.label and event.type() == QEvent.Type.MouseButtonRelease:
+            self.start()
+            return True
+        if (obj is self.edit and event.type() == QEvent.Type.KeyPress
+                and event.key() == Qt.Key.Key_Escape):
+            self.setCurrentWidget(self.label)    # Esc：不改
+            return True
+        return super().eventFilter(obj, event)
+
+
+class HotkeyPopup(QFrame):
+    """「设置热键」弹出的小框：一打开就在录，录完自己关。"""
+
+    def __init__(self, spec: str, on_change: Callable[[str], None],
+                 parent: QWidget | None = None) -> None:
+        super().__init__(parent, Qt.WindowType.Popup)
+        self.setProperty("role", "popover")
+        lay = QVBoxLayout(self)
+        lay.setContentsMargins(12, 10, 12, 10)
+        hint = QLabel(tr("按组合键。Esc 取消，Delete 清空。"), self)
+        hint.setProperty("role", "hint")
+        self.button = HotkeyButton(spec, self)
+        self.button.on_change = on_change
+        self.button.on_done = self.close
+        lay.addWidget(hint)
+        lay.addWidget(self.button)
 
 
 #: 推荐的音效站（只给链接，软件不托管、不推荐具体某条音效）
@@ -203,6 +287,9 @@ class SoundsPage(Page):
         self.live: dict[str, tuple[QToolButton, QProgressBar, QLabel, VolumeButton]] = {}
         self._shown_state: dict[str, tuple[str, int, float]] = {}
         self._order: list[str] = []
+        self._dragging: str | None = None
+        self._slots: list[QPoint] = []           # 拖动开始时各个位置的左上角
+        self._grab = 0                           # 鼠标按在被拖那一行里的高度
         self._timer = QTimer(self)
         self._timer.setInterval(80)
         self._timer.timeout.connect(self._tick)
@@ -288,6 +375,7 @@ class SoundsPage(Page):
             row.setParent(None)
             row.deleteLater()
         self.rows.clear()
+        self._dragging = None
         for *_rest, volume in self.live.values():
             if volume.popup is not None:                  # 弹出的滑条挂在窗口上，一起收掉
                 volume.popup.deleteLater()
@@ -315,17 +403,15 @@ class SoundsPage(Page):
         line = QHBoxLayout(row)
         line.setContentsMargins(12, 6, 12, 6)
         line.setSpacing(10)
-        grip = DragHandle(lambda y, i=ident: self._drag(i, y), self._drop_done, row)
+        grip = DragHandle(lambda y, i=ident: self._drag_start(i, y), self._drag,
+                          self._drop_done, row)
         play = icon_button("play", tr("播放"), row)
         play.clicked.connect(lambda _c=False, i=ident: self.ctx.bridge.post(
             "sound_toggle", {"id": i}))
         if soundpad.missing(item):
             play.setEnabled(False)
             play.setToolTip(tr("文件丢失，请删除后重新导入"))
-        name = QLineEdit(item["name"], row)
-        name.setMaxLength(soundpad.NAME_MAX)
-        name.setFixedWidth(170)
-        name.editingFinished.connect(lambda i=ident, w=name: self._rename(i, w.text()))
+        name = NameField(item["name"], lambda text, i=ident: self._rename(i, text), row)
         bar = QProgressBar(row)
         bar.setRange(0, 1000)
         bar.setTextVisible(False)
@@ -335,17 +421,45 @@ class SoundsPage(Page):
         time.setProperty("role", "dim")
         volume = VolumeButton(item.get("volume", 1.0), row)
         volume.changed.connect(lambda v, i=ident: self._set_volume(i, v))
-        key = HotkeyButton(item["hotkey"], row)
-        key.on_change = lambda spec, i=ident: self._set_hotkey(i, spec)
-        delete = icon_button("close", tr("删除"), row)
-        delete.clicked.connect(lambda _c=False, i=ident: self._delete(i))
+        more = icon_button("more", tr("更多"), row)
+        more.clicked.connect(lambda _c=False, i=ident, b=more: self._open_menu(i, b))
         for widget in (grip, play, name):
             line.addWidget(widget)
         line.addWidget(bar, 1)
-        for widget in (time, volume, key, delete):
+        for widget in (time, volume, more):
             line.addWidget(widget)
         self.live[ident] = (play, bar, time, volume)
         return row
+
+    # ---------- 「…」菜单：热键、删除 ----------
+    def _menu(self, ident: str, anchor: QWidget) -> QMenu | None:
+        item = soundpad.find(self.ctx.settings.soundpad_items, ident)
+        if item is None:
+            return None
+        menu = QMenu(self)
+        label = (tr("热键：{key}", key=format_hotkey(item["hotkey"])) if item["hotkey"]
+                 else tr("设置热键"))
+        menu.addAction(label, lambda: self._record_hotkey(ident, anchor))
+        menu.addAction(tr("删除"), lambda: self._delete(ident))
+        return menu
+
+    def _open_menu(self, ident: str, anchor: QWidget) -> None:
+        menu = self._menu(ident, anchor)
+        if menu is not None:
+            menu.exec(anchor.mapToGlobal(anchor.rect().bottomLeft()))
+            menu.deleteLater()
+
+    def _record_hotkey(self, ident: str, anchor: QWidget) -> None:
+        item = soundpad.find(self.ctx.settings.soundpad_items, ident)
+        if item is None:
+            return
+        pop = HotkeyPopup(item["hotkey"], lambda spec: self._set_hotkey(ident, spec), self)
+        pop.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
+        pop.adjustSize()
+        corner = anchor.mapToGlobal(anchor.rect().bottomRight())
+        pop.move(corner.x() - pop.width(), corner.y())
+        pop.show()
+        pop.button._start()
 
     def _set_volume(self, ident: str, value: float) -> None:
         items = self.ctx.settings.soundpad_items
@@ -359,35 +473,70 @@ class SoundsPage(Page):
         self._store(items)
 
     # ---------- 拖拽排序 ----------
-    def _drag(self, ident: str, global_y: int) -> None:
-        """拖到哪一行的位置，就把这一行挪过去（只挪界面，松手才存）。"""
-        old = self._order.index(ident)
-        new = old
-        for n, row in enumerate(self.rows):
-            top = row.mapToGlobal(row.rect().topLeft()).y()
-            if (n < old and global_y < top + row.height() / 2) or (
-                    n > old and global_y > top + row.height() / 2):
-                new = n
-                if n < old:
-                    break
+    # 拖的时候不动布局：被拖的行跟着鼠标走，别的行滑到空出来的位置，松手落位后才改布局。
+    def _drag_start(self, ident: str, global_y: int) -> None:
+        self._settle()
+        self._dragging = ident
+        self._slots = [row.pos() for row in self.rows]
+        row = self.rows[self._order.index(ident)]
+        self._grab = row.mapFromGlobal(QPoint(0, global_y)).y()
+        row.raise_()
+
+    def _drag(self, global_y: int) -> None:
+        if self._dragging is None:
+            return
+        old = self._order.index(self._dragging)
+        row = self.rows[old]
+        top = row.parentWidget().mapFromGlobal(QPoint(0, global_y)).y() - self._grab
+        top = max(self._slots[0].y(), min(self._slots[-1].y(), top))
+        row.move(row.x(), top)
+        new = min(range(len(self._slots)), key=lambda n: abs(self._slots[n].y() - top))
         if new == old:
             return
-        row = self.rows.pop(old)
-        self.rows.insert(new, row)
+        self.rows.insert(new, self.rows.pop(old))
         self._order.insert(new, self._order.pop(old))
-        self.list_box.removeWidget(row)
-        self.list_box.insertWidget(new, row)
-        self.list_box.activate()
+        for n, other in enumerate(self.rows):
+            if other is not row:
+                self._slide(other, self._slots[n])
+
+    def _slide(self, row: QWidget, to: QPoint) -> None:
+        anim = row.findChild(QPropertyAnimation, "slide")
+        if anim is None:
+            anim = QPropertyAnimation(row, b"pos", row)
+            anim.setObjectName("slide")
+            anim.setDuration(SLIDE_MS)
+            anim.setEasingCurve(QEasingCurve.Type.OutCubic)
+        anim.stop()
+        anim.setStartValue(row.pos())
+        anim.setEndValue(to)
+        anim.start()
 
     def _drop_done(self) -> None:
+        if self._dragging is None:
+            return
+        index = self._order.index(self._dragging)
+        self._slide(self.rows[index], self._slots[index])
+        self._dragging = None
+        QTimer.singleShot(SLIDE_MS + 20, self, self._settle)
         items = self.ctx.settings.soundpad_items
         by_id = {i["id"]: i for i in items}
         ordered = [by_id[i] for i in self._order if i in by_id]
         if len(ordered) == len(items) and ordered != items:
             self._store(ordered)
 
+    def _settle(self) -> None:
+        """滑完了：把布局里的顺序改成界面上看到的顺序。"""
+        if self._dragging is not None:
+            return
+        for n, row in enumerate(self.rows):
+            if self.list_box.indexOf(row) != n:
+                self.list_box.removeWidget(row)
+                self.list_box.insertWidget(n, row)
+
     # ---------- 播放进度（图标换成暂停、进度条、时间） ----------
     def _tick(self) -> None:
+        if self._dragging is not None:
+            return                      # 拖动中别改文字，免得布局把行弹回原位
         pad = self.ctx.soundpad() if self.ctx.soundpad is not None else None
         items = {i["id"]: i for i in self.ctx.settings.soundpad_items}
         for ident, (play, bar, time, _volume) in self.live.items():
