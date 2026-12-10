@@ -266,3 +266,15 @@ def test_sidebar_scrolls_on_short_windows(qtbot):
     side.set_current(0, animate=False)
     assert bar.value() < GROUP_ROW
 
+
+def test_home_scrolls_instead_of_squashing(window, qtbot):
+    """窗口比内容矮时首页要滚，卡片保持自己的高度。"""
+    window.setMinimumSize(600, 400)
+    window.resize(1000, 460)
+    window.show()
+    home = window.current_page
+    bar = home.scroll_area.verticalScrollBar()
+    qtbot.waitUntil(lambda: bar.maximum() > 0)
+    card = home.speaker_card
+    assert card.height() >= card.minimumSizeHint().height()
+

@@ -277,6 +277,7 @@ def _icon_button(name: str, parent: QWidget) -> QToolButton:
 
 
 LANG_COMBO_MIN_W = 84
+TABLE_MIN_H = 240                 # 会话表格最少这么高；窗口再矮就整页滚动
 TEXT_GAP = 8                      # 通道卡里各行的间距
 QWIDGETSIZE_MAX = 16777215
 
@@ -394,7 +395,7 @@ class ChannelCard(QFrame):
 
 class HomePage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
-        super().__init__(ctx, spec, scrollable=False, parent=parent)
+        super().__init__(ctx, spec, parent=parent)
         ensure_controllers(ctx)
         assert ctx.session is not None
         self.session = ctx.session
@@ -694,6 +695,7 @@ class HomePage(Page):
                 header.resizeSection(column, max(width, needed))
         self.table.clicked.connect(self._on_row_clicked)
         self.table.viewport().installEventFilter(self)
+        self.table.setMinimumHeight(TABLE_MIN_H)
         self.body.addWidget(self.table, 1)
         # Ctrl+C 复制选中行：只绑在表格上，在搜索框里按 Ctrl+C 还是复制文字
         copy = QShortcut(QKeySequence.StandardKey.Copy, self.table)
