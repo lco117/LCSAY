@@ -33,10 +33,6 @@ RATE = 48000
 CHANNELS = 2
 FIND_INTERVAL_S = 1.0             # 目标程序没开时多久找一次
 
-_CLSID_ENUMERATOR = "{BCDE0395-E52F-467C-8E3D-C4579291692E}"
-_IID_ENUMERATOR = "{A95664D2-9614-4F35-A746-DE8DB63617E6}"
-_IID_SESSION_MANAGER2 = "{77AA99A0-1BD6-484F-8BC7-2C654C9A9B6F}"
-_IID_SESSION_CONTROL2 = "{BFB7FF88-7239-4FC9-8FA2-07C950BE9C6D}"
 _IID_AUDIO_CLIENT = "{1CB9AD4C-DBFA-4C32-B178-C2F568A703B2}"
 _IID_CAPTURE_CLIENT = "{C8ADBD64-E71E-48A0-A4DE-185C395CD317}"
 #: 完成回调要应答的几个接口：IUnknown、IActivateAudioInterfaceCompletionHandler、IAgileObject
@@ -139,72 +135,83 @@ def find_pid(exe: str) -> int | None:
     return min(roots) if roots else None
 
 
-def _session_pids() -> list[int]:
-    """所有播放设备上开着声音会话的进程号。"""
-    pids: list[int] = []
-    ole32 = ctypes.OleDLL("ole32")
-    with _com():
-        enumerator = ctypes.c_void_p()
-        ole32.CoCreateInstance(ctypes.byref(_guid(_CLSID_ENUMERATOR)), None, 23,
-                               ctypes.byref(_guid(_IID_ENUMERATOR)), ctypes.byref(enumerator))
-        devices = ctypes.c_void_p()
-        try:
-            _check(_call(enumerator, 3, ctypes.c_int, ctypes.c_uint, ctypes.c_void_p)(
-                0, 1, ctypes.byref(devices)), "EnumAudioEndpoints")
-            count = ctypes.c_uint()
-            _call(devices, 3, ctypes.c_void_p)(ctypes.byref(count))
-            for d in range(count.value):
-                device, manager, sessions = ctypes.c_void_p(), ctypes.c_void_p(), ctypes.c_void_p()
-                try:
-                    _call(devices, 4, ctypes.c_uint, ctypes.c_void_p)(d, ctypes.byref(device))
-                    if _call(device, 3, ctypes.c_void_p, ctypes.c_uint, ctypes.c_void_p,
-                             ctypes.c_void_p)(ctypes.byref(_guid(_IID_SESSION_MANAGER2)), 23,
-                                              None, ctypes.byref(manager)) < 0:
-                        continue
-                    if _call(manager, 5, ctypes.c_void_p)(ctypes.byref(sessions)) < 0:
-                        continue
-                    total = ctypes.c_int()
-                    _call(sessions, 3, ctypes.c_void_p)(ctypes.byref(total))
-                    for n in range(total.value):
-                        control, control2 = ctypes.c_void_p(), ctypes.c_void_p()
-                        try:
-                            _call(sessions, 4, ctypes.c_int, ctypes.c_void_p)(
-                                n, ctypes.byref(control))
-                            if _call(control, 0, ctypes.c_void_p, ctypes.c_void_p)(
-                                    ctypes.byref(_guid(_IID_SESSION_CONTROL2)),
-                                    ctypes.byref(control2)) < 0:
-                                continue
-                            pid = wintypes.DWORD()
-                            _call(control2, 14, ctypes.c_void_p)(ctypes.byref(pid))
-                            if pid.value:                 # 0 是系统提示音
-                                pids.append(pid.value)
-                        finally:
-                            _release(control2)
-                            _release(control)
-                finally:
-                    _release(sessions)
-                    _release(manager)
-                    _release(device)
-        finally:
-            _release(devices)
-            _release(enumerator)
-    return pids
+def _window_pids() -> list[tuple[int, str]]:
+    """任务栏上能看到的窗口（含最小化的）：(进程号, 标题)。收进托盘的不算。"""
+    user, dwm = ctypes.WinDLL("user32"), ctypes.WinDLL("dwmapi")
+    visit = ctypes.WINFUNCTYPE(wintypes.BOOL, wintypes.HWND, wintypes.LPARAM)
+    user.EnumWindows.argtypes = [visit, wintypes.LPARAM]
+    user.EnumChildWindows.argtypes = [wintypes.HWND, visit, wintypes.LPARAM]
+    user.IsWindowVisible.argtypes = [wintypes.HWND]
+    user.GetWindow.argtypes = [wintypes.HWND, wintypes.UINT]
+    user.GetWindow.restype = wintypes.HWND
+    user.GetWindowLongW.argtypes = [wintypes.HWND, ctypes.c_int]
+    user.GetWindowTextW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user.GetClassNameW.argtypes = [wintypes.HWND, wintypes.LPWSTR, ctypes.c_int]
+    user.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+    dwm.DwmGetWindowAttribute.argtypes = [wintypes.HWND, wintypes.DWORD, ctypes.c_void_p,
+                                          wintypes.DWORD]
+
+    def read(func, hwnd) -> str:
+        buffer = ctypes.create_unicode_buffer(256)
+        func(hwnd, buffer, len(buffer))
+        return buffer.value
+
+    def owner_pid(hwnd) -> int:
+        pid = wintypes.DWORD()
+        user.GetWindowThreadProcessId(hwnd, ctypes.byref(pid))
+        return pid.value
+
+    def hosted_pid(frame) -> int:
+        """应用商店程序的外框属于系统进程，里面那个子窗口才是它自己的；找不到返回 0。"""
+        found: list[int] = []
+
+        def child(hwnd, _param) -> bool:
+            if read(user.GetClassNameW, hwnd) == "Windows.UI.Core.CoreWindow":
+                found.append(owner_pid(hwnd))
+            return True
+
+        user.EnumChildWindows(frame, visit(child), 0)
+        return found[0] if found else 0
+
+    out: list[tuple[int, str]] = []
+
+    def top(hwnd, _param) -> bool:
+        title = read(user.GetWindowTextW, hwnd).strip()
+        if not title or not user.IsWindowVisible(hwnd):
+            return True
+        style = user.GetWindowLongW(hwnd, -20)                  # GWL_EXSTYLE
+        # 工具窗口、没要求上任务栏的从属窗口（弹框之类）
+        if style & 0x80 or (user.GetWindow(hwnd, 4) and not style & 0x40000):
+            return True
+        cloaked = wintypes.DWORD()
+        dwm.DwmGetWindowAttribute(hwnd, 14, ctypes.byref(cloaked), ctypes.sizeof(cloaked))
+        kind = read(user.GetClassNameW, hwnd)
+        if cloaked.value or kind in ("Progman", "WorkerW"):     # 别的虚拟桌面 / 挂起的、桌面本身
+            return True
+        pid = hosted_pid(hwnd) if kind == "ApplicationFrameWindow" else owner_pid(hwnd)
+        if pid:
+            out.append((pid, title))
+        return True
+
+    user.EnumWindows(visit(top), 0)
+    return out
 
 
-def list_audio_apps() -> list[str]:
-    """现在开着声音会话的程序名（去重、按名字排），不含自己。拿不到返回空列表。"""
+def list_window_apps() -> list[tuple[str, str]]:
+    """现在开着窗口的程序：(程序名, 一个窗口标题)，按名字排、不含自己。拿不到返回空列表。"""
     if not supported():
         return []
     try:
         table = _processes()
         mine = root_of(table, os.getpid())
-        names: dict[str, str] = {}
-        for pid in _session_pids():
+        apps: dict[str, tuple[str, str]] = {}
+        for pid, title in _window_pids():
             if pid in table and root_of(table, pid) != mine:
-                names.setdefault(table[pid][1].lower(), table[pid][1])
-        return sorted(names.values(), key=str.lower)
+                exe = table[pid][1]
+                apps.setdefault(exe.lower(), (exe, title))      # 靠前的窗口是最近用过的
+        return [apps[key] for key in sorted(apps)]
     except Exception as exc:  # noqa: BLE001
-        log.info("列举发声的程序失败：%s", exc)
+        log.info("列举开着窗口的程序失败：%s", exc)
         return []
 
 

@@ -63,16 +63,24 @@ def test_speaker_page_picks_a_program(qtbot, monkeypatch):
     from lcsay.ui.pages.speaker import SpeakerPage
 
     monkeypatch.setattr(audio_process, "supported", lambda: True)
-    monkeypatch.setattr(audio_process, "list_audio_apps", lambda: ["msedge.exe"])
+    windows = [("msedge.exe", "文档 - Microsoft Edge"), ("VRChat.exe", "VRChat")]
+    monkeypatch.setattr(audio_process, "list_window_apps", lambda: list(windows))
     monkeypatch.setattr(audio_process, "find_pid", lambda _n: None)
     ctx = AppContext(Settings())
     page = SpeakerPage(ctx, next(p for p in PAGES if p.key == "speaker"))
     qtbot.addWidget(page)
     combo = page.source_combo
     assert [combo.itemData(i) for i in range(combo.count())] == ["", "msedge.exe", "VRChat.exe"]
+    assert combo.itemText(1).endswith("文档 - Microsoft Edge")
+    assert "—" not in combo.itemText(2)             # 标题和程序名一样就不重复
     combo.setCurrentIndex(2)
     assert ctx.settings.speaker_process == "VRChat.exe"
     assert not page.speaker_device_combo.isEnabled()
     assert "VRChat" in page.speaker_device_label.text()
+    del windows[1]                                  # 选中的关掉了：还留在框里
+    page._fill_sources()
+    assert combo.currentData() == "VRChat.exe"
     combo.setCurrentIndex(0)
     assert ctx.settings.speaker_process == "" and page.speaker_device_combo.isEnabled()
+    page._fill_sources()                            # 没选中又没窗口：不列
+    assert [combo.itemData(i) for i in range(combo.count())] == ["", "msedge.exe"]

@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtCore import Slot
 from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
@@ -16,6 +18,21 @@ from ..widgets.controls import Combo
 from ..widgets.speaker_device import ToneButton, app_label, device_scan, speaker_combo
 from ..widgets.speaker_id import SpeakerIdCard
 from . import Page, PageSpec
+
+#: 下拉框里窗口标题最多露这么多字
+TITLE_MAX = 36
+
+
+class _SourceCombo(Combo):
+    """展开时现扫一遍窗口：刚打开的程序不用点「刷新」。"""
+
+    def __init__(self, parent: QWidget, refill: Callable[[], None]) -> None:
+        super().__init__(parent)
+        self._refill = refill
+
+    def showPopup(self) -> None:
+        self._refill()
+        super().showPopup()
 
 
 class SpeakerPage(Page):
@@ -55,7 +72,7 @@ class SpeakerPage(Page):
         device_row.setStretch(0, 1)
         self.source_combo = None
         if audio_process.supported():
-            self.source_combo = Combo(card)
+            self.source_combo = _SourceCombo(card, self._fill_sources)
             self.source_combo.setAccessibleName(tr("监听来源"))
             self.source_combo.currentIndexChanged.connect(self._source_chosen)
             form.add_row("监听来源", self.source_combo)
@@ -78,16 +95,22 @@ class SpeakerPage(Page):
         if combo is None:
             return
         wanted = self.ctx.settings.speaker_process
-        running = audio_process.list_audio_apps()
-        apps = {a.lower(): a for a in running}
-        for extra in ("VRChat.exe", wanted):          # VRChat 没开着也能先选上
-            if extra:
-                apps.setdefault(extra.lower(), extra)
+        titles = dict(audio_process.list_window_apps())
+        exes = list(titles)
+        # 记着的程序现在没窗口也得留着，不然框里显示的就不是实际在听的
+        if wanted and wanted.lower() not in {e.lower() for e in exes}:
+            exes.append(wanted)
         combo.blockSignals(True)
         combo.clear()
         combo.addItem(tr("整个系统声音"), "")
-        for exe in sorted(apps.values(), key=str.lower):
-            combo.addItem(tr("只听 {name}", name=app_label(exe)), exe)
+        for exe in sorted(exes, key=str.lower):
+            name, title = app_label(exe), titles.get(exe, "")
+            label = tr("只听 {name}", name=name)
+            if title and title.lower() != name.lower():
+                short = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
+                label = f"{label} — {short}"
+            # 存着的名字大小写可能和现在的不一样
+            combo.addItem(label, wanted if exe.lower() == wanted.lower() else exe)
         combo.setCurrentIndex(max(0, combo.findData(wanted)))
         combo.blockSignals(False)
         self.speaker_device_combo.setEnabled(not wanted)

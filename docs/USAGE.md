@@ -181,9 +181,9 @@ resized and restyled from its gear menu; gear, copy and close appear while the m
 
 ![Speaker window](assets/speaker-window-en.png)
 
-The switch is remembered between launches. "Listen to" defaults to all system audio; pick one program (for example
-`VRChat.exe`) to hear only that, leaving music and voice apps out. The program has to be running to be listed, and is
-picked up again after a restart. Needs Windows 10 2004 or later.
+The switch is remembered between launches. "Listen to" defaults to all system audio; the list shows the programs that
+currently have a window (minimized counts, hidden in the tray does not). Pick one to hear only that, leaving music and
+voice apps out; it is picked up again after a restart. Needs Windows 10 2004 or later.
 
 ### Session history and speaker identification
 
