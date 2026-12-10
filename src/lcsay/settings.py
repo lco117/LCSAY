@@ -792,6 +792,11 @@ class Settings:
     vr_speaker_mode: str = "off"
     vr_speaker_width: float = 0.35      # 米
     vr_speaker_pose: dict = field(default_factory=dict)  # 拖过的位置：{显示位置: 12 个数}
+    vr_window_enabled: bool = True      # 手举过头顶 + 扳机 = 游戏里叫出软件窗口
+    vr_pet_enabled: bool = False        # VR 视野里常驻吉祥物译译
+    vr_pet_size: float = 0.12           # 米（它本身的宽度，气泡不算）
+    vr_pet_x: float = -0.3              # 米，往右为正
+    vr_pet_drop: float = 0.22           # 米，低于视线中心
     chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_hold_s: float = 8.0             # 长条气泡停几秒；短的按长度缩到 3 秒
@@ -1014,6 +1019,9 @@ class Settings:
         self.vr_bar_distance = _clampf(self.vr_bar_distance, 0.5, 3.0)
         self.vr_ocr_radius = _clampf(self.vr_ocr_radius, 0.08, 0.3)
         self.vr_speaker_width = _clampf(self.vr_speaker_width, 0.15, 1.2)
+        self.vr_pet_size = _clampf(self.vr_pet_size, 0.05, 0.3)
+        self.vr_pet_x = _clampf(self.vr_pet_x, -0.7, 0.7)
+        self.vr_pet_drop = _clampf(self.vr_pet_drop, -0.4, 0.6)
         if self.ja_reading not in ("romaji", "kana"):
             self.ja_reading = "romaji"
         self.ja_overrides = str(self.ja_overrides or "")

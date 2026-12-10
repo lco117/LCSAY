@@ -54,6 +54,16 @@ def bubble_seconds(text: str) -> float:
     return min(10.0, 3.0 + len(text) / 9.0)
 
 
+def chatbox_text(ctx: AppContext, item: dict) -> str:
+    """这一句在 VRChat 里实际显示的那串字（和首页气泡同一个取法）。"""
+    boxes = [b for b in item.get("chatbox") or [] if isinstance(b, dict) and b.get("args")]
+    if boxes:                                   # 翻页时屏幕上停着的是最后一页
+        return str(boxes[-1]["args"][0])
+    src, dst = str(item.get("src") or ""), str(item.get("dst") or "")
+    preview = ctx.engine.preview_messages([(dst, src)]) if ctx.engine is not None else []
+    return preview[-1] if preview else dst
+
+
 class PetController(QObject):
     #: 右键菜单、双击要用到的外部动作
     open_window = Signal()
@@ -316,14 +326,7 @@ class PetController(QObject):
                 self.say(str(data["message"])[:120], seconds=5.0)
 
     def chatbox_text(self, item: dict) -> str:
-        """这一句在 VRChat 里实际显示的那串字（和首页气泡同一个取法）。"""
-        boxes = [b for b in item.get("chatbox") or [] if isinstance(b, dict) and b.get("args")]
-        if boxes:                               # 翻页时屏幕上停着的是最后一页
-            return str(boxes[-1]["args"][0])
-        src, dst = str(item.get("src") or ""), str(item.get("dst") or "")
-        engine = self.ctx.engine
-        preview = engine.preview_messages([(dst, src)]) if engine is not None else []
-        return preview[-1] if preview else dst
+        return chatbox_text(self.ctx, item)
 
     def _count(self) -> None:
         self._said += 1

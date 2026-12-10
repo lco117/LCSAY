@@ -40,6 +40,21 @@ class VrPage(Page):
         form.hint("手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。")
         self.body.addWidget(card)
 
+        card = Card("游戏里叫出窗口", parent=self)
+        form = self._form(card)
+        form.check("vr_window_enabled", "手柄举过头顶扣扳机：叫出 / 收起软件窗口")
+        form.hint("不用开 SteamVR 菜单。指着扣扳机点按，按住上下拖可以滚动；开着译译时指着它扣扳机也行。游戏同样会收到这些扳机。")  # noqa: E501
+        self.body.addWidget(card)
+
+        card = Card("VR 里的译译", parent=self)
+        form = self._form(card)
+        form.check("vr_pet_enabled", "在视野里常驻吉祥物译译（只有自己看得到）")
+        form.slider("vr_pet_x", "左右位置", -0.7, 0.7, 0.02, lambda v: f"{v:+.2f} m")
+        form.slider("vr_pet_drop", "低于视线", -0.4, 0.6, 0.02, lambda v: f"{v:+.2f} m")
+        form.slider("vr_pet_size", "大小", 0.05, 0.3, 0.01, lambda v: f"{v:.2f} m")
+        form.hint("气泡里留着最后一句译文。要不要气泡、要不要显示对方的话，跟随「桌宠」页的设置。")
+        self.body.addWidget(card)
+
         card = Card("VR 框选翻译", parent=self)
         form = self._form(card)
         form.check("vr_ocr_enabled", "手柄举到额头前扣扳机：框选画面里的文字翻译")

@@ -2,6 +2,7 @@
 
 - 耳边 + 扳机：开始 / 结束说话（主热键）
 - 额头前 + 扳机：VR 里框选翻译
+- 头顶上方 + 扳机：在游戏里叫出 / 收起软件窗口
 
 坐标用 OpenVR 的约定：米；头显本地系 +x 右、+y 上、-z 前。
 """
@@ -17,6 +18,9 @@ HANDS = ("left", "right")
 EARS = ((-0.09, -0.03, 0.09), (0.09, -0.03, 0.09))
 #: 额头正前方：像手搭凉棚那样把手柄举到眉前
 FOREHEAD = (0.0, 0.05, -0.15)
+#: 头顶上方：把手举过头
+TOP = (0.0, 0.3, 0.0)
+TOP_RADIUS = 0.2
 #: 离开判定圈比进入宽这么多倍：手在边界上轻微晃动不会反复进出
 EXIT_RATIO = 1.3
 COOLDOWN_S = 0.8
@@ -26,6 +30,7 @@ FIRE = "fire"                  # 在判定圈里扣下了扳机
 
 EAR = "ear"
 BROW = "forehead"
+OVERHEAD = "top"
 
 Matrix34 = Sequence[Sequence[float]]
 Vec3 = Sequence[float]
@@ -52,6 +57,14 @@ def forehead_position(hmd: Matrix34) -> tuple[float, float, float]:
     return to_world(hmd, FOREHEAD)
 
 
+def top_position(hmd: Matrix34) -> tuple[float, float, float]:
+    return to_world(hmd, TOP)
+
+
+def top_distance(hmd: Matrix34, hand: Vec3) -> float:
+    return math.dist(top_position(hmd), tuple(hand))
+
+
 def ear_distance(hmd: Matrix34, hand: Vec3) -> float:
     return min(math.dist(ear, tuple(hand)) for ear in ear_positions(hmd))
 
@@ -61,14 +74,16 @@ def forehead_distance(hmd: Matrix34, hand: Vec3) -> float:
 
 
 class EarGesture:
-    """耳边与额头两个判定圈。`forehead_radius <= 0` 表示不认额头。
+    """耳边、额头、头顶三个判定圈。半径 `<= 0` 表示不认那一个。
 
-    两个圈有交叠时，手归「按半径折算更近」的那个，同一时刻只在一个圈里。
+    圈有交叠时，手归「按半径折算更近」的那个，同一时刻只在一个圈里。
     """
 
-    def __init__(self, radius: float = 0.22, forehead_radius: float = 0.0) -> None:
+    def __init__(self, radius: float = 0.22, forehead_radius: float = 0.0,
+                 top_radius: float = 0.0) -> None:
         self.radius = float(radius)
         self.forehead_radius = float(forehead_radius)
+        self.top_radius = float(top_radius)
         self.zone: dict[str, str | None] = dict.fromkeys(HANDS, None)
         self._pressed = dict.fromkeys(HANDS, False)
         self._last_fire = -math.inf
@@ -86,7 +101,8 @@ class EarGesture:
         best: tuple[float, str] | None = None
         for target, radius, distance in (
                 (EAR, self.radius, ear_distance),
-                (BROW, self.forehead_radius, forehead_distance)):
+                (BROW, self.forehead_radius, forehead_distance),
+                (OVERHEAD, self.top_radius, top_distance)):
             if radius <= 0:
                 continue
             limit = radius * (EXIT_RATIO if current == target else 1.0)

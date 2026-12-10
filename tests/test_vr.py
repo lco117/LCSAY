@@ -620,6 +620,58 @@ def test_speaker_window_is_findable_in_the_menu_when_not_listening(rig, ctx):
     assert ("visible", handle, True) in rig.backend.calls
 
 
+def _raise_hand_overhead(rig):
+    rig.backend.hands = {"left": FAR, "right": (0.0, 1.9, 0.0)}
+    rig.backend.pressed = {"left": False, "right": True}
+    rig.vr.frame()
+    rig.backend.hands = {"left": FAR, "right": FAR}
+    rig.backend.pressed = dict(NOTHING)
+
+
+def _point_at_window(rig, window, widget):
+    """让右手柄的射线正好打在 widget 中心。"""
+    panel = rig.vr.panel.panel
+    point = window.mapFromGlobal(widget.mapToGlobal(widget.rect().center()))
+    x = (point.x() / window.width() - 0.5) * panel.width
+    y = (0.5 - point.y() / window.height()) * panel.height
+    m = panel.matrix
+    at = [m[i][3] + m[i][0] * x + m[i][1] * y + m[i][2] * 0.5 for i in range(3)]
+    tilt = math.radians(POINTER_TILT_DEG)
+    c, s = math.cos(tilt), math.sin(tilt)
+    # 手柄绕 x 轴抬起同样的角度，下压之后正好垂直射向窗口
+    rig.backend.aims = {"left": None, "right": [[1, 0, 0, at[0]], [0, c, -s, at[1]],
+                                                  [0, s, c, at[2]]]}
+
+
+def test_window_can_be_summoned_and_clicked_in_game(rig, window, qtbot):
+    rig.vr.attach(window)
+    rig.vr.start()
+    _raise_hand_overhead(rig)
+    assert rig.vr.panel.is_open and (window.width(), window.height()) == VR_SIZE
+    rig.vr.frame()                                        # 叫出它的扳机已经松开
+    qtbot.wait(30)
+    _point_at_window(rig, window, window.sidebar.buttons[page_index("log")])
+    for pressed in (False, True, False):
+        rig.backend.pressed = {"left": False, "right": pressed}
+        rig.vr.frame()
+    assert window.current_page.spec.key == "log"
+    rig.backend.open = True                               # 打开 SteamVR 菜单就收掉
+    rig.vr.frame()
+    assert not rig.vr.panel.is_open and (window.width(), window.height()) == (1200, 820)
+
+
+def test_pet_shows_in_view_and_keeps_the_last_translation(rig, ctx):
+    ctx.settings.vr_pet_enabled = True
+    rig.vr.start()
+    pet = rig.vr.pet
+    ctx.bridge.engine_event.emit("published", {"channel": "mic", "src": "你好", "dst": "hello"})
+    rig.vr.frame()
+    assert pet.text and ("visible", pet.handle, True) in rig.backend.calls
+    ctx.settings.vr_pet_enabled = False
+    rig.vr.frame()
+    assert ("visible", pet.handle, False) in rig.backend.calls
+
+
 def test_dashboard_flow_through_controller(rig, window):
     rig.vr.attach(window)
     rig.vr.start()

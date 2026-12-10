@@ -18,13 +18,16 @@ from PySide6.QtWidgets import QWidget
 from ...i18n import tr
 from ...paths import asset_path, data_dir
 from ...probes import BAD, OK, WARN, Probe
+from ...vr import frame as geometry
 from ...vr import gesture, host
 from ...vr.openvr_api import OpenVrBackend
 from ..context import AppContext
 from .bar import VrBar
 from .mirror import BLOCKED, TOO_LONG, TextRequest, WindowMirror, apply_text
-from .ocr import VrOcr
+from .ocr import POINTER_TILT_DEG, VrOcr
+from .pet import VrPet
 from .speaker import VrSpeakerPanel
+from .window import VrWindow
 
 log = logging.getLogger("ui.vr")
 
@@ -71,6 +74,9 @@ class VrController(QObject):
         self.gesture = gesture.EarGesture(ctx.settings.vr_ear_radius)
         self.ocr = VrOcr(ctx, self._submit, clock=clock)
         self.speaker = VrSpeakerPanel(ctx, self._submit, clock=clock, parent=self)
+        self.pet = VrPet(ctx, self._submit, clock=clock, parent=self)
+        self.panel = VrWindow(self._submit, self._handle_pointer, clock=clock)
+        self._pulled: dict[str, bool] = {}      # 上一帧扳机状态
         self.started = False
         self._closed = False
         self._bar_handle = 0
@@ -112,6 +118,7 @@ class VrController(QObject):
         s = self.ctx.settings
         self.gesture.radius = s.vr_ear_radius
         self.gesture.forehead_radius = s.vr_ocr_radius if s.vr_ocr_enabled else 0.0
+        self.gesture.top_radius = gesture.TOP_RADIUS if s.vr_window_enabled else 0.0
         if not s.vr_enabled:
             self._detect.stop()
             self.disconnect_vr()
@@ -126,6 +133,8 @@ class VrController(QObject):
             self._guard(self._place_bar)
             self.bar.dirty = True
             self.speaker.apply()
+            if not s.vr_window_enabled:
+                self._guard(self.panel.close)
 
     def recenter_speaker(self) -> None:
         """VR 页「叫到面前」：固定在空间里的扬声器窗口重新摆到视线前方。"""
@@ -175,6 +184,8 @@ class VrController(QObject):
                                                          DASHBOARD_WIDTH_M)
             self.ocr.attach(backend, uploader)
             self.speaker.attach(backend)
+            self.pet.attach(backend)
+            self.panel.attach(backend)
             if self.mirror is not None:
                 self._push_dashboard(force=True)    # 先放一张，打开仪表盘时不是空白
         except Exception as exc:                # noqa: BLE001
@@ -209,6 +220,8 @@ class VrController(QObject):
         self._dash_image = None
         self.ocr.detach()
         self.speaker.detach()
+        self.pet.detach()
+        self.panel.detach()
         self._dash_shown = self._bar_shown = False
         if self.mirror is not None:
             self.mirror.leave()
@@ -242,36 +255,90 @@ class VrController(QObject):
             self._wait_exit = True
             self._set(Probe(WARN, tr("SteamVR 已退出")))
             return
+        if self.panel.is_open and backend.dashboard_open():
+            self.panel.close()                  # 菜单里有同一个窗口，别两处一起用
         self._dashboard()
         self._gesture()
         self._bar()
         self.speaker.step()
+        self.pet.step()
+        self._window_events()
 
     def _gesture(self) -> None:
         backend = self.backend
         s = self.ctx.settings
-        if not (s.vr_gesture_enabled or s.vr_ocr_enabled) or backend.dashboard_open():
+        wanted = (s.vr_gesture_enabled or s.vr_ocr_enabled or s.vr_window_enabled
+                  or self.panel.is_open)
+        if not wanted or backend.dashboard_open():
             self.gesture.reset()                # 仪表盘开着时扳机是用来点界面的
             return
         hmd, hands = backend.poses()
         triggers = backend.triggers()
+        pulled = [hand for hand, on in triggers.items() if on and not self._pulled.get(hand)]
+        self._pulled = dict(triggers)
         for event in self.gesture.update(hmd, hands, triggers, self.clock()):
             brow = event.target == gesture.BROW
-            if brow and not s.vr_ocr_enabled:
+            top = event.target == gesture.OVERHEAD
+            if brow and (not s.vr_ocr_enabled or self.panel.is_open):
                 continue
-            if not brow and (not s.vr_gesture_enabled or self.ocr.picking):
-                continue                        # 框选时扳机是拿来拖框的
+            if event.target == gesture.EAR and (
+                    not s.vr_gesture_enabled or self.ocr.picking or self.panel.is_open):
+                continue                        # 框选、点窗口时扳机另有用处
             if event.kind == gesture.ENTER:
                 backend.haptic(event.hand, 0.02, 0.4)
                 continue
             backend.haptic(event.hand, 0.12, 1.0)
+            if top:
+                self._toggle_window(event.hand)
+                return
             if brow:
                 log.info("VR 手势：%s 手额头前（框选翻译）", event.hand)
                 self.ocr.begin(event.hand)
-                return                          # 这一次扳机别再喂给框选
+                return                          # 这一次别再喂给框选
             log.info("VR 手势：%s 手", event.hand)
             self.ctx.bridge.post("toggle", {})
+        if pulled and hmd is not None and not self.ocr.picking and self._pet_clicked(hmd, pulled):
+            return
+        self.panel.step(triggers)
         self.ocr.step(triggers)
+
+    def _pet_clicked(self, hmd: list, pulled: list[str]) -> bool:
+        """指着译译扣扳机 = 叫出 / 收起窗口。"""
+        if not self.ctx.settings.vr_window_enabled:
+            return False
+        matrices = self.backend.hand_matrices()
+        for hand in pulled:
+            matrix = matrices.get(hand)
+            if matrix is None or self.panel.aim(matrix) is not None:
+                continue
+            if self.pet.hit(hmd, *geometry.pointer_ray(matrix, POINTER_TILT_DEG)):
+                self.backend.haptic(hand, 0.08, 0.8)
+                self._toggle_window(hand)
+                return True
+        return False
+
+    def _toggle_window(self, hand: str) -> None:
+        if self.panel.is_open:
+            self.panel.close()
+        elif self.mirror is not None and self.ocr.state != "picking":
+            log.info("VR：游戏里叫出窗口")
+            self.panel.open(self.mirror, hand)
+
+    def _window_events(self) -> None:
+        """游戏里那块窗口弹出的虚拟键盘，结果回在它自己的事件里。"""
+        if not self.panel.handle:
+            return
+        for event in self.backend.events(self.panel.handle):
+            if event[0] in ("key_done", "key_closed"):
+                self._keyboard_event(event[0])
+
+    def _keyboard_event(self, kind: str) -> bool:
+        request, self._keyboard = self._keyboard, None
+        if request is None or kind != "key_done":
+            return False
+        if not apply_text(request, self.backend.keyboard_text()):
+            self.ctx.flash(tr("没能写入：请检查输入的内容"))
+        return True
 
     def _submit(self, handle: int, key: str, image: QImage) -> None:
         """换一张画面。顺序不能动：写纹理 → 交给 SteamVR → 冲刷。"""
@@ -313,24 +380,21 @@ class VrController(QObject):
             if shown:
                 mirror.enter()
                 self._dash_at = 0.0
-            elif self._keyboard is None:        # 键盘开着时仪表盘可能短暂算作没显示
+            # 键盘开着时仪表盘可能短暂算作没显示；游戏里的窗口开着时镜像还要用
+            elif self._keyboard is None and not self.panel.is_open:
                 mirror.leave()
         touched = False
         for event in backend.events(self._dash_handle):
             kind = event[0]
             if kind in ("move", "down", "up"):
-                self._handle_pointer(kind, event[1], event[2])
+                self._handle_pointer(kind, event[1], event[2], self._dash_handle)
                 touched = kind != "move" or touched
             elif kind == "scroll":
                 mirror.scroll(event[1], event[2])
                 touched = True
             elif kind in ("key_done", "key_closed"):
-                request, self._keyboard = self._keyboard, None
-                if request is not None and kind == "key_done":
-                    if not apply_text(request, backend.keyboard_text()):
-                        self.ctx.flash(tr("没能写入：请检查输入的内容"))
-                    touched = True
-                if not shown:
+                touched = self._keyboard_event(kind) or touched
+                if not shown and not self.panel.is_open:
                     mirror.leave()
         self._dash_stale = self._dash_stale or touched
         wait = DASHBOARD_BUSY_S if self._dash_stale else DASHBOARD_S
@@ -339,7 +403,7 @@ class VrController(QObject):
             self._dash_stale = False
             self._push_dashboard()
 
-    def _handle_pointer(self, kind: str, x: float, y: float) -> None:
+    def _handle_pointer(self, kind: str, x: float, y: float, handle: int) -> None:
         assert self.mirror is not None
         result = self.mirror.pointer(kind, x, y)
         if result == BLOCKED:
@@ -348,7 +412,7 @@ class VrController(QObject):
             self.ctx.flash(tr("内容太长，请在电脑上编辑"))
         elif isinstance(result, TextRequest):
             self._keyboard = result
-            self.backend.show_keyboard(self._dash_handle, result.text, result.password,
+            self.backend.show_keyboard(handle, result.text, result.password,
                                        result.multiline, "LCSAY")
 
     # ---------- 收尾 ----------
@@ -362,6 +426,7 @@ class VrController(QObject):
         self.bar.close()
         self.ocr.close()
         self.speaker.close()
+        self.pet.close()
         try:
             self.ctx.saved.disconnect(self.apply)
         except (RuntimeError, TypeError):
