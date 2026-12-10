@@ -654,6 +654,8 @@ class Settings:
     pet_walk: bool = True                 # 闲着时走两步
     pet_gravity: bool = True              # 松手掉到任务栏上；关掉停在原地
     pet_bubble: bool = True               # 头顶气泡显示译文
+    pet_bubble_speaker: bool = False      # 话泡里也显示扬声器通道（别人说的话）的译文
+    pet_bubble_errors: bool = False       # 话泡里也显示报错和警告
     pet_hide_fullscreen: bool = True      # 有程序全屏时躲起来
     pet_bounce: float = 0.55              # 撞完还剩几成速度（0 不弹）
     pet_inertia: float = 0.6              # 甩出去滑多久：0 很快停，1 很久

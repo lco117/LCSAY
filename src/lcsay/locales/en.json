@@ -1400,5 +1400,8 @@
  "在本机接收 VRChat 发出的静音状态，下一次开关麦起生效。其它触发方式下不占端口。": "Receives your mute state from VRChat on this PC; applies from the next mute toggle. No port is used in other trigger modes.",
  "开着时 VRChat 自己找到本软件，能和面捕等其他 OSC 程序同时用。用 OSC 路由工具转发静音状态时才需要关掉、填固定端口。": "When on, VRChat finds this app by itself and it can run alongside face tracking and other OSC apps. Turn off and set a fixed port only if an OSC router forwards your mute state.",
  "翻页上限 / 长条秒数": "Max pages / long-bubble seconds",
- "一句译文太长时会拆成几条气泡轮流显示：翻页上限是最多分几条（再多就并进最后一条并截断）。长条秒数是约 140 字的气泡停多久，短的按长度缩到 3 秒。": "A long translation is split into several chat bubbles shown in turn. Max pages caps how many (the rest is merged into the last and cut). Long-bubble seconds is how long a ~140-character bubble stays; shorter ones scale down to 3 s."
+ "一句译文太长时会拆成几条气泡轮流显示：翻页上限是最多分几条（再多就并进最后一条并截断）。长条秒数是约 140 字的气泡停多久，短的按长度缩到 3 秒。": "A long translation is split into several chat bubbles shown in turn. Max pages caps how many (the rest is merged into the last and cut). Long-bubble seconds is how long a ~140-character bubble stays; shorter ones scale down to 3 s.",
+ "默认和 VRChat 气泡一致，只放你发出去的话。": "By default it matches the VRChat chatbox: only what you send.",
+ "也显示别人说的话（扬声器通道）": "Also show what others say (speaker channel)",
+ "也显示报错和警告": "Also show errors and warnings"
 }

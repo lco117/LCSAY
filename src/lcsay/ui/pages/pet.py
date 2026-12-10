@@ -87,6 +87,9 @@ class PetPage(Page):
         form.combo("pet_size", "大小", list(SIZE_LABELS), width=160,
                    on_change=lambda _v: self._sync())
         form.check("pet_bubble", "气泡里显示译文", on_change=lambda _on: self._sync())
+        form.hint("默认和 VRChat 气泡一致，只放你发出去的话。")
+        form.check("pet_bubble_speaker", "也显示别人说的话（扬声器通道）")
+        form.check("pet_bubble_errors", "也显示报错和警告")
         form.check("pet_walk", "到处走走", on_change=lambda _on: self._sync())
         form.check("pet_gravity", "站在任务栏上", on_change=lambda _on: self._sync())
         form.hint("关掉后拖到哪儿就停在哪儿。")

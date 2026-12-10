@@ -296,16 +296,20 @@ class PetController(QObject):
                 shown = self.chatbox_text(data)
                 self.brain.translated(now, channel, bubble_seconds(shown))
                 self.say(shown, "", channel)
-            else:
+            else:                               # 别人说的话：默认只做动作，不进话泡
                 self.brain.translated(now, channel, bubble_seconds(dst))
-                self.say(dst, src, channel)
+                if self.ctx.settings.pet_bubble_speaker:
+                    self.say(dst, src, channel)
             self._count()
         elif name == "chatbox_live":
             live = str(data.get("text") or "")
             if live:                            # 边说边翻：VRChat 里此刻显示什么，这里就是什么
                 self.say(live, "", "mic", seconds=4.0)
         elif name in ("untranslated", "error"):
-            self.brain.error(now)               # 只做表情：报错文字在状态栏，别像是发出去了
+            self.brain.error(now)               # 默认只做表情：报错文字在状态栏，别像是发出去了
+            if (name == "error" and data.get("message")
+                    and self.ctx.settings.pet_bubble_errors):
+                self.say(str(data["message"])[:120], seconds=5.0)
 
     def chatbox_text(self, item: dict) -> str:
         """这一句在 VRChat 里实际显示的那串字（和首页气泡同一个取法）。"""

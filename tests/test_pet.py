@@ -122,7 +122,8 @@ def test_off_by_default_makes_no_window(qtbot, tmp_path, monkeypatch):
 
 
 def test_translation_shows_in_the_bubble(qtbot, tmp_path, monkeypatch):
-    ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
+    ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True,
+                          pet_bubble_speaker=True)
     pet.sync()
     try:
         pet._on_event("published", {"channel": "speaker", "src": "こんばんは", "dst": "晚上好"})
@@ -149,6 +150,23 @@ def test_my_bubble_is_exactly_what_vrchat_shows(qtbot, tmp_path, monkeypatch):
         assert pet.bubble.text == "Bye (再见"
         pet._on_event("error", {"message": "翻译失败，改发原文"})    # 报错不进话泡
         assert pet.bubble.text == "Bye (再见"
+    finally:
+        pet.close()
+
+
+def test_bubble_extras_are_opt_in(qtbot, tmp_path, monkeypatch):
+    ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
+    pet.sync()
+    try:
+        pet._on_event("published", {"channel": "speaker", "src": "hi", "dst": "嗨"})
+        pet._on_event("error", {"message": "出错了"})
+        assert pet.bubble.isHidden()                     # 默认只有自己发出去的话
+        ctx.settings.pet_bubble_speaker = True
+        pet._on_event("published", {"channel": "speaker", "src": "hi", "dst": "嗨"})
+        assert pet.bubble.text == "嗨"
+        ctx.settings.pet_bubble_errors = True
+        pet._on_event("error", {"message": "出错了"})
+        assert pet.bubble.text == "出错了"
     finally:
         pet.close()
 

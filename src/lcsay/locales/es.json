@@ -1400,5 +1400,8 @@
  "在本机接收 VRChat 发出的静音状态，下一次开关麦起生效。其它触发方式下不占端口。": "Recibe en este PC el estado de silencio de VRChat; se aplica desde el siguiente cambio. En otros modos no se usa ningún puerto.",
  "开着时 VRChat 自己找到本软件，能和面捕等其他 OSC 程序同时用。用 OSC 路由工具转发静音状态时才需要关掉、填固定端口。": "Activado, VRChat encuentra la app solo y convive con el seguimiento facial y otros programas OSC. Desactívalo y fija un puerto solo si un router OSC reenvía el estado.",
  "翻页上限 / 长条秒数": "Máx. páginas / seg. de burbuja larga",
- "一句译文太长时会拆成几条气泡轮流显示：翻页上限是最多分几条（再多就并进最后一条并截断）。长条秒数是约 140 字的气泡停多久，短的按长度缩到 3 秒。": "Una traducción larga se divide en varias burbujas que se muestran por turnos. El máximo limita cuántas (el resto se junta en la última y se recorta). Los segundos son lo que dura una burbuja de unos 140 caracteres; las cortas bajan hasta 3 s."
+ "一句译文太长时会拆成几条气泡轮流显示：翻页上限是最多分几条（再多就并进最后一条并截断）。长条秒数是约 140 字的气泡停多久，短的按长度缩到 3 秒。": "Una traducción larga se divide en varias burbujas que se muestran por turnos. El máximo limita cuántas (el resto se junta en la última y se recorta). Los segundos son lo que dura una burbuja de unos 140 caracteres; las cortas bajan hasta 3 s.",
+ "默认和 VRChat 气泡一致，只放你发出去的话。": "Por defecto coincide con la burbuja de VRChat: solo lo que envías.",
+ "也显示别人说的话（扬声器通道）": "Mostrar también lo que dicen otros (canal de altavoz)",
+ "也显示报错和警告": "Mostrar también errores y avisos"
 }
