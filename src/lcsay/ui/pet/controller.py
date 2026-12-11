@@ -116,7 +116,7 @@ class PetController(QObject):
         if self.window is None:
             self._create()
             return
-        self.window.set_size(s.pet_size)
+        self.window.set_size(s.pet_size, self._screen_now)
         self.brain.size = (self.window.width(), self.window.height())
         if not s.pet_bubble:
             self.say("")
@@ -187,6 +187,8 @@ class PetController(QObject):
     def _area(self) -> Area:
         assert self.window is not None
         screen = self._screen()
+        self.window.set_size(self.ctx.settings.pet_size, screen)    # 换屏幕：大小跟着屏幕走
+        self.brain.size = (self.window.width(), self.window.height())
         rect = screen.availableGeometry() if screen else QRect(0, 0, 1280, 720)
         return Area(rect.left(), rect.top(), rect.left() + rect.width() - self.window.width(),
                     rect.top() + rect.height() - self.window.height())

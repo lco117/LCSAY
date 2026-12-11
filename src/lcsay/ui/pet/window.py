@@ -8,14 +8,26 @@ from __future__ import annotations
 import time
 
 from PySide6.QtCore import QPoint, QRect, QRectF, Qt, Signal
-from PySide6.QtGui import QColor, QFont, QFontMetrics, QMouseEvent, QPainter, QPainterPath, QPen
+from PySide6.QtGui import (
+    QColor,
+    QFont,
+    QFontMetrics,
+    QGuiApplication,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPen,
+    QScreen,
+)
 from PySide6.QtWidgets import QWidget
 
 from ...pet_brain import Pose
 from ..widgets.chatbox import BUBBLE_BG, BUBBLE_EDGE, FADED, RADIUS, TEXT
 from . import art
 
-SIZES = {"small": 92, "medium": 128, "large": 176}
+#: 宽度占所在屏幕高度的几分之几：分辨率、缩放不同的屏幕上看起来一样大
+SIZES = {"small": 0.09, "medium": 0.14, "large": 0.21}
+MIN_W = 80
 #: 摸头：这么久内左右来回这么多次
 STROKE_WINDOW_S = 1.3
 STROKE_TURNS = 3
@@ -26,8 +38,8 @@ _FLAGS = (Qt.WindowType.FramelessWindowHint | Qt.WindowType.Tool
           | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus)
 
 
-def size_for(name: str) -> tuple[int, int]:
-    width = SIZES.get(name, SIZES["medium"])
+def size_for(name: str, screen_height: int) -> tuple[int, int]:
+    width = max(MIN_W, round(screen_height * SIZES.get(name, SIZES["medium"])))
     return width, round(width * art.CANVAS.height() / art.CANVAS.width())
 
 
@@ -87,8 +99,10 @@ class PetWindow(QWidget):
         self._stroke = StrokeDetector()
         self.set_size(size)
 
-    def set_size(self, name: str) -> None:
-        self.setFixedSize(*size_for(name))
+    def set_size(self, name: str, screen: QScreen | None = None) -> None:
+        screen = screen or QGuiApplication.primaryScreen()
+        height = screen.availableGeometry().height() if screen is not None else 1040
+        self.setFixedSize(*size_for(name, height))
 
     def set_pose(self, pose: Pose) -> None:
         if pose != self.pose:

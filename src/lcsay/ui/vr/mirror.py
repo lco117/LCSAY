@@ -29,6 +29,8 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ..widgets.bubble import tips
+
 log = logging.getLogger("ui.vr.mirror")
 
 #: VR 里用的窗口尺寸：固定下来，字不会因为电脑上窗口拉得很大而变小
@@ -188,6 +190,12 @@ class WindowMirror:
         if popup is not None:
             self._keep_inside(popup)
             popup.render(painter, self.window.mapFromGlobal(popup.mapToGlobal(QPoint(0, 0))))
+        bubble = tips().bubble                  # 「?」和悬停说明是单独的小窗
+        if bubble.isVisible():
+            at = self.window.mapFromGlobal(bubble.mapToGlobal(QPoint(0, 0)))
+            x = max(0, min(at.x(), self.window.width() - bubble.width()))
+            y = max(0, min(at.y(), self.window.height() - bubble.height()))
+            bubble.render(painter, QPoint(x, y))
         painter.end()
         return image
 
