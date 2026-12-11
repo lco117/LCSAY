@@ -918,7 +918,7 @@ def _aim_at(u, v):
 def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
     from lcsay.ui.vr import ocr as vr_ocr
     from lcsay.vr.gesture import forehead_position
-    from lcsay.vr.openvr_api import OCR_KEY, RESULT_KEY
+    from lcsay.vr.openvr_api import OCR_KEY, RESULT_KEY, TOOL_KEY
 
     engine = FakeEngine()
     rig.ctx.engine = engine
@@ -966,6 +966,8 @@ def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
     engine.router.deliver("ocr", "你好", meta)
     qtbot.waitUntil(lambda: ocr.blocks and ocr.blocks[0].done, timeout=2000)
     assert ocr.blocks[0].translation == "你好"
+    tool = backend.keys[TOOL_KEY]
+    assert ("visible", tool, True) in backend.calls
     assert ("visible", result, True) in backend.calls
     assert ("visible", pick, False) in backend.calls
 
@@ -978,6 +980,62 @@ def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
     frame(pressed={"left": False, "right": True})          # 额头前再扣一次：收掉
     assert ocr.state == vr_ocr.IDLE
     assert ("visible", result, False) in backend.calls
+
+
+def _press_tool(rig, left_button):
+    """右手指着结果下面的按钮扣一次扳机。"""
+    ocr, backend = rig.vr.ocr, rig.backend
+    panel = ocr._tool
+    m = geometry.compose(HEAD, panel.matrix) if ocr._tool_on_head else panel.matrix
+    x = -panel.width / 4 if left_button else panel.width / 4
+    origin = [m[r][3] + m[r][0] * x + m[r][2] * 0.3 for r in range(3)]
+    aim = [[m[r][0], m[r][1], m[r][2], origin[r]] for r in range(3)]
+    for pressed in (False, True, False):
+        backend.pressed = {"left": False, "right": pressed}
+        backend.aims = {"left": None, "right": aim}
+        rig.now += 0.1
+        rig.vr.frame()
+
+
+def test_vr_ocr_buttons_switch_view_and_close(rig, qtbot):
+    from lcsay.ui.vr import ocr as vr_ocr
+    from lcsay.vr.openvr_api import RESULT_KEY, TOOL_KEY
+
+    rig.ctx.engine = engine = FakeEngine()
+    rig.vr.start()
+    backend, ocr = rig.backend, rig.vr.ocr
+    result, tool = backend.keys[RESULT_KEY], backend.keys[TOOL_KEY]
+    ocr.begin("right")
+    ocr._anchor, ocr._cursor = (0.2, 0.2), (0.6, 0.4)
+    ocr._release()
+    rig.now += 0.2
+    rig.vr.frame()
+    qtbot.waitUntil(lambda: ocr.state == vr_ocr.SHOWING, timeout=3000)
+    assert ("visible", tool, True) in backend.calls          # 还没译文也能关
+    engine.router.deliver("ocr", "你好", engine.fed[0][2])
+    qtbot.waitUntil(lambda: ocr.blocks[0].done, timeout=2000)
+
+    backend.calls.clear()
+    _press_tool(rig, left_button=True)                       # 换成浮窗
+    assert rig.ctx.settings.vr_ocr_view == "panel" and ocr.state == vr_ocr.SHOWING
+    assert ("absolute", result, vr_ocr.PANEL_WIDTH_M) in backend.calls
+    rig.ctx.settings.vr_ocr_panel_follow = True              # 设置页里改成跟头
+    backend.calls.clear()
+    rig.vr.frame()
+    assert any(c[0] == "head_at" and c[1] == result for c in backend.calls)
+    _press_tool(rig, left_button=True)                       # 换回贴原文
+    assert rig.ctx.settings.vr_ocr_view == "overlay"
+    _press_tool(rig, left_button=False)                      # 关闭
+    assert ocr.state == vr_ocr.IDLE
+    assert ("visible", result, False) in backend.calls and ("visible", tool, False) in backend.calls
+
+
+def test_floating_list_shows_source_and_translation():
+    from lcsay.ui.vr.ocr import PANEL_PIXELS, Block, paint_list
+
+    short = paint_list([Block(0, 0, 1, 1, "Hello", "你好", True)])
+    long = paint_list([Block(0, 0, 1, 1, "word " * 40, "字" * 60, True) for _ in range(12)])
+    assert short.width() == PANEL_PIXELS[0] and short.height() < long.height() <= PANEL_PIXELS[1]
 
 
 def test_stale_translation_is_ignored(rig, qtbot):

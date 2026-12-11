@@ -60,7 +60,10 @@ class VrPage(Page):
         form = self._form(card)
         form.check("vr_ocr_enabled", "手柄举到额头前扣扳机：框选画面里的文字翻译")
         form.spin("vr_ocr_radius", "额头前判定距离", 0.08, 0.3, 0.01, unit="米")
-        form.hint("用同一只手柄指着扣住扳机拖一个框，松开就识别。译文直接贴在原文上，转头、走动都留在原处；额头前再扣一次扳机收掉。")
+        form.combo("vr_ocr_view", "译文显示方式", [
+            ("overlay", "贴在原文上"), ("panel", "浮窗列表（不挡原文）")])
+        form.check("vr_ocr_panel_follow", "浮窗跟着头走")
+        form.hint("用同一只手柄指着扣住扳机拖一个框，松开就识别。结果下面有两个按钮：切换贴原文 / 浮窗、关闭；指着扣扳机点。额头前再扣一次扳机也能关掉。")  # noqa: E501
         form.hint("用的是「屏幕翻译」页的识别模型和源语言，没下载模型时先去那里下载。")
         self.body.addWidget(card)
 

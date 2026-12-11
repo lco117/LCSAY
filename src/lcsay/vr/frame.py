@@ -232,3 +232,15 @@ def surface_panel(shot: EyeShot, plane: tuple[float, float, float],
     local = [[x[r], y[r], normal[r], center[r]] for r in range(3)]
     uv = [((s - low_s) / width, (high_t - t) / height) for s, t in flat]
     return Panel(compose(shot.eye, local), width, height), uv
+
+
+def facing(head: Sequence[float], point: Sequence[float]) -> list[list[float]]:
+    """立在 `point`、面朝 `head` 的板的位姿（横轴保持水平）。"""
+    z = [head[i] - point[i] for i in range(3)]
+    size = math.sqrt(_dot(z, z)) or 1.0
+    z = [v / size for v in z]
+    x = [z[2], 0.0, -z[0]]                      # 上 × z
+    size = math.sqrt(_dot(x, x))
+    x = [v / size for v in x] if size > 1e-6 else [1.0, 0.0, 0.0]
+    y = (z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0])
+    return [[x[r], y[r], z[r], float(point[r])] for r in range(3)]

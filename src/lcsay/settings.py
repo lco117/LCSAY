@@ -804,6 +804,9 @@ class Settings:
     vr_ear_radius: float = 0.22         # 米
     vr_ocr_enabled: bool = True         # 手柄举到额头前 + 扳机 = VR 里框选翻译
     vr_ocr_radius: float = 0.15         # 米
+    #: 框选翻译的译文怎么显示："overlay" 贴在原文上；"panel" 另开浮窗列出来，不挡原文
+    vr_ocr_view: str = "overlay"
+    vr_ocr_panel_follow: bool = False  # 浮窗跟着头走（否则停在空间里）
     # 扬声器窗口：off | wrist（左手腕）| head（跟头）| world（固定在空间）
     vr_speaker_mode: str = "off"
     vr_speaker_width: float = 0.35      # 米
@@ -1041,6 +1044,8 @@ class Settings:
         self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)
         self.vr_bar_distance = _clampf(self.vr_bar_distance, 0.5, 3.0)
         self.vr_ocr_radius = _clampf(self.vr_ocr_radius, 0.08, 0.3)
+        if self.vr_ocr_view not in ("overlay", "panel"):
+            self.vr_ocr_view = "overlay"
         self.vr_speaker_width = _clampf(self.vr_speaker_width, 0.15, 1.2)
         self.vr_pet_size = _clampf(self.vr_pet_size, 0.05, 0.3)
         self.vr_window_width = _clampf(self.vr_window_width, 0.5, 2.4)

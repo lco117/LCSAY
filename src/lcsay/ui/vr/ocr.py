@@ -27,7 +27,7 @@ from ... import zhconv
 from ...i18n import tr
 from ...vr import depth
 from ...vr import frame as geometry
-from ...vr.openvr_api import OCR_KEY, RESULT_KEY
+from ...vr.openvr_api import OCR_KEY, RESULT_KEY, TOOL_KEY
 from ..context import AppContext
 
 log = logging.getLogger("ui.vr.ocr")
@@ -51,6 +51,16 @@ REFRESH_S = 1.0
 #: 译文板长边的像素范围
 RESULT_PIXELS = (512, 1600)
 ACCENT = QColor(80, 200, 255)
+OVERLAY, PANEL = "overlay", "panel"
+#: 浮窗列表：像素宽、最高多少、立在多远、实际多宽（米）
+PANEL_PIXELS = (640, 900)
+PANEL_DISTANCE_M, PANEL_WIDTH_M = 1.3, 0.6
+#: 浮窗跟头走时在头显前的位置（右、上、前，米）
+PANEL_ON_HEAD = (0.36, -0.12, -1.2)
+#: 结果下面那条按钮：像素大小、最远立在多远、每米距离对应多宽
+TOOL_SIZE = (360, 80)
+TOOL_DISTANCE_M, TOOL_WIDTH_PER_M = 1.1, 0.2
+SWITCH, CLOSE = "switch", "close"
 
 
 @dataclass
@@ -169,6 +179,74 @@ def _upright(transform: QTransform, box: QRectF) -> QRectF:
     return out
 
 
+def paint_list(blocks: list[Block]) -> QImage:
+    """浮窗：每段一条，上面小字原文、下面大字译文；装不下就整体缩字号。"""
+    width, limit = PANEL_PIXELS
+    pad = 22
+    flags = int(Qt.TextFlag.TextWordWrap) | int(Qt.AlignmentFlag.AlignLeft)
+    probe = QImage(1, 1, QImage.Format.Format_RGBA8888)
+    painter = QPainter(probe)
+    size = 28
+    while True:
+        small, large = QFont(), QFont()
+        small.setPixelSize(max(11, size * 2 // 3))
+        large.setPixelSize(size)
+        rows, total = [], float(pad)
+        for block in blocks:
+            for font, text, color in (
+                    (small, block.source, QColor(150, 158, 172)),
+                    (large, block.translation if block.done else "…", QColor(245, 247, 250))):
+                painter.setFont(font)
+                need = painter.boundingRect(QRectF(0, 0, width - 2 * pad, 10000), flags, text)
+                rows.append((font, text, color, total, need.height()))
+                total += need.height() + 2
+            total += size // 2
+        total += pad - size // 2
+        if total <= limit or size <= 14:
+            break
+        size -= 2
+    painter.end()
+    image = QImage(width, min(limit, max(80, round(total))), QImage.Format.Format_RGBA8888)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
+    painter.setPen(Qt.PenStyle.NoPen)
+    painter.setBrush(QColor(18, 20, 26, 225))
+    painter.drawRoundedRect(QRectF(image.rect()), 18, 18)
+    for font, text, color, top, height in rows:
+        painter.setFont(font)
+        painter.setPen(color)
+        painter.drawText(QRectF(pad, top, width - 2 * pad, height), flags, text)
+    painter.end()
+    return image
+
+
+def paint_tool(switch_label: str, close_label: str, hover: str) -> QImage:
+    image = QImage(*TOOL_SIZE, QImage.Format.Format_RGBA8888)
+    image.fill(Qt.GlobalColor.transparent)
+    painter = QPainter(image)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
+    font = QFont()
+    font.setPixelSize(30)
+    painter.setFont(font)
+    half = TOOL_SIZE[0] / 2
+    for index, (key, label) in enumerate(((SWITCH, switch_label), (CLOSE, close_label))):
+        rect = QRectF(index * half + 6, 8, half - 12, TOOL_SIZE[1] - 16)
+        painter.setPen(Qt.PenStyle.NoPen)
+        painter.setBrush(ACCENT if hover == key else QColor(18, 20, 26, 225))
+        painter.drawRoundedRect(rect, rect.height() / 2, rect.height() / 2)
+        painter.setPen(QColor(12, 14, 20) if hover == key else QColor(245, 247, 250))
+        font.setPixelSize(30)
+        painter.setFont(font)
+        while font.pixelSize() > 14 and painter.fontMetrics().horizontalAdvance(label) > rect.width() - 16:  # noqa: E501
+            font.setPixelSize(font.pixelSize() - 2)
+            painter.setFont(font)
+        painter.drawText(rect, int(Qt.AlignmentFlag.AlignCenter), label)
+    painter.end()
+    return image
+
+
 def _fit(painter: QPainter, font: QFont, text: str, rect: QRectF, flags: int,
          start: int) -> int:
     """能装进 `rect` 的最大字号（不小于 12）。"""
@@ -201,6 +279,17 @@ class VrOcr:
         self.note = ""
         self._pick_handle = 0
         self._result_handle = 0
+        self._tool_handle = 0
+        self._tool: geometry.Panel | None = None     # 按钮条（跟头时是相对头显的）
+        self._tool_on_head = False
+        self._tool_hover = ""
+        self._tool_sent_at = 0.0
+        self._pulled: dict[str, bool] = {}
+        self._view = OVERLAY
+        self._follow = False
+        self._head = (0.0, 0.0, 0.0)            # 抓图那一刻头在哪
+        self._plane: tuple[float, float, float] | None = None
+        self._source_size = (0, 0)              # 抓到的选区像素
         self._crop_size = (0, 0)
         self._result_size = (0, 0)
         self._transform: QTransform | None = None
@@ -220,6 +309,10 @@ class VrOcr:
 
     # ---------- 连接 ----------
     @property
+    def view(self) -> str:
+        return PANEL if str(getattr(self.ctx.settings, "vr_ocr_view", "")) == PANEL else OVERLAY
+
+    @property
     def picking(self) -> bool:
         return self.state in (PICKING, CAPTURING)
 
@@ -229,12 +322,14 @@ class VrOcr:
         self._result_handle = backend.create_overlay(RESULT_KEY, "LCSAY OCR result")
         backend.set_sort_order(self._pick_handle, 10)
         backend.set_sort_order(self._result_handle, 11)
+        self._tool_handle = backend.create_overlay(TOOL_KEY, "LCSAY OCR buttons")
+        backend.set_sort_order(self._tool_handle, 12)
         self._register()
 
     def detach(self) -> None:
         """断开 SteamVR：叠加层随连接一起没了，状态清空。"""
         self.backend = self.uploader = None
-        self._pick_handle = self._result_handle = 0
+        self._pick_handle = self._result_handle = self._tool_handle = 0
         self._reset()
 
     def _register(self) -> None:
@@ -304,6 +399,7 @@ class VrOcr:
             raise RuntimeError("头显没有跟踪")
         eye, tangents = backend.left_eye()
         shot = geometry.EyeShot.from_poses(hmd, eye, tangents)
+        self._head = (hmd[0][3], hmd[1][3], hmd[2][3])
         left = self._grab_eye(False)
         height, width = left.shape[:2]
         if geometry.eye_half(width, height, shot.aspect):
@@ -347,14 +443,56 @@ class VrOcr:
     def step(self, triggers: dict[str, bool]) -> None:
         if self.backend is None:
             return
-        if self.state == SHOWING and self._result_image is not None:
-            if self.clock() - self._sent_at >= REFRESH_S:
-                self._send_result()
+        if self.state == SHOWING:
+            self._show_step(triggers)
         elif self.state == CAPTURING:
             if self.clock() >= self._capture_at:
                 self._start()
         elif self.state == PICKING:
             self._pick(triggers)
+
+    def _show_step(self, triggers: dict[str, bool]) -> None:
+        pulled = {hand for hand, on in triggers.items() if on and not self._pulled.get(hand)}
+        self._pulled = dict(triggers)
+        if self._tool is None:                  # 没认出文字之类：只有一句提示
+            return
+        follow = bool(self.ctx.settings.vr_ocr_panel_follow)
+        if self.view != self._view or follow != self._follow:
+            self._layout()                      # 按钮或设置页里换了显示方式
+        hover, clicked = self._hover(pulled)
+        if clicked:
+            self.backend.haptic(clicked, 0.08, 0.8)
+            if hover == CLOSE:
+                self._reset()
+                return
+            self.ctx.settings.vr_ocr_view = OVERLAY if self.view == PANEL else PANEL
+            self.ctx.save_now()
+            self._layout()
+            return
+        if hover != self._tool_hover or self.clock() - self._tool_sent_at >= REFRESH_S:
+            self._tool_hover = hover
+            self._draw_tool()
+        if self._result_image is not None and self.clock() - self._sent_at >= REFRESH_S:
+            self._send_result()
+
+    def _hover(self, pulled: set[str]) -> tuple[str, str]:
+        """（指着哪个按钮, 刚在它上面扣扳机的那只手）。"""
+        assert self._tool is not None
+        panel = self._tool
+        if self._tool_on_head:
+            hmd, _hands = self.backend.poses()
+            if hmd is None:
+                return "", ""
+            panel = geometry.Panel(geometry.compose(hmd, panel.matrix), panel.width, panel.height)
+        hover = ""
+        for hand, matrix in self.backend.aim_matrices().items():
+            uv = None if matrix is None else panel.hit(*geometry.pointer_ray(matrix))
+            if uv is None:
+                continue
+            hover = SWITCH if uv[0] < 0.5 else CLOSE
+            if hand in pulled:
+                return hover, hand
+        return hover, ""
 
     def _pick(self, triggers: dict[str, bool]) -> None:
         if self.clock() - self._began_at > PICK_TIMEOUT_S:
@@ -531,8 +669,13 @@ class VrOcr:
         if not self.blocks:
             self._show_note(tr("这一块没认出文字"))
             return
-        self._place_result((int(width), int(height)), data.get("plane"))
-        self._show_note(tr("翻译中…"))
+        self._source_size = (int(width), int(height))
+        self._plane = data.get("plane")
+        self.note = tr("翻译中…")
+        self._draw_pick()
+        self.backend.set_visible(self._pick_handle, True)
+        self._pulled = {}
+        self._layout()
         engine = self.ctx.engine
         if engine is None:
             return
@@ -569,14 +712,99 @@ class VrOcr:
         self._transform = cast(QTransform, QTransform.quadToQuad(source, target))
         self.backend.place_absolute(self._result_handle, panel.matrix, panel.width)
 
+    def _layout(self) -> None:
+        """按现在的显示方式摆结果和按钮（识别完时、以及换方式时）。"""
+        shot = self._shot
+        assert shot is not None
+        self._view = self.view
+        self._follow = bool(self.ctx.settings.vr_ocr_panel_follow)
+        self._tool_on_head = False
+        if self._view == OVERLAY:
+            self._place_result(self._source_size, self._plane)
+            (u0, _), _, (u1, v1), _ = self._corners
+            self._place_tool(self._direction((u0 + u1) / 2, v1, below=0.07))
+            if not any(b.done for b in self.blocks):    # 还没译文：露着原文
+                self._result_image = None
+                self.backend.set_visible(self._result_handle, False)
+                self._draw_tool()
+                return
+        self._draw_result()
+
+    def _direction(self, u: float, v: float, below: float = 0.0,
+                   right: float = 0.0) -> tuple[float, float, float]:
+        """画面里 (u, v) 那个方向（可再往下、往右偏一点正切），眼睛本地系。"""
+        shot = self._shot
+        assert shot is not None
+        tx = shot.left + u * (shot.right - shot.left) + right
+        ty = -(shot.top + v * (shot.bottom - shot.top)) - below
+        return tx, ty, -1.0
+
+    def _world(self, direction: tuple[float, float, float],
+               distance: float) -> list[list[float]]:
+        """沿抓图时的某个方向走 `distance` 米处，立一块面朝人的板。"""
+        assert self._shot is not None
+        eye = self._shot.eye
+        length = math.sqrt(sum(v * v for v in direction))
+        point = [self._head[r] + sum(eye[r][c] * direction[c] for c in range(3))
+                 * distance / length for r in range(3)]
+        return geometry.facing(self._head, point)
+
+    def _place_tool(self, direction: tuple[float, float, float]) -> None:
+        text = 1 / self._plane[2] if self._plane and self._plane[2] > 0 else geometry.DISTANCE_M
+        distance = min(TOOL_DISTANCE_M, max(0.4, text * 0.85))
+        width = TOOL_WIDTH_PER_M * distance
+        matrix = self._world(direction, distance)
+        self._tool = geometry.Panel(matrix, width, width * TOOL_SIZE[1] / TOOL_SIZE[0])
+        self.backend.place_absolute(self._tool_handle, matrix, width)
+
+    def _place_panel(self, height_px: int) -> None:
+        """浮窗列表和它下面的按钮：跟头走，或停在选区右边（出了视野就往回收）。"""
+        height = PANEL_WIDTH_M * height_px / PANEL_PIXELS[0]
+        width = TOOL_WIDTH_PER_M * PANEL_DISTANCE_M
+        tool_height = width * TOOL_SIZE[1] / TOOL_SIZE[0]
+        if self._follow:
+            x, y, z = PANEL_ON_HEAD
+            self.backend.place_on_head_at(self._result_handle, geometry.offset(x, y, z),
+                                          PANEL_WIDTH_M)
+            matrix = geometry.offset(x, y - height / 2 - tool_height, z)
+            self._tool, self._tool_on_head = geometry.Panel(matrix, width, tool_height), True
+            self.backend.place_on_head_at(self._tool_handle, matrix, width)
+            return
+        shot = self._shot
+        assert shot is not None
+        (_, v0), _, (u1, v1), _ = self._corners
+        half = PANEL_WIDTH_M / 2 / PANEL_DISTANCE_M
+        center = self._direction(u1, (v0 + v1) / 2, right=half + 0.04)
+        if center[0] > 0.55:
+            center = (0.55, center[1], -1.0)
+        self.backend.place_absolute(self._result_handle,
+                                    self._world(center, PANEL_DISTANCE_M), PANEL_WIDTH_M)
+        drop = height / 2 / PANEL_DISTANCE_M + tool_height / PANEL_DISTANCE_M
+        matrix = self._world((center[0], center[1] - drop, -1.0), PANEL_DISTANCE_M)
+        self._tool = geometry.Panel(matrix, width, tool_height)
+        self.backend.place_absolute(self._tool_handle, matrix, width)
+
+    def _draw_tool(self) -> None:
+        label = tr("贴回原文") if self._view == PANEL else tr("浮窗显示")
+        self.submit(self._tool_handle, "ocr_tool",
+                    paint_tool(label, tr("关闭"), self._tool_hover))
+        self.backend.set_visible(self._tool_handle, True)
+        self._tool_sent_at = self.clock()
+
     def _draw_result(self) -> None:
         if self.backend is None or not self._result_handle:
             return
-        self._result_image = paint_result(self.blocks, *self._crop_size,
-                                          size=self._result_size, transform=self._transform)
+        if self._view == PANEL:
+            self._result_image = paint_list(self.blocks)
+            self._place_panel(self._result_image.height())
+        else:
+            self._result_image = paint_result(self.blocks, *self._crop_size,
+                                              size=self._result_size, transform=self._transform)
         self._send_result()
         self.backend.set_visible(self._result_handle, True)
-        if self.note:                           # 第一段译文出来了：线框和提示可以走了
+        self._draw_tool()
+        # 译文出来了（浮窗不用等，它自己写着原文）：线框和提示可以走了
+        if self.note and (self._view == PANEL or any(b.done for b in self.blocks)):
             self.note = ""
             self.backend.set_visible(self._pick_handle, False)
 
@@ -589,7 +817,7 @@ class VrOcr:
     def _reset(self) -> None:
         backend = self.backend
         if backend is not None:
-            for handle in (self._pick_handle, self._result_handle):
+            for handle in (self._pick_handle, self._result_handle, self._tool_handle):
                 if handle:
                     try:
                         backend.set_visible(handle, False)
@@ -600,6 +828,8 @@ class VrOcr:
         self.blocks = []
         self.note = ""
         self._result_image = self._shot = None
+        self._tool = None
+        self._tool_hover = ""
         self._anchor = self._cursor = None
 
     def close(self) -> None:
