@@ -20,6 +20,7 @@ from ..pin_model import PinStyle
 from .context import AppContext
 from .pin_window import PinFeed, PinWindow
 from .speaker_names import label_of, person_color
+from .subtitle import preview_entries
 from .theme import Tokens
 
 log = logging.getLogger("ui.pins")
@@ -89,6 +90,7 @@ class SpeakerPinController(QObject):
         super().__init__(parent)
         self.ctx = ctx
         self.window: PinWindow | None = None
+        self.sample: PinWindow | None = None    # 预览用的示例窗口
         self._registered = False
         assert ctx.speaker is not None
         ctx.speaker.pin_requested.connect(self.open)
@@ -183,12 +185,44 @@ class SpeakerPinController(QObject):
             self.window.drop_caption()          # 停止时不留下半句「正在确定」的行
 
     def _on_theme(self, tokens: Tokens) -> None:
-        if self.window is not None:
-            self.window.configure_style(tokens)
+        for window in (self.window, self.sample):
+            if window is not None:
+                window.configure_style(tokens)
 
     def _on_setting(self, key: str) -> None:
-        if key == "speaker_pin" or key in PIN_KEYS:
+        if key in ("speaker_pin", "speaker_preview") or key in PIN_KEYS:
             self.sync()
+
+    # ---------- 预览 ----------
+    def _sync_sample(self) -> None:
+        """调样式时的示例窗口：和真窗口同一套样式、同一个位置。"""
+        s = self.ctx.settings
+        if not self.ctx.speaker_preview or s.speaker_view != "window":
+            sample, self.sample = self.sample, None
+            if sample is not None:
+                sample.destroy_window()
+                if self.window is not None and s.speaker_pin:
+                    self.window.show()
+            return
+        style = pin_style_from(s)
+        if self.sample is not None:
+            if style.to_dict() != self.sample.pin_style.to_dict():
+                self.sample.apply_style(style)
+            return
+        x, y = on_screen(s.speaker_pin_x, s.speaker_pin_y, style.width)
+        self.sample = PinWindow(
+            self.ctx.tokens, title=tr("扬声器通道"), x=x, y=y, style=style,
+            on_move=self._on_moved, on_style_change=self._on_style_change,
+            on_close=lambda: self.ctx.set_speaker_preview(False))
+        lines = preview_entries(max(4, s.subtitle_lines), True, False)
+        for number, entry in enumerate(lines, 1):
+            self.sample.add_source(entry.extra, number)
+            self.sample.set_translation(entry.text, {"src": entry.extra})
+            self.sample.set_speaker(entry.extra, entry.speaker, entry.color, number)
+        self.sample.set_status(tr("预览"))
+        if self.window is not None:
+            self.window.hide()
+        self.sample.show()
 
     def sync(self) -> None:
         """设置 → 窗口：显隐与样式跟着设置（窗口自己改的已经一致，不会来回打架）。
@@ -196,8 +230,11 @@ class SpeakerPinController(QObject):
         还没出现过的窗口只在扬声器通道开着时才建：启动后随便一次存盘不该把它弹出来。
         """
         s = self.ctx.settings
+        self._sync_sample()
         if s.speaker_view == "subtitle":
             self._drop()
+            return
+        if self.sample is not None:
             return
         if not s.speaker_pin:
             self.hide()
@@ -235,15 +272,8 @@ class SpeakerPinController(QObject):
         """点了 ×：窗口收掉，并且把扬声器识别整条通道关掉。"""
         self.window = None
         self._unregister()
-        s = self.ctx.settings
-        s.speaker_pin = False
-        s.speaker_enabled = False
         if self.ctx.speaker is not None:
-            self.ctx.speaker.set_enabled(False, quiet=True)
-        self.ctx.schedule_save()
-        self.ctx.settings_changed.emit("speaker_pin")
-        self.ctx.settings_changed.emit("speaker_enabled")
-        self.ctx.flash(tr("扬声器窗口已关闭，扬声器识别已停止"))
+            self.ctx.speaker.close_window()
 
     def close(self) -> None:
         """退出程序：窗口收掉，不改任何设置。"""
@@ -259,6 +289,7 @@ class SpeakerPinController(QObject):
             except (RuntimeError, TypeError):
                 pass
         self._unregister()
-        if self.window is not None:
-            self.window.destroy_window()
-            self.window = None
+        for window in (self.window, self.sample):
+            if window is not None:
+                window.destroy_window()
+        self.window = self.sample = None

@@ -85,6 +85,8 @@ class AppContext(QObject):
         self.vr: VrController | None = None
         self.telemetry: Telemetry | None = None
         self.closing = False
+        #: 正在预览扬声器窗口的样式（扬声器页的按钮开，离开页面就关）
+        self.speaker_preview = False
         #: 屏幕翻译页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""
         #: 最近一次 `update_status` 的内容：页面重建时据此补上
@@ -95,6 +97,11 @@ class AppContext(QObject):
         self._save_timer.timeout.connect(self.save_now)
         #: 落盘前各页把自己控件里的值写回 settings（FormBuilder 已经实时写，这里给特殊控件用）
         self._collectors: list[Callable[[Settings], None]] = []
+
+    def set_speaker_preview(self, on: bool) -> None:
+        if on != self.speaker_preview:
+            self.speaker_preview = on
+            self.settings_changed.emit("speaker_preview")
 
     # ---------- 保存 ----------
     def add_collector(self, collector: Callable[[Settings], None]) -> None:

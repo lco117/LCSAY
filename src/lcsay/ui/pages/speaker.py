@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from collections.abc import Callable
+from pathlib import Path
 
 from PySide6.QtCore import Slot
-from PySide6.QtWidgets import QLabel, QPushButton, QWidget
+from PySide6.QtGui import QFontDatabase
+from PySide6.QtWidgets import QFileDialog, QLabel, QPushButton, QWidget
 
 from ... import audio_process
 from ...i18n import tr
@@ -57,7 +59,7 @@ class SpeakerPage(Page):
     # ---------- 识别 ----------
     def _build_speaker(self) -> None:
         card = Card("扬声器通道（别人说的话）",
-                    "识别电脑正在播放的声音，只显示在固定窗口里，不进 VRChat 气泡。", more='采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在屏幕左上角那个固定窗口里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口、定稿静音三处设置共用），窗口只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。',  # noqa: E501
+                    "识别电脑正在播放的声音，只显示在扬声器字幕里，不进 VRChat 气泡。", more='采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在扬声器字幕（或聊天窗口）里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口、定稿静音三处设置共用），字幕只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。',  # noqa: E501
                     parent=self)
         self.speaker_card = card
         form = FormBuilder(self.ctx, card.grid, card)
@@ -130,8 +132,10 @@ class SpeakerPage(Page):
             self.ctx.speaker.restart()
 
     def _on_setting(self, key: str) -> None:
-        if key == "speaker_view":
+        if key in ("speaker_view", "subtitle_background", "subtitle_image"):
             self._show_view_rows()
+        if key == "speaker_preview":
+            self._show_preview_button()
         if key == "speaker_process":
             self._fill_sources()
 
@@ -144,8 +148,13 @@ class SpeakerPage(Page):
         form.check("speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin"))
         form.combo("speaker_view", "显示样式",
-                   [("window", "聊天窗口"), ("subtitle", "屏幕字幕（像游戏里的对白）")], width=240,
-                   on_change=lambda _v: self._view_changed())
+                   [("subtitle", "屏幕字幕（像游戏里的对白）"), ("window", "聊天窗口")], width=240,
+                   on_change=lambda _v: self.ctx.settings_changed.emit("speaker_view"))
+        self.preview_btn = QPushButton(card)
+        self.preview_btn.setCheckable(True)
+        self.preview_btn.toggled.connect(self.ctx.set_speaker_preview)
+        form.add_row("样式预览", self.preview_btn, stretch=False)
+        self._show_preview_button()
         self._build_subtitle_rows(card, form)
         window_start = card.grid.count()
         form.hint("要给对方的话加拼音或日语读音，到「注音」页打开。")
@@ -174,16 +183,61 @@ class SpeakerPage(Page):
         def changed(key: str):
             return lambda _v: self.ctx.settings_changed.emit(key)
 
-        form.combo("subtitle_background", "字幕背景",
-                   [("box", "半透明黑底"), ("clear", "全透明（文字描边）")], width=240,
-                   on_change=changed("subtitle_background"))
-        form.check("subtitle_show_source", "同时显示原文",
-                   on_change=changed("subtitle_show_source"))
-        form.spin("subtitle_font_size", "字幕字号", 14, 72, 2, unit="px",
-                  on_change=changed("subtitle_font_size"))
-        form.spin("subtitle_lines", "同时显示几句", 1, 3, 1, on_change=changed("subtitle_lines"))
+        def group(*keys: str) -> list[QWidget]:
+            """这几项的控件和行首标签（按背景种类一起显隐）。"""
+            found: list[QWidget] = []
+            for key in keys:
+                widget = form.widgets[key]
+                row = next(r for r in range(card.grid.rowCount())
+                           if (item := card.grid.itemAtPosition(r, 1)) is not None
+                           and item.widget() is widget)
+                label = card.grid.itemAtPosition(row, 0)
+                head = label.widget() if label is not None else None
+                assert head is not None
+                found += [head, widget]
+            return found
+
+        form.spin("subtitle_lines", "同时显示几句", 1, 15, 1, on_change=changed("subtitle_lines"))
         form.spin("subtitle_hold_s", "每句停留", 2.0, 60.0, 1.0, unit="秒",
                   on_change=changed("subtitle_hold_s"))
+        form.hint("从译文出来开始算，长句子多停一会儿；上一句没消失，下一句不会先消失。")
+        form.check("subtitle_show_source", "同时显示原文",
+                   on_change=changed("subtitle_show_source"))
+        form.check("subtitle_show_time", "显示时间", on_change=changed("subtitle_show_time"))
+        families = [("", tr("默认字体"))] + [(f, f) for f in QFontDatabase.families()]
+        form.combo("subtitle_font_family", "字体", families, translate=False, width=240,
+                   search=True, on_change=changed("subtitle_font_family"))
+        form.spin("subtitle_font_size", "字幕字号", 14, 72, 2, unit="px",
+                  on_change=changed("subtitle_font_size"))
+        form.color("subtitle_text_color", "译文颜色", on_change=changed("subtitle_text_color"))
+        form.color("subtitle_source_color", "原文和时间颜色",
+                   on_change=changed("subtitle_source_color"))
+        form.color("subtitle_outline_color", "描边颜色",
+                   on_change=changed("subtitle_outline_color"))
+        form.spin("subtitle_outline", "描边粗细", 0, 12, 1, unit="px",
+                  on_change=changed("subtitle_outline"))
+        form.combo("subtitle_background", "字幕背景",
+                   [("box", "纯色"), ("image", "图片"), ("clear", "不要背景")], width=240,
+                   on_change=changed("subtitle_background"))
+        form.color("subtitle_bg_color", "背景颜色", on_change=changed("subtitle_bg_color"))
+        self.image_name = QLabel("", card)
+        choose = QPushButton(tr("选择图片…"), card)
+        choose.clicked.connect(self._choose_image)
+        image_label_index = card.grid.count()
+        image_row = QWidget(card)
+        image_row.setLayout(hbox(self.image_name, choose, -1))
+        form.add_row("背景图片", image_row)
+        self._image_widgets = form.widgets_since(image_label_index)
+        form.transparency("subtitle_bg_opacity", "背景透明度",
+                          on_change=changed("subtitle_bg_opacity"))
+        form.spin("subtitle_radius", "背景圆角", 0, 40, 2, unit="px",
+                  on_change=changed("subtitle_radius"))
+        self._color_widgets = group("subtitle_bg_color")
+        self._back_widgets = group("subtitle_bg_opacity", "subtitle_radius")
+        form.combo("subtitle_align", "对齐", [("center", "居中"), ("left", "靠左")], width=240,
+                   on_change=changed("subtitle_align"))
+        form.spin("subtitle_width", "最宽占屏幕", 25, 95, 5, unit="%",
+                  on_change=changed("subtitle_width"))
         form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
                    on_change=changed("subtitle_locked"))
         reset = QPushButton(tr("回到默认位置"), card)
@@ -195,16 +249,42 @@ class SpeakerPage(Page):
         form.hint("独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。")  # noqa: E501
         self.subtitle_rows = form.widgets_since(start)
 
-    def _view_changed(self) -> None:
-        self._show_view_rows()
-        self.ctx.settings_changed.emit("speaker_view")
-
     def _show_view_rows(self) -> None:
-        subtitle = self.ctx.settings.speaker_view == "subtitle"
+        s = self.ctx.settings
+        subtitle = s.speaker_view == "subtitle"
         for widget in self.subtitle_rows:
             widget.setVisible(subtitle)
         for widget in self.window_rows:
             widget.setVisible(not subtitle)
+        if subtitle:
+            for widgets, show in ((self._color_widgets, s.subtitle_background == "box"),
+                                  (self._image_widgets, s.subtitle_background == "image"),
+                                  (self._back_widgets, s.subtitle_background != "clear")):
+                for widget in widgets:
+                    widget.setVisible(show)
+        path = s.subtitle_image
+        self.image_name.setText(Path(path).name if path else tr("还没选"))
+        self.image_name.setToolTip(path)
+
+    def _choose_image(self) -> None:
+        path, _filter = QFileDialog.getOpenFileName(
+            self, tr("选择背景图片"), self.ctx.settings.subtitle_image,
+            tr("图片") + " (*.png *.jpg *.jpeg *.bmp *.webp)")
+        if path:
+            self.ctx.settings.subtitle_image = path
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("subtitle_image")
+
+    def _show_preview_button(self) -> None:
+        on = self.ctx.speaker_preview
+        self.preview_btn.blockSignals(True)
+        self.preview_btn.setChecked(on)
+        self.preview_btn.blockSignals(False)
+        self.preview_btn.setText(tr("结束预览") if on else tr("预览"))
+
+    def hideEvent(self, event) -> None:
+        self.ctx.set_speaker_preview(False)     # 离开这一页就结束预览
+        super().hideEvent(event)
 
     def _reset_subtitle(self) -> None:
         if self.ctx.subtitle is not None:

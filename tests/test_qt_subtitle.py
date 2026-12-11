@@ -11,7 +11,8 @@ from PySide6.QtCore import Qt
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
-from lcsay.ui.subtitle import APPEND_EVENT, Entry, SubtitleController, SubtitleStore, height_for
+from lcsay.ui.subtitle import APPEND_EVENT, SubtitleController, SubtitleStore, hold_for
+from lcsay.ui.subtitle_paint import Entry, SubtitleStyle, height_for
 from lcsay.ui.vr.speaker import VrSpeakerPanel
 
 
@@ -95,14 +96,82 @@ def test_translation_only_waits_before_falling_back_to_the_source():
 
 
 def test_long_text_wraps_taller(qtbot):
-    short = height_for([Entry("短")], 600, 28)
-    assert height_for([Entry("很长的一句话" * 20)], 600, 28) > short
+    short = height_for([Entry("短")], 600, SubtitleStyle())
+    assert height_for([Entry("很长的一句话" * 20)], 600, SubtitleStyle()) > short
+
+
+def texts(store, lines=3, hold=6):
+    return [e.text for e in store.entries(False, lines, hold)]
+
+
+def test_hold_starts_when_the_translation_arrives_and_lines_leave_in_order():
+    clock = Clock()
+    store = SubtitleStore(clock)
+    say(store, "one")
+    say(store, "two", "二")
+    clock.now += 10
+    assert texts(store) == ["one", "二"]          # 第一句还在等译文，第二句不能先走
+    store.feed.set_translation("一", {"src": "one"})
+    clock.now += 5
+    assert texts(store) == ["一", "二"]           # 从译文出来才开始算
+    clock.now += 2
+    assert texts(store) == []
+
+
+def test_a_translation_that_never_comes_does_not_block_forever():
+    clock = Clock()
+    store = SubtitleStore(clock)
+    say(store, "one")
+    say(store, "two", "二")
+    clock.now += 27
+    assert texts(store) == []
+
+
+def test_longer_sentences_stay_longer():
+    assert hold_for("好的", 6) == 6
+    assert 6 < hold_for("很长的一句话" * 5, 6) <= 18
+    assert hold_for("很长的一句话" * 50, 6) == 18
+
+
+def test_full_screen_pushes_out_the_oldest():
+    store = SubtitleStore(Clock())
+    for n in range(17):
+        say(store, f"s{n}", f"d{n}")
+    assert texts(store, 3) == ["d14", "d15", "d16"]
+    assert len(texts(store, 15)) == 15
+
+
+def test_preview_shows_sample_lines_even_when_not_listening(ctx):
+    ctx.speaker.on = False
+    ctx.settings.speaker_pin = False
+    control = SubtitleController(ctx)
+    assert control.window is None
+    ctx.settings.subtitle_lines = 5
+    ctx.set_speaker_preview(True)
+    assert control.window.isVisible() and len(control.window.entries) == 5
+    ctx.set_speaker_preview(False)
+    assert control.window is None
+    control.close()
+
+
+def test_upgrade_switches_everyone_to_subtitles_once():
+    old = Settings.from_dict({"config_version": 6, "speaker_view": "window", "subtitle_lines": 2,
+                              "subtitle_locked": True, "partial_translate": True})
+    assert (old.speaker_view, old.subtitle_lines, old.subtitle_locked) == ("subtitle", 3, False)
+    assert old.speaker_partial_translate
+    chosen = Settings.from_dict({"config_version": 7, "speaker_view": "window"})
+    assert chosen.speaker_view == "window"
 
 
 def test_controller_draws_click_through_window_only_while_there_is_something(ctx):
     clock = Clock()
+    ctx.settings.subtitle_locked = True
     control = SubtitleController(ctx, clock=clock)
-    assert control.window is None and len(ctx.engine.router.sinks) == 1
+    assert len(ctx.engine.router.sinks) == 1
+    assert control.window.isVisible()                          # 刚开始听：先亮一下占位
+    clock.now += 10
+    control.refresh()
+    assert not control.window.isVisible()
     ctx.bridge.engine_event.emit("speaker_source", {"text": "hello"})
     ctx.bridge.engine_event.emit(APPEND_EVENT, {"text": "你好", "meta": {"src": "hello"}})
     assert control.window.isVisible() and control.window.entries[0].text == "你好"

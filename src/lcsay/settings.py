@@ -672,13 +672,25 @@ class Settings:
     speaker_pin_history_limit: int = 0     # 0 = 无限历史
     speaker_pin_theme: str = "auto"        # auto（跟随主界面）| dark | light
     # 扬声器通道的另一种样式：屏幕字幕（ui/subtitle.py），桌面和 VR 共用
-    speaker_view: str = "window"           # window 聊天窗口 | subtitle 屏幕字幕
-    subtitle_background: str = "box"       # box 半透明黑底 | clear 全透明（描边）
+    speaker_view: str = "subtitle"         # subtitle 屏幕字幕 | window 聊天窗口
+    subtitle_background: str = "box"       # box 纯色底 | clear 不要底 | image 图片底
+    subtitle_bg_color: str = "#000000"
+    subtitle_bg_opacity: float = 0.67      # 只管底色 / 底图，字不跟着变淡
+    subtitle_radius: int = 10
+    subtitle_image: str = ""               # 图片底用的那张图
+    subtitle_text_color: str = "#ffffff"
+    subtitle_source_color: str = "#d0d0d0"  # 原文和时间
+    subtitle_font_family: str = ""         # 空 = 跟界面一样
+    subtitle_outline_color: str = "#000000"
+    subtitle_outline: int = 5              # 描边像素，0 = 不描
+    subtitle_align: str = "center"         # center | left
+    subtitle_width: int = 55               # 最宽占屏幕的百分之几
+    subtitle_show_time: bool = False
     subtitle_show_source: bool = False     # 原文 + 译文
-    subtitle_lines: int = 2                # 同时显示几句
-    subtitle_hold_s: float = 6.0           # 每句停几秒
+    subtitle_lines: int = 3                # 同时显示几句
+    subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）
     subtitle_font_size: int = 28
-    subtitle_locked: bool = True           # 锁定后鼠标点不到
+    subtitle_locked: bool = False          # 锁定后鼠标点不到
     subtitle_placed: bool = False          # 拖过位置；没拖过在屏幕中间偏下
     subtitle_x: int = 0                    # 底边中点
     subtitle_y: int = 0
@@ -958,6 +970,10 @@ class Settings:
         if version < 7:
             # 以前扬声器通道跟着麦克风的「边说边翻」走，开着的人保持开着
             obj.speaker_partial_translate = obj.partial_translate
+            obj.speaker_view = "subtitle"
+            if obj.subtitle_lines == 2:          # 还是旧默认
+                obj.subtitle_lines = 3
+            obj.subtitle_locked = False          # 现在靠悬浮工具条操作
             obj.config_version = 7
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
@@ -1128,10 +1144,25 @@ class Settings:
         self.speaker_pin_opacity = _clampf(self.speaker_pin_opacity, 0.0, 1.0)
         self.speaker_pin_history_limit = _clamp(self.speaker_pin_history_limit, 0, 9999)
         if self.speaker_view not in ("window", "subtitle"):
-            self.speaker_view = "window"
-        if self.subtitle_background not in ("box", "clear"):
+            self.speaker_view = "subtitle"
+        if self.subtitle_background not in ("box", "clear", "image"):
             self.subtitle_background = "box"
-        self.subtitle_lines = _clamp(self.subtitle_lines, 1, 3)
+        for name, default in (("subtitle_bg_color", "#000000"),
+                              ("subtitle_text_color", "#ffffff"),
+                              ("subtitle_source_color", "#d0d0d0"),
+                              ("subtitle_outline_color", "#000000")):
+            if not re.fullmatch(r"#[0-9a-fA-F]{6}", str(getattr(self, name))):
+                setattr(self, name, default)
+        for name in ("subtitle_image", "subtitle_font_family"):
+            if not isinstance(getattr(self, name), str):
+                setattr(self, name, "")
+        self.subtitle_bg_opacity = _clampf(self.subtitle_bg_opacity, 0.0, 1.0)
+        self.subtitle_radius = _clamp(self.subtitle_radius, 0, 40)
+        self.subtitle_outline = _clamp(self.subtitle_outline, 0, 12)
+        if self.subtitle_align not in ("center", "left"):
+            self.subtitle_align = "center"
+        self.subtitle_width = _clamp(self.subtitle_width, 25, 95)
+        self.subtitle_lines = _clamp(self.subtitle_lines, 1, 15)
         self.subtitle_hold_s = _clampf(self.subtitle_hold_s, 2.0, 60.0)
         self.subtitle_font_size = _clamp(self.subtitle_font_size, 14, 72)
         self.subtitle_x = _clamp(self.subtitle_x, -20000, 20000)

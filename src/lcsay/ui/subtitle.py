@@ -1,65 +1,69 @@
 """扬声器通道的「屏幕字幕」样式：像游戏里 NPC 说话，译文直接浮在画面中间偏下。
 
-和聊天窗口是同一路数据（`feed_pin` 写进 `PinFeed`），只换画法：只画最近一两句，停几秒淡掉。
-桌面是一扇点不到的透明小窗，VR 里把同样的画面传给 SteamVR（见 `vr/speaker.py`）。
+和聊天窗口是同一路数据（`feed_pin` 写进 `PinFeed`），只换画法（`subtitle_paint.py`）。
+桌面是一扇透明小窗：没锁定时鼠标放上去浮出工具条、能拖，锁定后点不到。
+VR 里把同样的画面传给 SteamVR（见 `vr/speaker.py`）。
+
+停留时间从**译文出来**开始算，字多的多停一会儿；前面的句子没消失，后面的不会先消失。
+句数满了就顶掉最老的一句。
 """
 
 from __future__ import annotations
 
 import logging
+import math
 import time
+import unicodedata
 from collections.abc import Callable
-from dataclasses import dataclass
 
-from PySide6.QtCore import QObject, QPoint, QPointF, QRectF, Qt, QTimer
-from PySide6.QtGui import (
-    QColor,
-    QFont,
-    QFontMetricsF,
-    QGuiApplication,
-    QPainter,
-    QPainterPath,
-    QPen,
-    QTextLayout,
-    QTextOption,
-)
-from PySide6.QtWidgets import QWidget
+from PySide6.QtCore import QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
+from PySide6.QtWidgets import QFrame, QHBoxLayout, QToolButton, QWidget
 
 from ..i18n import tr
+from ..pin_model import Row, stamp
+from . import icons
 from .context import AppContext
 from .pin_window import PinFeed
+from .speaker_names import person_color, person_name
+from .subtitle_paint import Entry, SubtitleStyle, height_for, paint
 
 log = logging.getLogger("ui.subtitle")
 
 APPEND_EVENT = "subtitle_append"
 #: 译文这么久还没到，先把原文顶上去，别让屏幕空着
 WAIT_SOURCE_S = 4.0
-MAX_WRAP = 3                   # 一句最多折几行，更长的只留末尾
+#: 等译文最多等这么久，之后当它不会来了，开始计时
+WAIT_MAX_S = 20.0
+#: 超过这么多个「字宽」之后，每多一个多停这么多秒
+FREE_UNITS, EXTRA_PER_UNIT = 12.0, 0.15
+#: 刚开始听、还没人说话时，先亮一会儿让人知道字幕在哪
+PLACEHOLDER_S = 8.0
 TICK_MS = 200
-PAD_X, PAD_Y, GAP = 14, 6, 6
 BOTTOM_ABOVE_CAPSULE = 90      # 默认位置：比自己说话的悬浮条再高这么多
-_KEYS = ("speaker_view", "speaker_pin", "subtitle_background", "subtitle_show_source",
-         "subtitle_lines", "subtitle_hold_s", "subtitle_font_size", "subtitle_locked")
+TOOLBAR_H = 34
+TOOLBAR_HIDE_MS = 700
+_KEYS = ("speaker_view", "speaker_pin", "speaker_preview")
 
 
-@dataclass(frozen=True)
-class Entry:
-    text: str
-    extra: str = ""            # 双语时的原文
-    speaker: str = ""
-    color: str = ""
+def hold_for(text: str, base: float) -> float:
+    """这一句停几秒：基础时长，长句按字数加（最多加到三倍）。全角字算 1，半角算半个。"""
+    units = sum(1.0 if unicodedata.east_asian_width(c) in "WF" else 0.5 for c in text)
+    return base + min(base * 2, max(0.0, units - FREE_UNITS) * EXTRA_PER_UNIT)
 
 
 class SubtitleStore(QObject):
-    """记着每一行最后一次变化的时间，挑出这会儿该显示的几句。"""
+    """记着每一句什么时候翻好的，挑出这会儿该显示的几句。"""
 
     def __init__(self, clock: Callable[[], float] = time.monotonic,
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.clock = clock
         self.feed = PinFeed(self)
-        self.feed.history_limit = 20
-        self._seen: dict[int, float] = {}
+        self.feed.history_limit = 40
+        self._seen: dict[int, float] = {}       # 最后一次变化
+        self._done: dict[int, float] = {}       # 译文定下来的时刻
+        self._gone: set[int] = set()            # 已经消失的，不再回来
         self.feed.rowsInserted.connect(lambda _p, first, last: self._touch(first, last))
         self.feed.dataChanged.connect(lambda top, bottom, *_a: self._touch(top.row(), bottom.row()))
 
@@ -67,120 +71,88 @@ class SubtitleStore(QObject):
         now = self.clock()
         for row in self.feed.rows[first:last + 1]:
             self._seen[row.uid] = now
+            self._settle(row, now)
 
-    def entries(self, show_source: bool, lines: int, hold_s: float) -> list[Entry]:
-        """最近的 `lines` 句，旧的在前。正在说的那句不过期。"""
+    def _settle(self, row: Row, now: float) -> None:
+        if not row.kind.startswith("live") and not row.pairable:
+            self._done.setdefault(row.uid, now)
+
+    def _ready_at(self, row: Row, now: float) -> float | None:
+        """这一句从什么时候开始计时；还在说或还在等译文是 None。"""
+        if row.kind.startswith("live"):
+            return None
+        self._settle(row, now)
+        done = self._done.get(row.uid)
+        if done is not None:
+            return done
+        waited = self._seen.get(row.uid, now) + WAIT_MAX_S
+        return waited if now >= waited else None
+
+    def entries(self, show_source: bool, lines: int, hold_s: float,
+                show_time: bool = False) -> list[Entry]:
+        """现在该显示的句子，旧的在前，最多 `lines` 句。"""
         now = self.clock()
         out: list[Entry] = []
-        for row in reversed(self.feed.rows):
-            if len(out) >= max(1, lines):
-                break
-            if row.kind == "error":
-                continue
-            live = row.kind.startswith("live")
-            age = now - self._seen.get(row.uid, now)
-            if not live and age > hold_s:
+        floor = 0.0                             # 前面的句子最早什么时候走
+        for row in self.feed.rows:
+            if row.kind == "error" or row.uid in self._gone:
                 continue
             src, _src_roman, dst, _roman = row.shown()
+            ready = self._ready_at(row, now)
+            floor = max(floor, math.inf if ready is None
+                        else ready + hold_for(dst or src, hold_s))
+            if now >= floor:
+                self._gone.add(row.uid)
+                continue
+            live = row.kind.startswith("live")
             if dst:
                 text, extra = dst, src if show_source else ""
-            elif show_source or (not live and (not row.pairable or age > WAIT_SOURCE_S)):
+            elif show_source or (not live and (
+                    not row.pairable or now - self._seen.get(row.uid, now) > WAIT_SOURCE_S)):
                 text, extra = src, ""
             else:
                 continue                        # 只显示译文：等译文到
             if text:
-                out.append(Entry(text, extra, row.speaker, row.speaker_color))
-        return out[::-1]
+                out.append(Entry(text, extra, row.speaker, row.speaker_color,
+                                 stamp(row.ts) if show_time else ""))
+        return out[-max(1, lines):]
 
     def clear(self) -> None:
         self.feed.clear()
         self._seen.clear()
+        self._done.clear()
+        self._gone.clear()
 
 
-# ---------------------------------------------------------------------------
-# 画法
-# ---------------------------------------------------------------------------
-def _font(pixels: int) -> QFont:
-    font = QFont()
-    font.setPixelSize(max(10, pixels))
-    font.setBold(True)
-    return font
-
-
-def _wrap(text: str, font: QFont, width: float) -> list[str]:
-    layout = QTextLayout(text.replace("\n", " "), font)
-    option = QTextOption()
-    option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
-    layout.setTextOption(option)
-    layout.beginLayout()
+def preview_entries(count: int, show_source: bool, show_time: bool) -> list[Entry]:
+    """调样式用的示例句子，长短不一、两个说话人轮着来。"""
+    samples = (
+        ("Can you hear me?", tr("你听得到我吗？")),
+        ("It's my first time on this map, could you show me around?",
+         tr("这张地图我是第一次来，能带我逛一圈吗？")),
+        ("ちょっと待って、アバターを替えてくる。", tr("等一下，我去换个模型。")),
+        ("Let's meet at the entrance in about five minutes then.",
+         tr("那我们大概五分钟后在门口集合吧。")),
+    )
+    at = stamp(time.time()) if show_time else ""
     out = []
-    while True:
-        line = layout.createLine()
-        if not line.isValid():
-            break
-        line.setLineWidth(width)
-        out.append(layout.text()[line.textStart():line.textStart() + line.textLength()].strip())
-    layout.endLayout()
-    return out[-MAX_WRAP:]
-
-
-def _blocks(entries: list[Entry], width: int, font_px: int) -> list[tuple[list, float, float]]:
-    """每句一块：([(文字, 字体, 颜色)], 宽, 高)。"""
-    big, small = _font(font_px), _font(round(font_px * 0.68))
-    room = max(80.0, width - 2 * PAD_X - 8)
-    blocks = []
-    for entry in entries:
-        rows = []
-        if entry.speaker:
-            rows.append((entry.speaker, small, entry.color or "#9fd0ff"))
-        if entry.extra:
-            rows += [(t, small, "#d0d0d0") for t in _wrap(entry.extra, small, room)]
-        rows += [(t, big, "#ffffff") for t in _wrap(entry.text, big, room)]
-        wide = max((QFontMetricsF(f).horizontalAdvance(t) for t, f, _c in rows), default=0.0)
-        tall = sum(QFontMetricsF(f).height() for _t, f, _c in rows)
-        blocks.append((rows, wide + 2 * PAD_X, tall + 2 * PAD_Y))
-    return blocks
-
-
-def height_for(entries: list[Entry], width: int, font_px: int) -> int:
-    blocks = _blocks(entries, width, font_px)
-    return int(sum(h for _r, _w, h in blocks) + GAP * max(0, len(blocks) - 1) + 0.999)
-
-
-def paint(painter: QPainter, entries: list[Entry], width: int, bottom: float, font_px: int,
-          background: str) -> None:
-    """水平居中、贴着 `bottom` 往上画。`background`：box 半透明黑底 / clear 只描边。"""
-    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    y = bottom
-    for rows, wide, tall in reversed(_blocks(entries, width, font_px)):
-        y -= tall
-        if background == "box":
-            painter.setPen(Qt.PenStyle.NoPen)
-            painter.setBrush(QColor(0, 0, 0, 170))
-            painter.drawRoundedRect(QRectF((width - wide) / 2, y, wide, tall), 10, 10)
-        line_y = y + PAD_Y
-        for text, font, color in rows:
-            metrics = QFontMetricsF(font)
-            path = QPainterPath()
-            path.addText(QPointF((width - metrics.horizontalAdvance(text)) / 2,
-                                 line_y + metrics.ascent()), font, text)
-            if background != "box":
-                pen = QPen(QColor(0, 0, 0, 230), max(3.0, font.pixelSize() * 0.18))
-                pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-                painter.strokePath(path, pen)
-            painter.fillPath(path, QColor(color))
-            line_y += metrics.height()
-        y -= GAP
+    for index in range(max(1, count)):
+        src, dst = samples[index % len(samples)]
+        number = index % 2 + 1
+        out.append(Entry(dst, src if show_source else "", person_name("", number),
+                         person_color(number), at))
+    return out
 
 
 # ---------------------------------------------------------------------------
 # 桌面窗口
 # ---------------------------------------------------------------------------
 class SubtitleWindow(QWidget):
-    """锁定时鼠标穿透；解锁时能拖，带虚线框和示例字。位置记的是底边中点。"""
+    """锁定时鼠标穿透；没锁定时能拖，鼠标放上去浮出工具条。位置记的是底边中点。"""
 
     def __init__(self, anchor: QPoint, locked: bool,
-                 on_move: Callable[[QPoint], None] | None = None) -> None:
+                 on_move: Callable[[QPoint], None] | None = None,
+                 on_action: Callable[[str], None] | None = None) -> None:
         flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
                  | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.WindowDoesNotAcceptFocus
                  | Qt.WindowType.NoDropShadowWindowHint)
@@ -189,34 +161,123 @@ class SubtitleWindow(QWidget):
         super().__init__(None, flags)
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
+        self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self.anchor = QPoint(anchor)
         self.locked = locked
         self.on_move = on_move
+        self.on_action = on_action
         self.entries: list[Entry] = []
-        self.font_px = 26
-        self.style_name = "box"
+        self.style_data = SubtitleStyle()
+        self.width_percent = 70
+        self.hovered = False
         self._grab: QPoint | None = None
+        self._leave = QTimer(self)
+        self._leave.setSingleShot(True)
+        self._leave.setInterval(TOOLBAR_HIDE_MS)
+        self._leave.timeout.connect(self._unhover)
+        self.toolbar: QFrame | None = None
         if not locked:
             self.setCursor(Qt.CursorShape.SizeAllCursor)
+            self._build_toolbar()
 
-    def render_entries(self, entries: list[Entry], font_px: int, background: str) -> None:
-        self.entries, self.font_px, self.style_name = entries, font_px, background
+    def _build_toolbar(self) -> None:
+        bar = QFrame(self)
+        bar.setObjectName("SubtitleBar")
+        bar.setCursor(Qt.CursorShape.ArrowCursor)
+        bar.setStyleSheet(
+            "#SubtitleBar { background: rgba(20, 24, 30, 235); border-radius: 8px; }"
+            "QToolButton { border: 0; border-radius: 6px; background: transparent; }"
+            "QToolButton:hover { background: rgba(255, 255, 255, 45); }")
+        row = QHBoxLayout(bar)
+        row.setContentsMargins(4, 3, 4, 3)
+        row.setSpacing(2)
+        for name, icon, tip in (("settings", "gear", "字幕样式设置"),
+                                ("lock", "lock", "锁定（之后鼠标点不到字幕）"),
+                                ("close", "close", "关闭字幕并停止扬声器识别")):
+            button = QToolButton(bar)
+            button.setObjectName(name)
+            button.setIcon(icons.icon(icon, "#ffffff", 16))
+            button.setIconSize(QSize(16, 16))
+            button.setFixedSize(28, 26)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.setToolTip(tr(tip))
+            button.setAccessibleName(tr(tip))
+            button.clicked.connect(lambda _c=False, n=name: self._act(n))
+            row.addWidget(button)
+        bar.adjustSize()
+        bar.hide()
+        self.toolbar = bar
+
+    def _act(self, name: str) -> None:
+        if self.on_action is not None:
+            self.on_action(name)
+
+    def render_entries(self, entries: list[Entry], style: SubtitleStyle,
+                       width_percent: int) -> None:
+        self.entries, self.style_data = list(entries), style
+        self.width_percent = width_percent
         screen = QGuiApplication.screenAt(self.anchor) or QGuiApplication.primaryScreen()
-        width = min(1100, int(screen.availableGeometry().width() * 0.7))
-        height = max(40, height_for(entries, width, font_px) + 8)
+        area = screen.availableGeometry()
+        width = max(280, int(area.width() * width_percent / 100))
+        top = 0 if self.locked else TOOLBAR_H
+        room = int(area.height() * 0.85) - top
+        content = height_for(self.entries, width, style)
+        while len(self.entries) > 1 and content > room:      # 屏幕装不下：先丢旧的
+            self.entries.pop(0)
+            content = height_for(self.entries, width, style)
+        height = max(40, content + 8) + top
         self.setGeometry(self.anchor.x() - width // 2, self.anchor.y() - height, width, height)
+        self._place_toolbar(content)
         self.show()
         self.update()
 
+    def _place_toolbar(self, content: int) -> None:
+        bar = self.toolbar
+        if bar is None:
+            return
+        x = 8 if self.style_data.align == "left" else (self.width() - bar.width()) // 2
+        bar.move(x, max(0, self.height() - 4 - content - bar.height()))
+
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
+        rects = paint(painter, self.entries, self.width(), self.height() - 4, self.style_data)
         if not self.locked:
-            painter.setPen(QPen(QColor(255, 255, 255, 200), 1, Qt.PenStyle.DashLine))
-            painter.setBrush(QColor(0, 0, 0, 40))
-            painter.drawRect(self.rect().adjusted(0, 0, -1, -1))
-        paint(painter, self.entries, self.width(), self.height() - 4, self.font_px,
-              self.style_name)
+            # 全透明的像素点不到：字幕占的地方铺一层看不见的底，才能悬浮和拖动
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)
+            for rect in rects:
+                painter.fillRect(rect, QColor(0, 0, 0, 1))
+            painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_SourceOver)
+            if self.hovered:
+                painter.setPen(QPen(QColor(255, 255, 255, 170), 1, Qt.PenStyle.DashLine))
+                painter.setBrush(Qt.BrushStyle.NoBrush)
+                for rect in rects:
+                    painter.drawRoundedRect(QRectF(rect), self.style_data.radius,
+                                            self.style_data.radius)
         painter.end()
+
+    # ---------- 鼠标 ----------
+    def enterEvent(self, event) -> None:
+        self._leave.stop()
+        if self.toolbar is not None:
+            self.hovered = True
+            self.toolbar.show()
+            self.toolbar.raise_()
+            self.update()
+        super().enterEvent(event)
+
+    def leaveEvent(self, event) -> None:
+        if self.hovered:
+            self._leave.start()
+        super().leaveEvent(event)
+
+    def _unhover(self) -> None:
+        if self._grab is not None:
+            self._leave.start()
+            return
+        self.hovered = False
+        if self.toolbar is not None:
+            self.toolbar.hide()
+        self.update()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -238,14 +299,18 @@ class SubtitleWindow(QWidget):
 class SubtitleController(QObject):
     """样式选了「屏幕字幕」时接手扬声器通道的显示。"""
 
+    settings_requested = Signal()
+
     def __init__(self, ctx: AppContext, parent: QObject | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(parent)
         self.ctx = ctx
+        self.clock = clock
         self.store = SubtitleStore(clock, self)
         self.window: SubtitleWindow | None = None
         self._registered = False
         self._drawn: tuple = ()
+        self._since = clock()                   # 这一轮从什么时候开始听
         self._timer = QTimer(self)
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self.refresh)
@@ -258,9 +323,15 @@ class SubtitleController(QObject):
         self.sync()
 
     @property
-    def active(self) -> bool:
+    def wanted(self) -> bool:
+        """平时（不算预览）要不要显示扬声器通道的字幕。"""
         s = self.ctx.settings
         return s.speaker_view == "subtitle" and bool(s.speaker_pin)
+
+    @property
+    def active(self) -> bool:
+        return self.wanted or (self.ctx.speaker_preview
+                               and self.ctx.settings.speaker_view == "subtitle")
 
     @property
     def listening(self) -> bool:
@@ -297,45 +368,57 @@ class SubtitleController(QObject):
         self.ctx.bridge.post(APPEND_EVENT, {"text": text, "meta": info})
 
     def _on_event(self, name: str, payload: object) -> None:
-        if not self.active:
+        if not self.wanted:
             return
-        from .pins import feed_pin
+        from .pins import feed_pin  # pins 要用这里的示例句子，反过来只能现取
 
         if feed_pin(self.store.feed, name, payload, APPEND_EVENT):
             self.refresh()
 
     def _on_listening(self, on: bool) -> None:
-        if not on:
+        if on:
+            self._since = self.clock()
+        else:
             self.store.feed.drop_caption()
         self.sync()
 
     def _on_setting(self, key: str) -> None:
-        if key in _KEYS:
+        if key in _KEYS or key.startswith("subtitle_"):
             self.sync()
 
     def sync(self) -> None:
-        self._register(self.active)
+        self._register(self.wanted)
+        if not self.wanted:
+            self.store.clear()
         if not self.active:
             self._timer.stop()
-            self.store.clear()
             self._drop()
             return
         self._timer.start()
         self._drawn = ()
         self.refresh()
 
+    def _entries(self) -> list[Entry]:
+        s = self.ctx.settings
+        if self.ctx.speaker_preview:
+            return preview_entries(s.subtitle_lines, s.subtitle_show_source, s.subtitle_show_time)
+        if not self.listening:
+            return []
+        entries = self.store.entries(s.subtitle_show_source, s.subtitle_lines,
+                                     s.subtitle_hold_s, s.subtitle_show_time)
+        if not entries and self.clock() - self._since < PLACEHOLDER_S:
+            return [Entry(tr("扬声器字幕显示在这里，等对方说话…"))]
+        return entries
+
     def refresh(self) -> None:
         if not self.active:
             return
         s = self.ctx.settings
         locked = bool(s.subtitle_locked)
-        entries: list[Entry] = []
-        if self.listening:
-            entries = self.store.entries(s.subtitle_show_source, s.subtitle_lines,
-                                         s.subtitle_hold_s)
-        if not entries and not locked:
-            entries = [Entry(tr("字幕显示在这里，拖到想要的位置后回到软件里锁定"))]
+        entries = self._entries()
         if not entries:
+            if self.window is not None and self.window.hovered:
+                return                          # 鼠标正放在上面，别从手底下消失
             self._drawn = ()
             if self.window is not None:
                 self.window.hide()
@@ -343,12 +426,28 @@ class SubtitleController(QObject):
         if self.window is not None and self.window.locked != locked:
             self._drop()
         if self.window is None:
-            self.window = SubtitleWindow(self.anchor(), locked, self._moved)
-        state = (tuple(entries), s.subtitle_font_size, s.subtitle_background,
+            self.window = SubtitleWindow(self.anchor(), locked, self._moved, self._action)
+        style = SubtitleStyle.from_settings(s)
+        state = (tuple(entries), style, s.subtitle_width,
                  self.window.anchor.x(), self.window.anchor.y())
         if state != self._drawn or not self.window.isVisible():
             self._drawn = state
-            self.window.render_entries(entries, int(s.subtitle_font_size), s.subtitle_background)
+            self.window.render_entries(entries, style, int(s.subtitle_width))
+
+    def _action(self, name: str) -> None:
+        """工具条上的按钮。放到下一拍做：锁定和关闭都会把窗口连同按钮一起销毁。"""
+        QTimer.singleShot(0, lambda: self._do(name))
+
+    def _do(self, name: str) -> None:
+        if name == "settings":
+            self.settings_requested.emit()
+        elif name == "lock":
+            self.ctx.settings.subtitle_locked = True
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("subtitle_locked")
+            self.ctx.flash(tr("字幕已锁定；要再拖动，到扬声器通道页关掉「锁定位置」"))
+        elif name == "close" and self.ctx.speaker is not None:
+            self.ctx.speaker.close_window()
 
     def reset_position(self) -> None:
         self.ctx.settings.subtitle_placed = False

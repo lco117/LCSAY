@@ -85,7 +85,7 @@ class VolumeButton(QToolButton):
         self._hide.setSingleShot(True)
         self._hide.setInterval(VOLUME_HIDE_MS)
         self._hide.timeout.connect(self._close_popup)
-        self.popup: QFrame | None = None
+        self.popup: _VolumePopup | None = None
         self.slider = QSlider(Qt.Orientation.Vertical)
         self.slider.setRange(0, 100)
         self.slider.setValue(round(value * 100))

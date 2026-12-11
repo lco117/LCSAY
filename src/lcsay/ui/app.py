@@ -193,6 +193,7 @@ class LcsayQtApp:
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.subtitle = SubtitleController(self.ctx, parent=self.ctx)
+        self.subtitle.settings_requested.connect(self.show_speaker_settings)
         self.ctx.subtitle = self.subtitle
         self.ocr = OcrController(self.ctx, parent=self.ctx)
         self.ctx.pet = PetController(self.ctx, parent=self.ctx)
@@ -226,6 +227,11 @@ class LcsayQtApp:
         window.show()
         window.raise_()
         window.activateWindow()
+
+    def show_speaker_settings(self) -> None:
+        """字幕工具条上的齿轮：主窗口叫到前面并切到「扬声器通道」页。"""
+        self.show_window()
+        self.window.show_page_key("speaker")
 
     def edit_bubble(self) -> None:
         """修正气泡热键：主窗口叫到前面，首页的气泡变成输入框。"""

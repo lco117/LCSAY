@@ -30,7 +30,8 @@ from ...vr.openvr_api import SPEAKER_KEY
 from ..context import AppContext
 from ..pin_window import PinWindow
 from ..pins import feed_pin, pin_style_from
-from ..subtitle import Entry, SubtitleStore, height_for, paint
+from ..subtitle import SubtitleStore, preview_entries
+from ..subtitle_paint import Entry, SubtitleStyle, height_for, paint
 
 log = logging.getLogger("ui.vr.speaker")
 
@@ -55,7 +56,8 @@ PREVIEW_S = 8.0
 #: 比游戏里叫出的窗口（8）高：在那块窗口里换位置时，别被它整个挡住
 SORT_ORDER = 9
 #: 屏幕字幕样式：画布大小、跟头时的（距离、低于视线）、比聊天窗口宽几倍
-SUBTITLE_SIZE = (900, 260)
+SUBTITLE_SIZE = (900, 260)        # 句数多、字大时画布往上加高
+SUBTITLE_MAX_H = 1200
 SUBTITLE_PLACE = (1.0, 0.28)
 SUBTITLE_WIDEN = 2.6
 
@@ -241,12 +243,17 @@ class VrSpeakerPanel(QObject):
             self.window.drop_caption()
         self.dirty = True
 
-    def _subtitle_image(self) -> QImage:
+    def _canvas_height(self) -> int:
+        """按「几句 × 字号」定画布高度，字幕一句句来去时画布不跟着变。"""
         s = self.ctx.settings
-        width, height = SUBTITLE_SIZE
-        font = int(s.subtitle_font_size)
+        per_line = s.subtitle_font_size * (2.9 if s.subtitle_show_source else 2.0)
+        return int(max(SUBTITLE_SIZE[1], min(SUBTITLE_MAX_H, s.subtitle_lines * per_line)))
+
+    def _subtitle_image(self) -> QImage:
+        width, height = SUBTITLE_SIZE[0], self._canvas_height()
+        style = SubtitleStyle.from_settings(self.ctx.settings)
         entries = list(self._entries)
-        while len(entries) > 1 and height_for(entries, width, font) > height:
+        while len(entries) > 1 and height_for(entries, width, style) > height:
             entries.pop(0)                      # 画布装不下：先丢旧的
         image = QImage(width * RENDER_SCALE, height * RENDER_SCALE,
                        QImage.Format.Format_RGBA8888_Premultiplied)
@@ -254,7 +261,7 @@ class VrSpeakerPanel(QObject):
         painter = QPainter(image)
         try:
             painter.scale(RENDER_SCALE, RENDER_SCALE)
-            paint(painter, entries, width, height - 4, font, s.subtitle_background)
+            paint(painter, entries, width, height - 4, style)
         finally:
             painter.end()
         return image
@@ -263,8 +270,13 @@ class VrSpeakerPanel(QObject):
         """字幕会自己过期：每帧对一下该显示哪几句，变了才重画。"""
         assert self.board is not None
         s = self.ctx.settings
-        entries = (self.board.entries(s.subtitle_show_source, s.subtitle_lines, s.subtitle_hold_s)
-                   if self.listening else [])
+        if self.ctx.speaker_preview:
+            entries = preview_entries(s.subtitle_lines, s.subtitle_show_source,
+                                      s.subtitle_show_time)
+        else:
+            entries = (self.board.entries(s.subtitle_show_source, s.subtitle_lines,
+                                          s.subtitle_hold_s, s.subtitle_show_time)
+                       if self.listening else [])
         if not entries and placing:             # 菜单开着：给个能指着拖的东西
             entries = [Entry(tr("扬声器通道的字幕显示在这里"))]
         if entries != self._entries:
@@ -297,7 +309,8 @@ class VrSpeakerPanel(QObject):
         if self.board is not None:
             self._update_entries(placing)
         shows = self.window is not None or bool(self._entries)
-        visible = self.mode != "off" and shows and (self.listening or placing)
+        preview = self.ctx.speaker_preview and self.board is not None
+        visible = self.mode != "off" and shows and (self.listening or placing or preview)
         if visible and self._placed_mode != self.mode and not self._place():
             visible = False
         self._pointer(backend, visible)
@@ -344,7 +357,10 @@ class VrSpeakerPanel(QObject):
     def _default_place(self, mode: str) -> tuple[float, float, float]:
         """(距离、低于视线、往右)。字幕放正中偏下，聊天窗口放右下。"""
         if self.board is not None:
-            return (*SUBTITLE_PLACE, 0.0)
+            # 画布往上加高时中心跟着抬，字幕的底边留在原处
+            distance, drop = SUBTITLE_PLACE
+            extra = (self._canvas_height() - SUBTITLE_SIZE[1]) / 2
+            return (distance, drop - extra * self.width / SUBTITLE_SIZE[0], 0.0)
         return HEAD_PLACE if mode == "head" else BODY_PLACE
 
     def _anchor(self, mode: str) -> list[list[float]] | None:

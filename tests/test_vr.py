@@ -301,7 +301,7 @@ def ctx(qtbot, tmp_path, monkeypatch):
     previous = current_language()
     set_language("zh")
     context = AppContext(Settings(theme="dark", ui_lang="zh", vr_enabled=True,
-                                  speaker_pin=False))
+                                  speaker_view="window", speaker_pin=False))
     ensure_controllers(context)
     yield context
     context.vr.close()

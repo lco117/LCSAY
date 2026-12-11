@@ -13,9 +13,10 @@ from typing import Any
 
 import shiboken6
 from PySide6.QtCore import QEvent, QSize, Qt
-from PySide6.QtGui import QTextLayout, QTextOption
+from PySide6.QtGui import QColor, QTextLayout, QTextOption
 from PySide6.QtWidgets import (
     QAbstractButton,
+    QColorDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
     QLayout,
     QLineEdit,
     QPlainTextEdit,
+    QPushButton,
     QSizePolicy,
     QVBoxLayout,
     QWidget,
@@ -389,6 +391,33 @@ class FormBuilder:
         if text is not None:
             self.add_row(text, box, stretch=width is None)
         return box
+
+    def color(self, key: str, text: str, on_change: OnChange = None) -> QPushButton:
+        """颜色按钮：按钮上就是当前颜色，点开系统取色框。"""
+        button = QPushButton(self.parent)
+        button.setFixedWidth(110)
+        button.setCursor(Qt.CursorShape.PointingHandCursor)
+
+        def load() -> None:
+            value = str(getattr(self.ctx.settings, key))
+            ink = "#000000" if QColor(value).lightness() > 140 else "#ffffff"
+            button.setText(value.upper())
+            button.setStyleSheet(f"QPushButton {{ background: {value}; color: {ink};"
+                                 f" border: 1px solid rgba(128, 128, 128, 140); }}")
+
+        def pick() -> None:
+            chosen = QColorDialog.getColor(QColor(str(getattr(self.ctx.settings, key))),
+                                           button.window(), tr(text))
+            if chosen.isValid():
+                self._set(key, chosen.name(), on_change)
+                load()
+
+        load()
+        button.clicked.connect(lambda _c=False: pick())
+        self._loaders.append(load)
+        self.widgets[key] = button
+        self.add_row(text, button, stretch=False)
+        return button
 
     def entry(self, key: str, text: str | None, password: bool = False,
               on_change: OnChange = None, width: int | None = None) -> QLineEdit:

@@ -606,6 +606,17 @@ class SpeakerController(QObject):
 
         threading.Thread(target=work, name="toggle-speaker", daemon=True).start()
 
+    def close_window(self) -> None:
+        """点了扬声器窗口 / 字幕上的 ×：窗口收掉，扬声器识别整条通道也关掉。"""
+        s = self.ctx.settings
+        s.speaker_pin = False
+        s.speaker_enabled = False
+        self.set_enabled(False, quiet=True)
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("speaker_pin")
+        self.ctx.settings_changed.emit("speaker_enabled")
+        self.ctx.flash(tr("扬声器窗口已关闭，扬声器识别已停止"))
+
     def _on_event(self, name: str, payload: dict) -> None:
         if name == "toggle_speaker":
             self.toggle()

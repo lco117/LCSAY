@@ -305,7 +305,7 @@ def ctx(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
     previous = current_language()
     set_language("zh")
-    context = AppContext(Settings(theme="dark", ui_lang="zh"))
+    context = AppContext(Settings(theme="dark", ui_lang="zh", speaker_view="window"))
     ensure_controllers(context)
     yield context
     set_language(previous)

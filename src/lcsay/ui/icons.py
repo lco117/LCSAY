@@ -44,6 +44,7 @@ PATHS: dict[str, str] = {
     "collapse": "M4 4h16v16H4zM9 4v16M15 10l-2 2 2 2",
     "expand": "M4 4h16v16H4zM9 4v16M13 10l2 2-2 2",
     "close": "M6 6l12 12M18 6 6 18",
+    "lock": "M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3",
     "refresh": "M20 11a8 8 0 1 0-2.3 5.7M20 4v7h-7",
     "folder": "M3 7a1 1 0 0 1 1-1h5l2 2h9a1 1 0 0 1 1 1v9a1 1 0 0 1-1 1H4a1 1 0 0 1-1-1z",
     "copy": "M9 9h11v11H9zM5 15H4V4h11v1",
