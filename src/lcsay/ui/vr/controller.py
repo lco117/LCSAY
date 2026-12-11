@@ -24,7 +24,7 @@ from ...vr.openvr_api import OpenVrBackend
 from ..context import AppContext
 from .bar import VrBar
 from .mirror import BLOCKED, TOO_LONG, TextRequest, WindowMirror, apply_text
-from .ocr import POINTER_TILT_DEG, VrOcr
+from .ocr import VrOcr
 from .pet import VrPet
 from .speaker import VrSpeakerPanel
 from .window import WIDTH_PER_SPAN, VrWindow
@@ -352,10 +352,10 @@ class VrController(QObject):
         aimed: list[str] = []
         if (hmd is not None and not self.ocr.picking
                 and (s.vr_window_pull or s.vr_window_overhead)):
-            for hand, matrix in self.backend.hand_matrices().items():
+            for hand, matrix in self.backend.aim_matrices().items():
                 if matrix is None or self.panel.aim(matrix) is not None:    # 窗口挡在前面
                     continue
-                if self.pet.hit(hmd, *geometry.pointer_ray(matrix, POINTER_TILT_DEG)):
+                if self.pet.hit(hmd, *geometry.pointer_ray(matrix)):
                     aimed.append(hand)
         if aimed and not self.pet.hovered:
             self.backend.haptic(aimed[0], 0.02, 0.4)

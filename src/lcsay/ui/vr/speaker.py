@@ -31,7 +31,6 @@ from ..context import AppContext
 from ..pin_window import PinWindow
 from ..pins import feed_pin, pin_style_from
 from ..subtitle import Entry, SubtitleStore, height_for, paint
-from .ocr import POINTER_TILT_DEG
 
 log = logging.getLogger("ui.vr.speaker")
 
@@ -51,6 +50,10 @@ BODY_SLACK_DEG = 35.0
 BODY_RATE = 4.0
 BODY_SETTLE_DEG = 3.0
 APPEND_EVENT = "vr_pin_append"
+#: 刚换了显示位置：没在听也先亮这么久，让人看到它在哪
+PREVIEW_S = 8.0
+#: 比游戏里叫出的窗口（8）高：在那块窗口里换位置时，别被它整个挡住
+SORT_ORDER = 9
 #: 屏幕字幕样式：画布大小、跟头时的（距离、低于视线）、比聊天窗口宽几倍
 SUBTITLE_SIZE = (900, 260)
 SUBTITLE_PLACE = (1.0, 0.28)
@@ -82,6 +85,8 @@ class VrSpeakerPanel(QObject):
         self._grab_hand = ""
         self._grab_offset: list[list[float]] = []
         self._grab_world: list[list[float]] = []
+        self._mode_seen = ""
+        self._preview_until = 0.0
         ctx.bridge.engine_event.connect(self._on_event)
         if ctx.speaker is not None:
             ctx.speaker.listening_changed.connect(self._on_listening)
@@ -104,6 +109,8 @@ class VrSpeakerPanel(QObject):
         self.backend = backend
         self.handle = backend.create_overlay(SPEAKER_KEY, "LCSAY speaker")
         backend.accept_pointer(self.handle)
+        backend.set_sort_order(self.handle, SORT_ORDER)
+        self._mode_seen = self.mode              # 连上时不算「刚换位置」
         self._grab_hand = ""
         self._shown = False
         self._placed_mode = ""
@@ -119,6 +126,10 @@ class VrSpeakerPanel(QObject):
 
     def apply(self) -> None:
         """设置变了：模式 / 宽度 / 样式。"""
+        if self.mode != self._mode_seen:
+            self._mode_seen = self.mode
+            self._preview_until = self.clock() + PREVIEW_S
+            self._world = None                  # 固定位置：按现在看的方向重新摆
         if self.mode == "off":
             self._drop_window()
         elif self.ctx.settings.speaker_view == "subtitle":
@@ -281,12 +292,12 @@ class VrSpeakerPanel(QObject):
         backend = self.backend
         if backend is None or not self.handle:
             return
-        # SteamVR 菜单开着时没在听也显示（状态写着已暂停），否则摆放时找不到它在哪
+        # 菜单开着、或刚换了位置时，没在听也显示（状态写着已暂停），否则找不到它在哪
+        placing = backend.dashboard_open() or self.clock() < self._preview_until
         if self.board is not None:
-            self._update_entries(backend.dashboard_open())
+            self._update_entries(placing)
         shows = self.window is not None or bool(self._entries)
-        visible = (self.mode != "off" and shows
-                   and (self.listening or backend.dashboard_open()))
+        visible = self.mode != "off" and shows and (self.listening or placing)
         if visible and self._placed_mode != self.mode and not self._place():
             visible = False
         self._pointer(backend, visible)
@@ -425,16 +436,17 @@ class VrSpeakerPanel(QObject):
         world = self._current(self.mode)
         if world is None:
             return
-        best, hand_name, hand_matrix = math.cos(math.radians(45)), "", None
-        for name, matrix in self.backend.hand_matrices().items():
+        best, hand_name = math.cos(math.radians(45)), ""
+        for name, matrix in self.backend.aim_matrices().items():
             if matrix is None or (self.mode == "wrist" and name == "left"):
                 continue                        # 挂在左手上的窗口只能用右手拖
-            origin, aim = geometry.pointer_ray(matrix, POINTER_TILT_DEG)
+            origin, aim = geometry.pointer_ray(matrix)
             to = [world[i][3] - origin[i] for i in range(3)]
             length = math.sqrt(sum(v * v for v in to)) or 1.0
             score = sum(aim[i] * to[i] for i in range(3)) / length
             if score > best:
-                best, hand_name, hand_matrix = score, name, matrix
+                best, hand_name = score, name
+        hand_matrix = self.backend.hand_matrices().get(hand_name)    # 跟着手柄走，不是跟射线
         if hand_matrix is None:
             return
         self._grab_hand = hand_name

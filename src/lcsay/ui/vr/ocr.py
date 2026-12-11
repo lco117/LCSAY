@@ -39,8 +39,6 @@ MIN_SPAN = 0.02
 #: 选框期间最多这么久（秒），超时自动取消
 PICK_TIMEOUT_S = 60.0
 REDRAW_S = 1 / 30
-#: 激光往下压的角度：手柄的「正前方」比人手感觉的要偏上
-POINTER_TILT_DEG = 15.0
 DIM = 0.45
 ACCENT = QColor(80, 160, 255)
 
@@ -282,10 +280,10 @@ class VrOcr:
             self._draw_pick()
 
     def _aim(self) -> tuple[float, float] | None:
-        matrix = self.backend.hand_matrices().get(self.hand)
+        matrix = self.backend.aim_matrices().get(self.hand)
         if matrix is None or self.panel is None:
             return None
-        origin, direction = geometry.pointer_ray(matrix, POINTER_TILT_DEG)
+        origin, direction = geometry.pointer_ray(matrix)
         return self.panel.hit(origin, direction)
 
     def _draw_pick(self) -> None:

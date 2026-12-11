@@ -34,6 +34,11 @@
       "requirement": "mandatory"
     },
     {
+      "name": "/actions/lcsay/in/aim",
+      "type": "pose",
+      "requirement": "suggested"
+    },
+    {
       "name": "/actions/lcsay/out/haptic",
       "type": "vibration"
     }
@@ -43,12 +48,14 @@
       "language_tag": "en_US",
       "/actions/lcsay": "LCSAY",
       "/actions/lcsay/in/trigger": "Start / stop speaking (controller near ear)",
+      "/actions/lcsay/in/aim": "Pointer direction",
       "/actions/lcsay/out/haptic": "Haptic feedback"
     },
     {
       "language_tag": "zh_CN",
       "/actions/lcsay": "LCSAY",
       "/actions/lcsay/in/trigger": "开始 / 结束说话（手柄抬到耳边）",
+      "/actions/lcsay/in/aim": "射线方向",
       "/actions/lcsay/out/haptic": "震动反馈"
     }
   ]

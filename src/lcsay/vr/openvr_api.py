@@ -13,6 +13,8 @@ import sys
 from pathlib import Path
 from typing import Any
 
+from .frame import pitched
+
 log = logging.getLogger("vr.api")
 
 APP_KEY = "lco117.lcsay"
@@ -20,14 +22,17 @@ BAR_KEY = f"{APP_KEY}.bar"
 OCR_KEY = f"{APP_KEY}.ocr"
 RESULT_KEY = f"{APP_KEY}.ocr_result"
 SPEAKER_KEY = f"{APP_KEY}.speaker"
-PET_KEY = "{APP_KEY}.pet"
-WINDOW_KEY = "{APP_KEY}.window"
+PET_KEY = f"{APP_KEY}.pet"
+WINDOW_KEY = f"{APP_KEY}.window"
 DASHBOARD_KEY = f"{APP_KEY}.dashboard"
 ACTION_SET = "/actions/lcsay"
 TRIGGER_ACTION = f"{ACTION_SET}/in/trigger"
 HAPTIC_ACTION = f"{ACTION_SET}/out/haptic"
+AIM_ACTION = f"{ACTION_SET}/in/aim"
 HANDS = ("left", "right")
 _KEYBOARD_MAX = 2048
+#: 拿不到指尖姿态时，把手柄原始朝向下压这么多度（Pico 4 / Touch 的指尖大约在这个角度）
+FALLBACK_TILT_DEG = 37.0
 
 
 class VrError(Exception):
@@ -43,6 +48,7 @@ class OpenVrBackend:
         self._handles: list[int] = []
         self._trigger = 0
         self._haptic = 0
+        self._aim = 0
         self._sources: dict[str, int] = {}
         self._action_sets: Any = None
 
@@ -88,6 +94,7 @@ class OpenVrBackend:
         vr_input.setActionManifestPath(str(manifest))
         self._trigger = vr_input.getActionHandle(TRIGGER_ACTION)
         self._haptic = vr_input.getActionHandle(HAPTIC_ACTION)
+        self._aim = vr_input.getActionHandle(AIM_ACTION)
         self._sources = {h: vr_input.getInputSourceHandle(f"/user/hand/{h}") for h in HANDS}
         sets = (openvr.VRActiveActionSet_t * 1)()
         sets[0].ulActionSet = vr_input.getActionSetHandle(ACTION_SET)
@@ -164,6 +171,35 @@ class OpenVrBackend:
                 continue
             m = poses[index].mDeviceToAbsoluteTracking
             found[hand] = [[float(m[r][c]) for c in range(4)] for r in range(3)]
+        return found
+
+    def aim_matrices(self) -> dict[str, list[list[float]] | None]:
+        """{手: 3x4 矩阵}，-z 是食指指出去的方向（SteamVR 的指尖姿态，和游戏里的激光一致）。
+
+        手势要看扳机时由 `triggers()` 刷新动作状态；没绑到姿态（旧的自定义绑定）就拿
+        手柄原始朝向下压一个固定角度顶上。
+        """
+        raw = self.hand_matrices()
+        if self.input is None:
+            return {hand: None if m is None else pitched(m, FALLBACK_TILT_DEG)
+                    for hand, m in raw.items()}
+        self.input.updateActionState(self._action_sets)
+        found: dict[str, list[list[float]] | None] = {}
+        for hand, matrix in raw.items():
+            if matrix is None:
+                found[hand] = None
+                continue
+            try:
+                data = self.input.getPoseActionDataRelativeToNow(
+                    self._aim, self.vr.TrackingUniverseStanding, 0.0, self._sources[hand])
+            except Exception as exc:            # noqa: BLE001 - 退回固定角度
+                log.debug("读指尖姿态失败：%s", exc)
+                data = None
+            if data is not None and data.bActive and data.pose.bPoseIsValid:
+                m = data.pose.mDeviceToAbsoluteTracking
+                found[hand] = [[float(m[r][c]) for c in range(4)] for r in range(3)]
+            else:
+                found[hand] = pitched(matrix, FALLBACK_TILT_DEG)
         return found
 
     def left_eye(self) -> tuple[list[list[float]], tuple[float, float, float, float]]:

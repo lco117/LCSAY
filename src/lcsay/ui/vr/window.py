@@ -16,7 +16,7 @@ from PySide6.QtGui import QColor, QImage, QPainter, QPen
 from ...vr import frame as geometry
 from ...vr.openvr_api import WINDOW_KEY
 from .mirror import RENDER_SCALE, WindowMirror
-from .ocr import ACCENT, POINTER_TILT_DEG
+from .ocr import ACCENT
 
 #: 两手拉开多远对应多宽：窗口宽 = 两手距离 × 这个数
 WIDTH_PER_SPAN = 1.6
@@ -107,7 +107,7 @@ class VrWindow:
     def aim(self, matrix: Any) -> tuple[float, float] | None:
         if not self.is_open or self.panel is None or matrix is None:
             return None
-        origin, direction = geometry.pointer_ray(matrix, POINTER_TILT_DEG)
+        origin, direction = geometry.pointer_ray(matrix)
         return self.panel.hit(origin, direction)
 
     def scroll_or_click(self, kind: str, uv: tuple[float, float]) -> None:
@@ -120,7 +120,7 @@ class VrWindow:
             return
         if not self._armed:
             self._armed = not any(triggers.values())
-        matrices = self.backend.hand_matrices()
+        matrices = self.backend.aim_matrices()
         if not self._down:                      # 没按着：谁扣扳机听谁的，否则看哪只手指着
             order = sorted(matrices, key=lambda h: (not triggers.get(h), h != self.hand))
             self.hand = next((h for h in order if self.aim(matrices[h]) is not None), self.hand)

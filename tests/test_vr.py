@@ -32,11 +32,10 @@ from lcsay.ui.vr.mirror import (
     WindowMirror,
     apply_text,
 )
-from lcsay.ui.vr.ocr import POINTER_TILT_DEG
 from lcsay.vr import frame as geometry
 from lcsay.vr import host
 from lcsay.vr.gesture import ENTER, FIRE, EarGesture, ear_positions
-from lcsay.vr.openvr_api import HAPTIC_ACTION, TRIGGER_ACTION
+from lcsay.vr.openvr_api import AIM_ACTION, HAPTIC_ACTION, TRIGGER_ACTION
 
 #: 站立、面朝 -z、头在 1.6 m 高
 HEAD = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 1.6], [0.0, 0.0, 1.0, 0.0]]
@@ -116,7 +115,7 @@ def test_server_state(monkeypatch, pid, mine, theirs, expected):
 def test_action_manifest_and_bindings_are_consistent():
     manifest = json.loads(asset_path("vr/actions.json").read_text(encoding="utf-8"))
     names = {a["name"] for a in manifest["actions"]}
-    assert names == {TRIGGER_ACTION, HAPTIC_ACTION}
+    assert names == {TRIGGER_ACTION, HAPTIC_ACTION, AIM_ACTION}
     types = {b["controller_type"] for b in manifest["default_bindings"]}
     assert {"pico_controller", "oculus_touch"} <= types
     folder = Path(asset_path("vr/actions.json")).parent
@@ -127,6 +126,9 @@ def test_action_manifest_and_bindings_are_consistent():
         assert {s["path"] for s in body["sources"]} == {
             "/user/hand/left/input/trigger", "/user/hand/right/input/trigger"}
         assert all(h["output"] == HAPTIC_ACTION for h in body["haptics"])
+        # 射线用指尖姿态（和游戏里的激光一个方向），两只手都要绑
+        assert {(p["output"], p["path"]) for p in body["poses"]} == {
+            (AIM_ACTION, "/user/hand/left/pose/tip"), (AIM_ACTION, "/user/hand/right/pose/tip")}
 
 
 # ---------- 连接状态机 ----------
@@ -196,6 +198,9 @@ class FakeBackend:
         return True
 
     def hand_matrices(self):
+        return dict(self.aims)
+
+    def aim_matrices(self):                     # 假手柄：指尖方向就是手柄的 -z
         return dict(self.aims)
 
     def left_eye(self):
@@ -636,11 +641,8 @@ def _point_at_window(rig, window, widget):
     y = (0.5 - point.y() / window.height()) * panel.height
     m = panel.matrix
     at = [m[i][3] + m[i][0] * x + m[i][1] * y + m[i][2] * 0.5 for i in range(3)]
-    tilt = math.radians(POINTER_TILT_DEG)
-    c, s = math.cos(tilt), math.sin(tilt)
-    # 手柄绕 x 轴抬起同样的角度，下压之后正好垂直射向窗口
-    rig.backend.aims = {"left": None, "right": [[1, 0, 0, at[0]], [0, c, -s, at[1]],
-                                                  [0, s, c, at[2]]]}
+    rig.backend.aims = {"left": None, "right": [[1, 0, 0, at[0]], [0, 1, 0, at[1]],
+                                                  [0, 0, 1, at[2]]]}
 
 
 def test_window_can_be_summoned_and_clicked_in_game(rig, window, qtbot):
@@ -710,12 +712,10 @@ def test_pointing_at_the_pet_gives_feedback_then_opens_the_window(rig, window, c
     rig.vr.frame()
     assert not rig.vr.pet.hovered
     s = ctx.settings
-    tilt = math.radians(POINTER_TILT_DEG)
-    c, k = math.cos(tilt), math.sin(tilt)
-    # 站在译译正后方，抬起下压角度，射线正好水平打过去
+    # 站在译译正后方，射线水平打过去
     rig.backend.aims = {"left": None, "right": [[1, 0, 0, s.vr_pet_x],
-                                                [0, c, -k, 1.6 - s.vr_pet_drop],
-                                                [0, k, c, -0.5]]}
+                                                [0, 1, 0, 1.6 - s.vr_pet_drop],
+                                                [0, 0, 1, -0.5]]}
     rig.backend.calls.clear()
     rig.vr.frame()
     rig.vr.frame()
@@ -915,7 +915,6 @@ def test_vr_ocr_freeze_pick_and_paste_back(rig, qtbot, monkeypatch):
     from lcsay.vr.gesture import forehead_position
     from lcsay.vr.openvr_api import OCR_KEY, RESULT_KEY
 
-    monkeypatch.setattr(vr_ocr, "POINTER_TILT_DEG", 0.0)
     engine = FakeEngine()
     rig.ctx.engine = engine
     rig.vr.start()
@@ -1030,11 +1029,8 @@ def test_speaker_panel_drag_is_remembered(rig, monkeypatch):
     # 假的头在 (0, 1.6, 0) 附近、朝 -z；右手在窗口正后方指着它
     hmd, _ = backend.poses()
     target = geometry.compose(hmd, panel._offset("head"))
-    tilt = math.radians(POINTER_TILT_DEG)
-    c, s = math.cos(tilt), math.sin(tilt)
-    # 绕 x 抬起 tilt，让下压后的射线正好朝 -z
-    hand = [[1.0, 0.0, 0.0, target[0][3]], [0.0, c, -s, target[1][3]],
-            [0.0, s, c, target[2][3] + 0.5]]
+    hand = [[1.0, 0.0, 0.0, target[0][3]], [0.0, 1.0, 0.0, target[1][3]],
+            [0.0, 0.0, 1.0, target[2][3] + 0.5]]
     backend.aims = {"left": None, "right": hand}
     backend.open = True
     panel.step()
@@ -1081,3 +1077,34 @@ def test_body_mode_ignores_pitch_and_small_turns(rig, monkeypatch):
     turned = look(90)
     assert turned[0][3] > start[0][3] + 0.5                # 转过身，窗口跟到右边去了
 
+
+
+def test_fallback_aim_points_down_from_the_raw_controller():
+    """拿不到指尖姿态时：原始朝向下压 FALLBACK_TILT_DEG 度。"""
+    from lcsay.vr.openvr_api import FALLBACK_TILT_DEG
+
+    origin, direction = geometry.pointer_ray(
+        geometry.pitched(geometry.offset(1.0, 2.0, 3.0), FALLBACK_TILT_DEG))
+    assert origin == (1.0, 2.0, 3.0)
+    tilt = math.radians(FALLBACK_TILT_DEG)
+    assert direction == pytest.approx((0.0, -math.sin(tilt), -math.cos(tilt)))
+
+
+def test_speaker_panel_previews_after_the_position_changes(rig, monkeypatch):
+    """没在听时换了显示位置，也先亮几秒让人看到它在哪。"""
+    from lcsay.ui.vr.speaker import PREVIEW_S
+
+    monkeypatch.setattr(rig.ctx.speaker, "active", lambda: False)
+    rig.vr.start()
+    panel = rig.vr.speaker
+    now = [100.0]
+    panel.clock = lambda: now[0]
+    panel.step()
+    assert not panel._shown
+    rig.ctx.settings.vr_speaker_mode = "head"
+    panel.apply()
+    panel.step()
+    assert panel._shown
+    now[0] += PREVIEW_S + 1
+    panel.step()
+    assert not panel._shown

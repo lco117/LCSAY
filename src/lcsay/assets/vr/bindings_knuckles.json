@@ -24,6 +24,10 @@
           }
         }
       ],
+      "poses": [
+        { "output": "/actions/lcsay/in/aim", "path": "/user/hand/left/pose/tip" },
+        { "output": "/actions/lcsay/in/aim", "path": "/user/hand/right/pose/tip" }
+      ],
       "haptics": [
         {
           "output": "/actions/lcsay/out/haptic",

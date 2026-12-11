@@ -104,12 +104,17 @@ class Panel:
         return u, v
 
 
-def pointer_ray(hand: Matrix34, tilt_deg: float = 0.0) -> tuple[Vec3, Vec3]:
-    """手柄指向的射线（起点，单位方向）。`tilt_deg` 把方向绕手柄 x 轴往下压一点。"""
-    origin = _column(hand, 3)
-    angle = math.radians(tilt_deg)
-    local = (0.0, -math.sin(angle), -math.cos(angle))
-    direction = tuple(sum(hand[r][k] * local[k] for k in range(3)) for r in range(3))
+def pitched(hand: Matrix34, tilt_deg: float) -> list[list[float]]:
+    """绕自身 x 轴低头 `tilt_deg` 度，位置不变。"""
+    a = math.radians(tilt_deg)
+    c, s = math.cos(a), math.sin(a)
+    return compose(hand, [[1.0, 0.0, 0.0, 0.0], [0.0, c, s, 0.0], [0.0, -s, c, 0.0]])
+
+
+def pointer_ray(aim: Matrix34) -> tuple[Vec3, Vec3]:
+    """`aim`（指尖姿态）指出去的射线：起点，单位方向（它的 -z）。"""
+    origin = _column(aim, 3)
+    direction = tuple(-float(aim[r][2]) for r in range(3))
     length = math.sqrt(_dot(direction, direction)) or 1.0
     return origin, (direction[0] / length, direction[1] / length, direction[2] / length)
 
