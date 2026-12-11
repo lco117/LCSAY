@@ -686,6 +686,7 @@ class Settings:
     subtitle_align: str = "center"         # center | left
     subtitle_width: int = 55               # 最宽占屏幕的百分之几
     subtitle_show_time: bool = False
+    speaker_show_name: bool = True         # 字幕 / 聊天窗口里标不标说话人
     subtitle_show_source: bool = False     # 原文 + 译文
     subtitle_lines: int = 3                # 同时显示几句
     subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）

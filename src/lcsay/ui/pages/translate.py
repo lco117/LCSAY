@@ -88,6 +88,7 @@ class TranslatePage(Page):
             "engine", "翻译引擎",
             [(key, preset_of(key).get("label", key)) for key in ENGINE_PRESETS],
             on_change=self._on_engine_change)
+        self.anchors["engine"] = self.engine_combo
         self._remote_rows: list[QWidget] = []
         for key, label, secret in (("base_url", "接口地址 base_url", False),
                                    ("model", "模型名", False),

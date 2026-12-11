@@ -28,7 +28,8 @@ log = logging.getLogger("ui.pins")
 #: 改了这些设置就要把窗口重新对一遍
 PIN_KEYS = ("speaker_pin_font_size", "speaker_pin_line_height", "speaker_pin_opacity",
             "speaker_pin_show_time", "speaker_pin_show_scrollbar", "speaker_pin_theme",
-            "speaker_pin_history_limit", "speaker_pin_width", "speaker_pin_height", "speaker_view")
+            "speaker_pin_history_limit", "speaker_pin_width", "speaker_pin_height", "speaker_view",
+            "speaker_show_name")
 
 
 def pin_style_from(settings) -> PinStyle:
@@ -38,6 +39,7 @@ def pin_style_from(settings) -> PinStyle:
         font_size=int(s.speaker_pin_font_size), line_height=int(s.speaker_pin_line_height),
         opacity=float(s.speaker_pin_opacity), show_time=bool(s.speaker_pin_show_time),
         show_scrollbar=bool(s.speaker_pin_show_scrollbar), theme=str(s.speaker_pin_theme),
+        show_speaker=bool(s.speaker_show_name),
         history_limit=int(s.speaker_pin_history_limit), width=int(s.speaker_pin_width),
         height=int(s.speaker_pin_height),
     ).normalized()
@@ -262,6 +264,7 @@ class SpeakerPinController(QObject):
         s.speaker_pin_show_time = bool(style.show_time)
         s.speaker_pin_show_scrollbar = bool(style.show_scrollbar)
         s.speaker_pin_theme = str(style.theme)
+        s.speaker_show_name = bool(style.show_speaker)
         s.speaker_pin_history_limit = int(style.history_limit)
         s.speaker_pin_width = int(style.width)
         s.speaker_pin_height = int(style.height)

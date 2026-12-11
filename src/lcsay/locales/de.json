@@ -1507,7 +1507,6 @@
  "复制过去的文件和原件对不上：{name}": "Kopie stimmt nicht mit dem Original überein: {name}",
  "VRChat 里的模型": "Dein VRChat-Avatar",
  "边听边翻：对方话没说完先出译文": "Beim Zuhören übersetzen: Entwurf schon vor Satzende zeigen",
- "样式预览": "Stilvorschau",
  "结束预览": "Vorschau beenden",
  "透明度": "Transparenz",
  "背景透明度": "Hintergrundtransparenz",
@@ -1540,5 +1539,14 @@
  "你听得到我吗？": "Hörst du mich?",
  "这张地图我是第一次来，能带我逛一圈吗？": "Ich bin zum ersten Mal auf dieser Karte, führst du mich herum?",
  "等一下，我去换个模型。": "Moment, ich wechsle den Avatar.",
- "那我们大概五分钟后在门口集合吧。": "Dann treffen wir uns in etwa fünf Minuten am Eingang."
+ "那我们大概五分钟后在门口集合吧。": "Dann treffen wir uns in etwa fünf Minuten am Eingang.",
+ "字幕样式": "Untertitelstil",
+ "拖标题挪开面板；字幕本身也能拖。": "Panel am Titel verschieben; auch die Untertitel lassen sich ziehen.",
+ "调样式": "Stil anpassen",
+ "样式": "Stil",
+ "显示说话人": "Sprecher anzeigen",
+ "锁定位置（鼠标点不到字幕）": "Position sperren (Maus geht durch)",
+ "开启同声传译后生效": "Aktiv, sobald Dolmetschen an ist",
+ "做了对应动画的模型会跟着做反应；没做的模型不受影响。": "Avatare mit passenden Animationen reagieren mit; andere bleiben unverändert.",
+ "在模型的 Expression Parameters 里加一个 Int 参数 LCSAY_State（勾上同步，别人才看得到），FX 层按它的数值切动画：0 空闲、1 在听你说话、2 翻译中、3 发出去了、4 朗读中、5 听到对方说话、6 失败。VRChat 里要打开 OSC；换过参数的模型先在 Action Menu → Options → OSC 里 Reset Config。": "Füge den Expression Parameters des Avatars einen Int-Parameter LCSAY_State hinzu (Synced ankreuzen, damit andere es sehen) und schalte in der FX-Ebene nach Wert um: 0 Leerlauf, 1 hört dir zu, 2 übersetzt, 3 gesendet, 4 liest vor, 5 hört jemand anderen, 6 fehlgeschlagen. OSC muss in VRChat an sein; nach Parameteränderungen Action Menu → Options → OSC → Reset Config."
 }

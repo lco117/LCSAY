@@ -43,6 +43,7 @@ class OutputPage(Page):
         form.add_row("翻页上限 / 长条停留", hbox(page_max, dwell, -1))
         form.combo("separator", "句间分隔", [(key, SEP_LABELS[key]) for key in SEP_ORDER],
                    width=260)
+        self.anchors["osc"] = card
         form.hint("VRChat 里要先打开 OSC。",
                   more='VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。')  # noqa: E501
         self.body.addWidget(card)
@@ -74,6 +75,7 @@ class OutputPage(Page):
         self.overlay_card = card
         form = self._form(card)
         self.overlay_switch = form.check("overlay_enabled", "显示底部悬浮条（鼠标穿透）")
+        self.anchors["overlay"] = self.overlay_switch
         form.combo("overlay_size", "悬浮条尺寸",
                    [(key, OVERLAY_SIZE_LABELS[key]) for key in ("small", "medium", "large")],
                    width=220)

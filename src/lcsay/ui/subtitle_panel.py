@@ -1,0 +1,210 @@
+"""屏幕字幕的调样式面板：字幕亮着示例句子，改哪项当场看到。
+
+和扬声器页的「调样式」按钮同生同灭（`ctx.speaker_preview`）。平时是一扇置顶小窗；
+主窗口投在 VR 里时做成它里面的浮层，否则头显里看不见。
+"""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+from PySide6.QtCore import QPoint, Qt
+from PySide6.QtGui import QFontDatabase, QGuiApplication
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QFrame,
+    QGridLayout,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ..i18n import tr
+from .context import AppContext
+from .forms import FormBuilder, hbox
+
+TOP_GAP = 60            # 离屏幕顶多远：字幕在下面，两边不打架
+
+
+class SubtitlePanel(QFrame):
+    def __init__(self, ctx: AppContext, host: QWidget | None = None) -> None:
+        flags = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
+                 | Qt.WindowType.WindowStaysOnTopHint)
+        if host is None:
+            super().__init__(None, flags)
+        else:
+            super().__init__(host)
+        self.ctx = ctx
+        self._grab: QPoint | None = None
+        self.setProperty("role", "card")
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        column = QVBoxLayout(self)
+        column.setContentsMargins(20, 14, 20, 14)
+        column.setSpacing(12)
+
+        head = QLabel(tr("字幕样式"), self)
+        head.setProperty("role", "h2")
+        note = QLabel(tr("拖标题挪开面板；字幕本身也能拖。"), self)
+        note.setProperty("role", "hint")
+        column.addLayout(hbox(head, 12, note, -1))
+
+        sides = QHBoxLayout()
+        sides.setSpacing(28)
+        forms = []
+        for _ in range(2):
+            grid = QGridLayout()
+            grid.setHorizontalSpacing(14)
+            grid.setVerticalSpacing(8)
+            side = QVBoxLayout()
+            side.addLayout(grid)
+            side.addStretch(1)
+            sides.addLayout(side)
+            forms.append(FormBuilder(ctx, grid, self))
+        column.addLayout(sides)
+        self.form, self.look = forms
+        self._build_text(self.form)
+        self._build_look(self.look)
+
+        reset = QPushButton(tr("回到默认位置"), self)
+        reset.setProperty("kind", "ghost")
+        reset.clicked.connect(lambda _c=False: self._reset_position())
+        done = QPushButton(tr("完成"), self)
+        done.setProperty("kind", "primary")
+        done.clicked.connect(lambda _c=False: ctx.set_speaker_preview(False))
+        column.addLayout(hbox(reset, -1, done))
+        ctx.settings_changed.connect(self._on_setting)
+        self._show_background_rows()
+
+    def _changed(self, key: str):
+        return lambda _v: self.ctx.settings_changed.emit(key)
+
+    def _build_text(self, form: FormBuilder) -> None:
+        form.spin("subtitle_lines", "同时显示几句", 1, 15, 1,
+                  on_change=self._changed("subtitle_lines"))
+        form.spin("subtitle_hold_s", "每句停留", 2.0, 60.0, 1.0, unit="秒",
+                  on_change=self._changed("subtitle_hold_s"))
+        families = [("", tr("默认字体"))] + [(f, f) for f in QFontDatabase.families()]
+        form.combo("subtitle_font_family", "字体", families, translate=False, width=180,
+                   search=True, on_change=self._changed("subtitle_font_family"))
+        form.spin("subtitle_font_size", "字幕字号", 14, 72, 2, unit="px",
+                  on_change=self._changed("subtitle_font_size"))
+        form.combo("subtitle_align", "对齐", [("center", "居中"), ("left", "靠左")], width=180,
+                   on_change=self._changed("subtitle_align"))
+        form.spin("subtitle_width", "最宽占屏幕", 25, 95, 5, unit="%",
+                  on_change=self._changed("subtitle_width"))
+        form.check("subtitle_show_source", "同时显示原文",
+                   on_change=self._changed("subtitle_show_source"))
+        form.check("speaker_show_name", "显示说话人",
+                   on_change=self._changed("speaker_show_name"))
+        form.check("subtitle_show_time", "显示时间",
+                   on_change=self._changed("subtitle_show_time"))
+        form.check("subtitle_locked", "锁定位置（鼠标点不到字幕）",
+                   on_change=self._changed("subtitle_locked"))
+
+    def _build_look(self, form: FormBuilder) -> None:
+        form.color("subtitle_text_color", "译文颜色",
+                   on_change=self._changed("subtitle_text_color"))
+        form.color("subtitle_source_color", "原文和时间颜色",
+                   on_change=self._changed("subtitle_source_color"))
+        form.color("subtitle_outline_color", "描边颜色",
+                   on_change=self._changed("subtitle_outline_color"))
+        form.spin("subtitle_outline", "描边粗细", 0, 12, 1, unit="px",
+                  on_change=self._changed("subtitle_outline"))
+        form.combo("subtitle_background", "字幕背景",
+                   [("box", "纯色"), ("image", "图片"), ("clear", "不要背景")], width=180,
+                   on_change=self._changed("subtitle_background"))
+
+        def rows(build) -> list[QWidget]:
+            start = form.grid.count()
+            build()
+            return form.widgets_since(start)
+
+        self._color_rows = rows(lambda: form.color(
+            "subtitle_bg_color", "背景颜色", on_change=self._changed("subtitle_bg_color")))
+
+        def image_row() -> None:
+            self.image_name = QLabel("", self)
+            choose = QPushButton(tr("选择图片…"), self)
+            choose.setProperty("desktopOnly", True)     # 弹系统对话框
+            choose.clicked.connect(lambda _c=False: self._choose_image())
+            holder = QWidget(self)
+            row = hbox(choose, self.image_name, -1)
+            row.setContentsMargins(0, 0, 0, 0)
+            holder.setLayout(row)
+            form.add_row("背景图片", holder)
+
+        self._image_rows = rows(image_row)
+
+        def back() -> None:
+            form.transparency("subtitle_bg_opacity", "背景透明度",
+                              on_change=self._changed("subtitle_bg_opacity"))
+            form.spin("subtitle_radius", "背景圆角", 0, 40, 2, unit="px",
+                      on_change=self._changed("subtitle_radius"))
+
+        self._back_rows = rows(back)
+        for key in ("subtitle_text_color", "subtitle_source_color", "subtitle_outline_color",
+                    "subtitle_bg_color"):
+            form.widgets[key].setProperty("desktopOnly", True)
+
+    def _show_background_rows(self) -> None:
+        s = self.ctx.settings
+        kind = s.subtitle_background
+        for widgets, show in ((self._color_rows, kind == "box"),
+                              (self._image_rows, kind == "image"),
+                              (self._back_rows, kind != "clear")):
+            for widget in widgets:
+                widget.setVisible(show)
+        path = s.subtitle_image
+        name = Path(path).name if path else tr("还没选")
+        self.image_name.setText(name if len(name) <= 18 else name[:17] + "…")
+        self.image_name.setToolTip(path)
+        self.adjustSize()
+
+    def _on_setting(self, key: str) -> None:
+        if key in ("subtitle_background", "subtitle_image"):
+            self._show_background_rows()
+
+    def _choose_image(self) -> None:
+        path, _filter = QFileDialog.getOpenFileName(
+            self, tr("选择背景图片"), self.ctx.settings.subtitle_image,
+            tr("图片") + " (*.png *.jpg *.jpeg *.bmp *.webp)")
+        if path:
+            self.ctx.settings.subtitle_image = path
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("subtitle_image")
+
+    def _reset_position(self) -> None:
+        if self.ctx.subtitle is not None:
+            self.ctx.subtitle.reset_position()
+
+    # ---------- 摆放与拖动 ----------
+    def open(self) -> None:
+        self.adjustSize()
+        host = self.parentWidget()
+        if host is None:
+            screen = QGuiApplication.primaryScreen()
+            area = screen.availableGeometry()
+            self.move(area.center().x() - self.width() // 2, area.top() + TOP_GAP)
+        else:
+            self.move((host.width() - self.width()) // 2, TOP_GAP)
+        self.show()
+        self.raise_()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._grab = event.globalPosition().toPoint() - self.pos()
+
+    def mouseMoveEvent(self, event) -> None:
+        if self._grab is not None:
+            self.move(event.globalPosition().toPoint() - self._grab)
+
+    def mouseReleaseEvent(self, _event) -> None:
+        self._grab = None
+
+    def keyPressEvent(self, event) -> None:
+        if event.key() == Qt.Key.Key_Escape:
+            self.ctx.set_speaker_preview(False)
+            return
+        super().keyPressEvent(event)

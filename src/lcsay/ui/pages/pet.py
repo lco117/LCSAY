@@ -100,6 +100,8 @@ class PetPage(Page):
         card = Card("VRChat 里的模型", parent=self)
         form = FormBuilder(ctx, card.grid, card)
         form.check("osc_avatar_state", "把翻译状态发给模型（LCSAY_State）")
+        form.hint("做了对应动画的模型会跟着做反应；没做的模型不受影响。",
+                  more="在模型的 Expression Parameters 里加一个 Int 参数 LCSAY_State（勾上同步，别人才看得到），FX 层按它的数值切动画：0 空闲、1 在听你说话、2 翻译中、3 发出去了、4 朗读中、5 听到对方说话、6 失败。VRChat 里要打开 OSC；换过参数的模型先在 Action Menu → Options → OSC 里 Reset Config。")  # noqa: E501
         self.body.addWidget(card)
 
         card = Card("甩和弹", parent=self)

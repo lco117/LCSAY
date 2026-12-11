@@ -11,6 +11,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QComboBox,
     QHBoxLayout,
+    QLabel,
     QLineEdit,
     QPlainTextEdit,
     QStackedWidget,
@@ -42,8 +43,9 @@ MIN_SIZE = (1000, 700)
 DEFAULT_SIZE = (1200, 820)
 STATUS_BAR_HEIGHT = 28
 #: (探测项, 圆点旁的短标签, 点了跳到哪一页)
-STATUS_DOTS = (("osc", "OSC", "output"), ("asr", "识别", "asr"), ("mt", "翻译", "translate"),
-               ("mic", "麦克风", "asr"), ("vr", "SteamVR", "vr"))
+STATUS_DOTS = (("osc", "OSC", "output/osc"), ("asr", "识别", "asr/model"),
+               ("mt", "翻译", "translate/engine"), ("mic", "麦克风", "asr/mic"),
+               ("vr", "SteamVR", "vr/steamvr"))
 
 
 def nav_groups() -> dict[int, str]:
@@ -243,6 +245,10 @@ class MainWindow(FramelessWindow):
             self.dots[name] = dot
             strip.addWidget(dot)
         strip.addStretch(1)
+        #: 上一段话的发送统计：常驻在右下角，不弹出来挡视线
+        self.sent_label = QLabel("", self.status_bar)
+        self.sent_label.setProperty("role", "dim")
+        strip.addWidget(self.sent_label)
         self.ctx.health.changed.connect(self._refresh_dots)
         self.ctx.saved.connect(self._refresh_vr_dot)
         self._refresh_dots()

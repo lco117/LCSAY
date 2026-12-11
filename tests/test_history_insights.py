@@ -69,6 +69,6 @@ def test_page_points_to_the_switch_that_is_off(qtbot, tmp_path, monkeypatch):
     ctx.settings.vrchat_roster_enabled = False
     page.on_shown()
     page.worlds_slot.button.click()
-    assert gone == ["history/setup", "speaker"]
+    assert gone == ["history/setup", "speaker/roster"]
     page.grab()
     set_language(previous)

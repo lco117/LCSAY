@@ -65,6 +65,7 @@ class AsrPage(Page):
         self.monitor_btn.setToolTip(tr("把麦克风声音放给自己听，建议戴耳机；播放设备在「发送与悬浮条」页选"))
         self.monitor_btn.clicked.connect(self._toggle_monitor)
         form.add_row("麦克风", hbox(self.monitor_btn, self.device_combo, refresh))
+        self.anchors["mic"] = self.device_combo
         # 音量阈值：低于它的声音不送识别（外放时挡掉喇叭声）；条就是实时输入电平，
         # 说句话看它动不动，就知道选对麦克风没有
         s = self.ctx.settings
@@ -322,6 +323,7 @@ class AsrPage(Page):
         backend_row = hbox(self.backend_combo, self.bench_btn)
         backend_row.setStretch(0, 1)
         form.add_row("识别后端", backend_row)
+        self.anchors["model"] = self.backend_combo
         self.bench_label = QLabel("", card)
         self.bench_label.setProperty("role", "hint")
         self.bench_label.setWordWrap(True)

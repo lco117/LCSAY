@@ -409,11 +409,12 @@ class StatsPage(Page):
             slot.show_empty(tr(otherwise))
 
         speaker = (s.speaker_enabled, "暂无数据。到「扬声器通道」页开启扬声器识别。",
-                   "去开启", "speaker")
+                   "去开启", "speaker/enable")
         voice_id = (s.speaker_id_enabled, "暂无数据。到「扬声器通道」页开启说话人识别。",
-                    "去开启", "speaker")
+                    "去开启", "speaker/voice_id")
         roster = (s.vrchat_roster_enabled,
-                  "暂无数据。到「扬声器通道」页开启「读取 VRChat 房间名单」。", "去开启", "speaker")
+                  "暂无数据。到「扬声器通道」页开启「读取 VRChat 房间名单」。",
+                  "去开启", "speaker/roster")
 
         def fill(slot: Slot, chart, rows: list, otherwise: str, *needs) -> None:
             chart.set_data(rows)

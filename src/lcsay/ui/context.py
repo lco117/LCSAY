@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 import os
+import time
 from collections.abc import Callable
 from typing import TYPE_CHECKING, Any
 
@@ -87,6 +88,8 @@ class AppContext(QObject):
         self.closing = False
         #: 正在预览扬声器窗口的样式（扬声器页的按钮开，离开页面就关）
         self.speaker_preview = False
+        #: 这一次预览从什么时候开始：示例句子的时间戳照它算，不会一秒一变
+        self.preview_since = 0.0
         #: 屏幕翻译页那一行「上次识别结果」（框选流程写，页面读）
         self.last_ocr_result = ""
         #: 最近一次 `update_status` 的内容：页面重建时据此补上
@@ -101,6 +104,7 @@ class AppContext(QObject):
     def set_speaker_preview(self, on: bool) -> None:
         if on != self.speaker_preview:
             self.speaker_preview = on
+            self.preview_since = time.time() if on else 0.0
             self.settings_changed.emit("speaker_preview")
 
     # ---------- 保存 ----------

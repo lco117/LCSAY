@@ -27,6 +27,7 @@ from .context import AppContext
 from .pin_window import PinFeed
 from .speaker_names import person_color, person_name
 from .subtitle_paint import Entry, SubtitleStyle, height_for, paint
+from .subtitle_panel import SubtitlePanel
 
 log = logging.getLogger("ui.subtitle")
 
@@ -43,7 +44,7 @@ TICK_MS = 200
 BOTTOM_ABOVE_CAPSULE = 90      # 默认位置：比自己说话的悬浮条再高这么多
 TOOLBAR_H = 34
 TOOLBAR_HIDE_MS = 700
-_KEYS = ("speaker_view", "speaker_pin", "speaker_preview")
+_KEYS = ("speaker_view", "speaker_pin", "speaker_preview", "speaker_show_name")
 
 
 def hold_for(text: str, base: float) -> float:
@@ -89,7 +90,7 @@ class SubtitleStore(QObject):
         return waited if now >= waited else None
 
     def entries(self, show_source: bool, lines: int, hold_s: float,
-                show_time: bool = False) -> list[Entry]:
+                show_time: bool = False, show_name: bool = True) -> list[Entry]:
         """现在该显示的句子，旧的在前，最多 `lines` 句。"""
         now = self.clock()
         out: list[Entry] = []
@@ -113,7 +114,7 @@ class SubtitleStore(QObject):
             else:
                 continue                        # 只显示译文：等译文到
             if text:
-                out.append(Entry(text, extra, row.speaker, row.speaker_color,
+                out.append(Entry(text, extra, row.speaker if show_name else "", row.speaker_color,
                                  stamp(row.ts) if show_time else ""))
         return out[-max(1, lines):]
 
@@ -124,7 +125,8 @@ class SubtitleStore(QObject):
         self._gone.clear()
 
 
-def preview_entries(count: int, show_source: bool, show_time: bool) -> list[Entry]:
+def preview_entries(count: int, show_source: bool, show_time: bool, now: float = 0.0,
+                    show_name: bool = True) -> list[Entry]:
     """调样式用的示例句子，长短不一、两个说话人轮着来。"""
     samples = (
         ("Can you hear me?", tr("你听得到我吗？")),
@@ -134,12 +136,15 @@ def preview_entries(count: int, show_source: bool, show_time: bool) -> list[Entr
         ("Let's meet at the entrance in about five minutes then.",
          tr("那我们大概五分钟后在门口集合吧。")),
     )
-    at = stamp(time.time()) if show_time else ""
+    now = now or time.time()
+    count = max(1, count)
     out = []
-    for index in range(max(1, count)):
+    for index in range(count):
         src, dst = samples[index % len(samples)]
         number = index % 2 + 1
-        out.append(Entry(dst, src if show_source else "", person_name("", number),
+        at = stamp(now - (count - 1 - index) * 7) if show_time else ""
+        out.append(Entry(dst, src if show_source else "",
+                         person_name("", number) if show_name else "",
                          person_color(number), at))
     return out
 
@@ -308,6 +313,9 @@ class SubtitleController(QObject):
         self.clock = clock
         self.store = SubtitleStore(clock, self)
         self.window: SubtitleWindow | None = None
+        self.panel: SubtitlePanel | None = None  # 调样式面板，预览时才有
+        #: 主窗口（装好后由外面给）：它投在 VR 里时面板要做在它里面
+        self.main_window: QWidget | None = None
         self._registered = False
         self._drawn: tuple = ()
         self._since = clock()                   # 这一轮从什么时候开始听
@@ -383,8 +391,24 @@ class SubtitleController(QObject):
         self.sync()
 
     def _on_setting(self, key: str) -> None:
+        if key in ("speaker_preview", "speaker_view"):
+            self._sync_panel()
         if key in _KEYS or key.startswith("subtitle_"):
             self.sync()
+
+    def _sync_panel(self) -> None:
+        wanted = self.ctx.speaker_preview and self.ctx.settings.speaker_view == "subtitle"
+        if not wanted:
+            panel, self.panel = self.panel, None
+            if panel is not None:
+                panel.hide()
+                panel.deleteLater()
+            return
+        if self.panel is None:
+            main = self.main_window
+            host = main if main is not None and main.property("mirrored") else None
+            self.panel = SubtitlePanel(self.ctx, host)
+            self.panel.open()
 
     def sync(self) -> None:
         self._register(self.wanted)
@@ -401,11 +425,12 @@ class SubtitleController(QObject):
     def _entries(self) -> list[Entry]:
         s = self.ctx.settings
         if self.ctx.speaker_preview:
-            return preview_entries(s.subtitle_lines, s.subtitle_show_source, s.subtitle_show_time)
+            return preview_entries(s.subtitle_lines, s.subtitle_show_source, s.subtitle_show_time,
+                                   self.ctx.preview_since, s.speaker_show_name)
         if not self.listening:
             return []
         entries = self.store.entries(s.subtitle_show_source, s.subtitle_lines,
-                                     s.subtitle_hold_s, s.subtitle_show_time)
+                                     s.subtitle_hold_s, s.subtitle_show_time, s.speaker_show_name)
         if not entries and self.clock() - self._since < PLACEHOLDER_S:
             return [Entry(tr("扬声器字幕显示在这里，等对方说话…"))]
         return entries
@@ -471,3 +496,7 @@ class SubtitleController(QObject):
         self._timer.stop()
         self._register(False)
         self._drop()
+        panel, self.panel = self.panel, None
+        if panel is not None:
+            panel.hide()
+            panel.deleteLater()

@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import Qt
-from PySide6.QtWidgets import QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtWidgets import QApplication, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ...i18n import tr
 from ..context import AppContext
@@ -59,6 +59,9 @@ WIDE_MAX_W = 1100
 WIDE_PAGES = frozenset({"home", "stats"})
 
 
+PAGE_PAD_V = 22
+
+
 class Page(QWidget):
     """页面基类。`scrollable=True` 的页面内容放进滚动区，`body` 是往里加东西的布局。"""
 
@@ -67,6 +70,8 @@ class Page(QWidget):
         super().__init__(parent)
         self.ctx = ctx
         self.spec = spec
+        #: 能从别处直接跳到的位置：名字 -> 控件（`navigate` 传「页/名字」）
+        self.anchors: dict[str, QWidget] = {}
         self.setObjectName("Page")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         outer = QVBoxLayout(self)
@@ -74,7 +79,7 @@ class Page(QWidget):
         outer.setSpacing(0)
         inner = QWidget(self)
         self.body = QVBoxLayout(inner)
-        self.body.setContentsMargins(26, 22, 26, 22)
+        self.body.setContentsMargins(26, PAGE_PAD_V, 26, PAGE_PAD_V)
         self.body.setSpacing(14)
         if scrollable:
             scroll = QScrollArea(self)
@@ -100,7 +105,45 @@ class Page(QWidget):
         """引擎状态快照（约 30 fps）；只有当前可见的页面会收到。"""
 
     def show_sub(self, name: str) -> None:
-        """跳到页内子视图（`navigate` 传「页/子视图」）。"""
+        """跳到页内某一处（`navigate` 传「页/名字」）：滚到让它在可视区正中。"""
+        target = self.anchors.get(name)
+        if target is not None:
+            # 页面可能刚建出来、还没排版：等这一拍排完再算位置
+            QTimer.singleShot(0, self, lambda: self._center_on(target))
+
+    def _center_on(self, target: QWidget) -> None:
+        area = self.scroll_area
+        if area is None or not target.isVisibleTo(self):
+            return
+        inner = area.widget()
+        assert inner is not None
+        self._pad_bottom(0)
+        middle = target.mapTo(inner, target.rect().center()).y()
+        want = max(0, middle - area.viewport().height() // 2)
+        # 靠页尾的行下面没东西可滚：临时垫高底部，离开这一页再撤掉
+        short = want - max(0, inner.height() - area.viewport().height())
+        if short > 0:
+            self._pad_bottom(short)
+        area.verticalScrollBar().setValue(want)
+
+    def _pad_bottom(self, extra: int) -> None:
+        margins = self.body.contentsMargins()
+        if margins.bottom() == PAGE_PAD_V + extra:
+            return
+        margins.setBottom(PAGE_PAD_V + extra)
+        self.body.setContentsMargins(margins)
+        if self.scroll_area is not None:                # 马上排版，滚动条的范围才跟得上
+            inner = self.scroll_area.widget()
+            assert inner is not None
+            self.body.activate()
+            QApplication.sendEvent(inner, QEvent(QEvent.Type.LayoutRequest))
+            inner.resize(inner.width(), max(self.scroll_area.viewport().height(),
+                                            self.body.sizeHint().height()))
+
+    def hideEvent(self, event) -> None:
+        if self.scroll_area is not None:
+            self._pad_bottom(0)
+        super().hideEvent(event)
 
 
 class PlaceholderPage(Page):

@@ -24,6 +24,7 @@ from PySide6.QtCore import (
     QPersistentModelIndex,
     QPoint,
     QPointF,
+    QRect,
     QRectF,
     QSize,
     Qt,
@@ -325,7 +326,7 @@ class PinFeed(QAbstractListModel):
             self.remove(row)
 
     # ---------- 复制 ----------
-    def copy_text(self, with_time: bool, stateless: bool) -> str:
+    def copy_text(self, with_time: bool, stateless: bool, with_speaker: bool = True) -> str:
         """窗口内容的纯文本（顺序与显示一致）。"""
         out: list[str] = []
         for row in self.rows:
@@ -334,7 +335,7 @@ class PinFeed(QAbstractListModel):
             src, src_roman, dst, roman = row.shown()
             if src:
                 prefix = stamp(row.ts) if with_time else ""
-                body = f"{row.speaker}: {src}" if row.speaker else src
+                body = f"{row.speaker}: {src}" if row.speaker and with_speaker else src
                 out.append(f"{prefix}  {body}" if prefix else body)
             if src_roman:
                 out.append((" " * 10 if with_time else "") + src_roman)
@@ -445,7 +446,7 @@ class PinDelegate(QStyledItemDelegate):
                                 (0, 1, view.tokens.accent))
             parts.append((layout, QPointF(0, top), view.tokens.accent))
             return parts, top + h
-        head = f"{row.speaker}  " if row.speaker else ""
+        head = f"{row.speaker}  " if row.speaker and view.pin_style.show_speaker else ""
         src, src_roman, dst, roman = row.shown()
         text = head + src + (" ▍" if row.kind in _LIVE else "")
         caret = (len(head + src) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
@@ -538,6 +539,8 @@ class PinWindow(QWidget):
         self._tone = ""
         self._closed = False
         self._follow = True
+        #: 正在拖：(按下时指针位置, 窗口当时的位置大小, 拖的哪几条边；0 = 整个挪)
+        self._drag: tuple[QPoint, QRect, Qt.Edge] | None = None
         self._autofit = self.stateless         # 用户拖过边框就不再自作主张
         self._panel: StylePanel | None = None
 
@@ -856,7 +859,8 @@ class PinWindow(QWidget):
         return [row.src for row in self.feed.rows if row.src]
 
     def copy_text(self) -> str:
-        return self.feed.copy_text(self.pin_style.show_time and not self.stateless, self.stateless)
+        return self.feed.copy_text(self.pin_style.show_time and not self.stateless, self.stateless,
+                                   self.pin_style.show_speaker)
 
     def copy_all(self) -> bool:
         text = self.copy_text()
@@ -898,34 +902,63 @@ class PinWindow(QWidget):
             return Qt.CursorShape.SizeVerCursor
         return Qt.CursorShape.ArrowCursor
 
+    # 不用 startSystemMove / startSystemResize：系统的移动循环会吞掉鼠标松开，
+    # Qt 以为左键还按着，之后指到标题栏按钮上就没有任何反应，直到再点一下
     def _press(self, pos: QPoint) -> None:
-        handle = self.windowHandle()
-        if handle is None:
-            return
         edges = self._edges_at(pos)
         if edges:
             self._autofit = False                # 用户自己拖过：之后按用户的尺寸来
-            handle.startSystemResize(edges)
-        else:
-            handle.startSystemMove()
+        self._drag = (self.mapToGlobal(pos), self.geometry(), edges)
+
+    def _drag_to(self, point: QPoint) -> None:
+        if self._drag is None:
+            return
+        start, rect, edges = self._drag
+        delta = point - start
+        if not edges:
+            self.move(rect.topLeft() + delta)
+            return
+        left, top, right, bottom = (rect.left(), rect.top(),
+                                    rect.left() + rect.width(), rect.top() + rect.height())
+        if edges & Qt.Edge.LeftEdge:
+            left = min(left + delta.x(), right - self.minimumWidth())
+        elif edges & Qt.Edge.RightEdge:
+            right = max(right + delta.x(), left + self.minimumWidth())
+        if edges & Qt.Edge.TopEdge:
+            top = min(top + delta.y(), bottom - self.minimumHeight())
+        elif edges & Qt.Edge.BottomEdge:
+            bottom = max(bottom + delta.y(), top + self.minimumHeight())
+        self.setGeometry(left, top, right - left, bottom - top)
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self._press(event.position().toPoint())
 
     def mouseMoveEvent(self, event) -> None:
+        if self._drag is not None:
+            self._drag_to(event.globalPosition().toPoint())
+            return
         self.setCursor(self._cursor_for(self._edges_at(event.position().toPoint())))
+
+    def mouseReleaseEvent(self, _event) -> None:
+        self._drag = None
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.list.viewport():
             kind = event.type()
             if kind == QEvent.Type.MouseButtonPress:
                 if event.button() == Qt.MouseButton.LeftButton:   # type: ignore[attr-defined]
-                    pos = self.mapFromGlobal(QCursor.pos())
+                    pos = self.mapFromGlobal(
+                        event.globalPosition().toPoint())  # type: ignore[attr-defined]
                     self._press(pos)
                     return True
             elif kind == QEvent.Type.MouseMove:
+                if self._drag is not None:
+                    self._drag_to(event.globalPosition().toPoint())  # type: ignore[attr-defined]
+                    return True
                 self.list.viewport().setCursor(Qt.CursorShape.ArrowCursor)
+            elif kind == QEvent.Type.MouseButtonRelease:
+                self._drag = None
         return super().eventFilter(watched, event)
 
     def enterEvent(self, event) -> None:
@@ -1133,12 +1166,17 @@ class StylePanel(QFrame):
         layout.addSpacing(6)
         layout.addWidget(self.bar_switch)
         self.time_switch: ToggleSwitch | None = None
+        self.name_switch: ToggleSwitch | None = None
         self.hist_box: SpinBox | None = None
         if not pin.stateless:
             self.time_switch = ToggleSwitch(tr("显示时间戳"), self)
             self.time_switch.setChecked(style.show_time)
             self.time_switch.toggled.connect(lambda on: self._set("show_time", bool(on)))
             layout.addWidget(self.time_switch)
+            self.name_switch = ToggleSwitch(tr("显示说话人"), self)
+            self.name_switch.setChecked(style.show_speaker)
+            self.name_switch.toggled.connect(lambda on: self._set("show_speaker", bool(on)))
+            layout.addWidget(self.name_switch)
             hist = section(tr("历史"))
             hist.addWidget(QLabel(tr("保留条数"), self), 0, 0)
             self.hist_box = spin(0, 5000, 50, style.history_limit)
@@ -1169,9 +1207,10 @@ class StylePanel(QFrame):
             setattr(self.pin.pin_style, name, getattr(fresh, name))
         if not self.pin.stateless:
             self.pin.pin_style.show_time = fresh.show_time
+            self.pin.pin_style.show_speaker = fresh.show_speaker
             self.pin.pin_style.history_limit = fresh.history_limit
         widgets = (self.size_box, self.line_box, self.alpha, self.bar_switch,
-                   self.time_switch, self.hist_box)
+                   self.time_switch, self.name_switch, self.hist_box)
         for widget in widgets:
             if widget is not None:
                 widget.blockSignals(True)
@@ -1181,6 +1220,8 @@ class StylePanel(QFrame):
         self.bar_switch.setChecked(fresh.show_scrollbar)
         if self.time_switch is not None:
             self.time_switch.setChecked(fresh.show_time)
+        if self.name_switch is not None:
+            self.name_switch.setChecked(fresh.show_speaker)
         if self.hist_box is not None:
             self.hist_box.setValue(fresh.history_limit)
         self.theme_buttons[fresh.theme].setChecked(True)

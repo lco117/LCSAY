@@ -39,7 +39,7 @@ class SetupView(QWidget):
         head.addWidget(title)
         head.addStretch(1)
         column.addLayout(head)
-        scroll = QScrollArea(self)
+        scroll = self.area = QScrollArea(self)
         scroll.setWidgetResizable(True)
         scroll.setFrameShape(QFrame.Shape.NoFrame)
         inner = ScrollBody(scroll)
@@ -62,9 +62,13 @@ class SetupView(QWidget):
 
         moved = Card("说话人识别", "已移到「扬声器通道」页。", parent=inner)
         self.moved_btn = QPushButton(tr("前往扬声器通道"), moved)
-        self.moved_btn.clicked.connect(lambda: ctx.navigate.emit("speaker"))
+        self.moved_btn.clicked.connect(lambda: ctx.navigate.emit("speaker/voice_id"))
         holder = QWidget(moved)
         holder.setLayout(hbox(self.moved_btn, -1))
         moved.grid.addWidget(holder, 0, 0, 1, 2)
         body.addWidget(moved)
         body.addStretch(1)
+
+    def to_top(self) -> None:
+        """从别处跳过来时：记录开关在最上面。"""
+        self.area.verticalScrollBar().setValue(0)

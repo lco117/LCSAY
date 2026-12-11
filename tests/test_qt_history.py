@@ -393,7 +393,7 @@ def test_voices_and_setup_views(page, qtbot):
     page.show_view(page.setup)
     with qtbot.waitSignal(page.ctx.navigate) as jump:
         page.setup.moved_btn.click()
-    assert jump.args == ["speaker"]
+    assert jump.args == ["speaker/voice_id"]
 
 
 def test_speaker_id_card_links_voices_and_turns_history_on(page, qtbot):

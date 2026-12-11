@@ -138,6 +138,7 @@ class PinStyle:
     opacity: float = 0.92
     show_time: bool = True
     show_scrollbar: bool = True
+    show_speaker: bool = True    # 行首要不要标说话人
     theme: str = "auto"          # auto（跟随主界面）| dark | light
     history_limit: int = 0       # 0 = 无限历史
     width: int = DEFAULT_WIDTH
@@ -159,6 +160,7 @@ class PinStyle:
             opacity=max(0.0, min(1.0, float(self.opacity))),
             show_time=bool(self.show_time),
             show_scrollbar=bool(self.show_scrollbar),
+            show_speaker=bool(self.show_speaker),
             theme=(self.theme if self.theme in ("auto", "dark", "light") else "auto"),
             history_limit=max(0, int(self.history_limit or 0)),
             width=max(MIN_WIDTH, int(self.width or DEFAULT_WIDTH)),
@@ -173,6 +175,7 @@ class PinStyle:
             "opacity": self.opacity,
             "show_time": self.show_time,
             "show_scrollbar": self.show_scrollbar,
+            "show_speaker": self.show_speaker,
             "theme": self.theme,
             "history_limit": self.history_limit,
             "width": self.width,

@@ -80,6 +80,7 @@ class HistoryPage(Page):
             self.show_view(self.voices)
         elif name == "setup":
             self.show_view(self.setup)
+            self.setup.to_top()
 
     def open_session(self, sid: str) -> None:
         self._show(self.chat)

@@ -185,7 +185,6 @@ class LcsayQtApp:
         self.hold = HoldToTalk(self.engine, self.ctx.bridge.post)
         self.ctx.saved.connect(self._after_save)
         self.ctx.bridge.engine_event.connect(self._on_engine_event)
-        self._sent_summary = ""
         self.ctx.bridge.state.connect(self._on_state)
         self.window = MainWindow(self.ctx)
         boot.mark("主窗口")
@@ -194,6 +193,7 @@ class LcsayQtApp:
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.subtitle = SubtitleController(self.ctx, parent=self.ctx)
         self.subtitle.settings_requested.connect(self.show_speaker_settings)
+        self.subtitle.main_window = self.window
         self.ctx.subtitle = self.subtitle
         self.ocr = OcrController(self.ctx, parent=self.ctx)
         self.ctx.pet = PetController(self.ctx, parent=self.ctx)
@@ -231,7 +231,7 @@ class LcsayQtApp:
     def show_speaker_settings(self) -> None:
         """字幕工具条上的齿轮：主窗口叫到前面并切到「扬声器通道」页。"""
         self.show_window()
-        self.window.show_page_key("speaker")
+        self.window.show_page_key("speaker/subtitle")
 
     def edit_bubble(self) -> None:
         """修正气泡热键：主窗口叫到前面，首页的气泡变成输入框。"""
@@ -276,7 +276,7 @@ class LcsayQtApp:
     def show_settings(self) -> None:
         """悬浮条右键「打开设置」：主窗口叫到前面并切到「发送与悬浮条」页（开关在那儿）。"""
         self.show_window()
-        self.window.show_page_key("output")
+        self.window.show_page_key("output/overlay")
 
     def _after_save(self) -> None:
         """每次落盘后：日志级别生效，热词表热更新给已加载的会话。"""
@@ -340,15 +340,13 @@ class LcsayQtApp:
         self.ctx.flash(tr("同声传译已开启") if s.tts_enabled else tr("同声传译已关闭"))
 
     def _on_state(self, state: dict) -> None:
-        """一段话发完后在状态栏写发送统计；只在数字变了时写，免得盖掉别的提示。"""
+        """一段话发完后在状态栏右侧写发送统计。"""
         incr = state.get("incr") or {}
         if state.get("phase") not in ("ready", "idle") or not incr.get("published"):
             return
         summary = tr("已发 {n} 句 · 平均 {ms} ms · 重试 {retries}", n=incr["published"],
                      ms=incr.get("avg_ms", 0), retries=incr.get("retries", 0))
-        if summary != self._sent_summary:
-            self._sent_summary = summary
-            self.ctx.flash(summary)
+        self.window.sent_label.setText(summary)
 
     def _do_toggle(self) -> None:
         post = self.ctx.bridge.post

@@ -160,7 +160,8 @@ class HotkeyController(QObject):
                 HOTKEY_DEFAULTS[key])
             setattr(s, key, spec)
             if key == "tts_stop_hotkey" and not s.tts_enabled:
-                continue                        # 朗读没开就不占这组键
+                self._note_tts_off()            # 朗读没开就不占这组键
+                continue
             if spec in taken:
                 self._note_duplicate(key, label, spec, taken[spec])
                 continue
@@ -244,7 +245,12 @@ class HotkeyController(QObject):
                 self._note_duplicate(key, dict(HOTKEY_ROWS)[key], spec, first)
             else:
                 self._register_one(key, spec)
+        else:
+            self._note_tts_off()
         self.changed.emit()
+
+    def _note_tts_off(self) -> None:
+        self.notes["tts_stop_hotkey"] = (tr("开启同声传译后生效"), None)
 
     def _register_one(self, key: str, spec: str) -> bool:
         hotkey_id, event = HOTKEY_TARGETS[key]
