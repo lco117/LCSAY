@@ -204,14 +204,19 @@ class OpenVrBackend:
 
     def left_eye(self) -> tuple[list[list[float]], tuple[float, float, float, float]]:
         """左眼相对头显的 3x4 矩阵，和投影的四个正切（左、右、上、下；上为负、下为正）。"""
-        openvr = self.vr
-        m = self.system.getEyeToHeadTransform(openvr.Eye_Left)
+        return self._eye(self.vr.Eye_Left)
+
+    def right_eye(self) -> tuple[list[list[float]], tuple[float, float, float, float]]:
+        return self._eye(self.vr.Eye_Right)
+
+    def _eye(self, which: int) -> tuple[list[list[float]], tuple[float, float, float, float]]:
+        m = self.system.getEyeToHeadTransform(which)
         eye = [[float(m[r][c]) for c in range(4)] for r in range(3)]
-        left, right, top, bottom = self.system.getProjectionRaw(openvr.Eye_Left)
+        left, right, top, bottom = self.system.getProjectionRaw(which)
         return eye, (float(left), float(right), float(top), float(bottom))
 
-    def mirror_view(self, device: int) -> int:
-        """左眼画面（合成后、未畸变）的 `ID3D11ShaderResourceView*`；用完要 `release_mirror`。
+    def mirror_view(self, device: int, right: bool = False) -> int:
+        """一只眼的画面（合成后、未畸变）的 `ID3D11ShaderResourceView*`；用完要 `release_mirror`。
 
         pyopenvr 包装的这两个函数把指针再取了一次地址，直接走函数表。
         """
@@ -219,7 +224,8 @@ class OpenVrBackend:
         compositor = openvr.VRCompositor()
         view = ctypes.c_void_p()
         error = compositor.function_table.getMirrorTextureD3D11(
-            openvr.Eye_Left, ctypes.c_void_p(device), ctypes.byref(view))
+            openvr.Eye_Right if right else openvr.Eye_Left, ctypes.c_void_p(device),
+            ctypes.byref(view))
         if error:
             raise VrError(f"取不到 VR 画面（CompositorError {int(error)}）")
         return int(view.value or 0)

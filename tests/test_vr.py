@@ -207,7 +207,12 @@ class FakeBackend:
         eye = [[1.0, 0.0, 0.0, -0.03], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
         return eye, (-1.0, 1.0, -1.0, 1.0)
 
-    def mirror_view(self, device):
+    def right_eye(self):
+        eye, tangents = self.left_eye()
+        eye[0][3] = 0.03
+        return eye, tangents
+
+    def mirror_view(self, device, right=False):
         self.calls.append(("mirror", device))
         return 77
 
@@ -905,12 +910,12 @@ class FakeEngine:
 
 
 def _aim_at(u, v):
-    """手柄放在左眼位置、正朝前（激光不下压时）打到整块板的 (u, v)。"""
-    x, y = -0.03 + (u - 0.5) * 3.0, 1.6 + (0.5 - v) * 3.0
+    """手柄指着正前方，打到线框板（2 米远、4×4 米）的 (u, v)。"""
+    x, y = (u - 0.5) * 4.0, 1.6 + (0.5 - v) * 4.0
     return [[1.0, 0.0, 0.0, x], [0.0, 1.0, 0.0, y], [0.0, 0.0, 1.0, 0.0]]
 
 
-def test_vr_ocr_freeze_pick_and_paste_back(rig, qtbot, monkeypatch):
+def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
     from lcsay.ui.vr import ocr as vr_ocr
     from lcsay.vr.gesture import forehead_position
     from lcsay.vr.openvr_api import OCR_KEY, RESULT_KEY
@@ -931,8 +936,8 @@ def test_vr_ocr_freeze_pick_and_paste_back(rig, qtbot, monkeypatch):
     frame(hands={"left": FAR, "right": brow})
     frame(pressed={"left": False, "right": True})
     assert ocr.state == vr_ocr.PICKING
-    assert ("mirror", 5) in backend.calls and ("release", 77) in backend.calls
     assert ("visible", pick, True) in backend.calls
+    assert not any(c[0] == "mirror" for c in backend.calls)     # 拖框时不抓图、不定格
 
     events: list[str] = []
     rig.ctx.bridge.engine_event.connect(lambda name, _p: events.append(name))
@@ -940,23 +945,35 @@ def test_vr_ocr_freeze_pick_and_paste_back(rig, qtbot, monkeypatch):
           aims={"left": None, "right": _aim_at(0.1, 0.2)})
     frame(pressed={"left": False, "right": True})          # 按下：起点
     frame(aims={"left": None, "right": _aim_at(0.9, 0.4)})
-    frame(pressed=dict(NOTHING))                           # 松开：识别
+    backend.calls.clear()
+    frame(pressed=dict(NOTHING))                           # 松开：先收线框
     assert "toggle" not in events                          # 框选时的扳机不算耳边手势
-    assert ocr.state in (vr_ocr.WORKING, vr_ocr.SHOWING)
+    assert ocr.state == vr_ocr.CAPTURING and ocr.picking
     assert ("visible", pick, False) in backend.calls
-    assert ("visible", result, True) in backend.calls
+    rig.now += 0.2
+    frame()                                                # 线框收掉之后才抓图
+    assert ("mirror", 5) in backend.calls and ("release", 77) in backend.calls
+    assert ocr.state in (vr_ocr.WORKING, vr_ocr.SHOWING)
     qtbot.waitUntil(lambda: ocr.state == vr_ocr.SHOWING, timeout=3000)
     crop = engine.frames[0]
-    assert crop.shape[:2] == (80, 320)                     # 400x400 画面的 0.1..0.9 × 0.2..0.4
+    # 线框 2 米远、4 米见方；画面 400 像素对应正切 -1..1 —— 选区正好是 0.1..0.9 × 0.2..0.4
+    assert crop.shape[:2] == (80, 320)
     assert [b.source for b in ocr.blocks] == ["HELLO"]
     sentence, channel, meta = engine.fed[0]
     assert (sentence, channel, meta["vr_index"]) == ("HELLO", "ocr", 0)
+    assert ("visible", result, True) not in backend.calls   # 还没译文：露着原文
 
     engine.router.deliver("ocr", "你好", meta)
     qtbot.waitUntil(lambda: ocr.blocks and ocr.blocks[0].done, timeout=2000)
     assert ocr.blocks[0].translation == "你好"
+    assert ("visible", result, True) in backend.calls
+    assert ("visible", pick, False) in backend.calls
 
+    backend.calls.clear()
     rig.now += 2
+    frame()                                                # 隔一阵重传一次
+    assert ("texture", result) in backend.calls
+
     frame(hands={"left": FAR, "right": brow}, pressed=dict(NOTHING))
     frame(pressed={"left": False, "right": True})          # 额头前再扣一次：收掉
     assert ocr.state == vr_ocr.IDLE
@@ -981,6 +998,69 @@ def test_result_image_paints_blocks_in_place():
     image = paint_result([Block(0.5, 0.5, 0.4, 0.2, "src", "译文", True)], 400, 200)
     assert image.pixelColor(10, 10).alpha() == 0                 # 选区里没字的地方是透明的
     assert image.pixelColor(300, 120).alpha() > 200
+    waiting = paint_result([Block(0.5, 0.5, 0.4, 0.2, "src")], 400, 200)
+    assert waiting.pixelColor(300, 120).alpha() == 0             # 没译好：露着原文
+
+
+def test_block_colors_follow_the_original():
+    import numpy as np
+
+    from lcsay.ui.vr.ocr import Block, block_colors
+
+    frame = np.full((100, 200, 3), (60, 70, 80), np.uint8)       # BGR
+    frame[45:55, 40:160:3] = (230, 240, 250)
+    bg, fg = block_colors(frame, Block(0.2, 0.45, 0.6, 0.1, "src"))
+    assert bg == (80, 70, 60) and fg == (250, 240, 230)
+
+
+def _eye_view(plane, offset, size=1600):
+    """正对着一面满是花纹的墙，眼睛横移 `offset` 米看到的灰度图（正切 -1..1）。"""
+    import numpy as np
+
+    a, b, c = plane
+    texture = np.random.default_rng(1).random((600, 600)) * 255   # 墙上的花纹
+    ty, tx = np.mgrid[0:size, 0:size]
+    tx = (tx + 0.5) / size * 2 - 1
+    ty = 1 - (ty + 0.5) / size * 2
+    # 从 (offset,0,0) 沿 (tx,ty,-1) 打到平面 a·X + b·Y + c·depth = 1 上
+    deep = (1 - a * offset) / (a * tx + b * ty + c)
+    xs, ys = offset + deep * tx, deep * ty
+    gx, gy = (xs * 60) % 599, (ys * 60) % 599
+    ix, iy = gx.astype(int), gy.astype(int)
+    fx, fy = gx - ix, gy - iy
+    top = texture[iy, ix] * (1 - fx) + texture[iy, ix + 1] * fx
+    low = texture[iy + 1, ix] * (1 - fx) + texture[iy + 1, ix + 1] * fx
+    return (top * (1 - fy) + low * fy).astype(np.float32)
+
+
+@pytest.mark.parametrize("plane", [(0.0, 0.0, 0.5), (0.12, 0.0, 0.4), (0.0, -0.1, 0.35)])
+def test_wall_is_located_from_the_two_eyes(plane):
+    from lcsay.vr import depth
+
+    left, right = _eye_view(plane, 0.0), _eye_view(plane, 0.063)
+    boxes = [(320, y, 1280, y + 100) for y in (400, 720, 1040)]
+    samples = depth.sample_depths(left, right, (-1.0, 1.0, -1.0, 1.0), boxes, 0.063)
+    assert depth.fit_plane(samples) == pytest.approx(plane, abs=0.04)
+
+
+def test_surface_panel_sits_on_the_wall():
+    eye = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 1.6], [0.0, 0.0, 1.0, 0.0]]
+    shot = geometry.EyeShot.from_poses(eye, geometry.offset(), (-1.0, 1.0, -1.0, 1.0))
+    corners = [(0.4, 0.4), (0.6, 0.4), (0.6, 0.6), (0.4, 0.6)]
+    panel, uv = geometry.surface_panel(shot, (0.0, 0.0, 1 / 3), corners)
+    assert [row[3] for row in panel.matrix] == pytest.approx([0.0, 1.6, -3.0])
+    assert (panel.width, panel.height) == pytest.approx((1.2, 1.2))
+    assert uv[0] == pytest.approx((0.0, 0.0)) and uv[2] == pytest.approx((1.0, 1.0))
+    # 斜墙：右边更远，板跟着转过去
+    slanted, _ = geometry.surface_panel(shot, (-0.15, 0.0, 0.5), corners)
+    assert slanted.matrix[2][0] < -0.1
+    # 歪着头 20 度看同一面墙：板的横轴仍是水平的
+    c, s = math.cos(math.radians(20)), math.sin(math.radians(20))
+    rolled = [[c, -s, 0.0, 0.0], [s, c, 0.0, 1.6], [0.0, 0.0, 1.0, 0.0]]
+    tilted = geometry.EyeShot.from_poses(rolled, geometry.offset(), (-1.0, 1.0, -1.0, 1.0))
+    level, _ = geometry.surface_panel(tilted, (0.0, 0.0, 1 / 3), corners)
+    assert [row[0] for row in level.matrix] == pytest.approx([1.0, 0.0, 0.0])
+    assert geometry.surface_panel(shot, (0.0, 0.0, 0.0), corners) is None
 
 
 # ---------- VR 扬声器窗口 ----------

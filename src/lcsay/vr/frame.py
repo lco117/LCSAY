@@ -19,6 +19,9 @@ Vec3 = tuple[float, float, float]
 
 #: 板立在眼前多远（米）。只影响视差：越远越贴近远处的招牌，太近会挡手
 DISTANCE_M = 1.5
+#: 墙面最远认到多远、最斜认到多斜；超出就当认错了
+FARTHEST_M = 60.0
+STEEPEST_DEG = 70.0
 
 
 def compose(a: Matrix34, b: Matrix34) -> list[list[float]]:
@@ -172,3 +175,60 @@ def yaw_frame(position: Sequence[float], yaw: float) -> list[list[float]]:
     return [[c, 0.0, -s, float(position[0])],
             [0.0, 1.0, 0.0, float(position[1])],
             [s, 0.0, c, float(position[2])]]
+
+
+def project(shot: EyeShot, head: Sequence[float], point: Sequence[float]) -> tuple[float, float]:
+    """空间里的一点落在画面的哪里（u, v）。
+
+    方向从两眼中间的 `head` 看过去：人用两只眼对准选框，取中间最接近他框的东西。
+    """
+    d = [point[i] - head[i] for i in range(3)]
+    x, y, z = (_dot(d, _column(shot.eye, c)) for c in range(3))
+    depth = max(1e-6, -z)
+    u = (x / depth - shot.left) / (shot.right - shot.left)
+    v = (-y / depth - shot.top) / (shot.bottom - shot.top)
+    return u, v
+
+
+def surface_panel(shot: EyeShot, plane: tuple[float, float, float],
+                  corners: Sequence[tuple[float, float]]
+                  ) -> tuple[Panel, list[tuple[float, float]]] | None:
+    """画面里四个角 (u, v) 打在平面 `1/z = a·tx + b·ty + c` 上，给出贴住它的板。
+
+    返回板和四个角在板上的 (u, v)；平面在某个角上跑到身后或太斜时返回 None。
+    """
+    a, b, c = plane
+    points = []
+    for u, v in corners:
+        tx = shot.left + u * (shot.right - shot.left)
+        ty = -(shot.top + v * (shot.bottom - shot.top))
+        inv = a * tx + b * ty + c
+        if inv < 1 / FARTHEST_M:
+            return None
+        points.append((tx / inv, ty / inv, -1 / inv))          # 眼睛本地系
+    length = math.sqrt(a * a + b * b + c * c)
+    if length < 1e-9 or c / length < math.cos(math.radians(STEEPEST_DEG)):
+        return None
+    normal = (-a / length, -b / length, c / length)            # 朝向人
+    up = (shot.eye[1][0], shot.eye[1][1], shot.eye[1][2])     # 房间的「上」换到眼睛本地系
+    x = (up[1] * normal[2] - up[2] * normal[1], up[2] * normal[0] - up[0] * normal[2],
+         up[0] * normal[1] - up[1] * normal[0])
+    if _dot(x, x) < 0.04:                       # 看的是地面或天花板：跟画面的横向走
+        x = (1 - normal[0] ** 2, -normal[0] * normal[1], -normal[0] * normal[2])
+    size = math.sqrt(_dot(x, x))
+    x = (x[0] / size, x[1] / size, x[2] / size)
+    y = (normal[1] * x[2] - normal[2] * x[1], normal[2] * x[0] - normal[0] * x[2],
+         normal[0] * x[1] - normal[1] * x[0])
+    origin = points[0]
+    flat = [(_dot([p[i] - origin[i] for i in range(3)], x),
+             _dot([p[i] - origin[i] for i in range(3)], y)) for p in points]
+    low_s, high_s = min(s for s, _ in flat), max(s for s, _ in flat)
+    low_t, high_t = min(t for _, t in flat), max(t for _, t in flat)
+    width, height = high_s - low_s, high_t - low_t
+    if width < 1e-4 or height < 1e-4:
+        return None
+    center = [origin[i] + x[i] * (low_s + high_s) / 2 + y[i] * (low_t + high_t) / 2
+              for i in range(3)]
+    local = [[x[r], y[r], normal[r], center[r]] for r in range(3)]
+    uv = [((s - low_s) / width, (high_t - t) / height) for s, t in flat]
+    return Panel(compose(shot.eye, local), width, height), uv
