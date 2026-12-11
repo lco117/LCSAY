@@ -150,7 +150,7 @@ class SpeakerPage(Page):
         # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
         form.spin("speaker_pin_font_size", "窗口字号", 8, 32, 1)
         form.spin("speaker_pin_line_height", "窗口行高", 12, 64, 2, unit="px")
-        form.spin("speaker_pin_opacity", "窗口不透明度", 0.3, 1.0, 0.02)
+        form.transparency("speaker_pin_opacity", "背景透明度")
         form.spin("speaker_pin_history_limit", "窗口历史条数（0=无限）", 0, 9999, 10, unit="条")
         form.combo("speaker_pin_theme", "窗口配色",
                    [(k, OVERLAY_THEME_LABELS[k]) for k in ("auto", "dark", "light")], width=180)

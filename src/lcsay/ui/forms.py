@@ -313,6 +313,28 @@ class FormBuilder:
             self.add_row(text, box, stretch=False)
         return box
 
+    def transparency(self, key: str, text: str, on_change: OnChange = None) -> SpinBox:
+        """存的是不透明度（0–1），界面上按「透明度 %」填。"""
+        box = SpinBox(self.parent)
+        box.setRange(0, 100)
+        box.setSingleStep(5)
+        box.setSuffix(" %")
+        box.setFixedWidth(110)
+        box.setKeyboardTracking(False)
+
+        def load() -> None:
+            box.blockSignals(True)
+            box.setValue(round((1 - float(getattr(self.ctx.settings, key))) * 100))
+            box.blockSignals(False)
+
+        load()
+        box.valueChanged.connect(
+            lambda v: self._set(key, round(1 - v / 100, 2), on_change))
+        self._loaders.append(load)
+        self.widgets[key] = box
+        self.add_row(text, box, stretch=False)
+        return box
+
     def slider(self, key: str, text: str, low: float, high: float, step: float,
                show: Callable[[float], str], width: int = 240) -> Slider:
         """小数设置项的滑块；右边跟着当前值。"""

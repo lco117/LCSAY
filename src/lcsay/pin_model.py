@@ -156,7 +156,7 @@ class PinStyle:
             font_family=family,
             font_size=size,
             line_height=line,
-            opacity=max(0.25, min(1.0, float(self.opacity or 0.92))),
+            opacity=max(0.0, min(1.0, float(self.opacity))),
             show_time=bool(self.show_time),
             show_scrollbar=bool(self.show_scrollbar),
             theme=(self.theme if self.theme in ("auto", "dark", "light") else "auto"),

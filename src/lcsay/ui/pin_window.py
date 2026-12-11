@@ -636,7 +636,6 @@ class PinWindow(QWidget):
         self.empty.setStyleSheet(f"color: {self.view.faint}; background: transparent;")
         self.empty.setFont(self.view.small)
         self._style_buttons()
-        self.setWindowOpacity(self.pin_style.opacity)
         self.feed.history_limit = self.pin_style.history_limit
         self.feed.trim()
         self.list.doItemsLayout()
@@ -724,13 +723,20 @@ class PinWindow(QWidget):
         if not self.stateless:
             self._report_timer.start()
 
+    def _faded(self, color: str) -> QColor:
+        """透明度只作用在背景上，字和图标不跟着变淡。
+        至少留 1/255：整块全透明的话鼠标会穿过去，窗口就拖不动了。"""
+        out = QColor(color)
+        out.setAlpha(max(1, round(self.pin_style.opacity * 255)))
+        return out
+
     def paintEvent(self, _event) -> None:
         view = self.view
         t = view.tokens
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        painter.setPen(QPen(QColor(view.outline), 1))
-        painter.setBrush(QColor(view.bg))
+        painter.setPen(QPen(self._faded(view.outline), 1))
+        painter.setBrush(self._faded(view.bg))
         painter.drawRoundedRect(QRectF(self.rect()).adjusted(0.5, 0.5, -0.5, -0.5),
                                 RADIUS, RADIUS)
         x = float(PAD)
@@ -755,7 +761,7 @@ class PinWindow(QWidget):
             painter.setFont(status_font)
             painter.setPen(QColor(t.dim))
             painter.drawText(QRectF(x, 0, self.width(), HEADER_H + 2), flags, self._status)
-        painter.setPen(QPen(QColor(blend(view.bg, view.outline, 0.7)), 1))
+        painter.setPen(QPen(self._faded(blend(view.bg, view.outline, 0.7)), 1))
         painter.drawLine(QPointF(PAD, HEADER_H + 0.5), QPointF(self.width() - PAD, HEADER_H + 0.5))
         painter.end()
 
@@ -1098,12 +1104,13 @@ class StylePanel(QFrame):
         text_grid.addWidget(self.line_box, 1, 1)
 
         win_grid = section(tr("窗口"))
-        win_grid.addWidget(QLabel(tr("不透明度"), self), 0, 0)
+        win_grid.addWidget(QLabel(tr("透明度"), self), 0, 0)
         self.alpha = QSlider(Qt.Orientation.Horizontal, self)
-        self.alpha.setRange(30, 100)
+        self.alpha.setRange(0, 100)
         self.alpha.setFixedWidth(132)
-        self.alpha.setValue(round(style.opacity * 100))
-        self.alpha.valueChanged.connect(lambda v: self._set("opacity", round(v / 100, 2)))
+        self.alpha.setValue(round((1 - style.opacity) * 100))
+        self.alpha.valueChanged.connect(
+            lambda v: self._set("opacity", round(1 - v / 100, 2)))
         win_grid.addWidget(self.alpha, 0, 1)
         win_grid.addWidget(QLabel(tr("配色"), self), 1, 0)
         seg = QHBoxLayout()
@@ -1170,7 +1177,7 @@ class StylePanel(QFrame):
                 widget.blockSignals(True)
         self.size_box.setValue(fresh.font_size)
         self.line_box.setValue(fresh.line_height)
-        self.alpha.setValue(round(fresh.opacity * 100))
+        self.alpha.setValue(round((1 - fresh.opacity) * 100))
         self.bar_switch.setChecked(fresh.show_scrollbar)
         if self.time_switch is not None:
             self.time_switch.setChecked(fresh.show_time)

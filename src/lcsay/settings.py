@@ -1119,7 +1119,7 @@ class Settings:
         self.speaker_pin_font_size = _clamp(self.speaker_pin_font_size, 8, 32)
         self.speaker_pin_line_height = _clamp(
             self.speaker_pin_line_height, self.speaker_pin_font_size + 4, 64)
-        self.speaker_pin_opacity = _clampf(self.speaker_pin_opacity, 0.25, 1.0)
+        self.speaker_pin_opacity = _clampf(self.speaker_pin_opacity, 0.0, 1.0)
         self.speaker_pin_history_limit = _clamp(self.speaker_pin_history_limit, 0, 9999)
         if self.speaker_view not in ("window", "subtitle"):
             self.speaker_view = "window"
