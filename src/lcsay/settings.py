@@ -954,6 +954,11 @@ class Settings:
         # 这个标记比后端选项晚加：老用户一律按「自己选过」处理
         if data and "asr_backend_picked" not in data:
             obj.asr_backend_picked = True
+        # 加确认弹窗之前就开着的录音 / 认人：照常工作，不补问。弹窗只在新打开时出现
+        if obj.history_audio:
+            obj.record_consent = True
+        if obj.speaker_id_enabled:
+            obj.voiceprint_consent = True
         obj.normalize()
         return obj
 

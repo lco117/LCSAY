@@ -523,11 +523,17 @@ def test_recording_stays_off_until_the_user_confirms(page, qtbot):
     from lcsay.ui import consent
 
     ctx = page.ctx
-    ctx.settings.history_audio, ctx.settings.record_consent = True, False   # 老版本开着的
-    assert consent.pending(ctx.settings) == [consent.AUDIO]
+    ctx.settings.history_audio, ctx.settings.record_consent = True, False
     assert not ctx.settings.saves_audio                                     # 确认前不录
     consent.guard(ctx, consent.AUDIO, True)                                 # 没有浮层宿主：关掉
     assert not ctx.settings.history_audio and not ctx.settings.record_consent
+
+
+def test_switches_already_on_in_the_config_are_not_asked_again():
+    old = Settings.from_dict({"history_audio": True, "speaker_id_enabled": True})
+    assert old.saves_audio and old.saves_voices
+    off = Settings.from_dict({"history_audio": False})
+    assert not off.record_consent and not off.voiceprint_consent
 
 
 def test_consent_dialog_needs_the_checkbox(page, qtbot):

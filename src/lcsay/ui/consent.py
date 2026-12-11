@@ -1,7 +1,7 @@
 """开录音、开认人之前的确认：这两样都会把**别人的声音**存到硬盘上。
 
-没点过「我已了解」就不生效：`Settings.saves_audio` / `saves_voices` 在数据层也拦着，
-配置里开关是开的、但没确认过（老版本升级上来的）时一个字节的声音都不落盘。
+只在新打开开关时问一次，没点「我已了解」开关就开不起来。
+读配置时开关本来就开着的（老版本升级上来的）直接算确认过，见 `Settings.from_dict`。
 """
 
 from __future__ import annotations
@@ -18,16 +18,10 @@ AUDIO, VOICE = "audio", "voice"
 #: 种类 -> (功能开关, 确认标记, 这一项会存什么)
 KINDS: dict[str, tuple[str, str, str]] = {
     AUDIO: ("history_audio", "record_consent",
-            "保存每句录音：麦克风和扬声器通道听到的每一句话（包括别人说的）会作为音频文件存在这台电脑上，到期或超出容量后自动清理，收藏的会话一直保留。"),
+            "录音：你和别人说的话都会存在本机，过期或超量自动删，收藏的会话保留。"),
     VOICE: ("speaker_id_enabled", "voiceprint_consent",
-            "说话人识别：即使没开录音，也会为别人的声音提取声纹，并各留几段最长 8 秒的声音样本；进了声纹库的会一直保留。"),  # noqa: E501
+            "声纹：即使没开录音，也会存别人的声纹和几段短样本；进声纹库的长期保留。"),
 }
-
-
-def pending(settings: object) -> list[str]:
-    """开关开着、却还没确认过的种类。"""
-    return [kind for kind, (switch, flag, _text) in KINDS.items()
-            if getattr(settings, switch) and not getattr(settings, flag)]
 
 
 def _apply(ctx: AppContext, kinds: Sequence[str], agreed: bool) -> None:
@@ -73,7 +67,7 @@ def ask(ctx: AppContext, kinds: Sequence[str]) -> None:
             text.setProperty("role", "body")
             text.setWordWrap(True)
             column.addWidget(text)
-        note = QLabel(tr("很多地区规定录音要先征得对方同意。要不要告诉房间里的人、能不能录，由你负责。"), card)  # noqa: E501
+        note = QLabel(tr("很多地区录音须经对方同意，能否录由你负责。"), card)
         note.setProperty("role", "body")
         note.setWordWrap(True)
         column.addWidget(note)

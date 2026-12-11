@@ -12,7 +12,6 @@ from PySide6.QtCore import QObject, QTimer
 from .. import gpulib
 from ..i18n import tr
 from ..models import model_status
-from . import consent
 from .context import AppContext
 from .dialogs.wizard import Wizard
 from .main_window import MainWindow
@@ -74,7 +73,6 @@ class StartupController(QObject):
             self.start_wizard()
         else:
             self.first_run_check()
-        self._ask_consent()
         # 本地翻译模型开着但服务没起：译文一定出不来。提前说清楚，
         # 别让用户对着一个空窗口猜是识别坏了还是翻译坏了。
         if self.ctx.settings.mt_local_enabled and self.ctx.engine is not None:
@@ -85,13 +83,6 @@ class StartupController(QObject):
                 running = False
             if not running:
                 self.ctx.flash(tr("本地翻译模型还没加载：到「翻译服务」页点「加载模型」；在那之前窗口里只显示识别到的原文"))
-
-    def _ask_consent(self) -> None:
-        """录音 / 认人是老版本开着的：补一次确认，确认前数据层不存任何声音。"""
-        host = self.ctx.host
-        if host is None or not consent.pending(self.ctx.settings):
-            return
-        host.when_free(lambda: consent.ask(self.ctx, consent.pending(self.ctx.settings)))
 
     # ---------- 向导 ----------
     def start_wizard(self) -> None:
