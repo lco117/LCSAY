@@ -63,6 +63,8 @@ class SpeakerPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         self.speaker_switch = form.check("speaker_enabled", "启用扬声器识别",
                                          on_change=lambda on: self.speaker.set_enabled(bool(on)))
+        form.check("speaker_partial_translate", "边听边翻：对方话没说完先出译文",
+                   on_change=lambda _on: self.speaker.restart())
         self.speaker_device_combo = speaker_combo(self.ctx, card)
         refresh = QPushButton(tr("刷新"), card)
         refresh.setProperty("kind", "ghost")

@@ -650,6 +650,7 @@ class Settings:
     # 源语言 auto = 由识别模型自己判断（对方说日语、英语都可能）。
     speaker_source_lang: str = "auto"
     speaker_target_lang: str = "zh"
+    speaker_partial_translate: bool = False   # 边听边翻：和麦克风的「边说边翻」各管各的
     speaker_hotkey: str = "shift+alt+r"
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     speaker_vad_silence_ms: int = 450
@@ -878,7 +879,8 @@ class Settings:
     #       升级时清成 0，让窗口按当前字体重新量十行。
     #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
     #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
-    config_version: int = 6
+    #   7 = 扬声器通道默认改成屏幕字幕（所有人切一次）、默认三句；边听边翻有了自己的开关。
+    config_version: int = 7
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -953,6 +955,10 @@ class Settings:
             if obj.edit_hotkey == "shift+alt+f":
                 obj.edit_hotkey = "shift+alt+y"
             obj.config_version = 6
+        if version < 7:
+            # 以前扬声器通道跟着麦克风的「边说边翻」走，开着的人保持开着
+            obj.speaker_partial_translate = obj.partial_translate
+            obj.config_version = 7
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True

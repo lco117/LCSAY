@@ -561,7 +561,8 @@ class Engine:
         s = self.settings()
         if s.engine == ENGINE_VOLC and (channel != "mic" or s.translate_enabled):
             self.get_translator(self._incr._variant_for(channel) or s).preconnect()
-        if s.partial_translate and (channel != "mic" or s.translate_enabled):
+        on = s.speaker_partial_translate if channel == "speaker" else s.partial_translate
+        if on and (channel != "mic" or s.translate_enabled):
             self._partial.offer(channel, stable, tentative)
 
     def finish_partial(self, channel: str) -> None:
@@ -912,7 +913,8 @@ class Engine:
 
         self._speaker_seg = None
         self._speaker_rolling = None
-        self._speaker_show = bool(getattr(s, "live_caption", True))
+        # 边听边翻要有半句可翻：实时字幕关着也得走滚动识别
+        self._speaker_show = bool(getattr(s, "live_caption", True) or s.speaker_partial_translate)
         if self._speaker_show or streaming_only(self.asr):
             # 与麦克风同一条路：滚动窗口重解码，稳定部分给窗口、定稿那句投翻译。
             # 解码走 `try_transcribe()`（抢不到会话锁就跳过），所以永远让位给
