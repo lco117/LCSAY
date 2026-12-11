@@ -208,7 +208,9 @@ def paint(painter: QPainter, entries: list[Entry], width: int, bottom: float,
                     _paint_text(painter, head_x, baseline, item, small, item_color, style)
                     head_x += _width(small, item) + HEAD_GAP
                 first = False
-            spare = 0.0 if style.align == "left" else (block.text_w - _width(font, text)) / 2
+            # 左边挂着时间 / 说话人时正文齐头排，折行居中会显得歪
+            spare = (0.0 if style.align == "left" or block.head
+                     else (block.text_w - _width(font, text)) / 2)
             _paint_text(painter, text_x + spare, baseline, text, font, color, style)
             line_y += metrics.height()
         y -= GAP
