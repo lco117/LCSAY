@@ -48,6 +48,7 @@
  "透明度 / 底部间距": "Opacity / bottom gap",
  "距底 px": "Gap px",
  "发送时播放提示音": "Play a sound on send",
+ "把翻译状态发给模型（LCSAY_State）": "Send translator status to your avatar (LCSAY_State)",
  "ASR 模型": "ASR model",
  "下载源": "Download source",
  "下载模型": "Download model",

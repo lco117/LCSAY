@@ -771,6 +771,8 @@ class Settings:
     osc_listen_port: int = 9001
     # 开着：端口自动挑，用 OSCQuery 告诉 VRChat（和面捕等程序共存）；关掉才用上面的固定端口
     osc_query: bool = True
+    # 把「在听 / 翻译中 / 发出去了」这些状态发给模型（参数 LCSAY_State），默认关
+    osc_avatar_state: bool = False
     play_sound: bool = False
     clipboard_enabled: bool = False
     clipboard_mode: str = "translation"      # translation | source | both

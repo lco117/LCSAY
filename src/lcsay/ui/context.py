@@ -20,6 +20,7 @@ from .theme import Tokens, set_accent, set_current_tokens, tokens_for
 if TYPE_CHECKING:
     from ..engine import Engine
     from ..telemetry import Telemetry
+    from .avatar_link import AvatarLinkController
     from .controllers import ModelController, SpeakerController, VoiceModelController
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
@@ -80,6 +81,7 @@ class AppContext(QObject):
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
         self.mute_sync: MuteSyncController | None = None
+        self.avatar_link: AvatarLinkController | None = None
         self.vr: VrController | None = None
         self.telemetry: Telemetry | None = None
         self.closing = False

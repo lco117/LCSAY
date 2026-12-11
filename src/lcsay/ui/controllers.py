@@ -772,6 +772,10 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
         from .mute_sync import MuteSyncController
 
         ctx.mute_sync = MuteSyncController(ctx, parent=ctx)
+    if ctx.avatar_link is None:
+        from .avatar_link import AvatarLinkController
+
+        ctx.avatar_link = AvatarLinkController(ctx, parent=ctx)
     if ctx.vr is None:                          # 要在 health 之后：连接状态写进状态点
         from .vr.controller import VrController
 

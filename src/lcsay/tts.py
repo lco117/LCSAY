@@ -112,6 +112,11 @@ class TtsService:
             self._jobs.put(("test", "", self._generation))
             self.sync()
 
+    def speaking(self) -> bool:
+        """朗读这会儿是不是正在出声。"""
+        route = self._route
+        return route is not None and route.mixer.speaking()
+
     def stop_speaking(self) -> None:
         self._generation += 1                   # 排着队的、正在合成的一律作废
         route = self._route

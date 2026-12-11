@@ -450,6 +450,8 @@ class LcsayQtApp:
             self.ctx.health.start()
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.start()
+        if self.ctx.avatar_link is not None:
+            self.ctx.avatar_link.start()
         if self.ctx.local_api is not None:
             self.ctx.local_api.sync()                # 默认关：关着时什么都不开
         if self.ctx.pet is not None:
@@ -486,6 +488,8 @@ class LcsayQtApp:
             self._soundpad.stop_all()
         if self.ctx.mute_sync is not None:
             self.ctx.mute_sync.stop()
+        if self.ctx.avatar_link is not None:
+            self.ctx.avatar_link.stop()
         if self.ctx.local_api is not None:
             self.ctx.local_api.close()
         if self.ctx.vr is not None:
