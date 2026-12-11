@@ -172,7 +172,8 @@ class TtsCard(Card):
         form.check("tts_passthrough", "把我的麦克风一起送进去")
         form.add_full(_hint(card, tr("用调音软件自己混音的话，关掉这一项，原声不经过本软件、不增加延迟。")))  # noqa: E501
         form.slider("tts_rate", "语速", 0.5, 2.0, 0.1, lambda v: f"{v:.1f}×")
-        form.slider("tts_volume", "朗读音量", 0.05, 1.0, 0.05, lambda v: f"{round(v * 100)}%")
+        form.slider("tts_volume", "朗读音量", 0.05, 1.0, 0.05,
+                    lambda v: f"{round(v * 100)}%").hover_wheel = True
         start = card.grid.count()
         form.combo("tts_fish_model", "Fish 模型", list(FISH_MODEL_LABELS))
         self.model_widgets = form.widgets_since(start)

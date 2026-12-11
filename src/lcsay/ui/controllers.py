@@ -537,6 +537,8 @@ class SpeakerController(QObject):
             self.ctx.schedule_save()
 
         def work() -> None:
+            if on:                              # 打开通道就把窗口一起摆出来（点过 × 也一样）
+                post("speaker_pin_open", {})
             if bool(on) == self.active():
                 post("speaker_state", {"on": bool(on), "quiet": True})
                 return
@@ -619,6 +621,7 @@ class SpeakerController(QObject):
         elif name == "speaker_pin_open":
             self.ctx.settings.speaker_pin = True
             self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("speaker_pin")
             self.pin_requested.emit()
         elif name == "speaker_state":
             on = bool((payload or {}).get("on"))

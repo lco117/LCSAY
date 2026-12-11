@@ -399,7 +399,7 @@ class SoundsPage(Page):
         # 管全部音效的两项放在列表上头，和行里「只管这一条」的喇叭分开
         self.list_form = FormBuilder(self.ctx, self.list_card.grid, self.list_card)
         self.list_form.slider("soundpad_volume", "总音量", 0.05, 1.0, 0.05,
-                              lambda v: f"{round(v * 100)}%")
+                              lambda v: f"{round(v * 100)}%").hover_wheel = True
         self.list_form.check("soundpad_normalize", "响度对齐")
         self.list_form.add_full(holder)
         self.body.addWidget(self.list_card)

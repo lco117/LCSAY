@@ -184,8 +184,13 @@ class Slider(QSlider, _NoWheelMixin):
         super().__init__(Qt.Orientation.Horizontal, parent)
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         self.setProperty("role", "setting")
+        #: 音量这类滑块：鼠标放上去就能用滚轮调，不用先点一下
+        self.hover_wheel = False
 
     def wheelEvent(self, event: QWheelEvent) -> None:
+        if self.hover_wheel:
+            super().wheelEvent(event)
+            return
         self._wheel(event, super().wheelEvent)
 
 

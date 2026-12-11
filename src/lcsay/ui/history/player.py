@@ -100,6 +100,8 @@ class VolumeButton(QToolButton):
 
     def _moved(self, value: int) -> None:
         self._icon()
+        if self.popup is not None:
+            self.popup.number.setText(str(value))
         self.changed.emit(value / 100)
 
     def _toggle_mute(self) -> None:
@@ -150,7 +152,11 @@ class _VolumePopup(QFrame):
         self.owner = owner
         self.setProperty("role", "popover")
         column = QVBoxLayout(self)
-        column.setContentsMargins(6, 8, 6, 8)
+        column.setContentsMargins(4, 6, 4, 8)
+        column.setSpacing(4)
+        self.number = QLabel(str(owner.slider.value()), self)
+        self.number.setProperty("role", "hint")
+        column.addWidget(self.number, 0, Qt.AlignmentFlag.AlignHCenter)
         column.addWidget(owner.slider, 0, Qt.AlignmentFlag.AlignHCenter)
         self.setFixedWidth(34)
 

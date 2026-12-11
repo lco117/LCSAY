@@ -37,7 +37,6 @@ class OutputPage(Page):
         form.add_row("OSC 地址 / 端口",
                      hbox(host, QLabel(":"), port, 12, self.osc_guide_btn, -1))
         form.check("play_sound", "发送时播放提示音")
-        form.check("osc_avatar_state", "把翻译状态发给模型（LCSAY_State）")
         form.spin("chunk_limit", "单条字符上限", 20, 144, 4, unit="字")
         page_max = form.spin("page_max", None, 1, 40, 1, width=96, unit="页")
         dwell = form.spin("page_hold_s", None, 3, 30, 0.5, width=96, unit="秒")

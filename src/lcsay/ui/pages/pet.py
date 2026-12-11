@@ -97,6 +97,11 @@ class PetPage(Page):
                    on_change=lambda _on: self._sync())
         self.body.addWidget(card)
 
+        card = Card("VRChat 里的模型", parent=self)
+        form = FormBuilder(ctx, card.grid, card)
+        form.check("osc_avatar_state", "把翻译状态发给模型（LCSAY_State）")
+        self.body.addWidget(card)
+
         card = Card("甩和弹", parent=self)
         form = self.physics = FormBuilder(ctx, card.grid, card)
         form.slider("pet_bounce", "弹性", 0.0, 0.95, 0.05, _percent)
