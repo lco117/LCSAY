@@ -51,7 +51,7 @@ An optional Edge online recognition needs no download but sends audio to Microso
 |---|---|---|---|---|
 | Free and open source | ✅ AGPL-3.0 | ✅ | ✅ | ❌ US$8.99 |
 | Works without a VR headset | ✅ | ✅ | ✅ | ❌ SteamVR only |
-| Local speech recognition (audio stays on your PC) | ✅ one click (new installs start online) | ✅ Whisper | ❌ online only | ✅ |
+| Local speech recognition (audio stays on your PC) | ✅ by default | ✅ Whisper | ❌ online only | ✅ |
 | Small full download | ✅ **~40 MB** installer | ❌ 510 MB (CUDA 1.8 GB) | ✅ 44 MB | ❌ 10 GB disk |
 | Reads your translation aloud to others | ✅ Windows / Edge / Fish | ❌ | ❌ | ✅ |
 | Choice of read-aloud voice | ✅ Fish voices (your API key) | ❌ | ❌ | ✅ cloud voice cloning |
@@ -218,6 +218,14 @@ service; Chinese is the best-tuned source language.
 - Discord: <https://discord.gg/mEtQ5APEm2>
 - QQ group: `1136657020`
 - [GitHub Discussions](https://github.com/lco117/LCSAY/discussions)
+
+## Disclaimer
+
+- LCSAY is not affiliated with VRChat Inc. or Bilibili.
+- Recording other people's voices or voiceprints is regulated in many places. Get consent and follow the
+  law where you are; that is your responsibility.
+- Recognition and translation can be wrong; don't rely on them for anything important.
+- Some online engines use unofficial public endpoints that may stop working at any time.
 
 ## License
 

@@ -2,14 +2,15 @@
 
 [README](../README.md) · [中文](PRIVACY_CN.md)
 
-Let us be precise about the boundary: **new installs use Edge online recognition, which sends
-microphone audio to Microsoft. With a local engine (Qwen3-ASR or SenseVoice) audio never leaves the
-machine.** Either way, the recognized text goes over the network (unless you point the endpoint at
-your LAN). Installs from 1.4.0 or earlier keep the engine they had (local by default).
+Let us be precise about the boundary: **new installs recognize locally (Qwen3-ASR), so audio never
+leaves the machine. If you switch to Edge online recognition, microphone audio is sent to Microsoft.**
+Either way, the recognized text goes over the network (unless you point the endpoint at your LAN).
+Existing installs keep the engine they had: installs first made with 1.4.5 started on Edge online
+recognition until you change it on the Speech recognition page.
 
 | Data | Where it goes | Where it is stored | How to turn it off |
 |---|---|---|---|
-| Microphone audio | Edge online recognition (default for new installs): speech is sent to Microsoft (`speech.platform.bing.com`). Qwen3-ASR and SenseVoice: **stays local** | By default memory only, dropped once the segment ends; with “Save audio of each line” on, one file per line in `history\` | That switch is off by default |
+| Microphone audio | With Edge online recognition: speech is sent to Microsoft (`speech.platform.bing.com`). Qwen3-ASR and SenseVoice: **stays local** | By default memory only, dropped once the segment ends; with “Save audio of each line” on, one file per line in `history\` | That switch is off by default |
 | Speaker-channel audio (the other side) | Same: sent to Microsoft only with Edge online recognition | Same as above | Use a local engine, or turn the speaker channel off |
 | Recognized text + translation | Sent to the endpoint you configure; by default the public `index-translate.bilibili.com` | — | On the Translation service page, switch the engine to a local/LAN OpenAI-compatible endpoint |
 | Same, when the default engine is unreachable and a backup takes over | Keyless public endpoints on `edge.microsoft.com`, `translate.volcengine.com` (Volcengine, ByteDance), `translate.googleapis.com` and `www.bing.com`, tried in that order; the text goes to whichever is used | — | Turn off “Switch to a backup engine when the default one fails” on the Translation service page (on by default). Picking one of these engines yourself sends the text there too |
