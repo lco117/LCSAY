@@ -1571,5 +1571,22 @@
  "超过 40 个字，识别时会忽略": "Über 40 Zeichen; wird ignoriert",
  "单条最多 40 个字，热词只放名词": "Höchstens 40 Zeichen; nur Substantive",
  "热词只作用于识别阶段：它决定 ASR 把你的口语听成哪个写法（小玲 → 小绫、同古何人 → 桐谷和人），不改变翻译层怎么译。')  # noqa: E501\n        self.input = QLineEdit(card)\n        self.input.setPlaceholderText(tr(\"输入一个词，回车添加\"))\n        self.input.returnPressed.connect(self._add_from_input)\n        self.input.installEventFilter(self)\n        add = QPushButton(tr(\"添加\"), card)\n        add.setProperty(\"kind\", \"primary\")\n        add.clicked.connect(self._add_from_input)\n        row = QWidget(card)\n        row.setLayout(hbox(self.input, add))\n        form.add_full(row)\n        self.chips = ChipBox(card)\n        self.chips.removed.connect(self.remove)\n        form.add_full(self.chips)\n        self.count_label = QLabel(\"\", card)\n        form.add_full(self.count_label)\n        self.state_label = QLabel(\"\", card)\n        self.state_label.setProperty(\"role\", \"hint\")\n        self.state_label.setWordWrap(True)\n        form.add_full(self.state_label)\n        example = QPushButton(tr(\"填入示例\"), card)\n        example.clicked.connect(lambda: self.add(HOTWORD_EXAMPLE))\n        self.clear_btn = QPushButton(tr(\"清空\"), card)\n        self.clear_btn.setProperty(\"kind\", \"ghost\")\n        self.clear_btn.clicked.connect(self._clear)\n        # 改动立即生效，清空找不回来：要连点两下\n        self._disarm = QTimer(self)\n        self._disarm.setSingleShot(True)\n        self._disarm.setInterval(3000)\n        self._disarm.timeout.connect(lambda: self.clear_btn.setText(tr(\"清空\")))\n        holder = QWidget(card)\n        holder.setLayout(hbox(example, self.clear_btn, -1))\n        form.add_full(holder)\n        form.hint(\"只放名词，建议 60 条以内。\",\n                  more='一次可以粘进多个，用逗号或顿号分开；排在前面的更优先。建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充：10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；vulkan 后端几乎不涨。超过 {max} 条只取前 {max} 条，单条超过 40 字会被丢掉。": "Mehrere Wörter lassen sich mit Komma getrennt einfügen; frühere haben Vorrang. Empfohlen: höchstens 40–60 Einträge. Gemessen kostet beim cpu-Backend jeder weitere Eintrag ca. +45 ms Vorlauf: 10 Einträge 1,56 s, 40 Einträge 2,89 s, 120 Einträge 8,8 s (ohne 1,43 s, 4,3 s Audio); bei vulkan kaum. Über {max} Einträge zählen nur die ersten {max}, Einträge über 40 Zeichen werden verworfen.",
- "只放名词，建议 60 条以内。": "Nur Substantive; besser unter 60."
+ "只放名词，建议 60 条以内。": "Nur Substantive; besser unter 60.",
+ "热词与规则": "Hotwords & Regeln",
+ "启用规则": "Regeln aktivieren",
+ "说到或翻出某段文字时，按你定的做。只管你自己说的话。": "Wenn du etwas sagst oder die Übersetzung es enthält, passiert das Festgelegte. Nur deine Sprache.",
+ "按文字匹配，英文不分大小写，不经过模型。先从上到下处理看原话的规则（替换会改掉送去翻译的原话），翻译完再处理看译文的。打字发送的内容不受影响。": "Reiner Textvergleich ohne Groß-/Kleinschreibung, ohne Modell. Zuerst die Regeln für das Gesagte von oben nach unten (Ersetzen ändert, was übersetzt wird), danach die für die Übersetzung. Getippte Nachrichten sind nicht betroffen.",
+ "添加规则": "Regel hinzufügen",
+ "如果": "Wenn",
+ "就": "dann",
+ "原话包含": "Gesagtes enthält",
+ "译文包含": "Übersetzung enthält",
+ "要匹配的文字": "Gesuchter Text",
+ "替换成": "ersetzen durch",
+ "末尾追加": "anhängen",
+ "整句换成": "ganzen Satz ersetzen",
+ "整句不发送": "nicht senden",
+ "留空就是删掉": "Leer lassen zum Löschen",
+ "内容": "Text",
+ "按规则，这句没有发送": "Wegen einer Regel nicht gesendet"
 }

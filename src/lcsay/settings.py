@@ -605,6 +605,10 @@ class Settings:
     hotword_enabled: bool = False
     hotwords: str = ""                   # 一行一个，也认逗号/顿号/分号
 
+    # 自己定的规则（见 rules.py），只管麦克风这一路
+    rules_enabled: bool = True
+    rules: list = field(default_factory=list)
+
     # ---- 翻译 ----
     engine: str = ENGINE_INDEX
     #: 默认引擎连续失败时，临时改用免密钥备用引擎（mt_fallback.py）

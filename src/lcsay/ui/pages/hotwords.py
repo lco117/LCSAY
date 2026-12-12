@@ -1,4 +1,4 @@
-"""热词表页：识别阶段的偏置词表。"""
+"""热词与规则页：识别阶段的偏置词表，加发送前的文字规则。"""
 
 from __future__ import annotations
 
@@ -19,6 +19,7 @@ from ...settings import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..widgets.hotword_chips import ChipBox
+from ..widgets.rules_card import RulesCard
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.hotwords")
@@ -79,6 +80,8 @@ class HotwordsPage(Page):
                   more='一次可以粘进多个，用逗号或顿号分开；排在前面的更优先。建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充：10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；vulkan 后端几乎不涨。超过 {max} 条只取前 {max} 条，单条超过 40 字会被丢掉。',  # noqa: E501
                   max=HOTWORD_MAX)
         self.body.addWidget(card)
+        self.rules_card = RulesCard(ctx, self)
+        self.body.addWidget(self.rules_card)
         self.body.addStretch(1)
 
         self._show_chips()

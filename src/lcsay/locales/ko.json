@@ -1571,5 +1571,22 @@
  "超过 40 个字，识别时会忽略": "40자를 넘어 인식에서 무시됩니다",
  "单条最多 40 个字，热词只放名词": "한 항목은 40자까지, 명사만",
  "热词只作用于识别阶段：它决定 ASR 把你的口语听成哪个写法（小玲 → 小绫、同古何人 → 桐谷和人），不改变翻译层怎么译。')  # noqa: E501\n        self.input = QLineEdit(card)\n        self.input.setPlaceholderText(tr(\"输入一个词，回车添加\"))\n        self.input.returnPressed.connect(self._add_from_input)\n        self.input.installEventFilter(self)\n        add = QPushButton(tr(\"添加\"), card)\n        add.setProperty(\"kind\", \"primary\")\n        add.clicked.connect(self._add_from_input)\n        row = QWidget(card)\n        row.setLayout(hbox(self.input, add))\n        form.add_full(row)\n        self.chips = ChipBox(card)\n        self.chips.removed.connect(self.remove)\n        form.add_full(self.chips)\n        self.count_label = QLabel(\"\", card)\n        form.add_full(self.count_label)\n        self.state_label = QLabel(\"\", card)\n        self.state_label.setProperty(\"role\", \"hint\")\n        self.state_label.setWordWrap(True)\n        form.add_full(self.state_label)\n        example = QPushButton(tr(\"填入示例\"), card)\n        example.clicked.connect(lambda: self.add(HOTWORD_EXAMPLE))\n        self.clear_btn = QPushButton(tr(\"清空\"), card)\n        self.clear_btn.setProperty(\"kind\", \"ghost\")\n        self.clear_btn.clicked.connect(self._clear)\n        # 改动立即生效，清空找不回来：要连点两下\n        self._disarm = QTimer(self)\n        self._disarm.setSingleShot(True)\n        self._disarm.setInterval(3000)\n        self._disarm.timeout.connect(lambda: self.clear_btn.setText(tr(\"清空\")))\n        holder = QWidget(card)\n        holder.setLayout(hbox(example, self.clear_btn, -1))\n        form.add_full(holder)\n        form.hint(\"只放名词，建议 60 条以内。\",\n                  more='一次可以粘进多个，用逗号或顿号分开；排在前面的更优先。建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充：10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；vulkan 后端几乎不涨。超过 {max} 条只取前 {max} 条，单条超过 40 字会被丢掉。": "쉼표로 나눠 여러 개를 한 번에 넣을 수 있으며 앞의 것이 우선합니다. 40~60개 이내를 권장합니다. cpu 백엔드 실측으로 항목 하나당 약 +45 ms: 10개 1.56초, 40개 2.89초, 120개 8.8초(없을 때 1.43초, 오디오 4.3초). vulkan은 거의 늘지 않습니다. {max}개를 넘으면 앞의 {max}개만 사용하며 40자를 넘는 항목은 버려집니다.",
- "只放名词，建议 60 条以内。": "명사만, 60개 이내를 권장합니다."
+ "只放名词，建议 60 条以内。": "명사만, 60개 이내를 권장합니다.",
+ "热词与规则": "핫워드와 규칙",
+ "启用规则": "규칙 사용",
+ "说到或翻出某段文字时，按你定的做。只管你自己说的话。": "말한 내용이나 번역에 지정한 글자가 있으면 정한 대로 처리합니다. 내 말에만 적용됩니다.",
+ "按文字匹配，英文不分大小写，不经过模型。先从上到下处理看原话的规则（替换会改掉送去翻译的原话），翻译完再处理看译文的。打字发送的内容不受影响。": "글자 일치로 판단하며 대소문자를 구분하지 않고 모델을 거치지 않습니다. 먼저 원문 규칙을 위에서부터 적용하고(바꾸면 번역할 문장도 바뀝니다), 번역 뒤에 번역문 규칙을 적용합니다. 직접 입력한 메시지는 영향받지 않습니다.",
+ "添加规则": "규칙 추가",
+ "如果": "만약",
+ "就": "이면",
+ "原话包含": "원문에 포함",
+ "译文包含": "번역에 포함",
+ "要匹配的文字": "찾을 글자",
+ "替换成": "다음으로 바꾸기",
+ "末尾追加": "끝에 덧붙이기",
+ "整句换成": "문장 전체 바꾸기",
+ "整句不发送": "보내지 않기",
+ "留空就是删掉": "비우면 삭제",
+ "内容": "내용",
+ "按规则，这句没有发送": "규칙에 따라 이 문장은 보내지 않았습니다"
 }

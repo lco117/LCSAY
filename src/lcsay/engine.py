@@ -23,7 +23,7 @@ from typing import Any
 
 import numpy as np
 
-from . import asr_bench, gpulib, romanize, zhconv
+from . import asr_bench, gpulib, romanize, rules, zhconv
 from .asr import EDGE, SENSEVOICE, asr_model_path, build_asr
 from .asr_queue import AsrQueue
 from .audio import (
@@ -265,6 +265,7 @@ class Engine:
             on_translated=lambda dst: self.tts.say(dst),
             on_speech_failed=lambda: self.emit(
                 "tts_error", {"message": tr("这句没翻出来，没有朗读")}),
+            on_skipped=lambda: self.emit("info", {"message": tr("按规则，这句没有发送")}),
         )
         #: 朗读麦克风那句的译文（开关关着时什么都不做）
         self.tts = TtsService(settings_provider, emit=self.emit)
@@ -606,6 +607,10 @@ class Engine:
         if self._incr.unsent():
             return                                  # 前面的话还在排队：半句不许插到它们前头
         draft = self._partial_dst if s.partial_translate else ""
+        if draft and getattr(s, "rules_enabled", False):
+            # 半句也会发进气泡，同样过一遍规则，免得不该发的先露出来
+            plan = rules.plan(rules.clean(s.rules), partial)
+            draft, partial = plan.finish(draft) or "", plan.src
         if not partial.strip() or not draft:
             self.emit("chatbox_live", {"text": ""})       # 气泡里这会儿不放识别内容
             return

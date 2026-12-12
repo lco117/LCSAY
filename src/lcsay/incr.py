@@ -23,13 +23,14 @@
 from __future__ import annotations
 
 import copy
+import dataclasses
 import logging
 import queue
 import threading
 import time
 from dataclasses import dataclass, field
 
-from . import langguess, romanize
+from . import langguess, romanize, rules
 from .cache import TranslationCache
 from .chunking import (
     build_messages,
@@ -51,6 +52,10 @@ HELD = object()
 
 #: 发布道：mic 走 chatbox，window 是扬声器通道与屏幕文字
 LANES = ("mic", "window")
+
+
+#: 规则说这句不发（和「翻译失败」的 None 区分开）
+_SKIPPED = ("", "", {})
 
 
 def _lane(channel: str) -> str:
@@ -79,7 +84,7 @@ class IncrementalTranslator:
 
     def __init__(self, translator_factory, config_provider, on_published=None, send=None,
                  on_failed=None, on_idle=None, on_untranslated=None,
-                 on_translated=None, on_speech_failed=None) -> None:
+                 on_translated=None, on_speech_failed=None, on_skipped=None) -> None:
         self._translator_factory = translator_factory
         self._cfg = config_provider
         self.on_published = on_published      # callback(dst, src)，发布顺序调用
@@ -95,6 +100,7 @@ class IncrementalTranslator:
         self.on_translated = on_translated
         #: 朗读那份单独的翻译没出结果时回调（气泡那份不受影响）
         self.on_speech_failed = on_speech_failed
+        self.on_skipped = on_skipped
         #: 气泡里现在这条还该停多久：下一条要等够这么久才发（按屏幕上这条的长度，不是下一条的）
         self._screen_hold = 0.0
         self._notify_lock = threading.Lock()  # on_published 不让两个发布线程同时进
@@ -317,7 +323,29 @@ class IncrementalTranslator:
         changed.target_lang = language
         return changed
 
+    def _plan(self, item: _Item):
+        """这一句按哪些规则办；扬声器通道、打字发的话不管。"""
+        cfg = self._settings()
+        if (_lane(item.channel) != "mic" or (item.meta or {}).get("typed")
+                or not getattr(cfg, "rules_enabled", False)):
+            return rules.Plan(item.src)
+        return rules.plan(rules.clean(getattr(cfg, "rules", [])), item.src)
+
     def _attempt(self, item: _Item, wanted=None):
+        """按规则翻一份；`_SKIPPED` = 规则说不发，None = 没翻出来。"""
+        plan = self._plan(item)
+        if plan.skip:
+            return _SKIPPED
+        if plan.fixed is not None:
+            pair = (plan.src, plan.src, dict(item.meta or {}))       # 固定内容不用翻
+        else:
+            pair = self._translate_one(dataclasses.replace(item, src=plan.src), wanted)
+        if pair is None:
+            return None
+        dst = plan.finish(pair[0])
+        return _SKIPPED if dst is None else (dst, pair[1], pair[2])
+
+    def _translate_one(self, item: _Item, wanted=None):
         """翻一份；出什么错都只算这一份没结果。"""
         if wanted is not None and wanted.target_lang == getattr(wanted, "source_lang", ""):
             return (item.src, item.src, dict(item.meta or {}))   # 就是我说的语言：不用翻
@@ -342,6 +370,8 @@ class IncrementalTranslator:
         first = self._attempt(item)
         other.join()
         second = box[0] if box else None
+        if first is _SKIPPED or second is _SKIPPED:
+            return _SKIPPED, ""
         spoken = second if item.say_second else first
         said = "" if spoken is None else spoken[0]
         if first is None or second is None:       # 只成了一种：发成了的那种
@@ -355,13 +385,14 @@ class IncrementalTranslator:
     def _speak_apart(self, item: _Item, stop: threading.Event) -> None:
         pair = self._attempt(item, item.speech)
         dst = pair[0] if pair is not None else ""
+        skipped = pair is _SKIPPED
         with self._cv:
             if stop is not self._stop:
                 return                            # 会话已经换了：结果作废
             self._say_locked(item.order, dst)     # 空串也要报，后面的句子在排它
             self._inflight = max(0, self._inflight - 1)
             self._cv.notify_all()
-        if not dst and self.on_speech_failed is not None:
+        if not dst and not skipped and self.on_speech_failed is not None:
             try:
                 self.on_speech_failed()
             except Exception:  # noqa: BLE001
@@ -436,13 +467,15 @@ class IncrementalTranslator:
             with self._cv:
                 if stop is not self._stop:
                     return                       # 会话已经换了：结果作废
-                if pair is None:
+                if pair is _SKIPPED:
+                    self._results[_lane(item.channel)][item.order] = None    # 占位，不发
+                elif pair is None:
                     self.failed.append(item.src)
                     self.stats["failed"] = len(self.failed)
                     if _lane(item.channel) == "mic":
                         # 翻不出来就发原文，对方至少看得到内容
                         self._results["mic"][item.order] = (
-                            item.src, "",
+                            self._plan(item).src, "",
                             dict(item.meta or {}, channel="mic", untranslated=True), "mic")
                     else:
                         # 占位，避免发布线程卡在它身上
@@ -456,6 +489,11 @@ class IncrementalTranslator:
                     self._say_locked(item.order, "" if item.silent else said)
                 self._cv.notify_all()
             # 回调放在锁外：出口可能同步进到引擎/界面，别在持锁时回调
+            if pair is _SKIPPED and self.on_skipped is not None:
+                try:
+                    self.on_skipped()
+                except Exception:               # noqa: BLE001
+                    pass
             if pair is None and self.on_failed is not None:
                 try:
                     self.on_failed(item.src, dict(item.meta or {}), item.channel)

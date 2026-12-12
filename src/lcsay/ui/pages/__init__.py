@@ -30,7 +30,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("asr", "asr", "语音识别", RECOGNIZE_GROUP),
     PageSpec("speaker", "speaker", "扬声器通道", RECOGNIZE_GROUP),
     PageSpec("interpret", "interpret", "同声传译", RECOGNIZE_GROUP),
-    PageSpec("hotwords", "hotwords", "热词表", RECOGNIZE_GROUP),
+    PageSpec("hotwords", "hotwords", "热词与规则", RECOGNIZE_GROUP),
     PageSpec("ocr", "ocr", "屏幕翻译", RECOGNIZE_GROUP),
     PageSpec("translate", "translate", "翻译服务", RECOGNIZE_GROUP),
     PageSpec("output", "output", "发送与悬浮条", SEND_GROUP),

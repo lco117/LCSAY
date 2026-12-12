@@ -1571,5 +1571,22 @@
  "超过 40 个字，识别时会忽略": "Больше 40 символов; при распознавании игнорируется",
  "单条最多 40 个字，热词只放名词": "Не более 40 символов; только существительные",
  "热词只作用于识别阶段：它决定 ASR 把你的口语听成哪个写法（小玲 → 小绫、同古何人 → 桐谷和人），不改变翻译层怎么译。')  # noqa: E501\n        self.input = QLineEdit(card)\n        self.input.setPlaceholderText(tr(\"输入一个词，回车添加\"))\n        self.input.returnPressed.connect(self._add_from_input)\n        self.input.installEventFilter(self)\n        add = QPushButton(tr(\"添加\"), card)\n        add.setProperty(\"kind\", \"primary\")\n        add.clicked.connect(self._add_from_input)\n        row = QWidget(card)\n        row.setLayout(hbox(self.input, add))\n        form.add_full(row)\n        self.chips = ChipBox(card)\n        self.chips.removed.connect(self.remove)\n        form.add_full(self.chips)\n        self.count_label = QLabel(\"\", card)\n        form.add_full(self.count_label)\n        self.state_label = QLabel(\"\", card)\n        self.state_label.setProperty(\"role\", \"hint\")\n        self.state_label.setWordWrap(True)\n        form.add_full(self.state_label)\n        example = QPushButton(tr(\"填入示例\"), card)\n        example.clicked.connect(lambda: self.add(HOTWORD_EXAMPLE))\n        self.clear_btn = QPushButton(tr(\"清空\"), card)\n        self.clear_btn.setProperty(\"kind\", \"ghost\")\n        self.clear_btn.clicked.connect(self._clear)\n        # 改动立即生效，清空找不回来：要连点两下\n        self._disarm = QTimer(self)\n        self._disarm.setSingleShot(True)\n        self._disarm.setInterval(3000)\n        self._disarm.timeout.connect(lambda: self.clear_btn.setText(tr(\"清空\")))\n        holder = QWidget(card)\n        holder.setLayout(hbox(example, self.clear_btn, -1))\n        form.add_full(holder)\n        form.hint(\"只放名词，建议 60 条以内。\",\n                  more='一次可以粘进多个，用逗号或顿号分开；排在前面的更优先。建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充：10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；vulkan 后端几乎不涨。超过 {max} 条只取前 {max} 条，单条超过 40 字会被丢掉。": "Можно вставить несколько через запятую; ранние важнее. Рекомендуется не более 40–60 записей. На cpu каждая лишняя запись добавляет около +45 мс: 10 — 1,56 с, 40 — 2,89 с, 120 — 8,8 с (без списка 1,43 с, аудио 4,3 с); на vulkan почти не растёт. Сверх {max} берутся только первые {max}, записи длиннее 40 символов отбрасываются.",
- "只放名词，建议 60 条以内。": "Только существительные, лучше до 60."
+ "只放名词，建议 60 条以内。": "Только существительные, лучше до 60.",
+ "热词与规则": "Слова и правила",
+ "启用规则": "Включить правила",
+ "说到或翻出某段文字时，按你定的做。只管你自己说的话。": "Если фраза или перевод содержат текст, выполняется заданное. Только ваша речь.",
+ "按文字匹配，英文不分大小写，不经过模型。先从上到下处理看原话的规则（替换会改掉送去翻译的原话），翻译完再处理看译文的。打字发送的内容不受影响。": "Простое совпадение текста без учёта регистра, без модели. Сначала правила по вашей фразе сверху вниз (замена меняет то, что переводится), затем по переводу. Набранные сообщения не затрагиваются.",
+ "添加规则": "Добавить правило",
+ "如果": "Если",
+ "就": "то",
+ "原话包含": "фраза содержит",
+ "译文包含": "перевод содержит",
+ "要匹配的文字": "Искомый текст",
+ "替换成": "заменить на",
+ "末尾追加": "дописать в конец",
+ "整句换成": "заменить всю фразу",
+ "整句不发送": "не отправлять",
+ "留空就是删掉": "Пусто — удалить",
+ "内容": "Текст",
+ "按规则，这句没有发送": "По правилу это предложение не отправлено"
 }
