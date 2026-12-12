@@ -296,6 +296,9 @@ QPushButton[kind="link"] {{
     border: 0; padding: 0; min-height: 18px; text-align: left; color: {t.accent_text};
 }}
 QPushButton[kind="link"]:hover {{ background: transparent; text-decoration: underline; }}
+QPushButton[kind="alert"] {{ border: 0; background: transparent; padding: 0 4px;
+    min-height: 0; font-size: 12px; color: {"#ff7a45" if t.is_dark else "#c2410c"}; }}
+QPushButton[kind="alert"]:hover {{ text-decoration: underline; }}
 QFrame[role="segment"] {{
     background: {t.alt}; border: 1px solid {t.border}; border-radius: 9px;
 }}

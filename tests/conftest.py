@@ -69,6 +69,15 @@ class FakeTranslator:
 
 
 @pytest.fixture(autouse=True)
+def _no_real_vrchat_log(monkeypatch, tmp_path_factory):
+    """界面会盯着 VRChat 的日志：别让用例的结果取决于这台机器开没开 VRChat。"""
+    from lcsay import vrchat_log
+
+    folder = tmp_path_factory.mktemp("vrchat")
+    monkeypatch.setattr(vrchat_log, "log_dir", lambda: folder)
+
+
+@pytest.fixture(autouse=True)
 def _no_backup_engines(monkeypatch):
     """默认引擎在用例里「失败」时别真去连备用接口；要测切换的用例自己换回来。"""
     from lcsay import mt_fallback

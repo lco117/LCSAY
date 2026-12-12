@@ -26,6 +26,7 @@ if TYPE_CHECKING:
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
     from .local_api_ctl import LocalApiController
+    from .mic_watch import MicWatch
     from .mute_sync import MuteSyncController
     from .pet.controller import PetController
     from .session import SessionStore
@@ -81,6 +82,7 @@ class AppContext(QObject):
         self.typed: list[str] = []                # 打字说话最近打过的几句（不落盘）
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
+        self.mic_watch: MicWatch | None = None
         self.mute_sync: MuteSyncController | None = None
         self.avatar_link: AvatarLinkController | None = None
         self.vr: VrController | None = None

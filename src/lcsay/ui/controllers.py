@@ -766,6 +766,10 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
     if ctx.speaker is None:
         ctx.speaker = SpeakerController(ctx, parent=ctx)
     voice_models(ctx)
+    if ctx.mic_watch is None:
+        from .mic_watch import MicWatch
+
+        ctx.mic_watch = MicWatch(ctx, parent=ctx)
     if ctx.session is None:
         from .session import SessionStore
 

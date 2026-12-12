@@ -78,6 +78,22 @@ def is_loop(output: str, mic: str) -> bool:
     return output.startswith("CABLE In") and mic.startswith(CABLE_IN)
 
 
+def mic_problem(settings: Any, mic: str) -> str:
+    """VRChat 选的麦克风 `mic` 和现在的设置对不上吗。
+
+    "unheard"：朗读要给对方听，它却没从 VB-CABLE 录；"silent"：它从 VB-CABLE 录，
+    这边却没往里送人声。"" = 没问题，或判断不了（没在跑、用的是别的虚拟设备）。
+    """
+    output = str(getattr(settings, "tts_output", "") or "")
+    if not mic or (output and not output.startswith(CABLE_OUT)):
+        return ""
+    cable = mic.startswith(CABLE_IN)
+    if settings.tts_enabled and settings.tts_to_others:
+        return "" if cable else "unheard"
+    voice = settings.mic_passthrough_always or (settings.tts_enabled and settings.tts_passthrough)
+    return "silent" if cable and not voice else ""
+
+
 class Mixer:
     """两个缓冲：麦克风直通和朗读。回调线程取，其它线程放。"""
 

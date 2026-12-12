@@ -476,3 +476,20 @@ def test_search_focus_only_on_click(qtbot, ctx):
     win.show_page(page_index("home"))
     assert not page.search.hasFocus()
     win.allow_close()
+
+
+def test_footer_mic_alert_replaces_sent_count_and_opens_interpret(qtbot, ctx):
+    from lcsay.ui.main_window import MainWindow
+
+    win = MainWindow(ctx)
+    qtbot.addWidget(win)
+    watch = ctx.mic_watch
+    watch.tail.current = lambda: "Microphone (y)"
+    ctx.settings.tts_enabled = True
+    watch.check()
+    assert not win.mic_alert.isHidden() and win.sent_label.isHidden()
+    win.mic_alert.click()
+    assert win.stack.currentIndex() == page_index("interpret")
+    ctx.settings.tts_enabled = False
+    watch.check()
+    assert win.mic_alert.isHidden() and not win.sent_label.isHidden()

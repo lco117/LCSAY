@@ -14,6 +14,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QPlainTextEdit,
+    QPushButton,
     QStackedWidget,
     QTextEdit,
     QVBoxLayout,
@@ -27,6 +28,7 @@ from .appicon import app_icon
 from .context import AppContext
 from .controllers import ensure_controllers
 from .dialogs.host import OverlayHost
+from .mic_watch import mic_text
 from .pages import PAGES, Page, build_page, page_index
 from .theme import Tokens
 from .widgets.bubble import tips
@@ -249,6 +251,15 @@ class MainWindow(FramelessWindow):
         self.sent_label = QLabel("", self.status_bar)
         self.sent_label.setProperty("role", "dim")
         strip.addWidget(self.sent_label)
+        #: VRChat 麦克风对不上时顶掉发送统计，点了去「同声传译」页
+        self.mic_alert = QPushButton("", self.status_bar)
+        self.mic_alert.setProperty("kind", "alert")
+        self.mic_alert.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.mic_alert.clicked.connect(lambda _c=False: self.ctx.navigate.emit("interpret"))
+        self.mic_alert.hide()
+        strip.addWidget(self.mic_alert)
+        assert self.ctx.mic_watch is not None
+        self.ctx.mic_watch.changed.connect(self._show_mic_alert)
         self.ctx.health.changed.connect(self._refresh_dots)
         self.ctx.saved.connect(self._refresh_vr_dot)
         self._refresh_dots()
@@ -257,6 +268,16 @@ class MainWindow(FramelessWindow):
     def _relabel_status(self) -> None:
         for name, label, _page in STATUS_DOTS:
             self.dots[name].set_label(label)
+        self._show_mic_alert()
+
+    def _show_mic_alert(self) -> None:
+        watch = self.ctx.mic_watch
+        assert watch is not None
+        short, full = mic_text(watch.kind, watch.name)
+        self.mic_alert.setText(short)
+        self.mic_alert.setToolTip(full)
+        self.mic_alert.setVisible(bool(short))
+        self.sent_label.setVisible(not short)
 
     def _refresh_dots(self) -> None:
         assert self.ctx.health is not None

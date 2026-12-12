@@ -178,6 +178,51 @@ class LogTail:
         return self.state.room()
 
 
+#: 换麦克风时 VRChat 写的两种行
+_MIC = re.compile(rb"(?:Microphone device changing to|uSpeak: SetInputDevice \d+ \(\d+ total\)) "
+                  rb"'(.*)'\s*$")
+
+
+class MicTail:
+    """VRChat 现在用哪个麦克风（从它自己的日志里读）。"""
+
+    def __init__(self, folder: Path | None = None) -> None:
+        self.folder = folder
+        self.name = ""
+        self.path: Path | None = None
+        self._offset = 0
+        self._rest = b""
+
+    def current(self, now: float | None = None) -> str:
+        """读新增的部分；VRChat 没在跑或读不到就返回空串。"""
+        try:
+            folder = self.folder or log_dir()
+            path = max(folder.glob("output_log_*.txt"), key=lambda p: p.name, default=None)
+            if path is None:
+                return ""
+            info = path.stat()
+            if (time.time() if now is None else now) - info.st_mtime > STALE_S:
+                return ""
+            if path != self.path or info.st_size < self._offset:
+                self.path, self._offset, self._rest, self.name = path, 0, b"", ""
+            if info.st_size > self._offset:
+                with path.open("rb") as handle:
+                    handle.seek(self._offset)
+                    while block := handle.read(CHUNK):
+                        self._offset += len(block)
+                        *lines, self._rest = (self._rest + block).split(b"\n")
+                        self._rest = self._rest[:MAX_LINE]
+                        for line in lines:
+                            if b"VRCApplication: " in line and b"ApplicationQuit" in line:
+                                self.name = ""      # 退出了：别再按它提醒
+                            elif found := _MIC.search(line[:MAX_LINE]):
+                                self.name = found[1].decode("utf-8", "replace")
+        except OSError as exc:
+            log.debug("读 VRChat 日志失败：%s", exc)
+            return ""
+        return self.name
+
+
 class VRChatRoster:
     """开关开着时在后台跟日志；`room()` 随时给一份快照。"""
 

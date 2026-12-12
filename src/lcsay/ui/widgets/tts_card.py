@@ -11,9 +11,11 @@ from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 from ... import tts_online, tts_route, tts_voices
 from ...hotkey import format_hotkey
 from ...i18n import tr
+from ...tts_route import CABLE_IN
 from ..context import AppContext
 from ..dialogs.tts_guide import show_tts_guide
 from ..forms import Card, FormBuilder, hbox, lang_options
+from ..mic_watch import mic_text
 from .cable_button import CableInstallButton, cable_credit
 from .controls import Combo
 from .fish_favorites import FishFavorites
@@ -75,7 +77,12 @@ class TtsCard(Card):
         form.add_full(_hint(self, tr("原声送进虚拟声卡，VRChat 一直选它当麦克风就行，不用来回换。")))  # noqa: E501
 
         self.state = _hint(self)
+        self.vrc_mic = _hint(self)               # VRChat 那边选的麦克风对不对
+        self.vrc_mic.hide()
         form.add_full(self.state)
+        form.add_full(self.vrc_mic)
+        if ctx.mic_watch is not None:
+            ctx.mic_watch.changed.connect(self._show_vrc_mic)
         self.cable_btn = CableInstallButton(ctx.flash, self)
         self.cable_row = QWidget(self)
         column = QVBoxLayout(self.cable_row)
@@ -263,6 +270,7 @@ class TtsCard(Card):
                                   toggle=format_hotkey(s.tts_toggle_hotkey)))
         self.trigger_row.setVisible(on and s.mode == "mute" and s.tts_to_others)
         if not (on or mic_only):
+            self._show_vrc_mic()
             self.cable_row.setVisible(False)
             return
         service = self.service
@@ -290,7 +298,21 @@ class TtsCard(Card):
         else:
             text = tr("正在准备…")
         self.state.setText(text)
+        self._show_vrc_mic()
         self.cable_row.setVisible(state == "no_cable" and not s.tts_output)
+
+    def _show_vrc_mic(self) -> None:
+        """VRChat 那边选的麦克风：对不上给完整说明，朗读正常时说一声没问题。"""
+        watch = self.ctx.mic_watch
+        s = self.ctx.settings
+        text = mic_text(watch.kind, watch.name)[1] if watch is not None else ""
+        if not text and watch is not None and watch.name and (
+                s.tts_enabled or s.mic_passthrough_always):
+            key = ("VRChat 现在用的麦克风是「{name}」，没问题。"
+                   if watch.name.startswith(CABLE_IN) else "VRChat 现在用的麦克风是「{name}」。")
+            text = tr(key, name=watch.name)
+        self.vrc_mic.setText(text)
+        self.vrc_mic.setVisible(bool(text))
 
     # ---------- 只朗读原话 ----------
     @property
