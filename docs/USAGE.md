@@ -316,6 +316,11 @@ others say, and errors and warnings, are separate switches on the same page. Dra
 it; double-click opens the main window, right-click has talk, type, phrases and options. It hides while an app is
 full screen.
 
+**Avatar reacts to the translator**: turn on "Send translator status to your avatar" on the Pet page (off by default). Add an
+Int parameter `LCSAY_State` to the avatar's Expression Parameters (tick Synced so others see it) and switch animations in
+the FX layer: 0 idle, 1 listening to you, 2 translating, 3 sent, 4 reading aloud, 5 hearing someone else, 6 failed. After
+changing parameters, use Action Menu → Options → OSC → Reset Config.
+
 ### Sound pack
 
 The page starts empty; no sounds are bundled. Drop audio files (wav / mp3 / flac / ogg; several files or folders)
