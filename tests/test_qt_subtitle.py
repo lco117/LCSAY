@@ -157,10 +157,24 @@ def test_preview_shows_sample_lines_even_when_not_listening(ctx):
 def test_upgrade_switches_everyone_to_subtitles_once():
     old = Settings.from_dict({"config_version": 6, "speaker_view": "window", "subtitle_lines": 2,
                               "subtitle_locked": True, "partial_translate": True})
-    assert (old.speaker_view, old.subtitle_lines, old.subtitle_locked) == ("subtitle", 3, False)
+    assert (old.speaker_view, old.subtitle_lines, old.subtitle_locked) == ("subtitle", 3, True)
     assert old.speaker_partial_translate
     chosen = Settings.from_dict({"config_version": 7, "speaker_view": "window"})
     assert chosen.speaker_view == "window"
+
+
+def test_new_subtitle_style_only_replaces_untouched_defaults():
+    def look(s):
+        return (s.subtitle_font_size, s.subtitle_show_source, s.speaker_show_name,
+                s.subtitle_locked)
+
+    old = {"config_version": 7, "subtitle_font_size": 28, "subtitle_show_source": False,
+           "speaker_show_name": True, "subtitle_locked": False}
+    assert look(Settings.from_dict(old)) == (18, True, False, True) == look(Settings())
+    mine = Settings.from_dict({**old, "subtitle_font_size": 32})
+    assert look(mine) == (32, False, True, False)
+    window = Settings.from_dict({**old, "speaker_view": "window"})
+    assert window.speaker_show_name is True     # 聊天窗口的标名不跟着关
 
 
 def test_controller_draws_click_through_window_only_while_there_is_something(ctx):

@@ -695,12 +695,12 @@ class Settings:
     subtitle_align: str = "center"         # center | left
     subtitle_width: int = 55               # 最宽占屏幕的百分之几
     subtitle_show_time: bool = False
-    speaker_show_name: bool = True         # 字幕 / 聊天窗口里标不标说话人
-    subtitle_show_source: bool = False     # 原文 + 译文
+    speaker_show_name: bool = False        # 字幕 / 聊天窗口里标不标说话人
+    subtitle_show_source: bool = True      # 原文 + 译文
     subtitle_lines: int = 3                # 同时显示几句
     subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）
-    subtitle_font_size: int = 28
-    subtitle_locked: bool = False          # 锁定后鼠标点不到
+    subtitle_font_size: int = 18
+    subtitle_locked: bool = True           # 锁定后鼠标点不到
     subtitle_placed: bool = False          # 拖过位置；没拖过在屏幕中间偏下
     subtitle_x: int = 0                    # 底边中点
     subtitle_y: int = 0
@@ -911,7 +911,8 @@ class Settings:
     #   3 = 字幕窗默认字号 11 → 13、行高 22 → 26：没改过的跟一次新默认。
     #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
     #   7 = 扬声器通道默认改成屏幕字幕（所有人切一次）、默认三句；边听边翻有了自己的开关。
-    config_version: int = 7
+    #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
+    config_version: int = 8
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -935,6 +936,9 @@ class Settings:
         except (TypeError, ValueError):
             version = cls.config_version       # 写坏了就当是当前版本，别拿旧版迁移去改它
         legacy = version < 1
+        if version < 8:
+            obj.subtitle_font_size, obj.subtitle_show_source = 28, False
+            obj.speaker_show_name, obj.subtitle_locked = True, False
         kinds = {f.name: f.type for f in fields(cls)}
         for key, value in data.items():
             if key not in kinds:
@@ -994,6 +998,16 @@ class Settings:
                 obj.subtitle_lines = 3
             obj.subtitle_locked = False          # 现在靠悬浮工具条操作
             obj.config_version = 7
+        if version < 8:
+            # 改过其中任何一项，就说明在按自己的习惯用，整组不动
+            old = (28, False, True, False)
+            if (obj.subtitle_font_size, obj.subtitle_show_source,
+                    obj.speaker_show_name, obj.subtitle_locked) == old:
+                obj.subtitle_font_size, obj.subtitle_show_source = 18, True
+                obj.subtitle_locked = True
+                if obj.speaker_view == "subtitle":   # 聊天窗口也读这个开关，用窗口的人不动
+                    obj.speaker_show_name = False
+            obj.config_version = 8
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
