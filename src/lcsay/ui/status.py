@@ -161,6 +161,6 @@ class StatusController(QObject):
             engine = self.ctx.engine
             detail = str(getattr(getattr(engine, "_translator", None), "last_error", "") or "")
             self.set("mt", Probe(BAD, detail or tr("最近一次翻译失败")))
-        elif (name in ("mt_local_done", "mt_local_load_done") and self.started
+        elif (name in ("mt_local_done", "mt_local_load_done", "local_model") and self.started
               and self.ctx.settings.mt_local_enabled):
             self._set_local()

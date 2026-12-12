@@ -58,7 +58,7 @@ from .outputs import (
 from .partial import PartialTranslator
 from .playback import Player
 from .router import ChannelRouter
-from .settings import ENGINE_VOLC, parse_hotwords
+from .settings import ENGINE_LOCAL, ENGINE_VOLC, parse_hotwords
 from .silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
 from .stats import Stats
 from .stream_asr import RollingConfig, RollingStreamASR
@@ -84,6 +84,8 @@ AUTO_STEP_MS = {"vulkan": 400, "cpu": 900, SENSEVOICE: 900}
 AUTO_DUTY = {"vulkan": 0.2, "cpu": 0.35, SENSEVOICE: 0.35}
 #: 录音中这么久一块音频都没有，就当麦克风没了（正常回调间隔 64 ms）
 MIC_STALL_S = 4.0
+#: 本地翻译模型还在加载时，句子最多等这么久
+LOCAL_WAIT_S = 120.0
 #: 麦克风翻译失败的提示最多这么久弹一次
 MIC_FAIL_NOTICE_S = 30.0
 #: 整段自动粘贴最多等发送队列这么久（长句翻页时气泡要排很久）
@@ -253,7 +255,7 @@ class Engine:
         self._partial_dst = ""                 # 我这一句目前的半句译文
         self._partial_src = ""                 # 对应时刻识别到的原文
         self._incr = IncrementalTranslator(
-            translator_factory=self.get_translator,
+            translator_factory=self._ready_translator,
             config_provider=settings_provider,
             on_published=self._on_published,
             send=self._send_chatbox,
@@ -304,6 +306,12 @@ class Engine:
         self._ocr_phase = "idle"
         # 本地翻译服务（llama-server 子进程）。默认不启动，用户点"加载"才占显存。
         self._local_engine = None
+        self._local_pending = None              # 正在启动中的那个
+        self._local_generation = 0              # 每次卸载加一：启动到一半的作废
+        self._local_load_lock = threading.Lock()
+        self._local_thread: threading.Thread | None = None
+        self._local_ready = threading.Event()   # 没在自动加载时一直是置位的
+        self._local_ready.set()
         self._t0 = 0.0
         self._last_level_ts = 0.0
         self._gate = MicGate()
@@ -561,6 +569,8 @@ class Engine:
         s = self.settings()
         if s.engine == ENGINE_VOLC and (channel != "mic" or s.translate_enabled):
             self.get_translator(self._incr._variant_for(channel) or s).preconnect()
+        if s.engine == ENGINE_LOCAL and not self._local_ready.is_set():
+            return                                  # 半句不值得排队等模型
         on = s.speaker_partial_translate if channel == "speaker" else s.partial_translate
         if on and (channel != "mic" or s.translate_enabled):
             self._partial.offer(channel, stable, tentative)
@@ -911,6 +921,7 @@ class Engine:
             return {"ok": True, "already": True}
         if self.asr is None:
             self.load()
+        self.ensure_local_model()
         from .vad import StreamSegmenter, VadConfig
 
         self._speaker_seg = None
@@ -1134,8 +1145,56 @@ class Engine:
             "port": settings.mt_local_port,
         }
 
+    def ensure_local_model(self) -> None:
+        """选的是本地翻译模型、服务又没起：后台拉起来。说话照常录，译文等它就绪。"""
+        if self.settings().engine != ENGINE_LOCAL:
+            return
+        running = self._local_engine
+        if running is not None and running.running:
+            return
+        with self._load_lock:
+            if self._local_thread is not None and self._local_thread.is_alive():
+                return
+            self._local_ready.clear()
+            self._local_thread = threading.Thread(target=self._auto_load_local,
+                                                  name="local-mt-load", daemon=True)
+            self._local_thread.start()
+
+    def _auto_load_local(self) -> None:
+        from .local_engine import LocalEngine
+
+        try:
+            port = int(self.settings().mt_local_port)
+            if LocalEngine("", "", port=port)._probe():     # 外面已经开着一个
+                return
+            self.emit("local_model", {"state": "loading"})
+            began = time.time()
+            try:
+                result = self.load_local_model()
+            except Exception as exc:  # noqa: BLE001
+                result = {"ok": False, "error": str(exc)}
+            if result.get("ok"):
+                self.emit("local_model", {"state": "ready",
+                                          "seconds": round(time.time() - began, 1)})
+            else:
+                log.warning("自动加载本地翻译模型失败：%s", result.get("error"))
+                self.emit("local_model", {"state": "failed",
+                                          "error": str(result.get("error") or "")})
+        finally:
+            self._local_ready.set()
+
+    def _ready_translator(self, settings=None):
+        """逐句同传要翻译器时：本地模型正在加载就先等它。"""
+        if (settings or self.settings()).engine == ENGINE_LOCAL:
+            self._local_ready.wait(LOCAL_WAIT_S)
+        return self.get_translator(settings)
+
     def load_local_model(self) -> dict:
         """启动本地推理服务。模型或运行时没下载就明确说缺什么，不自动下 1.3 GB。"""
+        with self._local_load_lock:
+            return self._load_local_model()
+
+    def _load_local_model(self) -> dict:
         settings = self.settings()
         try:
             from .local_models import model_path, model_status, runtime_exe
@@ -1155,19 +1214,26 @@ class Engine:
                              port=int(settings.mt_local_port),
                              ctx=int(settings.mt_local_ctx),
                              ngl=int(settings.mt_local_ngl))
-        result = engine.start()
-        if not result.get("ok"):
-            return result
-        warm = engine.warmup()
+        generation = self._local_generation
+        self._local_pending = engine
+        try:
+            result = engine.start()
+            if not result.get("ok"):
+                return result
+            warm = engine.warmup()
+        finally:
+            self._local_pending = None
+        if generation != self._local_generation:
+            engine.stop()
+            return {"ok": False, "error": "已取消"}
         self._local_engine = engine
-        # 本地服务起来之后把翻译端点切过去（base_url 就是回环地址）
-        changed = copy.copy(settings)
-        changed.base_url = engine.base_url()
-        changed.model = "index-translate-2b"
-        changed.api_key = "local"
         return {**result, "base_url": engine.base_url(), "warmup_s": warm}
 
     def unload_local_model(self) -> dict:
+        self._local_generation += 1
+        pending = self._local_pending
+        if pending is not None:
+            pending.stop()
         engine, self._local_engine = self._local_engine, None
         if engine is None:
             return {"ok": True, "was_running": False}
@@ -1400,6 +1466,7 @@ class Engine:
         只启动一次：已经在跑（麦克风正在录）就直接返回，不重置它——重置会清掉
         这次会话里已经发出去的句子，控制页那本账会少几条。
         """
+        self.ensure_local_model()
         try:
             if not self._incr.active:
                 self._incr.begin()
@@ -1568,6 +1635,8 @@ class Engine:
         self.stats.record_session_start()
         if self.asr is None:
             self.load()      # 缺模型会抛 EngineError，由 UI 弹下载提示
+        if s.translate_enabled:
+            self.ensure_local_model()
         self._parts = []
         self.spectrum = [0.0] * SPECTRUM_BANDS     # 别让上一段的柱子闪一下
         self._take += 1

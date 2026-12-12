@@ -66,7 +66,6 @@ from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
 from ..widgets.pills import ForkArrow, PillButton, PillCombo, TitleRow, TogglePill
-from ..widgets.record_badge import RecordBadge
 from ..widgets.search_popup import SearchCombo
 from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
@@ -402,7 +401,7 @@ class HomePage(Page):
         self._recording_key: bool | None = None
         self._detail_item: dict | None = None
         self.detail: _DetailPanel | None = None
-        self.body.addWidget(RecordBadge(ctx, self))
+        self._local_loading = False             # 本地翻译模型正在自动加载
         self._build_hero()
         self._build_caption()
         self._build_channels()
@@ -413,6 +412,7 @@ class HomePage(Page):
         self.session.relabelled.connect(self._on_relabelled)
         self.session.caption_changed.connect(self._on_caption)
         ctx.theme_changed.connect(self._on_theme)
+        ctx.bridge.engine_event.connect(self._on_local_model)
         assert ctx.speaker is not None
         ctx.speaker.listening_changed.connect(self._on_speaker_listening)
         if ctx.hotkeys is not None:
@@ -440,6 +440,13 @@ class HomePage(Page):
         self.hotkey_label.setProperty("role", "hint")
         layout.addWidget(self.pill)
         layout.addWidget(self.hotkey_label)
+        self.local_note = QLabel("", hero)
+        self.local_note.setProperty("role", "hint")
+        self.local_note.hide()
+        layout.addWidget(self.local_note)
+        self._note_timer = QTimer(self)
+        self._note_timer.setSingleShot(True)
+        self._note_timer.timeout.connect(self.local_note.hide)
         self.type_line = TypeLine(self.ctx, hero)    # 不想开口时打字，走同一条翻译链路
         self.type_line.setMinimumWidth(220)
         layout.addSpacing(6)
@@ -872,7 +879,10 @@ class HomePage(Page):
     def on_state(self, state: dict) -> None:
         recording = state.get("phase") == "recording"
         loading = bool(self.ctx.models is not None and self.ctx.models.loading)
-        self.pill.set_state(*phase_status(state, loading))
+        text, tone = phase_status(state, loading)
+        if self._local_loading and state.get("phase") in ("idle", "ready"):
+            text, tone = tr("加载本地模型…"), "warn"
+        self.pill.set_state(text, tone)
         if recording != self._recording_key:
             self._recording_key = recording
             self.toggle_btn.setText(button_label(recording))
@@ -881,6 +891,26 @@ class HomePage(Page):
             self.toggle_btn.style().polish(self.toggle_btn)
         self.meter.set_bands(state.get("spectrum") if recording else None)
         self.bubble.set_phase(str(state.get("phase") or ""))
+
+    def _on_local_model(self, name: str, payload: object) -> None:
+        if name != "local_model":
+            return
+        data = payload if isinstance(payload, dict) else {}
+        state = str(data.get("state") or "")
+        self._local_loading = state == "loading"
+        self._note_timer.stop()
+        if state == "loading":
+            text = tr("本地翻译模型加载中，现在说的话加载完就翻")
+        elif state == "ready":
+            text = tr("本地翻译模型已就绪（{s} 秒）", s=data.get("seconds", 0))
+            self._note_timer.start(6000)
+        else:
+            error = str(data.get("error") or "")
+            text = tr("本地翻译模型加载失败：{err}", err=error[:60])
+            self.local_note.setToolTip(error)
+        self.local_note.setText(text)
+        self.local_note.show()
+        self.on_state(self._snapshot())
 
     def _on_caption(self, stable: str, tentative: str, final: bool = False) -> None:
         self.bubble.set_caption(stable, tentative, final)

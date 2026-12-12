@@ -73,8 +73,7 @@ class StartupController(QObject):
             self.start_wizard()
         else:
             self.first_run_check()
-        # 本地翻译模型开着但服务没起：译文一定出不来。提前说清楚，
-        # 别让用户对着一个空窗口猜是识别坏了还是翻译坏了。
+        # 本地翻译模型开着但服务没起：说一声它会在第一次说话时加载
         if self.ctx.settings.mt_local_enabled and self.ctx.engine is not None:
             try:
                 service = self.ctx.engine.local_status().get("service") or {}
@@ -82,7 +81,7 @@ class StartupController(QObject):
             except Exception:                   # noqa: BLE001
                 running = False
             if not running:
-                self.ctx.flash(tr("本地翻译模型还没加载：到「翻译服务」页点「加载模型」；在那之前窗口里只显示识别到的原文"))
+                self.ctx.flash(tr("本地翻译模型还没加载：第一次按说话热键时会自动加载"))
 
     # ---------- 向导 ----------
     def start_wizard(self) -> None:

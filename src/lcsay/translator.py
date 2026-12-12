@@ -65,6 +65,11 @@ BILI_STRICT_SUFFIX = "上一次输出不合格：只输出与输入等长的JSON
 
 _CJK_RE = re.compile(r"[\u4e00-\u9fff]")
 
+#: 思考型模型不理会「关掉思考」时，给它这么多输出额度
+ROOMY_TOKENS = 2048
+#: 混在正文里的思考过程（含被截断、没收尾的）
+_THINK_RE = re.compile(r"<think>.*?(?:</think>|$)", re.S)
+
 #: 单句时限过了这个比例还没回话，就并发补一个请求
 HEDGE_FRACTION = 0.5
 #: 复读重试带的惩罚；端点不认这个参数时直接用折叠后的第一次结果
@@ -352,6 +357,9 @@ class LLMTranslator:
         self.last_latency: float = 0.0
         self.last_error: str = ""
         self.reconnects: int = 0
+        #: 这个端点不认的参数（试出来的）；思考型模型要给足输出额度
+        self._rejected: set[str] = set()
+        self._roomy = False
         self._reconnect_lock = threading.Lock()
         # 上一句译文的诊断标签（见 _suspect）："" = 没跑或干净。
         # 逐句同传是 2 路并发共用同一个翻译器，原因必须**按线程**存。
@@ -455,8 +463,19 @@ class LLMTranslator:
                 raise TranslatorError("超过单句时限")
             timeout = min(timeout, left)
         self._reason.status = "none"             # 从这里起才算发出了请求
-        resp = self._http.post(url, json=body, headers=self._auth, follow_redirects=True,
-                               timeout=timeout)
+        rejected = set(self._rejected)
+        while True:
+            resp = self._http.post(url, json=self._adapt(body, rejected), headers=self._auth,
+                                   follow_redirects=True, timeout=timeout)
+            if resp.status_code not in (400, 422):
+                break
+            unwanted = self._unwanted(resp.text, body, rejected)
+            if not unwanted:
+                break
+            log.info("端点不认 %s，去掉后重试", unwanted)
+            rejected.add(unwanted)
+        if resp.status_code < 400:
+            self._rejected = rejected
         self._reason.status = str(resp.status_code)
         if resp.status_code >= 400:
             raise TranslatorError(f"HTTP {resp.status_code} - {resp.text[:300]}")
@@ -464,6 +483,26 @@ class LLMTranslator:
         if not isinstance(data, dict) or not data.get("choices"):
             raise TranslatorError(f"返回里没有 choices：{resp.text[:300]}")
         return data
+
+    @staticmethod
+    def _adapt(body: dict, rejected: set[str]) -> dict:
+        out = {k: v for k, v in body.items() if k not in rejected}
+        if "max_tokens" in rejected:          # 新模型改叫这个名字
+            out["max_completion_tokens"] = body["max_tokens"]
+        return out
+
+    @staticmethod
+    def _unwanted(error: str, body: dict, rejected: set[str]) -> str:
+        """400 里点了哪个可省的参数；没点名时先拿掉最常惹事的 reasoning_effort。"""
+        if ("max_completion_tokens" in error and "max_tokens" in body
+                and "max_tokens" not in rejected):
+            return "max_tokens"
+        for name in ("reasoning_effort", "temperature", "frequency_penalty"):
+            if name in error and name in body and name not in rejected:
+                return name
+        if "reasoning_effort" in body and "reasoning_effort" not in rejected:
+            return "reasoning_effort"
+        return ""
 
     def _create(self, kwargs: dict) -> dict:
         """一次翻译请求；连接被对端踢掉就换条连接静默重来一次。
@@ -573,6 +612,8 @@ class LLMTranslator:
     def _sentence_call(self, system: str, user: str, penalty: float = 0.0) -> tuple[str, str]:
         """逐句同传的一次请求，返回 (正文, finish_reason)。"""
         limit = min(self.cfg.max_tokens, max(160, len(user) * 6))
+        if self._roomy:
+            limit = max(self.cfg.max_tokens, ROOMY_TOKENS)
 
         def call() -> tuple[str, str]:
             self._reason.finish = ""
@@ -707,7 +748,7 @@ class LLMTranslator:
     @staticmethod
     def _clean_text_out(text: str) -> str:
         """散文形式的返回是纯文本：剥掉可能的包裹与首行标签。"""
-        t = (text or "").strip()
+        t = _THINK_RE.sub("", text or "").strip()
         t = re.sub(r"^```(?:json|text)?\s*|\s*```$", "", t).strip()
         for a, b in (("【", "】"), ("「", "」"), ("“", "”"), ('"', '"'), ("'", "'")):
             if len(t) >= 2 and t.startswith(a) and t.endswith(b):
@@ -741,6 +782,10 @@ class LLMTranslator:
                         time.monotonic() - started, str(exc)[:200])
             return None
         dst = self._clean_text_out(content)
+        if not dst and finish == "length" and not self._roomy:
+            log.info("输出额度被思考过程用完了，放大后重试")
+            self._roomy = True
+            return self.translate_window(sentence)
         if not dst:
             self.last_window_reason = "empty"
             return None

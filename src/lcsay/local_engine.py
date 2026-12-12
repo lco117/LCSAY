@@ -46,6 +46,7 @@ class LocalEngine:
         self.threads = int(threads or max(4, (os.cpu_count() or 8) - 2))
         self._proc: subprocess.Popen | None = None
         self._lock = threading.Lock()
+        self._cancel = threading.Event()
         self.last_error = ""
         self.started_at = 0.0
         self.ready_seconds = 0.0
@@ -74,6 +75,7 @@ class LocalEngine:
     # ---------- 生命周期 ----------
     def start(self, timeout: float = READY_TIMEOUT) -> dict:
         with self._lock:
+            self._cancel.clear()
             if self.running:
                 return {"ok": True, "already": True, **self.status()}
             if not Path(self.exe).is_file():
@@ -116,25 +118,33 @@ class LocalEngine:
                     self.last_error = ""
                     log.info("本地翻译服务就绪：端口 %d，%.1f 秒", self.port, self.ready_seconds)
                     return {"ok": True, **self.status()}
-                time.sleep(POLL_INTERVAL)
-            self.last_error = tr("等待就绪超时（{s} 秒）", s=f"{timeout:.0f}")
-            self.stop()
+                if self._cancel.wait(POLL_INTERVAL):
+                    break
+            self.last_error = ("已取消" if self._cancel.is_set()
+                               else tr("等待就绪超时（{s} 秒）", s=f"{timeout:.0f}"))
+            proc, self._proc = self._proc, None
+            self._kill(proc, 3.0)
             return {"ok": False, "error": self.last_error}
 
     def stop(self, wait: float = 3.0) -> dict:
+        self._cancel.set()                      # 还在等就绪的话让它马上放手
         with self._lock:
             proc, self._proc = self._proc, None
             if proc is None:
                 return {"ok": True, "was_running": False}
-            try:
-                proc.terminate()
-                proc.wait(timeout=max(1.0, wait))
-            except Exception:  # noqa: BLE001
-                try:
-                    proc.kill()
-                except Exception:  # noqa: BLE001
-                    pass
+            self._kill(proc, wait)
             return {"ok": True, "was_running": True}
+
+    @staticmethod
+    def _kill(proc: subprocess.Popen, wait: float) -> None:
+        try:
+            proc.terminate()
+            proc.wait(timeout=max(1.0, wait))
+        except Exception:  # noqa: BLE001
+            try:
+                proc.kill()
+            except Exception:  # noqa: BLE001
+                pass
 
     def warmup(self, timeout: float = 180.0) -> float:
         """发一次极短请求，把着色器编译与首 token 的开销提前付掉。
