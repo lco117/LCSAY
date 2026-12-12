@@ -68,7 +68,7 @@ class TtsCard(Card):
         form.add_full(_row(self, self.readback_btn, -1))
         self.readback_hint = _hint(self)
         form.add_full(self.readback_hint)
-        ctx.settings_changed.connect(lambda _key: self._show_readback())
+        ctx.settings_changed.connect(self._show_readback)   # 别用 lambda：卡片删了还会被调用
         ctx.saved.connect(self._show_readback)
         form.check("mic_passthrough_always", "不开同声传译时，麦克风也照常通过",
                    on_change=lambda _on: self._passthrough())
@@ -297,7 +297,7 @@ class TtsCard(Card):
     def reading_back(self) -> bool:
         return all(getattr(self.ctx.settings, key) == value for key, value in READBACK.items())
 
-    def _show_readback(self) -> None:
+    def _show_readback(self, _key: str = "") -> None:
         s = self.ctx.settings
         if self.reading_back:
             self.readback_btn.setText(tr("切回原来的设置"))
