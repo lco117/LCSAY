@@ -150,9 +150,9 @@ def _source_first(translated: str, source: str, roman: str, below: str = "") -> 
     if isinstance(roman, Inline) and roman:
         inner, roman = f"{inner} [{strip_tail_period(roman)}]", ""
     if roman:
-        parts = (source, below, f"({inner})", strip_tail_period(roman))
+        parts = [source, below, f"({inner})", strip_tail_period(roman)]
     elif below:
-        parts = (source, below, f"({inner})")
+        parts = [source, below, f"({inner})"]
     else:
         return f"{source} ({inner})"
     return NL.join(part for part in parts if part)

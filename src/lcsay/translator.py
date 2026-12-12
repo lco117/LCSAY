@@ -493,14 +493,19 @@ class LLMTranslator:
 
     @staticmethod
     def _unwanted(error: str, body: dict, rejected: set[str]) -> str:
-        """400 里点了哪个可省的参数；没点名时先拿掉最常惹事的 reasoning_effort。"""
+        """400 里点了哪个可省的参数；只说「不认识 / 不支持」时先拿掉最常惹事的 reasoning_effort。
+
+        别的 400（模型名写错之类）不重试。
+        """
         if ("max_completion_tokens" in error and "max_tokens" in body
                 and "max_tokens" not in rejected):
             return "max_tokens"
         for name in ("reasoning_effort", "temperature", "frequency_penalty"):
             if name in error and name in body and name not in rejected:
                 return name
-        if "reasoning_effort" in body and "reasoning_effort" not in rejected:
+        vague = re.search(r"unsupported|not supported|unrecognized|unknown|extra|not permitted",
+                          error, re.I)
+        if vague and "reasoning_effort" in body and "reasoning_effort" not in rejected:
             return "reasoning_effort"
         return ""
 
