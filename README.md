@@ -134,7 +134,7 @@ and translated.
 - **Look back** — session history with optional audio; speaker identification for the speaker channel
   (off by default, computed on your PC).
 - **Works in VR (experimental, off by default)** — SteamVR caption bar, the window in the dashboard or pulled open in game with two hands, the mascot YiYi in your view,
-  raise a controller to your ear and pull the trigger to talk, or to your forehead to translate a region;
+  raise a controller to your ear and pull the trigger to talk, or hold the trigger at your forehead to translate a region;
   the other person's lines can sit on your wrist.
 - **Pick your translator** — free default endpoint, a local model, your own OpenAI-compatible
   endpoint, or DeepL / Google with your API key; keyless backups take over if the default fails (optional); local proxy port.
