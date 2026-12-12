@@ -181,6 +181,11 @@ class IncrementalTranslator:
             except Exception:  # noqa: BLE001
                 pass
 
+    def unsent(self) -> int:
+        """麦克风道上还没发出去的句子数。"""
+        with self._lock:
+            return self._lane_pending["mic"]
+
     # ---------- 生命周期 ----------
     def begin(self) -> dict:
         cfg = self._settings()

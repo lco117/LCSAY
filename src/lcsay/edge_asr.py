@@ -438,8 +438,11 @@ class EdgeStream:
     定稿一句。不说话的时候一个字节都不发。
     """
 
-    def __init__(self, locale: str, config=None, vad=None, connect=WebSocket) -> None:
+    def __init__(self, locale: str, config=None, vad=None, connect=WebSocket,
+                 locale_of=None) -> None:
         self.locale = locale
+        #: 现在该用哪个语言：识别开着的时候改了源语言，不用重开通道
+        self._locale_of = locale_of
         self.cfg = _Cfg(min_silence_ms=float(getattr(config, "min_silence_ms", 500.0) or 500.0),
                         silence_rms=float(getattr(config, "silence_rms", 0.006) or 0.006))
         self._vad = vad
@@ -512,6 +515,8 @@ class EdgeStream:
             if item is not ...:
                 self._on_chunk(item)
             self._pump(0.0)
+            if self._in_turn and self._locale_changed():
+                self._end_turn()                        # 正说着就换了语言：旧的这轮先收掉
             if (not self._in_turn and self._ending_at
                     and time.monotonic() - self._ending_at > FINAL_WAIT_S):
                 self._finish_turn()                     # 服务器一直不回 turn.end：别卡住
@@ -576,11 +581,25 @@ class EdgeStream:
             self._error(f"连不上微软语音服务：{exc}")
             return None
 
+    def _locale_changed(self) -> bool:
+        return self._locale_of is not None and self._locale_of() != self.locale
+
+    def _sync_locale(self) -> None:
+        """语言换了：按旧语言建的连接都不能再用。"""
+        if not self._locale_changed():
+            return
+        self.locale = self._locale_of()
+        for conn in (self._conn, self._warm):
+            if conn is not None:
+                conn.close()
+        self._conn = self._warm = None
+
     def _prepare_warm(self) -> None:
         if self._warm is None:
             self._warm = self._open()
 
     def _refresh_warm(self) -> None:
+        self._sync_locale()
         warm = self._warm
         now = time.monotonic()
         if warm is not None and now - warm.opened_at > WARM_MAX_S:
@@ -591,6 +610,7 @@ class EdgeStream:
             self._prepare_warm()
 
     def _begin_turn(self) -> None:
+        self._sync_locale()
         reused = False
         if self._conn is None:
             self._conn, self._warm = self._warm, None
@@ -798,7 +818,8 @@ class EdgeASR:
         return self.load_seconds
 
     def stream(self, config=None, vad=None, channel: str = "mic") -> EdgeStream:
-        return EdgeStream(self.locale(channel), config, vad=vad, connect=self._connect)
+        return EdgeStream(self.locale(channel), config, vad=vad, connect=self._connect,
+                          locale_of=lambda: self.locale(channel))
 
     def transcribe(self, pcm: np.ndarray, channel: str = "mic") -> AsrResult:
         """整段识别（兜底用）：按 2 倍语速推流，等定稿。"""

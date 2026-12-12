@@ -589,6 +589,8 @@ class Engine:
         """麦克风还在说（开了边说边翻）：把「半句译文 (正在说的原文)」刷进气泡，两边一起更新。"""
         s = self.settings()
         self._partial_src = partial
+        if self._incr.unsent():
+            return                                  # 前面的话还在排队：半句不许插到它们前头
         draft = self._partial_dst if s.partial_translate else ""
         if not partial.strip() or not draft:
             self.emit("chatbox_live", {"text": ""})       # 气泡里这会儿不放识别内容
