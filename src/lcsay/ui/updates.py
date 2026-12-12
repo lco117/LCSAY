@@ -12,20 +12,21 @@ import webbrowser
 from collections.abc import Callable
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, Qt, QTimer
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, QTimer
+from PySide6.QtGui import QPainter, QPalette
 from PySide6.QtWidgets import (
     QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QProgressBar,
     QPushButton,
-    QVBoxLayout,
     QWidget,
 )
 
 from ..i18n import tr
 from ..paths import is_onefile
-from ..release_notes import plain_summary, version_arrow
+from ..release_notes import version_arrow
 from ..update import (
     DownloadProgress,
     ReleaseInfo,
@@ -43,7 +44,9 @@ from .main_window import MainWindow
 
 log = logging.getLogger("ui.updates")
 
-TOAST_WIDTH = 372
+#: 三种状态一样大，切换时卡片不跳
+TOAST_WIDTH = 320
+TOAST_HEIGHT = 78
 #: 启动后多久查一次更新（不阻塞界面、不打扰首次运行）
 CHECK_DELAY_MS = 6000
 #: 开着的时候每隔这么久再查一次
@@ -56,101 +59,115 @@ PROGRESS_MS = 80
 QUIT_DELAY_MS = 900
 
 
+class _Elided(QLabel):
+    """单行，放不下就省略号；`text()` 仍是全文。版本号和错误原因来自网络：纯文本。"""
+
+    def __init__(self, role: str, parent: QWidget) -> None:
+        super().__init__(parent)
+        self.setProperty("role", role)
+        self.setTextFormat(Qt.TextFormat.PlainText)
+
+    def minimumSizeHint(self) -> QSize:
+        return QSize(0, super().minimumSizeHint().height())
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        painter.setFont(self.font())
+        painter.setPen(self.palette().color(QPalette.ColorRole.WindowText))
+        rect = self.contentsRect()
+        text = self.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight,
+                                             rect.width())
+        painter.drawText(rect, Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter, text)
+
+
 class UpdateToast(QFrame):
-    """主窗口左下角的更新卡片：标题 + 版本胶囊 + 更新摘要 + 三个按钮，默认隐藏。"""
+    """主窗口左下角的更新卡片，默认隐藏。
+
+    平时是两行字加右边的按钮；下载中换成标题、进度条、进度数字。
+    """
 
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self.setProperty("role", "dialog")
-        self.setFixedWidth(TOAST_WIDTH)
-        column = self._column = QVBoxLayout(self)
-        column.setContentsMargins(18, 14, 18, 14)
-        column.setSpacing(8)
+        self.setFixedSize(TOAST_WIDTH, TOAST_HEIGHT)
+        grid = self._grid = QGridLayout(self)
+        grid.setContentsMargins(16, 8, 12, 8)
+        grid.setHorizontalSpacing(8)
+        grid.setVerticalSpacing(2)
+        grid.setColumnStretch(0, 1)
 
-        head = QHBoxLayout()
-        head.setSpacing(8)
-        self.title = QLabel(self)
-        self.title.setProperty("role", "h3")
-        self.pill = self._plain("chip")
-        self.pill.setContentsMargins(8, 1, 8, 1)
-        self.close_button = QPushButton("×", self)
-        self.close_button.setProperty("kind", "ghost")
-        self.close_button.setFixedWidth(30)
-        head.addWidget(self.title)
-        head.addWidget(self.pill)
-        head.addStretch(1)
-        head.addWidget(self.close_button)
-        column.addLayout(head)
-
-        self.summary = self._plain("body")
-        column.addWidget(self.summary)
-        self.link = QPushButton(self)
-        self.link.setProperty("kind", "link")
-        self.link.setCursor(Qt.CursorShape.PointingHandCursor)
-        column.addWidget(self.link, 0, Qt.AlignmentFlag.AlignLeft)
-
+        self.title = _Elided("h3", self)
         self.bar = QProgressBar(self)
         self.bar.setRange(0, 1000)
-        self.bar.setFixedHeight(6)
-        self.bar.hide()
-        column.addWidget(self.bar)
-        self.detail = self._plain("hint")
-        column.addWidget(self.detail)
+        self.bar.setFixedHeight(4)
+        self.under = QWidget(self)
+        row = QHBoxLayout(self.under)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.detail = _Elided("hint", self.under)
+        self.link = QPushButton(self.under)
+        self.cancel = QPushButton(self.under)
+        for button in (self.link, self.cancel):
+            button.setProperty("kind", "link")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+        row.addWidget(self.detail)
+        row.addWidget(self.link)
+        row.addStretch(1)
+        row.addWidget(self.cancel)
 
-        row = QHBoxLayout()
-        row.setSpacing(8)
         self.primary = QPushButton(self)
         self.primary.setProperty("kind", "primary")
-        self.later = QPushButton(self)
-        self.skip = QPushButton(self)
-        self.skip.setProperty("kind", "ghost")
-        row.addWidget(self.primary)
-        row.addWidget(self.later)
-        row.addWidget(self.skip)
-        row.addStretch(1)
-        column.addLayout(row)
+        self.close_button = QPushButton("×", self)
+        self.close_button.setProperty("kind", "ghost")
+        self.close_button.setFixedSize(22, 20)
+        self.close_button.setStyleSheet("min-height:0; padding:0; font-size:16px;")
+        self.downloading = False
+        self._arrange()
         self.hide()
         parent.installEventFilter(self)
 
-    def _plain(self, role: str) -> QLabel:
-        """版本号、摘要、错误原因都可能来自网络：一律纯文本。"""
-        label = QLabel(self)
-        label.setProperty("role", role)
-        label.setTextFormat(Qt.TextFormat.PlainText)
-        label.setWordWrap(role != "chip")
-        return label
+    def set_downloading(self, on: bool) -> None:
+        if on != self.downloading:
+            self.downloading = on
+            self._arrange()
 
-    def set_summary(self, text: str) -> None:
-        self.summary.setText(text)
-        self.summary.setVisible(bool(text))
-        self.place()
+    def _arrange(self) -> None:
+        grid, down = self._grid, self.downloading
+        for widget in (self.title, self.bar, self.under, self.primary, self.close_button):
+            grid.removeWidget(widget)
+        middle = Qt.AlignmentFlag.AlignVCenter
+        for row in range(3):
+            grid.setRowStretch(row, 0)
+        if down:
+            grid.addWidget(self.title, 0, 0, 1, 2)
+            grid.addWidget(self.close_button, 0, 2)
+            grid.addWidget(self.bar, 1, 0, 1, 3)
+            grid.addWidget(self.under, 2, 0, 1, 3)
+        else:
+            grid.setRowStretch(0, 1)            # 两行字在卡片里上下居中
+            grid.setRowStretch(3, 1)
+            grid.addWidget(self.title, 1, 0, Qt.AlignmentFlag.AlignBottom)
+            grid.addWidget(self.under, 2, 0, Qt.AlignmentFlag.AlignTop)
+            grid.addWidget(self.primary, 0, 1, 4, 1, middle)
+            grid.addWidget(self.close_button, 0, 2, 4, 1, middle)
+        if down:
+            grid.setRowStretch(3, 0)
+        self.bar.setVisible(down)
+        self.cancel.setVisible(down)
+        self.link.setVisible(not down)
+        self.primary.setVisible(not down)
 
     def place(self) -> None:
         parent = self.parentWidget()
         if parent is None:
             return
-        self._column.activate()
-        self.resize(TOAST_WIDTH, self._height())
         self.move(round(parent.width() * 0.014),
                   max(0, round(parent.height() * 0.985) - self.height()))
-
-    def _height(self) -> int:
-        if self._column.hasHeightForWidth():
-            return self._column.totalHeightForWidth(TOAST_WIDTH)
-        return self.sizeHint().height()
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.parentWidget() and event.type() == QEvent.Type.Resize:
             self.place()
         return False
-
-    def event(self, event: QEvent) -> bool:
-        result = super().event(event)
-        if event.type() == QEvent.Type.LayoutRequest and self.isVisible():
-            height = self._height()
-            if height > 0 and height != self.height():
-                self.place()
-        return result
 
 
 class UpdateController(QObject):
@@ -170,19 +187,20 @@ class UpdateController(QObject):
         self.notes: list[ReleaseNote] | None = None     # None = 还在取
         self.notes_tag = ""
         self.changelog: ChangelogCard | None = None
-        self._primary_text = "下载并安装"
+        self._error = ""                                # 上次下载 / 安装没成的原因
+        self._note = ""                                 # 「已取消下载」之类，顶掉大小那一行
         self.silent = False                             # 正在后台悄悄下载
-        #: 下好验过、等关软件时装的那一份：(发布, 包路径, 验签时的 sha256)
+        #: 下好验过、还没装的那一份：(发布, 包路径, 验签时的 sha256)。有它就不再重新下载
         self.pending: tuple[ReleaseInfo, Path, str] | None = None
+        self._applying: tuple[ReleaseInfo, Path, str] | None = None   # 替换脚本正在起
         self.session_ending = False                     # 系统在关机 / 注销：别动手
         #: 「下完再退出」：后台包验完签（或下载失败）时调它退出
         self._quit_when_ready: Callable[[], None] | None = None
         self.toast = UpdateToast(window.body_area)
-        self.toast.close_button.clicked.connect(self.dismiss)
+        self.toast.close_button.clicked.connect(self._on_close)
         self.toast.link.clicked.connect(self.open_changelog)
         self.toast.primary.clicked.connect(self._on_primary)
-        self.toast.later.clicked.connect(self.remind_later)
-        self.toast.skip.clicked.connect(self.skip_version)
+        self.toast.cancel.clicked.connect(self._on_primary)
         self._retranslate()
         self._progress_timer = QTimer(self)
         self._progress_timer.setInterval(PROGRESS_MS)
@@ -215,34 +233,45 @@ class UpdateController(QObject):
                 pass
 
     # ---------- 提示卡 ----------
-    def _set_primary(self, text: str) -> None:
-        self._primary_text = text
-        self.toast.primary.setText(tr(text))
-
     def _retranslate(self) -> None:
-        toast = self.toast
-        toast.title.setText(tr("发现新版本"))
-        toast.link.setText(tr("查看更新内容 ›"))
-        toast.later.setText(tr("稍后"))
-        toast.skip.setText(tr("跳过此版本"))
-        self._set_primary(self._primary_text)
-        if self.pending is not None and not self.busy:
-            self._show_pending()
-        elif self.info is not None and not self.busy:
-            self._set_size_detail()
+        self.toast.link.setText(tr("更新内容 ›"))
+        self.toast.cancel.setText(tr("取消"))
+        self.toast.close_button.setToolTip(tr("稍后"))
+        self._render()
         self._publish_status()
 
-    def _set_size_detail(self) -> None:
-        asset = self.info.zip_asset if self.info is not None else None
-        size = asset.size if asset else 0
-        self.toast.detail.setText(tr("{size} MB · 下载后自动替换并重启",
-                                     size=f"{size / 1024 / 1024:.1f}"))
-
-    def _show_bar(self, show: bool) -> None:
-        self.toast.bar.setVisible(show)
-        if not show:
-            self.toast.bar.setValue(0)
-        self.toast.place()
+    def _render(self) -> None:
+        """按当前状态重写卡片上的字。下载中的进度数字由 `_on_progress` 刷。"""
+        info, toast = self.info, self.toast
+        if info is None:
+            return
+        version = info.tag.lstrip("v")
+        toast.set_downloading(self.busy)
+        tip, primary = version_arrow(self.updater.current_version, info.tag), "更新"
+        if self.busy:
+            toast.title.setText(tr("正在下载 {tag}", tag=version))
+        elif self._applying is not None:
+            toast.title.setText(tr("{tag} 已就绪", tag=version))
+            toast.detail.setText(tr("正在重启安装…"))
+        elif self._error:
+            toast.title.setText(tr("更新失败"))
+            toast.detail.setText(tr(self._error))
+            tip, primary = tr(self._error), "再试一次"
+        elif self.pending is not None:
+            auto = self.ctx.settings.auto_update
+            toast.title.setText(tr("{tag} 已就绪", tag=version))
+            toast.detail.setText(tr("关闭软件时安装" if auto else "已下载，还没安装"))
+            tip = tr("{tag} 已下载并验过签，关闭软件时自动安装" if auto
+                     else "{tag} 已下载并验过签，随时可以安装", tag=info.tag)
+            primary = "重启安装"
+        else:
+            size = info.zip_asset.size if info.zip_asset else 0
+            toast.title.setText(tr("LCSAY {tag} 可以更新", tag=version))
+            toast.detail.setText(tr(self._note) if self._note
+                                 else f"{size / 1024 / 1024:.1f} MB")
+        toast.setToolTip(tip)
+        toast.primary.setText(tr(primary))
+        toast.primary.setEnabled(self._applying is None)
 
     def show_toast(self, info: ReleaseInfo) -> None:
         if self.busy:
@@ -252,20 +281,14 @@ class UpdateController(QObject):
         if self.pending is not None and self.pending[0].tag != info.tag:
             self.pending = None                 # 又出了更新的版本
         self._fill(info)
-        if self.pending is not None:
-            self._show_pending()
         self._reveal()
         self._ensure_notes(info)
 
     def _fill(self, info: ReleaseInfo) -> None:
         self.info = info
-        self.toast.pill.setText(version_arrow(self.updater.current_version, info.tag))
-        self.toast.later.setText(tr("稍后"))
-        self._set_size_detail()
-        notes = self.notes if self.notes_tag == info.tag else None
-        self.toast.set_summary(plain_summary(notes[0].body if notes else info.notes))
-        self._set_primary("下载并安装")
-        self._show_bar(False)
+        self._error = self._note = ""
+        self.toast.bar.setValue(0)
+        self._render()
 
     def _reveal(self) -> None:
         self.toast.show()
@@ -283,6 +306,13 @@ class UpdateController(QObject):
         if self.info is not None:
             save_state(snoozed_tag=self.info.tag, snoozed_ts=time.time())
         self.hide_toast()
+
+    def _on_close(self) -> None:
+        """卡片上的 ×：下载中只是收起（照常下），其余等于「稍后」。"""
+        if self.busy:
+            self.dismiss()
+        else:
+            self.remind_later()
 
     def _snoozed(self, tag: str) -> bool:
         return load_state().get("snoozed_tag") == tag and not is_due(SNOOZE_HOURS, "snoozed_ts")
@@ -378,8 +408,6 @@ class UpdateController(QObject):
             return
         notes = list(payload.get("notes") or [])
         self.notes = notes
-        if notes and self.toast.isVisible() and not self.busy:
-            self.toast.set_summary(plain_summary(notes[0].body))
         if changelog is not None:
             changelog.set_notes(notes)
 
@@ -391,9 +419,12 @@ class UpdateController(QObject):
             return
         home = self.updater.home
         web = f"{home}/changelog#{info.tag}" if home else info.html_url
+        ready = self.pending is not None and self.pending[0].tag == info.tag
         self.changelog = ChangelogCard(
             host, self.updater.current_version, info.tag, web,
             on_install=None if self.busy else self.start_download,
+            install_text="立即重启安装" if ready else "下载并安装",
+            on_skip=self.skip_version,
             on_retry=lambda: self._ensure_notes(info))
         if self.notes is not None:
             self.changelog.set_notes(self.notes)
@@ -405,16 +436,20 @@ class UpdateController(QObject):
 
     # ---------- 下载与安装 ----------
     def _on_primary(self) -> None:
-        """主按钮：空闲时「下载并安装」，下载中是「取消」。"""
+        """卡片上的主按钮（更新 / 重启安装 / 再试一次），下载中是「取消」。"""
         if self.busy:
             self.cancel.set()
             self.toast.detail.setText(tr("正在取消…"))
             return
         if self.pending is not None:
-            info, path, _digest = self.pending
-            self.confirm_restart({"path": str(path), "tag": info.tag})
+            self._install_pending()
             return
         self.start_download()
+
+    def _install_pending(self) -> None:
+        assert self.pending is not None
+        info, path, _digest = self.pending
+        self.confirm_restart({"path": str(path), "tag": info.tag})
 
     def _cancel_download(self) -> None:
         """「稍后 / 跳过」时如果还在下载，先把下载停掉（.part 留着，下次接着下）。"""
@@ -428,7 +463,9 @@ class UpdateController(QObject):
             pct = self.progress.percent if self.progress.phase == "downloading" else 100.0
             return tr("正在后台下载 {tag}：{pct}%", tag=self.info.tag, pct=f"{pct:.0f}")
         if self.pending is not None:
-            return tr("{tag} 已下好，关闭软件时自动安装", tag=self.pending[0].tag)
+            text = ("{tag} 已下好，关闭软件时自动安装" if self.ctx.settings.auto_update
+                    else "{tag} 已下好，还没安装")
+            return tr(text, tag=self.pending[0].tag)
         return ""
 
     def _publish_status(self) -> None:
@@ -490,31 +527,29 @@ class UpdateController(QObject):
             return True
         return self.toast.isVisible() and self.info is not None and self.info.tag == tag
 
-    def _hold(self, path: Path) -> None:
+    def _remember(self, path: Path) -> bool:
+        """记下验过签的包：之后不管怎么点，都直接用它。"""
         info = self.info
         assert info is not None
         try:
             digest = Updater.sha256_of(path)
         except OSError as exc:
             self.failed(f"更新失败：{exc}")
-            return
+            return False
         self.pending = (info, path, digest)
+        self._error = self._note = ""
+        return True
+
+    def _hold(self, path: Path) -> None:
+        if not self._remember(path):
+            return
         self.busy = self.silent = False
         self.cancel.clear()
         self._progress_timer.stop()
-        self._show_bar(False)
-        self._show_pending()
+        self._render()
         self._reveal()
         self._publish_status()
         self._quit_if_waiting()             # 选过「下完再退出」：退出时 install_on_exit 会装
-
-    def _show_pending(self) -> None:
-        assert self.pending is not None
-        self._set_primary("立即重启安装")
-        self.toast.later.setText(tr("知道了"))
-        self.toast.detail.setText(tr("{tag} 已下载并验过签，关闭软件时自动安装",
-                                     tag=self.pending[0].tag))
-        self.toast.place()
 
     def install_on_exit(self) -> bool:
         """用户退出软件时装上后台下好的包（不重启）。系统关机时不装。"""
@@ -538,6 +573,16 @@ class UpdateController(QObject):
         info = self.info
         if info is None or self.busy:
             return
+        if self.pending is not None and self.pending[0].tag == info.tag:
+            _info, path, digest = self.pending
+            try:
+                intact = Updater.sha256_of(path) == digest
+            except OSError:
+                intact = False                  # 临时目录被清过：只能重下
+            if intact:
+                self._install_pending()
+                return
+            self.pending = None
         if not self.updater.can_auto_install(info):
             self.hide_toast()
             if is_onefile():
@@ -556,8 +601,10 @@ class UpdateController(QObject):
         self.busy, self.silent = True, silent
         self.cancel.clear()
         self.progress = DownloadProgress()
-        self._set_primary("取消")               # 下载中点它 = 取消
-        self._show_bar(True)
+        self._error = self._note = ""
+        self.toast.bar.setValue(0)
+        self.toast.detail.setText("")
+        self._render()
         self._progress_timer.start()
         progress, cancel, post = self.progress, self.cancel, self.ctx.bridge.post
 
@@ -589,13 +636,12 @@ class UpdateController(QObject):
             fraction = 1.0 if progress.phase != "downloading" else progress.percent / 100.0
             self.toast.bar.setValue(round(fraction * 1000))
         if progress.phase == "downloading":
-            detail = tr("下载中 {pct}% · {done} / {total} MB",
+            detail = tr("{pct}% · {done} / {total} MB",
                         pct=f"{progress.percent:.0f}",
                         done=f"{progress.done / 1024 / 1024:.1f}",
                         total=f"{total / 1024 / 1024:.1f}")
-            if progress.route:
-                detail = f"{detail} · {progress.route}"
             self.toast.detail.setText(detail)
+            self.toast.detail.setToolTip(progress.route or "")
         elif progress.phase == "verifying":
             self.toast.detail.setText(tr("校验安装包…"))
         elif progress.phase == "staged":
@@ -611,13 +657,10 @@ class UpdateController(QObject):
 
         def after(ok: object) -> None:
             if not ok:
-                if self.info is not None and self._may_auto(self.info):
-                    self._hold(Path(path))
-                else:
-                    self.failed(tr("已取消安装，随时可以再点「下载并安装」"))
-                return
-            self.pending = None                 # 现在就装，退出时别再装一遍
-            self.toast.detail.setText(tr("准备重启安装…"))
+                return                          # 包留着，下次直接装
+            self._applying, self.pending = self.pending, None   # 现在就装，退出时别再装一遍
+            self._error = ""
+            self._render()
             post = self.ctx.bridge.post
 
             def work() -> None:
@@ -656,19 +699,18 @@ class UpdateController(QObject):
         self.busy = False
         self.cancel.clear()
         self._progress_timer.stop()
-        self._show_bar(False)
+        if self._applying is not None:          # 是安装没起来，包还在：重试不用再下
+            self.pending, self._applying = self._applying, None
         if canceled:                            # 用户自己点的取消：回到初始状态，不算失败
-            self._set_primary("下载并安装")
-            self.toast.detail.setText(tr("已取消下载"))
+            self._error, self._note = "", "已取消下载"
             self.ctx.flash(tr("已取消下载"))
         else:
-            self._set_primary("重试")
-            self.toast.detail.setText(tr(message))
+            self._error = message
             self.ctx.flash(message)
-        self.toast.place()
+        self._render()
 
     def finish(self, plan: dict) -> None:
-        self.toast.detail.setText(tr("正在重启安装，界面马上会关…"))
+        self.toast.detail.setText(tr("正在重启安装…"))
         self.progress.phase = "staged"
         log.info("替换脚本已启动（-EncodedCommand，不落盘）：工作目录 %s，日志 %s",
                  plan.get("work"), plan.get("log"))
@@ -697,9 +739,9 @@ class UpdateController(QObject):
         elif name == "update_notes":
             self._on_notes(data)
         elif name == "update_ready":
-            if self.silent:
-                self._hold(Path(str(data["path"])))
-            else:
+            silent = self.silent
+            self._hold(Path(str(data["path"])))     # 先记下包：问的时候点「稍后」也不用重下
+            if not silent and self.pending is not None:
                 self.confirm_restart(data)
         elif name == "update_error":
             self.failed(str(data.get("message", "")), canceled=bool(data.get("canceled")))

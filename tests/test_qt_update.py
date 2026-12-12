@@ -45,7 +45,7 @@ class FakeUpdater:
     def download(self, info, progress=None, cancel=None):
         if self.download_error is not None:
             raise self.download_error
-        return "pkg.zip"
+        return self.package
 
     def verify_package(self, info, path):
         return True
@@ -72,6 +72,8 @@ def setup(qtbot, tmp_path, monkeypatch):
     win = MainWindow(ctx)
     qtbot.addWidget(win)
     updater = FakeUpdater()
+    updater.package = tmp_path / "download.zip"      # 下完要算哈希，得是真文件
+    updater.package.write_bytes(b"package")
     quits: list[bool] = []
     ctl = updates_module.UpdateController(ctx, win, lambda: quits.append(True),
                                           updater=updater)
@@ -99,9 +101,34 @@ def test_toast_shows_version_and_summary(setup, qtbot):
     ctx, _win, ctl, _updater, _quits, _messages = setup
     _offer(ctx, ctl, qtbot)
     assert ctl.toast.isVisible()
-    assert ctl.toast.pill.text() == "1.1.0 → 2.0.0"
-    assert "3.0 MB" in ctl.toast.detail.text()
-    assert ctl.toast.summary.text() == "Qt 界面"
+    assert ctl.toast.title.text() == "LCSAY 2.0.0 可以更新"
+    assert ctl.toast.detail.text() == "3.0 MB"
+    assert ctl.toast.toolTip() == "1.1.0 → 2.0.0"
+
+
+@pytest.mark.parametrize("lang", ["zh", "en", "ja", "ko", "de", "es", "ru"])
+def test_toast_keeps_one_size_in_every_state(setup, qtbot, tmp_path, lang):
+    ctx, _win, ctl, _updater, _quits, _messages = setup
+    set_language(lang)
+    ctl._retranslate()
+    _offer(ctx, ctl, qtbot)
+    sizes = []
+
+    def look() -> None:
+        ctl.toast.layout().activate()
+        sizes.append((ctl.toast.width(), ctl.toast.height()))
+        assert ctl.toast.layout().minimumSize().width() <= ctl.toast.width()
+        assert ctl.toast.layout().minimumSize().height() <= ctl.toast.height()
+
+    look()
+    _downloading_quietly(ctl)
+    ctl._render()
+    look()
+    package = tmp_path / "pkg.zip"
+    package.write_bytes(b"package")
+    ctl._hold(package)
+    look()
+    assert len(set(sizes)) == 1
 
 
 def test_changelog_is_plain_readonly_text(setup, qtbot):
@@ -131,12 +158,12 @@ def test_download_confirm_then_quit(setup, qtbot):
     ctx, _win, ctl, updater, quits, _messages = setup
     _offer(ctx, ctl, qtbot)
     ctl.toast.primary.click()
-    assert ctl.busy and ctl.toast.primary.text() == "取消"
+    assert ctl.busy and ctl.toast.downloading and not ctl.toast.cancel.isHidden()
     qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
     assert updater.applied == []                # 确认之前绝不动手
     _button(ctx.host.card, "立即重启安装").click()
     qtbot.waitUntil(lambda: bool(quits), timeout=3000)
-    assert updater.applied == ["pkg.zip"]
+    assert updater.applied == [str(updater.package)]
 
 
 def test_signed_release_downloads_quietly_and_installs_on_exit(setup, qtbot, tmp_path):
@@ -148,9 +175,9 @@ def test_signed_release_downloads_quietly_and_installs_on_exit(setup, qtbot, tmp
     info = replace(info, sig_asset=info.zip_asset)
     ctx.bridge.post("update", {"info": info, "manual": False})
     qtbot.waitUntil(lambda: ctl.pending is not None, timeout=3000)
-    assert ctl.toast.isVisible() and "关闭软件时自动安装" in ctl.toast.detail.text()
+    assert ctl.toast.isVisible() and ctl.toast.detail.text() == "关闭软件时安装"
     assert not ctx.host.active and updater.applied == [] and quits == []
-    ctl.toast.later.click()
+    ctl.toast.close_button.click()
     assert ctl.pending is not None
     assert ctl.install_on_exit() and updater.applied == [str(package)]
 
@@ -168,15 +195,47 @@ def test_exit_install_is_refused_for_changed_package_or_shutdown(setup, qtbot, t
     assert not ctl.install_on_exit() and updater.applied == []
 
 
-def test_confirm_declined(setup, qtbot):
-    ctx, _win, ctl, updater, quits, messages = setup
+def test_confirm_declined_keeps_the_package(setup, qtbot, tmp_path):
+    ctx, _win, ctl, updater, quits, _messages = setup
+    package = tmp_path / "pkg.zip"
+    package.write_bytes(b"package")
+    downloads: list[bool] = []
+
+    def download(info, progress=None, cancel=None):
+        downloads.append(True)
+        return package
+
+    updater.download = download
     _offer(ctx, ctl, qtbot)
     ctl.start_download()
     qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
     _button(ctx.host.card, "稍后").click()
-    assert not ctl.busy and ctl.toast.primary.text() == "重试"
-    assert messages[-1] == "已取消安装，随时可以再点「下载并安装」"
+    assert not ctl.busy and ctl.toast.primary.text() == "重启安装"
     assert not updater.applied and not quits
+    ctl.open_changelog()                        # 更新内容里也不能再给「下载并安装」
+    _button(ctx.host.card, "立即重启安装").click()
+    qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
+    _button(ctx.host.card, "立即重启安装").click()
+    qtbot.waitUntil(lambda: bool(quits), timeout=3000)
+    assert downloads == [True] and updater.applied == [str(package)]
+
+
+def test_failed_install_keeps_the_package(setup, qtbot, tmp_path):
+    ctx, _win, ctl, updater, _quits, _messages = setup
+    package = tmp_path / "pkg.zip"
+    package.write_bytes(b"package")
+
+    def apply(path, restart=True):
+        raise UpdateError("目录被占用")
+
+    updater.apply = apply
+    ctl.info = release()
+    ctl._hold(package)
+    ctl.toast.primary.click()
+    qtbot.waitUntil(lambda: ctx.host.active, timeout=3000)
+    _button(ctx.host.card, "立即重启安装").click()
+    qtbot.waitUntil(lambda: ctl.pending is not None, timeout=3000)
+    assert ctl.toast.primary.text() == "再试一次" and ctl.toast.detail.text() == "目录被占用"
 
 
 def test_confirm_waits_behind_open_dialog(setup, qtbot):
@@ -196,9 +255,9 @@ def test_download_error_and_cancel(setup, qtbot):
     _offer(ctx, ctl, qtbot)
     ctl.start_download()
     qtbot.waitUntil(lambda: not ctl.busy, timeout=3000)
-    assert ctl.toast.primary.text() == "重试" and messages[-1] == "网络断了"
+    assert ctl.toast.primary.text() == "再试一次" and messages[-1] == "网络断了"
     ctl.failed("x", canceled=True)
-    assert ctl.toast.primary.text() == "下载并安装" and messages[-1] == "已取消下载"
+    assert ctl.toast.detail.text() == "已取消下载" == messages[-1]
 
 
 def test_unsigned_release_opens_page_only(setup, qtbot, monkeypatch):
@@ -215,7 +274,8 @@ def test_unsigned_release_opens_page_only(setup, qtbot, monkeypatch):
 def test_skip_and_manual_check(setup, qtbot):
     ctx, _win, ctl, _updater, _quits, messages = setup
     _offer(ctx, ctl, qtbot)
-    ctl.toast.skip.click()
+    ctl.open_changelog()
+    _button(ctx.host.card, "跳过此版本").click()
     assert ctx.settings.skipped_version == "2.0.0" and not ctl.toast.isVisible()
     events: list[tuple] = []
     ctx.bridge.engine_event.connect(lambda n, p: events.append((n, p)))

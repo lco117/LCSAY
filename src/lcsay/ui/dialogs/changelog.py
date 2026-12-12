@@ -38,11 +38,14 @@ _BLOCKS = {
 class ChangelogCard:
     def __init__(self, host: OverlayHost, current: str, target_tag: str, web_url: str,
                  on_install: Callable[[], None] | None,
-                 on_retry: Callable[[], None] | None = None) -> None:
+                 on_retry: Callable[[], None] | None = None,
+                 install_text: str = "下载并安装",
+                 on_skip: Callable[[], None] | None = None) -> None:
         self.host = host
         self.web_url = web_url
         self._on_install = on_install
         self._on_retry = on_retry
+        self._on_skip = on_skip
         self.card: QFrame | None = None
         area = host.window()
         width = max(460, min(CARD_WIDTH, area.width() - 40))
@@ -71,7 +74,7 @@ class ChangelogCard:
             row = QHBoxLayout()
             self.install_button: QPushButton | None = None
             if on_install is not None:
-                self.install_button = QPushButton(tr("下载并安装"), card)
+                self.install_button = QPushButton(tr(install_text), card)
                 self.install_button.setProperty("kind", "primary")
                 self.install_button.clicked.connect(self._install)
                 row.addWidget(self.install_button)
@@ -84,6 +87,11 @@ class ChangelogCard:
             self.retry_button.hide()
             row.addWidget(self.retry_button)
             row.addStretch(1)
+            if on_skip is not None:
+                skip = QPushButton(tr("跳过此版本"), card)
+                skip.setProperty("kind", "ghost")
+                skip.clicked.connect(self._skip)
+                row.addWidget(skip)
             close = QPushButton(tr("关闭"), card)
             close.setProperty("kind", "ghost")
             close.clicked.connect(self.close)
@@ -177,6 +185,11 @@ class ChangelogCard:
         self.close()
         if self._on_install is not None:
             self._on_install()
+
+    def _skip(self) -> None:
+        self.close()
+        if self._on_skip is not None:
+            self._on_skip()
 
     def _retry(self) -> None:
         if self._on_retry is not None:
