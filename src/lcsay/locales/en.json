@@ -1452,8 +1452,6 @@
  "很多地区录音须经对方同意，能否录由你负责。": "Many places require consent to record. Making sure you may is your responsibility.",
  "我已了解": "I understand",
  "不开启": "Don't turn on",
- "正在保存录音：识别到的每一句话（包括别人的）都会存到本机": "Recording: every recognized sentence (including other people's) is saved on this PC",
- "说话人识别开着：会保存别人的声音样本": "Speaker recognition is on: other people's voice samples are saved",
  "点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。": "Tap your language and the whole interface switches right away. You can change it any time on the General & About page.",
  "输入搜索": "Type to search",
  "房间里的人（{n}）…": "People in the room ({n})…",
@@ -1588,5 +1586,7 @@
  "整句不发送": "don't send",
  "留空就是删掉": "Leave empty to delete",
  "内容": "Text",
- "按规则，这句没有发送": "A rule stopped this sentence from being sent"
+ "按规则，这句没有发送": "A rule stopped this sentence from being sent",
+ "正在保存录音（含别人的声音）": "Saving recordings (others' voices too)",
+ "别人的声音样本会存到本机": "Samples of others' voices are saved on this PC"
 }

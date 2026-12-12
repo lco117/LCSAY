@@ -40,9 +40,9 @@ class SpeakerPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         _models, self.speaker = ensure_controllers(ctx)
-        self.body.addWidget(RecordBadge(ctx, self))
         self._build_speaker()
         self.speaker_id = SpeakerIdCard(ctx, self)
+        self.speaker_id.form.add_full(RecordBadge(ctx, self.speaker_id))
         self.body.addWidget(self.speaker_id)
         self.body.addWidget(self.speaker_id.model_card)
         self.body.addWidget(self.speaker_id.room_card)

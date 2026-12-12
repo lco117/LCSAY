@@ -1452,8 +1452,6 @@
  "很多地区录音须经对方同意，能否录由你负责。": "Vielerorts braucht eine Aufnahme Zustimmung. Ob Sie aufnehmen dürfen, verantworten Sie.",
  "我已了解": "Ich habe verstanden",
  "不开启": "Nicht aktivieren",
- "正在保存录音：识别到的每一句话（包括别人的）都会存到本机": "Aufnahme läuft: Jeder erkannte Satz (auch von anderen) wird auf diesem PC gespeichert",
- "说话人识别开着：会保存别人的声音样本": "Sprechererkennung aktiv: Hörproben anderer werden gespeichert",
  "点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。": "Klicken Sie auf Ihre Sprache, die Oberfläche wechselt sofort. Später jederzeit auf der Seite „Allgemein und Info“ änderbar.",
  "输入搜索": "Zum Suchen tippen",
  "房间里的人（{n}）…": "Personen im Raum ({n})…",
@@ -1588,5 +1586,7 @@
  "整句不发送": "nicht senden",
  "留空就是删掉": "Leer lassen zum Löschen",
  "内容": "Text",
- "按规则，这句没有发送": "Wegen einer Regel nicht gesendet"
+ "按规则，这句没有发送": "Wegen einer Regel nicht gesendet",
+ "正在保存录音（含别人的声音）": "Aufnahmen werden gespeichert (auch fremde Stimmen)",
+ "别人的声音样本会存到本机": "Stimmproben anderer werden auf diesem PC gespeichert"
 }

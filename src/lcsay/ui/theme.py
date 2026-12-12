@@ -226,11 +226,7 @@ QLabel[role="chip"], QFrame[role="card"] QLabel[role="chip"],
 QFrame[role="dialog"] QLabel[role="chip"] {{
     background: {t.accent_soft}; border-radius: 10px;
 }}
-QFrame[role="recording"] {{
-    background: {t.surface}; border: 1px solid {t.danger}; border-radius: 10px;
-}}
-QFrame[role="recording"] QLabel {{ background: transparent; }}
-QLabel[role="recordDot"] {{ color: {t.danger}; font-size: 14px; }}
+QLabel[role="recordDot"] {{ color: {t.danger}; font-size: 8px; }}
 QFrame[role="detail"] {{
     background: {t.alt}; border: 1px solid {t.border}; border-radius: 10px;
 }}
