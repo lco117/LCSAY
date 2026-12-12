@@ -57,6 +57,9 @@ class OcrPage(Page):
                    search=True)
         form.check("ocr_translate", "识别后翻译（关掉只显示原文）")
         form.check("ocr_pin_fixed", "识别结果窗口固定位置（拖到哪里，之后每次都出现在哪里）")
+        form.check("ocr_auto_close", "结果窗口自动关闭（VR 里走开也关）")
+        form.spin("ocr_auto_close_s", "停留时间", 3, 120, 1, unit="秒")
+        form.hint("从译文出齐开始算；鼠标或手柄指着结果时不关。")
         form.check("ocr_clipboard", "识别后写入剪贴板")
         form.combo("ocr_clipboard_mode", "剪贴板内容",
                    [(k, OCR_CLIP_LABELS[k]) for k in ("source", "translation")], width=200)

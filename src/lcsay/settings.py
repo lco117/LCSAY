@@ -772,6 +772,9 @@ class Settings:
     # 识别完要不要顺手写剪贴板；写原文还是写译文
     ocr_clipboard: bool = False
     ocr_clipboard_mode: str = "source"      # source（识别原文）| translation（译文）
+    #: 结果窗口看完自己关：译文出齐后过这么多秒；VR 里走开了也关
+    ocr_auto_close: bool = True
+    ocr_auto_close_s: int = 15
 
     # ---- 首次运行标记 ----
     # 语言对只在第一次进向导时跟随界面语言一次，之后永远不再自动改。
@@ -1126,6 +1129,7 @@ class Settings:
             self.ocr_route = "overlay"
         if self.ocr_clipboard_mode not in ("source", "translation"):
             self.ocr_clipboard_mode = "source"
+        self.ocr_auto_close_s = _clamp(self.ocr_auto_close_s, 3, 120)
         if self.mt_local_quant not in LOCAL_QUANTS:
             self.mt_local_quant = "standard"
         if not isinstance(self.mt_local_runtime, str):

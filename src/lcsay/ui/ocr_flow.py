@@ -11,8 +11,8 @@ import logging
 import threading
 import time
 
-from PySide6.QtCore import QObject, QRect
-from PySide6.QtGui import QGuiApplication
+from PySide6.QtCore import QObject, QRect, QTimer
+from PySide6.QtGui import QCursor, QGuiApplication
 
 from .. import zhconv
 from ..i18n import tr
@@ -25,6 +25,11 @@ from .theme import Tokens
 
 log = logging.getLogger("ui.ocr")
 
+#: 自动关闭的计时多久走一格
+TICK_MS = 500
+#: 译文迟迟不齐时，最多多等这么久（本地模型还在加载之类）
+TRANSLATE_WAIT_S = 60.0
+
 
 class OcrController(QObject):
     def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
@@ -35,6 +40,11 @@ class OcrController(QObject):
         self.token = 0
         self._registered = False
         self._closed = False
+        self._waiting = 0                       # 还有几行译文没到
+        self._left = 0.0                        # 再过几秒关窗口
+        self._expiry = QTimer(self)
+        self._expiry.setInterval(TICK_MS)
+        self._expiry.timeout.connect(self._tick_expiry)
         ctx.bridge.engine_event.connect(self._on_event)
         ctx.theme_changed.connect(self._on_theme)
 
@@ -126,7 +136,32 @@ class OcrController(QObject):
             except Exception as exc:            # noqa: BLE001
                 log.info("注册图像识别出口失败：%s", exc)
 
+    # ---------- 看完自己关 ----------
+    def _arm(self, waiting: int = 0) -> None:
+        self._waiting = waiting
+        self._left = float(self.ctx.settings.ocr_auto_close_s)
+        if waiting:
+            self._left += TRANSLATE_WAIT_S
+        self._expiry.start()
+
+    def _tick_expiry(self) -> None:
+        if self.window is None:
+            self._expiry.stop()
+            return
+        s = self.ctx.settings
+        if not s.ocr_auto_close:
+            return
+        if self.window.frameGeometry().contains(QCursor.pos()):     # 正在看：重新数
+            self._left = max(self._left, float(s.ocr_auto_close_s))
+            return
+        self._left -= TICK_MS / 1000.0
+        if self._left <= 0:
+            self._drop_window()
+            self._unregister()
+            self.ctx.bridge.post("refresh_ocr", {})
+
     def _drop_window(self) -> None:
+        self._expiry.stop()
         old, self.window = self.window, None
         if old is not None:
             old.destroy_window()
@@ -147,6 +182,7 @@ class OcrController(QObject):
 
     def _on_closed(self) -> None:
         """点了小窗的 ×：只关这个窗口，识别本身照旧可用（再按快捷键会重新建窗）。"""
+        self._expiry.stop()
         self.window = None
         self._unregister()
         self.ctx.bridge.post("refresh_ocr", {})
@@ -181,6 +217,7 @@ class OcrController(QObject):
             self._set_last(tr("上次识别失败：{err}").format(err=message[:80]))
             if self.window is not None:
                 self.window.append_error(tr("识别失败：{err}").format(err=message[:120]))
+                self._arm()
             self.ctx.flash(tr("图像识别失败：{err}").format(err=message[:80]))
         elif name == "ocr_empty" and not self._stale(data):
             ms = int(data.get("ms") or 0)
@@ -188,6 +225,7 @@ class OcrController(QObject):
             log.info("图像识别（一次性）：没认出文字（%d ms）", ms)
             if self.window is not None:
                 self.window.append_note(tr("这一块没认出文字（{ms} ms）").format(ms=ms))
+                self._arm()
             self.ctx.flash(tr("这一块没认出文字"))
         elif name == "ocr_pin_append":
             meta = dict(data.get("meta") or {})
@@ -197,6 +235,10 @@ class OcrController(QObject):
             if self.window is not None:
                 # 译文按原句挂到它那一行下面；翻译没出来时原文行已经在了
                 self.window.set_translation(text, meta)
+                if self._waiting:
+                    self._waiting -= 1
+                    if not self._waiting:
+                        self._arm()
             s = self.ctx.settings
             if (not meta.get("untranslated") and s.ocr_clipboard
                     and s.ocr_clipboard_mode == "translation"):
@@ -220,6 +262,7 @@ class OcrController(QObject):
         # 原文先上窗口，一行一条；要翻译的话这些行等着译文按原句挂到下面
         if self.window is not None:
             self.window.append(text, pairable=translate)
+            self._arm(sum(1 for line in text.splitlines() if line.strip()) if translate else 0)
         engine = self.ctx.engine
         if not translate:
             if engine is not None:              # 不翻译也要进统计

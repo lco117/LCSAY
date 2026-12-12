@@ -61,6 +61,10 @@ PANEL_ON_HEAD = (0.36, -0.12, -1.2)
 TOOL_SIZE = (360, 80)
 TOOL_DISTANCE_M, TOOL_WIDTH_PER_M = 1.1, 0.2
 SWITCH, CLOSE = "switch", "close"
+#: 离框选时站的地方超过这么远（水平，米）就算走开了
+WALK_CLOSE_M = 1.0
+#: 译文迟迟不齐时，最多多等这么久
+TRANSLATE_WAIT_S = 60.0
 
 
 @dataclass
@@ -305,6 +309,9 @@ class VrOcr:
         self._began_at = 0.0
         self._capture_at = 0.0
         self._registered = False
+        self._close_at = 0.0                    # 到点自己关
+        self._board: geometry.Panel | None = None    # 结果板（指着它时不关）
+        self._board_on_head = False
         ctx.bridge.engine_event.connect(self._on_event)
 
     # ---------- 连接 ----------
@@ -454,12 +461,17 @@ class VrOcr:
     def _show_step(self, triggers: dict[str, bool]) -> None:
         pulled = {hand for hand, on in triggers.items() if on and not self._pulled.get(hand)}
         self._pulled = dict(triggers)
+        if self._expired():
+            self._reset()
+            return
         if self._tool is None:                  # 没认出文字之类：只有一句提示
             return
         follow = bool(self.ctx.settings.vr_ocr_panel_follow)
         if self.view != self._view or follow != self._follow:
             self._layout()                      # 按钮或设置页里换了显示方式
         hover, clicked = self._hover(pulled)
+        if hover or self._pointing():           # 正在看：重新数
+            self._keep(float(self.ctx.settings.ocr_auto_close_s))
         if clicked:
             self.backend.haptic(clicked, 0.08, 0.8)
             if hover == CLOSE:
@@ -474,6 +486,33 @@ class VrOcr:
             self._draw_tool()
         if self._result_image is not None and self.clock() - self._sent_at >= REFRESH_S:
             self._send_result()
+
+    def _keep(self, seconds: float) -> None:
+        self._close_at = max(self._close_at, self.clock() + seconds)
+
+    def _expired(self) -> bool:
+        """看够时间了，或者人走开了。浮窗跟头走时走动不算。"""
+        if not self.ctx.settings.ocr_auto_close:
+            return False
+        if self.clock() >= self._close_at:
+            return True
+        if self._view == PANEL and self._follow and self._tool is not None:
+            return False
+        hmd, _hands = self.backend.poses()
+        return hmd is not None and math.hypot(hmd[0][3] - self._head[0],
+                                              hmd[2][3] - self._head[2]) > WALK_CLOSE_M
+
+    def _pointing(self) -> bool:
+        board = self._board
+        if board is None:
+            return False
+        if self._board_on_head:
+            hmd, _hands = self.backend.poses()
+            if hmd is None:
+                return False
+            board = geometry.Panel(geometry.compose(hmd, board.matrix), board.width, board.height)
+        return any(board.hit(*geometry.pointer_ray(matrix)) is not None
+                   for matrix in self.backend.aim_matrices().values() if matrix is not None)
 
     def _hover(self, pulled: set[str]) -> tuple[str, str]:
         """（指着哪个按钮, 刚在它上面扣扳机的那只手）。"""
@@ -649,10 +688,13 @@ class VrOcr:
                 block = self.blocks[index]
                 block.translation = str(data.get("text") or "")
                 block.done = True
+                if all(b.done for b in self.blocks):    # 出齐了，从这会儿开始数
+                    self._close_at = self.clock() + float(self.ctx.settings.ocr_auto_close_s)
                 self._draw_result()
 
     def _on_done(self, data: dict) -> None:
         self.state = SHOWING
+        self._close_at = self.clock() + float(self.ctx.settings.ocr_auto_close_s)
         error = data.get("error")
         if error:
             log.warning("VR 框选识别失败：%s", error)
@@ -669,6 +711,7 @@ class VrOcr:
         if not self.blocks:
             self._show_note(tr("这一块没认出文字"))
             return
+        self._keep(float(self.ctx.settings.ocr_auto_close_s) + TRANSLATE_WAIT_S)
         self._source_size = (int(width), int(height))
         self._plane = data.get("plane")
         self.note = tr("翻译中…")
@@ -711,6 +754,7 @@ class VrOcr:
         self._crop_size, self._result_size = crop, size
         self._transform = cast(QTransform, QTransform.quadToQuad(source, target))
         self.backend.place_absolute(self._result_handle, panel.matrix, panel.width)
+        self._board, self._board_on_head = panel, False
 
     def _layout(self) -> None:
         """按现在的显示方式摆结果和按钮（识别完时、以及换方式时）。"""
@@ -766,6 +810,8 @@ class VrOcr:
             x, y, z = PANEL_ON_HEAD
             self.backend.place_on_head_at(self._result_handle, geometry.offset(x, y, z),
                                           PANEL_WIDTH_M)
+            self._board = geometry.Panel(geometry.offset(x, y, z), PANEL_WIDTH_M, height)
+            self._board_on_head = True
             matrix = geometry.offset(x, y - height / 2 - tool_height, z)
             self._tool, self._tool_on_head = geometry.Panel(matrix, width, tool_height), True
             self.backend.place_on_head_at(self._tool_handle, matrix, width)
@@ -777,8 +823,10 @@ class VrOcr:
         center = self._direction(u1, (v0 + v1) / 2, right=half + 0.04)
         if center[0] > 0.55:
             center = (0.55, center[1], -1.0)
-        self.backend.place_absolute(self._result_handle,
-                                    self._world(center, PANEL_DISTANCE_M), PANEL_WIDTH_M)
+        board = self._world(center, PANEL_DISTANCE_M)
+        self.backend.place_absolute(self._result_handle, board, PANEL_WIDTH_M)
+        self._board = geometry.Panel(board, PANEL_WIDTH_M, height)
+        self._board_on_head = False
         drop = height / 2 / PANEL_DISTANCE_M + tool_height / PANEL_DISTANCE_M
         matrix = self._world((center[0], center[1] - drop, -1.0), PANEL_DISTANCE_M)
         self._tool = geometry.Panel(matrix, width, tool_height)
@@ -828,7 +876,7 @@ class VrOcr:
         self.blocks = []
         self.note = ""
         self._result_image = self._shot = None
-        self._tool = None
+        self._tool = self._board = None
         self._tool_hover = ""
         self._anchor = self._cursor = None
 
