@@ -34,11 +34,15 @@ class AnnotatePage(Page):
         self._warming = False
 
         card = Card("中文加拼音",
-                    "译成中文时，在旁边标出拼音，方便照着念。要哪里显示就打开哪一项。",
+                    "给中文标出拼音，方便照着念。要哪里显示就打开哪一项。",
                     parent=self)
         form = self._form(card)
         form.check("pinyin_enabled", "在 VRChat 气泡的中文译文下方加拼音", on_change=self._changed)
         form.check("speaker_pinyin_enabled", "在扬声器窗口的中文译文下方加拼音",
+                   on_change=self._changed)
+        form.check("pinyin_source_enabled", "在 VRChat 气泡的中文原话下方加拼音",
+                   on_change=self._changed)
+        form.check("speaker_pinyin_source_enabled", "在扬声器窗口里对方的中文原话下方加拼音",
                    on_change=self._changed)
         form.text_area("pinyin_overrides", "读错了在这改", rows=3, on_change=self._changed)
         form.hint("一行一个，如 重庆=chóng qìng。")
@@ -49,6 +53,8 @@ class AnnotatePage(Page):
         form.check("ja_bubble_enabled", "在 VRChat 气泡的日语译文下方加读音",
                    on_change=self._changed)
         form.check("ja_speaker_enabled", "在扬声器窗口的日语译文下方加读音",
+                   on_change=self._changed)
+        form.check("ja_bubble_source_enabled", "在 VRChat 气泡的日语原话下方加读音",
                    on_change=self._changed)
         form.check("ja_source_enabled", "在扬声器窗口里对方的日语原话下方加读音",
                    on_change=self._changed)
@@ -88,7 +94,7 @@ class AnnotatePage(Page):
         self.result = QLabel("", card)
         self.result.setWordWrap(True)
         form.add_row("显示成", self.result)
-        form.hint("气泡开着双语时不加注音。")
+        form.hint("气泡开着双语时不加注音；气泡的原话注音要气泡里带原话才看得到。")
         self.body.addWidget(card)
         self.body.addStretch(1)
 

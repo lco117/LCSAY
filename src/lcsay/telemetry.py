@@ -133,7 +133,7 @@ def describe_settings(settings) -> dict:
     tts = settings.tts_enabled
     annotated = (settings.pinyin_enabled or settings.speaker_pinyin_enabled,
                  settings.ja_bubble_enabled or settings.ja_speaker_enabled
-                 or settings.ja_source_enabled)
+                 or settings.ja_source_enabled or settings.ja_bubble_source_enabled)
     # 服务器最多收 20 个，加新项前先数
     flags = {
         "mt_local": settings.mt_local_enabled, "ocr": settings.ocr_enabled,

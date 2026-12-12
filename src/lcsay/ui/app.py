@@ -434,7 +434,8 @@ class LcsayQtApp:
                 if journal is not None:
                     _ = journal.store
                 if (settings.ja_bubble_enabled or settings.ja_speaker_enabled
-                        or settings.ja_source_enabled):
+                        or settings.ja_source_enabled
+                        or settings.ja_bubble_source_enabled):
                     ja_dict.tokenizer()
             except Exception as exc:  # noqa: BLE001 - 预热失败不影响使用
                 log.info("预热失败：%s", exc)

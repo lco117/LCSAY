@@ -250,14 +250,40 @@ def _japanese(cfg: object) -> Callable[[str], str] | None:
     return lambda text: furigana.annotate(text, style, overrides)
 
 
+#: (通道, 原话语言) → 开关
+_SPOKEN_SWITCHES = {("mic", "zh"): "pinyin_source_enabled",
+                    ("mic", "ja"): "ja_bubble_source_enabled",
+                    ("speaker", "zh"): "speaker_pinyin_source_enabled",
+                    ("speaker", "ja"): "ja_source_enabled"}
+
+
 def for_source(cfg: object, channel: str, text: str) -> str:
-    """扬声器窗口里给对方说的日语**原文**注音；其它情况返回空串。"""
-    if channel != "speaker" or not getattr(cfg, "ja_source_enabled", False):
+    """给**原话**注音（中文拼音、日语读音）；开关没开、不是这两种语言时返回空串。"""
+    spoken = base_lang(str(getattr(cfg, "speaker_source_lang" if channel == "speaker"
+                                   else "source_lang", "") or ""))
+    if spoken == "ja" or furigana.is_japanese(text):
+        lang = "ja"
+    elif spoken in ("zh", "auto", ""):
+        lang = "zh"                       # 不是汉字的话 to_pinyin 自己会返回空
+    else:
         return ""
-    if base_lang(str(getattr(cfg, "speaker_target_lang", "") or "")) == "ja":
-        return ""                       # 译文就是日语，注译文那一行就够了
-    spoken = str(getattr(cfg, "speaker_source_lang", "") or "")
-    if base_lang(spoken) != "ja" and not furigana.is_japanese(text):
+    switch = _SPOKEN_SWITCHES.get((channel, lang))
+    if switch is None or not getattr(cfg, switch, False):
         return ""
-    annotate = _japanese(cfg)
-    return annotate(text) if annotate else ""
+    if channel == "speaker" and base_lang(
+            str(getattr(cfg, "speaker_target_lang", "") or "")) == lang:
+        return ""                       # 译文就是这种语言，注译文那一行就够了
+    if lang == "ja":
+        annotate = _japanese(cfg)
+        return annotate(text) if annotate else ""
+    return to_pinyin(text, str(getattr(cfg, "pinyin_overrides", "") or ""))
+
+
+def for_spoken(cfg: object) -> Callable[[str], str] | None:
+    """气泡里我的原话要不要注音。气泡双语时不带（放不下）。"""
+    if str(getattr(cfg, "second_target", "") or ""):
+        return None
+    if not (getattr(cfg, "pinyin_source_enabled", False)
+            or getattr(cfg, "ja_bubble_source_enabled", False)):
+        return None
+    return _layout(cfg, lambda text: for_source(cfg, "mic", text))

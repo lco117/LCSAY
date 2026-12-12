@@ -433,6 +433,9 @@ class Engine:
 
     def _source_roman(self, text: str, channel: str) -> str:
         try:
+            if channel == "mic":
+                annotate = romanize.for_spoken(self.settings())
+                return annotate(text) if annotate else ""
             return romanize.for_source(self.settings(), channel, text)
         except Exception as exc:  # noqa: BLE001 - 注音失败不能连累译文
             log.warning("生成原文注音失败：%s", exc)
@@ -451,12 +454,13 @@ class Engine:
             dst = (dst or "").strip()
             src = (src or "").strip()
             roman = self._roman(dst) if dst and mode != "source" else ""
+            spoken = self._source_roman(src, "mic") if src and mode == "both" else ""
             if mode == "source":
                 line = src
             elif roman:                       # 和气泡一样分行：中文 / 拼音 / (原文)
-                line = format_pair(dst, src, mode == "both", roman, flipped)
+                line = format_pair(dst, src, mode == "both", roman, flipped, spoken)
             elif mode == "both":
-                line = (format_pair(dst, src, source_first=flipped)
+                line = (format_pair(dst, src, source_first=flipped, source_roman=spoken)
                         if dst and src else (dst or src))
             else:
                 line = dst
@@ -1921,6 +1925,7 @@ class Engine:
                                                show_source=bool(s.show_source),
                                                separator=s.separator,
                                                romanize=romanize.for_channel(s, "mic"),
+                                               source_romanize=romanize.for_spoken(s),
                                                source_first=flipped)]
 
     @_lifecycle

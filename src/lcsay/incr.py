@@ -732,15 +732,17 @@ class IncrementalTranslator:
         # 里面混着没翻出来的原文时不注音：那不是目标语言
         raw = any(meta.get("untranslated") for _d, _s, meta, *_ in originals)
         pinyin = None if raw else romanize.for_channel(cfg, "mic")
+        spoken = None if raw else romanize.for_spoken(cfg)
         display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
                                      separator=sep, max_pairs=max_n, romanize=pinyin,
-                                     source_first=source_first)
+                                     source_first=source_first, source_romanize=spoken)
         messages = build_messages(display, limit=limit, show_source=show_source, separator=sep,
-                                  romanize=pinyin, source_first=source_first)
+                                  romanize=pinyin, source_first=source_first,
+                                  source_romanize=spoken)
         # 「短句并条」按说了多少话算，拼音那一行不占这个额度
         plain = (sep.join(format_pair(t, s, show_source, source_first=source_first)
                           for t, s in display)
-                 if pinyin else None)
+                 if pinyin or spoken else None)
         max_pages = int(getattr(cfg, "page_max", 10) or 0)
         if max_pages > 0:
             capped = cap_pages(messages, max_pages, limit)

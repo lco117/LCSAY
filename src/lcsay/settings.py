@@ -848,6 +848,9 @@ class Settings:
     ja_bubble_enabled: bool = False      # 气泡里的日语译文带读音
     ja_speaker_enabled: bool = False     # 扬声器窗口里的日语译文带读音
     ja_source_enabled: bool = False      # 扬声器窗口里对方说的日语原文带读音
+    ja_bubble_source_enabled: bool = False   # 气泡里自己说的日语原话带读音
+    pinyin_source_enabled: bool = False      # 气泡里自己说的中文原话带拼音
+    speaker_pinyin_source_enabled: bool = False  # 扬声器窗口里对方的中文原话带拼音
     annotate_inline: bool = False        # 注音和正文排同一行；默认另起一行
     pinyin_overrides: str = ""           # 用户词典，一行一个「词=pīn yīn」
     ja_reading: str = "romaji"           # 日语注法：romaji 罗马字 / kana 平假名
