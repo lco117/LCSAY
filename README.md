@@ -40,7 +40,7 @@
 A free Windows tool for voice chat across languages. Built for VRChat, and
 [usable with Discord, in-game voice and other apps](#beyond-vrchat): your speech is translated in real time
 into **VRChat's chatbox**, the **clipboard** and an **on-screen caption bar**; what the other side
-says appears translated in a pinned window; drag a box over anything on screen to translate it; and
+says appears translated as on-screen subtitles; drag a box over anything on screen to translate it; and
 your translation can be read aloud for others to hear. Recognition runs on your PC (Qwen3-ASR),
 so audio never leaves it; only the recognized text goes to the translation endpoint you choose.
 An optional Edge online recognition needs no download but sends audio to Microsoft.
@@ -75,7 +75,7 @@ Sending to the chatbox is VRChat-only; the rest works with other software:
 
 | To | In other apps and games |
 |---|---|
-| Understand the other side | Turn on the speaker channel: it records the default playback device, or just one program you pick, and shows translations in a pinned window |
+| Understand the other side | Turn on the speaker channel: it records the default playback device, or just one program you pick, and shows translations as subtitles or in a pinned window |
 | Understand text on screen | Press the hotkey and drag a box |
 | Type your translation into their chat | Turn on clipboard and auto-paste: it goes into the focused text field, you press Enter |
 | Let others hear your translation | Turn on read-aloud, install VB-CABLE and pick "CABLE Output" as the microphone in that app |
@@ -108,7 +108,9 @@ tell who said what.
 Speaker channel: what the other side says is recognized, translated and shown in an
 always-on-top window, never in the VRChat chatbox.
 
-![Speaker window](docs/assets/speaker-window-en.png)
+![On-screen subtitles](docs/assets/subtitle-en.png)
+
+![Speaker chat window](docs/assets/speaker-window-en.png)
 
 Interpreter: your translation is read aloud into VB-CABLE, so people in VRChat hear it.
 
@@ -124,7 +126,7 @@ and translated.
 - **Fast** — "typing…" lights up as soon as your words are recognized; captions appear while you
   are still talking.
 - **Accurate** — an optional current local speech model and a dedicated translation model, plus your own
-  hotword list.
+  hotword list and send rules.
 - **Small** — ~40 MB installer; about 100 MB of RAM before the model loads; runs on CPU if the game needs the GPU.
 - **Your chatbox, your way** — translation only or with the original; new lines, spaces or run-on;
   pinyin for Chinese, romaji or kana for Japanese; "typing…" indicator.
@@ -142,7 +144,7 @@ and translated.
   minimum time on screen, short sentences merged.
 - **Captions and clipboard** — click-through caption bar; copy translation, original or both, with
   auto-paste.
-- **Both sides and the screen** — your mic, the other person's voice in a pinned window, and
+- **Both sides and the screen** — your mic, the other person's voice as subtitles, and
   drag-a-box OCR.
 - **Read aloud** — the other side can hear your translation (off by default): Windows voices on your
   PC, or Edge TTS / Fish Audio online. With Fish you can change the voice: pick one on fish.audio and

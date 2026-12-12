@@ -187,13 +187,21 @@ def _seed_sounds(home: Path) -> list[dict]:
     return items
 
 
+def _rules(lang: str) -> list[dict]:
+    """规则区的示例。"""
+    word, tail = {"zh": ("退下", "哈哈哈"), "ja": ("ないしょ", "ウケる")}.get(lang, ("secret", "haha"))
+    return [{"where": "src", "find": word, "action": "skip", "text": ""},
+            {"where": "src", "find": tail, "action": "append", "text": " www"}]
+
+
 def _settings(lang: str):
     from lcsay.settings import HOTWORD_EXAMPLE, Settings
 
     return Settings(theme="dark", ui_lang=lang, check_updates=False, auto_load_model=False,
                     wizard_done=True, overlay_enabled=True, show_source=True, separator="nl",
                     asr_backend="edge", speaker_pin=False, ocr_enabled=True,
-                    hotword_enabled=True, hotwords=HOTWORD_EXAMPLE, tts_enabled=True)
+                    hotword_enabled=True, hotwords=HOTWORD_EXAMPLE, tts_enabled=True,
+                    rules=_rules(lang))
 
 
 #: 更新提示里的示例发布说明（版本号是虚构的下一版，所以只放占位句）
@@ -208,7 +216,7 @@ def _release(lang: str):
     from lcsay.update import Asset, ReleaseInfo
 
     asset = Asset("LCSAY-win64.zip", 55 * 1024 * 1024, "https://example.invalid/pkg.zip")
-    return ReleaseInfo("v1.4.0", "1.4.0", "v1.4.0", NOTES.get(lang, NOTES["en"]), "",
+    return ReleaseInfo("v1.6.0", "1.6.0", "v1.6.0", NOTES.get(lang, NOTES["en"]), "",
                        "https://github.com/lco117/LCSAY/releases", zip_asset=asset)
 
 
@@ -229,8 +237,9 @@ def main() -> int:
     os.environ["LCSAY_HOME"] = str(home)
     _seed_stats(home)
 
-    from PySide6.QtCore import QEventLoop, Qt, QTimer
-    from PySide6.QtWidgets import QApplication, QLabel, QScrollArea
+    from PySide6.QtCore import QEventLoop, QPoint, Qt, QTimer
+    from PySide6.QtGui import QColor, QImage, QLinearGradient, QPainter
+    from PySide6.QtWidgets import QApplication, QLabel, QScrollArea, QWidget
 
     from lcsay import audio_process
     from lcsay.i18n import tr
@@ -238,6 +247,8 @@ def main() -> int:
     from lcsay.ui.app import LcsayQtApp
     from lcsay.ui.overlay_bar import OverlayBar
     from lcsay.ui.pin_window import PinWindow
+    from lcsay.ui.subtitle import SubtitleWindow, preview_entries
+    from lcsay.ui.subtitle_paint import SubtitleStyle
     from lcsay.ui.theme import tokens_for
 
     # 「监听来源」列的是本机开着的窗口（带标题），别进截图
@@ -352,6 +363,22 @@ def main() -> int:
         button.show()
     save(pin, "speaker-window.png")
     pin.close()
+
+    subtitles = SubtitleWindow(QPoint(600, 400), locked=True)
+    subtitles.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    subtitles.render_entries(preview_entries(3, True, False), SubtitleStyle(), 70)
+    backdrop = QImage(subtitles.size(), QImage.Format.Format_ARGB32)
+    painter = QPainter(backdrop)                        # 字幕本身透明：垫一层场景色
+    shade = QLinearGradient(0, 0, 0, backdrop.height())
+    shade.setColorAt(0, QColor("#5a7aa8"))
+    shade.setColorAt(1, QColor("#2b3548"))
+    painter.fillRect(backdrop.rect(), shade)
+    subtitles.render(painter, QPoint(), renderFlags=QWidget.RenderFlag.DrawChildren)
+    painter.end()
+    if not backdrop.save(str(out / f"subtitle{suffix}.png")):
+        raise OSError("写不出字幕图")
+    print(f"write subtitle{suffix}.png")
+    subtitles.close()
 
     for size, theme, name in OVERLAYS:
         bar = OverlayBar(tokens_for(theme), size=size)

@@ -191,6 +191,14 @@ The switch is remembered between launches. "Listen to" defaults to all system au
 currently have a window (minimized counts, hidden in the tray does not). Pick one to hear only that, leaving music and
 voice apps out; it is picked up again after a restart. Needs Windows 10 2004 or later.
 
+Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):
+
+![On-screen subtitles](assets/subtitle-en.png)
+
+Subtitles float below the middle of the screen and share their settings between desktop and VR. Hover for a toolbar
+(drag, settings, lock, close). Three sentences by default (1–15), longer ones stay longer. Fonts, colours, outline,
+background, alignment, width, time and speaker labels are adjustable. They cannot cover exclusive-fullscreen games.
+
 ### Session history and speaker identification
 
 Each launch is one session. The History page switches between cards and a list (top right; the
@@ -330,10 +338,24 @@ the result in a small window. The screen freezes the moment you press the hotkey
 read that still image; Esc or right-click cancels. Lines that wrap one sentence are joined before
 translating, and tilted lines (signs, posters) are read too. Its models (about 30 MB) are downloaded on that page.
 
-### Hotwords
+The result window closes by itself once you have had time to read it (on by default, adjustable).
 
-List friends' nicknames, names and game titles on the Hotwords page and recognition will spell
-them your way. Off by default.
+### Hotwords and rules
+
+![Hotwords and rules](assets/ui-dark-hotwords-en.png)
+
+**Hotwords**: nicknames, people, game names; recognition spells them the way you wrote them. Off by default. Type a word
+and press Enter (several can be pasted, separated by commas); click ✕ on a chip to delete it. Changes apply at once.
+Nouns only, ideally under 60. Edge and SenseVoice recognition do not support hotwords.
+
+**Rules**: "if what you say / the translation contains some text, then …": replace (empty deletes), append, send a fixed
+text instead, or don't send. Plain text matching, case-insensitive, no model involved. Rules on your speech run first
+(replacing changes what gets translated), then rules on the translation. Only your microphone is affected; typed
+messages and other people's subtitles are not.
+
+Also new in 1.5.3 on the Interpreter page: **read my own words only** (no translation), and a warning at the bottom right
+when the microphone selected in VRChat means others will not hear you. Readings can also be added to the original text
+(Readings page, off by default), and language drop-downs can be searched by typing.
 
 ### Readings and Traditional Chinese
 
