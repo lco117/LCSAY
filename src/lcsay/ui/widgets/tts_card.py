@@ -17,11 +17,12 @@ from ..dialogs.tts_guide import show_tts_guide
 from ..forms import Card, FormBuilder, hbox, lang_options
 from ..mic_watch import mic_text
 from .cable_button import CableInstallButton, cable_credit
-from .controls import Combo
+from .controls import Combo, HelpDot
 from .fish_favorites import FishFavorites
 
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
            ("fish", "Fish Audio（联网，自备 Key）"))
+HOTKEYS_TIP = "停止朗读 {stop} · 开关同声传译 {toggle}"
 FISH_MODEL_LABELS = (("s2.1-pro-free", "s2.1-pro-free（免费，有限额）"),
                      ("s3-pro-free", "s3-pro-free（免费，有限额）"), ("s3-pro", "s3-pro（付费）"))
 
@@ -62,19 +63,12 @@ class TtsCard(Card):
         self.guide_btn.clicked.connect(self._open_guide)
         self.grid.removeWidget(self.switch)
         form.row -= 1
-        self.switch_row = _row(self, self.switch, 12, self.guide_btn, -1)
+        #: 两个热键收在开关旁边的「?」里
+        self.hotkey_help = HelpDot(HOTKEYS_TIP, self, stop="", toggle="")
+        self.switch_row = _row(self, self.switch, self.hotkey_help, 12, self.guide_btn, -1)
         form.add_full(self.switch_row)
-        self.readback_btn = QPushButton("", self)
-        self.readback_btn.setObjectName("Readback")
-        self.readback_btn.clicked.connect(lambda _c=False: self._toggle_readback())
-        form.add_full(_row(self, self.readback_btn, -1))
-        self.readback_hint = _hint(self)
-        form.add_full(self.readback_hint)
-        ctx.settings_changed.connect(self._show_readback)   # 别用 lambda：卡片删了还会被调用
-        ctx.saved.connect(self._show_readback)
         form.check("mic_passthrough_always", "不开同声传译时，麦克风也照常通过",
                    on_change=lambda _on: self._passthrough())
-        form.add_full(_hint(self, tr("原声送进虚拟声卡，VRChat 一直选它当麦克风就行，不用来回换。")))  # noqa: E501
 
         self.state = _hint(self)
         self.vrc_mic = _hint(self)               # VRChat 那边选的麦克风对不对
@@ -99,9 +93,17 @@ class TtsCard(Card):
         self.test_btn.clicked.connect(self._test)
         self.stop_btn = QPushButton(tr("停止朗读"), self)
         self.stop_btn.clicked.connect(self._stop)
-        self.stop_hint = _hint(self)
+        self.readback_btn = QPushButton("", self)
+        self.readback_btn.setObjectName("Readback")
+        self.readback_btn.clicked.connect(lambda _c=False: self._toggle_readback())
+        self.readback_help = HelpDot(
+            "想让别人听到你说的原话时用：识别后直接朗读，不翻译。再点一次改回来。", self)
         form.add_full(_row(self, self.test_btn, self.stop_btn, -1))
-        form.add_full(self.stop_hint)
+        form.add_full(_row(self, self.readback_btn, self.readback_help, -1))
+        self.readback_hint = _hint(self)         # 只在「只朗读原话」期间出现
+        form.add_full(self.readback_hint)
+        ctx.settings_changed.connect(self._show_readback)   # 别用 lambda：卡片删了还会被调用
+        ctx.saved.connect(self._show_readback)
 
         voices = self.voice_card = Card("朗读声音", parent=parent)
         form = self.voice_form = FormBuilder(ctx, voices.grid, voices)
@@ -265,9 +267,8 @@ class TtsCard(Card):
         self.state.setVisible(on or mic_only)
         self.test_btn.setEnabled(on)
         self.stop_btn.setEnabled(on)
-        self.stop_hint.setText(tr("停止朗读 {stop} · 开关同声传译 {toggle}",
-                                  stop=format_hotkey(s.tts_stop_hotkey),
-                                  toggle=format_hotkey(s.tts_toggle_hotkey)))
+        self.hotkey_help.set_values(stop=format_hotkey(s.tts_stop_hotkey),
+                                    toggle=format_hotkey(s.tts_toggle_hotkey))
         self.trigger_row.setVisible(on and s.mode == "mute" and s.tts_to_others)
         if not (on or mic_only):
             self._show_vrc_mic()
@@ -328,8 +329,9 @@ class TtsCard(Card):
                 text += " " + tr("识别语言还是「自动」，声音会按目标语言挑；请到首页把它改成你说的语言。")  # noqa: E501
         else:
             self.readback_btn.setText(tr("改成只朗读原话（不翻译）"))
-            text = tr("想让别人听到你说的原话时用：识别后直接朗读，不翻译。再点一次改回来。")
+            text = ""
         self.readback_hint.setText(text)
+        self.readback_hint.setVisible(bool(text))
 
     def _toggle_readback(self) -> None:
         s = self.ctx.settings

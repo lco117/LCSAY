@@ -36,6 +36,12 @@ def card(qtbot, tmp_path, monkeypatch):
     set_language(previous)
 
 
+def test_extra_text_lives_in_help_dots(card):
+    assert card.readback_hint.isHidden()                  # 平时只有按钮和「?」
+    name = card.hotkey_help.accessibleName()
+    assert card.ctx.settings.tts_stop_hotkey.split("+")[-1].lower() in name.lower()
+
+
 def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
     # 关着时声音和高级选项照样能改，只是没有状态行
     assert card.state.isHidden() and not card.voice.isHidden()

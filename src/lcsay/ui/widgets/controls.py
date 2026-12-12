@@ -130,6 +130,11 @@ class HelpDot(QAbstractButton):
         self.setAccessibleName(tr(tip, **kw))
         self.clicked.connect(self.explain)
 
+    def set_values(self, **kw: object) -> None:
+        """说明里带的占位内容变了（比如热键改了）。"""
+        self._kw = kw
+        self.setAccessibleName(tr(self._tip, **kw))
+
     def explain(self) -> None:
         tips().show_for(self, tr(self._tip, **self._kw))
         self.update()
