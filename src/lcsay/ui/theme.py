@@ -424,6 +424,15 @@ QFrame[role="player"] {{
     background: {t.side}; border: 1px solid {t.border}; border-radius: 10px;
 }}
 QFrame[role="player"] QLabel {{ background: transparent; }}
+QFrame[role="word"] {{
+    background: {t.accent_soft}; border: 1px solid {t.border}; border-radius: 12px;
+}}
+QFrame[role="word"] QLabel {{ background: transparent; }}
+QPushButton[kind="drop"] {{
+    min-height: 18px; min-width: 18px; padding: 0; border: 0; border-radius: 9px;
+    font-size: 11px; color: {t.dim};
+}}
+QPushButton[kind="drop"]:hover {{ background: {t.hover}; color: {t.danger}; }}
 QPushButton[kind="chip"] {{
     min-height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px;
 }}

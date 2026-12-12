@@ -361,18 +361,23 @@ _SPLIT_HOTWORDS = re.compile(r"[\r\n,，、;；|]+")
 
 
 
+def split_hotwords(raw: str | None) -> list[str]:
+    """按分隔符切开、收拾空白，一条不丢（界面增删时照这个写回，不动用户原有内容）。"""
+    text = (raw or "").replace("\ufeff", "")
+    pieces = (" ".join(piece.split()) for piece in _SPLIT_HOTWORDS.split(text))
+    return [piece for piece in pieces if piece]
+
+
 def parse_hotwords(raw: str | None) -> list[str]:
     """把「一行一个 / 逗号 / 顿号 / 分号」分隔的热词表解析成优先级列表。
 
     transcribe.cpp 的 vocabulary 是**按优先级排序的 list**：传字符串或 set 会
     直接抛 InvalidArgument，所以这里统一出 list，并且保序去重（先写的更优先）。
     """
-    text = (raw or "").replace("\ufeff", "")
     seen: set[str] = set()
     terms: list[str] = []
-    for piece in _SPLIT_HOTWORDS.split(text):
-        term = " ".join(piece.split())      # 压掉多余空白，但保留 VR Chat 里的空格
-        if not term or len(term) > HOTWORD_MAX_CHARS:
+    for term in split_hotwords(raw):        # 空白已压掉，但保留 VR Chat 里的空格
+        if len(term) > HOTWORD_MAX_CHARS:
             continue
         key = term.casefold()
         if key in seen:
