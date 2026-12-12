@@ -41,6 +41,13 @@ class VrPage(Page):
         form.hint("手柄进到耳边时轻震一下，扣扳机生效时重震一下。游戏同样会收到这次扳机。")
         self.body.addWidget(card)
 
+        card = Card("手柄射线", parent=self)
+        form = self._form(card)
+        form.slider("vr_aim_up", "上下微调", -20.0, 20.0, 0.5, lambda v: f"{v:+.1f}°")
+        form.slider("vr_aim_out", "左右微调", -20.0, 20.0, 0.5, lambda v: f"{v:+.1f}°")
+        form.hint("圆点和游戏里的激光对不齐时调：往右拖是往上 / 往外。叫出软件窗口后指着它，一边看圆点一边调。")  # noqa: E501
+        self.body.addWidget(card)
+
         card = Card("游戏里叫出窗口", parent=self)
         form = self._form(card)
         form.check("vr_window_pull", "双手扣住扳机拉开：展开软件窗口；合拢：收起")
@@ -51,20 +58,21 @@ class VrPage(Page):
         card = Card("VR 里的译译", parent=self)
         form = self._form(card)
         form.check("vr_pet_enabled", "在视野里常驻吉祥物译译（只有自己看得到）")
-        form.slider("vr_pet_x", "左右位置", -0.7, 0.7, 0.02, lambda v: f"{v:+.2f} m")
-        form.slider("vr_pet_drop", "低于视线", -0.4, 0.6, 0.02, lambda v: f"{v:+.2f} m")
-        form.slider("vr_pet_size", "大小", 0.05, 0.3, 0.01, lambda v: f"{v:.2f} m")
+        # 默认值在每条滑块的正中间，两头都能调
+        form.slider("vr_pet_x", "左右位置", -0.7, 1.6, 0.05, lambda v: f"{v:+.2f} m")
+        form.slider("vr_pet_drop", "低于视线", -0.4, 0.8, 0.05, lambda v: f"{v:+.2f} m")
+        form.slider("vr_pet_size", "大小", 0.05, 0.45, 0.01, lambda v: f"{v:.2f} m")
         form.hint("气泡里留着最后一句译文。要不要气泡、要不要显示对方的话，跟随「桌宠」页的设置。")
         self.body.addWidget(card)
 
         card = Card("VR 框选翻译", parent=self)
         form = self._form(card)
-        form.check("vr_ocr_enabled", "手柄举到额头前扣扳机：框选画面里的文字翻译")
+        form.check("vr_ocr_enabled", "手柄举到额头前扣住扳机半秒：框选画面里的文字翻译")
         form.spin("vr_ocr_radius", "额头前判定距离", 0.08, 0.3, 0.01, unit="米")
         form.combo("vr_ocr_view", "译文显示方式", [
             ("overlay", "贴在原文上"), ("panel", "浮窗列表（不挡原文）")])
         form.check("vr_ocr_panel_follow", "浮窗跟着头走")
-        form.hint("用同一只手柄指着扣住扳机拖一个框，松开就识别。结果下面有两个按钮：切换贴原文 / 浮窗、关闭；指着扣扳机点。额头前再扣一次扳机也能关掉。")  # noqa: E501
+        form.hint("用同一只手柄指着扣住扳机拖一个框，松开就识别。结果下面有两个按钮：切换贴原文 / 浮窗、关闭；指着扣扳机点。额头前再扣住一次扳机也能关掉。")  # noqa: E501
         form.hint("用的是「屏幕翻译」页的识别模型和源语言，没下载模型时先去那里下载。")
         self.body.addWidget(card)
 

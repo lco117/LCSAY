@@ -788,9 +788,16 @@ def test_forehead_fires_its_own_target():
 
     g = EarGesture(forehead_radius=0.15)
     brow = forehead_position(HEAD)
+    held = {"right": True}
     g.update(HEAD, {"right": brow}, NOTHING, 0.0)
-    events = g.update(HEAD, {"right": brow}, {"right": True}, 0.1)
+    assert g.update(HEAD, {"right": brow}, held, 0.1) == [] and g.holding("right")
+    events = g.update(HEAD, {"right": brow}, held, 0.7)       # 扣住够半秒才算
     assert [(e.kind, e.target) for e in events] == [(FIRE, BROW)]
+    assert g.update(HEAD, {"right": brow}, held, 1.8) == []   # 一直扣着只算一次
+    g.update(HEAD, {"right": brow}, NOTHING, 1.9)
+    g.update(HEAD, {"right": brow}, held, 2.0)                # 随手扣一下：松开就不算
+    assert g.update(HEAD, {"right": brow}, NOTHING, 2.2) == [] and not g.holding("right")
+    assert g.update(HEAD, {"right": brow}, NOTHING, 3.0) == []
     g.update(HEAD, {"right": RIGHT_EAR}, NOTHING, 2.0)
     events = g.update(HEAD, {"right": RIGHT_EAR}, {"right": True}, 2.1)
     assert [(e.kind, e.target) for e in events] == [(FIRE, EAR)]
@@ -934,7 +941,14 @@ def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
 
     brow = forehead_position(HEAD)
     frame(hands={"left": FAR, "right": brow})
+    frame(pressed={"left": False, "right": True})          # 随手扣一下：不开框
+    frame(pressed=dict(NOTHING))
+    rig.now += 1.0
+    frame()
+    assert ocr.state == vr_ocr.IDLE
     frame(pressed={"left": False, "right": True})
+    rig.now += 0.5
+    frame()                                                # 扣住半秒才开
     assert ocr.state == vr_ocr.PICKING
     assert ("visible", pick, True) in backend.calls
     assert not any(c[0] == "mirror" for c in backend.calls)     # 拖框时不抓图、不定格
@@ -960,10 +974,10 @@ def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
     assert crop.shape[:2] == (80, 320)
     assert [b.source for b in ocr.blocks] == ["HELLO"]
     sentence, channel, meta = engine.fed[0]
-    assert (sentence, channel, meta["vr_index"]) == ("HELLO", "ocr", 0)
+    assert (sentence, channel, meta) == ("HELLO", "ocr", {"token": "vr1:0"})
     assert ("visible", result, True) not in backend.calls   # 还没译文：露着原文
 
-    engine.router.deliver("ocr", "你好", meta)
+    _publish(engine, "你好", meta)
     qtbot.waitUntil(lambda: ocr.blocks and ocr.blocks[0].done, timeout=2000)
     assert ocr.blocks[0].translation == "你好"
     tool = backend.keys[TOOL_KEY]
@@ -977,9 +991,22 @@ def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
     assert ("texture", result) in backend.calls
 
     frame(hands={"left": FAR, "right": brow}, pressed=dict(NOTHING))
-    frame(pressed={"left": False, "right": True})          # 额头前再扣一次：收掉
+    frame(pressed={"left": False, "right": True})          # 额头前再扣住一次：收掉
+    assert ocr.state == vr_ocr.SHOWING
+    rig.now += 0.5
+    frame()
     assert ocr.state == vr_ocr.IDLE
     assert ("visible", result, False) in backend.calls
+
+
+def _publish(engine, text, meta):
+    """按真引擎的出口发译文：投递时带的字段只有 `_send_chatbox` 认得的那几样。"""
+    from lcsay.engine import Engine
+    from lcsay.settings import Settings
+
+    real = Engine(lambda: Settings())
+    real.router = engine.router
+    real._send_chatbox(text, 0.0, channel="ocr", src="HELLO", token=meta.get("token"))
 
 
 def _press_tool(rig, left_button):
@@ -1012,7 +1039,7 @@ def test_vr_ocr_buttons_switch_view_and_close(rig, qtbot):
     rig.vr.frame()
     qtbot.waitUntil(lambda: ocr.state == vr_ocr.SHOWING, timeout=3000)
     assert ("visible", tool, True) in backend.calls          # 还没译文也能关
-    engine.router.deliver("ocr", "你好", engine.fed[0][2])
+    _publish(engine, "你好", engine.fed[0][2])
     qtbot.waitUntil(lambda: ocr.blocks[0].done, timeout=2000)
 
     backend.calls.clear()
@@ -1046,8 +1073,12 @@ def test_stale_translation_is_ignored(rig, qtbot):
     ocr.state = vr_ocr.SHOWING
     ocr.blocks = [vr_ocr.Block(0, 0, 1, 1, "A")]
     ocr.token = 5
-    rig.ctx.bridge.post("vr_ocr_pin", {"text": "旧", "meta": {"vr": 4, "vr_index": 0}})
+    ocr._on_pin_text("旧", {"token": "vr4:0"})
+    ocr._on_pin_text("桌面框选的", {"token": 5})
     assert not ocr.blocks[0].done
+    ocr._draw_result = lambda: None              # 这里没摆结果板，只看收没收
+    ocr._on_pin_text("新", {"token": "vr5:0"})
+    assert ocr.blocks[0].done
 
 
 def test_result_image_paints_blocks_in_place():
@@ -1246,3 +1277,27 @@ def test_speaker_panel_previews_after_the_position_changes(rig, monkeypatch):
     now[0] += PREVIEW_S + 1
     panel.step()
     assert not panel._shown
+
+
+def test_aim_trim_tilts_up_and_to_the_right():
+    ray = geometry.pointer_ray(geometry.trimmed(geometry.offset(), 10.0, 5.0))[1]
+    assert ray[0] > 0 and ray[1] > 0 and ray[2] < -0.9
+    assert math.degrees(math.asin(ray[1])) == pytest.approx(10.0, abs=0.01)
+
+
+def test_level_removes_roll_only():
+    a = math.radians(20)
+    rolled = [[math.cos(a), -math.sin(a), 0.0, 1.0], [math.sin(a), math.cos(a), 0.0, 2.0],
+              [0.0, 0.0, 1.0, 3.0]]
+    flat = geometry.level(rolled)
+    for got, want in zip(flat, geometry.offset(1.0, 2.0, 3.0), strict=True):
+        assert got == pytest.approx(want)
+
+
+def test_old_pet_defaults_move_to_the_new_ones():
+    old = Settings(vr_pet_size=0.12, vr_pet_x=-0.3, vr_pet_drop=0.22)
+    old.normalize()
+    assert (old.vr_pet_size, old.vr_pet_x, old.vr_pet_drop) == (0.25, 0.45, 0.2)
+    tuned = Settings(vr_pet_size=0.12, vr_pet_x=-0.5, vr_pet_drop=0.22)    # 自己调过的不动
+    tuned.normalize()
+    assert (tuned.vr_pet_size, tuned.vr_pet_x) == (0.12, -0.5)

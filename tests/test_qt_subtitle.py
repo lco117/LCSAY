@@ -210,6 +210,11 @@ def test_vr_panel_uses_the_subtitle_style(ctx):
     panel._update_entries(False)
     image = panel.image()
     assert any(image.pixelColor(x, image.height() - 30).alpha() for x in range(image.width()))
+    # 只传有字幕的那一块（激光按整张图判定）：短短一句远小于整张画布，且位置跟着挪到底部
+    assert panel.shown_width < panel.width / 2
+    assert image.height() < panel._canvas_height()          # 画布逻辑高 × 2 倍图，一句远不到一半
+    right, up, _ = panel._crop
+    assert right == pytest.approx(0, abs=0.01) and up < 0
     ctx.settings.speaker_view = "window"
     panel.apply()
     assert panel.board is None and panel.window is not None

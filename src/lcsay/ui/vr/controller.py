@@ -132,11 +132,16 @@ class VrController(QObject):
             self._detect.start()
             self.detect()
         if self.connected:
+            self._trim_aim()
             self._guard(self._place_bar)
             self.bar.dirty = True
             self.speaker.apply()
             if not (s.vr_window_pull or s.vr_window_overhead):
                 self._guard(self.panel.close)
+
+    def _trim_aim(self) -> None:
+        s = self.ctx.settings
+        self.backend.aim_trim = (s.vr_aim_up, s.vr_aim_out)
 
     def recenter_speaker(self) -> None:
         """VR 页「叫到面前」：固定在空间里的扬声器窗口重新摆到视线前方。"""
@@ -180,6 +185,7 @@ class VrController(QObject):
             backend.connect(asset_path("vr/actions.json"), data_dir() / "vr")
             uploader = self._uploader_factory(backend.adapter_index())
             self.backend, self.uploader = backend, uploader
+            self._trim_aim()
             self._bar_handle = backend.create_bar()
             self._place_bar()
             self._dash_handle = backend.create_dashboard(asset_path("lcsay.png"),
@@ -303,6 +309,11 @@ class VrController(QObject):
                 return                          # 这一次别再喂给框选
             log.info("VR 手势：%s 手", event.hand)
             self.ctx.bridge.post("toggle", {})
+        # 额头前扣着还没到时间的那只手：扳机先不算数，免得当成点击或框选的起点
+        for hand in gesture.HANDS:
+            if self.gesture.holding(hand):
+                triggers = {**triggers, hand: False}
+                pulled = [other for other in pulled if other != hand]
         aimed = self._aim_pet(hmd)
         clicked = next((hand for hand in pulled if hand in aimed), None)
         if clicked is not None:

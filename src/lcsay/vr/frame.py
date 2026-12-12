@@ -114,6 +114,26 @@ def pitched(hand: Matrix34, tilt_deg: float) -> list[list[float]]:
     return compose(hand, [[1.0, 0.0, 0.0, 0.0], [0.0, c, s, 0.0], [0.0, -s, c, 0.0]])
 
 
+def trimmed(aim: Matrix34, up_deg: float, right_deg: float) -> list[list[float]]:
+    """射线微调：绕自身轴抬头 `up_deg` 度、往右偏 `right_deg` 度，位置不变。"""
+    a = math.radians(-right_deg)
+    c, s = math.cos(a), math.sin(a)
+    turned = compose(aim, [[c, 0.0, s, 0.0], [0.0, 1.0, 0.0, 0.0], [-s, 0.0, c, 0.0]])
+    return pitched(turned, -up_deg)
+
+
+def level(m: Matrix34) -> list[list[float]]:
+    """把板的横轴放平（只去掉左右歪斜，朝向和位置不变）。板面朝正上 / 正下时原样返回。"""
+    z = _column(m, 2)
+    x = (z[2], 0.0, -z[0])                      # 上 × z
+    size = math.sqrt(_dot(x, x))
+    if size < 0.2:
+        return [[float(v) for v in row] for row in m]
+    x = (x[0] / size, 0.0, x[2] / size)
+    y = (z[1] * x[2] - z[2] * x[1], z[2] * x[0] - z[0] * x[2], z[0] * x[1] - z[1] * x[0])
+    return [[x[r], y[r], z[r], float(m[r][3])] for r in range(3)]
+
+
 def pointer_ray(aim: Matrix34) -> tuple[Vec3, Vec3]:
     """`aim`（指尖姿态）指出去的射线：起点，单位方向（它的 -z）。"""
     origin = _column(aim, 3)

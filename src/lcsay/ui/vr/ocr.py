@@ -1,4 +1,4 @@
-"""VR 里框选翻译：额头前扣扳机 → 手柄指着拖一个细线框 → 译文贴在原文那面墙上。
+"""VR 里框选翻译：额头前扣住扳机 → 手柄指着拖一个细线框 → 译文贴在原文那面墙上。
 
 流程（全在主线程，由 `VrController` 每帧驱动）：
 
@@ -65,6 +65,8 @@ SWITCH, CLOSE = "switch", "close"
 WALK_CLOSE_M = 1.0
 #: 译文迟迟不齐时，最多多等这么久
 TRANSLATE_WAIT_S = 60.0
+#: 按文字定不出墙面时，把选区切成几条再比
+DEPTH_STRIPS = 4
 
 
 @dataclass
@@ -350,14 +352,22 @@ class VrOcr:
             log.info("注册 VR 框选翻译出口失败：%s", exc)
 
     def _on_pin_text(self, text: str, meta: dict | None = None) -> None:
-        """发布线程里调：只认自己的，投回主线程。"""
-        info = dict(meta or {})
-        if "vr_index" in info:
-            self.ctx.bridge.post("vr_ocr_pin", {"text": text, "meta": info})
+        """发布线程里调：只认自己的，投回主线程。
+
+        引擎送到出口的字段只有 src / token / line 几样（见 `_send_chatbox`），
+        第几次框选、第几段只能编在 token 里。
+        """
+        token = str((meta or {}).get("token") or "")
+        if not token.startswith("vr"):
+            return
+        take, _, index = token[2:].partition(":")
+        if take.isdigit() and index.isdigit():
+            self.ctx.bridge.post("vr_ocr_pin", {"text": text, "meta": {
+                "vr": int(take), "vr_index": int(index)}})
 
     # ---------- 手势入口 ----------
     def begin(self, hand: str) -> None:
-        """额头前扣了扳机：空闲时开始框选；框选中取消；有结果时收掉。"""
+        """额头前扣住了扳机：空闲时开始框选；框选中取消；有结果时收掉。"""
         if self.backend is None:
             return
         if self.state != IDLE:
@@ -726,8 +736,7 @@ class VrOcr:
         for index, block in enumerate(self.blocks):
             try:
                 engine.feed_sentence(block.source, None, channel="ocr",
-                                     meta={"token": f"vr{self.token}", "vr": self.token,
-                                           "vr_index": index})
+                                     meta={"token": f"vr{self.token}:{index}"})
             except Exception as exc:            # noqa: BLE001
                 log.info("VR 框选投递翻译失败：%s", exc)
 
@@ -902,9 +911,18 @@ def _surface(frame: np.ndarray, right: np.ndarray, shot: geometry.EyeShot, basel
     boxes = [(x0 + int(b.get("x", 0)), y0 + int(b.get("y", 0)),
               x0 + int(b.get("x", 0) + b.get("w", 0)), y0 + int(b.get("y", 0) + b.get("h", 0)))
              for b in blocks]
-    samples = depth.sample_depths(depth.gray(frame), right,
-                                  (shot.left, shot.right, shot.top, shot.bottom), boxes, baseline)
-    return depth.fit_plane(samples)
+    left, tangents = depth.gray(frame), (shot.left, shot.right, shot.top, shot.bottom)
+    samples = depth.sample_depths(left, right, tangents, boxes, baseline)
+    plane = depth.fit_plane(samples)
+    if plane is None:                           # 字太少 / 认不准：整个选区切成横条再比
+        x1, y1 = box[2], box[3]
+        step = max(1, (y1 - y0) // DEPTH_STRIPS)
+        strips = [(x0, y, x1, min(y1, y + step)) for y in range(y0, y1, step)]
+        more = depth.sample_depths(left, right, tangents, strips, baseline)
+        plane = depth.fit_plane(samples + more)
+        log.info("VR 框选：文字处只对上 %d 个点，整块选区又对上 %d 个，%s",
+                 len(samples), len(more), "定出了墙面" if plane else "还是定不出")
+    return plane
 
 
 def _rect(a: tuple[float, float], b: tuple[float, float], width: int, height: int) -> QRect:

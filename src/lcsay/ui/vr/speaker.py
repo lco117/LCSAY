@@ -21,7 +21,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from PySide6.QtCore import QObject, QPoint, Qt
+from PySide6.QtCore import QObject, QPoint, QRect, QRectF, Qt
 from PySide6.QtGui import QImage, QPainter
 
 from ...i18n import tr
@@ -60,6 +60,9 @@ SUBTITLE_SIZE = (900, 260)        # 句数多、字大时画布往上加高
 SUBTITLE_MAX_H = 1200
 SUBTITLE_PLACE = (1.0, 0.28)
 SUBTITLE_WIDEN = 2.6
+#: 裁画面时字幕外面留的边（逻辑像素），描边和圆角别被切到
+CROP_PAD = 6
+FULL = (0.0, 0.0, 1.0)             # 整张画布：不偏移、不缩窄
 
 
 class VrSpeakerPanel(QObject):
@@ -74,6 +77,8 @@ class VrSpeakerPanel(QObject):
         self.window: PinWindow | None = None
         self.board: SubtitleStore | None = None      # 屏幕字幕样式时用它，不建聊天窗口
         self._entries: list[Entry] = []
+        #: 这张画面是从整张画布上裁出来的哪一块：(中心往右、往上各多少画布宽, 宽占画布多少)
+        self._crop = FULL
         self.handle = 0
         self.dirty = True
         self._shown = False
@@ -191,6 +196,7 @@ class VrSpeakerPanel(QObject):
         window, self.window = self.window, None
         board, self.board = self.board, None
         self._entries = []
+        self._crop = FULL
         if board is not None:
             board.deleteLater()
         self._unregister()
@@ -261,10 +267,23 @@ class VrSpeakerPanel(QObject):
         painter = QPainter(image)
         try:
             painter.scale(RENDER_SCALE, RENDER_SCALE)
-            paint(painter, entries, width, height - 4, style)
+            rects = paint(painter, entries, width, height - 4, style)
         finally:
             painter.end()
-        return image
+        # 只把有字幕的那一块传上去：激光按整张图的范围判定，留着空白会挡住手柄
+        bounds = QRectF()
+        for rect in rects:
+            bounds = bounds.united(rect)
+        used = bounds.adjusted(-CROP_PAD, -CROP_PAD, CROP_PAD, CROP_PAD).toAlignedRect()
+        used = used.intersected(QRect(0, 0, width, height))
+        if used.isEmpty():
+            self._crop = FULL
+            return image
+        self._crop = ((used.x() + used.width() / 2 - width / 2) / width,
+                      (height / 2 - used.y() - used.height() / 2) / width,
+                      used.width() / width)
+        return image.copy(QRect(used.x() * RENDER_SCALE, used.y() * RENDER_SCALE,
+                                used.width() * RENDER_SCALE, used.height() * RENDER_SCALE))
 
     def _update_entries(self, placing: bool) -> None:
         """字幕会自己过期：每帧对一下该显示哪几句，变了才重画。"""
@@ -313,13 +332,19 @@ class VrSpeakerPanel(QObject):
         shows = self.window is not None or bool(self._entries)
         preview = self.ctx.speaker_preview and self.board is not None
         visible = self.mode != "off" and shows and (self.listening or placing or preview)
+        image = None
+        if visible and self.dirty and self.clock() - self._drawn_at >= REFRESH_S:
+            crop = self._crop
+            image = self.image()
+            if self._crop != crop:
+                self._placed_mode = ""          # 裁出来的块变了：大小和中心跟着重新摆
         if visible and self._placed_mode != self.mode and not self._place():
             visible = False
         self._pointer(backend, visible)
         if visible and not self._grab_hand and self.mode == "body":
             self._follow()
-        if visible and self.dirty and self.clock() - self._drawn_at >= REFRESH_S:
-            self.submit(self.handle, "speaker", self.image())
+        if visible and image is not None:
+            self.submit(self.handle, "speaker", image)
             self.dirty = False
             self._drawn_at = self.clock()
         if visible != self._shown:
@@ -332,9 +357,23 @@ class VrSpeakerPanel(QObject):
         width = float(self.ctx.settings.vr_speaker_width)
         return min(2.0, width * SUBTITLE_WIDEN) if self.board is not None else width
 
+    @property
+    def shown_width(self) -> float:
+        """实际传上去那一块有多宽（米）。"""
+        return self.width * self._crop[2]
+
+    def _cropped(self, matrix: list[list[float]]) -> list[list[float]]:
+        """整张画布的位姿 → 裁出来那一块的位姿。记住的位置一律按整张画布算。"""
+        right, up, _width = self._crop
+        return geometry.compose(matrix, geometry.offset(right * self.width, up * self.width))
+
     def _saved(self, mode: str) -> list[list[float]] | None:
         flat = self.ctx.settings.vr_speaker_pose.get(mode)
-        return [list(flat[i:i + 4]) for i in (0, 4, 8)] if flat else None
+        if not flat:
+            return None
+        matrix = [list(flat[i:i + 4]) for i in (0, 4, 8)]
+        # 拖的时候手腕一拧整块就歪着，字的横笔全是锯齿；手腕上那种本来就跟着手转
+        return matrix if mode == "wrist" else geometry.level(matrix)
 
     def _remember(self, mode: str, matrix: list[list[float]] | None) -> None:
         poses = dict(self.ctx.settings.vr_speaker_pose)
@@ -388,15 +427,12 @@ class VrSpeakerPanel(QObject):
     def _place(self) -> bool:
         backend, mode = self.backend, self.mode
         if mode == "wrist":
-            if not backend.place_on_hand(self.handle, "left", self._offset(mode), self.width):
+            if not backend.place_on_hand(self.handle, "left", self._cropped(self._offset(mode)),
+                                         self.shown_width):
                 return False
         elif mode == "head":
-            saved = self._saved(mode)
-            if saved:
-                backend.place_on_head_at(self.handle, saved, self.width)
-            else:
-                distance, drop, side = self._default_place("head")
-                backend.place_on_head(self.handle, self.width, distance, drop, side)
+            backend.place_on_head_at(self.handle, self._cropped(self._offset(mode)),
+                                     self.shown_width)
         else:
             if mode == "world" and not self._saved(mode) and self._world is None:
                 hmd, _hands = backend.poses()
@@ -407,7 +443,7 @@ class VrSpeakerPanel(QObject):
             matrix = self._current(mode)
             if matrix is None:
                 return False
-            backend.place_absolute(self.handle, matrix, self.width)
+            backend.place_absolute(self.handle, self._cropped(matrix), self.shown_width)
         backend.set_alpha(self.handle, 1.0)
         self._placed_mode = mode
         return True
@@ -430,7 +466,7 @@ class VrSpeakerPanel(QObject):
             self._turning = abs(diff) > math.radians(BODY_SETTLE_DEG)
         matrix = self._current("body")
         if matrix is not None:
-            self.backend.place_absolute(self.handle, matrix, self.width)
+            self.backend.place_absolute(self.handle, self._cropped(matrix), self.shown_width)
 
     # ---------- 拖动 ----------
     def _pointer(self, backend: Any, visible: bool) -> None:
@@ -447,19 +483,21 @@ class VrSpeakerPanel(QObject):
         hand = backend.hand_matrices().get(self._grab_hand)
         if hand is not None:
             self._grab_world = geometry.compose(hand, self._grab_offset)
-            backend.place_absolute(self.handle, self._grab_world, self.width)
+            backend.place_absolute(self.handle, self._cropped(self._grab_world),
+                                   self.shown_width)
 
     def _grab(self) -> None:
         """按下了：哪只手正指着窗口，就让窗口跟着那只手走。"""
         world = self._current(self.mode)
         if world is None:
             return
+        center = self._cropped(world)
         best, hand_name = math.cos(math.radians(45)), ""
         for name, matrix in self.backend.aim_matrices().items():
             if matrix is None or (self.mode == "wrist" and name == "left"):
                 continue                        # 挂在左手上的窗口只能用右手拖
             origin, aim = geometry.pointer_ray(matrix)
-            to = [world[i][3] - origin[i] for i in range(3)]
+            to = [center[i][3] - origin[i] for i in range(3)]
             length = math.sqrt(sum(v * v for v in to)) or 1.0
             score = sum(aim[i] * to[i] for i in range(3)) / length
             if score > best:

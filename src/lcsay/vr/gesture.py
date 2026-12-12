@@ -1,7 +1,7 @@
 """手柄手势：手抬到耳边或额头前 + 扳机。纯判定，喂位置和扳机状态，吐事件。
 
 - 耳边 + 扳机：开始 / 结束说话（主热键）
-- 额头前 + 扳机：VR 里框选翻译
+- 额头前扣住扳机约半秒：VR 里框选翻译（随手扣一下不算：摸头、贴脸时手常在这儿）
 - 头顶上方 + 扳机：在游戏里叫出 / 收起软件窗口
 - 双手靠拢扣住扳机再拉开 / 分开扣住再合拢：同上，拉开时两手距离决定窗口大小
 
@@ -25,6 +25,8 @@ TOP_RADIUS = 0.2
 #: 离开判定圈比进入宽这么多倍：手在边界上轻微晃动不会反复进出
 EXIT_RATIO = 1.3
 COOLDOWN_S = 0.8
+#: 额头前要扣住扳机这么久才算
+BROW_HOLD_S = 0.5
 
 ENTER = "enter"                # 手刚进到判定圈（给一下震动，让人知道扣扳机有效了）
 FIRE = "fire"                  # 在判定圈里扣下了扳机
@@ -87,6 +89,7 @@ class EarGesture:
         self.top_radius = float(top_radius)
         self.zone: dict[str, str | None] = dict.fromkeys(HANDS, None)
         self._pressed = dict.fromkeys(HANDS, False)
+        self._brow_since: dict[str, float | None] = dict.fromkeys(HANDS, None)
         self._last_fire = -math.inf
 
     @property
@@ -94,9 +97,14 @@ class EarGesture:
         """哪只手在耳边。"""
         return {hand: zone == EAR for hand, zone in self.zone.items()}
 
+    def holding(self, hand: str) -> bool:
+        """这只手正在额头前扣着、还没到时间：这下扳机先别给别处用。"""
+        return self._brow_since[hand] is not None
+
     def reset(self) -> None:
         self.zone = dict.fromkeys(HANDS, None)
         self._pressed = dict.fromkeys(HANDS, False)
+        self._brow_since = dict.fromkeys(HANDS, None)
 
     def _zone(self, hmd: Matrix34, position: Vec3, current: str | None) -> str | None:
         best: tuple[float, str] | None = None
@@ -114,7 +122,7 @@ class EarGesture:
 
     def update(self, hmd: Matrix34 | None, hands: Mapping[str, Vec3 | None],
                triggers: Mapping[str, bool], now: float) -> list[GestureEvent]:
-        """只认扳机的「按下那一刻」：先扣着扳机再抬手不会触发。"""
+        """只认在判定圈里扣下的扳机：先扣着扳机再抬手不会触发。额头那个圈要扣住不放。"""
         events: list[GestureEvent] = []
         for hand in HANDS:
             position = hands.get(hand)
@@ -122,13 +130,26 @@ class EarGesture:
             edge = pressed and not self._pressed[hand]
             self._pressed[hand] = pressed
             if hmd is None or position is None:     # 跟踪丢了：当作不在判定圈里
-                self.zone[hand] = None
+                self.zone[hand] = self._brow_since[hand] = None
                 continue
             zone = self._zone(hmd, position, self.zone[hand])
             if zone is not None and zone != self.zone[hand]:
                 events.append(GestureEvent(ENTER, hand, zone))
             self.zone[hand] = zone
+            fire = False
             if zone is not None and edge and now - self._last_fire >= COOLDOWN_S:
+                if zone == BROW:
+                    self._brow_since[hand] = now
+                else:
+                    fire = True
+            since = self._brow_since[hand]
+            if since is not None:
+                if not pressed or zone != BROW:     # 松手或挪开了：不算
+                    self._brow_since[hand] = None
+                elif now - since >= BROW_HOLD_S:
+                    self._brow_since[hand] = None
+                    fire = True
+            if fire and zone is not None:
                 self._last_fire = now
                 events.append(GestureEvent(FIRE, hand, zone))
         return events

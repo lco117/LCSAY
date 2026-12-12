@@ -13,7 +13,7 @@ import sys
 from pathlib import Path
 from typing import Any
 
-from .frame import pitched
+from .frame import pitched, trimmed
 
 log = logging.getLogger("vr.api")
 
@@ -52,6 +52,9 @@ class OpenVrBackend:
         self._aim = 0
         self._sources: dict[str, int] = {}
         self._action_sets: Any = None
+        #: 用户微调射线的角度（度）：(往上, 往外)。往外 = 右手偏右、左手偏左
+        self.aim_trim = (0.0, 0.0)
+        self._aim_source: bool | None = None    # 上次射线用的是不是指尖姿态（只为记日志）
 
     # ---------- 连接 ----------
     def connect(self, action_manifest: Path, app_manifest_dir: Path) -> None:
@@ -180,6 +183,14 @@ class OpenVrBackend:
         手势要看扳机时由 `triggers()` 刷新动作状态；没绑到姿态（旧的自定义绑定）就拿
         手柄原始朝向下压一个固定角度顶上。
         """
+        up, out = self.aim_trim
+        found = self._tip_matrices()
+        if not (up or out):
+            return found
+        return {hand: None if m is None else trimmed(m, up, out if hand == "right" else -out)
+                for hand, m in found.items()}
+
+    def _tip_matrices(self) -> dict[str, list[list[float]] | None]:
         raw = self.hand_matrices()
         if self.input is None:
             return {hand: None if m is None else pitched(m, FALLBACK_TILT_DEG)
@@ -196,7 +207,12 @@ class OpenVrBackend:
             except Exception as exc:            # noqa: BLE001 - 退回固定角度
                 log.debug("读指尖姿态失败：%s", exc)
                 data = None
-            if data is not None and data.bActive and data.pose.bPoseIsValid:
+            tip = bool(data is not None and data.bActive and data.pose.bPoseIsValid)
+            if tip != self._aim_source:
+                self._aim_source = tip
+                log.info("VR 射线：%s", "用的是指尖姿态" if tip
+                         else f"没拿到指尖姿态，手柄朝向下压 {FALLBACK_TILT_DEG:.0f} 度顶上")
+            if tip:
                 m = data.pose.mDeviceToAbsoluteTracking
                 found[hand] = [[float(m[r][c]) for c in range(4)] for r in range(3)]
             else:
