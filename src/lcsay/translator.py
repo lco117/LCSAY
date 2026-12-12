@@ -527,7 +527,9 @@ class LLMTranslator:
                 log.info("翻译连接被对端踢掉（%s），重连重试一次", type(exc).__name__)
                 attempts, started = 2, time.monotonic()
                 data = self._post(kwargs)
-        except Exception:
+        except Exception as exc:
+            if getattr(self._reason, "status", None) == "none":
+                self._reason.status = request_stats.failure(exc)
             self._count(attempts, ok=False)
             raise
         self._count(attempts, ok=True, seconds=time.monotonic() - started)

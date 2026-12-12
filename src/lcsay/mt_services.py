@@ -111,7 +111,7 @@ class ServiceTranslator:
             except Exception as exc:
                 if attempt or not _is_disconnect(exc):
                     if counted:
-                        self._count(attempt + 1, "none", ok=False)
+                        self._count(attempt + 1, request_stats.failure(exc), ok=False)
                     raise TranslatorError(self._scrub(f"翻译请求失败：{exc}")) from exc
                 self.reconnects += 1
         seconds = time.monotonic() - started

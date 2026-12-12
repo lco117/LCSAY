@@ -35,10 +35,21 @@ def bucket(seconds: float) -> str:
     return next((f"{limit}s" for limit in BUCKETS if seconds <= limit), "more")
 
 
+def failure(exc: BaseException) -> str:
+    """没拿到状态码时是哪一类：`connect` 连不上、`timeout` 连上了但没等到回复、`none` 其它。"""
+    import httpx
+
+    if isinstance(exc, (httpx.ConnectError, httpx.ConnectTimeout)):
+        return "connect"
+    if isinstance(exc, httpx.TimeoutException):
+        return "timeout"
+    return "connect" if isinstance(exc, httpx.TransportError) else "none"
+
+
 def record(endpoint: tuple[str, str, str], attempts: int, status: str, ok: bool,
            seconds: float = 0.0) -> None:
     """一次请求连同它的自动重试：`attempts` 次尝试，`status` 是最后一次的 HTTP 状态码
-    （`none` = 没拿到状态码；`200` 配 `ok=False` = 回来的内容用不了）。"""
+    （没拿到状态码时见 `failure`；`200` 配 `ok=False` = 回来的内容用不了）。"""
     with _lock:
         row = _rows.setdefault(endpoint, {"calls": 0, "failed": 0,
                                           "failedStatus": {}, "durations": {}})
