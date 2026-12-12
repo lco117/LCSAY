@@ -189,7 +189,8 @@ def _seed_sounds(home: Path) -> list[dict]:
 
 def _rules(lang: str) -> list[dict]:
     """规则区的示例。"""
-    word, tail = {"zh": ("退下", "哈哈哈"), "ja": ("ないしょ", "ウケる")}.get(lang, ("secret", "haha"))
+    words = {"zh": ("退下", "哈哈哈"), "ja": ("ないしょ", "ウケる")}
+    word, tail = words.get(lang, ("secret", "haha"))
     return [{"where": "src", "find": word, "action": "skip", "text": ""},
             {"where": "src", "find": tail, "action": "append", "text": " www"}]
 
@@ -375,6 +376,8 @@ def main() -> int:
     painter.fillRect(backdrop.rect(), shade)
     subtitles.render(painter, QPoint(), renderFlags=QWidget.RenderFlag.DrawChildren)
     painter.end()
+    keep = min(960, backdrop.width())                   # 两边空着的部分裁掉
+    backdrop = backdrop.copy((backdrop.width() - keep) // 2, 0, keep, backdrop.height())
     if not backdrop.save(str(out / f"subtitle{suffix}.png")):
         raise OSError("写不出字幕图")
     print(f"write subtitle{suffix}.png")
