@@ -187,7 +187,7 @@ class Heatmap(Chart):
             painter.setBrush(QColor(color))
             painter.drawRoundedRect(rect, 3, 3)
 
-    def tip_at(self, x: float, y: float) -> str:
+    def day_tip(self, x: float, y: float) -> str:
         for rect, day, count, seconds in self._cells():
             if rect.contains(x, y):
                 return tr("{date}：{n} 句，说话 {m} 分钟", date=day.isoformat(), n=count,
@@ -196,7 +196,7 @@ class Heatmap(Chart):
 
     def mouseMoveEvent(self, event: QMouseEvent) -> None:
         at = event.position()
-        tip = self.tip_at(at.x(), at.y())
+        tip = self.day_tip(at.x(), at.y())
         if tip:
             QToolTip.showText(event.globalPosition().toPoint(), tip, self)
         else:
