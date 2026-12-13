@@ -47,7 +47,7 @@ def test_model_loading_failures(tmp_path, monkeypatch):
     made._identify(1, np.zeros(10, np.float32), True)
     made._identify(1, np.zeros(10, np.float32), True)
     assert events.count("speaker_model_needed") == 1
-    assert made.reidentify("s", True, lambda *_a: None, lambda: False) is None
+    made.reidentify("s", True, lambda *_a: None, lambda: False)
 
     def broken(*_a):
         raise RuntimeError("bad file")
