@@ -70,10 +70,15 @@ def move_button(ctx: AppContext, parent: QWidget, key: Callable[[], str],
             return
         which = key()
         choices = [("选择文件夹…", "pick", "primary"), ("取消", "", "")]
-        if model_move.is_custom(which):
-            choices.insert(1, ("搬回默认位置", "back", ""))
-        message = tr("现在的位置：{path}", path=str(model_move.folder(which))) + "\n\n" + tr(
-            "选一个文件夹，模型会搬到它下面对应的子文件夹里。正在用的模型会先卸掉。搬到软件目录之外的文件，卸载软件时不会一起删。移动硬盘没插时会显示未下载。")
+        external = model_move.outside(which)
+        if external is not None:
+            message = tr("现在用的文件：{path}", path=str(external)) + "\n\n" + tr(
+                "它不在软件自己的模型文件夹里（别的程序下载的，或以前留下的）。选一个文件夹，会复制一份到它下面对应的子文件夹里，原文件不删。正在用的模型会先卸掉。复制到软件目录之外的文件，卸载软件时不会一起删。")
+        else:
+            if model_move.is_custom(which):
+                choices.insert(1, ("搬回默认位置", "back", ""))
+            message = tr("现在的位置：{path}", path=str(model_move.folder(which))) + "\n\n" + tr(
+                "选一个文件夹，模型会搬到它下面对应的子文件夹里。正在用的模型会先卸掉。搬到软件目录之外的文件，卸载软件时不会一起删。移动硬盘没插时会显示未下载。")
         ctx.host.choice(tr("更改模型位置"), message, choices, on_done=lambda v: pick(which, v))
 
     def pick(which: str, value: object) -> None:
@@ -91,7 +96,8 @@ def move_button(ctx: AppContext, parent: QWidget, key: Callable[[], str],
         release()
         cancel = threading.Event()
         state: dict = {"percent": 0}
-        dialog = QProgressDialog(tr("正在移动模型…"), tr("取消"), 0, 100, parent.window())
+        doing = "正在移动模型…" if model_move.outside(which) is None else "正在复制模型…"
+        dialog = QProgressDialog(tr(doing), tr("取消"), 0, 100, parent.window())
         dialog.setWindowTitle(tr("更改模型位置"))
         dialog.setMinimumDuration(0)
         dialog.setAutoClose(False)
@@ -131,6 +137,8 @@ def move_button(ctx: AppContext, parent: QWidget, key: Callable[[], str],
                 ctx.flash(tr("已取消，模型还在原来的位置"))
             elif state["result"].leftover:
                 ctx.flash(tr("已搬好；原位置有文件删不掉，重启软件后可以手动删"))
+            elif state["result"].copied:
+                ctx.flash(tr("已复制过去；原来那份还留着"))
             else:
                 ctx.flash(tr("模型位置已更改"))
             after()

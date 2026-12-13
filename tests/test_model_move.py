@@ -57,3 +57,24 @@ def test_missing_folder_is_not_recreated_or_redownloaded(home):
     with pytest.raises(OSError):
         ocr_models.download()
     assert not (home / "usb" / "ocr").exists()
+
+
+def test_model_found_elsewhere_is_copied_and_kept(home, monkeypatch):
+    """模型在 HuggingFace 缓存里：复制到选的位置，原件不动。"""
+    from lcsay import models
+
+    cache = home / "nohome" / ".cache" / "huggingface" / "hub"
+    there = cache / "models--handy-computer--Qwen3-ASR-0.6B-gguf" / "snapshots" / "abc"
+    there.mkdir(parents=True)
+    (there / models.QWEN3_FILE).write_bytes(b"a" * 100)
+    monkeypatch.setattr(models, "QWEN3_MIN_VALID", 10)
+    monkeypatch.setattr("pathlib.Path.home", lambda: home / "nohome")
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(models, "__file__", str(home / "a" / "b" / "models.py"))
+
+    assert model_move.outside("asr") == there / models.QWEN3_FILE
+    result = model_move.move("asr", home / "盘")
+    assert result.copied and result.moved == 1
+    assert (there / models.QWEN3_FILE).is_file()
+    assert models.qwen3_path() == home / "盘" / "qwen3-asr" / models.QWEN3_FILE
+    assert model_move.outside("asr") is None
