@@ -1248,6 +1248,8 @@ class Settings:
             self.tts_fish_model = "s2.1-pro-free"
         self.tts_rate = _clampf(self.tts_rate, 0.5, 2.0)
         self.tts_volume = _clampf(self.tts_volume, 0.05, 1.0)
+        if not self.vrchat_roster_enabled:          # 进出记录依附于房间名单
+            self.vrchat_events_enabled = False
 
     def apply_first_run_languages(self, ui_lang: str) -> bool:
         """第一次进向导时，把三条通道的语言对按界面语言定下来。

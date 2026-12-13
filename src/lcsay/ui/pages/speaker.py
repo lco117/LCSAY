@@ -47,7 +47,7 @@ class SpeakerPage(Page):
         self.body.addWidget(self.speaker_id.model_card)
         self.body.addWidget(self.speaker_id.room_card)
         self.anchors["voice_id"] = self.speaker_id.form.widgets["speaker_id_enabled"]
-        self.anchors["roster"] = self.speaker_id.events_switch
+        self.anchors["roster"] = self.speaker_id.roster_switch
         self._build_window()
         self.body.addStretch(1)
         self.speaker.listening_changed.connect(self._on_listening)
