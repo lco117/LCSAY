@@ -119,7 +119,7 @@ class TranslatePage(Page):
         card = Card("语言", parent=self)
         form = FormBuilder(ctx, card.grid, card)
         # 源语言 → 目标语言 + 添加语言
-        self.source_combo = form.combo("source_lang", None, lang_options(False),
+        self.source_combo = form.combo("source_lang", None, lang_options(True),
                                        translate=False, width=150, search=True)
         self.target_combo = form.combo("target_lang", None, lang_options(False),
                                        translate=False, width=150, search=True)

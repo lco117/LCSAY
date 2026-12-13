@@ -1069,7 +1069,7 @@ class Settings:
         if not isinstance(self.custom_langs, str):
             self.custom_langs = ""
         refresh_languages(self.custom_langs)
-        if self.source_lang not in LANG_NAMES:
+        if self.source_lang not in ("auto", *LANG_NAMES):
             self.source_lang = "zh"
         if self.target_lang not in LANG_NAMES:
             self.target_lang = "ja"

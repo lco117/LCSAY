@@ -317,7 +317,7 @@ def test_language_combos_write_settings(qtbot, ctx):
     win, page = _home(qtbot, ctx)
     changed: list[str] = []
     ctx.settings_changed.connect(changed.append)
-    assert page.mic_card.source.findData("auto") < 0           # 麦克风源语言没有「自动」
+    assert page.mic_card.source.findData("auto") == 0          # 两路的源语言都能选「自动」
     assert page.speaker_card.source.findData("auto") == 0
     page.mic_card.target.setCurrentIndex(page.mic_card.target.findData("en"))
     page.speaker_card.source.setCurrentIndex(page.speaker_card.source.findData("ja"))

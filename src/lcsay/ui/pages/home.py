@@ -600,7 +600,8 @@ class HomePage(Page):
         for card, prefix in ((self.mic_card, ""), (self.speaker_card, "speaker_")):
             for combo, side in ((card.source, "source"), (card.target, "target")):
                 key = f"{prefix}{side}_lang"
-                _fill(combo, lang_options(key == "speaker_source_lang", with_code=False))
+                auto = key in ("source_lang", "speaker_source_lang")
+                _fill(combo, lang_options(auto, with_code=False))
                 combo.currentIndexChanged.connect(
                     lambda i, c=combo, k=key: self._on_choice(k, c.itemData(i)))
         _fill(self.mic_card.target2, lang_options(False, with_code=False))
