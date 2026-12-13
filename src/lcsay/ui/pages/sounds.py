@@ -405,8 +405,10 @@ class SoundsPage(Page):
         holder.setLayout(self.list_box)
         # 管全部音效的两项放在列表上头，和行里「只管这一条」的喇叭分开
         self.list_form = FormBuilder(self.ctx, self.list_card.grid, self.list_card)
-        self.list_form.slider("soundpad_volume", "总音量", 0.05, 1.0, 0.05,
-                              lambda v: f"{round(v * 100)}%").hover_wheel = True
+        master = self.list_form.slider("soundpad_volume", "总音量", 0.05, 1.0, 0.05,
+                                       lambda v: f"{round(v * 100)}%")
+        master.hover_wheel = True
+        master.valueChanged.connect(lambda _v: self._apply_volume())    # 设置先写好了
         self.list_form.check("soundpad_normalize", "响度对齐")
         self.list_form.add_full(holder)
         self.body.addWidget(self.list_card)
@@ -501,6 +503,11 @@ class SoundsPage(Page):
         pop.move(corner.x() - pop.width(), corner.y())
         pop.show()
         pop.button._start()
+
+    def _apply_volume(self) -> None:
+        pad = self.ctx.soundpad() if self.ctx.soundpad is not None else None
+        if pad is not None:
+            pad.apply_volume()
 
     def _set_volume(self, ident: str, value: float) -> None:
         items = self.ctx.settings.soundpad_items

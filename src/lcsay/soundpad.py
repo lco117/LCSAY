@@ -362,6 +362,16 @@ class SoundPad:
         for voice in self._of(ident):
             voice.volume = master * clamp_volume(volume) * voice.gain
 
+    def apply_volume(self) -> None:
+        """总音量拖动了：正在放的（和暂停着的）全部跟着变。"""
+        items = getattr(self._settings(), "soundpad_items", [])
+        with self._lock:
+            playing = {v.ident for v in self._voices if not v.done}
+        for ident in playing:
+            item = find(items, ident)
+            if item is not None:
+                self.set_volume(ident, item.get("volume", 1.0))
+
     def _make_way(self, ident: str) -> None:
         """要出声的是 ident：别的暂停住；它自己上一遍收掉，从头放。"""
         with self._lock:

@@ -237,6 +237,19 @@ def test_missing_file_is_detected_and_a_bad_decode_is_reported():
     assert "鼓" in errors[0]
 
 
+def test_master_volume_reaches_sounds_already_playing():
+    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓", "volume": 0.5}],
+                 soundpad_output="X", soundpad_monitor=False, soundpad_volume=1.0)
+    pad, streams = make_pad(s)
+    assert pad.play("a")
+    assert wait(lambda: len(streams) == 1)
+    s.soundpad_volume = 0.5
+    pad.apply_volume()
+    out = np.zeros((240, 2), dtype=np.float32)
+    streams[0].callback(out, 240, None, None)
+    assert np.allclose(out, 0.125)
+
+
 def test_per_sound_volume_is_clamped_multiplied_and_changes_live():
     assert soundpad.clamp_volume(None) == 1.0
     assert soundpad.clamp_volume("坏") == 1.0
