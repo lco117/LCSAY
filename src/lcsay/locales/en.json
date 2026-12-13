@@ -1741,5 +1741,5 @@
  "现在：麦克风「{mic}」正在送到 {out}；同声传译关着，没有朗读。": "Now: mic “{mic}” is being sent to {out}; interpreting is off, so no speech.",
  "现在：麦克风「{mic}」和朗读正在送到 {out}。": "Now: mic “{mic}” and the speech are being sent to {out}.",
  "现在：只有朗读送到 {out}。原声本软件不送，麦克风照常用于识别。": "Now: only the speech goes to {out}. This app doesn’t send your voice; the mic is still used for recognition.",
- "Edge 在线识别不能自动判断语言：源语言选「自动」时按中文识别。要自动请换回 Qwen3-ASR。": "Edge online recognition can’t detect the language: with “Auto” it recognizes Chinese. Switch back to Qwen3-ASR for auto detection."
+ "Edge 在线识别不能自动判断语言：语言下拉里不提供「自动」，原先选了自动的按中文识别。": "Edge online recognition can’t detect the language, so the dropdowns offer no “Auto”; anything set to Auto is recognized as Chinese."
 }

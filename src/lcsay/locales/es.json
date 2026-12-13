@@ -1741,5 +1741,5 @@
  "现在：麦克风「{mic}」正在送到 {out}；同声传译关着，没有朗读。": "Ahora: el micrófono «{mic}» va a {out}; interpretación apagada, sin lectura.",
  "现在：麦克风「{mic}」和朗读正在送到 {out}。": "Ahora: el micrófono «{mic}» y la lectura van a {out}.",
  "现在：只有朗读送到 {out}。原声本软件不送，麦克风照常用于识别。": "Ahora: solo la lectura va a {out}. Tu voz no se envía; el micrófono sigue sirviendo para reconocer.",
- "Edge 在线识别不能自动判断语言：源语言选「自动」时按中文识别。要自动请换回 Qwen3-ASR。": "El reconocimiento en línea de Edge no detecta el idioma: con «Automático» reconoce chino. Para la detección automática vuelve a Qwen3-ASR."
+ "Edge 在线识别不能自动判断语言：语言下拉里不提供「自动」，原先选了自动的按中文识别。": "El reconocimiento en línea de Edge no detecta el idioma, así que no ofrece «Automático»; lo que estaba en automático se reconoce como chino."
 }
