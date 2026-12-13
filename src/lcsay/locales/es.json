@@ -1738,5 +1738,8 @@
  "启用中，点一下停用": "Activado, clic para desactivar",
  "已停用，点一下启用": "Desactivado, clic para activar",
  "编号就是优先级：几个判定区叠在一起、按键又一样时，排在前面的触发。按住一行上下拖可以改顺序。": "El número es la prioridad: si las zonas se solapan y usan el mismo botón, actúa la que está antes. Arrastra una fila para reordenar.",
- "「{a}」和「{b}」位置和做法一样，只会触发排在前面的那个。": "«{a}» y «{b}» comparten lugar y gesto; solo actúa la que está antes."
+ "「{a}」和「{b}」位置和做法一样，只会触发排在前面的那个。": "«{a}» y «{b}» comparten lugar y gesto; solo actúa la que está antes.",
+ "正交": "Ortográfica",
+ "切换正交 / 透视": "Alternar ortográfica / perspectiva",
+ "已停用 {n} 条": "{n} desactivados"
 }
