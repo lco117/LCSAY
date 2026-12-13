@@ -1722,5 +1722,13 @@
  "胶囊": "Cápsula",
  "滑动方向": "Dirección",
  "时间阈值": "Umbral de tiempo",
- "距离阈值": "Umbral de distancia"
+ "距离阈值": "Umbral de distancia",
+ "① 做什么": "① Qué hace",
+ "② 怎么按": "② Cómo se activa",
+ "③ 在哪里": "③ Dónde",
+ "编辑 VR 快捷键": "Editar atajos de VR",
+ "快捷键清单": "Atajos",
+ "编辑快捷键…": "Editar atajos…",
+ "另有 {n} 条停用": "{n} más desactivados",
+ "没有启用的快捷键": "No hay atajos activados"
 }

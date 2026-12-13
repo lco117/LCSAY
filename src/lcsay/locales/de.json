@@ -1722,5 +1722,13 @@
  "胶囊": "Kapsel",
  "滑动方向": "Wischrichtung",
  "时间阈值": "Zeitschwelle",
- "距离阈值": "Distanzschwelle"
+ "距离阈值": "Distanzschwelle",
+ "① 做什么": "① Was passiert",
+ "② 怎么按": "② Wie auslösen",
+ "③ 在哪里": "③ Wo",
+ "编辑 VR 快捷键": "VR-Kürzel bearbeiten",
+ "快捷键清单": "Kürzel",
+ "编辑快捷键…": "Kürzel bearbeiten…",
+ "另有 {n} 条停用": "{n} weitere deaktiviert",
+ "没有启用的快捷键": "Keine Kürzel aktiv"
 }

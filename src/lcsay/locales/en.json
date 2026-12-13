@@ -1722,5 +1722,13 @@
  "胶囊": "Capsule",
  "滑动方向": "Swipe direction",
  "时间阈值": "Time threshold",
- "距离阈值": "Distance threshold"
+ "距离阈值": "Distance threshold",
+ "① 做什么": "① What it does",
+ "② 怎么按": "② How to trigger",
+ "③ 在哪里": "③ Where",
+ "编辑 VR 快捷键": "Edit VR shortcuts",
+ "快捷键清单": "Shortcuts",
+ "编辑快捷键…": "Edit shortcuts…",
+ "另有 {n} 条停用": "{n} more turned off",
+ "没有启用的快捷键": "No shortcuts are on"
 }
