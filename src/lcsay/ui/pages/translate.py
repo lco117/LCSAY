@@ -32,7 +32,7 @@ from ...settings import (
     refresh_languages,
 )
 from ..context import AppContext
-from ..forms import Card, FormBuilder, hbox, lang_options, with_help
+from ..forms import AutoOption, Card, FormBuilder, hbox, lang_options, with_help
 from ..widgets.controls import Combo
 from ..widgets.model_files import delete_button, move_button, path_label, path_row, show_path
 from ..widgets.search_popup import SearchCombo
@@ -125,6 +125,7 @@ class TranslatePage(Page):
                                        translate=False, width=150, search=True)
         for combo in (self.source_combo, self.target_combo):
             combo.setMinimumWidth(120)          # 窗口最小时和「添加语言」挤在一行也放得下
+        AutoOption(ctx, self.source_combo, "source_lang", f"auto {tr('自动')}")
         add_lang = QPushButton(tr("添加语言"), self)
         add_lang.setProperty("kind", "ghost")
         add_lang.clicked.connect(self._add_custom_language)

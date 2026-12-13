@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QObject, QSize, Qt
 from PySide6.QtGui import QColor, QTextLayout, QTextOption
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -167,6 +167,36 @@ def settle_layout() -> None:
 
 _settling = False
 _PASSES = 4
+
+
+class AutoOption(QObject):
+    """识别语言下拉里的「自动」：识别后端能自己判断语言时才有这一项。
+
+    Edge 在线识别必须指定语言。原先选了自动的不改设置，这期间显示它实际用的中文，
+    换回别的后端还是自动。
+    """
+
+    def __init__(self, ctx: AppContext, combo: Combo, key: str, label: str) -> None:
+        super().__init__(combo)
+        self.ctx, self.combo, self.key, self.label = ctx, combo, key, label
+        ctx.saved.connect(self.sync)
+        ctx.settings_changed.connect(self.sync)
+        self.sync()
+
+    def sync(self, _key: str = "") -> None:
+        settings, combo = self.ctx.settings, self.combo
+        allowed = settings.asr_backend != "edge"
+        at = combo.findData("auto")
+        value = getattr(settings, self.key)
+        if value == "auto" and not allowed:
+            value = "zh"
+        combo.blockSignals(True)
+        if allowed and at < 0:
+            combo.insertItem(0, self.label, "auto")
+        elif not allowed and at >= 0:
+            combo.removeItem(at)
+        combo.setCurrentIndex(max(0, combo.findData(value)))
+        combo.blockSignals(False)
 
 
 class Card(QFrame):

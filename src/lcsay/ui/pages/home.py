@@ -60,7 +60,7 @@ from ...ui_common import (
 from .. import icons
 from ..context import AppContext
 from ..controllers import ensure_controllers
-from ..forms import lang_options
+from ..forms import AutoOption, lang_options
 from ..theme import Tokens, current_tokens
 from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
@@ -604,6 +604,8 @@ class HomePage(Page):
                 _fill(combo, lang_options(auto, with_code=False))
                 combo.currentIndexChanged.connect(
                     lambda i, c=combo, k=key: self._on_choice(k, c.itemData(i)))
+                if auto:
+                    AutoOption(self.ctx, combo, key, tr("自动"))
         _fill(self.mic_card.target2, lang_options(False, with_code=False))
         self.mic_card.target2.currentIndexChanged.connect(
             lambda i: self._on_choice("second_target_lang", self.mic_card.target2.itemData(i)))

@@ -13,7 +13,7 @@ from ...pin_model import PinStyle, default_size
 from ...ui_common import OVERLAY_THEME_LABELS
 from ..context import AppContext
 from ..controllers import ensure_controllers
-from ..forms import Card, FormBuilder, hbox, lang_options
+from ..forms import AutoOption, Card, FormBuilder, hbox, lang_options
 from ..widgets.controls import Combo
 from ..widgets.record_badge import RecordBadge
 from ..widgets.speaker_device import ToneButton, app_label, device_scan, speaker_combo
@@ -87,6 +87,7 @@ class SpeakerPage(Page):
         form.add_row("", self.speaker_device_label)
         source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
                             width=150, search=True)
+        AutoOption(self.ctx, source, "speaker_source_lang", f"auto {tr('自动')}")
         target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
                             width=150, search=True)
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
