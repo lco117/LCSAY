@@ -67,8 +67,10 @@ def feed_pin(window: PinWindow | PinFeed, name: str, payload: object,
     if name in ("published", "untranslated"):       # 麦克风那一路：开了才收，打字发的不算
         if not (mine and data.get("channel") == "mic" and not data.get("typed")):
             return False
+        notes = data.get("window") or {}
         window.add_mine(str(data.get("src") or ""), str(data.get("dst") or ""),
-                        str(data.get("roman") or ""), data.get("ts"))
+                        str(notes.get("roman") or ""), data.get("ts"),
+                        str(notes.get("src_roman") or ""), bool(notes.get("inline")))
     elif name == append:
         # 译文补在它那一句 ASR 下面（不是简单追加到末尾）
         window.set_translation(str(data.get("text") or ""), dict(data.get("meta") or {}))

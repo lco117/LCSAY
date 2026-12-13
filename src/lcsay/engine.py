@@ -371,6 +371,8 @@ class Engine:
             "typed": typed,
         }
         item["roman"] = self._roman(dst, channel)
+        if channel == "mic" and not typed:
+            item["window"] = self._window_roman(src, dst)
         self.recent = ([*self.recent, item])[-200:]
         if channel == "mic" and not typed:    # 粘贴出去的只能是我自己说的话
             self._session_pairs.append((dst, src))
@@ -432,6 +434,15 @@ class Engine:
         except Exception as exc:  # noqa: BLE001 - 拼音失败不能连累译文
             log.warning("生成注音失败：%s", exc)
             return ""
+
+    def _window_roman(self, src: str, dst: str) -> dict:
+        """扬声器窗口把我这句也显示进去时带的注音。"""
+        try:
+            spoken, translated, inline = romanize.for_window_mine(self.settings(), src, dst)
+        except Exception as exc:  # noqa: BLE001 - 注音失败不能连累译文
+            log.warning("生成注音失败：%s", exc)
+            return {}
+        return {"src_roman": spoken, "roman": translated, "inline": inline}
 
     def _source_roman(self, text: str, channel: str) -> str:
         try:
@@ -1439,6 +1450,7 @@ class Engine:
     def _on_untranslated(self, src: str, meta: dict) -> None:
         """麦克风那句没翻出来、原文已经交给出口：给控制页记一条。"""
         self.emit("untranslated", {
+            "window": self._window_roman(src, src),
             "dst": "", "src": src, "channel": "mic", "ts": time.time(),
             "stt_ms": meta.get("stt_ms"), "translate_ms": None,
             "chatbox": list(meta.get("chatbox") or []), "untranslated": True,

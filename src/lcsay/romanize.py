@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import copy
 import math
 import re
 import threading
@@ -277,6 +278,23 @@ def for_source(cfg: object, channel: str, text: str) -> str:
         annotate = _japanese(cfg)
         return annotate(text) if annotate else ""
     return to_pinyin(text, str(getattr(cfg, "pinyin_overrides", "") or ""))
+
+
+def for_window_mine(cfg: object, src: str, dst: str) -> tuple[str, str, bool]:
+    """扬声器窗口里「我」那一行的注音：(原话的, 译文的, 是否同行)。
+
+    按扬声器窗口自己的开关来（和对方那几行一样），语言换成我说的和我翻成的。
+    """
+    view = copy.copy(cfg)
+    view.speaker_source_lang = getattr(cfg, "source_lang", "")          # type: ignore[attr-defined]
+    view.speaker_target_lang = (getattr(cfg, "target_lang", "")        # type: ignore[attr-defined]
+                                if getattr(cfg, "translate_enabled", True) else "")
+    annotate = None
+    if src != dst and not getattr(cfg, "second_target", ""):
+        annotate = for_channel(view, "speaker")
+    spoken = for_source(view, "speaker", src) if src else ""
+    translated = annotate(dst) if annotate and dst else ""
+    return spoken, str(translated), bool(getattr(cfg, "annotate_inline", False))
 
 
 def for_spoken(cfg: object) -> Callable[[str], str] | None:

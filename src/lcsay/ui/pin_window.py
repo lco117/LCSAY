@@ -273,7 +273,8 @@ class PinFeed(QAbstractListModel):
         self._changed(row)
         return True
 
-    def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None) -> None:
+    def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None,
+                 src_roman: str = "", inline: bool = False) -> None:
         """我自己说的一句：整句连译文一起进来，不参与配对（免得抢了对方那行的译文）。"""
         src, dst = (cap_text(" ".join(split_lines(x))) for x in (src, dst))
         if not (src or dst):
@@ -283,6 +284,7 @@ class PinFeed(QAbstractListModel):
         row = self.add_row(src, dst, ts=ts)
         row.mine, row.speaker, row.speaker_color = True, tr("我"), MINE_COLOR
         row.roman = roman if dst else ""
+        row.src_roman, row.inline = src_roman, inline
         self._changed(row)
 
     # ---------- 实时字幕 ----------
@@ -705,8 +707,9 @@ class PinWindow(QWidget):
         if self.on_mine is not None:
             self.on_mine(self.show_mine)
 
-    def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None) -> None:
-        self.feed.add_mine(src, dst, roman, ts)
+    def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None,
+                 src_roman: str = "", inline: bool = False) -> None:
+        self.feed.add_mine(src, dst, roman, ts, src_roman, inline)
 
     def configure_style(self, tokens: Tokens | None = None) -> None:
         """换主界面主题：只在配色是「自动」时跟着变。"""
