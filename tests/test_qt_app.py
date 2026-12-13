@@ -103,8 +103,8 @@ def test_services_skipped_while_quitting(shell, calls):
 def test_warm_up_thread(shell, monkeypatch, annotate):
     done: list[str] = []
     monkeypatch.setattr(shell.window, "warm_pages", lambda: done.append("pages"))
-    monkeypatch.setattr(app_module.threading, "Thread",
-                        lambda target, **_k: SimpleNamespace(start=target))
+    monkeypatch.setattr(app_module, "threading", SimpleNamespace(
+        Thread=lambda target, **_k: SimpleNamespace(start=target)))
     monkeypatch.setattr("lcsay.ja_dict.tokenizer", lambda: done.append("dict"))
     shell.ctx.settings.ja_bubble_enabled = annotate
     shell._warm_up()
@@ -234,8 +234,8 @@ def test_sent_statistics_label(shell):
 @pytest.mark.parametrize("outcome", ["ok", "reason", "model", "crash"])
 def test_toggle_reports_problems(shell, monkeypatch, outcome):
     posted: list = []
-    monkeypatch.setattr(app_module.threading, "Thread",
-                        lambda target, **_k: SimpleNamespace(start=target))
+    monkeypatch.setattr(app_module, "threading", SimpleNamespace(
+        Thread=lambda target, **_k: SimpleNamespace(start=target)))
     monkeypatch.setattr(shell.ctx.bridge, "post", lambda name, data: posted.append(name))
 
     def toggle():
@@ -263,7 +263,7 @@ def test_quit_closes_everything_once(shell, calls, monkeypatch, restarting):
         def start(self):
             pass
 
-    monkeypatch.setattr(app_module.threading, "Timer", Timer)
+    monkeypatch.setattr(app_module, "threading", SimpleNamespace(Timer=Timer))
     monkeypatch.setattr(shell.app, "quit", lambda: calls.append("app.quit"))
     shell._soundpad = Recorder(calls, "soundpad")
     shell._quick = Recorder(calls, "quick")
@@ -333,7 +333,7 @@ def test_load_fonts_and_app_id(qapp, monkeypatch):
 class FakeShell:
     fail = False
     restarting = False
-    made: list  # noqa: RUF012 - 每个用例重新赋值
+    made: list
 
     def __init__(self, app, verbose, boot):
         if FakeShell.fail:
