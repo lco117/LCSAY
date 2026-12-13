@@ -17,7 +17,7 @@ from ..dialogs.tts_guide import show_tts_guide
 from ..forms import Card, FormBuilder, hbox, lang_options
 from ..mic_watch import mic_text
 from .cable_button import CableInstallButton, cable_credit
-from .controls import Combo, HelpDot
+from .controls import Combo, HelpDot, ToggleSwitch
 from .fish_favorites import FishFavorites
 
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
@@ -47,11 +47,6 @@ READBACK = {"translate_enabled": False, "tts_enabled": True, "tts_target_lang": 
             "tts_learning_mode": False}
 
 
-#: 我的原声送不送给对方：(下拉里的字, 值)
-RAW_VOICE = (("开着同声传译时送给对方", "tts"), ("一直送给对方（关掉同传也送）", "always"),
-             ("不经过本软件（自己用调音软件混音）", "off"))
-
-
 class TtsCard(Card):
     """本卡是开关与状态；`voice_card`、`listen_card`、`advanced` 由页面依次摆在下面。"""
 
@@ -72,12 +67,18 @@ class TtsCard(Card):
         self.hotkey_help = HelpDot(HOTKEYS_TIP, self, stop="", toggle="")
         self.switch_row = _row(self, self.switch, self.hotkey_help, 12, self.guide_btn, -1)
         form.add_full(self.switch_row)
-        #: 原来是「不开同传时也通过」「把麦克风一起送进去」两个开关，说的是同一件事
+        #: 真麦克风经不经过本软件；经过的话，同传关着时还送不送
+        self._outputs: list[str] = []
         self.raw_voice = Combo(self)
-        for label, value in RAW_VOICE:
-            self.raw_voice.addItem(tr(label), value)
+        self.raw_voice.addItem("", True)
+        self.raw_voice.addItem("", False)
         self.raw_voice.currentIndexChanged.connect(lambda _i: self._raw_chosen())
         form.add_row("我的麦克风原声", self.raw_voice)
+        self.raw_always = ToggleSwitch(tr("同声传译关着时也送"), self)
+        self.raw_always.clicked.connect(lambda _on: self._raw_chosen())
+        form.add_full(self.raw_always)
+        self.raw_path = _hint(self)
+        form.add_full(self.raw_path)
         self._show_raw()
         volume = form.slider("tts_volume", "朗读音量", 0.05, 1.0, 0.05,
                              lambda v: f"{round(v * 100)}%", width=200)
@@ -213,9 +214,11 @@ class TtsCard(Card):
         # 一切正常时不说话，缺语音才提示
         self.voice_help.setText("" if voices else tr("电脑里没有这种语言的语音，请先添加。"))
         names = [d["name"] for d in tts_route.wasapi_devices("output")]
+        self._outputs = list(names)
         if s.tts_output and s.tts_output not in names:
             names.append(s.tts_output)
         self._fill(self.output, tr("自动（VB-CABLE）"), [(n, n) for n in names], s.tts_output)
+        self._show_raw()
         if s.tts_engine == "edge":
             self._fill_edge()
             self._list_edge()                   # 选了 Edge 才联网取声音列表
@@ -271,6 +274,7 @@ class TtsCard(Card):
         self._tick()                            # 按状态出现的那几行再收一遍
 
     def _tick(self) -> None:
+        self._show_raw()
         s = self.ctx.settings
         on = bool(s.tts_enabled)
         mic_only = not on and bool(s.mic_passthrough_always)
@@ -363,20 +367,39 @@ class TtsCard(Card):
         self._show_readback()
 
     # ---------- 动作 ----------
+    def _output_name(self) -> str:
+        """实际往哪个设备送（只留前半截名字）。"""
+        name = self.ctx.settings.tts_output or tts_route.default_cable(
+            [{"name": n} for n in self._outputs])
+        return name.split(" (")[0] if name else tr("虚拟声卡（还没装）")
+
     def _show_raw(self, _key: str = "") -> None:
         s = self.ctx.settings
-        value = ("always" if s.mic_passthrough_always
-                 else "tts" if s.tts_passthrough else "off")
+        through = bool(s.tts_passthrough or s.mic_passthrough_always)
+        out = self._output_name()
         self.raw_voice.blockSignals(True)
-        self.raw_voice.setCurrentIndex(self.raw_voice.findData(value))
+        self.raw_voice.setItemText(0, tr("经过本软件，送到 {out}", out=out))
+        self.raw_voice.setItemText(1, tr("不经过本软件（在调音软件里自己混）"))
+        self.raw_voice.setCurrentIndex(0 if through else 1)
         self.raw_voice.blockSignals(False)
+        self.raw_always.setVisible(through)
+        self.raw_always.setChecked(bool(s.mic_passthrough_always))
+        mic = s.mic_device_name or tr("系统默认")
+        if not through:
+            text = tr("你的麦克风不经过本软件，{out} 里只有朗读。", out=out)
+        elif s.mic_passthrough_always:
+            text = tr("你的麦克风「{mic}」→ 本软件 → {out}，朗读也进这里。", mic=mic, out=out)
+        else:
+            text = tr("开着同声传译时：麦克风「{mic}」→ 本软件 → {out}，朗读也进这里。", mic=mic, out=out)  # noqa: E501
+        self.raw_path.setText(text)
 
     def _raw_chosen(self) -> None:
-        value = self.raw_voice.currentData()
+        through = bool(self.raw_voice.currentData())
         s = self.ctx.settings
-        s.tts_passthrough = value != "off"
-        s.mic_passthrough_always = value == "always"
+        s.tts_passthrough = through
+        s.mic_passthrough_always = through and self.raw_always.isChecked()
         self.ctx.schedule_save()
+        self._show_raw()
         self._passthrough()
 
     def _volume_moved(self) -> None:

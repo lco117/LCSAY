@@ -23,7 +23,7 @@ def mic_text(kind: str, name: str) -> tuple[str, str]:
                 tr("VRChat 现在用的麦克风是「{name}」，对方听不到朗读。请在 VRChat 里改成 CABLE Output（VR 和桌面模式的麦克风是分开设置的）。", name=name))  # noqa: E501
     if kind == "silent":
         return (tr("VRChat 麦克风是 CABLE Output，别人可能听不到你"),
-                tr("VRChat 现在用的麦克风是「{name}」，但本软件现在没有往里面送你的声音，对方可能听不到你。请在「同声传译」页把「我的麦克风原声」设成「一直送给对方」，或在 VRChat 里换回真麦克风。", name=name))  # noqa: E501
+                tr("VRChat 现在用的麦克风是「{name}」，但本软件现在没有往里面送你的声音，对方可能听不到你。请在「同声传译」页让「我的麦克风原声」经过本软件并打开「同声传译关着时也送」，或在 VRChat 里换回真麦克风。", name=name))  # noqa: E501
     return "", ""
 
 
