@@ -31,6 +31,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+C` | Pop up the input bar to type instead of talking |
 | `Shift+Alt+Y` | Fix the chat bubble you just sent |
 | `Shift+Alt+Z` | Stop all sound effects that are playing |
+| `Shift+Alt+S` | Switch to the next scene (taken only once a scene is saved) |
 
 To change it: "General & about" → press **Capture** next to the hotkey, hit the combination you want
 (a lone Esc cancels), then press **Apply hotkey**. If another program already owns it, the
@@ -87,6 +88,23 @@ otherwise), nor user files such as `portable.txt`.
 | Speech | Model loaded | Loading, or downloaded but not loaded | Not downloaded or failed to load |
 | Translate | Last translation or connection check succeeded | Checking, or the local model is not running | Last attempt failed |
 | Mic | Selected device is available | Selected device missing; system default will be used | No input device, open failure or stalled capture |
+
+### Scenes: switch a whole set of settings
+
+Japanese with a Japanese voice for one person, original text only for another: set things up once, click
+“＋ Save current settings as a scene” under the chat bubble on Home, and name it. From then on one click on the name
+switches everything. Up to 20 scenes.
+
+- **Saved in a scene**: languages (second language and speaker channel included), translation format and style, whether
+  the chatbox is used, speech (on/off, engine, voice, speed, volume, language, who hears it, learning mode), the speaker
+  channel switch, readings, rules, clipboard and auto-paste.
+- **Shared by all scenes**: microphone, speakers and virtual cable, API keys, translation engine, trigger mode, hotkeys,
+  VR, appearance, subtitle style, recognition model, hotwords, phrases.
+- **Changing a setting** takes effect at once but is not saved into the scene; the name shows “changed”. “Update” saves
+  it, “Revert” goes back, “＋” saves it as a new scene. If you switch away without updating, the change is discarded.
+- **Rename, reorder, delete**: the “…” button, or right-click a scene. Deleting leaves your current settings alone.
+- **Other ways to switch**: “Scenes” in the tray menu, `Shift+Alt+S` for the next one, or the VR shortcut action “Switch
+  to the next scene”. The last two also show the scene name on the overlay.
 
 ### Trigger modes
 
@@ -359,8 +377,8 @@ text instead, or don't send. Plain text matching, case-insensitive, no model inv
 (replacing changes what gets translated), then rules on the translation. Only your microphone is affected; typed
 messages and other people's subtitles are not.
 
-Also new in 1.5.3 on the Interpreter page: **read my own words only** (no translation), and a warning at the bottom right
-when the microphone selected in VRChat means others will not hear you. Readings can also be added to the original text
+To read your own words aloud, pick “Original only” as the translation format and turn on the interpreter; save it as a
+[scene](#scenes-switch-a-whole-set-of-settings) to switch back and forth. A warning appears at the bottom right when the microphone selected in VRChat means others will not hear you. Readings can also be added to the original text
 (Readings page, off by default), and language drop-downs can be searched by typing.
 
 ### Readings and Traditional Chinese
