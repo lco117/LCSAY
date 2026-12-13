@@ -59,7 +59,7 @@ def test_deepl_request_shape_and_free_host():
     assert str(request.url) == "https://api.deepl.com/v2/translate"
     assert request.headers["Authorization"] == f"DeepL-Auth-Key {KEY}"
     assert json.loads(request.content) == {
-        "text": ["你好"], "target_lang": "JA", "source_lang": "ZH"}
+        "text": ["你好"], "target_lang": "JA"}            # 原文语言让服务自己认
     free = _deepl(handler, key=KEY + ":fx")
     free.translate_window("你好")
     assert str(seen[-1].url) == "https://api-free.deepl.com/v2/translate"
@@ -67,8 +67,8 @@ def test_deepl_request_shape_and_free_host():
 
 @pytest.mark.parametrize(("source", "target", "expected"), [
     ("auto", "en", (None, "EN-US")),
-    ("ja", "zh", ("JA", "ZH-HANS")),
-    ("en", "pt", ("EN", "PT-BR")),
+    ("ja", "zh", (None, "ZH-HANS")),
+    ("en", "pt", (None, "PT-BR")),
 ])
 def test_deepl_language_codes(source, target, expected):
     seen: list[dict] = []

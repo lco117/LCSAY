@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any, Protocol, runtime_checkable
 
-from . import __version__, request_stats
+from . import __version__, langguess, request_stats
 from .i18n import tr
 from .repetition import collapse, is_degenerate, squeeze_stutter
 from .settings import (
@@ -46,12 +46,12 @@ from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 log = logging.getLogger("translator")
 
 SYSTEM_PROMPT = (
-    "把每条{source}口语翻译成{target}并修正明显的识别错误与语病，"
+    "把每条口语翻译成{target}并修正明显的识别错误与语病，"
     '输出等长JSON数组，每项为{"src":"修正后原文","dst":"译文"}，勿解释。'
 )
 
 BILI_SYSTEM_PROMPT = (
-    "你是翻译引擎。把输入 JSON 数组里的每条{source}句子翻译成{target}，"
+    "你是翻译引擎。把输入 JSON 数组里的每条句子翻译成{target}，"
     "只输出等长JSON字符串数组，元素只有译文，不要原文、不要解释。"
 )
 
@@ -237,6 +237,8 @@ def looks_untranslated(
         return False  # 日文含汉字，不能用中文占比判断
     if not translated.strip():
         return True
+    if langguess.matches(source, target_lang):
+        return False  # 我说的本来就是目标语言，原样回来不算没翻
     if translated.strip() == source.strip():
         return True
     if source_lang == "zh" and target_lang != "ja":
@@ -428,11 +430,8 @@ class LLMTranslator:
             return True
         return bool(self.cfg.bili_mode and _looks_like_json_blob(dst))
 
+    # 提示词不说原文是什么语言：文字本身看得出来，说错了反而带偏。
     # 繁体只在本地转：提示词里一律说 Chinese，模型出简体最稳
-    def _source_name(self) -> str:
-        code = base_lang(self.cfg.source_lang)
-        return LANG_NAMES.get(code, code)
-
     def _target_name(self) -> str:
         code = base_lang(self.cfg.target_lang)
         return LANG_NAMES.get(code, code)
@@ -556,7 +555,6 @@ class LLMTranslator:
             template = SYSTEM_PROMPT
         messages = [
             {"role": "system", "content": template
-                .replace("{source}", self._source_name())
                 .replace("{target}", self._target_name()) + self._style_suffix()},
             {"role": "user", "content": json.dumps(payload, ensure_ascii=False)},
         ]

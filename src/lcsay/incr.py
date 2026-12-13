@@ -351,8 +351,9 @@ class IncrementalTranslator:
 
     def _translate_one(self, item: _Item, wanted=None):
         """翻一份；出什么错都只算这一份没结果。"""
-        if wanted is not None and wanted.target_lang == getattr(wanted, "source_lang", ""):
-            return (item.src, item.src, dict(item.meta or {}))   # 就是我说的语言：不用翻
+        if (wanted is not None and wanted.target_lang == getattr(wanted, "source_lang", "")
+                and not getattr(wanted, "translate_enabled", True)):
+            return (item.src, item.src, dict(item.meta or {}))   # 关着翻译、念原话
         if (wanted is None and _lane(item.channel) == "mic"
                 and not getattr(self._settings(), "translate_enabled", True)):
             return (item.src, item.src, dict(item.meta or {}, plain=True))   # 只发原文

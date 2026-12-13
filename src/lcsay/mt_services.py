@@ -266,9 +266,7 @@ class DeepLTranslator(ServiceTranslator):
         return self._TARGETS.get(self.target_lang, self.target_lang.upper())
 
     def source_code(self) -> str:
-        if self.source_lang in ("", "auto"):
-            return ""
-        return base_lang(self.source_lang).split("-")[0].upper()
+        return ""                # 原文是什么语言让服务自己认：说的话经常换语言
 
     def _translate(self, texts: list[str]) -> list[str]:
         body: dict[str, Any] = {"text": texts, "target_lang": self.target_code()}
@@ -309,9 +307,7 @@ class GoogleTranslator(ServiceTranslator):
             self.target_lang, self.target_lang)
 
     def source_code(self) -> str:
-        if self.source_lang in ("", "auto"):
-            return ""
-        return self._CODES.get(self.source_lang, self.source_lang)
+        return ""
 
     def _translate(self, texts: list[str]) -> list[str]:
         body: dict[str, Any] = {"q": texts, "target": self.target_code(), "format": "text"}
@@ -354,7 +350,7 @@ class FreeTranslator(ServiceTranslator):
         return self._code(self.target_lang)
 
     def source_code(self) -> str:
-        return self._AUTO if self.source_lang in ("", "auto") else self._code(self.source_lang)
+        return self._AUTO
 
     def _bad_shape(self) -> TranslatorError:
         return TranslatorError(tr("{name} 返回的结构不认识", name=self.label))
