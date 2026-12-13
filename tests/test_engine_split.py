@@ -584,7 +584,7 @@ def test_benchmark(eng, monkeypatch, usable):
 # ---------------------------------------------------------------- 本地翻译服务
 class Local:
     probe = False
-    start_result: dict  # noqa: RUF012
+    start_result: dict
 
     def __init__(self, *_a, **_k):
         self.running = True

@@ -131,7 +131,7 @@ def settle(qtbot, seconds=0.05):
 
 def operate(widget: QWidget) -> None:
     if isinstance(widget, QComboBox):
-        for index in list(range(min(widget.count(), 6))) + [0]:
+        for index in [*range(min(widget.count(), 6)), 0]:
             widget.setCurrentIndex(index)
             widget.activated.emit(index)
     elif isinstance(widget, QAbstractButton):
