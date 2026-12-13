@@ -14,13 +14,18 @@ from pathlib import Path
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QWidget
 
-from ... import vbcable
+from ... import tts_route, vbcable
 from ...downloader import DownloadCanceled
 from ...i18n import tr
 
 log = logging.getLogger("ui.vbcable")
 
 _busy = threading.Lock()
+
+
+def cable_installed() -> bool:
+    """系统里有没有 VB-CABLE 的播放端。刚装完要重启电脑才看得到。"""
+    return bool(tts_route.default_cable(tts_route.wasapi_devices("output")))
 
 
 class CableInstallButton(QPushButton):
@@ -30,11 +35,15 @@ class CableInstallButton(QPushButton):
 
     def __init__(self, flash: Callable[[str], None], parent: QWidget | None = None,
                  fetch: Callable[..., Path] = vbcable.fetch,
-                 launch: Callable[[Path], None] = vbcable.launch) -> None:
+                 launch: Callable[[Path], None] = vbcable.launch,
+                 installed: Callable[[], bool] = cable_installed) -> None:
         super().__init__(tr("一键安装 VB-CABLE"), parent)
         self.flash = flash
         self._fetch = fetch
         self._launch = launch
+        if installed():                         # 装过了就只说一声，不给点
+            self.setText(tr("VB-CABLE 已安装"))
+            self.setEnabled(False)
         self.clicked.connect(self.start)
         self._progress.connect(self._on_progress)
         self._fetched.connect(self._on_fetched)

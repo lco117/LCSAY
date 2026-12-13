@@ -69,7 +69,8 @@ def _button(qtbot, fetch, launch):
     from lcsay.ui.widgets.cable_button import CableInstallButton
 
     flashes: list[str] = []
-    button = CableInstallButton(flashes.append, fetch=fetch, launch=launch)
+    button = CableInstallButton(flashes.append, fetch=fetch, launch=launch,
+                                installed=lambda: False)
     qtbot.addWidget(button)
     return button, flashes
 
@@ -111,3 +112,12 @@ def test_button_falls_back_to_the_download_page(qtbot, monkeypatch):
     qtbot.waitUntil(lambda: bool(opened), timeout=2000)
     assert opened == [vbcable.HOME_URL]
     assert "both routes down" in flashes[0]
+
+
+def test_button_is_disabled_once_the_cable_is_installed(qtbot):
+    from lcsay.ui.widgets.cable_button import CableInstallButton
+
+    button = CableInstallButton(lambda _text: None, installed=lambda: True)
+    qtbot.addWidget(button)
+    assert not button.isEnabled()
+    assert "一键安装" not in button.text()
