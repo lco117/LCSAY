@@ -62,6 +62,20 @@ WIDE_PAGES = frozenset({"home", "stats"})
 PAGE_PAD_V = 22
 
 
+def _keep_scrollbar(scroll: QScrollArea) -> None:
+    """竖滚动条一直占着位置：展开设置后它冒出来，整页就不会跟着横向挪。没得滚时不画滑块。"""
+    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+    bar = scroll.verticalScrollBar()
+
+    def mark(low: int, high: int) -> None:
+        bar.setProperty("idle", "true" if high <= low else "false")
+        bar.style().unpolish(bar)
+        bar.style().polish(bar)
+
+    bar.rangeChanged.connect(mark)
+    mark(bar.minimum(), bar.maximum())
+
+
 class Page(QWidget):
     """页面基类。`scrollable=True` 的页面内容放进滚动区，`body` 是往里加东西的布局。"""
 
@@ -87,6 +101,7 @@ class Page(QWidget):
             scroll.setFrameShape(QFrame.Shape.NoFrame)
             scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
             scroll.setWidget(inner)
+            _keep_scrollbar(scroll)
             limit = (CONTENT_MAX_W if spec.key in NARROW_PAGES
                      else WIDE_MAX_W if spec.key in WIDE_PAGES else 0)
             if limit:

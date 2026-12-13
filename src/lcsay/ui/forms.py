@@ -12,7 +12,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 import shiboken6
-from PySide6.QtCore import QEvent, QSize, Qt
+from PySide6.QtCore import QCoreApplication, QEvent, QSize, Qt
 from PySide6.QtGui import QColor, QTextLayout, QTextOption
 from PySide6.QtWidgets import (
     QAbstractButton,
@@ -148,6 +148,25 @@ def lang_options(allow_auto: bool, with_code: bool = True) -> list[tuple[str, st
     return options
 
 
+def settle_layout() -> None:
+    """把排队的排版请求当场做完。
+
+    收起几行设置时，Qt 先让卡片用旧高度排一遍（剩下的控件被撑开、画出来一帧），
+    下一拍页面才缩回去，看着就是抖一下。一次做完，画面只变一次。
+    """
+    global _settling
+    if _settling:
+        return
+    _settling = True
+    try:
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+    finally:
+        _settling = False
+
+
+_settling = False
+
+
 class Card(QFrame):
     """圆角卡片：标题 + 一行白话说明 + 表单网格（`grid`）。"""
 
@@ -176,6 +195,12 @@ class Card(QFrame):
         self.grid.setVerticalSpacing(10)
         self.grid.setColumnStretch(1, 1)
         column.addLayout(self.grid)
+
+    def event(self, event: QEvent) -> bool:
+        handled = super().event(event)
+        if event.type() == QEvent.Type.LayoutRequest and self.isVisible():
+            settle_layout()
+        return handled
 
 
 class FormBuilder:
