@@ -1637,7 +1637,6 @@
  "把手柄放进某个位置、做某个动作，就触发一个功能。位置、大小和做法都能改。": "Mete el mando en una zona y haz un gesto para activar una función. Se pueden cambiar posición, tamaño y gesto.",
  "拖箭头移动、拖圆环旋转、拖方块缩放（按住 Ctrl 对齐网格）；空白处拖动转视角，点一下视图后能用滚轮缩放，W / E / R 切换工具。": "Arrastra flechas para mover, anillos para girar y cubos para escalar (Ctrl ajusta a la rejilla). Arrastra el fondo para orbitar; tras hacer clic, la rueda hace zoom; W / E / R cambian de herramienta.",
  "添加快捷键": "Añadir atajo",
- "游戏同样会收到这些按键。自己改过 SteamVR 按键绑定的话，要在那里给新增的握把、A / B 等动作绑上键。": "El juego también recibe estas pulsaciones. Si cambiaste los controles en SteamVR, asigna allí las nuevas acciones (agarre, A / B, etc.).",
  "移动": "Mover",
  "旋转": "Girar",
  "缩放": "Escalar",

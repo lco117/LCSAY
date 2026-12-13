@@ -1637,7 +1637,6 @@
  "把手柄放进某个位置、做某个动作，就触发一个功能。位置、大小和做法都能改。": "Controller in eine Zone halten und eine Geste machen, um eine Funktion auszulösen. Position, Größe und Geste sind einstellbar.",
  "拖箭头移动、拖圆环旋转、拖方块缩放（按住 Ctrl 对齐网格）；空白处拖动转视角，点一下视图后能用滚轮缩放，W / E / R 切换工具。": "Pfeile ziehen zum Verschieben, Ringe zum Drehen, Würfel zum Skalieren (Strg rastet ein). Freie Fläche ziehen dreht die Ansicht; nach einem Klick zoomt das Mausrad; W / E / R wechseln das Werkzeug.",
  "添加快捷键": "Kurzbefehl hinzufügen",
- "游戏同样会收到这些按键。自己改过 SteamVR 按键绑定的话，要在那里给新增的握把、A / B 等动作绑上键。": "Das Spiel erhält diese Tasten ebenfalls. Bei eigenen SteamVR-Belegungen dort die neuen Aktionen (Griff, A / B usw.) belegen.",
  "移动": "Verschieben",
  "旋转": "Drehen",
  "缩放": "Skalieren",

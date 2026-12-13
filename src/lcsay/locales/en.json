@@ -1637,7 +1637,6 @@
  "把手柄放进某个位置、做某个动作，就触发一个功能。位置、大小和做法都能改。": "Put a controller in a zone and do a gesture to trigger a function. Position, size and gesture are all adjustable.",
  "拖箭头移动、拖圆环旋转、拖方块缩放（按住 Ctrl 对齐网格）；空白处拖动转视角，点一下视图后能用滚轮缩放，W / E / R 切换工具。": "Drag arrows to move, rings to rotate, cubes to scale (hold Ctrl to snap). Drag empty space to orbit; after clicking the view the wheel zooms; W / E / R switch tools.",
  "添加快捷键": "Add shortcut",
- "游戏同样会收到这些按键。自己改过 SteamVR 按键绑定的话，要在那里给新增的握把、A / B 等动作绑上键。": "The game receives these presses too. If you customised SteamVR bindings, bind the new grip, A / B etc. actions there.",
  "移动": "Move",
  "旋转": "Rotate",
  "缩放": "Scale",
