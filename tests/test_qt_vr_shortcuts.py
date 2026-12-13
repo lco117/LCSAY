@@ -83,8 +83,11 @@ def test_handles_can_be_picked_and_dragging_saves(card):
     assert view.handle_at(center) == 3 and view.handle_at(tip) == 1
     card._dragged(view.dragged(item, 1, tip, tip - QPointF(0, 30)))
     card._commit()
-    assert card.ctx.settings.vr_shortcuts is not None
     assert card.current().pos[1] > item.pos[1]
+    assert card.ctx.settings.vr_shortcuts is None         # 还没点保存
+    ctx_settings = card.ctx.settings
+    card.save()
+    assert ctx_settings.vr_shortcuts is not None
 
 
 def test_list_inspector_and_reset(card):
@@ -97,9 +100,11 @@ def test_list_inspector_and_reset(card):
     assert card.current().gesture == "press"
     card._change(action="window", gesture="pull")
     assert card.current().gesture == "pull" and card.where.isHidden()
-    card.toggle(card.selected, False)
-    assert not card.current().enabled
-    card.remove(card.selected)
+    key = card.selected
+    card.toggle(key, False)
+    assert not next(s for s in card.items if s.id == key).enabled
+    assert card.current().enabled                        # 停用组收着：改选别的
+    card.remove(key)
     assert len(card.items) == 4
     card.reset()
     assert card.ctx.settings.vr_shortcuts is None
@@ -116,6 +121,19 @@ def test_order_is_priority_and_disabled_ones_are_grouped(card):
     assert card.row_widgets[off].number is None
     card.row_widgets[second].eye.click()                 # 眼睛就是开关
     assert not card.items[0].enabled and card.row_widgets[first].number == 1
+
+
+def test_cancel_discards_and_folding_deselects_disabled(card, ctx):
+    summary = card.owner.current_page.shortcuts
+    card.off_toggle.click()
+    card.select("top")
+    assert card.current().id == "top"
+    card.off_toggle.click()                              # 收起：停用的那条不再选着
+    assert card.current().enabled and "top" not in card.row_widgets
+    card.remove("talk")
+    card.cancel_button.click()
+    assert ctx.settings.vr_shortcuts is None and summary.editor is None
+    assert len(summary.lines) == 3
 
 
 def test_view_gizmo_switches_views(card):
@@ -163,6 +181,6 @@ def test_page_card_summarises_and_follows_the_editor(card, ctx):
     summary = card.owner.current_page.shortcuts
     assert summary.editor is card and len(summary.lines) == 3     # 过顶那条默认停用
     card.toggle("talk", False)
-    assert len(summary.lines) == 2
-    card.close()
-    assert summary.editor is None
+    assert len(summary.lines) == 3                       # 保存前摘要不动
+    card.save()
+    assert summary.editor is None and len(summary.lines) == 2

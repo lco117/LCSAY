@@ -2,7 +2,8 @@
 
 一条快捷键分三段说清楚：做什么（功能）、怎么按（按键与做法）、在哪里（判定区）。
 平时是单独的窗口；主窗口正搬在 VR 里时做成盖住主窗口的子控件，头显里也看得到。
-改过之后整套存进 `settings.vr_shortcuts`；没动过时按旧开关算（`shortcuts.defaults`）。
+改的是一份草稿：点「保存」才整套写进 `settings.vr_shortcuts`，「取消」、Esc、关窗口都丢掉。
+没动过时按旧开关算（`shortcuts.defaults`）。
 """
 
 from __future__ import annotations
@@ -87,7 +88,7 @@ def _scroll(body: QWidget, parent: QWidget) -> QScrollArea:
 
 
 class VrShortcutsEditor(QFrame):
-    #: 快捷键改过了（VR 页的摘要跟着刷新）
+    #: 保存了（VR 页的摘要跟着刷新）
     changed = Signal()
     closed = Signal()
     view: ZoneView
@@ -100,6 +101,8 @@ class VrShortcutsEditor(QFrame):
         self.owner = owner
         self.selected = ""
         self._filling = False
+        stored = ctx.settings.vr_shortcuts
+        self._draft: list | None = None if stored is None else list(stored)
         self.setObjectName("shortcutEditor")
         self.setWindowTitle(tr("编辑 VR 快捷键"))
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
@@ -145,10 +148,12 @@ class VrShortcutsEditor(QFrame):
         head.setProperty("role", "h2")
         column.addLayout(hbox(head, HelpDot(ORDER_HINT, panel), -1))
         body = QWidget()
-        self.rows = QVBoxLayout(body)
-        self.rows.setContentsMargins(0, 0, 0, 0)
+        stack = QVBoxLayout(body)                       # 清单，按钮紧跟在它下面
+        stack.setContentsMargins(0, 0, 0, 0)
+        stack.setSpacing(10)
+        self.rows = QVBoxLayout()
         self.rows.setSpacing(2)
-        self.rows.setAlignment(Qt.AlignmentFlag.AlignTop)
+        stack.addLayout(self.rows)
         column.addWidget(_scroll(body, panel), 1)
         self.marker = QFrame(body)                      # 拖动时指示插到哪儿
         self.marker.setObjectName("dropMarker")
@@ -157,16 +162,17 @@ class VrShortcutsEditor(QFrame):
         self.off_toggle.setProperty("kind", "ghost")
         self.off_toggle.clicked.connect(lambda _c=False: self._fold())
         self.show_off = False
-        self.warning = QLabel(panel)
-        self.warning.setProperty("role", "warning")
-        self.warning.setWordWrap(True)
-        column.addWidget(self.warning)
-        add = QPushButton(tr("添加快捷键"), panel)
+        add = QPushButton(tr("添加快捷键"), body)
         add.clicked.connect(lambda _c=False: self.add())
-        reset = QPushButton(tr("恢复默认"), panel)
+        reset = QPushButton(tr("恢复默认"), body)
         reset.setProperty("kind", "ghost")
         reset.clicked.connect(lambda _c=False: self.reset())
-        column.addLayout(hbox(add, reset, -1))
+        stack.addLayout(hbox(add, reset, -1))
+        self.warning = QLabel(body)
+        self.warning.setProperty("role", "warning")
+        self.warning.setWordWrap(True)
+        stack.addWidget(self.warning)
+        stack.addStretch(1)
         return panel
 
     def _fold(self) -> None:
@@ -184,16 +190,12 @@ class VrShortcutsEditor(QFrame):
         self.heading.setProperty("role", "h2")
         column.addWidget(self.heading)
         column.addWidget(_scroll(self._inspector(), side), 1)
-        note = QLabel(tr("游戏同样会收到这些按键。自己改过 SteamVR 按键绑定的话，要在那里给新增的握把、A / B 等动作绑上键。"), side)  # noqa: E501
-        note.setProperty("role", "hint")
-        note.setWordWrap(True)
-        done = QPushButton(tr("完成"), side)
-        done.setProperty("kind", "primary")
-        done.clicked.connect(lambda _c=False: self.close())
-        foot = QHBoxLayout()
-        foot.addWidget(note, 1)
-        foot.addWidget(done, 0, Qt.AlignmentFlag.AlignBottom)
-        column.addLayout(foot)
+        cancel = self.cancel_button = QPushButton(tr("取消"), side)
+        cancel.clicked.connect(lambda _c=False: self.close())
+        save = self.save_button = QPushButton(tr("保存"), side)
+        save.setProperty("kind", "primary")
+        save.clicked.connect(lambda _c=False: self.save())
+        column.addLayout(hbox(-1, cancel, save))
         return side
 
     def _inspector(self) -> QWidget:
@@ -293,15 +295,21 @@ class VrShortcutsEditor(QFrame):
     # ---------- 数据 ----------
     @property
     def items(self) -> list[Shortcut]:
-        return shortcuts.resolve(self.ctx.settings)
+        if self._draft is None:
+            return shortcuts.defaults(self.ctx.settings)
+        return shortcuts.clean_list(self._draft)
 
     def current(self) -> Shortcut | None:
         return next((s for s in self.items if s.id == self.selected), None)
 
     def _store(self, items: list[Shortcut]) -> None:
-        self.ctx.settings.vr_shortcuts = [s.to_dict() for s in items]
+        self._draft = [s.to_dict() for s in items]
+
+    def save(self) -> None:
+        self.ctx.settings.vr_shortcuts = self._draft
         self.ctx.schedule_save()
         self.changed.emit()
+        self.close()
 
     def _change(self, **fields) -> None:
         item = self.current()
@@ -353,9 +361,7 @@ class VrShortcutsEditor(QFrame):
         self.reload()
 
     def reset(self) -> None:
-        self.ctx.settings.vr_shortcuts = None
-        self.ctx.schedule_save()
-        self.changed.emit()
+        self._draft = None
         self.reload()
 
     def toggle(self, key: str, on: bool) -> None:
@@ -369,8 +375,11 @@ class VrShortcutsEditor(QFrame):
     # ---------- 刷新 ----------
     def reload(self) -> None:
         items = self.items
-        if not any(s.id == self.selected for s in items):
-            self.selected = items[0].id if items else ""
+        # 能选中的只有清单里看得见的：停用组收着时，停用的不算
+        visible = [s.id for s in sorted(items, key=lambda s: not s.enabled)
+                   if s.enabled or self.show_off]
+        if self.selected not in visible:
+            self.selected = visible[0] if visible else ""
         self.view.show_items(items, self.selected)
         while self.rows.count():
             entry = self.rows.takeAt(0)
@@ -384,7 +393,7 @@ class VrShortcutsEditor(QFrame):
             if item.enabled:
                 self._add_row(numbers[item.id], item)
         off = [s for s in items if not s.enabled]
-        opened = self.show_off or any(s.id == self.selected for s in off)
+        opened = self.show_off
         self.off_toggle.setVisible(bool(off))
         if off:
             self.off_toggle.setText(("▾  " if opened else "▸  ") + tr("已停用 {n} 条", n=len(off)))
@@ -516,8 +525,10 @@ class VrShortcutsEditor(QFrame):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if watched is self.owner:
-            if event.type() in (QEvent.Type.Hide, QEvent.Type.Close):
-                self.close()                    # 主窗口收进托盘时一起收掉
+            if event.type() == QEvent.Type.Hide:
+                self.hide()                     # 收进托盘：一起藏起来，草稿留着
+            elif event.type() == QEvent.Type.Close:
+                self.close()
             elif event.type() == QEvent.Type.Resize and self.hosted:
                 self.setGeometry(self.owner.rect())
         return False

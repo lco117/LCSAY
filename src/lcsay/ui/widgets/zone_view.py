@@ -635,16 +635,16 @@ class ZoneView(QWidget):
         base = color_of(ranks(self.items).get(item.id))
         for number, (pos, rot) in enumerate(item.copies()):
             color = QColor(base)
-            color.setAlpha(255 if chosen and number == 0 else 130 if chosen else 90)
+            color.setAlpha(255 if number == 0 or not chosen else 190)
             lines = self._outline(item, pos, rot)
             hull = QPolygonF(_hull([self.project(p) for p in self._surface(item, pos, rot, lines)]))
             fill = QColor(base)
-            fill.setAlpha(34 if chosen else 18)             # 淡淡填一层，看得出体积
+            fill.setAlpha(40 if chosen else 30)             # 淡淡填一层，看得出体积
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QBrush(fill))
             painter.drawPolygon(hull)
             if not chosen:                                  # 没选中的只留一圈轮廓，免得满屏线
-                painter.setPen(QPen(color, 1.0))
+                painter.setPen(QPen(color, 1.8))            # 颜色和编号一致，得看得清
                 painter.setBrush(Qt.BrushStyle.NoBrush)
                 painter.drawPolygon(hull)
                 continue
