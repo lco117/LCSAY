@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -80,6 +81,11 @@ class RulesCard(Card):
         self.switch = form.check("rules_enabled", "启用规则")
         form.hint("说到或翻出某段文字时，按你定的做。只管你自己说的话。",
                   more="按文字匹配，英文不分大小写，不经过模型。先从上到下处理看原话的规则（替换会改掉送去翻译的原话），翻译完再处理看译文的。打字发送的内容不受影响。")
+        self.scene_note = QLabel("", self)        # 规则跟着场景换：免得切了场景以为规则丢了
+        self.scene_note.setProperty("role", "hint")
+        self.scene_note.setWordWrap(True)
+        self.scene_note.setTextFormat(Qt.TextFormat.PlainText)
+        form.add_full(self.scene_note)
         holder = QWidget(self)
         self.list = QVBoxLayout(holder)
         self.list.setContentsMargins(0, 0, 0, 0)
@@ -91,8 +97,31 @@ class RulesCard(Card):
         bottom.setLayout(hbox(self.add_btn, -1))
         form.add_full(bottom)
         self.rows: list[RuleRow] = []
-        for rule in rules_mod.clean(ctx.settings.rules):
+        self.reload()
+        ctx.scene_applied.connect(self.reload)
+        if ctx.scenes is not None:
+            ctx.scenes.changed.connect(self._show_scene)
+        self._show_scene()
+
+    def reload(self) -> None:
+        """按设置重排所有规则（切场景后整张表都换了）。"""
+        rules = rules_mod.clean(self.ctx.settings.rules)
+        if rules == [row.rule() for row in self.rows]:
+            return
+        for row in self.rows:
+            row.hide()
+            row.deleteLater()
+        self.rows = []
+        self.add_btn.setEnabled(True)
+        for rule in rules:
             self._append(rule)
+
+    def _show_scene(self) -> None:
+        scene = self.ctx.scenes.current if self.ctx.scenes is not None else None
+        self.scene_note.setVisible(scene is not None)
+        if scene is not None:
+            self.scene_note.setText(
+                tr("每个场景各有一份规则，现在是「{name}」的。", name=scene["name"]))
 
     def _append(self, rule: Rule) -> RuleRow:
         row = RuleRow(self, rule)

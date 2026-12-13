@@ -119,10 +119,10 @@ def test_sync_tts_stop_leaves_other_listeners_alone(qtbot, tmp_path, monkeypatch
     keys.register_all()
     main = keys.listeners["hotkey"]
     ctx.settings.tts_enabled = True
-    keys.sync_tts_stop()
+    keys.sync_optional("tts_stop_hotkey")
     assert "tts_stop_hotkey" in keys.listeners and keys.listeners["hotkey"] is main
     ctx.settings.tts_enabled = False
-    keys.sync_tts_stop()
+    keys.sync_optional("tts_stop_hotkey")
     assert "tts_stop_hotkey" not in keys.listeners and not main.stopped
 
 

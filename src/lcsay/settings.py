@@ -10,6 +10,7 @@
 
 from __future__ import annotations
 
+import copy
 import json
 import logging
 import math
@@ -20,7 +21,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import fish_favorites, soundpad
+from . import fish_favorites, scenes, soundpad
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -555,7 +556,6 @@ class Settings:
     asr_proxy_enabled: bool = False      # Edge 在线识别走本机代理端口（端口同翻译）
     tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
     tts_learning_mode: bool = False      # 学习模式：我说的已经是朗读语言就不再朗读（跟读练口语）
-    tts_readback_restore: dict = field(default_factory=dict)   # 切到「只朗读原话」前的设置
 
     # ---- 识别 ----
     # 默认 vulkan = 本地 Qwen3-ASR：音频不出本机；实测 RTF 0.033（约 30 倍实时）对 cpu 的 0.248，
@@ -609,6 +609,11 @@ class Settings:
     # 自己定的规则（见 rules.py），只管麦克风这一路
     rules_enabled: bool = True
     rules: list = field(default_factory=list)
+
+    # ---- 场景（见 scenes.py）：存下来的几套设置，和现在用着哪一套 ----
+    scenes: list = field(default_factory=list)
+    scene_current: str = ""
+    scene_hotkey: str = "shift+alt+s"     # 切到下一个场景，只在存了场景时注册
 
     # ---- 翻译 ----
     engine: str = ENGINE_INDEX
@@ -1023,11 +1028,32 @@ class Settings:
             obj.record_consent = True
         if obj.speaker_id_enabled:
             obj.voiceprint_consent = True
+        obj._leave_readback(data.get("tts_readback_restore"))
         obj.normalize()
         return obj
 
+    def _leave_readback(self, saved: object) -> None:
+        """「只朗读原话」按钮去掉了（场景能做同样的事）：升级时还开着的，恢复成按下之前的设置。"""
+        if not isinstance(saved, dict) or self.translate_enabled or not self.tts_enabled \
+                or self.tts_target_lang or self.tts_learning_mode:
+            return
+        self.assign({key: saved[key] for key in ("translate_enabled", "tts_enabled",
+                                                 "tts_target_lang", "tts_learning_mode")
+                     if key in saved})
+
+    def assign(self, values: dict) -> None:
+        """一次写进一批字段，按字段类型转换；转换不了的跳过。"""
+        for key, value in values.items():
+            try:
+                setattr(self, key, _coerce(self, key, copy.deepcopy(value)))
+            except (TypeError, ValueError):
+                log.info("配置项 %s 的值不对，保留原来的", key)
+
     def normalize(self) -> None:
         """把越界值拉回可用范围；非法枚举退回默认。"""
+        self.scenes = scenes.clean(self.scenes)
+        if scenes.find(self.scenes, str(self.scene_current)) is None:
+            self.scene_current = ""
         if self.accent not in {value for value, _name in ACCENTS}:
             self.accent = ""
         self.ui_scale = _clamp_scale(self.ui_scale)
@@ -1155,7 +1181,8 @@ class Settings:
                                 ("tts_stop_hotkey", "shift+alt+x"),
                                 ("tts_toggle_hotkey", "shift+alt+v"),
                                 ("type_hotkey", "shift+alt+c"),
-                                ("sound_stop_hotkey", "shift+alt+z")):
+                                ("sound_stop_hotkey", "shift+alt+z"),
+                                ("scene_hotkey", "shift+alt+s")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):
@@ -1231,8 +1258,6 @@ class Settings:
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)
         self.tts_output = str(self.tts_output or "")
         self.tts_voice = str(self.tts_voice or "")
-        if not isinstance(self.tts_readback_restore, dict):
-            self.tts_readback_restore = {}
         if self.tts_engine not in ("windows", "edge", "fish"):
             self.tts_engine = "windows"
         self.tts_edge_voice = str(self.tts_edge_voice or "")

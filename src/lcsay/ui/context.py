@@ -29,6 +29,7 @@ if TYPE_CHECKING:
     from .mic_watch import MicWatch
     from .mute_sync import MuteSyncController
     from .pet.controller import PetController
+    from .scenes import SceneController
     from .session import SessionStore
     from .status import StatusController
     from .subtitle import SubtitleController
@@ -59,6 +60,8 @@ class AppContext(QObject):
     #: 页面之外改了某个设置（悬浮条右键关掉、托盘、热键…）：表单据此把控件刷回来
     settings_changed = Signal(str)
     saved = Signal()
+    #: 切了场景，一批设置一起换了：自己填内容的控件（声音下拉、规则）整个重填
+    scene_applied = Signal()
 
     def __init__(self, settings: Settings, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -83,6 +86,7 @@ class AppContext(QObject):
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
         self.mic_watch: MicWatch | None = None
+        self.scenes: SceneController | None = None
         self.mute_sync: MuteSyncController | None = None
         self.avatar_link: AvatarLinkController | None = None
         self.vr: VrController | None = None

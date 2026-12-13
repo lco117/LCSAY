@@ -336,7 +336,7 @@ class LcsayQtApp:
         s.tts_enabled = not s.tts_enabled
         self.engine.tts.sync()
         if self.ctx.hotkeys is not None:
-            self.ctx.hotkeys.sync_tts_stop()
+            self.ctx.hotkeys.sync_optional("tts_stop_hotkey")
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit("tts_enabled")
         self.ctx.flash(tr("同声传译已开启") if s.tts_enabled else tr("同声传译已关闭"))

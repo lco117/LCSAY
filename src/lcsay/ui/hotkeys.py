@@ -33,6 +33,12 @@ HOTKEY_TARGETS = {
     "tts_toggle_hotkey": (0xB006, "tts_toggle"),
     "type_hotkey": (0xB007, "quick_input"),
     "sound_stop_hotkey": (0xB008, "sound_stop"),
+    "scene_hotkey": (0xB009, "scene_next"),
+}
+#: 用得上时才注册的热键：(什么时候用得上, 没注册时的说明)
+OPTIONAL = {
+    "tts_stop_hotkey": (lambda s: s.tts_enabled, "开启同声传译后生效"),
+    "scene_hotkey": (lambda s: bool(s.scenes), "存了场景后生效"),
 }
 
 #: 只表示「按住修饰键」的虚拟键码（Shift / Ctrl / Alt / Win，左右各一）
@@ -159,8 +165,8 @@ class HotkeyController(QObject):
             spec = canonical((getattr(s, key, "") or "").strip()) or canonical(
                 HOTKEY_DEFAULTS[key])
             setattr(s, key, spec)
-            if key == "tts_stop_hotkey" and not s.tts_enabled:
-                self._note_tts_off()            # 朗读没开就不占这组键
+            if key in OPTIONAL and not OPTIONAL[key][0](s):
+                self._note_unused(key)          # 用不上就不占这组键
                 continue
             if spec in taken:
                 self._note_duplicate(key, label, spec, taken[spec])
@@ -228,15 +234,14 @@ class HotkeyController(QObject):
                           name=tr(label), hk=format_hotkey(spec), other=tr(first)))
         log.warning("热键 %s 与前面的重复：%s", key, spec)
 
-    def sync_tts_stop(self) -> None:
-        """朗读开关变了：只动「停止朗读」这一个，别的监听不重来（按住说话可能正按着）。"""
-        key = "tts_stop_hotkey"
+    def sync_optional(self, key: str) -> None:
+        """`OPTIONAL` 里的某个热键该不该占着变了：只动它，别的监听不重来（按住说话可能正按着）。"""
         listener = self.listeners.pop(key, None)
         if listener is not None:
             listener.stop()
         self.notes.pop(key, None)
         s = self.ctx.settings
-        if s.tts_enabled:
+        if OPTIONAL[key][0](s):
             spec = self.applied.get(key) or canonical(HOTKEY_DEFAULTS[key])
             first = next((label for other, label in HOTKEY_ROWS
                           if other != key and other in self.listeners
@@ -246,11 +251,11 @@ class HotkeyController(QObject):
             else:
                 self._register_one(key, spec)
         else:
-            self._note_tts_off()
+            self._note_unused(key)
         self.changed.emit()
 
-    def _note_tts_off(self) -> None:
-        self.notes["tts_stop_hotkey"] = (tr("开启同声传译后生效"), None)
+    def _note_unused(self, key: str) -> None:
+        self.notes[key] = (tr(OPTIONAL[key][1]), None)
 
     def _register_one(self, key: str, spec: str) -> bool:
         hotkey_id, event = HOTKEY_TARGETS[key]
@@ -277,7 +282,7 @@ class HotkeyController(QObject):
                 self.ctx.flash(tr("扬声器热键 {hk} 注册失败：{why}").format(
                     hk=spec, why=str(exc)[:60]))
             elif key in ("edit_hotkey", "tts_stop_hotkey", "tts_toggle_hotkey", "type_hotkey",
-                         "sound_stop_hotkey"):
+                         "sound_stop_hotkey", "scene_hotkey"):
                 self.ctx.flash(str(exc))
             else:
                 self.ctx.flash(tr("图像识别热键 {hk} 注册失败：{why}").format(

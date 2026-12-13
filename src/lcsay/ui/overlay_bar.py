@@ -17,7 +17,7 @@ from PySide6.QtGui import QColor, QFont, QFontMetricsF, QGuiApplication, QPainte
 from PySide6.QtWidgets import QMenu, QWidget
 
 from ..i18n import tr
-from ..ui_common import _OVERLAY_HOLD_S, phase_status
+from ..ui_common import _OVERLAY_HOLD_S, OVERLAY_NOTE_S, phase_status
 from .context import AppContext
 from .theme import Tokens, tokens_for
 from .widgets.indicators import SILENT, bands_moved, paint_level_bars, smooth_bands
@@ -472,6 +472,10 @@ class OverlayDriver(QObject):
             data = payload if isinstance(payload, dict) else {}
             if data.get("channel") == "mic":
                 self.bar.set_draft(str(data.get("dst") or ""))
+        elif name == "overlay_note" and self.ctx.settings.overlay_enabled:
+            data = payload if isinstance(payload, dict) else {}
+            self.bar.set_caption(str(data.get("text") or ""))
+            self._idle_since = time.monotonic() + OVERLAY_NOTE_S
 
     def on_state(self, state: dict) -> None:
         if self._closed:

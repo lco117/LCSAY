@@ -66,6 +66,7 @@ from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
 from ..widgets.pills import ForkArrow, PillButton, PillCombo, TitleRow, TogglePill
+from ..widgets.scene_bar import SceneBar
 from ..widgets.search_popup import SearchCombo
 from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
@@ -277,7 +278,7 @@ def _icon_button(name: str, parent: QWidget) -> QToolButton:
 
 LANG_COMBO_MIN_W = 84
 CLEAR_SIZE = 24                   # 气泡卡片右上角的清空按钮
-TABLE_MIN_H = 240                 # 会话表格最少这么高；窗口再矮就整页滚动
+TABLE_MIN_H = 200                 # 会话表格最少这么高；窗口再矮就整页滚动
 TEXT_GAP = 8                      # 通道卡里各行的间距
 QWIDGETSIZE_MAX = 16777215
 
@@ -414,6 +415,8 @@ class HomePage(Page):
         self._local_loading = False             # 本地翻译模型正在自动加载
         self._build_hero()
         self._build_caption()
+        self.scene_bar = SceneBar(ctx, self)
+        self.body.addWidget(self.scene_bar)
         self._build_channels()
         self._build_session()
 

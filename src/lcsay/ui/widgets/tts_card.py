@@ -42,11 +42,6 @@ def _hint(parent: QWidget, text: str = "") -> QLabel:
     return label
 
 
-#: 「只朗读原话」要改的几项：不翻译、开朗读、朗读语言跟着原话、关学习模式（否则一句都不读）
-READBACK = {"translate_enabled": False, "tts_enabled": True, "tts_target_lang": "",
-            "tts_learning_mode": False}
-
-
 class TtsCard(Card):
     """本卡是开关与状态；`voice_card`、`listen_card`、`advanced` 由页面依次摆在下面。"""
 
@@ -106,18 +101,9 @@ class TtsCard(Card):
         self.test_btn.clicked.connect(self._test)
         self.stop_btn = QPushButton(tr("停止朗读"), self)
         self.stop_btn.clicked.connect(self._stop)
-        self.readback_btn = QPushButton("", self)
-        self.readback_btn.setObjectName("Readback")
-        self.readback_btn.clicked.connect(lambda _c=False: self._toggle_readback())
-        self.readback_help = HelpDot(
-            "想让别人听到你说的原话时用：识别后直接朗读，不翻译。再点一次改回来。", self)
         form.add_full(_row(self, self.test_btn, self.stop_btn, -1))
-        form.add_full(_row(self, self.readback_btn, self.readback_help, -1))
-        self.readback_hint = _hint(self)         # 只在「只朗读原话」期间出现
-        form.add_full(self.readback_hint)
-        ctx.settings_changed.connect(self._show_readback)   # 别用 lambda：卡片删了还会被调用
         ctx.settings_changed.connect(self._show_raw)
-        ctx.saved.connect(self._show_readback)
+        ctx.scene_applied.connect(self._scene_applied)
 
         voices = self.voice_card = Card("朗读声音", parent=parent)
         form = self.voice_form = FormBuilder(ctx, voices.grid, voices)
@@ -182,7 +168,6 @@ class TtsCard(Card):
         ctx.bridge.engine_event.connect(self._on_event)
         self.edge_listed.connect(self._fill_edge)
         self._listing = False
-        self._show_readback()
         self.reload_choices()
 
     def _build_advanced(self, parent: QWidget | None) -> None:
@@ -221,6 +206,10 @@ class TtsCard(Card):
             self._fill_edge()
             self._list_edge()                   # 选了 Edge 才联网取声音列表
         self._show_parts()
+
+    def _scene_applied(self) -> None:
+        if self.isVisible():                    # 没开着的页面下次打开时会自己重填
+            self.reload_choices()
 
     def _fill_edge(self) -> None:
         s = self.ctx.settings
@@ -332,43 +321,6 @@ class TtsCard(Card):
         self.vrc_mic.setText(text)
         self.vrc_mic.setVisible(bool(text))
 
-    # ---------- 只朗读原话 ----------
-    @property
-    def reading_back(self) -> bool:
-        return all(getattr(self.ctx.settings, key) == value for key, value in READBACK.items())
-
-    def _show_readback(self, _key: str = "") -> None:
-        s = self.ctx.settings
-        if self.reading_back:
-            self.readback_btn.setText(tr("切回原来的设置"))
-            text = tr("现在是只朗读原话：不翻译，说什么读什么，气泡也发原文。")
-            if s.source_lang == "auto":
-                text += " " + tr("识别语言还是「自动」，声音会按目标语言挑；请到首页把它改成你说的语言。")  # noqa: E501
-        else:
-            self.readback_btn.setText(tr("改成只朗读原话（不翻译）"))
-            text = ""
-        self.readback_hint.setText(text)
-        self.readback_hint.setVisible(bool(text))
-
-    def _toggle_readback(self) -> None:
-        s = self.ctx.settings
-        if self.reading_back:
-            # 没存过（用户自己配成这样的）就只把翻译开回来
-            changes = {key: value for key, value in s.tts_readback_restore.items()
-                       if key in READBACK} or {"translate_enabled": True}
-            s.tts_readback_restore = {}
-        else:
-            s.tts_readback_restore = {key: getattr(s, key) for key in READBACK}
-            changes = dict(READBACK)
-        for key, value in changes.items():
-            setattr(s, key, value)
-        self.ctx.schedule_save()
-        for key in changes:
-            self.ctx.settings_changed.emit(key)
-        self.voice_form.reload()
-        self._enabled()
-        self._show_readback()
-
     # ---------- 动作 ----------
     def _output_name(self) -> str:
         """实际往哪个设备送（只留前半截名字）。"""
@@ -411,7 +363,7 @@ class TtsCard(Card):
             self.service.sync()
         hotkeys = self.ctx.hotkeys
         if hotkeys is not None and hotkeys.listeners:
-            hotkeys.sync_tts_stop()             # 停止朗读的热键只在朗读开着时占用
+            hotkeys.sync_optional("tts_stop_hotkey")   # 停止朗读的热键只在朗读开着时占用
         self.reload_choices()
         s = self.ctx.settings
         if s.tts_enabled and s.tts_to_others and s.mode == "mute":

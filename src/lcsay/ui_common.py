@@ -25,6 +25,8 @@ from .settings import (
 
 #: 悬浮条在一句话结束后多留多久（秒）：短句连读时避免反复 withdraw/deiconify
 _OVERLAY_HOLD_S = 0.3
+#: 不在说话时，悬浮条冒出来说一句话停多久
+OVERLAY_NOTE_S = 2.5
 
 
 SAVE_DEBOUNCE_MS = 600
@@ -48,6 +50,7 @@ HOTKEY_ROWS = (
     ("tts_toggle_hotkey", "同声传译开关热键"),
     ("type_hotkey", "打字说话热键"),
     ("sound_stop_hotkey", "停止所有音效热键"),
+    ("scene_hotkey", "切换场景热键"),
 )
 
 
@@ -61,6 +64,7 @@ HOTKEY_DEFAULTS = {
     "edit_hotkey": "shift+alt+y",
     "type_hotkey": "shift+alt+c",
     "sound_stop_hotkey": "shift+alt+z",
+    "scene_hotkey": "shift+alt+s",
 }
 
 

@@ -66,7 +66,7 @@ def test_preview_timestamps_stay_put(ctx):
 def test_tts_stop_hotkey_explains_itself_when_interpreting_is_off(ctx):
     keys = HotkeyController(ctx)
     ctx.settings.tts_enabled = False
-    keys.sync_tts_stop()
+    keys.sync_optional("tts_stop_hotkey")
     text, ok = keys.notes["tts_stop_hotkey"]
     assert text and ok is None
 

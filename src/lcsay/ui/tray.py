@@ -47,6 +47,7 @@ class TrayController(QObject):
         self._quit = quit_app
         self.icon: QSystemTrayIcon | None = None
         self.menu: QMenu | None = None
+        self.scene_menu: QMenu | None = None
         self.actions: dict[str, QAction] = {}
         window.close_requested.connect(self.ask_close)
         ctx.rebuild_requested.connect(self.refresh_labels)
@@ -74,6 +75,8 @@ class TrayController(QObject):
             self.actions[key] = action
         for key in ("speaker", "tts", "pet"):
             self.actions[key].setCheckable(True)
+        self.scene_menu = QMenu(menu)
+        menu.insertMenu(self.actions["pet"], self.scene_menu)
         menu.aboutToShow.connect(self.refresh_labels)
         icon.setContextMenu(menu)
         icon.activated.connect(self._on_activated)
@@ -88,6 +91,7 @@ class TrayController(QObject):
             icon.hide()
             icon.deleteLater()
         menu, self.menu = self.menu, None
+        self.scene_menu = None                  # 跟着托盘菜单一起销毁
         if menu is not None:
             menu.deleteLater()
         self.actions = {}
@@ -112,6 +116,22 @@ class TrayController(QObject):
         self.actions["pet"].setText(tr("译译"))
         self.actions["pet"].setChecked(self.ctx.settings.pet_enabled)
         self.actions["quit"].setText(tr("退出"))
+        self._fill_scenes()
+
+    def _fill_scenes(self) -> None:
+        """「场景」子菜单：存了场景才有。"""
+        menu, scenes = self.scene_menu, self.ctx.scenes
+        if menu is None or scenes is None:
+            return
+        menu.setTitle(tr("场景"))
+        menu.clear()
+        current = self.ctx.settings.scene_current
+        for item in scenes.items:
+            action = menu.addAction(item["name"].replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(item["id"] == current)
+            action.triggered.connect(lambda _c=False, i=item["id"]: scenes.switch(i))
+        menu.menuAction().setVisible(bool(scenes.items))
 
     def _toggle(self) -> None:
         self._post("toggle")

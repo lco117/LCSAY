@@ -8,7 +8,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, Qt
 from PySide6.QtGui import QImage, QPainter
 
-from ...ui_common import _OVERLAY_HOLD_S, phase_status
+from ...ui_common import _OVERLAY_HOLD_S, OVERLAY_NOTE_S, phase_status
 from ..context import AppContext
 from ..overlay_bar import SIZES, paint_capsule
 from ..theme import Tokens, tokens_for
@@ -62,9 +62,16 @@ class VrBar(QObject):
             self.dirty = True
 
     def _on_event(self, name: str, payload: object) -> None:
-        if name not in ("caption", "partial_translation") or not self.ctx.settings.vr_bar_enabled:
+        if (name not in ("caption", "partial_translation", "overlay_note")
+                or not self.ctx.settings.vr_bar_enabled):
             return
         data = payload if isinstance(payload, dict) else {}
+        if name == "overlay_note":
+            self._caption = (str(data.get("text") or ""), "")
+            self._idle_since = self.clock() + OVERLAY_NOTE_S
+            self._show()
+            self.dirty = True
+            return
         if name == "partial_translation":
             if data.get("channel") != "mic":
                 return

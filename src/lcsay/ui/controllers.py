@@ -525,6 +525,7 @@ class SpeakerController(QObject):
     def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
+        self._busy = threading.Lock()
         ctx.bridge.engine_event.connect(self._on_event)
 
     def active(self) -> bool:
@@ -551,19 +552,21 @@ class SpeakerController(QObject):
         def work() -> None:
             if on:                              # 打开通道就把窗口一起摆出来（点过 × 也一样）
                 post("speaker_pin_open", {})
-            if bool(on) == self.active():
-                post("speaker_state", {"on": bool(on), "quiet": True})
-                return
-            try:
-                result = engine.begin_speaker() if on else engine.end_speaker()
-            except Exception as exc:            # noqa: BLE001 - 失败要回显，不能吞
-                post("error", {"message": f"扬声器切换失败：{exc}"})
-                return
-            if not result.get("ok", True):
-                post("error", {"message": result.get("error") or "扬声器启动失败"})
-                post("speaker_state", {"on": False})
-            else:
-                post("speaker_state", {"on": bool(on), "quiet": quiet})
+            with self._busy:                    # 连着切几个场景：前一次开 / 关做完再轮到这次
+                state = {"on": bool(on), "quiet": quiet, "forget": not on}
+                if bool(on) == self.active():
+                    post("speaker_state", {**state, "quiet": True})
+                    return
+                try:
+                    result = engine.begin_speaker() if on else engine.end_speaker()
+                except Exception as exc:        # noqa: BLE001 - 失败要回显，不能吞
+                    post("error", {"message": f"扬声器切换失败：{exc}"})
+                    return
+                if not result.get("ok", True):
+                    post("error", {"message": result.get("error") or "扬声器启动失败"})
+                    post("speaker_state", {"on": False})
+                else:
+                    post("speaker_state", state)
 
         threading.Thread(target=work, name="speaker-channel", daemon=True).start()
 
@@ -790,6 +793,10 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
         from .hotkeys import HotkeyController
 
         ctx.hotkeys = HotkeyController(ctx, parent=ctx)
+    if ctx.scenes is None:
+        from .scenes import SceneController
+
+        ctx.scenes = SceneController(ctx, parent=ctx)
     if ctx.local_api is None:
         from .local_api_ctl import LocalApiController
 

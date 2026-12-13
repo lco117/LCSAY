@@ -172,6 +172,7 @@ class TranslatePage(Page):
         self.body.addStretch(1)
 
         ctx.bridge.engine_event.connect(self._on_engine_event)
+        ctx.scene_applied.connect(self._show_format)
         self._apply_local_visibility()
         self._refresh_mt_local_labels()
 
