@@ -1644,7 +1644,6 @@
  "透视": "Perspectiva",
  "从背后": "Desde atrás",
  "正面": "Frente",
- "侧面": "Lado",
  "俯视": "Arriba",
  "功能": "Función",
  "做法": "Gesto",
@@ -1667,7 +1666,6 @@
  "俯仰 X": "Cabeceo X",
  "水平 Y": "Guiñada Y",
  "侧倾 Z": "Alabeo Z",
- "「{a}」和「{b}」在同一个位置、同一个做法，只会触发其中一个。": "«{a}» y «{b}» comparten sitio y gesto; solo se activará uno.",
  "这个手势不看位置：在身前任意地方做都行": "Este gesto no depende del sitio: hazlo en cualquier punto delante de ti",
  "框选翻译画面文字": "Recuadrar y traducir texto",
  "叫出 / 收起软件窗口": "Mostrar / ocultar la ventana",
@@ -1730,5 +1728,15 @@
  "快捷键清单": "Atajos",
  "编辑快捷键…": "Editar atajos…",
  "另有 {n} 条停用": "{n} más desactivados",
- "没有启用的快捷键": "No hay atajos activados"
+ "没有启用的快捷键": "No hay atajos activados",
+ "移动（W）": "Mover (W)",
+ "旋转（E）": "Girar (E)",
+ "缩放（R）": "Escalar (R)",
+ "右侧": "Derecha",
+ "左侧": "Izquierda",
+ "仰视": "Desde abajo",
+ "启用中，点一下停用": "Activado, clic para desactivar",
+ "已停用，点一下启用": "Desactivado, clic para activar",
+ "编号就是优先级：几个判定区叠在一起、按键又一样时，排在前面的触发。按住一行上下拖可以改顺序。": "El número es la prioridad: si las zonas se solapan y usan el mismo botón, actúa la que está antes. Arrastra una fila para reordenar.",
+ "「{a}」和「{b}」位置和做法一样，只会触发排在前面的那个。": "«{a}» y «{b}» comparten lugar y gesto; solo actúa la que está antes."
 }

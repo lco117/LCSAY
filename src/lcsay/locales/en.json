@@ -1644,7 +1644,6 @@
  "透视": "Perspective",
  "从背后": "From behind",
  "正面": "Front",
- "侧面": "Side",
  "俯视": "Top",
  "功能": "Function",
  "做法": "Gesture",
@@ -1667,7 +1666,6 @@
  "俯仰 X": "Pitch X",
  "水平 Y": "Yaw Y",
  "侧倾 Z": "Roll Z",
- "「{a}」和「{b}」在同一个位置、同一个做法，只会触发其中一个。": "“{a}” and “{b}” share the same spot and gesture; only one of them will fire.",
  "这个手势不看位置：在身前任意地方做都行": "This gesture ignores position: do it anywhere in front of you",
  "框选翻译画面文字": "Box-select and translate text",
  "叫出 / 收起软件窗口": "Show / hide the app window",
@@ -1730,5 +1728,15 @@
  "快捷键清单": "Shortcuts",
  "编辑快捷键…": "Edit shortcuts…",
  "另有 {n} 条停用": "{n} more turned off",
- "没有启用的快捷键": "No shortcuts are on"
+ "没有启用的快捷键": "No shortcuts are on",
+ "移动（W）": "Move (W)",
+ "旋转（E）": "Rotate (E)",
+ "缩放（R）": "Scale (R)",
+ "右侧": "Right",
+ "左侧": "Left",
+ "仰视": "Bottom",
+ "启用中，点一下停用": "On, click to turn off",
+ "已停用，点一下启用": "Off, click to turn on",
+ "编号就是优先级：几个判定区叠在一起、按键又一样时，排在前面的触发。按住一行上下拖可以改顺序。": "The number is the priority: when zones overlap and use the same button, the earlier one fires. Drag a row up or down to reorder.",
+ "「{a}」和「{b}」位置和做法一样，只会触发排在前面的那个。": "“{a}” and “{b}” share a spot and gesture; only the earlier one fires."
 }
