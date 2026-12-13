@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, Qt, QTimer, Signal
 from PySide6.QtGui import QCloseEvent, QGuiApplication, QMouseEvent, QPixmap
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
@@ -28,6 +28,7 @@ from .appicon import app_icon
 from .context import AppContext
 from .controllers import ensure_controllers
 from .dialogs.host import OverlayHost
+from .forms import settle_layout
 from .mic_watch import mic_text
 from .pages import PAGES, Page, build_page, page_index
 from .theme import Tokens
@@ -354,6 +355,11 @@ class MainWindow(FramelessWindow):
             dot.update()
 
     # ---------- 焦点 ----------
+    def event(self, event: QEvent) -> bool:
+        if event.type() == QEvent.Type.UpdateRequest:
+            settle_layout()                     # 先排完版再画，整页不抖
+        return super().event(event)
+
     def mousePressEvent(self, event: QMouseEvent) -> None:
         # 空白、卡片、文字都不接焦点，点击一路传到这里：让输入框失焦
         _blur_input(self)

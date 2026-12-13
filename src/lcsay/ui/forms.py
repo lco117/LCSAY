@@ -149,22 +149,24 @@ def lang_options(allow_auto: bool, with_code: bool = True) -> list[tuple[str, st
 
 
 def settle_layout() -> None:
-    """把排队的排版请求当场做完。
+    """把排队的排版请求做完；主窗口每次重画之前调一次。
 
-    收起几行设置时，Qt 先让卡片用旧高度排一遍（剩下的控件被撑开、画出来一帧），
-    下一拍页面才缩回去，看着就是抖一下。一次做完，画面只变一次。
+    展开 / 收起几行设置时，Qt 当场按旧的页面高度排一遍（别的卡片被压扁或撑开），
+    修正高度的请求却排在重画后面，于是错的那一帧会画出来，看着就是整页抖一下。
     """
     global _settling
     if _settling:
         return
     _settling = True
     try:
-        QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        for _ in range(_PASSES):    # 请求一层层往上传（卡片 → 页面 → 滚动区），一轮只走一层
+            QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
     finally:
         _settling = False
 
 
 _settling = False
+_PASSES = 4
 
 
 class Card(QFrame):
@@ -195,13 +197,6 @@ class Card(QFrame):
         self.grid.setVerticalSpacing(10)
         self.grid.setColumnStretch(1, 1)
         column.addLayout(self.grid)
-
-    def event(self, event: QEvent) -> bool:
-        handled = super().event(event)
-        if event.type() == QEvent.Type.LayoutRequest and self.isVisible():
-            settle_layout()
-        return handled
-
 
 class FormBuilder:
     """往一个两列网格里逐行加设置项。`reload()` 把 settings 的当前值重新灌回控件。"""
