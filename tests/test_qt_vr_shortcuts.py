@@ -88,7 +88,7 @@ def test_handles_can_be_picked_and_dragging_saves(card):
 
 
 def test_list_inspector_and_reset(card):
-    assert card.ctx.settings.vr_shortcuts is None and len(card.row_buttons) == 4
+    assert card.ctx.settings.vr_shortcuts is None and len(card.row_widgets) == 4
     card.add()
     assert len(card.items) == 5 and card.current().action == "speaker"
     card._change(gesture="long", button="grip")
@@ -110,6 +110,29 @@ def test_list_keeps_its_height_after_rebuilding(card):
     height = card.list_area.height()
     card.select("ocr")
     assert card.list_area.height() == height > 100
+
+
+def test_order_is_priority_and_rows_can_be_dragged(card):
+    first, second = [s.id for s in card.items][:2]
+    card.move_to(second, 0)
+    assert [s.id for s in card.items][:2] == [second, first]
+    assert card.row_widgets[second].number == 1 and card.selected == second
+    card.row_widgets[second].eye.click()                  # 眼睛就是开关
+    assert not card.items[0].enabled
+
+
+def test_view_gizmo_switches_views(card):
+    view = card.view
+    seen = set()
+    for _depth, at, name, _axis, _positive in view.cone_points():
+        view.set_view("free")
+        if view.view_at(at) == name:
+            view.set_view(name)
+            seen.add(view.view_name)
+    assert {"right", "left", "top", "front", "back"} <= seen
+    assert view.view_at(view._compass_center()) == "free"
+    view.tool_buttons[ROTATE].click()
+    assert view.tool == ROTATE
 
 
 def test_same_spot_same_gesture_is_flagged(card):

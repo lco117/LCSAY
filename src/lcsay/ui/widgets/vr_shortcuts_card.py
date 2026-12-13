@@ -37,8 +37,8 @@ class VrShortcutsCard(Card):
         """只列启用着的；停用的报个数。"""
         items = shortcuts.resolve(self.ctx.settings)
         actions = dict(shortcuts.ACTIONS)
-        self.lines = [(tr(actions[s.action]), gesture_name(s), place_name(s))
-                      for s in items if s.enabled]
+        self.lines = [(f"{number}  {tr(actions[s.action])}", gesture_name(s), place_name(s))
+                      for number, s in enumerate(items, 1) if s.enabled]
         while self.table.count():
             entry = self.table.takeAt(0)
             widget = entry.widget() if entry is not None else None

@@ -437,8 +437,7 @@ QPushButton[kind="chip"] {{
     min-height: 24px; padding: 0 10px; border-radius: 12px; font-size: 12px;
 }}
 QPushButton[kind="chip"]:checked {{ background: {t.accent_soft}; border-color: {t.accent}; }}
-QPushButton[kind="item"] {{ text-align: left; padding: 4px 10px; font-size: 12px; }}
-QPushButton[kind="item"]:checked {{ background: {t.accent_soft}; border-color: {t.accent}; }}
+QFrame#dropMarker {{ background: {t.accent}; border: 0; }}
 QFrame#shortcutEditor {{ background: {t.bg}; }}
 
 QWidget#StatusStrip {{ background: {t.side}; border-top: 1px solid {t.border}; }}
