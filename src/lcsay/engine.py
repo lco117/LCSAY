@@ -631,8 +631,8 @@ class Engine:
             self.emit("chatbox_live", {"text": shown})
 
     def clear_chatbox(self) -> None:
-        """清掉 VRChat 头顶的气泡。正在修正的那次算取消。"""
-        self.end_bubble_edit(None)
+        """清掉 VRChat 头顶的气泡。正在修正的那次按删空收尾，别把原文又发回去。"""
+        self.end_bubble_edit("")
         self._incr.forget_bubble()
         self._partial_dst = self._partial_src = ""
         s = self.settings()
@@ -654,9 +654,15 @@ class Engine:
             if s.osc_enabled:
                 sender = self._sender(s)
                 sender.wait_turn(EDIT_MIN_GAP_S)
-                sender.refresh(content)
+                if content.strip():
+                    sender.refresh(content)
+                else:
+                    sender.clear()
 
         def done(content: str, timed_out: bool) -> None:
+            if not content.strip():
+                self._partial_dst = self._partial_src = ""
+                self._screen = ("", 0.0)
             if self._edit is edit:
                 self._incr.release()
             self.emit("bubble_edit_done", {"text": content, "timed_out": timed_out})

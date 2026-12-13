@@ -144,9 +144,16 @@ def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
     assert [c for c in calls if c[0] == "end"] == [("end", "hello world")]
     page.edit_bubble()
     bubble.editor.setPlainText("  ")
-    page.search.setFocus()                          # 焦点走了也算；删空按放弃算
-    assert bubble.editor is None and bubble.view().text == "hello world"
-    assert calls[-1] == ("end", None)
+    page.search.setFocus()                          # 焦点走了也算；删空就是清空
+    assert bubble.editor is None and bubble.view().mode == "idle"
+    assert calls[-1] == ("end", "")
+    assert not bubble.clear_button.isVisible()
+    bubble.show_sent("hi")
+    assert bubble.clear_button.isVisible()          # 有内容才有 ×
+    cleared: list[bool] = []
+    bubble.clear_requested.connect(lambda: cleared.append(True))
+    bubble.clear_button.click()
+    assert cleared
     ctx.engine = None
     win.allow_close()
 

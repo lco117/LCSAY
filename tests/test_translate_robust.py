@@ -121,6 +121,24 @@ def test_edited_bubble_is_refreshed_and_new_text_waits_for_its_own_bubble():
     incr.end(wait_s=1)
 
 
+def test_emptied_bubble_edit_clears_instead_of_restoring():
+    from lcsay.bubble_edit import BubbleEdit
+
+    sent: list[str] = []
+    done: list[str] = []
+    edit = BubbleEdit("hello", sent.append, lambda text, _t: done.append(text), min_gap=0.0)
+    edit.update("")
+    edit.finish("")
+    edit.join(2.0)
+    assert sent[-1] == "" and done == [""]
+
+    sent.clear()
+    edit = BubbleEdit("", sent.append, lambda text, _t: None)   # 本来就空：不用发清空
+    edit.finish(None)
+    edit.join(2.0)
+    assert sent == []
+
+
 def test_bench_recommends_the_faster_backend_and_skips_a_broken_gpu():
     from lcsay import asr_bench
 

@@ -487,15 +487,10 @@ class HomePage(Page):
         side.setSpacing(0)
         side.addWidget(caption)
         side.addStretch(1)
-        self.clear_btn = _icon_button("trash", card)
-        self.clear_btn.setToolTip(tr("清空气泡"))
-        self.clear_btn.setAccessibleName(tr("清空气泡"))
-        self.clear_btn.clicked.connect(lambda _c=False: self.clear_bubble())
-        side.addWidget(self.clear_btn, 0, Qt.AlignmentFlag.AlignLeft)
-        side.addSpacing(4)
         layout.addLayout(side)
         self.bubble = ChatboxBubble(CAPTION_IDLE, card)
         self.bubble.edit_requested.connect(self.edit_bubble)
+        self.bubble.clear_requested.connect(self.clear_bubble)
         self.ctx.bridge.engine_event.connect(self._on_bubble_event)
         layout.addWidget(self.bubble, 1)
         layout.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
@@ -528,7 +523,7 @@ class HomePage(Page):
             self.ctx.engine.end_bubble_edit(text)
         fresh = self.bubble.state.message is None
         self.bubble.end_edit(text)
-        if fresh and not self.ctx.settings.osc_enabled:    # 空气泡打的字：别让人以为发出去了
+        if text and fresh and not self.ctx.settings.osc_enabled:    # 别让人以为发出去了
             self.bubble.show_sent(text, note=tr("OSC 已关闭 · 预览"))
 
     def _cancel_bubble(self) -> None:
@@ -956,7 +951,6 @@ class HomePage(Page):
     def _on_theme(self, tokens: Tokens) -> None:
         self.mic_card.set_tokens(tokens)
         self.speaker_card.set_tokens(tokens)
-        self.clear_btn.setIcon(icons.icon("trash", tokens.dim, 14))
         if self.detail is not None:
             self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))
 

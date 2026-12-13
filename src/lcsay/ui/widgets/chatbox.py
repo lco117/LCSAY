@@ -33,7 +33,14 @@ from PySide6.QtGui import (
     QTextDocument,
     QTextOption,
 )
-from PySide6.QtWidgets import QApplication, QFrame, QSizePolicy, QTextEdit, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QPushButton,
+    QSizePolicy,
+    QTextEdit,
+    QWidget,
+)
 
 from ...i18n import tr
 from ..theme import current_tokens
@@ -43,6 +50,7 @@ CHATBOX_LIMIT = 144
 #: 定稿后这么久还没等到译文，附注就不再写「翻译中」（那句多半被丢掉了）
 PENDING_TIMEOUT_S = 15.0
 HEIGHT = 114
+CLEAR_H, CLEAR_GAP = 20, 8     # 气泡左下角的清空按钮
 MAX_BUBBLE_W = 540
 MIN_BUBBLE_W = 96
 TAIL_H, TAIL_W, RADIUS, PAD_X, PAD_Y = 9, 18, 14, 16, 9
@@ -172,6 +180,7 @@ class BubbleEditor(QTextEdit):
     def __init__(self, text: str, parent: QWidget) -> None:
         super().__init__(parent)
         self.preedit = ""
+        self.original = text
         self.setAcceptRichText(False)
         self.setFrameShape(QFrame.Shape.NoFrame)
         self.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
@@ -217,13 +226,15 @@ class BubbleEditor(QTextEdit):
             application.removeEventFilter(self)
 
     def commit(self) -> None:
-        """保存并结束；删空了当作放弃（chatbox 发不了空消息）。"""
+        """保存并结束；删空了就是清空气泡（提交空串）。本来就空、什么也没打则算放弃。"""
         if self._closed:
             return
         self.close_edit()
         text = self.toPlainText()
         if text.strip():
             self.committed.emit(text)
+        elif self.original.strip():
+            self.committed.emit("")
         else:
             self.cancelled.emit()
 
@@ -280,6 +291,8 @@ class BubbleEditor(QTextEdit):
 class ChatboxBubble(QWidget):
     #: 点了一下可以改的气泡（发出去的那条，或空着的）
     edit_requested = Signal()
+    #: 点了「清空」
+    clear_requested = Signal()
     editor: BubbleEditor | None = None
     #: 指着能改的气泡时贴在它下面的一行小字
     hover_hint = ""
@@ -311,6 +324,7 @@ class ChatboxBubble(QWidget):
             self.editor.keeps = self._inside_bubble
             self.editor.reflow.connect(self._place_editor)
             self._set_hover(False)
+            self.clear_button.hide()
             self._place_editor()
             self.editor.show()
         self.editor.setFocus()
@@ -328,8 +342,11 @@ class ChatboxBubble(QWidget):
         if text:
             _old, page, pages, note = self.state.message or ("", 1, 1, "")
             self.state.message = (text, page, pages, note)
+        elif text is not None:                  # 删空了保存：气泡就是清空的
+            self.state.message = None
         self.state.pending.clear()
         self._sync()
+        self._place_clear()
         self.update()
 
     def _place_editor(self) -> None:
@@ -354,8 +371,47 @@ class ChatboxBubble(QWidget):
         text = self.editor.toPlainText()
         return View(EDITING, text[:cursor] + self.editor.preedit + text[cursor:], note)
 
+    def _place_clear(self) -> None:
+        """「清空」在气泡左下角（字数在右下角）；气泡里有内容、又没在改的时候才出现。"""
+        button = self.clear_button
+        shown = self.editor is None and self.state.message is not None
+        if shown:
+            body = self._layout(self.view()).body
+            # 左缘对齐气泡；气泡窄时往左让开尾巴
+            left = max(0.0, min(body.left(), self.width() / 2 - TAIL_W - button.width()))
+            top = body.bottom() + FOOT_GAP + (FOOT_H - CLEAR_H) / 2
+            button.move(round(left),
+                        min(self.height() - CLEAR_H, round(top)))
+        button.setVisible(shown)
+
+    def _foot_font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        return font
+
+    def _count_label(self, view: View) -> str:
+        """气泡右下角的字数（翻页时带页码）。"""
+        if view.mode not in (SENT, EDITING) or not view.text:
+            return ""
+        label = f"{len(view.text)}/{CHATBOX_LIMIT}"
+        if view.pages > 1:
+            label = tr("第 {n} 页", n=view.page) + " · " + label
+        return label
+
+    def _note_span(self, left: float, middle: float, need: int) -> tuple[float, float]:
+        """附注画在哪一段（起点, 终点）。有「清空」按钮时让开它：取它右边和左边里宽的那段。"""
+        end = min(middle - TAIL_W, left + need + 4)
+        if self.clear_button.isHidden():
+            return max(0.0, end - need), end
+        after = self.clear_button.geometry().right() + CLEAR_GAP
+        before = self.clear_button.x() - CLEAR_GAP
+        if middle - TAIL_W - after >= min(float(need), before):
+            return after, min(middle - TAIL_W, after + need)
+        return max(0.0, before - need), before
+
     def resizeEvent(self, event) -> None:
         self._place_editor()
+        self._place_clear()
         super().resizeEvent(event)
 
     def _clickable(self, point: QPointF) -> bool:
@@ -396,6 +452,16 @@ class ChatboxBubble(QWidget):
         self.setMouseTracking(True)
         self.setFixedHeight(HEIGHT)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.clear_button = QPushButton(tr("清空"), self)
+        self.clear_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.clear_button.setToolTip(tr("清空气泡"))
+        self.clear_button.setAccessibleName(tr("清空气泡"))
+        self.clear_button.setStyleSheet(
+            "QPushButton { min-height: 0; padding: 0 10px; font-size: 11px; border-radius: 6px; }")
+        self.clear_button.ensurePolished()
+        self.clear_button.setFixedSize(self.clear_button.sizeHint().width(), CLEAR_H)
+        self.clear_button.clicked.connect(lambda _c=False: self.clear_requested.emit())
+        self.clear_button.hide()
 
     def sizeHint(self) -> QSize:
         return QSize(MAX_BUBBLE_W, HEIGHT)
@@ -439,6 +505,7 @@ class ChatboxBubble(QWidget):
             self._shown = view
             self.setAccessibleDescription(view.text)
             self.update()
+        self._place_clear()
 
     # ---------- 绘制 ----------
     def _document(self, view: View, width: float, height: float) -> QTextDocument:
@@ -515,9 +582,7 @@ class ChatboxBubble(QWidget):
             document.drawContents(painter)
             painter.restore()
 
-        font = QFont(self.font())
-        font.setPixelSize(11)
-        painter.setFont(font)
+        painter.setFont(self._foot_font())
         painter.setPen(QColor(current_tokens().dim))
         metrics = painter.fontMetrics()
         under = bottom + FOOT_GAP
@@ -525,16 +590,13 @@ class ChatboxBubble(QWidget):
         note = self.foot_note(view)
         if note:                                  # 贴气泡左下角，窄气泡时让开尾巴往外伸
             # 放不下时省掉开头：最新识别到的字在末尾
-            note = metrics.elidedText(note, Qt.TextElideMode.ElideLeft,
-                                      max(0, int(middle - TAIL_W) - 2))
             need = metrics.horizontalAdvance(note) + 2
-            end = min(middle - TAIL_W, left + need + 4)
-            painter.drawText(QRectF(max(0.0, end - need), under, need, FOOT_H), align, note)
-        count = len(view.text)
-        if view.mode in (SENT, EDITING) and count:
-            label = f"{count}/{CHATBOX_LIMIT}"
-            if view.pages > 1:
-                label = tr("第 {n} 页", n=view.page) + " · " + label
+            start, end = self._note_span(left, middle, need)
+            note = metrics.elidedText(note, Qt.TextElideMode.ElideLeft,
+                                      max(0, int(end - start)))
+            painter.drawText(QRectF(start, under, end - start, FOOT_H), align, note)
+        label = self._count_label(view)
+        if label:
             need = metrics.horizontalAdvance(label) + 2
             right = min(float(self.width()), max(left + width - 4, middle + TAIL_W + need))
             painter.drawText(QRectF(right - need, under, need, FOOT_H), align, label)

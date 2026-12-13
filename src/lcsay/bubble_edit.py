@@ -19,7 +19,10 @@ TICK_S = 0.1
 
 
 class BubbleEdit:
-    """`send(text)` 在本类自己的线程里调；`done(text, timed_out)` 在最后一次发送之后。"""
+    """`send(text)` 在本类自己的线程里调；`done(text, timed_out)` 在最后一次发送之后。
+
+    `text` 是空串表示清掉气泡（删光了字）。
+    """
 
     def __init__(self, original: str, send: Callable[[str], None],
                  done: Callable[[str, bool], None], min_gap: float = MIN_GAP_S,
@@ -28,6 +31,7 @@ class BubbleEdit:
         self._send, self._done = send, done
         self.min_gap, self.keepalive, self.idle = min_gap, keepalive, idle
         self._final: str | None = None
+        self._on_screen = bool(original.strip())
         self._finished = threading.Event()
         self._touched = time.monotonic()
         self._thread = threading.Thread(target=self._run, name="bubble-edit", daemon=True)
@@ -51,8 +55,10 @@ class BubbleEdit:
         self._thread.join(timeout)
 
     def _push(self, text: str) -> None:
-        if not text.strip():
-            return
+        filled = bool(text.strip())
+        if not filled and not self._on_screen:
+            return                              # 本来就是空的，不用再清
+        self._on_screen = filled
         try:
             self._send(text)
         except Exception as exc:  # noqa: BLE001
