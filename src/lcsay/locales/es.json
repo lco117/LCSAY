@@ -1624,7 +1624,6 @@
  "第二目标语言": "Segundo idioma de destino",
  "用同一只手柄指着扣住扳机拖一个框，松开就识别。结果下面有两个按钮：切换贴原文 / 浮窗、关闭；指着扣扳机点。再做一次框选的快捷键也能关掉。": "Apunta con el mismo mando, mantén el gatillo y arrastra un recuadro; al soltar se reconoce. Dos botones bajo el resultado cambian la vista y lo cierran (apunta y aprieta). Repetir el atajo de recuadro también lo cierra.",
  "把我说的话也显示进来": "Mostrar también lo que digo",
- "也显示我说的话": "Mostrar también mis frases",
  "开着同声传译时送给对方": "Enviarla mientras interpreta",
  "一直送给对方（关掉同传也送）": "Enviarla siempre",
  "不经过本软件（自己用调音软件混音）": "No pasar por esta aplicación (mezclo yo)",
@@ -1740,5 +1739,7 @@
  "「{a}」和「{b}」位置和做法一样，只会触发排在前面的那个。": "«{a}» y «{b}» comparten lugar y gesto; solo actúa la que está antes.",
  "正交": "Ortográfica",
  "切换正交 / 透视": "Alternar ortográfica / perspectiva",
- "已停用 {n} 条": "{n} desactivados"
+ "已停用 {n} 条": "{n} desactivados",
+ "这场会话没有录音": "Esta sesión no tiene grabaciones",
+ "这场会话没有录音；想以后能回放，先打开「保存每句录音」": "Esta sesión no tiene grabaciones. Para reproducir las próximas, activa «Guardar el audio de cada frase»."
 }

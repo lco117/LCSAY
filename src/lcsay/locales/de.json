@@ -1624,7 +1624,6 @@
  "第二目标语言": "Zweite Zielsprache",
  "用同一只手柄指着扣住扳机拖一个框，松开就识别。结果下面有两个按钮：切换贴原文 / 浮窗、关闭；指着扣扳机点。再做一次框选的快捷键也能关掉。": "Mit demselben Controller zielen, Abzug halten und einen Rahmen ziehen; beim Loslassen wird erkannt. Zwei Knöpfe unter dem Ergebnis wechseln die Darstellung und schließen (anzielen, Abzug). Der Rahmen-Kurzbefehl schließt es ebenfalls.",
  "把我说的话也显示进来": "Auch meine Worte zeigen",
- "也显示我说的话": "Auch meine Worte zeigen",
  "开着同声传译时送给对方": "Beim Dolmetschen an andere senden",
  "一直送给对方（关掉同传也送）": "Immer an andere senden",
  "不经过本软件（自己用调音软件混音）": "Nicht über dieses Programm (ich mische selbst)",
@@ -1740,5 +1739,7 @@
  "「{a}」和「{b}」位置和做法一样，只会触发排在前面的那个。": "„{a}“ und „{b}“ haben denselben Ort und dieselbe Geste; nur die weiter oben löst aus.",
  "正交": "Parallel",
  "切换正交 / 透视": "Parallel / perspektivisch umschalten",
- "已停用 {n} 条": "{n} deaktiviert"
+ "已停用 {n} 条": "{n} deaktiviert",
+ "这场会话没有录音": "Diese Sitzung hat keine Aufnahmen",
+ "这场会话没有录音；想以后能回放，先打开「保存每句录音」": "Diese Sitzung hat keine Aufnahmen. Für künftige „Audio je Satz speichern“ einschalten."
 }

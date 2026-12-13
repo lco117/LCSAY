@@ -1624,7 +1624,6 @@
  "第二目标语言": "Second target language",
  "用同一只手柄指着扣住扳机拖一个框，松开就识别。结果下面有两个按钮：切换贴原文 / 浮窗、关闭；指着扣扳机点。再做一次框选的快捷键也能关掉。": "Point with the same controller, hold the trigger and drag a box; release to recognise. Two buttons under the result switch between in-place and floating view, and close it; point and pull the trigger. Doing the box-select shortcut again also closes it.",
  "把我说的话也显示进来": "Also show what I say",
- "也显示我说的话": "Also show my words",
  "开着同声传译时送给对方": "Send it while interpreting is on",
  "一直送给对方（关掉同传也送）": "Always send it to others",
  "不经过本软件（自己用调音软件混音）": "Keep it out of this app (I mix it myself)",
@@ -1740,5 +1739,7 @@
  "「{a}」和「{b}」位置和做法一样，只会触发排在前面的那个。": "“{a}” and “{b}” share a spot and gesture; only the earlier one fires.",
  "正交": "Iso",
  "切换正交 / 透视": "Toggle parallel / perspective",
- "已停用 {n} 条": "{n} turned off"
+ "已停用 {n} 条": "{n} turned off",
+ "这场会话没有录音": "This session has no recordings",
+ "这场会话没有录音；想以后能回放，先打开「保存每句录音」": "This session has no recordings. To replay future ones, turn on “Save audio of each line”."
 }
