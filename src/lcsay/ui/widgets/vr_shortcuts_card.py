@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import html
+
 from PySide6.QtWidgets import QGridLayout, QLabel, QPushButton, QWidget
 
 from ...i18n import tr
 from ...vr import shortcuts
 from ..context import AppContext
 from ..forms import Card, hbox
+from .shortcut_row import color_of, ranks
 from .vr_shortcuts_editor import VrShortcutsEditor, conflict_text, gesture_name, place_name
 
 
@@ -37,8 +40,9 @@ class VrShortcutsCard(Card):
         """只列启用着的；停用的报个数。"""
         items = shortcuts.resolve(self.ctx.settings)
         actions = dict(shortcuts.ACTIONS)
-        self.lines = [(f"{number}  {tr(actions[s.action])}", gesture_name(s), place_name(s))
-                      for number, s in enumerate(items, 1) if s.enabled]
+        numbers = ranks(items)
+        self.lines = [(f"{numbers[s.id]}  {tr(actions[s.action])}", gesture_name(s), place_name(s))
+                      for s in items if s.enabled]
         while self.table.count():
             entry = self.table.takeAt(0)
             widget = entry.widget() if entry is not None else None
@@ -47,6 +51,10 @@ class VrShortcutsCard(Card):
                 widget.deleteLater()
         for row, line in enumerate(self.lines):
             for column, text in enumerate(line):
+                if column == 0:                     # 编号带上和视图里一样的颜色
+                    number, name = text.split("  ", 1)
+                    text = (f'<span style="color:{color_of(int(number)).name()}"><b>{number}</b>'
+                            f'</span>&nbsp;&nbsp;{html.escape(name)}')
                 label = QLabel(text, self)
                 label.setWordWrap(column == 2)          # 前两列别被挤成两行
                 if column:

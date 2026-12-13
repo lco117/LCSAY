@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import html
 import uuid
 from dataclasses import replace
 
@@ -29,14 +30,14 @@ from ...vr.shortcuts import Shortcut
 from ..context import AppContext
 from ..forms import Card, hbox
 from .controls import Combo, DoubleSpinBox, HelpDot, ToggleSwitch
-from .shortcut_row import ROW_H, ShortcutRow
+from .shortcut_row import ShortcutRow, color_of, ranks
 from .zone_view import ZoneView
 
 LIVE_MS = 100
 HAND_NAMES = ("left", "right")
-SIDE_WIDTH = 400                        # 右边一栏
-LIST_MAX = 200                          # 清单最多占这么高，再多就滚
-WINDOW_SIZE = (1120, 860)
+LIST_WIDTH = 290                        # 左边清单
+SIDE_WIDTH = 370                        # 右边设置
+WINDOW_SIZE = (1320, 840)
 ORDER_HINT = "编号就是优先级：几个判定区叠在一起、按键又一样时，排在前面的触发。按住一行上下拖可以改顺序。"  # noqa: E501
 
 
@@ -108,6 +109,7 @@ class VrShortcutsEditor(QFrame):
         columns = QHBoxLayout(self)
         columns.setContentsMargins(14, 14, 14, 14)
         columns.setSpacing(14)
+        columns.addWidget(self._list())
         columns.addLayout(self._stage(), 1)
         columns.addWidget(self._side())
         owner.installEventFilter(self)
@@ -132,36 +134,55 @@ class VrShortcutsEditor(QFrame):
         column.addWidget(self.view, 1)
         return column
 
-    # ---------- 右边：清单与设置 ----------
+    # ---------- 左边：清单 ----------
+    def _list(self) -> QWidget:
+        panel = QWidget(self)
+        panel.setFixedWidth(LIST_WIDTH)
+        column = QVBoxLayout(panel)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(8)
+        head = QLabel(tr("快捷键清单"), panel)
+        head.setProperty("role", "h2")
+        column.addLayout(hbox(head, HelpDot(ORDER_HINT, panel), -1))
+        body = QWidget()
+        self.rows = QVBoxLayout(body)
+        self.rows.setContentsMargins(0, 0, 0, 0)
+        self.rows.setSpacing(2)
+        self.rows.setAlignment(Qt.AlignmentFlag.AlignTop)
+        column.addWidget(_scroll(body, panel), 1)
+        self.marker = QFrame(body)                      # 拖动时指示插到哪儿
+        self.marker.setObjectName("dropMarker")
+        self.marker.hide()
+        self.off_toggle = QPushButton(body)             # 停用的那一组：点一下展开
+        self.off_toggle.setProperty("kind", "ghost")
+        self.off_toggle.clicked.connect(lambda _c=False: self._fold())
+        self.show_off = False
+        self.warning = QLabel(panel)
+        self.warning.setProperty("role", "warning")
+        self.warning.setWordWrap(True)
+        column.addWidget(self.warning)
+        add = QPushButton(tr("添加快捷键"), panel)
+        add.clicked.connect(lambda _c=False: self.add())
+        reset = QPushButton(tr("恢复默认"), panel)
+        reset.setProperty("kind", "ghost")
+        reset.clicked.connect(lambda _c=False: self.reset())
+        column.addLayout(hbox(add, reset, -1))
+        return panel
+
+    def _fold(self) -> None:
+        self.show_off = not self.show_off
+        self.reload()
+
+    # ---------- 右边：选中那一条的设置 ----------
     def _side(self) -> QWidget:
         side = QWidget(self)
         side.setFixedWidth(SIDE_WIDTH)
         column = QVBoxLayout(side)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(8)
-        head = QLabel(tr("快捷键清单"), side)
-        head.setProperty("role", "h2")
-        column.addLayout(hbox(head, HelpDot(ORDER_HINT, side), -1))
-        body = QWidget()
-        self.rows = QVBoxLayout(body)
-        self.rows.setContentsMargins(0, 0, 0, 0)
-        self.rows.setSpacing(2)
-        self.rows.setAlignment(Qt.AlignmentFlag.AlignTop)
-        self.list_area = _scroll(body, side)
-        self.marker = QFrame(body)                      # 拖动时指示插到哪儿
-        self.marker.setObjectName("dropMarker")
-        self.marker.hide()
-        column.addWidget(self.list_area)
-        add = QPushButton(tr("添加快捷键"), side)
-        add.clicked.connect(lambda _c=False: self.add())
-        reset = QPushButton(tr("恢复默认"), side)
-        reset.setProperty("kind", "ghost")
-        reset.clicked.connect(lambda _c=False: self.reset())
-        column.addLayout(hbox(add, reset, -1))
-        self.warning = QLabel(side)
-        self.warning.setProperty("role", "warning")
-        self.warning.setWordWrap(True)
-        column.addWidget(self.warning)
+        self.heading = QLabel(side)
+        self.heading.setProperty("role", "h2")
+        column.addWidget(self.heading)
         column.addWidget(_scroll(self._inspector(), side), 1)
         note = QLabel(tr("游戏同样会收到这些按键。自己改过 SteamVR 按键绑定的话，要在那里给新增的握把、A / B 等动作绑上键。"), side)  # noqa: E501
         note.setProperty("role", "hint")
@@ -354,44 +375,61 @@ class VrShortcutsEditor(QFrame):
         while self.rows.count():
             entry = self.rows.takeAt(0)
             widget = entry.widget() if entry is not None else None
-            if widget is not None and widget is not self.marker:
+            if widget is not None and widget not in (self.marker, self.off_toggle):
                 widget.hide()
                 widget.deleteLater()
         self.row_widgets: dict[str, ShortcutRow] = {}
-        for number, item in enumerate(items, 1):
-            row = self.row_widgets[item.id] = self._row(number, item)
-            self.rows.addWidget(row)
-        # 刚加进去还没显示的行，布局算总高时不计，只能自己加
-        total = len(items) * (ROW_H + self.rows.spacing())
-        self.list_area.setFixedHeight(min(LIST_MAX, total))
+        numbers = ranks(items)
+        for item in items:                              # 启用的在上
+            if item.enabled:
+                self._add_row(numbers[item.id], item)
+        off = [s for s in items if not s.enabled]
+        opened = self.show_off or any(s.id == self.selected for s in off)
+        self.off_toggle.setVisible(bool(off))
+        if off:
+            self.off_toggle.setText(("▾  " if opened else "▸  ") + tr("已停用 {n} 条", n=len(off)))
+            self.rows.addWidget(self.off_toggle, 0, Qt.AlignmentFlag.AlignLeft)
+        if opened:
+            for item in off:
+                self._add_row(None, item)
         current = self.current()
         self.inspector.setVisible(current is not None)
+        self.heading.setVisible(current is not None)
         if current is not None:
+            number = numbers.get(current.id)
+            mark = "○" if number is None else str(number)
+            self.heading.setText(
+                f'<span style="color:{color_of(number).name()}">{mark}</span>&nbsp;&nbsp;'
+                f'{html.escape(_label(shortcuts.ACTIONS, current.action))}')
             self._fill(current)
         text = conflict_text(items)
         self.warning.setText(text)
         self.warning.setVisible(bool(text))
 
-    def _row(self, number: int, item: Shortcut) -> ShortcutRow:
+    def _add_row(self, number: int | None, item: Shortcut) -> None:
         row = ShortcutRow(item.id, number, _label(shortcuts.ACTIONS, item.action),
-                          f"{gesture_name(item)} · {place_name(item)}", item.enabled,
-                          item.id == self.selected)
+                          place_name(item), item.id == self.selected)
+        row.setToolTip(f"{row.toolTip()} · {gesture_name(item)}")
         row.clicked.connect(self.select)
         row.dragging.connect(self._drag_row)
         row.dropped.connect(self._drop_row)
         row.eye.clicked.connect(
             lambda _c=False, k=item.id, on=item.enabled: self.toggle(k, not on))
         row.drop_button.clicked.connect(lambda _c=False, k=item.id: self.remove(k))
-        return row
+        self.row_widgets[item.id] = row
+        self.rows.addWidget(row)
 
     # ---------- 拖动改顺序 ----------
+    def _others(self, key: str) -> list[ShortcutRow]:
+        return [row for other, row in self.row_widgets.items() if other != key and row.on]
+
     def _slot(self, key: str, y: float) -> int:
-        """指针在全局纵坐标 `y`：拖着的这条该插在其余各条的第几个。"""
-        return sum(1 for other, row in self.row_widgets.items()
-                   if other != key and row.mapToGlobal(row.rect().center()).y() < y)
+        """指针在全局纵坐标 `y`：拖着的这条该插在其余启用条目的第几个。"""
+        return sum(1 for row in self._others(key)
+                   if row.mapToGlobal(row.rect().center()).y() < y)
 
     def _drag_row(self, key: str, y: float) -> None:
-        others = [row for other, row in self.row_widgets.items() if other != key]
+        others = self._others(key)
         if not others:
             return
         index = self._slot(key, y)
@@ -408,15 +446,17 @@ class VrShortcutsEditor(QFrame):
         self.move_to(key, self._slot(key, y))
 
     def move_to(self, key: str, index: int) -> None:
-        """挪到第 `index` 个（从 0 数）：靠前的优先。"""
+        """挪成启用条目里的第 `index` 个（从 0 数）：靠前的优先。停用的原地不动。"""
         items = self.items
-        moved = next((s for s in items if s.id == key), None)
+        on = [s for s in items if s.enabled]
+        moved = next((s for s in on if s.id == key), None)
         if moved is None:
             return
-        rest = [s for s in items if s.id != key]
+        rest = [s for s in on if s.id != key]
         rest.insert(max(0, min(index, len(rest))), moved)
-        if rest != items:
-            self._store(rest)
+        if rest != on:
+            queue = iter(rest)
+            self._store([next(queue) if s.enabled else s for s in items])
         self.selected = key
         self.reload()
 

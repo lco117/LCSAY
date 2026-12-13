@@ -31,12 +31,11 @@ from ...vr import shortcuts
 from ...vr.shortcuts import Shortcut, Vec3
 from .. import icons
 from .controls import HelpDot
+from .shortcut_row import INK, color_of, ranks
 
 #: Unity 的坐标轴配色
 AXIS_COLORS = (QColor("#db3e1d"), QColor("#9af348"), QColor("#3a7af8"))
 ACTIVE = QColor("#f6f232")          # 正在拖 / 指着的那一根
-ZONE = QColor("#91f48b")            # Unity 碰撞体的绿
-ZONE_OFF = QColor("#8a8f98")
 AXIS_NAMES = ("X", "Y", "Z")
 MOVE, ROTATE, SCALE = "move", "rotate", "scale"
 
@@ -47,13 +46,14 @@ FLOOR = -1.62
 #: 视角：(水平转角, 俯仰)，度
 VIEWS = {"free": (148.0, 12.0), "back": (0.0, 8.0), "front": (180.0, 8.0),
          "right": (90.0, 8.0), "left": (-90.0, 8.0), "top": (0.0, 89.0), "bottom": (0.0, -89.0)}
-VIEW_NAMES = {"free": "透视", "back": "从背后", "front": "正面", "right": "右侧",
+VIEW_NAMES = {"back": "从背后", "front": "正面", "right": "右侧",
               "left": "左侧", "top": "俯视", "bottom": "仰视"}
 #: 右上角坐标架上的六个锥：(方向, 点了切到哪个视角, 哪根轴, 正向)
 CONES = tuple((tuple(sign if i == axis else 0.0 for i in range(3)), view, axis, sign > 0)
               for axis, sign, view in ((0, 1.0, "right"), (0, -1.0, "left"), (1, 1.0, "top"),
                                        (1, -1.0, "bottom"), (2, 1.0, "front"), (2, -1.0, "back")))
 CONE_LEN = 30                       # 坐标架的半径（像素）
+COMPASS_INSET = 84                  # 坐标架中心离右边、上边多远
 TOOL_TIPS = ((MOVE, "移动（W）"), (ROTATE, "旋转（E）"), (SCALE, "缩放（R）"))
 HINT = "拖箭头移动、拖圆环旋转、拖方块缩放（按住 Ctrl 对齐网格）；空白处拖动转视角，点一下视图后能用滚轮缩放，W / E / R 切换工具。"  # noqa: E501
 
@@ -190,6 +190,7 @@ class ZoneView(QWidget):
         self._hover: int | None = None          # 指着的手柄轴；3 = 中心
         self._drag: dict | None = None
         self.view_name = "free"
+        self.ortho = False                      # 正交投影（没有近大远小）
         self._overlay()
 
     def _overlay(self) -> None:
@@ -265,15 +266,23 @@ class ZoneView(QWidget):
         right, up, forward = self.basis()
         return (dot(delta, right), dot(delta, up), dot(delta, forward))
 
+    def view_depth(self, point: Sequence[float]) -> float:
+        """投影时除的那个深度：正交时到处都按注视点算。"""
+        return self.distance if self.ortho else max(0.05, self.view_coords(point)[2])
+
+    def toggle_projection(self) -> None:
+        self.ortho = not self.ortho
+        self.update()
+
     def project(self, point: Sequence[float]) -> QPointF:
-        x, y, z = self.view_coords(point)
-        z = max(0.05, z)
+        x, y, _z = self.view_coords(point)
+        z = self.view_depth(point)
         focal = self.focal()
         return QPointF(self.width() / 2 + x / z * focal, self.height() / 2 - y / z * focal)
 
     def _meters(self, pixels: float, at: Sequence[float]) -> float:
         """屏幕上这么多像素，在 `at` 那个深度上是多长。"""
-        return pixels * max(0.05, self.view_coords(at)[2]) / self.focal()
+        return pixels * self.view_depth(at) / self.focal()
 
     # ---------- 手柄的几何 ----------
     def axes(self, item: Shortcut) -> list[Vec3]:
@@ -326,7 +335,7 @@ class ZoneView(QWidget):
                 continue
             for pos, _rot in item.copies():
                 center = self.project(pos)
-                radius = max(item.size) / max(0.05, self.view_coords(pos)[2]) * self.focal()
+                radius = max(item.size) / self.view_depth(pos) * self.focal()
                 ratio = math.hypot(point.x() - center.x(), point.y() - center.y()) / radius
                 if ratio <= 1.0:
                     found.append((ratio, item.id))
@@ -334,7 +343,7 @@ class ZoneView(QWidget):
 
     # ---------- 右上角的坐标架 ----------
     def _compass_center(self) -> QPointF:
-        return QPointF(self.width() - 54, 52)
+        return QPointF(self.width() - COMPASS_INSET, COMPASS_INSET)
 
     def cone_points(self) -> list[tuple[float, QPointF, str, int, bool]]:
         """(深度, 锥尾的屏幕位置, 视角, 轴, 正向)，远的在前。"""
@@ -346,12 +355,12 @@ class ZoneView(QWidget):
         return sorted(points, key=lambda cone: -cone[0])
 
     def view_at(self, point: QPointF) -> str:
-        """指着坐标架上的哪儿：某个锥 → 那个视角；中间的方块或底下的字 → 自由视角。"""
+        """指着坐标架上的哪儿：某个锥 → 那个视角；中间的方块或底下的字 → "projection"。"""
         middle = self._compass_center()
-        if math.hypot(point.x() - middle.x(), point.y() - middle.y()) <= 7:
-            return "free"
-        if abs(point.x() - middle.x()) <= 30 and 40 <= point.y() - middle.y() <= 58:
-            return "free"
+        if math.hypot(point.x() - middle.x(), point.y() - middle.y()) <= 8:
+            return "projection"
+        if abs(point.x() - middle.x()) <= 36 and 40 <= point.y() - middle.y() <= 60:
+            return "projection"
         for _depth, at, view, _axis, _positive in reversed(self.cone_points()):   # 近的优先
             if math.hypot(point.x() - at.x(), point.y() - at.y()) <= 10:
                 return view
@@ -361,7 +370,8 @@ class ZoneView(QWidget):
         if event.type() == QEvent.Type.ToolTip and isinstance(event, QHelpEvent):
             name = self.view_at(QPointF(event.pos()))
             if name:
-                QToolTip.showText(event.globalPos(), tr(VIEW_NAMES[name]), self)
+                tip = "切换正交 / 透视" if name == "projection" else VIEW_NAMES[name]
+                QToolTip.showText(event.globalPos(), tr(tip), self)
             else:
                 QToolTip.hideText()
             return True
@@ -372,8 +382,12 @@ class ZoneView(QWidget):
         self.setFocus(Qt.FocusReason.MouseFocusReason)
         point = event.position()
         left = event.button() == Qt.MouseButton.LeftButton
-        if left and self.view_at(point):
-            self.set_view(self.view_at(point))
+        target = self.view_at(point) if left else ""
+        if target == "projection":
+            self.toggle_projection()
+            return
+        if target:
+            self.set_view(target)
             return
         axis = self.handle_at(point) if left else None
         if axis is not None:
@@ -554,7 +568,8 @@ class ZoneView(QWidget):
             if normal == (0.0, 0.0, 0.0):
                 normal = unit(cross(sub(points[2], points[0]), sub(points[3], points[0])))
             middle = mul(add(add(points[0], points[1]), add(points[2], points[3])), 0.25)
-            if dot(normal, sub(eye, middle)) < 0:           # 法线朝向看的人
+            towards = mul(forward, -1.0) if self.ortho else sub(eye, middle)
+            if dot(normal, towards) < 0:                    # 法线朝向看的人
                 normal = mul(normal, -1.0)
             shade = 0.5 + 0.55 * max(0.0, dot(normal, light))
             tone = QColor(*(min(255, int(c * shade)) for c in (color.red(), color.green(),
@@ -617,7 +632,7 @@ class ZoneView(QWidget):
 
     def _paint_zone(self, painter: QPainter, item: Shortcut) -> None:
         chosen = item.id == self.selected
-        base = ZONE if item.enabled else ZONE_OFF
+        base = color_of(ranks(self.items).get(item.id))
         for number, (pos, rot) in enumerate(item.copies()):
             color = QColor(base)
             color.setAlpha(255 if chosen and number == 0 else 130 if chosen else 90)
@@ -643,14 +658,17 @@ class ZoneView(QWidget):
     def _paint_labels(self, painter: QPainter) -> None:
         """编号标在判定区上头（和清单对得上），选中的那条连名字一起写；挤在一起的往上错开。"""
         taken: list[QRectF] = []
-        numbered = sorted(enumerate(self.items, 1), key=lambda pair: pair[1].id != self.selected)
-        for number, item in numbered:
+        numbers = ranks(self.items)
+        for item in sorted(self.items, key=lambda s: s.id != self.selected):
+            number = numbers.get(item.id)
             chosen = item.id == self.selected
             if not item.zoned or not (chosen or item.enabled):
                 continue
             for copy, (pos, _rot) in enumerate(item.copies()):
                 named = chosen and copy == 0
-                text = f"{number}  {self.labels(item)}" if named else str(number)
+                text = self.labels(item) if named else str(number)
+                if named and number is not None:
+                    text = f"{number}  {text}"
                 width = max(18, painter.fontMetrics().horizontalAdvance(text) + 12)
                 top = self.project(add(pos, (0.0, item.size[1], 0.0)))
                 box = QRectF(max(4.0, min(self.width() - width - 4, top.x() - width / 2)),
@@ -659,9 +677,9 @@ class ZoneView(QWidget):
                     box.translate(0, -20)
                 taken.append(box)
                 painter.setPen(Qt.PenStyle.NoPen)
-                painter.setBrush(QColor("#3b6fd0") if chosen else QColor(20, 22, 26, 190))
+                painter.setBrush(color_of(number))
                 painter.drawRoundedRect(box, 9, 9)
-                painter.setPen(QColor("#ffffff"))
+                painter.setPen(QColor(INK))
                 painter.drawText(box, Qt.AlignmentFlag.AlignCenter, text)
 
     def _paint_hands(self, painter: QPainter) -> None:
@@ -758,8 +776,11 @@ class ZoneView(QWidget):
             if depth < 0:
                 cone(at, axis, positive)
         painter.setPen(QColor("#e8eaee"))
-        painter.drawText(QRectF(middle.x() - 36, middle.y() + 40, 72, 18),
-                         Qt.AlignmentFlag.AlignCenter, tr(VIEW_NAMES[self.view_name]))
+        projection = tr("正交") if self.ortho else tr("透视")
+        label = (projection if self.view_name == "free"
+                 else f"{tr(VIEW_NAMES[self.view_name])} · {projection}")
+        painter.drawText(QRectF(middle.x() - 60, middle.y() + 40, 120, 18),
+                         Qt.AlignmentFlag.AlignCenter, label)
 
 
 def _size(value: float) -> float:

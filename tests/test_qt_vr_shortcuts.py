@@ -88,7 +88,7 @@ def test_handles_can_be_picked_and_dragging_saves(card):
 
 
 def test_list_inspector_and_reset(card):
-    assert card.ctx.settings.vr_shortcuts is None and len(card.row_widgets) == 4
+    assert card.ctx.settings.vr_shortcuts is None and len(card.row_widgets) == 3
     card.add()
     assert len(card.items) == 5 and card.current().action == "speaker"
     card._change(gesture="long", button="grip")
@@ -105,20 +105,17 @@ def test_list_inspector_and_reset(card):
     assert card.ctx.settings.vr_shortcuts is None
 
 
-def test_list_keeps_its_height_after_rebuilding(card):
-    card.select("talk")
-    height = card.list_area.height()
-    card.select("ocr")
-    assert card.list_area.height() == height > 100
-
-
-def test_order_is_priority_and_rows_can_be_dragged(card):
+def test_order_is_priority_and_disabled_ones_are_grouped(card):
     first, second = [s.id for s in card.items][:2]
     card.move_to(second, 0)
     assert [s.id for s in card.items][:2] == [second, first]
     assert card.row_widgets[second].number == 1 and card.selected == second
-    card.row_widgets[second].eye.click()                  # 眼睛就是开关
-    assert not card.items[0].enabled
+    off = next(s.id for s in card.items if not s.enabled)
+    assert off not in card.row_widgets                   # 停用的收在折叠组里
+    card.off_toggle.click()
+    assert card.row_widgets[off].number is None
+    card.row_widgets[second].eye.click()                 # 眼睛就是开关
+    assert not card.items[0].enabled and card.row_widgets[first].number == 1
 
 
 def test_view_gizmo_switches_views(card):
@@ -130,7 +127,14 @@ def test_view_gizmo_switches_views(card):
             view.set_view(name)
             seen.add(view.view_name)
     assert {"right", "left", "top", "front", "back"} <= seen
-    assert view.view_at(view._compass_center()) == "free"
+    middle = view._compass_center()
+    assert view.view_at(middle) == "projection"
+    near = view.project((0.0, 0.0, 0.3)).x() - view.project((0.1, 0.0, 0.3)).x()
+    view.toggle_projection()
+    far = view.project((0.0, 0.0, -0.3)).x() - view.project((0.1, 0.0, -0.3)).x()
+    flat = view.project((0.0, 0.0, 0.3)).x() - view.project((0.1, 0.0, 0.3)).x()
+    assert view.ortho and abs(flat) != pytest.approx(abs(near))
+    assert abs(far) == pytest.approx(abs(flat))          # 正交：远近一样大
     view.tool_buttons[ROTATE].click()
     assert view.tool == ROTATE
 
