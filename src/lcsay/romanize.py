@@ -262,10 +262,10 @@ def for_source(cfg: object, channel: str, text: str) -> str:
     """给**原话**注音（中文拼音、日语读音）；开关没开、不是这两种语言时返回空串。"""
     spoken = base_lang(str(getattr(cfg, "speaker_source_lang" if channel == "speaker"
                                    else "source_lang", "") or ""))
-    if spoken == "ja" or furigana.is_japanese(text):
-        lang = "ja"
-    elif spoken in ("zh", "auto", ""):
-        lang = "zh"                       # 不是汉字的话 to_pinyin 自己会返回空
+    if spoken in ("zh", "ja"):
+        lang = spoken                     # 选定了语言：只按这种语言注
+    elif spoken in ("auto", ""):          # 自动：有假名算日语，否则当中文（没汉字就注不出）
+        lang = "ja" if furigana.is_japanese(text) else "zh"
     else:
         return ""
     switch = _SPOKEN_SWITCHES.get((channel, lang))
