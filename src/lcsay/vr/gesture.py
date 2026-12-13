@@ -12,7 +12,14 @@ import math
 from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 
-from .shortcuts import EXIT_RATIO, Shortcut, button_parts, local_point, ratio
+from .shortcuts import (
+    EXIT_RATIO,
+    NO_BUTTON,
+    Shortcut,
+    button_parts,
+    local_point,
+    ratio,
+)
 
 HANDS = ("left", "right")
 COOLDOWN_S = 0.8
@@ -63,6 +70,13 @@ def _down(buttons: Collection[str], button: str) -> bool:
     return button_parts(button) <= set(buttons)
 
 
+def _keys(shortcut: Shortcut) -> set[str]:
+    """这一条占着哪些键；不用按键的手势（伸入、停留、双手拉开）各自算一种。"""
+    if shortcut.gesture in NO_BUTTON:
+        return {shortcut.gesture}
+    return set(button_parts(shortcut.button))
+
+
 #: 滑动方向 → (本地坐标的哪根轴, 正负)
 _SWIPE_AXES = {"right": (0, 1), "left": (0, -1), "up": (1, 1), "down": (1, -1),
                "forward": (2, 1), "back": (2, -1)}
@@ -109,20 +123,22 @@ class ZoneEngine:
 
     def _zones(self, hmd: Matrix34, position: Vec3, shortcuts: Sequence[Shortcut],
                hand: str) -> list[Shortcut]:
-        """手这会儿算在哪些判定区里：交叠时归更靠中心的那个（同一个地方的一起算）。"""
-        found: list[tuple[float, Shortcut]] = []
+        """手这会儿算在哪些判定区里。
+
+        几个区叠在一起、按的键又撞了时，清单里排在前面的赢；同一个地方的一起算（靠手势分），
+        用不同键的互不相干。
+        """
+        found: list[Shortcut] = []
         for shortcut in shortcuts:
             if not (shortcut.enabled and shortcut.zoned) or shortcut.hand not in ("any", hand):
                 continue
             value = ratio(shortcut, local_point(hmd, position, shortcut.anchor))
-            if value <= (EXIT_RATIO if shortcut.id in self.hands[hand].inside else 1.0):
-                if shortcut.id in self.hands[hand].inside:
-                    value /= EXIT_RATIO
-                found.append((value, shortcut))
-        if not found:
-            return []
-        nearest = min(found, key=lambda pair: pair[0])[1]
-        return [s for _v, s in found if s is nearest or _same_place(s, nearest)]
+            if value > (EXIT_RATIO if shortcut.id in self.hands[hand].inside else 1.0):
+                continue
+            if all(_same_place(shortcut, first) or not (_keys(shortcut) & _keys(first))
+                   for first in found):
+                found.append(shortcut)
+        return found
 
     def update(self, shortcuts: Sequence[Shortcut], hmd: Matrix34 | None,
                hands: Mapping[str, Vec3 | None], buttons: Mapping[str, Collection[str]],

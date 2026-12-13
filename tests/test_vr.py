@@ -1467,3 +1467,18 @@ def test_old_pet_defaults_move_to_the_new_ones():
     tuned = Settings(vr_pet_size=0.12, vr_pet_x=-0.5, vr_pet_drop=0.22)    # 自己调过的不动
     tuned.normalize()
     assert (tuned.vr_pet_size, tuned.vr_pet_x) == (0.12, -0.5)
+
+
+def test_overlapping_zones_the_earlier_one_wins():
+    from lcsay.vr import shortcuts
+    from lcsay.vr.gesture import FIRE, ZoneEngine
+
+    hmd = [[1, 0, 0, 0], [0, 1, 0, 0], [0, 0, 1, 0]]
+    wide = shortcuts.Shortcut("a", "talk", pos=(0.0, 0.0, 0.0), size=(0.3, 0.3, 0.3))
+    near = shortcuts.Shortcut("b", "clear", pos=(0.15, 0.0, 0.0), size=(0.1, 0.1, 0.1))
+    for order, expected in (([wide, near], "talk"), ([near, wide], "clear")):
+        engine = ZoneEngine()
+        hands = {"right": (0.15, 0.0, 0.0)}
+        engine.update(order, hmd, hands, {}, 0.0)
+        events = engine.update(order, hmd, hands, {"right": {"trigger"}}, 1.0)
+        assert [e.action for e in events if e.kind == FIRE] == [expected]
