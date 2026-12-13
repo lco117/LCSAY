@@ -426,7 +426,7 @@ wav / mp3 / flac / ogg；文件会复制一份到数据目录，之后删掉原�
 | `live_caption` | `true` | 边说边出字（cpu 下会钝） |
 | `caption_unthrottled` | `false` | 实时字幕不限频（更跟手，更吃显卡 / CPU） |
 | `sensevoice_threads` | `2` | SenseVoice 的 CPU 线程数（1~4） |
-| `source_lang` | `zh` | 源语言，可换（不是写死中文出外语） |
+| `source_lang` | `zh` | 源语言，可换；选 `auto` 由识别模型判断（Edge 在线识别不支持，按中文识别） |
 | `target_lang` | `ja` | 目标语言（首次选界面语言时会定一次） |
 | `ui_lang` | `en` | 界面语言：`zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |
 | `api_key` | — | 落盘时用 Windows DPAPI 加密（`dpapi:` 前缀），只有当前账户能解 |

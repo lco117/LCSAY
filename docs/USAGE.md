@@ -499,7 +499,7 @@ The settings people actually touch:
 | `live_caption` | `true` | Type-as-you-speak (sluggish on cpu) |
 | `caption_unthrottled` | `false` | Unthrottled live captions (snappier, more GPU / CPU) |
 | `sensevoice_threads` | `2` | CPU threads for SenseVoice (1–4) |
-| `source_lang` | `zh` | Source language; changeable (nothing hard-codes Chinese) |
+| `source_lang` | `zh` | Source language; `auto` lets the recognition model decide (not with Edge online recognition, which then assumes Chinese) |
 | `target_lang` | `ja` | Target language (set once when you first pick the UI language) |
 | `ui_lang` | `en` | UI language: `zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |
 | `api_key` | — | DPAPI-encrypted on disk (`dpapi:` prefix); only this account can decrypt |
