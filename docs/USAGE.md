@@ -74,6 +74,7 @@ otherwise), nor user files such as `portable.txt`.
 - The bubble in the middle shows exactly the text VRChat is showing right now. Speaking does not
   clear it; what is being recognized or translated appears below it. Long sentences turn pages
   along with VRChat, with the character count (limit 144) and page number underneath.
+- “Clear”, at the bubble’s lower left, clears the bubble above your head in VRChat; emptying the text while editing and saving clears it too.
 - The bars next to the bubble are a live spectrum of your microphone (low frequencies on the
   left); they move only while recording. If they stay flat while you talk, the device is
   probably wrong.
@@ -461,7 +462,7 @@ never launches it for you.
 | Feature | How |
 |---|---|
 | Start / stop speaking | Raise either controller to your ear (light buzz) and pull the trigger (strong buzz). The game receives that trigger press too |
-| Shortcut zones | The **VR** page shows every trigger zone on a 3D figure: drag the red / green / blue arrows to move, rings to rotate, cubes to scale (W / E / R). Function (talk, translate a region, window, speaker channel, interpreting, stop speaking, clear bubble), button (trigger, grip, A/X, B/Y, stick, trackpad), gesture (press, double, long, hold, swipe, touch, dwell, both hands, pull apart), thresholds, hand and shape (ellipsoid, box, capsule) are all editable; add, disable or delete entries. The rows below describe the defaults. With custom SteamVR bindings, bind the new actions there |
+| Shortcut zones | The **VR** page lists the shortcuts; “Edit shortcuts…” opens a window with every trigger zone on a 3D figure on the left and the selected shortcut on the right (what it does / how to trigger / where). Drag the red / green / blue arrows to move, rings to rotate, cubes to scale (W / E / R). Function (talk, translate a region, window, speaker channel, interpreting, stop speaking, clear bubble), button (trigger, grip, A/X, B/Y, stick, trackpad), gesture (press, double, long, hold, swipe, touch, dwell, both hands, pull apart), thresholds, hand and shape (ellipsoid, box, capsule) are all editable; add, disable or delete entries. The rows below describe the defaults. With custom SteamVR bindings, bind the new actions there |
 | VR caption bar | Appears below your view while you speak; same content as the desktop bottom overlay |
 | Settings in VR | Press the system button to open the SteamVR dashboard and pick the LCSAY icon. Scroll with the thumbstick, or hold the trigger and drag up or down |
 | Window in game | No SteamVR menu needed: bring both hands together in front of you, hold both triggers and pull apart. The window appears, sized by how far you pull. Hold both with hands apart and bring them together to close. Point and pull the trigger to click, drag to scroll. The game receives these trigger pulls too. The **VR** page also has “raise a controller above your head” (off by default) |
