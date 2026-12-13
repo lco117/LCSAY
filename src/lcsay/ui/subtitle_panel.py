@@ -98,8 +98,6 @@ class SubtitlePanel(QFrame):
                    on_change=self._changed("subtitle_show_source"))
         form.check("speaker_show_name", "显示说话人",
                    on_change=self._changed("speaker_show_name"))
-        form.check("speaker_show_mic", "也显示我说的话",
-                   on_change=self._changed("speaker_show_mic"))
         form.check("subtitle_show_time", "显示时间",
                    on_change=self._changed("subtitle_show_time"))
         form.check("subtitle_locked", "锁定位置（鼠标点不到字幕）",
