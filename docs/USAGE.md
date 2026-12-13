@@ -269,9 +269,9 @@ route and has the “Install VB-CABLE” button.
   checks it and opens its own installer; click “Install Driver” and restart the PC afterwards. VB-CABLE
   is donationware by VB-Audio, [website](https://vb-audio.com/Cable/))
   and choose “CABLE Output” as your mic in VRChat. The app sends your real microphone and the speech
-  into it, so that path is silent when the app is closed.
+  into it (“My own voice” picks when), so that path is silent when the app is closed.
 - **With mixer software** (Voicemeeter, ASIO Link …): under Advanced, point speech output at a spare
-  virtual playback device, turn off “Also send my microphone into it”, and mix it into your VRChat
+  virtual playback device, set “My own voice” to “Keep it out of this app”, and mix it into your VRChat
   bus. Your voice never goes through the app. The recognition mic must carry voice only, or the app
   recognizes its own speech; the “Test” button checks this.
 - **Keep your mic on**: speech starts about a second after you finish. With mute-synced triggering,
@@ -284,8 +284,8 @@ route and has the “Install VB-CABLE” button.
   gets its own line, with the original (no parentheses) third. Twice the translation usage, more paging past 144 characters, and no pinyin while on.
 - **Speech language**: same as the chatbox by default. With another language each sentence sends two
   translation requests at once, one to read and one for the chatbox (twice the translation usage).
-- The voice follows the speech language, or pick one yourself; speed, volume and the output device are
-  on the Advanced card. Add missing languages in Windows
+- The voice follows the speech language, or pick one yourself; the volume slider is on the top card and also
+  changes the sentence that is playing; speed and the output device are on the Advanced card. Add missing languages in Windows
   speech settings.
 - **Engine**: Windows voices by default (local and fastest). Edge TTS and Fish Audio sound more natural
   but send the translation to Microsoft or Fish Audio and are slower. Edge uses an unofficial endpoint
@@ -295,8 +295,8 @@ route and has the “Install VB-CABLE” button.
 - **Only for yourself**: turn off “The other side hears the speech” and it plays only on your playback device,
   while others still hear your own voice. Works without VB-CABLE.
 - **Echo suppression** (“While speaking, mute my own voice to others”, off by default): while speech plays, your own voice is not passed on; recognition
-  and translation continue. Turn it on if others hear echo. It only affects “Also send my microphone into
-  it”, so it does nothing if you mix with your own mixer software.
+  and translation continue. Turn it on if others hear echo. It only affects your voice passing through this app,
+  so it does nothing if you mix with your own mixer software.
 - Stop speaking with the button or Shift+Alt+X. More than 15 s of backlog drops the old audio.
 
 ### Typing instead of talking, and phrases
@@ -461,6 +461,7 @@ never launches it for you.
 | Feature | How |
 |---|---|
 | Start / stop speaking | Raise either controller to your ear (light buzz) and pull the trigger (strong buzz). The game receives that trigger press too |
+| Shortcut zones | The **VR** page shows every trigger zone on a 3D figure: drag the red / green / blue arrows to move, rings to rotate, cubes to scale (W / E / R). Function (talk, translate a region, window, speaker channel, interpreting, stop speaking, clear bubble), button (trigger, grip, A/X, B/Y, stick, trackpad), gesture (press, double, long, hold, swipe, touch, dwell, both hands, pull apart), thresholds, hand and shape (ellipsoid, box, capsule) are all editable; add, disable or delete entries. The rows below describe the defaults. With custom SteamVR bindings, bind the new actions there |
 | VR caption bar | Appears below your view while you speak; same content as the desktop bottom overlay |
 | Settings in VR | Press the system button to open the SteamVR dashboard and pick the LCSAY icon. Scroll with the thumbstick, or hold the trigger and drag up or down |
 | Window in game | No SteamVR menu needed: bring both hands together in front of you, hold both triggers and pull apart. The window appears, sized by how far you pull. Hold both with hands apart and bring them together to close. Point and pull the trigger to click, drag to scroll. The game receives these trigger pulls too. The **VR** page also has “raise a controller above your head” (off by default) |
@@ -469,7 +470,7 @@ never launches it for you.
 | Speaker window | Pick a position on the **VR** page: left wrist, lower right of view (follows head), follows your body (stays put when you look up or down), or fixed in space (“Bring in front of me” re-places it). With the SteamVR menu open, point the laser at the window, hold the trigger and drag it; the position is remembered per mode (“Reset position” clears it). A slider sets the size. Shown while the speaker channel is listening or the SteamVR menu is open |
 
 Not available from VR: minimise / close / drag the window, file export, recording keyboard
-hotkeys, the desktop screen-region picker (use the forehead gesture in VR instead).
+hotkeys, the desktop screen-region picker (use the box-select shortcut in VR instead).
 
 If it will not connect, read the status dot. The usual cause is **Steam / SteamVR running as
 administrator**: quit them, start Steam normally, then your streaming app and SteamVR. Remember to
