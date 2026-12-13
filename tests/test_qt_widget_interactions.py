@@ -218,7 +218,9 @@ def test_sounds_page_rows(qtbot, monkeypatch):
     page.resize(900, 900)
     page.show()
     pad = SimpleNamespace(apply_volume=lambda: None, set_volume=lambda *_a: None,
-                          duration=lambda _i: 3.0, state=lambda i: ({"a": "playing", "b": "paused"}[i], 0.5), playing={"a"}, stop=lambda *_a: None,
+                          duration=lambda _i: 3.0,
+                          state=lambda i: ({"a": "playing", "b": "paused"}[i], 0.5),
+                          playing={"a"}, stop=lambda *_a: None,
                           progress=lambda _i: 0.5, is_playing=lambda _i: _i == "a",
                           remaining=lambda _i: 1.0, position=lambda _i: 1.0,
                           toggle=lambda *_a: None, play=lambda *_a: None, stop_all=lambda: None)
