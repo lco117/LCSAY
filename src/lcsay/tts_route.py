@@ -105,6 +105,7 @@ class Mixer:
         self.voice_until = 0.0
         self.monitor_until = 0.0
         self.duck = False               # 回声抑制：朗读时麦克风不直通
+        self.volume = 1.0               # 朗读音量：放的时候才乘，拖滑块立刻听得见
 
     def speaking(self) -> bool:
         """朗读（或监听）正在放，含声卡缓冲里没放完的那一截。"""
@@ -136,7 +137,7 @@ class Mixer:
             mic, self._mic = self._mic[:frames], self._mic[frames:]
             voice, self._voice = self._voice[:frames], self._voice[frames:]
         if len(voice):
-            out[:len(voice)] += voice
+            out[:len(voice)] += voice * self.volume
             self.voice_until = time.monotonic() + TAIL_S
         if not (self.duck and self.speaking()):
             out[:len(mic)] += mic
@@ -147,7 +148,7 @@ class Mixer:
         with self._lock:
             chunk, self._monitor = self._monitor[:frames], self._monitor[frames:]
         if len(chunk):
-            out[:len(chunk)] = chunk
+            out[:len(chunk)] = chunk * self.volume
             self.monitor_until = time.monotonic() + TAIL_S
         return out
 

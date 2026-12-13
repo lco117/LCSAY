@@ -47,6 +47,11 @@ READBACK = {"translate_enabled": False, "tts_enabled": True, "tts_target_lang": 
             "tts_learning_mode": False}
 
 
+#: 我的原声送不送给对方：(下拉里的字, 值)
+RAW_VOICE = (("开着同声传译时送给对方", "tts"), ("一直送给对方（关掉同传也送）", "always"),
+             ("不经过本软件（自己用调音软件混音）", "off"))
+
+
 class TtsCard(Card):
     """本卡是开关与状态；`voice_card`、`listen_card`、`advanced` 由页面依次摆在下面。"""
 
@@ -67,8 +72,17 @@ class TtsCard(Card):
         self.hotkey_help = HelpDot(HOTKEYS_TIP, self, stop="", toggle="")
         self.switch_row = _row(self, self.switch, self.hotkey_help, 12, self.guide_btn, -1)
         form.add_full(self.switch_row)
-        form.check("mic_passthrough_always", "不开同声传译时，麦克风也照常通过",
-                   on_change=lambda _on: self._passthrough())
+        #: 原来是「不开同传时也通过」「把麦克风一起送进去」两个开关，说的是同一件事
+        self.raw_voice = Combo(self)
+        for label, value in RAW_VOICE:
+            self.raw_voice.addItem(tr(label), value)
+        self.raw_voice.currentIndexChanged.connect(lambda _i: self._raw_chosen())
+        form.add_row("我的麦克风原声", self.raw_voice)
+        self._show_raw()
+        volume = form.slider("tts_volume", "朗读音量", 0.05, 1.0, 0.05,
+                             lambda v: f"{round(v * 100)}%", width=200)
+        volume.hover_wheel = True
+        volume.valueChanged.connect(lambda _v: self._volume_moved())
 
         self.state = _hint(self)
         self.vrc_mic = _hint(self)               # VRChat 那边选的麦克风对不对
@@ -103,6 +117,7 @@ class TtsCard(Card):
         self.readback_hint = _hint(self)         # 只在「只朗读原话」期间出现
         form.add_full(self.readback_hint)
         ctx.settings_changed.connect(self._show_readback)   # 别用 lambda：卡片删了还会被调用
+        ctx.settings_changed.connect(self._show_raw)
         ctx.saved.connect(self._show_readback)
 
         voices = self.voice_card = Card("朗读声音", parent=parent)
@@ -158,7 +173,6 @@ class TtsCard(Card):
         form.check("tts_monitor", "我自己也能听到朗读", on_change=lambda _on: self._tick())
         form.add_full(_hint(listen, tr("播放设备在「发送与悬浮条」页选。")))
         form.check("tts_echo_suppress", "朗读时，对方听不到我的原声（消除回音）")
-        form.add_full(_hint(listen, tr("有回音时打开。朗读的这几秒对方听不到你的原声，你说的话照常识别和翻译。")))  # noqa: E501
 
         self._build_advanced(parent)
 
@@ -178,11 +192,7 @@ class TtsCard(Card):
         self.output = Combo(card)
         self.output.currentIndexChanged.connect(lambda _i: self._chosen(self.output, "tts_output"))
         form.add_row("朗读输出到", self.output)
-        form.check("tts_passthrough", "把我的麦克风一起送进去")
-        form.add_full(_hint(card, tr("用调音软件自己混音的话，关掉这一项，原声不经过本软件、不增加延迟。")))  # noqa: E501
         form.slider("tts_rate", "语速", 0.5, 2.0, 0.1, lambda v: f"{v:.1f}×")
-        form.slider("tts_volume", "朗读音量", 0.05, 1.0, 0.05,
-                    lambda v: f"{round(v * 100)}%").hover_wheel = True
         start = card.grid.count()
         form.combo("tts_fish_model", "Fish 模型", list(FISH_MODEL_LABELS))
         self.model_widgets = form.widgets_since(start)
@@ -353,6 +363,26 @@ class TtsCard(Card):
         self._show_readback()
 
     # ---------- 动作 ----------
+    def _show_raw(self, _key: str = "") -> None:
+        s = self.ctx.settings
+        value = ("always" if s.mic_passthrough_always
+                 else "tts" if s.tts_passthrough else "off")
+        self.raw_voice.blockSignals(True)
+        self.raw_voice.setCurrentIndex(self.raw_voice.findData(value))
+        self.raw_voice.blockSignals(False)
+
+    def _raw_chosen(self) -> None:
+        value = self.raw_voice.currentData()
+        s = self.ctx.settings
+        s.tts_passthrough = value != "off"
+        s.mic_passthrough_always = value == "always"
+        self.ctx.schedule_save()
+        self._passthrough()
+
+    def _volume_moved(self) -> None:
+        if self.service is not None:
+            self.service.apply_volume()
+
     def _passthrough(self) -> None:
         if self.service is not None:
             self.service.sync()

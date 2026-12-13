@@ -29,6 +29,7 @@ from ...hotkey import canonical, format_hotkey
 from ...i18n import tr
 from .. import icons
 from ..context import AppContext
+from ..dialogs.tts_guide import show_sound_guide
 from ..forms import Card, FormBuilder, hbox
 from ..history.common import icon_button
 from ..history.player import VolumeButton
@@ -345,13 +346,19 @@ class SoundsPage(Page):
         self.stop_btn = QPushButton(tr("全部停止"), card)
         self.stop_btn.clicked.connect(lambda: self.ctx.bridge.post("sound_stop", {}))
         holder = QWidget(card)
-        holder.setLayout(hbox(self.stop_btn, -1))
+        self.guide_btn = QPushButton(tr("开启步骤"), card)
+        self.guide_btn.clicked.connect(lambda _c=False: self._open_guide())
+        holder.setLayout(hbox(self.guide_btn, self.stop_btn, -1))
         self.form.add_full(holder)
         self.body.addWidget(card)
         add = Card("添加音效", "文件会复制一份保存，原文件可以删。", parent=self)
         self.drop = DropZone(self.import_paths, self.import_dialog, add)
         add.grid.addWidget(self.drop, 0, 0, 1, 2)
         self.body.addWidget(add)
+
+    def _open_guide(self) -> None:
+        if self.ctx.host is not None:
+            show_sound_guide(self.ctx.host, self.ctx.flash)
 
     # ---------- 找音效 ----------
     def _build_sites(self) -> None:

@@ -18,6 +18,9 @@ class Tts:
     def sync(self):
         pass
 
+    def apply_volume(self):
+        pass
+
 
 class Engine:
     tts = Tts()
@@ -53,7 +56,7 @@ def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
     assert not card.trigger_row.isHidden()
     card.trigger_btn.click()
     assert card.ctx.settings.mode == "ptt" and card.trigger_row.isHidden()
-    card.advanced_form.widgets["tts_volume"].setValue(0)
+    card.form.widgets["tts_volume"].setValue(0)
     assert card.ctx.settings.tts_volume == 0.05
     assert card.online_note.isHidden()
     card.ctx.settings.tts_engine = "fish"

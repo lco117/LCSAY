@@ -112,6 +112,12 @@ class TtsService:
             self._jobs.put(("test", "", self._generation))
             self.sync()
 
+    def apply_volume(self) -> None:
+        """朗读音量：正在放的这句也立刻跟着变。"""
+        route = self._route
+        if route is not None:
+            route.mixer.volume = float(self._settings().tts_volume)
+
     def speaking(self) -> bool:
         """朗读这会儿是不是正在出声。"""
         route = self._route
@@ -177,6 +183,7 @@ class TtsService:
             if not self.enabled:
                 self._route.mixer.clear()       # 同声传译刚关掉：没读完的不再放
             self._route.mixer.duck = bool(getattr(self._settings(), "tts_echo_suppress", False))
+            self.apply_volume()
 
     def _open_route(self, output: str, passthrough: bool, mic_name: str, monitor: bool,
                     listen_name: str, to_others: bool) -> None:
@@ -301,7 +308,8 @@ class TtsService:
         def flush() -> None:
             nonlocal held, size
             if held:
-                pcm = np.concatenate(held) * float(self._settings().tts_volume)
+                pcm = np.concatenate(held)
+                self.apply_volume()
                 route.mixer.say(pcm, route.monitoring, bool(self._settings().tts_to_others))
                 played.append(True)
                 held, size = [], 0
@@ -342,7 +350,9 @@ class TtsService:
         try:
             stream.start()
             t = np.arange(int(tts_route.RATE * 0.6)) / tts_route.RATE
-            route.mixer.say((0.2 * np.sin(2 * np.pi * TEST_HZ * t)).astype(np.float32),
+            self.apply_volume()
+            level = 0.2 / max(0.05, float(route.mixer.volume))     # 测试音不跟着朗读音量变轻
+            route.mixer.say((level * np.sin(2 * np.pi * TEST_HZ * t)).astype(np.float32),
                             route.monitoring, bool(self._settings().tts_to_others))
             time.sleep(1.2)
         finally:
