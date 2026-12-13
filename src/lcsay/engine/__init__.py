@@ -1,0 +1,313 @@
+"""编排：采集 → 识别 → 翻译 → 输出。
+
+一次「说话」的生命周期（`mode=ptt`，默认）：
+    begin()  开麦、启动逐句同传、启动实时字幕（滚动窗口重解码）
+    边说     字幕每定稿一句 → 立刻 feed 给翻译队列（边说话边翻，不等说完）
+    end()    关麦；若字幕一句都没定稿（说得很短/字幕关着）就整段识别兜底
+             然后等翻译队列按 chatbox 节流发完
+
+`mode=vad` 时语义一样，只是「一句话的边界」由 Silero VAD 自动切：
+热键按一下开始常听，再按一下停。
+
+所有跨线程的东西都在这里收口：UI 只读 `state()`，事件通过 `on_event` 推出去。
+
+按职责分在本包的几个模块里，`Engine` 把它们拼起来。
+"""
+
+from __future__ import annotations
+
+import threading
+import time
+from typing import Any
+
+import numpy as np
+
+from ..asr_queue import AsrQueue
+from ..audio import (
+    SPECTRUM_BANDS,
+    MicGate,
+    MicStream,
+)
+from ..bubble_edit import BubbleEdit
+from ..i18n import tr
+from ..incr import IncrementalTranslator
+from ..journal import Journal
+from ..outputs import (
+    ChatboxSender,
+    HistoryLog,
+)
+from ..partial import PartialTranslator
+from ..playback import Player
+from ..router import ChannelRouter
+from ..stats import Stats
+from ..stream_asr import RollingStreamASR
+from ..tts import TtsService
+from ._common import (
+    AUTO_DUTY,
+    AUTO_STEP_MS,
+    EDIT_JOIN_S,
+    LIVE_KEEP_S,
+    LOCAL_WAIT_S,
+    MIC_FAIL_NOTICE_S,
+    MIC_STALL_S,
+    PARTIAL_TIMEOUT_S,
+    PASTE_WAIT_S,
+    PHASE_ERROR,
+    PHASE_FINALIZING,
+    PHASE_IDLE,
+    PHASE_LOADING,
+    PHASE_READY,
+    PHASE_RECORDING,
+    REDECODE_TRIES,
+    REDECODE_WAIT_S,
+    EngineError,
+    _lifecycle,
+    log,
+    new_stream,
+    rolling_config,
+    streaming_only,
+)
+from .caption import CaptionService
+from .chatbox import ChatboxMixin
+from .local_mt import LocalModelMixin
+from .mic import MicMixin
+from .models import ModelMixin
+from .offline import OfflineMixin
+from .publish import PublishMixin
+from .screen_text import ScreenTextMixin
+from .sentences import SentenceMixin
+from .speaker import SpeakerMixin
+
+__all__ = [
+    "AUTO_DUTY",
+    "AUTO_STEP_MS",
+    "EDIT_JOIN_S",
+    "LIVE_KEEP_S",
+    "LOCAL_WAIT_S",
+    "MIC_FAIL_NOTICE_S",
+    "MIC_STALL_S",
+    "PARTIAL_TIMEOUT_S",
+    "PASTE_WAIT_S",
+    "PHASE_ERROR",
+    "PHASE_FINALIZING",
+    "PHASE_IDLE",
+    "PHASE_LOADING",
+    "PHASE_READY",
+    "PHASE_RECORDING",
+    "REDECODE_TRIES",
+    "REDECODE_WAIT_S",
+    "CaptionService",
+    "Engine",
+    "EngineError",
+    "new_stream",
+    "rolling_config",
+    "streaming_only",
+]
+
+
+class Engine(
+    PublishMixin,
+    ChatboxMixin,
+    ModelMixin,
+    MicMixin,
+    SpeakerMixin,
+    LocalModelMixin,
+    ScreenTextMixin,
+    SentenceMixin,
+    OfflineMixin,
+):
+    """一个进程一个引擎。UI、CLI、自检脚本都通过它干活。"""
+
+    def __init__(self, settings_provider, on_event=None) -> None:
+        self._settings = settings_provider
+        self._on_event = on_event
+
+        self.phase = PHASE_IDLE
+        self.asr = None
+        self.asr_info: dict = {}
+        self._translator = None
+        self._translator_key: tuple | None = None
+        # 两条通道用不同的目标语言 → 需要两个翻译器实例（各自一条 keep-alive 池）。
+        # 只缓存最老的三个，防止用户反复改语言时连接泄漏。
+        self._translators: dict[tuple, Any] = {}
+        self._caption = CaptionService(self)
+        #: 边说边翻（开关关着时什么都不做）
+        self._partial = PartialTranslator(self._translate_partial, self._on_partial_translation)
+        self._partial_dst = ""                 # 我这一句目前的半句译文
+        self._partial_src = ""                 # 对应时刻识别到的原文
+        self._incr = IncrementalTranslator(
+            translator_factory=self._ready_translator,
+            config_provider=settings_provider,
+            on_published=self._on_published,
+            send=self._send_chatbox,
+            on_failed=self._on_translate_failed,
+            on_untranslated=self._on_untranslated,
+            on_idle=lambda: self._typing(False),
+            on_translated=lambda dst: self.tts.say(dst),
+            on_speech_failed=lambda: self.emit(
+                "tts_error", {"message": tr("这句没翻出来，没有朗读")}),
+            on_skipped=lambda: self.emit("info", {"message": tr("按规则，这句没有发送")}),
+        )
+        #: 朗读麦克风那句的译文（开关关着时什么都不做）
+        self.tts = TtsService(settings_provider, emit=self.emit)
+        self._history = HistoryLog()
+        #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
+        self.journal = Journal(settings_provider, emit=self.emit, transcribe=self._redecode)
+        self.player = Player()
+        # 非麦克风通道的出口（屏幕固定窗口等）。界面启动时往这里注册，
+        # 引擎只负责把译文交过来，不知道它长什么样。
+        self.router = ChannelRouter()
+        self.stats = Stats.load()          # 只记数字与耗时，不记文本
+        self._stats_dirty = 0
+        self._osc: ChatboxSender | None = None
+        self._osc_key: tuple | None = None
+
+        self._load_lock = threading.Lock()
+        self._loader_lock = threading.Lock()   # 同一时间只有一个线程在加载模型
+        self._life_lock = threading.RLock()    # 开始 / 停止 / 卸载互斥
+        self._last_audio_at = 0.0
+        self._speaker_vad = None
+        self._stream: MicStream | None = None
+        self._parts: list[np.ndarray] = []
+        self._vad_model = None
+        # 两条通道共用的识别队列：一个会话、一个工作线程、按通道优先级出队。
+        self._asr_queue: AsrQueue | None = None
+        # 第二路（扬声器通道）：采集流、切分器、独立的热键状态。
+        self._speaker_stream = None
+        self._speaker_only = ""                 # 非空：这次扬声器通道只听这个程序
+        self._speaker_seg = None
+        #: 扬声器通道的滚动重解码器（实时字幕）。和麦克风那条是同一套
+        #: `RollingStreamASR`，只在 `live_caption` 打开时建。
+        self._speaker_rolling: RollingStreamASR | None = None
+        self._speaker_phase = "idle"
+        self._speaker_device = ""
+        self._speaker_watch = None
+        # 第三路：屏幕文字。模型按需加载（约 30 MB，首次下载），不做常驻。
+        self._ocr_watcher = None
+        self._ocr_engine = None
+        self._ocr_phase = "idle"
+        # 本地翻译服务（llama-server 子进程）。默认不启动，用户点"加载"才占显存。
+        self._local_engine = None
+        self._local_pending = None              # 正在启动中的那个
+        self._local_generation = 0              # 每次卸载加一：启动到一半的作废
+        self._local_load_lock = threading.Lock()
+        self._local_thread: threading.Thread | None = None
+        self._local_ready = threading.Event()   # 没在自动加载时一直是置位的
+        self._local_ready.set()
+        self._t0 = 0.0
+        self._last_level_ts = 0.0
+        self._gate = MicGate()
+        self.level = 0.0
+        self.rms = 0.0
+        self.spectrum = [0.0] * SPECTRUM_BANDS     # 界面频谱柱
+        self.last_error = ""
+        # 状态灯要分得清是哪一环坏了：识别模型加载失败 / 麦克风（出事时选的设备名, 说明）
+        self.asr_error = ""
+        self.mic_error: tuple[str, str] | None = None
+        self.recent: list[dict] = []      # 最近发布的几条，UI 直接画
+        self._session_pairs: list[tuple[str, str]] = []   # 本次会话（begin→end）我说的话
+        self._take = 0                    # 每次开始录音加一
+        self._paste_pending = False       # 上一段还在等发送队列排空后粘贴
+        self._mic_fail_at = float("-inf")
+        self.duration = 0.0
+        # 空段丢弃：判定在 _trim 里，裁剪动作在 _trim_feed 里。只在 ptt 模式生效 ——
+        # vad 模式本来就没说话不产段，不需要裁。
+        self._trim = None
+        self._voiced_upto = 0
+        self._trimmed_s = 0.0
+        self._block_s = 0.0
+        # chatbox「正在输入」：ASR 一出字就点亮，翻译队列排空后熄灭
+        self._typing_lit = False
+        self._edit: BubbleEdit | None = None
+        self._screen = ("", 0.0)           # 气泡里上一条正式消息与发出的时刻
+
+    # ---------- 事件 ----------
+    def emit(self, name: str, payload: dict | None = None) -> None:
+        if self._on_event is None:
+            return
+        try:
+            self._on_event(name, payload or {})
+        except Exception:  # noqa: BLE001
+            pass
+
+    def settings(self):
+        return self._settings()
+
+    # ---------- 状态 ----------
+    def state(self) -> dict:
+        s = self.settings()
+        return {
+            "phase": self.phase,
+            "mode": s.mode,
+            "recording_s": self._recording_seconds(),
+            "level": round(self.level, 3),
+            "spectrum": self.spectrum,
+            "trimmed_s": round(self._trimmed_s, 2),
+            "speech_seen": bool(self._trim.speech_seen) if self._trim is not None else None,
+            "rms": round(self.rms, 5),
+            "caption": {"stable": self._caption.stable, "tentative": self._caption.tentative},
+            "ocr": {"phase": self._ocr_phase,
+                    "running": bool(self._ocr_watcher is not None)},
+            "speaker": {
+                "phase": self._speaker_phase,
+                "device": self._speaker_device,
+                "live": self._speaker_rolling is not None,
+                "enabled": bool(getattr(s, "speaker_enabled", False)),
+                "hotkey": getattr(s, "speaker_hotkey", ""),
+                "queue": (self._asr_queue.snapshot() if self._asr_queue is not None else {}),
+            },
+            "asr": self.asr_info,
+            "translator": {
+                "base_url": s.base_url,
+                "model": s.model,
+                "target_lang": s.target_lang,
+                "reconnects": int(getattr(self._translator, "reconnects", 0) or 0),
+                "last_latency_ms": round(
+                    float(getattr(self._translator, "last_latency", 0.0)) * 1000),
+            },
+            "incr": self._incr.snapshot(),
+            "recent": list(self.recent[-12:]),
+            "error": self.last_error,
+        }
+
+    def _recording_seconds(self) -> float:
+        """本次录音已经多少秒。没在录时给上一次的时长。
+
+        没有 _t0（比如测试直接改 phase）就返回 0：以前这里会算出 1.7e9 秒，
+        界面上显示成一串天文数字。
+        """
+        if self.phase != PHASE_RECORDING:
+            return round(self.duration, 1)
+        if not self._t0:
+            return 0.0
+        return round(max(0.0, time.time() - self._t0), 1)
+
+    @_lifecycle
+    def close(self) -> None:
+        """退出：先停掉所有采集与子进程，最后才释放识别模型。"""
+        try:
+            self.stats.save()
+        except Exception:  # noqa: BLE001
+            pass
+        self.player.stop()
+        self.tts.close()
+        self._partial.stop()
+        self.cancel()
+        if self._speaker_stream is not None or self._speaker_rolling is not None:
+            self.end_speaker()
+        if self._ocr_watcher is not None:
+            self.stop_ocr()
+        try:
+            self.unload_local_model()          # llama-server 子进程不能留在后台占显存
+        except Exception as exc:  # noqa: BLE001
+            log.info("停本地翻译服务失败：%s", exc)
+        self._incr.end(wait_s=0.5)
+        self.journal.close()
+        self.unload()
+        for translator in list(self._translators.values()):
+            try:
+                translator.close()
+            except Exception:  # noqa: BLE001
+                pass
+        self._translators.clear()
+        self._translator = None

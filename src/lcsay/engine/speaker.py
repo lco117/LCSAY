@@ -1,0 +1,239 @@
+"""扬声器通道：采集、切句、默认设备跟随。"""
+
+from __future__ import annotations
+
+import threading
+from typing import Any
+
+import numpy as np
+
+from ._base import EngineBase
+from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
+
+
+class SpeakerMixin(EngineBase):
+    # ---------- 第二路：扬声器通道 ----------
+    def speaker_active(self) -> bool:
+        return self._speaker_stream is not None
+
+    @_lifecycle
+    def begin_speaker(self) -> dict:
+        """开始采集扬声器通道。与麦克风完全独立：可以同时开，也可以只开这一路。"""
+        s = self.settings()
+        if self._speaker_stream is not None:
+            return {"ok": True, "already": True}
+        if self.asr is None:
+            self.load()
+        self.ensure_local_model()
+        from ..vad import StreamSegmenter, VadConfig
+
+        self._speaker_seg = None
+        self._speaker_rolling = None
+        # 边听边翻要有半句可翻：实时字幕关着也得走滚动识别
+        self._speaker_show = bool(getattr(s, "live_caption", True) or s.speaker_partial_translate)
+        if self._speaker_show or streaming_only(self.asr):
+            # 与麦克风同一条路：滚动窗口重解码，稳定部分给窗口、定稿那句投翻译。
+            # 解码走 `try_transcribe()`（抢不到会话锁就跳过），所以永远让位给
+            # 识别队列里的正式识别 —— 那就是「优先级队列」在解码侧的体现。
+            vad = None
+            if bool(getattr(s, "speaker_use_vad", True)):
+                try:
+                    vad = self._ensure_speaker_vad()
+                    vad.reset()
+                except Exception as exc:  # noqa: BLE001
+                    log.info("扬声器句界 VAD 加载失败，改用能量判定：%s", exc)
+                    vad = None
+            rolling = new_stream(
+                self.asr, rolling_config(s, str(self.asr_info.get("backend") or "")), vad=vad,
+                channel="speaker")
+            rolling.on_partial = self._on_speaker_partial
+            rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
+                text, r.final_audio, r.last_infer_ms)
+            if hasattr(rolling, "on_error"):
+                rolling.on_error = lambda message: self.emit(
+                    "error", {"message": message, "channel": "speaker"})
+            rolling.start()
+            self._speaker_rolling = rolling
+            log.info("扬声器通道实时字幕：step %d ms、单句窗口 %.1f s、定稿静音 %.0f ms、句界 %s",
+                     rolling.cfg.step_ms, rolling.cfg.max_window_s,
+                     rolling.cfg.min_silence_ms, "VAD" if vad is not None else "能量")
+        else:
+            self._speaker_seg = StreamSegmenter(self._ensure_speaker_vad(), VadConfig(
+                min_silence_ms=int(getattr(s, "speaker_vad_silence_ms", 450) or 450),
+                max_speech_s=float(s.max_speech_s)))
+        self._ensure_asr_queue()
+        from .. import audio_process
+        from ..audio_loop import LoopbackStream
+
+        exe = str(getattr(s, "speaker_process", "") or "").strip()
+        if exe and not audio_process.supported():
+            exe = ""                                # 设置是从别的机器带来的：照旧听整个系统
+        self._speaker_only = exe
+        stream: Any                     # 两种采集流，接口只部分相同
+        try:
+            if exe:
+                stream = audio_process.ProcessStream(exe, self._on_speaker_audio, 1024)
+            else:
+                stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
+                                        preferred_name=s.speaker_device_name)
+            stream.start()
+        except Exception as exc:  # noqa: BLE001
+            self._speaker_seg = None
+            self._speaker_phase = "error"
+            message = f"打开扬声器通道失败：{exc}"
+            self.last_error = message
+            self.emit("error", {"message": message, "channel": "speaker"})
+            return {"ok": False, "error": str(exc)}
+        self._speaker_stream = stream
+        name = exe or stream.device.name
+        backend = "process" if exe else stream.backend
+        self._speaker_device = name
+        self._speaker_phase = "recording"
+        if not exe:                                 # 按程序采集和默认设备无关，不用盯
+            self._start_device_watch()
+        self.emit("state", self.state())
+        log.info("扬声器通道采集开始：%s（%s）", name, backend)
+        return {"ok": True, "device": self._speaker_device, "backend": backend}
+
+    @_lifecycle
+    def end_speaker(self) -> dict:
+        stream, self._speaker_stream = self._speaker_stream, None
+        if stream is not None:
+            try:
+                stream.stop()
+            except Exception as exc:  # noqa: BLE001
+                log.info("关闭扬声器通道采集失败：%s", exc)
+        rolling, self._speaker_rolling = self._speaker_rolling, None
+        if rolling is not None:
+            try:
+                rolling.stop()          # 内部会把最后半句 flush 成 final
+                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，"
+                         "窗口强切 %d 次（停顿处 %d），识别累计 %.1f s",
+                         rolling.passes, rolling.skipped, rolling.idle_skips,
+                         rolling.forced_final, rolling.valley_cuts, rolling.infer_total)
+            except Exception as exc:  # noqa: BLE001
+                log.info("收尾扬声器实时字幕失败：%s", exc)
+            self.emit("speaker_caption", {"stable": "", "tentative": "", "final": True})
+        seg, self._speaker_seg = self._speaker_seg, None
+        if seg is not None:
+            try:
+                for segment in seg.flush():
+                    if segment.duration >= 0.25:
+                        self._ensure_asr_queue().submit("speaker", segment.audio)
+            except Exception as exc:  # noqa: BLE001
+                log.info("收尾扬声器通道尾段失败：%s", exc)
+        self._stop_device_watch()
+        self.journal.backfill()
+        self._speaker_phase = "idle"
+        self.emit("state", self.state())
+        return {"ok": True, "device": self._speaker_device}
+
+    @_lifecycle
+    def toggle_speaker(self) -> dict:
+        if self._speaker_stream is not None:
+            return self.end_speaker()
+        return self.begin_speaker()
+
+    def _on_speaker_audio(self, chunk: np.ndarray) -> None:
+        """扬声器通道回调：实时字幕只入队；没有实时字幕时才切句投递。
+
+        跑在回环采集线程里，所以这里只做「入队」这一件事，绝不解码。
+        """
+        # 只听某个程序时本来就录不到自己放的声音，不用挖掉
+        if (not self._speaker_only and chunk is not None
+                and (self.player.suppressing or self.tts.suppressing_speaker)):
+            chunk = np.zeros_like(chunk)       # 回放、朗读时别把自己放的声音又认一遍
+        rolling = self._speaker_rolling
+        if rolling is not None:
+            try:
+                rolling.feed(chunk)
+            except Exception as exc:  # noqa: BLE001
+                log.info("扬声器实时字幕投递失败：%s", exc)
+            return
+        segmenter = self._speaker_seg
+        if segmenter is None or chunk is None or not len(chunk):
+            return
+        try:
+            segments = segmenter.feed(chunk)
+        except Exception as exc:  # noqa: BLE001
+            log.info("扬声器通道切句失败：%s", exc)
+            return
+        for segment in segments:
+            if segment.duration < 0.25:
+                continue
+            try:
+                self._ensure_asr_queue().submit("speaker", segment.audio)
+            except Exception as exc:  # noqa: BLE001
+                log.info("投递扬声器通道段失败：%s", exc)
+
+    def _on_speaker_partial(self, stable: str, tentative: str) -> None:
+        """滚动解码的中间结果：窗口只画「已经确定」的那部分。"""
+        if not getattr(self, "_speaker_show", True):
+            return                                  # 字幕关着（Edge 照样流式识别，只是不画）
+        stable = self._recognized(stable, "speaker")
+        tentative = self._recognized(tentative, "speaker")
+        self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
+                                      "final": False})
+        self.offer_partial("speaker", stable, tentative)
+
+    def _on_speaker_final(self, text: str, audio: np.ndarray | None = None,
+                          infer_ms: float = 0.0) -> None:
+        """一句定稿：先让窗口收掉实时行，再把这一句投进翻译通道。
+
+        投递走 `feed_sentence(channel="speaker")` —— 和麦克风那条完全同一条路
+        （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
+        """
+        self.finish_partial("speaker")
+        text = self._recognized((text or "").strip(), "speaker")
+        extra = self._record("speaker", text, audio) if text else {}
+        self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
+                                      "line": extra.get("meta", {}).get("line", 0)})
+        if not text:
+            return
+        stt_ms = float(infer_ms or 0.0)
+        self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
+                          "infer_ms": round(stt_ms)})
+        self.feed_sentence(text, stt_ms or None, channel="speaker", **extra)
+
+    def _start_device_watch(self) -> None:
+        if self._speaker_watch is not None:
+            return
+        from ..audio_loop import DefaultDeviceWatcher
+
+        self._speaker_watch = DefaultDeviceWatcher(self._on_default_device_changed)
+        self._speaker_watch.start()
+
+    def _on_default_device_changed(self, old: str, new: str) -> None:
+        """默认播放设备换了：旧的回环流此刻已经录不到声音，重建一条。"""
+        log.info("默认播放设备变化，重建扬声器通道：%s → %s", old, new)
+
+        def restart() -> None:
+            with self._life_lock:
+                if self._speaker_stream is None:
+                    return
+                try:
+                    self.end_speaker()
+                    result = self.begin_speaker()
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("重建扬声器通道失败：%s", exc)
+                    result = {"ok": False}
+            self.emit("speaker_device", {"ok": bool(result.get("ok")),
+                                         "device": result.get("device", "")})
+
+        threading.Thread(target=restart, name="speaker-restart", daemon=True).start()
+
+    def _stop_device_watch(self) -> None:
+        watcher, self._speaker_watch = self._speaker_watch, None
+        if watcher is not None:
+            try:
+                watcher.stop()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _ensure_speaker_vad(self):
+        """扬声器通道自己的一份 VAD：模型带循环状态，两条通道混喂会互相打断。"""
+        if self._speaker_vad is None:
+            from ..vad import SileroVadModel, default_model_path
+
+            self._speaker_vad = SileroVadModel(default_model_path())
+        return self._speaker_vad

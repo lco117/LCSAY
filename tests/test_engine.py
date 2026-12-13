@@ -244,7 +244,7 @@ def test_begin_starts_caption_delivering_in_ptt_mode(monkeypatch):
     settings.live_caption = True
     engine, _events = _engine(settings)
     engine.asr = object()
-    import lcsay.engine as engine_mod
+    import lcsay.engine.mic as engine_mod
 
     class DummyStream:
         def __init__(self, *a, **kw):

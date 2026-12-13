@@ -277,7 +277,7 @@ def test_engine_loads_edge_without_model(home, monkeypatch):
     def no_qwen(*_a, **_kw):
         raise AssertionError("选了 Edge 不该构建 Qwen3-ASR")
 
-    monkeypatch.setattr("lcsay.engine.build_asr", no_qwen)
+    monkeypatch.setattr("lcsay.engine.models.build_asr", no_qwen)
     settings = Settings(asr_backend="edge", source_lang="ko", speaker_source_lang="en")
     settings.osc_enabled = False
     engine = Engine(lambda: settings)

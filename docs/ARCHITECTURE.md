@@ -144,9 +144,11 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 
 | 文件 | 关注点 |
 |---|---|
-| `engine.py` | 生命周期（begin/end/cancel）、字幕服务、兜底识别 |
+| `engine/` | `Engine` 按职责分文件：`mic`（begin/end/cancel、兜底识别）、`speaker`、`caption`（字幕服务）、`sentences`、`publish`、`chatbox`、`models`、`local_mt`、`screen_text`、`offline`；`_base` 只放类型声明 |
 | `incr.py` | 并发、守卫、有序发布、并条 |
-| `translator.py` | 双端点、散文路、容错解析、重连、后端注册、代理与直连判定 |
+| `translator.py` | 后端接口与注册表 |
+| `translator_llm.py` | 双端点、散文路、容错解析、重连 |
+| `translator_net.py` | 代理与直连判定、断线判定 |
 | `mt_services.py` | DeepL / Google 官方接口 |
 | `asr.py` / `stream_asr.py` | 会话封装 / 滚动窗口 |
 | `sensevoice.py` / `sensevoice_models.py` | SenseVoice 推理（纯 CPU）/ 模型下载 |
