@@ -77,18 +77,16 @@ class TtsCard(Card):
         self.raw_always = ToggleSwitch(tr("同声传译关着时也送"), self)
         self.raw_always.clicked.connect(lambda _on: self._raw_chosen())
         form.add_full(self.raw_always)
-        self.raw_path = _hint(self)
-        form.add_full(self.raw_path)
+        self.state = _hint(self)                 # 一直显示：现在到底在往哪儿送什么
+        form.add_full(self.state)
         self._show_raw()
         volume = form.slider("tts_volume", "朗读音量", 0.05, 1.0, 0.05,
                              lambda v: f"{round(v * 100)}%", width=200)
         volume.hover_wheel = True
         volume.valueChanged.connect(lambda _v: self._volume_moved())
 
-        self.state = _hint(self)
         self.vrc_mic = _hint(self)               # VRChat 那边选的麦克风对不对
         self.vrc_mic.hide()
-        form.add_full(self.state)
         form.add_full(self.vrc_mic)
         if ctx.mic_watch is not None:
             ctx.mic_watch.changed.connect(self._show_vrc_mic)
@@ -278,13 +276,17 @@ class TtsCard(Card):
         s = self.ctx.settings
         on = bool(s.tts_enabled)
         mic_only = not on and bool(s.mic_passthrough_always)
-        self.state.setVisible(on or mic_only)
         self.test_btn.setEnabled(on)
         self.stop_btn.setEnabled(on)
         self.hotkey_help.set_values(stop=format_hotkey(s.tts_stop_hotkey),
                                     toggle=format_hotkey(s.tts_toggle_hotkey))
         self.trigger_row.setVisible(on and s.mode == "mute" and s.tts_to_others)
         if not (on or mic_only):
+            out = self._output_name()
+            self.state.setText(
+                tr("现在没有往 {out} 送声音。开启同声传译后，原声和朗读一起送过去。", out=out)
+                if s.tts_passthrough
+                else tr("现在没有往 {out} 送声音。开启同声传译后只送朗读，不送原声。", out=out))
             self._show_vrc_mic()
             self.cable_row.setVisible(False)
             return
@@ -292,14 +294,17 @@ class TtsCard(Card):
         state, detail = service.status if service is not None else ("off", "")
         if state == "ok" and not detail and s.mic_passthrough_always:
             state, detail = "no_cable", s.tts_output     # 只开了监听那一路，麦克风没地方送
+        mic, out = s.mic_device_name or tr("系统默认"), detail.split(" (")[0]
         if state == "ok" and mic_only:
-            text = tr("麦克风正在送到「{name}」。", name=detail)
+            text = tr("现在：麦克风「{mic}」正在送到 {out}；同声传译关着，没有朗读。", mic=mic, out=out)  # noqa: E501
         elif on and not (s.tts_to_others or s.tts_monitor):
             text = tr("朗读的两个开关都关着，哪边都听不到。")
         elif state == "ok" and not s.tts_to_others:
             text = tr("朗读只在你这边播放，对方听不到。")
+        elif state == "ok" and s.tts_passthrough:
+            text = tr("现在：麦克风「{mic}」和朗读正在送到 {out}。", mic=mic, out=out)
         elif state == "ok":
-            text = tr("正在输出到「{name}」。", name=detail)
+            text = tr("现在：只有朗读送到 {out}。原声本软件不送，麦克风照常用于识别。", out=out)
         elif state == "no_cable" and not s.tts_output:
             text = tr("没找到虚拟声卡。装好 VB-CABLE（装完重启电脑），或在高级选项里指定输出设备。")
         elif state == "no_cable":
@@ -319,10 +324,8 @@ class TtsCard(Card):
     def _show_vrc_mic(self) -> None:
         """VRChat 那边选的麦克风：对不上给完整说明，朗读正常时说一声没问题。"""
         watch = self.ctx.mic_watch
-        s = self.ctx.settings
         text = mic_text(watch.kind, watch.name)[1] if watch is not None else ""
-        if not text and watch is not None and watch.name and (
-                s.tts_enabled or s.mic_passthrough_always):
+        if not text and watch is not None and watch.name:
             key = ("VRChat 现在用的麦克风是「{name}」，没问题。"
                    if watch.name.startswith(CABLE_IN) else "VRChat 现在用的麦克风是「{name}」。")
             text = tr(key, name=watch.name)
@@ -378,20 +381,12 @@ class TtsCard(Card):
         through = bool(s.tts_passthrough or s.mic_passthrough_always)
         out = self._output_name()
         self.raw_voice.blockSignals(True)
-        self.raw_voice.setItemText(0, tr("经过本软件，送到 {out}", out=out))
-        self.raw_voice.setItemText(1, tr("不经过本软件（在调音软件里自己混）"))
+        self.raw_voice.setItemText(0, tr("由本软件送到 {out}", out=out))
+        self.raw_voice.setItemText(1, tr("本软件不送（在调音软件里自己混）"))
         self.raw_voice.setCurrentIndex(0 if through else 1)
         self.raw_voice.blockSignals(False)
         self.raw_always.setVisible(through)
         self.raw_always.setChecked(bool(s.mic_passthrough_always))
-        mic = s.mic_device_name or tr("系统默认")
-        if not through:
-            text = tr("你的麦克风不经过本软件，{out} 里只有朗读。", out=out)
-        elif s.mic_passthrough_always:
-            text = tr("你的麦克风「{mic}」→ 本软件 → {out}，朗读也进这里。", mic=mic, out=out)
-        else:
-            text = tr("开着同声传译时：麦克风「{mic}」→ 本软件 → {out}，朗读也进这里。", mic=mic, out=out)  # noqa: E501
-        self.raw_path.setText(text)
 
     def _raw_chosen(self) -> None:
         through = bool(self.raw_voice.currentData())

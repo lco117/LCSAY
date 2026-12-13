@@ -46,13 +46,13 @@ def test_extra_text_lives_in_help_dots(card):
 
 
 def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
-    # 关着时声音和高级选项照样能改，只是没有状态行
-    assert card.state.isHidden() and not card.voice.isHidden()
+    # 关着时声音和高级选项照样能改；状态行一直在，说现在没有送
+    assert "没有往" in card.state.text() and not card.voice.isHidden()
     assert card.output.isVisibleTo(card.advanced)         # 没有折叠起来
     assert not card.test_btn.isEnabled()
     card.switch.setChecked(True)
     assert not card.state.isHidden() and card.cable_row.isHidden()
-    assert card.state.text() == "正在输出到「CABLE Input」。" and card.test_btn.isEnabled()
+    assert "正在送到 CABLE Input" in card.state.text() and card.test_btn.isEnabled()
     assert not card.trigger_row.isHidden()
     card.trigger_btn.click()
     assert card.ctx.settings.mode == "ptt" and card.trigger_row.isHidden()
