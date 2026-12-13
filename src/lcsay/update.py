@@ -33,8 +33,9 @@
 
 6. **自家入口（lcsay.lamacoco.live）排在最前，只管「查」和「校验文件」。** 查版本 JSON、
    SHA256SUMS.txt、.sig 先问自家的 Cloudflare Worker（它只是 GitHub 的搬运工，信任锚仍是
-   签名，所以它被拿下也投不了毒），挂了再回到 v4 → gh-proxy → 直连。大文件 zip 的线路
-   不变（v4 → gh-proxy → 直连），不占自家带宽。Worker 只累加「日期 × 版本号」的计数。
+   签名，所以它被拿下也投不了毒），挂了再回到 v4 → gh-proxy → 直连。大文件 zip 不走它
+   （不占自家带宽），在 v4、gh-proxy、直连之间测速挑，见 `download()`。
+   Worker 只累加「日期 × 版本号」的计数。
 
 7. **所有读取都有硬上限。** release JSON、SHA256SUMS、.sig 是有界读；zip 以 JSON 里声明的
    `asset.size` 为上限（并且 `asset.size` 本身不得超过 `MAX_PACKAGE_BYTES`），流超过声明
@@ -52,6 +53,7 @@ from __future__ import annotations
 
 import base64
 import hashlib
+import http.client
 import json
 import logging
 import os
@@ -86,7 +88,8 @@ USER_AGENT = f"LCSAY/{__version__} (+https://github.com/{DEFAULT_REPO})"
 ALLOWED_HOSTS = ("api.github.com", "github.com", "objects.githubusercontent.com",
                  "release-assets.githubusercontent.com", "codeload.github.com")
 
-#: 线路表：**代理优先，直连垫底**。本机 2026-12 实测（同一 zip，5 MiB Range）：
+#: 线路表：查版本时按这个顺序试；下载安装包前会测速重排。
+#: 本机 2026-12 实测（同一 zip，5 MiB Range）：
 #:   v4.gh-proxy.org   3.35 MB/s   ← 首选
 #:   gh-proxy.com      0.26 MB/s
 #:   直连 github.com   0 字节 / 12s 超时
@@ -104,6 +107,13 @@ ALLOW_UNSIGNED_ENV = "LCSAY_UPDATE_ALLOW_UNSIGNED"
 #: LCSAY_UPDATE_HOME 或设置里的 update_home 可覆盖；填 none/off/direct/0 关闭。
 HOME_DEFAULT = "https://lcsay.lamacoco.live"
 HOME_ENV = "LCSAY_UPDATE_HOME"
+
+#: 下载前几条线路同时试下开头这么多，按速度排序
+PROBE_BYTES = 1024 * 1024
+PROBE_SECONDS = 5.0
+#: 下载中连续这么久平均速度低于下限就换下一条
+SLOW_SECONDS = 10.0
+SLOW_BYTES_PER_SECOND = 100 * 1024
 
 #: 读取上限（endless data）：zip 另以 JSON 声明的 asset.size 为准，且不得超过这个值
 MAX_PACKAGE_BYTES = 512 * 1024 * 1024
@@ -314,6 +324,10 @@ class UpdateError(RuntimeError):
 
 class _Cancelled(UpdateError):
     """用户点了取消：换线路也没意义，直接上抛。"""
+
+
+class _Slow(UpdateError):
+    """这条线路太慢：换下一条，已下的部分留着续传。"""
 
 
 class _Oversize(UpdateError):
@@ -900,14 +914,70 @@ class Updater:
         raise UpdateError(f"拒绝访问非 GitHub 地址：{url}")
 
     # ---------- 下载与校验 ----------
+    def _rank_routes(self, urls: list[str], size: int, cancel=None) -> list[str]:
+        """各线路同时下开头 `PROBE_BYTES`，快的排前面；没试通的按原顺序垫底。
+
+        安装包本来就没比试下的量大多少时不测。
+        """
+        if len(urls) < 2 or size < PROBE_BYTES * 2:
+            return urls
+        speeds = [0.0] * len(urls)
+        prefixes = self._prefixes()
+        stop = threading.Event()
+
+        def probe(index: int, url: str) -> None:
+            headers = self._headers("application/octet-stream", route_url=url)
+            headers["Range"] = f"bytes=0-{PROBE_BYTES - 1}"
+            start = time.monotonic()
+            got = 0
+            try:
+                request = urllib.request.Request(url, headers=headers)
+                with self._opener().open(request, timeout=PROBE_SECONDS) as resp:
+                    # 不认 Range 的会回整个文件；长度对不上说明回的是别的东西（错误页之类）
+                    length = int(resp.headers.get("Content-Length") or 0)
+                    if getattr(resp, "status", 200) != 206 and length and length != size:
+                        return
+                    read = getattr(resp, "read1", resp.read)
+                    while got < PROBE_BYTES and not stop.is_set():
+                        chunk = read(1024 * 64)
+                        if not chunk:
+                            speeds[index] = 0.0       # 提前结束：这条给不出完整内容
+                            return
+                        got += len(chunk)
+                        speeds[index] = got / max(time.monotonic() - start, 1e-3)
+            except (urllib.error.URLError, http.client.HTTPException, OSError,
+                    ValueError) as exc:
+                speeds[index] = 0.0
+                log.info("试线路 %s 失败：%s", self._route_label(url), exc)
+
+        threads = []
+        for index, url in enumerate(urls):
+            self._assert_allowed(url, prefixes)
+            threads.append(threading.Thread(target=probe, args=(index, url),
+                                            name="update-probe", daemon=True))
+            threads[-1].start()
+        deadline = time.monotonic() + PROBE_SECONDS
+        while any(t.is_alive() for t in threads) and time.monotonic() < deadline:
+            if cancel is not None and cancel.is_set():
+                break
+            time.sleep(0.05)
+        stop.set()
+        measured = list(speeds)
+        order = sorted(range(len(urls)), key=lambda i: -measured[i])
+        log.info("线路速度：%s", "，".join(
+            f"{self._route_label(urls[i])} {measured[i] / 1024:.0f} KB/s" for i in order))
+        return [urls[i] for i in order]
+
     def download(self, info: ReleaseInfo, target_dir: Path | None = None,
                  progress: DownloadProgress | None = None,
                  cancel=None, timeout: float = 30.0) -> Path:
         """把安装包下到本次调用独有的私有临时目录（多线路；`.part` 只在本次调用内续）。
         返回 zip 路径。
 
-        候选顺序（代理优先）：镜像 + browser_url → 直连 api 资产地址 → 直连 browser_url。
-        换线路会丢掉 `.part` 重下：不同出口的半截包拼起来可能长度对、内容错。
+        候选线路：镜像 + browser_url、直连 api 资产地址、直连 browser_url；先测速排序。
+        下载中某条线路出错或一直很慢就换下一条，发布带哈希时接着已下的部分续传。
+        拼出来的包对不上哈希就丢掉重下，这次不再拼接。太慢的线路排到队尾，
+        全都慢时最后还会回到它，不会因为慢而下载失败。
         """
         asset = info.zip_asset
         if asset is None:
@@ -918,8 +988,7 @@ class Updater:
         else:
             # 本次调用独有、名字随机的目录：别人没法预埋 zip / .part，也就没法把
             # 我们的写入（os.replace 会跟着硬链接走）引到别处。代价是跨次重跑不再
-            # 续传 —— 换线路本来就会丢掉 .part，同一线路断了重下是几十秒的事，
-            # 比「写进一个谁都能指路的路径」值得。
+            # 续传，比「写进一个谁都能指路的路径」值得。
             work = private_work_dir()
             sweep_stale_work_dirs()
         # 包名只取基名：Release JSON 里写 `../../x` 也出不了工作目录
@@ -929,6 +998,7 @@ class Updater:
         progress = progress or DownloadProgress()
         progress.total = asset.size
         progress.phase = "connecting"
+        progress.message = "正在比较几条线路的速度…"
 
         urls = [prefix + asset.browser_url for prefix in self.mirrors if asset.browser_url]
         if asset.api_url:
@@ -940,17 +1010,34 @@ class Updater:
         # 本次下载的硬上限：发布声明的体积（parse 阶段已保证 0 < size <= MAX_PACKAGE_BYTES）
         limit = min(asset.size, MAX_PACKAGE_BYTES) if asset.size > 0 else MAX_PACKAGE_BYTES
 
-        for index, url in enumerate(urls, 1):
+        def discard() -> None:
+            try:
+                part.unlink()
+            except OSError:
+                pass
+
+        queue = self._rank_routes(urls, asset.size, cancel)
+        splice = bool(asset.sha256)      # 没有哈希就发现不了拼坏的包：换线路从头下
+        slow: set[str] = set()
+        spliced = False
+        attempt = 0
+        discard()
+
+        while queue:
+            if cancel is not None and cancel.is_set():
+                raise _Cancelled("已取消下载")
+            url = queue.pop(0)
             self._assert_allowed(url, prefixes)
             label = self._route_label(url)
+            attempt += 1
             progress.route = label
-            progress.message = f"线路 {index}/{len(urls)}：{label}"
-            if index > 1:
-                try:
-                    part.unlink()          # 换线路不拼半截包
-                except OSError:
-                    pass
+            progress.message = f"线路 {attempt}：{label}"
+            if not splice:
+                discard()
             have = part.stat().st_size if part.is_file() else 0
+            if have >= limit:
+                discard()
+                have = 0
             headers = self._headers("application/octet-stream", route_url=url)
             if have:
                 headers["Range"] = f"bytes={have}-"
@@ -960,6 +1047,11 @@ class Updater:
                     length = int(resp.headers.get("Content-Length") or 0)
                     if have and getattr(resp, "status", 200) != 206:
                         have = 0                      # 服务端不认 Range，从头来
+                    ranged = resp.headers.get("Content-Range") or ""
+                    if have and ranged and not ranged.startswith(f"bytes {have}-"):
+                        discard()
+                        raise UpdateError(f"线路续传的位置不对：{ranged}")
+                    spliced = have > 0
                     if length and have + length > limit:
                         raise _Oversize(
                             f"线路声称 {have + length} 字节，超过发布声明的 {limit} 字节")
@@ -967,11 +1059,14 @@ class Updater:
                     progress.total = max(total, asset.size, have)
                     progress.done = have
                     progress.phase = "downloading"
+                    # read1 来多少给多少：慢线路上 read 要攒满一整块才返回
+                    read = getattr(resp, "read1", resp.read)
+                    since, got = time.monotonic(), 0
                     with open(part, "ab" if have else "wb") as fh:
                         while True:
                             if cancel is not None and cancel.is_set():
                                 raise _Cancelled("已取消下载")
-                            chunk = resp.read(1024 * 256)
+                            chunk = read(1024 * 256)
                             if not chunk:
                                 break
                             fh.write(chunk)
@@ -979,29 +1074,46 @@ class Updater:
                             if progress.done > limit:
                                 raise _Oversize(
                                     f"下载量超过发布声明的 {limit} 字节：中止这条线路")
+                            got += len(chunk)
+                            elapsed = time.monotonic() - since
+                            if elapsed < SLOW_SECONDS:
+                                continue
+                            speed = got / max(elapsed, 1e-3)
+                            since, got = time.monotonic(), 0
+                            left = progress.total - progress.done
+                            if (queue and url not in slow and speed < SLOW_BYTES_PER_SECOND
+                                    and left > speed * SLOW_SECONDS):
+                                raise _Slow(f"只有 {speed / 1024:.0f} KB/s")
                 if asset.size and part.stat().st_size < asset.size:
                     raise UpdateError(
                         f"下载不完整：{part.stat().st_size} / {asset.size} 字节")
+                if asset.sha256 and self.sha256_of(part) != asset.sha256:
+                    discard()
+                    if spliced:                       # 不知道是哪一段坏的：整包重来
+                        splice = spliced = False
+                        queue.insert(0, url)
+                    raise UpdateError("下载到的包和发布的哈希对不上")
             except _Cancelled:
                 raise
+            except _Slow as exc:
+                last_error = exc
+                slow.add(url)
+                queue.append(url)
+                log.info("线路 %s 太慢，换下一条：%s", label, exc)
+                continue
             except _Oversize as exc:
                 last_error = exc
-                try:
-                    part.unlink()          # 超量的字节一个也不留在盘上
-                except OSError:
-                    pass
+                discard()                             # 超量的字节一个也不留在盘上
                 log.warning("线路 %s 被拒：%s", label, exc)
                 continue
             except urllib.error.HTTPError as exc:
                 last_error = exc
                 if exc.code == 416:
-                    try:
-                        part.unlink()
-                    except OSError:
-                        pass
+                    discard()
                 log.info("线路 %s 失败：HTTP %s", label, exc.code)
                 continue
-            except (urllib.error.URLError, OSError, UpdateError) as exc:
+            except (urllib.error.URLError, http.client.HTTPException, OSError,
+                    UpdateError) as exc:
                 last_error = exc
                 log.info("线路 %s 失败：%s", label, exc)
                 continue
