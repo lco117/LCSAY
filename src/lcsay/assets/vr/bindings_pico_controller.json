@@ -1,7 +1,7 @@
 {
   "controller_type": "pico_controller",
   "name": "LCSAY default",
-  "description": "Trigger near ear to start / stop speaking",
+  "description": "LCSAY VR shortcuts",
   "bindings": {
     "/actions/lcsay": {
       "sources": [
@@ -22,11 +22,95 @@
               "output": "/actions/lcsay/in/trigger"
             }
           }
+        },
+        {
+          "path": "/user/hand/left/input/grip",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/grip"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/grip",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/grip"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/x",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/a"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/y",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/b"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/a",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/a"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/b",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/b"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/joystick",
+          "mode": "joystick",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/stick"
+            },
+            "position": {
+              "output": "/actions/lcsay/in/stick_pos"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/joystick",
+          "mode": "joystick",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/stick"
+            },
+            "position": {
+              "output": "/actions/lcsay/in/stick_pos"
+            }
+          }
         }
       ],
       "poses": [
-        { "output": "/actions/lcsay/in/aim", "path": "/user/hand/left/pose/tip" },
-        { "output": "/actions/lcsay/in/aim", "path": "/user/hand/right/pose/tip" }
+        {
+          "output": "/actions/lcsay/in/aim",
+          "path": "/user/hand/left/pose/tip"
+        },
+        {
+          "output": "/actions/lcsay/in/aim",
+          "path": "/user/hand/right/pose/tip"
+        }
       ],
       "haptics": [
         {

@@ -1,0 +1,122 @@
+"""VR 快捷键卡片：三维视图的手柄拖动、清单与设置写回。"""
+
+from __future__ import annotations
+
+import pytest
+from PySide6.QtCore import QPointF
+
+from lcsay.i18n import current_language, set_language
+from lcsay.settings import Settings
+from lcsay.ui.context import AppContext
+from lcsay.ui.controllers import ensure_controllers
+from lcsay.ui.main_window import MainWindow
+from lcsay.ui.pages import page_index
+from lcsay.ui.widgets.zone_view import MOVE, ROTATE, SCALE, add
+from lcsay.vr import shortcuts
+from lcsay.vr.shortcuts import Shortcut
+
+
+@pytest.fixture
+def ctx(qtbot, tmp_path, monkeypatch):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    previous = current_language()
+    set_language("zh")
+    context = AppContext(Settings(theme="dark", ui_lang="zh"))
+    ensure_controllers(context)
+    yield context
+    context.vr.close()
+    set_language(previous)
+
+
+@pytest.fixture
+def card(qtbot, ctx):
+    window = MainWindow(ctx)
+    qtbot.addWidget(window)
+    window.resize(1200, 900)
+    window.show_page(page_index("vr"))
+    card = window.current_page.shortcuts
+    card.view.resize(700, 460)
+    yield card
+    window.allow_close()
+    window.close()
+
+
+def _drag_axis(view, item, axis, pixels=40.0):
+    """顺着某根轴在屏幕上的方向拖 `pixels` 像素。"""
+    center = view.project(item.pos)
+    tip = view.project(add(item.pos, view.axes(item)[axis]))
+    dx, dy = tip.x() - center.x(), tip.y() - center.y()
+    length = (dx * dx + dy * dy) ** 0.5
+    end = QPointF(center.x() + dx / length * pixels, center.y() + dy / length * pixels)
+    return view.dragged(item, axis, center, end)
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_dragging_an_arrow_moves_only_that_axis(card, axis):
+    item = Shortcut("a", pos=(0.0, 0.0, 0.0))
+    card.view.set_tool(MOVE)
+    moved = _drag_axis(card.view, item, axis)
+    assert moved.pos[axis] > 0.02
+    assert [v for i, v in enumerate(moved.pos) if i != axis] == [0.0, 0.0]
+
+
+@pytest.mark.parametrize("axis", [0, 1, 2])
+def test_scale_and_rotate_handles(card, axis):
+    item = Shortcut("a", pos=(0.0, 0.0, 0.0), size=(0.2, 0.2, 0.2))
+    card.view.set_tool(SCALE)
+    assert _drag_axis(card.view, item, axis).size[axis] > 0.22
+    card.view.set_tool(ROTATE)
+    center = card.view.project(item.pos)
+    turned = card.view.dragged(item, axis, center + QPointF(60, 0), center + QPointF(0, -60))
+    assert abs(turned.rot[axis]) == pytest.approx(90.0, abs=0.01)
+
+
+def test_handles_can_be_picked_and_dragging_saves(card):
+    view = card.view
+    card.select("talk")
+    item = card.current()
+    center = view.project(item.pos)
+    tip = view.project(add(item.pos, (0.0, view._meters(78, item.pos), 0.0)))
+    assert view.handle_at(center) == 3 and view.handle_at(tip) == 1
+    card._dragged(view.dragged(item, 1, tip, tip - QPointF(0, 30)))
+    card._commit()
+    assert card.ctx.settings.vr_shortcuts is not None
+    assert card.current().pos[1] > item.pos[1]
+
+
+def test_list_inspector_and_reset(card):
+    assert card.ctx.settings.vr_shortcuts is None and len(card.row_buttons) == 4
+    card.add()
+    assert len(card.items) == 5 and card.current().action == "speaker"
+    card._change(gesture="long", button="grip")
+    assert card.current().hold_s == shortcuts.TIMED["long"] and not card.hold.isHidden()
+    card._change(gesture="hold")                       # 「按住生效」只给说话用
+    assert card.current().gesture == "press"
+    card._change(action="window", gesture="pull")
+    assert card.current().gesture == "pull" and card.spins["pos"][0].isHidden()
+    card.toggle(card.selected, False)
+    assert not card.current().enabled
+    card.remove(card.selected)
+    assert len(card.items) == 4
+    card.reset()
+    assert card.ctx.settings.vr_shortcuts is None
+
+
+def test_same_spot_same_gesture_is_flagged(card):
+    card.add()
+    card._change(action="clear", anchor="head", pos=(0.09, -0.03, -0.09))
+    assert not card.warning.isHidden()
+    card._change(button="b")
+    assert card.warning.isHidden()
+
+
+def test_view_paints(card):
+    image = card.view.grab().toImage()
+    assert not image.isNull()
+    card.select("talk")
+    card._change(shape="capsule", gesture="swipe")
+    assert not card.reach.isHidden() and not card.combos["direction"].isHidden()
+    for tool in (ROTATE, SCALE, MOVE):
+        card.view.set_tool(tool)
+        card.view.hands = {"left": (-0.2, 0.0, 0.2), "right": (0.2, 0.0, 0.2)}
+        card.view.grab()

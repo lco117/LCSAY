@@ -29,11 +29,25 @@ DASHBOARD_KEY = f"{APP_KEY}.dashboard"
 ACTION_SET = "/actions/lcsay"
 TRIGGER_ACTION = f"{ACTION_SET}/in/trigger"
 HAPTIC_ACTION = f"{ACTION_SET}/out/haptic"
+STICK_ACTION = f"{ACTION_SET}/in/stick_pos"
+#: 摇杆推过这么多算「往那边推」
+STICK_PUSH = 0.7
 AIM_ACTION = f"{ACTION_SET}/in/aim"
 HANDS = ("left", "right")
+#: 快捷键能用的按键，和动作清单里的名字一致
+BUTTONS = ("trigger", "grip", "a", "b", "stick", "trackpad")
 _KEYBOARD_MAX = 2048
 #: 拿不到指尖姿态时，把手柄原始朝向下压这么多度（Pico 4 / Touch 的指尖大约在这个角度）
 FALLBACK_TILT_DEG = 37.0
+
+
+def stick_direction(x: float, y: float) -> str:
+    """摇杆推向哪边（按键名）；没推够是空串。"""
+    if max(abs(x), abs(y)) < STICK_PUSH:
+        return ""
+    if abs(x) > abs(y):
+        return "stick_right" if x > 0 else "stick_left"
+    return "stick_up" if y > 0 else "stick_down"
 
 
 class VrError(Exception):
@@ -47,8 +61,9 @@ class OpenVrBackend:
         self.overlay: Any = None
         self.input: Any = None
         self._handles: list[int] = []
-        self._trigger = 0
+        self._buttons: dict[str, int] = {}
         self._haptic = 0
+        self._stick = 0
         self._aim = 0
         self._sources: dict[str, int] = {}
         self._action_sets: Any = None
@@ -96,8 +111,10 @@ class OpenVrBackend:
         openvr = self.vr
         vr_input = openvr.IVRInput()
         vr_input.setActionManifestPath(str(manifest))
-        self._trigger = vr_input.getActionHandle(TRIGGER_ACTION)
+        self._buttons = {name: vr_input.getActionHandle(f"{ACTION_SET}/in/{name}")
+                         for name in BUTTONS}
         self._haptic = vr_input.getActionHandle(HAPTIC_ACTION)
+        self._stick = vr_input.getActionHandle(STICK_ACTION)
         self._aim = vr_input.getActionHandle(AIM_ACTION)
         self._sources = {h: vr_input.getInputSourceHandle(f"/user/hand/{h}") for h in HANDS}
         sets = (openvr.VRActiveActionSet_t * 1)()
@@ -180,7 +197,7 @@ class OpenVrBackend:
     def aim_matrices(self) -> dict[str, list[list[float]] | None]:
         """{手: 3x4 矩阵}，-z 是食指指出去的方向（SteamVR 的指尖姿态，和游戏里的激光一致）。
 
-        手势要看扳机时由 `triggers()` 刷新动作状态；没绑到姿态（旧的自定义绑定）就拿
+        手势要看按键时由 `buttons()` 刷新动作状态；没绑到姿态（旧的自定义绑定）就拿
         手柄原始朝向下压一个固定角度顶上。
         """
         up, out = self.aim_trim
@@ -252,14 +269,22 @@ class OpenVrBackend:
             self.vr.VRCompositor().function_table.releaseMirrorTextureD3D11(
                 ctypes.c_void_p(view))
 
-    def triggers(self) -> dict[str, bool]:
+    def buttons(self) -> dict[str, set[str]]:
+        """{手: 正按着的键}。没绑的键（这种手柄上没有）永远不在里面。"""
+        found: dict[str, set[str]] = {hand: set() for hand in HANDS}
         if self.input is None:
-            return dict.fromkeys(HANDS, False)
+            return found
         self.input.updateActionState(self._action_sets)
-        found = {}
         for hand in HANDS:
-            data = self.input.getDigitalActionData(self._trigger, self._sources[hand])
-            found[hand] = bool(data.bActive and data.bState)
+            for name, action in self._buttons.items():
+                data = self.input.getDigitalActionData(action, self._sources[hand])
+                if data.bActive and data.bState:
+                    found[hand].add(name)
+            stick = self.input.getAnalogActionData(self._stick, self._sources[hand])
+            if stick.bActive:
+                pushed = stick_direction(stick.x, stick.y)
+                if pushed:
+                    found[hand].add(pushed)
         return found
 
     def haptic(self, hand: str, seconds: float, strength: float) -> None:

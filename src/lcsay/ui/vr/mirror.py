@@ -294,7 +294,7 @@ class WindowMirror:
             moved = point - self._pressed_at
             if grab is None or abs(moved.y()) < DRAG_START or abs(moved.y()) <= abs(moved.x()):
                 return False
-            if isinstance(grab, QAbstractSlider):       # 滑块、滚动条自己要用拖动
+            if isinstance(grab, QAbstractSlider) or grab.property("ownDrag"):  # 自己要用拖动
                 return False
             area = scroll_area_of(grab)
             if area is None:

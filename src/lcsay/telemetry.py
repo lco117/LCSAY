@@ -28,6 +28,7 @@ from pathlib import Path
 
 from . import __version__, request_stats
 from .paths import data_dir, is_frozen
+from .vr import shortcuts as vr_shortcut_table
 
 log = logging.getLogger("telemetry")
 
@@ -141,7 +142,8 @@ def describe_settings(settings) -> dict:
         "hotwords": settings.hotword_enabled, "pinyin": annotated[0],
         "translate_proxy": settings.translate_proxy_enabled,
         "speaker_id": settings.speaker_id_enabled, "vr": settings.vr_enabled,
-        "vr_ocr": settings.vr_enabled and settings.vr_ocr_enabled,
+        "vr_ocr": settings.vr_enabled and any(
+            s.enabled and s.action == "ocr" for s in vr_shortcut_table.resolve(settings)),
         "tts": tts, "tts_private": tts and not settings.tts_to_others,
         "tts_echo": tts and settings.tts_echo_suppress,
         "ja_reading": annotated[1], "annotate_inline": any(annotated) and settings.annotate_inline,

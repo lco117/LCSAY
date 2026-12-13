@@ -25,6 +25,7 @@ from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
 from .styles import NO_STYLE, format_custom, is_known, parse_custom, style_line
+from .vr import shortcuts as vr_shortcut_table
 
 log = logging.getLogger("settings")
 
@@ -844,6 +845,8 @@ class Settings:
     vr_window_pull: bool = True         # 双手扣扳机拉开 = 游戏里叫出软件窗口（合拢收起）
     vr_window_overhead: bool = False    # 另一种叫法：手举过头顶 + 扳机
     vr_window_width: float = 1.2        # 米，游戏里那块窗口上次拉到多宽
+    #: VR 快捷键（`vr.shortcuts`）；None = 没在卡片里动过，按上面几个旧开关算
+    vr_shortcuts: list | None = None
     vr_pet_enabled: bool = False        # VR 视野里常驻吉祥物译译
     vr_pet_size: float = 0.25           # 米（它本身的宽度，气泡不算）
     vr_pet_x: float = 0.45              # 米，往右为正
@@ -1117,6 +1120,9 @@ class Settings:
         self.ja_overrides = str(self.ja_overrides or "")
         if self.vr_speaker_mode not in ("off", "wrist", "head", "body", "world"):
             self.vr_speaker_mode = "off"
+        if self.vr_shortcuts is not None:
+            self.vr_shortcuts = [item.to_dict() for item in
+                                 vr_shortcut_table.clean_list(self.vr_shortcuts)]
         poses = self.vr_speaker_pose if isinstance(self.vr_speaker_pose, dict) else {}
         self.vr_speaker_pose = {
             key: [float(v) for v in value] for key, value in poses.items()

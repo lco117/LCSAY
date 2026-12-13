@@ -1,7 +1,7 @@
 {
   "controller_type": "vive_controller",
   "name": "LCSAY default",
-  "description": "Trigger near ear to start / stop speaking",
+  "description": "LCSAY VR shortcuts",
   "bindings": {
     "/actions/lcsay": {
       "sources": [
@@ -22,11 +22,71 @@
               "output": "/actions/lcsay/in/trigger"
             }
           }
+        },
+        {
+          "path": "/user/hand/left/input/grip",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/grip"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/grip",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/grip"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/trackpad",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/trackpad"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/trackpad",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/trackpad"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/left/input/application_menu",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/b"
+            }
+          }
+        },
+        {
+          "path": "/user/hand/right/input/application_menu",
+          "mode": "button",
+          "inputs": {
+            "click": {
+              "output": "/actions/lcsay/in/b"
+            }
+          }
         }
       ],
       "poses": [
-        { "output": "/actions/lcsay/in/aim", "path": "/user/hand/left/pose/tip" },
-        { "output": "/actions/lcsay/in/aim", "path": "/user/hand/right/pose/tip" }
+        {
+          "output": "/actions/lcsay/in/aim",
+          "path": "/user/hand/left/pose/tip"
+        },
+        {
+          "output": "/actions/lcsay/in/aim",
+          "path": "/user/hand/right/pose/tip"
+        }
       ],
       "haptics": [
         {

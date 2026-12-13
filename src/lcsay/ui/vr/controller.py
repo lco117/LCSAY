@@ -19,7 +19,7 @@ from ...i18n import tr
 from ...paths import asset_path, data_dir
 from ...probes import BAD, OK, WARN, Probe
 from ...vr import frame as geometry
-from ...vr import gesture, host
+from ...vr import gesture, host, shortcuts
 from ...vr.openvr_api import OpenVrBackend
 from ..context import AppContext
 from .bar import VrBar
@@ -30,6 +30,10 @@ from .speaker import VrSpeakerPanel
 from .window import WIDTH_PER_SPAN, VrWindow
 
 log = logging.getLogger("ui.vr")
+
+#: 快捷键功能 → 发给主界面的事件（窗口和框选在这里自己处理）
+ACTION_EVENTS = {"talk": "toggle", "speaker": "toggle_speaker", "tts": "tts_toggle",
+                 "tts_stop": "tts_stop", "clear": "clear_chatbox"}
 
 DETECT_MS = 2000
 FRAME_MS = 20
@@ -71,7 +75,7 @@ class VrController(QObject):
         self.backend: Any = None
         self.uploader: Any = None
         self.bar = VrBar(ctx, clock=clock, parent=self)
-        self.gesture = gesture.EarGesture(ctx.settings.vr_ear_radius)
+        self.gesture = gesture.ZoneEngine()
         self.pull = gesture.TwoHandPull()
         self._pull_sized = False                # 这一次拉开已经把窗口展开了
         self.ocr = VrOcr(ctx, self._submit, clock=clock)
@@ -118,9 +122,6 @@ class VrController(QObject):
         if not self.started or self.ctx.closing:
             return
         s = self.ctx.settings
-        self.gesture.radius = s.vr_ear_radius
-        self.gesture.forehead_radius = s.vr_ocr_radius if s.vr_ocr_enabled else 0.0
-        self.gesture.top_radius = gesture.TOP_RADIUS if s.vr_window_overhead else 0.0
         if not s.vr_enabled:
             self._detect.stop()
             self.disconnect_vr()
@@ -136,8 +137,12 @@ class VrController(QObject):
             self._guard(self._place_bar)
             self.bar.dirty = True
             self.speaker.apply()
-            if not (s.vr_window_pull or s.vr_window_overhead):
+            if not self._opens_window(shortcuts.resolve(s)):
                 self._guard(self.panel.close)
+
+    @staticmethod
+    def _opens_window(active: list[shortcuts.Shortcut]) -> bool:
+        return any(sc.enabled and sc.action == "window" for sc in active)
 
     def _trim_aim(self) -> None:
         s = self.ctx.settings
@@ -206,7 +211,7 @@ class VrController(QObject):
         self._errors = 0
         self._bar_shown = self._dash_shown = False
         self.bar.dirty = True
-        self.gesture.reset()
+        self._stop_holds(self.gesture.reset())
         self._frames.start()
         self._set(Probe(OK, tr("已连接 SteamVR")))
 
@@ -226,6 +231,7 @@ class VrController(QObject):
         self.backend = self.uploader = None
         self._keyboard = None
         self._dash_image = None
+        self._stop_holds(self.gesture.reset())
         self.ocr.detach()
         self.speaker.detach()
         self.pet.detach()
@@ -274,47 +280,31 @@ class VrController(QObject):
 
     def _gesture(self) -> None:
         backend = self.backend
-        s = self.ctx.settings
-        wanted = (s.vr_gesture_enabled or s.vr_ocr_enabled or s.vr_window_pull
-                  or s.vr_window_overhead or self.panel.is_open)
+        active = shortcuts.resolve(self.ctx.settings)
+        wanted = any(sc.enabled for sc in active) or self.panel.is_open
         if not wanted or backend.dashboard_open():
-            self.gesture.reset()                # 仪表盘开着时扳机是用来点界面的
+            self._stop_holds(self.gesture.reset())  # 仪表盘开着时扳机是用来点界面的
             self.pull.reset()
             self.pet.hovered = False
             return
         hmd, hands = backend.poses()
-        triggers = backend.triggers()
+        buttons = backend.buttons()
+        triggers = {hand: "trigger" in buttons.get(hand, ()) for hand in gesture.HANDS}
         pulled = [hand for hand, on in triggers.items() if on and not self._pulled.get(hand)]
         self._pulled = dict(triggers)
-        if s.vr_window_pull and self._two_hands(hmd, hands, triggers):
+        pull = next((sc for sc in active if sc.enabled and sc.gesture == "pull"), None)
+        if pull is not None and self._two_hands(hmd, hands, buttons, pull, triggers):
             return
-        for event in self.gesture.update(hmd, hands, triggers, self.clock()):
-            brow = event.target == gesture.BROW
-            top = event.target == gesture.OVERHEAD
-            if brow and (not s.vr_ocr_enabled or self.panel.is_open):
-                continue
-            if event.target == gesture.EAR and (
-                    not s.vr_gesture_enabled or self.ocr.picking or self.panel.is_open):
-                continue                        # 框选、点窗口时扳机另有用处
-            if event.kind == gesture.ENTER:
-                backend.haptic(event.hand, 0.02, 0.4)
-                continue
-            backend.haptic(event.hand, 0.12, 1.0)
-            if top:
-                self._toggle_window(event.hand)
-                return
-            if brow:
-                log.info("VR 手势：%s 手额头前（框选翻译）", event.hand)
-                self.ocr.begin(event.hand)
-                return                          # 这一次别再喂给框选
-            log.info("VR 手势：%s 手", event.hand)
-            self.ctx.bridge.post("toggle", {})
-        # 额头前扣着还没到时间的那只手：扳机先不算数，免得当成点击或框选的起点
+        found = {sc.id: sc for sc in active}
+        for event in self.gesture.update(active, hmd, hands, buttons, self.clock()):
+            if self._act(event, found.get(event.shortcut)):
+                return                          # 这一次别再喂给框选和窗口
+        # 正被手势占着的那只手：扳机先不算数，免得当成点击或框选的起点
         for hand in gesture.HANDS:
             if self.gesture.holding(hand):
                 triggers = {**triggers, hand: False}
                 pulled = [other for other in pulled if other != hand]
-        aimed = self._aim_pet(hmd)
+        aimed = self._aim_pet(hmd, self._opens_window(active))
         clicked = next((hand for hand in pulled if hand in aimed), None)
         if clicked is not None:
             self.backend.haptic(clicked, 0.08, 0.8)
@@ -323,14 +313,54 @@ class VrController(QObject):
         self.panel.step(triggers)
         self.ocr.step(triggers)
 
-    def _two_hands(self, hmd: list | None, hands: dict, triggers: dict[str, bool]) -> bool:
-        """双手拉开 / 合拢。返回 True 表示扳机这会儿归这个手势。"""
+    def _act(self, event: gesture.GestureEvent, shortcut: shortcuts.Shortcut | None) -> bool:
+        """一个手势事件。返回 True 表示这一帧的扳机已经用掉了。"""
+        if event.kind == gesture.STOP:
+            self._stop_holds([event])
+            return False
+        if shortcut is None:
+            return False
+        action = event.action
+        if action == "ocr" and self.panel.is_open:
+            return False
+        if (action not in ("ocr", "window", "tts_stop") and "trigger" in shortcut.button
+                and (self.ocr.picking or self.panel.is_open)):
+            return False                        # 框选、点窗口时扳机另有用处
+        if event.kind == gesture.ENTER:
+            self.backend.haptic(event.hand, 0.02, 0.4)
+            return False
+        self.backend.haptic(event.hand, 0.12, 1.0)
+        log.info("VR 手势：%s 手 → %s", event.hand, action)
+        post = self.ctx.bridge.post
+        if event.kind == gesture.START:
+            post("hold_key", {"down": True})
+        elif action == "window":
+            self._toggle_window(event.hand)
+            return True
+        elif action == "ocr":
+            self.ocr.begin(event.hand)
+            return True
+        else:
+            post(ACTION_EVENTS[action], {})
+        return False
+
+    def _stop_holds(self, events: list[gesture.GestureEvent]) -> None:
+        """「按住说话」松手（或被打断）。"""
+        if any(event.kind == gesture.STOP for event in events):
+            self.ctx.bridge.post("hold_key", {"down": False})
+
+    def _two_hands(self, hmd: list | None, hands: dict, buttons: dict, pull: shortcuts.Shortcut,
+                   triggers: dict[str, bool]) -> bool:
+        """双手拉开 / 合拢。返回 True 表示按键这会儿归这个手势。"""
         if self.ocr.picking or self.mirror is None:
             return False
-        event = self.pull.update(hmd, hands, triggers)
+        needed = shortcuts.button_parts(pull.button)
+        self.pull.pull_min = pull.distance
+        event = self.pull.update(hmd, hands, {
+            hand: needed <= set(buttons.get(hand, ())) for hand in gesture.HANDS})
         if self.pull.engaged:
             self.panel.hold()
-            self.gesture.reset()
+            self._stop_holds(self.gesture.reset())
         if event is None:
             return self.pull.engaged
         kind, span = event
@@ -357,12 +387,10 @@ class VrController(QObject):
         for hand in gesture.HANDS:
             self.backend.haptic(hand, seconds, 0.8)
 
-    def _aim_pet(self, hmd: list | None) -> list[str]:
+    def _aim_pet(self, hmd: list | None, opens_window: bool) -> list[str]:
         """哪些手正指着译译（指着它扣扳机 = 叫出 / 收起窗口）。刚指上时给反馈。"""
-        s = self.ctx.settings
         aimed: list[str] = []
-        if (hmd is not None and not self.ocr.picking
-                and (s.vr_window_pull or s.vr_window_overhead)):
+        if hmd is not None and not self.ocr.picking and opens_window:
             for hand, matrix in self.backend.aim_matrices().items():
                 if matrix is None or self.panel.aim(matrix) is not None:    # 窗口挡在前面
                     continue

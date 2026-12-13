@@ -34,9 +34,39 @@
       "requirement": "mandatory"
     },
     {
+      "name": "/actions/lcsay/in/grip",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/lcsay/in/a",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/lcsay/in/b",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/lcsay/in/stick",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
+      "name": "/actions/lcsay/in/trackpad",
+      "type": "boolean",
+      "requirement": "optional"
+    },
+    {
       "name": "/actions/lcsay/in/aim",
       "type": "pose",
       "requirement": "suggested"
+    },
+    {
+      "name": "/actions/lcsay/in/stick_pos",
+      "type": "vector2",
+      "requirement": "optional"
     },
     {
       "name": "/actions/lcsay/out/haptic",
@@ -47,16 +77,28 @@
     {
       "language_tag": "en_US",
       "/actions/lcsay": "LCSAY",
-      "/actions/lcsay/in/trigger": "Start / stop speaking (controller near ear)",
+      "/actions/lcsay/in/trigger": "Trigger (VR shortcuts)",
       "/actions/lcsay/in/aim": "Pointer direction",
-      "/actions/lcsay/out/haptic": "Haptic feedback"
+      "/actions/lcsay/out/haptic": "Haptic feedback",
+      "/actions/lcsay/in/grip": "Grip (VR shortcuts)",
+      "/actions/lcsay/in/a": "A / X button (VR shortcuts)",
+      "/actions/lcsay/in/b": "B / Y button (VR shortcuts)",
+      "/actions/lcsay/in/stick": "Thumbstick click (VR shortcuts)",
+      "/actions/lcsay/in/trackpad": "Trackpad click (VR shortcuts)",
+      "/actions/lcsay/in/stick_pos": "Thumbstick direction (VR shortcuts)"
     },
     {
       "language_tag": "zh_CN",
       "/actions/lcsay": "LCSAY",
-      "/actions/lcsay/in/trigger": "开始 / 结束说话（手柄抬到耳边）",
+      "/actions/lcsay/in/trigger": "扳机（VR 快捷键）",
       "/actions/lcsay/in/aim": "射线方向",
-      "/actions/lcsay/out/haptic": "震动反馈"
+      "/actions/lcsay/out/haptic": "震动反馈",
+      "/actions/lcsay/in/grip": "握把（VR 快捷键）",
+      "/actions/lcsay/in/a": "A / X 键（VR 快捷键）",
+      "/actions/lcsay/in/b": "B / Y 键（VR 快捷键）",
+      "/actions/lcsay/in/stick": "按下摇杆（VR 快捷键）",
+      "/actions/lcsay/in/trackpad": "按下触摸板（VR 快捷键）",
+      "/actions/lcsay/in/stick_pos": "推摇杆（VR 快捷键）"
     }
   ]
 }

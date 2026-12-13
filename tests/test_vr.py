@@ -33,13 +33,25 @@ from lcsay.ui.vr.mirror import (
     apply_text,
 )
 from lcsay.vr import frame as geometry
-from lcsay.vr import host
-from lcsay.vr.gesture import ENTER, FIRE, EarGesture, ear_positions
-from lcsay.vr.openvr_api import AIM_ACTION, HAPTIC_ACTION, TRIGGER_ACTION
+from lcsay.vr import host, shortcuts
+from lcsay.vr.gesture import ENTER, FIRE, START, STOP, ZoneEngine
+from lcsay.vr.openvr_api import (
+    ACTION_SET,
+    AIM_ACTION,
+    BUTTONS,
+    HAPTIC_ACTION,
+    STICK_ACTION,
+    stick_direction,
+)
+from lcsay.vr.shortcuts import Shortcut
 
 #: 站立、面朝 -z、头在 1.6 m 高
 HEAD = [[1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 1.6], [0.0, 0.0, 1.0, 0.0]]
-RIGHT_EAR = ear_positions(HEAD)[1]
+#: 默认那套快捷键
+DEFAULTS = shortcuts.defaults()
+RIGHT_EAR = shortcuts.centers(HEAD, DEFAULTS[0])[0]
+LEFT_EAR = shortcuts.centers(HEAD, DEFAULTS[0])[1]
+BROW = shortcuts.centers(HEAD, DEFAULTS[1])[0]
 FAR = (0.3, 1.0, -0.3)
 NOTHING = {"left": False, "right": False}
 
@@ -48,52 +60,195 @@ def _kinds(events):
     return [(e.kind, e.hand) for e in events]
 
 
+def _pressed(**buttons):
+    """`_pressed(right="trigger grip")` → 引擎要的 {手: 按着的键}。"""
+    return {hand: set(buttons.get(hand, "").split()) for hand in ("left", "right")}
+
+
+def _zone(gesture="press", key="a", action="talk", **fields):
+    fields.setdefault("size", (0.15, 0.15, 0.15))
+    fields.setdefault("pos", (0.0, 0.0, 0.4))
+    return Shortcut(key, action, gesture, **fields)
+
+
+AHEAD = (0.0, 1.6, -0.4)        # `_zone` 默认那个圈的中心
+
+
+class Run:
+    """一只右手喂给引擎。"""
+
+    def __init__(self, *items):
+        self.engine, self.items = ZoneEngine(), list(items)
+
+    def __call__(self, now, buttons="", at=AHEAD):
+        events = self.engine.update(self.items, HEAD, {"right": at}, _pressed(right=buttons), now)
+        return [(e.kind, e.shortcut) for e in events if e.kind != ENTER]
+
+
 # ---------- 手势 ----------
 def test_gesture_needs_hand_at_ear():
-    g = EarGesture()
-    assert g.update(HEAD, {"right": FAR}, {"right": True}, 0.0) == []
+    g = ZoneEngine()
+    assert g.update(DEFAULTS, HEAD, {"right": FAR}, _pressed(right="trigger"), 0.0) == []
 
 
 def test_gesture_enter_then_fire_once_per_press():
-    g = EarGesture()
-    assert _kinds(g.update(HEAD, {"right": RIGHT_EAR}, NOTHING, 0.0)) == [(ENTER, "right")]
-    assert _kinds(g.update(HEAD, {"right": RIGHT_EAR}, {"right": True}, 0.1)) == [(FIRE, "right")]
-    assert g.update(HEAD, {"right": RIGHT_EAR}, {"right": True}, 2.0) == []    # 一直扣着
-    g.update(HEAD, {"right": RIGHT_EAR}, NOTHING, 2.1)
-    assert _kinds(g.update(HEAD, {"right": RIGHT_EAR}, {"right": True}, 2.2)) == [(FIRE, "right")]
+    g = ZoneEngine()
+
+    def step(now, buttons=""):
+        return _kinds(g.update(DEFAULTS, HEAD, {"right": RIGHT_EAR}, _pressed(right=buttons), now))
+
+    assert step(0.0) == [(ENTER, "right")]
+    assert step(0.1, "trigger") == [(FIRE, "right")]
+    assert step(2.0, "trigger") == []                          # 一直扣着
+    step(2.1)
+    assert step(2.2, "trigger") == [(FIRE, "right")]
 
 
 def test_gesture_trigger_held_before_raising_does_not_fire():
-    g = EarGesture()
-    g.update(HEAD, {"left": FAR}, {"left": True}, 0.0)
-    assert _kinds(g.update(HEAD, {"left": ear_positions(HEAD)[0]}, {"left": True}, 0.1)) == [
-        (ENTER, "left")]
+    g = ZoneEngine()
+    g.update(DEFAULTS, HEAD, {"left": FAR}, _pressed(left="trigger"), 0.0)
+    events = g.update(DEFAULTS, HEAD, {"left": LEFT_EAR}, _pressed(left="trigger"), 0.1)
+    assert _kinds(events) == [(ENTER, "left")]
 
 
 def test_gesture_cooldown_and_hysteresis():
-    g = EarGesture(radius=0.2)
-    ear = RIGHT_EAR
-    g.update(HEAD, {"right": ear}, {"right": True}, 0.0)
-    g.update(HEAD, {"right": ear}, NOTHING, 0.1)
-    assert g.update(HEAD, {"right": ear}, {"right": True}, 0.2) == []          # 冷却中
-    edge = (ear[0] + 0.23, ear[1], ear[2])                     # 圈外但没超过离开半径
-    g.update(HEAD, {"right": edge}, NOTHING, 2.0)
-    assert g.near["right"]
-    g.update(HEAD, {"right": (ear[0] + 0.5, ear[1], ear[2])}, NOTHING, 2.1)
-    assert not g.near["right"]
+    run = Run(_zone())
+    assert run(0.0, "trigger") == [(FIRE, "a")]
+    run(0.1)
+    assert run(0.2, "trigger") == []                           # 冷却中
+    run(2.0, at=(0.18, 1.6, -0.4))                             # 圈外但没超过离开半径
+    assert run.engine.inside("right") == {"a"}
+    run(2.1, at=(0.5, 1.6, -0.4))
+    assert not run.engine.inside("right")
 
 
 def test_gesture_follows_head_rotation():
     turned = [[-1.0, 0.0, 0.0, 0.0], [0.0, 1.0, 0.0, 1.6], [0.0, 0.0, -1.0, 0.0]]  # 转身
-    g = EarGesture(radius=0.12)
-    assert g.update(turned, {"right": RIGHT_EAR}, NOTHING, 0.0) == []
-    assert g.update(turned, {"right": ear_positions(turned)[1]}, NOTHING, 0.1)
+    ear = [Shortcut("e", size=(0.12, 0.12, 0.12))]
+    g = ZoneEngine()
+    assert g.update(ear, turned, {"right": RIGHT_EAR}, _pressed(), 0.0) == []
+    assert g.update(ear, turned, {"right": shortcuts.centers(turned, ear[0])[0]}, _pressed(), 0.1)
 
 
 def test_gesture_without_tracking():
-    g = EarGesture()
-    assert g.update(None, {"right": RIGHT_EAR}, {"right": True}, 0.0) == []
-    assert g.update(HEAD, {"right": None}, {"right": True}, 1.0) == []
+    g = ZoneEngine()
+    held = _pressed(right="trigger")
+    assert g.update(DEFAULTS, None, {"right": RIGHT_EAR}, held, 0.0) == []
+    assert g.update(DEFAULTS, HEAD, {"right": None}, held, 1.0) == []
+
+
+def test_double_press_and_long_press_share_one_zone_with_press():
+    run = Run(_zone(), _zone("double", "b"), _zone("long", "c", hold_s=0.6))
+    assert run(0.0, "trigger") == []                           # 还不知道是哪种
+    run(0.1)
+    assert run(0.25, "trigger") == [(FIRE, "b")]               # 连按两下
+    run(0.3)
+    assert run(2.0, "trigger") == [] and run(2.1) == []
+    assert run(2.6) == [(FIRE, "a")]                           # 没等到第二下：算按一下
+    assert run(4.0, "trigger") == [] and run(4.7, "trigger") == [(FIRE, "c")]
+    assert run(4.8) == []
+
+
+def test_hold_gesture_reports_start_and_stop_even_outside_the_zone():
+    run = Run(_zone("hold"))
+    assert run(0.0, "trigger") == [(START, "a")]
+    assert run.engine.holding("right")
+    assert run(1.0, "trigger", at=FAR) == []
+    assert run(1.1, at=FAR) == [(STOP, "a")]
+    run(3.0)
+    run(3.1, "trigger")
+    assert [(e.kind, e.shortcut) for e in run.engine.reset()] == [(STOP, "a")]
+
+
+def test_touch_and_dwell_need_no_button():
+    run = Run(_zone("touch"), _zone("dwell", "d", pos=(0.0, -0.5, 0.4), hold_s=1.0))
+    assert run(0.0) == [(FIRE, "a")] and run(1.0) == []
+    low = (0.0, 1.1, -0.4)
+    assert run(2.0, at=low) == [] and run(3.1, at=low) == [(FIRE, "d")]
+    assert run(9.0, at=low) == []                              # 进来一次只算一次
+
+
+def test_buttons_tell_shortcuts_apart_and_chord_waits_for_both():
+    run = Run(_zone(), _zone(key="g", button="grip"), _zone(key="t", button="trigger_grip"),
+              _zone(key="x", button="a"))
+    assert run(0.0, "a") == [(FIRE, "x")]
+    run(0.1)
+    assert run(1.0, "grip") == [] and run(1.2, "grip") == [(FIRE, "g")]
+    run(1.3)
+    assert run(3.0, "trigger") == [] and run(3.05, "trigger grip") == [(FIRE, "t")]
+    run(3.1)
+    assert run(5.0, "trigger") == [] and run(5.05) == [(FIRE, "a")]      # 很快松开的单键
+
+
+def test_both_hands_and_one_hand_only():
+    both = [_zone("both")]
+    g = ZoneEngine()
+    hands = {"left": AHEAD, "right": AHEAD}
+    assert not [e for e in g.update(both, HEAD, hands, _pressed(left="trigger"), 0.0)
+                if e.kind == FIRE]
+    events = g.update(both, HEAD, hands, _pressed(left="trigger", right="trigger"), 0.1)
+    assert [e.kind for e in events] == [FIRE]
+    assert g.update(both, HEAD, hands, _pressed(left="trigger", right="trigger"), 2.0) == []
+
+    run = Run(_zone(hand="left"))
+    assert run(0.0, "trigger") == []
+
+
+def test_swipe_fires_after_moving_far_enough_in_its_direction():
+    run = Run(_zone("swipe", "s", direction="up", distance=0.2), _zone())
+    assert run(0.0, "trigger") == []                           # 按一下还是滑：松开才知道
+    assert run(0.1) == [(FIRE, "a")]
+    run(1.2, "trigger")
+    assert run(1.3, "trigger", at=(0.0, 1.7, -0.4)) == []
+    assert run(1.4, "trigger", at=(0.0, 1.85, -0.4)) == [(FIRE, "s")]    # 滑出判定区也算
+    run(1.5)
+    run(3.0, "trigger")
+    assert run(3.1, "trigger", at=(0.25, 1.6, -0.4)) == []                # 方向不对
+
+
+def test_double_press_window_is_adjustable():
+    run = Run(_zone(), _zone("double", "b", hold_s=0.8))
+    run(0.0, "trigger")
+    run(0.1)
+    assert run(0.7, "trigger") == [(FIRE, "b")]
+
+
+def test_stick_directions_and_capsule():
+    assert stick_direction(0.0, 0.9) == "stick_up" and stick_direction(-0.8, 0.2) == "stick_left"
+    assert stick_direction(0.5, 0.5) == ""
+    run = Run(_zone(button="stick_up"))
+    assert run(0.0, "stick_up") == [(FIRE, "a")]
+    pill = Shortcut("c", pos=(0.0, 0.0, 0.0), size=(0.1, 0.3, 0.1), shape="capsule")
+    assert shortcuts.ratio(pill, (0.0, 0.29, 0.0)) < 1 < shortcuts.ratio(pill, (0.09, 0.29, 0.0))
+    assert shortcuts.ratio(pill, (0.09, 0.15, 0.0)) < 1 < shortcuts.ratio(pill, (0.11, 0.0, 0.0))
+
+
+def test_zone_geometry_uses_unity_axes():
+    front = Shortcut("f", pos=(0.0, 0.0, 0.3), size=(0.1, 0.1, 0.3), shape="box")
+    assert shortcuts.world_point(HEAD, front.pos) == pytest.approx((0.0, 1.6, -0.3))   # z 是前
+    assert shortcuts.ratio(front, (0.0, 0.0, 0.55)) < 1 < shortcuts.ratio(front, (0.25, 0.0, 0.3))
+    turned = Shortcut("t", pos=(0.0, 0.0, 0.3), size=(0.1, 0.1, 0.3), rot=(0.0, 90.0, 0.0))
+    assert shortcuts.ratio(turned, (0.25, 0.0, 0.3)) < 1 < shortcuts.ratio(turned, (0.0, 0.0, 0.55))
+    mirrored = Shortcut("m", pos=(0.2, 0.0, 0.0), mirror=True, size=(0.05, 0.05, 0.05))
+    assert shortcuts.ratio(mirrored, (-0.2, 0.0, 0.0)) == pytest.approx(0.0)
+
+
+def test_body_anchor_ignores_looking_down():
+    down = [[1.0, 0.0, 0.0, 0.0], [0.0, 0.0, 1.0, 1.6], [0.0, -1.0, 0.0, 0.0]]     # 低头 90 度
+    assert shortcuts.world_point(down, (0.0, -0.4, 0.1), "body") == pytest.approx((0.0, 1.2, -0.1))
+    assert shortcuts.world_point(down, (0.0, -0.4, 0.1)) != pytest.approx((0.0, 1.2, -0.1))
+
+
+def test_shortcut_settings_round_trip_and_bad_values():
+    s = Settings()
+    assert s.vr_shortcuts is None and len(shortcuts.resolve(s)) == 4
+    stored = [{"action": "ocr", "gesture": "hold", "size": [9, 9, "x"], "pos": [0, 0, 99]},
+              {"action": "nope"}, "junk"]
+    s = Settings.from_dict({"vr_shortcuts": stored})
+    (only,) = shortcuts.resolve(s)
+    assert only.gesture == "press" and only.pos == (0.0, 0.0, shortcuts.POS_LIMIT)
+    assert only.size == (0.6, 0.6, 0.22)                     # 超界的收回来，认不出的换默认
+    assert Settings.from_dict({"vr_shortcuts": []}).vr_shortcuts == []
 
 
 # ---------- 检测与清单 ----------
@@ -115,7 +270,8 @@ def test_server_state(monkeypatch, pid, mine, theirs, expected):
 def test_action_manifest_and_bindings_are_consistent():
     manifest = json.loads(asset_path("vr/actions.json").read_text(encoding="utf-8"))
     names = {a["name"] for a in manifest["actions"]}
-    assert names == {TRIGGER_ACTION, HAPTIC_ACTION, AIM_ACTION}
+    buttons = {f"{ACTION_SET}/in/{name}" for name in BUTTONS}
+    assert names == {*buttons, HAPTIC_ACTION, AIM_ACTION, STICK_ACTION}
     types = {b["controller_type"] for b in manifest["default_bindings"]}
     assert {"pico_controller", "oculus_touch"} <= types
     folder = Path(asset_path("vr/actions.json")).parent
@@ -123,8 +279,10 @@ def test_action_manifest_and_bindings_are_consistent():
         binding = json.loads((folder / entry["binding_url"]).read_text(encoding="utf-8"))
         assert binding["controller_type"] == entry["controller_type"]
         body = binding["bindings"]["/actions/lcsay"]
-        assert {s["path"] for s in body["sources"]} == {
-            "/user/hand/left/input/trigger", "/user/hand/right/input/trigger"}
+        paths = {s["path"] for s in body["sources"]}
+        assert {"/user/hand/left/input/trigger", "/user/hand/right/input/trigger",
+                "/user/hand/left/input/grip", "/user/hand/right/input/grip"} <= paths
+        assert {s["inputs"]["click"]["output"] for s in body["sources"]} <= buttons
         assert all(h["output"] == HAPTIC_ACTION for h in body["haptics"])
         # 射线用指尖姿态（和游戏里的激光一个方向），两只手都要绑
         assert {(p["output"], p["path"]) for p in body["poses"]} == {
@@ -141,6 +299,7 @@ class FakeBackend:
         self.pending: list[tuple] = []
         self.hands = {"left": FAR, "right": FAR}
         self.pressed = dict(NOTHING)
+        self.extra: dict[str, set[str]] = {}            # 扳机以外按着的键
         self.typed = ""
         self.fail = False
         self.closed = False
@@ -163,8 +322,9 @@ class FakeBackend:
     def poses(self):
         return HEAD, self.hands
 
-    def triggers(self):
-        return self.pressed
+    def buttons(self):
+        return {hand: ({"trigger"} if self.pressed.get(hand) else set())
+                | self.extra.get(hand, set()) for hand in ("left", "right")}
 
     def haptic(self, hand, seconds, strength):
         self.calls.append(("haptic", hand))
@@ -784,32 +944,39 @@ def test_hidden_window_still_updates_while_mirrored(window, qtbot):
 
 # ---------- 额头手势 ----------
 def test_forehead_fires_its_own_target():
-    from lcsay.vr.gesture import BROW, EAR, forehead_position
+    g = ZoneEngine()
 
-    g = EarGesture(forehead_radius=0.15)
-    brow = forehead_position(HEAD)
-    held = {"right": True}
-    g.update(HEAD, {"right": brow}, NOTHING, 0.0)
-    assert g.update(HEAD, {"right": brow}, held, 0.1) == [] and g.holding("right")
-    events = g.update(HEAD, {"right": brow}, held, 0.7)       # 扣住够半秒才算
-    assert [(e.kind, e.target) for e in events] == [(FIRE, BROW)]
-    assert g.update(HEAD, {"right": brow}, held, 1.8) == []   # 一直扣着只算一次
-    g.update(HEAD, {"right": brow}, NOTHING, 1.9)
-    g.update(HEAD, {"right": brow}, held, 2.0)                # 随手扣一下：松开就不算
-    assert g.update(HEAD, {"right": brow}, NOTHING, 2.2) == [] and not g.holding("right")
-    assert g.update(HEAD, {"right": brow}, NOTHING, 3.0) == []
-    g.update(HEAD, {"right": RIGHT_EAR}, NOTHING, 2.0)
-    events = g.update(HEAD, {"right": RIGHT_EAR}, {"right": True}, 2.1)
-    assert [(e.kind, e.target) for e in events] == [(FIRE, EAR)]
+    def step(now, buttons="", at=BROW):
+        events = g.update(DEFAULTS, HEAD, {"right": at}, _pressed(right=buttons), now)
+        return [(e.kind, e.action) for e in events if e.kind == FIRE]
+
+    step(0.0)
+    assert step(0.1, "trigger") == [] and g.holding("right")
+    assert step(0.7, "trigger") == [(FIRE, "ocr")]             # 扣住够半秒才算
+    assert step(1.8, "trigger") == []                          # 一直扣着只算一次
+    step(1.9)
+    step(2.0, "trigger")                                       # 随手扣一下：松开就不算
+    assert step(2.2) == [] and not g.holding("right")
+    assert step(3.0) == []
+    step(3.1, at=RIGHT_EAR)
+    assert step(3.2, "trigger", RIGHT_EAR) == [(FIRE, "talk")]
 
 
-def test_forehead_is_off_without_radius():
-    from lcsay.vr.gesture import forehead_position
-
-    g = EarGesture()
-    brow = forehead_position(HEAD)
-    g.update(HEAD, {"right": brow}, NOTHING, 0.0)
-    assert g.update(HEAD, {"right": brow}, {"right": True}, 0.1) == []
+def test_custom_shortcuts_drive_the_app(rig):
+    events: list[tuple] = []
+    rig.ctx.bridge.engine_event.connect(lambda name, payload: events.append((name, payload)))
+    rig.ctx.settings.vr_shortcuts = [
+        Shortcut("h", "talk", "hold", "a", pos=(0.0, 0.0, 0.4)).to_dict(),
+        Shortcut("s", "speaker", button="b", pos=(0.0, 0.0, 0.4)).to_dict()]
+    rig.vr.start()
+    rig.backend.hands = {"right": AHEAD}
+    for buttons in ({"a"}, set(), {"b"}):
+        rig.now += 1
+        rig.backend.extra = {"right": buttons}
+        rig.vr.frame()
+    mine = [e for e in events if e[0] in ("hold_key", "toggle_speaker")]
+    assert mine == [("hold_key", {"down": True}), ("hold_key", {"down": False}),
+                    ("toggle_speaker", {})]
 
 
 # ---------- 摆板几何 ----------
@@ -924,7 +1091,6 @@ def _aim_at(u, v):
 
 def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
     from lcsay.ui.vr import ocr as vr_ocr
-    from lcsay.vr.gesture import forehead_position
     from lcsay.vr.openvr_api import OCR_KEY, RESULT_KEY, TOOL_KEY
 
     engine = FakeEngine()
@@ -939,7 +1105,7 @@ def test_vr_ocr_frame_pick_and_paste_back(rig, qtbot, monkeypatch):
         rig.now += 0.1
         rig.vr.frame()
 
-    brow = forehead_position(HEAD)
+    brow = BROW
     frame(hands={"left": FAR, "right": brow})
     frame(pressed={"left": False, "right": True})          # 随手扣一下：不开框
     frame(pressed=dict(NOTHING))
