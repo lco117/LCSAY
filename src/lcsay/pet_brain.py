@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import math
 import random
+from collections.abc import Callable
 from dataclasses import dataclass
 
 #: 重力与走路（像素 / 秒）
@@ -76,6 +77,54 @@ class Pose:
     facing: int = 1             # 走路朝向
 
 
+def _hop(now: float, speed: float, height: float) -> float:
+    return -abs(math.sin(now * speed)) * height
+
+
+def _sway(now: float, speed: float, amount: float) -> float:
+    return math.sin(now * speed) * amount
+
+
+#: 手动点的动作 → 这一刻的样子（没给的项用默认）。名字和 `avatar_state.ACTS` 一一对应
+ACT_POSES: dict[str, Callable[[float], dict]] = {
+    "Idle": lambda t: {},
+    "Hi": lambda t: {"eyes": "happy", "blush": True, "lean": _sway(t, 8, 7)},
+    "Ok": lambda t: {"eyes": "happy", "bob": _hop(t, 7, 6)},
+    "Huh": lambda t: {"eyes": "shock", "lean": 12.0, "antenna": _sway(t, 3, 14)},
+    "Translating": lambda t: {"eyes": "dots", "antenna": _sway(t, 5, 12)},
+    "Again": lambda t: {"eyes": "dots", "lean": -10.0, "look_y": -1.0},
+    "Love": lambda t: {"eyes": "heart", "blush": True, "hearts": (t * 0.8) % 1.0,
+                       "squash": 1.0 + _sway(t, 9, 0.03)},
+    "Cry": lambda t: {"eyes": "err", "bob": _sway(t, 12, 3), "look_y": 1.0},
+    "Angry": lambda t: {"eyes": "err", "blush": True, "lean": _sway(t, 30, 4), "glow": 1.0},
+    "Shock": lambda t: {"eyes": "shock", "bob": -10.0, "squash": 1.12,
+                        "antenna": _sway(t, 20, 16)},
+    "Awesome": lambda t: {"eyes": "star", "blush": True, "bob": _hop(t, 6, 8)},
+    "Sleep": lambda t: {"eyes": "sleep", "zzz": (t * 0.45) % 1.0, "bob": _sway(t, 1.2, 4),
+                        "look_x": 0.0, "look_y": 0.0},
+    "Wink": lambda t: {"eyes": "wink", "blush": True, "lean": 5.0},
+    "Recording": lambda t: {"glow": 0.55 + abs(_sway(t, 4, 0.45)), "antenna": _sway(t, 6, 8)},
+    "Talk": lambda t: {"eyes": "happy", "squash": 1.0 + _sway(t, 14, 0.05)},
+    "Peek": lambda t: {"lean": 16.0, "look_x": 1.0, "squash": 0.94},
+    "Wave": lambda t: {"eyes": "happy", "lean": _sway(t, 8, 12), "antenna": _sway(t, 8, 10)},
+    "Cheer": lambda t: {"eyes": "star", "blush": True, "bob": _hop(t, 7, 16)},
+    "Clap": lambda t: {"eyes": "happy", "squash": 1.0 - abs(_sway(t, 10, 0.08))},
+    "Dance": lambda t: {"eyes": "happy", "blush": True, "lean": _sway(t, 6, 16),
+                        "bob": _hop(t, 6, 9)},
+    "Spin": lambda t: {"eyes": "star", "lean": (t * 540.0) % 360.0, "bob": -8.0},
+    "Dizzy": lambda t: {"eyes": "err", "lean": _sway(t, 3, 18), "antenna": (t * 90) % 32 - 16},
+    "Shy": lambda t: {"eyes": "sleep", "blush": True, "lean": _sway(t, 2, 6), "squash": 0.94},
+    "Sad": lambda t: {"eyes": "sleep", "squash": 0.9, "antenna": -16.0, "look_y": 1.0},
+    "Smug": lambda t: {"eyes": "wink", "lean": -9.0, "squash": 1.05},
+    "Listening": lambda t: {"antenna": _sway(t, 6, 8), "glow": 0.7},
+    "Loading": lambda t: {"eyes": "dots", "glow": 0.3 + abs(_sway(t, 3, 0.6)), "color": "blue"},
+    "Jump": lambda t: {"eyes": "happy", "bob": _hop(t, 4, 26),
+                       "squash": 1.0 + _sway(t, 8, 0.07)},
+    "LookAround": lambda t: {"look_x": _sway(t, 2.2, 1.0), "lean": _sway(t, 2.2, 4)},
+    "Translated": lambda t: {"eyes": "happy", "blush": True, "bob": _hop(t, 6, 5)},
+}
+
+
 class PetBrain:
     def __init__(self, now: float = 0.0, rng: random.Random | None = None) -> None:
         self.rng = rng or random.Random()
@@ -101,6 +150,7 @@ class PetBrain:
         self.level = 0.0
         self.last_active = now
         self._until: dict[str, float] = {}
+        self._act = "Idle"
         self._landed = -10.0
         self._walk_to: float | None = None
         self._next_walk = now + self.rng.uniform(*WANDER_S)
@@ -157,6 +207,13 @@ class PetBrain:
 
     def wave(self, now: float) -> None:
         self._hold("wave", now)
+
+    def act(self, name: str, now: float, seconds: float) -> None:
+        """做一个指定的动作 / 表情（`ACT_POSES` 里的名字）。"""
+        self._act = name if name in ACT_POSES else "Idle"
+        self._until.clear()
+        self._walk_to = None
+        self._hold("act", now, seconds)
 
     def sleep_now(self, now: float) -> None:
         self._until.clear()
@@ -269,6 +326,8 @@ class PetBrain:
             return "poked"
         if self.airborne:
             return "falling"
+        if self.active("act", now):
+            return "act"
         for name in ("petted", "error", "cheer", "said", "heard", "listening",
                      "thinking", "wave"):
             if self.active(name, now):
@@ -410,7 +469,15 @@ class PetBrain:
         glow, color, zzz, hearts = 0.0, "red", -1.0, -1.0
         look_x, look_y = look
         bob = math.sin(now * 2.2) * 3.0                     # 呼吸
-        if mood == "dragged":
+        if mood == "act":
+            look = ACT_POSES[self._act](now)
+            eyes, blush = look.get("eyes", "open"), look.get("blush", False)
+            bob, squash = look.get("bob", bob), look.get("squash", 1.0)
+            lean, antenna = look.get("lean", 0.0), look.get("antenna", 0.0)
+            zzz, hearts = look.get("zzz", -1.0), look.get("hearts", -1.0)
+            glow, color = look.get("glow", 0.0), look.get("color", "red")
+            look_x, look_y = look.get("look_x", look_x), look.get("look_y", look_y)
+        elif mood == "dragged":
             eyes, lean, antenna, bob = "shock", math.sin(now * 9) * 4, math.sin(now * 14) * 16, 0.0
         elif mood == "falling":
             eyes, antenna, bob = "shock", -14.0 * self.facing, 0.0

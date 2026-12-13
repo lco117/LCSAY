@@ -6,8 +6,9 @@ import time
 
 from PySide6.QtCore import QRectF, Qt, QTimer
 from PySide6.QtGui import QMouseEvent, QPainter
-from PySide6.QtWidgets import QPushButton, QWidget
+from PySide6.QtWidgets import QGridLayout, QPushButton, QWidget
 
+from ...avatar_state import ACT_S, ACTS
 from ...i18n import current_language, tr
 from ...pet_brain import PetBrain
 from ..context import AppContext
@@ -67,6 +68,9 @@ class PetPreview(QWidget):
         painter.end()
 
 
+ACT_COLUMNS = 6
+
+
 def _percent(value: float) -> str:
     return f"{round(value * 100)}%"
 
@@ -74,6 +78,7 @@ def _percent(value: float) -> str:
 class PetPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
+        self._hinted = False
         card = Card("译译", "让吉祥物待在桌面上：听你说话、替你念译文、陪着你。默认关闭。",
                     parent=self)
         form = self.form = FormBuilder(ctx, card.grid, card)
@@ -97,11 +102,26 @@ class PetPage(Page):
                    on_change=lambda _on: self._sync())
         self.body.addWidget(card)
 
+        card = Card("动作和表情", "点一下，桌面和 VR 里的译译、还有 VRChat 模型上的一起做。",
+                    parent=self)
+        holder = QWidget(card)
+        grid = QGridLayout(holder)
+        grid.setContentsMargins(0, 0, 0, 0)
+        grid.setSpacing(6)
+        self.act_buttons: list[QPushButton] = []
+        for index, (_name, label) in enumerate(ACTS):
+            button = QPushButton(tr(label), holder)
+            button.clicked.connect(lambda _c=False, i=index: self.play(i))
+            grid.addWidget(button, index // ACT_COLUMNS, index % ACT_COLUMNS)
+            self.act_buttons.append(button)
+        card.grid.addWidget(holder, 0, 0, 1, 2)
+        self.body.addWidget(card)
+
         card = Card("VRChat 里的模型", parent=self)
         form = FormBuilder(ctx, card.grid, card)
         form.check("osc_avatar_state", "把翻译状态发给模型（LCSAY_State）")
         form.hint("做了对应动画的模型会跟着做反应；没做的模型不受影响。",
-                  more="在模型的 Expression Parameters 里加一个 Int 参数 LCSAY_State（勾上同步，别人才看得到），FX 层按它的数值切动画：0 空闲、1 在听你说话、2 翻译中、3 发出去了、4 朗读中、5 听到对方说话、6 失败。VRChat 里要打开 OSC；换过参数的模型先在 Action Menu → Options → OSC 里 Reset Config。")  # noqa: E501
+                  more="在模型的 Expression Parameters 里加一个 Int 参数 LCSAY_State（勾上同步，别人才看得到），FX 层按它的数值切动画：0 空闲、1 在听你说话、2 翻译中、3 发出去了、4 朗读中、5 听到对方说话、6 失败；上面「动作和表情」里点的是 100～129（按按钮从左到右、从上到下的顺序）。VRChat 里要打开 OSC；换过参数的模型先在 Action Menu → Options → OSC 里 Reset Config。")  # noqa: E501
         self.body.addWidget(card)
 
         card = Card("甩和弹", parent=self)
@@ -130,6 +150,19 @@ class PetPage(Page):
             form.hint(text)
         self.body.addWidget(card)
         self.body.addStretch(1)
+
+    def play(self, index: int) -> None:
+        """让页面里的预览、桌面 / VR 里的译译和模型一起做第 `index` 个动作。"""
+        name = ACTS[index][0]
+        self.preview.brain.act(name, time.monotonic(), ACT_S)
+        self.preview.update()
+        pet = self.ctx.pet
+        if pet is not None and pet.brain is not None:
+            pet.brain.act(name, pet.clock(), ACT_S)
+        link = self.ctx.avatar_link
+        if link is not None and not link.play(index) and not self._hinted:
+            self._hinted = True         # 只提示一次
+            self.ctx.flash(tr("打开下面的「把翻译状态发给模型」，VRChat 里的模型也会跟着做"))
 
     def _sync(self) -> None:
         if self.ctx.pet is not None:

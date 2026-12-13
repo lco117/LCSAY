@@ -45,6 +45,14 @@ class AvatarLinkController(QObject):
         self.started = True
         self.sync()
 
+    def play(self, index: int) -> bool:
+        """让模型做一个动作；联动没开返回 False。"""
+        if not self._timer.isActive():
+            return False
+        self.state.play(index, self.clock())
+        self.tick()
+        return True
+
     def stop(self) -> None:
         self.started = False
         self._close()
