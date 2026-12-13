@@ -24,7 +24,7 @@ ACTIONS = (("talk", "开始 / 结束说话"), ("ocr", "框选翻译画面文字"
 GESTURES = (("press", "按一下"), ("double", "连按两下"), ("long", "长按"),
             ("hold", "按住生效，松开结束"), ("touch", "手伸进去就触发"), ("dwell", "手停在里面"),
             ("both", "双手都放进去一起按"), ("swipe", "按住滑动"), ("pull", "双手扣住拉开 / 合拢"))
-BUTTONS = (("trigger", "扳机"), ("grip", "握把"), ("trigger_grip", "扳机 + 握把"),
+BUTTONS = (("trigger", "扳机"), ("grip", "抓握"), ("trigger_grip", "扳机 + 抓握"),
            ("a", "A / X 键"), ("b", "B / Y 键"), ("stick", "按下摇杆"),
            ("stick_up", "摇杆往上推"), ("stick_down", "摇杆往下推"),
            ("stick_left", "摇杆往左推"), ("stick_right", "摇杆往右推"),
