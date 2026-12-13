@@ -496,10 +496,11 @@ class SessionList(QWidget):
 
     def _play_button(self, item: dict, parent: QWidget) -> PlayButton:
         sid = item["id"]
-        play = PlayButton(self.hub.bar, ("session", sid), lambda: self._play(sid),
+        if not item["recorded"]:                # 照样能点：说一声为什么放不了
+            return PlayButton(self.hub.bar, ("session", sid), self._no_audio,
+                              tr("这场会话没有录音"), parent)
+        return PlayButton(self.hub.bar, ("session", sid), lambda: self._play(sid),
                           tr("连续播放这场会话"), parent)
-        play.setEnabled(bool(item["recorded"]))
-        return play
 
     def _chips(self, item: dict, row: QHBoxLayout, parent: QWidget) -> None:
         for tag in self._tags(item):
@@ -617,6 +618,11 @@ class SessionList(QWidget):
             dim(duration_label(item["ended"] - item["started"])), dim(str(item["lines"])),
             faces, self._play_button(item, frame), self._more_button(item, frame)])
         return frame
+
+    def _no_audio(self) -> None:
+        ctx = self.hub.ctx
+        ctx.flash(tr("这场会话没有录音") if ctx.settings.history_audio
+                  else tr("这场会话没有录音；想以后能回放，先打开「保存每句录音」"))
 
     def _play(self, sid: str) -> None:
         store = self.hub.store
