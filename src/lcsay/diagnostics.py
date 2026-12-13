@@ -33,7 +33,7 @@ log = logging.getLogger(__name__)
 
 #: 内容属于用户隐私（词表、自定义文案），只留条数
 _COUNT_ONLY = ("hotwords", "custom_styles", "custom_langs", "pinyin_overrides",
-               "ja_overrides", "rules")
+               "ja_overrides", "rules", "scenes")
 #: 带地址的字段：去掉用户名密码和查询串
 _URL_FIELDS = ("base_url", "remote_base_url", "update_mirror", "update_home")
 #: 字段名里带这些词的，一律当密钥
@@ -91,6 +91,8 @@ def redact_settings(data: dict[str, Any]) -> dict[str, Any]:
         elif key in _COUNT_ONLY and isinstance(value, str):
             lines = [x for x in re.split(r"[\r\n,，、;；]+", value) if x.strip()]
             out[key] = f"<{len(lines)} 条>"
+        elif key in _COUNT_ONLY and isinstance(value, list):     # 规则和场景里有用户写的文字
+            out[key] = f"<{len(value)} 条>"
         elif key in _URL_FIELDS and isinstance(value, str):
             out[key] = _strip_url(value)
         elif isinstance(value, str):
