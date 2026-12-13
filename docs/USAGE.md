@@ -270,9 +270,9 @@ route and has the “Install VB-CABLE” button.
   checks it and opens its own installer; click “Install Driver” and restart the PC afterwards. VB-CABLE
   is donationware by VB-Audio, [website](https://vb-audio.com/Cable/))
   and choose “CABLE Output” as your mic in VRChat. The app sends your real microphone and the speech
-  into it (“My own voice” picks when), so that path is silent when the app is closed.
+  into it (“My own voice” set to go through this app; the extra switch keeps it going while interpreting is off), so that path is silent when the app is closed.
 - **With mixer software** (Voicemeeter, ASIO Link …): under Advanced, point speech output at a spare
-  virtual playback device, set “My own voice” to “Keep it out of this app”, and mix it into your VRChat
+  virtual playback device, set “My own voice” to not go through this app, and mix it into your VRChat
   bus. Your voice never goes through the app. The recognition mic must carry voice only, or the app
   recognizes its own speech; the “Test” button checks this.
 - **Keep your mic on**: speech starts about a second after you finish. With mute-synced triggering,
