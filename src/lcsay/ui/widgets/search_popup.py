@@ -128,6 +128,9 @@ class SearchPopup(QFrame):
             y = max(area.top(), above - self.height())
         self.move(x, y)
         self.show()
+        # Windows 上 Qt 的弹层不拿系统的键盘焦点：按键 Qt 会转给它，输入法却还跟着主窗口，
+        # 打不出中文。显式激活一下。
+        self.activateWindow()
         self.edit.setFocus()
         item = self.list.currentItem()
         if item is not None:

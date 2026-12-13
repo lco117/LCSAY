@@ -135,9 +135,13 @@ class IncrementalTranslator:
 
     def release(self) -> None:
         """放行。改过的那条不能再往后接，下一句另起一条。"""
+        self.forget_bubble()
+        self._held.clear()
+
+    def forget_bubble(self) -> None:
+        """气泡清掉或改过了：下一句另起一条，别接在旧内容后面。"""
         with self._lock:
             self._bubble, self._bubble_text, self._bubble_at = [], "", 0.0
-        self._held.clear()
 
     def _wait_released(self) -> bool:
         """扣着就等。会话换了返回 False。"""

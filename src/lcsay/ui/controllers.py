@@ -71,6 +71,8 @@ class ModelController(QObject):
         self._timer.setInterval(DOWNLOAD_POLL_MS)
         self._timer.timeout.connect(self._poll_download)
         ctx.bridge.engine_event.connect(self._on_event)
+        self._shown_loaded = False             # 界面上按「已加载」画的吗
+        ctx.bridge.state.connect(self._on_state)
         self._idle_since: tuple[float, int] | None = None    # (从几时起闲着, 那时录过几次)
         self._idle_timer = QTimer(self)
         self._idle_timer.setInterval(IDLE_CHECK_MS)
@@ -81,6 +83,15 @@ class ModelController(QObject):
     # ---------- 状态 ----------
     def _emit(self) -> None:
         self.changed.emit()
+
+    def _on_state(self, _state: dict) -> None:
+        """引擎自己也会加载模型（第一次按热键、扬声器通道、闲置后再开口），
+        那几条路不发 `model_loaded`：对一下实际状态，免得页面上还停在「加载模型」。"""
+        engine = self.ctx.engine
+        if engine is None or self.loading or self.downloader.running:
+            return
+        if (engine.asr is not None) != self._shown_loaded:
+            self.refresh()
 
     # ---------- 闲置卸载 ----------
     def check_idle(self, now: float | None = None) -> bool:
@@ -115,6 +126,7 @@ class ModelController(QObject):
         v = self.view
         running = bool(self.downloader.running)
         engine = self.ctx.engine
+        self._shown_loaded = engine is not None and engine.asr is not None
         gpu_missing = gpulib.needed(wanted)
         v.load_text = "加载模型"       # 测速、卸载之后别停在「加载中…」「重新加载」
         if wanted == EDGE:

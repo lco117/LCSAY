@@ -629,6 +629,16 @@ class Engine:
         if not s.osc_enabled or self._sender(s).live(text):
             self.emit("chatbox_live", {"text": shown})
 
+    def clear_chatbox(self) -> None:
+        """清掉 VRChat 头顶的气泡。正在修正的那次算取消。"""
+        self.end_bubble_edit(None)
+        self._incr.forget_bubble()
+        self._partial_dst = self._partial_src = ""
+        s = self.settings()
+        if s.osc_enabled:
+            self._sender(s).clear()
+        self._screen = ("", 0.0)
+
     # ---------- 手动修正气泡 ----------
     def begin_bubble_edit(self, text: str) -> None:
         """开始改屏幕上那条：麦克风道的新结果先扣住，改的内容持续刷到 chatbox。"""

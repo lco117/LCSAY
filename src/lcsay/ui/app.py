@@ -292,6 +292,8 @@ class LcsayQtApp:
         data = payload if isinstance(payload, dict) else {}
         if name == "toggle":
             self._do_toggle()
+        elif name == "clear_chatbox":
+            self.engine.clear_chatbox()
         elif name == "edit_bubble":
             self.edit_bubble()
         elif name == "quick_input":

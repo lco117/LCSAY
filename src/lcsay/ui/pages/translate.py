@@ -130,6 +130,17 @@ class TranslatePage(Page):
         add_lang.clicked.connect(self._add_custom_language)
         form.add_row("源语言 → 目标语言",
                      hbox(self.source_combo, QLabel("→"), self.target_combo, 10, add_lang, -1))
+        self.second_switch = form.check("second_lang_enabled", "气泡同时发第二种语言",
+                                        on_change=self._on_second_toggled)
+        start = form.grid.count()
+        self.second_combo = form.combo("second_target_lang", None, lang_options(False),
+                                       translate=False, width=150, search=True)
+        self.second_combo.setMinimumWidth(120)
+        form.add_row("第二目标语言", hbox(self.second_combo, -1))
+        self._second_rows = form.widgets_since(start)
+        self.lang_form = form
+        ctx.settings_changed.connect(self._show_second)
+        self._show_second()
 
         self.body.addWidget(card)
 
@@ -162,6 +173,18 @@ class TranslatePage(Page):
         ctx.bridge.engine_event.connect(self._on_engine_event)
         self._apply_local_visibility()
         self._refresh_mt_local_labels()
+
+    # ---------- 第二个目标语言 ----------
+    def _on_second_toggled(self, on: bool) -> None:
+        s = self.ctx.settings
+        if on and s.second_target_lang == s.target_lang:    # 两个一样等于没开
+            s.second_target_lang = "ja" if s.target_lang == "en" else "en"
+            self.lang_form.reload()
+        self._show_second()
+
+    def _show_second(self, _key: str = "") -> None:
+        for widget in self._second_rows:
+            widget.setVisible(bool(self.ctx.settings.second_lang_enabled))
 
     # ---------- 译文格式 ----------
     def _on_format(self, key: str) -> None:
@@ -261,7 +284,7 @@ class TranslatePage(Page):
         self.mt_cancel_btn = QPushButton(tr("中断"), parent)
         self.mt_cancel_btn.clicked.connect(self._mt_local_cancel)
         self.mt_cancel_btn.setEnabled(False)
-        load = QPushButton(tr("加载模型"), parent)
+        load = self.mt_load_btn = QPushButton(tr("加载模型"), parent)
         load.clicked.connect(self._mt_local_load)
         unload = QPushButton(tr("卸载"), parent)
         unload.clicked.connect(self._mt_local_unload)
@@ -369,6 +392,7 @@ class TranslatePage(Page):
              if service.get("running") else tr("服务未运行")),
         ]
         self.mt_state_label.setText(" · ".join(parts))
+        self.mt_load_btn.setText(tr("重新加载") if service.get("running") else tr("加载模型"))
         quant = s.mt_local_quant
         self.mt_download_btn.setEnabled(not self._mt_downloading and not model.get("installed"))
         self.mt_delete_btn.setEnabled(not self._mt_downloading and local_mt_deletable(quant))

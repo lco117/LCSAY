@@ -86,6 +86,15 @@ class ChatboxSender:
             self._last_send = time.monotonic()
         return payload
 
+    def clear(self) -> None:
+        """把头顶那条气泡清掉（发一个空串）。"""
+        with self._lock:
+            try:
+                self._ensure().send_message(CHATBOX_INPUT, ["", True, False])
+            except Exception as exc:  # noqa: BLE001
+                log.debug("清空气泡失败：%s", exc)
+            self._last_send = time.monotonic()
+
     def refresh(self, text: str) -> str:
         """重发屏幕上那条（手动修正时用）：不带提示音。"""
         return self.send(text, sound=False)

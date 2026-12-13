@@ -17,6 +17,7 @@ from ...i18n import tr
 from ...rules import APPEND, DST, FIXED, REPLACE, RULES_MAX, SKIP, SRC, Rule
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
+from ..history.common import icon_button
 from .controls import Combo
 
 
@@ -43,9 +44,7 @@ class RuleRow(QFrame):
         self.action.setCurrentIndex(self.action.findData(rule.action))
         self.value = QLineEdit(rule.text, self)
         self.value.setMaxLength(rules_mod.TEXT_MAX)
-        self.drop = QPushButton("✕", self)
-        self.drop.setProperty("kind", "link")
-        self.drop.setToolTip(tr("删除"))
+        self.drop = icon_button("trash", tr("删除"), self)
 
         grid.addWidget(QLabel(tr("如果"), self), 0, 0)
         grid.addWidget(self.where, 0, 1)

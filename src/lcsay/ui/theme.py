@@ -322,6 +322,8 @@ QLineEdit[role="secret"] {{ font-family: "Segoe UI"; font-size: 15px; }}
 QLineEdit:focus, QPlainTextEdit:focus, QTextEdit:focus, QSpinBox:focus,
 QDoubleSpinBox:focus, QComboBox:focus {{ border-color: {t.accent}; }}
 QComboBox {{ padding-right: 26px; }}
+QComboBox:hover {{ background: {t.hover}; border-color: {t.off}; }}
+QComboBox:focus:hover {{ border-color: {t.accent}; }}
 QComboBox[tight="true"] {{ padding-top: 0; padding-bottom: 0; min-height: 0; }}
 QComboBox::drop-down {{ border: 0; width: 24px; }}
 QComboBox::down-arrow {{ image: none; width: 0; height: 0; }}
@@ -332,6 +334,7 @@ QComboBox QAbstractItemView {{
 QFrame#SearchPopup {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 10px; }}
 QFrame#SearchPopup QListWidget {{ background: transparent; border: 0; outline: 0; }}
 QFrame#SearchPopup QListWidget::item {{ padding: 4px 8px; border-radius: 6px; }}
+QFrame#SearchPopup QListWidget::item:hover {{ background: {t.hover}; }}
 QFrame#SearchPopup QListWidget::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: 0; }}

@@ -347,6 +347,9 @@ class ChannelCard(QFrame):
         self.arrow.hide()
         self.fork.hide()
         self.target2.hide()
+        #: 双语时两个目标框用原尺寸（卡片高一点）；页面放不下才压小
+        self.roomy = False
+        self.extra = 0              # 用原尺寸要多占的高度
         self.state = QLabel("", self)
         self.state.setProperty("role", "hint")
         # 下拉框和状态装在定高的盒子里：切双语时里面分几步换，外面一像素都不动
@@ -362,8 +365,11 @@ class ChannelCard(QFrame):
         layout.addLayout(text, 1)
         self.set_second(False)
 
-    def set_second(self, on: bool) -> None:
-        """切换第二个目标语言。开着时两个目标框占掉状态那一行，卡片高度不变。"""
+    def set_second(self, on: bool, roomy: bool | None = None) -> None:
+        """切换第二个目标语言。开着时两个目标框占掉状态那一行；`roomy`（地方够）时
+        两个框保持原尺寸，卡片高一点，否则压小、卡片高度不变。None = 沿用上次。"""
+        if roomy is not None:
+            self.roomy = roomy
         boxes = (self.source, self.target, self.target2)
         for box in boxes:
             box.setMinimumHeight(0)
@@ -371,8 +377,11 @@ class ChannelCard(QFrame):
             _set_tight(box, False)
         self.state.ensurePolished()
         line = max(self.state.sizeHint().height(), self.state.fontMetrics().height())
-        room = self.source.sizeHint().height() + TEXT_GAP + line   # 单目标时两行占的高度
-        self.pair_box.setFixedHeight(room)                         # 先定住，再换里面的东西
+        full = self.source.sizeHint().height()
+        room = full + TEXT_GAP + line                              # 单目标时两行占的高度
+        self.extra = max(0, 2 * full + self.pair.verticalSpacing() - room)
+        big = on and self.roomy
+        self.pair_box.setFixedHeight(room + (self.extra if big else 0))  # 先定住，再换里面的东西
         self.arrow.setVisible(not on)
         self.fork.setVisible(on)
         self.target2.setVisible(on)
@@ -380,9 +389,9 @@ class ChannelCard(QFrame):
         self.source.setToolTip(self.state.text() if on else "")
         if not on:
             return
-        each = (room - self.pair.verticalSpacing()) // 2
+        each = full if big else (room - self.pair.verticalSpacing()) // 2
         for box in boxes:
-            _set_tight(box, True)
+            _set_tight(box, not big)
             box.setFixedHeight(each)
         self.fork.box_height = each
         self.fork.setFixedHeight(2 * each + self.pair.verticalSpacing())
@@ -474,13 +483,27 @@ class HomePage(Page):
         caption.setWordWrap(True)
         caption.setFixedWidth(self.meter.width())
         caption.setContentsMargins(0, 6, 0, 0)
-        layout.addWidget(caption, 0, Qt.AlignmentFlag.AlignTop)
+        side = QVBoxLayout()
+        side.setSpacing(0)
+        side.addWidget(caption)
+        side.addStretch(1)
+        self.clear_btn = _icon_button("trash", card)
+        self.clear_btn.setToolTip(tr("清空气泡"))
+        self.clear_btn.setAccessibleName(tr("清空气泡"))
+        self.clear_btn.clicked.connect(lambda _c=False: self.clear_bubble())
+        side.addWidget(self.clear_btn, 0, Qt.AlignmentFlag.AlignLeft)
+        side.addSpacing(4)
+        layout.addLayout(side)
         self.bubble = ChatboxBubble(CAPTION_IDLE, card)
         self.bubble.edit_requested.connect(self.edit_bubble)
         self.ctx.bridge.engine_event.connect(self._on_bubble_event)
         layout.addWidget(self.bubble, 1)
         layout.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
         self.body.addWidget(card)
+
+    def clear_bubble(self) -> None:
+        """VRChat 里的气泡和这里的预览一起清掉。"""
+        self.ctx.bridge.post("clear_chatbox", {})
 
     # ---------- 手动修正气泡 ----------
     def edit_bubble(self) -> None:
@@ -521,6 +544,9 @@ class HomePage(Page):
             self.bubble.show_page(str(data.get("text") or ""), int(data.get("page") or 1),
                                   int(data.get("pages") or 1),
                                   tuple(data.get("sources") or ()))
+        elif name == "clear_chatbox":                # 首页按钮或 VR 快捷键
+            self.bubble.end_edit()
+            self.bubble.reset()
         elif name == "bubble_edit_done" and data.get("timed_out"):
             self.bubble.end_edit(str(data.get("text") or ""))
             self.ctx.flash(tr("一分钟没动，已按当前内容结束修正"))
@@ -600,6 +626,7 @@ class HomePage(Page):
         self.mic_card.state.setText(tr(MODE_LABELS.get(s.mode, s.mode)) if s.translate_enabled
                                     else tr("只发原文，不翻译"))
         self.mic_card.set_second(s.second_lang_enabled)
+        QTimer.singleShot(0, self, self._fit_second)
         refresh_pill(self.style_pill, s)
         self.mic_card.title_row.relayout()
         self.bubble.hover_hint = tr("点击修改 · {hk}", hk=format_hotkey(
@@ -624,6 +651,7 @@ class HomePage(Page):
             _select(self.mic_card.target2, s.second_target_lang)
         self.mic_card.set_second(on)
         self._on_choice("second_lang_enabled", on)
+        self._fit_second()
 
     def _on_style_changed(self) -> None:
         refresh_pill(self.style_pill, self.ctx.settings)
@@ -817,7 +845,17 @@ class HomePage(Page):
     def eventFilter(self, watched, event) -> bool:
         if event.type() == QEvent.Type.Resize and watched is self.table.viewport():
             self._fit_detail()
+            QTimer.singleShot(0, self, self._fit_second)     # 等整页排完再量
         return super().eventFilter(watched, event)
+
+    def _fit_second(self) -> None:
+        """开着双语时：会话表格匀得出那十几像素，两个目标语言框就用原尺寸。"""
+        card = self.mic_card
+        if not self.ctx.settings.second_lang_enabled:
+            return
+        spare = self.table.height() - TABLE_MIN_H + (card.extra if card.roomy else 0)
+        if (spare >= card.extra) != card.roomy:
+            card.set_second(True, spare >= card.extra)
 
     # ---------- 复制 / 导出 ----------
     def _selected_items(self) -> list[dict]:
@@ -918,6 +956,7 @@ class HomePage(Page):
     def _on_theme(self, tokens: Tokens) -> None:
         self.mic_card.set_tokens(tokens)
         self.speaker_card.set_tokens(tokens)
+        self.clear_btn.setIcon(icons.icon("trash", tokens.dim, 14))
         if self.detail is not None:
             self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))
 
