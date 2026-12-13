@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import pytest
+import shiboken6
 from PySide6.QtCore import QPointF
 
 from lcsay.i18n import current_language, set_language
@@ -34,9 +35,11 @@ def card(qtbot, ctx):
     qtbot.addWidget(window)
     window.resize(1200, 900)
     window.show_page(page_index("vr"))
-    card = window.current_page.shortcuts
-    card.view.resize(700, 460)
-    yield card
+    editor = window.current_page.shortcuts.open_editor()
+    editor.view.resize(700, 460)
+    yield editor
+    if shiboken6.isValid(editor):
+        editor.close()
     window.allow_close()
     window.close()
 
@@ -93,13 +96,20 @@ def test_list_inspector_and_reset(card):
     card._change(gesture="hold")                       # 「按住生效」只给说话用
     assert card.current().gesture == "press"
     card._change(action="window", gesture="pull")
-    assert card.current().gesture == "pull" and card.spins["pos"][0].isHidden()
+    assert card.current().gesture == "pull" and card.where.isHidden()
     card.toggle(card.selected, False)
     assert not card.current().enabled
     card.remove(card.selected)
     assert len(card.items) == 4
     card.reset()
     assert card.ctx.settings.vr_shortcuts is None
+
+
+def test_list_keeps_its_height_after_rebuilding(card):
+    card.select("talk")
+    height = card.list_area.height()
+    card.select("ocr")
+    assert card.list_area.height() == height > 100
 
 
 def test_same_spot_same_gesture_is_flagged(card):
@@ -120,3 +130,12 @@ def test_view_paints(card):
         card.view.set_tool(tool)
         card.view.hands = {"left": (-0.2, 0.0, 0.2), "right": (0.2, 0.0, 0.2)}
         card.view.grab()
+
+
+def test_page_card_summarises_and_follows_the_editor(card, ctx):
+    summary = card.owner.current_page.shortcuts
+    assert summary.editor is card and len(summary.lines) == 3     # 过顶那条默认停用
+    card.toggle("talk", False)
+    assert len(summary.lines) == 2
+    card.close()
+    assert summary.editor is None
