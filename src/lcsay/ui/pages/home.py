@@ -276,6 +276,7 @@ def _icon_button(name: str, parent: QWidget) -> QToolButton:
 
 
 LANG_COMBO_MIN_W = 84
+CLEAR_SIZE = 24                   # 气泡卡片右上角的清空按钮
 TABLE_MIN_H = 240                 # 会话表格最少这么高；窗口再矮就整页滚动
 TEXT_GAP = 8                      # 通道卡里各行的间距
 QWIDGETSIZE_MAX = 16777215
@@ -490,10 +491,22 @@ class HomePage(Page):
         layout.addLayout(side)
         self.bubble = ChatboxBubble(CAPTION_IDLE, card)
         self.bubble.edit_requested.connect(self.edit_bubble)
-        self.bubble.clear_requested.connect(self.clear_bubble)
         self.ctx.bridge.engine_event.connect(self._on_bubble_event)
         layout.addWidget(self.bubble, 1)
-        layout.addWidget(self.meter, 0, Qt.AlignmentFlag.AlignVCenter)
+        # 右边一栏：顶上是清空，电平条仍在正中（底下垫一块和按钮一样高的空）
+        self.clear_button = _icon_button("eraser", card)
+        self.clear_button.setFixedSize(CLEAR_SIZE, CLEAR_SIZE)
+        self.clear_button.setToolTip(tr("清空气泡"))
+        self.clear_button.setAccessibleName(tr("清空气泡"))
+        self.clear_button.clicked.connect(lambda _c=False: self.clear_bubble())
+        right = QVBoxLayout()
+        right.setSpacing(0)
+        right.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignRight)
+        right.addStretch(1)
+        right.addWidget(self.meter)
+        right.addStretch(1)
+        right.addSpacing(CLEAR_SIZE)
+        layout.addLayout(right)
         self.body.addWidget(card)
 
     def clear_bubble(self) -> None:
@@ -951,6 +964,7 @@ class HomePage(Page):
     def _on_theme(self, tokens: Tokens) -> None:
         self.mic_card.set_tokens(tokens)
         self.speaker_card.set_tokens(tokens)
+        self.clear_button.setIcon(icons.icon("eraser", tokens.dim, 15))
         if self.detail is not None:
             self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))
 

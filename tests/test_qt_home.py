@@ -147,13 +147,10 @@ def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
     page.search.setFocus()                          # 焦点走了也算；删空就是清空
     assert bubble.editor is None and bubble.view().mode == "idle"
     assert calls[-1] == ("end", "")
-    assert not bubble.clear_button.isVisible()
-    bubble.show_sent("hi")
-    assert bubble.clear_button.isVisible()          # 有内容才有 ×
-    cleared: list[bool] = []
-    bubble.clear_requested.connect(lambda: cleared.append(True))
-    bubble.clear_button.click()
-    assert cleared
+    posted: list[str] = []
+    ctx.bridge.engine_event.connect(lambda name, _payload: posted.append(name))
+    page.clear_button.click()                       # 卡片右上角的橡皮擦
+    qtbot.waitUntil(lambda: "clear_chatbox" in posted)
     ctx.engine = None
     win.allow_close()
 

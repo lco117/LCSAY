@@ -74,7 +74,7 @@ otherwise), nor user files such as `portable.txt`.
 - The bubble in the middle shows exactly the text VRChat is showing right now. Speaking does not
   clear it; what is being recognized or translated appears below it. Long sentences turn pages
   along with VRChat, with the character count (limit 144) and page number underneath.
-- “Clear”, at the bubble’s lower left, clears the bubble above your head in VRChat; emptying the text while editing and saving clears it too.
+- The eraser at the top right of the bubble card clears the bubble above your head in VRChat; emptying the text while editing and saving clears it too.
 - The bars next to the bubble are a live spectrum of your microphone (low frequencies on the
   left); they move only while recording. If they stay flat while you talk, the device is
   probably wrong.
