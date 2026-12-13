@@ -89,7 +89,7 @@ push-to-talk. The speaker channel records the whole playback device by default; 
 
 ## Interface
 
-Home: pick languages and watch your own words appear in a VRChat-style bubble next to a live
+Home: pick languages or click a scene to switch a whole set of settings, and watch your own words appear in a VRChat-style bubble next to a live
 spectrum of your microphone; four dots along the bottom of the window show at a glance whether OSC,
 recognition, translation and the microphone are working.
 
@@ -121,8 +121,14 @@ and translated.
 
 ![Screen translation page](docs/assets/ui-dark-ocr-en.png)
 
+VR shortcuts: every trigger zone is drawn on a 3D figure wearing a headset; drag a zone to where it feels right.
+
+![VR shortcut editor](docs/assets/vr-shortcuts-en.png)
+
 ## Why LCSAY
 
+- **Scenes** — save languages, voice, readings, rules and more as one scene, and switch the whole set with one click
+  when you talk to someone else.
 - **Fast** — "typing…" lights up as soon as your words are recognized; captions appear while you
   are still talking.
 - **Accurate** — an optional current local speech model and a dedicated translation model, plus your own
@@ -136,8 +142,8 @@ and translated.
 - **Look back** — session history with optional audio; speaker identification for the speaker channel
   (off by default, computed on your PC).
 - **Works in VR (experimental, off by default)** — SteamVR caption bar, the window in the dashboard or pulled open in game with two hands, the mascot YiYi in your view,
-  raise a controller to your ear and pull the trigger to talk, or hold the trigger at your forehead to translate a region;
-  the other person's lines can sit on your wrist.
+  raise a controller to your ear and pull the trigger to talk, or hold the trigger at your forehead to translate a region
+  (gestures and zones can be changed in a 3D editor); the other person's lines can sit on your wrist.
 - **Pick your translator** — free default endpoint, a local model, your own OpenAI-compatible
   endpoint, or DeepL / Google with your API key; keyless backups take over if the default fails (optional); local proxy port.
 - **Nothing gets lost** — paging within 144 characters / 9 lines, each bubble stays long enough to read (longer text, longer),

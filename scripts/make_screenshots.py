@@ -195,12 +195,32 @@ def _rules(lang: str) -> list[dict]:
             {"where": "src", "find": tail, "action": "append", "text": " www"}]
 
 
+#: 首页示例场景的名字：日语、英语、只发原文
+SCENES = {"zh": ("日语", "英语", "只发原文"), "ja": ("日本語", "英語", "原文のみ"),
+          "de": ("Japanisch", "Englisch", "Nur Original"), "ko": ("일본어", "영어", "원문만"),
+          "es": ("Japonés", "Inglés", "Solo original"),
+          "ru": ("Японский", "Английский", "Только оригинал")}
+
+
+def _seed_scenes(ctx, lang: str) -> None:
+    """存三个示例场景，停在第一个。"""
+    s, names = ctx.settings, SCENES.get(lang, ("Japanese", "English", "Original only"))
+    ctx.scenes.save_as(names[0])
+    s.target_lang, s.tts_target_lang = "en", "en"
+    ctx.scenes.save_as(names[1])
+    s.translate_enabled = False
+    ctx.scenes.save_as(names[2])
+    ctx.scenes.switch(s.scenes[0]["id"])
+
+
 def _settings(lang: str):
     from lcsay.settings import HOTWORD_EXAMPLE, Settings
 
     return Settings(theme="dark", ui_lang=lang, check_updates=False, auto_load_model=False,
                     wizard_done=True, overlay_enabled=True, show_source=True, separator="nl",
-                    asr_backend="edge", speaker_pin=False, ocr_enabled=True,
+                    asr_backend="edge", speaker_pin=False,
+                    speaker_source_lang="en" if lang == "ja" else "ja",
+                    speaker_target_lang=lang, ocr_enabled=True,
                     hotword_enabled=True, hotwords=HOTWORD_EXAMPLE, tts_enabled=True,
                     rules=_rules(lang))
 
@@ -251,6 +271,7 @@ def main() -> int:
     from lcsay.ui.subtitle import SubtitleWindow, preview_entries
     from lcsay.ui.subtitle_paint import SubtitleStyle
     from lcsay.ui.theme import tokens_for
+    from lcsay.ui.widgets.vr_shortcuts_editor import VrShortcutsEditor
 
     # 「监听来源」列的是本机开着的窗口（带标题），别进截图
     windows = [("VRChat.exe", "VRChat"), ("msedge.exe", "Microsoft Edge")]
@@ -293,6 +314,7 @@ def main() -> int:
             raise OSError(f"写不出 {target}")
         print(f"write {target.name}  {target.stat().st_size / 1024:.1f} KB")
 
+    _seed_scenes(shell.ctx, args.lang)
     assert shell.ctx.session is not None
     start = time.time() - 45 * len(ROWS)
     for index, (src, dst, stt, translate) in enumerate(ROWS):
@@ -352,6 +374,13 @@ def main() -> int:
     window.current_page.open_session(sid)
     save(window, "ui-dark-history-chat.png")
 
+    editor = VrShortcutsEditor(shell.ctx, window)
+    editor.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
+    editor.resize(1320, 780)
+    editor.show()
+    save(editor, "vr-shortcuts.png")
+    editor.close()
+
     pin = PinWindow(tokens_for("dark"), title=tr("扬声器通道"), width=520, lines=7)
     pin.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
     pin.show()
@@ -367,7 +396,8 @@ def main() -> int:
 
     subtitles = SubtitleWindow(QPoint(600, 400), locked=True)
     subtitles.setAttribute(Qt.WidgetAttribute.WA_DontShowOnScreen)
-    subtitles.render_entries(preview_entries(3, True, False), SubtitleStyle(), 70)
+    subtitles.render_entries(preview_entries(3, True, False, show_name=False),
+                             SubtitleStyle.from_settings(settings), 70)
     backdrop = QImage(subtitles.size(), QImage.Format.Format_ARGB32)
     painter = QPainter(backdrop)                        # 字幕本身透明：垫一层场景色
     shade = QLinearGradient(0, 0, 0, backdrop.height())
@@ -376,7 +406,7 @@ def main() -> int:
     painter.fillRect(backdrop.rect(), shade)
     subtitles.render(painter, QPoint(), renderFlags=QWidget.RenderFlag.DrawChildren)
     painter.end()
-    keep = min(960, backdrop.width())                   # 两边空着的部分裁掉
+    keep = min(720, backdrop.width())                   # 两边空着的部分裁掉
     backdrop = backdrop.copy((backdrop.width() - keep) // 2, 0, keep, backdrop.height())
     if not backdrop.save(str(out / f"subtitle{suffix}.png")):
         raise OSError("写不出字幕图")

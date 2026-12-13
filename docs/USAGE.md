@@ -218,6 +218,9 @@ Subtitles float below the middle of the screen and share their settings between 
 (drag, settings, lock, close). Three sentences by default (1–15), longer ones stay longer. Fonts, colours, outline,
 background, alignment, width, time and speaker labels are adjustable. They cannot cover exclusive-fullscreen games.
 
+**Show what I say here too** (Speaker channel page, off by default): your own speech also appears in the subtitles and
+the chat window, original and translation together. It changes only what is shown, not what is sent.
+
 ### Session history and speaker identification
 
 Each launch is one session. The History page switches between cards and a list (top right; the
@@ -472,6 +475,8 @@ text**; delete the file and they start from zero. Worlds, names and languages ar
 read from the session history when you open the page (see "Privacy and data flow").
 
 ## SteamVR (experimental)
+
+![VR shortcut editor](assets/vr-shortcuts-en.png)
 
 Only for headsets streaming to SteamVR on this PC (Pico Connect, Steam Link, Virtual Desktop,
 Quest Link, etc.). Turn it on in the **VR** page. LCSAY connects once SteamVR is running and
