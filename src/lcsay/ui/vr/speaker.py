@@ -234,7 +234,8 @@ class VrSpeakerPanel(QObject):
 
     def _on_event(self, name: str, payload: object) -> None:
         target = self.board.feed if self.board is not None else self.window
-        if target is not None and feed_pin(target, name, payload, APPEND_EVENT):
+        if target is not None and feed_pin(target, name, payload, APPEND_EVENT,
+                                           mine=self.ctx.settings.speaker_show_mic):
             self.dirty = True
 
     def _on_listening(self, on: bool) -> None:

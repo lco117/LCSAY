@@ -696,6 +696,7 @@ class Settings:
     subtitle_width: int = 55               # 最宽占屏幕的百分之几
     subtitle_show_time: bool = False
     speaker_show_name: bool = False        # 字幕 / 聊天窗口里标不标说话人
+    speaker_show_mic: bool = False         # 麦克风识别出的话也显示进字幕 / 聊天窗口
     subtitle_show_source: bool = True      # 原文 + 译文
     subtitle_lines: int = 3                # 同时显示几句
     subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）

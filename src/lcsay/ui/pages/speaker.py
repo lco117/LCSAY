@@ -148,6 +148,8 @@ class SpeakerPage(Page):
         self.window_form = form
         form.check("speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin"))
+        form.check("speaker_show_mic", "把我说的话也显示进来（麦克风识别的结果）",
+                   on_change=lambda _on: self.ctx.settings_changed.emit("speaker_show_mic"))
         form.combo("speaker_view", "显示样式",
                    [("subtitle", "屏幕字幕（像游戏里的对白）"), ("window", "聊天窗口")], width=240,
                    on_change=lambda _v: self.ctx.settings_changed.emit("speaker_view"))

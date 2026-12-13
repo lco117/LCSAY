@@ -114,7 +114,8 @@ class SubtitleStore(QObject):
             else:
                 continue                        # 只显示译文：等译文到
             if text:
-                out.append(Entry(text, extra, row.speaker if show_name else "", row.speaker_color,
+                name = row.speaker if show_name or row.mine else ""
+                out.append(Entry(text, extra, name, row.speaker_color,
                                  stamp(row.ts) if show_time else ""))
         return out[-max(1, lines):]
 
@@ -197,6 +198,7 @@ class SubtitleWindow(QWidget):
         row.setContentsMargins(4, 3, 4, 3)
         row.setSpacing(2)
         for name, icon, tip in (("settings", "gear", "字幕样式设置"),
+                                ("mine", "mic", "把我说的话也显示进来"),
                                 ("lock", "lock", "锁定（之后鼠标点不到字幕）"),
                                 ("close", "close", "关闭字幕并停止扬声器识别")):
             button = QToolButton(bar)
@@ -212,6 +214,11 @@ class SubtitleWindow(QWidget):
         bar.adjustSize()
         bar.hide()
         self.toolbar = bar
+
+    def set_show_mine(self, on: bool) -> None:
+        button = self.toolbar.findChild(QToolButton, "mine") if self.toolbar else None
+        if button is not None:
+            button.setIcon(icons.icon("mic", "#4cc2ff" if on else "#ffffff", 16))
 
     def _act(self, name: str) -> None:
         if self.on_action is not None:
@@ -380,7 +387,8 @@ class SubtitleController(QObject):
             return
         from .pins import feed_pin  # pins 要用这里的示例句子，反过来只能现取
 
-        if feed_pin(self.store.feed, name, payload, APPEND_EVENT):
+        if feed_pin(self.store.feed, name, payload, APPEND_EVENT,
+                    mine=self.ctx.settings.speaker_show_mic):
             self.refresh()
 
     def _on_listening(self, on: bool) -> None:
@@ -452,6 +460,7 @@ class SubtitleController(QObject):
             self._drop()
         if self.window is None:
             self.window = SubtitleWindow(self.anchor(), locked, self._moved, self._action)
+        self.window.set_show_mine(s.speaker_show_mic)
         style = SubtitleStyle.from_settings(s)
         state = (tuple(entries), style, s.subtitle_width,
                  self.window.anchor.x(), self.window.anchor.y())
@@ -466,6 +475,12 @@ class SubtitleController(QObject):
     def _do(self, name: str) -> None:
         if name == "settings":
             self.settings_requested.emit()
+        elif name == "mine":
+            s = self.ctx.settings
+            s.speaker_show_mic = not s.speaker_show_mic
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("speaker_show_mic")
+            self.refresh()
         elif name == "lock":
             self.ctx.settings.subtitle_locked = True
             self.ctx.schedule_save()

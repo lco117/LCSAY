@@ -58,13 +58,18 @@ def on_screen(x: int, y: int, width: int = 200) -> tuple[int, int]:
 
 
 def feed_pin(window: PinWindow | PinFeed, name: str, payload: object,
-             append: str = "pin_append") -> bool:
+             append: str = "pin_append", mine: bool = False) -> bool:
     """把一个扬声器通道事件写进窗口；不是这几种事件返回 False。
 
     桌面的扬声器窗口和 VR 里那一块都走这里（`append` 是各自出口投回来的事件名）。
     """
     data = payload if isinstance(payload, dict) else {}
-    if name == append:
+    if name in ("published", "untranslated"):       # 麦克风那一路：开了才收，打字发的不算
+        if not (mine and data.get("channel") == "mic" and not data.get("typed")):
+            return False
+        window.add_mine(str(data.get("src") or ""), str(data.get("dst") or ""),
+                        str(data.get("roman") or ""), data.get("ts"))
+    elif name == append:
         # 译文补在它那一句 ASR 下面（不是简单追加到末尾）
         window.set_translation(str(data.get("text") or ""), dict(data.get("meta") or {}))
     elif name == "speaker_label":
@@ -123,7 +128,8 @@ class SpeakerPinController(QObject):
             self.window = PinWindow(
                 self.ctx.tokens, title=tr("扬声器通道"), x=x, y=y, style=style,
                 on_move=self._on_moved, on_close=self._on_closed,
-                on_style_change=self._on_style_change)
+                on_style_change=self._on_style_change, on_mine=self._on_mine)
+            self.window.set_show_mine(s.speaker_show_mic)
         except Exception as exc:                # noqa: BLE001
             log.info("创建扬声器通道窗口失败：%s", exc)
             self.window = None
@@ -175,7 +181,12 @@ class SpeakerPinController(QObject):
     # ---------- 事件 ----------
     def _on_event(self, name: str, payload: object) -> None:
         if self.window is not None:
-            feed_pin(self.window, name, payload)
+            feed_pin(self.window, name, payload, mine=self.ctx.settings.speaker_show_mic)
+
+    def _on_mine(self, on: bool) -> None:
+        self.ctx.settings.speaker_show_mic = bool(on)
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("speaker_show_mic")
 
     def _on_listening(self, on: bool) -> None:
         if on and self.ctx.settings.speaker_pin:
@@ -192,6 +203,8 @@ class SpeakerPinController(QObject):
                 window.configure_style(tokens)
 
     def _on_setting(self, key: str) -> None:
+        if key == "speaker_show_mic" and self.window is not None:
+            self.window.set_show_mine(self.ctx.settings.speaker_show_mic)
         if key in ("speaker_pin", "speaker_preview") or key in PIN_KEYS:
             self.sync()
 

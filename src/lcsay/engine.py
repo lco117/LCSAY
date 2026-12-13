@@ -368,6 +368,7 @@ class Engine:
             # 会让它变成多条）。OSC 关着或没发出去时是空列表。
             "chatbox": list(metrics.get("chatbox") or []),
             "line": metrics.get("line"),
+            "typed": typed,
         }
         item["roman"] = self._roman(dst, channel)
         self.recent = ([*self.recent, item])[-200:]

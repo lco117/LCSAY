@@ -108,6 +108,7 @@ icons.PATHS.setdefault("gear", GEAR_PATH)
 icons.PATHS.setdefault("check", "M5 12.5l4.5 4.5L19 7.5")
 
 _LIVE = ("live", "live-dim")
+MINE_COLOR = "#4cc2ff"          # 「我」的名字颜色
 
 
 # ---------------------------------------------------------------------------
@@ -271,6 +272,18 @@ class PinFeed(QAbstractListModel):
         row.speaker, row.speaker_color = label, color
         self._changed(row)
         return True
+
+    def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None) -> None:
+        """我自己说的一句：整句连译文一起进来，不参与配对（免得抢了对方那行的译文）。"""
+        src, dst = (cap_text(" ".join(split_lines(x))) for x in (src, dst))
+        if not (src or dst):
+            return
+        if not src or src == dst:
+            src, dst = src or dst, ""
+        row = self.add_row(src, dst, ts=ts)
+        row.mine, row.speaker, row.speaker_color = True, tr("我"), MINE_COLOR
+        row.roman = roman if dst else ""
+        self._changed(row)
 
     # ---------- 实时字幕 ----------
     @property
@@ -446,7 +459,8 @@ class PinDelegate(QStyledItemDelegate):
                                 (0, 1, view.tokens.accent))
             parts.append((layout, QPointF(0, top), view.tokens.accent))
             return parts, top + h
-        head = f"{row.speaker}  " if row.speaker and view.pin_style.show_speaker else ""
+        head = (f"{row.speaker}  "
+                if row.speaker and (row.mine or view.pin_style.show_speaker) else "")
         src, src_roman, dst, roman = row.shown()
         text = head + src + (" ▍" if row.kind in _LIVE else "")
         caret = (len(head + src) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
@@ -520,8 +534,12 @@ class PinWindow(QWidget):
                  placeholder: str | None = None,
                  on_move: Callable[[int, int], None] | None = None,
                  on_close: Callable[[], None] | None = None,
-                 on_style_change: Callable[[PinStyle], None] | None = None) -> None:
+                 on_style_change: Callable[[PinStyle], None] | None = None,
+                 on_mine: Callable[[bool], None] | None = None) -> None:
         super().__init__(None, _FLAGS)
+        #: 给了才有「把我说的话也显示进来」那颗按钮（只有扬声器窗口给）
+        self.on_mine = on_mine
+        self.show_mine = False
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         # 这个窗口多数时间不是活动窗口，不开这项按钮提示就弹不出来
@@ -592,6 +610,16 @@ class PinWindow(QWidget):
             button.clicked.connect(slot)
             button.hide()
             self.buttons[name] = button
+        if on_mine is not None:
+            button = QToolButton(self)
+            button.setToolTip(tr("把我说的话也显示进来"))
+            button.setAccessibleName(tr("把我说的话也显示进来"))
+            button.setFixedSize(BTN, BTN)
+            button.setAutoRaise(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _c=False: self._toggle_mine())
+            button.hide()
+            self.buttons["mic"] = button
 
         self._hover_timer = QTimer(self)
         self._hover_timer.setInterval(350)
@@ -652,7 +680,10 @@ class PinWindow(QWidget):
         press = blend(self.view.bg, t.text, PRESS_MIX)
         for name, button in self.buttons.items():
             close = name == "close"
-            icon = icons.icon(name, t.dim, 16)
+            lit = name == "mic" and self.show_mine
+            if name == "mic":
+                button.setProperty("open", "true" if lit else "false")
+            icon = icons.icon(name, t.accent if lit else t.dim, 16)
             # autoRaise 的按钮悬浮时用 Active 那张图
             icon.addPixmap(icons.pixmap(name, "#ffffff" if close else t.text, 16),
                            QIcon.Mode.Active)
@@ -663,6 +694,19 @@ class PinWindow(QWidget):
                 f"QToolButton:pressed {{ background:"
                 f" {blend(t.danger, '#000000', 0.22) if close else press}; }}"
                 f'QToolButton[open="true"] {{ background: {press}; }}')
+
+    def set_show_mine(self, on: bool) -> None:
+        if bool(on) != self.show_mine:
+            self.show_mine = bool(on)
+            self._style_buttons()
+
+    def _toggle_mine(self) -> None:
+        self.set_show_mine(not self.show_mine)
+        if self.on_mine is not None:
+            self.on_mine(self.show_mine)
+
+    def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None) -> None:
+        self.feed.add_mine(src, dst, roman, ts)
 
     def configure_style(self, tokens: Tokens | None = None) -> None:
         """换主界面主题：只在配色是「自动」时跟着变。"""
@@ -706,6 +750,8 @@ class PinWindow(QWidget):
         self.buttons["close"].move(w - PAD - BTN + 4, by)
         self.buttons["copy"].move(w - PAD - 2 * BTN, by)
         self.buttons["gear"].move(w - PAD - 3 * BTN - 4, by)
+        if "mic" in self.buttons:
+            self.buttons["mic"].move(w - PAD - 4 * BTN - 4, by)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
