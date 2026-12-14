@@ -34,8 +34,9 @@ class BoardController(QObject):
 
     @property
     def current(self) -> dict | None:
+        """选中的那套；场景里记着的那套已经删了就用第一套。"""
         s = self.ctx.settings
-        return board.find(s.boards, s.board_current)
+        return board.find(s.boards, s.board_current) or (s.boards[0] if s.boards else None)
 
     def ensure_board(self) -> None:
         """打开看板而一套都没有：建一套带示例内容的。"""

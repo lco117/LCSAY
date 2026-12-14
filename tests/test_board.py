@@ -115,6 +115,12 @@ def test_controller_sends_yields_to_speech_and_clears(ctl):
     assert engine.cleared == 1
 
 
+def test_controller_falls_back_when_the_chosen_board_is_gone(ctl):
+    ctl.set_enabled(True)
+    ctl.ctx.settings.board_current = "deleted"       # 场景里记着一套已经删掉的
+    assert ctl.current is ctl.ctx.settings.boards[0]
+
+
 def test_engine_hands_the_chatbox_back_after_idle(tmp_path, monkeypatch):
     from lcsay.engine import Engine
 
