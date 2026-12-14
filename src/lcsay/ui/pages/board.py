@@ -5,7 +5,7 @@ from __future__ import annotations
 import time
 from functools import partial
 
-from PySide6.QtCore import QPoint
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -31,6 +31,7 @@ from . import Page, PageSpec
 from .sounds import DragHandle
 
 PREVIEW_EVERY_S = 0.5
+SLIDE_MS = 160
 _BAR_NAMES = {"blocks": "█████░░░░░", "squares": "▮▮▮▮▮▯▯▯▯▯", "dots": "●●●●●○○○○○",
               "line": "━━━━━─────"}
 
@@ -51,6 +52,9 @@ class BoardPreview(ChatboxBubble):
 class LineRow(QWidget):
     def __init__(self, page: BoardPage, text: str) -> None:
         super().__init__(page.lines_box)
+        self.slide = QPropertyAnimation(self, b"pos", self)     # 换顺序时滑过去
+        self.slide.setDuration(SLIDE_MS)
+        self.slide.setEasingCurve(QEasingCurve.Type.OutCubic)
         row = QHBoxLayout(self)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(6)
@@ -152,7 +156,7 @@ class BoardPage(Page):
         self.seconds.setKeyboardTracking(False)
         self.seconds.valueChanged.connect(lambda v: self._set_field("seconds", float(v)))
         form.add_row("每页停留", self.seconds, stretch=False)
-        form.spin("board_resume_s", "说完话后恢复", 3, 600, 1, unit="秒")
+        form.spin("board_resume_s", "说完话后自动恢复", 3, 600, 1, unit="秒")
         self.bar_box = Combo(options)
         for key, sample in _BAR_NAMES.items():
             self.bar_box.addItem(sample, key)
@@ -292,14 +296,28 @@ class BoardPage(Page):
 
     def drag(self, row: LineRow, global_y: int) -> None:
         y = self.lines_box.mapFromGlobal(QPoint(0, global_y)).y()
-        target = sum(1 for other in self.rows
-                     if other is not row and other.geometry().center().y() < y)
+        # 按格子算目标位置：别的行还在滑的时候拿它们的坐标会来回跳
+        step = row.height() + self.lines.spacing()
+        target = max(0, min(len(self.rows) - 1, y // step))
         old = self.rows.index(row)
-        if target != old:
-            self.rows.insert(target, self.rows.pop(old))
-            self.lines.removeWidget(row)
-            self.lines.insertWidget(target, row)
-            self.lines.activate()
+        if target == old:
+            return
+        before = {other: other.pos() for other in self.rows}
+        for other in self.rows:
+            other.slide.stop()
+        self.rows.insert(target, self.rows.pop(old))
+        self.lines.removeWidget(row)
+        self.lines.insertWidget(target, row)
+        self.lines.invalidate()
+        self.lines.activate()
+        row.raise_()
+        for other, start in before.items():
+            end = other.pos()
+            if end != start:
+                other.move(start)
+                other.slide.setStartValue(start)
+                other.slide.setEndValue(end)
+                other.slide.start()
 
     def variables_menu(self, row: LineRow) -> QMenu:
         menu = QMenu(self)

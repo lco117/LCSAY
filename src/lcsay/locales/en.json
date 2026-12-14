@@ -1779,7 +1779,6 @@
  "启用气泡看板": "Enable bubble board",
  "在下面写点什么": "Write something below",
  "每页停留": "Seconds per page",
- "说完话后恢复": "Return after speaking",
  "进度条样式": "Progress bar style",
  "分隔线样式": "Divider style",
  "看板上的内容周围的人都看得到。": "People around you can see what is on the board.",
@@ -1831,5 +1830,8 @@
  "世界名": "World name",
  "房间人数": "Players in room",
  "翻译成的语言": "Target language",
- "今天说了几句": "Sentences today"
+ "今天说了几句": "Sentences today",
+ "说完话后自动恢复": "Return automatically after speaking",
+ "打开后，不说话翻译时聊天框里一直显示下面写的内容，周围的人都看得到。行尾的 {} 按钮插入时间、歌名、电脑状态这些会自己变的值；拿不到的显示「—」。可以做几套看板，每套几页轮流显示。": "While you are not speaking, the chatbox keeps showing what you write below, and people around you can see it. The {} button at the end of a line inserts values that update by themselves, such as time, song title or PC status; unavailable ones show “—”. You can keep several boards, each with rotating pages.",
+ "说话翻译时看板让开。翻译完过了这么多秒没有新内容，看板自动回到聊天框。": "The board steps aside while your speech is translated. After this many seconds with nothing new, it returns to the chatbox automatically."
 }

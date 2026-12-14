@@ -1779,7 +1779,6 @@
  "启用气泡看板": "Activar tablón de burbuja",
  "在下面写点什么": "Escribe algo abajo",
  "每页停留": "Duración por página",
- "说完话后恢复": "Volver tras hablar",
  "进度条样式": "Estilo de barra",
  "分隔线样式": "Estilo de separador",
  "看板上的内容周围的人都看得到。": "Las personas cercanas ven el tablón.",
@@ -1831,5 +1830,8 @@
  "世界名": "Nombre del mundo",
  "房间人数": "Jugadores en la sala",
  "翻译成的语言": "Idioma de destino",
- "今天说了几句": "Frases de hoy"
+ "今天说了几句": "Frases de hoy",
+ "说完话后自动恢复": "Volver automáticamente tras hablar",
+ "打开后，不说话翻译时聊天框里一直显示下面写的内容，周围的人都看得到。行尾的 {} 按钮插入时间、歌名、电脑状态这些会自己变的值；拿不到的显示「—」。可以做几套看板，每套几页轮流显示。": "Mientras no hablas, el chatbox muestra lo que escribas abajo y la gente cercana lo ve. El botón {} al final de una línea inserta valores que se actualizan solos, como la hora, la canción o el estado del PC; los no disponibles salen como «—». Puedes tener varios tablones con páginas que rotan.",
+ "说话翻译时看板让开。翻译完过了这么多秒没有新内容，看板自动回到聊天框。": "El tablón se aparta mientras se traduce lo que dices. Si pasan estos segundos sin nada nuevo, vuelve solo al chatbox."
 }
