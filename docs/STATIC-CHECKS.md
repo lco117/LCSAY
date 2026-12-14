@@ -98,7 +98,7 @@ text=tr("三个热键各自独立。点「录制」按一次组合键，或者�
 
 `[tool.mypy] files` 是一份**欠债台账**：只有列进去的模块被检查。整个界面层
 `src/lcsay/ui/` 在名单里（新代码从第一天起就过类型检查）；其余还没清干净的模块
-（`engine.py`、`translator.py`、`settings.py`、`audio_loop.py` 等）按错误数逐个清。
+（`settings.py`、`incr.py`、`audio_loop.py` 等）按错误数逐个清。
 
 清完一个模块的正确姿势：
 

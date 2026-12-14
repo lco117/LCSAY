@@ -86,7 +86,7 @@ filterwarnings = ["ignore::DeprecationWarning"]
 
 
 [tool.coverage.run]
-# 只统计本包；分支覆盖才看得出 engine.py 里没走过的 if/except。
+# 只统计本包；分支覆盖才看得出引擎里没走过的 if/except。
 source = ["lcsay"]
 branch = true
 
@@ -194,6 +194,10 @@ files = [
     "src/lcsay/tts_route.py",
     "src/lcsay/tts_voices.py",
     "src/lcsay/vr",
+    "src/lcsay/engine",
+    "src/lcsay/translator.py",
+    "src/lcsay/translator_llm.py",
+    "src/lcsay/translator_net.py",
 ]
 
 # 被 import 的模块照样解析（类型能传过来），但不报它们的错 ——

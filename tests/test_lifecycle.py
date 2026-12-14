@@ -121,8 +121,8 @@ class DeadMic:
 
 
 def test_unplugged_mic_stops_recording_with_a_message(monkeypatch):
-    monkeypatch.setattr("lcsay.engine.MicStream", DeadMic)
-    monkeypatch.setattr("lcsay.engine.MIC_STALL_S", 0.3)
+    monkeypatch.setattr("lcsay.engine.mic.MicStream", DeadMic)
+    monkeypatch.setattr("lcsay.engine.mic.MIC_STALL_S", 0.3)
     events: list[tuple[str, dict]] = []
     settings = _settings()
     engine = Engine(lambda: settings, on_event=lambda n, p: events.append((n, p)))
@@ -140,7 +140,7 @@ def test_unplugged_mic_stops_recording_with_a_message(monkeypatch):
 
 
 def test_begin_is_refused_while_previous_take_is_finishing(monkeypatch):
-    monkeypatch.setattr("lcsay.engine.MicStream", DeadMic)
+    monkeypatch.setattr("lcsay.engine.mic.MicStream", DeadMic)
     engine = Engine(lambda: _settings())
     engine.asr = BusyAsr()
     engine.phase = PHASE_FINALIZING

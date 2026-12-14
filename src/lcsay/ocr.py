@@ -23,6 +23,7 @@ import math
 import threading
 import time
 from dataclasses import dataclass, field
+from pathlib import Path
 
 import numpy as np
 
@@ -409,7 +410,7 @@ def _union(boxes: list[Box]) -> Box:
 class OcrEngine:
     """两个 ONNX 会话：检测找框，识别读字。线程安全用一把锁（onnx 会话可并发但没必要）。"""
 
-    def __init__(self, det_path: str, rec_path: str, charset: list[str],
+    def __init__(self, det_path: str | Path, rec_path: str | Path, charset: list[str],
                  det_limit: int = 960, threads: int = 0,
                  providers: list[str] | None = None) -> None:
         import onnxruntime as ort

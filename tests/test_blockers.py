@@ -108,7 +108,7 @@ def test_failed_load_leaves_error_state(monkeypatch, tmp_path):
     def boom(*_a, **_kw):
         raise RuntimeError("no vulkan device")
 
-    monkeypatch.setattr("lcsay.engine.build_asr", boom)
+    monkeypatch.setattr("lcsay.engine.models.build_asr", boom)
     engine = Engine(lambda: _quiet_settings(asr_backend="vulkan"))
     with pytest.raises(EngineError, match="no vulkan device"):
         engine.load()

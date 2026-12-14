@@ -1,0 +1,223 @@
+"""VRChat 气泡：发送、边说边翻、手动修正、「正在输入」。"""
+
+from __future__ import annotations
+
+import copy
+import time
+from typing import Any
+
+from .. import rules
+from ..bubble_edit import MIN_GAP_S as EDIT_MIN_GAP_S
+from ..bubble_edit import BubbleEdit
+from ..chunking import format_pair
+from ..incr import HELD
+from ..outputs import (
+    CHATBOX_INPUT,
+    MAX_CHARS,
+    ChatboxSender,
+    OscConfig,
+    live_text,
+)
+from ..settings import ENGINE_LOCAL, ENGINE_VOLC
+from ._base import EngineBase
+from ._common import EDIT_JOIN_S, LIVE_KEEP_S, PARTIAL_TIMEOUT_S, log
+
+
+class ChatboxMixin(EngineBase):
+    def _send_chatbox(self, text: str, min_interval: float,
+                      channel: str = "mic", src: str | None = None,
+                      token: object = None, line: int | None = None,
+                      page: int = 1, pages: int = 1,
+                      sources: tuple[str, ...] = ()) -> Any:
+        """发一条 chatbox，并把**实际发出去的报文**以 dict 交回去。
+
+        返回的就是 VRChat 侧看到的那一包：地址 `/chatbox/input`，参数
+        `[文本, 立即发送, 提示音]`。文本可能已被截到 144 字上限，所以记的是
+        发送后的结果，不是调用时想发的内容 —— 界面上「chatbox」那一列要的是
+        前者。OSC 关着 / 发送失败时返回 None。
+        """
+        s = self.settings()
+        if channel != "mic":
+            # 扬声器通道 / 屏幕文字不进 VRChat 气泡：气泡是给别人看的，
+            # 把别人的话或界面文字再贴进气泡没有意义，144 字上限也挤不下。
+            # 这两条通道的去处是屏幕上的固定窗口。
+            # 原句跟着译文走：窗口按它把译文挂到对应的那一行下面
+            meta: dict = {"channel": channel}
+            if src is not None:
+                meta["src"] = src
+            if token is not None:
+                meta["token"] = token
+            if line:
+                meta["line"] = line
+            roman = self._roman(text, channel)
+            if roman:
+                meta["roman"] = roman
+            source_roman = self._source_roman(src, channel) if src else ""
+            if source_roman:
+                meta["src_roman"] = source_roman
+            if (roman or source_roman) and s.annotate_inline:
+                meta["roman_inline"] = True
+            self.router.deliver(channel, text, meta)
+            return None
+        if self.router.has("mic"):
+            # 额外的输出端（见 router.OutputSink）：不依赖 OSC 开没开，没人登记就一点开销都没有
+            meta = {"channel": "mic"}
+            if src is not None:
+                meta["src"] = src
+            self.router.deliver("mic", text, meta)
+        if not s.osc_enabled:
+            return None
+        sender = self._sender(s)
+        sender.wait_turn(min_interval)
+        if self._edit is not None and self._edit.active:
+            return HELD
+        sent = sender.send(text)
+        self.stats.record_osc()
+        if not sent:
+            return None
+        self._screen = (sent, time.monotonic())
+        # 长句翻页时整句发完才有 published；界面上的气泡要跟着每一页换
+        self.emit("chatbox_page", {"text": sent, "page": page, "pages": pages,
+                                   "sources": list(sources)})
+        return {
+            "ts": time.time(),
+            "address": CHATBOX_INPUT,
+            "args": [sent, True, bool(s.play_sound)],
+        }
+
+    # ---------- 边说边翻 ----------
+    def offer_partial(self, channel: str, stable: str, tentative: str) -> None:
+        s = self.settings()
+        if s.engine == ENGINE_VOLC and (channel != "mic" or s.translate_enabled):
+            self.get_translator(self._incr._variant_for(channel) or s).preconnect()
+        if s.engine == ENGINE_LOCAL and not self._local_ready.is_set():
+            return                                  # 半句不值得排队等模型
+        on = s.speaker_partial_translate if channel == "speaker" else s.partial_translate
+        if on and (channel != "mic" or s.translate_enabled):
+            self._partial.offer(channel, stable, tentative)
+
+    def finish_partial(self, channel: str) -> None:
+        self._partial.finish(channel)
+        if channel == "mic":
+            self._partial_dst = self._partial_src = ""
+
+    def _translate_partial(self, channel: str, text: str) -> str | None:
+        """半句的翻译：单独一个翻译器实例，时限短，不影响定稿那条路。"""
+        s = copy.copy(self._incr._variant_for(channel) or self.settings())
+        s.timeout_s = min(float(s.timeout_s), PARTIAL_TIMEOUT_S)
+        translator = self.get_translator(s, purpose="partial")
+        translator.deadline = time.monotonic() + s.timeout_s
+        result = translator.translate_window(text)
+        return result[1] if result else None
+
+    def _on_partial_translation(self, channel: str, src: str, dst: str) -> None:
+        if channel == "mic":
+            self._partial_dst = dst
+            self.show_live_asr(self._partial_src or src)
+        self.emit("partial_translation", {"channel": channel, "src": src, "dst": dst})
+
+    def show_live_asr(self, partial: str) -> None:
+        """麦克风还在说（开了边说边翻）：把「半句译文 (正在说的原文)」刷进气泡，两边一起更新。"""
+        s = self.settings()
+        self._partial_src = partial
+        if self._incr.unsent():
+            return                                  # 前面的话还在排队：半句不许插到它们前头
+        draft = self._partial_dst if s.partial_translate else ""
+        if draft and getattr(s, "rules_enabled", False):
+            # 半句也会发进气泡，同样过一遍规则，免得不该发的先露出来
+            plan = rules.plan(rules.clean(s.rules), partial)
+            draft, partial = plan.finish(draft) or "", plan.src
+        if not partial.strip() or not draft:
+            self.emit("chatbox_live", {"text": ""})       # 气泡里这会儿不放识别内容
+            return
+        if self._edit is not None and self._edit.active:
+            return
+        sent, at = self._screen
+        age = time.monotonic() - at
+        above = sent if sent and age < LIVE_KEEP_S else ""
+        pair = format_pair(draft, partial.strip(), bool(s.show_source), "",
+                           bool(getattr(s, "source_first", False)))
+        text = live_text(pair, above, ellipsis=False)
+        if above and not text.startswith(above) and age < float(s.min_interval_s):
+            return                          # 放不下上一条译文时，先让它停够时间再盖掉
+        shown = text[:MAX_CHARS]
+        # 首页气泡放的就是发给 VRChat 的这一串字，一个字符都不差（OSC 关着时就是「本来会发」的）
+        if not s.osc_enabled or self._sender(s).live(text):
+            self.emit("chatbox_live", {"text": shown})
+
+    def clear_chatbox(self) -> None:
+        """清掉 VRChat 头顶的气泡。正在修正的那次按删空收尾，别把原文又发回去。"""
+        self.end_bubble_edit("")
+        self._incr.forget_bubble()
+        self._partial_dst = self._partial_src = ""
+        s = self.settings()
+        if s.osc_enabled:
+            self._sender(s).clear()
+        self._screen = ("", 0.0)
+
+    # ---------- 手动修正气泡 ----------
+    def begin_bubble_edit(self, text: str) -> None:
+        """开始改屏幕上那条：麦克风道的新结果先扣住，改的内容持续刷到 chatbox。"""
+        old = self._edit
+        if old is not None:
+            old.finish(old.text)
+            old.join(EDIT_JOIN_S)
+        self._incr.hold()
+
+        def send(content: str) -> None:
+            s = self.settings()
+            if s.osc_enabled:
+                sender = self._sender(s)
+                sender.wait_turn(EDIT_MIN_GAP_S)
+                if content.strip():
+                    sender.refresh(content)
+                else:
+                    sender.clear()
+
+        def done(content: str, timed_out: bool) -> None:
+            if not content.strip():
+                self._partial_dst = self._partial_src = ""
+                self._screen = ("", 0.0)
+            if self._edit is edit:
+                self._incr.release()
+            self.emit("bubble_edit_done", {"text": content, "timed_out": timed_out})
+
+        edit = self._edit = BubbleEdit(text, send, done)
+
+    def update_bubble_edit(self, text: str) -> None:
+        if self._edit is not None:
+            self._edit.update(text)
+
+    def end_bubble_edit(self, text: str | None) -> None:
+        if self._edit is not None:
+            self._edit.finish(text)
+
+    def _typing(self, active: bool) -> None:
+        """点亮/熄灭 chatbox 的「正在输入」提示。
+
+        提前点亮（ASR 一出字就发）能让玩家先看到一个提示气泡，而不是盯着空白等
+        翻译回来。两个开关：osc_enabled（总闸）+ typing_indicator（独立开关）。
+        同一个状态重复发是幂等的，但这里还是记了 _typing_lit，避免每句都发一包。
+        """
+        s = self.settings()
+        if not (s.osc_enabled and bool(getattr(s, "typing_indicator", True))):
+            return
+        if bool(active) == self._typing_lit:
+            return
+        try:
+            self._sender(s).typing(bool(active))
+            self._typing_lit = bool(active)
+        except Exception as exc:                # 提示发不出去不能连累主链路  # noqa: BLE001
+            log.debug("typing 指示发送失败：%s", exc)
+
+    def set_typing(self, active: bool) -> None:
+        """打字框里有没有字：让对方看到「正在输入」。"""
+        self._typing(active)
+
+    def _sender(self, s) -> ChatboxSender:
+        key = (s.osc_host, int(s.osc_port), bool(s.play_sound))
+        if self._osc is None or self._osc_key != key:
+            self._osc = ChatboxSender(OscConfig(host=s.osc_host, port=int(s.osc_port),
+                                                play_sound=bool(s.play_sound)))
+            self._osc_key = key
+        return self._osc

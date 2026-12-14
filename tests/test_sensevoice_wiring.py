@@ -117,7 +117,7 @@ def test_engine_loads_sensevoice_not_qwen(home, monkeypatch):
         raise AssertionError("选了 SenseVoice 不该构建 Qwen3-ASR")
 
     monkeypatch.setattr("lcsay.sensevoice.SenseVoiceASR", FakeSV)
-    monkeypatch.setattr("lcsay.engine.build_asr", no_qwen)
+    monkeypatch.setattr("lcsay.engine.models.build_asr", no_qwen)
     monkeypatch.setattr("lcsay.sensevoice_models.model_path", lambda: home / "sv")
     engine = Engine(lambda: _settings(asr_backend="sensevoice", hotword_enabled=True,
                                       hotwords="小绫"))

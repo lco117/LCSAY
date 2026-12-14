@@ -91,7 +91,8 @@ def test_session_paste_has_only_my_words_and_waits_for_the_queue(monkeypatch):
                          mode="ptt", live_caption=False)
     engine = Engine(lambda: settings)
     pasted: list[str] = []
-    monkeypatch.setattr("lcsay.engine.paste_text", lambda text, **_kw: pasted.append(text) or True)
+    monkeypatch.setattr("lcsay.engine.publish.paste_text",
+                        lambda text, **_kw: pasted.append(text) or True)
     monkeypatch.setattr(engine.stats, "save", lambda: None)
     monkeypatch.setattr(engine._history, "append", lambda *_a: None)
     translator = FakeTranslator(delay=0.5)

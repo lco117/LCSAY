@@ -4,8 +4,8 @@ from __future__ import annotations
 
 import pytest
 
-from lcsay import engine as engine_module
 from lcsay.engine import Engine
+from lcsay.engine import publish as engine_module
 from lcsay.settings import Settings
 
 
