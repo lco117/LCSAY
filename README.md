@@ -136,6 +136,8 @@ VR shortcuts: every trigger zone is drawn on a 3D figure wearing a headset; drag
 - **Small** — ~40 MB installer; about 100 MB of RAM before the model loads; runs on CPU if the game needs the GPU.
 - **Your chatbox, your way** — translation only or with the original; new lines, spaces or run-on;
   pinyin for Chinese, romaji or kana for Japanese; "typing…" indicator.
+- **Bubble board** (off by default) — keep your own text in the chatbox while idle, with time, now playing,
+  CPU / GPU / memory, world and player count; several boards with rotating pages, and it steps aside when you talk.
 - **Hands-free in game** — VRChat mute sync by default: unmute to talk, mute to stop; or switch to
   hotkey toggle or push-to-talk (mouse side buttons work).
 - **Translation style** — as is, tactful, catgirl, tsundere, or your own; only the translation changes.
@@ -217,7 +219,6 @@ Edge online recognition. Translation: Index-Translate (free endpoint or optional
 
 ## Roadmap
 
-Next: a **glossary** for translations.
 Known limits: Windows only; SteamVR features are experimental; the default translation endpoint needs a network and is a free public
 service; Chinese is the best-tuned source language.
 

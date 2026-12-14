@@ -106,6 +106,29 @@ switches everything. Up to 20 scenes.
 - **Other ways to switch**: “Scenes” in the tray menu, `Shift+Alt+S` for the next one, or the VR shortcut action “Switch
   to the next scene”. The last two also show the scene name on the overlay.
 
+### Bubble board: keep your own text in the chatbox while idle
+
+For an "AFK" note, the song you are playing or your PC specs, turn on the switch on the **Bubble board** page
+(off by default; the button at the top right of the bubble card on Home toggles it too). A large preview sits on top;
+write line by line below it and drag to reorder.
+
+- **Insert variables** with the `{ }` button at the end of a line: time (clock, date, time away, time online, countdown),
+  music now playing (title, artist, position, progress bar), PC status (CPU, memory, GPU load and model, GPU temperature),
+  VRChat / LCSAY (world name, players, both languages, sentences today) and a divider line.
+- **Unavailable values show `—`**, for example the title when nothing is playing, or GPU temperature on non-NVIDIA cards.
+  CPU temperature is not read. World name and player count need the room list (Speaker channel page, off by default).
+- **Several boards, several pages:** up to 20 boards with up to 10 rotating pages each; the time per page is adjustable.
+  A page holds 9 lines / 144 characters.
+- **Speech comes first:** the board steps aside when you talk and returns after the chatbox has been idle for a while
+  (15 seconds by default).
+- **Scenes** remember whether the board is on and which one is selected.
+- **Sharing:** "Copy as text" turns a board into a snippet; your friend imports it from the clipboard.
+
+People around you can see the board, so think before showing your world or song. It is cleared when you turn it off
+or quit the app.
+
+![Bubble board](assets/ui-dark-board-en.png)
+
 ### Trigger modes
 
 | Trigger | Start and stop |

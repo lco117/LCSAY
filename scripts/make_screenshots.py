@@ -74,7 +74,8 @@ SHOTS = {
              ("about", "ui-dark-model.png"), ("hotwords", "ui-dark-hotwords.png"),
              ("ocr", "ui-dark-ocr.png"), ("vr", "ui-dark-vr.png"),
              ("speaker", "ui-dark-speaker.png"), ("interpret", "ui-dark-interpret.png"),
-             ("sounds", "ui-dark-sounds.png"), ("pet", "ui-dark-pet.png")],
+             ("sounds", "ui-dark-sounds.png"), ("pet", "ui-dark-pet.png"),
+             ("board", "ui-dark-board.png")],
     "light": [("home", "ui-light.png"), ("home", "ui-light-table.png"),
               ("stats", "ui-light-stats.png"), ("asr", "ui-light-asr.png"),
               ("output", "ui-light-output.png"), ("about", "ui-light-model.png")],
@@ -213,6 +214,34 @@ def _seed_scenes(ctx, lang: str) -> None:
     ctx.scenes.switch(s.scenes[0]["id"])
 
 
+#: 气泡看板页的示例内容：界面语言 -> (名字, 挂机语, 已挂)
+BOARDS = {"zh": ("挂机", "正在挂机，有事请留言~", "已挂"),
+          "ja": ("離席", "離席中です。メッセージを残してね～", "離席"),
+          "ko": ("자리 비움", "자리 비움 중이에요~", "경과"),
+          "de": ("Abwesend", "Bin gerade weg~", "weg seit"),
+          "es": ("Ausente", "Estoy ausente~", "fuera"),
+          "ru": ("Отошёл", "Я отошёл~", "нет уже"),
+          "en": ("AFK", "I'm AFK, leave a message~", "away")}
+#: 看板变量的示例值：不读本机硬件，也不把正在听的歌拍进去
+BOARD_VALUES = {"song": "Night Drive", "artist": "Sample Band", "song_time": "1:24/3:36",
+                "song_bar": 0.39, "cpu": "23%", "cpu_bar": 0.23, "gpu": "61%", "gpu_bar": 0.61,
+                "gpu_name": "RTX 4070", "gpu_temp": "64℃"}
+
+
+def _seed_board(ctx, lang: str) -> None:
+    from lcsay import board
+
+    name, idle, away = BOARDS.get(lang, BOARDS["en"])
+    item = board.create(name, [[idle, "{time} · " + away + " {afk}", "{line}",
+                                "♪ {song} - {artist}", "CPU {cpu_bar} {cpu}",
+                                "GPU {gpu_bar} {gpu}"], ["{gpu_name} {gpu_temp}"]])
+    item["bar"] = "squares"                 # 默认的 ░ 在桌面字体下发虚
+    ctx.settings.boards, ctx.settings.board_current = [item], item["id"]
+    assert ctx.board is not None
+    ctx.board._timer.stop()                 # 截图时不往本机的 VRChat 发东西
+    ctx.board.sources.values = lambda: dict(BOARD_VALUES)
+
+
 def _settings(lang: str):
     from lcsay.settings import HOTWORD_EXAMPLE, Settings
 
@@ -315,6 +344,7 @@ def main() -> int:
         print(f"write {target.name}  {target.stat().st_size / 1024:.1f} KB")
 
     _seed_scenes(shell.ctx, args.lang)
+    _seed_board(shell.ctx, args.lang)
     assert shell.ctx.session is not None
     start = time.time() - 45 * len(ROWS)
     for index, (src, dst, stt, translate) in enumerate(ROWS):
@@ -329,6 +359,7 @@ def main() -> int:
     shell.ctx.engine.tts.status = ("ok", "CABLE Input (VB-Audio Virtual Cable)")
 
     def page(key: str, live: bool = False) -> None:
+        shell.ctx.settings.board_enabled = key == "board"      # 只在这一页开着
         window.show_page_key(key)
         shell.ctx.flash("")             # 截图里不要出现本机环境的提示
         if key == "home":               # live：气泡里正在出字；否则停着上一条发出去的
