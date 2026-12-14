@@ -16,6 +16,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
               "speaker_source_lang", "speaker_target_lang")),
     ("译文格式", ("translate_enabled", "show_source", "source_first", "output_style")),
     ("气泡", ("osc_enabled",)),
+    ("气泡看板", ("board_enabled", "board_current")),
     ("朗读", ("tts_enabled", "tts_engine", "tts_voice", "tts_edge_voice", "tts_fish_ref",
               "tts_fish_model", "tts_rate", "tts_volume", "tts_target_lang",
               "tts_learning_mode", "tts_to_others", "tts_monitor")),

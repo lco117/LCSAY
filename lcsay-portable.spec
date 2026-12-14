@@ -55,6 +55,7 @@ hiddenimports += [
     "winrt.system",
     "winrt.windows.foundation",
     "winrt.windows.foundation.collections",
+    "winrt.windows.media.control",
     "winrt.windows.media.speechsynthesis",
     "winrt.windows.storage.streams",
     "openvr",

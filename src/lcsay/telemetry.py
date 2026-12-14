@@ -150,6 +150,7 @@ def describe_settings(settings) -> dict:
         "live_asr": settings.partial_translate, "bilingual": settings.second_lang_enabled,
         "vrc_room": settings.vrchat_roster_enabled,
         "vrc_events": settings.vrchat_roster_enabled and settings.vrchat_events_enabled,
+        "board": settings.board_enabled,
     }
     return {
         "asrBackend": settings.asr_backend, "uiLang": settings.ui_lang,

@@ -1,4 +1,4 @@
-"""十六个页面。顺序：首页 / 会话历史 / 统计，然后是识别与翻译、显示与发送、软件三组。"""
+"""十七个页面。顺序：首页 / 会话历史 / 统计，然后是识别与翻译、显示与发送、软件三组。"""
 
 from __future__ import annotations
 
@@ -34,6 +34,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("ocr", "ocr", "屏幕翻译", RECOGNIZE_GROUP),
     PageSpec("translate", "translate", "翻译服务", RECOGNIZE_GROUP),
     PageSpec("output", "output", "发送与悬浮条", SEND_GROUP),
+    PageSpec("board", "board", "气泡看板", SEND_GROUP),
     PageSpec("annotate", "annotate", "注音", SEND_GROUP),
     PageSpec("vr", "vr", "VR 头显", SEND_GROUP),
     PageSpec("pet", "pet", "译译", SEND_GROUP),
@@ -53,7 +54,7 @@ def page_index(key: str) -> int:
 #: 设置类页面的内容最宽这么多（像素），窗口再宽就居中，控件不至于挤在左边一小条
 CONTENT_MAX_W = 860
 NARROW_PAGES = frozenset({"asr", "speaker", "interpret", "hotwords", "ocr", "translate",
-                          "output", "annotate", "vr", "pet", "sounds", "about"})
+                          "output", "board", "annotate", "vr", "pet", "sounds", "about"})
 #: 带表格和图表的页面放得宽一些；会话历史自己按这个宽度留边（它不是滚动页）
 WIDE_MAX_W = 1100
 WIDE_PAGES = frozenset({"home", "stats"})
@@ -236,6 +237,10 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .vr import VrPage
 
         return VrPage(ctx, spec, parent)
+    if spec.key == "board":
+        from .board import BoardPage
+
+        return BoardPage(ctx, spec, parent)
     if spec.key == "annotate":
         from .annotate import AnnotatePage
 

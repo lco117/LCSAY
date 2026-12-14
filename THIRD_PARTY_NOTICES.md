@@ -23,7 +23,7 @@
 | edge-tts | 7.4.2 | LGPL-3.0（部分文件 MIT） | 朗读的 Edge 引擎 |
 | aiohttp 及其依赖（multidict、yarl、frozenlist、propcache、aiosignal、aiohappyeyeballs、attrs）、tabulate | 见锁文件 | Apache-2.0 / MIT | edge-tts 的依赖 |
 | miniaudio（Python 绑定）与 cffi、pycparser | 1.73 | MIT / BSD-3-Clause | 解码 Edge 返回的 MP3 |
-| winrt-runtime 及 winrt-Windows.*（pywinrt） | 4.2.1 / 10.0.28000 | MIT | 朗读：调用 Windows 自带语音 |
+| winrt-runtime 及 winrt-Windows.*（pywinrt） | 4.2.1 / 10.0.28000 | MIT | 朗读：调用 Windows 自带语音；气泡看板：读正在播放的音乐 |
 | PyInstaller | 6.22.3 | GPL-2.0 with exception | 打包 exe（构建期工具，不进入运行时依赖树） |
 
 `silero_vad_v4.onnx` 取自 silero-vad v4 的官方 ONNX 导出（MIT），

@@ -1,0 +1,440 @@
+"""气泡看板页：大号气泡预览，下面按页按行编辑。关着时这一页只有开关。"""
+
+from __future__ import annotations
+
+import time
+from functools import partial
+
+from PySide6.QtCore import QPoint
+from PySide6.QtWidgets import (
+    QApplication,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QMenu,
+    QToolButton,
+    QVBoxLayout,
+    QWidget,
+)
+
+from ... import board
+from ...i18n import tr
+from .. import icons
+from ..board_ctl import BoardController
+from ..context import AppContext
+from ..forms import Card, FormBuilder, hbox
+from ..history.common import icon_button
+from ..widgets.chatbox import ChatboxBubble
+from ..widgets.controls import Combo, DoubleSpinBox
+from ..widgets.scene_bar import ask_name
+from . import Page, PageSpec
+from .sounds import DragHandle
+
+PREVIEW_EVERY_S = 0.5
+_BAR_NAMES = {"blocks": "█████░░░░░", "squares": "▮▮▮▮▮▯▯▯▯▯", "dots": "●●●●●○○○○○",
+              "line": "━━━━━─────"}
+
+
+class BoardPreview(ChatboxBubble):
+    """首页那只气泡的大号版本，只看不改。"""
+
+    box_h, box_max_w, fonts = 270, 520, (22, 20, 18, 16, 15, 14, 13, 12, 11)
+
+    def show_text(self, text: str) -> None:
+        self.state.message = (text, 1, 1, "") if text else None
+        self._sync()
+
+    def _clickable(self, point) -> bool:
+        return False
+
+
+class LineRow(QWidget):
+    def __init__(self, page: BoardPage, text: str) -> None:
+        super().__init__(page.lines_box)
+        row = QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(6)
+        self.grip = DragHandle(lambda _y: None, partial(page.drag, self), page.commit_lines, self)
+        row.addWidget(self.grip)
+        self.edit = QLineEdit(text, self)
+        self.edit.setMaxLength(board.MAX_CHARS)
+        self.edit.textChanged.connect(lambda _t: page.commit_lines())
+        row.addWidget(self.edit, 1)
+        self.insert = icon_button("braces", tr("插入变量"), self)
+        self.insert.clicked.connect(lambda _c=False: page.open_variables(self))
+        row.addWidget(self.insert)
+        self.remove = icon_button("close", tr("删除这一行"), self)
+        self.remove.clicked.connect(lambda _c=False: page.remove_line(self))
+        row.addWidget(self.remove)
+
+
+class BoardPage(Page):
+    def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
+        super().__init__(ctx, spec, parent=parent)
+        self.controller = ctx.board or BoardController(ctx, self)
+        self.page_index = 0
+        self.rows: list[LineRow] = []
+        self._loading = False
+        self._previewed = 0.0
+        self._armed = ""                      # 等第二下确认的删除：board / page
+        self._icons: list[tuple[QToolButton, str]] = []
+        self._build()
+        ctx.settings_changed.connect(self._on_setting)
+        ctx.scene_applied.connect(self.reload)
+        ctx.theme_changed.connect(self._repaint_icons)
+        self._apply_visibility()
+
+    # ---------- 搭界面 ----------
+    def _button(self, icon: str, tip: str, slot, parent: QWidget) -> QToolButton:
+        button = icon_button(icon, tip, parent)
+        self._icons.append((button, icon))
+        button.clicked.connect(lambda _c=False: slot())
+        return button
+
+    def _build(self) -> None:
+        head = Card(parent=self)
+        head_form = FormBuilder(self.ctx, head.grid, head)
+        self.enable_switch = head_form.check("board_enabled", "启用气泡看板",
+                                             on_change=lambda _v: self._toggled())
+        self.body.addWidget(head)
+
+        preview = Card(parent=self)
+        form = FormBuilder(self.ctx, preview.grid, preview)
+        self.preview = BoardPreview("在下面写点什么", preview)
+        form.add_full(self.preview)
+        self.note = form.hint("")
+        self.body.addWidget(preview)
+
+        editor = Card(parent=self)
+        column = QVBoxLayout()
+        column.setSpacing(10)
+        editor.grid.addLayout(column, 0, 0, 1, 2)
+        self.board_box = Combo(editor)
+        self.board_box.setMinimumWidth(220)
+        self.board_box.currentIndexChanged.connect(self._pick)
+        self.delete_board_button = self._button("trash", tr("删除这套看板"),
+                                                self._delete_board, editor)
+        column.addLayout(hbox(
+            self.board_box,
+            self._button("plus", tr("新建看板"), self._new_board, editor),
+            self._button("pencil", tr("改名"), self._rename_board, editor),
+            self._button("copy", tr("复制一套"), self._copy_board, editor),
+            self.delete_board_button,
+            -1,
+            self._button("import", tr("从剪贴板导入"), self._import, editor),
+            self._button("export", tr("复制成文字分享"), self._export, editor)))
+
+        self.page_label = QLabel("", editor)
+        self.prev_button = self._button("left", tr("上一页"), partial(self._turn, -1), editor)
+        self.next_button = self._button("right", tr("下一页"), partial(self._turn, 1), editor)
+        self.add_page_button = self._button("plus", tr("加一页"), self._add_page, editor)
+        self.delete_page_button = self._button("trash", tr("删除这一页"),
+                                               self._delete_page, editor)
+        column.addLayout(hbox(self.prev_button, self.page_label, self.next_button, -1,
+                              self.add_page_button, self.delete_page_button))
+
+        self.lines_box = QWidget(editor)
+        self.lines = QVBoxLayout(self.lines_box)
+        self.lines.setContentsMargins(0, 0, 0, 0)
+        self.lines.setSpacing(6)
+        column.addWidget(self.lines_box)
+        self.add_line_button = self._button("plus", tr("加一行"), self.add_line, editor)
+        column.addLayout(hbox(self.add_line_button, -1))
+        self.body.addWidget(editor)
+
+        options = Card(parent=self)
+        form = FormBuilder(self.ctx, options.grid, options)
+        self.seconds = DoubleSpinBox(options)
+        self.seconds.setRange(3, 120)
+        self.seconds.setDecimals(0)
+        self.seconds.setSuffix(" " + tr("秒"))
+        self.seconds.setFixedWidth(110)
+        self.seconds.setKeyboardTracking(False)
+        self.seconds.valueChanged.connect(lambda v: self._set_field("seconds", float(v)))
+        form.add_row("每页停留", self.seconds, stretch=False)
+        form.spin("board_resume_s", "说完话后恢复", 3, 600, 1, unit="秒")
+        self.bar_box = Combo(options)
+        for key, sample in _BAR_NAMES.items():
+            self.bar_box.addItem(sample, key)
+        self.bar_box.currentIndexChanged.connect(
+            lambda _i: self._set_field("bar", self.bar_box.currentData()))
+        form.add_row("进度条样式", self.bar_box, stretch=False)
+        self.divider_box = Combo(options)
+        for key, sample in board.DIVIDERS.items():
+            self.divider_box.addItem(sample, key)
+        self.divider_box.currentIndexChanged.connect(
+            lambda _i: self._set_field("divider", self.divider_box.currentData()))
+        form.add_row("分隔线样式", self.divider_box, stretch=False)
+        form.hint("看板上的内容周围的人都看得到。")
+        self.body.addWidget(options)
+        self.details = (preview, editor, options)
+        self.body.addStretch(1)
+
+    # ---------- 状态 ----------
+    def _item(self) -> dict | None:
+        """每次现取：存盘时整个列表会重建，不能攥着旧的。"""
+        return self.controller.current
+
+    def _toggled(self) -> None:
+        self.ensure_board()
+        self.ctx.settings_changed.emit("board_enabled")
+        self._apply_visibility()
+        self.controller.tick()
+
+    def _on_setting(self, key: str) -> None:
+        if key in ("board_enabled", "board_current"):
+            self.ensure_board()
+            self._apply_visibility()
+
+    def _apply_visibility(self) -> None:
+        on = bool(self.ctx.settings.board_enabled)
+        for card in self.details:
+            card.setVisible(on)
+        if on:
+            self.ensure_board()
+            self.reload()
+
+    def ensure_board(self) -> None:
+        if self.ctx.settings.board_enabled:
+            self.controller.ensure_board()
+
+    def reload(self) -> None:
+        item = self._item()
+        if item is None:
+            return
+        self._loading = True
+        self.board_box.clear()
+        for entry in self.ctx.settings.boards:
+            self.board_box.addItem(entry["name"], entry["id"])
+        self.board_box.setCurrentIndex(max(0, self.board_box.findData(item["id"])))
+        self.seconds.setValue(item["seconds"])
+        self.bar_box.setCurrentIndex(max(0, self.bar_box.findData(item["bar"])))
+        self.divider_box.setCurrentIndex(max(0, self.divider_box.findData(item["divider"])))
+        self.page_index = min(self.page_index, len(item["pages"]) - 1)
+        for row in self.rows:
+            self.lines.removeWidget(row)
+            row.hide()
+            row.deleteLater()
+        self.rows = []
+        for text in item["pages"][self.page_index]:
+            self._append_row(text)
+        self._loading = False
+        self._refresh()
+
+    def _refresh(self) -> None:
+        item = self._item()
+        if item is None:
+            return
+        pages = len(item["pages"])
+        self.page_label.setText(tr("第 {n} / {total} 页", n=self.page_index + 1, total=pages))
+        self.prev_button.setEnabled(self.page_index > 0)
+        self.next_button.setEnabled(self.page_index < pages - 1)
+        self.add_page_button.setEnabled(pages < board.PAGE_LIMIT)
+        self.delete_page_button.setEnabled(pages > 1)
+        self.delete_board_button.setEnabled(len(self.ctx.settings.boards) > 1)
+        self.add_line_button.setEnabled(len(self.rows) < board.MAX_LINES)
+        self._update_preview()
+
+    def _update_preview(self) -> None:
+        item = self._item()
+        if item is None:
+            return
+        self._previewed = time.monotonic()
+        self.preview.show_text(self.controller.preview(item, self.page_index))
+        used = "".join(row.edit.text() for row in self.rows)
+        s = self.ctx.settings
+        if not s.osc_enabled:
+            note = tr("OSC 已关闭：只在这里预览，不会发到 VRChat。")
+        elif not s.vrchat_roster_enabled and ("{world}" in used or "{players}" in used):
+            note = tr("世界名和房间人数要先在「扬声器通道」页打开房间名单。")
+        else:
+            note = ""
+        self.note.setText(note)
+        self.note.setVisible(bool(note))
+
+    def on_state(self, state: dict) -> None:
+        if (self.ctx.settings.board_enabled
+                and time.monotonic() - self._previewed >= PREVIEW_EVERY_S):
+            self._update_preview()
+
+    def on_shown(self) -> None:
+        self._apply_visibility()
+
+    # ---------- 行 ----------
+    def _append_row(self, text: str) -> LineRow:
+        row = LineRow(self, text)
+        self.rows.append(row)
+        self.lines.addWidget(row)
+        row.show()
+        return row
+
+    def commit_lines(self) -> None:
+        item = self._item()
+        if self._loading or item is None:
+            return
+        item["pages"][self.page_index] = [row.edit.text() for row in self.rows]
+        self.ctx.schedule_save()
+        self._refresh()
+
+    def add_line(self) -> None:
+        if len(self.rows) < board.MAX_LINES:
+            self._append_row("").edit.setFocus()
+            self.commit_lines()
+
+    def remove_line(self, row: LineRow) -> None:
+        self.rows.remove(row)
+        self.lines.removeWidget(row)
+        row.hide()
+        row.deleteLater()
+        if not self.rows:
+            self._append_row("")
+        self.commit_lines()
+
+    def drag(self, row: LineRow, global_y: int) -> None:
+        y = self.lines_box.mapFromGlobal(QPoint(0, global_y)).y()
+        target = sum(1 for other in self.rows
+                     if other is not row and other.geometry().center().y() < y)
+        old = self.rows.index(row)
+        if target != old:
+            self.rows.insert(target, self.rows.pop(old))
+            self.lines.removeWidget(row)
+            self.lines.insertWidget(target, row)
+            self.lines.activate()
+
+    def variables_menu(self, row: LineRow) -> QMenu:
+        menu = QMenu(self)
+        for group, items in board.VARIABLES:
+            sub = menu.addMenu(tr(group))
+            for key, name in items:
+                action = sub.addAction(tr(name))
+                action.triggered.connect(partial(self._insert, row, key))
+        action = menu.addAction(tr("分隔线"))
+        action.triggered.connect(partial(self._insert, row, "line"))
+        return menu
+
+    def open_variables(self, row: LineRow) -> None:
+        menu = self.variables_menu(row)
+        menu.exec(row.insert.mapToGlobal(QPoint(0, row.insert.height())))
+        menu.deleteLater()
+
+    def _insert(self, row: LineRow, key: str, _checked: bool = False) -> None:
+        row.edit.insert("{" + key + "}")
+        row.edit.setFocus()
+
+    # ---------- 页 ----------
+    def _turn(self, step: int) -> None:
+        self.page_index = max(0, self.page_index + step)
+        self.reload()
+
+    def _add_page(self) -> None:
+        item = self._item()
+        if item is None or len(item["pages"]) >= board.PAGE_LIMIT:
+            return
+        item["pages"].append([""])
+        self.page_index = len(item["pages"]) - 1
+        self.ctx.save_now()
+        self.reload()
+
+    def _confirmed(self, what: str) -> bool:
+        """删除找不回来：要连点两下。"""
+        if self._armed == what:
+            self._armed = ""
+            return True
+        self._armed = what
+        self.ctx.flash(tr("再点一次删除"))
+        return False
+
+    def _delete_page(self) -> None:
+        item = self._item()
+        if item is None or len(item["pages"]) <= 1:
+            return
+        if not self._confirmed(f"page:{item['id']}:{self.page_index}"):
+            return
+        del item["pages"][self.page_index]
+        self.page_index = max(0, self.page_index - 1)
+        self.ctx.save_now()
+        self.reload()
+
+    # ---------- 看板 ----------
+    def _set_field(self, key: str, value: object) -> None:
+        item = self._item()
+        if self._loading or item is None:
+            return
+        item[key] = value
+        self.ctx.schedule_save()
+        self._update_preview()
+
+    def _use(self, ident: str) -> None:
+        self.ctx.settings.board_current = ident
+        self.page_index = 0
+        self.ctx.save_now()
+        self.reload()
+        self.controller.tick()
+
+    def _pick(self, index: int) -> None:
+        if not self._loading and index >= 0:
+            self._use(self.board_box.itemData(index))
+
+    def _add_board(self, item: dict) -> None:
+        s = self.ctx.settings
+        if len(s.boards) >= board.LIMIT:
+            self.ctx.flash(tr("最多存 {n} 套看板", n=board.LIMIT))
+            return
+        s.boards = [*s.boards, item]
+        self._use(item["id"])
+
+    def _new_board(self) -> None:
+        ask_name(self.ctx, tr("新建看板"), tr("看板 {n}", n=len(self.ctx.settings.boards) + 1),
+                 lambda text: "" if text.strip() else tr("先起个名字"),
+                 lambda text: self._add_board(board.create(text)))
+
+    def _rename_board(self) -> None:
+        item = self._item()
+        if item is None:
+            return
+        ask_name(self.ctx, tr("改名"), item["name"],
+                 lambda text: "" if text.strip() else tr("先起个名字"), self.rename_to)
+
+    def rename_to(self, name: str) -> None:
+        item = self._item()
+        if item is not None and name.strip():
+            item["name"] = name.strip()[:board.NAME_MAX]
+            self.ctx.save_now()
+            self.reload()
+
+    def _copy_board(self) -> None:
+        item = self._item()
+        if item is None:
+            return
+        twin = board.import_text(board.export_text(item))
+        if twin is not None:
+            twin["name"] = (item["name"] + " 2")[:board.NAME_MAX]
+            self._add_board(twin)
+
+    def _delete_board(self) -> None:
+        s = self.ctx.settings
+        item = self._item()
+        if item is None or len(s.boards) <= 1 or not self._confirmed(f"board:{item['id']}"):
+            return
+        s.boards = [entry for entry in s.boards if entry["id"] != item["id"]]
+        self._use(s.boards[0]["id"])
+
+    def _import(self) -> None:
+        item = board.import_text(QApplication.clipboard().text())
+        if item is None:
+            self.ctx.flash(tr("剪贴板里不是看板内容"))
+            return
+        self._add_board(item)
+
+    def _export(self) -> None:
+        item = self._item()
+        if item is not None:
+            QApplication.clipboard().setText(board.export_text(item))
+            self.ctx.flash(tr("已复制，发给朋友后让他点「从剪贴板导入」"))
+
+    def _repaint_icons(self, tokens) -> None:
+        buttons = [*self._icons]
+        for row in self.rows:
+            buttons += [(row.insert, "braces"), (row.remove, "close")]
+        for button, name in buttons:
+            button.setIcon(icons.icon(name, tokens.dim, 16, 1.8))

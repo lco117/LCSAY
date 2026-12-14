@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import threading
 import time
+import wave
 
 import numpy as np
 import pytest
@@ -344,3 +345,16 @@ def test_normalize_switch_applies_the_gain_only_when_on():
         out = np.zeros((480, 2), dtype=np.float32)
         streams[0].callback(out, 480, None, None)
         assert out[0, 0] == pytest.approx(soundpad.TARGET_RMS if on else 0.5, rel=0.01)
+
+
+def test_decode_reads_files_with_non_ascii_names(tmp_path):
+    """miniaudio 按路径打开不了非 ASCII 文件名；中文、日文名和用户目录都很常见。"""
+    folder = tmp_path / "ユーザー"
+    folder.mkdir()
+    path = folder / "拍手.wav"
+    with wave.open(str(path), "wb") as out:
+        out.setnchannels(1)
+        out.setsampwidth(2)
+        out.setframerate(soundpad.RATE)
+        out.writeframes(bytes(soundpad.RATE))          # 半秒静音
+    assert soundpad.decode(path).shape == (soundpad.RATE // 2, 2)

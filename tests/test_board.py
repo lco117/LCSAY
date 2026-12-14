@@ -1,0 +1,163 @@
+"""气泡看板：排版、分享文字、发送时机和页面。"""
+
+from __future__ import annotations
+
+import time
+
+import pytest
+
+from lcsay import board, outputs
+from lcsay.settings import Settings
+
+
+def test_render_fills_bars_dividers_and_marks_missing():
+    text = board.render(["CPU {cpu_bar} {cpu}", "{line}", "♪ {song}", "{nope}"],
+                        {"cpu": "50%", "cpu_bar": 0.5}, "squares", "double")
+    assert text == "CPU ▮▮▮▮▮▯▯▯▯▯ 50%\n══════════\n♪ —\n{nope}"
+
+
+def test_render_limits_lines_and_length():
+    assert board.render(["a"] * 20, {}).count("\n") == board.MAX_LINES - 1
+    assert len(board.render(["x" * 200], {})) == board.MAX_CHARS
+    assert board.render(["", "", ""], {}) == ""
+
+
+def test_countdown_wraps_past_midnight_and_rejects_bad_input():
+    noon = time.mktime((2026, 6, 1, 12, 0, 0, 0, 0, -1))
+    assert board.countdown("12:30", noon) == "30:00"
+    assert board.countdown("11:00", noon) == "23:00:00"
+    assert board.countdown("25:00", noon) is None
+    assert board.render(["{countdown:x}"], {}, now=noon) == board.MISSING
+
+
+def test_share_text_round_trips_with_a_new_id():
+    item = board.create("挂机", [["{time}"], ["第二页"]])
+    twin = board.import_text(board.export_text(item))
+    assert twin is not None and twin["id"] != item["id"]
+    assert {**twin, "id": ""} == {**item, "id": ""}
+    for junk in ("", "[1]", "{}", "不是看板", '{"lcsay_board": 1}'):
+        assert board.import_text(junk) is None
+
+
+def test_settings_drop_broken_boards_and_fix_the_current_one():
+    s = Settings.from_dict({"boards": [{"id": "a", "name": "好", "seconds": "x", "bar": "?"},
+                                       {"id": "a", "name": "重复"}, {"name": "没有 id"}, 5],
+                            "board_current": "gone", "board_resume_s": 0})
+    assert [b["id"] for b in s.boards] == ["a"] and s.board_current == "a"
+    assert s.boards[0]["seconds"] == board.SECONDS_DEFAULT and s.boards[0]["bar"] == "blocks"
+    assert s.board_resume_s == 3.0
+
+
+def test_board_send_keeps_clear_of_other_messages(monkeypatch):
+    sent = []
+    sender = outputs.ChatboxSender()
+    monkeypatch.setattr(sender, "_ensure",
+                        lambda: type("C", (), {"send_message": lambda _s, *a: sent.append(a)})())
+    assert sender.send("译文") and not sender.board("看板")
+    sender._last_send = 0.0
+    assert sender.board("看板") and sent[-1][1] == ["看板", True, False]
+
+
+class FakeEngine:
+    def __init__(self):
+        self.ready, self.shown, self.cleared = True, [], 0
+        self.stats = type("S", (), {"daily": {}})()
+        roster = type("R", (), {"room": lambda _s: type("Room", (), {
+            "world": "猫咖", "players": ("a",)})()})()
+        self.journal = type("J", (), {"roster": roster})()
+
+    def board_ready(self, _resume):
+        return self.ready
+
+    def show_board(self, text):
+        self.shown.append(text)
+        return True
+
+    def clear_board(self):
+        self.cleared += 1
+
+
+@pytest.fixture
+def ctl(qapp, tmp_path, monkeypatch):
+    from lcsay.ui.board_ctl import BoardController
+    from lcsay.ui.context import AppContext
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    ctx = AppContext(Settings())
+    ctx.engine = FakeEngine()
+    controller = BoardController(ctx)
+    controller._timer.stop()
+    monkeypatch.setattr(controller.sources, "values", dict)
+    ctx.board = controller
+    return controller
+
+
+def test_controller_sends_yields_to_speech_and_clears(ctl):
+    engine = ctl.ctx.engine
+    ctl.tick()
+    assert engine.shown == []                         # 默认关
+    ctl.set_enabled(True)
+    assert "正在挂机" in engine.shown[-1] or engine.shown[-1]
+    ctl.current["pages"] = [["{world} {players}"]]
+    ctl._sent_at = 0.0
+    ctl.tick()
+    assert engine.shown[-1] == "猫咖 2"
+    count = len(engine.shown)
+    ctl.tick()
+    assert len(engine.shown) == count                 # 没变化：不重发
+    engine.ready = False
+    ctl.tick()
+    ctl.set_enabled(False)
+    assert engine.cleared == 0                        # 聊天框里是译文，不能清
+    engine.ready = True
+    ctl.set_enabled(True)
+    ctl.set_enabled(False)
+    assert engine.cleared == 1
+
+
+def test_controller_falls_back_when_the_chosen_board_is_gone(ctl):
+    ctl.set_enabled(True)
+    ctl.ctx.settings.board_current = "deleted"       # 场景里记着一套已经删掉的
+    assert ctl.current is ctl.ctx.settings.boards[0]
+
+
+def test_engine_hands_the_chatbox_back_after_idle(tmp_path, monkeypatch):
+    from lcsay.engine import Engine
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    engine = Engine(lambda: Settings(osc_enabled=False))
+    assert engine.board_ready(15)
+    engine._chat_busy()
+    assert not engine.board_ready(15)
+    engine._chat_at -= 20
+    assert engine.board_ready(15)
+    assert engine.show_board("x") is False            # OSC 关着
+
+
+def test_page_hides_everything_but_the_switch_when_off(ctl, qtbot):
+    from lcsay.ui.pages import PAGES, build_page, page_index
+
+    page = build_page(ctl.ctx, PAGES[page_index("board")])
+    qtbot.addWidget(page)
+    page.show()
+    assert all(card.isHidden() for card in page.details)
+    page.enable_switch.setChecked(True)
+    assert not any(card.isHidden() for card in page.details) and page.rows
+    rows = len(page.rows)
+    page.add_line()
+    page.rows[-1].edit.setText("{time}")
+    assert ctl.current["pages"][0][-1] == "{time}" and len(page.rows) == rows + 1
+    page.remove_line(page.rows[-1])
+    assert len(page.rows) == rows
+    page._add_page()
+    assert len(ctl.current["pages"]) == 2
+    page._delete_page()
+    page._delete_page()                               # 连点两下才删
+    assert len(ctl.current["pages"]) == 1
+    page._add_board(board.create("广告"))
+    assert ctl.current["name"] == "广告"
+    page._delete_board()
+    page._delete_board()
+    assert ctl.current["name"] != "广告"
+    menu = page.variables_menu(page.rows[0])
+    assert len(menu.actions()) == len(board.VARIABLES) + 1

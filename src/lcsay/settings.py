@@ -21,7 +21,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import fish_favorites, scenes, soundpad
+from . import board, fish_favorites, scenes, soundpad
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -610,6 +610,12 @@ class Settings:
     rules_enabled: bool = True
     rules: list = field(default_factory=list)
 
+    # ---- 气泡看板（见 board.py）：聊天框空着时常驻显示的自定义内容 ----
+    board_enabled: bool = False
+    boards: list = field(default_factory=list)
+    board_current: str = ""
+    board_resume_s: float = 15.0          # 说话翻译结束后多久换回看板
+
     # ---- 场景（见 scenes.py）：存下来的几套设置，和现在用着哪一套 ----
     scenes: list = field(default_factory=list)
     scene_current: str = ""
@@ -1051,6 +1057,10 @@ class Settings:
 
     def normalize(self) -> None:
         """把越界值拉回可用范围；非法枚举退回默认。"""
+        self.boards = board.clean(self.boards)
+        if board.find(self.boards, str(self.board_current)) is None:
+            self.board_current = self.boards[0]["id"] if self.boards else ""
+        self.board_resume_s = _clampf(self.board_resume_s, 3.0, 600.0)
         self.scenes = scenes.clean(self.scenes)
         if scenes.find(self.scenes, str(self.scene_current)) is None:
             self.scene_current = ""

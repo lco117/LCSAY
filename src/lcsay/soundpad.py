@@ -81,8 +81,9 @@ def decode(path: Path) -> Any:
     import miniaudio
     import numpy as np
 
-    sound = miniaudio.decode_file(str(path), output_format=miniaudio.SampleFormat.FLOAT32,
-                                  nchannels=2, sample_rate=RATE)
+    # 不把路径交给 miniaudio：它打不开含中文、日文的路径（文件名或用户目录都会中招）
+    sound = miniaudio.decode(path.read_bytes(), output_format=miniaudio.SampleFormat.FLOAT32,
+                             nchannels=2, sample_rate=RATE)
     pcm = np.frombuffer(sound.samples, dtype=np.float32).reshape(-1, 2).copy()
     if len(pcm) > RATE * MAX_SECONDS:
         raise ValueError("音频太长")

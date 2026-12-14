@@ -1,0 +1,237 @@
+"""气泡看板里电脑状态和正在播放的音乐从哪来。
+
+读取放在后台线程：有人来要值时才开始采样，一阵子没人要就自己停。任何一项读不到就是
+None，由排版那边显示成「—」。
+"""
+
+from __future__ import annotations
+
+import logging
+import os
+import threading
+import time
+from typing import Any
+
+from .board import duration
+
+log = logging.getLogger("board")
+
+SAMPLE_S = 2.0
+IDLE_STOP_S = 10.0
+_PLAYING = 4                  # GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
+
+
+class CpuMeter:
+    """两次取样之间的整机 CPU 占用。"""
+
+    def __init__(self) -> None:
+        self._last: tuple[int, int] | None = None
+
+    def read(self) -> float | None:
+        import ctypes
+        from ctypes import wintypes
+
+        idle, kernel, user = (wintypes.FILETIME() for _ in range(3))
+        if not ctypes.windll.kernel32.GetSystemTimes(
+                ctypes.byref(idle), ctypes.byref(kernel), ctypes.byref(user)):
+            return None
+        ticks = [(t.dwHighDateTime << 32) | t.dwLowDateTime for t in (idle, kernel, user)]
+        now = (ticks[0], ticks[1] + ticks[2])          # 内核时间里含空闲
+        last, self._last = self._last, now
+        if last is None or now[1] <= last[1]:
+            return None
+        return min(1.0, max(0.0, 1 - (now[0] - last[0]) / (now[1] - last[1])))
+
+
+def memory() -> tuple[float, float, float] | None:
+    """(占用比例, 已用 GB, 总量 GB)。"""
+    import ctypes
+
+    class Status(ctypes.Structure):
+        _fields_ = [("length", ctypes.c_ulong), ("load", ctypes.c_ulong),
+                    *((name, ctypes.c_ulonglong) for name in
+                      ("total", "free", "page_total", "page_free", "virtual_total",
+                       "virtual_free", "extended"))]
+
+    status = Status()
+    status.length = ctypes.sizeof(status)
+    if not ctypes.windll.kernel32.GlobalMemoryStatusEx(ctypes.byref(status)) or not status.total:
+        return None
+    used = status.total - status.free
+    return used / status.total, used / 2**30, status.total / 2**30
+
+
+class NvidiaGpu:
+    """NVIDIA 显卡走驱动自带的 nvml.dll；没有这张卡就一直返回 None。"""
+
+    def __init__(self) -> None:
+        import ctypes
+
+        self._lib: Any = None
+        self._handle = ctypes.c_void_p()
+        self.name = ""
+        try:
+            lib = ctypes.WinDLL("nvml.dll")
+            if lib.nvmlInit_v2() or lib.nvmlDeviceGetHandleByIndex_v2(
+                    0, ctypes.byref(self._handle)):
+                return
+            buffer = ctypes.create_string_buffer(96)
+            if not lib.nvmlDeviceGetName(self._handle, buffer, len(buffer)):
+                self.name = buffer.value.decode("utf-8", "replace")
+            self._lib = lib
+        except (OSError, AttributeError) as exc:
+            log.debug("没有 NVML：%s", exc)
+
+    def read(self) -> tuple[float | None, int | None]:
+        """(占用比例, 温度)。"""
+        import ctypes
+
+        if self._lib is None:
+            return None, None
+        use = (ctypes.c_uint * 2)()
+        heat = ctypes.c_uint()
+        load = None if self._lib.nvmlDeviceGetUtilizationRates(self._handle, use) else use[0] / 100
+        temp = (None if self._lib.nvmlDeviceGetTemperature(self._handle, 0, ctypes.byref(heat))
+                else int(heat.value))
+        return load, temp
+
+
+class EngineCounterGpu:
+    """其它显卡的占用：Windows 性能计数器里最忙的那个 3D 引擎（任务管理器同款来源）。"""
+
+    def __init__(self) -> None:
+        import ctypes
+
+        self._query = ctypes.c_void_p()
+        self._counter = ctypes.c_void_p()
+        self._pdh: Any = None
+        try:
+            pdh = ctypes.WinDLL("pdh.dll")
+            path = r"\GPU Engine(*engtype_3D)\Utilization Percentage"
+            if (pdh.PdhOpenQueryW(None, 0, ctypes.byref(self._query))
+                    or pdh.PdhAddEnglishCounterW(self._query, path, 0,
+                                                 ctypes.byref(self._counter))):
+                return
+            pdh.PdhCollectQueryData(self._query)
+            self._pdh = pdh
+        except (OSError, AttributeError) as exc:
+            log.debug("读不到显卡计数器：%s", exc)
+
+    def read(self) -> float | None:
+        import ctypes
+        from ctypes import wintypes
+
+        class Value(ctypes.Structure):
+            _fields_ = [("status", wintypes.DWORD), ("value", ctypes.c_double)]
+
+        class Item(ctypes.Structure):
+            _fields_ = [("name", wintypes.LPWSTR), ("data", Value)]
+
+        if self._pdh is None or self._pdh.PdhCollectQueryData(self._query):
+            return None
+        size, count = wintypes.DWORD(0), wintypes.DWORD(0)
+        fmt = 0x00000200                                        # PDH_FMT_DOUBLE
+        self._pdh.PdhGetFormattedCounterArrayW(
+            self._counter, fmt, ctypes.byref(size), ctypes.byref(count), None)
+        if not size.value:
+            return None
+        buffer = ctypes.create_string_buffer(size.value)
+        if self._pdh.PdhGetFormattedCounterArrayW(
+                self._counter, fmt, ctypes.byref(size), ctypes.byref(count), buffer):
+            return None
+        items = ctypes.cast(buffer, ctypes.POINTER(Item))
+        totals: dict[str, float] = {}
+        for index in range(count.value):                        # 按「哪张卡的哪个引擎」合计各进程
+            name = items[index].name or ""
+            key = name[name.find("_luid_"):]
+            totals[key] = totals.get(key, 0.0) + items[index].data.value
+        return min(1.0, max(totals.values(), default=0.0) / 100)
+
+
+def now_playing() -> dict[str, object]:
+    """系统媒体控件里正在放的那一首；暂停或没有在放返回空字典。会阻塞，只在后台线程调。"""
+    from datetime import datetime, timezone
+
+    from winrt.windows.media.control import (
+        GlobalSystemMediaTransportControlsSessionManager as Manager,
+    )
+
+    session = Manager.request_async().get().get_current_session()
+    if session is None or int(session.get_playback_info().playback_status) != _PLAYING:
+        return {}
+    media = session.try_get_media_properties_async().get()
+    if media is None:
+        return {}
+    line = session.get_timeline_properties()
+    total = line.end_time.total_seconds()
+    found: dict[str, object] = {"song": media.title, "artist": media.artist}
+    if total > 0:
+        # 位置只在播放器上报时更新，中间这段自己补上
+        age = (datetime.now(timezone.utc) - line.last_updated_time).total_seconds()
+        at = min(total, line.position.total_seconds() + max(0.0, age))
+        found["song_time"] = f"{duration(at)}/{duration(total)}"
+        found["song_bar"] = at / total
+    return found
+
+
+class BoardSources:
+    """`values()` 立刻返回最近一次采到的值。"""
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._values: dict[str, object] = {}
+        self._wanted = 0.0
+        self._thread: threading.Thread | None = None
+
+    def values(self) -> dict[str, object]:
+        with self._lock:
+            self._wanted = time.monotonic()
+            if os.name == "nt" and (self._thread is None or not self._thread.is_alive()):
+                self._thread = threading.Thread(target=self._run, name="board-sources",
+                                                daemon=True)
+                self._thread.start()
+            return dict(self._values)
+
+    def _run(self) -> None:
+        cpu = CpuMeter()
+        nvidia = NvidiaGpu()
+        other = None if nvidia.name else EngineCounterGpu()
+        name = nvidia.name
+        if not name:
+            from .telemetry import gpu_name
+
+            name = gpu_name()
+        while True:
+            values = self._sample(cpu, nvidia, other)
+            values["gpu_name"] = name.replace("NVIDIA GeForce ", "").replace(" Laptop GPU", "")
+            with self._lock:
+                self._values = values
+                if time.monotonic() - self._wanted > IDLE_STOP_S:
+                    self._thread = None
+                    self._values = {}
+                    return
+            time.sleep(SAMPLE_S)
+
+    def _sample(self, cpu: CpuMeter, nvidia: NvidiaGpu,
+                other: EngineCounterGpu | None) -> dict[str, object]:
+        found: dict[str, object] = {}
+        try:
+            load = cpu.read()
+            if load is not None:
+                found["cpu"], found["cpu_bar"] = f"{load:.0%}", load
+            ram = memory()
+            if ram is not None:
+                found["ram"], found["ram_bar"] = f"{ram[0]:.0%}", ram[0]
+                found["ram_used"] = f"{ram[1]:.1f}/{ram[2]:.0f}GB"
+            use, temp = nvidia.read() if other is None else (other.read(), None)
+            if use is not None:
+                found["gpu"], found["gpu_bar"] = f"{use:.0%}", use
+            if temp is not None:
+                found["gpu_temp"] = f"{temp}℃"
+        except Exception as exc:                # noqa: BLE001 - 读不到硬件不能停掉看板
+            log.debug("读电脑状态失败：%s", exc)
+        try:
+            found.update(now_playing())
+        except Exception as exc:                # noqa: BLE001
+            log.debug("读媒体信息失败：%s", exc)
+        return found
