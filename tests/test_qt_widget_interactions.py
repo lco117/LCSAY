@@ -319,6 +319,8 @@ class Inline:
 @pytest.fixture
 def update(qtbot, tmp_path, monkeypatch):
     monkeypatch.setattr(updates_module, "QUIT_DELAY_MS", 1)
+    opened: list[str] = []                                  # 别真弹浏览器
+    monkeypatch.setattr(updates_module.webbrowser, "open", opened.append)
     monkeypatch.setattr(updates_module, "threading", SimpleNamespace(
         Thread=Inline, Event=updates_module.threading.Event))
     ctx = AppContext(Settings(ui_lang="zh"))
@@ -330,7 +332,7 @@ def update(qtbot, tmp_path, monkeypatch):
     controller = updates_module.UpdateController(ctx, window, lambda: None, updater=updater)
     window.show()
     yield SimpleNamespace(ctx=ctx, window=window, ctl=controller, updater=updater,
-                          package=package)
+                          package=package, opened=opened)
     controller.close()
     window.allow_close()
     window.close()
@@ -362,15 +364,18 @@ def test_toast_buttons_and_changelog(update):
     ctl.open_changelog()
     ctl.open_changelog()
     ctl._on_notes({"tag": "other"})
-    assert ctl.status_text() == "" or ctl.status_text()
+    assert ctl.status_text() == ""                          # 还没下载，关于页没有状态句
     ctl.remind_later()
     ctl.show_toast(release())
     ctl.skip_version()
+    assert update.ctx.settings.skipped_version == "2.0.0"
     ctl._on_close()
     ctl._retranslate()
     update.updater.installable = False
     ctl.show_toast(release("v2.1.0"))
-    ctl.start_download()
+    assert not update.opened
+    ctl.start_download()                                    # 不能自动安装 → 打开下载页
+    assert update.opened == ["https://example.invalid/r"]
 
 
 def test_download_states_and_install(update, monkeypatch):
