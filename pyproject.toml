@@ -54,6 +54,7 @@ dependencies = [
   "winrt-runtime>=4.2.1",
   "winrt-Windows.Foundation>=4!10.0",
   "winrt-Windows.Foundation.Collections>=4!10.0",
+  "winrt-Windows.Media.Control>=4!10.0",
   "winrt-Windows.Media.SpeechSynthesis>=4!10.0",
   "winrt-Windows.Storage.Streams>=4!10.0",
 ]
@@ -144,6 +145,8 @@ python_version = "3.10"
 # 加之前本地跑一遍 `mypy`，有错就不加，别让 CI 变成人人无视的红灯。
 files = [
     "src/lcsay/asr_queue.py",
+    "src/lcsay/board.py",
+    "src/lcsay/board_sources.py",
     "src/lcsay/langguess.py",
     "src/lcsay/partial.py",
     "src/lcsay/audio.py",

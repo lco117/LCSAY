@@ -68,10 +68,12 @@ class ChatboxMixin(EngineBase):
         if not s.osc_enabled:
             return None
         sender = self._sender(s)
+        self._chat_busy()
         sender.wait_turn(min_interval)
         if self._edit is not None and self._edit.active:
             return HELD
         sent = sender.send(text)
+        self._chat_busy()
         self.stats.record_osc()
         if not sent:
             return None
@@ -120,6 +122,8 @@ class ChatboxMixin(EngineBase):
         """麦克风还在说（开了边说边翻）：把「半句译文 (正在说的原文)」刷进气泡，两边一起更新。"""
         s = self.settings()
         self._partial_src = partial
+        if partial.strip():
+            self._chat_busy()                        # 正在说话：看板让开
         if self._incr.unsent():
             return                                  # 前面的话还在排队：半句不许插到它们前头
         draft = self._partial_dst if s.partial_translate else ""
@@ -148,12 +152,39 @@ class ChatboxMixin(EngineBase):
     def clear_chatbox(self) -> None:
         """清掉 VRChat 头顶的气泡。正在修正的那次按删空收尾，别把原文又发回去。"""
         self.end_bubble_edit("")
+        self._chat_busy()
         self._incr.forget_bubble()
         self._partial_dst = self._partial_src = ""
         s = self.settings()
         if s.osc_enabled:
             self._sender(s).clear()
         self._screen = ("", 0.0)
+
+    # ---------- 气泡看板 ----------
+    def _chat_busy(self) -> None:
+        """聊天框刚被说话这边用过。"""
+        self._chat_at = time.monotonic()
+
+    def board_ready(self, resume_s: float) -> bool:
+        """说话那边已经空了 `resume_s` 秒，聊天框可以还给看板。"""
+        if self._edit is not None and self._edit.active:
+            return False
+        return not self._incr.unsent() and time.monotonic() - self._chat_at >= resume_s
+
+    def show_board(self, text: str) -> bool:
+        s = self.settings()
+        if not s.osc_enabled or not self._sender(s).board(text):
+            return False
+        self._incr.forget_bubble()                  # 下一句译文别接在看板内容后面
+        self._screen = ("", 0.0)
+        self.emit("chatbox_live", {"text": text})   # 首页气泡跟着换
+        return True
+
+    def clear_board(self) -> None:
+        s = self.settings()
+        if s.osc_enabled:
+            self._sender(s).clear()
+        self.emit("board_cleared", {})
 
     # ---------- 手动修正气泡 ----------
     def begin_bubble_edit(self, text: str) -> None:
@@ -168,6 +199,7 @@ class ChatboxMixin(EngineBase):
             s = self.settings()
             if s.osc_enabled:
                 sender = self._sender(s)
+                self._chat_busy()
                 sender.wait_turn(EDIT_MIN_GAP_S)
                 if content.strip():
                     sender.refresh(content)

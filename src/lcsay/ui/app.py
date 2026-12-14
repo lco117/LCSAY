@@ -131,6 +131,7 @@ class LcsayQtApp:
         from .. import gpulib, secrets
         from ..engine import Engine
         from ..telemetry import Telemetry
+        from .board_ctl import BoardController
         from .context import AppContext
         from .controllers import ensure_controllers
         from .hold import HoldToTalk
@@ -186,6 +187,7 @@ class LcsayQtApp:
         self.ctx.saved.connect(self._after_save)
         self.ctx.bridge.engine_event.connect(self._on_engine_event)
         self.ctx.bridge.state.connect(self._on_state)
+        self.ctx.board = BoardController(self.ctx, parent=self.ctx)
         self.window = MainWindow(self.ctx)
         boot.mark("主窗口")
         breathe()
@@ -485,6 +487,8 @@ class LcsayQtApp:
         watchdog.daemon = True
         watchdog.start()
         self.ctx.closing = True
+        if self.ctx.board is not None:
+            self.ctx.board.stop()                    # 别把看板留在头顶
         self.ctx.bridge.stop()
         self.tray.stop()
         self.startup.close()

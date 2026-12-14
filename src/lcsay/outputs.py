@@ -59,6 +59,7 @@ class ChatboxSender:
         self._client = None
         self._last_send = 0.0
         self._last_live = 0.0          # 流式刷新单独记时：不占正式消息的停留时间
+        self._last_board = 0.0         # 气泡看板：同样不占
         self._lock = threading.Lock()
 
     def _ensure(self):
@@ -103,7 +104,7 @@ class ChatboxSender:
         """流式刷新气泡（不带提示音）。离上一个包太近就跳过这一次。"""
         with self._lock:
             now = time.monotonic()
-            if now - max(self._last_live, self._last_send) < LIVE_GAP_S:
+            if now - max(self._last_live, self._last_send, self._last_board) < LIVE_GAP_S:
                 return False
             try:
                 self._ensure().send_message(CHATBOX_INPUT, [text[:MAX_CHARS], True, False])
@@ -111,6 +112,20 @@ class ChatboxSender:
                 log.debug("流式气泡发送失败：%s", exc)
                 return False
             self._last_live = now
+        return True
+
+    def board(self, text: str) -> bool:
+        """气泡看板（不带提示音）。刚发过别的就跳过这一次。"""
+        with self._lock:
+            now = time.monotonic()
+            if now - max(self._last_live, self._last_send, self._last_board) < LIVE_GAP_S:
+                return False
+            try:
+                self._ensure().send_message(CHATBOX_INPUT, [text[:MAX_CHARS], True, False])
+            except Exception as exc:  # noqa: BLE001
+                log.debug("看板发送失败：%s", exc)
+                return False
+            self._last_board = now
         return True
 
     def typing(self, active: bool = True) -> None:
@@ -129,8 +144,9 @@ class ChatboxSender:
         with self._lock:
             now = time.monotonic()
             remain = min_interval - (now - self._last_send)
-            if self._last_live:                    # 刚刷过流式内容也要隔开
-                remain = max(remain, min(min_interval, LIVE_GAP_S) - (now - self._last_live))
+            recent = max(self._last_live, self._last_board)
+            if recent:                             # 刚刷过流式内容或看板也要隔开
+                remain = max(remain, min(min_interval, LIVE_GAP_S) - (now - recent))
         if remain > 0:
             time.sleep(remain)
             return remain

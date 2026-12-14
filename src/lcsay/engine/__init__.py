@@ -220,6 +220,7 @@ class Engine(
         self._typing_lit = False
         self._edit: BubbleEdit | None = None
         self._screen = ("", 0.0)           # 气泡里上一条正式消息与发出的时刻
+        self._chat_at = float("-inf")     # 说话这边最后一次用聊天框（看板等它空下来）
 
     # ---------- 事件 ----------
     def emit(self, name: str, payload: dict | None = None) -> None:

@@ -284,6 +284,8 @@ class ChatboxBubble(QWidget):
     #: 点了一下可以改的气泡（发出去的那条，或空着的）
     edit_requested = Signal()
     editor: BubbleEditor | None = None
+    #: 控件高度、气泡最宽和可用字号；大号预览换一套
+    box_h, box_max_w, fonts = HEIGHT, MAX_BUBBLE_W, FONT_SIZES
     #: 指着能改的气泡时贴在它下面的一行小字
     hover_hint = ""
     _hover = False
@@ -399,14 +401,14 @@ class ChatboxBubble(QWidget):
         self._body = QRectF()                   # 上一次画出来的气泡框，点击只认它
         self._pressed = False
         self.setMouseTracking(True)
-        self.setFixedHeight(HEIGHT)
+        self.setFixedHeight(self.box_h)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
 
     def sizeHint(self) -> QSize:
-        return QSize(MAX_BUBBLE_W, HEIGHT)
+        return QSize(self.box_max_w, self.box_h)
 
     def minimumSizeHint(self) -> QSize:
-        return QSize(240, HEIGHT)
+        return QSize(240, self.box_h)
 
     # ---------- 输入 ----------
     def set_caption(self, stable: str, tentative: str = "", final: bool = False) -> None:
@@ -463,8 +465,8 @@ class ChatboxBubble(QWidget):
             document.setPlainText(view.text)        # 打字时行尾空格也得算宽度
         else:
             document.setHtml(body)
-        limit = IDLE_FONT_MAX if view.mode == IDLE else FONT_SIZES[0]
-        sizes = [size for size in FONT_SIZES if size <= limit]
+        limit = IDLE_FONT_MAX if view.mode == IDLE else self.fonts[0]
+        sizes = [size for size in self.fonts if size <= limit]
         for size in sizes:
             font = QFont(self.font())
             font.setPixelSize(size)
@@ -476,15 +478,15 @@ class ChatboxBubble(QWidget):
         return document
 
     def _layout(self, view: View) -> Layout:
-        max_w = min(float(MAX_BUBBLE_W), float(self.width()))
-        avail_h = HEIGHT - TAIL_H - FOOT_H - PAD_Y * 2
+        max_w = min(float(self.box_max_w), float(self.width()))
+        avail_h = self.box_h - TAIL_H - FOOT_H - PAD_Y * 2
         document = self._document(view, max_w - PAD_X * 2 - CARET_W, avail_h)
         text_w = document.textWidth()
         text_h = min(document.size().height(), avail_h)
         width = max(MIN_BUBBLE_W, min(max_w, text_w + PAD_X * 2))
         height = text_h + PAD_Y * 2
         left = (self.width() - width) / 2
-        top = max(0.0, (HEIGHT - height - TAIL_H - FOOT_H) / 2)
+        top = max(0.0, (self.box_h - height - TAIL_H - FOOT_H) / 2)
         return Layout(QRectF(left, top, width, height), document, text_w, text_h)
 
     def paintEvent(self, event) -> None:

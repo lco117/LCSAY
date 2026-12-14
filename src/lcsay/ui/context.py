@@ -22,6 +22,7 @@ if TYPE_CHECKING:
     from ..engine import Engine
     from ..telemetry import Telemetry
     from .avatar_link import AvatarLinkController
+    from .board_ctl import BoardController
     from .controllers import ModelController, SpeakerController, VoiceModelController
     from .dialogs.host import OverlayHost
     from .hotkeys import HotkeyController
@@ -79,6 +80,7 @@ class AppContext(QObject):
         self.hotkeys: HotkeyController | None = None
         self.local_api: LocalApiController | None = None
         self.pet: PetController | None = None
+        self.board: BoardController | None = None
         self.subtitle: SubtitleController | None = None
         #: 音效包（第一次用到才建，由 ui.app 挂上取用函数）；页面据此查播放进度
         self.soundpad: Callable[[], Any] | None = None

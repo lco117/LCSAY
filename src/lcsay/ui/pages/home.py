@@ -504,13 +504,35 @@ class HomePage(Page):
         self.clear_button.clicked.connect(lambda _c=False: self.clear_bubble())
         right = QVBoxLayout()
         right.setSpacing(0)
-        right.addWidget(self.clear_button, 0, Qt.AlignmentFlag.AlignRight)
+        self.board_button = _icon_button("board", card)
+        self.board_button.setFixedSize(CLEAR_SIZE, CLEAR_SIZE)
+        self.board_button.setToolTip(tr("气泡看板"))
+        self.board_button.setAccessibleName(tr("气泡看板"))
+        self.board_button.clicked.connect(lambda _c=False: self._toggle_board())
+        self._show_board_button()
+        top = QHBoxLayout()
+        top.setSpacing(4)
+        top.addStretch(1)
+        top.addWidget(self.board_button)
+        top.addWidget(self.clear_button)
+        right.addLayout(top)
         right.addStretch(1)
         right.addWidget(self.meter)
         right.addStretch(1)
         right.addSpacing(CLEAR_SIZE)
         layout.addLayout(right)
         self.body.addWidget(card)
+
+    def _toggle_board(self) -> None:
+        if self.ctx.board is not None:
+            self.ctx.board.set_enabled(not self.ctx.settings.board_enabled)
+        self._show_board_button()
+
+    def _show_board_button(self) -> None:
+        """开着时图标换成主题色。"""
+        on = bool(self.ctx.settings.board_enabled)
+        tokens = current_tokens()
+        self.board_button.setIcon(icons.icon("board", tokens.accent if on else tokens.dim, 15))
 
     def clear_bubble(self) -> None:
         """VRChat 里的气泡和这里的预览一起清掉。"""
@@ -555,7 +577,7 @@ class HomePage(Page):
             self.bubble.show_page(str(data.get("text") or ""), int(data.get("page") or 1),
                                   int(data.get("pages") or 1),
                                   tuple(data.get("sources") or ()))
-        elif name == "clear_chatbox":                # 首页按钮或 VR 快捷键
+        elif name in ("clear_chatbox", "board_cleared"):   # 首页按钮、VR 快捷键、关掉看板
             self.bubble.end_edit()
             self.bubble.reset()
         elif name == "bubble_edit_done" and data.get("timed_out"):
@@ -624,6 +646,8 @@ class HomePage(Page):
         self.speaker_card.title_row.relayout()             # 设备名长短变了
 
     def _on_setting(self, key: str) -> None:
+        if key == "board_enabled":
+            self._show_board_button()
         if key == "speaker_device_name":                    # 扬声器通道页换了设备
             self.speaker_card.title_row.relayout()
 
@@ -971,6 +995,7 @@ class HomePage(Page):
         self.mic_card.set_tokens(tokens)
         self.speaker_card.set_tokens(tokens)
         self.clear_button.setIcon(icons.icon("eraser", tokens.dim, 15))
+        self._show_board_button()
         if self.detail is not None:
             self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))
 

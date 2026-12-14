@@ -1,0 +1,173 @@
+"""气泡看板：聊天框里常驻显示的自定义内容。只管数据和排版，不碰界面和网络。
+
+一套看板是 `{"id", "name", "seconds", "bar", "divider", "pages": [[行, …], …]}`。行里的
+`{time}` 这类占位符在发送前换成当时的值；占位符一律用英文键，导出给别的语言的人也能用。
+"""
+
+from __future__ import annotations
+
+import json
+import re
+import time
+import uuid
+from collections.abc import Mapping
+
+MAX_CHARS = 144
+MAX_LINES = 9
+LIMIT = 20
+PAGE_LIMIT = 10
+NAME_MAX = 20
+SECONDS_DEFAULT = 8.0
+SHARE_KEY = "lcsay_board"
+MISSING = "—"
+
+#: 进度条样式：键 -> (填满的字符, 空着的字符)
+BARS: dict[str, tuple[str, str]] = {
+    "blocks": ("█", "░"),
+    "squares": ("▮", "▯"),
+    "dots": ("●", "○"),
+    "line": ("━", "─"),
+}
+BAR_WIDTH = 10
+DIVIDERS: dict[str, str] = {
+    "line": "──────────",
+    "double": "══════════",
+    "dots": "· · · · · · · ·",
+    "star": "✦──────✦",
+}
+
+#: 插入菜单里的占位符：(分组, ((键, 中文名), …))
+VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
+    ("时间", (("time", "当前时间"), ("date", "日期"), ("afk", "挂机时长"),
+              ("uptime", "在线时长"), ("countdown:23:00", "倒计时"))),
+    ("音乐", (("song", "歌名"), ("artist", "歌手"), ("song_time", "播放时间"),
+              ("song_bar", "播放进度条"))),
+    ("电脑", (("cpu", "CPU 占用"), ("cpu_bar", "CPU 进度条"), ("ram", "内存占用"),
+              ("ram_bar", "内存进度条"), ("ram_used", "已用内存"), ("gpu", "显卡占用"),
+              ("gpu_bar", "显卡进度条"), ("gpu_name", "显卡型号"), ("gpu_temp", "显卡温度"))),
+    ("VRChat / LCSAY", (("world", "世界名"), ("players", "房间人数"), ("my_lang", "我说的语言"),
+                        ("to_lang", "翻译成的语言"), ("said_today", "今天说了几句"))),
+)
+KEYS = frozenset(key.partition(":")[0] for _group, items in VARIABLES for key, _name in items)
+
+_TOKEN = re.compile(r"\{([a-z_]+)(?::([^{}]*))?\}")
+_CLOCK = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def duration(seconds: float) -> str:
+    """`12:05` 或 `1:02:03`。"""
+    total = max(0, int(seconds))
+    hours, rest = divmod(total, 3600)
+    minutes, secs = divmod(rest, 60)
+    return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
+
+
+def bar(ratio: float, style: str) -> str:
+    full, empty = BARS.get(style, BARS["blocks"])
+    count = round(min(1.0, max(0.0, ratio)) * BAR_WIDTH)
+    return full * count + empty * (BAR_WIDTH - count)
+
+
+def countdown(target: str, now: float) -> str | None:
+    """离下一个 `HH:MM` 还有多久；写法不对返回 None。"""
+    match = _CLOCK.match(target.strip())
+    if match is None:
+        return None
+    local = time.localtime(now)
+    goal = int(match[1]) * 3600 + int(match[2]) * 60
+    passed = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
+    return duration((goal - passed) % 86400)
+
+
+def render(lines: list[str], values: Mapping[str, object], bar_style: str = "blocks",
+           divider: str = "line", now: float | None = None) -> str:
+    """把一页的几行换成要发出去的字。拿不到的值显示「—」，不认识的占位符原样留着。"""
+    now = time.time() if now is None else now
+
+    def fill(match: re.Match[str]) -> str:
+        key, argument = match[1], match[2]
+        if key == "line":
+            return DIVIDERS.get(divider, DIVIDERS["line"])
+        if key == "countdown":
+            return countdown(argument or "", now) or MISSING
+        if key not in KEYS:
+            return match[0]
+        value = values.get(key)
+        if value is None or value == "":
+            return MISSING
+        if key.endswith("_bar") and isinstance(value, (int, float)):
+            return bar(float(value), bar_style)
+        return str(value)
+
+    text = "\n".join(_TOKEN.sub(fill, line).rstrip() for line in lines[:MAX_LINES])
+    return text.strip("\n")[:MAX_CHARS]
+
+
+def create(name: str, pages: list[list[str]] | None = None) -> dict:
+    return {"id": uuid.uuid4().hex[:12], "name": name.strip()[:NAME_MAX],
+            "seconds": SECONDS_DEFAULT, "bar": "blocks", "divider": "line",
+            "pages": pages or [[""]]}
+
+
+def _pages(raw: object) -> list[list[str]]:
+    pages = []
+    for page in raw if isinstance(raw, list) else []:
+        if isinstance(page, list):
+            lines = [str(line).replace("\n", " ")[:MAX_CHARS]
+                     for line in page if isinstance(line, str)]
+            pages.append(lines[:MAX_LINES])
+    return pages[:PAGE_LIMIT] or [[""]]
+
+
+def _one(item: object) -> dict | None:
+    if not isinstance(item, dict):
+        return None
+    name = str(item.get("name") or "").strip()[:NAME_MAX]
+    if not name:
+        return None
+    try:
+        seconds = float(item.get("seconds", SECONDS_DEFAULT))
+    except (TypeError, ValueError):
+        seconds = SECONDS_DEFAULT
+    style, divider = str(item.get("bar")), str(item.get("divider"))
+    return {"id": str(item.get("id") or ""), "name": name,
+            "seconds": min(120.0, max(3.0, seconds)),
+            "bar": style if style in BARS else "blocks",
+            "divider": divider if divider in DIVIDERS else "line",
+            "pages": _pages(item.get("pages"))}
+
+
+def clean(items: object) -> list[dict]:
+    """存档里读出来的列表：坏的、缺 id、重复的丢掉。"""
+    found: list[dict] = []
+    seen: set[str] = set()
+    for item in items if isinstance(items, list) else []:
+        board = _one(item)
+        if board is None or not board["id"] or board["id"] in seen:
+            continue
+        seen.add(board["id"])
+        found.append(board)
+    return found[:LIMIT]
+
+
+def find(items: list[dict], ident: str) -> dict | None:
+    return next((item for item in items if item["id"] == ident), None)
+
+
+def export_text(board: dict) -> str:
+    data = {key: value for key, value in board.items() if key != "id"}
+    return json.dumps({SHARE_KEY: 1, **data}, ensure_ascii=False)
+
+
+def import_text(text: str) -> dict | None:
+    """别人分享的一段文字变回看板（换一个新 id）；认不出返回 None。"""
+    try:
+        data = json.loads(text.strip())
+    except (ValueError, RecursionError):
+        return None
+    if not isinstance(data, dict) or data.get(SHARE_KEY) != 1:
+        return None
+    board = _one(data)
+    if board is not None:
+        board["id"] = uuid.uuid4().hex[:12]
+    return board
