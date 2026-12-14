@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import base64
+import hashlib
 import json
 import os
 import shutil
@@ -1253,3 +1254,105 @@ def test_consume_update_result_reads_once_and_deletes(tmp_path, monkeypatch):
     assert consume_update_result() is None
     update_result_path().write_text("not json", encoding="utf-8")
     assert consume_update_result() is None
+
+
+# ---------------------------------------------------------------- 测速、换慢线路、续传
+_MIRROR = "https://v4.gh-proxy.org/"
+
+
+class _RangeResp(_FakeResp):
+    """认 Range 的线路；`delay` 是每读一块要等多久，一块 `step` 字节。"""
+
+    def __init__(self, data: bytes, request, delay: float = 0.0, step: int = 1024 * 64):
+        ranged = request.get_header("Range")
+        first, last = 0, len(data) - 1
+        if ranged:
+            a, b = ranged.removeprefix("bytes=").split("-")
+            first, last = int(a), int(b or last)
+        super().__init__(data[first:last + 1])
+        if ranged:
+            self.status = 206
+            self.headers["Content-Range"] = f"bytes {first}-{last}/{len(data)}"
+        self.delay, self.step = delay, step
+
+    def read(self, size: int = -1) -> bytes:
+        time.sleep(self.delay)
+        return super().read(min(size, self.step) if size > 0 else self.step)
+
+
+def _routes_opener(monkeypatch, serve):
+    import lcsay.update as update_mod
+
+    seen: list[tuple[str, str | None]] = []
+
+    class _Opener:
+        def open(self, request, timeout=None):
+            seen.append((request.full_url, request.get_header("Range")))
+            return serve(request)
+
+    monkeypatch.setattr(update_mod.urllib.request, "build_opener", lambda *a, **k: _Opener())
+    monkeypatch.delenv("LCSAY_UPDATE_MIRROR", raising=False)
+    return seen
+
+
+def _digest_info(data: bytes):
+    info = _zip_info(len(data))
+    info.zip_asset.digest = "sha256:" + hashlib.sha256(data).hexdigest()
+    return info
+
+
+def test_download_starts_with_the_fastest_route(monkeypatch, tmp_path):
+    data = bytes(range(256)) * 9000                      # 大过两份试下量才测速
+    def serve(request):
+        slow = request.full_url.startswith(_MIRROR)
+        return _RangeResp(data, request, delay=0.02 if slow else 0.0)
+
+    seen = _routes_opener(monkeypatch, serve)
+    out = Updater(_settings()).download(_digest_info(data), target_dir=tmp_path / "dl")
+    assert out.read_bytes() == data
+    assert not seen[-1][0].startswith(_MIRROR)
+
+
+def _stall_first_route(monkeypatch):
+    import lcsay.update as update_mod
+
+    monkeypatch.setattr(update_mod, "SLOW_SECONDS", 0.05)
+    monkeypatch.setattr(update_mod, "SLOW_BYTES_PER_SECOND", 50_000)
+
+
+def test_slow_route_is_left_and_resumed_elsewhere(monkeypatch, tmp_path):
+    _stall_first_route(monkeypatch)
+    data = bytes(range(256)) * 40
+
+    def serve(request):
+        if request.full_url.startswith(_MIRROR):
+            return _RangeResp(data, request, delay=0.03, step=100)
+        return _RangeResp(data, request)
+
+    seen = _routes_opener(monkeypatch, serve)
+    out = Updater(_settings()).download(_digest_info(data), target_dir=tmp_path / "dl")
+    assert out.read_bytes() == data
+    assert len(seen) == 2 and seen[1][1] not in (None, "bytes=0-")     # 接着下的
+
+
+def test_bad_spliced_package_is_redownloaded_from_scratch(monkeypatch, tmp_path):
+    _stall_first_route(monkeypatch)
+    data = bytes(range(256)) * 40
+
+    def serve(request):
+        if request.full_url.startswith(_MIRROR):
+            return _RangeResp(b"?" * len(data), request, delay=0.03, step=100)
+        return _RangeResp(data, request)
+
+    seen = _routes_opener(monkeypatch, serve)
+    out = Updater(_settings()).download(_digest_info(data), target_dir=tmp_path / "dl")
+    assert out.read_bytes() == data
+    assert seen[-1][1] is None                            # 重来那次不带 Range
+
+
+def test_slow_is_not_a_failure_when_every_route_is_slow(monkeypatch, tmp_path):
+    _stall_first_route(monkeypatch)
+    data = b"z" * 2000
+    _routes_opener(monkeypatch, lambda r: _RangeResp(data, r, delay=0.03, step=100))
+    out = Updater(_settings()).download(_digest_info(data), target_dir=tmp_path / "dl")
+    assert out.read_bytes() == data
