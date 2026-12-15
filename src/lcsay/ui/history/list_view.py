@@ -88,6 +88,24 @@ def since_ts(days: int, now: float | None = None) -> float:
     return midnight - (days - 1) * DAY_S
 
 
+def group_by_room(sessions: list[dict]) -> list[dict]:
+    """同一个房间（世界）的会话挨在一起；组按最近一场排，组内新的在前。
+
+    每个会话多一个 `_group`：「房间名 · N 场」，没有房间名的归到「没认出房间」。
+    """
+    groups: dict[str, list[dict]] = {}
+    for item in sessions:
+        groups.setdefault(str(item.get("world") or "").strip(), []).append(item)
+    ordered = sorted(groups.items(), key=lambda kv: -max(i["started"] for i in kv[1]))
+    out: list[dict] = []
+    for name, items in ordered:
+        title = name or tr("没认出房间")
+        label = tr("{room} · {n} 场", room=title, n=len(items))
+        for item in sorted(items, key=lambda i: -i["started"]):
+            out.append({**item, "_group": label})
+    return out
+
+
 class SessionList(QWidget):
     opened = Signal(str)
     voices_requested = Signal()
@@ -233,11 +251,20 @@ class SessionList(QWidget):
         menu.addAction(tr("导出全部会话…")).triggered.connect(
             lambda: self.export_requested.emit([]))
         menu.addSeparator()
+        group = menu.addAction(tr("卡片按房间归类"))
+        group.setCheckable(True)
+        group.setChecked(self.hub.ctx.settings.history_group_rooms)
+        group.triggered.connect(self._toggle_group)
         label = tr("结束选择") if self.picking else tr("选择多场导出")
         menu.addAction(label).triggered.connect(lambda: self.set_picking(not self.picking))
         # 菜单右缘对齐「···」按钮，免得伸出窗口右边
         left = self.more.width() - menu.sizeHint().width()
         menu.popup(self.more.mapToGlobal(QPoint(left, self.more.height())))
+
+    def _toggle_group(self, on: bool) -> None:
+        self.hub.ctx.settings.history_group_rooms = bool(on)
+        self.hub.ctx.schedule_save()
+        self.render_list()
 
     def _fill_people(self) -> None:
         store = self.hub.store
@@ -297,9 +324,12 @@ class SessionList(QWidget):
         self.render_list()
 
     def _grids(self, sessions: list[dict]) -> None:
+        if self.hub.ctx.settings.history_group_rooms:
+            sessions = group_by_room(sessions)
         day = ""
         for item in sessions:
-            label = day_label(item["started"])
+            label = (item["_group"] if self.hub.ctx.settings.history_group_rooms
+                     else day_label(item["started"]))
             if label != day:
                 day = label
                 head = QLabel(day, self)

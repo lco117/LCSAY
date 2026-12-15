@@ -734,6 +734,7 @@ class Settings:
     unnamed_voices_keep_days: int = 0      # 没起名的声音（声纹）保留天数，0 = 不自动清
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
+    history_group_rooms: bool = False    # 卡片视图按房间（世界）归类，而不是按日期
     playback_volume: float = 1.0
     speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
     speaker_id_all: bool = True            # 太短的、多人混在一起的句子也切开、也标

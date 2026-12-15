@@ -1921,5 +1921,8 @@
  "保存框选的图片": "Ausgewähltes Bild speichern",
  "这次没有留下图片": "Diesmal wurde kein Bild gespeichert",
  "已保存：{p}": "Gespeichert: {p}",
- "保存失败": "Speichern fehlgeschlagen"
+ "保存失败": "Speichern fehlgeschlagen",
+ "卡片按房间归类": "Karten nach Raum gruppieren",
+ "没认出房间": "Raum unbekannt",
+ "{room} · {n} 场": "{room} · {n} Sitzungen"
 }

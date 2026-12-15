@@ -1921,5 +1921,8 @@
  "保存框选的图片": "Save the selected image",
  "这次没有留下图片": "No image was kept this time",
  "已保存：{p}": "Saved: {p}",
- "保存失败": "Save failed"
+ "保存失败": "Save failed",
+ "卡片按房间归类": "Group cards by room",
+ "没认出房间": "Unknown room",
+ "{room} · {n} 场": "{room} · {n} sessions"
 }
