@@ -69,15 +69,40 @@ def test_pick_voice_follows_the_target_language():
 
 def test_mixer_adds_voice_over_mic_and_caps_the_mic_backlog():
     mixer = tts_route.Mixer()
-    mixer.push_mic(np.full(tts_route.RATE, 0.25, np.float32))
-    assert len(mixer.pull(tts_route.RATE)[np.nonzero(mixer.pull(0))]) == 0
     mixer.push_mic(np.full(480, 0.25, np.float32))
     mixer.say(np.full(240, 0.5, np.float32), monitor=True)
     out = mixer.pull(480)
     assert out[0] == pytest.approx(0.75) and out[-1] == pytest.approx(0.25)
     assert mixer.pull_monitor(480)[0] == pytest.approx(0.5)
     mixer.push_mic(np.ones(tts_route.RATE, np.float32))
-    assert np.count_nonzero(mixer.pull(tts_route.RATE)) == tts_route.MIC_BACKLOG
+    assert 0 < len(mixer._mic) <= tts_route.MIC_BACKLOG
+
+
+def test_mixer_rides_out_bursty_delivery_without_gaps():
+    """MME 一类驱动一阵一阵送数据：断粮后先攒够再放，放出来的那段不能有补零的缝。"""
+    mixer = tts_route.Mixer()
+    block = tts_route.BLOCK
+    mixer.push_mic(np.ones(block // 2, np.float32))
+    out = mixer.pull(block)                                 # 不够一块：淡出收尾
+    assert out[block // 2:].max() == 0.0 and out[0] == 1.0 and out[block // 2 - 1] < 0.1
+    assert mixer.mic_underruns == 1
+    mixer.push_mic(np.ones(block, np.float32))
+    assert not mixer.pull(block).any()                      # 还没攒够目标：先静着
+    mixer.push_mic(np.ones(tts_route.MIC_TARGET, np.float32))
+    first = mixer.pull(block)
+    assert first[0] == 0.0 and first[-1] == pytest.approx(1.0)      # 淡入
+    for _ in range(3):
+        assert (mixer.pull(block) > 0.99).all()             # 之后一路连续
+
+
+def test_mixer_drifts_speed_instead_of_dropping_samples():
+    mixer = tts_route.Mixer()
+    block = tts_route.BLOCK
+    mixer.push_mic(np.ones(tts_route.MIC_HIGH + 4 * block, np.float32))
+    before = len(mixer._mic)
+    out = mixer.pull(block)
+    assert (out > 0.99).all()                               # 常数信号插值后还是常数
+    assert before - len(mixer._mic) > block                 # 攒多了：这一块多消耗了几个
 
 
 def test_mixer_ducks_the_microphone_only_while_reading():

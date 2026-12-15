@@ -7,6 +7,7 @@ janome 是纯 Python 包（Apache-2.0，内含 mecab-ipadic 词典），整个�
 
 from __future__ import annotations
 
+import gc
 import logging
 import shutil
 import sys
@@ -65,11 +66,30 @@ def download(progress: downloader.Progress | None = None,
         raise OSError("日语词典装好了但加载不了")
 
 
+def _release() -> None:
+    """放掉 janome 全局那份词典：它用类属性存着单例、一直开着文件，不放 Windows 删不掉。"""
+    module = sys.modules.get("janome.system_dic")
+    if module is None:
+        return
+    for name in ("MMapSystemDictionary", "SystemDictionary"):
+        cls = getattr(module, name, None)
+        held = getattr(cls, f"_{name}__INSTANCE", None)
+        if held is None:
+            continue
+        setattr(cls, f"_{name}__INSTANCE", None)
+        try:
+            held.__del__()                      # 关映射、关文件
+        except Exception as exc:  # noqa: BLE001
+            log.debug("关闭日语词典失败：%s", exc)
+    gc.collect()
+
+
 def remove() -> None:
     """删掉词典（含没下完的半截包）；之后可以重新下载。"""
     global _tokenizer, _failed
     with _lock:
         _tokenizer, _failed = None, False
+        _release()
         root = folder()
         if root.exists():
             shutil.rmtree(root)
@@ -93,7 +113,10 @@ def tokenizer() -> Any:
             try:
                 from janome.tokenizer import Tokenizer  # type: ignore[import-not-found]
 
-                _tokenizer = Tokenizer(mmap=False)      # mmap 会占住文件，删不掉
+                # 内存映射：几秒就好、不霸占界面线程。mmap=False 要把 112 MB 词典在 Python
+                # 里逐条解出来，实测 30 多秒、期间界面线程被 GIL 卡死几秒（打开注音页就卡）。
+                # 映射会占住文件，所以 remove() 里先放掉分词器再删
+                _tokenizer = Tokenizer(mmap=True)
             except Exception as exc:  # noqa: BLE001
                 _failed = True
                 log.warning("加载日语词典失败：%s", exc)

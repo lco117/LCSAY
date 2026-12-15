@@ -7,7 +7,7 @@ import os
 import time
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QPoint, QRect, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, Qt, QTimer, Signal
 from PySide6.QtGui import QCursor, QGuiApplication, QScreen
 from PySide6.QtWidgets import QMenu
 
@@ -20,10 +20,12 @@ from .window import SIZES, PetBubble, PetWindow
 
 log = logging.getLogger("ui.pet")
 
+# 一帧只画不到 1 ms，所以帧率不用省。注意：Windows 上普通定时器按 15.6 ms 的格子走，
+# 33 ms 会被取整成约 47 ms（只有 21 帧），所以下面这个定时器必须设成精确定时器
 FLY_MS = 16             # 拖着、飞着
-FAST_MS = 33            # 走着
-IDLE_MS = 80            # 站着呼吸
-SLEEP_MS = 160
+FAST_MS = 16            # 走着
+IDLE_MS = 33            # 站着呼吸
+SLEEP_MS = 100
 CHECK_S = 2.0           # 全屏、换世界这些慢事情多久看一次
 #: 别的窗口多久重新看一次：飞着时勤一点
 WINDOWS_FLY_S = 0.1
@@ -88,6 +90,7 @@ class PetController(QObject):
         self._screen_now: QScreen | None = None
         self._closed = False                    # 软件在退出：别再把窗口建回来
         self._timer = QTimer(self)
+        self._timer.setTimerType(Qt.TimerType.PreciseTimer)
         self._timer.timeout.connect(self.tick)
         ctx.bridge.engine_event.connect(self._on_event)
         ctx.bridge.state.connect(self._on_state)
