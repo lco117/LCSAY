@@ -189,6 +189,79 @@ def now_playing() -> dict[str, object]:
     return found
 
 
+def netease_duration(song: str, artist: str) -> float | None:
+    """网易云搜到的这首歌多长（秒）；搜不到或没网返回 None。会阻塞，只在后台线程调。"""
+    import httpx
+
+    try:
+        resp = httpx.post("https://music.163.com/api/search/get",
+                          data={"s": f"{song} {artist}".strip(), "type": 1, "limit": 1,
+                                "offset": 0},
+                          headers={"Referer": "https://music.163.com/",
+                                   "User-Agent": "Mozilla/5.0"}, timeout=6.0)
+        songs = ((resp.json() or {}).get("result") or {}).get("songs") or []
+        ms = float(songs[0].get("duration") or 0) if songs else 0.0
+        return ms / 1000.0 if ms > 0 else None
+    except Exception as exc:                    # noqa: BLE001 - 没有也只是不显示进度条
+        log.debug("查歌曲时长失败：%s", exc)
+        return None
+
+
+class SongClock:
+    """播放器不报进度（比如网易云只有歌名）时，自己数已经放了多久。
+
+    暂停时这类播放器的标题会消失：消失期间不计时，回来还是同一首就接着数。
+    拖动进度条它看不到，所以只是估计。时长从网易云搜一次、缓存起来；
+    不是网易云的歌或搜不到，就只显示已播时间、没有进度条。
+    """
+
+    def __init__(self, now=time.monotonic, lookup=netease_duration) -> None:
+        self._now = now
+        self._lookup = lookup
+        self._key: tuple[str, str] | None = None
+        self._elapsed = 0.0
+        self._since: float | None = None            # 正在计时的起点；暂停时是 None
+        self._lengths: dict[tuple[str, str], float | None] = {}
+        self._asking: set[tuple[str, str]] = set()
+
+    def pause(self) -> None:
+        if self._since is not None:
+            self._elapsed += self._now() - self._since
+            self._since = None
+
+    def apply(self, found: dict[str, object]) -> dict[str, object]:
+        if "song_time" in found or not found.get("song"):
+            self.pause() if not found.get("song") else None
+            return found                            # 播放器自己报了进度，用它的
+        key = (str(found["song"]), str(found.get("artist") or ""))
+        now = self._now()
+        if key != self._key:
+            self._key, self._elapsed, self._since = key, 0.0, now
+            self._ask(key)
+        elif self._since is None:
+            self._since = now
+        at = self._elapsed + (now - self._since)
+        total = self._lengths.get(key)
+        if total:
+            at = min(at, total)
+            found["song_time"] = f"{duration(at)}/{duration(total)}"
+            found["song_bar"] = at / total
+        else:
+            found["song_time"] = duration(at)
+        return found
+
+    def _ask(self, key: tuple[str, str]) -> None:
+        if key in self._lengths or key in self._asking:
+            return
+        self._asking.add(key)
+
+        def work() -> None:
+            self._lengths[key] = self._lookup(*key)
+            self._asking.discard(key)
+
+        threading.Thread(target=work, name="song-length", daemon=True).start()
+
+
 class BoardSources:
     """`values()` 立刻返回最近一次采到的值。"""
 
@@ -197,6 +270,7 @@ class BoardSources:
         self._values: dict[str, object] = {}
         self._wanted = 0.0
         self._thread: threading.Thread | None = None
+        self._song_clock = SongClock()
 
     def values(self) -> dict[str, object]:
         with self._lock:
@@ -249,7 +323,12 @@ class BoardSources:
         except Exception as exc:                # noqa: BLE001 - 读不到硬件不能停掉看板
             log.debug("读电脑状态失败：%s", exc)
         try:
-            found.update(now_playing())
+            playing = now_playing()
+            if playing:
+                playing = self._song_clock.apply(playing)
+            else:
+                self._song_clock.pause()
+            found.update(playing)
         except Exception as exc:                # noqa: BLE001
             log.debug("读媒体信息失败：%s", exc)
         return found
