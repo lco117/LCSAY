@@ -1,0 +1,316 @@
+"""插件宿主：发现、校验、加载官方/第三方插件，并把"识别出的文字"分发给它们。
+
+插件是一个目录，里面 `plugin.json` 声明身份和接口版本，
+**读 manifest 不执行插件代码**；只有用户在设置里启用了的插件才会被导入。
+
+目录：`<数据目录>/plugins/<id>/`
+    plugin.json   {"id","name","version","api":1,"entry":"main.py"}
+    main.py       def register(api): ...      （可选 def unregister(): ...）
+
+插件拿到的 `PluginApi` 只有很窄的几样：订阅文字、提示、读写自己的配置、打开 URI、日志。
+插件跑在本进程里，所以只加载用户明确启用的；回调放在独立线程，慢请求不会卡住识别。
+"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import logging
+import os
+import queue
+import re
+import sys
+import threading
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from pathlib import Path
+from typing import Any
+
+log = logging.getLogger("plugins")
+
+API_VERSION = 1
+_ID_RE = re.compile(r"^[a-z][a-z0-9_-]{1,40}$")
+_QUEUE_MAX = 200
+
+
+@dataclass
+class Manifest:
+    id: str
+    name: str
+    version: str
+    entry: str
+    directory: Path
+    description: str = ""
+    error: str = ""
+    enabled: bool = False
+    loaded: bool = False
+
+    def to_dict(self) -> dict:
+        return {"id": self.id, "name": self.name, "version": self.version,
+                "description": self.description, "error": self.error,
+                "enabled": self.enabled, "loaded": self.loaded,
+                "path": str(self.directory)}
+
+
+def read_manifest(directory: Path) -> Manifest:
+    """只读 plugin.json，不导入任何代码。不合格的带 error 返回。"""
+    fallback = directory.name
+    try:
+        raw = json.loads((directory / "plugin.json").read_text(encoding="utf-8-sig"))
+    except (OSError, ValueError) as exc:
+        return Manifest(fallback, fallback, "", "", directory, error=f"plugin.json 读不了：{exc}")
+    if not isinstance(raw, dict):
+        return Manifest(fallback, fallback, "", "", directory, error="plugin.json 不是对象")
+    pid = str(raw.get("id") or "")
+    name = str(raw.get("name") or pid)
+    version = str(raw.get("version") or "")
+    entry = str(raw.get("entry") or "main.py")
+    desc = str(raw.get("description") or "")
+    m = Manifest(pid or fallback, name, version, entry, directory, description=desc)
+    if not _ID_RE.match(pid):
+        m.error = "id 只能是小写字母、数字、-、_，且以字母开头"
+    elif pid != directory.name:
+        m.error = "id 必须和目录名一致"
+    elif raw.get("api") != API_VERSION:
+        m.error = f"接口版本 {raw.get('api')!r} 不兼容（本程序是 {API_VERSION}）"
+    else:
+        target = (directory / entry).resolve()
+        try:
+            target.relative_to(directory.resolve())
+        except ValueError:
+            m.error = "entry 不能指到插件目录外面"
+        else:
+            if not target.is_file():
+                m.error = f"入口文件 {entry} 不存在"
+    return m
+
+
+class PluginApi:
+    """交给插件的全部能力。"""
+
+    def __init__(self, host: PluginHost, manifest: Manifest) -> None:
+        self._host = host
+        self.id = manifest.id
+        self.data_dir = manifest.directory
+        self.log = logging.getLogger(f"plugin.{manifest.id}")
+        self._text_handlers: list[Callable[[str, str], None]] = []
+        self._config: dict | None = None
+
+    # 文字
+    def on_text(self, handler: Callable[[str, str], None]) -> None:
+        """订阅识别出的每一句原文：handler(text, channel)，channel 是 mic / speaker。"""
+        self._text_handlers.append(handler)
+
+    # 提示
+    def notify(self, message: str) -> None:
+        self._host.notify(f"[{self.id}] {message}")
+
+    # 配置（存在插件目录里的 config.json，与主配置分开）
+    @property
+    def config_path(self) -> Path:
+        return self.data_dir / "config.json"
+
+    def config(self) -> dict:
+        if self._config is None:
+            try:
+                data = json.loads(self.config_path.read_text(encoding="utf-8-sig"))
+                self._config = data if isinstance(data, dict) else {}
+            except (OSError, ValueError):
+                self._config = {}
+        return self._config
+
+    def save_config(self) -> None:
+        tmp = self.config_path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(self.config(), ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, self.config_path)
+
+    # 打开 URI（orpheus://、spotify: 等）。只允许 http(s) 与插件声明过的 scheme
+    def open_uri(self, uri: str) -> bool:
+        return self._host.open_uri(uri)
+
+
+@dataclass
+class _Loaded:
+    manifest: Manifest
+    api: PluginApi
+    module: Any = None
+    handlers: list = field(default_factory=list)
+
+
+class PluginHost:
+    def __init__(self, notify: Callable[[str], None] | None = None,
+                 root: Path | None = None,
+                 enabled: Callable[[], set[str]] | None = None) -> None:
+        self._notify = notify
+        self._root = root
+        self._enabled = enabled or (lambda: set())
+        self._loaded: dict[str, _Loaded] = {}
+        self._lock = threading.Lock()
+        self._queue: queue.Queue = queue.Queue(maxsize=_QUEUE_MAX)
+        self._worker: threading.Thread | None = None
+        self._closed = False
+        self.opened: list[str] = []          # 测试里看开了什么
+
+    # ---------- 目录与发现 ----------
+    def root(self) -> Path:
+        if self._root is not None:
+            return self._root
+        from .paths import data_dir
+
+        return data_dir() / "plugins"
+
+    def discover(self) -> list[Manifest]:
+        root = self.root()
+        out: list[Manifest] = []
+        if not root.is_dir():
+            return out
+        enabled = self._enabled()
+        for child in sorted(root.iterdir()):
+            if child.is_dir() and (child / "plugin.json").is_file():
+                m = read_manifest(child)
+                m.enabled = m.id in enabled
+                m.loaded = m.id in self._loaded
+                out.append(m)
+        return out
+
+    # ---------- 加载 ----------
+    def load_enabled(self) -> list[str]:
+        """加载所有已启用且合格的插件；返回这次新加载成功的 id。已加载的不重复加载。"""
+        done: list[str] = []
+        enabled = self._enabled()
+        for m in self.discover():
+            if m.id in self._loaded or m.id not in enabled:
+                continue
+            if m.error:
+                log.warning("插件 %s 不合格：%s", m.id, m.error)
+                self.notify(f"插件 {m.id} 没加载：{m.error}")
+                continue
+            if self.load(m):
+                done.append(m.id)
+        # 被取消启用的卸掉
+        for pid in list(self._loaded):
+            if pid not in enabled:
+                self.unload(pid)
+        return done
+
+    def load(self, m: Manifest) -> bool:
+        api = PluginApi(self, m)
+        entry = (m.directory / m.entry).resolve()
+        try:
+            spec = importlib.util.spec_from_file_location(f"lcsay_plugin_{m.id}", entry)
+            if spec is None or spec.loader is None:
+                raise ImportError("无法建立模块")
+            module = importlib.util.module_from_spec(spec)
+            sys.modules[spec.name] = module
+            # 入口旁边的模块（同目录 import）
+            sys.path.insert(0, str(m.directory))
+            try:
+                spec.loader.exec_module(module)
+            finally:
+                try:
+                    sys.path.remove(str(m.directory))
+                except ValueError:
+                    pass
+            register = getattr(module, "register", None)
+            if not callable(register):
+                raise ImportError("入口没有 register(api)")
+            register(api)
+        except Exception as exc:  # noqa: BLE001 - 插件出错不能带倒主程序
+            log.warning("插件 %s 加载失败：%s", m.id, exc, exc_info=True)
+            self.notify(f"插件 {m.id} 加载失败：{exc}")
+            sys.modules.pop(f"lcsay_plugin_{m.id}", None)
+            return False
+        with self._lock:
+            self._loaded[m.id] = _Loaded(m, api, module)
+        self._ensure_worker()
+        log.info("插件已加载：%s %s", m.id, m.version)
+        return True
+
+    def unload(self, pid: str) -> None:
+        with self._lock:
+            item = self._loaded.pop(pid, None)
+        if item is None:
+            return
+        fn = getattr(item.module, "unregister", None)
+        if callable(fn):
+            try:
+                fn()
+            except Exception:  # noqa: BLE001
+                log.warning("插件 %s 卸载时出错", pid, exc_info=True)
+        sys.modules.pop(f"lcsay_plugin_{pid}", None)
+
+    def loaded_ids(self) -> list[str]:
+        return sorted(self._loaded)
+
+    # ---------- 分发 ----------
+    def dispatch(self, name: str, payload: dict) -> None:
+        """引擎的每个事件都会来这里；目前只有识别出的文字交给插件。"""
+        if name != "asr" or not self._loaded:
+            return
+        text = str(payload.get("text") or "").strip()
+        if not text:
+            return
+        try:
+            self._queue.put_nowait((text, str(payload.get("channel") or "mic")))
+        except queue.Full:
+            pass                              # 插件处理不过来就丢，别拖住识别
+
+    def _ensure_worker(self) -> None:
+        if self._worker is not None and self._worker.is_alive():
+            return
+        self._worker = threading.Thread(target=self._run, name="plugin-dispatch", daemon=True)
+        self._worker.start()
+
+    def _run(self) -> None:
+        while not self._closed:
+            try:
+                item = self._queue.get(timeout=0.5)
+            except queue.Empty:
+                continue
+            if item is None:
+                return
+            text, channel = item
+            self.deliver(text, channel)
+
+    def deliver(self, text: str, channel: str) -> None:
+        with self._lock:
+            targets = list(self._loaded.values())
+        for loaded in targets:
+            for handler in list(loaded.api._text_handlers):
+                try:
+                    handler(text, channel)
+                except Exception:  # noqa: BLE001
+                    loaded.api.log.warning("处理文字时出错", exc_info=True)
+
+    def close(self) -> None:
+        self._closed = True
+        for pid in list(self._loaded):
+            self.unload(pid)
+        try:
+            self._queue.put_nowait(None)
+        except queue.Full:
+            pass
+
+    # ---------- 给插件用的 ----------
+    def notify(self, message: str) -> None:
+        if self._notify:
+            try:
+                self._notify(message)
+            except Exception:  # noqa: BLE001
+                pass
+
+    _SAFE_SCHEMES = ("http://", "https://", "orpheus://", "spotify:", "spotify://")
+
+    def open_uri(self, uri: str) -> bool:
+        if not uri.lower().startswith(self._SAFE_SCHEMES):
+            log.warning("插件想打开不允许的地址：%s", uri[:60])
+            return False
+        self.opened.append(uri)
+        if os.name == "nt":
+            try:
+                os.startfile(uri)  # noqa: S606 - 只开上面白名单里的协议
+                return True
+            except OSError as exc:
+                log.warning("打开 %s 失败：%s", uri[:60], exc)
+                return False
+        return False

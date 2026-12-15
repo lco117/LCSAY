@@ -741,6 +741,7 @@ class Settings:
 
     # ---- 桌宠 ----
     pet_enabled: bool = False
+    plugins_enabled: str = ""            # 启用的插件 id，逗号分隔（插件放在 数据目录/plugins/）
     pet_size: str = "medium"              # small / medium / large
     pet_walk: bool = True                 # 闲着时走两步
     pet_gravity: bool = True              # 松手掉到任务栏上；关掉停在原地

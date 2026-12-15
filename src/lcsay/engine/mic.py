@@ -136,6 +136,7 @@ class MicMixin(EngineBase):
     @_lifecycle
     def begin(self) -> dict:
         s = self.settings()
+        self.plugins.load_enabled()          # 幂等：已加载的不会重复加载
         if self.phase == PHASE_RECORDING:
             return {"ok": True, "already": True}
         if self.phase == PHASE_FINALIZING:

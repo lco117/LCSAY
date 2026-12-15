@@ -30,6 +30,7 @@ from ..audio import (
 )
 from ..bubble_edit import BubbleEdit
 from ..i18n import tr
+from ..plugins import PluginHost
 from ..incr import IncrementalTranslator
 from ..journal import Journal
 from ..outputs import (
@@ -150,6 +151,11 @@ class Engine(
         )
         #: 朗读麦克风那句的译文（开关关着时什么都不做）
         self.tts = TtsService(settings_provider, emit=self.emit)
+        #: 插件（只加载设置里启用了的；识别出的文字会分发给它们）
+        self.plugins = PluginHost(
+            notify=lambda m: self.emit("info", {"message": m}),
+            enabled=lambda: {x.strip() for x in str(
+                getattr(self.settings(), "plugins_enabled", "")).split(",") if x.strip()})
         self._history = HistoryLog()
         #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
         self.journal = Journal(settings_provider, emit=self.emit, transcribe=self._redecode)
@@ -226,6 +232,9 @@ class Engine(
 
     # ---------- 事件 ----------
     def emit(self, name: str, payload: dict | None = None) -> None:
+        plugins = getattr(self, "plugins", None)
+        if plugins is not None:
+            plugins.dispatch(name, payload or {})
         if self._on_event is None:
             return
         try:
