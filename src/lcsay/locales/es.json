@@ -108,7 +108,7 @@
  "主题：{label}": "Tema: {label}",
  "   热键 {hk}": "   Tecla {hk}",
  "Index-Translate（B 站公开端点，免密钥）": "Index-Translate (extremo público de Bilibili, sin clave)",
- "OpenAI 兼容端点（本机网关 / DeepSeek / Ollama）": "Extremo compatible con OpenAI (gateway local / DeepSeek / Ollama)",
+ "自定义：OpenAI 兼容端点（第三方中转站 / 硅基流动 / DeepSeek / Ollama / 本机网关）": "Extremo compatible con OpenAI (gateway local / DeepSeek / Ollama)",
  "自动粘贴到当前前台窗口（Ctrl+V）": "Pegar automáticamente en la ventana activa (Ctrl+V)",
  "正在检查更新…": "Buscando actualizaciones…",
  "已跳过这个版本": "Esta versión está omitida",

@@ -465,7 +465,7 @@ ENGINE_PRESETS = {
         "bili_mode": True,
     },
     ENGINE_OPENAI: {
-        "label": "OpenAI 兼容端点（本机网关 / DeepSeek / Ollama）",
+        "label": "自定义：OpenAI 兼容端点（第三方中转站 / 硅基流动 / DeepSeek / Ollama / 本机网关）",
         "base_url": "http://127.0.0.1:8787/v1",
         "model": "deepseek-v4.1-flash",
         "api_key": "sk-local",

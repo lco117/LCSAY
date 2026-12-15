@@ -108,7 +108,7 @@
  "主题：{label}": "테마: {label}",
  "   热键 {hk}": "   핫키 {hk}",
  "Index-Translate（B 站公开端点，免密钥）": "Index-Translate (Bilibili 공개 엔드포인트, 키 불필요)",
- "OpenAI 兼容端点（本机网关 / DeepSeek / Ollama）": "OpenAI 호환 엔드포인트 (로컬 게이트웨이 / DeepSeek / Ollama)",
+ "自定义：OpenAI 兼容端点（第三方中转站 / 硅基流动 / DeepSeek / Ollama / 本机网关）": "OpenAI 호환 엔드포인트 (로컬 게이트웨이 / DeepSeek / Ollama)",
  "自动粘贴到当前前台窗口（Ctrl+V）": "포그라운드 창에 자동 붙여넣기 (Ctrl+V)",
  "正在检查更新…": "업데이트 확인 중…",
  "已跳过这个版本": "이 버전을 건너뜁니다",
