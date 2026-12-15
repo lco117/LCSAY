@@ -13,7 +13,7 @@ from PySide6.QtCore import (
     QSize,
     Qt,
 )
-from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPen, QWheelEvent
+from PySide6.QtGui import QColor, QFontMetrics, QPainter, QPalette, QPen, QWheelEvent
 from PySide6.QtWidgets import (
     QAbstractButton,
     QComboBox,
@@ -199,6 +199,26 @@ class Slider(QSlider, _NoWheelMixin):
         self._wheel(event, super().wheelEvent)
 
 
+def harden_popup(combo: QComboBox) -> None:
+    """下拉列表的底色和字色直接写进调色板，不单靠样式表。
+
+    个别机器上样式表给弹出层的背景画不出来，露出系统的浅色底，浅色字叠在上面
+    就成了一片发白、隐约看得见字。调色板和自动填充不走样式表，两边都设就稳了。
+    """
+    t = current_tokens()
+    for widget in (combo.view(), combo.view().viewport(), combo.view().parentWidget()):
+        if widget is None:
+            continue
+        palette = widget.palette()
+        for role in (QPalette.ColorRole.Base, QPalette.ColorRole.Window,
+                     QPalette.ColorRole.AlternateBase):
+            palette.setColor(role, QColor(t.surface))
+        for role in (QPalette.ColorRole.Text, QPalette.ColorRole.WindowText):
+            palette.setColor(role, QColor(t.text))
+        widget.setPalette(palette)
+        widget.setAutoFillBackground(True)
+
+
 class Combo(QComboBox, _NoWheelMixin):
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -213,6 +233,7 @@ class Combo(QComboBox, _NoWheelMixin):
     def showPopup(self) -> None:
         # 框收窄了，展开的列表仍按内容宽度给
         self.view().setMinimumWidth(super().sizeHint().width())
+        harden_popup(self)
         super().showPopup()
 
     def wheelEvent(self, event: QWheelEvent) -> None:

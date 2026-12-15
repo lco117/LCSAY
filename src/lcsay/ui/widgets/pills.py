@@ -20,7 +20,7 @@ from PySide6.QtWidgets import (
 )
 
 from ..theme import current_tokens
-from .controls import Combo
+from .controls import Combo, harden_popup
 
 HEIGHT = 24
 PAD = 10
@@ -160,6 +160,7 @@ class PillCombo(Combo, _PillPaint):
 
     def showPopup(self) -> None:
         self.view().setMinimumWidth(self.view().sizeHintForColumn(0) + 32)   # 列表给全称
+        harden_popup(self)
         QComboBox.showPopup(self)
 
     def paintEvent(self, _event) -> None:

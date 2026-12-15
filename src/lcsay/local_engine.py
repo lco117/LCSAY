@@ -95,6 +95,9 @@ class LocalEngine:
                 "-b", "512", "-ub", "512",
                 "--threads", str(self.threads),
                 "--no-webui",
+                # 提示词缓存默认可占到 8 GB 内存，而翻译每句的提示词都不同，缓存复用不上，
+                # 只会越攒越大（有人反馈内存从 1G 涨到 8G）。关掉。
+                "--cache-ram", "0",
             ]
             creation = 0
             if os.name == "nt":

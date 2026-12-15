@@ -9,7 +9,7 @@ from collections.abc import Callable, Sequence
 from typing import Any
 
 from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
-from PySide6.QtGui import QGuiApplication, QKeyEvent
+from PySide6.QtGui import QColor, QGuiApplication, QKeyEvent
 from PySide6.QtWidgets import (
     QFrame,
     QLineEdit,
@@ -68,6 +68,15 @@ class SearchPopup(QFrame):
         self.edit.setPlaceholderText(tr("输入搜索"))
         self.edit.setClearButtonEnabled(True)
         self.list = QListWidget(self)
+        from ..theme import current_tokens
+        _t = current_tokens()
+        for _w in (self, self.list, self.list.viewport()):      # 调色板兜底，见 harden_popup
+            _p = _w.palette()
+            for _r in (_p.ColorRole.Base, _p.ColorRole.Window):
+                _p.setColor(_r, QColor(_t.surface))
+            _p.setColor(_p.ColorRole.Text, QColor(_t.text))
+            _w.setPalette(_p)
+            _w.setAutoFillBackground(True)
         self.list.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
         self.list.setUniformItemSizes(True)
         column.addWidget(self.edit)
