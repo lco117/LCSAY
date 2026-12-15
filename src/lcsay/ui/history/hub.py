@@ -545,6 +545,12 @@ class Hub(QObject):
             for other in others:
                 merge.addAction(self.look(other)[0]).triggered.connect(
                     lambda _c=False, t=other["id"]: self.merge(pid, t))
+        room = [n for n in self.room_names() if n != person["name"]]
+        if room:                                # 直接认成房间里的某个人（已有同名就并过去）
+            named = menu.addMenu(tr("认成房间里的…"))
+            for name in room[:40]:
+                named.addAction(name).triggered.connect(
+                    lambda _c=False, n=name: self.apply_name(pid, n))
         label = tr("移出声纹库") if person["library"] else tr("加入声纹库")
         menu.addAction(label).triggered.connect(
             lambda: self.set_library(pid, not person["library"]))

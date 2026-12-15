@@ -1911,5 +1911,11 @@
  "插件是别人写好的小功能（比如点歌）。只会加载你打开了开关的；来路不明的插件不要打开，它和本软件有一样的权限。": "Plugins are small add-ons (e.g. song requests). Only the ones you switch on are loaded; don't enable plugins you don't trust — they have the same permissions as this app.",
  "还没有插件。把插件文件夹放进「打开插件文件夹」里，再点重新扫描。": "No plugins yet. Put a plugin folder into the plugins folder, then click Rescan.",
  "从房间名单里选…": "Pick from the room list…",
- "没起名的声音保留天数（0 = 不自动清）": "Keep unnamed voices for days (0 = never clean)"
+ "没起名的声音保留天数（0 = 不自动清）": "Keep unnamed voices for days (0 = never clean)",
+ "同时翻译几句（并发）": "Sentences translated at once (concurrency)",
+ "说话快、字多时调大，翻译就不容易排队；设成 1 是一句翻完再翻下一句。": "Raise it if you talk fast or a lot so translations don't queue; 1 means one sentence at a time.",
+ "一条气泡最多放几句（并条）": "Max sentences per bubble (merging)",
+ "和上面的并发是两回事：这个只管发出去的气泡里一次放几句，互不限制。": "Not the same as concurrency above: this only sets how many sentences go into one sent bubble; the two don't limit each other.",
+ "上一条不到这个字数，下一句就接着放进同一条气泡；字太多读不完时调小。": "If the previous bubble is shorter than this, the next sentence joins it; lower it if bubbles get too long to read.",
+ "认成房间里的…": "Identify as someone in the room…"
 }

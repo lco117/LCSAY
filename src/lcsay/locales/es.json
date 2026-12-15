@@ -1911,5 +1911,11 @@
  "插件是别人写好的小功能（比如点歌）。只会加载你打开了开关的；来路不明的插件不要打开，它和本软件有一样的权限。": "Los plugins son pequeñas funciones extra (p. ej. pedir canciones). Solo se cargan los que actives; no actives plugins de origen dudoso: tienen los mismos permisos que la app.",
  "还没有插件。把插件文件夹放进「打开插件文件夹」里，再点重新扫描。": "Aún no hay plugins. Coloca la carpeta de un plugin en la carpeta de plugins y pulsa Volver a buscar.",
  "从房间名单里选…": "Elegir de la lista de la sala…",
- "没起名的声音保留天数（0 = 不自动清）": "Días para conservar voces sin nombre (0 = no limpiar)"
+ "没起名的声音保留天数（0 = 不自动清）": "Días para conservar voces sin nombre (0 = no limpiar)",
+ "同时翻译几句（并发）": "Frases traducidas a la vez (concurrencia)",
+ "说话快、字多时调大，翻译就不容易排队；设成 1 是一句翻完再翻下一句。": "Súbelo si hablas rápido o mucho para que no se acumulen; 1 = una frase cada vez.",
+ "一条气泡最多放几句（并条）": "Máx. frases por burbuja (unir)",
+ "和上面的并发是两回事：这个只管发出去的气泡里一次放几句，互不限制。": "No es lo mismo que la concurrencia: solo fija cuántas frases van en cada burbuja enviada; no se limitan entre sí.",
+ "上一条不到这个字数，下一句就接着放进同一条气泡；字太多读不完时调小。": "Si la burbuja anterior es más corta, la siguiente frase se une; bájalo si son demasiado largas.",
+ "认成房间里的…": "Asignar a alguien de la sala…"
 }
