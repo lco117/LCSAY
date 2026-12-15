@@ -17,6 +17,9 @@ REFRESH_S = 3.0          # 内容在变（时间、进度条）时最快多久�
 KEEPALIVE_S = 10.0       # 内容没变也要重发，不然气泡过一会儿就消失
 
 
+WEEKDAYS = ("周日", "周一", "周二", "周三", "周四", "周五", "周六")
+
+
 class BoardController(QObject):
     def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
         super().__init__(parent)
@@ -63,6 +66,11 @@ class BoardController(QObject):
         now = time.monotonic()
         found = self.sources.values()
         found.update(time=time.strftime("%H:%M"), date=time.strftime("%m-%d"),
+                     date_full=time.strftime("%Y-%m-%d"), year=time.strftime("%Y"),
+                     month=str(int(time.strftime("%m"))), day=str(int(time.strftime("%d"))),
+                     weekday=tr(WEEKDAYS[int(time.strftime("%w"))]),
+                     hour=time.strftime("%H"), minute=time.strftime("%M"),
+                     second=time.strftime("%S"), time12=time.strftime("%I:%M %p"),
                      afk=board.duration(now - self._since) if self._active else board.duration(0),
                      uptime=board.duration(now - self._started),
                      my_lang=tr(LANG_LABELS.get(s.source_lang, "")),

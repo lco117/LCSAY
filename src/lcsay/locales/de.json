@@ -129,7 +129,7 @@
  "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。": "Untertitel kommen aus rollierendem Neu-Dekodieren, die Übersetzung aus einem Durchlauf über das ganze Segment. Auf cpu hinken sie nach (Intervall lockert auf 900 ms).",
  "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。": "Dauerhören: Untertitel sind reine Anzeige; übersetzt wird das ganze VAD-Segment, damit kein Satz doppelt läuft. Der letzte halbe Satz wird beim Stoppen nachgeholt.",
  "Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 base_url/model 即可。": "Index-Translate ist ein kostenloser öffentlicher Endpunkt und prüft keinen Key; für ein eigenes Gateway nur base_url/model ändern.",
- "VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。": "OSC in VRChat aktivieren: Action Menu → Options → OSC → Enabled. Max. 144 Zeichen pro Bubble.",
+ "VRChat 侧要开：动作菜单（按 R）→ 选项 → OSC → 开启（英文界面叫 Action Menu → Options → OSC → Enabled）。气泡单条硬限 144 字符。": "OSC in VRChat aktivieren: Action Menu → Options → OSC → Enabled. Max. 144 Zeichen pro Bubble.",
  "自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，默认关闭。": "Auto-Einfügen sendet Ctrl+V an das aktive Fenster — bei Spielfokus kann die Taste verschluckt werden. Standard: aus.",
  "缺少 ASR 模型": "ASR-Modell fehlt",
  "打开麦克风失败": "Mikrofon konnte nicht geöffnet werden",

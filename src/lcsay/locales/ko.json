@@ -129,7 +129,7 @@
  "字幕是滚动重解码，和最终译文用的整段识别是两条路：cpu 下会落后（自动放宽到 900 ms 一轮），vulkan 才跟得上。": "자막은 롤링 재디코딩, 최종 번역은 구간 전체 인식으로 경로가 다릅니다. cpu에서는 자막이 늦어집니다(900 ms로 자동 완화). vulkan만 따라갑니다.",
  "连续监听：字幕只做显示，译文仍按 VAD 静音定段后整段识别，避免同一句被翻两次；最后半句在停止时也会补上。": "연속 청취: 자막은 표시 전용. 번역은 VAD 구간 전체를 인식하므로 같은 문장을 두 번 번역하지 않습니다. 중지 시 마지막 반 문장도 처리합니다.",
  "Index-Translate 是免费公开端点、不校验 Key；换成自己的网关时改 base_url/model 即可。": "Index-Translate는 무료 공개 엔드포인트로 키를 검사하지 않습니다. 자체 게이트웨이는 base_url/model만 바꾸면 됩니다.",
- "VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。": "VRChat에서 OSC를 켜세요: Action Menu → Options → OSC → Enabled. 한 줄 144자 제한.",
+ "VRChat 侧要开：动作菜单（按 R）→ 选项 → OSC → 开启（英文界面叫 Action Menu → Options → OSC → Enabled）。气泡单条硬限 144 字符。": "VRChat에서 OSC를 켜세요: Action Menu → Options → OSC → Enabled. 한 줄 144자 제한.",
  "自动粘贴会向前台窗口发 Ctrl+V；焦点在游戏里时小心它把键吞掉，默认关闭。": "자동 붙여넣기는 포그라운드 창에 Ctrl+V를 보냅니다. 게임에 포커스가 있으면 키를 삼킬 수 있어 기본은 꺼짐입니다.",
  "缺少 ASR 模型": "ASR 모델 없음",
  "打开麦克风失败": "마이크를 열지 못했습니다",

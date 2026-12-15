@@ -43,7 +43,10 @@ DIVIDERS: dict[str, str] = {
 
 #: 插入菜单里的占位符：(分组, ((键, 中文名), …))
 VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
-    ("时间", (("time", "当前时间"), ("date", "日期"), ("afk", "挂机时长"),
+    ("时间", (("time", "当前时间"), ("date", "日期"), ("date_full", "完整日期（含年）"),
+              ("year", "年"), ("month", "月"), ("day", "日"), ("weekday", "星期"),
+              ("hour", "时（24 小时制）"), ("time12", "时间（12 小时制）"),
+              ("minute", "分"), ("second", "秒"), ("afk", "挂机时长"),
               ("uptime", "在线时长"), ("countdown:23:00", "倒计时"))),
     ("音乐", (("song", "歌名"), ("artist", "歌手"), ("song_time", "播放时间"),
               ("song_bar", "播放进度条"))),

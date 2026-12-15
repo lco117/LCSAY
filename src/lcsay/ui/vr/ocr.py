@@ -63,6 +63,7 @@ TOOL_DISTANCE_M, TOOL_WIDTH_PER_M = 1.1, 0.2
 SWITCH, CLOSE = "switch", "close"
 #: 离框选时站的地方超过这么远（水平，米）就算走开了
 WALK_CLOSE_M = 1.0
+FOLLOW_WALK_CLOSE_M = 2.5
 #: 译文迟迟不齐时，最多多等这么久
 TRANSLATE_WAIT_S = 60.0
 #: 按文字定不出墙面时，把选区切成几条再比
@@ -506,11 +507,13 @@ class VrOcr:
             return False
         if self.clock() >= self._close_at:
             return True
-        if self._view == PANEL and self._follow and self._tool is not None:
-            return False
         hmd, _hands = self.backend.poses()
-        return hmd is not None and math.hypot(hmd[0][3] - self._head[0],
-                                              hmd[2][3] - self._head[2]) > WALK_CLOSE_M
+        if hmd is None:
+            return False
+        walked = math.hypot(hmd[0][3] - self._head[0], hmd[2][3] - self._head[2])
+        if self._view == PANEL and self._follow and self._tool is not None:
+            return walked > FOLLOW_WALK_CLOSE_M     # 跟着头走的浮窗：只有真走远了才关
+        return walked > WALK_CLOSE_M
 
     def _pointing(self) -> bool:
         board = self._board
