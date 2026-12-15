@@ -133,6 +133,15 @@ def apply_stylesheet(app: QApplication, tokens: Tokens) -> None:
         QApplication.restoreOverrideCursor()
 
 
+_wallpaper = False
+
+
+def set_wallpaper(on: bool) -> None:
+    """有背景图时，内容区的底色让位给 WallpaperContent 自己画。"""
+    global _wallpaper
+    _wallpaper = bool(on)
+
+
 def build_qss(t: Tokens) -> str:
     """整个应用的样式表。控件用 objectName / 动态属性挂样式，不在代码里 setStyleSheet。"""
     stack = ", ".join(f'"{name}"' for name in fonts.families())
@@ -143,9 +152,11 @@ def build_qss(t: Tokens) -> str:
     color: {t.text};
     outline: 0;
 }}
-QWidget#Root, QWidget#Content, QStackedWidget#Pages, QWidget#Page {{
-    background: {t.bg};
+QWidget#Root {{ background: {t.bg}; }}
+QWidget#Content, QStackedWidget#Pages, QWidget#Page {{
+    background: {"transparent" if _wallpaper else t.bg};
 }}
+{"QWidget#Page > QWidget > QScrollArea, QWidget#Page > QWidget > QScrollArea > QWidget, QWidget#Page > QWidget > QScrollArea > QWidget > QWidget { background: transparent; }" if _wallpaper else ""}
 QMenu {{
     background: {t.surface}; border: 1px solid {t.border}; padding: 4px;
 }}

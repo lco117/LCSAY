@@ -1924,5 +1924,7 @@
  "保存失败": "No se pudo guardar",
  "卡片按房间归类": "Agrupar tarjetas por sala",
  "没认出房间": "Sala desconocida",
- "{room} · {n} 场": "{room} · {n} sesiones"
+ "{room} · {n} 场": "{room} · {n} sesiones",
+ "清除": "Quitar",
+ "背景遮罩": "Opacidad sobre el fondo"
 }

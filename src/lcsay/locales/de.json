@@ -1924,5 +1924,7 @@
  "保存失败": "Speichern fehlgeschlagen",
  "卡片按房间归类": "Karten nach Raum gruppieren",
  "没认出房间": "Raum unbekannt",
- "{room} · {n} 场": "{room} · {n} Sitzungen"
+ "{room} · {n} 场": "{room} · {n} Sitzungen",
+ "清除": "Löschen",
+ "背景遮罩": "Hintergrund-Abdunklung"
 }

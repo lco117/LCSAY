@@ -916,6 +916,8 @@ class Settings:
 
     # ---- 外观 ----
     theme: str = "dark"              # dark | light（跟随系统时存的是当前解析出的那个）
+    bg_image: str = ""                # 主窗口背景图片路径，空 = 纯色
+    bg_dim: int = 85                   # 背景图上盖的主题底色浓度（%），越大越看不清图
     theme_follow_system: bool = False   # 外观主题跟随 Windows 的深色/浅色
     accent: str = ""                 # 强调色 #rrggbb（palette.ACCENTS 里的）；"" = 默认蓝
     ui_scale: float = 1.0            # 整个界面缩放，重启生效
@@ -1277,6 +1279,7 @@ class Settings:
         self.speaker_pin_y = _clamp(self.speaker_pin_y, -10000, 10000)
         self.history_keep_days = _clamp(self.history_keep_days, 0, 3650)
         self.unnamed_voices_keep_days = _clamp(self.unnamed_voices_keep_days, 0, 3650)
+        self.bg_dim = _clamp(self.bg_dim, 40, 100)
         self.history_max_gb = _clampf(self.history_max_gb, 0.1, 200.0)
         self.playback_device = str(self.playback_device or "")
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)

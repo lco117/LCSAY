@@ -1924,5 +1924,7 @@
  "保存失败": "Save failed",
  "卡片按房间归类": "Group cards by room",
  "没认出房间": "Unknown room",
- "{room} · {n} 场": "{room} · {n} sessions"
+ "{room} · {n} 场": "{room} · {n} sessions",
+ "清除": "Clear",
+ "背景遮罩": "Background dimming"
 }
