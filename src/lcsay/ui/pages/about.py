@@ -272,9 +272,10 @@ class AboutPage(Page):
         card = Card("外观与语言", parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
         self.theme_combo = Combo(card)
-        for name, label in (("dark", "深色"), ("light", "浅色")):
+        for name, label in (("dark", "深色"), ("light", "浅色"), ("system", "跟随系统")):
             self.theme_combo.addItem(tr(label), name)
-        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.ctx.tokens.name)))
+        shown = "system" if self.ctx.settings.theme_follow_system else self.ctx.tokens.name
+        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(shown)))
         self.theme_combo.currentIndexChanged.connect(
             lambda _i: self.ctx.set_theme(str(self.theme_combo.currentData())))
         form.add_row("外观主题", self.theme_combo, stretch=False)

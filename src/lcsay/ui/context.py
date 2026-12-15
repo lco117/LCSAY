@@ -39,6 +39,23 @@ if TYPE_CHECKING:
 log = logging.getLogger("ui.context")
 
 
+def system_theme_name(fallback: str = "dark") -> str:
+    """Windows 当前是深色还是浅色；问不出来就用 fallback。"""
+    try:
+        from PySide6.QtCore import Qt
+        from PySide6.QtGui import QGuiApplication
+        hints = QGuiApplication.styleHints()
+        if hints is not None:
+            scheme = hints.colorScheme()
+            if scheme == Qt.ColorScheme.Dark:
+                return "dark"
+            if scheme == Qt.ColorScheme.Light:
+                return "light"
+    except Exception:  # noqa: BLE001
+        pass
+    return fallback if fallback in ("dark", "light") else "dark"
+
+
 class AppContext(QObject):
     """`theme_changed(Tokens)`：换了主题；`status(text)`：往状态栏写一行；
     `saved()`：设置刚落盘（页面据此刷新依赖设置的显示）。"""
@@ -69,8 +86,11 @@ class AppContext(QObject):
         self.settings = settings
         self.applied_scale = settings.ui_scale    # 本次启动用的缩放
         set_accent(settings.accent)
+        if settings.theme_follow_system:
+            settings.theme = system_theme_name(settings.theme)
         self.tokens: Tokens = tokens_for(settings.theme)
         set_current_tokens(self.tokens)
+        self._watch_system_theme()
         self.bridge = EngineBridge(parent=self)
         self.engine: Engine | None = None       # 由 ui.app 建好后挂上
         self.host: OverlayHost | None = None    # 主窗口里的浮层，由 MainWindow 挂上
@@ -142,8 +162,25 @@ class AppContext(QObject):
         self.saved.emit()
 
     # ---------- 主题 ----------
+    def _watch_system_theme(self) -> None:
+        try:
+            from PySide6.QtGui import QGuiApplication
+            hints = QGuiApplication.styleHints()
+            if hints is not None:
+                hints.colorSchemeChanged.connect(lambda *_: self._on_system_theme())
+        except Exception:  # noqa: BLE001 - 没有 GUI（测试）时不挂
+            pass
+
+    def _on_system_theme(self) -> None:
+        if self.settings.theme_follow_system:
+            self.set_theme("system")
+
     def set_theme(self, name: str) -> None:
         name = (name or "dark").strip().lower()
+        follow = name == "system"
+        self.settings.theme_follow_system = follow
+        if follow:
+            name = system_theme_name(self.tokens.name)
         if name not in ("dark", "light"):
             name = "dark"
         if name == self.tokens.name:

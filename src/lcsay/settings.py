@@ -913,7 +913,8 @@ class Settings:
     skipped_version: str = ""             # 用户点过「跳过此版本」的版本号
 
     # ---- 外观 ----
-    theme: str = "dark"              # dark | light
+    theme: str = "dark"              # dark | light（跟随系统时存的是当前解析出的那个）
+    theme_follow_system: bool = False   # 外观主题跟随 Windows 的深色/浅色
     accent: str = ""                 # 强调色 #rrggbb（palette.ACCENTS 里的）；"" = 默认蓝
     ui_scale: float = 1.0            # 整个界面缩放，重启生效
     # 界面语言默认英文：第一次打开的人多半还没选语言，英文是通用兜底；

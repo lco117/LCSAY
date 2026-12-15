@@ -1895,5 +1895,13 @@
  "没有结果": "kein Ergebnis",
  "超出 {n} 字：VRChat 一条最多 144 字，超出的部分发不出去。": "{n} Zeichen zu viel: VRChat erlaubt 144 pro Nachricht, der Rest wird nicht gesendet.",
  "约 {n}/{max} 行（VRChat 最多显示 9 行，自动换行也算）": "Etwa {n}/{max} Zeilen (VRChat zeigt höchstens 9 Zeilen, Umbrüche zählen mit)",
- "，多出来的行不会显示。": ", überzählige Zeilen werden nicht angezeigt."
+ "，多出来的行不会显示。": ", überzählige Zeilen werden nicht angezeigt.",
+ "跟随系统": "System folgen",
+ "周日": "So",
+ "周一": "Mo",
+ "周二": "Di",
+ "周三": "Mi",
+ "周四": "Do",
+ "周五": "Fr",
+ "周六": "Sa"
 }
