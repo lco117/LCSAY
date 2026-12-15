@@ -1903,5 +1903,11 @@
  "周三": "mié",
  "周四": "jue",
  "周五": "vie",
- "周六": "sáb"
+ "周六": "sáb",
+ "不能用：{e}": "No disponible: {e}",
+ "打开插件文件夹": "Abrir carpeta de plugins",
+ "重新扫描": "Volver a buscar",
+ "插件": "Plugins",
+ "插件是别人写好的小功能（比如点歌）。只会加载你打开了开关的；来路不明的插件不要打开，它和本软件有一样的权限。": "Los plugins son pequeñas funciones extra (p. ej. pedir canciones). Solo se cargan los que actives; no actives plugins de origen dudoso: tienen los mismos permisos que la app.",
+ "还没有插件。把插件文件夹放进「打开插件文件夹」里，再点重新扫描。": "Aún no hay plugins. Coloca la carpeta de un plugin en la carpeta de plugins y pulsa Volver a buscar."
 }
