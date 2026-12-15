@@ -19,6 +19,7 @@ from PySide6.QtWidgets import (
     QApplication,
     QFrame,
     QHBoxLayout,
+    QInputDialog,
     QLabel,
     QLineEdit,
     QMenu,
@@ -29,6 +30,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ... import history_analysis
 from ...history_store import rosters
 from ...i18n import tr
 from .. import icons
@@ -53,6 +55,7 @@ from .common import (
     text_label,
 )
 from .hub import Hub
+from .insights import TalkDialog, VoiceDialog
 from .people import PeopleList
 from .player import PlayButton
 from .room_notice import RoomNotice
@@ -65,6 +68,7 @@ BUBBLE_PAD = 12
 SLIDE_MS = 180
 GROUP_S = 120            # 这么近的几条进出合成一行
 ALL, UNKNOWN, ME = "all", "unknown", "me"
+STARRED, NOTED, SHAKY_ONLY = "starred", "noted", "shaky"
 
 
 def _hug(frame: QFrame, labels: list[QLabel]) -> None:
@@ -105,6 +109,12 @@ class SidePanel(QScrollArea):
         self.again.setObjectName("Reidentify")
         self.again.clicked.connect(lambda _c=False: hub.ask_reidentify(self.sid))
         column.addWidget(self.again)
+        self.talk = QPushButton(tr("说话占比与时间线…"), inner)
+        self.talk.setObjectName("TalkInsight")
+        column.addWidget(self.talk)
+        self.voices = QPushButton(tr("声纹图与样本…"), inner)
+        self.voices.setObjectName("VoiceInsight")
+        column.addWidget(self.voices)
         record = QLabel(tr("录音"), inner)
         record.setProperty("role", "h3")
         column.addWidget(record)
@@ -142,6 +152,8 @@ class SidePanel(QScrollArea):
         for widget in (self.head, self.people, self.unknown):   # 只有自己说话时别留一块空白
             widget.setVisible(bool(rows or unknown))
         self.again.setVisible(any(x["channel"] == "speaker" for x in lines))
+        self.talk.setVisible(bool(lines))
+        self.voices.setVisible(any(x["channel"] == "speaker" for x in lines))
         size = sum(x["audio_bytes"] for x in lines)
         s = self.hub.ctx.settings
         if not size:
@@ -212,6 +224,8 @@ class ChatView(QWidget):
         self.sid = ""
         self.filter: object = ALL
         self.limit = PAGE_SIZE
+        #: 末尾先不画的句数：跳到一句很早的话时只画它附近，往下滚再补新的
+        self.tail_cut = 0
         #: 展开了分段标记的句子
         self.editing: set[int] = set()
         self.bubbles: dict[int, tuple[str, QWidget]] = {}
@@ -301,6 +315,8 @@ class ChatView(QWidget):
         body.addLayout(talk, 1)
         self.panel = SidePanel(hub, self)
         self.panel.drop.clicked.connect(lambda: hub.delete_session(self.sid, self.back.emit))
+        self.panel.talk.clicked.connect(self.show_talk)
+        self.panel.voices.clicked.connect(self.show_voices)
         self.drawer = Drawer(self.panel, self)
         body.addWidget(self.drawer)
         column.addLayout(body, 1)
@@ -309,7 +325,7 @@ class ChatView(QWidget):
         self._typing.setSingleShot(True)
         self._typing.setInterval(300)
         self._typing.timeout.connect(self.refresh)
-        self.search.textChanged.connect(lambda _t: self._typing.start())
+        self.search.textChanged.connect(lambda _t: self._reset_window())
         hub.bar.playing_changed.connect(self._on_playing)
         self.set_panel(True, animate=False)
 
@@ -324,6 +340,7 @@ class ChatView(QWidget):
     def open(self, sid: str) -> None:
         if sid != self.sid:
             self.sid, self.filter, self.limit = sid, ALL, PAGE_SIZE
+            self.tail_cut = 0
             self.editing = set()
             self.rooms_open = set()
             self._hidden = 0
@@ -343,6 +360,12 @@ class ChatView(QWidget):
             return False
         if self.filter == ALL:
             return True
+        if self.filter == STARRED:
+            return bool(line.get("star"))
+        if self.filter == NOTED:
+            return bool(line.get("note"))
+        if self.filter == SHAKY_ONLY:
+            return history_analysis.confidence(line) == "shaky"
         if self.filter == ME:
             return line["channel"] == "mic"
         if line["channel"] == "mic":
@@ -385,8 +408,10 @@ class ChatView(QWidget):
                            if w.y() + w.height() > position), None)
         offset = self.bubbles[anchor][1].y() - position if anchor in self.bubbles else None
         matched = [line for line in lines if self._matches(line, shown)]
-        visible = matched[-self.limit:]
-        self._hidden = len(matched) - len(visible)
+        self.tail_cut = max(0, min(self.tail_cut, len(matched) - 1))
+        end = len(matched) - self.tail_cut
+        visible = matched[max(0, end - self.limit):end]
+        self._hidden = max(0, end - self.limit)
         old = self.bubbles
         self.bubbles, self.frames, self.ears, self.avatars = {}, {}, {}, {}
         keep: list[QWidget] = []
@@ -428,6 +453,8 @@ class ChatView(QWidget):
         events = store.events(self.sid)
         if self._hidden and lines:                  # 更早的还没画出来，它们的提示也先不画
             events = [e for e in events if e["ts"] >= lines[0]["ts"]]
+        if self.tail_cut and lines:                 # 后面的还没画出来，它们的提示也先不画
+            events = [e for e in events if e["ts"] <= lines[-1]["ts"]]
         everything = store.events(self.sid)
         first = next((e["id"] for e in everything if e["kind"] == "world"), 0)
         people = rosters(everything)
@@ -515,8 +542,7 @@ class ChatView(QWidget):
         self.search.blockSignals(True)
         self.search.clear()
         self.search.blockSignals(False)
-        after = sum(1 for x in store.lines(self.sid) if x["ts"] >= part["start"])
-        self.limit = max(self.limit, after + 1)
+        self._show_around(part["start"])
         self.refresh()
         QTimer.singleShot(0, self, lambda: self._scroll_to(part["id"]))
 
@@ -557,19 +583,45 @@ class ChatView(QWidget):
         if session is not None:
             self.hub.set_favorite(self.sid, not session["pinned"])
 
+    def _reset_window(self) -> None:
+        self.tail_cut = 0
+        self._typing.start()
+
     def _on_scroll(self, value: int) -> None:
-        """滚到最上面自动接上更早的句子，眼前看的那句不动。"""
-        if self._settling or self._hidden <= 0 or value > LOAD_AT_PX:
+        """滚到最上面自动接上更早的句子，滚到最下面接上更新的，眼前看的那句不动。"""
+        if self._settling:
+            return
+        bar = self.scroller.verticalScrollBar()
+        if self.tail_cut and value >= bar.maximum() - LOAD_AT_PX and self.bubbles:
+            last = list(self.bubbles)[-1]
+            self.tail_cut = max(0, self.tail_cut - PAGE_SIZE)
+            self.refresh(anchor=last)
+            return
+        if self._hidden <= 0 or value > LOAD_AT_PX:
             return
         self.limit += PAGE_SIZE
         self.refresh()
+
+    def _show_around(self, ts: float) -> int:
+        """只画时刻 `ts` 附近的一小段（前 15 句、后 25 句），返回第一句不早于它的那句的编号。"""
+        store = self.hub.store
+        lines = [] if store is None else store.lines(self.sid)
+        if not lines:
+            return 0
+        at = next((i for i, x in enumerate(lines) if x["ts"] >= ts), len(lines) - 1)
+        last = min(len(lines), at + 26)
+        self.tail_cut = len(lines) - last
+        self.limit = min(PAGE_SIZE, last)
+        return int(lines[at]["id"])
 
     def _signature(self, line: dict, shown: dict[int, dict]) -> str:
         ids = [line["person"], *(p.get("person") for p in line["parts"])]
         people = [(i, shown[i]["name"], shown[i]["number"]) for i in ids if i in shown]
         parts = [(p["s"], p["e"], p.get("person"), p.get("text")) for p in line["parts"]]
         return json.dumps([line["src"], line["dst"], line["audio"], people, parts,
-                           line["id"] in self.editing], ensure_ascii=False)
+                           line["id"] in self.editing, line.get("star"), line.get("note"),
+                           history_analysis.confidence(line), line.get("score")],
+                          ensure_ascii=False)
 
     def _chips(self, lines: list[dict], shown: dict[int, dict]) -> None:
         clear_layout(self.chips)
@@ -584,6 +636,13 @@ class ChatView(QWidget):
             entries.append((UNKNOWN, f"{tr('未标记')} · {unknown}"))
         if mine:
             entries.append((ME, f"{tr('我')} · {mine}"))
+        for mark, caption, count in (
+                (STARRED, tr("★ 星标"), sum(1 for x in lines if x.get("star"))),
+                (NOTED, tr("批注"), sum(1 for x in lines if x.get("note"))),
+                (SHAKY_ONLY, tr("存疑"), sum(
+                    1 for x in lines if history_analysis.confidence(x) == "shaky"))):
+            if count:
+                entries.append((mark, f"{caption} · {count}"))
         if self.filter not in [key for key, _label in entries]:
             self.filter = ALL
         for key, label in entries:
@@ -596,7 +655,7 @@ class ChatView(QWidget):
         self.chips.addStretch(1)
 
     def set_filter(self, key: object) -> None:
-        self.filter, self.limit = key, PAGE_SIZE
+        self.filter, self.limit, self.tail_cut = key, PAGE_SIZE, 0
         self.refresh(to_bottom=True)
 
     def _register(self, number: int, widget: QWidget) -> None:
@@ -664,6 +723,19 @@ class ChatView(QWidget):
         head.addWidget(stamp)
         if line["parts"] and line["audio"]:
             head.addWidget(self._mixed_button(holder, line))
+        trust = history_analysis.confidence(line)
+        if trust == "shaky":
+            score = line.get("score")
+            chip = QLabel(tr("存疑") if score is None else tr("存疑 {s}", s=f"{score:.2f}"), holder)
+            chip.setObjectName("Shaky")
+            chip.setStyleSheet(f"color: {current_tokens().warn}; background: transparent;")
+            chip.setToolTip(tr("这句认成这个人的把握不高，点头像可以改"))
+            head.addWidget(chip)
+        if line.get("star"):
+            mark = QLabel("★", holder)
+            mark.setObjectName("LineStar")
+            mark.setStyleSheet(f"color: {current_tokens().warn}; background: transparent;")
+            head.addWidget(mark)
         if not mine:
             head.addStretch(1)
         column.addLayout(head)
@@ -700,6 +772,11 @@ class ChatView(QWidget):
             said.insertWidget(said.indexOf(frame) + (0 if mine else 1), ear, 0,
                               Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(said)
+        if line.get("note"):
+            note = text_label("✎ " + str(line["note"]), "dim", holder, wrap=True)
+            note.setObjectName("LineNote")
+            note.setStyleSheet(f"color: {current_tokens().warn}; background: transparent;")
+            column.addWidget(note)
         if line["parts"] and line["audio"] and number in self.editing:
             # 分段只在按下多人按钮后露出来
             column.addWidget(SegmentList(self.hub, self.sid, line, holder))
@@ -729,11 +806,89 @@ class ChatView(QWidget):
         for label, text in choices:
             menu.addAction(label).triggered.connect(
                 lambda _c=False, t=text, f=frame: self._copied(f, t))
+        if choices:
+            menu.addSeparator()
+        number = line["id"]
+        menu.addAction(tr("取消星标") if line.get("star") else tr("加星标")).triggered.connect(
+            lambda _c=False: self.set_star(number, not line.get("star")))
+        menu.addAction(tr("编辑批注…") if line.get("note") else tr("添加批注…")).triggered.connect(
+            lambda _c=False: self.edit_note(number))
+        if line.get("note"):
+            menu.addAction(tr("删除批注")).triggered.connect(
+                lambda _c=False: self.set_note(number, ""))
         menu.aboutToHide.connect(lambda f=frame: self._unmark(f))
-        if not choices:
-            self._unmark(frame)
-            return
         menu.popup(at)
+
+    def set_star(self, number: int, on: bool) -> None:
+        store = self.hub.store
+        if store is not None:
+            store.update_line(number, star=1 if on else 0)
+            self.refresh(anchor=number)
+
+    def set_note(self, number: int, text: str) -> None:
+        store = self.hub.store
+        if store is not None:
+            store.update_line(number, note=text.strip()[:500])
+            self.refresh(anchor=number)
+
+    def edit_note(self, number: int) -> None:
+        store = self.hub.store
+        line = None if store is None else store.line(number)
+        if line is None:
+            return
+        text, ok = QInputDialog.getMultiLineText(
+            self, tr("批注"), tr("给这一句写点备注（只存在本机）："), str(line.get("note") or ""))
+        if ok:
+            self.set_note(number, text)
+
+    # ---------- 分析窗口 ----------
+    def show_talk(self) -> None:
+        dialog = TalkDialog(self.hub, self.sid, self.window())
+        dialog.jump.connect(self.jump_line)
+        dialog.exec()
+
+    def show_voices(self) -> None:
+        VoiceDialog(self.hub, self.sid, self.window()).exec()
+
+    def jump_line(self, number: int) -> None:
+        """跳到某一句：清掉筛选和搜索，只画它附近一小段，滚过去并闪一下。"""
+        store = self.hub.store
+        if store is None:
+            return
+        line = store.line(number)
+        if line is None:
+            return
+        self.filter = ALL
+        self.search.blockSignals(True)
+        self.search.clear()
+        self.search.blockSignals(False)
+        self._show_around(line["ts"])
+        self.refresh()
+
+        def go() -> None:
+            QApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+            entry = self.bubbles.get(number)
+            frame = self.frames.get(number)
+            if entry is None:
+                return
+            self.scroller.verticalScrollBar().setValue(max(0, entry[1].y() - 40))
+            if frame is not None:
+                self._copied_flash(frame)
+
+        QTimer.singleShot(0, self, go)
+
+    def _copied_flash(self, frame: QFrame) -> None:
+        frame.setProperty("copied", "done")
+        restyle(frame)
+
+        def settle() -> None:
+            try:
+                frame.setProperty("copied", "")
+                restyle(frame)
+            except RuntimeError:
+                pass
+
+        QTimer.singleShot(900, settle)
 
     @staticmethod
     def _unmark(frame: QFrame) -> None:

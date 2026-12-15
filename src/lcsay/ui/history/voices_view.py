@@ -3,12 +3,21 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QPushButton,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ...i18n import tr
 from ..forms import with_help
 from .common import ScrollBody, icon_button
 from .hub import Hub
+from .insights import VoiceDialog
 from .people import PeopleList
 
 
@@ -29,6 +38,10 @@ class VoicesView(QWidget):
         title.setProperty("role", "h1")
         head.addWidget(title)
         head.addStretch(1)
+        self.map_btn = QPushButton(tr("声纹图与样本…"), self)
+        self.map_btn.setObjectName("VoiceInsight")
+        self.map_btn.clicked.connect(lambda: VoiceDialog(hub, "", self.window()).exec())
+        head.addWidget(self.map_btn)
         column.addLayout(head)
         hint = QLabel(tr("只收扬声器通道里别人的声音，全部存在本机。"), self)
         hint.setProperty("role", "hint")
@@ -53,5 +66,6 @@ class VoicesView(QWidget):
         store = self.hub.store
         library = [] if store is None else store.library()
         self.empty.setVisible(not library)
+        self.map_btn.setVisible(bool(library))
         self.people.set_people(
             [(p, tr("{n} 句 · {k} 条样本", n=p["lines"], k=p["prints"])) for p in library])

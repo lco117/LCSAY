@@ -6,7 +6,7 @@
 from __future__ import annotations
 
 import os
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from functools import lru_cache
 
 from PySide6.QtCore import QPointF, QRectF, Qt
@@ -36,6 +36,11 @@ class Entry:
     speaker: str = ""
     color: str = ""
     time: str = ""
+    guess: str = ""            # 实时字幕里还在猜的那一段，接在 text / extra 后面画成淡色
+    guess_of: str = ""         # "text" 或 "extra"：猜测接在哪一段后面
+    # 下面两个只给动画用，不参与比较：这一句是谁（窗口里的行号），还在不在实时更新
+    key: int = field(default=0, compare=False)
+    live: bool = field(default=False, compare=False)
 
 
 @dataclass(frozen=True)
@@ -68,10 +73,12 @@ class SubtitleStyle:
 class _Block:
     head: list                  # [(文字, 颜色)]
     head_w: float
-    rows: list                  # [(文字, 字体, 颜色)]
+    rows: list                  # [(文字, 字体, 颜色, 淡色部分从第几个字起)]
     text_w: float
     wide: float
     tall: float
+    key: int = 0
+    live: bool = False
 
 
 def _font(pixels: int, family: str) -> QFont:
@@ -87,7 +94,8 @@ def _width(font: QFont, text: str) -> float:
     return QFontMetricsF(font).horizontalAdvance(text)
 
 
-def _wrap(text: str, font: QFont, width: float) -> list[str]:
+def _wrap(text: str, font: QFont, width: float) -> list[tuple[str, int]]:
+    """折行；每行带上它在原文里的起点（用来分出「确定 / 还在猜」两段）。"""
     layout = QTextLayout(text.replace("\n", " "), font)
     option = QTextOption()
     option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
@@ -99,12 +107,28 @@ def _wrap(text: str, font: QFont, width: float) -> list[str]:
         if not line.isValid():
             break
         line.setLineWidth(width)
-        out.append(layout.text()[line.textStart():line.textStart() + line.textLength()].strip())
+        raw = layout.text()[line.textStart():line.textStart() + line.textLength()]
+        out.append((raw.strip(), line.textStart() + len(raw) - len(raw.lstrip())))
     layout.endLayout()
     return out[-MAX_WRAP:]
 
 
-def _blocks(entries: list[Entry], width: int, style: SubtitleStyle) -> list[_Block]:
+def _lines(text: str, guess: str, font: QFont, width: float, color: str) -> list:
+    """`text` 画原色，`guess` 接在后面画淡色；折行按两段合起来算。"""
+    return [(t, font, color, max(0, len(text) - start))
+            for t, start in _wrap(text + guess, font, width)]
+
+
+def _faded(color: str) -> str:
+    shade = QColor(color)
+    shade.setAlphaF(0.55)
+    return shade.name(QColor.NameFormat.HexArgb)
+
+
+def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
+            floors: dict[int, tuple[float, float]] | None = None) -> list[_Block]:
+    """`floors`：实时那一句的「不许比这更小」(高, 字宽)。猜的字一会儿长一会儿短，折行数会来回变，
+    整块跟着一伸一缩；说话期间只增不减，定稿后才放开。"""
     big = _font(style.size, style.family)
     small = _font(round(style.size * 0.68), style.family)
     room = max(80.0, width - 2 * PAD_X - 2 * SIDE)
@@ -118,14 +142,18 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle) -> list[_Blo
         head_w = sum(_width(small, text) + HEAD_GAP for text, _color in head)
         text_room = max(80.0, room - head_w)
         rows = []
-        if entry.extra:
-            rows += [(t, small, style.source_color)
-                     for t in _wrap(entry.extra, small, text_room)]
-        rows += [(t, big, style.text_color) for t in _wrap(entry.text, big, text_room)]
-        text_w = max((_width(f, t) for t, f, _c in rows), default=0.0)
-        tall = sum(QFontMetricsF(f).height() for _t, f, _c in rows)
-        blocks.append(_Block(head, head_w, rows, text_w,
-                             head_w + text_w + 2 * PAD_X, tall + 2 * PAD_Y))
+        extra_guess = entry.guess if entry.guess_of == "extra" else ""
+        text_guess = entry.guess if entry.guess_of != "extra" else ""
+        if entry.extra or extra_guess:
+            rows += _lines(entry.extra, extra_guess, small, text_room, style.source_color)
+        rows += _lines(entry.text, text_guess, big, text_room, style.text_color)
+        text_w = max((_width(f, t) for t, f, _c, _s in rows), default=0.0)
+        tall = sum(QFontMetricsF(f).height() for _t, f, _c, _s in rows) + 2 * PAD_Y
+        if floors and entry.live and entry.key in floors:
+            tall = max(tall, floors[entry.key][0])
+            text_w = max(text_w, floors[entry.key][1])
+        blocks.append(_Block(head, head_w, rows, text_w, head_w + text_w + 2 * PAD_X, tall,
+                             entry.key, entry.live))
     return blocks
 
 
@@ -183,35 +211,54 @@ def _paint_text(painter: QPainter, x: float, baseline: float, text: str, font: Q
     painter.fillPath(path, QColor(color))
 
 
+def layout(entries: list[Entry], width: int, bottom: float, style: SubtitleStyle,
+           floors: dict[int, tuple[float, float]] | None = None) -> list[tuple[_Block, QRectF]]:
+    """每一块和它的位置，顺序同 `entries`；贴着 `bottom` 往上排。"""
+    out = []
+    y = bottom
+    for block in reversed(_blocks(entries, width, style, floors)):
+        y -= block.tall
+        left = SIDE if style.align == "left" else (width - block.wide) / 2
+        out.append((block, QRectF(left, y, block.wide, block.tall)))
+        y -= GAP
+    return out[::-1]
+
+
+def paint_block(painter: QPainter, block: _Block, rect: QRectF, style: SubtitleStyle) -> None:
+    """把一块画在 `rect` 的位置上。"""
+    small = _font(round(style.size * 0.68), style.family)
+    left, y = rect.left(), rect.top()
+    _paint_background(painter, rect, style)
+    text_x = left + PAD_X + block.head_w
+    line_y = y + PAD_Y
+    first = True
+    for text, font, color, split in block.rows:
+        metrics = QFontMetricsF(font)
+        baseline = line_y + metrics.ascent()
+        if first:                       # 时间和说话人跟第一行对齐
+            head_x = left + PAD_X
+            for item, item_color in block.head:
+                _paint_text(painter, head_x, baseline, item, small, item_color, style)
+                head_x += _width(small, item) + HEAD_GAP
+            first = False
+        # 左边挂着时间 / 说话人时正文齐头排，折行居中会显得歪
+        spare = (0.0 if style.align == "left" or block.head
+                 else (block.text_w - _width(font, text)) / 2)
+        if split >= len(text):
+            _paint_text(painter, text_x + spare, baseline, text, font, color, style)
+        else:                           # 后半截是还在猜的：淡色
+            _paint_text(painter, text_x + spare, baseline, text[:split], font, color, style)
+            _paint_text(painter, text_x + spare + _width(font, text[:split]), baseline,
+                        text[split:], font, _faded(color), style)
+        line_y += metrics.height()
+
+
 def paint(painter: QPainter, entries: list[Entry], width: int, bottom: float,
           style: SubtitleStyle) -> list[QRectF]:
     """贴着 `bottom` 往上画，返回每一块占的位置（桌面窗口拿它判断鼠标在不在字幕上）。"""
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    small = _font(round(style.size * 0.68), style.family)
-    y = bottom
-    rects: list[QRectF] = []
-    for block in reversed(_blocks(entries, width, style)):
-        y -= block.tall
-        left = SIDE if style.align == "left" else (width - block.wide) / 2
-        rect = QRectF(left, y, block.wide, block.tall)
+    rects = []
+    for block, rect in layout(entries, width, bottom, style):
         rects.append(rect)
-        _paint_background(painter, rect, style)
-        text_x = left + PAD_X + block.head_w
-        line_y = y + PAD_Y
-        first = True
-        for text, font, color in block.rows:
-            metrics = QFontMetricsF(font)
-            baseline = line_y + metrics.ascent()
-            if first:                       # 时间和说话人跟第一行对齐
-                head_x = left + PAD_X
-                for item, item_color in block.head:
-                    _paint_text(painter, head_x, baseline, item, small, item_color, style)
-                    head_x += _width(small, item) + HEAD_GAP
-                first = False
-            # 左边挂着时间 / 说话人时正文齐头排，折行居中会显得歪
-            spare = (0.0 if style.align == "left" or block.head
-                     else (block.text_w - _width(font, text)) / 2)
-            _paint_text(painter, text_x + spare, baseline, text, font, color, style)
-            line_y += metrics.height()
-        y -= GAP
-    return rects[::-1]
+        paint_block(painter, block, rect, style)
+    return rects

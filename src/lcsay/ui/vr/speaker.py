@@ -31,13 +31,16 @@ from ..context import AppContext
 from ..pin_window import PinWindow
 from ..pins import feed_pin, pin_style_from
 from ..subtitle import SubtitleStore, preview_entries
-from ..subtitle_paint import Entry, SubtitleStyle, height_for, paint
+from ..subtitle_motion import SubtitleMotion
+from ..subtitle_paint import Entry, SubtitleStyle, paint_block
 
 log = logging.getLogger("ui.vr.speaker")
 
 MODES = ("off", "wrist", "head", "body", "world")
 #: 两次传图至少隔这么久（秒）：字幕一直在变，没必要每帧都传
 REFRESH_S = 0.2
+MOVE_REFRESH_S = 1 / 30         # 字幕在滑动时画得勤一点，慢了看着一顿一顿
+SHRINK_S = 1.5                  # 内容变少后，传上去的那块画面过这么久还是这么小才缩
 RENDER_SCALE = 2
 #: 逻辑尺寸（像素）：VR 里看的是这块面板，和桌面窗口的尺寸各管各的
 PANEL_SIZE = (440, 300)
@@ -79,6 +82,12 @@ class VrSpeakerPanel(QObject):
         self._entries: list[Entry] = []
         #: 这张画面是从整张画布上裁出来的哪一块：(中心往右、往上各多少画布宽, 宽占画布多少)
         self._crop = FULL
+        #: 和桌面字幕窗同一套动法：每句滑到位，实时句不缩高
+        self.motion = SubtitleMotion()
+        self._motion_at = 0.0
+        #: 传上去那一块画面的范围：变大立刻跟上，变小要等一会儿（范围一变整块就要重新摆，会跳）
+        self._held: QRectF | None = None
+        self._shrink_at = 0.0
         self.handle = 0
         self.dirty = True
         self._shown = False
@@ -197,6 +206,8 @@ class VrSpeakerPanel(QObject):
         board, self.board = self.board, None
         self._entries = []
         self._crop = FULL
+        self.motion = SubtitleMotion()
+        self._held = None
         if board is not None:
             board.deleteLater()
         self._unregister()
@@ -256,27 +267,57 @@ class VrSpeakerPanel(QObject):
         per_line = s.subtitle_font_size * (2.9 if s.subtitle_show_source else 2.0)
         return int(max(SUBTITLE_SIZE[1], min(SUBTITLE_MAX_H, s.subtitle_lines * per_line)))
 
-    def _subtitle_image(self) -> QImage:
+    def _retarget(self) -> None:
+        """按现在的句子和样式算每一块的目标位置（装不下先丢旧的）。"""
         width, height = SUBTITLE_SIZE[0], self._canvas_height()
         style = SubtitleStyle.from_settings(self.ctx.settings)
         entries = list(self._entries)
-        while len(entries) > 1 and height_for(entries, width, style) > height:
+        self.motion.floor_live(entries, width, style)
+        while len(entries) > 1 and self.motion.content_height(entries, width, style) > height:
             entries.pop(0)                      # 画布装不下：先丢旧的
+        self.motion.retarget(entries, width, height - 4, style)
+
+    def _hold(self, used: QRectF) -> QRectF:
+        """传上去的范围：只变大不立刻变小，免得它一变整块字幕重新摆放时跳一下。"""
+        held, now = self._held, self.clock()
+        if held is None or not held.contains(used):
+            self._held = used if held is None else held.united(used)
+            self._shrink_at = 0.0
+        elif held == used:
+            self._shrink_at = 0.0
+        elif not self._shrink_at:
+            self._shrink_at = now
+        elif now - self._shrink_at >= SHRINK_S:
+            self._held, self._shrink_at = used, 0.0
+        return self._held or used
+
+    def _subtitle_image(self) -> QImage:
+        width, height = SUBTITLE_SIZE[0], self._canvas_height()
+        style = SubtitleStyle.from_settings(self.ctx.settings)
+        self._retarget()
         image = QImage(width * RENDER_SCALE, height * RENDER_SCALE,
                        QImage.Format.Format_RGBA8888_Premultiplied)
         image.fill(Qt.GlobalColor.transparent)
         painter = QPainter(image)
         try:
             painter.scale(RENDER_SCALE, RENDER_SCALE)
-            rects = paint(painter, entries, width, height - 4, style)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            rects = []
+            for block, rect in self.motion.shown():
+                rects.append(rect)
+                paint_block(painter, block, rect, style)
         finally:
             painter.end()
         # 只把有字幕的那一块传上去：激光按整张图的范围判定，留着空白会挡住手柄
         bounds = QRectF()
         for rect in rects:
             bounds = bounds.united(rect)
-        used = bounds.adjusted(-CROP_PAD, -CROP_PAD, CROP_PAD, CROP_PAD).toAlignedRect()
-        used = used.intersected(QRect(0, 0, width, height))
+        used = bounds.adjusted(-CROP_PAD, -CROP_PAD, CROP_PAD, CROP_PAD)
+        if used.isEmpty():
+            self._held, self._shrink_at = None, 0.0
+            self._crop = FULL
+            return image
+        used = self._hold(used).toAlignedRect().intersected(QRect(0, 0, width, height))
         if used.isEmpty():
             self._crop = FULL
             return image
@@ -303,6 +344,7 @@ class VrSpeakerPanel(QObject):
             entries = [Entry(tr("扬声器通道的字幕显示在这里"))]
         if entries != self._entries:
             self._entries = entries
+            self._retarget()
             self.dirty = True
 
     def image(self) -> QImage:
@@ -330,11 +372,20 @@ class VrSpeakerPanel(QObject):
         placing = backend.dashboard_open() or self.clock() < self._preview_until
         if self.board is not None:
             self._update_entries(placing)
+        now = self.clock()
+        dt, self._motion_at = now - self._motion_at, now
+        moving = self.board is not None and self.motion.moving()
+        if moving:                              # 句子在滑：往前走一步，并且画勤一点
+            self.motion.step(dt)
+            self.dirty = True
+        elif self._shrink_at and now - self._shrink_at >= SHRINK_S:
+            self.dirty = True                   # 该缩那块画面了
         shows = self.window is not None or bool(self._entries)
         preview = self.ctx.speaker_preview and self.board is not None
         visible = self.mode != "off" and shows and (self.listening or placing or preview)
         image = None
-        if visible and self.dirty and self.clock() - self._drawn_at >= REFRESH_S:
+        if visible and self.dirty and self.clock() - self._drawn_at >= (
+                MOVE_REFRESH_S if moving else REFRESH_S):
             crop = self._crop
             image = self.image()
             if self._crop != crop:

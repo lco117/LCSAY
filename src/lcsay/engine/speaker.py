@@ -142,7 +142,7 @@ class SpeakerMixin(EngineBase):
         跑在回环采集线程里，所以这里只做「入队」这一件事，绝不解码。
         """
         if chunk is not None and len(chunk):
-            peak, rms = levels(chunk)
+            _peak, rms = levels(chunk)
             self.speaker_rms = rms                  # 界面的电平条读它
             gate_db = int(getattr(self.settings(), "speaker_gate_db", -100))
             if gate_db > -100:                      # 最左端 = 不过滤

@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS lines(
     channel TEXT NOT NULL, src TEXT NOT NULL, dst TEXT NOT NULL DEFAULT '',
     seconds REAL NOT NULL DEFAULT 0, audio TEXT NOT NULL DEFAULT '',
     audio_bytes INTEGER NOT NULL DEFAULT 0, person INTEGER, how TEXT NOT NULL DEFAULT '',
-    status TEXT NOT NULL DEFAULT '', score REAL, vec BLOB, parts TEXT NOT NULL DEFAULT '');
+    status TEXT NOT NULL DEFAULT '', score REAL, vec BLOB, parts TEXT NOT NULL DEFAULT '',
+    star INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS lines_session ON lines(session, id);
 CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
@@ -63,7 +64,7 @@ CREATE TABLE IF NOT EXISTS prints(
 CREATE INDEX IF NOT EXISTS prints_person ON prints(person);
 """
 
-LINE_FIELDS = ("person", "how", "status", "score", "vec", "parts", "seconds")
+LINE_FIELDS = ("person", "how", "status", "score", "vec", "parts", "seconds", "star", "note")
 
 
 def history_dir() -> Path:
@@ -150,6 +151,11 @@ class HistoryStore:
             self._db.execute("ALTER TABLE sessions ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
         if "world" not in have:
             self._db.execute("ALTER TABLE sessions ADD COLUMN world TEXT NOT NULL DEFAULT ''")
+        marks = {row["name"] for row in self._db.execute("PRAGMA table_info(lines)")}
+        if "star" not in marks:
+            self._db.execute("ALTER TABLE lines ADD COLUMN star INTEGER NOT NULL DEFAULT 0")
+        if "note" not in marks:
+            self._db.execute("ALTER TABLE lines ADD COLUMN note TEXT NOT NULL DEFAULT ''")
         columns = {row["name"] for row in self._db.execute("PRAGMA table_info(events)")}
         if "members" not in columns:
             self._db.execute("ALTER TABLE events ADD COLUMN members TEXT NOT NULL DEFAULT ''")

@@ -304,10 +304,15 @@ class PinFeed(QAbstractListModel):
         stable = (stable or "").strip()
         tentative = (tentative or "").strip()
         src = cap_text(stable or tentative)
+        # 有确定的部分：确定的画正常色，后面还在猜的接着画淡色（和悬浮栏一样）；
+        # 一个字都还没确定时整行都是猜的，保持原来的淡色整行
+        guess = tentative if stable else ""
+        if len(src) + len(guess) > 220:
+            guess = guess[:max(0, 220 - len(src))]
         kind = "live" if stable else "live-dim"
-        if src == row.src and kind == row.kind:
+        if src == row.src and kind == row.kind and guess == row.guess:
             return                              # 没变化就不重画
-        row.src, row.key, row.kind = src, src, kind
+        row.src, row.key, row.kind, row.guess = src, src, kind, guess
         self._changed(row)
 
     def draft_translation(self, text: str) -> None:
@@ -328,7 +333,7 @@ class PinFeed(QAbstractListModel):
         if final:
             row.src = cap_text(final)
             row.key = final
-        row.kind = "normal"
+        row.kind, row.guess = "normal", ""
         if not row.src:
             self.remove(row)
             return None
@@ -464,11 +469,13 @@ class PinDelegate(QStyledItemDelegate):
         head = (f"{row.speaker}  "
                 if row.speaker and (row.mine or view.pin_style.show_speaker) else "")
         src, src_roman, dst, roman = row.shown()
-        text = head + src + (" ▍" if row.kind in _LIVE else "")
-        caret = (len(head + src) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
+        guess = row.guess if row.kind in _LIVE else ""
+        text = head + src + guess + (" ▍" if row.kind in _LIVE else "")
+        caret = (len(head + src + guess) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
         name = (0, len(head), row.speaker_color) if head else None
+        dim = (len(head + src), len(guess), view.faint) if guess else None
         left = view.indent
-        layout, h = _layout(text, font, width - left, view.line_h, caret, name)
+        layout, h = _layout(text, font, width - left, view.line_h, caret, name, dim)
         parts.append((layout, QPointF(left, top), color))
         y = top + h
         if src_roman:

@@ -226,7 +226,8 @@ class SeekBar(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        hovering = self._hover is not None
+        hover = self._hover
+        hovering = hover is not None
         height = 8.0 if hovering else 5.0
         bar = QRectF(0, (self.height() - height) / 2, self.width(), height)
         painter.setBrush(QColor(t.track))
@@ -235,7 +236,7 @@ class SeekBar(QWidget):
             ghost = QColor(t.accent)
             ghost.setAlpha(70)
             painter.setBrush(ghost)
-            painter.drawRoundedRect(QRectF(0, bar.top(), bar.width() * self._hover, height),
+            painter.drawRoundedRect(QRectF(0, bar.top(), bar.width() * (hover or 0.0), height),
                                     height / 2, height / 2)
         done = bar.width() * self._value / 1000.0
         if done > 0:
@@ -243,7 +244,7 @@ class SeekBar(QWidget):
             painter.drawRoundedRect(QRectF(0, bar.top(), max(height, done), height),
                                     height / 2, height / 2)
         if hovering:
-            x = bar.width() * self._hover
+            x = bar.width() * (hover or 0.0)
             painter.setBrush(QColor(t.text))
             painter.drawEllipse(QRectF(x - 5, self.height() / 2 - 5, 10, 10))
         painter.end()

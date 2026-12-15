@@ -649,3 +649,125 @@ def test_right_click_bubble_copies_text_and_flashes(page, qtbot, monkeypatch):
     assert QApplication.clipboard().text() == line["src"]
     assert frame.property("copied") == "done" and flashes and flashes[-1].startswith("已复制")
     qtbot.waitUntil(lambda: not frame.property("copied"), timeout=2000)
+
+
+def test_star_note_and_filters_on_bubbles(page, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QInputDialog
+
+    page.open_session(page.sid)
+    store = page.hub.store
+    page.chat.set_star(page.lines[1], True)
+    assert store.line(page.lines[1])["star"] == 1
+    assert [b.text() for b in page.chat.findChildren(QPushButton) if "星标" in b.text()] \
+        == ["★ 星标 · 1"]
+    monkeypatch.setattr(QInputDialog, "getMultiLineText",
+                        lambda *a, **k: ("记得问他地图名", True))
+    page.chat.edit_note(page.lines[2])
+    assert store.line(page.lines[2])["note"] == "记得问他地图名"
+    assert any("记得问他地图名" in t for t in texts(page.chat))
+    page.chat.set_filter("starred")
+    assert list(page.chat.bubbles) == [page.lines[1]]
+    page.chat.set_filter("noted")
+    assert list(page.chat.bubbles) == [page.lines[2]]
+    page.chat.set_note(page.lines[2], "")
+    assert store.line(page.lines[2])["note"] == ""
+
+
+def test_shaky_identification_is_flagged_and_filterable(page, qtbot):
+    page.open_session(page.sid)
+    store = page.hub.store
+    store.update_line(page.lines[1], how="auto", score=0.52)
+    page.chat.refresh()
+    chips = [b.text() for b in page.chat.findChildren(QPushButton)]
+    assert "存疑 · 1" in chips
+    assert any(lb.text().startswith("存疑 0.52") for lb in page.chat.findChildren(QLabel))
+    page.chat.set_filter("shaky")
+    assert list(page.chat.bubbles) == [page.lines[1]]
+    store.update_line(page.lines[1], how="manual")
+    page.chat.set_filter("all")
+    qtbot.wait(50)                                      # 旧气泡 deleteLater 要等事件循环
+    assert not any(lb.objectName() == "Shaky" for lb in page.chat.findChildren(QLabel))
+
+
+def test_talk_dialog_and_jump_to_a_line(page, qtbot):
+    from lcsay.ui.history.insights import TalkDialog, TimelineWidget
+
+    page.open_session(page.sid)
+    store = page.hub.store
+    for number, ts in zip(page.lines, (1000.0, 1004.0, 1009.0), strict=True):
+        store._run("UPDATE lines SET ts=?, seconds=3 WHERE id=?", (ts, number))
+    dialog = TalkDialog(page.hub, page.sid, page)
+    qtbot.addWidget(dialog)
+    view = dialog.findChild(TimelineWidget)
+    assert view is not None and len(view.blocks) >= 3
+    picked: list[int] = []
+    dialog.jump.connect(picked.append)
+    dialog._picked(page.lines[1])
+    assert picked == [page.lines[1]]
+    page.chat.jump_line(page.lines[1])
+    qtbot.wait(50)
+    assert page.lines[1] in page.chat.bubbles
+
+
+def test_voice_dialog_lists_samples_and_removes_suspects(page, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QMessageBox
+
+    from lcsay.ui.history.insights import SampleRow, VoiceDialog
+
+    store = page.hub.store
+    other = store.new_person(page.sid)
+    store.show_person(other)
+    for i in range(3):
+        store.add_print(page.pid, np.array([1, 0.01 * i, 0, 0], np.float32), seconds=3.0)
+    store.add_print(page.pid, np.array([0, 0, 1, 0], np.float32), seconds=3.0)     # 混进来的
+    store.add_print(other, np.array([0, 1, 0, 0], np.float32), seconds=3.0)
+    dialog = VoiceDialog(page.hub, page.sid, page)
+    qtbot.addWidget(dialog)
+    assert dialog.tabs.count() == 2
+    rows = dialog.findChildren(SampleRow)
+    assert len(rows) == len(store.prints(page.pid))        # 默认只看本场出现的人
+    before = len(store.prints())
+    monkeypatch.setattr(QMessageBox, "question", lambda *a, **k: QMessageBox.StandardButton.Yes)
+    bad = [p for p in __import__("lcsay.history_analysis", fromlist=["x"]).voices(
+        store.prints())[page.pid].prints if p.flags]
+    assert bad
+    dialog._drop_many([p.id for p in bad])
+    assert len(store.prints()) == before - len(bad)
+
+
+def test_jump_to_an_early_line_only_draws_its_neighbourhood(page, qtbot):
+    store = page.hub.store
+    ids = [store.add_line(page.sid, "speaker", f"第{i}句", ts=2000.0 + i, seconds=1.0)
+           for i in range(300)]
+    page.open_session(page.sid)
+    page.chat.jump_line(ids[10])
+    qtbot.wait(80)
+    assert ids[10] in page.chat.bubbles and len(page.chat.bubbles) <= 45
+    assert ids[299] not in page.chat.bubbles and page.chat.tail_cut > 200
+    bar = page.chat.scroller.verticalScrollBar()
+    bar.setValue(bar.maximum())                         # 滚到底：补新的
+    qtbot.waitUntil(lambda: page.chat.tail_cut < 270, timeout=3000)
+    assert len(page.chat.bubbles) > 45 or page.chat.tail_cut < 270
+    page.chat.set_filter("all")                         # 换筛选回到最新
+    assert page.chat.tail_cut == 0 and ids[299] in page.chat.bubbles
+
+
+def test_voice_dialog_sample_list_scrolls_instead_of_squashing_rows(page, qtbot):
+    from PySide6.QtWidgets import QScrollArea
+
+    from lcsay.ui.history.insights import SampleRow, VoiceDialog
+
+    store = page.hub.store
+    for i in range(60):
+        store.add_print(page.pid, np.array([1, 0.01 * i, 0, 0], np.float32), seconds=3.0)
+    dialog = VoiceDialog(page.hub, page.sid, page)
+    qtbot.addWidget(dialog)
+    dialog.resize(900, 500)
+    dialog.show()
+    dialog.tabs.setCurrentIndex(1)
+    qtbot.wait(80)
+    area = dialog.tabs.currentWidget().findChild(QScrollArea)
+    rows = dialog.findChildren(SampleRow)
+    assert len(rows) >= 60
+    assert all(r.height() >= 20 for r in rows[:20])             # 不能被压成一条线
+    assert area.verticalScrollBar().maximum() > 0               # 行多了得能滚

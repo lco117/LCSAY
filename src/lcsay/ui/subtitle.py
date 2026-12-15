@@ -16,7 +16,7 @@ import time
 import unicodedata
 from collections.abc import Callable
 
-from PySide6.QtCore import QObject, QPoint, QRectF, QSize, Qt, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QToolButton, QWidget
 
@@ -26,7 +26,8 @@ from . import icons
 from .context import AppContext
 from .pin_window import PinFeed
 from .speaker_names import person_color, person_name
-from .subtitle_paint import Entry, SubtitleStyle, height_for, paint
+from .subtitle_motion import SubtitleMotion
+from .subtitle_paint import Entry, SubtitleStyle, paint_block
 from .subtitle_panel import SubtitlePanel
 
 log = logging.getLogger("ui.subtitle")
@@ -44,6 +45,8 @@ TICK_MS = 200
 BOTTOM_ABOVE_CAPSULE = 90      # 默认位置：比自己说话的悬浮条再高这么多
 TOOLBAR_H = 34
 TOOLBAR_HIDE_MS = 700
+ANIM_MS = 16                   # 字幕滑动动画的帧间隔
+SHRINK_AFTER_MS = 1500         # 内容变少后，窗口过这么久还是这么少才缩（缩窗口会让画面跳一下）
 _KEYS = ("speaker_view", "speaker_pin", "speaker_preview", "speaker_show_name")
 
 
@@ -106,17 +109,23 @@ class SubtitleStore(QObject):
                 self._gone.add(row.uid)
                 continue
             live = row.kind.startswith("live")
+            guess = ""                          # 实时字幕里还在猜的那段：淡色接在确定部分后面
+            if live:
+                src, guess = ("", src) if row.kind == "live-dim" else (src, row.guess)
             if dst:
-                text, extra = dst, src if show_source else ""
+                text, extra, where = dst, src if show_source else "", "extra"
+                guess = guess if show_source else ""
             elif show_source or (not live and (
                     not row.pairable or now - self._seen.get(row.uid, now) > WAIT_SOURCE_S)):
-                text, extra = src, ""
+                text, extra, where = src, "", "text"
             else:
                 continue                        # 只显示译文：等译文到
-            if text:
+            if text or guess:
                 name = row.speaker if show_name or row.mine else ""
                 out.append(Entry(text, extra, name, row.speaker_color,
-                                 stamp(row.ts) if show_time else ""))
+                                 stamp(row.ts) if show_time else "", guess,
+                                 where if guess else "", row.uid,
+                                 live or row.draft))
         return out[-max(1, lines):]
 
     def clear(self) -> None:
@@ -177,6 +186,20 @@ class SubtitleWindow(QWidget):
         self.width_percent = 70
         self.hovered = False
         self._grab: QPoint | None = None
+        #: 每一块现在画在哪（左边、离窗口底边的距离，键是句子的 uid）。目标位置一变，
+        #: 它按时间常数滑过去，而不是一帧跳过去：最上面一句走了、实时句折行数变了都不再抖
+        self.motion = SubtitleMotion()
+        self._last = time.monotonic()
+        self._anim = QTimer(self)
+        self._anim.setTimerType(Qt.TimerType.PreciseTimer)
+        self._anim.setInterval(ANIM_MS)
+        self._anim.timeout.connect(self._step)
+        self._shrink = QTimer(self)
+        self._shrink.setSingleShot(True)
+        self._shrink.setInterval(SHRINK_AFTER_MS)
+        self._shrink.timeout.connect(self._fit)
+        self._want = 0
+        self._content = 0
         self._leave = QTimer(self)
         self._leave.setSingleShot(True)
         self._leave.setInterval(TOOLBAR_HIDE_MS)
@@ -233,15 +256,60 @@ class SubtitleWindow(QWidget):
         width = max(280, int(area.width() * width_percent / 100))
         top = 0 if self.locked else TOOLBAR_H
         room = int(area.height() * 0.85) - top
-        content = height_for(self.entries, width, style)
+        self.motion.floor_live(self.entries, width, style)
+        content = self._content_height(width, style)
         while len(self.entries) > 1 and content > room:      # 屏幕装不下：先丢旧的
             self.entries.pop(0)
-            content = height_for(self.entries, width, style)
-        height = max(40, content + 8) + top
-        self.setGeometry(self.anchor.x() - width // 2, self.anchor.y() - height, width, height)
-        self._place_toolbar(content)
+            content = self._content_height(width, style)
+        self._content = content
+        self._want = max(40, content + 8) + top
+        # 窗口只在需要变大时立刻变；变小要等一会儿还是这么小才缩。
+        # 改窗口尺寸时系统会先拿旧画面补一帧，字幕就跳一下，所以尽量少改
+        if self._want > self.height() or self.width() != width or not self.isVisible():
+            self._fit()
+        elif self._want < self.height() and not self._shrink.isActive():
+            self._shrink.start()                 # 已经在计时就别重启：刷新是每 200 ms 一次
+        self._retarget()
         self.show()
+
+    def _content_height(self, width: int, style: SubtitleStyle) -> int:
+        return self.motion.content_height(self.entries, width, style)
+
+    def _fit(self) -> None:
+        """把窗口调到刚好装下内容，底边（锚点）不动。"""
+        self._shrink.stop()
+        width = max(280, int(self._screen_width() * self.width_percent / 100))
+        geometry = QRect(self.anchor.x() - width // 2, self.anchor.y() - self._want,
+                         width, self._want)
+        if geometry != self.geometry():
+            self.setGeometry(geometry)
+        self._place_toolbar(self._content)
+        self._retarget()
+
+    def _screen_width(self) -> int:
+        screen = QGuiApplication.screenAt(self.anchor) or QGuiApplication.primaryScreen()
+        return screen.availableGeometry().width()
+
+    def _retarget(self) -> None:
+        """算出每一块该在哪，并让动画往那儿走。"""
+        self.motion.retarget(self.entries, self.width(), float(self.height() - 4),
+                             self.style_data)
+        if self.motion.moving():
+            self._last = time.monotonic()
+            if not self._anim.isActive():
+                self._anim.start()
         self.update()
+
+    def _step(self) -> None:
+        now = time.monotonic()
+        dt, self._last = now - self._last, now
+        if not self.motion.step(dt):
+            self._anim.stop()
+        self.update()
+
+    def shown_rects(self) -> list[QRectF]:
+        """现在每一块画在哪（窗口坐标）。"""
+        return [rect for _block, rect in self.motion.shown()]
 
     def _place_toolbar(self, content: int) -> None:
         bar = self.toolbar
@@ -252,7 +320,10 @@ class SubtitleWindow(QWidget):
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
-        rects = paint(painter, self.entries, self.width(), self.height() - 4, self.style_data)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        rects = self.shown_rects()
+        for block, rect in self.motion.shown():
+            paint_block(painter, block, rect, self.style_data)
         if not self.locked:
             # 全透明的像素点不到：字幕占的地方铺一层看不见的底，才能悬浮和拖动
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)

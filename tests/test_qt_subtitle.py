@@ -233,3 +233,150 @@ def test_vr_panel_uses_the_subtitle_style(ctx):
     panel.apply()
     assert panel.board is None and panel.window is not None
     panel.close()
+
+
+def test_live_caption_keeps_the_guess_apart_from_the_confirmed_text():
+    """和悬浮栏一样：确定的部分和还在猜的部分分开存，猜的接在后面画淡色，定稿后清掉。"""
+    store = SubtitleStore(Clock())
+    store.feed.update_caption("今天天气不错，", "我们走")
+    row = store.feed.rows[0]
+    assert (row.src, row.guess, row.kind) == ("今天天气不错，", "我们走", "live")
+    store.feed.update_caption("今天天气不错，", "我们走吧")        # 猜的在变：要刷新
+    assert row.guess == "我们走吧"
+    entry = store.entries(show_source=True, lines=3, hold_s=6.0)[-1]
+    assert (entry.text, entry.guess, entry.guess_of) == ("今天天气不错，", "我们走吧", "text")
+    store.feed.update_caption("", "还没定的")                       # 一个字都没定：整行是猜的
+    entry = store.entries(show_source=True, lines=3, hold_s=6.0)[-1]
+    assert (entry.text, entry.guess) == ("", "还没定的")
+    store.feed.update_caption("今天天气不错，", "")
+    store.feed.finish_caption("今天天气不错，我们走吧")
+    assert store.feed.rows[0].guess == "" and store.feed.rows[0].kind == "normal"
+
+
+def test_guess_is_painted_faded_after_the_confirmed_text(qtbot):
+    from PySide6.QtGui import QImage, QPainter
+
+    from lcsay.ui.subtitle_paint import _blocks, paint
+
+    style = SubtitleStyle(size=24, background="clear", outline=0)
+    plain = [Entry("hello world", guess="")]
+    guessed = [Entry("hello ", guess="world", guess_of="text")]
+    a, b = _blocks(plain, 600, style)[0], _blocks(guessed, 600, style)[0]
+    assert [r[0] for r in a.rows] == [r[0] for r in b.rows] == ["hello world"]
+    assert a.rows[0][3] >= len("hello world") and b.rows[0][3] == len("hello ")
+    image = QImage(600, 120, QImage.Format.Format_ARGB32_Premultiplied)
+    image.fill(0)
+    painter = QPainter(image)
+    assert paint(painter, guessed, 600, 110, style)           # 画得出来、有位置
+    painter.end()
+
+
+def _window(qtbot):
+    from PySide6.QtCore import QPoint
+
+    from lcsay.ui.subtitle import SubtitleWindow
+
+    win = SubtitleWindow(QPoint(800, 900), locked=True)
+    qtbot.addWidget(win)
+    return win
+
+
+def test_top_line_leaving_does_not_move_the_lines_below(qtbot):
+    """最上面一句走了：下面的句子一像素都不许动，窗口也先别缩（缩窗口会让画面跳）。"""
+    win = _window(qtbot)
+    style = SubtitleStyle(size=24)
+    a, b, c = (Entry(t, key=i, live=False) for i, t in enumerate(("第一句", "第二句", "第三句"), 1))
+    win.render_entries([a, b, c], style, 70)
+    before = {blk.key: (rect.top() + win.y()) for blk, rect in zip(
+        [t[0] for t in win.motion.targets], win.shown_rects(), strict=True)}
+    height = win.height()
+    win.render_entries([b, c], style, 70)
+    qtbot.wait(150)
+    after = {blk.key: (rect.top() + win.y()) for blk, rect in zip(
+        [t[0] for t in win.motion.targets], win.shown_rects(), strict=True)}
+    assert win.height() == height                       # 没立刻缩
+    assert after[2] == before[2] and after[3] == before[3]
+    qtbot.waitUntil(lambda: win.height() < height, timeout=3000)   # 一会儿之后才缩
+    final = {blk.key: (rect.top() + win.y()) for blk, rect in zip(
+        [t[0] for t in win.motion.targets], win.shown_rects(), strict=True)}
+    assert final[2] == before[2] and final[3] == before[3]  # 缩了窗口，屏幕上的位置也不变
+
+
+def test_a_line_that_grows_pushes_the_others_up_smoothly(qtbot):
+    win = _window(qtbot)
+    style = SubtitleStyle(size=24)
+    old = Entry("上一句", key=1)
+    short, long = Entry("短", key=2, live=True), Entry("很长的一句话" * 30, key=2, live=True)
+    win.render_entries([old, short], style, 40)
+    start = win.shown_rects()[0].top() + win.y()
+    win.render_entries([old, long], style, 40)
+    now = win.shown_rects()[0].top() + win.y()
+    assert now == start                                 # 这一帧还没动：不是一下子跳过去
+    qtbot.waitUntil(lambda: not win._anim.isActive(), timeout=3000)
+    end = win.shown_rects()[0].top() + win.y()
+    assert end < start - 5                              # 最后确实被推上去了
+
+
+def test_live_line_never_gets_shorter_while_still_live(qtbot):
+    win = _window(qtbot)
+    style = SubtitleStyle(size=24)
+    win.render_entries([Entry("很长的一句话" * 30, key=7, live=True)], style, 40)
+    tall = win.motion.targets[0][0].tall
+    win.render_entries([Entry("短", key=7, live=True)], style, 40)
+    assert win.motion.targets[0][0].tall == tall              # 猜的字缩短了，高度不缩
+    win.render_entries([Entry("短", key=7, live=False)], style, 40)
+    assert win.motion.targets[0][0].tall < tall               # 定稿后才放开
+
+
+def test_shrink_still_happens_when_the_window_is_refreshed_every_tick(qtbot):
+    win = _window(qtbot)
+    style = SubtitleStyle(size=24)
+    a, b = Entry("第一句", key=1), Entry("第二句", key=2)
+    win.render_entries([a, b], style, 70)
+    height = win.height()
+    for _ in range(20):                                 # 每 200 ms 刷新一次，共 4 秒
+        win.render_entries([b], style, 70)
+        qtbot.wait(200)
+    assert win.height() < height
+
+
+def test_vr_subtitle_slides_and_keeps_its_crop_when_the_top_line_leaves(ctx):
+    """VR 里和桌面字幕一样：上面那句走了，下面的字不动；画面范围也不立刻缩（一缩整块要重摆）。"""
+    ctx.settings.vr_speaker_mode = "head"
+    clock = Clock()
+    panel = VrSpeakerPanel(ctx, lambda *_a: None, clock=clock)
+    panel.apply()
+    a, b = Entry("第一句", key=1), Entry("第二句", key=2)
+    panel._entries = [a, b]
+    panel._retarget()
+    panel.image()
+    crop, tops = panel._crop, {blk.key: r.top() for blk, r in panel.motion.shown()}
+    panel._entries = [b]
+    panel._retarget()
+    panel.image()
+    assert panel._crop == crop                                   # 范围没缩
+    assert {blk.key: r.top() for blk, r in panel.motion.shown()}[2] == tops[2]   # 下面那句没动
+    clock.now += 2.0                                              # 过了一会儿，该缩了
+    panel.image()
+    assert panel._crop != crop
+    panel.close()
+
+
+def test_vr_live_line_slides_instead_of_jumping(ctx):
+    ctx.settings.vr_speaker_mode = "head"
+    clock = Clock()
+    panel = VrSpeakerPanel(ctx, lambda *_a: None, clock=clock)
+    panel.apply()
+    old = Entry("上一句", key=1)
+    panel._entries = [old, Entry("短", key=2, live=True)]
+    panel._retarget()
+    start = panel.motion.shown()[0][1].top()
+    panel._entries = [old, Entry("很长的一句话" * 40, key=2, live=True)]
+    panel._retarget()
+    assert panel.motion.shown()[0][1].top() == start             # 这一刻还在原处
+    assert panel.motion.moving()
+    for _ in range(60):
+        panel.motion.step(0.033)
+    assert not panel.motion.moving()
+    assert panel.motion.shown()[0][1].top() < start - 5
+    panel.close()
