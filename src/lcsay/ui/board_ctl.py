@@ -81,6 +81,11 @@ class BoardController(QObject):
         return board.render(pages[min(page, len(pages) - 1)], self.values(),
                             item["bar"], item["divider"])
 
+    def usage(self, item: dict, page: int) -> tuple[int, int]:
+        pages = item["pages"]
+        return board.usage(pages[min(page, len(pages) - 1)], self.values(),
+                           item["bar"], item["divider"])
+
     # ---------- 发送 ----------
     def tick(self) -> None:
         engine = self.ctx.engine

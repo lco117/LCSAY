@@ -440,6 +440,10 @@ class ChatboxBubble(QWidget):
         return self.state.view()
 
     # ---------- 刷新 ----------
+    def count_of(self, view: View) -> int:
+        """右下角的字数。"""
+        return len(view.text)
+
     def _sync(self) -> None:
         view = self.view()
         if view != self._shown:
@@ -537,7 +541,7 @@ class ChatboxBubble(QWidget):
             need = metrics.horizontalAdvance(note) + 2
             end = min(middle - TAIL_W, left + need + 4)
             painter.drawText(QRectF(max(0.0, end - need), under, need, FOOT_H), align, note)
-        count = len(view.text)
+        count = self.count_of(view)
         if view.mode in (SENT, EDITING) and count:
             label = f"{count}/{CHATBOX_LIMIT}"
             if view.pages > 1:

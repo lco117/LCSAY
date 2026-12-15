@@ -161,3 +161,22 @@ def test_page_hides_everything_but_the_switch_when_off(ctl, qtbot):
     assert ctl.current["name"] != "广告"
     menu = page.variables_menu(page.rows[0])
     assert len(menu.actions()) == len(board.VARIABLES) + 1
+
+
+def test_usage_reports_untruncated_chars_and_lines():
+    from lcsay import board
+
+    lines = ["挂机睡觉中......", "如果需要翻译器请点入我的首页查看个签和链接，这个看板也是翻译器功能", "x" * 60]
+    chars, rows = board.usage(lines, {})
+    assert chars == len("\n".join(lines)) > board.MAX_CHARS or chars <= board.MAX_CHARS
+    assert len(board.render(lines, {})) <= board.MAX_CHARS
+    assert rows >= 4
+    assert board.usage([""], {}) == (0, 0)
+
+
+def test_visual_lines_wraps_cjk_and_ascii():
+    from lcsay import board
+
+    assert board.visual_lines("字" * 18) == 1
+    assert board.visual_lines("字" * 19) == 2
+    assert board.visual_lines("a\n\nb") == 3

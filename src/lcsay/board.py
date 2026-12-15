@@ -7,13 +7,18 @@
 from __future__ import annotations
 
 import json
+import math
 import re
 import time
+import unicodedata
 import uuid
 from collections.abc import Mapping
 
 MAX_CHARS = 144
 MAX_LINES = 9
+#: VRChat 气泡一行放多少个汉字宽的内容（按游戏里截图估的，英文按半个汉字算）
+WRAP_WIDTH = 18
+WARN_LINES = 7                   # 估到这么多行就开始提示
 LIMIT = 20
 PAGE_LIMIT = 10
 NAME_MAX = 20
@@ -79,8 +84,27 @@ def countdown(target: str, now: float) -> str | None:
     return duration((goal - passed) % 86400)
 
 
+def visual_lines(text: str) -> int:
+    """估这段字在 VRChat 气泡里占几行：硬换行加自动折行，空行也占一行。
+
+    只是估算：游戏用的字体不是等宽的，汉字按一格、其余按半格算。
+    """
+    total = 0
+    for line in text.split("\n"):
+        width = sum(1.0 if unicodedata.east_asian_width(ch) in "WF" else 0.55 for ch in line)
+        total += max(1, math.ceil(width / WRAP_WIDTH - 1e-9))
+    return total
+
+
+def usage(lines: list[str], values: Mapping[str, object], bar_style: str = "blocks",
+          divider: str = "line", now: float | None = None) -> tuple[int, int]:
+    """这一页真要发的字：(未截断的字数, 估计占的行数)。字数超 144 的部分发不出去。"""
+    text = render(lines, values, bar_style, divider, now, clip=False)
+    return len(text), (visual_lines(text) if text else 0)
+
+
 def render(lines: list[str], values: Mapping[str, object], bar_style: str = "blocks",
-           divider: str = "line", now: float | None = None) -> str:
+           divider: str = "line", now: float | None = None, clip: bool = True) -> str:
     """把一页的几行换成要发出去的字。拿不到的值显示「—」，不认识的占位符原样留着。"""
     now = time.time() if now is None else now
 
@@ -100,7 +124,8 @@ def render(lines: list[str], values: Mapping[str, object], bar_style: str = "blo
         return str(value)
 
     text = "\n".join(_TOKEN.sub(fill, line).rstrip() for line in lines[:MAX_LINES])
-    return text.strip("\n")[:MAX_CHARS]
+    text = text.strip("\n")
+    return text[:MAX_CHARS] if clip else text
 
 
 def create(name: str, pages: list[list[str]] | None = None) -> dict:

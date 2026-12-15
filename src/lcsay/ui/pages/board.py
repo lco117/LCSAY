@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import re
+import threading
 import time
 from functools import partial
 
-from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation
+from PySide6.QtCore import QEasingCurve, QPoint, QPropertyAnimation, Signal
 from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
@@ -22,11 +24,12 @@ from ...i18n import tr
 from .. import icons
 from ..board_ctl import BoardController
 from ..context import AppContext
-from ..forms import Card, FormBuilder, hbox
+from ..forms import Card, FormBuilder, hbox, lang_options
 from ..history.common import icon_button
 from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, DoubleSpinBox
 from ..widgets.scene_bar import ask_name
+from ..widgets.search_popup import SearchPopup, language_words
 from . import Page, PageSpec
 from .sounds import DragHandle
 
@@ -41,9 +44,16 @@ class BoardPreview(ChatboxBubble):
 
     box_h, box_max_w, fonts = 270, 520, (22, 20, 18, 16, 15, 14, 13, 12, 11)
 
-    def show_text(self, text: str) -> None:
+    raw = 0                              # 没截断时的字数：超出 144 的部分发不出去
+
+    def show_text(self, text: str, raw: int | None = None) -> None:
+        self.raw = len(text) if raw is None else raw
         self.state.message = (text, 1, 1, "") if text else None
         self._sync()
+        self.update()                    # 字数变了但屏幕上的字没变（超出的部分）也要重画
+
+    def count_of(self, view) -> int:
+        return self.raw if view.text else 0
 
     def _clickable(self, point) -> bool:
         return False
@@ -64,6 +74,9 @@ class LineRow(QWidget):
         self.edit.setMaxLength(board.MAX_CHARS)
         self.edit.textChanged.connect(lambda _t: page.commit_lines())
         row.addWidget(self.edit, 1)
+        self.translate = icon_button("translate", tr("翻译这一行，译文放到下一行"), self)
+        self.translate.clicked.connect(lambda _c=False: page.open_translate(self))
+        row.addWidget(self.translate)
         self.insert = icon_button("braces", tr("插入变量"), self)
         self.insert.clicked.connect(lambda _c=False: page.open_variables(self))
         row.addWidget(self.insert)
@@ -72,7 +85,13 @@ class LineRow(QWidget):
         row.addWidget(self.remove)
 
 
+_TOKEN = re.compile(r"(\{[a-z_]+(?::[^{}]*)?\})")
+_NO_SPACE = ("zh", "zh-Hant", "ja", "th")        # 这些语言的句子之间不加空格
+
+
 class BoardPage(Page):
+    translated = Signal(object, str, str)        # 原来的行, 译文, 错误
+
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.controller = ctx.board or BoardController(ctx, self)
@@ -83,6 +102,7 @@ class BoardPage(Page):
         self._armed = ""                      # 等第二下确认的删除：board / page
         self._icons: list[tuple[QToolButton, str]] = []
         self._build()
+        self.translated.connect(self._on_translated)
         ctx.settings_changed.connect(self._on_setting)
         ctx.scene_applied.connect(self.reload)
         ctx.theme_changed.connect(self._repaint_icons)
@@ -244,7 +264,8 @@ class BoardPage(Page):
         if item is None:
             return
         self._previewed = time.monotonic()
-        self.preview.show_text(self.controller.preview(item, self.page_index))
+        chars, lines = self.controller.usage(item, self.page_index)
+        self.preview.show_text(self.controller.preview(item, self.page_index), chars)
         used = "".join(row.edit.text() for row in self.rows)
         s = self.ctx.settings
         if not s.osc_enabled:
@@ -253,6 +274,15 @@ class BoardPage(Page):
             note = tr("世界名和房间人数要先在「扬声器通道」页打开房间名单。")
         else:
             note = ""
+        warn = []
+        if chars > board.MAX_CHARS:
+            warn.append(tr("超出 {n} 字：VRChat 一条最多 144 字，超出的部分发不出去。",
+                           n=chars - board.MAX_CHARS))
+        if lines >= board.WARN_LINES:
+            warn.append(tr("约 {n}/{max} 行（VRChat 最多显示 9 行，自动换行也算）",
+                           n=lines, max=board.MAX_LINES)
+                        + (tr("，多出来的行不会显示。") if lines > board.MAX_LINES else ""))
+        note = "\n".join([*warn, note] if note else warn)
         self.note.setText(note)
         self.note.setVisible(bool(note))
 
@@ -334,6 +364,67 @@ class BoardPage(Page):
         menu = self.variables_menu(row)
         menu.exec(row.insert.mapToGlobal(QPoint(0, row.insert.height())))
         menu.deleteLater()
+
+    # ---------- 翻译这一行 ----------
+    def open_translate(self, row: LineRow) -> None:
+        """点按钮 → 选语言 → 把这一行翻成那种语言，放进下面新的一行。"""
+        if len(self.rows) >= board.MAX_LINES:
+            self.ctx.flash(tr("已经 {n} 行了，放不下译文。", n=board.MAX_LINES))
+            return
+        if not row.edit.text().strip():
+            return
+        options = lang_options(False)
+        codes = [code for code, _label in options]
+        popup = SearchPopup([(label, language_words(code)) for code, label in options], row,
+                            codes.index(self.ctx.settings.target_lang)
+                            if self.ctx.settings.target_lang in codes else -1)
+        popup.picked.connect(lambda i: self._translate_row(row, codes[i]))
+        button = row.translate
+        popup.open_at(button.mapToGlobal(QPoint(0, button.height() + 2)),
+                      button.mapToGlobal(QPoint(0, -2)).y(), 240)
+
+    def _translate_row(self, row: LineRow, target: str) -> None:
+        engine = self.ctx.engine
+        if engine is None:
+            self.ctx.flash(tr("翻译引擎还没准备好。"))
+            return
+        text = row.edit.text()
+        row.translate.setEnabled(False)
+
+        def work() -> None:
+            try:
+                # 占位符（{time} 之类）原样留着，只翻它们之间的字
+                parts = _TOKEN.split(text)
+                out = []
+                for part in parts:
+                    if _TOKEN.fullmatch(part) or not part.strip():
+                        out.append(part)
+                        continue
+                    pairs = engine.translate_text(part.strip(), target)
+                    glue = "" if target in _NO_SPACE else " "
+                    out.append(glue.join(str(p["dst"]).strip() for p in pairs) or part)
+                self.translated.emit(row, "".join(out).strip(), "")
+            except Exception as exc:  # noqa: BLE001
+                self.translated.emit(row, "", str(exc)[:80] or type(exc).__name__)
+
+        threading.Thread(target=work, name="board-translate", daemon=True).start()
+
+    def _on_translated(self, row: LineRow, text: str, error: str) -> None:
+        if row not in self.rows:                 # 等译文的时候这行被删了
+            return
+        row.translate.setEnabled(True)
+        if error or not text:
+            self.ctx.flash(tr("翻译失败：{err}", err=error or tr("没有结果")))
+            return
+        if len(self.rows) >= board.MAX_LINES:
+            self.ctx.flash(tr("已经 {n} 行了，放不下译文。", n=board.MAX_LINES))
+            return
+        new = LineRow(self, text)
+        at = self.rows.index(row) + 1
+        self.rows.insert(at, new)
+        self.lines.insertWidget(at, new)
+        new.show()
+        self.commit_lines()
 
     def _insert(self, row: LineRow, key: str, _checked: bool = False) -> None:
         row.edit.insert("{" + key + "}")

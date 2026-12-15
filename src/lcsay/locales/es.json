@@ -1887,5 +1887,13 @@
  "这句认成这个人的把握不高，点头像可以改": "No estoy muy seguro de que esta frase sea de esta persona: haz clic en el avatar para cambiarlo",
  "这场会话里还没有可以分析的说话": "Esta sesión aún no tiene habla que analizar",
  "音色最像 {other}（相似度 {s}）": "Timbre más parecido: {other} (similitud {s})",
- "图像里的文字只能识别中文、日文、英文，语言自动判断。": "El texto de la imagen solo se reconoce en chino, japonés o inglés; el idioma se detecta automáticamente."
+ "图像里的文字只能识别中文、日文、英文，语言自动判断。": "El texto de la imagen solo se reconoce en chino, japonés o inglés; el idioma se detecta automáticamente.",
+ "翻译这一行，译文放到下一行": "Traducir esta línea; el resultado va en la siguiente",
+ "已经 {n} 行了，放不下译文。": "Ya hay {n} líneas; no cabe la traducción.",
+ "翻译引擎还没准备好。": "El motor de traducción aún no está listo.",
+ "翻译失败：{err}": "Error de traducción: {err}",
+ "没有结果": "sin resultado",
+ "超出 {n} 字：VRChat 一条最多 144 字，超出的部分发不出去。": "Sobran {n} caracteres: VRChat admite 144 por mensaje y el resto no se enviará.",
+ "约 {n}/{max} 行（VRChat 最多显示 9 行，自动换行也算）": "Unas {n}/{max} líneas (VRChat muestra como máximo 9, el ajuste de línea cuenta)",
+ "，多出来的行不会显示。": "; las líneas sobrantes no se mostrarán."
 }
