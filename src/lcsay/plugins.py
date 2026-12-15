@@ -41,6 +41,7 @@ class Manifest:
     entry: str
     directory: Path
     description: str = ""
+    settings: list = field(default_factory=list)   # 界面表单：[{key,label,type,choices}]
     error: str = ""
     enabled: bool = False
     loaded: bool = False
@@ -66,7 +67,10 @@ def read_manifest(directory: Path) -> Manifest:
     version = str(raw.get("version") or "")
     entry = str(raw.get("entry") or "main.py")
     desc = str(raw.get("description") or "")
-    m = Manifest(pid or fallback, name, version, entry, directory, description=desc)
+    schema = raw.get("settings")
+    m = Manifest(pid or fallback, name, version, entry, directory, description=desc,
+                 settings=[x for x in schema if isinstance(x, dict) and x.get("key")]
+                 if isinstance(schema, list) else [])
     if not _ID_RE.match(pid):
         m.error = "id 只能是小写字母、数字、-、_，且以字母开头"
     elif pid != directory.name:
@@ -172,6 +176,25 @@ class PluginHost:
                 m.loaded = m.id in self._loaded
                 out.append(m)
         return out
+
+    def read_config(self, pid: str) -> dict:
+        try:
+            data = json.loads((self.root() / pid / "config.json").read_text(encoding="utf-8-sig"))
+            return data if isinstance(data, dict) else {}
+        except (OSError, ValueError):
+            return {}
+
+    def write_config(self, pid: str, values: dict) -> None:
+        """界面改了配置：合并写盘，并让已加载的插件下次读到新值。"""
+        merged = self.read_config(pid)
+        merged.update(values)
+        path = self.root() / pid / "config.json"
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(merged, ensure_ascii=False, indent=2), encoding="utf-8")
+        os.replace(tmp, path)
+        item = self._loaded.get(pid)
+        if item is not None:
+            item.api._config = None
 
     # ---------- 加载 ----------
     def load_enabled(self) -> list[str]:
