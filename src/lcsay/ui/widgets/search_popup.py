@@ -58,6 +58,9 @@ class SearchPopup(QFrame):
         super().__init__(parent, Qt.WindowType.Popup | Qt.WindowType.FramelessWindowHint)
         self.setObjectName("SearchPopup")
         self.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
+        # 顶层弹层的样式表背景在个别机器上画不出来，会露出系统浅色底，浅色字就看不见了
+        self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
+        self.setAutoFillBackground(True)
         column = QVBoxLayout(self)
         column.setContentsMargins(6, 6, 6, 6)
         column.setSpacing(6)
