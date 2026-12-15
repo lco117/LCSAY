@@ -61,6 +61,21 @@ def memory() -> tuple[float, float, float] | None:
     return used / status.total, used / 2**30, status.total / 2**30
 
 
+def cpu_name() -> str:
+    """CPU 型号：注册表里就有，不用手填。"""
+    try:
+        import winreg
+
+        with winreg.OpenKey(winreg.HKEY_LOCAL_MACHINE,
+                            r"HARDWARE\DESCRIPTION\System\CentralProcessor\0") as key:
+            raw = str(winreg.QueryValueEx(key, "ProcessorNameString")[0])
+    except (OSError, ImportError):
+        return ""
+    for junk in ("(R)", "(TM)", "(tm)", "CPU ", "Processor"):
+        raw = raw.replace(junk, "")
+    return " ".join(raw.split())
+
+
 class NvidiaGpu:
     """NVIDIA 显卡走驱动自带的 nvml.dll；没有这张卡就一直返回 None。"""
 
@@ -197,12 +212,15 @@ class BoardSources:
         nvidia = NvidiaGpu()
         other = None if nvidia.name else EngineCounterGpu()
         name = nvidia.name
+        cpu_label = cpu_name()
         if not name:
             from .telemetry import gpu_name
 
             name = gpu_name()
         while True:
             values = self._sample(cpu, nvidia, other)
+            if cpu_label:
+                values["cpu_name"] = cpu_label
             values["gpu_name"] = name.replace("NVIDIA GeForce ", "").replace(" Laptop GPU", "")
             with self._lock:
                 self._values = values

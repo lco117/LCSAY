@@ -50,7 +50,7 @@ VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
               ("uptime", "在线时长"), ("countdown:23:00", "倒计时"))),
     ("音乐", (("song", "歌名"), ("artist", "歌手"), ("song_time", "播放时间"),
               ("song_bar", "播放进度条"))),
-    ("电脑", (("cpu", "CPU 占用"), ("cpu_bar", "CPU 进度条"), ("ram", "内存占用"),
+    ("电脑", (("cpu_name", "CPU 型号"), ("cpu", "CPU 占用"), ("cpu_bar", "CPU 进度条"), ("ram", "内存占用"),
               ("ram_bar", "内存进度条"), ("ram_used", "已用内存"), ("gpu", "显卡占用"),
               ("gpu_bar", "显卡进度条"), ("gpu_name", "显卡型号"), ("gpu_temp", "显卡温度"))),
     ("VRChat / LCSAY", (("world", "世界名"), ("players", "房间人数"), ("my_lang", "我说的语言"),
