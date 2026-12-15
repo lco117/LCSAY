@@ -731,6 +731,7 @@ class Settings:
     voiceprint_consent: bool = False       # 认人同理：它会存别人的声音样本
     history_keep_days: int = 30            # 录音保留天数，0 = 永久
     history_max_gb: float = 2.0            # 录音总量上限
+    unnamed_voices_keep_days: int = 0      # 没起名的声音（声纹）保留天数，0 = 不自动清
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
     playback_volume: float = 1.0
@@ -1274,6 +1275,7 @@ class Settings:
         self.speaker_pin_x = _clamp(self.speaker_pin_x, -10000, 10000)
         self.speaker_pin_y = _clamp(self.speaker_pin_y, -10000, 10000)
         self.history_keep_days = _clamp(self.history_keep_days, 0, 3650)
+        self.unnamed_voices_keep_days = _clamp(self.unnamed_voices_keep_days, 0, 3650)
         self.history_max_gb = _clampf(self.history_max_gb, 0.1, 200.0)
         self.playback_device = str(self.playback_device or "")
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)

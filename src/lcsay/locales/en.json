@@ -1910,5 +1910,6 @@
  "插件": "Plugins",
  "插件是别人写好的小功能（比如点歌）。只会加载你打开了开关的；来路不明的插件不要打开，它和本软件有一样的权限。": "Plugins are small add-ons (e.g. song requests). Only the ones you switch on are loaded; don't enable plugins you don't trust — they have the same permissions as this app.",
  "还没有插件。把插件文件夹放进「打开插件文件夹」里，再点重新扫描。": "No plugins yet. Put a plugin folder into the plugins folder, then click Rescan.",
- "从房间名单里选…": "Pick from the room list…"
+ "从房间名单里选…": "Pick from the room list…",
+ "没起名的声音保留天数（0 = 不自动清）": "Keep unnamed voices for days (0 = never clean)"
 }

@@ -56,6 +56,7 @@ class SetupView(QWidget):
                    on_change=lambda on: consent.guard(ctx, consent.AUDIO, bool(on)))
         form.spin("history_keep_days", "录音保留天数（0 = 永久）", 0, 3650, 1)
         form.spin("history_max_gb", "录音容量上限 GB", 0.1, 200.0, 0.5)
+        form.spin("unnamed_voices_keep_days", "没起名的声音保留天数（0 = 不自动清）", 0, 3650, 1)
         form.hint("过期录音自动清理，文字记录不删。",
                   more='超出天数或容量的录音在下次启动或继续录制时清理，文字记录不删；收藏的会话不清理。回放时扬声器通道会暂时静音，免得把回放又认一遍。')
         body.addWidget(record)
