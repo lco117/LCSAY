@@ -114,6 +114,21 @@ def test_pause_holds_position_and_volume_scales():
     assert player.position == 800 / 16000
 
 
+def test_seek_moves_the_play_position():
+    class Stream:
+        def start(self):
+            pass
+
+        stop = abort = close = start
+
+    player = Player(opener=lambda _cb: Stream())
+    assert not player.seek(1.0)                         # 没在放
+    player.play(np.ones(16000, np.float32))
+    assert player.seek(0.25) and player.position == 0.25
+    assert player.seek(99) and player.position < player.duration    # 越界停在末尾之前
+    assert player.seek(-5) and player.position == 0.0
+
+
 def test_mic_monitor_passes_audio_and_mutes_speaker_channel():
     streams = []
 

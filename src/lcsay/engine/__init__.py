@@ -197,6 +197,8 @@ class Engine(
         self._t0 = 0.0
         self._last_level_ts = 0.0
         self._gate = MicGate()
+        self._speaker_gate = MicGate()
+        self.speaker_rms = 0.0                  # 扬声器通道最近一块的电平，给界面的条用
         self.level = 0.0
         self.rms = 0.0
         self.spectrum = [0.0] * SPECTRUM_BANDS     # 界面频谱柱
@@ -252,6 +254,7 @@ class Engine(
             "speaker": {
                 "phase": self._speaker_phase,
                 "device": self._speaker_device,
+                "rms": round(self.speaker_rms, 5),
                 "live": self._speaker_rolling is not None,
                 "enabled": bool(getattr(s, "speaker_enabled", False)),
                 "hotkey": getattr(s, "speaker_hotkey", ""),

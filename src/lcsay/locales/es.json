@@ -480,7 +480,7 @@
  "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快，但换气会被切断，调大更稳但句末更慢。": "El \"silencio para fijar subtítulo\" es el límite de frase en modo ptt: solo tras ese silencio continuo se cierra la frase y se envía a traducir. Menos es más rápido pero una respiración la corta; más es estable pero más lento al final.",
  "语音识别模型": "Modelo de reconocimiento de voz",
  "状态": "Estado",
- "采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在扬声器字幕（或聊天窗口）里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口、定稿静音三处设置共用），字幕只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。": "Captura lo que suena en el PC (diálogos del juego, gente hablando en el chat de voz). El resultado solo aparece en los subtítulos del altavoz (o en la ventana de chat), nunca en la burbuja de VRChat. Sigue el dispositivo de reproducción predeterminado, sin tarjeta de sonido virtual. Comparte la **misma** configuración de subtítulos en vivo que el micrófono (intervalo, ventana y silencio de cierre); los subtítulos muestran solo lo confirmado y cada frase cerrada se envía a traducir mientras se sigue escuchando. Si desactivas \"Subtítulos en vivo\" en la página Reconocer voz, se vuelve al reconocimiento por tramos.",
+ "采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在扬声器字幕（或聊天窗口）里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口两处设置共用；定稿静音用下面的「句界静音」），字幕只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。": "Captura lo que suena en el PC (diálogos del juego, gente hablando en el chat de voz). El resultado solo aparece en los subtítulos del altavoz (o en la ventana de chat), nunca en la burbuja de VRChat. Sigue el dispositivo de reproducción predeterminado, sin tarjeta de sonido virtual. Comparte la **misma** configuración de subtítulos en vivo que el micrófono (intervalo y ventana; el silencio de cierre usa «Silencio de fin de frase» más abajo); los subtítulos muestran solo lo confirmado y cada frase cerrada se envía a traducir mientras se sigue escuchando. Si desactivas \"Subtítulos en vivo\" en la página Reconocer voz, se vuelve al reconocimiento por tramos.",
  "输入电平": "Nivel de entrada",
  "启用屏幕翻译": "Activar traducción de pantalla",
  "按快捷键 → 整屏变暗 → 拖出矩形松手：只识别这一次，识别完就停，不会一直盯着屏幕，也不记住上次框在哪里。": "Pulsa el atajo → la pantalla se oscurece → arrastra un rectángulo y suelta: reconoce una sola vez. No vigila la pantalla ni recuerda la última zona.",
@@ -1833,5 +1833,13 @@
  "今天说了几句": "Frases de hoy",
  "说完话后自动恢复": "Volver automáticamente tras hablar",
  "打开后，不说话翻译时聊天框里一直显示下面写的内容，周围的人都看得到。行尾的 {} 按钮插入时间、歌名、电脑状态这些会自己变的值；拿不到的显示「—」。可以做几套看板，每套几页轮流显示。": "Mientras no hablas, el chatbox muestra lo que escribas abajo y la gente cercana lo ve. El botón {} al final de una línea inserta valores que se actualizan solos, como la hora, la canción o el estado del PC; los no disponibles salen como «—». Puedes tener varios tablones con páginas que rotan.",
- "说话翻译时看板让开。翻译完过了这么多秒没有新内容，看板自动回到聊天框。": "El tablón se aparta mientras se traduce lo que dices. Si pasan estos segundos sin nada nuevo, vuelve solo al chatbox."
+ "说话翻译时看板让开。翻译完过了这么多秒没有新内容，看板自动回到聊天框。": "El tablón se aparta mientras se traduce lo que dices. Si pasan estos segundos sin nada nuevo, vuelve solo al chatbox.",
+ "复制原文": "Copiar texto original",
+ "复制译文": "Copiar traducción",
+ "复制原文和译文": "Copiar original y traducción",
+ "已复制：{what}": "Copiado: {what}",
+ "播放进度，点一下跳到那里": "Posición de reproducción: haz clic para saltar ahí",
+ "把竖条拖到「比背景音乐和底噪高、比对方说话低」的位置，低于竖条的声音不会被识别；拖到最左边就是不过滤。": "Arrastra la barra por encima de la música de fondo y el ruido, pero por debajo de la voz de la otra persona. Lo que suene por debajo de la barra no se reconoce; todo a la izquierda significa sin filtro.",
+ "条的长度是正在播放的声音的实时音量（要开着扬声器识别才会动）。竖条左边的部分显示成灰色，表示这个音量会被当成静音丢掉。嘈杂环境里一句话被切成几段、或者一直切不开，多半是背景声一直高于「人声概率」的判定线：把阈值抬到刚好盖住背景声，句子就能按停顿正确断开。": "La longitud de la barra es el volumen en vivo de lo que suena (solo se mueve con el reconocimiento de altavoz activo). La parte a la izquierda de la marca se ve gris: ese volumen se descarta como silencio. Si en un sitio ruidoso una frase se parte una y otra vez, o nunca se parte, el fondo suele estar por encima de la línea de probabilidad de voz: sube el umbral hasta que cubra justo el fondo y las frases se cortarán en las pausas reales.",
+ "对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。": "Una frase se da por terminada cuando la otra persona hace una pausa de esta duración. Auméntalo si las frases se cortan a la mitad."
 }

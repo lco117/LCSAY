@@ -358,3 +358,14 @@ def test_decode_reads_files_with_non_ascii_names(tmp_path):
         out.setframerate(soundpad.RATE)
         out.writeframes(bytes(soundpad.RATE))          # 半秒静音
     assert soundpad.decode(path).shape == (soundpad.RATE // 2, 2)
+
+
+def test_seek_moves_a_playing_sound_and_ignores_idle_ones():
+    s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}],
+                 soundpad_output="CABLE Input (VB-Audio)")
+    pad, streams = make_pad(s)
+    assert not pad.seek("a", 0.5)                       # 没在放
+    assert pad.play("a") and wait(lambda: bool(streams))
+    assert pad.seek("a", 0.5)
+    assert pad.state("a")[1] == pytest.approx(0.5, abs=0.01)
+    pad.stop_all()

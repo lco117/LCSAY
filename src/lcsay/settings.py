@@ -674,7 +674,11 @@ class Settings:
     speaker_partial_translate: bool = False   # 边听边翻：和麦克风的「边说边翻」各管各的
     speaker_hotkey: str = "shift+alt+r"
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
-    speaker_vad_silence_ms: int = 450
+    # 实时字幕开着时（默认）这个值就是定稿静音；以前误用了麦克风那份 500 ms，
+    # 嘈杂环境里话说到一半停顿就被切开。
+    speaker_vad_silence_ms: int = 700
+    # 扬声器通道的音量阈值：低于它的声音当静音（挡背景音乐、底噪）。-100 = 不过滤，同麦克风。
+    speaker_gate_db: int = -100
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
     # 左上角固定窗口：显示扬声器通道的定稿文本。
@@ -927,7 +931,7 @@ class Settings:
     #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
     #   7 = 扬声器通道默认改成屏幕字幕（所有人切一次）、默认三句；边听边翻有了自己的开关。
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
-    config_version: int = 8
+    config_version: int = 9
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1023,6 +1027,11 @@ class Settings:
                 if obj.speaker_view == "subtitle":   # 聊天窗口也读这个开关，用窗口的人不动
                     obj.speaker_show_name = False
             obj.config_version = 8
+        if version < 9:
+            # 句界静音以前在实时字幕模式下不生效；还停在旧默认 450 的跟一次新默认
+            if obj.speaker_vad_silence_ms == 450:
+                obj.speaker_vad_silence_ms = 700
+            obj.config_version = 9
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
@@ -1215,6 +1224,7 @@ class Settings:
         if not isinstance(self.ocr_region, str):
             self.ocr_region = ""
         self.speaker_vad_silence_ms = _clamp(self.speaker_vad_silence_ms, 200, 2000)
+        self.speaker_gate_db = _clamp(self.speaker_gate_db, -100, 0)
         self.mic_gate_db = _clamp(self.mic_gate_db, -100, 0)
         self.ocr_pin_x = _clamp(self.ocr_pin_x, -10000, 10000)
         self.ocr_pin_y = _clamp(self.ocr_pin_y, -10000, 10000)

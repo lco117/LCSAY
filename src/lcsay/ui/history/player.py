@@ -6,13 +6,13 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QEnterEvent, QWheelEvent
+from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QEnterEvent, QPainter, QWheelEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
-    QProgressBar,
+    QSizePolicy,
     QSlider,
     QToolButton,
     QVBoxLayout,
@@ -169,6 +169,86 @@ class _VolumePopup(QFrame):
         super().leaveEvent(event)
 
 
+class SeekBar(QWidget):
+    """播放进度条：点哪儿从哪儿放，可以拖；鼠标放上去变粗并显示那一处的时间。"""
+
+    seek_requested = Signal(float)          # 0~1 的位置
+
+    HIT_H = 18                              # 好点中的高度；画出来的条细一点
+
+    def __init__(self, parent: QWidget | None = None) -> None:
+        super().__init__(parent)
+        self._value = 0                     # 0~1000
+        self.duration = 0.0                 # 秒，只用来在悬浮时显示时间
+        self._hover: float | None = None    # 鼠标所在位置 0~1
+        self.setMouseTracking(True)
+        self.setFixedHeight(self.HIT_H)
+        self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.setAccessibleName(tr("播放进度，点一下跳到那里"))
+
+    def value(self) -> int:
+        return self._value
+
+    def setValue(self, value: int) -> None:
+        value = max(0, min(1000, int(value)))
+        if value != self._value:
+            self._value = value
+            self.update()
+
+    def _ratio(self, event) -> float:
+        return max(0.0, min(1.0, event.position().x() / max(1.0, float(self.width()))))
+
+    def _show_time(self, ratio: float) -> None:
+        seconds = ratio * self.duration
+        self.setToolTip(f"{int(seconds // 60)}:{seconds % 60:05.2f}" if self.duration else "")
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._hover = self._ratio(event)
+            self.seek_requested.emit(self._hover)
+            self.update()
+
+    def mouseMoveEvent(self, event) -> None:
+        self._hover = ratio = self._ratio(event)
+        self._show_time(ratio)
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            self.seek_requested.emit(ratio)
+        self.update()
+
+    def leaveEvent(self, event) -> None:
+        self._hover = None
+        self.update()
+        super().leaveEvent(event)
+
+    def paintEvent(self, _event) -> None:
+        t = current_tokens()
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.setPen(Qt.PenStyle.NoPen)
+        hovering = self._hover is not None
+        height = 8.0 if hovering else 5.0
+        bar = QRectF(0, (self.height() - height) / 2, self.width(), height)
+        painter.setBrush(QColor(t.track))
+        painter.drawRoundedRect(bar, height / 2, height / 2)
+        if hovering:                        # 鼠标指到的位置之前先淡淡铺一层，看得出点下去会到哪
+            ghost = QColor(t.accent)
+            ghost.setAlpha(70)
+            painter.setBrush(ghost)
+            painter.drawRoundedRect(QRectF(0, bar.top(), bar.width() * self._hover, height),
+                                    height / 2, height / 2)
+        done = bar.width() * self._value / 1000.0
+        if done > 0:
+            painter.setBrush(QColor(t.accent))
+            painter.drawRoundedRect(QRectF(0, bar.top(), max(height, done), height),
+                                    height / 2, height / 2)
+        if hovering:
+            x = bar.width() * self._hover
+            painter.setBrush(QColor(t.text))
+            painter.drawEllipse(QRectF(x - 5, self.height() / 2 - 5, 10, 10))
+        painter.end()
+
+
 class PlayerBar(QFrame):
     """底部播放条：放一段或连续放一串；没在放就整条收起。"""
 
@@ -189,9 +269,8 @@ class PlayerBar(QFrame):
         row.addWidget(self.toggle)
         self.who = QLabel("", self)
         row.addWidget(self.who)
-        self.progress = QProgressBar(self)
-        self.progress.setRange(0, 1000)
-        self.progress.setFixedHeight(6)
+        self.progress = SeekBar(self)
+        self.progress.seek_requested.connect(self._seek)
         row.addWidget(self.progress, 1)
         self.time = QLabel("", self)
         self.time.setProperty("role", "dim")
@@ -248,6 +327,7 @@ class PlayerBar(QFrame):
             self.current = key
             self.who.setText(label)
             self.who.setVisible(bool(label))
+            self._show_progress(player)
             self.show()
             self.timer.start()
             self._sync_toggle()
@@ -274,6 +354,18 @@ class PlayerBar(QFrame):
         self.toggle.setToolTip(tip)
         self.toggle.setAccessibleName(tip)
 
+    def _seek(self, ratio: float) -> None:
+        player = self.player
+        if player is not None and player.playing:
+            player.seek(ratio * player.duration)
+            self._show_progress(player)
+
+    def _show_progress(self, player) -> None:
+        total = max(0.001, player.duration)
+        self.progress.duration = player.duration
+        self.progress.setValue(round(min(1.0, player.position / total) * 1000))
+        self.time.setText(f"{player.position:.2f} / {player.duration:.2f} s")
+
     def _set_volume(self, value: float) -> None:
         self.ctx.settings.playback_volume = value
         self.ctx.schedule_save()
@@ -293,9 +385,7 @@ class PlayerBar(QFrame):
         if player is None:
             self.stop()
             return
-        total = max(0.001, player.duration)
-        self.progress.setValue(round(min(1.0, player.position / total) * 1000))
-        self.time.setText(f"{player.position:.2f} / {player.duration:.2f} s")
+        self._show_progress(player)
         if not player.playing and not self._next():
             self.stop()
 

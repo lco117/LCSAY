@@ -612,3 +612,40 @@ def test_model_move_button_moves_and_reports(qtbot, tmp_path, monkeypatch):
     qtbot.waitUntil(lambda: bool(done), timeout=5000)
     assert (tmp_path / "disk" / "speaker" / "campplus.onnx").is_file()
     assert released and flashes == ["模型位置已更改"]
+
+
+def test_seek_bar_click_jumps_and_hover_shows_time(page, qtbot):
+    from PySide6.QtCore import QPoint, Qt
+
+    page.open_session(page.sid)
+    player = page.ctx.engine.player
+    page.chat.ears[page.lines[1]].click()
+    assert player.playing
+    bar = page.bar.progress
+    bar.resize(200, bar.height())
+    qtbot.mouseMove(bar, QPoint(100, 8))
+    assert bar._hover == pytest.approx(0.5, abs=0.02) and bar.toolTip().startswith("0:")
+    qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(150, 8))
+    assert player.position == pytest.approx(player.duration * 0.75, abs=0.05)
+    assert bar.value() == pytest.approx(750, abs=15)
+    page.bar.stop()
+
+
+def test_right_click_bubble_copies_text_and_flashes(page, qtbot, monkeypatch):
+    from PySide6.QtWidgets import QApplication, QMenu
+
+    shown: list[QMenu] = []
+    monkeypatch.setattr(QMenu, "popup", lambda self, at=None, *a: shown.append(self))
+    page.open_session(page.sid)
+    flashes: list[str] = []
+    page.ctx.status.connect(flashes.append)
+    frame = page.chat.frames[page.lines[1]]
+    frame.customContextMenuRequested.emit(frame.rect().center())
+    assert frame.property("copied") == "menu" and shown
+    labels = [a.text() for a in shown[0].actions()]
+    assert labels[0] == "复制原文"
+    shown[0].actions()[0].trigger()
+    line = page.hub.store.line(page.lines[1])
+    assert QApplication.clipboard().text() == line["src"]
+    assert frame.property("copied") == "done" and flashes and flashes[-1].startswith("已复制")
+    qtbot.waitUntil(lambda: not frame.property("copied"), timeout=2000)

@@ -59,6 +59,15 @@ class Player:
     def duration(self) -> float:
         return len(self._pcm) / RATE
 
+    def seek(self, seconds: float) -> bool:
+        """跳到这一段的第 `seconds` 秒接着放（暂停着就停在那儿）。没在放返回 False。"""
+        with self._lock:
+            if self._stream is None or self._done or not len(self._pcm):
+                return False
+            self._pos = max(0, min(len(self._pcm) - 1, int(seconds * RATE)))
+            self._quiet_after = time.monotonic() + TAIL_S
+        return True
+
     # ---------- 麦克风试听 ----------
     @property
     def monitoring(self) -> bool:

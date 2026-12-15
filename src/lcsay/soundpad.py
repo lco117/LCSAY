@@ -351,6 +351,13 @@ class SoundPad:
         paused = all(v.paused for v in voices)
         return ("paused" if paused else "playing"), voices[0].fraction
 
+    def seek(self, ident: str, fraction: float) -> bool:
+        """跳到这条音效的 `fraction`（0~1）处接着放；没在放返回 False。"""
+        voices = self._of(ident)
+        for voice in voices:
+            voice.pos = max(0, min(len(voice.pcm) - 1, int(fraction * len(voice.pcm))))
+        return bool(voices)
+
     def duration(self, ident: str) -> float:
         """解过码的才知道多长（秒），不知道返回 0。"""
         with self._lock:

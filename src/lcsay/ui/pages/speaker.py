@@ -15,6 +15,7 @@ from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import AutoOption, Card, FormBuilder, hbox, lang_options
 from ..widgets.controls import Combo
+from ..widgets.indicators import GATE_MIN_DB, ThresholdBar
 from ..widgets.record_badge import RecordBadge
 from ..widgets.speaker_device import ToneButton, app_label, device_scan, speaker_combo
 from ..widgets.speaker_id import SpeakerIdCard
@@ -59,7 +60,7 @@ class SpeakerPage(Page):
     # ---------- 识别 ----------
     def _build_speaker(self) -> None:
         card = Card("扬声器通道（别人说的话）",
-                    "识别电脑正在播放的声音，只显示在扬声器字幕里，不进 VRChat 气泡。", more='采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在扬声器字幕（或聊天窗口）里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口、定稿静音三处设置共用），字幕只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。',  # noqa: E501
+                    "识别电脑正在播放的声音，只显示在扬声器字幕里，不进 VRChat 气泡。", more='采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在扬声器字幕（或聊天窗口）里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口两处设置共用；定稿静音用下面的「句界静音」），字幕只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。',  # noqa: E501
                     parent=self)
         self.speaker_card = card
         form = FormBuilder(self.ctx, card.grid, card)
@@ -91,11 +92,36 @@ class SpeakerPage(Page):
         target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
                             width=150, search=True)
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
+        self.meter = ThresholdBar(card)
+        self.meter.set_threshold(self.ctx.settings.speaker_gate_db)
+        self.meter.threshold_changed.connect(self._on_gate_moved)
+        self.gate_label = QLabel("", card)
+        self.gate_label.setProperty("role", "hint")
+        self.gate_label.setMinimumWidth(56)
+        self._show_gate_db(self.ctx.settings.speaker_gate_db)
+        form.add_row("音量阈值", hbox(self.meter, self.gate_label))
+        form.hint("把竖条拖到「比背景音乐和底噪高、比对方说话低」的位置，低于竖条的声音不会被识别；拖到最左边就是不过滤。",
+                  more="条的长度是正在播放的声音的实时音量（要开着扬声器识别才会动）。竖条左边的部分显示成灰色，表示这个音量会被当成静音丢掉。嘈杂环境里一句话被切成几段、或者一直切不开，多半是背景声一直高于「人声概率」的判定线：把阈值抬到刚好盖住背景声，句子就能按停顿正确断开。")  # noqa: E501
         form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms")
+        form.hint("对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
         form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
         form.hint("热键在「通用与关于」页改；跟随系统默认播放设备。",
                   more='触发热键在「通用与关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。')  # noqa: E501
         self.body.addWidget(card)
+
+    # ---------- 音量阈值 ----------
+    def _show_gate_db(self, db: int) -> None:
+        self.gate_label.setText(f"{int(db)} dB" if db > GATE_MIN_DB else tr("关闭"))
+
+    def _on_gate_moved(self, db: int) -> None:
+        self.ctx.settings.speaker_gate_db = int(db)
+        self._show_gate_db(db)
+        self.ctx.schedule_save()
+
+    def on_state(self, state: dict) -> None:
+        info = state.get("speaker") or {}
+        listening = info.get("phase") == "recording"
+        self.meter.set_rms(float(info.get("rms") or 0.0) if listening else None)
 
     # ---------- 听哪个来源 ----------
     def _fill_sources(self) -> None:

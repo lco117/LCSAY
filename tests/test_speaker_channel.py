@@ -253,7 +253,8 @@ def test_rolling_config_follows_shared_settings():
 
 
 def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
-    """两条通道的滚动解码参数必须是同一份：同一句话在两个窗口里出字一样快。"""
+    """两条通道的滚动解码参数是同一份：同一句话在两个窗口里出字一样快。
+    只有定稿静音各用各的（扬声器用「句界静音」，游戏语音的停顿习惯和人说话不同）。"""
     settings = Settings()
     settings.live_caption = True
     settings.caption_window_s = 9.0
@@ -265,12 +266,16 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
     try:
         assert engine._speaker_rolling is not None
         expected = rolling_config(settings)
+        assert engine._speaker_rolling.cfg.min_silence_ms == settings.speaker_vad_silence_ms
+        expected.min_silence_ms = float(settings.speaker_vad_silence_ms)
         assert engine._speaker_rolling.cfg == expected
         caption = CaptionService(engine)
         caption.begin(deliver=False)
         try:
             assert caption._rolling is not None
-            assert caption._rolling.cfg == engine._speaker_rolling.cfg
+            assert caption._rolling.cfg.min_silence_ms == 500
+            expected.min_silence_ms = 500.0
+            assert caption._rolling.cfg == expected
         finally:
             caption.end()
     finally:
@@ -383,3 +388,34 @@ def test_window_style_change_is_persisted(qtbot, tmp_path, monkeypatch):
     assert changed == ["speaker_pin_font_size"]      # 设置页那几项跟着刷新
     assert ctx._save_timer.isActive()                # 并排队落盘
     controller.close()
+
+
+def test_speaker_gate_silences_quiet_audio_but_shows_real_level():
+    engine, _events, settings = make_engine()
+    settings.speaker_gate_db = -40
+    heard: list[float] = []
+
+    class Rolling:
+        def feed(self, chunk):
+            heard.append(float(np.abs(chunk).max()))
+
+    engine._speaker_rolling = Rolling()
+    engine._on_speaker_audio(np.full(1024, 0.002, dtype=np.float32))     # 约 -54 dB：丢
+    assert heard == [0.0] and engine.speaker_rms > 0                     # 电平条仍看得到
+    engine._on_speaker_audio(np.full(1024, 0.2, dtype=np.float32))       # 约 -14 dB：放行
+    assert heard[-1] == np.float32(0.2)
+    settings.speaker_gate_db = -100                                       # 最左端：不过滤
+    engine._speaker_gate.reset()
+    engine._on_speaker_audio(np.full(1024, 0.002, dtype=np.float32))
+    assert heard[-1] == np.float32(0.002)
+
+
+def test_old_default_sentence_silence_follows_the_new_default():
+    from lcsay.settings import Settings
+
+    assert Settings.from_dict({"config_version": 8, "speaker_vad_silence_ms": 450}
+                              ).speaker_vad_silence_ms == 700
+    assert Settings.from_dict({"config_version": 8, "speaker_vad_silence_ms": 900}
+                              ).speaker_vad_silence_ms == 900
+    assert Settings.from_dict({"config_version": 9, "speaker_vad_silence_ms": 450}
+                              ).speaker_vad_silence_ms == 450

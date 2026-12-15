@@ -480,7 +480,7 @@
  "「字幕定稿静音」就是 ptt 模式下的一句边界：连续静音到这么久才封句投给翻译 —— 调小出译文更快，但换气会被切断，调大更稳但句末更慢。": "\"Caption finalize silence\" is the sentence boundary in ptt mode: a sentence is sealed and sent to translation only after this much continuous silence. Lower is faster but a breath may cut it; higher is steadier but slower at the end.",
  "语音识别模型": "Speech recognition model",
  "状态": "Status",
- "采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在扬声器字幕（或聊天窗口）里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口、定稿静音三处设置共用），字幕只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。": "Captures whatever the PC is playing (game dialogue, other people on voice chat). Results appear only in the speaker subtitles (or the chat window), never in the VRChat bubble. It follows the system default playback device, no virtual sound card needed. This channel shares the **same** live caption settings as the microphone (re-decode interval, window length, finalize silence); the subtitles show only confirmed text, and each finalized sentence is sent to translation while listening continues. Turning off \"Live captions\" on the Speech recognition page falls back to whole-segment recognition.",
+ "采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在扬声器字幕（或聊天窗口）里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口两处设置共用；定稿静音用下面的「句界静音」），字幕只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。": "Captures whatever the PC is playing (game dialogue, other people on voice chat). Results appear only in the speaker subtitles (or the chat window), never in the VRChat bubble. It follows the system default playback device, no virtual sound card needed. This channel shares the **same** live caption settings as the microphone (re-decode interval and window length; the finalize silence uses “Sentence-end silence” below); the subtitles show only confirmed text, and each finalized sentence is sent to translation while listening continues. Turning off \"Live captions\" on the Speech recognition page falls back to whole-segment recognition.",
  "输入电平": "Input level",
  "启用屏幕翻译": "Enable screen translation",
  "按快捷键 → 整屏变暗 → 拖出矩形松手：只识别这一次，识别完就停，不会一直盯着屏幕，也不记住上次框在哪里。": "Press the hotkey → the screen dims → drag a rectangle and release: it recognizes once and stops. It does not keep watching the screen or remember the last area.",
@@ -1833,5 +1833,13 @@
  "今天说了几句": "Sentences today",
  "说完话后自动恢复": "Return automatically after speaking",
  "打开后，不说话翻译时聊天框里一直显示下面写的内容，周围的人都看得到。行尾的 {} 按钮插入时间、歌名、电脑状态这些会自己变的值；拿不到的显示「—」。可以做几套看板，每套几页轮流显示。": "While you are not speaking, the chatbox keeps showing what you write below, and people around you can see it. The {} button at the end of a line inserts values that update by themselves, such as time, song title or PC status; unavailable ones show “—”. You can keep several boards, each with rotating pages.",
- "说话翻译时看板让开。翻译完过了这么多秒没有新内容，看板自动回到聊天框。": "The board steps aside while your speech is translated. After this many seconds with nothing new, it returns to the chatbox automatically."
+ "说话翻译时看板让开。翻译完过了这么多秒没有新内容，看板自动回到聊天框。": "The board steps aside while your speech is translated. After this many seconds with nothing new, it returns to the chatbox automatically.",
+ "复制原文": "Copy source text",
+ "复制译文": "Copy translation",
+ "复制原文和译文": "Copy source and translation",
+ "已复制：{what}": "Copied: {what}",
+ "播放进度，点一下跳到那里": "Playback position — click to jump there",
+ "把竖条拖到「比背景音乐和底噪高、比对方说话低」的位置，低于竖条的声音不会被识别；拖到最左边就是不过滤。": "Drag the bar above the background music and noise but below the other person's voice. Sounds under the bar are not recognized; all the way left means no filtering.",
+ "条的长度是正在播放的声音的实时音量（要开着扬声器识别才会动）。竖条左边的部分显示成灰色，表示这个音量会被当成静音丢掉。嘈杂环境里一句话被切成几段、或者一直切不开，多半是背景声一直高于「人声概率」的判定线：把阈值抬到刚好盖住背景声，句子就能按停顿正确断开。": "The bar's length is the live volume of what is playing (it only moves while speaker recognition is on). The part left of the marker is greyed out: that volume is dropped as silence. If a sentence keeps getting split into pieces in a noisy place, or never gets split at all, the background is usually above the voice-probability line: raise the threshold until it just covers the background and sentences will break at the real pauses.",
+ "对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。": "A sentence counts as finished after the other side pauses this long. Raise it if sentences get cut in the middle."
 }

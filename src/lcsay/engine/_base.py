@@ -94,6 +94,8 @@ class EngineBase:
     _t0: float
     _last_level_ts: float
     _gate: MicGate
+    _speaker_gate: MicGate
+    speaker_rms: float
     level: float
     rms: float
     spectrum: list[float]

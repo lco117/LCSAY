@@ -672,6 +672,9 @@ class ChatView(QWidget):
         frame = QFrame(holder)
         frame.setProperty("role", role)
         frame.setObjectName("BubbleFrame")
+        frame.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        frame.customContextMenuRequested.connect(
+            lambda pos, f=frame, ln=line: self._copy_menu(f, ln, f.mapToGlobal(pos)))
         inside = QVBoxLayout(frame)
         inside.setContentsMargins(BUBBLE_PAD, 8, BUBBLE_PAD, 8)
         inside.setSpacing(4)
@@ -710,6 +713,54 @@ class ChatView(QWidget):
             row.addLayout(column, 7)
             row.addStretch(3)
         return holder
+
+    # ---------- 右键复制 ----------
+    def _copy_menu(self, frame: QFrame, line: dict, at: QPoint) -> None:
+        """气泡上右键：复制原文、译文或两者；复制后气泡闪一下，状态栏提示。"""
+        src, dst = str(line.get("src") or ""), str(line.get("dst") or "")
+        frame.setProperty("copied", "menu")             # 菜单开着时一直标出是哪一句
+        restyle(frame)
+        menu = QMenu(frame)
+        choices = [(tr("复制原文"), src)] if src else []
+        if dst:
+            choices.append((tr("复制译文"), dst))
+        if src and dst:
+            choices.append((tr("复制原文和译文"), f"{src}\n{dst}"))
+        for label, text in choices:
+            menu.addAction(label).triggered.connect(
+                lambda _c=False, t=text, f=frame: self._copied(f, t))
+        menu.aboutToHide.connect(lambda f=frame: self._unmark(f))
+        if not choices:
+            self._unmark(frame)
+            return
+        menu.popup(at)
+
+    @staticmethod
+    def _unmark(frame: QFrame) -> None:
+        try:
+            if frame.property("copied") == "menu":
+                frame.setProperty("copied", "")
+                restyle(frame)
+        except RuntimeError:                            # 气泡已经随刷新销毁
+            pass
+
+    def _copied(self, frame: QFrame, text: str) -> None:
+        QApplication.clipboard().setText(text)
+        self.hub.ctx.flash(tr("已复制：{what}", what=text.replace("\n", " ")[:40]))
+        try:
+            frame.setProperty("copied", "done")
+            restyle(frame)
+        except RuntimeError:
+            return
+
+        def settle() -> None:
+            try:
+                frame.setProperty("copied", "")
+                restyle(frame)
+            except RuntimeError:
+                pass
+
+        QTimer.singleShot(700, settle)
 
     def _mixed_button(self, holder: QWidget, line: dict) -> QPushButton:
         """多人混在一起的句子：一个双人图标加段数，展开着就是按下状态。"""

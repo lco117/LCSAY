@@ -16,7 +16,6 @@ from PySide6.QtWidgets import (
     QLabel,
     QLineEdit,
     QMenu,
-    QProgressBar,
     QPushButton,
     QStackedWidget,
     QToolButton,
@@ -32,7 +31,7 @@ from ..context import AppContext
 from ..dialogs.tts_guide import show_sound_guide
 from ..forms import Card, FormBuilder, hbox
 from ..history.common import icon_button
-from ..history.player import VolumeButton
+from ..history.player import SeekBar, VolumeButton
 from ..hotkeys import is_modifier_event, key_from_qt, modifiers_from_qt
 from ..theme import current_tokens
 from ..widgets.controls import Combo
@@ -316,7 +315,7 @@ class SoundsPage(Page):
         super().__init__(ctx, spec, parent=parent)
         self.rows: list[QWidget] = []
         # 每行的：播放按钮、进度条、时间、音量按钮
-        self.live: dict[str, tuple[QToolButton, QProgressBar, QLabel, VolumeButton]] = {}
+        self.live: dict[str, tuple[QToolButton, SeekBar, QLabel, VolumeButton]] = {}
         self._shown_state: dict[str, tuple[str, int, float]] = {}
         self._order: list[str] = []
         self._dragging: str | None = None
@@ -455,11 +454,10 @@ class SoundsPage(Page):
             play.setEnabled(False)
             play.setToolTip(tr("文件丢失，请删除后重新导入"))
         name = NameField(item["name"], partial(self._rename, ident), row)
-        bar = QProgressBar(row)
-        bar.setRange(0, 1000)
-        bar.setTextVisible(False)
-        bar.setFixedHeight(6)
+        bar = SeekBar(row)
+        bar.seek_requested.connect(lambda frac, i=ident: self._seek(i, frac))
         total = item.get("seconds", 0.0)
+        bar.duration = total
         time = QLabel(f"0.00 / {total:.2f} s" if total else "", row)
         time.setProperty("role", "dim")
         volume = VolumeButton(item.get("volume", 1.0), row)
@@ -583,6 +581,12 @@ class SoundsPage(Page):
                 self.list_box.removeWidget(row)
                 self.list_box.insertWidget(n, row)
 
+    def _seek(self, ident: str, fraction: float) -> None:
+        """点进度条：正在放的跳到那里（没在放的点了没反应）。"""
+        pad = self.ctx.soundpad() if self.ctx.soundpad is not None else None
+        if pad is not None:
+            pad.seek(ident, fraction)
+
     # ---------- 播放进度（图标换成暂停、进度条、时间） ----------
     def _tick(self) -> None:
         if self._dragging is not None:
@@ -604,6 +608,7 @@ class SoundsPage(Page):
             if play.isEnabled():
                 play.setToolTip(tip)
                 play.setAccessibleName(tip)
+            bar.duration = total
             bar.setValue(shown[1])
             time.setText(f"{frac * total:.2f} / {total:.2f} s" if total else "")
 

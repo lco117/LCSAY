@@ -7,6 +7,7 @@ from typing import Any
 
 import numpy as np
 
+from ..audio import TARGET_SR, levels
 from ._base import EngineBase
 from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
 
@@ -43,9 +44,10 @@ class SpeakerMixin(EngineBase):
                 except Exception as exc:  # noqa: BLE001
                     log.info("扬声器句界 VAD 加载失败，改用能量判定：%s", exc)
                     vad = None
-            rolling = new_stream(
-                self.asr, rolling_config(s, str(self.asr_info.get("backend") or "")), vad=vad,
-                channel="speaker")
+            config = rolling_config(s, str(self.asr_info.get("backend") or ""))
+            # 定稿静音用扬声器自己的设置：游戏语音和人说话的停顿习惯不同
+            config.min_silence_ms = float(getattr(s, "speaker_vad_silence_ms", 700) or 700)
+            rolling = new_stream(self.asr, config, vad=vad, channel="speaker")
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms)
@@ -139,6 +141,16 @@ class SpeakerMixin(EngineBase):
 
         跑在回环采集线程里，所以这里只做「入队」这一件事，绝不解码。
         """
+        if chunk is not None and len(chunk):
+            peak, rms = levels(chunk)
+            self.speaker_rms = rms                  # 界面的电平条读它
+            gate_db = int(getattr(self.settings(), "speaker_gate_db", -100))
+            if gate_db > -100:                      # 最左端 = 不过滤
+                dur_ms = chunk.size * 1000.0 / TARGET_SR
+                if not self._speaker_gate.passes(rms, float(gate_db), dur_ms):
+                    chunk = np.zeros_like(chunk)    # 时间轴不变，下游当静音
+            else:
+                self._speaker_gate.reset()
         # 只听某个程序时本来就录不到自己放的声音，不用挖掉
         if (not self._speaker_only and chunk is not None
                 and (self.player.suppressing or self.tts.suppressing_speaker)):
