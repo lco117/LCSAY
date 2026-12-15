@@ -115,6 +115,8 @@ write line by line below it and drag to reorder.
 - **Insert variables** with the `{ }` button at the end of a line: time (clock, date, time away, time online, countdown),
   music now playing (title, artist, position, progress bar), PC status (CPU, memory, GPU load and model, GPU temperature),
   VRChat / LCSAY (world name, players, both languages, sentences today) and a divider line.
+- **Character and line warnings**: the counter shows the real length; past 144 it says how much is over, and the excess is not sent. VRChat shows at most 9 lines, and word wrap counts, so from about 7 lines the page shows "about N/9 lines"; lines beyond 9 are not displayed (the line count is an estimate, the game font is not monospaced).
+- **Translate this line**: the button at the end of a line lets you pick a language and puts the translation on the next line; variables like `{time}` are kept as they are.
 - **Unavailable values show `—`**, for example the title when nothing is playing, or GPU temperature on non-NVIDIA cards.
   CPU temperature is not read. World name and player count need the room list (Speaker channel page, off by default).
 - **Several boards, several pages:** up to 20 boards with up to 10 rotating pages each; the time per page is adjustable.
@@ -259,6 +261,8 @@ Scrolling to the top of a session loads older lines. Open one to read it as a ch
 the right and the speaker channel on the left. The icon button at the top right hides and shows
 the people panel. Screen translation results are not logged.
 
+**Session analysis:** open a session and use the two buttons at the top. "Talk share and timeline…" shows how long each person spoke, how long several people talked at once, and jumps to a sentence when you click its block on the timeline. "Voiceprint map and samples…" plots each person's voiceprint on a plane (closer = more similar voice) and lists sample quality: samples that are too short or may contain another person or noise are flagged and can be removed. The map can also be opened from the top of the voiceprint library page.
+
 **Export and import:** the “···” menu in the title row has “Import sessions”, “Export all sessions” and “Select sessions to export” (tick cards, then “Export selected”); the “···” on a single card exports just that session. The export is one `.lcsay.zip` with every line (source and translation) and a readable transcript; “Also export recordings” adds the audio of each line. Voiceprints are never included, and imported people have names only.
 
 “Recording settings” covers history and audio; the speaker identification switch is on the Speaker
@@ -389,6 +393,8 @@ read that still image; Esc or right-click cancels. Lines that wrap one sentence 
 translating, and tilted lines (signs, posters) are read too. Its models (about 30 MB) are downloaded on that page.
 
 The result window closes by itself once you have had time to read it (on by default, adjustable).
+
+The language it translates into is chosen separately on that page ("Translate into"); it does not follow the interface language. Text in the image is recognized in Chinese, Japanese or English only, and the language is detected automatically.
 
 ### Hotwords and rules
 
