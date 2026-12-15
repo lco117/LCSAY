@@ -1917,5 +1917,9 @@
  "一条气泡最多放几句（并条）": "Máx. frases por burbuja (unir)",
  "和上面的并发是两回事：这个只管发出去的气泡里一次放几句，互不限制。": "No es lo mismo que la concurrencia: solo fija cuántas frases van en cada burbuja enviada; no se limitan entre sí.",
  "上一条不到这个字数，下一句就接着放进同一条气泡；字太多读不完时调小。": "Si la burbuja anterior es más corta, la siguiente frase se une; bájalo si son demasiado largas.",
- "认成房间里的…": "Asignar a alguien de la sala…"
+ "认成房间里的…": "Asignar a alguien de la sala…",
+ "保存框选的图片": "Guardar la imagen seleccionada",
+ "这次没有留下图片": "Esta vez no se guardó ninguna imagen",
+ "已保存：{p}": "Guardado: {p}",
+ "保存失败": "No se pudo guardar"
 }

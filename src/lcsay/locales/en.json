@@ -1917,5 +1917,9 @@
  "一条气泡最多放几句（并条）": "Max sentences per bubble (merging)",
  "和上面的并发是两回事：这个只管发出去的气泡里一次放几句，互不限制。": "Not the same as concurrency above: this only sets how many sentences go into one sent bubble; the two don't limit each other.",
  "上一条不到这个字数，下一句就接着放进同一条气泡；字太多读不完时调小。": "If the previous bubble is shorter than this, the next sentence joins it; lower it if bubbles get too long to read.",
- "认成房间里的…": "Identify as someone in the room…"
+ "认成房间里的…": "Identify as someone in the room…",
+ "保存框选的图片": "Save the selected image",
+ "这次没有留下图片": "No image was kept this time",
+ "已保存：{p}": "Saved: {p}",
+ "保存失败": "Save failed"
 }
