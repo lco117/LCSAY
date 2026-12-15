@@ -1208,8 +1208,7 @@ class Settings:
             self.speaker_source_lang = "auto"
         if self.speaker_target_lang not in LANG_NAMES:
             self.speaker_target_lang = "zh"
-        if self.ocr_source_lang not in ("auto", *LANG_NAMES):
-            self.ocr_source_lang = "auto"
+        self.ocr_source_lang = "auto"       # 识别只认中日英，界面上不再让选
         if self.ocr_target_lang not in LANG_NAMES:
             self.ocr_target_lang = "zh"
         if self.ocr_route not in ("overlay", "chatbox", "both"):
@@ -1314,8 +1313,7 @@ class Settings:
         self.speaker_source_lang = "auto"
         self.ocr_source_lang = "auto"
         if ui_lang in LANG_NAMES:
-            self.speaker_target_lang = ui_lang
-            self.ocr_target_lang = ui_lang
+            self.speaker_target_lang = ui_lang      # 屏幕翻译的目标语言单独设，不跟界面语言
         self.langs_init = True
         return True
 

@@ -354,7 +354,7 @@ class Wizard(QObject):
         if settings.wizard_done or not settings.apply_first_run_languages(settings.ui_lang):
             return
         self.ctx.schedule_save()
-        for key in ("source_lang", "target_lang", "speaker_target_lang", "ocr_target_lang"):
+        for key in ("source_lang", "target_lang", "speaker_target_lang"):
             self.ctx.settings_changed.emit(key)
 
     # ---------- 定位 ----------
