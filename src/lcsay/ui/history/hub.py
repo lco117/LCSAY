@@ -478,6 +478,16 @@ class Hub(QObject):
             edit = QLineEdit(person["name"], card)
             edit.setMaxLength(40)
             column.addWidget(edit)
+            names = self.room_names()
+            if names:                           # 不用手打：直接选房间里的玩家
+                pick = Combo(card)
+                pick.setObjectName("RenameRoomPick")
+                pick.addItem(tr("从房间名单里选…"), "")
+                for name in names:
+                    pick.addItem(name, name)
+                pick.activated.connect(
+                    lambda _i: edit.setText(str(pick.currentData() or edit.text())))
+                column.addWidget(pick)
             row = QHBoxLayout()
             row.addStretch(1)
             cancel = QPushButton(tr("取消"), card)
@@ -498,6 +508,16 @@ class Hub(QObject):
             QTimer.singleShot(0, edit, edit.setFocus)
 
         host.show_card(build, width=420, escape=host.close_card)
+
+    def room_names(self) -> list[str]:
+        """当前房间里的玩家名（要开着房间名单；没有就空）。"""
+        journal = self.journal
+        if journal is None or not self.ctx.settings.vrchat_roster_enabled:
+            return []
+        try:
+            return list(journal.roster.room().players)
+        except Exception:  # noqa: BLE001
+            return []
 
     def apply_name(self, pid: int, name: str) -> None:
         """改名；和别人重名就是同一个人，并到一起。"""

@@ -1909,5 +1909,6 @@
  "重新扫描": "Neu scannen",
  "插件": "Plugins",
  "插件是别人写好的小功能（比如点歌）。只会加载你打开了开关的；来路不明的插件不要打开，它和本软件有一样的权限。": "Plugins sind kleine Zusatzfunktionen (z. B. Musikwünsche). Nur aktivierte werden geladen; aktiviere keine unbekannten Plugins – sie haben dieselben Rechte wie diese App.",
- "还没有插件。把插件文件夹放进「打开插件文件夹」里，再点重新扫描。": "Noch keine Plugins. Lege einen Plugin-Ordner in den Plugin-Ordner und klicke auf Neu scannen."
+ "还没有插件。把插件文件夹放进「打开插件文件夹」里，再点重新扫描。": "Noch keine Plugins. Lege einen Plugin-Ordner in den Plugin-Ordner und klicke auf Neu scannen.",
+ "从房间名单里选…": "Aus der Raumliste wählen…"
 }
