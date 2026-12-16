@@ -244,7 +244,10 @@ class SongClock:
         at = self._elapsed + (now - self._since)
         total = self._lengths.get(key)
         if total:
-            at = min(at, total)
+            if at >= total:                         # 放完了标题还在：单曲循环，从头再数
+                over = at - total
+                self._elapsed, self._since = over % total, now
+                at = self._elapsed
             found["song_time"] = f"{duration(at)}/{duration(total)}"
             found["song_bar"] = at / total
         else:

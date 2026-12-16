@@ -209,6 +209,9 @@ def test_song_clock_estimates_when_player_reports_no_timeline():
     assert clock.apply(dict(song))["song_time"] == "0:40/3:20"
     other = clock.apply({"song": "夜曲", "artist": "周杰伦"})
     assert other["song_time"].startswith("0:00")     # 换歌重新数
+    t[0] += 1000                                     # 单曲循环：放完了标题还在，从头再数
+    out = clock.apply(dict(song))
+    assert out["song_seconds"] < 200 and out["song_bar"] < 1
 
 
 def test_song_clock_respects_player_timeline_and_unknown_length():
