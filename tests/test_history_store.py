@@ -183,7 +183,7 @@ def test_prune_unnamed_voices(tmp_path):
 
     from lcsay.history_store import DAY_S, HistoryStore
     store = HistoryStore(tmp_path / "h.db")
-    old = store._run("INSERT INTO people(name,number,library,created) VALUES('',1,0,?)",
+    store._run("INSERT INTO people(name,number,library,created) VALUES('',1,0,?)",
                      (time.time() - 40 * DAY_S,))
     store._run("INSERT INTO people(name,number,library,created) VALUES('',2,0,?)", (time.time(),))
     store._run("INSERT INTO people(name,number,library,created) VALUES('小明',3,1,?)",

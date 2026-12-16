@@ -319,15 +319,15 @@ class VrSpeakerPanel(QObject):
             self._held, self._shrink_at = None, 0.0
             self._crop = FULL
             return image
-        used = self._hold(used).toAlignedRect().intersected(QRect(0, 0, width, height))
-        if used.isEmpty():
+        crop = self._hold(used).toAlignedRect().intersected(QRect(0, 0, width, height))
+        if crop.isEmpty():
             self._crop = FULL
             return image
-        self._crop = ((used.x() + used.width() / 2 - width / 2) / width,
-                      (height / 2 - used.y() - used.height() / 2) / width,
-                      used.width() / width)
-        return image.copy(QRect(used.x() * RENDER_SCALE, used.y() * RENDER_SCALE,
-                                used.width() * RENDER_SCALE, used.height() * RENDER_SCALE))
+        self._crop = ((crop.x() + crop.width() / 2 - width / 2) / width,
+                      (height / 2 - crop.y() - crop.height() / 2) / width,
+                      crop.width() / width)
+        return image.copy(QRect(crop.x() * RENDER_SCALE, crop.y() * RENDER_SCALE,
+                                crop.width() * RENDER_SCALE, crop.height() * RENDER_SCALE))
 
     def _update_entries(self, placing: bool) -> None:
         """字幕会自己过期：每帧对一下该显示哪几句，变了才重画。"""

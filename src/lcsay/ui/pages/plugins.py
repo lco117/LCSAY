@@ -98,16 +98,16 @@ class PluginsPage(Page):
         self.mine = Card("已安装", parent=self.list_view)
         self.mine_rows = QVBoxLayout()
         self.mine_rows.setSpacing(0)
-        self.mine.layout().addLayout(self.mine_rows)
+        self.mine.column.addLayout(self.mine_rows)
         column.addWidget(self.mine)
         self.official = Card("官方插件", parent=self.list_view)
         self.net_note = QLabel("", self.official)
         self.net_note.setProperty("role", "hint")
         self.net_note.setWordWrap(True)
-        self.official.layout().addWidget(self.net_note)
+        self.official.column.addWidget(self.net_note)
         self.official_rows = QVBoxLayout()
         self.official_rows.setSpacing(0)
-        self.official.layout().addLayout(self.official_rows)
+        self.official.column.addLayout(self.official_rows)
         column.addWidget(self.official)
         ctx.theme_changed.connect(self._on_theme)
         self._on_theme(ctx.tokens)
@@ -283,9 +283,9 @@ class PluginsPage(Page):
         top.addWidget(back)
         top.addStretch(1)
         self.detail.addLayout(top)
-        name = manifest.name if manifest is not None else entry.name
-        version = manifest.version if manifest is not None else entry.version
-        description = (manifest.description if manifest is not None else entry.description)
+        source = manifest or entry
+        assert source is not None
+        name, version, description = source.name, source.version, source.description
         title = QLabel(f"{name}  <span style='font-size:13px'>{version}</span>", self.detail_view)
         title.setProperty("role", "h1")
         self.detail.addWidget(title)
@@ -346,6 +346,7 @@ class PluginsPage(Page):
     def _add_field(self, card: Card, row: int, pid: str, host, field: dict, values: dict) -> None:
         key = str(field["key"])
         label = QLabel(tr(str(field.get("label") or key)), card)
+        widget: QWidget
         kind = str(field.get("type") or "text")
         current = values.get(key, field.get("default", ""))
         if kind == "choice":
@@ -379,7 +380,7 @@ class PluginsPage(Page):
         box.setObjectName("PluginStatus_" + pid)
         line = QHBoxLayout()
         line.setSpacing(12)
-        box.layout().addLayout(line)
+        box.column.addLayout(line)
         holder = QWidget(box)
         flow = FlowLayout(holder, spacing=8)
         policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)

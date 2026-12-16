@@ -4,7 +4,6 @@ from __future__ import annotations
 
 import json
 import shutil
-from pathlib import Path
 
 import pytest
 
@@ -47,11 +46,13 @@ def test_page_toggle_and_config(qtbot, ctx, tmp_path):
     page = build_page(ctx, spec)
     qtbot.addWidget(page)
     from PySide6.QtWidgets import QLineEdit
+
     from lcsay.ui.widgets.controls import Combo, ToggleSwitch
-    switch = next(w for w in page.findChildren(ToggleSwitch))
+    switch = next(w for w in page.findChildren(ToggleSwitch))       # 列表里这一行的开关
     switch.setChecked(True)
     assert ctx.settings.plugins_enabled == "demo"
     assert ctx.engine.plugins.loaded_ids() == ["demo"]
+    page.open_detail("demo")                                         # 点进去才有配置项
     edit = next(w for w in page.findChildren(QLineEdit))
     edit.setText("hello")
     edit.editingFinished.emit()

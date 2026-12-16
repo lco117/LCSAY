@@ -32,11 +32,11 @@ from .forms import settle_layout
 from .mic_watch import mic_text
 from .pages import PAGES, Page, build_page, page_index
 from .theme import Tokens
-from .widgets.wallpaper import WallpaperContent
 from .widgets.bubble import tips
 from .widgets.sidebar import Sidebar
 from .widgets.statusdot import StatusDot
 from .widgets.toast import Toast
+from .widgets.wallpaper import WallpaperContent
 from .window import FramelessWindow, TitleBar
 
 log = logging.getLogger("ui.main")

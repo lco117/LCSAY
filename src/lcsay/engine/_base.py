@@ -33,6 +33,7 @@ if TYPE_CHECKING:
     from ..audio_process import ProcessStream
     from ..local_engine import LocalEngine
     from ..ocr import OcrEngine, OcrWatcher
+    from ..plugins import PluginHost
     from ..vad import SileroVadModel, StreamSegmenter
     from .caption import CaptionService
 
@@ -118,6 +119,7 @@ class EngineBase:
     _chat_at: float
     _pending_stt_ms: float | None
     _pending_record: dict
+    plugins: PluginHost
 
     if TYPE_CHECKING:
         def emit(self, name: str, payload: dict | None=None) -> None: ...

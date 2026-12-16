@@ -30,7 +30,6 @@ from ..audio import (
 )
 from ..bubble_edit import BubbleEdit
 from ..i18n import tr
-from ..plugins import PluginHost
 from ..incr import IncrementalTranslator
 from ..journal import Journal
 from ..outputs import (
@@ -39,6 +38,7 @@ from ..outputs import (
 )
 from ..partial import PartialTranslator
 from ..playback import Player
+from ..plugins import PluginHost
 from ..router import ChannelRouter
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR

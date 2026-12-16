@@ -74,10 +74,7 @@ class _LaneQueue(queue.PriorityQueue):
         self._tick = itertools.count()
 
     def put(self, item, block: bool = True, timeout: float | None = None) -> None:
-        if item is None:
-            rank = 2
-        else:
-            rank = 0 if _lane(getattr(item, "channel", "")) == "mic" else 1
+        rank = 2 if item is None else 0 if _lane(getattr(item, "channel", "")) == "mic" else 1
         super().put((rank, next(self._tick), item), block, timeout)
 
     def get(self, block: bool = True, timeout: float | None = None):

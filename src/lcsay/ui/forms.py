@@ -209,6 +209,7 @@ class Card(QFrame):
         column = QVBoxLayout(self)
         column.setContentsMargins(20, 16, 20, 16)
         column.setSpacing(6)
+        self.column = column                    # 要往卡片里放整块内容（不是表单行）时用
         self.title_label: QLabel | None = None
         if title:
             self.title_label = QLabel(tr(title), self)

@@ -48,7 +48,8 @@ class OcrPage(Page):
         pick.clicked.connect(lambda: ctx.bridge.post("pick_ocr_region", {}))
         self.hotkey_label = QLabel(pick_card)
         self._show_hotkey()
-        ctx.settings_changed.connect(lambda key: key == "ocr_hotkey" and self._show_hotkey())
+        ctx.settings_changed.connect(
+            lambda key: self._show_hotkey() if key == "ocr_hotkey" else None)
         row = QWidget(pick_card)
         line = hbox(pick, 12, self.hotkey_label, -1)
         line.setContentsMargins(0, 0, 0, 0)

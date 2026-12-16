@@ -254,7 +254,7 @@ class PluginHost:
             if not callable(register):
                 raise ImportError("入口没有 register(api)")
             register(api)
-        except Exception as exc:  # noqa: BLE001 - 插件出错不能带倒主程序
+        except Exception as exc:
             log.warning("插件 %s 加载失败：%s", m.id, exc, exc_info=True)
             self.notify(f"插件 {m.id} 加载失败：{exc}")
             sys.modules.pop(f"lcsay_plugin_{m.id}", None)
@@ -274,7 +274,7 @@ class PluginHost:
         if callable(fn):
             try:
                 fn()
-            except Exception:  # noqa: BLE001
+            except Exception:
                 log.warning("插件 %s 卸载时出错", pid, exc_info=True)
         sys.modules.pop(f"lcsay_plugin_{pid}", None)
 
@@ -372,7 +372,7 @@ class PluginHost:
             for handler in list(loaded.api._text_handlers):
                 try:
                     handler(text, channel)
-                except Exception:  # noqa: BLE001
+                except Exception:
                     loaded.api.log.warning("处理文字时出错", exc_info=True)
 
     def close(self) -> None:
@@ -401,7 +401,7 @@ class PluginHost:
         self.opened.append(uri)
         if os.name == "nt":
             try:
-                os.startfile(uri)  # noqa: S606 - 只开上面白名单里的协议
+                os.startfile(uri)
                 return True
             except OSError as exc:
                 log.warning("打开 %s 失败：%s", uri[:60], exc)

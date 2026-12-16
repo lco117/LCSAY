@@ -133,6 +133,9 @@ def apply_stylesheet(app: QApplication, tokens: Tokens) -> None:
         QApplication.restoreOverrideCursor()
 
 
+_SCROLL_CHAIN = "QWidget#Page > QWidget > QScrollArea"
+_scroll_clear = (f"{_SCROLL_CHAIN}, {_SCROLL_CHAIN} > QWidget, {_SCROLL_CHAIN} > QWidget > QWidget "
+                 "{ background: transparent; }")
 _wallpaper = False
 _wallpaper_all = False          # 背景图铺满整个窗口：侧边栏、标题栏、状态条的底色要让出来
 _side_alpha = 0.6               # 上面那三处底色的不透明度
@@ -174,7 +177,7 @@ QWidget#Root {{ background: {t.bg}; }}
 QWidget#Content, QStackedWidget#Pages, QWidget#Page {{
     background: {"transparent" if _wallpaper else t.bg};
 }}
-{"QWidget#Page > QWidget > QScrollArea, QWidget#Page > QWidget > QScrollArea > QWidget, QWidget#Page > QWidget > QScrollArea > QWidget > QWidget { background: transparent; }" if _wallpaper else ""}
+{_scroll_clear if _wallpaper else ""}
 QMenu {{
     background: {t.surface}; border: 1px solid {t.border}; padding: 4px;
 }}

@@ -47,7 +47,7 @@ def test_rows_search_and_hint(qtbot, ctx):
     assert page.model.rowCount() == 3
     assert page.table_hint.text() == "共 3 条"
     assert page.model.data(page.model.index(2, 2)) == "Quest / Done"   # 换行折成 /
-    assert page.model.data(page.model.index(2, 6)) == "—"              # 屏幕文字不走 chatbox
+    assert page.model.data(page.model.index(2, 7)) == "—"              # 屏幕文字不走 chatbox（第 7 列是 TTS 耗时）
     page.search.setText("好啊")
     assert page.model.rowCount() == 1
     assert page.search_hint.text() == "匹配 1 条"
@@ -219,7 +219,7 @@ def test_detail_opens_below_the_clicked_row(qtbot, ctx):
     page._on_row_double_clicked(page.model.index(1, 2))
     assert page.model.rowCount() == 4 and page.model.item_index(2) is None
     assert page.table.indexWidget(page.model.index(2, 0)) is page.detail
-    assert page.table.columnSpan(2, 0) == 7
+    assert page.table.columnSpan(2, 0) == 8
     assert page.table.rowViewportPosition(2) > page.table.rowViewportPosition(1)
     assert page._selected_items() == [page.model.rows[1]]
     ctx.session.add(dict(ROWS[0]))                      # 展开时又来一条：排在最后

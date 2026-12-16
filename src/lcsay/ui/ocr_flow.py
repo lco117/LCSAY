@@ -7,11 +7,11 @@
 
 from __future__ import annotations
 
-from pathlib import Path
-
 import logging
 import threading
 import time
+from pathlib import Path
+from typing import Any
 
 from PySide6.QtCore import QObject, QRect, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
@@ -42,7 +42,7 @@ class OcrController(QObject):
         self.token = 0
         self._registered = False
         self._closed = False
-        self._shot = None
+        self._shot: Any = None
         self._waiting = 0                       # 还有几行译文没到
         self._left = 0.0                        # 再过几秒关窗口
         self._expiry = QTimer(self)
@@ -111,7 +111,7 @@ class OcrController(QObject):
             return
         height, width = frame.shape[:2]
         image = QImage(frame.data, width, height, width * 3, QImage.Format.Format_BGR888).copy()
-        if image.save(path, "PNG"):
+        if image.save(str(path)):
             self.ctx.flash(tr("已保存：{p}", p=path))
         else:
             self.ctx.flash(tr("保存失败"))
