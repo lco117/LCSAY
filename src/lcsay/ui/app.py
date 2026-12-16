@@ -413,6 +413,14 @@ class LcsayQtApp:
         self.startup.start()
         self.boot.mark("热键等")
         log.info("界面已就绪")
+        # 已启用的插件启动后就载入（以前要等第一次录音才载入，期间说“点歌”没人听）
+        QTimer.singleShot(1500, self._load_plugins)
+
+    def _load_plugins(self) -> None:
+        try:
+            self.engine.plugins.load_enabled()
+        except Exception:
+            log.warning("启动时载入插件失败", exc_info=True)
 
     def _fade_in(self, on_done) -> None:
         animation = QPropertyAnimation(self.window, b"windowOpacity", self.window)
