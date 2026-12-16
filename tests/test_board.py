@@ -161,6 +161,13 @@ def test_page_hides_everything_but_the_switch_when_off(ctl, qtbot):
     assert ctl.current["name"] != "广告"
     menu = page.variables_menu(page.rows[0])
     assert len(menu.actions()) == len(board.VARIABLES) + 1
+    page.ctx.engine.plugins = type("P", (), {"board_groups": lambda _s: [
+        ("点歌", [("songreq_lyric_now", "当前歌词")])]})()
+    menu = page.variables_menu(page.rows[0])                  # 装了插件：多一个「插件」子菜单
+    assert len(menu.actions()) == len(board.VARIABLES) + 2
+    plugin_menu = menu.actions()[-2].menu()
+    inner = plugin_menu.actions()[0]
+    assert inner.menu() is not None and len(inner.menu().actions()) == 1
 
 
 def test_usage_reports_untruncated_chars_and_lines():
