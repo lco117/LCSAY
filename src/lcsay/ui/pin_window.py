@@ -105,6 +105,7 @@ GEAR_PATH = ("M12 15a3 3 0 1 0 0-6 3 3 0 0 0 0 6zM19.4 15a1.7 1.7 0 0 0 .3 1.8l.
              "1.7 0 0 0 2.9 1.2l.1-.1a2 2 0 1 1 2.8 2.8l-.1.1a1.7 1.7 0 0 0 1.2 2.9H21a2 2 0 1 1 "
              "0 4h-.1a1.7 1.7 0 0 0-1.5 1z")
 icons.PATHS.setdefault("gear", GEAR_PATH)
+icons.PATHS.setdefault("save", "M12 4v10M8 10.5l4 4 4-4M5 19h14")
 icons.PATHS.setdefault("check", "M5 12.5l4.5 4.5L19 7.5")
 
 _LIVE = ("live", "live-dim")
@@ -544,7 +545,8 @@ class PinWindow(QWidget):
                  on_move: Callable[[int, int], None] | None = None,
                  on_close: Callable[[], None] | None = None,
                  on_style_change: Callable[[PinStyle], None] | None = None,
-                 on_mine: Callable[[bool], None] | None = None) -> None:
+                 on_mine: Callable[[bool], None] | None = None,
+                 on_save: Callable[[], None] | None = None) -> None:
         super().__init__(None, _FLAGS)
         #: 给了才有「把我说的话也显示进来」那颗按钮（只有扬声器窗口给）
         self.on_mine = on_mine
@@ -629,6 +631,16 @@ class PinWindow(QWidget):
             button.clicked.connect(lambda _c=False: self._toggle_mine())
             button.hide()
             self.buttons["mic"] = button
+        if on_save is not None:             # 图像识别窗口：把框选的那块图存下来
+            button = QToolButton(self)
+            button.setToolTip(tr("保存框选的图片"))
+            button.setAccessibleName(tr("保存框选的图片"))
+            button.setFixedSize(BTN, BTN)
+            button.setAutoRaise(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _c=False: on_save())
+            button.hide()
+            self.buttons["save"] = button
 
         self._hover_timer = QTimer(self)
         self._hover_timer.setInterval(350)
@@ -760,8 +772,12 @@ class PinWindow(QWidget):
         self.buttons["close"].move(w - PAD - BTN + 4, by)
         self.buttons["copy"].move(w - PAD - 2 * BTN, by)
         self.buttons["gear"].move(w - PAD - 3 * BTN - 4, by)
+        slot = 4
+        if "save" in self.buttons:
+            self.buttons["save"].move(w - PAD - slot * BTN - 4, by)
+            slot += 1
         if "mic" in self.buttons:
-            self.buttons["mic"].move(w - PAD - 4 * BTN - 4, by)
+            self.buttons["mic"].move(w - PAD - slot * BTN - 4, by)
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)

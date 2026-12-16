@@ -771,3 +771,12 @@ def test_voice_dialog_sample_list_scrolls_instead_of_squashing_rows(page, qtbot)
     assert len(rows) >= 60
     assert all(r.height() >= 20 for r in rows[:20])             # 不能被压成一条线
     assert area.verticalScrollBar().maximum() > 0               # 行多了得能滚
+
+
+def test_group_by_room_keeps_rooms_together():
+    from lcsay.ui.history.list_view import group_by_room
+    items = [{"id": "a", "started": 5, "world": "神社"}, {"id": "b", "started": 9, "world": "酒吧"},
+             {"id": "c", "started": 3, "world": "神社"}, {"id": "d", "started": 1, "world": ""}]
+    out = group_by_room(items)
+    assert [i["id"] for i in out] == ["b", "a", "c", "d"]
+    assert out[1]["_group"] == out[2]["_group"] and "2" in out[1]["_group"]

@@ -341,8 +341,12 @@ class Journal:
         s = self._settings()
         freed = self.store.purge(int(getattr(s, "history_keep_days", 30)),
                                  int(float(getattr(s, "history_max_gb", 2.0)) * GB))
-        if freed:
-            log.info("清理了 %.1f MB 过期录音", freed / 1048576)
+        voices = self.store.prune_unnamed(int(getattr(s, "unnamed_voices_keep_days", 0)))
+        if voices:
+            log.info("清理了 %d 个没起名的声音", voices)
+        if freed or voices:
+            if freed:
+                log.info("清理了 %.1f MB 过期录音", freed / 1048576)
             self._changed()
 
     # ---------- 事件 ----------

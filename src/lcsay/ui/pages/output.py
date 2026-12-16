@@ -45,7 +45,7 @@ class OutputPage(Page):
                    width=260)
         self.anchors["osc"] = card
         form.hint("VRChat 里要先打开 OSC。",
-                  more='VRChat 侧要开：Action Menu → Options → OSC → Enabled。气泡单条硬限 144 字符。')  # noqa: E501
+                  more='VRChat 侧要开：动作菜单（按 R）→ 选项 → OSC → 开启（英文界面叫 Action Menu → Options → OSC → Enabled）。气泡单条硬限 144 字符。')  # noqa: E501
         self.body.addWidget(card)
 
         # ---- 剪贴板 ----

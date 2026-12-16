@@ -236,3 +236,14 @@ def test_logs_never_contain_transcript_text(incr_settings, caplog):
     for needle in (secret_src, secret_dst, "坏句机密"):
         assert needle not in text
     assert "字符" in text                       # 但长度信息还在，排错够用
+
+
+def test_lane_queue_puts_my_speech_first():
+    from lcsay.incr import _Item, _LaneQueue
+    q = _LaneQueue()
+    for n, ch in enumerate(["speaker", "speaker", "mic", "ocr", "mic"]):
+        q.put(_Item(seq=n, src=str(n), channel=ch))
+    q.put(None)
+    order = [q.get().seq for _ in range(5)]
+    assert order == [2, 4, 0, 1, 3]            # mic 先，同档先进先出
+    assert q.get() is None

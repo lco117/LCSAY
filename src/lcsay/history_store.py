@@ -627,6 +627,18 @@ class HistoryStore:
             self._replace_in_parts(pid, None)
             self._run("DELETE FROM people WHERE id=?", (pid,))
 
+    def prune_unnamed(self, keep_days: int, now: float | None = None) -> int:
+        """删掉超过 `keep_days` 天、没起名也没进声纹库的声音；返回删了几个。0 = 不删。"""
+        if keep_days <= 0:
+            return 0
+        cutoff = (time.time() if now is None else now) - keep_days * DAY_S
+        with self._lock:
+            stale = [r["id"] for r in self._rows(
+                "SELECT id FROM people WHERE name='' AND library=0 AND created<?", (cutoff,))]
+            for pid in stale:
+                self.delete_person(pid)
+        return len(stale)
+
     def _replace_in_parts(self, old: int, new: int | None) -> None:
         for row in self._rows("SELECT id, parts FROM lines WHERE parts<>''"):
             parts = self._decode(row)["parts"]

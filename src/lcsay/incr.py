@@ -24,6 +24,7 @@ from __future__ import annotations
 
 import copy
 import dataclasses
+import itertools
 import logging
 import queue
 import threading
@@ -60,6 +61,28 @@ _SKIPPED = ("", "", {})
 
 def _lane(channel: str) -> str:
     return "mic" if channel in ("", "mic") else "window"
+
+
+class _LaneQueue(queue.PriorityQueue):
+    """待翻译队列：我自己说的话插到扬声器 / 屏幕文字前面，同一档内先进先出。
+
+    原来是一条普通先进先出队列：公开房里扬声器一秒进好几句，我说的那句排在它们后面，
+    翻出来就是「我上上上句」。停止用的 None 排在最后，已排的句子先翻完。
+    """
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._tick = itertools.count()
+
+    def put(self, item, block: bool = True, timeout: float | None = None) -> None:
+        if item is None:
+            rank = 2
+        else:
+            rank = 0 if _lane(getattr(item, "channel", "")) == "mic" else 1
+        super().put((rank, next(self._tick), item), block, timeout)
+
+    def get(self, block: bool = True, timeout: float | None = None):
+        return super().get(block, timeout)[2]
 
 
 @dataclass
@@ -108,7 +131,7 @@ class IncrementalTranslator:
         self._lock = threading.RLock()
         self._cv = threading.Condition(self._lock)
         self._send_lock = threading.Lock()    # chatbox 节流是有状态的，发送必须串行
-        self._q: queue.Queue = queue.Queue()
+        self._q: queue.Queue = _LaneQueue()
         self._workers: list[threading.Thread] = []
         #: 每个会话一个停止事件：旧会话的线程只认自己那个，换会话后一律作废
         self._stop = threading.Event()
@@ -209,7 +232,7 @@ class IncrementalTranslator:
                 if self.active:
                     self._shutdown_locked()
                 self._stop = threading.Event()
-                self._q = queue.Queue()
+                self._q = _LaneQueue()
                 self._seq = 0
                 self._reset_lanes_locked()
             self._seq_base = self._seq

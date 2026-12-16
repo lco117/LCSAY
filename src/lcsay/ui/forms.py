@@ -388,7 +388,8 @@ class FormBuilder:
         return box
 
     def slider(self, key: str, text: str, low: float, high: float, step: float,
-               show: Callable[[float], str], width: int = 240) -> Slider:
+               show: Callable[[float], str], width: int = 240,
+               on_change: OnChange = None) -> Slider:
         """小数设置项的滑块；右边跟着当前值。"""
         bar = Slider(self.parent)
         bar.setRange(0, round((high - low) / step))
@@ -408,7 +409,7 @@ class FormBuilder:
 
         def moved(position: int) -> None:
             value_label.setText(show(value_at(position)))
-            self._set(key, value_at(position), None)
+            self._set(key, value_at(position), on_change)
 
         load()
         bar.valueChanged.connect(moved)

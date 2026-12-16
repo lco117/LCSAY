@@ -21,6 +21,7 @@ class SpeakerMixin(EngineBase):
     def begin_speaker(self) -> dict:
         """开始采集扬声器通道。与麦克风完全独立：可以同时开，也可以只开这一路。"""
         s = self.settings()
+        self.plugins.load_enabled()          # 幂等：已加载的不会重复加载
         if self._speaker_stream is not None:
             return {"ok": True, "already": True}
         if self.asr is None:

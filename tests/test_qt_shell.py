@@ -39,8 +39,8 @@ def test_sidebar_tabs(window):
     assert labels == ["首页", "会话历史", "统计", "语音识别", "扬声器通道", "同声传译",
                       "热词与规则",
                       "屏幕翻译", "翻译服务", "发送与悬浮条", "气泡看板", "注音",
-                      "VR 头显", "译译", "音效包", "日志", "通用与关于"]
-    assert window.stack.count() == len(PAGES) == 17
+                      "VR 头显", "译译", "音效包", "插件", "日志", "通用与关于"]
+    assert window.stack.count() == len(PAGES) == 18
 
 
 def test_pages_are_built_on_first_visit(window):
@@ -70,7 +70,7 @@ def test_click_switches_page(window, qtbot):
 def test_sidebar_group_headers(window):
     headers = window.sidebar.headers
     assert {PAGES[i].key: h.text() for i, h in headers.items()} == {
-        "asr": "识别与翻译", "output": "显示与发送", "log": "软件"}
+        "asr": "识别与翻译", "output": "显示与发送", "plugins": "软件"}
     assert [spec.group for spec in PAGES[:min(headers)]] == ["", "", ""]
     window.sidebar.set_collapsed(True, animate=False)
     assert all(h.text() == "" for h in headers.values())

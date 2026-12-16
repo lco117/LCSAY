@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 import logging
 import threading
 import time
@@ -40,6 +42,7 @@ class OcrController(QObject):
         self.token = 0
         self._registered = False
         self._closed = False
+        self._shot = None
         self._waiting = 0                       # 还有几行译文没到
         self._left = 0.0                        # 再过几秒关窗口
         self._expiry = QTimer(self)
@@ -61,6 +64,7 @@ class OcrController(QObject):
 
     def run_once(self, selection: Selection) -> None:
         """框好了：小窗先摆到选区旁边，抓屏识别交给后台线程，识别完就停。"""
+        self._shot = selection.frame
         self._show_window(selection.logical)
         self._set_last(tr("正在识别这一块…"))
         self.ctx.flash(tr("正在识别选区…"))
@@ -86,6 +90,31 @@ class OcrController(QObject):
             post("ocr_text", {"text": text, "ms": result.get("ms"), "token": token})
 
         threading.Thread(target=work, name="ocr-once", daemon=True).start()
+
+    def _save_shot(self) -> None:
+        """把框选的那块图存成 PNG（默认放在「图片」文件夹）。"""
+        frame = getattr(self, "_shot", None)
+        if frame is None:
+            self.ctx.flash(tr("这次没有留下图片"))
+            return
+        import time as _time
+
+        from PySide6.QtCore import QStandardPaths
+        from PySide6.QtGui import QImage
+        from PySide6.QtWidgets import QFileDialog
+
+        folder = QStandardPaths.writableLocation(QStandardPaths.StandardLocation.PicturesLocation)
+        name = f"LCSAY_{_time.strftime('%Y%m%d_%H%M%S')}.png"
+        path, _ = QFileDialog.getSaveFileName(None, tr("保存框选的图片"),
+                                              str(Path(folder) / name), "PNG (*.png)")
+        if not path:
+            return
+        height, width = frame.shape[:2]
+        image = QImage(frame.data, width, height, width * 3, QImage.Format.Format_BGR888).copy()
+        if image.save(path, "PNG"):
+            self.ctx.flash(tr("已保存：{p}", p=path))
+        else:
+            self.ctx.flash(tr("保存失败"))
 
     def _below_or_above(self, area: QRect) -> int:
         """选区下方；快贴到屏幕底部时改放到选区上方。"""
@@ -121,7 +150,8 @@ class OcrController(QObject):
             self.window = PinWindow(self.ctx.tokens, title=tr("图像识别"), x=x, y=y,
                                     lines=4, width=width, stateless=True,
                                     placeholder=tr("正在识别这一块…"), on_close=self._on_closed,
-                                    on_move=self._on_moved if fixed else None)
+                                    on_move=self._on_moved if fixed else None,
+                                    on_save=self._save_shot)
             self.window.set_status(tr("识别中"))
             self.window.show()
         except Exception as exc:                # noqa: BLE001

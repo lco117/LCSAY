@@ -176,3 +176,18 @@ def test_world_names_a_session_once_and_is_searchable(tmp_path):
     assert store.session(sid)["world"] == "Black Cat"
     assert [s["id"] for s in store.sessions(search="black cat")] == [sid]
     store.close()
+
+
+def test_prune_unnamed_voices(tmp_path):
+    import time
+
+    from lcsay.history_store import DAY_S, HistoryStore
+    store = HistoryStore(tmp_path / "h.db")
+    old = store._run("INSERT INTO people(name,number,library,created) VALUES('',1,0,?)",
+                     (time.time() - 40 * DAY_S,))
+    store._run("INSERT INTO people(name,number,library,created) VALUES('',2,0,?)", (time.time(),))
+    store._run("INSERT INTO people(name,number,library,created) VALUES('小明',3,1,?)",
+               (time.time() - 99 * DAY_S,))
+    assert store.prune_unnamed(0) == 0
+    assert store.prune_unnamed(30) == 1
+    assert sorted(p["number"] for p in store.people()) == [2, 3]

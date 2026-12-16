@@ -32,6 +32,7 @@ from .forms import settle_layout
 from .mic_watch import mic_text
 from .pages import PAGES, Page, build_page, page_index
 from .theme import Tokens
+from .widgets.wallpaper import WallpaperContent
 from .widgets.bubble import tips
 from .widgets.sidebar import Sidebar
 from .widgets.statusdot import StatusDot
@@ -166,7 +167,8 @@ class MainWindow(FramelessWindow):
         self.sidebar.collapsed_changed.connect(self.title_bar.set_sidebar_collapsed)
         row.addWidget(self.sidebar)
 
-        content = QWidget(body)
+        content = WallpaperContent(body)
+        self.content = content
         content.setObjectName("Content")
         content.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         content_col = QVBoxLayout(content)
@@ -195,6 +197,10 @@ class MainWindow(FramelessWindow):
         self.stack.setCurrentIndex(0)
 
         ctx.theme_changed.connect(self._on_theme)
+        ctx.settings_changed.connect(
+            lambda key: self.apply_wallpaper() if key in ("bg_image", "bg_dim") else None)
+        if ctx.settings.bg_image:
+            self.apply_wallpaper()
         self.set_dark_frame(ctx.tokens.is_dark)
         ctx.rebuild_requested.connect(self.rebuild_pages)
         ctx.status.connect(self.set_status)
@@ -347,7 +353,17 @@ class MainWindow(FramelessWindow):
         self.toast.show_text(tr(text) if text else "")
 
     # ---------- 主题 ----------
+    def apply_wallpaper(self) -> None:
+        """按设置里的背景图重画内容区（没图或读不出来就是纯色）。"""
+        from .theme import set_wallpaper
+
+        s = self.ctx.settings
+        ok = self.content.set_wallpaper(s.bg_image, s.bg_dim)
+        set_wallpaper(ok)
+        self.ctx.theme_changed.emit(self.ctx.tokens)       # 样式表跟着换一遍
+
     def _on_theme(self, tokens: Tokens) -> None:
+        self.content.update()
         self.set_dark_frame(tokens.is_dark)
         self.title_bar.set_theme(tokens, theme_text(tokens))
         self.sidebar.set_tokens(tokens)

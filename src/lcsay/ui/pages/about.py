@@ -272,9 +272,10 @@ class AboutPage(Page):
         card = Card("外观与语言", parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
         self.theme_combo = Combo(card)
-        for name, label in (("dark", "深色"), ("light", "浅色")):
+        for name, label in (("dark", "深色"), ("light", "浅色"), ("system", "跟随系统")):
             self.theme_combo.addItem(tr(label), name)
-        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(self.ctx.tokens.name)))
+        shown = "system" if self.ctx.settings.theme_follow_system else self.ctx.tokens.name
+        self.theme_combo.setCurrentIndex(max(0, self.theme_combo.findData(shown)))
         self.theme_combo.currentIndexChanged.connect(
             lambda _i: self.ctx.set_theme(str(self.theme_combo.currentData())))
         form.add_row("外观主题", self.theme_combo, stretch=False)
@@ -287,6 +288,16 @@ class AboutPage(Page):
         self.zoom.restart.connect(self.ctx.restart_requested)
         form.add_row("界面缩放", self.zoom)
 
+        pick = QPushButton(tr("选择图片…"), card)
+        pick.clicked.connect(self._pick_background)
+        clear = QPushButton(tr("清除"), card)
+        clear.clicked.connect(lambda: self._set_background(""))
+        holder = QWidget(card)
+        holder.setLayout(hbox(pick, clear, -1))
+        form.add_row("背景图片", holder)
+        form.slider("bg_dim", "背景遮罩", 40, 100, 5, lambda v: f"{v:.0f}%",
+                    on_change=lambda _v: self.ctx.settings_changed.emit("bg_dim"))
+
         self.lang_combo = Combo(card)
         for code, name in UI_LANGUAGES:
             self.lang_combo.addItem(f"{code} {name}", code)
@@ -294,6 +305,19 @@ class AboutPage(Page):
         self.lang_combo.currentIndexChanged.connect(self._on_lang_change)
         form.add_row("界面语言", self.lang_combo, stretch=False)
         self.body.addWidget(card)
+
+    def _pick_background(self) -> None:
+        from PySide6.QtWidgets import QFileDialog
+
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("选择背景图片"), "", "Images (*.png *.jpg *.jpeg *.webp *.bmp)")
+        if path:
+            self._set_background(path)
+
+    def _set_background(self, path: str) -> None:
+        self.ctx.settings.bg_image = path
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("bg_image")
 
     # ---------- 关于：日志级别 / 数据目录 / 版本 / 社群 ----------
     def _build_about(self) -> None:

@@ -181,3 +181,33 @@ def test_visual_lines_wraps_cjk_and_ascii():
     assert board.visual_lines("字" * 18) == 1
     assert board.visual_lines("字" * 19) == 2
     assert board.visual_lines("a\n\nb") == 3
+
+
+def test_song_clock_estimates_when_player_reports_no_timeline():
+    from lcsay.board_sources import SongClock
+    t = [100.0]
+    clock = SongClock(now=lambda: t[0], lookup=lambda song, artist: 200.0)
+    clock._lengths[("晴天", "周杰伦")] = 200.0       # 时长已查到
+    song = {"song": "晴天", "artist": "周杰伦"}
+    assert clock.apply(dict(song))["song_time"] == "0:00/3:20"
+    t[0] += 30
+    out = clock.apply(dict(song))
+    assert out["song_time"] == "0:30/3:20" and abs(out["song_bar"] - 0.15) < 1e-9
+    clock.pause()                                    # 暂停：标题消失
+    t[0] += 500
+    clock.apply({})                                  # 空字典不影响
+    out = clock.apply(dict(song))                    # 回来接着数
+    assert out["song_time"] == "0:30/3:20"
+    t[0] += 10
+    assert clock.apply(dict(song))["song_time"] == "0:40/3:20"
+    other = clock.apply({"song": "夜曲", "artist": "周杰伦"})
+    assert other["song_time"].startswith("0:00")     # 换歌重新数
+
+
+def test_song_clock_respects_player_timeline_and_unknown_length():
+    from lcsay.board_sources import SongClock
+    clock = SongClock(now=lambda: 0.0, lookup=lambda s, a: None)
+    given = {"song": "x", "song_time": "1:00/2:00", "song_bar": 0.5}
+    assert clock.apply(dict(given)) == given
+    out = clock.apply({"song": "y", "artist": "z"})
+    assert out["song_time"] == "0:00" and "song_bar" not in out

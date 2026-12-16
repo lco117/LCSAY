@@ -465,7 +465,7 @@ ENGINE_PRESETS = {
         "bili_mode": True,
     },
     ENGINE_OPENAI: {
-        "label": "OpenAI 兼容端点（本机网关 / DeepSeek / Ollama）",
+        "label": "自定义：OpenAI 兼容端点（第三方中转站 / 硅基流动 / DeepSeek / Ollama / 本机网关）",
         "base_url": "http://127.0.0.1:8787/v1",
         "model": "deepseek-v4.1-flash",
         "api_key": "sk-local",
@@ -731,8 +731,10 @@ class Settings:
     voiceprint_consent: bool = False       # 认人同理：它会存别人的声音样本
     history_keep_days: int = 30            # 录音保留天数，0 = 永久
     history_max_gb: float = 2.0            # 录音总量上限
+    unnamed_voices_keep_days: int = 0      # 没起名的声音（声纹）保留天数，0 = 不自动清
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
+    history_group_rooms: bool = False    # 卡片视图按房间（世界）归类，而不是按日期
     playback_volume: float = 1.0
     speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
     speaker_id_all: bool = True            # 太短的、多人混在一起的句子也切开、也标
@@ -741,6 +743,7 @@ class Settings:
 
     # ---- 桌宠 ----
     pet_enabled: bool = False
+    plugins_enabled: str = ""            # 启用的插件 id，逗号分隔（插件放在 数据目录/plugins/）
     pet_size: str = "medium"              # small / medium / large
     pet_walk: bool = True                 # 闲着时走两步
     pet_gravity: bool = True              # 松手掉到任务栏上；关掉停在原地
@@ -912,7 +915,10 @@ class Settings:
     skipped_version: str = ""             # 用户点过「跳过此版本」的版本号
 
     # ---- 外观 ----
-    theme: str = "dark"              # dark | light
+    theme: str = "dark"              # dark | light（跟随系统时存的是当前解析出的那个）
+    bg_image: str = ""                # 主窗口背景图片路径，空 = 纯色
+    bg_dim: int = 85                   # 背景图上盖的主题底色浓度（%），越大越看不清图
+    theme_follow_system: bool = False   # 外观主题跟随 Windows 的深色/浅色
     accent: str = ""                 # 强调色 #rrggbb（palette.ACCENTS 里的）；"" = 默认蓝
     ui_scale: float = 1.0            # 整个界面缩放，重启生效
     # 界面语言默认英文：第一次打开的人多半还没选语言，英文是通用兜底；
@@ -1272,6 +1278,8 @@ class Settings:
         self.speaker_pin_x = _clamp(self.speaker_pin_x, -10000, 10000)
         self.speaker_pin_y = _clamp(self.speaker_pin_y, -10000, 10000)
         self.history_keep_days = _clamp(self.history_keep_days, 0, 3650)
+        self.unnamed_voices_keep_days = _clamp(self.unnamed_voices_keep_days, 0, 3650)
+        self.bg_dim = _clamp(self.bg_dim, 40, 100)
         self.history_max_gb = _clampf(self.history_max_gb, 0.1, 200.0)
         self.playback_device = str(self.playback_device or "")
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)

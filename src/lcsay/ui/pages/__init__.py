@@ -39,6 +39,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("vr", "vr", "VR 头显", SEND_GROUP),
     PageSpec("pet", "pet", "译译", SEND_GROUP),
     PageSpec("sounds", "sounds", "音效包", SEND_GROUP),
+    PageSpec("plugins", "sounds", "插件", APP_GROUP),
     PageSpec("log", "log", "日志", APP_GROUP),
     PageSpec("about", "about", "通用与关于", APP_GROUP),
 )
@@ -54,7 +55,7 @@ def page_index(key: str) -> int:
 #: 设置类页面的内容最宽这么多（像素），窗口再宽就居中，控件不至于挤在左边一小条
 CONTENT_MAX_W = 860
 NARROW_PAGES = frozenset({"asr", "speaker", "interpret", "hotwords", "ocr", "translate",
-                          "output", "board", "annotate", "vr", "pet", "sounds", "about"})
+                          "output", "board", "annotate", "vr", "pet", "sounds", "plugins", "about"})
 #: 带表格和图表的页面放得宽一些；会话历史自己按这个宽度留边（它不是滚动页）
 WIDE_MAX_W = 1100
 WIDE_PAGES = frozenset({"home", "stats"})
@@ -209,6 +210,10 @@ def build_page(ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -
         from .speaker import SpeakerPage
 
         return SpeakerPage(ctx, spec, parent)
+    if spec.key == "plugins":
+        from .plugins import PluginsPage
+
+        return PluginsPage(ctx, spec, parent)
     if spec.key == "interpret":
         from .interpret import InterpretPage
 

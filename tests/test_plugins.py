@@ -1,0 +1,77 @@
+import json
+
+from lcsay.plugins import PluginHost, read_manifest
+
+
+def make(root, pid="demo", api=1, entry="main.py", body=None):
+    d = root / pid
+    d.mkdir(parents=True)
+    (d / "plugin.json").write_text(json.dumps(
+        {"id": pid, "name": "Demo", "version": "1", "api": api, "entry": entry}), encoding="utf-8")
+    (d / "main.py").write_text(body or (
+        "got=[]\n"
+        "def register(api):\n"
+        "    api.on_text(lambda t,c: got.append((t,c)))\n"
+        "    api.notify('hi')\n"), encoding="utf-8")
+    return d
+
+
+def host(root, enabled, notes=None):
+    return PluginHost(notify=(notes.append if notes is not None else None), root=root,
+                      enabled=lambda: set(enabled))
+
+
+def test_only_enabled_plugins_load(tmp_path):
+    make(tmp_path)
+    h = host(tmp_path, [])
+    assert h.load_enabled() == [] and h.loaded_ids() == []
+    assert [m.id for m in h.discover()] == ["demo"]
+
+
+def test_load_deliver_and_unload(tmp_path):
+    make(tmp_path)
+    notes = []
+    h = host(tmp_path, ["demo"], notes)
+    assert h.load_enabled() == ["demo"]
+    assert h.load_enabled() == []                     # 幂等
+    h.deliver("你好", "mic")
+    assert h._loaded["demo"].module.got == [("你好", "mic")]
+    assert "[demo] hi" in notes
+    h._enabled = lambda: set()
+    h.load_enabled()
+    assert h.loaded_ids() == []
+    h.close()
+
+
+def test_bad_manifests_are_rejected_without_import(tmp_path):
+    make(tmp_path, "wrongapi", api=9)
+    make(tmp_path, "escape", entry="../x.py")
+    make(tmp_path, "crash", body="raise RuntimeError('boom')\n")
+    assert "不兼容" in read_manifest(tmp_path / "wrongapi").error
+    assert "外面" in read_manifest(tmp_path / "escape").error
+    notes = []
+    h = host(tmp_path, ["wrongapi", "escape", "crash"], notes)
+    assert h.load_enabled() == []                     # 崩溃的插件不带倒宿主
+    assert any("crash" in n for n in notes)
+
+
+def test_open_uri_whitelist(tmp_path):
+    h = host(tmp_path, [])
+    assert h.open_uri("file:///c:/windows/system32/calc.exe") is False
+    assert h.open_uri("javascript:alert(1)") is False
+
+
+def test_dispatch_only_asr_text(tmp_path):
+    make(tmp_path)
+    h = host(tmp_path, ["demo"])
+    h.load_enabled()
+    h.dispatch("level", {"text": "x"})
+    h.dispatch("asr", {"text": "  ", "channel": "mic"})
+    h.dispatch("asr", {"text": "点歌 a", "channel": "speaker"})
+    import time
+    for _ in range(40):
+        if h._loaded["demo"].module.got:
+            break
+        time.sleep(0.05)
+    assert h._loaded["demo"].module.got == [("点歌 a", "speaker")]
+    h.close()
