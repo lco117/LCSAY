@@ -45,6 +45,10 @@ runs:
     - uses: actions/setup-python@v5
       with:
         python-version: ${{ inputs.python-version }}
+        # 缓存 pip 下载的 wheel（键 = requirements-lock.txt 的哈希，锁文件变了才重下）。
+        # 装的时候仍然 --require-hashes 逐个校验，缓存不会绕过完整性检查。
+        cache: pip
+        cache-dependency-path: requirements-lock.txt
 
     # 依赖只认 requirements-lock.txt：
     #   * --require-hashes  每个包都对着 sha256 校验，版本号对得上但文件被换掉会失败；
@@ -110,10 +114,27 @@ runs:
       shell: pwsh
       run: powershell -NoProfile -ExecutionPolicy Bypass -File scripts/build_portable.ps1 -SkipDeps
 
-    - name: 安装 Inno Setup（编 Setup.exe 用）
+    # Inno Setup：先尝试从缓存还原安装目录，没有（或不完整）再用 choco 装。
+    # 缓存键带 Inno Setup 版本号：想升级时改这里的 v6 即可。
+    - name: 还原 Inno Setup 缓存
+      id: iscc-cache
+      if: ${{ inputs.package == 'true' }}
+      uses: actions/cache@v4
+      with:
+        path: C:\Program Files (x86)\Inno Setup 6
+        key: innosetup-6-${{ runner.os }}
+
+    - name: 安装 Inno Setup（编 Setup.exe 用；缓存命中则跳过）
       if: ${{ inputs.package == 'true' }}
       shell: pwsh
-      run: choco install innosetup --no-progress -y
+      run: |
+        $iscc = "${env:ProgramFiles(x86)}\Inno Setup 6\ISCC.exe"
+        if (Test-Path $iscc) {
+          Write-Host "已有 Inno Setup：$iscc（缓存命中，跳过安装）"
+        } else {
+          choco install innosetup --no-progress -y
+          if ($LASTEXITCODE -ne 0) { throw "Inno Setup 安装失败" }
+        }
 
     # ---- 不用 SignPath：一口气打包（与以前一样）----
     - name: 打 release 包
