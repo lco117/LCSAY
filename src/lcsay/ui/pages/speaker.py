@@ -1,4 +1,4 @@
-"""扬声器通道页：识别别人说的话、认出是谁，以及显示它的固定窗口。"""
+"""扬声器通道页：识别别人说的话、显示它的扬声器窗口，以及认出是谁。"""
 
 from __future__ import annotations
 
@@ -42,6 +42,8 @@ class SpeakerPage(Page):
         super().__init__(ctx, spec, parent=parent)
         _models, self.speaker = ensure_controllers(ctx)
         self._build_speaker()
+        self._build_window()
+        self._build_split()
         self.speaker_id = SpeakerIdCard(ctx, self)
         self.speaker_id.form.add_full(RecordBadge(ctx, self.speaker_id))
         self.body.addWidget(self.speaker_id)
@@ -49,7 +51,6 @@ class SpeakerPage(Page):
         self.body.addWidget(self.speaker_id.room_card)
         self.anchors["voice_id"] = self.speaker_id.form.widgets["speaker_id_enabled"]
         self.anchors["roster"] = self.speaker_id.roster_switch
-        self._build_window()
         self.body.addStretch(1)
         self.speaker.listening_changed.connect(self._on_listening)
         device_scan(ctx).changed.connect(self._show_default_output)
@@ -67,8 +68,6 @@ class SpeakerPage(Page):
         self.speaker_switch = form.check("speaker_enabled", "启用扬声器识别",
                                          on_change=lambda on: self.speaker.set_enabled(bool(on)))
         self.anchors["enable"] = self.speaker_switch
-        form.check("speaker_partial_translate", "边听边翻：对方话没说完先出译文",
-                   on_change=lambda _on: self.speaker.restart())
         self.speaker_device_combo = speaker_combo(self.ctx, card)
         refresh = QPushButton(tr("刷新"), card)
         refresh.setProperty("kind", "ghost")
@@ -102,9 +101,6 @@ class SpeakerPage(Page):
         form.add_row("音量阈值", hbox(self.meter, self.gate_label))
         form.hint("把竖条拖到「比背景音乐和底噪高、比对方说话低」的位置，低于竖条的声音不会被识别；拖到最左边就是不过滤。",
                   more="条的长度是正在播放的声音的实时音量（要开着扬声器识别才会动）。竖条左边的部分显示成灰色，表示这个音量会被当成静音丢掉。嘈杂环境里一句话被切成几段、或者一直切不开，多半是背景声一直高于「人声概率」的判定线：把阈值抬到刚好盖住背景声，句子就能按停顿正确断开。")
-        form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms")
-        form.hint("对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
-        form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
         form.hint("热键在「通用与关于」页改；跟随系统默认播放设备。",
                   more='触发热键在「通用与关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。')  # noqa: E501
         self.body.addWidget(card)
@@ -167,9 +163,20 @@ class SpeakerPage(Page):
         if key == "speaker_process":
             self._fill_sources()
 
-    # ---------- 固定窗口 ----------
+    # ---------- 断句与边听边翻 ----------
+    def _build_split(self) -> None:
+        card = Card("断句与边听边翻", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
+        form.check("speaker_partial_translate", "边听边翻：对方话没说完先出译文",
+                   on_change=lambda _on: self.speaker.restart())
+        form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
+        form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms")
+        form.hint("对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
+        self.body.addWidget(card)
+
+    # ---------- 扬声器窗口 ----------
     def _build_window(self) -> None:
-        card = Card("固定窗口", parent=self)
+        card = Card("扬声器窗口", parent=self)
         self.window_card = card
         form = FormBuilder(self.ctx, card.grid, card)
         self.window_form = form

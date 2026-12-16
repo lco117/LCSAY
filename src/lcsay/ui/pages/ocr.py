@@ -11,6 +11,7 @@ import threading
 
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
+from ...hotkey import format_hotkey
 from ...i18n import tr
 from ...model_cleanup import delete_ocr, ocr_deletable
 from ...ui_common import OCR_CLIP_LABELS
@@ -39,35 +40,51 @@ class OcrPage(Page):
             "ocr_enabled", "启用屏幕翻译", on_change=self._on_enabled)
         self.body.addWidget(head)
 
-        card = Card("框选与识别", parent=self)
-        self.detail_card = card
-        form = FormBuilder(ctx, card.grid, card)
-        form.hint("按快捷键 → 整屏变暗 → 拖出矩形松手：只识别这一次，识别完就停，"
-                  "不会一直盯着屏幕，也不记住上次框在哪里。")
-        pick = QPushButton(tr("框选并识别一次"), card)
+        # 框选：一行，按钮加当前的快捷键
+        pick_card = Card(parent=self)
+        form = FormBuilder(ctx, pick_card.grid, pick_card)
+        pick = QPushButton(tr("框选并识别"), pick_card)
         pick.setProperty("desktopOnly", True)      # 在电脑屏幕上框
         pick.clicked.connect(lambda: ctx.bridge.post("pick_ocr_region", {}))
-        where = QLabel(tr("快捷键在「通用与关于」页配置"), card)
-        where.setProperty("role", "hint")
-        where.setWordWrap(True)                  # 长语言下让它换行，别把页面撑宽
-        row = hbox(pick, 10, where)
-        row.setStretchFactor(where, 1)
-        form.add_row("框选并识别", row)
-        form.hint("图像里的文字自动识别，不用选语言：默认能认中文、日文、英文；下载下面的语言包后，还能认韩文。")
+        self.hotkey_label = QLabel(pick_card)
+        self._show_hotkey()
+        ctx.settings_changed.connect(lambda key: key == "ocr_hotkey" and self._show_hotkey())
+        row = QWidget(pick_card)
+        line = hbox(pick, 12, self.hotkey_label, -1)
+        line.setContentsMargins(0, 0, 0, 0)
+        row.setLayout(line)
+        form.add_full(row)
+        self.body.addWidget(pick_card)
+
+        # 识别与翻译：认出来之后翻成什么
+        read_card = Card("识别与翻译", parent=self)
+        form = FormBuilder(ctx, read_card.grid, read_card)
+        form.hint("图像里的文字自动识别，不用选语言：默认能认中文、日文、英文；下载下面的文字识别扩展后，还能认韩文。")
         form.combo("ocr_target_lang", "翻译成的语言", lang_options(False), translate=False,
                    width=240, search=True)
         form.check("ocr_translate", "识别后翻译（关掉只显示原文）")
+        self.state_label = QLabel("", read_card)           # 上一次识别出的文字
+        self.state_label.setProperty("role", "hint")
+        form.add_full(self.state_label)
+        self.body.addWidget(read_card)
+
+        # 结果窗口：译文出来之后怎么摆、停多久
+        window_card = Card("结果窗口", parent=self)
+        form = FormBuilder(ctx, window_card.grid, window_card)
         form.check("ocr_pin_fixed", "识别结果窗口固定位置（拖到哪里，之后每次都出现在哪里）")
         form.check("ocr_auto_close", "结果窗口自动关闭（VR 里走开也关）")
         form.spin("ocr_auto_close_s", "停留时间", 3, 120, 1, unit="秒")
         form.hint("从译文出齐开始算；鼠标或手柄指着结果时不关。")
+        self.body.addWidget(window_card)
+
+        # 剪贴板：识别结果要不要同时复制
+        clip_card = Card("剪贴板", parent=self)
+        form = FormBuilder(ctx, clip_card.grid, clip_card)
         form.check("ocr_clipboard", "识别后写入剪贴板")
         form.combo("ocr_clipboard_mode", "剪贴板内容",
                    [(k, OCR_CLIP_LABELS[k]) for k in ("source", "translation")], width=200)
-        self.state_label = QLabel("", card)
-        self.state_label.setProperty("role", "hint")
-        form.add_full(self.state_label)
-        self.body.addWidget(card)
+        self.body.addWidget(clip_card)
+        self.detail_cards = (pick_card, read_card, window_card, clip_card)
 
         model = Card("图像识别模型",
                      "首次使用要下载约 30 MB 模型（魔搭社区，Apache-2.0）。", more='下载源已核实（魔搭社区，Apache-2.0）：检测 9.4 MB + 识别 20.2 MB，合计约 29.6 MB；下载后自动提取字符表（18708 个字符）。', parent=self)  # noqa: E501
@@ -109,17 +126,17 @@ class OcrPage(Page):
         mform.add_full(path_row(model, self.path_label, move))
         self.body.addWidget(model)
 
-        # 语言包：官方多语言识别模型。每行先用主模型读，读不准再自动换包试，用户不用选语言
+        # 文字识别扩展：官方多语言识别模型。每行先用主模型读，读不准再自动换包试，用户不用选语言
         from ...ocr_models import PACKS_BYTES
 
-        packs = Card("语言包", "", parent=self)
+        packs = Card("文字识别扩展", "", parent=self)
         self.packs_card = packs
         pform = FormBuilder(ctx, packs.grid, packs)
-        pform.hint(tr("包含：韩文，约 {size}。读不准的行会自动换语言包试，不用选语言。"),
+        pform.hint(tr("包含：韩文，约 {size}。读不准的行会自动换扩展试，不用选语言。"),
                    size=_mb(PACKS_BYTES))
         self.packs_label = QLabel("…", packs)
         pform.add_row("状态", self.packs_label)
-        self.packs_btn = QPushButton(tr("一键下载全部语言包"), packs)
+        self.packs_btn = QPushButton(tr("一键下载全部扩展"), packs)
         self.packs_btn.clicked.connect(lambda: self._download(packs=True))
         pform.add_full(self.packs_btn)
         self.body.addWidget(packs)
@@ -133,7 +150,8 @@ class OcrPage(Page):
     def _apply_visibility(self) -> None:
         """关闭时整页只剩那个开关：状态行、配置、模型区全部收起。"""
         enabled = bool(self.ctx.settings.ocr_enabled)
-        self.detail_card.setVisible(enabled)
+        for card in self.detail_cards:
+            card.setVisible(enabled)
         self.model_card.setVisible(enabled)
         self.packs_card.setVisible(enabled)
 
@@ -184,6 +202,10 @@ class OcrPage(Page):
         self.state_label.setText(self.ctx.last_ocr_result or tr("还没有识别过"))
         self._refresh_packs(snap)
 
+    def _show_hotkey(self) -> None:
+        self.hotkey_label.setText(
+            f"{tr('快捷键')}  {format_hotkey(self.ctx.settings.ocr_hotkey)}")
+
     def _refresh_packs(self, snap: dict) -> None:
         try:
             from ...ocr_models import packs_status
@@ -218,7 +240,7 @@ class OcrPage(Page):
         delete_ocr()
 
     def _download(self, packs: bool = False) -> None:
-        """`packs=True`：识别模型（没装的话）加全部语言包，一条进度。"""
+        """`packs=True`：识别模型（没装的话）加全部扩展，一条进度。"""
         if self._downloading:
             return
         self._downloading = True
@@ -252,7 +274,7 @@ class OcrPage(Page):
         if packs:
             from ...ocr_models import PACKS_BYTES, TOTAL_BYTES
 
-            self.ctx.flash(tr("正在下载图像识别模型和语言包（约 {size}）…").format(
+            self.ctx.flash(tr("正在下载图像识别模型和文字识别扩展（约 {size}）…").format(
                 size=_mb(TOTAL_BYTES + PACKS_BYTES)))
         else:
             self.ctx.flash(tr("正在下载图像识别模型（约 29.6 MB）…"))
@@ -326,9 +348,9 @@ class OcrPage(Page):
         if ok:
             result = payload.get("result") or {}
             if self.ctx.engine is not None:
-                self.ctx.engine.sync_ocr_packs()         # 模型已加载的话，把新语言包补进去
+                self.ctx.engine.sync_ocr_packs()         # 模型已加载的话，把新装的扩展补进去
             if result.get("packs"):
-                self.ctx.flash(tr("语言包已就绪（共 {n} 个）").format(n=int(result["packs"])))
+                self.ctx.flash(tr("文字识别扩展已就绪（共 {n} 个）").format(n=int(result["packs"])))
                 return
             self.ctx.flash(tr("图像识别模型已就绪（{n} 个字符，{s} 秒）").format(
                 n=int(result.get("charset", 0)), s=result.get("seconds", 0)))
