@@ -179,6 +179,7 @@ class _Voice:
         self.volume = volume
         self.done = False
         self.paused = False
+        self.underflows = 0                       # 回调来不及送数据的次数（卡顿的直接证据）
         self.stream: Any = stream_factory(self._fill)
 
     @property
@@ -186,6 +187,8 @@ class _Voice:
         return min(1.0, self.pos / max(1, len(self.pcm)))
 
     def _fill(self, out, frames, _time, _status) -> None:
+        if _status is not None and getattr(_status, "output_underflow", False):
+            self.underflows += 1
         if self.paused:                          # 暂停：流照开着，只送静音，位置不动
             out[:] = 0
             return
@@ -202,6 +205,9 @@ class _Voice:
 
     def close(self) -> None:
         self.done = True
+        if self.underflows:
+            log.info("音效播放中有 %d 次回调来不及（会听到断续）", self.underflows)
+            self.underflows = 0
         try:
             self.stream.stop()
             self.stream.close()
@@ -238,8 +244,18 @@ class SoundPad:
         from . import tts_route
 
         if name == SYSTEM_DEFAULT:              # 监听：就是系统默认播放设备
+            # 监听走系统默认的 WASAPI 设备 + 10 ms 小块；找不到就退回原来的默认驱动
+            low: dict[str, Any] = {}
+            try:
+                api = next(a for a in sd.query_hostapis() if "WASAPI" in str(a["name"]))
+                if api["default_output_device"] >= 0:
+                    low = {"device": api["default_output_device"], "blocksize": 480,
+                           "latency": "low",
+                           "extra_settings": sd.WasapiSettings(auto_convert=True)}
+            except Exception:  # noqa: BLE001
+                low = {}
             return sd.OutputStream(samplerate=RATE, channels=2, dtype="float32",
-                                   callback=callback)
+                                   callback=callback, **low)
         outputs = tts_route.wasapi_devices("output")
         pick = next((d for d in outputs if d["name"] == name), None) if name else None
         if pick is None and not name:

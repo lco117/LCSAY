@@ -216,6 +216,7 @@ class Route:
         self.monitoring = False
         self.has_mic = mic is not None
         self.last_mic = time.monotonic()
+        self.underflows = {"out": 0, "in": 0, "listen": 0}   # 回调来不及的次数
         self._streams: list[Any] = []
         common = {"samplerate": RATE, "dtype": "float32", "blocksize": BLOCK, "latency": "low"}
 
@@ -250,14 +251,22 @@ class Route:
                     self.close()
                     raise
 
+    def _note(self, key: str, status) -> None:
+        if status is not None and (getattr(status, "output_underflow", False)
+                                   or getattr(status, "input_overflow", False)):
+            self.underflows[key] += 1
+
     def _out(self, out, frames, _time=None, _status=None) -> None:
+        self._note("out", _status)
         out[:] = self.mixer.pull(frames)[:, None]
 
     def _in(self, indata, _frames, _time=None, _status=None) -> None:
+        self._note("in", _status)
         self.last_mic = time.monotonic()
         self.mixer.push_mic(indata[:, 0].copy())
 
     def _listen(self, out, frames, _time=None, _status=None) -> None:
+        self._note("listen", _status)
         out[:, 0] = self.mixer.pull_monitor(frames)
 
     def stalled(self, limit_s: float) -> bool:
@@ -268,6 +277,9 @@ class Route:
         streams, self._streams = self._streams, []
         if self.mixer.mic_underruns:
             log.info("麦克风直通共断粮 %d 次", self.mixer.mic_underruns)
+        if any(self.underflows.values()):
+            log.info("朗读音频流回调来不及：输出 %d、麦克风 %d、监听 %d 次",
+                     self.underflows["out"], self.underflows["in"], self.underflows["listen"])
         for stream in streams:
             for name in ("abort", "close"):
                 try:
