@@ -455,8 +455,17 @@ def main() -> int:
     painter.fillRect(backdrop.rect(), shade)
     subtitles.render(painter, QPoint(), renderFlags=QWidget.RenderFlag.DrawChildren)
     painter.end()
+    probe = QImage(subtitles.size(), QImage.Format.Format_ARGB32)
+    probe.fill(0)                       # 窗口固定高度、字幕贴底：按有字的范围裁
+    painter = QPainter(probe)
+    subtitles.render(painter, QPoint(), renderFlags=QWidget.RenderFlag.DrawChildren)
+    painter.end()
+    rows = [y for y in range(probe.height())
+            if any(probe.pixelColor(x, y).alpha() for x in range(0, probe.width(), 4))]
+    top = max(0, (rows[0] if rows else 0) - 70)
+    bottom = min(backdrop.height(), (rows[-1] if rows else backdrop.height()) + 40)
     keep = min(720, backdrop.width())                   # 两边空着的部分裁掉
-    backdrop = backdrop.copy((backdrop.width() - keep) // 2, 0, keep, backdrop.height())
+    backdrop = backdrop.copy((backdrop.width() - keep) // 2, top, keep, bottom - top)
     if not backdrop.save(str(out / f"subtitle{suffix}.png")):
         raise OSError("写不出字幕图")
     print(f"write subtitle{suffix}.png")
