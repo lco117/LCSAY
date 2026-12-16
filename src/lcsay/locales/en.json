@@ -1981,5 +1981,6 @@
   "还没有安装插件。": "No plugins installed yet.",
   "官方插件库里暂时没有可装的插件。": "No plugins available in the official library yet.",
   "连接与检测": "Connection & checks",
-  "插件是别人写好的小功能，比如点歌。只会加载打开了开关的插件，它们和本软件有一样的权限，来路不明的不要打开。官方插件进入本页时自动查新，点「安装」才下载，下载的包会校验签名。": "Plugins are small add-ons written by others, such as song requests. Only plugins you switch on are loaded, and they have the same permissions as this app, so never enable ones from unknown sources. Official plugins are checked for updates when you open this page; they download only when you click Install, and the package signature is verified."
+  "插件是别人写好的小功能，比如点歌。只会加载打开了开关的插件，它们和本软件有一样的权限，来路不明的不要打开。官方插件进入本页时自动查新，点「安装」才下载，下载的包会校验签名。": "Plugins are small add-ons written by others, such as song requests. Only plugins you switch on are loaded, and they have the same permissions as this app, so never enable ones from unknown sources. Official plugins are checked for updates when you open this page; they download only when you click Install, and the package signature is verified.",
+  "已安装的插件": "Installed plugins"
 }

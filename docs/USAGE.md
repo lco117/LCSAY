@@ -401,7 +401,7 @@ The three icon buttons at the top right are: open the plugins folder, rescan, re
 
 **A plugin has the same permissions as this app; never switch on one from an unknown source.**
 
-![Plugins page](assets/ui-dark-plugins.png)
+![Plugins page](assets/ui-dark-plugins-en.png)
 
 With "Song request" installed, the board's "Insert variable" menu gets "Plugins → Song request": song title, artist, previous / current / next lyric line (for any song NetEase is playing). The playback position is an estimate; if lyrics are off, adjust "Lyric time offset" in the plugin's settings.
 

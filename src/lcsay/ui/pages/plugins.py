@@ -95,7 +95,7 @@ class PluginsPage(Page):
             self.tool_buttons[name] = button
             self._icons[button] = icon_name
         column.addLayout(top)
-        self.mine = Card("已安装", parent=self.list_view)
+        self.mine = Card("已安装的插件", parent=self.list_view)
         self.mine_rows = QVBoxLayout()
         self.mine_rows.setSpacing(0)
         self.mine.column.addLayout(self.mine_rows)
