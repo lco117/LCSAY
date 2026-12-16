@@ -249,7 +249,9 @@ class SoundPad:
             raise RuntimeError(f"找不到播放设备：{name}")
         kwargs: dict[str, Any] = {}
         if pick is not None:
-            kwargs = {"device": pick["index"],
+            # 10 ms 小块 + 低延迟：和朗读一致。默认的大缓冲会一大块一大块灌进
+            # VB-CABLE，读的那端容易爆音
+            kwargs = {"device": pick["index"], "blocksize": 480, "latency": "low",
                       "extra_settings": sd.WasapiSettings(auto_convert=True)}
         return sd.OutputStream(samplerate=RATE, channels=2, dtype="float32",
                                callback=callback, **kwargs)

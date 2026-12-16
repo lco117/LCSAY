@@ -24,9 +24,9 @@ BLOCK = 480                     # 10 ms
 #: 抖动缓冲：开口前先攒够 MIC_TARGET；平时落在 [MIC_LOW, MIC_HIGH] 之间不动；
 #: 偏出去了就把消耗速度悄悄调快 / 调慢一点点（最多 MIC_DRIFT），不丢样本也不补零；
 #: 真断了粮就淡出、重新攒；攒过了 MIC_BACKLOG 才硬砍（极少发生）。
-MIC_TARGET = RATE * 50 // 1000
-MIC_LOW = RATE * 25 // 1000
-MIC_HIGH = RATE * 100 // 1000
+MIC_TARGET = RATE * 90 // 1000
+MIC_LOW = RATE * 45 // 1000
+MIC_HIGH = RATE * 180 // 1000
 MIC_BACKLOG = RATE * 300 // 1000
 MIC_DRIFT = 0.012
 FADE = 96                       # 淡入淡出的样本数（2 ms）
