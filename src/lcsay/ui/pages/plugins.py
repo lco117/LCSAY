@@ -4,8 +4,16 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import Signal
-from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtCore import Qt, Signal
+from PySide6.QtWidgets import (
+    QFrame,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ...i18n import tr
 from ...plugin_store import Entry, Store, StoreError, status
@@ -123,10 +131,6 @@ class PluginsPage(Page):
             row += 1
         installed = store.installed()
         for entry in self._catalog or []:
-            label = QLabel(f"<b>{entry.name}</b>  {entry.version}<br>{entry.description}",
-                           self.store_card)
-            label.setWordWrap(True)
-            label.setObjectName("OfficialPlugin_" + entry.id)
             state = status(entry, installed)
             if entry.id in self._installing:
                 caption = tr("正在安装…")
@@ -136,13 +140,42 @@ class PluginsPage(Page):
                 caption = tr("更新到 {v}", v=entry.version)
             else:
                 caption = tr("已是最新")
-            button = QPushButton(caption, self.store_card)
-            button.setObjectName("OfficialInstall_" + entry.id)
-            button.setEnabled(state != "current" and entry.id not in self._installing)
-            button.clicked.connect(lambda _c=False, e=entry: self._install(e))
-            grid.addWidget(label, row, 0)
-            grid.addWidget(button, row, 1)
+            grid.addWidget(self._tile(entry, caption, state != "current"
+                                      and entry.id not in self._installing), row, 0, 1, 2)
             row += 1
+
+    def _tile(self, entry: Entry, caption: str, enabled: bool) -> QFrame:
+        """一个官方插件一张小卡：左边名字、版本和简介，右边一个按钮。"""
+        tile = QFrame(self.store_card)
+        tile.setProperty("role", "player")
+        tile.setObjectName("OfficialPlugin_" + entry.id)
+        line = QHBoxLayout(tile)
+        line.setContentsMargins(16, 12, 16, 12)
+        line.setSpacing(16)
+        text = QVBoxLayout()
+        text.setSpacing(4)
+        title = QLabel(f"<b>{entry.name}</b>", tile)
+        version = QLabel(entry.version, tile)
+        version.setProperty("role", "dim")
+        head = QHBoxLayout()
+        head.setSpacing(8)
+        head.addWidget(title)
+        head.addWidget(version)
+        head.addStretch(1)
+        text.addLayout(head)
+        if entry.description:
+            desc = QLabel(entry.description, tile)
+            desc.setProperty("role", "hint")
+            desc.setWordWrap(True)
+            text.addWidget(desc)
+        line.addLayout(text, 1)
+        button = QPushButton(caption, tile)
+        button.setObjectName("OfficialInstall_" + entry.id)
+        button.setEnabled(enabled)
+        button.setMinimumWidth(110)
+        button.clicked.connect(lambda _c=False, e=entry: self._install(e))
+        line.addWidget(button, 0, Qt.AlignmentFlag.AlignVCenter)
+        return tile
 
     def _install(self, entry: Entry) -> None:
         store, host = self._store(), self._host()
