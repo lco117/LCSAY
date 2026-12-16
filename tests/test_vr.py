@@ -461,7 +461,8 @@ def ctx(qtbot, tmp_path, monkeypatch):
     previous = current_language()
     set_language("zh")
     context = AppContext(Settings(theme="dark", ui_lang="zh", vr_enabled=True,
-                                  speaker_view="window", speaker_pin=False))
+                                  speaker_view="window", speaker_pin=False,
+                                  vr_ocr_enabled=True, vr_speaker_mode="off"))
     ensure_controllers(context)
     yield context
     context.vr.close()
@@ -1482,3 +1483,9 @@ def test_overlapping_zones_the_earlier_one_wins():
         engine.update(order, hmd, hands, {}, 0.0)
         events = engine.update(order, hmd, hands, {"right": {"trigger"}}, 1.0)
         assert [e.action for e in events if e.kind == FIRE] == [expected]
+
+
+def test_vr_defaults_ocr_off_and_speaker_window_lower_right():
+    s = Settings()
+    assert s.vr_ocr_enabled is False
+    assert s.vr_speaker_mode == "head"

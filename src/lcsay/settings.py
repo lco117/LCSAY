@@ -851,7 +851,7 @@ class Settings:
     vr_bar_drop: float = 0.35           # 米，低于视线中心
     vr_gesture_enabled: bool = True     # 手柄抬到耳边 + 扳机 = 主热键
     vr_ear_radius: float = 0.22         # 米
-    vr_ocr_enabled: bool = True         # 手柄举到额头前扣住扳机 = VR 里框选翻译
+    vr_ocr_enabled: bool = False        # 手柄举到额头前扣住扳机 = VR 里框选翻译（默认关）
     vr_ocr_radius: float = 0.15         # 米
     #: 框选翻译的译文怎么显示："overlay" 贴在原文上；"panel" 另开浮窗列出来，不挡原文
     vr_ocr_view: str = "overlay"
@@ -860,7 +860,7 @@ class Settings:
     vr_aim_up: float = 0.0
     vr_aim_out: float = 0.0
     # 扬声器窗口：off | wrist（左手腕）| head（跟头）| world（固定在空间）
-    vr_speaker_mode: str = "off"
+    vr_speaker_mode: str = "head"       # 默认开：视野右下，跟着头
     vr_speaker_width: float = 0.35      # 米
     vr_speaker_pose: dict = field(default_factory=dict)  # 拖过的位置：{显示位置: 12 个数}
     vr_window_pull: bool = True         # 双手扣扳机拉开 = 游戏里叫出软件窗口（合拢收起）
