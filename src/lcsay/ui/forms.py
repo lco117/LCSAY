@@ -457,11 +457,19 @@ class FormBuilder:
                                  f" border: 1px solid rgba(128, 128, 128, 140); }}")
 
         def pick() -> None:
-            chosen = QColorDialog.getColor(QColor(str(getattr(self.ctx.settings, key))),
-                                           button.window(), tr(text))
-            if chosen.isValid():
-                self._set(key, chosen.name(), on_change)
-                load()
+            before = str(getattr(self.ctx.settings, key))
+            dialog = QColorDialog(QColor(before), button.window())
+            dialog.setWindowTitle(tr(text))
+
+            def live(color: QColor) -> None:           # 取色框里一挑就生效，不用等点确定
+                if color.isValid():
+                    self._set(key, color.name(), on_change)
+                    load()
+
+            dialog.currentColorChanged.connect(live)
+            if dialog.exec() != QColorDialog.DialogCode.Accepted:
+                self._set(key, before, on_change)      # 取消：退回原来的颜色
+            load()
 
         load()
         button.clicked.connect(lambda _c=False: pick())

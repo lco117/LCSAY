@@ -282,24 +282,20 @@ def _window(qtbot):
 
 
 def test_top_line_leaving_does_not_move_the_lines_below(qtbot):
-    """最上面一句走了：下面的句子一像素都不许动，窗口也先别缩（缩窗口会让画面跳）。"""
+    """最上面一句走了：下面的句子一像素都不许动，窗口尺寸也不变（改窗口尺寸会让画面跳）。"""
     win = _window(qtbot)
     style = SubtitleStyle(size=24)
     a, b, c = (Entry(t, key=i, live=False) for i, t in enumerate(("第一句", "第二句", "第三句"), 1))
     win.render_entries([a, b, c], style, 70)
     before = {blk.key: (rect.top() + win.y()) for blk, rect in zip(
         [t[0] for t in win.motion.targets], win.shown_rects(), strict=True)}
-    height = win.height()
+    geometry = win.geometry()
     win.render_entries([b, c], style, 70)
     qtbot.wait(150)
     after = {blk.key: (rect.top() + win.y()) for blk, rect in zip(
         [t[0] for t in win.motion.targets], win.shown_rects(), strict=True)}
-    assert win.height() == height                       # 没立刻缩
+    assert win.geometry() == geometry
     assert after[2] == before[2] and after[3] == before[3]
-    qtbot.waitUntil(lambda: win.height() < height, timeout=3000)   # 一会儿之后才缩
-    final = {blk.key: (rect.top() + win.y()) for blk, rect in zip(
-        [t[0] for t in win.motion.targets], win.shown_rects(), strict=True)}
-    assert final[2] == before[2] and final[3] == before[3]  # 缩了窗口，屏幕上的位置也不变
 
 
 def test_a_line_that_grows_pushes_the_others_up_smoothly(qtbot):
@@ -328,16 +324,17 @@ def test_live_line_never_gets_shorter_while_still_live(qtbot):
     assert win.motion.targets[0][0].tall < tall               # 定稿后才放开
 
 
-def test_shrink_still_happens_when_the_window_is_refreshed_every_tick(qtbot):
+def test_window_size_never_changes_as_lines_come_and_go(qtbot):
+    """下一条字幕出现时窗口不能改尺寸：改尺寸那一帧系统会拿旧画面顶上，整块字幕就上下跳一下。"""
     win = _window(qtbot)
     style = SubtitleStyle(size=24)
-    a, b = Entry("第一句", key=1), Entry("第二句", key=2)
-    win.render_entries([a, b], style, 70)
-    height = win.height()
-    for _ in range(20):                                 # 每 200 ms 刷新一次，共 4 秒
-        win.render_entries([b], style, 70)
-        qtbot.wait(200)
-    assert win.height() < height
+    a, b, c = Entry("第一句", key=1), Entry("第二句" * 20, key=2), Entry("第三句", key=3)
+    win.render_entries([a], style, 70)
+    geometry = win.geometry()
+    for entries in ([a, b], [a, b, c], [b, c], [c], [a, b, c]):
+        win.render_entries(entries, style, 70)
+        qtbot.wait(50)
+        assert win.geometry() == geometry
 
 
 def test_vr_subtitle_slides_and_keeps_its_crop_when_the_top_line_leaves(ctx):
@@ -380,3 +377,63 @@ def test_vr_live_line_slides_instead_of_jumping(ctx):
     assert not panel.motion.moving()
     assert panel.motion.shown()[0][1].top() < start - 5
     panel.close()
+
+
+def test_cached_block_looks_the_same_as_drawing_it_directly(qtbot):
+    """字幕动起来时每帧只贴缓存好的图；贴出来的样子要和直接画一样。"""
+    from PySide6.QtGui import QImage, QPainter
+
+    from lcsay.ui.subtitle_paint import BlockCache, layout, paint_block
+
+    entries = [Entry("你好，这是一句测试用的字幕。", "Hello, a line for the test.", "甲", "#ffaa00",
+                     "12:00:00", key=1)]
+    style = SubtitleStyle(outline=5)
+    (block, rect), = layout(entries, 800, 100, style)
+    rect = rect.translated(-rect.left() + 20, 0)         # 整数位置，两种画法才能逐像素比
+    direct, cached = (QImage(800, 120, QImage.Format.Format_ARGB32_Premultiplied) for _ in "ab")
+    for image in (direct, cached):
+        image.fill(0)
+    painter = QPainter(direct)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    paint_block(painter, block, rect, style)
+    painter.end()
+    cache = BlockCache()
+    painter = QPainter(cached)
+    cache.draw(painter, block, rect, style)
+    painter.end()
+    cache.end_frame()
+    assert direct == cached
+    assert len(cache._items) == 1
+    painter = QPainter(cached)
+    cache.draw(painter, block, rect, style)              # 同一块再画一次不重新渲染
+    painter.end()
+    cache.end_frame()
+    assert len(cache._items) == 1
+    cache.end_frame()                                    # 一帧没用到的会被丢掉
+    assert not cache._items
+
+
+def test_cached_block_matches_direct_drawing_on_the_vr_double_scale_canvas(qtbot):
+    """VR 里画布是 2 倍：缓存的图要按 2 倍像素存，贴上去和直接画逐像素一致。"""
+    from PySide6.QtGui import QImage, QPainter
+
+    from lcsay.ui.subtitle_paint import BlockCache, layout, paint_block
+    from lcsay.ui.vr.speaker import RENDER_SCALE
+
+    entries = [Entry("你好，这是一句测试用的字幕。", "Hello, a line for the test.", "甲", "#ffaa00",
+                     "12:00:00", key=1)]
+    style = SubtitleStyle(outline=5)
+    (block, rect), = layout(entries, 800, 100, style)
+    rect = rect.translated(-rect.left() + 20, 0)
+    size = (800 * RENDER_SCALE, 120 * RENDER_SCALE)
+    direct, cached = (QImage(*size, QImage.Format.Format_RGBA8888_Premultiplied) for _ in "ab")
+    for image in (direct, cached):
+        image.fill(0)
+    for image, draw in ((direct, lambda p: paint_block(p, block, rect, style)),
+                        (cached, lambda p: BlockCache().draw(p, block, rect, style, RENDER_SCALE))):
+        painter = QPainter(image)
+        painter.scale(RENDER_SCALE, RENDER_SCALE)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        draw(painter)
+        painter.end()
+    assert direct == cached

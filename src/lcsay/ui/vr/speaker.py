@@ -32,7 +32,7 @@ from ..pin_window import PinWindow
 from ..pins import feed_pin, pin_style_from
 from ..subtitle import SubtitleStore, preview_entries
 from ..subtitle_motion import SubtitleMotion
-from ..subtitle_paint import Entry, SubtitleStyle, paint_block
+from ..subtitle_paint import BlockCache, Entry, SubtitleStyle
 
 log = logging.getLogger("ui.vr.speaker")
 
@@ -84,6 +84,7 @@ class VrSpeakerPanel(QObject):
         self._crop = FULL
         #: 和桌面字幕窗同一套动法：每句滑到位，实时句不缩高
         self.motion = SubtitleMotion()
+        self._cache = BlockCache()          # 每块字幕画好存成图，动起来每帧只贴图
         self._motion_at = 0.0
         #: 传上去那一块画面的范围：变大立刻跟上，变小要等一会儿（范围一变整块就要重新摆，会跳）
         self._held: QRectF | None = None
@@ -305,9 +306,10 @@ class VrSpeakerPanel(QObject):
             rects = []
             for block, rect in self.motion.shown():
                 rects.append(rect)
-                paint_block(painter, block, rect, style)
+                self._cache.draw(painter, block, rect, style, RENDER_SCALE)
         finally:
             painter.end()
+            self._cache.end_frame()
         # 只把有字幕的那一块传上去：激光按整张图的范围判定，留着空白会挡住手柄
         bounds = QRectF()
         for rect in rects:

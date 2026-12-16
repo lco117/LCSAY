@@ -27,7 +27,7 @@ from .context import AppContext
 from .pin_window import PinFeed
 from .speaker_names import person_color, person_name
 from .subtitle_motion import SubtitleMotion
-from .subtitle_paint import Entry, SubtitleStyle, paint_block
+from .subtitle_paint import BlockCache, Entry, SubtitleStyle
 from .subtitle_panel import SubtitlePanel
 
 log = logging.getLogger("ui.subtitle")
@@ -46,7 +46,8 @@ BOTTOM_ABOVE_CAPSULE = 90      # 默认位置：比自己说话的悬浮条再�
 TOOLBAR_H = 34
 TOOLBAR_HIDE_MS = 700
 ANIM_MS = 16                   # 字幕滑动动画的帧间隔
-SHRINK_AFTER_MS = 1500         # 内容变少后，窗口过这么久还是这么少才缩（缩窗口会让画面跳一下）
+JUMP_LOG_PX = 40               # 某块一帧里移动超过这么多像素就记一行日志（只记数字）
+JUMP_LOG_EVERY_S = 2.0         # 日志最多这么久记一行，免得刷屏
 _KEYS = ("speaker_view", "speaker_pin", "speaker_preview", "speaker_show_name")
 
 
@@ -189,15 +190,16 @@ class SubtitleWindow(QWidget):
         #: 每一块现在画在哪（左边、离窗口底边的距离，键是句子的 uid）。目标位置一变，
         #: 它按时间常数滑过去，而不是一帧跳过去：最上面一句走了、实时句折行数变了都不再抖
         self.motion = SubtitleMotion()
+        self._cache = BlockCache()
+        self._seen_top: dict[int, float] = {}       # 上一帧每块在屏幕上的位置（排查跳动用）
+        self._seen_geometry = QRect()
+        self._seen_at = 0.0
+        self._jump_logged = 0.0
         self._last = time.monotonic()
         self._anim = QTimer(self)
         self._anim.setTimerType(Qt.TimerType.PreciseTimer)
         self._anim.setInterval(ANIM_MS)
         self._anim.timeout.connect(self._step)
-        self._shrink = QTimer(self)
-        self._shrink.setSingleShot(True)
-        self._shrink.setInterval(SHRINK_AFTER_MS)
-        self._shrink.timeout.connect(self._fit)
         self._want = 0
         self._content = 0
         self._leave = QTimer(self)
@@ -262,13 +264,12 @@ class SubtitleWindow(QWidget):
             self.entries.pop(0)
             content = self._content_height(width, style)
         self._content = content
-        self._want = max(40, content + 8) + top
-        # 窗口只在需要变大时立刻变；变小要等一会儿还是这么小才缩。
-        # 改窗口尺寸时系统会先拿旧画面补一帧，字幕就跳一下，所以尽量少改
-        if self._want > self.height() or self.width() != width or not self.isVisible():
+        # 窗口高度固定成屏幕能给的最大值，字幕多了少了都不改窗口尺寸：
+        # 改尺寸时系统会先拿旧画面补一帧，下一条字幕一出现整块就上下跳一下。
+        # 窗口是透明的，空的地方看不见也点不到
+        self._want = room + top
+        if self._want != self.height() or self.width() != width or not self.isVisible():
             self._fit()
-        elif self._want < self.height() and not self._shrink.isActive():
-            self._shrink.start()                 # 已经在计时就别重启：刷新是每 200 ms 一次
         self._retarget()
         self.show()
 
@@ -276,15 +277,17 @@ class SubtitleWindow(QWidget):
         return self.motion.content_height(self.entries, width, style)
 
     def _fit(self) -> None:
-        """把窗口调到刚好装下内容，底边（锚点）不动。"""
-        self._shrink.stop()
+        """把窗口摆好：宽度跟着设置，高度是固定的，底边（锚点）不动。"""
         width = max(280, int(self._screen_width() * self.width_percent / 100))
         geometry = QRect(self.anchor.x() - width // 2, self.anchor.y() - self._want,
                          width, self._want)
-        if geometry != self.geometry():
+        resized = geometry != self.geometry()
+        if resized:
             self.setGeometry(geometry)
         self._place_toolbar(self._content)
         self._retarget()
+        if resized and self.isVisible():
+            self.repaint()          # 马上按新尺寸画，不然系统会拿旧画面多顶一帧，字幕就跳一下
 
     def _screen_width(self) -> int:
         screen = QGuiApplication.screenAt(self.anchor) or QGuiApplication.primaryScreen()
@@ -322,8 +325,12 @@ class SubtitleWindow(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         rects = self.shown_rects()
-        for block, rect in self.motion.shown():
-            paint_block(painter, block, rect, self.style_data)
+        ratio = self.devicePixelRatioF()
+        shown = self.motion.shown()
+        for block, rect in shown:
+            self._cache.draw(painter, block, rect, self.style_data, ratio)
+        self._cache.end_frame()
+        self._watch_jumps(shown)
         if not self.locked:
             # 全透明的像素点不到：字幕占的地方铺一层看不见的底，才能悬浮和拖动
             painter.setCompositionMode(QPainter.CompositionMode.CompositionMode_DestinationOver)
@@ -337,6 +344,27 @@ class SubtitleWindow(QWidget):
                     painter.drawRoundedRect(QRectF(rect), self.style_data.radius,
                                             self.style_data.radius)
         painter.end()
+
+    def _watch_jumps(self, shown: list) -> None:
+        """某一块一帧里在屏幕上移了很远，记一行（窗口怎么变的、隔了多久），方便事后查跳动。
+
+        只记数字：字幕内容是用户说的话，不进日志。
+        """
+        now = time.monotonic()
+        tops = {block.key: self.y() + rect.top() for block, rect in shown if block.key}
+        if self._seen_at:
+            for key, top in tops.items():
+                before = self._seen_top.get(key)
+                if (before is not None and abs(top - before) > JUMP_LOG_PX
+                        and now - self._jump_logged > JUMP_LOG_EVERY_S):
+                    self._jump_logged = now
+                    old, new = self._seen_geometry, self.geometry()
+                    log.info("字幕跳动：一帧内移了 %+.0f px，窗口 %dx%d@%d → %dx%d@%d，"
+                             "距上一帧 %.0f ms，动画%s，共 %d 块",
+                             top - before, old.width(), old.height(), old.y(),
+                             new.width(), new.height(), new.y(), (now - self._seen_at) * 1000,
+                             "在走" if self._anim.isActive() else "没在走", len(tops))
+        self._seen_top, self._seen_geometry, self._seen_at = tops, self.geometry(), now
 
     # ---------- 鼠标 ----------
     def enterEvent(self, event) -> None:

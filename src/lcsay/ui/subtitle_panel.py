@@ -6,11 +6,13 @@
 
 from __future__ import annotations
 
+import dataclasses
 from pathlib import Path
 
 from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
+    QAbstractSpinBox,
     QFileDialog,
     QFrame,
     QGridLayout,
@@ -38,6 +40,11 @@ class SubtitlePanel(QFrame):
             super().__init__(host)
         self.ctx = ctx
         self._grab: QPoint | None = None
+        # 取消要丢弃的是打开面板之后改的所有样式（含拖过的位置），所以先记一份
+        self._keys = [f.name for f in dataclasses.fields(ctx.settings)
+                      if f.name.startswith("subtitle_")] + ["speaker_show_name"]
+        self._backup = {key: getattr(ctx.settings, key) for key in self._keys}
+        self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)      # 点空白处能把输入框的焦点收走
         self.setProperty("role", "card")
         self.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         column = QVBoxLayout(self)
@@ -67,13 +74,19 @@ class SubtitlePanel(QFrame):
         self._build_text(self.form)
         self._build_look(self.look)
 
-        reset = QPushButton(tr("回到默认位置"), self)
+        for form in forms:                  # 输入框里敲一个数字字幕就跟着变，不等回车
+            for widget in form.widgets.values():
+                if isinstance(widget, QAbstractSpinBox):
+                    widget.setKeyboardTracking(True)
+        reset = QPushButton(tr("恢复默认样式"), self)
         reset.setProperty("kind", "ghost")
-        reset.clicked.connect(lambda _c=False: self._reset_position())
-        done = QPushButton(tr("完成"), self)
+        reset.clicked.connect(lambda _c=False: self._reset_style())
+        cancel = QPushButton(tr("取消"), self)
+        cancel.clicked.connect(lambda _c=False: self._cancel())
+        done = QPushButton(tr("保存"), self)
         done.setProperty("kind", "primary")
-        done.clicked.connect(lambda _c=False: ctx.set_speaker_preview(False))
-        column.addLayout(hbox(reset, -1, done))
+        done.clicked.connect(lambda _c=False: self._save())
+        column.addLayout(hbox(reset, -1, cancel, 8, done))
         ctx.settings_changed.connect(self._on_setting)
         self._show_background_rows()
 
@@ -133,7 +146,7 @@ class SubtitlePanel(QFrame):
             row = hbox(choose, self.image_name, -1)
             row.setContentsMargins(0, 0, 0, 0)
             holder.setLayout(row)
-            form.add_row("背景图片", holder)
+            form.add_row("字幕背景图片", holder)
 
         self._image_rows = rows(image_row)
 
@@ -175,9 +188,32 @@ class SubtitlePanel(QFrame):
             self.ctx.schedule_save()
             self.ctx.settings_changed.emit("subtitle_image")
 
-    def _reset_position(self) -> None:
-        if self.ctx.subtitle is not None:
-            self.ctx.subtitle.reset_position()
+    def _apply(self, values: dict) -> None:
+        """把这些设置写回去，哪项变了就通知字幕当场跟着变，表单里的控件也跟着刷新。"""
+        s = self.ctx.settings
+        changed = [key for key, value in values.items() if getattr(s, key) != value]
+        for key in changed:
+            setattr(s, key, values[key])
+        for form in (self.form, self.look):
+            form.reload()
+        self._show_background_rows()
+        self.ctx.schedule_save()
+        for key in changed:
+            self.ctx.settings_changed.emit(key)
+
+    def _reset_style(self) -> None:
+        """恢复默认样式（位置也回到默认的屏幕中间偏下）；还没点保存，取消仍能退回打开时的样子。"""
+        fresh = type(self.ctx.settings)()
+        self._apply({key: getattr(fresh, key) for key in self._keys})
+
+    def _cancel(self) -> None:
+        """丢掉打开面板之后改的一切。"""
+        self._apply(self._backup)
+        self.ctx.set_speaker_preview(False)
+
+    def _save(self) -> None:
+        self.ctx.save_now()
+        self.ctx.set_speaker_preview(False)
 
     # ---------- 摆放与拖动 ----------
     def open(self) -> None:
@@ -193,6 +229,10 @@ class SubtitlePanel(QFrame):
         self.raise_()
 
     def mousePressEvent(self, event) -> None:
+        focused = self.focusWidget()
+        if focused is not None:         # 点到面板里别处（包括空白）：输入框失焦，数值生效
+            focused.clearFocus()
+        self.setFocus()
         if event.button() == Qt.MouseButton.LeftButton:
             self._grab = event.globalPosition().toPoint() - self.pos()
 
@@ -205,6 +245,6 @@ class SubtitlePanel(QFrame):
 
     def keyPressEvent(self, event) -> None:
         if event.key() == Qt.Key.Key_Escape:
-            self.ctx.set_speaker_preview(False)
+            self._cancel()
             return
         super().keyPressEvent(event)

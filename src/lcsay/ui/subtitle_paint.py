@@ -18,6 +18,7 @@ from PySide6.QtGui import (
     QPainter,
     QPainterPath,
     QPen,
+    QPixmap,
     QTextLayout,
     QTextOption,
 )
@@ -251,6 +252,58 @@ def paint_block(painter: QPainter, block: _Block, rect: QRectF, style: SubtitleS
             _paint_text(painter, text_x + spare + _width(font, text[:split]), baseline,
                         text[split:], font, _faded(color), style)
         line_y += metrics.height()
+
+
+class BlockCache:
+    """一块字幕画好的样子，动画期间每帧只是把它贴到新位置。
+
+    描边的字是一笔一笔的矢量路径，每块每帧重画要几十毫秒（比 16 ms 一帧的预算还长），
+    动起来就一卡一卡的。块的内容和样式没变时，画一次存成图，之后每帧只是贴图。
+    """
+
+    MARGIN = 4                      # 图比块大一圈，描边和抗锯齿的边不会被切
+
+    def __init__(self) -> None:
+        self._items: dict[tuple, QPixmap] = {}
+        self._used: set[tuple] = set()
+
+    @staticmethod
+    def _key(block: _Block, style: SubtitleStyle, ratio: float) -> tuple:
+        rows = tuple((text, font.key(), color, split) for text, font, color, split in block.rows)
+        return (rows, tuple(block.head), block.head_w, block.text_w, block.wide, block.tall,
+                style, round(ratio, 3))
+
+    def draw(self, painter: QPainter, block: _Block, rect: QRectF, style: SubtitleStyle,
+             ratio: float = 1.0) -> None:
+        key = self._key(block, style, ratio)
+        pixmap = self._items.get(key)
+        if pixmap is None:
+            pixmap = self._render(block, style, ratio)
+            self._items[key] = pixmap
+        self._used.add(key)
+        margin = self.MARGIN
+        # 位置对齐到设备像素（高分屏、VR 的 2 倍画布上就是半个逻辑像素），一步一步走
+        left = round((rect.left() - margin) * ratio) / ratio
+        top = round((rect.top() - margin) * ratio) / ratio
+        painter.drawPixmap(QPointF(left, top), pixmap)
+
+    def _render(self, block: _Block, style: SubtitleStyle, ratio: float) -> QPixmap:
+        margin = self.MARGIN
+        width, height = int(block.wide + 0.999) + 2 * margin, int(block.tall + 0.999) + 2 * margin
+        pixmap = QPixmap(round(width * ratio), round(height * ratio))
+        pixmap.setDevicePixelRatio(ratio)
+        pixmap.fill(QColor(0, 0, 0, 0))
+        painter = QPainter(pixmap)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint_block(painter, block, QRectF(margin, margin, block.wide, block.tall), style)
+        painter.end()
+        return pixmap
+
+    def end_frame(self) -> None:
+        """这一帧没用到的图扔掉（实时句每 200 ms 换一次内容，不扔会一直涨）。"""
+        if len(self._items) > len(self._used):
+            self._items = {k: v for k, v in self._items.items() if k in self._used}
+        self._used = set()
 
 
 def paint(painter: QPainter, entries: list[Entry], width: int, bottom: float,
