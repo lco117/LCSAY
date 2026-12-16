@@ -1,4 +1,5 @@
-"""插件页：一份插件列表（已装的和官方插件库里的），点一行进详情看状态、改配置。
+"""插件页：「已安装」和「官方插件」两张卡片，里面是一行一个插件的列表（样式同会话历史的列表），
+点一行进详情看状态、改配置。
 
 列表只放每个插件一行：名字、版本、一句简介、启用开关；官方库里还没装的那几个是「安装」按钮。
 点一行（不是开关或按钮）整页切到那个插件的详情：横排的连接 / 检测状态、配置项；
@@ -11,12 +12,12 @@ import threading
 
 from PySide6.QtCore import Qt, Signal
 from PySide6.QtWidgets import (
-    QFrame,
     QHBoxLayout,
     QLabel,
     QLineEdit,
     QPushButton,
     QSizePolicy,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
@@ -25,13 +26,17 @@ from ...i18n import tr
 from ...plugin_store import Entry, Store, StoreError, status
 from ...plugins import Manifest
 from ...update import Updater
+from .. import icons
 from ..context import AppContext
-from ..forms import Card, FormBuilder, hbox
+from ..forms import Card
 from ..history.common import ClickFrame
 from ..theme import current_tokens
-from ..widgets.controls import Combo, ToggleSwitch
+from ..widgets.controls import Combo, HelpDot, ToggleSwitch
 from ..widgets.hotword_chips import FlowLayout
 from . import Page, PageSpec
+
+HELP = ("插件是别人写好的小功能，比如点歌。只会加载打开了开关的插件，它们和本软件有一样的权限，"
+        "来路不明的不要打开。官方插件进入本页时自动查新，点「安装」才下载，下载的包会校验签名。")
 
 
 def _clear(layout) -> None:
@@ -58,6 +63,7 @@ class PluginsPage(Page):
         self._installing: set[str] = set()
         self._status_boxes: dict[str, QWidget] = {}
         self._checking: set[str] = set()
+        self._icons: dict[QToolButton, str] = {}
         self.current = ""                       # 正在看详情的插件 id；空 = 列表
         self.catalog_ready.connect(self._on_catalog)
         self.install_done.connect(self._on_installed)
@@ -68,27 +74,43 @@ class PluginsPage(Page):
         column = QVBoxLayout(self.list_view)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(14)
-        self.head = Card("插件", "插件是别人写好的小功能（比如点歌）。只会加载你打开了开关的；"
-                         "来路不明的插件不要打开，它和本软件有一样的权限。官方插件在进到这一页时"
-                         "自动查新，点「安装」才会下载，下载的包要过签名校验。", parent=self)
-        form = FormBuilder(ctx, self.head.grid, self.head)
-        folder = QPushButton(tr("打开插件文件夹"), self.head)
-        folder.clicked.connect(self._open_folder)
-        rescan = QPushButton(tr("重新扫描"), self.head)
-        rescan.clicked.connect(self.rebuild)
-        refresh = QPushButton(tr("刷新官方插件"), self.head)
-        refresh.clicked.connect(self.refresh_catalog)
-        holder = QWidget(self.head)
-        holder.setLayout(hbox(folder, rescan, refresh, -1))
-        form.add_full(holder)
-        column.addWidget(self.head)
-        self.net_note = QLabel("", self.list_view)
+        top = QHBoxLayout()
+        top.setSpacing(6)
+        title = QLabel(tr("插件"), self.list_view)
+        title.setProperty("role", "h1")
+        top.addWidget(title)
+        top.addWidget(HelpDot(HELP, self.list_view))
+        top.addStretch(1)
+        self.tool_buttons: dict[str, QToolButton] = {}
+        for name, icon_name, tip, slot in (
+                ("folder", "folder", "打开插件文件夹", self._open_folder),
+                ("rescan", "search", "重新扫描", self.rebuild),
+                ("refresh", "refresh", "刷新官方插件", self.refresh_catalog)):
+            button = QToolButton(self.list_view)
+            button.setToolTip(tr(tip))
+            button.setAutoRaise(True)
+            button.setFixedSize(32, 32)
+            button.clicked.connect(lambda _c=False, f=slot: f())
+            top.addWidget(button)
+            self.tool_buttons[name] = button
+            self._icons[button] = icon_name
+        column.addLayout(top)
+        self.mine = Card("已安装", parent=self.list_view)
+        self.mine_rows = QVBoxLayout()
+        self.mine_rows.setSpacing(0)
+        self.mine.layout().addLayout(self.mine_rows)
+        column.addWidget(self.mine)
+        self.official = Card("官方插件", parent=self.list_view)
+        self.net_note = QLabel("", self.official)
         self.net_note.setProperty("role", "hint")
         self.net_note.setWordWrap(True)
-        column.addWidget(self.net_note)
-        self.rows = QVBoxLayout()
-        self.rows.setSpacing(8)
-        column.addLayout(self.rows)
+        self.official.layout().addWidget(self.net_note)
+        self.official_rows = QVBoxLayout()
+        self.official_rows.setSpacing(0)
+        self.official.layout().addLayout(self.official_rows)
+        column.addWidget(self.official)
+        ctx.theme_changed.connect(self._on_theme)
+        self._on_theme(ctx.tokens)
 
         # ---- 详情视图 ----
         self.detail_view = QWidget(self)
@@ -101,6 +123,10 @@ class PluginsPage(Page):
         self.body.addWidget(self.detail_view)
         self.body.addStretch(1)
         self.rebuild()
+
+    def _on_theme(self, tokens) -> None:
+        for button, name in self._icons.items():
+            button.setIcon(icons.icon(name, tokens.dim, 18))
 
     # ---------- 基础 ----------
     def _host(self):
@@ -153,7 +179,8 @@ class PluginsPage(Page):
     def _render_list(self) -> None:
         self.detail_view.hide()
         self.list_view.show()
-        _clear(self.rows)
+        _clear(self.mine_rows)
+        _clear(self.official_rows)
         if self._catalog_error and not self._catalog:
             self.net_note.setText(tr("连不上官方插件库：{err}", err=self._catalog_error[:120]))
         elif self._fetching and self._catalog is None:
@@ -165,23 +192,26 @@ class PluginsPage(Page):
         versions = {pid: m.version for pid, m in installed.items()}
         entries = {e.id: e for e in self._catalog or []}
         for manifest in sorted(installed.values(), key=lambda m: m.name):
-            self.rows.addWidget(self._row(manifest.id, manifest.name, manifest.version,
-                                          manifest.description, manifest, entries.get(manifest.id),
-                                          versions))
+            self.mine_rows.addWidget(self._row(manifest.id, manifest.name, manifest.version,
+                                               manifest.description, manifest,
+                                               entries.get(manifest.id), versions))
+        if not installed:
+            hint = QLabel(tr("还没有安装插件。"), self.mine)
+            hint.setProperty("role", "hint")
+            self.mine_rows.addWidget(hint)
         for entry in self._catalog or []:
             if entry.id not in installed:
-                self.rows.addWidget(self._row(entry.id, entry.name, entry.version,
-                                              entry.description, None, entry, versions))
-        if not installed and not self._catalog:
-            hint = QLabel(tr("还没有插件。把插件文件夹放进「打开插件文件夹」里，再点重新扫描。"),
-                          self.list_view)
+                self.official_rows.addWidget(self._row(entry.id, entry.name, entry.version,
+                                                       entry.description, None, entry, versions))
+        if not self._catalog and not self.net_note.text():
+            hint = QLabel(tr("官方插件库里暂时没有可装的插件。"), self.official)
             hint.setProperty("role", "hint")
-            self.rows.addWidget(hint)
+            self.official_rows.addWidget(hint)
 
     def _row(self, pid: str, name: str, version: str, description: str,
              manifest: Manifest | None, entry: Entry | None, versions: dict[str, str]) -> QWidget:
         """列表里的一行；点它（不是开关或按钮）进详情。"""
-        row = ClickFrame("player", self.list_view)
+        row = ClickFrame("row", self.list_view)
         row.setObjectName("PluginRow_" + pid)
         row.clicked.connect(lambda p=pid: self.open_detail(p))
         line = QHBoxLayout(row)
@@ -345,12 +375,11 @@ class PluginsPage(Page):
     # ---------- 连接 / 检测状态（横排） ----------
     def _status_box(self, pid: str, parent: QWidget) -> QWidget:
         """插件自查的结果：横排的小标签「● 名称 说明」，右边一个重新检测。"""
-        box = QFrame(parent)
-        box.setProperty("role", "player")
+        box = Card("连接与检测", parent=parent)
         box.setObjectName("PluginStatus_" + pid)
-        line = QHBoxLayout(box)
-        line.setContentsMargins(14, 10, 14, 10)
+        line = QHBoxLayout()
         line.setSpacing(12)
+        box.layout().addLayout(line)
         holder = QWidget(box)
         flow = FlowLayout(holder, spacing=8)
         policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)

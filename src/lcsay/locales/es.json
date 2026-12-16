@@ -1977,5 +1977,9 @@
   "刷新官方插件": "Actualizar plugins oficiales",
   "官方库里有新版本 {v}": "Hay una versión nueva {v}",
   "已安装，打开开关就能用": "Instalado. Activa el interruptor para usarlo.",
-  "这个插件没有可调的配置": "Este plugin no tiene ajustes"
+  "这个插件没有可调的配置": "Este plugin no tiene ajustes",
+  "还没有安装插件。": "Aún no hay plugins instalados.",
+  "官方插件库里暂时没有可装的插件。": "La biblioteca oficial aún no tiene plugins.",
+  "连接与检测": "Conexión y comprobaciones",
+  "插件是别人写好的小功能，比如点歌。只会加载打开了开关的插件，它们和本软件有一样的权限，来路不明的不要打开。官方插件进入本页时自动查新，点「安装」才下载，下载的包会校验签名。": "Los plugins son pequeñas funciones hechas por otras personas, como pedir canciones. Solo se cargan los que activas y tienen los mismos permisos que esta app, así que no actives los de origen desconocido. Los oficiales se comprueban al abrir esta página; solo se descargan al pulsar Instalar y se verifica su firma."
 }
