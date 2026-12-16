@@ -75,3 +75,23 @@ def test_dispatch_only_asr_text(tmp_path):
         time.sleep(0.05)
     assert h._loaded["demo"].module.got == [("点歌 a", "speaker")]
     h.close()
+
+
+def test_plugin_status_rows_are_cleaned_and_errors_contained(tmp_path):
+    make(tmp_path, body=(
+        "def register(api):\n"
+        "    api.on_status(lambda: [{'name':'连接','state':'ok','text':'通'},"
+        "{'name':'x','state':'weird'}, 'junk'])\n"))
+    h = host(tmp_path, ["demo"])
+    h.load_enabled()
+    assert h.has_status("demo")
+    rows = h.check_status("demo")
+    assert [r["state"] for r in rows] == ["ok", "warn"]            # 乱写的状态当 warn，非字典丢掉
+    make(tmp_path, pid="boom", body=(
+        "def register(api):\n"
+        "    api.on_status(lambda: 1 / 0)\n"))
+    h2 = host(tmp_path, ["boom"])
+    h2.load_enabled()
+    out = h2.check_status("boom")
+    assert out and out[0]["state"] == "bad"                        # 插件自查崩了不影响主程序
+    assert h2.check_status("nope") == [] and not h2.has_status("nope")

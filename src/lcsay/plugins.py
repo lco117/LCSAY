@@ -98,12 +98,18 @@ class PluginApi:
         self.data_dir = manifest.directory
         self.log = logging.getLogger(f"plugin.{manifest.id}")
         self._text_handlers: list[Callable[[str, str], None]] = []
+        self._status_fn: Callable[[], list[dict]] | None = None
         self._config: dict | None = None
 
     # 文字
     def on_text(self, handler: Callable[[str, str], None]) -> None:
         """订阅识别出的每一句原文：handler(text, channel)，channel 是 mic / speaker。"""
         self._text_handlers.append(handler)
+
+    # 状态：插件页上的「连接 / 检测」那几行。fn() 返回 [{"name","state","text"}]，
+    # state 是 ok / warn / bad；会在后台线程里调用，可以联网，但别太慢（页面等它几秒）
+    def on_status(self, fn: Callable[[], list[dict]]) -> None:
+        self._status_fn = fn
 
     # 提示
     def notify(self, message: str) -> None:
@@ -264,6 +270,30 @@ class PluginHost:
 
     def loaded_ids(self) -> list[str]:
         return sorted(self._loaded)
+
+    def has_status(self, pid: str) -> bool:
+        item = self._loaded.get(pid)
+        return item is not None and item.api._status_fn is not None
+
+    def check_status(self, pid: str) -> list[dict]:
+        """让插件自查一次（连得上吗、检测到了吗）。没提供或出错返回空表，不抛异常。"""
+        item = self._loaded.get(pid)
+        fn = item.api._status_fn if item is not None else None
+        if fn is None:
+            return []
+        try:
+            rows = fn()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("插件 %s 自查出错：%s", pid, exc)
+            return [{"name": "自查", "state": "bad", "text": f"出错：{exc}"}]
+        out: list[dict] = []
+        for row in rows if isinstance(rows, list) else []:
+            if isinstance(row, dict):
+                state = str(row.get("state") or "ok")
+                out.append({"name": str(row.get("name") or ""),
+                            "state": state if state in ("ok", "warn", "bad") else "warn",
+                            "text": str(row.get("text") or "")})
+        return out
 
     # ---------- 分发 ----------
     def dispatch(self, name: str, payload: dict) -> None:

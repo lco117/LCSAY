@@ -21,6 +21,7 @@ from ...plugins import Manifest
 from ...update import Updater
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
+from ..theme import current_tokens
 from ..widgets.controls import Combo, ToggleSwitch
 from . import Page, PageSpec
 
@@ -28,6 +29,7 @@ from . import Page, PageSpec
 class PluginsPage(Page):
     catalog_ready = Signal(object, str)         # (清单, 出错原因)：从后台线程回到界面
     install_done = Signal(str, str)             # (插件 id, 出错原因；空 = 成功)
+    status_ready = Signal(str, object)          # (插件 id, 自查结果行)
 
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
@@ -38,6 +40,9 @@ class PluginsPage(Page):
         self._installing: set[str] = set()
         self.catalog_ready.connect(self._on_catalog)
         self.install_done.connect(self._on_installed)
+        self.status_ready.connect(self._on_status)
+        self._status_boxes: dict[str, QWidget] = {}
+        self._checking: set[str] = set()
         self.head = Card("插件", "插件是别人写好的小功能（比如点歌）。只会加载你打开了开关的；"
                          "来路不明的插件不要打开，它和本软件有一样的权限。", parent=self)
         form = FormBuilder(ctx, self.head.grid, self.head)
@@ -240,6 +245,7 @@ class PluginsPage(Page):
         host = self._host()
         if host is not None:
             host.load_enabled()
+        self.rebuild()                          # 载入后状态行才会出现
 
     def _card_for(self, m: Manifest, host) -> QWidget:
         title = f"{m.name}  {m.version}".strip()
@@ -254,10 +260,94 @@ class PluginsPage(Page):
         switch.setChecked(m.enabled)
         switch.toggled.connect(lambda on, pid=m.id: self._toggle(pid, on))
         card.grid.addWidget(switch, 0, 0, 1, 2)
+        row = 1
+        if m.enabled and not m.loaded:
+            note = QLabel(tr("已启用，但还没载入（点「重新扫描」，或开始录音后会载入）"), card)
+            note.setProperty("role", "hint")
+            card.grid.addWidget(note, row, 0, 1, 2)
+            row += 1
+        if host.has_status(m.id):
+            card.grid.addWidget(self._status_box(m.id, card), row, 0, 1, 2)
+            row += 1
+            self.check_status(m.id)
         values = host.read_config(m.id)
-        for row, field in enumerate(m.settings, start=1):
+        for field in m.settings:
             self._add_field(card, row, m.id, host, field, values)
+            row += 1
         return card
+
+    # ---------- 连接 / 检测状态 ----------
+    def _status_box(self, pid: str, parent: QWidget) -> QWidget:
+        """插件自查的结果：每项一行「● 名称　说明」，加一个重新检测的按钮。"""
+        box = QFrame(parent)
+        box.setProperty("role", "player")
+        column = QVBoxLayout(box)
+        column.setContentsMargins(14, 10, 14, 10)
+        column.setSpacing(6)
+        rows = QVBoxLayout()
+        rows.setSpacing(4)
+        rows.setObjectName("rows")
+        column.addLayout(rows)
+        again = QPushButton(tr("重新检测"), box)
+        again.setObjectName("PluginRecheck_" + pid)
+        again.clicked.connect(lambda _c=False, p=pid: self.check_status(p))
+        column.addWidget(again, 0, Qt.AlignmentFlag.AlignLeft)
+        box.setProperty("pid", pid)
+        box._rows = rows                        # type: ignore[attr-defined]
+        box._again = again                      # type: ignore[attr-defined]
+        self._fill_status(box, None)
+        self._status_boxes[pid] = box
+        return box
+
+    def _fill_status(self, box: QWidget, rows_data: list | None) -> None:
+        layout = box._rows                       # type: ignore[attr-defined]
+        while layout.count():
+            item = layout.takeAt(0)
+            if item is not None and item.widget() is not None:
+                item.widget().deleteLater()
+        if rows_data is None:
+            label = QLabel(tr("正在检测…"), box)
+            label.setProperty("role", "hint")
+            layout.addWidget(label)
+            return
+        t = current_tokens()
+        colors = {"ok": t.ok, "warn": t.warn, "bad": t.danger}
+        for row in rows_data:
+            label = QLabel(f'<span style="color:{colors.get(row["state"], t.dim)}">●</span> '
+                           f'<b>{row["name"]}</b>　{row["text"]}', box)
+            label.setWordWrap(True)
+            label.setTextFormat(Qt.TextFormat.RichText)
+            layout.addWidget(label)
+        if not rows_data:
+            label = QLabel(tr("这个插件没有可检测的项目"), box)
+            label.setProperty("role", "hint")
+            layout.addWidget(label)
+
+    def check_status(self, pid: str) -> None:
+        """后台让插件自查一次（可能要联网），结果回来后刷新那几行。"""
+        host = self._host()
+        box = self._status_boxes.get(pid)
+        if host is None or box is None or pid in self._checking:
+            return
+        self._checking.add(pid)
+        self._fill_status(box, None)
+        box._again.setEnabled(False)             # type: ignore[attr-defined]
+
+        def work() -> None:
+            self.status_ready.emit(pid, host.check_status(pid))
+
+        threading.Thread(target=work, name="plugin-status", daemon=True).start()
+
+    def _on_status(self, pid: str, rows: list) -> None:
+        self._checking.discard(pid)
+        box = self._status_boxes.get(pid)
+        if box is None:
+            return
+        try:
+            self._fill_status(box, rows)
+            box._again.setEnabled(True)          # type: ignore[attr-defined]
+        except RuntimeError:                     # 这张卡在检测期间已经被重建掉了
+            self._status_boxes.pop(pid, None)
 
     def _add_field(self, card: Card, row: int, pid: str, host, field: dict, values: dict) -> None:
         key = str(field["key"])

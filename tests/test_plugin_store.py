@@ -150,3 +150,39 @@ def test_entries_with_a_bad_shape_or_other_api_are_skipped(monkeypatch):
         {**good, "id": "y", "sha256": "zz"}, {**good, "id": "ok"}]}
     raw = json.dumps(catalog).encode()
     assert [e.id for e in plugin_store.parse_catalog(raw, sign_payload(raw, SECRET))] == ["ok"]
+
+
+def test_plugins_page_shows_status_rows_for_a_loaded_plugin(qtbot, tmp_path):
+    import json as _json
+    from types import SimpleNamespace
+
+    from PySide6.QtWidgets import QLabel
+
+    from lcsay.plugins import PluginHost
+    from lcsay.settings import Settings
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.plugins import PluginsPage
+
+    folder = tmp_path / "demo"
+    folder.mkdir()
+    (folder / "plugin.json").write_text(_json.dumps(
+        {"id": "demo", "name": "演示", "version": "1", "api": 1, "entry": "main.py"}),
+        encoding="utf-8")
+    (folder / "main.py").write_text(
+        "def register(api):\n"
+        "    api.on_status(lambda: [{'name': '连接', 'state': 'ok', 'text': '通了'}])\n",
+        encoding="utf-8")
+    host = PluginHost(root=tmp_path, enabled=lambda: {"demo"})
+    host.load_enabled()
+    ctx = AppContext(Settings(plugins_enabled="demo"))
+    ctx.engine = SimpleNamespace(plugins=host)
+    page = PluginsPage(ctx, next(p for p in PAGES if p.key == "plugins"))
+    qtbot.addWidget(page)
+    page.show()
+    qtbot.waitUntil(lambda: not page._checking, timeout=5000)
+    box = page._status_boxes["demo"]
+    texts = " ".join(label.text() for label in box.findChildren(QLabel))
+    assert "连接" in texts and "通了" in texts
+    assert box._again.isEnabled()
+    host.close()

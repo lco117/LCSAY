@@ -1967,5 +1967,9 @@
   "更新到 {v}": "Auf {v} aktualisieren",
   "已是最新": "Aktuell",
   "安装失败：{err}": "Installation fehlgeschlagen: {err}",
-  "已安装，到下面打开开关就能用": "Installiert. Schalte unten den Schalter ein, um es zu nutzen."
+  "已安装，到下面打开开关就能用": "Installiert. Schalte unten den Schalter ein, um es zu nutzen.",
+  "已启用，但还没载入（点「重新扫描」，或开始录音后会载入）": "Aktiviert, aber noch nicht geladen (auf „Neu scannen“ klicken oder Aufnahme starten)",
+  "重新检测": "Erneut prüfen",
+  "正在检测…": "Wird geprüft …",
+  "这个插件没有可检测的项目": "Dieses Plugin hat nichts zu prüfen"
 }
