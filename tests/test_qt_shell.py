@@ -297,6 +297,14 @@ def test_home_row_shows_tts_ms_only_when_the_line_was_read_aloud():
     assert spoken[tts] == "450 ms" and silent[tts] == ""
 
 
+@pytest.fixture(autouse=True)
+def _reset_wallpaper():
+    """背景图的开关是 theme 模块里的全局状态：测完要还原，别影响后面别的测试的版面。"""
+    yield
+    from lcsay.ui import theme
+    theme.set_wallpaper(False)
+
+
 def test_background_image_covers_sidebar_and_title_bar_unless_switched_off(window, tmp_path):
     """铺满整个窗口时，侧边栏和标题栏那里也看得到图（半透明底色透出）；关掉则只铺内容区。"""
     from PySide6.QtCore import QPoint
