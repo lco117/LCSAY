@@ -583,9 +583,8 @@ class SoundsPage(Page):
 
     def _seek(self, ident: str, fraction: float) -> None:
         """点或拖进度条：正在放的跳到那里，没在放的从那里开始放。"""
-        pad = self.ctx.soundpad() if self.ctx.soundpad is not None else None
-        if pad is not None:
-            pad.seek(ident, fraction)
+        # 第一次放之前播放器还没建：交给应用去建，别在这儿拿空对象
+        self.ctx.bridge.post("sound_seek", {"id": ident, "fraction": fraction})
 
     # ---------- 播放进度（图标换成暂停、进度条、时间） ----------
     def _tick(self) -> None:

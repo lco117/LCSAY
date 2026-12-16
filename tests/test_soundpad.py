@@ -193,6 +193,22 @@ def test_page_imports_lists_and_deletes(qtbot, tmp_path):
     assert not (soundpad.sounds_dir() / item["file"]).exists()
 
 
+def test_clicking_the_bar_before_any_play_goes_through_the_bridge(qtbot):
+    pytest.importorskip("PySide6")
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.sounds import SoundsPage
+
+    ctx = AppContext(Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}]))
+    posted: list = []
+    ctx.bridge.post = lambda name, data=None: posted.append((name, data))
+    assert ctx.soundpad is None                         # 还没放过：播放器没建
+    page = SoundsPage(ctx, next(p for p in PAGES if p.key == "sounds"))
+    qtbot.addWidget(page)
+    page._seek("a", 0.4)
+    assert posted == [("sound_seek", {"id": "a", "fraction": 0.4})]
+
+
 def test_reorder_moves_one_item_to_a_position():
     items = [{"id": c} for c in "abc"]
     assert [i["id"] for i in soundpad.reorder(items, "c", 0)] == ["c", "a", "b"]

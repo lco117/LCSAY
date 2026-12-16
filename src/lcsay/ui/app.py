@@ -304,6 +304,8 @@ class LcsayQtApp:
             self.soundpad().play(str(data.get("id") or ""))
         elif name == "sound_toggle":
             self.soundpad().toggle(str(data.get("id") or ""))
+        elif name == "sound_seek":
+            self.soundpad().seek(str(data.get("id") or ""), float(data.get("fraction") or 0.0))
         elif name == "sound_stop":
             self.soundpad().stop_all()
         elif name == "api_say":
