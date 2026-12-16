@@ -138,14 +138,16 @@ def since_ts(days: int, now: float | None = None) -> float:
 
 
 def group_by_room(sessions: list[dict]) -> list[dict]:
-    """同一个房间（世界）的会话挨在一起；组按最近一场排，组内新的在前。
+    """同一个房间（世界）的会话挨在一起；认出房间的组在前（按最近一场排），
+    没认出房间的归成最后一组「没认出房间」；组内都是新的在前。
 
-    每个会话多一个 `_group`：「房间名 · N 场」，没有房间名的归到「没认出房间」。
+    每个会话多一个 `_group`：「房间名 · N 场」。
     """
     groups: dict[str, list[dict]] = {}
     for item in sessions:
         groups.setdefault(str(item.get("world") or "").strip(), []).append(item)
-    ordered = sorted(groups.items(), key=lambda kv: -max(i["started"] for i in kv[1]))
+    ordered = sorted(groups.items(),
+                     key=lambda kv: (not kv[0], -max(i["started"] for i in kv[1])))
     out: list[dict] = []
     for name, items in ordered:
         title = name or tr("没认出房间")
