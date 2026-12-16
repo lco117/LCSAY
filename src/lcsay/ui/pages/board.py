@@ -175,8 +175,12 @@ class BoardPage(Page):
         self.seconds.setFixedWidth(110)
         self.seconds.setKeyboardTracking(False)
         self.seconds.valueChanged.connect(lambda v: self._set_field("seconds", float(v)))
-        form.add_row("每页停留", self.seconds, stretch=False)
+        start = form.grid.count()
+        form.add_row("翻页间隔", self.seconds, stretch=False)
+        self._seconds_rows = form.widgets_since(start)       # 只有一页的看板不翻页，这一项藏起来
         form.spin("board_resume_s", "说完话后自动恢复", 3, 600, 1, unit="秒")
+        form.spin("board_refresh_s", "内容变化最快几秒刷新一次", 1, 30, 0.5, unit="秒")
+        form.spin("board_keepalive_s", "内容不变时几秒重发一次", 1, 30, 0.5, unit="秒")
         self.bar_box = Combo(options)
         for key, sample in _BAR_NAMES.items():
             self.bar_box.addItem(sample, key)
@@ -250,6 +254,8 @@ class BoardPage(Page):
         if item is None:
             return
         pages = len(item["pages"])
+        for widget in self._seconds_rows:
+            widget.setVisible(pages > 1)
         self.page_label.setText(tr("第 {n} / {total} 页", n=self.page_index + 1, total=pages))
         self.prev_button.setEnabled(self.page_index > 0)
         self.next_button.setEnabled(self.page_index < pages - 1)

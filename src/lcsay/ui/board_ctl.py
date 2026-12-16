@@ -13,10 +13,6 @@ from ..settings import LANG_LABELS
 from .context import AppContext
 
 TICK_MS = 1000
-REFRESH_S = 3.0          # 内容在变（时间、进度条）时最快多久换一次
-KEEPALIVE_S = 10.0       # 内容没变也要重发，不然气泡过一会儿就消失
-
-
 WEEKDAYS = ("周日", "周一", "周二", "周三", "周四", "周五", "周六")
 
 
@@ -114,8 +110,10 @@ class BoardController(QObject):
             self._clear()
             return
         waited = now - self._sent_at
-        changed = text != self._shown and (not self._shown or waited >= REFRESH_S)
-        if (changed or waited >= KEEPALIVE_S) and engine.show_board(text):
+        refresh = float(s.board_refresh_s)
+        keepalive = max(refresh, float(s.board_keepalive_s))   # 重发不会比换内容还勤
+        changed = text != self._shown and (not self._shown or waited >= refresh)
+        if (changed or waited >= keepalive) and engine.show_board(text):
             self._shown, self._sent_at = text, now
 
     def stop(self) -> None:

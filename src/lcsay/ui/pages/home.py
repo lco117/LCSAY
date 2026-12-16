@@ -78,19 +78,20 @@ log = logging.getLogger("ui.home")
 CAPTION_IDLE = "按热键开始说话；字幕会在这里和屏幕底部同时出现"
 
 
-COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译", "chatbox")
+COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译", "TTS", "chatbox")
 #: (宽度, 是否拉伸, 对齐)
 COLUMN_LAYOUT = ((78, False, "left"), (130, False, "center"), (300, True, "left"),
                  (300, True, "left"), (68, False, "right"), (68, False, "right"),
-                 (88, False, "center"))
+                 (68, False, "right"), (88, False, "center"))
 _ALIGN = {"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHCenter,
           "right": Qt.AlignmentFlag.AlignRight}
 
 
 def row_values(item: dict) -> tuple[str, ...]:
-    """一条记录在表格里的七格文字。"""
+    """一条记录在表格里的八格文字。"""
     stt = item.get("stt_ms")
     tr_ms = item.get("translate_ms")
+    tts_ms = item.get("tts_ms")
     channel = str(item.get("channel") or "mic")
     source = tr(CHANNEL_LABELS.get(channel, "麦克风"))
     if item.get("speaker"):
@@ -103,6 +104,7 @@ def row_values(item: dict) -> tuple[str, ...]:
         (item.get("dst") or "—").replace("\n", " / "),     # 双语的两行
         f"{int(stt)} ms" if stt else "—",
         f"{int(tr_ms)} ms" if tr_ms else "—",
+        f"{int(tts_ms)} ms" if tts_ms else "",           # 没朗读的行这格留空
         # 屏幕文字不走 chatbox，这一列对它没有意义
         "—" if channel != "mic" else _chatbox_badge(item.get("chatbox")),
     )

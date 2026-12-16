@@ -25,6 +25,8 @@ class SessionStore(QObject):
         self.items: list[dict] = []
         #: 历史句号 → 说话人。认人和翻译谁先回来不一定
         self._speakers: dict[int, str] = {}
+        #: 历史句号 → 朗读耗时（毫秒）。朗读和发布谁先好不一定
+        self._tts_ms: dict[int, int] = {}
         self.caption: tuple[str, str] = ("", "")
         engine_event = getattr(bridge, "engine_event", None)
         if engine_event is not None:
@@ -34,12 +36,15 @@ class SessionStore(QObject):
         item = dict(item or {})
         if item.get("line") in self._speakers:
             item["speaker"] = self._speakers[item["line"]]
+        if item.get("line") in self._tts_ms:
+            item["tts_ms"] = self._tts_ms[item["line"]]
         self.items.append(item)
         self.added.emit(item)
 
     def clear(self) -> None:
         self.items = []
         self._speakers = {}
+        self._tts_ms = {}
         self.cleared.emit()
 
     def set_caption(self, stable: str, tentative: str = "", final: bool = False) -> None:
@@ -59,6 +64,14 @@ class SessionStore(QObject):
                 if line and item.get("line") == line:
                     item["speaker"] = label
                     self.relabelled.emit(item)
+        elif name == "tts_timed":
+            line = int(data.get("line") or 0)
+            if line:
+                self._tts_ms[line] = int(data.get("ms") or 0)
+                for item in self.items:
+                    if item.get("line") == line:
+                        item["tts_ms"] = self._tts_ms[line]
+                        self.relabelled.emit(item)
         elif name == "caption":
             self.set_caption(str(data.get("stable") or ""), str(data.get("tentative") or ""),
                              bool(data.get("final")))

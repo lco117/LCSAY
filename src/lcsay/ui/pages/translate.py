@@ -36,7 +36,6 @@ from ..forms import AutoOption, Card, FormBuilder, hbox, lang_options, with_help
 from ..widgets.controls import Combo
 from ..widgets.model_files import delete_button, move_button, path_label, path_row, show_path
 from ..widgets.search_popup import SearchCombo
-from ..widgets.segment_row import SegmentRow
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.translate")
@@ -57,16 +56,6 @@ def quant_label(key: str) -> str:
     info = LOCAL_QUANTS.get(key) or LOCAL_QUANTS["standard"]
     return tr("{label}（{size}，显存约 {vram}）", label=tr(info["label"]),
               size=info["size_text"], vram=info["vram_text"])
-
-
-#: VRChat 气泡里放什么：(键, 按钮文字, 选中后下面那行例子)
-FORMATS = (
-    ("both", "译文 (原文)", "气泡里是：こんにちは (你好)"),
-    ("translation", "只发译文", "气泡里是：こんにちは"),
-    ("source_first", "原文 (译文)", "气泡里是：你好 (こんにちは)"),
-    ("original", "只发原文",
-     "气泡里是：你好。我说的话不翻译、不发给翻译服务，双语也不生效；扬声器通道和屏幕翻译照常翻译。"),
-)
 
 
 class TranslatePage(Page):
@@ -148,23 +137,7 @@ class TranslatePage(Page):
         card = Card("发送节奏", parent=self)
         form = FormBuilder(ctx, card.grid, card)
         form.spin("concurrency", "同时翻译几句（并发）", 1, 4, 1, unit="句")
-        form.hint("说话快、字多时调大，翻译就不容易排队；设成 1 是一句翻完再翻下一句。")
-        form.spin("batch_sentences", "一条气泡最多放几句（并条）", 1, 5, 1, unit="句")
-        form.hint("和上面的并发是两回事：这个只管发出去的气泡里一次放几句，互不限制。")
-        form.spin("merge_below_chars", "短句并条上限", 0, 200, 10, unit="字")
-        form.hint("上一条不到这个字数，下一句就接着放进同一条气泡；字太多读不完时调小。")
-        form.spin("min_interval_s", "单条最短停留", 0.5, 30, 0.5, unit="秒")
         form.spin("timeout_s", "请求超时", 2, 60, 1, unit="秒")
-        self.body.addWidget(card)
-
-        card = Card("译文格式", parent=self)
-        form = FormBuilder(ctx, card.grid, card)
-        self.format_row = SegmentRow([(key, tr(label)) for key, label, _example in FORMATS], card)
-        self.format_row.picked.connect(self._on_format)
-        form.add_full(self.format_row)
-        self.format_example = form.hint("")
-        form.hint("剪贴板选「译文 + 原文」时，也按这里的先后顺序排。")
-        self._show_format()
         self.body.addWidget(card)
         note = QLabel(tr("默认接口免费、不用填任何东西；要用自己的网关，翻译引擎选「OpenAI 兼容端点」。"),  # noqa: E501
                       self)
@@ -174,7 +147,6 @@ class TranslatePage(Page):
         self.body.addStretch(1)
 
         ctx.bridge.engine_event.connect(self._on_engine_event)
-        ctx.scene_applied.connect(self._show_format)
         self._apply_local_visibility()
         self._refresh_mt_local_labels()
 
@@ -189,31 +161,6 @@ class TranslatePage(Page):
     def _show_second(self, _key: str = "") -> None:
         for widget in self._second_rows:
             widget.setVisible(bool(self.ctx.settings.second_lang_enabled))
-
-    # ---------- 译文格式 ----------
-    def _on_format(self, key: str) -> None:
-        s = self.ctx.settings
-        changed = {"translate_enabled": key != "original"}
-        if key != "original":                   # 只发原文时留着原来的格式，切回来还是它
-            changed["show_source"] = key != "translation"
-            changed["source_first"] = key == "source_first"
-        for name, value in changed.items():
-            setattr(s, name, value)
-        self.ctx.schedule_save()
-        for name in changed:
-            self.ctx.settings_changed.emit(name)
-        self._show_format()
-
-    def _show_format(self) -> None:
-        s = self.ctx.settings
-        if not s.translate_enabled:
-            key = "original"
-        elif not s.show_source:
-            key = "translation"
-        else:
-            key = "source_first" if s.source_first else "both"
-        self.format_row.select(key)
-        self.format_example.setText(tr(next(e for k, _label, e in FORMATS if k == key)))
 
     # ---------- DeepL / Google ----------
     def _build_service_rows(self, form: FormBuilder,

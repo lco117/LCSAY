@@ -144,7 +144,7 @@ class Engine(
             on_failed=self._on_translate_failed,
             on_untranslated=self._on_untranslated,
             on_idle=lambda: self._typing(False),
-            on_translated=lambda dst: self.tts.say(dst),
+            on_translated=lambda dst, line=None: self.tts.say(dst, line),
             on_speech_failed=lambda: self.emit(
                 "tts_error", {"message": tr("这句没翻出来，没有朗读")}),
             on_skipped=lambda: self.emit("info", {"message": tr("按规则，这句没有发送")}),

@@ -45,7 +45,6 @@ from .settings import SERVICE_ENGINES
 
 log = logging.getLogger("incr")
 
-MIN_HOLD_S = 3.0            # 气泡里一条最少停这么久
 FULL_PAGE_CHARS = 140       # 到这个字数算「长条」，停满 page_hold_s
 
 #: 出口回这个值表示「气泡正被手动修正，这条先别发」
@@ -186,17 +185,21 @@ class IncrementalTranslator:
         self._lane_pending = dict.fromkeys(LANES, 0)
         self._results: dict[str, dict] = {lane: {} for lane in LANES}
         self._inflight = 0
-        self._say: dict[int, str] = {}        # 麦克风道：order -> 译文（失败的是空串）
+        # 麦克风道：order -> (译文, 句号)；失败的译文是空串
+        self._say: dict[int, tuple[str, object]] = {}
         self._say_next = 0
 
-    def _say_locked(self, order: int, dst: str) -> None:
-        self._say[order] = dst
+    def _say_locked(self, order: int, dst: str, line: object = None) -> None:
+        self._say[order] = (dst, line)
         while self._say_next in self._say:
-            text = self._say.pop(self._say_next)
+            text, said_line = self._say.pop(self._say_next)
             self._say_next += 1
             if text and self.on_translated is not None:
                 try:
-                    self.on_translated(text)
+                    if said_line:
+                        self.on_translated(text, said_line)     # 带句号：界面「TTS」列要对上这一行
+                    else:
+                        self.on_translated(text)
                 except Exception:  # noqa: BLE001
                     pass
 
@@ -417,7 +420,8 @@ class IncrementalTranslator:
         with self._cv:
             if stop is not self._stop:
                 return                            # 会话已经换了：结果作废
-            self._say_locked(item.order, dst)     # 空串也要报，后面的句子在排它
+            # 空串也要报，后面的句子在排它
+            self._say_locked(item.order, dst, (item.meta or {}).get("line"))
             self._inflight = max(0, self._inflight - 1)
             self._cv.notify_all()
         if not dst and not skipped and self.on_speech_failed is not None:
@@ -514,7 +518,8 @@ class IncrementalTranslator:
                     self._results[_lane(item.channel)][item.order] = (
                         dst, src, metrics, item.channel)
                 if _lane(item.channel) == "mic" and item.speech is None:
-                    self._say_locked(item.order, "" if item.silent else said)
+                    self._say_locked(item.order, "" if item.silent else said,
+                                     (item.meta or {}).get("line"))
                 self._cv.notify_all()
             # 回调放在锁外：出口可能同步进到引擎/界面，别在持锁时回调
             if pair is _SKIPPED and self.on_skipped is not None:
@@ -912,11 +917,11 @@ class IncrementalTranslator:
 
     @staticmethod
     def _hold_for(text: str, floor: float, full: float) -> float:
-        """这一条在气泡里要停多久：3 秒起，越长停越久，满一页（约 140 字）停 `full` 秒；
-        不短于配置的最短停留。"""
-        full = max(MIN_HOLD_S, full)
+        """这一条在气泡里要停多久：从配置的最短停留 `floor` 起，越长停越久，
+        满一页（约 140 字）停 `full` 秒；`full` 比最短停留还小就一律停最短停留。"""
+        full = max(floor, full)
         ratio = min(1.0, len(text) / FULL_PAGE_CHARS)
-        return max(MIN_HOLD_S + (full - MIN_HOLD_S) * ratio, floor)
+        return floor + (full - floor) * ratio
 
     # ---------- 观测 ----------
     def snapshot(self) -> dict:

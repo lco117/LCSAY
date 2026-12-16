@@ -615,6 +615,8 @@ class Settings:
     boards: list = field(default_factory=list)
     board_current: str = ""
     board_resume_s: float = 15.0          # 说话翻译结束后多久换回看板
+    board_refresh_s: float = 3.0          # 内容在变（时间、进度条）时最快多久换一次
+    board_keepalive_s: float = 5.0        # 内容没变也重发的间隔，不然气泡会自己消失
 
     # ---- 场景（见 scenes.py）：存下来的几套设置，和现在用着哪一套 ----
     scenes: list = field(default_factory=list)
@@ -735,6 +737,7 @@ class Settings:
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
     history_group_rooms: bool = False    # 卡片视图按房间（世界）归类，而不是按日期
+    history_col_widths: list = field(default_factory=list)   # 列表视图各列宽；0 / 缺 = 默认
     playback_volume: float = 1.0
     speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
     speaker_id_all: bool = True            # 太短的、多人混在一起的句子也切开、也标
@@ -917,6 +920,9 @@ class Settings:
     # ---- 外观 ----
     theme: str = "dark"              # dark | light（跟随系统时存的是当前解析出的那个）
     bg_image: str = ""                # 主窗口背景图片路径，空 = 纯色
+    bg_side_opacity: int = 60          # 铺满窗口时，侧边栏 / 标题栏 / 状态条底色的不透明度（%）
+    bg_card_opacity: int = 100         # 有背景图时，卡片底色的不透明度（%），100 = 不透出图
+    bg_cover_all: bool = True          # 背景图也铺到侧边栏、标题栏和状态条；关了只铺内容区
     bg_dim: int = 85                   # 背景图上盖的主题底色浓度（%），越大越看不清图
     theme_follow_system: bool = False   # 外观主题跟随 Windows 的深色/浅色
     accent: str = ""                 # 强调色 #rrggbb（palette.ACCENTS 里的）；"" = 默认蓝
@@ -1076,6 +1082,8 @@ class Settings:
         if board.find(self.boards, str(self.board_current)) is None:
             self.board_current = self.boards[0]["id"] if self.boards else ""
         self.board_resume_s = _clampf(self.board_resume_s, 3.0, 600.0)
+        self.board_refresh_s = _clampf(self.board_refresh_s, 1.0, 30.0)
+        self.board_keepalive_s = _clampf(self.board_keepalive_s, 1.0, 30.0)
         self.scenes = scenes.clean(self.scenes)
         if scenes.find(self.scenes, str(self.scene_current)) is None:
             self.scene_current = ""
@@ -1092,6 +1100,9 @@ class Settings:
             self.theme = "dark"
         if self.history_view not in ("cards", "rows"):
             self.history_view = "cards"
+        widths = self.history_col_widths if isinstance(self.history_col_widths, list) else []
+        self.history_col_widths = [max(0, min(600, int(w))) if isinstance(w, (int, float)) else 0
+                                   for w in widths[:12]]
         from .i18n import LANGUAGES
 
         if self.ui_lang not in dict(LANGUAGES):
@@ -1280,6 +1291,8 @@ class Settings:
         self.history_keep_days = _clamp(self.history_keep_days, 0, 3650)
         self.unnamed_voices_keep_days = _clamp(self.unnamed_voices_keep_days, 0, 3650)
         self.bg_dim = _clamp(self.bg_dim, 40, 100)
+        self.bg_side_opacity = _clamp(self.bg_side_opacity, 0, 100)
+        self.bg_card_opacity = _clamp(self.bg_card_opacity, 0, 100)
         self.history_max_gb = _clampf(self.history_max_gb, 0.1, 200.0)
         self.playback_device = str(self.playback_device or "")
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)

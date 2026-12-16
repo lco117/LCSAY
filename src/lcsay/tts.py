@@ -76,6 +76,7 @@ class TtsService:
         self._generation = 0
         self._closed = False
         self._warned_lang = ""
+        self._timing: tuple[int | None, float] = (None, 0.0)   # (这句的句号, 开始合成的时刻)
         #: (状态, 细节)：off / starting / ok / no_cable / loop / error
         self.status: tuple[str, str] = ("off", "")
 
@@ -99,11 +100,12 @@ class TtsService:
                 self._thread = threading.Thread(target=self._run, name="tts", daemon=True)
                 self._thread.start()
 
-    def say(self, text: str) -> None:
+    def say(self, text: str, line: int | None = None) -> None:
+        """`line` 是这句在会话记录里的句号：合成好开口时按它回报耗时（界面「TTS」列）。"""
         text = (text or "").strip()
         # 纯符号、表情没什么可读的，在线引擎还会把它们念成怪音
         if any(ch.isalnum() for ch in text) and self.enabled:
-            self._jobs.put(("say", text, self._generation))
+            self._jobs.put(("say", text, self._generation, line))
             self.sync()
 
     def test(self) -> None:
@@ -227,13 +229,14 @@ class TtsService:
                     log.warning("朗读线程出错：%s", exc, exc_info=True)
                     time.sleep(POLL_S)
                     continue
-                kind, text, generation = job
+                kind, text, generation, *rest = job
                 if kind == "quit":
                     break
                 if generation != self._generation or not self.enabled:
                     continue
                 try:
                     if kind == "say":
+                        self._timing = (rest[0] if rest else None, time.monotonic())
                         self._speak(text, generation)
                     else:
                         self._run_test()
@@ -310,6 +313,8 @@ class TtsService:
             if held:
                 pcm = np.concatenate(held)
                 self.apply_volume()
+                if not played:
+                    self._report_timing()
                 route.mixer.say(pcm, route.monitoring, bool(self._settings().tts_to_others))
                 played.append(True)
                 held, size = [], 0
@@ -326,6 +331,13 @@ class TtsService:
                 flush()
         if generation == self._generation:
             flush()
+
+    def _report_timing(self) -> None:
+        """这句第一声送进混音器时，把从开始合成到开口的耗时报给界面。"""
+        line, began = self._timing
+        self._timing = (None, 0.0)
+        if line:
+            self._emit("tts_timed", {"line": line, "ms": round((time.monotonic() - began) * 1000)})
 
     def _run_test(self) -> None:
         route = self._route

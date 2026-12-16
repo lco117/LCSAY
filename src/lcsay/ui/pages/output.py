@@ -18,7 +18,17 @@ from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import fill_output_combo, output_combo
 from ..widgets.local_api_card import LocalApiCard
+from ..widgets.segment_row import SegmentRow
 from . import Page, PageSpec
+
+#: VRChat 气泡里放什么：(键, 按钮文字, 选中后下面那行例子)
+FORMATS = (
+    ("both", "译文 (原文)", "气泡里是：こんにちは (你好)"),
+    ("translation", "只发译文", "气泡里是：こんにちは"),
+    ("source_first", "原文 (译文)", "气泡里是：你好 (こんにちは)"),
+    ("original", "只发原文",
+     "气泡里是：你好。我说的话不翻译、不发给翻译服务，双语也不生效；扬声器通道和屏幕翻译照常翻译。"),
+)
 
 
 class OutputPage(Page):
@@ -36,16 +46,37 @@ class OutputPage(Page):
         self.osc_guide_btn.clicked.connect(self._open_osc_guide)
         form.add_row("OSC 地址 / 端口",
                      hbox(host, QLabel(":"), port, 12, self.osc_guide_btn, -1))
-        form.check("play_sound", "发送时播放提示音")
-        form.spin("chunk_limit", "单条字符上限", 20, 144, 4, unit="字")
-        page_max = form.spin("page_max", None, 1, 40, 1, width=96, unit="页")
-        dwell = form.spin("page_hold_s", None, 3, 30, 0.5, width=96, unit="秒")
-        form.add_row("翻页上限 / 长条停留", hbox(page_max, dwell, -1))
-        form.combo("separator", "句间分隔", [(key, SEP_LABELS[key]) for key in SEP_ORDER],
-                   width=260)
         self.anchors["osc"] = card
         form.hint("VRChat 里要先打开 OSC。",
                   more='VRChat 侧要开：动作菜单（按 R）→ 选项 → OSC → 开启（英文界面叫 Action Menu → Options → OSC → Enabled）。气泡单条硬限 144 字符。')  # noqa: E501
+        self.body.addWidget(card)
+
+        # ---- 发什么：一条气泡里放哪些内容 ----
+        card = Card("气泡里发什么", parent=self)
+        form = self._form(card)
+        self.format_row = SegmentRow([(key, tr(label)) for key, label, _example in FORMATS], card)
+        self.format_row.picked.connect(self._on_format)
+        form.add_full(self.format_row)
+        self.format_example = form.hint("")
+        form.hint("剪贴板选「译文 + 原文」时，也按这里的先后顺序排。")
+        form.combo("separator", "句间分隔", [(key, SEP_LABELS[key]) for key in SEP_ORDER],
+                   width=260)
+        form.check("play_sound", "发送时播放提示音")
+        self._show_format()
+        self.ctx.scene_applied.connect(self._show_format)
+        self.body.addWidget(card)
+
+        # ---- 怎么发：翻好的句子怎么拼成气泡、停多久 ----
+        card = Card("气泡怎么拼、停多久", parent=self)
+        form = self._form(card)
+        form.spin("batch_sentences", "一条气泡最多放几句（并条）", 1, 5, 1, unit="句")
+        form.spin("merge_below_chars", "短句并条上限", 0, 200, 10, unit="字")
+        form.spin("chunk_limit", "单条字符上限", 20, 144, 4, unit="字")
+        form.spin("page_max", "翻页上限", 1, 40, 1, unit="页")
+        short = form.spin("min_interval_s", None, 0.5, 30, 0.5, width=96, unit="秒")
+        full = form.spin("page_hold_s", None, 3, 30, 0.5, width=96, unit="秒")
+        form.add_row("气泡停留（短条 → 满页）",
+                     hbox(short, QLabel("→"), full, -1))
         self.body.addWidget(card)
 
         # ---- 剪贴板 ----
@@ -103,6 +134,31 @@ class OutputPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         self.forms.append(form)
         return form
+
+    # ---------- 译文格式 ----------
+    def _on_format(self, key: str) -> None:
+        s = self.ctx.settings
+        changed = {"translate_enabled": key != "original"}
+        if key != "original":                   # 只发原文时留着原来的格式，切回来还是它
+            changed["show_source"] = key != "translation"
+            changed["source_first"] = key == "source_first"
+        for name, value in changed.items():
+            setattr(s, name, value)
+        self.ctx.schedule_save()
+        for name in changed:
+            self.ctx.settings_changed.emit(name)
+        self._show_format()
+
+    def _show_format(self) -> None:
+        s = self.ctx.settings
+        if not s.translate_enabled:
+            key = "original"
+        elif not s.show_source:
+            key = "translation"
+        else:
+            key = "source_first" if s.source_first else "both"
+        self.format_row.select(key)
+        self.format_example.setText(tr(next(e for k, _label, e in FORMATS if k == key)))
 
     def on_shown(self) -> None:
         fill_output_combo(self.ctx, self.output_device)     # 插拔过设备也跟上

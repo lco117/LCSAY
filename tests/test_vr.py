@@ -668,7 +668,7 @@ def test_combo_popup_can_be_picked(window, ctx, qtbot):
     mirror.enter()
     qtbot.wait(20)
     page = window.current_page
-    combo = page.forms[1].widgets["clipboard_mode"]
+    combo = next(f for f in page.forms if "clipboard_mode" in f.widgets).widgets["clipboard_mode"]
     assert isinstance(combo, QComboBox)
     page.scroll_area.ensureWidgetVisible(combo)
     qtbot.wait(20)
