@@ -113,8 +113,10 @@ For an "AFK" note, the song you are playing or your PC specs, turn on the switch
 write line by line below it and drag to reorder.
 
 - **Insert variables** with the `{ }` button at the end of a line: time (clock, date, time away, time online, countdown),
-  music now playing (title, artist, position, progress bar), PC status (CPU, memory, GPU load and model, GPU temperature),
+  music now playing (title, artist, position, progress bar), PC status (CPU model and load, memory, GPU load and model, GPU temperature),
   VRChat / LCSAY (world name, players, both languages, sentences today) and a divider line.
+  Date and time can be used in parts (year, month, day, hour, minute, second, weekday, 12-hour clock). With a [plugin](#plugins) that adds board variables, the insert menu gets a "Plugins" submenu.
+  When the player reports no position (NetEase Cloud Music, for example), the app estimates the elapsed time and looks up the song length on NetEase to draw the bar; on single-track repeat it starts counting again (it cannot see you dragging the player's bar, so it is an estimate).
 - **Character and line warnings**: the counter shows the real length; past 144 it says how much is over, and the excess is not sent. VRChat shows at most 9 lines, and word wrap counts, so from about 7 lines the page shows "about N/9 lines"; lines beyond 9 are not displayed (the line count is an estimate, the game font is not monospaced).
 - **Translate this line**: the button at the end of a line lets you pick a language and puts the translation on the next line; variables like `{time}` are kept as they are.
 - **Unavailable values show `—`**, for example the title when nothing is playing, or GPU temperature on non-NVIDIA cards.
@@ -191,10 +193,12 @@ translation.
 
 ### UI and themes
 
-sixteen pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
+seventeen pages in the left sidebar: **Home, History, Statistics**; under "Recognize & translate" **Speech
 recognition, Speaker channel, Interpreter, Hotwords, Screen translation, Translation service**; under "Display & send"
-**Send & overlay, Readings, VR headset, Desktop pet, Sound pack**; under "App" **Log, General & about**. It collapses to icons. Dark and light themes, toggled in the title bar,
-dark by default.
+**Send & overlay, Bubble board, Readings, VR headset, Desktop pet, Sound pack**; under "App" **Plugins, Log, General & about**. It collapses to icons. Dark and light themes, toggled in the title bar,
+dark by default; "General & about → Theme" also has "Follow system", which switches with Windows.
+
+**Background image:** pick one under "General & about → Window background image"; it is shared by all pages. "Background dim" sets how dark the picture is; "Sidebar and title bar opacity" and "Card opacity" set how much picture shows through those surfaces (smaller = clearer picture, harder text). Turn off "Also cover the sidebar and title bar" to cover only the content area.
 
 Dark:
 
@@ -261,6 +265,8 @@ Scrolling to the top of a session loads older lines. Open one to read it as a ch
 the right and the speaker channel on the left. The icon button at the top right hides and shows
 the people panel. Screen translation results are not logged.
 
+**Group by room:** cards and list can both be grouped by room (switch in the filter row): sessions of the same room sit together with a room-name row at each change; rooms that were recognized come first, unrecognized ones last, newest first inside each group. List column widths can be dragged.
+
 **Session analysis:** open a session and use the two buttons at the top. "Talk share and timeline…" shows how long each person spoke, how long several people talked at once, and jumps to a sentence when you click its block on the timeline. "Voiceprint map and samples…" plots each person's voiceprint on a plane (closer = more similar voice) and lists sample quality: samples that are too short or may contain another person or noise are flagged and can be removed. The map can also be opened from the top of the voiceprint library page.
 
 **Export and import:** the “···” menu in the title row has “Import sessions”, “Export all sessions” and “Select sessions to export” (tick cards, then “Export selected”); the “···” on a single card exports just that session. The export is one `.lcsay.zip` with every line (source and translation) and a readable transcript; “Also export recordings” adds the audio of each line. Voiceprints are never included, and imported people have names only.
@@ -281,6 +287,7 @@ With speaker identification on:
   lines are labelled too: short ones only match already numbered voices (otherwise left blank), mixed ones are
   split and every voice recognized is listed. Turn off “Also split and label very short or multi-speaker
   sentences” if you don't want that.
+- With the room list on, you can pick a player from the room when naming a voice; "Keep unnamed voices for N days" cleans up the rest automatically.
 - Naming a voice puts it in the voice library, so later sessions recognize it. Use “Merge into…”
   when two numbers are the same person.
 - With line audio saved, mixed lines are cut into single-voice parts. Press the two-people button
@@ -376,10 +383,25 @@ The page starts empty; no sounds are bundled. Drop audio files (wav / mp3 / flac
 on the dashed box or click it. Files are copied into the data folder. Each row has play / pause, progress, its own
 volume, a drag handle for ordering, click-to-rename, and a "…" menu for the hotkey and delete. One clip plays at a
 time. "Play to" prefers VB-CABLE so the other side hears it; "Play to me too" is on by default. "Match loudness"
-evens out clips at playback without changing files. Stop-all defaults to `Shift+Alt+Z`. Sounds belong to their
+evens out clips at playback without changing files. Stop-all defaults to `Shift+Alt+Z`. The progress bar works like a video site's: the knob is always visible and hovering shows the time; you can click or drag the bar of a clip that is not playing yet and it starts from there. Audio written to VB-CABLE now uses small 10 ms blocks with low latency, and monitoring uses small blocks too, so the other side hears fewer stutters; callbacks that arrive too late are written to the log. Sounds belong to their
 authors; check the license before using them.
 
 ![Sound pack](assets/ui-dark-sounds-en.png)
+
+### Plugins
+
+The **Plugins** page is in the "App" group. A plugin is a small add-on written by someone else, such as "Song request": when someone (or you) says "play xxx", it searches NetEase Cloud Music or Spotify and plays it. The page has two cards:
+
+- **Installed:** one row per plugin with name, version, description and an on/off switch. Click a row to open its details: a horizontal "Connection & checks" strip (for example whether NetEase search works and whether the client is installed, with "Re-check") and the plugin's own settings; "Back" is at the top left. Only plugins you switch on are loaded, and they load right after startup, not at the first recording.
+- **Official plugins:** the latest list is fetched when you open the page, and a plugin is downloaded only when you click "Install"; switch it on afterwards. The list and the packages go through the same dual-signature check as app updates and nothing is installed if it fails.
+
+The three icon buttons at the top right are: open the plugins folder, rescan, refresh official plugins; the "?" next to the title explains the page. Your own plugins go into the `plugins` folder in the data directory (rules in the [official plugins repository](https://github.com/lco117/lcsay-plugins)).
+
+**A plugin has the same permissions as this app; never switch on one from an unknown source.**
+
+![Plugins page](assets/ui-dark-plugins.png)
+
+With "Song request" installed, the board's "Insert variable" menu gets "Plugins → Song request": song title, artist, previous / current / next lyric line (for any song NetEase is playing). The playback position is an estimate; if lyrics are off, adjust "Lyric time offset" in the plugin's settings.
 
 ### Local API
 

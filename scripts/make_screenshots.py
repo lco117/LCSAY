@@ -75,7 +75,7 @@ SHOTS = {
              ("ocr", "ui-dark-ocr.png"), ("vr", "ui-dark-vr.png"),
              ("speaker", "ui-dark-speaker.png"), ("interpret", "ui-dark-interpret.png"),
              ("sounds", "ui-dark-sounds.png"), ("pet", "ui-dark-pet.png"),
-             ("board", "ui-dark-board.png")],
+             ("board", "ui-dark-board.png"), ("plugins", "ui-dark-plugins.png")],
     "light": [("home", "ui-light.png"), ("home", "ui-light-table.png"),
               ("stats", "ui-light-stats.png"), ("asr", "ui-light-asr.png"),
               ("output", "ui-light-output.png"), ("about", "ui-light-model.png")],
@@ -228,6 +228,18 @@ BOARD_VALUES = {"song": "Night Drive", "artist": "Sample Band", "song_time": "1:
                 "gpu_name": "RTX 4070", "gpu_temp": "64℃"}
 
 
+def _seed_plugin(shell, home: Path) -> None:
+    """插件页的截图：把兄弟仓库里的点歌装进临时目录并启用；官方清单不联网。"""
+    import shutil
+
+    source = ROOT.parent / "lcsay-plugins" / "songrequest"
+    host = shell.ctx.engine.plugins
+    target = host.root() / "songrequest"
+    if source.is_dir() and not target.exists():
+        shutil.copytree(source, target, ignore=shutil.ignore_patterns("tests", "__pycache__"))
+    shell.ctx.settings.plugins_enabled = "songrequest"
+
+
 def _seed_board(ctx, lang: str) -> None:
     from lcsay import board
 
@@ -360,7 +372,13 @@ def main() -> int:
 
     def page(key: str, live: bool = False) -> None:
         shell.ctx.settings.board_enabled = key == "board"      # 只在这一页开着
+        if key == "plugins":            # 装一个点歌（复制仓库里的，不联网查官方清单）
+            _seed_plugin(shell, home)
         window.show_page_key(key)
+        if key == "plugins":            # 官方清单不联网：用空的，别让网络状况进截图
+            plugins = window.current_page
+            plugins._catalog, plugins._catalog_error, plugins._fetching = [], "", False
+            plugins.rebuild()
         shell.ctx.flash("")             # 截图里不要出现本机环境的提示
         if key == "home":               # live：气泡里正在出字；否则停着上一条发出去的
             assert shell.ctx.session is not None
