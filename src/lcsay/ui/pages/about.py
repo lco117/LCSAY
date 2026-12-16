@@ -294,9 +294,17 @@ class AboutPage(Page):
         clear.clicked.connect(lambda: self._set_background(""))
         holder = QWidget(card)
         holder.setLayout(hbox(pick, clear, -1))
-        form.add_row("背景图片", holder)
-        form.slider("bg_dim", "背景遮罩", 40, 100, 5, lambda v: f"{v:.0f}%",
+        form.add_row("窗口背景图片", holder)
+        form.hint("所有页面共用这一张图，不是只改当前页。")
+        form.check("bg_cover_all", "背景图也铺到侧边栏和标题栏",
+                   on_change=lambda _v: self.ctx.settings_changed.emit("bg_cover_all"))
+        form.slider("bg_dim", "背景图遮罩", 40, 100, 5, lambda v: f"{v:.0f}%",
                     on_change=lambda _v: self.ctx.settings_changed.emit("bg_dim"))
+        form.hint("遮罩管图本身压多暗；下面两项管侧边栏、标题栏和卡片的底色透出多少图，越小图越清楚、字越不好认。")
+        form.slider("bg_side_opacity", "侧边栏和标题栏不透明度", 0, 100, 5, lambda v: f"{v:.0f}%",
+                    on_change=lambda _v: self.ctx.settings_changed.emit("bg_side_opacity"))
+        form.slider("bg_card_opacity", "卡片不透明度", 0, 100, 5, lambda v: f"{v:.0f}%",
+                    on_change=lambda _v: self.ctx.settings_changed.emit("bg_card_opacity"))
 
         self.lang_combo = Combo(card)
         for code, name in UI_LANGUAGES:

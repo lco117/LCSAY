@@ -1,4 +1,4 @@
-"""主窗口内容区的背景：纯色，或一张图片 + 一层主题底色。"""
+"""主窗口的背景：纯色，或一张图片 + 一层主题底色。铺整个窗口或只铺内容区。"""
 
 from __future__ import annotations
 
@@ -24,10 +24,12 @@ class WallpaperContent(QWidget):
         self._pixmap: QPixmap | None = None
         self._path = ""
         self._dim = 85
+        self._passthrough = False       # 图由外面更大的一层画了，这一层什么都不画
 
-    def set_wallpaper(self, path: str, dim: int) -> bool:
+    def set_wallpaper(self, path: str, dim: int, passthrough: bool = False) -> bool:
         """返回有没有成功用上这张图（读不出来就退回纯色）。"""
         self._dim = int(dim)
+        self._passthrough = bool(passthrough)
         if path != self._path:
             self._path = path
             pixmap = QPixmap(path) if path else QPixmap()
@@ -36,6 +38,8 @@ class WallpaperContent(QWidget):
         return self._pixmap is not None
 
     def paintEvent(self, _event) -> None:
+        if self._passthrough:
+            return
         painter = QPainter(self)
         bg = QColor(current_tokens().bg)
         if self._pixmap is None:

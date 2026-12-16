@@ -138,7 +138,8 @@ class MainWindow(FramelessWindow):
         if not icon.isNull():
             self.setWindowIcon(app_icon())
 
-        root = QWidget(self)
+        root = WallpaperContent(self)           # 整个窗口的底：纯色，或铺满全窗口的背景图
+        self.root_wall = root
         root.setObjectName("Root")
         root.setAttribute(Qt.WidgetAttribute.WA_StyledBackground, True)
         outer = QVBoxLayout(self)
@@ -197,8 +198,10 @@ class MainWindow(FramelessWindow):
         self.stack.setCurrentIndex(0)
 
         ctx.theme_changed.connect(self._on_theme)
+        wallpaper_keys = ("bg_image", "bg_dim", "bg_cover_all", "bg_side_opacity",
+                          "bg_card_opacity")
         ctx.settings_changed.connect(
-            lambda key: self.apply_wallpaper() if key in ("bg_image", "bg_dim") else None)
+            lambda key: self.apply_wallpaper() if key in wallpaper_keys else None)
         if ctx.settings.bg_image:
             self.apply_wallpaper()
         self.set_dark_frame(ctx.tokens.is_dark)
@@ -358,8 +361,13 @@ class MainWindow(FramelessWindow):
         from .theme import set_wallpaper
 
         s = self.ctx.settings
-        ok = self.content.set_wallpaper(s.bg_image, s.bg_dim)
-        set_wallpaper(ok)
+        cover = bool(s.bg_cover_all) and bool(s.bg_image)
+        # 铺满全窗口：图由最外层画，内容区什么都不画；否则只有内容区画
+        on_root = self.root_wall.set_wallpaper(s.bg_image if cover else "", s.bg_dim)
+        on_content = self.content.set_wallpaper("" if cover else s.bg_image, s.bg_dim,
+                                                passthrough=on_root)
+        set_wallpaper(on_root or on_content, cover_all=on_root,
+                      side=s.bg_side_opacity, card=s.bg_card_opacity)
         self.ctx.theme_changed.emit(self.ctx.tokens)       # 样式表跟着换一遍
 
     def _on_theme(self, tokens: Tokens) -> None:

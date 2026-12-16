@@ -134,17 +134,35 @@ def apply_stylesheet(app: QApplication, tokens: Tokens) -> None:
 
 
 _wallpaper = False
+_wallpaper_all = False          # 背景图铺满整个窗口：侧边栏、标题栏、状态条的底色要让出来
+_side_alpha = 0.6               # 上面那三处底色的不透明度
+_card_alpha = 1.0               # 有背景图时卡片底色的不透明度
 
 
-def set_wallpaper(on: bool) -> None:
-    """有背景图时，内容区的底色让位给 WallpaperContent 自己画。"""
-    global _wallpaper
+def set_wallpaper(on: bool, cover_all: bool = False, side: int = 60, card: int = 100) -> None:
+    """有背景图时，内容区的底色让位给 WallpaperContent 自己画。`cover_all`：图铺满整个窗口；
+    `side` / `card`：侧边栏标题栏、卡片底色的不透明度（%），小了图就透得多。"""
+    global _wallpaper, _wallpaper_all, _side_alpha, _card_alpha
     _wallpaper = bool(on)
+    _wallpaper_all = bool(on) and bool(cover_all)
+    _side_alpha = max(0, min(100, int(side))) / 100
+    _card_alpha = max(0, min(100, int(card))) / 100
+
+
+def _veil(color: str, alpha: float) -> str:
+    """#rrggbb 加透明度，给 QSS 用。"""
+    if len(color) == 7 and color.startswith("#"):
+        r, g, b = (int(color[i:i + 2], 16) for i in (1, 3, 5))
+        return f"rgba({r},{g},{b},{alpha})"
+    return color
 
 
 def build_qss(t: Tokens) -> str:
     """整个应用的样式表。控件用 objectName / 动态属性挂样式，不在代码里 setStyleSheet。"""
     stack = ", ".join(f'"{name}"' for name in fonts.families())
+    # 背景图铺满整个窗口时，侧边栏、标题栏、状态条的底色半透明，图从后面透出来
+    side_bg = _veil(t.side, _side_alpha) if _wallpaper_all else t.side
+    card_bg = _veil(t.surface, _card_alpha) if _wallpaper else t.surface   # 卡片、表格、会话卡
     return f"""
 * {{
     font-family: {stack};
@@ -170,7 +188,7 @@ QToolTip {{
 
 /* ---- 标题栏 ---- */
 QWidget#TitleBar {{
-    background: {t.side}; border-bottom: 1px solid {t.border};
+    background: {side_bg}; border-bottom: 1px solid {t.border};
 }}
 QLabel#TitleText {{ color: {t.dim}; font-size: 13px; }}
 QPushButton#SidebarButton {{
@@ -193,7 +211,7 @@ QPushButton#WinClose:hover {{ background: #e81123; }}
 
 /* ---- 侧边栏 ---- */
 QWidget#Sidebar {{
-    background: {t.side}; border-right: 1px solid {t.border};
+    background: {side_bg}; border-right: 1px solid {t.border};
 }}
 QPushButton#NavItem {{
     height: 32px; border: 0; border-radius: 8px; text-align: left;
@@ -277,11 +295,11 @@ QLabel[role="ok"] {{ color: {t.ok}; font-size: 12px; }}
 QLabel[role="danger"] {{ color: {t.danger}; font-size: 12px; }}
 QLabel[role="placeholder"] {{ color: {t.dim}; font-size: 13px; }}
 QFrame[role="card"] {{
-    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+    background: {card_bg}; border: 1px solid {t.border}; border-radius: 12px;
 }}
 QFrame[role="card"] QLabel {{ background: transparent; }}
 QFrame[role="dashed"] {{
-    background: {t.surface}; border: 1px dashed {t.border}; border-radius: 12px;
+    background: {card_bg}; border: 1px dashed {t.border}; border-radius: 12px;
 }}
 
 QPushButton {{
@@ -378,7 +396,7 @@ QSlider[role="setting"]::handle:horizontal {{
 
 /* ---- 会话历史 ---- */
 QFrame[role="session"] {{
-    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+    background: {card_bg}; border: 1px solid {t.border}; border-radius: 12px;
 }}
 QFrame[role="session"]:hover {{ border-color: {t.accent}; }}
 QFrame[role="session"][picked="true"] {{
@@ -430,7 +448,7 @@ QFrame[role="seg"] QToolButton:hover {{ background: {t.hover}; }}
 QFrame[role="seg"] QToolButton:checked {{ background: {t.accent_soft}; }}
 QToolButton#Star:hover {{ background: {t.hover}; }}
 QFrame[role="table"] {{
-    background: {t.surface}; border: 1px solid {t.border}; border-radius: 12px;
+    background: {card_bg}; border: 1px solid {t.border}; border-radius: 12px;
 }}
 QFrame[role="tablehead"] {{ background: transparent; border: 0; }}
 QFrame[role="row"] {{ background: transparent; border: 0; border-top: 1px solid {t.line}; }}
@@ -460,7 +478,7 @@ QPushButton[kind="chip"]:checked {{ background: {t.accent_soft}; border-color: {
 QFrame#dropMarker {{ background: {t.accent}; border: 0; }}
 QFrame#shortcutEditor {{ background: {t.bg}; }}
 
-QWidget#StatusStrip {{ background: {t.side}; border-top: 1px solid {t.border}; }}
+QWidget#StatusStrip {{ background: {side_bg}; border-top: 1px solid {t.border}; }}
 QFrame#Toast {{
     background: {t.alt}; border: 1px solid {t.border}; border-radius: 10px;
 }}

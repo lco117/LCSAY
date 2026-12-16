@@ -284,3 +284,78 @@ def test_home_scrolls_instead_of_squashing(window, qtbot):
     card = home.speaker_card
     assert card.height() >= card.minimumSizeHint().height()
 
+
+
+def test_home_row_shows_tts_ms_only_when_the_line_was_read_aloud():
+    from lcsay.ui.pages.home import COLUMNS, row_values
+
+    spoken = row_values({"src": "你好", "dst": "hello", "stt_ms": 300, "translate_ms": 120,
+                         "tts_ms": 450})
+    silent = row_values({"src": "你好", "dst": "hello", "stt_ms": 300, "translate_ms": 120})
+    assert len(spoken) == len(silent) == len(COLUMNS)
+    tts = COLUMNS.index("TTS")
+    assert spoken[tts] == "450 ms" and silent[tts] == ""
+
+
+def test_background_image_covers_sidebar_and_title_bar_unless_switched_off(window, tmp_path):
+    """铺满整个窗口时，侧边栏和标题栏那里也看得到图（半透明底色透出）；关掉则只铺内容区。"""
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
+
+    picture = tmp_path / "bg.png"
+    image = QImage(64, 64, QImage.Format.Format_RGB32)
+    image.fill(QColor("#ff0000"))
+    image.save(str(picture))
+    window.resize(1100, 700)
+    window.show()
+    s = window.ctx.settings
+
+    def red_at(widget, x: int, y: int) -> int:
+        """整窗口渲染后取这个部件里某个空白点的红色分量（部件自己的 grab 不含父层画的图）。"""
+        shot = window.grab().toImage()
+        point = widget.mapTo(window, QPoint(x, y))
+        return QColor(shot.pixel(point.x(), point.y())).red()
+
+    def measure(cover: bool) -> tuple[int, int, int]:
+        s.bg_image, s.bg_dim, s.bg_cover_all = str(picture), 40, cover
+        window.apply_wallpaper()
+        QApplication.instance().setStyleSheet(build_qss(window.ctx.tokens))
+        side, bar, body = window.sidebar, window.title_bar, window.content
+        return (red_at(side, side.width() // 2, side.height() - 8),
+                red_at(bar, bar.width() * 6 // 10, 20),
+                red_at(body, body.width() - 12, 12))
+
+    covered, plain = measure(True), measure(False)
+    assert covered[0] > plain[0] + 40 and covered[1] > plain[1] + 40    # 侧边栏、标题栏透出图
+    assert covered[2] > 60 and plain[2] > 60                            # 内容区两种都有图
+
+
+def test_background_opacity_sliders_change_how_much_image_shows_through(window, tmp_path):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QColor, QImage
+    from PySide6.QtWidgets import QApplication
+
+    picture = tmp_path / "bg.png"
+    image = QImage(64, 64, QImage.Format.Format_RGB32)
+    image.fill(QColor("#ff0000"))
+    image.save(str(picture))
+    window.resize(1100, 700)
+    window.show()
+    s = window.ctx.settings
+    s.bg_image, s.bg_dim, s.bg_cover_all = str(picture), 40, True
+
+    def sidebar_red(opacity: int) -> int:
+        s.bg_side_opacity = opacity
+        window.apply_wallpaper()
+        QApplication.instance().setStyleSheet(build_qss(window.ctx.tokens))
+        shot = window.grab().toImage()
+        side = window.sidebar
+        point = side.mapTo(window, QPoint(side.width() // 2, side.height() - 8))
+        return QColor(shot.pixel(point.x(), point.y())).red()
+
+    assert sidebar_red(0) > sidebar_red(60) > sidebar_red(100)
+    s.bg_side_opacity = 150                                # 越界的值会被夹回 0–100
+    s.bg_card_opacity = -5
+    s.normalize()
+    assert (s.bg_side_opacity, s.bg_card_opacity) == (100, 0)
