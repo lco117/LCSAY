@@ -780,3 +780,24 @@ def test_group_by_room_keeps_rooms_together():
     out = group_by_room(items)
     assert [i["id"] for i in out] == ["b", "a", "c", "d"]
     assert out[1]["_group"] == out[2]["_group"] and "2" in out[1]["_group"]
+
+
+def test_list_column_widths_can_be_dragged_and_are_remembered(page, qtbot):
+    from lcsay.ui.history.list_view import COLUMNS, ColumnGrip
+
+    page.sessions.views["rows"].click()
+    page.resize(1100, 700)
+    qtbot.waitUntil(lambda: all(not c.isHidden() for c in page.sessions.rows[1]))
+    view = page.sessions
+    time_col = 4
+    start = view.rows[0][time_col].width()
+    assert start == COLUMNS[time_col][1]
+    view.set_column_width(time_col, start - 20)          # 表头和每一行一起变窄
+    assert all(cells[time_col].minimumWidth() == start - 20 for cells in view.rows)
+    assert page.ctx.settings.history_col_widths[time_col] == start - 20
+    view.render_list()                                  # 重画之后仍是拖过的宽度
+    assert view.column_width(time_col) == start - 20
+    grip = next(g for g in view._grips if g.column == time_col and g.sign > 0)
+    assert isinstance(grip, ColumnGrip)
+    grip.mouseDoubleClickEvent(None)                    # 双击恢复默认
+    assert view.column_width(time_col) == COLUMNS[time_col][1]

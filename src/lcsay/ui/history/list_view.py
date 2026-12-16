@@ -7,8 +7,8 @@ import time
 from dataclasses import dataclass
 from html import escape
 
-from PySide6.QtCore import QPoint, Qt, QTimer, Signal
-from PySide6.QtGui import QResizeEvent
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QMouseEvent, QPainter, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
@@ -67,6 +67,55 @@ COLUMNS = (("", 28), ("编号", 38), ("名称", 0), ("发言占比", 150), ("时
 NAME_COL, SHARE_COL = 2, 3
 #: 窄了先收这两列：(列号, 列表至少这么宽才显示)
 OPTIONAL = ((5, 760), (7, 680))
+#: 表头上能拖的列（图标列和吃剩余宽度的名称列不能直接拖）
+RESIZABLE = (1, 3, 4, 5, 6, 7)
+MIN_COL_W, MAX_COL_W, MIN_NAME_W = 28, 500, 120
+GRIP_W = 9
+
+
+class ColumnGrip(QWidget):
+    """表头里两列之间的拖动条：按住左右拖改宽度，双击恢复默认。"""
+
+    def __init__(self, parent: QWidget, column: int, sign: int, view: SessionList) -> None:
+        super().__init__(parent)
+        self.column, self.sign, self.view = column, sign, view
+        self._origin = 0
+        self._start = 0
+        self._hover = False
+        self.setFixedWidth(GRIP_W)
+        self.setCursor(Qt.CursorShape.SplitHCursor)
+        self.setToolTip(tr("拖动改列宽，双击恢复"))
+        self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
+
+    def paintEvent(self, _event) -> None:
+        painter = QPainter(self)
+        color = QColor(current_tokens().accent if self._hover else current_tokens().border)
+        painter.fillRect(self.width() // 2, 4, 1, max(0, self.height() - 8), color)
+
+    def enterEvent(self, _event) -> None:
+        self._hover = True
+        self.update()
+
+    def leaveEvent(self, _event) -> None:
+        self._hover = False
+        self.update()
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        if event.button() == Qt.MouseButton.LeftButton:
+            self._origin = int(event.globalPosition().x())
+            self._start = self.view.column_width(self.column)
+
+    def mouseMoveEvent(self, event: QMouseEvent) -> None:
+        if event.buttons() & Qt.MouseButton.LeftButton:
+            delta = int(event.globalPosition().x()) - self._origin
+            self.view.set_column_width(self.column, self._start + self.sign * delta, save=False)
+
+    def mouseReleaseEvent(self, _event: QMouseEvent) -> None:
+        self.view.save_column_widths()
+
+    def mouseDoubleClickEvent(self, _event: QMouseEvent) -> None:
+        self.view.set_column_width(self.column, COLUMNS[self.column][1], force=True)
+        self.view.save_column_widths()
 
 
 @dataclass
@@ -123,6 +172,8 @@ class SessionList(QWidget):
         self.columns = 0
         self._days: list[tuple[QGridLayout, list[ClickFrame]]] = []
         self.rows: list[list[QWidget]] = []         # 列表样式的各行单元格（含表头）
+        self._grips: list[ColumnGrip] = []
+        self._head: QFrame | None = None
         column = QVBoxLayout(self)
         column.setContentsMargins(0, 0, 0, 0)
         column.setSpacing(10)
@@ -178,12 +229,19 @@ class SessionList(QWidget):
         self.favorite = QPushButton(tr("只看收藏"), self)
         self.favorite.setProperty("kind", "chip")
         self.favorite.setCheckable(True)
+        self.group = QPushButton(tr("按房间归类"), self)      # 只对卡片有用，列表里藏起来
+        self.group.setProperty("kind", "chip")
+        self.group.setCheckable(True)
+        self.group.setChecked(bool(hub.ctx.settings.history_group_rooms))
+        self.group.setVisible(hub.ctx.settings.history_view == CARDS)
+        self.group.toggled.connect(self._toggle_group)
         self.search = QLineEdit(self)
         self.search.setPlaceholderText(tr("搜索会话名、#编号、人名、原文和译文"))
         self.search.setClearButtonEnabled(True)
         filters.addWidget(self.person)
         filters.addWidget(self.since)
         filters.addWidget(self.favorite)
+        filters.addWidget(self.group)
         filters.addWidget(self.search, 1)
         column.addLayout(filters)
 
@@ -231,6 +289,7 @@ class SessionList(QWidget):
         for key, view_btn in self.views.items():
             view_btn.setChecked(key == view)
         self._paint_views()
+        self.group.setVisible(view == CARDS)
         s = self.hub.ctx.settings
         if s.history_view != view:
             s.history_view = view
@@ -251,10 +310,6 @@ class SessionList(QWidget):
         menu.addAction(tr("导出全部会话…")).triggered.connect(
             lambda: self.export_requested.emit([]))
         menu.addSeparator()
-        group = menu.addAction(tr("卡片按房间归类"))
-        group.setCheckable(True)
-        group.setChecked(self.hub.ctx.settings.history_group_rooms)
-        group.triggered.connect(self._toggle_group)
         label = tr("结束选择") if self.picking else tr("选择多场导出")
         menu.addAction(label).triggered.connect(lambda: self.set_picking(not self.picking))
         # 菜单右缘对齐「···」按钮，免得伸出窗口右边
@@ -285,6 +340,7 @@ class SessionList(QWidget):
     def render_list(self) -> None:
         clear_layout(self.list)
         self.cards, self._days, self.rows = {}, [], []
+        self._grips, self._head = [], None
         store = self.hub.store
         sessions = [] if store is None else store.sessions(
             person=self.person.currentData() or None,
@@ -348,6 +404,7 @@ class SessionList(QWidget):
         for cells in self.rows:
             for column, need in OPTIONAL:
                 cells[column].setVisible(width >= need)
+        self._place_grips()
 
     def _place_cards(self) -> None:
         """按现在的宽度决定一行排几张，列数变了才重摆。"""
@@ -596,6 +653,12 @@ class SessionList(QWidget):
             names.append(label)
         self._line(head, names)
         column.addWidget(head)
+        self._head = head
+        head.installEventFilter(self)
+        for index in RESIZABLE:
+            self._grips.append(ColumnGrip(head, index, 1, self))
+        self._grips.append(ColumnGrip(head, NAME_COL + 1, -1, self))     # 名称右边这条改的是占比列
+        QTimer.singleShot(0, self, self._place_grips)
         for item in sessions:
             column.addWidget(self._row(item))
         return table
@@ -605,13 +668,65 @@ class SessionList(QWidget):
         row = QHBoxLayout(frame)
         row.setContentsMargins(8, 4, 8, 4)
         row.setSpacing(10)
-        for cell, (_text, width) in zip(cells, COLUMNS, strict=True):
+        for index, (cell, (_text, base)) in enumerate(zip(cells, COLUMNS, strict=True)):
+            width = self.column_width(index) if base else 0
             if width:
                 cell.setFixedWidth(width)
                 row.addWidget(cell, 0, Qt.AlignmentFlag.AlignVCenter)
             else:
                 row.addWidget(cell, 1, Qt.AlignmentFlag.AlignVCenter)
         self.rows.append(cells)
+
+    # ---------- 列宽 ----------
+    def column_width(self, column: int) -> int:
+        """这一列现在的宽度：用户拖过的，没拖过就是默认值。"""
+        saved = self.hub.ctx.settings.history_col_widths
+        custom = int(saved[column]) if column < len(saved) else 0
+        return custom if custom > 0 else COLUMNS[column][1]
+
+    def set_column_width(self, column: int, width: int, save: bool = True,
+                         force: bool = False) -> None:
+        base = COLUMNS[column][1]
+        if not base:
+            return
+        width = max(MIN_COL_W, min(MAX_COL_W, int(width)))
+        if self.rows and not force:                         # 恢复默认时不受名称列最小宽度限制
+            grow = width - self.rows[0][column].width()
+            name = self.rows[0][NAME_COL].width()
+            if grow > 0 and name - grow < MIN_NAME_W:       # 名称列至少留这么宽
+                width -= grow - max(0, name - MIN_NAME_W)
+                width = max(MIN_COL_W, width)
+        saved = self.hub.ctx.settings.history_col_widths
+        saved.extend([0] * (len(COLUMNS) - len(saved)))
+        saved[column] = width
+        for cells in self.rows:
+            cells[column].setFixedWidth(width)
+        self._place_grips()
+        if save:
+            self.save_column_widths()
+
+    def save_column_widths(self) -> None:
+        self.hub.ctx.schedule_save()
+
+    def _place_grips(self) -> None:
+        """拖动条跟着表头里各列的右边缘走；被收起的列，它的拖动条也收起。"""
+        head = self._head
+        if head is None or not self.rows:
+            return
+        cells = self.rows[0]
+        for grip in self._grips:
+            owner = cells[grip.column if grip.sign > 0 else NAME_COL]
+            grip.setVisible(not owner.isHidden())
+            x = owner.geometry().right() + 5 - GRIP_W // 2
+            grip.setGeometry(x, 0, GRIP_W, head.height())
+            grip.raise_()
+
+    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
+        if watched is self._head and event.type() in (QEvent.Type.Resize,
+                                                      QEvent.Type.LayoutRequest,
+                                                      QEvent.Type.Show):
+            QTimer.singleShot(0, self, self._place_grips)
+        return False
 
     def _row(self, item: dict) -> ClickFrame:
         frame = self._frame(item["id"], "row")
