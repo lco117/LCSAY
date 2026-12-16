@@ -229,11 +229,10 @@ class SessionList(QWidget):
         self.favorite = QPushButton(tr("只看收藏"), self)
         self.favorite.setProperty("kind", "chip")
         self.favorite.setCheckable(True)
-        self.group = QPushButton(tr("按房间归类"), self)      # 只对卡片有用，列表里藏起来
+        self.group = QPushButton(tr("按房间归类"), self)      # 卡片和列表都管用
         self.group.setProperty("kind", "chip")
         self.group.setCheckable(True)
         self.group.setChecked(bool(hub.ctx.settings.history_group_rooms))
-        self.group.setVisible(hub.ctx.settings.history_view == CARDS)
         self.group.toggled.connect(self._toggle_group)
         self.search = QLineEdit(self)
         self.search.setPlaceholderText(tr("搜索会话名、#编号、人名、原文和译文"))
@@ -289,7 +288,6 @@ class SessionList(QWidget):
         for key, view_btn in self.views.items():
             view_btn.setChecked(key == view)
         self._paint_views()
-        self.group.setVisible(view == CARDS)
         s = self.hub.ctx.settings
         if s.history_view != view:
             s.history_view = view
@@ -644,6 +642,8 @@ class SessionList(QWidget):
         column = QVBoxLayout(table)
         column.setContentsMargins(1, 1, 1, 1)
         column.setSpacing(0)
+        if self.hub.ctx.settings.history_group_rooms:
+            sessions = group_by_room(sessions)
         head = QFrame(table)
         head.setProperty("role", "tablehead")
         names: list[QWidget] = []
@@ -659,7 +659,14 @@ class SessionList(QWidget):
             self._grips.append(ColumnGrip(head, index, 1, self))
         self._grips.append(ColumnGrip(head, NAME_COL + 1, -1, self))     # 名称右边这条改的是占比列
         QTimer.singleShot(0, self, self._place_grips)
+        group = ""
         for item in sessions:
+            if item.get("_group") and item["_group"] != group:
+                group = item["_group"]               # 换了一个房间：先放一行房间名
+                title = QLabel(group, table)
+                title.setProperty("role", "kicker")
+                title.setContentsMargins(10, 10, 8, 4)
+                column.addWidget(title)
             column.addWidget(self._row(item))
         return table
 

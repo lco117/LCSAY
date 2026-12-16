@@ -252,6 +252,17 @@ def test_list_can_switch_to_rows_and_remembers(page, qtbot):
     assert page.ctx.settings.history_view == "cards" and not page.sessions.rows
 
 
+def test_rows_view_can_group_by_room(page, qtbot):
+    page.sessions.views["rows"].click()
+    assert not page.sessions.group.isHidden()           # 列表里也能用
+    page.sessions.group.setChecked(True)
+    heads = [w.text() for w in page.sessions.findChildren(QLabel)
+             if w.property("role") == "kicker" and "1" in w.text()]
+    assert heads and page.sid in page.sessions.cards    # 多了房间名一行，会话行还在
+    page.sessions.group.setChecked(False)
+    assert page.sid in page.sessions.cards
+
+
 def test_playing_a_whole_session_shows_no_time_label(page, qtbot):
     page.sessions._play(page.sid)
     assert page.bar.current is not None and page.bar.who.isHidden()
