@@ -47,7 +47,7 @@ def test_rows_search_and_hint(qtbot, ctx):
     assert page.model.rowCount() == 3
     assert page.table_hint.text() == "共 3 条"
     assert page.model.data(page.model.index(2, 2)) == "Quest / Done"   # 换行折成 /
-    assert page.model.data(page.model.index(2, 7)) == "—"              # 屏幕文字不走 chatbox（第 7 列是 TTS 耗时）
+    assert page.model.data(page.model.index(2, 7)) == "—"   # 屏幕文字不走 chatbox（6 列是 TTS）
     page.search.setText("好啊")
     assert page.model.rowCount() == 1
     assert page.search_hint.text() == "匹配 1 条"
