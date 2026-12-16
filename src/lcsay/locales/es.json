@@ -1971,5 +1971,11 @@
   "已启用，但还没载入（点「重新扫描」，或开始录音后会载入）": "Activado pero aún no cargado (pulsa «Volver a buscar» o se carga al empezar a grabar)",
   "重新检测": "Comprobar de nuevo",
   "正在检测…": "Comprobando…",
-  "这个插件没有可检测的项目": "Este plugin no tiene nada que comprobar"
+  "这个插件没有可检测的项目": "Este plugin no tiene nada que comprobar",
+  "‹ 返回": "‹ Volver",
+  "不能用": "No disponible",
+  "刷新官方插件": "Actualizar plugins oficiales",
+  "官方库里有新版本 {v}": "Hay una versión nueva {v}",
+  "已安装，打开开关就能用": "Instalado. Activa el interruptor para usarlo.",
+  "这个插件没有可调的配置": "Este plugin no tiene ajustes"
 }

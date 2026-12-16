@@ -180,9 +180,13 @@ def test_plugins_page_shows_status_rows_for_a_loaded_plugin(qtbot, tmp_path):
     page = PluginsPage(ctx, next(p for p in PAGES if p.key == "plugins"))
     qtbot.addWidget(page)
     page.show()
+    assert page.rows.count() == 1 and not page._status_boxes       # 列表里只有一行，状态点进去才有
+    page.open_detail("demo")
     qtbot.waitUntil(lambda: not page._checking, timeout=5000)
     box = page._status_boxes["demo"]
     texts = " ".join(label.text() for label in box.findChildren(QLabel))
     assert "连接" in texts and "通了" in texts
     assert box._again.isEnabled()
+    page.back()
+    assert page.current == "" and page.list_view.isVisible()
     host.close()

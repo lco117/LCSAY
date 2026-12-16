@@ -1971,5 +1971,11 @@
   "已启用，但还没载入（点「重新扫描」，或开始录音后会载入）": "Enabled but not loaded yet (click Rescan, or it loads when you start recording)",
   "重新检测": "Check again",
   "正在检测…": "Checking…",
-  "这个插件没有可检测的项目": "This plugin has nothing to check"
+  "这个插件没有可检测的项目": "This plugin has nothing to check",
+  "‹ 返回": "‹ Back",
+  "不能用": "Unavailable",
+  "刷新官方插件": "Refresh official plugins",
+  "官方库里有新版本 {v}": "A newer version {v} is available",
+  "已安装，打开开关就能用": "Installed. Turn on the switch to use it.",
+  "这个插件没有可调的配置": "This plugin has no settings"
 }
