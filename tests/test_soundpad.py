@@ -360,12 +360,16 @@ def test_decode_reads_files_with_non_ascii_names(tmp_path):
     assert soundpad.decode(path).shape == (soundpad.RATE // 2, 2)
 
 
-def test_seek_moves_a_playing_sound_and_ignores_idle_ones():
+def test_seek_moves_a_playing_sound_and_starts_idle_ones_from_there():
     s = Settings(soundpad_items=[{"id": "a", "file": "a.wav", "name": "鼓"}],
-                 soundpad_output="CABLE Input (VB-Audio)")
+                 soundpad_output="CABLE Input (VB-Audio)", soundpad_monitor=False)
     pad, streams = make_pad(s)
-    assert not pad.seek("a", 0.5)                       # 没在放
-    assert pad.play("a") and wait(lambda: bool(streams))
-    assert pad.seek("a", 0.5)
-    assert pad.state("a")[1] == pytest.approx(0.5, abs=0.01)
+    assert not pad.seek("nope", 0.5)                    # 条目不存在
+    assert pad.seek("a", 0.25) and pad.seek("a", 0.5)   # 没在放：拖一下就开始，连拖只更新位置
+    assert wait(lambda: bool(streams))
+    assert wait(lambda: pad.playing)
+    assert len(streams) == 1
+    assert pad.state("a")[1] == pytest.approx(0.5, abs=0.05)
+    assert pad.seek("a", 0.75)
+    assert pad.state("a")[1] == pytest.approx(0.75, abs=0.01)
     pad.stop_all()

@@ -233,6 +233,7 @@ class SoundPad:
         self._cache: dict[str, Any] = {}
         self._gains: dict[str, float] = {}
         self._voices: list[_Voice] = []
+        self._starting: dict[str, float] = {}     # 拖进度条触发、还在后台开流的：id → 要从哪儿放
         self.last_error = ""
         self.on_error: Callable[[str], None] | None = None      # 一个设备都没打开时通知界面
 
@@ -336,15 +337,18 @@ class SoundPad:
             log.warning("音效解码失败：%s", self.last_error)
             if self.on_error is not None:
                 self.on_error(self.last_error)
+            self._starting.pop(item["id"], None)
             return
         gain = self._gain(item["id"], pcm) if getattr(s, "soundpad_normalize", False) else 1.0
         self._make_way(item["id"])
+        start = max(0.0, min(0.999, self._starting.pop(item["id"], 0.0)))
         opened = 0
         for device in self.targets():
             try:
                 voice = _Voice(pcm, volume * own * gain,
                                lambda cb, d=device: self._opener(d or "", cb),
                                item["id"], gain)
+                voice.pos = int(start * len(pcm))
                 voice.start()
             except Exception as exc:  # noqa: BLE001
                 self.last_error = f"{device or '自动'}：{exc}"
@@ -365,13 +369,25 @@ class SoundPad:
         """("idle" | "playing" | "paused", 0..1 的进度)。同一条放到两个设备时取第一个的进度。"""
         voices = self._of(ident)
         if not voices:
+            if ident in self._starting:
+                return "playing", self._starting[ident]
             return "idle", 0.0
         paused = all(v.paused for v in voices)
         return ("paused" if paused else "playing"), voices[0].fraction
 
     def seek(self, ident: str, fraction: float) -> bool:
-        """跳到这条音效的 `fraction`（0~1）处接着放；没在放返回 False。"""
+        """跳到这条音效的 `fraction`（0~1）处接着放。没在放的就从那里开始放，
+        返回 False 的只有条目不存在。拖进度条会连着调很多次：开流期间只更新位置。"""
         voices = self._of(ident)
+        if not voices:
+            if ident in self._starting:
+                self._starting[ident] = fraction
+                return True
+            self._starting[ident] = fraction
+            if not self.play(ident):
+                self._starting.pop(ident, None)
+                return False
+            return True
         for voice in voices:
             voice.pos = max(0, min(len(voice.pcm) - 1, int(fraction * len(voice.pcm))))
         return bool(voices)

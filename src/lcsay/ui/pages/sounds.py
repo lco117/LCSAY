@@ -582,7 +582,7 @@ class SoundsPage(Page):
                 self.list_box.insertWidget(n, row)
 
     def _seek(self, ident: str, fraction: float) -> None:
-        """点进度条：正在放的跳到那里（没在放的点了没反应）。"""
+        """点或拖进度条：正在放的跳到那里，没在放的从那里开始放。"""
         pad = self.ctx.soundpad() if self.ctx.soundpad is not None else None
         if pad is not None:
             pad.seek(ident, fraction)
