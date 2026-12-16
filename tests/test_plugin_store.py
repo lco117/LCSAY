@@ -1,0 +1,152 @@
+"""官方插件目录：清单验签、散列对不上不装、更新保留用户配置、坏包拒绝。"""
+
+from __future__ import annotations
+
+import importlib.util
+import json
+import zipfile
+from pathlib import Path
+
+import pytest
+from signing_helpers import SECRET, SECRET_2, sign_payload, trusted_entry
+
+from lcsay import plugin_store
+from lcsay import update as update_mod
+from lcsay.plugin_store import Entry, Store, StoreError
+
+
+def _script():
+    path = Path(__file__).resolve().parents[1] / "scripts" / "sign_plugins.py"
+    spec = importlib.util.spec_from_file_location("sign_plugins_under_test", path)
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
+def _make_plugin(source: Path, pid="demo", version="1.0.0"):
+    folder = source / pid
+    (folder / "tests").mkdir(parents=True, exist_ok=True)
+    (folder / "plugin.json").write_text(json.dumps({
+        "id": pid, "name": "演示", "version": version, "api": 1, "entry": "main.py",
+        "description": "d"}), encoding="utf-8")
+    (folder / "main.py").write_text("def register(api):\n    pass\n", encoding="utf-8")
+    (folder / "tests" / "t.py").write_text("x", encoding="utf-8")
+    (folder / "config.json").write_text("{}", encoding="utf-8")
+    return folder
+
+
+@pytest.fixture
+def published(tmp_path, monkeypatch):
+    """一份签好名的发布目录 + 只认测试钥匙的客户端。"""
+    keyid, value = trusted_entry(SECRET)
+    monkeypatch.setattr(update_mod, "TRUSTED_KEYS", {keyid: value})
+    monkeypatch.setenv("LCSAY_SIGNING_KEY", SECRET)
+    source = tmp_path / "src"
+    _make_plugin(source)
+    out = tmp_path / "dist"
+    assert _script().main([str(source), "--out", str(out)]) == 0
+    return source, out
+
+
+def _store(tmp_path, out, **kw):
+    def fetch(name, cap):
+        data = (out / name).read_bytes()
+        if len(data) > cap:                      # 和真下载一样：超过上限就不收
+            raise StoreError(f"{name} 超过上限")
+        return data
+    return Store(tmp_path / "plugins", fetch=fetch, **kw)
+
+
+def test_catalog_lists_signed_plugins_and_skips_dev_files(published, tmp_path):
+    _src, out = published
+    entries = _store(tmp_path, out).catalog()
+    assert [(e.id, e.version) for e in entries] == [("demo", "1.0.0")]
+    with zipfile.ZipFile(out / "demo-1.0.0.zip") as z:
+        assert sorted(z.namelist()) == ["main.py", "plugin.json"]    # 没有 tests、config.json
+
+
+def test_install_then_update_keeps_user_config(published, tmp_path):
+    source, out = published
+    store = _store(tmp_path, out)
+    entry = store.catalog()[0]
+    assert plugin_store.status(entry, store.installed()) == "new"
+    store.install(entry)
+    assert store.installed() == {"demo": "1.0.0"}
+    (tmp_path / "plugins" / "demo" / "config.json").write_text('{"k": 1}', encoding="utf-8")
+    _make_plugin(source, version="1.1.0")
+    _script().main([str(source), "--out", str(out)])
+    newer = store.catalog()[0]
+    assert plugin_store.status(newer, store.installed()) == "update"
+    store.install(newer)
+    assert store.installed() == {"demo": "1.1.0"}
+    assert json.loads((tmp_path / "plugins" / "demo" / "config.json").read_text()) == {"k": 1}
+    assert not any(p.name.endswith(".old") or p.name.startswith(".incoming")
+                   for p in (tmp_path / "plugins").iterdir())
+    assert plugin_store.status(newer, store.installed()) == "current"
+
+
+def test_catalog_with_a_bad_or_foreign_signature_is_refused(published, tmp_path):
+    _src, out = published
+    payload = (out / "plugins.json").read_bytes()
+    forged = sign_payload(payload, SECRET_2)                       # 别的钥匙签的
+    with pytest.raises(StoreError):
+        plugin_store.parse_catalog(payload, forged)
+    with pytest.raises(StoreError):                                # 内容被改过
+        plugin_store.parse_catalog(payload + b" ", (out / "plugins.json.sig").read_text())
+
+
+def test_update_sums_cannot_pose_as_a_plugin_catalog(tmp_path, monkeypatch):
+    keyid, value = trusted_entry(SECRET)
+    monkeypatch.setattr(update_mod, "TRUSTED_KEYS", {keyid: value})
+    sums = ("# lcsay-version: 1.2.0\n" + "ab" * 32 + "  LCSAY-1.2.0-win64.zip\n").encode()
+    with pytest.raises(StoreError):
+        plugin_store.parse_catalog(sums, sign_payload(sums, SECRET))
+
+
+def test_tampered_zip_is_not_installed(published, tmp_path):
+    _src, out = published
+    store = _store(tmp_path, out)
+    entry = store.catalog()[0]
+    (out / entry.file).write_bytes((out / entry.file).read_bytes() + b"x")
+    with pytest.raises(StoreError):
+        store.install(entry)
+    assert store.installed() == {}
+
+
+def test_package_that_disagrees_with_catalog_or_escapes_is_refused(published, tmp_path):
+    _src, out = published
+    store = _store(tmp_path, out)
+    entry = store.catalog()[0]
+    # 清单说 1.0.0，包里却是别的 id：拒绝
+    other = tmp_path / "other"
+    _make_plugin(other, pid="evil")
+    data = tmp_path / "evil.zip"
+    _script().pack(other / "evil", data)
+    import hashlib
+    raw = data.read_bytes()
+    lie = Entry("demo", "演示", "1.0.0", "", "evil.zip", hashlib.sha256(raw).hexdigest(), len(raw))
+    (out / "evil.zip").write_bytes(raw)
+    with pytest.raises(StoreError):
+        store.install(lie)
+    # 路径穿越
+    bad = out / "slip.zip"
+    with zipfile.ZipFile(bad, "w") as z:
+        z.writestr("../escape.txt", "x")
+    raw = bad.read_bytes()
+    slip = Entry("demo", "演示", "1.0.0", "", "slip.zip", hashlib.sha256(raw).hexdigest(), len(raw))
+    with pytest.raises(StoreError):
+        store.install(slip)
+    assert store.installed() == {} and not (tmp_path / "plugins" / "escape.txt").exists()
+    assert entry.id == "demo"
+
+
+def test_entries_with_a_bad_shape_or_other_api_are_skipped(monkeypatch):
+    keyid, value = trusted_entry(SECRET)
+    monkeypatch.setattr(update_mod, "TRUSTED_KEYS", {keyid: value})
+    good = {"id": "ok", "name": "n", "version": "1", "api": 1, "file": "ok-1.zip",
+            "sha256": "a" * 64, "size": 10}
+    catalog = {"format": plugin_store.CATALOG_FORMAT, "plugins": [
+        good, {**good, "id": "future", "api": 2}, {**good, "id": "x", "file": "../x.zip"},
+        {**good, "id": "y", "sha256": "zz"}, {**good, "id": "ok"}]}
+    raw = json.dumps(catalog).encode()
+    assert [e.id for e in plugin_store.parse_catalog(raw, sign_payload(raw, SECRET))] == ["ok"]

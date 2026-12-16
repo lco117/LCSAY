@@ -1956,5 +1956,16 @@
  "字幕背景图片": "Subtitle background image",
  "遮罩管图本身压多暗；下面两项管侧边栏、标题栏和卡片的底色透出多少图，越小图越清楚、字越不好认。": "The veil sets how dark the image itself is; the two below set how much of the image shows through the sidebar, title bar and cards. Lower values show more image but make text harder to read.",
  "侧边栏和标题栏不透明度": "Sidebar and title bar opacity",
- "卡片不透明度": "Card opacity"
+ "卡片不透明度": "Card opacity",
+  "官方插件": "Official plugins",
+  "官方做好的插件，进到这一页会自动查一下有没有新的。点「安装」才会下载，下载的包要过签名校验；装好后还要你自己打开下面的开关才会运行。": "Plugins made by us. This page checks for new ones when you open it. Nothing is downloaded until you click Install, packages must pass a signature check, and after installing you still have to turn on the switch below before it runs.",
+  "连不上官方插件库：{err}": "Can't reach the official plugin library: {err}",
+  "正在获取最新插件…": "Fetching the latest plugins…",
+  "官方插件库里暂时没有插件。": "The official library has no plugins yet.",
+  "正在安装…": "Installing…",
+  "安装": "Install",
+  "更新到 {v}": "Update to {v}",
+  "已是最新": "Up to date",
+  "安装失败：{err}": "Install failed: {err}",
+  "已安装，到下面打开开关就能用": "Installed. Turn on the switch below to use it."
 }

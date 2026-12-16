@@ -2,12 +2,15 @@
 
 from __future__ import annotations
 
+import threading
 
-
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import QLabel, QLineEdit, QPushButton, QWidget
 
 from ...i18n import tr
+from ...plugin_store import Entry, Store, StoreError, status
 from ...plugins import Manifest
+from ...update import Updater
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..widgets.controls import Combo, ToggleSwitch
@@ -15,9 +18,18 @@ from . import Page, PageSpec
 
 
 class PluginsPage(Page):
+    catalog_ready = Signal(object, str)         # (清单, 出错原因)：从后台线程回到界面
+    install_done = Signal(str, str)             # (插件 id, 出错原因；空 = 成功)
+
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self._cards: list[QWidget] = []
+        self._catalog: list[Entry] | None = None
+        self._catalog_error = ""
+        self._fetching = False
+        self._installing: set[str] = set()
+        self.catalog_ready.connect(self._on_catalog)
+        self.install_done.connect(self._on_installed)
         self.head = Card("插件", "插件是别人写好的小功能（比如点歌）。只会加载你打开了开关的；"
                          "来路不明的插件不要打开，它和本软件有一样的权限。", parent=self)
         form = FormBuilder(ctx, self.head.grid, self.head)
@@ -29,6 +41,10 @@ class PluginsPage(Page):
         holder.setLayout(hbox(folder, rescan, -1))
         form.add_full(holder)
         self.body.addWidget(self.head)
+        self.store_card = Card("官方插件", "官方做好的插件，进到这一页会自动查一下有没有新的。"
+                               "点「安装」才会下载，下载的包要过签名校验；装好后还要你自己打开"
+                               "下面的开关才会运行。", parent=self)
+        self.body.addWidget(self.store_card)
         self.rebuild()
         self.body.addStretch(1)
 
@@ -46,6 +62,120 @@ class PluginsPage(Page):
 
     def on_shown(self) -> None:
         self.rebuild()
+        self.refresh_catalog()
+
+    # ---------- 官方插件 ----------
+    def _store(self) -> Store | None:
+        host = self._host()
+        if host is None:
+            return None
+        return Store(host.root(), updater=Updater(lambda: self.ctx.settings))
+
+    def refresh_catalog(self) -> None:
+        """后台去抓最新清单（正在抓就不重复）；结果回来后重画官方插件卡。"""
+        store = self._store()
+        if store is None or self._fetching:
+            return
+        self._fetching = True
+        self._render_store()
+
+        def work() -> None:
+            try:
+                self.catalog_ready.emit(store.catalog(), "")
+            except StoreError as exc:
+                self.catalog_ready.emit(None, str(exc))
+            except Exception as exc:  # noqa: BLE001
+                self.catalog_ready.emit(None, str(exc))
+
+        threading.Thread(target=work, name="plugin-catalog", daemon=True).start()
+
+    def _on_catalog(self, entries, error: str) -> None:
+        self._fetching = False
+        if entries is not None:
+            self._catalog, self._catalog_error = entries, ""
+        else:
+            self._catalog_error = error
+        self._render_store()
+
+    def _render_store(self) -> None:
+        grid = self.store_card.grid
+        while grid.count():
+            item = grid.takeAt(0)
+            if item is not None and item.widget() is not None:
+                item.widget().deleteLater()
+        store = self._store()
+        if store is None:
+            return
+        if self._catalog_error and not self._catalog:
+            text = tr("连不上官方插件库：{err}", err=self._catalog_error[:120])
+        elif self._catalog is None:
+            text = tr("正在获取最新插件…")
+        elif not self._catalog:
+            text = tr("官方插件库里暂时没有插件。")
+        else:
+            text = ""
+        row = 0
+        if text:
+            note = QLabel(text, self.store_card)
+            note.setProperty("role", "hint")
+            note.setWordWrap(True)
+            grid.addWidget(note, row, 0, 1, 2)
+            row += 1
+        installed = store.installed()
+        for entry in self._catalog or []:
+            label = QLabel(f"<b>{entry.name}</b>  {entry.version}<br>{entry.description}",
+                           self.store_card)
+            label.setWordWrap(True)
+            label.setObjectName("OfficialPlugin_" + entry.id)
+            state = status(entry, installed)
+            if entry.id in self._installing:
+                caption = tr("正在安装…")
+            elif state == "new":
+                caption = tr("安装")
+            elif state == "update":
+                caption = tr("更新到 {v}", v=entry.version)
+            else:
+                caption = tr("已是最新")
+            button = QPushButton(caption, self.store_card)
+            button.setObjectName("OfficialInstall_" + entry.id)
+            button.setEnabled(state != "current" and entry.id not in self._installing)
+            button.clicked.connect(lambda _c=False, e=entry: self._install(e))
+            grid.addWidget(label, row, 0)
+            grid.addWidget(button, row, 1)
+            row += 1
+
+    def _install(self, entry: Entry) -> None:
+        store, host = self._store(), self._host()
+        if store is None or host is None or entry.id in self._installing:
+            return
+        self._installing.add(entry.id)
+        self._render_store()
+        was_loaded = entry.id in host.loaded_ids()
+        if was_loaded:
+            host.unload(entry.id)               # 先放下旧版本，免得换文件时还被占着
+
+        def work() -> None:
+            try:
+                store.install(entry)
+                self.install_done.emit(entry.id, "")
+            except StoreError as exc:
+                self.install_done.emit(entry.id, str(exc))
+            except Exception as exc:  # noqa: BLE001
+                self.install_done.emit(entry.id, str(exc))
+
+        threading.Thread(target=work, name="plugin-install", daemon=True).start()
+
+    def _on_installed(self, pid: str, error: str) -> None:
+        self._installing.discard(pid)
+        host = self._host()
+        if host is not None:
+            host.load_enabled()                 # 原来开着的会重新载入新版本
+        if error:
+            self.ctx.flash(tr("安装失败：{err}", err=error[:120]))
+        else:
+            self.ctx.flash(tr("已安装，到下面打开开关就能用"))
+        self.rebuild()
+        self._render_store()
 
     def rebuild(self) -> None:
         for card in self._cards:

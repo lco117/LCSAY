@@ -1956,5 +1956,16 @@
  "字幕背景图片": "Imagen de fondo del subtítulo",
  "遮罩管图本身压多暗；下面两项管侧边栏、标题栏和卡片的底色透出多少图，越小图越清楚、字越不好认。": "El velo define lo oscura que queda la propia imagen; los dos de abajo, cuánta imagen se transparenta en la barra lateral, la barra de título y las tarjetas. Valores bajos muestran más imagen pero dificultan la lectura.",
  "侧边栏和标题栏不透明度": "Opacidad de la barra lateral y de título",
- "卡片不透明度": "Opacidad de las tarjetas"
+ "卡片不透明度": "Opacidad de las tarjetas",
+  "官方插件": "Plugins oficiales",
+  "官方做好的插件，进到这一页会自动查一下有没有新的。点「安装」才会下载，下载的包要过签名校验；装好后还要你自己打开下面的开关才会运行。": "Plugins hechos por nosotros. Al abrir esta página se busca si hay nuevos. No se descarga nada hasta que pulses Instalar, los paquetes deben pasar la verificación de firma y, tras instalar, aún debes activar el interruptor de abajo para que se ejecute.",
+  "连不上官方插件库：{err}": "No se pudo conectar con la biblioteca oficial de plugins: {err}",
+  "正在获取最新插件…": "Obteniendo los plugins más recientes…",
+  "官方插件库里暂时没有插件。": "La biblioteca oficial aún no tiene plugins.",
+  "正在安装…": "Instalando…",
+  "安装": "Instalar",
+  "更新到 {v}": "Actualizar a {v}",
+  "已是最新": "Al día",
+  "安装失败：{err}": "Error al instalar: {err}",
+  "已安装，到下面打开开关就能用": "Instalado. Activa el interruptor de abajo para usarlo."
 }
