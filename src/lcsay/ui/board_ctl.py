@@ -73,6 +73,11 @@ class BoardController(QObject):
                      to_lang=tr(LANG_LABELS.get(s.target_lang, "")))
         engine = self.ctx.engine
         if engine is not None:
+            plugins = getattr(engine, "plugins", None)
+            if plugins is not None:
+                found.update(plugins.board_values({
+                    "song": found.get("song", ""), "artist": found.get("artist", ""),
+                    "seconds": found.get("song_seconds")}))
             room = engine.journal.roster.room()
             if room.world:
                 found.update(world=room.world, players=str(len(room.players) + 1))

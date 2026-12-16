@@ -95,3 +95,24 @@ def test_plugin_status_rows_are_cleaned_and_errors_contained(tmp_path):
     out = h2.check_status("boom")
     assert out and out[0]["state"] == "bad"                        # 插件自查崩了不影响主程序
     assert h2.check_status("nope") == [] and not h2.has_status("nope")
+
+
+def test_plugin_board_variables_are_namespaced_and_fault_tolerant(tmp_path):
+    from lcsay import board
+
+    make(tmp_path, pid="songreq", body=(
+        "def register(api):\n"
+        "    api.board_variables('点歌', [('lyric_now', '当前歌词'), ('Bad-Key', 'x')],\n"
+        "                        lambda ctx: {'lyric_now': ctx['song'] + '!'})\n"))
+    make(tmp_path, pid="boom", body=(
+        "def register(api):\n"
+        "    api.board_variables('炸', [('a', 'A')], lambda ctx: 1 / 0)\n"))
+    h = host(tmp_path, ["songreq", "boom"])
+    h.load_enabled()
+    groups = dict(h.board_groups())
+    assert groups["点歌"] == [("songreq_lyric_now", "当前歌词")]       # 不合规的键被丢掉
+    got = h.board_values({"song": "晴天"})
+    assert got["songreq_lyric_now"] == "晴天!" and got["boom_a"] == ""   # 出错的只丢自己
+    line = ["{songreq_lyric_now}", "{songreq_missing}", "{nope_x}"]
+    assert board.render(line, got).split("\n") == ["晴天!", "{songreq_missing}", "{nope_x}"]
+    assert board.render(["{songreq_lyric_now}"], {"songreq_lyric_now": ""}) == "—"

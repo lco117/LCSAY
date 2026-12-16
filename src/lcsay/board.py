@@ -117,7 +117,7 @@ def render(lines: list[str], values: Mapping[str, object], bar_style: str = "blo
             return DIVIDERS.get(divider, DIVIDERS["line"])
         if key == "countdown":
             return countdown(argument or "", now) or MISSING
-        if key not in KEYS:
+        if key not in KEYS and key not in values:        # 插件加的变量只在装了插件时才有
             return match[0]
         value = values.get(key)
         if value is None or value == "":

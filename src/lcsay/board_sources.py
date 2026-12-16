@@ -186,6 +186,7 @@ def now_playing() -> dict[str, object]:
         at = min(total, line.position.total_seconds() + max(0.0, age))
         found["song_time"] = f"{duration(at)}/{duration(total)}"
         found["song_bar"] = at / total
+        found["song_seconds"] = at
     return found
 
 
@@ -248,6 +249,7 @@ class SongClock:
             found["song_bar"] = at / total
         else:
             found["song_time"] = duration(at)
+        found["song_seconds"] = at                  # 给插件对歌词用的数值（看板自己不显示）
         return found
 
     def _ask(self, key: tuple[str, str]) -> None:

@@ -99,6 +99,7 @@ class PluginApi:
         self.log = logging.getLogger(f"plugin.{manifest.id}")
         self._text_handlers: list[Callable[[str, str], None]] = []
         self._status_fn: Callable[[], list[dict]] | None = None
+        self._board: tuple[str, list[tuple[str, str]], Callable[[dict], dict]] | None = None
         self._config: dict | None = None
 
     # 文字
@@ -110,6 +111,15 @@ class PluginApi:
     # state 是 ok / warn / bad；会在后台线程里调用，可以联网，但别太慢（页面等它几秒）
     def on_status(self, fn: Callable[[], list[dict]]) -> None:
         self._status_fn = fn
+
+    # 看板变量：装了这个插件，看板页的「插入变量」里就多一个「插件 → 组名」子菜单。
+    # items 是 [(键, 显示名)]，键只能用小写字母和下划线；provider(context) 返回 {键: 文字}，
+    # context 有 song / artist / seconds（正在放的歌与已播秒数，没在放就没有）。
+    # provider 在界面线程里每秒调用，必须马上返回：要联网就自己后台取、这里只读缓存。
+    def board_variables(self, group: str, items: list[tuple[str, str]],
+                        provider: Callable[[dict], dict]) -> None:
+        self._board = (group, [(k, n) for k, n in items if re.fullmatch(r"[a-z_]+", k)],
+                       provider)
 
     # 提示
     def notify(self, message: str) -> None:
@@ -270,6 +280,36 @@ class PluginHost:
 
     def loaded_ids(self) -> list[str]:
         return sorted(self._loaded)
+
+    @staticmethod
+    def board_key(pid: str, key: str) -> str:
+        """看板里写的变量名：插件 id + 键，免得不同插件撞名；只含小写字母与下划线。"""
+        return re.sub(r"[^a-z_]", "_", pid) + "_" + key
+
+    def board_groups(self) -> list[tuple[str, list[tuple[str, str]]]]:
+        """已载入的插件给看板加的变量：[(组名, [(看板里的键, 显示名)])]。"""
+        out: list[tuple[str, list[tuple[str, str]]]] = []
+        for pid, item in sorted(self._loaded.items()):
+            if item.api._board is not None:
+                group, items, _fn = item.api._board
+                out.append((group, [(self.board_key(pid, k), n) for k, n in items]))
+        return out
+
+    def board_values(self, context: dict) -> dict[str, str]:
+        """各插件此刻提供的看板变量值。插件出错只丢它自己的，不影响看板。"""
+        found: dict[str, str] = {}
+        for pid, item in list(self._loaded.items()):
+            if item.api._board is None:
+                continue
+            _group, items, fn = item.api._board
+            try:
+                got = fn(dict(context)) or {}
+            except Exception as exc:  # noqa: BLE001
+                log.debug("插件 %s 的看板变量出错：%s", pid, exc)
+                got = {}
+            for key, _name in items:
+                found[self.board_key(pid, key)] = str(got.get(key, "") or "")
+        return found
 
     def has_status(self, pid: str) -> bool:
         item = self._loaded.get(pid)

@@ -362,6 +362,15 @@ class BoardPage(Page):
             for key, name in items:
                 action = sub.addAction(tr(name))
                 action.triggered.connect(partial(self._insert, row, key))
+        engine = self.ctx.engine
+        plugins = getattr(engine, "plugins", None)
+        plugin_groups = plugins.board_groups() if plugins is not None else []
+        if plugin_groups:                           # 装了并启用了会加看板变量的插件才有
+            sub = menu.addMenu(tr("插件"))
+            for group, items in plugin_groups:
+                inner = sub.addMenu(tr(group))
+                for key, name in items:
+                    inner.addAction(tr(name)).triggered.connect(partial(self._insert, row, key))
         action = menu.addAction(tr("分隔线"))
         action.triggered.connect(partial(self._insert, row, "line"))
         return menu
