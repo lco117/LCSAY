@@ -17,6 +17,12 @@ inputs:
     description: '"true" 时产出可发布的 dist/ 文件；"false" 时只跑测试'
     required: false
     default: "false"
+  run-tests:
+    description: >-
+      "false" 时跳过单元测试（发版用：调用方已确认同一提交的 test 工作流是绿的）。
+      默认 "true"。文档一致性检查不受影响，始终会跑。
+    required: false
+    default: "true"
   signpath:
     description: >-
       "true" 时在打包中途把 exe 交给 SignPath 做 Authenticode 签名（要先在仓库设好
@@ -61,6 +67,7 @@ runs:
     # 分支 / PR（package=false）顺带出覆盖率：只汇报、不设门槛，先看清盲区在哪。
     # 发版（package=true）不测覆盖率，少一道开销，也不让它影响出包。
     - name: 单元测试
+      if: ${{ inputs.run-tests == 'true' }}
       shell: pwsh
       env:
         # 界面测试走 Qt 离屏平台：runner 上没有交互桌面

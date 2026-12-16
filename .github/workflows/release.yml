@@ -45,15 +45,37 @@ jobs:
       - uses: actions/checkout@v4
 
       # 与 test（build.yml）共用同一个复合 action；package: true 才会真的打包。
-      # 单元测试在打包之前就跑完，过不了测试就不会走到发 Release 那一步。
+      # 单元测试在打包之前就跑完（同一提交 test 已绿时由上一步决定跳过），
+      # 过不了测试就不会走到发 Release 那一步。
       # 构建产物直接留在本 job 的 dist/ 下，下一步就地发 Release。
       # Authenticode 代码签名（SignPath Foundation）默认关闭：证书批下来之前什么都不变。
       # 打开方法：仓库 Variables 里加 SIGNPATH_ENABLED=true 与 SIGNPATH_ORGANIZATION_ID，
       # Secrets 里加 SIGNPATH_API_TOKEN（见 docs/RELEASE.md「Authenticode 代码签名」）。
       # 这与下面的 Ed25519/ML-DSA 更新包签名是两回事，互不替代。
+      # 同一提交的 test 工作流（build.yml）已经在 push 到 master 时跑过完整测试：
+      # 查到它成功就不在发版里重跑一遍（省约 9 分钟）；查不到、没跑完或失败就照常重测。
+      # 查询本身出任何问题都按「没查到」处理，宁可多测也不漏测。
+      - name: 查这个提交的 test 是否已通过
+        id: gate
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          sha="$(git rev-parse HEAD)"
+          ok="$(gh run list --repo "$GITHUB_REPOSITORY" --workflow test --commit "$sha" \
+                  --json conclusion,event --jq '[.[] | select(.event=="push" and .conclusion=="success")] | length' 2>/dev/null || echo 0)"
+          if [ "${ok:-0}" -gt 0 ]; then
+            echo "run_tests=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::提交 ${sha:0:7} 的 test 已通过，发版里跳过单元测试"
+          else
+            echo "run_tests=true" >> "$GITHUB_OUTPUT"
+            echo "::notice::没找到提交 ${sha:0:7} 通过的 test，发版里照常跑单元测试"
+          fi
+
       - uses: ./.github/actions/build-win
         with:
           package: "true"
+          run-tests: ${{ steps.gate.outputs.run_tests }}
           signpath: ${{ vars.SIGNPATH_ENABLED == 'true' && 'true' || 'false' }}
           signpath-api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           signpath-organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
