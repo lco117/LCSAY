@@ -624,8 +624,8 @@ def test_seek_bar_click_jumps_and_hover_shows_time(page, qtbot):
     bar = page.bar.progress
     bar.resize(200, bar.height())
     qtbot.mouseMove(bar, QPoint(100, 8))
-    assert bar._hover == pytest.approx(0.5, abs=0.02) and bar.toolTip().startswith("0:")
-    qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(150, 8))
+    assert bar._hover == pytest.approx(0.5, abs=0.02) and bar._tip.text().startswith("0:")
+    qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(146, 8))
     assert player.position == pytest.approx(player.duration * 0.75, abs=0.05)
     assert bar.value() == pytest.approx(750, abs=15)
     page.bar.stop()

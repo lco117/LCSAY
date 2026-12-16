@@ -6,8 +6,8 @@ from collections.abc import Callable, Sequence
 from typing import TYPE_CHECKING
 
 import numpy as np
-from PySide6.QtCore import QPoint, QRectF, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QEnterEvent, QPainter, QWheelEvent
+from PySide6.QtCore import QPoint, QPointF, QRectF, Qt, QTimer, Signal
+from PySide6.QtGui import QColor, QEnterEvent, QPainter, QPolygonF, QWheelEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -170,17 +170,28 @@ class _VolumePopup(QFrame):
 
 
 class SeekBar(QWidget):
-    """播放进度条：点哪儿从哪儿放，可以拖；鼠标放上去变粗并显示那一处的时间。"""
+    """播放进度条：点哪儿从哪儿放，可以拖。
+
+    条的粗细不变，当前位置上始终有一个圆形滑块；鼠标放上去时，在指到的位置
+    画一个小三角，并在上方浮出那一处的时间（和视频网站的进度条一样）。
+    """
 
     seek_requested = Signal(float)          # 0~1 的位置
 
-    HIT_H = 18                              # 好点中的高度；画出来的条细一点
+    HIT_H = 20                              # 好点中的高度；画出来的条细一点
+    BAR_H = 4.0
+    KNOB = 12.0                             # 滑块直径
+    INSET = 7                               # 条两头各留出的边，滑块在两端也不被切
 
     def __init__(self, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self._value = 0                     # 0~1000
         self.duration = 0.0                 # 秒，只用来在悬浮时显示时间
         self._hover: float | None = None    # 鼠标所在位置 0~1
+        self._tip = QLabel(None, Qt.WindowType.ToolTip | Qt.WindowType.FramelessWindowHint)
+        self._tip.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+        self._tip.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self._tip.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.setMouseTracking(True)
         self.setFixedHeight(self.HIT_H)
         self.setSizePolicy(QSizePolicy.Policy.Expanding, QSizePolicy.Policy.Fixed)
@@ -196,17 +207,43 @@ class SeekBar(QWidget):
             self._value = value
             self.update()
 
+    def _span(self) -> float:
+        return max(1.0, float(self.width() - 2 * self.INSET))
+
     def _ratio(self, event) -> float:
-        return max(0.0, min(1.0, event.position().x() / max(1.0, float(self.width()))))
+        return max(0.0, min(1.0, (event.position().x() - self.INSET) / self._span()))
+
+    def _x(self, ratio: float) -> float:
+        return self.INSET + self._span() * ratio
+
+    @staticmethod
+    def _clock(seconds: float) -> str:
+        total = int(seconds)
+        hours, rest = divmod(total, 3600)
+        minutes, secs = divmod(rest, 60)
+        return f"{hours}:{minutes:02d}:{secs:02d}" if hours else f"{minutes}:{secs:02d}"
 
     def _show_time(self, ratio: float) -> None:
-        seconds = ratio * self.duration
-        self.setToolTip(f"{int(seconds // 60)}:{seconds % 60:05.2f}" if self.duration else "")
+        if not self.duration:
+            self._tip.hide()
+            return
+        t = current_tokens()
+        self._tip.setStyleSheet(
+            f"QLabel{{background:{t.text};color:{t.bg};border-radius:4px;"
+            "padding:2px 7px;font-size:12px;}")
+        self._tip.setText(self._clock(ratio * self.duration))
+        self._tip.adjustSize()
+        top = self.mapToGlobal(QPoint(0, 0))
+        self._tip.move(int(top.x() + self._x(ratio) - self._tip.width() / 2),
+                       top.y() - self._tip.height() - 3)
+        if not self._tip.isVisible():
+            self._tip.show()
 
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
-            self._hover = self._ratio(event)
-            self.seek_requested.emit(self._hover)
+            self._hover = ratio = self._ratio(event)
+            self._show_time(ratio)
+            self.seek_requested.emit(ratio)
             self.update()
 
     def mouseMoveEvent(self, event) -> None:
@@ -218,35 +255,38 @@ class SeekBar(QWidget):
 
     def leaveEvent(self, event) -> None:
         self._hover = None
+        self._tip.hide()
         self.update()
         super().leaveEvent(event)
+
+    def hideEvent(self, event) -> None:
+        self._tip.hide()
+        super().hideEvent(event)
 
     def paintEvent(self, _event) -> None:
         t = current_tokens()
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         painter.setPen(Qt.PenStyle.NoPen)
-        hover = self._hover
-        hovering = hover is not None
-        height = 8.0 if hovering else 5.0
-        bar = QRectF(0, (self.height() - height) / 2, self.width(), height)
+        mid = self.height() / 2
+        bar = QRectF(self.INSET, mid - self.BAR_H / 2, self._span(), self.BAR_H)
+        radius = self.BAR_H / 2
         painter.setBrush(QColor(t.track))
-        painter.drawRoundedRect(bar, height / 2, height / 2)
-        if hovering:                        # 鼠标指到的位置之前先淡淡铺一层，看得出点下去会到哪
-            ghost = QColor(t.accent)
-            ghost.setAlpha(70)
-            painter.setBrush(ghost)
-            painter.drawRoundedRect(QRectF(0, bar.top(), bar.width() * (hover or 0.0), height),
-                                    height / 2, height / 2)
-        done = bar.width() * self._value / 1000.0
-        if done > 0:
+        painter.drawRoundedRect(bar, radius, radius)
+        x = self._x(self._value / 1000.0)
+        if x > bar.left():
             painter.setBrush(QColor(t.accent))
-            painter.drawRoundedRect(QRectF(0, bar.top(), max(height, done), height),
-                                    height / 2, height / 2)
-        if hovering:
-            x = bar.width() * (hover or 0.0)
-            painter.setBrush(QColor(t.text))
-            painter.drawEllipse(QRectF(x - 5, self.height() / 2 - 5, 10, 10))
+            painter.drawRoundedRect(QRectF(bar.left(), bar.top(), x - bar.left(), bar.height()),
+                                    radius, radius)
+        hover = self._hover
+        if hover is not None:               # 指到的位置：条上方一个小三角
+            hx = self._x(hover)
+            tri = QPolygonF([QPointF(hx - 4, 1.5), QPointF(hx + 4, 1.5),
+                             QPointF(hx, bar.top() - 0.5)])
+            painter.setBrush(QColor(t.accent))
+            painter.drawPolygon(tri)
+        painter.setBrush(QColor(t.text))    # 滑块：一直都在，不随悬浮变化
+        painter.drawEllipse(QRectF(x - self.KNOB / 2, mid - self.KNOB / 2, self.KNOB, self.KNOB))
         painter.end()
 
 
