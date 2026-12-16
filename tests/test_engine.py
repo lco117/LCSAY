@@ -236,6 +236,8 @@ def test_caption_delivers_only_when_asked():
     caption.deliver = True
     caption._on_final("这句要翻译")
     assert [s for s, _ in fed] == ["这句要翻译"]
+    heard = [p["text"] for name, p in events if name == "asr"]
+    assert heard == ["只在字幕里出现", "这句要翻译"]        # 插件靠 asr 事件听到字幕定稿的每一句
 
 
 def test_begin_starts_caption_delivering_in_ptt_mode(monkeypatch):

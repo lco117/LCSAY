@@ -79,6 +79,9 @@ class CaptionService:
                 self.finals.append(text)
         if self.show:
             self._engine.emit("caption", {"stable": text, "tentative": "", "final": True})
+        if text:
+            # 插件听的是 asr 事件；字幕定稿这条路径以前不发，插件就听不到按住说话的内容
+            self._engine.emit("asr", {"text": text, "channel": "mic"})
         if text and self.deliver:
             rolling = self._rolling
             stt_ms = float(getattr(rolling, "last_infer_ms", 0.0) or 0.0)
