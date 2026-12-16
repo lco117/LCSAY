@@ -265,6 +265,8 @@ Scrolling to the top of a session loads older lines. Open one to read it as a ch
 the right and the speaker channel on the left. The icon button at the top right hides and shows
 the people panel. Screen translation results are not logged.
 
+**Stars and notes:** a line in the chat view can be starred and given a note (right-click); lines where the automatic speaker match was weak are marked "Unsure" so you can see which ones to check.
+
 **Group by room:** cards and list can both be grouped by room (switch in the filter row): sessions of the same room sit together with a room-name row at each change; rooms that were recognized come first, unrecognized ones last, newest first inside each group. List column widths can be dragged.
 
 **Session analysis:** open a session and use the two buttons at the top. "Talk share and timeline…" shows how long each person spoke, how long several people talked at once, and jumps to a sentence when you click its block on the timeline. "Voiceprint map and samples…" plots each person's voiceprint on a plane (closer = more similar voice) and lists sample quality: samples that are too short or may contain another person or noise are flagged and can be removed. The map can also be opened from the top of the voiceprint library page.
@@ -416,7 +418,7 @@ translating, and tilted lines (signs, posters) are read too. Its models (about 3
 
 The result window closes by itself once you have had time to read it (on by default, adjustable).
 
-The language it translates into is chosen separately on that page ("Translate into"); it does not follow the interface language. Text in the image is recognized in Chinese, Japanese or English only, and the language is detected automatically.
+The language it translates into is chosen separately on that page ("Translate into"); it does not follow the interface language. Text in the image is recognized with the language detected automatically: Chinese, Japanese and English by default, and Korean too once you download the text-recognition extension.
 
 ### Hotwords and rules
 

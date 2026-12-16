@@ -108,7 +108,7 @@
  "主题：{label}": "Theme: {label}",
  "   热键 {hk}": "   Hotkey {hk}",
  "Index-Translate（B 站公开端点，免密钥）": "Index-Translate (public Bilibili endpoint, no key)",
- "自定义：OpenAI 兼容端点（第三方中转站 / 硅基流动 / DeepSeek / Ollama / 本机网关）": "OpenAI-compatible endpoint (local gateway / DeepSeek / Ollama)",
+ "自定义：OpenAI 兼容端点（第三方中转站 / 硅基流动 / DeepSeek / Ollama / 本机网关）": "Custom: OpenAI-compatible endpoint (third-party relay / SiliconFlow / DeepSeek / Ollama / local gateway)",
  "自动粘贴到当前前台窗口（Ctrl+V）": "Auto-paste into the focused window (Ctrl+V)",
  "正在检查更新…": "Checking for updates…",
  "已跳过这个版本": "This version is skipped",
