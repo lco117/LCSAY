@@ -1887,7 +1887,7 @@
  "这句认成这个人的把握不高，点头像可以改": "Die Zuordnung dieses Satzes ist unsicher – zum Ändern das Avatar anklicken",
  "这场会话里还没有可以分析的说话": "In dieser Sitzung gibt es noch keine analysierbare Sprache",
  "音色最像 {other}（相似度 {s}）": "Ähnlichster Klang: {other} (Ähnlichkeit {s})",
- "图像里的文字只能识别中文、日文、英文，语言自动判断。": "Text im Bild wird nur auf Chinesisch, Japanisch oder Englisch erkannt; die Sprache wird automatisch erkannt.",
+ "图像里的文字自动识别，不用选语言：默认能认中文、日文、英文；下载下面的语言包后，还能认韩文。": "Text im Bild wird automatisch erkannt, ohne Sprachauswahl: Chinesisch, Japanisch und Englisch gehen von Haus aus; nach dem Herunterladen des Sprachpakets unten auch Koreanisch.",
  "翻译这一行，译文放到下一行": "Diese Zeile übersetzen, Ergebnis in die nächste Zeile",
  "已经 {n} 行了，放不下译文。": "Schon {n} Zeilen – kein Platz für die Übersetzung.",
  "翻译引擎还没准备好。": "Die Übersetzungs-Engine ist noch nicht bereit.",
@@ -1895,5 +1895,11 @@
  "没有结果": "kein Ergebnis",
  "超出 {n} 字：VRChat 一条最多 144 字，超出的部分发不出去。": "{n} Zeichen zu viel: VRChat erlaubt 144 pro Nachricht, der Rest wird nicht gesendet.",
  "约 {n}/{max} 行（VRChat 最多显示 9 行，自动换行也算）": "Etwa {n}/{max} Zeilen (VRChat zeigt höchstens 9 Zeilen, Umbrüche zählen mit)",
- "，多出来的行不会显示。": ", überzählige Zeilen werden nicht angezeigt."
+ "，多出来的行不会显示。": ", überzählige Zeilen werden nicht angezeigt.",
+ "语言包": "Sprachpakete",
+ "一键下载全部语言包": "Alle Sprachpakete herunterladen",
+ "正在下载图像识别模型和语言包（约 {size}）…": "Erkennungsmodell und Sprachpakete werden heruntergeladen (ca. {size})…",
+ "语言包已就绪（共 {n} 个）": "Sprachpakete bereit ({n} insgesamt)",
+ "包含：韩文，约 {size}。读不准的行会自动换语言包试，不用选语言。": "Enthalten: Koreanisch, ca. {size}. Wird eine Zeile nicht sicher gelesen, probiert das Programm das Paket automatisch, ohne Sprachauswahl.",
+ "已装 {n} / {total} 个（{size}）": "{n} / {total} installiert ({size})"
 }

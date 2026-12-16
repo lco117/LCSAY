@@ -45,7 +45,10 @@ def _names(key: str) -> list[str]:
     if key == "speaker":
         return ["campplus.onnx", "segmentation.onnx", "segmentation.tar.bz2"]
     if key == "ocr":
-        return ["det.onnx", "rec.onnx", "det.yml", "rec.yml", "charset.txt"]
+        from .ocr_models import PACKS, pack_files
+
+        return ["det.onnx", "rec.onnx", "det.yml", "rec.yml", "charset.txt",
+                *(name for key in PACKS for name in pack_files(key))]
     if key == "local":
         return [name for name, _size in local_models.QUANT_FILES.values()]
     raise KeyError(key)

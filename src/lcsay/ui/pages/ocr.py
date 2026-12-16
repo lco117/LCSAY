@@ -53,7 +53,7 @@ class OcrPage(Page):
         row = hbox(pick, 10, where)
         row.setStretchFactor(where, 1)
         form.add_row("框选并识别", row)
-        form.hint("图像里的文字只能识别中文、日文、英文，语言自动判断。")
+        form.hint("图像里的文字自动识别，不用选语言：默认能认中文、日文、英文；下载下面的语言包后，还能认韩文。")
         form.combo("ocr_target_lang", "翻译成的语言", lang_options(False), translate=False,
                    width=240, search=True)
         form.check("ocr_translate", "识别后翻译（关掉只显示原文）")
@@ -108,6 +108,21 @@ class OcrPage(Page):
         self.path_label = path_label(model)
         mform.add_full(path_row(model, self.path_label, move))
         self.body.addWidget(model)
+
+        # 语言包：官方多语言识别模型。每行先用主模型读，读不准再自动换包试，用户不用选语言
+        from ...ocr_models import PACKS_BYTES
+
+        packs = Card("语言包", "", parent=self)
+        self.packs_card = packs
+        pform = FormBuilder(ctx, packs.grid, packs)
+        pform.hint(tr("包含：韩文，约 {size}。读不准的行会自动换语言包试，不用选语言。"),
+                   size=_mb(PACKS_BYTES))
+        self.packs_label = QLabel("…", packs)
+        pform.add_row("状态", self.packs_label)
+        self.packs_btn = QPushButton(tr("一键下载全部语言包"), packs)
+        self.packs_btn.clicked.connect(lambda: self._download(packs=True))
+        pform.add_full(self.packs_btn)
+        self.body.addWidget(packs)
         self.body.addStretch(1)
 
         ctx.bridge.engine_event.connect(self._on_engine_event)
@@ -120,6 +135,7 @@ class OcrPage(Page):
         enabled = bool(self.ctx.settings.ocr_enabled)
         self.detail_card.setVisible(enabled)
         self.model_card.setVisible(enabled)
+        self.packs_card.setVisible(enabled)
 
     def _on_enabled(self, on: object) -> None:
         self._apply_visibility()
@@ -166,6 +182,27 @@ class OcrPage(Page):
         self.unload_btn.setEnabled(bool(loaded))
         self.progress.setValue(100 if installed else round(self._percent))
         self.state_label.setText(self.ctx.last_ocr_result or tr("还没有识别过"))
+        self._refresh_packs(snap)
+
+    def _refresh_packs(self, snap: dict) -> None:
+        try:
+            from ...ocr_models import packs_status
+
+            packs = snap.get("packs") or packs_status()
+        except Exception:                       # noqa: BLE001
+            packs = {"installed": [], "total": 0, "total_bytes": 0, "present_bytes": 0,
+                     "complete": False}
+        have, total = len(packs.get("installed") or []), int(packs.get("total") or 0)
+        if packs.get("complete"):
+            text = tr("已装 {n} / {total} 个（{size}）").format(
+                n=have, total=total, size=_mb(packs["total_bytes"]))
+        elif have or packs.get("present_bytes"):
+            text = tr("已装 {n} / {total} 个（{size}）").format(
+                n=have, total=total, size=_mb(packs["present_bytes"]))
+        else:
+            text = tr("未下载（{size}）").format(size=_mb(packs.get("total_bytes", 0)))
+        self.packs_label.setText(text)
+        self.packs_btn.setEnabled(not packs.get("complete") and not self._downloading)
 
     # ---------- 下载 / 加载 ----------
     def _release_models(self) -> None:
@@ -180,7 +217,8 @@ class OcrPage(Page):
         self._percent = 0.0
         delete_ocr()
 
-    def _download(self) -> None:
+    def _download(self, packs: bool = False) -> None:
+        """`packs=True`：识别模型（没装的话）加全部语言包，一条进度。"""
         if self._downloading:
             return
         self._downloading = True
@@ -190,13 +228,13 @@ class OcrPage(Page):
 
         def work() -> None:
             from ...models import DownloadCanceled
-            from ...ocr_models import download
+            from ...ocr_models import download, download_everything
 
             def progress(have: int, total: int) -> None:
                 post("ocr_progress", {"have": have, "total": total})
 
             try:
-                result = download(progress, cancel=cancel)
+                result = (download_everything if packs else download)(progress, cancel=cancel)
             except DownloadCanceled:
                 post("ocr_download_done", {"ok": False, "canceled": True, "error": tr("已中断")})
                 return
@@ -209,8 +247,15 @@ class OcrPage(Page):
         self.progress.setValue(0)
         self._set_progress_text(tr("0% · 已下载 0.0 / 29.6 MB"))
         self.download_btn.setEnabled(False)
+        self.packs_btn.setEnabled(False)
         self.cancel_btn.setEnabled(True)
-        self.ctx.flash(tr("正在下载图像识别模型（约 29.6 MB）…"))
+        if packs:
+            from ...ocr_models import PACKS_BYTES, TOTAL_BYTES
+
+            self.ctx.flash(tr("正在下载图像识别模型和语言包（约 {size}）…").format(
+                size=_mb(TOTAL_BYTES + PACKS_BYTES)))
+        else:
+            self.ctx.flash(tr("正在下载图像识别模型（约 29.6 MB）…"))
 
     def _unload(self) -> None:
         engine = self.ctx.engine
@@ -280,6 +325,11 @@ class OcrPage(Page):
         self._set_progress_text("" if ok else error)
         if ok:
             result = payload.get("result") or {}
+            if self.ctx.engine is not None:
+                self.ctx.engine.sync_ocr_packs()         # 模型已加载的话，把新语言包补进去
+            if result.get("packs"):
+                self.ctx.flash(tr("语言包已就绪（共 {n} 个）").format(n=int(result["packs"])))
+                return
             self.ctx.flash(tr("图像识别模型已就绪（{n} 个字符，{s} 秒）").format(
                 n=int(result.get("charset", 0)), s=result.get("seconds", 0)))
         else:

@@ -22,6 +22,7 @@ import logging
 import math
 import threading
 import time
+import unicodedata
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -291,10 +292,12 @@ def ctc_decode(logits: np.ndarray, charset: list[str], blank: int = 0) -> tuple[
     if logits.size == 0:
         return "", 0.0
     index = logits.argmax(axis=-1)
-    # softmax 概率用于置信度（数值稳定性用减最大值）
-    shifted = logits - logits.max(axis=-1, keepdims=True)
-    exp = np.exp(shifted)
-    prob = exp / exp.sum(axis=-1, keepdims=True)
+    if np.allclose(logits.sum(axis=-1), 1.0, atol=1e-2) and logits.min() >= 0.0:
+        prob = logits                       # PP-OCR 的 ONNX 输出本身就是 softmax 之后的概率
+    else:
+        shifted = logits - logits.max(axis=-1, keepdims=True)    # 数值稳定性：减最大值
+        exp = np.exp(shifted)
+        prob = exp / exp.sum(axis=-1, keepdims=True)
     picked = prob[np.arange(index.size), index]
     chars: list[str] = []
     scores: list[float] = []
@@ -407,25 +410,160 @@ def _union(boxes: list[Box]) -> Box:
     return whole
 
 
+#: 读一行的把握（0~1）不低于它就不再换别的模型试
+ACCEPT_SCORE = 0.90
+#: 一行字的字符数 / 宽高比 低于它，说明模型多半没认出多少东西（比如拿主模型读俄文只吐出一个逗号），
+#: 这时的「把握」不可信，按比例打折。汉字约 0.8，西文约 3。
+MIN_DENSITY = 0.35
+MAIN = "main"
+
+_RTL = ((0x0590, 0x08FF), (0xFB1D, 0xFDFF), (0xFE70, 0xFEFF))
+
+
+def _is_rtl(char: str) -> bool:
+    code = ord(char)
+    return any(lo <= code <= hi for lo, hi in _RTL)
+
+
+def visual_to_logical(text: str) -> str:
+    """阿拉伯文模型按「屏幕上从左到右看到的样子」输出，翻译要的是书写顺序。
+
+    整行倒过来，再把夹在里面的数字、拉丁字母各自倒回去。
+    """
+    if not any(_is_rtl(ch) for ch in text):
+        return text
+    flipped = text[::-1]
+    out: list[str] = []
+    run: list[str] = []
+    for ch in flipped:
+        if ch.isascii() and ch.isalnum():
+            run.append(ch)
+            continue
+        if run:
+            out.extend(reversed(run))
+            run = []
+        out.append(ch)
+    out.extend(reversed(run))
+    return "".join(out)
+
+
+def adjusted_score(text: str, score: float, aspect: float) -> float:
+    """把握乘上「字数够不够」：宽条里只认出两三个字符的结果不算数。"""
+    count = len("".join(text.split()))
+    if count == 0:
+        return 0.0
+    if MIN_DENSITY <= 0:
+        return float(score)
+    density = count / max(aspect, 0.5)
+    return float(score) * min(1.0, density / MIN_DENSITY)
+
+
+def default_threads() -> int:
+    """ORT 默认把所有逻辑核都用上，单行小图反而被线程同步拖慢（12 线程机器上比 4 线程慢三倍多）。"""
+    import os
+
+    return max(1, min(4, (os.cpu_count() or 2) // 2))
+
+
+class RecModel:
+    """一个识别模型（主模型或某个语言包）。会话第一次用到时才建。"""
+
+    def __init__(self, name: str, path: str | Path, charset, options, providers) -> None:
+        self.name = name
+        self.path = str(path)
+        self._charset = charset              # 列表，或返回列表的函数
+        self._options = options
+        self._providers = providers
+        self._session = None
+        self._input = ""
+        self.charset_list: list[str] = []
+
+    def _load(self) -> None:
+        import onnxruntime as ort
+
+        self.charset_list = list(self._charset() if callable(self._charset) else self._charset)
+        self._session = ort.InferenceSession(self.path, self._options, providers=self._providers)
+        self._input = self._session.get_inputs()[0].name
+
+    def read(self, crop: np.ndarray) -> tuple[str, float]:
+        if self._session is None:
+            self._load()
+        logits = self._session.run(None, {self._input: rec_input(crop)})[0]
+        text, score = ctc_decode(np.asarray(logits), self.charset_list)
+        if self.name == "arabic":
+            text = visual_to_logical(text)
+        return unicodedata.normalize("NFC", text), score
+
+
 class OcrEngine:
     """两个 ONNX 会话：检测找框，识别读字。线程安全用一把锁（onnx 会话可并发但没必要）。"""
 
     def __init__(self, det_path: str | Path, rec_path: str | Path, charset: list[str],
                  det_limit: int = 960, threads: int = 0,
-                 providers: list[str] | None = None) -> None:
+                 providers: list[str] | None = None,
+                 packs: dict | None = None) -> None:
         import onnxruntime as ort
 
         options = ort.SessionOptions()
-        options.intra_op_num_threads = max(1, int(threads) or 0) if threads else 0
+        options.intra_op_num_threads = max(1, int(threads)) if threads else default_threads()
         # 内存池会按见过的最大画面攒着不还（实测几百 MB）；关掉后识别耗时没有差别
         options.enable_cpu_mem_arena = False
         use = providers or ["CPUExecutionProvider"]
+        self._options, self._providers = options, use
         self._det = ort.InferenceSession(str(det_path), options, providers=use)
-        self._rec = ort.InferenceSession(str(rec_path), options, providers=use)
+        main = RecModel(MAIN, rec_path, list(charset), options, use)
+        self._recs: dict[str, RecModel] = {MAIN: main}
+        # 保留主模型的字段名：旧代码和测试里直接用 `_rec` / `charset`
+        self._rec = None
         self.charset = list(charset)
         self.det_limit = int(det_limit)
         self._lock = threading.Lock()
         self.load_ms = 0.0
+        self._sticky = ""                    # 上一次赢的语言包：同一页的文字多半是同一种
+        self.winners: dict[str, int] = {}
+        self.set_packs(packs or {})
+
+    def set_packs(self, packs: dict) -> None:
+        """装好的语言包：键 -> (onnx 路径, 字符表或取字符表的函数)。新装的补上，卸掉的去掉。"""
+        with self._lock:
+            for key in [k for k in self._recs if k != MAIN and k not in packs]:
+                del self._recs[key]
+            for key, (path, charset) in packs.items():
+                if key not in self._recs:
+                    self._recs[key] = RecModel(key, path, charset, self._options, self._providers)
+
+    @property
+    def pack_names(self) -> list[str]:
+        return [key for key in self._recs if key != MAIN]
+
+    def read_line(self, crop: np.ndarray) -> tuple[str, float, str]:
+        """读一行：主模型先读，把握够就用它；不够就换语言包试，上一行赢的包排第一。
+
+        返回 (文字, 把握, 哪个模型)。够把握（见 ACCEPT_SCORE）就不再往下试，所以
+        一屏同一种文字时，只有第一行会多试几个包，后面每行是「主模型 + 那个包」两次。
+        """
+        aspect = crop.shape[1] / max(1, crop.shape[0])
+        tried: dict[str, tuple[str, float]] = {}
+
+        def read(name: str) -> float:
+            text, score = self._recs[name].read(crop)
+            tried[name] = (text, adjusted_score(text, score, aspect))
+            return tried[name][1]
+
+        if read(MAIN) < ACCEPT_SCORE:
+            order = [name for name in self._recs if name != MAIN]
+            if self._sticky in order:
+                order.remove(self._sticky)
+                order.insert(0, self._sticky)
+            for name in order:
+                if read(name) >= ACCEPT_SCORE:
+                    break
+        name, (text, value) = max(tried.items(), key=lambda item: item[1][1])
+        if name != MAIN:
+            self._sticky = name
+        if text:
+            self.winners[name] = self.winners.get(name, 0) + 1
+        return text, value, name
 
     def recognize(self, frame: np.ndarray, det_thresh: float = 0.2,
                   box_thresh: float = 0.45, min_score: float = 0.0) -> OcrResult:
@@ -462,9 +600,7 @@ class OcrEngine:
                                  max(0, grown.left - pad):max(1, grown.right + pad)]
                 if crop.size == 0:
                     continue
-                tensor = rec_input(crop)
-                logits = self._rec.run(None, {self._rec.get_inputs()[0].name: tensor})[0]
-                text, score = ctc_decode(np.asarray(logits), self.charset)
+                text, score, _model = self.read_line(crop)
                 # 置信度只做参考：v6 的输出在 18710 类上分布很分散，逐字概率偏低是正常的，
                 # "有没有字"已经由检测框的分数判定过了，这里不再用逐字概率二次过滤。
                 if text and score >= min_score:

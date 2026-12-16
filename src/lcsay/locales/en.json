@@ -1887,7 +1887,7 @@
  "这句认成这个人的把握不高，点头像可以改": "Not very sure this line is this person — click the avatar to change it",
  "这场会话里还没有可以分析的说话": "There is no speech to analyze in this session yet",
  "音色最像 {other}（相似度 {s}）": "Closest timbre: {other} (similarity {s})",
- "图像里的文字只能识别中文、日文、英文，语言自动判断。": "Text in the image can only be recognized in Chinese, Japanese or English; the language is detected automatically.",
+ "图像里的文字自动识别，不用选语言：默认能认中文、日文、英文；下载下面的语言包后，还能认韩文。": "Text in the image is detected automatically, no language to pick: Chinese, Japanese and English work by default; after downloading the language pack below, Korean works too.",
  "翻译这一行，译文放到下一行": "Translate this line; the result goes on the next line",
  "已经 {n} 行了，放不下译文。": "Already {n} lines; no room for the translation.",
  "翻译引擎还没准备好。": "The translation engine is not ready yet.",
@@ -1895,5 +1895,11 @@
  "没有结果": "no result",
  "超出 {n} 字：VRChat 一条最多 144 字，超出的部分发不出去。": "{n} characters over: VRChat allows 144 per message, the excess will not be sent.",
  "约 {n}/{max} 行（VRChat 最多显示 9 行，自动换行也算）": "About {n}/{max} lines (VRChat shows at most 9 lines, word wrap counts)",
- "，多出来的行不会显示。": ", extra lines will not be shown."
+ "，多出来的行不会显示。": ", extra lines will not be shown.",
+ "语言包": "Language packs",
+ "一键下载全部语言包": "Download all language packs",
+ "正在下载图像识别模型和语言包（约 {size}）…": "Downloading the recognition model and language packs (about {size})…",
+ "语言包已就绪（共 {n} 个）": "Language packs ready ({n} in total)",
+ "包含：韩文，约 {size}。读不准的行会自动换语言包试，不用选语言。": "Includes Korean, about {size}. When a line is not read confidently, the pack is tried automatically, no language to pick.",
+ "已装 {n} / {total} 个（{size}）": "{n} / {total} installed ({size})"
 }

@@ -114,3 +114,13 @@ def test_auto_speaker_source_is_not_mistaken_for_my_language():
     incr = IncrementalTranslator(lambda *_a: None, lambda: cfg)
     variant = incr._variant_for("speaker")
     assert variant is not None and variant.source_lang == "auto"
+
+
+def test_screen_text_auto_source_stays_auto_for_llm_engines():
+    """屏幕上可能是任何语言：大模型引擎下也不能把 `auto` 退回成我的源语言。"""
+    cfg = SimpleNamespace(source_lang="zh", target_lang="en", engine="openai",
+                          ocr_source_lang="auto", ocr_target_lang="ja")
+    incr = IncrementalTranslator(lambda *_a: None, lambda: cfg)
+    variant = incr._variant_for("ocr")
+    assert variant is not None
+    assert variant.source_lang == "auto" and variant.target_lang == "ja"

@@ -525,7 +525,9 @@ class IncrementalTranslator:
         target = target or getattr(cfg, "target_lang", "")
         # 机器翻译服务会把源语言当真，`auto` 要原样交给它自己判断
         detects = getattr(cfg, "engine", "") in SERVICE_ENGINES
-        if not source or (source == "auto" and not detects
+        # 屏幕上什么文字都可能有（识别会自动换语言包），所以这一路的 `auto` 绝不能退回我的源语言
+        keep_auto = detects or channel == "ocr"
+        if not source or (source == "auto" and not keep_auto
                           and "zh-Hant" not in (target, mine)):
             source = mine
         # 涉及繁体时 `auto` 必须原样带过去：沿用我的源语言会被当成简繁互换而不翻译

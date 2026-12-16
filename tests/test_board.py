@@ -166,7 +166,8 @@ def test_page_hides_everything_but_the_switch_when_off(ctl, qtbot):
 def test_usage_reports_untruncated_chars_and_lines():
     from lcsay import board
 
-    lines = ["挂机睡觉中......", "如果需要翻译器请点入我的首页查看个签和链接，这个看板也是翻译器功能", "x" * 60]
+    lines = ["挂机睡觉中......",
+             "如果需要翻译器请点入我的首页查看个签和链接，这个看板也是翻译器功能", "x" * 60]
     chars, rows = board.usage(lines, {})
     assert chars == len("\n".join(lines)) > board.MAX_CHARS or chars <= board.MAX_CHARS
     assert len(board.render(lines, {})) <= board.MAX_CHARS

@@ -143,9 +143,12 @@ def ocr(monkeypatch):
                             result=SimpleNamespace(text="a\nb", blocks=[]), recognize_error=False)
 
     class OcrEngine:
-        def __init__(self, *_a):
+        def __init__(self, *_a, **_k):
             if state.engine_error:
                 raise RuntimeError("onnx")
+
+        def set_packs(self, _packs):
+            pass
 
         def recognize(self, _frame):
             if state.recognize_error:
@@ -173,6 +176,7 @@ def ocr(monkeypatch):
     monkeypatch.setattr("lcsay.ocr_models.det_path", lambda: "det")
     monkeypatch.setattr("lcsay.ocr_models.rec_path", lambda: "rec")
     monkeypatch.setattr("lcsay.ocr_models.extract_charset", lambda: state.charset)
+    monkeypatch.setattr("lcsay.ocr_models.installed_packs", dict)
     monkeypatch.setattr("lcsay.ocr.OcrEngine", OcrEngine)
     monkeypatch.setattr("lcsay.ocr.OcrWatcher", Watcher)
     return state

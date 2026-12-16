@@ -17,10 +17,18 @@ class ScreenTextMixin(EngineBase):
             models = ocr_status()
         except Exception as exc:  # noqa: BLE001
             models = {"installed": False, "missing": [str(exc)]}
+        try:
+            from ..ocr_models import packs_status
+
+            packs = packs_status()
+        except Exception:  # noqa: BLE001
+            packs = {"installed": [], "missing": [], "total": 0, "complete": False,
+                     "total_bytes": 0, "present_bytes": 0}
         watcher = self._ocr_watcher
         return {
             "phase": self._ocr_phase,
             "models": models,
+            "packs": packs,
             "loaded": self._ocr_engine is not None,   # 两个 ONNX 会话建好了没有
             "last_ms": round(float(getattr(self, "_ocr_ms", 0.0))),
             "running": bool(watcher is not None and watcher.is_alive()),
@@ -37,8 +45,9 @@ class ScreenTextMixin(EngineBase):
     def load_ocr_models(self) -> dict:
         """把检测 + 识别两个 ONNX 会话建起来（首次一两秒）。已经建过就直接返回。"""
         if self._ocr_engine is not None:
+            self.sync_ocr_packs()               # 加载之后才下的语言包，这里补上
             return {"ok": True, "already": True}
-        from ..ocr_models import det_path, extract_charset, rec_path
+        from ..ocr_models import det_path, extract_charset, installed_packs, rec_path
         from ..ocr_models import status as ocr_status
 
         models = ocr_status()
@@ -53,7 +62,7 @@ class ScreenTextMixin(EngineBase):
         try:
             from ..ocr import OcrEngine
 
-            self._ocr_engine = OcrEngine(det_path(), rec_path(), charset)
+            self._ocr_engine = OcrEngine(det_path(), rec_path(), charset, packs=installed_packs())
         except Exception as exc:  # noqa: BLE001
             self._ocr_phase = "error"
             self.last_error = f"加载图像识别模型失败：{exc}"
@@ -62,6 +71,18 @@ class ScreenTextMixin(EngineBase):
         self._ocr_phase = "loaded"
         log.info("图像识别模型已加载：%d 个字符", len(charset))
         return {"ok": True, "charset": len(charset)}
+
+    def sync_ocr_packs(self) -> None:
+        """把本机现有的语言包告诉识别引擎（下载完不用重新加载）。"""
+        engine = self._ocr_engine
+        if engine is None:
+            return
+        try:
+            from ..ocr_models import installed_packs
+
+            engine.set_packs(installed_packs())
+        except Exception as exc:  # noqa: BLE001
+            log.info("读取语言包失败：%s", exc)
 
     @staticmethod
     def _missing_ocr(missing: str) -> str:
@@ -111,7 +132,7 @@ class ScreenTextMixin(EngineBase):
         settings = self.settings()
         if self._ocr_watcher is not None:
             return {"ok": True, "already": True}
-        from ..ocr_models import det_path, extract_charset, rec_path
+        from ..ocr_models import det_path, extract_charset, installed_packs, rec_path
         from ..ocr_models import status as ocr_status
 
         models = ocr_status()
@@ -125,7 +146,9 @@ class ScreenTextMixin(EngineBase):
             from ..ocr import OcrEngine, OcrWatcher
 
             if self._ocr_engine is None:
-                self._ocr_engine = OcrEngine(det_path(), rec_path(), charset)
+                self._ocr_engine = OcrEngine(det_path(), rec_path(), charset,
+                                             packs=installed_packs())
+            self.sync_ocr_packs()
             watcher = OcrWatcher(
                 self._ocr_engine, self._on_ocr_text,
                 region=settings.ocr_box,
