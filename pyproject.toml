@@ -144,6 +144,7 @@ python_version = "3.10"
 # 只查已经干净的模块 —— 这份名单就是「欠债台账」，清完一个就往里加一个。
 # 加之前本地跑一遍 `mypy`，有错就不加，别让 CI 变成人人无视的红灯。
 files = [
+    "src/lcsay/asr.py",
     "src/lcsay/asr_queue.py",
     "src/lcsay/board.py",
     "src/lcsay/board_sources.py",

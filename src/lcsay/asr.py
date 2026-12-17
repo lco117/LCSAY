@@ -37,6 +37,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from typing import Any, cast
 
 import numpy as np
 
@@ -119,7 +120,7 @@ class Qwen3ASR:
         self.gguf_path = str(gguf_path)
         self.backend = backend
         t0 = time.time()
-        self._model = transcribe_cpp.Model(self.gguf_path, backend=backend)
+        self._model = transcribe_cpp.Model(self.gguf_path, backend=cast(Any, backend))
         self._session = self._model.session()
         self.load_seconds = time.time() - t0
         # 词表能力探一次：换模型后不支持时 C 层只 warning + 忽略，
@@ -165,15 +166,15 @@ class Qwen3ASR:
     def transcribe_bare(self, pcm: np.ndarray) -> str:
         """不带热词解一次（会话历史里「热词不是我说的」补救用）。"""
         with self._lock:
-            flat = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
-            return (self._session.run(flat).text or "").strip()  # type: ignore[arg-type]
+            flat: Any = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
+            return (self._session.run(flat).text or "").strip()
 
     @property
     def hotwords(self) -> tuple[str, ...]:
         with self._vocab_lock:
             return self._vocabulary
 
-    def _decode(self, pcm: np.ndarray):
+    def _decode(self, pcm: Any):
         """一次解码：有词表就带上，没词表就走裸调用（省 prefill）。
 
         结果可疑时多做一次裸解码来排除回吐（判定规则见模块说明）。
@@ -263,7 +264,7 @@ class Qwen3ASR:
                 except Exception:  # noqa: BLE001
                     pass
         finally:
-            if held:
+            if held and lock is not None:
                 lock.release()
 
     def __enter__(self) -> Qwen3ASR:
