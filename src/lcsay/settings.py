@@ -623,7 +623,6 @@ class Settings:
     relay_output: str = ""                # 送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     plugins_view: str = "rows"            # 插件页：rows 横条 / cards 网格
     nav_shut: str = ""                    # 左侧栏折起来的分组（起始项序号，逗号分隔）
-    board_player: str = ""                # 只认这个播放器的歌（程序名里带这段字）；空 = 系统当前的
 
     # ---- 场景（见 scenes.py）：存下来的几套设置，和现在用着哪一套 ----
     scenes: list = field(default_factory=list)

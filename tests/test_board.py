@@ -231,3 +231,23 @@ def test_page_seconds_pick_page_by_own_time():
     assert seen == [0, 0, 1, 1, 2, 2, 0]
     old = board.clean([{"id": "b", "name": "y", "pages": [["a"], ["b"]]}])[0]
     assert old["page_seconds"] == [0.0, 0.0]
+
+
+def test_song_clock_freezes_while_paused():
+    from lcsay.board_sources import SongClock
+
+    now = [0.0]
+    clock = SongClock(now=lambda: now[0], lookup=lambda s, a: 200.0)
+    song = {"song": "a", "artist": "b"}
+    clock.apply(dict(song))
+    now[0] = 30.0
+    assert clock.apply(dict(song))["song_seconds"] == 30.0
+    now[0] = 60.0
+    paused = clock.apply({**song, "song_state": "已暂停"})
+    assert paused["song_seconds"] == 60.0               # 暂停那一刻算到的
+    now[0] = 90.0
+    assert clock.apply({**song, "song_state": "已暂停"})["song_seconds"] == 60.0   # 之后不再走
+    now[0] = 100.0
+    assert clock.apply({**song, "song_state": "播放中"})["song_seconds"] == 60.0   # 恢复：接着数
+    now[0] = 110.0
+    assert clock.apply(dict(song))["song_seconds"] == 70.0

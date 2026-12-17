@@ -189,9 +189,9 @@ class PluginApi:
         tmp.write_text(json.dumps(self.config(), ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, self.config_path)
 
-    # 系统媒体控件：正在放的歌（没在放是空字典）与播放控制。会阻塞，别在界面线程里调。
-    # 字段：song artist album album_artist player song_seconds song_total song_left …
-    # action：play / pause / toggle / next / previous；按设置里「只认某个播放器」来选会话
+    # 系统媒体控件：当前的歌（放着或暂停着，没有会话是空字典）与播放控制。会阻塞，别在界面线程里调。
+    # 字段：song artist album album_artist player song_state song_seconds song_total song_left …
+    # action：play / pause / toggle / next / previous，作用于系统当前的媒体会话
     def now_playing(self) -> dict:
         return self._host.now_playing()
 
@@ -214,10 +214,8 @@ class _Loaded:
 class PluginHost:
     def __init__(self, notify: Callable[[str], None] | None = None,
                  root: Path | None = None,
-                 enabled: Callable[[], set[str]] | None = None,
-                 player: Callable[[], str] | None = None) -> None:
+                 enabled: Callable[[], set[str]] | None = None) -> None:
         self._notify = notify
-        self._player = player or (lambda: "")
         self._root = root
         self._enabled = enabled or (lambda: set())
         self._loaded: dict[str, _Loaded] = {}
@@ -527,7 +525,7 @@ class PluginHost:
         from .board_sources import now_playing
 
         try:
-            return dict(now_playing(self._player()))
+            return dict(now_playing())
         except Exception as exc:  # noqa: BLE001
             log.debug("读媒体信息失败：%s", exc)
             return {}
@@ -536,7 +534,7 @@ class PluginHost:
         from .board_sources import media_control
 
         try:
-            return media_control(action, self._player())
+            return media_control(action)
         except Exception as exc:  # noqa: BLE001
             log.debug("播放控制 %s 失败：%s", action, exc)
             return False

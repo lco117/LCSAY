@@ -52,7 +52,7 @@ VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("音乐", (("song", "歌名"), ("artist", "歌手"), ("album", "专辑"), ("album_artist", "专辑歌手"),
               ("song_time", "播放时间"), ("song_total", "歌曲总长"), ("song_left", "剩余时间"),
               ("song_bar", "播放进度条"), ("player", "播放器"), ("track_no", "曲目序号"),
-              ("shuffle", "随机播放"), ("repeat", "循环方式"))),
+              ("shuffle", "随机播放"), ("repeat", "循环方式"), ("song_state", "播放状态"))),
     ("电脑", (("cpu_name", "CPU 型号"), ("cpu", "CPU 占用"), ("cpu_bar", "CPU 进度条"),
             ("ram", "内存占用"),
             ("ram_bar", "内存进度条"), ("ram_used", "已用内存"), ("gpu", "显卡占用"),

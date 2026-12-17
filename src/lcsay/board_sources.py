@@ -18,6 +18,7 @@ log = logging.getLogger("board")
 
 SAMPLE_S = 2.0
 IDLE_STOP_S = 10.0
+_PAUSED = 5
 _PLAYING = 4                  # GlobalSystemMediaTransportControlsSessionPlaybackStatus.Playing
 
 
@@ -163,11 +164,6 @@ class EngineCounterGpu:
         return min(1.0, max(totals.values(), default=0.0) / 100)
 
 
-#: 常见播放器在系统媒体控件里的程序名片段（设置里选「只认这个」用）
-PLAYERS: tuple[tuple[str, str], ...] = (
-    ("cloudmusic", "网易云音乐"), ("spotify", "Spotify"), ("qqmusic", "QQ 音乐"),
-    ("soda", "汽水音乐"), ("chrome", "Chrome"), ("msedge", "Edge"), ("firefox", "Firefox"))
-
 #: 播放控制：名字 -> 会话上的方法
 _CONTROLS = {"play": "try_play_async", "pause": "try_pause_async",
              "toggle": "try_toggle_play_pause_async", "next": "try_skip_next_async",
@@ -183,31 +179,7 @@ def _pretty_app(app_id: str) -> str:
     return name
 
 
-def _pick_session(manager: Any, player: str) -> Any:
-    """要看的那个会话：没指定就是系统当前的；指定了就找程序名里带这段字的，优先正在放的。"""
-    want = player.strip().lower()
-    if not want:
-        return manager.get_current_session()
-    matches = [x for x in manager.get_sessions()
-               if want in (x.source_app_user_model_id or "").lower()]
-    for session in matches:
-        if int(session.get_playback_info().playback_status) == _PLAYING:
-            return session
-    return matches[0] if matches else None
-
-
-def list_players() -> list[str]:
-    """此刻系统里有媒体会话的程序名（给设置里的下拉用）。会阻塞，只在后台线程调。"""
-    from winrt.windows.media.control import (
-        GlobalSystemMediaTransportControlsSessionManager as Manager,
-    )
-
-    manager = Manager.request_async().get()
-    return [x.source_app_user_model_id for x in manager.get_sessions()
-            if x.source_app_user_model_id]
-
-
-def media_control(action: str, player: str = "") -> bool:
+def media_control(action: str) -> bool:
     """给播放器发 暂停/播放/下一曲/上一曲。没有会话或不支持返回 False。会阻塞。"""
     method = _CONTROLS.get(action)
     if method is None or os.name != "nt":
@@ -216,26 +188,28 @@ def media_control(action: str, player: str = "") -> bool:
         GlobalSystemMediaTransportControlsSessionManager as Manager,
     )
 
-    session = _pick_session(Manager.request_async().get(), player)
+    session = Manager.request_async().get().get_current_session()
     if session is None:
         return False
     return bool(getattr(session, method)().get())
 
 
-def now_playing(player: str = "") -> dict[str, object]:
-    """系统媒体控件里正在放的那一首；暂停或没有在放返回空字典。会阻塞，只在后台线程调。
-
-    `player` 不空时只看程序名里带这段字的那个播放器（别的软件放的不算）。
-    """
+def now_playing() -> dict[str, object]:
+    """系统媒体控件里当前的那一首（正在放或暂停着，暂停时 song_state 是「已暂停」）；
+    没有会话或已停止返回空字典。会阻塞，只在后台线程调。"""
     from datetime import datetime, timezone
 
     from winrt.windows.media.control import (
         GlobalSystemMediaTransportControlsSessionManager as Manager,
     )
 
-    session = _pick_session(Manager.request_async().get(), player)
-    if session is None or int(session.get_playback_info().playback_status) != _PLAYING:
+    session = Manager.request_async().get().get_current_session()
+    if session is None:
         return {}
+    status = int(session.get_playback_info().playback_status)
+    if status not in (_PLAYING, _PAUSED):
+        return {}
+    paused = status == _PAUSED
     media = session.try_get_media_properties_async().get()
     if media is None:
         return {}
@@ -244,7 +218,8 @@ def now_playing(player: str = "") -> dict[str, object]:
     found: dict[str, object] = {"song": media.title, "artist": media.artist,
                                 "album": media.album_title or "",
                                 "album_artist": media.album_artist or "",
-                                "player": _pretty_app(session.source_app_user_model_id or "")}
+                                "player": _pretty_app(session.source_app_user_model_id or ""),
+                                "song_state": "已暂停" if paused else "播放中"}
     if media.track_number:
         found["track_no"] = str(media.track_number)
     info = session.get_playback_info()
@@ -256,7 +231,7 @@ def now_playing(player: str = "") -> dict[str, object]:
     if total > 0:
         # 位置只在播放器上报时更新，中间这段自己补上
         age = (datetime.now(timezone.utc) - line.last_updated_time).total_seconds()
-        at = min(total, line.position.total_seconds() + max(0.0, age))
+        at = min(total, line.position.total_seconds() + (0.0 if paused else max(0.0, age)))
         found["song_time"] = f"{duration(at)}/{duration(total)}"
         found["song_bar"] = at / total
         found["song_seconds"] = at
@@ -311,15 +286,18 @@ class SongClock:
             return found                            # 播放器自己报了进度，用它的
         key = (str(found["song"]), str(found.get("artist") or ""))
         now = self._now()
+        paused = found.get("song_state") == "已暂停"
         if key != self._key:
-            self._key, self._elapsed, self._since = key, 0.0, now
+            self._key, self._elapsed, self._since = key, 0.0, None if paused else now
             self._ask(key)
+        elif paused:
+            self.pause()                            # 暂停了：计时冻住，进度条停在那里
         elif self._since is None:
             self._since = now
-        at = self._elapsed + (now - self._since)
+        at = self._elapsed + (0.0 if self._since is None else now - self._since)
         total = self._lengths.get(key)
         if total:
-            if at >= total:                         # 放完了标题还在：单曲循环，从头再数
+            if at >= total and self._since is not None:   # 放完了标题还在：单曲循环，从头再数
                 over = at - total
                 self._elapsed, self._since = over % total, now
                 at = self._elapsed
@@ -345,8 +323,7 @@ class SongClock:
 class BoardSources:
     """`values()` 立刻返回最近一次采到的值。"""
 
-    def __init__(self, player=lambda: "") -> None:
-        self._player = player
+    def __init__(self) -> None:
         self._lock = threading.Lock()
         self._values: dict[str, object] = {}
         self._wanted = 0.0
@@ -404,7 +381,7 @@ class BoardSources:
         except Exception as exc:                # noqa: BLE001 - 读不到硬件不能停掉看板
             log.debug("读电脑状态失败：%s", exc)
         try:
-            playing = now_playing(str(self._player() or ""))
+            playing = now_playing()
             if playing:
                 playing = self._song_clock.apply(playing)
             else:

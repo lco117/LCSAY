@@ -20,7 +20,7 @@ class BoardController(QObject):
     def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.sources = BoardSources(lambda: ctx.settings.board_player)
+        self.sources = BoardSources()
         self._started = time.monotonic()
         self._since = self._started
         self._active = ""               # 正在显示的看板 id
