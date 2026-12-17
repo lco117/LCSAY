@@ -38,6 +38,7 @@ from ..forms import Card
 from ..history.common import ClickFrame, icon_button
 from ..theme import current_tokens
 from ..widgets.controls import Combo, HelpDot, ToggleSwitch
+from ..widgets.segment_row import SegmentRow
 from . import Page, PageSpec
 
 #: 官方库连不上时也要认得出的官方插件 id（不然它们会掉进「非官方」）
@@ -71,6 +72,7 @@ class PluginsPage(Page):
         self._fetching = False
         self._installing: set[str] = set()
         self._status_boxes: dict[str, QWidget] = {}
+        self._action_cards: dict[str, QWidget] = {}
         self._checking: set[str] = set()
         self._icons: dict[QToolButton, str] = {}
         self.current = ""                       # 正在看详情的插件 id；空 = 列表
@@ -415,6 +417,7 @@ class PluginsPage(Page):
     def open_detail(self, pid: str) -> None:
         self.current = pid
         self._status_boxes.pop(pid, None)
+        self._action_cards.pop(pid, None)
         _clear(self.detail)
         host = self._host()
         manifest = self._installed().get(pid)
@@ -470,7 +473,10 @@ class PluginsPage(Page):
         switch = ToggleSwitch(tr("启用"), self.detail_view)
         switch.setChecked(m.enabled)
         switch.toggled.connect(lambda on, pid=m.id: self._toggle(pid, on))
-        self.detail.addWidget(switch)
+        head_row = QHBoxLayout()                  # 左边「启用」，右边放 ui=header 的那个选项
+        head_row.addWidget(switch)
+        head_row.addStretch(1)
+        self.detail.addLayout(head_row)
         if m.enabled and not m.loaded:
             note = QLabel(tr("已启用，但还没载入（点「重新扫描」，或开始录音后会载入）"),
                           self.detail_view)
@@ -509,8 +515,13 @@ class PluginsPage(Page):
             hint = QLabel(tr("这个插件没有可调的配置"), card)
             hint.setProperty("role", "hint")
             card.grid.addWidget(hint, 0, 0, 1, 2)
-        for row, field in enumerate(m.settings):
+        row = 0
+        for field in m.settings:
+            if field.get("ui") == "header" and field.get("type") == "choice":
+                head_row.addWidget(self._header_choice(m.id, host, field, values, refresh))
+                continue
             label, widget = self._add_field(card, row, m.id, host, field, values, refresh)
+            row += 1
             cond = field.get("show_if")
             shown.append((label, widget, cond if isinstance(cond, dict) else {}))
         refresh()
@@ -519,6 +530,23 @@ class PluginsPage(Page):
             self._with_nav(host, m.id, page)
         else:
             self.detail.addLayout(page)
+
+    def _header_choice(self, pid: str, host, field: dict, values: dict, changed) -> QWidget:
+        """ui=header 的选项：在「启用」旁边用一排互斥按钮切换，不进配置卡片。"""
+        key = str(field["key"])
+        seg = SegmentRow([(str(v), tr(str(t))) for v, t in field.get("choices") or []],
+                         self.detail_view)
+        seg.setObjectName("PluginHeader_" + key)
+        current = str(values.get(key, field.get("default", "")))
+        if current in seg.buttons:
+            seg.select(current)
+
+        def pick(value: str) -> None:
+            host.write_config(pid, {key: value})
+            changed("choice")
+
+        seg.picked.connect(pick)
+        return seg
 
     def _with_nav(self, host, pid: str, overview: QVBoxLayout) -> None:
         """左边一列小导航：概览（状态、配置）和插件的列表（如点歌队列）。"""
@@ -719,6 +747,7 @@ class PluginsPage(Page):
 
         self.action_done.connect(done)
         card.refill = fill                       # type: ignore[attr-defined]
+        self._action_cards[pid] = card
         fill()
         return card
 
@@ -762,13 +791,14 @@ class PluginsPage(Page):
         elif not rows_data:
             chips = [tr("这个插件没有可检测的项目")]
         else:
-            chips = [f"<span style='color:{colors.get(r['state'], t.dim)}'>●</span> "
-                     f"<b>{r['name']}</b>　{r['text']}" for r in rows_data]
-        for html in chips:
+            chips = [f"<span style='color:{colors.get(r['state'], t.dim)}'>●</span> {r['name']}"
+                     for r in rows_data]
+        for number, html in enumerate(chips):
             chip = QLabel(html, holder)
-            chip.setProperty("role", "chip")
             chip.setTextFormat(Qt.TextFormat.RichText)
-            chip.setContentsMargins(8, 3, 8, 3)
+            chip.setContentsMargins(4, 3, 8, 3)
+            if rows_data:                         # 具体数值鼠标悬浮上去才显示
+                chip.setToolTip(f"{rows_data[number]['name']}：{rows_data[number]['text']}")
             flow.addWidget(chip)
         flow.addStretch(1)
         holder.updateGeometry()
@@ -796,6 +826,9 @@ class PluginsPage(Page):
         try:
             self._fill_status(box, rows)
             box._again.setEnabled(True)          # type: ignore[attr-defined]
+            card = self._action_cards.get(pid)
+            if card is not None:
+                card.refill()                    # type: ignore[attr-defined]
         except RuntimeError:                     # 详情在检测期间已经被重建掉了
             self._status_boxes.pop(pid, None)
 

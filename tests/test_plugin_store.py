@@ -184,8 +184,9 @@ def test_plugins_page_shows_status_rows_for_a_loaded_plugin(qtbot, tmp_path):
     page.open_detail("demo")
     qtbot.waitUntil(lambda: not page._checking, timeout=5000)
     box = page._status_boxes["demo"]
-    texts = " ".join(label.text() for label in box.findChildren(QLabel))
-    assert "连接" in texts and "通了" in texts
+    chips = [label for label in box.findChildren(QLabel) if "连接" in label.text()]
+    assert chips and "通了" not in chips[0].text()        # 行里只有名字
+    assert "通了" in chips[0].toolTip()                   # 具体情况悬浮才显示
     assert box._again.isEnabled()
     page.back()
     assert page.current == "" and page.list_view.isVisible()
@@ -242,7 +243,7 @@ def test_plugin_detail_hides_settings_by_show_if_and_flags(qtbot, tmp_path):
     (folder / "plugin.json").write_text(_json.dumps({
         "id": "gated", "name": "门", "version": "1", "api": 1, "entry": "main.py",
         "settings": [
-            {"key": "mode", "label": "模式", "type": "choice", "default": "a",
+            {"key": "mode", "label": "模式", "type": "choice", "default": "a", "ui": "header",
              "choices": [["a", "甲"], ["b", "乙"]]},
             {"key": "only_a", "label": "仅甲", "type": "bool", "default": True,
              "show_if": {"mode": "a"}},
@@ -267,11 +268,12 @@ def test_plugin_detail_hides_settings_by_show_if_and_flags(qtbot, tmp_path):
         return any(w.text() == text and w.isVisible() for w in page.findChildren(QLabel))
 
     assert shown("仅甲") and shown("要旗标")
-    from lcsay.ui.widgets.controls import Combo
-    combo = page.detail_view.findChildren(Combo)[0]
-    combo.setCurrentIndex(combo.findData("b"))
+    from lcsay.ui.widgets.segment_row import SegmentRow
+    seg = page.detail_view.findChild(SegmentRow, "PluginHeader_mode")
+    assert seg is not None and not shown("模式")        # 在「启用」旁边，不进配置卡片
+    seg.buttons["b"].click()
     assert not shown("仅甲") and not shown("要旗标")      # 改成乙：条件和旗标都不满足
-    combo.setCurrentIndex(combo.findData("a"))
+    seg.buttons["a"].click()
     assert shown("仅甲") and shown("要旗标")
     assert [b.text() for b in page.findChildren(QPushButton, "PluginNavTab")][-1] == "队列"
     host.close()
