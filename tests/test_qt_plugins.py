@@ -53,10 +53,10 @@ def test_page_toggle_and_config(qtbot, ctx, tmp_path):
     assert ctx.settings.plugins_enabled == "demo"
     assert ctx.engine.plugins.loaded_ids() == ["demo"]
     page.open_detail("demo")                                         # 点进去才有配置项
-    edit = next(w for w in page.findChildren(QLineEdit))
+    edit = next(w for w in page.detail_view.findChildren(QLineEdit))   # 列表页还有粘链接的输入框
     edit.setText("hello")
     edit.editingFinished.emit()
-    combo = next(w for w in page.findChildren(Combo))
+    combo = next(w for w in page.detail_view.findChildren(Combo))
     combo.setCurrentIndex(1)
     cfg = json.loads((d / "config.json").read_text(encoding="utf-8"))
     assert cfg == {"word": "hello", "mode": "y"}
