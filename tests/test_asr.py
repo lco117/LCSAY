@@ -109,3 +109,15 @@ def test_without_vocabulary_decodes_once():
     session = FakeSession("", "浇地")
     assert make_asr(session, vocab=[]).transcribe(PCM).text == "浇地"
     assert session.calls == [False]
+
+
+def test_hotword_too_long_for_a_cough_uses_bare_text():
+    # 0.5 秒的声音出了 6 个字的热词，裸解码听成字数相近的怪字也不信带热词的结果
+    session = FakeSession("见朕为何不跪", "哈哈哈哈哈哈", vocab=["见朕为何不跪"])
+    assert make_asr(session, vocab=["见朕为何不跪"]).transcribe(PCM).text == "哈哈哈哈哈哈"
+    assert session.calls == [True, False]
+
+
+def test_short_reply_hotword_keeps_biased_text():
+    session = FakeSession("好。", "号。", )
+    assert make_asr(session, vocab=["好"]).transcribe(PCM).text == "好。"

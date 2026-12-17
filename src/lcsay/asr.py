@@ -25,6 +25,7 @@ vocabulary=True（context_prompt 也 True，但那条是「短语境」，本模
 - 否则整句只有热词时：裸解码是空的，或两次字数差到一倍及以上（「嗯」对上两个字
   以上的热词），用裸解码的结果；字数相近则照用带热词的结果（热词本来就是为了
   纠正那一次的听错）。
+- 整句只有热词、字数又多到这么短的声音说不出来（每秒汉字超过 6 个）：同样用裸解码。
 """
 
 from __future__ import annotations
@@ -75,6 +76,16 @@ def _lengths_far_apart(a: str, b: str) -> bool:
     """两段识别结果的字数是否差到一倍及以上（空串与任何非空串都算）。"""
     short, long = sorted((len(_letters(a)), len(_letters(b))))
     return long >= 2 * short
+
+
+def _too_dense_for_audio(text: str, seconds: float) -> bool:
+    """字数是否多到这么短的声音根本说不出来（咳嗽、气声被热词撑成一整句）。
+
+    汉字日文按一字一个音节算，每秒最多 6 个；英文等字母文字按每个字母 0.4 个算。
+    「嗯」「是」「好」这类一两个字的短应答远低于上限，不受影响。
+    """
+    weight = sum(1.0 if ord(ch) > 0x2E80 else 0.4 for ch in _letters(text))
+    return weight > 1.0 + 6.0 * max(seconds, 0.0)
 
 
 @dataclass
@@ -161,11 +172,13 @@ class Qwen3ASR:
         recited = "�" in text or recites_vocab(text, vocab)
         if not recited and not only_hotwords(text, vocab):
             return result
+        # 整句全是热词、字数却超过这段声音能说出的量：不论裸解码听成什么都当回吐
+        dense = not recited and _too_dense_for_audio(text, len(pcm) / SAMPLE_RATE)
         bare = self._session.run(pcm)
-        if not recited and not _lengths_far_apart(text, bare.text or ""):
+        if not recited and not dense and not _lengths_far_apart(text, bare.text or ""):
             return result
         log.info("疑似热词回吐（%s），改用裸解码结果（%d 字 → %d 字，词表 %d 条）",
-                 "连背词表或乱码" if recited else "字数相差太远",
+                 "连背词表或乱码" if recited else "字数超过时长" if dense else "字数相差太远",
                  len(_letters(text)), len(_letters(bare.text or "")), len(vocab))
         return bare
 
