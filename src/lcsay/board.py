@@ -1,6 +1,7 @@
 """气泡看板：聊天框里常驻显示的自定义内容。只管数据和排版，不碰界面和网络。
 
-一套看板是 `{"id", "name", "seconds", "bar", "divider", "pages": [[行, …], …]}`。行里的
+一套看板是 `{"id", "name", "seconds", "bar", "divider", "pages": [[行, …], …],
+"page_seconds": [每页停留秒数, …]}`（0 = 用 seconds；与 pages 等长）。行里的
 `{time}` 这类占位符在发送前换成当时的值；占位符一律用英文键，导出给别的语言的人也能用。
 """
 
@@ -132,10 +133,40 @@ def render(lines: list[str], values: Mapping[str, object], bar_style: str = "blo
     return text[:MAX_CHARS] if clip else text
 
 
+def page_time(item: Mapping[str, object], index: int) -> float:
+    """第 index 页停留几秒：单独设过的用单独的，没设（0）用整套的翻页间隔。"""
+    extra = item.get("page_seconds")
+    own = extra[index] if isinstance(extra, list) and 0 <= index < len(extra) else 0
+    return float(own) if own else float(item.get("seconds") or SECONDS_DEFAULT)
+
+
+def page_at(item: Mapping[str, object], elapsed: float) -> int:
+    """从开始轮播过去 elapsed 秒，现在该显示第几页（从 0 数）。"""
+    count = len(item["pages"])                                  # type: ignore[arg-type]
+    times = [page_time(item, i) for i in range(count)]
+    left = elapsed % sum(times)
+    for index, seconds in enumerate(times):
+        if left < seconds:
+            return index
+        left -= seconds
+    return count - 1
+
+
+def _page_seconds(raw: object, count: int) -> list[float]:
+    found: list[float] = []
+    for value in raw if isinstance(raw, list) else []:
+        try:
+            seconds = float(value)
+        except (TypeError, ValueError):
+            seconds = 0.0
+        found.append(min(120.0, max(3.0, seconds)) if seconds else 0.0)
+    return (found + [0.0] * count)[:count]
+
+
 def create(name: str, pages: list[list[str]] | None = None) -> dict:
     return {"id": uuid.uuid4().hex[:12], "name": name.strip()[:NAME_MAX],
             "seconds": SECONDS_DEFAULT, "bar": "blocks", "divider": "line",
-            "pages": pages or [[""]]}
+            "pages": pages or [[""]], "page_seconds": [0.0] * len(pages or [[""]])}
 
 
 def _pages(raw: object) -> list[list[str]]:
@@ -159,11 +190,12 @@ def _one(item: object) -> dict | None:
     except (TypeError, ValueError):
         seconds = SECONDS_DEFAULT
     style, divider = str(item.get("bar")), str(item.get("divider"))
+    pages = _pages(item.get("pages"))
     return {"id": str(item.get("id") or ""), "name": name,
             "seconds": min(120.0, max(3.0, seconds)),
             "bar": style if style in BARS else "blocks",
             "divider": divider if divider in DIVIDERS else "line",
-            "pages": _pages(item.get("pages"))}
+            "pages": pages, "page_seconds": _page_seconds(item.get("page_seconds"), len(pages))}
 
 
 def clean(items: object) -> list[dict]:

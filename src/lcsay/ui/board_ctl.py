@@ -109,7 +109,7 @@ class BoardController(QObject):
         if not engine.board_ready(float(s.board_resume_s)):
             self._shown = ""                        # 翻译占着聊天框
             return
-        page = int((now - self._since) // item["seconds"]) % len(item["pages"])
+        page = board.page_at(item, now - self._since)
         text = self.preview(item, page)
         if not text:
             self._clear()

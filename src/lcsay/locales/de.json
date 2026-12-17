@@ -1982,5 +1982,8 @@
   "官方插件库里暂时没有可装的插件。": "Die offizielle Bibliothek enthält noch keine Plugins.",
   "连接与检测": "Verbindung & Prüfung",
   "插件是别人写好的小功能，比如点歌。只会加载打开了开关的插件，它们和本软件有一样的权限，来路不明的不要打开。官方插件进入本页时自动查新，点「安装」才下载，下载的包会校验签名。": "Plugins sind kleine Zusatzfunktionen von anderen, z. B. Musikwünsche. Nur eingeschaltete Plugins werden geladen und haben dieselben Rechte wie diese App – schalte keine aus unbekannter Quelle ein. Offizielle Plugins werden beim Öffnen dieser Seite auf Updates geprüft, der Download startet erst mit „Installieren“, die Signatur wird geprüft.",
-  "已安装的插件": "Installierte Plugins"
+  "已安装的插件": "Installierte Plugins",
+  "这一页停留": "Diese Seite bleibt",
+  "同翻页间隔": "Wie Seitenintervall",
+  "每页可以单独设停留时长，填 0 或最小值表示跟上面的翻页间隔一样；想让哪页显示久一点就调大它。": "Verweildauer pro Seite; der Mindestwert entspricht dem Seitenintervall oben."
 }

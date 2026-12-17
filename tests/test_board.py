@@ -221,3 +221,12 @@ def test_song_clock_respects_player_timeline_and_unknown_length():
     assert clock.apply(dict(given)) == given
     out = clock.apply({"song": "y", "artist": "z"})
     assert out["song_time"] == "0:00" and "song_bar" not in out
+
+
+def test_page_seconds_pick_page_by_own_time():
+    item = board.clean([{"id": "a", "name": "x", "seconds": 8, "pages": [["a"], ["b"], ["c"]],
+                         "page_seconds": [0, 20, "坏"]}])[0]
+    assert item["page_seconds"] == [0.0, 20.0, 0.0]
+    assert [board.page_at(item, t) for t in (0, 7.9, 8, 27.9, 28, 35.9, 36)] == [0, 0, 1, 1, 2, 2, 0]
+    old = board.clean([{"id": "b", "name": "y", "pages": [["a"], ["b"]]}])[0]
+    assert old["page_seconds"] == [0.0, 0.0]

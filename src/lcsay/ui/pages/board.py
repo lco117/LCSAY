@@ -177,6 +177,15 @@ class BoardPage(Page):
         self.seconds.valueChanged.connect(lambda v: self._set_field("seconds", float(v)))
         start = form.grid.count()
         form.add_row("翻页间隔", self.seconds, stretch=False)
+        self.page_seconds = DoubleSpinBox(options)
+        self.page_seconds.setRange(0, 120)
+        self.page_seconds.setDecimals(0)
+        self.page_seconds.setSpecialValueText(tr("同翻页间隔"))
+        self.page_seconds.setSuffix(" " + tr("秒"))
+        self.page_seconds.setFixedWidth(130)
+        self.page_seconds.setKeyboardTracking(False)
+        self.page_seconds.valueChanged.connect(self._set_page_seconds)
+        form.add_row("这一页停留", self.page_seconds, stretch=False)
         self._seconds_rows = form.widgets_since(start)       # 只有一页的看板不翻页，这一项藏起来
         form.spin("board_resume_s", "说完话后自动恢复", 3, 600, 1, unit="秒")
         form.spin("board_refresh_s", "内容变化最快几秒刷新一次", 1, 30, 0.5, unit="秒")
@@ -246,6 +255,8 @@ class BoardPage(Page):
         self.rows = []
         for text in item["pages"][self.page_index]:
             self._append_row(text)
+        self.page_seconds.setValue(board.page_time(item, self.page_index)
+                                   if item["page_seconds"][self.page_index] else 0)
         self._loading = False
         self._refresh()
 
@@ -455,6 +466,7 @@ class BoardPage(Page):
         if item is None or len(item["pages"]) >= board.PAGE_LIMIT:
             return
         item["pages"].append([""])
+        item["page_seconds"].append(0.0)
         self.page_index = len(item["pages"]) - 1
         self.ctx.save_now()
         self.reload()
@@ -475,6 +487,7 @@ class BoardPage(Page):
         if not self._confirmed(f"page:{item['id']}:{self.page_index}"):
             return
         del item["pages"][self.page_index]
+        del item["page_seconds"][self.page_index]
         self.page_index = max(0, self.page_index - 1)
         self.ctx.save_now()
         self.reload()
@@ -487,6 +500,13 @@ class BoardPage(Page):
         item[key] = value
         self.ctx.schedule_save()
         self._update_preview()
+
+    def _set_page_seconds(self, value: float) -> None:
+        item = self._item()
+        if self._loading or item is None:
+            return
+        item["page_seconds"][self.page_index] = float(value) if value >= 3 else 0.0
+        self.ctx.schedule_save()
 
     def _use(self, ident: str) -> None:
         self.ctx.settings.board_current = ident
