@@ -5,7 +5,7 @@ from __future__ import annotations
 from collections.abc import Callable
 
 from PySide6.QtCore import Slot
-from PySide6.QtWidgets import QLabel, QPushButton, QWidget
+from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ... import audio_process
 from ...i18n import tr
@@ -44,6 +44,7 @@ class SpeakerPage(Page):
         self._build_speaker()
         self._build_window()
         self._build_split()
+        self._build_relay()
         self.speaker_id = SpeakerIdCard(ctx, self)
         self.speaker_id.form.add_full(RecordBadge(ctx, self.speaker_id))
         self.body.addWidget(self.speaker_id)
@@ -162,6 +163,86 @@ class SpeakerPage(Page):
             self._show_preview_button()
         if key == "speaker_process":
             self._fill_sources()
+
+    # ---------- 软件声音送进 VB-CABLE ----------
+    def _build_relay(self) -> None:
+        card = Card("软件声音送进 VB-CABLE", parent=self)
+        self.relay_card = card
+        form = FormBuilder(self.ctx, card.grid, card)
+        form.hint("让别人在 VRChat 里听到这个软件放的声音（比如网易云）：把 VRChat 的麦克风设成 "
+                  "CABLE Output，下面给软件选「同时送进 CABLE」。软件本来的声音还从耳机里响。")
+        self.relay_box = QWidget(card)
+        self.relay_rows = QVBoxLayout(self.relay_box)
+        self.relay_rows.setContentsMargins(0, 0, 0, 0)
+        self.relay_rows.setSpacing(6)
+        form.add_full(self.relay_box)
+        form.spin("relay_gain", "送进 CABLE 的音量", 0, 200, 5, unit="%",
+                  on_change=lambda _v: self._relay_apply())
+        refresh = QPushButton(tr("刷新软件列表"), card)
+        refresh.clicked.connect(self._fill_relay)
+        mixer = QPushButton(tr("打开 Windows 音量合成器"), card)
+        mixer.setToolTip(
+            tr("想让某个软件只走 CABLE、耳机里不响：在这里把它的输出设备改成 CABLE Input"))
+        mixer.clicked.connect(self._open_mixer)
+        buttons = QWidget(card)
+        row = hbox(refresh, mixer, -1)
+        buttons.setLayout(row)
+        form.add_full(buttons)
+        if not audio_process.supported():
+            card.setEnabled(False)
+        self.body.addWidget(card)
+        self._fill_relay()
+
+    def _fill_relay(self) -> None:
+        while self.relay_rows.count():
+            item = self.relay_rows.takeAt(0)
+            if item is not None and item.widget() is not None:
+                item.widget().hide()
+                item.widget().deleteLater()
+        chosen = list(self.ctx.settings.relay_apps)
+        titles = dict(audio_process.list_window_apps())
+        exes = list(titles)
+        for exe in chosen:                              # 选过的软件没开着也得留着
+            if exe.lower() not in {e.lower() for e in exes}:
+                exes.append(exe)
+        if not exes:
+            empty = QLabel(tr("现在没有开着窗口的软件"), self.relay_box)
+            empty.setProperty("role", "hint")
+            self.relay_rows.addWidget(empty)
+        for exe in sorted(exes, key=str.lower):
+            row = QWidget(self.relay_box)
+            line = QHBoxLayout(row)
+            line.setContentsMargins(0, 0, 0, 0)
+            line.addWidget(QLabel(app_label(exe), row), 1)
+            box = Combo(row)
+            box.addItem(tr("只走耳机（不送）"), False)
+            box.addItem(tr("同时送进 CABLE"), True)
+            on = exe.lower() in {x.lower() for x in chosen}
+            box.setCurrentIndex(1 if on else 0)
+            box.currentIndexChanged.connect(
+                lambda _i, e=exe, b=box: self._relay_chosen(e, bool(b.currentData())))
+            line.addWidget(box)
+            self.relay_rows.addWidget(row)
+
+    def _relay_chosen(self, exe: str, on: bool) -> None:
+        s = self.ctx.settings
+        rest = [x for x in s.relay_apps if x.lower() != exe.lower()]
+        s.relay_apps = [*rest, exe] if on else rest
+        self.ctx.schedule_save()
+        self._relay_apply()
+
+    def _relay_apply(self) -> None:
+        engine = self.ctx.engine
+        if engine is not None:
+            engine.relay.apply()
+            if engine.relay.error:
+                self.ctx.flash(engine.relay.error)
+
+    def _open_mixer(self) -> None:
+        import os
+
+        if os.name == "nt":
+            os.startfile("ms-settings:apps-volume")
 
     # ---------- 断句与边听边翻 ----------
     def _build_split(self) -> None:

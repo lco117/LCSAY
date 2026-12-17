@@ -2003,5 +2003,14 @@
   "筛选": "Filter",
   "重置筛选": "Reset filters",
   "现在是空的": "Empty right now",
-  "删除这一项": "Remove this item"
+  "删除这一项": "Remove this item",
+  "软件声音送进 VB-CABLE": "Send app audio to VB-CABLE",
+  "让别人在 VRChat 里听到这个软件放的声音（比如网易云）：把 VRChat 的麦克风设成 CABLE Output，下面给软件选「同时送进 CABLE」。软件本来的声音还从耳机里响。": "To let others in VRChat hear an app (e.g. NetEase Music): set VRChat's microphone to CABLE Output and choose \"Also send to CABLE\" for the app below. The app keeps playing in your headphones.",
+  "送进 CABLE 的音量": "Volume sent to CABLE",
+  "刷新软件列表": "Refresh app list",
+  "打开 Windows 音量合成器": "Open Windows volume mixer",
+  "想让某个软件只走 CABLE、耳机里不响：在这里把它的输出设备改成 CABLE Input": "To send an app only to CABLE (silent in headphones), set its output device to CABLE Input here",
+  "现在没有开着窗口的软件": "No apps with open windows right now",
+  "只走耳机（不送）": "Headphones only (don't send)",
+  "同时送进 CABLE": "Also send to CABLE"
 }

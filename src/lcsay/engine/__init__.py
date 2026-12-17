@@ -22,6 +22,7 @@ from typing import Any
 
 import numpy as np
 
+from ..app_relay import AppRelay
 from ..asr_queue import AsrQueue
 from ..audio import (
     SPECTRUM_BANDS,
@@ -151,6 +152,9 @@ class Engine(
         )
         #: 朗读麦克风那句的译文（开关关着时什么都不做）
         self.tts = TtsService(settings_provider, emit=self.emit)
+        #: 把指定软件的声音复制一份送进 VB-CABLE（给 VRChat 麦克风）；设置里没选就什么都不做
+        self.relay = AppRelay(settings_provider)
+        self.relay.apply()
         #: 插件（只加载设置里启用了的；识别出的文字会分发给它们）
         self.plugins = PluginHost(
             notify=lambda m: self.emit("info", {"message": m}),
@@ -305,6 +309,7 @@ class Engine(
             pass
         self.player.stop()
         self.tts.close()
+        self.relay.close()
         self._partial.stop()
         self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:

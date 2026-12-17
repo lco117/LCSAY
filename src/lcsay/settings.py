@@ -617,6 +617,10 @@ class Settings:
     board_resume_s: float = 15.0          # 说话翻译结束后多久换回看板
     board_refresh_s: float = 3.0          # 内容在变（时间、进度条）时最快多久换一次
     board_keepalive_s: float = 5.0        # 内容没变也重发的间隔，不然气泡会自己消失
+    # 把这些软件（程序名，如 cloudmusic.exe）的声音复制一份送进 VB-CABLE，见 app_relay.py
+    relay_apps: list = field(default_factory=list)
+    relay_gain: float = 100.0             # 送进去的音量（百分数）
+    relay_output: str = ""                # 送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     nav_shut: str = ""                    # 左侧栏折起来的分组（起始项序号，逗号分隔）
     board_player: str = ""                # 只认这个播放器的歌（程序名里带这段字）；空 = 系统当前的
 
@@ -1083,6 +1087,10 @@ class Settings:
         self.boards = board.clean(self.boards)
         if board.find(self.boards, str(self.board_current)) is None:
             self.board_current = self.boards[0]["id"] if self.boards else ""
+        self.relay_apps = [str(x).strip() for x in self.relay_apps
+                           if isinstance(x, str) and x.strip()] if isinstance(
+                               self.relay_apps, list) else []
+        self.relay_gain = _clampf(self.relay_gain, 0.0, 200.0)
         self.board_resume_s = _clampf(self.board_resume_s, 3.0, 600.0)
         self.board_refresh_s = _clampf(self.board_refresh_s, 1.0, 30.0)
         self.board_keepalive_s = _clampf(self.board_keepalive_s, 1.0, 30.0)
