@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
-from PySide6.QtCore import QEvent, Qt, QTimer
+from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
 from PySide6.QtWidgets import QApplication, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
 
 from ...i18n import tr
@@ -135,6 +135,9 @@ class Page(QWidget):
         inner = area.widget()
         assert inner is not None
         self._pad_bottom(0)
+        # 刚加删过控件（如软件列表）：把排队等着的排版请求先办完，再量位置
+        QCoreApplication.sendPostedEvents(None, QEvent.Type.LayoutRequest)
+        self.body.activate()
         middle = target.mapTo(inner, target.rect().center()).y()
         want = max(0, middle - area.viewport().height() // 2)
         # 靠页尾的行下面没东西可滚：临时垫高底部，离开这一页再撤掉

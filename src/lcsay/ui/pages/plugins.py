@@ -258,10 +258,10 @@ class PluginsPage(Page):
         made: list[QWidget] = []
         for _name, pid in sorted(shown):
             manifest, entry = installed.get(pid), entries.get(pid)
-            source = manifest or entry
-            assert source is not None
-            made.append(self._make(pid, source.name, source.version,
-                                   source.description, manifest, entry, versions))
+            found = manifest or entry
+            assert found is not None
+            made.append(self._make(pid, found.name, found.version,
+                                   found.description, manifest, entry, versions))
         self._put(self.official_rows, made)
         if not shown and not self.net_note.text():
             hint = QLabel(tr("官方插件库里暂时没有可装的插件。"), self.official)

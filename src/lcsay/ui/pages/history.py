@@ -69,18 +69,20 @@ class HistoryPage(Page):
 
     def _pad(self) -> None:
         """聊天视图的顶栏要贴边，不留页边距；其它子页限宽居中。"""
+        bar = self.bar_box.layout()
+        assert bar is not None
         if self.stack.currentWidget() is self.chat:
             self.body.setContentsMargins(0, 0, 0, 0)
-            self.bar_box.layout().setContentsMargins(0, 0, 0, 0)
+            bar.setContentsMargins(0, 0, 0, 0)
             self.body.setSpacing(0)
             return
         side = max(26, (self.width() - WIDE_MAX_W) // 2)
         if self.stack.currentWidget() is self.sessions:   # 会话列表自己留白，滚动条贴窗口边
             self.body.setContentsMargins(0, 0, 0, 0)
-            self.bar_box.layout().setContentsMargins(side, 0, side, 22)
+            bar.setContentsMargins(side, 0, side, 22)
         else:
             self.body.setContentsMargins(side, 22, side, 22)
-            self.bar_box.layout().setContentsMargins(0, 0, 0, 0)
+            bar.setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(14)
 
     def resizeEvent(self, event) -> None:

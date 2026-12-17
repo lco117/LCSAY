@@ -102,6 +102,13 @@ def sandbox(monkeypatch, tmp_path):
     monkeypatch.setattr(subprocess, "Popen", refuse)
     monkeypatch.setattr(subprocess, "run", refuse)
     monkeypatch.setattr(os, "startfile", lambda *_a: None, raising=False)
+    from PySide6.QtWidgets import QMessageBox
+
+    # 模态确认框在无头环境里会卡住甚至崩：一律当作用户点了「否 / 取消」
+    for name in ("warning", "question", "information", "critical"):
+        monkeypatch.setattr(QMessageBox, name,
+                            staticmethod(lambda *_a, **_k: QMessageBox.StandardButton.No))
+    monkeypatch.setattr(QMessageBox, "exec", lambda *_a: 0)
     monkeypatch.setattr("webbrowser.open", lambda *_a, **_k: True)
     monkeypatch.setattr(QDesktopServices, "openUrl", lambda *_a: True)
     monkeypatch.setattr(shutil, "rmtree", inside(shutil.rmtree))

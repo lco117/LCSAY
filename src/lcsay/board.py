@@ -139,7 +139,7 @@ def page_time(item: Mapping[str, object], index: int) -> float:
     """第 index 页停留几秒：单独设过的用单独的，没设（0）用整套的翻页间隔。"""
     extra = item.get("page_seconds")
     own = extra[index] if isinstance(extra, list) and 0 <= index < len(extra) else 0
-    return float(own) if own else float(item.get("seconds") or SECONDS_DEFAULT)
+    return float(own) if own else float(str(item.get("seconds") or SECONDS_DEFAULT))
 
 
 def page_at(item: Mapping[str, object], elapsed: float) -> int:

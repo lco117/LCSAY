@@ -207,9 +207,10 @@ class OutputPage(Page):
     def _fill_relay(self) -> None:
         while self.relay_rows.count():
             item = self.relay_rows.takeAt(0)
-            if item is not None and item.widget() is not None:
-                item.widget().hide()
-                item.widget().deleteLater()
+            gone = item.widget() if item is not None else None
+            if gone is not None:
+                gone.hide()
+                gone.deleteLater()
         chosen = list(self.ctx.settings.relay_apps)
         titles = dict(audio_process.list_window_apps())
         exes = list(titles)

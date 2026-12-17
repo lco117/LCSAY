@@ -917,7 +917,9 @@ class SessionList(QWidget):
             dim(duration_label(item["ended"] - item["started"])), dim(str(item["lines"])),
             faces, self._play_button(item, frame), self._more_button(item, frame)])
         # 行高按内容撑开：别让整张表为了塞进窗口把每一行压矮（头像、按钮会被切掉、错位）
-        frame.setMinimumHeight(frame.layout().sizeHint().height())
+        inner = frame.layout()
+        if inner is not None:
+            frame.setMinimumHeight(inner.sizeHint().height())
         return frame
 
     def _no_audio(self) -> None:
