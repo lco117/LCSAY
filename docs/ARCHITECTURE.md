@@ -161,7 +161,8 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `gpulib.py` | 显卡加速库按需下载：把内置原生库与下载的 Vulkan 库拼到数据目录，首次 `import transcribe_cpp` 前用 `TRANSCRIBE_LIBRARY` 指过去 |
 | `outputs.py` | OSC、剪贴板、历史 |
 | `board.py` / `board_sources.py` / `ui/board_ctl.py` | 气泡看板：数据与排版 / 电脑状态和正在播放的音乐 / 定时发送（说话翻译优先） |
-| `osc_in.py` | 接收 VRChat 的 `MuteSelf`（静音联动） |
+| `osc_in.py` | 接收 VRChat 的 `MuteSelf`（静音联动），其余转给插件 |
+| `plugins.py` / `plugin_runtime.py` / `plugin_services.py` | 插件宿主与接口 / 插件的线程、定时器、限频 / 插件能用的引擎功能 |
 | `probes.py` | 侧边栏状态点的判定与 UDP 端口归属查询 |
 | `ui/` | PySide6 界面（见下节） |
 | `journal.py` / `history_store.py` | 会话历史：记录队列 / SQLite、录音与保留清理 |

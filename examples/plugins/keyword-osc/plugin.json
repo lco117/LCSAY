@@ -1,0 +1,18 @@
+{
+  "id": "keyword-osc",
+  "name": "关键词换表情（示例）",
+  "version": "1.0.0",
+  "api": 1,
+  "entry": "main.py",
+  "description": "说到指定的词，就把 VRChat 模型的一个参数打开几秒；按快捷键也行。给插件作者看的示例。",
+  "permissions": ["text", "osc_send", "osc_receive", "hotkey"],
+  "settings": [
+    {"key": "words", "label": "关键词", "type": "list", "default": ["哈哈", "开心"],
+     "help": "用逗号隔开。自己说的话里有其中一个就触发。"},
+    {"key": "parameter", "label": "模型参数名", "type": "text", "default": "Smile",
+     "help": "模型里的布尔参数，区分大小写。"},
+    {"key": "seconds", "label": "保持多久", "type": "slider", "min": 1, "max": 10, "step": 0.5,
+     "suffix": " 秒", "default": 3},
+    {"key": "hotkey", "label": "快捷键", "type": "hotkey", "default": ""}
+  ]
+}

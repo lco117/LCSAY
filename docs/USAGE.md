@@ -397,7 +397,7 @@ The **Plugins** page is in the "App" group. A plugin is a small add-on written b
 - **Installed:** one row per plugin with name, version, description and an on/off switch. Click a row to open its details: a horizontal "Connection & checks" strip (for example whether NetEase search works and whether the client is installed, with "Re-check") and the plugin's own settings; "Back" is at the top left. Only plugins you switch on are loaded, and they load right after startup, not at the first recording.
 - **Official plugins:** the latest list is fetched when you open the page, and a plugin is downloaded only when you click "Install"; switch it on afterwards. The list and the packages go through the same dual-signature check as app updates and nothing is installed if it fails.
 
-The three icon buttons at the top right are: open the plugins folder, rescan, refresh official plugins; the "?" next to the title explains the page. Your own plugins go into the `plugins` folder in the data directory (rules in the [official plugins repository](https://github.com/lco117/lcsay-plugins)).
+The three icon buttons at the top right are: open the plugins folder, rescan, refresh official plugins; the "?" next to the title explains the page. Your own plugins go into the `plugins` folder in the data directory (see [plugins.md](plugins.md), Chinese). "What this plugin uses" in the details lists what a plugin declares, and you are asked to confirm before an unofficial plugin is switched on.
 
 **A plugin has the same permissions as this app; never switch on one from an unknown source.**
 
