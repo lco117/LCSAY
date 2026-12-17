@@ -306,60 +306,6 @@ def netease_duration(song: str, artist: str) -> float | None:
         return None
 
 
-class AudioActivity:
-    """听某个程序现在有没有在出声（按进程回环采集，只算音量，不存任何声音）。
-
-    播放器不报播放状态时用它判断暂停：超过 `HOLD_S` 没有声音就算暂停。
-    `capturer` / `finder` 给测试替换。"""
-
-    LEVEL = 3e-4            # 约 -70 dBFS 以上才算有声音
-    HOLD_S = 1.5            # 安静这么久才算暂停：曲子里短暂的停顿不算
-
-    def __init__(self, exe: str, now=time.monotonic, capturer=None, finder=None) -> None:
-        from . import audio_process
-
-        self.exe = exe
-        self._now = now
-        self._capturer = capturer or audio_process.capture
-        self._finder = finder or audio_process.find_pid
-        self._heard = 0.0                           # 上次听到声音的时刻
-        self._started = now()
-        self._stop = threading.Event()
-        self._thread: threading.Thread | None = None
-
-    def start(self) -> None:
-        if self._thread is None or not self._thread.is_alive():
-            self._stop.clear()
-            self._thread = threading.Thread(target=self._run, name="audio-activity", daemon=True)
-            self._thread.start()
-
-    def stop(self) -> None:
-        self._stop.set()
-
-    def _on_pcm(self, pcm) -> None:
-        if len(pcm) and float((pcm.astype("float64") ** 2).mean() ** 0.5) > self.LEVEL:
-            self._heard = self._now()
-
-    def _run(self) -> None:
-        while not self._stop.is_set():
-            try:
-                pid = self._finder(self.exe)
-                if pid is not None:
-                    self._capturer(pid, self._on_pcm, self._stop,
-                                   lambda p=pid: self._finder(self.exe) == p)
-            except Exception as exc:  # noqa: BLE001
-                log.debug("听 %s 有没有声音失败：%s", self.exe, exc)
-            self._stop.wait(1.0)
-
-    def silent_for(self) -> float:
-        """已经安静了多少秒；还没到算暂停的程度（或刚开始听、没有结论）返回 0。"""
-        now = self._now()
-        if now - self._started < self.HOLD_S + 1.0:
-            return 0.0
-        quiet = now - max(self._heard, self._started)
-        return quiet if quiet > self.HOLD_S else 0.0
-
-
 class SongClock:
     """播放器不报进度（比如网易云只有歌名）时，自己数已经放了多久。
 
@@ -377,14 +323,12 @@ class SongClock:
         self._lengths: dict[tuple[str, str], float | None] = {}
         self._asking: set[tuple[str, str]] = set()
 
-    def pause(self, back: float = 0.0) -> None:
-        """`back`：暂停其实是这么多秒之前发生的（听出来要等一会儿），把多数的那段减掉。"""
+    def pause(self) -> None:
         if self._since is not None:
-            self._elapsed += max(0.0, self._now() - self._since - back)
+            self._elapsed += self._now() - self._since
             self._since = None
 
-    def apply(self, found: dict[str, object], silent: float = 0.0) -> dict[str, object]:
-        """`silent`：播放器已经这么多秒没有声音（暂停了，0 = 有声音）：计时冻住，进度条停在那里。"""
+    def apply(self, found: dict[str, object]) -> dict[str, object]:
         if "song_time" in found or not found.get("song"):
             self.pause() if not found.get("song") else None
             return found                            # 播放器自己报了进度，用它的
@@ -393,14 +337,12 @@ class SongClock:
         if key != self._key:
             self._key, self._elapsed, self._since = key, 0.0, now
             self._ask(key)
-        elif silent:
-            self.pause(silent)
         elif self._since is None:
             self._since = now
-        at = self._elapsed + (0.0 if self._since is None else now - self._since)
+        at = self._elapsed + (now - self._since)
         total = self._lengths.get(key)
         if total:
-            if at >= total and self._since is not None:   # 放完了标题还在：单曲循环，从头再数
+            if at >= total:                         # 放完了标题还在：单曲循环，从头再数
                 over = at - total
                 self._elapsed, self._since = over % total, now
                 at = self._elapsed
@@ -433,7 +375,6 @@ class BoardSources:
         self._wanted = 0.0
         self._thread: threading.Thread | None = None
         self._song_clock = SongClock()
-        self._activity: AudioActivity | None = None
 
     def values(self) -> dict[str, object]:
         with self._lock:
@@ -462,8 +403,6 @@ class BoardSources:
             with self._lock:
                 self._values = values
                 if time.monotonic() - self._wanted > IDLE_STOP_S:
-                    if self._activity is not None:
-                        self._activity.stop()
                     self._thread = None
                     self._values = {}
                     return
@@ -490,13 +429,7 @@ class BoardSources:
         try:
             playing = now_playing(str(self._player() or ""))
             if playing:
-                silent = 0.0
-                if playing.get("player") == "cloudmusic" and "song_time" not in playing:
-                    if self._activity is None:      # 网易云不报播放状态：听它有没有声音来判断暂停
-                        self._activity = AudioActivity("cloudmusic.exe")
-                    self._activity.start()
-                    silent = self._activity.silent_for()
-                playing = self._song_clock.apply(playing, silent)
+                playing = self._song_clock.apply(playing)
             else:
                 self._song_clock.pause()
             found.update(playing)
