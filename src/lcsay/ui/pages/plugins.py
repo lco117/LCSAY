@@ -8,6 +8,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -369,7 +370,7 @@ class PluginsPage(Page):
 
             def save(w=widget, as_list=as_list):
                 text = w.text().strip()
-                host.write_config(pid, {key: [x.strip() for x in text.replace("，", ",").split(",")
+                host.write_config(pid, {key: [x.strip() for x in re.split(r"[,，、;；\n]", text)
                                               if x.strip()] if as_list else text})
             widget.editingFinished.connect(save)
         card.grid.addWidget(label, row, 0)
