@@ -130,7 +130,7 @@ APPLY_WAIT_SECONDS = 120
 WATCH_SECONDS = 90
 #: 试跑最多等多久。1.6.1 那种缺模块的包会弹出「Unhandled exception」对话框并一直挂着，
 #: 所以到点还没起到界面也算失败（宁可回退，也别放过一个起不来的版本）。
-PROBE_SECONDS = 60
+APPLY_PROBE_SECONDS = 60
 
 #: 分离签名文件名（作为 release 资产一起上传）
 SIG_NAME = "SHA256SUMS.txt.sig"
@@ -226,7 +226,7 @@ def render_apply_script(wait_pid: int, zip_path: Path | str, dest: Path | str,
                         wait_seconds: int = APPLY_WAIT_SECONDS,
                         new_version: str = "", data_dir: Path | str = "",
                         probe: bool = False, watch_seconds: int = 0,
-                        probe_seconds: int = PROBE_SECONDS) -> str:
+                        probe_seconds: int = APPLY_PROBE_SECONDS) -> str:
     """把「参数」内联进 `APPLY_SCRIPT`，返回可直接交给 `-EncodedCommand` 的脚本。"""
     replacements = {
         "__WAIT_PID__": str(int(wait_pid)),
