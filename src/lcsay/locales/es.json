@@ -2012,5 +2012,13 @@
   "想让某个软件只走 CABLE、耳机里不响：在这里把它的输出设备改成 CABLE Input": "Para enviar una app solo a CABLE (sin sonido en auriculares), cambia aquí su salida a CABLE Input",
   "现在没有开着窗口的软件": "No hay apps con ventanas abiertas",
   "只走耳机（不送）": "Solo auriculares (no enviar)",
-  "同时送进 CABLE": "También a CABLE"
+  "同时送进 CABLE": "También a CABLE",
+  "范围": "Ámbito",
+  "归类": "Agrupar",
+  "不归类": "Sin agrupar",
+  "7 天": "7 días",
+  "30 天": "30 días",
+  "今年": "Este año",
+  "重置": "Restablecer",
+  "当前结果：<b>{n}</b> 个会话": "Resultados: <b>{n}</b> sesiones"
 }

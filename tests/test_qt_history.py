@@ -254,7 +254,7 @@ def test_list_can_switch_to_rows_and_remembers(page, qtbot):
 
 def test_rows_view_can_group_by_room(page, qtbot):
     page.sessions.views["rows"].click()
-    assert not page.sessions.group.isHidden()           # 列表里也能用
+    assert page.sessions.group.isEnabled()              # 列表里也能用（按钮本身藏在筛选面板的分段按钮后面）
     page.sessions.group.setChecked(True)
     heads = [w.text() for w in page.sessions.findChildren(QLabel)
              if w.property("role") == "kicker" and "1" in w.text()]

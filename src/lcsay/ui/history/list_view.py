@@ -31,6 +31,7 @@ from .. import icons
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR
 from ..theme import current_tokens
 from ..widgets.controls import Combo
+from ..widgets.segment_row import SegmentRow
 from .common import (
     ActivityBars,
     AvatarStack,
@@ -125,7 +126,7 @@ class Speaker:
     letter: str
     color: str
     lines: float
-SINCE = (("全部时间", 0), ("今天", 1), ("最近 7 天", 7), ("最近 30 天", 30))
+SINCE = (("全部", 0), ("7 天", 7), ("30 天", 30), ("今年", -1))      # -1 = 从今年 1 月 1 日起
 
 
 def since_ts(days: int, now: float | None = None) -> float:
@@ -133,6 +134,8 @@ def since_ts(days: int, now: float | None = None) -> float:
         return 0.0
     now = time.time() if now is None else now
     local = time.localtime(now)
+    if days < 0:
+        return time.mktime((local.tm_year, 1, 1, 0, 0, 0, 0, 0, -1))
     midnight = now - (local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec)
     return midnight - (days - 1) * DAY_S
 
@@ -188,6 +191,10 @@ class SessionList(QWidget):
         self.usage.setProperty("role", "dim")
         head.addWidget(self.usage)
         head.addStretch(1)
+        column.addLayout(head)
+
+        tools = QHBoxLayout()                       # 和搜索框、筛选按钮放同一行
+        tools.setSpacing(8)
         seg = QFrame(self)                          # 卡片 / 列表：两个图标合成一个分段控件
         seg.setProperty("role", "seg")
         seg_row = QHBoxLayout(seg)
@@ -208,19 +215,18 @@ class SessionList(QWidget):
             view_btn.clicked.connect(lambda _c=False, k=key: self.set_view(k))
             seg_row.addWidget(view_btn)
             self.views[key] = view_btn
-        head.addWidget(seg)
+        tools.addWidget(seg)
         self._paint_views()
-        head.addSpacing(8)
+        tools.addSpacing(8)
         voices = QPushButton(tr("声纹库"), self)
         voices.clicked.connect(self.voices_requested)
-        head.addWidget(voices)
+        tools.addWidget(voices)
         setup = QPushButton(tr("记录设置"), self)
         setup.clicked.connect(self.settings_requested)
-        head.addWidget(setup)
+        tools.addWidget(setup)
         self.more = icon_button("more", tr("更多"), self)     # 导入 / 导出 / 多选导出
         self.more.clicked.connect(self._tools_menu)
-        head.addWidget(self.more)
-        column.addLayout(head)
+        tools.addWidget(self.more)
 
         filters = QHBoxLayout()
         self.person = Combo(self)
@@ -239,13 +245,21 @@ class SessionList(QWidget):
         self.search = QLineEdit(self)
         self.search.setPlaceholderText(tr("搜索会话名、#编号、人名、原文和译文"))
         self.search.setClearButtonEnabled(True)
-        self.filter_button = QPushButton(tr("筛选"), self)       # 人物、时间、收藏、归类都收在这里
+        self.filter_button = QPushButton(self)       # 人物、时间、收藏、归类都收在这里
         self.filter_button.setIcon(icons.icon("filter", current_tokens().text, 16, 1.8))
+        self.filter_button.setFixedSize(34, 34)
+        self.filter_button.setToolTip(tr("筛选"))
+        self.filter_button.setAccessibleName(tr("筛选"))
         self.filter_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.filter_badge = QLabel("", self.filter_button)      # 右上角的数字：开了几项筛选
+        self.filter_badge.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.filter_badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.filter_badge.hide()
         self.filter_panel = self._build_filter_panel()
         self.filter_button.clicked.connect(self._open_filters)
         filters.addWidget(self.search, 1)
         filters.addWidget(self.filter_button)
+        filters.addLayout(tools)
         column.addLayout(filters)
 
         self.picks = QFrame(self)                   # 多选时的操作条
@@ -319,29 +333,70 @@ class SessionList(QWidget):
         menu.popup(self.more.mapToGlobal(QPoint(left, self.more.height())))
 
     def _build_filter_panel(self) -> QFrame:
-        """漏斗按钮弹出的面板：弹出时点外面就收起。控件还是原来那几个，只是换了地方。"""
+        """漏斗按钮弹出的面板：弹出时点外面就收起。原来的下拉和开关留着当数据源（藏起来），
+        面板上的分段按钮和它们双向同步。"""
         tokens = current_tokens()
         panel = QFrame(self, Qt.WindowType.Popup)
         panel.setObjectName("FilterPanel")
         panel.setStyleSheet(
             f"#FilterPanel{{background:{tokens.surface};border:1px solid {tokens.border};"
-            "border-radius:10px;}")
+            "border-radius:12px;}")
+        panel.setFixedWidth(340)
         column = QVBoxLayout(panel)
-        column.setContentsMargins(14, 12, 14, 12)
+        column.setContentsMargins(16, 14, 16, 12)
         column.setSpacing(6)
-        for text, widget in (("人物", self.person), ("时间", self.since)):
-            caption = QLabel(tr(text), panel)
-            caption.setProperty("role", "hint")
-            column.addWidget(caption)
-            widget.setParent(panel)
-            widget.setMinimumWidth(240)
-            column.addWidget(widget)
-        for chip in (self.favorite, self.group):
-            chip.setParent(panel)
-            column.addWidget(chip)
-        reset = QPushButton(tr("重置筛选"), panel)
+
+        def caption(text: str) -> None:
+            label = QLabel(tr(text), panel)
+            label.setProperty("role", "hint")
+            column.addWidget(label)
+
+        for hidden in (self.since, self.favorite, self.group):
+            hidden.setParent(panel)
+            hidden.hide()
+        caption("人物")
+        self.person.setParent(panel)
+        column.addWidget(self.person)
+
+        caption("时间")
+        since = SegmentRow([(str(days), tr(label)) for label, days in SINCE], panel)
+        since.picked.connect(lambda key: self.since.setCurrentIndex(
+            max(0, self.since.findData(int(key)))))
+        self.since.currentIndexChanged.connect(
+            lambda _i: since.select(str(self.since.currentData() or 0)))
+        since.select(str(self.since.currentData() or 0))
+        column.addWidget(since)
+
+        caption("范围")
+        scope = SegmentRow([("all", tr("全部")), ("fav", tr("只看收藏"))], panel)
+        scope.picked.connect(lambda key: self.favorite.setChecked(key == "fav"))
+        self.favorite.toggled.connect(lambda on: scope.select("fav" if on else "all"))
+        scope.select("fav" if self.favorite.isChecked() else "all")
+        column.addWidget(scope)
+
+        caption("归类")
+        rooms = SegmentRow([("off", tr("不归类")), ("on", tr("按房间归类"))], panel)
+        rooms.picked.connect(lambda key: self.group.setChecked(key == "on"))
+        self.group.toggled.connect(lambda on: rooms.select("on" if on else "off"))
+        rooms.select("on" if self.group.isChecked() else "off")
+        column.addWidget(rooms)
+
+        line = QFrame(panel)
+        line.setFixedHeight(1)
+        line.setStyleSheet(f"background:{tokens.border};")
+        column.addSpacing(4)
+        column.addWidget(line)
+        foot = QHBoxLayout()
+        self.filter_result = QLabel("", panel)
+        self.filter_result.setProperty("role", "hint")
+        self.filter_result.setTextFormat(Qt.TextFormat.RichText)
+        foot.addWidget(self.filter_result, 1)
+        reset = QPushButton("↻ " + tr("重置"), panel)
+        reset.setProperty("kind", "link")
+        reset.setCursor(Qt.CursorShape.PointingHandCursor)
         reset.clicked.connect(self._reset_filters)
-        column.addWidget(reset)
+        foot.addWidget(reset)
+        column.addLayout(foot)
         for signal in (self.person.currentIndexChanged, self.since.currentIndexChanged,
                        self.favorite.toggled):
             signal.connect(lambda *_a: self._count_filters())
@@ -350,16 +405,23 @@ class SessionList(QWidget):
     def _open_filters(self) -> None:
         self.filter_panel.adjustSize()
         button = self.filter_button
-        left = button.width() - self.filter_panel.sizeHint().width()
+        left = button.width() - self.filter_panel.width()
         self.filter_panel.move(button.mapToGlobal(QPoint(left, button.height() + 4)))
         self.filter_panel.show()
 
     def _count_filters(self) -> None:
-        """按钮上显示开了几项筛选（归类不算筛选）。"""
+        """图标右上角显示开了几项筛选（归类不算筛选）。"""
         n = sum((bool(self.person.currentData()), bool(self.since.currentData()),
                  self.favorite.isChecked()))
-        self.filter_button.setText(tr("筛选") + (f" · {n}" if n else ""))
-        self.filter_button.setProperty("active", bool(n))
+        tokens = current_tokens()
+        badge = self.filter_badge
+        badge.setText(str(n))
+        badge.setStyleSheet(f"background:{tokens.accent};color:{tokens.accent_fg};"
+                            "border-radius:8px;font-size:11px;font-weight:700;")
+        badge.setFixedSize(max(16, 8 + 7 * len(str(n))), 16)
+        badge.move(self.filter_button.width() - badge.width() + 5, -5)
+        badge.setVisible(bool(n))
+        badge.raise_()
 
     def _reset_filters(self) -> None:
         self.person.setCurrentIndex(0)
@@ -398,6 +460,7 @@ class SessionList(QWidget):
             search=self.search.text(), favorite=self.favorite.isChecked())
         s = self.hub.ctx.settings
         used = 0 if store is None else store.audio_bytes()
+        self.filter_result.setText(tr("当前结果：<b>{n}</b> 个会话", n=len(sessions)))
         self.usage.setText(tr("{n} 场 · 录音 {used} / {cap}", n=len(sessions),
                               used=size_label(used), cap=f"{s.history_max_gb:g} GB"))
         if not sessions:

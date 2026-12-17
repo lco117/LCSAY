@@ -2012,5 +2012,13 @@
   "想让某个软件只走 CABLE、耳机里不响：在这里把它的输出设备改成 CABLE Input": "To send an app only to CABLE (silent in headphones), set its output device to CABLE Input here",
   "现在没有开着窗口的软件": "No apps with open windows right now",
   "只走耳机（不送）": "Headphones only (don't send)",
-  "同时送进 CABLE": "Also send to CABLE"
+  "同时送进 CABLE": "Also send to CABLE",
+  "范围": "Scope",
+  "归类": "Group",
+  "不归类": "Ungrouped",
+  "7 天": "7 days",
+  "30 天": "30 days",
+  "今年": "This year",
+  "重置": "Reset",
+  "当前结果：<b>{n}</b> 个会话": "Current results: <b>{n}</b> sessions"
 }
