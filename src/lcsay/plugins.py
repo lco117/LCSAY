@@ -99,6 +99,7 @@ class PluginApi:
         self.log = logging.getLogger(f"plugin.{manifest.id}")
         self._text_handlers: list[Callable[[str, str], None]] = []
         self._status_fn: Callable[[], list[dict]] | None = None
+        self._list: tuple[str, Callable[[], list[dict]], Callable[[str], None]] | None = None
         self._board: tuple[str, list[tuple[str, str]], Callable[[dict], dict]] | None = None
         self._config: dict | None = None
 
@@ -111,6 +112,13 @@ class PluginApi:
     # state 是 ok / warn / bad；会在后台线程里调用，可以联网，但别太慢（页面等它几秒）
     def on_status(self, fn: Callable[[], list[dict]]) -> None:
         self._status_fn = fn
+
+    # 插件页上的一张「列表」卡片：每行一段文字、右边一个删除按钮。
+    # items() 返回 [{"id": 字符串, "text": 文字}]；remove(id) 在用户点删除时调用。
+    # 两个都在界面线程里调用，要马上返回。
+    def on_list(self, title: str, items: Callable[[], list[dict]],
+                remove: Callable[[str], None]) -> None:
+        self._list = (title, items, remove)
 
     # 看板变量：装了这个插件，看板页的「插入变量」里就多一个「插件 → 组名」子菜单。
     # items 是 [(键, 显示名)]，键只能用小写字母和下划线；provider(context) 返回 {键: 文字}，
@@ -321,6 +329,31 @@ class PluginHost:
             for key, _name in items:
                 found[self.board_key(pid, key)] = str(got.get(key, "") or "")
         return found
+
+    def list_title(self, pid: str) -> str:
+        item = self._loaded.get(pid)
+        return item.api._list[0] if item is not None and item.api._list else ""
+
+    def list_items(self, pid: str) -> list[dict]:
+        item = self._loaded.get(pid)
+        if item is None or item.api._list is None:
+            return []
+        try:
+            rows = item.api._list[1]()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("插件 %s 的列表出错：%s", pid, exc)
+            return []
+        return [{"id": str(r.get("id", "")), "text": str(r.get("text", ""))}
+                for r in rows if isinstance(r, dict)]
+
+    def list_remove(self, pid: str, row_id: str) -> None:
+        item = self._loaded.get(pid)
+        if item is None or item.api._list is None:
+            return
+        try:
+            item.api._list[2](row_id)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("插件 %s 删除列表项出错：%s", pid, exc)
 
     def has_status(self, pid: str) -> bool:
         item = self._loaded.get(pid)

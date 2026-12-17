@@ -10,7 +10,7 @@ from __future__ import annotations
 
 import threading
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
@@ -29,7 +29,7 @@ from ...update import Updater
 from .. import icons
 from ..context import AppContext
 from ..forms import Card
-from ..history.common import ClickFrame
+from ..history.common import ClickFrame, icon_button
 from ..theme import current_tokens
 from ..widgets.controls import Combo, HelpDot, ToggleSwitch
 from ..widgets.hotword_chips import FlowLayout
@@ -333,6 +333,8 @@ class PluginsPage(Page):
         if host.has_status(m.id):
             self.detail.addWidget(self._status_box(m.id, self.detail_view))
             self.check_status(m.id)
+        if host.list_title(m.id):
+            self.detail.addWidget(self._list_card(m.id, host))
         card = Card("配置", "", parent=self.detail_view)
         values = host.read_config(m.id)
         if not m.settings:
@@ -374,6 +376,46 @@ class PluginsPage(Page):
         card.grid.addWidget(widget, row, 1)
 
     # ---------- 连接 / 检测状态（横排） ----------
+    def _list_card(self, pid: str, host) -> QWidget:
+        """插件的列表卡片（如点歌队列）：每行右边一个删除，隔两秒自己刷新。"""
+        card = Card(host.list_title(pid), parent=self.detail_view)
+        body = QVBoxLayout()
+        body.setSpacing(4)
+        card.column.addLayout(body)
+        shown: list = [None]
+
+        def fill() -> None:
+            rows = host.list_items(pid)
+            if rows == shown[0]:
+                return
+            shown[0] = rows
+            _clear(body)
+            if not rows:
+                empty = QLabel(tr("现在是空的"), card)
+                empty.setProperty("role", "hint")
+                body.addWidget(empty)
+            for number, row in enumerate(rows, 1):
+                line = QHBoxLayout()
+                text = QLabel(f"{number}. {row['text']}", card)
+                text.setWordWrap(True)
+                line.addWidget(text, 1)
+                drop = icon_button("close", tr("删除这一项"), card)
+                drop.clicked.connect(lambda _c=False, i=row["id"]: remove(i))
+                line.addWidget(drop)
+                body.addLayout(line)
+
+        def remove(row_id: str) -> None:
+            host.list_remove(pid, row_id)
+            shown[0] = None
+            fill()
+
+        fill()
+        timer = QTimer(card)
+        timer.setInterval(2000)
+        timer.timeout.connect(fill)
+        timer.start()
+        return card
+
     def _status_box(self, pid: str, parent: QWidget) -> QWidget:
         """插件自查的结果：横排的小标签「● 名称 说明」，右边一个重新检测。"""
         box = Card("连接与检测", parent=parent)

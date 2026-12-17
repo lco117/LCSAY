@@ -2001,5 +2001,7 @@
   "随机播放": "Shuffle",
   "循环方式": "Repeat mode",
   "筛选": "Filter",
-  "重置筛选": "Reset filters"
+  "重置筛选": "Reset filters",
+  "现在是空的": "Empty right now",
+  "删除这一项": "Remove this item"
 }

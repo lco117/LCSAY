@@ -116,3 +116,25 @@ def test_plugin_board_variables_are_namespaced_and_fault_tolerant(tmp_path):
     line = ["{songreq_lyric_now}", "{songreq_missing}", "{nope_x}"]
     assert board.render(line, got).split("\n") == ["晴天!", "{songreq_missing}", "{nope_x}"]
     assert board.render(["{songreq_lyric_now}"], {"songreq_lyric_now": ""}) == "—"
+
+
+def test_plugin_list_card_api(tmp_path):
+    from lcsay.plugins import PluginHost, read_manifest  # noqa: F401
+    host = PluginHost(root=tmp_path, enabled=lambda: {"lst"})
+    d = tmp_path / "lst"
+    d.mkdir()
+    (d / "plugin.json").write_text('{"id":"lst","name":"l","api":1,"entry":"main.py"}',
+                                   encoding="utf-8")
+    (d / "main.py").write_text(
+        "rows=[{'id':'a','text':'甲'},{'id':'b','text':'乙'}]\n"
+        "def register(api):\n"
+        "  def drop(i):\n"
+        "    rows[:] = [r for r in rows if r['id'] != i]\n"
+        "  api.on_list('队列', lambda: list(rows), drop)\n",
+        encoding="utf-8")
+    host.load_enabled()
+    assert host.list_title("lst") == "队列"
+    assert [r["text"] for r in host.list_items("lst")] == ["甲", "乙"]
+    host.list_remove("lst", "a")
+    assert [r["id"] for r in host.list_items("lst")] == ["b"]
+    host.close()

@@ -2001,5 +2001,7 @@
   "随机播放": "Aleatorio",
   "循环方式": "Repetición",
   "筛选": "Filtrar",
-  "重置筛选": "Restablecer filtros"
+  "重置筛选": "Restablecer filtros",
+  "现在是空的": "Vacío por ahora",
+  "删除这一项": "Quitar este elemento"
 }
