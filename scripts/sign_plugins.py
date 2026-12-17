@@ -63,6 +63,7 @@ def build(source: Path, out: Path) -> bytes:
         data = pack(folder, out / name)
         plugins.append({"id": manifest.id, "name": manifest.name, "version": manifest.version,
                         "description": manifest.description, "api": API_VERSION,
+                        **({"min_app": manifest.min_app} if manifest.min_app else {}),
                         "file": name, "sha256": hashlib.sha256(data).hexdigest(),
                         "size": len(data)})
         print(f"已打包：{name}（{len(data)} 字节）")

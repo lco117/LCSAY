@@ -310,6 +310,8 @@ class LcsayQtApp:
             self.soundpad().stop_all()
         elif name == "api_say":
             self._say_text(str(data.get("text") or ""))
+        elif name == "plugin_control":
+            self._plugin_control(data)
         elif name == "tts_stop":
             self.engine.tts.stop_speaking()
         elif name == "tts_toggle":
@@ -333,6 +335,18 @@ class LcsayQtApp:
         except Exception as exc:                # noqa: BLE001
             log.warning("接口发来的话没发出去：%s", exc)
             self.ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
+
+    def _plugin_control(self, data: dict) -> None:
+        """插件要求开关通道或切场景。"""
+        what, on = data.get("what"), bool(data.get("on"))
+        if what == "mic" and self.ctx.mute_sync is not None:
+            self.ctx.mute_sync.request(on)
+        elif what == "speaker" and self.ctx.speaker is not None:
+            self.ctx.speaker.set_enabled(on)
+        elif what == "tts" and on != self.ctx.settings.tts_enabled:
+            self._toggle_tts()
+        elif what == "scene" and self.ctx.scenes is not None:
+            self.ctx.scenes.switch(str(data.get("id") or ""))
 
     def _toggle_tts(self) -> None:
         """开关同声传译（热键）。放在这一层：同声传译页没打开过也要能用。"""

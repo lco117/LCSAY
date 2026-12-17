@@ -129,3 +129,48 @@ def test_switch_off_and_busy_port(qtbot, ctx):
     ctx.settings.mode = "ptt"
     ctx.save_now()
     assert sync.listener is None and sync.note == ""
+
+
+class FakePlugins:
+    def __init__(self) -> None:
+        self.listening = False
+        self.got: list[tuple] = []
+
+    def wants_osc(self) -> bool:
+        return self.listening
+
+    def osc_message(self, address: str, args: tuple) -> None:
+        self.got.append((address, args))
+
+
+def test_plugins_open_the_port_without_mute_sync(qtbot, ctx):
+    ctx.settings.mode = "ptt"
+    plugins = ctx.engine.plugins = FakePlugins()
+    sync = ctx.mute_sync
+    sync.start()
+    assert sync.listener is None
+    plugins.listening = True
+    ctx.bridge.post("plugin_osc", {})
+    assert sync.listener is not None and sync.note == ""
+    client = SimpleUDPClient("127.0.0.1", ctx.settings.osc_listen_port)
+    client.send_message("/avatar/parameters/Hat", 2)
+    client.send_message(MUTE_ADDRESS, False)
+    qtbot.waitUntil(lambda: len(plugins.got) == 2, timeout=3000)
+    assert plugins.got == [("/avatar/parameters/Hat", (2,)), (MUTE_ADDRESS, (False,))]
+    qtbot.wait(DEBOUNCE_MS * 2)
+    assert ctx.engine.calls == []                               # 没选静音联动就不动麦克风
+    ctx.settings.mode = "mute"
+    ctx.save_now()
+    assert sync.note != ""                                      # 端口接着用，说明补上
+    ctx.settings.mode = "ptt"
+    plugins.listening = False
+    ctx.bridge.post("plugin_osc", {})
+    assert sync.listener is None
+
+
+def test_plugin_request_survives_a_save(qtbot, ctx):
+    ctx.settings.mode = "ptt"
+    ctx.mute_sync.start()
+    ctx.mute_sync.request(True)
+    ctx.save_now()
+    qtbot.waitUntil(lambda: ctx.engine.calls == ["begin"], timeout=3000)

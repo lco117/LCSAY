@@ -1,6 +1,8 @@
 """VRChat 静音联动：游戏里解除静音 = 开始说话，静音 = 结束（效果同按主热键）。
 
 用明确的 `begin()` / `end()` 而不是 `toggle()`：热键和游戏里的开关麦混着用时状态不会反过来。
+
+接收端口只有这一个：插件要听 OSC 时也由这里打开，收到的每一条转给插件宿主。
 """
 
 from __future__ import annotations
@@ -18,6 +20,7 @@ from .context import AppContext
 if TYPE_CHECKING:
     from ..osc_in import MuteListener
     from ..oscquery import QueryService
+    from ..plugins import PluginHost
 
 log = logging.getLogger("ui.mute")
 
@@ -38,6 +41,8 @@ class MuteSyncController(QObject):
         self.query: QueryService | None = None
         self._key: tuple[bool, int] = (False, 0)    # 现在按哪套设置开着：(自动端口, 固定端口)
         self.note = ""
+        self._how = ""                          # 端口是怎么开的 / 为什么没开起来
+        self._was_mute = False
         self._want: bool | None = None          # 想要的状态：True 录音中
         self._busy = False
         self._timer = QTimer(self)
@@ -53,11 +58,23 @@ class MuteSyncController(QObject):
 
     def stop(self) -> None:
         self.started = False
+        self._forget()
         self._close()
 
-    def _close(self) -> None:
+    def request(self, on: bool) -> None:
+        """插件要求开始 / 停止说话：和游戏里开关麦走同一条路（防抖，正忙时等一等）。"""
+        if self.started:
+            self._want = on
+            self._timer.start()
+
+    def _forget(self) -> None:
         self._timer.stop()
         self._want = None
+
+    def _plugins(self) -> PluginHost | None:
+        return getattr(self.ctx.engine, "plugins", None)
+
+    def _close(self) -> None:
         query, self.query = self.query, None
         if query is not None:
             query.close()
@@ -75,13 +92,25 @@ class MuteSyncController(QObject):
         if not self.started:
             return
         s = self.ctx.settings
-        if s.mode != "mute":
+        mute = s.mode == "mute"
+        if self._was_mute and not mute:
+            self._forget()
+        self._was_mute = mute
+        plugins = self._plugins()
+        if not mute and not (plugins is not None and plugins.wants_osc()):
             self._close()
             self._set_note("")
             return
         key = (bool(s.osc_query), int(s.osc_listen_port))
-        if self.listener is not None and self._key == key:
-            return
+        if self.listener is None or self._key != key:
+            self._reopen(key)
+        self._set_note(self._how if mute else "")     # 只有插件在听：静音联动那行不用写
+
+    def _fail(self, message: str) -> None:
+        self._how = message
+        self.ctx.flash(message)
+
+    def _reopen(self, key: tuple[bool, int]) -> None:
         self._close()
         self._key = key
         auto, port = key
@@ -89,19 +118,21 @@ class MuteSyncController(QObject):
             self._advertise()
             return
         if self._open(port):                        # 固定端口；自动方式起不来也退到这里
-            self._set_note(tr("静音联动已开启，正在监听端口 {port}", port=port))
-            return
-        message = tr("静音联动没启动：端口 {port} 打不开（被别的程序占着？）", port=port)
-        self._set_note(message)
-        self.ctx.flash(message)
+            self._how = tr("静音联动已开启，正在监听端口 {port}", port=port)
+        elif self.ctx.settings.mode == "mute":
+            self._fail(tr("静音联动没启动：端口 {port} 打不开（被别的程序占着？）", port=port))
+        else:
+            self._fail(tr("插件收不到 VRChat 的消息：端口 {port} 打不开（被别的程序占着？）", port=port))  # noqa: E501
 
     def _open(self, port: int) -> bool:
         # 用到才导入：OSC 接收端会带进整个 asyncio，没开联动的人启动时白白多等
         from ..osc_in import MuteListener
 
         post = self.ctx.bridge.post
+        plugins = self._plugins()
         try:
-            self.listener = MuteListener(port, lambda muted: post("mute_self", {"muted": muted}))
+            self.listener = MuteListener(port, lambda muted: post("mute_self", {"muted": muted}),
+                                         on_message=plugins.osc_message if plugins else None)
         except OSError as exc:
             log.warning("静音联动监听端口 %d 失败：%s", port, exc)
             return False
@@ -119,25 +150,26 @@ class MuteSyncController(QObject):
             log.warning("OSCQuery 启动失败：%s", exc)
             self._query_failed()
             return
-        self._set_note(tr("静音联动已开启（OSCQuery，自动分配端口）"))
+        self._how = tr("静音联动已开启（OSCQuery，自动分配端口）")
 
     def _query_failed(self) -> None:
-        message = tr("OSCQuery 没启动成功，可以关掉「自动分配端口」改用固定端口。")
-        self._set_note(message)
-        self.ctx.flash(message)
+        self._fail(tr("OSCQuery 没启动成功，可以关掉「自动分配端口」改用固定端口。"))
 
     def _on_event(self, name: str, payload: object) -> None:
         data = payload if isinstance(payload, dict) else {}
         if name == "mute_self":
-            if self.listener is not None:
+            if self.listener is not None and self.ctx.settings.mode == "mute":
                 self._want = not data.get("muted")
                 self._timer.start()
         elif name == "osc_query_failed":
             if self.query is not None:
                 self._query_failed()
+                self._set_note(self._how if self.ctx.settings.mode == "mute" else "")
+        elif name == "plugin_osc":
+            self.sync()
         elif name == "mute_sync_done":
             self._busy = False
-            if self._want is None and data.get("retry") is not None and self.listener is not None:
+            if self._want is None and data.get("retry") is not None and self.started:
                 self._want = bool(data["retry"])
             if self._want is not None:
                 self._timer.start()

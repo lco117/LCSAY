@@ -59,6 +59,7 @@ class Journal:
         self._visit: tuple[str, float] | None = None
         self._visit_row = 0
         self._present = 0
+        self._told_room: tuple[str, tuple[str, ...]] = ("", ())
         self._members: tuple[str, ...] = ()       # 已经写进这次进房记录的名单
         #: VRChat 房间名单（开关关着时什么都不读）
         self.roster = VRChatRoster(lambda: self._flag("vrchat_roster_enabled"),
@@ -168,6 +169,7 @@ class Journal:
 
     def _on_room(self, room: Room, events: list) -> None:
         """名单线程每轮调一次。别人的进出只在单独的开关打开时记。"""
+        self._tell_room(room, events)
         if self._closing or not self._session or not self._flag("history_enabled"):
             return
         changed = self._record_world(room)
@@ -178,6 +180,15 @@ class Journal:
                     changed = True
         if changed:
             self._changed()
+
+    def _tell_room(self, room: Room, events: list) -> None:
+        """房间或名单变了就发 `vrc_room`（给插件）；记不记历史不影响它。"""
+        world = room.world if room.arrived_at else ""      # 还在加载：当作不在房间里
+        seen = (world, room.players if world else ())
+        if self._closing or (seen == self._told_room and not events):
+            return
+        self._told_room = seen
+        self._emit("vrc_room", {"world": world, "players": seen[1], "events": events})
 
     def translated(self, line: int, dst: str) -> None:
         try:

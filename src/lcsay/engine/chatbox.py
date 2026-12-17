@@ -20,7 +20,7 @@ from ..outputs import (
 )
 from ..settings import ENGINE_LOCAL, ENGINE_VOLC
 from ._base import EngineBase
-from ._common import EDIT_JOIN_S, LIVE_KEEP_S, PARTIAL_TIMEOUT_S, log
+from ._common import EDIT_JOIN_S, LIVE_KEEP_S, NOTE_IDLE_S, PARTIAL_TIMEOUT_S, log
 
 
 class ChatboxMixin(EngineBase):
@@ -178,6 +178,13 @@ class ChatboxMixin(EngineBase):
         self._incr.forget_bubble()                  # 下一句译文别接在看板内容后面
         self._screen = ("", 0.0)
         self.emit("chatbox_live", {"text": text})   # 首页气泡跟着换
+        return True
+
+    def show_note(self, text: str) -> bool:
+        """插件要放进气泡的字。翻译、打字或修正正占着气泡时返回 False，由调用方过会儿再试。"""
+        if self._typing_lit or not self.board_ready(NOTE_IDLE_S) or not self.show_board(text):
+            return False
+        self._chat_busy()                           # 看板和别的插件等它停一会儿再换
         return True
 
     def clear_board(self) -> None:

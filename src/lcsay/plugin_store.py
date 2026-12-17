@@ -28,7 +28,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .downloader import UnsafeArchive, safe_extract
-from .plugins import API_VERSION, read_manifest
+from .plugins import API_VERSION, needs_newer_app, read_manifest
 from .update import (
     UpdateError,
     Updater,
@@ -90,6 +90,8 @@ def parse_catalog(raw: bytes, sig_text: str) -> list[Entry]:
     for item in data.get("plugins") or []:
         if not isinstance(item, dict) or item.get("api") != API_VERSION:
             continue                                    # 接口版本对不上的不列出
+        if needs_newer_app(str(item.get("min_app") or "")):
+            continue                                    # 要更新的 LCSAY：升级后自然会出现
         pid = str(item.get("id") or "")
         file = str(item.get("file") or "")
         digest = str(item.get("sha256") or "").lower()

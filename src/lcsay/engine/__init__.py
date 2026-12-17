@@ -39,6 +39,7 @@ from ..outputs import (
 )
 from ..partial import PartialTranslator
 from ..playback import Player
+from ..plugin_services import PluginServices
 from ..plugins import PluginHost
 from ..router import ChannelRouter
 from ..stats import Stats
@@ -159,7 +160,8 @@ class Engine(
         self.plugins = PluginHost(
             notify=lambda m: self.emit("info", {"message": m}),
             enabled=lambda: {x.strip() for x in str(
-                getattr(self.settings(), "plugins_enabled", "")).split(",") if x.strip()})
+                getattr(self.settings(), "plugins_enabled", "")).split(",") if x.strip()},
+            services=PluginServices(self))
         self._history = HistoryLog()
         #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
         self.journal = Journal(settings_provider, emit=self.emit, transcribe=self._redecode)

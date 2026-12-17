@@ -1,4 +1,5 @@
 import json
+import time
 
 import pytest
 
@@ -36,8 +37,13 @@ def test_load_deliver_and_unload(tmp_path):
     h = host(tmp_path, ["demo"], notes)
     assert h.load_enabled() == ["demo"]
     assert h.load_enabled() == []                     # 幂等
-    h.deliver("你好", "mic")
-    assert h._loaded["demo"].module.got == [("你好", "mic")]
+    got = h._loaded["demo"].module.got
+    h.dispatch("asr", {"text": "你好", "channel": "mic"})
+    for _ in range(100):
+        if got:
+            break
+        time.sleep(0.02)
+    assert got == [("你好", "mic")]
     assert "[demo] hi" in notes
     h._enabled = lambda: set()
     h.load_enabled()
@@ -70,7 +76,6 @@ def test_dispatch_only_asr_text(tmp_path):
     h.dispatch("level", {"text": "x"})
     h.dispatch("asr", {"text": "  ", "channel": "mic"})
     h.dispatch("asr", {"text": "点歌 a", "channel": "speaker"})
-    import time
     for _ in range(40):
         if h._loaded["demo"].module.got:
             break
@@ -135,10 +140,10 @@ def test_plugin_list_card_api(tmp_path):
         "  api.on_list('队列', lambda: list(rows), drop)\n",
         encoding="utf-8")
     host.load_enabled()
-    assert host.list_title("lst") == "队列"
-    assert [r["text"] for r in host.list_items("lst")] == ["甲", "乙"]
-    host.list_remove("lst", "a")
-    assert [r["id"] for r in host.list_items("lst")] == ["b"]
+    assert host.list_titles("lst") == ["队列"]
+    assert [r["text"] for r in host.list_items("lst", "队列")] == ["甲", "乙"]
+    host.list_remove("lst", "队列", "a")
+    assert [r["id"] for r in host.list_items("lst", "队列")] == ["b"]
     host.close()
 
 
@@ -157,11 +162,11 @@ def test_plugin_action_card_api(tmp_path):
         "                 lambda i, c: i + ':' + c)\n",
         encoding="utf-8")
     host.load_enabled()
-    assert host.action_title("act") == "配置"
-    rows = host.action_items("act")
+    assert host.action_titles("act") == ["配置"]
+    rows = host.action_items("act", "配置")
     assert len(rows) == 1 and rows[0]["choices"] == [("a", "甲"), ("b", "乙")]
-    assert host.action_run("act", "go", "b") == "go:b"
-    assert host.action_title("nope") == "" and host.action_run("nope", "x") == ""
+    assert host.action_run("act", "配置", "go", "b") == "go:b"
+    assert host.action_titles("nope") == [] and host.action_run("nope", "配置", "x") == ""
     host.close()
 
 
@@ -194,5 +199,5 @@ def test_plugin_download_and_report_api(tmp_path, monkeypatch):
         api.download("http://github.com/a", d / "c.bin", size=3, sha256="0" * 64)
     with pytest.raises(ValueError):
         api.download("https://github.com/a", tmp_path / "evil.bin", size=3, sha256="0" * 64)
-    assert host.action_run("dl", "x") == "ok" and host.action_progress("dl") == "进行中"
+    assert host.action_run("dl", "t", "x") == "ok" and host.action_progress("dl") == "进行中"
     host.close()

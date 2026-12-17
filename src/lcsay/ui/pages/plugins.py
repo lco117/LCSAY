@@ -8,7 +8,6 @@
 
 from __future__ import annotations
 
-import re
 import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
@@ -30,16 +29,17 @@ from PySide6.QtWidgets import (
 from ...i18n import tr
 from ...palette import ACCENTS
 from ...plugin_store import Entry, Store, StoreError, status
-from ...plugins import Manifest
+from ...plugins import PERMISSIONS, Manifest
 from ...update import Updater
 from .. import icons
 from ..context import AppContext
 from ..forms import Card
 from ..history.common import ClickFrame, icon_button
 from ..theme import current_tokens
-from ..widgets.controls import Combo, HelpDot, ToggleSwitch
+from ..widgets.controls import HelpDot, ToggleSwitch
 from ..widgets.segment_row import SegmentRow
 from . import Page, PageSpec
+from .plugin_fields import build_field
 
 #: 官方库连不上时也要认得出的官方插件 id（不然它们会掉进「非官方」）
 OFFICIAL_IDS = frozenset({"songrequest"})
@@ -63,7 +63,7 @@ class PluginsPage(Page):
     catalog_ready = Signal(object, str)         # (清单, 出错原因)：从后台线程回到界面
     install_done = Signal(str, str)             # (插件 id, 出错原因；空 = 成功)
     status_ready = Signal(str, object)          # (插件 id, 自查结果行)
-    action_done = Signal(str, str)              # (插件 id, 操作的结果文字)
+    action_done = Signal(str, str, str)         # (插件 id, 卡片标题, 操作的结果文字)
 
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
@@ -72,7 +72,7 @@ class PluginsPage(Page):
         self._fetching = False
         self._installing: set[str] = set()
         self._status_boxes: dict[str, QWidget] = {}
-        self._action_cards: dict[str, QWidget] = {}
+        self._action_cards: list[QWidget] = []
         self._checking: set[str] = set()
         self._icons: dict[QToolButton, str] = {}
         self.current = ""                       # 正在看详情的插件 id；空 = 列表
@@ -212,7 +212,25 @@ class PluginsPage(Page):
     def _enabled(self) -> set[str]:
         return {x.strip() for x in self.ctx.settings.plugins_enabled.split(",") if x.strip()}
 
+    def _official(self) -> set[str]:
+        return {e.id for e in self._catalog or []} | OFFICIAL_IDS
+
+    def _agreed(self, pid: str) -> bool:
+        """打开非官方插件前，把它声明要用的东西列出来问一句。"""
+        manifest = self._installed().get(pid)
+        if manifest is None or not manifest.permissions or pid in self._official():
+            return True
+        wants = "\n".join("· " + tr(PERMISSIONS[p]) for p in manifest.permissions)
+        return QMessageBox.question(
+            self, tr("启用插件"),
+            tr("「{name}」说它会：\n{wants}\n\n这是插件自己写的，软件没法替你核实。要启用吗？", name=manifest.name, wants=wants),  # noqa: E501
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No) == QMessageBox.StandardButton.Yes
+
     def _toggle(self, pid: str, on: bool) -> None:
+        if on and not self._agreed(pid):
+            self.rebuild()                      # 开关拨回去
+            return
         ids = self._enabled()
         (ids.add if on else ids.discard)(pid)
         self.ctx.settings.plugins_enabled = ",".join(sorted(ids))
@@ -417,7 +435,7 @@ class PluginsPage(Page):
     def open_detail(self, pid: str) -> None:
         self.current = pid
         self._status_boxes.pop(pid, None)
-        self._action_cards.pop(pid, None)
+        self._action_cards = []
         _clear(self.detail)
         host = self._host()
         manifest = self._installed().get(pid)
@@ -487,12 +505,12 @@ class PluginsPage(Page):
         if host.has_status(m.id):
             page.addWidget(self._status_box(m.id, self.detail_view))
             self.check_status(m.id)
-        action = self._action_card(m.id, host) if host.action_title(m.id) else None
-        if action is not None:
-            page.addWidget(action)
+        for title in host.action_titles(m.id):
+            page.addWidget(self._action_card(m.id, title, host))
         card = Card("配置", "", parent=self.detail_view)
         shown: list[tuple[QWidget, QWidget, dict]] = []
-        defaults = {str(f["key"]): f.get("default", "") for f in m.settings}
+        defaults = {str(f["key"]): f.get("default", "") for f in m.settings
+                    if f.get("key")}
 
         def refresh(kind: str = "") -> None:
             """改了配置后：按 show_if 显示/隐藏配置项，操作卡片和（改了下拉时）状态跟着更新。"""
@@ -505,10 +523,14 @@ class PluginsPage(Page):
                 label.setVisible(on)
                 widget.setVisible(on)
             card.setVisible(any(w.isVisibleTo(card) for _l, w, _c in shown) or not m.settings)
-            if action is not None:
+            for action in self._action_cards:
                 action.refill()                   # type: ignore[attr-defined]
             if kind == "choice":
                 self.check_status(m.id)
+
+        def save(kind: str, changed: dict) -> None:
+            host.write_config(m.id, changed)
+            refresh(kind)
 
         values = host.read_config(m.id)
         if not m.settings:
@@ -520,16 +542,33 @@ class PluginsPage(Page):
             if field.get("ui") == "header" and field.get("type") == "choice":
                 head_row.addWidget(self._header_choice(m.id, host, field, values, refresh))
                 continue
-            label, widget = self._add_field(card, row, m.id, host, field, values, refresh)
+            label, widget = build_field(card, row, field, values, save)
             row += 1
             cond = field.get("show_if")
             shown.append((label, widget, cond if isinstance(cond, dict) else {}))
         refresh()
         page.addWidget(card)
-        if host.list_title(m.id):
+        wants = self._permission_card(m)
+        if wants is not None:
+            page.addWidget(wants)
+        if host.list_titles(m.id):
             self._with_nav(host, m.id, page)
         else:
             self.detail.addLayout(page)
+
+    def _permission_card(self, m: Manifest) -> QWidget | None:
+        """插件声明会用到什么；官方插件没写就不显示。"""
+        if not m.permissions and m.id in self._official():
+            return None
+        card = Card("这个插件会用到", parent=self.detail_view)
+        text = ("\n".join("· " + tr(PERMISSIONS[p]) for p in m.permissions)
+                or tr("插件没有说明自己会用到什么。"))
+        note = QLabel(text, card)
+        note.setObjectName("PluginPermissions_" + m.id)
+        note.setProperty("role", "hint")
+        note.setWordWrap(True)
+        card.column.addWidget(note)
+        return card
 
     def _header_choice(self, pid: str, host, field: dict, values: dict, changed) -> QWidget:
         """ui=header 的选项：在「启用」旁边用一排互斥按钮切换，不进配置卡片。"""
@@ -553,13 +592,15 @@ class PluginsPage(Page):
         pages = QStackedWidget(self.detail_view)
         first = QWidget(pages)
         first.setLayout(overview)
-        second = QWidget(pages)
-        column = QVBoxLayout(second)
-        column.setContentsMargins(0, 0, 0, 0)
-        column.addWidget(self._list_card(pid, host))
-        column.addStretch(1)
         pages.addWidget(first)
-        pages.addWidget(second)
+        titles = host.list_titles(pid)
+        for title in titles:
+            holder = QWidget(pages)
+            column = QVBoxLayout(holder)
+            column.setContentsMargins(0, 0, 0, 0)
+            column.addWidget(self._list_card(pid, title, host))
+            column.addStretch(1)
+            pages.addWidget(holder)
         nav = QVBoxLayout()
         nav.setSpacing(4)
         buttons: list[QPushButton] = []
@@ -571,7 +612,7 @@ class PluginsPage(Page):
                 button.style().unpolish(button)
                 button.style().polish(button)
 
-        for index, text in enumerate((tr("概览"), host.list_title(pid))):
+        for index, text in enumerate((tr("概览"), *(tr(t) for t in titles))):
             button = QPushButton(text, self.detail_view)
             button.setObjectName("PluginNavTab")
             button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -589,57 +630,17 @@ class PluginsPage(Page):
         self.detail.addLayout(row)
         pick(0)
 
-    def _add_field(self, card: Card, row: int, pid: str, host, field: dict, values: dict,
-                   changed=None) -> tuple[QWidget, QWidget]:
-        """加一行配置；改完（已写盘）调用 changed(类型)，返回 (标签, 控件) 给 show_if 用。"""
-        after = changed or (lambda _kind="": None)
-        key = str(field["key"])
-        label = QLabel(tr(str(field.get("label") or key)), card)
-        widget: QWidget
-        kind = str(field.get("type") or "text")
-        current = values.get(key, field.get("default", ""))
-        if kind == "choice":
-            widget = Combo(card)
-            for value, text in field.get("choices") or []:
-                widget.addItem(tr(str(text)), value)
-            widget.setCurrentIndex(max(0, widget.findData(current)))
-            def pick(_i, w=widget):
-                host.write_config(pid, {key: w.currentData()})
-                after("choice")
-            widget.currentIndexChanged.connect(pick)
-        elif kind == "bool":
-            widget = ToggleSwitch("", card)
-            widget.setChecked(bool(current))
-            def flip(on):
-                host.write_config(pid, {key: bool(on)})
-                after("bool")
-            widget.toggled.connect(flip)
-        else:
-            widget = QLineEdit(card)
-            widget.setText(", ".join(current) if isinstance(current, list) else str(current))
-            as_list = kind == "list"
-
-            def save(w=widget, as_list=as_list):
-                text = w.text().strip()
-                host.write_config(pid, {key: [x.strip() for x in re.split(r"[,，、;；\n]", text)
-                                              if x.strip()] if as_list else text})
-                after("text")
-            widget.editingFinished.connect(save)
-        card.grid.addWidget(label, row, 0)
-        card.grid.addWidget(widget, row, 1)
-        return label, widget
-
     # ---------- 连接 / 检测状态（横排） ----------
-    def _list_card(self, pid: str, host) -> QWidget:
+    def _list_card(self, pid: str, title: str, host) -> QWidget:
         """插件的列表卡片（如点歌队列）：每行右边一个删除，隔两秒自己刷新。"""
-        card = Card(host.list_title(pid), parent=self.detail_view)
+        card = Card(title, parent=self.detail_view)
         body = QVBoxLayout()
         body.setSpacing(4)
         card.column.addLayout(body)
         shown: list = [None]
 
         def fill() -> None:
-            rows = host.list_items(pid)
+            rows = host.list_items(pid, title)
             if rows == shown[0]:
                 return
             shown[0] = rows
@@ -659,7 +660,7 @@ class PluginsPage(Page):
                 body.addLayout(line)
 
         def remove(row_id: str) -> None:
-            host.list_remove(pid, row_id)
+            host.list_remove(pid, title, row_id)
             shown[0] = None
             fill()
 
@@ -670,9 +671,9 @@ class PluginsPage(Page):
         timer.start()
         return card
 
-    def _action_card(self, pid: str, host) -> QWidget:
+    def _action_card(self, pid: str, title: str, host) -> QWidget:
         """插件的操作卡片：每行一段说明加一个按钮；点了（可能先确认）后台执行，结果显示在下面。"""
-        card = Card(host.action_title(pid), parent=self.detail_view)
+        card = Card(title, parent=self.detail_view)
         body = QVBoxLayout()
         body.setSpacing(8)
         card.column.addLayout(body)
@@ -685,7 +686,7 @@ class PluginsPage(Page):
         def fill() -> None:
             _clear(body)
             buttons.clear()
-            rows = host.action_items(pid)
+            rows = host.action_items(pid, title)
             card.setVisible(bool(rows) or bool(result.text()))
             for row in rows:
                 line = QHBoxLayout()
@@ -719,7 +720,7 @@ class PluginsPage(Page):
             result.setText(tr("处理中，请稍等…"))
 
             def work() -> None:
-                self.action_done.emit(pid, host.action_run(pid, row["id"], choice))
+                self.action_done.emit(pid, title, host.action_run(pid, title, row["id"], choice))
 
             threading.Thread(target=work, name="plugin-action", daemon=True).start()
             ticker.start()
@@ -734,8 +735,8 @@ class PluginsPage(Page):
         ticker.setInterval(500)
         ticker.timeout.connect(tick)
 
-        def done(done_pid: str, message: str) -> None:
-            if done_pid != pid:
+        def done(done_pid: str, done_title: str, message: str) -> None:
+            if (done_pid, done_title) != (pid, title):
                 return
             try:
                 ticker.stop()
@@ -747,7 +748,7 @@ class PluginsPage(Page):
 
         self.action_done.connect(done)
         card.refill = fill                       # type: ignore[attr-defined]
-        self._action_cards[pid] = card
+        self._action_cards.append(card)
         fill()
         return card
 
@@ -826,8 +827,7 @@ class PluginsPage(Page):
         try:
             self._fill_status(box, rows)
             box._again.setEnabled(True)          # type: ignore[attr-defined]
-            card = self._action_cards.get(pid)
-            if card is not None:
+            for card in self._action_cards:
                 card.refill()                    # type: ignore[attr-defined]
         except RuntimeError:                     # 详情在检测期间已经被重建掉了
             self._status_boxes.pop(pid, None)
@@ -845,7 +845,7 @@ class PluginsPage(Page):
             QMessageBox.StandardButton.No)
         if answer != QMessageBox.StandardButton.Yes:
             return
-        official = {e.id for e in self._catalog or []} | OFFICIAL_IDS
+        official = self._official()
         self.url_button.setEnabled(False)
 
         def work() -> None:
