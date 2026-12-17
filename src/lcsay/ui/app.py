@@ -590,7 +590,17 @@ def main(argv: list[str] | None = None) -> int:
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
     app = QApplication.instance() or QApplication(sys.argv[:1])
     assert isinstance(app, QApplication)
-    warm_in_background()                        # 越早越好：它跟后面的导入、建引擎同时跑
+    instance = None
+    if "--smoke-ui" not in args:                # 冒烟测试不管有没有别的实例在跑
+        from ..single_instance import InstanceServer, notify_running
+
+        if notify_running():                    # 已有一个在跑（多半收在托盘）：叫它出来，自己不开
+            log.info("已有 LCSAY 在运行，已通知它显示窗口，本进程退出")
+            winsplash.close()
+            return 0
+        instance = InstanceServer(app)
+        instance.listen()
+    warm_in_background()                      # 越早越好：它跟后面的导入、建引擎同时跑
     app.setApplicationName("LCSAY")
     app.setQuitOnLastWindowClosed(False)        # 收进托盘时没有可见窗口，也不能退
     app.setWindowIcon(app_icon())
@@ -615,6 +625,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         shell = LcsayQtApp(app, verbose=verbose, boot=boot)
         shell.start(on_first_frame=drop_splash, fade=boot.splash_ms is not None)
+        if instance is not None:
+            instance.set_handler(shell.show_window)
     except Exception:
         drop_splash()
         log.exception("界面启动失败")
@@ -623,6 +635,8 @@ def main(argv: list[str] | None = None) -> int:
     if "--smoke-ui" in args:                    # 打包冒烟：界面起得来就退
         QTimer.singleShot(SMOKE_UI_MS, shell.quit)
     code = app.exec()
+    if instance is not None:
+        instance.close()                        # 重启的新进程要用同一个名字
     if shell.restarting:
         relaunch(args)
     try:
