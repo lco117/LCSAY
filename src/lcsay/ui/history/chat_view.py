@@ -32,7 +32,9 @@ from PySide6.QtWidgets import (
 
 from ... import history_analysis
 from ...history_store import rosters
+from ...hotword_marks import ECHO, SPOKEN, hotwords_in, set_mark
 from ...i18n import tr
+from ...settings import split_hotwords
 from .. import icons
 from ..theme import current_tokens
 from .common import (
@@ -777,6 +779,12 @@ class ChatView(QWidget):
             note.setObjectName("LineNote")
             note.setStyleSheet(f"color: {current_tokens().warn}; background: transparent;")
             column.addWidget(note)
+        if line.get("hot"):
+            tag = (tr("✓ 已确认是口述热词") if line["hot"] == SPOKEN
+                   else tr("✗ 已标为热词不是我说的"))
+            mark = text_label(tag, "dim", holder, wrap=True)
+            mark.setObjectName("LineHotMark")
+            column.addWidget(mark)
         if line["parts"] and line["audio"] and number in self.editing:
             # 分段只在按下多人按钮后露出来
             column.addWidget(SegmentList(self.hub, self.sid, line, holder))
@@ -816,8 +824,33 @@ class ChatView(QWidget):
         if line.get("note"):
             menu.addAction(tr("删除批注")).triggered.connect(
                 lambda _c=False: self.set_note(number, ""))
+        self._hotword_actions(menu, line)
         menu.aboutToHide.connect(lambda f=frame: self._unmark(f))
         menu.popup(at)
+
+    def _hotword_actions(self, menu: QMenu, line: dict) -> None:
+        """句子里有当前热词（或已标过）时，给两个反馈：确认是口述 / 不是我说的。"""
+        vocab = split_hotwords(self.hub.ctx.settings.hotwords)
+        mark = int(line.get("hot") or 0)
+        if not mark and not hotwords_in(str(line.get("src") or ""), vocab):
+            return
+        number = line["id"]
+        menu.addSeparator()
+        if mark != SPOKEN:
+            menu.addAction(tr("确认是口述热词")).triggered.connect(
+                lambda _c=False: self.set_hot(number, SPOKEN))
+        if mark != ECHO:
+            menu.addAction(tr("热词不是我说的")).triggered.connect(
+                lambda _c=False: self.set_hot(number, ECHO))
+        if mark:
+            menu.addAction(tr("取消热词标记")).triggered.connect(
+                lambda _c=False: self.set_hot(number, 0))
+
+    def set_hot(self, number: int, mark: int) -> None:
+        store = self.hub.store
+        if store is not None:
+            set_mark(store, number, mark, split_hotwords(self.hub.ctx.settings.hotwords))
+            self.refresh(anchor=number)
 
     def set_star(self, number: int, on: bool) -> None:
         store = self.hub.store

@@ -2058,5 +2058,20 @@
   "开关麦克风、扬声器通道和同声传译，切换场景": "Mikrofon, Lautsprecherkanal und Simultandolmetschen ein- und ausschalten, Szenen wechseln",
   "注册全局快捷键": "Globale Tastenkürzel registrieren",
   "读取正在放的歌、控制播放": "Aktuellen Titel lesen und Wiedergabe steuern",
-  "联网": "Auf das Internet zugreifen"
+  "联网": "Auf das Internet zugreifen",
+  "确认是口述热词": "Hotword wurde gesprochen",
+  "热词不是我说的": "Hotword habe ich nicht gesagt",
+  "取消热词标记": "Hotword-Markierung entfernen",
+  "✓ 已确认是口述热词": "✓ Als gesprochenes Hotword bestätigt",
+  "✗ 已标为热词不是我说的": "✗ Als nicht gesprochen markiert",
+  "在会话历史里右键含热词的句子，可以标记「确认是口述热词」或「热词不是我说的」。": "Im Sitzungsverlauf eine Zeile mit Hotword rechts anklicken: „Hotword wurde gesprochen“ oder „Hotword habe ich nicht gesagt“.",
+  "这些标记只存在本机，目前不影响识别。可以导出成一个包发给开发者，用来研究更准的回吐判断规则。": "Diese Markierungen bleiben auf diesem Rechner und beeinflussen die Erkennung noch nicht. Als Paket exportiert helfen sie den Entwicklern, genauere Regeln zu entwickeln.",
+  "导出热词标记…": "Hotword-Markierungen exportieren…",
+  "已标记：确认是口述 {a} 句，不是我说的 {b} 句": "Markiert: {a} als gesprochen bestätigt, {b} nicht gesprochen",
+  "导出热词标记": "Hotword-Markierungen exportieren",
+  "导出内容：标记过的句子的原文、译文、时长和热词。": "Inhalt: Originaltext, Übersetzung, Dauer und Hotwords der markierten Zeilen.",
+  "同时导出这些句子的录音（含你的声音，默认不勾）": "Aufnahmen dieser Zeilen mit exportieren (enthält Ihre Stimme; standardmäßig aus)",
+  "说话人、声纹和批注不会导出。": "Sprecher, Stimmabdrücke und Notizen werden nicht exportiert.",
+  "热词标记包": "Hotword-Markierungspaket",
+  "已导出 {n} 句热词标记": "{n} markierte Zeilen exportiert"
 }

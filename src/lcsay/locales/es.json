@@ -2058,5 +2058,20 @@
   "开关麦克风、扬声器通道和同声传译，切换场景": "Activar o desactivar el micrófono, el canal de altavoz y la interpretación, y cambiar de escena",
   "注册全局快捷键": "Registrar atajos globales",
   "读取正在放的歌、控制播放": "Ver qué se está reproduciendo y controlar la reproducción",
-  "联网": "Acceder a Internet"
+  "联网": "Acceder a Internet",
+  "确认是口述热词": "Confirmar que se dijo la palabra clave",
+  "热词不是我说的": "No dije la palabra clave",
+  "取消热词标记": "Quitar marca de palabra clave",
+  "✓ 已确认是口述热词": "✓ Palabra clave confirmada como dicha",
+  "✗ 已标为热词不是我说的": "✗ Marcada como no dicha",
+  "在会话历史里右键含热词的句子，可以标记「确认是口述热词」或「热词不是我说的」。": "En el historial, haz clic derecho en una línea con palabra clave para marcarla «Confirmar que se dijo» o «No dije la palabra clave».",
+  "这些标记只存在本机，目前不影响识别。可以导出成一个包发给开发者，用来研究更准的回吐判断规则。": "Estas marcas solo se guardan en este equipo y aún no afectan al reconocimiento. Puedes exportarlas en un paquete para que los desarrolladores mejoren las reglas.",
+  "导出热词标记…": "Exportar marcas de palabras clave…",
+  "已标记：确认是口述 {a} 句，不是我说的 {b} 句": "Marcadas: {a} confirmadas como dichas, {b} no dichas",
+  "导出热词标记": "Exportar marcas de palabras clave",
+  "导出内容：标记过的句子的原文、译文、时长和热词。": "Contenido: texto original, traducción, duración y palabras clave de las líneas marcadas.",
+  "同时导出这些句子的录音（含你的声音，默认不勾）": "Exportar también las grabaciones (incluyen tu voz; desactivado por defecto)",
+  "说话人、声纹和批注不会导出。": "Los hablantes, huellas de voz y notas no se exportan.",
+  "热词标记包": "Paquete de marcas de palabras clave",
+  "已导出 {n} 句热词标记": "Se exportaron {n} líneas marcadas"
 }

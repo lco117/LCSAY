@@ -2058,5 +2058,20 @@
   "开关麦克风、扬声器通道和同声传译，切换场景": "Turn the microphone, speaker channel and Interpreter on or off, and switch scenes",
   "注册全局快捷键": "Register global hotkeys",
   "读取正在放的歌、控制播放": "See what is playing and control playback",
-  "联网": "Access the internet"
+  "联网": "Access the internet",
+  "确认是口述热词": "Confirm hotword was spoken",
+  "热词不是我说的": "Hotword wasn't spoken by me",
+  "取消热词标记": "Clear hotword mark",
+  "✓ 已确认是口述热词": "✓ Confirmed spoken hotword",
+  "✗ 已标为热词不是我说的": "✗ Marked: hotword wasn't spoken",
+  "在会话历史里右键含热词的句子，可以标记「确认是口述热词」或「热词不是我说的」。": "In session history, right-click a line containing a hotword to mark it “Confirm hotword was spoken” or “Hotword wasn't spoken by me”.",
+  "这些标记只存在本机，目前不影响识别。可以导出成一个包发给开发者，用来研究更准的回吐判断规则。": "These marks stay on this computer and do not affect recognition yet. You can export them as a package for the developers to study more accurate echo-detection rules.",
+  "导出热词标记…": "Export hotword marks…",
+  "已标记：确认是口述 {a} 句，不是我说的 {b} 句": "Marked: {a} confirmed spoken, {b} not spoken by me",
+  "导出热词标记": "Export hotword marks",
+  "导出内容：标记过的句子的原文、译文、时长和热词。": "Contents: source text, translation, duration and hotwords of marked lines.",
+  "同时导出这些句子的录音（含你的声音，默认不勾）": "Also export the recordings of these lines (contains your voice; off by default)",
+  "说话人、声纹和批注不会导出。": "Speakers, voiceprints and notes are not exported.",
+  "热词标记包": "Hotword marks package",
+  "已导出 {n} 句热词标记": "Exported {n} hotword-marked lines"
 }

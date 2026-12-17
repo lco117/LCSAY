@@ -3,11 +3,24 @@
 from __future__ import annotations
 
 import logging
+import time
 
 from PySide6.QtCore import QEvent, QTimer
 from PySide6.QtGui import QKeySequence
-from PySide6.QtWidgets import QApplication, QLabel, QLineEdit, QPushButton, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QCheckBox,
+    QDialog,
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QLineEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
+from ... import hotword_marks
 from ...i18n import tr
 from ...settings import (
     HOTWORD_EXAMPLE,
@@ -82,10 +95,82 @@ class HotwordsPage(Page):
         self.body.addWidget(card)
         self.rules_card = RulesCard(ctx, self)
         self.body.addWidget(self.rules_card)
+        self._build_marks_card()
         self.body.addStretch(1)
 
         self._show_chips()
         self._apply_visibility()
+
+    # ---------- 热词标记反馈 ----------
+    def _build_marks_card(self) -> None:
+        card = Card(parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
+        form.hint("在会话历史里右键含热词的句子，可以标记「确认是口述热词」或「热词不是我说的」。",
+                  more="这些标记只存在本机，目前不影响识别。可以导出成一个包发给开发者，用来研究更准的回吐判断规则。")
+        self.marks_label = QLabel("", card)
+        self.marks_label.setProperty("role", "hint")
+        form.add_full(self.marks_label)
+        self.export_btn = QPushButton(tr("导出热词标记…"), card)
+        self.export_btn.clicked.connect(self._export_marks)
+        holder = QWidget(card)
+        holder.setLayout(hbox(self.export_btn, -1))
+        form.add_full(holder)
+        self.body.addWidget(card)
+
+    def _store(self):
+        engine = self.ctx.engine
+        journal = getattr(engine, "journal", None)
+        try:
+            return None if journal is None else journal.store
+        except Exception as exc:                # noqa: BLE001
+            log.info("打开会话历史失败：%s", exc)
+            return None
+
+    def _refresh_marks(self) -> None:
+        store = self._store()
+        spoken, echo = hotword_marks.count_marks(store) if store is not None else (0, 0)
+        self.marks_label.setText(
+            tr("已标记：确认是口述 {a} 句，不是我说的 {b} 句", a=spoken, b=echo))
+        self.export_btn.setEnabled(spoken + echo > 0)
+
+    def _export_marks(self) -> None:
+        store = self._store()
+        if store is None:
+            return
+        dialog = QDialog(self)
+        dialog.setWindowTitle(tr("导出热词标记"))
+        column = QVBoxLayout(dialog)
+        column.addWidget(QLabel(tr("导出内容：标记过的句子的原文、译文、时长和热词。"), dialog))
+        audio = QCheckBox(tr("同时导出这些句子的录音（含你的声音，默认不勾）"), dialog)
+        column.addWidget(audio)
+        hint = QLabel(tr("说话人、声纹和批注不会导出。"), dialog)
+        hint.setProperty("role", "dim")
+        column.addWidget(hint)
+        row = QHBoxLayout()
+        row.addStretch(1)
+        cancel = QPushButton(tr("取消"), dialog)
+        ok = QPushButton(tr("导出…"), dialog)
+        ok.setDefault(True)
+        cancel.clicked.connect(dialog.reject)
+        ok.clicked.connect(dialog.accept)
+        row.addWidget(cancel)
+        row.addWidget(ok)
+        column.addLayout(row)
+        if not dialog.exec():
+            return
+        path, _ = QFileDialog.getSaveFileName(
+            self, tr("导出热词标记"), f"lcsay-hotword-marks-{time.strftime('%Y%m%d-%H%M%S')}.zip",
+            f"{tr('热词标记包')} (*.zip)")
+        if not path:
+            return
+        if not path.lower().endswith(".zip"):
+            path += ".zip"
+        try:
+            count = hotword_marks.export_marks(store, path, audio.isChecked())
+        except OSError as exc:
+            self.ctx.flash(tr("导出失败：{err}", err=str(exc)[:80]))
+            return
+        self.ctx.flash(tr("已导出 {n} 句热词标记", n=count))
 
     def _apply_visibility(self) -> None:
         backend = self.ctx.settings.asr_backend
@@ -194,5 +279,6 @@ class HotwordsPage(Page):
         self.state_label.setText(state)
 
     def on_shown(self) -> None:
+        self._refresh_marks()
         self._show_chips()
         self._apply_visibility()
