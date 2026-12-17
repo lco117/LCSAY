@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import threading
 import time
 from html import escape
 
@@ -32,7 +33,7 @@ from PySide6.QtWidgets import (
 
 from ... import history_analysis
 from ...history_store import rosters
-from ...hotword_marks import ECHO, SPOKEN, hotwords_in, set_mark
+from ...hotword_marks import ECHO, SPOKEN, hotwords_in, remedy, set_mark, undo_remedy
 from ...i18n import tr
 from ...settings import split_hotwords
 from .. import icons
@@ -219,10 +220,12 @@ class Drawer(QWidget):
 
 class ChatView(QWidget):
     back = Signal()
+    remedied = Signal(int, str)            # 后台补救解码出结果：(句子编号, 裸解码文字)
 
     def __init__(self, hub: Hub, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.hub = hub
+        self.remedied.connect(self._apply_remedy)
         self.sid = ""
         self.filter: object = ALL
         self.limit = PAGE_SIZE
@@ -385,7 +388,8 @@ class ChatView(QWidget):
             return
         # 下面显隐控件会让滚动条报「滚到顶了」，不挡住就会在重画途中再叠一页、整个重画
         self._settling += 1
-        lines = store.lines(self.sid)
+        # 「热词不是我说的」补救后变成空的句子不再显示（数据还在，取消标记就回来）
+        lines = [x for x in store.lines(self.sid) if not (x["hotorig"] and not x["src"].strip())]
         shown = {p["id"]: p for p in store.people() if p["number"]}
         present = store.session_people(self.sid)
         title = session_title(session, [p["name"] for p in present if p["name"]],
@@ -848,8 +852,57 @@ class ChatView(QWidget):
 
     def set_hot(self, number: int, mark: int) -> None:
         store = self.hub.store
-        if store is not None:
-            set_mark(store, number, mark, split_hotwords(self.hub.ctx.settings.hotwords))
+        if store is None:
+            return
+        set_mark(store, number, mark, split_hotwords(self.hub.ctx.settings.hotwords))
+        self._push_spans()
+        self.refresh(anchor=number)
+        if mark == ECHO:
+            self._start_remedy(number)
+
+    def _push_spans(self) -> None:
+        """标记变了，识别器那边的口述时长范围马上跟着更新。"""
+        engine = self.hub.ctx.engine
+        if engine is not None:
+            try:
+                engine.apply_hotwords()
+            except Exception:  # noqa: BLE001 - 只是刷新范围，失败不打扰用户
+                pass
+
+    def _start_remedy(self, number: int) -> None:
+        """「热词不是我说的」：后台不带热词再解一遍这句的录音，结果回来后换进去。"""
+        store = self.hub.store
+        engine = self.hub.ctx.engine
+        asr = getattr(engine, "asr", None)
+        if store is None or asr is None or not hasattr(asr, "transcribe_bare"):
+            return
+        pcm = store.load_audio(number)
+        if pcm is None:
+            return
+
+        def work() -> None:
+            try:
+                text = asr.transcribe_bare(pcm)
+            except Exception:  # noqa: BLE001 - 解不出来就只留标记
+                return
+            self.remedied.emit(number, text)
+        threading.Thread(target=work, name="hotword-remedy", daemon=True).start()
+
+    def _apply_remedy(self, number: int, text: str) -> None:
+        store = self.hub.store
+        line = None if store is None else store.line(number)
+        if store is None or line is None or line.get("hot") != ECHO:
+            return                              # 解码期间用户已改了标记
+        if not remedy(store, number, text):
+            return
+        self.refresh(anchor=number)
+        note = (tr("已改用不带热词的识别结果") if text.strip()
+                else tr("这句没有听出内容，已从历史里隐藏"))
+        self.hub.ctx.offer(note, tr("撤销"), lambda: self._undo_remedy(number))
+
+    def _undo_remedy(self, number: int) -> None:
+        store = self.hub.store
+        if store is not None and undo_remedy(store, number):
             self.refresh(anchor=number)
 
     def set_star(self, number: int, on: bool) -> None:

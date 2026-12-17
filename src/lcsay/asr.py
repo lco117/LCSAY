@@ -26,6 +26,8 @@ vocabulary=True（context_prompt 也 True，但那条是「短语境」，本模
   以上的热词），用裸解码的结果；字数相近则照用带热词的结果（热词本来就是为了
   纠正那一次的听错）。
 - 整句只有热词、字数又多到这么短的声音说不出来（每秒汉字超过 3 个）：同样用裸解码。
+  这个热词在会话历史里被用户确认过口述的话，改按那些样本的最短、最长时长判断
+  （放宽后的范围，见 hotword_marks.hotword_spans）。
 """
 
 from __future__ import annotations
@@ -128,6 +130,8 @@ class Qwen3ASR:
             self.supports_vocabulary = False
         self._vocabulary: tuple[str, ...] = ()
         self._vocab_lock = threading.Lock()
+        # 用户确认过的口述热词：{归一化的热词: (最短, 最长)}（秒，已放宽），见 hotword_marks
+        self._spans: dict[str, tuple[float, float]] = {}
         self.set_hotwords(hotwords)
         self._warmed_up = False
         # 实时字幕与正式识别共用同一个会话：transcribe.cpp 的 session 不是线程安全的，
@@ -154,6 +158,16 @@ class Qwen3ASR:
             self._vocabulary = tuple(cleaned)
         return len(self._vocabulary)
 
+    def set_hotword_spans(self, spans: dict[str, tuple[float, float]] | None) -> None:
+        """换一份「热词 → 口述时长范围」；有范围的热词不再用每秒字数的通用上限。"""
+        self._spans = dict(spans or {})
+
+    def transcribe_bare(self, pcm: np.ndarray) -> str:
+        """不带热词解一次（会话历史里「热词不是我说的」补救用）。"""
+        with self._lock:
+            flat = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
+            return (self._session.run(flat).text or "").strip()  # type: ignore[arg-type]
+
     @property
     def hotwords(self) -> tuple[str, ...]:
         with self._vocab_lock:
@@ -173,14 +187,21 @@ class Qwen3ASR:
         if not recited and not only_hotwords(text, vocab):
             return result
         # 整句全是热词、字数却超过这段声音能说出的量：不论裸解码听成什么都当回吐
-        dense = not recited and _too_dense_for_audio(text, len(pcm) / SAMPLE_RATE)
+        dense = not recited and self._duration_off(text, len(pcm) / SAMPLE_RATE)
         bare = self._session.run(pcm)
         if not recited and not dense and not _lengths_far_apart(text, bare.text or ""):
             return result
         log.info("疑似热词回吐（%s），改用裸解码结果（%d 字 → %d 字，词表 %d 条）",
-                 "连背词表或乱码" if recited else "字数超过时长" if dense else "字数相差太远",
+                 "连背词表或乱码" if recited else "时长对不上" if dense else "字数相差太远",
                  len(_letters(text)), len(_letters(bare.text or "")), len(vocab))
         return bare
+
+    def _duration_off(self, text: str, seconds: float) -> bool:
+        """整句只有热词时，声音长度对不对：有用户确认过的范围就按范围，没有就按通用上限。"""
+        span = self._spans.get(_letters(text))
+        if span is not None:
+            return not span[0] <= seconds <= span[1]
+        return _too_dense_for_audio(text, seconds)
 
     def warmup(self, seconds: float = 1.0) -> float:
         """预热：第一次推理包含图调度与（Vulkan 下）着色器编译开销。"""

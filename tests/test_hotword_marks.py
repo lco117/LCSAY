@@ -67,3 +67,68 @@ def test_export_with_audio_adds_wav(tmp_path):
     with zipfile.ZipFile(out) as pack:
         assert f"audio/{echo}.wav" in pack.namelist()
     assert not (tmp_path / "marks.zip.part").exists()
+
+
+def test_spans_come_from_confirmed_single_hotword_lines(tmp_path):
+    from lcsay.hotword_marks import hotword_spans
+
+    store = HistoryStore(tmp_path)
+    sid = store.new_session()
+    for seconds in (1.0, 1.4, 2.0):
+        line = store.add_line(sid, "mic", "见朕为何不跪。", seconds=seconds)
+        set_mark(store, line, SPOKEN, VOCAB)
+    mixed = store.add_line(sid, "mic", "今天记得浇地。", seconds=9.0)   # 不是整句热词，不算
+    set_mark(store, mixed, SPOKEN, VOCAB)
+    spans = hotword_spans(store, VOCAB)
+    low, high = spans["见朕为何不跪"]
+    assert (round(low, 2), round(high, 2)) == (0.6, 3.2)
+    assert "浇地" not in spans
+
+
+def test_few_samples_get_wider_span(tmp_path):
+    from lcsay.hotword_marks import hotword_spans
+
+    store = HistoryStore(tmp_path)
+    line = store.add_line(store.new_session(), "mic", "浇地", seconds=1.0)
+    set_mark(store, line, SPOKEN, VOCAB)
+    assert hotword_spans(store, VOCAB)["浇地"] == (0.4, 2.5)
+
+
+def test_duration_off_uses_span_then_falls_back():
+    from lcsay.asr import Qwen3ASR
+
+    asr = Qwen3ASR.__new__(Qwen3ASR)
+    asr._spans = {"见朕为何不跪": (0.6, 3.2)}
+    assert asr._duration_off("见朕为何不跪", 0.53)
+    assert not asr._duration_off("见朕为何不跪", 1.5)
+    assert asr._duration_off("见朕为何不跪", 5.0)
+    assert asr._duration_off("浇地茶茶公主好尼", 0.5)       # 没有范围：按每秒字数上限
+    assert not asr._duration_off("好", 0.5)
+
+
+def test_remedy_replaces_text_and_undo_restores(tmp_path):
+    from lcsay.hotword_marks import remedy, undo_remedy
+
+    store, _spoken, echo = make(tmp_path)
+    set_mark(store, echo, ECHO, VOCAB)
+    assert remedy(store, echo, "")
+    row = store.line(echo)
+    assert row["src"] == "" and row["dst"] == ""
+    export = tmp_path / "m.zip"
+    export_marks(store, export, with_audio=False)
+    with zipfile.ZipFile(export) as pack:
+        item = json.loads(pack.read("samples.jsonl").decode("utf-8").splitlines()[0])
+    assert item["src"] == "见朕为何不跪？" and item["bare_src"] == ""
+    assert undo_remedy(store, echo)
+    assert store.line(echo)["src"] == "见朕为何不跪？"
+
+
+def test_changing_mark_restores_remedied_line(tmp_path):
+    from lcsay.hotword_marks import remedy
+
+    store, _spoken, echo = make(tmp_path)
+    set_mark(store, echo, ECHO, VOCAB)
+    remedy(store, echo, "哈")
+    set_mark(store, echo, SPOKEN, VOCAB)
+    assert store.line(echo)["src"] == "见朕为何不跪？"
+    assert store.line(echo)["hotword"] == "见朕为何不跪"

@@ -2070,8 +2070,10 @@
   "已标记：确认是口述 {a} 句，不是我说的 {b} 句": "Marcadas: {a} confirmadas como dichas, {b} no dichas",
   "导出热词标记": "Exportar marcas de palabras clave",
   "导出内容：标记过的句子的原文、译文、时长和热词。": "Contenido: texto original, traducción, duración y palabras clave de las líneas marcadas.",
-  "同时导出这些句子的录音（含你的声音，默认不勾）": "Exportar también las grabaciones (incluyen tu voz; desactivado por defecto)",
   "说话人、声纹和批注不会导出。": "Los hablantes, huellas de voz y notas no se exportan.",
   "热词标记包": "Paquete de marcas de palabras clave",
-  "已导出 {n} 句热词标记": "Se exportaron {n} líneas marcadas"
+  "已导出 {n} 句热词标记": "Se exportaron {n} líneas marcadas",
+  "同时导出这些句子的录音（含你的声音，可取消勾选）": "Exportar también las grabaciones (incluyen tu voz; se puede desmarcar)",
+  "已改用不带热词的识别结果": "Sustituido por el resultado sin palabras clave",
+  "这句没有听出内容，已从历史里隐藏": "No se oyó contenido en esta línea; se oculta del historial"
 }

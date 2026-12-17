@@ -7,6 +7,7 @@ from typing import Any
 
 from .. import asr_bench, gpulib, zhconv
 from ..asr import EDGE, SENSEVOICE, asr_model_path, build_asr
+from ..hotword_marks import hotword_spans
 from ..mt_fallback import FallbackTranslator
 from ..settings import parse_hotwords
 from ..translator import build_translator
@@ -110,6 +111,7 @@ class ModelMixin(EngineBase):
                                   url, headers, proxy=self.settings().asr_proxy))
             else:
                 asr = build_asr(str(path), backend=backend, hotwords=hotwords)
+                self._push_hotword_spans(asr, hotwords)
             warm = asr.warmup() if warmup else 0.0
         except Exception as exc:
             if asr is not None:
@@ -147,6 +149,15 @@ class ModelMixin(EngineBase):
         self.emit("state", self.state())
         return {"ok": True, **self.asr_info, "total_s": round(time.time() - t0, 2)}
 
+    def _push_hotword_spans(self, asr: Any, terms: list[str]) -> None:
+        """把用户确认过的口述热词时长范围交给识别器（没有这个能力的后端不管）。"""
+        if not hasattr(asr, "set_hotword_spans"):
+            return
+        try:
+            asr.set_hotword_spans(hotword_spans(self.journal.store, terms) if terms else {})
+        except Exception as exc:  # noqa: BLE001 - 库打不开不该影响识别
+            log.info("读取热词时长范围失败：%s", exc)
+
     def apply_hotwords(self, terms: list[str] | None = None) -> dict:
         """保存设置时把新词表推给已经加载的会话；没加载就等下次加载带上。
 
@@ -160,6 +171,7 @@ class ModelMixin(EngineBase):
         if asr is None:
             return {"ok": True, "loaded": False, "count": len(terms)}
         count = asr.set_hotwords(terms)
+        self._push_hotword_spans(asr, terms)
         self.asr_info["hotwords"] = count
         self.asr_info["hotword_support"] = bool(getattr(asr, "supports_vocabulary", False))
         return {"ok": True, "loaded": True, "count": count,

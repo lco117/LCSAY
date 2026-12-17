@@ -2070,8 +2070,10 @@
   "已标记：确认是口述 {a} 句，不是我说的 {b} 句": "Marked: {a} confirmed spoken, {b} not spoken by me",
   "导出热词标记": "Export hotword marks",
   "导出内容：标记过的句子的原文、译文、时长和热词。": "Contents: source text, translation, duration and hotwords of marked lines.",
-  "同时导出这些句子的录音（含你的声音，默认不勾）": "Also export the recordings of these lines (contains your voice; off by default)",
   "说话人、声纹和批注不会导出。": "Speakers, voiceprints and notes are not exported.",
   "热词标记包": "Hotword marks package",
-  "已导出 {n} 句热词标记": "Exported {n} hotword-marked lines"
+  "已导出 {n} 句热词标记": "Exported {n} hotword-marked lines",
+  "同时导出这些句子的录音（含你的声音，可取消勾选）": "Also export the recordings of these lines (contains your voice; you can uncheck)",
+  "已改用不带热词的识别结果": "Replaced with the result recognised without hotwords",
+  "这句没有听出内容，已从历史里隐藏": "No speech was heard in this line; it is hidden from history"
 }

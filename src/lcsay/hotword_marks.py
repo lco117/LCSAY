@@ -16,7 +16,7 @@ from collections.abc import Sequence
 from pathlib import Path
 from typing import Any
 
-from .asr import _letters
+from .asr import _letters, only_hotwords
 from .history_store import HistoryStore
 
 SPOKEN, ECHO = 1, -1
@@ -34,13 +34,73 @@ def hotwords_in(text: str, vocab: Sequence[str]) -> list[str]:
 
 
 def set_mark(store: HistoryStore, line: int, mark: int, vocab: Sequence[str]) -> None:
-    """给一句打标记（0 = 取消）。同时记下当时句子里的热词，以后改词表也不丢。"""
+    """给一句打标记（0 = 取消）。同时记下当时句子里的热词，以后改词表也不丢。
+
+    改成别的标记或取消时，若这句之前被补救过（换成了裸解码结果），原文原样还回去。
+    """
+    row = store.line(line)
+    if row is None:
+        return
+    if mark != ECHO:
+        undo_remedy(store, line)
     if mark == 0:
         store.update_line(line, hot=0, hotword="")
         return
-    row = store.line(line)
-    names = hotwords_in(str(row["src"]), vocab) if row else []
+    names = hotwords_in(_original(row)[0], vocab)
     store.update_line(line, hot=mark, hotword="\n".join(names))
+
+
+def _original(row: dict) -> tuple[str, str]:
+    """补救之前的（原文, 译文）；没补救过就是现在的。"""
+    if row.get("hotorig"):
+        try:
+            data = json.loads(row["hotorig"])
+            return str(data.get("src") or ""), str(data.get("dst") or "")
+        except ValueError:
+            pass
+    return str(row["src"]), str(row["dst"])
+
+
+def remedy(store: HistoryStore, line: int, bare_text: str) -> bool:
+    """把这句的原文换成不带热词的识别结果（可以是空串），译文清掉；原样记着以便撤销。"""
+    row = store.line(line)
+    if row is None or row["hotorig"] or bare_text.strip() == str(row["src"]).strip():
+        return False
+    store.update_line(line, hotorig=json.dumps({"src": row["src"], "dst": row["dst"]},
+                                               ensure_ascii=False),
+                      src=bare_text.strip(), dst="")
+    return True
+
+
+def undo_remedy(store: HistoryStore, line: int) -> bool:
+    row = store.line(line)
+    if row is None or not row["hotorig"]:
+        return False
+    src, dst = _original(row)
+    store.update_line(line, src=src, dst=dst, hotorig="")
+    return True
+
+
+# 样本少的时候范围放得更宽：一两条录音说明不了这个人说这个词的快慢
+WIDE, NORMAL, ENOUGH = (0.4, 2.5), (0.6, 1.6), 3
+
+
+def hotword_spans(store: HistoryStore, vocab: Sequence[str]) -> dict[str, tuple[float, float]]:
+    """用户确认过「是口述」、且整句只有一个热词的录音，按热词汇总成时长范围。
+
+    返回 {归一化的热词: (下限, 上限)}（秒）：最短 × 0.6 到最长 × 1.6，不足 3 条时 × 0.4 到 × 2.5。
+    """
+    keys = {_letters(v) for v in vocab if _letters(v)}
+    seen: dict[str, list[float]] = {}
+    for row in store._rows("SELECT src, seconds FROM lines WHERE hot=1 AND seconds>0"):
+        key = _letters(str(row["src"]))
+        if key in keys and only_hotwords(str(row["src"]), vocab):
+            seen.setdefault(key, []).append(float(row["seconds"]))
+    out: dict[str, tuple[float, float]] = {}
+    for key, values in seen.items():
+        low, high = NORMAL if len(values) >= ENOUGH else WIDE
+        out[key] = (min(values) * low, max(values) * high)
+    return out
 
 
 def marked_lines(store: HistoryStore) -> list[dict]:
@@ -69,7 +129,9 @@ def export_marks(store: HistoryStore, dest: str | os.PathLike[str], with_audio: 
                 item: dict[str, Any] = {
                     "id": row["id"], "mark": "spoken" if row["hot"] == SPOKEN else "echo",
                     "hotwords": [w for w in str(row["hotword"]).split("\n") if w],
-                    "src": row["src"], "dst": row["dst"], "seconds": row["seconds"],
+                    "src": _original(row)[0], "dst": _original(row)[1],
+                    "bare_src": row["src"] if row["hotorig"] else None,
+                    "seconds": row["seconds"],
                     "channel": row["channel"], "ts": row["ts"],
                 }
                 if with_audio:

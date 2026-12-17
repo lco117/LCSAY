@@ -45,7 +45,8 @@ CREATE TABLE IF NOT EXISTS lines(
     audio_bytes INTEGER NOT NULL DEFAULT 0, person INTEGER, how TEXT NOT NULL DEFAULT '',
     status TEXT NOT NULL DEFAULT '', score REAL, vec BLOB, parts TEXT NOT NULL DEFAULT '',
     star INTEGER NOT NULL DEFAULT 0, note TEXT NOT NULL DEFAULT '',
-    hot INTEGER NOT NULL DEFAULT 0, hotword TEXT NOT NULL DEFAULT '');
+    hot INTEGER NOT NULL DEFAULT 0, hotword TEXT NOT NULL DEFAULT '',
+    hotorig TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS lines_session ON lines(session, id);
 CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
@@ -66,7 +67,7 @@ CREATE INDEX IF NOT EXISTS prints_person ON prints(person);
 """
 
 LINE_FIELDS = ("person", "how", "status", "score", "vec", "parts", "seconds", "star", "note",
-               "hot", "hotword")
+               "hot", "hotword", "hotorig", "src", "dst")
 
 
 def history_dir() -> Path:
@@ -162,6 +163,8 @@ class HistoryStore:
             self._db.execute("ALTER TABLE lines ADD COLUMN hot INTEGER NOT NULL DEFAULT 0")
         if "hotword" not in marks:
             self._db.execute("ALTER TABLE lines ADD COLUMN hotword TEXT NOT NULL DEFAULT ''")
+        if "hotorig" not in marks:        # 补救前的原文和译文（JSON），撤销与导出用
+            self._db.execute("ALTER TABLE lines ADD COLUMN hotorig TEXT NOT NULL DEFAULT ''")
         columns = {row["name"] for row in self._db.execute("PRAGMA table_info(events)")}
         if "members" not in columns:
             self._db.execute("ALTER TABLE events ADD COLUMN members TEXT NOT NULL DEFAULT ''")
