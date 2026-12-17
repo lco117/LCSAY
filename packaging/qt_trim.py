@@ -1,6 +1,7 @@
 """两个 PyInstaller spec 共用：从产物里去掉用不到的文件。
 
-界面只用 QtCore / QtGui / QtWidgets / QtSvg。PyInstaller 的 PySide6 钩子会顺手带上
+界面用 QtCore / QtGui / QtWidgets / QtSvg，单实例还要 QtNetwork（本地管道）。
+PyInstaller 的 PySide6 钩子会顺手带上
 软件 OpenGL、QML/Quick、PDF、网络、翻译文件和一批插件，加起来几十 MB。
 Qt 仍然是**动态链接**的独立 DLL（LGPL-3.0 要求用户可替换），这里只做删减，不做合并。
 """
@@ -10,7 +11,7 @@ from __future__ import annotations
 #: 不让分析器去收的模块
 EXCLUDED_MODULES = [
     "tkinter", "_tkinter",
-    "PySide6.QtNetwork", "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtQuickWidgets",
+    "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtQuickWidgets",
     "PySide6.QtQuickControls2", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets", "PySide6.QtSql",
     "PySide6.QtTest", "PySide6.QtXml", "PySide6.QtDBus", "PySide6.QtDesigner", "PySide6.QtHelp",
     "PySide6.QtUiTools", "PySide6.QtPrintSupport", "PySide6.QtConcurrent",
@@ -19,7 +20,7 @@ EXCLUDED_MODULES = [
 
 #: 要丢的 DLL（文件名前缀，小写）
 _DROPPED_DLLS = (
-    "opengl32sw", "d3dcompiler_", "qt6qml", "qt6quick", "qt6pdf", "qt6network", "qt6opengl",
+    "opengl32sw", "d3dcompiler_", "qt6qml", "qt6quick", "qt6pdf", "qt6opengl",
     "qt6virtualkeyboard",
 )
 

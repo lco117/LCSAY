@@ -605,9 +605,10 @@ def main(argv: list[str] | None = None) -> int:
     app = QApplication.instance() or QApplication(sys.argv[:1])
     assert isinstance(app, QApplication)
     instance = None
-    if "--smoke-ui" not in args:                # 冒烟测试不管有没有别的实例在跑
-        from ..single_instance import InstanceServer, notify_running
+    # 冒烟测试也要导入：打包时裁掉了它依赖的模块，只有真的导入才发现得了
+    from ..single_instance import InstanceServer, notify_running
 
+    if "--smoke-ui" not in args:                # 冒烟测试不管有没有别的实例在跑
         if notify_running():                    # 已有一个在跑（多半收在托盘）：叫它出来，自己不开
             log.info("已有 LCSAY 在运行，已通知它显示窗口，本进程退出")
             winsplash.close()
