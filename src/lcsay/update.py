@@ -1491,7 +1491,9 @@ APPLY_SCRIPT = r"""# LCSAY 更新脚本 —— 由 update.py 的 render_apply_sc
 #      写下「已启动」。进程提前退出、或超时仍没有，就结束它、还原备份、重新拉起旧版本。
 #      还原时不动用户数据：更新前的历史库与配置副本在 data\update-backup。
 #
-# 下面十三行是「参数」，全部是 PowerShell 单引号字面量（不做 $ 展开）或数字/布尔。
+# 注意：PowerShell 变量名不分大小写，参数名别和脚本里的局部变量撞（`$probe` 曾盖掉 `$Probe`）。
+#
+# 下面十四行是「参数」，全部是 PowerShell 单引号字面量（不做 $ 展开）或数字/布尔。
 $WaitPid = __WAIT_PID__
 $WaitSecs = __WAIT_SECS__
 $Zip = __ZIP__
