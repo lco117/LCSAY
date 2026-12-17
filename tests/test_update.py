@@ -1280,6 +1280,26 @@ def test_drill_probe_failure_rolls_back_before_user_ever_runs_it(tmp_path):
 
 
 @pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_probe_that_hangs_without_reaching_the_ui_is_a_failure(tmp_path):
+    """1.6.1 的真实表现：缺模块后弹出错误对话框，进程挂着不退。拿 cmd.exe 当会一直挂着的新版本，
+    试跑超时又没有「界面已就绪」，必须当场还原。"""
+    dest = tmp_path / "app"
+    dest.mkdir()
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    cmd = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "cmd.exe"
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": cmd.read_bytes()})
+    code, work, result = _run_apply_script(
+        tmp_path, zip_path, dest, probe=True, new_version="9.9.9", data_dir=tmp_path,
+        probe_seconds=3)
+    try:
+        assert code == 1 and result and result["ok"] is False, result
+        assert result["rolledBack"] is True and result["stage"] == "probe"
+        assert (dest / "LCSAY.exe").read_bytes() == b"old"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
 def test_drill_probe_pass_keeps_the_new_version(tmp_path):
     dest = tmp_path / "app"
     dest.mkdir()

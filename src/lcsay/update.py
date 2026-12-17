@@ -128,6 +128,9 @@ APPLY_WAIT_SECONDS = 120
 #: 新版本拉起后，这么多秒内主窗口没出来（写不出「已启动」）就还原旧版本。
 #: 比「崩了」宽一些：杀毒软件头一次扫新文件、机械硬盘冷启动都可能慢，别因此误伤。
 WATCH_SECONDS = 90
+#: 试跑最多等多久。1.6.1 那种缺模块的包会弹出「Unhandled exception」对话框并一直挂着，
+#: 所以到点还没起到界面也算失败（宁可回退，也别放过一个起不来的版本）。
+PROBE_SECONDS = 60
 
 #: 分离签名文件名（作为 release 资产一起上传）
 SIG_NAME = "SHA256SUMS.txt.sig"
@@ -222,7 +225,8 @@ def render_apply_script(wait_pid: int, zip_path: Path | str, dest: Path | str,
                         result_path: Path | str = "",
                         wait_seconds: int = APPLY_WAIT_SECONDS,
                         new_version: str = "", data_dir: Path | str = "",
-                        probe: bool = False, watch_seconds: int = 0) -> str:
+                        probe: bool = False, watch_seconds: int = 0,
+                        probe_seconds: int = PROBE_SECONDS) -> str:
     """把「参数」内联进 `APPLY_SCRIPT`，返回可直接交给 `-EncodedCommand` 的脚本。"""
     replacements = {
         "__WAIT_PID__": str(int(wait_pid)),
@@ -238,6 +242,7 @@ def render_apply_script(wait_pid: int, zip_path: Path | str, dest: Path | str,
         "__DATA__": _ps_quote(data_dir),
         "__PROBE__": "$true" if probe else "$false",
         "__WATCH_SECS__": str(max(0, int(watch_seconds))),
+        "__PROBE_SECS__": str(max(1, int(probe_seconds))),
     }
     script = APPLY_SCRIPT
     for token, value in replacements.items():
@@ -1500,6 +1505,7 @@ $NewVersion = __NEW_VERSION__
 $DataDir = __DATA__
 $TryRun = __PROBE__
 $WatchSecs = __WATCH_SECS__
+$ProbeSecs = __PROBE_SECS__
 
 $ErrorActionPreference = "Stop"
 $Work = Split-Path -Parent $Log
@@ -1561,8 +1567,9 @@ function Restore-Backup {
 }
 
 # 试跑新版本：--smoke-ui 起界面、两秒后自己退出。临时数据目录 + 不联网 + 离屏，
-# 不碰用户的数据，也不会给统计添一个「新安装」。返回空串 = 没问题或没法判断；
-# 只有确定失败（退出码非 0）才返回原因。超时不算失败：杀毒软件头一次扫新文件可能很慢。
+# 不碰用户的数据，也不会给统计添一个「新安装」。返回空串 = 没问题；否则是失败原因。
+# 到点还没结束：日志里已有「界面已就绪」就算通过（只是退得慢）；没有就是失败——
+# 缺模块的包会弹错误对话框一直挂着，不能把它当成「没法判断」放过去。
 function Test-NewVersion {
     $probeHome = Join-Path $Work "probe-home"
     $saved = @{ LCSAY_HOME = $env:LCSAY_HOME; LCSAY_UPDATE_HOME = $env:LCSAY_UPDATE_HOME
@@ -1578,10 +1585,13 @@ function Test-NewVersion {
         } catch {
             return ("连启动都不行：" + $_.Exception.Message)
         }
-        if (-not $p.WaitForExit(60000)) {
+        if (-not $p.WaitForExit($ProbeSecs * 1000)) {
             try { & taskkill.exe /PID $p.Id /T /F | Out-Null } catch { }
-            Write-Log "试跑 60 秒没有结束，无法判断，按通过处理"
-            return ""
+            $up = $false
+            $plog = Join-Path $probeHome "logs\lcsay.log"
+            try { $up = Select-String -LiteralPath $plog -Pattern "界面已就绪" -Quiet } catch { }
+            if ($up) { Write-Log "试跑起到了界面，只是退得慢，按通过处理"; return "" }
+            return ("试跑 " + $ProbeSecs + " 秒内没有起到界面（多半弹出了错误窗口）")
         }
         if ($p.ExitCode -ne 0) { return ("试跑退出码 " + $p.ExitCode) }
         return ""
