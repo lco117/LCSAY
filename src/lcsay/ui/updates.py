@@ -24,6 +24,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import __version__
 from ..i18n import tr
 from ..paths import is_onefile
 from ..release_notes import version_arrow
@@ -33,9 +34,11 @@ from ..update import (
     ReleaseNote,
     UpdateError,
     Updater,
+    bad_versions,
     consume_update_result,
     is_due,
     load_state,
+    mark_bad_version,
     save_state,
 )
 from .context import AppContext
@@ -514,6 +517,9 @@ class UpdateController(QObject):
     def _offer(self, info: ReleaseInfo, manual: bool) -> None:
         if not manual and (self._snoozed(info.tag) or self._on_screen(info.tag)):
             return
+        if not manual and info.tag.lstrip("vV") in bad_versions():
+            log.info("%s 在这台电脑上启动失败过，自动更新不再提供", info.tag)
+            return
         if manual or not self._may_auto(info) or self.busy or self.pending is not None:
             self.show_toast(info)
             return
@@ -561,7 +567,8 @@ class UpdateController(QObject):
             if Updater.sha256_of(path) != digest:
                 log.warning("待安装的包在下载后变了，放弃安装 %s", info.tag)
                 return False
-            self.updater.apply(path, restart=False)
+            self._report_update_start(info.tag, "exit")
+            self.updater.apply(path, restart=False, version=info.tag.lstrip("vV"))
         except (OSError, UpdateError) as exc:
             log.warning("退出时安装 %s 失败：%s", info.tag, exc)
             return False
@@ -662,10 +669,12 @@ class UpdateController(QObject):
             self._error = ""
             self._render()
             post = self.ctx.bridge.post
+            self._report_update_start(tag, "restart")
 
             def work() -> None:
                 try:
-                    post("update_done", self.updater.apply(Path(path), restart=True))
+                    post("update_done", self.updater.apply(
+                        Path(path), restart=True, version=tag.lstrip("vV")))
                 except UpdateError as exc:
                     post("update_error", {"message": str(exc)})
                 except Exception as exc:
@@ -717,15 +726,53 @@ class UpdateController(QObject):
         # 先关引擎和窗口，进程退出后替换脚本才会动手
         QTimer.singleShot(QUIT_DELAY_MS, self, self._quit)
 
+    def _report_update_start(self, tag: str, how: str) -> None:
+        """用户确认更新（或退出时装上后台下好的包）：报一条「从哪个版本到哪个版本」。
+
+        软件马上就要退出，所以走 `push`（立刻发），而不是等定时上报。
+        """
+        telemetry = self.ctx.telemetry
+        if telemetry is None:
+            return
+        try:
+            telemetry.push("update_start", ver=tag.lstrip("vV"), where=how,
+                           **{"from": __version__})
+        except Exception:                               # 统计不能挡住更新
+            log.debug("上报更新开始失败", exc_info=True)
+
     def report_last_failure(self) -> None:
         """替换脚本在程序之外跑，失败时用户只会看到「怎么还是旧版本」：这里把原因说出来。"""
         host = self.ctx.host
         result = consume_update_result()
+        if result and result.get("rolledBack"):
+            self._on_rolled_back(result)
+            return
         if host is None or not result or result.get("ok", True):
             return
         reason = str(result.get("message") or tr("未知原因"))
         host.when_free(lambda: host.choice(
             "上次更新没有完成", tr("上次更新没有完成，原因：{reason}", reason=reason),
+            [("知道了", True, "primary")]))
+
+    def _on_rolled_back(self, result: dict) -> None:
+        """新版本起不来、替换脚本已经把旧版本换了回来：记下这个版本、报上去、告诉用户。"""
+        bad = str(result.get("badVersion") or "")
+        mark_bad_version(bad)                           # 自动更新不再提供它，免得反复下载、反复回退
+        telemetry = self.ctx.telemetry
+        if telemetry is not None:
+            try:
+                telemetry.push("update_rollback", ver=bad, where=str(result.get("stage") or ""),
+                               **{"from": __version__})
+            except Exception:
+                log.debug("上报回退失败", exc_info=True)
+        host = self.ctx.host
+        if host is None:
+            return
+        reason = str(result.get("message") or tr("未知原因"))
+        host.when_free(lambda: host.choice(
+            "新版本没能启动，已自动回退",
+            tr("新版本 {ver} 没能在这台电脑上正常启动，已自动回到更新前的版本，之后不会再自动安装它。原因：{reason}",  # noqa: E501
+               ver=bad, reason=reason),
             [("知道了", True, "primary")]))
 
     # ---------- 事件 ----------

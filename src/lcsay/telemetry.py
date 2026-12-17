@@ -291,6 +291,21 @@ class Telemetry:
             self._event(kind, **fields)
             self._save()
 
+    def push(self, kind: str, **fields: object) -> None:
+        """记一条事件并马上发，不等定时：启动失败、更新这类事等到半小时后再报就太晚了。
+
+        发送放在后台线程里，失败不丢——事件已经在队列里，下次定时发送会带上。
+        """
+        self.event(kind, **fields)
+        if self.active and self.enabled:
+            threading.Thread(target=self._push_send, name="telemetry-push", daemon=True).start()
+
+    def _push_send(self) -> None:
+        try:
+            self.send()
+        except Exception as exc:                       # noqa: BLE001
+            log.debug("即时上报失败：%s", exc)
+
     def set_source(self, answer: str) -> None:
         """「从哪里认识的」：改主意就换掉上一条；空串是不回答。"""
         if not self.enabled:
