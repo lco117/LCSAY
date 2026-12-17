@@ -41,7 +41,7 @@ from ..widgets.hotword_chips import FlowLayout
 from . import Page, PageSpec
 
 #: 官方库连不上时也要认得出的官方插件 id（不然它们会掉进「非官方」）
-OFFICIAL_IDS = frozenset({"songrequest"})
+OFFICIAL_IDS = frozenset({"songrequest", "ncmlink"})
 
 HELP = ("插件是别人写好的小功能，比如点歌。只会加载打开了开关的插件，它们和本软件有一样的权限，"
         "来路不明的不要打开。官方插件进入本页时自动查新，点「安装」才下载，下载的包会校验签名。")
@@ -62,6 +62,7 @@ class PluginsPage(Page):
     catalog_ready = Signal(object, str)         # (清单, 出错原因)：从后台线程回到界面
     install_done = Signal(str, str)             # (插件 id, 出错原因；空 = 成功)
     status_ready = Signal(str, object)          # (插件 id, 自查结果行)
+    action_done = Signal(str, str)              # (插件 id, 操作的结果文字)
 
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
@@ -478,6 +479,8 @@ class PluginsPage(Page):
         if host.has_status(m.id):
             self.detail.addWidget(self._status_box(m.id, self.detail_view))
             self.check_status(m.id)
+        if host.action_title(m.id):
+            self.detail.addWidget(self._action_card(m.id, host))
         if host.list_title(m.id):
             self.detail.addWidget(self._list_card(m.id, host))
         card = Card("配置", "", parent=self.detail_view)
@@ -559,6 +562,71 @@ class PluginsPage(Page):
         timer.setInterval(2000)
         timer.timeout.connect(fill)
         timer.start()
+        return card
+
+    def _action_card(self, pid: str, host) -> QWidget:
+        """插件的操作卡片：每行一段说明加一个按钮；点了（可能先确认）后台执行，结果显示在下面。"""
+        card = Card(host.action_title(pid), parent=self.detail_view)
+        body = QVBoxLayout()
+        body.setSpacing(8)
+        card.column.addLayout(body)
+        result = QLabel("", card)
+        result.setWordWrap(True)
+        result.setProperty("role", "hint")
+        card.column.addWidget(result)
+        buttons: list[QPushButton] = []
+
+        def fill() -> None:
+            _clear(body)
+            buttons.clear()
+            for row in host.action_items(pid):
+                line = QHBoxLayout()
+                text = QLabel(row["text"], card)
+                text.setWordWrap(True)
+                line.addWidget(text, 1)
+                button = QPushButton(tr(row["label"]), card)
+                button.clicked.connect(lambda _c=False, r=row: click(r))
+                line.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
+                buttons.append(button)
+                body.addLayout(line)
+
+        def click(row: dict) -> None:
+            choice = ""
+            if row["confirm"]:
+                box = QMessageBox(self)
+                box.setIcon(QMessageBox.Icon.Question)
+                box.setWindowTitle(tr(row["label"]))
+                box.setText(tr(row["confirm"]))
+                picked: dict[object, str] = {}
+                for value, label in row["choices"] or [("", "确定")]:
+                    picked[box.addButton(tr(label), QMessageBox.ButtonRole.AcceptRole)] = value
+                cancel = box.addButton(tr("取消"), QMessageBox.ButtonRole.RejectRole)
+                box.setDefaultButton(cancel)
+                box.exec()
+                if box.clickedButton() not in picked:
+                    return
+                choice = picked[box.clickedButton()]
+            for b in buttons:
+                b.setEnabled(False)
+            result.setText(tr("处理中，请稍等…"))
+
+            def work() -> None:
+                self.action_done.emit(pid, host.action_run(pid, row["id"], choice))
+
+            threading.Thread(target=work, name="plugin-action", daemon=True).start()
+
+        def done(done_pid: str, message: str) -> None:
+            if done_pid != pid:
+                return
+            try:
+                fill()
+                result.setText(tr(message) if message else "")
+            except RuntimeError:                 # 详情已经被重建掉了
+                return
+            self.check_status(pid)
+
+        self.action_done.connect(done)
+        fill()
         return card
 
     def _status_box(self, pid: str, parent: QWidget) -> QWidget:

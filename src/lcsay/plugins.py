@@ -100,6 +100,7 @@ class PluginApi:
         self._text_handlers: list[Callable[[str, str], None]] = []
         self._status_fn: Callable[[], list[dict]] | None = None
         self._list: tuple[str, Callable[[], list[dict]], Callable[[str], None]] | None = None
+        self._actions: tuple[str, Callable[[], list[dict]], Callable[[str, str], str]] | None = None
         self._board: tuple[str, list[tuple[str, str]], Callable[[dict], dict]] | None = None
         self._config: dict | None = None
 
@@ -119,6 +120,14 @@ class PluginApi:
     def on_list(self, title: str, items: Callable[[], list[dict]],
                 remove: Callable[[str], None]) -> None:
         self._list = (title, items, remove)
+
+    # 插件页上的一张「操作」卡片：每行一段说明文字加一个按钮。
+    # items() 返回 [{"id","label"（按钮字）,"text"（说明）,"confirm"（点之前弹的确认文字，可省）,
+    # "choices"（[[值,字]]，有就在确认框里让用户选一个，可省）}]，在界面线程里调用、要马上返回；
+    # run(id, choice) 在后台线程里执行（可以慢、可以联网），返回一句结果文字显示给用户。
+    def on_actions(self, title: str, items: Callable[[], list[dict]],
+                   run: Callable[[str, str], str]) -> None:
+        self._actions = (title, items, run)
 
     # 看板变量：装了这个插件，看板页的「插入变量」里就多一个「插件 → 组名」子菜单。
     # items 是 [(键, 显示名)]，键只能用小写字母和下划线；provider(context) 返回 {键: 文字}，
@@ -329,6 +338,40 @@ class PluginHost:
             for key, _name in items:
                 found[self.board_key(pid, key)] = str(got.get(key, "") or "")
         return found
+
+    def action_title(self, pid: str) -> str:
+        item = self._loaded.get(pid)
+        return item.api._actions[0] if item is not None and item.api._actions else ""
+
+    def action_items(self, pid: str) -> list[dict]:
+        item = self._loaded.get(pid)
+        if item is None or item.api._actions is None:
+            return []
+        try:
+            rows = item.api._actions[1]()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("插件 %s 的操作列表出错：%s", pid, exc)
+            return []
+        out = []
+        for r in rows if isinstance(rows, list) else []:
+            if not isinstance(r, dict) or not r.get("id"):
+                continue
+            choices = [(str(c[0]), str(c[1])) for c in r.get("choices") or []
+                       if isinstance(c, (list, tuple)) and len(c) == 2]
+            out.append({"id": str(r["id"]), "label": str(r.get("label") or r["id"]),
+                        "text": str(r.get("text") or ""), "confirm": str(r.get("confirm") or ""),
+                        "choices": choices})
+        return out
+
+    def action_run(self, pid: str, action_id: str, choice: str = "") -> str:
+        item = self._loaded.get(pid)
+        if item is None or item.api._actions is None:
+            return ""
+        try:
+            return str(item.api._actions[2](action_id, choice) or "")
+        except Exception as exc:  # noqa: BLE001
+            log.warning("插件 %s 的操作 %s 出错：%s", pid, action_id, exc)
+            return f"出错：{exc}"
 
     def list_title(self, pid: str) -> str:
         item = self._loaded.get(pid)

@@ -138,3 +138,25 @@ def test_plugin_list_card_api(tmp_path):
     host.list_remove("lst", "a")
     assert [r["id"] for r in host.list_items("lst")] == ["b"]
     host.close()
+
+
+def test_plugin_action_card_api(tmp_path):
+    from lcsay.plugins import PluginHost
+    host = PluginHost(root=tmp_path, enabled=lambda: {"act"})
+    d = tmp_path / "act"
+    d.mkdir()
+    (d / "plugin.json").write_text('{"id":"act","name":"a","api":1,"entry":"main.py"}',
+                                   encoding="utf-8")
+    (d / "main.py").write_text(
+        "def register(api):\n"
+        "  api.on_actions('配置', lambda: [{'id':'go','label':'走','text':'说明','confirm':'确定？',"
+        "'choices':[['a','甲'],['b','乙']]}, {'bad': 1}],\n"
+        "                 lambda i, c: i + ':' + c)\n",
+        encoding="utf-8")
+    host.load_enabled()
+    assert host.action_title("act") == "配置"
+    rows = host.action_items("act")
+    assert len(rows) == 1 and rows[0]["choices"] == [("a", "甲"), ("b", "乙")]
+    assert host.action_run("act", "go", "b") == "go:b"
+    assert host.action_title("nope") == "" and host.action_run("nope", "x") == ""
+    host.close()

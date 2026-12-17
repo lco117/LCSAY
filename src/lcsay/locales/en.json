@@ -2034,5 +2034,6 @@
   "未安装": "Not installed",
   "有新版本": "Update available",
   "已启用": "Enabled",
-  "未启用": "Disabled"
+  "未启用": "Disabled",
+  "处理中，请稍等…": "Working, please wait…"
 }
