@@ -195,10 +195,13 @@ class TipManager(QObject):
             if self.owner is not None:
                 self.hide()
             return False
+        if kind not in _WATCHED or not shiboken6.isValid(obj):
+            return False             # 不相关的事件一律不碰控件：销毁中的下拉框内部列表会崩
         if not isinstance(obj, QWidget) or obj.window() is self.bubble:
             return False                            # 气泡自己和里面的字不算
         parent = obj.parentWidget()
-        view = (parent if isinstance(parent, QAbstractItemView) and parent.viewport() is obj
+        view = (parent if parent is not None and shiboken6.isValid(parent)
+                and isinstance(parent, QAbstractItemView) and parent.viewport() is obj
                 else None)
         if view is not None:
             if kind == QEvent.Type.Enter:
@@ -224,6 +227,11 @@ class TipManager(QObject):
             return _owner(obj) is not None          # 系统那种提示框不再出
         return False
 
+
+#: 过滤器真正处理的事件类型；别的事件（绘制、子对象增删……）一概放行
+_WATCHED = frozenset({
+    QEvent.Type.Enter, QEvent.Type.Leave, QEvent.Type.MouseMove, QEvent.Type.ToolTip,
+    QEvent.Type.ToolTipChange, QEvent.Type.Hide})
 
 _manager: TipManager | None = None
 

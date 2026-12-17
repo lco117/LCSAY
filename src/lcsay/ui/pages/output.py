@@ -205,14 +205,18 @@ class OutputPage(Page):
         self._fill_relay()
 
     def _fill_relay(self) -> None:
+        chosen = list(self.ctx.settings.relay_apps)
+        titles = dict(audio_process.list_window_apps())
+        signature = (tuple(sorted(titles)), tuple(sorted(x.lower() for x in chosen)))
+        if signature == getattr(self, "_relay_signature", None):
+            return                                      # 没变化：别把下拉框销毁了重建
+        self._relay_signature = signature
         while self.relay_rows.count():
             item = self.relay_rows.takeAt(0)
             gone = item.widget() if item is not None else None
             if gone is not None:
                 gone.hide()
                 gone.deleteLater()
-        chosen = list(self.ctx.settings.relay_apps)
-        titles = dict(audio_process.list_window_apps())
         exes = list(titles)
         for exe in chosen:                              # 选过的软件没开着也得留着
             if exe.lower() not in {e.lower() for e in exes}:
