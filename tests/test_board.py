@@ -231,3 +231,16 @@ def test_page_seconds_pick_page_by_own_time():
     assert seen == [0, 0, 1, 1, 2, 2, 0]
     old = board.clean([{"id": "b", "name": "y", "pages": [["a"], ["b"]]}])[0]
     assert old["page_seconds"] == [0.0, 0.0]
+
+
+def test_window_song_reads_netease_title(monkeypatch):
+    from lcsay import audio_process, board_sources
+
+    monkeypatch.setattr(audio_process, "_processes", lambda: {7: (0, "cloudmusic.exe")})
+    for title, want in (("琵琶曲 - 浅影阿", {"song": "琵琶曲", "artist": "浅影阿"}),
+                        ("A - B - 周杰伦", {"song": "A - B", "artist": "周杰伦"}),
+                        ("网易云音乐", {})):
+        monkeypatch.setattr(audio_process, "_window_pids", lambda t=title: [(7, t)])
+        got = board_sources.window_song()
+        assert {k: v for k, v in got.items() if k != "player"} == want
+    assert board_sources.window_song("spotify") == {}

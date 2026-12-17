@@ -222,6 +222,29 @@ def media_control(action: str, player: str = "") -> bool:
     return bool(getattr(session, method)().get())
 
 
+def window_song(player: str = "") -> dict[str, object]:
+    """系统媒体控件里没有网易云时的兜底：网易云客户端放歌时，主窗口标题是「歌名 - 歌手」。
+    没放（标题是「网易云音乐」）或窗口收进了托盘就没有。只认网易云，别的软件的标题格式不统一。"""
+    import re
+
+    from . import audio_process
+
+    want = player.strip().lower()
+    if want and want not in "cloudmusic.exe":
+        return {}
+    try:
+        table = audio_process._processes()
+        for pid, title in audio_process._window_pids():
+            if pid in table and table[pid][1].lower() == "cloudmusic.exe":
+                found = re.match(r"^(.+) - ([^-]+)$", title.strip())
+                if found:
+                    return {"song": found[1].strip(), "artist": found[2].strip(),
+                            "player": "cloudmusic"}
+    except Exception as exc:  # noqa: BLE001
+        log.debug("读网易云窗口标题失败：%s", exc)
+    return {}
+
+
 def now_playing(player: str = "") -> dict[str, object]:
     """系统媒体控件里正在放的那一首；暂停或没有在放返回空字典。会阻塞，只在后台线程调。
 
@@ -235,10 +258,10 @@ def now_playing(player: str = "") -> dict[str, object]:
 
     session = _pick_session(Manager.request_async().get(), player)
     if session is None or int(session.get_playback_info().playback_status) != _PLAYING:
-        return {}
+        return window_song(player)
     media = session.try_get_media_properties_async().get()
     if media is None:
-        return {}
+        return window_song(player)
     line = session.get_timeline_properties()
     total = line.end_time.total_seconds()
     found: dict[str, object] = {"song": media.title, "artist": media.artist,
