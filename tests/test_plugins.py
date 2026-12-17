@@ -1,5 +1,7 @@
 import json
 
+import pytest
+
 from lcsay.plugins import PluginHost, read_manifest
 
 
@@ -160,4 +162,37 @@ def test_plugin_action_card_api(tmp_path):
     assert len(rows) == 1 and rows[0]["choices"] == [("a", "甲"), ("b", "乙")]
     assert host.action_run("act", "go", "b") == "go:b"
     assert host.action_title("nope") == "" and host.action_run("nope", "x") == ""
+    host.close()
+
+
+def test_plugin_download_and_report_api(tmp_path, monkeypatch):
+    from lcsay import downloader
+    from lcsay.plugins import PluginHost
+    host = PluginHost(root=tmp_path, enabled=lambda: {"dl"})
+    d = tmp_path / "dl"
+    d.mkdir()
+    (d / "plugin.json").write_text('{"id":"dl","name":"d","api":1,"entry":"main.py"}',
+                                   encoding="utf-8")
+    (d / "main.py").write_text(
+        "def register(api):\n"
+        "  global A\n"
+        "  A = api\n"
+        "  api.on_actions('t', lambda: [], lambda i, c: (api.report('进行中'), 'ok')[1])\n",
+        encoding="utf-8")
+    host.load_enabled()
+    api = host._loaded["dl"].api
+    seen = {}
+
+    def fake(urls, target, **kw):
+        seen.update(urls=list(urls), target=target, **kw)
+        return target
+
+    monkeypatch.setattr(downloader, "download_file", fake)
+    api.download("https://github.com/a/b/c.bin", d / "c.bin", size=3, sha256="0" * 64)
+    assert seen["urls"][-1] == "https://github.com/a/b/c.bin" and seen["size"] == 3
+    with pytest.raises(ValueError):
+        api.download("http://github.com/a", d / "c.bin", size=3, sha256="0" * 64)
+    with pytest.raises(ValueError):
+        api.download("https://github.com/a", tmp_path / "evil.bin", size=3, sha256="0" * 64)
+    assert host.action_run("dl", "x") == "ok" and host.action_progress("dl") == "进行中"
     host.close()

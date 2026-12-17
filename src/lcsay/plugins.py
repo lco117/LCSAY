@@ -100,6 +100,7 @@ class PluginApi:
         self._text_handlers: list[Callable[[str, str], None]] = []
         self._status_fn: Callable[[], list[dict]] | None = None
         self._list: tuple[str, Callable[[], list[dict]], Callable[[str], None]] | None = None
+        self._progress = ""
         self._actions: tuple[str, Callable[[], list[dict]], Callable[[str, str], str]] | None = None
         self._board: tuple[str, list[tuple[str, str]], Callable[[dict], dict]] | None = None
         self._config: dict | None = None
@@ -128,6 +129,27 @@ class PluginApi:
     def on_actions(self, title: str, items: Callable[[], list[dict]],
                    run: Callable[[str, str], str]) -> None:
         self._actions = (title, items, run)
+
+    # 操作进行中给用户看的一句进度文字（如「正在下载… 40%」），插件页每半秒读一次。
+    def report(self, text: str) -> None:
+        self._progress = str(text)
+
+    # 下载一个文件：只收 https；大小与 sha256 必须钉死，对不上不落盘（落盘前是 .part）。
+    # GitHub 的链接自动走本软件的加速线路、直连垫底。dest 必须在插件自己的目录里。
+    # progress(已收字节, 总字节) 可省；cancel 是 threading.Event，可省。失败抛异常。
+    def download(self, url: str, dest: Path, *, size: int, sha256: str,
+                 progress: Callable[[int, int], None] | None = None,
+                 cancel: threading.Event | None = None) -> Path:
+        from . import downloader
+        from .local_models import github_routes
+
+        if not str(url).startswith("https://"):
+            raise ValueError("只能从 https 下载")
+        dest = Path(dest).resolve()
+        if self.data_dir.resolve() not in dest.parents:
+            raise ValueError("只能下载到插件自己的目录里")
+        return downloader.download_file(github_routes(str(url)), dest, size=int(size),
+                                        sha256=str(sha256), progress=progress, cancel=cancel)
 
     # 看板变量：装了这个插件，看板页的「插入变量」里就多一个「插件 → 组名」子菜单。
     # items 是 [(键, 显示名)]，键只能用小写字母和下划线；provider(context) 返回 {键: 文字}，
@@ -363,10 +385,15 @@ class PluginHost:
                         "choices": choices})
         return out
 
+    def action_progress(self, pid: str) -> str:
+        item = self._loaded.get(pid)
+        return item.api._progress if item is not None else ""
+
     def action_run(self, pid: str, action_id: str, choice: str = "") -> str:
         item = self._loaded.get(pid)
         if item is None or item.api._actions is None:
             return ""
+        item.api._progress = ""
         try:
             return str(item.api._actions[2](action_id, choice) or "")
         except Exception as exc:  # noqa: BLE001

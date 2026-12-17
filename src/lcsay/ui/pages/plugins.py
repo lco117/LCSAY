@@ -614,11 +614,23 @@ class PluginsPage(Page):
                 self.action_done.emit(pid, host.action_run(pid, row["id"], choice))
 
             threading.Thread(target=work, name="plugin-action", daemon=True).start()
+            ticker.start()
+
+        def tick() -> None:
+            if any(b.isEnabled() for b in buttons):      # 已经做完了
+                ticker.stop()
+            elif host.action_progress(pid):
+                result.setText(tr(host.action_progress(pid)))
+
+        ticker = QTimer(card)
+        ticker.setInterval(500)
+        ticker.timeout.connect(tick)
 
         def done(done_pid: str, message: str) -> None:
             if done_pid != pid:
                 return
             try:
+                ticker.stop()
                 fill()
                 result.setText(tr(message) if message else "")
             except RuntimeError:                 # 详情已经被重建掉了
