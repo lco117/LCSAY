@@ -1999,5 +1999,7 @@
   "播放器": "Reproductor",
   "曲目序号": "Número de pista",
   "随机播放": "Aleatorio",
-  "循环方式": "Repetición"
+  "循环方式": "Repetición",
+  "筛选": "Filtrar",
+  "重置筛选": "Restablecer filtros"
 }

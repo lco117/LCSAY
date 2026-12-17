@@ -617,6 +617,7 @@ class Settings:
     board_resume_s: float = 15.0          # 说话翻译结束后多久换回看板
     board_refresh_s: float = 3.0          # 内容在变（时间、进度条）时最快多久换一次
     board_keepalive_s: float = 5.0        # 内容没变也重发的间隔，不然气泡会自己消失
+    nav_shut: str = ""                    # 左侧栏折起来的分组（起始项序号，逗号分隔）
     board_player: str = ""                # 只认这个播放器的歌（程序名里带这段字）；空 = 系统当前的
 
     # ---- 场景（见 scenes.py）：存下来的几套设置，和现在用着哪一套 ----

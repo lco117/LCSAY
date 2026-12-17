@@ -23,6 +23,7 @@ PATHS: dict[str, str] = {
                "M9 11l6 6"),
     "board": "M4 4h16v13h-6l-2 3.5L10 17H4zM8 8.5h8M8 12.5h5",
     "plus": "M12 5v14M5 12h14",
+    "filter": "M3 5h18l-7 8v6l-4-2v-4z",
     "pencil": "M4 20h4L19 9l-4-4L4 16zM13.5 6.5l4 4",
     "import": "M12 4v11M7 10.5l5 5 5-5M5 20h14",
     "export": "M12 15V4M7 8.5l5-5 5 5M5 20h14",

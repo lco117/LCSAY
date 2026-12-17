@@ -70,7 +70,7 @@ def test_click_switches_page(window, qtbot):
 def test_sidebar_group_headers(window):
     headers = window.sidebar.headers
     assert {PAGES[i].key: h.text() for i, h in headers.items()} == {
-        "asr": "识别与翻译", "output": "显示与发送", "plugins": "软件"}
+        "asr": "▾ 识别与翻译", "output": "▾ 显示与发送", "plugins": "▾ 软件"}
     assert [spec.group for spec in PAGES[:min(headers)]] == ["", "", ""]
     window.sidebar.set_collapsed(True, animate=False)
     assert all(h.text() == "" for h in headers.values())
@@ -367,3 +367,15 @@ def test_background_opacity_sliders_change_how_much_image_shows_through(window, 
     s.bg_card_opacity = -5
     s.normalize()
     assert (s.bg_side_opacity, s.bg_card_opacity) == (100, 0)
+
+
+def test_sidebar_group_folds_and_remembers(window):
+    side = window.sidebar
+    first = min(side.headers)
+    shut = []
+    side.shut_changed.connect(shut.append)
+    side.headers[first].clicked.emit()                    # 点分组标题：藏起这一组的页签
+    assert shut == [str(first)] and side.headers[first].text().startswith("▸")
+    assert all(side.buttons[i].isHidden() for i in side._members(first))
+    side.set_current(first)                               # 跳进折起来的分组：自动展开
+    assert not side.headers[first].shut

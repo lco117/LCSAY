@@ -162,7 +162,8 @@ class MainWindow(FramelessWindow):
         column.addWidget(body, 1)
 
         self.sidebar = Sidebar([(spec.icon, tr(spec.label)) for spec in PAGES], ctx.tokens,
-                               groups=nav_groups())
+                               groups=nav_groups(), shut=str(ctx.settings.nav_shut))
+        self.sidebar.shut_changed.connect(self._save_nav_shut)
         self.sidebar.current_changed.connect(self.show_page)
         self.title_bar.sidebar_clicked.connect(self.sidebar.toggle_collapsed)
         self.sidebar.collapsed_changed.connect(self.title_bar.set_sidebar_collapsed)
@@ -311,6 +312,10 @@ class MainWindow(FramelessWindow):
     @property
     def current_page(self) -> Page:
         return self.pages[self.stack.currentIndex()]
+
+    def _save_nav_shut(self, shut: str) -> None:
+        self.ctx.settings.nav_shut = shut
+        self.ctx.schedule_save()
 
     def show_page(self, index: int) -> None:
         if not 0 <= index < len(self.pages) or index == self.stack.currentIndex():

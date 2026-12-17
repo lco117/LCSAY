@@ -14,6 +14,7 @@ from PySide6.QtCore import (
     QRect,
     QSize,
     Qt,
+    QTimer,
     Signal,
 )
 from PySide6.QtGui import QColor, QPainter
@@ -73,9 +74,14 @@ class _Indicator(QWidget):
 class _GroupHeader(QLabel):
     """分组标题：展开时是小号灰字，折叠时只剩一条细线。高度不变，下面的项不跳。"""
 
+    clicked = Signal()
+
     def __init__(self, text: str, parent: QWidget) -> None:
         super().__init__(parent)
         self.setObjectName("NavGroup")
+        self.shut = False
+        self.foldable = True
+        self.setCursor(Qt.CursorShape.PointingHandCursor)
         self.setFixedHeight(GROUP_HEIGHT)
         self.setAlignment(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter)
         self.title = text
@@ -83,8 +89,13 @@ class _GroupHeader(QLabel):
 
     def show_title(self, show: bool, line: str) -> None:
         self._line = QColor(line)
-        self.setText(self.title if show else "")
+        arrow = "▸ " if self.shut else "▾ "
+        self.setText(arrow + self.title if show else "")
         self.update()
+
+    def mousePressEvent(self, event) -> None:
+        if event.button() == Qt.MouseButton.LeftButton and self.text():
+            self.clicked.emit()
 
     def paintEvent(self, event) -> None:
         super().paintEvent(event)
@@ -99,10 +110,11 @@ class Sidebar(QWidget):
 
     current_changed = Signal(int)
     collapsed_changed = Signal(bool)
+    shut_changed = Signal(str)          # 折起来的分组（起始项序号，逗号分隔），给设置存
 
     def __init__(self, items: Sequence[tuple[str, str]], tokens: Tokens,
                  collapsed: bool = False, parent: QWidget | None = None,
-                 groups: Mapping[int, str] | None = None) -> None:
+                 groups: Mapping[int, str] | None = None, shut: str = "") -> None:
         """`items`：[(图标名, 已翻译的文案), ...]；`groups`：{插在第几项前: 已翻译的标题}。"""
         super().__init__(parent)
         self.setObjectName("Sidebar")
@@ -127,8 +139,11 @@ class Sidebar(QWidget):
         for index, (_icon, label) in enumerate(self._items):
             title = (groups or {}).get(index)
             if title:
-                self.headers[index] = _GroupHeader(title, self._list)
-                list_layout.addWidget(self.headers[index])
+                header = _GroupHeader(title, self._list)
+                header.shut = str(index) in {x.strip() for x in shut.split(",")}
+                header.clicked.connect(lambda i=index: self._fold(i))
+                self.headers[index] = header
+                list_layout.addWidget(header)
             button = QPushButton(self._list)
             button.setObjectName("NavItem")
             button.setFixedHeight(ITEM_HEIGHT)
@@ -165,7 +180,28 @@ class Sidebar(QWidget):
 
         self._refresh_texts()
         self._refresh_icons()
+        self._apply_folds()
         self._place_indicator(animate=False)
+
+    # ---------- 分组折叠 ----------
+    def _members(self, header: int) -> range:
+        later = [i for i in self.headers if i > header]
+        return range(header, min(later) if later else len(self.buttons))
+
+    def _fold(self, header: int, shut: bool | None = None) -> None:
+        item = self.headers[header]
+        item.shut = (not item.shut) if shut is None else shut
+        self._apply_folds()
+        self.shut_changed.emit(",".join(str(i) for i, h in self.headers.items() if h.shut))
+
+    def _apply_folds(self) -> None:
+        """折起来的分组里的页签藏掉；图标模式（窄栏）不折，不然看不到图标。"""
+        for header, item in self.headers.items():
+            hide = item.shut and not self._collapsed
+            for i in self._members(header):
+                self.buttons[i].setVisible(not hide)
+        self._refresh_texts()
+        QTimer.singleShot(0, lambda: self._place_indicator(animate=False))
 
     # ---------- 状态 ----------
     @property
@@ -180,6 +216,9 @@ class Sidebar(QWidget):
         if not 0 <= index < len(self.buttons):
             return
         self._index = index
+        for header, item in self.headers.items():          # 跳到折起来的分组里：先展开
+            if item.shut and index in self._members(header):
+                self._fold(header, False)
         for i, button in enumerate(self.buttons):
             button.setProperty("active", "true" if i == index else "false")
             style = button.style()
@@ -224,6 +263,7 @@ class Sidebar(QWidget):
         target = COLLAPSED_WIDTH if collapsed else EXPANDED_WIDTH
         if collapsed:
             self._refresh_texts()           # 先收文字再变窄，避免文字被挤成两行
+            self._apply_folds()
         if animate:
             for anim in (self._width_anim, self._width_anim2):
                 anim.stop()

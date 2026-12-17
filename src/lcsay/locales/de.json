@@ -1999,5 +1999,7 @@
   "播放器": "Player",
   "曲目序号": "Titelnummer",
   "随机播放": "Zufall",
-  "循环方式": "Wiederholung"
+  "循环方式": "Wiederholung",
+  "筛选": "Filter",
+  "重置筛选": "Filter zurücksetzen"
 }

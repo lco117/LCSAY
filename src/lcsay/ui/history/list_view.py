@@ -239,11 +239,13 @@ class SessionList(QWidget):
         self.search = QLineEdit(self)
         self.search.setPlaceholderText(tr("搜索会话名、#编号、人名、原文和译文"))
         self.search.setClearButtonEnabled(True)
-        filters.addWidget(self.person)
-        filters.addWidget(self.since)
-        filters.addWidget(self.favorite)
-        filters.addWidget(self.group)
+        self.filter_button = QPushButton(tr("筛选"), self)       # 人物、时间、收藏、归类都收在这里
+        self.filter_button.setIcon(icons.icon("filter", current_tokens().text, 16, 1.8))
+        self.filter_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.filter_panel = self._build_filter_panel()
+        self.filter_button.clicked.connect(self._open_filters)
         filters.addWidget(self.search, 1)
+        filters.addWidget(self.filter_button)
         column.addLayout(filters)
 
         self.picks = QFrame(self)                   # 多选时的操作条
@@ -315,6 +317,54 @@ class SessionList(QWidget):
         # 菜单右缘对齐「···」按钮，免得伸出窗口右边
         left = self.more.width() - menu.sizeHint().width()
         menu.popup(self.more.mapToGlobal(QPoint(left, self.more.height())))
+
+    def _build_filter_panel(self) -> QFrame:
+        """漏斗按钮弹出的面板：弹出时点外面就收起。控件还是原来那几个，只是换了地方。"""
+        tokens = current_tokens()
+        panel = QFrame(self, Qt.WindowType.Popup)
+        panel.setObjectName("FilterPanel")
+        panel.setStyleSheet(
+            f"#FilterPanel{{background:{tokens.surface};border:1px solid {tokens.border};"
+            "border-radius:10px;}")
+        column = QVBoxLayout(panel)
+        column.setContentsMargins(14, 12, 14, 12)
+        column.setSpacing(6)
+        for text, widget in (("人物", self.person), ("时间", self.since)):
+            caption = QLabel(tr(text), panel)
+            caption.setProperty("role", "hint")
+            column.addWidget(caption)
+            widget.setParent(panel)
+            widget.setMinimumWidth(240)
+            column.addWidget(widget)
+        for chip in (self.favorite, self.group):
+            chip.setParent(panel)
+            column.addWidget(chip)
+        reset = QPushButton(tr("重置筛选"), panel)
+        reset.clicked.connect(self._reset_filters)
+        column.addWidget(reset)
+        for signal in (self.person.currentIndexChanged, self.since.currentIndexChanged,
+                       self.favorite.toggled):
+            signal.connect(lambda *_a: self._count_filters())
+        return panel
+
+    def _open_filters(self) -> None:
+        self.filter_panel.adjustSize()
+        button = self.filter_button
+        left = button.width() - self.filter_panel.sizeHint().width()
+        self.filter_panel.move(button.mapToGlobal(QPoint(left, button.height() + 4)))
+        self.filter_panel.show()
+
+    def _count_filters(self) -> None:
+        """按钮上显示开了几项筛选（归类不算筛选）。"""
+        n = sum((bool(self.person.currentData()), bool(self.since.currentData()),
+                 self.favorite.isChecked()))
+        self.filter_button.setText(tr("筛选") + (f" · {n}" if n else ""))
+        self.filter_button.setProperty("active", bool(n))
+
+    def _reset_filters(self) -> None:
+        self.person.setCurrentIndex(0)
+        self.since.setCurrentIndex(0)
+        self.favorite.setChecked(False)
 
     def _toggle_group(self, on: bool) -> None:
         self.hub.ctx.settings.history_group_rooms = bool(on)
