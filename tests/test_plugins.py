@@ -149,7 +149,8 @@ def test_plugin_action_card_api(tmp_path):
                                    encoding="utf-8")
     (d / "main.py").write_text(
         "def register(api):\n"
-        "  api.on_actions('配置', lambda: [{'id':'go','label':'走','text':'说明','confirm':'确定？',"
+        "  api.on_actions('配置', lambda: [{'id':'go','label':'走','text':'说明',"
+        "'confirm':'确定？',"
         "'choices':[['a','甲'],['b','乙']]}, {'bad': 1}],\n"
         "                 lambda i, c: i + ':' + c)\n",
         encoding="utf-8")
