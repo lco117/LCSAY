@@ -53,6 +53,7 @@ def make_asr(session: FakeSession, vocab=VOCAB) -> Qwen3ASR:
     asr = Qwen3ASR.__new__(Qwen3ASR)       # 不加载模型，只接上解码要用的字段
     asr._session = session
     asr._vocabulary = tuple(vocab)
+    asr._spans = {}
     asr._vocab_lock = threading.Lock()
     asr._lock = threading.Lock()
     return asr
@@ -113,7 +114,7 @@ def test_without_vocabulary_decodes_once():
 
 def test_hotword_too_long_for_a_cough_uses_bare_text():
     # 0.5 秒的声音出了 6 个字的热词，裸解码听成字数相近的怪字也不信带热词的结果
-    session = FakeSession("见朕为何不跪", "哈哈哈哈哈哈", vocab=["见朕为何不跪"])
+    session = FakeSession("见朕为何不跪", "哈哈哈哈哈哈")
     assert make_asr(session, vocab=["见朕为何不跪"]).transcribe(PCM).text == "哈哈哈哈哈哈"
     assert session.calls == [True, False]
 
