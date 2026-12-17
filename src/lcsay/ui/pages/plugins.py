@@ -13,6 +13,8 @@ import threading
 
 from PySide6.QtCore import Qt, QTimer, Signal
 from PySide6.QtWidgets import (
+    QFrame,
+    QGridLayout,
     QHBoxLayout,
     QLabel,
     QLineEdit,
@@ -25,6 +27,7 @@ from PySide6.QtWidgets import (
 )
 
 from ...i18n import tr
+from ...palette import ACCENTS
 from ...plugin_store import Entry, Store, StoreError, status
 from ...plugins import Manifest
 from ...update import Updater
@@ -99,6 +102,27 @@ class PluginsPage(Page):
             top.addWidget(button)
             self.tool_buttons[name] = button
             self._icons[button] = icon_name
+        self.views: dict[str, QToolButton] = {}
+        seg = QFrame(self.list_view)                # 横条 / 网格：和会话历史页同一种分段图标
+        seg.setProperty("role", "seg")
+        seg_row = QHBoxLayout(seg)
+        seg_row.setContentsMargins(0, 0, 0, 0)
+        seg_row.setSpacing(0)
+        for key, icon_name, text in (("rows", "rows", "横条"), ("cards", "grid", "网格")):
+            view_btn = QToolButton(seg)
+            view_btn.setProperty("seg", True)
+            view_btn.setCheckable(True)
+            view_btn.setAutoExclusive(True)
+            view_btn.setFixedSize(30, 28)
+            view_btn.setToolTip(tr(text))
+            view_btn.setAccessibleName(tr(text))
+            view_btn.setCursor(Qt.CursorShape.PointingHandCursor)
+            view_btn.setChecked(ctx.settings.plugins_view == key)
+            view_btn.setProperty("icon_name", icon_name)
+            view_btn.clicked.connect(lambda _c=False, k=key: self.set_view(k))
+            seg_row.addWidget(view_btn)
+            self.views[key] = view_btn
+        top.addWidget(seg)
         column.addLayout(top)
         self.official = Card("官方插件", parent=self.list_view)
         self.net_note = QLabel("", self.official)
@@ -106,12 +130,12 @@ class PluginsPage(Page):
         self.net_note.setWordWrap(True)
         self.official.column.addWidget(self.net_note)
         self.official_rows = QVBoxLayout()
-        self.official_rows.setSpacing(0)
+        self.official_rows.setSpacing(8)
         self.official.column.addLayout(self.official_rows)
         column.addWidget(self.official)
         self.other = Card("非官方插件", parent=self.list_view)
         self.other_rows = QVBoxLayout()
-        self.other_rows.setSpacing(0)
+        self.other_rows.setSpacing(8)
         self.other.column.addLayout(self.other_rows)
         warn = QLabel(tr("非官方插件没有签名可验，代码会以和本软件一样的权限运行。只装你信得过的来源；装好后是关着的，要在详情里自己打开。"), self.other)  # noqa: E501
         warn.setProperty("role", "hint")
@@ -145,6 +169,19 @@ class PluginsPage(Page):
     def _on_theme(self, tokens) -> None:
         for button, name in self._icons.items():
             button.setIcon(icons.icon(name, tokens.dim, 18))
+        for view_btn in self.views.values():
+            color = tokens.accent if view_btn.isChecked() else tokens.dim
+            view_btn.setIcon(icons.icon(str(view_btn.property("icon_name")), color, 16, 1.8))
+
+    def set_view(self, view: str) -> None:
+        """横条 / 网格，记住选的哪个。"""
+        for key, view_btn in self.views.items():
+            view_btn.setChecked(key == view)
+        self._on_theme(current_tokens())
+        if self.ctx.settings.plugins_view != view:
+            self.ctx.settings.plugins_view = view
+            self.ctx.schedule_save()
+            self._render_list()
 
     # ---------- 基础 ----------
     def _host(self):
@@ -215,34 +252,81 @@ class PluginsPage(Page):
             if pid in installed or pid in entries:
                 source = installed.get(pid) or entries[pid]
                 shown.append((source.name, pid))
+        made: list[QWidget] = []
         for _name, pid in sorted(shown):
             manifest, entry = installed.get(pid), entries.get(pid)
             source = manifest or entry
             assert source is not None
-            self.official_rows.addWidget(self._row(pid, source.name, source.version,
-                                                   source.description, manifest, entry, versions))
+            made.append(self._make(pid, source.name, source.version,
+                                   source.description, manifest, entry, versions))
+        self._put(self.official_rows, made)
         if not shown and not self.net_note.text():
             hint = QLabel(tr("官方插件库里暂时没有可装的插件。"), self.official)
             hint.setProperty("role", "hint")
             self.official_rows.addWidget(hint)
         others = [m for pid, m in installed.items() if pid not in official]
-        for manifest in sorted(others, key=lambda m: m.name):
-            self.other_rows.addWidget(self._row(manifest.id, manifest.name, manifest.version,
-                                                manifest.description, manifest, None, versions))
+        self._put(self.other_rows, [
+            self._make(m.id, m.name, m.version, m.description, m, None, versions)
+            for m in sorted(others, key=lambda m: m.name)])
         if not others:
             hint = QLabel(tr("还没有非官方插件。"), self.other)
             hint.setProperty("role", "hint")
             self.other_rows.addWidget(hint)
 
+    def _badge(self, pid: str, name: str, size: int, parent: QWidget) -> QLabel:
+        """插件的图标块：名字的第一个字，底色按 id 固定挑一个强调色。"""
+        colors = [c for c, _n in ACCENTS if c] or ["#4da3ff"]
+        color = colors[sum(map(ord, pid)) % len(colors)]
+        badge = QLabel((name.strip()[:1] or "?").upper(), parent)
+        badge.setFixedSize(size, size)
+        badge.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        badge.setStyleSheet(f"background:{color};color:#08121b;font-weight:700;"
+                            f"font-size:{size * 2 // 5}px;border-radius:{size // 3}px;")
+        return badge
+
+    def _pill(self, manifest: Manifest | None, entry: Entry | None, state: str,
+              parent: QWidget) -> QLabel:
+        if manifest is None:
+            text, key = tr("未安装"), ""
+        elif state == "update":
+            text, key = tr("有新版本"), "up"
+        elif manifest.enabled and not manifest.error:
+            text, key = tr("已启用"), "on"
+        else:
+            text, key = tr("未启用"), ""
+        pill = QLabel(text, parent)
+        pill.setProperty("role", "plugpill")
+        pill.setProperty("state", key)
+        return pill
+
+    def _actions(self, pid: str, manifest: Manifest | None, entry: Entry | None,
+                 versions: dict[str, str], parent: QWidget) -> list[QWidget]:
+        """安装 / 更新按钮、不能用的提示、启用开关。"""
+        out: list[QWidget] = []
+        state = status(entry, versions) if entry is not None else "current"
+        if manifest is not None and manifest.error:
+            bad = QLabel(tr("不能用"), parent)
+            bad.setProperty("role", "hint")
+            out.append(bad)
+        if entry is not None and state != "current":
+            out.append(self._install_button(entry, state, parent))
+        if manifest is not None and not manifest.error:
+            switch = ToggleSwitch("", parent)
+            switch.setChecked(manifest.enabled)
+            switch.toggled.connect(lambda on, p=pid: self._toggle(p, on))
+            out.append(switch)
+        return out
+
     def _row(self, pid: str, name: str, version: str, description: str,
              manifest: Manifest | None, entry: Entry | None, versions: dict[str, str]) -> QWidget:
-        """列表里的一行；点它（不是开关或按钮）进详情。"""
-        row = ClickFrame("row", self.list_view)
+        """横条：点它（不是开关或按钮）进详情。"""
+        row = ClickFrame("plug", self.list_view)
         row.setObjectName("PluginRow_" + pid)
         row.clicked.connect(lambda p=pid: self.open_detail(p))
         line = QHBoxLayout(row)
-        line.setContentsMargins(16, 12, 16, 12)
+        line.setContentsMargins(14, 12, 16, 12)
         line.setSpacing(14)
+        line.addWidget(self._badge(pid, name, 40, row), 0, Qt.AlignmentFlag.AlignVCenter)
         text = QVBoxLayout()
         text.setSpacing(3)
         head = QHBoxLayout()
@@ -260,22 +344,57 @@ class PluginsPage(Page):
             desc.setWordWrap(True)
             text.addWidget(desc)
         line.addLayout(text, 1)
-        state = status(entry, versions) if entry is not None else "current"
-        if manifest is not None and manifest.error:
-            bad = QLabel(tr("不能用"), row)
-            bad.setProperty("role", "hint")
-            line.addWidget(bad)
-        if entry is not None and state != "current":
-            line.addWidget(self._install_button(entry, state, row))
-        if manifest is not None and not manifest.error:
-            switch = ToggleSwitch("", row)
-            switch.setChecked(manifest.enabled)
-            switch.toggled.connect(lambda on, p=pid: self._toggle(p, on))
-            line.addWidget(switch, 0, Qt.AlignmentFlag.AlignVCenter)
+        for widget in self._actions(pid, manifest, entry, versions, row):
+            line.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
         arrow = QLabel("›", row)
         arrow.setProperty("role", "dim")
         line.addWidget(arrow)
         return row
+
+    def _card(self, pid: str, name: str, version: str, description: str,
+              manifest: Manifest | None, entry: Entry | None, versions: dict[str, str]) -> QWidget:
+        """网格里的一张卡：图标和状态在上，说明居中，操作在底部。"""
+        card = ClickFrame("plugcard", self.list_view)
+        card.setObjectName("PluginRow_" + pid)
+        card.clicked.connect(lambda p=pid: self.open_detail(p))
+        column = QVBoxLayout(card)
+        column.setContentsMargins(16, 16, 16, 14)
+        column.setSpacing(8)
+        top = QHBoxLayout()
+        top.addWidget(self._badge(pid, name, 44, card), 0, Qt.AlignmentFlag.AlignTop)
+        top.addStretch(1)
+        state = status(entry, versions) if entry is not None else "current"
+        top.addWidget(self._pill(manifest, entry, state, card), 0, Qt.AlignmentFlag.AlignTop)
+        column.addLayout(top)
+        title = QLabel(f"<b>{name}</b>  <span style='font-size:12px'>{version}</span>", card)
+        column.addWidget(title)
+        desc = QLabel(description or "", card)
+        desc.setProperty("role", "hint")
+        desc.setWordWrap(True)
+        column.addWidget(desc, 1)
+        bottom = QHBoxLayout()
+        bottom.addStretch(1)
+        for widget in self._actions(pid, manifest, entry, versions, card):
+            bottom.addWidget(widget, 0, Qt.AlignmentFlag.AlignVCenter)
+        column.addLayout(bottom)
+        return card
+
+    def _put(self, rows: QVBoxLayout, widgets: list[QWidget]) -> None:
+        """把一组行/卡摆进去：横条一条一行，网格两列。"""
+        if self.ctx.settings.plugins_view != "cards":
+            for widget in widgets:
+                rows.addWidget(widget)
+            return
+        grid = QGridLayout()
+        grid.setSpacing(10)
+        grid.setColumnStretch(0, 1)
+        grid.setColumnStretch(1, 1)
+        for index, widget in enumerate(widgets):
+            grid.addWidget(widget, index // 2, index % 2)
+        rows.addLayout(grid)
+
+    def _make(self, *args) -> QWidget:
+        return (self._card if self.ctx.settings.plugins_view == "cards" else self._row)(*args)
 
     def _install_button(self, entry: Entry, state: str, parent: QWidget) -> QPushButton:
         if entry.id in self._installing:

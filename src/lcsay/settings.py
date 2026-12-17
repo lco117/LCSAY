@@ -621,6 +621,7 @@ class Settings:
     relay_apps: list = field(default_factory=list)
     relay_gain: float = 100.0             # 送进去的音量（百分数）
     relay_output: str = ""                # 送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
+    plugins_view: str = "rows"            # 插件页：rows 横条 / cards 网格
     nav_shut: str = ""                    # 左侧栏折起来的分组（起始项序号，逗号分隔）
     board_player: str = ""                # 只认这个播放器的歌（程序名里带这段字）；空 = 系统当前的
 
@@ -1090,6 +1091,8 @@ class Settings:
         self.relay_apps = [str(x).strip() for x in self.relay_apps
                            if isinstance(x, str) and x.strip()] if isinstance(
                                self.relay_apps, list) else []
+        if self.plugins_view not in ("rows", "cards"):
+            self.plugins_view = "rows"
         self.relay_gain = _clampf(self.relay_gain, 0.0, 200.0)
         self.board_resume_s = _clampf(self.board_resume_s, 3.0, 600.0)
         self.board_refresh_s = _clampf(self.board_refresh_s, 1.0, 30.0)

@@ -420,6 +420,7 @@ QFrame[role="bubbleUnknown"] {{
 }}
 QFrame[role="bubble"]:hover, QFrame[role="bubbleMe"]:hover,
 QFrame[role="bubbleUnknown"]:hover {{ border-color: {t.accent}; }}
+QFrame[role="bubbleUnknown"]:hover {{ border-style: solid; background: {t.hover}; }}
 QFrame[role="bubble"][copied="menu"], QFrame[role="bubbleMe"][copied="menu"],
 QFrame[role="bubbleUnknown"][copied="menu"] {{ border: 1px solid {t.accent}; }}
 QFrame[role="bubble"][copied="done"], QFrame[role="bubbleMe"][copied="done"],
@@ -461,6 +462,19 @@ QFrame[role="table"] QLabel, QFrame[role="row"] QLabel {{ background: transparen
 QFrame[role="row"] QLabel[role="chip"] {{
     background: {t.accent_soft}; font-size: 12px; padding: 2px 4px; border-radius: 8px;
 }}
+QFrame[role="plug"], QFrame[role="plugcard"] {{
+    background: {t.alt}; border: 1px solid {t.border}; border-radius: 14px;
+}}
+QFrame[role="plugcard"] {{ border-radius: 18px; }}
+QFrame[role="plug"]:hover {{ background: {t.hover}; }}
+QFrame[role="plugcard"]:hover {{ border-color: {t.accent}; }}
+QFrame[role="plug"] QLabel, QFrame[role="plugcard"] QLabel {{ background: transparent; }}
+QLabel[role="plugpill"] {{
+    background: transparent; border: 1px solid {t.border}; border-radius: 9px;
+    padding: 1px 8px; font-size: 11px; color: {t.dim};
+}}
+QLabel[role="plugpill"][state="on"] {{ color: {t.ok}; border-color: {t.ok}; }}
+QLabel[role="plugpill"][state="up"] {{ color: {t.warn}; border-color: {t.warn}; }}
 QFrame[role="player"] {{
     background: {t.side}; border: 1px solid {t.border}; border-radius: 10px;
 }}

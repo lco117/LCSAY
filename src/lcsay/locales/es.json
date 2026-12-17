@@ -2028,5 +2028,11 @@
   "还没有非官方插件。": "Aún no hay plugins no oficiales.",
   "返回插件列表": "Volver a la lista de plugins",
   "安装非官方插件": "Instalar plugin no oficial",
-  "这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）": "Este plugin no está firmado y se ejecuta con los mismos permisos que esta app.\nInstala solo de fuentes de confianza.\n\n{url}\n\n¿Descargar e instalar? (Quedará desactivado.)"
+  "这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）": "Este plugin no está firmado y se ejecuta con los mismos permisos que esta app.\nInstala solo de fuentes de confianza.\n\n{url}\n\n¿Descargar e instalar? (Quedará desactivado.)",
+  "横条": "Filas",
+  "网格": "Cuadrícula",
+  "未安装": "No instalado",
+  "有新版本": "Actualización disponible",
+  "已启用": "Activado",
+  "未启用": "Desactivado"
 }

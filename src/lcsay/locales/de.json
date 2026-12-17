@@ -2028,5 +2028,11 @@
   "还没有非官方插件。": "Noch keine inoffiziellen Plugins.",
   "返回插件列表": "Zurück zur Plugin-Liste",
   "安装非官方插件": "Inoffizielles Plugin installieren",
-  "这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）": "Dieses Plugin ist nicht signiert und läuft mit denselben Rechten wie diese App.\nNur aus vertrauenswürdigen Quellen installieren.\n\n{url}\n\nHerunterladen und installieren? (Danach ist es ausgeschaltet.)"
+  "这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）": "Dieses Plugin ist nicht signiert und läuft mit denselben Rechten wie diese App.\nNur aus vertrauenswürdigen Quellen installieren.\n\n{url}\n\nHerunterladen und installieren? (Danach ist es ausgeschaltet.)",
+  "横条": "Zeilen",
+  "网格": "Raster",
+  "未安装": "Nicht installiert",
+  "有新版本": "Update verfügbar",
+  "已启用": "Aktiviert",
+  "未启用": "Deaktiviert"
 }

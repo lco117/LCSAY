@@ -2028,5 +2028,11 @@
   "还没有非官方插件。": "No unofficial plugins yet.",
   "返回插件列表": "Back to plugin list",
   "安装非官方插件": "Install unofficial plugin",
-  "这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）": "This plugin is unsigned and runs with the same permissions as this app.\nOnly install from sources you trust.\n\n{url}\n\nDownload and install? (It will be installed switched off.)"
+  "这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）": "This plugin is unsigned and runs with the same permissions as this app.\nOnly install from sources you trust.\n\n{url}\n\nDownload and install? (It will be installed switched off.)",
+  "横条": "Rows",
+  "网格": "Grid",
+  "未安装": "Not installed",
+  "有新版本": "Update available",
+  "已启用": "Enabled",
+  "未启用": "Disabled"
 }
