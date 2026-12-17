@@ -2,17 +2,14 @@
 
 from __future__ import annotations
 
-import copy
 import logging
-import threading
 from functools import cached_property
 from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, Signal
 
 from ..i18n import tr
-from ..settings import LANG_NAMES
-from ..translator import Translator, build_translator
+from ..pair_translator import PairTranslator
 from .context import AppContext
 
 if TYPE_CHECKING:
@@ -24,53 +21,6 @@ log = logging.getLogger("ui.local_api")
 CONTROL_EVENTS = {"say": "api_say", "toggle_mic": "toggle", "toggle_speaker": "toggle_speaker",
                   "toggle_tts": "tts_toggle", "stop_speaking": "tts_stop"}
 
-#: 这些设置变了，缓存着的翻译器就得重建
-TRANSLATOR_KEYS = ("engine", "base_url", "model", "api_key", "deepl_api_key", "google_api_key",
-                   "user_agent", "timeout_s", "translate_proxy", "active_style", "bili_mode")
-
-
-class ApiTranslator:
-    """给接口用的翻译器：语言对按请求来，其余沿用用户的翻译设置。请求线程里调。"""
-
-    def __init__(self, ctx: AppContext) -> None:
-        self.ctx = ctx
-        self._lock = threading.Lock()
-        self._cache: dict[tuple, Translator] = {}
-
-    def __call__(self, text: str, source: str, target: str) -> str:
-        if target not in LANG_NAMES or (source != "auto" and source not in LANG_NAMES):
-            raise ValueError("unsupported language")
-        translator = self._get(source, target)
-        out = []
-        for line in text.split("\n"):
-            if not line.strip():
-                out.append("")
-                continue
-            pair = translator.translate_window(line)
-            if pair is None:
-                raise RuntimeError(translator.last_window_reason or "failed")
-            out.append(pair[1])
-        return "\n".join(out)
-
-    def _get(self, source: str, target: str) -> Translator:
-        settings = self.ctx.settings
-        key = (source, target, *(str(getattr(settings, k, "")) for k in TRANSLATOR_KEYS))
-        with self._lock:
-            found = self._cache.get(key)
-            if found is None:
-                if len(self._cache) >= 4:       # 语言对不多；超了就丢最早建的
-                    self._cache.pop(next(iter(self._cache))).close()
-                mine = copy.copy(settings)
-                mine.source_lang, mine.target_lang = source, target
-                found = self._cache[key] = build_translator(mine)
-            return found
-
-    def close(self) -> None:
-        with self._lock:
-            cache, self._cache = self._cache, {}
-        for translator in cache.values():
-            translator.close()
-
 
 class LocalApiController(QObject):
     """`changed()`：开了、关了或开不起来。`error` 非空就是开不起来的原因。"""
@@ -80,7 +30,7 @@ class LocalApiController(QObject):
     def __init__(self, ctx: AppContext, parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self.translator = ApiTranslator(ctx)
+        self.translator = PairTranslator(lambda: ctx.settings)
         self.server: local_api.ApiServer | None = None
         self.error = ""
         self._running_as: tuple | None = None
