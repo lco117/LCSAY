@@ -180,3 +180,32 @@ def test_unreadable_state_file_does_not_mint_a_new_id(setup, monkeypatch):
     _use(again, stats)
     assert not again.send() and len(sent) == 1
     assert (directory / telemetry.STATE_FILE).read_bytes() == saved
+
+
+def test_push_sends_the_event_right_away(setup):
+    """启动失败、更新开始这类事不能等半小时：push 记下就发，发不出去也留在队列里。"""
+    import time
+
+    usage, _settings, _stats, sent, _ = setup
+    usage.push("update_start", ver="1.6.3", where="restart", **{"from": "1.6.2"})
+    for _ in range(100):                               # 发送在后台线程里
+        if sent:
+            break
+        time.sleep(0.05)
+    event = next(e for e in sent[0]["events"] if e["type"] == "update_start")
+    assert event["ver"] == "1.6.3" and event["from"] == "1.6.2" and event["where"] == "restart"
+
+
+def test_push_failure_keeps_the_event_queued(setup):
+    usage, _settings, _stats, _sent, _ = setup
+
+    def broken(_url, _body, _timeout):
+        raise OSError("offline")
+
+    import time
+
+    usage._post = broken
+    usage.push("startup_failed", ver="1.6.1")
+    time.sleep(0.5)                                    # 让后台那次失败的发送跑完
+    queued = [e["type"] for e in usage._load()["queue"]]
+    assert "startup_failed" in queued

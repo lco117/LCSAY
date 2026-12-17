@@ -295,7 +295,7 @@ class Updater:
     def verify_package(self, _info, _path):
         return True
 
-    def apply(self, _path, restart=True):
+    def apply(self, _path, restart=True, **_kw):
         if self.apply_error:
             raise self.apply_error
         return {}

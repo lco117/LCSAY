@@ -52,5 +52,10 @@ Sent every 30 minutes while the app runs; the server keeps the latest one for ea
 
 `first_launch`; `guide_step` / `guide_finished` / `guide_closed` (`step`); `source` (your optional answer to
 "where did you hear about LCSAY"); `crash` (`where`, exception class, error code, up to 3 module:line positions
-inside LCSAY, no message); `telemetry_disabled` / `telemetry_enabled`; and, from the installed version's
+inside LCSAY, no message); `startup_failed` (`ver`: the version that did not finish starting; reported as soon
+as the next start works, judged from a `startup.json` file that holds only a version and a time);
+`update_start` (`ver` target, `from` current, `where`: `restart` or `exit`; when you confirm an update or the
+app installs a background download on exit); `update_rollback` (`ver`, `from`, `where`: `probe` or `watch`; the
+new version could not start on this computer and the previous one was restored); `telemetry_disabled` /
+`telemetry_enabled`; and, from the installed version's
 uninstaller, the install ID alone.

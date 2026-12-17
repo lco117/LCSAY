@@ -589,6 +589,16 @@ def test_render_apply_script_inlines_parameters():
         "$NoRestart = $true") == 1
 
 
+def test_apply_script_fits_in_command_line_with_long_paths():
+    """`-EncodedCommand` 受 CreateProcess 命令行 32767 字符限制；脚本一长就整个更新坏掉。
+    路径各取 200 个字符（含中文）模拟最坏情况，留出一些余量给以后加功能。"""
+    long = "C:\\" + "中" * 200
+    text = render_apply_script(
+        4321, long, long, long, long, restart=True, cleanup_zip=True,
+        result_path=long, new_version="1.6.2", data_dir=long, probe=True, watch_seconds=90)
+    assert len(encode_command(text)) < 29000
+
+
 def test_encode_command_is_utf16le_base64():
     script = 'Write-Output "中文 1"\nexit 0'
     raw = base64.b64decode(encode_command(script))
@@ -1151,7 +1161,7 @@ def _drill_zip(tmp_path, files: dict[str, bytes]) -> Path:
 
 
 def _run_apply_script(tmp_path, zip_path, dest, *, wait_pid=999_999, wait_seconds=5,
-                      work_spelling=""):
+                      work_spelling="", restart=False, **extra):
     """用真实 powershell 跑一遍渲染好的脚本，返回 (退出码, 工作目录, 结果文件内容)。"""
     import json
     import subprocess
@@ -1161,7 +1171,7 @@ def _run_apply_script(tmp_path, zip_path, dest, *, wait_pid=999_999, wait_second
     spelled = f"{work}{work_spelling}"             # 同一个目录的另一种写法
     script = render_apply_script(
         wait_pid, zip_path, dest, Path(dest) / "LCSAY.exe", os.path.join(spelled, "apply.log"),
-        restart=False, cleanup_zip=False, result_path=result, wait_seconds=wait_seconds)
+        restart=restart, cleanup_zip=False, result_path=result, wait_seconds=wait_seconds, **extra)
     shell = shutil.which("powershell") or "powershell"
     done = subprocess.run([shell, "-NoProfile", "-NonInteractive",
                            "-EncodedCommand", encode_command(script)],
@@ -1242,6 +1252,103 @@ def test_drill_old_process_not_exiting_aborts_without_touching_install(tmp_path)
         assert (dest / "LCSAY.exe").read_bytes() == b"old"         # 一个字节都没动
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _attrib_exe() -> bytes:
+    """一个「带任何参数都退出码 0」的真 exe：拿系统自带的 attrib 当作新版本的 LCSAY.exe。"""
+    root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    return (root / "System32" / "attrib.exe").read_bytes()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_probe_failure_rolls_back_before_user_ever_runs_it(tmp_path):
+    """新版本连启动都不行（这里是个假 exe，等同 1.6.1 缺模块的情形）：当场还原。"""
+    dest = tmp_path / "app"
+    dest.mkdir()
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": b"not an exe", "_internal/x.dll": b"dll"})
+    code, work, result = _run_apply_script(
+        tmp_path, zip_path, dest, probe=True, new_version="9.9.9", data_dir=tmp_path)
+    try:
+        assert code == 1 and result and result["ok"] is False, result
+        assert result["rolledBack"] is True and result["badVersion"] == "9.9.9"
+        assert result["stage"] == "probe" and "已还原" in result["message"]
+        assert (dest / "LCSAY.exe").read_bytes() == b"old"
+        assert not (dest / "_internal" / "x.dll").exists()         # 新增的文件也清掉了
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_probe_that_hangs_without_reaching_the_ui_is_a_failure(tmp_path):
+    """1.6.1 的真实表现：缺模块后弹出错误对话框，进程挂着不退。拿 cmd.exe 当会一直挂着的新版本，
+    试跑超时又没有「界面已就绪」，必须当场还原。"""
+    dest = tmp_path / "app"
+    dest.mkdir()
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    cmd = Path(os.environ.get("SYSTEMROOT", r"C:\Windows")) / "System32" / "cmd.exe"
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": cmd.read_bytes()})
+    code, work, result = _run_apply_script(
+        tmp_path, zip_path, dest, probe=True, new_version="9.9.9", data_dir=tmp_path,
+        probe_seconds=3)
+    try:
+        assert code == 1 and result and result["ok"] is False, result
+        assert result["rolledBack"] is True and result["stage"] == "probe"
+        assert (dest / "LCSAY.exe").read_bytes() == b"old"
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_probe_pass_keeps_the_new_version(tmp_path):
+    dest = tmp_path / "app"
+    dest.mkdir()
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    new_exe = _attrib_exe()
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": new_exe})
+    code, work, result = _run_apply_script(
+        tmp_path, zip_path, dest, probe=True, new_version="9.9.9", data_dir=tmp_path)
+    assert code == 0 and result and result["ok"] is True, result
+    assert (dest / "LCSAY.exe").read_bytes() == new_exe
+    assert not work.exists()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_watch_rolls_back_when_main_window_never_shows(tmp_path):
+    """重启后新版本很快退出、没写「已启动」：还原并重新拉起旧版本。"""
+    dest = tmp_path / "app"
+    dest.mkdir()
+    old_exe = _attrib_exe() + b"\0"                  # 旧版本也要能被拉起来
+    (dest / "LCSAY.exe").write_bytes(old_exe)
+    new_exe = _attrib_exe()
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": new_exe})
+    code, work, result = _run_apply_script(
+        tmp_path, zip_path, dest, restart=True, new_version="9.9.9", data_dir=tmp_path,
+        watch_seconds=20)
+    try:
+        assert code == 1 and result and result["ok"] is False, result
+        assert result["rolledBack"] is True and result["stage"] == "watch"
+        assert (dest / "LCSAY.exe").read_bytes() == old_exe
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_watch_passes_when_started_marker_is_written(tmp_path):
+    import json as _json
+
+    dest = tmp_path / "app"
+    dest.mkdir()
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    new_exe = _attrib_exe()
+    zip_path = _drill_zip(tmp_path, {"LCSAY.exe": new_exe})
+    (tmp_path / "startup.json").write_text(
+        _json.dumps({"state": "ok", "version": "9.9.9", "ts": 1}), encoding="utf-8")
+    code, _work, result = _run_apply_script(
+        tmp_path, zip_path, dest, restart=True, new_version="9.9.9", data_dir=tmp_path,
+        watch_seconds=20)
+    assert code == 0 and result and result["ok"] is True, result
+    assert (dest / "LCSAY.exe").read_bytes() == new_exe
 
 
 def test_consume_update_result_reads_once_and_deletes(tmp_path, monkeypatch):
@@ -1356,3 +1463,43 @@ def test_slow_is_not_a_failure_when_every_route_is_slow(monkeypatch, tmp_path):
     _routes_opener(monkeypatch, lambda r: _RangeResp(data, r, delay=0.03, step=100))
     out = Updater(_settings()).download(_digest_info(data), target_dir=tmp_path / "dl")
     assert out.read_bytes() == data
+
+
+# ---------------------------------------------------------------- 回退后跳过坏版本 / 更新前备份
+def test_version_from_package_name():
+    from lcsay.update import version_from_package_name
+
+    assert version_from_package_name("LCSAY-1.6.2-win64.zip") == "1.6.2"
+    assert version_from_package_name("whatever.zip") == ""
+
+
+def test_bad_versions_round_trip(home):
+    from lcsay.update import bad_versions, mark_bad_version
+
+    assert bad_versions() == set()
+    mark_bad_version("v1.6.3")
+    mark_bad_version("1.6.4")
+    mark_bad_version("")                                              # 空的不记
+    assert bad_versions() == {"1.6.3", "1.6.4"}
+
+
+def test_backup_user_data_copies_config_and_history_db(home):
+    import sqlite3
+
+    from lcsay.history_store import history_dir
+    from lcsay.paths import config_path
+    from lcsay.update import backup_user_data
+
+    config_path().write_text('{"a": 1}', encoding="utf-8")
+    history_dir().mkdir(parents=True, exist_ok=True)
+    db = history_dir() / "history.db"
+    with sqlite3.connect(db) as conn:
+        conn.execute("CREATE TABLE t (x)")
+        conn.execute("INSERT INTO t VALUES (42)")
+    target = backup_user_data()
+    assert target is not None
+    assert (target / "config.json").read_text(encoding="utf-8") == '{"a": 1}'
+    with sqlite3.connect(target / "history.db") as conn:
+        assert conn.execute("SELECT x FROM t").fetchone() == (42,)
+    again = backup_user_data()                                        # 只留最近一份
+    assert again == target and [p.name for p in target.iterdir()].count("history.db") == 1

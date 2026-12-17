@@ -50,7 +50,7 @@ class FakeUpdater:
     def verify_package(self, info, path):
         return True
 
-    def apply(self, path, restart=True):
+    def apply(self, path, restart=True, **_kw):
         self.applied.append(str(path))
         return {"work": "w", "log": "l"}
 
@@ -225,7 +225,7 @@ def test_failed_install_keeps_the_package(setup, qtbot, tmp_path):
     package = tmp_path / "pkg.zip"
     package.write_bytes(b"package")
 
-    def apply(path, restart=True):
+    def apply(path, restart=True, **_kw):
         raise UpdateError("目录被占用")
 
     updater.apply = apply

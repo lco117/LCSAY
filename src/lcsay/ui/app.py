@@ -21,7 +21,7 @@ from PySide6.QtCore import QEasingCurve, QEvent, QObject, QPropertyAnimation, Qt
 from PySide6.QtGui import QFont, QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import QApplication, QMessageBox, QWidget
 
-from .. import fonts, winsplash
+from .. import __version__, fonts, startup_marker, winsplash
 from ..boot import BootTimer
 from ..i18n import set_language, tr
 from ..logsetup import set_level, setup_logging
@@ -424,9 +424,13 @@ class LcsayQtApp:
         if self.telemetry.active:
             self.telemetry.install_hooks()
             self.telemetry.start()
+            failed = startup_marker.previous_failure()
+            if failed is not None:              # 上一次没启动成功：现在就报，不等定时发送
+                self.telemetry.push("startup_failed", ver=failed["version"])
         self.startup.start()
         self.boot.mark("热键等")
         log.info("界面已就绪")
+        startup_marker.mark_ok(__version__)     # 没写过「正在启动」的（冒烟测试）它自己会跳过
         # 已启用的插件启动后就载入（以前要等第一次录音才载入，期间说“点歌”没人听）
         QTimer.singleShot(1500, self._load_plugins)
 
@@ -615,6 +619,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
         instance = InstanceServer(app)
         instance.listen()
+        startup_marker.begin(__version__)       # 写「正在启动」；窗口出来后才改成「已启动」
     warm_in_background()                      # 越早越好：它跟后面的导入、建引擎同时跑
     app.setApplicationName("LCSAY")
     app.setQuitOnLastWindowClosed(False)        # 收进托盘时没有可见窗口，也不能退

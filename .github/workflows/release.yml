@@ -10,6 +10,14 @@ name: release
 #      （zip + SHA256SUMS.txt，没有 .sig，用户和更新接口都看不到），之后在本机跑
 #      scripts/sign_and_publish.ps1 补上 .sig 并转正。zip 与校验和始终出自同一次 CI 构建。
 # 无论哪条路，都不会公开发布没有签名的 Release（客户端对它也只会引导去下载页）。
+#
+# 三道关（1.6.1 因打包裁掉了启动要用的 Qt 模块，装完一打开就崩，补的是这里）：
+#   1. 构建完先对产物做「真实启动」检查（scripts/smoke_launch.ps1）：zip 解开、Setup 静默装一遍、
+#      Portable 直接跑，都要能起来、主窗口出得来、再开一个会让位。不过就不建 Release。
+#   2. Release 一律先建**草稿**；verify 作业在一台干净的 runner 上，从草稿里把包下载下来，
+#      核对校验和，再装一遍、跑一遍。
+#   3. 只有 verify 通过，publish 作业才把草稿转成公开。出问题时它停在草稿，只有你看得见。
+# 想只试跑不发布：手动触发，勾 dry_run（不需要 tag），只做构建和第 1 关。
 permissions:
   contents: write      # 发 Release 要写权限
   actions: read        # SignPath 的 action 要读本次运行的制品（只在启用 SignPath 时用到）
@@ -20,8 +28,12 @@ on:
   workflow_dispatch:
     inputs:
       tag:
-        description: 已存在的 tag（如 v1.0.5），用于补发/重发资产
-        required: true
+        description: 已存在的 tag（如 v1.0.5），用于补发/重发资产；dry_run 时可留空
+        required: false
+      dry_run:
+        description: 只试跑：构建并做真实启动检查，不发布任何 Release（不需要 tag）
+        type: boolean
+        default: false
       skip_ci_signing:
         description: 不在 CI 里签名：只建草稿，留给本机用离线私钥签（scripts/sign_and_publish.ps1）
         type: boolean
@@ -41,6 +53,9 @@ env:
 jobs:
   release:
     runs-on: windows-latest
+    outputs:
+      tag: ${{ steps.publish.outputs.tag }}
+      publish: ${{ steps.publish.outputs.publish }}
     steps:
       - uses: actions/checkout@v4
 
@@ -80,10 +95,26 @@ jobs:
           signpath-api-token: ${{ secrets.SIGNPATH_API_TOKEN }}
           signpath-organization-id: ${{ vars.SIGNPATH_ORGANIZATION_ID }}
 
+      # 第 1 关：站在用户的位置把打包产物真的装一遍、跑一遍（见文件头注释）。
+      # runner 上没有交互桌面，正式启动也用离屏平台。
+      - name: 打包产物真实启动检查
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem dist -Filter 'LCSAY-*-win64.zip' | Select-Object -First 1).FullName
+          $setup = (Get-ChildItem dist -Filter 'LCSAY-*-win64-Setup.exe' | Select-Object -First 1).FullName
+          $portable = (Get-ChildItem dist -Filter 'LCSAY-*-win64-Portable.exe' | Select-Object -First 1).FullName
+          if (-not $zip) { throw "dist/ 里没有 zip" }
+          if (-not $setup) { throw "dist/ 里没有 Setup.exe" }
+          if (-not $portable) { throw "dist/ 里没有 Portable.exe" }
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_launch.ps1 `
+            -Zip $zip -Setup $setup -Portable $portable -Offscreen
+          if ($LASTEXITCODE -ne 0) { throw "打包产物真实启动检查没通过" }
+
       # sign_release.py 签完会用客户端内置公钥再验一遍：secret 贴错、换了 key 没更新
       # TRUSTED_KEYS 都会在这里失败，而不是发出一个所有客户端都拒装的 Release。
       - name: 签 SHA256SUMS（有 secret 才签，否则留给本机）
         id: sign
+        if: ${{ !inputs.dry_run }}
         shell: bash
         env:
           LCSAY_SIGNING_KEY: ${{ secrets.LCSAY_SIGNING_KEY }}
@@ -103,7 +134,9 @@ jobs:
           test -f dist/SHA256SUMS.txt.sig
           echo "signed=true" >> "$GITHUB_OUTPUT"
 
-      - name: 发布 Release
+      - name: 建草稿 Release（公开要等 verify 通过）
+        id: publish
+        if: ${{ !inputs.dry_run }}
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -117,6 +150,8 @@ jobs:
             exit 1
           fi
           signed="${SIGNED:-false}"
+          echo "tag=$tag" >> "$GITHUB_OUTPUT"
+          echo "publish=$signed" >> "$GITHUB_OUTPUT"
           notes="docs/releases/${tag}.md"
           files=(dist/LCSAY-*-win64.zip dist/SHA256SUMS.txt)
           if [ "$signed" = "true" ]; then
@@ -140,22 +175,22 @@ jobs:
             # 已经手工发过：只补/更新资产，说明文字以仓库里的 notes 为准。
             gh release upload "$tag" "${files[@]}" --clobber
             if [ "$signed" = "true" ]; then
-              # --draft=false 必须带上：tag 被删过再推（换 tag 类型/挪提交）时，
-              # GitHub 会把原 Release 降级成 draft，只上传资产的话它永远不会公开。
-              flag="--draft=false"
+              # 已经公开的就保持公开（只是补/换资产）；草稿保持草稿，由 publish 作业验过再转正。
+              # （tag 被删过再推时 GitHub 会把原 Release 降级成 draft：现在也由 publish 作业接回来。）
+              flags=()
             else
               # 草稿里可能留着上一次构建的 .sig：zip 变了它就是错的，删掉。
               gh release delete-asset "$tag" SHA256SUMS.txt.sig -y 2>/dev/null || true
-              flag="--draft"
+              flags=(--draft)
             fi
             if [ -f "$notes" ]; then
-              gh release edit "$tag" --notes-file "$notes" "$flag"
+              gh release edit "$tag" --notes-file "$notes" "${flags[@]}"
             else
-              gh release edit "$tag" "$flag"
+              gh release edit "$tag" "${flags[@]}"
             fi
           else
-            create=(--title "LCSAY ${tag#v}")
-            [ "$signed" = "true" ] || create+=(--draft)
+            # 一律先建草稿：公开要等 verify 作业在干净的机器上装过、跑过。
+            create=(--title "LCSAY ${tag#v}" --draft)
             if [ -f "$notes" ]; then
               create+=(--notes-file "$notes")
             else
@@ -177,3 +212,65 @@ jobs:
               echo "它会下载本次构建的 SHA256SUMS.txt → 签名 → 上传 .sig → 转正发布。"
             } >> "$GITHUB_STEP_SUMMARY"
           fi
+
+  # 第 2 关：在一台干净的机器上，从草稿 Release 里把用户真正会下载的包取下来再验一遍。
+  # 只检出 scripts/（要用里面的检查脚本），不装 Python、不装任何开发环境：
+  # 「开发机上有、打包里缺」这一类问题，只有在这样的环境里才暴露得出来。
+  verify:
+    needs: release
+    if: ${{ !inputs.dry_run && needs.release.outputs.tag != '' }}
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: scripts
+          sparse-checkout-cone-mode: true
+
+      - name: 从草稿 Release 下载
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          set -euo pipefail
+          mkdir dl
+          gh release download "$TAG" --repo "$GITHUB_REPOSITORY" --dir dl \
+            --pattern '*-win64.zip' --pattern '*-Setup.exe' --pattern '*-Portable.exe' \
+            --pattern 'SHA256SUMS.txt'
+          ls -l dl
+
+      - name: 核对校验和
+        shell: pwsh
+        run: |
+          $sums = Get-Content dl/SHA256SUMS.txt
+          foreach ($f in Get-ChildItem dl -File | Where-Object { $_.Name -ne 'SHA256SUMS.txt' }) {
+            $hash = (Get-FileHash $f.FullName -Algorithm SHA256).Hash.ToLower()
+            if (-not ($sums | Where-Object { $_ -match $hash })) {
+              throw "$($f.Name) 的 SHA256 $hash 不在 SHA256SUMS.txt 里"
+            }
+            Write-Host "$($f.Name) 校验和对得上"
+          }
+
+      - name: 装一遍、跑一遍
+        shell: pwsh
+        run: |
+          $zip = (Get-ChildItem dl -Filter '*-win64.zip' | Select-Object -First 1).FullName
+          $setup = (Get-ChildItem dl -Filter '*-Setup.exe' | Select-Object -First 1).FullName
+          $portable = (Get-ChildItem dl -Filter '*-Portable.exe' | Select-Object -First 1).FullName
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/smoke_launch.ps1 `
+            -Zip $zip -Setup $setup -Portable $portable -Offscreen
+          if ($LASTEXITCODE -ne 0) { throw "草稿里的包在干净的机器上没通过" }
+
+  # 第 3 关：只有 verify 通过才公开。没签名的（要在本机签）不在这里公开，仍走 sign_and_publish.ps1。
+  publish:
+    needs: [release, verify]
+    if: ${{ !inputs.dry_run && needs.release.outputs.publish == 'true' }}
+    runs-on: ubuntu-latest
+    steps:
+      - name: 草稿转公开
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: |
+          gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
+          gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,url --jq '"isDraft=\(.isDraft) \(.url)"'

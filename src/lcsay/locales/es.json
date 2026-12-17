@@ -2075,5 +2075,7 @@
   "已导出 {n} 句热词标记": "Se exportaron {n} líneas marcadas",
   "同时导出这些句子的录音（含你的声音，可取消勾选）": "Exportar también las grabaciones (incluyen tu voz; se puede desmarcar)",
   "已改用不带热词的识别结果": "Sustituido por el resultado sin palabras clave",
-  "这句没有听出内容，已从历史里隐藏": "No se oyó contenido en esta línea; se oculta del historial"
+  "这句没有听出内容，已从历史里隐藏": "No se oyó contenido en esta línea; se oculta del historial",
+ "新版本没能启动，已自动回退": "La nueva versión no arrancó; se revirtió",
+ "新版本 {ver} 没能在这台电脑上正常启动，已自动回到更新前的版本，之后不会再自动安装它。原因：{reason}": "La versión {ver} no pudo iniciarse correctamente en este equipo. Se volvió automáticamente a la versión anterior y no se instalará de nuevo de forma automática. Motivo: {reason}"
 }

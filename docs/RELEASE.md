@@ -38,6 +38,43 @@ PyInstaller → 冒烟（`--version` 与离屏启动界面）→ 打包与校验
 
 发版前确认仓库 secret `LCSAY_SIGNING_KEY` 是当前主钥匙（换过钥匙就要更新）。
 
+### 三道关（防止把「一打开就崩」的包发出去）
+
+1.6.1 因打包时裁掉了单实例要用的 Qt 模块，装完一打开就崩，源码里的测试和打包时的
+`--smoke-ui` 都没挡住。现在发布分三关，都不通过就停在草稿，只有你看得见：
+
+1. **构建后真实启动检查**（`scripts/smoke_launch.ps1`）：zip 解开、Setup 静默装一遍、Portable 直接跑，
+   各自检查 `--version`、`--smoke-ui`、正常启动（`startup.json` 写出「已启动」）、再开第二个会让位。
+2. **草稿 + 干净机器复验**：Release 一律先建草稿；`verify` 作业只检出 `scripts/`、不装任何开发环境，
+   从草稿里下载用户真正会拿到的包，核对校验和后再跑一遍上面的检查。
+3. **验过才公开**：`publish` 作业把草稿转成公开。没签名的（本机签）仍走 `sign_and_publish.ps1`。
+
+想不发布、只试跑前两关：Actions 里手动触发 `release`，勾 `dry_run`（不需要 tag）。
+本机也可以对产物直接跑 `scripts/smoke_launch.ps1 -Zip … -Portable …`（`-Setup` 会改写本机的
+卸载信息，只在干净的机器上用）。
+
+### 出事了：紧急刹车
+
+在官网 Worker 的数据库里封掉那个版本，**马上**生效（不用等 GitHub 缓存、不用重新部署）：
+
+```powershell
+npx wrangler d1 execute LCSAY --remote --command "INSERT INTO blocked_tags(tag,reason,created_at) VALUES('v1.6.1','启动即崩',datetime('now'))"
+```
+
+被封的版本不再作为「最新版」提供（改给最新的、没被封的），列表里也看不到，它的 `SHA256SUMS.txt` 和
+`.sig` 会返回 410，已经看到过它的客户端验不了、就不会装。解封：`DELETE FROM blocked_tags WHERE tag='v1.6.1'`。
+同时别忘了把 GitHub 上那个 Release 改成草稿。
+
+### 客户端自己的保护（从 1.6.3 起，在 1.6.3 或更新的版本里点更新时才生效）
+
+更新脚本替换完文件后，先把新版本以 `--smoke-ui` 在临时数据目录里试跑一次（60 秒内要起到界面），确定起不来（退出码非 0、
+连启动都不行）就用备份还原，用户从头到尾没碰过坏版本；点「立即重启安装」的这条路，还会盯正式启动的
+那一次 90 秒：主窗口没出来（进程退出或超时），就结束它、还原、重新拉起旧版本。回退后弹一句提示，
+这个版本进 `update-state.json` 的 `bad_versions`，自动更新不再提供它（手动检查更新不受影响）。
+更新前还会把历史库和配置备份到 `data\update-backup`（只留最近一份，回退时不会自动还原数据）。
+这些事件（`update_start`、`update_rollback`、`startup_failed`）会立刻上报，后台页「启动失败与更新」能看到。
+注意：替换脚本是**正在运行的旧版本**生成的，所以保护要等用户先装上 1.6.3，再从 1.6.3 更新到下一版才有；从 1.6.2 及更早的版本更新到 1.6.3 时没有这层保护（真实启动检查和草稿复验仍然在 CI 里挡着）。
+
 ## 4. Setup.exe（可选）
 
 1. 装 [Inno Setup 6](https://jrsoftware.org/isinfo.php)

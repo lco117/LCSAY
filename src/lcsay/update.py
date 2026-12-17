@@ -125,6 +125,12 @@ MAX_UNPACKED_BYTES = 2 * 1024 * 1024 * 1024
 MAX_ZIP_ENTRIES = 50_000
 #: 替换脚本等旧进程退出的秒数；超时就放弃更新（不再硬覆盖还在被使用的文件）
 APPLY_WAIT_SECONDS = 120
+#: 新版本拉起后，这么多秒内主窗口没出来（写不出「已启动」）就还原旧版本。
+#: 比「崩了」宽一些：杀毒软件头一次扫新文件、机械硬盘冷启动都可能慢，别因此误伤。
+WATCH_SECONDS = 90
+#: 试跑最多等多久。1.6.1 那种缺模块的包会弹出「Unhandled exception」对话框并一直挂着，
+#: 所以到点还没起到界面也算失败（宁可回退，也别放过一个起不来的版本）。
+APPLY_PROBE_SECONDS = 60
 
 #: 分离签名文件名（作为 release 资产一起上传）
 SIG_NAME = "SHA256SUMS.txt.sig"
@@ -217,7 +223,10 @@ def render_apply_script(wait_pid: int, zip_path: Path | str, dest: Path | str,
                         exe: Path | str, log_path: Path | str,
                         restart: bool = True, cleanup_zip: bool = False,
                         result_path: Path | str = "",
-                        wait_seconds: int = APPLY_WAIT_SECONDS) -> str:
+                        wait_seconds: int = APPLY_WAIT_SECONDS,
+                        new_version: str = "", data_dir: Path | str = "",
+                        probe: bool = False, watch_seconds: int = 0,
+                        probe_seconds: int = APPLY_PROBE_SECONDS) -> str:
     """把「参数」内联进 `APPLY_SCRIPT`，返回可直接交给 `-EncodedCommand` 的脚本。"""
     replacements = {
         "__WAIT_PID__": str(int(wait_pid)),
@@ -229,11 +238,25 @@ def render_apply_script(wait_pid: int, zip_path: Path | str, dest: Path | str,
         "__LOG__": _ps_quote(log_path),
         "__NO_RESTART__": "$false" if restart else "$true",
         "__CLEANUP__": "$true" if cleanup_zip else "$false",
+        "__NEW_VERSION__": _ps_quote(new_version),
+        "__DATA__": _ps_quote(data_dir),
+        "__PROBE__": "$true" if probe else "$false",
+        "__WATCH_SECS__": str(max(0, int(watch_seconds))),
+        "__PROBE_SECS__": str(max(1, int(probe_seconds))),
     }
     script = APPLY_SCRIPT
     for token, value in replacements.items():
         script = script.replace(token, value)
-    return script
+    return _strip_comments(script)
+
+
+def _strip_comments(script: str) -> str:
+    """去掉整行注释、空行和行首缩进：脚本走 `-EncodedCommand`，命令行总长上限 32767 个字符，
+    base64(UTF-16) 会把长度放大到约 2.7 倍，注释留着就逼近上限。脚本里没有 here-string，
+    整行以 `#` 开头的一定是注释。"""
+    kept = [line.lstrip() for line in script.splitlines()
+            if line.strip() and not line.lstrip().startswith("#")]
+    return "\n".join(kept) + "\n"
 
 
 def encode_command(script: str) -> str:
@@ -281,6 +304,61 @@ def save_state(**changes) -> dict:
             except OSError:
                 pass
     return state
+
+
+def version_from_package_name(name: str) -> str:
+    """`LCSAY-1.6.2-win64.zip` → `1.6.2`；认不出来给空串。"""
+    match = re.search(r"(\d{1,3}\.\d{1,3}\.\d{1,3})", name)
+    return match.group(1) if match else ""
+
+
+def bad_versions() -> set[str]:
+    """在这台电脑上没能正常启动、已自动回退过的版本（不带 v）：自动更新不再提供它们。"""
+    raw = load_state().get("bad_versions")
+    return {str(v) for v in raw} if isinstance(raw, list) else set()
+
+
+def mark_bad_version(version: str) -> None:
+    version = version.lstrip("vV")
+    if not version:
+        return
+    save_state(bad_versions=sorted(bad_versions() | {version}))
+
+
+def backup_user_data() -> Path | None:
+    """更新前把历史库和配置备份一份（只留最近一份）：万一新版本改坏了数据，还有得救。
+
+    历史库用 sqlite 的在线备份接口，库正在被写也能拿到一致的副本；录音文件不复制
+    （太大，而且新版本不会去动它们）。返回备份目录，失败返回 None。
+    """
+    import sqlite3
+
+    from .history_store import history_dir
+    from .paths import config_path, data_dir
+
+    target = data_dir() / "update-backup"
+    try:
+        shutil.rmtree(target, ignore_errors=True)
+        target.mkdir(parents=True, exist_ok=True)
+        config = config_path()
+        if config.is_file():
+            shutil.copy2(config, target / config.name)
+        db = history_dir() / "history.db"
+        if db.is_file():
+            src = sqlite3.connect(f"file:{db.as_posix()}?mode=ro", uri=True, timeout=10.0)
+            try:
+                dst = sqlite3.connect(str(target / "history.db"))
+                try:
+                    src.backup(dst)
+                finally:
+                    dst.close()
+            finally:
+                src.close()
+        (target / "version.txt").write_text(__version__, encoding="utf-8")
+    except (OSError, sqlite3.Error) as exc:
+        log.warning("更新前备份数据失败（不影响更新）：%s", exc)
+        return None
+    return target
 
 
 def update_result_path() -> Path:
@@ -1325,7 +1403,7 @@ class Updater:
 
     def apply(self, zip_path: Path, restart: bool = True,
               wait_pid: int | None = None, dest: Path | None = None,
-              allow_source: bool = False) -> dict:
+              allow_source: bool = False, version: str = "") -> dict:
         """渲染替换脚本、detach 启动它，然后由调用方退出本进程。
 
         为什么不在进程内直接覆盖：Windows 锁住运行中的 exe 与已加载的 DLL，
@@ -1333,6 +1411,11 @@ class Updater:
 
         脚本**不落盘**：渲染好的整段脚本以 `-EncodedCommand` 交给 powershell，
         磁盘上既没有 `.ps1` 可以被替换，也不再需要 `-ExecutionPolicy Bypass`。
+
+        替换完脚本会先把新版本以 `--smoke-ui` 在临时数据目录里试跑一次（界面能不能起来），
+        不行就当场还原；`restart=True` 时再盯着正式启动的那一次（`WATCH_SECONDS` 秒内要写出
+        「已启动」）。结果写进 update-result.json，下次启动时告诉用户。
+        `version` 是要装的版本号，不给就从包名里取。
 
         dest 只给测试用；allow_source=True 才会在源码运行时覆盖（危险，别用）。
         """
@@ -1349,6 +1432,10 @@ class Updater:
         zip_path = Path(zip_path).resolve()
         self._validate_package(zip_path)        # 真正动手前的最后一道关
         exe_path = root / "LCSAY.exe"
+        from .paths import data_dir
+
+        new_version = version or version_from_package_name(zip_path.name)
+        backup_user_data()                      # 失败只记日志：备份不该挡住更新
         # 随机私有目录：日志落在这里，脚本本身不落盘（见 WORK_PREFIX 段注释）
         work = private_work_dir()
         log_path = work / "apply.log"
@@ -1356,7 +1443,9 @@ class Updater:
             wait_pid=wait_pid or os.getpid(), zip_path=zip_path, dest=root,
             exe=exe_path, log_path=log_path, restart=restart,
             cleanup_zip=_is_our_download(zip_path),
-            result_path=update_result_path())
+            result_path=update_result_path(), new_version=new_version,
+            data_dir=data_dir(), probe=True,
+            watch_seconds=WATCH_SECONDS if restart else 0)
 
         # 显式给全路径：CreateProcess 的 PATH 解析在某些环境里会找不到 powershell
         shell = shutil.which("powershell") or shutil.which("pwsh") or "powershell"
@@ -1396,8 +1485,15 @@ APPLY_SCRIPT = r"""# LCSAY 更新脚本 —— 由 update.py 的 render_apply_sc
 #   5. 覆盖中途任何一步失败 → 用备份还原、删掉新增文件，再把旧版本拉起来；
 #   6. 成功后删掉 stage / 备份 / 安装包 / 整个工作目录；失败只留日志；
 #   7. 结果写进 $Result（JSON），下次启动程序会读出来告诉用户成没成、为什么。
+#   8. 覆盖完先把新版本以 --smoke-ui 在临时数据目录里试跑一次：确定起不来（缺模块、缺 DLL
+#      这类，退出码非 0）就立刻用备份还原，用户从头到尾没碰过坏版本；试跑超时不算失败。
+#   9. 要求重启时，拉起新版本后再盯 $WatchSecs 秒：主窗口出来后程序会在 $DataDir\startup.json
+#      写下「已启动」。进程提前退出、或超时仍没有，就结束它、还原备份、重新拉起旧版本。
+#      还原时不动用户数据：更新前的历史库与配置副本在 data\update-backup。
 #
-# 下面九行是「参数」，全部是 PowerShell 单引号字面量（不做 $ 展开）或数字/布尔。
+# 注意：PowerShell 变量名不分大小写，参数名别和脚本里的局部变量撞（`$probe` 曾盖掉 `$Probe`）。
+#
+# 下面十四行是「参数」，全部是 PowerShell 单引号字面量（不做 $ 展开）或数字/布尔。
 $WaitPid = __WAIT_PID__
 $WaitSecs = __WAIT_SECS__
 $Zip = __ZIP__
@@ -1407,6 +1503,11 @@ $Log = __LOG__
 $Result = __RESULT__
 $NoRestart = __NO_RESTART__
 $CleanupZip = __CLEANUP__
+$NewVersion = __NEW_VERSION__
+$DataDir = __DATA__
+$TryRun = __PROBE__
+$WatchSecs = __WATCH_SECS__
+$ProbeSecs = __PROBE_SECS__
 
 $ErrorActionPreference = "Stop"
 $Work = Split-Path -Parent $Log
@@ -1419,11 +1520,12 @@ function Write-Log([string]$Message) {
     try { Add-Content -LiteralPath $Log -Value $line -Encoding UTF8 } catch { }
 }
 
-function Write-Result([bool]$Ok, [string]$Message) {
+function Write-Result([bool]$Ok, [string]$Message, [hashtable]$Extra = @{}) {
     if (-not $Result) { return }
     try {
         $payload = @{ ok = $Ok; message = $Message; log = $Log
                       time = (Get-Date -Format "yyyy-MM-dd HH:mm:ss") }
+        foreach ($key in $Extra.Keys) { $payload[$key] = $Extra[$key] }
         [System.IO.File]::WriteAllText($Result, ($payload | ConvertTo-Json -Compress), $Utf8)
     } catch {
         Write-Log ("写结果文件失败：" + $_.Exception.Message)
@@ -1438,14 +1540,93 @@ function Remove-Quiet([string]$Path) {
     }
 }
 
+# 返回新起的进程（没起就是 $null），盯着启动要用。
 function Start-App {
-    if ($NoRestart) { Write-Log "按 -NoRestart 要求不启动"; return }
+    if ($NoRestart) { Write-Log "按 -NoRestart 要求不启动"; return $null }
     if (Test-Path -LiteralPath $Exe) {
-        Start-Process -FilePath $Exe -WorkingDirectory $Dest
+        $proc = Start-Process -FilePath $Exe -WorkingDirectory $Dest -PassThru
         Write-Log "已启动 $Exe"
-    } else {
-        Write-Log "找不到 $Exe，未启动"
+        return $proc
     }
+    Write-Log "找不到 $Exe，未启动"
+    return $null
+}
+
+# 用备份还原：覆盖过的文件换回去，新增的删掉。失败会抛异常，由调用方决定留不留备份。
+function Restore-Backup {
+    foreach ($rel in $rels) {
+        $bk = Join-Path $Backup $rel
+        if (Test-Path -LiteralPath $bk -PathType Leaf) {
+            [System.IO.File]::Copy($bk, (Join-Path $Dest $rel), $true)
+        }
+    }
+    foreach ($rel in $added) {
+        $dst = Join-Path $Dest $rel
+        if (Test-Path -LiteralPath $dst -PathType Leaf) {
+            Remove-Item -LiteralPath $dst -Force
+        }
+    }
+}
+
+# 试跑新版本：--smoke-ui 起界面、两秒后自己退出。临时数据目录 + 不联网 + 离屏，
+# 不碰用户的数据，也不会给统计添一个「新安装」。返回空串 = 没问题；否则是失败原因。
+# 到点还没结束：日志里已有「界面已就绪」就算通过（只是退得慢）；没有就是失败——
+# 缺模块的包会弹错误对话框一直挂着，不能把它当成「没法判断」放过去。
+function Test-NewVersion {
+    $probeHome = Join-Path $Work "probe-home"
+    $saved = @{ LCSAY_HOME = $env:LCSAY_HOME; LCSAY_UPDATE_HOME = $env:LCSAY_UPDATE_HOME
+                QT_QPA_PLATFORM = $env:QT_QPA_PLATFORM }
+    try {
+        New-Item -ItemType Directory -Path $probeHome -Force | Out-Null
+        $env:LCSAY_HOME = $probeHome
+        $env:LCSAY_UPDATE_HOME = "none"
+        $env:QT_QPA_PLATFORM = "offscreen"
+        try {
+            $p = Start-Process -FilePath (Join-Path $Dest "LCSAY.exe") -ArgumentList "--smoke-ui" `
+                -WorkingDirectory $Dest -PassThru -WindowStyle Hidden
+        } catch {
+            return ("连启动都不行：" + $_.Exception.Message)
+        }
+        if (-not $p.WaitForExit($ProbeSecs * 1000)) {
+            try { & taskkill.exe /PID $p.Id /T /F | Out-Null } catch { }
+            $up = $false
+            $plog = Join-Path $probeHome "logs\lcsay.log"
+            try { $up = Select-String -LiteralPath $plog -Pattern "界面已就绪" -Quiet } catch { }
+            if ($up) { Write-Log "试跑起到了界面，只是退得慢，按通过处理"; return "" }
+            return ("试跑 " + $ProbeSecs + " 秒内没有起到界面（多半弹出了错误窗口）")
+        }
+        if ($p.ExitCode -ne 0) { return ("试跑退出码 " + $p.ExitCode) }
+        return ""
+    } finally {
+        $env:LCSAY_HOME = $saved.LCSAY_HOME
+        $env:LCSAY_UPDATE_HOME = $saved.LCSAY_UPDATE_HOME
+        $env:QT_QPA_PLATFORM = $saved.QT_QPA_PLATFORM
+        Remove-Quiet $probeHome
+    }
+}
+
+function Test-Started {
+    try {
+        $marker = Join-Path $DataDir "startup.json"
+        $m = Get-Content -LiteralPath $marker -Raw -Encoding UTF8 | ConvertFrom-Json
+        return ($m.state -eq "ok" -and $m.version -eq $NewVersion)
+    } catch { return $false }
+}
+
+# 盯新版本的这一次正式启动。返回空串 = 主窗口出来了；否则是失败原因（已结束它的进程）。
+function Wait-Started($proc) {
+    $deadline = (Get-Date).AddSeconds($WatchSecs)
+    while ((Get-Date) -lt $deadline) {
+        if (Test-Started) { return "" }
+        if ($proc.HasExited) {
+            Start-Sleep -Milliseconds 800
+            if (Test-Started) { return "" }
+            return ("新版本启动后很快退出了（退出码 " + $proc.ExitCode + "），没有出现主窗口")
+        }
+        Start-Sleep -Milliseconds 500
+    }
+    try { & taskkill.exe /PID $proc.Id /T /F | Out-Null } catch { }
+    return ("新版本在 " + $WatchSecs + " 秒内没有出现主窗口")
 }
 
 # 正在运行、且可执行文件正是我们要覆盖的那几个文件的进程（比如另一个 LCSAY.exe 实例）。
@@ -1468,6 +1649,7 @@ $ok = $false
 $touched = $false        # 已经开始改安装目录了（失败时才需要还原）
 $appAlive = $false       # 旧进程没退干净：这时绝不能再拉起第二份
 $keepBackup = $false     # 还原失败时留着备份给人手动恢复
+$probeFailed = $false    # 新版本试跑确定失败（已还原时才会告诉用户「已回退」）
 $rels = @()              # 本次要写入的文件（相对路径）
 $added = @()             # 其中安装目录里原本没有的
 
@@ -1560,27 +1742,29 @@ try {
         [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
         [System.IO.File]::Copy((Join-Path $Stage $rel), $dst, $true)
     }
+
+    # 7) 试跑新版本：确定起不来就当场还原（走下面的 catch）。
+    if ($TryRun) {
+        Write-Log "试跑新版本（--smoke-ui）"
+        $why = Test-NewVersion
+        if ($why) {
+            $probeFailed = $true
+            throw ("新版本 " + $NewVersion + " 在这台电脑上没能启动（" + $why + "）")
+        }
+        Write-Log "试跑通过"
+    }
     $ok = $true
 }
 catch {
     $message = $_.Exception.Message
     Write-Log ("更新失败：" + $message)
+    $restored = $false
     if ($touched) {
         try {
-            foreach ($rel in $rels) {
-                $bk = Join-Path $Backup $rel
-                if (Test-Path -LiteralPath $bk -PathType Leaf) {
-                    [System.IO.File]::Copy($bk, (Join-Path $Dest $rel), $true)
-                }
-            }
-            foreach ($rel in $added) {
-                $dst = Join-Path $Dest $rel
-                if (Test-Path -LiteralPath $dst -PathType Leaf) {
-                    Remove-Item -LiteralPath $dst -Force
-                }
-            }
+            Restore-Backup
             Write-Log "已用备份还原到更新前的状态"
             $message += "；已还原到更新前的版本"
+            $restored = $true
         } catch {
             $keepBackup = $true
             $message += ("；还原时也失败了（" + $_.Exception.Message + "），备份保留在 " +
@@ -1588,14 +1772,42 @@ catch {
             Write-Log ("还原失败：" + $_.Exception.Message)
         }
     }
-    Write-Result $false $message
+    if ($probeFailed -and $restored) {
+        Write-Result $false $message `
+            @{ rolledBack = $true; badVersion = $NewVersion; stage = "probe" }
+    } else {
+        Write-Result $false $message
+    }
 }
 
 if ($ok) {
     if ($CleanupZip) { Remove-Quiet $Zip }
-    Write-Result $true "更新成功"
     Write-Log "更新成功"
-    Start-App
+    $app = Start-App
+    # 要求重启时盯着这一次正式启动：窗口没出来就还原、重新拉起旧版本。
+    if ($app -and $WatchSecs -gt 0 -and $NewVersion -and $DataDir) {
+        $watchWhy = Wait-Started $app
+        if ($watchWhy) {
+            Write-Log ("启动失败：" + $watchWhy)
+            try {
+                Restore-Backup
+                Write-Log "已用备份还原到更新前的状态"
+                Write-Result $false ($watchWhy + "；已还原到更新前的版本") `
+                    @{ rolledBack = $true; badVersion = $NewVersion; stage = "watch" }
+            } catch {
+                $keepBackup = $true
+                Write-Log ("还原失败：" + $_.Exception.Message)
+                Write-Result $false ($watchWhy + "；还原时也失败了（" + $_.Exception.Message +
+                    "），备份保留在 " + $Backup + "，可手动复制回安装目录")
+            }
+            Remove-Quiet $Stage
+            if (-not $keepBackup) { Remove-Quiet $Backup }
+            $null = Start-App
+            exit 1
+        }
+        Write-Log "新版本已正常启动"
+    }
+    Write-Result $true "更新成功"
     # 成功就不留任何东西：stage、备份、安装包、日志目录一起删。
     # 进程的当前目录就在工作目录里，Windows 不让删正在当 cwd 的目录，先切走。
     try {
@@ -1609,6 +1821,6 @@ if ($ok) {
 # 失败：只留日志（还原失败时再留备份），其余大头都清掉；旧版本还在的话把它拉起来。
 Remove-Quiet $Stage
 if (-not $keepBackup) { Remove-Quiet $Backup }
-if (-not $appAlive) { Start-App }
+if (-not $appAlive) { $null = Start-App }
 exit 1
 """
