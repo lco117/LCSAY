@@ -21,6 +21,7 @@ from PySide6.QtWidgets import (
     QMessageBox,
     QPushButton,
     QSizePolicy,
+    QStackedWidget,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -37,11 +38,10 @@ from ..forms import Card
 from ..history.common import ClickFrame, icon_button
 from ..theme import current_tokens
 from ..widgets.controls import Combo, HelpDot, ToggleSwitch
-from ..widgets.hotword_chips import FlowLayout
 from . import Page, PageSpec
 
 #: 官方库连不上时也要认得出的官方插件 id（不然它们会掉进「非官方」）
-OFFICIAL_IDS = frozenset({"songrequest", "ncmlink"})
+OFFICIAL_IDS = frozenset({"songrequest"})
 
 HELP = ("插件是别人写好的小功能，比如点歌。只会加载打开了开关的插件，它们和本软件有一样的权限，"
         "来路不明的不要打开。官方插件进入本页时自动查新，点「安装」才下载，下载的包会校验签名。")
@@ -476,24 +476,95 @@ class PluginsPage(Page):
                           self.detail_view)
             note.setProperty("role", "hint")
             self.detail.addWidget(note)
+        page = QVBoxLayout()                      # 「概览」：状态、操作、配置都在这一页
+        page.setSpacing(14)
         if host.has_status(m.id):
-            self.detail.addWidget(self._status_box(m.id, self.detail_view))
+            page.addWidget(self._status_box(m.id, self.detail_view))
             self.check_status(m.id)
-        if host.action_title(m.id):
-            self.detail.addWidget(self._action_card(m.id, host))
-        if host.list_title(m.id):
-            self.detail.addWidget(self._list_card(m.id, host))
+        action = self._action_card(m.id, host) if host.action_title(m.id) else None
+        if action is not None:
+            page.addWidget(action)
         card = Card("配置", "", parent=self.detail_view)
+        shown: list[tuple[QWidget, QWidget, dict]] = []
+        defaults = {str(f["key"]): f.get("default", "") for f in m.settings}
+
+        def refresh(kind: str = "") -> None:
+            """改了配置后：按 show_if 显示/隐藏配置项，操作卡片和（改了下拉时）状态跟着更新。"""
+            values = host.read_config(m.id)
+            flags = host.flags(m.id)
+            for label, widget, cond in shown:
+                on = all((flags.get(k[1:], False) if k.startswith("@")
+                          else values.get(k, defaults.get(k))) == want
+                         for k, want in cond.items())
+                label.setVisible(on)
+                widget.setVisible(on)
+            card.setVisible(any(w.isVisibleTo(card) for _l, w, _c in shown) or not m.settings)
+            if action is not None:
+                action.refill()                   # type: ignore[attr-defined]
+            if kind == "choice":
+                self.check_status(m.id)
+
         values = host.read_config(m.id)
         if not m.settings:
             hint = QLabel(tr("这个插件没有可调的配置"), card)
             hint.setProperty("role", "hint")
             card.grid.addWidget(hint, 0, 0, 1, 2)
         for row, field in enumerate(m.settings):
-            self._add_field(card, row, m.id, host, field, values)
-        self.detail.addWidget(card)
+            label, widget = self._add_field(card, row, m.id, host, field, values, refresh)
+            cond = field.get("show_if")
+            shown.append((label, widget, cond if isinstance(cond, dict) else {}))
+        refresh()
+        page.addWidget(card)
+        if host.list_title(m.id):
+            self._with_nav(host, m.id, page)
+        else:
+            self.detail.addLayout(page)
 
-    def _add_field(self, card: Card, row: int, pid: str, host, field: dict, values: dict) -> None:
+    def _with_nav(self, host, pid: str, overview: QVBoxLayout) -> None:
+        """左边一列小导航：概览（状态、配置）和插件的列表（如点歌队列）。"""
+        pages = QStackedWidget(self.detail_view)
+        first = QWidget(pages)
+        first.setLayout(overview)
+        second = QWidget(pages)
+        column = QVBoxLayout(second)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.addWidget(self._list_card(pid, host))
+        column.addStretch(1)
+        pages.addWidget(first)
+        pages.addWidget(second)
+        nav = QVBoxLayout()
+        nav.setSpacing(4)
+        buttons: list[QPushButton] = []
+
+        def pick(index: int) -> None:
+            pages.setCurrentIndex(index)
+            for i, button in enumerate(buttons):
+                button.setProperty("active", i == index)
+                button.style().unpolish(button)
+                button.style().polish(button)
+
+        for index, text in enumerate((tr("概览"), host.list_title(pid))):
+            button = QPushButton(text, self.detail_view)
+            button.setObjectName("PluginNavTab")
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.clicked.connect(lambda _c=False, i=index: pick(i))
+            buttons.append(button)
+            nav.addWidget(button)
+        nav.addStretch(1)
+        side = QWidget(self.detail_view)
+        side.setFixedWidth(150)
+        side.setLayout(nav)
+        row = QHBoxLayout()
+        row.setSpacing(18)
+        row.addWidget(side, 0, Qt.AlignmentFlag.AlignTop)
+        row.addWidget(pages, 1)
+        self.detail.addLayout(row)
+        pick(0)
+
+    def _add_field(self, card: Card, row: int, pid: str, host, field: dict, values: dict,
+                   changed=None) -> tuple[QWidget, QWidget]:
+        """加一行配置；改完（已写盘）调用 changed(类型)，返回 (标签, 控件) 给 show_if 用。"""
+        after = changed or (lambda _kind="": None)
         key = str(field["key"])
         label = QLabel(tr(str(field.get("label") or key)), card)
         widget: QWidget
@@ -504,12 +575,17 @@ class PluginsPage(Page):
             for value, text in field.get("choices") or []:
                 widget.addItem(tr(str(text)), value)
             widget.setCurrentIndex(max(0, widget.findData(current)))
-            widget.currentIndexChanged.connect(
-                lambda _i, w=widget: host.write_config(pid, {key: w.currentData()}))
+            def pick(_i, w=widget):
+                host.write_config(pid, {key: w.currentData()})
+                after("choice")
+            widget.currentIndexChanged.connect(pick)
         elif kind == "bool":
             widget = ToggleSwitch("", card)
             widget.setChecked(bool(current))
-            widget.toggled.connect(lambda on: host.write_config(pid, {key: bool(on)}))
+            def flip(on):
+                host.write_config(pid, {key: bool(on)})
+                after("bool")
+            widget.toggled.connect(flip)
         else:
             widget = QLineEdit(card)
             widget.setText(", ".join(current) if isinstance(current, list) else str(current))
@@ -519,9 +595,11 @@ class PluginsPage(Page):
                 text = w.text().strip()
                 host.write_config(pid, {key: [x.strip() for x in re.split(r"[,，、;；\n]", text)
                                               if x.strip()] if as_list else text})
+                after("text")
             widget.editingFinished.connect(save)
         card.grid.addWidget(label, row, 0)
         card.grid.addWidget(widget, row, 1)
+        return label, widget
 
     # ---------- 连接 / 检测状态（横排） ----------
     def _list_card(self, pid: str, host) -> QWidget:
@@ -579,7 +657,9 @@ class PluginsPage(Page):
         def fill() -> None:
             _clear(body)
             buttons.clear()
-            for row in host.action_items(pid):
+            rows = host.action_items(pid)
+            card.setVisible(bool(rows) or bool(result.text()))
+            for row in rows:
                 line = QHBoxLayout()
                 text = QLabel(row["text"], card)
                 text.setWordWrap(True)
@@ -638,20 +718,22 @@ class PluginsPage(Page):
             self.check_status(pid)
 
         self.action_done.connect(done)
+        card.refill = fill                       # type: ignore[attr-defined]
         fill()
         return card
 
     def _status_box(self, pid: str, parent: QWidget) -> QWidget:
         """插件自查的结果：横排的小标签「● 名称 说明」，右边一个重新检测。"""
-        box = Card("连接与检测", parent=parent)
+        box = Card("状态", parent=parent)
         box.setObjectName("PluginStatus_" + pid)
         line = QHBoxLayout()
         line.setSpacing(12)
         box.column.addLayout(line)
         holder = QWidget(box)
-        flow = FlowLayout(holder, spacing=8)
-        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Minimum)
-        policy.setHeightForWidth(True)           # 一行放不下就换行，别把窗口撑宽
+        flow = QHBoxLayout(holder)               # 状态压缩成一行，不换行
+        flow.setContentsMargins(0, 0, 0, 0)
+        flow.setSpacing(8)
+        policy = QSizePolicy(QSizePolicy.Policy.Preferred, QSizePolicy.Policy.Fixed)
         holder.setSizePolicy(policy)
         line.addWidget(holder, 1)
         again = QPushButton(tr("重新检测"), box)
@@ -686,8 +768,9 @@ class PluginsPage(Page):
             chip = QLabel(html, holder)
             chip.setProperty("role", "chip")
             chip.setTextFormat(Qt.TextFormat.RichText)
-            chip.setContentsMargins(10, 3, 10, 3)
+            chip.setContentsMargins(8, 3, 8, 3)
             flow.addWidget(chip)
+        flow.addStretch(1)
         holder.updateGeometry()
 
     def check_status(self, pid: str) -> None:

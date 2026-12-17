@@ -225,3 +225,53 @@ def test_install_url_rules(tmp_path, monkeypatch):
     current["data"] = package("songrequest")
     with pytest.raises(ps.StoreError):
         store.install_url("https://x/b.zip", {"songrequest"})          # 不能冒用官方 id
+
+
+def test_plugin_detail_hides_settings_by_show_if_and_flags(qtbot, tmp_path):
+    import json as _json
+    from types import SimpleNamespace
+
+    from lcsay.plugins import PluginHost
+    from lcsay.settings import Settings
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.plugins import PluginsPage
+
+    folder = tmp_path / "gated"
+    folder.mkdir()
+    (folder / "plugin.json").write_text(_json.dumps({
+        "id": "gated", "name": "门", "version": "1", "api": 1, "entry": "main.py",
+        "settings": [
+            {"key": "mode", "label": "模式", "type": "choice", "default": "a",
+             "choices": [["a", "甲"], ["b", "乙"]]},
+            {"key": "only_a", "label": "仅甲", "type": "bool", "default": True,
+             "show_if": {"mode": "a"}},
+            {"key": "needs_flag", "label": "要旗标", "type": "text", "default": "",
+             "show_if": {"@ok": True}},
+        ]}), encoding="utf-8")
+    (folder / "main.py").write_text(
+        "def register(api):\n"
+        "    api.on_flags(lambda: {'ok': api.config().get('mode', 'a') == 'a'})\n"
+        "    api.on_list('队列', lambda: [], lambda i: None)\n",
+        encoding="utf-8")
+    host = PluginHost(root=tmp_path, enabled=lambda: {"gated"})
+    host.load_enabled()
+    ctx = AppContext(Settings(plugins_enabled="gated"))
+    ctx.engine = SimpleNamespace(plugins=host)
+    page = PluginsPage(ctx, next(p for p in PAGES if p.key == "plugins"))
+    qtbot.addWidget(page)
+    page.show()
+    page.open_detail("gated")
+    from PySide6.QtWidgets import QLabel, QPushButton
+    def shown(text):
+        return any(w.text() == text and w.isVisible() for w in page.findChildren(QLabel))
+
+    assert shown("仅甲") and shown("要旗标")
+    from lcsay.ui.widgets.controls import Combo
+    combo = page.detail_view.findChildren(Combo)[0]
+    combo.setCurrentIndex(combo.findData("b"))
+    assert not shown("仅甲") and not shown("要旗标")      # 改成乙：条件和旗标都不满足
+    combo.setCurrentIndex(combo.findData("a"))
+    assert shown("仅甲") and shown("要旗标")
+    assert [b.text() for b in page.findChildren(QPushButton, "PluginNavTab")][-1] == "队列"
+    host.close()

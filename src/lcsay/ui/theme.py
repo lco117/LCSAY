@@ -212,6 +212,15 @@ QPushButton#WinClose {{
 }}
 QPushButton#WinClose:hover {{ background: #e81123; }}
 
+/* ---- 插件详情页里的小导航 ---- */
+QPushButton#PluginNavTab {{
+    height: 30px; border: 0; border-radius: 8px; text-align: left;
+    padding-left: 13px; background: transparent; color: {t.dim}; font-size: 14px;
+}}
+QPushButton#PluginNavTab:hover {{ background: {t.hover}; color: {t.text}; }}
+QPushButton#PluginNavTab[active="true"] {{
+    background: {t.accent_soft}; color: {t.text}; font-weight: {BOLD};
+}}
 /* ---- 侧边栏 ---- */
 QWidget#Sidebar {{
     background: {side_bg}; border-right: 1px solid {t.border};

@@ -101,6 +101,7 @@ class PluginApi:
         self._status_fn: Callable[[], list[dict]] | None = None
         self._list: tuple[str, Callable[[], list[dict]], Callable[[str], None]] | None = None
         self._progress = ""
+        self._flags: Callable[[], dict] | None = None
         self._actions: tuple[str, Callable[[], list[dict]], Callable[[str, str], str]] | None = None
         self._board: tuple[str, list[tuple[str, str]], Callable[[dict], dict]] | None = None
         self._config: dict | None = None
@@ -129,6 +130,11 @@ class PluginApi:
     def on_actions(self, title: str, items: Callable[[], list[dict]],
                    run: Callable[[str, str], str]) -> None:
         self._actions = (title, items, run)
+
+    # 旗标：配置项的 show_if 里以 "@" 开头的键读这里。fn() 返回 {名字: 布尔}，
+    # 在界面线程里调用、要马上返回（别联网、别起子进程）。
+    def on_flags(self, fn: Callable[[], dict]) -> None:
+        self._flags = fn
 
     # 操作进行中给用户看的一句进度文字（如「正在下载… 40%」），插件页每半秒读一次。
     def report(self, text: str) -> None:
@@ -384,6 +390,17 @@ class PluginHost:
                         "text": str(r.get("text") or ""), "confirm": str(r.get("confirm") or ""),
                         "choices": choices})
         return out
+
+    def flags(self, pid: str) -> dict:
+        item = self._loaded.get(pid)
+        if item is None or item.api._flags is None:
+            return {}
+        try:
+            got = item.api._flags()
+        except Exception as exc:  # noqa: BLE001
+            log.debug("插件 %s 的旗标出错：%s", pid, exc)
+            return {}
+        return {str(k): bool(v) for k, v in got.items()} if isinstance(got, dict) else {}
 
     def action_progress(self, pid: str) -> str:
         item = self._loaded.get(pid)
