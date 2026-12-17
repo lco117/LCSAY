@@ -7,7 +7,7 @@ import time
 from dataclasses import dataclass
 from html import escape
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QResizeEvent
 from PySide6.QtWidgets import (
     QFrame,
@@ -55,6 +55,7 @@ from .hub import Hub
 from .player import PlayButton
 
 PAGE_SIZE = 40
+CONTENT_W = 1100              # 内容最宽这么多，窗口再宽就居中
 CARD_MIN_W = 270             # 卡片最窄这么宽，放得下几张就排几列
 CARD_GAP = 10
 CARDS, ROWS = "cards", "rows"
@@ -74,6 +75,16 @@ MIN_COL_W, MAX_COL_W, MIN_NAME_W = 28, 500, 120
 GRIP_W = 9
 
 
+class _ListBody(ScrollBody):
+    """列表样式的行不换行，最小高度就是真实高度：窗口矮了就滚动，不能把每一行压扁。
+    卡片样式里有换行文字，仍然不报最小高度（见 ScrollBody）。"""
+
+    rows_mode = False
+
+    def minimumSizeHint(self) -> QSize:
+        return QWidget.minimumSizeHint(self) if self.rows_mode else super().minimumSizeHint()
+
+
 class ColumnGrip(QWidget):
     """表头里两列之间的拖动条：按住左右拖改宽度，双击恢复默认。"""
 
@@ -85,7 +96,6 @@ class ColumnGrip(QWidget):
         self._hover = False
         self.setFixedWidth(GRIP_W)
         self.setCursor(Qt.CursorShape.SplitHCursor)
-        self.setToolTip(tr("拖动改列宽，双击恢复"))
         self.setAttribute(Qt.WidgetAttribute.WA_Hover, True)
 
     def paintEvent(self, _event) -> None:
@@ -179,8 +189,22 @@ class SessionList(QWidget):
         self.rows: list[list[QWidget]] = []         # 列表样式的各行单元格（含表头）
         self._grips: list[ColumnGrip] = []
         self._head: QFrame | None = None
-        column = QVBoxLayout(self)
-        column.setContentsMargins(0, 0, 0, 0)
+        # 整个视图（标题、筛选、列表）都装在一张滚动区里：滚动条贴着窗口右边，
+        # 标题那几行也跟着内容一起往上滚走
+        outer = QVBoxLayout(self)
+        outer.setContentsMargins(0, 0, 0, 0)
+        scroll = QScrollArea(self)
+        scroll.setWidgetResizable(True)
+        scroll.setFrameShape(QFrame.Shape.NoFrame)
+        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
+        self.area = scroll
+        inner = _ListBody(scroll)
+        self._body = inner
+        scroll.setWidget(inner)
+        outer.addWidget(scroll)
+        column = QVBoxLayout(inner)
+        self._column = column
+        self._pad()
         column.setSpacing(10)
 
         head = QHBoxLayout()
@@ -280,17 +304,10 @@ class SessionList(QWidget):
         self.picks.setVisible(False)
         column.addWidget(self.picks)
 
-        scroll = QScrollArea(self)
-        scroll.setWidgetResizable(True)
-        scroll.setFrameShape(QFrame.Shape.NoFrame)
-        scroll.setHorizontalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOff)
-        self.area = scroll
-        inner = ScrollBody(scroll)
-        self.list = QVBoxLayout(inner)
-        self.list.setContentsMargins(0, 0, 4, 0)
+        self.list = QVBoxLayout()
+        self.list.setContentsMargins(0, 0, 0, 0)
         self.list.setSpacing(10)
-        scroll.setWidget(inner)
-        column.addWidget(scroll, 1)
+        column.addLayout(self.list, 1)
 
         self._typing = QTimer(self)
         self._typing.setSingleShot(True)
@@ -472,6 +489,8 @@ class SessionList(QWidget):
             empty.setProperty("role", "hint")
             empty.setWordWrap(True)
             self.list.addWidget(empty)
+        self._body.rows_mode = s.history_view == ROWS
+        self._body.updateGeometry()
         if s.history_view == ROWS:
             if sessions:
                 self.list.addWidget(self._table(sessions[:self.limit]))
@@ -513,7 +532,7 @@ class SessionList(QWidget):
     def _fit(self) -> None:
         """按现在的宽度摆：卡片决定一行几张，列表决定收不收次要的列。"""
         self._place_cards()
-        width = self.area.viewport().width()
+        width = self._avail()
         for cells in self.rows:
             for column, need in OPTIONAL:
                 cells[column].setVisible(width >= need)
@@ -521,7 +540,7 @@ class SessionList(QWidget):
 
     def _place_cards(self) -> None:
         """按现在的宽度决定一行排几张，列数变了才重摆。"""
-        width = self.area.viewport().width() - 4
+        width = self._avail() - 4
         columns = max(1, (width + CARD_GAP) // (CARD_MIN_W + CARD_GAP))
         if columns == self.columns:
             return
@@ -543,8 +562,21 @@ class SessionList(QWidget):
                 grid.addWidget(blank, 0, index)
         self.columns = columns
 
+    def _side(self) -> int:
+        return max(26, (self.width() - CONTENT_W) // 2)
+
+    def _pad(self) -> None:
+        """内容限宽居中：左右留白放在滚动区里面，滚动条才能贴着窗口边。"""
+        side = self._side()
+        self._column.setContentsMargins(side, 22, side, 22)
+
+    def _avail(self) -> int:
+        """内容区现在有多宽（去掉两边留白）。"""
+        return self.area.viewport().width() - 2 * self._side()
+
     def resizeEvent(self, event: QResizeEvent) -> None:
         super().resizeEvent(event)
+        self._pad()
         self._fit()
 
     def showEvent(self, event) -> None:
@@ -884,6 +916,8 @@ class SessionList(QWidget):
             self._star(item, frame), dim(number), heading, share, when,
             dim(duration_label(item["ended"] - item["started"])), dim(str(item["lines"])),
             faces, self._play_button(item, frame), self._more_button(item, frame)])
+        # 行高按内容撑开：别让整张表为了塞进窗口把每一行压矮（头像、按钮会被切掉、错位）
+        frame.setMinimumHeight(frame.layout().sizeHint().height())
         return frame
 
     def _no_audio(self) -> None:

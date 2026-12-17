@@ -3,7 +3,13 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, QTimer
-from PySide6.QtWidgets import QApplication, QProgressDialog, QStackedWidget, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QProgressDialog,
+    QStackedWidget,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ...i18n import tr
 from ..context import AppContext
@@ -33,7 +39,11 @@ class HistoryPage(Page):
         for view in (self.sessions, self.chat, self.voices, self.setup):
             self.stack.addWidget(view)
         self.body.addWidget(self.stack, 1)
-        self.body.addWidget(self.bar)
+        self.bar_box = QWidget(self)                 # 播放条的左右留白放这里，列表才能撑满页宽
+        box = QVBoxLayout(self.bar_box)
+        box.setContentsMargins(0, 0, 0, 0)
+        box.addWidget(self.bar)
+        self.body.addWidget(self.bar_box)
         self._pad()
 
         self.sessions.opened.connect(self.open_session)
@@ -61,10 +71,16 @@ class HistoryPage(Page):
         """聊天视图的顶栏要贴边，不留页边距；其它子页限宽居中。"""
         if self.stack.currentWidget() is self.chat:
             self.body.setContentsMargins(0, 0, 0, 0)
+            self.bar_box.layout().setContentsMargins(0, 0, 0, 0)
             self.body.setSpacing(0)
             return
         side = max(26, (self.width() - WIDE_MAX_W) // 2)
-        self.body.setContentsMargins(side, 22, side, 22)
+        if self.stack.currentWidget() is self.sessions:   # 会话列表自己留白，滚动条贴窗口边
+            self.body.setContentsMargins(0, 0, 0, 0)
+            self.bar_box.layout().setContentsMargins(side, 0, side, 22)
+        else:
+            self.body.setContentsMargins(side, 22, side, 22)
+            self.bar_box.layout().setContentsMargins(0, 0, 0, 0)
         self.body.setSpacing(14)
 
     def resizeEvent(self, event) -> None:
