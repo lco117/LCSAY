@@ -61,5 +61,8 @@ LCSAY 向项目自己的服务器 `https://lcsay.lamacoco.live` 发送匿名使�
 | `guide_step` / `guide_finished` / `guide_closed` | `step` | 首次设置向导走到、完成、中途关掉 |
 | `source` | `answer` | 向导里「从哪里认识 LCSAY」的回答，可以不答 |
 | `crash` | `where`、`error`（异常类名）、`code`、`frames` | 未捕获的异常。`frames` 是本程序内最里面 3 处的模块和行号；不发错误消息 |
+| `startup_failed` | `ver`（没能启动的版本号） | 上一次启动中途挂了（崩溃、被结束进程都算），下次能启动时马上报。靠数据目录里的 `startup.json` 判断，只记版本号和时间 |
+| `update_start` | `ver`（目标版本）、`from`（当前版本）、`where`（`restart` 点了立即重启安装 / `exit` 退出时装上后台下好的） | 你确认更新、或软件退出时装上后台下好的包 |
+| `update_rollback` | `ver`（没能启动的新版本）、`from`、`where`（`probe` 装完试跑就失败 / `watch` 重启后主窗口没出来） | 新版本在这台电脑上起不来，更新脚本已经还原了旧版本；之后自动更新不再提供这个版本 |
 | `telemetry_disabled` / `telemetry_enabled` | | 关掉或重新打开 |
 | 卸载 | 只有安装编号 | 安装版卸载时（升级不算）；统计关着时不发 |
