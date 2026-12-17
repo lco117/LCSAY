@@ -2020,5 +2020,13 @@
   "30 天": "30 días",
   "今年": "Este año",
   "重置": "Restablecer",
-  "当前结果：<b>{n}</b> 个会话": "Resultados: <b>{n}</b> sesiones"
+  "当前结果：<b>{n}</b> 个会话": "Resultados: <b>{n}</b> sesiones",
+  "非官方插件": "Plugins no oficiales",
+  "非官方插件没有签名可验，代码会以和本软件一样的权限运行。只装你信得过的来源；装好后是关着的，要在详情里自己打开。": "Los plugins no oficiales no tienen firma verificable y se ejecutan con los mismos permisos que esta app. Instala solo de fuentes de confianza; se instalan desactivados y los activas en los detalles.",
+  "粘贴插件 zip 的 https 链接": "Pega el enlace https del zip del plugin",
+  "从链接安装": "Instalar desde enlace",
+  "还没有非官方插件。": "Aún no hay plugins no oficiales.",
+  "返回插件列表": "Volver a la lista de plugins",
+  "安装非官方插件": "Instalar plugin no oficial",
+  "这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）": "Este plugin no está firmado y se ejecuta con los mismos permisos que esta app.\nInstala solo de fuentes de confianza.\n\n{url}\n\n¿Descargar e instalar? (Quedará desactivado.)"
 }

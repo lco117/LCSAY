@@ -2020,5 +2020,13 @@
   "30 天": "30 Tage",
   "今年": "Dieses Jahr",
   "重置": "Zurücksetzen",
-  "当前结果：<b>{n}</b> 个会话": "Aktuelle Ergebnisse: <b>{n}</b> Sitzungen"
+  "当前结果：<b>{n}</b> 个会话": "Aktuelle Ergebnisse: <b>{n}</b> Sitzungen",
+  "非官方插件": "Inoffizielle Plugins",
+  "非官方插件没有签名可验，代码会以和本软件一样的权限运行。只装你信得过的来源；装好后是关着的，要在详情里自己打开。": "Inoffizielle Plugins haben keine prüfbare Signatur und laufen mit denselben Rechten wie diese App. Nur aus vertrauenswürdigen Quellen installieren; sie sind danach ausgeschaltet und werden in den Details aktiviert.",
+  "粘贴插件 zip 的 https 链接": "https-Link zur Plugin-ZIP einfügen",
+  "从链接安装": "Von Link installieren",
+  "还没有非官方插件。": "Noch keine inoffiziellen Plugins.",
+  "返回插件列表": "Zurück zur Plugin-Liste",
+  "安装非官方插件": "Inoffizielles Plugin installieren",
+  "这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）": "Dieses Plugin ist nicht signiert und läuft mit denselben Rechten wie diese App.\nNur aus vertrauenswürdigen Quellen installieren.\n\n{url}\n\nHerunterladen und installieren? (Danach ist es ausgeschaltet.)"
 }

@@ -180,7 +180,7 @@ def test_plugins_page_shows_status_rows_for_a_loaded_plugin(qtbot, tmp_path):
     page = PluginsPage(ctx, next(p for p in PAGES if p.key == "plugins"))
     qtbot.addWidget(page)
     page.show()
-    assert page.mine_rows.count() == 1 and not page._status_boxes   # 列表一行，状态点进去才有
+    assert page.other_rows.count() == 1 and not page._status_boxes  # 状态点进去才有
     page.open_detail("demo")
     qtbot.waitUntil(lambda: not page._checking, timeout=5000)
     box = page._status_boxes["demo"]
@@ -190,3 +190,38 @@ def test_plugins_page_shows_status_rows_for_a_loaded_plugin(qtbot, tmp_path):
     page.back()
     assert page.current == "" and page.list_view.isVisible()
     host.close()
+
+
+def test_install_url_rules(tmp_path, monkeypatch):
+    import io
+    import zipfile
+
+    from lcsay import plugin_store as ps
+
+    def package(pid):
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w") as z:
+            z.writestr(f"{pid}/plugin.json",
+                       f'{{"id":"{pid}","name":"x","version":"1","api":1,"entry":"main.py"}}')
+            z.writestr(f"{pid}/main.py", "def register(api):\n    pass\n")
+        return buf.getvalue()
+
+    class Resp(io.BytesIO):
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *a):
+            return False
+
+    current = {"data": package("coolplug")}
+    monkeypatch.setattr(ps.urllib.request, "urlopen", lambda req, timeout=0: Resp(current["data"]))
+    store = ps.Store(tmp_path)
+    with pytest.raises(ps.StoreError):
+        store.install_url("http://x/a.zip", set())                     # 只收 https
+    path = store.install_url("https://x/a.zip", {"songrequest"})
+    assert (path / "plugin.json").is_file() and path.name == "coolplug"
+    with pytest.raises(ps.StoreError):
+        store.install_url("https://x/a.zip", set())                    # 已装过
+    current["data"] = package("songrequest")
+    with pytest.raises(ps.StoreError):
+        store.install_url("https://x/b.zip", {"songrequest"})          # 不能冒用官方 id

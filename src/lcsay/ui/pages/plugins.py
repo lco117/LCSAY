@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMessageBox,
     QPushButton,
     QSizePolicy,
     QToolButton,
@@ -35,6 +36,9 @@ from ..theme import current_tokens
 from ..widgets.controls import Combo, HelpDot, ToggleSwitch
 from ..widgets.hotword_chips import FlowLayout
 from . import Page, PageSpec
+
+#: 官方库连不上时也要认得出的官方插件 id（不然它们会掉进「非官方」）
+OFFICIAL_IDS = frozenset({"songrequest"})
 
 HELP = ("插件是别人写好的小功能，比如点歌。只会加载打开了开关的插件，它们和本软件有一样的权限，"
         "来路不明的不要打开。官方插件进入本页时自动查新，点「安装」才下载，下载的包会校验签名。")
@@ -96,11 +100,6 @@ class PluginsPage(Page):
             self.tool_buttons[name] = button
             self._icons[button] = icon_name
         column.addLayout(top)
-        self.mine = Card("已安装的插件", parent=self.list_view)
-        self.mine_rows = QVBoxLayout()
-        self.mine_rows.setSpacing(0)
-        self.mine.column.addLayout(self.mine_rows)
-        column.addWidget(self.mine)
         self.official = Card("官方插件", parent=self.list_view)
         self.net_note = QLabel("", self.official)
         self.net_note.setProperty("role", "hint")
@@ -110,6 +109,24 @@ class PluginsPage(Page):
         self.official_rows.setSpacing(0)
         self.official.column.addLayout(self.official_rows)
         column.addWidget(self.official)
+        self.other = Card("非官方插件", parent=self.list_view)
+        self.other_rows = QVBoxLayout()
+        self.other_rows.setSpacing(0)
+        self.other.column.addLayout(self.other_rows)
+        warn = QLabel(tr("非官方插件没有签名可验，代码会以和本软件一样的权限运行。只装你信得过的来源；装好后是关着的，要在详情里自己打开。"), self.other)  # noqa: E501
+        warn.setProperty("role", "hint")
+        warn.setWordWrap(True)
+        self.other.column.addWidget(warn)
+        link = QHBoxLayout()
+        self.url_edit = QLineEdit(self.other)
+        self.url_edit.setPlaceholderText(tr("粘贴插件 zip 的 https 链接"))
+        self.url_edit.returnPressed.connect(self._install_url)
+        self.url_button = QPushButton(tr("从链接安装"), self.other)
+        self.url_button.clicked.connect(self._install_url)
+        link.addWidget(self.url_edit, 1)
+        link.addWidget(self.url_button)
+        self.other.column.addLayout(link)
+        column.addWidget(self.other)
         ctx.theme_changed.connect(self._on_theme)
         self._on_theme(ctx.tokens)
 
@@ -180,7 +197,7 @@ class PluginsPage(Page):
     def _render_list(self) -> None:
         self.detail_view.hide()
         self.list_view.show()
-        _clear(self.mine_rows)
+        _clear(self.other_rows)
         _clear(self.official_rows)
         if self._catalog_error and not self._catalog:
             self.net_note.setText(tr("连不上官方插件库：{err}", err=self._catalog_error[:120]))
@@ -192,22 +209,30 @@ class PluginsPage(Page):
         installed = self._installed()
         versions = {pid: m.version for pid, m in installed.items()}
         entries = {e.id: e for e in self._catalog or []}
-        for manifest in sorted(installed.values(), key=lambda m: m.name):
-            self.mine_rows.addWidget(self._row(manifest.id, manifest.name, manifest.version,
-                                               manifest.description, manifest,
-                                               entries.get(manifest.id), versions))
-        if not installed:
-            hint = QLabel(tr("还没有安装插件。"), self.mine)
-            hint.setProperty("role", "hint")
-            self.mine_rows.addWidget(hint)
-        for entry in self._catalog or []:
-            if entry.id not in installed:
-                self.official_rows.addWidget(self._row(entry.id, entry.name, entry.version,
-                                                       entry.description, None, entry, versions))
-        if not self._catalog and not self.net_note.text():
+        official = set(entries) | OFFICIAL_IDS
+        shown: list[tuple[str, str]] = []                 # (名字, id)，官方的按名字排
+        for pid in official:
+            if pid in installed or pid in entries:
+                source = installed.get(pid) or entries[pid]
+                shown.append((source.name, pid))
+        for _name, pid in sorted(shown):
+            manifest, entry = installed.get(pid), entries.get(pid)
+            source = manifest or entry
+            assert source is not None
+            self.official_rows.addWidget(self._row(pid, source.name, source.version,
+                                                   source.description, manifest, entry, versions))
+        if not shown and not self.net_note.text():
             hint = QLabel(tr("官方插件库里暂时没有可装的插件。"), self.official)
             hint.setProperty("role", "hint")
             self.official_rows.addWidget(hint)
+        others = [m for pid, m in installed.items() if pid not in official]
+        for manifest in sorted(others, key=lambda m: m.name):
+            self.other_rows.addWidget(self._row(manifest.id, manifest.name, manifest.version,
+                                                manifest.description, manifest, None, versions))
+        if not others:
+            hint = QLabel(tr("还没有非官方插件。"), self.other)
+            hint.setProperty("role", "hint")
+            self.other_rows.addWidget(hint)
 
     def _row(self, pid: str, name: str, version: str, description: str,
              manifest: Manifest | None, entry: Entry | None, versions: dict[str, str]) -> QWidget:
@@ -277,19 +302,19 @@ class PluginsPage(Page):
         if manifest is None and entry is None:       # 被删掉了：回列表
             self.back()
             return
-        back = QPushButton(tr("‹ 返回"), self.detail_view)
+        source = manifest or entry
+        assert source is not None
+        name, version, description = source.name, source.version, source.description
+        back = icon_button("back", tr("返回插件列表"), self.detail_view)   # 同「记录设置」的返回
         back.setObjectName("PluginBack")
         back.clicked.connect(self.back)
         top = QHBoxLayout()
         top.addWidget(back)
-        top.addStretch(1)
-        self.detail.addLayout(top)
-        source = manifest or entry
-        assert source is not None
-        name, version, description = source.name, source.version, source.description
         title = QLabel(f"{name}  <span style='font-size:13px'>{version}</span>", self.detail_view)
         title.setProperty("role", "h1")
-        self.detail.addWidget(title)
+        top.addWidget(title)
+        top.addStretch(1)
+        self.detail.addLayout(top)
         if description:
             desc = QLabel(description, self.detail_view)
             desc.setProperty("role", "hint")
@@ -492,6 +517,33 @@ class PluginsPage(Page):
         except RuntimeError:                     # 详情在检测期间已经被重建掉了
             self._status_boxes.pop(pid, None)
 
+    # ---------- 非官方：从链接安装 ----------
+    def _install_url(self) -> None:
+        url = self.url_edit.text().strip()
+        store = self._store()
+        if not url or store is None or not self.url_button.isEnabled():
+            return
+        answer = QMessageBox.warning(
+            self, tr("安装非官方插件"),
+            tr("这个插件没有签名，代码会以和本软件一样的权限运行。\n只装你信得过的来源。\n\n{url}\n\n继续下载并安装吗？（装好后是关着的）", url=url[:200]),  # noqa: E501
+            QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
+            QMessageBox.StandardButton.No)
+        if answer != QMessageBox.StandardButton.Yes:
+            return
+        official = {e.id for e in self._catalog or []} | OFFICIAL_IDS
+        self.url_button.setEnabled(False)
+
+        def work() -> None:
+            try:
+                path = store.install_url(url, official)
+                self.install_done.emit(path.name, "")
+            except StoreError as exc:
+                self.install_done.emit("", str(exc))
+            except Exception as exc:  # noqa: BLE001
+                self.install_done.emit("", f"{exc.__class__.__name__}: {exc}")
+
+        threading.Thread(target=work, name="plugin-url-install", daemon=True).start()
+
     # ---------- 官方插件库 ----------
     def refresh_catalog(self) -> None:
         """后台去抓最新清单（正在抓就不重复）；结果回来后重画列表。"""
@@ -543,6 +595,9 @@ class PluginsPage(Page):
 
     def _on_installed(self, pid: str, error: str) -> None:
         self._installing.discard(pid)
+        self.url_button.setEnabled(True)
+        if pid and not error:
+            self.url_edit.clear()
         host = self._host()
         if host is not None:
             host.load_enabled()                 # 原来开着的会重新载入新版本
