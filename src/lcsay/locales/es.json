@@ -1985,5 +1985,19 @@
   "已安装的插件": "Plugins instalados",
   "这一页停留": "Esta página permanece",
   "同翻页间隔": "Igual que el intervalo",
-  "每页可以单独设停留时长，填 0 或最小值表示跟上面的翻页间隔一样；想让哪页显示久一点就调大它。": "Tiempo de cada página; el valor mínimo equivale al intervalo de arriba."
+  "每页可以单独设停留时长，填 0 或最小值表示跟上面的翻页间隔一样；想让哪页显示久一点就调大它。": "Tiempo de cada página; el valor mínimo equivale al intervalo de arriba.",
+  "音乐变量只认": "Variables de música de",
+  "系统当前在放的（不限软件）": "Lo que reproduzca el sistema (cualquier app)",
+  "网易云音乐": "NetEase Cloud Music",
+  "QQ 音乐": "QQ Music",
+  "汽水音乐": "Soda Music",
+  "歌名、歌手、进度这些变量默认读系统当前在放的任何软件（浏览器里放的视频也算）。选了某个播放器，别的软件放的就不再读。点歌插件的暂停 / 下一曲等语音控制也只作用于它。": "Por defecto las variables de canción, artista y progreso leen cualquier app que el sistema esté reproduciendo (también vídeos del navegador). Si eliges un reproductor, se ignoran las demás; los controles por voz del plugin también actúan sobre él.",
+  "专辑": "Álbum",
+  "专辑歌手": "Artista del álbum",
+  "歌曲总长": "Duración",
+  "剩余时间": "Tiempo restante",
+  "播放器": "Reproductor",
+  "曲目序号": "Número de pista",
+  "随机播放": "Aleatorio",
+  "循环方式": "Repetición"
 }

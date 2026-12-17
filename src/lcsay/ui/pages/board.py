@@ -19,7 +19,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ... import board
+from ... import board, board_sources
 from ...i18n import tr
 from .. import icons
 from ..board_ctl import BoardController
@@ -202,6 +202,11 @@ class BoardPage(Page):
         self.divider_box.currentIndexChanged.connect(
             lambda _i: self._set_field("divider", self.divider_box.currentData()))
         form.add_row("分隔线样式", self.divider_box, stretch=False)
+        players = [("", "系统当前在放的（不限软件）"), *board_sources.PLAYERS]
+        known = {value for value, _name in players}
+        if self.ctx.settings.board_player not in known:          # 手改过配置文件的也留着
+            players.append((self.ctx.settings.board_player, self.ctx.settings.board_player))
+        form.combo("board_player", "音乐变量只认", players)
         form.hint("看板上的内容周围的人都看得到。")
         self.body.addWidget(options)
         self.details = (preview, editor, options)

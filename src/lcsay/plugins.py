@@ -144,6 +144,15 @@ class PluginApi:
         tmp.write_text(json.dumps(self.config(), ensure_ascii=False, indent=2), encoding="utf-8")
         os.replace(tmp, self.config_path)
 
+    # 系统媒体控件：正在放的歌（没在放是空字典）与播放控制。会阻塞，别在界面线程里调。
+    # 字段：song artist album album_artist player song_seconds song_total song_left …
+    # action：play / pause / toggle / next / previous；按设置里「只认某个播放器」来选会话
+    def now_playing(self) -> dict:
+        return self._host.now_playing()
+
+    def media_control(self, action: str) -> bool:
+        return self._host.media_control(action)
+
     # 打开 URI（orpheus://、spotify: 等）。只允许 http(s) 与插件声明过的 scheme
     def open_uri(self, uri: str) -> bool:
         return self._host.open_uri(uri)
@@ -160,8 +169,10 @@ class _Loaded:
 class PluginHost:
     def __init__(self, notify: Callable[[str], None] | None = None,
                  root: Path | None = None,
-                 enabled: Callable[[], set[str]] | None = None) -> None:
+                 enabled: Callable[[], set[str]] | None = None,
+                 player: Callable[[], str] | None = None) -> None:
         self._notify = notify
+        self._player = player or (lambda: "")
         self._root = root
         self._enabled = enabled or (lambda: set())
         self._loaded: dict[str, _Loaded] = {}
@@ -391,6 +402,24 @@ class PluginHost:
                 self._notify(message)
             except Exception:  # noqa: BLE001
                 pass
+
+    def now_playing(self) -> dict:
+        from .board_sources import now_playing
+
+        try:
+            return dict(now_playing(self._player()))
+        except Exception as exc:  # noqa: BLE001
+            log.debug("读媒体信息失败：%s", exc)
+            return {}
+
+    def media_control(self, action: str) -> bool:
+        from .board_sources import media_control
+
+        try:
+            return media_control(action, self._player())
+        except Exception as exc:  # noqa: BLE001
+            log.debug("播放控制 %s 失败：%s", action, exc)
+            return False
 
     _SAFE_SCHEMES = ("http://", "https://", "orpheus://", "spotify:", "spotify://")
 
