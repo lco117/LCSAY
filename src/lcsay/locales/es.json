@@ -2077,5 +2077,10 @@
   "已改用不带热词的识别结果": "Sustituido por el resultado sin palabras clave",
   "这句没有听出内容，已从历史里隐藏": "No se oyó contenido en esta línea; se oculta del historial",
  "新版本没能启动，已自动回退": "La nueva versión no arrancó; se revirtió",
- "新版本 {ver} 没能在这台电脑上正常启动，已自动回到更新前的版本，之后不会再自动安装它。原因：{reason}": "La versión {ver} no pudo iniciarse correctamente en este equipo. Se volvió automáticamente a la versión anterior y no se instalará de nuevo de forma automática. Motivo: {reason}"
+ "新版本 {ver} 没能在这台电脑上正常启动，已自动回到更新前的版本，之后不会再自动安装它。原因：{reason}": "La versión {ver} no pudo iniciarse correctamente en este equipo. Se volvió automáticamente a la versión anterior y no se instalará de nuevo de forma automática. Motivo: {reason}",
+ "没有检测到 Windows 语音包。请点下面的「添加语音…」安装后再回来。": "No se detectó ningún paquete de voz de Windows. Pulsa «Añadir voces…», instálalo y vuelve.",
+ "打开 fish.audio": "Abrir fish.audio",
+ "搜索音色": "Buscar voces",
+ "测速：哪个端点最快": "Prueba de velocidad: ¿qué endpoint es el más rápido?",
+ "正在测速…": "Midiendo…"
 }

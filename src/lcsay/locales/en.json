@@ -2077,5 +2077,10 @@
   "已改用不带热词的识别结果": "Replaced with the result recognised without hotwords",
   "这句没有听出内容，已从历史里隐藏": "No speech was heard in this line; it is hidden from history",
  "新版本没能启动，已自动回退": "New version failed to start, rolled back",
- "新版本 {ver} 没能在这台电脑上正常启动，已自动回到更新前的版本，之后不会再自动安装它。原因：{reason}": "Version {ver} could not start properly on this computer. LCSAY went back to the previous version and will not install it automatically again. Reason: {reason}"
+ "新版本 {ver} 没能在这台电脑上正常启动，已自动回到更新前的版本，之后不会再自动安装它。原因：{reason}": "Version {ver} could not start properly on this computer. LCSAY went back to the previous version and will not install it automatically again. Reason: {reason}",
+ "没有检测到 Windows 语音包。请点下面的「添加语音…」安装后再回来。": "No Windows voice pack detected. Click “Add voices…” below, install one, then come back.",
+ "打开 fish.audio": "Open fish.audio",
+ "搜索音色": "Browse voices",
+ "测速：哪个端点最快": "Speed test: which endpoint is fastest",
+ "正在测速…": "Testing…"
 }

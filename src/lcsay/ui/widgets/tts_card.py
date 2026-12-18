@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import threading
+import webbrowser
 
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
@@ -22,6 +23,8 @@ from .fish_favorites import FishFavorites
 
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
            ("fish", "Fish Audio（联网，自备 Key）"))
+FISH_HOME_URL = "https://fish.audio/"
+FISH_VOICES_URL = "https://fish.audio/discovery/"
 HOTKEYS_TIP = "停止朗读 {stop} · 开关同声传译 {toggle}"
 FISH_MODEL_LABELS = (("s2.1-pro-free", "s2.1-pro-free（免费，有限额）"),
                      ("s3-pro-free", "s3-pro-free（免费，有限额）"), ("s3-pro", "s3-pro（付费）"))
@@ -132,6 +135,11 @@ class TtsCard(Card):
         form.add_row("声线 ID（reference_id）",
                      _row(voices, ref, clear, self.favorites.button))
         form.add_full(_hint(voices, tr("留空用默认声线；在 fish.audio 挑好声音，把链接或 ID 贴进来。")))  # noqa: E501
+        site = QPushButton(tr("打开 fish.audio"), voices)
+        site.clicked.connect(lambda _c=False: webbrowser.open(FISH_HOME_URL))
+        find = QPushButton(tr("搜索音色"), voices)
+        find.clicked.connect(lambda _c=False: webbrowser.open(FISH_VOICES_URL))
+        form.add_full(_row(voices, site, find, -1))
         self.fish_widgets = form.widgets_since(start)
 
         start = voices.grid.count()
@@ -190,12 +198,17 @@ class TtsCard(Card):
         """下拉框重填（进页面时：语音和设备可能变过）。"""
         s = self.ctx.settings
         target = (s.speech_lang or "").split("-")[0].lower()
-        voices = [v for v in tts_voices.list_voices()
+        installed = tts_voices.list_voices()
+        voices = [v for v in installed
                   if v.lang.lower().startswith("zh" if target == "yue" else target)]
         self._fill(self.voice, tr("自动（按目标语言）"),
                    [(v.id, f"{v.name} ({v.lang})") for v in voices], s.tts_voice)
         # 一切正常时不说话，缺语音才提示
-        self.voice_help.setText("" if voices else tr("电脑里没有这种语言的语音，请先添加。"))
+        if not installed:
+            self.voice_help.setText(
+                tr("没有检测到 Windows 语音包。请点下面的「添加语音…」安装后再回来。"))
+        else:
+            self.voice_help.setText("" if voices else tr("电脑里没有这种语言的语音，请先添加。"))
         names = [d["name"] for d in tts_route.wasapi_devices("output")]
         self._outputs = list(names)
         if s.tts_output and s.tts_output not in names:

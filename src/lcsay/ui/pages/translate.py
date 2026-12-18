@@ -102,6 +102,17 @@ class TranslatePage(Page):
         self._fallback_rows = form.widgets_since(start)
         self._remote_rows += self._fallback_rows
 
+        start = form.grid.count()
+        self.speed_btn = QPushButton(tr("测速：哪个端点最快"), card)
+        self.speed_btn.clicked.connect(self._speed_test)
+        self.speed_label = QLabel("", card)
+        self.speed_label.setProperty("role", "hint")
+        self.speed_label.setWordWrap(True)
+        speed_row = hbox(self.speed_btn, 10, self.speed_label)
+        speed_row.setStretchFactor(self.speed_label, 1)
+        form.add_row("", speed_row)
+        self._remote_rows += form.widgets_since(start)
+
         self._local_rows = self._build_local_rows(form, card)
         self.body.addWidget(card)
 
@@ -215,6 +226,75 @@ class TranslatePage(Page):
             post("mt_test_done", {"engine": engine, "text": text})
 
         threading.Thread(target=work, name="mt-test", daemon=True).start()
+
+    # ---------- 端点测速 ----------
+    def _speed_candidates(self) -> list[tuple[str, str, object]]:
+        """要比的端点：当前这套、内置的 Index、免密钥的几家，以及填了密钥的 DeepL / Google。"""
+        s = self.ctx.settings
+        found: list[tuple[str, str, object]] = []
+        current = copy.copy(s)
+        found.append((str(preset_of(s.engine).get("label", s.engine)).split("（")[0],
+                      s.engine, current))
+        for engine in (ENGINE_INDEX, *FREE_ENGINES, ENGINE_DEEPL, ENGINE_GOOGLE):
+            if engine == s.engine:
+                continue
+            if engine == ENGINE_DEEPL and not s.deepl_api_key:
+                continue
+            if engine == ENGINE_GOOGLE and not s.google_api_key:
+                continue
+            other = copy.copy(s)
+            other.engine = engine
+            if engine == ENGINE_INDEX:
+                for key in ("base_url", "model", "api_key", "user_agent"):
+                    setattr(other, key, preset_of(engine).get(key, ""))
+            found.append((str(preset_of(engine).get("label", engine)).split("（")[0],
+                          engine, other))
+        return found
+
+    def _speed_test(self) -> None:
+        if self.ctx.settings.mt_local_enabled:
+            return
+        candidates = self._speed_candidates()
+        self.speed_btn.setEnabled(False)
+        self.speed_label.setText(tr("正在测速…"))
+        post = self.ctx.bridge.post
+        results: list[tuple[str, float, str]] = []
+        lock = threading.Lock()
+
+        def one(name: str, engine: str, settings: object) -> None:
+            import time
+
+            from ...mt_services import build_service
+            from ...translator import build_translator
+
+            client = None
+            t0 = time.perf_counter()
+            error = ""
+            try:
+                client = (build_service(settings) if engine in SERVICE_ENGINES
+                          else build_translator(settings))
+                client.check(8.0)  # type: ignore[attr-defined]
+            except Exception as exc:            # noqa: BLE001
+                error = str(exc)[:40] or "失败"
+            finally:
+                if client is not None:
+                    client.close()
+            with lock:
+                results.append((name, time.perf_counter() - t0, error))
+
+        def work() -> None:
+            threads = [threading.Thread(target=one, args=c, daemon=True) for c in candidates]
+            for t in threads:
+                t.start()
+            for t in threads:
+                t.join(20)
+            ok = sorted((r for r in results if not r[2]), key=lambda r: r[1])
+            bad = [r for r in results if r[2]]
+            lines = [f"{i + 1}. {n} {sec * 1000:.0f} ms" for i, (n, sec, _e) in enumerate(ok)]
+            lines += [f"× {n}：{e}" for n, _s, e in bad]
+            post("mt_speed_done", {"text": "\n".join(lines)})
+
+        threading.Thread(target=work, name="mt-speed", daemon=True).start()
 
     # ---------- 本地模型块 ----------
     def _build_local_rows(self, form: FormBuilder, parent: QWidget) -> list[QWidget]:
@@ -455,6 +535,9 @@ class TranslatePage(Page):
             result = self.test_labels.get(str(payload.get("engine")))
             if result is not None:
                 result.setText(str(payload.get("text") or ""))
+        elif name == "mt_speed_done":
+            self.speed_btn.setEnabled(True)
+            self.speed_label.setText(str(payload.get("text") or ""))
         elif name == "mt_local_done":
             self._on_mt_local_done(payload)
         elif name == "mt_local_load_done":
