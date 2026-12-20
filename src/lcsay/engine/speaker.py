@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import Any
 
 import numpy as np
@@ -81,6 +82,8 @@ class SpeakerMixin(EngineBase):
             else:
                 stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
                                         preferred_name=s.speaker_device_name)
+                self._spatial.reset()
+                stream.spatial = self._spatial      # 下混之前量左右声道（没开方位也量，几乎不花钱）
             stream.start()
         except Exception as exc:  # noqa: BLE001
             self._speaker_seg = None
@@ -157,6 +160,7 @@ class SpeakerMixin(EngineBase):
                     chunk = np.zeros_like(chunk)    # 时间轴不变，下游当静音
             else:
                 self._speaker_gate.reset()
+            chunk = self._spatial_filter(chunk, rms)
         # 只听某个程序时本来就录不到自己放的声音，不用挖掉
         if (not self._speaker_only and chunk is not None
                 and (self.player.suppressing or self.tts.suppressing_speaker)):
@@ -187,6 +191,31 @@ class SpeakerMixin(EngineBase):
             except Exception as exc:  # noqa: BLE001
                 log.info("投递扬声器通道段失败：%s", exc)
 
+    def _spatial_filter(self, chunk: np.ndarray, rms: float) -> np.ndarray:
+        """空间音频：太远的声音当静音；正在说话时隔一会儿告诉字幕现在声音在哪边。
+
+        远近用左右声道合起来的电平（回环原始电平，不受上面音量阈值影响）判，
+        带保持时间的门（`MicGate`），一句话中间远处的人偶尔轻一下不会被切碎。
+        """
+        s = self.settings()
+        if not (getattr(s, "spatial_far_skip", False) or getattr(s, "spatial_mark", False)):
+            self._far_gate.reset()
+            return chunk
+        if getattr(s, "spatial_far_skip", False):
+            dur_ms = chunk.size * 1000.0 / TARGET_SR
+            if not self._far_gate.passes(rms, float(s.spatial_far_db), dur_ms):
+                return np.zeros_like(chunk)
+        else:
+            self._far_gate.reset()
+        now = time.monotonic()
+        if getattr(s, "spatial_mark", False) and now - self._spatial_at >= 0.4:
+            info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
+            if info is not None:
+                self._spatial_at = now
+                self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
+                                              "db": round(info.level_db, 1), "line": 0})
+        return chunk
+
     def _on_speaker_partial(self, stable: str, tentative: str) -> None:
         """滚动解码的中间结果：窗口只画「已经确定」的那部分。"""
         if not getattr(self, "_speaker_show", True):
@@ -211,12 +240,56 @@ class SpeakerMixin(EngineBase):
         extra = self._record("speaker", text, audio) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
+        self._emit_final_spatial(extra)
         if not text:
             return
         stt_ms = float(infer_ms or 0.0)
         self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
                           "infer_ms": round(stt_ms)})
         self.feed_sentence(text, stt_ms or None, channel="speaker", **extra)
+
+    def _emit_final_spatial(self, extra: dict) -> None:
+        """一句定稿：把这一句的方位（整句按能量加权）发给字幕，并让下一句重新量。"""
+        s = self.settings()
+        info = self._spatial.take(float(getattr(s, "spatial_near_db", -32)),
+                                  float(getattr(s, "spatial_far_db", -46)))
+        if info is None or not getattr(s, "spatial_mark", False):
+            return
+        self._spatial_at = time.monotonic()
+        self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
+                                      "db": round(info.level_db, 1),
+                                      "line": int(extra.get("meta", {}).get("line", 0) or 0),
+                                      "final": True})
+        if getattr(s, "spatial_read_name", False) and info.dist != "far":
+            self._guess_name_async(info.pan, int(extra.get("meta", {}).get("line", 0) or 0))
+
+    def _guess_name_async(self, pan: float, line: int) -> None:
+        """试验：按声音方向去屏幕上认名牌。OCR 要几百毫秒，放后台线程，认不出就什么都不发。"""
+        if self._ocr_engine is None or getattr(self, "_name_busy", False):
+            return                                  # 没装 / 没加载图像识别，或上一次还没认完
+        try:
+            roster = list(self.journal.roster.room().players)
+        except Exception:  # noqa: BLE001
+            roster = []
+        if not roster:
+            return
+        self._name_busy = True
+
+        def work() -> None:
+            try:
+                from ..screen import grab
+                from ..vision_name import NameReader
+
+                reader = NameReader(lambda: self._ocr_engine, grab)
+                name = reader.identify(pan, roster)
+                if name:
+                    self.emit("speaker_name_guess", {"name": name, "line": line})
+            except Exception as exc:  # noqa: BLE001
+                log.info("认名牌失败：%s", exc)
+            finally:
+                self._name_busy = False
+
+        threading.Thread(target=work, name="name-reader", daemon=True).start()
 
     def _start_live_speaker(self, s: Any, rolling: Any) -> None:
         """边说边认人：开了说话人识别、字幕又在滚动时，先猜是谁、盯着中途换人。"""

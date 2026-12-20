@@ -224,6 +224,13 @@ class SpeakerPage(Page):
         form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
                    on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_locked"))
         form.hint("独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。")  # noqa: E501
+        form.check("spatial_mark", "标出声音方位（◀ ▶，VRChat 混音带左右声像）",
+                   on_change=lambda _on: self.ctx.settings_changed.emit("spatial_mark"))
+        form.hint("字幕前面按声音在你左边还是右边画箭头，远处的加括号；多人同时说话时标的是最响的那个。")
+        form.check("spatial_far_skip", "声音太远就不识别（省算力，少认碎话）")
+        form.spin("spatial_far_db", "「远」的电平线", -90, -10, 2, unit="dB")
+        form.spin("spatial_near_db", "「近」的电平线", -80, 0, 2, unit="dB")
+        form.check("spatial_read_name", "试验：按声音方向去屏幕上认名牌（需要 VRChat 窗口可见）")
         self.subtitle_rows = form.widgets_since(start)
 
     def _show_view_rows(self) -> None:

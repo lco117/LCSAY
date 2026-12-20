@@ -82,6 +82,11 @@ def feed_pin(window: PinWindow | PinFeed, name: str, payload: object,
     elif name == "speaker_provisional":
         number = int(data.get("number") or 0)
         window.set_provisional(label_of(data) if number else "", person_color(number))
+    elif name == "speaker_spatial":
+        window.set_spatial(float(data.get("pan") or 0.0), str(data.get("dist") or ""),
+                           int(data.get("line") or 0))
+    elif name == "speaker_name_guess":
+        window.set_name_guess(str(data.get("name") or ""), int(data.get("line") or 0))
     elif name == "speaker_source":
         window.add_source(str(data.get("text") or ""), int(data.get("line") or 0))
     elif name == "speaker_caption":

@@ -26,6 +26,7 @@ from ..partial import PartialTranslator
 from ..playback import Player
 from ..router import ChannelRouter
 from ..silence_trim import SilenceTrimmer
+from ..spatial import SpatialTracker
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
@@ -100,6 +101,10 @@ class EngineBase:
     _last_level_ts: float
     _gate: MicGate
     _speaker_gate: MicGate
+    _far_gate: MicGate
+    _spatial: SpatialTracker
+    _spatial_at: float
+    _name_busy: bool
     speaker_rms: float
     level: float
     rms: float

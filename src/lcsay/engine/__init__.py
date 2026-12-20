@@ -45,6 +45,7 @@ from ..playback import Player
 from ..plugin_services import PluginServices
 from ..plugins import PluginHost
 from ..router import ChannelRouter
+from ..spatial import SpatialTracker
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
@@ -215,6 +216,10 @@ class Engine(
         self._last_level_ts = 0.0
         self._gate = MicGate()
         self._speaker_gate = MicGate()
+        self._far_gate = MicGate()
+        self._spatial = SpatialTracker()
+        self._name_busy = False
+        self._spatial_at = 0.0                  # 上一次发实时方位的时刻
         self.speaker_rms = 0.0                  # 扬声器通道最近一块的电平，给界面的条用
         self.level = 0.0
         self.rms = 0.0

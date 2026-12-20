@@ -2182,5 +2182,11 @@
   "实时上屏最短间隔": "Live bubble minimum interval",
   "越小越跟手；VRChat 发得太密会吞掉一部分，一般 0.8～1.2 秒合适。": "Smaller feels more instant; VRChat drops updates that come too fast. 0.8–1.2 s is usually right.",
   "电脑内存快用完了：已暂停边说边翻和实时上屏，请关掉不用的程序": "Your computer is almost out of memory: translate-while-speaking and the live bubble are paused. Please close programs you don't need.",
-  "内存缓过来了，边说边翻和实时上屏已恢复": "Memory is back to normal; translate-while-speaking and the live bubble are resumed."
+  "内存缓过来了，边说边翻和实时上屏已恢复": "Memory is back to normal; translate-while-speaking and the live bubble are resumed.",
+ "标出声音方位（◀ ▶，VRChat 混音带左右声像）": "Mark where the sound comes from (◀ ▶, from VRChat's stereo mix)",
+ "字幕前面按声音在你左边还是右边画箭头，远处的加括号；多人同时说话时标的是最响的那个。": "Arrows before the caption show whether the voice is on your left or right; far voices get brackets. With several speakers it marks the loudest one.",
+ "声音太远就不识别（省算力，少认碎话）": "Skip recognition when the voice is too far (saves CPU, fewer junk lines)",
+ "「远」的电平线": "“Far” level line",
+ "「近」的电平线": "“Near” level line",
+ "试验：按声音方向去屏幕上认名牌（需要 VRChat 窗口可见）": "Experimental: read the name tag on screen in the voice's direction (VRChat window must be visible)"
 }

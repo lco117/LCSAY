@@ -22,6 +22,7 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QToolButton, QWidget
 
 from ..i18n import tr
 from ..pin_model import Row, stamp
+from ..spatial import arrow as spatial_arrow
 from . import icons
 from .context import AppContext
 from .pin_window import PinFeed
@@ -49,7 +50,7 @@ ANIM_MS = 16                   # 字幕滑动动画的帧间隔
 JUMP_LOG_PX = 40               # 某块一帧里移动超过这么多像素就记一行日志（只记数字）
 JUMP_LOG_EVERY_S = 2.0         # 日志最多这么久记一行，免得刷屏
 _KEYS = ("speaker_view", "speaker_pin", "speaker_preview", "speaker_show_name",
-         "speaker_show_lang")
+         "speaker_show_lang", "spatial_mark")
 
 
 def hold_for(text: str, base: float) -> float:
@@ -96,7 +97,7 @@ class SubtitleStore(QObject):
 
     def entries(self, show_source: bool, lines: int, hold_s: float,
                 show_time: bool = False, show_name: bool = True,
-                show_lang: bool = False) -> list[Entry]:
+                show_lang: bool = False, show_spatial: bool = False) -> list[Entry]:
         """现在该显示的句子，旧的在前，最多 `lines` 句。"""
         now = self.clock()
         out: list[Entry] = []
@@ -130,6 +131,8 @@ class SubtitleStore(QObject):
                 name = row.speaker if show_name or row.mine else ""
                 if show_lang:                   # 说话人前面标这句是什么语言
                     name = " ".join(x for x in (lang_tag(row.src or text), name) if x)
+                if show_spatial and row.pan is not None and not row.mine:
+                    name = " ".join(x for x in (spatial_arrow(row.pan, row.dist), name) if x)
                 out.append(Entry(text, extra, name, row.speaker_color,
                                  stamp(row.ts) if show_time else "", guess,
                                  where if guess else "", row.uid,
@@ -553,7 +556,7 @@ class SubtitleController(QObject):
             return []
         entries = self.store.entries(s.subtitle_show_source, s.subtitle_lines,
                                      s.subtitle_hold_s, s.subtitle_show_time, s.speaker_show_name,
-                                     s.speaker_show_lang)
+                                     s.speaker_show_lang, bool(s.spatial_mark))
         if not entries and self.clock() - self._since < PLACEHOLDER_S:
             return [Entry(tr("扬声器字幕显示在这里，等对方说话…"))]
         return entries

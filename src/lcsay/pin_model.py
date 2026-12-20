@@ -114,6 +114,9 @@ class Row:
     guess: str = ""
     #: 我自己说的（麦克风那一路）：关了「显示说话人」也标出来，免得和对方的混在一起
     mine: bool = False
+    #: 空间音频：这句话的声像（-1 左 … +1 右，None = 没量到）与远近档（near / mid / far）
+    pan: float | None = None
+    dist: str = ""
 
     def shown(self) -> tuple[str, str, str, str]:
         """(原文, 原文注音行, 译文, 译文注音行)；同行排版时注音并进正文。"""
