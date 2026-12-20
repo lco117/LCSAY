@@ -13,6 +13,8 @@ import os
 import socket
 import socketserver
 import threading
+import time
+import urllib.request
 from collections.abc import Callable
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from typing import Any
@@ -139,3 +141,115 @@ class QueryService:
         self._http.shutdown()
         self._http.server_close()
         self._serve.join(timeout=2.0)
+
+
+# ---------- 主动问 VRChat：现在到底是不是静音 ----------
+#
+# 只靠 VRChat 推送有个缺口：软件比游戏晚开、或者游戏还没推过，就一直不知道当前状态。
+# VRChat 自己也广播一个 OSCQuery 服务（名字以 VRChat-Client- 开头），
+# 直接 GET 它的 /avatar/parameters/MuteSelf 就能读到现值。
+
+VRCHAT_PREFIX = "VRChat-Client-"
+FIND_SECONDS = 1.5          # 每次找 VRChat 服务等多久
+FIND_EVERY = 5.0            # 还没找到时隔多久再找
+CHECK_EVERY = 30.0          # 找到之后隔多久再对一次
+HTTP_TIMEOUT = 2.0
+
+
+def parse_mute(body: dict) -> bool | None:
+    """OSCQuery 节点里的现值：`{"VALUE": [true]}`。读不出来返回 None。"""
+    value = body.get("VALUE")
+    if isinstance(value, list) and value and isinstance(value[0], (bool, int, float)):
+        return bool(value[0])
+    return None
+
+
+def read_mute(port: int, timeout: float = HTTP_TIMEOUT) -> bool | None:
+    url = f"http://{HOST}:{int(port)}/avatar/parameters/MuteSelf?VALUE"
+    try:
+        opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))   # 本机回环不走代理
+        with opener.open(url, timeout=timeout) as resp:
+            return parse_mute(json.loads(resp.read().decode("utf-8", "replace")))
+    except (OSError, ValueError):
+        return None
+
+
+def find_vrchat_ports(seconds: float = FIND_SECONDS) -> list[int]:
+    """用 mDNS 找 VRChat 的 OSCQuery HTTP 端口。没装 / 没找到返回空列表。"""
+    try:
+        from zeroconf import ServiceBrowser, ServiceListener, Zeroconf
+    except ImportError:
+        return []
+    kind = "_oscjson._tcp.local."
+    names: list[str] = []
+
+    class _Seen(ServiceListener):
+        def add_service(self, zc: Any, type_: str, name: str) -> None:
+            if name.startswith(VRCHAT_PREFIX):
+                names.append(name)
+
+        def update_service(self, *_a: Any) -> None:
+            pass
+
+        def remove_service(self, *_a: Any) -> None:
+            pass
+
+    zc = Zeroconf()
+    try:
+        browser = ServiceBrowser(zc, kind, _Seen())
+        time.sleep(max(0.2, seconds))
+        browser.cancel()
+        ports = []
+        for name in names:
+            info = zc.get_service_info(kind, name, timeout=1000)
+            if info is not None and info.port:
+                ports.append(int(info.port))
+        return ports
+    finally:
+        zc.close()
+
+
+class MutePoller:
+    """后台线程：问 VRChat 现在是否静音，有变化（含第一次读到）就 `on_value(muted)`。
+
+    没找到游戏时每 5 秒再找；找到之后每 30 秒对一次，读失败就回到「重新找」。
+    """
+
+    def __init__(self, on_value: Callable[[bool], None]) -> None:
+        self._on_value = on_value
+        self._stop = threading.Event()
+        self._last: bool | None = None
+        self._port = 0
+        self._thread = threading.Thread(target=self._run, name="oscquery-mute", daemon=True)
+        self._thread.start()
+
+    def _run(self) -> None:
+        while not self._stop.is_set():
+            try:
+                wait = self._once()
+            except Exception as exc:  # noqa: BLE001 - 这条线只是兜底，出错不能影响主程序
+                log.info("读 VRChat 静音状态失败：%s", exc)
+                self._port = 0
+                wait = FIND_EVERY
+            self._stop.wait(wait)
+
+    def _once(self) -> float:
+        if not self._port:
+            for port in find_vrchat_ports():
+                if read_mute(port) is not None:
+                    self._port = port
+                    break
+            if not self._port:
+                return FIND_EVERY
+        muted = read_mute(self._port)
+        if muted is None:
+            self._port = 0                      # 游戏关了或换了端口：下一轮重新找
+            return FIND_EVERY
+        if muted != self._last and not self._stop.is_set():
+            self._last = muted
+            log.info("读到 VRChat 当前静音状态：%s", "静音" if muted else "开麦")
+            self._on_value(muted)
+        return CHECK_EVERY
+
+    def close(self) -> None:
+        self._stop.set()

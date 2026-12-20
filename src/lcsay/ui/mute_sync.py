@@ -19,7 +19,7 @@ from .context import AppContext
 
 if TYPE_CHECKING:
     from ..osc_in import MuteListener
-    from ..oscquery import QueryService
+    from ..oscquery import MutePoller, QueryService
     from ..plugins import PluginHost
 
 log = logging.getLogger("ui.mute")
@@ -39,6 +39,7 @@ class MuteSyncController(QObject):
         self.started = False
         self.listener: MuteListener | None = None
         self.query: QueryService | None = None
+        self.poller: MutePoller | None = None
         self._key: tuple[bool, int] = (False, 0)    # 现在按哪套设置开着：(自动端口, 固定端口)
         self.note = ""
         self._how = ""                          # 端口是怎么开的 / 为什么没开起来
@@ -75,6 +76,9 @@ class MuteSyncController(QObject):
         return getattr(self.ctx.engine, "plugins", None)
 
     def _close(self) -> None:
+        poller, self.poller = self.poller, None
+        if poller is not None:
+            poller.close()
         query, self.query = self.query, None
         if query is not None:
             query.close()
@@ -104,7 +108,21 @@ class MuteSyncController(QObject):
         key = (bool(s.osc_query), int(s.osc_listen_port))
         if self.listener is None or self._key != key:
             self._reopen(key)
+        self._watch(mute)
         self._set_note(self._how if mute else "")     # 只有插件在听：静音联动那行不用写
+
+    def _watch(self, mute: bool) -> None:
+        """静音联动开着时，主动问游戏现在是否静音（软件比游戏晚开时靠这个拿到初始状态）。"""
+        if not mute:
+            poller, self.poller = self.poller, None
+            if poller is not None:
+                poller.close()
+            return
+        if self.poller is None and self.listener is not None:
+            from ..oscquery import MutePoller
+
+            post = self.ctx.bridge.post
+            self.poller = MutePoller(lambda muted: post("mute_self", {"muted": muted}))
 
     def _fail(self, message: str) -> None:
         self._how = message
