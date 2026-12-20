@@ -184,8 +184,11 @@ def _hf_hub_dirs() -> list[Path]:
         homes.append(Path(os.environ["USERPROFILE"]))
     for home in homes:
         out.append(home / ".cache" / "huggingface" / "hub")
-    seen: set[str] = set()
-    return [p for p in out if not (str(p).lower() in seen or seen.add(str(p).lower()))]
+    unique: list[Path] = []
+    for path in out:
+        if str(path).lower() not in {str(p).lower() for p in unique}:
+            unique.append(path)
+    return unique
 
 
 def qwen3_path() -> Path | None:
