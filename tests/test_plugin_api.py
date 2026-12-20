@@ -190,6 +190,8 @@ def test_osc_out_really_sends_and_protects_the_chatbox(load):
         with pytest.raises(ValueError):
             api.osc_send("/a", {"x": 1})
         assert not all(api.osc_send("/a", 1) for _ in range(100))      # 限频
+        assert api.osc_send("/chatbox/typing", True)                   # 只有“正在输入”放行
+        assert all(api.osc_send("/tracking/trackers/1/position", [0.0, 1.0, 0.0]) for _ in range(100))
     finally:
         server.shutdown()
         server.server_close()

@@ -201,6 +201,7 @@ class PluginApi:
         self._osc: list[tuple[str, Callable[[str, Any], None]]] = []
         self._hotkeys: list[Hotkey] = []
         self._osc_rate = Bucket(30, 60)
+        self._track_rate = Bucket(120, 240)      # /tracking/*：姿势要连续发，单独给大一点
         self._talk_rate = Bucket(0.5, 5)
         self._translate_rate = Bucket(2, 10)
         self._bubble: tuple[str, float] | None = None
@@ -251,10 +252,11 @@ class PluginApi:
         self._host.osc_changed(self.id)
 
     # 发给 VRChat。值是布尔 / 整数 / 小数 / 文字或列表；每秒最多约 30 条，超了返回 False。
-    # /chatbox 不能发，气泡用 say() 或 show_bubble()
+    # /chatbox 不能发（只有 /chatbox/typing 这个“正在输入”指示可以），气泡用 say() 或 show_bubble()
     def osc_send(self, address: str, value: Any) -> bool:
         self._need("osc_send")
-        if self._closed or not self._osc_rate.take():
+        bucket = self._track_rate if address.lower().startswith("/tracking/") else self._osc_rate
+        if self._closed or not bucket.take():
             return False
         return self._host.osc_out.send(address, value)
 

@@ -95,7 +95,8 @@ api.osc_send("/avatar/parameters/Smile", True)
 - VRChat 只在值变化时发，所以刚载入时没有当前值。
 - 小数变得太快、插件来不及处理时，只给最新的；布尔和整数一条不少。
 - 发送每秒约 30 条，一口气最多 60 条，超了返回 `False`。返回 `True` 只表示发出去了，不代表 VRChat 收到了。
-- `/chatbox` 不能发，会抛 `ValueError`。
+- `/chatbox` 不能发，会抛 `ValueError`；只有 `/chatbox/typing`（“正在输入”的指示，布尔）可以。
+- `/tracking/...`（OSC 追踪器、眼动）单独限速：每秒约 120 条，一口气最多 240 条。
 - 用 `/input/...` 模拟移动时，记得发 `0` 松开，`unregister()` 里也要发。
 
 ## 输出 ★

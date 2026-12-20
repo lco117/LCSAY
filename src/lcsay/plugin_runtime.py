@@ -155,7 +155,7 @@ def check_address(address: str, pattern: bool = False) -> str:
 
 
 class OscOut:
-    """往 VRChat 发 OSC。聊天框归翻译管，这里不让碰。"""
+    """往 VRChat 发 OSC。聊天框归翻译管，这里不让碰（“正在输入”指示 /chatbox/typing 除外）。"""
 
     def __init__(self, target: Callable[[], tuple[str, int]]) -> None:
         self._target = target
@@ -165,7 +165,7 @@ class OscOut:
 
     def send(self, address: str, value: Any) -> bool:
         check_address(address)
-        if (address.lower() + "/").startswith("/chatbox/"):
+        if (address.lower() + "/").startswith("/chatbox/") and address.lower() != "/chatbox/typing":
             raise ValueError("气泡请用 show_bubble() 或 say()，不能直接发 /chatbox")
         for item in value if isinstance(value, (list, tuple)) else (value,):
             if not isinstance(item, (bool, int, float, str)):
