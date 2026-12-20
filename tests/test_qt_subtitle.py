@@ -244,10 +244,12 @@ def test_live_caption_keeps_the_guess_apart_from_the_confirmed_text():
     store.feed.update_caption("今天天气不错，", "我们走吧")        # 猜的在变：要刷新
     assert row.guess == "我们走吧"
     entry = store.entries(show_source=True, lines=3, hold_s=6.0)[-1]
-    assert (entry.text, entry.guess, entry.guess_of) == ("今天天气不错，", "我们走吧", "text")
+    # 还没有译文时原文按「原文」的样子画（extra：小、淡色），译文来了再出大字
+    assert (entry.text, entry.extra, entry.guess, entry.guess_of) == (
+        "", "今天天气不错，", "我们走吧", "extra")
     store.feed.update_caption("", "还没定的")                       # 一个字都没定：整行是猜的
     entry = store.entries(show_source=True, lines=3, hold_s=6.0)[-1]
-    assert (entry.text, entry.guess) == ("", "还没定的")
+    assert (entry.text, entry.extra, entry.guess) == ("", "", "还没定的")
     store.feed.update_caption("今天天气不错，", "")
     store.feed.finish_caption("今天天气不错，我们走吧")
     assert store.feed.rows[0].guess == "" and store.feed.rows[0].kind == "normal"

@@ -21,11 +21,19 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import board, fish_favorites, scenes, soundpad
+from . import board, chunking, fish_favorites, scenes, soundpad
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
-from .styles import NO_STYLE, format_custom, is_known, parse_custom, style_line
+from .styles import (
+    NO_STYLE,
+    format_custom,
+    format_tones,
+    is_known,
+    parse_custom,
+    parse_tones,
+    style_line,
+)
 from .vr import shortcuts as vr_shortcut_table
 
 log = logging.getLogger("settings")
@@ -648,6 +656,7 @@ class Settings:
     # 译文输出风格（见 styles.py）；只有大模型端点生效，见 active_style
     output_style: str = NO_STYLE
     custom_styles: str = ""              # 自定义风格：一行一个 `名称=一句话说明`
+    custom_style_tones: str = ""         # 自定义风格的朗读语气（Fish）：一行一个 `名称=生气,叹气`
     timeout_s: float = 12.0
     # DeepL / Google 的密钥分开存：切引擎时上面那个 api_key 会被预设覆盖，这两个不动
     deepl_api_key: str = ""
@@ -662,8 +671,8 @@ class Settings:
     cache_size: int = 512
     concurrency: int = 2                 # 翻译并发 worker 数
     batch_sentences: int = 3             # 一条 chatbox 里最多几句
-    merge_below_chars: int = 50          # 上一条短于这个字数就接着往上长
-    min_interval_s: float = 3.5          # chatbox 单条最短停留
+    merge_below_chars: int = 70          # 上一条短于这个字数就接着往上长
+    min_interval_s: float = 3.0          # chatbox 单条最短停留（长句往 page_hold_s 靠）
     partial_translate: bool = False       # 边说边翻：半句先翻出来，说完用整句覆盖
 
     # ---- 第二路：扬声器通道（扬声器回环）----
@@ -684,7 +693,7 @@ class Settings:
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     # 实时字幕开着时（默认）这个值就是定稿静音；以前误用了麦克风那份 500 ms，
     # 嘈杂环境里话说到一半停顿就被切开。
-    speaker_vad_silence_ms: int = 700
+    speaker_vad_silence_ms: int = 200
     # 扬声器通道的音量阈值：低于它的声音当静音（挡背景音乐、底噪）。-100 = 不过滤，同麦克风。
     speaker_gate_db: int = -100
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
@@ -721,6 +730,15 @@ class Settings:
     subtitle_show_time: bool = False
     speaker_show_name: bool = False        # 字幕 / 聊天窗口里标不标说话人
     speaker_show_mic: bool = False         # 麦克风识别出的话也显示进字幕 / 聊天窗口
+    speaker_pin_color_text: bool = True    # 扬声器窗口里文字用说话人的颜色
+    speaker_show_lang: bool = True         # 说话人前面标这句是什么语言（EN / CN / JP …）
+    speaker_embed: str = "zhen"           # 声纹模型：zh 中文 | zhen 中英通用 | en 英文专用
+    speaker_embed_prompt: bool = False    # 老用户升级后提示一次「换成中英通用」
+    speaker_caution: str = "safe"        # safe = 宁可漏标 | more = 多标一点
+    speaker_new_after: int = 3            # 新声音至少攒够几句清楚的话才编号
+    speaker_live_id: bool = True           # 句子没说完就先猜是谁（暂定标签）；要先开说话人识别
+    speaker_live_split: bool = True        # 说着说着换了人，就在换人处把字幕切成两句
+    subtitle_color_by_speaker: bool = True  # 字幕文字用说话人的颜色（声音3绿，它说的话也绿）
     subtitle_show_source: bool = True      # 原文 + 译文
     subtitle_lines: int = 3                # 同时显示几句
     subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）
@@ -735,6 +753,7 @@ class Settings:
     # 每次启动一个会话：文字默认记；每句的录音与认人默认关。
     history_enabled: bool = True
     history_audio: bool = False
+    history_audio_self: bool = True      # 保存录音时，也存我自己（麦克风）的声音
     record_consent: bool = False           # 点过「我已了解」才真的录，见 ui/consent.py
     voiceprint_consent: bool = False       # 认人同理：它会存别人的声音样本
     history_keep_days: int = 30            # 录音保留天数，0 = 永久
@@ -748,7 +767,7 @@ class Settings:
     speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
     speaker_id_all: bool = True            # 太短的、多人混在一起的句子也切开、也标
     vrchat_roster_enabled: bool = False    # 只读本机 VRChat 日志拿房间名单和世界名
-    vrchat_events_enabled: bool = False    # 另外把别人进出房间记进会话历史（导出时不带）
+    vrchat_events_enabled: bool = True     # 开着房间名单就一并把别人进出记进会话历史（导出时不带）
 
     # ---- 桌宠 ----
     pet_enabled: bool = False
@@ -828,7 +847,11 @@ class Settings:
     osc_query: bool = True
     # 把「在听 / 翻译中 / 发出去了」这些状态发给模型（参数 LCSAY_State），默认关
     osc_avatar_state: bool = False
-    play_sound: bool = False
+    play_sound: bool = False             # 旧版开关，只留给迁移用（VRChat 没有气泡提示音）
+    send_sound: bool = False             # 气泡发出去时本机放一声提示音
+    send_sound_file: str = ""            # 导入的提示音文件，空 = 内置的小「啵」
+    send_sound_volume: float = 0.5
+    send_sound_cable: bool = False       # 同时送进 VB-CABLE，让别人在 VRChat 里也听得到
     clipboard_enabled: bool = False
     clipboard_mode: str = "translation"      # translation | source | both
     clipboard_auto_paste: bool = False        # 写完后自动 Ctrl+V 到前台窗口
@@ -878,9 +901,12 @@ class Settings:
     vr_pet_size: float = 0.25           # 米（它本身的宽度，气泡不算）
     vr_pet_x: float = 0.45              # 米，往右为正
     vr_pet_drop: float = 0.2            # 米，低于视线中心
-    chunk_limit: int = 140               # chatbox 单条字符上限（VRChat 硬限 144）
+    chunk_limit: int = 144               # chatbox 单条字符上限（VRChat 硬限 144）
+    osc_prefix: str = ""                 # 旧版的前缀：迁移时并进 bubble_template 后清空
+    osc_suffix: str = ""                 # 旧版的后缀：同上
+    bubble_template: str = ""            # 自定义气泡模板，{译文} {原文}…；空 = 按上面的按钮
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
-    page_hold_s: float = 8.0             # 长条气泡停几秒；短的按长度缩到 3 秒
+    page_hold_s: float = 5.0             # 长条气泡停几秒；短的按长度缩到最短停留（默认 3 秒）
     #: 关掉 = 我说的话不翻译，识别到什么发什么（扬声器通道、屏幕翻译不受影响）
     translate_enabled: bool = True
     show_source: bool = True             # 显示「译文 (原文)」
@@ -949,7 +975,9 @@ class Settings:
     #   4 = 热词表默认关闭：旧默认是开，表里没写过词的跟一次新默认。
     #   7 = 扬声器通道默认改成屏幕字幕（所有人切一次）、默认三句；边听边翻有了自己的开关。
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
-    config_version: int = 9
+    #   10 = 默认值换新：扬声器句界静音 700→200 ms、气泡停留 3.5~8→3~5 秒、短句并条 50→70 字、
+    #        单条上限 140→144 字。还停在旧默认的跟一次，自己改过的不动。
+    config_version: int = 12
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1050,6 +1078,33 @@ class Settings:
             if obj.speaker_vad_silence_ms == 450:
                 obj.speaker_vad_silence_ms = 700
             obj.config_version = 9
+        if version < 10:
+            for name, was, now in (
+                    ("speaker_vad_silence_ms", 700, 200), ("merge_below_chars", 50, 70),
+                    ("chunk_limit", 140, 144), ("min_interval_s", 3.5, 3.0),
+                    ("page_hold_s", 8.0, 5.0)):
+                if getattr(obj, name) == was:
+                    setattr(obj, name, now)
+            obj.config_version = 10
+        if version < 11:
+            # 前缀 / 后缀并进模板；VRChat 自带提示音其实不存在，改成本机放的
+            if obj.osc_prefix or obj.osc_suffix:
+                preset = chunking.preset_template(obj.translate_enabled, obj.show_source,
+                                                  obj.source_first)
+                obj.bubble_template = chunking.clean_template(
+                    f"{obj.osc_prefix}{preset}{obj.osc_suffix}")
+                obj.osc_prefix = obj.osc_suffix = ""
+            if obj.play_sound:
+                obj.send_sound = True
+            if obj.vrchat_roster_enabled:         # 开着房间名单的人，进出记录默认也记
+                obj.vrchat_events_enabled = True
+            obj.config_version = 11
+        if version < 12:
+            # 声纹模型可选：开着识别的老用户保持原来的中文版，另外提示一次可以换
+            if obj.speaker_id_enabled:
+                obj.speaker_embed = "zh"
+                obj.speaker_embed_prompt = True
+            obj.config_version = 12
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
@@ -1140,6 +1195,11 @@ class Settings:
         self.custom_styles = format_custom(parse_custom(self.custom_styles))
         if not is_known(self.output_style, self.custom_styles):
             self.output_style = NO_STYLE
+        if not isinstance(self.custom_style_tones, str):
+            self.custom_style_tones = ""
+        known = parse_custom(self.custom_styles)        # 风格删了，它的语气跟着丢
+        self.custom_style_tones = format_tones(
+            {k: v for k, v in parse_tones(self.custom_style_tones).items() if k in known})
         if not isinstance(self.custom_langs, str):
             self.custom_langs = ""
         refresh_languages(self.custom_langs)
@@ -1156,6 +1216,11 @@ class Settings:
         self.batch_sentences = _clamp(self.batch_sentences, 1, 5)
         self.merge_below_chars = _clamp(self.merge_below_chars, 0, 200)
         self.chunk_limit = _clamp(self.chunk_limit, 20, 144)
+        self.osc_prefix = str(self.osc_prefix or "").replace("\n", " ")[:12]
+        self.osc_suffix = str(self.osc_suffix or "").replace("\n", " ")[:12]
+        self.bubble_template = chunking.clean_template(self.bubble_template)
+        self.send_sound_file = str(self.send_sound_file or "")
+        self.send_sound_volume = _clampf(self.send_sound_volume, 0.05, 1.0)
         self.page_max = _clamp(self.page_max, 1, 40)
         self.page_hold_s = _clampf(self.page_hold_s, 3.0, 30.0)
         self.min_interval_s = _clampf(self.min_interval_s, 0.5, 30.0)
@@ -1252,6 +1317,11 @@ class Settings:
         if not isinstance(self.ocr_region, str):
             self.ocr_region = ""
         self.speaker_vad_silence_ms = _clamp(self.speaker_vad_silence_ms, 200, 2000)
+        if self.speaker_embed not in ("zh", "zhen", "en"):
+            self.speaker_embed = "zhen"
+        if self.speaker_caution not in ("safe", "more"):
+            self.speaker_caution = "safe"
+        self.speaker_new_after = _clamp(self.speaker_new_after, 1, 10)
         self.speaker_gate_db = _clamp(self.speaker_gate_db, -100, 0)
         self.mic_gate_db = _clamp(self.mic_gate_db, -100, 0)
         self.ocr_pin_x = _clamp(self.ocr_pin_x, -10000, 10000)
@@ -1421,6 +1491,11 @@ class Settings:
                 or self.second_target_lang == self.target_lang):
             return ""
         return self.second_target_lang
+
+    @property
+    def saves_self_audio(self) -> bool:
+        """我自己（麦克风）说的话也存录音：总开关开着，并且单独的这一项没关。"""
+        return self.saves_audio and self.history_audio_self
 
     @property
     def saves_audio(self) -> bool:
