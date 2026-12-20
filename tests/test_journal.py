@@ -63,7 +63,8 @@ def test_audio_off_by_default_and_mic_never_identified(tmp_path):
 
 
 def test_speaker_lines_are_labelled_and_multi_lines_split(tmp_path):
-    journal, _settings, events, fake = make(tmp_path, history_audio=True, speaker_id_enabled=True)
+    journal, _settings, events, fake = make(tmp_path, history_audio=True, speaker_id_enabled=True,
+                                            speaker_new_after=2)     # 默认攒够 3 句才编号
     journal.line("speaker", "一", speech())
     journal.line("speaker", "二", speech())
     assert journal.wait_idle()
