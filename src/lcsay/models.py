@@ -170,6 +170,24 @@ def expected_sha256(mirror: dict, opener) -> str:
         return ""
 
 
+def _hf_hub_dirs() -> list[Path]:
+    """HuggingFace 缓存可能在的几个地方：环境变量指定的、用户目录下默认的（两种取法都试）。"""
+    out: list[Path] = []
+    for raw in (os.environ.get("HUGGINGFACE_HUB_CACHE"),
+                os.path.join(os.environ["HF_HOME"], "hub") if os.environ.get("HF_HOME") else "",
+                os.path.join(os.environ["XDG_CACHE_HOME"], "huggingface", "hub")
+                if os.environ.get("XDG_CACHE_HOME") else ""):
+        if raw:
+            out.append(Path(raw))
+    homes = [Path.home()]
+    if os.environ.get("USERPROFILE"):
+        homes.append(Path(os.environ["USERPROFILE"]))
+    for home in homes:
+        out.append(home / ".cache" / "huggingface" / "hub")
+    seen: set[str] = set()
+    return [p for p in out if not (str(p).lower() in seen or seen.add(str(p).lower()))]
+
+
 def qwen3_path() -> Path | None:
     """找现成的 GGUF：数据目录 -> 项目 models/ -> HuggingFace 缓存。"""
     import glob
@@ -180,8 +198,8 @@ def qwen3_path() -> Path | None:
     candidates = [
         Path.cwd() / "models" / QWEN3_FILE,
         Path(__file__).resolve().parents[2] / "models" / QWEN3_FILE,
-        Path.home() / ".cache" / "huggingface" / "hub"
-        / "models--handy-computer--Qwen3-ASR-0.6B-gguf" / "snapshots" / "*" / QWEN3_FILE,
+        *(root / "models--handy-computer--Qwen3-ASR-0.6B-gguf" / "snapshots" / "*" / QWEN3_FILE
+          for root in _hf_hub_dirs()),
     ]
     for item in candidates:
         hits = (sorted(glob.glob(str(item))) if "*" in str(item)

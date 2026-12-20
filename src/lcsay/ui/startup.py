@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+from pathlib import Path
 
 from PySide6.QtCore import QObject, QTimer
 
@@ -120,6 +121,12 @@ class StartupController(QObject):
         if present and not gpulib.needed(self.ctx.settings.asr_backend):
             return
         self._asking_model = True
+        if not present:                         # 留一条线索：下次再有人说「明明有模型」时查得到
+            from ..models import _hf_hub_dirs, qwen3_target
+
+            log.info("没找到识别模型（后端 %s）：数据目录 %s；HF 缓存找过 %s；用户目录 %s",
+                     self.ctx.settings.asr_backend, qwen3_target(),
+                     [str(p) for p in _hf_hub_dirs()], Path.home())
 
         def after(ok: object) -> None:
             self._asking_model = False
