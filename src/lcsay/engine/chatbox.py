@@ -13,6 +13,7 @@ from ..chunking import format_pair
 from ..incr import HELD
 from ..outputs import (
     CHATBOX_INPUT,
+    LIVE_GAP_S,
     MAX_CHARS,
     ChatboxSender,
     OscConfig,
@@ -121,7 +122,11 @@ class ChatboxMixin(EngineBase):
         self.emit("partial_translation", {"channel": channel, "src": src, "dst": dst})
 
     def show_live_asr(self, partial: str) -> None:
-        """麦克风还在说（开了边说边翻）：把「半句译文 (正在说的原文)」刷进气泡，两边一起更新。"""
+        """麦克风还在说：把正在说的话刷进气泡，说一点刷一点（默认开）。
+
+        开了边说边翻且译文已经出来：排成「译文 (正在说的原文)」，两边一起更新；
+        译文还没出来、或没开边说边翻：先只放原文，说完由整句的译文覆盖。
+        """
         s = self.settings()
         self._partial_src = partial
         if partial.strip():
@@ -129,11 +134,17 @@ class ChatboxMixin(EngineBase):
         if self._incr.unsent():
             return                                  # 前面的话还在排队：半句不许插到它们前头
         draft = self._partial_dst if s.partial_translate else ""
-        if draft and getattr(s, "rules_enabled", False):
+        raw_on = bool(getattr(s, "live_chatbox", True))
+        if getattr(s, "rules_enabled", False) and partial.strip() and (draft or raw_on):
             # 半句也会发进气泡，同样过一遍规则，免得不该发的先露出来
             plan = rules.plan(rules.clean(s.rules), partial)
-            draft, partial = plan.finish(draft) or "", plan.src
-        if not partial.strip() or not draft:
+            partial = plan.src
+            if draft:
+                draft = plan.finish(draft) or ""
+                if not draft:
+                    self.emit("chatbox_live", {"text": ""})
+                    return
+        if not partial.strip() or not (draft or raw_on):
             self.emit("chatbox_live", {"text": ""})       # 气泡里这会儿不放识别内容
             return
         if self._edit is not None and self._edit.active:
@@ -141,14 +152,22 @@ class ChatboxMixin(EngineBase):
         sent, at = self._screen
         age = time.monotonic() - at
         above = sent if sent and age < LIVE_KEEP_S else ""
-        pair = format_pair(draft, partial.strip(), bool(s.show_source), "",
-                           bool(getattr(s, "source_first", False)))
+        if draft:
+            pair = format_pair(draft, partial.strip(), bool(s.show_source), "",
+                               bool(getattr(s, "source_first", False)))
+        else:
+            pair = partial.strip()
         text = live_text(pair, above, ellipsis=False)
         if above and not text.startswith(above) and age < float(s.min_interval_s):
             return                          # 放不下上一条译文时，先让它停够时间再盖掉
         shown = text[:MAX_CHARS]
         # 首页气泡放的就是发给 VRChat 的这一串字，一个字符都不差（OSC 关着时就是「本来会发」的）
-        if not s.osc_enabled or self._sender(s).live(text):
+        if not s.osc_enabled:
+            self.emit("chatbox_live", {"text": shown})
+            return
+        sender = self._sender(s)
+        sender.live_gap = float(getattr(s, "live_chatbox_gap_s", LIVE_GAP_S))
+        if sender.live(text):
             self.emit("chatbox_live", {"text": shown})
 
     def clear_chatbox(self) -> None:

@@ -27,10 +27,29 @@ def test_live_text_event_matches_what_would_be_sent(tmp_path, monkeypatch):
     assert live == [{"text": "Hello (你好)\nLet's (今天一起)"}]
 
 
-def test_nothing_live_is_reported_as_empty(tmp_path, monkeypatch):
+def test_raw_speech_goes_live_by_default(tmp_path, monkeypatch):
     engine, events = _engine(tmp_path, monkeypatch, partial_translate=False)
     try:
         engine.show_live_asr("今天一起")
     finally:
         engine.journal.close()
+    assert [p for n, p in events if n == "chatbox_live"] == [{"text": "今天一起"}]
+
+
+def test_nothing_live_when_the_switch_is_off(tmp_path, monkeypatch):
+    engine, events = _engine(tmp_path, monkeypatch, partial_translate=False, live_chatbox=False)
+    try:
+        engine.show_live_asr("今天一起")
+    finally:
+        engine.journal.close()
     assert [p for n, p in events if n == "chatbox_live"] == [{"text": ""}]
+
+
+def test_draft_translation_still_shows_with_raw_off(tmp_path, monkeypatch):
+    engine, events = _engine(tmp_path, monkeypatch, partial_translate=True, live_chatbox=False)
+    try:
+        engine._partial_dst = "Let's"
+        engine.show_live_asr("今天一起")
+    finally:
+        engine.journal.close()
+    assert [p for n, p in events if n == "chatbox_live"] == [{"text": "Let's (今天一起)"}]

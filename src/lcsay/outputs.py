@@ -21,7 +21,9 @@ CHATBOX_INPUT = "/chatbox/input"
 CHATBOX_TYPING = "/chatbox/typing"
 MAX_CHARS = 144
 #: 两个气泡包之间至少隔这么久（流式识别刷新用；发得太密 VRChat 会吞掉）
-LIVE_GAP_S = 1.5
+LIVE_GAP_S = 1.0
+#: 设置里能调到的最短间隔：再密 VRChat 会吞包
+MIN_LIVE_GAP_S = 0.3
 
 
 def live_text(partial: str, above: str = "", limit: int = MAX_CHARS,
@@ -58,6 +60,8 @@ class ChatboxSender:
         self._client = None
         self._last_send = 0.0
         self._last_live = 0.0          # 流式刷新单独记时：不占正式消息的停留时间
+        self._live_text = ""           # 气泡上现在放的流式内容：一样的不重复发
+        self.live_gap = LIVE_GAP_S     # 流式刷新的最短间隔（设置里可调）
         self._last_board = 0.0         # 气泡看板：同样不占
         self._lock = threading.Lock()
 
@@ -84,6 +88,7 @@ class ChatboxSender:
                 log.warning("OSC 发送失败（VRChat 没开？）：%s", exc)
                 return ""
             self._last_send = time.monotonic()
+            self._live_text = ""
         return payload
 
     def clear(self) -> None:
@@ -94,6 +99,7 @@ class ChatboxSender:
             except Exception as exc:  # noqa: BLE001
                 log.debug("清空气泡失败：%s", exc)
             self._last_send = time.monotonic()
+            self._live_text = ""
 
     def refresh(self, text: str) -> str:
         """重发屏幕上那条（手动修正时用）：不带提示音。"""
@@ -103,7 +109,10 @@ class ChatboxSender:
         """流式刷新气泡（不带提示音）。离上一个包太近就跳过这一次。"""
         with self._lock:
             now = time.monotonic()
-            if now - max(self._last_live, self._last_send, self._last_board) < LIVE_GAP_S:
+            gap = max(MIN_LIVE_GAP_S, float(self.live_gap))
+            if now - max(self._last_live, self._last_send, self._last_board) < gap:
+                return False
+            if text[:MAX_CHARS] == self._live_text:
                 return False
             try:
                 self._ensure().send_message(CHATBOX_INPUT, [text[:MAX_CHARS], True, False])
@@ -111,6 +120,7 @@ class ChatboxSender:
                 log.debug("流式气泡发送失败：%s", exc)
                 return False
             self._last_live = now
+            self._live_text = text[:MAX_CHARS]
         return True
 
     def board(self, text: str) -> bool:
@@ -125,6 +135,7 @@ class ChatboxSender:
                 log.debug("看板发送失败：%s", exc)
                 return False
             self._last_board = now
+            self._live_text = ""
         return True
 
     def typing(self, active: bool = True) -> None:
@@ -145,7 +156,8 @@ class ChatboxSender:
             remain = min_interval - (now - self._last_send)
             recent = max(self._last_live, self._last_board)
             if recent:                             # 刚刷过流式内容或看板也要隔开
-                remain = max(remain, min(min_interval, LIVE_GAP_S) - (now - recent))
+                remain = max(remain, min(min_interval, max(MIN_LIVE_GAP_S, self.live_gap))
+                             - (now - recent))
         if remain > 0:
             time.sleep(remain)
             return remain

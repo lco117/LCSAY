@@ -34,3 +34,23 @@ def test_live_updates_are_throttled_and_do_not_delay_messages(monkeypatch):
     clock[0] += 2.0
     assert sender.live("一二三…") and sent[-1] == ["一二三…", True, False]
     assert sender._last_send == 0.0                      # 正式消息的计时没被动过
+
+
+def test_live_gap_is_configurable_and_repeats_are_skipped(monkeypatch):
+    clock = [100.0]
+    monkeypatch.setattr(outputs.time, "monotonic", lambda: clock[0])
+    sent: list[list] = []
+    sender = outputs.ChatboxSender()
+    sender._client = type("C", (), {"send_message": lambda _s, _a, args: sent.append(args)})()
+    sender.live_gap = 0.5
+    assert sender.live("一")
+    clock[0] += 0.6
+    assert not sender.live("一")                         # 一样的字不重复发
+    assert sender.live("一二") and len(sent) == 2
+    clock[0] += 0.1
+    sender.live_gap = 0.0                                # 再小也有下限
+    assert not sender.live("一二三")
+
+
+def test_live_chatbox_defaults_on():
+    assert Settings().live_chatbox is True

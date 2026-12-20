@@ -674,6 +674,8 @@ class Settings:
     merge_below_chars: int = 70          # 上一条短于这个字数就接着往上长
     min_interval_s: float = 3.0          # chatbox 单条最短停留（长句往 page_hold_s 靠）
     partial_translate: bool = False       # 边说边翻：半句先翻出来，说完用整句覆盖
+    live_chatbox: bool = True             # 实时上屏：没说完的话先刷进 VRChat 气泡，说完用整句覆盖
+    live_chatbox_gap_s: float = 1.0       # 实时上屏最短间隔（越小越跟手，太小 VRChat 会吞包）
 
     # ---- 第二路：扬声器通道（扬声器回环）----
     # 采集默认播放设备的输出。只做"整段识别"，不做边说边改的滚动字幕。
