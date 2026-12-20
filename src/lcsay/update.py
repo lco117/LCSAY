@@ -882,6 +882,8 @@ class Updater:
             return None
         url = f"{API_ROOT}/repos/{self.repo}/releases/latest"
         self._check_kind = "manual" if manual else "poll" if poll else "auto"
+        if self.drafts_wanted():
+            return self._check_with_drafts(timeout)
         payload = self._get_json(url, timeout)
         info = self._parse_release(payload)
         info.route = self._route_label(self.last_route)
@@ -894,6 +896,37 @@ class Updater:
             return None
         log.info("发现新版本：%s → %s", self.current_version, info.version)
         return info
+
+    def drafts_wanted(self) -> bool:
+        """测试通道：解锁过、打开了、并且有 token 才把草稿算进来（别人的软件永远走不到这里）。"""
+        s = self.settings()
+        return bool(getattr(s, "dev_unlocked", False) and getattr(s, "update_drafts", False)
+                    and self.token)
+
+    def _check_with_drafts(self, timeout: float) -> ReleaseInfo | None:
+        """列出最近的发布（含草稿），挑比当前新的里最新的、包已传齐的那个。
+
+        只直连 api.github.com：token 不经任何镜像、也不发给自家入口。草稿里的包照样要过
+        双签名校验，和正式版没有区别。
+        """
+        payload = self._read_json([f"{API_ROOT}/repos/{self.repo}/releases?per_page=15"], timeout)
+        items = [x for x in payload if isinstance(x, dict)] if isinstance(payload, list) else []
+        items.sort(key=lambda x: parse_version(str(x.get("tag_name") or "")), reverse=True)
+        for item in items:
+            tag = str(item.get("tag_name") or "")
+            if not is_newer(tag, self.current_version):
+                break                               # 排好序了，后面的都不比现在新
+            try:
+                info = self._parse_release(item)
+            except UpdateError as exc:              # 草稿的包还没传完：看下一个
+                log.info("测试通道：%s 暂时不能用（%s）", tag, exc)
+                continue
+            info.route = self._route_label(self.last_route)
+            info.trusted = True
+            log.info("测试通道：发现 %s%s", info.version, "（草稿）" if item.get("draft") else "")
+            return info
+        log.info("测试通道：没有比 %s 更新的版本", self.current_version)
+        return None
 
     def _get_json(self, url: str, timeout: float = 10.0):
         urls = self._routes(url)
@@ -1215,6 +1248,8 @@ class Updater:
         home = self.home
         if home and tag and asset.name and "/" not in asset.name:
             urls.insert(0, f"{home}/dl/{tag}/{asset.name}")
+        if self.drafts_wanted() and asset.api_url:      # 草稿的直链要登录：走带 token 的接口地址
+            urls.append(asset.api_url)
         prefixes = self._prefixes()
         for url in urls:
             self._assert_allowed(url, prefixes)

@@ -4,10 +4,11 @@
 
 from __future__ import annotations
 
+import time
 import webbrowser
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt
+from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
 from PySide6.QtGui import QIcon, QKeyEvent, QMouseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -38,6 +39,26 @@ PROJECT_URL = "https://github.com/lco117/LCSAY"
 #: 交流群。留空 = 关于页不显示这一项
 QQ_GROUP = "1136657020" # 群号
 DISCORD_URL = "https://discord.gg/mEtQ5APEm2"
+
+
+class _SecretLabel(QLabel):
+    """版本号那一行：连点 7 次（每次间隔不超过 2 秒）发出 `unlocked`，中间没有任何提示。"""
+
+    unlocked = Signal()
+
+    def __init__(self, text: str, parent: QWidget | None = None) -> None:
+        super().__init__(text, parent)
+        self._clicks = 0
+        self._last = 0.0
+
+    def mousePressEvent(self, event: QMouseEvent) -> None:
+        now = time.monotonic()
+        self._clicks = self._clicks + 1 if now - self._last < 2.0 else 1
+        self._last = now
+        if self._clicks >= 7:
+            self._clicks = 0
+            self.unlocked.emit()
+        super().mousePressEvent(event)
 
 
 class AboutPage(Page):
@@ -347,8 +368,10 @@ class AboutPage(Page):
         holder = QWidget(card)
         holder.setLayout(hbox(open_data, open_logs, diag, wizard, -1))
         form.add_full(holder)
-        version = QLabel(f"LCSAY v{__version__} · AGPL-3.0 · Qwen3-ASR + Index-Translate", card)
+        version = _SecretLabel(f"LCSAY v{__version__} · AGPL-3.0 · Qwen3-ASR + Index-Translate",
+                               card)
         version.setProperty("role", "hint")
+        version.unlocked.connect(self._unlock_dev)
         form.add_full(version)
         # 项目主页：GitHub 的猫头。深色主题用白的、浅色用深灰的（白图在浅色按钮上会糊）
         self.home_btn = QPushButton(tr("项目主页"), card)
@@ -364,6 +387,33 @@ class AboutPage(Page):
         form.add_full(holder)
         self._on_theme(self.ctx.tokens)
         self.body.addWidget(card)
+        self._build_dev_card()
+
+    def _build_dev_card(self) -> None:
+        """测试通道：平时看不见，版本号连点 7 次才出现。"""
+        card = self.dev_card = Card("测试通道", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
+        form.check("update_drafts", "检查更新时包含草稿版本")
+        form.entry("update_token", "GitHub token", password=True, width=320)
+        form.hint("草稿只有仓库有写权限的账号才看得到，其他人的软件连不上。token 只发给 GitHub，权限给 Contents: 只读即可。")  # noqa: E501
+        off = QPushButton(tr("关闭测试通道"), card)
+        off.clicked.connect(self._lock_dev)
+        holder = QWidget(card)
+        holder.setLayout(hbox(off, -1))
+        form.add_full(holder)
+        card.setVisible(bool(self.ctx.settings.dev_unlocked))
+        self.body.addWidget(card)
+
+    def _unlock_dev(self) -> None:
+        self.ctx.settings.dev_unlocked = True
+        self.ctx.schedule_save()
+        self.dev_card.setVisible(True)
+
+    def _lock_dev(self) -> None:
+        s = self.ctx.settings
+        s.dev_unlocked = s.update_drafts = False
+        self.ctx.schedule_save()
+        self.dev_card.setVisible(False)
 
     def _export_diagnostics(self) -> None:
         """选个位置，把诊断包写出去，然后在资源管理器里指给用户看。"""
