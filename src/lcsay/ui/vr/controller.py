@@ -76,6 +76,7 @@ class VrController(QObject):
         self.uploader: Any = None
         self.bar = VrBar(ctx, clock=clock, parent=self)
         self.gesture = gesture.ZoneEngine()
+        self.flip = gesture.WristFlip()
         self.pull = gesture.TwoHandPull()
         self._pull_sized = False                # 这一次拉开已经把窗口展开了
         self.ocr = VrOcr(ctx, self._submit, clock=clock)
@@ -285,6 +286,7 @@ class VrController(QObject):
         if not wanted or backend.dashboard_open():
             self._stop_holds(self.gesture.reset())  # 仪表盘开着时扳机是用来点界面的
             self.pull.reset()
+            self.flip.reset()
             self.pet.hovered = False
             return
         hmd, hands = backend.poses()
@@ -296,6 +298,10 @@ class VrController(QObject):
         if pull is not None and self._two_hands(hmd, hands, buttons, pull, triggers):
             return
         found = {sc.id: sc for sc in active}
+        if any(sc.enabled and sc.gesture == "flip" for sc in active):
+            for event in self.flip.update(active, hmd, backend.hand_matrices(), self.clock()):
+                if self._act(event, found.get(event.shortcut)):
+                    return
         for event in self.gesture.update(active, hmd, hands, buttons, self.clock()):
             if self._act(event, found.get(event.shortcut)):
                 return                          # 这一次别再喂给框选和窗口

@@ -48,6 +48,8 @@ def _label(table, key: str) -> str:
 
 def place_name(item: Shortcut) -> str:
     """这个判定区在哪儿：对上预设就报预设名。"""
+    if item.gesture == "flip":
+        return tr("手腕朝向脸")
     if not item.zoned:
         return tr("身前任意处")
     for name, pos, mirror, anchor in shortcuts.PRESETS:
@@ -493,8 +495,9 @@ class VrShortcutsEditor(QFrame):
         self.reach.setValue(item.distance)
         self._filling = False
         self.where.setVisible(item.zoned)          # 身前任意处的做法没有判定区
-        self.titles["hand"].setVisible(item.zoned and item.gesture != "both")
-        self.combos["hand"].setVisible(item.zoned and item.gesture != "both")
+        hand_ok = (item.zoned or item.gesture == "flip") and item.gesture != "both"
+        self.titles["hand"].setVisible(hand_ok)
+        self.combos["hand"].setVisible(hand_ok)
         keyed = item.gesture not in shortcuts.NO_BUTTON
         self.titles["button"].setVisible(keyed)
         self.combos["button"].setVisible(keyed)

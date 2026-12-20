@@ -23,7 +23,8 @@ ACTIONS = (("talk", "开始 / 结束说话"), ("ocr", "框选翻译画面文字"
            ("clear", "清空聊天气泡"), ("scene", "切到下一个场景"))
 GESTURES = (("press", "按一下"), ("double", "连按两下"), ("long", "长按"),
             ("hold", "按住生效，松开结束"), ("touch", "手伸进去就触发"), ("dwell", "手停在里面"),
-            ("both", "双手都放进去一起按"), ("swipe", "按住滑动"), ("pull", "双手扣住拉开 / 合拢"))
+            ("both", "双手都放进去一起按"), ("swipe", "按住滑动"), ("pull", "双手扣住拉开 / 合拢"),
+            ("flip", "翻手腕（像看手表那样把手背转向自己）"))
 BUTTONS = (("trigger", "扳机"), ("grip", "抓握"), ("trigger_grip", "扳机 + 抓握"),
            ("a", "A / X 键"), ("b", "B / Y 键"), ("stick", "按下摇杆"),
            ("stick_up", "摇杆往上推"), ("stick_down", "摇杆往下推"),
@@ -38,11 +39,11 @@ SHAPES = (("sphere", "椭球"), ("box", "方盒"), ("capsule", "胶囊"))
 #: 只对某个功能有意义的手势
 GESTURE_ONLY = {"hold": "talk", "pull": "window"}
 #: 要填「时间」的手势与默认值（秒）：长按多久、停多久、两下最多隔多久
-TIMED = {"long": 0.5, "dwell": 1.0, "double": 0.4}
+TIMED = {"long": 0.5, "dwell": 1.0, "double": 0.4, "flip": 0.4}
 #: 要填「距离」的手势与默认值（米）：滑多远、拉开多少
 DISTANCED = {"swipe": 0.2, "pull": 0.15}
 #: 不看按键的手势
-NO_BUTTON = ("touch", "dwell")
+NO_BUTTON = ("touch", "dwell", "flip")
 
 POS_LIMIT = 1.5
 SIZE_MIN, SIZE_MAX = 0.03, 0.6
@@ -85,8 +86,8 @@ class Shortcut:
 
     @property
     def zoned(self) -> bool:
-        """这个手势看不看位置（双手拉开在身前哪儿都行）。"""
-        return self.gesture != "pull"
+        """这个手势看不看位置（双手拉开、翻手腕在身前哪儿都行）。"""
+        return self.gesture not in ("pull", "flip")
 
     def to_dict(self) -> dict[str, Any]:
         data = asdict(self)
@@ -270,7 +271,7 @@ def conflicts(shortcuts: Sequence[Shortcut]) -> list[tuple[str, str]]:
                 continue
             if "any" not in (a.hand, b.hand) and a.hand != b.hand:
                 continue
-            if a.gesture != "pull" and not any(
+            if a.gesture not in ("pull", "flip") and not any(
                     math.dist(pa, pb) < 0.08 for pa, _r in a.copies() for pb, _r in b.copies()):
                 continue
             found.append((a.id, b.id))

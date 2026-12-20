@@ -291,6 +291,68 @@ class ZoneEngine:
         self._both = ready
 
 
+#: 翻手腕：手离头多远算「举到眼前」（米）、手背朝向脸的夹角余弦、放下后多久才能再触发
+FLIP_NEAR, FLIP_FAR = 0.15, 0.6
+FLIP_FACING = 0.72                  # 约 44°
+FLIP_REARM_S = 0.5
+
+
+class WristFlip:
+    """翻手腕（像看手表）：手举到眼前，手背（手柄带按键的那一面）朝向脸，停够时间就触发。
+
+    判定只看手柄的姿态，不用按键。触发后要把手放下或转开一会儿才能再来。
+    """
+
+    def __init__(self) -> None:
+        self._since: dict[tuple[str, str], float] = {}     # (条目, 手) → 开始朝向脸的时刻
+        self._done: dict[tuple[str, str], float] = {}      # 触发过、等放下（0 = 还举着）
+
+    def reset(self) -> None:
+        self._since.clear()
+        self._done.clear()
+
+    @staticmethod
+    def facing(hmd: Matrix34, hand: Matrix34) -> bool:
+        """手在身前、离脸 15~60 厘米，且手柄顶面（+y）大致指向头。"""
+        to_head = [hmd[r][3] - hand[r][3] for r in range(3)]
+        dist = math.hypot(*to_head)
+        if not FLIP_NEAR <= dist <= FLIP_FAR:
+            return False
+        if sum(-hmd[r][2] * -to_head[r] for r in range(3)) <= 0:    # 手得在头的前方
+            return False
+        top = [hand[r][1] for r in range(3)]
+        return sum(top[r] * to_head[r] for r in range(3)) / dist >= FLIP_FACING
+
+    def update(self, shortcuts: Sequence[Shortcut], hmd: Matrix34 | None,
+               hands: Mapping[str, Matrix34 | None], now: float) -> list[GestureEvent]:
+        events: list[GestureEvent] = []
+        for shortcut in shortcuts:
+            if shortcut.gesture != "flip" or not shortcut.enabled:
+                continue
+            for hand in HANDS:
+                if shortcut.hand not in ("any", hand):
+                    continue
+                key = (shortcut.id, hand)
+                matrix = hands.get(hand)
+                on = hmd is not None and matrix is not None and self.facing(hmd, matrix)
+                if not on:
+                    self._since.pop(key, None)
+                    if key in self._done:
+                        self._done[key] = self._done[key] or now
+                        if now - self._done[key] >= FLIP_REARM_S:
+                            del self._done[key]
+                    continue
+                if key in self._done:
+                    self._done[key] = 0.0              # 还举着：不重复触发
+                    continue
+                since = self._since.setdefault(key, now)
+                if now - since >= shortcut.hold_s:
+                    self._since.pop(key, None)
+                    self._done[key] = 0.0
+                    events.append(GestureEvent(FIRE, hand, shortcut.action, shortcut.id))
+        return events
+
+
 #: 两手相距不到这么远算「靠拢」，超过 `APART` 算「分开」（米）
 TOGETHER = 0.3
 APART = 0.45
