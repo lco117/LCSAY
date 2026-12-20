@@ -34,9 +34,11 @@ from ..history.common import icon_button
 from ..history.player import SeekBar, VolumeButton
 from ..hotkeys import is_modifier_event, key_from_qt, modifiers_from_qt
 from ..theme import current_tokens
+from ..widgets.cable_button import ensure_cable
 from ..widgets.controls import Combo
 from . import Page, PageSpec
 
+NO_CABLE = "__no_cable__"                # 下拉里「VB-CABLE」占位项的值（没装时）
 SLIDE_MS = 150                          # 拖拽换位的滑动时长
 
 
@@ -388,10 +390,16 @@ class SoundsPage(Page):
         combo.addItem(tr("自动（优先 VB-CABLE）"), "")
         for name in shown:
             combo.addItem(name, name)
+        if not any(n.startswith(tts_route.CABLE_OUT) for n in shown):
+            combo.addItem(tr("VB-CABLE"), NO_CABLE)         # 没装：留个位置，选它时提示去安装
         combo.setCurrentIndex(max(0, combo.findData(wanted)))
         combo.blockSignals(False)
 
     def _chosen(self, combo: Combo, key: str) -> None:
+        if combo.currentData() == NO_CABLE:
+            ensure_cable(self.ctx)
+            self.reload_devices()                           # 退回原来选的
+            return
         setattr(self.ctx.settings, key, str(combo.currentData() or ""))
         self.ctx.schedule_save()
 

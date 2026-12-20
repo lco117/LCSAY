@@ -510,19 +510,15 @@ class ChatView(QWidget):
 
     def _ear_menu(self, ear: PlayButton, number: int, line: dict, label: str) -> None:
         """点耳朵：先选「仅自己听」还是「同时送进 CABLE」（让别人在 VRChat 里也听到）。"""
-        from ..widgets.cable_button import cable_installed
+        from ..widgets.cable_button import ensure_cable
 
         menu = QMenu(ear)
         clip = [self.hub.line_clip(line, label)]
         menu.addAction(tr("仅自己听")).triggered.connect(
             lambda _c=False: self.hub.bar.play(clip))
         send = menu.addAction(tr("同时送进 CABLE（别人也听得到）"))
-        if cable_installed():
-            send.triggered.connect(lambda _c=False: self.hub.bar.play(clip, cable=True))
-        else:
-            send.setText(tr("同时送进 CABLE（需要先安装 VB-CABLE）"))
-            send.triggered.connect(
-                lambda _c=False: self.hub.ctx.navigate.emit("interpret"))
+        send.triggered.connect(lambda _c=False: (
+            self.hub.bar.play(clip, cable=True) if ensure_cable(self.hub.ctx) else None))
         self.ear_popup = menu                    # 测试和后续逻辑要拿得到它
         menu.popup(ear.mapToGlobal(ear.rect().bottomLeft()))
 

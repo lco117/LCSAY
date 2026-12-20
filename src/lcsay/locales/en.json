@@ -2173,5 +2173,8 @@
  "仅自己听": "Just me",
  "同时送进 CABLE（别人也听得到）": "Also send into CABLE (others hear it)",
  "同时送进 CABLE（需要先安装 VB-CABLE）": "Also send into CABLE (install VB-CABLE first)",
- "没能送进 VB-CABLE：只放给自己听了": "Couldn't send into VB-CABLE: played to you only"
+ "没能送进 VB-CABLE：只放给自己听了": "Couldn't send into VB-CABLE: played to you only",
+ "需要先安装 VB-CABLE": "VB-CABLE needs to be installed first",
+ "去安装": "Install",
+ "VB-CABLE": "VB-CABLE"
 }

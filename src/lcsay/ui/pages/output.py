@@ -3,7 +3,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -25,6 +25,7 @@ from ...ui_common import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import fill_output_combo, output_combo
+from ..widgets.cable_button import ensure_cable
 from ..widgets.controls import Combo, HelpDot, Slider, ToggleSwitch
 from ..widgets.local_api_card import LocalApiCard
 from ..widgets.segment_row import SegmentRow
@@ -309,6 +310,9 @@ class OutputPage(Page):
         self._put("send_sound_volume", round(value / 100, 2))
 
     def _on_chime_route(self, key: str) -> None:
+        if key == "cable" and not ensure_cable(self.ctx):
+            self.chime_route.select("self")             # 没装：退回「仅自己」，下面弹提示
+            return
         self._put("send_sound_cable", key == "cable")
 
     def _import_chime(self) -> None:
@@ -363,6 +367,7 @@ class OutputPage(Page):
         form.hint("让别人在 VRChat 里听到这个软件放的声音（比如网易云）：把 VRChat 的麦克风设成 "
                   "CABLE Output，下面给软件选「同时送进 CABLE」。软件本来的声音还从耳机里响。")
         self.relay_box = QWidget(card)
+        self._relay_signature: tuple | None = None
         self.relay_rows = QVBoxLayout(self.relay_box)
         self.relay_rows.setContentsMargins(0, 0, 0, 0)
         self.relay_rows.setSpacing(6)
@@ -383,6 +388,11 @@ class OutputPage(Page):
             card.setEnabled(False)
         self.body.addWidget(card)
         self._fill_relay()
+
+    def _relay_refresh(self) -> None:
+        """把下拉框按设置重画一遍（在下拉框自己的信号里不能当场销毁它，晚一拍）。"""
+        self._relay_signature = None
+        QTimer.singleShot(0, self._fill_relay)
 
     def _fill_relay(self) -> None:
         chosen = list(self.ctx.settings.relay_apps)
@@ -421,6 +431,9 @@ class OutputPage(Page):
             self.relay_rows.addWidget(row)
 
     def _relay_chosen(self, exe: str, on: bool) -> None:
+        if on and not ensure_cable(self.ctx):
+            self._relay_refresh()                       # 没装：下拉退回「只走耳机」
+            return
         s = self.ctx.settings
         rest = [x for x in s.relay_apps if x.lower() != exe.lower()]
         s.relay_apps = [*rest, exe] if on else rest

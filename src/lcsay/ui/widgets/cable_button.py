@@ -28,6 +28,14 @@ def cable_installed() -> bool:
     return bool(tts_route.default_cable(tts_route.wasapi_devices("output")))
 
 
+def ensure_cable(ctx) -> bool:
+    """要用 CABLE 的那一刻调用：装了返回 True；没装就弹一条带「去安装」的提示，返回 False。"""
+    if cable_installed():
+        return True
+    ctx.offer(tr("需要先安装 VB-CABLE"), tr("去安装"), lambda: ctx.navigate.emit("interpret"))
+    return False
+
+
 class CableInstallButton(QPushButton):
     _progress = Signal(int, int)
     _fetched = Signal(str)
