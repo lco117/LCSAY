@@ -42,7 +42,8 @@ class SubtitlePanel(QFrame):
         self._grab: QPoint | None = None
         # 取消要丢弃的是打开面板之后改的所有样式（含拖过的位置），所以先记一份
         self._keys = [f.name for f in dataclasses.fields(ctx.settings)
-                      if f.name.startswith("subtitle_")] + ["speaker_show_name"]
+                      if f.name.startswith("subtitle_")] + [
+                          "speaker_show_name", "speaker_show_lang"]
         self._backup = {key: getattr(ctx.settings, key) for key in self._keys}
         self.setFocusPolicy(Qt.FocusPolicy.ClickFocus)      # 点空白处能把输入框的焦点收走
         self.setProperty("role", "card")
@@ -111,12 +112,16 @@ class SubtitlePanel(QFrame):
                    on_change=self._changed("subtitle_show_source"))
         form.check("speaker_show_name", "显示说话人",
                    on_change=self._changed("speaker_show_name"))
+        form.check("speaker_show_lang", "说话人前标语言（EN / CN / JP …）",
+                   on_change=self._changed("speaker_show_lang"))
         form.check("subtitle_show_time", "显示时间",
                    on_change=self._changed("subtitle_show_time"))
         form.check("subtitle_locked", "锁定位置（鼠标点不到字幕）",
                    on_change=self._changed("subtitle_locked"))
 
     def _build_look(self, form: FormBuilder) -> None:
+        form.check("subtitle_color_by_speaker", "译文用说话人的颜色（没认出人时用下面的译文颜色）",
+                   on_change=self._changed("subtitle_color_by_speaker"))
         form.color("subtitle_text_color", "译文颜色",
                    on_change=self._changed("subtitle_text_color"))
         form.color("subtitle_source_color", "原文和时间颜色",

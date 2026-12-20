@@ -143,6 +143,8 @@ class PinStyle:
     show_time: bool = True
     show_scrollbar: bool = True
     show_speaker: bool = True    # 行首要不要标说话人
+    show_lang: bool = True       # 说话人前要不要标语言（EN / CN / JP …）
+    color_text: bool = True      # 文字用说话人的颜色
     theme: str = "auto"          # auto（跟随主界面）| dark | light
     history_limit: int = 0       # 0 = 无限历史
     width: int = DEFAULT_WIDTH
@@ -165,6 +167,8 @@ class PinStyle:
             show_time=bool(self.show_time),
             show_scrollbar=bool(self.show_scrollbar),
             show_speaker=bool(self.show_speaker),
+            show_lang=bool(self.show_lang),
+            color_text=bool(self.color_text),
             theme=(self.theme if self.theme in ("auto", "dark", "light") else "auto"),
             history_limit=max(0, int(self.history_limit or 0)),
             width=max(MIN_WIDTH, int(self.width or DEFAULT_WIDTH)),
@@ -180,6 +184,8 @@ class PinStyle:
             "show_time": self.show_time,
             "show_scrollbar": self.show_scrollbar,
             "show_speaker": self.show_speaker,
+            "show_lang": self.show_lang,
+            "color_text": self.color_text,
             "theme": self.theme,
             "history_limit": self.history_limit,
             "width": self.width,

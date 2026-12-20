@@ -29,7 +29,7 @@ log = logging.getLogger("ui.pins")
 PIN_KEYS = ("speaker_pin_font_size", "speaker_pin_line_height", "speaker_pin_opacity",
             "speaker_pin_show_time", "speaker_pin_show_scrollbar", "speaker_pin_theme",
             "speaker_pin_history_limit", "speaker_pin_width", "speaker_pin_height", "speaker_view",
-            "speaker_show_name")
+            "speaker_show_name", "speaker_show_lang", "speaker_pin_color_text")
 
 
 def pin_style_from(settings) -> PinStyle:
@@ -39,7 +39,8 @@ def pin_style_from(settings) -> PinStyle:
         font_size=int(s.speaker_pin_font_size), line_height=int(s.speaker_pin_line_height),
         opacity=float(s.speaker_pin_opacity), show_time=bool(s.speaker_pin_show_time),
         show_scrollbar=bool(s.speaker_pin_show_scrollbar), theme=str(s.speaker_pin_theme),
-        show_speaker=bool(s.speaker_show_name),
+        show_speaker=bool(s.speaker_show_name), show_lang=bool(s.speaker_show_lang),
+        color_text=bool(s.speaker_pin_color_text),
         history_limit=int(s.speaker_pin_history_limit), width=int(s.speaker_pin_width),
         height=int(s.speaker_pin_height),
     ).normalized()
@@ -78,6 +79,9 @@ def feed_pin(window: PinWindow | PinFeed, name: str, payload: object,
         number = int(data.get("number") or 0)
         window.set_speaker(str(data.get("src") or ""), label_of(data),
                            person_color(number), int(data.get("line") or 0))
+    elif name == "speaker_provisional":
+        number = int(data.get("number") or 0)
+        window.set_provisional(label_of(data) if number else "", person_color(number))
     elif name == "speaker_source":
         window.add_source(str(data.get("text") or ""), int(data.get("line") or 0))
     elif name == "speaker_caption":
@@ -280,6 +284,8 @@ class SpeakerPinController(QObject):
         s.speaker_pin_show_scrollbar = bool(style.show_scrollbar)
         s.speaker_pin_theme = str(style.theme)
         s.speaker_show_name = bool(style.show_speaker)
+        s.speaker_show_lang = bool(style.show_lang)
+        s.speaker_pin_color_text = bool(style.color_text)
         s.speaker_pin_history_limit = int(style.history_limit)
         s.speaker_pin_width = int(style.width)
         s.speaker_pin_height = int(style.height)

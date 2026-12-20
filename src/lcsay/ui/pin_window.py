@@ -83,6 +83,7 @@ from ..pin_model import (
     stamp,
 )
 from . import icons
+from .speaker_names import lang_tag
 from .theme import BOLD, Tokens, tokens_for
 from .widgets.controls import SpinBox, ToggleSwitch
 
@@ -123,6 +124,8 @@ class PinFeed(QAbstractListModel):
         self.rows: list[Row] = []
         self._next_uid = 0
         self.history_limit = 0                  # 0 = 无限（实际封顶 HARD_HISTORY_CAP）
+        #: 还没有实时行时先到的「暂定说话人」：等实时行出现再挂上去（标签、颜色）
+        self._provisional: tuple[str, str] | None = None
 
     # ---------- Qt 模型接口 ----------
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
@@ -302,6 +305,9 @@ class PinFeed(QAbstractListModel):
             if not (stable or tentative):
                 return
             row = self.add_row("", kind="live-dim", pairable=True)
+            if self._provisional is not None:
+                row.speaker, row.speaker_color = self._provisional
+                self._provisional = None
         stable = (stable or "").strip()
         tentative = (tentative or "").strip()
         src = cap_text(stable or tentative)
@@ -314,6 +320,21 @@ class PinFeed(QAbstractListModel):
         if src == row.src and kind == row.kind and guess == row.guess:
             return                              # 没变化就不重画
         row.src, row.key, row.kind, row.guess = src, src, kind, guess
+        self._changed(row)
+
+    def set_provisional(self, label: str, color: str = "") -> None:
+        """句子还没说完时先猜是谁（只在已编号的人里找）。空标签 = 不确定，撤掉猜测。
+        定稿后的正式结果（`set_speaker`）会直接盖掉它。"""
+        text = f"{label}?" if label else ""
+        row = self.by_uid(self.live_uid)
+        if row is None:
+            self._provisional = (text, color) if text else None
+            return
+        if row.speaker and not row.speaker.endswith("?"):
+            return                              # 已经有正式的了
+        if (row.speaker, row.speaker_color) == (text, color):
+            return
+        row.speaker, row.speaker_color = text, color
         self._changed(row)
 
     def draft_translation(self, text: str) -> None:
@@ -330,6 +351,7 @@ class PinFeed(QAbstractListModel):
         if row is None:
             return None
         row.line = line
+        self._provisional = None
         final = (text or "").strip()
         if final:
             row.src = cap_text(final)
@@ -467,9 +489,12 @@ class PinDelegate(QStyledItemDelegate):
                                 (0, 1, view.tokens.accent))
             parts.append((layout, QPointF(0, top), view.tokens.accent))
             return parts, top + h
-        head = (f"{row.speaker}  "
-                if row.speaker and (row.mine or view.pin_style.show_speaker) else "")
         src, src_roman, dst, roman = row.shown()
+        who = row.speaker if row.speaker and (row.mine or view.pin_style.show_speaker) else ""
+        tag = lang_tag(row.src) if view.pin_style.show_lang else ""
+        head = f"{' '.join(x for x in (tag, who) if x)}  " if (tag or who) else ""
+        if view.pin_style.color_text and row.speaker_color:
+            color = row.speaker_color
         guess = row.guess if row.kind in _LIVE else ""
         text = head + src + guess + (" ▍" if row.kind in _LIVE else "")
         caret = (len(head + src + guess) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
@@ -485,7 +510,9 @@ class PinDelegate(QStyledItemDelegate):
             y += h
         if dst:
             layout, h = _layout(dst, view.font, width - view.dst_indent, view.line_h)
-            parts.append((layout, QPointF(view.dst_indent, y + 2), view.tokens.accent))
+            tint = (row.speaker_color if view.pin_style.color_text and row.speaker_color
+                    else view.tokens.accent)
+            parts.append((layout, QPointF(view.dst_indent, y + 2), tint))
             y += h + 2
         if roman:
             # 没配到原句时译文就在原文位置上，拼音跟它对齐
@@ -916,6 +943,9 @@ class PinWindow(QWidget):
     def set_speaker(self, src: str, label: str, color: str, line: int = 0) -> bool:
         return self.feed.set_speaker(src, label, color, line)
 
+    def set_provisional(self, label: str, color: str = "") -> None:
+        self.feed.set_provisional(label, color)
+
     def drop_caption(self, uid: int | None = None) -> None:
         self.feed.drop_caption(uid)
 
@@ -1239,6 +1269,8 @@ class StylePanel(QFrame):
         layout.addWidget(self.bar_switch)
         self.time_switch: ToggleSwitch | None = None
         self.name_switch: ToggleSwitch | None = None
+        self.lang_switch: ToggleSwitch | None = None
+        self.color_switch: ToggleSwitch | None = None
         self.hist_box: SpinBox | None = None
         if not pin.stateless:
             self.time_switch = ToggleSwitch(tr("显示时间戳"), self)
@@ -1249,6 +1281,14 @@ class StylePanel(QFrame):
             self.name_switch.setChecked(style.show_speaker)
             self.name_switch.toggled.connect(lambda on: self._set("show_speaker", bool(on)))
             layout.addWidget(self.name_switch)
+            self.lang_switch = ToggleSwitch(tr("说话人前标语言"), self)
+            self.lang_switch.setChecked(style.show_lang)
+            self.lang_switch.toggled.connect(lambda on: self._set("show_lang", bool(on)))
+            layout.addWidget(self.lang_switch)
+            self.color_switch = ToggleSwitch(tr("文字用说话人的颜色"), self)
+            self.color_switch.setChecked(style.color_text)
+            self.color_switch.toggled.connect(lambda on: self._set("color_text", bool(on)))
+            layout.addWidget(self.color_switch)
             hist = section(tr("历史"))
             hist.addWidget(QLabel(tr("保留条数"), self), 0, 0)
             self.hist_box = spin(0, 5000, 50, style.history_limit)
@@ -1280,9 +1320,12 @@ class StylePanel(QFrame):
         if not self.pin.stateless:
             self.pin.pin_style.show_time = fresh.show_time
             self.pin.pin_style.show_speaker = fresh.show_speaker
+            self.pin.pin_style.show_lang = fresh.show_lang
+            self.pin.pin_style.color_text = fresh.color_text
             self.pin.pin_style.history_limit = fresh.history_limit
         widgets = (self.size_box, self.line_box, self.alpha, self.bar_switch,
-                   self.time_switch, self.name_switch, self.hist_box)
+                   self.time_switch, self.name_switch, self.lang_switch, self.color_switch,
+                   self.hist_box)
         for widget in widgets:
             if widget is not None:
                 widget.blockSignals(True)
@@ -1294,6 +1337,10 @@ class StylePanel(QFrame):
             self.time_switch.setChecked(fresh.show_time)
         if self.name_switch is not None:
             self.name_switch.setChecked(fresh.show_speaker)
+        if self.lang_switch is not None:
+            self.lang_switch.setChecked(fresh.show_lang)
+        if self.color_switch is not None:
+            self.color_switch.setChecked(fresh.color_text)
         if self.hist_box is not None:
             self.hist_box.setValue(fresh.history_limit)
         self.theme_buttons[fresh.theme].setChecked(True)

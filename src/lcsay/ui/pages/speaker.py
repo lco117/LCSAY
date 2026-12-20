@@ -205,6 +205,10 @@ class SpeakerPage(Page):
         form.check("speaker_pin_show_time", "窗口里显示时间戳")
         form.check("speaker_show_name", "显示说话人",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_show_name"))
+        form.check("speaker_show_lang", "说话人前标语言（EN / CN / JP …）",
+                   on_change=lambda _on: self.ctx.settings_changed.emit("speaker_show_lang"))
+        form.check("speaker_pin_color_text", "文字用说话人的颜色",
+                   on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin_color_text"))
         form.check("speaker_pin_show_scrollbar", "窗口里显示滚动条")
         reset = QPushButton(tr("恢复默认样式与尺寸"), card)
         reset.setProperty("kind", "ghost")
@@ -283,6 +287,8 @@ class SpeakerPage(Page):
         s.speaker_pin_show_scrollbar = fresh.show_scrollbar
         s.speaker_pin_theme = fresh.theme
         s.speaker_show_name = fresh.show_speaker
+        s.speaker_show_lang = fresh.show_lang
+        s.speaker_pin_color_text = fresh.color_text
         s.speaker_pin_history_limit = fresh.history_limit
         s.speaker_pin_width = width
         s.speaker_pin_height = height

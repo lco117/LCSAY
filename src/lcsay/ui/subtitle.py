@@ -25,7 +25,7 @@ from ..pin_model import Row, stamp
 from . import icons
 from .context import AppContext
 from .pin_window import PinFeed
-from .speaker_names import person_color, person_name
+from .speaker_names import lang_tag, person_color, person_name
 from .subtitle_motion import SubtitleMotion
 from .subtitle_paint import BlockCache, Entry, SubtitleStyle
 from .subtitle_panel import SubtitlePanel
@@ -43,12 +43,13 @@ FREE_UNITS, EXTRA_PER_UNIT = 12.0, 0.15
 PLACEHOLDER_S = 8.0
 TICK_MS = 200
 BOTTOM_ABOVE_CAPSULE = 90      # 默认位置：比自己说话的悬浮条再高这么多
-TOOLBAR_H = 34
+TOOLBAR_H = 42                 # 工具条 ~32 高，再留出块外圈的描边（4）和一点缝
 TOOLBAR_HIDE_MS = 700
 ANIM_MS = 16                   # 字幕滑动动画的帧间隔
 JUMP_LOG_PX = 40               # 某块一帧里移动超过这么多像素就记一行日志（只记数字）
 JUMP_LOG_EVERY_S = 2.0         # 日志最多这么久记一行，免得刷屏
-_KEYS = ("speaker_view", "speaker_pin", "speaker_preview", "speaker_show_name")
+_KEYS = ("speaker_view", "speaker_pin", "speaker_preview", "speaker_show_name",
+         "speaker_show_lang")
 
 
 def hold_for(text: str, base: float) -> float:
@@ -94,7 +95,8 @@ class SubtitleStore(QObject):
         return waited if now >= waited else None
 
     def entries(self, show_source: bool, lines: int, hold_s: float,
-                show_time: bool = False, show_name: bool = True) -> list[Entry]:
+                show_time: bool = False, show_name: bool = True,
+                show_lang: bool = False) -> list[Entry]:
         """现在该显示的句子，旧的在前，最多 `lines` 句。"""
         now = self.clock()
         out: list[Entry] = []
@@ -118,11 +120,16 @@ class SubtitleStore(QObject):
                 guess = guess if show_source else ""
             elif show_source or (not live and (
                     not row.pairable or now - self._seen.get(row.uid, now) > WAIT_SOURCE_S)):
-                text, extra, where = src, "", "text"
+                if live and show_source:        # 还没有译文：原文照「原文」的样子画（小、淡色），
+                    text, extra, where = "", src, "extra"   # 译文来了再出大字，不在中途换样
+                else:
+                    text, extra, where = src, "", "text"
             else:
                 continue                        # 只显示译文：等译文到
-            if text or guess:
+            if text or extra or guess:
                 name = row.speaker if show_name or row.mine else ""
+                if show_lang:                   # 说话人前面标这句是什么语言
+                    name = " ".join(x for x in (lang_tag(row.src or text), name) if x)
                 out.append(Entry(text, extra, name, row.speaker_color,
                                  stamp(row.ts) if show_time else "", guess,
                                  where if guess else "", row.uid,
@@ -137,7 +144,7 @@ class SubtitleStore(QObject):
 
 
 def preview_entries(count: int, show_source: bool, show_time: bool, now: float = 0.0,
-                    show_name: bool = True) -> list[Entry]:
+                    show_name: bool = True, show_lang: bool = False) -> list[Entry]:
     """调样式用的示例句子，长短不一、两个说话人轮着来。"""
     samples = (
         ("Can you hear me?", tr("你听得到我吗？")),
@@ -154,9 +161,9 @@ def preview_entries(count: int, show_source: bool, show_time: bool, now: float =
         src, dst = samples[index % len(samples)]
         number = index % 2 + 1
         at = stamp(now - (count - 1 - index) * 7) if show_time else ""
-        out.append(Entry(dst, src if show_source else "",
-                         person_name("", number) if show_name else "",
-                         person_color(number), at))
+        label = " ".join(x for x in (lang_tag(src) if show_lang else "",
+                                     person_name("", number) if show_name else "") if x)
+        out.append(Entry(dst, src if show_source else "", label, person_color(number), at))
     return out
 
 
@@ -301,6 +308,7 @@ class SubtitleWindow(QWidget):
             self._last = time.monotonic()
             if not self._anim.isActive():
                 self._anim.start()
+        self._place_toolbar(self._content)
         self.update()
 
     def _step(self) -> None:
@@ -308,6 +316,7 @@ class SubtitleWindow(QWidget):
         dt, self._last = now - self._last, now
         if not self.motion.step(dt):
             self._anim.stop()
+        self._place_toolbar(self._content)
         self.update()
 
     def shown_rects(self) -> list[QRectF]:
@@ -319,7 +328,11 @@ class SubtitleWindow(QWidget):
         if bar is None:
             return
         x = 8 if self.style_data.align == "left" else (self.width() - bar.width()) // 2
-        bar.move(x, max(0, self.height() - 4 - content - bar.height()))
+        # 以最上面一块字幕现在实际画的位置为准：算出来的内容高度和滑动中的位置、
+        # 块外圈的留白不总是一致，按它摆会压到最上面那句
+        rects = self.shown_rects()
+        edge = min((rect.top() for rect in rects), default=self.height() - 4 - content)
+        bar.move(x, max(0, int(edge) - bar.height() - 6))
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -371,6 +384,7 @@ class SubtitleWindow(QWidget):
         self._leave.stop()
         if self.toolbar is not None:
             self.hovered = True
+            self._place_toolbar(self._content)
             self.toolbar.show()
             self.toolbar.raise_()
             self.update()
@@ -533,11 +547,13 @@ class SubtitleController(QObject):
         s = self.ctx.settings
         if self.ctx.speaker_preview:
             return preview_entries(s.subtitle_lines, s.subtitle_show_source, s.subtitle_show_time,
-                                   self.ctx.preview_since, s.speaker_show_name)
+                                   self.ctx.preview_since, s.speaker_show_name,
+                                   s.speaker_show_lang)
         if not self.listening:
             return []
         entries = self.store.entries(s.subtitle_show_source, s.subtitle_lines,
-                                     s.subtitle_hold_s, s.subtitle_show_time, s.speaker_show_name)
+                                     s.subtitle_hold_s, s.subtitle_show_time, s.speaker_show_name,
+                                     s.speaker_show_lang)
         if not entries and self.clock() - self._since < PLACEHOLDER_S:
             return [Entry(tr("扬声器字幕显示在这里，等对方说话…"))]
         return entries

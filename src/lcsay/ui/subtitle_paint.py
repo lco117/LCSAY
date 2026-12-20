@@ -58,6 +58,7 @@ class SubtitleStyle:
     outline_color: str = "#000000"
     outline: int = 5               # 描边粗细（像素），0 = 不描
     align: str = "center"          # center | left
+    color_by_speaker: bool = True  # 译文用说话人的颜色画
 
     @classmethod
     def from_settings(cls, s) -> SubtitleStyle:
@@ -67,7 +68,8 @@ class SubtitleStyle:
             radius=int(s.subtitle_radius), image=str(s.subtitle_image),
             text_color=str(s.subtitle_text_color), source_color=str(s.subtitle_source_color),
             family=str(s.subtitle_font_family), outline_color=str(s.subtitle_outline_color),
-            outline=int(s.subtitle_outline), align=str(s.subtitle_align))
+            outline=int(s.subtitle_outline), align=str(s.subtitle_align),
+            color_by_speaker=bool(s.subtitle_color_by_speaker))
 
 
 @dataclass
@@ -147,7 +149,9 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
         text_guess = entry.guess if entry.guess_of != "extra" else ""
         if entry.extra or extra_guess:
             rows += _lines(entry.extra, extra_guess, small, text_room, style.source_color)
-        rows += _lines(entry.text, text_guess, big, text_room, style.text_color)
+        tint = entry.color if style.color_by_speaker and entry.color else style.text_color
+        if entry.text or text_guess:           # 只有原文（还在等译文）时不留一行空的大字
+            rows += _lines(entry.text, text_guess, big, text_room, tint)
         text_w = max((_width(f, t) for t, f, _c, _s in rows), default=0.0)
         tall = sum(QFontMetricsF(f).height() for _t, f, _c, _s in rows) + 2 * PAD_Y
         if floors and entry.live and entry.key in floors:
