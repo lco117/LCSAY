@@ -807,6 +807,11 @@ class PluginHost:
         """已载入的插件在听 OSC：请主程序把接收端口打开（已经开着就没有动作）。"""
         item = self._loaded.get(pid)
         if item is not None and self.services is not None and self._listens(item.api):
+            from . import oscquery
+
+            oscquery.set_vrsystem(any(
+                pattern.startswith("/tracking/vrsystem")
+                for it in self._targets() for pattern, _h in it.api._osc))
             self.services.osc_changed()
 
     def osc_message(self, address: str, args: tuple) -> None:

@@ -58,3 +58,13 @@ def test_mute_sync_picks_a_free_port_and_receives_there(qtbot, monkeypatch):
     finally:
         sync.stop()
     assert sync.query is None and sync.listener is None
+
+
+def test_vrsystem_only_advertised_when_wanted():
+    assert "tracking" not in oscquery.tree()["CONTENTS"]
+    oscquery.set_vrsystem(True)
+    try:
+        assert oscquery.lookup("/tracking/vrsystem/leftwrist/pose")["TYPE"] == "ffffff"
+    finally:
+        oscquery.set_vrsystem(False)
+    assert oscquery.lookup("/tracking/vrsystem") is None
