@@ -6,7 +6,7 @@ name: release
 #
 # 签名有两条路，可以并存（见 docs/RELEASE.md「两种签名方式」）：
 #   A. CI 签：仓库配了 secret LCSAY_SIGNING_KEY → 当场签名并公开发布。
-#   B. 本机签：没有 secret，或手动触发时勾了 skip_ci_signing → CI 只建**草稿** Release
+#   B. 本机签：没有 secret，或手动触发时勾了 skip_ci_signing，或仓库变量 HOLD_RELEASE=true → CI 只建**草稿** Release
 #      （zip + SHA256SUMS.txt，没有 .sig，用户和更新接口都看不到），之后在本机跑
 #      scripts/sign_and_publish.ps1 补上 .sig 并转正。zip 与校验和始终出自同一次 CI 构建。
 # 无论哪条路，都不会公开发布没有签名的 Release（客户端对它也只会引导去下载页）。
@@ -119,7 +119,10 @@ jobs:
         env:
           LCSAY_SIGNING_KEY: ${{ secrets.LCSAY_SIGNING_KEY }}
           SKIP_CI_SIGNING: ${{ inputs.skip_ci_signing }}
+          HOLD_RELEASE: ${{ vars.HOLD_RELEASE }}
         run: |
+          # 仓库变量 HOLD_RELEASE=true 时，推 tag 也只建草稿（先自己用测试通道装一遍再公开）
+          if [ "${HOLD_RELEASE:-}" = "true" ]; then SKIP_CI_SIGNING=true; fi
           if [ "${SKIP_CI_SIGNING:-}" = "true" ]; then
             echo "signed=false" >> "$GITHUB_OUTPUT"
             echo "::notice::已选择不在 CI 签名：只建草稿 Release，请在本机运行 scripts/sign_and_publish.ps1"
