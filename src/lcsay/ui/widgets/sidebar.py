@@ -271,7 +271,7 @@ class Sidebar(QWidget):
         target = COLLAPSED_WIDTH if collapsed else EXPANDED_WIDTH
         if collapsed:
             self._refresh_texts()           # 先收文字再变窄，避免文字被挤成两行
-            self._apply_folds()
+        self._apply_folds()                 # 窄栏全显示图标；变回宽栏时按记住的折叠重新收起
         if animate:
             for anim in (self._width_anim, self._width_anim2):
                 anim.stop()
@@ -325,7 +325,14 @@ class Sidebar(QWidget):
     def _indicator_y(self) -> int:
         if not self.buttons:
             return 0
-        geo: QRect = self.buttons[self._index].geometry()
+        button = self.buttons[self._index]
+        if button.isHidden():                   # 所在分组折起来了：蓝条留在分组标题上
+            owners = [i for i in self.headers if i <= self._index]
+            if owners:
+                head: QRect = self.headers[max(owners)].geometry()
+                if head.height() > 0:
+                    return head.y() + (head.height() - INDICATOR_HEIGHT) // 2
+        geo: QRect = button.geometry()
         if geo.height() <= 0:                   # 还没布局：按固定行高推算
             above = sum(GROUP_HEIGHT + ITEM_GAP for i in self.headers if i <= self._index)
             return (above + self._index * (ITEM_HEIGHT + ITEM_GAP)

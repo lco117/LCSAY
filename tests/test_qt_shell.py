@@ -379,3 +379,18 @@ def test_sidebar_group_folds_and_remembers(window):
     assert all(side.buttons[i].isHidden() for i in side._members(first))
     side.set_current(first)                               # 跳进折起来的分组：自动展开
     assert not side.headers[first].shut
+
+
+def test_folds_survive_icon_mode_and_the_bar_stays_on_its_group(window, qtbot):
+    side = window.sidebar
+    first = min(side.headers)
+    side.set_current(first)
+    side.headers[first].clicked.emit()                    # 当前页所在的分组折起来
+    qtbot.wait(30)
+    assert side.buttons[first].isHidden()
+    head = side.headers[first].geometry()
+    assert abs(side._indicator_y() - (head.y() + (head.height() - 22) // 2)) <= 12
+    side.set_collapsed(True, animate=False)               # 窄栏：图标全显示
+    assert not side.buttons[first].isHidden()
+    side.set_collapsed(False, animate=False)              # 变回宽栏：折叠还在
+    assert side.headers[first].shut and side.buttons[first].isHidden()
