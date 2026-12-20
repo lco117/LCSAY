@@ -212,9 +212,9 @@ def test_each_send_waits_for_the_bubble_already_on_screen(incr_settings):
     for (shown, _), (_text, gap) in itertools.pairwise(sent):
         assert gap == IncrementalTranslator._hold_for(shown, 3.5, 8.0)
     hold = IncrementalTranslator._hold_for
-    assert hold("あ" * 140, 3.5, 8.0) == 8.0 and hold("", 3.5, 8.0) == 3.5
+    assert hold("あ" * 144, 3.5, 8.0) == 8.0 and hold("", 3.5, 8.0) == 3.5
     assert hold("短", 3.5, 8.0) < 3.6                         # 短条从最短停留起，不是固定 3 秒
-    assert hold("あ" * 70, 3.5, 8.0) == 5.75
+    assert hold("あ" * 72, 3.5, 8.0) == 5.75
     assert hold("あ" * 70, 5.0, 3.0) == 5.0                   # 满页比最短还小：一律最短
 
 

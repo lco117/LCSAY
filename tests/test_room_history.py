@@ -94,7 +94,7 @@ def test_joins_are_kept_only_with_the_switch_and_never_exported(tmp_path, monkey
 
 
 def test_members_are_stored_only_with_the_switch_and_counted_per_visit(tmp_path, monkeypatch):
-    book, settings = journal(tmp_path)
+    book, settings = journal(tmp_path, vrchat_events_enabled=False)
     room = [Room("猫咖", ("甲", "乙"), time.time() - 60, 2)]
     monkeypatch.setattr(book.roster, "room", lambda: room[0])
     book.line("mic", "一")

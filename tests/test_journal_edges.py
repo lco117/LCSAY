@@ -42,21 +42,22 @@ def test_world_visits_and_members(tmp_path, monkeypatch):
 
 def test_model_loading_failures(tmp_path, monkeypatch):
     made, _settings, events = make(tmp_path, monkeypatch)
-    monkeypatch.setattr(journal_mod.speaker_models, "status", lambda: {"installed": False})
+    _settings.speaker_embed = "zh"          # 库里存的声纹也是中文版的：不用重算，直接加载
+    monkeypatch.setattr(journal_mod.speaker_models, "status", lambda *_a: {"installed": False})
     assert made.models() is None
     made._identify(1, np.zeros(10, np.float32), True)
     made._identify(1, np.zeros(10, np.float32), True)
     assert events.count("speaker_model_needed") == 1
     made.reidentify("s", True, lambda *_a: None, lambda: False)
 
-    def broken(*_a):
+    def broken(*_a, **_k):
         raise RuntimeError("bad file")
 
-    monkeypatch.setattr(journal_mod.speaker_models, "status", lambda: {"installed": True})
+    monkeypatch.setattr(journal_mod.speaker_models, "status", lambda *_a: {"installed": True})
     monkeypatch.setattr(journal_mod, "VoiceModels", broken)
     assert made.models() is None and made.models() is None
     made.reset_models()
-    monkeypatch.setattr(journal_mod, "VoiceModels", lambda *_a: "model")
+    monkeypatch.setattr(journal_mod, "VoiceModels", lambda *_a, **_k: "model")
     assert made.models() == "model"
     made.drop_models()
     made.close()

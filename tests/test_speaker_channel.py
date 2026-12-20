@@ -414,7 +414,7 @@ def test_old_default_sentence_silence_follows_the_new_default():
     from lcsay.settings import Settings
 
     assert Settings.from_dict({"config_version": 8, "speaker_vad_silence_ms": 450}
-                              ).speaker_vad_silence_ms == 700
+                              ).speaker_vad_silence_ms == 200
     assert Settings.from_dict({"config_version": 8, "speaker_vad_silence_ms": 900}
                               ).speaker_vad_silence_ms == 900
     assert Settings.from_dict({"config_version": 9, "speaker_vad_silence_ms": 450}

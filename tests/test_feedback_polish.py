@@ -99,6 +99,7 @@ def test_style_panel_follows_the_preview(ctx, qtbot):
     panel.form.widgets["subtitle_lines"].setValue(2)
     assert len(controller.window.entries) == 2
     panel.form.widgets["speaker_show_name"].setChecked(False)
+    panel.form.widgets["speaker_show_lang"].setChecked(False)     # 语言小标也算说话人前的标签
     assert all(not entry.speaker for entry in controller.window.entries)
     ctx.set_speaker_preview(False)
     assert controller.panel is None

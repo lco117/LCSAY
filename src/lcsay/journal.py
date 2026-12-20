@@ -110,7 +110,7 @@ class Journal:
         """
         with self._lock:
             want = self.embed_profile().id
-            if self._models is not None and self._models_key != want:
+            if self._models is not None and self._models_key and self._models_key != want:
                 self._models, self._models_failed = None, False
             if self._models is not None or self._models_failed or self._rebuilding:
                 return None if self._rebuilding else self._models

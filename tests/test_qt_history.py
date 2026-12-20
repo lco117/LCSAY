@@ -518,7 +518,7 @@ def test_room_names_only_in_the_live_session(page, qtbot, monkeypatch):
     assert picked == [(NEW_PERSON, "阿月")]
     page.hub.store.rename_person(page.pid, "阿月")
     page.hub._choose_name("阿月", lambda *a: picked.append(a))
-    assert picked[-1] == (page.pid,)
+    assert picked[-1] == (page.pid, "阿月")        # 连名字一起交出去：声音绑在这个名字上
     menu.close()
 
 

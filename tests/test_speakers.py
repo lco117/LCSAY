@@ -7,6 +7,7 @@ import math
 import numpy as np
 import pytest
 
+from lcsay import speakers
 from lcsay.history_store import RATE, HistoryStore
 from lcsay.speakers import NEW_PERSON, SpeakerBook, encode_vec
 from lcsay.voiceprint import STATUS_MULTI, Analysis, runs
@@ -36,9 +37,13 @@ class FakeModels:
 
 @pytest.fixture()
 def book(tmp_path):
+    speakers.configure("safe", 2)          # 默认是攒够 3 句才编号；这里按 2 句，用例里的剧情更短
+    speakers._PILES.clear()
     store = HistoryStore(tmp_path / "history")
     yield SpeakerBook(store)
     store.close()
+    speakers.configure("safe", 3)
+    speakers._PILES.clear()
 
 
 def say(book, sid, degrees, seconds=3.0, status=""):

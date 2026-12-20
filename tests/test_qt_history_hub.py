@@ -315,7 +315,7 @@ def test_room_entries(env, monkeypatch, qtbot):
     assert chosen[-1] == (NEW_PERSON, "Alice")
     env.store.rename_person(env.pid, "Alice")
     env.hub._choose_name("Alice", lambda *a: chosen.append(a))
-    assert chosen[-1] == (env.pid,)
+    assert chosen[-1] == (env.pid, "Alice")
     popup.close()
 
 

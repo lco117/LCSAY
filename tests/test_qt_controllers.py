@@ -420,14 +420,14 @@ def test_speaker_without_engine(env):
 def voice(env, monkeypatch):
     state = SimpleNamespace(installed=False, outcome=None)
 
-    def download(progress, cancel):
+    def download(progress, cancel, key="zh"):
         progress(1, 2)
         progress(1, 2)
         if state.outcome:
             raise state.outcome
 
     monkeypatch.setattr(module.speaker_models, "status",
-                        lambda: {"installed": state.installed, "total_bytes": 10 << 20})
+                        lambda *_a: {"installed": state.installed, "total_bytes": 10 << 20})
     monkeypatch.setattr(module.speaker_models, "download", download)
     env.settings.history_enabled = True
     env.settings.speaker_id_enabled = True

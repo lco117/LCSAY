@@ -247,8 +247,10 @@ class SpeakerBook:
         if pid is not None and best >= join and best - second >= margin:
             pass
         else:
-            # 没把握认成谁：先不标、不上色；声音相近的攒到几句再建新人
+            # 没把握认成谁：先不标、不上色；和谁都不像的、彼此又相近的攒到几句才建新人
             self.store.update_line(line, status=STATUS_UNSURE, score=best, vec=pack_vec(vec))
+            if best >= new_below():
+                return []                         # 有点像某个人又拿不准：不标，也不当新人攒
             return self._pile(row, vec, audio, analysis.seconds, join)
         assert pid is not None
         self.store.update_line(line, person=pid, how="auto", status="", score=best,
