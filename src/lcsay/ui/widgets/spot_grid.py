@@ -53,7 +53,7 @@ class SpotGrid(QWidget):
         if key in self.buttons:
             self.buttons[key].setChecked(True)
 
-    def showEvent(self, event: QShowEvent) -> None:        # noqa: N802
+    def showEvent(self, event: QShowEvent) -> None:
         """没选中的格子画一圈虚线，免得看上去像空的；主题换了，下次显示时跟着换颜色。"""
         super().showEvent(event)
         dim = current_tokens().dim
