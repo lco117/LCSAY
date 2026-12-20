@@ -48,9 +48,7 @@ class SpeakerPage(Page):
         self.speaker_id.form.add_full(RecordBadge(ctx, self.speaker_id))
         self.body.addWidget(self.speaker_id)
         self.body.addWidget(self.speaker_id.model_card)
-        self.body.addWidget(self.speaker_id.room_card)
         self.anchors["voice_id"] = self.speaker_id.form.widgets["speaker_id_enabled"]
-        self.anchors["roster"] = self.speaker_id.roster_switch
         self.body.addStretch(1)
         self.speaker.listening_changed.connect(self._on_listening)
         device_scan(ctx).changed.connect(self._show_default_output)

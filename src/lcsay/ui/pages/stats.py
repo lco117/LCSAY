@@ -413,8 +413,8 @@ class StatsPage(Page):
         voice_id = (s.speaker_id_enabled, "暂无数据。到「扬声器通道」页开启说话人识别。",
                     "去开启", "speaker/voice_id")
         roster = (s.vrchat_roster_enabled,
-                  "暂无数据。到「扬声器通道」页开启「读取 VRChat 房间名单」。",
-                  "去开启", "speaker/roster")
+                  "暂无数据。到「会话历史 → 记录设置」开启「读取 VRChat 房间名单」。",
+                  "去开启", "history/setup")
 
         def fill(slot: Slot, chart, rows: list, otherwise: str, *needs) -> None:
             chart.set_data(rows)

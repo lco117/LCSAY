@@ -140,7 +140,8 @@ class Sidebar(QWidget):
             title = (groups or {}).get(index)
             if title:
                 header = _GroupHeader(title, self._list)
-                header.shut = str(index) in {x.strip() for x in shut.split(",")}
+                header.shut = (shut.strip() == "all"          # 全新安装：分组一律先收着
+                               or str(index) in {x.strip() for x in shut.split(",")})
                 header.clicked.connect(lambda i=index: self._fold(i))
                 self.headers[index] = header
                 list_layout.addWidget(header)
@@ -191,6 +192,13 @@ class Sidebar(QWidget):
     def _fold(self, header: int, shut: bool | None = None) -> None:
         item = self.headers[header]
         item.shut = (not item.shut) if shut is None else shut
+        self._apply_folds()
+        self.shut_changed.emit(",".join(str(i) for i, h in self.headers.items() if h.shut))
+
+    def open_only(self, index: int) -> None:
+        """只让 `index` 所在的分组展开，别的都收起来（引导一步步往下走用）。"""
+        for header, item in self.headers.items():
+            item.shut = index not in self._members(header)
         self._apply_folds()
         self.shut_changed.emit(",".join(str(i) for i, h in self.headers.items() if h.shut))
 

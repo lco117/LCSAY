@@ -153,6 +153,10 @@ class VrController(QObject):
         """VR 页「叫到面前」：固定在空间里的扬声器窗口重新摆到视线前方。"""
         self.speaker.recenter()
 
+    def move_speaker_to_spot(self) -> None:
+        """VR 页九宫格换了格。"""
+        self.speaker.move_to_spot()
+
     def reset_speaker_pose(self) -> None:
         """VR 页「恢复默认位置」。"""
         self.speaker.reset_pose()

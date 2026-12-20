@@ -16,6 +16,7 @@ from PySide6.QtWidgets import (
 from ...i18n import tr
 from .. import consent
 from ..forms import Card, FormBuilder, hbox
+from ..widgets.room_card import RoomCard
 from .common import ScrollBody, icon_button
 from .hub import Hub
 
@@ -61,6 +62,8 @@ class SetupView(QWidget):
         form.hint("过期录音自动清理，文字记录不删。",
                   more='超出天数或容量的录音在下次启动或继续录制时清理，文字记录不删；收藏的会话不清理。回放时扬声器通道会暂时静音，免得把回放又认一遍。')
         body.addWidget(record)
+        self.rooms = RoomCard(ctx, inner)
+        body.addWidget(self.rooms)
 
         moved = Card("说话人识别", "已移到「扬声器通道」页。", parent=inner)
         self.moved_btn = QPushButton(tr("前往扬声器通道"), moved)

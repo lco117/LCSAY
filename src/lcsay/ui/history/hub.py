@@ -464,7 +464,7 @@ class Hub(QObject):
 
         host = self.ctx.host
         if host is not None:
-            host.choice("读取 VRChat 房间名单", "只读本机的 VRChat 日志，拿到当前世界和房间里的名字。不联网、不登录，名单不保存；你点选某个名字后，才会按这个名字记下声纹。随时可以在「扬声器通道」页关掉。",  # noqa: E501
+            host.choice("读取 VRChat 房间名单", "只读本机的 VRChat 日志，拿到当前世界和房间里的名字。不联网、不登录，名单不保存；你点选某个名字后，才会按这个名字记下声纹。随时可以在「会话历史 → 记录设置」里关掉。",  # noqa: E501
                         [("取消", False, "ghost"), ("开启", True, "primary")], on_done=done)
 
     # ---------- 人物 ----------

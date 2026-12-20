@@ -30,7 +30,7 @@ def window(ctx, qtbot):
     win.allow_close()
 
 
-@pytest.mark.parametrize("key", ["speaker/subtitle", "speaker/voice_id", "speaker/roster",
+@pytest.mark.parametrize("key", ["speaker/subtitle", "speaker/voice_id",
                                  "output/overlay", "asr/model"])
 def test_jump_centers_the_target_row(window, qtbot, key):
     window.show_page_key(key)

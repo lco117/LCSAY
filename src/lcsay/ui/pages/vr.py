@@ -7,6 +7,7 @@ from PySide6.QtWidgets import QPushButton, QWidget
 from ...i18n import tr
 from ..context import AppContext
 from ..forms import Card, FormBuilder
+from ..widgets.spot_grid import SpotGrid
 from ..widgets.vr_shortcuts_card import VrShortcutsCard
 from . import Page, PageSpec
 
@@ -70,6 +71,10 @@ class VrPage(Page):
         form.combo("vr_speaker_mode", "显示位置", [
             ("off", "不显示"), ("wrist", "挂在左手腕上"), ("head", "视野右下（跟着头）"),
             ("body", "跟着身体（低头抬头不动）"), ("world", "固定在空间里")])
+        self.spot = SpotGrid(card)
+        self.spot.select(str(ctx.settings.vr_speaker_spot))
+        self.spot.picked.connect(self._spot_picked)
+        form.add_row("摆在视野的哪个角（跟着头时）", self.spot, stretch=False)
         form.slider("vr_speaker_width", "大小", 0.15, 1.2, 0.05, lambda v: f"{v:.2f} m")
         recenter = QPushButton(tr("叫到面前"), card)
         recenter.clicked.connect(self._recenter)
@@ -97,6 +102,13 @@ class VrPage(Page):
     def _recenter(self) -> None:
         if self.ctx.vr is not None:
             self.ctx.vr.recenter_speaker()
+
+    def _spot_picked(self, spot: str) -> None:
+        self.ctx.settings.vr_speaker_spot = spot
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("vr_speaker_spot")
+        if self.ctx.vr is not None:
+            self.ctx.vr.move_speaker_to_spot()
 
     def _reset_pose(self) -> None:
         if self.ctx.vr is not None:

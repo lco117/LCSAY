@@ -630,7 +630,7 @@ class Settings:
     relay_gain: float = 100.0             # 送进去的音量（百分数）
     relay_output: str = ""                # 送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     plugins_view: str = "rows"            # 插件页：rows 横条 / cards 网格
-    nav_shut: str = ""                    # 左侧栏折起来的分组（起始项序号，逗号分隔）
+    nav_shut: str = "all"                 # 左侧栏折起的分组（序号逗号分隔）；all = 全收
 
     # ---- 场景（见 scenes.py）：存下来的几套设置，和现在用着哪一套 ----
     scenes: list = field(default_factory=list)
@@ -766,7 +766,7 @@ class Settings:
     playback_volume: float = 1.0
     speaker_id_enabled: bool = False       # 只认扬声器通道，麦克风从不提声纹
     speaker_id_all: bool = True            # 太短的、多人混在一起的句子也切开、也标
-    vrchat_roster_enabled: bool = False    # 只读本机 VRChat 日志拿房间名单和世界名
+    vrchat_roster_enabled: bool = True     # 只读本机 VRChat 日志拿房间名单和世界名（默认开）
     vrchat_events_enabled: bool = True     # 开着房间名单就一并把别人进出记进会话历史（导出时不带）
 
     # ---- 桌宠 ----
@@ -890,6 +890,7 @@ class Settings:
     vr_aim_out: float = 0.0
     # 扬声器窗口：off | wrist（左手腕）| head（跟头）| world（固定在空间）
     vr_speaker_mode: str = "head"       # 默认开：视野右下，跟着头
+    vr_speaker_spot: str = "br"         # 跟着头时摆在视野的哪个角：tl t tr l r bl b br
     vr_speaker_width: float = 0.35      # 米
     vr_speaker_pose: dict = field(default_factory=dict)  # 拖过的位置：{显示位置: 12 个数}
     vr_window_pull: bool = True         # 双手扣扳机拉开 = 游戏里叫出软件窗口（合拢收起）
@@ -934,6 +935,10 @@ class Settings:
     # 私有仓库必须给只读 token（fine-grained PAT，权限只要 Contents: read）；
     # 也可以放在环境变量 LCSAY_GITHUB_TOKEN 里，优先环境变量。
     update_token: str = ""
+    # 测试通道：关于页的版本号连点 7 次解锁；开着时检查更新会把草稿版本也算进去
+    # （草稿只有仓库有写权限的账号 + token 才看得到，别人的软件连不上）
+    dev_unlocked: bool = False
+    update_drafts: bool = False
     # 前缀式更新镜像，代理优先：默认 "" 用内置表（v4.gh-proxy.org → gh-proxy.com → 直连）；
     # "none"/"direct" 只用直连；也可以填自己的代理，如 "https://v4.gh-proxy.org/"。
     update_mirror: str = ""
@@ -977,7 +982,7 @@ class Settings:
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
     #   10 = 默认值换新：扬声器句界静音 700→200 ms、气泡停留 3.5~8→3~5 秒、短句并条 50→70 字、
     #        单条上限 140→144 字。还停在旧默认的跟一次，自己改过的不动。
-    config_version: int = 12
+    config_version: int = 13
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1105,9 +1110,15 @@ class Settings:
                 obj.speaker_embed = "zh"
                 obj.speaker_embed_prompt = True
             obj.config_version = 12
+        if version < 13:
+            # 房间名单与进出记录改成默认开，以前没打开的人也一起打开
+            obj.vrchat_roster_enabled = obj.vrchat_events_enabled = True
+            obj.config_version = 13
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
+        if data and "nav_shut" not in data:       # 老配置里没存过：当时分组都是展开的
+            obj.nav_shut = ""
         # 这个标记比后端选项晚加：老用户一律按「自己选过」处理
         if data and "asr_backend_picked" not in data:
             obj.asr_backend_picked = True
@@ -1257,6 +1268,8 @@ class Settings:
         if self.ja_reading not in ("romaji", "kana"):
             self.ja_reading = "romaji"
         self.ja_overrides = str(self.ja_overrides or "")
+        if self.vr_speaker_spot not in ("tl", "t", "tr", "l", "r", "bl", "b", "br"):
+            self.vr_speaker_spot = "br"
         if self.vr_speaker_mode not in ("off", "wrist", "head", "body", "world"):
             self.vr_speaker_mode = "off"
         if self.vr_shortcuts is not None:
@@ -1395,6 +1408,8 @@ class Settings:
             self.tts_fish_model = "s2.1-pro-free"
         self.tts_rate = _clampf(self.tts_rate, 0.5, 2.0)
         self.tts_volume = _clampf(self.tts_volume, 0.05, 1.0)
+        if not self.dev_unlocked:
+            self.update_drafts = False
         if not self.vrchat_roster_enabled:          # 进出记录依附于房间名单
             self.vrchat_events_enabled = False
 

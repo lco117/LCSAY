@@ -365,6 +365,9 @@ class Wizard(QObject):
         index = page_index(step.page)
         if index >= 0:
             self.window.show_page(index)
+            sidebar = getattr(self.window, "sidebar", None)
+            if sidebar is not None:
+                sidebar.open_only(index)            # 上一步的分组收起来，这一步的展开
 
     def _targets(self) -> list[QWidget]:
         step = self.steps[self.index]

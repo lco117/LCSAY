@@ -68,6 +68,13 @@ CROP_PAD = 6
 FULL = (0.0, 0.0, 1.0)             # 整张画布：不偏移、不缩窄
 
 
+def spot_offset(spot: str, drop: float, side: float) -> tuple[float, float]:
+    """九宫格的格子 → (低于视线, 往右)。tl/t/tr 在视线上方，l/r 与视线齐平，bl/b/br 在下方。"""
+    row = -0.8 if spot.startswith("t") else (0.0 if spot in ("l", "r") else 1.0)
+    column = -1.0 if spot.endswith("l") else (1.0 if spot.endswith("r") else 0.0)
+    return (round(row * drop, 4), round(column * side, 4))
+
+
 class VrSpeakerPanel(QObject):
     def __init__(self, ctx: AppContext, submit: Callable[[int, str, QImage], None],
                  clock: Callable[[], float] = time.monotonic,
@@ -173,6 +180,16 @@ class VrSpeakerPanel(QObject):
         self._world = None
         self._placed_mode = ""
         self._remember("world", None)
+
+    def move_to_spot(self) -> None:
+        """VR 页的九宫格换了格：忘掉拖过的头部位置，按新的格子重摆。"""
+        poses = dict(self.ctx.settings.vr_speaker_pose)
+        poses.pop("head", None)
+        self.ctx.settings.vr_speaker_pose = poses
+        self._placed_mode = ""
+        self._preview_until = self.clock() + PREVIEW_S       # 没在听也亮一会儿，让人看到它挪到哪了
+        self.dirty = True
+        self.ctx.save_now()
 
     def reset_pose(self) -> None:
         """忘掉所有拖过的位置，回到默认摆法。"""
@@ -456,7 +473,11 @@ class VrSpeakerPanel(QObject):
             distance, drop = SUBTITLE_PLACE
             extra = (self._canvas_height() - SUBTITLE_SIZE[1]) / 2
             return (distance, drop - extra * self.width / SUBTITLE_SIZE[0], 0.0)
-        return HEAD_PLACE if mode == "head" else BODY_PLACE
+        if mode == "head":
+            distance, drop, side = HEAD_PLACE
+            spot = str(self.ctx.settings.vr_speaker_spot or "br")
+            return (distance, *spot_offset(spot, drop, side))
+        return BODY_PLACE
 
     def _anchor(self, mode: str) -> list[list[float]] | None:
         """参照物现在在房间里的位姿；world 就是房间本身。"""
