@@ -127,6 +127,7 @@ def test_ear_plays_pauses_and_mutes_speaker_channel(page):
     labels = [a.text() for a in page.chat.ear_popup.actions()]
     assert labels[0] == "仅自己听" and labels[1].startswith("同时送进 CABLE")
     page.chat.ear_popup.actions()[0].trigger()
+    page.chat.ear_popup.close()                         # 真点的时候菜单自己会收
     assert player.playing and page.bar.isVisible() and ear.shown_icon == "pause"
     assert page.chat.frames[page.lines[1]].property("playing")
     page.chat.refresh()                                 # 重画出来的新按钮也认得状态
@@ -636,6 +637,7 @@ def test_seek_bar_click_jumps_and_hover_shows_time(page, qtbot):
     player = page.ctx.engine.player
     page.chat.ears[page.lines[1]].click()
     page.chat.ear_popup.actions()[0].trigger()
+    page.chat.ear_popup.close()                         # 真点的时候菜单自己会收
     assert player.playing
     bar = page.bar.progress
     bar.resize(200, bar.height())
