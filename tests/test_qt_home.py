@@ -370,6 +370,28 @@ def test_custom_style_add_edit_delete(qtbot, ctx):
     win.allow_close()
 
 
+def test_right_click_on_custom_style_keeps_panel_open_and_edits(qtbot, ctx):
+    from PySide6.QtCore import QPoint, Qt
+    from PySide6.QtTest import QTest
+    from PySide6.QtWidgets import QApplication, QMenu, QPushButton
+
+    ctx.settings.custom_styles = "海盗=说话像海盗"
+    win, page = _home(qtbot, ctx)
+    win.show()
+    panel = page.style_panel
+    page.style_pill.click()
+    button = next(b for b in panel.findChildren(QPushButton)
+                  if b.property("style_id") == "custom:海盗")
+    QTest.mouseClick(button, Qt.MouseButton.RightButton)         # 右键按下会冒泡给外层父控件
+    assert panel.isVisible()
+    button.customContextMenuRequested.emit(QPoint(5, 5))
+    menu = next(w for w in QApplication.topLevelWidgets() if isinstance(w, QMenu) and w.isVisible())
+    menu.actions()[0].trigger()
+    menu.close()
+    assert panel.isVisible() and panel.form.isVisible() and panel.name_edit.text() == "海盗"
+    win.allow_close()
+
+
 def test_speaker_device_pill_shows_whole_name_and_wraps(qtbot, ctx):
     win, page = _home(qtbot, ctx)
     win.resize(1500, 900)

@@ -198,7 +198,9 @@ class StylePanel(QFrame):
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """点面板外面就收起（右键菜单开着时不算）。"""
+        # 只看左键：按钮不吃右键，右键按下会一层层冒泡给外面的父控件，被当成「点了面板外」
         if (event.type() == QEvent.Type.MouseButtonPress and isinstance(event, QMouseEvent)
+                and event.button() == Qt.MouseButton.LeftButton
                 and isinstance(watched, QWidget) and QApplication.activePopupWidget() is None
                 and not self._menu_open and not _in_menu(watched)):
             inside = any(watched is w or w.isAncestorOf(watched) for w in (self, self.anchor))
