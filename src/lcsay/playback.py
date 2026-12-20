@@ -31,7 +31,7 @@ class Player:
         self._quiet_after = 0.0
         self._paused = False
         self._monitor: Any = None
-        self._mirror: Any = None            # 同时送进 VB-CABLE 的那一路（游标自己的，暂停 / 跳转跟主路）
+        self._mirror: Any = None            # 同时送进 VB-CABLE 的那一路，游标自己的
         self._mpos = 0
         self.monitor_rms = 0.0              # 试听时麦克风的音量，给界面画反馈条
         #: 播放设备名（空 = 系统默认）与音量 0~1
