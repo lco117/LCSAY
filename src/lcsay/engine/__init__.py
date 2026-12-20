@@ -22,6 +22,7 @@ from typing import Any
 
 import numpy as np
 
+from .. import chunking
 from ..app_relay import AppRelay
 from ..asr_queue import AsrQueue
 from ..audio import (
@@ -30,9 +31,11 @@ from ..audio import (
     MicStream,
 )
 from ..bubble_edit import BubbleEdit
+from ..chime import Chime
 from ..i18n import tr
 from ..incr import IncrementalTranslator
 from ..journal import Journal
+from ..live_speaker import LiveSpeaker
 from ..outputs import (
     ChatboxSender,
     HistoryLog,
@@ -155,6 +158,7 @@ class Engine(
         self.tts = TtsService(settings_provider, emit=self.emit)
         #: 把指定软件的声音复制一份送进 VB-CABLE（给 VRChat 麦克风）；设置里没选就什么都不做
         self.relay = AppRelay(settings_provider)
+        self.chime = Chime(settings_provider)
         self.relay.apply()
         #: 插件（只加载设置里启用了的；识别出的文字会分发给它们）
         self.plugins = PluginHost(
@@ -191,6 +195,7 @@ class Engine(
         #: 扬声器通道的滚动重解码器（实时字幕）。和麦克风那条是同一套
         #: `RollingStreamASR`，只在 `live_caption` 打开时建。
         self._speaker_rolling: RollingStreamASR | None = None
+        self._live_speaker: LiveSpeaker | None = None
         self._speaker_phase = "idle"
         self._speaker_device = ""
         self._speaker_watch = None
@@ -249,7 +254,9 @@ class Engine(
             pass
 
     def settings(self):
-        return self._settings()
+        s = self._settings()
+        chunking.set_template(getattr(s, "bubble_template", ""))   # 气泡模板是全局的排版规则
+        return s
 
     # ---------- 状态 ----------
     def state(self) -> dict:
@@ -311,6 +318,7 @@ class Engine(
         self.player.stop()
         self.tts.close()
         self.relay.close()
+        self.chime.close()
         self._partial.stop()
         self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:

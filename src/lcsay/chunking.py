@@ -106,8 +106,93 @@ class Inline(str):
     """注音要和正文排在同一行时，用它包住注音串。"""
 
 
+# ---------- 气泡模板 ----------
+# 一条气泡长什么样由模板定：{译文} {原文} 摆在哪、前后加什么符号、哪里换行（写 \n）。
+# 用户没写过自己的，就是上面那组按钮对应的预设；预设走原来的排版逻辑，一个字都不变。
+TEMPLATE_MAX = 80
+HOLES = ("译文", "原文", "注音", "原文注音")
+_OPENERS = "(（[【「『<《"
+_CLOSERS = ")）]】」』>》"
+_LOOSE = " \t-–—|/·→:：,，、"           # 某一块是空的时，它旁边悬着的连接符号一起去掉
+_template = ""
+
+
+def preset_template(translate: bool, show_source: bool, source_first: bool) -> str:
+    """上面那组按钮对应的模板（输入框里默认显示的就是它）。"""
+    if not translate:
+        return "{原文}"
+    if not show_source:
+        return "{译文}"
+    return "{原文} ({译文})" if source_first else "{译文} ({原文})"
+
+
+def clean_template(text: object) -> str:
+    """整理用户写的模板；没有 {译文} 也没有 {原文} 的不算数（返回空）。"""
+    body = str(text or "").replace("\r", "").replace(NL, "\\n").strip()[:TEMPLATE_MAX]
+    return body if "{译文}" in body or "{原文}" in body else ""
+
+
+def set_template(text: object) -> None:
+    global _template
+    _template = clean_template(text)
+
+
+def template_overhead() -> int:
+    """模板里除了译文 / 原文之外占多少字（默认排法是 " ()" 三个）。"""
+    if not _template:
+        return 3
+    rest = _template.replace("\\n", NL)
+    for name in HOLES:
+        rest = rest.replace("{" + name + "}", "")
+    return max(0, len(rest))
+
+
+def fill_template(template: str, values: dict[str, str]) -> str:
+    """把值填进模板。某一块是空的，连它外面的括号和旁边的连接符号一起去掉。"""
+    out = template.replace("\\n", NL)
+    dropped = False
+    for name in HOLES:
+        key = "{" + name + "}"
+        if key not in out:
+            continue
+        value = values.get(name, "")
+        if value:
+            out = out.replace(key, value)
+            continue
+        dropped = True
+        wrapped = (rf"[ \t]*[{re.escape(_OPENERS)}][ \t]*{re.escape(key)}"
+                   rf"[ \t]*[{re.escape(_CLOSERS)}]")
+        loose = f"[ \\t{re.escape(_LOOSE.replace(' ', '').replace(chr(9), ''))}]+"
+        out = re.sub(wrapped, "", out)
+        for pattern in (re.escape(key) + loose, loose + re.escape(key), re.escape(key)):
+            if re.search(pattern, out):
+                out = re.sub(pattern, "", out, count=1)
+                break
+    if dropped:
+        out = NL.join(line.strip(_LOOSE) for line in out.split(NL))
+    return NL.join(line for line in out.split(NL) if line.strip()).strip()
+
+
+def _from_template(translated: str, source: str, roman: str, source_roman: str,
+                   dedup: bool) -> str:
+    template = _template
+    if dedup and "{译文}" not in template:      # 只有一份内容：模板里只写了 {原文} 也要出得来
+        translated, source = "", translated
+    values = {"译文": translated, "原文": source,
+              "注音": strip_tail_period(roman) if roman else "",
+              "原文注音": strip_tail_period(source_roman) if source_roman else ""}
+    out = fill_template(template, values)
+    extra = []                                   # 模板里没安排注音的位置：接在后面另起一行
+    if values["注音"] and "{注音}" not in template:
+        extra.append(values["注音"])
+    if values["原文注音"] and "{原文注音}" not in template:
+        extra.append(values["原文注音"])
+    return NL.join([out, *extra]) if extra else out
+
+
 def format_pair(translated: str, source: str, show_source: bool = True,
-                roman: str = "", source_first: bool = False, source_roman: str = "") -> str:
+                roman: str = "", source_first: bool = False, source_roman: str = "",
+                bare: bool = False) -> str:
     """格式化成 "Hola (你好)"；两侧的句尾句号都抹掉。
 
     `source_first`：反过来，原文在前、译文放进括号："你好 (Hola)"。
@@ -118,10 +203,13 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     """
     translated = strip_tail_period((translated or "").strip())
     source = strip_tail_period((source or "").strip().strip(QUOTES).strip())
-    if source == translated:                    # 不翻译 / 说的就是目标语言：别排成「A (A)」
+    dedup = source == translated
+    if dedup:                                   # 不翻译 / 说的就是目标语言：别排成「A (A)」
         source = ""
     if not show_source or not source:
         source = source_roman = ""
+    if _template and not bare:
+        return _from_template(translated, source, roman, source_roman, dedup)
     below = ""                                  # 原文注音另起一行时放这
     if source_roman and isinstance(source_roman, Inline):
         source = f"{source} [{strip_tail_period(source_roman)}]"
@@ -277,7 +365,7 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
         s_part = ""
         room = limit
         if s_left:
-            room = limit - 3                                 # " ()" 三个字符
+            room = limit - template_overhead()               # 默认是 " ()" 三个字符
             s_room = room
             if t_left:
                 share = len(s_left) / (len(t_left) + len(s_left))

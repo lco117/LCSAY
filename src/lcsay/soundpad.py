@@ -76,8 +76,10 @@ def find(items: list[dict], ident: str) -> dict | None:
     return next((i for i in items if i["id"] == ident), None)
 
 
-def decode(path: Path) -> Any:
-    """解码成 48 kHz 立体声 float32 的 numpy 数组（n, 2）。失败抛异常。"""
+def decode(path: Path, max_seconds: float | None = MAX_SECONDS) -> Any:
+    """解码成 48 kHz 立体声 float32 的 numpy 数组（n, 2）。失败抛异常。
+
+    `max_seconds`：音效板限 5 分钟，再长的当成不是音效；提示音不限，传 None。"""
     import miniaudio
     import numpy as np
 
@@ -85,7 +87,7 @@ def decode(path: Path) -> Any:
     sound = miniaudio.decode(path.read_bytes(), output_format=miniaudio.SampleFormat.FLOAT32,
                              nchannels=2, sample_rate=RATE)
     pcm = np.frombuffer(sound.samples, dtype=np.float32).reshape(-1, 2).copy()
-    if len(pcm) > RATE * MAX_SECONDS:
+    if max_seconds is not None and len(pcm) > RATE * max_seconds:
         raise ValueError("音频太长")
     return pcm
 

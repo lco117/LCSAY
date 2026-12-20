@@ -90,7 +90,8 @@ class OfflineMixin(EngineBase):
         """格式化预览：GUI 与 CLI 都要，放在这里免得两边各写一遍。"""
         s = self.settings()
         flipped = bool(getattr(s, "source_first", False))
-        return [m.text for m in build_messages(pairs, limit=int(s.chunk_limit),
+        limit = max(10, int(s.chunk_limit))
+        return [m.text for m in build_messages(pairs, limit=limit,
                                                show_source=bool(s.show_source),
                                                separator=s.separator,
                                                romanize=romanize.for_channel(s, "mic"),

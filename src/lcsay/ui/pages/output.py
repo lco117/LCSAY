@@ -3,35 +3,56 @@
 
 from __future__ import annotations
 
-from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWidget
+from PySide6.QtCore import Signal
+from PySide6.QtWidgets import (
+    QFileDialog,
+    QHBoxLayout,
+    QLabel,
+    QPlainTextEdit,
+    QPushButton,
+    QVBoxLayout,
+    QWidget,
+)
 
-from ... import audio_process
+from ... import audio_process, chime, chunking, soundpad
 from ...i18n import tr
 from ...ui_common import (
     CLIP_MODE_LABELS,
     OVERLAY_SIZE_LABELS,
     OVERLAY_THEME_LABELS,
     PASTE_WHEN_LABELS,
-    SEP_LABELS,
-    SEP_ORDER,
 )
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import fill_output_combo, output_combo
-from ..widgets.controls import Combo
+from ..widgets.controls import Combo, HelpDot, Slider, ToggleSwitch
 from ..widgets.local_api_card import LocalApiCard
 from ..widgets.segment_row import SegmentRow
 from ..widgets.speaker_device import app_label
 from . import Page, PageSpec
 
-#: VRChat 气泡里放什么：(键, 按钮文字, 选中后下面那行例子)
+#: VRChat 气泡里放什么：(键, 按钮文字)
 FORMATS = (
-    ("both", "译文 (原文)", "气泡里是：こんにちは (你好)"),
-    ("translation", "只发译文", "气泡里是：こんにちは"),
-    ("source_first", "原文 (译文)", "气泡里是：你好 (こんにちは)"),
-    ("original", "只发原文",
-     "气泡里是：你好。我说的话不翻译、不发给翻译服务，双语也不生效；扬声器通道和屏幕翻译照常翻译。"),
+    ("both", "译文 (原文)"),
+    ("translation", "只发译文"),
+    ("source_first", "原文 (译文)"),
+    ("original", "只发原文"),
 )
+
+
+CHIME_TIP = ("VRChat 的气泡本身没有声音，这是软件自己在本机放的：默认一声很短的「啵」，"
+             "也可以导入自己的音频（wav / mp3 / flac / ogg，长短不限）。"
+             "选「自己 + VB-CABLE」时，别人在 VRChat 里也听得到。")
+
+
+class TemplateEdit(QPlainTextEdit):
+    """气泡模板的输入框：回车就是换行；点到别处（失去焦点）算改完。"""
+
+    finished = Signal()
+
+    def focusOutEvent(self, event) -> None:
+        super().focusOutEvent(event)
+        self.finished.emit()
 
 
 class OutputPage(Page):
@@ -57,14 +78,22 @@ class OutputPage(Page):
         # ---- 发什么：一条气泡里放哪些内容 ----
         card = Card("气泡里发什么", parent=self)
         form = self._form(card)
-        self.format_row = SegmentRow([(key, tr(label)) for key, label, _example in FORMATS], card)
+        self.format_row = SegmentRow([(key, tr(label)) for key, label in FORMATS], card)
         self.format_row.picked.connect(self._on_format)
         form.add_full(self.format_row)
-        self.format_example = form.hint("")
-        form.hint("剪贴板选「译文 + 原文」时，也按这里的先后顺序排。")
-        form.combo("separator", "句间分隔", [(key, SEP_LABELS[key]) for key in SEP_ORDER],
-                   width=260)
-        form.check("play_sound", "发送时播放提示音")
+        self.template_edit = TemplateEdit(card)
+        self.template_edit.setFixedHeight(96)                 # 能放三四行
+        self.template_edit.setTabChangesFocus(True)
+        self.template_edit.finished.connect(self._on_template)
+        self.template_edit.textChanged.connect(
+            lambda: self._preview_template(self.template_edit.toPlainText()))
+        form.add_row("气泡长这样", self.template_edit)
+        self.template_example = form.hint("")
+        form.hint("{译文} {原文} 随便摆，可以加符号，回车换行。",
+                  more="比如「{原文} - {译文}」，或第一行「💬{译文}」、第二行「({原文})」。"
+                       "某一块是空的（比如没有原文）时，它旁边的括号和连接符号会一起去掉。"
+                       "边说边翻时的临时气泡也按这个排。")
+        self._build_chime(card, form)
         self._show_format()
         self.ctx.scene_applied.connect(self._show_format)
         self.body.addWidget(card)
@@ -142,7 +171,7 @@ class OutputPage(Page):
     # ---------- 译文格式 ----------
     def _on_format(self, key: str) -> None:
         s = self.ctx.settings
-        changed = {"translate_enabled": key != "original"}
+        changed = {"translate_enabled": key != "original", "bubble_template": ""}
         if key != "original":                   # 只发原文时留着原来的格式，切回来还是它
             changed["show_source"] = key != "translation"
             changed["source_first"] = key == "source_first"
@@ -153,6 +182,151 @@ class OutputPage(Page):
             self.ctx.settings_changed.emit(name)
         self._show_format()
 
+    # ---------- 气泡模板 ----------
+    def _preview_template(self, text: str) -> None:
+        template = chunking.clean_template(text)
+        if not template:
+            self.template_example.setText(tr("至少要写一个 {译文} 或 {原文}"))
+            return
+        old = chunking._template
+        try:
+            chunking.set_template(template)
+            sample = chunking.format_pair("こんにちは", "你好", bare=False)
+        finally:
+            chunking.set_template(old)
+        self.template_example.setText(tr("气泡里是：") + sample.replace(chr(10), " ⏎ "))
+
+    def _on_template(self) -> None:
+        s = self.ctx.settings
+        template = chunking.clean_template(self.template_edit.toPlainText())
+        if not template:                      # 写坏了：退回原来的，免得气泡发空
+            self._show_format()
+            return
+        changed: dict[str, object] = {"translate_enabled": "{译文}" in template}
+        if "{译文}" in template:
+            changed["show_source"] = "{原文}" in template
+            if "{原文}" in template:
+                changed["source_first"] = template.index("{原文}") < template.index("{译文}")
+        preview = {**{k: getattr(s, k) for k in ("translate_enabled", "show_source",
+                                                  "source_first")}, **changed}
+        same = template == chunking.preset_template(
+            bool(preview["translate_enabled"]), bool(preview["show_source"]),
+            bool(preview["source_first"]))
+        changed["bubble_template"] = "" if same else template
+        if all(getattr(s, k) == v for k, v in changed.items()):
+            return
+        for name, value in changed.items():
+            setattr(s, name, value)
+        self.ctx.schedule_save()
+        for name in changed:
+            self.ctx.settings_changed.emit(name)
+        self._show_format()
+
+    # ---------- 提示音 ----------
+    def _build_chime(self, card: QWidget, form: FormBuilder) -> None:
+        """一行：开关；开了才出现：音色、试听、音量、谁能听到，最右边是导入。"""
+        self.chime_switch = ToggleSwitch(tr("气泡发出去时响一声"), card)
+        help_dot = HelpDot(tr(CHIME_TIP), card)
+        self.chime_box = QWidget(card)
+        inner = QHBoxLayout(self.chime_box)
+        inner.setContentsMargins(0, 0, 0, 0)
+        inner.setSpacing(10)
+        self.chime_pick = Combo(self.chime_box)
+        self.chime_pick.setMinimumWidth(150)
+        self.chime_pick.currentIndexChanged.connect(self._on_chime_pick)
+        test = QPushButton(tr("试听"), self.chime_box)
+        test.clicked.connect(lambda: self.ctx.engine.chime.play() if self.ctx.engine else None)
+        self.chime_volume = Slider(self.chime_box)
+        self.chime_volume.setRange(5, 100)
+        self.chime_volume.setFixedWidth(90)
+        self.chime_volume.hover_wheel = True
+        self.chime_volume_label = QLabel("", self.chime_box)
+        self.chime_volume_label.setMinimumWidth(36)
+        self.chime_volume.valueChanged.connect(self._on_chime_volume)
+        self.chime_route = SegmentRow([("self", tr("仅自己")), ("cable", tr("自己 + VB-CABLE"))],
+                                      self.chime_box)
+        self.chime_route.setMaximumWidth(260)
+        self.chime_route.picked.connect(self._on_chime_route)
+        pick = QPushButton(tr("导入音频…"), self.chime_box)
+        pick.clicked.connect(self._import_chime)
+        for widget in (self.chime_pick, test, QLabel(tr("音量"), self.chime_box),
+                       self.chime_volume, self.chime_volume_label, self.chime_route):
+            inner.addWidget(widget)
+        inner.addStretch(1)
+        inner.addWidget(pick)
+        holder = QWidget(card)
+        row = QHBoxLayout(holder)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(10)
+        row.addWidget(self.chime_switch)
+        row.addWidget(help_dot)
+        row.addWidget(self.chime_box, 1)
+        form.add_full(holder)
+        self.chime_switch.toggled.connect(self._on_chime_switch)
+        self._show_chime()
+
+    def _put(self, name: str, value: object) -> None:
+        if getattr(self.ctx.settings, name) == value:
+            return
+        setattr(self.ctx.settings, name, value)
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit(name)
+
+    def _show_chime(self) -> None:
+        s = self.ctx.settings
+        self.chime_switch.blockSignals(True)
+        self.chime_switch.setChecked(s.send_sound)
+        self.chime_switch.blockSignals(False)
+        self.chime_box.setVisible(s.send_sound)           # 开关关着时，只看得见开关本身
+        self.chime_pick.blockSignals(True)
+        self.chime_pick.clear()
+        self.chime_pick.addItem(tr("内置「啵」"), "")
+        files = chime.imported()
+        if s.send_sound_file and s.send_sound_file not in files:
+            files.append(s.send_sound_file)    # 文件被手动删了：照样列出来，放不出会退回内置
+        for name in files:
+            self.chime_pick.addItem(chime.label_of(name), name)
+        self.chime_pick.setCurrentIndex(max(0, self.chime_pick.findData(s.send_sound_file)))
+        self.chime_pick.blockSignals(False)
+        self.chime_volume.blockSignals(True)
+        self.chime_volume.setValue(round(s.send_sound_volume * 100))
+        self.chime_volume.blockSignals(False)
+        self.chime_volume_label.setText(f"{round(s.send_sound_volume * 100)}%")
+        self.chime_route.select("cable" if s.send_sound_cable else "self")
+
+    def _on_chime_switch(self, on: bool) -> None:
+        self._put("send_sound", bool(on))
+        self.chime_box.setVisible(bool(on))
+
+    def _on_chime_pick(self, index: int) -> None:
+        if index >= 0:
+            self._put("send_sound_file", str(self.chime_pick.itemData(index) or ""))
+            if self.ctx.engine is not None:
+                self.ctx.engine.chime.play()
+
+    def _on_chime_volume(self, value: int) -> None:
+        self.chime_volume_label.setText(f"{value}%")
+        self._put("send_sound_volume", round(value / 100, 2))
+
+    def _on_chime_route(self, key: str) -> None:
+        self._put("send_sound_cable", key == "cable")
+
+    def _import_chime(self) -> None:
+        patterns = " ".join(f"*{ext}" for ext in soundpad.EXTENSIONS)
+        path, _ = QFileDialog.getOpenFileName(
+            self, tr("选择提示音"), "", f"{tr('音频')} ({patterns})")
+        if not path:
+            return
+        try:
+            name = chime.import_file(path)
+        except ValueError as exc:
+            self.ctx.flash(str(exc))
+            return
+        self._put("send_sound_file", name)
+        self._show_chime()
+        if self.ctx.engine is not None:
+            self.ctx.engine.chime.play()
+
     def _show_format(self) -> None:
         s = self.ctx.settings
         if not s.translate_enabled:
@@ -162,10 +336,16 @@ class OutputPage(Page):
         else:
             key = "source_first" if s.source_first else "both"
         self.format_row.select(key)
-        self.format_example.setText(tr(next(e for k, _label, e in FORMATS if k == key)))
+        shown = (s.bubble_template or chunking.preset_template(
+            s.translate_enabled, s.show_source, s.source_first)).replace("\\n", "\n")
+        self.template_edit.blockSignals(True)
+        self.template_edit.setPlainText(shown)
+        self.template_edit.blockSignals(False)
+        self._preview_template(shown)
 
     def on_shown(self) -> None:
         fill_output_combo(self.ctx, self.output_device)     # 插拔过设备也跟上
+        self._show_chime()
         self._fill_relay()                                  # 新开的软件也出现在列表里
 
     def _open_osc_guide(self) -> None:

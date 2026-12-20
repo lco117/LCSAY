@@ -136,9 +136,9 @@ class PublishMixin(EngineBase):
             if mode == "source":
                 line = src
             elif roman:                       # 和气泡一样分行：中文 / 拼音 / (原文)
-                line = format_pair(dst, src, mode == "both", roman, flipped, spoken)
+                line = format_pair(dst, src, mode == "both", roman, flipped, spoken, bare=True)
             elif mode == "both":
-                line = (format_pair(dst, src, source_first=flipped, source_roman=spoken)
+                line = (format_pair(dst, src, source_first=flipped, source_roman=spoken, bare=True)
                         if dst and src else (dst or src))
             else:
                 line = dst

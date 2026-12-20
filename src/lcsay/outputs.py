@@ -42,7 +42,6 @@ def live_text(partial: str, above: str = "", limit: int = MAX_CHARS,
 class OscConfig:
     host: str = "127.0.0.1"
     port: int = 9000
-    play_sound: bool = False
 
 
 class ChatboxSender:
@@ -51,7 +50,7 @@ class ChatboxSender:
     VRChat 侧设置：Action Menu → Options → OSC → Enabled。
     报文发往 127.0.0.1:9000，地址 /chatbox/input，参数为
       [文本, 立即发送(bool), 播放提示音(bool)]
-    第三个参数为 False 时不播放提示音，避免每次出字都响。
+    VRChat 的气泡没有提示音，第三个参数一律发 False；提示音由本机自己放（见 chime.py）。
     """
 
     def __init__(self, config: OscConfig | None = None) -> None:
@@ -69,18 +68,18 @@ class ChatboxSender:
             self._client = SimpleUDPClient(self.cfg.host, self.cfg.port)
         return self._client
 
-    def send(self, text: str, sound: bool | None = None) -> str:
-        """发送一条消息。返回实际发出的文本（已按 144 字符截断）。"""
+    def send(self, text: str) -> str:
+        """发送一条消息。返回实际发出的文本（按 144 字符截断）。"""
         payload = (text or "").strip()
-        if len(payload) > MAX_CHARS:
-            payload = payload[:MAX_CHARS]
         if not payload:
             return ""
+        if len(payload) > MAX_CHARS:
+            payload = payload[:MAX_CHARS]
         with self._lock:
             try:
                 self._ensure().send_message(
                     CHATBOX_INPUT,
-                    [payload, True, self.cfg.play_sound if sound is None else sound])
+                    [payload, True, False])
             except Exception as exc:  # noqa: BLE001
                 log.warning("OSC 发送失败（VRChat 没开？）：%s", exc)
                 return ""
@@ -98,7 +97,7 @@ class ChatboxSender:
 
     def refresh(self, text: str) -> str:
         """重发屏幕上那条（手动修正时用）：不带提示音。"""
-        return self.send(text, sound=False)
+        return self.send(text)
 
     def live(self, text: str) -> bool:
         """流式刷新气泡（不带提示音）。离上一个包太近就跳过这一次。"""

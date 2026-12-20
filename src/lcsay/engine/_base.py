@@ -14,8 +14,10 @@ from ..audio import (
     MicStream,
 )
 from ..bubble_edit import BubbleEdit
+from ..chime import Chime
 from ..incr import IncrementalTranslator
 from ..journal import Journal
+from ..live_speaker import LiveSpeaker
 from ..outputs import (
     ChatboxSender,
     HistoryLog,
@@ -60,6 +62,7 @@ class EngineBase:
     journal: Journal
     player: Player
     router: ChannelRouter
+    chime: Chime
     stats: Stats
     _stats_dirty: int
     _osc: ChatboxSender | None
@@ -78,6 +81,7 @@ class EngineBase:
     _speaker_only: str
     _speaker_seg: StreamSegmenter | None
     _speaker_rolling: RollingStreamASR | None
+    _live_speaker: LiveSpeaker | None
     _speaker_show: bool
     _speaker_phase: str
     _speaker_device: str

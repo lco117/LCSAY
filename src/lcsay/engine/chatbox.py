@@ -77,6 +77,8 @@ class ChatboxMixin(EngineBase):
         self.stats.record_osc()
         if not sent:
             return None
+        if s.send_sound:
+            self.chime.play()
         self._screen = (sent, time.monotonic())
         # 长句翻页时整句发完才有 published；界面上的气泡要跟着每一页换
         self.emit("chatbox_page", {"text": sent, "page": page, "pages": pages,
@@ -84,7 +86,7 @@ class ChatboxMixin(EngineBase):
         return {
             "ts": time.time(),
             "address": CHATBOX_INPUT,
-            "args": [sent, True, bool(s.play_sound)],
+            "args": [sent, True, False],
         }
 
     # ---------- 边说边翻 ----------
@@ -254,9 +256,8 @@ class ChatboxMixin(EngineBase):
         self._typing(active)
 
     def _sender(self, s) -> ChatboxSender:
-        key = (s.osc_host, int(s.osc_port), bool(s.play_sound))
+        key = (s.osc_host, int(s.osc_port))
         if self._osc is None or self._osc_key != key:
-            self._osc = ChatboxSender(OscConfig(host=s.osc_host, port=int(s.osc_port),
-                                                play_sound=bool(s.play_sound)))
+            self._osc = ChatboxSender(OscConfig(host=s.osc_host, port=int(s.osc_port)))
             self._osc_key = key
         return self._osc

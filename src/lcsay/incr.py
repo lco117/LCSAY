@@ -45,7 +45,7 @@ from .settings import SERVICE_ENGINES
 
 log = logging.getLogger("incr")
 
-FULL_PAGE_CHARS = 140       # 到这个字数算「长条」，停满 page_hold_s
+FULL_PAGE_CHARS = 144       # 到这个字数算「长条」，停满 page_hold_s
 
 #: 出口回这个值表示「气泡正被手动修正，这条先别发」
 HELD = object()
@@ -774,6 +774,7 @@ class IncrementalTranslator:
     def _emit_channel(self, channel: str, originals: list[tuple]) -> int:
         cfg = self._settings()
         limit = int(getattr(cfg, "chunk_limit", 140) or 140)
+        limit = max(10, limit)
         show_source = bool(getattr(cfg, "show_source", True))
         source_first = bool(getattr(cfg, "source_first", False))
         max_n = max(1, int(getattr(cfg, "batch_sentences", 3) or 1))
@@ -831,7 +832,7 @@ class IncrementalTranslator:
             return len(prefix) if grew else 0
 
         floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
-        full = float(getattr(cfg, "page_hold_s", 8.0) or 0.0)
+        full = float(getattr(cfg, "page_hold_s", 5.0) or 0.0)
         sent_items = []
         sources = tuple(src for _dst, src, *_ in originals)
         with self._send_lock:
