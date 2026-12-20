@@ -3,9 +3,11 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Qt, Signal
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import QButtonGroup, QGridLayout, QPushButton, QWidget
 
 from ...i18n import tr
+from ..theme import current_tokens
 
 #: 每一格：(行, 列, 存进设置的值)
 CELLS = (
@@ -50,3 +52,11 @@ class SpotGrid(QWidget):
     def select(self, key: str) -> None:
         if key in self.buttons:
             self.buttons[key].setChecked(True)
+
+    def showEvent(self, event: QShowEvent) -> None:        # noqa: N802
+        """没选中的格子画一圈虚线，免得看上去像空的；主题换了，下次显示时跟着换颜色。"""
+        super().showEvent(event)
+        dim = current_tokens().dim
+        for button in self.buttons.values():
+            button.setStyleSheet(
+                f"QPushButton:!checked {{ border: 1px dashed {dim}; border-radius: 6px; }}")
