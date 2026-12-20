@@ -2169,5 +2169,9 @@
  "换一张…": "Cambiar…",
  "也铺到侧边栏和标题栏": "Aplicar también a la barra lateral y de título",
  "图片遮罩": "Oscurecer imagen",
- "所有页面共用这一张图。遮罩管图本身压多暗，两个不透明度管底色透出多少图：越小图越清楚，字越不好认。": "Una imagen para todas las páginas. El oscurecimiento controla la imagen misma; las dos opacidades, cuánto se transparenta. Menos opacidad muestra más imagen pero el texto se lee peor."
+ "所有页面共用这一张图。遮罩管图本身压多暗，两个不透明度管底色透出多少图：越小图越清楚，字越不好认。": "Una imagen para todas las páginas. El oscurecimiento controla la imagen misma; las dos opacidades, cuánto se transparenta. Menos opacidad muestra más imagen pero el texto se lee peor.",
+ "仅自己听": "Solo yo",
+ "同时送进 CABLE（别人也听得到）": "Enviar también a CABLE (los demás lo oyen)",
+ "同时送进 CABLE（需要先安装 VB-CABLE）": "Enviar también a CABLE (instala VB-CABLE primero)",
+ "没能送进 VB-CABLE：只放给自己听了": "No se pudo enviar a VB-CABLE: solo lo oyes tú"
 }

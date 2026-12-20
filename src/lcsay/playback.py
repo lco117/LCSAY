@@ -31,10 +31,13 @@ class Player:
         self._quiet_after = 0.0
         self._paused = False
         self._monitor: Any = None
+        self._mirror: Any = None            # 同时送进 VB-CABLE 的那一路（游标自己的，暂停 / 跳转跟主路）
+        self._mpos = 0
         self.monitor_rms = 0.0              # 试听时麦克风的音量，给界面画反馈条
         #: 播放设备名（空 = 系统默认）与音量 0~1
         self.device = ""
         self.volume = 1.0
+        self.cable_failed = False
 
     @property
     def playing(self) -> bool:
@@ -64,7 +67,7 @@ class Player:
         with self._lock:
             if self._stream is None or self._done or not len(self._pcm):
                 return False
-            self._pos = max(0, min(len(self._pcm) - 1, int(seconds * RATE)))
+            self._pos = self._mpos = max(0, min(len(self._pcm) - 1, int(seconds * RATE)))
             self._quiet_after = time.monotonic() + TAIL_S
         return True
 
@@ -139,13 +142,45 @@ class Player:
         if self._pos >= len(self._pcm):
             self._done = True
 
-    def play(self, pcm: np.ndarray) -> bool:
-        """放一段（打断正在放的）。打不开播放设备返回 False。"""
+    def _fill_mirror(self, out, frames, _time=None, _status=None) -> None:
+        out[:] = 0
+        if self._paused:
+            return
+        chunk = self._pcm[self._mpos:self._mpos + frames]
+        out[:len(chunk), 0] = chunk * self.volume
+        self._mpos += len(chunk)
+
+    def _open_mirror(self) -> bool:
+        """再开一路到 VB-CABLE 的播放端。没装或打不开返回 False（自己听的那路照放）。"""
+        index = cable_output_index()
+        if index is None:
+            return False
+        try:
+            import sounddevice
+
+            stream = sounddevice.OutputStream(samplerate=RATE, channels=1, dtype="float32",
+                                              device=index, callback=self._fill_mirror)
+            stream.start()
+        except Exception as exc:  # noqa: BLE001
+            log.warning("打开 VB-CABLE 播放端失败：%s", exc)
+            return False
+        self._mirror = stream
+        return True
+
+    def _close_mirror(self) -> None:
+        stream, self._mirror = self._mirror, None
+        if stream is not None:
+            _close(stream, "abort")
+
+    def play(self, pcm: np.ndarray, cable: bool = False) -> bool:
+        """放一段（打断正在放的）。`cable`：同时送进 VB-CABLE，让别人也听到。
+        打不开播放设备返回 False；CABLE 那路开不了不算失败（`cable_failed` 记着，界面提示）。"""
         self.stop_monitor()
         self.stop()
+        self.cable_failed = False
         with self._lock:
             self._pcm = np.asarray(pcm, dtype=np.float32).reshape(-1)
-            self._pos = 0
+            self._pos = self._mpos = 0
             self._paused = False
             self._done = not len(self._pcm)
             self._quiet_after = time.monotonic() + TAIL_S
@@ -156,6 +191,8 @@ class Player:
                 log.warning("打开播放设备失败：%s", exc)
                 self._stream, self._done = None, True
                 return False
+            if cable and not self._open_mirror():
+                self.cable_failed = True
         return True
 
     def pause(self) -> None:
@@ -193,6 +230,7 @@ class Player:
             return
         # 放完了的流让缓冲里剩下的走完；中途打断的立刻停
         _close(stream, "abort" if self._pos < len(self._pcm) else "stop")
+        self._close_mirror()
 
 
 def _shut(stream: Any) -> None:
@@ -212,6 +250,15 @@ def _close(stream: Any, how: str) -> None:
             getattr(stream, name)()
         except Exception as exc:  # noqa: BLE001
             log.debug("关闭播放流失败：%s", exc)
+
+
+def cable_output_index() -> int | None:
+    """VB-CABLE 的播放端（名字以「CABLE Input」开头）；没装返回 None。"""
+    from .audio import list_output_devices
+
+    found = next((d for d in list_output_devices()
+                  if str(d["name"]).startswith("CABLE Input")), None)
+    return None if found is None else int(found["index"])
 
 
 def output_index(name: str) -> int | None:

@@ -2169,5 +2169,9 @@
  "换一张…": "Change…",
  "也铺到侧边栏和标题栏": "Also cover the sidebar and title bar",
  "图片遮罩": "Image dimming",
- "所有页面共用这一张图。遮罩管图本身压多暗，两个不透明度管底色透出多少图：越小图越清楚，字越不好认。": "One image for every page. Dimming sets how dark the image itself is; the two opacity sliders set how much of it shows through. Lower values show more image but make text harder to read."
+ "所有页面共用这一张图。遮罩管图本身压多暗，两个不透明度管底色透出多少图：越小图越清楚，字越不好认。": "One image for every page. Dimming sets how dark the image itself is; the two opacity sliders set how much of it shows through. Lower values show more image but make text harder to read.",
+ "仅自己听": "Just me",
+ "同时送进 CABLE（别人也听得到）": "Also send into CABLE (others hear it)",
+ "同时送进 CABLE（需要先安装 VB-CABLE）": "Also send into CABLE (install VB-CABLE first)",
+ "没能送进 VB-CABLE：只放给自己听了": "Couldn't send into VB-CABLE: played to you only"
 }

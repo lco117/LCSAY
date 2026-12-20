@@ -321,6 +321,7 @@ class PlayerBar(QFrame):
         row.addWidget(self.volume)
         ctx.settings_changed.connect(self._on_setting)
         self._queue: list[tuple[object, Clip]] = []
+        self._cable = False
         self.timer = QTimer(self)
         self.timer.setInterval(PLAY_POLL_MS)
         self.timer.timeout.connect(self._tick)
@@ -345,9 +346,11 @@ class PlayerBar(QFrame):
         else:
             start()
 
-    def play(self, clips: Sequence[tuple[object, Clip]], owner: object = None) -> None:
-        """打断正在放的，改放这一串。取不到音频的跳过。"""
+    def play(self, clips: Sequence[tuple[object, Clip]], owner: object = None,
+             cable: bool = False) -> None:
+        """打断正在放的，改放这一串。取不到音频的跳过。`cable`：同时送进 VB-CABLE。"""
         self._queue = list(clips)
+        self._cable = cable
         self.owner = owner
         if not self._next():
             self.stop()
@@ -362,9 +365,12 @@ class PlayerBar(QFrame):
                 continue
             player.device = self.ctx.settings.playback_device
             player.volume = self.ctx.settings.playback_volume
-            if not player.play(pcm):
+            if not player.play(pcm, cable=self._cable):
                 self.ctx.flash(tr("打开播放设备失败"))
                 return False
+            if self._cable and player.cable_failed:
+                self.ctx.flash(tr("没能送进 VB-CABLE：只放给自己听了"))
+                self._cable = False
             self.current = key
             self.who.setText(label)
             self.who.setVisible(bool(label))
@@ -432,6 +438,7 @@ class PlayerBar(QFrame):
 
     def stop(self) -> None:
         self._queue = []
+        self._cable = False
         self.current = self.owner = None
         self.timer.stop()
         player = self.player

@@ -201,3 +201,38 @@ def test_window_probe_is_read_only_and_safe(monkeypatch):
     assert winrects.obstacles(0, 0, 10, 10, 1.0, set()) == []
     monkeypatch.setattr(winrects.os, "name", "posix")
     assert winrects.obstacles(0, 0, 10, 10, 1.0, set()) == []
+
+
+def test_player_cable_copy_follows_and_falls_back(monkeypatch):
+    from lcsay import audio
+
+    Stream.broken = False
+    player = playback.Player(opener=lambda _cb: Stream())
+    pcm = np.zeros(1600, np.float32)
+    monkeypatch.setattr(audio, "list_output_devices", lambda: [{"name": "扬声器", "index": 1}])
+    assert playback.cable_output_index() is None
+    assert player.play(pcm, cable=True) and player.cable_failed       # 没装：照放给自己
+    monkeypatch.setattr(audio, "list_output_devices", lambda: [
+        {"name": "扬声器", "index": 1},
+        {"name": "CABLE Input (VB-Audio Virtual Cable)", "index": 7}])
+    assert playback.cable_output_index() == 7
+    seen: list = []
+
+    class Out(Stream):
+        def __init__(self, *_a, **kw):
+            seen.append(kw.get("device"))
+
+        def stop(self):
+            pass
+
+        close = abort = stop
+
+    import sys
+    import types
+
+    monkeypatch.setitem(sys.modules, "sounddevice", types.SimpleNamespace(OutputStream=Out))
+    assert player.play(pcm, cable=True) and not player.cable_failed and seen == [7]
+    player.seek(0.05)
+    assert player._mpos == player._pos > 0                              # 两路一起跳
+    player.stop()
+    assert player._mirror is None

@@ -236,6 +236,7 @@ class ChatView(QWidget):
         self.bubbles: dict[int, tuple[str, QWidget]] = {}
         self.frames: dict[int, QFrame] = {}
         self.ears: dict[int, PlayButton] = {}
+        self.ear_popup: QMenu | None = None
         self.avatars: dict[int, Avatar] = {}
         self._playing: object = None
         self._hidden = 0                    # 更早的还有几句没画
@@ -507,6 +508,24 @@ class ChatView(QWidget):
         label.setWordWrap(True)
         return label
 
+    def _ear_menu(self, ear: PlayButton, number: int, line: dict, label: str) -> None:
+        """点耳朵：先选「仅自己听」还是「同时送进 CABLE」（让别人在 VRChat 里也听到）。"""
+        from ..widgets.cable_button import cable_installed
+
+        menu = QMenu(ear)
+        clip = [self.hub.line_clip(line, label)]
+        menu.addAction(tr("仅自己听")).triggered.connect(
+            lambda _c=False: self.hub.bar.play(clip))
+        send = menu.addAction(tr("同时送进 CABLE（别人也听得到）"))
+        if cable_installed():
+            send.triggered.connect(lambda _c=False: self.hub.bar.play(clip, cable=True))
+        else:
+            send.setText(tr("同时送进 CABLE（需要先安装 VB-CABLE）"))
+            send.triggered.connect(
+                lambda _c=False: self.hub.ctx.navigate.emit("interpret"))
+        self.ear_popup = menu                    # 测试和后续逻辑要拿得到它
+        menu.popup(ear.mapToGlobal(ear.rect().bottomLeft()))
+
     def _room_notice(self, visit: int, text: str, people: dict) -> RoomNotice:
         settings = self.hub.ctx.settings
         recording = settings.vrchat_roster_enabled and settings.vrchat_events_enabled
@@ -771,9 +790,11 @@ class ChatView(QWidget):
             said.addStretch(1)
         if line["audio"]:
             label = name or tr("未标记")
+            ears: list[PlayButton] = []
             ear = PlayButton(self.hub.bar, number,
-                             lambda: self.hub.bar.play([self.hub.line_clip(line, label)]),
+                             lambda: self._ear_menu(ears[0], number, line, label),
                              tr("回放这句"), holder, idle="ear")
+            ears.append(ear)
             ear.setObjectName("Ear")
             said.insertWidget(said.indexOf(frame) + (0 if mine else 1), ear, 0,
                               Qt.AlignmentFlag.AlignVCenter)

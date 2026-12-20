@@ -39,8 +39,9 @@ class FakePlayer:
         self.duration, self.position = 2.0, 0.5
         self.ok = True
         self.device, self.volume = "", 1.0
+        self.cable_failed = False
 
-    def play(self, _pcm):
+    def play(self, _pcm, cable=False):
         self.playing = self.ok
         return self.ok
 

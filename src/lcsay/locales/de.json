@@ -2169,5 +2169,9 @@
  "换一张…": "Ändern …",
  "也铺到侧边栏和标题栏": "Auch auf Seitenleiste und Titelleiste legen",
  "图片遮罩": "Bildabdunkelung",
- "所有页面共用这一张图。遮罩管图本身压多暗，两个不透明度管底色透出多少图：越小图越清楚，字越不好认。": "Ein Bild für alle Seiten. Die Abdunkelung bestimmt, wie dunkel das Bild selbst ist; die zwei Deckkraft-Regler, wie viel davon durchscheint. Niedriger zeigt mehr Bild, Text wird schwerer lesbar."
+ "所有页面共用这一张图。遮罩管图本身压多暗，两个不透明度管底色透出多少图：越小图越清楚，字越不好认。": "Ein Bild für alle Seiten. Die Abdunkelung bestimmt, wie dunkel das Bild selbst ist; die zwei Deckkraft-Regler, wie viel davon durchscheint. Niedriger zeigt mehr Bild, Text wird schwerer lesbar.",
+ "仅自己听": "Nur ich höre es",
+ "同时送进 CABLE（别人也听得到）": "Zusätzlich in CABLE senden (andere hören es)",
+ "同时送进 CABLE（需要先安装 VB-CABLE）": "Zusätzlich in CABLE senden (VB-CABLE zuerst installieren)",
+ "没能送进 VB-CABLE：只放给自己听了": "Senden in VB-CABLE fehlgeschlagen: nur für dich abgespielt"
 }
