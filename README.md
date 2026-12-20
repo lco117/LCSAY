@@ -61,7 +61,10 @@ An optional Edge online recognition needs no download but sends audio to Microso
 | Drag-a-box screen translation | ✅ desktop and in VR | ❌ chat bubbles only | ❌ | ❌ in VR only |
 | Clipboard output with auto-paste | ✅ | ✅ | ❌ | ❌ |
 | Session history with per-line audio replay | ✅ off by default | ❌ | ❌ | — |
-| Speaker identification (who on the other side said it) | ✅ on your PC | ❌ | ❌ | — |
+| Speaker identification (who on the other side said it) | ✅ on your PC, unsure lines stay unlabeled | ❌ | ❌ | — |
+| Live captions split by speaker, colored by voice | ✅ provisional labels while talking | — | — | — |
+| Match voices to names from the VRChat room list | ✅ works after they leave too | — | — | — |
+| Replay what others said into the virtual mic as well | ✅ | — | — | — |
 | One-click translation styles (tactful / catgirl / tsundere / custom) | ✅ | ❌ | ❌ | — |
 | Captions inside SteamVR | ✅ experimental | ✅ | ✅ | ✅ |
 
@@ -141,8 +144,11 @@ VR shortcuts: every trigger zone is drawn on a 3D figure wearing a headset; drag
 - **Hands-free in game** — VRChat mute sync by default: unmute to talk, mute to stop; or switch to
   hotkey toggle or push-to-talk (mouse side buttons work).
 - **Translation style** — as is, tactful, catgirl, tsundere, or your own; only the translation changes.
-- **Look back** — session history with optional audio; speaker identification for the speaker channel
-  (off by default, computed on your PC).
+- **Look back** — session history with optional audio (your own voice too); click the ear to replay for yourself only, or
+  into VB-CABLE so the room hears it as well.
+- **Know who is talking** — speaker identification for the speaker channel runs on your PC (off by default): captions split by
+  speaker and colored per voice; unsure lines stay white and unlabeled; a new person needs 3 clean lines first; with the VRChat
+  room list on, only people in the room at that time are matched; choose a Chinese, Chinese+English or English voiceprint model.
 - **Works in VR (experimental, off by default)** — SteamVR caption bar, the window in the dashboard or pulled open in game with two hands, the mascot YiYi in your view,
   raise a controller to your ear and pull the trigger to talk, or hold the trigger at your forehead to translate a region
   (gestures and zones can be changed in a 3D editor); the other person's lines can sit on your wrist.
