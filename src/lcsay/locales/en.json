@@ -2164,5 +2164,6 @@
  "正下": "Bottom",
  "右下": "Bottom right",
  "只读本机的 VRChat 日志，拿到当前世界和房间里的名字。不联网、不登录，名单不保存；你点选某个名字后，才会按这个名字记下声纹。随时可以在「会话历史 → 记录设置」里关掉。": "Reads VRChat's log file on this PC to get the current world and the names in the room. No network, no login, and the list is not saved; only a name you pick is stored with that voiceprint. You can turn it off any time in Session history → Recording settings.",
- "暂无数据。到「会话历史 → 记录设置」开启「读取 VRChat 房间名单」。": "No data yet. Turn on “Read VRChat room list” in Session history → Recording settings."
+ "暂无数据。到「会话历史 → 记录设置」开启「读取 VRChat 房间名单」。": "No data yet. Turn on “Read VRChat room list” in Session history → Recording settings.",
+ "关闭测试通道": "Turn off test channel"
 }

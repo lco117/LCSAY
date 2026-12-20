@@ -460,7 +460,7 @@ def ctx(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
     previous = current_language()
     set_language("zh")
-    context = AppContext(Settings(theme="dark", ui_lang="zh", vr_enabled=True,
+    context = AppContext(Settings(theme="dark", ui_lang="zh", vr_enabled=True, nav_shut="",
                                   speaker_view="window", speaker_pin=False,
                                   vr_ocr_enabled=True, vr_speaker_mode="off"))
     ensure_controllers(context)

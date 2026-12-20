@@ -285,6 +285,7 @@ def test_room_entries(env, monkeypatch, qtbot):
         return env.hub.person_menu(env.host, env.journal.session, None,
                                    lambda *a: chosen.append(a), QPoint())
 
+    env.ctx.settings.vrchat_roster_enabled = False          # 默认是开的，这里从没开讲起
     env.journal.line("speaker", "现场的一句", np.zeros(RATE, np.float32))
     if not env.journal.session:
         pytest.skip("会话没有开起来")

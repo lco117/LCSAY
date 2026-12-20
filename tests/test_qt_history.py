@@ -505,6 +505,7 @@ def test_room_names_only_in_the_live_session(page, qtbot, monkeypatch):
 
     assert not any("房间" in t for t in labels(menu_for(page.sid)))      # 不是正在录的那一场
     journal._session = page.sid
+    page.ctx.settings.vrchat_roster_enabled = False                       # 默认是开的，这里测没开时
     assert "从 VRChat 房间名单里选…" in labels(menu_for(page.sid))
     page.ctx.settings.vrchat_roster_enabled = True
     menu = menu_for(page.sid)

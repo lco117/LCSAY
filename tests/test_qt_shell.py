@@ -25,7 +25,7 @@ def window(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
     previous = current_language()
     set_language("zh")
-    ctx = AppContext(Settings(theme="dark", ui_lang="zh"))
+    ctx = AppContext(Settings(theme="dark", ui_lang="zh", nav_shut=""))
     win = MainWindow(ctx)
     qtbot.addWidget(win)
     yield win
@@ -148,7 +148,7 @@ def test_pages_fit_the_minimum_window(qtbot, tmp_path, monkeypatch, lang):
     font = QFont(_load_fonts())
     font.setPixelSize(13)
     app.setFont(font)
-    ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False,
+    ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False, nav_shut="",
                               ocr_enabled=True, hotword_enabled=True))  # 关着时整块藏起，量不到
     app.setStyleSheet(build_qss(ctx.tokens))
     ensure_controllers(ctx)
@@ -197,7 +197,7 @@ def test_sidebar_titles_are_not_clipped(qtbot, tmp_path, monkeypatch, lang):
     font = QFont(_load_fonts())
     font.setPixelSize(13)
     app.setFont(font)
-    ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False))
+    ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False, nav_shut=""))
     app.setStyleSheet(build_qss(ctx.tokens))
     win = MainWindow(ctx)
     qtbot.addWidget(win)
