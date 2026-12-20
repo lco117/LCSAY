@@ -1231,7 +1231,7 @@ class Settings:
         self.osc_suffix = str(self.osc_suffix or "").replace("\n", " ")[:12]
         self.bubble_template = chunking.clean_template(self.bubble_template)
         self.send_sound_file = str(self.send_sound_file or "")
-        self.send_sound_volume = _clampf(self.send_sound_volume, 0.05, 1.0)
+        self.send_sound_volume = _clampf(self.send_sound_volume, 0.0, 1.0)
         self.page_max = _clamp(self.page_max, 1, 40)
         self.page_hold_s = _clampf(self.page_hold_s, 3.0, 30.0)
         self.min_interval_s = _clampf(self.min_interval_s, 0.5, 30.0)

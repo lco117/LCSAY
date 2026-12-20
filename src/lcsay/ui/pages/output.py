@@ -10,6 +10,7 @@ from PySide6.QtWidgets import (
     QLabel,
     QPlainTextEdit,
     QPushButton,
+    QSizePolicy,
     QVBoxLayout,
     QWidget,
 )
@@ -24,9 +25,9 @@ from ...ui_common import (
 )
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
-from ..history.player import fill_output_combo, output_combo
+from ..history.player import VolumeButton, fill_output_combo, output_combo
 from ..widgets.cable_button import ensure_cable
-from ..widgets.controls import Combo, HelpDot, Slider, ToggleSwitch
+from ..widgets.controls import Combo, HelpDot, ToggleSwitch
 from ..widgets.local_api_card import LocalApiCard
 from ..widgets.segment_row import SegmentRow
 from ..widgets.speaker_device import app_label
@@ -237,21 +238,15 @@ class OutputPage(Page):
         self.chime_pick.currentIndexChanged.connect(self._on_chime_pick)
         test = QPushButton(tr("试听"), self.chime_box)
         test.clicked.connect(lambda: self.ctx.engine.chime.play() if self.ctx.engine else None)
-        self.chime_volume = Slider(self.chime_box)
-        self.chime_volume.setRange(5, 100)
-        self.chime_volume.setFixedWidth(90)
-        self.chime_volume.hover_wheel = True
-        self.chime_volume_label = QLabel("", self.chime_box)
-        self.chime_volume_label.setMinimumWidth(36)
-        self.chime_volume.valueChanged.connect(self._on_chime_volume)
+        self.chime_volume = VolumeButton(self.ctx.settings.send_sound_volume, self.chime_box)
+        self.chime_volume.changed.connect(self._on_chime_volume)
         self.chime_route = SegmentRow([("self", tr("仅自己")), ("cable", tr("自己 + VB-CABLE"))],
                                       self.chime_box)
         self.chime_route.setMaximumWidth(260)
         self.chime_route.picked.connect(self._on_chime_route)
         pick = QPushButton(tr("导入音频…"), self.chime_box)
         pick.clicked.connect(self._import_chime)
-        for widget in (self.chime_pick, test, QLabel(tr("音量"), self.chime_box),
-                       self.chime_volume, self.chime_volume_label, self.chime_route):
+        for widget in (self.chime_pick, test, self.chime_volume, self.chime_route):
             inner.addWidget(widget)
         inner.addStretch(1)
         inner.addWidget(pick)
@@ -259,9 +254,11 @@ class OutputPage(Page):
         row = QHBoxLayout(holder)
         row.setContentsMargins(0, 0, 0, 0)
         row.setSpacing(10)
+        self.chime_switch.setSizePolicy(QSizePolicy.Policy.Maximum, QSizePolicy.Policy.Fixed)
         row.addWidget(self.chime_switch)
         row.addWidget(help_dot)
         row.addWidget(self.chime_box, 1)
+        row.addStretch(1)                       # 收起时把多出来的空地让给这里，问号贴着开关
         form.add_full(holder)
         self.chime_switch.toggled.connect(self._on_chime_switch)
         self._show_chime()
@@ -289,10 +286,9 @@ class OutputPage(Page):
             self.chime_pick.addItem(chime.label_of(name), name)
         self.chime_pick.setCurrentIndex(max(0, self.chime_pick.findData(s.send_sound_file)))
         self.chime_pick.blockSignals(False)
-        self.chime_volume.blockSignals(True)
-        self.chime_volume.setValue(round(s.send_sound_volume * 100))
-        self.chime_volume.blockSignals(False)
-        self.chime_volume_label.setText(f"{round(s.send_sound_volume * 100)}%")
+        self.chime_volume.slider.blockSignals(True)
+        self.chime_volume.slider.setValue(round(s.send_sound_volume * 100))
+        self.chime_volume.slider.blockSignals(False)
         self.chime_route.select("cable" if s.send_sound_cable else "self")
 
     def _on_chime_switch(self, on: bool) -> None:
@@ -305,9 +301,8 @@ class OutputPage(Page):
             if self.ctx.engine is not None:
                 self.ctx.engine.chime.play()
 
-    def _on_chime_volume(self, value: int) -> None:
-        self.chime_volume_label.setText(f"{value}%")
-        self._put("send_sound_volume", round(value / 100, 2))
+    def _on_chime_volume(self, value: float) -> None:
+        self._put("send_sound_volume", round(value, 2))
 
     def _on_chime_route(self, key: str) -> None:
         if key == "cable" and not ensure_cable(self.ctx):
