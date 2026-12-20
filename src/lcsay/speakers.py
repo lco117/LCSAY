@@ -12,7 +12,9 @@ from __future__ import annotations
 
 import base64
 import logging
+from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 
 import numpy as np
 
@@ -29,7 +31,53 @@ from .voiceprint import (
 
 log = logging.getLogger("speakers")
 
-JOIN, MARGIN, NEW_BELOW = 0.50, 0.05, 0.35
+# 够像（JOIN）且领先第二名够多（MARGIN）才自动归到已有的人；中间地带（NEW_BELOW～JOIN）
+# 一律当存疑：不标人、不上色。宁可漏标，不要标错。
+# 在 855 句自动标的录音上量过：得分 0.50～0.55 的有 24% 其实和别的人一样像，
+# 0.55～0.60 有 10%，0.60 以上只剩 3% 以下
+NEW_BELOW = 0.35
+#: 两档：safe（宁可漏标）要够像且领先够多；more（多标一点）是旧版的宽松线
+TIERS = {"safe": (0.60, 0.10), "more": (0.50, 0.05)}
+NEW_AFTER_MAX = 10
+PILE_MAX = 12                          # 一场里同时攒着的「候选新人」最多几堆
+PILE_KEEP = 8                          # 每堆最多留几句（够建人就用不着更多）
+_tier: dict[str, Any] = {"mode": "safe", "new_after": 3, "scale": 1.0}
+
+
+def configure(mode: object, new_after: object, scale: float = 1.0) -> None:
+    """说话人识别设置变了就调一次：认人松紧、新声音要攒几句才编号、声纹模型的得分偏移。"""
+    _tier["scale"] = float(scale)
+    _tier["mode"] = mode if mode in TIERS else "safe"
+    try:
+        _tier["new_after"] = max(1, min(NEW_AFTER_MAX, int(new_after)))  # type: ignore[call-overload]
+    except (TypeError, ValueError):
+        _tier["new_after"] = 3
+
+
+#: 房间里现在有谁（名字集合）；None = 没读房间名单，不做这层限制
+
+
+def _nobody_known() -> set[str] | None:
+    return None
+
+
+_presence: Callable[[], set[str] | None] = _nobody_known
+
+
+def set_presence(provider: Callable[[], set[str] | None]) -> None:
+    global _presence
+    _presence = provider
+
+
+def thresholds() -> tuple[float, float]:
+    """(够像的下限, 领先第二名的最小差距)。"""
+    join, margin = TIERS[str(_tier["mode"])]
+    return join * float(_tier["scale"]), margin
+
+
+def new_below() -> float:
+    """低于这个分数才算「谁都不像」，可以当新的人。"""
+    return NEW_BELOW * float(_tier["scale"])
 AUTO_PRINTS, MANUAL_PRINTS = 8, 24
 REPLACE_ABOVE = 0.8                     # 自动声纹满了：只替换掉和新的几乎一样的那条
 LIB_SECONDS, LIB_LINES = 15.0, 3        # 说得够多的声音自动进声纹库
@@ -83,6 +131,38 @@ class AssignResult:
     dropped: int = 0                    # 原来那个人因此撤掉的声纹条数
 
 
+class _Pile:
+    """一堆还没编号的声音：互相够像的几句，攒够了才算一个新的人。"""
+
+    def __init__(self) -> None:
+        self.lines: list[int] = []
+        self.vecs: list[np.ndarray] = []
+        self.clips: list[np.ndarray] = []
+        self.seconds: list[float] = []
+
+    def add(self, line: int, vec: np.ndarray, clip: np.ndarray, seconds: float) -> None:
+        self.lines.append(line)
+        self.vecs.append(vec)
+        self.clips.append(clip)
+        self.seconds.append(seconds)
+        if len(self.lines) > PILE_KEEP:
+            for part in (self.lines, self.vecs, self.clips, self.seconds):
+                part.pop(0)
+
+    def centroid(self) -> np.ndarray:
+        mean = np.mean(self.vecs, axis=0)
+        return mean / max(1e-9, float(np.linalg.norm(mean)))
+
+
+#: 本场的候选堆：只放内存，不落盘；换会话（键不同）就用不上了
+_PILES: dict[str, list[_Pile]] = {}
+
+
+def forget_piles() -> None:
+    """换了声纹模型：攒着的候选堆是旧模型的向量，全部作废。"""
+    _PILES.clear()
+
+
 class SpeakerBook:
     def __init__(self, store: HistoryStore) -> None:
         self.store = store
@@ -90,8 +170,11 @@ class SpeakerBook:
     # ---------- 比对 ----------
     def _candidates(self, session: str, shown_only: bool) -> dict[int, list[np.ndarray]]:
         """可比对的人：声纹库里的，加上本场出现过的。"""
+        here = _presence()
+        # 绑了 VRChat 名字的人：房间里没有他，就不可能是他（哪怕音色一样）
         people = {p["id"]: p for p in self.store.people()
-                  if p["library"] or p["session"] == session}
+                  if (p["library"] or p["session"] == session)
+                  and not (here is not None and p.get("vrc") and p["vrc"] not in here)}
         out: dict[int, list[np.ndarray]] = {}
         for row in self.store.prints():
             person = people.get(row["person"])
@@ -114,7 +197,8 @@ class SpeakerBook:
     def match(self, session: str, vec: np.ndarray) -> tuple[int | None, float]:
         """只匹配：在已经编号的人里找，够把握才返回。"""
         pid, best, second = self.rank(session, vec, shown_only=True)
-        ok = best >= JOIN and best - second >= MARGIN
+        join, margin = thresholds()
+        ok = best >= join and best - second >= margin
         return (pid if ok else None), best
 
     # ---------- 声纹 ----------
@@ -159,13 +243,13 @@ class SpeakerBook:
             return []
         session, vec = row["session"], analysis.vec
         pid, best, second = self.rank(session, vec)
-        if pid is not None and best >= JOIN and best - second >= MARGIN:
+        join, margin = thresholds()
+        if pid is not None and best >= join and best - second >= margin:
             pass
-        elif best < NEW_BELOW:
-            pid = self.store.new_person(session)
         else:
+            # 没把握认成谁：先不标、不上色；声音相近的攒到几句再建新人
             self.store.update_line(line, status=STATUS_UNSURE, score=best, vec=pack_vec(vec))
-            return []
+            return self._pile(row, vec, audio, analysis.seconds, join)
         assert pid is not None
         self.store.update_line(line, person=pid, how="auto", status="", score=best,
                                vec=pack_vec(vec))
@@ -180,6 +264,36 @@ class SpeakerBook:
             changed = [r["id"] for r in self.store.lines(session) if r["person"] == pid]
         self._promote(pid)
         return changed
+
+    def _pile(self, row: dict, vec: np.ndarray, audio: np.ndarray, seconds: float,
+              join: float) -> list[int]:
+        """没认出来的一句：和本场攒着的候选堆比，够像就并进去，攒够了就建新人并回头补标。"""
+        piles = _PILES.setdefault(row["session"], [])
+        mine = None
+        for pile in piles:
+            if float(pile.centroid() @ vec) >= join:
+                mine = pile
+                break
+        if mine is None:
+            if len(piles) >= PILE_MAX:
+                piles.pop(0)                      # 最旧的那堆没等到同伴，放弃
+            mine = _Pile()
+            piles.append(mine)
+        mine.add(row["id"], vec, audio[:int(CLIP_MAX_S * RATE)], seconds)
+        if len(mine.lines) < int(_tier["new_after"]):
+            return []
+        piles.remove(mine)
+        session = row["session"]
+        pid = self.store.new_person(session)
+        for line, member, clip, secs in zip(mine.lines, mine.vecs, mine.clips, mine.seconds,
+                                            strict=True):
+            self.store.update_line(line, person=pid, how="auto", status="",
+                                   score=float(mine.centroid() @ member), vec=pack_vec(member))
+            self.add_print(pid, member, clip, source="auto", session=session, line=line,
+                           seconds=secs)
+        self.store.show_person(pid)
+        self._promote(pid)
+        return list(mine.lines)
 
     def match_parts(self, session: str, parts: list[dict]) -> int:
         """给还没标的单人段找人。返回新标上的段数。"""

@@ -8,6 +8,7 @@ from typing import Any
 import numpy as np
 
 from ..audio import TARGET_SR, levels
+from ..live_speaker import LiveSpeaker
 from ._base import EngineBase
 from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
 
@@ -57,6 +58,7 @@ class SpeakerMixin(EngineBase):
                     "error", {"message": message, "channel": "speaker"})
             rolling.start()
             self._speaker_rolling = rolling
+            self._start_live_speaker(s, rolling)
             log.info("扬声器通道实时字幕：step %d ms、单句窗口 %.1f s、定稿静音 %.0f ms、句界 %s",
                      rolling.cfg.step_ms, rolling.cfg.max_window_s,
                      rolling.cfg.min_silence_ms, "VAD" if vad is not None else "能量")
@@ -106,6 +108,9 @@ class SpeakerMixin(EngineBase):
                 stream.stop()
             except Exception as exc:  # noqa: BLE001
                 log.info("关闭扬声器通道采集失败：%s", exc)
+        live, self._live_speaker = self._live_speaker, None
+        if live is not None:
+            live.close()
         rolling, self._speaker_rolling = self._speaker_rolling, None
         if rolling is not None:
             try:
@@ -156,6 +161,9 @@ class SpeakerMixin(EngineBase):
         if (not self._speaker_only and chunk is not None
                 and (self.player.suppressing or self.tts.suppressing_speaker)):
             chunk = np.zeros_like(chunk)       # 回放、朗读时别把自己放的声音又认一遍
+        live = self._live_speaker
+        if live is not None:
+            live.feed(chunk)
         rolling = self._speaker_rolling
         if rolling is not None:
             try:
@@ -197,6 +205,8 @@ class SpeakerMixin(EngineBase):
         （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
         """
         self.finish_partial("speaker")
+        if self._live_speaker is not None:
+            self._live_speaker.finished()
         text = self._recognized((text or "").strip(), "speaker")
         extra = self._record("speaker", text, audio) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
@@ -207,6 +217,16 @@ class SpeakerMixin(EngineBase):
         self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
                           "infer_ms": round(stt_ms)})
         self.feed_sentence(text, stt_ms or None, channel="speaker", **extra)
+
+    def _start_live_speaker(self, s: Any, rolling: Any) -> None:
+        """边说边认人：开了说话人识别、字幕又在滚动时，先猜是谁、盯着中途换人。"""
+        self._live_speaker = None
+        if not (getattr(s, "saves_voices", False) and getattr(s, "speaker_live_id", True)):
+            return
+        cut = getattr(rolling, "cut_at", None)
+        self._live_speaker = LiveSpeaker(
+            self.journal, self.emit, cut,
+            split=lambda: bool(getattr(self.settings(), "speaker_live_split", True)))
 
     def _start_device_watch(self) -> None:
         if self._speaker_watch is not None:

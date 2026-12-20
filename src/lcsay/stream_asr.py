@@ -103,6 +103,9 @@ class RollingStreamASR:
         self.passes = 0
         self.forced_final = 0     # 窗口溢出强制定稿次数（长句会踩到，可观测）
         self.valley_cuts = 0      # 其中切在停顿处（而不是句子中间）的次数
+        self._cut_at = -1         # 有人要求在这个绝对位置（累计采样点）切开（说话人换了）
+        self._total_in = 0        # 开始以来一共收进来多少采样点（窗口清空也不归零）
+        self.turn_cuts = 0        # 因为换人切开的次数
         self.skipped = 0          # 抢不到会话锁而跳过的轮数（正式识别优先）
         self.idle_skips = 0       # 没有新人声、省掉的预览轮数
         self.infer_total = 0.0
@@ -134,6 +137,62 @@ class RollingStreamASR:
         if self._unheard and self._voiced_ms >= MIN_VOICED_MS:
             self._decode_now(final=True)
         self._finalize()
+
+    @property
+    def total_in(self) -> int:
+        return self._total_in
+
+    def cut_at(self, point: int) -> bool:
+        """请求在累计第 `point` 个采样点处把这句切成两句（说话人中途换了）。
+
+        用绝对位置：认人那边发现换人时已经过去一阵，等工作线程真正去切又过去一阵，
+        按「离现在多远」算会越切越靠后。实际切在下一轮解码前；窗口里放不下这两半
+        （各至少一次解码的量）时返回 False。"""
+        floor = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        start = self._total_in - self._ring_samples          # 窗口第一个采样点的累计位置
+        if point - start < floor or self._total_in - point < floor:
+            return False
+        self._cut_at = int(point)
+        return True
+
+    def _valley_near(self, target: int, reach: int) -> int:
+        """离 target 最近的人声停顿中点（不超过 reach 个采样点）；没有就返回 target。"""
+        if self._vad is None or not self._probs:
+            return target
+        block_ms = BLOCK_SAMPLES * 1000.0 / SAMPLE_RATE
+        need = max(1, int(self.cfg.valley_ms / block_ms))
+        best, gap = target, reach + 1
+        run: list[int] = []
+
+        def close() -> None:
+            nonlocal best, gap
+            if len(run) >= need:
+                mid = run[len(run) // 2] - BLOCK_SAMPLES // 2
+                if abs(mid - target) < gap:
+                    best, gap = mid, abs(mid - target)
+            run.clear()
+
+        for end, prob in self._probs:
+            if prob < self.cfg.vad_end:
+                run.append(end)
+            else:
+                close()
+        close()
+        return best
+
+    def _cut_for_turn(self) -> bool:
+        point, self._cut_at = self._cut_at, -1
+        floor = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        target = self._ring_samples - (self._total_in - point)
+        if target <= 0:
+            return False
+        # 分段模型给的点已经比较准：只在很近的地方找个停顿对齐
+        cut = self._valley_near(target, int(0.25 * SAMPLE_RATE))
+        if cut < floor or self._ring_samples - cut < floor:
+            return False
+        self.turn_cuts += 1
+        self._split_at(cut)
+        return True
 
     def feed(self, pcm: np.ndarray) -> None:
         """采集回调里调用：只入队 + 极轻的统计，不做解码。"""
@@ -167,6 +226,7 @@ class RollingStreamASR:
         if chunk.size == 0:
             return
         base = self._ring_samples - self._vbuf.size     # 残留 + 新块 从窗口的这个位置起
+        self._total_in += chunk.size
         self._ring.append(chunk)
         self._ring_samples += chunk.size
         self._since_pass += chunk.size
@@ -301,6 +361,8 @@ class RollingStreamASR:
 
     def _pass(self) -> None:
         if self._silence_commit():
+            return
+        if self._cut_at >= 0 and self._voiced_ms >= MIN_VOICED_MS and self._cut_for_turn():
             return
         if self._voiced_ms < MIN_VOICED_MS:
             # 还没听到人声：不解码（省算力、也避免半句幻觉），但窗口不能无限长

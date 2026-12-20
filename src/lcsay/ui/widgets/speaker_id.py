@@ -35,9 +35,16 @@ class SpeakerIdCard(Card):
         row_off.setContentsMargins(0, 0, 0, 0)
         self.history_off.setLayout(row_off)
         form.add_full(self.history_off)
-        form.check("speaker_id_all", "太短或多人混在一起的句子也分、也标")
-        form.hint("短句只认已经编号的声音，多人句切开分别认。",
-                  more='短句（人声不足 2 秒）的声纹不太准，只会标成已经编号的声音，认不出就空着，不新建人、不写进声纹库。多人混在一起的句子切开后分别认。需要打开会话历史；声纹库会为每条声纹保留一小段试听音频；保存了录音时，切出的部分可以回放和手动标记。')  # noqa: E501
+        form.combo("speaker_caution", "认人松紧",
+                   [("safe", "宁可漏标"), ("more", "多标一点")], width=160)
+        form.spin("speaker_new_after", "新声音攒够几句才编号", 1, 10, 1, width=96, unit="句")
+        form.check("speaker_id_all", "短句、多人句也分、也标")
+        form.hint("短句只认已编号的声音，多人句切开分别认。",
+                  more="短句（人声不足 2 秒）的声纹不太准，只会标成已经编号的声音，认不出就空着，不新建人、不写进声纹库。多人混在一起的句子切开后分别认。需要打开会话历史；保存了录音时，切出的部分可以回放和手动标记。")  # noqa: E501
+        form.check("speaker_live_id", "边说边猜是谁（暂定标签）")
+        form.check("speaker_live_split", "中途换人就把字幕切成两句")
+        form.hint("暂定标签带问号，说完以正式结果为准。",
+                  more="大约听到 1.2 秒人声就先猜一次，之后每 0.5 秒用 1.5 秒的滑动窗口再算，只在已编号的声音里猜。窗口的声纹连续两次对不上这一段，就算换人。换人处切字幕只在本机识别时生效，Edge 识别只更新标签。")  # noqa: E501
         self.voices_btn = QPushButton(tr("打开声纹库"), self)
         self.voices_btn.clicked.connect(lambda: ctx.navigate.emit("history/voices"))
         row = QWidget(self)
@@ -45,11 +52,18 @@ class SpeakerIdCard(Card):
         form.add_full(row)
 
         model = self.model_card = Card("说话人识别模型", parent=parent)
-        form = FormBuilder(ctx, model.grid, model)
+        form = self.model_form = FormBuilder(ctx, model.grid, model)
+        self.voice = voice_models(ctx)
+        form.combo("speaker_embed", "声纹模型",
+                   [(m.id, m.label) for m in speaker_models.EMBED_MODELS.values()],
+                   on_change=lambda _v: self._embed_switched(), width=200)
+        self.embed_hint = QLabel("", model)
+        self.embed_hint.setProperty("role", "hint")
+        self.embed_hint.setWordWrap(True)
+        form.add_full(self.embed_hint)
         self.state = QLabel("", model)
         form.add_row("状态", self.state)
         self.download_btn = QPushButton(tr("下载模型"), model)
-        self.voice = voice_models(ctx)
         self.download_btn.clicked.connect(lambda: self.voice.start())
         self.cancel_btn = QPushButton(tr("中断"), model)
         self.cancel_btn.clicked.connect(lambda: self.voice.stop())
@@ -78,7 +92,7 @@ class SpeakerIdCard(Card):
             "vrchat_roster_enabled", "读取 VRChat 房间名单（标记说话人时直接选名字）",
             on_change=lambda _on: self._roster_changed())
         form.hint("只读本机的 VRChat 日志，不联网、不登录。",
-                  more='开着时读 VRChat 写在本机的日志文件，拿到当前世界和房间里的名字：点「这是谁？」可以直接选；会话历史里标出换世界的时刻，会话没手动起名时用世界名。别人的名字只在你点选过、或打开下面的进出记录后才会存下来。')  # noqa: E501
+                  more='开着时读 VRChat 写在本机的日志文件，拿到当前世界和房间里的名字：点「这是谁？」可以直接选；会话历史里标出换世界的时刻，会话没手动起名时用世界名。别人的名字只在你点选过、或打开下面的进出记录后才会存下来。进出记录开着时，指认「这是谁」能选当时在场、后来已下线的人；从名单点过名字的声音绑在这个名字上，他不在房间时，声音再像也不会被认成他。')  # noqa: E501
         start = rooms.grid.count()
         self.events_switch = form.check("vrchat_events_enabled",
                                         "把房间里的人记进会话历史（名单和进出）")
@@ -95,6 +109,11 @@ class SpeakerIdCard(Card):
         self._room_timer.start()
         self.voice.changed.connect(self.refresh)
         ctx.saved.connect(self.refresh)             # 记录设置里改了会话历史
+        self.refresh()
+
+    def _embed_switched(self) -> None:
+        self.ctx.settings.speaker_embed_prompt = False
+        self.voice.switched()
         self.refresh()
 
     def _switched(self, on: bool) -> None:
@@ -138,8 +157,10 @@ class SpeakerIdCard(Card):
         """样子照着识别页的模型卡：状态、按钮、整条进度、一行说明。"""
         self.history_off.setVisible(not self.ctx.settings.history_enabled)
         self._show_room()
-        info = speaker_models.status()
+        s = self.ctx.settings
+        info = speaker_models.status(s.speaker_embed)
         voice = self.voice
+        self.embed_hint.setText(tr(speaker_models.embed_model(s.speaker_embed).hint))
         total = size_label(info["total_bytes"])
         if voice.busy:
             self.state.setText(tr("正在下载 · {size}", size=total))

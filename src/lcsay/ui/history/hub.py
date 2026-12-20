@@ -390,7 +390,7 @@ class Hub(QObject):
             self.ctx.flash(tr("已撤销"))
 
     def person_menu(self, parent: QWidget, session: str, current: int | None,
-                    choose: Callable[..., None], at: QPoint) -> QMenu:
+                    choose: Callable[..., None], at: QPoint, ts: float | None = None) -> QMenu:
         """「指给…」菜单。"""
         menu = QMenu(parent)
         for person in self.shown_people(session):
@@ -399,22 +399,29 @@ class Hub(QObject):
             action.setChecked(person["id"] == current)
             action.triggered.connect(lambda _c=False, p=person["id"]: choose(p))
         menu.addAction(tr("新建一个人")).triggered.connect(lambda: choose(NEW_PERSON))
-        self._room_entries(menu, session, choose)
+        self._room_entries(menu, session, choose, ts)
         if current is not None:
             menu.addAction(tr("取消标记")).triggered.connect(lambda: choose(None))
         menu.popup(at)
         return menu
 
-    def _room_entries(self, menu: QMenu, session: str, choose: Callable[..., None]) -> None:
-        """VRChat 房间名单。只在正在录的这一场里给：旧会话时房间里是另一批人。"""
-        journal = self.journal
-        if journal is None or not session or session != journal.session:
+    def _room_entries(self, menu: QMenu, session: str, choose: Callable[..., None],
+                      ts: float | None = None) -> None:
+        """VRChat 房间名单：优先用存下的进出记录，回放这句话说出来那一刻房间里有谁
+        （人下线了也还在）；没有记录时，正在录的这一场用现在房间里的人。"""
+        journal, store = self.journal, self.store
+        then = None
+        if ts is not None and store is not None and session:
+            then = store.present_at(session, ts)
+        if then is None and (journal is None or not session or session != journal.session):
             return
-        if not self.ctx.settings.vrchat_roster_enabled:
+        if then is None and not self.ctx.settings.vrchat_roster_enabled:
             menu.addAction(tr("从 VRChat 房间名单里选…")).triggered.connect(self.ask_roster)
             return
         listed = {self.look(p)[0] for p in self.shown_people(session)}
-        names = [n for n in journal.roster.room().players if n not in listed]
+        source = then if then is not None else (
+            list(journal.roster.room().players) if journal is not None else [])
+        names = [n for n in source if n not in listed]
         if not names:
             menu.addAction(tr("房间名单里没有别人")).setEnabled(False)
             return
@@ -442,7 +449,7 @@ class Hub(QObject):
         if known is None:
             choose(NEW_PERSON, name)
         else:
-            choose(known)
+            choose(known, name)
 
     def ask_roster(self) -> None:
         def done(value: object) -> None:
@@ -519,8 +526,8 @@ class Hub(QObject):
         except Exception:  # noqa: BLE001
             return []
 
-    def apply_name(self, pid: int, name: str) -> None:
-        """改名；和别人重名就是同一个人，并到一起。"""
+    def apply_name(self, pid: int, name: str, vrc: bool = False) -> None:
+        """改名；和别人重名就是同一个人，并到一起。`vrc`：这个名字是从房间名单点的，一并绑上。"""
         store = self.store
         if store is None:
             return
@@ -528,9 +535,13 @@ class Hub(QObject):
                      if name and p["name"] == name and p["id"] != pid), None)
         if twin is not None:
             store.merge_people(pid, twin["id"])
+            if vrc:
+                store.set_vrc(twin["id"], name)
             self.ctx.flash(tr("已合并到「{name}」", name=name))
         else:
             store.rename_person(pid, name)
+            if vrc:
+                store.set_vrc(pid, name)
         self.changed.emit()
 
     def more_menu(self, parent: QWidget, pid: int, session: str, at: QPoint) -> QMenu | None:
@@ -550,7 +561,7 @@ class Hub(QObject):
             named = menu.addMenu(tr("认成房间里的…"))
             for name in room[:40]:
                 named.addAction(name).triggered.connect(
-                    lambda _c=False, n=name: self.apply_name(pid, n))
+                    lambda _c=False, n=name: self.apply_name(pid, n, vrc=True))
         label = tr("移出声纹库") if person["library"] else tr("加入声纹库")
         menu.addAction(label).triggered.connect(
             lambda: self.set_library(pid, not person["library"]))

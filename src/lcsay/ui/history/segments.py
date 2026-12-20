@@ -71,7 +71,7 @@ class SegmentList(QWidget):
         return self.hub.person_menu(
             pick, self.session, current,
             lambda choice, name="": self.choose(index, choice, name),
-            pick.mapToGlobal(QPoint(0, pick.height())))
+            pick.mapToGlobal(QPoint(0, pick.height())), self.line.get("ts"))
 
     def choose(self, index: int, choice: int | None, name: str = "") -> None:
         if choice != self.line["parts"][index].get("person"):

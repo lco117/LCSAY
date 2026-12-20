@@ -19,15 +19,14 @@ import numpy as np
 
 from .history_store import HistoryStore, pack_vec, unpack_vec
 from .speakers import (
-    JOIN,
-    MARGIN,
-    NEW_BELOW,
     SHOW_LINES,
     STATUS_UNSURE,
     SpeakerBook,
     decode_vec,
     make_part,
+    new_below,
     score,
+    thresholds,
 )
 from .voiceprint import STATUS_MULTI, STATUS_SHORT, VoiceModels
 
@@ -84,7 +83,8 @@ def _pick(refs: dict[int, list[np.ndarray]], vec: np.ndarray) -> tuple[int | Non
         return None, -1.0
     best, pid = ranked[0]
     second = ranked[1][0] if len(ranked) > 1 else -1.0
-    return (pid if best >= JOIN and best - second >= MARGIN else None), best
+    join, margin = thresholds()
+    return (pid if best >= join and best - second >= margin else None), best
 
 
 def reidentify(store: HistoryStore, models: VoiceModels | None, session: str, *,
@@ -141,7 +141,7 @@ def reidentify(store: HistoryStore, models: VoiceModels | None, session: str, *,
         person, how, best = None, "", None
         if vec is not None and status in ("", STATUS_SHORT):
             person, best = _pick(refs, vec)
-            if person is None and allow_new and not status and best < NEW_BELOW:
+            if person is None and allow_new and not status and best < new_below():
                 person = store.new_person(session)
                 snap.created.append(person)
                 refs[person] = [vec]

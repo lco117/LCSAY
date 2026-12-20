@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import local_models, models, sensevoice_models
+from . import local_models, models, sensevoice_models, speaker_models
 from .i18n import tr
 from .paths import custom_model_dirs, models_dir, set_model_home
 
@@ -43,7 +43,8 @@ def _names(key: str) -> list[str]:
     if key == "sensevoice":
         return [item[0] for item in sensevoice_models.FILES]
     if key == "speaker":
-        return ["campplus.onnx", "segmentation.onnx", "segmentation.tar.bz2"]
+        return [*(m.file for m in speaker_models.EMBED_MODELS.values()),
+                "segmentation.onnx", "segmentation.tar.bz2"]
     if key == "ocr":
         from .ocr_models import PACKS, pack_files
 

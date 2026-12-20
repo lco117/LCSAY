@@ -15,6 +15,7 @@ import os
 import tarfile
 import threading
 from collections.abc import Callable
+from dataclasses import dataclass
 from pathlib import Path
 
 from .downloader import download_file
@@ -45,8 +46,57 @@ def speaker_dir() -> Path:
     return model_home("speaker", Path(models_dir()) / "speaker")
 
 
-def embed_path() -> Path:
-    return speaker_dir() / "campplus.onnx"
+@dataclass(frozen=True)
+class EmbedModel:
+    """一个可选的声纹模型。三个都是 3D-Speaker 的 CAM++，只是训练语料不同。
+
+    `scale`：整句声纹相似度的整体偏移（同一个人说的整句，英文版得分偏低），
+    认人线、新建人线乘它；`turn_sim`、`verify_sim`：句内换人检测用的两条线。
+    数字是在 sherpa-onnx 自带的三人录音和一段英文对谈上量的。
+    """
+
+    id: str
+    label: str
+    hint: str
+    file: str
+    url: str
+    size: int
+    sha256: str
+    scale: float = 1.0
+    turn_sim: float = 0.38
+    verify_sim: float = 0.62
+    window_scale: float = 1.0     # 句内 1.5 秒窗口的相似度整体偏低多少（同一人，英文版约七成）
+
+
+_REC = f"{_BASE}/speaker-recongition-models"
+EMBED_MODELS: dict[str, EmbedModel] = {
+    "zh": EmbedModel(
+        "zh", "中文（原有）", "只用中文时可以保持这个；听英文对谈会经常分不开",
+        "campplus.onnx", EMBED_URL, EMBED_SIZE, EMBED_SHA256),
+    "zhen": EmbedModel(
+        "zhen", "中英通用（推荐）", "中文不掉，英文准很多，大小和速度和原来一样",
+        "campplus-zhen.onnx",
+        f"{_REC}/3dspeaker_speech_campplus_sv_zh_en_16k-common_advanced.onnx",
+        28_281_165,
+        "53cab20ba8f2eb2f6e2d89ecc18e88ef3222169b61b4419cbc13666744a4574b",
+        scale=0.85, turn_sim=0.30, verify_sim=0.55, window_scale=0.75),
+    "en": EmbedModel(
+        "en", "英文专用", "英文最准，中文略差一点；只看英文内容时选它",
+        "campplus-en.onnx",
+        f"{_REC}/3dspeaker_speech_campplus_sv_en_voxceleb_16k.onnx",
+        29_596_979,
+        "98daf9bcf1c8abf3db374fec4c27a5eda7c58705bb3f180d057b085a72a88bb5",
+        scale=0.85, turn_sim=0.25, verify_sim=0.50, window_scale=0.7),
+}
+DEFAULT_EMBED = "zhen"
+
+
+def embed_model(key: object = None) -> EmbedModel:
+    return EMBED_MODELS.get(str(key), EMBED_MODELS[DEFAULT_EMBED])
+
+
+def embed_path(key: object = "zh") -> Path:
+    return speaker_dir() / embed_model(key).file
 
 
 def segmentation_path() -> Path:
@@ -57,14 +107,17 @@ def _present(path: Path, size: int) -> bool:
     return path.is_file() and path.stat().st_size == size
 
 
-def status() -> dict:
-    embed = _present(embed_path(), EMBED_SIZE)
+def status(key: object = "zh") -> dict:
+    """`key`：要看的声纹模型。默认 "zh" 是为了老调用方（只关心是不是装过）。"""
+    model = embed_model(key)
+    embed = _present(embed_path(model.id), model.size)
     seg = _present(segmentation_path(), SEG_SIZE)
     return {
         "dir": str(speaker_dir()),
         "installed": embed and seg,
-        "total_bytes": TOTAL_BYTES,
-        "present_bytes": (EMBED_SIZE if embed else 0) + (SEG_ARCHIVE_SIZE if seg else 0),
+        "embed_installed": embed,
+        "total_bytes": model.size + SEG_ARCHIVE_SIZE,
+        "present_bytes": (model.size if embed else 0) + (SEG_ARCHIVE_SIZE if seg else 0),
     }
 
 
@@ -87,21 +140,24 @@ def extract_member(archive: Path, member: str, target: Path, size: int, sha256: 
 
 
 def download(progress: Callable[[int, int], None] | None = None,
-             cancel: threading.Event | None = None) -> dict:
-    """下齐两个模型。中断抛 `DownloadCanceled`，半截 `.part` 留着续传。"""
+             cancel: threading.Event | None = None, key: object = "zh") -> dict:
+    """下齐分段模型和 `key` 这个声纹模型。中断抛 `DownloadCanceled`，半截 `.part` 留着续传。"""
+    model = embed_model(key)
+    total = model.size + SEG_ARCHIVE_SIZE
+
     def report(base: int):
         if progress is None:
             return None
-        return lambda have, _total: progress(base + have, TOTAL_BYTES)
+        return lambda have, _total: progress(base + have, total)
 
     require_model_home("speaker")
-    if not _present(embed_path(), EMBED_SIZE):
-        download_file(github_routes(EMBED_URL), embed_path(), size=EMBED_SIZE,
-                      sha256=EMBED_SHA256, progress=report(0), cancel=cancel)
+    if not _present(embed_path(model.id), model.size):
+        download_file(github_routes(model.url), embed_path(model.id), size=model.size,
+                      sha256=model.sha256, progress=report(0), cancel=cancel)
     if not _present(segmentation_path(), SEG_SIZE):
         archive = speaker_dir() / "segmentation.tar.bz2"
         download_file(github_routes(SEG_URL), archive, size=SEG_ARCHIVE_SIZE,
-                      sha256=SEG_ARCHIVE_SHA256, progress=report(EMBED_SIZE), cancel=cancel)
+                      sha256=SEG_ARCHIVE_SHA256, progress=report(model.size), cancel=cancel)
         try:
             extract_member(archive, SEG_MEMBER, segmentation_path(), SEG_SIZE, SEG_SHA256)
         finally:
@@ -110,5 +166,5 @@ def download(progress: Callable[[int, int], None] | None = None,
             except OSError:
                 pass
     if progress is not None:
-        progress(TOTAL_BYTES, TOTAL_BYTES)
+        progress(total, total)
     return {"ok": True}

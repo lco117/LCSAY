@@ -711,7 +711,7 @@ class ChatView(QWidget):
                 avatar.clicked.connect(lambda a=avatar, c=current: self.hub.person_menu(
                     a, self.sid, c,
                     lambda p, n="": self.hub.assign(number, p, name=n),
-                    a.mapToGlobal(QPoint(0, a.height()))))
+                    a.mapToGlobal(QPoint(0, a.height())), line.get("ts")))
             avatar.setObjectName("Pick")
         column = QVBoxLayout()
         column.setSpacing(3)

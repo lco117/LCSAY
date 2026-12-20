@@ -240,6 +240,37 @@ class ModelController(QObject):
                 post("model_load_failed", {"message": f"加载模型失败：{exc}", "auto": auto})
 
         threading.Thread(target=work, name="model-load", daemon=True).start()
+        self._favor_ui_while_loading()
+
+    def _favor_ui_while_loading(self) -> None:
+        """加载模型时（显卡编译着色器、几百 MB 读盘）让界面线程优先：不然按钮、滚动都慢半拍。
+
+        只抬高界面线程的优先级，加载结束（成功或失败）就还原；不是 Windows 就什么都不做。
+        """
+        import os
+
+        if os.name != "nt":
+            return
+        import ctypes
+
+        kernel = ctypes.WinDLL("kernel32")
+        kernel.GetCurrentThread.restype = ctypes.c_void_p
+        kernel.SetThreadPriority.argtypes = [ctypes.c_void_p, ctypes.c_int]
+        handle = kernel.GetCurrentThread()                 # 伪句柄，只在本线程有效
+        if not kernel.SetThreadPriority(handle, 1):         # ABOVE_NORMAL
+            return
+        timer = QTimer(self)
+        timer.setInterval(400)
+
+        def settle() -> None:
+            if self.loading:
+                return
+            timer.stop()
+            kernel.SetThreadPriority(handle, 0)             # NORMAL
+            timer.deleteLater()
+
+        timer.timeout.connect(settle)
+        timer.start()
 
     # ---------- 测速 ----------
     def bench_wanted(self) -> bool:
@@ -676,6 +707,13 @@ class VoiceModelController(QObject):
         self._cancel: threading.Event | None = None
         self._declined = False                  # 用户按过中断：这次启动不再自己下
         ctx.bridge.engine_event.connect(self._on_event)
+        # 老用户升级后：弹一次确认窗，问要不要换成中英通用的声纹模型
+        QTimer.singleShot(6000, self._remind)
+
+    def _remind(self) -> None:
+        from .dialogs.voice_upgrade import show_voice_upgrade
+
+        show_voice_upgrade(self.ctx)
 
     @property
     def busy(self) -> bool:
@@ -688,18 +726,27 @@ class VoiceModelController(QObject):
             return
         if getattr(self.ctx.engine, "journal", None) is None:
             return
-        info = speaker_models.status()
+        info = speaker_models.status(s.speaker_embed)
         if info["installed"]:
             return
         self.ctx.flash(tr("正在下载说话人识别模型（{size}），装好后自动开始认人",
                           size=human_mb(info["total_bytes"])))
         self.start()
 
+    def switched(self) -> None:
+        """声纹模型换了：新的没下载就下；装好的由认人线程下一次用到时自己换、重算声纹。"""
+        self._declined = False
+        have = speaker_models.status(self.ctx.settings.speaker_embed)["installed"]
+        if not self.busy and not have:
+            self.start()
+        self.changed.emit()
+
     def start(self) -> None:
         if self.busy:
             return
         cancel = self._cancel = threading.Event()
         self.note, self.percent, self.have, self.total = "", 0, 0, 0
+        key = self.ctx.settings.speaker_embed
         post = self.ctx.bridge.post
         last = [-1]
 
@@ -713,7 +760,7 @@ class VoiceModelController(QObject):
             from ..models import DownloadCanceled
 
             try:
-                speaker_models.download(progress, cancel=cancel)
+                speaker_models.download(progress, cancel=cancel, key=key)
             except DownloadCanceled:
                 post("speaker_model_done", {"canceled": True})
             except Exception as exc:            # noqa: BLE001
@@ -752,6 +799,11 @@ class VoiceModelController(QObject):
         elif name == "speaker_model_progress" and self.busy:
             self.percent = int(data.get("percent") or 0)
             self.have, self.total = int(data.get("have") or 0), int(data.get("total") or 0)
+            self.changed.emit()
+        elif name == "speaker_embed_ready":
+            lost = int(data.get("lost") or 0)
+            self.ctx.flash(tr("声纹已按新模型重算：{n} 条", n=int(data.get("done") or 0))
+                           + (tr("，{lost} 条没有试听片段已丢弃", lost=lost) if lost else ""))
             self.changed.emit()
         elif name == "speaker_model_done":
             self._cancel = None

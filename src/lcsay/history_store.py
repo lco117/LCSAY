@@ -64,6 +64,7 @@ CREATE TABLE IF NOT EXISTS prints(
     start INTEGER NOT NULL DEFAULT 0, stop INTEGER NOT NULL DEFAULT 0,
     seconds REAL NOT NULL DEFAULT 0, audio TEXT NOT NULL DEFAULT '', created REAL NOT NULL);
 CREATE INDEX IF NOT EXISTS prints_person ON prints(person);
+CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '');
 """
 
 LINE_FIELDS = ("person", "how", "status", "score", "vec", "parts", "seconds", "star", "note",
@@ -165,6 +166,9 @@ class HistoryStore:
             self._db.execute("ALTER TABLE lines ADD COLUMN hotword TEXT NOT NULL DEFAULT ''")
         if "hotorig" not in marks:        # 补救前的原文和译文（JSON），撤销与导出用
             self._db.execute("ALTER TABLE lines ADD COLUMN hotorig TEXT NOT NULL DEFAULT ''")
+        folks = {row["name"] for row in self._db.execute("PRAGMA table_info(people)")}
+        if "vrc" not in folks:            # 绑定的 VRChat 名字：不在场的时候不会被认成他
+            self._db.execute("ALTER TABLE people ADD COLUMN vrc TEXT NOT NULL DEFAULT ''")
         columns = {row["name"] for row in self._db.execute("PRAGMA table_info(events)")}
         if "members" not in columns:
             self._db.execute("ALTER TABLE events ADD COLUMN members TEXT NOT NULL DEFAULT ''")
@@ -249,6 +253,31 @@ class HistoryStore:
     def room_people(self, sid: str, visit: int) -> dict:
         """某次进房见到过谁，见 `rosters`。"""
         return rosters(self.events(sid)).get(visit) or {"here": [], "joined": [], "left": []}
+
+    def present_at(self, sid: str, ts: float) -> list[str] | None:
+        """`ts` 那一刻房间里有谁（按存下的进出记录回放）。没有记录就是 None。"""
+        here: dict[str, None] | None = None
+        for event in self.events(sid):
+            if event["ts"] > ts:
+                break
+            if event["kind"] == "world":
+                here = {}
+                if event["members"]:
+                    try:
+                        here = dict.fromkeys(str(n) for n in json.loads(event["members"]))
+                    except (ValueError, TypeError):
+                        here = {}
+            elif here is None:
+                continue
+            elif event["kind"] == "join":
+                here[event["name"]] = None
+            elif event["kind"] == "leave":
+                here.pop(event["name"], None)
+        return None if here is None else list(here)
+
+    def set_vrc(self, pid: int, name: str) -> None:
+        """把这个声音绑到一个 VRChat 名字上。"""
+        self._run("UPDATE people SET vrc=? WHERE id=?", ((name or "").strip()[:60], pid))
 
     def events(self, sid: str) -> list[dict]:
         return self._rows("SELECT * FROM events WHERE session=? ORDER BY ts, id", (sid,))
@@ -680,6 +709,33 @@ class HistoryStore:
                 write_wav(self.file(relative), clip)
                 self._run("UPDATE prints SET audio=? WHERE id=?", (relative, new))
         return new
+
+    def meta(self, key: str, default: str = "") -> str:
+        row = self._one("SELECT value FROM meta WHERE key=?", (key,))
+        return str(row["value"]) if row else default
+
+    def set_meta(self, key: str, value: str) -> None:
+        self._run("INSERT INTO meta(key, value) VALUES(?,?) "
+                  "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+    def set_print_vec(self, print_id: int, vec: np.ndarray) -> None:
+        self._run("UPDATE prints SET vec=? WHERE id=?", (pack_vec(vec), print_id))
+
+    def drop_line_vectors(self) -> None:
+        """换了声纹模型：旧模型算的声纹（整句的和多人句里各段的）都作废。"""
+        with self._lock:
+            self._run("UPDATE lines SET vec=NULL WHERE vec IS NOT NULL")
+            for row in self._rows("SELECT id, parts FROM lines WHERE parts<>''"):
+                try:
+                    parts = json.loads(row["parts"])
+                except ValueError:
+                    continue
+                if any(isinstance(p, dict) and p.get("vec") for p in parts):
+                    for p in parts:
+                        if isinstance(p, dict):
+                            p.pop("vec", None)
+                    self._run("UPDATE lines SET parts=? WHERE id=?",
+                              (json.dumps(parts, ensure_ascii=False), row["id"]))
 
     def prints(self, pid: int | None = None) -> list[dict]:
         if pid is None:

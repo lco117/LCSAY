@@ -116,7 +116,7 @@ class VoiceModels:
     """三个 ONNX 会话。不是线程安全的：只在认人的工作线程里用。"""
 
     def __init__(self, embed_model: str | Path, segmentation_model: str | Path,
-                 threads: int = 1) -> None:
+                 threads: int = 1, window_min: float = WINDOW_MIN) -> None:
         import onnxruntime as ort
 
         options = ort.SessionOptions()
@@ -126,6 +126,7 @@ class VoiceModels:
         self._embed = ort.InferenceSession(str(embed_model), options, providers=providers)
         self._seg = ort.InferenceSession(str(segmentation_model), options, providers=providers)
         self._vad = SileroVadModel(default_model_path())
+        self.window_min = window_min      # 句内窗口相似度的下限，随声纹模型的得分尺度变
 
     def voiced(self, x: np.ndarray) -> np.ndarray:
         """只留有人声的部分。"""
@@ -151,6 +152,10 @@ class VoiceModels:
         inside = at < len(part)
         return cls[inside], at[inside]
 
+    def frames(self, part: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+        """不超过 10 秒的一块 → (逐帧类别, 帧中心采样点)。类别：0 静音，1～3 单人，4～6 重叠。"""
+        return self._classes(part)
+
     def crowding(self, x: np.ndarray) -> tuple[float, float]:
         """(重叠帧占比, 非主要说话人帧占比)。"""
         total = over = other = 0
@@ -173,7 +178,7 @@ class VoiceModels:
             return True
         vecs = [self.embed(voice[a:a + window])
                 for a in range(0, len(voice) - window + 1, hop)]
-        return all(float(vecs[i] @ vecs[i + 3]) >= WINDOW_MIN for i in range(len(vecs) - 3))
+        return all(float(vecs[i] @ vecs[i + 3]) >= self.window_min for i in range(len(vecs) - 3))
 
     def analyse(self, x: np.ndarray, loose: bool = False) -> Analysis:
         """整句：能认就给声纹，认不了说明原因。`loose`：短句也给声纹（只用来匹配）。"""

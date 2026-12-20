@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from ..history_insights import script_lang
 from ..i18n import tr
 from ..speakers import color_for
 
@@ -23,3 +24,12 @@ def label_of(data: dict) -> str:
 
 def person_color(number: int) -> str:
     return color_for(number) if number else UNKNOWN_COLOR
+
+
+#: 字幕里说话人前面的语言小标
+_LANG_TAGS = {"zh": "CN", "ja": "JP", "ko": "KR", "en": "EN", "ru": "RU"}
+
+
+def lang_tag(text: str) -> str:
+    """这句话是什么语言，按文字种类粗判：EN / CN / JP / KR / RU；认不出是空串。"""
+    return _LANG_TAGS.get(script_lang(text or ""), "")

@@ -12,17 +12,18 @@ import logging
 import queue
 import threading
 import time
+import wave
 from collections.abc import Callable
 from pathlib import Path
 
 import numpy as np
 
 from . import reidentify as relabel
-from . import speaker_models
-from .history_store import RATE, HistoryStore, history_dir
+from . import speaker_models, speakers
+from .history_store import RATE, HistoryStore, history_dir, read_wav
 from .speakers import AssignResult, SpeakerBook, make_part
 from .vad import SileroVadModel, default_model_path, trim_silence
-from .voiceprint import STATUS_MULTI, VoiceModels
+from .voiceprint import STATUS_MULTI, WINDOW_MIN, VoiceModels
 from .vrchat_log import Room, VRChatRoster
 
 log = logging.getLogger("journal")
@@ -48,6 +49,8 @@ class Journal:
         self._session = ""
         self._models: VoiceModels | None = None
         self._models_failed = False
+        self._models_key = ""
+        self._rebuilding = False
         self._warned_missing = False
         self._vad: SileroVadModel | None = None
         self._jobs: queue.Queue = queue.Queue()
@@ -82,22 +85,84 @@ class Journal:
         return self._session
 
     def book(self) -> SpeakerBook:
+        s = self._settings()
+        speakers.configure(getattr(s, "speaker_caution", "safe"),
+                           getattr(s, "speaker_new_after", 3), self.embed_profile().scale)
+        speakers.set_presence(self._room_names)
         return SpeakerBook(self.store)
 
+    def _room_names(self) -> set[str] | None:
+        """房间里现在有谁；没开房间名单或还没读到房间就是 None。"""
+        if not self._flag("vrchat_roster_enabled"):
+            return None
+        room = self.roster.room()
+        return set(room.players) if room.world else None
+
+    def embed_profile(self) -> speaker_models.EmbedModel:
+        """设置里选的声纹模型。"""
+        return speaker_models.embed_model(getattr(self._settings(), "speaker_embed", ""))
+
     def models(self) -> VoiceModels | None:
-        """声纹模型：下载齐了才建；建失败只记一次，不反复试。"""
+        """声纹模型：下载齐了才建；建失败只记一次，不反复试。
+
+        设置里换了声纹模型就放掉旧的、换新的；库里存的声纹是旧模型算的，要先用存着的
+        试听片段重算一遍，期间这里返回 None（不认人，字幕照常出）。
+        """
         with self._lock:
-            if self._models is not None or self._models_failed:
-                return self._models
-            if not speaker_models.status()["installed"]:
+            want = self.embed_profile().id
+            if self._models is not None and self._models_key != want:
+                self._models, self._models_failed = None, False
+            if self._models is not None or self._models_failed or self._rebuilding:
+                return None if self._rebuilding else self._models
+            if not speaker_models.status(want)["installed"]:
                 return None
             try:
-                self._models = VoiceModels(speaker_models.embed_path(),
-                                           speaker_models.segmentation_path())
+                models = VoiceModels(speaker_models.embed_path(want),
+                                     speaker_models.segmentation_path(),
+                                     window_min=WINDOW_MIN * self.embed_profile().window_scale)
             except Exception as exc:  # noqa: BLE001
                 self._models_failed = True
                 log.warning("加载说话人识别模型失败：%s", exc)
+                return None
+            if self.store.meta("embed", "zh") != want:
+                self._rebuilding = True
+                threading.Thread(target=self._rebuild, args=(models, want),
+                                 name="voiceprint-rebuild", daemon=True).start()
+                return None
+            self._models, self._models_key = models, want
             return self._models
+
+    def _rebuild(self, models: VoiceModels, key: str) -> None:
+        """用每条声纹存着的试听片段，按新模型重算；没有片段的丢掉（旧向量没法换算）。"""
+        store, done, lost = self.store, 0, 0
+        try:
+            for row in store.prints():
+                clip = None
+                if row["audio"]:
+                    try:
+                        clip = read_wav(store.file(row["audio"]))
+                    except (OSError, wave.Error, EOFError):
+                        clip = None
+                voice = models.voiced(clip) if clip is not None else None
+                if voice is None or len(voice) < RATE // 2:
+                    store.delete_print(row["id"])
+                    lost += 1
+                    continue
+                store.set_print_vec(row["id"], models.embed(voice))
+                done += 1
+            store.drop_line_vectors()
+            store.set_meta("embed", key)
+            speakers.forget_piles()
+            log.info("声纹模型换成 %s：重算了 %d 条声纹，%d 条没有片段已丢弃", key, done, lost)
+        except Exception as exc:  # noqa: BLE001
+            log.warning("重算声纹失败：%s", exc)
+            with self._lock:
+                self._rebuilding = False
+                self._models_failed = True
+            return
+        with self._lock:
+            self._models, self._models_key, self._rebuilding = models, key, False
+        self._emit("speaker_embed_ready", {"key": key, "done": done, "lost": lost})
 
     def drop_models(self) -> None:
         """放掉声纹模型（删模型文件前）。"""
@@ -238,8 +303,10 @@ class Journal:
         models = self.models()
         with self.speaker_lock:
             result = self.book().assign(line, person, part=part, models=models)
-            if name and result.created and result.person is not None:
-                self.store.rename_person(result.person, name)
+            if name and result.person is not None:
+                if result.created:
+                    self.store.rename_person(result.person, name)
+                self.store.set_vrc(result.person, name)       # 从房间名单点的：绑上这个名字
         self._changed()
         return result
 
@@ -293,7 +360,7 @@ class Journal:
 
     def _audio(self, line: int, channel: str, pcm: np.ndarray) -> None:
         pcm = self._trim(pcm)
-        keep = self._flag("saves_audio")
+        keep = self._flag("saves_self_audio" if channel == "mic" else "saves_audio")
         if keep:
             self.store.save_audio(line, pcm)
             self._saved += 1
