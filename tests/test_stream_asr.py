@@ -254,3 +254,39 @@ def test_duty_cap_cuts_preview_passes_not_finals(monkeypatch):
     tight, tight_finals = run(0.25)
     assert tight < loose
     assert tight_finals == loose_finals == ["好"]
+
+
+def test_worker_survives_an_error_and_keeps_recognizing():
+    """一轮里抛了 MemoryError：识别线程不能就此死掉，后面的音频照常处理。"""
+    rolling = RollingStreamASR(ScriptedAsr(["你好"]),
+                               RollingConfig(live=True, step_ms=50, min_decode_ms=100))
+    real = rolling._push
+    state = {"boom": True, "seen": 0}
+
+    def flaky(chunk):
+        if state["boom"]:
+            state["boom"] = False
+            raise MemoryError("没内存了")
+        state["seen"] += 1
+        real(chunk)
+
+    rolling._push = flaky                                 # type: ignore[method-assign]
+    rolling.start()
+    try:
+        for _ in range(5):
+            rolling.feed(np.full(512, 0.05, dtype=np.float32))
+        deadline = __import__("time").monotonic() + 5.0
+        while state["seen"] < 4 and __import__("time").monotonic() < deadline:
+            __import__("time").sleep(0.02)
+    finally:
+        rolling.stop()
+    assert rolling.worker_errors == 1
+    assert state["seen"] >= 4
+
+
+def test_feed_drops_audio_when_the_worker_is_far_behind():
+    rolling = RollingStreamASR(ScriptedAsr(["x"]), RollingConfig(live=False))
+    chunk = np.zeros(16000 * 60, dtype=np.float32)
+    for _ in range(4):                                    # 没有 worker 在消费：队只会越攒越多
+        rolling.feed(chunk)
+    assert rolling.dropped_samples == 2 * chunk.size

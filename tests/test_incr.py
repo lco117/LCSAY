@@ -249,3 +249,26 @@ def test_lane_queue_puts_my_speech_first():
     order = [q.get().seq for _ in range(5)]
     assert order == [2, 4, 0, 1, 3]            # mic 先，同档先进先出
     assert q.get() is None
+
+
+def test_translation_thread_survives_a_crash_and_the_queue_keeps_moving(incr_settings):
+    """内存吃紧时翻译那一步抛了异常：这句按失败处理，后面的句子照常发，线程不能死。"""
+    fake = FakeTranslator()
+    sent: list[tuple[str, str]] = []
+    incr = _build(fake, incr_settings, sent=sent)
+    real = incr._translate_item
+    boom = {"left": 1}
+
+    def flaky(item):
+        if boom["left"]:
+            boom["left"] -= 1
+            raise MemoryError("没内存了")
+        return real(item)
+
+    incr._translate_item = flaky                          # type: ignore[method-assign]
+    incr.begin()
+    for line in ["一。", "二。", "三。"]:
+        incr.feed(line)
+    result = incr.end(wait_s=5.0)
+    assert result["snapshot"]["failed"] == 1
+    assert {s for _d, s in sent} >= {"二。", "三。"}

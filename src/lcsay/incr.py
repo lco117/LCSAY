@@ -492,7 +492,15 @@ class IncrementalTranslator:
                 continue
             if item is None:
                 return
-            pair, said = self._translate_item(item)
+            try:
+                pair, said = self._translate_item(item)
+            except Exception as exc:  # noqa: BLE001
+                # 内存吃紧时这里什么都可能抛：线程不能死，更不能让这一句没有结果——
+                # 发布线程按顺序等它，一句卡住后面全卡住，内存腾出来也不会自己好
+                log.warning("逐句同传翻译线程出错，这句按失败处理：%r", exc)
+                pair, said = None, ""
+                if isinstance(exc, MemoryError):
+                    stop.wait(0.5)
             with self._cv:
                 if stop is not self._stop:
                     return                       # 会话已经换了：结果作废
@@ -657,6 +665,16 @@ class IncrementalTranslator:
 
     # ---------- 发布 ----------
     def _publish_loop(self, lane: str, stop: threading.Event) -> None:
+        """发布线程：中途出了意外（内存吃紧等）就歇一下重新进，不能死——死了整条队就停了。"""
+        while not stop.is_set():
+            try:
+                self._publish_loop_run(lane, stop)
+                return
+            except Exception as exc:  # noqa: BLE001
+                log.warning("逐句同传发布线程出错，稍后重来：%r", exc)
+                stop.wait(0.5)
+
+    def _publish_loop_run(self, lane: str, stop: threading.Event) -> None:
         cfg = self._settings()
         max_n = max(1, int(getattr(cfg, "batch_sentences", 3) or 1)) if lane == "mic" else 1
         hold = 0.4

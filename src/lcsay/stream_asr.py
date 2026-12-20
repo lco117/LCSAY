@@ -26,6 +26,7 @@
 
 from __future__ import annotations
 
+import logging
 import queue
 import threading
 import time
@@ -35,6 +36,9 @@ import numpy as np
 
 from .vad import BLOCK_SAMPLES, SAMPLE_RATE
 
+log = logging.getLogger("stream_asr")
+#: 队里最多攒这么多秒没处理的音频，再多就丢新来的（识别线程落后太多时止损）
+MAX_BACKLOG_S = 120.0
 # 一窗里至少要有这么多毫秒的人声才值得解码/定稿。250 ms ≈ 三四个字的音量，
 # 比一声咳嗽/键盘声长，又短于 min_decode_ms（400 ms）要求的窗口长度，不会误伤
 # 正常说话的开头。
@@ -80,6 +84,10 @@ class RollingStreamASR:
         self.on_final = None     # (text: str)
 
         self._q: queue.Queue = queue.Queue()
+        self._queued = 0          # 队里等着处理的采样点数
+        self.dropped_samples = 0  # 处理不过来被丢掉的采样点数
+        self.worker_errors = 0
+        self._last_error_log = -1e9
         self._stop = threading.Event()
         self._thread: threading.Thread | None = None
 
@@ -196,7 +204,14 @@ class RollingStreamASR:
 
     def feed(self, pcm: np.ndarray) -> None:
         """采集回调里调用：只入队 + 极轻的统计，不做解码。"""
-        self._q.put(np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1))
+        data = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
+        if self._queued > MAX_BACKLOG_S * SAMPLE_RATE:
+            # 识别线程落后了一大截（系统卡住、内存吃紧）：再往里堆只会更慢更占内存，
+            # 丢掉新来的，等它追上来
+            self.dropped_samples += int(data.size)
+            return
+        self._queued += int(data.size)
+        self._q.put(data)
 
     # ---------- 手动驱动（测试 / 离线回放用） ----------
     def feed_sync(self, chunk: np.ndarray) -> None:
@@ -289,18 +304,39 @@ class RollingStreamASR:
                 item = ...
             if item is None:
                 break
-            if item is not ...:
-                self._push(item)
-                if self._silence_commit():
-                    next_at = time.monotonic() + step
+            try:
+                if item is not ...:
+                    self._queued = max(0, self._queued - int(item.size))
+                    self._push(item)
+                    if self._silence_commit():
+                        next_at = time.monotonic() + step
+                        continue
+                if time.monotonic() < next_at:
                     continue
-            if time.monotonic() < next_at:
-                continue
-            self._since_pass = 0
-            self._pass()
+                self._since_pass = 0
+                self._pass()
+            except Exception as exc:  # noqa: BLE001
+                # 内存吃紧时 numpy 申请不到内存、或回调里出了错：这根线程不能就此死掉，
+                # 否则音频一直堆进队列、再也没人识别，内存腾出来了也不会恢复
+                self._recover(exc)
             # 计时点在解码**之后**：解码一旦比 step 还慢，在解码前算出来的 next_at
             # 已经过期，worker 会背靠背解码、中间只塞进一块音频，解出来永远是碎片
             next_at = time.monotonic() + self.gap_ms() / 1000.0
+
+    def _recover(self, exc: BaseException) -> None:
+        """一轮出错：记下来，丢掉这一窗（它可能就是出错的原因），歇一下接着干。"""
+        self.worker_errors += 1
+        now = time.monotonic()
+        if now - self._last_error_log > 10.0:
+            self._last_error_log = now
+            log.warning("实时识别这一轮出错（第 %d 次），已丢掉当前窗口继续：%r",
+                        self.worker_errors, exc)
+        try:
+            self._clear()
+        except Exception:  # noqa: BLE001
+            self._ring, self._ring_samples = [], 0
+        if isinstance(exc, MemoryError):
+            self._stop.wait(0.5)                  # 给系统一点喘息，别在没内存时空转
 
     def _decode_now(self, final: bool = False) -> bool:
         """把当前窗口整段识别一次，更新 _hyp 并推 partial。返回是否拿到文本。
