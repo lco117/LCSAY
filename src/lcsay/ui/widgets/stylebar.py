@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QEvent, QObject, QPoint, Qt, Signal
+from PySide6.QtCore import QEvent, QObject, QPoint, Qt, QTimer, Signal
 from PySide6.QtGui import QMouseEvent
 from PySide6.QtWidgets import (
     QApplication,
@@ -28,10 +28,14 @@ from ...styles import (
     NAME_MAX,
     NO_STYLE,
     STYLE_LABELS,
+    TONE_PRESETS,
     clean_desc,
     clean_name,
+    clean_tones,
     format_custom,
+    format_tones,
     parse_custom,
+    parse_tones,
 )
 from .pills import PillButton
 
@@ -55,6 +59,15 @@ def _button(style: str, current: str, parent: QWidget) -> QPushButton:
     return button
 
 
+def _in_menu(widget: QWidget) -> bool:
+    node: QWidget | None = widget
+    while node is not None:
+        if isinstance(node, QMenu):
+            return True
+        node = node.parentWidget()
+    return False
+
+
 def _clear(layout) -> None:
     while layout.count():
         widget = layout.takeAt(0).widget()
@@ -73,6 +86,7 @@ class StylePanel(QFrame):
         self.settings = settings
         self.anchor = anchor
         self._editing: str | None = None        # 正在改的自定义名称；"" = 新建
+        self._menu_open = False                 # 右键菜单开着（或刚收起）：点菜单不算点面板外面
         self.setProperty("role", "popover")
         self.setFocusPolicy(Qt.FocusPolicy.StrongFocus)
         column = QVBoxLayout(self)
@@ -110,6 +124,33 @@ class StylePanel(QFrame):
         self.error = self._hint("")
         form.addWidget(self.name_edit)
         form.addLayout(line)
+        # 朗读语气：只在朗读用 Fish 时出现
+        self.tones = QWidget(self.form)
+        tones = QVBoxLayout(self.tones)
+        tones.setContentsMargins(0, 2, 0, 0)
+        tones.setSpacing(6)
+        tones.addWidget(self._hint("朗读语气（Fish 会按它读出情绪）"))
+        self.tone_grid = QGridLayout()
+        self.tone_grid.setSpacing(6)
+        for index in range(COLUMNS):
+            self.tone_grid.setColumnStretch(index, 1)
+        self.tone_buttons: dict[str, QPushButton] = {}
+        for index, tone in enumerate(TONE_PRESETS):
+            button = QPushButton(tr(tone), self.tones)
+            button.setProperty("kind", "segment")
+            button.setCheckable(True)
+            button.setCursor(Qt.CursorShape.PointingHandCursor)
+            button.toggled.connect(lambda _on: self._show_tone_preview())
+            self.tone_buttons[tone] = button
+            self.tone_grid.addWidget(button, index // COLUMNS, index % COLUMNS)
+        tones.addLayout(self.tone_grid)
+        self.tone_extra = QLineEdit(self.tones)
+        self.tone_extra.setPlaceholderText(tr("还想加别的语气？写在这里，用逗号隔开"))
+        self.tone_extra.textChanged.connect(lambda _t: self._show_tone_preview())
+        tones.addWidget(self.tone_extra)
+        self.tone_preview = self._hint("")
+        tones.addWidget(self.tone_preview)
+        form.addWidget(self.tones)
         form.addWidget(self.error)
         column.addWidget(self.form)
         self.hide()
@@ -158,7 +199,8 @@ class StylePanel(QFrame):
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         """点面板外面就收起（右键菜单开着时不算）。"""
         if (event.type() == QEvent.Type.MouseButtonPress and isinstance(event, QMouseEvent)
-                and isinstance(watched, QWidget) and QApplication.activePopupWidget() is None):
+                and isinstance(watched, QWidget) and QApplication.activePopupWidget() is None
+                and not self._menu_open and not _in_menu(watched)):
             inside = any(watched is w or w.isAncestorOf(watched) for w in (self, self.anchor))
             if not inside:
                 self.close_panel()
@@ -191,6 +233,7 @@ class StylePanel(QFrame):
         self.custom_grid.addWidget(add, len(names) // COLUMNS, len(names) % COLUMNS)
         add.show()
         self.form.setVisible(self._editing is not None)
+        self.tones.setVisible(self.settings.tts_engine == "fish")
         self._place()
 
     def _add(self, grid: QGridLayout, index: int, style: str, current: str) -> QPushButton:
@@ -224,19 +267,47 @@ class StylePanel(QFrame):
 
     def _menu(self, name: str, where: QPoint) -> None:
         menu = QMenu(self)
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose, True)
         menu.addAction(tr("编辑"), lambda: self.edit(name))
         menu.addAction(tr("删除"), lambda: self.delete(name))
+        self._menu_open = True
+        # 菜单收起后的那一下点击还会到达面板：多留一拍再放开，免得面板被当成「点了外面」收掉
+        menu.aboutToHide.connect(lambda: QTimer.singleShot(300, self._menu_closed))
         menu.popup(where)
+
+    def _menu_closed(self) -> None:
+        self._menu_open = False
 
     def edit(self, name: str) -> None:
         """打开表单；name 为空 = 新建。"""
         self._editing = name
         self.name_edit.setText(name)
         self.desc_edit.setText(parse_custom(self.settings.custom_styles).get(name, ""))
+        chosen = parse_tones(self.settings.custom_style_tones).get(name, [])
+        for tone, button in self.tone_buttons.items():
+            button.blockSignals(True)
+            button.setChecked(tone in chosen)
+            button.blockSignals(False)
+        self.tone_extra.blockSignals(True)
+        self.tone_extra.setText(", ".join(x for x in chosen if x not in self.tone_buttons))
+        self.tone_extra.blockSignals(False)
+        self._show_tone_preview()
         self.error.setText("")
         self.error.hide()
         self.rebuild()
+        self.show()
+        self.raise_()
         self.name_edit.setFocus()
+
+    def _picked_tones(self) -> list[str]:
+        picked = [tone for tone, button in self.tone_buttons.items() if button.isChecked()]
+        extra = self.tone_extra.text().replace("，", ",").split(",")
+        return clean_tones([*picked, *extra])
+
+    def _show_tone_preview(self) -> None:
+        tones = self._picked_tones()
+        self.tone_preview.setText(
+            tr("发给 Fish 的朗读文本：") + "".join(f"[{t}]" for t in tones) + " …" if tones else "")
 
     def save(self) -> None:
         old = self._editing
@@ -260,6 +331,16 @@ class StylePanel(QFrame):
         else:
             styles[name] = desc
         self.settings.custom_styles = format_custom(styles)
+        tones = parse_tones(self.settings.custom_style_tones)
+        if self.settings.tts_engine == "fish":      # 没用 Fish 时看不到语气，存着的别清
+            tones.pop(old, None)
+            tones.pop(name, None)
+            picked = self._picked_tones()
+            if picked:
+                tones[name] = picked
+        elif old and old != name and old in tones:
+            tones[name] = tones.pop(old)
+        self.settings.custom_style_tones = format_tones(tones)
         self._editing = None
         self.pick(CUSTOM_PREFIX + name)
 
@@ -267,6 +348,9 @@ class StylePanel(QFrame):
         styles = parse_custom(self.settings.custom_styles)
         styles.pop(name, None)
         self.settings.custom_styles = format_custom(styles)
+        tones = parse_tones(self.settings.custom_style_tones)
+        tones.pop(name, None)
+        self.settings.custom_style_tones = format_tones(tones)
         gone = CUSTOM_PREFIX + name
         if self.settings.output_style == gone:
             self.settings.output_style = NO_STYLE

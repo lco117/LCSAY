@@ -24,7 +24,7 @@ from .fish_favorites import FishFavorites
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
            ("fish", "Fish Audio（联网，自备 Key）"))
 FISH_HOME_URL = "https://fish.audio/"
-FISH_VOICES_URL = "https://fish.audio/discovery/"
+FISH_VOICES_URL = "https://fish.audio/app/voice-library/"
 HOTKEYS_TIP = "停止朗读 {stop} · 开关同声传译 {toggle}"
 FISH_MODEL_LABELS = (("s2.1-pro-free", "s2.1-pro-free（免费，有限额）"),
                      ("s3-pro-free", "s3-pro-free（免费，有限额）"), ("s3-pro", "s3-pro（付费）"))

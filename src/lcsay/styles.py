@@ -70,3 +70,49 @@ def style_line(style: str, custom: str = "") -> str:
         desc = parse_custom(custom).get(style[len(CUSTOM_PREFIX):], "")
         return f"译文风格：{desc}" if desc else ""
     return _STYLE_LINES.get(style, "")
+
+
+# ---------- 朗读语气（Fish Audio 支持在句首用 [生气] 这样的标记） ----------
+#: 常用语气，界面上点选；也可以自己写
+TONE_PRESETS = ("生气", "叹气", "开心", "悄悄话", "大笑", "哭腔")
+TONE_MAX = 6                        # 一个风格最多挂几个语气
+TONE_LEN = 8                        # 单个语气最长几个字
+
+
+def clean_tone(tone: str) -> str:
+    """去掉括号、逗号和空白：用户写 [生气] 或「生气，」都当成「生气」。"""
+    text = "".join(ch for ch in (tone or "") if ch not in "[]【】,，、;；=\n\r")
+    return " ".join(text.split())[:TONE_LEN].strip()
+
+
+def clean_tones(tones) -> list[str]:
+    found: list[str] = []
+    for item in tones or ():
+        tone = clean_tone(str(item))
+        if tone and tone not in found:
+            found.append(tone)
+    return found[:TONE_MAX]
+
+
+def parse_tones(text: str) -> dict[str, list[str]]:
+    """配置里那段文字 → {风格名: [语气…]}。一行一个：`名称=生气,叹气`。"""
+    found: dict[str, list[str]] = {}
+    for line in (text or "").splitlines():
+        raw_name, _, raw_tones = line.partition("=")
+        name = clean_name(raw_name)
+        tones = clean_tones(raw_tones.replace("，", ",").split(","))
+        if name and tones:
+            found[name] = tones
+    return found
+
+
+def format_tones(tones: dict[str, list[str]]) -> str:
+    return "\n".join(f"{name}={','.join(items)}" for name, items in tones.items() if items)
+
+
+def tone_prefix(style: str, tones: str = "") -> str:
+    """当前风格挂的语气 → 朗读文本前面加的 `[生气][叹气] `；没有就是空串。"""
+    if not style.startswith(CUSTOM_PREFIX):
+        return ""
+    items = parse_tones(tones).get(style[len(CUSTOM_PREFIX):], [])
+    return "".join(f"[{item}]" for item in items) + " " if items else ""

@@ -18,6 +18,7 @@ import numpy as np
 
 from . import tts_online, tts_route, tts_voices
 from .audio import StreamResampler
+from .styles import tone_prefix
 
 log = logging.getLogger("tts")
 
@@ -283,6 +284,8 @@ class TtsService:
         proxy = str(getattr(s, "tts_proxy", "") or "")
         if engine == "fish":
             port = int(getattr(s, "translate_proxy_port", 0) or 0)
+            text = tone_prefix(str(getattr(s, "output_style", "")),
+                               str(getattr(s, "custom_style_tones", ""))) + text
             return self._fish(text, s.fish_api_key, s.tts_fish_ref, s.tts_fish_model,
                               float(s.tts_rate), proxy, str(s.speech_lang or ""),
                               f"http://127.0.0.1:{port}" if port and not proxy else "")
