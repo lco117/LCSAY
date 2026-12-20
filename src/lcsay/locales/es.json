@@ -2165,5 +2165,9 @@
  "右下": "Abajo a la derecha",
  "只读本机的 VRChat 日志，拿到当前世界和房间里的名字。不联网、不登录，名单不保存；你点选某个名字后，才会按这个名字记下声纹。随时可以在「会话历史 → 记录设置」里关掉。": "Solo lee el registro de VRChat de este PC para obtener el mundo actual y los nombres de la sala. Sin red ni inicio de sesión, y la lista no se guarda; solo el nombre que elijas se guarda con la huella de voz. Puedes desactivarlo en Historial de sesiones → Ajustes de grabación.",
  "暂无数据。到「会话历史 → 记录设置」开启「读取 VRChat 房间名单」。": "Sin datos. Activa «Leer la lista de la sala de VRChat» en Historial de sesiones → Ajustes de grabación.",
- "关闭测试通道": "Desactivar canal de pruebas"
+ "关闭测试通道": "Desactivar canal de pruebas",
+ "换一张…": "Cambiar…",
+ "也铺到侧边栏和标题栏": "Aplicar también a la barra lateral y de título",
+ "图片遮罩": "Oscurecer imagen",
+ "所有页面共用这一张图。遮罩管图本身压多暗，两个不透明度管底色透出多少图：越小图越清楚，字越不好认。": "Una imagen para todas las páginas. El oscurecimiento controla la imagen misma; las dos opacidades, cuánto se transparenta. Menos opacidad muestra más imagen pero el texto se lee peor."
 }

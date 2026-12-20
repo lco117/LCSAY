@@ -9,7 +9,15 @@ import webbrowser
 from pathlib import Path
 
 from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
-from PySide6.QtGui import QIcon, QKeyEvent, QMouseEvent
+from PySide6.QtGui import (
+    QColor,
+    QIcon,
+    QKeyEvent,
+    QMouseEvent,
+    QPainter,
+    QPainterPath,
+    QPixmap,
+)
 from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
@@ -39,6 +47,24 @@ PROJECT_URL = "https://github.com/lco117/LCSAY"
 #: 交流群。留空 = 关于页不显示这一项
 QQ_GROUP = "1136657020" # 群号
 DISCORD_URL = "https://discord.gg/mEtQ5APEm2"
+
+
+def _rounded(source: QPixmap, size: QSize, radius: int) -> QPixmap:
+    """把图裁成 `size` 大小的圆角缩略图（按高分屏的倍率画，不糊）。"""
+    fitted = source.scaled(size * 2, Qt.AspectRatioMode.KeepAspectRatioByExpanding,
+                           Qt.TransformationMode.SmoothTransformation)
+    out = QPixmap(size * 2)
+    out.fill(QColor(0, 0, 0, 0))
+    painter = QPainter(out)
+    painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+    path = QPainterPath()
+    path.addRoundedRect(0, 0, out.width(), out.height(), radius * 2, radius * 2)
+    painter.setClipPath(path)
+    painter.drawPixmap((out.width() - fitted.width()) // 2,
+                       (out.height() - fitted.height()) // 2, fitted)
+    painter.end()
+    out.setDevicePixelRatio(2.0)
+    return out
 
 
 class _SecretLabel(QLabel):
@@ -309,23 +335,28 @@ class AboutPage(Page):
         self.zoom.restart.connect(self.ctx.restart_requested)
         form.add_row("界面缩放", self.zoom)
 
-        pick = QPushButton(tr("选择图片…"), card)
+        self.bg_thumb = QLabel(card)
+        self.bg_thumb.setFixedSize(112, 63)
+        pick = self.bg_pick = QPushButton(tr("选择图片…"), card)
         pick.clicked.connect(self._pick_background)
-        clear = QPushButton(tr("清除"), card)
+        clear = self.bg_clear = QPushButton(tr("清除"), card)
         clear.clicked.connect(lambda: self._set_background(""))
         holder = QWidget(card)
-        holder.setLayout(hbox(pick, clear, -1))
+        holder.setLayout(hbox(self.bg_thumb, pick, clear, -1))
         form.add_row("窗口背景图片", holder)
-        form.hint("所有页面共用这一张图，不是只改当前页。")
-        form.check("bg_cover_all", "背景图也铺到侧边栏和标题栏",
+        start = card.grid.count()
+        form.check("bg_cover_all", "也铺到侧边栏和标题栏",
                    on_change=lambda _v: self.ctx.settings_changed.emit("bg_cover_all"))
-        form.slider("bg_dim", "背景图遮罩", 40, 100, 5, lambda v: f"{v:.0f}%",
+        form.slider("bg_dim", "图片遮罩", 40, 100, 5, lambda v: f"{v:.0f}%",
                     on_change=lambda _v: self.ctx.settings_changed.emit("bg_dim"))
-        form.hint("遮罩管图本身压多暗；下面两项管侧边栏、标题栏和卡片的底色透出多少图，越小图越清楚、字越不好认。")
         form.slider("bg_side_opacity", "侧边栏和标题栏不透明度", 0, 100, 5, lambda v: f"{v:.0f}%",
                     on_change=lambda _v: self.ctx.settings_changed.emit("bg_side_opacity"))
         form.slider("bg_card_opacity", "卡片不透明度", 0, 100, 5, lambda v: f"{v:.0f}%",
                     on_change=lambda _v: self.ctx.settings_changed.emit("bg_card_opacity"))
+        form.hint("所有页面共用这一张图。遮罩管图本身压多暗，两个不透明度管底色透出多少图：越小图越清楚，字越不好认。")
+        #: 选了图片才出现的那一组
+        self.bg_rows = form.widgets_since(start)
+        self._show_background()
 
         self.lang_combo = Combo(card)
         for code, name in UI_LANGUAGES:
@@ -347,6 +378,22 @@ class AboutPage(Page):
         self.ctx.settings.bg_image = path
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit("bg_image")
+        self._show_background()
+
+    def _show_background(self) -> None:
+        """没选图片时只留「选择图片」；选了才露出缩略图、清除和下面这组调节项。"""
+        path = str(self.ctx.settings.bg_image or "")
+        thumb = QPixmap(path) if path else QPixmap()
+        has = not thumb.isNull()
+        self.bg_thumb.setVisible(has)
+        self.bg_clear.setVisible(has)
+        for widget in self.bg_rows:
+            widget.setVisible(has)
+        if has:
+            self.bg_thumb.setPixmap(_rounded(thumb, self.bg_thumb.size(), 8))
+            self.bg_pick.setText(tr("换一张…"))
+        else:
+            self.bg_pick.setText(tr("选择图片…"))
 
     # ---------- 关于：日志级别 / 数据目录 / 版本 / 社群 ----------
     def _build_about(self) -> None:
