@@ -2180,5 +2180,7 @@
   "实时上屏：话没说完先刷进 VRChat 气泡": "Live-Blase: Gesprochenes schon vor dem Satzende in die VRChat-Blase",
   "正在说的话边说边出现在气泡里，说完用整句（和译文）覆盖。开着「边说边翻」时排成「译文 (正在说的原文)」。需要在「输出」页打开 OSC。": "Was du gerade sagst, erscheint beim Sprechen in der Blase und wird danach durch den ganzen Satz (samt Übersetzung) ersetzt. Bei aktivem „Beim Sprechen übersetzen“ steht dort „Übersetzung (gesprochener Text)“. OSC muss auf der Seite „Ausgabe“ aktiviert sein.",
   "实时上屏最短间隔": "Live-Blase: Mindestabstand",
-  "越小越跟手；VRChat 发得太密会吞掉一部分，一般 0.8～1.2 秒合适。": "Kleiner wirkt direkter; VRChat verschluckt zu schnell gesendete Updates. Meist passen 0,8–1,2 s."
+  "越小越跟手；VRChat 发得太密会吞掉一部分，一般 0.8～1.2 秒合适。": "Kleiner wirkt direkter; VRChat verschluckt zu schnell gesendete Updates. Meist passen 0,8–1,2 s.",
+  "电脑内存快用完了：已暂停边说边翻和实时上屏，请关掉不用的程序": "Der Arbeitsspeicher ist fast voll: „Beim Sprechen übersetzen“ und die Live-Blase sind pausiert. Bitte schließe nicht benötigte Programme.",
+  "内存缓过来了，边说边翻和实时上屏已恢复": "Der Arbeitsspeicher hat sich erholt; „Beim Sprechen übersetzen“ und die Live-Blase laufen wieder."
 }

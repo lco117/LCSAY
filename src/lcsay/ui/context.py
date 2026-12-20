@@ -25,6 +25,7 @@ if TYPE_CHECKING:
     from .board_ctl import BoardController
     from .controllers import ModelController, SpeakerController, VoiceModelController
     from .dialogs.host import OverlayHost
+    from .health_watch import HealthWatch
     from .hotkeys import HotkeyController
     from .local_api_ctl import LocalApiController
     from .mic_watch import MicWatch
@@ -108,6 +109,7 @@ class AppContext(QObject):
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
         self.mic_watch: MicWatch | None = None
+        self.memory_watch: HealthWatch | None = None
         self.scenes: SceneController | None = None
         self.mute_sync: MuteSyncController | None = None
         self.avatar_link: AvatarLinkController | None = None

@@ -837,6 +837,10 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
         from .mic_watch import MicWatch
 
         ctx.mic_watch = MicWatch(ctx, parent=ctx)
+    if ctx.memory_watch is None:
+        from .health_watch import HealthWatch
+
+        ctx.memory_watch = HealthWatch(ctx, parent=ctx)
     if ctx.session is None:
         from .session import SessionStore
 

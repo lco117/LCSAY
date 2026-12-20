@@ -2180,5 +2180,7 @@
   "实时上屏：话没说完先刷进 VRChat 气泡": "Live bubble: show speech in the VRChat bubble before you finish",
   "正在说的话边说边出现在气泡里，说完用整句（和译文）覆盖。开着「边说边翻」时排成「译文 (正在说的原文)」。需要在「输出」页打开 OSC。": "What you're saying appears in the bubble as you speak, then the full sentence (and its translation) replaces it. With “Translate while speaking” on, it reads “translation (what you're saying)”. Needs OSC turned on in the Output page.",
   "实时上屏最短间隔": "Live bubble minimum interval",
-  "越小越跟手；VRChat 发得太密会吞掉一部分，一般 0.8～1.2 秒合适。": "Smaller feels more instant; VRChat drops updates that come too fast. 0.8–1.2 s is usually right."
+  "越小越跟手；VRChat 发得太密会吞掉一部分，一般 0.8～1.2 秒合适。": "Smaller feels more instant; VRChat drops updates that come too fast. 0.8–1.2 s is usually right.",
+  "电脑内存快用完了：已暂停边说边翻和实时上屏，请关掉不用的程序": "Your computer is almost out of memory: translate-while-speaking and the live bubble are paused. Please close programs you don't need.",
+  "内存缓过来了，边说边翻和实时上屏已恢复": "Memory is back to normal; translate-while-speaking and the live bubble are resumed."
 }

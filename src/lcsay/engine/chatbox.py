@@ -92,6 +92,8 @@ class ChatboxMixin(EngineBase):
 
     # ---------- 边说边翻 ----------
     def offer_partial(self, channel: str, stable: str, tentative: str) -> None:
+        if self.memory_tight:
+            return                                  # 内存吃紧：不再多发翻译请求
         s = self.settings()
         if s.engine == ENGINE_VOLC and (channel != "mic" or s.translate_enabled):
             self.get_translator(self._incr._variant_for(channel) or s).preconnect()
@@ -129,6 +131,8 @@ class ChatboxMixin(EngineBase):
         """
         s = self.settings()
         self._partial_src = partial
+        if self.memory_tight:
+            return                                  # 内存吃紧：识别照常，只是不再往气泡里刷
         if partial.strip():
             self._chat_busy()                        # 正在说话：看板让开
         if self._incr.unsent():
