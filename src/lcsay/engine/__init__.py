@@ -256,6 +256,7 @@ class Engine(
     def settings(self):
         s = self._settings()
         chunking.set_template(getattr(s, "bubble_template", ""))   # 气泡模板是全局的排版规则
+        chunking.set_keep_same(getattr(s, "translate_enabled", True))
         return s
 
     # ---------- 状态 ----------

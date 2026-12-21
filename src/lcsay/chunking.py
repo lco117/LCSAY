@@ -110,11 +110,29 @@ class Inline(str):
 # 一条气泡长什么样由模板定：{译文} {原文} 摆在哪、前后加什么符号、哪里换行（写 \n）。
 # 用户没写过自己的，就是上面那组按钮对应的预设；预设走原来的排版逻辑，一个字都不变。
 TEMPLATE_MAX = 80
-HOLES = ("译文", "原文", "注音", "原文注音")
+#: {译文} 是全部译文（双语时两行）；{译文1} {译文2} 只放第一种 / 第二种语言
+TRANSLATED = ("译文", "译文1", "译文2")
+HOLES = (*TRANSLATED, "原文", "注音", "原文注音")
 _OPENERS = "(（[【「『<《"
 _CLOSERS = ")）]】」』>》"
 _LOOSE = " \t-–—|/·→:：,，、"           # 某一块是空的时，它旁边悬着的连接符号一起去掉
 _template = ""
+#: 开着翻译时，译文和原文一样（中译中）也两份都排出来；只发原文时只排一份
+_keep_same = False
+
+
+def set_keep_same(on: object) -> None:
+    global _keep_same
+    _keep_same = bool(on)
+
+
+def has_translation(template: str) -> bool:
+    """模板里有没有放译文的位置。"""
+    return any("{" + name + "}" in template for name in TRANSLATED)
+
+
+def _numbered() -> bool:
+    return "{译文1}" in _template or "{译文2}" in _template
 
 
 def preset_template(translate: bool, show_source: bool, source_first: bool) -> str:
@@ -127,9 +145,9 @@ def preset_template(translate: bool, show_source: bool, source_first: bool) -> s
 
 
 def clean_template(text: object) -> str:
-    """整理用户写的模板；没有 {译文} 也没有 {原文} 的不算数（返回空）。"""
+    """整理用户写的模板；译文和原文一个位置都没有的不算数（返回空）。"""
     body = str(text or "").replace("\r", "").replace(NL, "\\n").strip()[:TEMPLATE_MAX]
-    return body if "{译文}" in body or "{原文}" in body else ""
+    return body if has_translation(body) or "{原文}" in body else ""
 
 
 def set_template(text: object) -> None:
@@ -185,19 +203,19 @@ def format_pending(source: str, show_source: bool = True, source_first: bool = F
     if not _template:
         return source if source_first else f"({source})"
     out = _template.replace("\\n", NL)
-    for name in ("译文", "注音", "原文注音"):
+    for name in (*TRANSLATED, "注音", "原文注音"):
         out = out.replace("{" + name + "}", "")
     out = re.sub(rf"[ \t]*[{re.escape(_OPENERS)}][ \t]*[{re.escape(_CLOSERS)}]", "", out)
     out = out.replace("{原文}", source)
     return NL.join(line.strip() for line in out.split(NL) if line.strip())
 
 
-def _from_template(translated: str, source: str, roman: str, source_roman: str,
-                   dedup: bool) -> str:
+def _from_template(translated: str, source: str, roman: str, source_roman: str) -> str:
     template = _template
-    if dedup and "{译文}" not in template:      # 只有一份内容：模板里只写了 {原文} 也要出得来
-        translated, source = "", translated
-    values = {"译文": translated, "原文": source,
+    if not has_translation(template):           # 只发原文：上游可能已经把重复的那份去掉了
+        translated, source = "", source or translated
+    first, _, second = translated.partition(NL)
+    values = {"译文": translated, "译文1": first, "译文2": second, "原文": source,
               "注音": strip_tail_period(roman) if roman else "",
               "原文注音": strip_tail_period(source_roman) if source_roman else ""}
     out = fill_template(template, values)
@@ -222,13 +240,13 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     """
     translated = strip_tail_period((translated or "").strip())
     source = strip_tail_period((source or "").strip().strip(QUOTES).strip())
-    dedup = source == translated
-    if dedup:                                   # 不翻译 / 说的就是目标语言：别排成「A (A)」
+    dedup = source == translated and not _keep_same
+    if dedup:                                   # 不翻译：别排成「A (A)」
         source = ""
     if not show_source or not source:
         source = source_roman = ""
     if _template and not bare:
-        return _from_template(translated, source, roman, source_roman, dedup)
+        return _from_template(translated, source, roman, source_roman)
     below = ""                                  # 原文注音另起一行时放这
     if source_roman and isinstance(source_roman, Inline):
         source = f"{source} [{strip_tail_period(source_roman)}]"
@@ -518,7 +536,7 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
         if not translated and not source:
             continue
         annotate = romanize
-        if source == translated:                # 只有一份内容，分页时别按两份算
+        if source == translated and not _keep_same:   # 只有一份内容，分页时别按两份算
             source = ""
             annotate = romanize or source_romanize      # 发的是原话：按原话注音
 
@@ -526,6 +544,16 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             return format_pair(
                 t, s, show_source, _annotate(t) if _annotate and t else "", source_first,
                 source_romanize(s) if source_romanize and s and show_source else "")
+
+        # 分开放两种译文时，按行切会分错位置：先排好整条，再按行装页
+        if _numbered():
+            whole = fmt(translated, source)
+            if len(whole) > limit:
+                flush()
+                for page, _ in _split_lines(whole.split(NL), limit):
+                    messages.append(Message(text=strip_tail_period(page),
+                                            pairs=[(translated, source)]))
+                continue
 
         # 单条本身就超长：按片对齐切开，每片各带自己的原文
         annotated = bool((annotate and translated and annotate(translated))
