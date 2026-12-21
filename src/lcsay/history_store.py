@@ -96,6 +96,14 @@ def read_wav(path: Path) -> np.ndarray:
     return np.frombuffer(frames, dtype=np.int16).astype(np.float32) / 32768.0
 
 
+def _moment(value: Any) -> float:
+    """导入包里的时刻：得是界面能画出来的时间（Infinity、1e18 会让 localtime 抛错）。"""
+    ts = float(value)
+    if not 0 <= ts < 2**32:                      # NaN 两边都不成立
+        raise ValueError(f"时间不对：{value!r}")
+    return ts
+
+
 def pack_vec(vec: np.ndarray | None) -> bytes | None:
     return None if vec is None else np.asarray(vec, dtype=np.float32).tobytes()
 
@@ -386,7 +394,7 @@ class HistoryStore:
         每个 `lines` 项：ts/channel/src/dst/seconds/person(键或 None)/how/status/parts，
         可带 `wav`（16 kHz 单声道 16-bit 的整个 wav 文件字节，或返回它的函数）。编号一律重新发。
         """
-        started = float(meta["started"])
+        started = _moment(meta["started"])
         base = time.strftime("%Y%m%d-%H%M%S", time.localtime(started))
         with self._lock:
             sid, n = base, 1
@@ -403,8 +411,8 @@ class HistoryStore:
 
     def _import_rows(self, sid: str, meta: dict, lines: Sequence[dict],
                      people: dict[str, str]) -> None:
-        started = float(meta["started"])
-        ended = max(float(meta.get("ended") or started), started)
+        started = _moment(meta["started"])
+        ended = max(_moment(meta.get("ended") or started), started)
         self._db.execute(
             "INSERT INTO sessions(id, started, ended, title, number, uid, world) "
             "VALUES(?,?,?,?,?,?,?)",
@@ -414,7 +422,7 @@ class HistoryStore:
         for visit in list(meta.get("visits") or [])[:1000]:
             self._db.execute(
                 "INSERT INTO events(session, ts, kind, name, count) VALUES(?,?,'world',?,?)",
-                (sid, float(visit["ts"]), str(visit["name"])[:200],
+                (sid, _moment(visit["ts"]), str(visit["name"])[:200],
                  max(0, int(visit.get("count") or 0))))
         mapped: dict[str, int] = {}
         top = self._db.execute("SELECT COALESCE(MAX(number),0) AS n FROM people").fetchone()["n"]
@@ -432,8 +440,10 @@ class HistoryStore:
                     part["person"] = mapped.get(str(part["person"]))
                 parts.append(part)
             person = mapped.get(str(item["person"])) if item.get("person") is not None else None
-            ts = float(item["ts"])
+            ts = _moment(item["ts"])
             seconds = float(item.get("seconds") or 0.0)
+            if not 0 <= seconds < 86400:
+                seconds = 0.0
             cursor = self._db.execute(
                 "INSERT INTO lines(session, ts, channel, src, dst, seconds, person, how, status, "
                 "parts) VALUES(?,?,?,?,?,?,?,?,?,?)",
