@@ -695,7 +695,9 @@ class HistoryStore:
     def session_people(self, sid: str) -> list[dict]:
         """本场出现过（整句或切出段）且已经有编号的人，按首次出现排序。"""
         seen: dict[int, dict] = {}
-        for line in self.lines(sid):
+        for row in self._rows("SELECT person, parts FROM lines WHERE session=? ORDER BY ts, id",
+                              (sid,)):              # 只取这两列：整行还带着声纹向量
+            line = self._decode(row)
             ids = [line["person"]] + [part.get("person") for part in line["parts"]]
             for position, pid in enumerate(ids):
                 if not pid:
