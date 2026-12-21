@@ -176,8 +176,12 @@ class HistoryStore:
             with self._db:
                 self._db.executescript(SCHEMA)
                 self._migrate()
-        # 里面是说过的话和声纹：只给本人读（-wal / -shm 是同一份内容的一部分）
-        for suffix in ("", "-wal", "-shm"):
+        harden(self.path)                      # 里面是说过的话和声纹：只给本人读
+        # -wal / -shm 是同一份内容的一部分。收权限要起子进程，第一句话正等着建库：放后台
+        threading.Thread(target=self._harden_log, name="history-acl", daemon=True).start()
+
+    def _harden_log(self) -> None:
+        for suffix in ("-wal", "-shm"):
             harden(self.path.with_name(self.path.name + suffix))
 
     def _tune(self) -> None:
