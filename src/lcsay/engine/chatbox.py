@@ -200,7 +200,7 @@ class ChatboxMixin(EngineBase):
 
     def board_ready(self, resume_s: float) -> bool:
         """说话那边已经空了 `resume_s` 秒，聊天框可以还给看板。"""
-        if not self._speech_out(self.settings()):
+        if not getattr(self.settings(), "osc_translation", True):
             return True                             # 说话不进气泡：看板不用让
         if self._edit is not None and self._edit.active:
             return False
