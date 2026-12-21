@@ -173,3 +173,31 @@ def test_engine_preview_and_clipboard_follow_the_setting(tmp_path, monkeypatch):
             assert engine.clipboard_payload([("Hello", "你好")]) == expected
         finally:
             engine.journal.close()
+
+
+def test_original_only_template_keeps_the_sentence_after_paging():
+    from lcsay import chunking
+    try:
+        chunking.set_template("拉玛：{原文}")
+        got = [m.text for m in chunking.build_messages([("你好", "你好"), ("在吗", "在吗")])]
+        assert got == ["拉玛：你好\n拉玛：在吗"]
+    finally:
+        chunking.set_template("")
+
+
+def test_same_text_kept_when_translating():
+    from lcsay import chunking
+    chunking.set_keep_same(True)          # 夹具负责复位
+    assert [m.text for m in chunking.build_messages([("你好", "你好")])] == ["你好 (你好)"]
+    chunking.set_keep_same(False)
+    assert [m.text for m in chunking.build_messages([("你好", "你好")])] == ["你好"]
+
+
+def test_template_can_place_each_language():
+    from lcsay import chunking
+    try:
+        chunking.set_template("{译文1}\\n[{译文2}]\\n({原文})")
+        assert chunking.format_pair("こんにちは\nHello", "你好") == "こんにちは\n[Hello]\n(你好)"
+        assert chunking.format_pair("こんにちは", "你好") == "こんにちは\n(你好)"
+    finally:
+        chunking.set_template("")
