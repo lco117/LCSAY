@@ -32,6 +32,7 @@ def test_tracker_weights_loud_side_and_resets():
         t.feed(0.01, 0.0)                   # 左边很轻
     for _ in range(5):
         t.feed(0.0, 0.2)                    # 右边很响
+    t.commit(True)
     info = t.take()
     assert info is not None and info.pan > 0.9 and info.dist == NEAR
     assert t.take() is None                 # 取过就清零
@@ -40,7 +41,18 @@ def test_tracker_weights_loud_side_and_resets():
 def test_tracker_ignores_silence():
     t = SpatialTracker()
     t.feed(1e-5, 1e-5)
+    t.commit(True)
     assert t.take() is None and t.live() is None
+
+
+def test_tracker_counts_only_voice():
+    t = SpatialTracker()
+    t.feed(0.3, 0.0)                        # 左边一声响动，判为不是人声
+    t.commit(False)
+    t.feed(0.0, 0.1)                        # 右边有人说话
+    t.commit(True)
+    info = t.take()
+    assert info is not None and info.pan == 1.0
 
 
 def test_pan_to_x():

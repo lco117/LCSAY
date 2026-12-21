@@ -10,6 +10,7 @@ import numpy as np
 
 from ..audio import TARGET_SR, levels
 from ..live_speaker import LiveSpeaker
+from ..vad import BLOCK_SAMPLES, SileroVadModel, default_model_path
 from ._base import EngineBase
 from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
 
@@ -207,6 +208,8 @@ class SpeakerMixin(EngineBase):
                 return np.zeros_like(chunk)
         else:
             self._far_gate.reset()
+        if getattr(s, "spatial_mark", False):
+            self._spatial.commit(self._spatial_voiced(chunk))
         now = time.monotonic()
         if getattr(s, "spatial_mark", False) and now - self._spatial_at >= 0.4:
             info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
@@ -215,6 +218,23 @@ class SpeakerMixin(EngineBase):
                 self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
                                               "db": round(info.level_db, 1), "line": 0})
         return chunk
+
+    def _spatial_voiced(self, chunk: np.ndarray) -> bool:
+        """这一块里有没有人声。用单独一份 Silero（它带状态，不能和切句那份混用）；
+        模型打不开时按「有」算，宁可箭头不够准也别没有。"""
+        vad = self._spatial_vad
+        if vad is None:
+            try:
+                vad = self._spatial_vad = SileroVadModel(default_model_path())
+            except Exception as exc:  # noqa: BLE001
+                log.info("空间音频的人声判定不可用：%s", exc)
+                vad = self._spatial_vad = False
+        if vad is False:
+            return True
+        best = 0.0
+        for start in range(0, len(chunk) - BLOCK_SAMPLES + 1, BLOCK_SAMPLES):
+            best = max(best, vad.probability(chunk[start:start + BLOCK_SAMPLES]))
+        return best >= 0.5
 
     def _on_speaker_partial(self, stable: str, tentative: str) -> None:
         """滚动解码的中间结果：窗口只画「已经确定」的那部分。"""

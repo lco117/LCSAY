@@ -105,6 +105,7 @@ class EngineBase:
     _spatial: SpatialTracker
     _spatial_at: float
     _name_busy: bool
+    _spatial_vad: Any
     speaker_rms: float
     level: float
     rms: float

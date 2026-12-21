@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import math
 import threading
+from collections import deque
 from dataclasses import dataclass
 
 import numpy as np
@@ -92,7 +93,10 @@ class SpatialInfo:
 
 
 class SpatialTracker:
-    """跨线程的小状态：采集线程 `feed`，引擎线程 `live` / `take` 读。"""
+    """跨线程的小状态：采集线程 `feed`，引擎判过是不是人声后 `commit`，`live` / `take` 读。
+
+    只有判成人声的那些才计入方位：脚步声、音效、音乐在别的方向响时不能把箭头带偏。
+    """
 
     def __init__(self, floor_db: float = FLOOR_DB) -> None:
         self.floor_db = float(floor_db)
@@ -103,6 +107,8 @@ class SpatialTracker:
         self._sum_w = 0.0
         self._peak_db = -120.0         # 这一句里最响的电平（判距离用，比平均更稳）
         self.stereo = False            # 见过真正的双声道信号
+        #: 量过、还没判是不是人声的回调（左, 右）。没人来判就只留最近一小段
+        self._pending: deque[tuple[float, float]] = deque(maxlen=64)
 
     @property
     def level_db(self) -> float:
@@ -116,13 +122,25 @@ class SpatialTracker:
             self._level += LEVEL_ALPHA * (level - self._level)
             if abs(left - right) > 1e-6:
                 self.stereo = True
-            if level < self.floor_db:
+            self._pending.append((left, right))
+
+    def commit(self, voiced: bool) -> None:
+        """上次到现在量到的这些是不是人声：是才计入方位，不是就丢掉。"""
+        with self._lock:
+            pending = list(self._pending)
+            self._pending.clear()
+            if not voiced:
                 return
-            pan = pan_of(left, right)
-            self._live_pan += 0.25 * (pan - self._live_pan)
-            self._sum_pan += pan * energy
-            self._sum_w += energy
-            self._peak_db = max(self._peak_db, level)
+            for left, right in pending:
+                energy = (left * left + right * right) * 0.5
+                level = to_db(math.sqrt(energy))
+                if level < self.floor_db:
+                    continue
+                pan = pan_of(left, right)
+                self._live_pan += 0.25 * (pan - self._live_pan)
+                self._sum_pan += pan * energy
+                self._sum_w += energy
+                self._peak_db = max(self._peak_db, level)
 
     def live(self, near_db: float = NEAR_DB, far_db: float = FAR_DB) -> SpatialInfo | None:
         """正在说的这会儿：没声音（低于底噪）返回 None。"""
@@ -146,3 +164,4 @@ class SpatialTracker:
             self._sum_pan = self._sum_w = 0.0
             self._peak_db = -120.0
             self._live_pan = 0.0
+            self._pending.clear()
