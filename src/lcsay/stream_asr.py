@@ -37,8 +37,8 @@ import numpy as np
 from .vad import BLOCK_SAMPLES, SAMPLE_RATE
 
 log = logging.getLogger("stream_asr")
-#: 队里最多攒这么多秒没处理的音频，再多就丢新来的（识别线程落后太多时止损）
-MAX_BACKLOG_S = 120.0
+#: 队里最多攒这么多秒没处理的音频，超了从最旧的丢起（识别线程落后太多时止损）
+MAX_BACKLOG_S = 60.0
 # 一窗里至少要有这么多毫秒的人声才值得解码/定稿。250 ms ≈ 三四个字的音量，
 # 比一声咳嗽/键盘声长，又短于 min_decode_ms（400 ms）要求的窗口长度，不会误伤
 # 正常说话的开头。
@@ -85,6 +85,7 @@ class RollingStreamASR:
 
         self._q: queue.Queue = queue.Queue()
         self._queued = 0          # 队里等着处理的采样点数
+        self._queued_lock = threading.Lock()   # 采集和识别两根线程都改 _queued
         self.dropped_samples = 0  # 处理不过来被丢掉的采样点数
         self.worker_errors = 0
         self._last_error_log = -1e9
@@ -205,13 +206,28 @@ class RollingStreamASR:
     def feed(self, pcm: np.ndarray) -> None:
         """采集回调里调用：只入队 + 极轻的统计，不做解码。"""
         data = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
-        if self._queued > MAX_BACKLOG_S * SAMPLE_RATE:
-            # 识别线程落后了一大截（系统卡住、内存吃紧）：再往里堆只会更慢更占内存，
-            # 丢掉新来的，等它追上来
-            self.dropped_samples += int(data.size)
-            return
-        self._queued += int(data.size)
         self._q.put(data)
+        with self._queued_lock:
+            self._queued += int(data.size)
+        self._drop_stale()
+
+    def _drop_stale(self) -> None:
+        """识别线程落后了一大截（系统卡住、内存吃紧）：越旧的话越没用，从最旧的丢起，
+        队里只留最近 `MAX_BACKLOG_S` 秒。"""
+        while self._queued > MAX_BACKLOG_S * SAMPLE_RATE:
+            try:
+                old = self._q.get_nowait()
+            except queue.Empty:
+                return
+            if old is None:                       # 停止信号：放回去
+                self._q.put(None)
+                return
+            self._took(old)
+            self.dropped_samples += int(old.size)
+
+    def _took(self, item: np.ndarray) -> None:
+        with self._queued_lock:
+            self._queued = max(0, self._queued - int(item.size))
 
     # ---------- 手动驱动（测试 / 离线回放用） ----------
     def feed_sync(self, chunk: np.ndarray) -> None:
@@ -306,7 +322,7 @@ class RollingStreamASR:
                 break
             try:
                 if item is not ...:
-                    self._queued = max(0, self._queued - int(item.size))
+                    self._took(item)
                     self._push(item)
                     if self._silence_commit():
                         next_at = time.monotonic() + step

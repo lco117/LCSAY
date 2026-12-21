@@ -284,9 +284,11 @@ def test_worker_survives_an_error_and_keeps_recognizing():
     assert state["seen"] >= 4
 
 
-def test_feed_drops_audio_when_the_worker_is_far_behind():
+def test_feed_drops_the_oldest_audio_beyond_one_minute():
     rolling = RollingStreamASR(ScriptedAsr(["x"]), RollingConfig(live=False))
-    chunk = np.zeros(16000 * 60, dtype=np.float32)
-    for _ in range(5):                                    # 没有 worker 在消费：队只会越攒越多
-        rolling.feed(chunk)                               # 前三段（共 180 秒）进队，超过 120 秒后丢
-    assert rolling.dropped_samples == 2 * chunk.size
+    second = 16000
+    for value in range(75):                               # 没有 worker 在消费：队只会越攒越多
+        rolling.feed(np.full(second, value, dtype=np.float32))
+    assert rolling.dropped_samples == 15 * second
+    assert rolling._q.qsize() == 60
+    assert rolling._q.get_nowait()[0] == 15               # 丢的是最早那 15 秒
