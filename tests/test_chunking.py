@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import pytest
+
+from lcsay import chunking
 from lcsay.chunking import (
     align_split,
     build_messages,
@@ -201,3 +204,38 @@ def test_template_can_place_each_language():
         assert chunking.format_pair("こんにちは", "你好") == "こんにちは\n(你好)"
     finally:
         chunking.set_template("")
+
+
+@pytest.fixture()
+def custom_template():
+    """模板是模块级的全局规则：用完复原，别影响别的用例。"""
+    yield chunking.set_template
+    chunking.set_template("")
+
+
+def test_template_cleanup_keeps_punctuation_inside_the_text(custom_template):
+    custom_template("{原文} → {译文}")
+    assert chunking.format_pair("-5 degrees /", "") == "-5 degrees /"
+    custom_template("【{译文}】 | {原文}")
+    assert chunking.format_pair(": yes -", "") == "【: yes -】"
+
+
+@pytest.mark.parametrize("show_source", [True, False])
+def test_template_longer_than_the_limit_still_terminates(custom_template, show_source):
+    custom_template("*" * 70 + "{译文}{原文}")
+    for pairs in ([("", "啊" * 90)], [("hello " * 20, "啊" * 90)]):
+        for roman in (None, lambda t: "pin " * len(t)):
+            out = chunking.build_messages(pairs, limit=20, show_source=show_source,
+                                          romanize=roman, source_romanize=roman)
+            assert all(len(m.text) <= 20 for m in out)
+
+
+@pytest.mark.parametrize(("template", "source_first"), [("{原文} → {译文}", False), ("", True)])
+def test_bilingual_bubble_is_not_truncated(custom_template, template, source_first):
+    """双语两行套上模板 / 括号后超长时要排得下，不能把尾巴截掉。"""
+    custom_template(template)
+    translated, source = "啊" * 50 + "\nhello", "。/"
+    out = chunking.build_messages([(translated, source)], limit=60, source_first=source_first)
+    sent = "".join(m.text for m in out)
+    assert all(len(m.text) <= 60 for m in out)
+    assert "hello" in sent and sent.count("啊") == 50

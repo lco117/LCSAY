@@ -169,13 +169,17 @@ def fill_template(template: str, values: dict[str, str]) -> str:
     """把值填进模板。某一块是空的，连它外面的括号和旁边的连接符号一起去掉。"""
     out = template.replace("\\n", NL)
     dropped = False
-    for name in HOLES:
+    filled: dict[str, str] = {}                  # 占位字符 -> 值，清理完模板再填进去
+    for index, name in enumerate(HOLES):
         key = "{" + name + "}"
         if key not in out:
             continue
         value = values.get(name, "")
         if value:
-            out = out.replace(key, value)
+            # 下面要削掉悬空的连接符号：正文不能先放进去，否则译文开头结尾的 - / : 也被削掉
+            mark = chr(0xE000 + index)
+            out = out.replace(key, mark)
+            filled[mark] = value
             continue
         dropped = True
         wrapped = (rf"[ \t]*[{re.escape(_OPENERS)}][ \t]*{re.escape(key)}"
@@ -188,6 +192,8 @@ def fill_template(template: str, values: dict[str, str]) -> str:
                 break
     if dropped:
         out = NL.join(line.strip(_LOOSE) for line in out.split(NL))
+    for mark, value in filled.items():
+        out = out.replace(mark, value)
     return NL.join(line for line in out.split(NL) if line.strip()).strip()
 
 
@@ -390,7 +396,8 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
         lines = translated.split(NL)
         if show_source:
             lines = [source, *lines] if source_first else [*lines, source]
-        return _split_lines(lines, limit)
+        # 走到这里说明整条排出来超长了；自定义模板的固定字也要给它留地方
+        return _split_lines(lines, max(8, limit - template_overhead()) if _template else limit)
 
     out: list[tuple[str, str]] = []
     t_left = translated
@@ -402,7 +409,9 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
         s_part = ""
         room = limit
         if s_left:
-            room = limit - template_overhead()               # 默认是 " ()" 三个字符
+            # 默认是 " ()" 三个字符。模板固定字比单页上限还多时也得往前切，
+            # 否则两边都切出空串、永远转不出去
+            room = max(8, limit - template_overhead())
             s_room = room
             if t_left:
                 share = len(s_left) / (len(t_left) + len(s_left))
@@ -412,7 +421,7 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
         out.append((t_part, s_part))
         t_left = t_left[len(t_part):]
         s_left = s_left[len(s_part):]
-    if not show_source:                     # 原文不上屏，整段跟着第一页走
+    if not show_source and out:             # 原文不上屏，整段跟着第一页走
         out[0] = (out[0][0], source)
     return out
 
@@ -477,6 +486,8 @@ def _split_annotated(translated: str, source: str, limit: int, show_source: bool
             while s_part and not _fits(fmt(t_part, s_part), limit):
                 s_room = len(s_part) - 1
                 s_part = cut_at(s_left, s_room)
+            if not t_part and not s_part:      # 怎么排都放不下：也要往前走，超出部分发送时截掉
+                s_part = cut_at(s_left, limit)
         out.append((t_part, s_part))
         t_left = t_left[len(t_part):]
         s_left = s_left[len(s_part):]
@@ -571,6 +582,10 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             continue
 
         candidate_text = fmt(translated, source)
+        if len(candidate_text) > limit and aligned:
+            # 按行装页认为一页放得下（双语两行、原文在前加括号时排出来会更长）：
+            # 就发装好的那一页，别把整条硬截掉尾巴
+            candidate_text = fmt(*aligned[0])
         if len(candidate_text) > limit:  # 兜底：任何情况下都不得超出上限
             flush()
             messages.append(Message(text=candidate_text[:limit], pairs=[(translated, source)]))
