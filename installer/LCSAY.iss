@@ -122,6 +122,10 @@ Name: "desktopicon"; Description: "{cm:DesktopIcon}"; GroupDescription: "{cm:Ext
 ; 默认勾选：统计默认开启。取消勾选只影响全新安装（见 CurStepChanged）。详情 docs/PRIVACY.md
 Name: "usagestats"; Description: "{cm:UsageStats}"; GroupDescription: "{cm:ExtraTasks}"
 
+[InstallDelete]
+; 覆盖安装（升级、降级）前清掉上一版的程序文件，免得两版的库混在一起。data 不在这里面
+Type: filesandordirs; Name: "{app}\_internal"
+
 [Files]
 Source: "..\dist\LCSAY\*"; DestDir: "{app}"; Flags: ignoreversion recursesubdirs createallsubdirs
 Source: "..\README.md"; DestDir: "{app}"; Flags: ignoreversion
