@@ -121,7 +121,6 @@ class EngineBase:
     _edit: BubbleEdit | None
     _screen: tuple[str, float]
     _chat_at: float
-    memory_tight: bool
     _pending_stt_ms: float | None
     _pending_record: dict
     plugins: PluginHost

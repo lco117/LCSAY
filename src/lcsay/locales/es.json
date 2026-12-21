@@ -2180,7 +2180,5 @@
   "实时上屏：话没说完先刷进 VRChat 气泡": "Burbuja en vivo: mostrar lo que dices en la burbuja de VRChat antes de terminar",
   "正在说的话边说边出现在气泡里，说完用整句（和译文）覆盖。开着「边说边翻」时排成「译文 (正在说的原文)」。需要在「输出」页打开 OSC。": "Lo que estás diciendo aparece en la burbuja mientras hablas y luego lo reemplaza la frase completa (y su traducción). Con «Traducir mientras hablas» activado se muestra «traducción (lo que dices)». Requiere OSC activado en la página Salida.",
   "实时上屏最短间隔": "Intervalo mínimo de la burbuja en vivo",
-  "越小越跟手；VRChat 发得太密会吞掉一部分，一般 0.8～1.2 秒合适。": "Más pequeño se siente más inmediato; VRChat descarta las actualizaciones demasiado rápidas. Suele ir bien entre 0,8 y 1,2 s.",
-  "电脑内存快用完了：已暂停边说边翻和实时上屏，请关掉不用的程序": "Al ordenador casi no le queda memoria: «Traducir mientras hablas» y la burbuja en vivo están en pausa. Cierra los programas que no uses.",
-  "内存缓过来了，边说边翻和实时上屏已恢复": "La memoria se ha recuperado; «Traducir mientras hablas» y la burbuja en vivo se han reanudado."
+  "越小越跟手；VRChat 发得太密会吞掉一部分，一般 0.8～1.2 秒合适。": "Más pequeño se siente más inmediato; VRChat descarta las actualizaciones demasiado rápidas. Suele ir bien entre 0,8 y 1,2 s."
 }
