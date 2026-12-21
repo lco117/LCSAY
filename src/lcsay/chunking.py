@@ -173,6 +173,25 @@ def fill_template(template: str, values: dict[str, str]) -> str:
     return NL.join(line for line in out.split(NL) if line.strip()).strip()
 
 
+def format_pending(source: str, show_source: bool = True, source_first: bool = False) -> str:
+    """译文还没出来时的原文：照成句气泡的排法摆好，译文的位置先空着。
+
+    默认排法是「(原文)」，译文到了变成「译文 (原文)」；自定义模板里写的字和符号照样显示，
+    只有因为译文没到而空着的括号去掉。气泡里本来就不放原文时（`show_source` 关）只给原文。
+    """
+    source = strip_tail_period((source or "").strip())
+    if not source or not show_source:
+        return source
+    if not _template:
+        return source if source_first else f"({source})"
+    out = _template.replace("\\n", NL)
+    for name in ("译文", "注音", "原文注音"):
+        out = out.replace("{" + name + "}", "")
+    out = re.sub(rf"[ \t]*[{re.escape(_OPENERS)}][ \t]*[{re.escape(_CLOSERS)}]", "", out)
+    out = out.replace("{原文}", source)
+    return NL.join(line.strip() for line in out.split(NL) if line.strip())
+
+
 def _from_template(translated: str, source: str, roman: str, source_roman: str,
                    dedup: bool) -> str:
     template = _template

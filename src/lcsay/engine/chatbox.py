@@ -9,7 +9,7 @@ from typing import Any
 from .. import rules
 from ..bubble_edit import MIN_GAP_S as EDIT_MIN_GAP_S
 from ..bubble_edit import BubbleEdit
-from ..chunking import format_pair
+from ..chunking import format_pair, format_pending
 from ..incr import HELD
 from ..outputs import (
     CHATBOX_INPUT,
@@ -125,7 +125,8 @@ class ChatboxMixin(EngineBase):
         """麦克风还在说：把正在说的话刷进气泡，说一点刷一点（默认开）。
 
         开了边说边翻且译文已经出来：排成「译文 (正在说的原文)」，两边一起更新；
-        译文还没出来、或没开边说边翻：先只放原文，说完由整句的译文覆盖。
+        译文还没出来、或没开边说边翻：原文先按同样的排法放好（默认「(原文)」），
+        说完由整句的译文覆盖。
         """
         s = self.settings()
         self._partial_src = partial
@@ -155,6 +156,10 @@ class ChatboxMixin(EngineBase):
         if draft:
             pair = format_pair(draft, partial.strip(), bool(s.show_source), "",
                                bool(getattr(s, "source_first", False)))
+        elif s.translate_enabled:
+            # 译文还没来：照成句的排法先把原文放进它的位置，译文到了原文不用挪窝
+            pair = format_pending(partial, bool(s.show_source),
+                                  bool(getattr(s, "source_first", False)))
         else:
             pair = partial.strip()
         text = live_text(pair, above, ellipsis=False)

@@ -791,7 +791,7 @@ def test_live_asr_preview(chat, monkeypatch):
     assert chat.events[-1] == ("chatbox_live", {"text": ""})   # 没译文、又关了实时上屏
     chat.cfg.live_chatbox = True
     chat.show_live_asr("半句")
-    assert chat.events[-1] == ("chatbox_live", {"text": "半句"})  # 开着就先放原文
+    assert chat.events[-1] == ("chatbox_live", {"text": "(半句)"})  # 开着就先放原文
     chat._partial_dst = "half"
     chat.cfg.rules_enabled = True
     chat._screen = ("上一条", time.monotonic())

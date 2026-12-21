@@ -33,7 +33,7 @@ def test_raw_speech_goes_live_by_default(tmp_path, monkeypatch):
         engine.show_live_asr("今天一起")
     finally:
         engine.journal.close()
-    assert [p for n, p in events if n == "chatbox_live"] == [{"text": "今天一起"}]
+    assert [p for n, p in events if n == "chatbox_live"] == [{"text": "(今天一起)"}]
 
 
 def test_nothing_live_when_the_switch_is_off(tmp_path, monkeypatch):
@@ -53,3 +53,26 @@ def test_draft_translation_still_shows_with_raw_off(tmp_path, monkeypatch):
     finally:
         engine.journal.close()
     assert [p for n, p in events if n == "chatbox_live"] == [{"text": "Let's (今天一起)"}]
+
+def test_pending_source_follows_the_bubble_format():
+    from lcsay import chunking
+
+    assert chunking.format_pending("你好。") == "(你好)"
+    assert chunking.format_pending("你好", source_first=True) == "你好"
+    assert chunking.format_pending("你好", show_source=False) == "你好"
+    try:
+        chunking.set_template("🎤 {译文} 【{原文}】")
+        assert chunking.format_pending("你好") == "🎤  【你好】"
+        chunking.set_template("{原文} ({译文})")
+        assert chunking.format_pending("你好") == "你好"
+    finally:
+        chunking.set_template("")
+
+
+def test_raw_speech_stays_plain_without_translation(tmp_path, monkeypatch):
+    engine, events = _engine(tmp_path, monkeypatch, translate_enabled=False)
+    try:
+        engine.show_live_asr("今天一起")
+    finally:
+        engine.journal.close()
+    assert [p for n, p in events if n == "chatbox_live"] == [{"text": "今天一起"}]
