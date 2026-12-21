@@ -109,15 +109,12 @@ class AsrPage(Page):
 
     # ---------- 实时字幕 ----------
     def _build_caption(self) -> None:
-        card = Card("实时字幕", "扬声器通道也用这里的字幕设置。", parent=self)
+        card = Card("实时字幕", parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
         form.check("live_caption", "实时字幕")
         form.check("live_chatbox", "实时上屏：话没说完先刷进 VRChat 气泡")
-        form.hint("正在说的话边说边出现在气泡里，说完用整句（和译文）覆盖。开着「边说边翻」时排成「译文 (正在说的原文)」。需要在「输出」页打开 OSC。")  # noqa: E501
         form.spin("live_chatbox_gap_s", "实时上屏最短间隔", 0.3, 3.0, 0.1, unit="秒")
-        form.hint("越小越跟手；VRChat 发得太密会吞掉一部分，一般 0.8～1.2 秒合适。")
         form.check("partial_translate", "边说边翻：话没说完先出译文")
-        form.hint("已经成句的部分先翻出来，说完用整句覆盖。VRChat 气泡里实时刷新成「译文 (正在说的原文)」，排法跟下面「翻译服务」页的两个格式开关一致；想在首页、悬浮条和扬声器窗口也看到，需要打开上面的「实时字幕」。翻译请求会多好几倍，按量计费的服务要留意。")  # noqa: E501
         form.spin("caption_step_ms", "字幕重识别间隔（0=自动）", 0, 3000, 100, unit="ms")
         form.check("caption_unthrottled", "字幕不限频（高级）")
         form.spin("caption_window_s", "字幕窗口长度", 2, 30, 1, unit="秒")

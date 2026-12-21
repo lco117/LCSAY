@@ -287,6 +287,8 @@ class BoardPage(Page):
         s = self.ctx.settings
         if not s.osc_enabled:
             note = tr("OSC 已关闭：只在这里预览，不会发到 VRChat。")
+        elif not s.osc_board:
+            note = tr("看板气泡已在「发送与悬浮条」页关掉：只在这里预览。")
         elif not s.vrchat_roster_enabled and ("{world}" in used or "{players}" in used):
             note = tr("世界名和房间人数要先在「扬声器通道」页打开房间名单。")
         else:

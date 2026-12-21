@@ -66,6 +66,8 @@ class OutputPage(Page):
         card = Card("VRChat 气泡", parent=self)
         form = self._form(card)
         form.check("osc_enabled", "发送到 VRChat chatbox（OSC）")
+        form.check("osc_translation", "翻译气泡发进 VRChat")
+        form.check("osc_board", "气泡看板发进 VRChat")
         host = form.entry("osc_host", None, width=160)
         port = form.spin("osc_port", None, 1, 65535, 1, width=90)
         self.osc_guide_btn = QPushButton(tr("开启步骤"), card)
@@ -78,7 +80,7 @@ class OutputPage(Page):
         self.body.addWidget(card)
 
         # ---- 发什么：一条气泡里放哪些内容 ----
-        card = Card("气泡里发什么", parent=self)
+        card = Card("翻译气泡里发什么", parent=self)
         form = self._form(card)
         self.format_row = SegmentRow([(key, tr(label)) for key, label in FORMATS], card)
         self.format_row.picked.connect(self._on_format)
@@ -93,6 +95,8 @@ class OutputPage(Page):
         self.template_example = form.hint("")
         form.hint("{译文} {原文} 随便摆，可以加符号，回车换行。",
                   more="比如「{原文} - {译文}」，或第一行「💬{译文}」、第二行「({原文})」。"
+                       "开着两种翻译语言时，{译文} 是两种一起（各占一行），"
+                       "{译文1} 只放第一种、{译文2} 只放第二种。"
                        "某一块是空的（比如没有原文）时，它旁边的括号和连接符号会一起去掉。"
                        "边说边翻时的临时气泡也按这个排。")
         self._build_chime(card, form)
@@ -191,9 +195,10 @@ class OutputPage(Page):
             self.template_example.setText(tr("至少要写一个 {译文} 或 {原文}"))
             return
         old = chunking._template
+        translated = "こんにちは\nHello" if self.ctx.settings.second_target else "こんにちは"
         try:
             chunking.set_template(template)
-            sample = chunking.format_pair("こんにちは", "你好", bare=False)
+            sample = chunking.format_pair(translated, "你好", bare=False)
         finally:
             chunking.set_template(old)
         self.template_example.setText(tr("气泡里是：") + sample.replace(chr(10), " ⏎ "))
@@ -204,11 +209,14 @@ class OutputPage(Page):
         if not template:                      # 写坏了：退回原来的，免得气泡发空
             self._show_format()
             return
-        changed: dict[str, object] = {"translate_enabled": "{译文}" in template}
-        if "{译文}" in template:
+        translates = chunking.has_translation(template)
+        changed: dict[str, object] = {"translate_enabled": translates}
+        if translates:
             changed["show_source"] = "{原文}" in template
             if "{原文}" in template:
-                changed["source_first"] = template.index("{原文}") < template.index("{译文}")
+                first = min(template.index("{" + name + "}") for name in chunking.TRANSLATED
+                            if "{" + name + "}" in template)
+                changed["source_first"] = template.index("{原文}") < first
         preview = {**{k: getattr(s, k) for k in ("translate_enabled", "show_source",
                                                   "source_first")}, **changed}
         same = template == chunking.preset_template(
@@ -343,6 +351,7 @@ class OutputPage(Page):
         self._preview_template(shown)
 
     def on_shown(self) -> None:
+        self._show_format()                                 # 双语开关改了，预览跟上
         fill_output_combo(self.ctx, self.output_device)     # 插拔过设备也跟上
         self._show_chime()
         self._fill_relay()                                  # 新开的软件也出现在列表里
