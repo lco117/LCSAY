@@ -17,7 +17,7 @@ import sqlite3
 import threading
 import time
 import wave
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -30,6 +30,8 @@ log = logging.getLogger("history")
 
 RATE = 16000
 DAY_S = 86400.0
+#: 一条 SQL 里最多带几个占位符（老版本 SQLite 上限 999）
+_BATCH = 900
 
 SCHEMA = """
 CREATE TABLE IF NOT EXISTS sessions(
@@ -48,6 +50,7 @@ CREATE TABLE IF NOT EXISTS lines(
     hot INTEGER NOT NULL DEFAULT 0, hotword TEXT NOT NULL DEFAULT '',
     hotorig TEXT NOT NULL DEFAULT '');
 CREATE INDEX IF NOT EXISTS lines_session ON lines(session, id);
+CREATE INDEX IF NOT EXISTS lines_time ON lines(session, ts, id);
 CREATE TABLE IF NOT EXISTS events(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
     kind TEXT NOT NULL, name TEXT NOT NULL, count INTEGER NOT NULL DEFAULT 0,
@@ -101,6 +104,27 @@ def unpack_vec(blob: bytes | None) -> np.ndarray | None:
     return None if not blob else np.frombuffer(blob, dtype=np.float32)
 
 
+def _batches(values: Sequence[Any]) -> Iterator[tuple[str, list[Any]]]:
+    """把 `IN (...)` 的参数切成一批批：`(占位符, 这一批的值)`。"""
+    for start in range(0, len(values), _BATCH):
+        part = list(values[start:start + _BATCH])
+        yield ",".join("?" * len(part)), part
+
+
+def _segments(visits: Sequence[dict], times: Sequence[float], ended: float) -> list[dict]:
+    """进房记录（按时间排好）+ 本场各句时刻 → 依次待过的世界。"""
+    out = []
+    for index, visit in enumerate(visits):
+        start = visit["ts"]
+        following = visits[index + 1]["ts"] if index + 1 < len(visits) else None
+        lines = sum(1 for t in times
+                    if (index == 0 or t >= start) and (following is None or t < following))
+        out.append({"id": visit["id"], "world": visit["name"], "start": start,
+                    "end": following if following is not None else max(ended, start),
+                    "lines": lines, "people": visit["count"]})
+    return out
+
+
 def rosters(events: Sequence[dict]) -> dict[int, dict]:
     """按进房记录分段数人：`{进房事件号: {"here": …, "joined": …, "left": …}}`。
 
@@ -139,10 +163,27 @@ class HistoryStore:
         self._lock = threading.RLock()
         self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
         self._db.row_factory = sqlite3.Row
-        with self._lock, self._db:
-            self._db.executescript(SCHEMA)
-            self._migrate()
-        harden(self.path)                      # 里面是说过的话和声纹：只给本人读
+        with self._lock:
+            self._tune()
+            with self._db:
+                self._db.executescript(SCHEMA)
+                self._migrate()
+        # 里面是说过的话和声纹：只给本人读（-wal / -shm 是同一份内容的一部分）
+        for suffix in ("", "-wal", "-shm"):
+            harden(self.path.with_name(self.path.name + suffix))
+
+    def _tune(self) -> None:
+        """WAL：每记一句不用再反复刷盘（识别线程上写的，慢了会拖出字），读写也不互相挡。
+
+        `synchronous=NORMAL` 在 WAL 下断电最多丢最后几句，库不会坏。放在网络盘等
+        不支持 WAL 的地方时 SQLite 保持原来的日志方式，照常能用。
+        """
+        try:
+            mode = self._db.execute("PRAGMA journal_mode=WAL").fetchone()[0]
+            if str(mode).lower() == "wal":
+                self._db.execute("PRAGMA synchronous=NORMAL")
+        except sqlite3.OperationalError as exc:        # 另一个实例正占着：下次打开再切
+            log.info("历史库没能切到 WAL：%s", exc)
 
     def _migrate(self) -> None:
         """旧库补上后来加的列；没编号的会话按开始时间补号。"""
@@ -284,29 +325,47 @@ class HistoryStore:
 
     def world_segments(self, sid: str) -> list[dict]:
         """本场依次待过的世界：{id, world, start, end, lines, people}。"""
-        visits = [e for e in self.events(sid) if e["kind"] == "world"]
-        if not visits:
-            return []
-        times = [r["ts"] for r in self._rows("SELECT ts FROM lines WHERE session=?", (sid,))]
-        row = self._one("SELECT ended FROM sessions WHERE id=?", (sid,))
-        ended = float(row["ended"]) if row else 0.0
-        out = []
-        for index, visit in enumerate(visits):
-            start = visit["ts"]
-            following = visits[index + 1]["ts"] if index + 1 < len(visits) else None
-            lines = sum(1 for t in times
-                        if (index == 0 or t >= start) and (following is None or t < following))
-            out.append({"id": visit["id"], "world": visit["name"], "start": start,
-                        "end": following if following is not None else max(ended, start),
-                        "lines": lines, "people": visit["count"]})
-        return out
+        return self.world_segments_many([sid]).get(sid, [])
 
-    def _name_worlds(self, item: dict) -> None:
+    def world_segments_many(self, sids: Sequence[str]) -> dict[str, list[dict]]:
+        """一次查很多场的 `world_segments`；没有进房记录的场次不在结果里。"""
+        visits: dict[str, list[dict]] = {}
+        times: dict[str, list[float]] = {}
+        ended: dict[str, float] = {}
+        with self._lock:
+            for marks, part in _batches(sids):
+                for e in self._rows("SELECT * FROM events WHERE kind='world' AND session IN "
+                                    f"({marks}) ORDER BY ts, id", part):
+                    visits.setdefault(e["session"], []).append(e)
+            for marks, part in _batches(list(visits)):
+                for r in self._rows(f"SELECT session, ts FROM lines WHERE session IN ({marks})",
+                                    part):
+                    times.setdefault(r["session"], []).append(r["ts"])
+                for r in self._rows(f"SELECT id, ended FROM sessions WHERE id IN ({marks})", part):
+                    ended[r["id"]] = float(r["ended"])
+        return {sid: _segments(found, times.get(sid, []), ended.get(sid, 0.0))
+                for sid, found in visits.items()}
+
+    def _name_worlds(self, *items: dict) -> None:
         """有进房记录时：自动名用说话最多的那个世界，`worlds` 是去过几个。"""
-        totals: dict[str, int] = {}
-        for part in self.world_segments(item["id"]):
-            totals[part["world"]] = totals.get(part["world"], 0) + part["lines"]
-        if totals:
+        names: dict[str, dict[str, None]] = {}
+        with self._lock:
+            for marks, part in _batches([item["id"] for item in items]):
+                for r in self._rows("SELECT session, name FROM events WHERE kind='world' AND "
+                                    f"session IN ({marks}) ORDER BY ts, id", part):
+                    names.setdefault(r["session"], {})[r["name"]] = None
+            # 只待过一个世界的不用数句数；换过世界的才要按时间段分
+            moved = self.world_segments_many([s for s, found in names.items() if len(found) > 1])
+        for item in items:
+            sid = item["id"]
+            if sid not in names:
+                continue
+            if sid not in moved:
+                item["world"], item["worlds"] = next(iter(names[sid])), 1
+                continue
+            totals: dict[str, int] = {}
+            for seg in moved[sid]:
+                totals[seg["world"]] = totals.get(seg["world"], 0) + seg["lines"]
             item["world"] = max(totals, key=lambda name: totals[name])
             item["worlds"] = len(totals)
 
@@ -396,8 +455,13 @@ class HistoryStore:
         self._db.execute("UPDATE sessions SET ended=? WHERE id=?", (ended, sid))
 
     def sessions(self, person: int | None = None, since: float = 0.0,
-                 search: str = "", favorite: bool = False) -> list[dict]:
-        """会话卡片要的全部汇总，新的在前。`search` 找会话名、编号、人名、原文和译文。"""
+                 search: str = "", favorite: bool = False,
+                 detail: bool = True) -> list[dict]:
+        """会话卡片要的全部汇总，新的在前。`search` 找会话名、编号、人名、原文和译文。
+
+        `detail=False` 不带 `shares` / `voices` / `sample`（要扫每一句）：列表只给
+        实际显示的那几场用 `add_details` 补上，会话多了也不卡界面。
+        """
         where = ["s.started >= ?"]
         args: list[object] = [since]
         if favorite:
@@ -422,22 +486,36 @@ class HistoryStore:
                 found.append("s.number=?")
                 args.append(int(digits))
             where.append("(" + " OR ".join(found) + ")")
-        out = self._rows(f"SELECT s.* FROM sessions s WHERE {' AND '.join(where)} "
-                         "ORDER BY s.started DESC", args)
-        for item in out:
-            sid = item["id"]
-            totals = self._one(
-                "SELECT COUNT(*) AS lines, COALESCE(SUM(audio_bytes),0) AS bytes, "
-                "COALESCE(SUM(audio<>''),0) AS recorded FROM lines WHERE session=?", (sid,))
-            item.update(totals or {})
-            item["shares"] = self.shares(sid)
-            first = self._rows(
-                "SELECT channel, src, person FROM lines WHERE session=? ORDER BY ts, id LIMIT 40",
-                (sid,))
-            self._name_worlds(item)
-            item["voices"] = self.voices(sid)
-            item["sample"] = [row["src"] for row in first]          # 卡片上猜语言用
+        with self._lock:
+            out = self._rows(f"SELECT s.* FROM sessions s WHERE {' AND '.join(where)} "
+                             "ORDER BY s.started DESC", args)
+            counts: dict[str, dict] = {}
+            for marks, part in _batches([item["id"] for item in out]):
+                for r in self._rows(
+                        "SELECT session, COUNT(*) AS lines, "
+                        "COALESCE(SUM(audio_bytes),0) AS bytes, "
+                        "COALESCE(SUM(audio<>''),0) AS recorded FROM lines "
+                        f"WHERE session IN ({marks}) GROUP BY session", part):
+                    counts[r.pop("session")] = r
+            for item in out:
+                item.update(counts.get(item["id"]) or {"lines": 0, "bytes": 0, "recorded": 0})
+            self._name_worlds(*out)
+            if detail:
+                self.add_details(out)
         return out
+
+    def add_details(self, items: Sequence[dict]) -> None:
+        """给 `sessions(detail=False)` 出来的会话就地补上 `shares` / `voices` / `sample`。"""
+        ids = [item["id"] for item in items]
+        with self._lock:
+            shares = self._shares_many(ids)
+            voices = self._voices_many(ids)
+            for item in items:
+                sid = item["id"]
+                item["shares"] = shares.get(sid, [])
+                item["voices"] = voices.get(sid, [])
+                item["sample"] = [row["src"] for row in self._rows(     # 卡片上猜语言用
+                    "SELECT src FROM lines WHERE session=? ORDER BY ts, id LIMIT 40", (sid,))]
 
     def totals(self, sids: Sequence[str] | None = None) -> tuple[int, int]:
         """(句数, 录音字节)：这些会话的合计，`None` = 全部。"""
@@ -451,22 +529,39 @@ class HistoryStore:
 
     def shares(self, sid: str) -> list[dict]:
         """本场各人说了多少：`person` 为 None 且 `channel` 为 mic 的是我，其余 None 是未标记。"""
-        return self._rows(
-            "SELECT CASE WHEN l.channel='mic' THEN 'me' WHEN p.number>0 THEN 'person' "
-            "ELSE 'unknown' END AS kind, CASE WHEN p.number>0 THEN p.id END AS person, "
-            "COALESCE(p.name,'') AS name, COALESCE(p.number,0) AS number, COUNT(*) AS lines, "
-            "SUM(l.seconds) AS seconds FROM lines l LEFT JOIN people p ON p.id=l.person "
-            "WHERE l.session=? GROUP BY 1, 2 ORDER BY lines DESC", (sid,))
+        return self._shares_many([sid]).get(sid, [])
+
+    def _shares_many(self, sids: Sequence[str]) -> dict[str, list[dict]]:
+        out: dict[str, list[dict]] = {}
+        for marks, part in _batches(sids):
+            for row in self._rows(
+                    "SELECT l.session, "
+                    "CASE WHEN l.channel='mic' THEN 'me' WHEN p.number>0 THEN 'person' "
+                    "ELSE 'unknown' END AS kind, CASE WHEN p.number>0 THEN p.id END AS person, "
+                    "CASE WHEN p.number>0 THEN p.name ELSE '' END AS name, "
+                    "COALESCE(p.number,0) AS number, "
+                    "COUNT(*) AS lines, SUM(l.seconds) AS seconds "
+                    "FROM lines l LEFT JOIN people p ON p.id=l.person "
+                    f"WHERE l.session IN ({marks}) GROUP BY l.session, 2, 3 "
+                    "ORDER BY l.session, lines DESC, 2, 3", part):
+                out.setdefault(row.pop("session"), []).append(row)
+        return out
 
     def voices(self, sid: str) -> list[tuple[float, list[tuple[str, int]]]]:
         """本场每一句是谁说的：`(时刻, [(kind, 人物号)])`，kind 同 `shares`。
 
         没标整句、但切出的段标了人的，算在那几个人头上；还有段没标就再带一个未标记。
         """
+        return self._voices_many([sid]).get(sid, [])
+
+    def _voices_many(self, sids: Sequence[str]) \
+            -> dict[str, list[tuple[float, list[tuple[str, int]]]]]:
         known = {r["id"] for r in self._rows("SELECT id FROM people WHERE number>0")}
-        out = []
-        for row in self._rows("SELECT ts, channel, person, parts FROM lines WHERE session=? "
-                              "ORDER BY ts, id", (sid,)):
+        out: dict[str, list[tuple[float, list[tuple[str, int]]]]] = {}
+        rows = (row for marks, part in _batches(sids) for row in self._rows(
+            "SELECT session, ts, channel, person, parts FROM lines "
+            f"WHERE session IN ({marks}) ORDER BY session, ts, id", part))
+        for row in rows:
             if row["channel"] == "mic":
                 found = [("me", 0)]
             elif row["person"] in known:
@@ -478,7 +573,7 @@ class HistoryStore:
                 if not found or any(p.get("kind") == "voice" and p.get("person") not in known
                                     for p in parts):
                     found.append(("unknown", 0))
-            out.append((row["ts"], found))
+            out.setdefault(row["session"], []).append((row["ts"], found))
         return out
 
     def rename_session(self, sid: str, title: str) -> None:

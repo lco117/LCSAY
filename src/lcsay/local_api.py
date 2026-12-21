@@ -435,7 +435,7 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             limit = 20
         search = (query.get("search") or [""])[0][:100]
-        rows = store.sessions(search=search)[:limit]
+        rows = store.sessions(search=search, detail=False)[:limit]
         keys = ("id", "number", "title", "world", "started", "ended", "lines")
         self._json({"sessions": [{k: row.get(k) for k in keys} for row in rows]})
 

@@ -89,7 +89,7 @@ def ask_export(hub: Hub, parent: QWidget, sids: list[str] | None = None) -> None
     if not dialog.exec():
         return
     chosen = dialog.sids()
-    sids = chosen if chosen is not None else [s["id"] for s in store.sessions()]
+    sids = chosen if chosen is not None else [s["id"] for s in store.sessions(detail=False)]
     if not sids:
         hub.ctx.flash(tr("还没有会话可以导出"))
         return
