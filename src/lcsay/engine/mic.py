@@ -59,7 +59,13 @@ class MicMixin(EngineBase):
                 chunk = np.zeros_like(chunk)     # 时间轴不变，下游当静音；界面仍显示真实电平
         else:
             self._gate.reset()
-        self._parts.append(chunk)
+        if self._caption.active and self._caption.finals:
+            # 整段缓冲只在「一句都没定稿」时拿来兜底；定稿过就不用留了。开着麦聊
+            # 一小时能攒两百多 MB
+            if self._parts:
+                self._parts, self._voiced_upto = [], 0
+        else:
+            self._parts.append(chunk)
         if not self._block_s:
             self._block_s = chunk.size / float(TARGET_SR)
         if self._caption.active:
