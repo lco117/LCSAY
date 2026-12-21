@@ -739,7 +739,7 @@ class Settings:
     speaker_caution: str = "safe"        # safe = 宁可漏标 | more = 多标一点
     speaker_new_after: int = 3            # 新声音至少攒够几句清楚的话才编号
     speaker_live_id: bool = True           # 句子没说完就先猜是谁（暂定标签）；要先开说话人识别
-    speaker_live_split: bool = True        # 说着说着换了人，就在换人处把字幕切成两句
+    speaker_live_split: bool = False       # 说着说着换了人，就在换人处把字幕切成两句
     subtitle_color_by_speaker: bool = True  # 字幕文字用说话人的颜色（声音3绿，它说的话也绿）
     subtitle_show_source: bool = True      # 原文 + 译文
     subtitle_lines: int = 3                # 同时显示几句
@@ -841,6 +841,8 @@ class Settings:
 
     # ---- 输出 ----
     osc_enabled: bool = True
+    osc_translation: bool = True         # 我说的话（原文 / 译文）进气泡
+    osc_board: bool = True               # 气泡看板的内容进气泡
     osc_host: str = "127.0.0.1"
     osc_port: int = 9000
     # 静音联动（mode = mute）时在这个端口听 VRChat 发出的 MuteSelf
@@ -984,7 +986,7 @@ class Settings:
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
     #   10 = 默认值换新：扬声器句界静音 700→200 ms、气泡停留 3.5~8→3~5 秒、短句并条 50→70 字、
     #        单条上限 140→144 字。还停在旧默认的跟一次，自己改过的不动。
-    config_version: int = 13
+    config_version: int = 14
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1116,6 +1118,10 @@ class Settings:
             # 房间名单与进出记录改成默认开，以前没打开的人也一起打开
             obj.vrchat_roster_enabled = obj.vrchat_events_enabled = True
             obj.config_version = 13
+        if version < 14:
+            # 中途换人切句还没调好：改成默认关，原来默认开着的一起关掉
+            obj.speaker_live_split = False
+            obj.config_version = 14
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True

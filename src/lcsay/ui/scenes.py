@@ -115,7 +115,7 @@ class SceneController(QObject):
             return ""
         s = self.ctx.settings
         before = scenes.capture(s)
-        s.assign(scene["values"])
+        s.assign(scenes.usable(scene, s))
         s.scene_current = ident
         s.normalize()
         keys = [key for key in scenes.SCENE_KEYS if getattr(s, key) != before[key]]
@@ -154,7 +154,7 @@ class SceneController(QObject):
     def _take_effect(self, keys: list[str]) -> None:
         """字段已经换好，让正在跑的部分和开着的页面跟上。"""
         ctx = self.ctx
-        if any(key.startswith("tts_") for key in keys):
+        if any(key.startswith("tts_") or key == "mic_passthrough_always" for key in keys):
             service = getattr(ctx.engine, "tts", None)
             if service is not None:
                 service.sync()

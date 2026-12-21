@@ -66,7 +66,7 @@ class ChatboxMixin(EngineBase):
             if src is not None:
                 meta["src"] = src
             self.router.deliver("mic", text, meta)
-        if not s.osc_enabled:
+        if not self._speech_out(s):
             return None
         sender = self._sender(s)
         self._chat_busy()
@@ -160,14 +160,16 @@ class ChatboxMixin(EngineBase):
             # 译文还没来：照成句的排法先把原文放进它的位置，译文到了原文不用挪窝
             pair = format_pending(partial, bool(s.show_source),
                                   bool(getattr(s, "source_first", False)))
+        elif getattr(s, "bubble_template", ""):
+            pair = format_pair(partial, partial, bool(s.show_source))
         else:
             pair = partial.strip()
         text = live_text(pair, above, ellipsis=False)
         if above and not text.startswith(above) and age < float(s.min_interval_s):
             return                          # 放不下上一条译文时，先让它停够时间再盖掉
         shown = text[:MAX_CHARS]
-        # 首页气泡放的就是发给 VRChat 的这一串字，一个字符都不差（OSC 关着时就是「本来会发」的）
-        if not s.osc_enabled:
+        # 首页气泡放的就是发给 VRChat 的这一串字，一个字符都不差（不发气泡时就是「本来会发」的）
+        if not self._speech_out(s):
             self.emit("chatbox_live", {"text": shown})
             return
         sender = self._sender(s)
@@ -186,6 +188,11 @@ class ChatboxMixin(EngineBase):
             self._sender(s).clear()
         self._screen = ("", 0.0)
 
+    @staticmethod
+    def _speech_out(s) -> bool:
+        """我说的话（原文 / 译文）要不要进 VRChat 气泡。看板另有自己的开关。"""
+        return bool(s.osc_enabled and getattr(s, "osc_translation", True))
+
     # ---------- 气泡看板 ----------
     def _chat_busy(self) -> None:
         """聊天框刚被说话这边用过。"""
@@ -193,11 +200,17 @@ class ChatboxMixin(EngineBase):
 
     def board_ready(self, resume_s: float) -> bool:
         """说话那边已经空了 `resume_s` 秒，聊天框可以还给看板。"""
+        if not self._speech_out(self.settings()):
+            return True                             # 说话不进气泡：看板不用让
         if self._edit is not None and self._edit.active:
             return False
         return not self._incr.unsent() and time.monotonic() - self._chat_at >= resume_s
 
     def show_board(self, text: str) -> bool:
+        s = self.settings()
+        return bool(getattr(s, "osc_board", True)) and self._put_board(text)
+
+    def _put_board(self, text: str) -> bool:
         s = self.settings()
         if not s.osc_enabled or not self._sender(s).board(text):
             return False
@@ -208,7 +221,7 @@ class ChatboxMixin(EngineBase):
 
     def show_note(self, text: str) -> bool:
         """插件要放进气泡的字。翻译、打字或修正正占着气泡时返回 False，由调用方过会儿再试。"""
-        if self._typing_lit or not self.board_ready(NOTE_IDLE_S) or not self.show_board(text):
+        if self._typing_lit or not self.board_ready(NOTE_IDLE_S) or not self._put_board(text):
             return False
         self._chat_busy()                           # 看板和别的插件等它停一会儿再换
         return True
@@ -230,7 +243,7 @@ class ChatboxMixin(EngineBase):
 
         def send(content: str) -> None:
             s = self.settings()
-            if s.osc_enabled:
+            if self._speech_out(s):
                 sender = self._sender(s)
                 self._chat_busy()
                 sender.wait_turn(EDIT_MIN_GAP_S)
@@ -265,7 +278,8 @@ class ChatboxMixin(EngineBase):
         同一个状态重复发是幂等的，但这里还是记了 _typing_lit，避免每句都发一包。
         """
         s = self.settings()
-        if not (s.osc_enabled and bool(getattr(s, "typing_indicator", True))):
+        on = self._speech_out(s) and bool(getattr(s, "typing_indicator", True))
+        if not on and (active or not self._typing_lit):     # 亮着的那盏关掉开关后也要灭
             return
         if bool(active) == self._typing_lit:
             return

@@ -99,7 +99,7 @@ class BoardController(QObject):
     def tick(self) -> None:
         engine = self.ctx.engine
         s = self.ctx.settings
-        item = self.current if s.board_enabled and s.osc_enabled else None
+        item = self.current if s.board_enabled and s.osc_enabled and s.osc_board else None
         if engine is None or item is None or self.ctx.closing:
             self.stop()
             return
