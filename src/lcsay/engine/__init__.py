@@ -237,6 +237,7 @@ class Engine(
         self._block_s = 0.0
         # chatbox「正在输入」：ASR 一出字就点亮，翻译队列排空后熄灭
         self._typing_lit = False
+        self._repeat_lock = threading.Lock()      # 同一时间只重发一轮气泡
         self._edit: BubbleEdit | None = None
         self._screen = ("", 0.0)           # 气泡里上一条正式消息与发出的时刻
         self._chat_at = float("-inf")     # 说话这边最后一次用聊天框（看板等它空下来）

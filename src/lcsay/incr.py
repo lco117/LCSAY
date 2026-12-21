@@ -29,6 +29,7 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass, field
 
 from . import langguess, romanize, rules
@@ -877,6 +878,18 @@ class IncrementalTranslator:
                 meta["chatbox"] = list(sent_items)
         self._note_bubble(messages, display, plain)
         return len(prefix) if grew else 0
+
+    def replay(self, texts: list[str], send: Callable[[str, float], object]) -> None:
+        """把发过的几页按翻页节奏再发一遍；和正常发送排同一把锁，停留时间接着算。"""
+        cfg = self._settings()
+        floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
+        full = float(getattr(cfg, "page_hold_s", 5.0) or 0.0)
+        with self._send_lock:
+            for text in texts:
+                if send(text, self._screen_hold) is HELD:
+                    break
+                self._screen_hold = self._hold_for(text, floor, full)
+        self.forget_bubble()
 
     def _count_pages(self, pages: int) -> None:
         """记一次发送占了几页。
