@@ -383,7 +383,9 @@ def test_engine_wiring(tmp_path, monkeypatch):
     assert services.speak("嗨") is False
 
     shown = []
-    monkeypatch.setattr(engine, "show_board", lambda text: shown.append(text) or True)
+    monkeypatch.setattr(engine, "_put_board", lambda text: shown.append(text) or True)
+    settings.osc_board = False                  # 只管看板，插件自己放的字照发
+    assert not engine.show_board("看板") and not shown
     assert engine.show_note("字") and not engine.show_note("又来")     # 刚用过，要等几秒
     engine._chat_at = float("-inf")
     engine._typing_lit = True                                        # 正在说话 / 打字
