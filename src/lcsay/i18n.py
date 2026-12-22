@@ -6,7 +6,7 @@
 - 带变量的文案用 `{}` 占位，调用处 `tr("已加载 · {backend}", backend=...)`。
 - 切换语言不需要重启：`set_language()` 之后 App 重建一次界面（`_apply_theme` 的
   同一条路径），所有文案重新取一遍。
-- 反向表 `untr()` 给下拉框用：控件里显示的是译文，读回来要还原成 msgid。
+- 语言包用到才读：平时只装着当前界面语言那一份。
 
 当前支持 7 种界面语言：中文 / English / 日本語 / Deutsch / 한국어 / Español / Русский。
 """
@@ -34,29 +34,33 @@ LANGUAGES: list[tuple[str, str]] = [
 ]
 
 _current = DEFAULT
-_reverse: dict[str, str] = {}
 
 
-def _load_catalog() -> dict[str, dict[str, str]]:
+def _load(code: str) -> dict[str, str]:
     """读 `locales/<code>.json`：每个语言一个文件，键是中文 msgid，值是译文。
 
     缺文件 / 坏 JSON 只记日志并退化成空表（界面回落到中文原文），不让启动失败。
     """
-    out: dict[str, dict[str, str]] = {}
+    if code == "zh" or code not in dict(LANGUAGES):      # 中文就是原文，没有语言包
+        return {}
     base = resources.files(__package__ or "lcsay").joinpath("locales")
-    for code, _label in LANGUAGES:
-        if code == "zh":
-            continue
-        try:
-            data = json.loads(base.joinpath(f"{code}.json").read_text(encoding="utf-8"))
-        except (OSError, ValueError) as e:
-            log.warning("界面语言包 %s 读取失败：%s", code, e)
-            continue
-        out[code] = {str(k): str(v) for k, v in data.items()}
-    return out
+    try:
+        data = json.loads(base.joinpath(f"{code}.json").read_text(encoding="utf-8"))
+    except (OSError, ValueError) as e:
+        log.warning("界面语言包 %s 读取失败：%s", code, e)
+        return {}
+    return {str(k): str(v) for k, v in data.items()}
 
 
-CATALOG: dict[str, dict[str, str]] = _load_catalog()
+class _Catalog(dict[str, dict[str, str]]):
+    """语言代码 → 译文表，用到哪种语言才读哪一份（六份全读要几十毫秒，还一直占着内存）。"""
+
+    def __missing__(self, code: str) -> dict[str, str]:
+        table = self[code] = _load(code)
+        return table
+
+
+CATALOG = _Catalog()
 
 
 
@@ -90,9 +94,8 @@ def normalize(code: str | None) -> str:
 
 def set_language(code: str | None) -> str:
     """切界面语言；返回实际生效的 code（非法值退回中文）。"""
-    global _current, _reverse
+    global _current
     _current = normalize(code)
-    _reverse = {v: k for k, v in (CATALOG.get(_current) or {}).items()}
     log.info("界面语言：%s", _current)
     return _current
 
@@ -125,7 +128,7 @@ def tr(text: str, **kw) -> str:
     """取当前语言的译文；没有译文就返回原文（中文）。支持 {name} 占位。"""
     if not text:
         return text or ""
-    table = CATALOG.get(_current) or {}
+    table = CATALOG[_current]
     out = table.get(text)
     if out is None:
         out = _split_translate(text, table) or text
@@ -148,7 +151,7 @@ def tr_in(text: str, lang: str | None, **kw) -> str:
     code = normalize(lang)
     if code == _current:
         return tr(text, **kw)
-    table = CATALOG.get(code) or {}
+    table = CATALOG[code]
     out = table.get(text)
     if out is None:
         out = _split_translate(text, table) or text
