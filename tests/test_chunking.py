@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-from lcsay import chunking
+from lcsay import bubble_layout, chunking
 from lcsay.chunking import (
     align_split,
     build_messages,
@@ -13,6 +13,7 @@ from lcsay.chunking import (
     split_sentences,
     strip_tail_period,
 )
+from lcsay.settings import Settings
 
 
 def test_strip_tail_period_only_tail():
@@ -140,7 +141,7 @@ def test_source_first_puts_the_translation_in_brackets():
     assert format_pair("Hello", "你好") == "Hello (你好)"                  # 默认不变
     assert format_pair("Hello", "你好", show_source=False, source_first=True) == "Hello"
     assert format_pair("Hello", "", source_first=True) == "Hello"
-    assert format_pair("Hola\nHello", "你好", source_first=True) == "你好 (Hola Hello)"
+    assert format_pair("Hola\nHello", "你好", source_first=True) == "你好 (Hola / Hello)"
     from lcsay.chunking import Inline
 
     assert format_pair("こんにちは", "你好", roman=Inline("konnichiwa"),
@@ -204,20 +205,12 @@ def test_template_can_place_each_language():
         chunking.set_template("")
 
 
-def test_paired_template_round_trip():
-    for source_first in (False, True):
-        for separator in ("\\n", " ", "", " / "):
-            template = chunking.paired_template(source_first, separator)
-            assert chunking.split_paired(template) == (source_first, separator)
-    assert chunking.split_paired("💬{translation} ({original})") is None
-    assert chunking.split_paired("{translation}{original}({original})") is None
-
-
 def test_template_old_names_and_board_variables():
-    assert chunking.clean_template("{译文} / {原文}") == "{translation} / {original}"
-    assert chunking.extra_tokens("{translation} {time} ({song})") == ["{time}", "{song}"]
+    assert chunking.clean_template("{译文} / {原文}") == (
+        "{translation1} {translation2} / {original}")
+    assert chunking.extra_tokens("{translation1} {time} ({song})") == ["{time}", "{song}"]
     try:
-        chunking.set_template("{translation} {time} ({song})")
+        chunking.set_template("{translation1} {time} ({song})")
         chunking.set_extras({"time": "12:00", "song": ""})
         assert format_pair("Hola", "你好") == "Hola 12:00"
     finally:
@@ -225,33 +218,25 @@ def test_template_old_names_and_board_variables():
         chunking.set_extras({})
 
 
-def test_two_translations_carry_their_own_readings():
-    readings = chunking.PerLine(["konnichiwa", ""])
-    assert format_pair("こんにちは\nHello", "你好", roman=readings) == (
-        "こんにちは\nkonnichiwa\nHello\n(你好)")
-    inline = chunking.InlinePerLine(["konnichiwa", ""])
-    assert format_pair("こんにちは\nHello", "你好", roman=inline) == (
-        "こんにちは [konnichiwa] Hello (你好)")
-    assert format_pair("こんにちは\nHello", "你好", roman=readings,
-                       template="{reading1}|{reading2}\\n{translation2}") == "konnichiwa\nHello"
-
-
-def test_two_translations_follow_the_separator():
+def test_template_is_the_only_layout():
+    """写了什么发什么：读音按变量放，没写就不发，软件不另起行。"""
+    roman = chunking.PerLine(["konnichiwa"], {"romanized_reading": "konnichiwa"})
     two = "こんにちは\nHello"
-    assert format_pair(two, "你好") == "こんにちは Hello (你好)"
-    for separator, expected in (("", "こんにちはHello(你好)"),
-                                ("\\n", "こんにちは\nHello\n(你好)"),
-                                (" / ", "こんにちは / Hello / (你好)")):
-        template = chunking.paired_template(False, separator)
-        assert format_pair(two, "你好", template=template) == expected
+    for template, expected in (
+            ("{translation1} {romanized_reading} {translation2} ({original})",
+             "こんにちは konnichiwa Hello (你好)"),
+            ("{translation1}{romanized_reading}({original})", "こんにちはkonnichiwa(你好)"),
+            ("{translation1}\\n{pinyin_reading}\\n({original})", "こんにちは\n(你好)"),
+            ("{translation1}", "こんにちは")):
+        assert format_pair(two, "你好", roman=roman, template=template) == expected
 
 
-def test_readings_show_up_in_the_edit_box():
-    base = chunking.paired_template(False, " ")
-    assert chunking.with_readings(base, False, False) == base
-    assert chunking.with_readings(base, True, False) == (
-        "{translation}\\n{reading}\\n({original})")
-    assert chunking.with_readings(base, True, False, two=True) == (
-        "{translation1}\\n{reading1}\\n{translation2}\\n{reading2}\\n({original})")
-    assert chunking.with_readings("💬{translation}", True, True) == "💬{translation}"
-
+def test_preset_follows_buttons_and_switches():
+    s = Settings(source_lang="zh", target_lang="ja")
+    assert bubble_layout.preset(s) == "{translation1} ({original})"
+    s.ja_bubble_enabled = s.pinyin_source_enabled = True
+    assert bubble_layout.preset(s, separator="") == (
+        "{translation1}{romanized_reading}({original}){original_pinyin_reading}")
+    s.ja_reading, s.second_lang_enabled, s.second_target_lang = "kana", True, "en"
+    assert bubble_layout.preset(s, "translation", "\\n") == (
+        "{translation1}\\n{hiragana_reading}\\n{translation2}")

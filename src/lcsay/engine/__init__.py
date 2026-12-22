@@ -22,7 +22,7 @@ from typing import Any
 
 import numpy as np
 
-from .. import chunking
+from .. import bubble_layout, chunking
 from ..app_relay import AppRelay
 from ..asr_queue import AsrQueue
 from ..audio import (
@@ -255,7 +255,7 @@ class Engine(
 
     def settings(self):
         s = self._settings()
-        chunking.set_template(getattr(s, "bubble_template", ""))   # 气泡模板是全局的排版规则
+        chunking.set_template(bubble_layout.effective(s))          # 气泡模板是全局的排版规则
         chunking.set_keep_same(getattr(s, "translate_enabled", True))
         return s
 

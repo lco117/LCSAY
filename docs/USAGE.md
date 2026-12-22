@@ -444,8 +444,8 @@ The **Readings** page, under "Display & send":
 - **Each place has its own switch, all off by default**: pinyin for Chinese translations in the bubble and in
   the speaker window; Japanese readings for translations in the bubble and speaker window, and for Japanese
   spoken by others. A bilingual bubble gives each translation its own reading.
-- **Layout**: readings go on their own line by default ("translation / reading / (original)"), or on the same
-  line as "translation [reading] (original)".
+- **Layout**: in the bubble, readings are variables in the layout box on the Output page. In the speaker window
+  and clipboard they go on their own line by default, or on the same line as "translation [reading] (original)".
 - **Chinese** gets pinyin. Fix a wrong reading in the corrections box, one per line: `重庆=chóng qìng`.
 - **Japanese** gets romaji or hiragana after you download the dictionary on that page (about 19 MB,
   112 MB unpacked; you can delete and re-download it). Names and words with several readings are often

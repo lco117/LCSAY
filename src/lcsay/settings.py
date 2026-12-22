@@ -21,7 +21,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import board, chunking, fish_favorites, scenes, soundpad
+from . import board, bubble_layout, chunking, fish_favorites, scenes, soundpad
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -1101,8 +1101,7 @@ class Settings:
         if version < 11:
             # 前缀 / 后缀并进模板；VRChat 自带提示音其实不存在，改成本机放的
             if obj.osc_prefix or obj.osc_suffix:
-                preset = chunking.preset_template(obj.translate_enabled, obj.show_source,
-                                                  obj.source_first)
+                preset = bubble_layout.preset(obj)
                 obj.bubble_template = chunking.clean_template(
                     f"{obj.osc_prefix}{preset}{obj.osc_suffix}")
                 obj.osc_prefix = obj.osc_suffix = ""

@@ -61,9 +61,9 @@ def test_pending_source_follows_the_bubble_format():
     assert chunking.format_pending("你好", source_first=True) == "你好"
     assert chunking.format_pending("你好", show_source=False) == "你好"
     try:
-        chunking.set_template("🎤 {translation} 【{original}】")
-        assert chunking.format_pending("你好") == "🎤  【你好】"
-        chunking.set_template("{original} ({translation})")
+        chunking.set_template("🎤 {translation1} 【{original}】")
+        assert chunking.format_pending("你好") == "🎤 【你好】"
+        chunking.set_template("{original} ({translation1})")
         assert chunking.format_pending("你好") == "你好"
     finally:
         chunking.set_template("")

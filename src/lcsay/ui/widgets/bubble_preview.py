@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import logging
 
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -15,7 +16,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ... import chunking, ja_dict
+from ... import bubble_layout, chunking, ja_dict
 from ...i18n import tr
 from ...settings import LANG_LABELS
 from ...zhconv import base_lang
@@ -68,10 +69,14 @@ class SmallBubble(ChatboxBubble):
 
 
 class BubblePreview(QWidget):
+    #: 预览选的语言、读音开关变了：输入框里显示的模板要跟着换
+    changed = Signal()
+
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
-        self._template = ""
+        self._custom = ""                  # 手写过的模板；空 = 按按钮拼
+        self._shown = ""                   # 这会儿排的是哪个
         self.setFixedWidth(PANEL_W)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -95,8 +100,11 @@ class BubblePreview(QWidget):
         checks = QHBoxLayout()
         self.reading = ToggleSwitch(tr("译文读音"), self)
         self.source_reading = ToggleSwitch(tr("原文读音"), self)
+        self.reading.toggled.connect(
+            lambda on: self._switch(("pinyin_enabled", "ja_bubble_enabled"), on))
+        self.source_reading.toggled.connect(
+            lambda on: self._switch(("pinyin_source_enabled", "ja_bubble_source_enabled"), on))
         for check in (self.reading, self.source_reading):
-            check.toggled.connect(lambda _on: self.refresh())
             checks.addWidget(check)
         checks.addStretch(1)
         link = (f'<a href="ja_dict" style="color: {current_tokens().accent}">'
@@ -115,7 +123,7 @@ class BubblePreview(QWidget):
         combo = Combo(self)
         for key, name in options:
             combo.addItem(name, key)
-        combo.currentIndexChanged.connect(lambda _i: self.refresh())
+        combo.currentIndexChanged.connect(lambda _i: self._picked(combo))
         grid.addWidget(label, row, column * 2)
         grid.addWidget(combo, row, column * 2 + 1)
         return combo
@@ -136,22 +144,63 @@ class BubblePreview(QWidget):
             check.blockSignals(True)
             check.setChecked(bool(on))
             check.blockSignals(False)
-        self.refresh()
 
-    def set_template(self, template: str) -> None:
-        self._template = template
+    def _store(self, changed: dict[str, object]) -> None:
+        s = self.ctx.settings
+        for name, value in changed.items():
+            if getattr(s, name) != value:
+                setattr(s, name, value)
+                self.ctx.settings_changed.emit(name)
+        self.ctx.schedule_save()
+
+    def _switch(self, names: tuple[str, ...], on: bool) -> None:
+        """读音开关是真开关：和「注音」页是同一份设置。"""
+        self._store(dict.fromkeys(names, bool(on)))
+        self.changed.emit()
+
+    def _picked(self, combo: Combo) -> None:
+        if combo is self.ja_style:              # 读法是真设置；几个语言下拉只管预览
+            self._store({"ja_reading": str(combo.currentData())})
+        self.changed.emit()
+
+    def set_custom(self, template: str) -> None:
+        self._custom = template
+        # 手写的排法里读音看框里的变量，开关管不到它
+        for widget in (self.reading, self.source_reading, self.ja_style):
+            widget.setEnabled(not template)
+        self.show_template(self.current_template())
+
+    def show_template(self, template: str) -> None:
+        self._shown = template
         self.refresh()
 
     # ---------- 排一遍 ----------
+    def _picks(self) -> tuple[str, list[str]]:
+        first = str(self.first.currentData())
+        second = str(self.second.currentData() or "")
+        return str(self.source.currentData()), [first, *([second] if second not in ("", first)
+                                                          else [])]
+
+    def preset(self, content: str = "", separator: str | None = None) -> str:
+        """按钮拼出来的模板，语言用预览里选的。"""
+        spoken, translations = self._picks()
+        return bubble_layout.preset(self.ctx.settings, content, separator, translations, spoken)
+
+    def current_template(self) -> str:
+        return self._custom or self.preset()
+
     def _sample(self, code: str) -> str:
         return SAMPLES.get(code) or f"({tr(LANG_LABELS.get(code, code))})"
 
-    def _reading_of(self, code: str) -> str:
+    def _readings(self, code: str, prefix: str) -> dict[str, str]:
         """示例句子的读音：写好的，不需要日语词典。"""
         lang = base_lang(code)
+        if lang == "zh":
+            return {prefix + "pinyin_reading": SAMPLE_PINYIN}
         if lang == "ja":
-            return SAMPLE_KANA if self.ja_style.currentData() == "kana" else SAMPLE_ROMAJI
-        return SAMPLE_PINYIN if lang == "zh" else ""
+            return {prefix + "romanized_reading": SAMPLE_ROMAJI,
+                    prefix + "hiragana_reading": SAMPLE_KANA}
+        return {}
 
     def _extras(self, template: str) -> dict[str, str]:
         tokens = chunking.extra_tokens(template)
@@ -165,42 +214,21 @@ class BubblePreview(QWidget):
         return found
 
     def render_text(self) -> str:
-        template = self._template
+        template = self._shown
         if not template:
             return ""
-        inline = bool(self.ctx.settings.annotate_inline)
-        spoken = str(self.source.currentData())
-        first = str(self.first.currentData())
-        second = str(self.second.currentData() or "")
-        second = "" if second == first else second
+        spoken, translations = self._picks()
         source = self._sample(spoken)
-        translated = self._sample(first) + ("\n" + self._sample(second) if second else "")
-        roman: str = ""
-        source_roman: str = ""
+        translated = "\n".join(self._sample(code) for code in translations)
         if not chunking.has_translation(template):              # 只发原文：发的就是原话
             translated = source
-        else:
-            if self.reading.isChecked() and second:
-                found = [self._reading_of(first), self._reading_of(second)]
-                if any(found):
-                    roman = (chunking.InlinePerLine if inline else chunking.PerLine)(found)
-            elif self.reading.isChecked():
-                roman = self._reading_of(first)
-            if self.source_reading.isChecked():
-                source_roman = self._reading_of(spoken)
-        if inline:
-            if roman and not isinstance(roman, chunking.PerLine):
-                roman = chunking.Inline(roman)
-            source_roman = chunking.Inline(source_roman)
-        # 和发送时一样：按钮拼得出的默认排法走原来的排版，其余按模板
-        show_source, source_first = True, False
-        if template == "{translation}":
-            show_source, template = False, ""
-        elif template in ("{translation} ({original})", "{original} ({translation})"):
-            source_first, template = template.startswith("{original}"), ""
-        return chunking.format_pair(translated, source, show_source, roman, source_first,
-                                    source_roman, template=template,
-                                    extras=self._extras(self._template))
+        named: dict[str, str] = {}
+        for code in translations:
+            named.update(self._readings(code, ""))
+        roman = chunking.PerLine([], named)
+        source_roman = chunking.PerLine([], self._readings(spoken, bubble_layout.ORIGINAL))
+        return chunking.format_pair(translated, source, True, roman, False, source_roman,
+                                    template=template, extras=self._extras(template))
 
     def refresh(self) -> None:
         try:
@@ -209,9 +237,9 @@ class BubblePreview(QWidget):
             log.info("气泡预览失败：%s", exc)
             text = ""
         self.bubble.show_text(text)
-        japanese = "ja" in (self.source.currentData(), self.first.currentData(),
-                            self.second.currentData())
-        wanted = self.reading.isChecked() or self.source_reading.isChecked()
+        _spoken, translations = self._picks()
+        japanese = "ja" in [_spoken, *translations]
+        wanted = "romanized_reading" in self._shown or "hiragana_reading" in self._shown
         self.note.setVisible(japanese and wanted and not ja_dict.installed())
         self.note.adjustSize()
         self.note.move(0, self.bubble.height() - self.note.height())

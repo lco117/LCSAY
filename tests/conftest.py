@@ -34,6 +34,8 @@ def _plain_bubble_rules():
     chunking = sys.modules.get("lcsay.chunking")
     if chunking is not None:
         chunking.set_keep_same(False)
+        chunking.set_template("")
+        chunking.set_extras({})
 
 
 class FakeTranslator:

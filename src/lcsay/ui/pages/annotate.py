@@ -90,6 +90,7 @@ class AnnotatePage(Page):
         form.combo("annotate_inline", "注音放在",
                    [(False, "另起一行（默认）"), (True, "和正文同一行")],
                    on_change=self._changed, width=220)
+        form.hint("这一项管扬声器窗口和剪贴板；气泡的排法在「发送与悬浮条」页改。")
         self.sample = QLineEdit("今日はいい天気ですね。", card)
         form.add_row("试一句译文", self.sample)
         self.result = QLabel("", card)
@@ -149,7 +150,7 @@ class AnnotatePage(Page):
             roman = ""
         if roman and s.annotate_inline:
             roman = Inline(roman)
-        self.result.setText(format_pair(text, "", False, roman) if roman else "—")
+        self.result.setText(format_pair(text, "", False, roman, bare=True) if roman else "—")
 
     def _warm(self) -> None:
         """首次加载词典要几秒，放后台，页面照常能点。"""
