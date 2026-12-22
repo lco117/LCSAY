@@ -32,6 +32,7 @@ from ..audio import (
 )
 from ..bubble_edit import BubbleEdit
 from ..chime import Chime
+from ..dictation import Dictation
 from ..i18n import tr
 from ..incr import IncrementalTranslator
 from ..journal import Journal
@@ -229,6 +230,7 @@ class Engine(
         self._session_pairs: list[tuple[str, str]] = []   # 本次会话（begin→end）我说的话
         self._take = 0                    # 每次开始录音加一
         self._paste_pending = False       # 上一段还在等发送队列排空后粘贴
+        self._dictation = Dictation(lambda: int(self.settings().clipboard_paste_delay_ms))
         self._mic_fail_at = float("-inf")
         self.duration = 0.0
         # 空段丢弃：判定在 _trim 里，裁剪动作在 _trim_feed 里。只在 ptt 模式生效 ——
@@ -323,6 +325,7 @@ class Engine(
         self.tts.close()
         self.relay.close()
         self.chime.close()
+        self._dictation.close()
         self._partial.stop()
         self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:

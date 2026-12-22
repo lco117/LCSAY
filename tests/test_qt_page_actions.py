@@ -233,3 +233,22 @@ def test_theme_and_navigation(qtbot, window):
     window.ctx.flash("提示")
     qtbot.mouseClick(window, Qt.MouseButton.LeftButton)
     settle(qtbot)
+
+
+def test_output_page_shows_rows_only_when_their_switch_is_on(qtbot, tmp_path, monkeypatch):
+    from lcsay.settings import Settings
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES, page_index
+    from lcsay.ui.pages.output import OutputPage
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    ctx = AppContext(Settings(ui_lang="zh"))
+    page = OutputPage(ctx, PAGES[page_index("output")])
+    qtbot.addWidget(page)
+    widgets = {key: w for form in page.forms for key, w in form.widgets.items()}
+    assert all(w.isHidden() for w in page.autohide_rows) and page.autohide_rows
+    widgets["overlay_autohide"].setChecked(True)
+    assert ctx.settings.overlay_autohide and not any(w.isHidden() for w in page.autohide_rows)
+    assert widgets["clipboard_auto_paste"].isEnabled()
+    widgets["dictation_paste"].setChecked(True)
+    assert ctx.settings.dictation_paste and not widgets["clipboard_auto_paste"].isEnabled()

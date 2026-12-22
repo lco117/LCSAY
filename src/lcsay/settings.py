@@ -866,6 +866,8 @@ class Settings:
     clipboard_auto_paste: bool = False        # 写完后自动 Ctrl+V 到前台窗口
     clipboard_paste_delay_ms: int = 250
     clipboard_paste_when: str = "session"     # session（整段一次）| each（每发一条）
+    #: 我说完一句就把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
+    dictation_paste: bool = False
     overlay_enabled: bool = True
     overlay_size: str = "medium"        # small | medium | large
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
