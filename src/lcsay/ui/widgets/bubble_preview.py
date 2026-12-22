@@ -11,7 +11,6 @@ import threading
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
-    QCheckBox,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -24,7 +23,7 @@ from ...i18n import tr
 from ...settings import LANG_LABELS
 from ..context import AppContext
 from .chatbox import ChatboxBubble
-from .controls import Combo
+from .controls import Combo, ToggleSwitch
 
 log = logging.getLogger("lcsay.ui.preview")
 
@@ -94,8 +93,8 @@ class BubblePreview(QWidget):
                                     [("romaji", tr("罗马字")), ("kana", tr("平假名"))])
         box.addLayout(grid)
         checks = QHBoxLayout()
-        self.reading = QCheckBox(tr("译文读音"), self)
-        self.source_reading = QCheckBox(tr("原文读音"), self)
+        self.reading = ToggleSwitch(tr("译文读音"), self)
+        self.source_reading = ToggleSwitch(tr("原文读音"), self)
         for check in (self.reading, self.source_reading):
             check.toggled.connect(lambda _on: self.refresh())
             checks.addWidget(check)
