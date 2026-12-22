@@ -181,6 +181,10 @@ class BubblePreview(QWidget):
         return str(self.source.currentData()), [first, *([second] if second not in ("", first)
                                                           else [])]
 
+    def separator_field(self) -> str:
+        """「中间怎么隔」现在改的是哪一项：看预览里选没选第二种语言。"""
+        return bubble_layout.separator_field(len(self._picks()[1]) > 1)
+
     def preset(self, content: str = "", separator: str | None = None,
                reading_separator: str | None = None) -> str:
         """按钮拼出来的模板，语言用预览里选的。"""

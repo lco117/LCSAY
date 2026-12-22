@@ -40,6 +40,11 @@ def languages(s: object) -> list[str]:
     return [str(getattr(s, "target_lang", "") or ""), *([second] if second else [])]
 
 
+def separator_field(two: bool) -> str:
+    """「中间怎么隔」单种、两种译文各记各的（默认直接接着 / 换行）。"""
+    return "bubble_two_separator" if two else "bubble_separator"
+
+
 def preset(s: object, content: str = "", separator: str | None = None,
            translations: list[str] | None = None, spoken: str | None = None,
            reading_separator: str | None = None) -> str:
@@ -48,10 +53,13 @@ def preset(s: object, content: str = "", separator: str | None = None,
     译文和原文先用「中间怎么隔」接好，读音按「读音怎么隔」排在它们后面。
     """
     content = content or content_of(s)
-    sep = str(getattr(s, "bubble_separator", "") if separator is None else separator)
+    translations = languages(s) if translations is None else translations
+    if separator is None:
+        two = len(translations) > 1 and content != "original"
+        separator = getattr(s, separator_field(two), "\\n" if two else "")
+    sep = str(separator)
     gap = str(getattr(s, "bubble_reading_separator", "\\n")
               if reading_separator is None else reading_separator)
-    translations = languages(s) if translations is None else translations
     spoken = str(getattr(s, "source_lang", "") if spoken is None else spoken)
 
     translated: list[str] = []

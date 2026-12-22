@@ -912,6 +912,7 @@ class Settings:
     bubble_template: str = ""            # 自定义气泡模板（{translation} 等）；空 = 按上面的按钮
     bubble_custom: str = ""              # 上次手写的模板，点「自定义」时拿回来
     bubble_separator: str = ""           # 译文和原文中间隔什么（换行写 \\n）
+    bubble_two_separator: str = "\\n"    # 两种译文时的同一项，单独记
     bubble_custom_sep: str = " | "       # 分隔选「自定义」时用的符号
     bubble_reading_separator: str = "\\n"  # 读音和前面的内容、读音之间隔什么
     bubble_custom_reading_sep: str = " | "
@@ -1244,6 +1245,7 @@ class Settings:
         self.bubble_template = chunking.clean_template(self.bubble_template)
         self.bubble_custom = chunking.clean_template(self.bubble_custom)
         self.bubble_separator = str(self.bubble_separator).replace("\n", "\\n")[:10]
+        self.bubble_two_separator = str(self.bubble_two_separator).replace("\n", "\\n")[:10]
         self.bubble_custom_sep = str(self.bubble_custom_sep).replace("\n", "\\n")[:10]
         self.bubble_reading_separator = (
             str(self.bubble_reading_separator).replace("\n", "\\n")[:10])

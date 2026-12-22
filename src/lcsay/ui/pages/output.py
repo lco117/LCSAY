@@ -227,7 +227,7 @@ class OutputPage(Page):
             else:                               # 还没写过：让他直接在框里改
                 self.template_edit.setFocus()
             return
-        self._use_preset(key, s.bubble_separator, s.bubble_reading_separator)
+        self._use_preset(key, self._separator(), s.bubble_reading_separator)
 
     def _on_separator(self, key: str) -> None:
         s = self.ctx.settings
@@ -241,13 +241,17 @@ class OutputPage(Page):
         s = self.ctx.settings
         separator = next((sep for k, _label, sep in SEPARATORS if k == key),
                          s.bubble_custom_reading_sep)
-        self._use_preset(bubble_layout.content_of(s), s.bubble_separator, separator)
+        self._use_preset(bubble_layout.content_of(s), self._separator(), separator)
         if key == "custom":
             self.template_edit.setFocus()
 
+    def _separator(self) -> str:
+        return getattr(self.ctx.settings, self.preview.separator_field())
+
     def _use_preset(self, content: str, separator: str, reading_separator: str) -> None:
         changed: dict[str, object] = {"translate_enabled": content != "original",
-                                      "bubble_template": "", "bubble_separator": separator,
+                                      "bubble_template": "",
+                                      self.preview.separator_field(): separator,
                                       "bubble_reading_separator": reading_separator}
         if content != "original":               # 只发原文时留着原来的格式，切回来还是它
             changed["show_source"] = content != "translation"
@@ -301,7 +305,7 @@ class OutputPage(Page):
     def _match(self, typed: str) -> tuple[str, str, str] | None:
         """框里的字是不是某个按钮组合拼得出来的。"""
         s = self.ctx.settings
-        separators = [s.bubble_separator, *(sep for _k, _label, sep in SEPARATORS),
+        separators = [self._separator(), *(sep for _k, _label, sep in SEPARATORS),
                       s.bubble_custom_sep]
         contents = [bubble_layout.content_of(s), "both", "translation", "source_first",
                     "original"]
@@ -435,7 +439,7 @@ class OutputPage(Page):
         self.preview.set_custom(custom)
         s = self.ctx.settings
         content = "custom" if custom else bubble_layout.content_of(s)
-        self._show_buttons(content, s.bubble_separator, s.bubble_reading_separator)
+        self._show_buttons(content, self._separator(), s.bubble_reading_separator)
         shown = self.preview.current_template().replace("\\n", "\n")
         if self.template_edit.toPlainText() != shown:     # 一样就别重写：光标会跳回开头
             self.template_edit.setPlainText(shown)
