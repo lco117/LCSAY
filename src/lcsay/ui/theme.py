@@ -199,10 +199,10 @@ QPushButton#SidebarButton {{
 }}
 QPushButton#SidebarButton:hover {{ background: {t.hover}; }}
 QPushButton#ThemeButton {{
-    height: 28px; padding: 0 10px; border: 0; border-radius: 7px;
-    background: transparent; color: {t.dim}; font-size: 12px;
+    width: 32px; height: 28px; padding: 0; border: 0; border-radius: 7px;
+    background: transparent;
 }}
-QPushButton#ThemeButton:hover {{ background: {t.hover}; color: {t.text}; }}
+QPushButton#ThemeButton:hover {{ background: {t.hover}; }}
 QPushButton#WinButton {{
     width: 40px; height: 32px; border: 0; background: transparent; border-radius: 0;
 }}

@@ -290,7 +290,9 @@ class TitleBar(QWidget):
         row.addStretch(1)
 
         self.setProperty("desktopOnly", True)  # VR 里不许拖窗口、最小化、关闭
-        self.theme_button = QPushButton(theme_text, self)
+        self.theme_button = QPushButton(self)            # 只有图标，现在是什么主题放在提示里
+        self.theme_button.setToolTip(theme_text)
+        self.theme_button.setAccessibleName(theme_text)
         self.theme_button.setProperty("desktopOnly", False)
         self.theme_button.setObjectName("ThemeButton")
         self.theme_button.setCursor(Qt.CursorShape.PointingHandCursor)
@@ -349,6 +351,7 @@ class TitleBar(QWidget):
 
     def set_theme(self, tokens: Tokens, theme_text: str) -> None:
         self._tokens = tokens
-        self.theme_button.setText(theme_text)
+        self.theme_button.setToolTip(theme_text)
+        self.theme_button.setAccessibleName(theme_text)
         self.sidebar_button.setToolTip(tr("收起 / 展开侧边栏"))
         self.refresh_icons()
