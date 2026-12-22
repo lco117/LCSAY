@@ -163,6 +163,26 @@ def rosters(events: Sequence[dict]) -> dict[int, dict]:
             for visit, (here, joined, gone) in out.items()}
 
 
+#: 卡片汇总（谁说了多少、时间轴、猜语言的样句）按会话缓存；这些触发器记下哪场要重算。
+#: 建在连接自己的临时库里，不进用户的历史文件；不管从哪条路写进来的都逃不掉。
+_TOUCH = """
+CREATE TEMP TABLE IF NOT EXISTS touched(session TEXT PRIMARY KEY);
+CREATE TEMP TRIGGER IF NOT EXISTS touch_add AFTER INSERT ON main.lines
+BEGIN INSERT OR IGNORE INTO touched VALUES(new.session); END;
+CREATE TEMP TRIGGER IF NOT EXISTS touch_drop AFTER DELETE ON main.lines
+BEGIN INSERT OR IGNORE INTO touched VALUES(old.session); END;
+CREATE TEMP TRIGGER IF NOT EXISTS touch_edit
+AFTER UPDATE OF session, ts, channel, src, seconds, person, parts ON main.lines
+BEGIN INSERT OR IGNORE INTO touched VALUES(old.session), (new.session); END;
+CREATE TEMP TRIGGER IF NOT EXISTS touch_who_add AFTER INSERT ON main.people
+WHEN new.number>0 BEGIN INSERT OR IGNORE INTO touched VALUES('*'); END;
+CREATE TEMP TRIGGER IF NOT EXISTS touch_who_drop AFTER DELETE ON main.people
+WHEN old.number>0 BEGIN INSERT OR IGNORE INTO touched VALUES('*'); END;
+CREATE TEMP TRIGGER IF NOT EXISTS touch_who_edit AFTER UPDATE OF name, number ON main.people
+BEGIN INSERT OR IGNORE INTO touched VALUES('*'); END;
+"""
+
+
 class HistoryStore:
     def __init__(self, root: Path | None = None) -> None:
         self.root = Path(root) if root is not None else history_dir()
@@ -171,11 +191,13 @@ class HistoryStore:
         self._lock = threading.RLock()
         self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
         self._db.row_factory = sqlite3.Row
+        self._details: dict[str, dict] = {}     # 会话 → shares / voices / sample
         with self._lock:
             self._tune()
             with self._db:
                 self._db.executescript(SCHEMA)
                 self._migrate()
+            self._db.executescript(_TOUCH)
         harden(self.path)                      # 里面是说过的话和声纹：只给本人读
         # -wal / -shm 是同一份内容的一部分。收权限要起子进程，第一句话正等着建库：放后台
         threading.Thread(target=self._harden_log, name="history-acl", daemon=True).start()
@@ -256,6 +278,12 @@ class HistoryStore:
         with self._lock, self._db:
             cursor = self._db.execute(sql, tuple(args))
             return int(cursor.lastrowid or 0)
+
+    @property
+    def revision(self) -> int:
+        """库里的东西每改一次就变：界面拿它判断要不要重画。"""
+        with self._lock:
+            return self._db.total_changes
 
     def file(self, relative: str) -> Path:
         return self.root / relative
@@ -520,16 +548,30 @@ class HistoryStore:
 
     def add_details(self, items: Sequence[dict]) -> None:
         """给 `sessions(detail=False)` 出来的会话就地补上 `shares` / `voices` / `sample`。"""
-        ids = [item["id"] for item in items]
         with self._lock:
+            self._forget_touched()
+            ids = [item["id"] for item in items if item["id"] not in self._details]
             shares = self._shares_many(ids)
             voices = self._voices_many(ids)
+            for sid in ids:
+                self._details[sid] = {
+                    "shares": shares.get(sid, []), "voices": voices.get(sid, []),
+                    "sample": [row["src"] for row in self._rows(     # 卡片上猜语言用
+                        "SELECT src FROM lines WHERE session=? ORDER BY ts, id LIMIT 40",
+                        (sid,))]}
             for item in items:
-                sid = item["id"]
-                item["shares"] = shares.get(sid, [])
-                item["voices"] = voices.get(sid, [])
-                item["sample"] = [row["src"] for row in self._rows(     # 卡片上猜语言用
-                    "SELECT src FROM lines WHERE session=? ORDER BY ts, id LIMIT 40", (sid,))]
+                item.update(self._details[item["id"]])
+
+    def _forget_touched(self) -> None:
+        """上次之后动过的会话丢掉缓存；人物改名、编号变了会影响每一场，全丢。"""
+        touched = {row["session"] for row in self._rows("SELECT session FROM temp.touched")}
+        if not touched:
+            return
+        self._run("DELETE FROM temp.touched")
+        if "*" in touched:
+            self._details.clear()
+        for sid in touched:
+            self._details.pop(sid, None)
 
     def totals(self, sids: Sequence[str] | None = None) -> tuple[int, int]:
         """(句数, 录音字节)：这些会话的合计，`None` = 全部。"""
@@ -572,22 +614,27 @@ class HistoryStore:
             -> dict[str, list[tuple[float, list[tuple[str, int]]]]]:
         known = {r["id"] for r in self._rows("SELECT id FROM people WHERE number>0")}
         out: dict[str, list[tuple[float, list[tuple[str, int]]]]] = {}
-        rows = (row for marks, part in _batches(sids) for row in self._rows(
-            "SELECT session, ts, channel, person, parts FROM lines "
-            f"WHERE session IN ({marks}) ORDER BY session, ts, id", part))
-        for row in rows:
-            if row["channel"] == "mic":
+        rows: list = []
+        with self._lock:                    # 要扫每一句：直接用游标的行，不逐行转成字典
+            for marks, batch in _batches(sids):
+                rows += self._db.execute(
+                    "SELECT session, ts, channel, person, parts FROM lines "
+                    f"WHERE session IN ({marks}) ORDER BY session, ts, id", batch).fetchall()
+        for session, ts, channel, person, raw in rows:
+            if channel == "mic":
                 found = [("me", 0)]
-            elif row["person"] in known:
-                found = [("person", row["person"])]
+            elif person in known:
+                found = [("person", person)]
+            elif not raw:
+                found = [("unknown", 0)]
             else:
-                parts = self._decode(row)["parts"]
+                parts = self._decode({"parts": raw})["parts"]
                 ids = dict.fromkeys(p.get("person") for p in parts if p.get("person") in known)
                 found = [("person", pid) for pid in ids]
                 if not found or any(p.get("kind") == "voice" and p.get("person") not in known
                                     for p in parts):
                     found.append(("unknown", 0))
-            out.setdefault(row["session"], []).append((row["ts"], found))
+            out.setdefault(session, []).append((ts, found))
         return out
 
     def rename_session(self, sid: str, title: str) -> None:
@@ -706,12 +753,15 @@ class HistoryStore:
             "FROM people p WHERE library=1 ORDER BY name='', name, number")
         return out
 
-    def session_people(self, sid: str) -> list[dict]:
-        """本场出现过（整句或切出段）且已经有编号的人，按首次出现排序。"""
+    def session_people(self, sid: str, lines: Sequence[dict] | None = None) -> list[dict]:
+        """本场出现过（整句或切出段）且已经有编号的人，按首次出现排序。
+
+        `lines`：已经读好的本场全部句子（`lines(sid)` 的结果），给了就不再查一遍。"""
         seen: dict[int, dict] = {}
-        for found in self._rows("SELECT person, parts FROM lines WHERE session=? ORDER BY ts, id",
-                                (sid,)):            # 只取这两列：整行还带着声纹向量
-            line = self._decode(found)
+        if lines is None:                           # 只取这两列：整行还带着声纹向量
+            lines = [self._decode(row) for row in self._rows(
+                "SELECT person, parts FROM lines WHERE session=? ORDER BY ts, id", (sid,))]
+        for line in lines:
             ids = [line["person"]] + [part.get("person") for part in line["parts"]]
             for position, pid in enumerate(ids):
                 if not pid:

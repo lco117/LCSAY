@@ -361,7 +361,8 @@ def test_scrolling_to_top_loads_older_lines_in_place(page, qtbot):
     page.open_session(sid)
     bar = page.chat.scroller.verticalScrollBar()
     qtbot.waitUntil(lambda: bar.maximum() > 0 and bar.value() == bar.maximum())
-    assert list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:]
+    assert list(page.chat.bubbles) == ids[-chat_view.FIRST_SIZE:]       # 先画最后几句
+    qtbot.waitUntil(lambda: list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:], timeout=2000)
     assert not any("更早" in b.text() for b in page.chat.findChildren(QPushButton))
     oldest = ids[-chat_view.PAGE_SIZE]
     bar.setValue(0)
@@ -386,8 +387,10 @@ def test_opening_another_session_from_the_list_draws_one_page_only(page, qtbot):
         page.show_view(page.sessions)
         qtbot.wait(20)
         page.open_session(sid)
+        assert len(page.chat.bubbles) == chat_view.FIRST_SIZE
+        qtbot.waitUntil(lambda: len(page.chat.bubbles) >= chat_view.PAGE_SIZE
+                        and page.chat._settling == 0)
         assert len(page.chat.bubbles) == chat_view.PAGE_SIZE
-        qtbot.waitUntil(lambda: page.chat._settling == 0)
 
 
 def test_assign_menu_has_no_enrich_toggle(page):

@@ -182,6 +182,7 @@ class SessionList(QWidget):
         self.hub = hub
         self.limit = PAGE_SIZE
         self.cards: dict[str, ClickFrame] = {}
+        self._drawn: tuple | None = None            # 上次画列表时的 `_state`
         self.picking = False                        # 多选模式：点一下是勾选，不是打开
         self.picked: set[str] = set()
         self.columns = 0
@@ -463,10 +464,24 @@ class SessionList(QWidget):
         self.person.blockSignals(False)
 
     def refresh(self) -> None:
+        if self._drawn == self._state():        # 从会话里返回、什么都没改：原样留着
+            return
         self._fill_people()
         self.render_list()
 
+    def _state(self) -> tuple:
+        """决定列表长什么样的全部东西。"""
+        store, journal, s = self.hub.store, self.hub.journal, self.hub.ctx.settings
+        return (None if store is None else store.revision,
+                "" if journal is None else journal.session,
+                self.person.currentData(), self.since.currentData(), self.favorite.isChecked(),
+                self.search.text(), self.limit, self.picking, self.hub.ctx.tokens,
+                s.history_view, s.history_group_rooms, s.history_enabled, s.history_keep_days,
+                s.history_max_gb, tuple(s.history_col_widths),
+                time.strftime("%Y%m%d%H"))      # 「今天」「N 天后清理」随时间变
+
     def render_list(self) -> None:
+        self._drawn = None
         clear_layout(self.list)
         self.cards, self._days, self.rows = {}, [], []
         self._grips, self._head = [], None
@@ -509,6 +524,7 @@ class SessionList(QWidget):
             self._picks_changed()
         self.columns = 0
         self._fit()
+        self._drawn = self._state()
 
     def _more(self) -> None:
         self.limit += PAGE_SIZE

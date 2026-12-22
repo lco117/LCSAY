@@ -2,6 +2,9 @@
 
 from __future__ import annotations
 
+import logging
+import threading
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
@@ -22,8 +25,12 @@ from ..history.transfer import ask_export, ask_import
 from ..history.voices_view import VoicesView
 from . import WIDE_MAX_W, Page, PageSpec
 
+log = logging.getLogger("ui.history")
+
 #: 录着的时候页面最多这么久重画一次
 REFRESH_MS = 900
+#: 停在会话列表时不用这么勤：每次都要重摆所有卡片
+LIST_REFRESH_MS = 3000
 
 
 class HistoryPage(Page):
@@ -113,6 +120,20 @@ class HistoryPage(Page):
         elif view is self.voices:
             self.voices.refresh()
 
+    def warm(self) -> None:
+        """第一次打开要把历史里每一句读一遍（冷盘上半秒）：先在后台算好卡片汇总。"""
+        def work() -> None:
+            try:
+                store = self.hub.store
+                if store is None:
+                    return
+                for item in store.sessions(detail=False)[:self.sessions.limit]:
+                    store.add_details([item])       # 一场一场来：别长时间占着库挡住记句子
+            except Exception as exc:  # noqa: BLE001 - 没备成就等打开时再算
+                log.info("预读会话历史失败：%s", exc)
+
+        threading.Thread(target=work, name="history-warm", daemon=True).start()
+
     def on_shown(self) -> None:
         self.refresh()
 
@@ -134,7 +155,8 @@ class HistoryPage(Page):
         data = payload if isinstance(payload, dict) else {}
         if name in ("history_changed", "speaker_label"):
             if self.isVisible() and not self._later.isActive():
-                self._later.start()
+                listing = self.stack.currentWidget() is self.sessions
+                self._later.start(LIST_REFRESH_MS if listing else REFRESH_MS)
         elif name == "history_assigned":
             self._assigned(data)
         elif name == "history_transfer":
