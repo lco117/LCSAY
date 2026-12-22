@@ -247,3 +247,13 @@ def test_installer_marker_ignored_when_config_exists(tmp_path, monkeypatch):
     Settings().save()
     (tmp_path / "install-no-stats").write_text("1")
     assert Settings.load().usage_stats is True
+
+
+def test_non_finite_numbers_in_config_do_not_stop_startup():
+    """config.json 里的 1e999 / Infinity 读进来是 inf，转整数会抛 OverflowError。"""
+    huge = float("inf")
+    loaded = Settings.from_dict({"config_version": huge, "osc_port": huge, "page_max": huge,
+                                 "history_col_widths": [huge, float("nan"), 80]})
+    loaded.normalize()
+    assert loaded.osc_port == Settings().osc_port
+    assert loaded.history_col_widths == [0, 0, 80]

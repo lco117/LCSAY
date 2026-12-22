@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import copy
+import threading
 import time
 from typing import Any
 
@@ -89,6 +90,50 @@ class ChatboxMixin(EngineBase):
             "address": CHATBOX_INPUT,
             "args": [sent, True, False],
         }
+
+    def repeat_last(self) -> bool:
+        """把我上一次发进气泡的内容原样再发一遍（气泡会自己消失，对方可能没看到）。
+
+        还有句子在排队、正在手动改气泡、没开气泡输出或还没发过话时不动，返回 False。
+        """
+        s = self.settings()
+        if (not self._speech_out(s) or self._incr.unsent() or self._repeat_lock.locked()
+                or (self._edit is not None and self._edit.active)):
+            return False
+        item = next((x for x in reversed(self.recent)
+                     if x.get("channel") == "mic" and x.get("chatbox")), None)
+        if item is None:
+            return False
+        texts = [packet["args"][0] for packet in item["chatbox"]]
+        sources = (str(item.get("src") or ""),)
+
+        def send(text: str, gap: float) -> object:
+            sender = self._sender(s)
+            self._chat_busy()
+            sender.wait_turn(gap)
+            if self._edit is not None and self._edit.active:
+                return HELD
+            sent = sender.send(text)
+            self._chat_busy()
+            if sent:
+                self.stats.record_osc()
+                self._screen = (sent, time.monotonic())
+                self.emit("chatbox_page", {"text": sent, "page": texts.index(text) + 1,
+                                           "pages": len(texts), "sources": list(sources)})
+            return sent
+
+        def work() -> None:
+            if not self._repeat_lock.acquire(blocking=False):
+                return
+            try:
+                self._incr.replay(texts, send)
+            except Exception as exc:  # noqa: BLE001 - 重发失败不能影响别的
+                log.warning("重发气泡失败：%s", exc)
+            finally:
+                self._repeat_lock.release()
+
+        threading.Thread(target=work, name="chatbox-repeat", daemon=True).start()
+        return True
 
     # ---------- 边说边翻 ----------
     def offer_partial(self, channel: str, stable: str, tentative: str) -> None:

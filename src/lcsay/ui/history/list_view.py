@@ -474,7 +474,10 @@ class SessionList(QWidget):
         sessions = [] if store is None else store.sessions(
             person=self.person.currentData() or None,
             since=since_ts(int(self.since.currentData() or 0)),
-            search=self.search.text(), favorite=self.favorite.isChecked())
+            search=self.search.text(), favorite=self.favorite.isChecked(), detail=False)
+        shown = sessions[:self.limit]
+        if store is not None:
+            store.add_details(shown)        # 只给摆出来的这几场算人物和时间轴
         s = self.hub.ctx.settings
         used = 0 if store is None else store.audio_bytes()
         self.filter_result.setText(tr("当前结果：<b>{n}</b> 个会话", n=len(sessions)))
@@ -493,9 +496,9 @@ class SessionList(QWidget):
         self._body.updateGeometry()
         if s.history_view == ROWS:
             if sessions:
-                self.list.addWidget(self._table(sessions[:self.limit]))
+                self.list.addWidget(self._table(shown))
         else:
-            self._grids(sessions[:self.limit])
+            self._grids(shown)
         if len(sessions) > self.limit:
             more = QPushButton(tr("显示更早的会话"), self)
             more.clicked.connect(self._more)

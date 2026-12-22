@@ -1013,7 +1013,7 @@ class Settings:
             return obj
         try:
             version = int(data.get("config_version") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             version = cls.config_version       # 写坏了就当是当前版本，别拿旧版迁移去改它
         legacy = version < 1
         if version < 8:
@@ -1027,7 +1027,7 @@ class Settings:
                 value = unprotect(value)
             try:
                 setattr(obj, key, _coerce(obj, key, value))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):   # 1e999 之类读进来是 inf
                 # 密钥字段一律打码：SECRET_FIELDS 现在都是 str，走不到这条分支，
                 # 但只要有人手工把 config.json 改坏、或者以后把某个密钥字段换成
                 # 非 str 类型，明文就会顺着这行进滚动日志（而滚动日志是要给用户
@@ -1158,7 +1158,7 @@ class Settings:
         for key, value in values.items():
             try:
                 setattr(self, key, _coerce(self, key, copy.deepcopy(value)))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 log.info("配置项 %s 的值不对，保留原来的", key)
 
     def normalize(self) -> None:
@@ -1192,8 +1192,9 @@ class Settings:
         if self.history_view not in ("cards", "rows"):
             self.history_view = "cards"
         widths = self.history_col_widths if isinstance(self.history_col_widths, list) else []
-        self.history_col_widths = [max(0, min(600, int(w))) if isinstance(w, (int, float)) else 0
-                                   for w in widths[:12]]
+        self.history_col_widths = [
+            max(0, min(600, int(w))) if isinstance(w, int | float) and math.isfinite(w) else 0
+            for w in widths[:12]]
         from .i18n import LANGUAGES
 
         if self.ui_lang not in dict(LANGUAGES):
@@ -1677,7 +1678,7 @@ def read_ui_scale(path: Path | None = None) -> float:
 def _clamp(value, low: int, high: int) -> int:
     try:
         return max(low, min(high, int(value)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return low
 
 

@@ -296,6 +296,8 @@ class LcsayQtApp:
             self._do_toggle()
         elif name == "clear_chatbox":
             self.engine.clear_chatbox()
+        elif name == "repeat_bubble":
+            self.engine.repeat_last()
         elif name == "edit_bubble":
             self.edit_bubble()
         elif name == "quick_input":

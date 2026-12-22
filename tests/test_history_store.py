@@ -191,3 +191,38 @@ def test_prune_unnamed_voices(tmp_path):
     assert store.prune_unnamed(0) == 0
     assert store.prune_unnamed(30) == 1
     assert sorted(p["number"] for p in store.people()) == [2, 3]
+
+
+def test_session_list_can_skip_details_and_fill_them_later(store):
+    """列表页先拿轻量汇总，只给摆出来的几场补人物和时间轴；补完要和一次取全一样。"""
+    sid = store.new_session(1000.0)
+    store.add_line(sid, "mic", "我说的话", ts=1001.0)
+    store.add_line(sid, "speaker", "对方的话", ts=1005.0)
+    full = store.sessions()
+
+    light = store.sessions(detail=False)
+    assert light[0]["lines"] == 2
+    assert not {"shares", "voices", "sample"} & set(light[0])
+    store.add_details(light)
+    assert light == full
+    assert light[0]["sample"] == ["我说的话", "对方的话"]
+
+
+def test_session_world_is_the_one_with_most_lines(store):
+    one, many = store.new_session(1000.0), store.new_session(5000.0)
+    store.add_event(one, "world", "猫咖", 1000.0)
+    store.add_event(one, "world", "猫咖", 1500.0)
+    store.add_event(many, "world", "大厅", 5000.0)
+    store.add_event(many, "world", "海边", 5100.0)
+    store.add_line(many, "speaker", "a", ts=5010.0)
+    store.add_line(many, "speaker", "b", ts=5200.0)
+    store.add_line(many, "speaker", "c", ts=5201.0)
+
+    found = {item["id"]: item for item in store.sessions()}
+    assert (found[one]["world"], found[one]["worlds"]) == ("猫咖", 1)
+    assert (found[many]["world"], found[many]["worlds"]) == ("海边", 2)
+    assert [p["lines"] for p in store.world_segments_many([one, many])[many]] == [1, 2]
+
+
+def test_history_database_uses_write_ahead_log(store):
+    assert store._db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"

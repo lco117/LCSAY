@@ -59,10 +59,12 @@ def _worlds(store: HistoryStore, top: int) -> list[tuple[str, int, int]]:
     """(世界名, 在里面的句数, 去过它的会话数)，句数多的在前。"""
     lines: dict[str, int] = {}
     seen: dict[str, set[str]] = {}
-    for row in store._rows(
-            "SELECT s.id, s.world, (SELECT COUNT(*) FROM lines l WHERE l.session=s.id) AS n "
-            f"FROM sessions s WHERE {_OWN}"):
-        parts = store.world_segments(row["id"])
+    rows = store._rows(
+        "SELECT s.id, s.world, (SELECT COUNT(*) FROM lines l WHERE l.session=s.id) AS n "
+        f"FROM sessions s WHERE {_OWN}")
+    visited = store.world_segments_many([row["id"] for row in rows])
+    for row in rows:
+        parts = visited.get(row["id"], [])
         if not parts and row["world"]:          # 早先只记了会话名上那一个世界
             parts = [{"world": row["world"], "lines": row["n"]}]
         for part in parts:

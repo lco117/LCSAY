@@ -118,6 +118,7 @@ class EngineBase:
     _trimmed_s: float
     _block_s: float
     _typing_lit: bool
+    _repeat_lock: threading.Lock
     _edit: BubbleEdit | None
     _screen: tuple[str, float]
     _chat_at: float

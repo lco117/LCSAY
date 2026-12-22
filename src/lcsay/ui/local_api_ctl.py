@@ -19,7 +19,8 @@ log = logging.getLogger("ui.local_api")
 
 #: 接口里的动作名 -> 总线事件
 CONTROL_EVENTS = {"say": "api_say", "toggle_mic": "toggle", "toggle_speaker": "toggle_speaker",
-                  "toggle_tts": "tts_toggle", "stop_speaking": "tts_stop"}
+                  "toggle_tts": "tts_toggle", "stop_speaking": "tts_stop",
+                  "repeat_last": "repeat_bubble"}
 
 
 class LocalApiController(QObject):

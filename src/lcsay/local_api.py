@@ -49,7 +49,7 @@ Translate = Callable[[str, str, str], str]
 #: 控制回调：(动作, 参数)。在请求线程里调，实现方自己转到界面线程
 Control = Callable[[str, dict], None]
 
-ACTIONS = ("toggle_mic", "toggle_speaker", "toggle_tts", "stop_speaking")
+ACTIONS = ("toggle_mic", "toggle_speaker", "toggle_tts", "stop_speaking", "repeat_last")
 SAY_MAX = 500
 
 
@@ -435,7 +435,7 @@ class _Handler(BaseHTTPRequestHandler):
         except ValueError:
             limit = 20
         search = (query.get("search") or [""])[0][:100]
-        rows = store.sessions(search=search)[:limit]
+        rows = store.sessions(search=search, detail=False)[:limit]
         keys = ("id", "number", "title", "world", "started", "ended", "lines")
         self._json({"sessions": [{k: row.get(k) for k in keys} for row in rows]})
 
