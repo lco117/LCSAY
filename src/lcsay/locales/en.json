@@ -2126,6 +2126,8 @@
  "至少要写一个 {translation1} 或 {original}": "Write at least one {translation1} or {original}",
  "框里写什么，气泡就发什么。比如「{original} - {translation1}」，或第一行「💬{translation1}」、第二行「({original})」。某一项是空的时，它旁边的括号和连接符号会一起去掉。手改过之后读音只看框里有没有写读音变量。": "What the box says is what the bubble sends. For example “{original} - {translation1}”, or “💬{translation1}” on one line and “({original})” on the next. When an item is empty, the brackets and symbols next to it are dropped. Once edited by hand, readings are sent only if the box contains reading variables.",
  "这一项管扬声器窗口和剪贴板；气泡的排法在「发送与悬浮条」页改。": "This applies to the speaker window and clipboard; set the bubble layout on the Output page.",
+ "发什么": "Content",
+ "读音怎么隔": "Reading separator",
  "气泡长这样": "Bubble layout",
  "气泡发出去时放一声提示音": "Play a short sound when a bubble is sent",
  "提示音音量": "Sound volume",

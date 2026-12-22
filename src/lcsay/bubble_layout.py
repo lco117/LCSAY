@@ -41,20 +41,27 @@ def languages(s: object) -> list[str]:
 
 
 def preset(s: object, content: str = "", separator: str | None = None,
-           translations: list[str] | None = None, spoken: str | None = None) -> str:
-    """按钮和开关拼出来的模板。语言不给就按设置的（预览会给自己选的）。"""
+           translations: list[str] | None = None, spoken: str | None = None,
+           reading_separator: str | None = None) -> str:
+    """按钮和开关拼出来的模板。语言不给就按设置的（预览会给自己选的）。
+
+    译文和原文先用「中间怎么隔」接好，读音按「读音怎么隔」排在它们后面。
+    """
     content = content or content_of(s)
     sep = str(getattr(s, "bubble_separator", "") if separator is None else separator)
+    gap = str(getattr(s, "bubble_reading_separator", "\\n")
+              if reading_separator is None else reading_separator)
     translations = languages(s) if translations is None else translations
     spoken = str(getattr(s, "source_lang", "") if spoken is None else spoken)
 
     translated: list[str] = []
+    readings: list[str] = []
     for index, lang in enumerate(translations[:2], 1):
         translated.append("{translation%d}" % index)                    # noqa: UP031
         name = reading_name(s, lang, bool(getattr(s, "pinyin_enabled", False)),
                             bool(getattr(s, "ja_bubble_enabled", False)))
         if name:
-            translated.append("{" + name + "}")
+            readings.append("{" + name + "}")
     mine: list[str] = []
     for lang in (["zh", "ja"] if spoken in ("", "auto") else [spoken]):
         name = reading_name(s, lang, bool(getattr(s, "pinyin_source_enabled", False)),
@@ -63,12 +70,14 @@ def preset(s: object, content: str = "", separator: str | None = None,
             mine.append("{" + ORIGINAL + name + "}")
 
     if content == "original":
-        return sep.join(["{original}", *mine])
-    if content == "translation":
-        return sep.join(translated)
-    if content == "source_first":
-        return sep.join(["{original}", *mine, "(" + sep.join(translated) + ")"])
-    return sep.join([*translated, "({original})", *mine])
+        body, readings = "{original}", mine
+    elif content == "translation":
+        body = sep.join(translated)
+    elif content == "source_first":
+        body, readings = sep.join(["{original}", "(" + sep.join(translated) + ")"]), mine + readings
+    else:
+        body, readings = sep.join([*translated, "({original})"]), readings + mine
+    return gap.join([body, *readings])
 
 
 def effective(s: object) -> str:

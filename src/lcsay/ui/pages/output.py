@@ -106,12 +106,17 @@ class OutputPage(Page):
         form = self._form(card)
         self.format_row = SegmentRow([(key, tr(label)) for key, label in FORMATS], card)
         self.format_row.picked.connect(self._on_format)
-        form.add_full(self.format_row)
+        form.add_row("发什么", self.format_row)
         self.separator_row = SegmentRow(
             [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
             card)
         self.separator_row.picked.connect(self._on_separator)
         form.add_row("中间怎么隔", self.separator_row)
+        self.reading_row = SegmentRow(
+            [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
+            card)
+        self.reading_row.picked.connect(self._on_reading_separator)
+        form.add_row("读音怎么隔", self.reading_row)
         self.template_edit = TemplateEdit(card)
         self.template_edit.setFixedHeight(160)
         self.template_edit.setTabChangesFocus(True)
@@ -222,19 +227,28 @@ class OutputPage(Page):
             else:                               # 还没写过：让他直接在框里改
                 self.template_edit.setFocus()
             return
-        self._use_preset(key, s.bubble_separator)
+        self._use_preset(key, s.bubble_separator, s.bubble_reading_separator)
 
     def _on_separator(self, key: str) -> None:
         s = self.ctx.settings
         separator = next((sep for k, _label, sep in SEPARATORS if k == key),
                          s.bubble_custom_sep)              # 上次在框里写过的符号
-        self._use_preset(bubble_layout.content_of(s), separator)
+        self._use_preset(bubble_layout.content_of(s), separator, s.bubble_reading_separator)
         if key == "custom":
             self.template_edit.setFocus()                  # 要换符号就在框里改
 
-    def _use_preset(self, content: str, separator: str) -> None:
+    def _on_reading_separator(self, key: str) -> None:
+        s = self.ctx.settings
+        separator = next((sep for k, _label, sep in SEPARATORS if k == key),
+                         s.bubble_custom_reading_sep)
+        self._use_preset(bubble_layout.content_of(s), s.bubble_separator, separator)
+        if key == "custom":
+            self.template_edit.setFocus()
+
+    def _use_preset(self, content: str, separator: str, reading_separator: str) -> None:
         changed: dict[str, object] = {"translate_enabled": content != "original",
-                                      "bubble_template": "", "bubble_separator": separator}
+                                      "bubble_template": "", "bubble_separator": separator,
+                                      "bubble_reading_separator": reading_separator}
         if content != "original":               # 只发原文时留着原来的格式，切回来还是它
             changed["show_source"] = content != "translation"
             changed["source_first"] = content == "source_first"
@@ -284,17 +298,21 @@ class OutputPage(Page):
         else:
             self._apply_template(typed)
 
-    def _match(self, typed: str) -> tuple[str, str] | None:
+    def _match(self, typed: str) -> tuple[str, str, str] | None:
         """框里的字是不是某个按钮组合拼得出来的。"""
         s = self.ctx.settings
         separators = [s.bubble_separator, *(sep for _k, _label, sep in SEPARATORS),
                       s.bubble_custom_sep]
         contents = [bubble_layout.content_of(s), "both", "translation", "source_first",
                     "original"]
+        gaps = [s.bubble_reading_separator, *(sep for _k, _label, sep in SEPARATORS),
+                s.bubble_custom_reading_sep]
         for separator in separators:
-            for content in contents:
-                if chunking.clean_template(self.preview.preset(content, separator)) == typed:
-                    return content, separator
+            for gap in gaps:
+                for content in contents:
+                    built = self.preview.preset(content, separator, gap)
+                    if chunking.clean_template(built) == typed:
+                        return content, separator, gap
         return None
 
     def _apply_template(self, template: str) -> None:
@@ -415,8 +433,9 @@ class OutputPage(Page):
     def _show_format(self) -> None:
         custom = self.ctx.settings.bubble_template
         self.preview.set_custom(custom)
-        content = "custom" if custom else bubble_layout.content_of(self.ctx.settings)
-        self._show_buttons(content, self.ctx.settings.bubble_separator)
+        s = self.ctx.settings
+        content = "custom" if custom else bubble_layout.content_of(s)
+        self._show_buttons(content, s.bubble_separator, s.bubble_reading_separator)
         shown = self.preview.current_template().replace("\\n", "\n")
         if self.template_edit.toPlainText() != shown:     # 一样就别重写：光标会跳回开头
             self.template_edit.setPlainText(shown)
@@ -427,14 +446,19 @@ class OutputPage(Page):
         if typed == chunking.clean_template(self.preview.current_template()):
             return
         found = self._match(typed)
-        content, separator = found or ("custom", "")
-        self._show_buttons(content, separator)
+        self._show_buttons(*(found or ("custom", "", "")))
         self.preview.show_template(typed)
 
-    def _show_buttons(self, content: str, separator: str) -> None:
+    def _show_buttons(self, content: str, separator: str, reading_separator: str) -> None:
         self.format_row.select(content)
-        chosen = next((k for k, _label, sep in SEPARATORS if sep == separator), "custom")
-        self.separator_row.select("custom" if content == "custom" else chosen)
+        for row, value in ((self.separator_row, separator),
+                           (self.reading_row, reading_separator)):
+            chosen = next((k for k, _label, sep in SEPARATORS if sep == value), "custom")
+            row.select("custom" if content == "custom" else chosen)
+        s = self.ctx.settings                    # 一个读音开关都没开：没有什么可隔的
+        self.reading_row.setEnabled(content != "custom" and bool(
+            s.pinyin_enabled or s.ja_bubble_enabled
+            or s.pinyin_source_enabled or s.ja_bubble_source_enabled))
 
     def on_shown(self) -> None:
         self.preview.follow_settings()                      # 语言、注音开关改了，预览跟上

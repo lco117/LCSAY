@@ -913,6 +913,8 @@ class Settings:
     bubble_custom: str = ""              # 上次手写的模板，点「自定义」时拿回来
     bubble_separator: str = ""           # 译文和原文中间隔什么（换行写 \\n）
     bubble_custom_sep: str = " | "       # 分隔选「自定义」时用的符号
+    bubble_reading_separator: str = "\\n"  # 读音和前面的内容、读音之间隔什么
+    bubble_custom_reading_sep: str = " | "
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_hold_s: float = 5.0             # 长条气泡停几秒；短的按长度缩到最短停留（默认 3 秒）
     #: 关掉 = 我说的话不翻译，识别到什么发什么（扬声器通道、屏幕翻译不受影响）
@@ -1243,6 +1245,10 @@ class Settings:
         self.bubble_custom = chunking.clean_template(self.bubble_custom)
         self.bubble_separator = str(self.bubble_separator).replace("\n", "\\n")[:10]
         self.bubble_custom_sep = str(self.bubble_custom_sep).replace("\n", "\\n")[:10]
+        self.bubble_reading_separator = (
+            str(self.bubble_reading_separator).replace("\n", "\\n")[:10])
+        self.bubble_custom_reading_sep = (
+            str(self.bubble_custom_reading_sep).replace("\n", "\\n")[:10])
         self.send_sound_file = str(self.send_sound_file or "")
         self.send_sound_volume = _clampf(self.send_sound_volume, 0.0, 1.0)
         self.page_max = _clamp(self.page_max, 1, 40)

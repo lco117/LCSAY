@@ -238,7 +238,9 @@ def test_preset_follows_buttons_and_switches():
     assert bubble_layout.preset(s) == "{translation1}({original})"
     s.ja_bubble_enabled = s.pinyin_source_enabled = True
     assert bubble_layout.preset(s, separator="") == (
-        "{translation1}{romanized_reading}({original}){original_pinyin_reading}")
+        "{translation1}({original})\\n{romanized_reading}\\n{original_pinyin_reading}")
+    assert bubble_layout.preset(s, reading_separator=" ") == (
+        "{translation1}({original}) {romanized_reading} {original_pinyin_reading}")
     s.ja_reading, s.second_lang_enabled, s.second_target_lang = "kana", True, "en"
     assert bubble_layout.preset(s, "translation", "\\n") == (
-        "{translation1}\\n{hiragana_reading}\\n{translation2}")
+        "{translation1}\\n{translation2}\\n{hiragana_reading}")

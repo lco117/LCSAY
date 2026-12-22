@@ -181,10 +181,12 @@ class BubblePreview(QWidget):
         return str(self.source.currentData()), [first, *([second] if second not in ("", first)
                                                           else [])]
 
-    def preset(self, content: str = "", separator: str | None = None) -> str:
+    def preset(self, content: str = "", separator: str | None = None,
+               reading_separator: str | None = None) -> str:
         """按钮拼出来的模板，语言用预览里选的。"""
         spoken, translations = self._picks()
-        return bubble_layout.preset(self.ctx.settings, content, separator, translations, spoken)
+        return bubble_layout.preset(self.ctx.settings, content, separator, translations, spoken,
+                                    reading_separator)
 
     def current_template(self) -> str:
         return self._custom or self.preset()
