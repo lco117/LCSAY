@@ -57,11 +57,21 @@ def test_unfinished_sentence_waits_and_joins_what_follows():
 def test_wait_is_capped_and_the_silence_is_dropped():
     rolling, finals = _rolling(lambda _pcm: 0.1)
     _play(rolling, VOICE, 10)
-    _play(rolling, QUIET, 92)
+    _play(rolling, QUIET, 45)
     assert finals == []
-    _play(rolling, QUIET, 3)                    # 过了 3 秒
+    _play(rolling, QUIET, 3)                    # 过了 1.5 秒
     assert finals == ["你好世界"]
     assert rolling.final_audio.size <= 10 * 512 + 0.25 * 16000
+
+
+def test_longest_wait_is_adjustable():
+    assert Settings().speaker_turn_wait_s == 1.5
+    assert Settings.from_dict({"speaker_turn_wait_s": 99}).speaker_turn_wait_s == 5.0
+    rolling, finals = _rolling(lambda _pcm: 0.1)
+    rolling.cfg.hold_ms = 600
+    _play(rolling, VOICE, 10)
+    _play(rolling, QUIET, 20)                   # 640 ms
+    assert finals == ["你好世界"]
 
 
 def test_broken_model_falls_back_to_silence_only():

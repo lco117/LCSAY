@@ -240,9 +240,9 @@ currently have a window (minimized counts, hidden in the tray does not). Pick on
 voice apps out; it is picked up again after a restart. Needs Windows 10 2004 or later.
 
 **Judge by tone whether they've finished** (on by default, on the Speaker channel page): a pause to think no longer cuts the
-sentence; the app waits up to 3 seconds. A model of about 8 MB is downloaded on first use of the channel and runs on your PC. It needs on-device
-recognition with live captions on. When it misjudges, a sentence is finalized up to 3 seconds late and someone else's reply may
-merge into it; accuracy drops in noisy rooms, so turn it off if things feel slower.
+sentence; the app waits up to 1.5 seconds ("Longest wait", 0.5–5 s). A model of about 8 MB is downloaded on first use of the channel and runs on your PC. It needs on-device
+recognition with live captions on. When it misjudges, a sentence is finalized only after that full wait and someone else's reply may
+merge into it; accuracy drops in noisy rooms, so shorten the wait or turn it off if things feel slower.
 
 **Several voices** (same card, on by default): when someone cuts in or talks over, the sentence is marked in the subtitles and the
 chat window. A model of about 7 MB, downloaded on first use, decides this on your PC; it extracts no voiceprints and saves no

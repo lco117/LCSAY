@@ -172,9 +172,13 @@ class SpeakerPage(Page):
         form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms")
         form.hint("对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
         form.check("speaker_turn_end", "听语气判断说完了没有（停下来想词时不切开）",
-                   on_change=lambda on: self.turn_model.switched(bool(on)))
-        form.hint("停顿时先判断对方说完没有，没说完就继续等，最多等 3 秒。",
-                  more="第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句会晚最多 3 秒定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就关掉。")  # noqa: E501
+                   on_change=lambda on: self._turn_end_switched(bool(on)))
+        form.hint("停顿时先判断对方说完没有，没说完就继续等，最多等到下面设的时间。",
+                  more="第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句要等满「最多等多久」才定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就把时间调短，或者关掉。")  # noqa: E501
+        start = card.grid.count()
+        form.spin("speaker_turn_wait_s", "最多等多久", 0.5, 5.0, 0.5, unit="秒",
+                  on_change=lambda _v: self.turn_model.models.apply())
+        self.turn_wait_rows = form.widgets_since(start)
         self.turn_model = TurnEndModelRows(self.ctx, card)
         form.add_full(self.turn_model)
         form.check("speaker_overlap_mark", "一句里有几个人的声音时标「多人」",
@@ -183,7 +187,16 @@ class SpeakerPage(Page):
                   more="用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。")  # noqa: E501
         self.overlap_state = OverlapState(self.ctx, card)
         form.add_full(self.overlap_state)
+        self._show_turn_wait()
         self.body.addWidget(card)
+
+    def _show_turn_wait(self) -> None:
+        for widget in self.turn_wait_rows:
+            widget.setVisible(self.ctx.settings.speaker_turn_end)
+
+    def _turn_end_switched(self, on: bool) -> None:
+        self._show_turn_wait()
+        self.turn_model.switched(on)
 
     # ---------- 扬声器窗口 ----------
     def _build_window(self) -> None:

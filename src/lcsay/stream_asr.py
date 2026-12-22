@@ -70,7 +70,7 @@ class RollingConfig:
     #: 预览解码占用时间的上限（0~1；1 = 不限，只按 step_ms）。只管预览，不管定稿。
     max_duty: float = 0.35
     #: 只在给了 `turn_end` 时生效：它说「还没说完」也最多等到静音这么久
-    hold_ms: float = 3000.0
+    hold_ms: float = 1500.0
 
 
 class RollingStreamASR:

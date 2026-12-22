@@ -53,6 +53,7 @@ class SpeakerMixin(EngineBase):
             rolling = new_stream(self.asr, config, vad=vad, channel="speaker")
             if hasattr(rolling, "turn_end"):       # Edge 由服务器断句，用不上
                 rolling.turn_end = self._load_turn_end(s)
+                rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms)
@@ -273,7 +274,9 @@ class SpeakerMixin(EngineBase):
         """设置改了、模型刚下好或删掉：正在听的通道直接换上，不用重开。"""
         rolling = self._speaker_rolling
         if rolling is not None and hasattr(rolling, "turn_end"):
-            rolling.turn_end = self._load_turn_end(self.settings())
+            s = self.settings()
+            rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
+            rolling.turn_end = self._load_turn_end(s)
 
     def mark_overlap(self, text: str, audio: np.ndarray | None, line: int) -> None:
         """一句里混了几个人就在字幕上标「多人」（后台看，不拖出字）。"""
