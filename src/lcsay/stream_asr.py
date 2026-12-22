@@ -426,7 +426,8 @@ class RollingStreamASR:
 
     def _still_talking(self) -> bool:
         """静音达标了，但听语气还没说完（停下来想词）：先不定稿。一次停顿只问一次。"""
-        if self.turn_end is None:
+        judge = self.turn_end             # 设置改了会在别的线程换掉它
+        if judge is None:
             return False
         if self._silence_run_ms >= self.cfg.hold_ms:
             if self._holding:
@@ -435,7 +436,7 @@ class RollingStreamASR:
         if not self._asked:
             self._asked = True
             try:
-                self._holding = self.turn_end(self._audio()) <= 0.5
+                self._holding = judge(self._audio()) <= 0.5
             except Exception as exc:  # noqa: BLE001
                 log.warning("判断是否说完时出错，改回只看静音时长：%r", exc)
                 self.turn_end = None

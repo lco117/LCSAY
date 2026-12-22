@@ -89,8 +89,8 @@ def test_features_locate_a_tone_and_keep_the_end_on_the_right():
     assert mel[:, 750].max() > mel[:, 100].max() + 1             # 前面 7 秒是补的零
 
 
-def test_off_by_default_and_file_is_managed():
-    assert Settings().speaker_turn_end is False
+def test_on_by_default_and_file_is_managed():
+    assert Settings().speaker_turn_end and Settings.from_dict({}).speaker_turn_end
     turn_end.turn_dir().mkdir(parents=True, exist_ok=True)
     turn_end.model_path().write_bytes(b"x")
     try:
@@ -109,12 +109,12 @@ def test_switch_downloads_then_shows_state(qtbot, monkeypatch):
     ready = []
     monkeypatch.setattr(turn_end, "installed", lambda: bool(ready))
     monkeypatch.setattr(turn_end, "download", lambda _p=None, _c=None: ready.append(1))
-    ctx = AppContext(Settings())
+    ctx = AppContext(Settings(speaker_turn_end=False))
     page = SpeakerPage(ctx, next(p for p in PAGES if p.key == "speaker"))
     qtbot.addWidget(page)
     rows = page.turn_model
     assert rows.isHidden()
     ctx.settings.speaker_turn_end = True
     rows.switched(True)
-    qtbot.waitUntil(lambda: not rows.busy, timeout=3000)
+    qtbot.waitUntil(lambda: not rows.model.busy, timeout=3000)
     assert ready and not rows.isHidden() and not rows.download_btn.isEnabled()

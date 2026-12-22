@@ -107,6 +107,33 @@ def _present(path: Path, size: int) -> bool:
     return path.is_file() and path.stat().st_size == size
 
 
+def segmentation_installed() -> bool:
+    return _present(segmentation_path(), SEG_SIZE)
+
+
+#: 说话人识别和「多人」标记都会来下分段模型：同一时间只下一份
+_seg_lock = threading.Lock()
+
+
+def download_segmentation(progress: Callable[[int, int], None] | None = None,
+                          cancel: threading.Event | None = None) -> None:
+    """只下分段模型。中断抛 `DownloadCanceled`。"""
+    require_model_home("speaker")
+    with _seg_lock:
+        if segmentation_installed():
+            return
+        archive = speaker_dir() / "segmentation.tar.bz2"
+        download_file(github_routes(SEG_URL), archive, size=SEG_ARCHIVE_SIZE,
+                      sha256=SEG_ARCHIVE_SHA256, progress=progress, cancel=cancel)
+        try:
+            extract_member(archive, SEG_MEMBER, segmentation_path(), SEG_SIZE, SEG_SHA256)
+        finally:
+            try:
+                archive.unlink()
+            except OSError:
+                pass
+
+
 def status(key: object = "zh") -> dict:
     """`key`：要看的声纹模型。默认 "zh" 是为了老调用方（只关心是不是装过）。"""
     model = embed_model(key)
@@ -154,17 +181,7 @@ def download(progress: Callable[[int, int], None] | None = None,
     if not _present(embed_path(model.id), model.size):
         download_file(github_routes(model.url), embed_path(model.id), size=model.size,
                       sha256=model.sha256, progress=report(0), cancel=cancel)
-    if not _present(segmentation_path(), SEG_SIZE):
-        archive = speaker_dir() / "segmentation.tar.bz2"
-        download_file(github_routes(SEG_URL), archive, size=SEG_ARCHIVE_SIZE,
-                      sha256=SEG_ARCHIVE_SHA256, progress=report(model.size), cancel=cancel)
-        try:
-            extract_member(archive, SEG_MEMBER, segmentation_path(), SEG_SIZE, SEG_SHA256)
-        finally:
-            try:
-                archive.unlink()
-            except OSError:
-                pass
+    download_segmentation(report(model.size), cancel)
     if progress is not None:
         progress(total, total)
     return {"ok": True}

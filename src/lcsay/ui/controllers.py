@@ -21,6 +21,7 @@ from ..models import ModelDownloader, model_status
 from ..paths import human_mb
 from ..ui_common import MODEL_MIRROR_NAMES
 from .context import AppContext
+from .small_models import small_models
 
 log = logging.getLogger("ui.controllers")
 
@@ -833,6 +834,7 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
     if ctx.speaker is None:
         ctx.speaker = SpeakerController(ctx, parent=ctx)
     voice_models(ctx)
+    small_models(ctx)
     if ctx.mic_watch is None:
         from .mic_watch import MicWatch
 

@@ -128,6 +128,8 @@ class SubtitleStore(QObject):
                 continue                        # 只显示译文：等译文到
             if text or extra or guess:
                 name = row.speaker if show_name or row.mine else ""
+                if row.crowd:
+                    name = " ".join(x for x in (tr("多人"), name) if x)
                 if show_lang:                   # 说话人前面标这句是什么语言
                     name = " ".join(x for x in (lang_tag(row.src or text), name) if x)
                 out.append(Entry(text, extra, name, row.speaker_color,

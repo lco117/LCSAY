@@ -2218,5 +2218,9 @@
  "复制": "Kopieren",
  "听语气判断说完了没有（停下来想词时不切开）": "Am Tonfall erkennen, ob der Satz fertig ist",
  "停顿时先判断对方说完没有，没说完就继续等，最多等 3 秒。": "Bei einer Pause wird erst geprüft, ob das Gegenüber fertig ist; wenn nicht, wird bis zu 3 Sekunden gewartet.",
- "打开时会下载一个约 8 MB 的模型，在本机运行，不联网。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句会晚最多 3 秒定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就关掉。": "Beim Einschalten wird ein etwa 8 MB großes Modell geladen, das offline auf Ihrem PC läuft. Es wirkt nur bei lokaler Erkennung mit eingeschalteten Live-Untertiteln, nicht bei der Edge-Onlineerkennung. Die Einschätzung stimmt nicht immer: Wird ein fertiger Satz für unfertig gehalten, wird er bis zu 3 Sekunden später abgeschlossen; antwortet in dieser Zeit jemand anderes, können beide Äußerungen zu einem Satz verschmelzen. In lauten Räumen sinkt die Genauigkeit; schalten Sie es aus, wenn es langsamer wirkt."
+ "第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句会晚最多 3 秒定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就关掉。": "Bei der ersten Nutzung des Lautsprecherkanals wird automatisch ein etwa 8 MB großes Modell geladen, das auf Ihrem PC läuft. Es wirkt nur bei lokaler Erkennung mit eingeschalteten Live-Untertiteln, nicht bei der Edge-Onlineerkennung. Die Einschätzung stimmt nicht immer: Wird ein fertiger Satz für unfertig gehalten, wird er bis zu 3 Sekunden später abgeschlossen; antwortet in dieser Zeit jemand anderes, können beide Äußerungen zu einem Satz verschmelzen. In lauten Räumen sinkt die Genauigkeit; schalten Sie es aus, wenn es langsamer wirkt.",
+ "多人": "Mehrere",
+ "一句里有几个人的声音时标「多人」": "Sätze mit mehreren Stimmen kennzeichnen",
+ "有人插话、抢话时，提醒你这一句混了别人的话。": "Wenn jemand dazwischenredet, zeigt dies, dass der Satz auch Worte anderer enthält.",
+ "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Ein kleines Modell von etwa 7 MB entscheidet das auf Ihrem PC. Es erstellt keine Stimmabdrücke, speichert keinen Ton und ist unabhängig von der Sprechererkennung. Der Satz wird nur gekennzeichnet, nicht nach Personen getrennt; wo beide gleichzeitig sprechen, kann auch der Text falsch sein."
 }

@@ -112,6 +112,25 @@ def runs(classes: np.ndarray, at: np.ndarray, length: int) -> list[tuple[int, in
     return out
 
 
+def segmentation_session(path: str | Path, threads: int = 1):
+    import onnxruntime as ort
+
+    options = ort.SessionOptions()
+    options.intra_op_num_threads = max(1, int(threads))
+    options.enable_cpu_mem_arena = False
+    return ort.InferenceSession(str(path), options, providers=["CPUExecutionProvider"])
+
+
+def segment_classes(session, part: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
+    """不超过 10 秒的一块 → (逐帧类别, 帧中心采样点)。类别：0 静音，1～3 单人，4～6 重叠。"""
+    buf = np.zeros(SEG_WINDOW, np.float32)
+    buf[:len(part)] = part
+    cls = session.run(None, {"x": buf[None, None]})[0][0].argmax(-1)
+    at = np.arange(len(cls)) * SEG_STEP + SEG_OFFSET
+    inside = at < len(part)
+    return cls[inside], at[inside]
+
+
 class VoiceModels:
     """三个 ONNX 会话。不是线程安全的：只在认人的工作线程里用。"""
 
@@ -145,12 +164,7 @@ class VoiceModels:
 
     def _classes(self, part: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """不超过 10 秒的一块 → (逐帧类别, 帧中心采样点)。"""
-        buf = np.zeros(SEG_WINDOW, np.float32)
-        buf[:len(part)] = part
-        cls = self._seg.run(None, {"x": buf[None, None]})[0][0].argmax(-1)
-        at = np.arange(len(cls)) * SEG_STEP + SEG_OFFSET
-        inside = at < len(part)
-        return cls[inside], at[inside]
+        return segment_classes(self._seg, part)
 
     def frames(self, part: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """不超过 10 秒的一块 → (逐帧类别, 帧中心采样点)。类别：0 静音，1～3 单人，4～6 重叠。"""

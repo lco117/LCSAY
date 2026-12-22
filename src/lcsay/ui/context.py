@@ -32,6 +32,7 @@ if TYPE_CHECKING:
     from .pet.controller import PetController
     from .scenes import SceneController
     from .session import SessionStore
+    from .small_models import SmallModels
     from .stall_watch import UiStallWatch
     from .status import StatusController
     from .subtitle import SubtitleController
@@ -98,6 +99,7 @@ class AppContext(QObject):
         self.models: ModelController | None = None
         self.speaker: SpeakerController | None = None
         self.voice_models: VoiceModelController | None = None
+        self.small_models: SmallModels | None = None
         self.hotkeys: HotkeyController | None = None
         self.local_api: LocalApiController | None = None
         self.pet: PetController | None = None

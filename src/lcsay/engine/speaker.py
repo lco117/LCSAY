@@ -218,6 +218,7 @@ class SpeakerMixin(EngineBase):
                                       "line": extra.get("meta", {}).get("line", 0)})
         if not text:
             return
+        self.mark_overlap(text, audio, extra.get("meta", {}).get("line", 0))
         stt_ms = float(infer_ms or 0.0)
         self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
                           "infer_ms": round(stt_ms)})
@@ -267,6 +268,17 @@ class SpeakerMixin(EngineBase):
                 watcher.stop()
             except Exception:  # noqa: BLE001
                 pass
+
+    def reload_turn_end(self) -> None:
+        """设置改了、模型刚下好或删掉：正在听的通道直接换上，不用重开。"""
+        rolling = self._speaker_rolling
+        if rolling is not None and hasattr(rolling, "turn_end"):
+            rolling.turn_end = self._load_turn_end(self.settings())
+
+    def mark_overlap(self, text: str, audio: np.ndarray | None, line: int) -> None:
+        """一句里混了几个人就在字幕上标「多人」（后台看，不拖出字）。"""
+        if audio is not None and getattr(self.settings(), "speaker_overlap_mark", True):
+            self._overlap.submit(audio, text, line)
 
     def _load_turn_end(self, s: Any) -> Callable[[np.ndarray], float] | None:
         """「听语气判断说完了没有」。关着、没下载、加载失败都返回 None，照旧只看静音。"""

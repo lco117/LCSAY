@@ -277,6 +277,17 @@ class PinFeed(QAbstractListModel):
         self._changed(row)
         return True
 
+    def set_crowd(self, src: str, line: int = 0) -> None:
+        """那一句里混了几个人的声音。找行的办法同 `set_speaker`。"""
+        rows = [row for row in self.rows if line and row.line == line]
+        if not rows:
+            key = (src or "").strip()
+            rows = [row for row in reversed(self.rows)
+                    if key and row.key == key and row.kind not in _LIVE and not row.crowd][:1]
+        for row in rows:
+            row.crowd = True
+            self._changed(row)
+
     def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None,
                  src_roman: str = "", inline: bool = False) -> None:
         """我自己说的一句：整句连译文一起进来，不参与配对（免得抢了对方那行的译文）。"""
@@ -492,13 +503,14 @@ class PinDelegate(QStyledItemDelegate):
         src, src_roman, dst, roman = row.shown()
         who = row.speaker if row.speaker and (row.mine or view.pin_style.show_speaker) else ""
         tag = lang_tag(row.src) if view.pin_style.show_lang else ""
-        head = f"{' '.join(x for x in (tag, who) if x)}  " if (tag or who) else ""
+        marks = [x for x in (tag, tr("多人") if row.crowd else "", who) if x]
+        head = f"{' '.join(marks)}  " if marks else ""
         if view.pin_style.color_text and row.speaker_color:
             color = row.speaker_color
         guess = row.guess if row.kind in _LIVE else ""
         text = head + src + guess + (" ▍" if row.kind in _LIVE else "")
         caret = (len(head + src + guess) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
-        name = (0, len(head), row.speaker_color) if head else None
+        name = (0, len(head), row.speaker_color or view.tokens.dim) if head else None
         dim = (len(head + src), len(guess), view.faint) if guess else None
         left = view.indent
         layout, h = _layout(text, font, width - left, view.line_h, caret, name, dim)
@@ -942,6 +954,9 @@ class PinWindow(QWidget):
 
     def set_speaker(self, src: str, label: str, color: str, line: int = 0) -> bool:
         return self.feed.set_speaker(src, label, color, line)
+
+    def set_crowd(self, src: str, line: int = 0) -> None:
+        self.feed.set_crowd(src, line)
 
     def set_provisional(self, label: str, color: str = "") -> None:
         self.feed.set_provisional(label, color)

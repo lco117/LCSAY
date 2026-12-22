@@ -1,0 +1,109 @@
+from __future__ import annotations
+
+import threading
+
+import numpy as np
+import pytest
+
+from lcsay import overlap, speaker_models
+from lcsay.settings import Settings
+
+FRAME = overlap.SEG_STEP / overlap.RATE
+
+
+def _frames(*parts):
+    """(类别, 秒) 一段段拼成逐帧类别。"""
+    return np.concatenate([np.full(round(s / FRAME) + 1, who) for who, s in parts])
+
+
+@pytest.mark.parametrize(("parts", "expected"), [
+    ([(1, 5.0)], False),
+    ([(1, 2.0), (0, 0.5), (1, 2.0)], False),
+    ([(1, 2.0), (4, 0.2), (1, 2.0)], False),        # 一声短促的「嗯」
+    ([(1, 2.0), (5, 0.5), (1, 2.0)], True),         # 抢话
+    ([(1, 2.0), (2, 0.3), (1, 2.0)], False),
+    ([(1, 2.0), (2, 0.8)], True),                   # 没叠着，但两个人的话并进了一句
+    ([(0, 3.0)], False),
+])
+def test_what_counts_as_several_people(parts, expected):
+    assert overlap.crowded(_frames(*parts)) is expected
+
+
+def _watch(monkeypatch, verdict):
+    monkeypatch.setattr(speaker_models, "segmentation_installed", lambda: True)
+    got: list = []
+    seen = threading.Event()
+
+    def emit(name, data):
+        got.append((name, data))
+        seen.set()
+
+    watch = overlap.OverlapWatch(emit)
+    monkeypatch.setattr(watch, "check", verdict)
+    return watch, got, seen
+
+
+def test_marks_the_line(monkeypatch):
+    watch, got, seen = _watch(monkeypatch, lambda audio: len(audio) > 10)
+    watch.submit(np.zeros(5, np.float32), "一个人", 1)
+    watch.submit(np.zeros(50, np.float32), "两个人", 2)
+    assert seen.wait(3)
+    watch.close()
+    assert got == [("speaker_overlap", {"src": "两个人", "line": 2})]
+
+
+def test_failure_stops_quietly(monkeypatch):
+    def boom(_audio):
+        raise RuntimeError("x")
+
+    watch, got, _seen = _watch(monkeypatch, boom)
+    watch.submit(np.zeros(5, np.float32), "a")
+    watch._thread.join(3)
+    watch.submit(np.zeros(5, np.float32), "b")
+    watch.close()
+    assert not got and watch._broken
+
+
+def test_without_model_nothing_starts(monkeypatch):
+    monkeypatch.setattr(speaker_models, "segmentation_installed", lambda: False)
+    watch = overlap.OverlapWatch(lambda *_: None)
+    watch.submit(np.zeros(5, np.float32), "a")
+    assert watch._thread is None
+    watch.close()
+
+
+def test_mark_shows_in_subtitle_without_speaker_names(qtbot):
+    from lcsay.i18n import tr
+    from lcsay.ui.pins import feed_pin
+    from lcsay.ui.subtitle import SubtitleStore
+
+    store = SubtitleStore()
+    for text in ("one", "two"):
+        feed_pin(store.feed, "speaker_source", {"text": text})
+    feed_pin(store.feed, "speaker_overlap", {"src": "two", "line": 0})
+    assert [row.crowd for row in store.feed.rows] == [False, True]
+    store.feed.rows[1].dst = "二"
+    entry = store.entries(True, 3, 6.0, show_name=False)[-1]
+    assert entry.speaker == tr("多人")
+
+
+def test_models_download_on_first_use_unless_declined(qtbot, monkeypatch):
+    from lcsay import turn_end
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.small_models import SmallModels
+
+    ready: list[str] = []
+    monkeypatch.setattr(turn_end, "installed", lambda: "turn" in ready)
+    monkeypatch.setattr(turn_end, "download", lambda _p, _c: ready.append("turn"))
+    monkeypatch.setattr(speaker_models, "segmentation_installed", lambda: "seg" in ready)
+    monkeypatch.setattr(speaker_models, "download_segmentation", lambda _p, _c: ready.append("seg"))
+    ctx = AppContext(Settings())
+    models = SmallModels(ctx, parent=ctx)
+    models.overlap.declined = True
+    ctx.bridge.engine_event.emit("speaker_state", {"on": True})
+    qtbot.waitUntil(lambda: not models.turn.busy and "turn" in ready, timeout=3000)
+    assert ready == ["turn"]                        # 按过中断的不再自己下
+    models.overlap.declined = False
+    ctx.settings.speaker_overlap_mark = False
+    models.overlap.ensure()
+    assert not models.overlap.busy                  # 开关关着也不下

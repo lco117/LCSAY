@@ -22,6 +22,7 @@ from ..outputs import (
     ChatboxSender,
     HistoryLog,
 )
+from ..overlap import OverlapWatch
 from ..partial import PartialTranslator
 from ..playback import Player
 from ..router import ChannelRouter
@@ -82,6 +83,7 @@ class EngineBase:
     _speaker_seg: StreamSegmenter | None
     _speaker_rolling: RollingStreamASR | None
     _live_speaker: LiveSpeaker | None
+    _overlap: OverlapWatch
     _speaker_show: bool
     _speaker_phase: str
     _speaker_device: str
@@ -162,6 +164,8 @@ class EngineBase:
         def _ensure_asr_queue(self) -> AsrQueue: ...
 
         def _record(self, channel: str, text: str, audio: np.ndarray | None) -> dict: ...
+
+        def mark_overlap(self, text: str, audio: np.ndarray | None, line: int) -> None: ...
 
         def feed_sentence(self, sentence: str, stt_ms: float | None = None,
                           channel: str = "mic", meta: dict | None = None) -> None: ...

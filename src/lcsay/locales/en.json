@@ -2218,5 +2218,9 @@
  "复制": "Copy",
  "听语气判断说完了没有（停下来想词时不切开）": "Judge by tone whether they've finished (no cut when they pause to think)",
  "停顿时先判断对方说完没有，没说完就继续等，最多等 3 秒。": "At a pause, first judge whether they've finished; if not, keep waiting, up to 3 seconds.",
- "打开时会下载一个约 8 MB 的模型，在本机运行，不联网。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句会晚最多 3 秒定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就关掉。": "Turning this on downloads a model of about 8 MB that runs on your PC, offline. It only works with on-device recognition while Live captions is on; Edge online recognition can't use it. The judgment isn't always right: if a finished sentence is taken as unfinished, it is finalized up to 3 seconds later, and if someone else replies meanwhile, both people's words may merge into one sentence. Accuracy drops in noisy rooms; turn it off if things feel slower."
+ "第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句会晚最多 3 秒定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就关掉。": "A model of about 8 MB is downloaded automatically the first time you use the speaker channel; it runs on your PC. It only works with on-device recognition while Live captions is on; Edge online recognition can't use it. The judgment isn't always right: if a finished sentence is taken as unfinished, it is finalized up to 3 seconds later, and if someone else replies meanwhile, both people's words may merge into one sentence. Accuracy drops in noisy rooms; turn it off if things feel slower.",
+ "多人": "Several voices",
+ "一句里有几个人的声音时标「多人」": "Mark sentences that contain several people's voices",
+ "有人插话、抢话时，提醒你这一句混了别人的话。": "When someone cuts in or talks over, this tells you the sentence contains someone else's words.",
+ "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "A small model of about 7 MB decides this on your PC. It extracts no voiceprints and saves no audio, and is separate from speaker identification. It only marks the sentence and does not split the two people's words; text where both talk at once may also be wrong."
 }
