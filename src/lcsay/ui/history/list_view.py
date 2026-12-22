@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import logging
 import math
+import threading
 import time
 from dataclasses import dataclass
 from html import escape
@@ -10,6 +12,7 @@ from html import escape
 from PySide6.QtCore import QEvent, QObject, QPoint, QSize, Qt, QTimer, Signal
 from PySide6.QtGui import QColor, QMouseEvent, QPainter, QResizeEvent
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -53,6 +56,8 @@ from .common import (
 )
 from .hub import Hub
 from .player import PlayButton
+
+log = logging.getLogger("ui.history")
 
 PAGE_SIZE = 40
 CONTENT_W = 1100              # 内容最宽这么多，窗口再宽就居中
@@ -176,6 +181,7 @@ class SessionList(QWidget):
     settings_requested = Signal()
     import_requested = Signal()
     export_requested = Signal(list)      # 要导出的会话 id；空表 = 全部
+    _loaded = Signal(object, object)     # 后台查好了：(查之前的 `_state`, 数据)
 
     def __init__(self, hub: Hub, parent: QWidget | None = None) -> None:
         super().__init__(parent)
@@ -183,6 +189,11 @@ class SessionList(QWidget):
         self.limit = PAGE_SIZE
         self.cards: dict[str, ClickFrame] = {}
         self._drawn: tuple | None = None            # 上次画列表时的 `_state`
+        self._loading = self._again = False         # 后台正在查；查的时候又有人要刷新
+        #: 会话 → (画它时的 `_look`, 卡片)
+        self._kept: dict[str, tuple[tuple, ClickFrame]] = {}
+        self._voices: dict[str, list] = {}          # 留着引用：`_look` 按对象比，不能被回收重用
+        self._loaded.connect(self._on_loaded)
         self.picking = False                        # 多选模式：点一下是勾选，不是打开
         self.picked: set[str] = set()
         self.columns = 0
@@ -469,6 +480,54 @@ class SessionList(QWidget):
         self._fill_people()
         self.render_list()
 
+    def refresh_soon(self) -> None:
+        """同 `refresh`，但不让界面等：先留着上次画的，后台查好了再换掉有变化的卡片。"""
+        if self._loading:
+            self._again = True
+            return
+        store = self.hub.store
+        state = self._state()
+        if store is None or self._drawn == state:
+            return
+        self._loading, self._again = True, False
+        query, limit = self._query(), self.limit
+
+        def work() -> None:
+            data: tuple | None = None
+            try:
+                sessions = store.sessions(**query)
+                for item in sessions[:limit]:       # 一场一场来：别长时间占着库挡住记句子
+                    store.add_details([item])
+                data = (sessions, store.audio_bytes())
+            except Exception as exc:  # noqa: BLE001 - 读不出来就留着原来的画面
+                log.warning("读会话列表失败：%s", exc)
+            try:
+                self._loaded.emit(state, data)
+            except RuntimeError:
+                pass                                # 窗口已经关了
+
+        threading.Thread(target=work, name="history-list", daemon=True).start()
+
+    def _on_loaded(self, state: object, data: object) -> None:
+        self._loading = False
+        now = self._state()
+        # 等的时候又记了新的句子没关系（下次再补）；换了筛选、已经画过更新的就不能用了
+        if (isinstance(state, tuple) and isinstance(data, tuple) and state[1:] == now[1:]
+                and (self._drawn is None or self._drawn[1:] != now[1:]
+                     or self._drawn[0] < state[0])
+                and QApplication.activePopupWidget() is None):
+            self._fill_people()
+            self.render_list(data, state)
+        if self._again:
+            self._again = False
+            self.refresh_soon()
+
+    def _query(self) -> dict:
+        return {"person": self.person.currentData() or None,
+                "since": since_ts(int(self.since.currentData() or 0)),
+                "search": self.search.text(), "favorite": self.favorite.isChecked(),
+                "detail": False}
+
     def _state(self) -> tuple:
         """决定列表长什么样的全部东西。"""
         store, journal, s = self.hub.store, self.hub.journal, self.hub.ctx.settings
@@ -480,21 +539,26 @@ class SessionList(QWidget):
                 s.history_max_gb, tuple(s.history_col_widths),
                 time.strftime("%Y%m%d%H"))      # 「今天」「N 天后清理」随时间变
 
-    def render_list(self) -> None:
+    def render_list(self, data: tuple | None = None, state: tuple | None = None) -> None:
+        """`data`：后台查好的 (会话, 录音总量)，`state` 是查之前的样子；不给就当场查。"""
         self._drawn = None
+        old, self._kept = self._kept, {}
+        for grid, cards in self._days:          # 卡片先拿出来：没变的原样放回去，不重做
+            for card in cards:
+                grid.removeWidget(card)
         clear_layout(self.list)
         self.cards, self._days, self.rows = {}, [], []
         self._grips, self._head = [], None
         store = self.hub.store
-        sessions = [] if store is None else store.sessions(
-            person=self.person.currentData() or None,
-            since=since_ts(int(self.since.currentData() or 0)),
-            search=self.search.text(), favorite=self.favorite.isChecked(), detail=False)
+        if data is not None:
+            sessions, used = data
+        else:
+            sessions = [] if store is None else store.sessions(**self._query())
+            if store is not None:
+                store.add_details(sessions[:self.limit])    # 只给摆出来的这几场算人物和时间轴
+            used = 0 if store is None else store.audio_bytes()
         shown = sessions[:self.limit]
-        if store is not None:
-            store.add_details(shown)        # 只给摆出来的这几场算人物和时间轴
         s = self.hub.ctx.settings
-        used = 0 if store is None else store.audio_bytes()
         self.filter_result.setText(tr("当前结果：<b>{n}</b> 个会话", n=len(sessions)))
         self.usage.setText(tr("{n} 场 · 录音 {used} / {cap}", n=len(sessions),
                               used=size_label(used), cap=f"{s.history_max_gb:g} GB"))
@@ -513,7 +577,11 @@ class SessionList(QWidget):
             if sessions:
                 self.list.addWidget(self._table(shown))
         else:
-            self._grids(shown)
+            self._grids(shown, old)
+        for sid, (_look, card) in old.items():
+            if sid not in self._kept or self._kept[sid][1] is not card:
+                card.hide()
+                card.deleteLater()
         if len(sessions) > self.limit:
             more = QPushButton(tr("显示更早的会话"), self)
             more.clicked.connect(self._more)
@@ -524,13 +592,20 @@ class SessionList(QWidget):
             self._picks_changed()
         self.columns = 0
         self._fit()
-        self._drawn = self._state()
+        self._drawn = state or self._state()
 
     def _more(self) -> None:
         self.limit += PAGE_SIZE
         self.render_list()
 
-    def _grids(self, sessions: list[dict]) -> None:
+    def _look(self, item: dict) -> tuple:
+        """卡片长什么样只取决于这些；汇总有缓存，没动过的会话拿到的是同一份对象。"""
+        plain = {k: v for k, v in item.items() if k not in ("voices", "sample", "_group")}
+        return (plain, id(item["voices"]), item["sample"], self._tags(item),
+                self.hub.ctx.tokens)
+
+    def _grids(self, sessions: list[dict],
+               old: dict[str, tuple[tuple, ClickFrame]]) -> None:
         if self.hub.ctx.settings.history_group_rooms:
             sessions = group_by_room(sessions)
         day = ""
@@ -546,7 +621,16 @@ class SessionList(QWidget):
                 grid.setSpacing(CARD_GAP)
                 self.list.addLayout(grid)
                 self._days.append((grid, []))
-            self._days[-1][1].append(self._card(item))
+            sid, look = item["id"], self._look(item)
+            found = old.get(sid)
+            if found is not None and found[0] == look:
+                card = self.cards[sid] = found[1]
+                self._mark(card, sid)
+            else:
+                card = self._card(item)
+            self._kept[sid] = (look, card)
+            self._voices[sid] = item["voices"]
+            self._days[-1][1].append(card)
 
     def _fit(self) -> None:
         """按现在的宽度摆：卡片决定一行几张，列表决定收不收次要的列。"""

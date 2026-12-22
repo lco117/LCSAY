@@ -70,6 +70,7 @@ def page(qtbot, tmp_path, monkeypatch):
     widget.resize(1000, 700)
     widget.show()
     widget.on_shown()
+    qtbot.waitUntil(lambda: sid in widget.sessions.cards, timeout=5000)      # 后台查好才画
     widget.sid, widget.pid, widget.lines = sid, pid, (mine, theirs, mixed)
     yield widget
     widget.bar.stop()
@@ -823,3 +824,19 @@ def test_list_column_widths_can_be_dragged_and_are_remembered(page, qtbot):
     assert isinstance(grip, ColumnGrip)
     grip.mouseDoubleClickEvent(None)                    # 双击恢复默认
     assert view.column_width(time_col) == COLUMNS[time_col][1]
+
+
+def test_showing_the_list_again_only_redraws_changed_cards(page, qtbot):
+    store = page.hub.store
+    other = store.new_session(1000.0)
+    store.add_line(other, "mic", "另一场", ts=1001.0, seconds=1.0)
+    page.on_shown()
+    assert other not in page.sessions.cards             # 不等查库：先留着上次画的
+    qtbot.waitUntil(lambda: other in page.sessions.cards, timeout=5000)
+    kept, changed = page.sessions.cards[page.sid], page.sessions.cards[other]
+    store.add_line(other, "mic", "又一句", ts=1003.0, seconds=1.0)
+    page.on_shown()
+    qtbot.waitUntil(lambda: page.sessions.cards[other] is not changed, timeout=5000)
+    assert page.sessions.cards[page.sid] is kept and kept.isVisible()
+    page.on_shown()
+    assert not page.sessions._loading                   # 没改动：连查都不查

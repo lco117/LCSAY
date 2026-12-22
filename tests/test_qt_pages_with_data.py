@@ -93,7 +93,7 @@ def test_history_pages_with_lines(qtbot, window, monkeypatch):
     person = journal.book()
     window.show_page_key("history")
     page = window.current_page
-    page.on_shown()
+    page.refresh()
     paint(window)
     page.open_session(journal.session)
     paint(window)
