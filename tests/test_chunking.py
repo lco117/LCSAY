@@ -167,12 +167,14 @@ def test_engine_preview_and_clipboard_follow_the_setting(tmp_path, monkeypatch):
     from lcsay.settings import Settings
 
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
-    for flipped, expected in ((False, "Hello (你好)"), (True, "你好 (Hello)")):
+    # 气泡默认直接接着；剪贴板照旧带空格
+    for flipped, bubble, clipboard in ((False, "Hello(你好)", "Hello (你好)"),
+                                       (True, "你好(Hello)", "你好 (Hello)")):
         settings = Settings(source_first=flipped, clipboard_mode="both")
         engine = Engine(lambda s=settings: s)
         try:
-            assert engine.preview_messages([("Hello", "你好")]) == [expected]
-            assert engine.clipboard_payload([("Hello", "你好")]) == expected
+            assert engine.preview_messages([("Hello", "你好")]) == [bubble]
+            assert engine.clipboard_payload([("Hello", "你好")]) == clipboard
         finally:
             engine.journal.close()
 

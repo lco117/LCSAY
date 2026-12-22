@@ -93,8 +93,8 @@ class FakeSender:
 
 @pytest.mark.parametrize("show_source, source_first, expected", [
     (False, False, "こんにちは"),
-    (True, False, "こんにちは (今天天气不错，我们)"),
-    (True, True, "今天天气不错，我们 (こんにちは)"),
+    (True, False, "こんにちは(今天天气不错，我们)"),
+    (True, True, "今天天气不错，我们(こんにちは)"),
 ])
 def test_chatbox_shows_the_half_translation_then_clears_it(tmp_path, monkeypatch, show_source,
                                                            source_first, expected):
