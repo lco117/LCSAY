@@ -389,6 +389,7 @@ class ModelDownloader:
         self._on_progress = on_progress
         # RLock：`start()` 持锁时会调用 `running`，普通 Lock 会在这里自锁死
         self._lock = threading.RLock()
+        self._save_lock = threading.Lock()      # 断点记录一次只让一路写，不然几路写花了
 
     # ---------- 对外 ----------
     @property
@@ -870,8 +871,10 @@ class ModelDownloader:
                     written[idx] = want
                     done.add(idx)
                     task.done_bytes = sum(written.values())
-                    snapshot = set(done)
-                self._save_done(side, total, count, snapshot)
+                with self._save_lock:
+                    with lock:
+                        snapshot = set(done)
+                    self._save_done(side, total, count, snapshot)
                 return
             last_error = RuntimeError(f"只收到 {got}/{want} 字节")
             time.sleep(0.5 * (attempt + 1))

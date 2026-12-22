@@ -106,6 +106,28 @@ def test_parallel_download_completes_and_verifies(server, patched, monkeypatch):
     assert downloader.task.to_dict()["percent"] == 100.0
 
 
+def test_progress_file_is_written_by_one_thread_at_a_time(server, patched, monkeypatch):
+    """几路同时写断点记录会把它写花：中断后读不出来，只能从头下。"""
+    monkeypatch.setattr(models, "MIRRORS", _mirror(server))
+    real, busy, overlaps, sizes = models.ModelDownloader._save_done, [], [], []
+
+    def save(self, side, total, count, done):
+        overlaps.append(len(busy))
+        busy.append(1)
+        time.sleep(0.01)
+        real(self, side, total, count, done)
+        sizes.append(len(self._load_done(side, total, count)))
+        busy.pop()
+
+    monkeypatch.setattr(models.ModelDownloader, "_save_done", save)
+    downloader = models.ModelDownloader()
+    downloader.start()
+    _wait(downloader)
+    assert downloader.task.phase == "done" and len(sizes) > 1
+    assert set(overlaps) == {0}
+    assert sizes == sorted(sizes) and sizes[-1] == len(models.chunk_ranges(len(PAYLOAD)))
+
+
 def test_resume_only_fetches_missing_chunks(server, patched, monkeypatch):
     monkeypatch.setattr(models, "MIRRORS", _mirror(server))
     edges = models.chunk_ranges(len(PAYLOAD), CHUNK)
