@@ -254,7 +254,8 @@ def test_rolling_config_follows_shared_settings():
 
 def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
     """两条通道的滚动解码参数是同一份：同一句话在两个窗口里出字一样快。
-    只有定稿静音各用各的（扬声器用「句界静音」，游戏语音的停顿习惯和人说话不同）。"""
+    只有定稿静音各用各的（扬声器用「句界静音」，游戏语音的停顿习惯和人说话不同），
+    还有找回被盖掉的话只在扬声器这边做。"""
     settings = Settings()
     settings.live_caption = True
     settings.caption_window_s = 9.0
@@ -268,6 +269,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
         expected = rolling_config(settings)
         assert engine._speaker_rolling.cfg.min_silence_ms == settings.speaker_vad_silence_ms
         expected.min_silence_ms = float(settings.speaker_vad_silence_ms)
+        expected.rescue_lost = True             # 几个人抢话只在这一路有
         assert engine._speaker_rolling.cfg == expected
         caption = CaptionService(engine)
         caption.begin(deliver=False)
