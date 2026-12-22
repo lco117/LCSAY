@@ -6,6 +6,7 @@ from PySide6.QtWidgets import QPushButton, QWidget
 
 from ...i18n import tr
 from ..context import AppContext
+from ..controllers import ensure_vr
 from ..forms import Card, FormBuilder
 from ..widgets.spot_grid import SpotGrid
 from ..widgets.vr_shortcuts_card import VrShortcutsCard
@@ -87,8 +88,7 @@ class VrPage(Page):
         self.body.addWidget(card)
         self.body.addStretch(1)
 
-        if ctx.vr is not None:
-            ctx.vr.changed.connect(self._refresh_state)
+        ensure_vr(ctx).changed.connect(self._refresh_state)
         self._refresh_state()
 
     def _form(self, card: Card) -> FormBuilder:

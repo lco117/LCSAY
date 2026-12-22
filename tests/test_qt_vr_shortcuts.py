@@ -9,7 +9,7 @@ from PySide6.QtCore import QPointF
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
-from lcsay.ui.controllers import ensure_controllers
+from lcsay.ui.controllers import ensure_controllers, ensure_vr
 from lcsay.ui.main_window import MainWindow
 from lcsay.ui.pages import page_index
 from lcsay.ui.widgets.zone_view import MOVE, ROTATE, SCALE, add
@@ -24,8 +24,9 @@ def ctx(qtbot, tmp_path, monkeypatch):
     set_language("zh")
     context = AppContext(Settings(theme="dark", ui_lang="zh", vr_ocr_enabled=True))
     ensure_controllers(context)
+    vr = ensure_vr(context)
     yield context
-    context.vr.close()
+    vr.close()
     set_language(previous)
 
 
