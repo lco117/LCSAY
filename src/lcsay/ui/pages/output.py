@@ -3,12 +3,15 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Signal
+from functools import partial
+
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
@@ -44,6 +47,15 @@ FORMATS = (
 )
 
 #: 译文和原文中间隔什么：(键, 按钮文字, 模板里的写法)
+#: 「插入变量」菜单：(分组, ((占位符, 名字), …))。看板的其它变量手打也能用
+VARIABLES = (
+    ("这句话", (("translation", "全部译文"), ("translation1", "第一种译文"),
+              ("translation2", "第二种译文"), ("original", "原文"),
+              ("reading", "译文读音"), ("original_reading", "原文读音"))),
+    ("常用", (("time", "当前时间"), ("song", "歌名"), ("artist", "歌手"), ("world", "世界名"),
+            ("players", "房间人数"), ("to_lang", "翻译成的语言"))),
+)
+
 SEPARATORS = (("newline", "换行", "\\n"), ("space", "空格", " "), ("none", "直接接着", ""))
 
 
@@ -107,11 +119,15 @@ class OutputPage(Page):
         self.template_edit.setTabChangesFocus(True)
         self.template_edit.finished.connect(self._on_template)
         form.add_row("气泡长这样", self.template_edit)
-        form.hint("{译文} {原文} 随便摆，可以加符号，回车换行。",
-                  more="比如「{原文} - {译文}」，或第一行「💬{译文}」、第二行「({原文})」。"
-                       "开着两种翻译语言时，{译文} 是两种一起（各占一行），"
-                       "{译文1} 只放第一种、{译文2} 只放第二种。"
-                       "某一块是空的（比如没有原文）时，它旁边的括号和连接符号会一起去掉。"
+        self.variable_button = QPushButton(tr("插入变量"), card)
+        self.variable_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # 别把输入框里的光标弄丢
+        self.variable_button.clicked.connect(self._open_variables)
+        form.add_row("", hbox(self.variable_button, -1))
+        form.hint("点「插入变量」挑内容，可以加符号，回车换行。",
+                  more="比如「{original} - {translation}」，"
+                       "或第一行「💬{translation}」、第二行「({original})」。"
+                       "某一项是空的时，它旁边的括号和连接符号会一起去掉。"
+                       "读音要先打开注音开关；开着两种翻译语言时气泡不带读音。"
                        "边说边翻时的临时气泡也按这个排。")
         self._build_chime(card, form)
         self._show_format()
@@ -242,10 +258,30 @@ class OutputPage(Page):
         self._show_format()
 
     # ---------- 气泡模板 ----------
+    def variables_menu(self) -> QMenu:
+        menu = QMenu(self)
+        for group, items in VARIABLES:
+            sub = menu.addMenu(tr(group))
+            for key, name in items:
+                action = sub.addAction(f"{tr(name)}  {{{key}}}")
+                action.triggered.connect(partial(self._insert_variable, key))
+        return menu
+
+    def _open_variables(self) -> None:
+        menu = self.variables_menu()
+        button = self.variable_button
+        menu.exec(button.mapToGlobal(QPoint(0, button.height())))
+        menu.deleteLater()
+
+    def _insert_variable(self, key: str, _checked: bool = False) -> None:
+        self.template_edit.insertPlainText("{" + key + "}")
+        self.template_edit.setFocus()
+        self._on_template()
+
     def _on_template(self) -> None:
         template = chunking.clean_template(self.template_edit.toPlainText())
         if not template:                      # 写坏了：退回原来的，免得气泡发空
-            self.ctx.flash(tr("至少要写一个 {译文} 或 {原文}"))
+            self.ctx.flash(tr("至少要写一个 {translation} 或 {original}"))
             self._show_format()
         elif template != self._active_template():
             self._apply_template(template)
@@ -257,11 +293,11 @@ class OutputPage(Page):
         translates = chunking.has_translation(template)
         changed: dict[str, object] = {"translate_enabled": translates}
         if translates:
-            changed["show_source"] = "{原文}" in template
-            if "{原文}" in template:
+            changed["show_source"] = "{original}" in template
+            if "{original}" in template:
                 first = min(template.index("{" + name + "}") for name in chunking.TRANSLATED
                             if "{" + name + "}" in template)
-                changed["source_first"] = template.index("{原文}") < first
+                changed["source_first"] = template.index("{original}") < first
         preview = {**{k: getattr(s, k) for k in ("translate_enabled", "show_source",
                                                   "source_first")}, **changed}
         same = template == chunking.preset_template(
@@ -388,9 +424,9 @@ class OutputPage(Page):
         template = self._active_template()
         paired = chunking.split_paired(template)
         separator = None
-        if template == "{原文}":
+        if template == "{original}":
             key = "original"
-        elif template == "{译文}":
+        elif template == "{translation}":
             key = "translation"
         elif paired is not None:
             key = "source_first" if paired[0] else "both"
@@ -407,9 +443,9 @@ class OutputPage(Page):
         self._show_separator_edit(paired is not None and chosen == "custom")
         if not self.separator_edit.hasFocus():
             self.separator_edit.setText(separator)
-        self.template_edit.blockSignals(True)
-        self.template_edit.setPlainText(template.replace("\\n", "\n"))
-        self.template_edit.blockSignals(False)
+        shown = template.replace("\\n", "\n")
+        if self.template_edit.toPlainText() != shown:     # 一样就别重写：光标会跳回开头
+            self.template_edit.setPlainText(shown)
 
     def _show_separator_edit(self, shown: bool) -> None:
         for widget in self._separator_widgets:

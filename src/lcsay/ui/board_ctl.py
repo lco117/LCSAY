@@ -6,7 +6,7 @@ import time
 
 from PySide6.QtCore import QObject, QTimer
 
-from .. import board
+from .. import board, chunking
 from ..board_sources import BoardSources
 from ..i18n import tr
 from ..settings import LANG_LABELS
@@ -96,7 +96,20 @@ class BoardController(QObject):
                            item["bar"], item["divider"])
 
     # ---------- 发送 ----------
+    def feed_bubble(self) -> None:
+        """气泡模板里用了看板变量（{time} {song} …）：把当下的值交给排版那边。"""
+        tokens = chunking.extra_tokens(self.ctx.settings.bubble_template)
+        found: dict[str, str] = {}
+        if tokens:
+            values = self.values()
+            for token in tokens:
+                text = board.render([token], values)
+                if text != token:                   # 不认识的占位符原样留着
+                    found[token[1:-1]] = "" if text == board.MISSING else text
+        chunking.set_extras(found)
+
     def tick(self) -> None:
+        self.feed_bubble()
         engine = self.ctx.engine
         s = self.ctx.settings
         item = self.current if s.board_enabled and s.osc_enabled and s.osc_board else None

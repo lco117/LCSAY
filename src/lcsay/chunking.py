@@ -107,12 +107,18 @@ class Inline(str):
 
 
 # ---------- 气泡模板 ----------
-# 一条气泡长什么样由模板定：{译文} {原文} 摆在哪、前后加什么符号、哪里换行（写 \n）。
+# 一条气泡长什么样由模板定：{translation} {original} 摆在哪、前后加什么符号、哪里换行（写 \n）。
 # 用户没写过自己的，就是上面那组按钮对应的预设；预设走原来的排版逻辑，一个字都不变。
-TEMPLATE_MAX = 80
-#: {译文} 是全部译文（双语时两行）；{译文1} {译文2} 只放第一种 / 第二种语言
-TRANSLATED = ("译文", "译文1", "译文2")
-HOLES = (*TRANSLATED, "原文", "注音", "原文注音")
+TEMPLATE_MAX = 160
+#: {translation} 是全部译文（双语时两行）；{translation1} {translation2} 只放第一种 / 第二种语言
+TRANSLATED = ("translation", "translation1", "translation2")
+HOLES = (*TRANSLATED, "original", "reading", "original_reading")
+#: 早期写法是中文占位符，读进来时换成现在的英文名
+_OLD_HOLES = {"译文": "translation", "译文1": "translation1", "译文2": "translation2",
+              "原文": "original", "注音": "reading", "原文注音": "original_reading"}
+_TOKEN = re.compile(r"\{[a-z_0-9]+(?::[^{}]*)?\}")
+#: 模板里的看板变量（{time} {song} …）现在的值，界面定时喂进来
+_extras: dict[str, str] = {}
 _OPENERS = "(（[【「『<《"
 _CLOSERS = ")）]】」』>》"
 _LOOSE = " \t-–—|/·→:：,，、"           # 某一块是空的时，它旁边悬着的连接符号一起去掉
@@ -132,25 +138,27 @@ def has_translation(template: str) -> bool:
 
 
 def _numbered() -> bool:
-    return "{译文1}" in _template or "{译文2}" in _template
+    return "{translation1}" in _template or "{translation2}" in _template
 
 
 def preset_template(translate: bool, show_source: bool, source_first: bool) -> str:
     """上面那组按钮对应的模板（输入框里默认显示的就是它）。"""
     if not translate:
-        return "{原文}"
+        return "{original}"
     if not show_source:
-        return "{译文}"
-    return "{原文} ({译文})" if source_first else "{译文} ({原文})"
+        return "{translation}"
+    return "{original} ({translation})" if source_first else "{translation} ({original})"
 
 
 #: 按钮能直接拼出来的两种排法：(原文在前, 模板)
-_PAIRED = ((False, r"\{译文\}(.*?)\(\{原文\}\)"), (True, r"\{原文\}(.*?)\(\{译文\}\)"))
+_PAIRED = ((False, r"\{translation\}(.*?)\(\{original\}\)"),
+           (True, r"\{original\}(.*?)\(\{translation\}\)"))
 
 
 def paired_template(source_first: bool, separator: str) -> str:
     """两段都发时的模板：前一段 + 分隔 + (后一段)。换行写成 \\n。"""
-    first, second = ("原文", "译文") if source_first else ("译文", "原文")
+    first, second = (("original", "translation") if source_first
+                     else ("translation", "original"))
     return f"{{{first}}}{separator}({{{second}}})"
 
 
@@ -165,8 +173,21 @@ def split_paired(template: str) -> tuple[bool, str] | None:
 
 def clean_template(text: object) -> str:
     """整理用户写的模板；译文和原文一个位置都没有的不算数（返回空）。"""
-    body = str(text or "").replace("\r", "").replace(NL, "\\n").strip()[:TEMPLATE_MAX]
-    return body if has_translation(body) or "{原文}" in body else ""
+    body = str(text or "").replace("\r", "").replace(NL, "\\n").strip()
+    for before, after in _OLD_HOLES.items():
+        body = body.replace("{" + before + "}", "{" + after + "}")
+    body = body[:TEMPLATE_MAX]
+    return body if has_translation(body) or "{original}" in body else ""
+
+
+def extra_tokens(template: str) -> list[str]:
+    """模板里不是这句话本身的占位符（看板变量）。"""
+    return [t for t in _TOKEN.findall(template) if t[1:-1] not in HOLES]
+
+
+def set_extras(values: dict[str, str]) -> None:
+    global _extras
+    _extras = dict(values)
 
 
 def set_template(text: object) -> None:
@@ -179,6 +200,8 @@ def template_overhead() -> int:
     if not _template:
         return 3
     rest = _template.replace("\\n", NL)
+    for name, value in _extras.items():
+        rest = rest.replace("{" + name + "}", value)
     for name in HOLES:
         rest = rest.replace("{" + name + "}", "")
     return max(0, len(rest))
@@ -188,7 +211,8 @@ def fill_template(template: str, values: dict[str, str]) -> str:
     """把值填进模板。某一块是空的，连它外面的括号和旁边的连接符号一起去掉。"""
     out = template.replace("\\n", NL)
     dropped = False
-    for name in HOLES:
+    values = {**_extras, **values}
+    for name in (*HOLES, *_extras):
         key = "{" + name + "}"
         if key not in out:
             continue
@@ -222,10 +246,12 @@ def format_pending(source: str, show_source: bool = True, source_first: bool = F
     if not _template:
         return source if source_first else f"({source})"
     out = _template.replace("\\n", NL)
-    for name in (*TRANSLATED, "注音", "原文注音"):
+    for name in (*TRANSLATED, "reading", "original_reading"):
         out = out.replace("{" + name + "}", "")
     out = re.sub(rf"[ \t]*[{re.escape(_OPENERS)}][ \t]*[{re.escape(_CLOSERS)}]", "", out)
-    out = out.replace("{原文}", source)
+    out = out.replace("{original}", source)
+    for name, value in _extras.items():
+        out = out.replace("{" + name + "}", value)
     return NL.join(line.strip() for line in out.split(NL) if line.strip())
 
 
@@ -234,15 +260,16 @@ def _from_template(translated: str, source: str, roman: str, source_roman: str) 
     if not has_translation(template):           # 只发原文：上游可能已经把重复的那份去掉了
         translated, source = "", source or translated
     first, _, second = translated.partition(NL)
-    values = {"译文": translated, "译文1": first, "译文2": second, "原文": source,
-              "注音": strip_tail_period(roman) if roman else "",
-              "原文注音": strip_tail_period(source_roman) if source_roman else ""}
+    values = {"translation": translated, "translation1": first,
+              "translation2": second, "original": source,
+              "reading": strip_tail_period(roman) if roman else "",
+              "original_reading": strip_tail_period(source_roman) if source_roman else ""}
     out = fill_template(template, values)
     extra = []                                   # 模板里没安排注音的位置：接在后面另起一行
-    if values["注音"] and "{注音}" not in template:
-        extra.append(values["注音"])
-    if values["原文注音"] and "{原文注音}" not in template:
-        extra.append(values["原文注音"])
+    if values["reading"] and "{reading}" not in template:
+        extra.append(values["reading"])
+    if values["original_reading"] and "{original_reading}" not in template:
+        extra.append(values["original_reading"])
     return NL.join([out, *extra]) if extra else out
 
 
@@ -282,7 +309,7 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     elif not source:
         out = translated
     elif NL in translated:
-        out = f"{translated}{NL}{source}"
+        out = f"{translated}{NL}({source})"
     else:
         out = f"{translated} ({source})"
     return f"{out}{NL}{below}" if below else out
@@ -408,7 +435,7 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
     if NL in translated:
         lines = translated.split(NL)
         if show_source:
-            lines = [source, *lines] if source_first else [*lines, source]
+            lines = [source, *lines] if source_first else [*lines, f"({source})"]
         return _split_lines(lines, limit)
 
     out: list[tuple[str, str]] = []

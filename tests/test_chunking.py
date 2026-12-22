@@ -179,7 +179,7 @@ def test_engine_preview_and_clipboard_follow_the_setting(tmp_path, monkeypatch):
 def test_original_only_template_keeps_the_sentence_after_paging():
     from lcsay import chunking
     try:
-        chunking.set_template("拉玛：{原文}")
+        chunking.set_template("拉玛：{original}")
         got = [m.text for m in chunking.build_messages([("你好", "你好"), ("在吗", "在吗")])]
         assert got == ["拉玛：你好\n拉玛：在吗"]
     finally:
@@ -197,7 +197,7 @@ def test_same_text_kept_when_translating():
 def test_template_can_place_each_language():
     from lcsay import chunking
     try:
-        chunking.set_template("{译文1}\\n[{译文2}]\\n({原文})")
+        chunking.set_template("{translation1}\\n[{translation2}]\\n({original})")
         assert chunking.format_pair("こんにちは\nHello", "你好") == "こんにちは\n[Hello]\n(你好)"
         assert chunking.format_pair("こんにちは", "你好") == "こんにちは\n(你好)"
     finally:
@@ -209,5 +209,21 @@ def test_paired_template_round_trip():
         for separator in ("\\n", " ", "", " / "):
             template = chunking.paired_template(source_first, separator)
             assert chunking.split_paired(template) == (source_first, separator)
-    assert chunking.split_paired("💬{译文} ({原文})") is None
-    assert chunking.split_paired("{译文}{原文}({原文})") is None
+    assert chunking.split_paired("💬{translation} ({original})") is None
+    assert chunking.split_paired("{translation}{original}({original})") is None
+
+
+def test_template_old_names_and_board_variables():
+    assert chunking.clean_template("{译文} / {原文}") == "{translation} / {original}"
+    assert chunking.extra_tokens("{translation} {time} ({song})") == ["{time}", "{song}"]
+    try:
+        chunking.set_template("{translation} {time} ({song})")
+        chunking.set_extras({"time": "12:00", "song": ""})
+        assert format_pair("Hola", "你好") == "Hola 12:00"
+    finally:
+        chunking.set_template("")
+        chunking.set_extras({})
+
+
+def test_two_translations_keep_source_in_brackets():
+    assert format_pair("こんにちは\nHello", "你好") == "こんにちは\nHello\n(你好)"

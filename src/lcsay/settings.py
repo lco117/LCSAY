@@ -909,7 +909,7 @@ class Settings:
     chunk_limit: int = 144               # chatbox 单条字符上限（VRChat 硬限 144）
     osc_prefix: str = ""                 # 旧版的前缀：迁移时并进 bubble_template 后清空
     osc_suffix: str = ""                 # 旧版的后缀：同上
-    bubble_template: str = ""            # 自定义气泡模板，{译文} {原文}…；空 = 按上面的按钮
+    bubble_template: str = ""            # 自定义气泡模板（{translation} 等）；空 = 按上面的按钮
     bubble_custom: str = ""              # 上次手写的模板，点「自定义」时拿回来
     bubble_separator: str = " "          # 译文和原文中间隔什么（换行写 \\n）
     bubble_custom_sep: str = " | "       # 分隔选「自定义」时用的符号
