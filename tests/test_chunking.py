@@ -225,5 +225,16 @@ def test_template_old_names_and_board_variables():
         chunking.set_extras({})
 
 
+def test_two_translations_carry_their_own_readings():
+    readings = chunking.PerLine(["konnichiwa", ""])
+    assert format_pair("こんにちは\nHello", "你好", roman=readings) == (
+        "こんにちは\nkonnichiwa\nHello\n(你好)")
+    inline = chunking.InlinePerLine(["konnichiwa", ""])
+    assert format_pair("こんにちは\nHello", "你好", roman=inline) == (
+        "こんにちは [konnichiwa]\nHello\n(你好)")
+    assert format_pair("こんにちは\nHello", "你好", roman=readings,
+                       template="{reading1}|{reading2}\\n{translation2}") == "konnichiwa\nHello"
+
+
 def test_two_translations_keep_source_in_brackets():
     assert format_pair("こんにちは\nHello", "你好") == "こんにちは\nHello\n(你好)"

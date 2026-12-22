@@ -443,7 +443,7 @@ The **Readings** page, under "Display & send":
 
 - **Each place has its own switch, all off by default**: pinyin for Chinese translations in the bubble and in
   the speaker window; Japanese readings for translations in the bubble and speaker window, and for Japanese
-  spoken by others. No readings while the bubble is bilingual.
+  spoken by others. A bilingual bubble gives each translation its own reading.
 - **Layout**: readings go on their own line by default ("translation / reading / (original)"), or on the same
   line as "translation [reading] (original)".
 - **Chinese** gets pinyin. Fix a wrong reading in the corrections box, one per line: `重庆=chóng qìng`.

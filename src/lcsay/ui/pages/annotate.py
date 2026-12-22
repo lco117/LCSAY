@@ -94,7 +94,7 @@ class AnnotatePage(Page):
         self.result = QLabel("", card)
         self.result.setWordWrap(True)
         form.add_row("显示成", self.result)
-        form.hint("气泡开着双语时不加注音；气泡的原话注音要气泡里带原话才看得到。")
+        form.hint("气泡的原话注音要气泡里带原话才看得到。")
         self.body.addWidget(card)
         self.body.addStretch(1)
 

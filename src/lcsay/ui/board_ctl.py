@@ -99,14 +99,17 @@ class BoardController(QObject):
     def feed_bubble(self) -> None:
         """气泡模板里用了看板变量（{time} {song} …）：把当下的值交给排版那边。"""
         tokens = chunking.extra_tokens(self.ctx.settings.bubble_template)
+        chunking.set_extras(self.bubble_values(tokens) if tokens else {})
+
+    def bubble_values(self, tokens: list[str]) -> dict[str, str]:
+        """这些占位符现在各是什么；取不到的是空串，不认识的不给。"""
+        values = self.values()
         found: dict[str, str] = {}
-        if tokens:
-            values = self.values()
-            for token in tokens:
-                text = board.render([token], values)
-                if text != token:                   # 不认识的占位符原样留着
-                    found[token[1:-1]] = "" if text == board.MISSING else text
-        chunking.set_extras(found)
+        for token in tokens:
+            text = board.render([token], values)
+            if text != token:                       # 不认识的占位符原样留着
+                found[token[1:-1]] = "" if text == board.MISSING else text
+        return found
 
     def tick(self) -> None:
         self.feed_bubble()

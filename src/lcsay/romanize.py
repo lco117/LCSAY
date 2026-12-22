@@ -14,7 +14,7 @@ import threading
 from collections.abc import Callable
 
 from . import furigana, ja_dict
-from .chunking import Inline
+from .chunking import Inline, InlinePerLine, PerLine
 from .paths import asset_path
 from .zhconv import base_lang, has_kana_or_hangul, to_simplified
 
@@ -224,11 +224,14 @@ def _layout(cfg: object, annotate: Callable[[str], str]) -> Callable[[str], str]
 def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
     """这一路要不要带注音：输出是中文（拼音）或日语（读音）且对应开关打开。屏幕文字不带。
 
-    气泡双语时麦克风这路不注音：两种译文加拼音，144 字的气泡放不下。
+    气泡双语时两行译文各按自己的语言注，放不下的部分照常分页。
     """
-    if channel == "mic" and (str(getattr(cfg, "second_target", "") or "")
-                             or not getattr(cfg, "translate_enabled", True)):
-        return None                             # 不翻译时发的是原话，不按目标语言注音
+    if channel == "mic":
+        if not getattr(cfg, "translate_enabled", True):
+            return None                         # 不翻译时发的是原话，不按目标语言注音
+        second = str(getattr(cfg, "second_target", "") or "")
+        if second:
+            return _both(cfg, second)
     target = {"mic": "target_lang", "speaker": "speaker_target_lang"}.get(channel)
     if target is None:
         return None
@@ -241,6 +244,27 @@ def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
         return _layout(cfg, japanese) if japanese else None
     overrides = str(getattr(cfg, "pinyin_overrides", "") or "")
     return _layout(cfg, lambda text: to_pinyin(text, overrides))
+
+
+def _both(cfg: object, second: str) -> Callable[[str], str] | None:
+    """气泡两种译文：第一行按第一种语言注，第二行按第二种。"""
+    parts: list[Callable[[str], str] | None] = []
+    for code in (str(getattr(cfg, "target_lang", "") or ""), second):
+        view = copy.copy(cfg)
+        view.second_lang_enabled = False                        # type: ignore[attr-defined]
+        view.annotate_inline = False                            # type: ignore[attr-defined]
+        view.target_lang = code                                 # type: ignore[attr-defined]
+        parts.append(for_channel(view, "mic"))
+    if not any(parts):
+        return None
+    kind = InlinePerLine if getattr(cfg, "annotate_inline", False) else PerLine
+
+    def annotate(text: str) -> str:
+        found = [part(line) if part else ""
+                 for part, line in zip(parts, text.split("\n"), strict=False)]
+        return kind(found) if any(found) else ""
+
+    return annotate
 
 
 def _japanese(cfg: object) -> Callable[[str], str] | None:
@@ -298,9 +322,7 @@ def for_window_mine(cfg: object, src: str, dst: str) -> tuple[str, str, bool]:
 
 
 def for_spoken(cfg: object) -> Callable[[str], str] | None:
-    """气泡里我的原话要不要注音。气泡双语时不带（放不下）。"""
-    if str(getattr(cfg, "second_target", "") or ""):
-        return None
+    """气泡里我的原话要不要注音。"""
     if not (getattr(cfg, "pinyin_source_enabled", False)
             or getattr(cfg, "ja_bubble_source_enabled", False)):
         return None

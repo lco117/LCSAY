@@ -29,6 +29,7 @@ from ...ui_common import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import VolumeButton, fill_output_combo, output_combo
+from ..widgets.bubble_preview import BubblePreview
 from ..widgets.cable_button import ensure_cable
 from ..widgets.controls import Combo, HelpDot, ToggleSwitch
 from ..widgets.local_api_card import LocalApiCard
@@ -50,7 +51,8 @@ FORMATS = (
 VARIABLES = (
     ("这句话", (("translation", "全部译文"), ("translation1", "第一种译文"),
               ("translation2", "第二种译文"), ("original", "原文"),
-              ("reading", "译文读音"), ("original_reading", "原文读音"))),
+              ("reading", "译文读音"), ("reading1", "第一种读音"),
+              ("reading2", "第二种读音"), ("original_reading", "原文读音"))),
     ("常用", (("time", "当前时间"), ("song", "歌名"), ("artist", "歌手"), ("world", "世界名"),
             ("players", "房间人数"), ("to_lang", "翻译成的语言"))),
 )
@@ -107,23 +109,31 @@ class OutputPage(Page):
         self.separator_row.picked.connect(self._on_separator)
         form.add_row("中间怎么隔", self.separator_row)
         self.template_edit = TemplateEdit(card)
-        self.template_edit.setFixedHeight(96)                 # 能放三四行
+        self.template_edit.setMinimumHeight(96)               # 和右边的预览一样高
         self.template_edit.setTabChangesFocus(True)
         self.template_edit.finished.connect(self._on_template)
         self.template_edit.textChanged.connect(self._on_typing)    # 按钮边打边跟着变
-        form.add_row("气泡长这样", self.template_edit)
         self.variable_button = QPushButton(tr("插入变量"), card)
         self.variable_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # 别把输入框里的光标弄丢
         self.variable_button.clicked.connect(self._open_variables)
-        form.add_row("", hbox(self.variable_button, -1))
+        self.preview = BubblePreview(self.ctx, card)
+        left = QVBoxLayout()
+        left.addWidget(self.template_edit, 1)
+        left.addLayout(hbox(self.variable_button, -1))
+        both = QHBoxLayout()
+        both.setSpacing(12)
+        both.addLayout(left, 1)
+        both.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignTop)
+        form.add_row("气泡长这样", both)
         form.hint("点「插入变量」挑内容，可以加符号，回车换行。",
                   more="比如「{original} - {translation}」，"
                        "或第一行「💬{translation}」、第二行「({original})」。"
                        "某一项是空的时，它旁边的括号和连接符号会一起去掉。"
-                       "读音要先打开注音开关；开着两种翻译语言时气泡不带读音。"
+                       "读音要先打开注音开关。"
                        "边说边翻时的临时气泡也按这个排。")
         self._build_chime(card, form)
         self._show_format()
+        self.preview.follow_settings()
         self.ctx.scene_applied.connect(self._show_format)
         self.body.addWidget(card)
 
@@ -407,13 +417,16 @@ class OutputPage(Page):
     def _show_format(self) -> None:
         template = self._active_template()
         self._show_buttons(template)
+        self.preview.set_template(template)
         shown = template.replace("\\n", "\n")
         if self.template_edit.toPlainText() != shown:     # 一样就别重写：光标会跳回开头
             self.template_edit.setPlainText(shown)
 
     def _on_typing(self) -> None:
         """还在打字：只让按钮跟着变，离开输入框才存。"""
-        self._show_buttons(chunking.clean_template(self.template_edit.toPlainText()))
+        template = chunking.clean_template(self.template_edit.toPlainText())
+        self._show_buttons(template)
+        self.preview.set_template(template)
 
     def _show_buttons(self, template: str) -> None:
         paired = chunking.split_paired(template)
@@ -436,7 +449,8 @@ class OutputPage(Page):
         self.separator_row.setEnabled(not single)
 
     def on_shown(self) -> None:
-        self._show_format()                                 # 双语开关改了，预览跟上
+        self._show_format()
+        self.preview.follow_settings()                      # 语言、注音开关改了，预览跟上
         fill_output_combo(self.ctx, self.output_device)     # 插拔过设备也跟上
         self._show_chime()
         self._fill_relay()                                  # 新开的软件也出现在列表里
