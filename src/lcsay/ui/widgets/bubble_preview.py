@@ -9,10 +9,9 @@ import copy
 import logging
 import threading
 
-from PySide6.QtCore import Qt, Signal
+from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QCheckBox,
-    QFrame,
     QGridLayout,
     QHBoxLayout,
     QLabel,
@@ -24,6 +23,7 @@ from ... import chunking, ja_dict, romanize
 from ...i18n import tr
 from ...settings import LANG_LABELS
 from ..context import AppContext
+from .chatbox import ChatboxBubble
 from .controls import Combo
 
 log = logging.getLogger("lcsay.ui.preview")
@@ -45,6 +45,26 @@ STAND_INS = {"song": "夜に駆ける", "artist": "YOASOBI", "album": "THE BOOK"
 PANEL_W = 300
 
 
+class SmallBubble(ChatboxBubble):
+    """和气泡看板那只一个样子，小一号，只看不改。"""
+
+    box_h, box_max_w, fonts = 170, PANEL_W, (16, 15, 14, 13, 12, 11, 10, 9, 8)
+
+    raw = 0                              # 没截断时的字数：超出 144 的部分发不出去
+
+    def show_text(self, text: str) -> None:
+        self.raw = len(text)
+        self.state.message = (text, 1, 1, "") if text else None
+        self._sync()
+        self.update()
+
+    def count_of(self, view) -> int:
+        return self.raw if view.text else 0
+
+    def _clickable(self, point) -> bool:
+        return False
+
+
 class BubblePreview(QWidget):
     warmed = Signal()
 
@@ -58,27 +78,8 @@ class BubblePreview(QWidget):
         box.setContentsMargins(0, 0, 0, 0)
         box.setSpacing(6)
 
-        stage = QFrame(self)
-        stage.setObjectName("bubbleStage")
-        stage.setStyleSheet(
-            "#bubbleStage { border-radius: 10px; background: qlineargradient(x1:0, y1:0, x2:0, "
-            "y2:1, stop:0 #5a7aa8, stop:1 #2b3548); }")
-        stage.setMinimumHeight(120)
-        inner = QVBoxLayout(stage)
-        self.bubble = QLabel(stage)
-        self.bubble.setWordWrap(True)
-        self.bubble.setTextFormat(Qt.TextFormat.PlainText)
-        self.bubble.setAlignment(Qt.AlignmentFlag.AlignCenter)
-        self.bubble.setFixedWidth(PANEL_W - 50)
-        self.bubble.setStyleSheet("background: #ffffff; color: #111111; border-radius: 12px;"
-                                  " padding: 7px 10px;")
-        self.count = QLabel(stage)
-        self.count.setStyleSheet("color: #dbe4ee; background: transparent;")
-        inner.addStretch(1)
-        inner.addWidget(self.bubble, 0, Qt.AlignmentFlag.AlignHCenter)
-        inner.addStretch(1)
-        inner.addWidget(self.count, 0, Qt.AlignmentFlag.AlignRight)
-        box.addWidget(stage)
+        self.bubble = SmallBubble("—", self)
+        box.addWidget(self.bubble)
 
         grid = QGridLayout()
         grid.setHorizontalSpacing(8)
@@ -204,9 +205,7 @@ class BubblePreview(QWidget):
         except Exception as exc:  # noqa: BLE001 - 预览出错不能影响页面
             log.info("气泡预览失败：%s", exc)
             text = ""
-        self.bubble.setText(text or "—")
-        self.bubble.adjustSize()
-        self.count.setText(f"{len(text)} / 144")
+        self.bubble.show_text(text)
         japanese = "ja" in (self.source.currentData(), self.first.currentData(),
                             self.second.currentData())
         wanted = self.reading.isChecked() or self.source_reading.isChecked()

@@ -109,7 +109,7 @@ class OutputPage(Page):
         self.separator_row.picked.connect(self._on_separator)
         form.add_row("中间怎么隔", self.separator_row)
         self.template_edit = TemplateEdit(card)
-        self.template_edit.setMinimumHeight(96)               # 和右边的预览一样高
+        self.template_edit.setFixedHeight(160)
         self.template_edit.setTabChangesFocus(True)
         self.template_edit.finished.connect(self._on_template)
         self.template_edit.textChanged.connect(self._on_typing)    # 按钮边打边跟着变
@@ -118,8 +118,9 @@ class OutputPage(Page):
         self.variable_button.clicked.connect(self._open_variables)
         self.preview = BubblePreview(self.ctx, card)
         left = QVBoxLayout()
-        left.addWidget(self.template_edit, 1)
+        left.addWidget(self.template_edit)
         left.addLayout(hbox(self.variable_button, -1))
+        left.addStretch(1)
         both = QHBoxLayout()
         both.setSpacing(12)
         both.addLayout(left, 1)
