@@ -30,7 +30,12 @@ if str(SRC) not in sys.path:
 @pytest.fixture(autouse=True)
 def _plain_bubble_rules():
     """气泡排版的开关是全局的：引擎用例设过的，别带进下一个用例。"""
+    _reset_bubble_rules()          # 用例开始前也复位：上一个引擎收尾时还可能设过一次
     yield
+    _reset_bubble_rules()
+
+
+def _reset_bubble_rules() -> None:
     chunking = sys.modules.get("lcsay.chunking")
     if chunking is not None:
         chunking.set_keep_same(False)

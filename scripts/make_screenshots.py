@@ -278,7 +278,7 @@ def _release(lang: str):
     from lcsay.update import Asset, ReleaseInfo
 
     asset = Asset("LCSAY-win64.zip", 55 * 1024 * 1024, "https://example.invalid/pkg.zip")
-    return ReleaseInfo("v1.6.3", "1.6.3", "v1.6.3", NOTES.get(lang, NOTES["en"]), "",
+    return ReleaseInfo("v1.6.5", "1.6.5", "v1.6.5", NOTES.get(lang, NOTES["en"]), "",
                        "https://github.com/lco117/LCSAY/releases", zip_asset=asset)
 
 
