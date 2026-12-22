@@ -530,6 +530,11 @@ def test_source_column_widens_for_names(qtbot, ctx):
     assert page.table.isColumnHidden(TTS_COLUMN)                # 一条朗读都没有
     ctx.bridge.engine_event.emit("speaker_label", {"line": 7, "name": "小雪"})
     assert page.table.columnWidth(SOURCE_COLUMN) > narrow       # 要写人名了，放宽
+    # 名字和朗读耗时都是后到的：得补到已经在表格里的那一行上
+    ctx.bridge.engine_event.emit("tts_timed", {"line": 7, "ms": 320})
+    assert page.model.rows[0] is ctx.session.items[0]
+    cells = [page.model.data(page.model.index(0, column)) for column in (SOURCE_COLUMN, TTS_COLUMN)]
+    assert cells == ["扬声器 · 小雪", "320 ms"]
     win.allow_close()
 
 

@@ -141,6 +141,8 @@ class MainWindow(FramelessWindow):
         self.setWindowTitle(f"{tr(APP_TITLE)} v{__version__}")
         self.setMinimumSize(*MIN_SIZE)
         self._allow_close = False
+        #: 新手引导开着：它自己管翻页和 Esc，设置搜索、换页快捷键先停用
+        self.guided = False
 
         icon = QPixmap(str(asset_path("lcsay.png")))
         if not icon.isNull():
@@ -354,10 +356,14 @@ class MainWindow(FramelessWindow):
     def toggle_finder(self) -> None:
         if self.finder.isVisible():
             self.finder.close_finder()
-        elif not self.host.active:              # 有对话框开着时不盖上去
+        elif not self._busy_above():
             _blur_input(self)
             self.finder.open_with(self._entries())
             self._fill_finder()
+
+    def _busy_above(self) -> bool:
+        """有对话框或新手引导开着：搜索层不盖上去，也不换页。"""
+        return self.host.active or self.guided
 
     def _entries(self) -> list[Entry]:
         """搜索目录：全部页面，加上建好的设置页里的每一项。"""
@@ -390,7 +396,7 @@ class MainWindow(FramelessWindow):
 
     def find_here(self) -> None:
         """Ctrl+F：这一页自己有搜索框就用它，否则搜设置。"""
-        if self.host.active or self.finder.isVisible():
+        if self._busy_above() or self.finder.isVisible():
             return
         box = self.current_page.search_box()
         if box is None:
@@ -400,7 +406,7 @@ class MainWindow(FramelessWindow):
         box.selectAll()
 
     def step_page(self, step: int) -> None:
-        if not self.host.active and not self.finder.isVisible():
+        if not self._busy_above() and not self.finder.isVisible():
             self.show_page((self.stack.currentIndex() + step) % len(self.pages))
 
     def warm_pages(self, index: int = 0) -> None:

@@ -152,6 +152,7 @@ class Wizard(QObject):
         """（重）画当前这一步。换界面语言之后再调一次。"""
         if self._closed or not self.steps:
             return
+        self.window.guided = True               # 引导开着：先不让搜索和换页快捷键插进来
         step = self.steps[self.index]
         self._goto(step)
         self._drop_card()
@@ -168,6 +169,7 @@ class Wizard(QObject):
         if self._closed:
             return
         self._closed = True
+        self.window.guided = False
         self._settle_languages()
         self._follow.stop()
         self._settle.stop()

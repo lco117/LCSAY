@@ -33,6 +33,9 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+Z` | Stop all sound effects that are playing |
 | `Shift+Alt+S` | Switch to the next scene (taken only once a scene is saved) |
 
+Inside the LCSAY window there are a few fixed shortcuts as well (they are not global): `Ctrl+K` searches settings,
+`Ctrl+F` searches the current page, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch pages.
+
 To change it: "General & about" → press **Capture** next to the hotkey, hit the combination you want
 (a lone Esc cancels), then press **Apply hotkey**. If another program already owns it, the
 line below says who - e.g. "Hotkey Ctrl+Alt+A is taken by QQ - pick another combination."
@@ -185,11 +188,20 @@ translation.
 
 - Click selects a row (Ctrl+C copies it); double-click expands its details (original, translation, pinyin, the exact chatbox payload);
   double-click again or press Esc to close
+- Right-click to copy just the original, just the translation, or both (multi-select works); for your own lines,
+  "Send this again" translates and sends them again with the current settings
+- In a narrow window the text columns keep their width and the timing columns fold away
 - The search box filters on original or translation (display only; the footer still reports the
   true total)
 - Select rows and press **Ctrl+C** to copy original / translation
 - "Export CSV" for spreadsheets, "Export SRT" for editing software; both export exactly the rows
   your filter is showing
+
+### Finding a setting
+
+Press `Ctrl+K` or click the search box in the title bar, type a few letters and press Enter: LCSAY jumps to that
+setting and outlines it. Names, descriptions and drop-down options are all searchable. If the setting is hidden right
+now (for example it belongs to a translation engine you haven't picked), you are told to turn on the related option first.
 
 ### UI and themes
 

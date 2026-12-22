@@ -103,6 +103,22 @@ def test_does_not_cover_a_dialog(win):
     assert not win.finder.isVisible()
 
 
+def test_waits_for_the_first_run_guide(win):
+    """引导自己管翻页和 Esc：这时弹出搜索，按 Esc 会把引导一起关掉。"""
+    from lcsay.ui.dialogs.wizard import Wizard
+
+    guide = Wizard(win.ctx, win)
+    guide.render()
+    before = win.stack.currentIndex()
+    win.toggle_finder()
+    win.find_here()
+    win.step_page(1)
+    assert not win.finder.isVisible() and win.stack.currentIndex() == before
+    guide.close()
+    win.toggle_finder()
+    assert win.finder.isVisible()
+
+
 def test_ctrl_f_prefers_the_page_search_box(win, monkeypatch):
     asked: list[str] = []
     box = win.current_page.search
