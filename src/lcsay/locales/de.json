@@ -2223,5 +2223,14 @@
  "多人": "Mehrere",
  "一句里有几个人的声音时标「多人」": "Sätze mit mehreren Stimmen kennzeichnen",
  "有人插话、抢话时，提醒你这一句混了别人的话。": "Wenn jemand dazwischenredet, zeigt dies, dass der Satz auch Worte anderer enthält.",
- "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Ein kleines Modell von etwa 7 MB entscheidet das auf Ihrem PC. Es erstellt keine Stimmabdrücke, speichert keinen Ton und ist unabhängig von der Sprechererkennung. Der Satz wird nur gekennzeichnet, nicht nach Personen getrennt; wo beide gleichzeitig sprechen, kann auch der Text falsch sein."
+ "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Ein kleines Modell von etwa 7 MB entscheidet das auf Ihrem PC. Es erstellt keine Stimmabdrücke, speichert keinen Ton und ist unabhängig von der Sprechererkennung. Der Satz wird nur gekennzeichnet, nicht nach Personen getrennt; wo beide gleichzeitig sprechen, kann auch der Text falsch sein.",
+ "搜索设置": "Einstellungen suchen",
+ "搜索设置和页面": "Einstellungen und Seiten suchen",
+ "没有找到「{query}」": "Nichts gefunden für „{query}“",
+ "「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项": "„{name}“ ist gerade ausgeblendet. Aktiviere zuerst den zugehörigen Schalter oder die Option auf dieser Seite",
+ "没有匹配的句子": "Keine passenden Sätze",
+ "还没有内容：说话或打字之后，原文和译文会列在这里": "Noch nichts da. Sprich oder tippe, dann erscheinen Original und Übersetzung hier",
+ "再发一次这句": "Diesen Satz erneut senden",
+ "查看详情": "Details anzeigen",
+ "已复制 {n} 行": "{n} Zeilen kopiert"
 }

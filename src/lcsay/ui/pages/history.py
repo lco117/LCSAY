@@ -5,6 +5,7 @@ from __future__ import annotations
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
+    QLineEdit,
     QProgressDialog,
     QStackedWidget,
     QVBoxLayout,
@@ -64,6 +65,12 @@ class HistoryPage(Page):
         self._later.setInterval(REFRESH_MS)
         self._later.timeout.connect(self._auto_refresh)
         ctx.bridge.engine_event.connect(self._on_engine_event)
+
+    def search_box(self) -> QLineEdit | None:
+        view = self.stack.currentWidget()
+        if view is self.chat:
+            return self.chat.search
+        return self.sessions.search if view is self.sessions else None
 
     def _show(self, view: QWidget) -> None:
         self.stack.setCurrentWidget(view)

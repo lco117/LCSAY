@@ -2223,5 +2223,14 @@
  "多人": "Several voices",
  "一句里有几个人的声音时标「多人」": "Mark sentences that contain several people's voices",
  "有人插话、抢话时，提醒你这一句混了别人的话。": "When someone cuts in or talks over, this tells you the sentence contains someone else's words.",
- "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "A small model of about 7 MB decides this on your PC. It extracts no voiceprints and saves no audio, and is separate from speaker identification. It only marks the sentence and does not split the two people's words; text where both talk at once may also be wrong."
+ "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "A small model of about 7 MB decides this on your PC. It extracts no voiceprints and saves no audio, and is separate from speaker identification. It only marks the sentence and does not split the two people's words; text where both talk at once may also be wrong.",
+ "搜索设置": "Search settings",
+ "搜索设置和页面": "Search settings and pages",
+ "没有找到「{query}」": "Nothing found for “{query}”",
+ "「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项": "“{name}” is hidden right now. Turn on the related switch or option on this page first",
+ "没有匹配的句子": "No matching sentences",
+ "还没有内容：说话或打字之后，原文和译文会列在这里": "Nothing here yet. Speak or type, and the original and translation will be listed here",
+ "再发一次这句": "Send this again",
+ "查看详情": "Show details",
+ "已复制 {n} 行": "Copied {n} rows"
 }

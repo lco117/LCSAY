@@ -2223,5 +2223,14 @@
  "多人": "Varios",
  "一句里有几个人的声音时标「多人」": "Marcar las frases con voces de varias personas",
  "有人插话、抢话时，提醒你这一句混了别人的话。": "Cuando alguien interrumpe o habla a la vez, avisa de que la frase incluye palabras de otra persona.",
- "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Un modelo pequeño de unos 7 MB lo decide en tu PC. No extrae huellas de voz ni guarda audio, y es independiente de la identificación de hablantes. Solo marca la frase, no separa lo que dice cada uno; donde hablan a la vez, el texto también puede ser incorrecto."
+ "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Un modelo pequeño de unos 7 MB lo decide en tu PC. No extrae huellas de voz ni guarda audio, y es independiente de la identificación de hablantes. Solo marca la frase, no separa lo que dice cada uno; donde hablan a la vez, el texto también puede ser incorrecto.",
+ "搜索设置": "Buscar ajustes",
+ "搜索设置和页面": "Buscar ajustes y páginas",
+ "没有找到「{query}」": "No se encontró «{query}»",
+ "「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项": "«{name}» no se muestra ahora. Activa antes el interruptor u opción relacionada en esta página",
+ "没有匹配的句子": "No hay frases que coincidan",
+ "还没有内容：说话或打字之后，原文和译文会列在这里": "Aún no hay nada. Habla o escribe y aquí aparecerán el original y la traducción",
+ "再发一次这句": "Enviar esta frase otra vez",
+ "查看详情": "Ver detalles",
+ "已复制 {n} 行": "{n} filas copiadas"
 }

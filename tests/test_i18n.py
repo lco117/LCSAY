@@ -36,7 +36,7 @@ def test_invalid_language_normalises_to_default():
 
 def test_catalogues_cover_the_same_msgids():
     """漏翻一条不致命（回退中文），但六个语种的覆盖率应该一致。"""
-    keys = {code: set(i18n.CATALOG.get(code, {})) for code, _ in i18n.LANGUAGES if code != "zh"}
+    keys = {code: set(i18n.CATALOG[code]) for code, _ in i18n.LANGUAGES if code != "zh"}
     reference = max(keys.values(), key=len)
     for code, entries in keys.items():
         assert entries == reference, f"{code} 少了 {reference - entries}"
@@ -58,7 +58,7 @@ def test_app_source_msgids_are_all_in_catalog():
     root = Path(__file__).resolve().parents[1] / "src" / "lcsay"
     known = set()
     for code, _ in i18n.LANGUAGES:
-        known.update(i18n.CATALOG.get(code, {}))
+        known.update(i18n.CATALOG[code])
     missing = set()
     # 顶层模块 + Qt 界面（ui/ 下各页）
     for path in [*root.glob("*.py"), *(root / "ui").rglob("*.py")]:
@@ -94,3 +94,22 @@ def test_system_language_follows_windows_display_language(monkeypatch, langid, c
     kernel32 = SimpleNamespace(GetUserDefaultUILanguage=lambda: langid)
     monkeypatch.setattr(ctypes, "windll", SimpleNamespace(kernel32=kernel32), raising=False)
     assert i18n.system_language() == code
+
+
+def test_language_packs_load_on_first_use(monkeypatch):
+    """启动时不读语言包；中文界面一份都不用读，换到哪种语言才读哪一份。"""
+    monkeypatch.setattr(i18n, "CATALOG", i18n._Catalog())
+    i18n.set_language("zh")
+    assert i18n.tr("译文") == "译文"
+    assert not any(i18n.CATALOG.values())
+    i18n.set_language("ja")
+    assert i18n.tr("译文") != "译文"
+    assert [code for code, table in i18n.CATALOG.items() if table] == ["ja"]
+    assert i18n.tr_in("译文", "en") == "Translation"      # 临时指定别的语言也读得到
+
+
+def test_broken_language_pack_falls_back_to_source(monkeypatch):
+    monkeypatch.setattr(i18n, "CATALOG", i18n._Catalog())
+    monkeypatch.setattr(i18n.json, "loads", lambda _text: (_ for _ in ()).throw(ValueError("坏")))
+    i18n.set_language("de")
+    assert i18n.tr("译文") == "译文"

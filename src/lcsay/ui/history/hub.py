@@ -402,6 +402,7 @@ class Hub(QObject):
         self._room_entries(menu, session, choose, ts)
         if current is not None:
             menu.addAction(tr("取消标记")).triggered.connect(lambda: choose(None))
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(at)
         return menu
 
@@ -427,10 +428,10 @@ class Hub(QObject):
             return
         pick = menu.addAction(tr("房间里的人（{n}）…", n=len(names)))
         pick.setObjectName("RoomPick")
-        at = QCursor.pos()
+        at, parent = QCursor.pos(), menu.parentWidget()     # 先取好：菜单一关就删了
         # 菜单关掉之后再弹：两个弹层叠着，焦点会抢乱
         pick.triggered.connect(lambda: QTimer.singleShot(
-            0, self, lambda: self.pick_from_room(menu.parentWidget(), names, choose, at)))
+            0, self, lambda: self.pick_from_room(parent, names, choose, at)))
 
     def pick_from_room(self, parent: QWidget | None, names: list[str], choose: Callable[..., None],
                        at: QPoint) -> SearchPopup:
@@ -566,6 +567,7 @@ class Hub(QObject):
         menu.addAction(label).triggered.connect(
             lambda: self.set_library(pid, not person["library"]))
         menu.addAction(tr("删除这个人")).triggered.connect(lambda: self.delete_person(pid))
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(at)
         return menu
 

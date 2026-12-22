@@ -203,6 +203,11 @@ QPushButton#ThemeButton {{
     background: transparent;
 }}
 QPushButton#ThemeButton:hover {{ background: {t.hover}; }}
+QPushButton#SearchButton {{
+    min-height: 0; padding: 0 12px; border: 1px solid {t.border}; border-radius: 7px;
+    background: {t.alt}; color: {t.dim}; font-size: 12px; text-align: left;
+}}
+QPushButton#SearchButton:hover {{ border-color: {t.off}; color: {t.text}; }}
 QPushButton#WinButton {{
     width: 40px; height: 32px; border: 0; background: transparent; border-radius: 0;
 }}
@@ -379,6 +384,10 @@ QFrame#SearchPopup QListWidget {{ background: {t.surface}; border: 0; outline: 0
 QFrame#SearchPopup QListWidget::item {{ padding: 4px 8px; border-radius: 6px; }}
 QFrame#SearchPopup QListWidget::item:hover {{ background: {t.hover}; }}
 QFrame#SearchPopup QListWidget::item:selected {{ background: {t.accent_soft}; color: {t.text}; }}
+QFrame#Finder {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px; }}
+QFrame#Finder QLabel {{ background: transparent; }}
+QLineEdit#FinderEdit {{ font-size: 15px; padding: 7px 12px; border-radius: 10px; }}
+QListWidget#FinderList {{ background: transparent; border: 0; outline: 0; }}
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: 0; }}
 

@@ -18,6 +18,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import time
 from ctypes import wintypes
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
@@ -112,6 +113,7 @@ class FramelessWindow(QWidget):
                             | Qt.WindowType.WindowMinMaxButtonsHint)
         self._caption: QWidget | None = None
         self._native = False
+        self.native_ms = 0.0                    # 建系统窗口花了多久，写进启动日志
         if IS_WIN:
             self._native = self._install_native_frame()
 
@@ -121,7 +123,9 @@ class FramelessWindow(QWidget):
         if u is None:
             return False
         try:                                    # pragma: no cover - Windows only
-            hwnd = int(self.winId())
+            started = time.perf_counter()
+            hwnd = int(self.winId())            # 第一个系统窗口会带起显卡驱动，可能要半秒以上
+            self.native_ms = (time.perf_counter() - started) * 1000
             style = u.GetWindowLongW(hwnd, _GWL_STYLE) & 0xFFFFFFFF
             style |= (_WS_THICKFRAME | _WS_CAPTION | _WS_SYSMENU
                       | _WS_MINIMIZEBOX | _WS_MAXIMIZEBOX)
@@ -251,6 +255,7 @@ class TitleBar(QWidget):
 
     theme_clicked = Signal()
     sidebar_clicked = Signal()
+    search_clicked = Signal()
 
     HEIGHT = 40
 
@@ -290,6 +295,16 @@ class TitleBar(QWidget):
         row.addStretch(1)
 
         self.setProperty("desktopOnly", True)  # VR 里不许拖窗口、最小化、关闭
+        #: 样子像输入框的按钮：点开设置搜索
+        self.search_button = QPushButton(self)
+        self.search_button.setProperty("desktopOnly", False)
+        self.search_button.setObjectName("SearchButton")
+        self.search_button.setFixedHeight(28)
+        self.search_button.setMinimumWidth(190)
+        self.search_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.search_button.clicked.connect(self.search_clicked)
+        row.addWidget(self.search_button)
+        row.addSpacing(2)
         self.theme_button = QPushButton(self)            # 只有图标，现在是什么主题放在提示里
         self.theme_button.setToolTip(theme_text)
         self.theme_button.setAccessibleName(theme_text)
@@ -324,6 +339,8 @@ class TitleBar(QWidget):
         self.sidebar_button.setIcon(icons.icon("expand" if self._collapsed else "collapse",
                                                t.dim, 18, 1.8, ratio))
         self.sidebar_button.setIconSize(QSize(18, 18))
+        self.search_button.setText(f"  {tr('搜索设置')}    Ctrl+K")
+        self.search_button.setIcon(icons.icon("search", t.dim, 14, 2.0, ratio))
         icon_name = "moon" if t.is_dark else "sun"
         self.theme_button.setIcon(icons.icon(icon_name, t.dim, 15, 2.0, ratio))
         maxed = self._window.isMaximized()

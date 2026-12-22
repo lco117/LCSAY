@@ -101,7 +101,7 @@ class Toast(QFrame):
         anim.setEasingCurve(QEasingCurve.Type.OutCubic)
         anim.finished.connect(lambda: self.setGraphicsEffect(None))  # type: ignore[arg-type]
         self._fade = anim
-        anim.start()
+        anim.start(QPropertyAnimation.DeletionPolicy.DeleteWhenStopped)    # 别每提示一次攒一个
 
     def _place(self) -> None:
         area = self.anchor.geometry()

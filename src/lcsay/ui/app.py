@@ -26,6 +26,7 @@ from ..boot import BootTimer
 from ..i18n import set_language, tr
 from ..logsetup import set_level, setup_logging
 from ..settings import Settings, read_ui_scale, refresh_languages
+from . import fontwarm
 from .appicon import app_icon
 from .fontwarm import installed, warm_in_background
 from .splash import show_splash
@@ -206,8 +207,6 @@ class LcsayQtApp:
         self.updates = UpdateController(self.ctx, self.window, self.quit, parent=self.ctx)
         app.commitDataRequest.connect(
             lambda _manager: setattr(self.updates, "session_ending", True))
-        assert self.ctx.vr is not None
-        self.ctx.vr.attach(self.window)
         self.startup = StartupController(self.ctx, self.window, self.updates, parent=self.ctx)
         app.aboutToQuit.connect(self._on_about_to_quit)
         self.ctx.restart_requested.connect(self.restart)
@@ -406,6 +405,8 @@ class LcsayQtApp:
                 return
             done = True
             self.boot.mark("首帧")
+            self.boot.detail("建系统窗口", self.window.native_ms)
+            self.boot.detail("后台字体库", fontwarm.fill_ms)
             self.boot.report()
             if on_first_frame is not None:
                 on_first_frame()
@@ -483,6 +484,7 @@ class LcsayQtApp:
         self.tray.start()
         self.engine.journal.maintain()              # 按保留天数与容量清理过期录音
         self.engine.tts.sync()                      # 朗读开着就把虚拟声卡那路接上
+        self.engine.relay.start()                   # 选了要送进 CABLE 的软件就接上
         if self.ctx.settings.speaker_resume and self.ctx.speaker is not None:
             self.ctx.speaker.set_enabled(True, quiet=True)
         if self.ctx.health is not None:
@@ -495,8 +497,11 @@ class LcsayQtApp:
             self.ctx.local_api.sync()                # 默认关：关着时什么都不开
         if self.ctx.pet is not None:
             self.ctx.pet.sync()
-        if self.ctx.vr is not None:
-            self.ctx.vr.start()
+        from .controllers import ensure_vr
+
+        vr = ensure_vr(self.ctx)
+        vr.attach(self.window)
+        vr.start()
         QTimer.singleShot(WARM_DELAY_MS, self.window, self._warm_up)
 
     def restart(self) -> None:

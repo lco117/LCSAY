@@ -30,6 +30,8 @@ log = logging.getLogger("ui.fonts")
 SYMBOL = "?writingSystems@QFontDatabase@@SA?AV?$QList@W4WritingSystem@QFontDatabase@@@@XZ"
 #: 放返回值的地方：QList 本身 24 字节，多给一些
 RESULT_BYTES = 64
+#: 后台填字体库花了多久（毫秒）；没填完是 None。主窗口第一次用字要等它，写进启动日志
+fill_ms: float | None = None
 
 
 def _exported():
@@ -65,7 +67,8 @@ def warm_in_background() -> threading.Thread | None:
         except OSError as exc:
             log.info("后台填字体库失败：%s", exc)
             return
-        log.debug("后台填字体库 %.0f ms", (time.perf_counter() - started) * 1000)
+        global fill_ms
+        fill_ms = (time.perf_counter() - started) * 1000
 
     thread = threading.Thread(target=work, name="font-warm", daemon=True)
     thread.start()

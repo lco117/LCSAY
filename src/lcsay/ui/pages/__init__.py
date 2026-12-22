@@ -5,7 +5,15 @@ from __future__ import annotations
 from dataclasses import dataclass
 
 from PySide6.QtCore import QCoreApplication, QEvent, Qt, QTimer
-from PySide6.QtWidgets import QApplication, QFrame, QLabel, QScrollArea, QVBoxLayout, QWidget
+from PySide6.QtWidgets import (
+    QApplication,
+    QFrame,
+    QLabel,
+    QLineEdit,
+    QScrollArea,
+    QVBoxLayout,
+    QWidget,
+)
 
 from ...i18n import tr
 from ..context import AppContext
@@ -39,7 +47,7 @@ PAGES: tuple[PageSpec, ...] = (
     PageSpec("vr", "vr", "VR 头显", SEND_GROUP),
     PageSpec("pet", "pet", "译译", SEND_GROUP),
     PageSpec("sounds", "sounds", "音效包", SEND_GROUP),
-    PageSpec("plugins", "sounds", "插件", APP_GROUP),
+    PageSpec("plugins", "plugins", "插件", APP_GROUP),
     PageSpec("log", "log", "日志", APP_GROUP),
     PageSpec("about", "about", "通用与关于", APP_GROUP),
 )
@@ -124,12 +132,39 @@ class Page(QWidget):
     def on_state(self, state: dict) -> None:
         """引擎状态快照（约 30 fps）；只有当前可见的页面会收到。"""
 
+    def search_box(self) -> QLineEdit | None:
+        """本页自己的搜索框（Ctrl+F 聚焦它）；没有就返回 None。"""
+        return None
+
     def show_sub(self, name: str) -> None:
         """跳到页内某一处（`navigate` 传「页/名字」）：滚到让它在可视区正中。"""
         target = self.anchors.get(name)
         if target is not None:
             # 页面可能刚建出来、还没排版：等这一拍排完再算位置
             QTimer.singleShot(0, self, lambda: self._center_on(target))
+
+    def reveal(self, target: QWidget) -> bool:
+        """滚到页内某个控件并圈出来（设置搜索用）。它现在没显示出来就返回 False。"""
+        if not target.isVisibleTo(self):
+            return False
+        QTimer.singleShot(0, self, lambda: self._reveal_now(target))
+        return True
+
+    def _reveal_now(self, target: QWidget) -> None:
+        from ..widgets.finder import RowFlash, alive
+
+        area = self.scroll_area
+        inner = area.widget() if area is not None else None
+        if area is None or inner is None or not alive(target):
+            return
+        for old in inner.findChildren(RowFlash):
+            old.deleteLater()
+        # 整张卡片比视野高：对齐卡片顶，标题才看得见
+        if target.height() > area.viewport().height() * 2 // 3:
+            area.verticalScrollBar().setValue(target.mapTo(inner, target.rect().topLeft()).y() - 14)
+        else:
+            self._center_on(target)
+        RowFlash(target, inner)
 
     def _center_on(self, target: QWidget) -> None:
         area = self.scroll_area

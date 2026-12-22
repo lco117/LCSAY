@@ -311,6 +311,14 @@ def test_room_entries(env, monkeypatch, qtbot):
     next(a for a in menu.actions() if a.objectName() == "RoomPick").trigger()
     qtbot.wait(20)
     menu.close()
+    opened: list = []
+    with monkeypatch.context() as patch:        # 只撤这一处，数据目录的隔离不能跟着撤
+        patch.setattr(env.hub, "pick_from_room", lambda _p, names, *_a: opened.append(names))
+        menu = open_menu()
+        pick = next(a for a in menu.actions() if a.objectName() == "RoomPick")
+        menu.close()                            # 真点的时候菜单先收起（随后删掉），动作才触发
+        pick.trigger()
+        qtbot.waitUntil(lambda: opened == [["Alice", "Bob"]])
     popup = env.hub.pick_from_room(env.host, ["Alice"], lambda *a: chosen.append(a), QPoint())
     popup.picked.emit(0)
     assert chosen[-1] == (NEW_PERSON, "Alice")

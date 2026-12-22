@@ -157,10 +157,10 @@ class Engine(
         )
         #: 朗读麦克风那句的译文（开关关着时什么都不做）
         self.tts = TtsService(settings_provider, emit=self.emit)
-        #: 把指定软件的声音复制一份送进 VB-CABLE（给 VRChat 麦克风）；设置里没选就什么都不做
+        #: 把指定软件的声音复制一份送进 VB-CABLE（给 VRChat 麦克风）；设置里没选就什么都不做。
+        #: 这里只建对象，主窗口画出来后界面再调 `relay.start()`
         self.relay = AppRelay(settings_provider)
         self.chime = Chime(settings_provider)
-        self.relay.apply()
         #: 插件（只加载设置里启用了的；识别出的文字会分发给它们）
         self.plugins = PluginHost(
             notify=lambda m: self.emit("info", {"message": m}),

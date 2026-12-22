@@ -331,7 +331,7 @@ def test_background_image_covers_sidebar_and_title_bar_unless_switched_off(windo
         QApplication.instance().setStyleSheet(build_qss(window.ctx.tokens))
         side, bar, body = window.sidebar, window.title_bar, window.content
         return (red_at(side, side.width() // 2, side.height() - 8),
-                red_at(bar, bar.width() * 6 // 10, 20),
+                red_at(bar, bar.search_button.x() - 20, 20),       # 标题和搜索框之间的空白
                 red_at(body, body.width() - 12, 12))
 
     covered, plain = measure(True), measure(False)

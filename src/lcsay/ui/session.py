@@ -15,8 +15,9 @@ class SessionStore(QObject):
     """`added(item)`：新的一行；`cleared()`：清空了；
     `caption_changed(stable, tentative, final)`。"""
 
-    added = Signal(dict)
-    relabelled = Signal(dict)               # 某一行认出了说话人
+    # 要写 object：写 dict 的话 PySide 会复制一份再发，表格按「是不是同一条」找行就永远找不到
+    added = Signal(object)
+    relabelled = Signal(object)             # 某一行认出了说话人，或者补上了朗读耗时
     cleared = Signal()
     caption_changed = Signal(str, str, bool)
 

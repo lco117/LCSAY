@@ -10,6 +10,7 @@ import logging
 import threading
 import time
 from dataclasses import dataclass
+from typing import TYPE_CHECKING
 
 from PySide6.QtCore import QObject, QTimer, Signal
 
@@ -22,6 +23,9 @@ from ..paths import human_mb
 from ..ui_common import MODEL_MIRROR_NAMES
 from .context import AppContext
 from .small_models import small_models
+
+if TYPE_CHECKING:
+    from .vr.controller import VrController
 
 log = logging.getLogger("ui.controllers")
 
@@ -871,8 +875,16 @@ def ensure_controllers(ctx: AppContext) -> tuple[ModelController, SpeakerControl
         from .avatar_link import AvatarLinkController
 
         ctx.avatar_link = AvatarLinkController(ctx, parent=ctx)
-    if ctx.vr is None:                          # 要在 health 之后：连接状态写进状态点
+    return ctx.models, ctx.speaker
+
+
+def ensure_vr(ctx: AppContext) -> VrController:
+    """拿到（没有就建）VR 总控。主窗口画出来之后才建：没开 VR 的人启动时不用等它。
+
+    要在 `ensure_controllers` 之后调：连接状态写进状态点。
+    """
+    if ctx.vr is None:
         from .vr.controller import VrController
 
         ctx.vr = VrController(ctx, parent=ctx)
-    return ctx.models, ctx.speaker
+    return ctx.vr
