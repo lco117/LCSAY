@@ -2215,5 +2215,8 @@
  "正在说的话边说边出现在气泡里，说完用整句（和译文）覆盖。开着「边说边翻」时排成「译文 (正在说的原文)」。需要在「发送与悬浮条」页打开 OSC 和翻译气泡。": "Lo que estás diciendo aparece en la burbuja mientras hablas y luego lo reemplaza la frase completa (y su traducción). Con «Traducir mientras hablas» activado se muestra «traducción (lo que dices)». Requiere OSC y las burbujas de traducción activados en la página de envío y superposición.",
  "已经成句的部分先翻出来，说完用整句覆盖。气泡里实时刷新成「译文 (正在说的原文)」，排法和「发送与悬浮条」页的翻译气泡一致；想在首页、悬浮条和扬声器窗口也看到，需要打开「实时字幕」。翻译请求会多好几倍，按量计费的服务要留意。": "Las partes ya formadas se traducen antes y luego las reemplaza la frase completa. La burbuja se actualiza como «traducción (lo que dices)», con la misma disposición que la burbuja de traducción de la página de envío y superposición. Para verlo también en inicio, la superposición y la ventana de altavoces, activa los subtítulos en vivo. Multiplica las peticiones de traducción: cuidado con los servicios de pago.",
  "显示 / 隐藏": "Mostrar / ocultar",
- "复制": "Copiar"
+ "复制": "Copiar",
+ "听语气判断说完了没有（停下来想词时不切开）": "Juzgar por el tono si ha terminado de hablar",
+ "停顿时先判断对方说完没有，没说完就继续等，最多等 3 秒。": "En cada pausa se juzga primero si la otra persona ha terminado; si no, se espera hasta 3 segundos.",
+ "打开时会下载一个约 8 MB 的模型，在本机运行，不联网。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句会晚最多 3 秒定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就关掉。": "Al activarlo se descarga un modelo de unos 8 MB que funciona en tu PC sin conexión. Solo actúa con el reconocimiento local y los subtítulos en vivo activados; el reconocimiento en línea de Edge no puede usarlo. No siempre acierta: si toma por inacabada una frase terminada, esta se cierra hasta 3 segundos más tarde, y si otra persona responde mientras tanto, lo que dicen ambas puede unirse en una sola frase. En salas ruidosas la precisión baja; desactívalo si notas que va más lento."
 }

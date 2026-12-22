@@ -2215,5 +2215,8 @@
  "正在说的话边说边出现在气泡里，说完用整句（和译文）覆盖。开着「边说边翻」时排成「译文 (正在说的原文)」。需要在「发送与悬浮条」页打开 OSC 和翻译气泡。": "What you're saying appears in the bubble as you speak, then the full sentence (and its translation) replaces it. With “Translate while speaking” on, it reads “translation (what you're saying)”. Needs OSC and translation bubbles turned on in the Sending & overlay page.",
  "已经成句的部分先翻出来，说完用整句覆盖。气泡里实时刷新成「译文 (正在说的原文)」，排法和「发送与悬浮条」页的翻译气泡一致；想在首页、悬浮条和扬声器窗口也看到，需要打开「实时字幕」。翻译请求会多好几倍，按量计费的服务要留意。": "Finished parts are translated first, then the whole sentence replaces them. The bubble updates live as “translation (what you're saying)”, laid out like the translation bubble on the Sending & overlay page. To see it on the home page, overlay and speaker window too, turn on Live captions. It makes several times more translation requests, so watch paid services.",
  "显示 / 隐藏": "Show / hide",
- "复制": "Copy"
+ "复制": "Copy",
+ "听语气判断说完了没有（停下来想词时不切开）": "Judge by tone whether they've finished (no cut when they pause to think)",
+ "停顿时先判断对方说完没有，没说完就继续等，最多等 3 秒。": "At a pause, first judge whether they've finished; if not, keep waiting, up to 3 seconds.",
+ "打开时会下载一个约 8 MB 的模型，在本机运行，不联网。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句会晚最多 3 秒定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就关掉。": "Turning this on downloads a model of about 8 MB that runs on your PC, offline. It only works with on-device recognition while Live captions is on; Edge online recognition can't use it. The judgment isn't always right: if a finished sentence is taken as unfinished, it is finalized up to 3 seconds later, and if someone else replies meanwhile, both people's words may merge into one sentence. Accuracy drops in noisy rooms; turn it off if things feel slower."
 }

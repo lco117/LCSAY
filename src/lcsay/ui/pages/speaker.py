@@ -19,6 +19,7 @@ from ..widgets.indicators import GATE_MIN_DB, ThresholdBar
 from ..widgets.record_badge import RecordBadge
 from ..widgets.speaker_device import ToneButton, app_label, device_scan, speaker_combo
 from ..widgets.speaker_id import SpeakerIdCard
+from ..widgets.turn_end_model import TurnEndModelRows
 from . import Page, PageSpec
 
 #: 下拉框里窗口标题最多露这么多字
@@ -170,6 +171,12 @@ class SpeakerPage(Page):
         form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
         form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms")
         form.hint("对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
+        form.check("speaker_turn_end", "听语气判断说完了没有（停下来想词时不切开）",
+                   on_change=lambda on: self.turn_model.switched(bool(on)))
+        form.hint("停顿时先判断对方说完没有，没说完就继续等，最多等 3 秒。",
+                  more="打开时会下载一个约 8 MB 的模型，在本机运行，不联网。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句会晚最多 3 秒定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就关掉。")  # noqa: E501
+        self.turn_model = TurnEndModelRows(self.ctx, card)
+        form.add_full(self.turn_model)
         self.body.addWidget(card)
 
     # ---------- 扬声器窗口 ----------
