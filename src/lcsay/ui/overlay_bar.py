@@ -426,6 +426,8 @@ class OverlayDriver(QObject):
         super().__init__(parent)
         self.ctx = ctx
         self._idle_since: float | None = None
+        self._text_at = time.monotonic()        # 最后一次出字（或开始录音）的时刻
+        self._was_recording = False
         self.bar = OverlayBar(self._tokens(), ctx.settings.overlay_size,
                               ctx.settings.overlay_opacity, ctx.settings.overlay_gap,
                               on_open_settings=on_open_settings,
@@ -471,9 +473,13 @@ class OverlayDriver(QObject):
             data = payload if isinstance(payload, dict) else {}
             if data.get("final"):
                 self.bar.set_draft("")
-            self.bar.set_caption(str(data.get("stable") or ""), str(data.get("tentative") or ""))
+            stable, tentative = str(data.get("stable") or ""), str(data.get("tentative") or "")
+            if (stable + tentative).strip():
+                self._text_at = time.monotonic()
+            self.bar.set_caption(stable, tentative)
         elif (name == "published" and self.ctx.settings.overlay_enabled
               and isinstance(payload, dict) and payload.get("channel", "mic") == "mic"):
+            self._text_at = time.monotonic()    # 关了实时字幕的人只有这里才出字
             self.bar.add_history(str(payload.get("src") or ""), str(payload.get("dst") or ""))
         elif name == "partial_translation" and self.ctx.settings.overlay_enabled:
             data = payload if isinstance(payload, dict) else {}
@@ -482,6 +488,7 @@ class OverlayDriver(QObject):
         elif name == "overlay_note" and self.ctx.settings.overlay_enabled:
             data = payload if isinstance(payload, dict) else {}
             self.bar.set_caption(str(data.get("text") or ""))
+            self._text_at = time.monotonic()
             self._idle_since = time.monotonic() + OVERLAY_NOTE_S
 
     def on_state(self, state: dict) -> None:
@@ -494,7 +501,15 @@ class OverlayDriver(QObject):
             if self.bar.visible:
                 self.bar.hide()
             return
-        if phase in ("recording", "finalizing"):
+        started = phase == "recording" and not self._was_recording
+        self._was_recording = phase == "recording"
+        if started or not s.overlay_autohide:   # 刚打开这个开关的话，从现在起算
+            self._text_at = time.monotonic()
+        if phase in ("recording", "finalizing") and self._quiet_too_long():
+            self._idle_since = None
+            if self.bar.visible:
+                self.bar.hide()
+        elif phase in ("recording", "finalizing"):
             self._idle_since = None
             loading = bool(self.ctx.models is not None and self.ctx.models.loading)
             self.bar.show(phase_status(state, loading)[0])
@@ -509,6 +524,12 @@ class OverlayDriver(QObject):
             elif now - self._idle_since >= _OVERLAY_HOLD_S:
                 self.bar.hide()
                 self._idle_since = None
+
+    def _quiet_too_long(self) -> bool:
+        """很久没出新字了：先收起来，来了新字再出现。"""
+        s = self.ctx.settings
+        return bool(s.overlay_autohide) and (
+            time.monotonic() - self._text_at >= float(s.overlay_autohide_s))
 
     def close(self) -> None:
         if self._closed:

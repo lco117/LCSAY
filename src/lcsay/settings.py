@@ -871,6 +871,8 @@ class Settings:
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
     overlay_opacity: float = 0.92
     overlay_gap: int = 64               # 距屏幕底部的像素
+    overlay_autohide: bool = False      # 这么久没出新字就收起悬浮条（录音中也收）
+    overlay_autohide_s: int = 60
     # ---- 音效包（用户自己导入的音频；不带任何内置）----
     soundpad_items: list = field(default_factory=list)     # 见 soundpad.clean
     soundpad_output: str = ""            # 播放到哪个设备，空 = 优先 VB-CABLE，没有则系统默认
@@ -1275,6 +1277,7 @@ class Settings:
         self.caption_step_ms = _clamp(self.caption_step_ms, 0, 3000)
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
+        self.overlay_autohide_s = _clamp(self.overlay_autohide_s, 5, 3600)
         self.overlay_history_count = _clamp(self.overlay_history_count, 1, 5)
         self.overlay_history_s = _clampf(self.overlay_history_s, 3.0, 60.0)
         self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)

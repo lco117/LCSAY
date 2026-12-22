@@ -208,15 +208,30 @@ class OutputPage(Page):
                      hbox(count, 16, seconds, -1))
         self.body.addWidget(card)
 
+        form.check("overlay_autohide", "很久没有新的文字就收起悬浮条",
+                   on_change=lambda _on: self._show_dependent())
+        start = form.grid.count()
+        form.spin("overlay_autohide_s", "多久没有新文字就收起", 5, 3600, 5, unit="秒")
+        self.autohide_rows = form.widgets_since(start)
+        form.hint("录音中也会收起；说出新的话，或者重新开始录音，它马上回来。")
+
         self.api_card = LocalApiCard(ctx, self)
         self.forms.append(self.api_card.form)
         self.body.addWidget(self.api_card)
         self.body.addStretch(1)
+        ctx.scene_applied.connect(self._show_dependent)
+        self._show_dependent()
 
     def _form(self, card: Card) -> FormBuilder:
         form = FormBuilder(self.ctx, card.grid, card)
         self.forms.append(form)
         return form
+
+    def _show_dependent(self, *_args: object) -> None:
+        """跟着开关走的那几行：开了才显示。"""
+        s = self.ctx.settings
+        for widget in self.autohide_rows:
+            widget.setVisible(bool(s.overlay_autohide))
 
     # ---------- 译文格式 ----------
     def _on_format(self, key: str) -> None:
