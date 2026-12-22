@@ -9,6 +9,8 @@
 
 from __future__ import annotations
 
+import logging
+import threading
 from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -49,6 +51,8 @@ from .. import icons
 from ..theme import current_tokens
 from .controls import HelpDot, ToggleSwitch
 
+log = logging.getLogger("ui.finder")
+
 WIDTH = 600
 ROW_H = 38
 ROWS = 9                        # 最多露这么多行，更多的滚动看
@@ -84,6 +88,19 @@ def pinyin_keys(text: str) -> tuple[str, str]:
 
     parts = [part.casefold() for part in lazy_pinyin(text)]
     return "".join(parts).replace(" ", ""), "".join(part[:1] for part in parts if part.strip())
+
+
+def _warm_pinyin(titles: list[str]) -> None:
+    """后台先把拼音备好：第一次载入字典要半秒多，别等打到第二个字母时卡住界面。"""
+    def work() -> None:
+        try:
+            for title in titles:
+                pinyin_keys(title)
+        except Exception as exc:                # noqa: BLE001 - 备不好就搜的时候现算
+            log.info("预备拼音失败：%s", exc)
+
+    if any(_has_cjk(title) for title in titles):
+        threading.Thread(target=work, name="finder-pinyin", daemon=True).start()
 
 
 def score(entry: Entry, words: Sequence[str]) -> int:
@@ -352,6 +369,7 @@ class Finder(QWidget):
         self.edit.setPlaceholderText(tr("搜索设置和页面"))
         self.edit.setAccessibleName(tr("搜索设置和页面"))
         self._entries = entries
+        _warm_pinyin([entry.title for entry in entries])
         self.edit.blockSignals(True)
         self.edit.clear()
         self.edit.blockSignals(False)
