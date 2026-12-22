@@ -78,3 +78,49 @@ def test_model_found_elsewhere_is_copied_and_kept(home, monkeypatch):
     assert (there / models.QWEN3_FILE).is_file()
     assert models.qwen3_path() == home / "盘" / "qwen3-asr" / models.QWEN3_FILE
     assert model_move.outside("asr") is None
+
+
+def test_both_sizes_move_together_and_are_deleted_one_by_one(home, monkeypatch):
+    from lcsay import model_cleanup, models
+
+    monkeypatch.setattr("pathlib.Path.home", lambda: home / "nohome")
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(models, "__file__", str(home / "a" / "b" / "models.py"))
+    small, large = models.qwen3_target(), models.qwen3_target("1.7b")
+    small.parent.mkdir(parents=True, exist_ok=True)
+    small.write_bytes(b"s" * 10)
+    large.write_bytes(b"l" * 20)
+    result = model_move.move("asr", home / "盘", model="1.7b")
+    assert result.moved == 2 and not result.copied
+    assert not small.exists() and not large.exists()
+    small, large = models.qwen3_target(), models.qwen3_target("1.7b")
+    assert small.read_bytes() == b"s" * 10 and large.read_bytes() == b"l" * 20
+    model_cleanup.delete_asr("vulkan", "1.7b")
+    assert small.exists() and not large.exists()
+    assert model_cleanup.asr_deletable("vulkan") and not model_cleanup.asr_deletable(
+        "vulkan", "1.7b")
+
+
+def test_the_size_in_use_is_copied_and_the_other_one_moves_along(home, monkeypatch):
+    """在用的那个在 HuggingFace 缓存里、另一个是自己下的：一个复制，一个搬走。"""
+    from dataclasses import replace
+
+    from lcsay import models
+
+    monkeypatch.setattr(models, "QWEN3_LARGE", replace(models.QWEN3_LARGE, min_valid=10))
+    there = (home / "nohome" / ".cache" / "huggingface" / "hub"
+             / "models--handy-computer--Qwen3-ASR-1.7B-gguf" / "snapshots" / "abc")
+    there.mkdir(parents=True)
+    cached = there / models.QWEN3_LARGE.file
+    cached.write_bytes(b"l" * 100)
+    monkeypatch.setattr("pathlib.Path.home", lambda: home / "nohome")
+    monkeypatch.chdir(home)
+    monkeypatch.setattr(models, "__file__", str(home / "a" / "b" / "models.py"))
+    mine = models.qwen3_target()
+    mine.parent.mkdir(parents=True, exist_ok=True)
+    mine.write_bytes(b"s" * 10)
+    assert model_move.outside("asr") is None and model_move.outside("asr", "1.7b") == cached
+    result = model_move.move("asr", home / "盘", model="1.7b")
+    assert result.copied and result.moved == 2
+    assert cached.exists() and not mine.exists()
+    assert models.qwen3_target().exists() and models.qwen3_target("1.7b").exists()

@@ -218,8 +218,8 @@ default. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Models and benchmarks
 
-Recognition: Qwen3-ASR 0.6B (GPU or CPU, default), SenseVoice Small (CPU) or
-Edge online recognition. Translation: Index-Translate (free endpoint or optional local
+Recognition: Qwen3-ASR 0.6B (GPU or CPU, default) or the larger 1.7B, SenseVoice Small (CPU)
+or Edge online recognition. Translation: Index-Translate (free endpoint or optional local
 2B). Latency tables, accuracy figures, memory use and model downloads:
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 

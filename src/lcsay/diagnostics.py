@@ -145,7 +145,7 @@ def _asr_lines(settings: Any) -> list[str]:
     from .models import model_status
 
     requested = str(getattr(settings, "asr_backend", "") or "vulkan")
-    status = model_status(requested)
+    status = model_status(requested, str(getattr(settings, "asr_model", "") or "0.6b"))
     effective, why = gpulib.effective_backend(requested)
     return [
         f"识别模型: {'已就绪' if status['present'] else '缺失'} · {status['size_label']}"

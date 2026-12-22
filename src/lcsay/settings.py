@@ -573,6 +573,8 @@ class Settings:
     # 但音频发给微软，接口随时可能失效。
     # 老配置都存了自己的 asr_backend（落盘是完整字典），改这里的默认值不会动到老用户。
     asr_backend: str = "vulkan"          # vulkan（默认）| cpu（不占显存）| sensevoice | edge
+    #: Qwen3-ASR 用哪个大小：0.6b（默认）| 1.7b（更大，吃显存，不适合 CPU）
+    asr_model: str = "0.6b"
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
     asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
     # 默认**不**在启动时加载：vulkan 后端一加载就常驻约 800 MiB 显存，
@@ -1194,6 +1196,8 @@ class Settings:
             self.mode = "mute"
         if self.asr_backend not in ("cpu", "vulkan", "sensevoice", "edge"):
             self.asr_backend = "vulkan"
+        if self.asr_model not in ("0.6b", "1.7b"):
+            self.asr_model = "0.6b"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
             self.asr_recommended = ""
         if self.theme not in ("dark", "light"):

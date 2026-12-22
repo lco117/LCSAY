@@ -57,8 +57,10 @@ def delete_button(ctx: AppContext, parent: QWidget, remove: Callable[[], None],
 
 def move_button(ctx: AppContext, parent: QWidget, key: Callable[[], str],
                 release: Callable[[], object], after: Callable[[], object],
-                busy: Callable[[], bool] = lambda: False) -> QPushButton:
-    """把这个模型搬到别的文件夹。`release`：搬之前先从内存里卸掉。"""
+                busy: Callable[[], bool] = lambda: False,
+                model: Callable[[], str] = lambda: "0.6b") -> QPushButton:
+    """把这个模型搬到别的文件夹。`release`：搬之前先从内存里卸掉。
+    `model`：在用的是哪个大小的 Qwen3-ASR（只有它会用到别处的文件）。"""
     button = QPushButton(tr("更改位置…"), parent)
     button.setObjectName("MoveModel")
 
@@ -70,7 +72,7 @@ def move_button(ctx: AppContext, parent: QWidget, key: Callable[[], str],
             return
         which = key()
         choices = [("选择文件夹…", "pick", "primary"), ("取消", "", "")]
-        external = model_move.outside(which)
+        external = model_move.outside(which, model())
         if external is not None:
             message = tr("现在用的文件：{path}", path=str(external)) + "\n\n" + tr(
                 "它不在软件自己的模型文件夹里（别的程序下载的，或以前留下的）。选一个文件夹，会复制一份到它下面对应的子文件夹里，原文件不删。正在用的模型会先卸掉。复制到软件目录之外的文件，卸载软件时不会一起删。")
@@ -96,7 +98,8 @@ def move_button(ctx: AppContext, parent: QWidget, key: Callable[[], str],
         release()
         cancel = threading.Event()
         state: dict = {"percent": 0}
-        doing = "正在移动模型…" if model_move.outside(which) is None else "正在复制模型…"
+        size = model()
+        doing = "正在移动模型…" if model_move.outside(which, size) is None else "正在复制模型…"
         dialog = QProgressDialog(tr(doing), tr("取消"), 0, 100, parent.window())
         dialog.setWindowTitle(tr("更改模型位置"))
         dialog.setMinimumDuration(0)
@@ -109,7 +112,7 @@ def move_button(ctx: AppContext, parent: QWidget, key: Callable[[], str],
 
         def work() -> None:
             try:
-                state["result"] = model_move.move(which, chosen, progress, cancel)
+                state["result"] = model_move.move(which, chosen, progress, cancel, size)
             except model_move.MoveCanceled:
                 state["canceled"] = True
             except Exception as exc:  # noqa: BLE001

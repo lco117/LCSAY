@@ -103,7 +103,7 @@ def test_unload_releases_queue_bound_to_old_model():
 
 # ---------------------------------------------------------------- 加载失败停在「加载中」
 def test_failed_load_leaves_error_state(monkeypatch, tmp_path):
-    monkeypatch.setattr("lcsay.models.qwen3_path", lambda: tmp_path / "m.gguf")
+    monkeypatch.setattr("lcsay.models.qwen3_path", lambda *_a: tmp_path / "m.gguf")
 
     def boom(*_a, **_kw):
         raise RuntimeError("no vulkan device")

@@ -147,3 +147,48 @@ def test_ocr_download_reports_cancel(monkeypatch, tmp_path):
         pass
     else:                                       # pragma: no cover - 走不到
         raise AssertionError("按了中断还继续写文件")
+
+
+# ---------------------------------------------------------------- 两个大小的 Qwen3-ASR
+def test_the_larger_model_has_its_own_file_and_addresses(monkeypatch, tmp_path):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    small, large = models.qwen3_model(), models.qwen3_model("1.7b")
+    assert small.file == models.QWEN3_FILE and models.qwen3_model("没有这个") == small
+    assert large.size == 1_517_290_464 and len(large.sha256) == 64
+    assert large.min_valid < large.size and models.qwen3_target("1.7b").name == large.file
+    status = models.model_status("vulkan", "1.7b")
+    assert status["filename"] == large.file and not status["present"]
+    assert models.model_status("sensevoice", "1.7b")["filename"].startswith("SenseVoice")
+    for mirror in models.mirrors_for("1.7b"):
+        assert large.file in mirror["url"] and small.file not in mirror["url"]
+    assert models.expected_sha256({}, None, "1.7b") == large.sha256
+    assert models.mirrors_for() is models.MIRRORS
+
+
+def test_a_custom_address_is_only_used_for_its_own_file(monkeypatch):
+    monkeypatch.setenv(models.MIRROR_URL_ENV, "https://example.invalid/" + models.QWEN3_FILE)
+    monkeypatch.setenv(models.MODELSCOPE_REPO_ENV, "someone/else")
+    assert models.build_mirrors()[0]["name"] == "custom"
+    names = [m["name"] for m in models.build_mirrors("1.7b")]
+    assert "custom" not in names and "someone/else" not in models.modelscope_url("1.7b")
+    monkeypatch.setenv(models.MIRROR_URL_ENV,
+                       "https://example.invalid/" + models.QWEN3_LARGE.file)
+    assert models.build_mirrors("1.7b")[0]["name"] == "custom"
+
+
+def test_downloader_fetches_the_chosen_size(monkeypatch, tmp_path):
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    fetched: list = []
+
+    def fetch(_self, mirror, part, target, task):
+        fetched.append((mirror["url"], target.name, task.total_bytes))
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_bytes(b"x")
+
+    monkeypatch.setattr(models.ModelDownloader, "_fetch", fetch)
+    downloader = models.ModelDownloader()
+    downloader.start("huggingface", model="1.7b")
+    downloader.task.thread.join(10)
+    (url, name, total), = fetched
+    assert "1.7B" in url and name == models.QWEN3_LARGE.file
+    assert total == models.QWEN3_LARGE.size and downloader.task.phase == "done"

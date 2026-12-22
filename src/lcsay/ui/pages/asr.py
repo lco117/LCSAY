@@ -14,7 +14,7 @@ from ...i18n import tr
 from ...model_cleanup import asr_deletable, asr_location
 from ...sensevoice import supported_language
 from ...settings import LANG_LABELS
-from ...ui_common import BACKEND_LABELS, MODE_LABELS
+from ...ui_common import ASR_MODEL_LABELS, BACKEND_LABELS, MODE_LABELS
 from .. import icons
 from ..context import AppContext
 from ..controllers import ensure_controllers
@@ -35,6 +35,7 @@ class AsrPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.models, _speaker = ensure_controllers(ctx)
+        self._size: str = ctx.settings.asr_model    # 换了没下载成，要换回去的那个
         self._devices: list[dict] = []
         self._host_devices: list[dict] = []
         self._build_microphone()
@@ -136,6 +137,10 @@ class AsrPage(Page):
         self.models.unload_for_backend_change()
         self.ctx.settings_changed.emit("asr_backend")    # 各页的语言下拉跟着增减「自动」
         self._show_backend_note()
+
+    def _on_size_picked(self, _value: object) -> None:
+        previous, self._size = self._size, self.ctx.settings.asr_model
+        self.models.model_changed(previous, self.mirror_combo.currentData())
 
     def _show_backend_note(self) -> None:
         """选了 SenseVoice / Edge：说清它的取舍；源语言它不认就直说。"""
@@ -250,6 +255,8 @@ class AsrPage(Page):
     def _on_setting(self, key: str) -> None:
         if key == "playback_device":
             self._restart_monitor()
+        elif key == "asr_model":
+            self._size = self.ctx.settings.asr_model
         elif key in ("asr_backend", "source_lang", "speaker_source_lang", "speaker_enabled"):
             self._show_backend_note()
 
@@ -344,9 +351,15 @@ class AsrPage(Page):
         self._sv_only = form.widgets_since(start)
         # 测速和下载源都只对 Qwen3-ASR 有意义：选了 SenseVoice 就收起来
         self._qwen_only: list[QWidget] = [self.bench_btn]
+        start = card.grid.count()
+        self.size_combo = form.combo(
+            "asr_model", "识别模型", list(ASR_MODEL_LABELS.items()), on_change=self._on_size_picked)
+        form.hint("1.7B 认得更准，但占显存更多（约 1.7 GB，0.6B 约 1.1 GB），出字也慢一些。显存紧张或用 CPU 识别时，建议用 0.6B。",  # noqa: E501
+                  more="按模型发布方公布的成绩，1.7B 识别日语、俄语、德语明显更准，英语、韩语也更准，中文差别不大。在一张 6 GB 显存的显卡上实测，1.7B 每次识别慢两成左右；用 CPU 时慢五到七成。几个人同时说话、环境很吵时，换大模型不一定有改善。两个模型可以都留在硬盘上，随时切换。")  # noqa: E501
+        self._qwen_only += form.widgets_since(start)
         self.model_label = QLabel("…", card)
         form.add_row("状态", self.model_label)
-        self.mirror_combo = Combo(card)
+        self.mirror_combo: Combo = Combo(card)
         for name, label in self.models.mirrors():
             self.mirror_combo.addItem(tr(label), name)
         start = card.grid.count()
@@ -368,7 +381,8 @@ class AsrPage(Page):
             self.ctx, card,
             lambda: "sensevoice" if self.ctx.settings.asr_backend == "sensevoice" else "asr",
             lambda: self.models.unload(), self.models.refresh,
-            busy=lambda: self.models.loading or self.models.view.can_cancel)
+            busy=lambda: self.models.loading or self.models.view.can_cancel,
+            model=lambda: self.ctx.settings.asr_model)
         row_holder = QWidget(card)
         row_holder.setLayout(hbox(self.download_btn, self.cancel_btn, self.load_btn,
                                   self.unload_btn, self.delete_btn, -1))
@@ -405,7 +419,7 @@ class AsrPage(Page):
         self.cancel_btn.setEnabled(v.can_cancel)
         self.load_btn.setText(tr(v.load_text))
         self.load_btn.setEnabled(v.can_load)
-        backend = self.ctx.settings.asr_backend
+        backend, size = self.ctx.settings.asr_backend, self.ctx.settings.asr_model
         online = backend == "edge"
         self.delete_btn.setVisible(not online)
         self.move_btn.setVisible(not online)
@@ -414,8 +428,9 @@ class AsrPage(Page):
         self.unload_btn.setEnabled(engine is not None and engine.asr is not None
                                    and not self.models.loading)
         self.delete_btn.setEnabled(not v.can_cancel and not self.models.loading
-                                   and asr_deletable(backend))
-        show_path(self.path_label, "" if online else asr_location(backend),
+                                   and asr_deletable(backend, size))
+        self.size_combo.setEnabled(not self.models.loading and not v.can_cancel)
+        show_path(self.path_label, "" if online else asr_location(backend, size),
                   "" if online else "sensevoice" if backend == "sensevoice" else "asr")
         self.path_label.setVisible(not online)
         for widget in self._idle_rows:

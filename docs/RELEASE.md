@@ -135,6 +135,13 @@ npx wrangler d1 execute LCSAY --remote --command "INSERT INTO blocked_tags(tag,r
 `src/lcsay/models.py` 里已经填好 `MODELSCOPE_REPO = "aawdawd/Qwen3-ASR-0.6B-gguf"`，
 它自动成为首选源；已装的老版本不用重打包，设 `LCSAY_MODELSCOPE_REPO=...` 也能切过去。
 
+可选的大模型（设置 `asr_model = "1.7b"`）是另一个仓库：
+**https://www.modelscope.cn/models/aawdawd/Qwen3-ASR-1.7B-gguf**，上游
+`handy-computer/Qwen3-ASR-1.7B-gguf`，文件 `Qwen3-ASR-1.7B-Q5_K_M.gguf`，1,517,290,464 字节。
+合规文件在 `docs/modelscope/1.7b/`（`LICENSE` 两边共用），上传时加 `--size 1.7b`。
+它的文件名、大小、校验值写在 `models.py` 的 `QWEN3_LARGE` 里；上面两个换源的环境变量只管
+默认的 0.6B（自定义地址里带着 1.7B 的文件名时除外）。
+
 **合法**：`Qwen/Qwen3-ASR-0.6B` 与其 GGUF 转换版都是 Apache-2.0
 （HF API `license: apache-2.0`、`base_model: Qwen/Qwen3-ASR-0.6B`），再分发只要履行 §4 四条义务；
 `ggml-org/Qwen3-ASR-0.6B-GGUF` 已经在魔搭公开转发了同款，有先例。合规材料：
@@ -155,7 +162,7 @@ python scripts\upload_modelscope.py                # 真传；--repo 可指定 o
 ```
 
 脚本先核对字节数与 SHA-256（对不上直接退出），用 `os.link` 把 GGUF 硬链接进
-`%TEMP%\lcsay-modelscope`（同卷不占第二份 811 MiB），再用 SDK `create_model` +
+`%TEMP%\lcsay-modelscope-<大小>`（同卷不占第二份 811 MiB），再用 SDK `create_model` +
 `upload_folder` 上传。不走 `modelscope upload` CLI：3.13 下 CLI 缺 `pkg_resources` 起不来。
 Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程环境或注册表）读取。
 
@@ -165,7 +172,8 @@ Token 依次从 `--token`、`MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（进程�
 校验方式：钉死的 `QWEN3_SHA256`（HF LFS oid）优先，其次镜像的 `X-Linked-Etag`/`ETag`；
 文件先写 `.part`（不预分配），`.part.json` 记录已完成分片（2 MiB 一片，共 406 片），
 全部到齐再算 sha256，过了才原子改名，不过就删掉重来（`LCSAY_SKIP_MODEL_HASH=1` 是应急开关）。
-升级换模型时改 `QWEN3_FILE` / `QWEN3_SIZE` / `QWEN3_MIN_VALID` / `QWEN3_SHA256` 四个常量。
+升级换模型时改 `QWEN3_FILE` / `QWEN3_SIZE` / `QWEN3_MIN_VALID` / `QWEN3_SHA256` 四个常量；
+1.7B 改 `QWEN3_LARGE`。
 
 ## 6. 发布前检查清单
 
