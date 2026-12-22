@@ -402,6 +402,7 @@ class Hub(QObject):
         self._room_entries(menu, session, choose, ts)
         if current is not None:
             menu.addAction(tr("取消标记")).triggered.connect(lambda: choose(None))
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(at)
         return menu
 
@@ -566,6 +567,7 @@ class Hub(QObject):
         menu.addAction(label).triggered.connect(
             lambda: self.set_library(pid, not person["library"]))
         menu.addAction(tr("删除这个人")).triggered.connect(lambda: self.delete_person(pid))
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(at)
         return menu
 

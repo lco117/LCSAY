@@ -460,7 +460,8 @@ class ChatboxBubble(QWidget):
             body, color = view.text, TEXT
         body = (f'<span style="color:{color}">'
                 f'{html.escape(body).replace(chr(10), "<br>")}</span>')
-        document = QTextDocument(self)
+        # 不挂父对象：每次重画都新建一份，挂在控件名下就一直攒着，要到气泡销毁才释放
+        document = QTextDocument()
         document.setDocumentMargin(0)
         option = QTextOption(Qt.AlignmentFlag.AlignHCenter)
         option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)

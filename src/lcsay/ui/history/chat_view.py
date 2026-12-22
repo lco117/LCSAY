@@ -520,6 +520,7 @@ class ChatView(QWidget):
         send.triggered.connect(lambda _c=False: (
             self.hub.bar.play(clip, cable=True) if ensure_cable(self.hub.ctx) else None))
         self.ear_popup = menu                    # 测试和后续逻辑要拿得到它
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(ear.mapToGlobal(ear.rect().bottomLeft()))
 
     def _room_notice(self, visit: int, text: str, people: dict) -> RoomNotice:
@@ -553,6 +554,7 @@ class ChatView(QWidget):
         for part in store.world_segments(self.sid):
             action = menu.addAction(segment_label(part).replace("&", "&&"))
             action.triggered.connect(lambda _c=False, p=part: self.jump_to(p))
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(self.worlds_btn.mapToGlobal(self.worlds_btn.rect().bottomLeft()))
 
     def jump_to(self, part: dict) -> None:
@@ -847,6 +849,7 @@ class ChatView(QWidget):
                 lambda _c=False: self.set_note(number, ""))
         self._hotword_actions(menu, line)
         menu.aboutToHide.connect(lambda f=frame: self._unmark(f))
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(at)
 
     def _hotword_actions(self, menu: QMenu, line: dict) -> None:

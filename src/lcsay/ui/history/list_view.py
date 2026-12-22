@@ -347,6 +347,7 @@ class SessionList(QWidget):
         menu.addAction(label).triggered.connect(lambda: self.set_picking(not self.picking))
         # 菜单右缘对齐「···」按钮，免得伸出窗口右边
         left = self.more.width() - menu.sizeHint().width()
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(self.more.mapToGlobal(QPoint(left, self.more.height())))
 
     def _build_filter_panel(self) -> QFrame:
@@ -952,5 +953,6 @@ class SessionList(QWidget):
             lambda: self.export_requested.emit([sid]))
         menu.addAction(tr("删除这场会话")).triggered.connect(
             lambda: self.hub.delete_session(sid))
+        menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(at)
         return menu

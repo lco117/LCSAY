@@ -138,6 +138,7 @@ class QuickInput(QWidget):
         menu = QMenu(self)
         menu.addAction(tr("删除")).triggered.connect(lambda: self.forget_phrase(text))
         menu.exec(where)
+        menu.deleteLater()
 
     def say_phrase(self, index: int) -> None:
         items = phrases.clean(self.ctx.settings.phrases)
