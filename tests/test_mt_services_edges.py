@@ -69,6 +69,18 @@ def test_deadline_and_missing_key():
         nokey.check()
 
 
+def test_refused_proxy_is_not_retried():
+    calls = []
+
+    def handler(request):
+        calls.append(1)
+        raise httpx.ConnectError("x", request=request) from ConnectionRefusedError()
+
+    service = make(mt_services.GtxTranslator, handler)
+    assert service.translate_window("你好") is None and service.translate_window("你好") is None
+    assert len(calls) == 1
+
+
 def test_chinese_variants_stay_local():
     service = make(mt_services.EdgeTranslator, answers([ok([])]), "zh", "zh-Hant")
     assert service.translate_window("汉语")[1] != "汉语"

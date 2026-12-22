@@ -29,6 +29,8 @@ from .settings import (
     ENGINE_VOLC,
 )
 from .translator import KEEPALIVE_EXPIRY_S, TranslatorError, _http_client, _is_disconnect
+from .translator_llm import EndpointDown
+from .translator_net import PortWatch
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")
@@ -58,6 +60,7 @@ class ServiceTranslator:
         self.base_url = base_url.rstrip("/")
         self._http = _http_client(self.base_url, self.timeout, proxy=proxy,
                                   keepalive=self.keepalive_s)
+        self._port = PortWatch(self.base_url, proxy)
         self.last_latency = 0.0
         self.last_usage: Any = None
         self.last_error = ""
@@ -98,6 +101,9 @@ class ServiceTranslator:
             if left <= 0:
                 raise TranslatorError("超过单句时限")
             limit = min(limit, left)
+        down = self._port.down()
+        if down:
+            raise EndpointDown(self._scrub(f"翻译请求失败：{down}"))
         # 只数翻译请求（默认按 POST 认）；连通检查不算
         counted = method == "POST" if counted is None else counted
         for attempt in range(self.attempts):
@@ -109,9 +115,12 @@ class ServiceTranslator:
                 if resp.status_code not in self.retry_status or attempt == self.attempts - 1:
                     break
             except Exception as exc:
-                if attempt or not _is_disconnect(exc):
+                why = self._port.refused(exc)
+                if attempt or why or not _is_disconnect(exc):
                     if counted:
                         self._count(attempt + 1, request_stats.failure(exc), ok=False)
+                    if why:
+                        raise EndpointDown(self._scrub(f"翻译请求失败：{why}")) from exc
                     raise TranslatorError(self._scrub(f"翻译请求失败：{exc}")) from exc
                 self.reconnects += 1
         seconds = time.monotonic() - started

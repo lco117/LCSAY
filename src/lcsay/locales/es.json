@@ -2232,5 +2232,8 @@
  "还没有内容：说话或打字之后，原文和译文会列在这里": "Aún no hay nada. Habla o escribe y aquí aparecerán el original y la traducción",
  "再发一次这句": "Enviar esta frase otra vez",
  "查看详情": "Ver detalles",
- "已复制 {n} 行": "{n} filas copiadas"
+ "已复制 {n} 行": "{n} filas copiadas",
+ "连不上 {where}，那里没有程序在接收": "No se puede conectar con {where}: ningún programa está escuchando ahí",
+ "代理 {where} 没有开着": "El proxy {where} no está en marcha",
+ "系统代理 {where} 没有开着": "El proxy del sistema {where} no está en marcha"
 }

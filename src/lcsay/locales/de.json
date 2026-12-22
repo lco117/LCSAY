@@ -2232,5 +2232,8 @@
  "还没有内容：说话或打字之后，原文和译文会列在这里": "Noch nichts da. Sprich oder tippe, dann erscheinen Original und Übersetzung hier",
  "再发一次这句": "Diesen Satz erneut senden",
  "查看详情": "Details anzeigen",
- "已复制 {n} 行": "{n} Zeilen kopiert"
+ "已复制 {n} 行": "{n} Zeilen kopiert",
+ "连不上 {where}，那里没有程序在接收": "{where} nicht erreichbar: Dort nimmt kein Programm Verbindungen an",
+ "代理 {where} 没有开着": "Der Proxy {where} läuft nicht",
+ "系统代理 {where} 没有开着": "Der Systemproxy {where} läuft nicht"
 }
