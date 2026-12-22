@@ -292,3 +292,122 @@ def test_feed_drops_the_oldest_audio_beyond_one_minute():
     assert rolling.dropped_samples == 15 * second
     assert rolling._q.qsize() == 60
     assert rolling._q.get_nowait()[0] == 15               # 丢的是最早那 15 秒
+
+
+class HeardAsr:
+    """识别结果由音频本身决定：`hear(pcm)`。"""
+
+    def __init__(self, hear) -> None:
+        self.hear = hear
+        self.sizes: list[int] = []
+
+    def transcribe(self, pcm):
+        self.sizes.append(pcm.size)
+        text = self.hear(pcm)
+
+        class R:
+            pass
+
+        r = R()
+        r.text = text
+        return r
+
+
+BLOCK = 512
+
+
+def _talk(rolling, *spans):
+    """按 (块数, 音量) 一块一块喂。"""
+    for count, loud in spans:
+        for _ in range(count):
+            rolling.poll(np.full(BLOCK, loud, dtype=np.float32))
+
+
+def test_a_cut_whose_first_half_is_empty_does_not_send_the_text_twice():
+    """换人处切开，前半段认不出字：手里的字是后半段的，不能先发一遍、下一句再重复一遍。"""
+    asr = HeardAsr(lambda pcm: "" if pcm.size <= 25 * BLOCK else "我装日本人")
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=100, min_decode_ms=100))
+    finals: list[str] = []
+    rolling.on_final = finals.append
+    _talk(rolling, (50, 0.05))
+    assert rolling.hypothesis == "我装日本人"
+    assert rolling.cut_at(20 * BLOCK)
+    _talk(rolling, (12, 0.05))
+    assert rolling.turn_cuts == 1 and finals == []
+    _talk(rolling, (20, 0.0))
+    assert finals == ["我装日本人"]
+
+
+def _overwritten(pcm):
+    """前 45 块说第一句，后面的人插进来；整段一起认时第一句被盖掉。"""
+    if pcm[0] < 0.02:
+        return "我点快餐，那老板跟我说"
+    return "一句话都翻译不出来" if pcm.size <= 90 * BLOCK else "我点快餐，那老板跟"
+
+
+def test_a_sentence_lost_in_the_final_pass_is_brought_back():
+    asr = HeardAsr(_overwritten)
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=100, min_decode_ms=100,
+                                                  max_window_s=30, rescue_lost=True))
+    finals: list[tuple[str, int]] = []
+    lines: list[str] = []
+    rolling.on_final = lambda text: finals.append((text, rolling.final_audio.size))
+    rolling.on_partial = lambda stable, tentative: lines.append(stable + tentative)
+    _talk(rolling, (45, 0.05), (6, 0.008), (80, 0.05), (20, 0.0))
+    assert [text for text, _size in finals] == ["一句话都翻译不出来", "我点快餐，那老板跟我说"]
+    assert 40 * BLOCK <= finals[0][1] <= 51 * BLOCK           # 切在两句之间安静的地方
+    assert lines[-1] == "我点快餐，那老板跟我说"                 # 第二句先有自己的一行
+    assert rolling.rescued == 1
+
+
+def test_nothing_is_cut_unless_a_sentence_was_really_lost():
+    """改几个字、换标点都不算丢；没打开这个开关的通道（麦克风）完全照旧。"""
+    def reworded(pcm):
+        return "今天天气真不错" if pcm.size <= 60 * BLOCK else "今天天气真不赖，我们出去玩"
+
+    for hear, rescue in ((reworded, True), (_overwritten, False)):
+        asr = HeardAsr(hear)
+        rolling = RollingStreamASR(asr, RollingConfig(
+            live=False, step_ms=100, min_decode_ms=100, max_window_s=30, rescue_lost=rescue))
+        finals: list[str] = []
+        rolling.on_final = finals.append
+        _talk(rolling, (45, 0.05), (6, 0.008), (80, 0.05), (20, 0.0))
+        assert len(finals) == 1 and rolling.rescued == 0
+
+
+def test_the_same_words_heard_differently_are_not_a_lost_sentence():
+    """整句改认成了别的，字数差不多：不是丢字，照整段识别的结果来。"""
+    def changed(pcm):
+        if pcm[0] < 0.02:
+            return "哔哔哔"
+        return "把看不见穿到心里面了" if pcm.size <= 90 * BLOCK else "我客厅放四点半哔哔哔嘟嘟"
+
+    rolling = RollingStreamASR(HeardAsr(changed), RollingConfig(
+        live=False, step_ms=100, min_decode_ms=100, max_window_s=30, rescue_lost=True))
+    finals: list[str] = []
+    rolling.on_final = finals.append
+    _talk(rolling, (45, 0.05), (6, 0.008), (80, 0.05), (20, 0.0))
+    assert finals == ["我客厅放四点半哔哔哔嘟嘟"] and rolling.rescued == 0
+
+
+def test_a_lost_sentence_that_cannot_be_found_again_leaves_the_final_alone():
+    def gone(pcm):
+        if pcm.size <= 60 * BLOCK and pcm[-1] >= 0.02:
+            return "一句话都翻译不出来"
+        return "我点快餐，那老板跟"
+
+    rolling = RollingStreamASR(HeardAsr(gone), RollingConfig(
+        live=False, step_ms=100, min_decode_ms=100, max_window_s=30, rescue_lost=True))
+    finals: list[str] = []
+    rolling.on_final = finals.append
+    _talk(rolling, (45, 0.05), (6, 0.008), (80, 0.05), (20, 0.0))
+    assert finals == ["我点快餐，那老板跟"] and rolling.rescued == 0
+
+
+def test_latin_words_need_more_letters_to_count_as_recognized():
+    from lcsay.stream_asr import contains_most, letters_of, weight_of
+
+    assert weight_of("翻译不出来") == 5.0
+    assert weight_of("hello") < 5.0 <= weight_of("hellomyfriend")
+    assert letters_of("Hello, 世界！2") == "hello世界2"
+    assert contains_most("我点快餐那老板", "我点个快餐") and not contains_most("", "你好")

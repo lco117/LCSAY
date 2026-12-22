@@ -54,6 +54,7 @@ class SpeakerMixin(EngineBase):
             if hasattr(rolling, "turn_end"):       # Edge 由服务器断句，用不上
                 rolling.turn_end = self._load_turn_end(s)
                 rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
+                rolling.cfg.rescue_lost = True     # 几个人抢话时，认出来过的话别被后面的盖掉
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms)
@@ -125,6 +126,8 @@ class SpeakerMixin(EngineBase):
                          rolling.forced_final, rolling.valley_cuts, rolling.infer_total)
                 if getattr(rolling, "turn_end", None) is not None:
                     log.info("断句模型：%d 次停顿判为还没说完", rolling.holds)
+                if getattr(rolling, "rescued", 0):
+                    log.info("定稿时丢了一句、切开找回来：%d 次", rolling.rescued)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器实时字幕失败：%s", exc)
             self.emit("speaker_caption", {"stable": "", "tentative": "", "final": True})
