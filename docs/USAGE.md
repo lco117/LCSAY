@@ -239,6 +239,11 @@ The switch is remembered between launches. "Listen to" defaults to all system au
 currently have a window (minimized counts, hidden in the tray does not). Pick one to hear only that, leaving music and
 voice apps out; it is picked up again after a restart. Needs Windows 10 2004 or later.
 
+**Judge by tone whether they've finished** (off by default, on the Speaker channel page): a pause to think no longer cuts the
+sentence; the app waits up to 3 seconds. Turning it on downloads a model of about 8 MB that runs on your PC. It needs on-device
+recognition with live captions on. When it misjudges, a sentence is finalized up to 3 seconds late and someone else's reply may
+merge into it; accuracy drops in noisy rooms.
+
 Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):
 
 ![On-screen subtitles](assets/subtitle-en.png)
