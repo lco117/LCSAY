@@ -65,6 +65,7 @@ class AnnotatePage(Page):
         self.body.addWidget(card)
 
         card = Card("日语词典", "只有日语读音需要它；约 19 MB，解开约 112 MB。", parent=self)
+        self.anchors["ja_dict"] = card
         form = self._form(card)
         self.state = QLabel("", card)
         form.add_row("状态", self.state)

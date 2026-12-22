@@ -5,11 +5,8 @@
 
 from __future__ import annotations
 
-import copy
 import logging
-import threading
 
-from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
     QGridLayout,
     QHBoxLayout,
@@ -18,10 +15,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ... import chunking, ja_dict, romanize
+from ... import chunking, ja_dict
 from ...i18n import tr
 from ...settings import LANG_LABELS
+from ...zhconv import base_lang
 from ..context import AppContext
+from ..theme import current_tokens
 from .chatbox import ChatboxBubble
 from .controls import Combo, ToggleSwitch
 
@@ -38,6 +37,10 @@ SAMPLES = {
     "pl": "Dzisiaj jest piękna pogoda", "nl": "Het is mooi weer vandaag",
     "uk": "Сьогодні чудова погода", "hi": "आज मौसम बहुत अच्छा है",
 }
+#: 中文、日语那两句的读音（预览不靠词典，也不用等它加载）
+SAMPLE_PINYIN = "jīntiān tiānqì zhēn hǎo"
+SAMPLE_ROMAJI = "kyō wa ii tenki desu ne"
+SAMPLE_KANA = "きょうはいいてんきですね"
 #: 现在取不到值（没在放歌、没进房间）时，预览里拿来占位的
 STAND_INS = {"song": "夜に駆ける", "artist": "YOASOBI", "album": "THE BOOK",
              "world": "The Black Cat", "players": "12"}
@@ -65,13 +68,10 @@ class SmallBubble(ChatboxBubble):
 
 
 class BubblePreview(QWidget):
-    warmed = Signal()
-
     def __init__(self, ctx: AppContext, parent: QWidget | None = None) -> None:
         super().__init__(parent)
         self.ctx = ctx
         self._template = ""
-        self._warming = False
         self.setFixedWidth(PANEL_W)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
@@ -99,12 +99,14 @@ class BubblePreview(QWidget):
             check.toggled.connect(lambda _on: self.refresh())
             checks.addWidget(check)
         checks.addStretch(1)
-        self.note = QLabel(tr("缺日语词典"), self)
+        link = (f'<a href="ja_dict" style="color: {current_tokens().accent}">'
+                f'{tr("日语词典")}</a>')
+        # 缺词典的提示固定在气泡左下角（尾巴左边那块本来就空着）
+        self.note = QLabel(tr("缺{link}", link=link), self.bubble)
         self.note.setProperty("role", "hint")
-        self.note.setToolTip(tr("日语读音要先在「注音」页下载词典。"))
-        checks.addWidget(self.note)
+        self.note.setToolTip(tr("这里用示例读音预览；实际发送日语读音要先下载词典。"))
+        self.note.linkActivated.connect(self._open_dictionary)
         box.addLayout(checks)
-        self.warmed.connect(self._on_warmed)
 
     def _combo(self, grid: QGridLayout, row: int, column: int, text: str,
                options: list[tuple[str, str]]) -> Combo:
@@ -144,21 +146,12 @@ class BubblePreview(QWidget):
     def _sample(self, code: str) -> str:
         return SAMPLES.get(code) or f"({tr(LANG_LABELS.get(code, code))})"
 
-    def _view(self) -> object:
-        """当前设置的副本，换上预览里选的语言和读音开关。"""
-        view = copy.copy(self.ctx.settings)
-        second = str(self.second.currentData() or "")
-        view.source_lang = str(self.source.currentData())
-        view.target_lang = str(self.first.currentData())
-        view.second_lang_enabled = bool(second)
-        if second:
-            view.second_target_lang = second
-        view.translate_enabled = True
-        view.pinyin_enabled = view.ja_bubble_enabled = self.reading.isChecked()
-        view.pinyin_source_enabled = self.source_reading.isChecked()
-        view.ja_bubble_source_enabled = self.source_reading.isChecked()
-        view.ja_reading = str(self.ja_style.currentData())
-        return view
+    def _reading_of(self, code: str) -> str:
+        """示例句子的读音：写好的，不需要日语词典。"""
+        lang = base_lang(code)
+        if lang == "ja":
+            return SAMPLE_KANA if self.ja_style.currentData() == "kana" else SAMPLE_ROMAJI
+        return SAMPLE_PINYIN if lang == "zh" else ""
 
     def _extras(self, template: str) -> dict[str, str]:
         tokens = chunking.extra_tokens(template)
@@ -175,19 +168,30 @@ class BubblePreview(QWidget):
         template = self._template
         if not template:
             return ""
-        view = self._view()
-        source = self._sample(view.source_lang)                   # type: ignore[attr-defined]
-        second = view.second_target                               # type: ignore[attr-defined]
-        translated = self._sample(view.target_lang)               # type: ignore[attr-defined]
-        if second:
-            translated += "\n" + self._sample(second)
-        if not chunking.has_translation(template):                # 只发原文：发的就是原话
+        inline = bool(self.ctx.settings.annotate_inline)
+        spoken = str(self.source.currentData())
+        first = str(self.first.currentData())
+        second = str(self.second.currentData() or "")
+        second = "" if second == first else second
+        source = self._sample(spoken)
+        translated = self._sample(first) + ("\n" + self._sample(second) if second else "")
+        roman: str = ""
+        source_roman: str = ""
+        if not chunking.has_translation(template):              # 只发原文：发的就是原话
             translated = source
-            view.translate_enabled = False                        # type: ignore[attr-defined]
-        annotate = romanize.for_channel(view, "mic")
-        spoken = romanize.for_spoken(view)
-        roman = annotate(translated) if annotate else ""
-        source_roman = spoken(source) if spoken else ""
+        else:
+            if self.reading.isChecked() and second:
+                found = [self._reading_of(first), self._reading_of(second)]
+                if any(found):
+                    roman = (chunking.InlinePerLine if inline else chunking.PerLine)(found)
+            elif self.reading.isChecked():
+                roman = self._reading_of(first)
+            if self.source_reading.isChecked():
+                source_roman = self._reading_of(spoken)
+        if inline:
+            if roman and not isinstance(roman, chunking.PerLine):
+                roman = chunking.Inline(roman)
+            source_roman = chunking.Inline(source_roman)
         # 和发送时一样：按钮拼得出的默认排法走原来的排版，其余按模板
         show_source, source_first = True, False
         if template == "{translation}":
@@ -199,8 +203,6 @@ class BubblePreview(QWidget):
                                     extras=self._extras(self._template))
 
     def refresh(self) -> None:
-        if ja_dict.pending() and (self.reading.isChecked() or self.source_reading.isChecked()):
-            self._warm()
         try:
             text = self.render_text()
         except Exception as exc:  # noqa: BLE001 - 预览出错不能影响页面
@@ -210,21 +212,9 @@ class BubblePreview(QWidget):
         japanese = "ja" in (self.source.currentData(), self.first.currentData(),
                             self.second.currentData())
         wanted = self.reading.isChecked() or self.source_reading.isChecked()
-        missing = japanese and wanted and not ja_dict.installed()
-        self.note.setVisible(missing)
+        self.note.setVisible(japanese and wanted and not ja_dict.installed())
+        self.note.adjustSize()
+        self.note.move(0, self.bubble.height() - self.note.height())
 
-    def _warm(self) -> None:
-        """首次加载词典要几秒，放后台，页面照常能点。"""
-        if self._warming:
-            return
-        self._warming = True
-
-        def work() -> None:
-            ja_dict.tokenizer()
-            self.warmed.emit()
-
-        threading.Thread(target=work, name="ja-dict-load", daemon=True).start()
-
-    def _on_warmed(self) -> None:
-        self._warming = False
-        self.refresh()
+    def _open_dictionary(self, _link: str) -> None:
+        self.ctx.navigate.emit("annotate/ja_dict")

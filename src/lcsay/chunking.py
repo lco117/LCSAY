@@ -199,6 +199,46 @@ def split_paired(template: str) -> tuple[bool, str] | None:
     return None
 
 
+def with_readings(template: str, reading: bool, source_reading: bool,
+                  inline: bool = False, two: bool = False) -> str:
+    """按钮排法加上读音之后实际长什么样（给输入框显示）。手写的模板原样返回。
+
+    `reading` / `source_reading`：译文、原话现在带不带读音；`two`：气泡发两种译文。
+    """
+    paired = split_paired(template)
+    if not (reading or source_reading) or (paired is None and template != "{translation}"):
+        return template
+    newline = "\\n"
+    separator = paired[1] if paired else ""
+    translated = "{translation}"
+    if reading and two:
+        pair = [(f"{{translation{n}}}", f"{{reading{n}}}") for n in (1, 2)]
+        translated = (separator or " ").join(f"{t} [{r}]" for t, r in pair) if inline else \
+            newline.join(part for one in pair for part in one)
+    elif reading:
+        translated += " [{reading}]" if inline else newline + "{reading}"
+    if paired is None:
+        return translated
+    source_first = paired[0]
+    source, below = "{original}", ""
+    if source_reading and inline:
+        source += " [{original_reading}]"
+    elif source_reading:
+        below = newline + "{original_reading}"
+    default = separator == " "
+    if not source_first:
+        if default and reading and not inline:
+            separator = newline                     # 默认排法带读音时原文另起一行
+        return f"{translated}{separator}({source}){below}"
+    if inline or not reading:
+        if default and below:
+            return f"{source}{below}{newline}({translated})"
+        return f"{source}{separator}({translated}){below}"
+    head = f"{source}{below}{newline}" if default else f"{source}{separator}"
+    tail = "" if default else below
+    return f"{head}({{translation}}){newline}{{reading}}{tail}"
+
+
 def clean_template(text: object) -> str:
     """整理用户写的模板；译文和原文一个位置都没有的不算数（返回空）。"""
     body = str(text or "").replace("\r", "").replace(NL, "\\n").strip()

@@ -26,6 +26,7 @@ from ...ui_common import (
     OVERLAY_THEME_LABELS,
     PASTE_WHEN_LABELS,
 )
+from ...zhconv import base_lang
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import VolumeButton, fill_output_combo, output_combo
@@ -274,7 +275,7 @@ class OutputPage(Page):
         self._on_template()
 
     def _on_template(self) -> None:
-        template = chunking.clean_template(self.template_edit.toPlainText())
+        template = self._typed_template()
         if not template:                      # 写坏了：退回原来的，免得气泡发空
             self.ctx.flash(tr("至少要写一个 {translation} 或 {original}"))
             self._show_format()
@@ -419,15 +420,41 @@ class OutputPage(Page):
         template = self._active_template()
         self._show_buttons(template)
         self.preview.set_template(template)
-        shown = template.replace("\\n", "\n")
+        shown = self._expand(template).replace("\\n", "\n")
         if self.template_edit.toPlainText() != shown:     # 一样就别重写：光标会跳回开头
             self.template_edit.setPlainText(shown)
 
     def _on_typing(self) -> None:
         """还在打字：只让按钮跟着变，离开输入框才存。"""
-        template = chunking.clean_template(self.template_edit.toPlainText())
+        template = self._typed_template()
         self._show_buttons(template)
         self.preview.set_template(template)
+
+    def _expand(self, template: str) -> str:
+        """按钮排法 → 输入框里显示的样子：注音开着的话，读音变量写在实际出现的位置。"""
+        s = self.ctx.settings
+        second = s.second_target
+        targets = [base_lang(code) for code in (s.target_lang, second) if code]
+        reading = s.translate_enabled and any(
+            (code == "zh" and s.pinyin_enabled) or (code == "ja" and s.ja_bubble_enabled)
+            for code in targets)
+        spoken = base_lang(s.source_lang)
+        source_reading = s.translate_enabled and (
+            (spoken in ("zh", "auto") and s.pinyin_source_enabled)
+            or (spoken in ("ja", "auto") and s.ja_bubble_source_enabled))
+        return chunking.with_readings(template, reading, source_reading,
+                                      s.annotate_inline, bool(second))
+
+    def _typed_template(self) -> str:
+        """框里现在的字对应哪个模板：和某个按钮排法展开后一样，就还算那个按钮。"""
+        typed = chunking.clean_template(self.template_edit.toPlainText())
+        s = self.ctx.settings
+        separators = [sep for _k, _label, sep in SEPARATORS]
+        separators += [s.bubble_custom_sep, s.bubble_separator]
+        bases = ["{translation}"] + [chunking.paired_template(first, sep)
+                                     for first in (False, True) for sep in separators]
+        bases.append(self._active_template())      # 几种排法显示得一样时，认现在这个
+        return {self._expand(base): base for base in bases}.get(typed, typed)
 
     def _show_buttons(self, template: str) -> None:
         paired = chunking.split_paired(template)

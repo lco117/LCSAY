@@ -244,3 +244,14 @@ def test_two_translations_follow_the_separator():
                                 (" / ", "こんにちは / Hello / (你好)")):
         template = chunking.paired_template(False, separator)
         assert format_pair(two, "你好", template=template) == expected
+
+
+def test_readings_show_up_in_the_edit_box():
+    base = chunking.paired_template(False, " ")
+    assert chunking.with_readings(base, False, False) == base
+    assert chunking.with_readings(base, True, False) == (
+        "{translation}\\n{reading}\\n({original})")
+    assert chunking.with_readings(base, True, False, two=True) == (
+        "{translation1}\\n{reading1}\\n{translation2}\\n{reading2}\\n({original})")
+    assert chunking.with_readings("💬{translation}", True, True) == "💬{translation}"
+
