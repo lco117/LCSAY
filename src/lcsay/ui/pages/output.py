@@ -35,6 +35,7 @@ from ..widgets.controls import Combo, HelpDot, ToggleSwitch
 from ..widgets.local_api_card import LocalApiCard
 from ..widgets.segment_row import SegmentRow
 from ..widgets.speaker_device import app_label
+from ..widgets.var_colors import VariableHighlighter
 from . import Page, PageSpec
 
 #: VRChat 气泡里放什么：(键, 按钮文字)
@@ -114,6 +115,7 @@ class OutputPage(Page):
         self.template_edit = TemplateEdit(card)
         self.template_edit.setFixedHeight(160)
         self.template_edit.setTabChangesFocus(True)
+        VariableHighlighter(self.template_edit)
         self.template_edit.finished.connect(self._on_template)
         self.template_edit.textChanged.connect(self._on_typing)    # 按钮边打边跟着变
         self.variable_button = QPushButton(tr("插入变量"), card)
