@@ -28,6 +28,7 @@ from ...i18n import tr
 from ...settings import LANG_LABELS
 from ...ui_common import CHANNEL_ROWS, _mix
 from ..context import AppContext
+from ..dialogs.recap import show_recap
 from ..forms import Card
 from ..theme import Tokens, current_tokens
 from ..widgets.stat_charts import NO_DATA, Bars, Chart, Heatmap, RankBars, Slot, font
@@ -253,6 +254,10 @@ class StatsPage(Page):
         head.addSpacing(12)
         head.addWidget(note, 0, Qt.AlignmentFlag.AlignBottom)
         head.addStretch(1)
+        self.share = QPushButton(tr("做成图片"), self)
+        self.share.setToolTip(tr("把这个月、今年或全部的聊天统计排成一张图，存下来或发给朋友"))
+        self.share.clicked.connect(lambda: show_recap(ctx))
+        head.addWidget(self.share)
         self.body.addLayout(head)
         #: 向导「看看用了多少」那一步要整块框住的控件
         self.wizard_anchors: list[QWidget] = [title]
