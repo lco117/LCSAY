@@ -44,7 +44,7 @@ def preset(s: object, content: str = "", separator: str | None = None,
            translations: list[str] | None = None, spoken: str | None = None) -> str:
     """按钮和开关拼出来的模板。语言不给就按设置的（预览会给自己选的）。"""
     content = content or content_of(s)
-    sep = str(getattr(s, "bubble_separator", " ") if separator is None else separator)
+    sep = str(getattr(s, "bubble_separator", "") if separator is None else separator)
     translations = languages(s) if translations is None else translations
     spoken = str(getattr(s, "source_lang", "") if spoken is None else spoken)
 

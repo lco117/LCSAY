@@ -233,7 +233,7 @@ def test_template_is_the_only_layout():
 
 def test_preset_follows_buttons_and_switches():
     s = Settings(source_lang="zh", target_lang="ja")
-    assert bubble_layout.preset(s) == "{translation1} ({original})"
+    assert bubble_layout.preset(s) == "{translation1}({original})"
     s.ja_bubble_enabled = s.pinyin_source_enabled = True
     assert bubble_layout.preset(s, separator="") == (
         "{translation1}{romanized_reading}({original}){original_pinyin_reading}")

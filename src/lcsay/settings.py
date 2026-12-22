@@ -911,7 +911,7 @@ class Settings:
     osc_suffix: str = ""                 # 旧版的后缀：同上
     bubble_template: str = ""            # 自定义气泡模板（{translation} 等）；空 = 按上面的按钮
     bubble_custom: str = ""              # 上次手写的模板，点「自定义」时拿回来
-    bubble_separator: str = " "          # 译文和原文中间隔什么（换行写 \\n）
+    bubble_separator: str = ""           # 译文和原文中间隔什么（换行写 \\n）
     bubble_custom_sep: str = " | "       # 分隔选「自定义」时用的符号
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_hold_s: float = 5.0             # 长条气泡停几秒；短的按长度缩到最短停留（默认 3 秒）
