@@ -53,3 +53,62 @@ def test_relay_follows_selected_apps_only():
     time.sleep(0.1)
     assert opened[-2:] == ["stop", "close"]
     relay.close()
+
+
+def _slow_relay(apps):
+    gate, opened = threading.Event(), []
+
+    class Stream:
+        def start(self): opened.append(threading.current_thread().name)
+        def stop(self): pass
+        def close(self): opened.append("close")
+
+    def opener(_cb, _name):
+        gate.wait(5)                                    # 初始化声卡、打开 CABLE 很慢
+        return Stream()
+
+    settings = SimpleNamespace(relay_apps=apps, relay_gain=100.0, relay_output="")
+    relay = app_relay.AppRelay(lambda: settings, capturer=lambda *_a: None,
+                               finder=lambda _exe: None, opener=opener)
+    return relay, gate, opened
+
+
+def test_start_does_not_block_the_caller(monkeypatch):
+    monkeypatch.setattr(app_relay.audio_process, "supported", lambda: True)
+    relay, gate, opened = _slow_relay(["a.exe"])
+    relay.start()
+    assert opened == []                                 # 声卡还没打开，调用方已经往下走了
+    gate.set()
+    for _ in range(100):
+        if opened:
+            break
+        time.sleep(0.02)
+    assert opened == ["relay-start"]
+    relay.close()
+    assert opened[-1] == "close"
+
+
+def test_nothing_selected_or_already_closed_opens_nothing(monkeypatch):
+    monkeypatch.setattr(app_relay.audio_process, "supported", lambda: True)
+    relay, gate, opened = _slow_relay([])
+    gate.set()
+    relay.start()
+    relay, gate, opened = _slow_relay(["a.exe"])
+    gate.set()
+    relay.close()
+    relay.apply()                                       # 退出之后后台才轮到它
+    assert opened == []
+
+
+def test_building_the_engine_does_not_touch_the_sound_card(monkeypatch, tmp_path):
+    """建引擎在界面线程里、主窗口出来之前：这里开声卡会让每次启动都多等一两秒。"""
+    from lcsay.engine import Engine
+    from lcsay.settings import Settings
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    called = []
+    monkeypatch.setattr(app_relay.AppRelay, "apply", lambda self: called.append(1))
+    settings = Settings(relay_apps=["a.exe"])
+    engine = Engine(lambda: settings, on_event=lambda *_a: None)
+    assert called == []
+    engine.relay.close()

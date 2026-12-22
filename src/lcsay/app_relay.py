@@ -93,6 +93,7 @@ class AppRelay:
         self._stops: dict[str, threading.Event] = {}
         self._stream = None
         self._lock = threading.Lock()
+        self._closed = False
         self.error = ""
 
     def wanted(self) -> list[str]:
@@ -105,9 +106,16 @@ class AppRelay:
                 out.append(exe)
         return out
 
+    def start(self) -> None:
+        """程序启动时用：在后台接上。初始化声卡、打开 CABLE 要一两秒，不能占着界面线程。"""
+        if self.wanted():
+            threading.Thread(target=self.apply, name="relay-start", daemon=True).start()
+
     def apply(self) -> None:
-        wanted = self.wanted()
         with self._lock:
+            if self._closed:                    # 后台还没接上就退出了：别再打开
+                return
+            wanted = self.wanted()              # 拿到锁再读：等锁时设置可能又变了
             for exe in [e for e in self._stops if e not in wanted]:
                 self._stops.pop(exe).set()
                 self._feeds.pop(exe, None)
@@ -161,6 +169,7 @@ class AppRelay:
 
     def close(self) -> None:
         with self._lock:
+            self._closed = True
             for stop in self._stops.values():
                 stop.set()
             self._stops.clear()
