@@ -78,8 +78,12 @@ class TtsService:
         self._closed = False
         self._warned_lang = ""
         self._timing: tuple[int | None, float] = (None, 0.0)   # (这句的句号, 开始合成的时刻)
-        #: (状态, 细节)：off / starting / ok / no_cable / loop / error
+        #: (状态, 细节)：off / starting / ok / no_cable / no_listen / loop / error
         self.status: tuple[str, str] = ("off", "")
+        #: 自己听的那一路：(状态, 设备名)。off / ok / missing（没这个设备）/ error（打不开）
+        self.listening: tuple[str, str] = ("off", "")
+        self._listen_at = 0.0
+        self._logged: tuple = ()
 
     # ---------- 外部入口 ----------
     @property
@@ -167,6 +171,7 @@ class TtsService:
 
     def _drop_route(self) -> None:
         route, self._route = self._route, None
+        self.listening = ("off", "")
         if route is not None:
             route.close()
 
@@ -182,6 +187,7 @@ class TtsService:
             self.status = ("error", "mic")
         if self._route is None and time.monotonic() >= self._retry_at:
             self._open_route(*key)
+        self._keep_listening()
         if self._route is not None:             # 不进 key：切这个开关不用重开声卡
             if not self.enabled:
                 self._route.mixer.clear()       # 同声传译刚关掉：没读完的不再放
@@ -193,27 +199,87 @@ class TtsService:
         self._retry_at = time.monotonic() + RETRY_S
         out = next((d for d in self._devices("output") if d["name"] == output), None)
         if out is None and to_others:
-            self.status = ("no_cable", output)
+            self._cannot("no_cable", output)
             return
         # 没有虚拟声卡、又只给自己听：只开监听那一路，麦克风不用碰
         mic = tts_route.match_mic(self._devices("input"), mic_name) if out else None
         if mic is not None and tts_route.is_loop(output, mic["name"]):
-            self.status = ("loop", mic["name"])
+            self._cannot("loop", mic["name"])
             return
         if out and passthrough and mic is None:
-            self.status = ("error", "mic")
+            self._cannot("error", "mic")
             return
+        listen = self._listen_device(listen_name) if monitor else None
+        if monitor and listen_name and listen is None:
+            self.listening = ("missing", listen_name)
+            if out is None:                     # 只给自己听，又没有这个设备：没什么可开的
+                self._cannot("no_listen", listen_name)
+                return
+        hear = monitor and not (listen_name and listen is None)
         try:
-            from .playback import output_index
-
             self._route = self._route_factory(
                 out["index"] if out else None, mic["index"] if passthrough and mic else None,
-                output_index(listen_name), monitor)
+                listen["index"] if listen else None, hear)
         except Exception as exc:  # noqa: BLE001
             log.warning("打开朗读音频设备失败：%s", exc)
             self.status = ("error", str(exc)[:80])
             return
         self.status = ("ok", output if out else "")
+        self._logged = ()
+        if hear:
+            self.listening = ("ok" if self._route.monitoring else "error",
+                              listen["name"] if listen else "")
+        self._listen_at = time.monotonic() + RETRY_S
+        log.info("朗读音频：送给对方 → %s；麦克风直通 ← %s；自己听 → %s；朗读音量 %d%%",
+                 out["name"] if out else "（不送）",
+                 mic["name"] if passthrough and mic else "（不送）",
+                 self._listen_note(monitor), round(float(self._settings().tts_volume) * 100))
+
+    def _cannot(self, state: str, detail: str) -> None:
+        """声音没法放：记下原因给界面看，同一个原因只写一次日志。"""
+        self.status = (state, detail)
+        if self._logged != self.status:
+            self._logged = self.status
+            log.warning("朗读现在放不出声：%s %s", state, detail)
+
+    # ---------- 自己听的那一路 ----------
+    def _listen_device(self, name: str) -> dict | None:
+        return tts_route.find_output(name, self._devices("output")) if name else None
+
+    def _listen_note(self, wanted: bool) -> str:
+        if not wanted:
+            return "（没开）"
+        state, name = self.listening
+        note = {"missing": "（找不到这个设备）", "error": "（打不开）"}.get(state, "")
+        return (name or "系统默认设备") + note
+
+    def _keep_listening(self) -> None:
+        """自己听的那一路断了、或当时没打开：隔几秒单独重开它，不动送给对方的那路。"""
+        wanted, name = (self._key[3], self._key[4]) if self._key else (False, "")
+        if not wanted or self._route is None:
+            if not wanted:
+                self.listening = ("off", "")
+            return
+        route = self._route
+        lost = getattr(route, "monitor_lost", None)
+        if (route.monitoring and not (lost is not None and lost())) or (
+                time.monotonic() < self._listen_at):
+            return
+        self._listen_at = time.monotonic() + RETRY_S
+        device = self._listen_device(name)
+        if name and device is None:
+            self.listening = ("missing", name)
+            return
+        before, shown = self.listening, device["name"] if device else ""
+        try:
+            route.open_monitor(device["index"] if device else None)
+            self.listening = ("ok", shown)
+        except Exception as exc:  # noqa: BLE001
+            self.listening = ("error", shown)
+            if before != self.listening:
+                log.warning("自己听朗读的设备打不开（%s）：%s", shown or "系统默认", exc)
+            return
+        log.info("自己听朗读：重新接上了 %s", shown or "系统默认设备")
 
     def _run(self) -> None:
         # WASAPI 的流在没初始化 COM 的后台线程里起不来（报一个看着像 WDM-KS 的错）
@@ -247,7 +313,7 @@ class TtsService:
         finally:
             self._drop_route()
             self._key = None
-            self.status = ("off", "")
+            self.status = self.listening = ("off", "")
             while not self._jobs.empty():       # 关掉之后不能留着，下次打开突然念旧话
                 self._jobs.get_nowait()
             if com and ole32 is not None:
@@ -256,6 +322,7 @@ class TtsService:
     def _speak(self, text: str, generation: int) -> None:
         route = self._route
         if route is None:
+            log.info("这句没读：声音放不出去（%s %s）", *self.status)
             return
         s = self._settings()
         if not (s.tts_to_others or s.tts_monitor):  # 两边都关了：不用合成，也不发给在线引擎

@@ -54,6 +54,17 @@ def wasapi_devices(kind: str) -> list[dict]:
 
 
 NEEDS_MME = "ASIOVADPRO"
+#: MME 的设备名只有前这么多个字符；设置里的「播放设备」存的是这种名字
+MME_NAME_LEN = 31
+
+
+def find_output(name: str, outputs: list[dict] | None = None) -> dict | None:
+    """按名字在 WASAPI 里找播放设备（被 MME 截短的名字也认）；没有返回 None。"""
+    outputs = wasapi_devices("output") if outputs is None else outputs
+    exact = next((d for d in outputs if d["name"] == name), None)
+    if exact is not None or len(name) < MME_NAME_LEN:
+        return exact
+    return next((d for d in outputs if str(d["name"]).startswith(name)), None)
 
 
 def mme_twin(devices: list[dict], hostapis: list[dict], index: int, kind: str) -> int | None:
@@ -202,10 +213,30 @@ class Mixer:
         return out
 
 
+def _device(index: int, kind: str) -> dict:
+    """打开 WASAPI 设备 `index` 要给 PortAudio 的参数。"""
+    import sounddevice as sd
+
+    twin = mme_twin(sd.query_devices(), sd.query_hostapis(), index, kind)
+    if twin is None:
+        return {"device": index, "extra_settings": sd.WasapiSettings(auto_convert=True)}
+    return {"device": twin}
+
+
+def _shut(stream: Any) -> None:
+    for name in ("abort", "close"):
+        try:
+            getattr(stream, name)()
+        except Exception as exc:  # noqa: BLE001
+            log.debug("关闭朗读音频流失败：%s", exc)
+
+
 class Route:
     """打开着的几条声卡流。任何一条打不开都抛异常；监听那路例外（只记日志）。
 
     `output` 为 None = 没有虚拟声卡、朗读又不给对方，这时监听打不开也抛。
+    `monitor` 是 WASAPI 里的设备序号，None = 系统默认。监听不用 MME 的序号：换过默认
+    设备以后它会指到别的设备上，声音就放到没人听的地方去了。
     """
 
     def __init__(self, output: int | None, mic: int | None, monitor: int | None,
@@ -218,38 +249,52 @@ class Route:
         self.last_mic = time.monotonic()
         self.underflows = {"out": 0, "in": 0, "listen": 0}   # 回调来不及的次数
         self._streams: list[Any] = []
+        self._listener: Any = None
         common = {"samplerate": RATE, "dtype": "float32", "blocksize": BLOCK, "latency": "low"}
-
-        def pick(index: int, kind: str) -> dict:
-            twin = mme_twin(sd.query_devices(), sd.query_hostapis(), index, kind)
-            if twin is None:
-                return {"device": index, "extra_settings": sd.WasapiSettings(auto_convert=True)}
-            return {"device": twin}
 
         try:
             if output is not None:
                 self._streams.append(sd.OutputStream(
-                    channels=2, callback=self._out, **pick(output, "output"), **common))
+                    channels=2, callback=self._out, **_device(output, "output"), **common))
             if mic is not None:
                 self._streams.append(sd.InputStream(
-                    channels=1, callback=self._in, **pick(mic, "input"), **common))
+                    channels=1, callback=self._in, **_device(mic, "input"), **common))
             for stream in self._streams:
                 stream.start()
         except Exception:
             self.close()
             raise
         if use_monitor:
-            try:                                # 默认驱动（MME）那套设备号，不带 WASAPI 参数
-                listen = sd.OutputStream(samplerate=RATE, channels=1, dtype="float32",
-                                         device=monitor, callback=self._listen)
-                listen.start()
-                self._streams.append(listen)
-                self.monitoring = True
+            try:
+                self.open_monitor(monitor)
             except Exception as exc:
                 log.warning("打开监听设备失败：%s", exc)
                 if output is None:
                     self.close()
                     raise
+
+    def open_monitor(self, monitor: int | None) -> None:
+        """（重新）打开自己听的那一路，别的流不受影响。打不开就抛。"""
+        import sounddevice as sd
+
+        old, self._listener, self.monitoring = self._listener, None, False
+        if old is not None:
+            self._streams.remove(old)
+            _shut(old)
+        where = {"device": None} if monitor is None else _device(monitor, "output")
+        listen = sd.OutputStream(samplerate=RATE, channels=1, dtype="float32",
+                                 callback=self._listen, **where)
+        try:
+            listen.start()
+        except Exception:
+            _shut(listen)
+            raise
+        self._streams.append(listen)
+        self._listener, self.monitoring = listen, True
+
+    def monitor_lost(self) -> bool:
+        """自己听的那一路开过、现在停了（设备拔掉了）。"""
+        return self._listener is not None and not getattr(self._listener, "active", True)
 
     def _note(self, key: str, status) -> None:
         if status is not None and (getattr(status, "output_underflow", False)
@@ -280,9 +325,6 @@ class Route:
         if any(self.underflows.values()):
             log.info("朗读音频流回调来不及：输出 %d、麦克风 %d、监听 %d 次",
                      self.underflows["out"], self.underflows["in"], self.underflows["listen"])
+        self._listener = None
         for stream in streams:
-            for name in ("abort", "close"):
-                try:
-                    getattr(stream, name)()
-                except Exception as exc:  # noqa: BLE001
-                    log.debug("关闭朗读音频流失败：%s", exc)
+            _shut(stream)

@@ -195,3 +195,87 @@ def test_say_and_test_start_the_thread(monkeypatch):
     service.close()
     service.sync()
     assert len(started) == 2
+
+
+# ---------------------------------------------------------------- 自己听的那一路
+class Listener(Route):
+    """记着自己听的那一路开在哪、断没断。"""
+
+    def __init__(self, output, mic, monitor, use_monitor):
+        super().__init__(output, mic, monitor, use_monitor)
+        self.monitoring = use_monitor
+        self.lost = False
+        self.opened: list = []
+
+    def monitor_lost(self):
+        return self.lost
+
+    def open_monitor(self, monitor):
+        if self.lost == "broken":
+            raise OSError("占用")
+        self.opened.append(monitor)
+        self.lost, self.monitoring = False, True
+
+
+PHONES = {"name": "Headphones (A Long Enough Device Name)", "index": 5}
+
+
+def listening(monkeypatch, **changes):
+    monkeypatch.setitem(DEVICES, "output", [{"name": "Cable", "index": 1}, PHONES])
+    service = make(tts_monitor=True, **changes)
+    service._route_factory = Listener
+    service._ensure_route()
+    return service
+
+
+def test_my_own_copy_goes_to_the_named_device_even_with_a_cut_name(monkeypatch):
+    service = listening(monkeypatch, playback_device=PHONES["name"][:31])
+    assert service._route.args == (1, 2, 5, True)
+    assert service.listening == ("ok", PHONES["name"]) and service.status[0] == "ok"
+    assert tts_route.find_output("Head", [PHONES]) is None        # 不够长的不是截短的名字
+
+
+def test_a_missing_headphone_is_reported_instead_of_using_another_device(monkeypatch):
+    service = listening(monkeypatch, playback_device="拔掉了")
+    assert service._route.args == (1, 2, None, False)             # 送给对方的照常
+    assert service.listening == ("missing", "拔掉了") and service.status[0] == "ok"
+    service._listen_at = 0.0
+    service._ensure_route()
+    assert not service._route.opened and service.listening[0] == "missing"
+    only_me = listening(monkeypatch, playback_device="拔掉了", tts_to_others=False,
+                        tts_output="Gone")
+    assert only_me._route is None and only_me.status == ("no_listen", "拔掉了")
+    only_me._speak("x", 1)                                        # 不合成，也不出错
+
+
+def test_my_own_copy_comes_back_by_itself(monkeypatch):
+    service = listening(monkeypatch, playback_device=PHONES["name"])
+    route = service._route
+    route.lost = "broken"
+    service._listen_at = 0.0
+    service._ensure_route()
+    assert service.listening == ("error", PHONES["name"])
+    route.lost, service._listen_at = True, 0.0
+    service._ensure_route()
+    assert route.opened == [5] and service.listening[0] == "ok"
+    assert service._route is route                                # 没动送给对方的那路
+
+
+def test_playback_device_number_follows_a_changed_default(monkeypatch):
+    """系统把默认设备排第一：启动后换过默认设备，启动时记下的序号就指着别的设备了。"""
+    import sys
+
+    from lcsay import playback
+
+    listed = [{"name": "映射器", "hostapi": 0, "max_output_channels": 2},
+              {"name": "A", "hostapi": 0, "max_output_channels": 2},
+              {"name": "B", "hostapi": 0, "max_output_channels": 2},
+              {"name": "B", "hostapi": 1, "max_output_channels": 2}]
+    monkeypatch.setitem(sys.modules, "sounddevice", SimpleNamespace(
+        query_hostapis=lambda: [{"name": "MME"}, {"name": "Windows WASAPI"}],
+        query_devices=lambda: listed, default=SimpleNamespace(device=(0, 1))))
+    monkeypatch.setattr(audio, "_wave_out_names", lambda: ["A", "B"])
+    assert [audio.live_output_index(n) for n in ("A", "B", "C", "")] == [1, 2, None, None]
+    monkeypatch.setattr(audio, "_wave_out_names", lambda: ["B", "A", "新插的"])
+    assert [audio.live_output_index(n) for n in ("A", "B", "新插的")] == [2, 1, None]
+    assert playback.cable_output_index() is None

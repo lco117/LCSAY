@@ -164,7 +164,8 @@ class TtsCard(Card):
         form.check("tts_to_others", "对方能听到朗读", on_change=lambda _on: self._tick())
         form.add_full(_hint(listen, tr("关掉后对方听不到朗读，听到的还是你的原声。")))
         form.check("tts_monitor", "我自己也能听到朗读", on_change=lambda _on: self._tick())
-        form.add_full(_hint(listen, tr("播放设备在「发送与悬浮条」页选。")))
+        self.listening = _hint(listen)           # 现在到底放到了哪个设备上
+        form.add_full(self.listening)
         form.check("tts_echo_suppress", "朗读时，对方听不到我的原声（消除回音）")
 
         self._build_advanced(parent)
@@ -283,6 +284,7 @@ class TtsCard(Card):
         self.hotkey_help.set_values(stop=format_hotkey(s.tts_stop_hotkey),
                                     toggle=format_hotkey(s.tts_toggle_hotkey))
         self.trigger_row.setVisible(on and s.mode == "mute" and s.tts_to_others)
+        self.listening.setText(self._listening_text())
         if not (on or mic_only):
             out = self._output_name()
             self.state.setText(
@@ -311,6 +313,8 @@ class TtsCard(Card):
             text = tr("没找到虚拟声卡。装好 VB-CABLE（装完重启电脑），或在高级选项里指定输出设备。")
         elif state == "no_cable":
             text = tr("找不到输出设备「{name}」。", name=detail)
+        elif state == "no_listen":
+            text = tr("朗读只给你自己听，可是找不到播放设备「{name}」。", name=detail)
         elif state == "loop":
             text = tr("识别麦克风选的是虚拟声卡本身，朗读会被自己认回去。请把语音识别的麦克风换成真麦克风。")  # noqa: E501
         elif state == "error" and detail == "mic":
@@ -322,6 +326,20 @@ class TtsCard(Card):
         self.state.setText(text)
         self._show_vrc_mic()
         self.cable_row.setVisible(state == "no_cable" and not s.tts_output)
+
+    def _listening_text(self) -> str:
+        """自己听的那一路放到了哪个设备；放不出来就说清为什么。"""
+        pick = tr("播放设备在「发送与悬浮条」页选。")
+        service = self.service
+        state, name = service.listening if service is not None else ("off", "")
+        name = name or tr("系统默认")
+        if state == "ok":
+            return tr("正在从「{name}」放给你听。", name=name) + "\n" + pick
+        if state == "missing":
+            return tr("你听不到朗读：找不到播放设备「{name}」。请重新选一个；刚插上的设备要重启软件才认得出来。", name=name) + "\n" + pick  # noqa: E501
+        if state == "error":
+            return tr("你听不到朗读：播放设备「{name}」打不开，正在重试。", name=name) + "\n" + pick
+        return pick
 
     def _show_vrc_mic(self) -> None:
         """VRChat 那边选的麦克风：对不上给完整说明，朗读正常时说一声没问题。"""

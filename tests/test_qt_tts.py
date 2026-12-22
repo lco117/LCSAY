@@ -14,6 +14,7 @@ from lcsay.ui.widgets.tts_card import TtsCard
 
 class Tts:
     status = ("ok", "CABLE Input")
+    listening = ("ok", "耳机 (USB Audio)")
 
     def sync(self):
         pass
@@ -69,3 +70,23 @@ def test_card_follows_switch_status_and_trigger_mode(card, monkeypatch):
     monkeypatch.setattr(card.ctx.engine.tts, "status", ("no_cable", ""))
     card._tick()
     assert not card.cable_row.isHidden() and "虚拟声卡" in card.state.text()
+
+
+def test_card_says_where_the_voice_is_played_for_me(card):
+    """自己听的那一路放到哪了要写出来；找不到设备时直说，不能悄悄放到别处。"""
+    card.ctx.settings.tts_enabled = True
+    card._tick()
+    assert "耳机 (USB Audio)" in card.listening.text()
+    card.service.listening = ("missing", "拔掉的耳机")
+    card._tick()
+    assert "找不到" in card.listening.text() and "拔掉的耳机" in card.listening.text()
+    card.service.listening = ("error", "")
+    card._tick()
+    assert "系统默认" in card.listening.text()
+    card.service.listening = ("off", "")
+    card._tick()
+    assert card.listening.text() == "播放设备在「发送与悬浮条」页选。"
+    card.service.status = ("no_listen", "拔掉的耳机")
+    card._tick()
+    assert "拔掉的耳机" in card.state.text()
+    del card.service.status, card.service.listening

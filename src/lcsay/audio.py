@@ -64,6 +64,51 @@ def list_output_devices() -> list[dict]:
         return []
 
 
+def _wave_out_names() -> list[str]:
+    """MME 的播放设备，按系统**此刻**的编号排。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        class Caps(ctypes.Structure):
+            _fields_ = [("mid", wintypes.WORD), ("pid", wintypes.WORD),
+                        ("version", wintypes.UINT), ("name", wintypes.WCHAR * 32),
+                        ("formats", wintypes.DWORD), ("channels", wintypes.WORD),
+                        ("reserved", wintypes.WORD), ("support", wintypes.DWORD)]
+
+        winmm = ctypes.WinDLL("winmm")
+        names = []
+        for number in range(int(winmm.waveOutGetNumDevs())):
+            caps = Caps()
+            failed = winmm.waveOutGetDevCapsW(ctypes.c_size_t(number), ctypes.byref(caps),
+                                              ctypes.sizeof(caps))
+            names.append("" if failed else str(caps.name))
+        return names
+    except Exception:  # noqa: BLE001 - 不是 Windows，或者没有声卡
+        return []
+
+
+def live_output_index(name: str) -> int | None:
+    """MME 播放设备 `name` 现在该用哪个序号；判断不了返回 None。
+
+    设备列表是启动时拍下的，MME 打开时用的却是系统此刻的编号，而系统总把「默认设备」
+    排在第一个：启动之后换过默认设备、插拔过声卡，照旧序号打开的就是另一个设备了。
+    """
+    now = _wave_out_names()
+    if not name or name not in now:
+        return None
+    try:
+        import sounddevice as sd
+
+        api = next(i for i, a in enumerate(sd.query_hostapis()) if a["name"] == "MME")
+        slots = [i for i, d in enumerate(sd.query_devices())
+                 if d["hostapi"] == api and int(d.get("max_output_channels") or 0) > 0]
+    except Exception:  # noqa: BLE001
+        return None
+    place = now.index(name) + 1                 # 第 0 个是「声音映射器」，不在系统编号里
+    return slots[place] if place < len(slots) else None
+
+
 def _hostapi_name(index) -> str:
     try:
         import sounddevice as sd
