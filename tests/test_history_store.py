@@ -254,6 +254,7 @@ def test_card_summary_follows_every_change(tmp_path):
     assert card(a)["voices"][0][1] == [("person", pid), ("unknown", 0)]
     store.delete_session(b)
     assert [x["id"] for x in store.sessions()] == [a]
+    store.add_line(a, "mic", "四", ts=1003.0, seconds=1.0)
     before = store.revision
     store.sessions()
     assert store.revision == before                 # 光看不算改动

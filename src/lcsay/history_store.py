@@ -192,6 +192,7 @@ class HistoryStore:
         self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
         self._db.row_factory = sqlite3.Row
         self._details: dict[str, dict] = {}     # 会话 → shares / voices / sample
+        self._own_changes = 0                   # 清 touched 记号也算进 total_changes，要减掉
         with self._lock:
             self._tune()
             with self._db:
@@ -283,7 +284,7 @@ class HistoryStore:
     def revision(self) -> int:
         """库里的东西每改一次就变：界面拿它判断要不要重画。"""
         with self._lock:
-            return self._db.total_changes
+            return self._db.total_changes - self._own_changes
 
     def file(self, relative: str) -> Path:
         return self.root / relative
@@ -549,25 +550,32 @@ class HistoryStore:
     def add_details(self, items: Sequence[dict]) -> None:
         """给 `sessions(detail=False)` 出来的会话就地补上 `shares` / `voices` / `sample`。"""
         with self._lock:
-            self._forget_touched()
-            ids = [item["id"] for item in items if item["id"] not in self._details]
+            # 同一线程正写到一半（导入时回调里来读）：清记号会把人家的事务提前提交，
+            # 读到的也可能要回滚——当场算，不碰缓存
+            busy = self._db.in_transaction
+            if not busy:
+                self._forget_touched()
+            cache = {} if busy else self._details
+            ids = [item["id"] for item in items if item["id"] not in cache]
             shares = self._shares_many(ids)
             voices = self._voices_many(ids)
             for sid in ids:
-                self._details[sid] = {
+                cache[sid] = {
                     "shares": shares.get(sid, []), "voices": voices.get(sid, []),
                     "sample": [row["src"] for row in self._rows(     # 卡片上猜语言用
                         "SELECT src FROM lines WHERE session=? ORDER BY ts, id LIMIT 40",
                         (sid,))]}
             for item in items:
-                item.update(self._details[item["id"]])
+                item.update(cache[item["id"]])
 
     def _forget_touched(self) -> None:
         """上次之后动过的会话丢掉缓存；人物改名、编号变了会影响每一场，全丢。"""
         touched = {row["session"] for row in self._rows("SELECT session FROM temp.touched")}
         if not touched:
             return
+        before = self._db.total_changes
         self._run("DELETE FROM temp.touched")
+        self._own_changes += self._db.total_changes - before
         if "*" in touched:
             self._details.clear()
         for sid in touched:
