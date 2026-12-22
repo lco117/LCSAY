@@ -42,13 +42,13 @@ SAMPLES = {
 #: 现在取不到值（没在放歌、没进房间）时，预览里拿来占位的
 STAND_INS = {"song": "夜に駆ける", "artist": "YOASOBI", "album": "THE BOOK",
              "world": "The Black Cat", "players": "12"}
-PANEL_W = 300
+PANEL_W = 360
 
 
 class SmallBubble(ChatboxBubble):
     """和气泡看板那只一个样子，小一号，只看不改。"""
 
-    box_h, box_max_w, fonts = 170, PANEL_W, (16, 15, 14, 13, 12, 11, 10, 9, 8)
+    box_h, box_max_w, fonts = 100, PANEL_W, (16, 15, 14, 13, 12, 11, 10, 9, 8)
 
     raw = 0                              # 没截断时的字数：超出 144 的部分发不出去
 
@@ -76,20 +76,22 @@ class BubblePreview(QWidget):
         self.setFixedWidth(PANEL_W)
         box = QVBoxLayout(self)
         box.setContentsMargins(0, 0, 0, 0)
-        box.setSpacing(6)
+        box.setSpacing(4)
 
         self.bubble = SmallBubble("—", self)
         box.addWidget(self.bubble)
 
         grid = QGridLayout()
-        grid.setHorizontalSpacing(8)
+        grid.setHorizontalSpacing(6)
         grid.setVerticalSpacing(4)
+        grid.setColumnStretch(1, 1)
+        grid.setColumnStretch(3, 1)
         languages = [(code, tr(name)) for code, name in LANG_LABELS.items()]
         self.source = self._combo(grid, 0, 0, "我说", languages)
         self.first = self._combo(grid, 0, 1, "译成", languages)
         self.second = self._combo(grid, 1, 0, "第二种", [("", tr("无")), *languages])
         self.ja_style = self._combo(grid, 1, 1, "日语读法",
-                                 [("romaji", tr("罗马字")), ("kana", tr("平假名"))])
+                                    [("romaji", tr("罗马字")), ("kana", tr("平假名"))])
         box.addLayout(grid)
         checks = QHBoxLayout()
         self.reading = QCheckBox(tr("译文读音"), self)
@@ -98,11 +100,11 @@ class BubblePreview(QWidget):
             check.toggled.connect(lambda _on: self.refresh())
             checks.addWidget(check)
         checks.addStretch(1)
-        box.addLayout(checks)
-        self.note = QLabel(self)
+        self.note = QLabel(tr("缺日语词典"), self)
         self.note.setProperty("role", "hint")
-        self.note.setWordWrap(True)
-        box.addWidget(self.note)
+        self.note.setToolTip(tr("日语读音要先在「注音」页下载词典。"))
+        checks.addWidget(self.note)
+        box.addLayout(checks)
         self.warmed.connect(self._on_warmed)
 
     def _combo(self, grid: QGridLayout, row: int, column: int, text: str,
@@ -113,8 +115,8 @@ class BubblePreview(QWidget):
         for key, name in options:
             combo.addItem(name, key)
         combo.currentIndexChanged.connect(lambda _i: self.refresh())
-        grid.addWidget(label, row * 2, column)
-        grid.addWidget(combo, row * 2 + 1, column)
+        grid.addWidget(label, row, column * 2)
+        grid.addWidget(combo, row, column * 2 + 1)
         return combo
 
     def follow_settings(self) -> None:
@@ -210,7 +212,6 @@ class BubblePreview(QWidget):
                             self.second.currentData())
         wanted = self.reading.isChecked() or self.source_reading.isChecked()
         missing = japanese and wanted and not ja_dict.installed()
-        self.note.setText(tr("日语读音要先在「注音」页下载词典。") if missing else "")
         self.note.setVisible(missing)
 
     def _warm(self) -> None:
