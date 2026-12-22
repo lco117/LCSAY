@@ -276,7 +276,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
         try:
             assert caption._rolling is not None
             assert caption._rolling.cfg.min_silence_ms == 500
-            expected.min_silence_ms = 500.0
+            expected.min_silence_ms, expected.rescue_lost = 500.0, False
             assert caption._rolling.cfg == expected
         finally:
             caption.end()
