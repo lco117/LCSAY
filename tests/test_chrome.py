@@ -61,4 +61,4 @@ def test_close_button_only_asks(window, qtbot):
 def test_theme_button_cycles_theme(window):
     window.title_bar.theme_button.click()
     assert window.ctx.tokens.name == "light"
-    assert window.title_bar.theme_button.text() == "主题：浅色"
+    assert window.title_bar.theme_button.toolTip() == "主题：浅色"

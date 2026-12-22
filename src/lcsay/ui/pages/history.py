@@ -24,6 +24,8 @@ from . import WIDE_MAX_W, Page, PageSpec
 
 #: 录着的时候页面最多这么久重画一次
 REFRESH_MS = 900
+#: 停在会话列表时不用这么勤：每次都要重摆所有卡片
+LIST_REFRESH_MS = 3000
 
 
 class HistoryPage(Page):
@@ -113,8 +115,15 @@ class HistoryPage(Page):
         elif view is self.voices:
             self.voices.refresh()
 
+    def warm(self) -> None:
+        """后台查好、把列表先画出来：第一次点进来就是现成的。"""
+        self.sessions.refresh_soon()
+
     def on_shown(self) -> None:
-        self.refresh()
+        if self.stack.currentWidget() is self.sessions:
+            self.sessions.refresh_soon()        # 立刻切过来，不等查库
+        else:
+            self.refresh()
 
     def hideEvent(self, event) -> None:
         self._later.stop()
@@ -128,13 +137,14 @@ class HistoryPage(Page):
         if QApplication.activePopupWidget() is not None:
             self._later.start()                 # 菜单或下拉开着：重画会把它抽走
             return
-        self.refresh()
+        self.on_shown()
 
     def _on_engine_event(self, name: str, payload: object) -> None:
         data = payload if isinstance(payload, dict) else {}
         if name in ("history_changed", "speaker_label"):
             if self.isVisible() and not self._later.isActive():
-                self._later.start()
+                listing = self.stack.currentWidget() is self.sessions
+                self._later.start(LIST_REFRESH_MS if listing else REFRESH_MS)
         elif name == "history_assigned":
             self._assigned(data)
         elif name == "history_transfer":

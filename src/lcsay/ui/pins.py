@@ -79,6 +79,8 @@ def feed_pin(window: PinWindow | PinFeed, name: str, payload: object,
         number = int(data.get("number") or 0)
         window.set_speaker(str(data.get("src") or ""), label_of(data),
                            person_color(number), int(data.get("line") or 0))
+    elif name == "speaker_overlap":
+        window.set_crowd(str(data.get("src") or ""), int(data.get("line") or 0))
     elif name == "speaker_provisional":
         number = int(data.get("number") or 0)
         window.set_provisional(label_of(data) if number else "", person_color(number))

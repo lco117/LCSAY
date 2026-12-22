@@ -70,6 +70,7 @@ def page(qtbot, tmp_path, monkeypatch):
     widget.resize(1000, 700)
     widget.show()
     widget.on_shown()
+    qtbot.waitUntil(lambda: sid in widget.sessions.cards, timeout=5000)      # 后台查好才画
     widget.sid, widget.pid, widget.lines = sid, pid, (mine, theirs, mixed)
     yield widget
     widget.bar.stop()
@@ -361,7 +362,8 @@ def test_scrolling_to_top_loads_older_lines_in_place(page, qtbot):
     page.open_session(sid)
     bar = page.chat.scroller.verticalScrollBar()
     qtbot.waitUntil(lambda: bar.maximum() > 0 and bar.value() == bar.maximum())
-    assert list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:]
+    assert list(page.chat.bubbles) == ids[-chat_view.FIRST_SIZE:]       # 先画最后几句
+    qtbot.waitUntil(lambda: list(page.chat.bubbles) == ids[-chat_view.PAGE_SIZE:], timeout=2000)
     assert not any("更早" in b.text() for b in page.chat.findChildren(QPushButton))
     oldest = ids[-chat_view.PAGE_SIZE]
     bar.setValue(0)
@@ -386,8 +388,10 @@ def test_opening_another_session_from_the_list_draws_one_page_only(page, qtbot):
         page.show_view(page.sessions)
         qtbot.wait(20)
         page.open_session(sid)
+        assert len(page.chat.bubbles) == chat_view.FIRST_SIZE
+        qtbot.waitUntil(lambda: len(page.chat.bubbles) >= chat_view.PAGE_SIZE
+                        and page.chat._settling == 0)
         assert len(page.chat.bubbles) == chat_view.PAGE_SIZE
-        qtbot.waitUntil(lambda: page.chat._settling == 0)
 
 
 def test_assign_menu_has_no_enrich_toggle(page):
@@ -820,3 +824,19 @@ def test_list_column_widths_can_be_dragged_and_are_remembered(page, qtbot):
     assert isinstance(grip, ColumnGrip)
     grip.mouseDoubleClickEvent(None)                    # 双击恢复默认
     assert view.column_width(time_col) == COLUMNS[time_col][1]
+
+
+def test_showing_the_list_again_only_redraws_changed_cards(page, qtbot):
+    store = page.hub.store
+    other = store.new_session(1000.0)
+    store.add_line(other, "mic", "另一场", ts=1001.0, seconds=1.0)
+    page.on_shown()
+    assert other not in page.sessions.cards             # 不等查库：先留着上次画的
+    qtbot.waitUntil(lambda: other in page.sessions.cards, timeout=5000)
+    kept, changed = page.sessions.cards[page.sid], page.sessions.cards[other]
+    store.add_line(other, "mic", "又一句", ts=1003.0, seconds=1.0)
+    page.on_shown()
+    qtbot.waitUntil(lambda: page.sessions.cards[other] is not changed, timeout=5000)
+    assert page.sessions.cards[page.sid] is kept and kept.isVisible()
+    page.on_shown()
+    assert not page.sessions._loading                   # 没改动：连查都不查

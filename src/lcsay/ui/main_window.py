@@ -343,6 +343,7 @@ class MainWindow(FramelessWindow):
         if page is not self.current_page:
             page.resize(self.stack.size())
             page.grab()
+            page.warm()
         QTimer.singleShot(WARM_STEP_MS, self, lambda: self.warm_pages(index + 1))
 
     def _on_state(self, state: dict) -> None:

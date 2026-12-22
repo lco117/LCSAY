@@ -226,3 +226,35 @@ def test_session_world_is_the_one_with_most_lines(store):
 
 def test_history_database_uses_write_ahead_log(store):
     assert store._db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+def test_card_summary_follows_every_change(tmp_path):
+    """卡片汇总有缓存：加句子、标人、改名、删句之后都得是新的，没动过的场不受影响。"""
+    store = HistoryStore(tmp_path / "h")
+    a, b = store.new_session(1000.0), store.new_session(2000.0)
+    line = store.add_line(a, "speaker", "一", ts=1001.0, seconds=1.0)
+    store.add_line(b, "mic", "二", ts=2001.0, seconds=1.0)
+
+    def card(sid):
+        return next(x for x in store.sessions() if x["id"] == sid)
+
+    assert card(a)["shares"][0]["kind"] == "unknown" and len(card(b)["voices"]) == 1
+    kept = store._details[b]
+    store.add_line(a, "mic", "三", ts=1002.0, seconds=1.0)
+    assert len(card(a)["voices"]) == 2 and card(a)["sample"] == ["一", "三"]
+    assert store._details[b] is kept
+    pid = store.new_person(a)
+    store.show_person(pid)
+    store.update_line(line, person=pid)
+    assert ("person", pid) in card(a)["voices"][0][1]
+    store.rename_person(pid, "阿月")
+    assert "阿月" in {x["name"] for x in card(a)["shares"]}
+    store.update_line(line, person=None, parts=[
+        {"s": 0, "e": 1, "kind": "voice", "person": pid}, {"s": 1, "e": 2, "kind": "voice"}])
+    assert card(a)["voices"][0][1] == [("person", pid), ("unknown", 0)]
+    store.delete_session(b)
+    assert [x["id"] for x in store.sessions()] == [a]
+    before = store.revision
+    store.sessions()
+    assert store.revision == before                 # 光看不算改动
+    store.close()

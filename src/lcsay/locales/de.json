@@ -2215,5 +2215,13 @@
  "正在说的话边说边出现在气泡里，说完用整句（和译文）覆盖。开着「边说边翻」时排成「译文 (正在说的原文)」。需要在「发送与悬浮条」页打开 OSC 和翻译气泡。": "Was du gerade sagst, erscheint beim Sprechen in der Blase und wird danach durch den ganzen Satz (samt Übersetzung) ersetzt. Bei aktivem „Beim Sprechen übersetzen“ steht dort „Übersetzung (gesprochener Text)“. OSC und Übersetzungsblasen müssen auf der Seite „Senden & Overlay“ aktiviert sein.",
  "已经成句的部分先翻出来，说完用整句覆盖。气泡里实时刷新成「译文 (正在说的原文)」，排法和「发送与悬浮条」页的翻译气泡一致；想在首页、悬浮条和扬声器窗口也看到，需要打开「实时字幕」。翻译请求会多好几倍，按量计费的服务要留意。": "Fertige Teile werden zuerst übersetzt, danach ersetzt der ganze Satz sie. Die Blase zeigt laufend „Übersetzung (gesprochener Text)“, angeordnet wie die Übersetzungsblase auf der Seite „Senden & Overlay“. Damit es auch auf der Startseite, im Overlay und im Lautsprecherfenster erscheint, „Live-Untertitel“ einschalten. Es entstehen mehrfach so viele Anfragen – bei kostenpflichtigen Diensten beachten.",
  "显示 / 隐藏": "Anzeigen / verbergen",
- "复制": "Kopieren"
+ "复制": "Kopieren",
+ "听语气判断说完了没有（停下来想词时不切开）": "Am Tonfall erkennen, ob der Satz fertig ist",
+ "最多等多久": "Längste Wartezeit",
+ "停顿时先判断对方说完没有，没说完就继续等，最多等到下面设的时间。": "Bei einer Pause wird erst geprüft, ob das Gegenüber fertig ist; wenn nicht, wird bis zur unten eingestellten Zeit gewartet.",
+ "第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句要等满「最多等多久」才定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就把时间调短，或者关掉。": "Bei der ersten Nutzung des Lautsprecherkanals wird automatisch ein etwa 8 MB großes Modell geladen, das auf Ihrem PC läuft. Es wirkt nur bei lokaler Erkennung mit eingeschalteten Live-Untertiteln, nicht bei der Edge-Onlineerkennung. Die Einschätzung stimmt nicht immer: Wird ein fertiger Satz für unfertig gehalten, wird er erst nach der vollen „Längsten Wartezeit“ abgeschlossen; antwortet in dieser Zeit jemand anderes, können beide Äußerungen zu einem Satz verschmelzen. In lauten Räumen sinkt die Genauigkeit; verkürzen Sie die Zeit oder schalten Sie es aus, wenn es langsamer wirkt.",
+ "多人": "Mehrere",
+ "一句里有几个人的声音时标「多人」": "Sätze mit mehreren Stimmen kennzeichnen",
+ "有人插话、抢话时，提醒你这一句混了别人的话。": "Wenn jemand dazwischenredet, zeigt dies, dass der Satz auch Worte anderer enthält.",
+ "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Ein kleines Modell von etwa 7 MB entscheidet das auf Ihrem PC. Es erstellt keine Stimmabdrücke, speichert keinen Ton und ist unabhängig von der Sprechererkennung. Der Satz wird nur gekennzeichnet, nicht nach Personen getrennt; wo beide gleichzeitig sprechen, kann auch der Text falsch sein."
 }

@@ -115,6 +115,9 @@ class Page(QWidget):
             outer.addWidget(inner)
             self.scroll_area = None
 
+    def warm(self) -> None:
+        """启动后空闲时调一次：把第一次打开时要等的数据先在后台备好。"""
+
     def on_shown(self) -> None:
         """切到本页时调用（统计页、日志页据此刷新）。"""
 

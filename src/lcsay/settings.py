@@ -700,6 +700,11 @@ class Settings:
     speaker_gate_db: int = -100
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
+    # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）
+    speaker_turn_end: bool = True
+    speaker_turn_wait_s: float = 1.5      # 判为没说完时，最多等到静音这么久
+    # 一句里混了几个人的声音（插话、抢话）就标「多人」，见 overlap
+    speaker_overlap_mark: bool = True
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16
@@ -1352,6 +1357,7 @@ class Settings:
         if not isinstance(self.ocr_region, str):
             self.ocr_region = ""
         self.speaker_vad_silence_ms = _clamp(self.speaker_vad_silence_ms, 200, 2000)
+        self.speaker_turn_wait_s = _clampf(self.speaker_turn_wait_s, 0.5, 5.0)
         if self.speaker_embed not in ("zh", "zhen", "en"):
             self.speaker_embed = "zhen"
         if self.speaker_caution not in ("safe", "more"):

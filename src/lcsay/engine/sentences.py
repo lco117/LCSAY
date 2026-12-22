@@ -52,11 +52,13 @@ class SentenceMixin(EngineBase):
         sentences = split_for_translation(text)
         per_sentence = infer_ms / max(1, len(sentences))
         extra = self._record(channel, text, getattr(job, "pcm", None))
+        line = extra.get("meta", {}).get("line", 0)
         for sentence in sentences:
             if channel == "speaker":
-                self.emit("speaker_source",
-                          {"text": sentence, "line": extra.get("meta", {}).get("line", 0)})
+                self.emit("speaker_source", {"text": sentence, "line": line})
             self.feed_sentence(sentence, per_sentence, channel=channel, **extra)
+        if channel == "speaker" and sentences:
+            self.mark_overlap(sentences[0], getattr(job, "pcm", None), line)
 
     def _drain_asr_queue(self, timeout: float = 10.0) -> None:
         """等共享队列把手上和排队的都做完（收尾用）。"""

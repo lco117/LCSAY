@@ -40,6 +40,7 @@ from ..outputs import (
     ChatboxSender,
     HistoryLog,
 )
+from ..overlap import OverlapWatch
 from ..partial import PartialTranslator
 from ..playback import Player
 from ..plugin_services import PluginServices
@@ -196,6 +197,7 @@ class Engine(
         #: `RollingStreamASR`，只在 `live_caption` 打开时建。
         self._speaker_rolling: RollingStreamASR | None = None
         self._live_speaker: LiveSpeaker | None = None
+        self._overlap = OverlapWatch(self.emit)
         self._speaker_phase = "idle"
         self._speaker_device = ""
         self._speaker_watch = None
@@ -332,6 +334,7 @@ class Engine(
         except Exception as exc:  # noqa: BLE001
             log.info("停本地翻译服务失败：%s", exc)
         self._incr.end(wait_s=0.5)
+        self._overlap.close()
         self.journal.close()
         self.unload()
         for translator in list(self._translators.values()):

@@ -65,6 +65,8 @@ from .room_notice import RoomNotice
 from .segments import SegmentList
 
 PAGE_SIZE = 40           # 先画这么多句；滚到顶再往前加这么多。每句十来个控件，多了打开就卡
+FIRST_SIZE = 14          # 刚点进来先画最后这几句，马上能看；一瞬间后补齐到 PAGE_SIZE
+FILL_MS = 30
 LOAD_AT_PX = 80          # 离顶这么近就开始加载
 PANEL_W = 300
 BUBBLE_PAD = 12
@@ -134,14 +136,10 @@ class SidePanel(QScrollArea):
         column.addStretch(1)
         self.setWidget(inner)
 
-    def refresh(self, sid: str, lines: list[dict]) -> None:
-        self.sid = sid
-        store = self.hub.store
-        session = None if store is None else store.session(sid)
-        if store is None or session is None:
-            return
+    def refresh(self, session: dict, lines: list[dict], people: list[dict]) -> None:
+        sid = self.sid = session["id"]
         rows = []
-        for person in store.session_people(sid):
+        for person in people:
             sub = tr("{n} 句", n=person["lines"])
             if person["pieces"]:
                 sub += " · " + tr("切出 {n} 段", n=person["pieces"])
@@ -240,6 +238,10 @@ class ChatView(QWidget):
         self.avatars: dict[int, Avatar] = {}
         self._playing: object = None
         self._hidden = 0                    # 更早的还有几句没画
+        #: 读好的这一场：(场次, 库的版本) → (会话, 句子, 有编号的人, 本场的人)。没改动就不重读
+        self._data: tuple[tuple, tuple] | None = None
+        self._chips_key: tuple = ()         # 上次画筛选条、侧栏时的样子，没变就不重画
+        self._panel_key: tuple = ()
         self._settling = 0                  # 正在重排：这期间的滚动不是用户滚的
 
         column = QVBoxLayout(self)
@@ -345,7 +347,7 @@ class ChatView(QWidget):
 
     def open(self, sid: str) -> None:
         if sid != self.sid:
-            self.sid, self.filter, self.limit = sid, ALL, PAGE_SIZE
+            self.sid, self.filter, self.limit = sid, ALL, FIRST_SIZE
             self.tail_cut = 0
             self.editing = set()
             self.rooms_open = set()
@@ -355,6 +357,32 @@ class ChatView(QWidget):
             self.search.clear()
             self.search.blockSignals(False)
         self.refresh(to_bottom=True)
+        if self._hidden:
+            QTimer.singleShot(FILL_MS, self, lambda: self._fill(sid))
+
+    def _fill(self, sid: str) -> None:
+        """第一眼已经画出来了：补齐到平时的句数。"""
+        if self.sid == sid and self.limit == FIRST_SIZE:
+            self.limit = PAGE_SIZE
+            self.refresh()
+
+    def _load(self) -> tuple[dict, list[dict], dict[int, dict], list[dict]] | None:
+        store = self.hub.store
+        if store is None:
+            return None
+        key = (self.sid, store.revision)
+        if self._data is None or self._data[0] != key:
+            session = store.session(self.sid)
+            if session is None:
+                self._data = None
+                return None
+            lines = store.lines(self.sid)
+            shown = {p["id"]: p for p in store.people() if p["number"]}
+            people = store.session_people(self.sid, lines)
+            # 「热词不是我说的」补救后变成空的句子不再显示（数据还在，取消标记就回来）
+            lines = [x for x in lines if not (x["hotorig"] and not x["src"].strip())]
+            self._data = (key, (session, lines, shown, people))
+        return self._data[1]
 
     def _clear_bubbles(self) -> None:
         clear_layout(self.list)
@@ -382,17 +410,13 @@ class ChatView(QWidget):
 
     def refresh(self, to_bottom: bool = False, anchor: int | None = None) -> None:
         """`anchor`：这一句重画后还停在屏幕上原来的高度；不给就盯住最上面看得见的那句。"""
-        store = self.hub.store
-        session = None if store is None else store.session(self.sid)
-        if store is None or session is None:
+        data = self._load()
+        if data is None:
             self._clear_bubbles()
             return
+        session, lines, shown, present = data
         # 下面显隐控件会让滚动条报「滚到顶了」，不挡住就会在重画途中再叠一页、整个重画
         self._settling += 1
-        # 「热词不是我说的」补救后变成空的句子不再显示（数据还在，取消标记就回来）
-        lines = [x for x in store.lines(self.sid) if not (x["hotorig"] and not x["src"].strip())]
-        shown = {p["id"]: p for p in store.people() if p["number"]}
-        present = store.session_people(self.sid)
         title = session_title(session, [p["name"] for p in present if p["name"]],
                               [x["src"] for x in lines[:40]])
         self.title.setText(title)
@@ -404,8 +428,16 @@ class ChatView(QWidget):
         worlds = int(session.get("worlds") or 0)
         self.worlds_btn.setVisible(worlds > 1)
         self.worlds_btn.setText(tr("{n} 个世界", n=worlds) + " ▾")
-        self._chips(lines, shown)
-        self.panel.refresh(self.sid, lines)
+        assert self._data is not None
+        s, look = self.hub.ctx.settings, (self._data[0], current_tokens())
+        if self._chips_key != (look, self.filter):
+            self._chips(lines, shown, present)
+            self._chips_key = (look, self.filter)   # 画的时候可能退回「全部」
+        panel = (look, s.history_audio, s.history_keep_days)
+        first = self.limit == FIRST_SIZE and len(lines) > FIRST_SIZE
+        if self._panel_key != panel and not first:      # 第一眼先让话出来，侧栏跟着补齐那次画
+            self._panel_key = panel
+            self.panel.refresh(session, lines, present)
 
         bar = self.scroller.verticalScrollBar()
         stick = anchor is None and (to_bottom or bar.value() >= bar.maximum() - 4)
@@ -644,13 +676,12 @@ class ChatView(QWidget):
                            history_analysis.confidence(line), line.get("score")],
                           ensure_ascii=False)
 
-    def _chips(self, lines: list[dict], shown: dict[int, dict]) -> None:
+    def _chips(self, lines: list[dict], shown: dict[int, dict], present: list[dict]) -> None:
         clear_layout(self.chips)
         mine = sum(1 for x in lines if x["channel"] == "mic")
         unknown = sum(1 for x in lines if is_unmarked(x, shown))
         entries: list[tuple[object, str]] = [(ALL, tr("全部"))]
-        store = self.hub.store
-        for person in (store.session_people(self.sid) if store is not None else []):
+        for person in present:
             total = person["lines"] + person["pieces"]
             entries.append((person["id"], f"{self.hub.look(person)[0]} · {total}"))
         if unknown:

@@ -177,6 +177,7 @@ files = [
     "src/lcsay/models.py",
     "src/lcsay/mt_services.py",
     "src/lcsay/osc_in.py",
+    "src/lcsay/overlap.py",
     "src/lcsay/palette.py",
     "src/lcsay/paths.py",
     "src/lcsay/pair_translator.py",
@@ -204,6 +205,7 @@ files = [
     "src/lcsay/vr",
     "src/lcsay/engine",
     "src/lcsay/translator.py",
+    "src/lcsay/turn_end.py",
     "src/lcsay/translator_llm.py",
     "src/lcsay/translator_net.py",
 ]

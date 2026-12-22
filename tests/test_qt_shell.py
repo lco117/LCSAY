@@ -97,7 +97,7 @@ def test_theme_cycle_updates_title(window):
     ctx.cycle_theme()
     assert ctx.tokens.name == "light"
     assert ctx.settings.theme == "light"
-    assert window.title_bar.theme_button.text() == "主题：浅色"
+    assert window.title_bar.theme_button.toolTip() == "主题：浅色"
 
 
 def test_status_level(window):
