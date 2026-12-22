@@ -1,13 +1,15 @@
 """首页：状态与主按钮、实时字幕与电平、两条通道、本次会话表格。
 
 表格固定七列（时间 / 来源 / 原文 / 译文 / STT / 翻译 / chatbox）；
-单击选中一行（Ctrl+C 复制）；双击在它下面插一行展开完整内容，再双击同一行、点 ✕ 或按 Esc 收起。
+单击选中一行（Ctrl+C 复制），右键复制原文 / 译文或再发一次；
+双击在它下面插一行展开完整内容，再双击同一行、点 ✕ 或按 Esc 收起。
 """
 
 from __future__ import annotations
 
 import logging
 import time
+from collections.abc import Mapping
 from pathlib import Path
 
 from PySide6.QtCore import (
@@ -15,6 +17,7 @@ from PySide6.QtCore import (
     QEvent,
     QModelIndex,
     QPersistentModelIndex,
+    QPoint,
     Qt,
     QTimer,
     Slot,
@@ -29,6 +32,7 @@ from PySide6.QtWidgets import (
     QHeaderView,
     QLabel,
     QLineEdit,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QStyle,
@@ -83,8 +87,22 @@ COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译",
 COLUMN_LAYOUT = ((78, False, "left"), (130, False, "center"), (300, True, "left"),
                  (300, True, "left"), (68, False, "right"), (68, False, "right"),
                  (68, False, "right"), (88, False, "center"))
+SOURCE_COLUMN, STT_COLUMN, MT_COLUMN, TTS_COLUMN = 1, 4, 5, 6
+TEXT_MIN_W = 190                  # 原文、译文每列至少这么宽；不够就先藏毫秒数那几列
+SOURCE_NARROW = 84                # 没有说话人名字时「来源」只要这么宽，省下的给原文和译文
 _ALIGN = {"left": Qt.AlignmentFlag.AlignLeft, "center": Qt.AlignmentFlag.AlignHCenter,
           "right": Qt.AlignmentFlag.AlignRight}
+
+
+def columns_to_hide(room: int, widths: Mapping[int, int], has_tts: bool) -> set[int]:
+    """表格宽 `room` 时藏掉哪几列。`widths`：各定宽列要多宽。毫秒数双击那一行也看得到。"""
+    hidden = set() if has_tts else {TTS_COLUMN}
+    for column in (TTS_COLUMN, STT_COLUMN, MT_COLUMN):
+        fixed = sum(width for index, width in widths.items() if index not in hidden)
+        if room - fixed >= 2 * TEXT_MIN_W:
+            break
+        hidden.add(column)
+    return hidden
 
 
 def row_values(item: dict) -> tuple[str, ...]:
@@ -771,9 +789,16 @@ class HomePage(Page):
             mode = QHeaderView.ResizeMode.Stretch if stretch else QHeaderView.ResizeMode.Fixed
             header.setSectionResizeMode(column, mode)
             if not stretch:                        # 表头文字比写死的列宽长就按文字来
-                needed = header.fontMetrics().horizontalAdvance(tr(COLUMNS[column])) + 26
-                header.resizeSection(column, max(width, needed))
+                header.resizeSection(column, max(width, self._head_width(column)))
         self.table.doubleClicked.connect(self._on_row_double_clicked)
+        self.table.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
+        self.table.customContextMenuRequested.connect(self._row_menu)
+        #: 表格空着时正中的一句话：还没说过话，或者搜不到
+        self.empty_label = QLabel("", self.table.viewport())
+        self.empty_label.setProperty("role", "placeholder")
+        self.empty_label.setAlignment(Qt.AlignmentFlag.AlignCenter)
+        self.empty_label.setWordWrap(True)
+        self.empty_label.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents, True)
         self.table.viewport().installEventFilter(self)
         self.table.setMinimumHeight(TABLE_MIN_H)
         self.body.addWidget(self.table, 1)
@@ -789,6 +814,38 @@ class HomePage(Page):
         self.table_hint.setProperty("role", "hint")
         self.body.addWidget(self.table_hint, 0, Qt.AlignmentFlag.AlignRight)
 
+    def _head_width(self, column: int) -> int:
+        """表头那几个字要多宽。"""
+        metrics = self.table.horizontalHeader().fontMetrics()
+        return metrics.horizontalAdvance(tr(COLUMNS[column])) + 26
+
+    def _fit_columns(self) -> None:
+        """宽度先保原文和译文：没人名时「来源」收窄，没朗读过就藏 TTS，窗口窄再藏别的毫秒数。"""
+        rows = self.model.rows
+        header = self.table.horizontalHeader()
+        widths = {column: max(width, self._head_width(column))
+                  for column, (width, stretch, _align) in enumerate(COLUMN_LAYOUT) if not stretch}
+        if not any(item.get("speaker") for item in rows):
+            widths[SOURCE_COLUMN] = max(SOURCE_NARROW, self._head_width(SOURCE_COLUMN))
+        if header.sectionSize(SOURCE_COLUMN) != widths[SOURCE_COLUMN]:
+            header.resizeSection(SOURCE_COLUMN, widths[SOURCE_COLUMN])
+        hidden = columns_to_hide(self.table.viewport().width(), widths,
+                                 any(item.get("tts_ms") for item in rows))
+        for column in (STT_COLUMN, MT_COLUMN, TTS_COLUMN):
+            if self.table.isColumnHidden(column) != (column in hidden):
+                self.table.setColumnHidden(column, column in hidden)
+
+    def _show_empty(self) -> None:
+        empty = not self.model.rows
+        self.empty_label.setVisible(empty)
+        if empty:
+            self.empty_label.setText(tr("没有匹配的句子") if self._query() else
+                                     tr("还没有内容：说话或打字之后，原文和译文会列在这里"))
+            self.empty_label.setGeometry(self.table.viewport().rect())
+
+    def search_box(self) -> QLineEdit | None:
+        return self.search
+
     def _query(self) -> str:
         return self.search.text().strip().lower()
 
@@ -802,6 +859,8 @@ class HomePage(Page):
         self._update_hint()
 
     def _update_hint(self) -> None:
+        self._fit_columns()
+        self._show_empty()
         total = len(self.session.items)
         if not total:
             self.table_hint.setText("")
@@ -825,6 +884,7 @@ class HomePage(Page):
 
     def _on_relabelled(self, item: dict) -> None:
         self.model.refresh_item(item)
+        self._fit_columns()
 
     def _on_cleared(self) -> None:
         self._filter_rows()
@@ -892,7 +952,9 @@ class HomePage(Page):
 
     def eventFilter(self, watched, event) -> bool:
         if event.type() == QEvent.Type.Resize and watched is self.table.viewport():
+            self._fit_columns()
             self._fit_detail()
+            self.empty_label.setGeometry(self.table.viewport().rect())
             QTimer.singleShot(0, self, self._fit_second)     # 等整页排完再量
         return super().eventFilter(watched, event)
 
@@ -914,6 +976,54 @@ class HomePage(Page):
                 rows = [current.row()]
         found = (self.model.item_index(r) for r in rows)
         return [self.model.rows[i] for i in found if i is not None]
+
+    def _row_menu(self, at: QPoint) -> QMenu | None:
+        """右键：复制原文 / 译文 / 两者（多选就一行一句），我说的话还能再发一次。"""
+        index = self.table.indexAt(at)
+        row = self.model.item_index(index.row()) if index.isValid() else None
+        if row is None:
+            return None
+        chosen = self.table.selectionModel()
+        if not chosen.isRowSelected(index.row(), QModelIndex()):
+            self.table.selectRow(index.row())       # 点在没选中的行上：改选这一行
+        items = self._selected_items()
+        count = len(items)
+        menu = QMenu(self)
+        for label, keys in ((tr("复制原文"), ("src",)), (tr("复制译文"), ("dst",)),
+                            (tr("复制原文和译文"), ("src", "dst"))):
+            lines = [NL.join(str(item.get(key) or "") for key in keys if item.get(key))
+                     for item in items]
+            text = NL.join(line for line in lines if line)
+            action = menu.addAction(label)
+            action.setEnabled(bool(text))
+            action.triggered.connect(lambda _c=False, t=text: self._copy(t, count))
+        item = self.model.rows[row]
+        if count == 1:
+            menu.addSeparator()
+            if _from_mic(item) and str(item.get("src") or "").strip():
+                menu.addAction(tr("再发一次这句")).triggered.connect(
+                    lambda _c=False: self._say_again(str(item["src"])))
+            menu.addAction(tr("查看详情")).triggered.connect(
+                lambda _c=False: self._show_detail(item))
+        menu.aboutToHide.connect(menu.deleteLater)       # 不用 exec()：VR 里会停住画面
+        menu.popup(self.table.viewport().mapToGlobal(at))
+        return menu
+
+    def _copy(self, text: str, count: int) -> None:
+        if set_clipboard(text):
+            self.ctx.flash(tr("已复制 {n} 行", n=count))
+
+    def _say_again(self, text: str) -> None:
+        """和打字说话走同一条路：按现在的设置重新翻译并发送。打字框里没打完的字不动。"""
+        engine = self.ctx.engine
+        if engine is None:
+            self.ctx.flash(tr("还没准备好，稍等一下"))
+            return
+        try:
+            engine.say_text(text)
+        except Exception as exc:                # noqa: BLE001 - 发不出去只提示，界面照常
+            log.warning("重发一句失败：%s", exc)
+            self.ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
 
     def _copy_selected(self) -> None:
         """复制选中的行：一行一句「原文<Tab>译文」，粘进聊天框就能用。"""

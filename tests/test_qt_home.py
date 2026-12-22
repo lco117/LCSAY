@@ -519,3 +519,87 @@ def test_footer_mic_alert_replaces_sent_count_and_opens_interpret(qtbot, ctx):
     ctx.settings.tts_enabled = False
     watch.check()
     assert win.mic_alert.isHidden() and not win.sent_label.isHidden()
+
+
+def test_source_column_widens_for_names(qtbot, ctx):
+    from lcsay.ui.pages.home import SOURCE_COLUMN, TTS_COLUMN
+
+    win, page = _home(qtbot, ctx)
+    ctx.bridge.engine_event.emit("published", {**ROWS[1], "line": 7})
+    narrow = page.table.columnWidth(SOURCE_COLUMN)
+    assert page.table.isColumnHidden(TTS_COLUMN)                # 一条朗读都没有
+    ctx.bridge.engine_event.emit("speaker_label", {"line": 7, "name": "小雪"})
+    assert page.table.columnWidth(SOURCE_COLUMN) > narrow       # 要写人名了，放宽
+    win.allow_close()
+
+
+def test_timing_columns_yield_to_text_when_narrow():
+    from lcsay.ui.pages.home import MT_COLUMN, STT_COLUMN, TTS_COLUMN, columns_to_hide
+
+    widths = {0: 78, 1: 130, 4: 68, 5: 68, 6: 68, 7: 88}
+    assert columns_to_hide(1100, widths, has_tts=True) == set()
+    assert columns_to_hide(1100, widths, has_tts=False) == {TTS_COLUMN}
+    assert columns_to_hide(820, widths, has_tts=True) == {TTS_COLUMN}
+    assert columns_to_hide(745, widths, has_tts=True) == {TTS_COLUMN, STT_COLUMN}
+    assert columns_to_hide(500, widths, has_tts=True) == {TTS_COLUMN, STT_COLUMN, MT_COLUMN}
+
+
+def test_empty_table_says_so(qtbot, ctx):
+    win, page = _home(qtbot, ctx)
+    assert not page.empty_label.isHidden() and "还没有内容" in page.empty_label.text()
+    ctx.bridge.engine_event.emit("published", ROWS[0])
+    assert page.empty_label.isHidden()
+    page.search.setText("对不上的字")
+    assert page.empty_label.text() == "没有匹配的句子"
+    win.allow_close()
+
+
+def test_row_menu_copies_and_sends_again(qtbot, ctx, monkeypatch):
+    from types import SimpleNamespace
+
+    from lcsay.ui.pages import home
+
+    copied: list[str] = []
+    said: list[str] = []
+    monkeypatch.setattr(home, "set_clipboard", lambda text: copied.append(text) or True)
+    win, page = _home(qtbot, ctx)
+    win.show()
+    for row in ROWS:
+        ctx.bridge.engine_event.emit("published", row)
+    ctx.engine = SimpleNamespace(say_text=said.append, state=lambda: {})
+
+    def menu(row):
+        return page._row_menu(page.table.visualRect(page.model.index(row, 2)).center())
+
+    def pick(box, label):
+        next(a for a in box.actions() if a.text() == label).trigger()
+        box.close()
+
+    pick(menu(0), "复制译文")
+    pick(menu(0), "复制原文和译文")
+    assert copied == [ROWS[0]["dst"], f"{ROWS[0]['src']}\n{ROWS[0]['dst']}"]
+    pick(menu(0), "再发一次这句")
+    assert said == [ROWS[0]["src"]]
+    other = menu(1)                                     # 别人说的话不能替他再发
+    assert "再发一次这句" not in [a.text() for a in other.actions()]
+    other.close()
+    assert page._row_menu(QPoint(5, 5000)) is None      # 点在空白处
+    ctx.engine = None
+    win.allow_close()
+
+
+def test_bubble_repaint_leaves_nothing_behind(qtbot):
+    """每次重画都新建一份排版；挂在控件名下的话，开一晚上能攒几十万份。"""
+    from PySide6.QtCore import QObject
+
+    from lcsay.ui.widgets.chatbox import ChatboxBubble
+
+    bubble = ChatboxBubble("提示")
+    qtbot.addWidget(bubble)
+    bubble.resize(600, bubble.height())
+    bubble.grab()
+    before = len(bubble.findChildren(QObject))
+    for index in range(20):
+        bubble.set_box(f"第 {index} 句")
+        bubble.grab()
+    assert len(bubble.findChildren(QObject)) == before
