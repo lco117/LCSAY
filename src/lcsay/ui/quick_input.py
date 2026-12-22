@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
 from .. import phrases
 from ..i18n import tr
 from .context import AppContext
+from .screens import ScreenKeeper
 from .widgets.type_box import TypeLine
 
 WIDTH = 620
@@ -89,6 +90,7 @@ class QuickInput(QWidget):
         for number in range(1, phrases.LIMIT + 1):
             QShortcut(QKeySequence(f"Alt+{number}"), self,
                       lambda i=number - 1: self.say_phrase(i))
+        ScreenKeeper(self)
         self._fill_phrases()
 
     # ---------- 常用语 ----------

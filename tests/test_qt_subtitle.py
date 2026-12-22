@@ -199,6 +199,22 @@ def test_controller_draws_click_through_window_only_while_there_is_something(ctx
     control.close()
 
 
+def test_window_is_wiped_before_it_hides(qtbot):
+    """系统留着窗口最后一帧：不擦干净就藏，再显示时会先闪一下旧的几行（样式预览那三行）。"""
+    from PySide6.QtCore import QPoint
+
+    from lcsay.ui.subtitle import SubtitleWindow, preview_entries
+
+    window = SubtitleWindow(QPoint(400, 400), True)
+    qtbot.addWidget(window)
+    window.render_entries(preview_entries(3, True, False), SubtitleStyle(), 70)
+    assert len(window.motion.shown()) == 3
+    drawn: list[int] = []
+    window.repaint = lambda *_a: drawn.append(len(window.motion.shown()))
+    window.vanish()
+    assert drawn == [0] and not window.isVisible()     # 先画成空的，再藏
+
+
 def test_unlocked_window_takes_the_mouse_and_remembers_where_it_was_put(ctx):
     ctx.settings.subtitle_locked = False
     control = SubtitleController(ctx)

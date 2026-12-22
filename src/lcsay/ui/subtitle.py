@@ -25,6 +25,7 @@ from ..pin_model import Row, stamp
 from . import icons
 from .context import AppContext
 from .pin_window import PinFeed
+from .screens import ScreenKeeper
 from .speaker_names import lang_tag, person_color, person_name
 from .subtitle_motion import SubtitleMotion
 from .subtitle_paint import BlockCache, Entry, SubtitleStyle
@@ -189,6 +190,7 @@ class SubtitleWindow(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
         self.anchor = QPoint(anchor)
         self.locked = locked
+        ScreenKeeper(self, self._fit)
         self.on_move = on_move
         self.on_action = on_action
         self.entries: list[Entry] = []
@@ -281,6 +283,16 @@ class SubtitleWindow(QWidget):
             self._fit()
         self._retarget()
         self.show()
+
+    def vanish(self) -> None:
+        """收起来之前先擦干净：系统留着窗口最后一帧，再显示时会先亮一下旧的几行。"""
+        if self.isVisible():
+            self.entries = []
+            self._content = 0
+            self._anim.stop()
+            self.motion.retarget([], self.width(), float(self.height() - 4), self.style_data)
+            self.repaint()
+        self.hide()
 
     def _content_height(self, width: int, style: SubtitleStyle) -> int:
         return self.motion.content_height(self.entries, width, style)
@@ -571,7 +583,7 @@ class SubtitleController(QObject):
                 return                          # 鼠标正放在上面，别从手底下消失
             self._drawn = ()
             if self.window is not None:
-                self.window.hide()
+                self.window.vanish()
             return
         if self.window is not None and self.window.locked != locked:
             self._drop()

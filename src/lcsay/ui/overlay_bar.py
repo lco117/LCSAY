@@ -19,6 +19,7 @@ from PySide6.QtWidgets import QMenu, QWidget
 from ..i18n import tr
 from ..ui_common import _OVERLAY_HOLD_S, OVERLAY_NOTE_S, phase_status
 from .context import AppContext
+from .screens import ScreenKeeper
 from .theme import Tokens, tokens_for
 from .widgets.indicators import SILENT, bands_moved, paint_level_bars, smooth_bands
 
@@ -115,6 +116,7 @@ class _Capsule(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setWindowTitle("LCSAY overlay")
+        ScreenKeeper(self, bar.place)
 
     def paintEvent(self, _event) -> None:
         self.bar.paint(self)
@@ -129,6 +131,7 @@ class _Grip(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
+        ScreenKeeper(self, bar.place)
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -184,6 +187,7 @@ class _History(QWidget):
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setWindowTitle("LCSAY overlay history")
+        ScreenKeeper(self)                     # 位置由 _history_tick 一直在摆
 
     def paintEvent(self, _event) -> None:
         painter = QPainter(self)
@@ -243,7 +247,7 @@ class OverlayBar(QObject):
         for window in (self.capsule, self.grip):
             window.setWindowOpacity(self.opacity)
         if self._visible:
-            self._place()
+            self.place()
 
     def configure_style(self, tokens: Tokens | None = None, size: str | None = None,
                         opacity: float | None = None, gap: int | None = None) -> None:
@@ -303,6 +307,8 @@ class OverlayBar(QObject):
         origin = self._capsule_pos()
         if not self.history_on or not self._history or origin is None:
             self._history_timer.stop()
+            if self.history_win.isVisible():
+                self.history_win.repaint()          # 先擦掉旧的几句，再显示时不会闪出来
             self.history_win.hide()
             return
         count = len(self._history)
@@ -316,7 +322,7 @@ class OverlayBar(QObject):
         if not self._history_timer.isActive():
             self._history_timer.start()
 
-    def _place(self) -> None:
+    def place(self) -> None:
         origin = self._capsule_pos()
         if origin is None:
             return
@@ -332,20 +338,21 @@ class OverlayBar(QObject):
         if self._visible:
             return
         self._visible = True
-        self._place()
+        self.place()
         self.capsule.show()
         self.grip.show()
         self.grip.raise_()
 
     def hide(self) -> None:
-        if self._visible:
-            self.capsule.hide()
-            self.grip.hide()
-            self._visible = False
         self._caption = ("", "")
         self._draft = ""
         self._level = 0.0
         self._bands = SILENT
+        if self._visible:
+            self.capsule.repaint()              # 系统留着最后一帧：别把上一句带到下次显示
+            self.capsule.hide()
+            self.grip.hide()
+            self._visible = False
 
     @property
     def visible(self) -> bool:

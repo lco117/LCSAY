@@ -26,6 +26,7 @@ from PySide6.QtWidgets import (
 from ..i18n import tr
 from .context import AppContext
 from .forms import FormBuilder, hbox
+from .screens import ScreenKeeper
 
 TOP_GAP = 60            # 离屏幕顶多远：字幕在下面，两边不打架
 
@@ -36,6 +37,7 @@ class SubtitlePanel(QFrame):
                  | Qt.WindowType.WindowStaysOnTopHint)
         if host is None:
             super().__init__(None, flags)
+            ScreenKeeper(self)
         else:
             super().__init__(host)
         self.ctx = ctx
