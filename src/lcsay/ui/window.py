@@ -251,6 +251,7 @@ class TitleBar(QWidget):
 
     theme_clicked = Signal()
     sidebar_clicked = Signal()
+    search_clicked = Signal()
 
     HEIGHT = 40
 
@@ -290,6 +291,16 @@ class TitleBar(QWidget):
         row.addStretch(1)
 
         self.setProperty("desktopOnly", True)  # VR 里不许拖窗口、最小化、关闭
+        #: 样子像输入框的按钮：点开设置搜索
+        self.search_button = QPushButton(self)
+        self.search_button.setProperty("desktopOnly", False)
+        self.search_button.setObjectName("SearchButton")
+        self.search_button.setFixedHeight(28)
+        self.search_button.setMinimumWidth(190)
+        self.search_button.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.search_button.clicked.connect(self.search_clicked)
+        row.addWidget(self.search_button)
+        row.addSpacing(2)
         self.theme_button = QPushButton(theme_text, self)
         self.theme_button.setProperty("desktopOnly", False)
         self.theme_button.setObjectName("ThemeButton")
@@ -322,6 +333,8 @@ class TitleBar(QWidget):
         self.sidebar_button.setIcon(icons.icon("expand" if self._collapsed else "collapse",
                                                t.dim, 18, 1.8, ratio))
         self.sidebar_button.setIconSize(QSize(18, 18))
+        self.search_button.setText(f"  {tr('搜索设置')}    Ctrl+K")
+        self.search_button.setIcon(icons.icon("search", t.dim, 14, 2.0, ratio))
         icon_name = "moon" if t.is_dark else "sun"
         self.theme_button.setIcon(icons.icon(icon_name, t.dim, 15, 2.0, ratio))
         maxed = self._window.isMaximized()

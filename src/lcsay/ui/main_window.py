@@ -5,7 +5,14 @@ from __future__ import annotations
 import logging
 
 from PySide6.QtCore import QEvent, Qt, QTimer, Signal
-from PySide6.QtGui import QCloseEvent, QGuiApplication, QMouseEvent, QPixmap
+from PySide6.QtGui import (
+    QCloseEvent,
+    QGuiApplication,
+    QKeySequence,
+    QMouseEvent,
+    QPixmap,
+    QShortcut,
+)
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
     QApplication,
@@ -30,9 +37,10 @@ from .controllers import ensure_controllers
 from .dialogs.host import OverlayHost
 from .forms import settle_layout
 from .mic_watch import mic_text
-from .pages import PAGES, Page, build_page, page_index
+from .pages import NARROW_PAGES, PAGES, Page, build_page, page_index
 from .theme import Tokens
 from .widgets.bubble import tips
+from .widgets.finder import Entry, Finder, alive, scan
 from .widgets.sidebar import Sidebar
 from .widgets.statusdot import StatusDot
 from .widgets.toast import Toast
@@ -192,6 +200,13 @@ class MainWindow(FramelessWindow):
         self.host = OverlayHost(body)
         ctx.host = self.host
         self.toast = Toast(body, content)
+        self.finder = Finder(body)
+        self.finder.picked.connect(self._go_to_entry)
+        self.title_bar.search_clicked.connect(self.toggle_finder)
+        for keys, run in (("Ctrl+K", self.toggle_finder), ("Ctrl+F", self.find_here),
+                          ("Ctrl+Tab", lambda: self.step_page(1)),
+                          ("Ctrl+Shift+Tab", lambda: self.step_page(-1))):
+            QShortcut(QKeySequence(keys), self).activated.connect(run)
 
         self.pages = self._new_pages()
         self._build_status()
@@ -334,6 +349,59 @@ class MainWindow(FramelessWindow):
         self.show_page(page_index(key))
         if sub and page_index(key) >= 0:
             self.pages[page_index(key)].show_sub(sub)
+
+    # ---------- 设置搜索、键盘切页 ----------
+    def toggle_finder(self) -> None:
+        if self.finder.isVisible():
+            self.finder.close_finder()
+        elif not self.host.active:              # 有对话框开着时不盖上去
+            _blur_input(self)
+            self.finder.open_with(self._entries())
+            self._fill_finder()
+
+    def _entries(self) -> list[Entry]:
+        """搜索目录：全部页面，加上建好的设置页里的每一项。"""
+        found: list[Entry] = []
+        for index, spec in enumerate(PAGES):
+            label = tr(spec.label)
+            found.append(Entry(label, spec.key, spec.icon, label))
+            if spec.key in NARROW_PAGES and self.pages.built(spec.key):
+                found += scan(self.pages[index], spec.key, spec.icon, label)
+        return found
+
+    def _fill_finder(self) -> None:
+        """刚启动就搜：没建的设置页一页页补上，每补一页目录就更全。"""
+        if not self.finder.isVisible():
+            return
+        for spec in PAGES:
+            if spec.key in NARROW_PAGES and not self.pages.built(spec.key):
+                self.pages[page_index(spec.key)]
+                self.finder.set_entries(self._entries())
+                QTimer.singleShot(0, self, self._fill_finder)
+                return
+
+    def _go_to_entry(self, entry: Entry) -> None:
+        self.show_page_key(entry.page)
+        target = entry.target
+        if target is None or not alive(target) or self.current_page.reveal(target):
+            return
+        self.ctx.flash(tr("「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项",
+                          name=entry.title))
+
+    def find_here(self) -> None:
+        """Ctrl+F：这一页自己有搜索框就用它，否则搜设置。"""
+        if self.host.active or self.finder.isVisible():
+            return
+        box = self.current_page.search_box()
+        if box is None:
+            self.toggle_finder()
+            return
+        box.setFocus(Qt.FocusReason.ShortcutFocusReason)
+        box.selectAll()
+
+    def step_page(self, step: int) -> None:
+        if not self.host.active and not self.finder.isVisible():
+            self.show_page((self.stack.currentIndex() + step) % len(self.pages))
 
     def warm_pages(self, index: int = 0) -> None:
         """启动后趁空闲把各页先排一遍版，第一次切过去就不用现做。一次一页。"""

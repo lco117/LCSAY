@@ -49,6 +49,7 @@ def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
     row.setContentsMargins(0, 0, 0, 0)
     row.setSpacing(6)
     label = QLabel(tr(text), holder)
+    label.setProperty("rowLabel", True)       # 设置搜索按这个认行首标签
     if label.fontMetrics().horizontalAdvance(label.text()) > LABEL_MAX_W:
         label.setWordWrap(True)                 # 德语、俄语的长标签折行，别把控件挤出去
         label.setFixedWidth(LABEL_MAX_W)

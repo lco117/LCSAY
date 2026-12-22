@@ -2215,5 +2215,14 @@
  "正在说的话边说边出现在气泡里，说完用整句（和译文）覆盖。开着「边说边翻」时排成「译文 (正在说的原文)」。需要在「发送与悬浮条」页打开 OSC 和翻译气泡。": "Lo que estás diciendo aparece en la burbuja mientras hablas y luego lo reemplaza la frase completa (y su traducción). Con «Traducir mientras hablas» activado se muestra «traducción (lo que dices)». Requiere OSC y las burbujas de traducción activados en la página de envío y superposición.",
  "已经成句的部分先翻出来，说完用整句覆盖。气泡里实时刷新成「译文 (正在说的原文)」，排法和「发送与悬浮条」页的翻译气泡一致；想在首页、悬浮条和扬声器窗口也看到，需要打开「实时字幕」。翻译请求会多好几倍，按量计费的服务要留意。": "Las partes ya formadas se traducen antes y luego las reemplaza la frase completa. La burbuja se actualiza como «traducción (lo que dices)», con la misma disposición que la burbuja de traducción de la página de envío y superposición. Para verlo también en inicio, la superposición y la ventana de altavoces, activa los subtítulos en vivo. Multiplica las peticiones de traducción: cuidado con los servicios de pago.",
  "显示 / 隐藏": "Mostrar / ocultar",
- "复制": "Copiar"
+ "复制": "Copiar",
+ "搜索设置": "Buscar ajustes",
+ "搜索设置和页面": "Buscar ajustes y páginas",
+ "没有找到「{query}」": "No se encontró «{query}»",
+ "「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项": "«{name}» no se muestra ahora. Activa antes el interruptor u opción relacionada en esta página",
+ "没有匹配的句子": "No hay frases que coincidan",
+ "还没有内容：说话或打字之后，原文和译文会列在这里": "Aún no hay nada. Habla o escribe y aquí aparecerán el original y la traducción",
+ "再发一次这句": "Enviar esta frase otra vez",
+ "查看详情": "Ver detalles",
+ "已复制 {n} 行": "{n} filas copiadas"
 }
