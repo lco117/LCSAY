@@ -13,8 +13,8 @@ import re
 import threading
 from collections.abc import Callable
 
-from . import furigana, ja_dict
-from .chunking import Inline
+from . import bubble_layout, furigana, ja_dict
+from .chunking import Inline, InlinePerLine, PerLine
 from .paths import asset_path
 from .zhconv import base_lang, has_kana_or_hangul, to_simplified
 
@@ -224,11 +224,10 @@ def _layout(cfg: object, annotate: Callable[[str], str]) -> Callable[[str], str]
 def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
     """这一路要不要带注音：输出是中文（拼音）或日语（读音）且对应开关打开。屏幕文字不带。
 
-    气泡双语时麦克风这路不注音：两种译文加拼音，144 字的气泡放不下。
+    麦克风这路看气泡模板：里面写了哪些读音变量，就备哪些。
     """
-    if channel == "mic" and (str(getattr(cfg, "second_target", "") or "")
-                             or not getattr(cfg, "translate_enabled", True)):
-        return None                             # 不翻译时发的是原话，不按目标语言注音
+    if channel == "mic":
+        return _for_bubble(cfg)
     target = {"mic": "target_lang", "speaker": "speaker_target_lang"}.get(channel)
     if target is None:
         return None
@@ -241,6 +240,60 @@ def for_channel(cfg: object, channel: str) -> Callable[[str], str] | None:
         return _layout(cfg, japanese) if japanese else None
     overrides = str(getattr(cfg, "pinyin_overrides", "") or "")
     return _layout(cfg, lambda text: to_pinyin(text, overrides))
+
+
+def _wanted(cfg: object, prefix: str) -> list[str]:
+    template = bubble_layout.effective(cfg)
+    return [name for name in bubble_layout.READINGS if "{" + prefix + name + "}" in template]
+
+
+def _read(cfg: object, name: str, text: str) -> str:
+    """这段字的某一种读音；语言对不上、没有词典时是空串。"""
+    if name == "pinyin_reading":
+        return to_pinyin(text, str(getattr(cfg, "pinyin_overrides", "") or ""))
+    if not ja_dict.installed():
+        return ""
+    style = "kana" if name == "hiragana_reading" else "romaji"
+    return furigana.annotate(text, style, str(getattr(cfg, "ja_overrides", "") or ""))
+
+
+def _usable(name: str, lang: str) -> bool:
+    if name == "pinyin_reading":
+        return lang == "zh"
+    return lang == "ja" and ja_dict.installed()
+
+
+def _bundle(cfg: object, lines: list[str], named: dict[str, list[str]]) -> str:
+    if not any(named.values()):
+        return ""
+    kind = InlinePerLine if getattr(cfg, "annotate_inline", False) else PerLine
+    return kind(lines, {name: " ".join(found) for name, found in named.items()})
+
+
+def _for_bubble(cfg: object) -> Callable[[str], str] | None:
+    """气泡里译文的读音。两种译文时各按自己的语言。"""
+    if not getattr(cfg, "translate_enabled", True):
+        return None                             # 不翻译时发的是原话，不按目标语言注音
+    langs = [base_lang(code) for code in bubble_layout.languages(cfg)]
+    names = [n for n in _wanted(cfg, "") if any(_usable(n, lang) for lang in langs)]
+    if not names:
+        return None
+
+    def annotate(text: str) -> str:
+        parts = text.split("\n", 1) if len(langs) > 1 else [text]
+        lines: list[str] = []
+        named: dict[str, list[str]] = {name: [] for name in names}
+        for part, lang in zip(parts, langs, strict=False):
+            mine = ""
+            for name in names:
+                value = _read(cfg, name, part) if _usable(name, lang) else ""
+                if value:
+                    named[name].append(value)
+                    mine = mine or value
+            lines.append(mine)
+        return _bundle(cfg, lines, named)
+
+    return annotate
 
 
 def _japanese(cfg: object) -> Callable[[str], str] | None:
@@ -298,10 +351,21 @@ def for_window_mine(cfg: object, src: str, dst: str) -> tuple[str, str, bool]:
 
 
 def for_spoken(cfg: object) -> Callable[[str], str] | None:
-    """气泡里我的原话要不要注音。气泡双语时不带（放不下）。"""
-    if str(getattr(cfg, "second_target", "") or ""):
+    """气泡里我的原话的读音：模板里写了哪种就备哪种。"""
+    names = _wanted(cfg, bubble_layout.ORIGINAL)
+    if not names:
         return None
-    if not (getattr(cfg, "pinyin_source_enabled", False)
-            or getattr(cfg, "ja_bubble_source_enabled", False)):
-        return None
-    return _layout(cfg, lambda text: for_source(cfg, "mic", text))
+
+    def annotate(text: str) -> str:
+        spoken = base_lang(str(getattr(cfg, "source_lang", "") or ""))
+        if spoken in ("", "auto"):                # 有假名算日语，否则当中文
+            spoken = "ja" if furigana.is_japanese(text) else "zh"
+        named: dict[str, list[str]] = {}
+        for name in names:
+            value = _read(cfg, name, text) if _usable(name, spoken) else ""
+            if value:
+                named[bubble_layout.ORIGINAL + name] = [value]
+        first = next(iter(named.values()), [""])[0]
+        return _bundle(cfg, [first], named)
+
+    return annotate

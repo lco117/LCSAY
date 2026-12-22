@@ -563,8 +563,16 @@ class HomePage(Page):
             self.ctx.engine.end_bubble_edit(text)
         fresh = self.bubble.state.message is None
         self.bubble.end_edit(text)
-        if text and fresh and not self.ctx.settings.osc_enabled:    # 别让人以为发出去了
-            self.bubble.show_sent(text, note=tr("OSC 已关闭 · 预览"))
+        off = self._bubble_off_note()
+        if text and fresh and off:                # 别让人以为发出去了
+            self.bubble.show_sent(text, note=off)
+
+    def _bubble_off_note(self) -> str:
+        """我说的话现在不进 VRChat 气泡时，首页气泡上写的那句；进气泡时是空串。"""
+        s = self.ctx.settings
+        if not s.osc_enabled:
+            return tr("OSC 已关闭 · 预览")
+        return "" if s.osc_translation else tr("翻译气泡已关闭 · 预览")
 
     def _cancel_bubble(self) -> None:
         if self.ctx.engine is not None:
@@ -599,7 +607,7 @@ class HomePage(Page):
             return
         engine = self.ctx.engine
         preview = engine.preview_messages([(dst, src)]) if engine is not None else []
-        note = tr("没有发到 chatbox") if self.ctx.settings.osc_enabled else tr("OSC 已关闭 · 预览")
+        note = self._bubble_off_note() or tr("没有发到 chatbox")
         self.bubble.show_sent(preview[-1] if preview else dst, src, pages=len(preview), note=note)
 
     # ---------- 两条通道 ----------

@@ -152,3 +152,19 @@ def test_import_cancel_keeps_finished_sessions_and_rolls_back_the_current(pair, 
     assert len(b.sessions()) == 1
     assert not any((b.root / "audio").rglob("*.wav")) or all(
         s["id"] == result.imported[0] for s in b.sessions())
+
+
+@pytest.mark.parametrize("ts", [float("inf"), float("nan"), 1e18, -5])
+def test_import_rejects_times_the_ui_cannot_draw(tmp_path, ts):
+    """一场里时间不对整场不收：写进库的话历史页每次打开都会出错。"""
+    store = HistoryStore(tmp_path / "history")
+    package = tmp_path / "bad.lcsay.zip"
+    with zipfile.ZipFile(package, "w") as pack:
+        pack.writestr("manifest.json", json.dumps({"format": 1, "sessions": [{"dir": "s001"}]}))
+        pack.writestr("sessions/s001/session.json", json.dumps(
+            {"session": {"uid": "x", "started": 1000.0},
+             "lines": [{"ts": ts, "channel": "mic", "src": "a"}]}))
+    result = history_io.import_package(store, package)
+    assert not result.imported and len(result.failed) == 1
+    assert store.sessions() == []
+    store.close()

@@ -15,11 +15,14 @@ from __future__ import annotations
 import io
 import json
 import logging
+import lzma
 import os
 import re
+import sqlite3
 import time
 import wave
 import zipfile
+import zlib
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -37,6 +40,11 @@ _DIR = re.compile(r"^s\d{1,6}$")
 _WAV = re.compile(r"^\d{1,8}\.wav$")
 
 Progress = Callable[[int, int], None]
+
+#: 坏包能抛出来的东西：压缩数据损坏、加密 / 不认识的压缩方式、字段类型不对、嵌套过深、
+#: 数太大、写库失败。一场坏了记进失败列表，别让整个导入中断
+_UNREADABLE = (zipfile.BadZipFile, zlib.error, lzma.LZMAError, EOFError, OSError, ValueError,
+               TypeError, AttributeError, OverflowError, RuntimeError, sqlite3.Error)
 
 
 class Cancelled(Exception):
@@ -215,11 +223,12 @@ def read_manifest(src: str | os.PathLike[str]) -> dict:
     try:
         with zipfile.ZipFile(src) as pack:
             data = json.loads(_read_limited(pack, "manifest.json", MAX_JSON))
-    except (zipfile.BadZipFile, OSError, ValueError) as exc:
+    except _UNREADABLE as exc:
         raise PackageError(f"打不开导出包：{exc}") from exc
     if not isinstance(data, dict) or not isinstance(data.get("sessions"), list):
         raise PackageError("manifest.json 格式不对")
-    if int(data.get("format") or 0) > FORMAT or int(data.get("format") or 0) < 1:
+    version = data.get("format")
+    if not isinstance(version, int) or not 1 <= version <= FORMAT:
         raise PackageError("这个包来自更新的版本，请先升级")
     return data
 
@@ -252,7 +261,7 @@ def import_package(store: HistoryStore, src: str | os.PathLike[str],
             except Cancelled:                    # 正写的这一场已整场回滚
                 result.cancelled = True
                 break
-            except (PackageError, KeyError, ValueError, TypeError, OSError) as exc:
+            except (PackageError, KeyError, *_UNREADABLE) as exc:
                 log.warning("导入 %s 失败：%s", folder, exc)
                 result.failed.append((label, str(exc)))
         if progress is not None and not result.cancelled:

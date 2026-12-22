@@ -21,7 +21,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import board, chunking, fish_favorites, scenes, soundpad
+from . import board, bubble_layout, chunking, fish_favorites, scenes, soundpad
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -739,7 +739,7 @@ class Settings:
     speaker_caution: str = "safe"        # safe = 宁可漏标 | more = 多标一点
     speaker_new_after: int = 3            # 新声音至少攒够几句清楚的话才编号
     speaker_live_id: bool = True           # 句子没说完就先猜是谁（暂定标签）；要先开说话人识别
-    speaker_live_split: bool = True        # 说着说着换了人，就在换人处把字幕切成两句
+    speaker_live_split: bool = False       # 说着说着换了人，就在换人处把字幕切成两句
     subtitle_color_by_speaker: bool = True  # 字幕文字用说话人的颜色（声音3绿，它说的话也绿）
     subtitle_show_source: bool = True      # 原文 + 译文
     subtitle_lines: int = 3                # 同时显示几句
@@ -841,6 +841,8 @@ class Settings:
 
     # ---- 输出 ----
     osc_enabled: bool = True
+    osc_translation: bool = True         # 我说的话（原文 / 译文）进气泡
+    osc_board: bool = True               # 气泡看板的内容进气泡
     osc_host: str = "127.0.0.1"
     osc_port: int = 9000
     # 静音联动（mode = mute）时在这个端口听 VRChat 发出的 MuteSelf
@@ -907,7 +909,13 @@ class Settings:
     chunk_limit: int = 144               # chatbox 单条字符上限（VRChat 硬限 144）
     osc_prefix: str = ""                 # 旧版的前缀：迁移时并进 bubble_template 后清空
     osc_suffix: str = ""                 # 旧版的后缀：同上
-    bubble_template: str = ""            # 自定义气泡模板，{译文} {原文}…；空 = 按上面的按钮
+    bubble_template: str = ""            # 自定义气泡模板（{translation} 等）；空 = 按上面的按钮
+    bubble_custom: str = ""              # 上次手写的模板，点「自定义」时拿回来
+    bubble_separator: str = ""           # 译文和原文中间隔什么（换行写 \\n）
+    bubble_two_separator: str = "\\n"    # 两种译文时的同一项，单独记
+    bubble_custom_sep: str = " | "       # 分隔选「自定义」时用的符号
+    bubble_reading_separator: str = "\\n"  # 读音和前面的内容、读音之间隔什么
+    bubble_custom_reading_sep: str = " | "
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
     page_hold_s: float = 5.0             # 长条气泡停几秒；短的按长度缩到最短停留（默认 3 秒）
     #: 关掉 = 我说的话不翻译，识别到什么发什么（扬声器通道、屏幕翻译不受影响）
@@ -984,7 +992,7 @@ class Settings:
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
     #   10 = 默认值换新：扬声器句界静音 700→200 ms、气泡停留 3.5~8→3~5 秒、短句并条 50→70 字、
     #        单条上限 140→144 字。还停在旧默认的跟一次，自己改过的不动。
-    config_version: int = 13
+    config_version: int = 14
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1005,7 +1013,7 @@ class Settings:
             return obj
         try:
             version = int(data.get("config_version") or 0)
-        except (TypeError, ValueError):
+        except (TypeError, ValueError, OverflowError):
             version = cls.config_version       # 写坏了就当是当前版本，别拿旧版迁移去改它
         legacy = version < 1
         if version < 8:
@@ -1019,7 +1027,7 @@ class Settings:
                 value = unprotect(value)
             try:
                 setattr(obj, key, _coerce(obj, key, value))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):   # 1e999 之类读进来是 inf
                 # 密钥字段一律打码：SECRET_FIELDS 现在都是 str，走不到这条分支，
                 # 但只要有人手工把 config.json 改坏、或者以后把某个密钥字段换成
                 # 非 str 类型，明文就会顺着这行进滚动日志（而滚动日志是要给用户
@@ -1096,8 +1104,7 @@ class Settings:
         if version < 11:
             # 前缀 / 后缀并进模板；VRChat 自带提示音其实不存在，改成本机放的
             if obj.osc_prefix or obj.osc_suffix:
-                preset = chunking.preset_template(obj.translate_enabled, obj.show_source,
-                                                  obj.source_first)
+                preset = bubble_layout.preset(obj)
                 obj.bubble_template = chunking.clean_template(
                     f"{obj.osc_prefix}{preset}{obj.osc_suffix}")
                 obj.osc_prefix = obj.osc_suffix = ""
@@ -1116,6 +1123,10 @@ class Settings:
             # 房间名单与进出记录改成默认开，以前没打开的人也一起打开
             obj.vrchat_roster_enabled = obj.vrchat_events_enabled = True
             obj.config_version = 13
+        if version < 14:
+            # 中途换人切句还没调好：改成默认关，原来默认开着的一起关掉
+            obj.speaker_live_split = False
+            obj.config_version = 14
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
@@ -1147,7 +1158,7 @@ class Settings:
         for key, value in values.items():
             try:
                 setattr(self, key, _coerce(self, key, copy.deepcopy(value)))
-            except (TypeError, ValueError):
+            except (TypeError, ValueError, OverflowError):
                 log.info("配置项 %s 的值不对，保留原来的", key)
 
     def normalize(self) -> None:
@@ -1181,8 +1192,9 @@ class Settings:
         if self.history_view not in ("cards", "rows"):
             self.history_view = "cards"
         widths = self.history_col_widths if isinstance(self.history_col_widths, list) else []
-        self.history_col_widths = [max(0, min(600, int(w))) if isinstance(w, (int, float)) else 0
-                                   for w in widths[:12]]
+        self.history_col_widths = [
+            max(0, min(600, int(w))) if isinstance(w, int | float) and math.isfinite(w) else 0
+            for w in widths[:12]]
         from .i18n import LANGUAGES
 
         if self.ui_lang not in dict(LANGUAGES):
@@ -1232,6 +1244,14 @@ class Settings:
         self.osc_prefix = str(self.osc_prefix or "").replace("\n", " ")[:12]
         self.osc_suffix = str(self.osc_suffix or "").replace("\n", " ")[:12]
         self.bubble_template = chunking.clean_template(self.bubble_template)
+        self.bubble_custom = chunking.clean_template(self.bubble_custom)
+        self.bubble_separator = str(self.bubble_separator).replace("\n", "\\n")[:10]
+        self.bubble_two_separator = str(self.bubble_two_separator).replace("\n", "\\n")[:10]
+        self.bubble_custom_sep = str(self.bubble_custom_sep).replace("\n", "\\n")[:10]
+        self.bubble_reading_separator = (
+            str(self.bubble_reading_separator).replace("\n", "\\n")[:10])
+        self.bubble_custom_reading_sep = (
+            str(self.bubble_custom_reading_sep).replace("\n", "\\n")[:10])
         self.send_sound_file = str(self.send_sound_file or "")
         self.send_sound_volume = _clampf(self.send_sound_volume, 0.0, 1.0)
         self.page_max = _clamp(self.page_max, 1, 40)
@@ -1658,7 +1678,7 @@ def read_ui_scale(path: Path | None = None) -> float:
 def _clamp(value, low: int, high: int) -> int:
     try:
         return max(low, min(high, int(value)))
-    except (TypeError, ValueError):
+    except (TypeError, ValueError, OverflowError):
         return low
 
 

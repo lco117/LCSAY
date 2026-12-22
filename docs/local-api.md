@@ -65,6 +65,7 @@ curl -X POST "http://127.0.0.1:38420/translate?token=$TOKEN" \
   - `toggle_speaker` 开关扬声器通道
   - `toggle_tts` 开关同声传译
   - `stop_speaking` 停止正在念的话
+  - `repeat_last` 把上一次发进气泡的内容再发一遍
 
 ```bash
 curl -X POST "http://127.0.0.1:38420/v1/say?token=$TOKEN" -d '{"text":"等我一下"}'

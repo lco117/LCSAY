@@ -126,6 +126,11 @@ class LiveSpeaker:
         self._seg_at = 0
 
     # ---------- 工作线程 ----------
+    def _rewind_vad(self) -> None:
+        """缓冲从头算时只清 VAD 的记忆：推理会话留着，别每句话重建一次。"""
+        if self._vad is not None:
+            self._vad.reset()
+
     def _run(self) -> None:
         while not self._stop.is_set():
             self._wake.wait(0.5)
@@ -144,7 +149,7 @@ class LiveSpeaker:
             buf = self._buf
             if self._dirty:
                 self._reset_state()
-                self._vad = None
+                self._rewind_vad()
             fed = self._fed
             self._snap_total = self._total
         if len(buf) < int(MIN_FIRST_S * RATE) or fed - self._last_done < HOP_S * RATE * 0.9:
@@ -273,7 +278,7 @@ class LiveSpeaker:
             seg = self._seg_no + 1
             self._reset_state()
             self._seg_no = seg
-            self._vad = None
+            self._rewind_vad()
         self._shown = None
         self._emit("speaker_provisional", {"number": 0, "name": "", "segment": self._seg_no})
 

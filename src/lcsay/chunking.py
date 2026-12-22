@@ -15,6 +15,8 @@ import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
+from .bubble_layout import ORIGINAL, READINGS
+
 Romanize = Callable[[str], str]
 #: chatbox 最多 9 行。一行能放多宽（半角单位，汉字算 2）是估计值
 MAX_LINES = 9
@@ -106,30 +108,91 @@ class Inline(str):
     """注音要和正文排在同一行时，用它包住注音串。"""
 
 
+class PerLine(str):
+    """两种译文的注音：`lines` 按译文的行对应（某种语言注不了就是空串）；
+    整个当字符串用时是非空的那几行。"""
+
+    lines: tuple[str, ...]
+
+    #: 按种类分的读音（模板变量名 → 读音）
+    named: dict[str, str]
+
+    def __new__(cls, readings, named: dict[str, str] | None = None) -> PerLine:
+        self = str.__new__(cls, NL.join(r for r in readings if r))
+        self.lines = tuple(readings)
+        self.named = dict(named or {})
+        return self
+
+
+class InlinePerLine(PerLine, Inline):
+    """同上，但要排在各自那行译文后面。"""
+
+
+def _interleave(translated: str, roman: PerLine) -> str:
+    """每行译文后面跟它自己的读音。"""
+    out: list[str] = []
+    for index, line in enumerate(translated.split(NL)):
+        reading = strip_tail_period(roman.lines[index]) if index < len(roman.lines) else ""
+        if reading and isinstance(roman, Inline):
+            out.append(f"{line} [{reading}]")
+        else:
+            out.extend(part for part in (line, reading) if part)
+    return NL.join(out)
+
+
 # ---------- 气泡模板 ----------
-# 一条气泡长什么样由模板定：{译文} {原文} 摆在哪、前后加什么符号、哪里换行（写 \n）。
+# 一条气泡长什么样由模板定：{translation} {original} 摆在哪、前后加什么符号、哪里换行（写 \n）。
 # 用户没写过自己的，就是上面那组按钮对应的预设；预设走原来的排版逻辑，一个字都不变。
-TEMPLATE_MAX = 80
-HOLES = ("译文", "原文", "注音", "原文注音")
+TEMPLATE_MAX = 300
+#: {translation1} {translation2} 是两种译文；读音按种类分，原话的读音加 original_ 前缀
+TRANSLATED = ("translation1", "translation2")
+_READING_HOLES = (*READINGS, *(ORIGINAL + name for name in READINGS))
+HOLES = (*TRANSLATED, "original", *_READING_HOLES)
+#: 早期写法读进来时换成现在的
+_ALL_TRANSLATED = "{translation1} {translation2}"
+_ANY_READING = "".join("{%s}" % name for name in READINGS)                   # noqa: UP031
+_ANY_ORIGINAL = "".join("{original_%s}" % name for name in READINGS)         # noqa: UP031
+_OLD_HOLES = {"译文": _ALL_TRANSLATED, "translation": _ALL_TRANSLATED,
+              "译文1": "{translation1}", "译文2": "{translation2}", "原文": "{original}",
+              "注音": _ANY_READING, "原文注音": _ANY_ORIGINAL}
+_TOKEN = re.compile(r"\{[a-z_0-9]+(?::[^{}]*)?\}")
+#: 模板里的看板变量（{time} {song} …）现在的值，界面定时喂进来
+_extras: dict[str, str] = {}
 _OPENERS = "(（[【「『<《"
 _CLOSERS = ")）]】」』>》"
 _LOOSE = " \t-–—|/·→:：,，、"           # 某一块是空的时，它旁边悬着的连接符号一起去掉
 _template = ""
+#: 开着翻译时，译文和原文一样（中译中）也两份都排出来；只发原文时只排一份
+_keep_same = False
 
 
-def preset_template(translate: bool, show_source: bool, source_first: bool) -> str:
-    """上面那组按钮对应的模板（输入框里默认显示的就是它）。"""
-    if not translate:
-        return "{原文}"
-    if not show_source:
-        return "{译文}"
-    return "{原文} ({译文})" if source_first else "{译文} ({原文})"
+def set_keep_same(on: object) -> None:
+    global _keep_same
+    _keep_same = bool(on)
+
+
+def has_translation(template: str) -> bool:
+    """模板里有没有放译文的位置。"""
+    return any("{" + name + "}" in template for name in TRANSLATED)
 
 
 def clean_template(text: object) -> str:
-    """整理用户写的模板；没有 {译文} 也没有 {原文} 的不算数（返回空）。"""
-    body = str(text or "").replace("\r", "").replace(NL, "\\n").strip()[:TEMPLATE_MAX]
-    return body if "{译文}" in body or "{原文}" in body else ""
+    """整理用户写的模板；译文和原文一个位置都没有的不算数（返回空）。"""
+    body = str(text or "").replace("\r", "").replace(NL, "\\n").strip()
+    for before, after in _OLD_HOLES.items():
+        body = body.replace("{" + before + "}", after)
+    body = body[:TEMPLATE_MAX]
+    return body if has_translation(body) or "{original}" in body else ""
+
+
+def extra_tokens(template: str) -> list[str]:
+    """模板里不是这句话本身的占位符（看板变量）。"""
+    return [t for t in _TOKEN.findall(template) if t[1:-1] not in HOLES]
+
+
+def set_extras(values: dict[str, str]) -> None:
+    global _extras
+    _extras = dict(values)
 
 
 def set_template(text: object) -> None:
@@ -142,22 +205,31 @@ def template_overhead() -> int:
     if not _template:
         return 3
     rest = _template.replace("\\n", NL)
+    for name, value in _extras.items():
+        rest = rest.replace("{" + name + "}", value)
     for name in HOLES:
         rest = rest.replace("{" + name + "}", "")
     return max(0, len(rest))
 
 
-def fill_template(template: str, values: dict[str, str]) -> str:
+def fill_template(template: str, values: dict[str, str],
+                  extras: dict[str, str] | None = None) -> str:
     """把值填进模板。某一块是空的，连它外面的括号和旁边的连接符号一起去掉。"""
     out = template.replace("\\n", NL)
     dropped = False
-    for name in HOLES:
+    extras = _extras if extras is None else extras
+    values = {**extras, **values}
+    filled: dict[str, str] = {}                  # 占位字符 -> 值，清理完模板再填进去
+    for index, name in enumerate((*HOLES, *extras)):
         key = "{" + name + "}"
         if key not in out:
             continue
         value = values.get(name, "")
         if value:
-            out = out.replace(key, value)
+            # 下面要削掉悬空的连接符号：正文不能先放进去，否则译文开头结尾的 - / : 也被削掉
+            mark = chr(0xE000 + index)
+            out = out.replace(key, mark)
+            filled[mark] = value
             continue
         dropped = True
         wrapped = (rf"[ \t]*[{re.escape(_OPENERS)}][ \t]*{re.escape(key)}"
@@ -170,6 +242,8 @@ def fill_template(template: str, values: dict[str, str]) -> str:
                 break
     if dropped:
         out = NL.join(line.strip(_LOOSE) for line in out.split(NL))
+    for mark, value in filled.items():
+        out = out.replace(mark, value)
     return NL.join(line for line in out.split(NL) if line.strip()).strip()
 
 
@@ -185,33 +259,33 @@ def format_pending(source: str, show_source: bool = True, source_first: bool = F
     if not _template:
         return source if source_first else f"({source})"
     out = _template.replace("\\n", NL)
-    for name in ("译文", "注音", "原文注音"):
+    for name in (*TRANSLATED, *_READING_HOLES):
         out = out.replace("{" + name + "}", "")
     out = re.sub(rf"[ \t]*[{re.escape(_OPENERS)}][ \t]*[{re.escape(_CLOSERS)}]", "", out)
-    out = out.replace("{原文}", source)
-    return NL.join(line.strip() for line in out.split(NL) if line.strip())
+    out = out.replace("{original}", source)
+    for name, value in _extras.items():
+        out = out.replace("{" + name + "}", value)
+    return NL.join(" ".join(line.split()) for line in out.split(NL) if line.strip())
 
 
 def _from_template(translated: str, source: str, roman: str, source_roman: str,
-                   dedup: bool) -> str:
-    template = _template
-    if dedup and "{译文}" not in template:      # 只有一份内容：模板里只写了 {原文} 也要出得来
-        translated, source = "", translated
-    values = {"译文": translated, "原文": source,
-              "注音": strip_tail_period(roman) if roman else "",
-              "原文注音": strip_tail_period(source_roman) if source_roman else ""}
-    out = fill_template(template, values)
-    extra = []                                   # 模板里没安排注音的位置：接在后面另起一行
-    if values["注音"] and "{注音}" not in template:
-        extra.append(values["注音"])
-    if values["原文注音"] and "{原文注音}" not in template:
-        extra.append(values["原文注音"])
-    return NL.join([out, *extra]) if extra else out
+                   template: str, extras: dict[str, str] | None) -> str:
+    """按模板排：写了什么放什么，软件不另外加行、加读音。"""
+    if not has_translation(template):           # 只发原文：上游可能已经把重复的那份去掉了
+        translated, source = "", source or translated
+    first, _, second = translated.partition(NL)
+    values = {"translation1": first, "translation2": second, "original": source}
+    values.update(dict.fromkeys(_READING_HOLES, ""))
+    for reading in (roman, source_roman):
+        for name, text in getattr(reading, "named", {}).items():
+            values[name] = strip_tail_period(text) if text else ""
+    return fill_template(template, values, extras)
 
 
 def format_pair(translated: str, source: str, show_source: bool = True,
                 roman: str = "", source_first: bool = False, source_roman: str = "",
-                bare: bool = False) -> str:
+                bare: bool = False, template: str | None = None,
+                extras: dict[str, str] | None = None) -> str:
     """格式化成 "Hola (你好)"；两侧的句尾句号都抹掉。
 
     `source_first`：反过来，原文在前、译文放进括号："你好 (Hola)"。
@@ -222,13 +296,14 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     """
     translated = strip_tail_period((translated or "").strip())
     source = strip_tail_period((source or "").strip().strip(QUOTES).strip())
-    dedup = source == translated
-    if dedup:                                   # 不翻译 / 说的就是目标语言：别排成「A (A)」
+    dedup = source == translated and not _keep_same
+    if dedup:                                   # 不翻译：别排成「A (A)」
         source = ""
     if not show_source or not source:
         source = source_roman = ""
-    if _template and not bare:
-        return _from_template(translated, source, roman, source_roman, dedup)
+    template = _template if template is None else template
+    if template and not bare:
+        return _from_template(translated, source, roman, source_roman, template, extras)
     below = ""                                  # 原文注音另起一行时放这
     if source_roman and isinstance(source_roman, Inline):
         source = f"{source} [{strip_tail_period(source_roman)}]"
@@ -236,7 +311,10 @@ def format_pair(translated: str, source: str, show_source: bool = True,
         below = strip_tail_period(source_roman)
     if source_first and source and translated:
         return _source_first(translated, source, roman, below)
-    if isinstance(roman, Inline) and roman:
+    if isinstance(roman, PerLine) and roman:
+        body = _interleave(translated, roman)
+        out = f"{body}{NL}({source})" if source else body
+    elif isinstance(roman, Inline) and roman:
         line = f"{translated} [{strip_tail_period(roman)}]"
         out = f"{line} ({source})" if source else line
     elif roman:
@@ -245,7 +323,7 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     elif not source:
         out = translated
     elif NL in translated:
-        out = f"{translated}{NL}{source}"
+        out = f"{translated}{NL}({source})"
     else:
         out = f"{translated} ({source})"
     return f"{out}{NL}{below}" if below else out
@@ -253,6 +331,8 @@ def format_pair(translated: str, source: str, show_source: bool = True,
 
 def _source_first(translated: str, source: str, roman: str, below: str = "") -> str:
     """原句在前，译文（连同它的注音）都放在括号里；双语的两行并成一行。"""
+    if isinstance(roman, PerLine) and isinstance(roman, Inline) and roman:
+        translated, roman = _interleave(translated, roman), ""
     inner = translated.replace(NL, " / ")
     if isinstance(roman, Inline) and roman:
         inner, roman = f"{inner} [{strip_tail_period(roman)}]", ""
@@ -371,8 +451,9 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
     if NL in translated:
         lines = translated.split(NL)
         if show_source:
-            lines = [source, *lines] if source_first else [*lines, source]
-        return _split_lines(lines, limit)
+            lines = [source, *lines] if source_first else [*lines, f"({source})"]
+        # 走到这里说明整条排出来超长了；自定义模板的固定字也要给它留地方
+        return _split_lines(lines, max(8, limit - template_overhead()) if _template else limit)
 
     out: list[tuple[str, str]] = []
     t_left = translated
@@ -384,7 +465,9 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
         s_part = ""
         room = limit
         if s_left:
-            room = limit - template_overhead()               # 默认是 " ()" 三个字符
+            # 默认是 " ()" 三个字符。模板固定字比单页上限还多时也得往前切，
+            # 否则两边都切出空串、永远转不出去
+            room = max(8, limit - template_overhead())
             s_room = room
             if t_left:
                 share = len(s_left) / (len(t_left) + len(s_left))
@@ -394,7 +477,7 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
         out.append((t_part, s_part))
         t_left = t_left[len(t_part):]
         s_left = s_left[len(s_part):]
-    if not show_source:                     # 原文不上屏，整段跟着第一页走
+    if not show_source and out:             # 原文不上屏，整段跟着第一页走
         out[0] = (out[0][0], source)
     return out
 
@@ -459,6 +542,8 @@ def _split_annotated(translated: str, source: str, limit: int, show_source: bool
             while s_part and not _fits(fmt(t_part, s_part), limit):
                 s_room = len(s_part) - 1
                 s_part = cut_at(s_left, s_room)
+            if not t_part and not s_part:      # 怎么排都放不下：也要往前走，超出部分发送时截掉
+                s_part = cut_at(s_left, limit)
         out.append((t_part, s_part))
         t_left = t_left[len(t_part):]
         s_left = s_left[len(s_part):]
@@ -518,7 +603,7 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
         if not translated and not source:
             continue
         annotate = romanize
-        if source == translated:                # 只有一份内容，分页时别按两份算
+        if source == translated and not _keep_same:   # 只有一份内容，分页时别按两份算
             source = ""
             annotate = romanize or source_romanize      # 发的是原话：按原话注音
 
@@ -526,6 +611,16 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             return format_pair(
                 t, s, show_source, _annotate(t) if _annotate and t else "", source_first,
                 source_romanize(s) if source_romanize and s and show_source else "")
+
+        # 分开放两种译文、或两种译文带读音时，按字数切会分错语言：先排好整条，再按行装页
+        if NL in translated:
+            whole = fmt(translated, source)
+            if not _fits(whole, limit):
+                flush()
+                for page, _ in _split_lines(whole.split(NL), limit):
+                    messages.append(Message(text=strip_tail_period(page),
+                                            pairs=[(translated, source)]))
+                continue
 
         # 单条本身就超长：按片对齐切开，每片各带自己的原文
         annotated = bool((annotate and translated and annotate(translated))
@@ -543,6 +638,10 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             continue
 
         candidate_text = fmt(translated, source)
+        if len(candidate_text) > limit and aligned:
+            # 按行装页认为一页放得下（双语两行、原文在前加括号时排出来会更长）：
+            # 就发装好的那一页，别把整条硬截掉尾巴
+            candidate_text = fmt(*aligned[0])
         if len(candidate_text) > limit:  # 兜底：任何情况下都不得超出上限
             flush()
             messages.append(Message(text=candidate_text[:limit], pairs=[(translated, source)]))

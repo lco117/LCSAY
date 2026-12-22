@@ -10,16 +10,19 @@ import copy
 import uuid
 from typing import Any
 
+from . import board
+
 #: 跟着场景走的设置，按界面上的说法分组。其余的（设备、密钥、热键、外观……）所有场景共用
 GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("语言", ("source_lang", "target_lang", "second_lang_enabled", "second_target_lang",
               "speaker_source_lang", "speaker_target_lang")),
     ("译文格式", ("translate_enabled", "show_source", "source_first", "output_style")),
-    ("气泡", ("osc_enabled",)),
+    ("气泡", ("osc_enabled", "osc_translation", "osc_board")),
     ("气泡看板", ("board_enabled", "board_current")),
     ("朗读", ("tts_enabled", "tts_engine", "tts_voice", "tts_edge_voice", "tts_fish_ref",
               "tts_fish_model", "tts_rate", "tts_volume", "tts_target_lang",
-              "tts_learning_mode", "tts_to_others", "tts_monitor")),
+              "tts_learning_mode", "tts_to_others", "tts_monitor",
+              "tts_passthrough", "mic_passthrough_always")),
     # 扬声器通道记的是「用户要不要它开着」：speaker_enabled 是运行状态，启动时总是先关着
     ("扬声器通道", ("speaker_resume",)),
     ("注音", ("pinyin_enabled", "speaker_pinyin_enabled", "ja_bubble_enabled",
@@ -72,9 +75,19 @@ def taken(items: list[dict], name: str, ident: str = "") -> bool:
     return any(item["id"] != ident and item["name"].casefold() == key for item in items)
 
 
+def usable(scene: dict, settings: Any) -> dict[str, Any]:
+    """现在还套得上的值：场景里记的那套看板已经删了，就不动当前选的。"""
+    values = dict(scene["values"])
+    wanted = values.get("board_current")
+    if wanted is not None and board.find(settings.boards, str(wanted)) is None:
+        del values["board_current"]
+    return values
+
+
 def differing(scene: dict, settings: Any) -> list[str]:
     """场景里存的和现在不一样的字段。"""
-    return [key for key, value in scene["values"].items() if getattr(settings, key) != value]
+    return [key for key, value in usable(scene, settings).items()
+            if getattr(settings, key) != value]
 
 
 def group_labels(keys: list[str]) -> list[str]:

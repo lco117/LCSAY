@@ -11,6 +11,7 @@ from collections.abc import Callable
 from typing import Any
 
 from PySide6.QtCore import Qt
+from PySide6.QtGui import QGuiApplication
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
@@ -23,6 +24,7 @@ from PySide6.QtWidgets import (
 
 from ...i18n import tr
 from ..forms import Card
+from ..icons import icon
 from ..widgets.controls import Combo, DoubleSpinBox, HelpDot, Slider, SpinBox, ToggleSwitch
 
 #: (控件类型, {键: 新值})
@@ -172,8 +174,6 @@ def _text(card: Card, field: dict, current: Any, save: Callable[[Any], Any]) -> 
     edit = QLineEdit(card)
     edit.setText(", ".join(map(str, current)) if isinstance(current, list) else str(current))
     edit.setPlaceholderText(tr(str(field.get("placeholder") or "")))
-    if kind == "password":
-        edit.setEchoMode(QLineEdit.EchoMode.PasswordEchoOnEdit)
 
     def done() -> None:
         text = edit.text().strip()
@@ -181,7 +181,26 @@ def _text(card: Card, field: dict, current: Any, save: Callable[[Any], Any]) -> 
              if kind == "list" else text)
 
     edit.editingFinished.connect(done)
-    return edit
+    return _secret(card, edit) if kind == "password" else edit
+
+
+def _secret(card: Card, edit: QLineEdit) -> QWidget:
+    """密钥：默认盖住，框里最右边的眼睛切换看不看得见；旁边可以复制。"""
+    edit.setEchoMode(QLineEdit.EchoMode.Password)
+    edit.setProperty("role", "secret")
+    muted = "#8b95a5"                                   # 深浅两套主题上都看得清
+    eye = edit.addAction(icon("eye", muted), QLineEdit.ActionPosition.TrailingPosition)
+    eye.setToolTip(tr("显示 / 隐藏"))
+
+    def toggle() -> None:
+        hidden = edit.echoMode() == QLineEdit.EchoMode.Password
+        edit.setEchoMode(QLineEdit.EchoMode.Normal if hidden else QLineEdit.EchoMode.Password)
+        eye.setIcon(icon("eye_off" if hidden else "eye", muted))
+
+    eye.triggered.connect(lambda _checked=False: toggle())
+    copy = QPushButton(tr("复制"), card)
+    copy.clicked.connect(lambda: QGuiApplication.clipboard().setText(edit.text()))
+    return _row(card, (edit, 1), (copy, 0))
 
 
 _BUILDERS: dict[str, Callable[[Card, dict, Any, Callable[[Any], Any]], QWidget]] = {

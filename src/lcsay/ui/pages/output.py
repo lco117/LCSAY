@@ -3,11 +3,14 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import QTimer, Signal
+from functools import partial
+
+from PySide6.QtCore import QPoint, Qt, QTimer, Signal
 from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
+    QMenu,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
@@ -15,7 +18,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from ... import audio_process, chime, chunking, soundpad
+from ... import audio_process, bubble_layout, chime, chunking, soundpad
 from ...i18n import tr
 from ...ui_common import (
     CLIP_MODE_LABELS,
@@ -26,11 +29,13 @@ from ...ui_common import (
 from ..context import AppContext
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import VolumeButton, fill_output_combo, output_combo
+from ..widgets.bubble_preview import BubblePreview
 from ..widgets.cable_button import ensure_cable
 from ..widgets.controls import Combo, HelpDot, ToggleSwitch
 from ..widgets.local_api_card import LocalApiCard
 from ..widgets.segment_row import SegmentRow
 from ..widgets.speaker_device import app_label
+from ..widgets.var_colors import VariableHighlighter
 from . import Page, PageSpec
 
 #: VRChat 气泡里放什么：(键, 按钮文字)
@@ -39,7 +44,24 @@ FORMATS = (
     ("translation", "只发译文"),
     ("source_first", "原文 (译文)"),
     ("original", "只发原文"),
+    ("custom", "自定义"),
 )
+
+#: 译文和原文中间隔什么：(键, 按钮文字, 模板里的写法)
+#: 「插入变量」菜单：(分组, ((占位符, 名字), …))。看板的其它变量手打也能用
+VARIABLES = (
+    ("这句话", (("translation1", "第一种译文"), ("translation2", "第二种译文"),
+              ("original", "原文"))),
+    ("读音", (("pinyin_reading", "译文拼音"), ("romanized_reading", "译文罗马字"),
+            ("hiragana_reading", "译文平假名"), ("original_pinyin_reading", "原文拼音"),
+            ("original_romanized_reading", "原文罗马字"),
+            ("original_hiragana_reading", "原文平假名"))),
+    ("常用", (("time", "当前时间"), ("song", "歌名"), ("artist", "歌手"), ("world", "世界名"),
+            ("players", "房间人数"), ("to_lang", "翻译成的语言"))),
+)
+
+#: 译文和原文中间隔什么：(键, 按钮文字, 模板里的写法)
+SEPARATORS = (("newline", "换行", "\\n"), ("space", "空格", " "), ("none", "直接接着", ""))
 
 
 CHIME_TIP = ("VRChat 的气泡本身没有声音，这是软件自己在本机放的：默认一声很短的「啵」，"
@@ -66,6 +88,8 @@ class OutputPage(Page):
         card = Card("VRChat 气泡", parent=self)
         form = self._form(card)
         form.check("osc_enabled", "发送到 VRChat chatbox（OSC）")
+        form.check("osc_translation", "翻译气泡发进 VRChat")
+        form.check("osc_board", "气泡看板发进 VRChat")
         host = form.entry("osc_host", None, width=160)
         port = form.spin("osc_port", None, 1, 65535, 1, width=90)
         self.osc_guide_btn = QPushButton(tr("开启步骤"), card)
@@ -78,24 +102,48 @@ class OutputPage(Page):
         self.body.addWidget(card)
 
         # ---- 发什么：一条气泡里放哪些内容 ----
-        card = Card("气泡里发什么", parent=self)
+        card = Card("翻译气泡里发什么", parent=self)
         form = self._form(card)
         self.format_row = SegmentRow([(key, tr(label)) for key, label in FORMATS], card)
         self.format_row.picked.connect(self._on_format)
-        form.add_full(self.format_row)
+        form.add_row("发什么", self.format_row)
+        self.separator_row = SegmentRow(
+            [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
+            card)
+        self.separator_row.picked.connect(self._on_separator)
+        form.add_row("中间怎么隔", self.separator_row)
+        self.reading_row = SegmentRow(
+            [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
+            card)
+        self.reading_row.picked.connect(self._on_reading_separator)
+        form.add_row("读音怎么隔", self.reading_row)
         self.template_edit = TemplateEdit(card)
-        self.template_edit.setFixedHeight(96)                 # 能放三四行
+        self.template_edit.setFixedHeight(160)
         self.template_edit.setTabChangesFocus(True)
+        VariableHighlighter(self.template_edit)
         self.template_edit.finished.connect(self._on_template)
-        self.template_edit.textChanged.connect(
-            lambda: self._preview_template(self.template_edit.toPlainText()))
-        form.add_row("气泡长这样", self.template_edit)
-        self.template_example = form.hint("")
-        form.hint("{译文} {原文} 随便摆，可以加符号，回车换行。",
-                  more="比如「{原文} - {译文}」，或第一行「💬{译文}」、第二行「({原文})」。"
-                       "某一块是空的（比如没有原文）时，它旁边的括号和连接符号会一起去掉。"
-                       "边说边翻时的临时气泡也按这个排。")
+        self.template_edit.textChanged.connect(self._on_typing)    # 按钮边打边跟着变
+        self.variable_button = QPushButton(tr("插入变量"), card)
+        self.variable_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # 别把输入框里的光标弄丢
+        self.variable_button.clicked.connect(self._open_variables)
+        self.preview = BubblePreview(self.ctx, card)
+        self.preview.changed.connect(self._show_format)           # 换了语言、开关，框跟着换
+        left = QVBoxLayout()
+        left.addWidget(self.template_edit)
+        left.addLayout(hbox(self.variable_button, -1))
+        left.addStretch(1)
+        both = QHBoxLayout()
+        both.setSpacing(12)
+        both.addLayout(left, 1)
+        both.addWidget(self.preview, 0, Qt.AlignmentFlag.AlignTop)
+        form.add_row("气泡长这样", both)
+        form.hint("点「插入变量」挑内容，可以加符号，回车换行。",
+                  more="框里写什么，气泡就发什么。比如「{original} - {translation1}」，"
+                       "或第一行「💬{translation1}」、第二行「({original})」。"
+                       "某一项是空的时，它旁边的括号和连接符号会一起去掉。"
+                       "手改过之后读音只看框里有没有写读音变量。")
         self._build_chime(card, form)
+        self.preview.follow_settings()
         self._show_format()
         self.ctx.scene_applied.connect(self._show_format)
         self.body.addWidget(card)
@@ -173,56 +221,116 @@ class OutputPage(Page):
     # ---------- 译文格式 ----------
     def _on_format(self, key: str) -> None:
         s = self.ctx.settings
-        changed = {"translate_enabled": key != "original", "bubble_template": ""}
-        if key != "original":                   # 只发原文时留着原来的格式，切回来还是它
-            changed["show_source"] = key != "translation"
-            changed["source_first"] = key == "source_first"
+        if key == "custom":
+            if s.bubble_custom:
+                self._apply_template(s.bubble_custom)
+            else:                               # 还没写过：让他直接在框里改
+                self.template_edit.setFocus()
+            return
+        self._use_preset(key, self._separator(), s.bubble_reading_separator)
+
+    def _on_separator(self, key: str) -> None:
+        s = self.ctx.settings
+        separator = next((sep for k, _label, sep in SEPARATORS if k == key),
+                         s.bubble_custom_sep)              # 上次在框里写过的符号
+        self._use_preset(bubble_layout.content_of(s), separator, s.bubble_reading_separator)
+        if key == "custom":
+            self.template_edit.setFocus()                  # 要换符号就在框里改
+
+    def _on_reading_separator(self, key: str) -> None:
+        s = self.ctx.settings
+        separator = next((sep for k, _label, sep in SEPARATORS if k == key),
+                         s.bubble_custom_reading_sep)
+        self._use_preset(bubble_layout.content_of(s), self._separator(), separator)
+        if key == "custom":
+            self.template_edit.setFocus()
+
+    def _separator(self) -> str:
+        return getattr(self.ctx.settings, self.preview.separator_field())
+
+    def _use_preset(self, content: str, separator: str, reading_separator: str) -> None:
+        changed: dict[str, object] = {"translate_enabled": content != "original",
+                                      "bubble_template": "",
+                                      self.preview.separator_field(): separator,
+                                      "bubble_reading_separator": reading_separator}
+        if content != "original":               # 只发原文时留着原来的格式，切回来还是它
+            changed["show_source"] = content != "translation"
+            changed["source_first"] = content == "source_first"
+        self._store(changed)
+
+    def _store(self, changed: dict[str, object]) -> None:
+        s = self.ctx.settings
+        changed = {k: v for k, v in changed.items() if getattr(s, k) != v}
         for name, value in changed.items():
             setattr(s, name, value)
-        self.ctx.schedule_save()
+        if changed:
+            self.ctx.schedule_save()
         for name in changed:
             self.ctx.settings_changed.emit(name)
         self._show_format()
 
     # ---------- 气泡模板 ----------
-    def _preview_template(self, text: str) -> None:
-        template = chunking.clean_template(text)
-        if not template:
-            self.template_example.setText(tr("至少要写一个 {译文} 或 {原文}"))
-            return
-        old = chunking._template
-        try:
-            chunking.set_template(template)
-            sample = chunking.format_pair("こんにちは", "你好", bare=False)
-        finally:
-            chunking.set_template(old)
-        self.template_example.setText(tr("气泡里是：") + sample.replace(chr(10), " ⏎ "))
+    def variables_menu(self) -> QMenu:
+        menu = QMenu(self)
+        for group, items in VARIABLES:
+            sub = menu.addMenu(tr(group))
+            for key, name in items:
+                action = sub.addAction(f"{tr(name)}  {{{key}}}")
+                action.triggered.connect(partial(self._insert_variable, key))
+        return menu
+
+    def _open_variables(self) -> None:
+        menu = self.variables_menu()
+        button = self.variable_button
+        menu.exec(button.mapToGlobal(QPoint(0, button.height())))
+        menu.deleteLater()
+
+    def _insert_variable(self, key: str, _checked: bool = False) -> None:
+        self.template_edit.insertPlainText("{" + key + "}")
+        self.template_edit.setFocus()
+        self._on_template()
 
     def _on_template(self) -> None:
-        s = self.ctx.settings
-        template = chunking.clean_template(self.template_edit.toPlainText())
-        if not template:                      # 写坏了：退回原来的，免得气泡发空
+        typed = chunking.clean_template(self.template_edit.toPlainText())
+        if not typed:                         # 写坏了：退回原来的，免得气泡发空
+            self.ctx.flash(tr("至少要写一个 {translation1} 或 {original}"))
             self._show_format()
-            return
-        changed: dict[str, object] = {"translate_enabled": "{译文}" in template}
-        if "{译文}" in template:
-            changed["show_source"] = "{原文}" in template
-            if "{原文}" in template:
-                changed["source_first"] = template.index("{原文}") < template.index("{译文}")
-        preview = {**{k: getattr(s, k) for k in ("translate_enabled", "show_source",
-                                                  "source_first")}, **changed}
-        same = template == chunking.preset_template(
-            bool(preview["translate_enabled"]), bool(preview["show_source"]),
-            bool(preview["source_first"]))
-        changed["bubble_template"] = "" if same else template
-        if all(getattr(s, k) == v for k, v in changed.items()):
-            return
-        for name, value in changed.items():
-            setattr(s, name, value)
-        self.ctx.schedule_save()
-        for name in changed:
-            self.ctx.settings_changed.emit(name)
-        self._show_format()
+        elif typed == chunking.clean_template(self.preview.current_template()):
+            self._show_format()
+        elif (found := self._match(typed)) is not None:
+            self._use_preset(*found)
+        else:
+            self._apply_template(typed)
+
+    def _match(self, typed: str) -> tuple[str, str, str] | None:
+        """框里的字是不是某个按钮组合拼得出来的。"""
+        s = self.ctx.settings
+        separators = [self._separator(), *(sep for _k, _label, sep in SEPARATORS),
+                      s.bubble_custom_sep]
+        contents = [bubble_layout.content_of(s), "both", "translation", "source_first",
+                    "original"]
+        gaps = [s.bubble_reading_separator, *(sep for _k, _label, sep in SEPARATORS),
+                s.bubble_custom_reading_sep]
+        for separator in separators:
+            for gap in gaps:
+                for content in contents:
+                    built = self.preview.preset(content, separator, gap)
+                    if chunking.clean_template(built) == typed:
+                        return content, separator, gap
+        return None
+
+    def _apply_template(self, template: str) -> None:
+        """手写的排法：发什么、原文在前还是在后，都照它里面写的。"""
+        translates = chunking.has_translation(template)
+        changed: dict[str, object] = {"translate_enabled": translates}
+        if translates:
+            changed["show_source"] = "{original}" in template
+            if "{original}" in template:
+                first = min(template.index("{" + name + "}") for name in chunking.TRANSLATED
+                            if "{" + name + "}" in template)
+                changed["source_first"] = template.index("{original}") < first
+        changed["bubble_template"] = changed["bubble_custom"] = template
+        self._store(changed)
 
     # ---------- 提示音 ----------
     def _build_chime(self, card: QWidget, form: FormBuilder) -> None:
@@ -327,22 +435,38 @@ class OutputPage(Page):
             self.ctx.engine.chime.play()
 
     def _show_format(self) -> None:
+        custom = self.ctx.settings.bubble_template
+        self.preview.set_custom(custom)
         s = self.ctx.settings
-        if not s.translate_enabled:
-            key = "original"
-        elif not s.show_source:
-            key = "translation"
-        else:
-            key = "source_first" if s.source_first else "both"
-        self.format_row.select(key)
-        shown = (s.bubble_template or chunking.preset_template(
-            s.translate_enabled, s.show_source, s.source_first)).replace("\\n", "\n")
-        self.template_edit.blockSignals(True)
-        self.template_edit.setPlainText(shown)
-        self.template_edit.blockSignals(False)
-        self._preview_template(shown)
+        content = "custom" if custom else bubble_layout.content_of(s)
+        self._show_buttons(content, self._separator(), s.bubble_reading_separator)
+        shown = self.preview.current_template().replace("\\n", "\n")
+        if self.template_edit.toPlainText() != shown:     # 一样就别重写：光标会跳回开头
+            self.template_edit.setPlainText(shown)
+
+    def _on_typing(self) -> None:
+        """还在打字：按钮和预览跟着变，离开输入框才存。"""
+        typed = chunking.clean_template(self.template_edit.toPlainText())
+        if typed == chunking.clean_template(self.preview.current_template()):
+            return
+        found = self._match(typed)
+        self._show_buttons(*(found or ("custom", "", "")))
+        self.preview.show_template(typed)
+
+    def _show_buttons(self, content: str, separator: str, reading_separator: str) -> None:
+        self.format_row.select(content)
+        for row, value in ((self.separator_row, separator),
+                           (self.reading_row, reading_separator)):
+            chosen = next((k for k, _label, sep in SEPARATORS if sep == value), "custom")
+            row.select("custom" if content == "custom" else chosen)
+        s = self.ctx.settings                    # 一个读音开关都没开：没有什么可隔的
+        self.reading_row.setEnabled(content != "custom" and bool(
+            s.pinyin_enabled or s.ja_bubble_enabled
+            or s.pinyin_source_enabled or s.ja_bubble_source_enabled))
 
     def on_shown(self) -> None:
+        self.preview.follow_settings()                      # 语言、注音开关改了，预览跟上
+        self._show_format()
         fill_output_combo(self.ctx, self.output_device)     # 插拔过设备也跟上
         self._show_chime()
         self._fill_relay()                                  # 新开的软件也出现在列表里

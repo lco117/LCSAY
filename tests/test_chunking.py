@@ -1,5 +1,8 @@
 from __future__ import annotations
 
+import pytest
+
+from lcsay import bubble_layout, chunking
 from lcsay.chunking import (
     align_split,
     build_messages,
@@ -12,6 +15,7 @@ from lcsay.chunking import (
     split_sentences,
     strip_tail_period,
 )
+from lcsay.settings import Settings
 
 
 def test_strip_tail_period_only_tail():
@@ -165,11 +169,117 @@ def test_engine_preview_and_clipboard_follow_the_setting(tmp_path, monkeypatch):
     from lcsay.settings import Settings
 
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
-    for flipped, expected in ((False, "Hello (你好)"), (True, "你好 (Hello)")):
+    # 气泡默认直接接着；剪贴板照旧带空格
+    for flipped, bubble, clipboard in ((False, "Hello(你好)", "Hello (你好)"),
+                                       (True, "你好(Hello)", "你好 (Hello)")):
         settings = Settings(source_first=flipped, clipboard_mode="both")
         engine = Engine(lambda s=settings: s)
         try:
-            assert engine.preview_messages([("Hello", "你好")]) == [expected]
-            assert engine.clipboard_payload([("Hello", "你好")]) == expected
+            assert engine.preview_messages([("Hello", "你好")]) == [bubble]
+            assert engine.clipboard_payload([("Hello", "你好")]) == clipboard
         finally:
             engine.journal.close()
+
+
+def test_original_only_template_keeps_the_sentence_after_paging():
+    from lcsay import chunking
+    try:
+        chunking.set_template("拉玛：{original}")
+        got = [m.text for m in chunking.build_messages([("你好", "你好"), ("在吗", "在吗")])]
+        assert got == ["拉玛：你好\n拉玛：在吗"]
+    finally:
+        chunking.set_template("")
+
+
+def test_same_text_kept_when_translating():
+    from lcsay import chunking
+    chunking.set_keep_same(True)          # 夹具负责复位
+    assert [m.text for m in chunking.build_messages([("你好", "你好")])] == ["你好 (你好)"]
+    chunking.set_keep_same(False)
+    assert [m.text for m in chunking.build_messages([("你好", "你好")])] == ["你好"]
+
+
+def test_template_can_place_each_language():
+    from lcsay import chunking
+    try:
+        chunking.set_template("{translation1}\\n[{translation2}]\\n({original})")
+        assert chunking.format_pair("こんにちは\nHello", "你好") == "こんにちは\n[Hello]\n(你好)"
+        assert chunking.format_pair("こんにちは", "你好") == "こんにちは\n(你好)"
+    finally:
+        chunking.set_template("")
+
+
+def test_template_old_names_and_board_variables():
+    assert chunking.clean_template("{译文} / {原文}") == (
+        "{translation1} {translation2} / {original}")
+    assert chunking.extra_tokens("{translation1} {time} ({song})") == ["{time}", "{song}"]
+    try:
+        chunking.set_template("{translation1} {time} ({song})")
+        chunking.set_extras({"time": "12:00", "song": ""})
+        assert format_pair("Hola", "你好") == "Hola 12:00"
+    finally:
+        chunking.set_template("")
+        chunking.set_extras({})
+
+
+def test_template_is_the_only_layout():
+    """写了什么发什么：读音按变量放，没写就不发，软件不另起行。"""
+    roman = chunking.PerLine(["konnichiwa"], {"romanized_reading": "konnichiwa"})
+    two = "こんにちは\nHello"
+    for template, expected in (
+            ("{translation1} {romanized_reading} {translation2} ({original})",
+             "こんにちは konnichiwa Hello (你好)"),
+            ("{translation1}{romanized_reading}({original})", "こんにちはkonnichiwa(你好)"),
+            ("{translation1}\\n{pinyin_reading}\\n({original})", "こんにちは\n(你好)"),
+            ("{translation1}", "こんにちは")):
+        assert format_pair(two, "你好", roman=roman, template=template) == expected
+
+
+def test_preset_follows_buttons_and_switches():
+    s = Settings(source_lang="zh", target_lang="ja")
+    assert bubble_layout.preset(s) == "{translation1}({original})"
+    s.ja_bubble_enabled = s.pinyin_source_enabled = True
+    assert bubble_layout.preset(s, separator="") == (
+        "{translation1}({original})\\n{romanized_reading}\\n{original_pinyin_reading}")
+    assert bubble_layout.preset(s, reading_separator=" ") == (
+        "{translation1}({original}) {romanized_reading} {original_pinyin_reading}")
+    s.ja_reading, s.second_lang_enabled, s.second_target_lang = "kana", True, "en"
+    assert bubble_layout.preset(s, "both").startswith(
+        "{translation1}\\n{translation2}\\n({original})")
+    assert bubble_layout.preset(s, "translation", "\\n") == (
+        "{translation1}\\n{translation2}\\n{hiragana_reading}")
+
+
+@pytest.fixture()
+def custom_template():
+    """模板是模块级的全局规则：用完复原，别影响别的用例。"""
+    yield chunking.set_template
+    chunking.set_template("")
+
+
+def test_template_cleanup_keeps_punctuation_inside_the_text(custom_template):
+    custom_template("{原文} → {译文}")
+    assert chunking.format_pair("-5 degrees /", "") == "-5 degrees /"
+    custom_template("【{译文}】 | {原文}")
+    assert chunking.format_pair(": yes -", "") == "【: yes -】"
+
+
+@pytest.mark.parametrize("show_source", [True, False])
+def test_template_longer_than_the_limit_still_terminates(custom_template, show_source):
+    custom_template("*" * 70 + "{译文}{原文}")
+    for pairs in ([("", "啊" * 90)], [("hello " * 20, "啊" * 90)]):
+        for roman in (None, lambda t: "pin " * len(t)):
+            out = chunking.build_messages(pairs, limit=20, show_source=show_source,
+                                          romanize=roman, source_romanize=roman)
+            assert all(len(m.text) <= 20 for m in out)
+
+
+@pytest.mark.parametrize(("template", "source_first"), [("{原文} → {译文}", False), ("", True)])
+def test_bilingual_bubble_is_not_truncated(custom_template, template, source_first):
+    """双语两行套上模板 / 括号后超长时要排得下，不能把尾巴截掉。"""
+    custom_template(template)
+    translated, source = "啊" * 50 + "\nhello", "。/"
+    out = chunking.build_messages([(translated, source)], limit=60, source_first=source_first)
+    sent = "".join(m.text for m in out)
+    assert all(len(m.text) <= 60 for m in out)
+    assert "hello" in sent and sent.count("啊") == 50

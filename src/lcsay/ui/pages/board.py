@@ -12,7 +12,6 @@ from PySide6.QtWidgets import (
     QApplication,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QToolButton,
     QVBoxLayout,
@@ -30,6 +29,7 @@ from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, DoubleSpinBox
 from ..widgets.scene_bar import ask_name
 from ..widgets.search_popup import SearchPopup, language_words
+from ..widgets.var_colors import VariableLineEdit
 from . import Page, PageSpec
 from .sounds import DragHandle
 
@@ -70,7 +70,7 @@ class LineRow(QWidget):
         row.setSpacing(6)
         self.grip = DragHandle(lambda _y: None, partial(page.drag, self), page.commit_lines, self)
         row.addWidget(self.grip)
-        self.edit = QLineEdit(text, self)
+        self.edit = VariableLineEdit(text, self, extra=page.plugin_keys)
         self.edit.setMaxLength(board.MAX_CHARS)
         self.edit.textChanged.connect(lambda _t: page.commit_lines())
         row.addWidget(self.edit, 1)
@@ -287,6 +287,8 @@ class BoardPage(Page):
         s = self.ctx.settings
         if not s.osc_enabled:
             note = tr("OSC 已关闭：只在这里预览，不会发到 VRChat。")
+        elif not s.osc_board:
+            note = tr("看板气泡已在「发送与悬浮条」页关掉：只在这里预览。")
         elif not s.vrchat_roster_enabled and ("{world}" in used or "{players}" in used):
             note = tr("世界名和房间人数要先在「扬声器通道」页打开房间名单。")
         else:
@@ -365,6 +367,13 @@ class BoardPage(Page):
                 other.slide.setStartValue(start)
                 other.slide.setEndValue(end)
                 other.slide.start()
+
+    def plugin_keys(self) -> frozenset[str]:
+        """插件加的看板变量名：上色时也认它们。"""
+        plugins = getattr(self.ctx.engine, "plugins", None)
+        if plugins is None:
+            return frozenset()
+        return frozenset(key for _group, items in plugins.board_groups() for key, _name in items)
 
     def variables_menu(self, row: LineRow) -> QMenu:
         menu = QMenu(self)

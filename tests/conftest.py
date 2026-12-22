@@ -27,6 +27,17 @@ if str(SRC) not in sys.path:
     sys.path.insert(0, str(SRC))
 
 
+@pytest.fixture(autouse=True)
+def _plain_bubble_rules():
+    """气泡排版的开关是全局的：引擎用例设过的，别带进下一个用例。"""
+    yield
+    chunking = sys.modules.get("lcsay.chunking")
+    if chunking is not None:
+        chunking.set_keep_same(False)
+        chunking.set_template("")
+        chunking.set_extras({})
+
+
 class FakeTranslator:
     """可控翻译器：按 dict 查表返回，命中失败模式时返回 None。"""
 

@@ -19,6 +19,11 @@ class SegmentRow(QFrame):
         group = QButtonGroup(self)
         self.buttons: dict[str, QPushButton] = {}
         for key, label in options:
+            if self.buttons:                        # 按钮之间画一道分隔线
+                line = QFrame(self)
+                line.setProperty("role", "segment-line")
+                line.setFixedSize(1, 16)
+                row.addWidget(line, 0, Qt.AlignmentFlag.AlignVCenter)
             button = QPushButton(label, self)
             button.setProperty("kind", "segment")
             button.setCheckable(True)

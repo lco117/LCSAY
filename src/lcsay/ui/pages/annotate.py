@@ -65,6 +65,7 @@ class AnnotatePage(Page):
         self.body.addWidget(card)
 
         card = Card("日语词典", "只有日语读音需要它；约 19 MB，解开约 112 MB。", parent=self)
+        self.anchors["ja_dict"] = card
         form = self._form(card)
         self.state = QLabel("", card)
         form.add_row("状态", self.state)
@@ -89,12 +90,13 @@ class AnnotatePage(Page):
         form.combo("annotate_inline", "注音放在",
                    [(False, "另起一行（默认）"), (True, "和正文同一行")],
                    on_change=self._changed, width=220)
+        form.hint("这一项管扬声器窗口和剪贴板；气泡的排法在「发送与悬浮条」页改。")
         self.sample = QLineEdit("今日はいい天気ですね。", card)
         form.add_row("试一句译文", self.sample)
         self.result = QLabel("", card)
         self.result.setWordWrap(True)
         form.add_row("显示成", self.result)
-        form.hint("气泡开着双语时不加注音；气泡的原话注音要气泡里带原话才看得到。")
+        form.hint("气泡的原话注音要气泡里带原话才看得到。")
         self.body.addWidget(card)
         self.body.addStretch(1)
 
@@ -148,7 +150,7 @@ class AnnotatePage(Page):
             roman = ""
         if roman and s.annotate_inline:
             roman = Inline(roman)
-        self.result.setText(format_pair(text, "", False, roman) if roman else "—")
+        self.result.setText(format_pair(text, "", False, roman, bare=True) if roman else "—")
 
     def _warm(self) -> None:
         """首次加载词典要几秒，放后台，页面照常能点。"""

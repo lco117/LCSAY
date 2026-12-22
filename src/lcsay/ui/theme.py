@@ -340,6 +340,7 @@ QPushButton[kind="alert"]:hover {{ text-decoration: underline; }}
 QFrame[role="segment"] {{
     background: {t.alt}; border: 1px solid {t.border}; border-radius: 9px;
 }}
+QFrame[role="segment-line"] {{ background: {t.border}; border: 0; }}
 QPushButton[kind="segment"] {{
     min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; font-size: 12px;
 }}

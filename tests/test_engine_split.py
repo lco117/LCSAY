@@ -247,6 +247,19 @@ def test_audio_callback_gate(eng):
     eng._caption.active = False
 
 
+def test_audio_is_not_buffered_once_captions_have_a_final(eng):
+    """整段缓冲只给「一句都没定稿」兜底用；长时间开麦不能一直攒。"""
+    eng._caption.active = True
+    eng._caption.feed = lambda _chunk: None
+    eng._on_audio(loud())
+    assert eng._parts
+    eng._caption.finals = ["第一句"]
+    eng._on_audio(loud())
+    eng._on_audio(loud())
+    assert eng._parts == [] and eng._voiced_upto == 0
+    eng._caption.active = False
+
+
 def test_trim_feed(eng, monkeypatch):
     eng._trim_feed(0.0)                                      # 没开裁剪
     decisions = iter(["voiced", "trim", "trim", "other"])
