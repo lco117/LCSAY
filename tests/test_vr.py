@@ -19,7 +19,7 @@ from lcsay.paths import asset_path
 from lcsay.probes import BAD, OK, WARN
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
-from lcsay.ui.controllers import ensure_controllers
+from lcsay.ui.controllers import ensure_controllers, ensure_vr
 from lcsay.ui.main_window import MainWindow
 from lcsay.ui.pages import page_index
 from lcsay.ui.vr.controller import MAX_ERRORS, VrController
@@ -464,6 +464,7 @@ def ctx(qtbot, tmp_path, monkeypatch):
                                   speaker_view="window", speaker_pin=False,
                                   vr_ocr_enabled=True, vr_speaker_mode="off"))
     ensure_controllers(context)
+    ensure_vr(context)
     yield context
     context.vr.close()
     set_language(previous)
