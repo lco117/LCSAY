@@ -52,6 +52,8 @@ TOKEN = "6A5AA1D4EAFF4E9FB37E23D68491D6F4"
 EDGE_VERSION = "143.0.3650.75"
 ORIGIN = "chrome-extension://jdiccldimpdaibmpdkjnbmckianbfold"
 CONNECT_TIMEOUT = 8.0
+#: 发一帧最多等多久。收报文时把 socket 超时调到了 1 毫秒，发之前必须调回来
+SEND_TIMEOUT = 5.0
 #: 备用连接放多久就作废重连。实测空连着 90 s 还能用、180 s 就被服务器踢掉，留足余量
 WARM_MAX_S = 60.0
 #: 多久没人说话就不再备着连接（第一句话多等 ~1.2 s 连接，换来不说话时不一直重连）
@@ -62,6 +64,18 @@ PREROLL_S = 0.5
 FINAL_WAIT_S = 6.0
 #: 服务器提前结束一轮时，最多补发多少秒「它没听进去」的尾巴
 REPLAY_MAX_S = 6.0
+#: 一帧最多带多少字节音频（1 秒）。实测单帧满 64 KB（约 2 秒）服务器当场关连接，
+#: 分成小帧连着发、发得比说话快都没事
+FRAME_BYTES = SAMPLE_RATE * 2
+#: 收尾时服务器只认到前半截，后面还剩这么长的说话声就再开一轮
+LEFTOVER_MIN_S = 0.6
+#: 连接半路断了时，换新连接最多补发多少秒「还没认出来」的声音，一句话里最多补几次
+RESUME_MAX_S = 15.0
+RESUME_TRIES = 2
+#: 隔多久看一眼备用连接是不是已经被服务器关了
+WARM_CHECK_S = 1.0
+#: 备用连接刚被关掉时，隔这么久再连下一条，免得服务器一直踢、我们一直连
+WARM_RETRY_S = 5.0
 TICKS_PER_S = 10_000_000          # Offset / Duration 的单位是 100 ns
 
 #: 界面语言代码 → Edge 的 locale。没列的语言（用户自定义）就当不支持。
@@ -278,6 +292,7 @@ class WebSocket:
         body = (np.frombuffer(payload, dtype=np.uint8)
                 ^ np.resize(np.frombuffer(mask, dtype=np.uint8), n)).tobytes() if n else b""
         try:
+            self._sock.settimeout(SEND_TIMEOUT)
             self._sock.sendall(head + mask + body)
         except OSError as exc:
             self.closed = True
@@ -355,6 +370,18 @@ class WebSocket:
             data, self._fragments = b"".join(self._fragments), []
             return data.decode("utf-8", "replace") if self._frag_op == 0x1 else data
 
+    def alive(self) -> bool:
+        """对面有没有把连接关掉。只看一眼，不等；收到的报文留在缓冲区里。"""
+        if self.closed:
+            return False
+        try:
+            self._fill(len(self._buf) + 1, time.monotonic())
+        except TimeoutError:
+            pass
+        except WsClosed:
+            return False
+        return not self._buf or self._buf[0] & 0x0F != 0x8
+
     def close(self) -> None:
         if not getattr(self, "closed", False):
             with contextlib.suppress(Exception):
@@ -388,8 +415,8 @@ class EdgeConnection:
         self.ws.send_binary(audio_message(self.request_id, wav_header(), "audio/x-wav"))
 
     def send(self, pcm_bytes: bytes) -> None:
-        if pcm_bytes:
-            self.ws.send_binary(audio_message(self.request_id, pcm_bytes))
+        for at in range(0, len(pcm_bytes), FRAME_BYTES):
+            self.ws.send_binary(audio_message(self.request_id, pcm_bytes[at:at + FRAME_BYTES]))
 
     def end_turn(self) -> None:
         # 一小段静音再收尾：服务器靠尾部静音判句末，直接截断会丢最后一个字
@@ -407,6 +434,10 @@ class EdgeConnection:
                 return out
             out.append(parse_message(raw))
             wait = 0.0
+
+    def alive(self) -> bool:
+        probe = getattr(self.ws, "alive", None)
+        return True if probe is None else bool(probe())
 
     def close(self) -> None:
         self.ws.close()
@@ -477,6 +508,10 @@ class EdgeStream:
         #: 这一轮（request id）已经发出去的音频，和服务器认到哪儿了（秒）
         self._turn_sent: list[np.ndarray] = []
         self._heard_s = 0.0
+        self._resumes = 0         # 这一句已经补发过几次
+        self.resumed = 0          # 一共补发成功几次
+        self._warm_checked_at = 0.0
+        self._warm_after = 0.0    # 这之前不再连备用
 
     @property
     def hypothesis(self) -> str:
@@ -605,7 +640,12 @@ class EdgeStream:
         if warm is not None and now - warm.opened_at > WARM_MAX_S:
             warm.close()
             self._warm = None
-        if (self._warm is None and now - self._last_error_at > 10.0
+        elif warm is not None and now - self._warm_checked_at > WARM_CHECK_S:
+            self._warm_checked_at = now
+            if not warm.alive():                # 趁没人说话换一条，别等开口才发现
+                warm.close()
+                self._warm, self._warm_after = None, now + WARM_RETRY_S
+        if (self._warm is None and now >= self._warm_after and now - self._last_error_at > 10.0
                 and now - self._last_voice_at < WARM_IDLE_S):
             self._prepare_warm()
 
@@ -615,7 +655,9 @@ class EdgeStream:
         if self._conn is None:
             self._conn, self._warm = self._warm, None
             reused = self._conn is not None
-            if self._conn is not None and time.monotonic() - self._conn.opened_at > WARM_MAX_S:
+            if self._conn is not None and (
+                    time.monotonic() - self._conn.opened_at > WARM_MAX_S
+                    or not self._conn.alive()):
                 self._conn.close()
                 self._conn, reused = None, False
             if self._conn is None:
@@ -643,7 +685,7 @@ class EdgeStream:
         self._in_turn = True
         self._ending_at = 0.0
         self._hyp = self._prev = ""
-        self._turn_sent, self._heard_s = [], 0.0
+        self._turn_sent, self._heard_s, self._resumes = [], 0.0, 0
         self.passes += 1
         audio = list(self._preroll)
         self._preroll.clear()
@@ -666,12 +708,11 @@ class EdgeStream:
         self._in_turn = False
         if self._conn is None:
             return
+        self._ending_at = time.monotonic()
         try:
             self._conn.end_turn()
         except Exception as exc:  # noqa: BLE001
             self._drop(f"收尾失败：{exc}")
-            return
-        self._ending_at = time.monotonic()
 
     def _pump(self, timeout: float) -> None:
         conn = self._conn
@@ -693,10 +734,20 @@ class EdgeStream:
                     self._heard_s = max(self._heard_s, (offset + length) / TICKS_PER_S)
                 self._final(phrase_text(data))
             elif path == "turn.end":
-                if self._in_turn:
+                if self._in_turn or self._leftover():
                     self._continue_turn(conn)
                 else:
                     self._finish_turn()
+
+    def _leftover(self) -> bool:
+        """已经说完在等定稿，服务器却只认了前一句就收了这一轮：后面还有话没认。"""
+        if not self._ending_at or not self._heard_s or self._resumes >= RESUME_TRIES:
+            return False
+        left = self._unheard(RESUME_MAX_S).size / SAMPLE_RATE - self._silence_ms / 1000.0
+        if left < LEFTOVER_MIN_S:
+            return False
+        self._resumes += 1
+        return True
 
     def _continue_turn(self, conn: EdgeConnection) -> None:
         """服务器自己把这一轮结束了，人还在说：同一条连接接着开下一轮。
@@ -705,17 +756,23 @@ class EdgeStream:
         （实测会整句后半截不见）—— 按它报的 Offset + Duration 找到「听到哪儿」，
         把后面的补发进新的一轮。
         """
-        sent = np.concatenate(self._turn_sent) if self._turn_sent else np.zeros(0, np.float32)
-        tail = sent[int(self._heard_s * SAMPLE_RATE):]
-        tail = tail[-int(REPLAY_MAX_S * SAMPLE_RATE):]
+        ending = bool(self._ending_at)
+        tail = self._unheard(RESUME_MAX_S if ending else REPLAY_MAX_S)
         try:
             conn.begin_turn()
             self.passes += 1
             self._turn_sent, self._heard_s = [tail], 0.0
-            if tail.size:
-                conn.send(pcm16(tail))
+            conn.send(pcm16(tail))
+            if ending:
+                conn.end_turn()
+                self._ending_at = time.monotonic()
         except Exception as exc:  # noqa: BLE001
             self._drop(f"续开识别失败：{exc}")
+
+    def _unheard(self, limit_s: float) -> np.ndarray:
+        """这一轮发出去了、服务器还没认完的那截音频（最多末尾 `limit_s` 秒）。"""
+        sent = np.concatenate(self._turn_sent) if self._turn_sent else np.zeros(0, np.float32)
+        return sent[int(self._heard_s * SAMPLE_RATE):][-int(limit_s * SAMPLE_RATE):]
 
     def _partial(self, text: str) -> None:
         stable = longest_prefix(self._prev, text) if self._prev else ""
@@ -725,6 +782,8 @@ class EdgeStream:
 
     def _final(self, text: str) -> None:
         self._hyp = self._prev = ""
+        if self._in_turn:
+            self._resumes = 0                           # 认出了新的一句，后面再断可以重新补
         if self._ending_at:
             self.last_infer_ms = (time.monotonic() - self._ending_at) * 1000.0
             self.infer_total += self.last_infer_ms / 1000.0
@@ -746,19 +805,56 @@ class EdgeStream:
                 self._warm = conn
             else:
                 conn.close()
+        self._next_voice()
+
+    def _next_voice(self) -> None:
         if self._pending_voice:
             self._pending_voice = False
             self._begin_turn()                          # 收尾期间又开口了：接着这一句
 
     def _drop(self, message: str) -> None:
+        """连接断了：还没认完的声音换一条新连接补发，补不了才拿中间结果收尾。"""
         conn, self._conn = self._conn, None
         if conn is not None:
             conn.close()
+        if self._resume(message):
+            return
         self._in_turn = False
         self._ending_at = 0.0
         if self._hyp:
             self._final(self._hyp)
         self._error(message)
+        self._next_voice()
+
+    def _resume(self, why: str) -> bool:
+        ending = bool(self._ending_at)
+        tail = self._unheard(RESUME_MAX_S)
+        if not (self._in_turn or ending) or not tail.size or self._resumes >= RESUME_TRIES:
+            return False
+        self._resumes += 1
+        conn, self._warm = self._warm, None
+        if conn is not None and not conn.alive():
+            conn.close()
+            conn = None
+        conn = conn or self._open()
+        if conn is None:
+            return False
+        try:
+            conn.begin_turn()
+            conn.send(pcm16(tail))
+            if ending:
+                conn.end_turn()
+        except Exception as exc:  # noqa: BLE001
+            conn.close()
+            log.info("换新连接补发也没成功：%s", exc)
+            return False
+        self._conn = conn
+        self._turn_sent, self._heard_s = [tail], 0.0
+        if ending:
+            self._ending_at = time.monotonic()
+        self.resumed += 1
+        log.info("%s；已换新连接，补发 %.1f 秒", why, tail.size / SAMPLE_RATE)
+        return True
 
     def _error(self, message: str) -> None:
         self.errors += 1
