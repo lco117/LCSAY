@@ -204,6 +204,7 @@ files = [
     "src/lcsay/vr",
     "src/lcsay/engine",
     "src/lcsay/translator.py",
+    "src/lcsay/turn_end.py",
     "src/lcsay/translator_llm.py",
     "src/lcsay/translator_net.py",
 ]

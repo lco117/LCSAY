@@ -700,6 +700,8 @@ class Settings:
     speaker_gate_db: int = -100
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
+    # 静音达标后再听语气判断说完了没有，没说完最多等到 3 秒（见 turn_end；仅本机识别 + 实时字幕）
+    speaker_turn_end: bool = False
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16

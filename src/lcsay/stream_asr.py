@@ -30,6 +30,7 @@ import logging
 import queue
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
 
 import numpy as np
@@ -68,6 +69,8 @@ class RollingConfig:
     valley_ms: float = 150.0      # 超长句强切时，要找的停顿至少这么长
     #: 预览解码占用时间的上限（0~1；1 = 不限，只按 step_ms）。只管预览，不管定稿。
     max_duty: float = 0.35
+    #: 只在给了 `turn_end` 时生效：它说「还没说完」也最多等到静音这么久
+    hold_ms: float = 3000.0
 
 
 class RollingStreamASR:
@@ -79,6 +82,12 @@ class RollingStreamASR:
         self._vbuf = np.zeros(0, dtype=np.float32)       # 还凑不满一个 VAD 块的残留
         #: (块末尾在窗口里的采样位置, 人声概率)：强切时用来找停顿
         self._probs: list[tuple[int, float]] = []
+
+        #: 可选：(最近的音频) → 「说完了」的概率。静音达标后先问它，没说完就接着等
+        self.turn_end: Callable[[np.ndarray], float] | None = None
+        self._holding = False     # 这次停顿它说还没说完
+        self._asked = False       # 这次停顿已经问过了
+        self.holds = 0            # 因为它没有马上定稿的次数
 
         self.on_partial = None   # (stable: str, tentative: str)
         self.on_final = None     # (text: str)
@@ -277,6 +286,7 @@ class RollingStreamASR:
             return
         self._silence_run_ms = 0.0
         self._silence_done = False      # 又有声音了，下一次停顿可以再提交
+        self._asked = self._holding = False
         self._voiced_ms += dur_ms
         self._unheard = True
 
@@ -308,6 +318,7 @@ class RollingStreamASR:
         self._silence_done = False
         self._voiced_ms = 0.0
         self._unheard = False
+        self._asked = self._holding = False
         self._probs = []
 
     def _worker(self) -> None:
@@ -405,11 +416,39 @@ class RollingStreamASR:
             # 「什么都没说却一直出『嗯。』」的来源。
             self._clear()
             return True
+        if self._still_talking():
+            return False
         if self._hyp or self._ring_samples >= int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000):
             self._decode_now(final=True)
         self._silence_done = True
         self._finalize()
         return True
+
+    def _still_talking(self) -> bool:
+        """静音达标了，但听语气还没说完（停下来想词）：先不定稿。一次停顿只问一次。"""
+        if self.turn_end is None:
+            return False
+        if self._silence_run_ms >= self.cfg.hold_ms:
+            if self._holding:
+                self._trim_tail()
+            return False
+        if not self._asked:
+            self._asked = True
+            try:
+                self._holding = self.turn_end(self._audio()) <= 0.5
+            except Exception as exc:  # noqa: BLE001
+                log.warning("判断是否说完时出错，改回只看静音时长：%r", exc)
+                self.turn_end = None
+                self._holding = False
+            self.holds += self._holding
+        return self._holding
+
+    def _trim_tail(self) -> None:
+        """白等的那段静音不留进这一句：识别容易在长静音上瞎编，存下来的录音也没用。"""
+        extra = int((self._silence_run_ms - self.cfg.min_silence_ms) * SAMPLE_RATE / 1000)
+        if 0 < extra < self._ring_samples:
+            audio = self._audio()[:-extra]
+            self._ring, self._ring_samples = [audio], audio.size
 
     def _pass(self) -> None:
         if self._silence_commit():

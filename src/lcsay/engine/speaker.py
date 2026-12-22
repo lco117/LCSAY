@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+from collections.abc import Callable
 from typing import Any
 
 import numpy as np
@@ -50,6 +51,8 @@ class SpeakerMixin(EngineBase):
             # 定稿静音用扬声器自己的设置：游戏语音和人说话的停顿习惯不同
             config.min_silence_ms = float(getattr(s, "speaker_vad_silence_ms", 700) or 700)
             rolling = new_stream(self.asr, config, vad=vad, channel="speaker")
+            if hasattr(rolling, "turn_end"):       # Edge 由服务器断句，用不上
+                rolling.turn_end = self._load_turn_end(s)
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms)
@@ -119,6 +122,8 @@ class SpeakerMixin(EngineBase):
                          "窗口强切 %d 次（停顿处 %d），识别累计 %.1f s",
                          rolling.passes, rolling.skipped, rolling.idle_skips,
                          rolling.forced_final, rolling.valley_cuts, rolling.infer_total)
+                if getattr(rolling, "turn_end", None) is not None:
+                    log.info("断句模型：%d 次停顿判为还没说完", rolling.holds)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器实时字幕失败：%s", exc)
             self.emit("speaker_caption", {"stable": "", "tentative": "", "final": True})
@@ -262,6 +267,21 @@ class SpeakerMixin(EngineBase):
                 watcher.stop()
             except Exception:  # noqa: BLE001
                 pass
+
+    def _load_turn_end(self, s: Any) -> Callable[[np.ndarray], float] | None:
+        """「听语气判断说完了没有」。关着、没下载、加载失败都返回 None，照旧只看静音。"""
+        if not getattr(s, "speaker_turn_end", False):
+            return None
+        from .. import turn_end
+
+        if not turn_end.installed():
+            log.info("断句模型没下载，扬声器通道只按静音断句")
+            return None
+        try:
+            return turn_end.TurnEndModel(turn_end.model_path()).probability
+        except Exception as exc:  # noqa: BLE001
+            log.warning("断句模型加载失败，扬声器通道只按静音断句：%s", exc)
+            return None
 
     def _ensure_speaker_vad(self):
         """扬声器通道自己的一份 VAD：模型带循环状态，两条通道混喂会互相打断。"""
