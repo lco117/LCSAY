@@ -47,12 +47,18 @@ class BootTimer:
         self.splash_ms: float | None = None
         self._last = time.perf_counter()
         self.stages: list[tuple[str, float]] = []
+        #: 上面某一段里最可能拖慢启动的几件事，单独记（和各段重叠，不加进总数）
+        self.details: list[tuple[str, float | None]] = []
 
     def mark(self, name: str) -> None:
         """从上一个打点到现在这一段叫 `name`。"""
         now = time.perf_counter()
         self.stages.append((name, (now - self._last) * 1000))
         self._last = now
+
+    def detail(self, name: str, ms: float | None) -> None:
+        """`ms` 为 None：到报告时还没做完。"""
+        self.details.append((name, ms))
 
     def summary(self) -> str:
         stages = list(self.stages)
@@ -62,7 +68,10 @@ class BootTimer:
         splash = ""
         if self.splash_ms is not None:
             splash = f"（启动画面在 {self.splash_ms:.0f} ms 时出现）"
-        return f"启动耗时 {sum(ms for _name, ms in stages):.0f} ms{splash}：{parts}"
+        details = "，".join(f"{name} {'没做完' if ms is None else format(ms, '.0f')}"
+                           for name, ms in self.details)
+        tail = f"；其中 {details}" if details else ""
+        return f"启动耗时 {sum(ms for _name, ms in stages):.0f} ms{splash}：{parts}{tail}"
 
     def report(self) -> None:
         import logging

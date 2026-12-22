@@ -18,6 +18,7 @@ from __future__ import annotations
 import ctypes
 import logging
 import os
+import time
 from ctypes import wintypes
 
 from PySide6.QtCore import QEvent, QPoint, QSize, Qt, Signal
@@ -112,6 +113,7 @@ class FramelessWindow(QWidget):
                             | Qt.WindowType.WindowMinMaxButtonsHint)
         self._caption: QWidget | None = None
         self._native = False
+        self.native_ms = 0.0                    # 建系统窗口花了多久，写进启动日志
         if IS_WIN:
             self._native = self._install_native_frame()
 
@@ -121,7 +123,9 @@ class FramelessWindow(QWidget):
         if u is None:
             return False
         try:                                    # pragma: no cover - Windows only
-            hwnd = int(self.winId())
+            started = time.perf_counter()
+            hwnd = int(self.winId())            # 第一个系统窗口会带起显卡驱动，可能要半秒以上
+            self.native_ms = (time.perf_counter() - started) * 1000
             style = u.GetWindowLongW(hwnd, _GWL_STYLE) & 0xFFFFFFFF
             style |= (_WS_THICKFRAME | _WS_CAPTION | _WS_SYSMENU
                       | _WS_MINIMIZEBOX | _WS_MAXIMIZEBOX)
