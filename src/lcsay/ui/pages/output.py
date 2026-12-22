@@ -281,9 +281,9 @@ class OutputPage(Page):
 
     def _open_variables(self) -> None:
         menu = self.variables_menu()
+        menu.setAttribute(Qt.WidgetAttribute.WA_DeleteOnClose)
         button = self.variable_button
-        menu.exec(button.mapToGlobal(QPoint(0, button.height())))
-        menu.deleteLater()
+        menu.popup(button.mapToGlobal(QPoint(0, button.height())))   # 不用 exec：不卡住事件循环
 
     def _insert_variable(self, key: str, _checked: bool = False) -> None:
         self.template_edit.insertPlainText("{" + key + "}")

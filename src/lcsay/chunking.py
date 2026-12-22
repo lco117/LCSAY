@@ -311,7 +311,7 @@ def format_pair(translated: str, source: str, show_source: bool = True,
         below = strip_tail_period(source_roman)
     if source_first and source and translated:
         return _source_first(translated, source, roman, below)
-    if isinstance(roman, PerLine) and roman:
+    if isinstance(roman, PerLine) and roman and NL in translated:
         body = _interleave(translated, roman)
         out = f"{body}{NL}({source})" if source else body
     elif isinstance(roman, Inline) and roman:
