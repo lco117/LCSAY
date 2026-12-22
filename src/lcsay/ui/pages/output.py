@@ -10,7 +10,6 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
-    QLineEdit,
     QMenu,
     QPlainTextEdit,
     QPushButton,
@@ -107,17 +106,11 @@ class OutputPage(Page):
             card)
         self.separator_row.picked.connect(self._on_separator)
         form.add_row("中间怎么隔", self.separator_row)
-        start = form.grid.count()
-        self.separator_edit = QLineEdit(card)
-        self.separator_edit.setMaxLength(10)
-        self.separator_edit.setFixedWidth(160)
-        self.separator_edit.editingFinished.connect(self._on_custom_separator)
-        form.add_row("隔开的符号", self.separator_edit, stretch=False)
-        self._separator_widgets = form.widgets_since(start)     # 选了「自定义」才出现
         self.template_edit = TemplateEdit(card)
         self.template_edit.setFixedHeight(96)                 # 能放三四行
         self.template_edit.setTabChangesFocus(True)
         self.template_edit.finished.connect(self._on_template)
+        self.template_edit.textChanged.connect(self._on_typing)    # 按钮边打边跟着变
         form.add_row("气泡长这样", self.template_edit)
         self.variable_button = QPushButton(tr("插入变量"), card)
         self.variable_button.setFocusPolicy(Qt.FocusPolicy.NoFocus)  # 别把输入框里的光标弄丢
@@ -224,20 +217,11 @@ class OutputPage(Page):
         self._store(changed)
 
     def _on_separator(self, key: str) -> None:
-        s = self.ctx.settings
-        separator = next((sep for k, _label, sep in SEPARATORS if k == key), s.bubble_custom_sep)
+        separator = next((sep for k, _label, sep in SEPARATORS if k == key),
+                         self.ctx.settings.bubble_custom_sep)      # 上次在框里写过的符号
         self._use_separator(separator)
         if key == "custom":
-            self._show_separator_edit(True)
-            self.separator_row.select("custom")
-            self.separator_edit.setFocus()
-
-    def _on_custom_separator(self) -> None:
-        separator = self.separator_edit.text()
-        if separator == self.ctx.settings.bubble_separator:
-            return
-        self.ctx.settings.bubble_custom_sep = separator
-        self._use_separator(separator)
+            self.template_edit.setFocus()                          # 要换符号就在框里改
 
     def _use_separator(self, separator: str) -> None:
         source_first = self.ctx.settings.source_first
@@ -422,6 +406,16 @@ class OutputPage(Page):
 
     def _show_format(self) -> None:
         template = self._active_template()
+        self._show_buttons(template)
+        shown = template.replace("\\n", "\n")
+        if self.template_edit.toPlainText() != shown:     # 一样就别重写：光标会跳回开头
+            self.template_edit.setPlainText(shown)
+
+    def _on_typing(self) -> None:
+        """还在打字：只让按钮跟着变，离开输入框才存。"""
+        self._show_buttons(chunking.clean_template(self.template_edit.toPlainText()))
+
+    def _show_buttons(self, template: str) -> None:
         paired = chunking.split_paired(template)
         separator = None
         if template == "{original}":
@@ -440,16 +434,6 @@ class OutputPage(Page):
         chosen = next((k for k, _label, sep in SEPARATORS if sep == separator), "custom")
         self.separator_row.select("custom" if key == "custom" else chosen)
         self.separator_row.setEnabled(not single)
-        self._show_separator_edit(paired is not None and chosen == "custom")
-        if not self.separator_edit.hasFocus():
-            self.separator_edit.setText(separator)
-        shown = template.replace("\\n", "\n")
-        if self.template_edit.toPlainText() != shown:     # 一样就别重写：光标会跳回开头
-            self.template_edit.setPlainText(shown)
-
-    def _show_separator_edit(self, shown: bool) -> None:
-        for widget in self._separator_widgets:
-            widget.setVisible(shown)
 
     def on_shown(self) -> None:
         self._show_format()                                 # 双语开关改了，预览跟上
