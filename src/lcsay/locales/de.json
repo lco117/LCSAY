@@ -2128,7 +2128,7 @@
  "框里写什么，气泡就发什么。比如「{original} - {translation1}」，或第一行「💬{translation1}」、第二行「({original})」。某一项是空的时，它旁边的括号和连接符号会一起去掉。手改过之后读音只看框里有没有写读音变量。": "Die Blase wird genau so gesendet, wie es im Feld steht. Zum Beispiel „{original} - {translation1}“ oder „💬{translation1}“ in der ersten und „({original})“ in der zweiten Zeile. Ist ein Eintrag leer, entfallen Klammern und Zeichen daneben. Nach Handänderungen werden Lesungen nur gesendet, wenn das Feld Lese-Variablen enthält.",
  "这一项管扬声器窗口和剪贴板；气泡的排法在「发送与悬浮条」页改。": "Gilt für das Lautsprecherfenster und die Zwischenablage; das Blasenlayout wird auf der Ausgabeseite eingestellt.",
  "发什么": "Inhalt",
- "读音怎么隔": "Trennung der Lesungen",
+ "读音怎么隔": "Lesungen",
  "气泡长这样": "Blasenformat",
  "气泡发出去时放一声提示音": "Beim Senden einer Blase einen kurzen Ton abspielen",
  "提示音音量": "Lautstärke des Tons",
