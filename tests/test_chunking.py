@@ -140,7 +140,7 @@ def test_source_first_puts_the_translation_in_brackets():
     assert format_pair("Hello", "你好") == "Hello (你好)"                  # 默认不变
     assert format_pair("Hello", "你好", show_source=False, source_first=True) == "Hello"
     assert format_pair("Hello", "", source_first=True) == "Hello"
-    assert format_pair("Hola\nHello", "你好", source_first=True) == "你好 (Hola / Hello)"
+    assert format_pair("Hola\nHello", "你好", source_first=True) == "你好 (Hola Hello)"
     from lcsay.chunking import Inline
 
     assert format_pair("こんにちは", "你好", roman=Inline("konnichiwa"),
@@ -231,10 +231,16 @@ def test_two_translations_carry_their_own_readings():
         "こんにちは\nkonnichiwa\nHello\n(你好)")
     inline = chunking.InlinePerLine(["konnichiwa", ""])
     assert format_pair("こんにちは\nHello", "你好", roman=inline) == (
-        "こんにちは [konnichiwa]\nHello\n(你好)")
+        "こんにちは [konnichiwa] Hello (你好)")
     assert format_pair("こんにちは\nHello", "你好", roman=readings,
                        template="{reading1}|{reading2}\\n{translation2}") == "konnichiwa\nHello"
 
 
-def test_two_translations_keep_source_in_brackets():
-    assert format_pair("こんにちは\nHello", "你好") == "こんにちは\nHello\n(你好)"
+def test_two_translations_follow_the_separator():
+    two = "こんにちは\nHello"
+    assert format_pair(two, "你好") == "こんにちは Hello (你好)"
+    for separator, expected in (("", "こんにちはHello(你好)"),
+                                ("\\n", "こんにちは\nHello\n(你好)"),
+                                (" / ", "こんにちは / Hello / (你好)")):
+        template = chunking.paired_template(False, separator)
+        assert format_pair(two, "你好", template=template) == expected

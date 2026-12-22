@@ -304,7 +304,7 @@ def test_bilingual_bubble_sends_both_and_reads_one(speech, spoken, requests):
     incr.feed("你好")
     assert incr.wait_drained(10)
     incr.end()
-    assert sent == ["ja:你好\nen:你好\n(你好)"]
+    assert sent == ["ja:你好 en:你好 (你好)"]
     assert heard == [spoken] and len(asked) == requests
 
 

@@ -300,6 +300,9 @@ def _from_template(translated: str, source: str, roman: str, source_roman: str,
         whole = _interleave(translated, roman if isinstance(roman, PerLine)
                             else (InlinePerLine if isinstance(roman, Inline)
                                   else PerLine)([roman]))
+    paired = split_paired(template)
+    if paired is not None and source and (not roman or isinstance(roman, Inline)):
+        whole = whole.replace(NL, paired[1].replace("\\n", NL))  # 读音另起一行时仍按行排
     values = {"translation": whole, "translation1": first,
               "translation2": second, "original": source,
               "reading": strip_tail_period(roman) if roman else "",
@@ -338,6 +341,11 @@ def format_pair(translated: str, source: str, show_source: bool = True,
     template = _template if template is None else template
     if template and not bare:
         return _from_template(translated, source, roman, source_roman, template, extras)
+    # 默认排法就是「空格」：两种译文之间也是空格；读音另起一行时仍按行排
+    if not bare and source and NL in translated and (not roman or isinstance(roman, Inline)):
+        if isinstance(roman, PerLine) and roman:
+            translated, roman = _interleave(translated, roman), ""
+        translated = translated.replace(NL, " ")
     below = ""                                  # 原文注音另起一行时放这
     if source_roman and isinstance(source_roman, Inline):
         source = f"{source} [{strip_tail_period(source_roman)}]"
