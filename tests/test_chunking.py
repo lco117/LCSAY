@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from lcsay import chunking
 from lcsay.chunking import (
     align_split,
     build_messages,
@@ -201,3 +202,12 @@ def test_template_can_place_each_language():
         assert chunking.format_pair("こんにちは", "你好") == "こんにちは\n(你好)"
     finally:
         chunking.set_template("")
+
+
+def test_paired_template_round_trip():
+    for source_first in (False, True):
+        for separator in ("\\n", " ", "", " / "):
+            template = chunking.paired_template(source_first, separator)
+            assert chunking.split_paired(template) == (source_first, separator)
+    assert chunking.split_paired("💬{译文} ({原文})") is None
+    assert chunking.split_paired("{译文}{原文}({原文})") is None

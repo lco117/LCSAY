@@ -144,6 +144,25 @@ def preset_template(translate: bool, show_source: bool, source_first: bool) -> s
     return "{原文} ({译文})" if source_first else "{译文} ({原文})"
 
 
+#: 按钮能直接拼出来的两种排法：(原文在前, 模板)
+_PAIRED = ((False, r"\{译文\}(.*?)\(\{原文\}\)"), (True, r"\{原文\}(.*?)\(\{译文\}\)"))
+
+
+def paired_template(source_first: bool, separator: str) -> str:
+    """两段都发时的模板：前一段 + 分隔 + (后一段)。换行写成 \\n。"""
+    first, second = ("原文", "译文") if source_first else ("译文", "原文")
+    return f"{{{first}}}{separator}({{{second}}})"
+
+
+def split_paired(template: str) -> tuple[bool, str] | None:
+    """`paired_template` 的反向：(原文在前, 分隔)；对不上（分隔里还带占位符也算）返回 None。"""
+    for source_first, pattern in _PAIRED:
+        found = re.fullmatch(pattern, template)
+        if found and "{" not in found[1]:
+            return source_first, found[1]
+    return None
+
+
 def clean_template(text: object) -> str:
     """整理用户写的模板；译文和原文一个位置都没有的不算数（返回空）。"""
     body = str(text or "").replace("\r", "").replace(NL, "\\n").strip()[:TEMPLATE_MAX]

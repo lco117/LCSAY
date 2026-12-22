@@ -8,6 +8,7 @@ from PySide6.QtWidgets import (
     QFileDialog,
     QHBoxLayout,
     QLabel,
+    QLineEdit,
     QPlainTextEdit,
     QPushButton,
     QSizePolicy,
@@ -39,7 +40,11 @@ FORMATS = (
     ("translation", "只发译文"),
     ("source_first", "原文 (译文)"),
     ("original", "只发原文"),
+    ("custom", "自定义"),
 )
+
+#: 译文和原文中间隔什么：(键, 按钮文字, 模板里的写法)
+SEPARATORS = (("newline", "换行", "\\n"), ("space", "空格", " "), ("none", "直接接着", ""))
 
 
 CHIME_TIP = ("VRChat 的气泡本身没有声音，这是软件自己在本机放的：默认一声很短的「啵」，"
@@ -85,14 +90,23 @@ class OutputPage(Page):
         self.format_row = SegmentRow([(key, tr(label)) for key, label in FORMATS], card)
         self.format_row.picked.connect(self._on_format)
         form.add_full(self.format_row)
+        self.separator_row = SegmentRow(
+            [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
+            card)
+        self.separator_row.picked.connect(self._on_separator)
+        form.add_row("中间怎么隔", self.separator_row)
+        start = form.grid.count()
+        self.separator_edit = QLineEdit(card)
+        self.separator_edit.setMaxLength(10)
+        self.separator_edit.setFixedWidth(160)
+        self.separator_edit.editingFinished.connect(self._on_custom_separator)
+        form.add_row("隔开的符号", self.separator_edit, stretch=False)
+        self._separator_widgets = form.widgets_since(start)     # 选了「自定义」才出现
         self.template_edit = TemplateEdit(card)
         self.template_edit.setFixedHeight(96)                 # 能放三四行
         self.template_edit.setTabChangesFocus(True)
         self.template_edit.finished.connect(self._on_template)
-        self.template_edit.textChanged.connect(
-            lambda: self._preview_template(self.template_edit.toPlainText()))
         form.add_row("气泡长这样", self.template_edit)
-        self.template_example = form.hint("")
         form.hint("{译文} {原文} 随便摆，可以加符号，回车换行。",
                   more="比如「{原文} - {译文}」，或第一行「💬{译文}」、第二行「({原文})」。"
                        "开着两种翻译语言时，{译文} 是两种一起（各占一行），"
@@ -177,38 +191,69 @@ class OutputPage(Page):
     # ---------- 译文格式 ----------
     def _on_format(self, key: str) -> None:
         s = self.ctx.settings
-        changed = {"translate_enabled": key != "original", "bubble_template": ""}
+        if key == "custom":
+            if s.bubble_custom:
+                self._apply_template(s.bubble_custom)
+            else:                               # 还没写过：让他直接在框里改
+                self.template_edit.setFocus()
+            return
+        changed: dict[str, object] = {"translate_enabled": key != "original",
+                                      "bubble_template": ""}
         if key != "original":                   # 只发原文时留着原来的格式，切回来还是它
             changed["show_source"] = key != "translation"
             changed["source_first"] = key == "source_first"
+            if key != "translation" and s.bubble_separator != " ":
+                changed["bubble_template"] = chunking.paired_template(
+                    key == "source_first", s.bubble_separator)
+        self._store(changed)
+
+    def _on_separator(self, key: str) -> None:
+        s = self.ctx.settings
+        separator = next((sep for k, _label, sep in SEPARATORS if k == key), s.bubble_custom_sep)
+        self._use_separator(separator)
+        if key == "custom":
+            self._show_separator_edit(True)
+            self.separator_row.select("custom")
+            self.separator_edit.setFocus()
+
+    def _on_custom_separator(self) -> None:
+        separator = self.separator_edit.text()
+        if separator == self.ctx.settings.bubble_separator:
+            return
+        self.ctx.settings.bubble_custom_sep = separator
+        self._use_separator(separator)
+
+    def _use_separator(self, separator: str) -> None:
+        source_first = self.ctx.settings.source_first
+        # 一个空格就是原来的默认排法：模板留空，注音、双语照原样排
+        template = "" if separator == " " else chunking.paired_template(source_first, separator)
+        self._store({"translate_enabled": True, "show_source": True,
+                     "bubble_separator": separator, "bubble_template": template})
+
+    def _store(self, changed: dict[str, object]) -> None:
+        s = self.ctx.settings
+        changed = {k: v for k, v in changed.items() if getattr(s, k) != v}
         for name, value in changed.items():
             setattr(s, name, value)
-        self.ctx.schedule_save()
+        if changed:
+            self.ctx.schedule_save()
         for name in changed:
             self.ctx.settings_changed.emit(name)
         self._show_format()
 
     # ---------- 气泡模板 ----------
-    def _preview_template(self, text: str) -> None:
-        template = chunking.clean_template(text)
-        if not template:
-            self.template_example.setText(tr("至少要写一个 {译文} 或 {原文}"))
-            return
-        old = chunking._template
-        translated = "こんにちは\nHello" if self.ctx.settings.second_target else "こんにちは"
-        try:
-            chunking.set_template(template)
-            sample = chunking.format_pair(translated, "你好", bare=False)
-        finally:
-            chunking.set_template(old)
-        self.template_example.setText(tr("气泡里是：") + sample.replace(chr(10), " ⏎ "))
-
     def _on_template(self) -> None:
-        s = self.ctx.settings
         template = chunking.clean_template(self.template_edit.toPlainText())
         if not template:                      # 写坏了：退回原来的，免得气泡发空
+            self.ctx.flash(tr("至少要写一个 {译文} 或 {原文}"))
             self._show_format()
-            return
+        elif template != self._active_template():
+            self._apply_template(template)
+        else:
+            self._show_format()
+
+    def _apply_template(self, template: str) -> None:
+        s = self.ctx.settings
         translates = chunking.has_translation(template)
         changed: dict[str, object] = {"translate_enabled": translates}
         if translates:
@@ -223,14 +268,19 @@ class OutputPage(Page):
             bool(preview["translate_enabled"]), bool(preview["show_source"]),
             bool(preview["source_first"]))
         changed["bubble_template"] = "" if same else template
-        if all(getattr(s, k) == v for k, v in changed.items()):
-            return
-        for name, value in changed.items():
-            setattr(s, name, value)
-        self.ctx.schedule_save()
-        for name in changed:
-            self.ctx.settings_changed.emit(name)
-        self._show_format()
+        paired = chunking.split_paired(template)
+        if paired is not None:
+            changed["bubble_separator"] = paired[1]
+            if paired[1] not in [sep for _k, _label, sep in SEPARATORS]:
+                changed["bubble_custom_sep"] = paired[1]
+        elif not same:
+            changed["bubble_custom"] = template
+        self._store(changed)
+
+    def _active_template(self) -> str:
+        s = self.ctx.settings
+        return s.bubble_template or chunking.preset_template(
+            s.translate_enabled, s.show_source, s.source_first)
 
     # ---------- 提示音 ----------
     def _build_chime(self, card: QWidget, form: FormBuilder) -> None:
@@ -335,20 +385,35 @@ class OutputPage(Page):
             self.ctx.engine.chime.play()
 
     def _show_format(self) -> None:
-        s = self.ctx.settings
-        if not s.translate_enabled:
+        template = self._active_template()
+        paired = chunking.split_paired(template)
+        separator = None
+        if template == "{原文}":
             key = "original"
-        elif not s.show_source:
+        elif template == "{译文}":
             key = "translation"
+        elif paired is not None:
+            key = "source_first" if paired[0] else "both"
+            separator = paired[1]
         else:
-            key = "source_first" if s.source_first else "both"
+            key = "custom"
         self.format_row.select(key)
-        shown = (s.bubble_template or chunking.preset_template(
-            s.translate_enabled, s.show_source, s.source_first)).replace("\\n", "\n")
+        single = key in ("original", "translation")       # 只发一段：没有什么可隔的
+        if separator is None:
+            separator = self.ctx.settings.bubble_separator
+        chosen = next((k for k, _label, sep in SEPARATORS if sep == separator), "custom")
+        self.separator_row.select("custom" if key == "custom" else chosen)
+        self.separator_row.setEnabled(not single)
+        self._show_separator_edit(paired is not None and chosen == "custom")
+        if not self.separator_edit.hasFocus():
+            self.separator_edit.setText(separator)
         self.template_edit.blockSignals(True)
-        self.template_edit.setPlainText(shown)
+        self.template_edit.setPlainText(template.replace("\\n", "\n"))
         self.template_edit.blockSignals(False)
-        self._preview_template(shown)
+
+    def _show_separator_edit(self, shown: bool) -> None:
+        for widget in self._separator_widgets:
+            widget.setVisible(shown)
 
     def on_shown(self) -> None:
         self._show_format()                                 # 双语开关改了，预览跟上
