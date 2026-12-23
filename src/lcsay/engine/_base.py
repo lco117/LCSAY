@@ -34,7 +34,7 @@ from ..tts import TtsService
 
 if TYPE_CHECKING:
     from ..audio_loop import DefaultDeviceWatcher, LoopbackStream
-    from ..audio_process import ProcessStream
+    from ..audio_process import ProcessMixStream, ProcessStream
     from ..local_engine import LocalEngine
     from ..ocr import OcrEngine, OcrWatcher
     from ..plugins import PluginHost
@@ -79,7 +79,7 @@ class EngineBase:
     _parts: list[np.ndarray]
     _vad_model: SileroVadModel | None
     _asr_queue: AsrQueue | None
-    _speaker_stream: LoopbackStream | ProcessStream | None
+    _speaker_stream: LoopbackStream | ProcessStream | ProcessMixStream | None
     _speaker_only: str
     _speaker_seg: StreamSegmenter | None
     _speaker_rolling: RollingStreamASR | None

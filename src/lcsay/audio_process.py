@@ -4,6 +4,7 @@
 不用装虚拟声卡，也和声音实际输出到哪个设备无关。Windows 10 2004（19041）起可用。
 
 记住的是可执行文件名（如 `VRChat.exe`）而不是进程号：程序没开就等着，退出重开自动接上。
+可以同时听几个程序（`ProcessMixStream`）：各采各的，混成一路再送出去。
 对外契约和 `audio_loop.LoopbackStream` 一致：`start()` / `stop()` / `error`，
 回调送 1024 点、16 kHz、单声道、float32 的块；没声音时补静音，好让最后一句能定稿。
 """
@@ -16,7 +17,8 @@ import os
 import sys
 import threading
 import time
-from collections.abc import Callable, Iterator
+from collections import deque
+from collections.abc import Callable, Iterable, Iterator
 from contextlib import contextmanager, suppress
 from ctypes import wintypes
 from typing import Any
@@ -31,6 +33,10 @@ log = logging.getLogger("audio_process")
 MIN_BUILD = 19041
 RATE = 48000
 CHANNELS = 2
+#: 设置里几个程序名之间的分隔符：Windows 文件名里不能有它
+APP_SEP = "|"
+MIX_WAIT_S = 0.15                 # 混音时最多等落后的那路这么久
+MIX_MAX_BLOCKS = 8                # 一路最多攒这么多块（约 0.5 秒），再多丢最老的
 FIND_INTERVAL_S = 1.0             # 目标程序没开时多久找一次
 
 _IID_AUDIO_CLIENT = "{1CB9AD4C-DBFA-4C32-B178-C2F568A703B2}"
@@ -43,6 +49,19 @@ _HANDLER_IIDS = ("{00000000-0000-0000-C000-000000000046}",
 
 def supported() -> bool:
     return os.name == "nt" and sys.getwindowsversion().build >= MIN_BUILD
+
+
+def split_apps(text: str) -> list[str]:
+    """设置里存的程序名（可能有几个）→ 列表；去空、去重（不分大小写）。"""
+    found: dict[str, str] = {}
+    for part in (text or "").split(APP_SEP):
+        if part.strip():
+            found.setdefault(part.strip().lower(), part.strip())
+    return list(found.values())
+
+
+def join_apps(exes: Iterable[str]) -> str:
+    return APP_SEP.join(split_apps(APP_SEP.join(exes)))
 
 
 # ---------------------------------------------------------------- COM 小工具
@@ -133,6 +152,30 @@ def find_pid(exe: str) -> int | None:
     roots = {root_of(table, pid) for pid, (_p, name) in table.items()
              if name.lower() == exe.lower()}
     return min(roots) if roots else None
+
+
+def find_pid_among(exe: str, exes: Iterable[str]) -> int | None:
+    """同 `find_pid`，但它已经在另一个选中程序的进程树里时返回 None：
+    采集连子进程一起采（Steam 开的游戏就在 Steam 的树里），再单独采一遍会叠出两份。"""
+    pid = find_pid(exe)
+    if pid is None:
+        return None
+    others = {p for p in (find_pid(e) for e in exes if e.lower() != exe.lower())
+              if p is not None}
+    return None if under_any(_processes(), pid, others) else pid
+
+
+def under_any(table: dict[int, tuple[int, str]], pid: int, roots: set[int]) -> bool:
+    """pid 的上级进程里有没有 `roots` 中的某一个（不算它自己）。"""
+    seen = {pid}
+    while pid in table:
+        pid = table[pid][0]
+        if pid in seen:
+            return False
+        if pid in roots:
+            return True
+        seen.add(pid)
+    return False
 
 
 def _window_pids() -> list[tuple[int, str]]:
@@ -403,8 +446,71 @@ class ProcessStream:
         for thread in self._threads:
             thread.start()
 
-    def stop(self) -> None:
+    def signal_stop(self) -> None:
         self._closing.set()
+
+    def stop(self) -> None:
+        self.signal_stop()
         for thread in self._threads:
             thread.join(timeout=4.0)
         self._threads = []
+
+
+class ChunkMixer:
+    """把几路等长的块加成一路。没声音的那路不送块，所以只等最近还在送的，且最多等一小会儿。"""
+
+    def __init__(self, count: int, emit: Callable[[np.ndarray], None],
+                 clock: Callable[[], float] = time.monotonic) -> None:
+        self._emit, self._clock = emit, clock
+        self._queues: list[deque[np.ndarray]] = [deque() for _ in range(count)]
+        self._seen = [float("-inf")] * count
+        self._lock = threading.Lock()
+
+    def push(self, index: int, chunk: np.ndarray) -> None:
+        with self._lock:
+            now = self._clock()
+            self._seen[index] = now
+            self._queues[index].append(chunk)
+            while any(self._queues):
+                if any(not queue and now - seen < MIX_WAIT_S
+                       for queue, seen in zip(self._queues, self._seen, strict=True)):
+                    break
+                blocks = [queue.popleft() for queue in self._queues if queue]
+                self._emit(blocks[0] if len(blocks) == 1
+                           else np.clip(np.sum(blocks, axis=0), -1.0, 1.0).astype(np.float32))
+            for queue in self._queues:
+                while len(queue) > MIX_MAX_BLOCKS:
+                    queue.popleft()
+
+
+class ProcessMixStream:
+    """同时听几个程序，混成一路。契约同 `ProcessStream`。"""
+
+    def __init__(self, exes: list[str], on_chunk: Callable[[np.ndarray], None],
+                 blocksize_16k: int = 1024, target_sr: int = TARGET_SR,
+                 finder: Callable[[str], int | None] | None = None,
+                 capturer: Callable[..., None] = capture) -> None:
+        find = finder or (lambda exe: find_pid_among(exe, exes))
+        mixer = ChunkMixer(len(exes), on_chunk)
+        self.streams = [
+            ProcessStream(exe, lambda chunk, i=index: mixer.push(i, chunk),  # type: ignore[misc]
+                          blocksize_16k, target_sr, finder=find, capturer=capturer)
+            for index, exe in enumerate(exes)]
+
+    @property
+    def error(self) -> str:
+        return next((stream.error for stream in self.streams if stream.error), "")
+
+    @property
+    def attached(self) -> bool:
+        return any(stream.attached for stream in self.streams)
+
+    def start(self) -> None:
+        for stream in self.streams:
+            stream.start()
+
+    def stop(self) -> None:
+        for stream in self.streams:         # 先一起通知，再逐个等，不用一个个排队
+            stream.signal_stop()
+        for stream in self.streams:
+            stream.stop()

@@ -688,6 +688,7 @@ class Settings:
     speaker_device_name: str = ""
     speaker_device_index: int = -1
     # 非空 = 只听这个程序（可执行文件名，如 VRChat.exe），不采整个系统；见 audio_process.py
+    # 听几个程序时用 | 隔开（VRChat.exe|Discord.exe）
     speaker_process: str = ""
     # 源语言 auto = 由识别模型自己判断（对方说日语、英语都可能）。
     speaker_source_lang: str = "auto"
@@ -749,6 +750,7 @@ class Settings:
     speaker_live_split: bool = False       # 说着说着换了人，就在换人处把字幕切成两句
     subtitle_color_by_speaker: bool = True  # 字幕文字用说话人的颜色（声音3绿，它说的话也绿）
     subtitle_show_source: bool = True      # 原文 + 译文
+    subtitle_show_translation: bool = True  # 关掉就只显示原文（照样翻译，历史里有）
     subtitle_lines: int = 3                # 同时显示几句
     subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）
     subtitle_font_size: int = 18

@@ -282,7 +282,8 @@ class VrSpeakerPanel(QObject):
     def _canvas_height(self) -> int:
         """按「几句 × 字号」定画布高度，字幕一句句来去时画布不跟着变。"""
         s = self.ctx.settings
-        per_line = s.subtitle_font_size * (2.9 if s.subtitle_show_source else 2.0)
+        per_line = s.subtitle_font_size * (
+            2.9 if s.subtitle_show_source and s.subtitle_show_translation else 2.0)
         return int(max(SUBTITLE_SIZE[1], min(SUBTITLE_MAX_H, s.subtitle_lines * per_line)))
 
     def _retarget(self) -> None:
@@ -353,11 +354,13 @@ class VrSpeakerPanel(QObject):
         if self.ctx.speaker_preview:
             entries = preview_entries(s.subtitle_lines, s.subtitle_show_source,
                                       s.subtitle_show_time, self.ctx.preview_since,
-                                      s.speaker_show_name, s.speaker_show_lang)
+                                      s.speaker_show_name, s.speaker_show_lang,
+                                      s.subtitle_show_translation)
         else:
             entries = (self.board.entries(s.subtitle_show_source, s.subtitle_lines,
                                           s.subtitle_hold_s, s.subtitle_show_time,
-                                          s.speaker_show_name, s.speaker_show_lang)
+                                          s.speaker_show_name, s.speaker_show_lang,
+                                          s.subtitle_show_translation)
                        if self.listening else [])
         if not entries and placing:             # 菜单开着：给个能指着拖的东西
             entries = [Entry(tr("扬声器通道的字幕显示在这里"))]

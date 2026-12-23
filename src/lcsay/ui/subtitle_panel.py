@@ -92,6 +92,7 @@ class SubtitlePanel(QFrame):
         column.addLayout(hbox(reset, -1, cancel, 8, done))
         ctx.settings_changed.connect(self._on_setting)
         self._show_background_rows()
+        self._sync_source_switch()
 
     def _changed(self, key: str):
         return lambda _v: self.ctx.settings_changed.emit(key)
@@ -110,6 +111,8 @@ class SubtitlePanel(QFrame):
                    on_change=self._changed("subtitle_align"))
         form.spin("subtitle_width", "最宽占屏幕", 25, 95, 5, unit="%",
                   on_change=self._changed("subtitle_width"))
+        form.check("subtitle_show_translation", "显示译文（关掉就只显示原文）",
+                   on_change=self._changed("subtitle_show_translation"))
         form.check("subtitle_show_source", "同时显示原文",
                    on_change=self._changed("subtitle_show_source"))
         form.check("speaker_show_name", "显示说话人",
@@ -182,7 +185,14 @@ class SubtitlePanel(QFrame):
         self.image_name.setToolTip(path)
         self.adjustSize()
 
+    def _sync_source_switch(self) -> None:
+        """不显示译文时原文一定显示，「同时显示原文」没得选。"""
+        self.form.widgets["subtitle_show_source"].setEnabled(
+            self.ctx.settings.subtitle_show_translation)
+
     def _on_setting(self, key: str) -> None:
+        if key == "subtitle_show_translation":
+            self._sync_source_switch()
         if key in ("subtitle_background", "subtitle_image"):
             self._show_background_rows()
 

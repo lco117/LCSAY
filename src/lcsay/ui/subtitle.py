@@ -69,6 +69,7 @@ class SubtitleStore(QObject):
         self.feed = PinFeed(self)
         self.feed.history_limit = 40
         self._seen: dict[int, float] = {}       # 最后一次变化
+        self._said: dict[int, float] = {}       # 这句说完（原文定稿）的时刻
         self._done: dict[int, float] = {}       # 译文定下来的时刻
         self._gone: set[int] = set()            # 已经消失的，不再回来
         self.feed.rowsInserted.connect(lambda _p, first, last: self._touch(first, last))
@@ -78,6 +79,8 @@ class SubtitleStore(QObject):
         now = self.clock()
         for row in self.feed.rows[first:last + 1]:
             self._seen[row.uid] = now
+            if not row.kind.startswith("live"):
+                self._said.setdefault(row.uid, now)
             self._settle(row, now)
 
     def _settle(self, row: Row, now: float) -> None:
@@ -97,8 +100,11 @@ class SubtitleStore(QObject):
 
     def entries(self, show_source: bool, lines: int, hold_s: float,
                 show_time: bool = False, show_name: bool = True,
-                show_lang: bool = False) -> list[Entry]:
-        """现在该显示的句子，旧的在前，最多 `lines` 句。"""
+                show_lang: bool = False, show_translation: bool = True) -> list[Entry]:
+        """现在该显示的句子，旧的在前，最多 `lines` 句。
+
+        不显示译文时原文就是正文，也不等译文：说完就开始计时。
+        """
         now = self.clock()
         out: list[Entry] = []
         floor = 0.0                             # 前面的句子最早什么时候走
@@ -106,7 +112,11 @@ class SubtitleStore(QObject):
             if row.kind == "error" or row.uid in self._gone:
                 continue
             src, _src_roman, dst, _roman = row.shown()
-            ready = self._ready_at(row, now)
+            if not show_translation:
+                src, dst = src or dst, ""       # 只有译文、没有原文的行照样显示
+            ready = (self._ready_at(row, now) if show_translation
+                     else None if row.kind.startswith("live")
+                     else self._said.setdefault(row.uid, now))
             floor = max(floor, math.inf if ready is None
                         else ready + hold_for(dst or src, hold_s))
             if now >= floor:
@@ -116,7 +126,9 @@ class SubtitleStore(QObject):
             guess = ""                          # 实时字幕里还在猜的那段：淡色接在确定部分后面
             if live:
                 src, guess = ("", src) if row.kind == "live-dim" else (src, row.guess)
-            if dst:
+            if not show_translation:
+                text, extra, where = src, "", "text"
+            elif dst:
                 text, extra, where = dst, src if show_source else "", "extra"
                 guess = guess if show_source else ""
             elif show_source or (not live and (
@@ -136,18 +148,20 @@ class SubtitleStore(QObject):
                 out.append(Entry(text, extra, name, row.speaker_color,
                                  stamp(row.ts) if show_time else "", guess,
                                  where if guess else "", row.uid,
-                                 live or row.draft))
+                                 live or (row.draft and show_translation)))
         return out[-max(1, lines):]
 
     def clear(self) -> None:
         self.feed.clear()
         self._seen.clear()
+        self._said.clear()
         self._done.clear()
         self._gone.clear()
 
 
 def preview_entries(count: int, show_source: bool, show_time: bool, now: float = 0.0,
-                    show_name: bool = True, show_lang: bool = False) -> list[Entry]:
+                    show_name: bool = True, show_lang: bool = False,
+                    show_translation: bool = True) -> list[Entry]:
     """调样式用的示例句子，长短不一、两个说话人轮着来。"""
     samples = (
         ("Can you hear me?", tr("你听得到我吗？")),
@@ -166,7 +180,8 @@ def preview_entries(count: int, show_source: bool, show_time: bool, now: float =
         at = stamp(now - (count - 1 - index) * 7) if show_time else ""
         label = " ".join(x for x in (lang_tag(src) if show_lang else "",
                                      person_name("", number) if show_name else "") if x)
-        out.append(Entry(dst, src if show_source else "", label, person_color(number), at))
+        text, extra = (dst, src if show_source else "") if show_translation else (src, "")
+        out.append(Entry(text, extra, label, person_color(number), at))
     return out
 
 
@@ -562,12 +577,12 @@ class SubtitleController(QObject):
         if self.ctx.speaker_preview:
             return preview_entries(s.subtitle_lines, s.subtitle_show_source, s.subtitle_show_time,
                                    self.ctx.preview_since, s.speaker_show_name,
-                                   s.speaker_show_lang)
+                                   s.speaker_show_lang, s.subtitle_show_translation)
         if not self.listening:
             return []
         entries = self.store.entries(s.subtitle_show_source, s.subtitle_lines,
                                      s.subtitle_hold_s, s.subtitle_show_time, s.speaker_show_name,
-                                     s.speaker_show_lang)
+                                     s.speaker_show_lang, s.subtitle_show_translation)
         if not entries and self.clock() - self._since < PLACEHOLDER_S:
             return [Entry(tr("扬声器字幕显示在这里，等对方说话…"))]
         return entries

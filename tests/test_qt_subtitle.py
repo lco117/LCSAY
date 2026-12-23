@@ -95,6 +95,22 @@ def test_translation_only_waits_before_falling_back_to_the_source():
     assert [e.text for e in store.entries(False, 2, 30)] == ["你好"]
 
 
+def test_source_only_never_shows_the_translation_nor_waits_for_it():
+    clock = Clock()
+    store = SubtitleStore(clock)
+
+    def shown():
+        return [(e.text, e.extra) for e in store.entries(True, 3, 6, show_translation=False)]
+
+    say(store, "hello")
+    assert shown() == [("hello", "")]
+    clock.now += 4
+    store.feed.set_translation("你好", {"src": "hello"})
+    assert shown() == [("hello", "")]
+    clock.now += 3                                  # 从说完开始算，译文来了不重新计时
+    assert shown() == []
+
+
 def test_long_text_wraps_taller(qtbot):
     short = height_for([Entry("短")], 600, SubtitleStyle())
     assert height_for([Entry("很长的一句话" * 20)], 600, SubtitleStyle()) > short

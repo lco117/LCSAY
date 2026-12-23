@@ -75,14 +75,17 @@ class SpeakerMixin(EngineBase):
         from .. import audio_process
         from ..audio_loop import LoopbackStream
 
-        exe = str(getattr(s, "speaker_process", "") or "").strip()
-        if exe and not audio_process.supported():
-            exe = ""                                # 设置是从别的机器带来的：照旧听整个系统
+        apps = audio_process.split_apps(str(getattr(s, "speaker_process", "") or ""))
+        if apps and not audio_process.supported():
+            apps = []                               # 设置是从别的机器带来的：照旧听整个系统
+        exe = " + ".join(apps)
         self._speaker_only = exe
         stream: Any                     # 两种采集流，接口只部分相同
         try:
-            if exe:
-                stream = audio_process.ProcessStream(exe, self._on_speaker_audio, 1024)
+            if len(apps) > 1:
+                stream = audio_process.ProcessMixStream(apps, self._on_speaker_audio, 1024)
+            elif apps:
+                stream = audio_process.ProcessStream(apps[0], self._on_speaker_audio, 1024)
             else:
                 stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
                                         preferred_name=s.speaker_device_name)

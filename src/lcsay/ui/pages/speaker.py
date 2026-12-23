@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from collections.abc import Callable
 
-from PySide6.QtCore import Slot
-from PySide6.QtWidgets import QLabel, QPushButton, QWidget
+from PySide6.QtCore import QPoint, Qt, Slot
+from PySide6.QtWidgets import QLabel, QMenu, QPushButton, QWidget
 
 from ... import audio_process
 from ...i18n import tr
@@ -36,6 +36,26 @@ class _SourceCombo(Combo):
     def showPopup(self) -> None:
         self._refill()
         super().showPopup()
+
+
+class _CheckMenu(QMenu):
+    """勾选项点了不收起，可以接着勾下一个；点菜单外面或按 Esc 收起。"""
+
+    def mouseReleaseEvent(self, event) -> None:
+        action = self.actionAt(event.position().toPoint())
+        if action is not None and action.isCheckable() and action.isEnabled():
+            action.trigger()
+            return
+        super().mouseReleaseEvent(event)
+
+    def keyPressEvent(self, event) -> None:
+        # 默认是先收起再打勾，收起时就读不到这一下了
+        action = self.activeAction()
+        if (event.key() in (Qt.Key.Key_Space, Qt.Key.Key_Return, Qt.Key.Key_Enter)
+                and action is not None and action.isCheckable()):
+            action.trigger()
+            return
+        super().keyPressEvent(event)
 
 
 class SpeakerPage(Page):
@@ -81,7 +101,13 @@ class SpeakerPage(Page):
             self.source_combo = _SourceCombo(card, self._fill_sources)
             self.source_combo.setAccessibleName(tr("监听来源"))
             self.source_combo.currentIndexChanged.connect(self._source_chosen)
-            form.add_row("监听来源", self.source_combo)
+            self.multi_btn = QPushButton(tr("多选"), card)
+            self.multi_btn.setProperty("kind", "ghost")
+            self.multi_btn.setToolTip(tr("同时听几个程序"))
+            self.multi_btn.clicked.connect(lambda _c=False: self._open_multi())
+            source_row = hbox(self.source_combo, self.multi_btn)
+            source_row.setStretch(0, 1)
+            form.add_row("监听来源", source_row)
         form.add_row("监听设备", device_row)
         form.add_row("", self.speaker_device_label)
         source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
@@ -124,31 +150,67 @@ class SpeakerPage(Page):
         if combo is None:
             return
         wanted = self.ctx.settings.speaker_process
-        titles = dict(audio_process.list_window_apps())
-        exes = list(titles)
-        # 记着的程序现在没窗口也得留着，不然框里显示的就不是实际在听的
-        if wanted and wanted.lower() not in {e.lower() for e in exes}:
-            exes.append(wanted)
         combo.blockSignals(True)
         combo.clear()
         combo.addItem(tr("整个系统声音"), "")
-        for exe in sorted(exes, key=str.lower):
-            name, title = app_label(exe), titles.get(exe, "")
-            label = tr("只听 {name}", name=name)
-            if title and title.lower() != name.lower():
-                short = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
-                label = f"{label} — {short}"
-            # 存着的名字大小写可能和现在的不一样
-            combo.addItem(label, wanted if exe.lower() == wanted.lower() else exe)
+        if len(audio_process.split_apps(wanted)) > 1:       # 多选出来的那一组
+            combo.addItem(tr("只听 {name}", name=app_label(wanted)), wanted)
+        for exe, title in self._source_apps():
+            combo.addItem(self._with_title(tr("只听 {name}", name=app_label(exe)), exe, title), exe)
         combo.setCurrentIndex(max(0, combo.findData(wanted)))
         combo.blockSignals(False)
         self.speaker_device_combo.setEnabled(not wanted)
         self._show_default_output()
 
+    def _source_apps(self) -> list[tuple[str, str]]:
+        """能选的程序：(程序名, 窗口标题)。正在听的现在没窗口也留着，不然看不出实际在听什么。"""
+        apps = {exe.lower(): (exe, title) for exe, title in audio_process.list_window_apps()}
+        for exe in audio_process.split_apps(self.ctx.settings.speaker_process):
+            # 存着的名字大小写可能和现在的不一样：以存的为准
+            apps[exe.lower()] = (exe, apps.get(exe.lower(), ("", ""))[1])
+        return [apps[key] for key in sorted(apps)]
+
+    @staticmethod
+    def _with_title(label: str, exe: str, title: str) -> str:
+        if not title or title.lower() == app_label(exe).lower():
+            return label
+        short = title if len(title) <= TITLE_MAX else title[:TITLE_MAX - 1] + "…"
+        return f"{label} — {short}"
+
+    def multi_menu(self) -> QMenu:
+        """勾几个程序一起听。收起菜单才生效：每勾一下就重开一次采集会断断续续。"""
+        menu = _CheckMenu(self)
+        chosen = {e.lower() for e in audio_process.split_apps(self.ctx.settings.speaker_process)}
+        boxes = []
+        for exe, title in self._source_apps():
+            # & 在菜单里是快捷键标记，要写两个
+            action = menu.addAction(self._with_title(app_label(exe), exe, title).replace("&", "&&"))
+            action.setCheckable(True)
+            action.setChecked(exe.lower() in chosen)
+            boxes.append((exe, action))
+        if not boxes:
+            menu.addAction(tr("现在没有开着窗口的程序")).setEnabled(False)
+
+        def apply() -> None:
+            picked = audio_process.join_apps(exe for exe, action in boxes if action.isChecked())
+            if {e.lower() for e in audio_process.split_apps(picked)} != chosen:
+                self._set_source(picked)
+
+        menu.aboutToHide.connect(apply)
+        return menu
+
+    def _open_multi(self) -> None:
+        menu = self.multi_menu()
+        menu.exec(self.multi_btn.mapToGlobal(QPoint(0, self.multi_btn.height())))
+        menu.deleteLater()
+
     def _source_chosen(self, _index: int) -> None:
         assert self.source_combo is not None
+        self._set_source(str(self.source_combo.currentData() or ""))
+
+    def _set_source(self, apps: str) -> None:
         s = self.ctx.settings
-        s.speaker_process = str(self.source_combo.currentData() or "")
+        s.speaker_process = apps
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit("speaker_process")
         if self.ctx.speaker is not None:
@@ -285,10 +347,18 @@ class SpeakerPage(Page):
     def _show_default_output(self) -> None:
         only = self.ctx.settings.speaker_process
         if only and audio_process.supported():
-            if audio_process.find_pid(only) is None:
-                text = tr("{name} 没在运行，打开后自动接上。", name=app_label(only))
-            else:
-                text = tr("只识别 {name} 发出的声音。", name=app_label(only))
+            running: list[str] = []
+            missing: list[str] = []
+            for exe in audio_process.split_apps(only):
+                (missing if audio_process.find_pid(exe) is None else running).append(exe)
+            parts = []
+            if running:
+                parts.append(tr("只识别 {name} 发出的声音。",
+                                name=app_label(audio_process.join_apps(running))))
+            if missing:
+                parts.append(tr("{name} 没在运行，打开后自动接上。",
+                                name=app_label(audio_process.join_apps(missing))))
+            text = " ".join(parts)
         else:
             name = device_scan(self.ctx).default_name
             text = tr("默认输出：{name}").format(name=name) if name else ""

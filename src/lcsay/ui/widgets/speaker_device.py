@@ -13,6 +13,7 @@ from PySide6.QtCore import QObject, QTimer, Signal, Slot
 from PySide6.QtWidgets import QPushButton, QWidget
 
 from ...audio import list_output_devices
+from ...audio_process import split_apps
 from ...i18n import tr
 from ...playback import RATE, Player
 from ..context import AppContext
@@ -126,7 +127,9 @@ PROCESS_ITEM = "\0process"
 
 
 def app_label(exe: str) -> str:
-    return exe[:-4] if exe.lower().endswith(".exe") else exe
+    """显示用的程序名；设置里存了几个程序时用 + 连起来。"""
+    return " + ".join(name[:-4] if name.lower().endswith(".exe") else name
+                      for name in split_apps(exe))
 
 
 def fill_speaker_combo(ctx: AppContext, combo: Combo) -> None:

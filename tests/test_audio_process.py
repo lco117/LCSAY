@@ -84,3 +84,92 @@ def test_speaker_page_picks_a_program(qtbot, monkeypatch):
     assert ctx.settings.speaker_process == "" and page.speaker_device_combo.isEnabled()
     page._fill_sources()                            # 没选中又没窗口：不列
     assert [combo.itemData(i) for i in range(combo.count())] == ["", "msedge.exe"]
+
+
+def test_app_list_round_trip():
+    assert audio_process.split_apps("") == []
+    assert audio_process.split_apps("VRChat.exe") == ["VRChat.exe"]
+    assert audio_process.join_apps(["a.exe", "B.exe", "A.exe", ""]) == "a.exe|B.exe"
+
+
+def test_a_program_started_by_another_chosen_one_is_not_captured_twice(monkeypatch):
+    table = {1: (0, "explorer.exe"), 10: (1, "steam.exe"), 11: (10, "VRChat.exe"),
+             20: (1, "Discord.exe")}
+    monkeypatch.setattr(audio_process, "_processes", lambda: table)
+    chosen = ["steam.exe", "VRChat.exe", "Discord.exe"]
+    assert [audio_process.find_pid_among(e, chosen) for e in chosen] == [10, None, 20]
+    assert audio_process.find_pid_among("VRChat.exe", chosen[1:]) == 11
+
+
+def test_mixer_adds_active_sources_and_does_not_wait_for_quiet_ones():
+    now, out = [0.0], []
+    mixer = audio_process.ChunkMixer(2, out.append, clock=lambda: now[0])
+
+    def push(index, level):
+        mixer.push(index, np.full(4, level, dtype=np.float32))
+
+    push(0, 0.25)
+    assert len(out) == 1                            # 另一路没出过声：不等
+    push(1, 0.5)                                    # 第 0 路刚送过：等它这一块
+    assert len(out) == 1
+    push(0, 0.25)
+    assert len(out) == 2 and np.allclose(out[1], 0.75)
+    push(0, 0.9)
+    push(1, 0.9)
+    assert np.allclose(out[2], 1.0)                 # 加起来超了：削到 1
+    now[0] += 1.0                                   # 第 0 路停了：第 1 路照走
+    push(1, 0.5)
+    assert len(out) == 4 and np.allclose(out[3], 0.5)
+
+
+def test_mix_stream_hears_every_chosen_program(monkeypatch):
+    monkeypatch.setattr(audio_process, "supported", lambda: True)
+    pids, attached, chunks = {"a.exe": 1, "b.exe": 2}, set(), []
+
+    def capturer(pid, on_pcm, stop, _alive):
+        attached.add(pid)
+        on_pcm(np.ones(48000, dtype=np.float32) * 0.1)
+        stop.wait(3)
+
+    stream = audio_process.ProcessMixStream(["a.exe", "b.exe"], chunks.append,
+                                            finder=pids.get, capturer=capturer)
+    stream.start()
+    try:
+        end = time.monotonic() + 3
+        while time.monotonic() < end and not (attached == {1, 2} and chunks):
+            time.sleep(0.01)
+        assert attached == {1, 2} and chunks and stream.attached and not stream.error
+    finally:
+        stream.stop()
+    assert not [t for t in threading.enumerate() if t.name.startswith("process-")]
+
+
+def test_speaker_page_picks_several_programs(qtbot, monkeypatch):
+    pytest.importorskip("PySide6")
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.speaker import SpeakerPage
+
+    monkeypatch.setattr(audio_process, "supported", lambda: True)
+    monkeypatch.setattr(audio_process, "list_window_apps", lambda: [
+        ("Discord.exe", "Discord"), ("msedge.exe", "Edge"), ("VRChat.exe", "VRChat")])
+    monkeypatch.setattr(audio_process, "find_pid", lambda n: 5 if n == "VRChat.exe" else None)
+    ctx = AppContext(Settings())
+    page = SpeakerPage(ctx, next(p for p in PAGES if p.key == "speaker"))
+    qtbot.addWidget(page)
+    menu = page.multi_menu()
+    for index in (0, 2):
+        menu.actions()[index].setChecked(True)
+    assert ctx.settings.speaker_process == ""       # 菜单收起才生效
+    menu.aboutToHide.emit()
+    assert ctx.settings.speaker_process == "Discord.exe|VRChat.exe"
+    assert page.source_combo.currentData() == "Discord.exe|VRChat.exe"
+    assert "Discord + VRChat" in page.source_combo.currentText()
+    assert "VRChat" in page.speaker_device_label.text()
+    assert "Discord" in page.speaker_device_label.text()
+    menu = page.multi_menu()
+    assert [a.isChecked() for a in menu.actions()] == [True, False, True]
+    for action in menu.actions():
+        action.setChecked(False)
+    menu.aboutToHide.emit()                         # 全取消：回到整个系统
+    assert ctx.settings.speaker_process == "" and page.source_combo.currentIndex() == 0
