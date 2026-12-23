@@ -45,6 +45,8 @@ SAME_RHYTHM, SAME_PLACE = 0.35, 0.08
 CLEAR_RATIO, CLEAR_APART = 0.2, 0.15
 #: 拆出来的两个人里，至少有一个离最响的方向不超过这么远
 OFF_PLACE = 0.12
+#: 左右两路去掉相同的部分后，剩下的能量不到这么多，就当是同一路声音
+SAME_SOUND = 1e-6
 #: 看音量起伏时一格多长（25 毫秒）
 RHYTHM = SAMPLE_RATE // 40
 
@@ -211,6 +213,10 @@ def split_voices(stereo: np.ndarray) -> list[Voice]:
     size = len(stereo)
     if size < SAMPLE_RATE or float(np.abs(stereo).max()) < 1e-4:
         return []
+    left, right = (stereo[:, ear].astype(np.float64) for ear in (0, 1))
+    both_loud = float(left @ left) * float(right @ right)
+    if both_loud - float(left @ right) ** 2 <= SAME_SOUND * both_loud:
+        return []                       # 左右只差一个音量（单声道的声音）：只有一个方向，没得分
     window = np.sqrt(np.hanning(FFT + 1)[:FFT]).astype(np.float32)
     padded = np.pad(stereo.astype(np.float32), ((FFT, FFT), (0, 0)))
     frames = (len(padded) - FFT) // HOP + 1
@@ -228,15 +234,15 @@ def split_voices(stereo: np.ndarray) -> list[Voice]:
     for one in (0, 1):
         y = h[one, 0][:, None] * x0 + h[one, 1][:, None] * x1
         ears.append((back[one][0][:, None] * y, back[one][1][:, None] * y))
-    power = [np.abs(left) ** 2 + np.abs(right) ** 2 for left, right in ears]
+    power = [np.abs(mine) ** 2 + np.abs(other) ** 2 for mine, other in ears]
     total = power[0] + power[1] + 1e-12
     speech = (hz[used] > 300) & (hz[used] < 6000)
     voices = []
-    for one, (left, right) in enumerate(ears):
-        lrms = float(np.sqrt((np.abs(left[speech]) ** 2).sum()))
-        rrms = float(np.sqrt((np.abs(right[speech]) ** 2).sum()))
+    for one, (mine, other) in enumerate(ears):
+        lrms = float(np.sqrt((np.abs(mine[speech]) ** 2).sum()))
+        rrms = float(np.sqrt((np.abs(other[speech]) ** 2).sum()))
         out = np.zeros((frames, hz.size), dtype=np.complex64)
-        out[:, used] = ((left + right) / 2 * np.maximum(power[one] / total, FLOOR)).T
+        out[:, used] = ((mine + other) / 2 * np.maximum(power[one] / total, FLOOR)).T
         pieces = np.fft.irfft(out, FFT, axis=1).astype(np.float32) * window
         wave = np.zeros(frames * HOP + FFT, dtype=np.float32)
         for i, piece in enumerate(pieces):

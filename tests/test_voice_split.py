@@ -5,6 +5,7 @@ from __future__ import annotations
 from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
 from lcsay.audio import StreamResampler
 from lcsay.audio_loop import chunk_stream, downmix
@@ -137,3 +138,10 @@ def test_one_sentence_cut_in_half_or_going_in_circles_stays_one_line():
                     _voices()) == [(whole, None, False)]
     assert _rolling({0.9: whole, 0.2: "还有还有还有还有还有还有", 0.1: "电脑太差了"},
                     _voices()) == [(whole, None, False)]
+
+
+@pytest.mark.parametrize("gains", [(1.0, 1.0), (1.0, 0.4), (1.0, 0.0)])
+@pytest.mark.filterwarnings("error")
+def test_one_channel_copied_to_both_ears_is_never_split(gains):
+    sound = np.random.default_rng(0).normal(0, 0.1, 16000 * 5)
+    assert split_voices(np.stack([sound * gain for gain in gains], axis=1).astype(np.float32)) == []
