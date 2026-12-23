@@ -223,6 +223,10 @@ class SpeakerPage(Page):
             self._show_preview_button()
         if key == "speaker_process":
             self._fill_sources()
+        if key == "spatial_mark":               # 字幕工具条上也能开关
+            self.follow_check.blockSignals(True)
+            self.follow_check.setChecked(self.ctx.settings.spatial_mark)
+            self.follow_check.blockSignals(False)
 
     # ---------- 断句与边听边翻 ----------
     def _build_split(self) -> None:
@@ -320,9 +324,12 @@ class SpeakerPage(Page):
         form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
                    on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_locked"))
         form.hint("独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。")  # noqa: E501
-        form.check("spatial_mark", "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）",
-                   on_change=lambda _on: self.ctx.settings_changed.emit("spatial_mark"))
-        form.hint("对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。VR 字幕暂时仍用 ◀ ▶ 箭头。")  # noqa: E501
+        self.follow_check = form.check(
+            "spatial_mark", "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）",
+            on_change=lambda _on: self.ctx.settings_changed.emit("spatial_mark"))
+        form.hint("对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。")
+        form.check("spatial_arrow", "VR 字幕前面用箭头标出声音在哪边",
+                   on_change=lambda _on: self.ctx.settings_changed.emit("spatial_arrow"))
         form.check("spatial_far_skip", "声音太远就不识别（省算力，少认碎话）")
         form.spin("spatial_far_db", "「远」的电平线", -90, -10, 2, unit="dB")
         form.spin("spatial_near_db", "「近」的电平线", -80, 0, 2, unit="dB")

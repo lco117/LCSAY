@@ -275,6 +275,7 @@ class SubtitleWindow(QWidget):
         row.setSpacing(2)
         for name, icon, tip in (("settings", "gear", "字幕样式设置"),
                                 ("mine", "mic", "把我说的话也显示进来"),
+                                ("follow", "follow", "字幕跟着声音方位走"),
                                 ("lock", "lock", "锁定（之后鼠标点不到字幕）"),
                                 ("close", "close", "关闭字幕并停止扬声器识别")):
             button = QToolButton(bar)
@@ -291,10 +292,11 @@ class SubtitleWindow(QWidget):
         bar.hide()
         self.toolbar = bar
 
-    def set_show_mine(self, on: bool) -> None:
-        button = self.toolbar.findChild(QToolButton, "mine") if self.toolbar else None
+    def light(self, name: str, icon: str, on: bool) -> None:
+        """工具条上的开关：开着时图标是亮蓝色。"""
+        button = self.toolbar.findChild(QToolButton, name) if self.toolbar else None
         if button is not None:
-            button.setIcon(icons.icon("mic", "#4cc2ff" if on else "#ffffff", 16))
+            button.setIcon(icons.icon(icon, "#4cc2ff" if on else "#ffffff", 16))
 
     def _act(self, name: str) -> None:
         if self.on_action is not None:
@@ -670,7 +672,8 @@ class SubtitleController(QObject):
             self._drop()
         if self.window is None:
             self.window = SubtitleWindow(self.anchor(), locked, self._moved, self._action)
-        self.window.set_show_mine(s.speaker_show_mic)
+        self.window.light("mine", "mic", s.speaker_show_mic)
+        self.window.light("follow", "follow", s.spatial_mark)
         style = SubtitleStyle.from_settings(s)
         spread = bool(s.spatial_mark) and not self.ctx.speaker_preview
         state = (tuple(entries), style, s.subtitle_width, spread,
@@ -692,6 +695,13 @@ class SubtitleController(QObject):
             self.ctx.schedule_save()
             self.ctx.settings_changed.emit("speaker_show_mic")
             self.refresh()
+        elif name == "follow":
+            s = self.ctx.settings
+            s.spatial_mark = not s.spatial_mark
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("spatial_mark")
+            self.ctx.flash(tr("字幕会跟着声音左右移动") if s.spatial_mark
+                           else tr("字幕固定在原位，不跟着声音移动"))
         elif name == "lock":
             self.ctx.settings.subtitle_locked = True
             self.ctx.schedule_save()

@@ -240,7 +240,7 @@ class SpeakerMixin(EngineBase):
         带保持时间的门（`MicGate`），一句话中间远处的人偶尔轻一下不会被切碎。
         """
         s = self.settings()
-        mark, names = bool(s.spatial_mark), bool(s.spatial_read_name)
+        mark, names = s.spatial_mark or s.spatial_arrow, bool(s.spatial_read_name)
         if not (s.spatial_far_skip or mark or names):
             self._far_gate.reset()
             return chunk
@@ -345,7 +345,7 @@ class SpeakerMixin(EngineBase):
             self._spatial_last = info
         elif info is not None and shown is not None:
             info = replace(info, pan=shown)         # 停在说完时的位置，定稿时不再跳一下
-        if info is None or not getattr(s, "spatial_mark", False):
+        if info is None or not (s.spatial_mark or s.spatial_arrow):
             return
         self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
                                       "db": round(info.level_db, 1),

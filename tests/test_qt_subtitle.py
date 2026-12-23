@@ -7,6 +7,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import Qt
+from PySide6.QtWidgets import QToolButton
 
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
@@ -332,6 +333,29 @@ def test_unlocked_window_takes_the_mouse_and_remembers_where_it_was_put(ctx):
     control.reset_position()
     assert not ctx.settings.subtitle_placed
     control.close()
+
+
+def test_the_follow_button_keeps_subtitles_in_place(ctx, monkeypatch):
+    """工具条上的按钮：关掉后字幕回到原位，不再按声音摆；再点一下又跟着走。"""
+    s = ctx.settings
+    s.speaker_view, s.speaker_pin, s.subtitle_locked, s.spatial_mark = "subtitle", True, False, True
+    monkeypatch.setattr(SubtitleController, "listening", property(lambda _self: True))
+    changed = []
+    ctx.settings_changed.connect(changed.append)
+    control = SubtitleController(ctx)
+    try:
+        control.store.feed.update_caption("你好", "")
+        control.store.feed.set_spatial(-0.5, "near")
+        control.refresh()
+        assert control.window.spread and control.window.entries[-1].place < -0.8
+        assert control.window.toolbar.findChild(QToolButton, "follow") is not None
+        control._do("follow")
+        assert not s.spatial_mark and changed == ["spatial_mark"]
+        assert not control.window.spread and control.window.entries[-1].place is None
+        control._do("follow")
+        assert s.spatial_mark and control.window.spread
+    finally:
+        control.close()
 
 
 def test_vr_panel_uses_the_subtitle_style(ctx):
