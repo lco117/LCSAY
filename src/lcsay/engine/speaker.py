@@ -98,6 +98,8 @@ class SpeakerMixin(EngineBase):
                                         preferred_name=s.speaker_device_name)
             self._spatial.reset()
             self._spatial_shown = None
+            self._names.reset()
+            self._name_failed = False
             stream.spatial = self._spatial          # 下混之前量左右声道（没开方位也量，几乎不花钱）
             stream.start()
         except Exception as exc:  # noqa: BLE001
@@ -217,7 +219,8 @@ class SpeakerMixin(EngineBase):
         带保持时间的门（`MicGate`），一句话中间远处的人偶尔轻一下不会被切碎。
         """
         s = self.settings()
-        if not (getattr(s, "spatial_far_skip", False) or getattr(s, "spatial_mark", False)):
+        mark, names = bool(s.spatial_mark), bool(s.spatial_read_name)
+        if not (s.spatial_far_skip or mark or names):
             self._far_gate.reset()
             return chunk
         if getattr(s, "spatial_far_skip", False):
@@ -226,15 +229,17 @@ class SpeakerMixin(EngineBase):
                 return np.zeros_like(chunk)
         else:
             self._far_gate.reset()
-        if getattr(s, "spatial_mark", False):
+        if mark or names:
             self._spatial.commit(self._spatial_voiced(chunk))
             info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
+            if names and info is not None:
+                self._names.hear(info.pan)
             now = time.monotonic()
             shown = self._spatial_shown
             # 一动就发（每 64 毫秒看一次）；没动也隔一会儿补一次，新出来的一行才有位置
-            if info is not None and (shown is None or abs(info.pan - shown[0]) >= PAN_STEP
-                                     or info.dist != shown[1]
-                                     or now - self._spatial_at >= SPATIAL_REPEAT_S):
+            if mark and info is not None and (shown is None or abs(info.pan - shown[0]) >= PAN_STEP
+                                              or info.dist != shown[1]
+                                              or now - self._spatial_at >= SPATIAL_REPEAT_S):
                 if shown is not None and abs(info.pan - shown[0]) < PAN_STEP:
                     info = replace(info, pan=shown[0])      # 小晃动不算：还报原来的位置
                 self._spatial_at, self._spatial_shown = now, (info.pan, info.dist)
@@ -284,6 +289,8 @@ class SpeakerMixin(EngineBase):
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
         self._emit_final_spatial(extra)
+        if self.settings().spatial_read_name:
+            self._names.finish(int(extra.get("meta", {}).get("line", 0) or 0), text)
         if not text:
             return
         self.mark_overlap(text, audio, extra.get("meta", {}).get("line", 0))
@@ -306,36 +313,16 @@ class SpeakerMixin(EngineBase):
                                       "db": round(info.level_db, 1),
                                       "line": int(extra.get("meta", {}).get("line", 0) or 0),
                                       "final": True})
-        if getattr(s, "spatial_read_name", False) and info.dist != "far":
-            self._guess_name_async(info.pan, int(extra.get("meta", {}).get("line", 0) or 0))
 
-    def _guess_name_async(self, pan: float, line: int) -> None:
-        """试验：按声音方向去屏幕上认名牌。OCR 要几百毫秒，放后台线程，认不出就什么都不发。"""
-        if self._ocr_engine is None or getattr(self, "_name_busy", False):
-            return                                  # 没装 / 没加载图像识别，或上一次还没认完
-        try:
-            roster = list(self.journal.roster.room().players)
-        except Exception:  # noqa: BLE001
-            roster = []
-        if not roster:
-            return
-        self._name_busy = True
-
-        def work() -> None:
-            try:
-                from ..screen import grab
-                from ..vision_name import NameReader
-
-                reader = NameReader(lambda: self._ocr_engine, grab)
-                name = reader.identify(pan, roster)
-                if name:
-                    self.emit("speaker_name_guess", {"name": name, "line": line})
-            except Exception as exc:  # noqa: BLE001
-                log.info("认名牌失败：%s", exc)
-            finally:
-                self._name_busy = False
-
-        threading.Thread(target=work, name="name-reader", daemon=True).start()
+    def _name_engine(self) -> Any:
+        """认名牌用的图像识别：第一次用时加载；没下载就说一声，这次开着期间不再试。"""
+        if self._ocr_engine is None and not self._name_failed:
+            result = self.load_ocr_models()
+            if not result.get("ok"):
+                self._name_failed = True
+                self.emit("error", {"message": str(result.get("error") or ""),
+                                    "channel": "speaker"})
+        return self._ocr_engine
 
     def _start_live_speaker(self, s: Any, rolling: Any) -> None:
         """边说边认人：开了说话人识别、字幕又在滚动时，先猜是谁、盯着中途换人。"""

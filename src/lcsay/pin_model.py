@@ -108,6 +108,10 @@ class Row:
     #: 说话人标记（认出来才有）与它的颜色
     speaker: str = ""
     speaker_color: str = ""
+    #: 声纹认出来的、有名字的人（「声音 1」这种编号不算）
+    named: bool = False
+    #: 现在挂的名字是看名牌认出来的
+    tagged: bool = False
     #: 对应的会话历史句号（没记历史就是 0）。认人结果按它找行
     line: int = 0
     #: 实时字幕里还在猜的那一段（接在 src 后面，画成淡色）；定稿后清空

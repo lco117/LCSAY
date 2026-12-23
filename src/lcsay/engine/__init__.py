@@ -51,6 +51,7 @@ from ..spatial import SpatialTracker
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
+from ..vision_name import NameWatch
 from ._common import (
     AUTO_DUTY,
     AUTO_STEP_MS,
@@ -221,7 +222,9 @@ class Engine(
         self._speaker_gate = MicGate()
         self._far_gate = MicGate()
         self._spatial = SpatialTracker()
-        self._name_busy = False
+        self._names = NameWatch(self._name_engine, lambda: self.journal.roster.room().players,
+                                self.emit)
+        self._name_failed = False
         self._spatial_vad: Any = None            # SileroVadModel；False = 模型打不开
         self._spatial_at = 0.0                  # 上一次发实时方位的时刻
         self._spatial_shown = None              # 上一次发的 (声像, 远近)

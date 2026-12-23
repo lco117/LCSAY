@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from ..ocr import OcrEngine, OcrWatcher
     from ..plugins import PluginHost
     from ..vad import SileroVadModel, StreamSegmenter
+    from ..vision_name import NameWatch
     from .caption import CaptionService
 
 
@@ -108,7 +109,8 @@ class EngineBase:
     _spatial: SpatialTracker
     _spatial_at: float
     _spatial_shown: tuple[float, str] | None
-    _name_busy: bool
+    _names: NameWatch
+    _name_failed: bool
     _spatial_vad: Any
     speaker_rms: float
     level: float
@@ -161,6 +163,8 @@ class EngineBase:
         def load(self, warmup: bool=True) -> dict: ...
 
         def end_speaker(self) -> dict: ...
+
+        def load_ocr_models(self) -> dict: ...
 
         def ensure_local_model(self) -> None: ...
 

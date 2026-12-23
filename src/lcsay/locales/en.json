@@ -2261,5 +2261,6 @@
   "声音太远就不识别（省算力，少认碎话）": "Skip recognition when the voice is too far (saves CPU, fewer junk lines)",
   "「远」的电平线": "“Far” level line",
   "「近」的电平线": "“Near” level line",
-  "试验：按声音方向去屏幕上认名牌（需要 VRChat 窗口可见）": "Experimental: read the name tag on screen in the voice's direction (VRChat window must be visible)"
+  "看名牌标出是谁在说话（试验）": "Label who is speaking by reading name tags (experimental)",
+  "对方说话时隔一会儿截一张 VRChat 窗口，读出声音方向上的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。人在你背后时可能认错。截图不保存、不上传。": "While someone speaks, LCSAY takes a snapshot of the VRChat window now and then, reads the name tags in the direction of the voice, and labels the line only if a tag matches the room list from the VRChat log. When unsure, it adds no label. Download the image recognition model on the Screen translation page first and keep the room list on; the VRChat window must not be minimized. It may pick the wrong person when the speaker is behind you. Snapshots are not saved or uploaded."
 }

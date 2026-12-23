@@ -1,7 +1,6 @@
 import numpy as np
 
 from lcsay.spatial import FAR, MID, NEAR, SpatialTracker, arrow, classify, pan_of, stereo_split
-from lcsay.vision_name import Tag, match_name, pan_to_x, similarity
 
 
 def test_stereo_split_and_pan():
@@ -53,26 +52,6 @@ def test_tracker_counts_only_voice():
     t.commit(True)
     info = t.take()
     assert info is not None and info.pan == 1.0
-
-
-def test_pan_to_x():
-    assert abs(pan_to_x(0.0) - 0.5) < 1e-9
-    assert pan_to_x(0.3) > 0.5 > pan_to_x(-0.3)
-    assert pan_to_x(0.9) is None            # 偏出视野
-
-
-def test_match_name_prefers_roster_and_position():
-    roster = ["Alice", "Bob"]
-    tags = [Tag(0.2, "Alice"), Tag(0.8, "Bob"), Tag(0.82, "EXIT")]
-    assert match_name(tags, roster, 0.8) == "Bob"
-    assert match_name(tags, roster, 0.2) == "Alice"
-    assert match_name(tags, roster, 0.5) == ""          # 两边都太远
-    assert match_name([Tag(0.5, "EXIT")], roster, 0.5) == ""
-    assert similarity("Alic", "Alice") >= 0.8           # 被截断的名牌
-
-
-def test_match_name_empty_roster():
-    assert match_name([Tag(0.5, "Alice")], [], 0.5) == ""
 
 
 def _talk(tracker, pan, seconds, level=0.1):

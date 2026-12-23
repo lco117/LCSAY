@@ -702,12 +702,12 @@ class Settings:
     # 扬声器通道的音量阈值：低于它的声音当静音（挡背景音乐、底噪）。-100 = 不过滤，同麦克风。
     speaker_gate_db: int = -100
     # 空间音频：VRChat 的混音带左右声像和距离衰减。开了之后字幕跟着声音左右挪（VR 里仍画 ◀ ▶），
-    # 远处的声音可以直接不识别；读名字是再往前一步（对着屏幕认说话人的名牌，见 vision_name.py）
+    # 远处的声音可以直接不识别；读名字是对着画面认说话人的名牌（见 vision_name.py），不依赖前两项
     spatial_mark: bool = False
     spatial_far_skip: bool = False         # 声音太远（电平低于「远」线）就不识别
     spatial_far_db: int = -46              # 「远」线（dBFS）：低于它算远
     spatial_near_db: int = -32             # 「近」线：高于它算近
-    spatial_read_name: bool = False        # 试验：按声音方向去屏幕上认名牌
+    spatial_read_name: bool = False        # 试验：说话时看 VRChat 画面里的名牌，标出是谁
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
     # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）

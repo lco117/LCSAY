@@ -2261,5 +2261,6 @@
   "声音太远就不识别（省算力，少认碎话）": "Zu weit entfernte Stimmen nicht erkennen (spart Rechenleistung, weniger Satzfetzen)",
   "「远」的电平线": "Pegelgrenze für „fern“",
   "「近」的电平线": "Pegelgrenze für „nah“",
-  "试验：按声音方向去屏幕上认名牌（需要 VRChat 窗口可见）": "Experimentell: Namensschild in Richtung der Stimme vom Bildschirm lesen (VRChat-Fenster muss sichtbar sein)"
+  "看名牌标出是谁在说话（试验）": "Namensschilder lesen und anzeigen, wer spricht (experimentell)",
+  "对方说话时隔一会儿截一张 VRChat 窗口，读出声音方向上的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。人在你背后时可能认错。截图不保存、不上传。": "Während jemand spricht, wird ab und zu das VRChat-Fenster aufgenommen und das Namensschild in Richtung der Stimme gelesen. Ein Name erscheint nur, wenn er zur Raumliste aus dem VRChat-Log passt; im Zweifel bleibt er weg. Lade vorher auf der Seite für Bildschirmübersetzung das Bilderkennungsmodell herunter und lass die Raumliste an; das VRChat-Fenster darf nicht minimiert sein. Steht die Person hinter dir, kann der Name falsch sein. Aufnahmen werden weder gespeichert noch hochgeladen."
 }
