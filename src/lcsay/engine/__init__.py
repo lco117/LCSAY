@@ -172,7 +172,7 @@ class Engine(
             services=PluginServices(self))
         self._history = HistoryLog()
         #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
-        self.journal = Journal(settings_provider, emit=self.emit, transcribe=self._redecode)
+        self.journal = Journal(settings_provider, emit=self._on_journal, transcribe=self._redecode)
         self.player = Player()
         # 非麦克风通道的出口（屏幕固定窗口等）。界面启动时往这里注册，
         # 引擎只负责把译文交过来，不知道它长什么样。

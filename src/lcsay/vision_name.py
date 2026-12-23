@@ -51,7 +51,13 @@ MIN_MATCH = 0.7
 #: 有人亮着的图还要占到看过的这么大比例，免得别人咳一声就算他说的
 MIN_SCORE, MARGIN, MIN_SEEN = 0.4, 1.5, 0.3
 #: 开口这么久后截第一张；之后至少隔这么久，识别慢的机器隔得更久；一句最多截几张
-FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.6, 4.0, 15
+FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.8, 4.0, 8
+#: 一句里看过这么多张以后，隔这么久才再看一张
+SETTLED_SHOTS, SETTLED_S = 3, 2.0
+#: 声纹和名字对上过这么多句，才信「这个声音就是这个人」；信了以后隔这么久才核对一眼
+TRUST_LINES, RECHECK_S = 2, 20.0
+#: 有信得过的声音时，先等声纹认这么久（它要听满 1.2 秒），认出来就不用看画面
+WAIT_VOICE_S = 1.6
 #: 安静这么久后再看一眼：没人说话还亮着的，是开着麦的杂音，之后这么久里他的分打折
 QUIET_S, NOISY_S, NOISY_WEIGHT = 0.8, 30.0, 0.35
 
@@ -224,6 +230,8 @@ class _Sentence:
     lit: int = 0                                # 其中有几张有人亮着
     scores: dict[str, float] = field(default_factory=dict)
     closed: tuple[int, str] | None = None       # 说完了：（句号, 原文）
+    person: int = 0                             # 声纹认出是第几号人（0 = 还没认出）
+    doubt: bool = False                         # 名牌和这个声音以前的名字对不上：接着看清楚
 
     def winner(self) -> str:
         ranked = sorted(self.scores.items(), key=lambda item: -item[1])
@@ -236,11 +244,24 @@ class _Sentence:
         return name if sure else ""
 
 
+@dataclass
+class _Voice:
+    """一个声音对应的名牌。"""
+
+    name: str
+    lines: int = 1                              # 有几句对得上
+    checked: float = 0.0                        # 上次看名牌核对的时刻
+
+
 class NameWatch:
     """对方说话时隔一会儿看一眼名牌。`hear` 由采集线程一直喊，重活都在后台线程里。
 
     `emit` 收到 `speaker_name_guess`：说话中途的猜测 `final` 为假；说完给一次最终结果，
     名字为空表示拿不准。
+
+    声纹也在认人时用它省事：同一个声音有两句都对上同一块名牌后，再听到这个声音就直接用
+    那个名字，不看画面，只隔一阵核对一眼。核对时亮着的是别人，这一句就重新看清楚，
+    以名牌为准，这个声音也从头记。
     """
 
     def __init__(self, engine: Callable[[], Any], roster: Callable[[], Sequence[str]],
@@ -251,6 +272,9 @@ class NameWatch:
         self._grab, self._clock = grab, clock
         self._reader = LitReader(clock)
         self._lock = threading.Lock()
+        self._voices: dict[int, _Voice] = {}
+        self._unnamed: tuple[int, str] | None = None    # 太短、没来得及认的上一句
+        self.looks = 0                                  # 一共看了几次画面
         self.reset()
 
     def reset(self) -> None:
@@ -269,12 +293,45 @@ class NameWatch:
             self._pan, self._voice_at = pan, now
             if sentence.began is None:
                 sentence.began = now
-            if (self._working is not None or now < self._next
-                    or now - sentence.began < FIRST_S or sentence.shots >= MAX_SHOTS):
+            if (self._working is not None or now < self._next or sentence.shots >= MAX_SHOTS
+                    or now - sentence.began < self._first_wait(sentence, now)):
                 return
             self._working = sentence
         threading.Thread(target=self._look, args=(sentence,), name="name-tags",
                          daemon=True).start()
+
+    def _first_wait(self, sentence: _Sentence, now: float) -> float:
+        """这一句开口多久以后才看画面。声音认得、最近又核对过的，不用看。"""
+        voice = self._trusted(sentence.person)
+        if voice is not None and not sentence.doubt:
+            return FIRST_S if now - voice.checked >= RECHECK_S else float("inf")
+        if not sentence.person and any(self._trusted(one) for one in self._voices):
+            return WAIT_VOICE_S
+        return FIRST_S
+
+    def _trusted(self, person: int) -> _Voice | None:
+        voice = self._voices.get(person)
+        return voice if voice is not None and voice.lines >= TRUST_LINES else None
+
+    def voice(self, person: int) -> None:
+        """声纹认出这会儿说话的是第几号人；0 = 换人了，还不知道是谁。"""
+        with self._lock:
+            sentence = self._now
+            sentence.person, sentence.doubt = person, False
+            voice = self._trusted(person)
+        if voice is not None:
+            self._emit("speaker_name_guess", {"name": voice.name, "line": 0, "src": "",
+                                              "final": False})
+
+    def label(self, line: int, src: str, person: int) -> None:
+        """定稿后声纹才认出是谁：句子太短、当时没认出名字的，这时补上。"""
+        with self._lock:
+            voice = self._trusted(person)
+            if voice is None or self._unnamed != (line, src):
+                return
+            self._unnamed = None
+        self._emit("speaker_name_guess", {"name": voice.name, "line": line, "src": src,
+                                          "final": True})
 
     def quiet(self) -> None:
         """这会儿没人说话。安静够久就看一眼谁的框还亮着。"""
@@ -308,7 +365,9 @@ class NameWatch:
                 return                          # 中途停了通道
             self._working = None
             now = self._clock()
-            self._next = max(began + EVERY_S, now + REST * (now - began))
+            every = EVERY_S if sentence.shots + 1 < SETTLED_SHOTS else SETTLED_S
+            self._next = max(began + every, now + REST * (now - began))
+            self.looks += 1
             if idle:
                 if found is not None:
                     self._noisy = dict.fromkeys(found, now + NOISY_S)
@@ -320,12 +379,22 @@ class NameWatch:
                     if self._noisy.get(name, 0.0) > now:
                         score *= NOISY_WEIGHT
                     sentence.scores[name] = sentence.scores.get(name, 0.0) + score
+                voice = self._trusted(sentence.person)
+                if voice is not None and not sentence.doubt:
+                    # 核对：他自己的牌子亮着、或者谁都没亮（在画面外），都算没问题
+                    if found and voice.name not in found:
+                        sentence.doubt = True
+                    else:
+                        voice.checked = now
         self._report(sentence)
 
     def _report(self, sentence: _Sentence) -> None:
-        if not sentence.shots:
+        name = self._name_of(sentence)
+        if sentence.closed is not None and not name:
+            with self._lock:
+                self._unnamed = sentence.closed
+        if not sentence.shots and not name:
             return
-        name = sentence.winner()
         if sentence.closed is None:
             if name:
                 self._emit("speaker_name_guess", {"name": name, "line": 0, "src": "",
@@ -333,6 +402,22 @@ class NameWatch:
             return
         line, src = sentence.closed
         self._emit("speaker_name_guess", {"name": name, "line": line, "src": src, "final": True})
+
+    def _name_of(self, sentence: _Sentence) -> str:
+        """这一句是谁：声音信得过就用它的名字，否则看名牌；说完时顺便记住声音和名字的对应。"""
+        with self._lock:
+            voice = self._trusted(sentence.person)
+            if voice is not None and not sentence.doubt:
+                return voice.name
+            name = sentence.winner()
+            if sentence.closed is not None and name and sentence.person:
+                known = self._voices.get(sentence.person)
+                if known is not None and known.name == name:
+                    known.lines += 1
+                    known.checked = self._clock()
+                else:                               # 头一回，或者和以前的不是一个人：从头记
+                    self._voices[sentence.person] = _Voice(name, checked=self._clock())
+            return name
 
     def _read(self) -> dict[str, float] | None:
         """看一眼：各人得分。没法看（不在房间、没有窗口、声音在画面外）返回 None。"""

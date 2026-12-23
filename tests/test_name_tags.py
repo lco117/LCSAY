@@ -157,6 +157,57 @@ def test_an_open_mic_that_glows_in_silence_counts_less():
     assert out[-1]["name"] == "Bobby"
 
 
+def test_a_known_voice_needs_no_look_until_the_next_check():
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    for line in (1, 2):                             # 两句都对上了：以后信这个声音
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+        plates[0] = (800, 0, None)                  # 不说话时牌子就灭了
+        say(None, 1)
+        plates[0] = (800, 0, CYAN)
+    looked = watch.looks
+    say(0.0, 1.2)
+    watch.voice(5)
+    assert out[-1] == {"name": "Alice", "line": 0, "src": "", "final": False}
+    say(0.0, 2)
+    watch.finish(3, "三")
+    assert out[-1]["name"] == "Alice" and out[-1]["final"]
+    assert watch.looks == looked                    # 一眼都没看
+
+
+def test_a_known_voice_under_another_lit_tag_is_looked_at_again():
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+    plates[0] = (800, 1, None)
+    say(None, 25)
+    plates[0] = (800, 1, CYAN)                      # 同一个声音，亮的却是 Bobby
+    watch.voice(5)
+    say(0.0, 3)
+    watch.finish(3, "三")
+    assert out[-1]["name"] == "Bobby"               # 以名牌为准
+
+
+def test_a_short_line_is_named_once_the_voice_is_known():
+    watch, say, out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+    say(0.0, 0.5)                                   # 太短：没看画面，声纹也还没认出
+    watch.finish(3, "嗯")
+    before = len(out)
+    watch.label(3, "嗯", 9)                         # 不认识的声音不补
+    assert len(out) == before
+    watch.label(3, "嗯", 5)
+    assert out[-1] == {"name": "Alice", "line": 3, "src": "嗯", "final": True}
+
+
 def test_no_roster_or_no_window_never_looks():
     for roster, grab in (((), lambda: _frame((800, 0, CYAN))), (("Alice",), lambda: None)):
         watch, say, out = _watch(_Reader("Alice"), grab, roster)

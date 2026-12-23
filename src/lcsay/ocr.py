@@ -508,6 +508,8 @@ class OcrEngine:
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = max(1, int(threads)) if threads else default_threads()
+        if threads:                 # 指定了线程数 = 在后台跑：算完马上让出 CPU，别空转等活
+            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         # 内存池会按见过的最大画面攒着不还（实测几百 MB）；关掉后识别耗时没有差别
         options.enable_cpu_mem_arena = False
         use = providers or ["CPUExecutionProvider"]
