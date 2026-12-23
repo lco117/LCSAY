@@ -28,6 +28,7 @@ PAD_X, PAD_Y, GAP = 14, 6, 6
 HEAD_GAP = 8                   # 时间 / 说话人和正文之间
 SIDE = 4                       # 左对齐时离画布左边多远
 SPEAKER_COLOR = "#9fd0ff"      # 认出了人但没分到颜色时
+WAITING = "…"                  # 译文还没到时占着大字那一行
 
 
 @dataclass(frozen=True)
@@ -42,6 +43,7 @@ class Entry:
     # 下面两个只给动画用，不参与比较：这一句是谁（窗口里的行号），还在不在实时更新
     key: int = field(default=0, compare=False)
     live: bool = field(default=False, compare=False)
+    waiting: bool = False      # 译文还没到：大字那一行先占着，画个淡色的省略号
 
 
 @dataclass(frozen=True)
@@ -150,8 +152,10 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
         if entry.extra or extra_guess:
             rows += _lines(entry.extra, extra_guess, small, text_room, style.source_color)
         tint = entry.color if style.color_by_speaker and entry.color else style.text_color
-        if entry.text or text_guess:           # 只有原文（还在等译文）时不留一行空的大字
+        if entry.text or text_guess:
             rows += _lines(entry.text, text_guess, big, text_room, tint)
+        elif entry.waiting:                    # 译文来了填进这一行，整块不会突然长高一截
+            rows += _lines("", WAITING, big, text_room, tint)
         text_w = max((_width(f, t) for t, f, _c, _s in rows), default=0.0)
         tall = sum(QFontMetricsF(f).height() for _t, f, _c, _s in rows) + 2 * PAD_Y
         if floors and entry.live and entry.key in floors:

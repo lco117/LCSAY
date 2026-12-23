@@ -72,6 +72,7 @@ class SubtitleStore(QObject):
         self._said: dict[int, float] = {}       # 这句说完（原文定稿）的时刻
         self._done: dict[int, float] = {}       # 译文定下来的时刻
         self._gone: set[int] = set()            # 已经消失的，不再回来
+        self._sources: set[int] = set()         # 原文行（不算没配上对、单独成行的译文）
         self.feed.rowsInserted.connect(lambda _p, first, last: self._touch(first, last))
         self.feed.dataChanged.connect(lambda top, bottom, *_a: self._touch(top.row(), bottom.row()))
 
@@ -79,6 +80,8 @@ class SubtitleStore(QObject):
         now = self.clock()
         for row in self.feed.rows[first:last + 1]:
             self._seen[row.uid] = now
+            if row.pairable:
+                self._sources.add(row.uid)
             if not row.kind.startswith("live"):
                 self._said.setdefault(row.uid, now)
             self._settle(row, now)
@@ -104,6 +107,8 @@ class SubtitleStore(QObject):
         """现在该显示的句子，旧的在前，最多 `lines` 句。
 
         不显示译文时原文就是正文，也不等译文：说完就开始计时。
+        原文译文都显示时，大字只留给译文：还没到就先占着那一行（`Entry.waiting`），
+        没翻出来就只有小字原文。
         """
         now = self.clock()
         out: list[Entry] = []
@@ -123,6 +128,7 @@ class SubtitleStore(QObject):
                 self._gone.add(row.uid)
                 continue
             live = row.kind.startswith("live")
+            waiting = False
             guess = ""                          # 实时字幕里还在猜的那段：淡色接在确定部分后面
             if live:
                 src, guess = ("", src) if row.kind == "live-dim" else (src, row.guess)
@@ -133,8 +139,10 @@ class SubtitleStore(QObject):
                 guess = guess if show_source else ""
             elif show_source or (not live and (
                     not row.pairable or now - self._seen.get(row.uid, now) > WAIT_SOURCE_S)):
-                if live and show_source:        # 还没有译文：原文照「原文」的样子画（小、淡色），
-                    text, extra, where = "", src, "extra"   # 译文来了再出大字，不在中途换样
+                if show_source and row.uid in self._sources:
+                    # 还没有译文：原文照「原文」的样子画（小、淡色），大字那一行先占着。
+                    # 原文画成大字会被当成译文；不占着，译文一来又从一行突然跳成两行
+                    text, extra, where, waiting = "", src, "extra", ready is None
                 else:
                     text, extra, where = src, "", "text"
             else:
@@ -148,7 +156,7 @@ class SubtitleStore(QObject):
                 out.append(Entry(text, extra, name, row.speaker_color,
                                  stamp(row.ts) if show_time else "", guess,
                                  where if guess else "", row.uid,
-                                 live or (row.draft and show_translation)))
+                                 live or (row.draft and show_translation), waiting))
         return out[-max(1, lines):]
 
     def clear(self) -> None:
@@ -157,6 +165,7 @@ class SubtitleStore(QObject):
         self._said.clear()
         self._done.clear()
         self._gone.clear()
+        self._sources.clear()
 
 
 def preview_entries(count: int, show_source: bool, show_time: bool, now: float = 0.0,

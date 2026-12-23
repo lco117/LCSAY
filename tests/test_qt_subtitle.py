@@ -111,6 +111,68 @@ def test_source_only_never_shows_the_translation_nor_waits_for_it():
     assert shown() == []
 
 
+def lines_of(store):
+    """双语显示时每一句的 (大字, 小字, 大字那一行是不是空着等译文)。"""
+    return [(e.text, e.extra, e.waiting) for e in store.entries(True, 3, 6)]
+
+
+def test_source_stays_small_until_the_translation_arrives():
+    """刚说完、译文还没回来时原文不能画成大字：会被当成译文，译文一到又从一行跳成两行。"""
+    store = SubtitleStore(Clock())
+    store.feed.update_caption("好像是", "十三岁")
+    assert lines_of(store) == [("", "好像是", True)]
+    store.feed.finish_caption("好像是十三岁的小孩。")
+    assert lines_of(store) == [("", "好像是十三岁的小孩。", True)]
+    store.feed.set_translation("It was a 13-year-old.", {"src": "好像是十三岁的小孩。"})
+    assert lines_of(store) == [("It was a 13-year-old.", "好像是十三岁的小孩。", False)]
+
+
+def test_a_translation_that_repeats_the_source_is_still_shown():
+    """对方说的本来就是目标语言，译文和原文一样：也得写出来，否则看着像一直没翻好。"""
+    store = SubtitleStore(Clock())
+    say(store, "什么瓜？说来听听。", "什么瓜？说来听听。")
+    assert lines_of(store) == [("什么瓜？说来听听。", "什么瓜？说来听听。", False)]
+
+
+def test_a_failed_translation_stops_waiting_and_leaves_the_small_source():
+    store = SubtitleStore(Clock())
+    say(store, "hello")
+    assert lines_of(store) == [("", "hello", True)]
+    store.feed.set_translation("hello", {"src": "hello", "untranslated": True})
+    assert lines_of(store) == [("", "hello", False)]
+
+
+def test_the_clock_starts_with_the_whole_translation_not_the_draft():
+    """停留时间从整句的译文出来才开始算：半句译文、说完都不算。"""
+    clock = Clock()
+    store = SubtitleStore(clock)
+    store.feed.update_caption("什么瓜", "")
+    store.feed.draft_translation("What gossip")
+    clock.now += 5
+    store.feed.finish_caption("什么瓜？说来听听。")
+    clock.now += 5                                  # 译文回来得慢，这一句也得等着
+    assert lines_of(store) == [("What gossip", "什么瓜？说来听听。", False)]
+    store.feed.set_translation("什么瓜？说来听听。", {"src": "什么瓜？说来听听。"})
+    clock.now += 5.9
+    assert lines_of(store) == [("什么瓜？说来听听。", "什么瓜？说来听听。", False)]
+    clock.now += 0.2
+    assert lines_of(store) == []
+
+
+def test_translation_without_a_source_line_is_still_large():
+    store = SubtitleStore(Clock())
+    store.feed.set_translation("你好", {"src": "hello"})
+    assert lines_of(store) == [("你好", "", False)]
+
+
+def test_the_block_does_not_grow_when_the_translation_arrives(qtbot):
+    before = [Entry("", "谁呀？谁呀？", key=1, waiting=True)]
+    after = [Entry("谁呀？谁呀？", "谁呀？谁呀？", key=1)]
+    assert height_for(before, 600, SubtitleStyle()) == height_for(after, 600, SubtitleStyle())
+    alone = [Entry("", "谁呀？谁呀？", key=1)]
+    assert height_for(alone, 600, SubtitleStyle()) < height_for(before, 600, SubtitleStyle())
+
+
 def test_long_text_wraps_taller(qtbot):
     short = height_for([Entry("短")], 600, SubtitleStyle())
     assert height_for([Entry("很长的一句话" * 20)], 600, SubtitleStyle()) > short
