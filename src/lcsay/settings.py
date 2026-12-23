@@ -715,6 +715,8 @@ class Settings:
     speaker_turn_wait_s: float = 1.5      # 判为没说完时，最多等到静音这么久
     # 一句里混了几个人的声音（插话、抢话）就标「多人」，见 overlap
     speaker_overlap_mark: bool = True
+    # 试验：几个人叠着说时按声音方向分开、各识别成一句，见 voice_split
+    speaker_split_voices: bool = False
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16

@@ -415,6 +415,8 @@ class LoopbackStream:
         self._filler_thread: threading.Thread | None = None
         #: 下混之前量一遍左右声道（空间音频用）；由引擎在 start() 前挂上，没挂就不量
         self.spatial = None
+        #: 另存一份左右声道（按方向分人用），见 voice_split.StereoTap；没挂就不存
+        self.tap = None
 
         if self.backend == "wasapi":
             self._open_wasapi()
@@ -471,6 +473,8 @@ class LoopbackStream:
             self.error = str(exc)
 
     def _measure(self, raw: np.ndarray) -> None:
+        if self.tap is not None:
+            self.tap.feed(raw, self.channels, self.native_sr)
         tracker = self.spatial
         if tracker is None:
             return

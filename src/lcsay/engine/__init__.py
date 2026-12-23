@@ -47,11 +47,12 @@ from ..playback import Player
 from ..plugin_services import PluginServices
 from ..plugins import PluginHost
 from ..router import ChannelRouter
-from ..spatial import SpatialTracker
+from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
 from ..vision_name import NameWatch
+from ..voice_split import StereoTap
 from ._common import (
     AUTO_DUTY,
     AUTO_STEP_MS,
@@ -201,6 +202,9 @@ class Engine(
         self._speaker_rolling: RollingStreamASR | None = None
         self._live_speaker: LiveSpeaker | None = None
         self._overlap = OverlapWatch(self.emit)
+        self._crowd = None                      # 分人时已经看出这一句是不是几个人
+        self._stereo = StereoTap()
+        self._spatial_last = SpatialInfo(0.0, NEAR_DB, NEAR)
         self._speaker_phase = "idle"
         self._speaker_device = ""
         self._speaker_watch = None

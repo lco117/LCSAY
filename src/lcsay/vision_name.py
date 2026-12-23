@@ -230,6 +230,10 @@ class _Sentence:
     lit: int = 0                                # 其中有几张有人亮着
     scores: dict[str, float] = field(default_factory=dict)
     closed: tuple[int, str] | None = None       # 说完了：（句号, 原文）
+    #: 每张图里亮着的牌子：(牌子, 画面宽高比, 其中是开麦杂音的人)。几个人同时说话时分头认
+    seen: list[tuple[list[Tag], float, set[str]]] = field(default_factory=list)
+    #: 几个人同时说话、按方向分开的各句：(句号, 原文, 声像)
+    parts: list[tuple[int, str, float]] = field(default_factory=list)
     person: int = 0                             # 声纹认出是第几号人（0 = 还没认出）
     doubt: bool = False                         # 名牌和这个声音以前的名字对不上：接着看清楚
 
@@ -273,6 +277,7 @@ class NameWatch:
         self._reader = LitReader(clock)
         self._lock = threading.Lock()
         self._voices: dict[int, _Voice] = {}
+        self._tags: tuple[list[Tag], float] = ([], 1.0)     # 最近一张图里亮着的牌子
         self._unnamed: tuple[int, str] | None = None    # 太短、没来得及认的上一句
         self.looks = 0                                  # 一共看了几次画面
         self.reset()
@@ -344,9 +349,16 @@ class NameWatch:
         threading.Thread(target=self._look, args=(idle, True), name="name-tags",
                          daemon=True).start()
 
-    def finish(self, line: int, src: str) -> None:
-        """一句说完。还有一张没认完就等它，认完再给结果。"""
+    def finish(self, line: int, src: str, pan: float | None = None, more: bool = False) -> None:
+        """一句说完。还有一张没认完就等它，认完再给结果。
+
+        几个人同时说话、按方向分开成几句时，每句带上自己的 `pan`；`more` = 后面还有一句。
+        """
         with self._lock:
+            if pan is not None:
+                self._now.parts.append((line, src, pan))
+                if more:
+                    return
             sentence, self._now = self._now, _Sentence()
             sentence.closed = (line, src)
             waiting = self._working is sentence
@@ -375,6 +387,9 @@ class NameWatch:
             if found is not None:
                 sentence.shots += 1
                 sentence.lit += bool(found)
+                tags, aspect = self._tags
+                sentence.seen.append((tags, aspect,
+                                      {name for name, at in self._noisy.items() if at > now}))
                 for name, score in found.items():
                     if self._noisy.get(name, 0.0) > now:
                         score *= NOISY_WEIGHT
@@ -388,7 +403,25 @@ class NameWatch:
                         voice.checked = now
         self._report(sentence)
 
+    def _report_parts(self, sentence: _Sentence) -> None:
+        """分开的几句各找自己方向上亮着的那块牌子。"""
+        roster = [name for name in self._roster() if name]
+        for line, src, pan in sentence.parts:
+            one = _Sentence(shots=sentence.shots)
+            for tags, aspect, noisy in sentence.seen:
+                want = pan_to_x(pan, aspect)
+                found = score_names(tags, roster, want) if want is not None else {}
+                one.lit += bool(found)
+                for name, score in found.items():
+                    one.scores[name] = (one.scores.get(name, 0.0)
+                                        + score * (NOISY_WEIGHT if name in noisy else 1.0))
+            self._emit("speaker_name_guess", {"name": one.winner(), "line": line, "src": src,
+                                              "final": True})
+
     def _report(self, sentence: _Sentence) -> None:
+        if sentence.closed is not None and sentence.parts:
+            self._report_parts(sentence)
+            return
         name = self._name_of(sentence)
         if sentence.closed is not None and not name:
             with self._lock:
@@ -432,4 +465,6 @@ class NameWatch:
         want = pan_to_x(self._pan, width / height)
         if want is None:
             return None
-        return score_names(self._reader.read(engine, frame, want), roster, want)
+        tags = self._reader.read(engine, frame, want)
+        self._tags = (tags, width / height)
+        return score_names(tags, roster, want)

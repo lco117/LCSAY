@@ -28,10 +28,11 @@ from ..partial import PartialTranslator
 from ..playback import Player
 from ..router import ChannelRouter
 from ..silence_trim import SilenceTrimmer
-from ..spatial import SpatialTracker
+from ..spatial import SpatialInfo, SpatialTracker
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
+from ..voice_split import StereoTap
 
 if TYPE_CHECKING:
     from ..audio_loop import DefaultDeviceWatcher, LoopbackStream
@@ -87,6 +88,9 @@ class EngineBase:
     _speaker_rolling: RollingStreamASR | None
     _live_speaker: LiveSpeaker | None
     _overlap: OverlapWatch
+    _crowd: bool | None
+    _stereo: StereoTap
+    _spatial_last: SpatialInfo
     _speaker_show: bool
     _speaker_phase: str
     _speaker_device: str

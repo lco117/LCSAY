@@ -91,5 +91,6 @@ class OverlapState(QLabel):
 
     def refresh(self) -> None:
         self.setText(state_text(self.model))
-        self.setVisible(bool(self.ctx.settings.speaker_overlap_mark)
+        s = self.ctx.settings
+        self.setVisible(bool(s.speaker_overlap_mark or s.speaker_split_voices)
                         and not self.model.installed())

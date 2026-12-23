@@ -28,6 +28,7 @@ import numpy as np
 from .audio import TARGET_SR, StreamResampler
 from .audio_loop import SilenceFiller, chunk_stream, downmix
 from .spatial import SpatialTracker, stereo_split
+from .voice_split import StereoTap
 
 log = logging.getLogger("audio_process")
 
@@ -408,6 +409,8 @@ class ProcessStream:
         self.attached = False                    # 现在有没有接上目标程序
         #: 下混之前量一遍左右声道（空间音频用）；由引擎在 start() 前挂上，没挂就不量
         self.spatial: SpatialTracker | None = None
+        #: 另存一份左右声道（按方向分人用）；没挂就不存
+        self.tap: StereoTap | None = None
         self._finder, self._capturer = finder, capturer
         self._res = StreamResampler(RATE, int(target_sr))
         self._buf = np.zeros(0, dtype=np.float32)
@@ -424,6 +427,8 @@ class ProcessStream:
                 self.on_chunk(chunk)
 
     def _measure(self, raw: np.ndarray) -> None:
+        if self.tap is not None:
+            self.tap.feed(raw, CHANNELS, RATE)
         if self.spatial is not None:
             self.spatial.feed(*stereo_split(raw, CHANNELS), raw.size / CHANNELS / RATE)
 

@@ -271,3 +271,14 @@ def test_real_names_beat_voice_numbers_but_not_known_voices():
     feed.set_speaker("你好", "小艾", "#fff", 5, named=True)
     feed.set_name_guess("Alice", 5, "你好", True)
     assert row.speaker == "小艾"
+
+
+def test_lines_said_at_the_same_time_each_take_the_tag_on_their_side():
+    watch, say, out = _watch(_Reader("Alice", "Bobby"),
+                             lambda: _frame((400, 0, CYAN), (1200, 1, CYAN)))
+    say(0.0, 2)
+    out.clear()
+    watch.finish(1, "左边说的", -0.35, more=True)
+    assert out == []
+    watch.finish(2, "右边说的", 0.35)
+    assert [(d["line"], d["name"]) for d in out] == [(1, "Alice"), (2, "Bobby")]
