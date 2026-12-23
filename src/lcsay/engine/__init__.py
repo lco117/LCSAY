@@ -51,6 +51,7 @@ from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
+from ..vad import SharedVad
 from ..vision_name import GameView, NameWatch
 from ..voice_split import StereoTap
 from ._common import (
@@ -174,6 +175,7 @@ class Engine(
         self._history = HistoryLog()
         #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
         self.journal = Journal(settings_provider, emit=self._on_journal, transcribe=self._redecode)
+        self.journal.make_vad = self._ensure_speaker_vad
         self.player = Player()
         # 非麦克风通道的出口（屏幕固定窗口等）。界面启动时往这里注册，
         # 引擎只负责把译文交过来，不知道它长什么样。
@@ -187,7 +189,7 @@ class Engine(
         self._loader_lock = threading.Lock()   # 同一时间只有一个线程在加载模型
         self._life_lock = threading.RLock()    # 开始 / 停止 / 卸载互斥
         self._last_audio_at = 0.0
-        self._speaker_vad = None
+        self._shared_vad: SharedVad | None = None
         self._stream: MicStream | None = None
         self._parts: list[np.ndarray] = []
         self._vad_model = None
@@ -232,7 +234,6 @@ class Engine(
         self._recorded: tuple[str, ...] | None = None   # 放录像时的名单
         self._name_failed = False
         self._name_ocr = None
-        self._spatial_vad: Any = None            # SileroVadModel；False = 模型打不开
         self._spatial_at = 0.0                  # 上一次发实时方位的时刻
         self._spatial_shown = None              # 上一次发的 (声像, 远近)
         self.speaker_rms = 0.0                  # 扬声器通道最近一块的电平，给界面的条用

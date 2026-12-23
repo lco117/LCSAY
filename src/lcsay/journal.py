@@ -22,7 +22,7 @@ from . import reidentify as relabel
 from . import speaker_models, speakers
 from .history_store import RATE, HistoryStore, history_dir, read_wav
 from .speakers import AssignResult, SpeakerBook, make_part
-from .vad import SileroVadModel, default_model_path, trim_silence
+from .vad import SileroVadModel, Vad, default_model_path, trim_silence
 from .voiceprint import STATUS_MULTI, WINDOW_MIN, VoiceModels
 from .vrchat_log import Room, VRChatRoster
 
@@ -52,7 +52,9 @@ class Journal:
         self._models_key = ""
         self._rebuilding = False
         self._warned_missing = False
-        self._vad: SileroVadModel | None = None
+        self._vad: Vad | None = None
+        #: 扬声器通道已经判过人声时，这里接着用它的结果；由引擎挂上
+        self.make_vad: Callable[[], Vad] = lambda: SileroVadModel(default_model_path())
         self._jobs: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
         self._closing = False
@@ -119,7 +121,8 @@ class Journal:
             try:
                 models = VoiceModels(speaker_models.embed_path(want),
                                      speaker_models.segmentation_path(),
-                                     window_min=WINDOW_MIN * self.embed_profile().window_scale)
+                                     window_min=WINDOW_MIN * self.embed_profile().window_scale,
+                                     vad=self.make_vad())
             except Exception as exc:  # noqa: BLE001
                 self._models_failed = True
                 log.warning("加载说话人识别模型失败：%s", exc)
@@ -354,7 +357,7 @@ class Journal:
 
     def _trim(self, pcm: np.ndarray) -> np.ndarray:
         if self._vad is None:
-            self._vad = SileroVadModel(default_model_path())
+            self._vad = self.make_vad()
         trimmed = trim_silence(self._vad, pcm)
         return trimmed if len(trimmed) >= RATE // 10 else pcm
 

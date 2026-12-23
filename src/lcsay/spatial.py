@@ -143,7 +143,7 @@ class SpatialTracker:
              side: float | None = None) -> None:
         """一个回调的左右 RMS、它的时长（各种采集方式一次给的长度不同）和左右之差的 RMS。"""
         with self._lock:
-            self._pending.append((left, right, seconds, left if side is None else side))
+            self._pending.append((left, right, seconds, max(left, right) if side is None else side))
 
     def commit(self, voiced: bool) -> None:
         """上次到现在量到的这些是不是人声：是才计入方位，不是就丢掉。"""

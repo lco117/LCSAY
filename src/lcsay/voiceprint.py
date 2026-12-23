@@ -16,7 +16,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .vad import BLOCK_SAMPLES, SileroVadModel, default_model_path
+from .vad import BLOCK_SAMPLES, SileroVadModel, Vad, default_model_path
 
 RATE = 16000
 
@@ -136,7 +136,8 @@ class VoiceModels:
     """三个 ONNX 会话。不是线程安全的：只在认人的工作线程里用。"""
 
     def __init__(self, embed_model: str | Path, segmentation_model: str | Path,
-                 threads: int = 1, window_min: float = WINDOW_MIN) -> None:
+                 threads: int = 1, window_min: float = WINDOW_MIN,
+                 vad: Vad | None = None) -> None:
         import onnxruntime as ort
 
         options = ort.SessionOptions()
@@ -145,7 +146,7 @@ class VoiceModels:
         providers = ["CPUExecutionProvider"]
         self._embed = ort.InferenceSession(str(embed_model), options, providers=providers)
         self._seg = ort.InferenceSession(str(segmentation_model), options, providers=providers)
-        self._vad = SileroVadModel(default_model_path())
+        self._vad: Vad = vad or SileroVadModel(default_model_path())
         self.window_min = window_min      # 句内窗口相似度的下限，随声纹模型的得分尺度变
         #: 最近一句的分段结果：先看是不是多人、是再切开，两步用的是同一份，不算两遍
         self._last: tuple[np.ndarray, list[tuple[np.ndarray, np.ndarray]]] | None = None
@@ -239,6 +240,7 @@ class VoiceModels:
                 break
             span = Span(start, stop, kind)
             if kind == "voice":
-                span.seconds, span.vec = self.piece(x[start:stop], loose)
+                whole = start - start % BLOCK_SAMPLES       # 从整块处切起，人声判断不用重算
+                span.seconds, span.vec = self.piece(x[whole:stop], loose)
             spans.append(span)
         return spans

@@ -20,6 +20,7 @@ class Journal:
     def __init__(self) -> None:
         self.speaker_lock = threading.Lock()
         self.store = types.SimpleNamespace(person=lambda pid: {"number": pid, "name": ""})
+        self.make_vad = lambda: types.SimpleNamespace(reset=lambda: None)
 
     def book(self):
         return types.SimpleNamespace(_candidates=lambda _session, _shown: {2: [VOICE]})

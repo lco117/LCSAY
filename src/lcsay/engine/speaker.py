@@ -14,7 +14,7 @@ from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
 from ..spatial import PAN_STEP
-from ..vad import BLOCK_SAMPLES, SileroVadModel, default_model_path
+from ..vad import BLOCK_SAMPLES, SharedVad, SileroVadModel, VadReader, default_model_path
 from ..vision_name import GAME
 from ..voice_split import Voice, split_voices
 from ..vrchat_log import everyone
@@ -44,6 +44,10 @@ class SpeakerMixin(EngineBase):
         self.ensure_local_model()
         from ..vad import StreamSegmenter, VadConfig
 
+        try:
+            self._ensure_speaker_vad()
+        except Exception as exc:  # noqa: BLE001
+            log.info("人声判定模型打不开：%s", exc)
         self._speaker_seg = None
         self._speaker_rolling = None
         # 边听边翻要有半句可翻：实时字幕关着也得走滚动识别
@@ -199,7 +203,7 @@ class SpeakerMixin(EngineBase):
                     chunk = np.zeros_like(chunk)    # 时间轴不变，下游当静音
             else:
                 self._speaker_gate.reset()
-            chunk = self._spatial_filter(chunk, rms)
+            chunk = self._spatial_filter(chunk, rms, self._hear(chunk))
         # 只听某个程序时本来就录不到自己放的声音，不用挖掉
         if (not self._speaker_only and chunk is not None
                 and (self.player.suppressing or self.tts.suppressing_speaker)):
@@ -230,7 +234,7 @@ class SpeakerMixin(EngineBase):
             except Exception as exc:  # noqa: BLE001
                 log.info("投递扬声器通道段失败：%s", exc)
 
-    def _spatial_filter(self, chunk: np.ndarray, rms: float) -> np.ndarray:
+    def _spatial_filter(self, chunk: np.ndarray, rms: float, voiced: bool) -> np.ndarray:
         """空间音频：太远的声音当静音；正在说话时随时告诉字幕现在声音在哪边。
 
         远近用左右声道合起来的电平（回环原始电平，不受上面音量阈值影响）判，
@@ -248,7 +252,7 @@ class SpeakerMixin(EngineBase):
         else:
             self._far_gate.reset()
         if mark or names:
-            self._spatial.commit(self._spatial_voiced(chunk))
+            self._spatial.commit(voiced)
             info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
             if names:
                 if info is not None:
@@ -269,21 +273,15 @@ class SpeakerMixin(EngineBase):
                                               "db": round(info.level_db, 1), "line": 0})
         return chunk
 
-    def _spatial_voiced(self, chunk: np.ndarray) -> bool:
-        """这一块里有没有人声。用单独一份 Silero（它带状态，不能和切句那份混用）；
+    def _hear(self, chunk: np.ndarray) -> bool:
+        """这一块里有没有人声。只在这里跑一遍模型，切句、认人那几处都来查结果。
         模型打不开时按「有」算，宁可箭头不够准也别没有。"""
-        vad = self._spatial_vad
-        if vad is None:
-            try:
-                vad = self._spatial_vad = SileroVadModel(default_model_path())
-            except Exception as exc:  # noqa: BLE001
-                log.info("空间音频的人声判定不可用：%s", exc)
-                vad = self._spatial_vad = False
-        if vad is False:
+        shared = self._shared_vad
+        if shared is None:
             return True
         best = 0.0
         for start in range(0, len(chunk) - BLOCK_SAMPLES + 1, BLOCK_SAMPLES):
-            best = max(best, vad.probability(chunk[start:start + BLOCK_SAMPLES]))
+            best = max(best, shared.hear(chunk[start:start + BLOCK_SAMPLES]))
         return best >= 0.5
 
     def _on_speaker_partial(self, stable: str, tentative: str) -> None:
@@ -471,10 +469,8 @@ class SpeakerMixin(EngineBase):
             log.warning("断句模型加载失败，扬声器通道只按静音断句：%s", exc)
             return None
 
-    def _ensure_speaker_vad(self):
-        """扬声器通道自己的一份 VAD：模型带循环状态，两条通道混喂会互相打断。"""
-        if self._speaker_vad is None:
-            from ..vad import SileroVadModel, default_model_path
-
-            self._speaker_vad = SileroVadModel(default_model_path())
-        return self._speaker_vad
+    def _ensure_speaker_vad(self) -> VadReader:
+        """扬声器通道判人声：各处拿到的都是采集线程判好的那一份（见 `SharedVad`）。"""
+        if self._shared_vad is None:
+            self._shared_vad = SharedVad(SileroVadModel(default_model_path()))
+        return VadReader(self._shared_vad)

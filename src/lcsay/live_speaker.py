@@ -20,7 +20,7 @@ from collections.abc import Callable
 import numpy as np
 
 from .speakers import score, thresholds
-from .vad import BLOCK_SAMPLES, SileroVadModel, default_model_path
+from .vad import BLOCK_SAMPLES
 from .voiceprint import RATE, SEG_WINDOW
 
 log = logging.getLogger("live.speaker")
@@ -37,7 +37,7 @@ SEG_MIN_RUN_S = 0.8         # 前后两个人各至少说了这么久才算
 SEG_GAP_S = 1.0             # 两人之间的空档（含抢话重叠）不超过这么久
 SEG_MIN_HEAD_S = 1.0        # 换人点前面至少有这么久，免得切出一个碎片
 TURN_CONFIRM = 2            # 连续几个窗口都不像才算真换人（挡掉一个字的怪声）
-MAX_BUFFER_S = 30.0         # 一句话最长缓存多久（超过就从头算）
+MAX_BUFFER = 30 * RATE // BLOCK_SAMPLES * BLOCK_SAMPLES     # 一句最长缓存约 30 秒，取整块
 VOICED = 0.5                # 人声概率阈值（同 `VoiceModels.voiced`）
 CANDIDATES_TTL_S = 4.0      # 可比对的人隔多久重新读一次
 
@@ -78,7 +78,8 @@ class LiveSpeaker:
         self._skip_until = 0.0
         self._seg_at = 0
         self._reset_state()
-        self._vad: SileroVadModel | None = None
+        #: 读的是采集线程已经判好的人声概率，不另跑模型
+        self._vad = journal.make_vad()
         self._cands: dict[int, list[np.ndarray]] = {}
         self._cands_at = 0.0
         self._thread = threading.Thread(target=self._run, name="live-speaker", daemon=True)
@@ -90,9 +91,8 @@ class LiveSpeaker:
             return
         with self._lock:
             self._buf = np.concatenate([self._buf, chunk.astype(np.float32, copy=False)])
-            limit = int(MAX_BUFFER_S * RATE)
-            if len(self._buf) > limit:              # 一直不断句：从头算，别越攒越大
-                self._buf = self._buf[-limit:]
+            if len(self._buf) > MAX_BUFFER:         # 一直不断句：从头算，别越攒越大
+                self._buf = self._buf[-MAX_BUFFER:]
                 self._dirty = True
             self._fed += len(chunk)
             self._total += len(chunk)
@@ -129,8 +129,7 @@ class LiveSpeaker:
     # ---------- 工作线程 ----------
     def _rewind_vad(self) -> None:
         """缓冲从头算时只清 VAD 的记忆：推理会话留着，别每句话重建一次。"""
-        if self._vad is not None:
-            self._vad.reset()
+        self._vad.reset()
 
     def _run(self) -> None:
         while not self._stop.is_set():
@@ -161,8 +160,6 @@ class LiveSpeaker:
         models = self._journal.models()
         if models is None:
             return
-        if self._vad is None:
-            self._vad = SileroVadModel(default_model_path())
         if self._seg_turn(models, buf, fed):
             return                                # 分段模型看出换人了：下一轮从新的一段算
         mask = self._mask(buf)
@@ -192,7 +189,6 @@ class LiveSpeaker:
 
     def _mask(self, buf: np.ndarray) -> np.ndarray:
         """逐采样点：是不是人声。只算新增的块，VAD 的状态接着往下走。"""
-        assert self._vad is not None
         total = len(buf) // BLOCK_SAMPLES
         for index in range(self._blocks_done, total):
             block = buf[index * BLOCK_SAMPLES:(index + 1) * BLOCK_SAMPLES]
@@ -278,6 +274,7 @@ class LiveSpeaker:
             if done:
                 # 马上会来一次「定稿」，别把新人的开头清掉
                 self._skip_until = time.monotonic() + 1.5
+            at -= at % BLOCK_SAMPLES                # 从整块处留起，人声判断不用重算
             self._buf = self._buf[at:]
             self._fed = len(self._buf)
             seg = self._seg_no + 1

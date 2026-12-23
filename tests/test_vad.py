@@ -8,9 +8,11 @@ import pytest
 from lcsay.vad import (
     BLOCK_SAMPLES,
     SAMPLE_RATE,
+    SharedVad,
     SileroVadModel,
     StreamSegmenter,
     VadConfig,
+    VadReader,
     default_model_path,
     trim_silence,
 )
@@ -22,6 +24,56 @@ def vad():
     if not path.is_file():
         pytest.skip("缺少内置 Silero VAD 模型")
     return SileroVadModel(path)
+
+
+class _Counting:
+    def __init__(self):
+        self.runs = self.resets = 0
+
+    def reset(self):
+        self.resets += 1
+
+    def probability(self, block):
+        self.runs += 1
+        return float(abs(block).max())
+
+
+def test_shared_vad_answers_from_what_was_already_heard(monkeypatch):
+    model, own = _Counting(), _Counting()
+    monkeypatch.setattr("lcsay.vad.SileroVadModel", lambda _path: own)
+    shared = SharedVad(model)
+    sound = np.random.default_rng(1).uniform(-0.5, 0.5, 8 * BLOCK_SAMPLES).astype(np.float32)
+    blocks = sound.reshape(-1, BLOCK_SAMPLES)
+    heard = [shared.hear(block) for block in blocks]
+    reader = VadReader(shared)
+    reader.reset()                                  # 别处从头数，不影响已经判好的
+    assert [reader.probability(block) for block in blocks[2:]] == heard[2:]
+    assert model.runs == 8 and own.runs == 0
+    reader.probability(sound[100:100 + BLOCK_SAMPLES])      # 没对齐的块：自己算
+    assert own.runs == 1
+    assert reader.probability(np.zeros(BLOCK_SAMPLES, dtype=np.float32)) == 0.0
+    assert own.runs == 1
+
+
+def test_shared_vad_forgets_the_oldest_and_skips_silence():
+    model = _Counting()
+    shared = SharedVad(model)
+    shared.KEEP = 3
+    blocks = [np.full(BLOCK_SAMPLES, 0.1 * (i + 1), dtype=np.float32) for i in range(5)]
+    for block in blocks:
+        shared.hear(block)
+    assert shared.recall(blocks[0]) is None and shared.recall(blocks[-1]) is not None
+    for _ in range(4):
+        assert shared.hear(np.zeros(BLOCK_SAMPLES, dtype=np.float32)) == 0.0
+    assert model.runs == 5 and model.resets == 1
+
+
+def test_trimmed_audio_keeps_the_block_grid():
+    sound = np.zeros(20 * BLOCK_SAMPLES, dtype=np.float32)
+    sound[8 * BLOCK_SAMPLES:12 * BLOCK_SAMPLES] = np.arange(4 * BLOCK_SAMPLES) + 1
+    trimmed = trim_silence(_Counting(), sound)
+    start = int(np.argmax(trimmed == 1.0))
+    assert start % BLOCK_SAMPLES == 0 and len(trimmed) % BLOCK_SAMPLES == 0
 
 
 def test_silence_probability_is_low(vad):

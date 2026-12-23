@@ -40,7 +40,7 @@ if TYPE_CHECKING:
     from ..local_engine import LocalEngine
     from ..ocr import OcrEngine, OcrWatcher
     from ..plugins import PluginHost
-    from ..vad import SileroVadModel, StreamSegmenter
+    from ..vad import SharedVad, SileroVadModel, StreamSegmenter
     from ..vision_name import NameWatch
     from .caption import CaptionService
 
@@ -77,7 +77,7 @@ class EngineBase:
     _loader_lock: threading.Lock
     _life_lock: threading.RLock
     _last_audio_at: float
-    _speaker_vad: SileroVadModel | None
+    _shared_vad: SharedVad | None
     _stream: MicStream | None
     _parts: list[np.ndarray]
     _vad_model: SileroVadModel | None
@@ -117,7 +117,6 @@ class EngineBase:
     _recorded: tuple[str, ...] | None
     _name_failed: bool
     _name_ocr: OcrEngine | None
-    _spatial_vad: Any
     speaker_rms: float
     level: float
     rms: float
