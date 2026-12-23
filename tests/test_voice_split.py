@@ -9,7 +9,7 @@ import numpy as np
 from lcsay.audio import StreamResampler
 from lcsay.audio_loop import chunk_stream, downmix
 from lcsay.stream_asr import RollingConfig, RollingStreamASR
-from lcsay.voice_split import StereoTap, Voice, split_voices
+from lcsay.voice_split import StereoTap, Voice, clearly_two, split_voices
 
 RATE = 16000
 
@@ -43,6 +43,14 @@ def test_two_directions_come_apart():
         own_heard = _placed(own, voice.pan, 5 if voice.pan < 0 else -5).mean(axis=1)
         assert _like(voice.audio, own_heard) > 0.85
         assert _like(voice.audio, other) < 0.3
+
+
+def test_only_loud_and_far_apart_voices_speak_for_themselves():
+    loud, soft = np.full(8000, 0.1, np.float32), np.full(8000, 0.01, np.float32)
+    assert clearly_two([Voice(-0.2, loud), Voice(0.1, loud)])
+    assert not clearly_two([Voice(-0.2, loud), Voice(0.1, soft)])
+    assert not clearly_two([Voice(0.0, loud), Voice(0.1, loud)])
+    assert not clearly_two([])
 
 
 def test_one_person_is_not_cut_in_half():

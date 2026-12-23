@@ -15,7 +15,7 @@ from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
 from ..vad import BLOCK_SAMPLES, SharedVad, SileroVadModel, VadReader, default_model_path
 from ..vision_name import DETECT_SIDE, GAME
-from ..voice_split import Voice, split_voices
+from ..voice_split import Voice, clearly_two, split_voices
 from ..vrchat_log import everyone
 from ._base import EngineBase
 from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
@@ -323,15 +323,20 @@ class SpeakerMixin(EngineBase):
         self.feed_sentence(text, stt_ms or None, channel="speaker", **extra)
 
     def _split_crowd(self, audio: np.ndarray) -> list[Voice]:
-        """这一句里有几个人叠着说，就按方向分开。先用小模型确认真有几个人，没有就不费这个劲。"""
+        """这一句里有几个人叠着说，就按方向分开。
+
+        小模型听得出是不是几个人，但两个人整段叠着时约有两成听漏；拆开以后两边都够响、
+        又在明显不同的方向，也算数。
+        """
         from .. import speaker_models
 
         if (not self.settings().speaker_split_voices or len(audio) < SPLIT_MIN_S * TARGET_SR
                 or not speaker_models.segmentation_installed()):
             return []
         self._crowd = self._overlap.check(audio)
-        stereo = self._stereo.stereo_of(audio) if self._crowd else None
-        return split_voices(stereo) if stereo is not None else []
+        stereo = self._stereo.stereo_of(audio)
+        voices = split_voices(stereo) if stereo is not None else []
+        return voices if self._crowd or clearly_two(voices) else []
 
     def _emit_final_spatial(self, extra: dict, pan: float | None = None) -> None:
         """一句定稿：把说完那会儿的方位发给字幕，并让下一句重新量。"""
