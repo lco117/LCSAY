@@ -15,6 +15,7 @@ from PySide6.QtWidgets import (
 
 from ...i18n import tr
 from ..forms import with_help
+from ..widgets.controls import keep_scrollbar
 from .common import ScrollBody, icon_button
 from .hub import Hub
 from .insights import VoiceDialog
@@ -60,6 +61,7 @@ class VoicesView(QWidget):
         body.addWidget(self.people)
         body.addStretch(1)
         scroll.setWidget(inner)
+        keep_scrollbar(scroll)
         column.addWidget(scroll, 1)
 
     def refresh(self) -> None:

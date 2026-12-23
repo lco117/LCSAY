@@ -29,6 +29,8 @@ class PeopleList(QWidget):
         self.column.setContentsMargins(0, 0, 0, 0)
         self.column.setSpacing(4)
         self.rows: dict[int, ClickFrame] = {}
+        self._head: QPushButton | None = None   # 「声纹样本」那一行标题
+        self._box: QWidget | None = None        # 展开后的样本
 
     def set_people(self, people: list[tuple[dict, str]], session: str = "") -> None:
         """`people`：[(人物, 副标题)]。"""
@@ -40,20 +42,25 @@ class PeopleList(QWidget):
 
     def _pick(self, pid: int) -> None:
         self.current = pid
-        self._render()
+        for number, frame in self.rows.items():
+            if frame.property("active") != (number == pid):
+                frame.setProperty("active", number == pid)
+                restyle(frame)
+        self._samples()
         self.selected.emit(pid)
 
     def _render(self) -> None:
         clear_layout(self.column)
         self.rows = {}
+        self._head = self._box = None
         for person, sub in self._people:
             self.column.addWidget(self._row(person, sub))
         if self.current:
-            self._samples(self.current)
+            self._samples()
 
     def toggle_samples(self) -> None:
         self.samples_open = not self.samples_open
-        self._render()
+        self._samples()
 
     def _row(self, person: dict, sub: str) -> QWidget:
         pid = person["id"]
@@ -84,31 +91,47 @@ class PeopleList(QWidget):
         self.rows[pid] = frame
         return frame
 
-    def _samples(self, pid: int) -> None:
+    def _samples(self) -> None:
+        """只换样本这一块，上面的人不动：整个列表重建时会先画出一帧没排好的样子，看着就是一抖。"""
         store = self.hub.store
-        if store is None:
+        if store is None or not self.current:
             return
-        prints = store.prints(pid)
+        prints = store.prints(self.current)
         arrow = "▾" if self.samples_open else "▸"
-        head = QPushButton(f"{arrow}  {tr('声纹样本')} · {len(prints)}", self)
-        head.setObjectName("SamplesToggle")
-        head.setProperty("kind", "section")
-        head.setCursor(Qt.CursorShape.PointingHandCursor)
-        head.clicked.connect(self.toggle_samples)
-        self.column.addWidget(head)
-        if not self.samples_open:
-            return
+        if self._head is None:
+            self._head = QPushButton(self)
+            self._head.setObjectName("SamplesToggle")
+            self._head.setProperty("kind", "section")
+            self._head.setCursor(Qt.CursorShape.PointingHandCursor)
+            self._head.clicked.connect(self.toggle_samples)
+            self.column.addWidget(self._head)
+        self._head.setText(f"{arrow}  {tr('声纹样本')} · {len(prints)}")
+        if self._box is not None:
+            self.column.removeWidget(self._box)
+            self._box.hide()
+            self._box.deleteLater()
+            self._box = None
+        if self.samples_open:
+            self._box = self._sample_box(self.current, prints)
+            self.column.addWidget(self._box)
+
+    def _sample_box(self, pid: int, prints: list[dict]) -> QWidget:
+        box = QWidget(self)
+        column = QVBoxLayout(box)
+        column.setContentsMargins(0, 0, 0, 0)
+        column.setSpacing(4)
         if not prints:
-            empty = QLabel(tr("还没有样本"), self)
+            empty = QLabel(tr("还没有样本"), box)
             empty.setProperty("role", "dim")
-            self.column.addWidget(empty)
+            column.addWidget(empty)
         else:
             rule = text_label(tr("样本是认人用的参考录音，不是每句一条：自动最多留 {a} 条，手动标记最多 {m} 条。",  # noqa: E501
-                                 a=AUTO_PRINTS, m=MANUAL_PRINTS), "dim", self, wrap=True)
-            self.column.addWidget(rule)
-        name = self.hub.look(store.person(pid))[0]
+                                 a=AUTO_PRINTS, m=MANUAL_PRINTS), "dim", box, wrap=True)
+            column.addWidget(rule)
+        store = self.hub.store
+        name = "" if store is None else self.hub.look(store.person(pid))[0]
         for item in reversed(prints):
-            holder = QWidget(self)
+            holder = QWidget(box)
             row = QHBoxLayout(holder)
             row.setContentsMargins(8, 0, 0, 0)
             row.setSpacing(4)
@@ -128,4 +151,5 @@ class PeopleList(QWidget):
             drop.clicked.connect(lambda _c=False, i=item["id"]: self.hub.delete_print(i))
             row.addWidget(play)
             row.addWidget(drop)
-            self.column.addWidget(holder)
+            column.addWidget(holder)
+        return box

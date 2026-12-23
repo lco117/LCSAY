@@ -9,6 +9,7 @@ import pytest
 
 pytest.importorskip("PySide6")
 
+from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QLabel, QPushButton
 
 from lcsay.history_store import RATE
@@ -315,8 +316,15 @@ def test_voice_samples_are_collapsed_until_clicked(page):
                 if b.text() == "移出" and not b.parentWidget().isHidden() and b.isVisibleTo(people)]
 
     assert not people.samples_open and not removes()
+    row, width = people.rows[page.pid], page.chat.panel.widget().width()
     people.findChildren(QPushButton, "SamplesToggle")[-1].click()
-    assert people.samples_open
+    assert people.samples_open and removes()
+    # 只加样本，上面的人不重建；滚动条一直占着位置，内容不会忽宽忽窄（以前会抖一下）
+    assert people.rows[page.pid] is row and row.isVisibleTo(people)
+    assert page.chat.panel.verticalScrollBarPolicy() == Qt.ScrollBarPolicy.ScrollBarAlwaysOn
+    assert page.chat.panel.widget().width() == width
+    people.toggle_samples()
+    assert not removes() and people.rows[page.pid] is row
 
 
 def add_mixed(page, people):

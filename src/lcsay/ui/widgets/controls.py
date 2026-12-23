@@ -18,6 +18,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QComboBox,
     QDoubleSpinBox,
+    QScrollArea,
     QSizePolicy,
     QSlider,
     QSpinBox,
@@ -217,6 +218,20 @@ def harden_popup(combo: QComboBox) -> None:
             palette.setColor(role, QColor(t.text))
         widget.setPalette(palette)
         widget.setAutoFillBackground(True)
+
+
+def keep_scrollbar(scroll: QScrollArea) -> None:
+    """竖滚动条一直占着位置：展开设置后它冒出来，整页就不会跟着横向挪。没得滚时不画滑块。"""
+    scroll.setVerticalScrollBarPolicy(Qt.ScrollBarPolicy.ScrollBarAlwaysOn)
+    bar = scroll.verticalScrollBar()
+
+    def mark(low: int, high: int) -> None:
+        bar.setProperty("idle", "true" if high <= low else "false")
+        bar.style().unpolish(bar)
+        bar.style().polish(bar)
+
+    bar.rangeChanged.connect(mark)
+    mark(bar.minimum(), bar.maximum())
 
 
 class Combo(QComboBox, _NoWheelMixin):

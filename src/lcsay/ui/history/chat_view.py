@@ -38,6 +38,7 @@ from ...i18n import tr
 from ...settings import split_hotwords
 from .. import icons
 from ..theme import current_tokens
+from ..widgets.controls import keep_scrollbar
 from .common import (
     Avatar,
     AvatarStack,
@@ -135,6 +136,7 @@ class SidePanel(QScrollArea):
         column.addWidget(self.drop)
         column.addStretch(1)
         self.setWidget(inner)
+        keep_scrollbar(self)
 
     def refresh(self, session: dict, lines: list[dict], people: list[dict]) -> None:
         sid = self.sid = session["id"]
