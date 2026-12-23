@@ -17,7 +17,7 @@ import unicodedata
 from collections.abc import Callable
 
 from PySide6.QtCore import QObject, QPoint, QRect, QRectF, QSize, Qt, QTimer, Signal
-from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen
+from PySide6.QtGui import QColor, QGuiApplication, QPainter, QPen, QRegion
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QToolButton, QWidget
 
 from ..i18n import tr
@@ -49,6 +49,7 @@ BOTTOM_ABOVE_CAPSULE = 90      # 默认位置：比自己说话的悬浮条再�
 TOOLBAR_H = 42                 # 工具条 ~32 高，再留出块外圈的描边（4）和一点缝
 TOOLBAR_HIDE_MS = 700
 ANIM_MS = 16                   # 字幕滑动动画的帧间隔
+EDGE = 8                       # 重画时比字幕块多擦一圈：描边和抗锯齿会出去一点
 JUMP_LOG_PX = 40               # 某块一帧里移动超过这么多像素就记一行日志（只记数字）
 JUMP_LOG_EVERY_S = 2.0         # 日志最多这么久记一行，免得刷屏
 _KEYS = ("speaker_view", "speaker_pin", "speaker_preview", "speaker_show_name",
@@ -249,6 +250,7 @@ class SubtitleWindow(QWidget):
         self._anim.setTimerType(Qt.TimerType.PreciseTimer)
         self._anim.setInterval(ANIM_MS)
         self._anim.timeout.connect(self._step)
+        self._drawn_at: dict[int, QRectF] = {}      # 上一次画时每块在哪，只重画动过的地方
         self._want = 0
         self._content = 0
         self._leave = QTimer(self)
@@ -377,7 +379,22 @@ class SubtitleWindow(QWidget):
             if not self._anim.isActive():
                 self._anim.start()
         self._place_toolbar(self._content)
-        self.update()
+        self._touch(everything=True)
+
+    def _touch(self, everything: bool = False) -> None:
+        """只重画字幕占的地方：窗口铺满屏幕宽，整窗重画多半是在擦透明的空地。
+        `everything`：字也可能变了，每块都画；否则只画挪了位置的。"""
+        now = {id(block): rect for block, rect in self._shown()}
+        dirty = QRegion()
+        for key in now.keys() | self._drawn_at.keys():
+            old, new = self._drawn_at.get(key), now.get(key)
+            if everything or old != new:
+                for rect in (old, new):
+                    if rect is not None:
+                        dirty += rect.toAlignedRect().adjusted(-EDGE, -EDGE, EDGE, EDGE)
+        self._drawn_at = now
+        if not dirty.isEmpty():
+            self.update(dirty)
 
     def _step(self) -> None:
         now = time.monotonic()
@@ -385,7 +402,7 @@ class SubtitleWindow(QWidget):
         if not self.motion.step(dt):
             self._anim.stop()
         self._place_toolbar(self._content)
-        self.update()
+        self._touch()
 
     def shown_rects(self) -> list[QRectF]:
         """现在每一块画在哪（窗口坐标）。"""
