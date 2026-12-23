@@ -27,9 +27,9 @@ def test_stream_waits_for_the_app_and_reattaches(monkeypatch):
     attached: list[int] = []
     chunks: list[np.ndarray] = []
 
-    def capturer(pid, on_pcm, stop, alive, _measure):
+    def capturer(pid, on_packet, stop, alive):
         attached.append(pid)
-        on_pcm(np.ones(48000, dtype=np.float32) * 0.1)
+        on_packet(np.ones(48000, dtype=np.float32) * 0.1)
         while not stop.wait(0.01) and alive():
             pass
 
@@ -54,6 +54,23 @@ def test_stream_waits_for_the_app_and_reattaches(monkeypatch):
     finally:
         stream.stop()
     assert not [t for t in threading.enumerate() if t.name.startswith("process-")]
+
+
+def test_small_packets_are_worked_out_together_without_adding_delay(monkeypatch):
+    monkeypatch.setattr(audio_process, "supported", lambda: True)
+    chunks, sizes, came = [], [], []
+    stream = audio_process.ProcessStream("a.exe", chunks.append)
+    measure = stream._measure
+    stream._measure = lambda raw: (sizes.append(raw.size // 2), measure(raw))
+    sound = np.random.default_rng(1).normal(0, 0.1, (48000, 2)).astype(np.float32)
+    for start in range(0, 48000, 480):
+        stream._packet(sound[start:start + 480].reshape(-1))
+        came.append(len(chunks))
+    want = sound.mean(axis=1)[::3]
+    assert np.allclose(np.concatenate(chunks), want[:len(chunks) * 1024], atol=1e-6)
+    # 第 n 包到手时该有几块就有几块，没有因为攒着算而晚到
+    assert came == [-(-((n + 1) * 480 - 1) // 3) // 1024 for n in range(100)]
+    assert len(sizes) == len(chunks)
 
 
 def test_speaker_page_picks_a_program(qtbot, monkeypatch):
@@ -126,9 +143,9 @@ def test_mix_stream_hears_every_chosen_program(monkeypatch):
     monkeypatch.setattr(audio_process, "supported", lambda: True)
     pids, attached, chunks = {"a.exe": 1, "b.exe": 2}, set(), []
 
-    def capturer(pid, on_pcm, stop, _alive, _measure):
+    def capturer(pid, on_packet, stop, _alive):
         attached.add(pid)
-        on_pcm(np.ones(48000, dtype=np.float32) * 0.1)
+        on_packet(np.ones(48000, dtype=np.float32) * 0.1)
         stop.wait(3)
 
     stream = audio_process.ProcessMixStream(["a.exe", "b.exe"], chunks.append,

@@ -333,11 +333,10 @@ def _activate(pid: int) -> ctypes.c_void_p:
         _release(operation)
 
 
-def capture(pid: int, on_pcm: Callable[[np.ndarray], None], stop: threading.Event,
-            alive: Callable[[], bool],
-            measure: Callable[[np.ndarray], None] | None = None) -> None:
-    """阻塞采集 pid 的声音，每个数据包回调一次（48 kHz 单声道 float32）。
-    `stop` 置位或 `alive()` 变假就返回。`measure` 在下混之前拿到交错的双声道数据。"""
+def capture(pid: int, on_packet: Callable[[np.ndarray], None], stop: threading.Event,
+            alive: Callable[[], bool]) -> None:
+    """阻塞采集 pid 的声音，每个数据包回调一次（48 kHz 交错双声道 float32）。
+    `stop` 置位或 `alive()` 变假就返回。"""
     kernel = ctypes.WinDLL("kernel32")
     kernel.CreateEventW.restype = wintypes.HANDLE
     kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
@@ -377,10 +376,7 @@ def capture(pid: int, on_pcm: Callable[[np.ndarray], None], stop: threading.Even
                         raw = np.frombuffer(ctypes.string_at(data, frames.value * align),
                                             dtype=np.float32)
                     done(frames.value)
-                    if measure is not None:
-                        measure(raw)
-                    pcm = downmix(raw, CHANNELS)
-                    on_pcm(pcm)
+                    on_packet(raw)
                     _check(next_size(ctypes.byref(packet)), "GetNextPacketSize")
                 if time.monotonic() - checked > FIND_INTERVAL_S:
                     checked = time.monotonic()
@@ -413,18 +409,33 @@ class ProcessStream:
         self.tap: StereoTap | None = None
         self._finder, self._capturer = finder, capturer
         self._res = StreamResampler(RATE, int(target_sr))
+        #: 系统 10 毫秒给一包。下游一次要 `block` 个点，攒够再一起算：少跑六倍的小计算，
+        #: 出块的时刻不变
+        self._packets: list[np.ndarray] = []
+        self._held, self._batch = 0, self.block * RATE // int(target_sr)
         self._buf = np.zeros(0, dtype=np.float32)
         self._emit_lock = threading.Lock()
         self._filler = SilenceFiller(lambda chunk: self.on_chunk(chunk), self.block, target_sr)
         self._closing = threading.Event()
         self._threads: list[threading.Thread] = []
 
-    def _emit(self, pcm: np.ndarray) -> None:
+    def _packet(self, raw: np.ndarray) -> None:
+        """采集线程：一包交错的双声道数据。"""
         with self._emit_lock:
             self._filler.mark(time.monotonic())
-            chunks, self._buf = chunk_stream(self._res.process(pcm), self._buf, self.block)
-            for chunk in chunks:
-                self.on_chunk(chunk)
+            self._packets.append(raw)
+            self._held += raw.size // CHANNELS
+            if self._held + self._buf.size * self._batch // self.block >= self._batch:
+                self._flush()
+
+    def _flush(self) -> None:
+        raw = self._packets[0] if len(self._packets) == 1 else np.concatenate(self._packets)
+        self._packets, self._held = [], 0
+        self._measure(raw)
+        chunks, self._buf = chunk_stream(self._res.process(downmix(raw, CHANNELS)), self._buf,
+                                         self.block)
+        for chunk in chunks:
+            self.on_chunk(chunk)
 
     def _measure(self, raw: np.ndarray) -> None:
         if self.tap is not None:
@@ -440,8 +451,8 @@ class ProcessStream:
                 if pid is not None:
                     self.attached = True
                     log.info("开始只听 %s（进程 %d）", self.exe, pid)
-                    self._capturer(pid, self._emit, self._closing,
-                                   lambda p=pid: self._finder(self.exe) == p, self._measure)
+                    self._capturer(pid, self._packet, self._closing,
+                                   lambda p=pid: self._finder(self.exe) == p)
                     self.error = ""
             except Exception as exc:  # noqa: BLE001
                 if str(exc) != self.error:

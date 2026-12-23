@@ -106,11 +106,10 @@ def test_single_program_capture_is_measured_in_stereo(monkeypatch):
     monkeypatch.setattr(audio_process, "supported", lambda: True)
     done = threading.Event()
 
-    def capturer(_pid, on_pcm, stop, _alive, measure):
-        raw = np.zeros(960, dtype=np.float32)
+    def capturer(_pid, on_packet, stop, _alive):
+        raw = np.zeros(2 * 3072, dtype=np.float32)
         raw[1::2] = 0.3                                 # 只有右声道
-        measure(raw)
-        on_pcm(raw[1::2])
+        on_packet(raw)
         done.set()
         stop.wait(3)
 

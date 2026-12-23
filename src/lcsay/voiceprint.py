@@ -28,6 +28,7 @@ OTHER_MAX = 0.20         # 非主要说话人帧占比超过此视为多人
 WINDOW_MIN = 0.30        # 句内相隔窗口相似度低于此视为多人
 
 SEG_WINDOW = 10 * RATE
+SEG_SHORTEST = 2 * RATE                  # 更短的补到这么长；再长就不补，耗时和长度成正比
 SEG_STEP, SEG_OFFSET = 270, 495          # 分割模型第 i 帧的中心 = i * 270 + 495
 MIN_RUN_S, MIN_OVERLAP_S, JOIN_GAP_S = 0.6, 0.3, 0.5
 RUN_PAD = 800
@@ -123,7 +124,7 @@ def segmentation_session(path: str | Path, threads: int = 1):
 
 def segment_classes(session, part: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
     """不超过 10 秒的一块 → (逐帧类别, 帧中心采样点)。类别：0 静音，1～3 单人，4～6 重叠。"""
-    buf = np.zeros(SEG_WINDOW, np.float32)
+    buf = np.zeros(max(SEG_SHORTEST, len(part)), np.float32)
     buf[:len(part)] = part
     cls = session.run(None, {"x": buf[None, None]})[0][0].argmax(-1)
     at = np.arange(len(cls)) * SEG_STEP + SEG_OFFSET
@@ -146,6 +147,8 @@ class VoiceModels:
         self._seg = ort.InferenceSession(str(segmentation_model), options, providers=providers)
         self._vad = SileroVadModel(default_model_path())
         self.window_min = window_min      # 句内窗口相似度的下限，随声纹模型的得分尺度变
+        #: 最近一句的分段结果：先看是不是多人、是再切开，两步用的是同一份，不算两遍
+        self._last: tuple[np.ndarray, list[tuple[np.ndarray, np.ndarray]]] | None = None
 
     def voiced(self, x: np.ndarray) -> np.ndarray:
         """只留有人声的部分。"""
@@ -166,6 +169,13 @@ class VoiceModels:
         """不超过 10 秒的一块 → (逐帧类别, 帧中心采样点)。"""
         return segment_classes(self._seg, part)
 
+    def _parts(self, x: np.ndarray) -> list[tuple[np.ndarray, np.ndarray]]:
+        """整句按 10 秒一块的分段结果。"""
+        if self._last is None or self._last[0] is not x:
+            self._last = (x, [self._classes(x[a:a + SEG_WINDOW])
+                              for a in range(0, len(x), SEG_WINDOW)])
+        return self._last[1]
+
     def frames(self, part: np.ndarray) -> tuple[np.ndarray, np.ndarray]:
         """不超过 10 秒的一块 → (逐帧类别, 帧中心采样点)。类别：0 静音，1～3 单人，4～6 重叠。"""
         return self._classes(part)
@@ -173,8 +183,7 @@ class VoiceModels:
     def crowding(self, x: np.ndarray) -> tuple[float, float]:
         """(重叠帧占比, 非主要说话人帧占比)。"""
         total = over = other = 0
-        for a in range(0, len(x), SEG_WINDOW):
-            cls, _at = self._classes(x[a:a + SEG_WINDOW])
+        for cls, _at in self._parts(x):
             cls = cls[cls > 0]
             if not len(cls):
                 continue
@@ -187,12 +196,12 @@ class VoiceModels:
 
     def consistent(self, voice: np.ndarray) -> bool:
         """3 秒以上的人声：相隔 1.5 秒的两个窗口声纹差太多，说明中途换了人。"""
-        window, hop = int(1.5 * RATE), RATE // 2
+        window, hop = int(1.5 * RATE), int(0.75 * RATE)
         if len(voice) < 3 * RATE:
             return True
         vecs = [self.embed(voice[a:a + window])
                 for a in range(0, len(voice) - window + 1, hop)]
-        return all(float(vecs[i] @ vecs[i + 3]) >= self.window_min for i in range(len(vecs) - 3))
+        return all(float(vecs[i] @ vecs[i + 2]) >= self.window_min for i in range(len(vecs) - 2))
 
     def analyse(self, x: np.ndarray, loose: bool = False) -> Analysis:
         """整句：能认就给声纹，认不了说明原因。`loose`：短句也给声纹（只用来匹配）。"""
@@ -219,10 +228,11 @@ class VoiceModels:
               loose: bool = False) -> list[Span]:
         """把多人的一句切成单人段与重叠段。"""
         found: list[tuple[int, int, str]] = []
-        for a in range(0, len(x), SEG_WINDOW):
-            part = x[a:a + SEG_WINDOW]
-            cls, at = self._classes(part)
-            found += [(a + s, a + e, kind) for s, e, kind in runs(cls, at, len(part))]
+        for index, (cls, at) in enumerate(self._parts(x)):
+            a = index * SEG_WINDOW
+            found += [(a + s, a + e, kind)
+                      for s, e, kind in runs(cls, at, min(SEG_WINDOW, len(x) - a))]
+        self._last = None
         spans = []
         for start, stop, kind in found:
             if should_stop is not None and should_stop():
