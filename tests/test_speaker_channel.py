@@ -1,6 +1,8 @@
 """第二路（系统声音）：投递、收尾、门限只作用于麦克风。"""
 from __future__ import annotations
 
+from types import SimpleNamespace
+
 import numpy as np
 
 from lcsay.engine import CaptionService, Engine, rolling_config
@@ -329,6 +331,17 @@ def test_final_goes_into_translation_as_speaker_channel():
     name, payload = events[-2]
     assert name == "speaker_caption" and payload["final"] is True
     assert events[-1][0] == "asr" and events[-1][1]["channel"] == "speaker"
+
+
+def test_the_next_speaker_is_named_only_after_the_line_is_final():
+    """边说边认人要等这一行定稿才往下走，否则新的人名会标到这一行上。"""
+    engine, events, _ = make_engine()
+    engine.feed_sentence = lambda *_a, **_k: None
+    engine._live_speaker = SimpleNamespace(finished=lambda: events.append(("next", {})))
+    for text in ("一句定稿的话", ""):
+        events.clear()
+        engine._on_speaker_final(text)
+        assert [name for name, _ in events][:2] == ["speaker_caption", "next"]
 
 
 def test_end_speaker_stops_rolling_and_clears_live_line():

@@ -1,8 +1,11 @@
 from __future__ import annotations
 
+import threading
+import time
+
 import numpy as np
 
-from lcsay.stream_asr import RollingConfig, RollingStreamASR, longest_common_prefix
+from lcsay.stream_asr import RollingConfig, RollingStreamASR, longest_common_prefix, shared_tail
 
 
 class ScriptedAsr:
@@ -336,6 +339,83 @@ def test_a_cut_whose_first_half_is_empty_does_not_send_the_text_twice():
     assert rolling.turn_cuts == 1 and finals == []
     _talk(rolling, (20, 0.0))
     assert finals == ["我装日本人"]
+
+
+def _two_people(pcm):
+    """音量 0.05 的是前一个人，0.08 的是后一个人；谁的声音在里面就认出谁的话。"""
+    words = ("我装日本人，" if (abs(pcm - 0.05) < 0.001).any() else "",
+             "还是个换手怕撸" if (abs(pcm - 0.08) < 0.001).any() else "")
+    return "".join(words)
+
+
+def _cut_events(hear, *spans, at):
+    """说完 `spans` 后在第 `at` 块切开。返回 (切开那一刻发出的事件, 识别器)。"""
+    asr = HeardAsr(hear)
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, step_ms=100, min_decode_ms=100))
+    events: list[tuple[str, ...]] = []
+    rolling.on_partial = lambda stable, tentative: events.append(("预览", stable, tentative))
+    rolling.on_final = lambda text: events.append(("定稿", text))
+    _talk(rolling, *spans)
+    assert rolling.cut_at(at * BLOCK)
+    events.clear()
+    asr.sizes.clear()
+    rolling._pass()
+    assert rolling.turn_cuts == 1
+    return events, rolling
+
+
+def test_the_next_line_appears_the_moment_a_change_of_speaker_cuts_the_sentence():
+    """换人切开：后半句的字跟着前半句定稿一起挪到下一行，中间不能先消失。"""
+    events, rolling = _cut_events(_two_people, (30, 0.05), (20, 0.08), at=30)
+    assert events[-2:] == [("定稿", "我装日本人，"), ("预览", "还是个换手怕撸", "")]
+    asr = rolling._asr
+    passes = len(asr.sizes)
+    _talk(rolling, (6, 0.0))                    # 没有新的人声：不用再认一遍
+    assert len(asr.sizes) == passes
+
+
+def test_words_first_heard_after_the_cut_are_still_a_guess():
+    """切开前的预览里没有的字，挪过去照样算「还在猜」。"""
+    def hear(pcm):
+        return "我装日本人，" if (abs(pcm - 0.05) < 0.001).any() else "反正我现在不干直播了"
+
+    events, _rolling = _cut_events(hear, (30, 0.05), (20, 0.08), at=30)
+    assert events[-1] == ("预览", "", "反正我现在不干直播了")
+
+
+def test_a_second_half_without_any_voice_is_not_recognized():
+    events, rolling = _cut_events(_two_people, (30, 0.05), (9, 0.0), at=30)
+    assert events[-1] == ("定稿", "我装日本人，")
+    assert rolling._asr.sizes == [30 * BLOCK]   # 只认了前半段
+
+
+def test_shared_tail_needs_more_than_a_stray_character():
+    assert shared_tail("想念想到蝴蝶飞低。六六六，还是", "六六六，还是个换手") == "六六六，还是"
+    assert shared_tail("嗯，我不知道", "嗯，所以就这样玩") == ""
+    assert shared_tail("", "六六六") == shared_tail("六六六", "") == ""
+
+
+def test_a_requested_cut_does_not_wait_for_the_next_preview():
+    """预览间隔很长时，换人一样马上切开。"""
+    rolling = RollingStreamASR(HeardAsr(_two_people),
+                               RollingConfig(live=True, step_ms=60_000, min_decode_ms=100))
+    finals: list[str] = []
+    done = threading.Event()
+    rolling.on_final = lambda text: (finals.append(text), done.set())
+    rolling.start()
+    try:
+        for count, loud in ((30, 0.05), (20, 0.08)):
+            for _ in range(count):
+                rolling.feed(np.full(BLOCK, loud, dtype=np.float32))
+        deadline = time.monotonic() + 5.0
+        while rolling.total_in < 50 * BLOCK and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert rolling.cut_at(30 * BLOCK)
+        assert done.wait(5.0)
+    finally:
+        rolling.on_final = None
+        rolling.stop()
+    assert finals == ["我装日本人，"]
 
 
 def _overwritten(pcm):

@@ -280,7 +280,8 @@ class LiveSpeaker:
             self._seg_no = seg
             self._rewind_vad()
         self._shown = None
-        self._emit("speaker_provisional", {"number": 0, "name": "", "segment": self._seg_no})
+        if not done:                              # 切开了就不用撤：那一行仍是前一个人说的
+            self._emit("speaker_provisional", {"number": 0, "name": "", "segment": self._seg_no})
 
     def _candidates(self) -> dict[int, list[np.ndarray]]:
         now = time.monotonic()
@@ -309,6 +310,9 @@ class LiveSpeaker:
         if best < join or best - second < margin:
             return                                # 没把握就不标，免得标错
         if self._shown == (self._seg_no, pid):
+            return
+        if time.monotonic() < self._skip_until:   # 前一句还没定稿：现在报会标到前一个人那行
+            self._last_done = 0                   # 下一块声音来了就再试
             return
         person = self._journal.store.person(pid)
         if not person or not person["number"]:

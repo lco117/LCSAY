@@ -217,12 +217,12 @@ class SpeakerMixin(EngineBase):
         （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
         """
         self.finish_partial("speaker")
-        if self._live_speaker is not None:
-            self._live_speaker.finished()
         text = self._recognized((text or "").strip(), "speaker")
         extra = self._record("speaker", text, audio) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
+        if self._live_speaker is not None:          # 放在定稿之后：新猜的人名要落在下一行
+            self._live_speaker.finished()
         if not text:
             return
         self.mark_overlap(text, audio, extra.get("meta", {}).get("line", 0))
