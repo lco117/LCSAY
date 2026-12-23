@@ -19,6 +19,8 @@ from lcsay.settings import Settings
     ("我想问一下你知不知道", "那个", "我想问一下你知不知道"),        # 没标点用稳定部分
     ("Pi is 3.14 and", " more", "Pi is 3.14 and"),              # 小数点不算句界
     ("I would like to unders", "tand", "I would like to"),      # 不切半个单词
+    ("", "今天天气不错，我们", ""),                               # 全是猜的：不翻
+    ("今天天气", "不错，我们", "今天天气"),                       # 标点还在猜的那段里：不越过去
 ])
 def test_segment(stable, tentative, expected):
     assert segment(stable, tentative) == expected

@@ -34,11 +34,13 @@ def _units(text: str) -> int:
 def segment(stable: str, tentative: str) -> str:
     """现在值得翻的那一段；还不够就是空串。
 
-    优先切在最后一个「后面还有话」的标点上；说话不带停顿时退回识别已经稳定的部分。
+    只翻识别已经确定的字：还在猜的也送去翻，译文会比原文先定下来，猜错了还得跟着改。
+    优先切在最后一个「后面还有话」的标点上；说话不带停顿时用整段确定的部分。
     """
     full = (stable + tentative).strip()
+    steady = stable.strip()
     cut = ""
-    for index in range(len(full) - 2, -1, -1):
+    for index in range(min(len(steady), len(full) - 1) - 1, -1, -1):
         if full[index] not in PUNCT:
             continue
         rest = full[index + 1:]
@@ -47,7 +49,6 @@ def segment(stable: str, tentative: str) -> str:
         if _units(rest):
             cut = full[:index + 1]
             break
-    steady = stable.strip()
     rest = full[len(steady):]
     if steady and rest[:1].isascii() and rest[:1].isalnum() and steady[-1].isascii() \
             and steady[-1].isalnum():
