@@ -5,7 +5,15 @@ import time
 
 import numpy as np
 
-from lcsay.stream_asr import RollingConfig, RollingStreamASR, longest_common_prefix, shared_tail
+from lcsay.stream_asr import (
+    RollingConfig,
+    RollingStreamASR,
+    likeness,
+    longest_common_prefix,
+    opening_gone,
+    quiet_points,
+    shared_tail,
+)
 
 
 class ScriptedAsr:
@@ -472,7 +480,8 @@ def test_the_same_words_heard_differently_are_not_a_lost_sentence():
 
 def test_a_lost_sentence_that_cannot_be_found_again_leaves_the_final_alone():
     def gone(pcm):
-        if pcm.size <= 60 * BLOCK and pcm[-1] >= 0.02:
+        # 只有整窗预览时认出来过；回头单独认前半段，怎么也认不出那句
+        if pcm.size == rolling._ring_samples and pcm.size <= 60 * BLOCK:
             return "一句话都翻译不出来"
         return "我点快餐，那老板跟"
 
@@ -482,6 +491,111 @@ def test_a_lost_sentence_that_cannot_be_found_again_leaves_the_final_alone():
     rolling.on_final = finals.append
     _talk(rolling, (45, 0.05), (6, 0.008), (80, 0.05), (20, 0.0))
     assert finals == ["我点快餐，那老板跟"] and rolling.rescued == 0
+
+
+def _wiped_by(second):
+    """前一个人 0.05、后一个人 0.08：两个声音混在一窗里时，只认得出后一个人的话 `second`。"""
+    def hear(pcm):
+        first = (abs(pcm - 0.05) < 0.001).any()
+        return second if (abs(pcm - 0.08) < 0.001).any() else "想你想得昏天黑地" if first else ""
+    return hear
+
+
+def _heard(hear, *spans, rescue=True, step_ms=100, max_window_s=30):
+    asr = HeardAsr(hear)
+    rolling = RollingStreamASR(asr, RollingConfig(
+        live=False, step_ms=step_ms, min_decode_ms=100, max_window_s=max_window_s,
+        rescue_lost=rescue))
+    events: list[tuple[str, str]] = []
+    rolling.on_partial = lambda stable, tentative: events.append(("预览", stable + tentative))
+    rolling.on_final = lambda text: events.append(("定稿", text))
+    _talk(rolling, *spans)
+    return events, rolling
+
+
+def _finals(events):
+    return [text for kind, text in events if kind == "定稿"]
+
+
+def test_a_sentence_wiped_by_the_next_speaker_is_kept_and_the_next_line_starts_at_once():
+    """后一个人刚开口，前一句就从预览里整段没了：当场留住它，后一个人的话直接在下一行。"""
+    events, rolling = _heard(_wiped_by("六六六"), (45, 0.05), (6, 0.008), (20, 0.08))
+    first = events.index(("定稿", "想你想得昏天黑地"))
+    assert all(text == "想你想得昏天黑地" for _kind, text in events[:first])    # 中间没有消失过
+    assert events[first + 1] == ("预览", "六六六")
+    assert rolling.rescued == 1
+    _talk(rolling, (20, 0.0))
+    assert _finals(events) == ["想你想得昏天黑地", "六六六"]
+
+
+def test_a_wiped_sentence_is_kept_however_long_the_next_one_is():
+    """机器忙、预览隔得久：下一次再看时，后一个人已经说了和前一句差不多长的话。"""
+    events, rolling = _heard(_wiped_by("六六六还是个换手怕撸啊哈哈"),
+                             (45, 0.05), (6, 0.008), (30, 0.08), (20, 0.0), step_ms=1400)
+    assert _finals(events) == ["想你想得昏天黑地", "六六六还是个换手怕撸啊哈哈"]
+    assert rolling.rescued == 1
+
+
+def test_a_sentence_wiped_when_the_time_limit_cuts_the_window_is_kept_too():
+    """一口气说到时长上限会强制切开，走的是另一条路：盖掉的那句一样要留住。"""
+    asr = HeardAsr(_wiped_by("六六六还是个换手怕撸啊哈哈"))
+    rolling = RollingStreamASR(asr, RollingConfig(live=False, min_decode_ms=100, rescue_lost=True))
+    events: list[tuple[str, str]] = []
+    rolling.on_partial = lambda stable, tentative: events.append(("预览", stable + tentative))
+    rolling.on_final = lambda text: events.append(("定稿", text))
+    for count, loud in ((45, 0.05), (6, 0.008), (30, 0.08), (6, 0.008), (20, 0.08)):
+        rolling._push(np.full(BLOCK * count, loud, dtype=np.float32))
+        if len(events) == 0:
+            rolling._decode_now()               # 只有第一句说完时看过一眼
+    rolling._split_at(84 * BLOCK)
+    assert _finals(events) == ["想你想得昏天黑地", "六六六还是个换手怕撸啊哈哈"]
+    assert rolling.rescued == 1
+    assert rolling._ring_samples == 23 * BLOCK  # 切点后面的声音一点没少，留给下一句
+
+
+def test_a_sentence_heard_differently_is_not_taken_for_a_wiped_one():
+    """同一句话越听越改：整窗的开头在两半里都找不到，说明不是丢了一句，不切。"""
+    def hear(pcm):
+        if not (abs(pcm - 0.05) < 0.001).any():
+            return "可以放生吗"
+        return "就你手机上的蝴蝶" if pcm.size <= 52 * BLOCK else "嗯嗯嗯这个灯笼可以放生吗"
+
+    events, rolling = _heard(hear, (45, 0.05), (6, 0.008), (8, 0.08))
+    assert _finals(events) == [] and rolling.rescued == 0
+    assert events[-1] == ("预览", "嗯嗯嗯这个灯笼可以放生吗")
+
+
+def test_the_microphone_never_spends_time_looking_for_a_wiped_sentence():
+    events, rolling = _heard(_wiped_by("六六六"), (45, 0.05), (6, 0.008), (20, 0.08), (20, 0.0),
+                             rescue=False)
+    assert _finals(events) == ["六六六"] and rolling.rescued == 0
+    sizes = rolling._asr.sizes
+    assert sizes == sorted(sizes)               # 每次都是整窗，没有回头去认前半段
+
+
+def test_opening_gone_only_when_a_whole_opening_disappears():
+    song = "想你想得昏天黑地"
+    assert opening_gone(song + "六六六", "六六六还是个换手")
+    assert opening_gone(song, "六六六")
+    assert not opening_gone(song, song + "我就")
+    assert not opening_gone(song, "想你想得红天黑地我就")      # 改了几个字
+    assert not opening_gone("嗯我靠", "你要小心")               # 太短，说不准是不是丢了
+
+
+def test_likeness_ignores_a_stray_character():
+    assert likeness("想你想得昏天黑地，我就", "想你想得昏天黑地") == 1.0
+    assert likeness("六六六，还是你", "想你想得昏天黑地") == 0.0
+    assert likeness("", "想你") == 0.0
+
+
+def test_quiet_points_are_found_even_when_much_of_the_window_is_silent():
+    """纯静音占了一大半时，说话中间的停顿照样算安静处；一样响的声音里没有安静处。"""
+    talk, hush = np.full(BLOCK * 30, 0.05, np.float32), np.zeros(BLOCK * 12, np.float32)
+    window = np.concatenate([talk, hush, talk, hush, hush, hush])
+    points = [point // BLOCK for point in quiet_points(window, 1600, window.size)]
+    assert points and 30 <= points[0] < 42
+    even = np.full(BLOCK * 60, 0.05, np.float32)
+    assert quiet_points(even, 1600, even.size) == []
 
 
 def test_latin_words_need_more_letters_to_count_as_recognized():

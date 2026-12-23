@@ -58,6 +58,10 @@ LOST_GROWTH = 1.25
 RESCUE_TRIES = 3
 #: 切开时，后半句的开头和切开前的预览至少有这么长一段相同，才算认出来过（算法同上）
 SHARED_MIN_WEIGHT = 2.0
+#: 比说话声低这么多就算安静
+SILENCE_BELOW_DB = 30.0
+#: 两段字有这么大比例对得上，就算说的是同一句（唱歌时每遍认出来的都不太一样，不能太严）
+SAME_WORDS = 0.3
 
 
 def longest_common_prefix(a: str, b: str) -> str:
@@ -90,6 +94,19 @@ def weight_of(run: str) -> float:
     return sum(1.0 if ord(ch) >= 0x1100 else 0.4 for ch in run)
 
 
+def likeness(text: str, run: str) -> float:
+    """`run` 里有多大比例还在 `text` 里；一两个字母碰巧相同的不算。"""
+    blocks = SequenceMatcher(None, run, text, autojunk=False).get_matching_blocks()
+    same = (weight_of(run[block.a:block.a + block.size]) for block in blocks)
+    return sum(w for w in same if w >= 1.5) / max(weight_of(run), 0.1)
+
+
+def opening_gone(before: str, now: str) -> bool:
+    """`before` 开头那句在 `now` 里整段找不着了（`now` 从 `before` 后面的话开始，或者全换了）。"""
+    gone = before[:len(before) - len(shared_tail(before, now))]
+    return weight_of(gone) >= LOST_MIN_WEIGHT and likeness(now, gone) < SAME_WORDS
+
+
 def contains_most(text: str, run: str) -> bool:
     """`run` 是不是（哪怕改了几个字）还在 `text` 里。"""
     blocks = SequenceMatcher(None, run, text, autojunk=False).get_matching_blocks()
@@ -107,7 +124,9 @@ def quiet_points(audio: np.ndarray, floor: int, end: int) -> list[int]:
     frames = audio[:blocks * BLOCK_SAMPLES].astype(np.float64).reshape(blocks, BLOCK_SAMPLES)
     loud = 20.0 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-6)
     smooth = np.convolve(loud, np.ones(5) / 5.0, "same")
-    low = smooth < np.percentile(smooth, 25) - 0.1      # 留点余量：一样响的地方不算安静
+    quiet, loudest = np.percentile(smooth, (25, 90))
+    # 留点余量：一样响的地方不算安静。静音占到四分之一以上时那条线会落到底，改看比说话声低多少
+    low = smooth < max(quiet - 0.1, loudest - SILENCE_BELOW_DB)
     out, start = [], -1
     for i in range(blocks + 1):
         inside = i < blocks and bool(low[i])
@@ -175,6 +194,7 @@ class RollingStreamASR:
         self._silence_run_ms = 0.0
         self._hyp = ""
         self._prev = ""
+        self._hyp_at = 0          # 认出 _hyp 时窗口有多长
         # 一次停顿只提交一次：否则静音期间每块都触发整段解码，worker 会落后，
         # 音频堆在队列里，解出来的永远是碎片
         self._silence_done = False
@@ -446,12 +466,17 @@ class RollingStreamASR:
         """
         if not final and self._ring_samples / SAMPLE_RATE * 1000.0 < self.cfg.min_decode_ms:
             return False
-        text = self._transcribe(self._audio(), final)
+        audio = self._audio()
+        text = self._transcribe(audio, final)
         if text is None:
             return False
         self._unheard = False
         if not text:
             return False
+        covered = self._covered(audio, text)
+        if covered is not None:
+            self._split_at(*covered)
+            return True
         if self.cfg.rescue_lost and not final:
             self._remember(self._prev, text)
         self._show(text)
@@ -483,6 +508,7 @@ class RollingStreamASR:
         stable = longest_common_prefix(self._prev, text) if self._prev else ""
         self._prev = text
         self._hyp = text
+        self._hyp_at = self._ring_samples
         if self.on_partial is not None:
             self.on_partial(stable, text[len(stable):])
 
@@ -494,6 +520,41 @@ class RollingStreamASR:
             run = a[block.a:block.a + block.size]
             if weight_of(run) >= LOST_MIN_WEIGHT:
                 self._seen.append((run, self._ring_samples))
+
+    def _covered(self, audio: np.ndarray, text: str | None) -> tuple[int, str, str | None] | None:
+        """后一个人一开口，前一个人那句已经认出来的话就整段没了：找出该在哪儿把两人切开。
+
+        `text` 是 `audio`（从窗口开头起）刚认出来的字。上一次预览开头那句在里面找不着了，就在
+        附近的安静处试切，两半分开认：前半段确实有话没进 `text`、`text` 的开头又在这两半里找得到、
+        加起来的字明显变多，才是丢了一句，返回（切点, 前半段的字, 后半段的字）；否则返回 None。
+        """
+        now = letters_of(text or "")
+        if not self.cfg.rescue_lost or not now or not opening_gone(letters_of(self._hyp), now):
+            return None
+        opening = next((now[:n] for n in range(1, len(now) + 1)
+                        if weight_of(now[:n]) >= SHARED_MIN_WEIGHT), now)
+        floor = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        points = sorted(quiet_points(audio, floor, audio.size),
+                        key=lambda p: abs(p - self._hyp_at))
+        cut, head = 0, ""
+        for point in points[:RESCUE_TRIES]:
+            if cut and point > cut:
+                continue
+            part = self._transcribe(audio[:point], final=True) or ""
+            words = letters_of(part)
+            if weight_of(words) * (1.0 - likeness(now, words)) < LOST_MIN_WEIGHT:
+                continue
+            cut, head = point, part
+            if opening not in words:
+                break                       # 还带着后一个人的开头就是切晚了，再往前找一处
+        if not cut:
+            return None
+        rest = self._transcribe(audio[cut:], final=True)
+        both = letters_of(head + (rest or ""))
+        if opening not in both or weight_of(both) < weight_of(now) * LOST_GROWTH:
+            return None                     # 同一句话改认成了别的，不是丢了一句
+        self.rescued += 1
+        return cut, head, rest
 
     def _rescue(self, text: str) -> list[tuple[str, np.ndarray]]:
         """几个人的声音混在一窗里，整段重新识别会把前面认出来的一句整个盖掉。
@@ -597,7 +658,8 @@ class RollingStreamASR:
                 self._split_at(cut)
                 return
             self._decode_now(final=True)
-            self._finalize()
+            if self._ring_samples > self.cfg.max_window_s * SAMPLE_RATE:    # 认的时候没切开过
+                self._finalize()
             return
         self._since_pass = 0
         if not self._unheard and self._hyp:
@@ -638,8 +700,9 @@ class RollingStreamASR:
         close()
         return best
 
-    def _split_at(self, cut: int) -> None:
+    def _split_at(self, cut: int, text: str | None = None, rest: str | None = None) -> None:
         """在 cut 处把窗口拆成两句：前半定稿，后半留着当下一句的开头。
+        `text`、`rest`：前后两半已经认好的字，没给就在这里认。
 
         后半段在前半句定稿之前就先认好，定稿后马上显示：屏幕上属于后半句的字直接挪到下一行。
         留到下一轮再认的话，这些字会先消失一两秒（机器忙的时候三秒多）。"""
@@ -650,8 +713,16 @@ class RollingStreamASR:
         block_ms = BLOCK_SAMPLES * 1000.0 / SAMPLE_RATE
         voiced_ms = sum(voiced) * block_ms
         before = self._hyp
-        text = self._transcribe(head, final=True)
-        rest = self._transcribe(tail, final=True) if voiced_ms >= MIN_VOICED_MS else None
+        if text is None:
+            text = self._transcribe(head, final=True)
+            covered = self._covered(head, text)
+            if covered is not None:         # 前半段里已经盖掉了一句：先把那句切出去
+                at, first, second = covered
+                self._split_at(at, first, second)
+                self._split_at(cut - at, second)
+                return
+        if rest is None and voiced_ms >= MIN_VOICED_MS:
+            rest = self._transcribe(tail, final=True)
         self._ring, self._ring_samples = [head], head.size
         self._seen = [(run, at) for run, at in self._seen if at <= cut]
         if text:
