@@ -58,12 +58,13 @@ class _Reader:
     def __init__(self, *names):
         self.names, self.reads = names, 0
 
-    def recognize(self, crop):
+    def recognize(self, crop, want):
         self.reads += 1
         high, wide = crop.shape[:2]
         who = int(crop[high // 2, wide // 2, 0])
         box = Box(wide // 4, high * 2 // 5, wide * 3 // 4, high * 3 // 5)
-        return OcrResult(text="", pieces=[(box, self.names[who])] if who < len(self.names) else [])
+        lit = who < len(self.names) and want(box)
+        return OcrResult(text="", pieces=[(box, self.names[who])] if lit else [])
 
 
 CYAN, YELLOW = (240, 235, 120), (40, 190, 240)          # BGR
@@ -328,3 +329,12 @@ def test_lines_said_at_the_same_time_each_take_the_tag_on_their_side():
     assert out == []
     watch.finish(2, "右边说的", 0.35)
     assert [(d["line"], d["name"]) for d in out] == [(1, "Alice"), (2, "Bobby")]
+
+
+def test_two_people_talking_at_once_never_get_the_same_name():
+    watch, say, out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    say(0.0, 2)
+    out.clear()
+    watch.finish(1, "偏一点", 0.06, more=True)
+    watch.finish(2, "正对着", 0.0)
+    assert [(d["line"], d["name"]) for d in out] == [(1, ""), (2, "Alice")]

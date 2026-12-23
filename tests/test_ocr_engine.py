@@ -77,6 +77,15 @@ def test_recognize_reports_block_positions():
     assert (box.left, box.top, box.right, box.bottom) == (30, 40, 200, 56)
 
 
+def test_unwanted_lines_are_not_read():
+    prob = np.zeros((128, 256), dtype=np.float32)
+    prob[20:36, 30:200] = prob[80:96, 30:200] = 0.9
+    frame = np.zeros((128, 256, 3), dtype=np.uint8)
+    assert len(fake_engine(prob).recognize(frame).pieces) == 2
+    (box, _text), = fake_engine(prob).recognize(frame, want=lambda line: line.top > 60).pieces
+    assert box.top == 80
+
+
 def bar(angle: float, cx: float = 128.0, cy: float = 64.0,
         length: float = 160.0, thickness: float = 14.0) -> np.ndarray:
     """概率图上一条转了 `angle` 度的文字行。"""

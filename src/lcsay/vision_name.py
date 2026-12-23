@@ -38,9 +38,11 @@ GAME = "VRChat.exe"
 VERTICAL_FOV = 60.0
 #: 声像 ±1 对应的方位角（度）：等功率声像里 ±1 是正左 / 正右
 PAN_TO_DEG = 90.0
-#: 亮着的名牌离声音方向多远就掉分（高斯的宽度，占画面宽度）。框亮已经说明在说话，
-#: 方向只用来在几块里挑，所以放得比较宽
-SIGMA = 0.22
+#: 亮着的名牌离声音方向多远就掉分（高斯的宽度，占画面宽度）。实录里只有一块牌子亮着时，
+#: 三分之二的时候离声音方向不到 0.12
+SIGMA = 0.16
+#: 裁下来的牌子最长边缩到这么多像素再找字：牌子里字就几个，再大只是更慢
+DETECT_SIDE = 384
 #: 不说话时牌子也亮着的人（开着麦有杂音）：框亮说明不了什么，要声音方向正对着他才算
 SIGMA_NOISY = 0.09
 #: 找亮框时先缩小这么多倍；框（缩小后）至少这么宽、这么高才读得清字；一张图最多读几块
@@ -53,9 +55,9 @@ RING_COVER = 0.6
 MIN_MATCH = 0.7
 #: 有人亮着的那些图里平均至少拿到这么多分，并且是第二名的这么多倍才认；
 #: 有人亮着的图还要占到看过的这么大比例，免得别人咳一声就算他说的
-MIN_SCORE, MARGIN, MIN_SEEN = 0.4, 1.5, 0.3
+MIN_SCORE, MARGIN, MIN_SEEN = 0.4, 1.4, 0.3
 #: 开口这么久后截第一张；之后至少隔这么久，识别慢的机器隔得更久；一句最多截几张
-FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.8, 4.0, 8
+FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.4, 4.0, 8
 #: 一句里看过这么多张以后，隔这么久才再看一张
 SETTLED_SHOTS, SETTLED_S = 3, 2.0
 #: 声纹和名字对上过这么多句，才信「这个声音就是这个人」；信了以后隔这么久才核对一眼
@@ -212,10 +214,13 @@ class LitReader:
     def _read_box(engine: Any, frame: np.ndarray, mask: np.ndarray, box: Box) -> list[Tag]:
         left, top = box.left * SHRINK, box.top * SHRINK
         crop = frame[top:box.bottom * SHRINK, left:box.right * SHRINK, :3]
-        lit = [(piece, text) for piece, text in engine.recognize(np.ascontiguousarray(crop)).pieces
-               if is_lit(mask, Box((piece.left + left) // SHRINK, (piece.top + top) // SHRINK,
-                                   (piece.right + left) // SHRINK, (piece.bottom + top) // SHRINK))]
-        return tags_from_pieces(lit, left, frame.shape[1])
+
+        def lit(line: Box) -> bool:
+            return is_lit(mask, Box((line.left + left) // SHRINK, (line.top + top) // SHRINK,
+                                    (line.right + left) // SHRINK, (line.bottom + top) // SHRINK))
+
+        pieces = engine.recognize(np.ascontiguousarray(crop), want=lit).pieces
+        return tags_from_pieces(pieces, left, frame.shape[1])
 
 
 def _same_place(old: Box, new: Box) -> bool:
@@ -439,8 +444,10 @@ class NameWatch:
         self._report(sentence)
 
     def _report_parts(self, sentence: _Sentence) -> None:
-        """分开的几句各找自己方向上亮着的那块牌子。"""
+        """分开的几句各找自己方向上亮着的那块牌子。同时说话的不会是同一个人：
+        两句都像他时，只标给更像的那句。"""
         roster = [name for name in self._roster() if name]
+        got: list[tuple[float, str, int, str]] = []         # (得分, 名字, 句号, 原文)
         for line, src, pan in sentence.parts:
             one = _Sentence(shots=sentence.shots)
             for tags, aspect, noisy in sentence.seen:
@@ -449,8 +456,12 @@ class NameWatch:
                 one.lit += bool(found)
                 for name, score in found.items():
                     one.scores[name] = one.scores.get(name, 0.0) + score
-            self._emit("speaker_name_guess", {"name": one.winner(), "line": line, "src": src,
-                                              "final": True})
+            name = one.winner()
+            got.append((one.scores.get(name, 0.0), name, line, src))
+        best = {name: score for score, name, _line, _src in sorted(got)}
+        for score, name, line, src in got:
+            self._emit("speaker_name_guess", {"name": name if score == best[name] else "",
+                                              "line": line, "src": src, "final": True})
 
     def _report(self, sentence: _Sentence) -> None:
         if sentence.closed is not None and sentence.parts:

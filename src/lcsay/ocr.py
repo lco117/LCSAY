@@ -23,6 +23,7 @@ import math
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -574,7 +575,9 @@ class OcrEngine:
         return text, value, name
 
     def recognize(self, frame: np.ndarray, det_thresh: float = 0.2,
-                  box_thresh: float = 0.45, min_score: float = 0.0) -> OcrResult:
+                  box_thresh: float = 0.45, min_score: float = 0.0,
+                  want: Callable[[Box], bool] | None = None) -> OcrResult:
+        """`want`：找到一行字后先问一声要不要，不要的不去认（认字比找字还费时间）。"""
         if frame is None or frame.size == 0:
             return OcrResult(text="")
         began = time.time()
@@ -590,6 +593,8 @@ class OcrEngine:
             boxes = segment_boxes(level, thresh=det_thresh, box_thresh=box_thresh, scale=scale)
             slanted = [(item.layout(width, height), item) for item in tilted]
             boxes += [box for box, _line in slanted]
+            if want is not None:
+                boxes = [box for box in boxes if want(box.outline)]
             if not boxes:
                 return OcrResult(text="", det_ms=det_ms)
 

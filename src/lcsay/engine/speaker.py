@@ -14,7 +14,7 @@ from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
 from ..vad import BLOCK_SAMPLES, SharedVad, SileroVadModel, VadReader, default_model_path
-from ..vision_name import GAME
+from ..vision_name import DETECT_SIDE, GAME
 from ..voice_split import Voice, split_voices
 from ..vrchat_log import everyone
 from ._base import EngineBase
@@ -372,7 +372,7 @@ class SpeakerMixin(EngineBase):
         """
         if self._name_ocr is None and not self._name_failed:
             try:
-                self._name_ocr = self.small_ocr(threads=2)
+                self._name_ocr = self.small_ocr(threads=2, det_limit=DETECT_SIDE)
             except Exception as exc:  # noqa: BLE001
                 self._name_failed = True
                 self.emit("error", {"message": str(exc), "channel": "speaker"})
