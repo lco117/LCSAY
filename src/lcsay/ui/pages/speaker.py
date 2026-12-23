@@ -201,8 +201,8 @@ class SpeakerPage(Page):
 
     def _open_multi(self) -> None:
         menu = self.multi_menu()
-        menu.exec(self.multi_btn.mapToGlobal(QPoint(0, self.multi_btn.height())))
-        menu.deleteLater()
+        menu.aboutToHide.connect(menu.deleteLater)      # 不用 exec()：VR 里会停住画面
+        menu.popup(self.multi_btn.mapToGlobal(QPoint(0, self.multi_btn.height())))
 
     def _source_chosen(self, _index: int) -> None:
         assert self.source_combo is not None
