@@ -957,7 +957,8 @@ class Settings:
     # 也可以放在环境变量 LCSAY_GITHUB_TOKEN 里，优先环境变量。
     update_token: str = ""
     # 测试通道：关于页的版本号连点 7 次解锁；开着时检查更新会把草稿版本也算进去
-    # （草稿只有仓库有写权限的账号 + token 才看得到，别人的软件连不上）
+    # （草稿只有仓库有写权限的账号 + token 才看得到，别人的软件连不上；
+    #   所以这里的 token 要 Contents: read and write，只读的列不出草稿）
     dev_unlocked: bool = False
     update_drafts: bool = False
     # 前缀式更新镜像，代理优先：默认 "" 用内置表（v4.gh-proxy.org → gh-proxy.com → 直连）；

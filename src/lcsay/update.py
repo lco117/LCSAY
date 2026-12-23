@@ -720,6 +720,7 @@ class Updater:
         self.current_version = current_version or __version__
         self.last_route = ""        # 最近一次成功的绝对 URL
         self.last_sums_route = ""
+        self.no_drafts_listed = False   # 最近一次查的是测试通道，但一个草稿都没列出来
         self._check_kind = ""       # "auto" | "manual" | "poll"：只发给自家入口，poll 不计数
 
     # ---------- 配置 ----------
@@ -882,6 +883,7 @@ class Updater:
             return None
         url = f"{API_ROOT}/repos/{self.repo}/releases/latest"
         self._check_kind = "manual" if manual else "poll" if poll else "auto"
+        self.no_drafts_listed = False
         if self.drafts_wanted():
             return self._check_with_drafts(timeout)
         payload = self._get_json(url, timeout)
@@ -911,6 +913,8 @@ class Updater:
         """
         payload = self._read_json([f"{API_ROOT}/repos/{self.repo}/releases?per_page=15"], timeout)
         items = [x for x in payload if isinstance(x, dict)] if isinstance(payload, list) else []
+        # token 没有写权限时 GitHub 不报错，只是不列草稿：记下来，界面好提醒
+        self.no_drafts_listed = not any(x.get("draft") for x in items)
         items.sort(key=lambda x: parse_version(str(x.get("tag_name") or "")), reverse=True)
         for item in items:
             tag = str(item.get("tag_name") or "")
@@ -925,7 +929,8 @@ class Updater:
             info.trusted = True
             log.info("测试通道：发现 %s%s", info.version, "（草稿）" if item.get("draft") else "")
             return info
-        log.info("测试通道：没有比 %s 更新的版本", self.current_version)
+        log.info("测试通道：没有比 %s 更新的版本%s", self.current_version,
+                 "（一个草稿都没列出来，token 可能没有写权限）" if self.no_drafts_listed else "")
         return None
 
     def _get_json(self, url: str, timeout: float = 10.0):

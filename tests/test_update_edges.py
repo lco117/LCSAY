@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import io
+import json
 import threading
 import urllib.error
 import zipfile
@@ -130,3 +131,15 @@ def test_apply_launches_nothing_when_shell_fails(monkeypatch, tmp_path):
         zf.writestr("other.txt", b"")
     with pytest.raises(UpdateError):
         made.apply(bad, dest=tmp_path / "install")
+
+
+@pytest.mark.parametrize("draft", [True, False])
+def test_test_channel_notices_when_no_draft_is_listed(monkeypatch, tmp_path, draft):
+    """token 没有写权限时 GitHub 只是不列草稿：要能和「真的没有新版」分开。"""
+    listing = [{"tag_name": "v1.0.0", "draft": draft}]
+    made = updater(monkeypatch, tmp_path, [lambda: Reply(json.dumps(listing).encode())])
+    s = made.settings()
+    s.dev_unlocked = s.update_drafts = True
+    s.update_token = "t"
+    assert made.check(manual=True) is None
+    assert made.no_drafts_listed is not draft

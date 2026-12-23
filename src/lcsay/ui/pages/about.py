@@ -442,7 +442,7 @@ class AboutPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         form.check("update_drafts", "检查更新时包含草稿版本")
         form.entry("update_token", "GitHub token", password=True, width=320)
-        form.hint("草稿只有仓库有写权限的账号才看得到，其他人的软件连不上。token 只发给 GitHub，权限给 Contents: 只读即可。")  # noqa: E501
+        form.hint("草稿只有仓库有写权限的账号才看得到，其他人的软件连不上。token 只发给 GitHub，只选这一个仓库，权限给 Contents: 读写（只读看不到草稿）。")  # noqa: E501
         off = QPushButton(tr("关闭测试通道"), card)
         off.clicked.connect(self._lock_dev)
         holder = QWidget(card)

@@ -362,7 +362,9 @@ class UpdateController(QObject):
                 save_state(counted_ts=time.time())
             if info is None:
                 if manual:
-                    post("info", {"message": "已经是最新版本"})
+                    unseen = getattr(self.updater, "no_drafts_listed", False)
+                    post("info", {"message": "没有看到草稿：token 可能没有写权限" if unseen
+                                  else "已经是最新版本"})
                 return
             if info.tag.lstrip("v") == (self.ctx.settings.skipped_version or ""):
                 return

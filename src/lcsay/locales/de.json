@@ -2188,6 +2188,8 @@
  "右下": "Unten rechts",
  "只读本机的 VRChat 日志，拿到当前世界和房间里的名字。不联网、不登录，名单不保存；你点选某个名字后，才会按这个名字记下声纹。随时可以在「会话历史 → 记录设置」里关掉。": "Liest nur die VRChat-Logdatei auf diesem PC, um die aktuelle Welt und die Namen im Raum zu erhalten. Kein Netzwerk, keine Anmeldung, die Liste wird nicht gespeichert; erst ein von dir gewählter Name wird mit dem Stimmprofil gespeichert. Jederzeit unter Sitzungsverlauf → Aufzeichnung abschaltbar.",
  "暂无数据。到「会话历史 → 记录设置」开启「读取 VRChat 房间名单」。": "Noch keine Daten. „VRChat-Raumliste lesen“ unter Sitzungsverlauf → Aufzeichnung einschalten.",
+ "没有看到草稿：token 可能没有写权限": "Keine Entwürfe sichtbar: Dem Token fehlt evtl. der Schreibzugriff",
+ "草稿只有仓库有写权限的账号才看得到，其他人的软件连不上。token 只发给 GitHub，只选这一个仓库，权限给 Contents: 读写（只读看不到草稿）。": "Entwürfe sehen nur Konten mit Schreibzugriff auf das Repository; andere Installationen erreichen sie nicht. Der Token wird nur an GitHub gesendet. Nur dieses eine Repository auswählen und Contents: Read and write vergeben (mit Nur-Lesen sind Entwürfe unsichtbar).",
  "关闭测试通道": "Testkanal ausschalten",
  "换一张…": "Ändern …",
  "也铺到侧边栏和标题栏": "Auch auf Seitenleiste und Titelleiste legen",
