@@ -29,6 +29,7 @@ from typing import Any
 import numpy as np
 
 from .ocr import Box, _components
+from .screen import WindowGrabber, window_of
 
 log = logging.getLogger("vision.name")
 
@@ -144,12 +145,18 @@ def tags_from_pieces(pieces: Sequence, left: int, width: int) -> list[Tag]:
 
 
 def glow_mask(frame: np.ndarray) -> np.ndarray:
-    """名牌亮边的颜色（青 / 黄），缩小 `SHRINK` 倍的布尔图。`frame` 是 BGR。"""
-    small = frame[::SHRINK, ::SHRINK].astype(np.int16)
-    b, g, r = small[..., 0], small[..., 1], small[..., 2]
+    """名牌亮边的颜色（青 / 黄），缩小 `SHRINK` 倍的布尔图。`frame` 是 BGR 或 BGRA。"""
+    small = frame[::SHRINK, ::SHRINK]
+    blue, red = small[..., 0], small[..., 2]
+    # 先用便宜的条件筛一遍，剩下的点（通常百分之几）再细看
+    rows, cols = np.nonzero((small[..., 1] > 135)
+                            & (np.maximum(blue, red) - np.minimum(blue, red) > 60))
+    b, g, r = small[rows, cols, :3].astype(np.int16).T
     cyan = (g > 170) & (b > 180) & (b - r > 60) & (abs(g - b) < 45)
-    yellow = (r > 190) & (g > 135) & (r - b > 90) & (g - b > 50) & (r - g < 95)
-    return cyan | yellow
+    yellow = (r > 190) & (r - b > 90) & (g - b > 50) & (r - g < 95)
+    out, lit = np.zeros(blue.shape, dtype=bool), cyan | yellow
+    out[rows[lit], cols[lit]] = True
+    return out
 
 
 def lit_boxes(mask: np.ndarray) -> list[Box]:
@@ -204,7 +211,7 @@ class LitReader:
     @staticmethod
     def _read_box(engine: Any, frame: np.ndarray, mask: np.ndarray, box: Box) -> list[Tag]:
         left, top = box.left * SHRINK, box.top * SHRINK
-        crop = frame[top:box.bottom * SHRINK, left:box.right * SHRINK]
+        crop = frame[top:box.bottom * SHRINK, left:box.right * SHRINK, :3]
         lit = [(piece, text) for piece, text in engine.recognize(np.ascontiguousarray(crop)).pieces
                if is_lit(mask, Box((piece.left + left) // SHRINK, (piece.top + top) // SHRINK,
                                    (piece.right + left) // SHRINK, (piece.bottom + top) // SHRINK))]
@@ -218,14 +225,27 @@ def _same_place(old: Box, new: Box) -> bool:
             and abs(old.left - new.left) <= near and abs(old.top - new.top) <= near)
 
 
-def grab_game(program: str = GAME) -> np.ndarray | None:
-    """VRChat（或放录像的播放器）窗口现在的画面；没开、最小化、抓不到返回 None。"""
-    from .audio_process import find_pid
-    from .screen import grab_window, window_of
+class GameView:
+    """VRChat（或放录像的播放器）窗口现在的画面。"""
 
-    pid = find_pid(program)
-    hwnd = window_of(pid) if pid is not None else None
-    return grab_window(hwnd) if hwnd is not None else None
+    def __init__(self) -> None:
+        self._grabber: WindowGrabber | None = None
+
+    def grab(self, program: str = GAME) -> np.ndarray | None:
+        """没开、最小化、抓不到返回 None。给出的画面下一次抓之前有效。"""
+        from .audio_process import find_pid
+
+        pid = find_pid(program)
+        hwnd = window_of(pid) if pid is not None else None
+        if hwnd is None:
+            return None
+        if self._grabber is None:
+            self._grabber = WindowGrabber()
+        return self._grabber.grab(hwnd)
+
+    def close(self) -> None:
+        if self._grabber is not None:
+            self._grabber.close()
 
 
 @dataclass
@@ -277,10 +297,12 @@ class NameWatch:
 
     def __init__(self, engine: Callable[[], Any], roster: Callable[[], Sequence[str]],
                  emit: Callable[[str, dict], None],
-                 grab: Callable[[], np.ndarray | None] = grab_game,
-                 clock: Callable[[], float] = time.monotonic) -> None:
+                 grab: Callable[[], np.ndarray | None],
+                 clock: Callable[[], float] = time.monotonic,
+                 release: Callable[[], None] | None = None) -> None:
         self._engine, self._roster, self._emit = engine, roster, emit
-        self._grab, self._clock = grab, clock
+        self._grab, self._clock, self._release = grab, clock, release
+        self._looking = threading.Lock()        # 画面是共用的一块内存，同时只能有一个人在看
         self._reader = LitReader(clock)
         self._lock = threading.Lock()
         self._voices: dict[int, _Voice] = {}
@@ -297,6 +319,13 @@ class NameWatch:
             self._pan = 0.0
             self._voice_at: float | None = None     # 上次有人说话；安静时看过一眼后清空
             self._noisy: dict[str, float] = {}      # 没人说话也亮着的人 -> 算到什么时候
+
+    def close(self) -> None:
+        """不听了：等正在看的那一眼看完，放掉画面占的内存。"""
+        self.reset()
+        with self._looking:
+            if self._release is not None:
+                self._release()
 
     def hear(self, pan: float) -> None:
         """这会儿有人在说话，声音在 `pan` 方向。"""
@@ -376,7 +405,8 @@ class NameWatch:
         began = self._clock()
         found: dict[str, float] | None = None
         try:
-            found = self._read()
+            with self._looking:
+                found = self._read()
         except Exception as exc:  # noqa: BLE001
             log.info("认名牌失败：%s", exc)
         with self._lock:

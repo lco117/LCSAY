@@ -198,9 +198,13 @@ def _components(mask: np.ndarray) -> list[list[tuple[int, int, int]]]:
             index = parent[index]
         return index
 
-    edges = np.diff(np.pad(mask.astype(np.int8), ((0, 0), (1, 1))), axis=1)
-    rows, starts = np.nonzero(edges == 1)
-    ends = np.nonzero(edges == -1)[1]
+    width = mask.shape[1]
+    lit = np.flatnonzero(mask)              # 亮的点很少，只碰它们比整张图求差快得多
+    first = np.ones(lit.size, dtype=bool)
+    first[1:] = (np.diff(lit) > 1) | (lit[1:] % width == 0)
+    head = np.flatnonzero(first)
+    begins, stops = lit[head], lit[np.append(head[1:], lit.size)[:head.size] - 1]
+    rows, starts, ends = begins // width, begins % width, stops % width + 1
     above: list[int] = []
     current: list[int] = []
     row = -1

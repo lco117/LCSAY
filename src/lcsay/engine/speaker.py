@@ -171,6 +171,7 @@ class SpeakerMixin(EngineBase):
                         self._ensure_asr_queue().submit("speaker", segment.audio)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器通道尾段失败：%s", exc)
+        self._names.close()
         self._stop_device_watch()
         self.journal.backfill()
         self._speaker_phase = "idle"

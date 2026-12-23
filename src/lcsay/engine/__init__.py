@@ -51,7 +51,7 @@ from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
-from ..vision_name import NameWatch, grab_game
+from ..vision_name import GameView, NameWatch
 from ..voice_split import StereoTap
 from ._common import (
     AUTO_DUTY,
@@ -226,8 +226,9 @@ class Engine(
         self._speaker_gate = MicGate()
         self._far_gate = MicGate()
         self._spatial = SpatialTracker()
+        view = GameView()
         self._names = NameWatch(self._name_engine, self._name_roster, self.emit,
-                                lambda: grab_game(self._name_program()))
+                                lambda: view.grab(self._name_program()), release=view.close)
         self._recorded: tuple[str, ...] | None = None   # 放录像时的名单
         self._name_failed = False
         self._name_ocr = None

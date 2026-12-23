@@ -98,6 +98,36 @@ def test_a_solid_patch_of_the_same_color_is_not_a_tag():
     assert lit_boxes(glow_mask(frame)) == []
 
 
+def test_the_alpha_channel_makes_no_difference():
+    frame = _frame((500, 0, CYAN), (1100, 1, YELLOW))
+    alpha = np.dstack([frame, np.full(frame.shape[:2], 255, dtype=np.uint8)])
+    assert np.array_equal(glow_mask(frame), glow_mask(alpha))
+    assert len(lit_boxes(glow_mask(alpha))) == 2
+
+
+def test_picture_memory_is_released_only_after_the_look_in_progress():
+    looking, gate, order = threading.Event(), threading.Event(), []
+
+    def grab():
+        looking.set()
+        gate.wait(5)
+        order.append("看完")
+        return _frame((800, 0, CYAN))
+
+    now = [0.0]
+    watch = NameWatch(lambda: _Reader("Alice"), lambda: ("Alice",), lambda *_a: None, grab,
+                      lambda: now[0], release=lambda: order.append("放掉"))
+    watch.hear(0.0)
+    now[0] = 0.5
+    watch.hear(0.0)
+    assert looking.wait(5)
+    closing = threading.Thread(target=watch.close)
+    closing.start()
+    gate.set()
+    closing.join(5)
+    assert order == ["看完", "放掉"]
+
+
 def _watch(reader, grab, roster=("Alice", "Bobby")):
     now, out, done = [0.0], [], threading.Event()
 
