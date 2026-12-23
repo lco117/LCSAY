@@ -123,7 +123,6 @@ def test_overlay_bar_interactions(qtbot, ctx, monkeypatch):
     bar.set_audio(0.9, [0.5] * 14)
     bar.set_caption("稳定", "尾巴")
     bar.capsule.grab()
-    bar.set_draft("译")
     bar.set_caption("x", "")
     bar.set_caption("", "")
     bar.configure_style(tokens_for("dark"), "large", 0.5, 10)
@@ -137,6 +136,22 @@ def test_overlay_bar_interactions(qtbot, ctx, monkeypatch):
     bar.hide()
     assert disabled
     bar.close()
+
+
+def test_bars_keep_showing_what_i_say_while_translating_live(qtbot, ctx):
+    """边说边翻时，条上一直是我在说的话，不换成半句译文。桌面和 VR 一样。"""
+    from lcsay.ui.vr.bar import VrBar
+
+    ctx.settings.overlay_enabled = ctx.settings.vr_enabled = ctx.settings.vr_bar_enabled = True
+    driver, vr = overlay_bar.OverlayDriver(ctx, lambda: None), VrBar(ctx)
+    for name, data in (("caption", {"stable": "今天", "tentative": "天"}),
+                       ("partial_translation", {"channel": "mic", "src": "今天", "dst": "Today"}),
+                       ("caption", {"stable": "今天天气", "tentative": "不"})):
+        driver._on_event(name, data)
+        vr._on_event(name, data)
+        assert "Today" not in driver.bar._caption + vr._caption
+    assert driver.bar._caption == vr._caption == ("今天天气", "不")
+    driver.close()
 
 
 def test_overlay_driver(qtbot, ctx, monkeypatch):
