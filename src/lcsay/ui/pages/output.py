@@ -169,10 +169,10 @@ class OutputPage(Page):
                    [(key, CLIP_MODE_LABELS[key]) for key in ("translation", "source", "both")],
                    width=220)
         self.paste_form = form
-        form.check("dictation_paste", "说完一句就粘贴到当前窗口（当语音输入法用）",
+        form.check("dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
                    on_change=lambda _on: self._show_dependent())
-        form.hint("每说完一句，就把识别出的原文粘贴到你正在打字的窗口，不等翻译。翻译和气泡照常。",
-                  more="它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。打开后，下面的「自动粘贴」会停用，免得贴两遍。")  # noqa: E501
+        form.hint("识别定下来几个字，就先贴几个字到你正在打字的窗口，不等一句说完。贴的是原文，也不等翻译；翻译和气泡照常。",
+                  more="它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，下面的「自动粘贴」会停用，免得贴两遍。")  # noqa: E501
         form.check("clipboard_auto_paste", "自动粘贴到当前前台窗口（Ctrl+V）")
         form.combo("clipboard_paste_when", "粘贴时机",
                    [(key, PASTE_WHEN_LABELS[key]) for key in ("session", "each")], width=220)

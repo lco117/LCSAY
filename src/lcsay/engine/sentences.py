@@ -9,7 +9,7 @@ import numpy as np
 from ..asr_queue import AsrQueue
 from ..chunking import split_for_translation
 from ._base import EngineBase
-from ._common import REDECODE_TRIES, REDECODE_WAIT_S, log
+from ._common import REDECODE_TRIES, REDECODE_WAIT_S, log, streaming_only
 
 
 class SentenceMixin(EngineBase):
@@ -122,6 +122,14 @@ class SentenceMixin(EngineBase):
             time.sleep(REDECODE_WAIT_S)
         return ""
 
+    def paste_ahead(self, stable: str) -> None:
+        """当语音输入法用：这一句还没说完，已经定下来的字先贴出去。
+
+        Edge 没说完的字不带标点、英文全是小写，先贴出去就补不回来了：它还是等一句说完。
+        """
+        if self.settings().dictation_paste and not streaming_only(self.asr):
+            self._dictation.follow(stable)
+
     def feed_sentence(self, sentence: str, stt_ms: float | None = None,
                       channel: str = "mic", meta: dict | None = None) -> None:
         """一句原文进翻译队列（字幕定稿与整段兜底都走这里）。
@@ -136,8 +144,11 @@ class SentenceMixin(EngineBase):
         # 所以点亮 typing 只需要一处。扬声器通道不进气泡，也就不该点亮它。
         if channel == "mic":
             self._typing(True)
-            if self.settings().dictation_paste and not (meta or {}).get("typed"):
-                self._dictation.put(sentence)
+            if not (meta or {}).get("typed"):
+                if self.settings().dictation_paste:
+                    self._dictation.put(sentence)
+                else:
+                    self._dictation.forget()    # 说到一半关掉的：贴了半句也不用再接着贴
         else:
             # 麦克风以外两路不经过 begin()：以前翻译队列只在录音开始时才建，
             # 于是「没在说话时按图像识别」这一句直接掉进 incr.feed 的

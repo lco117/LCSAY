@@ -170,6 +170,8 @@ CLIPBOARD = threading.RLock()
 COPY_WAIT_S = 0.4
 #: 目标窗口收到 Ctrl+V 之后才去读剪贴板，给它这么久
 PASTE_READ_S = 0.12
+#: 该按 Ctrl+V 时手上正按着 Ctrl / Alt / Shift（比如按热键停止录音）：最多等这么久松开
+RELEASE_WAIT_S = 1.0
 
 
 def set_clipboard(text: str) -> bool:
@@ -239,6 +241,16 @@ def held_modifier() -> bool:
         return False
 
 
+def wait_release(timeout: float) -> bool:
+    """等 Ctrl / Alt / Shift / Win 都松开；到时间还按着返回 False。"""
+    deadline = time.monotonic() + timeout
+    while held_modifier():
+        if time.monotonic() >= deadline:
+            return False
+        time.sleep(0.03)
+    return True
+
+
 def foreground_is_mine() -> bool:
     """正在打字的窗口是不是 LCSAY 自己的。"""
     try:
@@ -287,7 +299,7 @@ def paste_text(text: str, delay_ms: int = 250, restore: bool = False) -> bool:
             return False
         if delay_ms > 0:
             time.sleep(delay_ms / 1000.0)
-        sent = send_ctrl_v()
+        sent = wait_release(RELEASE_WAIT_S) and send_ctrl_v()
         if sent:
             time.sleep(PASTE_READ_S)
         return sent

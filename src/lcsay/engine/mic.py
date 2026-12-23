@@ -166,7 +166,10 @@ class MicMixin(EngineBase):
             self._trim = SilenceTrimmer(
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
-        if s.live_caption or s.partial_translate or streaming_only(self.asr):
+        self._dictation.forget()
+        # 当语音输入法用时要边说边贴：实时字幕关着也得走滚动识别
+        if (s.live_caption or s.partial_translate or s.dictation_paste
+                or streaming_only(self.asr)):
             self._caption.begin(deliver=True, show=bool(s.live_caption))
         self._incr.begin()
         try:

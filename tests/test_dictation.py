@@ -1,14 +1,16 @@
-"""说完一句就粘贴：顺序、按着修饰键时等松开、不往自己的窗口里贴、和原有自动粘贴不重复。"""
+"""边说边粘贴：定下来的字先贴、说完补上剩下的、按着修饰键时等松开、不往自己的窗口里贴、
+和原有自动粘贴不重复。"""
 
 from __future__ import annotations
 
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
 
 from lcsay import outputs
-from lcsay.dictation import Dictation, spaced
+from lcsay.dictation import Dictation, rest_after, run_on, settled, spaced
 from lcsay.engine import Engine
 from lcsay.settings import Settings
 
@@ -64,6 +66,77 @@ def test_space_after_languages_that_need_it():
     assert spaced("  ") == ""
 
 
+@pytest.mark.parametrize(("stable", "ready"), [
+    ("今天天气", "今天天气"), ("今天天气，", "今天天气"), ("。", ""),
+    ("我在用 OBS", "我在用"), ("我在用 OBS 录", "我在用 OBS 录"), ("圆周率是3.", "圆周率是"),
+    ("I want to go", "I want to"), ("I want to go ", "I want to go"), ("I don'", "I"),
+    ("안녕하세요 저", "안녕하세요"), ("そうですね、じゃあ", "そうですね、じゃあ"),
+])
+def test_open_words_and_closing_marks_wait(stable, ready):
+    """句尾的标点还会变、外文单词可能才听到一半：先不贴，贴了收不回来。"""
+    assert settled(stable) == ready
+
+
+@pytest.mark.parametrize(("done", "text", "rest"), [
+    ("", "你好。", "你好。"), ("今天", "今天天气不错。", "天气不错。"), ("你好", "你好", ""),
+    ("我觉得那个三个点", "我觉得那个，三个点在等。", "在等。"),          # 只改了标点
+    ("真想你像朵蝴蝶", "好想你，像只蝴蝶飞低", "飞低"),                   # 前面改了字：接着往后贴
+    ("今天的", "今天天气不错", "天气不错"),                               # 末尾那个字改了：不能漏字
+    ("今天天气不错", "今天天气。", "。"),                                 # 定稿比贴出去的还短
+    ("I want to", "I wanted to go. ", " go. "), ("Hello", "Hello there. ", " there. "),
+    ("Hello", "Yellow there. ", " Yellow there. "),                       # 单词不能粘在一起
+])
+def test_the_rest_continues_from_what_was_pasted(done, text, rest):
+    assert rest_after(done, text) == rest
+
+
+def test_sentences_run_on_without_line_breaks():
+    assert run_on(["你好。", "", "今天天气不错。"]) == "你好。今天天气不错。"
+    assert run_on(["Hello.", "How are you?"]) == "Hello. How are you?"
+    assert run_on(["Hola (你好)", "Bien (很好)"]) == "Hola (你好) Bien (很好)"
+    pinyin = ["很好\nhěn hǎo", "不好\nbù hǎo"]                   # 带注音的一句就占两行
+    assert run_on(pinyin) == "很好\nhěn hǎo\n不好\nbù hǎo"
+    assert run_on([]) == ""
+
+
+def test_confirmed_words_are_pasted_before_the_sentence_ends(desk, dictation):
+    dictation.follow("今天天气")
+    assert wait_for(lambda: desk.pasted == ["今天天气"])
+    dictation.follow("今天天气")                                # 没有新的字
+    dictation.follow("今天")                                    # 识别改主意时会先缩短
+    dictation.follow("今天天气不错，")
+    assert wait_for(lambda: desk.pasted == ["今天天气", "不错"])
+    dictation.put("今天天气不错，出去玩吧。")
+    dictation.follow("好")                                      # 下一句从头算
+    dictation.put("好。")
+    assert wait_for(lambda: "".join(desk.pasted) == "今天天气不错，出去玩吧。好。")
+
+
+def test_words_changed_later_are_neither_lost_nor_pasted_twice(desk, dictation):
+    dictation.follow("我觉得那个三个点")
+    dictation.put("我觉得，那个三个点很好。")
+    dictation.follow("I want")
+    dictation.put("I want to go.")
+    dictation.put("OK")
+    assert wait_for(lambda: "".join(desk.pasted) == "我觉得那个三个点很好。I want to go. OK ")
+
+
+def test_a_leftover_space_goes_with_the_next_sentence(desk, dictation):
+    dictation.follow("Hello there ")
+    assert wait_for(lambda: desk.pasted == ["Hello there"])
+    dictation.put("Hello there")                                # 只剩句尾的空格，单独贴不出去
+    dictation.put("Bye.")
+    assert wait_for(lambda: "".join(desk.pasted) == "Hello there Bye. ")
+
+
+def test_a_new_recording_starts_from_scratch(desk, dictation):
+    dictation.follow("今天天气")
+    assert wait_for(lambda: desk.pasted == ["今天天气"])
+    dictation.forget()
+    dictation.put("今天天气不错")
+    assert wait_for(lambda: desk.pasted == ["今天天气", "今天天气不错"])
+
+
 def test_sentences_are_pasted_in_order(desk, dictation):
     for text in ("第一句。", "Second one.", "", "第三句。"):
         dictation.put(text)
@@ -82,8 +155,53 @@ def test_waits_until_the_held_hotkey_is_released(desk, dictation):
 
 def test_own_window_only_gets_a_copy(desk, dictation):
     desk.mine = True
-    dictation.put("Hello.")
-    assert wait_for(lambda: desk.copied == ["Hello."]) and desk.pasted == []
+    dictation.follow("Hello there ")            # 半句不复制：剪贴板里要的是整句
+    dictation.put("Hello there.")
+    assert wait_for(lambda: desk.copied == ["Hello there."]) and desk.pasted == []
+
+
+def test_words_said_before_switching_windows_are_kept(desk, dictation, monkeypatch):
+    """开始说话时焦点还在 LCSAY 上，说到一半切到聊天窗口：前半句也要贴过去。"""
+    looked: list[bool] = []
+    monkeypatch.setattr(outputs, "foreground_is_mine",
+                        lambda: looked.append(desk.mine) or desk.mine)
+    desk.mine = True
+    dictation.follow("今天天气")
+    assert wait_for(lambda: looked == [True]) and desk.pasted == desk.copied == []
+    desk.mine = False
+    dictation.put("今天天气不错。")
+    assert wait_for(lambda: desk.pasted == ["今天天气不错。"]) and desk.copied == []
+
+
+def test_a_hotkey_pressed_at_the_last_moment_does_not_lose_words(desk, dictation, monkeypatch):
+    """正要贴的时候按下停止录音的热键：松手后补上，那几个字不能丢。"""
+    tries: list[str] = []
+
+    def paste(text, delay_ms=0):
+        tries.append(text)
+        if len(tries) == 1:
+            desk.held = True
+            return False
+        return desk.paste(text)
+
+    monkeypatch.setattr(outputs, "paste_text", paste)
+    dictation.put("最后几个字。")
+    assert wait_for(lambda: tries == ["最后几个字。"])
+    time.sleep(0.1)
+    assert tries == ["最后几个字。"]              # 还按着：等
+    desk.held = False
+    assert wait_for(lambda: desk.pasted == ["最后几个字。"])
+
+
+def test_ctrl_v_is_only_sent_with_no_modifier_down(monkeypatch):
+    held, sent = iter([True, True, False]), []
+    monkeypatch.setattr(outputs, "set_clipboard", lambda _text: True)
+    monkeypatch.setattr(outputs, "held_modifier", lambda: next(held))
+    monkeypatch.setattr(outputs, "send_ctrl_v", lambda: sent.append(1) or True)
+    assert outputs.paste_text("字", delay_ms=0) and sent == [1]
+    monkeypatch.setattr(outputs, "held_modifier", lambda: True)
+    monkeypatch.setattr(outputs, "RELEASE_WAIT_S", 0.05)
+    assert not outputs.paste_text("字", delay_ms=0) and sent == [1]     # 一直按着：这次不发
 
 
 def test_one_failure_does_not_stop_the_rest(desk, dictation):
@@ -116,6 +234,7 @@ def engine(monkeypatch, tmp_path):
     made.cfg = settings
     said: list[str] = []
     monkeypatch.setattr(made._dictation, "put", said.append)
+    monkeypatch.setattr(made._dictation, "follow", lambda text: said.append(f"{text}…"))
     monkeypatch.setattr(made._incr, "feed", lambda *_a, **_kw: None)
     made.said = said
     yield made
@@ -130,6 +249,18 @@ def test_only_my_spoken_sentences_are_pasted(engine):
     engine.cfg.dictation_paste = False
     engine.feed_sentence("关了")
     assert engine.said == ["我说的"]
+
+
+def test_the_microphone_pastes_while_i_am_still_talking(engine):
+    engine._caption._on_partial("今天天气", "不")
+    engine._caption._on_final("今天天气不错。")
+    assert engine.said == ["今天天气…", "今天天气不错。"]
+    engine.asr = SimpleNamespace(streaming=True)     # Edge 没说完的字没有标点：等一句说完再贴
+    engine._caption._on_partial("然后去吃火锅", "")
+    engine._caption._on_final("然后，去吃火锅。")
+    engine.asr, engine.cfg.dictation_paste = None, False
+    engine._caption._on_partial("关了", "")
+    assert engine.said[2:] == ["然后，去吃火锅。"]
 
 
 def test_the_other_auto_paste_pauses(engine, monkeypatch):

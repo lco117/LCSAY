@@ -64,6 +64,7 @@ class CaptionService:
     def _on_partial(self, stable: str, tentative: str) -> None:
         stable, tentative = self._engine._recognized(stable), self._engine._recognized(tentative)
         self.stable, self.tentative = stable, tentative
+        self._engine.paste_ahead(stable)
         self._engine.show_live_asr(stable + tentative)
         self._engine.offer_partial("mic", stable, tentative)
         if self.show:
