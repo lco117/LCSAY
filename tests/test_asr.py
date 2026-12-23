@@ -69,6 +69,15 @@ def test_echo_is_dropped(method):
     assert session.calls == [True, False]
 
 
+@pytest.mark.parametrize("method", ["transcribe", "try_transcribe"])
+@pytest.mark.parametrize("text, expected", [
+    ("。", ""), (" …？ ", ""), ("♪", ""), (None, ""), (" 嗯。", "嗯。"), ("1。", "1。"),
+])
+def test_punctuation_alone_is_no_words(method, text, expected):
+    """短促的杂音常被认成一个「。」：不算一句话，不显示也不送翻。"""
+    assert getattr(make_asr(FakeSession("", text), vocab=()), method)(PCM).text == expected
+
+
 def test_spoken_hotword_keeps_biased_text():
     session = FakeSession("浇地。", "教弟。")
     assert make_asr(session).transcribe(PCM).text == "浇地。"

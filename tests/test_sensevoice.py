@@ -77,6 +77,10 @@ def test_decode_tokens_ctc_rules():
     assert sv.decode_tokens(ids, vocab) == "你你好。 hello world"
 
 
+def test_decode_tokens_with_only_punctuation_is_no_words():
+    assert sv.decode_tokens([1, 7, 0, 7], ["<unk>", "<|zh|>", "", "", "", "", "", "。"]) == ""
+
+
 def test_decode_tokens_ignores_out_of_range():
     assert sv.decode_tokens([0, 99, -1], ["<unk>"]) == ""
 

@@ -51,6 +51,12 @@ def _letters(text: str) -> str:
     return "".join(ch for ch in text.casefold() if ch.isalnum())
 
 
+def spoken(text: str | None) -> str:
+    """识别结果里真正说出来的字；只有标点时返回空串（短促的杂音常被认成一个「。」）。"""
+    text = (text or "").strip()
+    return text if _letters(text) else ""
+
+
 def only_hotwords(text: str, vocab) -> bool:
     """整句是否完全由热词拼成（一个或多个，顺序、分隔符不限）。"""
     target = _letters(text or "")
@@ -230,7 +236,7 @@ class Qwen3ASR:
             result = self._decode(pcm)
         dt = time.time() - t0
         return AsrResult(
-            text=(result.text or "").strip(),
+            text=spoken(result.text),
             language=getattr(result, "language", None),
             audio_seconds=len(pcm) / SAMPLE_RATE,
             infer_seconds=dt,
@@ -244,7 +250,7 @@ class Qwen3ASR:
             result = self._decode(
                 np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1))
             return AsrResult(
-                text=(result.text or "").strip(),
+                text=spoken(result.text),
                 language=getattr(result, "language", None),
                 audio_seconds=len(pcm) / SAMPLE_RATE,
                 infer_seconds=0.0,

@@ -32,7 +32,7 @@ from pathlib import Path
 
 import numpy as np
 
-from .asr import AsrResult
+from .asr import AsrResult, spoken
 
 SAMPLE_RATE = 16000
 THREADS = 2                      # 实测 2 线程最划算：4 线程不更快，只多占核
@@ -144,7 +144,7 @@ def decode_tokens(ids, vocab: list[str]) -> str:
             out.append(vocab[i])
         prev = i
     text = _TAG.sub("", "".join(out)).replace("▁", " ")
-    return re.sub(r"\s+", " ", text).strip()
+    return spoken(re.sub(r"\s+", " ", text))
 
 
 class SenseVoiceASR:
