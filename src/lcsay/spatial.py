@@ -40,6 +40,9 @@ WINDOW_S, LIVE_S = 1.0, 0.25
 EDGE_PAN = 0.55
 #: 声像变化小于这个不挪字幕，免得站着不动的人字幕也来回晃
 PAN_STEP = 0.04
+#: 字幕跟得多紧（每秒几次）：差得少时慢慢跟，差得越多跟得越快。用实录调的：
+#: 站着说话时字幕少晃四成，转头时一样快
+FOLLOW_SLOW, FOLLOW_GAIN = 0.4, 12.0
 #: 左右两路之差比中间那份低这么多 dB，就当这个声音没有位置。实录里别人的声音都在 -25 以上，
 #: 自己的麦克风在 -35 以下（多半低于 -60）
 PLACED_DB = -30.0
@@ -110,6 +113,29 @@ def arrow(pan: float | None, dist: str = "") -> str:
     if dist == FAR:
         mark = f"({mark})"
     return mark
+
+
+class SteadyPan:
+    """给字幕用的声像：小晃动滤掉，真的转向马上跟。一句一句用，换句时 `reset`。"""
+
+    def __init__(self) -> None:
+        self.shown: float | None = None        # 字幕现在在哪
+        self._at = 0.0
+
+    def reset(self) -> None:
+        self.shown = None
+
+    def update(self, pan: float, seconds: float) -> bool:
+        """量到新的声像、距上次多少秒；字幕该挪了返回 True。"""
+        if self.shown is None:
+            self.shown = self._at = pan
+            return True
+        rate = FOLLOW_SLOW + FOLLOW_GAIN * abs(pan - self._at)
+        self._at += (pan - self._at) * (1.0 - math.exp(-2 * math.pi * rate * seconds))
+        if abs(self._at - self.shown) < PAN_STEP:
+            return False
+        self.shown = self._at
+        return True
 
 
 @dataclass(frozen=True)

@@ -47,7 +47,7 @@ from ..playback import Player
 from ..plugin_services import PluginServices
 from ..plugins import PluginHost
 from ..router import ChannelRouter
-from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker
+from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker, SteadyPan
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
@@ -235,7 +235,8 @@ class Engine(
         self._name_failed = False
         self._name_ocr = None
         self._spatial_at = 0.0                  # 上一次发实时方位的时刻
-        self._spatial_shown = None              # 上一次发的 (声像, 远近)
+        self._spatial_dist = ""                 # 上一次发的远近
+        self._spatial_pan = SteadyPan()         # 字幕现在停在哪个方向
         self.speaker_rms = 0.0                  # 扬声器通道最近一块的电平，给界面的条用
         self.level = 0.0
         self.rms = 0.0

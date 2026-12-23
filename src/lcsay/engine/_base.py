@@ -28,7 +28,7 @@ from ..partial import PartialTranslator
 from ..playback import Player
 from ..router import ChannelRouter
 from ..silence_trim import SilenceTrimmer
-from ..spatial import SpatialInfo, SpatialTracker
+from ..spatial import SpatialInfo, SpatialTracker, SteadyPan
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
@@ -112,7 +112,8 @@ class EngineBase:
     _far_gate: MicGate
     _spatial: SpatialTracker
     _spatial_at: float
-    _spatial_shown: tuple[float, str] | None
+    _spatial_dist: str
+    _spatial_pan: SteadyPan
     _names: NameWatch
     _recorded: tuple[str, ...] | None
     _name_failed: bool

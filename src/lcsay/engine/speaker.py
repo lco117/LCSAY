@@ -13,7 +13,6 @@ import numpy as np
 from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
-from ..spatial import PAN_STEP
 from ..vad import BLOCK_SAMPLES, SharedVad, SileroVadModel, VadReader, default_model_path
 from ..vision_name import GAME
 from ..voice_split import Voice, split_voices
@@ -109,7 +108,7 @@ class SpeakerMixin(EngineBase):
                 stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
                                         preferred_name=s.speaker_device_name)
             self._spatial.reset()
-            self._spatial_shown = None
+            self._spatial_pan.reset()
             self._names.reset()
             self._name_failed = False
             if not s.spatial_read_name:
@@ -261,16 +260,15 @@ class SpeakerMixin(EngineBase):
                 else:
                     self._names.quiet()
             now = time.monotonic()
-            shown = self._spatial_shown
             # 一动就发（每 64 毫秒看一次）；没动也隔一会儿补一次，新出来的一行才有位置
-            if mark and info is not None and (shown is None or abs(info.pan - shown[0]) >= PAN_STEP
-                                              or info.dist != shown[1]
-                                              or now - self._spatial_at >= SPATIAL_REPEAT_S):
-                if shown is not None and abs(info.pan - shown[0]) < PAN_STEP:
-                    info = replace(info, pan=shown[0])      # 小晃动不算：还报原来的位置
-                self._spatial_at, self._spatial_shown = now, (info.pan, info.dist)
-                self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
-                                              "db": round(info.level_db, 1), "line": 0})
+            if mark and info is not None:
+                moved = self._spatial_pan.update(info.pan, chunk.size / TARGET_SR)
+                if (moved or info.dist != self._spatial_dist
+                        or now - self._spatial_at >= SPATIAL_REPEAT_S):
+                    self._spatial_at, self._spatial_dist = now, info.dist
+                    self.emit("speaker_spatial", {"pan": round(self._spatial_pan.shown or 0.0, 3),
+                                                  "dist": info.dist,
+                                                  "db": round(info.level_db, 1), "line": 0})
         return chunk
 
     def _hear(self, chunk: np.ndarray) -> bool:
@@ -340,12 +338,13 @@ class SpeakerMixin(EngineBase):
         s = self.settings()
         info = self._spatial.take(float(getattr(s, "spatial_near_db", -32)),
                                   float(getattr(s, "spatial_far_db", -46)))
-        shown, self._spatial_shown = self._spatial_shown, None      # 下一句一开口就重新发
+        shown = self._spatial_pan.shown
+        self._spatial_pan.reset()                   # 下一句一开口就重新发
         if pan is not None:                         # 同时说话的两个人各在各的位置
             info = replace(info or self._spatial_last, pan=pan)
             self._spatial_last = info
         elif info is not None and shown is not None:
-            info = replace(info, pan=shown[0])      # 停在说完时的位置，定稿时不再跳一下
+            info = replace(info, pan=shown)         # 停在说完时的位置，定稿时不再跳一下
         if info is None or not getattr(s, "spatial_mark", False):
             return
         self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,

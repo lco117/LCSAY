@@ -1,6 +1,16 @@
 import numpy as np
 
-from lcsay.spatial import FAR, MID, NEAR, SpatialTracker, arrow, classify, pan_of, stereo_split
+from lcsay.spatial import (
+    FAR,
+    MID,
+    NEAR,
+    SpatialTracker,
+    SteadyPan,
+    arrow,
+    classify,
+    pan_of,
+    stereo_split,
+)
 
 
 def test_stereo_split_and_pan():
@@ -65,6 +75,18 @@ def test_a_voice_that_is_the_same_on_both_sides_has_no_place():
     t.feed(0.1, 0.1, 0.5, side=0.0001)      # 自己的麦克风混在里面：两路几乎一样
     t.commit(True)
     assert not t.live().placed
+
+
+def test_steady_pan_ignores_wobble_but_follows_a_turn():
+    pan = SteadyPan()
+    assert pan.update(0.1, 0.064) and pan.shown == 0.1
+    moves = [pan.update(0.1 + (0.05 if i % 2 else -0.05), 0.064) for i in range(40)]
+    assert not any(moves) and pan.shown == 0.1      # 站着不动：字幕不晃
+    for _ in range(4):                              # 转头：四分之一秒内走完大半
+        pan.update(-0.5, 0.064)
+    assert pan.shown < -0.3
+    pan.reset()
+    assert pan.update(0.4, 0.064) and pan.shown == 0.4      # 新的一句直接出现在那边
 
 
 def _talk(tracker, pan, seconds, level=0.1):
