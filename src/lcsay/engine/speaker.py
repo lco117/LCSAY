@@ -273,13 +273,19 @@ class SpeakerMixin(EngineBase):
 
     def _hear(self, chunk: np.ndarray) -> bool:
         """这一块里有没有人声。只在这里跑一遍模型，切句、认人那几处都来查结果。
-        模型打不开时按「有」算，宁可箭头不够准也别没有。"""
-        shared = self._shared_vad
-        if shared is None:
+        模型打不开、或者没人要用结果时按「有」算，宁可箭头不够准也别没有。"""
+        shared, s = self._shared_vad, self.settings()
+        if shared is None or not (s.speaker_use_vad or s.spatial_mark or s.spatial_arrow
+                                  or s.spatial_read_name or self._live_speaker is not None):
             return True
         best = 0.0
-        for start in range(0, len(chunk) - BLOCK_SAMPLES + 1, BLOCK_SAMPLES):
-            best = max(best, shared.hear(chunk[start:start + BLOCK_SAMPLES]))
+        try:
+            for start in range(0, len(chunk) - BLOCK_SAMPLES + 1, BLOCK_SAMPLES):
+                best = max(best, shared.hear(chunk[start:start + BLOCK_SAMPLES]))
+        except Exception as exc:  # noqa: BLE001 - 这里是采集线程，不能因此停下
+            log.warning("判断人声失败，这次开着期间不再判：%s", exc)
+            self._shared_vad = None
+            return True
         return best >= 0.5
 
     def _on_speaker_partial(self, stable: str, tentative: str) -> None:
@@ -389,9 +395,12 @@ class SpeakerMixin(EngineBase):
         if not (getattr(s, "saves_voices", False) and getattr(s, "speaker_live_id", True)):
             return
         cut = getattr(rolling, "cut_at", None)
-        self._live_speaker = LiveSpeaker(
-            self.journal, self._on_live_speaker, cut,
-            split=lambda: bool(getattr(self.settings(), "speaker_live_split", True)))
+        try:
+            self._live_speaker = LiveSpeaker(
+                self.journal, self._on_live_speaker, cut,
+                split=lambda: bool(getattr(self.settings(), "speaker_live_split", True)))
+        except Exception as exc:  # noqa: BLE001 - 猜不了是谁，字幕照常出
+            log.warning("边说边认人开不起来：%s", exc)
 
     def _on_live_speaker(self, name: str, payload: dict) -> None:
         """边说边认人猜出来的：照常发给界面，也告诉认名牌那边（声音认得就不用看画面）。"""
