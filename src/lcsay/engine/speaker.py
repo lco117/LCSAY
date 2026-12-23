@@ -251,7 +251,8 @@ class SpeakerMixin(EngineBase):
             info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
             if names:
                 if info is not None:
-                    self._names.hear(info.pan)
+                    if info.placed:                 # 没有位置的声音不是名牌底下的人说的
+                        self._names.hear(info.pan)
                 else:
                     self._names.quiet()
             now = time.monotonic()

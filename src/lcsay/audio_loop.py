@@ -478,10 +478,10 @@ class LoopbackStream:
         tracker = self.spatial
         if tracker is None:
             return
-        from .spatial import stereo_split
+        from .spatial import side_of, stereo_split
 
         tracker.feed(*stereo_split(raw, self.channels),
-                     raw.size / self.channels / self.native_sr)
+                     raw.size / self.channels / self.native_sr, side_of(raw, self.channels))
 
     def _emit(self, pcm: np.ndarray) -> None:
         with self._emit_lock:

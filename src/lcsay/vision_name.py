@@ -7,7 +7,8 @@ VRChat 会把正在说话的人的名牌边框点亮（好友黄色，其他人�
 
 局限：
 - 名牌关掉了、被挡住、太远太小时读不到，就不标；
-- 开着麦有杂音的人框会一直亮着：安静时看一眼记下来，之后降低他的分量；
+- 开着麦有杂音的人框会一直亮着：安静时看一眼记下来，之后要声音方向正对着他才算他说的；
+- 没有 3D 位置的声音（录像里自己的麦克风、平面播放的视频）不去对名牌；
 - VR 里看的是桌面上的镜像窗口，和头显里的视角不完全一样。
 
 截图只在内存里用一下，不存盘、不上传。
@@ -21,7 +22,7 @@ import math
 import threading
 import time
 import unicodedata
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass, field
 from typing import Any
 
@@ -39,6 +40,8 @@ PAN_TO_DEG = 90.0
 #: 亮着的名牌离声音方向多远就掉分（高斯的宽度，占画面宽度）。框亮已经说明在说话，
 #: 方向只用来在几块里挑，所以放得比较宽
 SIGMA = 0.22
+#: 不说话时牌子也亮着的人（开着麦有杂音）：框亮说明不了什么，要声音方向正对着他才算
+SIGMA_NOISY = 0.09
 #: 找亮框时先缩小这么多倍；框（缩小后）至少这么宽、这么高才读得清字；一张图最多读几块
 SHRINK, RING_W, RING_H, MAX_RINGS = 2, 50, 14, 3
 #: 读过的牌子记这么久
@@ -58,8 +61,8 @@ SETTLED_SHOTS, SETTLED_S = 3, 2.0
 TRUST_LINES, RECHECK_S = 2, 20.0
 #: 有信得过的声音时，先等声纹认这么久（它要听满 1.2 秒），认出来就不用看画面
 WAIT_VOICE_S = 1.6
-#: 安静这么久后再看一眼：没人说话还亮着的，是开着麦的杂音，之后这么久里他的分打折
-QUIET_S, NOISY_S, NOISY_WEIGHT = 0.8, 30.0, 0.35
+#: 安静这么久后再看一眼：没人说话还亮着的，是开着麦的杂音，记他这么久
+QUIET_S, NOISY_S = 0.8, 30.0
 
 
 @dataclass(frozen=True)
@@ -103,11 +106,14 @@ def similarity(seen: str, name: str) -> float:
     return ratio
 
 
-def score_names(tags: Sequence[Tag], roster: Sequence[str], want_x: float) -> dict[str, float]:
-    """这一张图里，名单上的人各得几分：名字越像、离声音方向越近越高。"""
+def score_names(tags: Sequence[Tag], roster: Sequence[str], want_x: float,
+                noisy: Collection[str] = ()) -> dict[str, float]:
+    """这一张图里，名单上的人各得几分：名字越像、离声音方向越近越高。
+    `noisy` 里的人不说话时牌子也亮着，方向要对得更准。"""
     out: dict[str, float] = {}
     for tag in tags:
-        near = math.exp(-((tag.x - want_x) / SIGMA) ** 2)
+        apart = tag.x - want_x
+        near, exact = (math.exp(-(apart / wide) ** 2) for wide in (SIGMA, SIGMA_NOISY))
         if near < 0.02:
             continue
         pieces = {tag.text, *tag.text.split()}
@@ -117,7 +123,8 @@ def score_names(tags: Sequence[Tag], roster: Sequence[str], want_x: float) -> di
             continue
         for like, name in rated:                # 一块文字像两个人的名字（一字之差）就都给分
             if like >= MIN_MATCH and like >= best[0] - 0.05:
-                out[name] = max(out.get(name, 0.0), like * near)
+                got = like * (exact if name in noisy else near)
+                out[name] = max(out.get(name, 0.0), got)
     return out
 
 
@@ -391,8 +398,6 @@ class NameWatch:
                 sentence.seen.append((tags, aspect,
                                       {name for name, at in self._noisy.items() if at > now}))
                 for name, score in found.items():
-                    if self._noisy.get(name, 0.0) > now:
-                        score *= NOISY_WEIGHT
                     sentence.scores[name] = sentence.scores.get(name, 0.0) + score
                 voice = self._trusted(sentence.person)
                 if voice is not None and not sentence.doubt:
@@ -410,11 +415,10 @@ class NameWatch:
             one = _Sentence(shots=sentence.shots)
             for tags, aspect, noisy in sentence.seen:
                 want = pan_to_x(pan, aspect)
-                found = score_names(tags, roster, want) if want is not None else {}
+                found = score_names(tags, roster, want, noisy) if want is not None else {}
                 one.lit += bool(found)
                 for name, score in found.items():
-                    one.scores[name] = (one.scores.get(name, 0.0)
-                                        + score * (NOISY_WEIGHT if name in noisy else 1.0))
+                    one.scores[name] = one.scores.get(name, 0.0) + score
             self._emit("speaker_name_guess", {"name": one.winner(), "line": line, "src": src,
                                               "final": True})
 
@@ -467,4 +471,7 @@ class NameWatch:
             return None
         tags = self._reader.read(engine, frame, want)
         self._tags = (tags, width / height)
-        return score_names(tags, roster, want)
+        with self._lock:
+            now = self._clock()
+            noisy = {name for name, at in self._noisy.items() if at > now}
+        return score_names(tags, roster, want, noisy)

@@ -7,6 +7,8 @@ VRChat 把每个人的声音按 3D 位置做了左右声像和衰减，再混成
 - 声像 `pan`：左右声道能量差，-1 全在左、+1 全在右、0 在正前（或正后）。
   同一时刻几个人一起说，量到的是「最响的那个」，所以只在这一句里按能量加权平均，
   不去分离多人——想分的话要靠声纹（那是另一条路）。
+- 有没有位置 `placed`：3D 定位过的声音，左右两路总有些不一样；两路几乎完全相同的是没有
+  定位的声音（录像里自己的麦克风、平面播放的视频），不该拿它的方向去对名牌。
 - 距离 `dist`：回环电平（dBFS）。VRChat 的语音随距离衰减，离得远声音就小，
   所以电平能粗略分成近 / 中 / 远三档。绝对值和对方麦克风、系统音量有关，
   阈值给用户调，默认只是个起点。
@@ -38,6 +40,9 @@ WINDOW_S, LIVE_S = 1.0, 0.25
 EDGE_PAN = 0.55
 #: 声像变化小于这个不挪字幕，免得站着不动的人字幕也来回晃
 PAN_STEP = 0.04
+#: 左右两路之差比中间那份低这么多 dB，就当这个声音没有位置。实录里别人的声音都在 -25 以上，
+#: 自己的麦克风在 -35 以下（多半低于 -60）
+PLACED_DB = -30.0
 #: 一句里人声够这么多秒了，才可能实时标成「远」
 FAR_AFTER_S = 0.4
 
@@ -58,6 +63,16 @@ def stereo_split(frames: np.ndarray, channels: int) -> tuple[float, float]:
     grid = arr[:usable].reshape(-1, channels)
     left, right = grid[:, 0], grid[:, 1]
     return (float(np.sqrt(np.mean(left * left))), float(np.sqrt(np.mean(right * right))))
+
+
+def side_of(frames: np.ndarray, channels: int) -> float:
+    """左右两路之差的一半的 RMS：两路完全相同就是 0。单声道也是 0。"""
+    arr = np.asarray(frames, dtype=np.float32)
+    if channels <= 1 or arr.size < channels:
+        return 0.0
+    grid = arr[:(arr.size // channels) * channels].reshape(-1, channels)
+    side = (grid[:, 1] - grid[:, 0]) * 0.5
+    return float(np.sqrt(np.mean(side * side)))
 
 
 def pan_of(left: float, right: float) -> float:
@@ -102,6 +117,7 @@ class SpatialInfo:
     pan: float
     level_db: float
     dist: str
+    placed: bool = True        # 有没有 3D 位置
 
 
 class SpatialTracker:
@@ -114,18 +130,20 @@ class SpatialTracker:
     def __init__(self, floor_db: float = FLOOR_DB) -> None:
         self.floor_db = float(floor_db)
         self._lock = threading.Lock()
-        #: 这一句最近 `WINDOW_S` 秒的人声：(时长, 能量, 声像, 电平)
-        self._recent: deque[tuple[float, float, float, float]] = deque()
+        #: 这一句最近 `WINDOW_S` 秒的人声：(时长, 能量, 声像, 电平, 左右之差的能量)
+        self._recent: deque[tuple[float, float, float, float, float]] = deque()
+        self._stereo = False           # 听到过有位置的声音没有：一直没有就是单声道设备
         self._heard = 0.0              # 这一句已经有多少秒人声
         self._peak_db = -120.0         # 这一句里最响的电平（判距离用，比平均更稳）
         self._voiced = False           # 最近判的那一小段是不是人声
-        #: 量过、还没判是不是人声的回调（左, 右, 秒）。没人来判就只留最近一小段
-        self._pending: deque[tuple[float, float, float]] = deque(maxlen=64)
+        #: 量过、还没判是不是人声的回调（左, 右, 秒, 差）。没人来判就只留最近一小段
+        self._pending: deque[tuple[float, float, float, float]] = deque(maxlen=64)
 
-    def feed(self, left: float, right: float, seconds: float = 1024 / 48000) -> None:
-        """一个回调的左右 RMS 和它的时长（各种采集方式一次给的长度不同）。"""
+    def feed(self, left: float, right: float, seconds: float = 1024 / 48000,
+             side: float | None = None) -> None:
+        """一个回调的左右 RMS、它的时长（各种采集方式一次给的长度不同）和左右之差的 RMS。"""
         with self._lock:
-            self._pending.append((left, right, seconds))
+            self._pending.append((left, right, seconds, left if side is None else side))
 
     def commit(self, voiced: bool) -> None:
         """上次到现在量到的这些是不是人声：是才计入方位，不是就丢掉。"""
@@ -135,12 +153,12 @@ class SpatialTracker:
             self._voiced = voiced
             if not voiced:
                 return
-            for left, right, seconds in pending:
+            for left, right, seconds, side in pending:
                 energy = (left * left + right * right) * 0.5
                 level = to_db(math.sqrt(energy))
                 if level < self.floor_db:
                     continue
-                self._recent.append((seconds, energy, pan_of(left, right), level))
+                self._recent.append((seconds, energy, pan_of(left, right), level, side * side))
                 self._heard += seconds
                 self._peak_db = max(self._peak_db, level)
             total = sum(item[0] for item in self._recent)
@@ -150,13 +168,26 @@ class SpatialTracker:
     def _pan(self, window: float) -> float:
         """最近 `window` 秒人声的声像，按能量加权。"""
         total = weight = taken = 0.0
-        for seconds, energy, pan, _level in reversed(self._recent):
+        for seconds, energy, pan, _level, _side in reversed(self._recent):
             total += pan * energy * seconds
             weight += energy * seconds
             taken += seconds
             if taken >= window:
                 break
         return total / weight if weight > 0 else 0.0
+
+    def _placed(self, window: float) -> bool:
+        """最近 `window` 秒人声有没有 3D 位置。只有单声道时分不出来，一律算有。"""
+        side = weight = taken = 0.0
+        for seconds, energy, _pan, _level, apart in reversed(self._recent):
+            side += apart * seconds
+            weight += energy * seconds
+            taken += seconds
+            if taken >= window:
+                break
+        placed = side > weight * 10 ** (PLACED_DB / 10)
+        self._stereo = self._stereo or placed
+        return placed or not self._stereo
 
     def live(self, near_db: float = NEAR_DB, far_db: float = FAR_DB) -> SpatialInfo | None:
         """正在说的这会儿；这一刻没人说话返回 None。"""
@@ -167,7 +198,7 @@ class SpatialTracker:
             dist = classify(level, near_db, far_db)
             if dist == FAR and self._heard < FAR_AFTER_S:
                 dist = MID              # 刚开口时声音还没起来，先别急着说远
-            return SpatialInfo(self._pan(LIVE_S), level, dist)
+            return SpatialInfo(self._pan(LIVE_S), level, dist, self._placed(LIVE_S))
 
     def take(self, near_db: float = NEAR_DB, far_db: float = FAR_DB) -> SpatialInfo | None:
         """一句说完：方位取最后一小段的，远近看整句最响处；取完清零。没有人声返回 None。"""
@@ -175,7 +206,7 @@ class SpatialTracker:
             if not self._recent:
                 return None
             info = SpatialInfo(self._pan(WINDOW_S), self._peak_db,
-                               classify(self._peak_db, near_db, far_db))
+                               classify(self._peak_db, near_db, far_db), self._placed(WINDOW_S))
             self._clear()
             return info
 
@@ -187,5 +218,5 @@ class SpatialTracker:
     def reset(self) -> None:
         with self._lock:
             self._clear()
-            self._voiced = False
+            self._voiced = self._stereo = False
             self._pending.clear()

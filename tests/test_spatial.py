@@ -54,6 +54,19 @@ def test_tracker_counts_only_voice():
     assert info is not None and info.pan == 1.0
 
 
+def test_a_voice_that_is_the_same_on_both_sides_has_no_place():
+    t = SpatialTracker()
+    t.feed(0.1, 0.1, 0.1, side=0.0)         # 单声道设备：从来没有左右之分，不能据此说没位置
+    t.commit(True)
+    assert t.live().placed
+    t.feed(0.1, 0.1, 0.5, side=0.04)        # 有人在正前方：两路一样响，但不相同
+    t.commit(True)
+    assert t.live().placed and abs(t.live().pan) < 1e-9
+    t.feed(0.1, 0.1, 0.5, side=0.0001)      # 自己的麦克风混在里面：两路几乎一样
+    t.commit(True)
+    assert not t.live().placed
+
+
 def _talk(tracker, pan, seconds, level=0.1):
     for _ in range(round(seconds / 0.01)):
         tracker.feed(level * (1 - pan) / 2, level * (1 + pan) / 2, 0.01)

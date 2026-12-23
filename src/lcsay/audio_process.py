@@ -27,7 +27,7 @@ import numpy as np
 
 from .audio import TARGET_SR, StreamResampler
 from .audio_loop import SilenceFiller, chunk_stream, downmix
-from .spatial import SpatialTracker, stereo_split
+from .spatial import SpatialTracker, side_of, stereo_split
 from .voice_split import StereoTap
 
 log = logging.getLogger("audio_process")
@@ -430,7 +430,8 @@ class ProcessStream:
         if self.tap is not None:
             self.tap.feed(raw, CHANNELS, RATE)
         if self.spatial is not None:
-            self.spatial.feed(*stereo_split(raw, CHANNELS), raw.size / CHANNELS / RATE)
+            self.spatial.feed(*stereo_split(raw, CHANNELS), raw.size / CHANNELS / RATE,
+                              side_of(raw, CHANNELS))
 
     def _run(self) -> None:
         while not self._closing.is_set():

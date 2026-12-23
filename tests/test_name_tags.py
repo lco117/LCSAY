@@ -157,6 +157,22 @@ def test_an_open_mic_that_glows_in_silence_counts_less():
     assert out[-1]["name"] == "Bobby"
 
 
+def test_someone_with_an_open_mic_is_still_named_when_the_voice_comes_from_him():
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((640, 0, CYAN)))
+    say(0.0, 1)
+    watch.finish(1, "甲")
+    say(None, 2)                                    # 没人说话也亮着：记成开着麦
+    his = -0.129                                  # 声音就在他那块牌子的方向
+    assert abs(pan_to_x(his, 1600 / 900) - 0.4) < 0.01
+    say(his, 1)
+    watch.finish(2, "乙")
+    assert out[-1]["name"] == "Alice"
+    say(None, 2)
+    say(0.2, 1)                                     # 别处传来的话不能算他说的
+    watch.finish(3, "丙")
+    assert out[-1]["name"] == ""
+
+
 def test_a_known_voice_needs_no_look_until_the_next_check():
     plates = [(800, 0, CYAN)]
     watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
