@@ -10,9 +10,13 @@ import numpy as np
 
 from ..audio import TARGET_SR, levels
 from ..live_speaker import LiveSpeaker
+from ..spatial import arrow
 from ..vad import BLOCK_SAMPLES, SileroVadModel, default_model_path
 from ._base import EngineBase
 from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
+
+#: 方位没变时多久补发一次
+SPATIAL_REPEAT_S = 0.5
 
 
 class SpeakerMixin(EngineBase):
@@ -83,8 +87,9 @@ class SpeakerMixin(EngineBase):
             else:
                 stream = LoopbackStream(s.speaker_device, self._on_speaker_audio, 1024,
                                         preferred_name=s.speaker_device_name)
-                self._spatial.reset()
-                stream.spatial = self._spatial      # 下混之前量左右声道（没开方位也量，几乎不花钱）
+            self._spatial.reset()
+            self._spatial_shown = ""
+            stream.spatial = self._spatial          # 下混之前量左右声道（没开方位也量，几乎不花钱）
             stream.start()
         except Exception as exc:  # noqa: BLE001
             self._speaker_seg = None
@@ -193,7 +198,7 @@ class SpeakerMixin(EngineBase):
                 log.info("投递扬声器通道段失败：%s", exc)
 
     def _spatial_filter(self, chunk: np.ndarray, rms: float) -> np.ndarray:
-        """空间音频：太远的声音当静音；正在说话时隔一会儿告诉字幕现在声音在哪边。
+        """空间音频：太远的声音当静音；正在说话时随时告诉字幕现在声音在哪边。
 
         远近用左右声道合起来的电平（回环原始电平，不受上面音量阈值影响）判，
         带保持时间的门（`MicGate`），一句话中间远处的人偶尔轻一下不会被切碎。
@@ -210,11 +215,13 @@ class SpeakerMixin(EngineBase):
             self._far_gate.reset()
         if getattr(s, "spatial_mark", False):
             self._spatial.commit(self._spatial_voiced(chunk))
-        now = time.monotonic()
-        if getattr(s, "spatial_mark", False) and now - self._spatial_at >= 0.4:
             info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
-            if info is not None:
-                self._spatial_at = now
+            mark = arrow(info.pan, info.dist) if info is not None else ""
+            now = time.monotonic()
+            # 箭头一变就发（每 64 毫秒看一次）；没变也隔一会儿补一次，新出来的一行才有箭头
+            if info is not None and (mark != self._spatial_shown
+                                     or now - self._spatial_at >= SPATIAL_REPEAT_S):
+                self._spatial_at, self._spatial_shown = now, mark
                 self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
                                               "db": round(info.level_db, 1), "line": 0})
         return chunk
@@ -269,13 +276,13 @@ class SpeakerMixin(EngineBase):
         self.feed_sentence(text, stt_ms or None, channel="speaker", **extra)
 
     def _emit_final_spatial(self, extra: dict) -> None:
-        """一句定稿：把这一句的方位（整句按能量加权）发给字幕，并让下一句重新量。"""
+        """一句定稿：把说完那会儿的方位发给字幕，并让下一句重新量。"""
         s = self.settings()
         info = self._spatial.take(float(getattr(s, "spatial_near_db", -32)),
                                   float(getattr(s, "spatial_far_db", -46)))
+        self._spatial_shown = ""                    # 下一句一开口就重新发
         if info is None or not getattr(s, "spatial_mark", False):
             return
-        self._spatial_at = time.monotonic()
         self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
                                       "db": round(info.level_db, 1),
                                       "line": int(extra.get("meta", {}).get("line", 0) or 0),

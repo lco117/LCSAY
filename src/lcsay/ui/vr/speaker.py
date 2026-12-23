@@ -357,7 +357,8 @@ class VrSpeakerPanel(QObject):
         else:
             entries = (self.board.entries(s.subtitle_show_source, s.subtitle_lines,
                                           s.subtitle_hold_s, s.subtitle_show_time,
-                                          s.speaker_show_name, s.speaker_show_lang)
+                                          s.speaker_show_name, s.speaker_show_lang,
+                                          bool(s.spatial_mark))
                        if self.listening else [])
         if not entries and placing:             # 菜单开着：给个能指着拖的东西
             entries = [Entry(tr("扬声器通道的字幕显示在这里"))]

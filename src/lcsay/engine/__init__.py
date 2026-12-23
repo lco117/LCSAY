@@ -221,6 +221,7 @@ class Engine(
         self._name_busy = False
         self._spatial_vad: Any = None            # SileroVadModel；False = 模型打不开
         self._spatial_at = 0.0                  # 上一次发实时方位的时刻
+        self._spatial_shown = ""                # 上一次发的箭头
         self.speaker_rms = 0.0                  # 扬声器通道最近一块的电平，给界面的条用
         self.level = 0.0
         self.rms = 0.0

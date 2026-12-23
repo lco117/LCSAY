@@ -31,8 +31,10 @@ NEAR_DB = -32.0
 FAR_DB = -46.0
 #: 声像小于这个当「正前方」，不画箭头偏向
 CENTER_BAND = 0.12
-#: 电平的平滑（每个回调一次）；越大越跟手
-LEVEL_ALPHA = 0.35
+#: 定稿的方位看最后这么多秒人声；实时箭头只看最近这么一点，好跟手
+WINDOW_S, LIVE_S = 1.0, 0.25
+#: 一句里人声够这么多秒了，才可能实时标成「远」
+FAR_AFTER_S = 0.4
 
 NEAR, MID, FAR = "near", "mid", "far"
 
@@ -96,72 +98,84 @@ class SpatialTracker:
     """跨线程的小状态：采集线程 `feed`，引擎判过是不是人声后 `commit`，`live` / `take` 读。
 
     只有判成人声的那些才计入方位：脚步声、音效、音乐在别的方向响时不能把箭头带偏。
+    方位只看最近一小段人声：说话中途你转了头，整句平均会左右抵消成「正前方」。
     """
 
     def __init__(self, floor_db: float = FLOOR_DB) -> None:
         self.floor_db = float(floor_db)
         self._lock = threading.Lock()
-        self._level = -120.0           # 平滑后的瞬时电平（dBFS），含静音
-        self._live_pan = 0.0           # 短时平滑的声像（给「正在说」的实时箭头）
-        self._sum_pan = 0.0            # 这一句里按能量加权的声像累计
-        self._sum_w = 0.0
+        #: 这一句最近 `WINDOW_S` 秒的人声：(时长, 能量, 声像, 电平)
+        self._recent: deque[tuple[float, float, float, float]] = deque()
+        self._heard = 0.0              # 这一句已经有多少秒人声
         self._peak_db = -120.0         # 这一句里最响的电平（判距离用，比平均更稳）
-        self.stereo = False            # 见过真正的双声道信号
-        #: 量过、还没判是不是人声的回调（左, 右）。没人来判就只留最近一小段
-        self._pending: deque[tuple[float, float]] = deque(maxlen=64)
+        self._voiced = False           # 最近判的那一小段是不是人声
+        #: 量过、还没判是不是人声的回调（左, 右, 秒）。没人来判就只留最近一小段
+        self._pending: deque[tuple[float, float, float]] = deque(maxlen=64)
 
-    @property
-    def level_db(self) -> float:
-        return self._level
-
-    def feed(self, left: float, right: float) -> None:
-        """一个回调的左右 RMS。"""
-        energy = (left * left + right * right) * 0.5
-        level = to_db(math.sqrt(energy))
+    def feed(self, left: float, right: float, seconds: float = 1024 / 48000) -> None:
+        """一个回调的左右 RMS 和它的时长（各种采集方式一次给的长度不同）。"""
         with self._lock:
-            self._level += LEVEL_ALPHA * (level - self._level)
-            if abs(left - right) > 1e-6:
-                self.stereo = True
-            self._pending.append((left, right))
+            self._pending.append((left, right, seconds))
 
     def commit(self, voiced: bool) -> None:
         """上次到现在量到的这些是不是人声：是才计入方位，不是就丢掉。"""
         with self._lock:
             pending = list(self._pending)
             self._pending.clear()
+            self._voiced = voiced
             if not voiced:
                 return
-            for left, right in pending:
+            for left, right, seconds in pending:
                 energy = (left * left + right * right) * 0.5
                 level = to_db(math.sqrt(energy))
                 if level < self.floor_db:
                     continue
-                pan = pan_of(left, right)
-                self._live_pan += 0.25 * (pan - self._live_pan)
-                self._sum_pan += pan * energy
-                self._sum_w += energy
+                self._recent.append((seconds, energy, pan_of(left, right), level))
+                self._heard += seconds
                 self._peak_db = max(self._peak_db, level)
+            total = sum(item[0] for item in self._recent)
+            while len(self._recent) > 1 and total - self._recent[0][0] >= WINDOW_S:
+                total -= self._recent.popleft()[0]
+
+    def _pan(self, window: float) -> float:
+        """最近 `window` 秒人声的声像，按能量加权。"""
+        total = weight = taken = 0.0
+        for seconds, energy, pan, _level in reversed(self._recent):
+            total += pan * energy * seconds
+            weight += energy * seconds
+            taken += seconds
+            if taken >= window:
+                break
+        return total / weight if weight > 0 else 0.0
 
     def live(self, near_db: float = NEAR_DB, far_db: float = FAR_DB) -> SpatialInfo | None:
-        """正在说的这会儿：没声音（低于底噪）返回 None。"""
+        """正在说的这会儿；这一刻没人说话返回 None。"""
         with self._lock:
-            if self._level < self.floor_db or not self._sum_w:
+            if not self._voiced or not self._recent:
                 return None
-            return SpatialInfo(self._live_pan, self._level, classify(self._level, near_db, far_db))
+            level = max(item[3] for item in self._recent)
+            dist = classify(level, near_db, far_db)
+            if dist == FAR and self._heard < FAR_AFTER_S:
+                dist = MID              # 刚开口时声音还没起来，先别急着说远
+            return SpatialInfo(self._pan(LIVE_S), level, dist)
 
     def take(self, near_db: float = NEAR_DB, far_db: float = FAR_DB) -> SpatialInfo | None:
-        """一句说完：取这一句的汇总并清零。整句没有过有效声音返回 None。"""
+        """一句说完：方位取最后一小段的，远近看整句最响处；取完清零。没有人声返回 None。"""
         with self._lock:
-            weight, total, peak = self._sum_w, self._sum_pan, self._peak_db
-            self._sum_pan = self._sum_w = 0.0
-            self._peak_db = -120.0
-        if weight <= 0:
-            return None
-        return SpatialInfo(total / weight, peak, classify(peak, near_db, far_db))
+            if not self._recent:
+                return None
+            info = SpatialInfo(self._pan(WINDOW_S), self._peak_db,
+                               classify(self._peak_db, near_db, far_db))
+            self._clear()
+            return info
+
+    def _clear(self) -> None:
+        self._recent.clear()
+        self._heard = 0.0
+        self._peak_db = -120.0
 
     def reset(self) -> None:
         with self._lock:
-            self._sum_pan = self._sum_w = 0.0
-            self._peak_db = -120.0
-            self._live_pan = 0.0
+            self._clear()
+            self._voiced = False
             self._pending.clear()

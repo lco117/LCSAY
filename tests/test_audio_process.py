@@ -27,7 +27,7 @@ def test_stream_waits_for_the_app_and_reattaches(monkeypatch):
     attached: list[int] = []
     chunks: list[np.ndarray] = []
 
-    def capturer(pid, on_pcm, stop, alive):
+    def capturer(pid, on_pcm, stop, alive, _measure):
         attached.append(pid)
         on_pcm(np.ones(48000, dtype=np.float32) * 0.1)
         while not stop.wait(0.01) and alive():

@@ -73,3 +73,84 @@ def test_match_name_prefers_roster_and_position():
 
 def test_match_name_empty_roster():
     assert match_name([Tag(0.5, "Alice")], [], 0.5) == ""
+
+
+def _talk(tracker, pan, seconds, level=0.1):
+    for _ in range(round(seconds / 0.01)):
+        tracker.feed(level * (1 - pan) / 2, level * (1 + pan) / 2, 0.01)
+        tracker.commit(True)
+
+
+def test_turning_the_head_mid_sentence_keeps_the_latest_side():
+    t = SpatialTracker()
+    _talk(t, -0.6, 3)
+    _talk(t, 0.6, 0.3)
+    live = t.live()
+    assert live is not None and live.pan > 0.55         # 实时箭头马上跟过来
+    _talk(t, 0.6, 1.2)
+    info = t.take()
+    assert info is not None and info.pan > 0.55         # 不是左右抵消成正前方
+
+
+def test_live_does_not_call_a_soft_start_far():
+    t = SpatialTracker()
+    _talk(t, 0.0, 0.1, level=0.002)                     # 刚开口，声音还没起来
+    assert t.live().dist == MID
+    _talk(t, 0.0, 0.2, level=0.2)
+    _talk(t, 0.0, 0.3, level=0.002)                     # 字与字之间轻一下也不算远
+    assert t.live().dist != FAR
+    t.commit(False)
+    assert t.live() is None                             # 没人说话：不动箭头
+    far = SpatialTracker()
+    _talk(far, 0.0, 0.8, level=0.002)
+    assert far.live().dist == FAR
+
+
+def test_single_program_capture_is_measured_in_stereo(monkeypatch):
+    import threading
+
+    from lcsay import audio_process
+
+    monkeypatch.setattr(audio_process, "supported", lambda: True)
+    done = threading.Event()
+
+    def capturer(_pid, on_pcm, stop, _alive, measure):
+        raw = np.zeros(960, dtype=np.float32)
+        raw[1::2] = 0.3                                 # 只有右声道
+        measure(raw)
+        on_pcm(raw[1::2])
+        done.set()
+        stop.wait(3)
+
+    stream = audio_process.ProcessStream("a.exe", lambda _c: None, finder=lambda _n: 1,
+                                         capturer=capturer)
+    stream.spatial = SpatialTracker()
+    stream.start()
+    try:
+        assert done.wait(3)
+    finally:
+        stream.stop()
+    stream.spatial.commit(True)
+    info = stream.spatial.take()
+    assert info is not None and info.pan == 1.0
+
+
+def test_arrow_changes_do_not_move_the_text(qtbot):
+    from lcsay.ui.subtitle_paint import Entry, SubtitleStyle, _blocks
+
+    blocks = _blocks([Entry("你好", spatial=mark) for mark in ("◆", "▶", "(◀◀◀)")],
+                     800, SubtitleStyle())
+    assert len({block.head_w for block in blocks}) == 1
+
+
+def test_subtitle_arrow_follows_the_live_line():
+    from lcsay.ui.subtitle import SubtitleStore
+
+    store = SubtitleStore()
+    store.feed.update_caption("你好", "")
+    marks = []
+    for pan in (-0.6, 0.6):
+        store.feed.set_spatial(pan, NEAR)
+        marks.append(store.entries(True, 3, 6.0, show_spatial=True)[-1].spatial)
+    assert marks == ["◀◀", "▶▶"]
+    assert store.entries(True, 3, 6.0)[-1].spatial == ""

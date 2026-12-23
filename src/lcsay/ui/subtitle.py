@@ -131,12 +131,12 @@ class SubtitleStore(QObject):
                 name = row.speaker if show_name or row.mine else ""
                 if show_lang:                   # 说话人前面标这句是什么语言
                     name = " ".join(x for x in (lang_tag(row.src or text), name) if x)
-                if show_spatial and row.pan is not None and not row.mine:
-                    name = " ".join(x for x in (spatial_arrow(row.pan, row.dist), name) if x)
+                mark = (spatial_arrow(row.pan, row.dist)
+                        if show_spatial and row.pan is not None and not row.mine else "")
                 out.append(Entry(text, extra, name, row.speaker_color,
                                  stamp(row.ts) if show_time else "", guess,
                                  where if guess else "", row.uid,
-                                 live or row.draft))
+                                 live or row.draft, spatial=mark))
         return out[-max(1, lines):]
 
     def clear(self) -> None:
