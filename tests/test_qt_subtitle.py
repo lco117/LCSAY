@@ -12,7 +12,7 @@ from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.subtitle import APPEND_EVENT, SubtitleController, SubtitleStore, hold_for
-from lcsay.ui.subtitle_paint import Entry, SubtitleStyle, height_for
+from lcsay.ui.subtitle_paint import Entry, SubtitleStyle, _blocks, height_for
 from lcsay.ui.vr.speaker import VrSpeakerPanel
 
 
@@ -151,12 +151,40 @@ def test_the_clock_starts_with_the_whole_translation_not_the_draft():
     clock.now += 5
     store.feed.finish_caption("什么瓜？说来听听。")
     clock.now += 5                                  # 译文回来得慢，这一句也得等着
-    assert lines_of(store) == [("What gossip", "什么瓜？说来听听。", False)]
+    assert lines_of(store) == [("What gossip", "什么瓜？说来听听。", True)]
     store.feed.set_translation("什么瓜？说来听听。", {"src": "什么瓜？说来听听。"})
     clock.now += 5.9
     assert lines_of(store) == [("什么瓜？说来听听。", "什么瓜？说来听听。", False)]
     clock.now += 0.2
     assert lines_of(store) == []
+
+
+def big_line(store):
+    """第一句画出来的最后一行：(文字, 其中画成淡色的部分)。"""
+    text, _font, _color, split = _blocks(store.entries(True, 3, 6), 600,
+                                         SubtitleStyle())[0].rows[-1]
+    return text, text[split:]
+
+
+def test_the_dots_stay_after_a_draft_until_the_whole_translation(qtbot):
+    """边听边翻：半句译文后面一直挂着点，整句的译文到了、或者确定翻不出来才去掉。"""
+    store = SubtitleStore(Clock())
+    store.feed.update_caption("什么瓜", "说来")
+    assert lines_of(store) == [("", "什么瓜", True)]
+    for draft in ("What", "What gossip."):
+        store.feed.draft_translation(draft)
+        assert lines_of(store) == [(draft, "什么瓜", True)]
+    assert big_line(store) == ("What gossip…", "…")             # 半句末尾的句号换成淡色的点
+    store.feed.finish_caption("什么瓜？说来听听。")
+    assert lines_of(store) == [("What gossip.", "什么瓜？说来听听。", True)]
+    store.feed.set_translation("What gossip? Do tell.", {"src": "什么瓜？说来听听。"})
+    assert lines_of(store) == [("What gossip? Do tell.", "什么瓜？说来听听。", False)]
+    assert big_line(store) == ("What gossip? Do tell.", "")
+    store.feed.update_caption("然后呢", "")
+    store.feed.draft_translation("And then")
+    store.feed.finish_caption("然后呢？")
+    store.feed.set_translation("然后呢？", {"src": "然后呢？", "untranslated": True})
+    assert lines_of(store)[1:] == [("", "然后呢？", False)]
 
 
 def test_translation_without_a_source_line_is_still_large():

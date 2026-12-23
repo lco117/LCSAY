@@ -108,7 +108,7 @@ class SubtitleStore(QObject):
 
         不显示译文时原文就是正文，也不等译文：说完就开始计时。
         原文译文都显示时，大字只留给译文：还没到就先占着那一行（`Entry.waiting`），
-        没翻出来就只有小字原文。
+        没翻出来就只有小字原文。边听边翻时，半句译文后面一直挂着点，整句的到了才去掉。
         """
         now = self.clock()
         out: list[Entry] = []
@@ -137,6 +137,7 @@ class SubtitleStore(QObject):
             elif dst:
                 text, extra, where = dst, src if show_source else "", "extra"
                 guess = guess if show_source else ""
+                waiting = row.draft and ready is None
             elif show_source or (not live and (
                     not row.pairable or now - self._seen.get(row.uid, now) > WAIT_SOURCE_S)):
                 if show_source and row.uid in self._sources:

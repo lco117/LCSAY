@@ -28,7 +28,7 @@ PAD_X, PAD_Y, GAP = 14, 6, 6
 HEAD_GAP = 8                   # 时间 / 说话人和正文之间
 SIDE = 4                       # 左对齐时离画布左边多远
 SPEAKER_COLOR = "#9fd0ff"      # 认出了人但没分到颜色时
-WAITING = "…"                  # 译文还没到时占着大字那一行
+WAITING = "…"                  # 还在等译文：接在半句译文后面，一个字都没有时占着那一行
 
 
 @dataclass(frozen=True)
@@ -43,7 +43,7 @@ class Entry:
     # 下面两个只给动画用，不参与比较：这一句是谁（窗口里的行号），还在不在实时更新
     key: int = field(default=0, compare=False)
     live: bool = field(default=False, compare=False)
-    waiting: bool = False      # 译文还没到：大字那一行先占着，画个淡色的省略号
+    waiting: bool = False      # 还在等译文（到了半句也算）：译文后面画个淡色的省略号
 
 
 @dataclass(frozen=True)
@@ -124,6 +124,11 @@ def _lines(text: str, guess: str, font: QFont, width: float, color: str) -> list
             for t, start in _wrap(text + guess, font, width)]
 
 
+def _unfinished(text: str) -> str:
+    """半句译文结尾常被翻译补上句号或省略号：去掉，换成等译文的那个省略号。"""
+    return text.rstrip(" ，,、。．.…⋯")
+
+
 def _faded(color: str) -> str:
     shade = QColor(color)
     shade.setAlphaF(0.55)
@@ -152,10 +157,10 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
         if entry.extra or extra_guess:
             rows += _lines(entry.extra, extra_guess, small, text_room, style.source_color)
         tint = entry.color if style.color_by_speaker and entry.color else style.text_color
-        if entry.text or text_guess:
+        if entry.waiting:                      # 一个字都没有时也占着这一行，译文来了不会突然长高
+            rows += _lines(_unfinished(entry.text), WAITING, big, text_room, tint)
+        elif entry.text or text_guess:
             rows += _lines(entry.text, text_guess, big, text_room, tint)
-        elif entry.waiting:                    # 译文来了填进这一行，整块不会突然长高一截
-            rows += _lines("", WAITING, big, text_room, tint)
         text_w = max((_width(f, t) for t, f, _c, _s in rows), default=0.0)
         tall = sum(QFontMetricsF(f).height() for _t, f, _c, _s in rows) + 2 * PAD_Y
         if floors and entry.live and entry.key in floors:
