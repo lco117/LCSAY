@@ -53,6 +53,23 @@ def test_the_new_name_waits_until_the_previous_line_is_finished(make):
     assert [e["number"] for e in events] == [2]
 
 
+def test_silence_is_not_piled_up_nor_analysed(make):
+    live, events = make(cut_ok=True)
+    live._journal.models = lambda: pytest.fail("没人说话还去算声纹")
+    live._vad.probability = lambda _block: 0.0
+    live._step()
+    assert 0 < len(live._buf) < live_speaker.RATE
+    assert events == []
+
+
+def test_an_unknown_voice_is_checked_less_often_after_a_while(make):
+    live, _events = make(cut_ok=True)
+    live._windows = [(0, VOICE)] * 3
+    assert live._pace() == 1
+    live._windows.append((0, VOICE))
+    assert live._pace() == live_speaker.SETTLED_SLOWER
+
+
 def test_a_change_that_cannot_be_cut_takes_the_name_back(make):
     """切不开时两个人的话留在同一行：先把猜的人名撤掉。"""
     live, events = make(cut_ok=False)

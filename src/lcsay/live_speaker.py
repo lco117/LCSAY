@@ -33,6 +33,8 @@ MIN_FIRST_S = 1.2           # 听到这么多人声就先猜一次
 # 录音上量的：同一人的窗口最低约 0.39，别人的窗口 95% 在 0.25 以下）
 SEG_EVERY_S = 1.0           # 每攒够这么多新音频，用分段模型看一次有没有换人
 SETTLED_SLOWER = 2          # 已经认出是谁以后，上面两样都慢这么多倍：只剩盯换人，省 CPU
+SETTLED_WINDOWS = 4         # 比了这么多个窗口还认不出，多半是没编过号的人：也慢下来
+SEG_FRESH_S = 0.8           # 最近这么久里有人声，才值得看有没有换人
 SEG_MIN_RUN_S = 0.8         # 前后两个人各至少说了这么久才算
 SEG_GAP_S = 1.0             # 两人之间的空档（含抢话重叠）不超过这么久
 SEG_MIN_HEAD_S = 1.0        # 换人点前面至少有这么久，免得切出一个碎片
@@ -157,12 +159,15 @@ class LiveSpeaker:
             if not len(buf) and self._shown is not None:
                 self._shown = None
             return
+        mask = self._mask(buf)
+        if not mask.any():
+            self._drop_silence(len(buf))
+            return
         models = self._journal.models()
         if models is None:
             return
-        if self._seg_turn(models, buf, fed):
+        if mask[-int(SEG_FRESH_S * RATE):].any() and self._seg_turn(models, buf, fed):
             return                                # 分段模型看出换人了：下一轮从新的一段算
-        mask = self._mask(buf)
         voiced = buf[:len(mask)][mask]
         window = int(WINDOW_S * RATE)
         if len(voiced) < int(MIN_FIRST_S * RATE):
@@ -182,10 +187,26 @@ class LiveSpeaker:
                 return                            # 切开了：下一轮从新的一段重新算
         self._guess()
 
+    def _drop_silence(self, length: int) -> None:
+        """一直没人说话：只留最后半秒，别攒着越来越长的安静。"""
+        drop = (length - RATE // 2) // BLOCK_SAMPLES * BLOCK_SAMPLES
+        with self._lock:
+            if not self._dirty:
+                self._start_from(drop, self._seg_no)
+
+    def _start_from(self, at: int, seg: int) -> None:
+        """（持锁）缓冲从第 `at` 个采样点留起，算到一半的都清掉；`seg` 是接下来第几段。"""
+        self._buf = self._buf[at:]
+        self._fed = len(self._buf)
+        self._reset_state()
+        self._seg_no = seg
+        self._rewind_vad()
+
     def _pace(self) -> int:
-        """这一段已经认出是谁了就慢一点。"""
+        """这一段已经认出是谁了、或者看样子认不出来，就慢一点。"""
         settled = self._shown is not None and self._shown[0] == self._seg_no
-        return SETTLED_SLOWER if settled else 1
+        tried = len(self._windows) - self._seg_first >= SETTLED_WINDOWS
+        return SETTLED_SLOWER if settled or tried else 1
 
     def _mask(self, buf: np.ndarray) -> np.ndarray:
         """逐采样点：是不是人声。只算新增的块，VAD 的状态接着往下走。"""
@@ -275,12 +296,7 @@ class LiveSpeaker:
                 # 马上会来一次「定稿」，别把新人的开头清掉
                 self._skip_until = time.monotonic() + 1.5
             at -= at % BLOCK_SAMPLES                # 从整块处留起，人声判断不用重算
-            self._buf = self._buf[at:]
-            self._fed = len(self._buf)
-            seg = self._seg_no + 1
-            self._reset_state()
-            self._seg_no = seg
-            self._rewind_vad()
+            self._start_from(at, self._seg_no + 1)
         self._shown = None
         if not done:                              # 切开了就不用撤：那一行仍是前一个人说的
             self._emit("speaker_provisional", {"number": 0, "name": "", "segment": self._seg_no})
