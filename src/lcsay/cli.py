@@ -117,8 +117,9 @@ def _cmd_fetch_model(mirror: str | None) -> int:
     from . import gpulib
     from .models import ModelDownloader, model_status
 
-    backend = Settings.load().asr_backend
-    status = model_status(backend)
+    settings = Settings.load()
+    backend = settings.asr_backend
+    status = model_status(backend, settings.asr_model)
     if status["present"] and not gpulib.needed(backend):
         _p(f"模型已就绪：{status['path']}（{status['size_label']}）")
         return 0
@@ -141,7 +142,7 @@ def _cmd_fetch_model(mirror: str | None) -> int:
             _p(task.get("error") or task.get("message"))
 
     downloader = ModelDownloader(on_progress=progress)
-    downloader.start(mirror, backend=backend)
+    downloader.start(mirror, backend=backend, model=settings.asr_model)
     while downloader.running:
         time.sleep(0.3)
     _p("")
@@ -150,7 +151,7 @@ def _cmd_fetch_model(mirror: str | None) -> int:
         return 1
     if done:
         got = (gpulib.runtime_dir() / gpulib.DLL if status["present"]
-               else model_status(backend)["path"])
+               else model_status(backend, settings.asr_model)["path"])
         _p(f"下载完成：{got}")
         return 0
     return 1
@@ -228,7 +229,8 @@ def _cmd_self_test(args) -> int:
 
     from .models import model_status
 
-    status = model_status(Settings.load().asr_backend)
+    settings = Settings.load()
+    status = model_status(settings.asr_backend, settings.asr_model)
     if status["present"]:
         _p(f"  [ok] ASR 模型 {status['size_label']} · {status['path']}")
     else:

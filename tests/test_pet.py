@@ -227,7 +227,8 @@ def test_a_spot_on_a_screen_left_of_the_primary_is_remembered(qtbot, tmp_path, m
                            pet_x=-900, pet_y=300, pet_gravity=False)
     from lcsay.ui.pet import controller as module
 
-    monkeypatch.setattr(module.QGuiApplication, "screenAt", staticmethod(lambda _p: object()))
+    monkeypatch.setattr(module.QGuiApplication, "screenAt", staticmethod(
+        lambda _p: module.QGuiApplication.primaryScreen()))
     monkeypatch.setattr(module.PetController, "_area",
                         lambda self: pet_brain.Area(-1920, 0, -200, 900))
     pet.sync()

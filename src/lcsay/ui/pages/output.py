@@ -168,6 +168,11 @@ class OutputPage(Page):
         form.combo("clipboard_mode", "剪贴板内容",
                    [(key, CLIP_MODE_LABELS[key]) for key in ("translation", "source", "both")],
                    width=220)
+        self.paste_form = form
+        form.check("dictation_paste", "说完一句就粘贴到当前窗口（当语音输入法用）",
+                   on_change=lambda _on: self._show_dependent())
+        form.hint("每说完一句，就把识别出的原文粘贴到你正在打字的窗口，不等翻译。翻译和气泡照常。",
+                  more="它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。打开后，下面的「自动粘贴」会停用，免得贴两遍。")  # noqa: E501
         form.check("clipboard_auto_paste", "自动粘贴到当前前台窗口（Ctrl+V）")
         form.combo("clipboard_paste_when", "粘贴时机",
                    [(key, PASTE_WHEN_LABELS[key]) for key in ("session", "each")], width=220)
@@ -208,15 +213,32 @@ class OutputPage(Page):
                      hbox(count, 16, seconds, -1))
         self.body.addWidget(card)
 
+        form.check("overlay_autohide", "很久没有新的文字就收起悬浮条",
+                   on_change=lambda _on: self._show_dependent())
+        start = form.grid.count()
+        form.spin("overlay_autohide_s", "多久没有新文字就收起", 5, 3600, 5, unit="秒")
+        self.autohide_rows = form.widgets_since(start)
+        form.hint("录音中也会收起；说出新的话，或者重新开始录音，它马上回来。")
+
         self.api_card = LocalApiCard(ctx, self)
         self.forms.append(self.api_card.form)
         self.body.addWidget(self.api_card)
         self.body.addStretch(1)
+        ctx.scene_applied.connect(self._show_dependent)
+        self._show_dependent()
 
     def _form(self, card: Card) -> FormBuilder:
         form = FormBuilder(self.ctx, card.grid, card)
         self.forms.append(form)
         return form
+
+    def _show_dependent(self, *_args: object) -> None:
+        """跟着开关走的那几行：开了才显示；边说边粘时，整段粘贴停用。"""
+        s = self.ctx.settings
+        for widget in self.autohide_rows:
+            widget.setVisible(bool(s.overlay_autohide))
+        for key in ("clipboard_auto_paste", "clipboard_paste_when"):
+            self.paste_form.widgets[key].setEnabled(not s.dictation_paste)
 
     # ---------- 译文格式 ----------
     def _on_format(self, key: str) -> None:

@@ -254,19 +254,25 @@ def _close(stream: Any, how: str) -> None:
 
 def cable_output_index() -> int | None:
     """VB-CABLE 的播放端（名字以「CABLE Input」开头）；没装返回 None。"""
-    from .audio import list_output_devices
+    from .audio import list_output_devices, live_output_index
 
     found = next((d for d in list_output_devices()
                   if str(d["name"]).startswith("CABLE Input")), None)
-    return None if found is None else int(found["index"])
+    if found is None:
+        return None
+    live = live_output_index(str(found["name"]))
+    return int(found["index"]) if live is None else live
 
 
 def output_index(name: str) -> int | None:
     """按名字找播放设备；没指定或找不到就用系统默认。"""
     if not name:
         return None
-    from .audio import list_output_devices
+    from .audio import list_output_devices, live_output_index
 
+    live = live_output_index(name)              # 启动后换过默认设备的话，旧序号指着别的设备
+    if live is not None:
+        return live
     found = next((d for d in list_output_devices() if d["name"] == name), None)
     if found is None:
         log.warning("找不到播放设备「%s」，改用系统默认", name)

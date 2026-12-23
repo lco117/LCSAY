@@ -13,25 +13,28 @@ def _drop_file(target: Path) -> None:
         path.unlink(missing_ok=True)
 
 
-def asr_location(backend: str) -> Path:
+def asr_location(backend: str, model: str = "0.6b") -> Path:
     if backend == "sensevoice":
         return sensevoice_models.model_dir()
-    return models.qwen3_path() or models.qwen3_target()
+    return models.qwen3_path(model) or models.qwen3_target(model)
 
 
-def asr_deletable(backend: str) -> bool:
+def asr_deletable(backend: str, model: str = "0.6b") -> bool:
     """别处找到的模型（HuggingFace 缓存、项目 models/）不归本软件管，不删。"""
     if backend == "sensevoice":
         return bool(model_move.files("sensevoice"))
     if backend == "edge":
         return False
-    target = models.qwen3_target()
+    target = models.qwen3_target(model)
     return any(target.parent.glob(target.name + "*"))
 
 
-def delete_asr(backend: str) -> None:
-    if backend != "edge":
-        model_move.delete("sensevoice" if backend == "sensevoice" else "asr")
+def delete_asr(backend: str, model: str = "0.6b") -> None:
+    """Qwen3-ASR 只删选中的那个大小，另一个留着。"""
+    if backend == "sensevoice":
+        model_move.delete("sensevoice")
+    elif backend != "edge":
+        _drop_file(models.qwen3_target(model))
 
 
 def speaker_deletable() -> bool:

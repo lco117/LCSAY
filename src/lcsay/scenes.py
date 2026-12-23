@@ -31,7 +31,7 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
               "annotate_inline")),
     ("规则", ("rules_enabled", "rules")),
     ("剪贴板", ("clipboard_enabled", "clipboard_mode", "clipboard_auto_paste",
-                "clipboard_paste_when", "clipboard_paste_delay_ms")),
+                "clipboard_paste_when", "clipboard_paste_delay_ms", "dictation_paste")),
 )
 SCENE_KEYS: tuple[str, ...] = tuple(key for _label, keys in GROUPS for key in keys)
 

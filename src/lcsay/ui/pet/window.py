@@ -22,6 +22,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QWidget
 
 from ...pet_brain import Pose
+from ..screens import ScreenKeeper
 from ..widgets.chatbox import BUBBLE_BG, BUBBLE_EDGE, FADED, RADIUS, TEXT
 from . import art
 
@@ -46,6 +47,7 @@ def size_for(name: str, screen_height: int) -> tuple[int, int]:
 def _prepare(widget: QWidget) -> None:
     widget.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground)
     widget.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating)
+    ScreenKeeper(widget)
 
 
 class StrokeDetector:

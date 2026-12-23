@@ -83,6 +83,7 @@ from ..pin_model import (
     stamp,
 )
 from . import icons
+from .screens import ScreenKeeper
 from .speaker_names import lang_tag
 from .theme import BOLD, Tokens, tokens_for
 from .widgets.controls import SpinBox, ToggleSwitch
@@ -700,6 +701,7 @@ class PinWindow(QWidget):
         self.setMinimumSize(MIN_WIDTH, MIN_HEIGHT)
         self.resize(self.pin_style.width, self.pin_style.height)
         self.move(int(x), int(y))
+        ScreenKeeper(self)
         self._apply_view()
 
     # ---------- 尺寸 ----------

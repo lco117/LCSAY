@@ -127,3 +127,37 @@ def test_menu_disable_syncs_output_switch(qtbot, ctx):
         assert not switch.isChecked()
     finally:
         driver.close()
+
+
+def test_bar_leaves_after_a_long_silence_and_returns_with_new_text(qtbot, ctx, monkeypatch):
+    import lcsay.ui.overlay_bar as mod
+
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    recording = {"phase": "recording", "recording_s": 1.0, "level": 0.0}
+    driver = OverlayDriver(ctx, on_open_settings=lambda: None)
+
+    def after(seconds: float) -> bool:
+        clock[0] += seconds
+        driver.on_state(recording)
+        return driver.bar.visible
+
+    try:
+        assert after(0) and after(9999)                  # 默认关：一直在
+        ctx.settings.overlay_autohide, ctx.settings.overlay_autohide_s = True, 30
+        assert after(29)                                 # 刚打开，从打开那一刻起算
+        assert not after(2)                              # 录音还在继续，也收
+        driver._on_event("caption", {"stable": "", "tentative": ""})
+        assert not after(0.1)                            # 没认出字不算
+        driver._on_event("caption", {"stable": "", "tentative": "你好"})
+        assert after(0.1) and driver.bar._caption == ("", "你好")
+        assert not after(31)
+        driver._on_event("published", {"src": "a", "dst": "b", "channel": "speaker"})
+        assert not after(0.1)                            # 别人说的不算
+        driver._on_event("published", {"src": "a", "dst": "b"})
+        assert after(0.1)
+        assert not after(31)
+        driver.on_state({"phase": "ready"})
+        assert after(0.1)                                # 重新开始录音
+    finally:
+        driver.close()

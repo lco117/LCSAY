@@ -261,7 +261,7 @@ class SoundPad:
             return sd.OutputStream(samplerate=RATE, channels=2, dtype="float32",
                                    callback=callback, **low)
         outputs = tts_route.wasapi_devices("output")
-        pick = next((d for d in outputs if d["name"] == name), None) if name else None
+        pick = tts_route.find_output(name, outputs) if name else None
         if pick is None and not name:
             cable = tts_route.default_cable(outputs)
             pick = next((d for d in outputs if d["name"] == cable), None) if cable else None

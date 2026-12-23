@@ -15,6 +15,7 @@ from ..audio import (
 )
 from ..bubble_edit import BubbleEdit
 from ..chime import Chime
+from ..dictation import Dictation
 from ..incr import IncrementalTranslator
 from ..journal import Journal
 from ..live_speaker import LiveSpeaker
@@ -113,6 +114,7 @@ class EngineBase:
     _session_pairs: list[tuple[str, str]]
     _take: int
     _paste_pending: bool
+    _dictation: Dictation
     _mic_fail_at: float
     duration: float
     _trim: SilenceTrimmer | None

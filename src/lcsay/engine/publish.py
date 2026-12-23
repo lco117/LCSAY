@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import threading
 import time
+from typing import Any
 
 from .. import romanize
 from ..chunking import format_pair
 from ..i18n import tr
 from ..outputs import (
+    CLIPBOARD,
     paste_text,
     set_clipboard,
 )
@@ -45,10 +47,13 @@ class PublishMixin(EngineBase):
         if metrics.get("line") and not metrics.get("plain"):
             self.journal.translated(metrics["line"], dst)
         self._record_stats_publish(dst, src, s, metrics)
-        auto_paste = s.clipboard_auto_paste and not typed
-        if channel == "mic" and (s.clipboard_enabled or s.clipboard_auto_paste):
+        auto = s.clipboard_auto_paste and not s.dictation_paste   # 原文已经边说边贴过了
+        auto_paste = auto and not typed
+        if channel == "mic" and (s.clipboard_enabled or auto):
             payload = self.clipboard_payload([(dst, src)])
-            if payload and not auto_paste and set_clipboard(payload):
+            with CLIPBOARD:                     # 正在粘贴原文的话等它贴完，别半路换掉内容
+                written = bool(payload) and not auto_paste and set_clipboard(payload)
+            if written:
                 self.stats.record_clipboard()
         self.emit("published", item)
         if channel == "mic" and auto_paste and s.clipboard_paste_when == "each":
@@ -146,10 +151,15 @@ class PublishMixin(EngineBase):
                 lines.append(line)
         return chr(10).join(lines).strip()
 
+    @staticmethod
+    def _pastes_session(s: Any) -> bool:
+        return bool(s.clipboard_auto_paste and s.clipboard_paste_when == "session"
+                    and not s.dictation_paste)
+
     def _paste_session(self) -> None:
         """会话结束时把整段译文粘一次（默认的自动粘贴时机）。"""
         s = self.settings()
-        if not s.clipboard_auto_paste or s.clipboard_paste_when != "session":
+        if not self._pastes_session(s):
             return
         payload = self.clipboard_payload()
         if not payload:
@@ -165,7 +175,7 @@ class PublishMixin(EngineBase):
         真的开始了就不在这里贴，句子留在本子上，下一段结束时一起贴。
         """
         s = self.settings()
-        if not s.clipboard_auto_paste or s.clipboard_paste_when != "session":
+        if not self._pastes_session(s):
             self._paste_pending = False
             return
         wait = getattr(self._incr, "wait_drained", None)

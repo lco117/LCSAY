@@ -87,8 +87,9 @@ class FakeDownloader:
         self.data: dict = {}
         self.fail = ""
 
-    def start(self, mirror, backend):
+    def start(self, mirror, backend, model):
         self.running = True
+        self.started = (mirror, backend, model)
 
     def cancel(self):
         if self.fail:
@@ -205,7 +206,7 @@ def test_idle_unload(env):
 
 def test_delete_and_unload(env, monkeypatch):
     deleted: list = []
-    monkeypatch.setattr(module.model_cleanup, "delete_asr", deleted.append)
+    monkeypatch.setattr(module.model_cleanup, "delete_asr", lambda *a: deleted.append(a))
     env.models.loading = True
     env.models.delete_model()
     assert not env.models.unload()
@@ -215,7 +216,34 @@ def test_delete_and_unload(env, monkeypatch):
     assert env.models.unload() and env.models._resume_speaker
     env.engine.asr = object()
     env.models.delete_model()
-    assert deleted == [env.settings.asr_backend] and env.engine.asr is None
+    assert deleted == [(env.settings.asr_backend, "0.6b")] and env.engine.asr is None
+
+
+# ---------------------------------------------------------------- 换识别模型的大小
+def test_switching_to_a_downloaded_model_reloads(env, monkeypatch):
+    calls: list = []
+    monkeypatch.setattr(env.models, "start_load", lambda **kw: calls.append(kw))
+    env.settings.asr_model = "1.7b"
+    env.engine.asr = object()
+    env.models.model_changed("0.6b")
+    assert calls == [{"auto": True, "force": True}] and env.ctx.host.asked == []
+
+
+@pytest.mark.parametrize("agreed", [True, None])
+def test_switching_to_a_missing_model_asks_first(env, agreed):
+    env.state.present = False
+    env.settings.asr_model = "1.7b"
+    env.engine.asr = object()
+    env.models.model_changed("0.6b", "hf-mirror")
+    _title, body, _options, after = env.ctx.host.asked[-1]
+    assert "1 GB" in body and env.engine.asr is not None        # 没答应之前照常能用
+    after(agreed)
+    if agreed:
+        assert env.models.downloader.started[0] == "hf-mirror"
+        assert env.models.downloader.started[2] == "1.7b" and env.engine.asr is None
+    else:
+        assert env.settings.asr_model == "0.6b" and env.engine.asr is not None
+        assert not env.models.downloader.running
 
 
 # ---------------------------------------------------------------- 加载

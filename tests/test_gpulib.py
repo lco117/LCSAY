@@ -120,7 +120,7 @@ def test_restart_needed_when_runtime_was_already_loaded(fake, monkeypatch):
 
 
 def test_downloader_fetches_only_the_library_when_model_exists(fake, monkeypatch, tmp_path):
-    monkeypatch.setattr(models, "qwen3_path", lambda: tmp_path / "model.gguf")
+    monkeypatch.setattr(models, "qwen3_path", lambda *_a: tmp_path / "model.gguf")
     loader = models.ModelDownloader()
     monkeypatch.setattr(loader, "_fetch", lambda *_a: pytest.fail("模型不该重下"))
     loader.start(backend="vulkan")
@@ -132,12 +132,12 @@ def test_downloader_fetches_only_the_library_when_model_exists(fake, monkeypatch
 
 def test_library_failure_still_downloads_model(fake, monkeypatch):
     fake["good"]["hosts"] = ()
-    monkeypatch.setattr(models, "qwen3_path", lambda: None)
+    monkeypatch.setattr(models, "qwen3_path", lambda *_a: None)
     fetched = []
     loader = models.ModelDownloader()
     monkeypatch.setattr(loader, "_fetch", lambda *_a: fetched.append(1))
     monkeypatch.setattr(models, "human_mb", lambda _n: "x")
-    monkeypatch.setattr(models, "qwen3_target", lambda: Path(__file__))
+    monkeypatch.setattr(models, "qwen3_target", lambda *_a: Path(__file__))
     loader.start(backend="vulkan")
     loader.task.thread.join(10)
     assert fetched and loader.task.phase == "done" and loader.task.warning

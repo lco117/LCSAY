@@ -186,7 +186,7 @@ python -m venv .venv
 
 ## 模型与实测
 
-识别：Qwen3-ASR 0.6B（显卡或 CPU，默认），可选 SenseVoice Small（CPU）或 Edge 在线识别。翻译：Index-Translate（免费端点，或可选本地 2B）。耗时表、精度数据、
+识别：Qwen3-ASR 0.6B（显卡或 CPU，默认），可选更大的 1.7B、SenseVoice Small（CPU）或 Edge 在线识别。翻译：Index-Translate（免费端点，或可选本地 2B）。耗时表、精度数据、
 内存占用与模型下载见 [docs/BENCHMARKS_CN.md](docs/BENCHMARKS_CN.md)；实现见
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 

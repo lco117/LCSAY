@@ -235,7 +235,7 @@ def test_run_sensevoice_and_gpu_library(server, monkeypatch, outcome):
     assert run(models.ModelDownloader(), backend="sensevoice").phase == expected
     monkeypatch.setattr(gpulib, "needed", lambda _b: True)
     monkeypatch.setattr(gpulib, "download", download)
-    monkeypatch.setattr(models, "qwen3_path", lambda: server.target)    # 模型已经有了
+    monkeypatch.setattr(models, "qwen3_path", lambda *_a: server.target)    # 模型已经有了
     assert run(models.ModelDownloader(), backend="vulkan").phase == expected
 
 

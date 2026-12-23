@@ -11,7 +11,7 @@ Token：`--token`、环境变量 `MODELSCOPE_API_TOKEN`/`MODELSCOPE_TOKEN`（用
 或先跑过 `modelscope login`。
 在 https://modelscope.cn/my/myaccesstoken 生成。
 
-用法：
+用法（`--size 1.7b` 传大的那个，默认 0.6b）：
     python scripts/upload_modelscope.py --dry-run        # 只核对 + 拼 staging
     python scripts/upload_modelscope.py                  # 真的传
     python scripts/upload_modelscope.py --repo 某人/Qwen3-ASR-0.6B-gguf
@@ -29,11 +29,10 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-FILE_NAME = "Qwen3-ASR-0.6B-Q8_0.gguf"
-SIZE = 850_423_456
-SHA256 = "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"
-BASE_MODEL = "Qwen/Qwen3-ASR-0.6B"
-UPSTREAM = "handy-computer/Qwen3-ASR-0.6B-gguf"
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from lcsay.models import QWEN3_KEYS, Qwen3Model, qwen3_model
+
 COMPLIANCE = ("README.md", "ATTRIBUTION.md", "LICENSE", "NOTICE")
 ENDPOINT = "https://modelscope.cn"
 
@@ -58,50 +57,51 @@ def sha256_of(path: Path) -> str:
     return digest.hexdigest()
 
 
-def find_model(explicit: str | None) -> Path:
+def find_model(explicit: str | None, spec: Qwen3Model) -> Path:
     if explicit:
         return Path(explicit).expanduser()
     candidates = [
         Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
-        / "LCSAY" / "models" / FILE_NAME,
+        / "LCSAY" / "models" / spec.file,
         Path.home() / ".cache" / "huggingface" / "hub"
-        / "models--handy-computer--Qwen3-ASR-0.6B-gguf" / "snapshots",
+        / ("models--" + spec.repo.replace("/", "--")) / "snapshots",
     ]
     for item in candidates:
-        if item.is_file() and item.stat().st_size == SIZE:
+        if item.is_file() and item.stat().st_size == spec.size:
             return item
         if item.is_dir():
-            for hit in sorted(item.rglob(FILE_NAME)):
-                if hit.stat().st_size == SIZE:
+            for hit in sorted(item.rglob(spec.file)):
+                if hit.stat().st_size == spec.size:
                     return hit
-    return candidates[0] / FILE_NAME
+    return candidates[0]
 
 
-def verify(model: Path) -> str:
+def verify(model: Path, spec: Qwen3Model) -> str:
     if not model.is_file():
         raise SystemExit(f"找不到模型：{model}\n先在程序里点『下载模型』，或用 --model 指定。")
     size = model.stat().st_size
-    if size != SIZE:
-        raise SystemExit(f"字节数不对：{size} != {SIZE}。这不是同一份文件，拒绝上传。")
+    if size != spec.size:
+        raise SystemExit(f"字节数不对：{size} != {spec.size}。这不是同一份文件，拒绝上传。")
     say(f"[1/3] 核对 SHA-256（{size / 1048576:.0f} MiB，几秒）…")
     digest = sha256_of(model)
-    if digest != SHA256:
-        raise SystemExit(f"SHA-256 不匹配：{digest}\n期望：{SHA256}\n拒绝上传。")
+    if digest != spec.sha256:
+        raise SystemExit(f"SHA-256 不匹配：{digest}\n期望：{spec.sha256}\n拒绝上传。")
     say(f"      一致：{digest}")
     return digest
 
 
-def stage(model: Path, stage_dir: Path) -> Path:
-    repo_root = Path(__file__).resolve().parents[1]
+def stage(model: Path, stage_dir: Path, spec: Qwen3Model) -> Path:
+    shared = Path(__file__).resolve().parents[1] / "docs" / "modelscope"
+    own = shared if spec.key == QWEN3_KEYS[0] else shared / spec.key
     if stage_dir.exists():
         shutil.rmtree(stage_dir)
     stage_dir.mkdir(parents=True)
     for name in COMPLIANCE:
-        src = repo_root / "docs" / "modelscope" / name
+        src = shared / name if name == "LICENSE" else own / name     # 许可证全文两边一样
         if not src.is_file():
             raise SystemExit(f"缺合规文件：{src}")
         shutil.copy2(src, stage_dir / name)
-    target = stage_dir / FILE_NAME
+    target = stage_dir / spec.file
     try:
         os.link(model, target)           # 同卷硬链接：不占第二份 811 MiB
         how = "硬链接"
@@ -190,9 +190,9 @@ def whoami(token: str) -> str:
 
 def main() -> int:
     parser = argparse.ArgumentParser(description="把 GGUF 原样镜像到 ModelScope")
-    parser.add_argument("--repo", help="仓库名 owner/name；默认 <你的用户名>/Qwen3-ASR-0.6B-gguf")
-    parser.add_argument(
-        "--model", help="本机 GGUF 路径；默认 %LOCALAPPDATA%/LCSAY/models/" + FILE_NAME)
+    parser.add_argument("--size", choices=QWEN3_KEYS, default=QWEN3_KEYS[0], help="传哪个模型")
+    parser.add_argument("--repo", help="仓库名 owner/name；默认 <你的用户名>/<上游仓库名>")
+    parser.add_argument("--model", help="本机 GGUF 路径；默认到 LCSAY 的模型文件夹里找")
     parser.add_argument("--stage", help="staging 目录；默认 %TEMP%/lcsay-modelscope")
     parser.add_argument(
         "--token",
@@ -202,14 +202,15 @@ def main() -> int:
 
     say("")
     say("  LCSAY -> ModelScope 镜像上传")
-    model = find_model(args.model)
+    spec = qwen3_model(args.size)
+    model = find_model(args.model, spec)
     say(f"  模型：{model}")
-    verify(model)
+    verify(model, spec)
     stage_dir = (
         Path(args.stage).expanduser() if args.stage
-        else Path(tempfile.gettempdir()) / "lcsay-modelscope"
+        else Path(tempfile.gettempdir()) / f"lcsay-modelscope-{spec.key}"
     )
-    stage(model, stage_dir)
+    stage(model, stage_dir, spec)
 
     if args.dry_run:
         say("[3/3] --dry-run：没有上传。")
@@ -217,8 +218,9 @@ def main() -> int:
 
     token = resolve_token(args.token)
     user = whoami(token)
-    repo = args.repo or f"{user}/Qwen3-ASR-0.6B-gguf"
-    say(f"[3/3] 登录为 {user}，仓库 {repo}，开始上传（811 MiB，看你的上行带宽）…")
+    name = spec.repo.split("/")[1]
+    repo = args.repo or f"{user}/{name}"
+    say(f"[3/3] 登录为 {user}，仓库 {repo}，开始上传（{spec.size / 1048576:.0f} MiB）…")
 
     from modelscope.hub.api import HubApi
 
@@ -226,18 +228,17 @@ def main() -> int:
     api.login(token)
     try:
         api.create_model(repo, visibility=5, license="Apache License 2.0",
-                         original_model_id=BASE_MODEL)
+                         original_model_id="Qwen/" + name.removesuffix("-gguf"))
         say(f"      已创建仓库 {repo}（public）")
     except Exception as exc:              # 已存在 / 无权限差异都允许继续试上传  # noqa: BLE001
         say(f"      仓库已存在或无需创建：{str(exc)[:160]}")
     info = api.upload_folder(
         repo_id=repo, folder_path=stage_dir, path_in_repo="",
-        commit_message=f"mirror of {UPSTREAM} (apache-2.0, unmodified)", token=token,
+        commit_message=f"mirror of {spec.repo} (apache-2.0, unmodified)", token=token,
     )
     say(f"      上传完成：{info}")
     say("")
-    say(f'做完这步再改代码：src/lcsay/models.py 的 MODELSCOPE_REPO = "{repo}"')
-    say(f'临时验证不用重打包：set LCSAY_MODELSCOPE_REPO={repo}')
+    say(f'做完这步再改代码：src/lcsay/models.py 里 {spec.key} 那个模型的魔搭仓库填 "{repo}"')
     say("记得确认仓库可见性是「公开」，否则下载直链要登录。")
     return 0
 

@@ -45,7 +45,7 @@ def test_end_without_begin():
 
 
 def test_begin_without_model_raises(monkeypatch):
-    monkeypatch.setattr("lcsay.models.qwen3_path", lambda: None)
+    monkeypatch.setattr("lcsay.models.qwen3_path", lambda *_a: None)
     settings = Settings(asr_backend="vulkan")   # 在线识别没有模型可缺
     settings.mic_device = -1
     engine, _ = _engine(settings)

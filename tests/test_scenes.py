@@ -84,6 +84,7 @@ def test_upgrade_keeps_settings_the_user_chose(data):
 # ---------- 切换 ----------
 class Tts:
     status = ("ok", "CABLE Input")
+    listening = ("off", "")
 
     def __init__(self):
         self.synced = 0

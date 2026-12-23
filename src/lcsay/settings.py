@@ -573,6 +573,8 @@ class Settings:
     # 但音频发给微软，接口随时可能失效。
     # 老配置都存了自己的 asr_backend（落盘是完整字典），改这里的默认值不会动到老用户。
     asr_backend: str = "vulkan"          # vulkan（默认）| cpu（不占显存）| sensevoice | edge
+    #: Qwen3-ASR 用哪个大小：0.6b（默认）| 1.7b（更大，吃显存，不适合 CPU）
+    asr_model: str = "0.6b"
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
     asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
     # 默认**不**在启动时加载：vulkan 后端一加载就常驻约 800 MiB 显存，
@@ -866,11 +868,15 @@ class Settings:
     clipboard_auto_paste: bool = False        # 写完后自动 Ctrl+V 到前台窗口
     clipboard_paste_delay_ms: int = 250
     clipboard_paste_when: str = "session"     # session（整段一次）| each（每发一条）
+    #: 我说完一句就把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
+    dictation_paste: bool = False
     overlay_enabled: bool = True
     overlay_size: str = "medium"        # small | medium | large
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
     overlay_opacity: float = 0.92
     overlay_gap: int = 64               # 距屏幕底部的像素
+    overlay_autohide: bool = False      # 这么久没出新字就收起悬浮条（录音中也收）
+    overlay_autohide_s: int = 60
     # ---- 音效包（用户自己导入的音频；不带任何内置）----
     soundpad_items: list = field(default_factory=list)     # 见 soundpad.clean
     soundpad_output: str = ""            # 播放到哪个设备，空 = 优先 VB-CABLE，没有则系统默认
@@ -1190,6 +1196,8 @@ class Settings:
             self.mode = "mute"
         if self.asr_backend not in ("cpu", "vulkan", "sensevoice", "edge"):
             self.asr_backend = "vulkan"
+        if self.asr_model not in ("0.6b", "1.7b"):
+            self.asr_model = "0.6b"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
             self.asr_recommended = ""
         if self.theme not in ("dark", "light"):
@@ -1275,6 +1283,7 @@ class Settings:
         self.caption_step_ms = _clamp(self.caption_step_ms, 0, 3000)
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
+        self.overlay_autohide_s = _clamp(self.overlay_autohide_s, 5, 3600)
         self.overlay_history_count = _clamp(self.overlay_history_count, 1, 5)
         self.overlay_history_s = _clampf(self.overlay_history_s, 3.0, 60.0)
         self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)

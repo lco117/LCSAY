@@ -65,7 +65,7 @@ class ModelMixin(EngineBase):
         """测显卡和 CPU 哪个快。占着加载锁：这期间要加载模型的得等它跑完。"""
         from ..models import qwen3_path
 
-        path = qwen3_path()
+        path = qwen3_path(self.settings().asr_model)
         if path is None:
             raise EngineError("找不到 Qwen3-ASR 模型，请先在「语音识别」页下载")
         usable, _note = gpulib.effective_backend("vulkan")
@@ -81,7 +81,7 @@ class ModelMixin(EngineBase):
             if self.asr is not None:
                 return {"ok": True, "cached": True, **self.asr_info}
         s = self.settings()
-        path = asr_model_path(s.asr_backend)
+        path = asr_model_path(s.asr_backend, s.asr_model)
         if path is None:
             self.phase = PHASE_ERROR
             self.last_error = "缺少 ASR 模型"

@@ -46,6 +46,35 @@ QWEN3_MIN_VALID = 800_000_000     # 小于这个数一定不完整
 QWEN3_SHA256 = "f081b2d5e23bd669d92cc331d722a8a0681943b8e6f34b48996fd5c319b5acd8"
 SKIP_HASH_ENV = "LCSAY_SKIP_MODEL_HASH"
 
+
+@dataclass(frozen=True)
+class Qwen3Model:
+    """一个可选的 Qwen3-ASR 文件。`min_valid`：小于这个数一定不完整。"""
+
+    key: str
+    repo: str
+    file: str
+    size: int
+    min_valid: int
+    sha256: str
+    modelscope: str = ""
+
+
+#: 设置里的 `asr_model`；第一个是默认
+QWEN3_KEYS = ("0.6b", "1.7b")
+QWEN3_LARGE = Qwen3Model(
+    "1.7b", "handy-computer/Qwen3-ASR-1.7B-gguf", "Qwen3-ASR-1.7B-Q5_K_M.gguf",
+    1_517_290_464, 1_450_000_000,
+    "034c557fe92ff8fcd9a9c041cbdaad347be0a86a58d3a348f63cf3f0180879d0",
+    modelscope="aawdawd/Qwen3-ASR-1.7B-gguf")
+
+
+def qwen3_model(key: str = "0.6b") -> Qwen3Model:
+    if key == QWEN3_LARGE.key:
+        return QWEN3_LARGE
+    return Qwen3Model("0.6b", QWEN3_REPO, QWEN3_FILE, QWEN3_SIZE, QWEN3_MIN_VALID,
+                      QWEN3_SHA256, MODELSCOPE_REPO)
+
 # --- 加速相关 -----------------------------------------------------------
 CONNECTIONS_ENV = "LCSAY_MODEL_CONNECTIONS"        # 分片并发数，默认 24
 MIRROR_URL_ENV = "LCSAY_MODEL_MIRROR_URL"          # 临时换源：完整文件 URL
@@ -62,47 +91,51 @@ CHUNK_SIZE = 2 * 1024 * 1024       # 每片 2 MiB -> 811 MiB 约 406 片（取�
 CHUNK_RETRIES = 3
 
 
-def _mirror_common() -> tuple[dict, ...]:
+def _mirror_common(model: str = "0.6b") -> tuple[dict, ...]:
     """固定镜像：hf-mirror 国内直连，huggingface 走系统代理。"""
+    spec = qwen3_model(model)
     return (
         {
             "name": "hf-mirror",
             "label": "HF 镜像（国内直连）",
-            "url": f"https://hf-mirror.com/{QWEN3_REPO}/resolve/main/{QWEN3_FILE}",
+            "url": f"https://hf-mirror.com/{spec.repo}/resolve/main/{spec.file}",
             "use_proxy": False,
         },
         {
             "name": "huggingface",
             "label": "Hugging Face（走系统代理）",
-            "url": f"https://huggingface.co/{QWEN3_REPO}/resolve/main/{QWEN3_FILE}",
+            "url": f"https://huggingface.co/{spec.repo}/resolve/main/{spec.file}",
             "use_proxy": True,
         },
     )
 
 
-def modelscope_url() -> str:
-    """魔搭仓库的文件下载直链；没配仓库名就返回空串。"""
-    repo = (os.environ.get(MODELSCOPE_REPO_ENV) or MODELSCOPE_REPO or "").strip().strip("/")
+def modelscope_url(model: str = "0.6b") -> str:
+    """魔搭仓库的文件下载直链；没配仓库名就返回空串。换源的环境变量只管默认模型。"""
+    spec = qwen3_model(model)
+    swap = os.environ.get(MODELSCOPE_REPO_ENV) if spec.key == QWEN3_KEYS[0] else ""
+    repo = (swap or spec.modelscope or "").strip().strip("/")
     if not repo or "/" not in repo:
         return ""
     return (
         f"https://modelscope.cn/api/v1/models/{repo}/repo"
-        f"?Revision=master&FilePath={QWEN3_FILE}"
+        f"?Revision=master&FilePath={spec.file}"
     )
 
 
-def build_mirrors() -> tuple[dict, ...]:
+def build_mirrors(model: str = "0.6b") -> tuple[dict, ...]:
     """首选自定义 -> 魔搭 -> hf-mirror -> huggingface。环境变量可临时加源。"""
     items: list[dict] = []
     custom = (os.environ.get(MIRROR_URL_ENV) or "").strip()
-    if custom:
+    # 自定义地址指着某一个文件：不是这个模型的就不用，免得白下一遍再报校验不符
+    if custom and (model == QWEN3_KEYS[0] or qwen3_model(model).file in custom):
         items.append({
             "name": "custom",
             "label": "自定义镜像（LCSAY_MODEL_MIRROR_URL）",
             "url": custom,
             "use_proxy": False,
         })
-    ms = modelscope_url()
+    ms = modelscope_url(model)
     if ms:
         items.append({
             "name": "modelscope",
@@ -110,11 +143,15 @@ def build_mirrors() -> tuple[dict, ...]:
             "url": ms,
             "use_proxy": False,
         })
-    items.extend(_mirror_common())
+    items.extend(_mirror_common(model))
     return tuple(items)
 
 
 MIRRORS: tuple[dict, ...] = build_mirrors()
+
+
+def mirrors_for(model: str = "0.6b") -> tuple[dict, ...]:
+    return MIRRORS if model == QWEN3_KEYS[0] else build_mirrors(model)
 
 
 def max_connections() -> int:
@@ -157,10 +194,11 @@ def hash_check_disabled() -> bool:
     return (os.environ.get(SKIP_HASH_ENV) or "").strip().lower() in ("1", "true", "yes", "on")
 
 
-def expected_sha256(mirror: dict, opener) -> str:
+def expected_sha256(mirror: dict, opener, model: str = "0.6b") -> str:
     """官方哈希：优先用钉死的常量，其次问镜像要 ETag。拿不到返回空串。"""
-    if QWEN3_SHA256:
-        return QWEN3_SHA256.lower()
+    pinned = qwen3_model(model).sha256
+    if pinned:
+        return pinned.lower()
     try:
         request = urllib.request.Request(mirror["url"], method="HEAD", headers=ua_headers())
         with opener.open(request, timeout=20) as resp:
@@ -191,18 +229,19 @@ def _hf_hub_dirs() -> list[Path]:
     return unique
 
 
-def qwen3_path() -> Path | None:
+def qwen3_path(model: str = "0.6b") -> Path | None:
     """找现成的 GGUF：数据目录 -> 项目 models/ -> HuggingFace 缓存。"""
     import glob
 
-    target = qwen3_target()
-    if target.is_file() and target.stat().st_size >= QWEN3_MIN_VALID:
+    spec = qwen3_model(model)
+    target = qwen3_target(model)
+    if target.is_file() and target.stat().st_size >= spec.min_valid:
         return target
+    cached = "models--" + spec.repo.replace("/", "--")
     candidates = [
-        Path.cwd() / "models" / QWEN3_FILE,
-        Path(__file__).resolve().parents[2] / "models" / QWEN3_FILE,
-        *(root / "models--handy-computer--Qwen3-ASR-0.6B-gguf" / "snapshots" / "*" / QWEN3_FILE
-          for root in _hf_hub_dirs()),
+        Path.cwd() / "models" / spec.file,
+        Path(__file__).resolve().parents[2] / "models" / spec.file,
+        *(root / cached / "snapshots" / "*" / spec.file for root in _hf_hub_dirs()),
     ]
     for item in candidates:
         hits = (sorted(glob.glob(str(item))) if "*" in str(item)
@@ -210,19 +249,20 @@ def qwen3_path() -> Path | None:
         for hit in hits:
             path = Path(hit)
             try:
-                if path.stat().st_size >= QWEN3_MIN_VALID:
+                if path.stat().st_size >= spec.min_valid:
                     return path
             except OSError:
                 continue
     return None
 
 
-def qwen3_target() -> Path:
-    return model_home("asr", models_dir()) / QWEN3_FILE
+def qwen3_target(model: str = "0.6b") -> Path:
+    return model_home("asr", models_dir()) / qwen3_model(model).file
 
 
-def model_status(backend: str | None = None) -> dict:
-    """识别模型的状态。`backend="sensevoice"` 时看 SenseVoice，字段和 Qwen3-ASR 的一样。"""
+def model_status(backend: str | None = None, model: str = "0.6b") -> dict:
+    """识别模型的状态。`backend="sensevoice"` 时看 SenseVoice，字段和 Qwen3-ASR 的一样。
+    `model`：Qwen3-ASR 选的是哪个大小。"""
     if backend == "sensevoice":
         return _sensevoice_status()
     if backend == "edge":
@@ -231,17 +271,18 @@ def model_status(backend: str | None = None) -> dict:
         # 在线识别：没有要下载的东西，永远「在」
         return {"filename": "Edge", "path": HOST, "present": True, "size": 0,
                 "size_label": "—", "partial_bytes": 0, "mirrors": [], "connections": 0}
-    found = qwen3_path()
-    target = qwen3_target()
+    spec = qwen3_model(model)
+    found = qwen3_path(model)
+    target = qwen3_target(model)
     part = target.with_suffix(target.suffix + ".part")
     return {
-        "filename": QWEN3_FILE,
+        "filename": spec.file,
         "path": str(found or target),
         "present": found is not None,
         "size": int(found.stat().st_size) if found else 0,
-        "size_label": human_mb(found.stat().st_size) if found else human_mb(QWEN3_SIZE),
+        "size_label": human_mb(found.stat().st_size) if found else human_mb(spec.size),
         "partial_bytes": int(part.stat().st_size) if part.is_file() else 0,
-        "mirrors": [{"name": m["name"], "label": m["label"]} for m in MIRRORS],
+        "mirrors": [{"name": m["name"], "label": m["label"]} for m in mirrors_for(model)],
         "connections": max_connections(),
     }
 
@@ -269,6 +310,7 @@ class DownloadTask:
     """一次后台下载的状态。UI 直接读这些字段画进度条。"""
 
     mirror: str = ""
+    model: str = "0.6b"           # 下的是哪个 Qwen3-ASR
     # idle | connecting | downloading | verifying | done | error | canceled
     phase: str = "idle"
     done_bytes: int = 0
@@ -347,6 +389,7 @@ class ModelDownloader:
         self._on_progress = on_progress
         # RLock：`start()` 持锁时会调用 `running`，普通 Lock 会在这里自锁死
         self._lock = threading.RLock()
+        self._save_lock = threading.Lock()      # 断点记录一次只让一路写，不然几路写花了
 
     # ---------- 对外 ----------
     @property
@@ -361,7 +404,8 @@ class ModelDownloader:
         self.task.cancel.set()
         self.task.message = "正在取消…"
 
-    def start(self, mirror: str | None = None, backend: str | None = None) -> dict:
+    def start(self, mirror: str | None = None, backend: str | None = None,
+              model: str = "0.6b") -> dict:
         """后台开始下载缺的东西；已在跑就直接返回当前状态。
 
         `backend="vulkan"` 且显卡加速库还没有时先下它（走自己固定的镜像顺序），
@@ -374,8 +418,8 @@ class ModelDownloader:
             if sensevoice:
                 from .sensevoice_models import TOTAL_BYTES as total
             else:
-                total = QWEN3_SIZE
-            task = DownloadTask(mirror=mirror or "", started_at=time.time(),
+                total = qwen3_model(model).size
+            task = DownloadTask(mirror=mirror or "", model=model, started_at=time.time(),
                                 total_bytes=total,
                                 connections=1 if sensevoice else max_connections())
             self.task = task
@@ -461,7 +505,7 @@ class ModelDownloader:
             from . import gpulib
 
             if gpulib.needed(backend):
-                model_missing = qwen3_path() is None
+                model_missing = qwen3_path(task.model) is None
                 if not model_missing:
                     task.total_bytes = 0
                 try:
@@ -487,7 +531,7 @@ class ModelDownloader:
                         task.message = tr("已下载 {size}", size=human_mb(task.extra_total))
                         self._emit()
                         return
-        mirrors = list(MIRRORS) or list(_mirror_common())
+        mirrors = list(mirrors_for(task.model)) or list(_mirror_common(task.model))
         order = [m for m in mirrors if not mirror or m["name"] == mirror] or mirrors
         if mirror:
             order += [m for m in mirrors if m["name"] != mirror]
@@ -497,7 +541,7 @@ class ModelDownloader:
             task.phase, task.error, task.message = "error", str(exc), "下载失败"
             self._emit()
             return
-        target = qwen3_target()
+        target = qwen3_target(task.model)
         part = target.with_suffix(target.suffix + ".part")
         errors: list[str] = []
         for item in order:
@@ -594,7 +638,8 @@ class ModelDownloader:
             opener = urllib.request.build_opener(urllib.request.ProxyHandler({}))
 
         # 先定标准：官方 sha256（钉值优先，其次镜像 ETag）。拿不到就不装。
-        expected = expected_sha256(mirror, opener)
+        spec = qwen3_model(task.model)
+        expected = expected_sha256(mirror, opener, task.model)
         if not expected and not hash_check_disabled():
             raise RuntimeError(
                 f"拿不到 {mirror['label']} 的官方校验和，拒绝安装未校验的模型"
@@ -622,8 +667,8 @@ class ModelDownloader:
             self._fetch_stream(direct, opener, part, task)
 
         size = part.stat().st_size if part.is_file() else 0
-        if size < QWEN3_MIN_VALID:
-            raise RuntimeError(f"下载不完整（{human_mb(size)} / {human_mb(QWEN3_SIZE)}）")
+        if size < spec.min_valid:
+            raise RuntimeError(f"下载不完整（{human_mb(size)} / {human_mb(spec.size)}）")
 
         if expected:
             task.phase = "verifying"
@@ -657,8 +702,9 @@ class ModelDownloader:
         request = urllib.request.Request(mirror["url"], headers=headers)
         started = time.time()
         base_done = have
+        size = qwen3_model(task.model).size
         task.phase = "downloading"
-        task.total_bytes = max(QWEN3_SIZE, have)
+        task.total_bytes = max(size, have)
         task.done_bytes = have
         self._emit()
         try:
@@ -668,7 +714,7 @@ class ModelDownloader:
                 if have and status != 206:
                     have = 0
                     base_done = 0
-                total = (length + have) if length else QWEN3_SIZE
+                total = (length + have) if length else size
                 task.total_bytes = max(total, have)
                 task.done_bytes = have
                 self._emit()
@@ -694,7 +740,7 @@ class ModelDownloader:
     def _fetch_parallel(self, mirror: dict, opener, part: Path, task: DownloadTask,
                         conns: int) -> None:
         """按 CHUNK_SIZE 分片、conns 路并发下载到同一个 `.part` 文件。"""
-        total = QWEN3_SIZE
+        total = qwen3_model(task.model).size
         ranges = chunk_ranges(total)
         count = len(ranges)
         side = self._sidecar(part)
@@ -825,8 +871,10 @@ class ModelDownloader:
                     written[idx] = want
                     done.add(idx)
                     task.done_bytes = sum(written.values())
-                    snapshot = set(done)
-                self._save_done(side, total, count, snapshot)
+                with self._save_lock:
+                    with lock:
+                        snapshot = set(done)
+                    self._save_done(side, total, count, snapshot)
                 return
             last_error = RuntimeError(f"只收到 {got}/{want} 字节")
             time.sleep(0.5 * (attempt + 1))

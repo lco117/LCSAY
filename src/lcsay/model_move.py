@@ -39,7 +39,7 @@ class Result:
 
 def _names(key: str) -> list[str]:
     if key == "asr":
-        return [models.QWEN3_FILE]
+        return [models.qwen3_model(size).file for size in models.QWEN3_KEYS]
     if key == "sensevoice":
         return [item[0] for item in sensevoice_models.FILES]
     if key == "speaker":
@@ -76,12 +76,12 @@ def is_custom(key: str) -> bool:
     return key in custom_model_dirs()
 
 
-def outside(key: str) -> Path | None:
+def outside(key: str, model: str = "0.6b") -> Path | None:
     """正在用的模型文件不在 `folder(key)` 里时返回它（HuggingFace 缓存、项目 models/）。
-    只有 Qwen3-ASR 会去别处找。"""
+    只有 Qwen3-ASR 会去别处找；`model`：在用的是哪个大小。"""
     if key != "asr":
         return None
-    found = models.qwen3_path()
+    found = models.qwen3_path(model)
     if found is None or found.parent.resolve() == folder(key).resolve():
         return None
     return found
@@ -122,20 +122,24 @@ def _digest(path: Path, cancel: threading.Event | None) -> str:
 
 def move(key: str, chosen: Path | None,
          progress: Callable[[int, int], None] | None = None,
-         cancel: threading.Event | None = None) -> Result:
+         cancel: threading.Event | None = None, model: str = "0.6b") -> Result:
     """`chosen=None` 搬回默认位置。失败抛 OSError，取消抛 MoveCanceled。
 
     在用的文件在别处时（见 `outside`）只复制它，原件不删：别的程序可能也在用。
+    自己下载的（两个大小的 Qwen3-ASR 都算）一起搬走。
     """
     source = folder(key)
     target = default_folder(key) if chosen is None else subfolder(key, Path(chosen))
-    external = outside(key)
-    if external is None and target.resolve() == source.resolve():
+    external = outside(key, model)
+    same = target.resolve() == source.resolve()
+    own = [] if same else files(key, source)
+    stray = external if external is not None and (
+        external.parent.resolve() != target.resolve()) else None
+    if not own and stray is None and (same or external is not None):
+        if external is not None:
+            set_model_home(key, None if chosen is None else target)     # 选的就是它所在处
         return Result(target)
-    if external is not None and external.parent.resolve() == target.resolve():
-        set_model_home(key, None if chosen is None else target)     # 选的就是它所在处
-        return Result(target)
-    todo = files(key, source) if external is None else [external]
+    todo = own if stray is None else [*own, stray]
     total = sum(p.stat().st_size for p in todo)
     target.mkdir(parents=True, exist_ok=True)
     free = shutil.disk_usage(target).free
@@ -172,8 +176,8 @@ def move(key: str, chosen: Path | None,
         for path in written:
             path.unlink(missing_ok=True)
         raise
-    result = Result(target, len(todo), copied=external is not None)
-    for path in [] if result.copied else todo:
+    result = Result(target, len(todo), copied=stray is not None)
+    for path in own:
         try:
             path.unlink()
         except OSError as exc:

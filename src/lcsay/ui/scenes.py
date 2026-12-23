@@ -124,7 +124,7 @@ class SceneController(QObject):
         labels = [tr(label) for label in scenes.group_labels(keys)]
         text = (tr("已切到「{name}」：{what}", name=scene["name"], what=" · ".join(labels))
                 if labels else tr("已切到「{name}」", name=scene["name"]))
-        if s.clipboard_enabled and s.clipboard_auto_paste:
+        if s.dictation_paste or (s.clipboard_enabled and s.clipboard_auto_paste):
             text += " " + tr("自动粘贴已打开，会往当前窗口里打字。")
         self.ctx.flash(text)
         self._check()

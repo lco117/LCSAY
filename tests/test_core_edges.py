@@ -122,12 +122,16 @@ def test_soundpad_device_choice(monkeypatch):
     fake_sd = SimpleNamespace(OutputStream=lambda **kw: opened.append(kw) or "stream",
                               WasapiSettings=lambda **_kw: "wasapi")
     monkeypatch.setitem(sys.modules, "sounddevice", fake_sd)
-    outputs = [{"name": "喇叭", "index": 1}, {"name": "CABLE Input", "index": 2}]
+    long_name = "_SPEAK_APP_LIS_4 (ASIOVADPRO Driver)"
+    outputs = [{"name": "喇叭", "index": 1}, {"name": long_name, "index": 3},
+               {"name": "CABLE Input", "index": 2}]
     monkeypatch.setattr(tts_route, "wasapi_devices", lambda _kind: outputs)
     monkeypatch.setattr(tts_route, "default_cable", lambda _o: "CABLE Input")
     for name in (soundpad.SYSTEM_DEFAULT, "喇叭", ""):
         assert soundpad.SoundPad._open_device(name, None) == "stream"
     assert opened[-1]["device"] == 2
+    soundpad.SoundPad._open_device(long_name[:31], None)       # 设置里存的是截短的名字
+    assert opened[-1]["device"] == 3
     with pytest.raises(RuntimeError):
         soundpad.SoundPad._open_device("拔掉了", None)
 

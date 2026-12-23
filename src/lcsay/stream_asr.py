@@ -30,8 +30,10 @@ import logging
 import queue
 import threading
 import time
+import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
+from difflib import SequenceMatcher
 
 import numpy as np
 
@@ -44,6 +46,16 @@ MAX_BACKLOG_S = 60.0
 # 比一声咳嗽/键盘声长，又短于 min_decode_ms（400 ms）要求的窗口长度，不会误伤
 # 正常说话的开头。
 MIN_VOICED_MS = 250.0
+#: 接连两次预览都有、并且至少这么长的一段，才算「认出来过」（汉字数；字母按 0.4 个算）
+LOST_MIN_WEIGHT = 5.0
+#: 定稿里连着的一段对得上这个比例，就算还在（只是改了几个字），不算丢
+LOST_KEEP = 0.4
+#: 至少这么多回接连两次的预览里都有它，才值得切开去找
+LOST_MIN_SEEN = 2
+#: 真丢了一句的话，切开后两半的字加起来会明显比定稿多：至少多到这个倍数
+LOST_GROWTH = 1.25
+#: 找回来最多试几个停顿处（每次要多识别一遍前半段）
+RESCUE_TRIES = 3
 
 
 def longest_common_prefix(a: str, b: str) -> str:
@@ -52,6 +64,47 @@ def longest_common_prefix(a: str, b: str) -> str:
     while i < n and a[i] == b[i]:
         i += 1
     return a[:i]
+
+
+def letters_of(text: str) -> str:
+    """只留文字和数字，小写：标点、空格、大小写改来改去不算丢字。"""
+    return "".join(ch for ch in text.lower() if unicodedata.category(ch)[0] in "LN")
+
+
+def weight_of(run: str) -> float:
+    """这一段有多少内容：一个汉字、假名、韩文算 1，拼音文字一个字母算 0.4。"""
+    return sum(1.0 if ord(ch) >= 0x1100 else 0.4 for ch in run)
+
+
+def contains_most(text: str, run: str) -> bool:
+    """`run` 是不是（哪怕改了几个字）还在 `text` 里。"""
+    blocks = SequenceMatcher(None, run, text, autojunk=False).get_matching_blocks()
+    return max(block.size for block in blocks) >= max(2.0, len(run) * LOST_KEEP)
+
+
+def quiet_points(audio: np.ndarray, floor: int, end: int) -> list[int]:
+    """音量低下去的地方（采样位置），两头各留 `floor`，不晚于 `end`。
+
+    看音量不看人声概率：抢话时一直有人在说，人声概率不会掉下来。
+    """
+    blocks = audio.size // BLOCK_SAMPLES
+    if blocks < 8:
+        return []
+    frames = audio[:blocks * BLOCK_SAMPLES].astype(np.float64).reshape(blocks, BLOCK_SAMPLES)
+    loud = 20.0 * np.log10(np.sqrt((frames ** 2).mean(axis=1)) + 1e-6)
+    smooth = np.convolve(loud, np.ones(5) / 5.0, "same")
+    low = smooth < np.percentile(smooth, 25) - 0.1      # 留点余量：一样响的地方不算安静
+    out, start = [], -1
+    for i in range(blocks + 1):
+        inside = i < blocks and bool(low[i])
+        if inside and start < 0:
+            start = i
+        elif not inside and start >= 0:
+            point = (start + int(np.argmin(smooth[start:i]))) * BLOCK_SAMPLES
+            if floor <= point <= min(end, audio.size - floor):
+                out.append(point)
+            start = -1
+    return out
 
 
 @dataclass
@@ -71,6 +124,8 @@ class RollingConfig:
     max_duty: float = 0.35
     #: 只在给了 `turn_end` 时生效：它说「还没说完」也最多等到静音这么久
     hold_ms: float = 1500.0
+    #: 预览里认出来过的一句话在定稿里整个没了时，切开重新识别把它找回来（扬声器通道）
+    rescue_lost: bool = False
 
 
 class RollingStreamASR:
@@ -124,6 +179,9 @@ class RollingStreamASR:
         self._cut_at = -1         # 有人要求在这个绝对位置（累计采样点）切开（说话人换了）
         self._total_in = 0        # 开始以来一共收进来多少采样点（窗口清空也不归零）
         self.turn_cuts = 0        # 因为换人切开的次数
+        #: 接连两次预览都认出来的字：(只留文字和数字的一段, 当时窗口有多长)
+        self._seen: list[tuple[str, int]] = []
+        self.rescued = 0          # 定稿时丢了、又切开找回来的次数
         self.skipped = 0          # 抢不到会话锁而跳过的轮数（正式识别优先）
         self.idle_skips = 0       # 没有新人声、省掉的预览轮数
         self.infer_total = 0.0
@@ -320,6 +378,7 @@ class RollingStreamASR:
         self._unheard = False
         self._asked = self._holding = False
         self._probs = []
+        self._seen = []
 
     def _worker(self) -> None:
         step = self.cfg.step_ms / 1000.0
@@ -373,7 +432,19 @@ class RollingStreamASR:
         """
         if not final and self._ring_samples / SAMPLE_RATE * 1000.0 < self.cfg.min_decode_ms:
             return False
-        window = self._audio()
+        text = self._transcribe(self._audio(), final)
+        if text is None:
+            return False
+        self._unheard = False
+        if not text:
+            return False
+        if self.cfg.rescue_lost and not final:
+            self._remember(self._prev, text)
+        self._show(text)
+        return True
+
+    def _transcribe(self, window: np.ndarray, final: bool = False) -> str | None:
+        """识别一段音频。没解成（会话正忙、出错）返回 None；解了但没有字返回空串。"""
         t0 = time.time()
         try:
             probe = getattr(self._asr, "try_transcribe", None)
@@ -381,26 +452,66 @@ class RollingStreamASR:
                 got = probe(window)
                 if got is None:
                     self.skipped += 1
-                    return False
+                    return None
                 text = (got.text or "").strip()
             else:
                 text = (self._asr.transcribe(window).text or "").strip()
         except Exception:  # noqa: BLE001
-            return False
+            return None
         self.last_infer_ms = (time.time() - t0) * 1000.0
         if window.size:
             self._ms_per_audio_s = self.last_infer_ms * SAMPLE_RATE / window.size
         self.infer_total += self.last_infer_ms / 1000.0
         self.passes += 1
-        self._unheard = False
-        if not text:
-            return False
+        return text
+
+    def _show(self, text: str) -> None:
         stable = longest_common_prefix(self._prev, text) if self._prev else ""
         self._prev = text
         self._hyp = text
         if self.on_partial is not None:
             self.on_partial(stable, text[len(stable):])
-        return True
+
+    # ---------- 认出来过、定稿时却没了的话 ----------
+    def _remember(self, before: str, now: str) -> None:
+        """接连两次预览都有的一段字，记下来：定稿时拿它对一对。"""
+        a, b = letters_of(before), letters_of(now)
+        for block in SequenceMatcher(None, a, b, autojunk=False).get_matching_blocks():
+            run = a[block.a:block.a + block.size]
+            if weight_of(run) >= LOST_MIN_WEIGHT:
+                self._seen.append((run, self._ring_samples))
+
+    def _rescue(self, text: str) -> list[tuple[str, np.ndarray]]:
+        """几个人的声音混在一窗里，整段重新识别会把前面认出来的一句整个盖掉。
+
+        发现丢了，就在它说完那会儿的安静处切开、两段分别识别；前半段里真的又认出了那句
+        才算数，否则返回空表，照原来的定稿。没丢字时绝不切：切碎了反而认得更差。
+        """
+        final = letters_of(text)
+        lost = [(run, at) for run, at in self._seen if not contains_most(final, run)]
+        if not lost:
+            return []
+        # 预览会瞎猜，挑反复出现的那句：有多少次预览里都有它
+        again = [[at for other, at in lost if contains_most(other, run)] for run, _at in lost]
+        best = max(range(len(lost)), key=lambda i: len(again[i]))     # 一样多取最早的
+        if len(again[best]) < LOST_MIN_SEEN:
+            return []
+        run, since = lost[best]
+        until = max(again[best])
+        audio = self._audio()
+        floor = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        # 刚认出整句的时候多半也刚说完：从离那一刻最近的安静处试起
+        points = sorted(quiet_points(audio, floor, until), key=lambda p: abs(p - since))
+        for cut in points[:RESCUE_TRIES]:
+            head = self._transcribe(audio[:cut], final=True)
+            if not head or not contains_most(letters_of(head), run):
+                continue
+            tail = self._transcribe(audio[cut:], final=True) or text
+            if weight_of(letters_of(head + tail)) < weight_of(final) * LOST_GROWTH:
+                return []                   # 字没变多：同一句话改认成了别的，不是丢了一句
+            self.rescued += 1
+            return [(head, audio[:cut]), (tail, audio[cut:])]
+        return []
 
     def _silence_commit(self) -> bool:
         """静音达标 → 定稿。
@@ -519,7 +630,12 @@ class RollingStreamASR:
         head, tail = audio[:cut], audio[cut:]
         tail_probs = [(end - cut, p) for end, p in self._probs if end > cut]
         self._ring, self._ring_samples = [head], head.size
-        self._decode_now(final=True)
+        self._seen = [(run, at) for run, at in self._seen if at <= cut]
+        text = self._transcribe(head, final=True)
+        if text:
+            self._show(text)
+        elif text is not None:              # 前半段没有字：手里那些字是后半段的，别提前发出去
+            self._hyp = self._prev = ""
         self._finalize()                    # 内部 _clear 会把窗口清空
         self._ring, self._ring_samples = [tail], tail.size
         self._probs = tail_probs
@@ -538,8 +654,12 @@ class RollingStreamASR:
         """把当前这句落地并清空窗口（静音达标 / 窗口溢出 / stop 都走这里）。"""
         text = self._hyp.strip()
         if text and self.on_final is not None:
-            self.final_audio = self._audio()
-            self.on_final(text)
+            parts = (self._rescue(text) if self._seen else []) or [(text, self._audio())]
+            for index, (part, audio) in enumerate(parts):
+                if index and self.on_partial is not None:
+                    self.on_partial("", part)       # 第二句在窗口里要先有自己的一行
+                self.final_audio = audio
+                self.on_final(part)
         self._clear()
 
     @property

@@ -85,7 +85,7 @@ class FakeDownloader:
         self.task = SimpleNamespace(warning=type(self).warning)
         self._running = 1
 
-    def start(self, mirror, backend):
+    def start(self, mirror, backend, model):
         for event in type(self).events:
             self.on_progress(event)
 
@@ -101,7 +101,7 @@ def fetch(monkeypatch):
     monkeypatch.setattr("lcsay.models.ModelDownloader", FakeDownloader)
     monkeypatch.setattr(gpulib, "needed", lambda _b: False)
     state = {"present": False, "path": "m.gguf", "size_label": "1 GB"}
-    monkeypatch.setattr("lcsay.models.model_status", lambda _b: state)
+    monkeypatch.setattr("lcsay.models.model_status", lambda *_a: state)
     FakeDownloader.events, FakeDownloader.warning = [], ""
     return state
 
@@ -196,7 +196,7 @@ def healthy(monkeypatch):
     monkeypatch.setattr(gpulib, "prepare", lambda: None)
     monkeypatch.setattr(gpulib, "installed", lambda: True)
     monkeypatch.setattr("lcsay.models.model_status",
-                        lambda _b: {"present": True, "size_label": "1", "path": "p"})
+                        lambda *_a: {"present": True, "size_label": "1", "path": "p"})
     monkeypatch.setattr("lcsay.vad.SileroVadModel", FakeVad)
     monkeypatch.setattr("lcsay.translator.build_translator", lambda _s: FakeTranslator())
     monkeypatch.setattr("lcsay.audio.list_devices", lambda: [])
@@ -221,7 +221,7 @@ def test_self_test_reports_every_failure(healthy, monkeypatch, capsys):
     monkeypatch.setitem(sys.modules, "opencc", None)            # import 时抛 ImportError
     monkeypatch.setattr(gpulib, "prepare", boom)
     monkeypatch.setattr("lcsay.models.model_status",
-                        lambda _b: {"present": False, "size_label": "", "path": ""})
+                        lambda *_a: {"present": False, "size_label": "", "path": ""})
     monkeypatch.setattr("lcsay.vad.SileroVadModel", boom)
     monkeypatch.setattr("lcsay.translator.build_translator", boom)
     monkeypatch.setattr("lcsay.romanize.to_pinyin", boom)

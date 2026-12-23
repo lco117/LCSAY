@@ -124,10 +124,19 @@ class ModelController(QObject):
         threading.Thread(target=work, name="model-idle", daemon=True).start()
         return True
 
+    def _status(self) -> dict:
+        """设置里选的那个识别模型的状态。"""
+        s = self.ctx.settings
+        return model_status(s.asr_backend, s.asr_model)
+
+    def _qwen_ready(self) -> bool:
+        """选的那个 Qwen3-ASR 在不在（测速用；和现在选的后端无关）。"""
+        return bool(model_status("vulkan", self.ctx.settings.asr_model)["present"])
+
     def refresh(self) -> None:
         """按模型文件与引擎的当前状态重算一遍（不在下载中时）。"""
         wanted = self.ctx.settings.asr_backend
-        status = model_status(wanted)
+        status = self._status()
         v = self.view
         running = bool(self.downloader.running)
         engine = self.ctx.engine
@@ -189,7 +198,8 @@ class ModelController(QObject):
         if engine is not None and engine.asr is not None:
             engine.unload()                          # 扬声器通道跟着停
             self.ctx.bridge.post("speaker_state", {"on": False, "quiet": True})
-        model_cleanup.delete_asr(self.ctx.settings.asr_backend)
+        s = self.ctx.settings
+        model_cleanup.delete_asr(s.asr_backend, s.asr_model)
 
     def unload(self) -> bool:
         """手动把识别模型从内存里卸掉；扬声器通道开着的话，下次加载完接上。"""
@@ -211,11 +221,11 @@ class ModelController(QObject):
         engine = self.ctx.engine
         if self.loading or engine is None:
             return
-        if not model_status(self.ctx.settings.asr_backend)["present"]:
+        status = self._status()
+        if not status["present"]:
             if not auto and self.ctx.host is not None:
-                body = ("先点『下载模型』把 SenseVoice 拉下来（约 231 MiB），再加载。"
-                        if self.ctx.settings.asr_backend == SENSEVOICE
-                        else "先点『下载模型』把 Qwen3-ASR 拉下来（约 811 MiB），再加载。")
+                body = tr("先点『下载模型』把识别模型下载下来（{size}），再加载。",
+                          size=status["size_label"])
                 self.ctx.host.choice("还没有模型", body, [("知道了", True, "primary")])
             return
         if auto and not force and engine.asr is not None:
@@ -285,7 +295,7 @@ class ModelController(QObject):
         return (engine is not None and not self.ctx.settings.asr_recommended
                 and self.ctx.settings.asr_backend not in (SENSEVOICE, EDGE)
                 and not self.loading and not self.downloader.running
-                and engine.phase != PHASE_RECORDING and model_status()["present"]
+                and engine.phase != PHASE_RECORDING and self._qwen_ready()
                 and gpulib.effective_backend("vulkan")[0] == "vulkan")
 
     @staticmethod
@@ -308,7 +318,7 @@ class ModelController(QObject):
     def start_bench(self, load_after: bool = False) -> bool:
         """后台测速。原来加载着模型（或 `load_after`）的话测完按结果加载回来。"""
         engine = self.ctx.engine
-        if engine is None or self.loading or not model_status()["present"]:
+        if engine is None or self.loading or not self._qwen_ready():
             return False
         if engine.phase == PHASE_RECORDING:
             self.ctx.flash(tr("正在录音，停下来再测"))
@@ -376,7 +386,7 @@ class ModelController(QObject):
         engine = self.ctx.engine
         if (not self.ctx.settings.auto_load_model or engine is None
                 or engine.asr is not None
-                or not model_status(self.ctx.settings.asr_backend)["present"]):
+                or not self._status()["present"]):
             return
         self.start_load(auto=True)
 
@@ -393,6 +403,28 @@ class ModelController(QObject):
             return
         log.info("识别后端变了，按新后端重载")
         self.start_load(auto=True, force=True)
+
+    def model_changed(self, previous: str, mirror: str | None = None) -> None:
+        """Qwen3-ASR 换了大小：下载过就按新的重新加载；没下载过先问，不下就换回 `previous`。"""
+        status, host = self._status(), self.ctx.host
+        if status["present"] or host is None:
+            self.unload_for_backend_change()
+            return
+
+        def after(ok: object) -> None:
+            if ok:
+                self.unload()                   # 下载期间不能一边写着 1.7B、一边用 0.6B 识别
+                self.start_download(mirror)
+                return
+            self.ctx.settings.asr_model = previous
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("asr_model")
+            self.refresh()
+
+        host.choice(tr("下载这个识别模型？"),
+                    tr("要下载 {size}（中断了可以接着下）。下载完之前不能识别语音。",
+                       size=status["size_label"]),
+                    [("现在下载", True, "primary"), ("先不换", False, "ghost")], after)
 
     def _on_loaded(self, info: dict) -> None:
         self.loading = False
@@ -444,7 +476,8 @@ class ModelController(QObject):
         self._dl_bytes = None
         self._dl_idle = 0.0
         self._cancelled = False
-        self.downloader.start(mirror, backend=self.ctx.settings.asr_backend)
+        s = self.ctx.settings
+        self.downloader.start(mirror, backend=s.asr_backend, model=s.asr_model)
         v = self.view
         v.can_download, v.busy, v.can_cancel = False, True, True
         v.hint = "开始下载…"

@@ -117,7 +117,9 @@ class StartupController(QObject):
         if host is None or models is None or self._asking_model or models.downloader.running:
             return
         sensevoice = self.ctx.settings.asr_backend == "sensevoice"
-        present = model_status(self.ctx.settings.asr_backend)["present"]
+        size = self.ctx.settings.asr_model
+        status = model_status(self.ctx.settings.asr_backend, size)
+        present = status["present"]
         if present and not gpulib.needed(self.ctx.settings.asr_backend):
             return
         self._asking_model = True
@@ -125,7 +127,7 @@ class StartupController(QObject):
             from ..models import _hf_hub_dirs, qwen3_target
 
             log.info("没找到识别模型（后端 %s）：数据目录 %s；HF 缓存找过 %s；用户目录 %s",
-                     self.ctx.settings.asr_backend, qwen3_target(),
+                     self.ctx.settings.asr_backend, qwen3_target(size),
                      [str(p) for p in _hf_hub_dirs()], Path.home())
 
         def after(ok: object) -> None:
@@ -143,6 +145,10 @@ class StartupController(QObject):
         elif sensevoice:
             title = "需要下载识别模型"
             body = "SenseVoice 模型约 231 MiB（支持断点续传），只用 CPU，不占显卡。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501
+        elif size != "0.6b":
+            title = "需要下载识别模型"
+            body = tr("选的识别模型 Qwen3-ASR {model} 还没下载（{size}，中断了可以接着下）。\n也可以稍后到「语音识别」页下载，或在那里换回 0.6B。",  # noqa: E501
+                      model=size.upper(), size=status["size_label"])
         else:
             title = "需要下载识别模型"
             body = "首次运行需要下载 Qwen3-ASR 模型（约 811 MiB，支持断点续传）；用显卡识别（vulkan）时另带约 17 MB 的加速库。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501

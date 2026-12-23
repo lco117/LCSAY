@@ -164,11 +164,28 @@ class ChatboxSender:
         return 0.0
 
 
+#: 「写剪贴板 → 等一下 → Ctrl+V」中间不能让别的线程换掉剪贴板，否则贴出去的是另一句
+CLIPBOARD = threading.RLock()
+#: 界面上点「复制」时最多等粘贴这么久，不能把窗口卡住
+COPY_WAIT_S = 0.4
+#: 目标窗口收到 Ctrl+V 之后才去读剪贴板，给它这么久
+PASTE_READ_S = 0.12
+
+
 def set_clipboard(text: str) -> bool:
     """写系统剪贴板（Win32，不依赖界面库 / pyperclip）。"""
     text = text or ""
     if not text:
         return False
+    held = CLIPBOARD.acquire(timeout=COPY_WAIT_S)
+    try:
+        return _write_clipboard(text)
+    finally:
+        if held:
+            CLIPBOARD.release()
+
+
+def _write_clipboard(text: str) -> bool:
     try:
         import ctypes
         from ctypes import wintypes
@@ -211,6 +228,34 @@ def set_clipboard(text: str) -> bool:
         return False
 
 
+def held_modifier() -> bool:
+    """Ctrl / Alt / Shift / Win 有没有正按着：按着时发 Ctrl+V 会变成别的快捷键。"""
+    try:
+        import ctypes
+
+        state = ctypes.WinDLL("user32", use_last_error=True).GetAsyncKeyState
+        return any(state(vk) & 0x8000 for vk in (0x10, 0x11, 0x12, 0x5B, 0x5C))
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def foreground_is_mine() -> bool:
+    """正在打字的窗口是不是 LCSAY 自己的。"""
+    try:
+        import ctypes
+        import os
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        user32.GetWindowThreadProcessId.argtypes = [wintypes.HWND, ctypes.c_void_p]
+        pid = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(user32.GetForegroundWindow(), ctypes.byref(pid))
+        return pid.value == os.getpid()
+    except Exception:  # noqa: BLE001
+        return False
+
+
 def send_ctrl_v() -> bool:
     """向前台窗口发一次 Ctrl+V（keybd_event，够用且不需要额外依赖）。"""
     try:
@@ -235,14 +280,17 @@ def paste_text(text: str, delay_ms: int = 250, restore: bool = False) -> bool:
     为什么要 delay：写剪贴板是同步的，但目标窗口（VRChat/浏览器）拿焦点后
     处理粘贴有一小段延迟；不等待时第一次粘贴常常粘出旧内容。
     """
-    text = (text or "").strip()
-    if not text:
+    if not (text or "").strip():
         return False
-    if not set_clipboard(text):
-        return False
-    if delay_ms > 0:
-        time.sleep(delay_ms / 1000.0)
-    return send_ctrl_v()
+    with CLIPBOARD:
+        if not set_clipboard(text):
+            return False
+        if delay_ms > 0:
+            time.sleep(delay_ms / 1000.0)
+        sent = send_ctrl_v()
+        if sent:
+            time.sleep(PASTE_READ_S)
+        return sent
 
 
 class HistoryLog:

@@ -553,7 +553,7 @@ def test_translator_cache(eng, monkeypatch):
 @pytest.mark.parametrize("backend", ["cpu", "sensevoice", "edge"])
 def test_load_backends(eng, monkeypatch, tmp_path, backend):
     eng.cfg.asr_backend = backend
-    monkeypatch.setattr(models_mod, "asr_model_path", lambda _b: tmp_path / "m")
+    monkeypatch.setattr(models_mod, "asr_model_path", lambda *_a: tmp_path / "m")
     monkeypatch.setattr(models_mod.gpulib, "effective_backend", lambda b: (b, "note"))
     monkeypatch.setattr(models_mod, "build_asr", lambda *_a, **_k: FakeAsr())
     monkeypatch.setattr("lcsay.sensevoice.SenseVoiceASR", lambda *_a, **_k: FakeAsr())
@@ -568,10 +568,10 @@ def test_load_backends(eng, monkeypatch, tmp_path, backend):
 
 
 def test_load_failures(eng, monkeypatch, tmp_path):
-    monkeypatch.setattr(models_mod, "asr_model_path", lambda _b: None)
+    monkeypatch.setattr(models_mod, "asr_model_path", lambda *_a: None)
     with pytest.raises(EngineError, match="下载"):
         eng.load()
-    monkeypatch.setattr(models_mod, "asr_model_path", lambda _b: tmp_path / "m")
+    monkeypatch.setattr(models_mod, "asr_model_path", lambda *_a: tmp_path / "m")
     monkeypatch.setattr(models_mod.gpulib, "effective_backend", lambda b: ("cpu", ""))
     broken = FakeAsr()
     broken.warmup = boom
@@ -584,10 +584,10 @@ def test_load_failures(eng, monkeypatch, tmp_path):
 
 @pytest.mark.parametrize("usable", ["vulkan", "cpu"])
 def test_benchmark(eng, monkeypatch, usable):
-    monkeypatch.setattr("lcsay.models.qwen3_path", lambda: None)
+    monkeypatch.setattr("lcsay.models.qwen3_path", lambda *_a: None)
     with pytest.raises(EngineError):
         eng.benchmark()
-    monkeypatch.setattr("lcsay.models.qwen3_path", lambda: "model")
+    monkeypatch.setattr("lcsay.models.qwen3_path", lambda *_a: "model")
     monkeypatch.setattr(models_mod.gpulib, "effective_backend", lambda _b: (usable, ""))
 
     def run(_path, backends, progress):

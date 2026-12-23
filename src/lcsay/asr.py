@@ -281,8 +281,9 @@ EDGE = "edge"
 BACKENDS = ("vulkan", "cpu", SENSEVOICE, EDGE)
 
 
-def asr_model_path(backend: str):
-    """这个后端要用的模型在不在：在就返回路径（SenseVoice 是目录），不在返回 None。"""
+def asr_model_path(backend: str, model: str = "0.6b"):
+    """这个后端要用的模型在不在：在就返回路径（SenseVoice 是目录），不在返回 None。
+    `model`：Qwen3-ASR 选的是哪个大小。"""
     if backend == SENSEVOICE:
         from .sensevoice_models import model_path
 
@@ -295,7 +296,7 @@ def asr_model_path(backend: str):
         return Path(HOST)                       # 在线识别没有模型文件：拿服务器地址占位
     from .models import qwen3_path
 
-    return qwen3_path()
+    return qwen3_path(model)
 
 
 def build_asr(gguf_path: str | None = None, backend: str = "cpu",

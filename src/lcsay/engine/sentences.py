@@ -136,6 +136,8 @@ class SentenceMixin(EngineBase):
         # 所以点亮 typing 只需要一处。扬声器通道不进气泡，也就不该点亮它。
         if channel == "mic":
             self._typing(True)
+            if self.settings().dictation_paste and not (meta or {}).get("typed"):
+                self._dictation.put(sentence)
         else:
             # 麦克风以外两路不经过 begin()：以前翻译队列只在录音开始时才建，
             # 于是「没在说话时按图像识别」这一句直接掉进 incr.feed 的
