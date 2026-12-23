@@ -127,6 +127,7 @@ class PinFeed(QAbstractListModel):
         self.history_limit = 0                  # 0 = 无限（实际封顶 HARD_HISTORY_CAP）
         #: 还没有实时行时先到的「暂定说话人」：等实时行出现再挂上去（标签、颜色）
         self._provisional: tuple[str, str] | None = None
+        self._spatial_pending: tuple[float, str] | None = None
 
     # ---------- Qt 模型接口 ----------
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
@@ -320,6 +321,9 @@ class PinFeed(QAbstractListModel):
             if self._provisional is not None:
                 row.speaker, row.speaker_color = self._provisional
                 self._provisional = None
+            if self._spatial_pending is not None:
+                row.pan, row.dist = self._spatial_pending
+                self._spatial_pending = None
         stable = (stable or "").strip()
         tentative = (tentative or "").strip()
         src = cap_text(stable or tentative)
@@ -332,6 +336,30 @@ class PinFeed(QAbstractListModel):
         if src == row.src and kind == row.kind and guess == row.guess:
             return                              # 没变化就不重画
         row.src, row.key, row.kind, row.guess = src, src, kind, guess
+        self._changed(row)
+
+    def set_spatial(self, pan: float, dist: str, line: int = 0) -> None:
+        """空间音频：给这一句标上声音的方位。有句号按句号找（定稿后），没有就挂在正在说的那行；
+        那行还没出来先记着，等它出来。"""
+        row = None
+        if line:
+            row = next((r for r in reversed(self.rows) if r.line == line), None)
+        if row is None:
+            row = self.by_uid(self.live_uid)
+        if row is None:
+            self._spatial_pending = (pan, dist)
+            return
+        if (row.pan, row.dist) == (pan, dist):
+            return
+        row.pan, row.dist = pan, dist
+        self._changed(row)
+
+    def set_name_guess(self, name: str, line: int = 0) -> None:
+        """看屏幕名牌认出的说话人：只在这句还没有别的说话人标记时才挂（声纹的结果更准）。"""
+        row = next((r for r in reversed(self.rows) if line and r.line == line), None)
+        if row is None or row.speaker or not name:
+            return
+        row.speaker, row.speaker_color = name, ""
         self._changed(row)
 
     def set_provisional(self, label: str, color: str = "") -> None:
@@ -962,6 +990,12 @@ class PinWindow(QWidget):
 
     def set_provisional(self, label: str, color: str = "") -> None:
         self.feed.set_provisional(label, color)
+
+    def set_spatial(self, pan: float, dist: str, line: int = 0) -> None:
+        self.feed.set_spatial(pan, dist, line)
+
+    def set_name_guess(self, name: str, line: int = 0) -> None:
+        self.feed.set_name_guess(name, line)
 
     def drop_caption(self, uid: int | None = None) -> None:
         self.feed.drop_caption(uid)

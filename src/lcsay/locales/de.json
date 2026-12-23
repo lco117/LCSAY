@@ -2255,5 +2255,11 @@
   "正在从「{name}」放给你听。": "Wiedergabe für dich über „{name}“.",
   "0.6B（默认，下载 811 MB）": "0.6B (Standard, 811 MB Download)",
   "1.7B（更大更准，下载 1447 MB）": "1.7B (größer, genauer, 1447 MB Download)",
-  "Qwen3-ASR · 显卡 vulkan": "Qwen3-ASR · GPU vulkan"
+  "Qwen3-ASR · 显卡 vulkan": "Qwen3-ASR · GPU vulkan",
+  "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）": "Untertitel dort zeigen, wo die Stimme herkommt (Sprecher links, Untertitel links)",
+  "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。VR 字幕暂时仍用 ◀ ▶ 箭头。": "Untertitel wandern mit der Stimme nach links und rechts und bleiben am Satzende stehen. Vorne und hinten lassen sich nicht unterscheiden, Stimmen hinter dir erscheinen also auch in der Mitte. Reden mehrere, zählt die lauteste Stimme. VR-Untertitel nutzen vorerst weiter die Pfeile ◀ ▶.",
+  "声音太远就不识别（省算力，少认碎话）": "Zu weit entfernte Stimmen nicht erkennen (spart Rechenleistung, weniger Satzfetzen)",
+  "「远」的电平线": "Pegelgrenze für „fern“",
+  "「近」的电平线": "Pegelgrenze für „nah“",
+  "试验：按声音方向去屏幕上认名牌（需要 VRChat 窗口可见）": "Experimentell: Namensschild in Richtung der Stimme vom Bildschirm lesen (VRChat-Fenster muss sichtbar sein)"
 }

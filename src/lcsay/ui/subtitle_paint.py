@@ -27,6 +27,7 @@ MAX_WRAP = 3                   # 一句最多折几行，更长的只留末尾
 PAD_X, PAD_Y, GAP = 14, 6, 6
 HEAD_GAP = 8                   # 时间 / 说话人和正文之间
 SIDE = 4                       # 左对齐时离画布左边多远
+WIDEST_ARROW = "(▶▶▶)"          # 方位箭头最宽的样子，按它留位置
 SPEAKER_COLOR = "#9fd0ff"      # 认出了人但没分到颜色时
 
 
@@ -42,6 +43,8 @@ class Entry:
     # 下面两个只给动画用，不参与比较：这一句是谁（窗口里的行号），还在不在实时更新
     key: int = field(default=0, compare=False)
     live: bool = field(default=False, compare=False)
+    spatial: str = ""          # 声音方位的箭头，排在说话人前面
+    place: float | None = None  # 按声音方位摆：-1 屏幕最左 … +1 最右；None = 照样式对齐
 
 
 @dataclass(frozen=True)
@@ -74,7 +77,7 @@ class SubtitleStyle:
 
 @dataclass
 class _Block:
-    head: list                  # [(文字, 颜色)]
+    head: list                  # [(文字, 颜色, 占多宽)]
     head_w: float
     rows: list                  # [(文字, 字体, 颜色, 淡色部分从第几个字起)]
     text_w: float
@@ -82,6 +85,7 @@ class _Block:
     tall: float
     key: int = 0
     live: bool = False
+    place: float | None = None
 
 
 def _font(pixels: int, family: str) -> QFont:
@@ -139,10 +143,14 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
     for entry in entries:
         head = []
         if entry.time:
-            head.append((entry.time, style.source_color))
+            head.append((entry.time, style.source_color, _width(small, entry.time)))
+        if entry.spatial:               # 宽度固定：箭头随时在变，后面的字不能跟着左右抖
+            head.append((entry.spatial, entry.color or SPEAKER_COLOR,
+                         max(_width(small, WIDEST_ARROW), _width(small, entry.spatial))))
         if entry.speaker:
-            head.append((entry.speaker, entry.color or SPEAKER_COLOR))
-        head_w = sum(_width(small, text) + HEAD_GAP for text, _color in head)
+            head.append((entry.speaker, entry.color or SPEAKER_COLOR,
+                         _width(small, entry.speaker)))
+        head_w = sum(wide + HEAD_GAP for _text, _color, wide in head)
         text_room = max(80.0, room - head_w)
         rows = []
         extra_guess = entry.guess if entry.guess_of == "extra" else ""
@@ -158,7 +166,7 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
             tall = max(tall, floors[entry.key][0])
             text_w = max(text_w, floors[entry.key][1])
         blocks.append(_Block(head, head_w, rows, text_w, head_w + text_w + 2 * PAD_X, tall,
-                             entry.key, entry.live))
+                             entry.key, entry.live, entry.place))
     return blocks
 
 
@@ -217,13 +225,22 @@ def _paint_text(painter: QPainter, x: float, baseline: float, text: str, font: Q
 
 
 def layout(entries: list[Entry], width: int, bottom: float, style: SubtitleStyle,
-           floors: dict[int, tuple[float, float]] | None = None) -> list[tuple[_Block, QRectF]]:
-    """每一块和它的位置，顺序同 `entries`；贴着 `bottom` 往上排。"""
+           floors: dict[int, tuple[float, float]] | None = None,
+           field: tuple[float, float] | None = None) -> list[tuple[_Block, QRectF]]:
+    """每一块和它的位置，顺序同 `entries`；贴着 `bottom` 往上排。
+
+    `field`：整块屏幕的左右边在哪（坐标同 0..width），按声音方位摆的句子在这个范围里挪，
+    整块留在屏幕内。
+    """
     out = []
     y = bottom
     for block in reversed(_blocks(entries, width, style, floors)):
         y -= block.tall
         left = SIDE if style.align == "left" else (width - block.wide) / 2
+        if block.place is not None:
+            low, high = field or (0.0, float(width))
+            center = low + (block.place + 1) / 2 * (high - low)
+            left = max(low + SIDE, min(high - SIDE - block.wide, center - block.wide / 2))
         out.append((block, QRectF(left, y, block.wide, block.tall)))
         y -= GAP
     return out[::-1]
@@ -242,9 +259,10 @@ def paint_block(painter: QPainter, block: _Block, rect: QRectF, style: SubtitleS
         baseline = line_y + metrics.ascent()
         if first:                       # 时间和说话人跟第一行对齐
             head_x = left + PAD_X
-            for item, item_color in block.head:
-                _paint_text(painter, head_x, baseline, item, small, item_color, style)
-                head_x += _width(small, item) + HEAD_GAP
+            for item, item_color, wide in block.head:
+                spare = (wide - _width(small, item)) / 2
+                _paint_text(painter, head_x + spare, baseline, item, small, item_color, style)
+                head_x += wide + HEAD_GAP
             first = False
         # 左边挂着时间 / 说话人时正文齐头排，折行居中会显得歪
         spare = (0.0 if style.align == "left" or block.head

@@ -27,7 +27,7 @@ def test_stream_waits_for_the_app_and_reattaches(monkeypatch):
     attached: list[int] = []
     chunks: list[np.ndarray] = []
 
-    def capturer(pid, on_pcm, stop, alive):
+    def capturer(pid, on_pcm, stop, alive, _measure):
         attached.append(pid)
         on_pcm(np.ones(48000, dtype=np.float32) * 0.1)
         while not stop.wait(0.01) and alive():
@@ -142,6 +142,21 @@ def test_mix_stream_hears_every_chosen_program(monkeypatch):
     finally:
         stream.stop()
     assert not [t for t in threading.enumerate() if t.name.startswith("process-")]
+
+
+def test_mixed_programs_share_one_direction_tracker(monkeypatch):
+    from lcsay.spatial import SpatialTracker
+
+    monkeypatch.setattr(audio_process, "supported", lambda: True)
+    stream = audio_process.ProcessMixStream(["a.exe", "b.exe"], lambda _c: None)
+    tracker = stream.spatial = SpatialTracker()
+    right = np.zeros(960, dtype=np.float32)
+    right[1::2] = 0.2
+    stream.streams[0]._measure(np.zeros(960, dtype=np.float32))    # 没出声的那个不把方位拉回中间
+    stream.streams[1]._measure(right)
+    tracker.commit(True)
+    info = tracker.take()
+    assert info is not None and info.pan > 0.99
 
 
 def test_speaker_page_picks_several_programs(qtbot, monkeypatch):
