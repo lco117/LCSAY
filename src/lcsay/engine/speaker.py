@@ -109,7 +109,8 @@ class SpeakerMixin(EngineBase):
                 self._name_ocr = None
             self._stereo.reset()
             self._crowd = None
-            if hasattr(stream, "tap"):              # 几个程序混着听时没有，分不了方向
+            # 不开就不存，省 CPU（开关一动界面会重开通道）；几个程序混着听时没有这一项
+            if s.speaker_split_voices and hasattr(stream, "tap"):
                 stream.tap = self._stereo
             stream.spatial = self._spatial          # 下混之前量左右声道（没开方位也量，几乎不花钱）
             stream.start()

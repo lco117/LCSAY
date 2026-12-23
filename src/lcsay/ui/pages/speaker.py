@@ -248,13 +248,17 @@ class SpeakerPage(Page):
         form.hint("有人插话、抢话时，提醒你这一句混了别人的话。",
                   more="用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。")  # noqa: E501
         form.check("speaker_split_voices", "几个人同时说话时，按声音方向分开识别（试验）",
-                   on_change=lambda on: self.overlap_state.switched(bool(on)))
+                   on_change=self._split_switched)
         form.hint("两个人站在不同方向、同时说话时，拆成两句分别识别和翻译，字幕各占一行。",
                   more="在本机处理，只在真有人抢话时才做，平时几乎不占 CPU。说话途中看到的还是混在一起的字，说完那一刻才分开。最多分成两个人；两人几乎在同一方向时效果不大。同时监听几个程序、或用 Edge 在线识别时不生效。")  # noqa: E501
         self.overlap_state = OverlapState(self.ctx, card)
         form.add_full(self.overlap_state)
         self._show_turn_wait()
         self.body.addWidget(card)
+
+    def _split_switched(self, on: bool) -> None:
+        self.overlap_state.switched(bool(on))
+        self.speaker.restart()                      # 左右声道从开始听的那一刻存起
 
     def _show_turn_wait(self) -> None:
         for widget in self.turn_wait_rows:
