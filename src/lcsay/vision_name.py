@@ -211,12 +211,12 @@ def _same_place(old: Box, new: Box) -> bool:
             and abs(old.left - new.left) <= near and abs(old.top - new.top) <= near)
 
 
-def grab_game() -> np.ndarray | None:
-    """VRChat 窗口现在的画面；没开、最小化、抓不到返回 None。"""
+def grab_game(program: str = GAME) -> np.ndarray | None:
+    """VRChat（或放录像的播放器）窗口现在的画面；没开、最小化、抓不到返回 None。"""
     from .audio_process import find_pid
     from .screen import grab_window, window_of
 
-    pid = find_pid(GAME)
+    pid = find_pid(program)
     hwnd = window_of(pid) if pid is not None else None
     return grab_window(hwnd) if hwnd is not None else None
 

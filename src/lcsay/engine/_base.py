@@ -114,6 +114,7 @@ class EngineBase:
     _spatial_at: float
     _spatial_shown: tuple[float, str] | None
     _names: NameWatch
+    _recorded: tuple[str, ...] | None
     _name_failed: bool
     _name_ocr: OcrEngine | None
     _spatial_vad: Any

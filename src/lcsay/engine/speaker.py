@@ -11,10 +11,13 @@ from typing import Any
 import numpy as np
 
 from ..audio import TARGET_SR, levels
+from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
 from ..spatial import PAN_STEP
 from ..vad import BLOCK_SAMPLES, SileroVadModel, default_model_path
+from ..vision_name import GAME
 from ..voice_split import Voice, split_voices
+from ..vrchat_log import everyone
 from ._base import EngineBase
 from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
 
@@ -349,6 +352,19 @@ class SpeakerMixin(EngineBase):
                                       "db": round(info.level_db, 1),
                                       "line": int(extra.get("meta", {}).get("line", 0) or 0),
                                       "final": True})
+
+    def _name_program(self) -> str:
+        """看哪个程序的画面：只听一个别的程序（放录像的播放器）时看它，否则看 VRChat。"""
+        apps = split_apps(str(self.settings().speaker_process or ""))
+        return apps[0] if len(apps) == 1 else GAME
+
+    def _name_roster(self) -> tuple[str, ...]:
+        """名牌要和哪些名字对：看 VRChat 时是现在房间里的人，放录像时是日志里出现过的人。"""
+        if self._name_program().lower() == GAME.lower():
+            return tuple(self.journal.roster.room().players)
+        if self._recorded is None:
+            self._recorded = everyone()
+        return self._recorded
 
     def _name_engine(self) -> Any:
         """认名牌用的图像识别：第一次用时加载；没下载就说一声，这次开着期间不再试。
