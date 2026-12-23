@@ -28,9 +28,11 @@ from ..partial import PartialTranslator
 from ..playback import Player
 from ..router import ChannelRouter
 from ..silence_trim import SilenceTrimmer
+from ..spatial import SpatialInfo, SpatialTracker
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
+from ..voice_split import StereoTap
 
 if TYPE_CHECKING:
     from ..audio_loop import DefaultDeviceWatcher, LoopbackStream
@@ -39,6 +41,7 @@ if TYPE_CHECKING:
     from ..ocr import OcrEngine, OcrWatcher
     from ..plugins import PluginHost
     from ..vad import SileroVadModel, StreamSegmenter
+    from ..vision_name import NameWatch
     from .caption import CaptionService
 
 
@@ -85,6 +88,9 @@ class EngineBase:
     _speaker_rolling: RollingStreamASR | None
     _live_speaker: LiveSpeaker | None
     _overlap: OverlapWatch
+    _crowd: bool | None
+    _stereo: StereoTap
+    _spatial_last: SpatialInfo
     _speaker_show: bool
     _speaker_phase: str
     _speaker_device: str
@@ -103,6 +109,14 @@ class EngineBase:
     _last_level_ts: float
     _gate: MicGate
     _speaker_gate: MicGate
+    _far_gate: MicGate
+    _spatial: SpatialTracker
+    _spatial_at: float
+    _spatial_shown: tuple[float, str] | None
+    _names: NameWatch
+    _name_failed: bool
+    _name_ocr: OcrEngine | None
+    _spatial_vad: Any
     speaker_rms: float
     level: float
     rms: float
@@ -154,6 +168,8 @@ class EngineBase:
         def load(self, warmup: bool=True) -> dict: ...
 
         def end_speaker(self) -> dict: ...
+
+        def small_ocr(self, threads: int) -> OcrEngine: ...
 
         def ensure_local_model(self) -> None: ...
 

@@ -121,6 +121,92 @@ def grab(region=None) -> np.ndarray | None:
     return result
 
 
+PW_CLIENTONLY = 1
+PW_RENDERFULLCONTENT = 2
+
+
+def _window_api() -> tuple[ctypes.WinDLL, ctypes.WinDLL]:
+    """窗口句柄要按指针传，单独开一份带类型声明的，不动 `grab` 用的那份。"""
+    user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+    handle = ctypes.c_void_p
+    user32.GetDC.argtypes, user32.GetDC.restype = [handle], handle
+    user32.ReleaseDC.argtypes = [handle, handle]
+    user32.GetClientRect.argtypes = [handle, ctypes.POINTER(wintypes.RECT)]
+    user32.IsIconic.argtypes = user32.IsWindowVisible.argtypes = [handle]
+    user32.GetWindowThreadProcessId.argtypes = [handle, ctypes.POINTER(wintypes.DWORD)]
+    user32.PrintWindow.argtypes = [handle, handle, wintypes.UINT]
+    gdi32.CreateCompatibleDC.argtypes, gdi32.CreateCompatibleDC.restype = [handle], handle
+    gdi32.CreateCompatibleBitmap.argtypes = [handle, ctypes.c_int, ctypes.c_int]
+    gdi32.CreateCompatibleBitmap.restype = handle
+    gdi32.SelectObject.argtypes, gdi32.SelectObject.restype = [handle, handle], handle
+    gdi32.DeleteObject.argtypes = gdi32.DeleteDC.argtypes = [handle]
+    gdi32.GetDIBits.argtypes = [handle, handle, wintypes.UINT, wintypes.UINT, handle,
+                                ctypes.POINTER(BITMAPINFO), wintypes.UINT]
+    return user32, gdi32
+
+
+def window_of(pid: int) -> int | None:
+    """这个进程最大的那扇可见窗口。最小化时没有画面，也返回 None。"""
+    user32, _gdi32 = _window_api()
+    found: list[tuple[int, int]] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p)
+    def each(hwnd, _param):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+            rect = wintypes.RECT()
+            user32.GetClientRect(hwnd, ctypes.byref(rect))
+            if rect.right >= 320 and rect.bottom >= 200:
+                found.append((rect.right * rect.bottom, int(hwnd)))
+        return True
+
+    user32.EnumWindows(each, None)
+    return max(found)[1] if found else None
+
+
+def grab_window(hwnd: int) -> np.ndarray | None:
+    """只抓这扇窗口自己的画面（高, 宽, 3；BGR）。盖在它上面的窗口（包括我们自己的字幕）
+    不会进来。拿不到或是一片纯色返回 None。"""
+    user32, gdi32 = _window_api()
+    rect = wintypes.RECT()
+    if not user32.GetClientRect(hwnd, ctypes.byref(rect)):
+        return None
+    width, height = rect.right, rect.bottom
+    if width < 8 or height < 8:
+        return None
+    window_dc = user32.GetDC(hwnd)
+    if not window_dc:
+        return None
+    mem_dc = gdi32.CreateCompatibleDC(window_dc)
+    bitmap = gdi32.CreateCompatibleBitmap(window_dc, width, height)
+    result = None
+    try:
+        if mem_dc and bitmap:
+            before = gdi32.SelectObject(mem_dc, bitmap)
+            drawn = user32.PrintWindow(hwnd, mem_dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)
+            gdi32.SelectObject(mem_dc, before)      # 读像素前位图不能还选在 DC 里
+            if drawn:
+                info = BITMAPINFO()
+                info.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+                info.bmiHeader.biWidth, info.bmiHeader.biHeight = width, -height
+                info.bmiHeader.biPlanes, info.bmiHeader.biBitCount = 1, 32
+                buffer = np.empty((height, width, 4), dtype=np.uint8)
+                if gdi32.GetDIBits(mem_dc, bitmap, 0, height,
+                                   buffer.ctypes.data_as(ctypes.c_void_p),
+                                   ctypes.byref(info), DIB_RGB_COLORS):
+                    result = np.ascontiguousarray(buffer[:, :, :3])
+    finally:
+        if bitmap:
+            gdi32.DeleteObject(bitmap)
+        if mem_dc:
+            gdi32.DeleteDC(mem_dc)
+        user32.ReleaseDC(hwnd, window_dc)
+    if result is not None and int(np.ptp(result[::16, ::16])) < 4:
+        return None
+    return result
+
+
 def thumb_gray(frame: np.ndarray, scale: int = 4) -> np.ndarray:
     """缩略灰度图，用于帧间差分（差分只看结构，不看颜色）。"""
     if frame is None or frame.size == 0:

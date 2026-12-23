@@ -27,6 +27,8 @@ import numpy as np
 
 from .audio import TARGET_SR, StreamResampler
 from .audio_loop import SilenceFiller, chunk_stream, downmix
+from .spatial import SpatialTracker, stereo_split
+from .voice_split import StereoTap
 
 log = logging.getLogger("audio_process")
 
@@ -332,9 +334,10 @@ def _activate(pid: int) -> ctypes.c_void_p:
 
 
 def capture(pid: int, on_pcm: Callable[[np.ndarray], None], stop: threading.Event,
-            alive: Callable[[], bool]) -> None:
+            alive: Callable[[], bool],
+            measure: Callable[[np.ndarray], None] | None = None) -> None:
     """阻塞采集 pid 的声音，每个数据包回调一次（48 kHz 单声道 float32）。
-    `stop` 置位或 `alive()` 变假就返回。"""
+    `stop` 置位或 `alive()` 变假就返回。`measure` 在下混之前拿到交错的双声道数据。"""
     kernel = ctypes.WinDLL("kernel32")
     kernel.CreateEventW.restype = wintypes.HANDLE
     kernel.WaitForSingleObject.argtypes = [wintypes.HANDLE, wintypes.DWORD]
@@ -369,11 +372,14 @@ def capture(pid: int, on_pcm: Callable[[np.ndarray], None], stop: threading.Even
                     _check(get(ctypes.byref(data), ctypes.byref(frames), ctypes.byref(flags),
                                None, None), "GetBuffer")
                     if flags.value & 2:                  # AUDCLNT_BUFFERFLAGS_SILENT
-                        pcm = np.zeros(frames.value, dtype=np.float32)
+                        raw = np.zeros(frames.value * CHANNELS, dtype=np.float32)
                     else:
-                        raw = ctypes.string_at(data, frames.value * align)
-                        pcm = downmix(np.frombuffer(raw, dtype=np.float32), CHANNELS)
+                        raw = np.frombuffer(ctypes.string_at(data, frames.value * align),
+                                            dtype=np.float32)
                     done(frames.value)
+                    if measure is not None:
+                        measure(raw)
+                    pcm = downmix(raw, CHANNELS)
                     on_pcm(pcm)
                     _check(next_size(ctypes.byref(packet)), "GetNextPacketSize")
                 if time.monotonic() - checked > FIND_INTERVAL_S:
@@ -401,6 +407,10 @@ class ProcessStream:
         self.block = int(blocksize_16k)
         self.error = ""
         self.attached = False                    # 现在有没有接上目标程序
+        #: 下混之前量一遍左右声道（空间音频用）；由引擎在 start() 前挂上，没挂就不量
+        self.spatial: SpatialTracker | None = None
+        #: 另存一份左右声道（按方向分人用）；没挂就不存
+        self.tap: StereoTap | None = None
         self._finder, self._capturer = finder, capturer
         self._res = StreamResampler(RATE, int(target_sr))
         self._buf = np.zeros(0, dtype=np.float32)
@@ -416,6 +426,12 @@ class ProcessStream:
             for chunk in chunks:
                 self.on_chunk(chunk)
 
+    def _measure(self, raw: np.ndarray) -> None:
+        if self.tap is not None:
+            self.tap.feed(raw, CHANNELS, RATE)
+        if self.spatial is not None:
+            self.spatial.feed(*stereo_split(raw, CHANNELS), raw.size / CHANNELS / RATE)
+
     def _run(self) -> None:
         while not self._closing.is_set():
             try:
@@ -424,7 +440,7 @@ class ProcessStream:
                     self.attached = True
                     log.info("开始只听 %s（进程 %d）", self.exe, pid)
                     self._capturer(pid, self._emit, self._closing,
-                                   lambda p=pid: self._finder(self.exe) == p)
+                                   lambda p=pid: self._finder(self.exe) == p, self._measure)
                     self.error = ""
             except Exception as exc:  # noqa: BLE001
                 if str(exc) != self.error:
@@ -496,6 +512,16 @@ class ProcessMixStream:
             ProcessStream(exe, lambda chunk, i=index: mixer.push(i, chunk),  # type: ignore[misc]
                           blocksize_16k, target_sr, finder=find, capturer=capturer)
             for index, exe in enumerate(exes)]
+
+    @property
+    def spatial(self) -> SpatialTracker | None:
+        return self.streams[0].spatial
+
+    @spatial.setter
+    def spatial(self, tracker: SpatialTracker | None) -> None:
+        """几路量到同一处：声像按能量加权，自然偏向正在出声、更响的那个程序。"""
+        for stream in self.streams:
+            stream.spatial = tracker
 
     @property
     def error(self) -> str:

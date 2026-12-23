@@ -2225,6 +2225,9 @@
  "第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句要等满「最多等多久」才定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就把时间调短，或者关掉。": "A model of about 8 MB is downloaded automatically the first time you use the speaker channel; it runs on your PC. It only works with on-device recognition while Live captions is on; Edge online recognition can't use it. The judgment isn't always right: if a finished sentence is taken as unfinished, it is finalized only after the full “Longest wait”, and if someone else replies meanwhile, both people's words may merge into one sentence. Accuracy drops in noisy rooms; shorten the wait or turn it off if things feel slower.",
  "多人": "Several voices",
  "一句里有几个人的声音时标「多人」": "Mark sentences that contain several people's voices",
+ "几个人同时说话时，按声音方向分开识别（试验）": "When several people talk at once, separate them by direction (experimental)",
+ "两个人站在不同方向、同时说话时，拆成两句分别识别和翻译，字幕各占一行。": "When two people in different directions talk at the same time, their speech is split into two lines, each recognized and translated on its own.",
+ "在本机处理，只在真有人抢话时才做，平时几乎不占 CPU。说话途中看到的还是混在一起的字，说完那一刻才分开。最多分成两个人；两人几乎在同一方向时效果不大。同时监听几个程序、或用 Edge 在线识别时不生效。": "Runs on this PC, only when people really talk over each other, so it uses almost no CPU otherwise. While they are talking you still see mixed text; it is split once they finish. At most two people can be separated, and it helps little when both are in nearly the same direction. It does not work when listening to several apps at once or with Edge online recognition.",
  "有人插话、抢话时，提醒你这一句混了别人的话。": "When someone cuts in or talks over, this tells you the sentence contains someone else's words.",
  "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "A small model of about 7 MB decides this on your PC. It extracts no voiceprints and saves no audio, and is separate from speaker identification. It only marks the sentence and does not split the two people's words; text where both talk at once may also be wrong.",
  "搜索设置": "Search settings",
@@ -2255,5 +2258,12 @@
   "正在从「{name}」放给你听。": "Playing to you through “{name}”.",
   "0.6B（默认，下载 811 MB）": "0.6B (default, 811 MB download)",
   "1.7B（更大更准，下载 1447 MB）": "1.7B (larger, more accurate, 1447 MB download)",
-  "Qwen3-ASR · 显卡 vulkan": "Qwen3-ASR · GPU vulkan"
+  "Qwen3-ASR · 显卡 vulkan": "Qwen3-ASR · GPU vulkan",
+  "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）": "Move subtitles to where the sound comes from (speaker on your left, subtitle on the left)",
+  "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。VR 字幕暂时仍用 ◀ ▶ 箭头。": "Subtitles move left and right with the voice and stay put once the sentence ends. Front and back can't be told apart, so voices behind you also appear in the middle. When several people talk, the loudest one counts. VR subtitles still use ◀ ▶ arrows for now.",
+  "声音太远就不识别（省算力，少认碎话）": "Skip recognition when the voice is too far (saves CPU, fewer junk lines)",
+  "「远」的电平线": "“Far” level line",
+  "「近」的电平线": "“Near” level line",
+  "看名牌标出是谁在说话（试验）": "Label who is speaking by reading name tags (experimental)",
+  "VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。": "VRChat lights up the name tag border of whoever is speaking. While someone speaks, LCSAY looks at the VRChat window now and then, reads the lit name tags, and labels the line only if a tag matches the room list from the VRChat log. When unsure, it adds no label. Download the image recognition model on the Screen translation page first and keep the room list on; the VRChat window must not be minimized. Snapshots are not saved or uploaded."
 }

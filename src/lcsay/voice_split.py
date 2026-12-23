@@ -1,0 +1,185 @@
+"""几个人同时说话时，按声音的方向把他们分开，各自单独识别。
+
+VRChat 给每个人的声音做了 3D 定位，同一个人的声音在左右两路里的大小和先后都有固定差别。
+两个人站在不同方向时，每个频率上都能解出一个 2×2 的矩阵把两路声音拆成两个人（定音盲分离，
+AuxIVA）：不用事先知道谁在哪边，靠「同一个人的各个频率一起响、一起停」自己找出来。
+
+- 只在一句定稿、又确实有人抢话时才做：4 秒音频约 30 毫秒，10 秒约 140 毫秒。
+- 两路声音最多拆成两个人；第三个人会混进其中一路。
+- 两人几乎在同一方向时帮助不大，方向差得越开越准。
+
+采集线程只多存一份「右减左」的差（`StereoTap`），主流程照旧用单声道，两边互不影响。
+"""
+
+from __future__ import annotations
+
+import threading
+from dataclasses import dataclass
+
+import numpy as np
+
+from .audio import StreamResampler
+from .vad import SAMPLE_RATE
+
+#: 留最近这么多秒的左右差：比一句话的上限长
+KEEP_S = 40.0
+#: 一次对齐这么多采样点
+BLOCK = 1024
+#: 一句里至少这么大比例能找到左右两路，才拆
+MIN_FOUND = 0.8
+FFT, HOP = 1024, 512
+ROUNDS = 12
+#: 只在这个频段里拆（Hz）；再往上对听清字没有帮助
+LOW_HZ, HIGH_HZ = 100.0, 7000.0
+#: 拆完以后，每个时刻每个频率里不属于这个人的部分最多压到这么小
+FLOOR = 0.1
+#: 两路里弱的那路比强的低这么多，就当没有第二个人
+MIN_RATIO = 0.06
+
+
+class StereoTap:
+    """存最近一段立体声，供定稿时按单声道那份找回对应的左右两路。
+
+    单声道经过重采样、切块、补静音才到识别那边，时间轴对不上；所以这里用同样的办法
+    也算一份单声道，按内容去找。
+    """
+
+    def __init__(self) -> None:
+        self._lock = threading.Lock()
+        self._size = int(KEEP_S * SAMPLE_RATE)
+        self._rate = 0
+        self.reset()
+
+    def reset(self) -> None:
+        with self._lock:
+            self._mono: list[np.ndarray] = []
+            self._side: list[np.ndarray] = []
+            self._held = 0
+            self._rate = 0
+
+    def feed(self, raw: np.ndarray, channels: int, rate: int) -> None:
+        """采集线程：一个回调的交错采样。只有一个声道时没有方向可分，不存。"""
+        if channels < 2:
+            return
+        grid = np.asarray(raw, dtype=np.float32).reshape(-1, channels)
+        with self._lock:
+            if self._rate != rate:
+                self._rate = rate
+                self._to_mono = StreamResampler(rate, SAMPLE_RATE)
+                self._to_side = StreamResampler(rate, SAMPLE_RATE)
+            mono = self._to_mono.process(grid[:, :2].mean(axis=1))
+            side = self._to_side.process((grid[:, 1] - grid[:, 0]) * 0.5)
+            self._mono.append(np.array(mono))
+            self._side.append(np.array(side))
+            self._held += mono.size
+            while self._mono and self._held - self._mono[0].size >= self._size:
+                self._held -= self._mono.pop(0).size
+                self._side.pop(0)
+
+    def stereo_of(self, audio: np.ndarray) -> np.ndarray | None:
+        """识别用的这段单声道对应的左右两路（采样, 2）；大半找不到时返回 None。"""
+        with self._lock:
+            if not self._mono:
+                return None
+            mono, side = np.concatenate(self._mono), np.concatenate(self._side)
+        diff = np.zeros(audio.size, dtype=np.float32)
+        after = -1                      # 上一块后面紧接着的位置：多半就是这一块
+        found = loud = 0
+        for start in range(0, audio.size, BLOCK):
+            block = audio[start:start + BLOCK]
+            key = int(np.argmax(np.abs(block)))
+            if abs(float(block[key])) < 1e-5:
+                continue                # 补进来的静音，没有左右之分
+            loud += block.size
+            at = after if self._fits(mono, block, after) else -1
+            if at < 0:
+                spots = np.flatnonzero(mono == block[key])[::-1] - key
+                at = next((int(spot) for spot in spots if self._fits(mono, block, int(spot))), -1)
+            if at < 0:
+                after = -1
+                continue
+            diff[start:start + block.size] = side[at:at + block.size]
+            found += block.size
+            after = at + block.size
+        if not loud or found < MIN_FOUND * loud:
+            return None
+        return np.stack([audio - diff, audio + diff], axis=1)
+
+    @staticmethod
+    def _fits(mono: np.ndarray, block: np.ndarray, at: int) -> bool:
+        return 0 <= at <= mono.size - block.size and np.array_equal(
+            mono[at:at + block.size], block)
+
+
+@dataclass(frozen=True)
+class Voice:
+    """拆出来的一个人。`pan`：-1 最左，+1 最右。"""
+
+    pan: float
+    audio: np.ndarray
+
+
+def _unmix(x0: np.ndarray, x1: np.ndarray) -> np.ndarray:
+    """左右两路的频谱（频率, 帧）→ 每个频率的 2×2 拆分矩阵（人, 耳, 频率），已取共轭。"""
+    bins, frames = x0.shape
+    p00, p11, p01 = np.abs(x0) ** 2, np.abs(x1) ** 2, x0 * x1.conj()
+    tiny = 1e-9
+    w = np.zeros((2, 2, bins), dtype=np.complex64)
+    w[0, 0] = w[1, 1] = 1.0
+    for _ in range(ROUNDS):
+        for one in (0, 1):
+            y = w[one, 0].conj()[:, None] * x0 + w[one, 1].conj()[:, None] * x1
+            weight = 1.0 / (np.sqrt((y.real ** 2 + y.imag ** 2).sum(axis=0)) + 1e-6)
+            v00, v11 = p00 @ weight / frames + tiny, p11 @ weight / frames + tiny
+            v01 = p01 @ weight / frames
+            h = w.conj()
+            (a, b), (c, d) = ((h[r, 0] * v00 + h[r, 1] * v01.conj(), h[r, 0] * v01 + h[r, 1] * v11)
+                              for r in (0, 1))
+            det = a * d - b * c + 1e-20
+            u0, u1 = (d / det, -c / det) if one == 0 else (-b / det, a / det)
+            power = (np.abs(u0) ** 2 * v00 + np.abs(u1) ** 2 * v11
+                     + 2 * (u0.conj() * v01 * u1).real)
+            norm = np.sqrt(np.maximum(power, 1e-20))
+            w[one, 0], w[one, 1] = u0 / norm, u1 / norm
+    return w.conj()
+
+
+def split_voices(stereo: np.ndarray) -> list[Voice]:
+    """（采样, 2）→ 从左到右的两个人；其实只有一个人在响时返回空表。"""
+    size = len(stereo)
+    if size < SAMPLE_RATE or float(np.abs(stereo).max()) < 1e-4:
+        return []
+    window = np.sqrt(np.hanning(FFT + 1)[:FFT]).astype(np.float32)
+    padded = np.pad(stereo.astype(np.float32), ((FFT, FFT), (0, 0)))
+    frames = (len(padded) - FFT) // HOP + 1
+    index = np.arange(FFT) + HOP * np.arange(frames)[:, None]
+    spec = np.fft.rfft(padded[index] * window[None, :, None], axis=1).astype(np.complex64)
+    hz = np.fft.rfftfreq(FFT, 1.0 / SAMPLE_RATE)
+    used = (hz >= LOW_HZ) & (hz <= HIGH_HZ)
+    both = spec[:, used].transpose(1, 0, 2)
+    x0, x1 = both[..., 0], both[..., 1]
+    h = _unmix(x0, x1)
+    det = h[0, 0] * h[1, 1] - h[0, 1] * h[1, 0] + 1e-20
+    back = ((h[1, 1] / det, -h[1, 0] / det), (-h[0, 1] / det, h[0, 0] / det))   # [人][耳]
+    ears = []                                   # 每个人单独在左右耳里的样子
+    for one in (0, 1):
+        y = h[one, 0][:, None] * x0 + h[one, 1][:, None] * x1
+        ears.append((back[one][0][:, None] * y, back[one][1][:, None] * y))
+    power = [np.abs(left) ** 2 + np.abs(right) ** 2 for left, right in ears]
+    total = power[0] + power[1] + 1e-12
+    speech = (hz[used] > 300) & (hz[used] < 6000)
+    voices = []
+    for one, (left, right) in enumerate(ears):
+        lrms = float(np.sqrt((np.abs(left[speech]) ** 2).sum()))
+        rrms = float(np.sqrt((np.abs(right[speech]) ** 2).sum()))
+        out = np.zeros((frames, hz.size), dtype=np.complex64)
+        out[:, used] = ((left + right) / 2 * np.maximum(power[one] / total, FLOOR)).T
+        pieces = np.fft.irfft(out, FFT, axis=1).astype(np.float32) * window
+        wave = np.zeros(frames * HOP + FFT, dtype=np.float32)
+        for i, piece in enumerate(pieces):
+            wave[i * HOP:i * HOP + FFT] += piece
+        voices.append(Voice((rrms - lrms) / (rrms + lrms + 1e-9), wave[FFT:FFT + size]))
+    loud = [float(np.sqrt(np.mean(voice.audio ** 2))) for voice in voices]
+    if min(loud) < MIN_RATIO * max(loud):
+        return []
+    return sorted(voices, key=lambda voice: voice.pan)

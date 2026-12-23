@@ -413,6 +413,10 @@ class LoopbackStream:
                                      self.target_sr)
         self._closing = threading.Event()
         self._filler_thread: threading.Thread | None = None
+        #: 下混之前量一遍左右声道（空间音频用）；由引擎在 start() 前挂上，没挂就不量
+        self.spatial = None
+        #: 另存一份左右声道（按方向分人用），见 voice_split.StereoTap；没挂就不存
+        self.tap = None
 
         if self.backend == "wasapi":
             self._open_wasapi()
@@ -440,8 +444,9 @@ class LoopbackStream:
     def _wasapi_callback(self, in_data, frame_count, time_info, status):
         pa_mod = _pyaudio()
         try:
-            pcm = downmix(np.frombuffer(in_data, dtype=np.float32), self.channels)
-            self._emit(pcm)
+            raw = np.frombuffer(in_data, dtype=np.float32)
+            self._measure(raw)
+            self._emit(downmix(raw, self.channels))
         except Exception as exc:            # 回调里绝不能抛：抛一次流就断  # noqa: BLE001
             self.error = str(exc)
         return (None, pa_mod.paContinue if pa_mod else 0)
@@ -462,9 +467,21 @@ class LoopbackStream:
 
     def _sd_callback(self, indata, frames, time_info, status) -> None:
         try:
+            self._measure(indata)
             self._emit(downmix(indata, self.channels))
         except Exception as exc:  # noqa: BLE001
             self.error = str(exc)
+
+    def _measure(self, raw: np.ndarray) -> None:
+        if self.tap is not None:
+            self.tap.feed(raw, self.channels, self.native_sr)
+        tracker = self.spatial
+        if tracker is None:
+            return
+        from .spatial import stereo_split
+
+        tracker.feed(*stereo_split(raw, self.channels),
+                     raw.size / self.channels / self.native_sr)
 
     def _emit(self, pcm: np.ndarray) -> None:
         with self._emit_lock:

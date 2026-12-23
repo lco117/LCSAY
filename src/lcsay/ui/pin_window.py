@@ -127,6 +127,8 @@ class PinFeed(QAbstractListModel):
         self.history_limit = 0                  # 0 = 无限（实际封顶 HARD_HISTORY_CAP）
         #: 还没有实时行时先到的「暂定说话人」：等实时行出现再挂上去（标签、颜色）
         self._provisional: tuple[str, str] | None = None
+        self._spatial_pending: tuple[float, str] | None = None
+        self._name_pending = ""
 
     # ---------- Qt 模型接口 ----------
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
@@ -261,22 +263,27 @@ class PinFeed(QAbstractListModel):
         if key:
             self.add_row(cap_text(key), pairable=True, key=key).line = line
 
-    def set_speaker(self, src: str, label: str, color: str, line: int = 0) -> bool:
+    def set_speaker(self, src: str, label: str, color: str, line: int = 0,
+                    named: bool = False) -> bool:
         """给那一句挂上说话人。有句号按句号找；没有就按原文从新到旧找没标过的行。"""
         mine = [row for row in self.rows if line and row.line == line]
         for row in mine:
-            row.speaker, row.speaker_color = label, color
-            self._changed(row)
+            self._label(row, label, color, named)
         if mine:
             return True
         key = (src or "").strip()
         same = [row for row in reversed(self.rows) if row.key == key and row.kind not in _LIVE]
         if not key or not same:
             return False
-        row = next((item for item in same if not item.speaker), same[0])
-        row.speaker, row.speaker_color = label, color
-        self._changed(row)
+        row = next((item for item in same if not item.speaker or item.tagged), same[0])
+        self._label(row, label, color, named)
         return True
+
+    def _label(self, row: Row, label: str, color: str, named: bool) -> None:
+        if row.tagged and not named and not row.speaker.endswith("?"):
+            return                              # 名牌已经认出名字了，不换回编号
+        row.speaker, row.speaker_color, row.named, row.tagged = label, color, named, False
+        self._changed(row)
 
     def set_crowd(self, src: str, line: int = 0) -> None:
         """那一句里混了几个人的声音。找行的办法同 `set_speaker`。"""
@@ -320,6 +327,12 @@ class PinFeed(QAbstractListModel):
             if self._provisional is not None:
                 row.speaker, row.speaker_color = self._provisional
                 self._provisional = None
+            if self._spatial_pending is not None:
+                row.pan, row.dist = self._spatial_pending
+                self._spatial_pending = None
+            if self._name_pending:
+                self._tag(row, f"{self._name_pending}?")
+                self._name_pending = ""
         stable = (stable or "").strip()
         tentative = (tentative or "").strip()
         src = cap_text(stable or tentative)
@@ -334,7 +347,52 @@ class PinFeed(QAbstractListModel):
         row.src, row.key, row.kind, row.guess = src, src, kind, guess
         self._changed(row)
 
-    def set_provisional(self, label: str, color: str = "") -> None:
+    def set_spatial(self, pan: float, dist: str, line: int = 0) -> None:
+        """空间音频：给这一句标上声音的方位。有句号按句号找（定稿后），没有就挂在正在说的那行；
+        那行还没出来先记着，等它出来。"""
+        row = None
+        if line:
+            row = next((r for r in reversed(self.rows) if r.line == line), None)
+        if row is None:
+            row = self.by_uid(self.live_uid)
+        if row is None:
+            self._spatial_pending = (pan, dist)
+            return
+        if (row.pan, row.dist) == (pan, dist):
+            return
+        row.pan, row.dist = pan, dist
+        self._changed(row)
+
+    def set_name_guess(self, name: str, line: int = 0, src: str = "",
+                       final: bool = False) -> None:
+        """看名牌认出的说话人。说话中途是猜测（带问号），说完给最终结果，空名字 = 拿不准。
+
+        声纹认出了有名字的人时听声纹的；声纹只给得出「声音 1」这种编号时，换成名牌上的名字。
+        """
+        if not final:
+            row = self.by_uid(self.live_uid)
+            if row is None:
+                self._name_pending = name       # 那行字还没出来：先记着
+            elif not row.named:
+                self._tag(row, f"{name}?")
+            return
+        self._name_pending = ""
+        key = (src or "").strip()
+        row = next((r for r in reversed(self.rows) if r.kind not in _LIVE and not r.mine
+                    and (r.line == line if line else bool(key) and r.key == key)), None)
+        if row is None or row.named:
+            return
+        if name:
+            self._tag(row, name)
+        elif row.tagged:
+            self._tag(row, "")
+
+    def _tag(self, row: Row, label: str) -> None:
+        if row.speaker != label:
+            row.speaker, row.speaker_color, row.tagged = label, "", bool(label)
+            self._changed(row)
+
+    def set_provisional(self, label: str, color: str = "", named: bool = False) -> None:
         """句子还没说完时先猜是谁（只在已编号的人里找）。空标签 = 不确定，撤掉猜测。
         定稿后的正式结果（`set_speaker`）会直接盖掉它。"""
         text = f"{label}?" if label else ""
@@ -344,6 +402,9 @@ class PinFeed(QAbstractListModel):
             return
         if row.speaker and not row.speaker.endswith("?"):
             return                              # 已经有正式的了
+        if row.tagged and not named:
+            return                              # 名牌猜到了名字，不换回编号
+        row.tagged = False
         if (row.speaker, row.speaker_color) == (text, color):
             return
         row.speaker, row.speaker_color = text, color
@@ -364,6 +425,7 @@ class PinFeed(QAbstractListModel):
             return None
         row.line = line
         self._provisional = None
+        self._name_pending = ""
         final = (text or "").strip()
         if final:
             row.src = cap_text(final)
@@ -954,14 +1016,22 @@ class PinWindow(QWidget):
     def add_source(self, text: str, line: int = 0) -> None:
         self.feed.add_source(text, line)
 
-    def set_speaker(self, src: str, label: str, color: str, line: int = 0) -> bool:
-        return self.feed.set_speaker(src, label, color, line)
+    def set_speaker(self, src: str, label: str, color: str, line: int = 0,
+                    named: bool = False) -> bool:
+        return self.feed.set_speaker(src, label, color, line, named)
 
     def set_crowd(self, src: str, line: int = 0) -> None:
         self.feed.set_crowd(src, line)
 
-    def set_provisional(self, label: str, color: str = "") -> None:
-        self.feed.set_provisional(label, color)
+    def set_provisional(self, label: str, color: str = "", named: bool = False) -> None:
+        self.feed.set_provisional(label, color, named)
+
+    def set_spatial(self, pan: float, dist: str, line: int = 0) -> None:
+        self.feed.set_spatial(pan, dist, line)
+
+    def set_name_guess(self, name: str, line: int = 0, src: str = "",
+                       final: bool = False) -> None:
+        self.feed.set_name_guess(name, line, src, final)
 
     def drop_caption(self, uid: int | None = None) -> None:
         self.feed.drop_caption(uid)

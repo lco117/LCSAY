@@ -2225,6 +2225,9 @@
  "第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句要等满「最多等多久」才定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就把时间调短，或者关掉。": "Bei der ersten Nutzung des Lautsprecherkanals wird automatisch ein etwa 8 MB großes Modell geladen, das auf Ihrem PC läuft. Es wirkt nur bei lokaler Erkennung mit eingeschalteten Live-Untertiteln, nicht bei der Edge-Onlineerkennung. Die Einschätzung stimmt nicht immer: Wird ein fertiger Satz für unfertig gehalten, wird er erst nach der vollen „Längsten Wartezeit“ abgeschlossen; antwortet in dieser Zeit jemand anderes, können beide Äußerungen zu einem Satz verschmelzen. In lauten Räumen sinkt die Genauigkeit; verkürzen Sie die Zeit oder schalten Sie es aus, wenn es langsamer wirkt.",
  "多人": "Mehrere",
  "一句里有几个人的声音时标「多人」": "Sätze mit mehreren Stimmen kennzeichnen",
+ "几个人同时说话时，按声音方向分开识别（试验）": "Wenn mehrere gleichzeitig sprechen, nach Richtung trennen (experimentell)",
+ "两个人站在不同方向、同时说话时，拆成两句分别识别和翻译，字幕各占一行。": "Sprechen zwei Personen aus verschiedenen Richtungen gleichzeitig, werden daraus zwei Sätze, die einzeln erkannt und übersetzt werden.",
+ "在本机处理，只在真有人抢话时才做，平时几乎不占 CPU。说话途中看到的还是混在一起的字，说完那一刻才分开。最多分成两个人；两人几乎在同一方向时效果不大。同时监听几个程序、或用 Edge 在线识别时不生效。": "Läuft auf diesem PC und nur, wenn sich Stimmen wirklich überlagern; sonst wird kaum CPU gebraucht. Während des Sprechens ist der Text noch gemischt, getrennt wird erst am Ende. Es lassen sich höchstens zwei Personen trennen; stehen beide fast in derselben Richtung, hilft es wenig. Funktioniert nicht, wenn mehrere Programme gleichzeitig abgehört werden, und nicht mit der Online-Erkennung von Edge.",
  "有人插话、抢话时，提醒你这一句混了别人的话。": "Wenn jemand dazwischenredet, zeigt dies, dass der Satz auch Worte anderer enthält.",
  "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Ein kleines Modell von etwa 7 MB entscheidet das auf Ihrem PC. Es erstellt keine Stimmabdrücke, speichert keinen Ton und ist unabhängig von der Sprechererkennung. Der Satz wird nur gekennzeichnet, nicht nach Personen getrennt; wo beide gleichzeitig sprechen, kann auch der Text falsch sein.",
  "搜索设置": "Einstellungen suchen",
@@ -2255,5 +2258,12 @@
   "正在从「{name}」放给你听。": "Wiedergabe für dich über „{name}“.",
   "0.6B（默认，下载 811 MB）": "0.6B (Standard, 811 MB Download)",
   "1.7B（更大更准，下载 1447 MB）": "1.7B (größer, genauer, 1447 MB Download)",
-  "Qwen3-ASR · 显卡 vulkan": "Qwen3-ASR · GPU vulkan"
+  "Qwen3-ASR · 显卡 vulkan": "Qwen3-ASR · GPU vulkan",
+  "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）": "Untertitel dort zeigen, wo die Stimme herkommt (Sprecher links, Untertitel links)",
+  "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。VR 字幕暂时仍用 ◀ ▶ 箭头。": "Untertitel wandern mit der Stimme nach links und rechts und bleiben am Satzende stehen. Vorne und hinten lassen sich nicht unterscheiden, Stimmen hinter dir erscheinen also auch in der Mitte. Reden mehrere, zählt die lauteste Stimme. VR-Untertitel nutzen vorerst weiter die Pfeile ◀ ▶.",
+  "声音太远就不识别（省算力，少认碎话）": "Zu weit entfernte Stimmen nicht erkennen (spart Rechenleistung, weniger Satzfetzen)",
+  "「远」的电平线": "Pegelgrenze für „fern“",
+  "「近」的电平线": "Pegelgrenze für „nah“",
+  "看名牌标出是谁在说话（试验）": "Namensschilder lesen und anzeigen, wer spricht (experimentell)",
+  "VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。": "VRChat lässt den Rand des Namensschilds leuchten, wenn jemand spricht. Während jemand spricht, wird ab und zu das VRChat-Fenster angesehen und das leuchtende Namensschild gelesen. Ein Name erscheint nur, wenn er zur Raumliste aus dem VRChat-Log passt; im Zweifel bleibt er weg. Lade vorher auf der Seite für Bildschirmübersetzung das Bilderkennungsmodell herunter und lass die Raumliste an; das VRChat-Fenster darf nicht minimiert sein. Aufnahmen werden weder gespeichert noch hochgeladen."
 }

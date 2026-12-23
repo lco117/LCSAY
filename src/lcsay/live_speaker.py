@@ -32,6 +32,7 @@ MIN_FIRST_S = 1.2           # 听到这么多人声就先猜一次
 # 复核线都跟着声纹模型走，见 speaker_models.EmbedModel（中文版 0.38 / 0.62，在 12 个人的
 # 录音上量的：同一人的窗口最低约 0.39，别人的窗口 95% 在 0.25 以下）
 SEG_EVERY_S = 1.0           # 每攒够这么多新音频，用分段模型看一次有没有换人
+SETTLED_SLOWER = 2          # 已经认出是谁以后，上面两样都慢这么多倍：只剩盯换人，省 CPU
 SEG_MIN_RUN_S = 0.8         # 前后两个人各至少说了这么久才算
 SEG_GAP_S = 1.0             # 两人之间的空档（含抢话重叠）不超过这么久
 SEG_MIN_HEAD_S = 1.0        # 换人点前面至少有这么久，免得切出一个碎片
@@ -152,7 +153,8 @@ class LiveSpeaker:
                 self._rewind_vad()
             fed = self._fed
             self._snap_total = self._total
-        if len(buf) < int(MIN_FIRST_S * RATE) or fed - self._last_done < HOP_S * RATE * 0.9:
+        hop = int(HOP_S * RATE) * self._pace()
+        if len(buf) < int(MIN_FIRST_S * RATE) or fed - self._last_done < hop * 0.9:
             if not len(buf) and self._shown is not None:
                 self._shown = None
             return
@@ -170,11 +172,9 @@ class LiveSpeaker:
             return
         self._last_done = fed
         where = np.flatnonzero(mask)              # 人声坐标 → 缓冲里的采样位置
-        starts = list(range(0, max(1, len(voiced) - window + 1), int(HOP_S * RATE)))
-        known = {start for start, _vec in self._windows}
+        done = self._windows[-1][0] if self._windows else -hop
+        starts = list(range(max(0, done + hop), max(1, len(voiced) - window + 1), hop))
         for start in starts:
-            if start in known:
-                continue
             piece = voiced[start:start + window]
             if len(piece) < int(MIN_FIRST_S * RATE):
                 continue
@@ -184,6 +184,11 @@ class LiveSpeaker:
             if self._watch(len(self._windows) - 1, where, len(buf)):
                 return                            # 切开了：下一轮从新的一段重新算
         self._guess()
+
+    def _pace(self) -> int:
+        """这一段已经认出是谁了就慢一点。"""
+        settled = self._shown is not None and self._shown[0] == self._seg_no
+        return SETTLED_SLOWER if settled else 1
 
     def _mask(self, buf: np.ndarray) -> np.ndarray:
         """逐采样点：是不是人声。只算新增的块，VAD 的状态接着往下走。"""
@@ -203,7 +208,7 @@ class LiveSpeaker:
 
         它直接给出逐帧「谁在说」，不用靠一小段一小段的声纹去比，两个声音相近的人也分得开。
         """
-        if fed - self._seg_at < SEG_EVERY_S * RATE or len(buf) < int(2.5 * RATE):
+        if fed - self._seg_at < SEG_EVERY_S * RATE * self._pace() or len(buf) < int(2.5 * RATE):
             return False
         self._seg_at = fed
         chunk = buf[-SEG_WINDOW:]

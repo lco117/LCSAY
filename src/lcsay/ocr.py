@@ -89,6 +89,8 @@ class OcrResult:
     boxes: list[Box] = field(default_factory=list)
     #: 拼好的每一段和它在图上的位置（VR 框选要把译文贴回去）
     blocks: list[tuple[Box, str]] = field(default_factory=list)
+    #: 没并成行的每一小块（同一行的两块名牌要分得开）
+    pieces: list[tuple[Box, str]] = field(default_factory=list)
     det_ms: float = 0.0
     rec_ms: float = 0.0
 
@@ -506,6 +508,8 @@ class OcrEngine:
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = max(1, int(threads)) if threads else default_threads()
+        if threads:                 # 指定了线程数 = 在后台跑：算完马上让出 CPU，别空转等活
+            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         # 内存池会按见过的最大画面攒着不还（实测几百 MB）；关掉后识别耗时没有差别
         options.enable_cpu_mem_arena = False
         use = providers or ["CPUExecutionProvider"]
@@ -628,7 +632,8 @@ class OcrEngine:
         blocks = [(box.outline, sentence) for box, sentence in join_blocks(rendered)]
         merged = "\n".join(sentence for _box, sentence in blocks).strip()
         return OcrResult(text=merged, boxes=[box.outline for box, _t, _s in pieces],
-                         blocks=blocks, det_ms=det_ms, rec_ms=rec_ms)
+                         blocks=blocks, pieces=[(box.outline, t) for box, t, _s in pieces],
+                         det_ms=det_ms, rec_ms=rec_ms)
 
 
 class OcrWatcher(threading.Thread):
