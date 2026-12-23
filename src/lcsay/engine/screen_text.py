@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import time
+from typing import TYPE_CHECKING
 
 from ..i18n import tr
 from ._base import EngineBase
 from ._common import log
+
+if TYPE_CHECKING:
+    from ..ocr import OcrEngine
 
 
 class ScreenTextMixin(EngineBase):
@@ -71,6 +75,18 @@ class ScreenTextMixin(EngineBase):
         self._ocr_phase = "loaded"
         log.info("图像识别模型已加载：%d 个字符", len(charset))
         return {"ok": True, "charset": len(charset)}
+
+    def small_ocr(self, threads: int) -> OcrEngine:
+        """另开一份只用几个线程的识别（认名牌用）。模型没下载就报错。"""
+        from ..ocr import OcrEngine
+        from ..ocr_models import det_path, extract_charset, installed_packs, rec_path
+        from ..ocr_models import status as ocr_status
+
+        models = ocr_status()
+        if not models.get("installed"):
+            raise RuntimeError(self._missing_ocr("、".join(models.get("missing") or [])))
+        return OcrEngine(det_path(), rec_path(), extract_charset(), threads=threads,
+                         packs=installed_packs())
 
     def sync_ocr_packs(self) -> None:
         """把本机现有的语言包告诉识别引擎（下载完不用重新加载）。"""

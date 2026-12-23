@@ -111,6 +111,7 @@ class EngineBase:
     _spatial_shown: tuple[float, str] | None
     _names: NameWatch
     _name_failed: bool
+    _name_ocr: OcrEngine | None
     _spatial_vad: Any
     speaker_rms: float
     level: float
@@ -164,7 +165,7 @@ class EngineBase:
 
         def end_speaker(self) -> dict: ...
 
-        def load_ocr_models(self) -> dict: ...
+        def small_ocr(self, threads: int) -> OcrEngine: ...
 
         def ensure_local_model(self) -> None: ...
 

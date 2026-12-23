@@ -1,15 +1,13 @@
 """看 VRChat 画面里的名牌，认出「正在说话的是谁」。
 
-混音的左右声像说明声音在画面的哪个方向，每个人头上又有名牌。对方说话时隔一会儿截一张
-VRChat 窗口，把声音方向附近的文字读出来，和房间名单（VRChat 日志，见 `vrchat_log.py`）
-里的名字对，再按离声音方向多近打分。一句话里截到的几张一起投票，拿不准就不标。
-
-只有名单没有位置会乱认，只有位置没有名单会把世界里的招牌也认成人，所以两个都要。
+VRChat 会把正在说话的人的名牌边框点亮（好友黄色，其他人青色），不说话就灭。对方说话时
+隔一会儿截一张 VRChat 窗口，先按颜色找亮着的框，没有就不往下做；有就只把框里的字读出来，
+和房间名单（VRChat 日志，见 `vrchat_log.py`）里的名字对。同时亮着几块时按声音方向挑近的。
+一句话里截到的几张一起投票，拿不准就不标。
 
 局限：
-- 声像分不出前后。人在你背后说话时，画面正中间恰好有别人就会认错；
 - 名牌关掉了、被挡住、太远太小时读不到，就不标；
-- 几个人同时说话，声像是最响那个的；
+- 开着麦有杂音的人框会一直亮着：安静时看一眼记下来，之后降低他的分量；
 - VR 里看的是桌面上的镜像窗口，和头显里的视角不完全一样。
 
 截图只在内存里用一下，不存盘、不上传。
@@ -29,6 +27,8 @@ from typing import Any
 
 import numpy as np
 
+from .ocr import Box, _components
+
 log = logging.getLogger("vision.name")
 
 GAME = "VRChat.exe"
@@ -36,16 +36,24 @@ GAME = "VRChat.exe"
 VERTICAL_FOV = 60.0
 #: 声像 ±1 对应的方位角（度）：等功率声像里 ±1 是正左 / 正右
 PAN_TO_DEG = 90.0
-#: 只看声音方向左右各这么宽的一条（占画面宽度）：又快，小字也看得清
-STRIP = 0.24
-#: 名牌离声音方向多远就掉分（高斯的宽度，占画面宽度）
-SIGMA = 0.12
+#: 亮着的名牌离声音方向多远就掉分（高斯的宽度，占画面宽度）。框亮已经说明在说话，
+#: 方向只用来在几块里挑，所以放得比较宽
+SIGMA = 0.22
+#: 找亮框时先缩小这么多倍；框（缩小后）至少这么宽、这么高才读得清字；一张图最多读几块
+SHRINK, RING_W, RING_H, MAX_RINGS = 2, 50, 14, 3
+#: 读过的牌子记这么久
+KEEP_S = 8.0
+#: 名字上方和下方，至少这么大比例的列上有亮边，才算这块牌子亮着
+RING_COVER = 0.6
 #: 名字相似度下限（OCR 会读错字）
 MIN_MATCH = 0.7
-#: 平均每张图至少拿到这么多分，并且是第二名的这么多倍才认
-MIN_SCORE, MARGIN = 0.4, 1.6
+#: 有人亮着的那些图里平均至少拿到这么多分，并且是第二名的这么多倍才认；
+#: 有人亮着的图还要占到看过的这么大比例，免得别人咳一声就算他说的
+MIN_SCORE, MARGIN, MIN_SEEN = 0.4, 1.5, 0.3
 #: 开口这么久后截第一张；之后至少隔这么久，识别慢的机器隔得更久；一句最多截几张
-FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.8, 4.0, 6
+FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.6, 4.0, 15
+#: 安静这么久后再看一眼：没人说话还亮着的，是开着麦的杂音，之后这么久里他的分打折
+QUIET_S, NOISY_S, NOISY_WEIGHT = 0.8, 30.0, 0.35
 
 
 @dataclass(frozen=True)
@@ -66,7 +74,9 @@ def pan_to_x(pan: float, aspect: float = 16 / 9) -> float | None:
 
 
 def _norm(text: str) -> str:
-    folded = unicodedata.normalize("NFKC", text or "").casefold()
+    # 去掉字母上的附加符号：名字里爱用 Į、Ł 这类花字母，识别出来是普通字母
+    split = unicodedata.normalize("NFKD", (text or "").casefold().replace("ł", "l"))
+    folded = unicodedata.normalize("NFC", "".join(c for c in split if not unicodedata.combining(c)))
     return "".join(ch for ch in folded if ch.isalnum())
 
 
@@ -120,6 +130,81 @@ def tags_from_pieces(pieces: Sequence, left: int, width: int) -> list[Tag]:
     return tags
 
 
+def glow_mask(frame: np.ndarray) -> np.ndarray:
+    """名牌亮边的颜色（青 / 黄），缩小 `SHRINK` 倍的布尔图。`frame` 是 BGR。"""
+    small = frame[::SHRINK, ::SHRINK].astype(np.int16)
+    b, g, r = small[..., 0], small[..., 1], small[..., 2]
+    cyan = (g > 170) & (b > 180) & (b - r > 60) & (abs(g - b) < 45)
+    yellow = (r > 190) & (g > 135) & (r - b > 90) & (g - b > 50) & (r - g < 95)
+    return cyan | yellow
+
+
+def lit_boxes(mask: np.ndarray) -> list[Box]:
+    """亮边围出来的块（缩小后的坐标）。两块牌子叠着时会连成一块，由 `is_lit` 再分。"""
+    out = []
+    for runs in _components(mask):
+        left, right = min(s for _y, s, _e in runs), max(e for _y, _s, e in runs)
+        top, bottom = runs[0][0], runs[-1][0] + 1
+        wide, high = right - left, bottom - top
+        filled = sum(e - s for _y, s, e in runs) / max(1, wide * high)
+        if wide >= RING_W and high >= RING_H and 1.5 * high <= wide <= 6 * high and filled < 0.45:
+            out.append(Box(left, top, right, bottom))
+    return out
+
+
+def is_lit(mask: np.ndarray, text: Box) -> bool:
+    """这行名字的上面和下面是不是都有亮边（`text` 是缩小后的坐标）。"""
+    high = max(2, text.height)
+    above = mask[max(0, text.top - round(3.2 * high)):max(0, text.top), text.left:text.right]
+    below = mask[text.bottom:text.bottom + round(3.2 * high), text.left:text.right]
+    return all(side.size and float(side.any(axis=0).mean()) >= RING_COVER
+               for side in (above, below))
+
+
+class LitReader:
+    """把亮着的名牌里的字读出来；没有亮着的就不做识别。
+
+    同一块牌子（位置大小没怎么变）刚读过就直接用上次的字，只看它现在亮不亮。
+    """
+
+    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
+        self._clock = clock
+        self._seen: list[tuple[float, Box, list[Tag]]] = []     # (读的时刻, 框, 字和相对位置)
+
+    def read(self, engine: Any, frame: np.ndarray, want_x: float = 0.5) -> list[Tag]:
+        mask, width, now = glow_mask(frame), frame.shape[1], self._clock()
+        self._seen = [item for item in self._seen if now - item[0] < KEEP_S]
+        boxes = sorted(lit_boxes(mask), key=lambda b: abs((b.left + b.right) / 2 * SHRINK / width
+                                                          - want_x))
+        out: list[Tag] = []
+        for box in boxes[:MAX_RINGS]:
+            middle = (box.left + box.right) / 2 * SHRINK / width
+            known = next((tags for _at, old, tags in self._seen if _same_place(old, box)), None)
+            if known is None:
+                known = [Tag(tag.x - middle, tag.text)
+                         for tag in self._read_box(engine, frame, mask, box)]
+                if known:
+                    self._seen.append((now, box, known))
+            out += [Tag(middle + tag.x, tag.text) for tag in known]
+        return out
+
+    @staticmethod
+    def _read_box(engine: Any, frame: np.ndarray, mask: np.ndarray, box: Box) -> list[Tag]:
+        left, top = box.left * SHRINK, box.top * SHRINK
+        crop = frame[top:box.bottom * SHRINK, left:box.right * SHRINK]
+        lit = [(piece, text) for piece, text in engine.recognize(np.ascontiguousarray(crop)).pieces
+               if is_lit(mask, Box((piece.left + left) // SHRINK, (piece.top + top) // SHRINK,
+                                   (piece.right + left) // SHRINK, (piece.bottom + top) // SHRINK))]
+        return tags_from_pieces(lit, left, frame.shape[1])
+
+
+def _same_place(old: Box, new: Box) -> bool:
+    """还是那块牌子：大小差不多，挪动不超过自己宽度的一小截。"""
+    near = 0.15 * old.width
+    return (abs(old.width - new.width) <= near and abs(old.height - new.height) <= 0.25 * old.height
+            and abs(old.left - new.left) <= near and abs(old.top - new.top) <= near)
+
+
 def grab_game() -> np.ndarray | None:
     """VRChat 窗口现在的画面；没开、最小化、抓不到返回 None。"""
     from .audio_process import find_pid
@@ -136,6 +221,7 @@ class _Sentence:
 
     began: float | None = None
     shots: int = 0
+    lit: int = 0                                # 其中有几张有人亮着
     scores: dict[str, float] = field(default_factory=dict)
     closed: tuple[int, str] | None = None       # 说完了：（句号, 原文）
 
@@ -145,7 +231,9 @@ class _Sentence:
             return ""
         second = ranked[1][1] if len(ranked) > 1 else 0.0
         name, total = ranked[0]
-        return name if total >= MIN_SCORE * self.shots and total >= MARGIN * second else ""
+        sure = (self.lit >= MIN_SEEN * self.shots and total >= MIN_SCORE * self.lit
+                and total >= MARGIN * second)
+        return name if sure else ""
 
 
 class NameWatch:
@@ -161,6 +249,7 @@ class NameWatch:
                  clock: Callable[[], float] = time.monotonic) -> None:
         self._engine, self._roster, self._emit = engine, roster, emit
         self._grab, self._clock = grab, clock
+        self._reader = LitReader(clock)
         self._lock = threading.Lock()
         self.reset()
 
@@ -170,20 +259,32 @@ class NameWatch:
             self._working: _Sentence | None = None
             self._next = 0.0
             self._pan = 0.0
+            self._voice_at: float | None = None     # 上次有人说话；安静时看过一眼后清空
+            self._noisy: dict[str, float] = {}      # 没人说话也亮着的人 -> 算到什么时候
 
     def hear(self, pan: float) -> None:
         """这会儿有人在说话，声音在 `pan` 方向。"""
         with self._lock:
             now, sentence = self._clock(), self._now
-            self._pan = pan
+            self._pan, self._voice_at = pan, now
             if sentence.began is None:
                 sentence.began = now
             if (self._working is not None or now < self._next
-                    or now - sentence.began < FIRST_S or sentence.shots >= MAX_SHOTS
-                    or (sentence.shots >= 2 and sentence.winner())):
+                    or now - sentence.began < FIRST_S or sentence.shots >= MAX_SHOTS):
                 return
             self._working = sentence
         threading.Thread(target=self._look, args=(sentence,), name="name-tags",
+                         daemon=True).start()
+
+    def quiet(self) -> None:
+        """这会儿没人说话。安静够久就看一眼谁的框还亮着。"""
+        with self._lock:
+            if (self._voice_at is None or self._working is not None
+                    or self._clock() - self._voice_at < QUIET_S):
+                return
+            self._voice_at = None
+            idle = self._working = _Sentence()
+        threading.Thread(target=self._look, args=(idle, True), name="name-tags",
                          daemon=True).start()
 
     def finish(self, line: int, src: str) -> None:
@@ -195,7 +296,7 @@ class NameWatch:
         if not waiting:
             self._report(sentence)
 
-    def _look(self, sentence: _Sentence) -> None:
+    def _look(self, sentence: _Sentence, idle: bool = False) -> None:
         began = self._clock()
         found: dict[str, float] | None = None
         try:
@@ -208,9 +309,16 @@ class NameWatch:
             self._working = None
             now = self._clock()
             self._next = max(began + EVERY_S, now + REST * (now - began))
+            if idle:
+                if found is not None:
+                    self._noisy = dict.fromkeys(found, now + NOISY_S)
+                return
             if found is not None:
                 sentence.shots += 1
+                sentence.lit += bool(found)
                 for name, score in found.items():
+                    if self._noisy.get(name, 0.0) > now:
+                        score *= NOISY_WEIGHT
                     sentence.scores[name] = sentence.scores.get(name, 0.0) + score
         self._report(sentence)
 
@@ -239,6 +347,4 @@ class NameWatch:
         want = pan_to_x(self._pan, width / height)
         if want is None:
             return None
-        left, right = max(0, int((want - STRIP) * width)), min(width, int((want + STRIP) * width))
-        result = engine.recognize(np.ascontiguousarray(frame[:, left:right]))
-        return score_names(tags_from_pieces(result.pieces, left, width), roster, want)
+        return score_names(self._reader.read(engine, frame, want), roster, want)

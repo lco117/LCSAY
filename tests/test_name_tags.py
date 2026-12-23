@@ -8,8 +8,11 @@ from lcsay.ocr import Box, OcrResult
 from lcsay.pin_model import Row
 from lcsay.ui.pin_window import PinFeed
 from lcsay.vision_name import (
+    LitReader,
     NameWatch,
     Tag,
+    glow_mask,
+    lit_boxes,
     pan_to_x,
     score_names,
     similarity,
@@ -36,7 +39,7 @@ def test_similarity_is_strict_about_short_and_partial_names():
 def test_position_picks_between_people():
     roster = ["Alice", "Bobby"]
     tags = [Tag(0.4, "Alice"), Tag(0.6, "Bobby"), Tag(0.62, "EXIT")]
-    left, right = score_names(tags, roster, 0.41), score_names(tags, roster, 0.6)
+    left, right = score_names(tags, roster, 0.3), score_names(tags, roster, 0.7)
     assert left["Alice"] > 2 * left.get("Bobby", 0) and right["Bobby"] > 2 * right.get("Alice", 0)
     assert score_names([Tag(0.5, "EXIT")], roster, 0.5) == {}
     assert score_names([Tag(0.9, "Alice")], roster, 0.2) == {}
@@ -50,25 +53,52 @@ def test_neighbouring_tags_stay_apart_and_split_names_join():
 
 
 class _Reader:
-    """假识别：画面 1600 宽，名牌放在指定的绝对横坐标。"""
+    """假识别：牌子底色的数值就是第几个人；字在正中间。"""
 
-    def __init__(self, *people):
-        self.people, self.left = people, 0
+    def __init__(self, *names):
+        self.names, self.reads = names, 0
 
-    def recognize(self, strip):
-        left = int(strip[0, 0, 0]) * 10             # 画面第一行写着自己的横坐标 / 10
-        out = [(Box(x - 40 - left, 0, x + 40 - left, 20), name) for x, name in self.people
-               if 0 <= x - left < strip.shape[1]]
-        return OcrResult(text="", pieces=out)
+    def recognize(self, crop):
+        self.reads += 1
+        high, wide = crop.shape[:2]
+        who = int(crop[high // 2, wide // 2, 0])
+        box = Box(wide // 4, high * 2 // 5, wide * 3 // 4, high * 3 // 5)
+        return OcrResult(text="", pieces=[(box, self.names[who])] if who < len(self.names) else [])
 
 
-def _frame():
-    frame = np.zeros((900, 1600, 3), dtype=np.uint8)
-    frame[0, :, 0] = np.arange(1600) // 10
+CYAN, YELLOW = (240, 235, 120), (40, 190, 240)          # BGR
+
+
+def _frame(*plates):
+    """`plates`：(中心横坐标, 第几个人, 边框颜色或 None)。"""
+    frame = np.full((900, 1600, 3), 90, dtype=np.uint8)
+    for x, who, color in plates:
+        frame[200:300, x - 140:x + 140] = color or (30, 30, 30)
+        frame[204:296, x - 136:x + 136] = who
     return frame
 
 
-def _watch(reader, roster=("Alice", "Bobby"), grab=_frame):
+def test_only_lit_tags_are_read_and_a_known_tag_is_not_read_twice():
+    reader, now = _Reader("Alice", "Bobby"), [0.0]
+    lit = LitReader(lambda: now[0])
+    assert lit.read(reader, _frame((500, 0, None), (1100, 1, None))) == [] and reader.reads == 0
+    tags = lit.read(reader, _frame((500, 0, None), (1100, 1, YELLOW)))
+    assert [tag.text for tag in tags] == ["Bobby"] and abs(tags[0].x - 1100 / 1600) < 0.01
+    tags = lit.read(reader, _frame((500, 0, None), (1110, 1, CYAN)))     # 挪了一点：用刚才的字
+    assert [tag.text for tag in tags] == ["Bobby"] and reader.reads == 1
+    assert lit.read(reader, _frame((1110, 1, None))) == []               # 灭了就不算
+    now[0] += 60
+    lit.read(reader, _frame((1110, 1, CYAN)))
+    assert reader.reads == 2
+
+
+def test_a_solid_patch_of_the_same_color_is_not_a_tag():
+    frame = np.full((900, 1600, 3), 90, dtype=np.uint8)
+    frame[100:400, 200:900] = CYAN
+    assert lit_boxes(glow_mask(frame)) == []
+
+
+def _watch(reader, grab, roster=("Alice", "Bobby")):
     now, out, done = [0.0], [], threading.Event()
 
     def emit(name, data):
@@ -81,7 +111,10 @@ def _watch(reader, roster=("Alice", "Bobby"), grab=_frame):
     def say(pan, seconds):
         end = now[0] + seconds
         while now[0] < end:
-            watch.hear(pan)
+            if pan is None:
+                watch.quiet()
+            else:
+                watch.hear(pan)
             for thread in threading.enumerate():
                 if thread.name == "name-tags":
                     thread.join(5)
@@ -91,7 +124,8 @@ def _watch(reader, roster=("Alice", "Bobby"), grab=_frame):
 
 
 def test_a_sentence_gets_the_person_the_voice_comes_from():
-    watch, say, out = _watch(_Reader((800, "Alice"), (1300, "Bobby")))
+    watch, say, out = _watch(_Reader("Alice", "Bobby"),
+                             lambda: _frame((800, 0, CYAN), (1300, 1, CYAN)))
     say(0.0, 2)
     assert out[0] == {"name": "Alice", "line": 0, "src": "", "final": False}
     watch.finish(7, "你好")
@@ -102,15 +136,30 @@ def test_a_sentence_gets_the_person_the_voice_comes_from():
 
 
 def test_between_two_people_nobody_is_named():
-    watch, say, out = _watch(_Reader((700, "Alice"), (900, "Bobby")))
+    watch, say, out = _watch(_Reader("Alice", "Bobby"),
+                             lambda: _frame((640, 0, CYAN), (960, 1, CYAN)))
     say(0.0, 3)
     watch.finish(1, "谁")
     assert [d["name"] for d in out] == [""]
 
 
+def test_an_open_mic_that_glows_in_silence_counts_less():
+    plates = [(640, 0, CYAN), (960, 1, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    say(0.0, 1)
+    watch.finish(1, "甲")
+    assert out[-1]["name"] == ""
+    plates[1] = (960, 1, None)                      # 安静下来：只有 Alice 还亮着
+    say(None, 2)
+    plates[1] = (960, 1, CYAN)
+    say(0.0, 1)
+    watch.finish(2, "乙")
+    assert out[-1]["name"] == "Bobby"
+
+
 def test_no_roster_or_no_window_never_looks():
-    for roster, grab in (((), _frame), (("Alice",), lambda: None)):
-        watch, say, out = _watch(_Reader((800, "Alice")), roster, grab)
+    for roster, grab in (((), lambda: _frame((800, 0, CYAN))), (("Alice",), lambda: None)):
+        watch, say, out = _watch(_Reader("Alice"), grab, roster)
         say(0.0, 2)
         watch.finish(1, "x")
         assert out == []
@@ -121,10 +170,10 @@ def test_result_waits_for_the_shot_in_progress():
 
     def slow():
         gate.wait(5)
-        return _frame()
+        return _frame((800, 0, CYAN))
 
     now, out, done = [0.0], [], threading.Event()
-    watch = NameWatch(lambda: _Reader((800, "Alice")), lambda: ("Alice",),
+    watch = NameWatch(lambda: _Reader("Alice"), lambda: ("Alice",),
                       lambda _n, d: (out.append(d), done.set()), slow, lambda: now[0])
     watch.hear(0.0)
     now[0] = 0.5

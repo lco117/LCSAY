@@ -319,7 +319,7 @@ class SpeakerPage(Page):
         form.spin("spatial_far_db", "「远」的电平线", -90, -10, 2, unit="dB")
         form.spin("spatial_near_db", "「近」的电平线", -80, 0, 2, unit="dB")
         form.check("spatial_read_name", "看名牌标出是谁在说话（试验）")
-        form.hint("对方说话时隔一会儿截一张 VRChat 窗口，读出声音方向上的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。人在你背后时可能认错。截图不保存、不上传。")  # noqa: E501
+        form.hint("VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。")  # noqa: E501
         self.subtitle_rows = form.widgets_since(start)
 
     def _show_view_rows(self) -> None:

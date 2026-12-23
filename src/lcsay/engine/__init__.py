@@ -225,6 +225,7 @@ class Engine(
         self._names = NameWatch(self._name_engine, lambda: self.journal.roster.room().players,
                                 self.emit)
         self._name_failed = False
+        self._name_ocr = None
         self._spatial_vad: Any = None            # SileroVadModel；False = 模型打不开
         self._spatial_at = 0.0                  # 上一次发实时方位的时刻
         self._spatial_shown = None              # 上一次发的 (声像, 远近)

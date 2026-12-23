@@ -100,6 +100,8 @@ class SpeakerMixin(EngineBase):
             self._spatial_shown = None
             self._names.reset()
             self._name_failed = False
+            if not s.spatial_read_name:
+                self._name_ocr = None
             stream.spatial = self._spatial          # 下混之前量左右声道（没开方位也量，几乎不花钱）
             stream.start()
         except Exception as exc:  # noqa: BLE001
@@ -232,8 +234,11 @@ class SpeakerMixin(EngineBase):
         if mark or names:
             self._spatial.commit(self._spatial_voiced(chunk))
             info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
-            if names and info is not None:
-                self._names.hear(info.pan)
+            if names:
+                if info is not None:
+                    self._names.hear(info.pan)
+                else:
+                    self._names.quiet()
             now = time.monotonic()
             shown = self._spatial_shown
             # 一动就发（每 64 毫秒看一次）；没动也隔一会儿补一次，新出来的一行才有位置
@@ -315,14 +320,17 @@ class SpeakerMixin(EngineBase):
                                       "final": True})
 
     def _name_engine(self) -> Any:
-        """认名牌用的图像识别：第一次用时加载；没下载就说一声，这次开着期间不再试。"""
-        if self._ocr_engine is None and not self._name_failed:
-            result = self.load_ocr_models()
-            if not result.get("ok"):
+        """认名牌用的图像识别：第一次用时加载；没下载就说一声，这次开着期间不再试。
+
+        和屏幕翻译的分开一份、只用两个线程：游戏正在跑，慢一点没关系，别抢它的 CPU。
+        """
+        if self._name_ocr is None and not self._name_failed:
+            try:
+                self._name_ocr = self.small_ocr(threads=2)
+            except Exception as exc:  # noqa: BLE001
                 self._name_failed = True
-                self.emit("error", {"message": str(result.get("error") or ""),
-                                    "channel": "speaker"})
-        return self._ocr_engine
+                self.emit("error", {"message": str(exc), "channel": "speaker"})
+        return self._name_ocr
 
     def _start_live_speaker(self, s: Any, rolling: Any) -> None:
         """边说边认人：开了说话人识别、字幕又在滚动时，先猜是谁、盯着中途换人。"""
