@@ -103,8 +103,23 @@ def _width(font: QFont, text: str) -> float:
     return QFontMetricsF(font).horizontalAdvance(text)
 
 
+#: 最近折过的行。一次更新里同一段字要折三遍（量高度、记上限、排位置），折行又最费时间
+_wrapped: dict[tuple[str, str, float], list[tuple[str, int]]] = {}
+WRAP_KEEP = 200
+
+
 def _wrap(text: str, font: QFont, width: float) -> list[tuple[str, int]]:
     """折行；每行带上它在原文里的起点（用来分出「确定 / 还在猜」两段）。"""
+    key = (text, font.key(), width)
+    lines = _wrapped.get(key)
+    if lines is None:
+        if len(_wrapped) >= WRAP_KEEP:
+            _wrapped.clear()
+        lines = _wrapped[key] = _break_lines(text, font, width)
+    return lines
+
+
+def _break_lines(text: str, font: QFont, width: float) -> list[tuple[str, int]]:
     layout = QTextLayout(text.replace("\n", " "), font)
     option = QTextOption()
     option.setWrapMode(QTextOption.WrapMode.WrapAtWordBoundaryOrAnywhere)
