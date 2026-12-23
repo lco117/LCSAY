@@ -134,7 +134,7 @@ def grab_game() -> np.ndarray | None:
 class _Sentence:
     """一句话里截到的几张图加起来的分。"""
 
-    began: float = 0.0
+    began: float | None = None
     shots: int = 0
     scores: dict[str, float] = field(default_factory=dict)
     closed: tuple[int, str] | None = None       # 说完了：（句号, 原文）
@@ -176,7 +176,7 @@ class NameWatch:
         with self._lock:
             now, sentence = self._clock(), self._now
             self._pan = pan
-            if not sentence.began:
+            if sentence.began is None:
                 sentence.began = now
             if (self._working is not None or now < self._next
                     or now - sentence.began < FIRST_S or sentence.shots >= MAX_SHOTS
