@@ -45,6 +45,14 @@ def test_position_picks_between_people():
     assert score_names([Tag(0.9, "Alice")], roster, 0.2) == {}
 
 
+def test_the_only_lit_tag_may_be_further_off():
+    """只有一块亮着时方向放宽；旁边还有别人亮着就要更准。"""
+    alone = score_names([Tag(0.7, "Alice")], ["Alice", "Bobby"], 0.5)
+    crowd = score_names([Tag(0.7, "Alice"), Tag(0.9, "Bobby")], ["Alice", "Bobby"], 0.5)
+    assert alone["Alice"] > 0.4 > crowd["Alice"]
+    assert score_names([Tag(0.7, "Alice")], ["Alice"], 0.5, {"Alice"})["Alice"] < 0.05
+
+
 def test_neighbouring_tags_stay_apart_and_split_names_join():
     tags = tags_from_pieces([(Box(100, 0, 200, 20), "Alice"), (Box(400, 0, 500, 20), "Bobby"),
                              (Box(505, 0, 560, 20), "Fox")], 0, 1000)
@@ -186,6 +194,15 @@ def test_an_open_mic_that_glows_in_silence_counts_less():
     say(0.0, 1)
     watch.finish(2, "乙")
     assert out[-1]["name"] == "Bobby"
+
+
+def test_a_short_pause_does_not_count_as_an_open_mic():
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((640, 0, CYAN)))
+    say(0.0, 1)
+    say(None, 1.2)                                  # 停一下，牌子还没灭
+    say(0.0, 1)
+    watch.finish(1, "甲")
+    assert out[-1]["name"] == "Alice"
 
 
 def test_someone_with_an_open_mic_is_still_named_when_the_voice_comes_from_him():

@@ -41,8 +41,12 @@ PAN_TO_DEG = 90.0
 #: 亮着的名牌离声音方向多远就掉分（高斯的宽度，占画面宽度）。实录里只有一块牌子亮着时，
 #: 三分之二的时候离声音方向不到 0.12
 SIGMA = 0.16
+#: 只有一块牌子亮着：没有别人可混，方向差得远一点也算他说的
+SIGMA_ALONE = 0.22
 #: 裁下来的牌子最长边缩到这么多像素再找字：牌子里字就几个，再大只是更慢
 DETECT_SIDE = 384
+#: 同一块牌子上读出的几块字（图标、等级、拆开的名字）横向相差不到这么多
+SAME_PLATE = 0.06
 #: 不说话时牌子也亮着的人（开着麦有杂音）：框亮说明不了什么，要声音方向正对着他才算
 SIGMA_NOISY = 0.09
 #: 找亮框时先缩小这么多倍；框（缩小后）至少这么宽、这么高才读得清字；一张图最多读几块
@@ -64,7 +68,8 @@ SETTLED_SHOTS, SETTLED_S = 3, 2.0
 TRUST_LINES, RECHECK_S = 2, 20.0
 #: 有信得过的声音时，先等声纹认这么久（它要听满 1.2 秒），认出来就不用看画面
 WAIT_VOICE_S = 1.6
-#: 安静这么久后再看一眼：没人说话还亮着的，是开着麦的杂音，记他这么久
+#: 安静这么久后看一眼，有人亮着就再等这么久看第二眼：两眼都亮的是开着麦有杂音，记他这么久。
+#: 只看一眼不行，话说到一半停一下，牌子还没灭
 QUIET_S, NOISY_S = 0.8, 30.0
 
 
@@ -114,9 +119,12 @@ def score_names(tags: Sequence[Tag], roster: Sequence[str], want_x: float,
     """这一张图里，名单上的人各得几分：名字越像、离声音方向越近越高。
     `noisy` 里的人不说话时牌子也亮着，方向要对得更准。"""
     out: dict[str, float] = {}
+    alone = max((tag.x for tag in tags), default=0.0) - min((tag.x for tag in tags),
+                                                            default=0.0) < SAME_PLATE
     for tag in tags:
         apart = tag.x - want_x
-        near, exact = (math.exp(-(apart / wide) ** 2) for wide in (SIGMA, SIGMA_NOISY))
+        near, exact = (math.exp(-(apart / wide) ** 2)
+                       for wide in (SIGMA_ALONE if alone else SIGMA, SIGMA_NOISY))
         if near < 0.02:
             continue
         pieces = {tag.text, *tag.text.split()}
@@ -324,6 +332,7 @@ class NameWatch:
             self._pan = 0.0
             self._voice_at: float | None = None     # 上次有人说话；安静时看过一眼后清空
             self._noisy: dict[str, float] = {}      # 没人说话也亮着的人 -> 算到什么时候
+            self._glowing: set[str] = set()         # 这次安静下来，看第一眼时还亮着的人
 
     def close(self) -> None:
         """不听了：等正在看的那一眼看完，放掉画面占的内存。"""
@@ -337,6 +346,7 @@ class NameWatch:
         with self._lock:
             now, sentence = self._clock(), self._now
             self._pan, self._voice_at = pan, now
+            self._glowing = set()
             if sentence.began is None:
                 sentence.began = now
             if (self._working is not None or now < self._next or sentence.shots >= MAX_SHOTS
@@ -423,8 +433,12 @@ class NameWatch:
             self._next = max(began + every, now + REST * (now - began))
             self.looks += 1
             if idle:
-                if found is not None:
-                    self._noisy = dict.fromkeys(found, now + NOISY_S)
+                if found is None or self._voice_at is not None:
+                    return                      # 没看成，或者看的时候又有人开口了
+                if found and not self._glowing:
+                    self._glowing, self._voice_at = set(found), now         # 过会儿再看一眼
+                else:
+                    self._noisy = dict.fromkeys(self._glowing & set(found), now + NOISY_S)
                 return
             if found is not None:
                 sentence.shots += 1
