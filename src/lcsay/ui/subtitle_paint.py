@@ -44,6 +44,7 @@ class Entry:
     key: int = field(default=0, compare=False)
     live: bool = field(default=False, compare=False)
     spatial: str = ""          # 声音方位的箭头，排在说话人前面
+    place: float | None = None  # 按声音方位摆：-1 屏幕最左 … +1 最右；None = 照样式对齐
 
 
 @dataclass(frozen=True)
@@ -84,6 +85,7 @@ class _Block:
     tall: float
     key: int = 0
     live: bool = False
+    place: float | None = None
 
 
 def _font(pixels: int, family: str) -> QFont:
@@ -164,7 +166,7 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
             tall = max(tall, floors[entry.key][0])
             text_w = max(text_w, floors[entry.key][1])
         blocks.append(_Block(head, head_w, rows, text_w, head_w + text_w + 2 * PAD_X, tall,
-                             entry.key, entry.live))
+                             entry.key, entry.live, entry.place))
     return blocks
 
 
@@ -223,13 +225,22 @@ def _paint_text(painter: QPainter, x: float, baseline: float, text: str, font: Q
 
 
 def layout(entries: list[Entry], width: int, bottom: float, style: SubtitleStyle,
-           floors: dict[int, tuple[float, float]] | None = None) -> list[tuple[_Block, QRectF]]:
-    """每一块和它的位置，顺序同 `entries`；贴着 `bottom` 往上排。"""
+           floors: dict[int, tuple[float, float]] | None = None,
+           field: tuple[float, float] | None = None) -> list[tuple[_Block, QRectF]]:
+    """每一块和它的位置，顺序同 `entries`；贴着 `bottom` 往上排。
+
+    `field`：整块屏幕的左右边在哪（坐标同 0..width），按声音方位摆的句子在这个范围里挪，
+    整块留在屏幕内。
+    """
     out = []
     y = bottom
     for block in reversed(_blocks(entries, width, style, floors)):
         y -= block.tall
         left = SIDE if style.align == "left" else (width - block.wide) / 2
+        if block.place is not None:
+            low, high = field or (0.0, float(width))
+            center = low + (block.place + 1) / 2 * (high - low)
+            left = max(low + SIDE, min(high - SIDE - block.wide, center - block.wide / 2))
         out.append((block, QRectF(left, y, block.wide, block.tall)))
         y -= GAP
     return out[::-1]

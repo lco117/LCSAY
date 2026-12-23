@@ -33,6 +33,11 @@ FAR_DB = -46.0
 CENTER_BAND = 0.12
 #: 定稿的方位看最后这么多秒人声；实时箭头只看最近这么一点，好跟手
 WINDOW_S, LIVE_S = 1.0, 0.25
+#: 声像到这么偏就算在画面边上：VRChat 实录里，说话人站在画面右边缘时量到 0.47，
+#: 完全在侧面时 0.55～0.7，再偏也只能贴着屏幕边
+EDGE_PAN = 0.55
+#: 声像变化小于这个不挪字幕，免得站着不动的人字幕也来回晃
+PAN_STEP = 0.04
 #: 一句里人声够这么多秒了，才可能实时标成「远」
 FAR_AFTER_S = 0.4
 
@@ -69,6 +74,11 @@ def classify(level_db: float, near_db: float = NEAR_DB, far_db: float = FAR_DB) 
     if level_db <= far_db:
         return FAR
     return MID
+
+
+def screen_place(pan: float) -> float:
+    """声像 → 字幕在屏幕上的横向位置：-1 最左、0 正中、+1 最右。"""
+    return max(-1.0, min(1.0, pan / EDGE_PAN))
 
 
 def arrow(pan: float | None, dist: str = "") -> str:

@@ -154,3 +154,33 @@ def test_subtitle_arrow_follows_the_live_line():
         marks.append(store.entries(True, 3, 6.0, show_spatial=True)[-1].spatial)
     assert marks == ["◀◀", "▶▶"]
     assert store.entries(True, 3, 6.0)[-1].spatial == ""
+
+
+def test_subtitles_sit_where_the_voice_is(qtbot):
+    from PySide6.QtCore import QPoint
+    from PySide6.QtGui import QGuiApplication
+
+    from lcsay.ui.subtitle import SubtitleStore, SubtitleWindow
+    from lcsay.ui.subtitle_paint import SubtitleStyle
+
+    area = QGuiApplication.primaryScreen().availableGeometry()
+    store = SubtitleStore()
+    store.feed.update_caption("你好", "")
+    window = SubtitleWindow(QPoint(area.center().x(), area.bottom() - 50), locked=True)
+    qtbot.addWidget(window)
+
+    def center(pan):
+        store.feed.set_spatial(pan, NEAR)
+        entries = store.entries(True, 3, 6.0, by_place=True)
+        assert entries[-1].spatial == ""                # 摆了位置就不再画箭头
+        window.render_entries(entries, SubtitleStyle(), 55, spread=True)
+        while window.motion.step(0.05):                 # 滑到位
+            pass
+        rect = window.shown_rects()[-1]
+        assert rect.left() >= 0 and rect.right() <= window.width()      # 不出屏幕
+        return rect.center().x() / window.width()
+
+    assert window.width() != 0 and center(-0.5) < 0.2
+    assert abs(center(0.0) - 0.5) < 0.02
+    assert center(0.5) > 0.8 and center(0.9) > 0.85
+    assert window.geometry().left() == area.left() and window.width() == area.width()

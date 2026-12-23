@@ -698,7 +698,7 @@ class Settings:
     speaker_vad_silence_ms: int = 200
     # 扬声器通道的音量阈值：低于它的声音当静音（挡背景音乐、底噪）。-100 = 不过滤，同麦克风。
     speaker_gate_db: int = -100
-    # 空间音频：VRChat 的混音带左右声像和距离衰减。开了之后字幕前面标出声音在哪边（◀ ▶），
+    # 空间音频：VRChat 的混音带左右声像和距离衰减。开了之后字幕跟着声音左右挪（VR 里仍画 ◀ ▶），
     # 远处的声音可以直接不识别；读名字是再往前一步（对着屏幕认说话人的名牌，见 vision_name.py）
     spatial_mark: bool = False
     spatial_far_skip: bool = False         # 声音太远（电平低于「远」线）就不识别
