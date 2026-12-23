@@ -114,6 +114,7 @@ class PeopleList(QWidget):
         if self.samples_open:
             self._box = self._sample_box(self.current, prints)
             self.column.addWidget(self._box)
+            self._box.show()            # 不等下一轮事件：点完当场就在
 
     def _sample_box(self, pid: int, prints: list[dict]) -> QWidget:
         box = QWidget(self)
