@@ -126,7 +126,7 @@ def test_mix_stream_hears_every_chosen_program(monkeypatch):
     monkeypatch.setattr(audio_process, "supported", lambda: True)
     pids, attached, chunks = {"a.exe": 1, "b.exe": 2}, set(), []
 
-    def capturer(pid, on_pcm, stop, _alive):
+    def capturer(pid, on_pcm, stop, _alive, _measure):
         attached.add(pid)
         on_pcm(np.ones(48000, dtype=np.float32) * 0.1)
         stop.wait(3)
