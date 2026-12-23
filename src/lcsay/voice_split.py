@@ -2,9 +2,10 @@
 
 VRChat 给每个人的声音做了 3D 定位，同一个人的声音在左右两路里的大小和先后都有固定差别。
 两个人站在不同方向时，每个频率上都能解出一个 2×2 的矩阵把两路声音拆成两个人（定音盲分离，
-AuxIVA）：不用事先知道谁在哪边，靠「同一个人的各个频率一起响、一起停」自己找出来。
+AuxIVA）：先按左右音量的比粗估两个方向当起点，再靠「同一个人的各个频率一起响、一起停」收准。
+不给起点的话，几轮下来还没收敛，有时拆完比不拆还糟。
 
-- 只在一句定稿、又确实有人抢话时才做：4 秒音频约 30 毫秒，10 秒约 140 毫秒。
+- 只在一句定稿、又确实有人抢话时才做：4 秒音频约 20 毫秒。
 - 两路声音最多拆成两个人；第三个人会混进其中一路。
 - 两人几乎在同一方向时帮助不大，方向差得越开越准。
 
@@ -27,14 +28,21 @@ KEEP_S = 40.0
 BLOCK = 1024
 #: 一句里至少这么大比例能找到左右两路，才拆
 MIN_FOUND = 0.8
-FFT, HOP = 1024, 512
-ROUNDS = 12
+FFT, HOP = 768, 384
+ROUNDS = 8
 #: 只在这个频段里拆（Hz）；再往上对听清字没有帮助
 LOW_HZ, HIGH_HZ = 100.0, 7000.0
+#: 估出来的两个方向至少隔这么开，不然倒不出起点
+MIN_APART = 0.04
 #: 拆完以后，每个时刻每个频率里不属于这个人的部分最多压到这么小
 FLOOR = 0.1
 #: 两路里弱的那路比强的低这么多，就当没有第二个人
 MIN_RATIO = 0.06
+#: 两半的音量起伏这么像、或者方向差这么小，就是一个人被劈成了两半。实录里叠着说的两个人，
+#: 起伏的相关系数 95% 在 0.25 以下；一个人劈开的多在 0.3～0.7
+SAME_RHYTHM, SAME_PLACE = 0.35, 0.08
+#: 看音量起伏时一格多长（25 毫秒）
+RHYTHM = SAMPLE_RATE // 40
 
 
 class StereoTap:
@@ -119,13 +127,44 @@ class Voice:
     audio: np.ndarray
 
 
+def _directions(x0: np.ndarray, x1: np.ndarray) -> tuple[float, float]:
+    """左右两路的频谱 → 两个人大概在哪（声像，左边的在前）。
+
+    说话时每个时刻每个频率多半只有一个人在响，那一点的左右音量比就是他的方向：统计出来分两堆。
+    """
+    left, right = np.abs(x0), np.abs(x1)
+    pan = (right - left) / (left + right + 1e-9)
+    power = left ** 2 + right ** 2
+    weight = np.sqrt(power / (power.sum(axis=1, keepdims=True) + 1e-9))     # 各频率一样重
+    heard = np.abs(pan) < 0.95                  # 只有一边有声的是底噪
+    count, edges = np.histogram(pan[heard], 80, (-1.0, 1.0), weights=weight[heard])
+    total = float(count.sum())
+    if total <= 0:
+        return -MIN_APART / 2, MIN_APART / 2
+    at = (edges[1:] + edges[:-1]) / 2
+    share = np.cumsum(count) / total
+    low, high = (float(at[min(at.size - 1, int(np.searchsorted(share, q)))]) for q in (0.2, 0.8))
+    for _ in range(12):
+        mine = np.abs(at - low) < np.abs(at - high)
+        low, high = (float((at * count)[part].sum() / (count[part].sum() + 1e-9))
+                     for part in (mine, ~mine))
+    if high - low < MIN_APART:
+        middle = (low + high) / 2
+        low, high = middle - MIN_APART / 2, middle + MIN_APART / 2
+    return low, high
+
+
 def _unmix(x0: np.ndarray, x1: np.ndarray) -> np.ndarray:
     """左右两路的频谱（频率, 帧）→ 每个频率的 2×2 拆分矩阵（人, 耳, 频率），已取共轭。"""
     bins, frames = x0.shape
     p00, p11, p01 = np.abs(x0) ** 2, np.abs(x1) ** 2, x0 * x1.conj()
     tiny = 1e-9
     w = np.zeros((2, 2, bins), dtype=np.complex64)
-    w[0, 0] = w[1, 1] = 1.0
+    low, high = _directions(x0, x1)
+    # 声像 p 的人在左右耳里各是 1-p、1+p：把这两个人的混合矩阵倒过来就是起点
+    span = 2.0 * (high - low)
+    w[0, 0], w[0, 1] = (1.0 + high) / span, -(1.0 - high) / span
+    w[1, 0], w[1, 1] = -(1.0 + low) / span, (1.0 - low) / span
     for _ in range(ROUNDS):
         for one in (0, 1):
             y = w[one, 0].conj()[:, None] * x0 + w[one, 1].conj()[:, None] * x1
@@ -142,6 +181,15 @@ def _unmix(x0: np.ndarray, x1: np.ndarray) -> np.ndarray:
             norm = np.sqrt(np.maximum(power, 1e-20))
             w[one, 0], w[one, 1] = u0 / norm, u1 / norm
     return w.conj()
+
+
+def _one_person(a: Voice, b: Voice) -> bool:
+    """拆出来的两半其实是同一个人：几乎在一个方向，或者一起响一起停。"""
+    if abs(a.pan - b.pan) < SAME_PLACE:
+        return True
+    size = len(a.audio) // RHYTHM * RHYTHM
+    beat = [np.sqrt((voice.audio[:size].reshape(-1, RHYTHM) ** 2).mean(axis=1)) for voice in (a, b)]
+    return float(np.corrcoef(*beat)[0, 1]) > SAME_RHYTHM
 
 
 def split_voices(stereo: np.ndarray) -> list[Voice]:
@@ -180,6 +228,6 @@ def split_voices(stereo: np.ndarray) -> list[Voice]:
             wave[i * HOP:i * HOP + FFT] += piece
         voices.append(Voice((rrms - lrms) / (rrms + lrms + 1e-9), wave[FFT:FFT + size]))
     loud = [float(np.sqrt(np.mean(voice.audio ** 2))) for voice in voices]
-    if min(loud) < MIN_RATIO * max(loud):
+    if min(loud) < MIN_RATIO * max(loud) or _one_person(*voices):
         return []
     return sorted(voices, key=lambda voice: voice.pan)

@@ -45,6 +45,21 @@ def test_two_directions_come_apart():
         assert _like(voice.audio, other) < 0.3
 
 
+def test_one_person_is_not_cut_in_half():
+    alone = _placed(_speech(1), -0.3, 4)
+    echo = _placed(np.roll(_speech(1), 200) * 0.6, 0.3, -4)     # 墙上弹回来的，方向不同
+    noise = np.random.default_rng(5).standard_normal(alone.shape).astype(np.float32) * 1e-4
+    assert split_voices(alone + noise) == []
+    assert split_voices(alone + echo + noise) == []
+
+
+def test_two_quiet_directions_far_from_the_middle_come_apart():
+    """两个人都在同一侧：不先估方向，几轮之内拆不开。"""
+    near, far = _speech(3), _speech(4)
+    voices = split_voices(_placed(near, 0.15, 2) + _placed(far, 0.6, -3) * 0.5)
+    assert len(voices) == 2 and 0 < voices[0].pan < voices[1].pan
+
+
 def test_too_short_or_silent_is_left_alone():
     assert split_voices(np.zeros((4000, 2), np.float32)) == []
     assert split_voices(np.zeros((RATE * 2, 2), np.float32)) == []
