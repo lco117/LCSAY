@@ -306,10 +306,11 @@ def test_missing_speaker_model_is_downloaded_when_needed(page, qtbot, monkeypatc
     assert len(asked) == 1
 
 
-def test_voice_samples_are_collapsed_until_clicked(page):
+def test_voice_samples_are_collapsed_until_clicked(page, qtbot):
     page.open_session(page.sid)
     people = page.chat.panel.people
     people._pick(page.pid)
+    qtbot.waitUntil(lambda: people.rows[page.pid].isVisibleTo(people))     # 等人物行画出来
 
     def removes():
         return [b for b in people.findChildren(QPushButton)
