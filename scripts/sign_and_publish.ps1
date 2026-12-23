@@ -57,7 +57,7 @@ try {
     $line = ($text -split "`n") | Where-Object { $_ -match [regex]::Escape($zipAsset.name) } | Select-Object -First 1
     $want = ($line -split '\s+')[0]
     try {
-        $digest = gh api "repos/$Repo/releases/assets/$($zipAsset.id)" --jq .digest
+        $digest = gh api $zipAsset.apiUrl --jq .digest
     } catch { $digest = "" }
     if ($digest -and $digest -ne "null") {
         if ($digest.Split(':')[-1].ToLower() -ne $want.ToLower()) {
