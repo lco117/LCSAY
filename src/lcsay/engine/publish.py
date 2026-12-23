@@ -8,6 +8,7 @@ from typing import Any
 
 from .. import romanize
 from ..chunking import format_pair
+from ..dictation import run_on
 from ..i18n import tr
 from ..outputs import (
     CLIPBOARD,
@@ -125,31 +126,30 @@ class PublishMixin(EngineBase):
             return ""
 
     def clipboard_payload(self, pairs: list[tuple[str, str]] | None = None) -> str:
-        """按设置把译文/原文/两者拼成要进剪贴板的文本，一句一行。"""
+        """按设置把译文/原文/两者拼成要进剪贴板的文本，几句直接接成一段。"""
         s = self.settings()
         items = list(pairs if pairs is not None else self._session_pairs)
         if not items:
             return ""
         mode = str(getattr(s, "clipboard_mode", "translation") or "translation")
         flipped = bool(getattr(s, "source_first", False))
-        lines: list[str] = []
+        parts: list[str] = []
         for dst, src in items:
             dst = (dst or "").strip()
             src = (src or "").strip()
             roman = self._roman(dst) if dst and mode != "source" else ""
             spoken = self._source_roman(src, "mic") if src and mode == "both" else ""
             if mode == "source":
-                line = src
+                part = src
             elif roman:                       # 和气泡一样分行：中文 / 拼音 / (原文)
-                line = format_pair(dst, src, mode == "both", roman, flipped, spoken, bare=True)
+                part = format_pair(dst, src, mode == "both", roman, flipped, spoken, bare=True)
             elif mode == "both":
-                line = (format_pair(dst, src, source_first=flipped, source_roman=spoken, bare=True)
+                part = (format_pair(dst, src, source_first=flipped, source_roman=spoken, bare=True)
                         if dst and src else (dst or src))
             else:
-                line = dst
-            if line:
-                lines.append(line)
-        return chr(10).join(lines).strip()
+                part = dst
+            parts.append(part)
+        return run_on(parts)
 
     @staticmethod
     def _pastes_session(s: Any) -> bool:

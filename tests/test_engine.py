@@ -184,9 +184,9 @@ def test_clipboard_payload_modes():
     engine, _ = _engine(settings)
     engine._session_pairs = [("こんにちは", "你好"), ("元気？", "你好吗")]
     for mode, expected in (
-        ("translation", "こんにちは\n元気？"),
-        ("source", "你好\n你好吗"),
-        ("both", "こんにちは (你好)\n元気？ (你好吗)"),
+        ("translation", "こんにちは元気？"),       # 几句直接接成一段，不是一行一句
+        ("source", "你好你好吗"),
+        ("both", "こんにちは (你好) 元気？ (你好吗)"),
     ):
         settings.clipboard_mode = mode
         assert engine.clipboard_payload() == expected
