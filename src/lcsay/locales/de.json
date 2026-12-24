@@ -2479,5 +2479,17 @@
  "「对」「好」「不要」「啊？」这种有意思的照常显示。会话历史里都会记。": "Kurze Antworten wie „Ja“, „Gut“, „Nein“ oder „Hä?“ erscheinen weiterhin. Im Sitzungsverlauf steht alles.",
  "在会话历史里搜「{query}」": "„{query}“ im Verlauf suchen",
  "戴着头显时手柄也震两下": "In VR auch die Controller zweimal vibrieren lassen",
- "这张图片打不开：{name}": "Dieses Bild lässt sich nicht öffnen: {name}"
+ "这张图片打不开：{name}": "Dieses Bild lässt sich nicht öffnen: {name}",
+ "把这场会话存成网页": "Diese Sitzung als Webseite speichern",
+ "存成网页…": "Als Webseite speichern…",
+ "存成网页": "Als Webseite speichern",
+ "网页": "Webseite",
+ "存成一个文件，双击用浏览器打开，不联网也能看，里面能搜字。": "Eine einzelne Datei: per Doppelklick im Browser öffnen, auch ohne Internet, mit Suche.",
+ "写上说话人的名字": "Namen der Sprechenden angeben",
+ "放进那时候拍的 {n} 张照片": "{n} damals aufgenommene Fotos einfügen",
+ "存到…": "Speichern unter…",
+ "没有找到": "Nichts gefunden",
+ "网页已存好：{name}": "Webseite gespeichert: {name}",
+ "打开": "Öffnen",
+ "里面有别人说的话，照片里也可能有名牌，发给别人之前先看一眼。": "Die Seite enthält, was andere gesagt haben, und auf den Fotos sind womöglich Namensschilder. Sieh sie dir an, bevor du sie weitergibst."
 }

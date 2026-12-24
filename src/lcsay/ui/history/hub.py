@@ -265,7 +265,7 @@ class Hub(QObject):
                 except history_io.Cancelled:
                     return {"cancelled": True}
                 return {"count": count, "name": Path(path).name}
-            self._transfer("export", job)
+            self.transfer("export", job)
 
     def import_package(self, path: str) -> None:
         store = self.store
@@ -276,13 +276,13 @@ class Hub(QObject):
                         "failed": len(found.failed), "bad_audio": found.bad_audio,
                         "cancelled": found.cancelled,
                         "reason": found.failed[0][1] if found.failed else ""}
-            self._transfer("import", job)
+            self.transfer("import", job)
 
     def cancel_transfer(self) -> None:
         self._cancel.set()
 
-    def _transfer(self, what: str,
-                  job: Callable[[history_io.Progress, Callable[[], bool]], dict]) -> None:
+    def transfer(self, what: str,
+                 job: Callable[[history_io.Progress, Callable[[], bool]], dict]) -> None:
         """后台干导出 / 导入；进度和结果用 `history_transfer` 事件报给页面。同时只干一件。"""
         if self._transferring:
             self.ctx.flash(tr("正在导出或导入，请稍等"))

@@ -2479,5 +2479,17 @@
  "「对」「好」「不要」「啊？」这种有意思的照常显示。会话历史里都会记。": "Short answers such as \"yes\", \"okay\", \"no\" and \"huh?\" still show. Everything is kept in the session history.",
  "在会话历史里搜「{query}」": "Search history for \"{query}\"",
  "戴着头显时手柄也震两下": "In VR, also buzz the controllers twice",
- "这张图片打不开：{name}": "Couldn't open this image: {name}"
+ "这张图片打不开：{name}": "Couldn't open this image: {name}",
+ "把这场会话存成网页": "Save this session as a web page",
+ "存成网页…": "Save as a web page…",
+ "存成网页": "Save as a web page",
+ "网页": "Web page",
+ "存成一个文件，双击用浏览器打开，不联网也能看，里面能搜字。": "One file: double-click to open it in your browser. It works offline and has a search box.",
+ "写上说话人的名字": "Include speakers' names",
+ "放进那时候拍的 {n} 张照片": "Include the {n} photos taken at the time",
+ "存到…": "Save to…",
+ "没有找到": "Nothing found",
+ "网页已存好：{name}": "Web page saved: {name}",
+ "打开": "Open",
+ "里面有别人说的话，照片里也可能有名牌，发给别人之前先看一眼。": "It contains what other people said, and photos may show name tags, so look it over before sending it to anyone."
 }

@@ -54,14 +54,17 @@ def auto_title(names: Sequence[str], texts: Sequence[str]) -> str:
     return first if len(first) <= 24 else first[:24] + "…"
 
 
-def session_title(session: dict, names: Sequence[str], texts: Sequence[str]) -> str:
-    """「#编号 名字」。"""
+def session_name(session: dict, names: Sequence[str], texts: Sequence[str]) -> str:
+    """自己起的名字，没有就用去过的世界、聊过的人或头一句话。"""
     world = session.get("world")
     if world and int(session.get("worlds") or 0) > 1:
         world = tr("{world} 等 {n} 个世界", world=world, n=session["worlds"])
-    name = (session.get("title") or world
-            or auto_title(names, texts) or tr("会话"))
-    return f"#{session['number']}  {name}"
+    return str(session.get("title") or world or auto_title(names, texts) or tr("会话"))
+
+
+def session_title(session: dict, names: Sequence[str], texts: Sequence[str]) -> str:
+    """「#编号 名字」。"""
+    return f"#{session['number']}  {session_name(session, names, texts)}"
 
 
 def segment_label(part: dict) -> str:

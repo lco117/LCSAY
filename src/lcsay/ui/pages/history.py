@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PySide6.QtCore import Qt, QTimer
 from PySide6.QtWidgets import (
     QApplication,
@@ -192,7 +194,7 @@ class HistoryPage(Page):
             dialog.deleteLater()
 
     def _transfer(self, data: dict) -> None:
-        exporting = data.get("what") == "export"
+        exporting = data.get("what") != "import"        # 导出包，或者存成网页
         state = data.get("state")
         if state == "progress":
             dialog = self._progress_dialog(
@@ -209,6 +211,10 @@ class HistoryPage(Page):
         elif data.get("cancelled"):
             self.ctx.flash(tr("已取消导出") if exporting else
                            tr("已取消导入，已导入 {n} 场", n=data.get("imported", 0)))
+        elif data.get("what") == "page":
+            path = str(data.get("path", ""))
+            self.ctx.offer(tr("网页已存好：{name}", name=Path(path).name), tr("打开"),
+                           lambda: self.ctx.open_path(path))
         elif exporting:
             self.ctx.flash(tr("已导出 {n} 场到 {name}", n=data.get("count", 0),
                               name=data.get("name", "")))

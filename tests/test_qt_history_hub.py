@@ -11,6 +11,7 @@ import pytest
 pytest.importorskip("PySide6")
 
 from PySide6.QtCore import QPoint
+from PySide6.QtGui import QImage
 from PySide6.QtWidgets import (
     QCheckBox,
     QComboBox,
@@ -31,6 +32,7 @@ from lcsay.speakers import NEW_PERSON
 from lcsay.ui.context import AppContext
 from lcsay.ui.history import hub as hub_module
 from lcsay.ui.history.hub import Hub
+from lcsay.ui.history.page_card import PHOTO_SIDE, photo_jpeg, show_page_card
 
 
 class Bar:
@@ -381,6 +383,38 @@ def test_session_actions(env, monkeypatch):
     env.ctx.host = None
     env.hub.confirm("t", "m", "ok", lambda _v: None)
     env.hub.ask_roster()
+
+
+def test_save_as_web_page(env, monkeypatch):
+    env.store.rename_person(env.pid, "小艾")
+    card = show_page_card(env.hub, env.sid)
+    assert card is not None
+    target = env.tmp / "page.html"
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: (str(target), ""))
+    card.names.setChecked(False)
+    env.host.button("存到…").click()
+    text = target.read_text(encoding="utf-8")
+    assert "我说的话" in text and "对方的话" in text and "小艾" not in text
+    assert env.host.closed and env.posted[-1][1] == {
+        "what": "page", "state": "done", "path": str(target)}
+    env.hub.transfer_finished()
+    card.write(str(target), True, True)
+    assert "小艾" in target.read_text(encoding="utf-8")
+    env.hub.transfer_finished()
+    assert show_page_card(env.hub, env.store.new_session()) is None
+    assert "还没有内容" in env.flashed[-1]
+
+
+def test_photo_is_shrunk_to_jpeg(qapp, tmp_path):
+    path = tmp_path / "a.png"
+    image = QImage(PHOTO_SIDE * 2, PHOTO_SIDE, QImage.Format.Format_RGB32)
+    image.fill(0x336699)
+    image.save(str(path))
+    data = photo_jpeg(path)
+    small = QImage.fromData(data)
+    assert data[:2] == b"\xff\xd8" and (small.width(), small.height()) == (
+        PHOTO_SIDE, PHOTO_SIDE // 2)
+    assert photo_jpeg(tmp_path / "gone.png") is None
 
 
 def test_without_a_journal(env):

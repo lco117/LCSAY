@@ -56,6 +56,7 @@ from .common import (
     text_label,
 )
 from .hub import Hub
+from .page_card import show_page_card
 from .player import PlayButton
 from .video_card import ask_video
 
@@ -1082,6 +1083,7 @@ class SessionList(QWidget):
             lambda: self.hub.copy_transcript(sid))
         menu.addAction(tr("存成文本或字幕…")).triggered.connect(
             lambda: self.hub.save_transcript(sid, self))
+        menu.addAction(tr("存成网页…")).triggered.connect(lambda: show_page_card(self.hub, sid))
         menu.addAction(tr("导出这场会话…")).triggered.connect(
             lambda: self.export_requested.emit([sid]))
         menu.addAction(tr("删除这场会话")).triggered.connect(
