@@ -14,6 +14,7 @@ import os
 import subprocess
 import sys
 import threading
+import time
 import traceback
 from typing import TYPE_CHECKING
 
@@ -33,6 +34,7 @@ from .splash import show_splash
 
 if TYPE_CHECKING:
     from ..engine import Engine
+    from ..history_backup import Recovery
     from ..soundpad import SoundPad
     from .quick_input import QuickInput
 
@@ -323,6 +325,8 @@ class LcsayQtApp:
             self._plugin_control(data)
         elif name == "follow_lang":
             self._follow_lang(str(data.get("lang") or ""))
+        elif name == "history_recovered":
+            self._history_recovered(data["recovery"])
         elif name == "tts_stop":
             self.engine.tts.stop_speaking()
         elif name == "tts_toggle":
@@ -358,6 +362,21 @@ class LcsayQtApp:
             self._toggle_tts()
         elif what == "scene" and self.ctx.scenes is not None:
             self.ctx.scenes.switch(str(data.get("id") or ""))
+
+    def _history_recovered(self, done: Recovery) -> None:
+        """会话历史的文件坏过、刚恢复好：说清楚现在有多少，坏的留在哪。"""
+        host = self.ctx.host
+        if host is None:
+            return
+        if done.backed_up:
+            when = time.strftime("%Y-%m-%d %H:%M", time.localtime(done.backed_up))
+            text = tr("已经用 {when} 的备份恢复，之后的也尽量补回来了，现在一共 {n} 句。",
+                      when=when, n=done.lines)
+        else:
+            text = tr("之前没有备份，从坏文件里读回了 {n} 句。", n=done.lines)
+        text += "\n\n" + tr("坏掉的文件没有删，留在：{path}", path=done.kept)
+        host.when_free(lambda: host.choice(
+            "会话历史的文件损坏过，已经恢复", text, [("知道了", True, "primary")]))
 
     def _follow_lang(self, lang: str) -> None:
         """对方换了一种语言说话：把我的气泡也换成那种，悬浮条上说一声。"""

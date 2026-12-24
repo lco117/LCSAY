@@ -2444,5 +2444,9 @@
  "照片还在原来的文件夹里，这里只是按时间显示出来，不复制，也不上传；导出会话时不带照片。": "Die Fotos bleiben in ihrem Ordner und werden hier nur nach Uhrzeit angezeigt: nichts wird kopiert oder hochgeladen, und beim Export sind sie nicht dabei.",
  "照片 {n}": "{n} Fotos",
  "会话历史里有照片了": "Fotos im Verlauf",
- "那时候拍的 VRChat 照片会插在当时的对话中间，点开看原图；上面的「照片」可以只看照片。": "VRChat-Fotos erscheinen im Verlauf an der Stelle, an der sie gemacht wurden; ein Klick öffnet das Original. Mit „Fotos“ oben siehst du nur die Bilder."
+ "那时候拍的 VRChat 照片会插在当时的对话中间，点开看原图；上面的「照片」可以只看照片。": "VRChat-Fotos erscheinen im Verlauf an der Stelle, an der sie gemacht wurden; ein Klick öffnet das Original. Mit „Fotos“ oben siehst du nur die Bilder.",
+ "会话历史的文件损坏过，已经恢复": "Die Verlaufsdatei war beschädigt und wurde wiederhergestellt",
+ "已经用 {when} 的备份恢复，之后的也尽量补回来了，现在一共 {n} 句。": "Wiederhergestellt aus der Sicherung vom {when}; Späteres wurde so weit wie möglich ergänzt. Jetzt sind es {n} Sätze.",
+ "之前没有备份，从坏文件里读回了 {n} 句。": "Es gab noch keine Sicherung; {n} Sätze konnten aus der beschädigten Datei gelesen werden.",
+ "坏掉的文件没有删，留在：{path}": "Die beschädigte Datei wurde behalten: {path}"
 }

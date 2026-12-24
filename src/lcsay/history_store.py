@@ -23,6 +23,7 @@ from typing import Any
 
 import numpy as np
 
+from . import history_backup
 from .paths import data_dir
 from .secrets import harden
 
@@ -189,21 +190,53 @@ class HistoryStore:
         self.root.mkdir(parents=True, exist_ok=True)
         self.path = self.root / "history.db"
         self._lock = threading.RLock()
-        self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
-        self._db.row_factory = sqlite3.Row
         self._details: dict[str, dict] = {}     # 会话 → shares / voices / sample
         self._own_changes = 0                   # 清 touched 记号也算进 total_changes，要减掉
+        #: 这次打开时发现库坏了、换成了备份：说明换了什么（界面拿它提示一次）
+        self.recovery: history_backup.Recovery | None = None
         with self._lock:
-            self._tune()
-            with self._db:
-                self._db.executescript(SCHEMA)
-                self._migrate()
-                self._db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('dated_since', ?)",
-                                 (repr(time.time()),))
-            self._db.executescript(_TOUCH)
+            try:
+                if self.path.with_name(history_backup.MARK).exists():
+                    self._recover()
+                else:
+                    self._open()
+            except sqlite3.DatabaseError as exc:
+                self._db.close()
+                if not history_backup.is_damaged(exc) or self.recovery is not None:
+                    raise
+                log.warning("会话历史库坏了（%s），从备份恢复", exc)
+                self._recover()
         harden(self.path)                      # 里面是说过的话和声纹：只给本人读
         # -wal / -shm 是同一份内容的一部分。收权限要起子进程，第一句话正等着建库：放后台
         threading.Thread(target=self._harden_log, name="history-acl", daemon=True).start()
+
+    def _open(self) -> None:
+        self._db = sqlite3.connect(str(self.path), check_same_thread=False, timeout=10.0)
+        self._db.row_factory = sqlite3.Row
+        self._tune()
+        with self._db:
+            self._db.executescript(SCHEMA)
+            self._migrate()
+            self._db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('dated_since', ?)",
+                             (repr(time.time()),))
+        self._db.executescript(_TOUCH)
+
+    def _recover(self) -> None:
+        """坏库改名留着，换上备份（没有就新建），再补回坏库里读得出来的。"""
+        kept, when = history_backup.set_aside(self.path)
+        self._open()
+        with self._db:
+            history_backup.salvage(kept, self._db)
+        lines = int(self._db.execute("SELECT COUNT(*) FROM lines").fetchone()[0])
+        self.recovery = history_backup.Recovery(kept, when, lines)
+        log.warning("会话历史已恢复：%d 句；坏掉的库留在 %s", lines, kept)
+
+    def back_up(self, force: bool = False) -> None:
+        """每天备份一次。另开一个连接去读，不挡住正在写的。"""
+        history_backup.back_up(self.path, force=force)
+
+    def drop_backup(self) -> None:
+        history_backup.drop_backup(self.path)
 
     def _harden_log(self) -> None:
         for suffix in ("-wal", "-shm"):

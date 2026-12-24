@@ -83,6 +83,8 @@ class Journal:
         with self._lock:
             if self._store is None:
                 self._store = HistoryStore(self._root)
+                if self._store.recovery is not None:
+                    self._emit("history_recovered", {"recovery": self._store.recovery})
             return self._store
 
     @property
@@ -306,6 +308,11 @@ class Journal:
         if self._root is not None or (history_dir() / "history.db").is_file():
             self._submit(("purge",))
 
+    def forget_backup(self) -> None:
+        """用户删了会话或声音：备份里也不能还留着，丢掉旧的、马上重做一份。"""
+        self.store.drop_backup()
+        self._submit(("backup",))
+
     # ---------- 重新识别一整场（界面的后台线程调） ----------
     def reidentify(self, session: str, allow_new: bool,
                    progress: Callable[[int, int], None],
@@ -373,6 +380,8 @@ class Journal:
                     self._backfill()
                 elif job[0] == "purge":
                     self._purge()
+                elif job[0] == "backup":
+                    self.store.back_up(force=True)
             except Exception as exc:
                 log.warning("处理会话记录失败：%s", exc, exc_info=True)
             finally:
@@ -466,6 +475,8 @@ class Journal:
             if freed:
                 log.info("清理了 %.1f MB 过期录音", freed / 1048576)
             self._changed()
+        if not self._closing:
+            self.store.back_up()
 
     # ---------- 事件 ----------
     def _changed(self) -> None:

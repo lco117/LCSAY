@@ -85,6 +85,12 @@ class Hub(QObject):
             stop = min(stop, session["ended"] + AFTER_S)
         return self.book.between(session["started"], stop)
 
+    def deleted(self) -> None:
+        """用户删掉了会话、人或声纹样本：每日备份里也清掉，再让界面重画。"""
+        if self.journal is not None:
+            self.journal.forget_backup()
+        self.changed.emit()
+
     def shown_people(self, session: str = "") -> list[dict]:
         """可以指认的人：声纹库里的，加上这一场出现过的。"""
         store = self.store
@@ -601,14 +607,14 @@ class Hub(QObject):
         def done(value: object) -> None:
             if value and self.store is not None:
                 self.store.delete_person(pid)
-                self.changed.emit()
+                self.deleted()
 
         self.confirm("删除这个人", "他的声纹和试听片段会删掉，标过他的句子变回未标记。", "删除", done)  # noqa: E501
 
     def delete_print(self, print_id: int) -> None:
         if self.store is not None:
             self.store.delete_print(print_id)
-            self.changed.emit()
+            self.deleted()
 
     def rename_session(self, sid: str) -> None:
         store, host = self.store, self.ctx.host
@@ -678,7 +684,7 @@ class Hub(QObject):
                 self.store.delete_session(sid)
                 if after is not None:
                     after()
-                self.changed.emit()
+                self.deleted()
 
         self.confirm("删除这场会话", "文字和录音一起删掉，不能恢复。", "删除", done)
 
