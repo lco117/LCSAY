@@ -39,6 +39,9 @@ def test_parse_unwraps_sentences_key():
 def test_clean_text_out_strips_wrappers():
     assert LLMTranslator._clean_text_out("译文：こんにちは") == "こんにちは"
     assert LLMTranslator._clean_text_out("「テスト」") == "テスト"
+    # 话没说完时模型常把提示词里包着原句的收尾引号抄出来
+    assert LLMTranslator._clean_text_out("就像……”") == "就像……"
+    assert LLMTranslator._clean_text_out("他说：“好的”") == "他说：“好的”"
 
 
 def test_looks_untranslated_rules():

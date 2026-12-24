@@ -644,6 +644,10 @@ class LLMTranslator:
                 t = t[1:-1].strip()
                 break
         t = re.sub(r"^(译文|翻译|translation)\s*[:：]\s*", "", t, flags=re.I)
+        # 提示词里原句是包在引号里的，话没说完时模型常把收尾那个引号也抄出来
+        if ((t.endswith("”") and t.count("”") > t.count("“"))
+                or (t.endswith('"') and t.count('"') % 2)):
+            t = t[:-1]
         return t.strip()
 
     def translate_window(self, sentence: str) -> tuple[str, str] | None:
