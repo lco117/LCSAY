@@ -38,6 +38,7 @@ from .dialogs.host import OverlayHost
 from .forms import settle_layout
 from .mic_watch import mic_text
 from .pages import NARROW_PAGES, PAGES, Page, build_page, page_index
+from .quick_actions import quick_actions
 from .theme import Tokens
 from .widgets.bubble import tips
 from .widgets.finder import Entry, Finder, alive, scan
@@ -366,8 +367,8 @@ class MainWindow(FramelessWindow):
         return self.host.active or self.guided
 
     def _entries(self) -> list[Entry]:
-        """搜索目录：全部页面，加上建好的设置页里的每一项。"""
-        found: list[Entry] = []
+        """搜索目录：全部页面和操作，加上建好的设置页里的每一项。"""
+        found = quick_actions(self.ctx)
         for index, spec in enumerate(PAGES):
             label = tr(spec.label)
             found.append(Entry(label, spec.key, spec.icon, label))
@@ -387,6 +388,9 @@ class MainWindow(FramelessWindow):
                 return
 
     def _go_to_entry(self, entry: Entry) -> None:
+        if entry.run is not None:
+            entry.run()
+            return
         self.show_page_key(entry.page)
         target = entry.target
         if target is None or not alive(target) or self.current_page.reveal(target):

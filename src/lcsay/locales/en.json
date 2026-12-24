@@ -2220,7 +2220,6 @@
  "有人插话、抢话时，提醒你这一句混了别人的话。": "When someone cuts in or talks over, this tells you the sentence contains someone else's words.",
  "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "A small model of about 7 MB decides this on your PC. It extracts no voiceprints and saves no audio, and is separate from speaker identification. It only marks the sentence and does not split the two people's words; text where both talk at once may also be wrong.",
  "搜索设置": "Search settings",
- "搜索设置和页面": "Search settings and pages",
  "没有找到「{query}」": "Nothing found for “{query}”",
  "「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项": "“{name}” is hidden right now. Turn on the related switch or option on this page first",
  "没有匹配的句子": "No matching sentences",
@@ -2380,5 +2379,12 @@
  "没有可以再看的字幕": "No recent subtitles to bring back",
  "扬声器窗口选「屏幕字幕」时生效": "Active when the speaker window is set to screen subtitles",
  "再看刚才的字幕热键": "Show recent subtitles hotkey",
- "再看一眼刚才的字幕": "Show the last subtitles again"
+ "再看一眼刚才的字幕": "Show the last subtitles again",
+ "操作": "Action",
+ "关闭同声传译": "Turn interpreting off",
+ "打开同声传译": "Turn interpreting on",
+ "切到场景「{name}」": "Switch to scene “{name}”",
+ "换成浅色界面": "Switch to light theme",
+ "换成深色界面": "Switch to dark theme",
+ "搜索设置、页面和操作": "Search settings, pages and actions"
 }

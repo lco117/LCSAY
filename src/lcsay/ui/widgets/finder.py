@@ -1,4 +1,4 @@
-"""全局设置搜索：Ctrl+K 或点标题栏的搜索框，打几个字就跳到那一项。
+"""全局设置搜索：Ctrl+K 或点标题栏的搜索框，打几个字就跳到那一项，或直接执行一个操作。
 
 目录不用手写：打开时把各设置页上现成的控件扫一遍（卡片标题、行标签、开关、按钮），
 所以新加的设置自动搜得到，文字也总是当前界面语言。说明文字、「?」里的话和下拉选项
@@ -11,7 +11,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
 
@@ -73,6 +73,8 @@ class Entry:
     path: str                               # 「页面 › 卡片」，显示在右边
     extra: str = ""                         # 只用来匹配的字
     target: QWidget | None = field(default=None, compare=False)
+    #: 有它就是「操作」：选中直接执行，不跳页面
+    run: Callable[[], object] | None = field(default=None, compare=False)
 
 
 def _has_cjk(text: str) -> bool:
@@ -124,13 +126,13 @@ def score(entry: Entry, words: Sequence[str]) -> int:
             total += 6
         else:
             return -1
-    return total * 2 + (0 if entry.target is None else 1)     # 同样对得上时页面排在前
+    return total * 2 + (0 if entry.target is None else 1)     # 同样对得上时页面和操作排在前
 
 
 def search(entries: Iterable[Entry], text: str) -> list[Entry]:
     words = text.casefold().split()
     if not words:
-        return [entry for entry in entries if entry.target is None]
+        return [entry for entry in entries if entry.target is None and entry.run is None]
     ranked = [(score(entry, words), index, entry) for index, entry in enumerate(entries)]
     return [entry for rank, _i, entry in sorted((r for r in ranked if r[0] >= 0),
                                                 key=lambda r: r[:2])][:MAX_HITS]
@@ -313,7 +315,7 @@ class _HitDelegate(QStyledItemDelegate):
         font.setPixelSize(12)
         painter.setFont(font)
         metrics = painter.fontMetrics()
-        path = entry.path if entry.target is not None else ""
+        path = entry.path if entry.path != entry.title else ""
         side = min(metrics.horizontalAdvance(path) + 2, inner.width() // 2) if path else 0
         if side:
             painter.setPen(QColor(t.dim))
@@ -369,8 +371,8 @@ class Finder(QWidget):
         self.hide()
 
     def open_with(self, entries: list[Entry]) -> None:
-        self.edit.setPlaceholderText(tr("搜索设置和页面"))
-        self.edit.setAccessibleName(tr("搜索设置和页面"))
+        self.edit.setPlaceholderText(tr("搜索设置、页面和操作"))
+        self.edit.setAccessibleName(tr("搜索设置、页面和操作"))
         self._entries = entries
         _warm_pinyin([entry.title for entry in entries])
         self.edit.blockSignals(True)

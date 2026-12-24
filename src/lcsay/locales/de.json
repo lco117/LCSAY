@@ -2220,7 +2220,6 @@
  "有人插话、抢话时，提醒你这一句混了别人的话。": "Wenn jemand dazwischenredet, zeigt dies, dass der Satz auch Worte anderer enthält.",
  "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Ein kleines Modell von etwa 7 MB entscheidet das auf Ihrem PC. Es erstellt keine Stimmabdrücke, speichert keinen Ton und ist unabhängig von der Sprechererkennung. Der Satz wird nur gekennzeichnet, nicht nach Personen getrennt; wo beide gleichzeitig sprechen, kann auch der Text falsch sein.",
  "搜索设置": "Einstellungen suchen",
- "搜索设置和页面": "Einstellungen und Seiten suchen",
  "没有找到「{query}」": "Nichts gefunden für „{query}“",
  "「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项": "„{name}“ ist gerade ausgeblendet. Aktiviere zuerst den zugehörigen Schalter oder die Option auf dieser Seite",
  "没有匹配的句子": "Keine passenden Sätze",
@@ -2380,5 +2379,12 @@
  "没有可以再看的字幕": "Keine letzten Untertitel zum Anzeigen",
  "扬声器窗口选「屏幕字幕」时生效": "Aktiv, wenn das Lautsprecherfenster auf „Bildschirm-Untertitel“ steht",
  "再看刚才的字幕热键": "Tastenkürzel: letzte Untertitel zeigen",
- "再看一眼刚才的字幕": "Letzte Untertitel noch einmal zeigen"
+ "再看一眼刚才的字幕": "Letzte Untertitel noch einmal zeigen",
+ "操作": "Aktion",
+ "关闭同声传译": "Dolmetschen ausschalten",
+ "打开同声传译": "Dolmetschen einschalten",
+ "切到场景「{name}」": "Zu Szene „{name}“ wechseln",
+ "换成浅色界面": "Zum hellen Design wechseln",
+ "换成深色界面": "Zum dunklen Design wechseln",
+ "搜索设置、页面和操作": "Einstellungen, Seiten und Aktionen suchen"
 }

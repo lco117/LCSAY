@@ -34,7 +34,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+Z` | Stop all sound effects that are playing |
 | `Shift+Alt+S` | Switch to the next scene (taken only once a scene is saved) |
 
-Inside the LCSAY window there are a few fixed shortcuts as well (they are not global): `Ctrl+K` searches settings,
+Inside the LCSAY window there are a few fixed shortcuts as well (they are not global): `Ctrl+K` searches settings and runs actions,
 `Ctrl+F` searches the current page, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch pages.
 
 To change it: "General & about" → press **Capture** next to the hotkey, hit the combination you want
@@ -214,6 +214,9 @@ translation.
 Press `Ctrl+K` or click the search box in the title bar, type a few letters and press Enter: LCSAY jumps to that
 setting and outlines it. Names, descriptions and drop-down options are all searchable. If the setting is hidden right
 now (for example it belongs to a translation engine you haven't picked), you are told to turn on the related option first.
+
+It runs actions too: start talking, turn the speaker channel or interpreting on and off, clear the bubble, switch scenes or themes, and so on.
+These are marked "Action" on the right, together with their hotkey if they have one.
 
 ### UI and themes
 

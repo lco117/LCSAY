@@ -2220,7 +2220,6 @@
  "有人插话、抢话时，提醒你这一句混了别人的话。": "Cuando alguien interrumpe o habla a la vez, avisa de que la frase incluye palabras de otra persona.",
  "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Un modelo pequeño de unos 7 MB lo decide en tu PC. No extrae huellas de voz ni guarda audio, y es independiente de la identificación de hablantes. Solo marca la frase, no separa lo que dice cada uno; donde hablan a la vez, el texto también puede ser incorrecto.",
  "搜索设置": "Buscar ajustes",
- "搜索设置和页面": "Buscar ajustes y páginas",
  "没有找到「{query}」": "No se encontró «{query}»",
  "「{name}」现在没有显示：要先打开这一页里和它相关的开关或选项": "«{name}» no se muestra ahora. Activa antes el interruptor u opción relacionada en esta página",
  "没有匹配的句子": "No hay frases que coincidan",
@@ -2380,5 +2379,12 @@
  "没有可以再看的字幕": "No hay subtítulos recientes que volver a mostrar",
  "扬声器窗口选「屏幕字幕」时生效": "Activo cuando la ventana del altavoz está en subtítulos en pantalla",
  "再看刚才的字幕热键": "Atajo para volver a ver subtítulos",
- "再看一眼刚才的字幕": "Volver a ver los últimos subtítulos"
+ "再看一眼刚才的字幕": "Volver a ver los últimos subtítulos",
+ "操作": "Acción",
+ "关闭同声传译": "Desactivar la interpretación",
+ "打开同声传译": "Activar la interpretación",
+ "切到场景「{name}」": "Cambiar a la escena «{name}»",
+ "换成浅色界面": "Cambiar al tema claro",
+ "换成深色界面": "Cambiar al tema oscuro",
+ "搜索设置、页面和操作": "Buscar ajustes, páginas y acciones"
 }
