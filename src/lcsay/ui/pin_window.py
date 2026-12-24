@@ -153,8 +153,8 @@ class PinFeed(QAbstractListModel):
         return None
 
     def _row_index(self, row: Row) -> int:
-        for i, item in enumerate(self.rows):
-            if item is row:
+        for i in range(len(self.rows) - 1, -1, -1):     # 改的多半是最新那几行
+            if self.rows[i] is row:
                 return i
         return -1
 
@@ -662,14 +662,22 @@ class PinDelegate(QStyledItemDelegate):
             y += h
         return parts, y
 
+    def tall(self, row: Row, width: float, first: bool) -> int:
+        """这一行多高。每次排版都会把所有行问一遍，几百行全重新折行要一两百毫秒：
+        决定高度的东西一样没变，就用上次量的。"""
+        now = (width, first, self.window.view, row.kind, row.src, row.guess, row.dst, row.roman,
+               row.src_roman, row.inline, row.speaker, row.mine, row.crowd, row.note)
+        if not row.measured or row.measured[0] != now:
+            row.measured = (now, int(self._parts(row, width, first)[1] + 0.999))
+        return row.measured[1]
+
     def sizeHint(self, option: QStyleOptionViewItem,
                  index: QModelIndex | QPersistentModelIndex) -> QSize:
-        row = index.data(Qt.ItemDataRole.UserRole)
-        if not isinstance(row, Row):
+        rows, at = self.window.feed.rows, index.row()
+        if not 0 <= at < len(rows):
             return QSize(0, 0)
-        width = float(self.window.list.viewport().width() - 4)
-        _parts, height = self._parts(row, width, index.row() == 0)
-        return QSize(int(width), int(height + 0.999))
+        width = self.window.row_width()
+        return QSize(int(width), self.tall(rows[at], width, at == 0))
 
     def paint(self, painter: QPainter, option: QStyleOptionViewItem,
               index: QModelIndex | QPersistentModelIndex) -> None:
@@ -1035,10 +1043,25 @@ class PinWindow(QWidget):
         self._keep_bottom()
         self._fit_content()
 
-    def _after_data_change(self, *_args) -> None:
-        # 行高可能变了（译文挂上来）：让视图重新量一次
-        self.list.doItemsLayout()
+    def _after_data_change(self, top: QModelIndex, bottom: QModelIndex, *_args) -> None:
+        # 行高变了（译文挂上来、多折了一行）才重新排版；没变的话视图自己会重画那一行
+        delegate, width = self._delegate(), self.row_width()
+        stale = False
+        for at in range(top.row(), bottom.row() + 1):
+            row = self.feed.rows[at]
+            before = row.measured[1] if row.measured else None
+            stale |= delegate.tall(row, width, at == 0) != before
+        if stale:
+            self.list.doItemsLayout()
         self._after_change()
+
+    def _delegate(self) -> PinDelegate:
+        delegate = self.list.itemDelegate()
+        assert isinstance(delegate, PinDelegate)
+        return delegate
+
+    def row_width(self) -> float:
+        return float(self.list.viewport().width() - 4)
 
     def _on_scroll(self, _value: int) -> None:
         bar = self.list.verticalScrollBar()
@@ -1052,11 +1075,8 @@ class PinWindow(QWidget):
         """一次性窗口：内容多几行就往下拉长（只长不缩），最多到屏幕高度的六成。"""
         if not self._autofit or self._closed:
             return
-        width = float(self.list.viewport().width() - 4)
-        delegate = self.list.itemDelegate()
-        assert isinstance(delegate, PinDelegate)
-        pixels = sum(delegate._parts(row, width, i == 0)[1]
-                     for i, row in enumerate(self.feed.rows))
+        delegate, width = self._delegate(), self.row_width()
+        pixels = sum(delegate.tall(row, width, i == 0) for i, row in enumerate(self.feed.rows))
         screen = QGuiApplication.primaryScreen()
         screen_h = screen.availableGeometry().height() if screen is not None else 1080
         need = int(HEADER_H + GAP + pixels + PAD + 4)
