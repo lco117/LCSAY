@@ -174,9 +174,10 @@ class Uploader:
         silicon = providers.host_of(base).endswith("siliconflow.cn")
         if not silicon:                          # 它的文档里只有 file 和 model 两项
             fields["response_format"] = "json"
-        hint = "languages" if model == "gpt-transcribe" else "language"
+        # gpt-transcribe 可以给几种语言，表单里要写成数组；别的模型只收一种
+        hint = "languages[]" if model == "gpt-transcribe" else "language"
         if language and not silicon and where not in self._no_language:
-            fields[hint] = [language] if hint == "languages" else language
+            fields[hint] = [language] if hint == "languages[]" else language
         audio = wav_bytes(pcm)
         while True:
             resp = self._client(base).post(

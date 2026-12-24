@@ -86,6 +86,18 @@ def test_upload_request_shape():
     assert b"RIFF" in body and b'name="language"' in body and b"whisper" in body
 
 
+def test_gpt_transcribe_takes_a_list_of_languages():
+    bodies = []
+
+    def handler(request):
+        bodies.append(request.read())
+        return httpx.Response(200, json={"text": "a"})
+
+    _uploader(handler, asr_api_url="https://api.openai.com/v1",
+              asr_api_model="gpt-transcribe")(np.zeros(16000, np.float32), "zh")
+    assert b'name="languages[]"' in bodies[0] and b'name="language"' not in bodies[0]
+
+
 def test_siliconflow_gets_only_the_documented_fields():
     bodies = []
 
