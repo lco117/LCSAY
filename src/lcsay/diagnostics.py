@@ -35,9 +35,9 @@ log = logging.getLogger(__name__)
 _COUNT_ONLY = ("hotwords", "custom_styles", "custom_style_tones", "custom_langs",
                "pinyin_overrides", "ja_overrides", "rules", "scenes")
 #: 带地址的字段：去掉用户名密码和查询串
-_URL_FIELDS = ("base_url", "remote_base_url", "update_mirror", "update_home")
+_URL_FIELDS = ("base_url", "asr_api_url", "remote_base_url", "update_mirror", "update_home")
 #: 字段名里带这些词的，一律当密钥
-_SECRET_NAME = re.compile(r"(^|_)(api_?)?key$|token|secret|password", re.IGNORECASE)
+_SECRET_NAME = re.compile(r"(^|_)(api_?)?key$|token|secret|password|_profiles$", re.IGNORECASE)
 
 # 日志里可能出现的密钥形状
 _SCRUBBERS: tuple[tuple[re.Pattern[str], str], ...] = (

@@ -21,8 +21,10 @@ from PySide6.QtWidgets import (
 )
 
 from ... import hotword_marks
+from ...cloud_asr import takes_hotwords
 from ...i18n import tr
 from ...settings import (
+    CLOUD_ASR,
     HOTWORD_EXAMPLE,
     HOTWORD_MAX,
     HOTWORD_MAX_CHARS,
@@ -175,11 +177,14 @@ class HotwordsPage(Page):
 
     def _apply_visibility(self) -> None:
         backend = self.ctx.settings.asr_backend
-        unsupported = backend in ("sensevoice", "edge")
+        cloud = backend in CLOUD_ASR and not takes_hotwords(self.ctx.settings)
+        unsupported = backend in ("sensevoice", "edge") or cloud
         self.enable_switch.setEnabled(not unsupported)
         self.backend_note.setVisible(unsupported)
         if backend == "edge":
             self.backend_note.setText(tr("当前识别后端是 Edge 在线识别，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。"))  # noqa: E501
+        elif cloud:
+            self.backend_note.setText(tr("当前的云端识别不支持热词：这张表现在不会生效（内容保留）。换成阿里 Fun-ASR 里的 Qwen-Audio 模型，或本机的 Qwen3-ASR，就恢复。"))  # noqa: E501
         elif unsupported:
             self.backend_note.setText(tr("当前识别后端是 SenseVoice，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。"))  # noqa: E501
         self.detail_card.setVisible(bool(self.ctx.settings.hotword_enabled))
@@ -268,6 +273,9 @@ class HotwordsPage(Page):
             state = tr("SenseVoice 不支持热词，这张表现在不生效。")
         elif self.ctx.settings.asr_backend == "edge":
             state = tr("Edge 在线识别不支持热词，这张表现在不生效。")
+        elif (self.ctx.settings.asr_backend in CLOUD_ASR
+              and not takes_hotwords(self.ctx.settings)):
+            state = tr("当前的云端识别不支持热词，这张表现在不生效。")
         elif not self.ctx.settings.hotword_enabled:
             state = tr("已关闭：整张表不生效（内容保留，勾上就恢复）。")
         elif asr is None:

@@ -15,11 +15,12 @@ from typing import TYPE_CHECKING
 from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import asr_bench, gpulib, model_cleanup, speaker_models
-from ..asr import EDGE, SENSEVOICE
+from ..asr import SENSEVOICE
 from ..engine import PHASE_IDLE, PHASE_READY, PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
 from ..paths import human_mb
+from ..settings import CLOUD_ASR, ONLINE_ASR
 from ..ui_common import MODEL_MIRROR_NAMES
 from .context import AppContext
 from .small_models import small_models
@@ -143,11 +144,14 @@ class ModelController(QObject):
         self._shown_loaded = engine is not None and engine.asr is not None
         gpu_missing = gpulib.needed(wanted)
         v.load_text = "加载模型"       # 测速、卸载之后别停在「加载中…」「重新加载」
-        if wanted == EDGE:
+        if wanted in ONLINE_ASR:
             # 在线识别：没有模型要下载，「加载」就是先连一次微软确认连得上
             loaded = engine is not None and engine.asr is not None
             v.label = tr("已连接 · Edge 在线识别") if loaded else tr("在线识别 · 无需下载")
             v.hint = "" if loaded else tr("不用下载模型；点「加载模型」会先连一次微软语音服务，确认连得上。")  # noqa: E501
+            if wanted in CLOUD_ASR:
+                v.label = tr("已连接 · 云端识别") if loaded else tr("在线识别 · 无需下载")
+                v.hint = "" if loaded else tr("填好密钥后点「加载模型」，会先连一次确认能用；这一步不传声音。")  # noqa: E501
             v.busy, v.percent, v.can_download, v.can_cancel = False, 100.0 if loaded else 0.0, False, False  # noqa: E501
             v.load_text = "重新加载" if loaded else "加载模型"
         elif running:
@@ -293,7 +297,7 @@ class ModelController(QObject):
         engine = self.ctx.engine
         # 测的是 Qwen3-ASR 显卡 / CPU 哪个快；选了 SenseVoice 就跟它没关系
         return (engine is not None and not self.ctx.settings.asr_recommended
-                and self.ctx.settings.asr_backend not in (SENSEVOICE, EDGE)
+                and self.ctx.settings.asr_backend not in (SENSEVOICE, *ONLINE_ASR)
                 and not self.loading and not self.downloader.running
                 and engine.phase != PHASE_RECORDING and self._qwen_ready()
                 and gpulib.effective_backend("vulkan")[0] == "vulkan")

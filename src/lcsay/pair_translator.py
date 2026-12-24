@@ -15,6 +15,7 @@ from .translator import Translator, build_translator
 
 #: 这些设置变了，缓存着的翻译器就得重建
 TRANSLATOR_KEYS = ("engine", "base_url", "model", "api_key", "deepl_api_key", "google_api_key",
+                   "microsoft_api_key", "microsoft_region",
                    "user_agent", "timeout_s", "translate_proxy", "active_style", "bili_mode")
 
 

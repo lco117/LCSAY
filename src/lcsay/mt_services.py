@@ -1,4 +1,4 @@
-"""机器翻译服务：DeepL 与 Google Cloud Translation（官方接口，用户自己填密钥），
+"""机器翻译服务：DeepL、Google Cloud Translation 与微软翻译（官方接口，用户自己填密钥），
 外加几个免密钥的公开接口（非官方，随时可能失效，主要当备用）。
 
 都实现 `translator.Translator`，由 `translator.py` 末尾登记进后端表。
@@ -26,6 +26,7 @@ from .settings import (
     ENGINE_EDGE,
     ENGINE_GOOGLE,
     ENGINE_GTX,
+    ENGINE_MICROSOFT,
     ENGINE_VOLC,
 )
 from .translator import KEEPALIVE_EXPIRY_S, TranslatorError, _http_client, _is_disconnect
@@ -38,6 +39,7 @@ log = logging.getLogger("translator")
 DEEPL_PRO_URL = "https://api.deepl.com"
 DEEPL_FREE_URL = "https://api-free.deepl.com"
 GOOGLE_URL = "https://translation.googleapis.com/language/translate/v2"
+MICROSOFT_URL = "https://api.cognitive.microsofttranslator.com"
 
 
 class ServiceTranslator:
@@ -382,6 +384,53 @@ _MS_CODES = {"zh": "zh-Hans", HANT: "zh-Hans", "no": "nb", "tl": "fil", "sr": "s
              "mn": "mn-Cyrl"}
 
 
+class MicrosoftTranslator(ServiceTranslator):
+    """Azure AI Translator v3。全局资源只要密钥，区域资源还要带上区域。"""
+
+    label = "Microsoft"
+
+    def __init__(self, api_key: str, source_lang: str, target_lang: str,
+                 timeout: float = 12.0, proxy: str = "", region: str = "") -> None:
+        super().__init__(api_key, source_lang, target_lang, timeout, proxy, MICROSOFT_URL)
+        self.region = region.strip().lower().replace(" ", "")
+
+    def _headers(self) -> dict[str, str]:
+        headers = {"Ocp-Apim-Subscription-Key": self.api_key}
+        if self.region:
+            headers["Ocp-Apim-Subscription-Region"] = self.region
+        return headers
+
+    def _explain(self, status: int, message: str) -> str:
+        if status == 401:
+            return tr("微软翻译拒绝了密钥（401）：检查密钥，以及「区域」有没有填对")
+        if status == 403:
+            return tr("微软翻译没有权限，或免费额度用完了（403）")
+        if status == 429:
+            return tr("微软翻译限流了（429），稍后再试")
+        return f"Microsoft HTTP {status} - {message}"
+
+    def target_code(self) -> str:
+        return _MS_CODES.get(self.target_lang, self.target_lang)
+
+    def source_code(self) -> str:
+        return ""
+
+    def _translate(self, texts: list[str], counted: bool = True,
+                   timeout: float | None = None) -> list[str]:
+        data = self._send("POST", f"{self.base_url}/translate", timeout=timeout, shape=list,
+                          counted=counted, json=[{"Text": text} for text in texts],
+                          params={"api-version": "3.0", "to": self.target_code()})
+        try:
+            return [str(item["translations"][0]["text"]) for item in data]
+        except (KeyError, IndexError, TypeError) as exc:
+            raise TranslatorError(tr("{name} 返回的结构不认识", name=self.label)) from exc
+
+    def check(self, timeout: float = 8.0) -> str:
+        # 它的语言列表不验密钥，只能真翻一个词
+        self._translate(["OK"], counted=False, timeout=timeout)
+        return tr("微软翻译可用")
+
+
 class EdgeTranslator(FreeTranslator):
     label = "Edge"
     url = "https://edge.microsoft.com/translate/translatetext"
@@ -532,6 +581,7 @@ class BingTranslator(FreeTranslator):
 _SERVICES: dict[str, tuple[type[ServiceTranslator], str]] = {
     ENGINE_DEEPL: (DeepLTranslator, "deepl_api_key"),
     ENGINE_GOOGLE: (GoogleTranslator, "google_api_key"),
+    ENGINE_MICROSOFT: (MicrosoftTranslator, "microsoft_api_key"),
     ENGINE_EDGE: (EdgeTranslator, ""),
     ENGINE_VOLC: (VolcTranslator, ""),
     ENGINE_GTX: (GtxTranslator, ""),
@@ -542,5 +592,6 @@ _SERVICES: dict[str, tuple[type[ServiceTranslator], str]] = {
 def build_service(settings: Any) -> ServiceTranslator:
     cls, key = _SERVICES[settings.engine]
     secret = getattr(settings, key, "") if key else ""
+    more = {"region": settings.microsoft_region} if cls is MicrosoftTranslator else {}
     return cls(secret, settings.source_lang, settings.target_lang,
-               timeout=settings.timeout_s, proxy=settings.translate_proxy)
+               timeout=settings.timeout_s, proxy=settings.translate_proxy, **more)

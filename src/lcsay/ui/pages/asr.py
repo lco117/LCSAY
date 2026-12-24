@@ -8,12 +8,13 @@ import logging
 from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
+from ... import cloud_asr, providers
 from ...audio import list_devices, match_input_device
 from ...edge_asr import supported_language as edge_supported
 from ...i18n import tr
 from ...model_cleanup import asr_deletable, asr_location
 from ...sensevoice import supported_language
-from ...settings import LANG_LABELS
+from ...settings import CLOUD_ASR, LANG_LABELS, ONLINE_ASR
 from ...ui_common import ASR_MODEL_LABELS, BACKEND_LABELS, MODE_LABELS
 from .. import icons
 from ..context import AppContext
@@ -35,6 +36,7 @@ class AsrPage(Page):
     def __init__(self, ctx: AppContext, spec: PageSpec, parent: QWidget | None = None) -> None:
         super().__init__(ctx, spec, parent=parent)
         self.models, _speaker = ensure_controllers(ctx)
+        self._provider: str = ctx.settings.asr_api_provider
         self._size: str = ctx.settings.asr_model    # 换了没下载成，要换回去的那个
         self._devices: list[dict] = []
         self._host_devices: list[dict] = []
@@ -143,16 +145,22 @@ class AsrPage(Page):
         self.models.model_changed(previous, self.mirror_combo.currentData())
 
     def _show_backend_note(self) -> None:
-        """选了 SenseVoice / Edge：说清它的取舍；源语言它不认就直说。"""
+        """选了 SenseVoice / 在线识别：说清它的取舍；源语言它不认就直说。"""
         s = self.ctx.settings
         backend = s.asr_backend
-        other = backend in ("sensevoice", "edge")
+        other = backend == "sensevoice" or backend in ONLINE_ASR
         for widget in self._qwen_only:
             widget.setVisible(not other)
         for widget in self._sv_only:
             widget.setVisible(backend == "sensevoice")
-        for widget in self._edge_only:
-            widget.setVisible(backend == "edge")
+        for widget in self._online_only:
+            widget.setVisible(backend in ONLINE_ASR)
+        for widget in self._api_only:
+            widget.setVisible(backend == "api")
+        for widget in self._ali_only:
+            widget.setVisible(backend in ("aliqwen", "alifun"))
+        for widget in self._fun_only:
+            widget.setVisible(backend == "alifun")
         self._show_bench()
         if not other:
             self.backend_note.setVisible(False)
@@ -166,6 +174,17 @@ class AsrPage(Page):
             names = " / ".join(tr(LANG_LABELS.get(c, c)) for c in bad if c != "auto")
             if names:
                 text += " " + tr("当前源语言（{langs}）Edge 在线识别不支持，建议换回 Qwen3-ASR。", langs=names)  # noqa: E501
+        elif backend in CLOUD_ASR:
+            bad = []                            # 语言不在表里也能用，只是不能明说
+            if backend == "api":
+                text = tr("每说完一句，就把这句的声音发给所选的服务商；说话途中不出字，「边说边翻」也用不了。开着扬声器通道时，别人的声音也会发过去。费用由服务商收，不支持热词。")  # noqa: E501
+            else:
+                text = tr("说话时声音实时发给阿里云，边说边出字；没人说话时不发。开着扬声器通道时，别人的声音也会发过去。费用由阿里云按时长收。")  # noqa: E501
+            unknown = [c for c in dict.fromkeys(codes)
+                       if c != "auto" and not cloud_asr.supported_language(backend, c)]
+            if unknown:
+                text += " " + tr("当前源语言（{langs}）不在它的语言表里，由它自己判断，可能不准。",
+                                 langs=" / ".join(tr(LANG_LABELS.get(c, c)) for c in unknown))
         else:
             text = tr("SenseVoice 只用 CPU、不占显卡；只认中文、英语、日语、韩语、粤语，不支持热词。")  # noqa: E501
             bad = [c for c in dict.fromkeys(codes) if not supported_language(c)]
@@ -193,7 +212,7 @@ class AsrPage(Page):
 
     def _show_bench(self) -> None:
         """没测过时那一行不占位置。"""
-        qwen = self.ctx.settings.asr_backend not in ("sensevoice", "edge")
+        qwen = self.ctx.settings.asr_backend not in ("sensevoice", *ONLINE_ASR)
         self.bench_label.setVisible(qwen and bool(self.bench_label.text()))
 
     # ---------- 音量阈值 ----------
@@ -327,7 +346,7 @@ class AsrPage(Page):
         form = FormBuilder(self.ctx, card.grid, card)
         self.backend_combo = form.combo(
             "asr_backend", None,
-            [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan", "sensevoice", "edge")],
+            [(k, BACKEND_LABELS[k]) for k in ("cpu", "vulkan", "sensevoice", *ONLINE_ASR)],
             on_change=self._on_backend_picked)
         self.bench_btn = QPushButton(tr("测试哪个快"), card)
         self.bench_btn.clicked.connect(lambda: self.models.start_bench())
@@ -344,7 +363,8 @@ class AsrPage(Page):
         start = card.grid.count()
         form.check("asr_proxy_enabled", "识别走本机代理端口")
         form.hint("端口在「通用与关于」页改。")
-        self._edge_only = form.widgets_since(start)
+        self._online_only = form.widgets_since(start)
+        self._build_cloud(form)
         start = card.grid.count()
         form.spin("sensevoice_threads", "SenseVoice 线程数", 1, 4, 1, width=90)
         form.hint("默认 2；调到 4 识别更快，但更抢游戏的 CPU。改完点「重新加载」生效。")
@@ -405,6 +425,36 @@ class AsrPage(Page):
         self._idle_rows = form.widgets_since(start)     # 在线识别没有模型可卸
         self.body.addWidget(card)
 
+    def _build_cloud(self, form: FormBuilder) -> None:
+        """自备密钥的云端识别：哪一种用得到哪几行。"""
+        start = form.grid.count()
+        form.combo("asr_api_provider", "服务商", [(p.id, p.label) for p in providers.SPEECH],
+                   on_change=self._on_provider_picked)
+        form.entry("asr_api_url", "接口地址 base_url")
+        form.entry("asr_api_model", "模型名")
+        form.entry("asr_api_key", "API Key", password=True)
+        self._api_only = form.widgets_since(start)
+        start = form.grid.count()
+        form.combo("ali_asr_region", "阿里云区域", [("cn", "北京"), ("intl", "新加坡")])
+        form.entry("ali_asr_key", "阿里云百炼 API Key", password=True)
+        form.hint("密钥和区域是绑定的：在哪个区域建的，这里就选哪个。")
+        self._ali_only = form.widgets_since(start)
+        start = form.grid.count()
+        form.combo("ali_fun_model", "识别模型",
+                   [("fun-asr-realtime", "Fun-ASR"),
+                    ("qwen-audio-3.1-asr-flash-streaming", "Qwen-Audio 3.1（支持热词）")])
+        self._fun_only = form.widgets_since(start)
+        self.cloud_form = form
+
+    def _on_provider_picked(self, value: object) -> None:
+        """换一家：原来那家填的先记住，新的这家填过就还原。"""
+        s = self.ctx.settings
+        providers.remember(s, "speech", self._provider)
+        providers.recall(s, "speech", str(value))
+        self._provider = s.asr_api_provider
+        self.cloud_form.reload()
+        self.ctx.schedule_save()
+
     def _render_model(self) -> None:
         v = self.models.view
         self._mark_recommended()
@@ -420,7 +470,7 @@ class AsrPage(Page):
         self.load_btn.setText(tr(v.load_text))
         self.load_btn.setEnabled(v.can_load)
         backend, size = self.ctx.settings.asr_backend, self.ctx.settings.asr_model
-        online = backend == "edge"
+        online = backend in ONLINE_ASR
         self.delete_btn.setVisible(not online)
         self.move_btn.setVisible(not online)
         engine = self.ctx.engine

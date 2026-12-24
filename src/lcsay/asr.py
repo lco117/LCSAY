@@ -41,6 +41,7 @@ from typing import Any, cast
 
 import numpy as np
 
+from .settings import CLOUD_ASR, ONLINE_ASR
 from .vad import SAMPLE_RATE
 
 log = logging.getLogger("asr")
@@ -281,10 +282,10 @@ class Qwen3ASR:
 
 
 #: 识别后端（设置里的 `asr_backend`）：前两个是 Qwen3-ASR 跑在哪儿，
-#: 第三个换成 SenseVoice（只用 CPU），最后一个是 Edge 在线识别（不占本机资源，随时可能失效）
+#: 第三个换成 SenseVoice（只用 CPU），其余是在线识别（不占本机资源，声音会发出去）
 SENSEVOICE = "sensevoice"
 EDGE = "edge"
-BACKENDS = ("vulkan", "cpu", SENSEVOICE, EDGE)
+BACKENDS = ("vulkan", "cpu", SENSEVOICE, *ONLINE_ASR)
 
 
 def asr_model_path(backend: str, model: str = "0.6b"):
@@ -294,6 +295,10 @@ def asr_model_path(backend: str, model: str = "0.6b"):
         from .sensevoice_models import model_path
 
         return model_path()
+    if backend in CLOUD_ASR:
+        from pathlib import Path
+
+        return Path(backend)
     if backend == EDGE:
         from pathlib import Path
 

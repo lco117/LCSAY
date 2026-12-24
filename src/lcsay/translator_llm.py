@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from . import langguess, request_stats
+from . import langguess, providers, request_stats
 from .i18n import tr
 from .repetition import collapse, is_degenerate, squeeze_stutter
 from .settings import (
@@ -204,6 +204,10 @@ class LLMTranslator:
         #: 这个端点不认的参数（试出来的）；思考型模型要给足输出额度
         self._rejected: set[str] = set()
         self._roomy = False
+        #: 认识的服务商按它的写法关思考；试到第几种了
+        self._thinking = (providers.thinking_plan(config.base_url, config.model)
+                          if config.reasoning_effort == "none" else [])
+        self._thinking_at = 0
         self._reconnect_lock = threading.Lock()
         # 上一句译文的诊断标签（见 _suspect）："" = 没跑或干净。
         # 逐句同传是 2 路并发共用同一个翻译器，原因必须**按线程**存。
@@ -261,6 +265,30 @@ class LLMTranslator:
             raise TranslatorError(tr("翻译端点出错（HTTP {status}）", status=resp.status_code))
         return tr("翻译端点连得上")
 
+    def try_out(self) -> str:
+        """真翻一句：地址、密钥、余额、模型名有一样不对都会在这里露出来。"""
+        sample = "Good morning" if base_lang(self.cfg.target_lang) == "zh" else "早上好"
+        t0 = time.monotonic()
+        try:
+            text = self._chat([
+                {"role": "system", "content": SENTENCE_SYSTEM},
+                {"role": "user", "content": SENTENCE_TEMPLATE
+                    .replace("{target}", self._target_name()).replace("{sentence}", sample)}])
+        except TranslatorError as exc:
+            found = re.search(r"HTTP (\d{3}) - (.*)", str(exc), re.S)
+            if found is None:
+                raise
+            raise TranslatorError(providers.explain(
+                int(found.group(1)), providers.error_detail(found.group(2)),
+                (self.cfg.api_key or "").strip())) from exc
+        except Exception as exc:
+            raise TranslatorError(tr("连不上翻译端点：{error}", error=exc)) from exc
+        done = tr("能用 · {ms} 毫秒 · {sample}", ms=round((time.monotonic() - t0) * 1000),
+                  sample=_THINK_RE.sub("", text).strip()[:40])
+        if self.last_reasoning_tokens:
+            done += " · " + tr("这个模型会先思考再翻译，出字慢，建议换一个")
+        return done
+
     def close(self) -> None:
         try:
             self._http.close()
@@ -305,18 +333,25 @@ class LLMTranslator:
             timeout = min(timeout, left)
         self._reason.status = "none"             # 从这里起才算发出了请求
         rejected = set(self._rejected)
+        plan, at = self._thinking or [{}], self._thinking_at
         while True:
-            resp = self._http.post(url, json=self._adapt(body, rejected), headers=self._auth,
-                                   follow_redirects=True, timeout=self._port.timeout(timeout))
+            resp = self._http.post(url, json={**self._adapt(body, rejected), **plan[at]},
+                                   headers=self._auth, follow_redirects=True,
+                                   timeout=self._port.timeout(timeout))
             if resp.status_code not in (400, 422):
                 break
             unwanted = self._unwanted(resp.text, body, rejected)
             if not unwanted:
+                # 先排除别的参数：错怪了关思考，译文就会一直慢下去
+                if at + 1 < len(plan) and providers.blames_thinking(resp.text):
+                    log.info("端点不认 %s，换一种写法重试", plan[at])
+                    at += 1
+                    continue
                 break
             log.info("端点不认 %s，去掉后重试", unwanted)
             rejected.add(unwanted)
         if resp.status_code < 400:
-            self._rejected = rejected
+            self._rejected, self._thinking_at = rejected, at
         self._reason.status = str(resp.status_code)
         if resp.status_code >= 400:
             raise TranslatorError(f"HTTP {resp.status_code} - {resp.text[:300]}")
@@ -502,7 +537,7 @@ class LLMTranslator:
             "temperature": self.cfg.temperature,
             "max_tokens": self.cfg.max_tokens,
         }
-        if self.cfg.reasoning_effort is not None:
+        if self.cfg.reasoning_effort is not None and not self._thinking:
             kwargs["reasoning_effort"] = self.cfg.reasoning_effort
         kwargs.update(getattr(self._reason, "extra", None) or {})
         t0 = time.time()

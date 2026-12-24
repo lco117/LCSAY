@@ -34,6 +34,7 @@ from pathlib import Path
 from . import __version__
 from .i18n import tr
 from .paths import human_mb, model_home, models_dir, require_model_home
+from .settings import ONLINE_ASR
 
 log = logging.getLogger("models")
 
@@ -265,11 +266,9 @@ def model_status(backend: str | None = None, model: str = "0.6b") -> dict:
     `model`：Qwen3-ASR 选的是哪个大小。"""
     if backend == "sensevoice":
         return _sensevoice_status()
-    if backend == "edge":
-        from .edge_asr import HOST
-
+    if backend in ONLINE_ASR:
         # 在线识别：没有要下载的东西，永远「在」
-        return {"filename": "Edge", "path": HOST, "present": True, "size": 0,
+        return {"filename": backend, "path": backend, "present": True, "size": 0,
                 "size_label": "—", "partial_bytes": 0, "mirrors": [], "connections": 0}
     spec = qwen3_model(model)
     found = qwen3_path(model)

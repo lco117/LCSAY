@@ -243,7 +243,10 @@ MODE_LABELS = {"mute": "VRChat 静音联动（默认）", "ptt": "按键开关�
 BACKEND_LABELS = {"cpu": "Qwen3-ASR · CPU（不占显存）",
                   "vulkan": "Qwen3-ASR · 显卡 vulkan",
                   "sensevoice": "SenseVoice · CPU（不占显卡）",
-                  "edge": "Edge 在线识别（几乎不占本机，随时可能失效）"}
+                  "edge": "Edge 在线识别（几乎不占本机，随时可能失效）",
+                  "api": "云端识别 · OpenAI 兼容接口（说完一句才出字）",
+                  "aliqwen": "云端识别 · 阿里 Qwen3-ASR（边说边出字）",
+                  "alifun": "云端识别 · 阿里 Fun-ASR（边说边出字）"}
 
 
 #: Qwen3-ASR 的两个大小（设置里的 `asr_model`）

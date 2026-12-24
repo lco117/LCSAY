@@ -65,6 +65,7 @@ __all__ = [
     "build_translator",
     "cli_backend_names",
     "failure_kind",
+    "llm_config",
     "looks_untranslated",
     "register_backend",
     "unregister_backend",
@@ -152,8 +153,8 @@ def build_translator(settings) -> Translator:
     return factory(settings)
 
 
-def _build_llm_translator(settings) -> LLMTranslator:
-    cfg = TranslatorConfig(
+def llm_config(settings) -> TranslatorConfig:
+    return TranslatorConfig(
         base_url=settings.base_url,
         model=settings.model,
         api_key=settings.api_key,
@@ -165,6 +166,10 @@ def _build_llm_translator(settings) -> LLMTranslator:
         proxy=settings.translate_proxy,
         style=getattr(settings, "active_style", ""),
     )
+
+
+def _build_llm_translator(settings) -> LLMTranslator:
+    cfg = llm_config(settings)
     if settings.engine == ENGINE_INDEX and getattr(settings, "mt_fallback_enabled", False):
         from .mt_fallback import FallbackTranslator  # 它继承本模块的类
 

@@ -111,6 +111,7 @@ class StatusController(QObject):
     def _translation_key(self) -> tuple:
         s = self.ctx.settings
         return (s.engine, s.base_url, s.model, s.api_key, s.deepl_api_key, s.google_api_key,
+                s.microsoft_api_key, s.microsoft_region,
                 s.translate_proxy, s.mt_local_enabled, s.ui_lang)
 
     def check_translation(self) -> None:
