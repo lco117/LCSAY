@@ -82,6 +82,7 @@ from ..pin_model import (
     split_lines,
     stamp,
 )
+from ..speakers import COLORS
 from . import icons
 from .screens import ScreenKeeper
 from .speaker_names import lang_tag
@@ -129,6 +130,10 @@ class PinFeed(QAbstractListModel):
         self._provisional: tuple[str, str] | None = None
         self._spatial_pending: tuple[float, str] | None = None
         self._name_pending = ""
+        #: 名字 → 颜色。一个名字从第一次出现起就固定一个颜色，不管是声音认出来的还是名牌上看到的
+        self._colors: dict[str, str] = {}
+        #: VRChat 名字 → 你给这个人起的名字
+        self._alias: dict[str, str] = {}
 
     # ---------- Qt 模型接口 ----------
     def rowCount(self, parent: QModelIndex | QPersistentModelIndex = QModelIndex()) -> int:  # noqa: B008
@@ -201,6 +206,8 @@ class PinFeed(QAbstractListModel):
         self.beginResetModel()
         self.rows = []
         self._next_uid = 0
+        self._colors.clear()
+        self._alias.clear()
         self.endResetModel()
 
     def append(self, text: str, meta: dict | None = None, kind: str = "normal",
@@ -263,6 +270,23 @@ class PinFeed(QAbstractListModel):
         if key:
             self.add_row(cap_text(key), pairable=True, key=key).line = line
 
+    def know_person(self, label: str, vrc: str, color: str) -> None:
+        """声音认出了一个有名字的人：之后名牌上再看到 TA，直接用同样的称呼和颜色。"""
+        shade = self._color_for(label, color)
+        if vrc and vrc != label:
+            self._alias[vrc], self._colors[vrc] = label, shade
+
+    def _color_for(self, label: str, offered: str = "") -> str:
+        """这个名字用什么颜色；第一次见到就定下来（没给颜色的挑一个还没人用的）。"""
+        name = label.removesuffix("?")
+        if not name:
+            return offered
+        if name not in self._colors:
+            used = set(self._colors.values())
+            self._colors[name] = offered or next(
+                (c for c in COLORS if c not in used), COLORS[len(self._colors) % len(COLORS)])
+        return self._colors[name]
+
     def set_speaker(self, src: str, label: str, color: str, line: int = 0,
                     named: bool = False) -> bool:
         """给那一句挂上说话人。有句号按句号找；没有就按原文从新到旧找没标过的行。"""
@@ -282,6 +306,8 @@ class PinFeed(QAbstractListModel):
     def _label(self, row: Row, label: str, color: str, named: bool) -> None:
         if row.tagged and not named and not row.speaker.endswith("?"):
             return                              # 名牌已经认出名字了，不换回编号
+        if named:
+            color = self._color_for(label, color)
         row.speaker, row.speaker_color, row.named, row.tagged = label, color, named, False
         self._changed(row)
 
@@ -391,14 +417,19 @@ class PinFeed(QAbstractListModel):
                 self._tag(row, name)
 
     def _tag(self, row: Row, label: str) -> None:
+        name = label.removesuffix("?")
+        label = self._alias.get(name, name) + label[len(name):]
         if row.speaker != label:
-            row.speaker, row.speaker_color, row.tagged = label, "", bool(label)
+            # 颜色跟着名字走：清掉再等声音认出来的话，每说完一句字就白一下再变回来
+            row.speaker, row.speaker_color, row.tagged = label, self._color_for(label), bool(label)
             self._changed(row)
 
     def set_provisional(self, label: str, color: str = "", named: bool = False) -> None:
         """句子还没说完时先猜是谁（只在已编号的人里找）。空标签 = 不确定，撤掉猜测。
         定稿后的正式结果（`set_speaker`）会直接盖掉它。"""
         text = f"{label}?" if label else ""
+        if label and named:
+            color = self._color_for(label, color)
         row = self.by_uid(self.live_uid)
         if row is None:
             self._provisional = (text, color) if text else None
@@ -1031,6 +1062,9 @@ class PinWindow(QWidget):
 
     def set_provisional(self, label: str, color: str = "", named: bool = False) -> None:
         self.feed.set_provisional(label, color, named)
+
+    def know_person(self, label: str, vrc: str, color: str) -> None:
+        self.feed.know_person(label, vrc, color)
 
     def set_spatial(self, pan: float, dist: str, line: int = 0, src: str = "",
                     final: bool = False) -> None:

@@ -559,6 +559,37 @@ def test_real_names_beat_voice_numbers_but_not_known_voices():
     assert row.speaker == "小艾"
 
 
+def test_a_name_keeps_one_color_from_the_first_time_it_is_seen():
+    """以前名牌先标上名字时没有颜色，等声音认出来才上色：每说完一句，字就白一下再变回来。"""
+    feed = PinFeed()
+    feed.update_caption("你", "")
+    feed.set_provisional("Alice", "#c466a8", named=True)
+    row = feed.rows[-1]
+    assert (row.speaker, row.speaker_color) == ("Alice?", "#c466a8")
+    feed.finish_caption("你好", 5)
+    feed.set_name_guess("Alice", 5, "你好", True)
+    assert (row.speaker, row.speaker_color) == ("Alice", "#c466a8")
+    feed.set_speaker("你好", "Alice", "#c466a8", 5, named=True)
+    assert row.speaker_color == "#c466a8"
+
+    feed.set_name_guess("Bob")                      # 声音还不认识的人，名牌一标上就有颜色
+    feed.update_caption("哦", "")
+    first = feed.rows[-1].speaker_color
+    assert first and first != "#c466a8"
+    feed.finish_caption("哦哦", 6)
+    feed.set_speaker("哦哦", "Bob", "#2fb67f", 6, named=True)
+    assert feed.rows[-1].speaker_color == first     # 后来声音也认识了，颜色不换
+
+
+def test_name_tag_uses_the_name_i_gave_that_person():
+    feed = PinFeed()
+    feed.know_person("小艾", "Alice", "#c466a8")
+    row = _said(feed)
+    feed.set_name_guess("Alice", 5, "你好", True)
+    assert (row.speaker, row.speaker_color) == ("小艾", "#c466a8")
+    assert feed.clear() is None and not feed._alias
+
+
 def test_lines_said_at_the_same_time_each_take_the_tag_on_their_side():
     watch, say, out = _watch(_Reader("Alice", "Bobby"),
                              lambda: _frame((400, 0, CYAN), (1200, 1, CYAN)))
