@@ -62,6 +62,11 @@ class LogPage(Page):
         mono.setPixelSize(13)
         self.text.setFont(mono)
         self.body.addWidget(self.text, 1)
+        self._follow = True                     # 停在最底下，跟着新的走；自己往上翻就停住
+        self._filling = False
+        bar = self.text.verticalScrollBar()
+        bar.valueChanged.connect(self._on_scroll)
+        bar.rangeChanged.connect(lambda _low, _high: self._to_end())    # 换了窗口大小
 
         self.timer = QTimer(self)
         self.timer.setInterval(LOG_POLL_MS)
@@ -83,6 +88,9 @@ class LogPage(Page):
         stamp = (stat.st_mtime_ns, stat.st_size) if stat is not None else None
         if not force and stamp is not None and stamp == self._stamp:
             return
+        if not force and self._reading():       # 正往上翻着看、或者选着字要复制：别把人拽回底下
+            self.hint.setText(tr("有新的日志，拉到最底下继续"))
+            return
         self._stamp = stamp
         if stat is None:
             body = (tr("还没有日志文件：{path}", path=path) + "\n"
@@ -96,10 +104,25 @@ class LogPage(Page):
             lines = raw.splitlines()
             body = "\n".join(lines[-LOG_TAIL_LINES:])
             hint = tr("{path} · 共 {n} 行 · 切到本页时自动刷新", path=path, n=len(lines))
+        self._filling = True
         self.text.setPlainText(body)
-        self.text.moveCursor(QTextCursor.MoveOperation.End)   # 永远跟随最新
-        self.text.ensureCursorVisible()
+        self.text.moveCursor(QTextCursor.MoveOperation.End)
+        self._filling = False
+        self._follow = True
+        self._to_end()
         self.hint.setText(hint)
+
+    def _reading(self) -> bool:
+        return self.text.textCursor().hasSelection() or not self._follow
+
+    def _on_scroll(self, value: int) -> None:
+        if not self._filling:
+            self._follow = value >= self.text.verticalScrollBar().maximum() - 1
+
+    def _to_end(self) -> None:
+        if self._follow and not self._filling:
+            bar = self.text.verticalScrollBar()
+            bar.setValue(bar.maximum())
 
     def on_shown(self) -> None:
         self.refresh(force=True)
