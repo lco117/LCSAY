@@ -332,6 +332,7 @@ class NameWatch:
         self._engine, self._roster, self._emit = engine, roster, emit
         self._grab, self._clock, self._release = grab, clock, release
         self._looking = threading.Lock()        # 画面是共用的一块内存，同时只能有一个人在看
+        self._free_due = False                  # 不听了：等手上那一眼看完就放掉画面
         self._reader = LitReader(clock)
         self._lock = threading.Lock()
         self._voices: dict[int, _Voice] = {}
@@ -351,11 +352,21 @@ class NameWatch:
             self._glowing: set[str] = set()         # 这次安静下来，看第一眼时还亮着的人
 
     def close(self) -> None:
-        """不听了：等正在看的那一眼看完，放掉画面占的内存。"""
+        """不听了，放掉画面占的内存。正看着一眼就让它看完自己放，不在这里等：
+        游戏卡住时那一眼要等到游戏恢复，会把停止和按键说话一起拖住。"""
         self.reset()
-        with self._looking:
-            if self._release is not None:
+        self._free_due = True
+        self._free()
+
+    def _free(self) -> None:
+        if not self._free_due or not self._looking.acquire(blocking=False):
+            return                              # 有人在看：他看完会再来
+        try:
+            if self._free_due and self._release is not None:
                 self._release()
+            self._free_due = False
+        finally:
+            self._looking.release()
 
     def hear(self, pan: float) -> None:
         """这会儿有人在说话，声音在 `pan` 方向。"""
@@ -455,6 +466,7 @@ class NameWatch:
                 found = self._read()
         except Exception as exc:  # noqa: BLE001
             log.info("认名牌失败：%s", exc)
+        self._free()
         with self._lock:
             if self._working is not sentence:
                 return                          # 中途停了通道，或者这段话作废了

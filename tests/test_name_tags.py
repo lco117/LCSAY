@@ -130,7 +130,8 @@ def test_the_alpha_channel_makes_no_difference():
     assert len(lit_boxes(glow_mask(alpha))) == 2
 
 
-def test_picture_memory_is_released_only_after_the_look_in_progress():
+def test_closing_never_waits_for_a_stuck_look_and_memory_goes_after_it():
+    """游戏卡住时抓画面回不来：停止要马上返回，画面等那一眼看完再放。"""
     looking, gate, order = threading.Event(), threading.Event(), []
 
     def grab():
@@ -146,11 +147,14 @@ def test_picture_memory_is_released_only_after_the_look_in_progress():
     now[0] = 0.5
     watch.hear(0.0)
     assert looking.wait(5)
-    closing = threading.Thread(target=watch.close)
-    closing.start()
+    look = next(thread for thread in threading.enumerate() if thread.name == "name-tags")
+    watch.close()                                   # 不等
+    assert order == []
     gate.set()
-    closing.join(5)
+    look.join(5)
     assert order == ["看完", "放掉"]
+    watch.close()                                   # 没人在看：当场放
+    assert order == ["看完", "放掉", "放掉"]
 
 
 def _watch(reader, grab, roster=("Alice", "Bobby")):

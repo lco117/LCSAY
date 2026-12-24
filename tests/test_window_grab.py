@@ -29,3 +29,18 @@ def test_a_window_that_is_gone_gives_nothing():
     grabber = WindowGrabber()
     assert grabber.grab(0) is None
     grabber.close()
+
+
+def test_a_window_that_stopped_responding_is_not_asked_to_draw():
+    from types import SimpleNamespace
+
+    def client(_hwnd, rect):
+        rect._obj.right, rect._obj.bottom = 640, 480
+        return 1
+
+    asked: list[int] = []
+    grabber = WindowGrabber()
+    grabber._user32 = SimpleNamespace(GetClientRect=client, IsHungAppWindow=lambda _h: 1,
+                                      PrintWindow=lambda *_a: asked.append(1))
+    assert grabber.grab(5) is None and not asked
+    grabber.close()

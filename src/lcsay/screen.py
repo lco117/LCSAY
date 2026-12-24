@@ -131,6 +131,7 @@ def _window_api() -> tuple[ctypes.WinDLL, ctypes.WinDLL]:
     handle = ctypes.c_void_p
     user32.GetClientRect.argtypes = [handle, ctypes.POINTER(wintypes.RECT)]
     user32.IsIconic.argtypes = user32.IsWindowVisible.argtypes = [handle]
+    user32.IsHungAppWindow.argtypes = [handle]
     user32.GetWindowThreadProcessId.argtypes = [handle, ctypes.POINTER(wintypes.DWORD)]
     user32.PrintWindow.argtypes = [handle, handle, wintypes.UINT]
     gdi32.CreateCompatibleDC.argtypes, gdi32.CreateCompatibleDC.restype = [handle], handle
@@ -179,6 +180,8 @@ class WindowGrabber:
         拿不到或是一片纯色返回 None。"""
         rect = wintypes.RECT()
         if not self._user32.GetClientRect(hwnd, ctypes.byref(rect)):
+            return None
+        if self._user32.IsHungAppWindow(hwnd):  # 对方卡住了：PrintWindow 会一直等到它恢复
             return None
         if rect.right < 8 or rect.bottom < 8 or not self._canvas(rect.right, rect.bottom):
             return None
