@@ -10,6 +10,7 @@ from pythonosc.udp_client import SimpleUDPClient
 
 from lcsay.engine import EngineError
 from lcsay.osc_in import MUTE_ADDRESS, MuteListener
+from lcsay.oscquery import MuteState
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.controllers import ensure_controllers
@@ -24,7 +25,7 @@ def _free_port() -> int:
 
 def test_listener_reports_changes_only():
     seen: list[bool] = []
-    listener = MuteListener(0, seen.append)
+    listener = MuteListener(0, MuteState(seen.append).pushed)
     try:
         client = SimpleUDPClient("127.0.0.1", listener.bound_port)
         client.send_message("/avatar/parameters/Viseme", 3)
@@ -94,6 +95,24 @@ def test_quick_flicks_are_debounced(qtbot, ctx):
         emit("mute_self", {"muted": muted})
     qtbot.wait(DEBOUNCE_MS * 3)
     assert ctx.engine.calls == []                               # 最后是静音：什么都不用做
+
+
+def test_asking_the_game_again_does_not_undo_a_manual_stop(qtbot, ctx):
+    """游戏里开麦后用热键停掉录音：过一会儿主动去问（还是开麦）不能又把录音打开。"""
+    ctx.mute_sync.start()
+    engine = ctx.engine
+    _send(ctx, False)
+    qtbot.waitUntil(lambda: engine.phase == "recording", timeout=3000)
+    engine.end()
+    ctx.mute_sync._mute_state().ask(lambda: False)
+    qtbot.wait(DEBOUNCE_MS * 3)
+    assert engine.calls == ["begin", "end"] and engine.phase == "ready"
+    _send(ctx, True)
+    qtbot.wait(DEBOUNCE_MS * 3)
+    engine.begin()                                              # 静音后手动开的，也不会被停掉
+    ctx.mute_sync._mute_state().ask(lambda: True)
+    qtbot.wait(DEBOUNCE_MS * 3)
+    assert engine.calls == ["begin", "end", "begin"] and engine.phase == "recording"
 
 
 def test_waits_while_finalizing(qtbot, ctx):

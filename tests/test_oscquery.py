@@ -3,12 +3,14 @@
 from __future__ import annotations
 
 import json
+import threading
 import urllib.error
 import urllib.request
 
 import pytest
 
 from lcsay import oscquery
+from lcsay.oscquery import MutePoller, MuteState
 from lcsay.settings import Settings
 
 
@@ -58,3 +60,64 @@ def test_mute_sync_picks_a_free_port_and_receives_there(qtbot, monkeypatch):
     finally:
         sync.stop()
     assert sync.query is None and sync.listener is None
+
+
+# ---------------------------------------------------------------- 推送和主动问共用一份状态
+def test_asking_never_repeats_what_was_already_pushed():
+    seen: list[bool] = []
+    state = MuteState(seen.append)
+    state.pushed(False)
+    assert state.ask(lambda: False) is False and seen == [False]
+    state.pushed(False)                                     # 换模型会重发一遍
+    assert seen == [False]
+    state.ask(lambda: True)                                 # 推送丢了一次：靠主动问补上
+    state.pushed(True)
+    state.pushed(False)
+    assert seen == [False, True, False]
+
+
+def test_a_push_during_the_question_wins():
+    seen: list[bool] = []
+    state = MuteState(seen.append)
+
+    def slow_read() -> bool:
+        state.pushed(False)                                 # 问的工夫里刚好开麦
+        return True                                         # 问到的是开麦之前的
+
+    state.ask(slow_read)
+    assert seen == [False]
+
+
+def test_starting_over_reports_the_current_state_again():
+    seen: list[bool] = []
+    state = MuteState(seen.append)
+    state.pushed(False)
+    state.forget()
+    state.ask(lambda: None)                                 # 游戏没开：什么都不知道
+    state.ask(lambda: False)
+    assert seen == [False, False]
+
+
+def test_poller_reports_the_first_reading_and_nothing_after_close(monkeypatch):
+    seen: list[bool] = []
+    asked = threading.Event()
+    monkeypatch.setattr(oscquery, "CHECK_EVERY", 0.02)
+    monkeypatch.setattr(oscquery, "FIND_EVERY", 0.02)
+    monkeypatch.setattr(oscquery, "find_vrchat_ports", lambda: [1234])
+    answers = iter([False, False, None, False])             # 中间断了一次：重新找
+
+    def read(_port: int) -> bool | None:
+        answer = next(answers, "end")
+        if answer == "end":
+            asked.set()
+            return False
+        return answer
+
+    monkeypatch.setattr(oscquery, "read_mute", read)
+    poller = MutePoller(MuteState(seen.append))
+    assert asked.wait(5)
+    poller.close()
+    poller._thread.join(5)
+    assert seen == [False]
+    monkeypatch.setattr(oscquery, "read_mute", lambda _port: True)
+    assert poller._read() is None                           # 已经关了：晚到的结果不算

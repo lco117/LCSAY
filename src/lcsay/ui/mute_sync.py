@@ -19,7 +19,7 @@ from .context import AppContext
 
 if TYPE_CHECKING:
     from ..osc_in import MuteListener
-    from ..oscquery import MutePoller, QueryService
+    from ..oscquery import MutePoller, MuteState, QueryService
     from ..plugins import PluginHost
 
 log = logging.getLogger("ui.mute")
@@ -40,6 +40,7 @@ class MuteSyncController(QObject):
         self.listener: MuteListener | None = None
         self.query: QueryService | None = None
         self.poller: MutePoller | None = None
+        self._state: MuteState | None = None    # VRChat 的静音状态：推送和主动问共用
         self._key: tuple[bool, int] = (False, 0)    # 现在按哪套设置开着：(自动端口, 固定端口)
         self.note = ""
         self._how = ""                          # 端口是怎么开的 / 为什么没开起来
@@ -58,7 +59,7 @@ class MuteSyncController(QObject):
         self.sync()
 
     def stop(self) -> None:
-        self.started = False
+        self.started = self._was_mute = False
         self._forget()
         self._close()
 
@@ -99,6 +100,8 @@ class MuteSyncController(QObject):
         mute = s.mode == "mute"
         if self._was_mute and not mute:
             self._forget()
+        elif mute and not self._was_mute:
+            self._mute_state().forget()         # 刚选了静音联动：按游戏里现在的状态来
         self._was_mute = mute
         plugins = self._plugins()
         if not mute and not (plugins is not None and plugins.wants_osc()):
@@ -121,8 +124,15 @@ class MuteSyncController(QObject):
         if self.poller is None and self.listener is not None:
             from ..oscquery import MutePoller
 
+            self.poller = MutePoller(self._mute_state())
+
+    def _mute_state(self) -> MuteState:
+        if self._state is None:
+            from ..oscquery import MuteState
+
             post = self.ctx.bridge.post
-            self.poller = MutePoller(lambda muted: post("mute_self", {"muted": muted}))
+            self._state = MuteState(lambda muted: post("mute_self", {"muted": muted}))
+        return self._state
 
     def _fail(self, message: str) -> None:
         self._how = message
@@ -146,10 +156,9 @@ class MuteSyncController(QObject):
         # 用到才导入：OSC 接收端会带进整个 asyncio，没开联动的人启动时白白多等
         from ..osc_in import MuteListener
 
-        post = self.ctx.bridge.post
         plugins = self._plugins()
         try:
-            self.listener = MuteListener(port, lambda muted: post("mute_self", {"muted": muted}),
+            self.listener = MuteListener(port, self._mute_state().pushed,
                                          on_message=plugins.osc_message if plugins else None)
         except OSError as exc:
             log.warning("静音联动监听端口 %d 失败：%s", port, exc)
