@@ -40,10 +40,10 @@ class ScreenTextMixin(EngineBase):
         }
 
     def unload_ocr_models(self) -> None:
-        """放掉图像识别会话（删模型文件前）。"""
+        """放掉图像识别会话（删模型文件前），认名牌的那一份也放掉，要用时再加载。"""
         if self._ocr_watcher is not None:
             self.stop_ocr()
-        self._ocr_engine = None
+        self._ocr_engine = self._name_ocr = None
         self._ocr_phase = "idle"
 
     def load_ocr_models(self) -> dict:
@@ -91,13 +91,15 @@ class ScreenTextMixin(EngineBase):
     def sync_ocr_packs(self) -> None:
         """把本机现有的语言包告诉识别引擎（下载完不用重新加载）。"""
         self._name_failed = False           # 模型刚下好：认名牌那边之前报过缺模型的，让它再试
-        engine = self._ocr_engine
-        if engine is None:
+        engines = [one for one in (self._ocr_engine, self._name_ocr) if one is not None]
+        if not engines:
             return
         try:
             from ..ocr_models import installed_packs
 
-            engine.set_packs(installed_packs())
+            packs = installed_packs()
+            for engine in engines:              # 屏幕翻译一份，认名牌一份
+                engine.set_packs(packs)
         except Exception as exc:  # noqa: BLE001
             log.info("读取语言包失败：%s", exc)
 

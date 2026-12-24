@@ -521,3 +521,16 @@ def test_direction_and_name_follow_the_line_without_live_captions(monkeypatch):
     assert [spot["pan"] < 0 for spot in spots] == [True, False]
     assert all(spot["final"] and spot["line"] == 7 for spot in spots)
     assert named == [(7, "你好。", "甲的名牌"), (7, "你好。", "乙的名牌")]
+
+
+def test_new_language_packs_reach_name_reading_without_a_restart(monkeypatch):
+    engine, _events, _settings = make_engine()
+    got: list[tuple[str, dict]] = []
+    monkeypatch.setattr("lcsay.ocr_models.installed_packs", lambda: {"ko": 1})
+    engine._name_ocr = SimpleNamespace(set_packs=lambda packs: got.append(("名牌", packs)))
+    engine.sync_ocr_packs()                         # 没开过屏幕翻译，只有认名牌那一份
+    engine._ocr_engine = SimpleNamespace(set_packs=lambda packs: got.append(("屏幕", packs)))
+    engine.sync_ocr_packs()
+    assert got == [("名牌", {"ko": 1}), ("屏幕", {"ko": 1}), ("名牌", {"ko": 1})]
+    engine.unload_ocr_models()
+    assert engine._name_ocr is None and engine._ocr_engine is None
