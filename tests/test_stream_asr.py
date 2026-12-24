@@ -115,12 +115,30 @@ def test_short_blip_is_not_a_sentence():
                                                   min_decode_ms=50,
                                                   min_silence_ms=300))
     finals: list[str] = []
+    dropped: list[int] = []
     rolling.on_final = finals.append
+    rolling.on_empty = lambda: dropped.append(1)
     for _ in range(3):                      # 96 ms 杂音
         rolling.poll(np.full(512, 0.05, dtype=np.float32))
     for _ in range(20):                     # 640 ms 静音
         rolling.poll(np.zeros(512, dtype=np.float32))
-    assert finals == []
+    assert finals == [] and dropped         # 说一声：这段没有字
+
+
+def test_voice_without_words_is_reported_as_empty():
+    """笑了一阵，够响够长，但什么字都没认出来。"""
+    rolling = RollingStreamASR(ScriptedAsr([""]), RollingConfig(
+        live=False, step_ms=50, min_decode_ms=50, min_silence_ms=300))
+    finals: list[str] = []
+    dropped: list[int] = []
+    rolling.on_final = finals.append
+    rolling.on_empty = lambda: dropped.append(1)
+    for _ in range(30):
+        rolling.poll(np.full(512, 0.05, dtype=np.float32))
+    assert dropped == []
+    for _ in range(12):
+        rolling.poll(np.zeros(512, dtype=np.float32))
+    assert finals == [] and dropped == [1]
 
 
 def test_window_overflow_forces_final():

@@ -190,6 +190,22 @@ def test_a_sentence_gets_the_person_the_voice_comes_from():
     assert out[-1]["name"] == "Bobby"
 
 
+def test_a_laugh_without_words_does_not_vote_for_the_next_line():
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    say(0.0, 2)                                     # Alice 笑了两秒，没认出字
+    assert out[-1]["name"] == "Alice"
+    watch.drop()
+    assert out[-1] == {"name": "", "line": 0, "src": "", "final": False}     # 挂着的猜测撤回
+    count = len(out)
+    watch.drop()
+    assert len(out) == count                        # 一直没人说话时不反复发
+    plates[0] = (1100, 1, CYAN)
+    say(0.2, 1)
+    watch.finish(4, "你好")
+    assert out[-1] == {"name": "Bobby", "line": 4, "src": "你好", "final": True}
+
+
 def test_between_two_people_nobody_is_named():
     watch, say, out = _watch(_Reader("Alice", "Bobby"),
                              lambda: _frame((640, 0, CYAN), (960, 1, CYAN)))
@@ -329,6 +345,18 @@ def test_live_guess_then_final_name():
     feed.finish_caption("你好", 5)
     feed.set_name_guess("Alice", 5, "你好", True)
     assert feed.rows[-1].speaker == "Alice"
+
+
+def test_a_withdrawn_guess_is_not_put_on_the_next_line():
+    feed = PinFeed()
+    feed.set_name_guess("Alice")                    # 字还没出来，先记着
+    feed.set_name_guess("")
+    feed.update_caption("你好", "")
+    assert feed.rows[-1].speaker == ""
+    feed.set_name_guess("Alice")
+    assert feed.rows[-1].speaker == "Alice?"
+    feed.set_name_guess("")
+    assert feed.rows[-1].speaker == ""
 
 
 def test_unsure_result_takes_the_guess_back():

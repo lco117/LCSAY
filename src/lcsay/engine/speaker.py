@@ -76,6 +76,7 @@ class SpeakerMixin(EngineBase):
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms, getattr(r, "final_pan", None),
                 getattr(r, "final_more", False))
+            rolling.on_empty = self._names.drop     # 笑了几声没出字：看到的名牌不算到下一句
             if hasattr(rolling, "on_error"):
                 rolling.on_error = lambda message: self.emit(
                     "error", {"message": message, "channel": "speaker"})

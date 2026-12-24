@@ -220,6 +220,7 @@ class RollingStreamASR:
 
         self.on_partial = None   # (stable: str, tentative: str)
         self.on_final = None     # (text: str)
+        self.on_empty: Callable[[], None] | None = None     # 这一窗没认出字（笑声、杂音），丢掉了
 
         self._q: queue.Queue = queue.Queue()
         self._queued = 0          # 队里等着处理的采样点数
@@ -455,6 +456,12 @@ class RollingStreamASR:
         self._probs = []
         self._seen = []
 
+    def _discard(self) -> None:
+        """这一窗没有定稿就清掉：告诉别处，给它攒的东西别算到下一句头上。"""
+        self._clear()
+        if self.on_empty is not None:
+            self.on_empty()
+
     def _worker(self) -> None:
         step = self.cfg.step_ms / 1000.0
         next_at = time.monotonic() + step
@@ -493,7 +500,7 @@ class RollingStreamASR:
             log.warning("实时识别这一轮出错（第 %d 次），已丢掉当前窗口继续：%r",
                         self.worker_errors, exc)
         try:
-            self._clear()
+            self._discard()
         except Exception:  # noqa: BLE001
             self._ring, self._ring_samples = [], 0
         if isinstance(exc, MemoryError):
@@ -666,7 +673,7 @@ class RollingStreamASR:
             # 这一窗从头到尾没人说话（或只有一声杂音）：清掉，不送解码。
             # 不清的话静音会一直攒、每满足一次阈值就解一次纯静音 —— 那正是
             # 「什么都没说却一直出『嗯。』」的来源。
-            self._clear()
+            self._discard()
             return True
         if self._still_talking():
             return False
@@ -711,7 +718,7 @@ class RollingStreamASR:
         if self._voiced_ms < MIN_VOICED_MS:
             # 还没听到人声：不解码（省算力、也避免半句幻觉），但窗口不能无限长
             if self._ring_samples > self.cfg.max_window_s * SAMPLE_RATE:
-                self._clear()
+                self._discard()
             return
         if self._ring_samples / SAMPLE_RATE * 1000.0 < self.cfg.min_decode_ms:
             return
@@ -821,7 +828,10 @@ class RollingStreamASR:
     def _finalize(self) -> None:
         """把当前这句落地并清空窗口（静音达标 / 窗口溢出 / stop 都走这里）。"""
         text = self._hyp.strip()
-        if text and self.on_final is not None:
+        if not text:
+            self._discard()
+            return
+        if self.on_final is not None:
             parts: list[tuple[str, np.ndarray, float | None]] = [*self._apart(text)]
             if not parts:
                 again = (self._rescue(text) if self._seen else []) or [(text, self._audio())]

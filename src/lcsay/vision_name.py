@@ -316,8 +316,8 @@ class _Voice:
 class NameWatch:
     """对方说话时隔一会儿看一眼名牌。`hear` 由采集线程一直喊，重活都在后台线程里。
 
-    `emit` 收到 `speaker_name_guess`：说话中途的猜测 `final` 为假；说完给一次最终结果，
-    名字为空表示拿不准。
+    `emit` 收到 `speaker_name_guess`：说话中途的猜测 `final` 为假，名字为空表示撤回；
+    说完给一次最终结果，名字为空表示拿不准。
 
     声纹也在认人时用它省事：同一个声音有两句都对上同一块名牌后，再听到这个声音就直接用
     那个名字，不看画面，只隔一阵核对一眼。核对时亮着的是别人，这一句就重新看清楚，
@@ -405,6 +405,21 @@ class NameWatch:
         self._emit("speaker_name_guess", {"name": voice.name, "line": line, "src": src,
                                           "final": True})
 
+    def drop(self) -> None:
+        """刚才那段没认出字（笑声、杂音）：攒的票和正在看的那一眼都作废，下一句重新算。"""
+        with self._lock:
+            old = self._now
+            if old.began is None:
+                return
+            # 声音是谁由声纹那边随时更新，留着
+            self._now = _Sentence(person=old.person)
+            if self._working is old:
+                self._working = None
+            self._next = min(self._next, self._clock() + EVERY_S)       # 别让下一句干等
+            guessed = bool(old.shots) and self._trusted(old.person) is None
+        if guessed:                             # 猜的名字可能还挂着，等着标给下一行
+            self._emit("speaker_name_guess", {"name": "", "line": 0, "src": "", "final": False})
+
     def quiet(self) -> None:
         """这会儿没人说话。安静够久就看一眼谁的框还亮着。"""
         with self._lock:
@@ -442,7 +457,7 @@ class NameWatch:
             log.info("认名牌失败：%s", exc)
         with self._lock:
             if self._working is not sentence:
-                return                          # 中途停了通道
+                return                          # 中途停了通道，或者这段话作废了
             self._working = None
             now = self._clock()
             every = EVERY_S if sentence.shots + 1 < SETTLED_SHOTS else SETTLED_S
@@ -504,7 +519,7 @@ class NameWatch:
         if not sentence.shots and not name:
             return
         if sentence.closed is None:
-            if name:
+            if name and sentence is self._now:
                 self._emit("speaker_name_guess", {"name": name, "line": 0, "src": "",
                                                   "final": False})
             return

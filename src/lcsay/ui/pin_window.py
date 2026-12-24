@@ -365,7 +365,8 @@ class PinFeed(QAbstractListModel):
 
     def set_name_guess(self, name: str, line: int = 0, src: str = "",
                        final: bool = False) -> None:
-        """看名牌认出的说话人。说话中途是猜测（带问号），说完给最终结果，空名字 = 拿不准。
+        """看名牌认出的说话人。说话中途是猜测（带问号，空名字 = 撤回），说完给最终结果，
+        空名字 = 拿不准。
 
         声纹认出了有名字的人时听声纹的；声纹只给得出「声音 1」这种编号时，换成名牌上的名字。
         """
@@ -373,8 +374,8 @@ class PinFeed(QAbstractListModel):
             row = self.by_uid(self.live_uid)
             if row is None:
                 self._name_pending = name       # 那行字还没出来：先记着
-            elif not row.named:
-                self._tag(row, f"{name}?")
+            elif not row.named and (name or row.tagged):
+                self._tag(row, f"{name}?" if name else "")
             return
         self._name_pending = ""
         key = (src or "").strip()

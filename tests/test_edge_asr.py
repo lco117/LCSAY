@@ -210,6 +210,16 @@ def test_stream_sends_only_speech_and_finalizes():
     assert stream.final_audio.size > 0
 
 
+def test_a_turn_without_words_is_reported_as_empty():
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=FakeServer(""))
+    finals: list[str] = []
+    empty: list[int] = []
+    stream.on_final = finals.append
+    stream.on_empty = lambda: empty.append(1)
+    _run(stream, _quiet(5) + _voice(4) + _quiet(10))
+    assert finals == [] and empty == [1]
+
+
 def test_pure_silence_sends_nothing():
     server = FakeServer()
     stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=server)
