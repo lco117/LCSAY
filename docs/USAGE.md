@@ -293,7 +293,7 @@ apart; sounds behind you stay in the middle. VR subtitles have a separate arrow.
 
 **Alert me when someone says my name** (works once you enter a name): in the card of the same name, enter your name, nicknames or other words to
 watch for, separated by commas. When someone says one, that line gets a gold border, stays twice as long, and a sound plays. Only you hear the sound (it
-never goes into the virtual cable); it can be turned off or made quieter, and plays at most once every four seconds. The alert comes mid-sentence.
+never goes into the virtual cable); it can be turned off or made quieter, and plays at most once every four seconds. In VR, both controllers also buzz twice. The alert comes mid-sentence.
 Chinese names are matched by sound, so homophones count; Latin names of five letters or more may have one misheard letter. Matching happens only on this PC.
 
 **Label who is speaking by reading name tags** (experimental, off by default): while someone speaks, the app looks at the VRChat window now

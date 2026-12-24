@@ -762,6 +762,7 @@ class Settings:
     mention_words: str = ""
     mention_sound: bool = True
     mention_volume: float = 0.5
+    mention_haptic: bool = True           # 戴着头显时手柄也震两下
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16

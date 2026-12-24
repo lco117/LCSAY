@@ -487,6 +487,22 @@ def test_nothing_happens_when_disabled(rig):
     assert not rig.backends and rig.vr.probe.level == WARN
 
 
+def test_controllers_buzz_twice_when_someone_calls_me(rig, qtbot):
+    def buzzes():
+        return rig.backend.calls.count(("haptic", "left"))
+
+    rig.ctx.bridge.engine_event.emit("speaker_called", {"word": "小艾"})        # 没连上：不出错
+    rig.vr.start()
+    assert rig.vr.connected and buzzes() == 0
+    rig.ctx.bridge.engine_event.emit("speaker_called", {"word": "小艾"})
+    assert buzzes() == 1 and ("haptic", "right") in rig.backend.calls
+    qtbot.waitUntil(lambda: buzzes() == 2, timeout=3000)
+    rig.ctx.settings.mention_haptic = False
+    rig.ctx.bridge.engine_event.emit("speaker_called", {"word": "小艾"})
+    qtbot.wait(300)
+    assert buzzes() == 2
+
+
 def test_waits_for_steamvr_and_never_launches_it(rig):
     rig.state = host.ABSENT
     rig.vr.start()

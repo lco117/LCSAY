@@ -296,6 +296,7 @@ class SpeakerPage(Page):
         start = card.grid.count()
         form.check("mention_sound", "叫到我时响一声（只有自己听得到）",
                    on_change=lambda _on: self._show_called_rows())
+        form.check("mention_haptic", "戴着头显时手柄也震两下")
         self.called_rows = form.widgets_since(start)
         start = card.grid.count()
         test = QPushButton(tr("试听"), card)

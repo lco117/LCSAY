@@ -2477,5 +2477,6 @@
  "只有「嗯」「哈哈」的话不上字幕": "No mostrar frases que solo son «ajá» o «jaja»",
  "对方只应了一声、笑了几声时，字幕不动，正经话能多留一会儿；也不送去翻译。": "Si alguien solo asiente o se ríe, los subtítulos no cambian y la última frase con contenido se puede leer más tiempo. Tampoco se envía a traducir.",
  "「对」「好」「不要」「啊？」这种有意思的照常显示。会话历史里都会记。": "Las respuestas cortas como «sí», «vale», «no» o «¿eh?» se siguen mostrando. En el historial se guarda todo.",
- "在会话历史里搜「{query}」": "Buscar «{query}» en el historial"
+ "在会话历史里搜「{query}」": "Buscar «{query}» en el historial",
+ "戴着头显时手柄也震两下": "En VR, vibrar también los mandos dos veces"
 }
