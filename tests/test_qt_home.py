@@ -126,7 +126,8 @@ def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
             return {}
 
     win, page = _home(qtbot, ctx)
-    win.show()
+    with qtbot.waitActive(win):                     # 没激活的窗口收不到失焦
+        win.show()
     ctx.engine = Engine()
     bubble = page.bubble
     middle = QPoint(bubble.width() // 2, 40)
