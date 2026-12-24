@@ -260,6 +260,19 @@ merge into it; accuracy drops in noisy rooms, so shorten the wait or turn it off
 chat window. A model of about 7 MB, downloaded on first use, decides this on your PC; it extracts no voiceprints and saves no
 audio. It only marks the sentence, it does not split the two people's words.
 
+**When several people talk at once, separate them by direction** (same card, experimental, off by default): when two people talk over each other from
+different directions, the line is split into two when it ends, each recognized and translated on its own. Two people at most; it
+helps little when both are in nearly the same direction, and does nothing with several programs selected or with Edge online recognition.
+
+**Move subtitles to where the sound comes from** (off by default): when someone speaks on your left, the subtitle appears on the left
+of the screen and stays there when they finish. The toolbar on the subtitles has the same switch. Front and back cannot be told
+apart; sounds behind you stay in the middle. VR subtitles have a separate arrow. Distant voices can be skipped by level.
+
+**Label who is speaking by reading name tags** (experimental, off by default): while someone speaks, the app looks at the VRChat window now
+and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Download the
+image recognition model on the Screen translation page first, keep the instance list on, and don't minimize VRChat. Captures are
+not saved or uploaded.
+
 Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):
 
 ![On-screen subtitles](assets/subtitle-en.png)
@@ -308,7 +321,7 @@ With speaker identification on:
 - Recognized lines are tagged “Voice 1”, “Voice 2” in the speaker window and in history; a voice
   gets a number from its second line. By default short lines (under 2 s of speech) and mixed
   lines are labelled too: short ones only match already numbered voices (otherwise left blank), mixed ones are
-  split and every voice recognized is listed. Turn off “Also split and label very short or multi-speaker
+  split, and the line is only marked as several voices; expand it to see who said which part. Turn off “Also split and label very short or multi-speaker
   sentences” if you don't want that.
 - With the room list on, you can pick a player from the room when naming a voice; "Keep unnamed voices for N days" cleans up the rest automatically.
 - Naming a voice puts it in the voice library, so later sessions recognize it. Use “Merge into…”
@@ -324,15 +337,15 @@ With speaker identification on:
 - Only other people on the speaker channel are identified, never your microphone. The speaker
   channel is muted while a recording is replayed.
 
-**VRChat instance list** (off by default): turn it on under speaker identification on the Speaker
-channel page and the app reads VRChat's local log. In the session being recorded, “Who is this?” and
+**VRChat instance list** (on by default; turn it off under History → Recording settings): the app reads
+VRChat's local log. In the session being recorded, “Who is this?” and
 the avatar menu let you pick a name from the room, and sessions you haven't renamed use the world
 name. No network, no login.
 
 With the instance list on, session history marks each world change with its time and how many people were
 already there. When a session spans several worlds, its automatic name uses the one you talked in most, the
 “N worlds” button next to the title jumps to each part, and renaming lets you pick one. A separate switch,
-“Record others joining and leaving in session history” (off by default), also shows who came and went; those
+“Record others joining and leaving in session history” (on by default), also shows who came and went; those
 records stay on this PC and are left out of exports. Only changes while the app is running, after the session's
 first line, are recorded; older sessions cannot be filled in.
 
