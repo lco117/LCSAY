@@ -458,3 +458,20 @@ def test_own_playback_does_not_move_subtitles_or_look_at_name_tags():
         chunk(0.5, 0.5)
     assert heard[-1] == 0.0 and engine.speaker_rms > 0
     assert engine._spatial_pan.shown == before and len(events) == count and len(looked) == 1
+
+
+def test_name_tags_are_never_looked_for_in_other_programs():
+    engine, _events, settings = make_engine()
+    for apps, program in (("", "VRChat.exe"), ("vrchat.exe", "VRChat.exe"),
+                          ("Discord.exe|VRChat.exe", "VRChat.exe"), ("vlc.exe", "vlc.exe"),
+                          ("chrome.exe", ""), ("chrome.exe|vlc.exe", "")):
+        settings.speaker_process = apps
+        assert engine._name_program() == program, apps
+    settings.speaker_process = "chrome.exe"
+    settings.spatial_read_name = True
+    looked: list[float] = []
+    engine._speaker_rolling = SimpleNamespace(feed=lambda _c: None)
+    engine._names = SimpleNamespace(hear=looked.append, quiet=lambda: looked.append(-9.0))
+    engine._spatial.feed(0.3, 0.1, 0.064)
+    engine._on_speaker_audio(np.full(1024, 0.2, dtype=np.float32))
+    assert engine._name_roster() == () and looked == []

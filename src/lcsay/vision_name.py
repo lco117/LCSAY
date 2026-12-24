@@ -34,6 +34,11 @@ from .screen import WindowGrabber, window_of
 log = logging.getLogger("vision.name")
 
 GAME = "VRChat.exe"
+#: 只听其中一个时，看它的窗口（放 VRChat 录像）。别的程序的窗口一律不看
+PLAYERS = frozenset({
+    "vlc.exe", "mpv.exe", "mpvnet.exe", "mpc-hc.exe", "mpc-hc64.exe", "mpc-be.exe", "mpc-be64.exe",
+    "potplayer.exe", "potplayer64.exe", "potplayermini.exe", "potplayermini64.exe",
+    "wmplayer.exe", "microsoft.media.player.exe"})
 #: VRChat 桌面默认竖直视野（度），水平视野按窗口宽高比算（16:9 约 91°）
 VERTICAL_FOV = 60.0
 #: 声像 ±1 对应的方位角（度）：等功率声像里 ±1 是正左 / 正右

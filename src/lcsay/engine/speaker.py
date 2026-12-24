@@ -14,7 +14,7 @@ from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
 from ..vad import BLOCK_SAMPLES, SharedVad, SileroVadModel, VadReader, default_model_path
-from ..vision_name import DETECT_SIDE, GAME
+from ..vision_name import DETECT_SIDE, GAME, PLAYERS
 from ..voice_split import Voice, clearly_two, split_voices
 from ..vrchat_log import everyone
 from ._base import EngineBase
@@ -244,7 +244,8 @@ class SpeakerMixin(EngineBase):
         带保持时间的门（`MicGate`），一句话中间远处的人偶尔轻一下不会被切碎。
         """
         s = self.settings()
-        mark, names = s.spatial_mark or s.spatial_arrow, bool(s.spatial_read_name)
+        mark = s.spatial_mark or s.spatial_arrow
+        names = bool(s.spatial_read_name and self._name_program())
         if not (s.spatial_far_skip or mark or names):
             self._far_gate.reset()
             return chunk
@@ -368,13 +369,19 @@ class SpeakerMixin(EngineBase):
                                       "final": True})
 
     def _name_program(self) -> str:
-        """看哪个程序的画面：只听一个别的程序（放录像的播放器）时看它，否则看 VRChat。"""
+        """看哪个程序的画面：听整个系统、或者选的程序里有 VRChat 时看 VRChat；只听一个播放器
+        （放录像）时看它；只听别的程序（浏览器、聊天软件）时谁都不看，返回空串。"""
         apps = split_apps(str(self.settings().speaker_process or ""))
-        return apps[0] if len(apps) == 1 else GAME
+        if not apps or GAME.lower() in (app.lower() for app in apps):
+            return GAME
+        return apps[0] if len(apps) == 1 and apps[0].lower() in PLAYERS else ""
 
     def _name_roster(self) -> tuple[str, ...]:
         """名牌要和哪些名字对：看 VRChat 时是现在房间里的人，放录像时是日志里出现过的人。"""
-        if self._name_program().lower() == GAME.lower():
+        program = self._name_program()
+        if not program:
+            return ()
+        if program == GAME:
             return tuple(self.journal.roster.room().players)
         if self._recorded is None:
             self._recorded = everyone()
