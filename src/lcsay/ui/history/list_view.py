@@ -56,6 +56,7 @@ from .common import (
 )
 from .hub import Hub
 from .player import PlayButton
+from .video_card import ask_video
 
 log = logging.getLogger("ui.history")
 
@@ -351,6 +352,9 @@ class SessionList(QWidget):
     def _tools_menu(self) -> None:
         """「···」：导入、导出全部、多选导出（再点一次结束多选）。"""
         menu = QMenu(self)
+        menu.addAction(tr("给录像配字幕…")).triggered.connect(
+            lambda: ask_video(self.hub.ctx, self))
+        menu.addSeparator()
         menu.addAction(tr("导入会话…")).triggered.connect(self.import_requested)
         menu.addAction(tr("导出全部会话…")).triggered.connect(
             lambda: self.export_requested.emit([]))

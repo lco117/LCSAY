@@ -8,6 +8,8 @@ from __future__ import annotations
 from collections.abc import Callable
 from functools import partial
 
+from PySide6.QtWidgets import QWidget
+
 from ..engine import PHASE_RECORDING
 from ..hotkey import format_hotkey
 from ..i18n import tr
@@ -27,6 +29,13 @@ def _recap(ctx: AppContext) -> None:
     from .dialogs.recap import show_recap  # 点了才用到，别拖慢启动
 
     show_recap(ctx)
+
+
+def _subtitle_video(ctx: AppContext) -> None:
+    from .history.video_card import ask_video
+
+    if isinstance(ctx.host, QWidget):
+        ask_video(ctx, ctx.host.window())
 
 
 def quick_actions(ctx: AppContext) -> list[Entry]:
@@ -66,6 +75,7 @@ def quick_actions(ctx: AppContext) -> list[Entry]:
             if scene["id"] != s.scene_current or ctx.scenes.modified:
                 add(tr("切到场景「{name}」", name=scene["name"]), "play",
                     partial(ctx.scenes.switch, scene["id"]), tr("场景"))
+    add(tr("给录像配字幕"), "history", partial(_subtitle_video, ctx), f"srt {tr('录像')}")
     dark = ctx.tokens.is_dark
     add(tr("换成浅色界面") if dark else tr("换成深色界面"), "sun" if dark else "moon",
         ctx.cycle_theme, f"{tr('深色')} {tr('浅色')}")

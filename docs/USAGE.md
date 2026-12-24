@@ -206,6 +206,10 @@ translation.
 - The search box filters on original or translation (display only; the footer still reports the
   true total)
 - Select rows and press **Ctrl+C** to copy original / translation
+- To subtitle a VRChat recording: History page, "···" at the top right → "Subtitle a recording…", then pick the video.
+  LCSAY finds what was said during that time and writes an `.srt` with the same name next to it, which players load
+  automatically. LCSAY and session history must be on while you record. If the video has been trimmed the start time is
+  an estimate; use "Shift" when the subtitles are off.
 - "Export CSV" for spreadsheets, "Export SRT" for editing software; both export exactly the rows
   your filter is showing
 
