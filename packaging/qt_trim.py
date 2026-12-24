@@ -24,12 +24,15 @@ _DROPPED_DLLS = (
     "qt6virtualkeyboard",
 )
 
-#: 保留的插件：窗口平台（offscreen 给打包后的冒烟测试用）、系统样式、图标格式
+#: 保留的插件：窗口平台（offscreen 给打包后的冒烟测试用）、系统样式、图标格式，
+#: 以及用户会拿来当背景的 jpg / webp（png、bmp 是 QtGui 自带的）
 _KEPT_PLUGINS = (
     "plugins/platforms/qwindows.dll",
     "plugins/platforms/qoffscreen.dll",
     "plugins/styles/",
     "plugins/imageformats/qico.dll",
+    "plugins/imageformats/qjpeg.dll",
+    "plugins/imageformats/qwebp.dll",
 )
 
 

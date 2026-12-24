@@ -2478,5 +2478,6 @@
  "对方只应了一声、笑了几声时，字幕不动，正经话能多留一会儿；也不送去翻译。": "When someone only makes a short sound or laughs, the subtitles stay put, so the last real sentence remains readable longer. Nothing is sent for translation either.",
  "「对」「好」「不要」「啊？」这种有意思的照常显示。会话历史里都会记。": "Short answers such as \"yes\", \"okay\", \"no\" and \"huh?\" still show. Everything is kept in the session history.",
  "在会话历史里搜「{query}」": "Search history for \"{query}\"",
- "戴着头显时手柄也震两下": "In VR, also buzz the controllers twice"
+ "戴着头显时手柄也震两下": "In VR, also buzz the controllers twice",
+ "这张图片打不开：{name}": "Couldn't open this image: {name}"
 }

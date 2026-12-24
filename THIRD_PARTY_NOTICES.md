@@ -55,6 +55,9 @@
 - **动态链接**：Qt 与 PySide6 以独立的 `.dll` / `.pyd` 文件分发（安装版与 zip 版在
   `_internal\PySide6\`、`_internal\shiboken6\`），本项目没有修改它们，也没有静态链接。
   你可以用自己编译或另外下载的同大版本文件直接替换。
+- **图片格式插件**：安装包带 Qt 的 `qjpeg.dll`（内含 libjpeg-turbo，IJG / BSD-3-Clause；
+  This software is based in part on the work of the Independent JPEG Group）和 `qwebp.dll`
+  （内含 libwebp，BSD-3-Clause，© Google Inc.），用来读 jpg / webp 背景图。
 - **打包时只做删减**：用不到的模块、插件和翻译文件没有带上（清单见 `packaging/qt_trim.py`）。
 - **单文件 Portable 版**：同样的 DLL 打在一个 exe 里、运行时解压。想换 Qt 的话，用本仓库的
   源码和 `lcsay-portable.spec` 在自己的环境里重新打包即可。

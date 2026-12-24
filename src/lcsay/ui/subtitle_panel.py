@@ -13,7 +13,6 @@ from PySide6.QtCore import QPoint, Qt
 from PySide6.QtGui import QFontDatabase, QGuiApplication
 from PySide6.QtWidgets import (
     QAbstractSpinBox,
-    QFileDialog,
     QFrame,
     QGridLayout,
     QHBoxLayout,
@@ -27,6 +26,7 @@ from .. import subtitle_looks
 from ..i18n import tr
 from .context import AppContext
 from .forms import FormBuilder, hbox
+from .pictures import pick_image
 from .screens import ScreenKeeper
 from .widgets.look_picker import LookPicker
 
@@ -206,9 +206,7 @@ class SubtitlePanel(QFrame):
             self.looks.show_current(subtitle_looks.current(self.ctx.settings))
 
     def _choose_image(self) -> None:
-        path, _filter = QFileDialog.getOpenFileName(
-            self, tr("选择背景图片"), self.ctx.settings.subtitle_image,
-            tr("图片") + " (*.png *.jpg *.jpeg *.bmp *.webp)")
+        path = pick_image(self.ctx, self, self.ctx.settings.subtitle_image)
         if path:
             self.ctx.settings.subtitle_image = path
             self.ctx.schedule_save()

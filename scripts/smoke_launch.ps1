@@ -87,6 +87,9 @@ function Test-App([string]$Exe, [string]$Label) {
     if (-not (Test-Path $logFile) -or -not (Select-String -Path $logFile -Pattern "界面已就绪" -Quiet)) {
         throw "$Label：--smoke-ui 退出了，但日志里没有「界面已就绪」"
     }
+    if (Select-String -Path $logFile -Pattern "读不了这些图片格式" -Quiet) {
+        throw "$Label：打包时丢了图片格式插件，背景选 jpg / webp 会没反应（见 packaging/qt_trim.py）"
+    }
     Write-Host "  --version、--smoke-ui 通过" -ForegroundColor Green
     if ($SkipLaunch) { return }
 

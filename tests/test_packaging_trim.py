@@ -28,3 +28,11 @@ def test_trim_table_keeps_every_qt_module_the_source_imports():
         dll = "qt6" + module.split(".")[-1][2:].lower()
         assert not any(dll.startswith(prefix) or prefix.startswith(dll)
                        for prefix in trim._DROPPED_DLLS), f"{module} 的 DLL 被裁掉了"
+
+
+def test_trim_keeps_the_image_plugins_users_pick_pictures_with():
+    """1.7.0 和更早的安装版选 jpg / webp 当背景没有反应：格式插件被裁掉了。"""
+    trim = _trim()
+    for name in ("qjpeg", "qwebp", "qico"):
+        assert trim._wanted(f"PySide6\\plugins\\imageformats\\{name}.dll")
+    assert not trim._wanted("PySide6\\plugins\\imageformats\\qtiff.dll")

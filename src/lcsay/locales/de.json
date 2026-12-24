@@ -2478,5 +2478,6 @@
  "对方只应了一声、笑了几声时，字幕不动，正经话能多留一会儿；也不送去翻译。": "Wenn jemand nur kurz zustimmt oder lacht, bleiben die Untertitel stehen und der letzte richtige Satz ist länger zu lesen. Es wird auch nichts übersetzt.",
  "「对」「好」「不要」「啊？」这种有意思的照常显示。会话历史里都会记。": "Kurze Antworten wie „Ja“, „Gut“, „Nein“ oder „Hä?“ erscheinen weiterhin. Im Sitzungsverlauf steht alles.",
  "在会话历史里搜「{query}」": "„{query}“ im Verlauf suchen",
- "戴着头显时手柄也震两下": "In VR auch die Controller zweimal vibrieren lassen"
+ "戴着头显时手柄也震两下": "In VR auch die Controller zweimal vibrieren lassen",
+ "这张图片打不开：{name}": "Dieses Bild lässt sich nicht öffnen: {name}"
 }

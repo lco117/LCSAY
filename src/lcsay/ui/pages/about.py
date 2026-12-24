@@ -38,6 +38,7 @@ from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
 from ..hotkeys import is_modifier_event, key_from_mouse, key_from_qt, modifiers_from_qt
+from ..pictures import pick_image
 from ..theme import Tokens
 from ..widgets.appearance import AccentSwatches, ZoomControl
 from ..widgets.controls import Combo
@@ -367,10 +368,7 @@ class AboutPage(Page):
         self.body.addWidget(card)
 
     def _pick_background(self) -> None:
-        from PySide6.QtWidgets import QFileDialog
-
-        path, _ = QFileDialog.getOpenFileName(
-            self, tr("选择背景图片"), "", "Images (*.png *.jpg *.jpeg *.webp *.bmp)")
+        path = pick_image(self.ctx, self)
         if path:
             self._set_background(path)
 

@@ -710,6 +710,10 @@ def main(argv: list[str] | None = None) -> int:
         QMessageBox.critical(None, tr("LCSAY 启动失败"), traceback.format_exc())
         return 1
     if "--smoke-ui" in args:                    # 打包冒烟：界面起得来就退
+        from .pictures import missing_formats
+
+        if missing := missing_formats():        # 只记下来：更新前的试跑也走这里，不该因此拦住更新
+            log.warning("读不了这些图片格式：%s", "、".join(missing))
         QTimer.singleShot(SMOKE_UI_MS, shell.quit)
     code = app.exec()
     if instance is not None:
