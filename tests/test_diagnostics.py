@@ -50,7 +50,8 @@ def test_redact_settings_hides_secrets_and_word_lists():
     assert out["base_url"] == "https://api.example.com/v1"
     assert out["speaker_hotkey"] == "shift+alt+r"      # 热键不是密钥
     blob = json.dumps(out, ensure_ascii=False)
-    assert "real" not in blob and "zzz" not in blob and "小明" not in blob
+    for leak in ("sk-real", "ghp_real", "zzz", "小明"):
+        assert leak not in blob, leak
 
 
 def test_build_bundle_contents(home):

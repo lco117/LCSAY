@@ -422,10 +422,10 @@ def test_finish_turn_closes_when_warm_exists():
     assert factory.made[0].closed
 
 
-def test_worker_times_out_waiting_for_turn_end(monkeypatch):
-    monkeypatch.setattr(edge_asr, "FINAL_WAIT_S", 0.1)
+def test_worker_times_out_waiting_for_turn_end():
     factory = Factory()
     stream = make_stream(factory)
+    stream.final_wait_s = 0.1
     stream.start()
     stream.feed(LOUD)
     for _ in range(8):
