@@ -20,6 +20,7 @@ from ..audio import (
 from ..chunking import split_for_translation
 from ..i18n import tr
 from ..silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
+from ..stream_asr import MIN_VOICED_MS
 from ._base import EngineBase
 from ._common import (
     MIC_STALL_S,
@@ -267,20 +268,32 @@ class MicMixin(EngineBase):
             self.emit("state", self.state())
 
     def _transcribe_parts(self) -> list[str]:
-        """整段兜底识别：字幕一句都没定稿时（说得很短 / 字幕关着）。"""
-        if not self._parts:
+        """整段兜底识别：字幕一句都没定稿时（说得很短 / 字幕关着）。
+
+        在线识别是边说边发的，发过的不再整段发一遍；只补说得太轻、音量没到开口线的，
+        而且要真的有人声：静音发出去既违背「没人说话时不发」，又可能认出瞎编的字。
+        """
+        parts, self._parts = self._parts, []
+        asr = self.asr
+        online = streaming_only(asr)
+        if not parts or asr is None or (online and self._caption.tried):
             return []
-        pcm = np.concatenate(self._parts)
-        self._parts = []
+        pcm = np.concatenate(parts)
         if pcm.size < 1600:
             return []
         try:
-            from ..vad import trim_silence
+            from ..vad import speech_span
 
-            pcm = trim_silence(self._ensure_vad(), pcm)
-        except Exception:  # noqa: BLE001
-            pass
-        result = self.asr.transcribe(pcm)
+            span = speech_span(self._ensure_vad(), pcm,
+                               min_speech_ms=MIN_VOICED_MS if online else 0.0)
+        except Exception as exc:  # noqa: BLE001
+            log.info("人声判定模型打不开：%s", exc)
+            span = None
+        if span is not None:
+            pcm = pcm[span[0]:span[1]]
+        elif online:
+            return []
+        result = asr.transcribe(pcm)
         text = self._recognized((result.text or "").strip())
         if not text:
             return []

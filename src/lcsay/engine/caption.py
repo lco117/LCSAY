@@ -36,6 +36,7 @@ class CaptionService:
         self.stable = ""
         self.tentative = ""
         self.finals: list[str] = []
+        self.tried = False         # 在线识别：这次说的已经发出去认过了（见 EdgeStream.tried）
         self.deliver = True        # 定稿是否投递翻译（vad 模式由 VAD 段负责，这里只显示）
         self.show = True           # False：只为流式后端识别，字幕本身关着、不往界面推
         self._lock = threading.Lock()
@@ -117,6 +118,7 @@ class CaptionService:
             self.active = False
         if rolling is not None:
             self._engine._stop_stream(rolling, wait)    # 内部会把最后半句 flush 成 final
+            self.tried = bool(getattr(rolling, "tried", False))
             log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，窗口强切 %d 次，"
                      "识别累计 %.1f s", rolling.passes, rolling.skipped, rolling.idle_skips,
                      rolling.forced_final, rolling.infer_total)

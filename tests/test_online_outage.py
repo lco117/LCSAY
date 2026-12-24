@@ -1,4 +1,5 @@
-"""在线识别断网、密钥失效时：重连有间隔、说的话先攒着、停下和卸载不干等。全程假连接。"""
+"""在线识别：断网、密钥失效时重连有间隔、说的话先攒着、停下和卸载不干等；没说话就不发声音。
+全程假连接。"""
 
 from __future__ import annotations
 
@@ -290,6 +291,85 @@ def test_unload_hurries_a_thread_that_waits_for_the_last_sentence():
     assert time.monotonic() - started < 5
     thread.join(5)
     assert not thread.is_alive() and not engine._finishing
+
+
+# ---------------------------------------------------------------- 开了麦没说话
+class Heard:
+    """整段识别收到的每一段有多长。"""
+
+    streaming = True
+
+    def __init__(self) -> None:
+        self.sizes: list[int] = []
+
+    def transcribe(self, pcm: np.ndarray) -> SimpleNamespace:
+        self.sizes.append(pcm.size)
+        return SimpleNamespace(text="轻声说的话", audio_seconds=1.0, infer_seconds=0.1)
+
+    def close(self) -> None:
+        pass
+
+
+class Loudness:
+    """假的人声判定：有一点声音就算人声。"""
+
+    def reset(self) -> None:
+        pass
+
+    def probability(self, block: np.ndarray) -> float:
+        return 1.0 if np.abs(block).max() > 0.001 else 0.0
+
+
+@pytest.fixture
+def online(monkeypatch):
+    engine = _engine()
+    engine.asr = Heard()
+    monkeypatch.setattr(engine, "_ensure_vad", Loudness)
+    monkeypatch.setattr(engine, "_record", lambda *_a: {})
+    return engine
+
+
+def test_silence_is_never_uploaded(online):
+    online._parts = [QUIET] * 50
+    assert online._transcribe_parts() == [] and online._parts == []
+    online._parts = [QUIET] * 25 + [np.full(1024, 0.003, np.float32)] * 2 + [QUIET] * 25
+    assert online._transcribe_parts() == []                     # 一声轻响不算说话
+    assert online.asr.sizes == []
+
+
+def test_no_upload_when_voice_detection_is_broken(online, monkeypatch):
+    def broken() -> None:
+        raise OSError("模型打不开")
+
+    monkeypatch.setattr(online, "_ensure_vad", broken)
+    online._parts = [LOUD] * 20
+    assert online._transcribe_parts() == [] and online.asr.sizes == []
+
+
+def test_speech_too_quiet_for_the_stream_is_still_recognized(online):
+    """声音太轻，边说边发那条路没当成开口：说完后补认，只发有人声的那一段。"""
+    online._parts = [QUIET] * 40 + [np.full(1024, 0.003, np.float32)] * 10 + [QUIET] * 40
+    assert online._transcribe_parts() == ["轻声说的话"]
+    assert 10 * 1024 <= online.asr.sizes[0] <= 15 * 1024
+
+
+def test_what_was_already_sent_is_not_sent_again(online):
+    online._caption.tried = True
+    online._parts = [LOUD] * 20
+    assert online._transcribe_parts() == [] and online.asr.sizes == []
+
+
+def test_caption_remembers_whether_anything_was_sent(online, monkeypatch):
+    for chunks, tried in (([QUIET] * 20, False), ([LOUD] * 10, True)):
+        stream, _shown, _finals = make(Line())
+        monkeypatch.setattr("lcsay.engine.caption.new_stream",
+                            lambda *_a, stream=stream, **_k: stream)
+        monkeypatch.setattr(online, "feed_sentence", lambda *_a, **_k: None)
+        online._caption.begin()
+        for chunk in chunks:
+            online._caption.feed(chunk)
+        online._caption.end()
+        assert online._caption.tried is tried
 
 
 # ---------------------------------------------------------------- 云端

@@ -561,6 +561,11 @@ class EdgeStream:
     def hypothesis(self) -> str:
         return self._hyp
 
+    @property
+    def tried(self) -> bool:
+        """声音已经交给对方认过，或者根本连不上。"""
+        return bool(self.passes or self.errors)
+
     # ---- 生命周期 ----
     def start(self) -> None:
         self._stop.clear()
