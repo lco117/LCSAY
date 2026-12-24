@@ -19,7 +19,8 @@ class Journal:
 
     def __init__(self) -> None:
         self.speaker_lock = threading.Lock()
-        self.store = types.SimpleNamespace(person=lambda pid: {"number": pid, "name": ""})
+        self.store = types.SimpleNamespace(person=lambda pid: {
+            "number": pid, "name": "", "vrc": f"Player{pid}"})
         self.make_vad = lambda: types.SimpleNamespace(reset=lambda: None)
 
     def book(self):
@@ -50,7 +51,7 @@ def test_the_new_name_waits_until_the_previous_line_is_finished(make):
     assert events == []                         # 前一行还没定稿，现在报会标到它头上
     live.finished()
     live._guess()
-    assert [e["number"] for e in events] == [2]
+    assert [(e["number"], e["vrc"]) for e in events] == [(2, "Player2")]    # 绑定的名字一起带上
 
 
 def test_silence_is_not_piled_up_nor_analysed(make):
