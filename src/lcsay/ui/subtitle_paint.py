@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import math
 import os
 from dataclasses import dataclass, field
 from functools import lru_cache
@@ -247,16 +248,120 @@ def _paint_background(painter: QPainter, rect: QRectF, style: SubtitleStyle) -> 
     painter.restore()
 
 
+def _pen_width(font: QFont, style: SubtitleStyle) -> float:
+    return min(float(style.outline), font.pixelSize() * 0.3) if style.outline > 0 else 0.0
+
+
+def _draw_path(painter: QPainter, path: QPainterPath, color: str, pen: float) -> None:
+    """`pen` 大于 0 描边，否则填色。"""
+    if pen <= 0:
+        painter.fillPath(path, QColor(color))
+        return
+    stroke = QPen(QColor(color), pen)
+    stroke.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
+    painter.strokePath(path, stroke)
+
+
 def _paint_text(painter: QPainter, x: float, baseline: float, text: str, font: QFont,
-                color: str, style: SubtitleStyle) -> None:
+                color: str, style: SubtitleStyle, tokens: TokenCache | None = None,
+                ratio: float = 1.0) -> None:
+    if tokens is not None and tokens.draw(painter, x, baseline, text, font, color, style, ratio):
+        return
     path = QPainterPath()
     path.addText(QPointF(x, baseline), font, text)
-    if style.outline > 0:             # 笔画一半压在字里面，之后填色盖掉
-        pen = QPen(QColor(style.outline_color),
-                   min(float(style.outline), font.pixelSize() * 0.3))
-        pen.setJoinStyle(Qt.PenJoinStyle.RoundJoin)
-        painter.strokePath(path, pen)
-    painter.fillPath(path, QColor(color))
+    pen = _pen_width(font, style)
+    if pen > 0:                       # 笔画一半压在字里面，之后填色盖掉
+        _draw_path(painter, path, style.outline_color, pen)
+    _draw_path(painter, path, color, 0.0)
+
+
+def _tokens(text: str) -> list[tuple[int, str]] | None:
+    """把一行切成能分开画的小块：[(起点, 文字)]。中日韩一字一块，别的按空格分词（词里的字距、
+    连写不受影响）。从右往左写的文字整行才排得对，返回 None。"""
+    out: list[tuple[int, str]] = []
+    start = -1
+    for index, ch in enumerate(text):
+        if "\u0590" <= ch <= "\u08ff" or ch in "\u200f\u202b\u202e\u2067":
+            return None
+        alone = ("\u2e80" <= ch <= "\u9fff" or "\uac00" <= ch <= "\ud7a3"
+                 or "\uff00" <= ch <= "\uffef")
+        if start >= 0 and (alone or ch.isspace()):
+            out.append((start, text[start:index]))
+            start = -1
+        if alone:
+            if ch in "\u3099\u309a" and out:         # 单独的浊点：跟前一个字一起画
+                out[-1] = (out[-1][0], out[-1][1] + ch)
+            else:
+                out.append((index, ch))
+        elif start < 0 and not ch.isspace():
+            start = index
+    if start >= 0:
+        out.append((start, text[start:]))
+    return out
+
+
+class TokenCache:
+    """画过的词存成小图。描边要逐笔算轮廓，一行字好几毫秒；实时字幕每来几个新字就要整块重画，
+    其实只有新字是没画过的。描边和填色分开存：猜的字变成确定的，只是换个颜色。"""
+
+    KEEP = 700                      # 三句字幕连同实时那句一般一两百个词
+    PHASES = 4                      # 字的位置有小数：按四分之一像素各存一份，字距才不会忽宽忽窄
+
+    def __init__(self) -> None:
+        self._items: dict[tuple, tuple[QPixmap, int, int]] = {}
+
+    def _picture(self, text: str, font: QFont, color: str, pen: float, dx: int, dy: int,
+                 ratio: float) -> tuple[QPixmap, int, int]:
+        key = (text, font.key(), color, pen, dx, dy, ratio)
+        item = self._items.pop(key, None)
+        if item is None:
+            path = QPainterPath()
+            path.addText(QPointF(dx / self.PHASES / ratio, dy / self.PHASES / ratio), font, text)
+            edge = pen / 2 + 1
+            box = path.controlPointRect().adjusted(-edge, -edge, edge, edge)
+            left, top = math.floor(box.left() * ratio), math.floor(box.top() * ratio)
+            pixmap = QPixmap(max(1, math.ceil(box.right() * ratio) - left),
+                             max(1, math.ceil(box.bottom() * ratio) - top))
+            pixmap.setDevicePixelRatio(ratio)
+            pixmap.fill(QColor(0, 0, 0, 0))
+            painter = QPainter(pixmap)
+            painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+            painter.translate(-left / ratio, -top / ratio)
+            _draw_path(painter, path, color, pen)
+            painter.end()
+            item = (pixmap, left, top)
+            while len(self._items) >= self.KEEP:
+                del self._items[next(iter(self._items))]
+        self._items[key] = item                 # 放到最后：最久没用的先丢
+        return item
+
+    def draw(self, painter: QPainter, x: float, baseline: float, text: str, font: QFont,
+             color: str, style: SubtitleStyle, ratio: float) -> bool:
+        """画一行；这行不能分块画时返回 False。"""
+        tokens = _tokens(text)
+        if tokens is None:
+            return False
+        shaped = QTextLayout(text, font)
+        shaped.beginLayout()
+        line = shaped.createLine()
+        line.setLineWidth(1e6)
+        shaped.endLayout()
+        spots = []
+        for start, token in tokens:
+            at = line.cursorToX(start)
+            offset = float(at[0] if isinstance(at, tuple) else at)
+            spots.append((token, *self._snap((x + offset) * ratio), *self._snap(baseline * ratio)))
+        pen = _pen_width(font, style)
+        layers = [(style.outline_color, pen)] if pen > 0 else []
+        for shade, wide in (*layers, (color, 0.0)):     # 先描完整行的边再填色，边不会压到旁边的字
+            for token, left, dx, top, dy in spots:
+                pixmap, ox, oy = self._picture(token, font, shade, wide, dx, dy, ratio)
+                painter.drawPixmap(QPointF((left + ox) / ratio, (top + oy) / ratio), pixmap)
+        return True
+
+    def _snap(self, value: float) -> tuple[int, int]:
+        whole, part = divmod(round(value * self.PHASES), self.PHASES)
+        return whole, part
 
 
 def layout(entries: list[Entry], width: int, bottom: float, style: SubtitleStyle,
@@ -281,7 +386,8 @@ def layout(entries: list[Entry], width: int, bottom: float, style: SubtitleStyle
     return out[::-1]
 
 
-def paint_block(painter: QPainter, block: _Block, rect: QRectF, style: SubtitleStyle) -> None:
+def paint_block(painter: QPainter, block: _Block, rect: QRectF, style: SubtitleStyle,
+                tokens: TokenCache | None = None, ratio: float = 1.0) -> None:
     """把一块画在 `rect` 的位置上。"""
     small = _font(round(style.size * 0.68), style.family)
     left, y = rect.left(), rect.top()
@@ -296,18 +402,21 @@ def paint_block(painter: QPainter, block: _Block, rect: QRectF, style: SubtitleS
             head_x = left + PAD_X
             for item, item_color, wide in block.head:
                 spare = (wide - _width(small, item)) / 2
-                _paint_text(painter, head_x + spare, baseline, item, small, item_color, style)
+                _paint_text(painter, head_x + spare, baseline, item, small, item_color, style,
+                            tokens, ratio)
                 head_x += wide + HEAD_GAP
             first = False
         # 左边挂着时间 / 说话人时正文齐头排，折行居中会显得歪
         spare = (0.0 if style.align == "left" or block.head
                  else (block.text_w - _width(font, text)) / 2)
         if split >= len(text):
-            _paint_text(painter, text_x + spare, baseline, text, font, color, style)
+            _paint_text(painter, text_x + spare, baseline, text, font, color, style,
+                        tokens, ratio)
         else:                           # 后半截是还在猜的：淡色
-            _paint_text(painter, text_x + spare, baseline, text[:split], font, color, style)
+            _paint_text(painter, text_x + spare, baseline, text[:split], font, color, style,
+                        tokens, ratio)
             _paint_text(painter, text_x + spare + _width(font, text[:split]), baseline,
-                        text[split:], font, _faded(color), style)
+                        text[split:], font, _faded(color), style, tokens, ratio)
         line_y += metrics.height()
 
 
@@ -323,6 +432,7 @@ class BlockCache:
     def __init__(self) -> None:
         self._items: dict[tuple, QPixmap] = {}
         self._used: set[tuple] = set()
+        self._tokens = TokenCache()
 
     @staticmethod
     def _key(block: _Block, style: SubtitleStyle, ratio: float) -> tuple:
@@ -356,7 +466,8 @@ class BlockCache:
         pixmap.fill(QColor(0, 0, 0, 0))
         painter = QPainter(pixmap)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        paint_block(painter, block, QRectF(margin, margin, block.wide, block.tall), style)
+        paint_block(painter, block, QRectF(margin, margin, block.wide, block.tall), style,
+                    self._tokens, ratio)
         painter.end()
         return pixmap
 

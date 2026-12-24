@@ -586,7 +586,7 @@ def test_cached_block_looks_the_same_as_drawing_it_directly(qtbot):
     """字幕动起来时每帧只贴缓存好的图；贴出来的样子要和直接画一样。"""
     from PySide6.QtGui import QImage, QPainter
 
-    from lcsay.ui.subtitle_paint import BlockCache, layout, paint_block
+    from lcsay.ui.subtitle_paint import BlockCache, TokenCache, layout, paint_block
 
     entries = [Entry("你好，这是一句测试用的字幕。", "Hello, a line for the test.", "甲", "#ffaa00",
                      "12:00:00", key=1)]
@@ -598,7 +598,7 @@ def test_cached_block_looks_the_same_as_drawing_it_directly(qtbot):
         image.fill(0)
     painter = QPainter(direct)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-    paint_block(painter, block, rect, style)
+    paint_block(painter, block, rect, style, TokenCache())
     painter.end()
     cache = BlockCache()
     painter = QPainter(cached)
@@ -616,11 +616,64 @@ def test_cached_block_looks_the_same_as_drawing_it_directly(qtbot):
     assert not cache._items
 
 
+def test_words_already_drawn_are_not_outlined_again(qtbot, monkeypatch):
+    """描边一行要好几毫秒；实时字幕每来几个字就重画，只有新出现的字才该重新描。"""
+    from lcsay.ui import subtitle_paint as paint
+
+    drawn: list[str] = []
+    real = paint._draw_path
+    monkeypatch.setattr(paint, "_draw_path", lambda painter, path, color, pen: (
+        drawn.append("描边" if pen else "填色"), real(painter, path, color, pen))[1])
+    cache, style = paint.BlockCache(), SubtitleStyle(outline=5, align="left")
+
+    def frame(text: str, guess: str = "") -> int:
+        drawn.clear()
+        entry = Entry("", text, guess=guess, guess_of="extra", key=1, live=True)
+        (block, _rect), = paint.layout([entry], 900, 100, style)
+        cache._render(block, style, 1.0)
+        return drawn.count("描边")
+
+    assert frame("we are") == 2
+    assert frame("we are") == 0
+    assert frame("we are going home") == 2
+    assert frame("我们回家") == 4
+
+
+def test_a_word_looks_the_same_from_the_cache(qtbot):
+    from PySide6.QtGui import QFont, QImage, QPainter
+
+    from lcsay.ui import subtitle_paint as paint
+
+    font, style = QFont(), SubtitleStyle(outline=4)
+    font.setPixelSize(24)
+    images = []
+    for tokens in (None, paint.TokenCache()):
+        image = QImage(200, 60, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint._paint_text(painter, 20, 40, "Hello", font, "#ffaa00", style, tokens)
+        painter.end()
+        images.append(image)
+    assert images[0] == images[1]
+
+
+def test_how_a_line_is_cut_into_words():
+    from lcsay.ui.subtitle_paint import _tokens
+
+    assert _tokens("用 VRChat 玩。") == [(0, "用"), (2, "VRChat"), (9, "玩"), (10, "。")]
+    assert _tokens("don't stop") == [(0, "don't"), (6, "stop")]
+    assert _tokens("안녕 여러분") == [(0, "안"), (1, "녕"), (3, "여"), (4, "러"), (5, "분")]
+    assert _tokens("か\u3099") == [(0, "か\u3099")]          # 浊点跟着前一个字
+    assert _tokens("שלום") is None                             # 从右往左写的整行画
+    assert _tokens("  ") == []
+
+
 def test_cached_block_matches_direct_drawing_on_the_vr_double_scale_canvas(qtbot):
     """VR 里画布是 2 倍：缓存的图要按 2 倍像素存，贴上去和直接画逐像素一致。"""
     from PySide6.QtGui import QImage, QPainter
 
-    from lcsay.ui.subtitle_paint import BlockCache, layout, paint_block
+    from lcsay.ui.subtitle_paint import BlockCache, TokenCache, layout, paint_block
     from lcsay.ui.vr.speaker import RENDER_SCALE
 
     entries = [Entry("你好，这是一句测试用的字幕。", "Hello, a line for the test.", "甲", "#ffaa00",
@@ -632,7 +685,8 @@ def test_cached_block_matches_direct_drawing_on_the_vr_double_scale_canvas(qtbot
     direct, cached = (QImage(*size, QImage.Format.Format_RGBA8888_Premultiplied) for _ in "ab")
     for image in (direct, cached):
         image.fill(0)
-    for image, draw in ((direct, lambda p: paint_block(p, block, rect, style)),
+    for image, draw in ((direct, lambda p: paint_block(p, block, rect, style, TokenCache(),
+                                                         RENDER_SCALE)),
                         (cached, lambda p: BlockCache().draw(p, block, rect, style, RENDER_SCALE))):
         painter = QPainter(image)
         painter.scale(RENDER_SCALE, RENDER_SCALE)
