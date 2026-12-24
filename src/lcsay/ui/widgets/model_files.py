@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import logging
 import threading
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from pathlib import Path
 
 from PySide6.QtCore import Qt, QTimer
@@ -172,6 +172,33 @@ def path_row(parent: QWidget, label: QLabel, button: QPushButton) -> QWidget:
     row.addWidget(label, 1)
     row.addWidget(button, 0, Qt.AlignmentFlag.AlignTop)
     return holder
+
+
+def model_row(state: QLabel, *buttons: QPushButton) -> QHBoxLayout:
+    """小模型只占一行：状态在左，按钮靠右。"""
+    state.setWordWrap(True)                     # 德语、俄语长，让它折行，别把按钮挤出去
+    row = QHBoxLayout()
+    row.setSpacing(8)
+    row.addWidget(state, 1)
+    for button in buttons:
+        row.addWidget(button)
+    return row
+
+
+def show_buttons(wanted: Mapping[QPushButton, bool]) -> None:
+    """现在用不上的按钮收起来，不灰着占地方。"""
+    for button, on in wanted.items():
+        button.setEnabled(on)
+        button.setVisible(on)
+
+
+def show_place(state: QLabel, path: object, key: str) -> None:
+    """模型放在哪：鼠标放到状态上看；指定过的文件夹不见了才写出来。"""
+    text = tr("位置：{path}", path=str(path)) if path else ""
+    if model_move.is_custom(key) and not model_move.folder(key).is_dir():
+        text = tr("模型文件夹不在：{path}（移动盘没插上？）", path=str(model_move.folder(key)))
+        state.setText(f"{state.text()} · {text}")
+    state.setToolTip(text)
 
 
 def show_path(label: QLabel, path: object, key: str = "") -> None:

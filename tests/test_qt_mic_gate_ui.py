@@ -53,7 +53,7 @@ def test_drag_sets_threshold_in_range(qtbot, ctx):
     assert ctx.settings.mic_gate_db == 0                   # 拖出右边也夹在量程内
     qtbot.mouseClick(bar, Qt.MouseButton.LeftButton, pos=QPoint(-50, 10))
     assert ctx.settings.mic_gate_db == -100                   # 拖回最左 = 关
-    assert not bar.gate_on and page.gate_label.text() == "关闭"
+    assert not bar.gate_on and page.gate_label.text() == "不过滤"
     bar.set_level(0.8)
     assert bar.shown > 0
 

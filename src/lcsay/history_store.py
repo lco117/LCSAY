@@ -796,6 +796,24 @@ class HistoryStore:
             self._run("UPDATE people SET number=? WHERE id=?", (number, pid))
         return number
 
+    def person_by_vrc(self, name: str) -> dict | None:
+        """绑了这个 VRChat 名字的人；没有就找用户自己起了同样名字、还没绑的。"""
+        return self._one("SELECT * FROM people WHERE vrc=? OR (vrc='' AND name=?) "
+                         "ORDER BY vrc='', id LIMIT 1", (name, name))
+
+    def tagged_lines(self, pid: int) -> int:
+        """看着名牌认出来的有几句是他。"""
+        row = self._one("SELECT COUNT(*) AS n FROM lines WHERE person=? AND how='tag'", (pid,))
+        return int(row["n"]) if row else 0
+
+    def new_tagged_person(self, name: str, sid: str) -> int:
+        """名牌上看到的人：有名字、有编号。有了声纹、说得够多才进声纹库。"""
+        with self._lock:
+            pid = self.new_person(sid)
+            self._run("UPDATE people SET name=?, vrc=? WHERE id=?", (name, name, pid))
+            self.show_person(pid)
+        return pid
+
     def rename_person(self, pid: int, name: str) -> None:
         """起了名字的人进声纹库。"""
         text = (name or "").strip()[:40]
@@ -825,6 +843,14 @@ class HistoryStore:
             if row["library"]:
                 self.set_library(target)
             self._run("DELETE FROM people WHERE id=?", (source,))
+
+    def move_voice(self, source: int, target: int, sid: str) -> None:
+        """声音认错了人：声纹和这一场凭声音标的句子改归 `target`，其余的还是 `source` 的。"""
+        with self._lock:
+            self._run("UPDATE prints SET person=? WHERE person=?", (target, source))
+            self._run("UPDATE lines SET person=? WHERE person=? AND session=? AND how='auto'",
+                      (target, source, sid))
+            self.set_library(source, False)
 
     def delete_person(self, pid: int) -> None:
         with self._lock:

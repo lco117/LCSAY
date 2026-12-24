@@ -1,9 +1,13 @@
 """看名牌认人：位置 + 名单打分、一句里几张图投票、挂到字幕上。"""
 
+import logging
 import threading
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
+from lcsay import vision_name
 from lcsay.ocr import Box, OcrResult
 from lcsay.pin_model import Row
 from lcsay.ui.pin_window import PinFeed
@@ -11,6 +15,7 @@ from lcsay.vision_name import (
     LitReader,
     NameWatch,
     Tag,
+    cut_name,
     glow_mask,
     lit_boxes,
     pan_to_x,
@@ -34,6 +39,28 @@ def test_similarity_is_strict_about_short_and_partial_names():
     assert similarity("小明", "小红") == 0.0
     assert similarity("小明", "小明") == 1.0
     assert similarity("★", "★") == 1.0
+
+
+def test_a_half_hidden_name_counts_only_when_it_fits_one_person():
+    roster = ["Homora Chan", "donking", "Bobby Fox"]
+    assert cut_name("a Chan", roster) == "Homora Chan" and cut_name("donk", roster) == "donking"
+    assert cut_name("donk", ["d0nking"]) == "d0nking"
+    assert cut_name("don", roster) == "" and cut_name("orac", roster) == ""      # 太短；不在头尾
+    assert cut_name("a Chan", [*roster, "Sakura Chan"]) == ""                    # 两个人都对得上
+    assert score_names([Tag(0.5, "a Chan")], roster, 0.5)["Homora Chan"] > 0.4
+    both = [Tag(0.5, "Bobby Fox"), Tag(0.5, "a Chan")]              # 名字下面的状态文字
+    assert set(score_names(both, roster, 0.5)) == {"Bobby Fox"}
+
+
+def test_a_blue_sky_does_not_push_the_real_tag_out():
+    frame = _frame((1300, 0, CYAN))
+    rng = np.random.default_rng(1)
+    for x in (100, 400, 700, 1000):                     # 声音方向附近全是白云围出来的块
+        frame[500:600, x:x + 280] = CYAN
+        cloud = rng.random((12, 35)) < 0.62
+        frame[504:600, x:x + 280][np.kron(cloud, np.ones((8, 8), bool))] = 250
+    lit = LitReader(lambda: 0.0)
+    assert [tag.text for tag in lit.read(_Reader("Alice"), frame, 0.4)] == ["Alice"]
 
 
 def test_position_picks_between_people():
@@ -290,14 +317,14 @@ def test_a_known_voice_needs_no_look_until_the_next_check():
         plates[0] = (800, 0, None)                  # 不说话时牌子就灭了
         say(None, 1)
         plates[0] = (800, 0, CYAN)
-    looked = watch.looks
-    say(0.0, 1.2)
+    say(0.0, 1.2)                                   # 声音还没认出来：先看几眼
     watch.voice(5)
     assert out[-1] == {"name": "Alice", "line": 0, "src": "", "final": False}
-    say(0.0, 2)
+    looked = watch.looks
+    say(0.0, 5)
     watch.finish(3, "三")
     assert out[-1]["name"] == "Alice" and out[-1]["final"]
-    assert watch.looks == looked                    # 一眼都没看
+    assert watch.looks == looked                    # 认出来以后一眼都没看
 
 
 def test_a_name_guessed_by_voice_is_taken_back_when_the_voice_changes():
@@ -318,6 +345,60 @@ def test_a_name_guessed_by_voice_is_taken_back_when_the_voice_changes():
     assert len(out) == count
 
 
+def test_short_lines_are_looked_at_even_after_a_voice_is_trusted():
+    """以前认准过一个声音后，每句都先等声纹 1.6 秒：短句说完了还没看。"""
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+    watch.voice(0)
+    plates[0] = (1100, 1, CYAN)
+    say(0.2, 0.7)
+    watch.finish(3, "短")
+    assert out[-1] == {"name": "Bobby", "line": 3, "src": "短", "final": True}
+
+
+def test_a_long_line_does_not_make_the_next_one_wait_and_the_interval_is_adjustable():
+    def looks(every):
+        watch, say, _out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+        watch._every = lambda: every
+        say(0.0, 1.5)                               # 看过三张以上，这一句里看得稀了
+        watch.finish(1, "长")
+        before = watch.looks
+        say(0.0, 1.0)
+        return before, watch.looks - before
+
+    assert looks(0.4)[1] >= 1
+    assert looks(0.2)[0] >= looks(0.4)[0] > looks(1.5)[0]
+
+
+def test_the_history_hears_the_name_and_how_it_was_found():
+    told = []
+    watch, say, _out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    watch._named = lambda *got: told.append(got)
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+    watch.voice(5)
+    watch.finish(3, "没看画面")
+    assert [got[:2] for got in told] == [(1, "Alice"), (2, "Alice"), (3, "Alice")]
+    assert [got[2] for got in told] == [True, True, False]                      # 是不是看到的
+    assert [set(got[3]) for got in told] == [{"Alice"}, {"Alice"}, set()]        # 谁的牌子亮着
+
+
+def test_the_history_hears_who_was_lit_even_when_nobody_is_named():
+    told = []
+    watch, say, _out = _watch(_Reader("Alice", "Bobby"),
+                              lambda: _frame((640, 0, CYAN), (960, 1, CYAN)))
+    watch._named = lambda *got: told.append(got)
+    say(0.0, 2)
+    watch.finish(1, "谁")                           # 声纹那边合着看，也许就认得出
+    assert [(got[1], got[2], set(got[3])) for got in told] == [("", False, {"Alice", "Bobby"})]
+
+
 def test_a_guess_always_gets_a_final_answer():
     watch, _say, out = _watch(_Reader("Alice"), lambda: None)
     watch.hear(0.0)
@@ -326,35 +407,63 @@ def test_a_guess_always_gets_a_final_answer():
     assert out == [{"name": "", "line": 3, "src": "嗯", "final": True}]
 
 
-def test_a_known_voice_under_another_lit_tag_is_looked_at_again():
+def test_a_known_voice_keeps_its_name_until_the_tags_disagree_again_and_again():
+    """说话的人离得近，自己的名牌在画面外，亮着的是身后的人：一两句不算数。"""
     plates = [(800, 0, CYAN)]
     watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
     for line in (1, 2):
         say(0.0, 1)
         watch.voice(5)
         watch.finish(line, "句")
-    plates[0] = (800, 1, None)
-    say(None, 25)
-    plates[0] = (800, 1, CYAN)                      # 同一个声音，亮的却是 Bobby
-    watch.voice(5)
-    say(0.0, 3)
-    watch.finish(3, "三")
-    assert out[-1]["name"] == "Bobby"               # 以名牌为准
+    names = []
+    for line in (3, 4, 5):
+        plates[0] = (800, 1, None)
+        say(None, 25)
+        plates[0] = (800, 1, CYAN)                  # 听着还是 Alice，亮着的却是 Bobby
+        watch.voice(5)
+        say(0.0, 1)
+        watch.finish(line, "句")
+        names.append(out[-1]["name"])
+    assert names == ["Alice", "Alice", "Bobby"]
+
+
+def test_a_voice_the_history_knows_is_not_given_to_whoever_stands_behind():
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((800, 1, CYAN)))
+    for line in range(1, 6):
+        say(0.0, 1)
+        watch.voice(5, "Alice")                     # 会话历史里记着：这个声音是 Alice
+        watch.finish(line, "句")
+        assert out[-1] == {"name": "Alice", "line": line, "src": "句", "final": True}
+
+
+def test_two_separate_pauses_also_give_away_an_open_mic():
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((640, 0, CYAN)))
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.finish(line, "句")
+        assert out[-1]["name"] == "Alice"
+        say(None, 1.2)                              # 每次安静都只够看一眼
+    say(0.0, 1)
+    watch.finish(3, "句")
+    assert out[-1]["name"] == ""
 
 
 def test_a_short_line_is_named_once_the_voice_is_known():
-    watch, say, out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice"), lambda: _frame(*plates))
     for line in (1, 2):
         say(0.0, 1)
         watch.voice(5)
         watch.finish(line, "句")
-    say(0.0, 0.5)                                   # 太短：没看画面，声纹也还没认出
+    plates[0] = (800, 0, None)                      # 太短：牌子没看到亮，声纹也还没认出
+    say(0.0, 0.5)
     watch.finish(3, "嗯")
     before = len(out)
     watch.label(3, "嗯", 9)                         # 不认识的声音不补
     assert len(out) == before
     watch.label(3, "嗯", 5)
     assert out[-1] == {"name": "Alice", "line": 3, "src": "嗯", "final": True}
+    assert "后来按声音补上 1 句" in watch.summary()
 
 
 def test_no_roster_or_no_window_never_looks():
@@ -452,3 +561,68 @@ def test_two_people_talking_at_once_never_get_the_same_name():
     watch.finish(1, "偏一点", 0.06, more=True)
     watch.finish(2, "正对着", 0.0)
     assert [(d["line"], d["name"]) for d in out] == [(1, ""), (2, "Alice")]
+
+
+@pytest.mark.parametrize("roster, plates, pan, reason", [
+    ((), ((800, 0, CYAN),), 0.0, "房间名单是空的"),
+    (("Alice",), None, 0.0, "拿不到画面"),
+    (("Alice",), ((800, 0, None),), 0.0, "没有亮着的名牌"),
+    (("Bobby",), ((800, 0, CYAN),), 0.0, "和名单对不上"),
+    (("Alice",), ((200, 0, CYAN),), 0.4, "名单里有但方向不对"),
+    (("Alice",), ((800, 1, CYAN),), 0.0, "名牌上读不出字"),
+    (("Alice",), ((800, 0, CYAN),), 0.9, "声音在画面外"),
+    (("Alice",), ((800, 0, CYAN),), 0.0, "对上名单"),
+])
+def test_the_log_says_where_each_line_got_stuck_and_has_no_names(caplog, roster, plates, pan,
+                                                                  reason):
+    caplog.set_level(logging.INFO)
+    watch, say, _out = _watch(_Reader("Alice"), lambda: _frame(*plates) if plates else None,
+                              roster)
+    say(pan, 2)
+    watch.finish(7, "你好")
+    line = next(record.getMessage() for record in caplog.records
+                if "第 7 句" in record.getMessage())
+    named = reason == "对上名单"
+    assert reason in line and ("标出来了" in line) == named, line
+    assert reason in watch.summary() and f"标出名字 {int(named)} 句" in watch.summary()
+    assert "Alice" not in caplog.text + watch.summary() and "你好" not in caplog.text
+
+
+def test_a_line_too_short_to_look_at_is_logged_too(caplog):
+    caplog.set_level(logging.INFO)
+    watch, _say, _out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    watch.finish(3, "嗯")
+    assert "第 3 句没标：没看画面" in caplog.text
+
+
+def test_how_the_picture_was_taken_is_logged_when_it_changes(caplog, monkeypatch):
+    caplog.set_level(logging.INFO)
+    view, how = vision_name.GameView(), ["抄屏幕"]
+    monkeypatch.setattr(vision_name, "window_of", lambda _pids: 5 if how[0] else None)
+    monkeypatch.setattr("lcsay.audio_process.pids_of", lambda _exe: {1})
+    view._grabber = SimpleNamespace(grab=lambda _hwnd: _frame(), close=lambda: None)
+    for one in ("抄屏幕", "抄屏幕", "向窗口要", ""):
+        how[0] = view._grabber.how = one
+        assert (view.grab() is None) == (not one)
+    lines = [record.getMessage() for record in caplog.records]
+    assert len(lines) == 3 and "抄屏幕，1600×900" in lines[0] and "没有窗口" in lines[2]
+    assert view.how == {"抄屏幕": 2, "向窗口要": 1, "没有窗口或最小化了": 1}
+
+
+def test_sound_without_a_direction_is_only_counted():
+    watch, _say, out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    for _ in range(100):
+        watch.flat(0.1)
+    assert watch.looks == 0 and out == [] and "没有位置的声音 10 秒" in watch.summary()
+    watch.reset()
+    assert "没有位置的声音 0 秒" in watch.summary()
+
+
+def test_a_broken_look_is_logged_once(caplog):
+    def boom():
+        raise OSError("画面坏了")
+
+    watch, say, _out = _watch(_Reader("Alice"), boom)
+    say(0.0, 3)
+    failures = [record for record in caplog.records if "认名牌失败" in record.message]
+    assert len(failures) == 1 and watch.looks > 1 and f"出错 {watch.looks}" in watch.summary()

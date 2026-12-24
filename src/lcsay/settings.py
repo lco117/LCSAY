@@ -620,6 +620,9 @@ class Settings:
     # 字幕定稿阈值：滚动窗口连续静音达到这么久，就把当前窗口封成一句投给翻译。
     # 调小 = 出译文更快，但换气会被切断、残句变多；调大 = 更稳，句末延迟变长。
     caption_min_silence_ms: int = 500
+    # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）
+    caption_turn_end: bool = True
+    caption_turn_wait_s: float = 1.5     # 判为没说完时，最多等到静音这么久
     # 空段丢弃（**不是**静音自动收尾）：录音开着却一直没人说话时，把那段静音从
     # 缓冲里删掉 —— 录音继续、热键状态不变、不投递、也不跑 ASR。热键是「按一下
     # 开始、再按一下结束」，忘了按第二下时不会攒出一段垃圾音频。
@@ -722,7 +725,7 @@ class Settings:
     # 源语言 auto = 由识别模型自己判断（对方说日语、英语都可能）。
     speaker_source_lang: str = "auto"
     speaker_target_lang: str = "zh"
-    speaker_partial_translate: bool = False   # 边听边翻：和麦克风的「边说边翻」各管各的
+    speaker_partial_translate: bool = True    # 边听边翻：和麦克风的「边说边翻」各管各的
     speaker_hotkey: str = "shift+alt+r"
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     # 实时字幕开着时（默认）这个值就是定稿静音；以前误用了麦克风那份 500 ms，
@@ -738,6 +741,7 @@ class Settings:
     spatial_far_db: int = -46              # 「远」线（dBFS）：低于它算远
     spatial_near_db: int = -32             # 「近」线：高于它算近
     spatial_read_name: bool = False        # 试验：说话时看 VRChat 画面里的名牌，标出是谁
+    spatial_name_every_s: float = 0.4      # 对方说话时隔多久看一次名牌
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
     # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）
@@ -746,7 +750,7 @@ class Settings:
     # 一句里混了几个人的声音（插话、抢话）就标「多人」，见 overlap
     speaker_overlap_mark: bool = True
     # 试验：几个人叠着说时按声音方向分开、各识别成一句，见 voice_split
-    speaker_split_voices: bool = False
+    speaker_split_voices: bool = True
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16
@@ -777,7 +781,7 @@ class Settings:
     subtitle_align: str = "center"         # center | left
     subtitle_width: int = 55               # 最宽占屏幕的百分之几
     subtitle_show_time: bool = False
-    speaker_show_name: bool = False        # 字幕 / 聊天窗口里标不标说话人
+    speaker_show_name: bool = True         # 字幕 / 聊天窗口里标不标说话人
     speaker_show_mic: bool = False         # 麦克风识别出的话也显示进字幕 / 聊天窗口
     speaker_pin_color_text: bool = True    # 扬声器窗口里文字用说话人的颜色
     speaker_show_lang: bool = True         # 说话人前面标这句是什么语言（EN / CN / JP …）
@@ -1045,7 +1049,7 @@ class Settings:
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
     #   10 = 默认值换新：扬声器句界静音 700→200 ms、气泡停留 3.5~8→3~5 秒、短句并条 50→70 字、
     #        单条上限 140→144 字。还停在旧默认的跟一次，自己改过的不动。
-    config_version: int = 14
+    config_version: int = 15
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1124,8 +1128,6 @@ class Settings:
                 obj.edit_hotkey = "shift+alt+y"
             obj.config_version = 6
         if version < 7:
-            # 以前扬声器通道跟着麦克风的「边说边翻」走，开着的人保持开着
-            obj.speaker_partial_translate = obj.partial_translate
             obj.speaker_view = "subtitle"
             if obj.subtitle_lines == 2:          # 还是旧默认
                 obj.subtitle_lines = 3
@@ -1138,8 +1140,6 @@ class Settings:
                     obj.speaker_show_name, obj.subtitle_locked) == old:
                 obj.subtitle_font_size, obj.subtitle_show_source = 18, True
                 obj.subtitle_locked = True
-                if obj.speaker_view == "subtitle":   # 聊天窗口也读这个开关，用窗口的人不动
-                    obj.speaker_show_name = False
             obj.config_version = 8
         if version < 9:
             # 句界静音以前在实时字幕模式下不生效；还停在旧默认 450 的跟一次新默认
@@ -1180,6 +1180,10 @@ class Settings:
             # 中途换人切句还没调好：改成默认关，原来默认开着的一起关掉
             obj.speaker_live_split = False
             obj.config_version = 14
+        if version < 15:
+            # 边听边翻、显示说话人改成默认开，以前关着的也一起打开
+            obj.speaker_partial_translate = obj.speaker_show_name = True
+            obj.config_version = 15
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
@@ -1325,6 +1329,7 @@ class Settings:
         self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
         self.caption_window_s = _clampf(self.caption_window_s, 2.0, 30.0)
         self.caption_min_silence_ms = _clamp(self.caption_min_silence_ms, 200, 2000)
+        self.caption_turn_wait_s = _clampf(self.caption_turn_wait_s, 0.5, 5.0)
         self.sensevoice_threads = _clamp(self.sensevoice_threads, 1, 4)
         self.max_speech_s = _clampf(self.max_speech_s, 3.0, 60.0)
         self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)
@@ -1429,6 +1434,7 @@ class Settings:
         self.spatial_near_db = _clamp(self.spatial_near_db, -80, 0)
         if self.spatial_near_db <= self.spatial_far_db:          # 近线必须比远线高
             self.spatial_near_db = min(0, self.spatial_far_db + 10)
+        self.spatial_name_every_s = _clampf(self.spatial_name_every_s, 0.2, 3.0)
         self.mic_gate_db = _clamp(self.mic_gate_db, -100, 0)
         self.ocr_pin_x = _clamp(self.ocr_pin_x, -10000, 10000)
         self.ocr_pin_y = _clamp(self.ocr_pin_y, -10000, 10000)

@@ -12,6 +12,7 @@ import numpy as np
 
 from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
+from ..i18n import tr
 from ..live_speaker import LiveSpeaker
 from ..spatial import SpatialInfo
 from ..vad import (
@@ -32,6 +33,8 @@ from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
 SPATIAL_REPEAT_S = 0.5
 #: 比这还短的一句不按方向分人
 SPLIT_MIN_S = 1.2
+#: 看名牌时连着这么多次拿不到窗口的画面，就提示一次
+NAME_BLIND = 5
 
 
 class SpeakerMixin(EngineBase):
@@ -76,7 +79,7 @@ class SpeakerMixin(EngineBase):
             config.min_silence_ms = float(getattr(s, "speaker_vad_silence_ms", 700) or 700)
             rolling = new_stream(self.asr, config, vad=vad, channel="speaker")
             if hasattr(rolling, "turn_end"):       # Edge 由服务器断句，用不上
-                rolling.turn_end = self._load_turn_end(s)
+                rolling.turn_end = self.turn_judge() if s.speaker_turn_end else None
                 rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
                 rolling.cfg.rescue_lost = True     # 几个人抢话时，认出来过的话别被后面的盖掉
                 rolling.split = self._split_crowd
@@ -119,8 +122,13 @@ class SpeakerMixin(EngineBase):
             self._spatial.reset()
             self._spatial_pan.reset()
             self._names.reset()
+            self._name_view.reset()
+            self._name_blind = 0
             self._name_failed = False
-            if not s.spatial_read_name:
+            if s.spatial_read_name:
+                log.info("看名牌：看 %s 的窗口，名单 %d 人", self._name_program() or "（不看）",
+                         len(self._name_roster()))
+            else:
                 self._name_ocr = None
             self._stereo.reset()
             self._crowd = None
@@ -182,6 +190,9 @@ class SpeakerMixin(EngineBase):
                     self._submit_segment(segment)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器通道尾段失败：%s", exc)
+        if self.settings().spatial_read_name:
+            how = "，".join(f"{text} {n}" for text, n in dict(self._name_view.how).items())
+            log.info("看名牌：%s；画面：%s", self._names.summary(), how or "没抓过")
         self._names.close()
         self._stop_device_watch()
         self.journal.backfill()
@@ -274,8 +285,10 @@ class SpeakerMixin(EngineBase):
             info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
             if names:
                 if info is not None:
-                    if info.placed:                 # 没有位置的声音不是名牌底下的人说的
+                    if info.placed:
                         self._names.hear(info.pan)
+                    else:                           # 没有位置的声音不是名牌底下的人说的
+                        self._names.flat(chunk.size / TARGET_SR)
                 else:
                     self._names.quiet()
             now = time.monotonic()
@@ -399,6 +412,20 @@ class SpeakerMixin(EngineBase):
             return GAME
         return apps[0] if len(apps) == 1 and apps[0].lower() in PLAYERS else ""
 
+    def _name_frame(self) -> np.ndarray | None:
+        """要看名牌的那扇窗口现在的画面。一直拿不到就提示一次，不然只会觉得开了没反应。"""
+        program = self._name_program()
+        frame = self._name_view.grab(program)
+        if frame is None:
+            self._name_blind += 1
+            if self._name_blind == NAME_BLIND:
+                self.emit("info", {"message": tr(
+                    "看不到 {app} 的画面，认不了名牌。窗口最小化了就还原，还不行就把它切到最前面。",
+                    app=program)})
+        elif self._name_blind < NAME_BLIND:         # 提示过一次就不再提示，直到重新开始听
+            self._name_blind = 0
+        return frame
+
     def _name_roster(self) -> tuple[str, ...]:
         """名牌要和哪些名字对：看 VRChat 时是现在房间里的人，放录像时是日志里出现过的人。"""
         program = self._name_program()
@@ -411,7 +438,7 @@ class SpeakerMixin(EngineBase):
         return self._recorded
 
     def _name_engine(self) -> Any:
-        """认名牌用的图像识别：第一次用时加载；没下载就说一声，下好模型或重新打开开关前不再试。
+        """认名牌用的图像识别：第一次用时加载；没下好就说一声，下好模型或重新打开开关前不再试。
 
         和屏幕翻译的分开一份、只用两个线程：游戏正在跑，慢一点没关系，别抢它的 CPU。
         """
@@ -419,8 +446,13 @@ class SpeakerMixin(EngineBase):
             try:
                 self._name_ocr = self.small_ocr(threads=2, det_limit=DETECT_SIDE)
             except Exception as exc:  # noqa: BLE001
+                from ..ocr_models import status as ocr_status
+
                 self._name_failed = True
-                self.emit("error", {"message": str(exc), "channel": "speaker"})
+                log.info("看不了名牌：%s", exc)
+                self.emit("error", {
+                    "message": str(exc) if ocr_status()["installed"] else
+                    tr("图像识别模型还没下好，暂时认不出名牌"), "channel": "speaker"})
         return self._name_ocr
 
     def _start_live_speaker(self, s: Any, rolling: Any) -> None:
@@ -439,16 +471,18 @@ class SpeakerMixin(EngineBase):
     def _on_live_speaker(self, name: str, payload: dict) -> None:
         """边说边认人猜出来的：照常发给界面，也告诉认名牌那边（声音认得就不用看画面）。"""
         if name == "speaker_provisional" and self.settings().spatial_read_name:
-            self._names.voice(int(payload.get("person") or 0))     # 先撤掉旧名字，新的才挂得上
+            # 先撤掉旧名字，新的才挂得上
+            self._names.voice(int(payload.get("person") or 0), str(payload.get("vrc") or ""))
         self.emit(name, payload)
 
     def _on_journal(self, name: str, payload: dict | None = None) -> None:
         """会话历史那边发的事件：照常往外发；定稿后认出的声音拿去补名牌上的名字。"""
         self.emit(name, payload)
-        if (name == "speaker_label" and payload and not payload.get("also")     # 几个人的不补
+        if (name == "speaker_label" and payload and payload.get("how") != "tag"
+                and not payload.get("also")                                     # 几个人的不补
                 and self.settings().spatial_read_name):
             self._names.label(int(payload.get("line") or 0), str(payload.get("src") or ""),
-                              int(payload.get("person") or 0))
+                              int(payload.get("person") or 0), str(payload.get("vrc") or ""))
 
     def _start_device_watch(self) -> None:
         if self._speaker_watch is not None:
@@ -486,12 +520,15 @@ class SpeakerMixin(EngineBase):
                 pass
 
     def reload_turn_end(self) -> None:
-        """设置改了、模型刚下好或删掉：正在听的通道直接换上，不用重开。"""
+        """设置改了、模型刚下好或删掉：正在听的两个通道直接换上，不用重开。"""
+        with self._turn_lock:
+            self._turn_model = None             # 文件可能删了、换了，重新读
         rolling = self._speaker_rolling
         if rolling is not None and hasattr(rolling, "turn_end"):
             s = self.settings()
             rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
-            rolling.turn_end = self._load_turn_end(s)
+            rolling.turn_end = self.turn_judge() if s.speaker_turn_end else None
+        self._caption.sync_turn_end()
 
     def mark_overlap(self, text: str, audio: np.ndarray | None, line: int) -> None:
         """一句里混了几个人就在字幕上标「多人」（后台看，不拖出字）。"""
@@ -502,20 +539,22 @@ class SpeakerMixin(EngineBase):
         elif self._crowd:                           # 分人时已经看过了，不再算一遍
             self.emit("speaker_overlap", {"src": text, "line": line})
 
-    def _load_turn_end(self, s: Any) -> Callable[[np.ndarray], float] | None:
-        """「听语气判断说完了没有」。关着、没下载、加载失败都返回 None，照旧只看静音。"""
-        if not getattr(s, "speaker_turn_end", False):
-            return None
+    def turn_judge(self) -> Callable[[np.ndarray], float] | None:
+        """「听语气判断说完了没有」，两个通道共用一份模型。没下载、加载失败都返回 None，
+        照旧只看静音。"""
         from .. import turn_end
 
-        if not turn_end.installed():
-            log.info("断句模型没下载，扬声器通道只按静音断句")
-            return None
-        try:
-            return turn_end.TurnEndModel(turn_end.model_path()).probability
-        except Exception as exc:  # noqa: BLE001
-            log.warning("断句模型加载失败，扬声器通道只按静音断句：%s", exc)
-            return None
+        with self._turn_lock:
+            if self._turn_model is None:
+                if not turn_end.installed():
+                    log.info("断句模型没下载，只按静音断句")
+                    return None
+                try:
+                    self._turn_model = turn_end.TurnEndModel(turn_end.model_path())
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("断句模型加载失败，只按静音断句：%s", exc)
+                    return None
+            return self._turn_model.probability
 
     def _ensure_speaker_vad(self) -> VadReader:
         """扬声器通道判人声：各处拿到的都是采集线程判好的那一份（见 `SharedVad`）。"""

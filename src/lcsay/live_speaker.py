@@ -337,5 +337,5 @@ class LiveSpeaker:
             return
         self._shown = (self._seg_no, pid)
         self._emit("speaker_provisional", {
-            "number": person["number"], "name": person["name"], "person": pid,
-            "segment": self._seg_no})
+            "number": person["number"], "name": person["name"], "vrc": person["vrc"],
+            "person": pid, "segment": self._seg_no})

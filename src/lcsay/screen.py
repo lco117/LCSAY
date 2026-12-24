@@ -14,9 +14,15 @@
 from __future__ import annotations
 
 import ctypes
+import logging
+from collections.abc import Callable, Collection
 from ctypes import wintypes
 
 import numpy as np
+
+from .window_capture import WindowStream, borderless
+
+log = logging.getLogger("screen")
 
 SM_XVIRTUALSCREEN = 76
 SM_YVIRTUALSCREEN = 77
@@ -123,6 +129,8 @@ def grab(region=None) -> np.ndarray | None:
 
 PW_CLIENTONLY = 1
 PW_RENDERFULLCONTENT = 2
+#: 系统连着这么多次给不出窗口的画面，就不再问它，直接用别的办法
+SYSTEM_TRIES = 3
 
 
 def _window_api() -> tuple[ctypes.WinDLL, ctypes.WinDLL]:
@@ -133,18 +141,24 @@ def _window_api() -> tuple[ctypes.WinDLL, ctypes.WinDLL]:
     user32.IsIconic.argtypes = user32.IsWindowVisible.argtypes = [handle]
     user32.IsHungAppWindow.argtypes = [handle]
     user32.GetWindowThreadProcessId.argtypes = [handle, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetForegroundWindow.argtypes, user32.GetForegroundWindow.restype = [], handle
+    user32.ClientToScreen.argtypes = [handle, ctypes.POINTER(wintypes.POINT)]
+    user32.GetDC.argtypes, user32.GetDC.restype = [handle], handle
+    user32.ReleaseDC.argtypes = [handle, handle]
     user32.PrintWindow.argtypes = [handle, handle, wintypes.UINT]
     gdi32.CreateCompatibleDC.argtypes, gdi32.CreateCompatibleDC.restype = [handle], handle
     gdi32.CreateDIBSection.argtypes = [handle, ctypes.POINTER(BITMAPINFO), wintypes.UINT,
                                        ctypes.POINTER(handle), handle, wintypes.DWORD]
     gdi32.CreateDIBSection.restype = handle
     gdi32.SelectObject.argtypes, gdi32.SelectObject.restype = [handle, handle], handle
+    gdi32.BitBlt.argtypes = [handle, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                             handle, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
     gdi32.DeleteObject.argtypes = gdi32.DeleteDC.argtypes = [handle]
     return user32, gdi32
 
 
-def window_of(pid: int) -> int | None:
-    """这个进程最大的那扇可见窗口。最小化时没有画面，也返回 None。"""
+def window_of(pids: Collection[int]) -> int | None:
+    """这些进程开的窗口里最大、看得见的那扇。最小化时没有画面，也返回 None。"""
     user32, _gdi32 = _window_api()
     found: list[tuple[int, int]] = []
 
@@ -152,7 +166,7 @@ def window_of(pid: int) -> int | None:
     def each(hwnd, _param):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+        if owner.value in pids and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
             rect = wintypes.RECT()
             user32.GetClientRect(hwnd, ctypes.byref(rect))
             if rect.right >= 320 and rect.bottom >= 200:
@@ -164,9 +178,14 @@ def window_of(pid: int) -> int | None:
 
 
 class WindowGrabber:
-    """只抓一扇窗口自己的画面。盖在它上面的窗口（包括我们自己的字幕）不会进来。
+    """抓一扇窗口现在的画面。
 
-    画布留着反复用、直接当数组读：2560×1440 抓一次的 CPU 时间从 43 毫秒降到 11 毫秒。
+    先请系统给（`window_capture`）：有没有边框、被不被挡着都有，也只有这扇窗口自己的画面。
+    给不了再用老办法：窗口在最前面就抄屏幕上那一块，盖在上面的字幕会一起进来；不在最前面、
+    有一截在屏幕外，就向窗口要。Windows 10 会在请系统抓的窗口四周画黄框，去不掉，
+    所以那里反过来：老办法都不行才请系统给。
+
+    画面都留着反复用、直接当数组读，不每次新建。
     """
 
     def __init__(self) -> None:
@@ -174,35 +193,103 @@ class WindowGrabber:
         self._size = (0, 0)
         self._bitmap: int | None = None
         self._view = np.zeros((0, 0, 4), dtype=np.uint8)
+        self._stream = WindowStream()
+        self._refused = 0                       # 系统连着几次没给
+        self.how = ""                           # 上一次是怎么抓的、为什么没抓到，写日志用
 
     def grab(self, hwnd: int) -> np.ndarray | None:
         """（高, 宽, 4；BGRA）。**下一次抓之前有效**，要留着就自己拷一份。
         拿不到或是一片纯色返回 None。"""
         rect = wintypes.RECT()
-        if not self._user32.GetClientRect(hwnd, ctypes.byref(rect)):
+        self.how = "没有窗口"
+        if (not self._user32.GetClientRect(hwnd, ctypes.byref(rect))
+                or rect.right < 8 or rect.bottom < 8):
             return None
+        if borderless():
+            frame = self._from_system(hwnd)
+            return self._by_hand(hwnd, rect.right, rect.bottom) if frame is None else frame
+        frame = self._by_hand(hwnd, rect.right, rect.bottom)
+        if frame is None:
+            return self._from_system(hwnd)
+        self._stream.close()                    # 用不着了，黄框也跟着消失
+        return frame
+
+    def _from_system(self, hwnd: int) -> np.ndarray | None:
+        if self._refused >= SYSTEM_TRIES:
+            return None
+        why = "没有新画面"
+        try:
+            frame = self._stream.grab(hwnd)
+        except OSError as exc:
+            frame, why = None, str(exc)
+            self._stream.close()                # 显卡重置过的话要从头来
+        if frame is None:
+            self._refused += 1
+            if self._refused == SYSTEM_TRIES:
+                log.info("系统给不了窗口画面，改用别的办法：%s", why)
+            return None
+        self._refused = 0
+        if _blank(frame):                       # 游戏在加载时本来就是一片黑
+            return None
+        self.how = "系统给的"
+        return frame
+
+    def _by_hand(self, hwnd: int, width: int, height: int) -> np.ndarray | None:
+        if not self._canvas(width, height):
+            return None
+        corner = self._in_front(hwnd, width, height)
+        if corner is not None and self._draw(lambda dc: self._copy_screen(dc, *corner)):
+            self.how = "抄屏幕"
+            return self._view
         if self._user32.IsHungAppWindow(hwnd):  # 对方卡住了：PrintWindow 会一直等到它恢复
+            self.how = "窗口没有响应"
             return None
-        if rect.right < 8 or rect.bottom < 8 or not self._canvas(rect.right, rect.bottom):
+        if self._draw(lambda dc: self._user32.PrintWindow(
+                hwnd, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)):
+            self.how = "向窗口要"
+            return self._view
+        self.how = "要来的是空画面"
+        return None
+
+    def _in_front(self, hwnd: int, width: int, height: int) -> tuple[int, int] | None:
+        """窗口在最前面、整个都在屏幕里：返回画面左上角在屏幕上的位置，否则返回 None。"""
+        corner = wintypes.POINT()
+        if (self._user32.GetForegroundWindow() != hwnd
+                or not self._user32.ClientToScreen(hwnd, ctypes.byref(corner))):
             return None
+        left, top, wide, high = virtual_screen()
+        inside = (left <= corner.x and corner.x + width <= left + wide
+                  and top <= corner.y and corner.y + height <= top + high)
+        return (corner.x, corner.y) if inside else None
+
+    def _copy_screen(self, dc: int, left: int, top: int) -> bool:
+        screen = self._user32.GetDC(None)
+        if not screen:
+            return False
+        try:
+            return bool(self._gdi32.BitBlt(dc, 0, 0, *self._size, screen, left, top, SRCCOPY))
+        finally:
+            self._user32.ReleaseDC(None, screen)
+
+    def _draw(self, paint: Callable[[int], object]) -> bool:
+        """让 `paint` 往画布上画。没画成、或者画出来是一片纯色返回 False。"""
         dc = self._gdi32.CreateCompatibleDC(None)       # 归建它的线程所有，不能留到下次
         if not dc:
-            return None
+            return False
+        self._view[::16, ::16, :3] = 0          # 说画了其实没画的，留着的是上一张：清掉才看得出来
         try:
             before = self._gdi32.SelectObject(dc, self._bitmap)
-            drawn = self._user32.PrintWindow(hwnd, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)
+            drawn = paint(dc)
             self._gdi32.GdiFlush()
             self._gdi32.SelectObject(dc, before)
         finally:
             self._gdi32.DeleteDC(dc)
-        if not drawn or int(np.ptp(self._view[::16, ::16, :3])) < 4:
-            return None
-        return self._view
+        return bool(drawn) and not _blank(self._view)
 
     def _canvas(self, width: int, height: int) -> bool:
         if self._bitmap is not None and self._size == (width, height):
             return True
-        self.close()
+        self._drop_canvas()
         info, bits = BITMAPINFO(), ctypes.c_void_p()
         info.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
         info.bmiHeader.biWidth, info.bmiHeader.biHeight = width, -height
@@ -218,11 +305,21 @@ class WindowGrabber:
         return True
 
     def close(self) -> None:
-        """放掉画布（2560×1440 约 14 MB）。之前给出去的画面不能再用。"""
+        """不抓了，放掉占着的内存（2560×1440 一张约 14 MB）。之前给出去的画面不能再用。"""
+        self._stream.close()
+        self._refused = 0
+        self._drop_canvas()
+
+    def _drop_canvas(self) -> None:
         bitmap, self._bitmap = self._bitmap, None
         self._view = np.zeros((0, 0, 4), dtype=np.uint8)
         if bitmap:
             self._gdi32.DeleteObject(bitmap)
+
+
+def _blank(frame: np.ndarray) -> bool:
+    """是不是一片纯色：没画成，或者游戏还在加载。隔着点看就够了。"""
+    return int(np.ptp(frame[::16, ::16, :3])) < 4
 
 
 def thumb_gray(frame: np.ndarray, scale: int = 4) -> np.ndarray:

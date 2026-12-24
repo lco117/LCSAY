@@ -262,16 +262,18 @@ The switch is remembered between launches. "Listen to" defaults to all system au
 currently have a window (minimized counts, hidden in the tray does not). Pick one to hear only that, leaving music and
 voice apps out; it is picked up again after a restart. Needs Windows 10 2004 or later.
 
-**Judge by tone whether they've finished** (on by default, on the Speaker channel page): a pause to think no longer cuts the
-sentence; the app waits up to 1.5 seconds ("Longest wait", 0.5–5 s). A model of about 8 MB is downloaded on first use of the channel and runs on your PC. It needs on-device
+**Judge by tone whether they've finished** (Sentence splitting card on the Speaker channel page, on by default): a pause to think no longer cuts the
+sentence; the app waits up to 1.5 seconds ("Longest wait", 0.5–5 s). A model of about 8 MB is downloaded on first use and runs on your PC. It needs on-device
 recognition with live captions on. When it misjudges, a sentence is finalized only after that full wait and someone else's reply may
 merge into it; accuracy drops in noisy rooms, so shorten the wait or turn it off if things feel slower.
+Your own speech has the same option with its own switch, in the Live captions card on the Speech recognition page (on by default).
+There, phrases shorter than 1 second still go by silence only.
 
-**Several voices** (same card, on by default): when someone cuts in or talks over, the sentence is marked in the subtitles and the
+**Several voices** (Several people talking at once card, on by default): when someone cuts in or talks over, the sentence is marked in the subtitles and the
 chat window. A model of about 7 MB, downloaded on first use, decides this on your PC; it extracts no voiceprints and saves no
 audio. It only marks the sentence, it does not split the two people's words.
 
-**When several people talk at once, separate them by direction** (same card, experimental, off by default): when two people talk over each other from
+**When several people talk at once, separate them by direction** (same card, experimental, on by default): when two people talk over each other from
 different directions, the line is split into two when it ends, each recognized and translated on its own. Two people at most; it
 helps little when both are in nearly the same direction, and does nothing with several programs selected or with Edge online recognition.
 
@@ -280,9 +282,14 @@ of the screen and stays there when they finish. The toolbar on the subtitles has
 apart; sounds behind you stay in the middle. VR subtitles have a separate arrow. Distant voices can be skipped by level.
 
 **Label who is speaking by reading name tags** (experimental, off by default): while someone speaks, the app looks at the VRChat window now
-and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Download the
-image recognition model on the Screen translation page first, keep the instance list on, and don't minimize VRChat. Captures are
-not saved or uploaded.
+and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Turning it on
+for the first time downloads an image recognition model of about 30 MB (shared with Screen translation). Keep the instance list on, and don't
+minimize VRChat; it may be windowed or behind other windows. Captures are not saved or uploaded. Names appear where "Show speaker" puts them, so turning this on turns that on too. On Windows 10,
+name tags covered by subtitles can't be read while VRChat is in front. Recognized names are also saved in the session history (unless recording
+of joins and leaves is off). With speaker identification on, a voice that matches the same name twice uses that name from then on; labels you set
+yourself are never changed. When the speaker's tag is out of view but someone behind them is lit up, a voice the app already knows is labeled by
+voice, not as the person behind; if the tag and the voice clearly disagree, no name is shown. Without speaker identification, or for the first few
+lines of an unfamiliar voice, it may still be unable to tell. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.
 
 Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):
 

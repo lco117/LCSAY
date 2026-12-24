@@ -12,6 +12,9 @@ from ._common import log, new_stream, rolling_config
 if TYPE_CHECKING:
     from . import Engine
 
+#: 说够这么久才听语气。不到一秒的短句，断句模型判断得和瞎猜一样（用 82 分钟麦克风录音量的）
+TURN_FROM_MS = 1000.0
+
 
 class CaptionService:
     """实时字幕：滚动窗口重解码，把「已经稳定」和「还在猜」分开。
@@ -22,7 +25,8 @@ class CaptionService:
     句子边界不是热键给的：热键只管一次「说话」的开头和结尾（RegisterHotKey 只有
     按下、没有抬起）。一句什么时候定稿投给翻译，只看连续静音达到
     `caption_min_silence_ms`（默认 500 ms）—— 达标那一轮先补一次解码再 finalize，
-    否则发出去的是上一个 step 的旧假设（残句）。
+    否则发出去的是上一个 step 的旧假设（残句）。开着「听语气判断说完了没有」时，
+    达标后再听一下语气，像是还没说完就接着等，最多等到 `caption_turn_wait_s`。
     """
 
     def __init__(self, engine: Engine) -> None:
@@ -44,6 +48,7 @@ class CaptionService:
         if asr is None:
             return {"ok": False, "reason": "识别引擎未加载"}
         config = rolling_config(s, str(self._engine.asr_info.get("backend") or ""))
+        config.hold_ms, config.hold_from_ms = s.caption_turn_wait_s * 1000.0, TURN_FROM_MS
         step = config.step_ms
         with self._lock:
             if self._rolling is not None:
@@ -59,7 +64,18 @@ class CaptionService:
             self.active = True
             self.stable = self.tentative = ""
             self.finals = []
+        if s.caption_turn_end:                  # 头一次要读模型，别占着按热键的那一下
+            threading.Thread(target=self.sync_turn_end, name="turn-end-load", daemon=True).start()
         return {"ok": True, "step_ms": step}
+
+    def sync_turn_end(self) -> None:
+        """按现在的设置给正在录的这一路装上或撤掉「听语气判断说完了没有」。"""
+        rolling = self._rolling
+        if rolling is None or not hasattr(rolling, "turn_end"):     # Edge 由服务器断句，用不上
+            return
+        s = self._engine.settings()
+        rolling.cfg.hold_ms = s.caption_turn_wait_s * 1000.0
+        rolling.turn_end = self._engine.turn_judge() if s.caption_turn_end else None
 
     def _on_partial(self, stable: str, tentative: str) -> None:
         stable, tentative = self._engine._recognized(stable), self._engine._recognized(tentative)
@@ -103,5 +119,7 @@ class CaptionService:
             log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，窗口强切 %d 次，"
                      "识别累计 %.1f s", rolling.passes, rolling.skipped, rolling.idle_skips,
                      rolling.forced_final, rolling.infer_total)
+            if getattr(rolling, "turn_end", None) is not None:
+                log.info("断句模型：%d 次停顿判为还没说完", rolling.holds)
         with self._lock:
             return list(self.finals)

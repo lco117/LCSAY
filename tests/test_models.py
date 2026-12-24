@@ -192,3 +192,30 @@ def test_downloader_fetches_the_chosen_size(monkeypatch, tmp_path):
     (url, name, total), = fetched
     assert "1.7B" in url and name == models.QWEN3_LARGE.file
     assert total == models.QWEN3_LARGE.size and downloader.task.phase == "done"
+
+
+def test_image_model_is_fetched_by_one_side_at_a_time(monkeypatch):
+    """「屏幕翻译」页和看名牌可能同时来下：后来的等前一个，不抢同一个半截文件。"""
+    import threading
+    import time
+
+    from lcsay import ocr_models
+
+    running: list[int] = []
+    peak: list[int] = []
+
+    def fetch(_progress, _cancel):
+        running.append(1)
+        peak.append(len(running))
+        time.sleep(0.05)
+        running.pop()
+        return {}
+
+    monkeypatch.setattr(ocr_models, "require_model_home", lambda _key: None)
+    monkeypatch.setattr(ocr_models, "_download_all", fetch)
+    threads = [threading.Thread(target=ocr_models.download) for _ in range(3)]
+    for thread in threads:
+        thread.start()
+    for thread in threads:
+        thread.join()
+    assert peak == [1, 1, 1]

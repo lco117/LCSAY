@@ -7,6 +7,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
+from lcsay import speakers
 from lcsay.history_store import RATE
 from lcsay.journal import Journal
 from lcsay.playback import Player
@@ -179,3 +180,37 @@ def test_playback_mutes_speaker_channel(monkeypatch):
     engine._on_speaker_audio(np.ones(16, np.float32))
     assert seen == [pytest.approx(1.0), 0.0]
     engine.player.stop()
+
+
+def test_names_from_name_tags_reach_the_history_and_the_subtitle(tmp_path):
+    journal, settings, events, _fake = make(tmp_path)       # 没开说话人识别也照样记
+    line = journal.line("speaker", "你好", speech())
+    journal.tag(line, "Alice", True)
+    assert journal.wait_idle()
+    assert journal.store.person(journal.store.line(line)["person"])["name"] == "Alice"
+    assert [p["name"] for n, p in events if n == "speaker_label"] == ["Alice"]
+    settings.vrchat_events_enabled = False                  # 不让记别人的名字
+    line = journal.line("speaker", "再见", speech())
+    journal.tag(line, "Alice", True)
+    assert journal.wait_idle()
+    assert journal.store.line(line)["person"] is None
+    journal.close()
+
+
+def test_a_name_tag_that_does_not_fit_the_voice_is_taken_back(tmp_path):
+    speakers.forget_piles()
+    journal, _settings, events, fake = make(tmp_path, speaker_id_enabled=True)
+    voice = [np.array([0.0, 1.0], np.float32)]
+    fake.analyse = lambda x, loose=False: Analysis(3.0, "", voice[0])
+    first = journal.line("speaker", "我是 Bobby", speech())
+    journal.tag(first, "Bobby", True, {"Bobby": 1.0})
+    assert journal.wait_idle()
+    assert journal.store.person(journal.store.line(first)["person"])["name"] == "Bobby"
+    voice[0] = VEC                                          # 换了个人说，亮着的还是身后的 Bobby
+    second = journal.line("speaker", "我不是", speech())
+    journal.tag(second, "Bobby", True, {"Bobby": 1.0})
+    assert journal.wait_idle()
+    assert journal.store.line(second)["person"] is None
+    taken = {"name": "", "line": second, "src": "我不是", "final": True}
+    assert ("speaker_name_guess", taken) in events          # 字幕上刚标的名字撤掉
+    journal.close()

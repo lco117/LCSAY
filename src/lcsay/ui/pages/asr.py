@@ -20,10 +20,12 @@ from .. import icons
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
+from ..small_models import small_models
 from ..theme import current_tokens
 from ..widgets.controls import Combo
 from ..widgets.indicators import GATE_MIN_DB, ThresholdBar
 from ..widgets.model_files import delete_button, move_button, path_label, path_row, show_path
+from ..widgets.turn_end_model import TurnEndState
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.asr")
@@ -122,8 +124,28 @@ class AsrPage(Page):
         form.check("caption_unthrottled", "字幕不限频（高级）")
         form.spin("caption_window_s", "字幕窗口长度", 2, 30, 1, unit="秒")
         form.spin("caption_min_silence_ms", "字幕定稿静音", 200, 2000, 50, unit="ms")
+        self.turn_switch = form.check(
+            "caption_turn_end", "听语气判断说完了没有（停下来想词时不切开）",
+            on_change=self._turn_end_switched)
+        form.hint("停顿时先听语气判断你说完没有：像没说完就继续等，最多等到下面设的时间。不到 1 秒的短句照旧只看静音。只对本机识别生效，第一次用时自动下载一个约 8 MB 的模型。判断不总是对的，觉得变慢就把时间调短，或者关掉。")  # noqa: E501
+        start = card.grid.count()
+        form.spin("caption_turn_wait_s", "最多等多久", 0.5, 5.0, 0.5, unit="秒",
+                  on_change=lambda _v: small_models(self.ctx).apply())
+        self.turn_wait_rows = form.widgets_since(start)
+        self.turn_state = TurnEndState(self.ctx, card)
+        form.add_full(self.turn_state)
+        self._show_turn_wait()
         form.spin("max_speech_s", "单段上限", 3, 60, 1, unit="秒")
         self.body.addWidget(card)
+
+    def _show_turn_wait(self) -> None:
+        for widget in self.turn_wait_rows:
+            widget.setVisible(self.ctx.settings.caption_turn_end)
+
+    def _turn_end_switched(self, on: bool) -> None:
+        self._show_turn_wait()
+        self.turn_state.switched(on)
+        small_models(self.ctx).apply()
 
     def _show_mute_rows(self) -> None:
         """静音联动的端口与状态只在选了它时露出来。"""
@@ -217,7 +239,7 @@ class AsrPage(Page):
 
     # ---------- 音量阈值 ----------
     def _show_gate_db(self, db: int) -> None:
-        self.gate_label.setText(f"{int(db)} dB" if db > GATE_MIN_DB else tr("关闭"))
+        self.gate_label.setText(f"{int(db)} dB" if db > GATE_MIN_DB else tr("不过滤"))
 
     def _on_gate_moved(self, db: int) -> None:
         self.ctx.settings.mic_gate_db = int(db)

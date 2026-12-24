@@ -1,4 +1,7 @@
-"""扬声器通道页：识别别人说的话、显示它的扬声器窗口，以及认出是谁。"""
+"""扬声器通道页：识别别人说的话、显示它的扬声器窗口，以及认出是谁。
+
+一件事一张卡片，说明收在「?」里；直接写在页面上的只有会变的状态（没在运行、没下载……）。
+"""
 
 from __future__ import annotations
 
@@ -14,16 +17,46 @@ from ...ui_common import OVERLAY_THEME_LABELS
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import AutoOption, Card, FormBuilder, hbox, lang_options
-from ..widgets.controls import Combo
+from ..widgets.controls import Combo, Tip
 from ..widgets.indicators import GATE_MIN_DB, ThresholdBar
 from ..widgets.record_badge import RecordBadge
 from ..widgets.speaker_device import ToneButton, app_label, device_scan, speaker_combo
 from ..widgets.speaker_id import SpeakerIdCard
-from ..widgets.turn_end_model import OverlapState, TurnEndModelRows
+from ..widgets.turn_end_model import NameModelState, OverlapState, TurnEndModelRows
 from . import Page, PageSpec
 
 #: 下拉框里窗口标题最多露这么多字
 TITLE_MAX = 36
+
+# ---------- 「?」里的说明 ----------
+CHANNEL_TIP = "识别电脑正在播放的声音（游戏里的对白、别人在语音里说的话），只显示在扬声器字幕或聊天窗口里，不会发进 VRChat 气泡。实时字幕的设置和麦克风共用「语音识别」页那一套；在那边关掉「实时字幕」，这里也会改成一整句说完再识别。"  # noqa: E501
+DEVICE_TIP = "选「自动」时跟着系统默认的播放设备走：拔耳机、换默认设备会自动换过去，不用装虚拟声卡。开始和停止的热键在「通用与关于」页改。"  # noqa: E501
+GATE_TIP = (
+    "把竖条拖到「比背景音乐和底噪高、比对方说话低」的位置，低于竖条的声音不会被识别；拖到最左边就是不过滤。",
+    "条的长度是正在播放的声音的实时音量（要开着扬声器识别才会动）。竖条左边的部分显示成灰色，表示这个音量会被当成静音丢掉。嘈杂环境里一句话被切成几段、或者一直切不开，多半是背景声一直高于「人声概率」的判定线：把阈值抬到刚好盖住背景声，句子就能按停顿正确断开。",
+)
+LANG_TIP = "左边是对方说的语言，选「自动」时由识别模型判断；右边是要翻成的语言，通常和麦克风那边相反。"  # noqa: E501
+PARTIAL_TIP = "没说完的话也会先送去翻译，翻译请求会变多。用按量收费的翻译接口时，在意费用可以关掉。"
+WINDOW_TIP = "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。"  # noqa: E501
+FOLLOW_TIP = "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。"  # noqa: E501
+FAR_TIP = "声音比这个数还小，就当成离得远：开着上面的开关时不识别，VR 字幕的方位箭头会加括号。数值越接近 0，被当成远的声音越多。"  # noqa: E501
+TURN_TIP = (
+    "停顿时先判断对方说完没有，没说完就继续等，最多等到下面设的时间。",
+    "第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句要等满「最多等多久」才定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就把时间调短，或者关掉。",  # noqa: E501
+)
+OVERLAP_TIP = (
+    "有人插话、抢话时，提醒你这一句混了别人的话。",
+    "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。",  # noqa: E501
+)
+SPLIT_TIP = (
+    "两个人站在不同方向、同时说话时，拆成两句分别识别和翻译，字幕各占一行。",
+    "在本机处理，只在真有人抢话时才做，平时几乎不占 CPU。说话途中看到的还是混在一起的字，说完那一刻才分开。最多分成两个人；两人几乎在同一方向时效果不大。同时监听几个程序、或用 Edge 在线识别时不生效。",  # noqa: E501
+)
+NAMES_TIP = (
+    "VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。第一次打开时自动下载约 30 MB 的图像识别模型（和「屏幕翻译」共用），还要开着房间名单；VRChat 窗口可以被别的窗口挡住，但不能最小化。截图不保存、不上传。",  # noqa: E501
+    "同时开着「说话人识别」会更准：认得的声音以声音为准，说话的人名牌不在画面里时，不会标成站在后面的别人；名牌和声音对不上就不标。",
+)
+EVERY_TIP = "调短：短句不容易漏标，但更占 CPU；游戏卡就调长。认出的名字会记进会话历史；开着说话人识别时，同一个声音两次对上同一个名字，这个声音以后就用这个名字。"  # noqa: E501
 
 
 class _SourceCombo(Combo):
@@ -63,27 +96,34 @@ class SpeakerPage(Page):
         super().__init__(ctx, spec, parent=parent)
         _models, self.speaker = ensure_controllers(ctx)
         self._build_speaker()
+        self._build_languages()
         self._build_window()
+        self._build_look()
+        self._build_place()
         self._build_split()
+        self._build_crowd()
+        self._build_names()
         self.speaker_id = SpeakerIdCard(ctx, self)
         self.speaker_id.form.add_full(RecordBadge(ctx, self.speaker_id))
-        self.body.addWidget(self.speaker_id)
-        self.body.addWidget(self.speaker_id.model_card)
+        for card in self.speaker_id.cards:
+            self.body.addWidget(card)
         self.anchors["voice_id"] = self.speaker_id.form.widgets["speaker_id_enabled"]
         self.body.addStretch(1)
         self.speaker.listening_changed.connect(self._on_listening)
         device_scan(ctx).changed.connect(self._show_default_output)
         ctx.settings_changed.connect(self._on_setting)
+        self._show_view_rows()
         self._fill_sources()
-        self._show_default_output()
 
-    # ---------- 识别 ----------
+    def _card(self, title: str, tip: Tip = "") -> tuple[Card, FormBuilder]:
+        """接在上一张后面新开一张卡片。"""
+        card = Card(title, parent=self, tip=tip)
+        self.body.addWidget(card)
+        return card, FormBuilder(self.ctx, card.grid, card)
+
+    # ---------- 听什么 ----------
     def _build_speaker(self) -> None:
-        card = Card("扬声器通道（别人说的话）",
-                    "识别电脑正在播放的声音，只显示在扬声器字幕里，不进 VRChat 气泡。", more='采集电脑正在播放的声音（游戏对白、别人在语音里说的话），识别结果只显示在扬声器字幕（或聊天窗口）里，不进 VRChat 气泡。它跟着系统默认播放设备走，不需要装虚拟声卡。这条通道和麦克风走**同一套**实时字幕配置（重识别间隔、单句窗口两处设置共用；定稿静音用下面的「句界静音」），字幕只显示已经确定的部分，一句定稿就送进翻译，同时继续听下一句；关掉「语音识别」页的「实时字幕」会退回整段识别。',  # noqa: E501
-                    parent=self)
-        self.speaker_card = card
-        form = FormBuilder(self.ctx, card.grid, card)
+        card, form = self._card("扬声器通道（别人说的话）", CHANNEL_TIP)
         self.speaker_switch = form.check("speaker_enabled", "启用扬声器识别",
                                          on_change=lambda on: self.speaker.set_enabled(bool(on)))
         self.anchors["enable"] = self.speaker_switch
@@ -91,9 +131,6 @@ class SpeakerPage(Page):
         refresh = QPushButton(tr("刷新"), card)
         refresh.setProperty("kind", "ghost")
         refresh.clicked.connect(self.refresh_speaker_devices)
-        self.speaker_device_label = QLabel("", card)
-        self.speaker_device_label.setProperty("role", "hint")
-        self.speaker_device_label.setWordWrap(True)
         device_row = hbox(self.speaker_device_combo, refresh, ToneButton(self.ctx, card))
         device_row.setStretch(0, 1)
         self.source_combo = None
@@ -108,14 +145,13 @@ class SpeakerPage(Page):
             source_row = hbox(self.source_combo, self.multi_btn)
             source_row.setStretch(0, 1)
             form.add_row("监听来源", source_row)
-        form.add_row("监听设备", device_row)
+        form.add_row("监听设备", device_row, tip=DEVICE_TIP)
+        self.speaker_device_label = QLabel("", card)
+        self.speaker_device_label.setProperty("role", "hint")
+        self.speaker_device_label.setWordWrap(True)
+        start = card.grid.count()
         form.add_row("", self.speaker_device_label)
-        source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
-                            width=150, search=True)
-        AutoOption(self.ctx, source, "speaker_source_lang", f"auto {tr('自动')}")
-        target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
-                            width=150, search=True)
-        form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1))
+        self.device_rows = form.widgets_since(start)
         self.meter = ThresholdBar(card)
         self.meter.set_threshold(self.ctx.settings.speaker_gate_db)
         self.meter.threshold_changed.connect(self._on_gate_moved)
@@ -123,16 +159,23 @@ class SpeakerPage(Page):
         self.gate_label.setProperty("role", "hint")
         self.gate_label.setMinimumWidth(56)
         self._show_gate_db(self.ctx.settings.speaker_gate_db)
-        form.add_row("音量阈值", hbox(self.meter, self.gate_label))
-        form.hint("把竖条拖到「比背景音乐和底噪高、比对方说话低」的位置，低于竖条的声音不会被识别；拖到最左边就是不过滤。",
-                  more="条的长度是正在播放的声音的实时音量（要开着扬声器识别才会动）。竖条左边的部分显示成灰色，表示这个音量会被当成静音丢掉。嘈杂环境里一句话被切成几段、或者一直切不开，多半是背景声一直高于「人声概率」的判定线：把阈值抬到刚好盖住背景声，句子就能按停顿正确断开。")
-        form.hint("热键在「通用与关于」页改；跟随系统默认播放设备。",
-                  more='触发热键在「通用与关于」页配置。采集走 WASAPI 回环，跟随系统默认播放设备，所以不提供驱动选择：拔耳机或换默认设备时自动换到新设备。源语言选「自动」由识别模型判断对方说的是什么语言，目标语言才是翻成什么语言（通常与麦克风相反）。')  # noqa: E501
-        self.body.addWidget(card)
+        form.add_row("音量阈值", hbox(self.meter, self.gate_label), tip=GATE_TIP)
+
+    # ---------- 语言与翻译 ----------
+    def _build_languages(self) -> None:
+        _card, form = self._card("语言与翻译")
+        source = form.combo("speaker_source_lang", None, lang_options(True), translate=False,
+                            width=150, search=True)
+        AutoOption(self.ctx, source, "speaker_source_lang", f"auto {tr('自动')}")
+        target = form.combo("speaker_target_lang", None, lang_options(False), translate=False,
+                            width=150, search=True)
+        form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1), tip=LANG_TIP)
+        form.check("speaker_partial_translate", "边听边翻：对方话没说完先出译文",
+                   on_change=lambda _on: self.speaker.restart(), tip=PARTIAL_TIP)
 
     # ---------- 音量阈值 ----------
     def _show_gate_db(self, db: int) -> None:
-        self.gate_label.setText(f"{int(db)} dB" if db > GATE_MIN_DB else tr("关闭"))
+        self.gate_label.setText(f"{int(db)} dB" if db > GATE_MIN_DB else tr("不过滤"))
 
     def _on_gate_moved(self, db: int) -> None:
         self.ctx.settings.speaker_gate_db = int(db)
@@ -223,42 +266,36 @@ class SpeakerPage(Page):
             self._show_preview_button()
         if key == "speaker_process":
             self._fill_sources()
-        if key == "spatial_mark":               # 字幕工具条上也能开关
-            self.follow_check.blockSignals(True)
-            self.follow_check.setChecked(self.ctx.settings.spatial_mark)
-            self.follow_check.blockSignals(False)
+        if key == "spatial_arrow":
+            self._show_far_rows()
+        if key == "vrchat_roster_enabled":
+            self._show_name_rows()
 
-    # ---------- 断句与边听边翻 ----------
+    # ---------- 断句 ----------
     def _build_split(self) -> None:
-        card = Card("断句与边听边翻", parent=self)
-        form = FormBuilder(self.ctx, card.grid, card)
-        form.check("speaker_partial_translate", "边听边翻：对方话没说完先出译文",
-                   on_change=lambda _on: self.speaker.restart())
+        card, form = self._card("断句")
         form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
-        form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms")
-        form.hint("对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
+        form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms",
+                  tip="对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
         form.check("speaker_turn_end", "听语气判断说完了没有（停下来想词时不切开）",
-                   on_change=lambda on: self._turn_end_switched(bool(on)))
-        form.hint("停顿时先判断对方说完没有，没说完就继续等，最多等到下面设的时间。",
-                  more="第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句要等满「最多等多久」才定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就把时间调短，或者关掉。")  # noqa: E501
+                   on_change=lambda on: self._turn_end_switched(bool(on)), tip=TURN_TIP)
         start = card.grid.count()
         form.spin("speaker_turn_wait_s", "最多等多久", 0.5, 5.0, 0.5, unit="秒",
                   on_change=lambda _v: self.turn_model.models.apply())
         self.turn_wait_rows = form.widgets_since(start)
         self.turn_model = TurnEndModelRows(self.ctx, card)
         form.add_full(self.turn_model)
+        self._show_turn_wait()
+
+    # ---------- 几个人同时说话 ----------
+    def _build_crowd(self) -> None:
+        card, form = self._card("几个人同时说话")
         form.check("speaker_overlap_mark", "一句里有几个人的声音时标「多人」",
-                   on_change=lambda on: self.overlap_state.switched(bool(on)))
-        form.hint("有人插话、抢话时，提醒你这一句混了别人的话。",
-                  more="用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。")  # noqa: E501
+                   on_change=lambda on: self.overlap_state.switched(bool(on)), tip=OVERLAP_TIP)
         form.check("speaker_split_voices", "几个人同时说话时，按声音方向分开识别（试验）",
-                   on_change=self._split_switched)
-        form.hint("两个人站在不同方向、同时说话时，拆成两句分别识别和翻译，字幕各占一行。",
-                  more="在本机处理，只在真有人抢话时才做，平时几乎不占 CPU。说话途中看到的还是混在一起的字，说完那一刻才分开。最多分成两个人；两人几乎在同一方向时效果不大。同时监听几个程序、或用 Edge 在线识别时不生效。")  # noqa: E501
+                   on_change=self._split_switched, tip=SPLIT_TIP)
         self.overlap_state = OverlapState(self.ctx, card)
         form.add_full(self.overlap_state)
-        self._show_turn_wait()
-        self.body.addWidget(card)
 
     def _split_switched(self, on: bool) -> None:
         self.overlap_state.switched(bool(on))
@@ -274,27 +311,29 @@ class SpeakerPage(Page):
 
     # ---------- 扬声器窗口 ----------
     def _build_window(self) -> None:
-        card = Card("扬声器窗口", parent=self)
-        self.window_card = card
-        form = FormBuilder(self.ctx, card.grid, card)
-        self.window_form = form
+        card, form = self._card("扬声器窗口", WINDOW_TIP)
         form.check("speaker_pin", "显示窗口（可拖到任意位置，下次打开回到原位）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin"))
-        form.check("speaker_show_mic", "把我说的话也显示进来（麦克风识别的结果）",
-                   on_change=lambda _on: self.ctx.settings_changed.emit("speaker_show_mic"))
-        form.combo("speaker_view", "显示样式",
-                   [("subtitle", "屏幕字幕（像游戏里的对白）"), ("window", "聊天窗口")], width=240,
-                   on_change=lambda _v: self.ctx.settings_changed.emit("speaker_view"))
+        view = form.combo("speaker_view", None,
+                          [("subtitle", "屏幕字幕（像游戏里的对白）"), ("window", "聊天窗口")],
+                          width=240,
+                          on_change=lambda _v: self.ctx.settings_changed.emit("speaker_view"))
         self.preview_btn = QPushButton(card)
         self.preview_btn.setCheckable(True)
         self.preview_btn.toggled.connect(self.ctx.set_speaker_preview)
-        style_row = form.add_row("样式", self.preview_btn, stretch=False)
-        self.anchors["subtitle"] = style_row
-        self._build_subtitle_rows(card, form)
-        self._build_far_and_names(form)
-        window_start = card.grid.count()
-        form.hint("要给对方的话加拼音或日语读音，到「注音」页打开。")
-        # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
+        self.anchors["subtitle"] = form.add_row("显示样式", hbox(view, self.preview_btn, -1))
+        start = card.grid.count()           # 字幕的其余样式在字幕旁边的面板里调
+        form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
+                   on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_locked"))
+        self.subtitle_rows = form.widgets_since(start)
+        form.check("speaker_show_mic", "把我说的话也显示进来（麦克风识别的结果）",
+                   on_change=lambda _on: self.ctx.settings_changed.emit("speaker_show_mic"))
+
+    def _build_look(self) -> None:
+        """聊天窗口的样式：窗口右上角齿轮改的也是这几项，两处共用同一批字段。"""
+        self.look_card, form = self._card("聊天窗口外观",
+                                          "要给对方的话加拼音或日语读音，到「注音」页打开。")
+        self.look_form = form
         form.spin("speaker_pin_font_size", "窗口字号", 8, 32, 1)
         form.spin("speaker_pin_line_height", "窗口行高", 12, 64, 2, unit="px")
         form.transparency("speaker_pin_opacity", "背景透明度")
@@ -309,45 +348,81 @@ class SpeakerPage(Page):
         form.check("speaker_pin_color_text", "文字用说话人的颜色",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_pin_color_text"))
         form.check("speaker_pin_show_scrollbar", "窗口里显示滚动条")
-        reset = QPushButton(tr("恢复默认样式与尺寸"), card)
+        reset = QPushButton(tr("恢复默认样式与尺寸"), self.look_card)
         reset.setProperty("kind", "ghost")
         reset.clicked.connect(self._reset_pin_style)
-        holder = QWidget(card)
+        holder = QWidget(self.look_card)
         holder.setLayout(hbox(reset, -1))
         form.add_full(holder)
-        self.window_rows = form.widgets_since(window_start)
-        self.body.addWidget(card)
-        self._show_view_rows()
 
-    def _build_subtitle_rows(self, card: Card, form: FormBuilder) -> None:
-        """页面上只留开关和「调样式」；其余样式项在字幕旁边的面板里调。"""
-        start = card.grid.count()
-        form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
-                   on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_locked"))
-        form.hint("独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。")  # noqa: E501
-        self.follow_check = form.check(
-            "spatial_mark", "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）",
-            on_change=lambda _on: self.ctx.settings_changed.emit("spatial_mark"))
-        form.hint("对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。")
+    # ---------- 声音方位与远近 ----------
+    def _build_place(self) -> None:
+        card, form = self._card("声音方位与远近")
+        self.place_form = form
+        form.check("spatial_mark", "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）",
+                   on_change=lambda _on: self.ctx.settings_changed.emit("spatial_mark"),
+                   tip=FOLLOW_TIP)
         form.check("spatial_arrow", "VR 字幕前面用箭头标出声音在哪边",
                    on_change=lambda _on: self.ctx.settings_changed.emit("spatial_arrow"))
-        self.subtitle_rows = form.widgets_since(start)
+        self.subtitle_rows += form.widgets_since(0)
+        form.check("spatial_far_skip", "声音太远就不识别（省算力，少认碎话）",
+                   on_change=lambda _on: self._show_far_rows())
+        start = card.grid.count()
+        form.spin("spatial_far_db", "「远」的电平线", -90, -10, 2, unit="dB", tip=FAR_TIP)
+        self.far_rows = form.widgets_since(start)
+        self._show_far_rows()
 
-    @staticmethod
-    def _build_far_and_names(form: FormBuilder) -> None:
-        """和显示样式无关、一直起作用的几项：哪种样式下都要看得到、关得掉。"""
-        form.check("spatial_far_skip", "声音太远就不识别（省算力，少认碎话）")
-        form.spin("spatial_far_db", "「远」的电平线", -90, -10, 2, unit="dB")
-        form.spin("spatial_near_db", "「近」的电平线", -80, 0, 2, unit="dB")
-        form.check("spatial_read_name", "看名牌标出是谁在说话（试验）")
-        form.hint("VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。")  # noqa: E501
+    def _show_far_rows(self) -> None:
+        """这条线只有跳过远处的声音、给箭头加括号时用得上。"""
+        s = self.ctx.settings
+        for widget in self.far_rows:
+            widget.setVisible(s.spatial_far_skip or s.spatial_arrow)
+
+    # ---------- 看名牌认人 ----------
+    def _build_names(self) -> None:
+        card, form = self._card("看名牌认人", NAMES_TIP)
+        self.names_form = form
+        form.check("spatial_read_name", "看名牌标出是谁在说话（试验）",
+                   on_change=self._names_switched)
+        self.name_model = NameModelState(self.ctx, card)
+        form.add_full(self.name_model)
+        self.roster_off = QWidget(card)
+        note = QLabel(tr("房间名单没开，认不出名牌。"), self.roster_off)
+        note.setProperty("role", "hint")
+        turn_on = QPushButton(tr("去开启"), self.roster_off)
+        turn_on.setProperty("kind", "link")
+        turn_on.clicked.connect(lambda _c=False: self.ctx.navigate.emit("history/setup"))
+        self.roster_off.setLayout(hbox(note, turn_on, -1))
+        form.add_full(self.roster_off)
+        start = card.grid.count()
+        form.spin("spatial_name_every_s", "隔多久看一次名牌", 0.2, 3.0, 0.1, unit="秒",
+                  tip=EVERY_TIP)
+        self.name_rows = form.widgets_since(start)
+        self._show_name_rows()
+
+    def _show_name_rows(self) -> None:
+        """开着才显示的几行；还缺什么（模型、房间名单）就直接说出来，不然像是没反应。"""
+        s = self.ctx.settings
+        for widget in self.name_rows:
+            widget.setVisible(s.spatial_read_name)
+        self.name_model.refresh()
+        self.roster_off.setVisible(s.spatial_read_name and not s.vrchat_roster_enabled)
+
+    def _names_switched(self, on: bool) -> None:
+        """名字标在「显示说话人」那个位置：它关着的话，认出来了也看不到，一起打开。"""
+        self._show_name_rows()
+        self.name_model.switched(on)
+        s = self.ctx.settings
+        if on and not s.speaker_show_name:
+            s.speaker_show_name = True
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("speaker_show_name")
 
     def _show_view_rows(self) -> None:
         subtitle = self.ctx.settings.speaker_view == "subtitle"
         for widget in self.subtitle_rows:
             widget.setVisible(subtitle)
-        for widget in self.window_rows:
-            widget.setVisible(not subtitle)
+        self.look_card.setVisible(not subtitle)
         self._show_preview_button()
 
     def _show_preview_button(self) -> None:
@@ -369,10 +444,12 @@ class SpeakerPage(Page):
 
     def on_shown(self) -> None:
         self.speaker_id.refresh()
+        self._show_name_rows()              # 可能刚在别的页下好模型、打开了名单
         self._fill_sources()
 
     @Slot()
     def _show_default_output(self) -> None:
+        """现在实际在听哪里；没什么要说的（选中的程序都开着、设备是自己挑的）就不占这一行。"""
         only = self.ctx.settings.speaker_process
         if only and audio_process.supported():
             running: list[str] = []
@@ -380,7 +457,7 @@ class SpeakerPage(Page):
             for exe in audio_process.split_apps(only):
                 (missing if audio_process.find_pid(exe) is None else running).append(exe)
             parts = []
-            if running:
+            if running and missing:
                 parts.append(tr("只识别 {name} 发出的声音。",
                                 name=app_label(audio_process.join_apps(running))))
             if missing:
@@ -389,8 +466,11 @@ class SpeakerPage(Page):
             text = " ".join(parts)
         else:
             name = device_scan(self.ctx).default_name
-            text = tr("默认输出：{name}").format(name=name) if name else ""
+            chosen = self.ctx.settings.speaker_device_name
+            text = tr("默认输出：{name}").format(name=name) if name and not chosen else ""
         self.speaker_device_label.setText(text)
+        for widget in self.device_rows:
+            widget.setVisible(bool(text))
 
     def _on_listening(self, on: bool) -> None:
         self.speaker_switch.blockSignals(True)
@@ -414,7 +494,7 @@ class SpeakerPage(Page):
         s.speaker_pin_history_limit = fresh.history_limit
         s.speaker_pin_width = width
         s.speaker_pin_height = height
-        self.window_form.reload()
+        self.look_form.reload()
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit("speaker_pin_width")   # 开着的窗口立刻跟着变
         self.ctx.flash(tr("扬声器窗口已恢复默认样式与尺寸"))

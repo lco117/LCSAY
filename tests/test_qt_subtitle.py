@@ -277,11 +277,11 @@ def test_new_subtitle_style_only_replaces_untouched_defaults():
 
     old = {"config_version": 7, "subtitle_font_size": 28, "subtitle_show_source": False,
            "speaker_show_name": True, "subtitle_locked": False}
-    assert look(Settings.from_dict(old)) == (18, True, False, True) == look(Settings())
+    assert look(Settings.from_dict(old)) == (18, True, True, True) == look(Settings())
     mine = Settings.from_dict({**old, "subtitle_font_size": 32})
     assert look(mine) == (32, False, True, False)
-    window = Settings.from_dict({**old, "speaker_view": "window"})
-    assert window.speaker_show_name is True     # 聊天窗口的标名不跟着关
+    quiet = Settings.from_dict({**old, "speaker_show_name": False})
+    assert look(quiet) == (28, False, True, False)      # 样式不动，只有「显示说话人」给所有人打开
 
 
 def test_controller_draws_click_through_window_only_while_there_is_something(ctx):

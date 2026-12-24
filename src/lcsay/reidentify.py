@@ -19,6 +19,7 @@ import numpy as np
 
 from .history_store import HistoryStore, pack_vec, unpack_vec
 from .speakers import (
+    HOW_TAG,
     SHOW_LINES,
     STATUS_UNSURE,
     SpeakerBook,
@@ -53,6 +54,11 @@ class Report:
 
 def _manual(row: dict) -> bool:
     return row["how"] == "manual"
+
+
+def _keep(row: dict) -> bool:
+    """用户指认的、名牌上看到的，都比重新听一遍声音准：不改。"""
+    return row["how"] in ("manual", HOW_TAG)
 
 
 def _references(store: HistoryStore, session: str,
@@ -96,7 +102,7 @@ def reidentify(store: HistoryStore, models: VoiceModels | None, session: str, *,
     lock = lock or threading.Lock()
     rows = [r for r in store.lines(session) if r["channel"] == "speaker"]
     snap = Snapshot(session)
-    todo = [r for r in rows if not _manual(r)]
+    todo = [r for r in rows if not _keep(r)]
     report = Report(total=len(todo))
     known, refs = _references(store, session, rows)
     if not refs and not allow_new:

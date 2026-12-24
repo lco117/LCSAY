@@ -257,7 +257,7 @@ def test_rolling_config_follows_shared_settings():
 def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
     """两条通道的滚动解码参数是同一份：同一句话在两个窗口里出字一样快。
     只有定稿静音各用各的（扬声器用「句界静音」，游戏语音的停顿习惯和人说话不同），
-    还有找回被盖掉的话只在扬声器这边做。"""
+    找回被盖掉的话只在扬声器这边做，短句不听语气只在麦克风这边。"""
     settings = Settings()
     settings.live_caption = True
     settings.caption_window_s = 9.0
@@ -279,6 +279,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
             assert caption._rolling is not None
             assert caption._rolling.cfg.min_silence_ms == 500
             expected.min_silence_ms, expected.rescue_lost = 500.0, False
+            expected.hold_from_ms = 1000.0      # 听语气断句：短句听不准，麦克风这边不问
             assert caption._rolling.cfg == expected
         finally:
             caption.end()
@@ -288,7 +289,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
 
 def test_live_caption_off_falls_back_to_vad_segments(monkeypatch):
     settings = Settings()
-    settings.live_caption = False
+    settings.live_caption = settings.speaker_partial_translate = False  # 边听边翻也要边听边识别
     engine, _events, _ = make_engine(settings)
     engine.asr = FakeAsr()
     _patch_audio(monkeypatch)
@@ -477,6 +478,18 @@ def test_name_tags_are_never_looked_for_in_other_programs():
     assert engine._name_roster() == () and looked == []
 
 
+def test_says_so_once_when_the_game_window_cannot_be_seen():
+    engine, events, _settings = make_engine()
+    frames = iter([None] * 4 + ["画面"] + [None] * 12)
+    engine._name_view = SimpleNamespace(grab=lambda _program: next(frames))
+    assert [engine._name_frame() for _ in range(5)] == [None] * 4 + ["画面"]
+    assert events == []                                         # 偶尔几次拿不到不算
+    for _ in range(12):
+        engine._name_frame()
+    assert [name for name, _data in events] == ["info"]         # 只说一次
+    assert "VRChat.exe" in events[0][1]["message"]
+
+
 def test_name_reading_recovers_once_the_model_is_downloaded(monkeypatch):
     engine, events, _settings = make_engine()
     ready: list[str] = []
@@ -534,3 +547,17 @@ def test_new_language_packs_reach_name_reading_without_a_restart(monkeypatch):
     assert got == [("名牌", {"ko": 1}), ("屏幕", {"ko": 1}), ("名牌", {"ko": 1})]
     engine.unload_ocr_models()
     assert engine._name_ocr is None and engine._ocr_engine is None
+
+
+def test_listening_defaults_also_reach_people_who_update():
+    fresh = Settings()
+    assert fresh.speaker_partial_translate and fresh.speaker_split_voices
+    assert fresh.speaker_show_name
+    off = {"speaker_partial_translate": False, "speaker_show_name": False}
+    for version in (0, 6, 7, 9, 14):
+        old = Settings.from_dict({**off, "config_version": version})
+        assert old.speaker_partial_translate and old.speaker_show_name, version
+        assert old.speaker_split_voices                     # 旧版没有这一项，跟新默认
+    mine = Settings.from_dict({**old.to_storage_dict(), **off, "speaker_split_voices": False})
+    assert not (mine.speaker_partial_translate or mine.speaker_show_name
+                or mine.speaker_split_voices)               # 更新之后自己关掉的，不再打开

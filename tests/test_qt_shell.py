@@ -177,10 +177,10 @@ def test_pages_fit_the_minimum_window(qtbot, tmp_path, monkeypatch, lang):
 def test_speaker_settings_live_on_their_own_page(window):
     asr = window.pages[page_index("asr")]
     speaker = window.pages[page_index("speaker")]
-    speaker.window_form.widgets["speaker_pin_font_size"].setValue(20)
+    speaker.look_form.widgets["speaker_pin_font_size"].setValue(20)
     assert window.ctx.settings.speaker_pin_font_size == 20
     speaker._reset_pin_style()
-    box = speaker.window_form.widgets["speaker_pin_font_size"]
+    box = speaker.look_form.widgets["speaker_pin_font_size"]
     assert box.value() == window.ctx.settings.speaker_pin_font_size != 20
     assert not hasattr(asr, "speaker_card")
 

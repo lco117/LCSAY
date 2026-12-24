@@ -275,16 +275,18 @@ def test_playing_a_whole_session_shows_no_time_label(page, qtbot):
     page.bar.stop()
 
 
-def test_speaker_model_card_looks_like_the_asr_one(page):
+def test_speaker_model_card_shows_only_what_can_be_done_now(page):
     view = SpeakerIdCard(page.ctx, page)
-    assert not view.progress.isHidden() and view.download_btn.isEnabled()
-    assert view.progress.value() == 0 and "自动下载" in view.hint.text()
+    assert not view.download_btn.isHidden() and view.cancel_btn.isHidden()
+    assert view.progress.isHidden() and view.hint.isHidden()
+    assert "自动下载" in view.model_card.title_tip.accessibleName()
     view.voice._cancel = threading.Event()
     view.voice._on_event("speaker_model_progress", {"percent": 50, "have": 5, "total": 10})
-    assert view.progress.value() == 50 and "/" in view.hint.text()
-    assert view.cancel_btn.isEnabled() and not view.download_btn.isEnabled()
+    assert view.progress.value() == 50 and not view.progress.isHidden()
+    assert "/" in view.hint.text()
+    assert not view.cancel_btn.isHidden() and view.download_btn.isHidden()
     view.voice._on_event("speaker_model_done", {"canceled": True})
-    assert "已中断" in view.hint.text() and not view.cancel_btn.isEnabled()
+    assert "已中断" in view.hint.text() and view.cancel_btn.isHidden()
 
 
 def test_missing_speaker_model_is_downloaded_when_needed(page, qtbot, monkeypatch):

@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import threading
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -110,6 +111,37 @@ def test_several_people_show_only_as_a_group(qtbot):
     assert feed.rows[0].speaker == "小艾"
 
 
+def test_recording_fetches_the_sentence_end_model_only_when_it_is_used(qtbot, monkeypatch):
+    from lcsay import turn_end
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.small_models import SmallModels
+
+    ready: list[str] = []
+    monkeypatch.setattr(turn_end, "installed", lambda: "turn" in ready)
+    monkeypatch.setattr(turn_end, "download", lambda _p, _c: ready.append("turn"))
+    monkeypatch.setattr(speaker_models, "segmentation_installed", lambda: False)
+    monkeypatch.setattr(speaker_models, "download_segmentation", lambda _p, _c: ready.append("seg"))
+    ctx = AppContext(Settings(caption_turn_end=False))
+    models = SmallModels(ctx, parent=ctx)
+
+    def record(asr):
+        ctx.engine = SimpleNamespace(asr=asr)
+        ctx.bridge.engine_event.emit("state", {"phase": "recording"})
+
+    record(SimpleNamespace())
+    assert not models.turn.busy                         # 麦克风这边的开关关着
+    ctx.settings.caption_turn_end = True
+    record(SimpleNamespace(streaming=True))
+    assert not models.turn.busy                         # 在线识别由服务器断句
+    ctx.settings.live_caption = False
+    record(SimpleNamespace())
+    assert not models.turn.busy                         # 不边说边出字，也用不上
+    ctx.settings.live_caption = True
+    record(SimpleNamespace())
+    qtbot.waitUntil(lambda: not models.turn.busy and "turn" in ready, timeout=3000)
+    assert ready == ["turn"]                            # 判断多人的只有扬声器通道用
+
+
 def test_models_download_on_first_use_unless_declined(qtbot, monkeypatch):
     from lcsay import turn_end
     from lcsay.ui.context import AppContext
@@ -127,6 +159,6 @@ def test_models_download_on_first_use_unless_declined(qtbot, monkeypatch):
     qtbot.waitUntil(lambda: not models.turn.busy and "turn" in ready, timeout=3000)
     assert ready == ["turn"]                        # 按过中断的不再自己下
     models.overlap.declined = False
-    ctx.settings.speaker_overlap_mark = False
+    ctx.settings.speaker_overlap_mark = ctx.settings.speaker_split_voices = False
     models.overlap.ensure()
-    assert not models.overlap.busy                  # 开关关着也不下
+    assert not models.overlap.busy                  # 用得到它的开关都关着也不下
