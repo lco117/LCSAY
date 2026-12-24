@@ -5,6 +5,7 @@ from __future__ import annotations
 import os
 import subprocess
 import sys
+import threading
 from types import SimpleNamespace
 
 import pytest
@@ -296,6 +297,17 @@ def test_stuck_exit_ends_without_crashing():
             "end_now()\n")
     done = subprocess.run([sys.executable, "-c", code], timeout=50, check=False)
     assert done.returncode == 0
+
+
+def test_force_exit_does_not_wait_for_a_stuck_log(shell, monkeypatch):
+    """硬盘掉线时写日志会一直等：照样得结束。"""
+    release = threading.Event()
+    did: list[str] = []
+    monkeypatch.setattr(app_module, "_log_stuck", lambda: release.wait(30))
+    monkeypatch.setattr(app_module, "end_now", lambda: did.append("结束"))
+    FORCE_EXIT(shell)
+    release.set()
+    assert did == ["结束"]
 
 
 def test_force_exit_reopens_first_when_restarting(shell, monkeypatch):

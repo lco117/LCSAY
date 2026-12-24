@@ -613,10 +613,10 @@ class LcsayQtApp:
 
     def _force_exit(self) -> None:
         """退出收尾卡住了：直接结束进程。"""
-        log.warning("退出收尾超过 %.0f 秒，直接结束。主线程停在：%s；还没停下的线程：%s",
-                    QUIT_WATCHDOG_S, _main_thread_at(),
-                    "、".join(t.name for t in threading.enumerate()
-                             if not t.daemon and t is not threading.main_thread()) or "无")
+        # 收尾可能就是卡在写盘上：日志另开一个线程写，写不进去也照样结束
+        note = threading.Thread(target=_log_stuck, name="exit-note", daemon=True)
+        note.start()
+        note.join(0.5)
         if self.restarting:
             relaunch()
         end_now()
@@ -632,10 +632,14 @@ class LcsayQtApp:
             pass
 
 
-def _main_thread_at() -> str:
-    frame = sys._current_frames().get(threading.main_thread().ident or 0)
+def _log_stuck() -> None:
+    main = threading.main_thread()
+    frame = sys._current_frames().get(main.ident or 0)
     stack = traceback.extract_stack(frame)[-4:] if frame is not None else []
-    return " → ".join(f"{os.path.basename(s.filename)}:{s.lineno} {s.name}" for s in stack) or "?"
+    log.warning(
+        "退出收尾超过 %.0f 秒，直接结束。主线程停在：%s；还没停下的线程：%s", QUIT_WATCHDOG_S,
+        " → ".join(f"{os.path.basename(s.filename)}:{s.lineno} {s.name}" for s in stack) or "?",
+        "、".join(t.name for t in threading.enumerate() if not t.daemon and t is not main) or "无")
 
 
 def end_now() -> None:
