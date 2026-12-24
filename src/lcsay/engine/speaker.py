@@ -267,11 +267,11 @@ class SpeakerMixin(EngineBase):
             now = time.monotonic()
             # 一动就发（每 64 毫秒看一次）；没动也隔一会儿补一次，新出来的一行才有位置
             if mark and info is not None:
-                moved = self._spatial_pan.update(info.pan, chunk.size / TARGET_SR)
+                moved, shown = self._spatial_pan.update(info.pan, chunk.size / TARGET_SR)
                 if (moved or info.dist != self._spatial_dist
                         or now - self._spatial_at >= SPATIAL_REPEAT_S):
                     self._spatial_at, self._spatial_dist = now, info.dist
-                    self.emit("speaker_spatial", {"pan": round(self._spatial_pan.shown or 0.0, 3),
+                    self.emit("speaker_spatial", {"pan": round(shown, 3),
                                                   "dist": info.dist,
                                                   "db": round(info.level_db, 1), "line": 0})
         return chunk
@@ -354,8 +354,7 @@ class SpeakerMixin(EngineBase):
         s = self.settings()
         info = self._spatial.take(float(getattr(s, "spatial_near_db", -32)),
                                   float(getattr(s, "spatial_far_db", -46)))
-        shown = self._spatial_pan.shown
-        self._spatial_pan.reset()                   # 下一句一开口就重新发
+        shown = self._spatial_pan.take()            # 下一句一开口就重新发
         if pan is not None:                         # 同时说话的两个人各在各的位置
             info = replace(info or self._spatial_last, pan=pan)
             self._spatial_last = info

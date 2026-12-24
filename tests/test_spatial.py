@@ -1,3 +1,5 @@
+import threading
+
 import numpy as np
 
 from lcsay.spatial import (
@@ -79,14 +81,34 @@ def test_a_voice_that_is_the_same_on_both_sides_has_no_place():
 
 def test_steady_pan_ignores_wobble_but_follows_a_turn():
     pan = SteadyPan()
-    assert pan.update(0.1, 0.064) and pan.shown == 0.1
-    moves = [pan.update(0.1 + (0.05 if i % 2 else -0.05), 0.064) for i in range(40)]
+    assert pan.update(0.1, 0.064) == (True, 0.1)
+    moves = [pan.update(0.1 + (0.05 if i % 2 else -0.05), 0.064)[0] for i in range(40)]
     assert not any(moves) and pan.shown == 0.1      # 站着不动：字幕不晃
     for _ in range(4):                              # 转头：四分之一秒内走完大半
         pan.update(-0.5, 0.064)
     assert pan.shown < -0.3
-    pan.reset()
-    assert pan.update(0.4, 0.064) and pan.shown == 0.4      # 新的一句直接出现在那边
+    assert pan.take() < -0.3 and pan.take() is None
+    assert pan.update(0.4, 0.064) == (True, 0.4)    # 新的一句直接出现在那边
+
+
+def test_a_line_finishing_while_the_next_person_talks_never_breaks_the_capture():
+    pan, failed, stop = SteadyPan(), [], threading.Event()
+
+    def finishing():
+        while not stop.is_set():
+            pan.take()
+
+    thread = threading.Thread(target=finishing)
+    thread.start()
+    try:
+        for i in range(3000):
+            _moved, shown = pan.update(-0.5 if i % 9 < 5 else -0.2, 0.064)
+            if not -0.51 < shown < -0.19:          # 撞上时不能跳到正中间
+                failed.append(shown)
+    finally:
+        stop.set()
+        thread.join(5)
+    assert not failed
 
 
 def _talk(tracker, pan, seconds, level=0.1):
@@ -121,8 +143,6 @@ def test_live_does_not_call_a_soft_start_far():
 
 
 def test_single_program_capture_is_measured_in_stereo(monkeypatch):
-    import threading
-
     from lcsay import audio_process
 
     monkeypatch.setattr(audio_process, "supported", lambda: True)

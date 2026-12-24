@@ -116,26 +116,38 @@ def arrow(pan: float | None, dist: str = "") -> str:
 
 
 class SteadyPan:
-    """给字幕用的声像：小晃动滤掉，真的转向马上跟。一句一句用，换句时 `reset`。"""
+    """给字幕用的声像：小晃动滤掉，真的转向马上跟。一句一句用，换句时 `take`。
+
+    采集线程 `update`，识别线程定稿时 `take`，两边会撞上，所以都拿锁。
+    """
 
     def __init__(self) -> None:
+        self._lock = threading.Lock()
         self.shown: float | None = None        # 字幕现在在哪
         self._at = 0.0
 
     def reset(self) -> None:
-        self.shown = None
+        with self._lock:
+            self.shown = None
 
-    def update(self, pan: float, seconds: float) -> bool:
-        """量到新的声像、距上次多少秒；字幕该挪了返回 True。"""
-        if self.shown is None:
-            self.shown = self._at = pan
-            return True
-        rate = FOLLOW_SLOW + FOLLOW_GAIN * abs(pan - self._at)
-        self._at += (pan - self._at) * (1.0 - math.exp(-2 * math.pi * rate * seconds))
-        if abs(self._at - self.shown) < PAN_STEP:
-            return False
-        self.shown = self._at
-        return True
+    def take(self) -> float | None:
+        """一句说完：给出字幕停在哪，下一句重新开始。这一句没量到返回 None。"""
+        with self._lock:
+            shown, self.shown = self.shown, None
+            return shown
+
+    def update(self, pan: float, seconds: float) -> tuple[bool, float]:
+        """量到新的声像、距上次多少秒 →（字幕该不该挪, 该在哪）。"""
+        with self._lock:
+            if self.shown is None:
+                self.shown = self._at = pan
+                return True, pan
+            rate = FOLLOW_SLOW + FOLLOW_GAIN * abs(pan - self._at)
+            self._at += (pan - self._at) * (1.0 - math.exp(-2 * math.pi * rate * seconds))
+            if abs(self._at - self.shown) < PAN_STEP:
+                return False, self.shown
+            self.shown = self._at
+            return True, self._at
 
 
 @dataclass(frozen=True)
