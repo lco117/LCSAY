@@ -300,7 +300,7 @@ class PluginApi:
         self._worker.schedule(BUBBLE_RETRY_S, self._pump_bubble)
 
     # 在扬声器通道的字幕 / 聊天窗口里显示一行，前面带插件名。只有用户自己看得见，不进历史。
-    # 没在听、或字幕关着时只在状态栏提示。每秒一条，太密返回 False
+    # 字幕关着时只在状态栏提示。每秒一条，太密返回 False
     def show_subtitle(self, text: str) -> bool:
         self._need("subtitle")
         text = str(text).strip()[:TEXT_MAX]

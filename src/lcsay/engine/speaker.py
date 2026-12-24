@@ -89,7 +89,7 @@ class SpeakerMixin(EngineBase):
                 text, r.final_audio, r.last_infer_ms, getattr(r, "final_pan", None),
                 getattr(r, "final_more", False), getattr(r, "final_end", None),
                 getattr(r, "final_lang", ""))
-            rolling.on_empty = self._names.drop     # 笑了几声没出字：看到的名牌不算到下一句
+            rolling.on_empty = self._on_speaker_empty
             if hasattr(rolling, "on_error"):
                 rolling.on_error = lambda message: self.emit(
                     "error", {"message": message, "channel": "speaker"})
@@ -336,6 +336,11 @@ class SpeakerMixin(EngineBase):
                                       "final": False})
         self.mention.hear(stable)
         self.offer_partial("speaker", stable, tentative)
+
+    def _on_speaker_empty(self) -> None:
+        """笑了几声、最后没出字：看到的名牌、已经提醒过的叫名字都不算到下一句。"""
+        self._names.drop()
+        self.mention.finish("")
 
     def _on_called(self, word: str, text: str, line: int, final: bool) -> None:
         self.emit("speaker_called", {"word": word, "src": text, "line": line, "final": final})
