@@ -1050,6 +1050,7 @@ class Settings:
     log_level: str = "INFO"
     # 首次运行向导走过的标记：走过就不再自动弹（「通用与关于」页可以重看）。
     wizard_done: bool = False
+    highlights_seen: str = ""            # 看过哪一批「这次更新多了什么」（highlights.EDITION）
     # 配置文件格式版本。
     #   1 = 1.1.0 起：auto_load_model 默认改成 False（老配置存着 True，跟一次新默认）。
     #   2 = 扬声器窗口的行高改按实测字体走：旧的 speaker_pin_height 是按 22 px/行算的，

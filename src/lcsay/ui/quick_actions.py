@@ -31,6 +31,12 @@ def _recap(ctx: AppContext) -> None:
     show_recap(ctx)
 
 
+def _news(ctx: AppContext) -> None:
+    from .dialogs.news import show_news
+
+    show_news(ctx)
+
+
 def _subtitle_video(ctx: AppContext) -> None:
     from .history.video_card import ask_video
 
@@ -75,6 +81,7 @@ def quick_actions(ctx: AppContext) -> list[Entry]:
             if scene["id"] != s.scene_current or ctx.scenes.modified:
                 add(tr("切到场景「{name}」", name=scene["name"]), "play",
                     partial(ctx.scenes.switch, scene["id"]), tr("场景"))
+    add(tr("这次更新多了什么"), "star", partial(_news, ctx), tr("更新内容"))
     add(tr("给录像配字幕"), "history", partial(_subtitle_video, ctx), f"srt {tr('录像')}")
     dark = ctx.tokens.is_dark
     add(tr("换成浅色界面") if dark else tr("换成深色界面"), "sun" if dark else "moon",

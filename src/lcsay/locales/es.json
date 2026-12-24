@@ -2420,5 +2420,20 @@
  "那里已经有一个同名的字幕文件，生成时会覆盖它。": "Ya existe un archivo de subtítulos con ese nombre y se sobrescribirá.",
  "生成字幕": "Crear subtítulos",
  "这段时间里没有能放进字幕的话": "No hay nada de ese momento para los subtítulos",
- "字幕已生成：{path}": "Subtítulos creados: {path}"
+ "字幕已生成：{path}": "Subtítulos creados: {path}",
+ "这次更新多了什么": "Novedades de esta actualización",
+ "看看": "Ver",
+ "去看看": "Ir",
+ "不再提示": "No volver a mostrar",
+ "：": ": ",
+ "选一个 VRChat 录像，自动按时间从会话历史里做出同名的双语字幕文件。在「会话历史」页右上角的「···」里。": "Elige una grabación de VRChat y LCSAY crea un archivo de subtítulos bilingües con el historial de ese momento. En «···», arriba a la derecha del historial.",
+ "填上你的名字，对方说到时那句字幕圈上金边，再响一声。": "Escribe tu nombre; cuando alguien lo diga, ese subtítulo tendrá un borde dorado y sonará un aviso.",
+ "对方换了一种语言说话，你的气泡也自动换成那种。": "Si la otra persona cambia de idioma, tu chatbox también cambia.",
+ "刚才的字幕再看一眼": "Volver a ver los últimos subtítulos",
+ "没看清就按 {key}，最近几句会回来停几秒。": "¿Se te escapó algo? Pulsa {key} y las últimas frases vuelven unos segundos.",
+ "现成的字幕样式": "Estilos de subtítulos listos",
+ "点「调样式」，面板上面有一排小样，点一下换整套颜色和背景。": "En el panel de estilo hay una fila de muestras; un clic cambia todos los colores y el fondo.",
+ "在搜索框里直接做事": "Acciones desde el buscador",
+ "按 Ctrl+K，输入「开始说话」「切到场景」「清空气泡」，回车就执行。": "Pulsa Ctrl+K, escribe por ejemplo «hablar» o «escena» y Enter lo ejecuta.",
+ "另外有两处默认变了：对方说的本来就是你的语言时，不再翻译一遍，直接显示原话；鼠标指到锁定的字幕上，字幕会变淡。不习惯可以在「扬声器通道」页关掉。": "Dos valores por defecto han cambiado: si alguien ya habla tu idioma se muestra el original sin traducir, y los subtítulos bloqueados se atenúan al pasar el ratón. Ambos se desactivan en la página del altavoz."
 }

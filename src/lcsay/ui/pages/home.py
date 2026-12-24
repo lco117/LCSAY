@@ -69,6 +69,7 @@ from ..theme import Tokens, current_tokens
 from ..widgets.chatbox import ChatboxBubble
 from ..widgets.controls import Combo, ToggleSwitch
 from ..widgets.indicators import LevelMeter, StatusPill
+from ..widgets.news_strip import NewsStrip
 from ..widgets.pills import ForkArrow, PillButton, PillCombo, TitleRow, TogglePill
 from ..widgets.scene_bar import SceneBar
 from ..widgets.search_popup import SearchCombo
@@ -433,6 +434,8 @@ class HomePage(Page):
         self._detail_item: dict | None = None
         self.detail: _DetailPanel | None = None
         self._local_loading = False             # 本地翻译模型正在自动加载
+        self.news = NewsStrip(ctx, self)
+        self.body.addWidget(self.news)
         self._build_hero()
         self._build_caption()
         self.scene_bar = SceneBar(ctx, self)

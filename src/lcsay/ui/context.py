@@ -69,6 +69,8 @@ class AppContext(QObject):
     wizard_requested = Signal()
     #: 跳到某一页（首页状态点）：参数是 PageSpec.key，可带「/子视图」
     navigate = Signal(str)
+    #: 跳到某一项设置并圈出来：(页面键, 卡片标题或开关上的字)；页面键 `finder` = 打开搜索框
+    show_setting = Signal(str, str)
     update_check_requested = Signal()
     #: 后台更新的一句状态（已翻译好；空串 = 没有在进行的更新），关于页显示
     update_status = Signal(str)
