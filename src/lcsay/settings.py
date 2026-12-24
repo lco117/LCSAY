@@ -1048,7 +1048,7 @@ class Settings:
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
     #   10 = 默认值换新：扬声器句界静音 700→200 ms、气泡停留 3.5~8→3~5 秒、短句并条 50→70 字、
     #        单条上限 140→144 字。还停在旧默认的跟一次，自己改过的不动。
-    config_version: int = 14
+    config_version: int = 15
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1127,8 +1127,6 @@ class Settings:
                 obj.edit_hotkey = "shift+alt+y"
             obj.config_version = 6
         if version < 7:
-            # 以前扬声器通道跟着麦克风的「边说边翻」走，开着的人保持开着
-            obj.speaker_partial_translate = obj.partial_translate
             obj.speaker_view = "subtitle"
             if obj.subtitle_lines == 2:          # 还是旧默认
                 obj.subtitle_lines = 3
@@ -1181,6 +1179,10 @@ class Settings:
             # 中途换人切句还没调好：改成默认关，原来默认开着的一起关掉
             obj.speaker_live_split = False
             obj.config_version = 14
+        if version < 15:
+            # 边听边翻、显示说话人改成默认开，以前关着的也一起打开
+            obj.speaker_partial_translate = obj.speaker_show_name = True
+            obj.config_version = 15
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True

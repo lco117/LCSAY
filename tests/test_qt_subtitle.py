@@ -281,7 +281,7 @@ def test_new_subtitle_style_only_replaces_untouched_defaults():
     mine = Settings.from_dict({**old, "subtitle_font_size": 32})
     assert look(mine) == (32, False, True, False)
     quiet = Settings.from_dict({**old, "speaker_show_name": False})
-    assert look(quiet) == (28, False, False, False)     # 自己关掉的不替人打开
+    assert look(quiet) == (28, False, True, False)      # 样式不动，只有「显示说话人」给所有人打开
 
 
 def test_controller_draws_click_through_window_only_while_there_is_something(ctx):
