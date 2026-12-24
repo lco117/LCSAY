@@ -73,6 +73,8 @@ class Album(QObject):
 
     def _store(self, path: Path, image: QImage) -> None:
         self._waiting.discard(path)
+        old = self._ready.pop(path, None)               # 换场时正在读的那张，之后又读了一遍
+        self._size -= old.sizeInBytes() if old is not None else 0
         self._ready[path] = image
         self._size += image.sizeInBytes()
         while self._size > KEEP_BYTES and len(self._ready) > 1:

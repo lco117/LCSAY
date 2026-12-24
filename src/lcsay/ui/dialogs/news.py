@@ -36,7 +36,8 @@ def show_news(ctx: AppContext) -> None:
         grid.setHorizontalSpacing(14)
         grid.setVerticalSpacing(14)
         grid.setColumnStretch(1, 1)
-        for row, item in enumerate(HIGHLIGHTS):
+        key = format_hotkey(ctx.settings.recall_hotkey)
+        for row, item in enumerate(h for h in HIGHLIGHTS if key or "{key}" not in h.text):
             mark = QLabel(card)
             mark.setPixmap(icons.icon(item.icon, ctx.tokens.accent, 20, 1.8).pixmap(20, 20))
             grid.addWidget(mark, row, 0, Qt.AlignmentFlag.AlignTop)
@@ -44,7 +45,7 @@ def show_news(ctx: AppContext) -> None:
             words.setSpacing(2)
             title = QLabel(tr(item.title), card)
             title.setProperty("role", "h3")
-            text = QLabel(tr(item.text, key=format_hotkey(ctx.settings.recall_hotkey)), card)
+            text = QLabel(tr(item.text, key=key), card)
             text.setProperty("role", "hint")
             text.setWordWrap(True)
             words.addWidget(title)
