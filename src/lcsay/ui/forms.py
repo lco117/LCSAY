@@ -1,7 +1,7 @@
 """设置表单：分区卡片 + 「标签 / 控件」两列网格，控件直接绑定到 Settings 字段。
 
 约定：
-- 行首标签在 HELP_TIPS 里有说明的，后面挂一个「?」；
+- 说明（`tip`，或 HELP_TIPS 里按标签查到的）收进标签后面的「?」，不另占一行；
 - 控件一改就写回 `ctx.settings` 并防抖保存；
 - 下拉框存的是内部值，显示的是 tr() 过的文案。
 """
@@ -34,7 +34,15 @@ from ..i18n import tr
 from ..settings import LANG_LABELS
 from ..ui_common import HELP_TIPS
 from .context import AppContext
-from .widgets.controls import Combo, DoubleSpinBox, HelpDot, Slider, SpinBox, ToggleSwitch
+from .widgets.controls import (
+    Combo,
+    DoubleSpinBox,
+    HelpDot,
+    Slider,
+    SpinBox,
+    Tip,
+    ToggleSwitch,
+)
 from .widgets.search_popup import SearchCombo
 
 OnChange = Callable[[Any], None] | None
@@ -42,8 +50,8 @@ OnChange = Callable[[Any], None] | None
 LABEL_MAX_W = 190
 
 
-def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
-    """行首标签；HELP_TIPS 里有这一条就在后面挂个「?」。"""
+def label_with_help(text: str, parent: QWidget | None = None, tip: Tip = "") -> QWidget:
+    """行首标签；给了说明、或者 HELP_TIPS 里有这一条，就在后面挂个「?」。"""
     holder = QWidget(parent)
     row = QHBoxLayout(holder)
     row.setContentsMargins(0, 0, 0, 0)
@@ -54,7 +62,7 @@ def label_with_help(text: str, parent: QWidget | None = None) -> QWidget:
         label.setWordWrap(True)                 # 德语、俄语的长标签折行，别把控件挤出去
         label.setFixedWidth(LABEL_MAX_W)
     row.addWidget(label)
-    tip = HELP_TIPS.get(text)
+    tip = tip or HELP_TIPS.get(text, "")
     if tip:
         row.addWidget(HelpDot(tip, holder))
     row.addStretch(1)
@@ -201,10 +209,13 @@ class AutoOption(QObject):
 
 
 class Card(QFrame):
-    """圆角卡片：标题 + 一行白话说明 + 表单网格（`grid`）。"""
+    """圆角卡片：标题 + 表单网格（`grid`）。
+
+    说明有两种放法：`tip` 收在标题后面的「?」里，点开才看；`hint` 是标题下面一直显示的一行。
+    """
 
     def __init__(self, title: str = "", hint: str = "", parent: QWidget | None = None,
-                 more: str = "") -> None:
+                 more: str = "", tip: Tip = "") -> None:
         super().__init__(parent)
         self.setProperty("role", "card")
         column = QVBoxLayout(self)
@@ -212,10 +223,15 @@ class Card(QFrame):
         column.setSpacing(6)
         self.column = column                    # 要往卡片里放整块内容（不是表单行）时用
         self.title_label: QLabel | None = None
+        self.title_tip: HelpDot | None = None
         if title:
             self.title_label = QLabel(tr(title), self)
             self.title_label.setProperty("role", "h2")
-            column.addWidget(self.title_label)
+            if tip:
+                self.title_tip = HelpDot(tip, self)
+                column.addLayout(hbox(self.title_label, self.title_tip, -1))
+            else:
+                column.addWidget(self.title_label)
         if hint:
             hint_label = QLabel(tr(hint), self)
             hint_label.setProperty("role", "hint")
@@ -256,8 +272,9 @@ class FormBuilder:
         if on_change is not None:
             on_change(value)
 
-    def add_row(self, text: str, item: QWidget | QLayout, stretch: bool = True) -> QWidget:
-        label = label_with_help(text, self.parent)
+    def add_row(self, text: str, item: QWidget | QLayout, stretch: bool = True,
+                tip: Tip = "") -> QWidget:
+        label = label_with_help(text, self.parent, tip)
         self.grid.addWidget(label, self.row, 0, Qt.AlignmentFlag.AlignVCenter)
         if isinstance(item, QLayout):
             holder = QWidget(self.parent)
@@ -299,9 +316,10 @@ class FormBuilder:
             loader()
 
     # ---------- 控件 ----------
-    def check(self, key: str, text: str, on_change: OnChange = None) -> ToggleSwitch:
+    def check(self, key: str, text: str, on_change: OnChange = None,
+              tip: Tip = "") -> ToggleSwitch:
         switch = ToggleSwitch(tr(text), self.parent)
-        tip = HELP_TIPS.get(text)
+        tip = tip or HELP_TIPS.get(text, "")
         if tip:
             holder = QWidget(self.parent)
             row = QHBoxLayout(holder)
@@ -328,7 +346,7 @@ class FormBuilder:
 
     def spin(self, key: str, text: str | None, low: float, high: float, step: float = 1,
              on_change: OnChange = None, width: int = 110,
-             decimals: int | None = None, unit: str = "") -> SpinBox | DoubleSpinBox:
+             decimals: int | None = None, unit: str = "", tip: Tip = "") -> SpinBox | DoubleSpinBox:
         current = getattr(self.ctx.settings, key)
         is_int = isinstance(current, int) and not isinstance(current, bool)
         box: SpinBox | DoubleSpinBox
@@ -364,7 +382,7 @@ class FormBuilder:
         self._loaders.append(load)
         self.widgets[key] = box
         if text is not None:
-            self.add_row(text, box, stretch=False)
+            self.add_row(text, box, stretch=False, tip=tip)
         return box
 
     def transparency(self, key: str, text: str, on_change: OnChange = None) -> SpinBox:

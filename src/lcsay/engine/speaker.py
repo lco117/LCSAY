@@ -438,7 +438,7 @@ class SpeakerMixin(EngineBase):
         return self._recorded
 
     def _name_engine(self) -> Any:
-        """认名牌用的图像识别：第一次用时加载；没下载就说一声，下好模型或重新打开开关前不再试。
+        """认名牌用的图像识别：第一次用时加载；没下好就说一声，下好模型或重新打开开关前不再试。
 
         和屏幕翻译的分开一份、只用两个线程：游戏正在跑，慢一点没关系，别抢它的 CPU。
         """
@@ -446,8 +446,13 @@ class SpeakerMixin(EngineBase):
             try:
                 self._name_ocr = self.small_ocr(threads=2, det_limit=DETECT_SIDE)
             except Exception as exc:  # noqa: BLE001
+                from ..ocr_models import status as ocr_status
+
                 self._name_failed = True
-                self.emit("error", {"message": str(exc), "channel": "speaker"})
+                log.info("看不了名牌：%s", exc)
+                self.emit("error", {
+                    "message": str(exc) if ocr_status()["installed"] else
+                    tr("图像识别模型还没下好，暂时认不出名牌"), "channel": "speaker"})
         return self._name_ocr
 
     def _start_live_speaker(self, s: Any, rolling: Any) -> None:

@@ -218,35 +218,38 @@ def test_far_skip_and_name_tags_stay_reachable_in_the_chat_window_view(qtbot, mo
     ctx = AppContext(Settings(speaker_view="window"))
     page = SpeakerPage(ctx, next(p for p in PAGES if p.key == "speaker"))
     qtbot.addWidget(page)
-    widgets = page.window_form.widgets
+    place, names = page.place_form.widgets, page.names_form.widgets
+    place["spatial_far_skip"].setChecked(True)
     for view in ("window", "subtitle"):
         ctx.settings.speaker_view = view
         page._show_view_rows()
-        for key in ("spatial_far_skip", "spatial_far_db", "spatial_near_db", "spatial_read_name"):
-            assert widgets[key].isVisibleTo(page), (view, key)
-        assert widgets["spatial_mark"].isVisibleTo(page) == (view == "subtitle")
+        for box in (place["spatial_far_skip"], place["spatial_far_db"], names["spatial_read_name"]):
+            assert box.isVisibleTo(page), view
+        assert place["spatial_mark"].isVisibleTo(page) == (view == "subtitle")
 
 
 def test_reading_name_tags_also_turns_the_names_on(qtbot, monkeypatch):
     """名字标在「显示说话人」那个位置：它关着时认出来了也看不到，像是没反应。"""
     pytest.importorskip("PySide6")
+    from lcsay import ocr_models
     from lcsay.ui.context import AppContext
     from lcsay.ui.pages import PAGES
     from lcsay.ui.pages.speaker import SpeakerPage
 
     monkeypatch.setattr(audio_process, "list_window_apps", lambda: [])
+    monkeypatch.setattr(ocr_models, "status", lambda: {"installed": True})
     ctx = AppContext(Settings(speaker_show_name=False))
     page = SpeakerPage(ctx, next(p for p in PAGES if p.key == "speaker"))
     qtbot.addWidget(page)
     changed: list[str] = []
     ctx.settings_changed.connect(changed.append)
-    widgets = page.window_form.widgets
-    assert not ctx.settings.speaker_show_name and not widgets["speaker_show_name"].isChecked()
+    widgets, show = page.names_form.widgets, page.look_form.widgets["speaker_show_name"]
+    assert not ctx.settings.speaker_show_name and not show.isChecked()
     every = widgets["spatial_name_every_s"]
     assert not every.isVisibleTo(page)              # 没开看名牌时不显示隔多久看一次
     widgets["spatial_read_name"].setChecked(True)
     assert every.isVisibleTo(page)
-    assert ctx.settings.speaker_show_name and widgets["speaker_show_name"].isChecked()
+    assert ctx.settings.speaker_show_name and show.isChecked()
     assert "speaker_show_name" in changed           # 开着的字幕窗口当场跟上
     widgets["spatial_read_name"].setChecked(False)
     assert ctx.settings.speaker_show_name           # 关掉看名牌不动它

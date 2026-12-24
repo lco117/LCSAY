@@ -120,24 +120,37 @@ class ToggleSwitch(QAbstractButton):
         return self.rect().contains(pos)
 
 
-class HelpDot(QAbstractButton):
-    """「?」小圆点：点一下出说明，移开、点别处就收。文案是 HELP_TIPS 里的中文原文。"""
+#: 「?」里的说明：一段，或者几段（各占一行）。都是中文原文
+Tip = str | tuple[str, ...]
 
-    def __init__(self, tip: str, parent: QWidget | None = None, **kw: object) -> None:
+
+class HelpDot(QAbstractButton):
+    """「?」小圆点：点一下出说明，移开、点别处就收。"""
+
+    def __init__(self, tip: Tip, parent: QWidget | None = None, **kw: object) -> None:
         super().__init__(parent)
         self._tip, self._kw = tip, kw
         self.setFixedSize(18, 18)
         self.setCursor(Qt.CursorShape.PointingHandCursor)
-        self.setAccessibleName(tr(tip, **kw))
+        self.setAccessibleName(self._text())
         self.clicked.connect(self.explain)
+
+    def _text(self) -> str:
+        parts = (self._tip,) if isinstance(self._tip, str) else self._tip
+        return "\n".join(tr(part, **self._kw) for part in parts)
+
+    def set_tip(self, tip: Tip) -> None:
+        """换一段说明（比如换了模型）。"""
+        self._tip = tip
+        self.setAccessibleName(self._text())
 
     def set_values(self, **kw: object) -> None:
         """说明里带的占位内容变了（比如热键改了）。"""
         self._kw = kw
-        self.setAccessibleName(tr(self._tip, **kw))
+        self.setAccessibleName(self._text())
 
     def explain(self) -> None:
-        tips().show_for(self, tr(self._tip, **self._kw))
+        tips().show_for(self, self._text())
         self.update()
 
     def paintEvent(self, _event) -> None:

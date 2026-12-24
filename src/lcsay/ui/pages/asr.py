@@ -239,7 +239,7 @@ class AsrPage(Page):
 
     # ---------- 音量阈值 ----------
     def _show_gate_db(self, db: int) -> None:
-        self.gate_label.setText(f"{int(db)} dB" if db > GATE_MIN_DB else tr("关闭"))
+        self.gate_label.setText(f"{int(db)} dB" if db > GATE_MIN_DB else tr("不过滤"))
 
     def _on_gate_moved(self, db: int) -> None:
         self.ctx.settings.mic_gate_db = int(db)

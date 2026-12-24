@@ -118,6 +118,10 @@ def _download(repo: str, name: str, target: Path, size: int, sha256: str,
                          cancel=cancel, timeout=timeout)
 
 
+#: 「屏幕翻译」页和看名牌都会来下：同一时间只下一份，后来的等前一个下完、只补缺的
+_download_lock = threading.Lock()
+
+
 def download(progress: Callable[[int, int], None] | None = None,
              cancel: threading.Event | None = None) -> dict:
     """下载全部四个文件。`progress(已下载, 总量)` 用于界面进度。
@@ -126,6 +130,12 @@ def download(progress: Callable[[int, int], None] | None = None,
     文件留着，正在下的 `.part` 也留着（下次续传）。
     """
     require_model_home("ocr")
+    with _download_lock:
+        return _download_all(progress, cancel)
+
+
+def _download_all(progress: Callable[[int, int], None] | None,
+                  cancel: threading.Event | None) -> dict:
     done = 0
     began = time.time()
     for kind, repo, name, size, sha256 in FILES:

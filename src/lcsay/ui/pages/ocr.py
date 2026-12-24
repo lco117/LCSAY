@@ -153,7 +153,8 @@ class OcrPage(Page):
         enabled = bool(self.ctx.settings.ocr_enabled)
         for card in self.detail_cards:
             card.setVisible(enabled)
-        self.model_card.setVisible(enabled)
+        # 看名牌用的也是这份模型：只开了那边的，也要能在这里看状态、删除
+        self.model_card.setVisible(enabled or bool(self.ctx.settings.spatial_read_name))
         self.packs_card.setVisible(enabled)
 
     def _on_enabled(self, on: object) -> None:
@@ -359,4 +360,5 @@ class OcrPage(Page):
             self.ctx.flash(error)
 
     def on_shown(self) -> None:
+        self._apply_visibility()
         self.refresh_labels()

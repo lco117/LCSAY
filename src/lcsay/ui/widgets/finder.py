@@ -190,6 +190,9 @@ def scan(page: QWidget, key: str, icon: str, label: str) -> list[Entry]:
         titles[id(card)] = _card_title(card)
         hints[id(card)] = [w.text() for w in card.findChildren(QLabel)
                            if w.property("role") == "hint"]
+        tip = getattr(card, "title_tip", None)
+        if tip is not None:
+            hints[id(card)].append(tip.accessibleName())
         if titles[id(card)] and titles[id(card)] != label:      # 和页面同名的，页面那条就够了
             found.append(Entry(titles[id(card)], key, icon, label,
                                " ".join(hints[id(card)]), card))

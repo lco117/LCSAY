@@ -1,6 +1,7 @@
-"""默认就用的两个小模型：断句（约 8 MB，两个通道都用）、判断多人说话（约 7 MB，扬声器通道用）。
+"""用到才下的几个模型：断句（约 8 MB，两个通道都用）、判断多人说话（约 7 MB，扬声器通道用）、
+看名牌用的图像识别（约 30 MB，和「屏幕翻译」是同一份）。
 
-开关开着、第一次用到时在后台下载；下不来不影响识别，只是没有这两项。
+开关开着、第一次用到时在后台下载；下不来不影响识别，只是没有这几项。
 """
 
 from __future__ import annotations
@@ -11,7 +12,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal
 
-from .. import speaker_models, turn_end
+from .. import ocr_models, speaker_models, turn_end
 from ..engine import PHASE_RECORDING
 from ..i18n import tr
 from .context import AppContext
@@ -24,7 +25,7 @@ class SmallModel(QObject):
     ready = Signal()
 
     def __init__(self, ctx: AppContext, key: str, size: int, wanted: Callable[[], bool],
-                 installed: Callable[[], bool], download: Callable[..., None],
+                 installed: Callable[[], bool], download: Callable[..., object],
                  parent: QObject | None = None) -> None:
         super().__init__(parent)
         self.ctx, self.key, self.size = ctx, key, size
@@ -116,11 +117,17 @@ class SmallModels(QObject):
                      and not (ctx.settings.saves_voices and ctx.settings.history_enabled)),
             lambda: speaker_models.segmentation_installed(),
             lambda p, c: speaker_models.download_segmentation(p, c), self)
+        self.names = SmallModel(ctx, "names", ocr_models.TOTAL_BYTES,
+                                lambda: ctx.settings.spatial_read_name,
+                                lambda: bool(ocr_models.status()["installed"]),
+                                lambda p, c: ocr_models.download(p, c), self)
         self.turn.ready.connect(self.apply)
+        self.names.ready.connect(self._names_ready)
         ctx.bridge.engine_event.connect(self._on_event)
         if ctx.speaker is not None and s.speaker_enabled and ctx.speaker.active():
             self.turn.ensure()
             self.overlap.ensure()
+            self.names.ensure()
 
     def _on_event(self, name: str, payload: object) -> None:
         """麦克风开始录了：它也要用断句模型。没开边说边出字、在线识别（由服务器断句）都用不上，不下。"""
@@ -131,6 +138,13 @@ class SmallModels(QObject):
         live = s.live_caption or s.partial_translate or s.dictation_paste
         if s.caption_turn_end and live and not getattr(asr, "streaming", False):
             self.turn.ensure()
+
+    def _names_ready(self) -> None:
+        """图像识别模型下好了：正在听的话马上开始看名牌，「屏幕翻译」页的状态也跟着变。"""
+        sync = getattr(self.ctx.engine, "sync_ocr_packs", None)
+        if sync is not None:
+            sync()
+        self.ctx.bridge.post("refresh_ocr", {})
 
     def apply(self) -> None:
         """断句开关或模型变了：正在听的通道当场换上，不用重开。"""

@@ -120,6 +120,16 @@ def test_help_dot_tip_goes_away_on_leave_or_click_elsewhere(box, qtbot):
     assert not manager.bubble.isVisible()
 
 
+def test_help_dot_shows_several_parts_and_can_change(box):
+    dot = HelpDot(("第一段", "第二段"), box)
+    box.layout().addWidget(dot)
+    QApplication.processEvents()
+    dot.explain()
+    assert tips().bubble.text() == "第一段\n第二段" == dot.accessibleName()
+    dot.set_tip("换了一段")
+    assert dot.accessibleName() == "换了一段"
+
+
 def test_avatars_use_the_first_character():
     names = ("Juke", "juke", "阿月", "さくら", "민수", "我", "")
     assert [avatar_text(x) for x in names] == ["J", "J", "阿", "さ", "민", "我", "?"]

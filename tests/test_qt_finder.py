@@ -79,6 +79,13 @@ def test_hidden_row_says_why(win, qtbot):
     assert "没有显示" in win.toast.text()
 
 
+def test_words_behind_question_marks_are_found_too(win, qtbot):
+    win.pages[page_index("speaker")]
+    assert "监听设备" in _open(win, qtbot, "虚拟声卡")              # 这一行后面的「?」
+    win.finder.edit.setText("独占全屏")
+    assert "扬声器窗口" in win.finder.hits()                      # 卡片标题后面的「?」
+
+
 def test_keys_move_wrap_and_close(win, qtbot):
     _open(win, qtbot, "")
     last = win.finder.list.count() - 1
