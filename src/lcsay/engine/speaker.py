@@ -415,7 +415,8 @@ class SpeakerMixin(EngineBase):
     def _on_journal(self, name: str, payload: dict | None = None) -> None:
         """会话历史那边发的事件：照常往外发；定稿后认出的声音拿去补名牌上的名字。"""
         self.emit(name, payload)
-        if name == "speaker_label" and payload and self.settings().spatial_read_name:
+        if (name == "speaker_label" and payload and not payload.get("also")     # 几个人的不补
+                and self.settings().spatial_read_name):
             self._names.label(int(payload.get("line") or 0), str(payload.get("src") or ""),
                               int(payload.get("person") or 0))
 

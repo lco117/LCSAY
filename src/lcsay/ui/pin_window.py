@@ -453,7 +453,8 @@ class PinFeed(QAbstractListModel):
             src, src_roman, dst, roman = row.shown()
             if src:
                 prefix = stamp(row.ts) if with_time else ""
-                body = f"{row.speaker}: {src}" if row.speaker and with_speaker else src
+                who = tr("多人") if row.crowd else row.speaker
+                body = f"{who}: {src}" if who and with_speaker else src
                 out.append(f"{prefix}  {body}" if prefix else body)
             if src_roman:
                 out.append((" " * 10 if with_time else "") + src_roman)
@@ -567,14 +568,17 @@ class PinDelegate(QStyledItemDelegate):
         src, src_roman, dst, roman = row.shown()
         who = row.speaker if row.speaker and (row.mine or view.pin_style.show_speaker) else ""
         tag = lang_tag(row.src) if view.pin_style.show_lang else ""
-        marks = [x for x in (tag, tr("多人") if row.crowd else "", who) if x]
+        tint = row.speaker_color
+        if row.crowd:                           # 不止一个人：只说「多人」，不挂某一个人的名字和颜色
+            who, tint = tr("多人"), ""
+        marks = [x for x in (tag, who) if x]
         head = f"{' '.join(marks)}  " if marks else ""
-        if view.pin_style.color_text and row.speaker_color:
-            color = row.speaker_color
+        if view.pin_style.color_text and tint:
+            color = tint
         guess = row.guess if row.kind in _LIVE else ""
         text = head + src + guess + (" ▍" if row.kind in _LIVE else "")
         caret = (len(head + src + guess) + 1, 1, view.tokens.accent) if row.kind in _LIVE else None
-        name = (0, len(head), row.speaker_color or view.tokens.dim) if head else None
+        name = (0, len(head), tint or view.tokens.dim) if head else None
         dim = (len(head + src), len(guess), view.faint) if guess else None
         left = view.indent
         layout, h = _layout(text, font, width - left, view.line_h, caret, name, dim)
@@ -586,9 +590,8 @@ class PinDelegate(QStyledItemDelegate):
             y += h
         if dst:
             layout, h = _layout(dst, view.font, width - view.dst_indent, view.line_h)
-            tint = (row.speaker_color if view.pin_style.color_text and row.speaker_color
-                    else view.tokens.accent)
-            parts.append((layout, QPointF(view.dst_indent, y + 2), tint))
+            parts.append((layout, QPointF(view.dst_indent, y + 2),
+                          tint if view.pin_style.color_text and tint else view.tokens.accent))
             y += h + 2
         if roman:
             # 没配到原句时译文就在原文位置上，拼音跟它对齐

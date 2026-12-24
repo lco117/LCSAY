@@ -155,15 +155,15 @@ class SubtitleStore(QObject):
                 continue                        # 只显示译文：等译文到
             if text or extra or guess:
                 name = row.speaker if show_name or row.mine else ""
-                if row.crowd:
-                    name = " ".join(x for x in (tr("多人"), name) if x)
+                if row.crowd:                   # 不止一个人：只说「多人」，不挂某一个人的名字
+                    name = tr("多人")
                 if show_lang:                   # 说话人前面标这句是什么语言
                     name = " ".join(x for x in (lang_tag(row.src or text), name) if x)
                 mark = (spatial_arrow(row.pan, row.dist)
                         if show_spatial and row.pan is not None and not row.mine else "")
                 place = (screen_place(row.pan)
                          if by_place and row.pan is not None and not row.mine else None)
-                out.append(Entry(text, extra, name, row.speaker_color,
+                out.append(Entry(text, extra, name, "" if row.crowd else row.speaker_color,
                                  stamp(row.ts) if show_time else "", guess,
                                  where if guess else "", row.uid,
                                  live or (row.draft and show_translation), waiting,
