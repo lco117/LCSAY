@@ -160,11 +160,22 @@ that picked something else (including Edge) keep their choice.
 | Qwen3-ASR · cpu | Stays on your PC | No VRAM, 5–10x slower | — |
 | SenseVoice | Stays on your PC | CPU only (2 threads by default, up to 4); ~231 MiB model | Chinese, English, Japanese, Korean and Cantonese only; no hotwords |
 | Edge online recognition | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs to reach Microsoft (proxy optional); no hotwords |
+| Cloud recognition · OpenAI-compatible | **Sent to the chosen provider** | Almost no local load, nothing to download; needs your own API key, billed by the provider | Text appears after each sentence, so translating while speaking does not work; no hotwords |
+| Cloud recognition · Alibaba Qwen3-ASR | **Sent to Alibaba Cloud** | Same, billed by duration | Text appears as you speak; no hotwords |
+| Cloud recognition · Alibaba Fun-ASR | **Sent to Alibaba Cloud** | Same, billed by duration | Text appears as you speak; hotwords work with the Qwen-Audio model |
 
 Each downloaded model shows where it is stored and has a “Delete model” button; you can download it again later (speech, speaker, screen-text and local translation models and the Japanese dictionary).
 
-With Edge only speech is sent; when the speaker channel is on, the other side's voice goes to
-Microsoft too.
+With Edge or cloud recognition only speech is sent; when the speaker channel is on, the other
+side's voice is sent too.
+
+For cloud recognition, enter your key first, then click "Load model" to check the connection:
+
+- **OpenAI-compatible**: choose SiliconFlow, Groq or OpenAI under "Provider" and the address and
+  model are filled in; choose "Other" to enter your own. Each provider's key is remembered
+  separately. Groq bills at least 10 seconds per request, so watch usage with many short sentences.
+- **Alibaba**: enter an Alibaba Cloud Model Studio API key; the region must match the one the key
+  was created in. Both Alibaba engines share this key.
 
 Live-caption previews are rate-limited by default according to recognition time (at most about 20%
 of the time on vulkan, 35% on cpu / SenseVoice) so games drop fewer frames; each finished sentence
@@ -460,7 +471,7 @@ The language it translates into is chosen separately on that page ("Translate in
 
 **Hotwords**: nicknames, people, game names; recognition spells them the way you wrote them. Off by default. Type a word
 and press Enter (several can be pasted, separated by commas); click ✕ on a chip to delete it. Changes apply at once.
-Nouns only, ideally under 60. Edge and SenseVoice recognition do not support hotwords.
+Nouns only, ideally under 60. Edge, SenseVoice and most cloud recognition do not support hotwords.
 
 **Rules**: "if what you say / the translation contains some text, then …": replace (empty deletes), append, send a fixed
 text instead, or don't send. Plain text matching, case-insensitive, no model involved. Rules on your speech run first
@@ -614,8 +625,9 @@ The settings people actually touch:
 | `target_lang` | `ja` | Target language (set once when you first pick the UI language) |
 | `ui_lang` | `en` | UI language: `zh`/`en`/`ja`/`de`/`ko`/`es`/`ru` |
 | `api_key` | — | DPAPI-encrypted on disk (`dpapi:` prefix); only this account can decrypt |
-| `engine` | `index` | `index` = free endpoint / `openai` = your own compatible endpoint / `deepl` / `google` |
-| `deepl_api_key` / `google_api_key` | — | DeepL / Google keys, DPAPI-encrypted too |
+| `engine` | `index` | `index` = free endpoint / `openai` = OpenAI-compatible endpoint / `deepl` / `google` / `microsoft` |
+| `deepl_api_key` / `google_api_key` / `microsoft_api_key` | — | DeepL / Google / Microsoft Translator keys, DPAPI-encrypted too |
+| `asr_api_key` / `ali_asr_key` | — | Cloud recognition keys (OpenAI-compatible / Alibaba Cloud), DPAPI-encrypted too |
 | `translate_proxy_enabled` | `false` | Send remote translation requests through a local proxy |
 | `translate_proxy_port` | `7897` | Local HTTP proxy port |
 | `osc_listen_port` | `9001` | Receive port for mute sync |
@@ -642,24 +654,31 @@ The settings people actually touch:
 
 ### Using your own endpoint
 
-On the Translation service page, switch the engine to **OpenAI-compatible endpoint** and fill in
-`base_url` / `model` / `api_key`:
+On the Translation service page, switch the engine to **OpenAI-compatible endpoint**, choose
+a provider and enter your key: DeepSeek, Qwen (Beijing / Singapore), SiliconFlow, Zhipu, Gemini,
+OpenAI, OpenRouter, Groq, or Ollama and LM Studio on this PC. Each provider's address, model and
+key are remembered separately. "Get model list" shows what the provider offers. "Test connection"
+translates one real sentence and tells you whether the key, the balance or the model name is wrong.
+Models that think before translating are slow: thinking is turned off where possible, and the test
+warns you where it is not.
+
+For any other endpoint choose "Other" and fill in `base_url` / `model` / `api_key`:
 
 | Endpoint | base_url | model |
 |---|---|---|
 | Local OpenAI-compatible gateway | `http://127.0.0.1:8787/v1` | whatever the gateway serves |
-| DeepSeek (official) | `https://api.deepseek.com/v1` | `deepseek-chat` |
-| Ollama | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` |
 
-### DeepL and Google Translate
+### DeepL, Google and Microsoft Translator
 
-Choose "DeepL" or "Google Translate" in the engine list, enter your own API key and click
+Choose "DeepL", "Google Translate" or "Microsoft Translator (official API)" in the engine list, enter your own API key and click
 "Test connection".
 
 - DeepL: both Free and Pro keys work (Free keys end in `:fx` and use the Free host
   automatically); the test shows the characters used this period.
 - Google: an API key from a Google Cloud project with the Cloud Translation API enabled; billed
   at Google's prices.
+- Microsoft: the key of an Azure Translator resource. "Region" is the location of the resource
+  (for example `eastasia`); leave it empty for a global resource.
 
 ### Keyless backup engines
 
@@ -677,9 +696,9 @@ companies.
 ### Translation proxy
 
 Set the port on the General & about page (Clash commonly uses `7897`), then turn on "Send translation
-requests through a local proxy port" on the Translation service page. Remote translation endpoints, DeepL and Google included, then
+requests through a local proxy port" on the Translation service page. Remote translation endpoints, DeepL, Google and Microsoft included, then
 go through `http://127.0.0.1:<port>`; local and LAN addresses still connect directly. When off,
-the system proxy applies. Edge online recognition and the Interpreter's online engines have their own switches. Model downloads and
+the system proxy applies. Online recognition (Edge and cloud) and the Interpreter's online engines have their own switches. Model downloads and
 updates are not affected.
 
 ## Command line
