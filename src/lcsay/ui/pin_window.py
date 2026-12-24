@@ -63,7 +63,7 @@ from PySide6.QtWidgets import (
 from .. import fonts
 from ..i18n import tr
 from ..outputs import set_clipboard
-from ..palette import blend
+from ..palette import CALLED, blend
 from ..pin_model import (
     DEFAULT_LINES,
     DEFAULT_WIDTH,
@@ -321,6 +321,14 @@ class PinFeed(QAbstractListModel):
         for row in rows:
             row.crowd = True
             self._changed(row)
+
+    def set_called(self, src: str, line: int = 0, final: bool = False) -> None:
+        """叫到我的那一句：说到一半就标在正在说的那行，说完才听出来的按句号或原文找。"""
+        live = None if final else self.by_uid(self.live_uid)
+        for row in self._spoken(line, src) if final else [live] if live is not None else []:
+            if not row.called:
+                row.called = True
+                self._changed(row)
 
     def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None,
                  src_roman: str = "", inline: bool = False) -> None:
@@ -653,6 +661,12 @@ class PinDelegate(QStyledItemDelegate):
         first = index.row() == 0
         parts, _h = self._parts(row, rect.width() - 4, first)
         painter.save()
+        if row.called:                          # 叫到我的那句：铺一层淡金色，左边一条金线
+            box = rect.adjusted(0, 0 if first else GROUP_GAP, 0, 0)
+            tint = QColor(CALLED)
+            tint.setAlphaF(0.16)
+            painter.fillRect(box, tint)
+            painter.fillRect(QRectF(box.left(), box.top(), 3, box.height()), QColor(CALLED))
         painter.setRenderHint(QPainter.RenderHint.TextAntialiasing)
         if view.pin_style.show_time and row.src and not (row.kind in _LIVE and not row.src):
             painter.setFont(view.time_font)
@@ -1065,6 +1079,9 @@ class PinWindow(QWidget):
 
     def know_person(self, label: str, vrc: str, color: str) -> None:
         self.feed.know_person(label, vrc, color)
+
+    def set_called(self, src: str, line: int = 0, final: bool = False) -> None:
+        self.feed.set_called(src, line, final)
 
     def set_spatial(self, pan: float, dist: str, line: int = 0, src: str = "",
                     final: bool = False) -> None:

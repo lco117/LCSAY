@@ -17,6 +17,7 @@ from ...ui_common import OVERLAY_THEME_LABELS
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import AutoOption, Card, FormBuilder, hbox, lang_options
+from ..history.player import VolumeButton
 from ..widgets.controls import Combo, Tip
 from ..widgets.indicators import GATE_MIN_DB, ThresholdBar
 from ..widgets.record_badge import RecordBadge
@@ -40,6 +41,10 @@ PARTIAL_TIP = "没说完的话也会先送去翻译，翻译请求会变多。�
 SAME_TIP = (
     "识别出来的话已经是目标语言时，不再送去翻译，原话直接显示。",
     "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。",  # noqa: E501
+)
+CALLED_TIP = (
+    "对方说到你的名字时，那句字幕圈上金边、多停一会儿，再响一声。",
+    "话说到一半就会提醒，不用等整句说完。中文按读音比，听成同音字也算；五个字母以上的英文名，听错一个字母也算。只在本机比对。桌面字幕、聊天窗口和 VR 字幕都有。",  # noqa: E501
 )
 WINDOW_TIP = "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。"  # noqa: E501
 FOLLOW_TIP = "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。"  # noqa: E501
@@ -104,6 +109,7 @@ class SpeakerPage(Page):
         self._build_window()
         self._build_look()
         self._build_place()
+        self._build_called()
         self._build_split()
         self._build_crowd()
         self._build_names()
@@ -275,6 +281,38 @@ class SpeakerPage(Page):
             self._show_far_rows()
         if key == "vrchat_roster_enabled":
             self._show_name_rows()
+
+    # ---------- 有人叫我 ----------
+    def _build_called(self) -> None:
+        card, form = self._card("有人叫我时提醒", CALLED_TIP)
+        words = form.entry("mention_words", "我的名字",
+                           on_change=lambda _text: self._show_called_rows())
+        words.setPlaceholderText(tr("名字、昵称，或别的想留意的词，用逗号隔开；空着就不提醒"))
+        start = card.grid.count()
+        form.check("mention_sound", "叫到我时响一声（只有自己听得到）",
+                   on_change=lambda _on: self._show_called_rows())
+        self.called_rows = form.widgets_since(start)
+        start = card.grid.count()
+        test = QPushButton(tr("试听"), card)
+        test.clicked.connect(lambda: self.ctx.engine.bell.play() if self.ctx.engine else None)
+        volume = VolumeButton(self.ctx.settings.mention_volume, card)
+        volume.changed.connect(self._on_called_volume)
+        form.add_row("提示音音量", hbox(volume, test, -1))
+        self.called_sound_rows = form.widgets_since(start)
+        self._show_called_rows()
+
+    def _on_called_volume(self, value: float) -> None:
+        self.ctx.settings.mention_volume = round(value, 2)
+        self.ctx.schedule_save()
+
+    def _show_called_rows(self) -> None:
+        """没填名字时只留输入框那一行。"""
+        s = self.ctx.settings
+        on = bool(s.mention_words.strip())
+        for widget in self.called_rows:
+            widget.setVisible(on)
+        for widget in self.called_sound_rows:
+            widget.setVisible(on and s.mention_sound)
 
     # ---------- 断句 ----------
     def _build_split(self) -> None:

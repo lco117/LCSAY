@@ -753,6 +753,10 @@ class Settings:
     speaker_overlap_mark: bool = True
     # 试验：几个人叠着说时按声音方向分开、各识别成一句，见 voice_split
     speaker_split_voices: bool = True
+    # 有人叫我：对方说的话里出现这些名字 / 词时，把那句字幕圈出来、响一声，见 mention
+    mention_words: str = ""
+    mention_sound: bool = True
+    mention_volume: float = 0.5
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16
@@ -1325,6 +1329,7 @@ class Settings:
             str(self.bubble_custom_reading_sep).replace("\n", "\\n")[:10])
         self.send_sound_file = str(self.send_sound_file or "")
         self.send_sound_volume = _clampf(self.send_sound_volume, 0.0, 1.0)
+        self.mention_volume = _clampf(self.mention_volume, 0.0, 1.0)
         self.page_max = _clamp(self.page_max, 1, 40)
         self.page_hold_s = _clampf(self.page_hold_s, 3.0, 30.0)
         self.min_interval_s = _clampf(self.min_interval_s, 0.5, 30.0)

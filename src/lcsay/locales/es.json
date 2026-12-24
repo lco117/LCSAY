@@ -2367,5 +2367,11 @@
  "不过滤": "Sin filtro",
  "本来就是目标语言的话不翻译，直接显示原话": "No traducir lo que ya está en el idioma de destino; mostrarlo tal cual",
  "识别出来的话已经是目标语言时，不再送去翻译，原话直接显示。": "Si lo reconocido ya está en el idioma de destino, no se envía a traducir y aparece al momento.",
- "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。": "Antes, por ejemplo, el chino se volvía a \"traducir\" al chino: cambiaban unas palabras y tardaba más. Si el idioma no está claro o una frase mezcla idiomas, se traduce como siempre. La traducción de pantalla y el texto seleccionado en VR también siguen este interruptor."
+ "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。": "Antes, por ejemplo, el chino se volvía a \"traducir\" al chino: cambiaban unas palabras y tardaba más. Si el idioma no está claro o una frase mezcla idiomas, se traduce como siempre. La traducción de pantalla y el texto seleccionado en VR también siguen este interruptor.",
+ "有人叫我时提醒": "Avisarme cuando alguien me llame",
+ "我的名字": "Mi nombre",
+ "名字、昵称，或别的想留意的词，用逗号隔开；空着就不提醒": "Nombres, apodos u otras palabras, separados por comas; vacío = sin avisos",
+ "叫到我时响一声（只有自己听得到）": "Reproducir un sonido cuando me llamen (solo lo oyes tú)",
+ "对方说到你的名字时，那句字幕圈上金边、多停一会儿，再响一声。": "Cuando alguien dice tu nombre, esa línea recibe un borde dorado, se queda más tiempo y suena un aviso.",
+ "话说到一半就会提醒，不用等整句说完。中文按读音比，听成同音字也算；五个字母以上的英文名，听错一个字母也算。只在本机比对。桌面字幕、聊天窗口和 VR 字幕都有。": "El aviso llega a mitad de frase, sin esperar a que termine. Los nombres chinos se comparan por el sonido, así que valen los homófonos; en nombres latinos de cinco letras o más se permite una letra mal reconocida. La comparación se hace solo en este PC. Funciona en los subtítulos de escritorio, la ventana de chat y los subtítulos de VR."
 }

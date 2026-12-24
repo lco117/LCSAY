@@ -333,7 +333,11 @@ class SpeakerMixin(EngineBase):
         tentative = self._recognized(tentative, "speaker")
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
                                       "final": False})
+        self.mention.hear(stable)
         self.offer_partial("speaker", stable, tentative)
+
+    def _on_called(self, word: str, text: str, line: int, final: bool) -> None:
+        self.emit("speaker_called", {"word": word, "src": text, "line": line, "final": final})
 
     def _on_speaker_final(self, text: str, audio: np.ndarray | None = None,
                           infer_ms: float = 0.0, pan: float | None = None,
@@ -352,6 +356,7 @@ class SpeakerMixin(EngineBase):
         extra = self._record("speaker", text, audio) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
+        self.mention.finish(text, int(extra.get("meta", {}).get("line", 0) or 0))
         self._emit_final_spatial(self._take_spatial(pan, end),
                                  int(extra.get("meta", {}).get("line", 0) or 0), text)
         if self.settings().spatial_read_name:

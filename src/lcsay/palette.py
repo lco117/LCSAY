@@ -7,6 +7,9 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 
+#: 有人叫我的那一句用的金色，深浅两套上都看得清
+CALLED = "#ffc940"
+
 
 @dataclass(frozen=True)
 class Palette:

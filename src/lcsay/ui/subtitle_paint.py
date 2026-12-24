@@ -9,6 +9,7 @@ import math
 import os
 from dataclasses import dataclass, field
 from functools import lru_cache
+from typing import Any
 
 from PySide6.QtCore import QPointF, QRectF, Qt
 from PySide6.QtGui import (
@@ -24,12 +25,15 @@ from PySide6.QtGui import (
     QTextOption,
 )
 
+from ..palette import CALLED
+
 MAX_WRAP = 3                   # 一句最多折几行，更长的只留末尾
 PAD_X, PAD_Y, GAP = 14, 6, 6
 HEAD_GAP = 8                   # 时间 / 说话人和正文之间
 SIDE = 4                       # 左对齐时离画布左边多远
 WIDEST_ARROW = "(▶▶▶)"          # 方位箭头最宽的样子，按它留位置
 SPEAKER_COLOR = "#9fd0ff"      # 认出了人但没分到颜色时
+CALLED_EDGE = 2.0              # 有人叫我的那一句，金边多粗
 QUOTES = (("“", "”"), ("「", "」"), ("『", "』"), ("《", "》"))
 WAITING = "…"                  # 还在等译文：接在半句译文后面，一个字都没有时占着那一行
 
@@ -49,6 +53,7 @@ class Entry:
     waiting: bool = False      # 还在等译文（到了半句也算）：译文后面画个淡色的省略号
     spatial: str = ""          # 声音方位的箭头，排在说话人前面
     place: float | None = None  # 按声音方位摆：-1 屏幕最左 … +1 最右；None = 照样式对齐
+    called: bool = False       # 这句里叫到我了：外面圈一道金边
 
 
 @dataclass(frozen=True)
@@ -90,6 +95,7 @@ class _Block:
     key: int = 0
     live: bool = False
     place: float | None = None
+    called: bool = False
 
 
 def _font(pixels: int, family: str) -> QFont:
@@ -202,7 +208,7 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
             tall = max(tall, floors[entry.key][0])
             text_w = max(text_w, floors[entry.key][1])
         blocks.append(_Block(head, head_w, rows, text_w, head_w + text_w + 2 * PAD_X, tall,
-                             entry.key, entry.live, entry.place))
+                             entry.key, entry.live, entry.place, entry.called))
     return blocks
 
 
@@ -348,7 +354,7 @@ class TokenCache:
         shaped.endLayout()
         spots = []
         for start, token in tokens:
-            at = line.cursorToX(start)
+            at: Any = line.cursorToX(start)             # 类型桩写的是 object
             offset = float(at[0] if isinstance(at, tuple) else at)
             spots.append((token, *self._snap((x + offset) * ratio), *self._snap(baseline * ratio)))
         pen = _pen_width(font, style)
@@ -392,6 +398,11 @@ def paint_block(painter: QPainter, block: _Block, rect: QRectF, style: SubtitleS
     small = _font(round(style.size * 0.68), style.family)
     left, y = rect.left(), rect.top()
     _paint_background(painter, rect, style)
+    if block.called:
+        painter.setPen(QPen(QColor(CALLED), CALLED_EDGE))
+        painter.setBrush(Qt.BrushStyle.NoBrush)
+        inner = rect.adjusted(CALLED_EDGE / 2, CALLED_EDGE / 2, -CALLED_EDGE / 2, -CALLED_EDGE / 2)
+        painter.drawRoundedRect(inner, style.radius, style.radius)
     text_x = left + PAD_X + block.head_w
     line_y = y + PAD_Y
     first = True
@@ -438,7 +449,7 @@ class BlockCache:
     def _key(block: _Block, style: SubtitleStyle, ratio: float) -> tuple:
         rows = tuple((text, font.key(), color, split) for text, font, color, split in block.rows)
         return (rows, tuple(block.head), block.head_w, block.text_w, block.wide, block.tall,
-                style, round(ratio, 3))
+                block.called, style, round(ratio, 3))
 
     def draw(self, painter: QPainter, block: _Block, rect: QRectF, style: SubtitleStyle,
              ratio: float = 1.0, alpha: float = 1.0) -> None:

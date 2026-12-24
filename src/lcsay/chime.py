@@ -94,16 +94,25 @@ class Chime:
         self._cache: tuple[str, Any] | None = None
         self.last_error = ""
 
+    def sound(self) -> tuple[str, float]:
+        """(导入的文件名，空 = 内置的；音量)。"""
+        s = self._settings()
+        return str(getattr(s, "send_sound_file", "") or ""), float(
+            getattr(s, "send_sound_volume", 0.5))
+
+    def builtin(self) -> np.ndarray:
+        return synth_pop()
+
     def _pcm(self, file: str) -> Any:
         with self._lock:
             if self._cache is not None and self._cache[0] == file:
                 return self._cache[1]
         try:
-            pcm = self._decoder(soundpad.sounds_dir() / file) if file else synth_pop()
+            pcm = self._decoder(soundpad.sounds_dir() / file) if file else self.builtin()
         except Exception as exc:  # noqa: BLE001
             self.last_error = str(exc)
             log.info("提示音文件打不开，改用内置的：%s", exc)
-            file, pcm = "", synth_pop()
+            file, pcm = "", self.builtin()
         with self._lock:
             self._cache = (file, pcm)
         return pcm
@@ -135,9 +144,9 @@ class Chime:
         threading.Thread(target=self._play, name="chime", daemon=True).start()
 
     def _play(self) -> None:
-        s = self._settings()
-        volume = max(0.05, min(1.0, float(getattr(s, "send_sound_volume", 0.5))))
-        pcm = self._pcm(str(getattr(s, "send_sound_file", "") or ""))
+        file, loud = self.sound()
+        volume = max(0.05, min(1.0, loud))
+        pcm = self._pcm(file)
         opened = []
         for device in self.targets():
             try:

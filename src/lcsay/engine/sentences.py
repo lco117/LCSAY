@@ -60,6 +60,7 @@ class SentenceMixin(EngineBase):
         for sentence in sentences:
             if channel == "speaker":
                 self.emit("speaker_source", {"text": sentence, "line": line})
+                self.mention.finish(sentence, line)
                 self._emit_final_spatial(heard.get("spot"), line, sentence)
             self.feed_sentence(sentence, per_sentence, channel=channel, **extra)
         if channel == "speaker" and sentences:

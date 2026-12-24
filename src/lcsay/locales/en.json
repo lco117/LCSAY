@@ -2367,5 +2367,11 @@
  "不过滤": "No filter",
  "本来就是目标语言的话不翻译，直接显示原话": "Don't translate what is already in your target language; show it as is",
  "识别出来的话已经是目标语言时，不再送去翻译，原话直接显示。": "When the recognized line is already in the target language, it is not sent for translation and appears right away.",
- "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。": "Before, Chinese was \"translated\" into Chinese again, which changed a few words and took longer. If the language is unclear, or one line mixes languages, it is still translated. Screen translation and text you select in VR follow this switch too."
+ "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。": "Before, Chinese was \"translated\" into Chinese again, which changed a few words and took longer. If the language is unclear, or one line mixes languages, it is still translated. Screen translation and text you select in VR follow this switch too.",
+ "有人叫我时提醒": "Alert me when someone says my name",
+ "我的名字": "My name",
+ "名字、昵称，或别的想留意的词，用逗号隔开；空着就不提醒": "Names, nicknames or other words to watch for, separated by commas; leave empty to turn off",
+ "叫到我时响一声（只有自己听得到）": "Play a sound when I'm called (only you hear it)",
+ "对方说到你的名字时，那句字幕圈上金边、多停一会儿，再响一声。": "When someone says your name, that line gets a gold border, stays longer, and a sound plays.",
+ "话说到一半就会提醒，不用等整句说完。中文按读音比，听成同音字也算；五个字母以上的英文名，听错一个字母也算。只在本机比对。桌面字幕、聊天窗口和 VR 字幕都有。": "The alert comes mid-sentence, without waiting for the line to finish. Chinese names are matched by sound, so homophones count; for Latin names of five letters or more, one misheard letter is allowed. Matching happens only on this PC. Works in desktop subtitles, the chat window and VR subtitles."
 }

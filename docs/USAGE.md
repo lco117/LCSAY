@@ -281,6 +281,11 @@ helps little when both are in nearly the same direction, and does nothing with s
 of the screen and stays there when they finish. The toolbar on the subtitles has the same switch. Front and back cannot be told
 apart; sounds behind you stay in the middle. VR subtitles have a separate arrow. Distant voices can be skipped by level.
 
+**Alert me when someone says my name** (works once you enter a name): in the card of the same name, enter your name, nicknames or other words to
+watch for, separated by commas. When someone says one, that line gets a gold border, stays twice as long, and a sound plays. Only you hear the sound (it
+never goes into the virtual cable); it can be turned off or made quieter, and plays at most once every four seconds. The alert comes mid-sentence.
+Chinese names are matched by sound, so homophones count; Latin names of five letters or more may have one misheard letter. Matching happens only on this PC.
+
 **Label who is speaking by reading name tags** (experimental, off by default): while someone speaks, the app looks at the VRChat window now
 and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Turning it on
 for the first time downloads an image recognition model of about 30 MB (shared with Screen translation). Keep the instance list on, and don't

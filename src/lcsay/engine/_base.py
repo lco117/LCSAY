@@ -19,6 +19,7 @@ from ..dictation import Dictation
 from ..incr import IncrementalTranslator
 from ..journal import Journal
 from ..live_speaker import LiveSpeaker
+from ..mention import Bell, Mention
 from ..outputs import (
     ChatboxSender,
     HistoryLog,
@@ -69,6 +70,8 @@ class EngineBase:
     player: Player
     router: ChannelRouter
     chime: Chime
+    bell: Bell
+    mention: Mention
     stats: Stats
     _stats_dirty: int
     _osc: ChatboxSender | None

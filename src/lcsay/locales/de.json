@@ -2367,5 +2367,11 @@
  "不过滤": "Kein Filter",
  "本来就是目标语言的话不翻译，直接显示原话": "Was schon in der Zielsprache ist, nicht übersetzen, sondern direkt zeigen",
  "识别出来的话已经是目标语言时，不再送去翻译，原话直接显示。": "Ist das Erkannte bereits in der Zielsprache, wird es nicht zum Übersetzen geschickt, sondern sofort angezeigt.",
- "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。": "Früher wurde etwa Chinesisch noch einmal ins Chinesische „übersetzt“: ein paar Wörter anders, dafür länger gewartet. Ist die Sprache unklar oder mischt ein Satz mehrere Sprachen, wird wie bisher übersetzt. Der Schalter gilt auch für die Bildschirmübersetzung und für in VR markierten Text."
+ "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。": "Früher wurde etwa Chinesisch noch einmal ins Chinesische „übersetzt“: ein paar Wörter anders, dafür länger gewartet. Ist die Sprache unklar oder mischt ein Satz mehrere Sprachen, wird wie bisher übersetzt. Der Schalter gilt auch für die Bildschirmübersetzung und für in VR markierten Text.",
+ "有人叫我时提醒": "Hinweis, wenn mich jemand ruft",
+ "我的名字": "Mein Name",
+ "名字、昵称，或别的想留意的词，用逗号隔开；空着就不提醒": "Namen, Spitznamen oder andere Wörter, mit Komma getrennt; leer = kein Hinweis",
+ "叫到我时响一声（只有自己听得到）": "Ton abspielen, wenn ich gerufen werde (nur für mich hörbar)",
+ "对方说到你的名字时，那句字幕圈上金边、多停一会儿，再响一声。": "Fällt dein Name, bekommt die Zeile einen goldenen Rand, bleibt länger stehen und es ertönt ein Signal.",
+ "话说到一半就会提醒，不用等整句说完。中文按读音比，听成同音字也算；五个字母以上的英文名，听错一个字母也算。只在本机比对。桌面字幕、聊天窗口和 VR 字幕都有。": "Der Hinweis kommt schon mitten im Satz. Chinesische Namen werden nach Aussprache verglichen, gleich klingende Zeichen zählen also auch; bei lateinischen Namen ab fünf Buchstaben darf ein Buchstabe falsch erkannt sein. Der Abgleich läuft nur auf diesem PC. Gilt für Desktop-Untertitel, Chatfenster und VR-Untertitel."
 }
