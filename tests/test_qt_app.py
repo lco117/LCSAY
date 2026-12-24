@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import subprocess
 import sys
 from types import SimpleNamespace
 
@@ -19,6 +20,8 @@ from lcsay.settings import Settings
 from lcsay.ui import app as app_module
 
 SERVICES = ("tray", "startup", "updates")
+#: 夹具会把它换成空的，先留一份真的
+FORCE_EXIT = app_module.LcsayQtApp._force_exit
 
 
 class Recorder:
@@ -283,6 +286,26 @@ def test_quit_closes_everything_once(shell, calls, monkeypatch, restarting):
         assert expected in calls
     shell.request_quit()
     assert "updates.guard_quit" in calls
+
+
+def test_stuck_exit_ends_without_crashing():
+    """退出时有线程没停下：到点直接结束，退出码是 0，不是访问冲突，也不等那个线程。"""
+    code = ("import threading, time\n"
+            "from lcsay.ui.app import end_now\n"
+            "threading.Thread(target=time.sleep, args=(60,)).start()\n"
+            "end_now()\n")
+    done = subprocess.run([sys.executable, "-c", code], timeout=50, check=False)
+    assert done.returncode == 0
+
+
+def test_force_exit_reopens_first_when_restarting(shell, monkeypatch):
+    did: list[str] = []
+    monkeypatch.setattr(app_module, "relaunch", lambda: did.append("重开"))
+    monkeypatch.setattr(app_module, "end_now", lambda: did.append("结束"))
+    FORCE_EXIT(shell)
+    shell.restarting = True
+    FORCE_EXIT(shell)
+    assert did == ["结束", "重开", "结束"]
 
 
 def test_about_to_quit_survives_errors(shell, monkeypatch):

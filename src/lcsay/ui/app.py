@@ -613,9 +613,12 @@ class LcsayQtApp:
 
     def _force_exit(self) -> None:
         """退出收尾卡住了：直接结束进程。"""
+        log.warning("退出收尾超过 %.0f 秒，直接结束。还没停下的线程：%s", QUIT_WATCHDOG_S,
+                    "、".join(t.name for t in threading.enumerate()
+                             if not t.daemon and t is not threading.main_thread()) or "无")
         if self.restarting:
             relaunch()
-        os._exit(0)
+        end_now()
 
     def _on_about_to_quit(self) -> None:
         try:
@@ -626,6 +629,26 @@ class LcsayQtApp:
             self.telemetry.stop()               # 引擎关完再收尾，最后一段用量也算上
         except Exception:                       # noqa: BLE001
             pass
+
+
+def end_now() -> None:
+    """马上结束本进程。
+
+    `os._exit` 会先挨个卸载 DLL，PySide 在那一步要用到已经停掉的 Python 线程，会崩，
+    Windows 还要为此写一份几十 MB 的崩溃转储。直接让系统把进程收走就没有这一步。
+    """
+    if os.name == "nt":
+        try:
+            import ctypes
+            from ctypes import wintypes
+
+            kernel32 = ctypes.WinDLL("kernel32")
+            kernel32.GetCurrentProcess.restype = wintypes.HANDLE
+            kernel32.TerminateProcess.argtypes = [wintypes.HANDLE, wintypes.UINT]
+            kernel32.TerminateProcess(kernel32.GetCurrentProcess(), 0)
+        except Exception:                       # noqa: BLE001 - 不行就走下面那条
+            pass
+    os._exit(0)
 
 
 SCALE_ENV = "QT_SCALE_FACTOR"
