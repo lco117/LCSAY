@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+from functools import lru_cache
 
 #: 有人叫我的那一句用的金色，深浅两套上都看得清
 CALLED = "#ffc940"
@@ -61,6 +62,24 @@ ACCENTS = (
 
 def palette_for(name: str | None) -> Palette:
     return PALETTES.get((name or "").strip().lower(), DARK)
+
+
+def luminance(color: str) -> float:
+    """有多亮，0 黑 … 1 白（WCAG 的算法）。"""
+    parts = [int(color.lstrip("#")[i:i + 2], 16) / 255 for i in (0, 2, 4)]
+    r, g, b = (c / 12.92 if c <= 0.04045 else ((c + 0.055) / 1.055) ** 2.4 for c in parts)
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b
+
+
+@lru_cache(maxsize=256)
+def readable(color: str, ground: str, least: float = 4.0) -> str:
+    """浅色底上看不清的颜色往黑里压，压到和底的对比度够 `least` 为止；本来就看得清的不动。"""
+    shade, back = color, luminance(ground) + 0.05
+    for step in range(1, 10):
+        if back / (luminance(shade) + 0.05) >= least:
+            break
+        shade = blend(color, "#000000", step / 10)
+    return shade
 
 
 def blend(color: str, other: str, ratio: float) -> str:

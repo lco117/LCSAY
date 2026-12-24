@@ -25,7 +25,7 @@ from PySide6.QtGui import (
     QTextOption,
 )
 
-from ..palette import CALLED
+from ..palette import CALLED, luminance, readable
 
 MAX_WRAP = 3                   # 一句最多折几行，更长的只留末尾
 PAD_X, PAD_Y, GAP = 14, 6, 6
@@ -172,6 +172,15 @@ def _faded(color: str) -> str:
     return shade.name(QColor.NameFormat.HexArgb)
 
 
+def _person(color: str, style: SubtitleStyle) -> str:
+    """说话人的颜色是按深色底挑的；自己选了浅色底、又没有深色描边托着时压深一点。"""
+    if style.background != "box" or style.bg_opacity < 0.5 or luminance(style.bg_color) < 0.4:
+        return color
+    if style.outline > 0 and luminance(style.outline_color) < 0.2:
+        return color
+    return readable(color, style.bg_color)
+
+
 def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
             floors: dict[int, tuple[float, float]] | None = None) -> list[_Block]:
     """`floors`：实时那一句的「不许比这更小」(高, 字宽)。猜的字一会儿长一会儿短，折行数会来回变，
@@ -182,14 +191,14 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
     blocks = []
     for entry in entries:
         head = []
+        person = _person(entry.color or SPEAKER_COLOR, style)
         if entry.time:
             head.append((entry.time, style.source_color, _width(small, entry.time)))
         if entry.spatial:               # 宽度固定：箭头随时在变，后面的字不能跟着左右抖
-            head.append((entry.spatial, entry.color or SPEAKER_COLOR,
+            head.append((entry.spatial, person,
                          max(_width(small, WIDEST_ARROW), _width(small, entry.spatial))))
         if entry.speaker:
-            head.append((entry.speaker, entry.color or SPEAKER_COLOR,
-                         _width(small, entry.speaker)))
+            head.append((entry.speaker, person, _width(small, entry.speaker)))
         head_w = sum(wide + HEAD_GAP for _text, _color, wide in head)
         text_room = max(80.0, room - head_w)
         rows = []
@@ -197,7 +206,7 @@ def _blocks(entries: list[Entry], width: int, style: SubtitleStyle,
         text_guess = entry.guess if entry.guess_of != "extra" else ""
         if entry.extra or extra_guess:
             rows += _lines(entry.extra, extra_guess, small, text_room, style.source_color)
-        tint = entry.color if style.color_by_speaker and entry.color else style.text_color
+        tint = person if style.color_by_speaker and entry.color else style.text_color
         if entry.waiting:                      # 一个字都没有时也占着这一行，译文来了不会突然长高
             rows += _lines(_unfinished(entry.text), WAITING, big, text_room, tint)
         elif entry.text or text_guess:

@@ -23,10 +23,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from .. import subtitle_looks
 from ..i18n import tr
 from .context import AppContext
 from .forms import FormBuilder, hbox
 from .screens import ScreenKeeper
+from .widgets.look_picker import LookPicker
 
 TOP_GAP = 60            # 离屏幕顶多远：字幕在下面，两边不打架
 
@@ -59,6 +61,11 @@ class SubtitlePanel(QFrame):
         note = QLabel(tr("拖标题挪开面板；字幕本身也能拖。"), self)
         note.setProperty("role", "hint")
         column.addLayout(hbox(head, 12, note, -1))
+
+        self.looks = LookPicker(lambda: ctx.tokens, self)
+        self.looks.picked.connect(self._apply)
+        self.looks.show_current(subtitle_looks.current(ctx.settings))
+        column.addWidget(self.looks)
 
         sides = QHBoxLayout()
         sides.setSpacing(28)
@@ -195,6 +202,8 @@ class SubtitlePanel(QFrame):
             self._sync_source_switch()
         if key in ("subtitle_background", "subtitle_image"):
             self._show_background_rows()
+        if key in subtitle_looks.LOOK_KEYS:
+            self.looks.show_current(subtitle_looks.current(self.ctx.settings))
 
     def _choose_image(self) -> None:
         path, _filter = QFileDialog.getOpenFileName(

@@ -2393,5 +2393,12 @@
  "气泡语言跟着对方换": "Sprache der Sprechblase folgt dem Gegenüber",
  "听扬声器通道里对方说什么语言，换了就把目标语言也换过去，并在悬浮条上说一声。": "Achtet darauf, welche Sprache im Lautsprecherkanal gesprochen wird, stellt die Zielsprache entsprechend um und meldet es in der Leiste.",
  "要开着扬声器通道。最近 5 句外语里至少 4 句是同一种才换，说你自己语言的人不算。你自己改过目标语言后会一直保持，直到对方换了语言或你换了房间。": "Der Lautsprecherkanal muss an sein. Gewechselt wird erst, wenn mindestens 4 der letzten 5 fremdsprachigen Sätze in derselben Sprache waren; wer deine Sprache spricht, zählt nicht. Eine von dir gewählte Zielsprache bleibt, bis die anderen die Sprache wechseln oder du den Raum wechselst.",
- "对方在说{lang}，气泡改翻成{lang}": "Es wird {lang} gesprochen – Sprechblase jetzt auf {lang}"
+ "对方在说{lang}，气泡改翻成{lang}": "Es wird {lang} gesprochen – Sprechblase jetzt auf {lang}",
+ "霓虹": "Neon",
+ "默认": "Standard",
+ "你好": "Hallo",
+ "白字黑边": "Weiß",
+ "黄字黑边": "Gelb",
+ "白底黑字": "Papier",
+ "高对比": "Kontrast"
 }
