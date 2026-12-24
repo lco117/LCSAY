@@ -33,6 +33,7 @@ from ..audio import (
 from ..bubble_edit import BubbleEdit
 from ..chime import Chime
 from ..dictation import Dictation
+from ..follow_lang import LangFollower
 from ..i18n import tr
 from ..incr import IncrementalTranslator
 from ..journal import Journal
@@ -234,6 +235,7 @@ class Engine(
         self._spatial = SpatialTracker()
         self._turn_model: TurnEndModel | None = None    # 听语气断句的模型，两个通道共用
         self._turn_lock = threading.Lock()
+        self._follower = LangFollower()         # 对方在说什么语言
         self._name_view = GameView()
         self._name_blind = 0                    # 连着几次没拿到要看名牌的那扇窗口的画面
         self._names = NameWatch(self._name_engine, self._name_roster, self.emit,

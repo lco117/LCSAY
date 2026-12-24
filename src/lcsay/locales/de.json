@@ -2389,5 +2389,9 @@
  "搜索设置、页面和操作": "Einstellungen, Seiten und Aktionen suchen",
  "翻译时参考前几句": "Beim Übersetzen die letzten Sätze berücksichtigen",
  "把同一声道刚说过的几句一起给模型看，「它」「那个」和省掉的主语翻得更准。": "Das Modell sieht auch die gerade gesagten Sätze desselben Kanals. „Es“, „das da“ und weggelassene Subjekte werden treffender übersetzt.",
- "最多带一分钟内的前 3 句和译文，都是已经发给过这个引擎的。只对大模型翻译有效：默认引擎、本地模型和 OpenAI 兼容端点。按量收费的接口会多算一点输入的费用。": "Höchstens die letzten 3 Sätze der vergangenen Minute samt Übersetzung; sie wurden alle schon an diese Engine geschickt. Gilt nur für Sprachmodelle: Standard-Engine, lokales Modell und OpenAI-kompatible Endpunkte. Bei nutzungsabhängiger Abrechnung kostet die Eingabe etwas mehr."
+ "最多带一分钟内的前 3 句和译文，都是已经发给过这个引擎的。只对大模型翻译有效：默认引擎、本地模型和 OpenAI 兼容端点。按量收费的接口会多算一点输入的费用。": "Höchstens die letzten 3 Sätze der vergangenen Minute samt Übersetzung; sie wurden alle schon an diese Engine geschickt. Gilt nur für Sprachmodelle: Standard-Engine, lokales Modell und OpenAI-kompatible Endpunkte. Bei nutzungsabhängiger Abrechnung kostet die Eingabe etwas mehr.",
+ "气泡语言跟着对方换": "Sprache der Sprechblase folgt dem Gegenüber",
+ "听扬声器通道里对方说什么语言，换了就把目标语言也换过去，并在悬浮条上说一声。": "Achtet darauf, welche Sprache im Lautsprecherkanal gesprochen wird, stellt die Zielsprache entsprechend um und meldet es in der Leiste.",
+ "要开着扬声器通道。最近 5 句外语里至少 4 句是同一种才换，说你自己语言的人不算。你自己改过目标语言后会一直保持，直到对方换了语言或你换了房间。": "Der Lautsprecherkanal muss an sein. Gewechselt wird erst, wenn mindestens 4 der letzten 5 fremdsprachigen Sätze in derselben Sprache waren; wer deine Sprache spricht, zählt nicht. Eine von dir gewählte Zielsprache bleibt, bis die anderen die Sprache wechseln oder du den Raum wechselst.",
+ "对方在说{lang}，气泡改翻成{lang}": "Es wird {lang} gesprochen – Sprechblase jetzt auf {lang}"
 }

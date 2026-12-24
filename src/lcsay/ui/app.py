@@ -25,7 +25,7 @@ from .. import __version__, fonts, startup_marker, winsplash
 from ..boot import BootTimer
 from ..i18n import set_language, tr
 from ..logsetup import set_level, setup_logging
-from ..settings import Settings, read_ui_scale, refresh_languages
+from ..settings import LANG_LABELS, Settings, read_ui_scale, refresh_languages
 from . import fontwarm
 from .appicon import app_icon
 from .fontwarm import installed, warm_in_background
@@ -321,6 +321,8 @@ class LcsayQtApp:
             self.ctx.flash(f"[{data.get('who')}] {data.get('text')}")
         elif name == "plugin_control":
             self._plugin_control(data)
+        elif name == "follow_lang":
+            self._follow_lang(str(data.get("lang") or ""))
         elif name == "tts_stop":
             self.engine.tts.stop_speaking()
         elif name == "tts_toggle":
@@ -356,6 +358,23 @@ class LcsayQtApp:
             self._toggle_tts()
         elif what == "scene" and self.ctx.scenes is not None:
             self.ctx.scenes.switch(str(data.get("id") or ""))
+
+    def _follow_lang(self, lang: str) -> None:
+        """对方换了一种语言说话：把我的气泡也换成那种，悬浮条上说一声。"""
+        s = self.ctx.settings
+        if not s.follow_lang or lang not in LANG_LABELS or lang == s.target_lang:
+            return
+        keys = ["target_lang"]
+        if s.second_lang_enabled and s.second_target_lang == lang:
+            s.second_target_lang = s.target_lang        # 两种都在发：对调一下，别变成两份一样的
+            keys.append("second_target_lang")
+        s.target_lang = lang
+        self.ctx.schedule_save()
+        for key in keys:
+            self.ctx.settings_changed.emit(key)
+        text = tr("对方在说{lang}，气泡改翻成{lang}", lang=tr(LANG_LABELS[lang]))
+        self.ctx.flash(text)
+        self.ctx.bridge.post("overlay_note", {"text": text})
 
     def _toggle_tts(self) -> None:
         """开关同声传译（热键）。放在这一层：同声传译页没打开过也要能用。"""

@@ -26,6 +26,7 @@ from ..vad import (
 from ..vision_name import DETECT_SIDE, GAME, PLAYERS
 from ..voice_split import Voice, clearly_two, split_voices
 from ..vrchat_log import everyone
+from ..zhconv import base_lang
 from ._base import EngineBase
 from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
 
@@ -371,10 +372,23 @@ class SpeakerMixin(EngineBase):
         stt_ms = float(infer_ms or 0.0)
         self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
                           "infer_ms": round(stt_ms)})
+        self.follow_language(text, heard)
         meta = dict(extra.get("meta") or {})
         if heard:
             meta["heard"] = heard
         self.feed_sentence(text, stt_ms or None, channel="speaker", meta=meta)
+
+    def follow_language(self, text: str, heard: str = "") -> None:
+        """开了「气泡语言跟着对方换」：对方换了一种语言说话，就告诉界面去改目标语言。"""
+        s = self.settings()
+        if not getattr(s, "follow_lang", False):
+            return
+        mine = s.speaker_target_lang if s.source_lang == "auto" else s.source_lang
+        room = self.journal.roster.room()
+        lang = self._follower.hear(text, heard, mine, f"{room.world}/{room.arrived_at:.0f}")
+        if lang and lang != base_lang(s.target_lang):
+            log.info("对方在说 %s，气泡的目标语言从 %s 换过去", lang, s.target_lang)
+            self.emit("follow_lang", {"lang": lang})
 
     def _split_crowd(self, audio: np.ndarray) -> list[Voice]:
         """这一句里有几个人叠着说，就按方向分开。

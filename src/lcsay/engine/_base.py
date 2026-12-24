@@ -16,6 +16,7 @@ from ..audio import (
 from ..bubble_edit import BubbleEdit
 from ..chime import Chime
 from ..dictation import Dictation
+from ..follow_lang import LangFollower
 from ..incr import IncrementalTranslator
 from ..journal import Journal
 from ..live_speaker import LiveSpeaker
@@ -72,6 +73,7 @@ class EngineBase:
     chime: Chime
     bell: Bell
     mention: Mention
+    _follower: LangFollower
     stats: Stats
     _stats_dirty: int
     _osc: ChatboxSender | None
@@ -195,6 +197,8 @@ class EngineBase:
         def mark_overlap(self, text: str, audio: np.ndarray | None, line: int) -> None: ...
 
         def _emit_final_spatial(self, info: SpatialInfo | None, line: int, src: str) -> None: ...
+
+        def follow_language(self, text: str, heard: str = "") -> None: ...
 
         def feed_sentence(self, sentence: str, stt_ms: float | None = None,
                           channel: str = "mic", meta: dict | None = None) -> None: ...

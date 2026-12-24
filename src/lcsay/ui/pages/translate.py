@@ -149,6 +149,9 @@ class TranslatePage(Page):
         add_lang.clicked.connect(self._add_custom_language)
         form.add_row("源语言 → 目标语言",
                      hbox(self.source_combo, QLabel("→"), self.target_combo, 10, add_lang, -1))
+        form.check("follow_lang", "气泡语言跟着对方换")
+        form.hint("听扬声器通道里对方说什么语言，换了就把目标语言也换过去，并在悬浮条上说一声。",
+                  more="要开着扬声器通道。最近 5 句外语里至少 4 句是同一种才换，说你自己语言的人不算。你自己改过目标语言后会一直保持，直到对方换了语言或你换了房间。")  # noqa: E501
         self.second_switch = form.check("second_lang_enabled", "气泡同时发第二种语言",
                                         on_change=self._on_second_toggled)
         start = form.grid.count()

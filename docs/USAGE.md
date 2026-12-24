@@ -698,6 +698,13 @@ Choose "DeepL", "Google Translate" or "Microsoft Translator (official API)" in t
 - Microsoft: the key of an Azure Translator resource. "Region" is the location of the resource
   (for example `eastasia`); leave it empty for a global resource.
 
+### Matching your bubble language to whoever is talking
+
+Off by default; turn it on in the "Languages" card of the Translation service page. It needs the speaker channel. When
+people talk Japanese your bubble goes out in Japanese, when they talk English it switches to English, and the overlay bar
+says so. It switches only when at least 4 of the last 5 foreign sentences are in the same language; people speaking your
+own language don't count. A target language you pick yourself stays until the others change language or you change rooms.
+
 ### Using the last few sentences as context
 
 On by default. Up to 3 sentences said on the same channel within the past minute are shown to the model together with

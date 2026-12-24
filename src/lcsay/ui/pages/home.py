@@ -676,6 +676,8 @@ class HomePage(Page):
     def _on_setting(self, key: str) -> None:
         if key == "board_enabled":
             self._show_board_button()
+        if key in ("target_lang", "second_target_lang"):    # 跟着对方换的，不等存盘就显示出来
+            self._refresh_channels()
         if key == "speaker_device_name":                    # 扬声器通道页换了设备
             self.speaker_card.title_row.relayout()
 

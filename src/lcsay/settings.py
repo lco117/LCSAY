@@ -677,6 +677,7 @@ class Settings:
     user_agent: str = ENGINE_PRESETS[ENGINE_INDEX]["user_agent"]
     source_lang: str = "zh"
     target_lang: str = "ja"
+    follow_lang: bool = False            # 气泡语言跟着对方换：听扬声器通道里对方说什么语言
     #: 气泡双语：同一句再翻一种语言，排在第一种下面（首页开关）
     second_lang_enabled: bool = False
     second_target_lang: str = "en"

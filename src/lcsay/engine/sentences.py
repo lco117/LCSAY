@@ -56,6 +56,8 @@ class SentenceMixin(EngineBase):
         spoken_lang = getattr(result, "language", None)
         if channel != "mic" and isinstance(spoken_lang, str) and spoken_lang:
             extra = {"meta": dict(extra.get("meta") or {}, heard=spoken_lang)}
+        if channel == "speaker":
+            self.follow_language(text, spoken_lang if isinstance(spoken_lang, str) else "")
         heard = getattr(job, "meta", None) or {}        # 切句时收好的方位和名牌
         for sentence in sentences:
             if channel == "speaker":

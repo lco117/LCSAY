@@ -2389,5 +2389,9 @@
  "搜索设置、页面和操作": "Buscar ajustes, páginas y acciones",
  "翻译时参考前几句": "Tener en cuenta las frases anteriores al traducir",
  "把同一声道刚说过的几句一起给模型看，「它」「那个」和省掉的主语翻得更准。": "El modelo también ve lo que se acaba de decir en el mismo canal, así «eso», «ese» y los sujetos omitidos se traducen mejor.",
- "最多带一分钟内的前 3 句和译文，都是已经发给过这个引擎的。只对大模型翻译有效：默认引擎、本地模型和 OpenAI 兼容端点。按量收费的接口会多算一点输入的费用。": "Como máximo las 3 últimas frases del último minuto con su traducción; este motor ya las había recibido. Solo para modelos de lenguaje: el motor predeterminado, el modelo local y los endpoints compatibles con OpenAI. En los servicios de pago por uso, la entrada cuesta un poco más."
+ "最多带一分钟内的前 3 句和译文，都是已经发给过这个引擎的。只对大模型翻译有效：默认引擎、本地模型和 OpenAI 兼容端点。按量收费的接口会多算一点输入的费用。": "Como máximo las 3 últimas frases del último minuto con su traducción; este motor ya las había recibido. Solo para modelos de lenguaje: el motor predeterminado, el modelo local y los endpoints compatibles con OpenAI. En los servicios de pago por uso, la entrada cuesta un poco más.",
+ "气泡语言跟着对方换": "El idioma del globo sigue al interlocutor",
+ "听扬声器通道里对方说什么语言，换了就把目标语言也换过去，并在悬浮条上说一声。": "Escucha qué idioma se habla en el canal del altavoz, cambia el idioma de destino en consecuencia y lo avisa en la barra flotante.",
+ "要开着扬声器通道。最近 5 句外语里至少 4 句是同一种才换，说你自己语言的人不算。你自己改过目标语言后会一直保持，直到对方换了语言或你换了房间。": "Requiere el canal del altavoz activo. Solo cambia cuando al menos 4 de las últimas 5 frases extranjeras son del mismo idioma; quienes hablan tu idioma no cuentan. Si eliges tú el idioma de destino, se mantiene hasta que los demás cambien de idioma o cambies de sala.",
+ "对方在说{lang}，气泡改翻成{lang}": "Hablan {lang}: el globo pasa a {lang}"
 }
