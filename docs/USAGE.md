@@ -499,14 +499,15 @@ Status only, before any captions (large):
 
 ### Clipboard
 
-Four clipboard-related settings live on the Send & overlay page:
+These clipboard-related settings live on the Send & overlay page:
 
 | Setting | Values | Notes |
 |---|---|---|
 | Also write to the clipboard | On/Off | Writes each published line to the clipboard |
 | Clipboard content | Translation / Source (ASR) / Translation (source) | Which text gets written |
+| Paste into the current window while I speak | On/Off (off by default) | Use it as voice typing: words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. While this is on, the next two settings are disabled |
 | Auto-paste into the focused window | On/Off (off by default) | Sends one Ctrl+V to the **focused window** after writing |
-| When to paste | Once per session / Every line | The first does not interrupt typing; the second suits line-by-line review |
+| When to paste | Once per session / Every line | The first does not interrupt typing and joins your sentences into one paragraph; the second suits line-by-line review |
 | Paste delay (ms) | 0–5000 (250 default) | Gives the target window time to take focus |
 
 Typical use (VRChat text chat): enable "Also write" and "Auto-paste", choose "Translation"
@@ -619,6 +620,7 @@ The settings people actually touch:
 | `clipboard_enabled` | `false` | Also write to the system clipboard |
 | `clipboard_mode` | `translation` | Clipboard content: `translation` / `source` / `both` |
 | `clipboard_auto_paste` | `false` | Auto Ctrl+V into the focused window |
+| `dictation_paste` | `false` | Paste what you say into the current window as you speak |
 | `clipboard_paste_when` | `session` | `session` (once per session) / `each` (every line) |
 | `clipboard_paste_delay_ms` | `250` | Delay before pasting |
 | `overlay_size` | `medium` | Overlay size: `small` / `medium` / `large` |

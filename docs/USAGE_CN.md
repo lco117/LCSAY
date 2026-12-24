@@ -530,6 +530,7 @@ wav / mp3 / flac / ogg；文件会复制一份到数据目录，之后删掉原�
 | `clipboard_enabled` | `false` | 同时写系统剪贴板 |
 | `clipboard_mode` | `translation` | 剪贴板内容：`translation` / `source` / `both` |
 | `clipboard_auto_paste` | `false` | 写完自动 Ctrl+V 到前台窗口 |
+| `dictation_paste` | `false` | 边说边把原文粘贴到当前窗口 |
 | `clipboard_paste_when` | `session` | `session`（整段一次）/ `each`（每条） |
 | `clipboard_paste_delay_ms` | `250` | 粘贴前延迟 |
 | `overlay_size` | `medium` | 悬浮条尺寸：`small` / `medium` / `large` |
