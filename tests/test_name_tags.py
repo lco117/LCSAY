@@ -48,7 +48,7 @@ def test_a_half_hidden_name_counts_only_when_it_fits_one_person():
     assert cut_name("don", roster) == "" and cut_name("orac", roster) == ""      # 太短；不在头尾
     assert cut_name("a Chan", [*roster, "Sakura Chan"]) == ""                    # 两个人都对得上
     assert score_names([Tag(0.5, "a Chan")], roster, 0.5)["Homora Chan"] > 0.4
-    both = [Tag(0.5, "Bobby Fox"), Tag(0.5, "donk")]                # 名字下面的状态文字
+    both = [Tag(0.5, "Bobby Fox"), Tag(0.5, "a Chan")]              # 名字下面的状态文字
     assert set(score_names(both, roster, 0.5)) == {"Bobby Fox"}
 
 
@@ -317,14 +317,14 @@ def test_a_known_voice_needs_no_look_until_the_next_check():
         plates[0] = (800, 0, None)                  # 不说话时牌子就灭了
         say(None, 1)
         plates[0] = (800, 0, CYAN)
-    looked = watch.looks
-    say(0.0, 1.2)
+    say(0.0, 1.2)                                   # 声音还没认出来：先看几眼
     watch.voice(5)
     assert out[-1] == {"name": "Alice", "line": 0, "src": "", "final": False}
-    say(0.0, 2)
+    looked = watch.looks
+    say(0.0, 5)
     watch.finish(3, "三")
     assert out[-1]["name"] == "Alice" and out[-1]["final"]
-    assert watch.looks == looked                    # 一眼都没看
+    assert watch.looks == looked                    # 认出来以后一眼都没看
 
 
 def test_a_name_guessed_by_voice_is_taken_back_when_the_voice_changes():
@@ -384,7 +384,19 @@ def test_the_history_hears_the_name_and_how_it_was_found():
         watch.finish(line, "句")
     watch.voice(5)
     watch.finish(3, "没看画面")
-    assert told == [(1, "Alice", True), (2, "Alice", True), (3, "Alice", False)]
+    assert [got[:2] for got in told] == [(1, "Alice"), (2, "Alice"), (3, "Alice")]
+    assert [got[2] for got in told] == [True, True, False]                      # 是不是看到的
+    assert [set(got[3]) for got in told] == [{"Alice"}, {"Alice"}, set()]        # 谁的牌子亮着
+
+
+def test_the_history_hears_who_was_lit_even_when_nobody_is_named():
+    told = []
+    watch, say, _out = _watch(_Reader("Alice", "Bobby"),
+                              lambda: _frame((640, 0, CYAN), (960, 1, CYAN)))
+    watch._named = lambda *got: told.append(got)
+    say(0.0, 2)
+    watch.finish(1, "谁")                           # 声纹那边合着看，也许就认得出
+    assert [(got[1], got[2], set(got[3])) for got in told] == [("", False, {"Alice", "Bobby"})]
 
 
 def test_a_guess_always_gets_a_final_answer():
@@ -395,29 +407,56 @@ def test_a_guess_always_gets_a_final_answer():
     assert out == [{"name": "", "line": 3, "src": "嗯", "final": True}]
 
 
-def test_a_known_voice_under_another_lit_tag_is_looked_at_again():
+def test_a_known_voice_keeps_its_name_until_the_tags_disagree_again_and_again():
+    """说话的人离得近，自己的名牌在画面外，亮着的是身后的人：一两句不算数。"""
     plates = [(800, 0, CYAN)]
     watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
     for line in (1, 2):
         say(0.0, 1)
         watch.voice(5)
         watch.finish(line, "句")
-    plates[0] = (800, 1, None)
-    say(None, 25)
-    plates[0] = (800, 1, CYAN)                      # 同一个声音，亮的却是 Bobby
-    watch.voice(5)
-    say(0.0, 3)
-    watch.finish(3, "三")
-    assert out[-1]["name"] == "Bobby"               # 以名牌为准
+    names = []
+    for line in (3, 4, 5):
+        plates[0] = (800, 1, None)
+        say(None, 25)
+        plates[0] = (800, 1, CYAN)                  # 听着还是 Alice，亮着的却是 Bobby
+        watch.voice(5)
+        say(0.0, 1)
+        watch.finish(line, "句")
+        names.append(out[-1]["name"])
+    assert names == ["Alice", "Alice", "Bobby"]
+
+
+def test_a_voice_the_history_knows_is_not_given_to_whoever_stands_behind():
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((800, 1, CYAN)))
+    for line in range(1, 6):
+        say(0.0, 1)
+        watch.voice(5, "Alice")                     # 会话历史里记着：这个声音是 Alice
+        watch.finish(line, "句")
+        assert out[-1] == {"name": "Alice", "line": line, "src": "句", "final": True}
+
+
+def test_two_separate_pauses_also_give_away_an_open_mic():
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((640, 0, CYAN)))
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.finish(line, "句")
+        assert out[-1]["name"] == "Alice"
+        say(None, 1.2)                              # 每次安静都只够看一眼
+    say(0.0, 1)
+    watch.finish(3, "句")
+    assert out[-1]["name"] == ""
 
 
 def test_a_short_line_is_named_once_the_voice_is_known():
-    watch, say, out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice"), lambda: _frame(*plates))
     for line in (1, 2):
         say(0.0, 1)
         watch.voice(5)
         watch.finish(line, "句")
-    say(0.0, 0.5)                                   # 太短：没看画面，声纹也还没认出
+    plates[0] = (800, 0, None)                      # 太短：牌子没看到亮，声纹也还没认出
+    say(0.0, 0.5)
     watch.finish(3, "嗯")
     before = len(out)
     watch.label(3, "嗯", 9)                         # 不认识的声音不补

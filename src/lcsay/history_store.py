@@ -801,6 +801,11 @@ class HistoryStore:
         return self._one("SELECT * FROM people WHERE vrc=? OR (vrc='' AND name=?) "
                          "ORDER BY vrc='', id LIMIT 1", (name, name))
 
+    def tagged_lines(self, pid: int) -> int:
+        """看着名牌认出来的有几句是他。"""
+        row = self._one("SELECT COUNT(*) AS n FROM lines WHERE person=? AND how='tag'", (pid,))
+        return int(row["n"]) if row else 0
+
     def new_tagged_person(self, name: str, sid: str) -> int:
         """名牌上看到的人：有名字、有编号。有了声纹、说得够多才进声纹库。"""
         with self._lock:
@@ -838,6 +843,14 @@ class HistoryStore:
             if row["library"]:
                 self.set_library(target)
             self._run("DELETE FROM people WHERE id=?", (source,))
+
+    def move_voice(self, source: int, target: int, sid: str) -> None:
+        """声音认错了人：声纹和这一场凭声音标的句子改归 `target`，其余的还是 `source` 的。"""
+        with self._lock:
+            self._run("UPDATE prints SET person=? WHERE person=?", (target, source))
+            self._run("UPDATE lines SET person=? WHERE person=? AND session=? AND how='auto'",
+                      (target, source, sid))
+            self.set_library(source, False)
 
     def delete_person(self, pid: int) -> None:
         with self._lock:

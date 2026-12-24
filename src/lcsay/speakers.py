@@ -7,6 +7,7 @@
 - 多人句里切出来的单人段只拿去匹配已经编号的人，从不自动写进声纹。
 - 回填只补原来没标的，从不改已有的标记。
 - 名牌上看到的名字和声纹记成同一个人：同一个声音两次对上同一个名字，这个声音就归他。
+- 两边对不上时听声纹的：说话的人离得近，自己的名牌常在画面外，亮着的是他身后开着麦的人。
 """
 
 from __future__ import annotations
@@ -14,7 +15,7 @@ from __future__ import annotations
 import base64
 import logging
 from collections import Counter
-from collections.abc import Callable
+from collections.abc import Callable, Collection
 from dataclasses import dataclass
 from typing import Any
 
@@ -89,6 +90,10 @@ SHOW_LINES = 2
 STATUS_UNSURE = "unsure"
 HOW_TAG = "tag"                         # 这句是看名牌认出来的
 TAG_VOTES = 2                           # 一个声音和同一个名字对上几次，才算是他的声音
+WRONG_VOTES = 3                         # 声音和名牌对不上：连着几句都这样，才改听名牌的
+#: 声纹和名牌合着看：像到 `LEAN` 就能和名牌互相印证（单凭声音还不够）；连 `UNLIKE` 都没有，就不是
+#: 名牌上那个人的声音。实录里同一个人的句子都在 0.41 以上，不同的人 95% 在 0.27 以下
+LEAN, UNLIKE = 0.42, 0.25
 NEW_PERSON = -1                         # assign() 里表示「新建一个人」
 
 #: 按编号轮着用的人物颜色（深浅两套主题上都看得清）。
@@ -169,12 +174,15 @@ class _Pile:
 _PILES: dict[str, list[_Pile]] = {}
 #: 还没名字的声音各和哪些名牌对上过几次（人 → 名字 → 次数），只放内存
 _VOTES: dict[int, Counter[str]] = {}
+#: 名牌上的人和声音对不上、没听名牌的：各有几句，只放内存
+_DOUBTS: Counter[str] = Counter()
 
 
 def forget_piles() -> None:
     """换了声纹模型：攒着的候选堆是旧模型的向量，全部作废。"""
     _PILES.clear()
     _VOTES.clear()
+    _DOUBTS.clear()
 
 
 class SpeakerBook:
@@ -321,12 +329,40 @@ class SpeakerBook:
         return list(mine.lines)
 
     # ---------- 名牌 ----------
-    def tag(self, line: int, name: str, seen: bool,
-            audio: np.ndarray | None = None) -> list[int]:
+    def judge(self, line: int, name: str, seen: bool, lit: Collection[str],
+              vec: np.ndarray | None) -> str:
+        """名牌说这句是 `name`（空的 = 名牌也拿不准），合着声纹看到底是谁；拿不准返回空的。
+        `lit`：方向对得上、牌子亮着的人；`vec`：这句的声纹；`seen` 同 `tag`。"""
+        row = self.store.line(line)
+        if row is None or vec is None:
+            return name
+        names = {p["id"]: p["vrc"] for p in self.store.people() if p["vrc"]}
+        scale, margin = float(_tier["scale"]), thresholds()[1]
+        like = {names[pid]: score(prints, vec)
+                for pid, prints in self._candidates(row["session"], False).items() if pid in names}
+        mine = like.pop(name, None)
+        unlike = mine is not None and mine < UNLIKE * scale
+        if row["person"]:                       # 单凭声音就认出来了，听谁的由 `tag` 定
+            return "" if unlike else name
+        ranked = sorted(((value, who) for who, value in like.items()), reverse=True)
+        best, other = ranked[0] if ranked else (-1.0, "")
+        rest = max(ranked[1][0] if len(ranked) > 1 else -1.0, mine if mine is not None else -1.0)
+        if best >= LEAN * scale and best - rest >= margin:
+            if other in lit:                    # 听着像他，他的牌子也亮着
+                return other
+        elif not unlike:
+            return name
+        if not name:
+            return ""
+        _DOUBTS[name] += 1
+        return name if seen and _DOUBTS[name] > WRONG_VOTES else ""
+
+    def tag(self, line: int, name: str, seen: bool, audio: np.ndarray | None = None,
+            lit: Collection[str] = ()) -> list[int]:
         """名牌说这句是 `name` 说的：记进历史，和声纹认出的人合成一个。返回要重新打标签的句号。
 
-        用户指认过的不动；声音归谁由用户认定过的，听声纹的。`seen`：名字是从画面上看到的
-        （凭声音猜的不能拿来证明声音）。`audio`：开着说话人识别时给，这句可以当他的声纹。
+        用户指认过的不动；声音已经认出是谁的，听声纹的。`seen`：能拿来证明这个声音是他（凭声音
+        猜的、一直亮着的牌子都不能）。`audio`：开着说话人识别时给，这句可以当他的声纹。
         """
         row = self.store.line(line)
         if (row is None or row["channel"] != "speaker" or row["how"] == "manual"
@@ -337,17 +373,18 @@ class SpeakerBook:
         if owner is not None and not owner["vrc"]:
             self.store.set_vrc(owner["id"], name)
         if voice is not None:
-            if owner is not None and voice["id"] == owner["id"]:
+            known = bool(voice["vrc"] or voice["name"])
+            if (owner is not None and voice["id"] == owner["id"]) or voice["vrc"] in lit:
+                self._agree(voice)
                 return []
-            if voice["vrc"] or voice["name"]:
-                if not seen or self._confirmed(voice):
-                    return []
-                self.store.delete_prints_from(line)     # 声音听错了：别留在那个人的声纹里
-            elif seen and self._vote(voice["id"], name):
+            if not seen or (known and self._confirmed(voice)):
+                return []
+            before = self.store.tagged_lines(voice["id"]) if known else 0
+            if self._vote(voice["id"], name, WRONG_VOTES if known else TAG_VOTES, before):
                 pid = owner["id"] if owner else self.store.new_tagged_person(name, row["session"])
-                self.store.merge_people(voice["id"], pid)
-                self._promote(pid)
-                return [r["id"] for r in self.store.lines(row["session"]) if r["person"] == pid]
+                return self._hand_over(voice["id"], pid, row["session"], known)
+            if known:
+                return []
         pid = owner["id"] if owner else self.store.new_tagged_person(name, row["session"])
         status = "" if row["status"] in (STATUS_UNSURE, STATUS_SHORT) else row["status"]
         self.store.update_line(line, person=pid, how=HOW_TAG, status=status, score=None)
@@ -356,16 +393,34 @@ class SpeakerBook:
             self._learn(pid, line, row, vec, audio)
         return [line]
 
+    def _hand_over(self, source: int, target: int, session: str, known: bool) -> list[int]:
+        """这个声音是 `target` 的。原来没名字的整个并过去；原来有名字的是认错了：只把声纹和
+        这一场凭声音标的句子还给 `target`，名牌上看到过的那几句还是原来那个人的。"""
+        if known:
+            self.store.move_voice(source, target, session)
+        else:
+            self.store.merge_people(source, target)
+        self._promote(target)
+        return [r["id"] for r in self.store.lines(session) if r["person"] == target]
+
+    @staticmethod
+    def _agree(person: dict) -> None:
+        """听着是他，亮着的也是他。"""
+        if person["vrc"]:
+            _VOTES.setdefault(person["id"], Counter())[person["vrc"]] += 1
+
     def _confirmed(self, person: dict) -> bool:
         """用户亲自认定过这个声音是谁（起过名字，或者指认过句子）。"""
         return person["name"] != person["vrc"] or any(
             r["source"] == "manual" for r in self.store.prints(person["id"]))
 
     @staticmethod
-    def _vote(pid: int, name: str) -> bool:
+    def _vote(pid: int, name: str, need: int, against: int = 0) -> bool:
+        """`against`：以前看着名牌确认过几句是他本人。"""
         votes = _VOTES.setdefault(pid, Counter())
         votes[name] += 1
-        sure = votes[name] >= TAG_VOTES and votes[name] >= 2 * (votes.total() - votes[name])
+        against += votes.total() - votes[name]
+        sure = votes[name] >= need and votes[name] >= 2 * against
         if sure:
             del _VOTES[pid]
         return sure
