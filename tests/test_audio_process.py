@@ -242,8 +242,12 @@ def test_reading_name_tags_also_turns_the_names_on(qtbot, monkeypatch):
     ctx.settings_changed.connect(changed.append)
     widgets = page.window_form.widgets
     assert not ctx.settings.speaker_show_name and not widgets["speaker_show_name"].isChecked()
+    every = widgets["spatial_name_every_s"]
+    assert not every.isVisibleTo(page)              # 没开看名牌时不显示隔多久看一次
     widgets["spatial_read_name"].setChecked(True)
+    assert every.isVisibleTo(page)
     assert ctx.settings.speaker_show_name and widgets["speaker_show_name"].isChecked()
     assert "speaker_show_name" in changed           # 开着的字幕窗口当场跟上
     widgets["spatial_read_name"].setChecked(False)
     assert ctx.settings.speaker_show_name           # 关掉看名牌不动它
+    assert Settings.from_dict({"spatial_name_every_s": 99}).spatial_name_every_s == 3.0

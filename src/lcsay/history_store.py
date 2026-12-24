@@ -796,6 +796,19 @@ class HistoryStore:
             self._run("UPDATE people SET number=? WHERE id=?", (number, pid))
         return number
 
+    def person_by_vrc(self, name: str) -> dict | None:
+        """绑了这个 VRChat 名字的人；没有就找用户自己起了同样名字、还没绑的。"""
+        return self._one("SELECT * FROM people WHERE vrc=? OR (vrc='' AND name=?) "
+                         "ORDER BY vrc='', id LIMIT 1", (name, name))
+
+    def new_tagged_person(self, name: str, sid: str) -> int:
+        """名牌上看到的人：有名字、有编号。有了声纹、说得够多才进声纹库。"""
+        with self._lock:
+            pid = self.new_person(sid)
+            self._run("UPDATE people SET name=?, vrc=? WHERE id=?", (name, name, pid))
+            self.show_person(pid)
+        return pid
+
     def rename_person(self, pid: int, name: str) -> None:
         """起了名字的人进声纹库。"""
         text = (name or "").strip()[:40]

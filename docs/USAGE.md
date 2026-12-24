@@ -285,7 +285,9 @@ apart; sounds behind you stay in the middle. VR subtitles have a separate arrow.
 and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Download the
 image recognition model on the Screen translation page first, keep the instance list on, and don't minimize VRChat; it may be
 windowed or behind other windows. Captures are not saved or uploaded. Names appear where "Show speaker" puts them, so turning this on turns that on too. On Windows 10,
-name tags covered by subtitles can't be read while VRChat is in front.
+name tags covered by subtitles can't be read while VRChat is in front. Recognized names are also saved in the session history (unless recording
+of joins and leaves is off). With speaker identification on, a voice that matches the same name twice uses that name from then on; labels you set
+yourself are never changed. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.
 
 Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):
 

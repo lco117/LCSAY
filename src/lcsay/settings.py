@@ -741,6 +741,7 @@ class Settings:
     spatial_far_db: int = -46              # 「远」线（dBFS）：低于它算远
     spatial_near_db: int = -32             # 「近」线：高于它算近
     spatial_read_name: bool = False        # 试验：说话时看 VRChat 画面里的名牌，标出是谁
+    spatial_name_every_s: float = 0.4      # 对方说话时隔多久看一次名牌
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
     # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）
@@ -1433,6 +1434,7 @@ class Settings:
         self.spatial_near_db = _clamp(self.spatial_near_db, -80, 0)
         if self.spatial_near_db <= self.spatial_far_db:          # 近线必须比远线高
             self.spatial_near_db = min(0, self.spatial_far_db + 10)
+        self.spatial_name_every_s = _clampf(self.spatial_name_every_s, 0.2, 3.0)
         self.mic_gate_db = _clamp(self.mic_gate_db, -100, 0)
         self.ocr_pin_x = _clamp(self.ocr_pin_x, -10000, 10000)
         self.ocr_pin_y = _clamp(self.ocr_pin_y, -10000, 10000)

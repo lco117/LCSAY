@@ -341,9 +341,19 @@ class SpeakerPage(Page):
         form.check("spatial_read_name", "看名牌标出是谁在说话（试验）",
                    on_change=self._names_switched)
         form.hint("VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口可以被别的窗口挡住，但不能最小化。截图不保存、不上传。")  # noqa: E501
+        start = form.grid.count()
+        form.spin("spatial_name_every_s", "隔多久看一次名牌", 0.2, 3.0, 0.1, unit="秒")
+        form.hint("调短：短句不容易漏标，但更占 CPU；游戏卡就调长。认出的名字会记进会话历史；开着说话人识别时，同一个声音两次对上同一个名字，这个声音以后就用这个名字。")  # noqa: E501
+        self.name_rows = form.widgets_since(start)
+        self._show_name_rows()
+
+    def _show_name_rows(self) -> None:
+        for widget in self.name_rows:
+            widget.setVisible(self.ctx.settings.spatial_read_name)
 
     def _names_switched(self, on: bool) -> None:
         """名字标在「显示说话人」那个位置：它关着的话，认出来了也看不到，一起打开。"""
+        self._show_name_rows()
         s = self.ctx.settings
         if on and not s.speaker_show_name:
             s.speaker_show_name = True

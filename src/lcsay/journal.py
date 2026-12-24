@@ -13,6 +13,7 @@ import queue
 import threading
 import time
 import wave
+from collections import OrderedDict
 from collections.abc import Callable
 from pathlib import Path
 
@@ -31,6 +32,7 @@ log = logging.getLogger("journal")
 MAX_BACKLOG = 20          # 认人排队超过这么多句就先只记录音
 PURGE_EVERY = 50          # 每写这么多条录音清理一次
 CLOSE_WAIT_S = 1.5
+KEEP_RECENT = 8           # 留最近这么多句的声音，等名牌的结果到了当声纹用
 GB = 1024 ** 3
 
 
@@ -59,6 +61,7 @@ class Journal:
         self._thread: threading.Thread | None = None
         self._closing = False
         self._saved = 0
+        self._recent: OrderedDict[int, np.ndarray] = OrderedDict()      # 只在工作线程里用
         self._world_set = False
         self._started = 0.0                       # 本场第一句的时刻
         self._visit: tuple[str, float] | None = None
@@ -266,6 +269,19 @@ class Journal:
             return
         self._changed()
 
+    def tag(self, line: int, name: str, seen: bool) -> None:
+        """看名牌认出这句是谁说的：记进历史，和声纹合在一起。不让记别人名字时不存。"""
+        if line and self._flag("history_enabled") and self._flag("vrchat_events_enabled"):
+            self._submit(("tag", line, name, seen))     # 排在这一句的声纹后面
+
+    def _tag(self, line: int, name: str, seen: bool) -> None:
+        audio = self._recent.get(line) if self._flag("saves_voices") else None
+        with self.speaker_lock:
+            changed = self.book().tag(line, name, seen, audio)
+        if changed:
+            self._labels(changed)
+            self._changed()
+
     def backfill(self) -> None:
         """扬声器通道停下时回头补标一次。"""
         if self._session and self._flag("saves_voices"):
@@ -338,6 +354,8 @@ class Journal:
                     return
                 if job[0] == "audio":
                     self._audio(*job[1:])
+                elif job[0] == "tag":
+                    self._tag(*job[1:])
                 elif job[0] == "backfill":
                     self._backfill()
                 elif job[0] == "purge":
@@ -386,6 +404,9 @@ class Journal:
             analysis = models.analyse(pcm, loose)
             book = self.book()
             changed = book.observe(line, analysis, pcm)
+        self._recent[line] = pcm
+        while len(self._recent) > KEEP_RECENT:
+            self._recent.popitem(last=False)
         self._labels(changed)
         # 开了「也分也标」就切开认人；没开时只在存了录音时切，供回放和手动标记
         if analysis.status == STATUS_MULTI and (loose or keep):
