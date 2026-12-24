@@ -175,6 +175,15 @@ def test_untranslated_does_not_take_the_next_translation(win):
     assert [r.dst for r in win.rows] == ["", "next translated"]
 
 
+def test_a_line_without_a_preview_shows_as_soon_as_it_ends(win):
+    """很短的句子来不及预览就说完了：原文当场出现，不等译文回来。"""
+    assert win.finish_caption("") is None and win.rows == []
+    win.finish_caption("Yes.", 7)
+    assert [(r.src, r.kind, r.line) for r in win.rows] == [("Yes.", "normal", 7)]
+    win.set_translation("是的。", {"src": "Yes."})
+    assert [(r.src, r.dst) for r in win.rows] == [("Yes.", "是的。")]
+
+
 def test_translation_pairs_by_source_even_out_of_order(win):
     for sentence in ("A one.", "B two.", "C three."):
         win.update_caption(sentence)

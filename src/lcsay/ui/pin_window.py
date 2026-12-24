@@ -362,21 +362,26 @@ class PinFeed(QAbstractListModel):
                 return row.uid
         return None
 
+    def _start_live(self) -> Row:
+        """新开一行「正在说」，先到的说话人、方位、名牌都归它。"""
+        row = self.add_row("", kind="live-dim", pairable=True)
+        if self._provisional is not None:
+            row.speaker, row.speaker_color = self._provisional
+            self._provisional = None
+        if self._spatial_pending is not None:
+            row.pan, row.dist = self._spatial_pending
+            self._spatial_pending = None
+        if self._name_pending:
+            self._tag(row, f"{self._name_pending}?")
+            self._name_pending = ""
+        return row
+
     def update_caption(self, stable: str, tentative: str = "") -> None:
         row = self.by_uid(self.live_uid)
         if row is None:
             if not (stable or tentative):
                 return
-            row = self.add_row("", kind="live-dim", pairable=True)
-            if self._provisional is not None:
-                row.speaker, row.speaker_color = self._provisional
-                self._provisional = None
-            if self._spatial_pending is not None:
-                row.pan, row.dist = self._spatial_pending
-                self._spatial_pending = None
-            if self._name_pending:
-                self._tag(row, f"{self._name_pending}?")
-                self._name_pending = ""
+            row = self._start_live()
         stable = (stable or "").strip()
         tentative = (tentative or "").strip()
         src = cap_text(stable or tentative)
@@ -473,12 +478,14 @@ class PinFeed(QAbstractListModel):
 
     def finish_caption(self, text: str | None = None, line: int = 0) -> int | None:
         row = self.by_uid(self.live_uid)
+        final = (text or "").strip()
         if row is None:
-            return None
+            if not final:
+                return None
+            row = self._start_live()            # 话很短，没来得及预览就说完了：原文当场放上去
         row.line = line
         self._provisional = None
         self._name_pending = ""
-        final = (text or "").strip()
         if final:
             row.src = cap_text(final)
             row.key = final
