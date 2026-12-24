@@ -2376,5 +2376,9 @@
  "鼠标指到字幕上时，字幕变淡": "Atenuar los subtítulos al señalarlos con el ratón",
  "字幕挡住 VRChat 的打字框、菜单或别的窗口时，把鼠标移过去就能看见后面的东西，也点得到；移开或停几秒就恢复。": "Si los subtítulos tapan el cuadro de texto de VRChat, un menú u otra ventana, señálalos con el ratón para ver lo que hay detrás y hacer clic. Vuelven al apartar el ratón o al dejarlo quieto unos segundos.",
  "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。": "Solo funciona con la posición bloqueada. No actúa mientras giras la vista en un juego ni en VR.",
- "在你的字幕里显示一行字（只有你看得见）": "Mostrar una línea en tus subtítulos (solo la ves tú)"
+ "在你的字幕里显示一行字（只有你看得见）": "Mostrar una línea en tus subtítulos (solo la ves tú)",
+ "没有可以再看的字幕": "No hay subtítulos recientes que volver a mostrar",
+ "扬声器窗口选「屏幕字幕」时生效": "Activo cuando la ventana del altavoz está en subtítulos en pantalla",
+ "再看刚才的字幕热键": "Atajo para volver a ver subtítulos",
+ "再看一眼刚才的字幕": "Volver a ver los últimos subtítulos"
 }

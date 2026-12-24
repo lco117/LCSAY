@@ -25,6 +25,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 |---|---|
 | `Shift+Alt+T` | Start / stop a segment |
 | `Shift+Alt+R` | Start / stop the speaker channel |
+| `Shift+Alt+B` | Bring the last subtitles back for another look (taken only with on-screen subtitles) |
 | `Shift+Alt+G` | Drag a box for screen OCR |
 | `Shift+Alt+X` | Stop speech (taken only while Read aloud is on) |
 | `Shift+Alt+V` | Interpreter on / off |
@@ -304,6 +305,7 @@ Subtitles float below the middle of the screen and share their settings between 
 (drag, settings, lock, close). Three sentences by default (1–15), longer ones stay longer. Fonts, colours, outline,
 background, alignment, width, time and speaker labels are adjustable. They cannot cover exclusive-fullscreen games.
 While locked, pointing the mouse at them fades them so you can see and click what's behind, such as VRChat's text box (can be turned off).
+Missed something? `Shift+Alt+B` brings the last few lines back for a while.
 
 **Show what I say here too** (Speaker channel page, off by default): your own speech also appears in the subtitles and
 the chat window, original and translation together. It changes only what is shown, not what is sent.

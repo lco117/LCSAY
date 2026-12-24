@@ -2376,5 +2376,9 @@
  "鼠标指到字幕上时，字幕变淡": "Fade subtitles when the mouse points at them",
  "字幕挡住 VRChat 的打字框、菜单或别的窗口时，把鼠标移过去就能看见后面的东西，也点得到；移开或停几秒就恢复。": "When subtitles cover VRChat's text box, a menu or another window, point at them to see and click what's behind. They come back when you move away or stay still for a few seconds.",
  "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。": "Only works while the position is locked. Does nothing while you look around in a game, and is not used in VR.",
- "在你的字幕里显示一行字（只有你看得见）": "Show a line in your subtitles (only you can see it)"
+ "在你的字幕里显示一行字（只有你看得见）": "Show a line in your subtitles (only you can see it)",
+ "没有可以再看的字幕": "No recent subtitles to bring back",
+ "扬声器窗口选「屏幕字幕」时生效": "Active when the speaker window is set to screen subtitles",
+ "再看刚才的字幕热键": "Show recent subtitles hotkey",
+ "再看一眼刚才的字幕": "Show the last subtitles again"
 }

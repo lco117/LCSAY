@@ -34,11 +34,13 @@ HOTKEY_TARGETS = {
     "type_hotkey": (0xB007, "quick_input"),
     "sound_stop_hotkey": (0xB008, "sound_stop"),
     "scene_hotkey": (0xB009, "scene_next"),
+    "recall_hotkey": (0xB00A, "subtitle_recall"),
 }
 #: 用得上时才注册的热键：(什么时候用得上, 没注册时的说明)
 OPTIONAL = {
     "tts_stop_hotkey": (lambda s: s.tts_enabled, "开启同声传译后生效"),
     "scene_hotkey": (lambda s: bool(s.scenes), "存了场景后生效"),
+    "recall_hotkey": (lambda s: s.speaker_view == "subtitle", "扬声器窗口选「屏幕字幕」时生效"),
 }
 
 #: 只表示「按住修饰键」的虚拟键码（Shift / Ctrl / Alt / Win，左右各一）
@@ -282,7 +284,7 @@ class HotkeyController(QObject):
                 self.ctx.flash(tr("扬声器热键 {hk} 注册失败：{why}").format(
                     hk=spec, why=str(exc)[:60]))
             elif key in ("edit_hotkey", "tts_stop_hotkey", "tts_toggle_hotkey", "type_hotkey",
-                         "sound_stop_hotkey", "scene_hotkey"):
+                         "sound_stop_hotkey", "scene_hotkey", "recall_hotkey"):
                 self.ctx.flash(str(exc))
             else:
                 self.ctx.flash(tr("图像识别热键 {hk} 注册失败：{why}").format(

@@ -729,6 +729,7 @@ class Settings:
     #: 对方说的（或屏幕上的字）本来就是目标语言：不送去翻译，原话直接当译文显示
     skip_same_lang: bool = True
     speaker_hotkey: str = "shift+alt+r"
+    recall_hotkey: str = "shift+alt+b"    # 把刚才的字幕叫回来再看一眼，只在屏幕字幕样式时注册
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     # 实时字幕开着时（默认）这个值就是定稿静音；以前误用了麦克风那份 500 ms，
     # 嘈杂环境里话说到一半停顿就被切开。
@@ -1409,7 +1410,8 @@ class Settings:
                                 ("tts_toggle_hotkey", "shift+alt+v"),
                                 ("type_hotkey", "shift+alt+c"),
                                 ("sound_stop_hotkey", "shift+alt+z"),
-                                ("scene_hotkey", "shift+alt+s")):
+                                ("scene_hotkey", "shift+alt+s"),
+                                ("recall_hotkey", "shift+alt+b")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):

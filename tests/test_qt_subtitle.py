@@ -86,6 +86,50 @@ def test_store_shows_latest_lines_and_lets_them_expire():
     assert store.entries(False, 2, 6) == []
 
 
+def test_recalled_lines_come_back_for_a_while():
+    clock = Clock()
+    store = SubtitleStore(clock)
+    assert not store.recall()                                 # 还没有人说过话
+    for number in range(8):
+        say(store, f"line {number}", f"第 {number} 句")
+    clock.now += 60
+    assert store.entries(True, 2, 6) == []
+
+    assert store.recall()
+    back = store.entries(True, 2, 6)
+    assert [e.text for e in back] == [f"第 {n} 句" for n in range(3, 8)]
+    assert all(e.stamp for e in back)                         # 带时间，和新说的分得开
+    say(store, "new", "新的")
+    shown = store.entries(True, 2, 6)
+    assert [e.text for e in shown][-2:] == ["第 7 句", "新的"] and shown[-1].stamp == ""
+
+    clock.now += 21
+    assert store.entries(True, 2, 6) == [] and not store.recalling
+
+
+def test_recall_again_puts_them_away_and_keeps_what_is_current():
+    clock = Clock()
+    store = SubtitleStore(clock)
+    say(store, "old", "旧的")
+    clock.now += 60
+    store.entries(True, 3, 6)
+    say(store, "now", "现在")
+    assert store.recall() and len(store.entries(True, 3, 6)) == 2
+    assert store.recall()
+    assert [e.text for e in store.entries(True, 3, 6)] == ["现在"]
+
+
+def test_recall_works_after_listening_stopped():
+    clock = Clock()
+    store = SubtitleStore(clock)
+    say(store, "hello", "你好")
+    clock.now += 60
+    assert store.recall()
+    assert [e.text for e in store.entries(True, 3, 6, notes_only=True)] == ["你好"]
+    store.clear()
+    assert not store.recalling
+
+
 def test_translation_only_waits_before_falling_back_to_the_source():
     clock = Clock()
     store = SubtitleStore(clock)

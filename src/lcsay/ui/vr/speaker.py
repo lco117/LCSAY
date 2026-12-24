@@ -261,6 +261,13 @@ class VrSpeakerPanel(QObject):
         info.setdefault("ts", time.time())
         self.ctx.bridge.post(APPEND_EVENT, {"text": text, "meta": info})
 
+    def recall(self) -> bool:
+        """「再看一眼刚才的字幕」。聊天窗口样式本来就留着历史，不用叫。"""
+        if self.mode == "off" or self.board is None or not self.board.recall():
+            return False
+        self.dirty = True
+        return True
+
     def _on_event(self, name: str, payload: object) -> None:
         target = self.board.feed if self.board is not None else self.window
         if target is not None and feed_pin(target, name, payload, APPEND_EVENT,
@@ -360,8 +367,9 @@ class VrSpeakerPanel(QObject):
                                           s.subtitle_hold_s, s.subtitle_show_time,
                                           s.speaker_show_name, s.speaker_show_lang,
                                           s.subtitle_show_translation,
-                                          show_spatial=bool(s.spatial_arrow))
-                       if self.listening else [])
+                                          show_spatial=bool(s.spatial_arrow),
+                                          notes_only=not self.listening)
+                       if self.listening or self.board.recalling else [])
         if not entries and placing:             # 菜单开着：给个能指着拖的东西
             entries = [Entry(tr("扬声器通道的字幕显示在这里"))]
         if entries != self._entries:
@@ -404,7 +412,9 @@ class VrSpeakerPanel(QObject):
             self.dirty = True                   # 该缩那块画面了
         shows = self.window is not None or bool(self._entries)
         preview = self.ctx.speaker_preview and self.board is not None
-        visible = self.mode != "off" and shows and (self.listening or placing or preview)
+        recalling = self.board is not None and self.board.recalling
+        visible = self.mode != "off" and shows and (
+            self.listening or placing or preview or recalling)
         image = None
         if visible and self.dirty and self.clock() - self._drawn_at >= (
                 MOVE_REFRESH_S if moving else REFRESH_S):

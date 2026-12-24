@@ -44,6 +44,8 @@ WAIT_MAX_S = 20.0
 #: 超过这么多个「字宽」之后，每多一个多停这么多秒
 FREE_UNITS, EXTRA_PER_UNIT = 12.0, 0.15
 CALLED_HOLD = 2.0              # 叫到我的那句多停这么多倍
+#: 「再看一眼」叫回最近几句，至少停多久；字多的多停（每字宽 `EXTRA_PER_UNIT` 秒），最多停多久
+RECALL_LINES, RECALL_S, RECALL_MAX_S = 5, 6.0, 20.0
 #: 刚开始听、还没人说话时，先亮一会儿让人知道字幕在哪
 PLACEHOLDER_S = 8.0
 TICK_MS = 200
@@ -58,10 +60,14 @@ _KEYS = ("speaker_view", "speaker_pin", "speaker_preview", "speaker_show_name",
          "speaker_show_lang", "spatial_mark")
 
 
+def _units(text: str) -> float:
+    """字宽：全角字算 1，半角算半个。"""
+    return sum(1.0 if unicodedata.east_asian_width(c) in "WF" else 0.5 for c in text)
+
+
 def hold_for(text: str, base: float) -> float:
-    """这一句停几秒：基础时长，长句按字数加（最多加到三倍）。全角字算 1，半角算半个。"""
-    units = sum(1.0 if unicodedata.east_asian_width(c) in "WF" else 0.5 for c in text)
-    return base + min(base * 2, max(0.0, units - FREE_UNITS) * EXTRA_PER_UNIT)
+    """这一句停几秒：基础时长，长句按字数加（最多加到三倍）。"""
+    return base + min(base * 2, max(0.0, _units(text) - FREE_UNITS) * EXTRA_PER_UNIT)
 
 
 class SubtitleStore(QObject):
@@ -78,6 +84,8 @@ class SubtitleStore(QObject):
         self._done: dict[int, float] = {}       # 译文定下来的时刻
         self._gone: set[int] = set()            # 已经消失的，不再回来
         self._sources: set[int] = set()         # 原文行（不算没配上对、单独成行的译文）
+        self._back: dict[int, bool] = {}        # 叫回来再看的：叫的时候是不是已经消失了
+        self._back_until = 0.0
         self.feed.rowsInserted.connect(lambda _p, first, last: self._touch(first, last))
         self.feed.dataChanged.connect(lambda top, bottom, *_a: self._touch(top.row(), bottom.row()))
 
@@ -106,6 +114,23 @@ class SubtitleStore(QObject):
         waited = self._seen.get(row.uid, now) + WAIT_MAX_S
         return waited if now >= waited else None
 
+    @property
+    def recalling(self) -> bool:
+        if self._back and self.clock() >= self._back_until:
+            self._back.clear()
+        return bool(self._back)
+
+    def recall(self) -> bool:
+        """把最近几句叫回来再看一会儿；正看着时再叫一次就收起。没有可看的返回 False。"""
+        if self.recalling:
+            self._back.clear()
+            return True
+        rows = [row for row in self.feed.rows if row.kind != "error"][-RECALL_LINES:]
+        self._back = {row.uid: row.uid in self._gone for row in rows}
+        units = sum(_units(dst or src) for src, _r, dst, _d in (row.shown() for row in rows))
+        self._back_until = self.clock() + min(RECALL_MAX_S, RECALL_S + units * EXTRA_PER_UNIT)
+        return bool(rows)
+
     def entries(self, show_source: bool, lines: int, hold_s: float,
                 show_time: bool = False, show_name: bool = True,
                 show_lang: bool = False, show_translation: bool = True,
@@ -117,12 +142,17 @@ class SubtitleStore(QObject):
         原文译文都显示时，大字只留给译文：还没到就先占着那一行（`Entry.waiting`），
         没翻出来就只有小字原文。边听边翻时，半句译文后面一直挂着点，整句的到了才去掉。
         声音方位二选一：`by_place` 把字幕摆到那个方向，`show_spatial` 在字幕前面画箭头。
+        叫回来再看的（`recall`）不管过没过期都给，已经消失过的带上时间，和新说的分得开。
         """
+        if self.recalling:
+            lines = max(lines, RECALL_LINES)
         now = self.clock()
         out: list[Entry] = []
         floor = 0.0                             # 前面的句子最早什么时候走
         for row in self.feed.rows:
-            if row.kind == "error" or row.uid in self._gone or (notes_only and not row.note):
+            back = row.uid in self._back
+            if row.kind == "error" or (not back and (
+                    row.uid in self._gone or (notes_only and not row.note))):
                 continue
             src, _src_roman, dst, _roman = row.shown()
             if not show_translation:
@@ -135,7 +165,8 @@ class SubtitleStore(QObject):
                             CALLED_HOLD if row.called else 1.0))
             if now >= floor:
                 self._gone.add(row.uid)
-                continue
+                if not back:
+                    continue
             live = row.kind.startswith("live")
             waiting = False
             guess = ""                          # 实时字幕里还在猜的那段：淡色接在确定部分后面
@@ -168,7 +199,8 @@ class SubtitleStore(QObject):
                 place = (screen_place(row.pan)
                          if by_place and row.pan is not None and not row.mine else None)
                 out.append(Entry(text, extra, name, "" if row.crowd else row.speaker_color,
-                                 stamp(row.ts) if show_time else "", guess,
+                                 stamp(row.ts) if show_time or self._back.get(row.uid) else "",
+                                 guess,
                                  where if guess else "", row.uid,
                                  live or (row.draft and show_translation), waiting,
                                  spatial=mark, place=place, called=row.called))
@@ -181,6 +213,7 @@ class SubtitleStore(QObject):
         self._done.clear()
         self._gone.clear()
         self._sources.clear()
+        self._back.clear()
 
 
 def preview_entries(count: int, show_source: bool, show_time: bool, now: float = 0.0,
@@ -612,6 +645,13 @@ class SubtitleController(QObject):
                     mine=self.ctx.settings.speaker_show_mic):
             self.refresh()
 
+    def recall(self) -> bool:
+        """「再看一眼刚才的字幕」：没在听的时候也能叫。"""
+        if not self.wanted or not self.store.recall():
+            return False
+        self.refresh()
+        return True
+
     def _on_listening(self, on: bool) -> None:
         if on:
             self._since = self.clock()
@@ -622,6 +662,8 @@ class SubtitleController(QObject):
     def _on_setting(self, key: str) -> None:
         if key in ("speaker_preview", "speaker_view"):
             self._sync_panel()
+        if key == "speaker_view" and self.ctx.hotkeys is not None:
+            self.ctx.hotkeys.sync_optional("recall_hotkey")     # 聊天窗口能往上翻，用不着
         if key in _KEYS or key.startswith("subtitle_"):
             self.sync()
 

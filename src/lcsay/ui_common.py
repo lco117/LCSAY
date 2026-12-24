@@ -51,6 +51,7 @@ HOTKEY_ROWS = (
     ("type_hotkey", "打字说话热键"),
     ("sound_stop_hotkey", "停止所有音效热键"),
     ("scene_hotkey", "切换场景热键"),
+    ("recall_hotkey", "再看刚才的字幕热键"),
 )
 
 
@@ -65,6 +66,7 @@ HOTKEY_DEFAULTS = {
     "type_hotkey": "shift+alt+c",
     "sound_stop_hotkey": "shift+alt+z",
     "scene_hotkey": "shift+alt+s",
+    "recall_hotkey": "shift+alt+b",
 }
 
 

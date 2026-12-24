@@ -297,6 +297,12 @@ class LcsayQtApp:
             self.engine.clear_chatbox()
         elif name == "repeat_bubble":
             self.engine.repeat_last()
+        elif name == "subtitle_recall":
+            shown = self.subtitle.recall()
+            if self.ctx.vr is not None:
+                shown = self.ctx.vr.speaker.recall() or shown
+            if not shown:
+                self.ctx.flash(tr("没有可以再看的字幕"))
         elif name == "edit_bubble":
             self.edit_bubble()
         elif name == "quick_input":

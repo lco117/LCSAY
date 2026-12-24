@@ -2376,5 +2376,9 @@
  "鼠标指到字幕上时，字幕变淡": "Untertitel ausblenden, wenn die Maus darauf zeigt",
  "字幕挡住 VRChat 的打字框、菜单或别的窗口时，把鼠标移过去就能看见后面的东西，也点得到；移开或停几秒就恢复。": "Verdecken die Untertitel das VRChat-Eingabefeld, ein Menü oder ein anderes Fenster, zeige mit der Maus darauf: Du siehst, was dahinter liegt, und kannst es anklicken. Sie kehren zurück, sobald du die Maus wegbewegst oder ein paar Sekunden stillhältst.",
  "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。": "Wirkt nur bei gesperrter Position. Beim Umsehen im Spiel passiert nichts; in VR nicht vorhanden.",
- "在你的字幕里显示一行字（只有你看得见）": "Eine Zeile in deinen Untertiteln anzeigen (nur für dich sichtbar)"
+ "在你的字幕里显示一行字（只有你看得见）": "Eine Zeile in deinen Untertiteln anzeigen (nur für dich sichtbar)",
+ "没有可以再看的字幕": "Keine letzten Untertitel zum Anzeigen",
+ "扬声器窗口选「屏幕字幕」时生效": "Aktiv, wenn das Lautsprecherfenster auf „Bildschirm-Untertitel“ steht",
+ "再看刚才的字幕热键": "Tastenkürzel: letzte Untertitel zeigen",
+ "再看一眼刚才的字幕": "Letzte Untertitel noch einmal zeigen"
 }
