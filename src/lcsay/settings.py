@@ -670,6 +670,7 @@ class Settings:
     engine: str = ENGINE_INDEX
     #: 默认引擎连续失败时，临时改用免密钥备用引擎（mt_fallback.py）
     mt_fallback_enabled: bool = True
+    translate_context: bool = True       # 翻译时把同一声道刚说过的几句一起给大模型（mt_context.py）
     base_url: str = ENGINE_PRESETS[ENGINE_INDEX]["base_url"]
     model: str = ENGINE_PRESETS[ENGINE_INDEX]["model"]
     api_key: str = ENGINE_PRESETS[ENGINE_INDEX]["api_key"]

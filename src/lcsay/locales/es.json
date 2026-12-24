@@ -2386,5 +2386,8 @@
  "切到场景「{name}」": "Cambiar a la escena «{name}»",
  "换成浅色界面": "Cambiar al tema claro",
  "换成深色界面": "Cambiar al tema oscuro",
- "搜索设置、页面和操作": "Buscar ajustes, páginas y acciones"
+ "搜索设置、页面和操作": "Buscar ajustes, páginas y acciones",
+ "翻译时参考前几句": "Tener en cuenta las frases anteriores al traducir",
+ "把同一声道刚说过的几句一起给模型看，「它」「那个」和省掉的主语翻得更准。": "El modelo también ve lo que se acaba de decir en el mismo canal, así «eso», «ese» y los sujetos omitidos se traducen mejor.",
+ "最多带一分钟内的前 3 句和译文，都是已经发给过这个引擎的。只对大模型翻译有效：默认引擎、本地模型和 OpenAI 兼容端点。按量收费的接口会多算一点输入的费用。": "Como máximo las 3 últimas frases del último minuto con su traducción; este motor ya las había recibido. Solo para modelos de lenguaje: el motor predeterminado, el modelo local y los endpoints compatibles con OpenAI. En los servicios de pago por uso, la entrada cuesta un poco más."
 }

@@ -698,6 +698,13 @@ Choose "DeepL", "Google Translate" or "Microsoft Translator (official API)" in t
 - Microsoft: the key of an Azure Translator resource. "Region" is the location of the resource
   (for example `eastasia`); leave it empty for a global resource.
 
+### Using the last few sentences as context
+
+On by default. Up to 3 sentences said on the same channel within the past minute are shown to the model together with
+their translations, so "it", "that one" and the subjects Japanese tends to drop come out right more often. It only
+applies to language-model engines: the default engine, the local model and OpenAI-compatible endpoints. Pay-per-use
+services charge slightly more input; turn it off on the Translation service page if you don't want that.
+
 ### Keyless backup engines
 
 The engine list also has Microsoft Edge, Volcengine, Google web and Bing web, none of which

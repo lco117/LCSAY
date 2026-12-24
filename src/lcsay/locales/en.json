@@ -2386,5 +2386,8 @@
  "切到场景「{name}」": "Switch to scene “{name}”",
  "换成浅色界面": "Switch to light theme",
  "换成深色界面": "Switch to dark theme",
- "搜索设置、页面和操作": "Search settings, pages and actions"
+ "搜索设置、页面和操作": "Search settings, pages and actions",
+ "翻译时参考前几句": "Use the last few sentences as context",
+ "把同一声道刚说过的几句一起给模型看，「它」「那个」和省掉的主语翻得更准。": "The model also sees what was just said on the same channel, so “it”, “that one” and dropped subjects come out right more often.",
+ "最多带一分钟内的前 3 句和译文，都是已经发给过这个引擎的。只对大模型翻译有效：默认引擎、本地模型和 OpenAI 兼容端点。按量收费的接口会多算一点输入的费用。": "At most the last 3 sentences from the past minute with their translations, all of which this engine has already received. Only for language-model engines: the default engine, the local model and OpenAI-compatible endpoints. Pay-per-use services charge slightly more input."
 }

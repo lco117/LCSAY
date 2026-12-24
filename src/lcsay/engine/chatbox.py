@@ -173,6 +173,7 @@ class ChatboxMixin(EngineBase):
         s.timeout_s = min(float(s.timeout_s), PARTIAL_TIMEOUT_S)
         translator = self.get_translator(s, purpose="partial")
         translator.deadline = time.monotonic() + s.timeout_s
+        translator.context = self._incr.context_for(channel, s)
         result = translator.translate_window(text)
         return result[1] if result else None
 

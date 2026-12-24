@@ -30,7 +30,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from typing import Any
 
-from . import langguess, providers, request_stats
+from . import langguess, mt_context, providers, request_stats
 from .i18n import tr
 from .repetition import collapse, is_degenerate, squeeze_stutter
 from .settings import (
@@ -222,6 +222,15 @@ class LLMTranslator:
     @deadline.setter
     def deadline(self, value: float | None) -> None:
         self._reason.deadline = value
+
+    @property
+    def context(self) -> tuple[mt_context.Pair, ...]:
+        """当前线程这一句前面刚翻过的几句（原文, 译文）；空 = 单独翻。"""
+        return getattr(self._reason, "context", ())
+
+    @context.setter
+    def context(self, value: tuple[mt_context.Pair, ...]) -> None:
+        self._reason.context = tuple(value or ())
 
     # ---------- 连接复用 ----------
     @property
@@ -498,15 +507,31 @@ class LLMTranslator:
             if not pending:
                 raise value
 
-    def _sentence_call(self, system: str, user: str, penalty: float = 0.0) -> tuple[str, str]:
-        """逐句同传的一次请求，返回 (正文, finish_reason)。"""
+    def _ask(self, sentence: str) -> str:
+        return SENTENCE_TEMPLATE.format(target=self._target_name(),
+                                        sentence=squeeze_stutter(sentence))
+
+    def _with_context(self, system: str, user: str,
+                      before: tuple[mt_context.Pair, ...]) -> list[dict]:
+        """前几句写成之前的一问一答。繁体译文转回简体：提示词里一律要简体，见 `_target_name`。"""
+        messages = [{"role": "system", "content": system}]
+        for src, dst in before:
+            messages += [{"role": "user", "content": self._ask(src)},
+                         {"role": "assistant",
+                          "content": for_translated(dst, base_lang(self.cfg.target_lang))}]
+        return [*messages, {"role": "user", "content": user}]
+
+    def _sentence_call(self, system: str, user: str, penalty: float = 0.0,
+                       before: tuple[mt_context.Pair, ...] = ()) -> tuple[str, str]:
+        """逐句同传的一次请求，返回 (正文, finish_reason)。`before` 是前面刚翻过的几句。"""
         limit = min(self.cfg.max_tokens, max(160, len(user) * 6))
         if self._roomy:
             limit = max(self.cfg.max_tokens, ROOMY_TOKENS)
 
         def call() -> tuple[str, str]:
             self._reason.finish = ""
-            content = self._raw_chat(system, user, raw_user=True)
+            content = (self._chat(self._with_context(system, user, before)) if before
+                       else self._raw_chat(system, user, raw_user=True))
             return content, getattr(self._reason, "finish", "")
 
         self._reason.extra = {"max_tokens": limit}
@@ -664,17 +689,22 @@ class LLMTranslator:
             self.last_window_reason = ""
             return (sentence, local)
         system = SENTENCE_SYSTEM + self._style_suffix()
-        user = SENTENCE_TEMPLATE.format(target=self._target_name(),
-                                        sentence=squeeze_stutter(sentence))
+        user = self._ask(sentence)
         started = time.monotonic()
-        try:
-            content, finish = self._sentence_call(system, user)
-        except TranslatorError as exc:
-            self.last_window_reason = failure_kind(exc)
-            log.warning("翻译请求没成功（%s，%.1f s）：%s", self.last_window_reason,
-                        time.monotonic() - started, str(exc)[:200])
-            return None
-        dst = self._clean_text_out(content)
+        dst = finish = ""
+        for before in ((self.context, ()) if self.context else ((),)):
+            try:
+                content, finish = self._sentence_call(system, user, before=before)
+            except TranslatorError as exc:
+                self.last_window_reason = failure_kind(exc)
+                log.warning("翻译请求没成功（%s，%.1f s）：%s", self.last_window_reason,
+                            time.monotonic() - started, str(exc)[:200])
+                return None
+            dst = self._clean_text_out(content)
+            if not before or not (is_degenerate(dst, sentence)
+                                  or mt_context.copied(sentence, dst, before)):
+                break
+            log.info("带着前几句翻，结果抄了前一句或陷进复读；这一句单独再翻")
         if not dst and finish == "length" and not self._roomy:
             log.info("输出额度被思考过程用完了，放大后重试")
             self._roomy = True

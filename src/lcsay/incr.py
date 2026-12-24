@@ -32,7 +32,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
 
-from . import langguess, romanize, rules
+from . import langguess, mt_context, romanize, rules
 from .cache import TranslationCache
 from .chunking import (
     build_messages,
@@ -150,6 +150,8 @@ class IncrementalTranslator:
         self._bubble_at = 0.0
         #: 手动修正气泡期间扣住麦克风道
         self._held = threading.Event()
+        #: 各声道刚翻过的几句，翻下一句时带上（按键说话一句一个会话，所以不随 begin() 清空）
+        self._recent = mt_context.Recent()
 
     def hold(self) -> None:
         self._held.set()
@@ -590,6 +592,24 @@ class IncrementalTranslator:
             target = str(getattr(wanted, "target_lang", "") or "")
         return for_translated(text, target) if langguess.already(text, target, heard) else None
 
+    @staticmethod
+    def _context_key(channel: str, cfg) -> tuple | None:
+        """带前几句时按什么分开：声道、引擎、目标语言、风格都一样的才算。不该带的返回 None。
+
+        换了引擎就重新攒：前几句是发给上一家的，不能转手给新的这家。
+        机器翻译服务没有「上文」可带；屏幕上的字各是各的，也不带。
+        """
+        if (channel == "ocr" or getattr(cfg, "engine", "") in SERVICE_ENGINES
+                or not getattr(cfg, "translate_context", True)):
+            return None
+        return (_lane(channel), *(str(getattr(cfg, name, "") or "") for name in (
+            "engine", "base_url", "model", "target_lang", "active_style")))
+
+    def context_for(self, channel: str, cfg) -> tuple[mt_context.Pair, ...]:
+        """正在说的半句前面刚翻过的几句。"""
+        key = self._context_key(channel, cfg)
+        return () if key is None else self._recent.before(key)
+
     def _translate(self, item: _Item, variant=None):
         variant = variant or self._variant_for(item.channel)
         wanted = self._settings() if variant is None else variant
@@ -600,8 +620,11 @@ class IncrementalTranslator:
                 self.stats["same_lang"] = int(self.stats.get("same_lang", 0)) + 1
             return (same, item.src, dict(item.meta or {}, translate_ms=0))
         style = str(getattr(wanted, "active_style", "") or "")
+        context, mark = self._context_key(item.channel, wanted), (self._epoch, item.seq)
         cached = self._cache.get(item.src, target, style)
         if cached is not None:
+            if context is not None:
+                self._recent.add(context, mark, item.src, cached)
             metrics = dict(item.meta or {})
             metrics["translate_ms"] = 0
             metrics["cached"] = True
@@ -626,6 +649,8 @@ class IncrementalTranslator:
         deadline = time.monotonic() + budget
         try:
             translator.deadline = deadline
+            translator.context = (() if context is None
+                                  else self._recent.before(context, mark))
         except Exception:  # noqa: BLE001
             pass
 
@@ -676,6 +701,8 @@ class IncrementalTranslator:
             metrics["translate_ms"] = round(ms)
             if note != "repeat":              # 压短过的复读结果不留着复用
                 self._cache.put(item.src, target, dst, style)
+            if not note and context is not None:
+                self._recent.add(context, mark, src, dst)
             return (dst, src, metrics)
         return None
 
