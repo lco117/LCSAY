@@ -234,11 +234,13 @@ class Factory:
     def __init__(self):
         self.made: list[FakeWs] = []
         self.fail = False
+        self.mute = False                               # 之后新开的连接：能连上，但发不出音频
 
     def __call__(self, _url, _headers):
         if self.fail:
             raise ConnectionError("down")
         self.made.append(FakeWs())
+        self.made[-1].fail_binary = self.mute
         return self.made[-1]
 
 
@@ -339,19 +341,33 @@ def test_old_warm_connection_is_recycled(monkeypatch):
     assert factory.made[-2].closed
 
 
-def test_send_and_end_failures():
+def test_send_failure_moves_to_a_new_connection_quietly():
     factory = Factory()
     stream = make_stream(factory)
     stream._on_chunk(LOUD)
     factory.made[0].fail_binary = True
     stream._on_chunk(LOUD)
+    assert stream.errors_seen == [] and stream.resumed == 1
+    assert stream._in_turn and factory.made[0].closed and len(factory.made) == 2
+    sent = b"".join(item for item in factory.made[1].sent if isinstance(item, bytes))
+    assert len(sent) >= 2 * LOUD.size * 2                # 断线前后的两块都补过去了
+
+
+def test_send_and_end_failures():
+    factory = Factory()
+    stream = make_stream(factory)
+    stream._on_chunk(LOUD)
+    factory.made[0].fail_binary = factory.mute = True    # 换了新连接也发不出去：这才报错
+    stream._on_chunk(LOUD)
     assert "发送音频失败" in stream.errors_seen[0]
+    assert stream._conn is None and not stream._in_turn
     stream._send(LOUD)                                   # 没有连接：什么都不做
     stream._end_turn()
 
+    factory.mute = False
     stream = make_stream(factory)
     stream._on_chunk(LOUD)
-    factory.made[-1].fail_binary = True
+    factory.made[-1].fail_binary = factory.mute = True
     stream._end_turn()
     assert "收尾失败" in stream.errors_seen[0]
 
@@ -373,6 +389,11 @@ def test_pump_events_continue_and_finish():
     assert partials[-1] == ("你好", "啊") and stream.finals == ["你好啊"]
     assert stream._in_turn and stream.passes == 2        # 人还在说：接着开下一轮
     ws.fail_binary = True
+    ws.inbox.append(text_message("turn.end", {}))
+    stream._pump(0.0)
+    assert stream.errors_seen == [] and stream._in_turn and stream.resumed == 1     # 换新连接接着认
+    ws = factory.made[-1]
+    ws.fail_binary = factory.mute = True
     ws.inbox.append(text_message("turn.end", {}))
     stream._pump(0.0)
     assert "续开识别失败" in stream.errors_seen[0]

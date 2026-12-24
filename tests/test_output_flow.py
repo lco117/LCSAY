@@ -63,7 +63,7 @@ def test_request_timeout_never_exceeds_what_is_left_of_the_deadline(monkeypatch)
     seen: list[float] = []
 
     def post(url, **kw):
-        seen.append(kw["timeout"])
+        seen.append(max(kw["timeout"].as_dict().values()))        # 连接、收、发各有各的时限
         raise TranslatorError("stop")
 
     monkeypatch.setattr(translator._http, "post", post)
