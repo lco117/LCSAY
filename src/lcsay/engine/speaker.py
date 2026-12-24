@@ -13,6 +13,7 @@ import numpy as np
 from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
+from ..spatial import SpatialInfo
 from ..vad import BLOCK_SAMPLES, SharedVad, SileroVadModel, VadReader, default_model_path
 from ..vision_name import DETECT_SIDE, GAME, PLAYERS
 from ..voice_split import Voice, clearly_two, split_voices
@@ -323,7 +324,8 @@ class SpeakerMixin(EngineBase):
         extra = self._record("speaker", text, audio) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
-        self._emit_final_spatial(extra, pan, end)
+        self._emit_final_spatial(self._take_spatial(pan, end),
+                                 int(extra.get("meta", {}).get("line", 0) or 0), text)
         if self.settings().spatial_read_name:
             self._names.finish(int(extra.get("meta", {}).get("line", 0) or 0), text, pan, more)
         if self._live_speaker is not None and not more:     # 放在定稿之后：新猜的人名要落在下一行
@@ -354,9 +356,9 @@ class SpeakerMixin(EngineBase):
         voices = split_voices(stereo) if stereo is not None else []
         return voices if self._crowd or clearly_two(voices) else []
 
-    def _emit_final_spatial(self, extra: dict, pan: float | None = None,
-                            end: int | None = None) -> None:
-        """一句定稿：把说完那会儿的方位发给字幕，并让下一句重新量。"""
+    def _take_spatial(self, pan: float | None = None,
+                      end: int | None = None) -> SpatialInfo | None:
+        """一句说完：取出说完那会儿的方位，并让下一句重新量。没量到返回 None。"""
         s = self.settings()
         info = self._spatial.take(float(getattr(s, "spatial_near_db", -32)),
                                   float(getattr(s, "spatial_far_db", -46)))
@@ -365,12 +367,16 @@ class SpeakerMixin(EngineBase):
         place = pan if pan is not None else shown
         if place is not None:
             info = self._spatial_last = replace(info or self._spatial_last, pan=place)
+        return info
+
+    def _emit_final_spatial(self, info: SpatialInfo | None, line: int, src: str) -> None:
+        """把说完那会儿的方位发给字幕。没记会话历史就没有句号，靠原文找到那一句。"""
+        s = self.settings()
         if info is None or not (s.spatial_mark or s.spatial_arrow):
             return
         self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
                                       "db": round(info.level_db, 1),
-                                      "line": int(extra.get("meta", {}).get("line", 0) or 0),
-                                      "final": True})
+                                      "line": line, "src": src, "final": True})
 
     def _name_program(self) -> str:
         """看哪个程序的画面：听整个系统、或者选的程序里有 VRChat 时看 VRChat；只听一个播放器
