@@ -37,6 +37,10 @@ GATE_TIP = (
 )
 LANG_TIP = "左边是对方说的语言，选「自动」时由识别模型判断；右边是要翻成的语言，通常和麦克风那边相反。"  # noqa: E501
 PARTIAL_TIP = "没说完的话也会先送去翻译，翻译请求会变多。用按量收费的翻译接口时，在意费用可以关掉。"
+SAME_TIP = (
+    "识别出来的话已经是目标语言时，不再送去翻译，原话直接显示。",
+    "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。",  # noqa: E501
+)
 WINDOW_TIP = "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。"  # noqa: E501
 FOLLOW_TIP = "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。"  # noqa: E501
 FAR_TIP = "声音比这个数还小，就当成离得远：开着上面的开关时不识别，VR 字幕的方位箭头会加括号。数值越接近 0，被当成远的声音越多。"  # noqa: E501
@@ -172,6 +176,7 @@ class SpeakerPage(Page):
         form.add_row("源语言 → 目标语言", hbox(source, QLabel("→"), target, -1), tip=LANG_TIP)
         form.check("speaker_partial_translate", "边听边翻：对方话没说完先出译文",
                    on_change=lambda _on: self.speaker.restart(), tip=PARTIAL_TIP)
+        form.check("skip_same_lang", "本来就是目标语言的话不翻译，直接显示原话", tip=SAME_TIP)
 
     # ---------- 音量阈值 ----------
     def _show_gate_db(self, db: int) -> None:

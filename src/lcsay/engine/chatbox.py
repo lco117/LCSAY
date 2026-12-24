@@ -138,13 +138,29 @@ class ChatboxMixin(EngineBase):
     # ---------- 边说边翻 ----------
     def offer_partial(self, channel: str, stable: str, tentative: str) -> None:
         s = self.settings()
+        on = s.speaker_partial_translate if channel == "speaker" else s.partial_translate
+        if on and channel == "speaker" and self._show_as_is(channel, stable, tentative):
+            return
         if s.engine == ENGINE_VOLC and (channel != "mic" or s.translate_enabled):
             self.get_translator(self._incr._variant_for(channel) or s).preconnect()
         if s.engine == ENGINE_LOCAL and not self._local_ready.is_set():
             return                                  # 半句不值得排队等模型
-        on = s.speaker_partial_translate if channel == "speaker" else s.partial_translate
         if on and (channel != "mic" or s.translate_enabled):
             self._partial.offer(channel, stable, tentative)
+
+    def _show_as_is(self, channel: str, stable: str, tentative: str) -> bool:
+        """正在说的本来就是我的语言：不用翻，定下来几个字就当译文显示几个字。"""
+        said = stable.strip()
+        if not said:
+            return False
+        heard = getattr(self._speaker_rolling, "heard_lang", None)
+        lang = heard((stable + tentative).strip()) if heard is not None else ""
+        same = self._incr.as_is(channel, said, lang)
+        if same is None:
+            return False
+        self._partial.finish(channel)               # 前几个字听成了外语、已经送去翻的，作废
+        self._on_partial_translation(channel, said, same)
+        return True
 
     def finish_partial(self, channel: str) -> None:
         self._partial.finish(channel)

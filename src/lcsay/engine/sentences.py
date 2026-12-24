@@ -53,6 +53,9 @@ class SentenceMixin(EngineBase):
         per_sentence = infer_ms / max(1, len(sentences))
         extra = self._record(channel, text, getattr(job, "pcm", None))
         line = extra.get("meta", {}).get("line", 0)
+        spoken_lang = getattr(result, "language", None)
+        if channel != "mic" and isinstance(spoken_lang, str) and spoken_lang:
+            extra = {"meta": dict(extra.get("meta") or {}, heard=spoken_lang)}
         heard = getattr(job, "meta", None) or {}        # 切句时收好的方位和名牌
         for sentence in sentences:
             if channel == "speaker":

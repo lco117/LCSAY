@@ -86,7 +86,8 @@ class SpeakerMixin(EngineBase):
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms, getattr(r, "final_pan", None),
-                getattr(r, "final_more", False), getattr(r, "final_end", None))
+                getattr(r, "final_more", False), getattr(r, "final_end", None),
+                getattr(r, "final_lang", ""))
             rolling.on_empty = self._names.drop     # 笑了几声没出字：看到的名牌不算到下一句
             if hasattr(rolling, "on_error"):
                 rolling.on_error = lambda message: self.emit(
@@ -336,14 +337,15 @@ class SpeakerMixin(EngineBase):
 
     def _on_speaker_final(self, text: str, audio: np.ndarray | None = None,
                           infer_ms: float = 0.0, pan: float | None = None,
-                          more: bool = False, end: int | None = None) -> None:
+                          more: bool = False, end: int | None = None,
+                          heard: str = "") -> None:
         """一句定稿：先让窗口收掉实时行，再把这一句投进翻译通道。
 
         投递走 `feed_sentence(channel="speaker")` —— 和麦克风那条完全同一条路
         （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
 
         `pan`：几个人同时说话、按方向分开识别时，这一句在哪边；`more`：另一个人的那句还在后面。
-        `end`：这一句到第几个采样点为止。
+        `end`：这一句到第几个采样点为止；`heard`：识别模型说这句是什么语言。
         """
         self.finish_partial("speaker")
         text = self._recognized((text or "").strip(), "speaker")
@@ -364,7 +366,10 @@ class SpeakerMixin(EngineBase):
         stt_ms = float(infer_ms or 0.0)
         self.emit("asr", {"text": text, "channel": "speaker", "audio_s": 0.0,
                           "infer_ms": round(stt_ms)})
-        self.feed_sentence(text, stt_ms or None, channel="speaker", **extra)
+        meta = dict(extra.get("meta") or {})
+        if heard:
+            meta["heard"] = heard
+        self.feed_sentence(text, stt_ms or None, channel="speaker", meta=meta)
 
     def _split_crowd(self, audio: np.ndarray) -> list[Voice]:
         """这一句里有几个人叠着说，就按方向分开。

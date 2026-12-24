@@ -43,6 +43,7 @@ from .chunking import (
     strip_tail_period,
 )
 from .settings import SERVICE_ENGINES
+from .zhconv import for_translated
 
 log = logging.getLogger("incr")
 
@@ -575,10 +576,29 @@ class IncrementalTranslator:
             changed.output_style = ""
         return changed
 
+    def as_is(self, channel: str, text: str, heard: str = "",
+              target: str | None = None) -> str | None:
+        """对方说的、屏幕上的字本来就是目标语言：不用翻译，返回可以直接显示的那份（只整理简繁）。
+
+        要翻译的返回 None。中文再「翻译」成中文只会换几个字、多等一会儿，还白发一次请求；
+        真实历史里扬声器通道有六成是这种句子。我自己说的话不走这里：气泡是给对方看的。
+        """
+        if _lane(channel) == "mic" or not getattr(self._settings(), "skip_same_lang", True):
+            return None
+        if target is None:
+            wanted = self._variant_for(channel) or self._settings()
+            target = str(getattr(wanted, "target_lang", "") or "")
+        return for_translated(text, target) if langguess.already(text, target, heard) else None
+
     def _translate(self, item: _Item, variant=None):
         variant = variant or self._variant_for(item.channel)
         wanted = self._settings() if variant is None else variant
         target = str(getattr(wanted, "target_lang", "") or "")   # 缓存键要用
+        same = self.as_is(item.channel, item.src, str((item.meta or {}).get("heard") or ""), target)
+        if same is not None:
+            with self._lock:
+                self.stats["same_lang"] = int(self.stats.get("same_lang", 0)) + 1
+            return (same, item.src, dict(item.meta or {}, translate_ms=0))
         style = str(getattr(wanted, "active_style", "") or "")
         cached = self._cache.get(item.src, target, style)
         if cached is not None:

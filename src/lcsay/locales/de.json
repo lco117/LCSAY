@@ -2364,5 +2364,8 @@
  "图像识别模型还没下好，暂时认不出名牌": "Das Bilderkennungsmodell ist noch nicht heruntergeladen, Namensschilder können noch nicht gelesen werden",
  "世界名和房间人数要先在「会话历史」的「记录设置」里打开房间名单。": "Weltname und Spielerzahl brauchen die Raumliste (Verlauf → Aufzeichnung).",
  "VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。第一次打开时自动下载约 30 MB 的图像识别模型（和「屏幕翻译」共用），还要开着房间名单；VRChat 窗口可以被别的窗口挡住，但不能最小化。截图不保存、不上传。": "VRChat lässt den Rand des Namensschilds leuchten, wenn jemand spricht. Während jemand spricht, wird ab und zu das VRChat-Fenster angesehen und das leuchtende Namensschild gelesen. Ein Name erscheint nur, wenn er zur Raumliste aus dem VRChat-Log passt; im Zweifel bleibt er weg. Wird nur ein Videoplayer wie VLC oder PotPlayer abgehört, wird dessen Fenster angesehen; bei jedem anderen einzelnen Programm keines. Beim ersten Einschalten wird ein Bilderkennungsmodell (etwa 30 MB, gemeinsam mit der Bildübersetzung) automatisch heruntergeladen. Lass die Raumliste an; das VRChat-Fenster darf von anderen Fenstern verdeckt, aber nicht minimiert sein. Aufnahmen werden weder gespeichert noch hochgeladen.",
- "不过滤": "Kein Filter"
+ "不过滤": "Kein Filter",
+ "本来就是目标语言的话不翻译，直接显示原话": "Was schon in der Zielsprache ist, nicht übersetzen, sondern direkt zeigen",
+ "识别出来的话已经是目标语言时，不再送去翻译，原话直接显示。": "Ist das Erkannte bereits in der Zielsprache, wird es nicht zum Übersetzen geschickt, sondern sofort angezeigt.",
+ "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。": "Früher wurde etwa Chinesisch noch einmal ins Chinesische „übersetzt“: ein paar Wörter anders, dafür länger gewartet. Ist die Sprache unklar oder mischt ein Satz mehrere Sprachen, wird wie bisher übersetzt. Der Schalter gilt auch für die Bildschirmübersetzung und für in VR markierten Text."
 }

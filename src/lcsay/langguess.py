@@ -65,3 +65,89 @@ def matches(text: str, lang: str) -> bool:
             return plain / latin >= 0.98
         return True
     return False
+
+
+# ---------------------------------------------------------------------------
+# 「这句话确实就是我的语言，不用翻译」：宁可多翻一次，也不能把外语当成自己的话放过去
+# ---------------------------------------------------------------------------
+#: 只有粤语口语才这么写；普通话听众看不懂，仍然要翻
+_CANTONESE = ("嘅", "咗", "唔", "冇", "哋", "啲", "嗰", "喺", "嚟", "佢", "咁", "嘢",
+              "點解", "点解", "係咪", "乜嘢", "邊度", "边度")
+#: 日语汉字里中文不用的字形：整句没有假名时靠它们认出来
+_JAPANESE_ONLY = frozenset(
+    "気円図対応沢渋駅楽歳総観検験変続読売写実発転帰団戦拠歩毎黒竜桜匂込働峠辻畑")
+#: 中文里到处都是、日语汉字词里几乎没有的字。没有语言标记时要见到它们才敢说是中文：
+#: 「設定」「開始」这种纯汉字的日文菜单，光看字形和中文分不开
+_CHINESE_MARKS = frozenset("我你您这這那吗嗎呢们們吧啊呀很说說没沒让讓给給还還嘛哪谁誰她它")
+#: 英语里最常见的虚词。拉丁字母的语言靠字形分不开，只能看词
+_ENGLISH = (
+    "the a an and or but if so to of in on at for with from is are was were am be been it its "
+    "it's i i'm you your you're he she we they them his her my me our this that that's these "
+    "there here what who where when why how do does did don't can can't will would could should "
+    "have has had not no yes yeah ok okay just like know think get got go going want about all "
+    "out up")
+_ENGLISH_WORDS = frozenset(_ENGLISH.split())
+#: 几个汉字顶一个外文单词的分量：中文里夹着的 GitHub、issue 按词算，不按字母算
+_HAN_PER_WORD = 1.5
+
+
+def _words(text: str) -> list[str]:
+    """文字里的拉丁字母单词（小写，撇号算在词里）。"""
+    out: list[str] = []
+    word = ""
+    for ch in (text or "").lower().replace("’", "'"):
+        if (ch.isalpha() and _script(ch) == "latin") or (ch == "'" and word):
+            word += ch
+        elif word:
+            out.append(word.strip("'"))
+            word = ""
+    if word:
+        out.append(word.strip("'"))
+    return [w for w in out if w]
+
+
+def already(text: str, lang: str, heard: str = "") -> bool:
+    """`text` 是不是已经是 `lang`，可以原样给人看、不用翻译。
+
+    `heard`：识别模型说这句是什么语言（zh / yue / ja / en …），没有就是空串。它和字形
+    两边都对得上才算；没有它时，中日韩看字形，英语看虚词，其它拿不准的一律当「要翻」。
+    """
+    base = (lang or "").split("-")[0].lower()
+    tag = (heard or "").split("-")[0].lower()
+    if tag and tag != base:
+        return False
+    counts = script_counts(text)
+    if not counts:
+        return False
+    foreign = len(_words(text))
+    kana, han, hangul = counts.get("kana", 0), counts.get("han", 0), counts.get("hangul", 0)
+    if base == "zh":
+        if kana or hangul or counts.get("cyrillic") or not han:
+            return False
+        if any(mark in text for mark in _CANTONESE):
+            return False
+        if not tag and (any(ch in _JAPANESE_ONLY for ch in text)
+                        or not any(ch in _CHINESE_MARKS for ch in text)):
+            return False
+        own = han / _HAN_PER_WORD
+    elif base == "ja":
+        if hangul or counts.get("cyrillic") or not (kana or (tag and han)):
+            return False
+        own = (kana + han) / _HAN_PER_WORD
+    elif base == "ko":
+        if kana or counts.get("cyrillic") or not hangul:
+            return False
+        own = (hangul + han) / _HAN_PER_WORD
+    elif base in _LATIN_FAMILY:
+        if not matches(text, lang):
+            return False
+        if tag:
+            return True
+        words = _words(text)
+        known = sum(1 for word in words if word in _ENGLISH_WORDS)
+        return base == "en" and len(words) >= 3 and known / len(words) >= 0.4
+    elif base in _CYRILLIC_FAMILY:
+        return bool(tag) and matches(text, lang)
+    else:
+        return False
+    return own / (own + foreign) >= DOMINANT

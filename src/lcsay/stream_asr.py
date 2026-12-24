@@ -59,6 +59,8 @@ LOST_GROWTH = 1.25
 RESCUE_TRIES = 3
 #: 切开时，后半句的开头和切开前的预览至少有这么长一段相同，才算认出来过（算法同上）
 SHARED_MIN_WEIGHT = 2.0
+#: 记最近这么多份识别结果各是什么语言：一句话切成几半、加上预览，也到不了这么多
+HEARD_KEEP = 24
 #: 比说话声低这么多就算安静
 SILENCE_BELOW_DB = 30.0
 #: 两段字有这么大比例对得上，就算说的是同一句（唱歌时每遍认出来的都不太一样，不能太严）
@@ -214,6 +216,8 @@ class RollingStreamASR:
         #: 可选：(定稿的音频) → 按方向分开的两个人；没有人抢话时返回空表
         self.split: Callable[[np.ndarray], list[Voice]] | None = None
         self.final_pan: float | None = None     # 分开识别的这一句在哪边；没分开是 None
+        self.final_lang = ""                    # 识别模型说这一句是什么语言（zh / en …），没说是空
+        self._heard: dict[str, str] = {}        # 最近几次识别结果各是什么语言
         #: 定稿的这一句到第几个采样点为止（从开始听算起，和 `fed` 同一把尺）
         self.final_end = 0
         self.fed = 0                            # 一共喂进来多少采样点（含来不及处理丢掉的）
@@ -547,9 +551,10 @@ class RollingStreamASR:
                 if got is None:
                     self.skipped += 1
                     return None
-                text = (got.text or "").strip()
             else:
-                text = (self._asr.transcribe(window).text or "").strip()
+                got = self._asr.transcribe(window)
+            text = (got.text or "").strip()
+            self._note_lang(text, getattr(got, "language", None))
         except Exception:  # noqa: BLE001
             return None
         self.last_infer_ms = (time.time() - t0) * 1000.0
@@ -558,6 +563,16 @@ class RollingStreamASR:
         self.infer_total += self.last_infer_ms / 1000.0
         self.passes += 1
         return text
+
+    def _note_lang(self, text: str, language: object) -> None:
+        """记下这份结果是什么语言。定稿可能是前几次里的某一次、也可能切成了几半，按文字找回来。"""
+        if text and isinstance(language, str) and language:
+            if len(self._heard) >= HEARD_KEEP:
+                self._heard.pop(next(iter(self._heard)))
+            self._heard[text] = language
+
+    def heard_lang(self, text: str) -> str:
+        return self._heard.get(text.strip(), "")
 
     def _show(self, text: str) -> None:
         stable = longest_common_prefix(self._prev, text) if self._prev else ""
@@ -849,6 +864,7 @@ class RollingStreamASR:
                 if index and self.on_partial is not None:
                     self.on_partial("", part)       # 第二句在窗口里要先有自己的一行
                 self.final_audio, self.final_pan = audio, pan
+                self.final_lang = self.heard_lang(part)
                 # 同时说的两句一起结束；前后说的，前一句到后一句开头为止
                 later = 0 if pan is not None else sum(one.size for _t, one, _p in parts[index + 1:])
                 self.final_end = end - later

@@ -726,6 +726,8 @@ class Settings:
     speaker_source_lang: str = "auto"
     speaker_target_lang: str = "zh"
     speaker_partial_translate: bool = True    # 边听边翻：和麦克风的「边说边翻」各管各的
+    #: 对方说的（或屏幕上的字）本来就是目标语言：不送去翻译，原话直接当译文显示
+    skip_same_lang: bool = True
     speaker_hotkey: str = "shift+alt+r"
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     # 实时字幕开着时（默认）这个值就是定稿静音；以前误用了麦克风那份 500 ms，
