@@ -15,6 +15,7 @@ from lcsay.vision_name import (
     LitReader,
     NameWatch,
     Tag,
+    cut_name,
     glow_mask,
     lit_boxes,
     pan_to_x,
@@ -38,6 +39,28 @@ def test_similarity_is_strict_about_short_and_partial_names():
     assert similarity("小明", "小红") == 0.0
     assert similarity("小明", "小明") == 1.0
     assert similarity("★", "★") == 1.0
+
+
+def test_a_half_hidden_name_counts_only_when_it_fits_one_person():
+    roster = ["Homora Chan", "donking", "Bobby Fox"]
+    assert cut_name("a Chan", roster) == "Homora Chan" and cut_name("donk", roster) == "donking"
+    assert cut_name("donk", ["d0nking"]) == "d0nking"
+    assert cut_name("don", roster) == "" and cut_name("orac", roster) == ""      # 太短；不在头尾
+    assert cut_name("a Chan", [*roster, "Sakura Chan"]) == ""                    # 两个人都对得上
+    assert score_names([Tag(0.5, "a Chan")], roster, 0.5)["Homora Chan"] > 0.4
+    both = [Tag(0.5, "Bobby Fox"), Tag(0.5, "donk")]                # 名字下面的状态文字
+    assert set(score_names(both, roster, 0.5)) == {"Bobby Fox"}
+
+
+def test_a_blue_sky_does_not_push_the_real_tag_out():
+    frame = _frame((1300, 0, CYAN))
+    rng = np.random.default_rng(1)
+    for x in (100, 400, 700, 1000):                     # 声音方向附近全是白云围出来的块
+        frame[500:600, x:x + 280] = CYAN
+        cloud = rng.random((12, 35)) < 0.62
+        frame[504:600, x:x + 280][np.kron(cloud, np.ones((8, 8), bool))] = 250
+    lit = LitReader(lambda: 0.0)
+    assert [tag.text for tag in lit.read(_Reader("Alice"), frame, 0.4)] == ["Alice"]
 
 
 def test_position_picks_between_people():
@@ -320,6 +343,48 @@ def test_a_name_guessed_by_voice_is_taken_back_when_the_voice_changes():
     count = len(out)
     watch.voice(0)
     assert len(out) == count
+
+
+def test_short_lines_are_looked_at_even_after_a_voice_is_trusted():
+    """以前认准过一个声音后，每句都先等声纹 1.6 秒：短句说完了还没看。"""
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+    watch.voice(0)
+    plates[0] = (1100, 1, CYAN)
+    say(0.2, 0.7)
+    watch.finish(3, "短")
+    assert out[-1] == {"name": "Bobby", "line": 3, "src": "短", "final": True}
+
+
+def test_a_long_line_does_not_make_the_next_one_wait_and_the_interval_is_adjustable():
+    def looks(every):
+        watch, say, _out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+        watch._every = lambda: every
+        say(0.0, 1.5)                               # 看过三张以上，这一句里看得稀了
+        watch.finish(1, "长")
+        before = watch.looks
+        say(0.0, 1.0)
+        return before, watch.looks - before
+
+    assert looks(0.4)[1] >= 1
+    assert looks(0.2)[0] >= looks(0.4)[0] > looks(1.5)[0]
+
+
+def test_the_history_hears_the_name_and_how_it_was_found():
+    told = []
+    watch, say, _out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    watch._named = lambda *got: told.append(got)
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+    watch.voice(5)
+    watch.finish(3, "没看画面")
+    assert told == [(1, "Alice", True), (2, "Alice", True), (3, "Alice", False)]
 
 
 def test_a_guess_always_gets_a_final_answer():

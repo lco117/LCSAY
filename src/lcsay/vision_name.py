@@ -64,17 +64,18 @@ KEEP_S, SAME_LOOK = 8.0, 0.8
 RING_COVER = 0.6
 #: 名字相似度下限（OCR 会读错字）
 MIN_MATCH = 0.7
+#: 亮框中间这块地方，亮点最多占这么多才像边框（叠着两块牌子时会高一点）
+HOLLOW = 0.12
 #: 有人亮着的那些图里平均至少拿到这么多分，并且是第二名的这么多倍才认；
 #: 有人亮着的图还要占到看过的这么大比例，免得别人咳一声就算他说的
 MIN_SCORE, MARGIN, MIN_SEEN = 0.4, 1.4, 0.3
 #: 开口这么久后截第一张；之后至少隔这么久，识别慢的机器隔得更久；一句最多截几张
-FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.4, 4.0, 8
-#: 一句里看过这么多张以后，隔这么久才再看一张
-SETTLED_SHOTS, SETTLED_S = 3, 2.0
+#: （隔多久用户可以调，见 `spatial_name_every_s`；`REST` 是歇的时间至少是看一眼的几倍）
+FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.4, 4.0, 12
+#: 一句里看过这么多张以后，隔平时的这么多倍才再看一张
+SETTLED_SHOTS, SETTLED_TIMES = 3, 5.0
 #: 声纹和名字对上过这么多句，才信「这个声音就是这个人」；信了以后隔这么久才核对一眼
 TRUST_LINES, RECHECK_S = 2, 20.0
-#: 有信得过的声音时，先等声纹认这么久（它要听满 1.2 秒），认出来就不用看画面
-WAIT_VOICE_S = 1.6
 #: 安静这么久后看一眼，有人亮着就再等这么久看第二眼：两眼都亮的是开着麦有杂音，记他这么久。
 #: 只看一眼不行，话说到一半停一下，牌子还没灭
 QUIET_S, NOISY_S = 0.8, 30.0
@@ -127,11 +128,28 @@ def similarity(seen: str, name: str) -> float:
     return ratio
 
 
+def cut_name(seen: str, roster: Sequence[str]) -> str:
+    """名牌被挡住、出了画面，只读到名字的开头或结尾：名单里只有一个人对得上才算他。"""
+    def plain(text: str) -> str:
+        return _norm(text).replace("0", "o")    # 识别分不清 0 和 O
+
+    part = plain(seen)
+    need = 4 if part.isascii() else 2
+    if len(part) < need:
+        return ""
+    fits = [name for name in roster
+            if (whole := plain(name)).startswith(part) or whole.endswith(part)]
+    # 占不到四成的不算：「chan」「the」这类词太常见
+    return fits[0] if len(fits) == 1 and len(part) >= 0.4 * len(_norm(fits[0])) else ""
+
+
 def score_names(tags: Sequence[Tag], roster: Sequence[str], want_x: float | None,
                 noisy: Collection[str] = ()) -> dict[str, float]:
     """这一张图里，名单上的人各得几分：名字越像、离声音方向越近越高。
     `noisy` 里的人不说话时牌子也亮着，方向要对得更准。`want_x` 为空表示不管方向。"""
     out: dict[str, float] = {}
+    whole = any(similarity(piece, name) >= MIN_MATCH for tag in tags
+                for piece in (tag.text, *tag.text.split()) for name in roster)
     alone = max((tag.x for tag in tags), default=0.0) - min((tag.x for tag in tags),
                                                             default=0.0) < SAME_PLATE
     for tag in tags:
@@ -144,6 +162,11 @@ def score_names(tags: Sequence[Tag], roster: Sequence[str], want_x: float | None
         rated = [(max(similarity(p, name) for p in pieces), name) for name in roster]
         best = max(rated, default=(0.0, ""))
         if best[0] < MIN_MATCH:
+            # 有别的字对得上整个名字时不猜：这块可能是名字下面的状态文字
+            name = "" if whole else cut_name(tag.text, roster)
+            if name:
+                got = MIN_MATCH * (exact if name in noisy else near)
+                out[name] = max(out.get(name, 0.0), got)
             continue
         for like, name in rated:                # 一块文字像两个人的名字（一字之差）就都给分
             if like >= MIN_MATCH and like >= best[0] - 0.05:
@@ -195,6 +218,13 @@ def lit_boxes(mask: np.ndarray) -> list[Box]:
     return out
 
 
+def is_hollow(mask: np.ndarray, box: Box) -> bool:
+    """中间是空的，像一圈边框；蓝天白云也会围出块来，但中间到处是亮点。"""
+    third, side = box.height // 3, box.width // 6
+    middle = mask[box.top + third:box.bottom - third, box.left + side:box.right - side]
+    return not middle.size or float(middle.mean()) <= HOLLOW
+
+
 def look_of(crop: np.ndarray, wide: int = 96, high: int = 24) -> np.ndarray:
     """牌子的样子：缩成小灰度图，去掉整体明暗；两块的点积就是有多像（1 = 一样）。"""
     gray = crop.min(axis=2).astype(np.float32)      # 字是白的，边框是彩色的：取最暗的通道只留字
@@ -230,8 +260,9 @@ class LitReader:
     def read(self, engine: Any, frame: np.ndarray, want_x: float = 0.5) -> list[Tag]:
         mask, width, now = glow_mask(frame), frame.shape[1], self._clock()
         self._seen = [item for item in self._seen if now - item[0] < KEEP_S]
-        boxes = sorted(lit_boxes(mask), key=lambda b: abs((b.left + b.right) / 2 * SHRINK / width
-                                                          - want_x))
+        # 像边框的先读，再按离声音方向的远近：一片天空会冒出好几块假的，别把真名牌挤掉
+        boxes = sorted(lit_boxes(mask), key=lambda b: (
+            not is_hollow(mask, b), abs((b.left + b.right) / 2 * SHRINK / width - want_x)))
         self.rings = len(boxes)
         out: list[Tag] = []
         for box in boxes[:MAX_RINGS]:
@@ -354,9 +385,13 @@ class NameWatch:
                  emit: Callable[[str, dict], None],
                  grab: Callable[[], np.ndarray | None],
                  clock: Callable[[], float] = time.monotonic,
-                 release: Callable[[], None] | None = None) -> None:
+                 release: Callable[[], None] | None = None,
+                 every: Callable[[], float] = lambda: EVERY_S,
+                 named: Callable[[int, str, bool], None] | None = None) -> None:
+        """`every`：隔几秒看一次。`named`：一句认出来了（句号, 名字, 是不是从画面上看到的）。"""
         self._engine, self._roster, self._emit = engine, roster, emit
         self._grab, self._clock, self._release = grab, clock, release
+        self._every, self._named = every, named or (lambda _line, _name, _seen: None)
         self._looking = threading.Lock()        # 画面是共用的一块内存，同时只能有一个人在看
         self._free_due = False                  # 不听了：等手上那一眼看完就放掉画面
         self._reader = LitReader(clock)
@@ -429,11 +464,9 @@ class NameWatch:
     def _first_wait(self, sentence: _Sentence, now: float) -> float:
         """这一句开口多久以后才看画面。声音认得、最近又核对过的，不用看。"""
         voice = self._trusted(sentence.person)
-        if voice is not None and not sentence.doubt:
-            return FIRST_S if now - voice.checked >= RECHECK_S else float("inf")
-        if not sentence.person and any(self._trusted(one) for one in self._voices):
-            return WAIT_VOICE_S
-        return FIRST_S
+        if voice is not None and not sentence.doubt and now - voice.checked < RECHECK_S:
+            return float("inf")
+        return FIRST_S                          # 不等声纹：短句等它听够，话早说完了
 
     def _trusted(self, person: int) -> _Voice | None:
         voice = self._voices.get(person)
@@ -462,6 +495,7 @@ class NameWatch:
         self._tally["late"] += 1
         self._emit("speaker_name_guess", {"name": voice.name, "line": line, "src": src,
                                           "final": True})
+        self._named(line, voice.name, False)
 
     def drop(self) -> None:
         """刚才那段没认出字（笑声、杂音）：攒的票和正在看的那一眼都作废，下一句重新算。"""
@@ -474,7 +508,7 @@ class NameWatch:
             self._now = _Sentence(person=old.person, guessed=old.guessed and known)
             if self._working is old:
                 self._working = None
-            self._next = min(self._next, self._clock() + EVERY_S)       # 别让下一句干等
+            self._hurry()
         if old.guessed and not known:           # 猜的名字可能还挂着，等着标给下一行
             self._emit("speaker_name_guess", {"name": "", "line": 0, "src": "", "final": False})
 
@@ -494,7 +528,12 @@ class NameWatch:
         没认出字的不用管它。"""
         with self._lock:
             sentence, self._now = self._now, _Sentence()
+            self._hurry()
             return sentence
+
+    def _hurry(self) -> None:
+        """换下一句了：上一句说得久、看得稀，别让下一句跟着干等。"""
+        self._next = min(self._next, self._clock() + self._every())
 
     def finish(self, line: int, src: str, pan: float | None = None, more: bool = False,
                sentence: _Sentence | None = None) -> None:
@@ -509,6 +548,7 @@ class NameWatch:
                     return
             if sentence is None:
                 sentence, self._now = self._now, _Sentence()
+                self._hurry()
             sentence.closed = (line, src)
             waiting = self._working is sentence
         if not waiting:
@@ -530,9 +570,11 @@ class NameWatch:
             if self._working is not sentence:
                 return                          # 中途停了通道，或者这段话作废了
             self._working = None
-            now = self._clock()
-            every = EVERY_S if sentence.shots + 1 < SETTLED_SHOTS else SETTLED_S
-            self._next = max(began + every, now + REST * (now - began))
+            now, every = self._clock(), self._every()
+            rest = min(REST, REST * every / EVERY_S) * (now - began)    # 调得越勤，歇得越少
+            if sentence is self._now and sentence.shots + 1 >= SETTLED_SHOTS:
+                every *= SETTLED_TIMES
+            self._next = max(began + every, now + rest)
             self.looks += 1
             if idle:
                 if found is None or self._voice_at is not None:
@@ -579,7 +621,7 @@ class NameWatch:
         for score, name, line, src in got:
             name = name if score == best[name] else ""
             self._note(name, line, sentence)
-            self._tell(name, line, src)
+            self._tell(name, line, src, True)
 
     @staticmethod
     def _note(name: str, line: int, sentence: _Sentence) -> None:
@@ -588,10 +630,12 @@ class NameWatch:
             "认得声音，没看画面" if name else "没看画面，太短或者声音没有位置")
         log.info("名牌 第 %d 句%s：%s", line, "标出来了" if name else "没标", looks)
 
-    def _tell(self, name: str, line: int, src: str) -> None:
-        """一句说完后的结果：是谁；拿不准是空的。"""
+    def _tell(self, name: str, line: int, src: str, seen: bool) -> None:
+        """一句说完后的结果：是谁；拿不准是空的。`seen`：名字是从画面上看到的，不是凭声音。"""
         self._tally["named" if name else "unsure"] += 1
         self._emit("speaker_name_guess", {"name": name, "line": line, "src": src, "final": True})
+        if name:
+            self._named(line, name, seen)
 
     def _report(self, sentence: _Sentence) -> None:
         if sentence.closed is not None and sentence.parts:
@@ -611,7 +655,7 @@ class NameWatch:
                 self._emit("speaker_name_guess", {"name": name, "line": 0, "src": "",
                                                   "final": False})
             return
-        self._tell(name, *sentence.closed)
+        self._tell(name, *sentence.closed, seen=name == sentence.winner())
 
     def _name_of(self, sentence: _Sentence) -> str:
         """这一句是谁：声音信得过就用它的名字，否则看名牌；说完时顺便记住声音和名字的对应。"""
