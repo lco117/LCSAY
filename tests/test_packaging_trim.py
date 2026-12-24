@@ -1,4 +1,4 @@
-"""打包裁剪表不能把源码要用的 Qt 模块裁掉（1.6.1 因此一启动就崩）。"""
+"""打包清单和裁剪表：源码要用的 Qt 模块、数据文件一样都不能少（1.6.1 因此一启动就崩）。"""
 
 from __future__ import annotations
 
@@ -36,3 +36,18 @@ def test_trim_keeps_the_image_plugins_users_pick_pictures_with():
     for name in ("qjpeg", "qwebp", "qico"):
         assert trim._wanted(f"PySide6\\plugins\\imageformats\\{name}.dll")
     assert not trim._wanted("PySide6\\plugins\\imageformats\\qtiff.dll")
+
+
+def test_both_builds_share_one_list_and_it_covers_every_asset():
+    """单文件版以前自己写一份清单，漏了测速用的语音。"""
+    for name in ("lcsay.spec", "lcsay-portable.spec"):
+        text = (ROOT / name).read_text(encoding="utf-8")
+        assert "datas=contents.datas" in text and "hiddenimports=contents.hiddenimports" in text
+        assert "excludes=contents.excludes" in text
+    listed = set(re.findall(r'\("((?:src/lcsay|assets)/[^"]+)", "',
+                            (ROOT / "packaging" / "contents.py").read_text(encoding="utf-8")))
+    for path in (ROOT / "src" / "lcsay" / "assets").iterdir():
+        if path.name != "__pycache__":
+            assert path.relative_to(ROOT).as_posix() in listed, f"{path.name} 没有打进安装包"
+    for source in listed:
+        assert (ROOT / source).exists(), source
