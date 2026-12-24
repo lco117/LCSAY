@@ -477,6 +477,18 @@ def test_name_tags_are_never_looked_for_in_other_programs():
     assert engine._name_roster() == () and looked == []
 
 
+def test_says_so_once_when_the_game_window_cannot_be_seen():
+    engine, events, _settings = make_engine()
+    frames = iter([None] * 4 + ["画面"] + [None] * 12)
+    engine._name_view = SimpleNamespace(grab=lambda _program: next(frames))
+    assert [engine._name_frame() for _ in range(5)] == [None] * 4 + ["画面"]
+    assert events == []                                         # 偶尔几次拿不到不算
+    for _ in range(12):
+        engine._name_frame()
+    assert [name for name, _data in events] == ["info"]         # 只说一次
+    assert "VRChat.exe" in events[0][1]["message"]
+
+
 def test_name_reading_recovers_once_the_model_is_downloaded(monkeypatch):
     engine, events, _settings = make_engine()
     ready: list[str] = []

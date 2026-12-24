@@ -225,3 +225,25 @@ def test_far_skip_and_name_tags_stay_reachable_in_the_chat_window_view(qtbot, mo
         for key in ("spatial_far_skip", "spatial_far_db", "spatial_near_db", "spatial_read_name"):
             assert widgets[key].isVisibleTo(page), (view, key)
         assert widgets["spatial_mark"].isVisibleTo(page) == (view == "subtitle")
+
+
+def test_reading_name_tags_also_turns_the_names_on(qtbot, monkeypatch):
+    """名字标在「显示说话人」那个位置：它关着时认出来了也看不到，像是没反应。"""
+    pytest.importorskip("PySide6")
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.speaker import SpeakerPage
+
+    monkeypatch.setattr(audio_process, "list_window_apps", lambda: [])
+    ctx = AppContext(Settings(speaker_show_name=False))
+    page = SpeakerPage(ctx, next(p for p in PAGES if p.key == "speaker"))
+    qtbot.addWidget(page)
+    changed: list[str] = []
+    ctx.settings_changed.connect(changed.append)
+    widgets = page.window_form.widgets
+    assert not ctx.settings.speaker_show_name and not widgets["speaker_show_name"].isChecked()
+    widgets["spatial_read_name"].setChecked(True)
+    assert ctx.settings.speaker_show_name and widgets["speaker_show_name"].isChecked()
+    assert "speaker_show_name" in changed           # 开着的字幕窗口当场跟上
+    widgets["spatial_read_name"].setChecked(False)
+    assert ctx.settings.speaker_show_name           # 关掉看名牌不动它

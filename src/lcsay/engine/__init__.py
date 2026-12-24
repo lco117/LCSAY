@@ -228,9 +228,10 @@ class Engine(
         self._speaker_gate = MicGate()
         self._far_gate = MicGate()
         self._spatial = SpatialTracker()
-        view = GameView()
+        self._name_view = GameView()
+        self._name_blind = 0                    # 连着几次没拿到要看名牌的那扇窗口的画面
         self._names = NameWatch(self._name_engine, self._name_roster, self.emit,
-                                lambda: view.grab(self._name_program()), release=view.close)
+                                self._name_frame, release=self._name_view.close)
         self._recorded: tuple[str, ...] | None = None   # 放录像时的名单
         self._name_failed = False
         self._name_ocr = None

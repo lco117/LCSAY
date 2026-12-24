@@ -156,6 +156,11 @@ def find_pid(exe: str) -> int | None:
     return min(roots) if roots else None
 
 
+def pids_of(exe: str) -> set[int]:
+    """叫这个名字的所有进程号。声音从最上面那个进程采，窗口却可能是它的子进程开的。"""
+    return {pid for pid, (_p, name) in _processes().items() if name.lower() == exe.lower()}
+
+
 def find_pid_among(exe: str, exes: Iterable[str]) -> int | None:
     """同 `find_pid`，但它已经在另一个选中程序的进程树里时返回 None：
     采集连子进程一起采（Steam 开的游戏就在 Steam 的树里），再单独采一遍会叠出两份。"""

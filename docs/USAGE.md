@@ -282,7 +282,8 @@ apart; sounds behind you stay in the middle. VR subtitles have a separate arrow.
 **Label who is speaking by reading name tags** (experimental, off by default): while someone speaks, the app looks at the VRChat window now
 and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Download the
 image recognition model on the Screen translation page first, keep the instance list on, and don't minimize VRChat. Captures are
-not saved or uploaded.
+not saved or uploaded. Names appear where "Show speaker" puts them, so turning this on turns that on too. While VRChat is in front,
+name tags covered by subtitles or other windows can't be read.
 
 Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):
 

@@ -41,7 +41,7 @@ if TYPE_CHECKING:
     from ..ocr import OcrEngine, OcrWatcher
     from ..plugins import PluginHost
     from ..vad import SharedVad, SileroVadModel, StreamSegmenter
-    from ..vision_name import NameWatch
+    from ..vision_name import GameView, NameWatch
     from .caption import CaptionService
 
 
@@ -115,6 +115,8 @@ class EngineBase:
     _spatial_dist: str
     _spatial_pan: SteadyPan
     _names: NameWatch
+    _name_view: GameView
+    _name_blind: int
     _recorded: tuple[str, ...] | None
     _name_failed: bool
     _name_ocr: OcrEngine | None

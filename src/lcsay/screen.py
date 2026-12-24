@@ -14,6 +14,7 @@
 from __future__ import annotations
 
 import ctypes
+from collections.abc import Callable, Collection
 from ctypes import wintypes
 
 import numpy as np
@@ -133,18 +134,24 @@ def _window_api() -> tuple[ctypes.WinDLL, ctypes.WinDLL]:
     user32.IsIconic.argtypes = user32.IsWindowVisible.argtypes = [handle]
     user32.IsHungAppWindow.argtypes = [handle]
     user32.GetWindowThreadProcessId.argtypes = [handle, ctypes.POINTER(wintypes.DWORD)]
+    user32.GetForegroundWindow.argtypes, user32.GetForegroundWindow.restype = [], handle
+    user32.ClientToScreen.argtypes = [handle, ctypes.POINTER(wintypes.POINT)]
+    user32.GetDC.argtypes, user32.GetDC.restype = [handle], handle
+    user32.ReleaseDC.argtypes = [handle, handle]
     user32.PrintWindow.argtypes = [handle, handle, wintypes.UINT]
     gdi32.CreateCompatibleDC.argtypes, gdi32.CreateCompatibleDC.restype = [handle], handle
     gdi32.CreateDIBSection.argtypes = [handle, ctypes.POINTER(BITMAPINFO), wintypes.UINT,
                                        ctypes.POINTER(handle), handle, wintypes.DWORD]
     gdi32.CreateDIBSection.restype = handle
     gdi32.SelectObject.argtypes, gdi32.SelectObject.restype = [handle, handle], handle
+    gdi32.BitBlt.argtypes = [handle, ctypes.c_int, ctypes.c_int, ctypes.c_int, ctypes.c_int,
+                             handle, ctypes.c_int, ctypes.c_int, wintypes.DWORD]
     gdi32.DeleteObject.argtypes = gdi32.DeleteDC.argtypes = [handle]
     return user32, gdi32
 
 
-def window_of(pid: int) -> int | None:
-    """这个进程最大的那扇可见窗口。最小化时没有画面，也返回 None。"""
+def window_of(pids: Collection[int]) -> int | None:
+    """这些进程开的窗口里最大、看得见的那扇。最小化时没有画面，也返回 None。"""
     user32, _gdi32 = _window_api()
     found: list[tuple[int, int]] = []
 
@@ -152,7 +159,7 @@ def window_of(pid: int) -> int | None:
     def each(hwnd, _param):
         owner = wintypes.DWORD()
         user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
-        if owner.value == pid and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+        if owner.value in pids and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
             rect = wintypes.RECT()
             user32.GetClientRect(hwnd, ctypes.byref(rect))
             if rect.right >= 320 and rect.bottom >= 200:
@@ -164,7 +171,10 @@ def window_of(pid: int) -> int | None:
 
 
 class WindowGrabber:
-    """只抓一扇窗口自己的画面。盖在它上面的窗口（包括我们自己的字幕）不会进来。
+    """抓一扇窗口现在的画面。
+
+    窗口在最前面时直接抄屏幕上那一块：全屏的游戏也一定有画面，也不用打扰它；盖在上面的
+    字幕会一起进来。被别的窗口挡着、有一截在屏幕外时，才向窗口要它自己的画面。
 
     画布留着反复用、直接当数组读：2560×1440 抓一次的 CPU 时间从 43 毫秒降到 11 毫秒。
     """
@@ -174,30 +184,66 @@ class WindowGrabber:
         self._size = (0, 0)
         self._bitmap: int | None = None
         self._view = np.zeros((0, 0, 4), dtype=np.uint8)
+        self.how = ""                           # 上一次是怎么抓的、为什么没抓到，写日志用
 
     def grab(self, hwnd: int) -> np.ndarray | None:
         """（高, 宽, 4；BGRA）。**下一次抓之前有效**，要留着就自己拷一份。
         拿不到或是一片纯色返回 None。"""
         rect = wintypes.RECT()
+        self.how = "没有窗口"
         if not self._user32.GetClientRect(hwnd, ctypes.byref(rect)):
-            return None
-        if self._user32.IsHungAppWindow(hwnd):  # 对方卡住了：PrintWindow 会一直等到它恢复
             return None
         if rect.right < 8 or rect.bottom < 8 or not self._canvas(rect.right, rect.bottom):
             return None
+        corner = self._in_front(hwnd, rect.right, rect.bottom)
+        if corner is not None and self._draw(lambda dc: self._copy_screen(dc, *corner)):
+            self.how = "抄屏幕"
+            return self._view
+        if self._user32.IsHungAppWindow(hwnd):  # 对方卡住了：PrintWindow 会一直等到它恢复
+            self.how = "窗口没有响应"
+            return None
+        if self._draw(lambda dc: self._user32.PrintWindow(
+                hwnd, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)):
+            self.how = "向窗口要"
+            return self._view
+        self.how = "要来的是空画面"
+        return None
+
+    def _in_front(self, hwnd: int, width: int, height: int) -> tuple[int, int] | None:
+        """窗口在最前面、整个都在屏幕里：返回画面左上角在屏幕上的位置，否则返回 None。"""
+        corner = wintypes.POINT()
+        if (self._user32.GetForegroundWindow() != hwnd
+                or not self._user32.ClientToScreen(hwnd, ctypes.byref(corner))):
+            return None
+        left, top, wide, high = virtual_screen()
+        inside = (left <= corner.x and corner.x + width <= left + wide
+                  and top <= corner.y and corner.y + height <= top + high)
+        return (corner.x, corner.y) if inside else None
+
+    def _copy_screen(self, dc: int, left: int, top: int) -> bool:
+        screen = self._user32.GetDC(None)
+        if not screen:
+            return False
+        try:
+            return bool(self._gdi32.BitBlt(dc, 0, 0, *self._size, screen, left, top, SRCCOPY))
+        finally:
+            self._user32.ReleaseDC(None, screen)
+
+    def _draw(self, paint: Callable[[int], object]) -> bool:
+        """让 `paint` 往画布上画。没画成、或者画出来是一片纯色返回 False。"""
         dc = self._gdi32.CreateCompatibleDC(None)       # 归建它的线程所有，不能留到下次
         if not dc:
-            return None
+            return False
+        seen = self._view[::16, ::16, :3]
+        seen[...] = 0                           # 说画了其实没画的，留着的是上一张：清掉才看得出来
         try:
             before = self._gdi32.SelectObject(dc, self._bitmap)
-            drawn = self._user32.PrintWindow(hwnd, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)
+            drawn = paint(dc)
             self._gdi32.GdiFlush()
             self._gdi32.SelectObject(dc, before)
         finally:
             self._gdi32.DeleteDC(dc)
-        if not drawn or int(np.ptp(self._view[::16, ::16, :3])) < 4:
-            return None
-        return self._view
+        return bool(drawn) and int(np.ptp(seen)) >= 4
 
     def _canvas(self, width: int, height: int) -> bool:
         if self._bitmap is not None and self._size == (width, height):

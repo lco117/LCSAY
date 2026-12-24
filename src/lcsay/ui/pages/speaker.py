@@ -333,14 +333,22 @@ class SpeakerPage(Page):
                    on_change=lambda _on: self.ctx.settings_changed.emit("spatial_arrow"))
         self.subtitle_rows = form.widgets_since(start)
 
-    @staticmethod
-    def _build_far_and_names(form: FormBuilder) -> None:
+    def _build_far_and_names(self, form: FormBuilder) -> None:
         """和显示样式无关、一直起作用的几项：哪种样式下都要看得到、关得掉。"""
         form.check("spatial_far_skip", "声音太远就不识别（省算力，少认碎话）")
         form.spin("spatial_far_db", "「远」的电平线", -90, -10, 2, unit="dB")
         form.spin("spatial_near_db", "「近」的电平线", -80, 0, 2, unit="dB")
-        form.check("spatial_read_name", "看名牌标出是谁在说话（试验）")
+        form.check("spatial_read_name", "看名牌标出是谁在说话（试验）",
+                   on_change=self._names_switched)
         form.hint("VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。")  # noqa: E501
+
+    def _names_switched(self, on: bool) -> None:
+        """名字标在「显示说话人」那个位置：它关着的话，认出来了也看不到，一起打开。"""
+        s = self.ctx.settings
+        if on and not s.speaker_show_name:
+            s.speaker_show_name = True
+            self.ctx.schedule_save()
+            self.ctx.settings_changed.emit("speaker_show_name")
 
     def _show_view_rows(self) -> None:
         subtitle = self.ctx.settings.speaker_view == "subtitle"

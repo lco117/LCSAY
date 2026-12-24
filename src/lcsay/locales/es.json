@@ -2295,6 +2295,7 @@
   "「远」的电平线": "Nivel para «lejos»",
   "「近」的电平线": "Nivel para «cerca»",
   "看名牌标出是谁在说话（试验）": "Leer las etiquetas de nombre para indicar quién habla (experimental)",
+  "看不到 {app} 的画面，认不了名牌。窗口最小化了就还原，还不行就把它切到最前面。": "No se ve la ventana de {app}, así que no se pueden leer las etiquetas de nombre. Si está minimizada, restáurala; si no basta, ponla en primer plano.",
   "VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。": "VRChat ilumina el borde de la etiqueta de quien está hablando. Mientras alguien habla, se mira de vez en cuando la ventana de VRChat y se leen las etiquetas iluminadas. Solo se muestra el nombre si coincide con la lista de la sala del registro de VRChat; en caso de duda, no se muestra. Si solo se escucha un reproductor de vídeo como VLC o PotPlayer, se mira su ventana; si solo se escucha otro programa, no se mira ninguna. Descarga antes el modelo de reconocimiento de imagen en la página de traducción de pantalla y deja activada la lista de la sala; la ventana de VRChat no puede estar minimizada. Las capturas no se guardan ni se suben.",
  "OpenAI 兼容端点（DeepSeek / 通义千问 / Gemini / OpenAI / 硅基流动 / Ollama / 自己填）": "Servicio compatible con OpenAI (DeepSeek / Qwen / Gemini / OpenAI / SiliconFlow / Ollama / personalizado)",
  "微软翻译（官方接口，需填 API Key）": "Microsoft Translator (API oficial, requiere clave)",

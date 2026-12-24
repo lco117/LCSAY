@@ -12,6 +12,7 @@ import numpy as np
 
 from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
+from ..i18n import tr
 from ..live_speaker import LiveSpeaker
 from ..spatial import SpatialInfo
 from ..vad import (
@@ -32,6 +33,8 @@ from ._common import _lifecycle, log, new_stream, rolling_config, streaming_only
 SPATIAL_REPEAT_S = 0.5
 #: 比这还短的一句不按方向分人
 SPLIT_MIN_S = 1.2
+#: 看名牌时连着这么多次拿不到窗口的画面，就提示一次
+NAME_BLIND = 5
 
 
 class SpeakerMixin(EngineBase):
@@ -119,8 +122,13 @@ class SpeakerMixin(EngineBase):
             self._spatial.reset()
             self._spatial_pan.reset()
             self._names.reset()
+            self._name_view.reset()
+            self._name_blind = 0
             self._name_failed = False
-            if not s.spatial_read_name:
+            if s.spatial_read_name:
+                log.info("看名牌：看 %s 的窗口，名单 %d 人", self._name_program() or "（不看）",
+                         len(self._name_roster()))
+            else:
                 self._name_ocr = None
             self._stereo.reset()
             self._crowd = None
@@ -182,6 +190,9 @@ class SpeakerMixin(EngineBase):
                     self._submit_segment(segment)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器通道尾段失败：%s", exc)
+        if self.settings().spatial_read_name:
+            how = "，".join(f"{text} {n}" for text, n in dict(self._name_view.how).items())
+            log.info("看名牌：%s；画面：%s", self._names.summary(), how or "没抓过")
         self._names.close()
         self._stop_device_watch()
         self.journal.backfill()
@@ -274,8 +285,10 @@ class SpeakerMixin(EngineBase):
             info = self._spatial.live(float(s.spatial_near_db), float(s.spatial_far_db))
             if names:
                 if info is not None:
-                    if info.placed:                 # 没有位置的声音不是名牌底下的人说的
+                    if info.placed:
                         self._names.hear(info.pan)
+                    else:                           # 没有位置的声音不是名牌底下的人说的
+                        self._names.flat(chunk.size / TARGET_SR)
                 else:
                     self._names.quiet()
             now = time.monotonic()
@@ -398,6 +411,20 @@ class SpeakerMixin(EngineBase):
         if not apps or GAME.lower() in (app.lower() for app in apps):
             return GAME
         return apps[0] if len(apps) == 1 and apps[0].lower() in PLAYERS else ""
+
+    def _name_frame(self) -> np.ndarray | None:
+        """要看名牌的那扇窗口现在的画面。一直拿不到就提示一次，不然只会觉得开了没反应。"""
+        program = self._name_program()
+        frame = self._name_view.grab(program)
+        if frame is None:
+            self._name_blind += 1
+            if self._name_blind == NAME_BLIND:
+                self.emit("info", {"message": tr(
+                    "看不到 {app} 的画面，认不了名牌。窗口最小化了就还原，还不行就把它切到最前面。",
+                    app=program)})
+        elif self._name_blind < NAME_BLIND:         # 提示过一次就不再提示，直到重新开始听
+            self._name_blind = 0
+        return frame
 
     def _name_roster(self) -> tuple[str, ...]:
         """名牌要和哪些名字对：看 VRChat 时是现在房间里的人，放录像时是日志里出现过的人。"""

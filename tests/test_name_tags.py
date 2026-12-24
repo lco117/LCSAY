@@ -1,9 +1,13 @@
 """看名牌认人：位置 + 名单打分、一句里几张图投票、挂到字幕上。"""
 
+import logging
 import threading
+from types import SimpleNamespace
 
 import numpy as np
+import pytest
 
+from lcsay import vision_name
 from lcsay.ocr import Box, OcrResult
 from lcsay.pin_model import Row
 from lcsay.ui.pin_window import PinFeed
@@ -355,6 +359,7 @@ def test_a_short_line_is_named_once_the_voice_is_known():
     assert len(out) == before
     watch.label(3, "嗯", 5)
     assert out[-1] == {"name": "Alice", "line": 3, "src": "嗯", "final": True}
+    assert "后来按声音补上 1 句" in watch.summary()
 
 
 def test_no_roster_or_no_window_never_looks():
@@ -452,3 +457,68 @@ def test_two_people_talking_at_once_never_get_the_same_name():
     watch.finish(1, "偏一点", 0.06, more=True)
     watch.finish(2, "正对着", 0.0)
     assert [(d["line"], d["name"]) for d in out] == [(1, ""), (2, "Alice")]
+
+
+@pytest.mark.parametrize("roster, plates, pan, reason", [
+    ((), ((800, 0, CYAN),), 0.0, "房间名单是空的"),
+    (("Alice",), None, 0.0, "拿不到画面"),
+    (("Alice",), ((800, 0, None),), 0.0, "没有亮着的名牌"),
+    (("Bobby",), ((800, 0, CYAN),), 0.0, "和名单对不上"),
+    (("Alice",), ((200, 0, CYAN),), 0.4, "名单里有但方向不对"),
+    (("Alice",), ((800, 1, CYAN),), 0.0, "名牌上读不出字"),
+    (("Alice",), ((800, 0, CYAN),), 0.9, "声音在画面外"),
+    (("Alice",), ((800, 0, CYAN),), 0.0, "对上名单"),
+])
+def test_the_log_says_where_each_line_got_stuck_and_has_no_names(caplog, roster, plates, pan,
+                                                                  reason):
+    caplog.set_level(logging.INFO)
+    watch, say, _out = _watch(_Reader("Alice"), lambda: _frame(*plates) if plates else None,
+                              roster)
+    say(pan, 2)
+    watch.finish(7, "你好")
+    line = next(record.getMessage() for record in caplog.records
+                if "第 7 句" in record.getMessage())
+    named = reason == "对上名单"
+    assert reason in line and ("标出来了" in line) == named, line
+    assert reason in watch.summary() and f"标出名字 {int(named)} 句" in watch.summary()
+    assert "Alice" not in caplog.text + watch.summary() and "你好" not in caplog.text
+
+
+def test_a_line_too_short_to_look_at_is_logged_too(caplog):
+    caplog.set_level(logging.INFO)
+    watch, _say, _out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    watch.finish(3, "嗯")
+    assert "第 3 句没标：没看画面" in caplog.text
+
+
+def test_how_the_picture_was_taken_is_logged_when_it_changes(caplog, monkeypatch):
+    caplog.set_level(logging.INFO)
+    view, how = vision_name.GameView(), ["抄屏幕"]
+    monkeypatch.setattr(vision_name, "window_of", lambda _pids: 5 if how[0] else None)
+    monkeypatch.setattr("lcsay.audio_process.pids_of", lambda _exe: {1})
+    view._grabber = SimpleNamespace(grab=lambda _hwnd: _frame(), close=lambda: None)
+    for one in ("抄屏幕", "抄屏幕", "向窗口要", ""):
+        how[0] = view._grabber.how = one
+        assert (view.grab() is None) == (not one)
+    lines = [record.getMessage() for record in caplog.records]
+    assert len(lines) == 3 and "抄屏幕，1600×900" in lines[0] and "没有窗口" in lines[2]
+    assert view.how == {"抄屏幕": 2, "向窗口要": 1, "没有窗口或最小化了": 1}
+
+
+def test_sound_without_a_direction_is_only_counted():
+    watch, _say, out = _watch(_Reader("Alice"), lambda: _frame((800, 0, CYAN)))
+    for _ in range(100):
+        watch.flat(0.1)
+    assert watch.looks == 0 and out == [] and "没有位置的声音 10 秒" in watch.summary()
+    watch.reset()
+    assert "没有位置的声音 0 秒" in watch.summary()
+
+
+def test_a_broken_look_is_logged_once(caplog):
+    def boom():
+        raise OSError("画面坏了")
+
+    watch, say, _out = _watch(_Reader("Alice"), boom)
+    say(0.0, 3)
+    failures = [record for record in caplog.records if "认名牌失败" in record.message]
+    assert len(failures) == 1 and watch.looks > 1 and f"出错 {watch.looks}" in watch.summary()
