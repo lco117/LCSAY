@@ -201,9 +201,9 @@ class HistoryStore:
                 else:
                     self._open()
             except sqlite3.DatabaseError as exc:
-                self._db.close()
                 if not history_backup.is_damaged(exc) or self.recovery is not None:
                     raise
+                self._db.close()
                 log.warning("会话历史库坏了（%s），从备份恢复", exc)
                 self._recover()
         harden(self.path)                      # 里面是说过的话和声纹：只给本人读
