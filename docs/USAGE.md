@@ -273,7 +273,7 @@ There, phrases shorter than 1 second still go by silence only.
 chat window. A model of about 7 MB, downloaded on first use, decides this on your PC; it extracts no voiceprints and saves no
 audio. It only marks the sentence, it does not split the two people's words.
 
-**When several people talk at once, separate them by direction** (same card, experimental, off by default): when two people talk over each other from
+**When several people talk at once, separate them by direction** (same card, experimental, on by default): when two people talk over each other from
 different directions, the line is split into two when it ends, each recognized and translated on its own. Two people at most; it
 helps little when both are in nearly the same direction, and does nothing with several programs selected or with Edge online recognition.
 

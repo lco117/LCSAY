@@ -547,3 +547,13 @@ def test_new_language_packs_reach_name_reading_without_a_restart(monkeypatch):
     assert got == [("名牌", {"ko": 1}), ("屏幕", {"ko": 1}), ("名牌", {"ko": 1})]
     engine.unload_ocr_models()
     assert engine._name_ocr is None and engine._ocr_engine is None
+
+
+def test_listening_defaults_only_change_for_new_installs():
+    fresh = Settings()
+    assert fresh.speaker_partial_translate and fresh.speaker_split_voices
+    assert fresh.speaker_show_name
+    old = Settings.from_dict({"config_version": 9, "speaker_partial_translate": False,
+                              "speaker_show_name": False})
+    assert not old.speaker_partial_translate and not old.speaker_show_name  # 存过的不替人改
+    assert old.speaker_split_voices                                         # 旧版没有这一项

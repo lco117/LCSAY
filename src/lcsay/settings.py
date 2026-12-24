@@ -725,7 +725,7 @@ class Settings:
     # 源语言 auto = 由识别模型自己判断（对方说日语、英语都可能）。
     speaker_source_lang: str = "auto"
     speaker_target_lang: str = "zh"
-    speaker_partial_translate: bool = False   # 边听边翻：和麦克风的「边说边翻」各管各的
+    speaker_partial_translate: bool = True    # 边听边翻：和麦克风的「边说边翻」各管各的
     speaker_hotkey: str = "shift+alt+r"
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
     # 实时字幕开着时（默认）这个值就是定稿静音；以前误用了麦克风那份 500 ms，
@@ -749,7 +749,7 @@ class Settings:
     # 一句里混了几个人的声音（插话、抢话）就标「多人」，见 overlap
     speaker_overlap_mark: bool = True
     # 试验：几个人叠着说时按声音方向分开、各识别成一句，见 voice_split
-    speaker_split_voices: bool = False
+    speaker_split_voices: bool = True
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16
@@ -780,7 +780,7 @@ class Settings:
     subtitle_align: str = "center"         # center | left
     subtitle_width: int = 55               # 最宽占屏幕的百分之几
     subtitle_show_time: bool = False
-    speaker_show_name: bool = False        # 字幕 / 聊天窗口里标不标说话人
+    speaker_show_name: bool = True         # 字幕 / 聊天窗口里标不标说话人
     speaker_show_mic: bool = False         # 麦克风识别出的话也显示进字幕 / 聊天窗口
     speaker_pin_color_text: bool = True    # 扬声器窗口里文字用说话人的颜色
     speaker_show_lang: bool = True         # 说话人前面标这句是什么语言（EN / CN / JP …）
