@@ -319,7 +319,7 @@ channel page:
 With speaker identification on:
 
 - Recognized lines are tagged “Voice 1”, “Voice 2” in the speaker window and in history; a voice
-  gets a number from its second line. By default short lines (under 2 s of speech) and mixed
+  gets a number after 3 clear sentences (adjustable). By default short lines (under 2 s of speech) and mixed
   lines are labelled too: short ones only match already numbered voices (otherwise left blank), mixed ones are
   split, and the line is only marked as several voices; expand it to see who said which part. Turn off “Also split and label very short or multi-speaker
   sentences” if you don't want that.
