@@ -51,6 +51,7 @@ from .common import (
     icon_button,
     session_title,
     size_label,
+    snippet,
     star_button,
     text_label,
 )
@@ -177,7 +178,8 @@ def group_by_room(sessions: list[dict]) -> list[dict]:
 
 
 class SessionList(QWidget):
-    opened = Signal(str)
+    #: 点开一场：（会话号, 正在搜的字；这场的话里没有就是空串）
+    opened = Signal(str, str)
     voices_requested = Signal()
     settings_requested = Signal()
     import_requested = Signal()
@@ -189,6 +191,7 @@ class SessionList(QWidget):
         self.hub = hub
         self.limit = PAGE_SIZE
         self.cards: dict[str, ClickFrame] = {}
+        self.hits: set[str] = set()             # 搜字时，说过这几个字的那几场
         self._drawn: tuple | None = None            # 上次画列表时的 `_state`
         self._loading = self._again = False         # 后台正在查；查的时候又有人要刷新
         #: 会话 → (画它时的 `_look`, 卡片)
@@ -563,6 +566,7 @@ class SessionList(QWidget):
                 store.add_details(sessions[:self.limit])    # 只给摆出来的这几场算人物和时间轴
             used = 0 if store is None else store.audio_bytes()
         shown = sessions[:self.limit]
+        self.hits = {item["id"] for item in shown if item.get("hits")}
         s = self.hub.ctx.settings
         self.filter_result.setText(tr("当前结果：<b>{n}</b> 个会话", n=len(sessions)))
         self.usage.setText(tr("{n} 场 · 录音 {used} / {cap}", n=len(sessions),
@@ -706,6 +710,10 @@ class SessionList(QWidget):
                 tags.append(tr("录音 {n} 天后清理", n=max(0, left)))
         return tags
 
+    def _hit(self, item: dict) -> str:
+        """正在搜字：这一场里最近一处对得上的话。"""
+        return snippet(item["hit"], self.search.text().strip()) if item.get("hits") else ""
+
     def _shots(self, item: dict) -> list[str]:
         """这一场拍了几张 VRChat 照片；没拍就是空的。"""
         photos = len(self.hub.photos_of(item))
@@ -793,7 +801,7 @@ class SessionList(QWidget):
 
     def _clicked(self, sid: str) -> None:
         if not self.picking:
-            self.opened.emit(sid)
+            self.opened.emit(sid, self.search.text().strip() if sid in self.hits else "")
             return
         self.picked.symmetric_difference_update({sid})
         frame = self.cards.get(sid)
@@ -877,6 +885,13 @@ class SessionList(QWidget):
                           "dim", card, wrap=True)
         meta.setToolTip(self._details(item))
         column.addWidget(meta)
+
+        said = self._hit(item)
+        if said:
+            hit = ElidedLabel(f"{tr('{n} 句', n=item['hits'])} · {said}", "hit", card)
+            hit.setObjectName("SearchHit")
+            hit.setToolTip(escape("\n".join(t for t in item["hit"] if t)))
+            column.addWidget(hit)
 
         speakers = self._speakers(item)
         order = {x.key: x for x in speakers}
@@ -1015,9 +1030,15 @@ class SessionList(QWidget):
         label.setObjectName("SessionTitle")
         label.setToolTip(escape(title))
         inside.addWidget(label, 1)
-        self._chips(item, inside, heading)
-        for shots in self._shots(item):
-            inside.addWidget(dim(shots))
+        said = self._hit(item)
+        if said:                                # 搜字时这一行只放搜到的话，别的先让开
+            hit = ElidedLabel(f"{tr('{n} 句', n=item['hits'])} · {said}", "hit", heading)
+            hit.setObjectName("SearchHit")
+            inside.addWidget(hit, 2)
+        else:
+            self._chips(item, inside, heading)
+            for shots in self._shots(item):
+                inside.addWidget(dim(shots))
 
         share = ShareBar([(x.lines, x.color) for x in speakers], frame,
                          tips=self._share_tips(speakers))

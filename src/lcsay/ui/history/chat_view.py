@@ -51,6 +51,7 @@ from .common import (
     icon_button,
     is_unmarked,
     line_people,
+    mark_found,
     presence_text,
     restyle,
     segment_label,
@@ -87,7 +88,8 @@ def _hug(frame: QFrame, labels: list[QLabel]) -> None:
     for label in labels:
         label.ensurePolished()
         metrics = label.fontMetrics()
-        widest = max([widest, *(metrics.horizontalAdvance(x) for x in label.text().split("\n"))])
+        text = str(label.property("plain") or label.text())     # 标了底色的是富文本，量原来的字
+        widest = max([widest, *(metrics.horizontalAdvance(x) for x in text.split("\n"))])
     frame.setMaximumWidth(widest + 2 * BUBBLE_PAD + 8)
 
 
@@ -353,8 +355,9 @@ class ChatView(QWidget):
         self.panel_btn.setAccessibleName(tip)
         self.panel_btn.setIcon(icons.icon("expand" if on else "collapse", current_tokens().dim, 16))
 
-    def open(self, sid: str) -> None:
-        if sid != self.sid:
+    def open(self, sid: str, search: str = "") -> None:
+        """`search`：在会话列表里搜着字点进来的，直接列出这一场里对得上的话。"""
+        if sid != self.sid or search != self.search.text().strip():
             self.sid, self.filter, self.limit = sid, ALL, FIRST_SIZE
             self.tail_cut = 0
             self.editing = set()
@@ -362,12 +365,20 @@ class ChatView(QWidget):
             self._hidden = 0
             self.album.forget_waiting()
             self._clear_bubbles()
-            self.search.blockSignals(True)
-            self.search.clear()
-            self.search.blockSignals(False)
+            self._set_search(search)
         self.refresh(to_bottom=True)
-        if self._hidden:
+        if self._hidden or search:              # 侧栏要等补齐那次才画
             QTimer.singleShot(FILL_MS, self, lambda: self._fill(sid))
+
+    def _set_search(self, text: str) -> None:
+        self.search.blockSignals(True)
+        self.search.setText(text)
+        self.search.blockSignals(False)
+
+    @property
+    def _sifted(self) -> bool:
+        """现在只列出一部分句子（搜索、按人筛选）：前后文看不到。"""
+        return self.filter != ALL or bool(self.search.text().strip())
 
     def _fill(self, sid: str) -> None:
         """第一眼已经画出来了：补齐到平时的句数。"""
@@ -625,9 +636,7 @@ class ChatView(QWidget):
         if store is None:
             return
         self.filter = ALL
-        self.search.blockSignals(True)
-        self.search.clear()
-        self.search.blockSignals(False)
+        self._set_search("")
         self._show_around(part["start"])
         self.refresh()
         QTimer.singleShot(0, self, lambda: self._scroll_to(part["id"]))
@@ -673,7 +682,16 @@ class ChatView(QWidget):
         self.tail_cut = 0
         if self.filter == PHOTOS:               # 搜的是说过的话，照片里没有
             self.filter = ALL
+        if not self.search.text().strip() and self.bubbles and self.filter == ALL:
+            self.jump_line(self._top_line())    # 清掉搜索：停在刚才看的那句，露出前后文
+            return
         self._typing.start()
+
+    def _top_line(self) -> int:
+        """屏幕上最上面看得见的那句的编号。"""
+        top = self.scroller.verticalScrollBar().value()
+        return next((number for number, (_s, w) in self.bubbles.items()
+                     if w.y() + w.height() > top), next(iter(self.bubbles)))
 
     def _on_scroll(self, value: int) -> None:
         """滚到最上面自动接上更早的句子，滚到最下面接上更新的，眼前看的那句不动。"""
@@ -708,7 +726,8 @@ class ChatView(QWidget):
         parts = [(p["s"], p["e"], p.get("person"), p.get("text")) for p in line["parts"]]
         return json.dumps([line["src"], line["dst"], line["audio"], people, parts,
                            line["id"] in self.editing, line.get("star"), line.get("note"),
-                           history_analysis.confidence(line), line.get("score")],
+                           history_analysis.confidence(line), line.get("score"),
+                           self._sifted, self.search.text().strip()],
                           ensure_ascii=False)
 
     def _chips(self, lines: list[dict], shown: dict[int, dict], present: list[dict]) -> None:
@@ -820,6 +839,12 @@ class ChatView(QWidget):
             chip.setStyleSheet(f"color: {current_tokens().warn}; background: transparent;")
             chip.setToolTip(tr("这句认成这个人的把握不高，点头像可以改"))
             head.addWidget(chip)
+        if self._sifted:
+            around = QPushButton(tr("看前后说了什么"), holder)
+            around.setObjectName("Around")
+            around.setProperty("kind", "link")
+            around.clicked.connect(lambda _c=False: self.jump_line(number))
+            head.addWidget(around)
         if line.get("star"):
             mark = QLabel("★", holder)
             mark.setObjectName("LineStar")
@@ -843,6 +868,7 @@ class ChatView(QWidget):
         if line["dst"]:
             labels.append(text_label(line["dst"], "dim", frame, wrap=True))
         for part in labels:
+            mark_found(part, self.search.text().strip())
             inside.addWidget(part)
         _hug(frame, labels)
         said = QHBoxLayout()
@@ -1037,9 +1063,7 @@ class ChatView(QWidget):
         if line is None:
             return
         self.filter = ALL
-        self.search.blockSignals(True)
-        self.search.clear()
-        self.search.blockSignals(False)
+        self._set_search("")
         self._show_around(line["ts"])
         self.refresh()
 

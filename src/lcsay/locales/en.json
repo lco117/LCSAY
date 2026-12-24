@@ -2448,5 +2448,6 @@
  "会话历史的文件损坏过，已经恢复": "The history file was damaged and has been restored",
  "已经用 {when} 的备份恢复，之后的也尽量补回来了，现在一共 {n} 句。": "Restored from the backup of {when}, and whatever could still be read after that was added back. There are now {n} sentences.",
  "之前没有备份，从坏文件里读回了 {n} 句。": "There was no backup yet; {n} sentences were read back from the damaged file.",
- "坏掉的文件没有删，留在：{path}": "The damaged file was kept at: {path}"
+ "坏掉的文件没有删，留在：{path}": "The damaged file was kept at: {path}",
+ "看前后说了什么": "Show context"
 }

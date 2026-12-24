@@ -340,6 +340,8 @@ the people panel. Screen translation results are not logged.
 
 **Export and import:** the “···” menu in the title row has “Import sessions”, “Export all sessions” and “Select sessions to export” (tick cards, then “Export selected”); the “···” on a single card exports just that session. The export is one `.lcsay.zip` with every line (source and translation) and a readable transcript; “Also export recordings” adds the audio of each line. Voiceprints are never included, and imported people have names only.
 
+**Searching:** while you search in the list, each card shows the line that matched. Opening it lists only the matching lines; "Show context" next to a line takes you back to that point in the conversation.
+
 **Photos:** VRChat photos you took during a session appear in the conversation at the moment you took them (read from VRChat's own photo folder, including a folder you changed in VRChat). Click to open the original, right-click to copy it or open its folder; "Photos" in the filter row shows only the pictures. Turn it off in "Recording settings".
 
 “Recording settings” covers history and audio; the speaker identification switch is on the Speaker

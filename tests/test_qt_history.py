@@ -481,7 +481,7 @@ def test_multi_select_exports_only_the_picked(qtbot, page, monkeypatch):
     sessions.set_picking(False)
     assert not sessions.picked and not sessions.picks.isVisible()
     opened = []
-    sessions.opened.connect(opened.append)
+    sessions.opened.connect(lambda sid, _found: opened.append(sid))
     sessions.cards[page.sid].clicked.emit()
     assert opened == [page.sid]
 
@@ -851,3 +851,55 @@ def test_showing_the_list_again_only_redraws_changed_cards(page, qtbot):
     assert page.sessions.cards[page.sid] is kept and kept.isVisible()
     page.on_shown()
     assert not page.sessions._loading                   # 没改动：连查都不查
+
+
+def test_search_carries_into_the_session(page, qtbot):
+    from lcsay.ui.history.common import ElidedLabel
+
+    page.sessions.search.setText("混在")
+    page.sessions.render_list()
+    hit = page.sessions.cards[page.sid].findChild(ElidedLabel, "SearchHit")
+    assert hit is not None and "很多人混在一起" in hit.text() and hit.text().startswith("1 句")
+    page.sessions._clicked(page.sid)
+    chat, (_mine, _theirs, mixed) = page.chat, page.lines
+    assert chat.search.text() == "混在" and list(chat.bubbles) == [mixed]
+    around = chat.bubbles[mixed][1].findChild(QPushButton, "Around")
+    assert around is not None
+    around.click()                                          # 回到当时的对话，前后都看得见
+    assert chat.search.text() == "" and len(chat.bubbles) == 3
+    assert chat.bubbles[mixed][1].findChild(QPushButton, "Around") is None
+
+
+def test_search_by_name_opens_normally(page):
+    page.hub.store.rename_session(page.sid, "周末聚会")
+    page.sessions.search.setText("周末")
+    page.sessions.render_list()
+    page.sessions._clicked(page.sid)                        # 话里没有这两个字：整场都显示
+    assert page.chat.search.text() == "" and len(page.chat.bubbles) == 3
+
+
+def test_found_words_are_marked_as_plain_text(page):
+    page.open_session(page.sid, "对方")
+    theirs = page.lines[1]
+    label = next(x for x in page.chat.frames[theirs].findChildren(QLabel)
+                 if x.property("plain"))
+    assert label.property("plain") == "<b>对方</b>的话"
+    assert "&lt;b&gt;" in label.text() and "background-color" in label.text()
+
+
+def test_clearing_the_search_stays_there(page, qtbot):
+    store = page.hub.store
+    for n in range(80):
+        store.add_line(page.sid, "speaker", f"后来说的 {n}")
+    page.open_session(page.sid, "混在")
+    page.chat.search.clear()
+    assert page.lines[2] in page.chat.bubbles               # 不是跳到最后四十句
+    assert page.chat.search.text() == ""
+
+
+def test_snippet_keeps_the_match_in_view():
+    from lcsay.ui.history.common import snippet
+
+    assert snippet(["前面有很长很长很长的一段话，然后才是 Mango 汁"], "mango").startswith("…")
+    assert "Mango" in snippet(["", "x" * 200 + " Mango 汁"], "mango")
+    assert snippet(["没有"], "mango") == "" == snippet(["a.b"], "")

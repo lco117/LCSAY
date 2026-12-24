@@ -2448,5 +2448,6 @@
  "会话历史的文件损坏过，已经恢复": "El archivo del historial estaba dañado y se ha restaurado",
  "已经用 {when} 的备份恢复，之后的也尽量补回来了，现在一共 {n} 句。": "Restaurado desde la copia del {when}; lo posterior se ha recuperado en lo posible. Ahora hay {n} frases.",
  "之前没有备份，从坏文件里读回了 {n} 句。": "Aún no había copia; se recuperaron {n} frases del archivo dañado.",
- "坏掉的文件没有删，留在：{path}": "El archivo dañado se ha conservado en: {path}"
+ "坏掉的文件没有删，留在：{path}": "El archivo dañado se ha conservado en: {path}",
+ "看前后说了什么": "Ver el contexto"
 }

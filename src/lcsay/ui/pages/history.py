@@ -109,9 +109,9 @@ class HistoryPage(Page):
             self.show_view(self.setup)
             self.setup.to_top()
 
-    def open_session(self, sid: str) -> None:
+    def open_session(self, sid: str, search: str = "") -> None:
         self._show(self.chat)
-        self.chat.open(sid)
+        self.chat.open(sid, search)
 
     def refresh(self) -> None:
         view = self.stack.currentWidget()

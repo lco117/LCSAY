@@ -293,6 +293,7 @@ QPushButton[size="hero"] {{ font-size: 15px; border-radius: 12px; padding: 0 22p
 QLabel[role="dim"] {{ color: {t.dim}; font-size: 12px; }}
 QLabel[role="warning"] {{ color: {t.danger}; font-size: 12px; }}
 QLabel[role="hint"] {{ color: {t.dim}; font-size: 12px; }}
+QLabel[role="hit"] {{ color: {t.accent_text}; font-size: 12px; }}
 QFrame[role="dialog"] {{
     background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px;
 }}

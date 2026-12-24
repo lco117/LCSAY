@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import re
 import time
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
+from html import escape
 
 from PySide6.QtCore import QPoint, QRect, QRectF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QFont, QMouseEvent, QPainter, QPainterPath, QPen
@@ -141,6 +143,39 @@ def text_label(text: str, role: str = "", parent: QWidget | None = None,
         label.setSizePolicy(policy)
         label.setMinimumWidth(80)
     return label
+
+
+def _found(text: str, needle: str) -> list[tuple[int, int]]:
+    """`needle` 在文字里的每一处（不分大小写）。"""
+    return [m.span() for m in re.finditer(re.escape(needle), text, re.IGNORECASE)] if needle else []
+
+
+def mark_found(label: QLabel, needle: str) -> None:
+    """把搜到的字标上底色。文字先转义，别人嘴里的尖括号还是照原样显示。"""
+    text = label.text()
+    spots = _found(text, needle)
+    if not spots:
+        return
+    label.setProperty("plain", text)
+    out, at = [], 0
+    for start, stop in spots:
+        out += [escape(text[at:start]), f'<span style="background-color:{current_tokens().warn};'
+                f'color:#1b1300">{escape(text[start:stop])}</span>']
+        at = stop
+    out.append(escape(text[at:]))
+    label.setTextFormat(Qt.TextFormat.RichText)
+    label.setText("".join(out).replace("\n", "<br>"))
+
+
+def snippet(texts: Iterable[str], needle: str, before: int = 12, length: int = 60) -> str:
+    """搜到的那一处前后各留一点，好放进一行里。"""
+    for text in texts:
+        line = " ".join(text.split())
+        spots = _found(line, needle)
+        if spots:
+            start = max(0, spots[0][0] - before)
+            return ("…" if start else "") + line[start:start + length]
+    return ""
 
 
 def icon_button(name: str, tip: str, parent: QWidget | None = None) -> QToolButton:
