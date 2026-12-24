@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import pytest
-from PySide6.QtCore import QPoint, Qt
+from PySide6.QtCore import QEvent, QPoint, QPointF, Qt
+from PySide6.QtGui import QMouseEvent
+from PySide6.QtWidgets import QApplication
 
 from lcsay.i18n import current_language, set_language
 from lcsay.settings import ENGINE_DEEPL, Settings
@@ -99,6 +101,14 @@ def test_bubble_edit_commits_and_reverts(qtbot, ctx):
     win.allow_close()
 
 
+def _hover_at(widget, pos):
+    """直接发鼠标移动事件：qtbot.mouseMove 靠系统鼠标位置触发，在 CI 上时有时无。"""
+    point = QPointF(pos)
+    QApplication.sendEvent(widget, QMouseEvent(
+        QEvent.Type.MouseMove, point, QPointF(widget.mapToGlobal(pos)), Qt.MouseButton.NoButton,
+        Qt.MouseButton.NoButton, Qt.KeyboardModifier.NoModifier))
+
+
 def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
     calls: list[tuple] = []
 
@@ -127,11 +137,11 @@ def test_bubble_click_edits_and_clicking_elsewhere_saves(qtbot, ctx):
     calls.clear()
     bubble.show_sent("hello wrold")
     bubble.grab()
-    qtbot.mouseMove(bubble, middle)
+    _hover_at(bubble, middle)
     assert bubble.cursor().shape() == Qt.CursorShape.PointingHandCursor
     assert bubble.foot_note(bubble.view()).startswith("点击修改 · ")   # 提示贴在气泡下面
     assert not bubble.toolTip()
-    qtbot.mouseMove(bubble, QPoint(2, 2))           # 移出气泡就收起
+    _hover_at(bubble, QPoint(2, 2))           # 移出气泡就收起
     assert not bubble.hovering() and bubble.foot_note(bubble.view()) == bubble.view().note
     qtbot.mouseClick(bubble, Qt.MouseButton.LeftButton, pos=middle)
     editor = bubble.editor

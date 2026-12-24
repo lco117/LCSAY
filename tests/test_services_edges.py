@@ -243,9 +243,13 @@ class Session:
 
 
 def test_ocr_engine_with_fake_models(monkeypatch):
-    module = SimpleNamespace(SessionOptions=lambda: SimpleNamespace(), InferenceSession=Session)
+    entries: dict = {}
+    module = SimpleNamespace(
+        SessionOptions=lambda: SimpleNamespace(add_session_config_entry=entries.__setitem__),
+        InferenceSession=Session)
     monkeypatch.setitem(sys.modules, "onnxruntime", module)
     engine = ocr.OcrEngine("det.onnx", "rec.onnx", ["a", "b"], threads=2)
+    assert entries == {"session.intra_op.allow_spinning": "0"}     # 后台跑：算完就让出 CPU
     assert engine.recognize(None).text == ""
     frame = np.full((320, 640, 3), 200, np.uint8)
     Session.text, Session.char = False, 1
