@@ -86,6 +86,8 @@ def feed_pin(window: PinWindow | PinFeed, name: str, payload: object,
     elif name == "speaker_called":
         window.set_called(str(data.get("src") or ""), int(data.get("line") or 0),
                           bool(data.get("final")))
+    elif name == "plugin_note":
+        window.add_note(str(data.get("who") or ""), str(data.get("text") or ""))
     elif name == "speaker_overlap":
         window.set_crowd(str(data.get("src") or ""), int(data.get("line") or 0))
     elif name == "speaker_provisional":

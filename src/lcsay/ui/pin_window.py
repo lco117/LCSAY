@@ -113,6 +113,7 @@ icons.PATHS.setdefault("check", "M5 12.5l4.5 4.5L19 7.5")
 
 _LIVE = ("live", "live-dim")
 MINE_COLOR = "#4cc2ff"          # 「我」的名字颜色
+NOTE_COLOR = "#8fd3b6"          # 插件提示前面的插件名
 
 
 # ---------------------------------------------------------------------------
@@ -343,6 +344,15 @@ class PinFeed(QAbstractListModel):
         row.roman = roman if dst else ""
         row.src_roman, row.inline = src_roman, inline
         self._changed(row)
+
+    def add_note(self, who: str, text: str) -> None:
+        """插件给我看的一行：和「我」的行一样不参与配对。"""
+        text = cap_text(" ".join(split_lines(text)))
+        if text:
+            row = self.add_row(text)
+            row.mine = row.note = True
+            row.speaker, row.speaker_color = who, NOTE_COLOR
+            self._changed(row)
 
     # ---------- 实时字幕 ----------
     @property
@@ -608,7 +618,7 @@ class PinDelegate(QStyledItemDelegate):
             return parts, top + h
         src, src_roman, dst, roman = row.shown()
         who = row.speaker if row.speaker and (row.mine or view.pin_style.show_speaker) else ""
-        tag = lang_tag(row.src) if view.pin_style.show_lang else ""
+        tag = lang_tag(row.src) if view.pin_style.show_lang and not row.note else ""
         tint = row.speaker_color
         if row.crowd:                           # 不止一个人：只说「多人」，不挂某一个人的名字和颜色
             who, tint = tr("多人"), ""
@@ -883,6 +893,9 @@ class PinWindow(QWidget):
     def add_mine(self, src: str, dst: str = "", roman: str = "", ts: float | None = None,
                  src_roman: str = "", inline: bool = False) -> None:
         self.feed.add_mine(src, dst, roman, ts, src_roman, inline)
+
+    def add_note(self, who: str, text: str) -> None:
+        self.feed.add_note(who, text)
 
     def configure_style(self, tokens: Tokens | None = None) -> None:
         """换主界面主题：只在配色是「自动」时跟着变。"""

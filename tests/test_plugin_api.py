@@ -46,6 +46,9 @@ class FakeServices:
         self.calls.append(("speak", text))
         return True
 
+    def note(self, who, text):
+        self.calls.append(("note", who, text))
+
     def translate(self, text, source, target):
         return f"{source}>{target}:{text}"
 
@@ -106,6 +109,7 @@ def test_undeclared_permission_is_refused(load):
 
     for call in (lambda: api.osc_send("/avatar/parameters/A", 1), lambda: api.say("x"),
                  lambda: api.show_bubble("x"), lambda: api.speak("x"), lambda: api.state(),
+                 lambda: api.show_subtitle("x"),
                  lambda: api.translate("x", "en"), lambda: api.set_mic(True), lambda: api.room(),
                  lambda: api.hotkey("f8", print), lambda: api.osc_on("/a", print),
                  lambda: api.on("translated", print), lambda: api.on("mute", print)):
@@ -208,6 +212,13 @@ def test_output_and_control(load):
         ("say", "你好"), ("speak", "hi"), ("mic", {"on": True}), ("speaker", {"on": False}),
         ("tts", {"on": True}), ("scene", {"id": "s1"}), ("scene", {"id": "s1"})]
     assert not all(api.say("x") for _ in range(10))        # 听译文又发话的插件不会没完没了
+
+
+def test_private_subtitle_line(load):
+    h, api = load(name="记一下")
+    assert api.show_subtitle(" 记下了 ") and not api.show_subtitle("  ")
+    assert h.services.calls == [("note", "记一下", "记下了")]
+    assert not all(api.show_subtitle("x") for _ in range(10))       # 太密的不显示
 
 
 def test_bubble_waits_and_keeps_only_the_latest(load, monkeypatch):

@@ -2375,5 +2375,6 @@
  "话说到一半就会提醒，不用等整句说完。中文按读音比，听成同音字也算；五个字母以上的英文名，听错一个字母也算。只在本机比对。桌面字幕、聊天窗口和 VR 字幕都有。": "Der Hinweis kommt schon mitten im Satz. Chinesische Namen werden nach Aussprache verglichen, gleich klingende Zeichen zählen also auch; bei lateinischen Namen ab fünf Buchstaben darf ein Buchstabe falsch erkannt sein. Der Abgleich läuft nur auf diesem PC. Gilt für Desktop-Untertitel, Chatfenster und VR-Untertitel.",
  "鼠标指到字幕上时，字幕变淡": "Untertitel ausblenden, wenn die Maus darauf zeigt",
  "字幕挡住 VRChat 的打字框、菜单或别的窗口时，把鼠标移过去就能看见后面的东西，也点得到；移开或停几秒就恢复。": "Verdecken die Untertitel das VRChat-Eingabefeld, ein Menü oder ein anderes Fenster, zeige mit der Maus darauf: Du siehst, was dahinter liegt, und kannst es anklicken. Sie kehren zurück, sobald du die Maus wegbewegst oder ein paar Sekunden stillhältst.",
- "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。": "Wirkt nur bei gesperrter Position. Beim Umsehen im Spiel passiert nichts; in VR nicht vorhanden."
+ "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。": "Wirkt nur bei gesperrter Position. Beim Umsehen im Spiel passiert nichts; in VR nicht vorhanden.",
+ "在你的字幕里显示一行字（只有你看得见）": "Eine Zeile in deinen Untertiteln anzeigen (nur für dich sichtbar)"
 }

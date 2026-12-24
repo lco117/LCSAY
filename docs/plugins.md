@@ -4,7 +4,7 @@
 
 可以直接改的示例：[examples/plugins/keyword-osc](../examples/plugins/keyword-osc)，说到关键词就打开模型的一个参数。
 
-下面标了 ★ 的是 1.6.1 起才有的。用到它们时，在 `plugin.json` 里把 `min_app` 写成第一个带这些接口的正式版本号。
+下面标了 ★ 的是 1.6.1 起才有的，标了 ☆ 的是 1.7.0 之后的下一个版本才有的。用到它们时，在 `plugin.json` 里把 `min_app` 写成第一个带这些接口的正式版本号。
 
 ## plugin.json
 
@@ -55,7 +55,7 @@ def unregister():           # 可选，卸载时调
 | `room` | `room()`，`room`、`player_join`、`player_leave` 事件 |
 | `osc_receive` | `osc_on()`，`avatar` 事件 |
 | `osc_send` | `osc_send()` |
-| `say` / `bubble` / `speak` / `translate` | 同名的输出接口（`bubble` 是 `show_bubble()`） |
+| `say` / `bubble` / `subtitle` / `speak` / `translate` | 同名的输出接口（`bubble` 是 `show_bubble()`，`subtitle` 是 `show_subtitle()`） |
 | `control` | 开关通道、切场景 |
 | `hotkey` | `hotkey()` |
 | `text` / `media` / `network` | 听识别出的话、读歌和控制播放、联网。不写也能用，但请如实写上 |
@@ -104,6 +104,7 @@ api.osc_send("/avatar/parameters/Smile", True)
 | --- | --- |
 | `say(text)` | 和打字说话一样：翻译、发气泡、朗读、进历史 |
 | `show_bubble(text)` | 原样写进气泡，不翻译。等用户 5 秒没用气泡才发；同一插件只排最新一条，30 秒轮不到就不发。VRChat 最多显示 144 字 |
+| `show_subtitle(text)` ☆ | 在扬声器通道的字幕（桌面、VR）或聊天窗口里显示一行，前面带插件名。只有用户自己看得见，不发给别人、不进历史。字幕关着时只在状态栏提示。每秒一条，一口气最多 5 条，太密返回 `False` |
 | `speak(text)` | 用同声传译设置的声音朗读，不翻译。同声传译关着时返回 `False` |
 | `translate(text, target, source="auto")` | 返回译文。会联网，用的是用户自己的翻译服务。失败抛 `RuntimeError`，语言代码不对抛 `ValueError` |
 

@@ -311,6 +311,8 @@ class LcsayQtApp:
             self.soundpad().stop_all()
         elif name == "api_say":
             self._say_text(str(data.get("text") or ""))
+        elif name == "plugin_note":             # 字幕那边自己收；这里是字幕关着时也看得到
+            self.ctx.flash(f"[{data.get('who')}] {data.get('text')}")
         elif name == "plugin_control":
             self._plugin_control(data)
         elif name == "tts_stop":

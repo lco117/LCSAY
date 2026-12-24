@@ -763,3 +763,18 @@ def test_fading_is_only_watched_while_locked_and_wanted(ctx):
     show.sync()
     assert not show.window.dodge._timer.isActive()
     show.close()
+
+
+def test_a_plugin_note_shows_even_when_not_listening(ctx):
+    """插件给我看的一行：没在听也显示，带插件名，不抢对方那句的译文。"""
+    s = ctx.settings
+    s.speaker_view, s.speaker_pin, s.speaker_show_name = "subtitle", True, False
+    show = SubtitleController(ctx)
+    show.store.feed.add_source("hello", 1)
+    show._on_event("plugin_note", {"who": "记一下", "text": "记下了：hello"})
+    show.store.feed.set_translation("你好", {"src": "hello", "line": 1})
+    both = [(e.speaker, e.text) for e in show._entries()]
+    assert both == [("", "你好"), ("记一下", "记下了：hello")]
+    ctx.speaker.on = False
+    assert [(e.speaker, e.text) for e in show._entries()] == [("记一下", "记下了：hello")]
+    show.close()

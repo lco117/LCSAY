@@ -53,6 +53,7 @@ PERMISSIONS: dict[str, str] = {
     "osc_send": "给 VRChat 发 OSC：改模型参数、模拟按键和移动",
     "say": "替你发话：翻译后发到气泡",
     "bubble": "往你的气泡里写字",
+    "subtitle": "在你的字幕里显示一行字（只有你看得见）",
     "speak": "用你设置的声音朗读",
     "translate": "用你的翻译服务翻译文字（可能产生费用）",
     "control": "开关麦克风、扬声器通道和同声传译，切换场景",
@@ -190,6 +191,7 @@ class PluginApi:
     def __init__(self, host: PluginHost, manifest: Manifest) -> None:
         self._host = host
         self.id = manifest.id
+        self._name = manifest.name or manifest.id
         self.data_dir = manifest.directory
         self.log = logging.getLogger(f"plugin.{manifest.id}")
         self.permissions = frozenset(manifest.permissions)
@@ -203,6 +205,7 @@ class PluginApi:
         self._osc_rate = Bucket(30, 60)
         self._talk_rate = Bucket(0.5, 5)
         self._translate_rate = Bucket(2, 10)
+        self._note_rate = Bucket(1, 5)
         self._bubble: tuple[str, float] | None = None
         self._bubble_lock = threading.Lock()
         self._status_fn: Callable[[], list[dict]] | None = None
@@ -293,6 +296,17 @@ class PluginApi:
                 self._bubble = None
                 return
         self._worker.schedule(BUBBLE_RETRY_S, self._pump_bubble)
+
+    # 在扬声器通道的字幕 / 聊天窗口里显示一行，前面带插件名。只有用户自己看得见，不进历史。
+    # 没在听、或字幕关着时只在状态栏提示。每秒一条，太密返回 False
+    def show_subtitle(self, text: str) -> bool:
+        self._need("subtitle")
+        text = str(text).strip()[:TEXT_MAX]
+        services = self._host.services
+        if not text or services is None or self._closed or not self._note_rate.take():
+            return False
+        services.note(self._name, text)
+        return True
 
     # 用「同声传译」设置的声音读一段文字，不翻译。同声传译关着、太密时返回 False
     def speak(self, text: str) -> bool:

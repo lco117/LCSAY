@@ -109,7 +109,8 @@ class SubtitleStore(QObject):
     def entries(self, show_source: bool, lines: int, hold_s: float,
                 show_time: bool = False, show_name: bool = True,
                 show_lang: bool = False, show_translation: bool = True,
-                show_spatial: bool = False, by_place: bool = False) -> list[Entry]:
+                show_spatial: bool = False, by_place: bool = False,
+                notes_only: bool = False) -> list[Entry]:
         """现在该显示的句子，旧的在前，最多 `lines` 句。
 
         不显示译文时原文就是正文，也不等译文：说完就开始计时。
@@ -121,7 +122,7 @@ class SubtitleStore(QObject):
         out: list[Entry] = []
         floor = 0.0                             # 前面的句子最早什么时候走
         for row in self.feed.rows:
-            if row.kind == "error" or row.uid in self._gone:
+            if row.kind == "error" or row.uid in self._gone or (notes_only and not row.note):
                 continue
             src, _src_roman, dst, _roman = row.shown()
             if not show_translation:
@@ -160,7 +161,7 @@ class SubtitleStore(QObject):
                 name = row.speaker if show_name or row.mine else ""
                 if row.crowd:                   # 不止一个人：只说「多人」，不挂某一个人的名字
                     name = tr("多人")
-                if show_lang:                   # 说话人前面标这句是什么语言
+                if show_lang and not row.note:  # 说话人前面标这句是什么语言
                     name = " ".join(x for x in (lang_tag(row.src or text), name) if x)
                 mark = (spatial_arrow(row.pan, row.dist)
                         if show_spatial and row.pan is not None and not row.mine else "")
@@ -656,13 +657,12 @@ class SubtitleController(QObject):
             return preview_entries(s.subtitle_lines, s.subtitle_show_source, s.subtitle_show_time,
                                    self.ctx.preview_since, s.speaker_show_name,
                                    s.speaker_show_lang, s.subtitle_show_translation)
-        if not self.listening:
-            return []
+        listening = self.listening              # 没在听时只显示插件的提示
         entries = self.store.entries(s.subtitle_show_source, s.subtitle_lines,
                                      s.subtitle_hold_s, s.subtitle_show_time, s.speaker_show_name,
                                      s.speaker_show_lang, s.subtitle_show_translation,
-                                     by_place=bool(s.spatial_mark))
-        if not entries and self.clock() - self._since < PLACEHOLDER_S:
+                                     by_place=bool(s.spatial_mark), notes_only=not listening)
+        if listening and not entries and self.clock() - self._since < PLACEHOLDER_S:
             return [Entry(tr("扬声器字幕显示在这里，等对方说话…"))]
         return entries
 
