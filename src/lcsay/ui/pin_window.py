@@ -716,6 +716,26 @@ _FLAGS = (Qt.WindowType.Tool | Qt.WindowType.FramelessWindowHint
           | Qt.WindowType.WindowStaysOnTopHint | Qt.WindowType.NoDropShadowWindowHint)
 
 
+class PinList(QListView):
+    """有一行变了，QListView 就把所有行重排一遍。边说边出字时一秒好几次，
+    多数时候行高没变，只重画那一行就够。"""
+
+    def __init__(self, window: PinWindow) -> None:
+        super().__init__(window)
+        self._window = window
+
+    def dataChanged(self, top: QModelIndex | QPersistentModelIndex,
+                    bottom: QModelIndex | QPersistentModelIndex, roles=()) -> None:
+        window = self._window
+        for at in range(top.row(), bottom.row() + 1):
+            row = window.feed.rows[at]
+            before = row.measured[1] if row.measured else None
+            if window._delegate().tall(row, window.row_width(), at == 0) != before:
+                super().dataChanged(top, bottom, roles)
+                return
+            self.update(self.model().index(at, 0))
+
+
 class PinWindow(QWidget):
     """聊天式字幕窗。`on_close` 在点 × 之后调；`on_style_change` 在样式/尺寸改了之后调。"""
 
@@ -767,7 +787,7 @@ class PinWindow(QWidget):
 
         self.feed = PinFeed(self)
         self.feed.history_limit = self.pin_style.history_limit
-        self.list = QListView(self)
+        self.list = PinList(self)
         self.list.setModel(self.feed)
         self.list.setItemDelegate(PinDelegate(self))
         self.list.setFrameShape(QFrame.Shape.NoFrame)
@@ -782,7 +802,7 @@ class PinWindow(QWidget):
         self.list.viewport().setMouseTracking(True)
         self.list.verticalScrollBar().valueChanged.connect(self._on_scroll)
         self.feed.rowsInserted.connect(self._after_change)
-        self.feed.dataChanged.connect(self._after_data_change)
+        self.feed.dataChanged.connect(self._after_change)
         self.feed.rowsRemoved.connect(self._after_change)
         self.feed.modelReset.connect(self._after_change)
 
@@ -1042,18 +1062,6 @@ class PinWindow(QWidget):
         self.empty.setVisible(not self.feed.rows)
         self._keep_bottom()
         self._fit_content()
-
-    def _after_data_change(self, top: QModelIndex, bottom: QModelIndex, *_args) -> None:
-        # 行高变了（译文挂上来、多折了一行）才重新排版；没变的话视图自己会重画那一行
-        delegate, width = self._delegate(), self.row_width()
-        stale = False
-        for at in range(top.row(), bottom.row() + 1):
-            row = self.feed.rows[at]
-            before = row.measured[1] if row.measured else None
-            stale |= delegate.tall(row, width, at == 0) != before
-        if stale:
-            self.list.doItemsLayout()
-        self._after_change()
 
     def _delegate(self) -> PinDelegate:
         delegate = self.list.itemDelegate()
