@@ -205,3 +205,23 @@ def test_speaker_page_picks_several_programs(qtbot, monkeypatch):
         action.setChecked(False)
     menu.aboutToHide.emit()                         # 全取消：回到整个系统
     assert ctx.settings.speaker_process == "" and page.source_combo.currentIndex() == 0
+
+
+def test_far_skip_and_name_tags_stay_reachable_in_the_chat_window_view(qtbot, monkeypatch):
+    """这两项哪种显示样式下都起作用，切到聊天窗口后不能找不到开关。"""
+    pytest.importorskip("PySide6")
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.pages import PAGES
+    from lcsay.ui.pages.speaker import SpeakerPage
+
+    monkeypatch.setattr(audio_process, "list_window_apps", lambda: [])
+    ctx = AppContext(Settings(speaker_view="window"))
+    page = SpeakerPage(ctx, next(p for p in PAGES if p.key == "speaker"))
+    qtbot.addWidget(page)
+    widgets = page.window_form.widgets
+    for view in ("window", "subtitle"):
+        ctx.settings.speaker_view = view
+        page._show_view_rows()
+        for key in ("spatial_far_skip", "spatial_far_db", "spatial_near_db", "spatial_read_name"):
+            assert widgets[key].isVisibleTo(page), (view, key)
+        assert widgets["spatial_mark"].isVisibleTo(page) == (view == "subtitle")

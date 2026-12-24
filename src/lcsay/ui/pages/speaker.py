@@ -291,6 +291,7 @@ class SpeakerPage(Page):
         style_row = form.add_row("样式", self.preview_btn, stretch=False)
         self.anchors["subtitle"] = style_row
         self._build_subtitle_rows(card, form)
+        self._build_far_and_names(form)
         window_start = card.grid.count()
         form.hint("要给对方的话加拼音或日语读音，到「注音」页打开。")
         # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
@@ -330,12 +331,16 @@ class SpeakerPage(Page):
         form.hint("对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。")
         form.check("spatial_arrow", "VR 字幕前面用箭头标出声音在哪边",
                    on_change=lambda _on: self.ctx.settings_changed.emit("spatial_arrow"))
+        self.subtitle_rows = form.widgets_since(start)
+
+    @staticmethod
+    def _build_far_and_names(form: FormBuilder) -> None:
+        """和显示样式无关、一直起作用的几项：哪种样式下都要看得到、关得掉。"""
         form.check("spatial_far_skip", "声音太远就不识别（省算力，少认碎话）")
         form.spin("spatial_far_db", "「远」的电平线", -90, -10, 2, unit="dB")
         form.spin("spatial_near_db", "「近」的电平线", -80, 0, 2, unit="dB")
         form.check("spatial_read_name", "看名牌标出是谁在说话（试验）")
         form.hint("VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。")  # noqa: E501
-        self.subtitle_rows = form.widgets_since(start)
 
     def _show_view_rows(self) -> None:
         subtitle = self.ctx.settings.speaker_view == "subtitle"
