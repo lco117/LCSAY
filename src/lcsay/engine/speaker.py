@@ -246,6 +246,8 @@ class SpeakerMixin(EngineBase):
         s = self.settings()
         mark = s.spatial_mark or s.spatial_arrow
         names = bool(s.spatial_read_name and self._name_program())
+        if not names:
+            self._name_failed = False           # 关了再开就重新试一次
         if not (s.spatial_far_skip or mark or names):
             self._far_gate.reset()
             return chunk
@@ -390,7 +392,7 @@ class SpeakerMixin(EngineBase):
         return self._recorded
 
     def _name_engine(self) -> Any:
-        """认名牌用的图像识别：第一次用时加载；没下载就说一声，这次开着期间不再试。
+        """认名牌用的图像识别：第一次用时加载；没下载就说一声，下好模型或重新打开开关前不再试。
 
         和屏幕翻译的分开一份、只用两个线程：游戏正在跑，慢一点没关系，别抢它的 CPU。
         """

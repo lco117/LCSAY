@@ -475,3 +475,20 @@ def test_name_tags_are_never_looked_for_in_other_programs():
     engine._spatial.feed(0.3, 0.1, 0.064)
     engine._on_speaker_audio(np.full(1024, 0.2, dtype=np.float32))
     assert engine._name_roster() == () and looked == []
+
+
+def test_name_reading_recovers_once_the_model_is_downloaded(monkeypatch):
+    engine, events, _settings = make_engine()
+    ready: list[str] = []
+
+    def small_ocr(threads, det_limit):
+        if not ready:
+            raise RuntimeError("没有模型")
+        return "ocr"
+
+    monkeypatch.setattr(engine, "small_ocr", small_ocr)
+    assert engine._name_engine() is None and engine._name_engine() is None
+    assert [name for name, _data in events] == ["error"]        # 只说一次
+    ready.append("下好了")
+    engine.sync_ocr_packs()                                     # 下载完界面会调
+    assert engine._name_engine() == "ocr"

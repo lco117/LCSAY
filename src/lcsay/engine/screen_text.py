@@ -90,6 +90,7 @@ class ScreenTextMixin(EngineBase):
 
     def sync_ocr_packs(self) -> None:
         """把本机现有的语言包告诉识别引擎（下载完不用重新加载）。"""
+        self._name_failed = False           # 模型刚下好：认名牌那边之前报过缺模型的，让它再试
         engine = self._ocr_engine
         if engine is None:
             return
