@@ -702,6 +702,23 @@ def test_a_word_looks_the_same_from_the_cache(qtbot):
     assert images[0] == images[1]
 
 
+def test_word_pictures_never_take_more_than_their_share(qtbot, monkeypatch):
+    from PySide6.QtGui import QFont, QImage, QPainter
+
+    from lcsay.ui import subtitle_paint as paint
+
+    monkeypatch.setattr(paint.TokenCache, "MAX_BYTES", 200_000)
+    font, style, tokens = QFont(), SubtitleStyle(outline=4), paint.TokenCache()
+    font.setPixelSize(72)
+    image = QImage(400, 100, QImage.Format.Format_ARGB32_Premultiplied)
+    painter = QPainter(image)
+    for number in range(20):
+        paint._paint_text(painter, 5, 80, f"word{number}", font, "#ffaa00", style, tokens)
+        held = sum(item[0].width() * item[0].height() * 4 for item in tokens._items.values())
+        assert tokens._bytes == held <= 200_000 + held / max(1, len(tokens._items))
+    painter.end()
+
+
 def test_how_a_line_is_cut_into_words():
     from lcsay.ui.subtitle_paint import _tokens
 

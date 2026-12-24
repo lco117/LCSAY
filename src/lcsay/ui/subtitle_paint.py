@@ -320,10 +320,12 @@ class TokenCache:
     其实只有新字是没画过的。描边和填色分开存：猜的字变成确定的，只是换个颜色。"""
 
     KEEP = 700                      # 三句字幕连同实时那句一般一两百个词
+    MAX_BYTES = 24 << 20            # 字号调得很大时一个词就有几百 KB，光数个数不够
     PHASES = 4                      # 字的位置有小数：按四分之一像素各存一份，字距才不会忽宽忽窄
 
     def __init__(self) -> None:
         self._items: dict[tuple, tuple[QPixmap, int, int]] = {}
+        self._bytes = 0
 
     def _picture(self, text: str, font: QFont, color: str, pen: float, dx: int, dy: int,
                  ratio: float) -> tuple[QPixmap, int, int]:
@@ -345,10 +347,15 @@ class TokenCache:
             _draw_path(painter, path, color, pen)
             painter.end()
             item = (pixmap, left, top)
-            while len(self._items) >= self.KEEP:
-                del self._items[next(iter(self._items))]
+            self._bytes += self._size(pixmap)
+            while self._items and (len(self._items) >= self.KEEP or self._bytes > self.MAX_BYTES):
+                self._bytes -= self._size(self._items.pop(next(iter(self._items)))[0])
         self._items[key] = item                 # 放到最后：最久没用的先丢
         return item
+
+    @staticmethod
+    def _size(pixmap: QPixmap) -> int:
+        return pixmap.width() * pixmap.height() * 4
 
     def draw(self, painter: QPainter, x: float, baseline: float, text: str, font: QFont,
              color: str, style: SubtitleStyle, ratio: float) -> bool:
