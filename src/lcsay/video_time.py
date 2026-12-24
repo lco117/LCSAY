@@ -129,7 +129,7 @@ def _mkv(f: BinaryIO, size: int) -> tuple[float, float]:
             scale, ticks, made = 1_000_000, 0.0, 0.0
             for field, at, until in _elements(f, start, stop):
                 f.seek(at)
-                data = f.read(until - at)
+                data = f.read(min(until - at, 64))
                 if field == 0x2AD7B1:
                     scale = int.from_bytes(data, "big") or scale
                 elif field == 0x4489 and len(data) in (4, 8):

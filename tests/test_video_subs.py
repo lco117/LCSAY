@@ -98,6 +98,13 @@ def test_my_language_comes_first_whoever_is_talking():
     assert texts([line(110, "你知道。", "你知道吗？")], show=BOTH) == ["你知道。"]
 
 
+def test_lookalike_languages_keep_both_lines():
+    for src, dst in (("La información es importante", "The information is important"),
+                     ("東京大学の学生です", "是东京大学的学生"), ("Das ist gut", "That is good")):
+        assert texts([line(110, src, dst)]) == [f"{dst}\n{src}"]
+    assert texts([line(110, "OK!", "ok")]) == ["OK!"]
+
+
 def test_names_are_put_in_front():
     lines = [line(110, "Hi there", "你好呀", person=3)]
     assert texts(lines, who=lambda one: "Alice" if one["person"] == 3 else "") == [

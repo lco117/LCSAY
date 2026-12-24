@@ -9,9 +9,9 @@ from __future__ import annotations
 import re
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
-from difflib import SequenceMatcher
 
 from .export import srt_stamp
+from .langguess import already
 
 #: 旧版本记的时间平均晚这么多（拿两段真实录像里的 131 句对过：中位数 1.4 和 0.8 秒）
 OLD_LAG_S = 1.0
@@ -26,8 +26,8 @@ _END = re.compile(r"(?<=[。！？!?…])\s*(?=\S)|(?<=\.)\s+(?=\S)")
 
 #: 字幕里放什么：双语 / 只要我的语言 / 只要对方的语言
 BOTH, MINE, THEIRS = "both", "mine", "theirs"
-#: 原文和译文像到这个程度就是同一种语言（「你知道。」→「你知道吗？」），只留原话
-SAME_RATIO = 0.5
+#: 能从文字本身认准的语言
+_KNOWN = ("zh", "ja", "ko", "en", "ru")
 
 
 @dataclass
@@ -83,10 +83,18 @@ def _split(first: str, second: str, seconds: float) -> list[tuple[str, str]]:
     return list(zip(left or [""] * count, right or [""] * count, strict=True))
 
 
+def _same_language(src: str, dst: str) -> bool:
+    """旧版本会把中文再「翻」成中文（「你知道。」→「你知道吗？」）：两行几乎一样，留一行就行。"""
+    if [ch for ch in src.casefold() if ch.isalnum()] == [ch for ch in dst.casefold()
+                                                         if ch.isalnum()]:
+        return True
+    return any(already(src, lang) and already(dst, lang) for lang in _KNOWN)
+
+
 def _said(line: dict, show: str) -> tuple[str, str]:
     """这一句要放的两行：(我的语言, 对方的语言)，不要的是空串。"""
     src, dst = str(line["src"] or "").strip(), str(line["dst"] or "").strip()
-    if not dst or SequenceMatcher(None, src, dst, autojunk=False).ratio() > SAME_RATIO:
+    if not dst or _same_language(src, dst):
         return src, ""
     mine, theirs = (src, dst) if line["channel"] == "mic" else (dst, src)
     if show == BOTH:
