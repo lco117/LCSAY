@@ -78,7 +78,7 @@ FIRST_S, EVERY_S, REST, MAX_SHOTS = 0.2, 0.4, 4.0, 12
 SETTLED_SHOTS, SETTLED_TIMES = 3, 5.0
 #: 声纹和名字对上过这么多句，才信「这个声音就是这个人」；信了以后隔这么久才核对一眼
 TRUST_LINES, RECHECK_S = 2, 20.0
-#: 听着是他、亮着的却总是另一个人：这么多句以后才承认当初认错了
+#: 听着是他、亮着的却总是另一个人：连着这么多句才承认当初认错了
 WRONG_LINES = 3
 #: 安静这么久后看一眼，有人亮着就再等这么久看第二眼。这么长时间里两次没人说话他都亮着，就是
 #: 开着麦有杂音，再记他这么久。只看一眼不行，话说到一半停一下，牌子还没灭
@@ -382,7 +382,7 @@ class _Voice:
     lines: int = 1                              # 有几句对得上
     checked: float = -math.inf                  # 上次看名牌核对的时刻
     bound: bool = False                         # 会话历史里就记着这个声音是他：改不改由那边定
-    against: Counter[str] = field(default_factory=Counter)  # 听着是他，亮着的却是谁：各几句
+    against: tuple[str, int] = "", 0            # 听着是他，亮着的却连着几句都是谁
 
 
 class NameWatch:
@@ -706,12 +706,14 @@ class NameWatch:
             return name
 
     def _stand_by(self, voice: _Voice, name: str, sentence: _Sentence) -> str:
-        """（持锁）听着是 `voice`，名牌上看到的是 `name`：听声音的，老是对不上才改。"""
+        """（持锁）听着是 `voice`，名牌上看到的是 `name`：听声音的，连着几句都对不上才改。"""
         if voice.name in sentence.scores:
             voice.lines += 1
-        elif name and not voice.bound and name not in sentence.open_mics():
-            voice.against[name] += 1
-            if voice.against[name] >= max(WRONG_LINES, voice.lines):
+            voice.against = "", 0
+        elif sentence.seen and not voice.bound:
+            wrong = name if name not in sentence.open_mics() else ""
+            voice.against = wrong, voice.against[1] + 1 if voice.against[0] == wrong else 1
+            if wrong and voice.against[1] >= max(WRONG_LINES, voice.lines):
                 self._voices[sentence.person] = _Voice(name, checked=self._clock())
                 return name
         return voice.name

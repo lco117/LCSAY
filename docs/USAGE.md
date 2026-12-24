@@ -286,7 +286,7 @@ and then, reads the lit name tag and shows the name only if it matches the insta
 for the first time downloads an image recognition model of about 30 MB (shared with Screen translation). Keep the instance list on, and don't
 minimize VRChat; it may be windowed or behind other windows. Captures are not saved or uploaded. Names appear where "Show speaker" puts them, so turning this on turns that on too. On Windows 10,
 name tags covered by subtitles can't be read while VRChat is in front. Recognized names are also saved in the session history (unless recording
-of joins and leaves is off). With speaker identification on, a voice that matches the same name twice uses that name from then on; labels you set
+of joins and leaves is off). With speaker identification on, a voice whose recent lines mostly match the same name (at least two) uses that name from then on; labels you set
 yourself are never changed. When the speaker's tag is out of view but someone behind them is lit up, a voice the app already knows is labeled by
 voice, not as the person behind; if the tag and the voice clearly disagree, no name is shown. Without speaker identification, or for the first few
 lines of an unfamiliar voice, it may still be unable to tell. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.

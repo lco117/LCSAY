@@ -427,6 +427,22 @@ def test_a_known_voice_keeps_its_name_until_the_tags_disagree_again_and_again():
     assert names == ["Alice", "Alice", "Bobby"]
 
 
+def test_someone_lit_behind_now_and_then_does_not_take_over_a_voice():
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    for line in range(1, 15):
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+        assert out[-1]["name"] == "Alice"
+        plates[0] = (800, 1, None)
+        say(None, 25)
+        if line >= 2:                               # 之后她走近了，自己的牌子在画面外
+            plates[0] = (800, 1, CYAN if line % 2 else None)
+        else:
+            plates[0] = (800, 0, CYAN)
+
+
 def test_a_voice_the_history_knows_is_not_given_to_whoever_stands_behind():
     watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((800, 1, CYAN)))
     for line in range(1, 6):

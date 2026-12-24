@@ -281,25 +281,35 @@ def test_voice_and_tag_are_weighed_together(tmp_path):
         book.tag(_hear(book, sid, voice), name, True, audio)
     line, alices = store.add_line(sid, "speaker", "嗯", seconds=1.0), vec(20)
     both = {"Alice", "Bobby"}
-    assert book.judge(line, "Bobby", True, both, alices) == "Alice"             # 都亮着：听声音的
-    assert book.judge(line, "", False, {"Alice"}, alices) == "Alice"            # 名牌拿不准，声音定
-    assert book.judge(line, "Bobby", True, {"Bobby"}, alices) == ""             # 像的人没亮：不标
-    assert book.judge(line, "Carol", True, {"Carol"}, vec(225)) == "Carol"      # 谁都不像：听名牌的
-    assert book.judge(line, "Bobby", True, {"Bobby"}, None) == "Bobby"          # 没有声纹
+    assert book.judge(line, "Bobby", both, alices) == "Alice"               # 都亮着：听声音的
+    assert book.judge(line, "", {"Alice"}, alices) == "Alice"               # 名牌拿不准，声音定
+    assert book.judge(line, "Bobby", {"Bobby"}, alices) == ""               # 像的人没亮：不标
+    assert book.judge(line, "Carol", {"Carol"}, vec(225)) == "Carol"        # 谁都不像：听名牌的
+    assert book.judge(line, "Bobby", {"Bobby"}, None) == "Bobby"            # 没有声纹
 
 
-def test_a_tag_that_never_fits_the_voice_is_believed_in_the_end(tmp_path):
+def test_a_voice_unlike_his_never_gets_his_name(tmp_path):
     book, store, sid = _tag_book(tmp_path)
     book.tag(_hear(book, sid, [0, 1]), "Bobby", True, np.full(3 * 16000, .1, np.float32))
     line = store.add_line(sid, "speaker", "嗯", seconds=1.0)
+    assert {book.judge(line, "Bobby", {"Bobby"}, vec(180)) for _ in range(20)} == {""}
 
-    def ask(seen):
-        return [book.judge(line, "Bobby", seen, {"Bobby"}, vec(180)) for _ in range(4)]
 
-    assert ask(False) == [""] * 4                                   # 一直亮着的牌子不能证明什么
-    speakers.forget_piles()
-    assert ask(True) == ["", "", "", "Bobby"]                       # 换了变声器之类
-    speakers.forget_piles()
+def test_coincidences_in_a_long_chat_do_not_add_up(tmp_path):
+    """聊得久了，总会零星撞上几次身后的 Bobby 亮着：认得的声音不改名，没名字的也不归他。"""
+    book, store, sid = _tag_book(tmp_path)
+    first = _hear(book, sid, [1, 0])
+    book.tag(first, "Alice", True, np.full(3 * 16000, .1, np.float32))
+    alices, strangers = [first], []
+    for turn in range(40):
+        for said, voice in ((alices, [1, 0]), (strangers, [0, 1])):
+            said.append(_hear(book, sid, voice))
+            if turn % 5 == 4:
+                book.tag(said[-1], "Bobby", True)
+    names = [[store.person(store.line(line)["person"])["name"] for line in said]
+             for said in (alices, strangers)]
+    assert set(names[0]) == {"Alice"}
+    assert (names[1].count(""), names[1].count("Bobby")) == (32, 8)     # 只有撞上的那几句
 
 
 def test_lines_with_several_people_are_not_given_to_one(tmp_path):

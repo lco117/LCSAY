@@ -6,8 +6,10 @@
 - 同一个声音出现第二次才给编号、在界面上显示。
 - 多人句里切出来的单人段只拿去匹配已经编号的人，从不自动写进声纹。
 - 回填只补原来没标的，从不改已有的标记。
-- 名牌上看到的名字和声纹记成同一个人：同一个声音两次对上同一个名字，这个声音就归他。
-- 两边对不上时听声纹的：说话的人离得近，自己的名牌常在画面外，亮着的是他身后开着麦的人。
+- 名牌上看到的名字和声纹记成同一个人：同一个声音最近几句多半都对上同一个名字（至少两句），
+  这个声音就归他。
+- 两边对不上时听声纹的，声纹也说不准就不标：说话的人离得近，自己的名牌常在画面外，亮着的是
+  他身后开着麦的人。聊得久了总会零星撞上几次，所以只看最近几句，不一直累加。
 """
 
 from __future__ import annotations
@@ -90,7 +92,8 @@ SHOW_LINES = 2
 STATUS_UNSURE = "unsure"
 HOW_TAG = "tag"                         # 这句是看名牌认出来的
 TAG_VOTES = 2                           # 一个声音和同一个名字对上几次，才算是他的声音
-WRONG_VOTES = 3                         # 声音和名牌对不上：连着几句都这样，才改听名牌的
+WRONG_VOTES = 3                         # 已经认得的声音，和另一个名字对上几次，才算当初认错了
+VOTE_LINES = 10                         # 只看这个声音最近几句，而且多半都得对上
 #: 声纹和名牌合着看：像到 `LEAN` 就能和名牌互相印证（单凭声音还不够）；连 `UNLIKE` 都没有，就不是
 #: 名牌上那个人的声音。实录里同一个人的句子都在 0.41 以上，不同的人 95% 在 0.27 以下
 LEAN, UNLIKE = 0.42, 0.25
@@ -172,17 +175,17 @@ class _Pile:
 
 #: 本场的候选堆：只放内存，不落盘；换会话（键不同）就用不上了
 _PILES: dict[str, list[_Pile]] = {}
-#: 还没名字的声音各和哪些名牌对上过几次（人 → 名字 → 次数），只放内存
-_VOTES: dict[int, Counter[str]] = {}
-#: 名牌上的人和声音对不上、没听名牌的：各有几句，只放内存
-_DOUBTS: Counter[str] = Counter()
+#: 每个声音的哪几句和谁的名牌对上了（人 → 句号 → 名字），只放内存
+_VOTES: dict[int, dict[int, str]] = {}
+#: 听着是他、亮着的也是他：各有几句，只放内存
+_AGREED: Counter[int] = Counter()
 
 
 def forget_piles() -> None:
     """换了声纹模型：攒着的候选堆是旧模型的向量，全部作废。"""
     _PILES.clear()
     _VOTES.clear()
-    _DOUBTS.clear()
+    _AGREED.clear()
 
 
 class SpeakerBook:
@@ -329,10 +332,9 @@ class SpeakerBook:
         return list(mine.lines)
 
     # ---------- 名牌 ----------
-    def judge(self, line: int, name: str, seen: bool, lit: Collection[str],
-              vec: np.ndarray | None) -> str:
+    def judge(self, line: int, name: str, lit: Collection[str], vec: np.ndarray | None) -> str:
         """名牌说这句是 `name`（空的 = 名牌也拿不准），合着声纹看到底是谁；拿不准返回空的。
-        `lit`：方向对得上、牌子亮着的人；`vec`：这句的声纹；`seen` 同 `tag`。"""
+        `lit`：方向对得上、牌子亮着的人；`vec`：这句的声纹。"""
         row = self.store.line(line)
         if row is None or vec is None:
             return name
@@ -348,14 +350,8 @@ class SpeakerBook:
         best, other = ranked[0] if ranked else (-1.0, "")
         rest = max(ranked[1][0] if len(ranked) > 1 else -1.0, mine if mine is not None else -1.0)
         if best >= LEAN * scale and best - rest >= margin:
-            if other in lit:                    # 听着像他，他的牌子也亮着
-                return other
-        elif not unlike:
-            return name
-        if not name:
-            return ""
-        _DOUBTS[name] += 1
-        return name if seen and _DOUBTS[name] > WRONG_VOTES else ""
+            return other if other in lit else ""    # 听着像他：他的牌子也亮着才算
+        return "" if unlike else name
 
     def tag(self, line: int, name: str, seen: bool, audio: np.ndarray | None = None,
             lit: Collection[str] = ()) -> list[int]:
@@ -374,13 +370,13 @@ class SpeakerBook:
             self.store.set_vrc(owner["id"], name)
         if voice is not None:
             known = bool(voice["vrc"] or voice["name"])
-            if (owner is not None and voice["id"] == owner["id"]) or voice["vrc"] in lit:
-                self._agree(voice)
+            same = owner is not None and voice["id"] == owner["id"]
+            if same or voice["vrc"] in lit:
+                _AGREED[voice["id"]] += seen or not same    # 没看画面、凭声音猜的不算
                 return []
             if not seen or (known and self._confirmed(voice)):
                 return []
-            before = self.store.tagged_lines(voice["id"]) if known else 0
-            if self._vote(voice["id"], name, WRONG_VOTES if known else TAG_VOTES, before):
+            if self._vote(voice["id"], line, row["session"], name, known):
                 pid = owner["id"] if owner else self.store.new_tagged_person(name, row["session"])
                 return self._hand_over(voice["id"], pid, row["session"], known)
             if known:
@@ -400,27 +396,28 @@ class SpeakerBook:
             self.store.move_voice(source, target, session)
         else:
             self.store.merge_people(source, target)
+        _AGREED.pop(source, None)
         self._promote(target)
         return [r["id"] for r in self.store.lines(session) if r["person"] == target]
-
-    @staticmethod
-    def _agree(person: dict) -> None:
-        """听着是他，亮着的也是他。"""
-        if person["vrc"]:
-            _VOTES.setdefault(person["id"], Counter())[person["vrc"]] += 1
 
     def _confirmed(self, person: dict) -> bool:
         """用户亲自认定过这个声音是谁（起过名字，或者指认过句子）。"""
         return person["name"] != person["vrc"] or any(
             r["source"] == "manual" for r in self.store.prints(person["id"]))
 
-    @staticmethod
-    def _vote(pid: int, name: str, need: int, against: int = 0) -> bool:
-        """`against`：以前看着名牌确认过几句是他本人。"""
-        votes = _VOTES.setdefault(pid, Counter())
-        votes[name] += 1
-        against += votes.total() - votes[name]
-        sure = votes[name] >= need and votes[name] >= 2 * against
+    def _vote(self, pid: int, line: int, session: str, name: str, known: bool) -> bool:
+        """这个声音的这一句对上了 `name` 的名牌。最近几句多半都是，才算是他的声音；
+        `known`：这个声音已经有名字了，看着名牌确认过是本人的句数越多越难改。"""
+        votes = _VOTES.setdefault(pid, {})
+        votes[line] = name                      # 没名字的声音，对上的那几句已经记到 `name` 头上了
+        spoken = {*votes, *self.store.recent_lines(pid, session, VOTE_LINES)}
+        recent = [votes.get(no, "") for no in sorted(spoken)[-VOTE_LINES:]]
+        hits = recent.count(name)
+        against = len(recent) - hits - recent.count("")
+        if known:
+            against += _AGREED[pid] + self.store.tagged_lines(pid)
+        sure = (hits >= (WRONG_VOTES if known else TAG_VOTES) and hits >= 2 * against
+                and 2 * hits >= len(recent))
         if sure:
             del _VOTES[pid]
         return sure

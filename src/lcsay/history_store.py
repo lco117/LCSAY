@@ -806,6 +806,12 @@ class HistoryStore:
         row = self._one("SELECT COUNT(*) AS n FROM lines WHERE person=? AND how='tag'", (pid,))
         return int(row["n"]) if row else 0
 
+    def recent_lines(self, pid: int, sid: str, count: int) -> list[int]:
+        """他这一场最近说的几句（句号）。"""
+        return [row["id"] for row in self._rows(
+            "SELECT id FROM lines WHERE person=? AND session=? ORDER BY id DESC LIMIT ?",
+            (pid, sid, count))]
+
     def new_tagged_person(self, name: str, sid: str) -> int:
         """名牌上看到的人：有名字、有编号。有了声纹、说得够多才进声纹库。"""
         with self._lock:

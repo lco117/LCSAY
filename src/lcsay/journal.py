@@ -282,7 +282,7 @@ class Journal:
             None, None)
         with self.speaker_lock:
             book = self.book()
-            who = book.judge(line, name, seen, lit, vec)
+            who = book.judge(line, name, lit, vec)
             changed = book.tag(line, who, seen or who != name, audio, lit) if who else []
         if changed:
             self._labels(changed)
