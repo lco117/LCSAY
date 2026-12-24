@@ -36,6 +36,7 @@ from PySide6.QtGui import (
 from PySide6.QtWidgets import QApplication, QFrame, QSizePolicy, QTextEdit, QWidget
 
 from ...i18n import tr
+from ..text_units import to_index
 from ..theme import current_tokens
 
 #: VRChat 聊天框一条最多的字符数
@@ -357,8 +358,8 @@ class ChatboxBubble(QWidget):
     def _editing_view(self) -> View:
         assert self.editor is not None
         note = self.state.message[3] if self.state.message is not None else ""
-        cursor = self.editor.textCursor().position()
         text = self.editor.toPlainText()
+        cursor = to_index(text, self.editor.textCursor().position())
         return View(EDITING, text[:cursor] + self.editor.preedit + text[cursor:], note)
 
     def resizeEvent(self, event) -> None:
