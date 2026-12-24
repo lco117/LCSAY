@@ -9,7 +9,7 @@ from .. import asr_bench, gpulib, zhconv
 from ..asr import EDGE, SENSEVOICE, asr_model_path, build_asr
 from ..hotword_marks import hotword_spans
 from ..mt_fallback import FallbackTranslator
-from ..settings import parse_hotwords
+from ..settings import CLOUD_ASR, parse_hotwords
 from ..translator import build_translator
 from ._base import EngineBase
 from ._common import (
@@ -31,7 +31,8 @@ class ModelMixin(EngineBase):
         s = settings or self.settings()
         key = (s.engine, s.base_url, s.model, s.api_key, s.user_agent, s.source_lang,
                s.target_lang, float(s.timeout_s), bool(s.bili_mode), s.translate_proxy,
-               s.deepl_api_key, s.google_api_key, s.mt_fallback_enabled, s.active_style, purpose)
+               s.deepl_api_key, s.google_api_key, s.microsoft_api_key, s.microsoft_region,
+               s.mt_fallback_enabled, s.active_style, purpose)
         with self._load_lock:
             cached = self._translators.get(key)
             if cached is not None:
@@ -109,6 +110,13 @@ class ModelMixin(EngineBase):
                 asr = EdgeASR(language_of=self._source_lang_of,
                               connect=lambda url, headers: WebSocket(
                                   url, headers, proxy=self.settings().asr_proxy))
+            elif backend in CLOUD_ASR:
+                from .. import cloud_asr
+                from ..edge_asr import WebSocket
+
+                asr = cloud_asr.build(backend, self.settings, self._source_lang_of,
+                                      lambda url, headers: WebSocket(
+                                          url, headers, proxy=self.settings().asr_proxy))
             else:
                 asr = build_asr(str(path), backend=backend, hotwords=hotwords)
                 self._push_hotword_spans(asr, hotwords)
@@ -119,6 +127,7 @@ class ModelMixin(EngineBase):
             self.phase = PHASE_ERROR
             self.last_error = self.asr_error = (
                 f"连不上 Edge 在线识别（微软语音服务）：{exc}" if backend == EDGE
+                else f"连不上云端识别服务：{exc}" if backend in CLOUD_ASR
                 else f"加载识别模型失败：{exc}")
             log.warning("%s", self.last_error, exc_info=True)
             self.emit("state", self.state())

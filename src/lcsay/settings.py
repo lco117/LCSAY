@@ -21,7 +21,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import board, bubble_layout, chunking, fish_favorites, scenes, soundpad
+from . import board, bubble_layout, chunking, fish_favorites, providers, scenes, soundpad
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -42,7 +42,12 @@ log = logging.getLogger("settings")
 UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 0.8, 1.5, 0.1
 
 SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
-                 "google_api_key", "fish_api_key", "api_token")
+                 "google_api_key", "microsoft_api_key", "fish_api_key", "api_token",
+                 "openai_profiles", "asr_api_key", "asr_api_profiles", "ali_asr_key")
+
+#: 声音要发出去的识别后端（设置里的 `asr_backend`）；后三个要自备密钥，见 cloud_asr.py
+CLOUD_ASR = ("api", "aliqwen", "alifun")
+ONLINE_ASR = ("edge", *CLOUD_ASR)
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -444,6 +449,7 @@ ENGINE_OPENAI = "openai"
 ENGINE_LOCAL = "local"
 ENGINE_DEEPL = "deepl"
 ENGINE_GOOGLE = "google"
+ENGINE_MICROSOFT = "microsoft"
 #: 机器翻译服务（不是大模型端点）：各用各的密钥字段，源语言 auto 会原样交给服务
 #: 免密钥的公开接口（非官方，没有保证）。这个顺序也是下拉框和自动切换的顺序
 ENGINE_EDGE = "edge"
@@ -451,7 +457,7 @@ ENGINE_VOLC = "volc"
 ENGINE_GTX = "gtx"
 ENGINE_BING = "bing"
 FREE_ENGINES = (ENGINE_EDGE, ENGINE_VOLC, ENGINE_GTX, ENGINE_BING)
-SERVICE_ENGINES = (ENGINE_DEEPL, ENGINE_GOOGLE, *FREE_ENGINES)
+SERVICE_ENGINES = (ENGINE_DEEPL, ENGINE_GOOGLE, ENGINE_MICROSOFT, *FREE_ENGINES)
 
 ENGINE_PRESETS = {
     ENGINE_LOCAL: {
@@ -473,7 +479,7 @@ ENGINE_PRESETS = {
         "bili_mode": True,
     },
     ENGINE_OPENAI: {
-        "label": "自定义：OpenAI 兼容端点（第三方中转站 / 硅基流动 / DeepSeek / Ollama / 本机网关）",  # noqa: E501
+        "label": "OpenAI 兼容端点（DeepSeek / 通义千问 / Gemini / OpenAI / 硅基流动 / Ollama / 自己填）",  # noqa: E501
         "base_url": "http://127.0.0.1:8787/v1",
         "model": "deepseek-v4.1-flash",
         "api_key": "sk-local",
@@ -491,6 +497,13 @@ ENGINE_PRESETS = {
         "label": "Google 翻译（Cloud Translation，需填 API Key）",
         "base_url": "https://translation.googleapis.com/language/translate/v2",
         "model": "nmt",
+        "api_key": "",
+        "user_agent": "",
+    },
+    ENGINE_MICROSOFT: {
+        "label": "微软翻译（官方接口，需填 API Key）",
+        "base_url": "https://api.cognitive.microsofttranslator.com",
+        "model": "microsoft",
         "api_key": "",
         "user_agent": "",
     },
@@ -561,7 +574,7 @@ class Settings:
     asr_idle_unload_min: int = 0          # 识别模型闲置这么多分钟就卸掉省内存；0 = 不卸
     phrases: list = field(default_factory=list)   # 常用语，见 phrases.py
     tts_proxy_enabled: bool = False      # 在线朗读走本机代理端口（端口同翻译）
-    asr_proxy_enabled: bool = False      # Edge 在线识别走本机代理端口（端口同翻译）
+    asr_proxy_enabled: bool = False      # 在线识别走本机代理端口（端口同翻译）
     tts_target_lang: str = ""            # 朗读用的语言，空 = 和气泡一样（target_lang）
     tts_learning_mode: bool = False      # 学习模式：我说的已经是朗读语言就不再朗读（跟读练口语）
 
@@ -572,7 +585,18 @@ class Settings:
     # edge = 微软在线识别（借 Edge 浏览器的接口）：不用下模型、不占本机，
     # 但音频发给微软，接口随时可能失效。
     # 老配置都存了自己的 asr_backend（落盘是完整字典），改这里的默认值不会动到老用户。
-    asr_backend: str = "vulkan"          # vulkan（默认）| cpu（不占显存）| sensevoice | edge
+    # api / aliqwen / alifun = 自备密钥的云端识别（cloud_asr.py），声音发给所选的服务商。
+    asr_backend: str = "vulkan"          # vulkan（默认）| cpu（不占显存）| sensevoice | ONLINE_ASR
+    #: 云端识别 `api`：OpenAI 兼容的 audio/transcriptions，选的是哪家见 providers.SPEECH
+    asr_api_provider: str = "siliconflow"
+    asr_api_url: str = "https://api.siliconflow.cn/v1"
+    asr_api_model: str = "FunAudioLLM/SenseVoiceSmall"
+    asr_api_key: str = ""
+    asr_api_profiles: str = ""
+    #: 阿里云百炼：两种实时识别共用密钥和区域（密钥和区域是绑定的）
+    ali_asr_key: str = ""
+    ali_asr_region: str = "cn"           # cn 北京 | intl 新加坡
+    ali_fun_model: str = "fun-asr-realtime"
     #: Qwen3-ASR 用哪个大小：0.6b（默认）| 1.7b（更大，吃显存，不适合 CPU）
     asr_model: str = "0.6b"
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
@@ -663,6 +687,11 @@ class Settings:
     # DeepL / Google 的密钥分开存：切引擎时上面那个 api_key 会被预设覆盖，这两个不动
     deepl_api_key: str = ""
     google_api_key: str = ""
+    microsoft_api_key: str = ""
+    microsoft_region: str = ""           # Azure 资源所在区域；全局资源留空
+    # OpenAI 兼容接口选的是哪家（providers.CHAT）；各家填过的地址、模型、密钥存成一段 JSON
+    openai_provider: str = "custom"
+    openai_profiles: str = ""
     # 翻译请求走本机代理（Clash 之类的 HTTP 端口）。默认关：没开代理软件的人
     # 打开它等于所有翻译都连不上。本机与局域网端点永远直连。
     translate_proxy_enabled: bool = False
@@ -1207,8 +1236,18 @@ class Settings:
         self.ui_scale = _clamp_scale(self.ui_scale)
         if self.mode not in ("mute", "ptt", "hold"):
             self.mode = "mute"
-        if self.asr_backend not in ("cpu", "vulkan", "sensevoice", "edge"):
+        if self.asr_backend not in ("cpu", "vulkan", "sensevoice", *ONLINE_ASR):
             self.asr_backend = "vulkan"
+        self.asr_api_provider = providers.find(providers.SPEECH, self.asr_api_provider).id
+        self.openai_provider = providers.find(providers.CHAT, self.openai_provider).id
+        if self.openai_provider == providers.CUSTOM and self.engine == ENGINE_OPENAI:
+            # 以前手填的地址正好是某一家：下拉框直接显示那家
+            self.openai_provider = (providers.by_url(providers.CHAT, self.base_url)
+                                    or providers.CUSTOM)
+        if self.ali_asr_region not in ("cn", "intl"):
+            self.ali_asr_region = "cn"
+        if self.ali_fun_model not in ("fun-asr-realtime", "qwen-audio-3.1-asr-flash-streaming"):
+            self.ali_fun_model = "fun-asr-realtime"
         if self.asr_model not in ("0.6b", "1.7b"):
             self.asr_model = "0.6b"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
@@ -1532,6 +1571,8 @@ class Settings:
         engine = engine or self.engine
         if engine == ENGINE_LOCAL:
             return
+        if engine == ENGINE_OPENAI:
+            providers.remember(self, "chat")
         self.remote_engine, self.remote_base_url = engine, self.base_url
         self.remote_model, self.remote_api_key = self.model, self.api_key
 
@@ -1587,7 +1628,7 @@ class Settings:
 
     @property
     def asr_proxy(self) -> str:
-        """Edge 在线识别用的代理地址；没开时是空串（= 跟随系统代理）。"""
+        """在线识别用的代理地址；没开时是空串（= 跟随系统代理）。"""
         if not self.asr_proxy_enabled:
             return ""
         return f"http://127.0.0.1:{int(self.translate_proxy_port)}"

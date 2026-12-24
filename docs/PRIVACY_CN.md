@@ -2,17 +2,17 @@
 
 [README](../README_CN.md) · [English](PRIVACY.md)
 
-先把边界说清楚：**新装默认用本地识别（Qwen3-ASR），音频不出本机；换成 Edge 在线识别后，麦克风音频会
-发给微软。** 识别出来的文字都会出网（除非你把端点换到局域网）。已经装过的保持原来的引擎——用 1.4.5
+先把边界说清楚：**新装默认用本地识别（Qwen3-ASR），音频不出本机；换成在线识别后，麦克风音频会
+发出去：Edge 发给微软，云端识别发给你选的服务商。** 识别出来的文字都会出网（除非你把端点换到局域网）。已经装过的保持原来的引擎——用 1.4.5
 新装的默认是 Edge 在线识别，要在「语音识别」页换掉。
 
 | 数据 | 去哪儿 | 存在哪 | 怎么关 |
 |---|---|---|---|
-| 麦克风音频 | 选 Edge 在线识别时：说话的部分发给微软 `speech.platform.bing.com`。Qwen3-ASR 与 SenseVoice：**不出本机** | 默认只在内存里，说完即弃；打开「保存每句录音」后按句存在 `history\` | 该开关默认关 |
-| 扬声器通道音频（对方的声音） | 同上：只有选 Edge 在线识别时发给微软 | 同上 | 换回本机识别引擎，或关掉扬声器通道 |
+| 麦克风音频 | 选 Edge 在线识别时：说话的部分发给微软 `speech.platform.bing.com`。选云端识别时：说话的部分发给阿里云（`dashscope.aliyuncs.com` 或 `dashscope-intl.aliyuncs.com`），或你选的服务商（硅基流动 / Groq / OpenAI / 自己填的地址），带你自己的 API Key，受对方条款约束。本机的 Qwen3-ASR 与 SenseVoice：**不出本机** | 默认只在内存里，说完即弃；打开「保存每句录音」后按句存在 `history\` | 该开关默认关 |
+| 扬声器通道音频（对方的声音） | 同上：只有选 Edge 在线识别或云端识别时才发出去 | 同上 | 换回本机识别引擎，或关掉扬声器通道 |
 | 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译服务」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
 | 同上（默认引擎连不上、自动换备用时） | 依次尝试 `edge.microsoft.com`、`translate.volcengine.com`（字节跳动火山引擎）、`translate.googleapis.com`、`www.bing.com` 的免密钥公开接口，用哪个就发给哪家 | — | 「翻译服务」页关掉「默认引擎连不上时自动改用备用引擎」（默认开）；手动选这几个引擎时同样发给对应公司 |
-| 同上（选了 DeepL / Google 时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）或 `translation.googleapis.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |
+| 同上（选了 DeepL / Google / 微软官方翻译时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）、`translation.googleapis.com` 或 `api.cognitive.microsofttranslator.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |
 | 每句原文与译文 | 不联网 | `%LOCALAPPDATA%\LCSAY\history.jsonl`（明文 JSONL，无上限） | 首页表格只显示本次运行的内容；要真删就删这个文件，或把它设成只读 |
 | 朗读的译文（默认关；默认引擎在本机） | 选 Edge TTS 时发给微软，选 Fish Audio 时发给 Fish Audio | 本机不另存 | 「同声传译」页的「语音引擎」 |
 | 会话历史（每句文字、时间、通道、标记） | 不联网 | `%LOCALAPPDATA%\LCSAY\history\history.db`（SQLite，不加密） | 「会话历史 → 记录设置」关掉「记录会话历史」；已记的可按场删除 |
@@ -22,7 +22,7 @@
 | VRChat 房间名单与世界名（默认开） | 不联网 | 名单只在内存里；你点选的名字、换世界的时刻与进房人数在 `history.db` | 「会话历史 → 记录设置」里关掉房间名单；开着时只读本机的 VRChat 日志文件 |
 | 别人进出房间的名字与时间（默认开） | 不联网；导出会话时不带 | `history.db`，删除会话时一起删 | 「会话历史 → 记录设置」里的「把别人进出房间记进会话历史」 |
 | VRChat（或你选定的播放器）窗口的画面，用来读名牌（默认关） | 不联网 | 只在内存里，读完就丢；读出的名字只标在字幕上 | 「扬声器通道」页「看名牌标出是谁在说话」；只在对方说话时隔一会儿看一眼 |
-| `api_key` / `deepl_api_key` / `google_api_key` / `fish_api_key` / `update_token` | 只随请求发给对应服务 | `config.json`，用 **Windows DPAPI** 加密（`dpapi:` 前缀），绑定当前账户 | 清空设置项即删除 |
+| `api_key` / `deepl_api_key` / `google_api_key` / `microsoft_api_key` / `asr_api_key` / `ali_asr_key` / 各服务商分开记的密钥 / `fish_api_key` / `update_token` | 只随请求发给对应服务 | `config.json`，用 **Windows DPAPI** 加密（`dpapi:` 前缀），绑定当前账户 | 清空设置项即删除 |
 | 配置文件与日志 | 不联网 | `%LOCALAPPDATA%\LCSAY\`，ACL 已收紧到「本账户 + SYSTEM + 管理员」 | 删目录即可 |
 
 补充几条实话：
@@ -56,4 +56,4 @@
 - **静音联动**（默认的触发方式）选用时在 `127.0.0.1` 接收 VRChat 的静音状态。用自动分配端口（OSCQuery，默认）时，
   还会在本机回环起一个小 HTTP 服务，并用 mDNS 广播：同一局域网里能看到服务名（`LCSAY-进程号`）和端口号，但连不进来
   （两者都只在本机监听）。关掉「自动分配端口」就不广播（固定 9001）。
-- **翻译代理**（默认关）打开后，远程翻译请求（Edge 在线识别、在线朗读另有开关）经你指定的本机端口；那个代理软件能看到连接目标。
+- **翻译代理**（默认关）打开后，远程翻译请求（在线识别、在线朗读另有开关）经你指定的本机端口；那个代理软件能看到连接目标。

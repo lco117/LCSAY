@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 
 from . import local_models, model_move, models, sensevoice_models
+from .settings import ONLINE_ASR
 
 
 def _drop_file(target: Path) -> None:
@@ -23,7 +24,7 @@ def asr_deletable(backend: str, model: str = "0.6b") -> bool:
     """别处找到的模型（HuggingFace 缓存、项目 models/）不归本软件管，不删。"""
     if backend == "sensevoice":
         return bool(model_move.files("sensevoice"))
-    if backend == "edge":
+    if backend in ONLINE_ASR:
         return False
     target = models.qwen3_target(model)
     return any(target.parent.glob(target.name + "*"))
@@ -33,7 +34,7 @@ def delete_asr(backend: str, model: str = "0.6b") -> None:
     """Qwen3-ASR 只删选中的那个大小，另一个留着。"""
     if backend == "sensevoice":
         model_move.delete("sensevoice")
-    elif backend != "edge":
+    elif backend not in ONLINE_ASR:
         _drop_file(models.qwen3_target(model))
 
 

@@ -29,6 +29,7 @@ import json
 import logging
 import os
 import queue
+import re
 import socket
 import ssl
 import struct
@@ -38,6 +39,7 @@ import uuid
 from collections import deque
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Any
 from urllib.parse import unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
 
@@ -182,6 +184,10 @@ class WsClosed(ConnectionError):
     pass
 
 
+class Refused(ConnectionError):
+    """对方明确拒绝（密钥不对、没有额度、参数不认）：重试也没用。"""
+
+
 def system_proxy(host: str) -> str:
     """系统（或环境变量）里给这个地址配的 HTTP 代理；没有是空串。"""
     if proxy_bypass(host):
@@ -251,6 +257,8 @@ class WebSocket:
         status = head.split("\r\n", 1)[0]
         if " 101 " not in status + " ":
             self.close()
+            if re.search(r" 40[013] ", status + " "):
+                raise Refused(f"握手被拒：{status}")
             raise ConnectionError(f"握手被拒：{status}")
         expect = base64.b64encode(
             hashlib.sha1((key + self.GUID).encode("ascii")).digest()).decode("ascii")
@@ -394,7 +402,16 @@ class WebSocket:
 
 # ---------------------------------------------------------------- 一条识别连接
 class EdgeConnection:
-    """一条连到微软的连接；一轮（turn）= 一段连续说话。"""
+    """一条连到微软的连接；一轮（turn）= 一段连续说话。
+
+    别家在线识别（cloud_asr）继承它：收到的报文都翻成这里的三种
+    speech.hypothesis / speech.phrase / turn.end，流式骨架就不用认识各家协议。
+    """
+
+    #: 收尾之后，这条连接还能不能接着开下一轮
+    reusable = True
+    #: 收尾时服务器会把发过去的声音全部认完（Edge 不会，见 EdgeStream._leftover）
+    complete = False
 
     def __init__(self, locale: str, connect=WebSocket) -> None:
         t0 = time.monotonic()
@@ -470,9 +487,15 @@ class EdgeStream:
     定稿一句。不说话的时候一个字节都不发。
     """
 
+    service = "微软语音服务"
+    #: 收尾后最多等多久定稿
+    final_wait_s = FINAL_WAIT_S
+
     def __init__(self, locale: str, config=None, vad=None, connect=WebSocket,
-                 locale_of=None) -> None:
+                 locale_of=None, opener: Callable[[str], EdgeConnection] | None = None) -> None:
         self.locale = locale
+        #: 按语言建一条连接；不给就是连微软
+        self._opener = opener or (lambda code: EdgeConnection(code, connect=self._connect))
         #: 现在该用哪个语言：识别开着的时候改了源语言，不用重开通道
         self._locale_of = locale_of
         self.cfg = _Cfg(min_silence_ms=float(getattr(config, "min_silence_ms", 500.0) or 500.0),
@@ -532,7 +555,7 @@ class EdgeStream:
     def stop(self) -> None:
         self._q.put(None)
         if self._thread is not None:
-            self._thread.join(timeout=FINAL_WAIT_S + 4.0)
+            self._thread.join(timeout=self.final_wait_s + 4.0)
             self._thread = None
         self._stop.set()
         for conn in (self._conn, self._warm):
@@ -556,14 +579,14 @@ class EdgeStream:
             if self._in_turn and self._locale_changed():
                 self._end_turn()                        # 正说着就换了语言：旧的这轮先收掉
             if (not self._in_turn and self._ending_at
-                    and time.monotonic() - self._ending_at > FINAL_WAIT_S):
+                    and time.monotonic() - self._ending_at > self.final_wait_s):
                 self._finish_turn()                     # 服务器一直不回 turn.end：别卡住
             if not self._in_turn and not self._ending_at:
                 self._refresh_warm()
         # 停下：把正在说的这一轮收尾，等最后一句定稿
         if self._in_turn:
             self._end_turn()
-        deadline = time.monotonic() + FINAL_WAIT_S
+        deadline = time.monotonic() + self.final_wait_s
         while self._ending_at and time.monotonic() < deadline:
             self._pump(0.2)
         if self._ending_at:
@@ -614,9 +637,9 @@ class EdgeStream:
 
     def _open(self) -> EdgeConnection | None:
         try:
-            return EdgeConnection(self.locale, connect=self._connect)
+            return self._opener(self.locale)
         except Exception as exc:  # noqa: BLE001
-            self._error(f"连不上微软语音服务：{exc}")
+            self._error(f"连不上{self.service}：{exc}")
             return None
 
     def _locale_changed(self) -> bool:
@@ -724,6 +747,9 @@ class EdgeStream:
             return
         try:
             events = conn.events(timeout)
+        except Refused as exc:
+            self._drop(f"{self.service}：{exc}", retry=False)
+            return
         except Exception as exc:  # noqa: BLE001
             self._drop(f"连接中断：{exc}")
             return
@@ -745,7 +771,8 @@ class EdgeStream:
 
     def _leftover(self) -> bool:
         """已经说完在等定稿，服务器却只认了前一句就收了这一轮：后面还有话没认。"""
-        if not self._ending_at or not self._heard_s or self._resumes >= RESUME_TRIES:
+        if (not self._ending_at or not self._heard_s or self._resumes >= RESUME_TRIES
+                or (self._conn is not None and self._conn.complete)):
             return False
         left = self._unheard(RESUME_MAX_S).size / SAMPLE_RATE - self._silence_ms / 1000.0
         if left < LEFTOVER_MIN_S:
@@ -816,7 +843,8 @@ class EdgeStream:
         conn = self._conn
         self._conn = None
         if conn is not None:
-            if time.monotonic() - conn.opened_at < WARM_MAX_S and self._warm is None:
+            if (conn.reusable and time.monotonic() - conn.opened_at < WARM_MAX_S
+                    and self._warm is None):
                 self._warm = conn
             else:
                 conn.close()
@@ -827,12 +855,12 @@ class EdgeStream:
             self._pending_voice = False
             self._begin_turn()                          # 收尾期间又开口了：接着这一句
 
-    def _drop(self, message: str) -> None:
+    def _drop(self, message: str, retry: bool = True) -> None:
         """连接断了：还没认完的声音换一条新连接补发，补不了才拿中间结果收尾。"""
         conn, self._conn = self._conn, None
         if conn is not None:
             conn.close()
-        if self._resume(message):
+        if retry and self._resume(message):
             return
         self._in_turn = False
         self._ending_at = 0.0
@@ -903,7 +931,7 @@ class EdgeASR:
     streaming = True              # 引擎看到这个就走流式，不走滚动窗口重解码
     gguf_path = HOST              # 引擎日志按这个字段打「模型位置」
 
-    def __init__(self, language_of=None, connect=WebSocket) -> None:
+    def __init__(self, language_of=None, connect: Callable[..., Any] = WebSocket) -> None:
         #: channel（"mic" / "speaker"）→ 界面语言代码
         self._language_of = language_of or (lambda _channel: "zh")
         self._connect = connect
@@ -923,10 +951,13 @@ class EdgeASR:
     def locale(self, channel: str = "mic") -> str:
         return locale_for(self._language_of(channel))
 
+    def _connection(self, locale: str) -> EdgeConnection:
+        return EdgeConnection(locale, connect=self._connect)
+
     def warmup(self) -> float:
         """连一次再断开：连不上就在「加载」时报出来，而不是说话时才发现。"""
         t0 = time.monotonic()
-        EdgeConnection(self.locale(), connect=self._connect).close()
+        self._connection(self.locale()).close()
         self.load_seconds = time.monotonic() - t0
         return self.load_seconds
 
@@ -939,7 +970,7 @@ class EdgeASR:
         pcm = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
         t0 = time.monotonic()
         texts: list[str] = []
-        conn = EdgeConnection(self.locale(channel), connect=self._connect)
+        conn = self._connection(self.locale(channel))
         try:
             conn.begin_turn()
             step = SAMPLE_RATE // 10
