@@ -40,6 +40,8 @@ AVATAR_ADDRESS = "/avatar/change"
 BUBBLE_WAIT_S = 30.0
 BUBBLE_RETRY_S = 0.5
 TEXT_MAX = 500
+#: 插件自己的数据放在 `<数据目录>/plugin-data/<id>/`
+STORE_NAME = "plugin-data"
 TRANSLATE_MAX = 5000
 
 #: 权限 id -> 给用户看的说明
@@ -456,6 +458,14 @@ class PluginApi:
     # 提示
     def notify(self, message: str) -> None:
         self._host.notify(f"[{self.id}] {message}")
+
+    # 插件自己存的东西（记录、缓存）放这里：在插件文件夹外面，更新和删除插件都不会动它。
+    # `data_dir` 是插件文件夹本身，更新时除了 config.json 都会换成新的
+    @property
+    def store_dir(self) -> Path:
+        path = self._host.root().parent / STORE_NAME / self.id
+        path.mkdir(parents=True, exist_ok=True)
+        return path
 
     # 配置（存在插件目录里的 config.json，与主配置分开；password 类型的项落盘时加密）。
     # 用户在插件页改了配置会有 config 事件

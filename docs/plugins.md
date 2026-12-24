@@ -162,4 +162,6 @@ once = api.after(2, fn)
 - `now_playing()`、`media_control(action)`：读系统正在放的歌、控制播放。会阻塞。
 - `download(url, dest, size=, sha256=)`：下载到插件自己的文件夹，只收 https，大小和散列必须对上。
 - `open_uri(uri)`：打开 http(s)、网易云、Spotify 链接。
-- `data_dir`、`log`：插件自己的文件夹、日志。
+- `store_dir` ☆：放插件自己的数据（记录、缓存），在 `<数据目录>/plugin-data/<id>/`。更新、删除插件都不会动它。
+- `data_dir`：插件文件夹本身。**更新插件时除了 `config.json`，里面的文件都会换掉**，别把用户的数据放这里。
+- `log`：日志。

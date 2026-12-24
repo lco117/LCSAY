@@ -214,6 +214,14 @@ def test_output_and_control(load):
     assert not all(api.say("x") for _ in range(10))        # 听译文又发话的插件不会没完没了
 
 
+def test_plugin_data_lives_outside_the_plugin_folder(load, tmp_path):
+    """更新插件会换掉整个插件文件夹：记录不能放在里面。"""
+    _h, api = load()
+    (api.store_dir / "notes.json").write_text("[]", encoding="utf-8")
+    assert api.store_dir == tmp_path.parent / "plugin-data" / "demo"
+    assert api.data_dir not in api.store_dir.parents
+
+
 def test_private_subtitle_line(load):
     h, api = load(name="记一下")
     assert api.show_subtitle(" 记下了 ") and not api.show_subtitle("  ")
