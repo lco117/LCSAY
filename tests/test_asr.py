@@ -131,3 +131,33 @@ def test_hotword_too_long_for_a_cough_uses_bare_text():
 def test_short_reply_hotword_keeps_biased_text():
     session = FakeSession("好。", "号。", )
     assert make_asr(session, vocab=["好"]).transcribe(PCM).text == "好。"
+
+
+class LoopingSession:
+    """说话人一直在笑：库发现输出开始复读，报错停下，前面的字放在异常里。"""
+
+    class Repeated(RuntimeError):
+        partial_result: object = None
+
+    def __init__(self, partial) -> None:
+        self.partial = partial
+
+    def run(self, pcm, vocabulary=None):
+        error = self.Repeated("repeating")
+        error.partial_result = self.partial
+        raise error
+
+
+@pytest.mark.parametrize("method", ["transcribe", "try_transcribe"])
+def test_words_before_the_repeating_part_are_kept(method):
+    session = LoopingSession(SimpleNamespace(text="笑死我了，哈哈哈", language="zh"))
+    got = getattr(make_asr(session, vocab=()), method)(PCM)
+    assert (got.text, got.language) == ("笑死我了，哈哈哈", "zh")
+
+
+@pytest.mark.parametrize("partial", [None, SimpleNamespace(text=" ", language=None)])
+def test_a_failure_with_nothing_recognized_is_still_an_error(partial):
+    asr = make_asr(LoopingSession(partial), vocab=())
+    with pytest.raises(RuntimeError):
+        asr.transcribe(PCM)
+    assert not asr._lock.locked()

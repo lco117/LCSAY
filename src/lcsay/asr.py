@@ -174,12 +174,25 @@ class Qwen3ASR:
         """不带热词解一次（会话历史里「热词不是我说的」补救用）。"""
         with self._lock:
             flat: Any = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
-            return (self._session.run(flat).text or "").strip()
+            return (self._run(flat).text or "").strip()
 
     @property
     def hotwords(self) -> tuple[str, ...]:
         with self._vocab_lock:
             return self._vocabulary
+
+    def _run(self, pcm: Any, **options: Any) -> Any:
+        """解一次码。输出开始复读（一长串笑声、来回说同一个词）时库会报错停下，但前面认出来的字
+        已经整理好放在异常里（重复的只留一遍）：用它，不然整句话就没了。"""
+        try:
+            return self._session.run(pcm, **options)
+        except Exception as exc:
+            partial = getattr(exc, "partial_result", None)
+            if partial is None or not (partial.text or "").strip():
+                raise
+            log.info("识别结果没有正常结束（%s），用已经认出来的 %d 个字",
+                     type(exc).__name__, len(partial.text))
+            return partial
 
     def _decode(self, pcm: Any):
         """一次解码：有词表就带上，没词表就走裸调用（省 prefill）。
@@ -188,15 +201,15 @@ class Qwen3ASR:
         """
         vocab = self.hotwords
         if not vocab:
-            return self._session.run(pcm)
-        result = self._session.run(pcm, vocabulary=list(vocab))
+            return self._run(pcm)
+        result = self._run(pcm, vocabulary=list(vocab))
         text = result.text or ""
         recited = "�" in text or recites_vocab(text, vocab)
         if not recited and not only_hotwords(text, vocab):
             return result
         # 整句全是热词、字数却超过这段声音能说出的量：不论裸解码听成什么都当回吐
         dense = not recited and self._duration_off(text, len(pcm) / SAMPLE_RATE)
-        bare = self._session.run(pcm)
+        bare = self._run(pcm)
         if not recited and not dense and not _lengths_far_apart(text, bare.text or ""):
             return result
         log.info("疑似热词回吐（%s），改用裸解码结果（%d 字 → %d 字，词表 %d 条）",
