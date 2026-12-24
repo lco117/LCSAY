@@ -2449,5 +2449,14 @@
  "已经用 {when} 的备份恢复，之后的也尽量补回来了，现在一共 {n} 句。": "Restaurado desde la copia del {when}; lo posterior se ha recuperado en lo posible. Ahora hay {n} frases.",
  "之前没有备份，从坏文件里读回了 {n} 句。": "Aún no había copia; se recuperaron {n} frases del archivo dañado.",
  "坏掉的文件没有删，留在：{path}": "El archivo dañado se ha conservado en: {path}",
- "看前后说了什么": "Ver el contexto"
+ "看前后说了什么": "Ver el contexto",
+ "把这段对话做成图片…": "Convertir esta conversación en imagen…",
+ "把这段对话做成图片": "Convertir esta conversación en imagen",
+ "前面带几句": "Frases antes",
+ "后面带几句": "Frases después",
+ "显示名字": "Mostrar nombres",
+ "显示世界名和日期": "Mostrar mundo y fecha",
+ "放上那时候拍的照片": "Incluir la foto de ese momento",
+ "这场会话里没有能放进图片的话": "No hay nada en esta sesión para la imagen",
+ "显示译文": "Mostrar traducción"
 }

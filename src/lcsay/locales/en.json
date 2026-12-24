@@ -2449,5 +2449,14 @@
  "已经用 {when} 的备份恢复，之后的也尽量补回来了，现在一共 {n} 句。": "Restored from the backup of {when}, and whatever could still be read after that was added back. There are now {n} sentences.",
  "之前没有备份，从坏文件里读回了 {n} 句。": "There was no backup yet; {n} sentences were read back from the damaged file.",
  "坏掉的文件没有删，留在：{path}": "The damaged file was kept at: {path}",
- "看前后说了什么": "Show context"
+ "看前后说了什么": "Show context",
+ "把这段对话做成图片…": "Make an image of this conversation…",
+ "把这段对话做成图片": "Make an image of this conversation",
+ "前面带几句": "Lines before",
+ "后面带几句": "Lines after",
+ "显示名字": "Show names",
+ "显示世界名和日期": "Show world and date",
+ "放上那时候拍的照片": "Include the photo taken then",
+ "这场会话里没有能放进图片的话": "This session has nothing to put in an image",
+ "显示译文": "Show translation"
 }

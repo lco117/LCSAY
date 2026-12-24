@@ -2449,5 +2449,14 @@
  "已经用 {when} 的备份恢复，之后的也尽量补回来了，现在一共 {n} 句。": "Wiederhergestellt aus der Sicherung vom {when}; Späteres wurde so weit wie möglich ergänzt. Jetzt sind es {n} Sätze.",
  "之前没有备份，从坏文件里读回了 {n} 句。": "Es gab noch keine Sicherung; {n} Sätze konnten aus der beschädigten Datei gelesen werden.",
  "坏掉的文件没有删，留在：{path}": "Die beschädigte Datei wurde behalten: {path}",
- "看前后说了什么": "Zusammenhang zeigen"
+ "看前后说了什么": "Zusammenhang zeigen",
+ "把这段对话做成图片…": "Gespräch als Bild…",
+ "把这段对话做成图片": "Gespräch als Bild",
+ "前面带几句": "Sätze davor",
+ "后面带几句": "Sätze danach",
+ "显示名字": "Namen anzeigen",
+ "显示世界名和日期": "Welt und Datum anzeigen",
+ "放上那时候拍的照片": "Foto von damals einfügen",
+ "这场会话里没有能放进图片的话": "In dieser Sitzung gibt es nichts für ein Bild",
+ "显示译文": "Übersetzung anzeigen"
 }

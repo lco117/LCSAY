@@ -67,6 +67,7 @@ from .photos import Album, PhotoRow
 from .player import PlayButton
 from .room_notice import RoomNotice
 from .segments import SegmentList
+from .talk_image import show_talk_image
 
 PAGE_SIZE = 40           # 先画这么多句；滚到顶再往前加这么多。每句十来个控件，多了打开就卡
 FIRST_SIZE = 14          # 刚点进来先画最后这几句，马上能看；一瞬间后补齐到 PAGE_SIZE
@@ -932,6 +933,9 @@ class ChatView(QWidget):
         if choices:
             menu.addSeparator()
         number = line["id"]
+        if src:
+            menu.addAction(tr("把这段对话做成图片…")).triggered.connect(
+                lambda _c=False: show_talk_image(self.hub, self.sid, number))
         menu.addAction(tr("取消星标") if line.get("star") else tr("加星标")).triggered.connect(
             lambda _c=False: self.set_star(number, not line.get("star")))
         menu.addAction(tr("编辑批注…") if line.get("note") else tr("添加批注…")).triggered.connect(

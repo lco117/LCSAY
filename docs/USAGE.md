@@ -342,6 +342,8 @@ the people panel. Screen translation results are not logged.
 
 **Searching:** while you search in the list, each card shows the line that matched. Opening it lists only the matching lines; "Show context" next to a line takes you back to that point in the conversation.
 
+**Making an image of a conversation:** right-click a line and pick "Make an image of this conversation". Choose how many lines before and after to include, then copy it or save it as a PNG. Names, the world and date, and the photo taken at the time are left out unless you switch them on. The image is made on your PC and never uploaded.
+
 **Photos:** VRChat photos you took during a session appear in the conversation at the moment you took them (read from VRChat's own photo folder, including a folder you changed in VRChat). Click to open the original, right-click to copy it or open its folder; "Photos" in the filter row shows only the pictures. Turn it off in "Recording settings".
 
 “Recording settings” covers history and audio; the speaker identification switch is on the Speaker
