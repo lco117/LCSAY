@@ -20,6 +20,7 @@ import wave
 from collections.abc import Callable
 from concurrent.futures import Future
 from concurrent.futures import wait as wait_futures
+from dataclasses import replace
 from typing import Any
 from urllib.parse import quote
 
@@ -65,6 +66,9 @@ UPLOAD_TIMEOUT_S = 15.0
 #: 连都连不上时早点放弃，松开说话键的人在等
 UPLOAD_CONNECT_S = 5.0
 UPLOAD_MIN_S = 0.1
+#: 扬声器通道至少停顿这么久才算一句：每句都单独传一次，有的服务商（Groq）一次最少按
+#: 10 秒收费，切得太碎白花钱
+UPLOAD_SPEAKER_SILENCE_MS = 500.0
 #: 找断点时往回看多久
 CUT_BACK_S = 3.0
 HOTWORD_WEIGHT = 4
@@ -546,6 +550,12 @@ class ApiASR(CloudASR):
         """两个字母的语言代码；自动、自定义语言和粤语这类不提示。"""
         code = base_lang(self._language_of(channel))
         return code if len(code) == 2 else ""
+
+    def stream(self, config=None, vad=None, channel: str = "mic") -> EdgeStream:
+        if channel == "speaker" and config is not None:
+            config = replace(config, min_silence_ms=max(config.min_silence_ms,
+                                                        UPLOAD_SPEAKER_SILENCE_MS))
+        return super().stream(config, vad, channel)
 
     def warmup(self) -> float:
         t0 = time.monotonic()

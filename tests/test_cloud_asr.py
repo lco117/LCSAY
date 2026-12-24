@@ -160,6 +160,22 @@ def test_each_sentence_is_uploaded_exactly_once():
     assert len(calls) == 1
 
 
+def test_speaker_sentences_are_not_cut_too_short_for_paid_uploads():
+    """每句单独传、有的按最少 10 秒收费：扬声器通道停顿不到半秒不断句。别的照设置来。"""
+    s = _settings()
+    config = rolling_config(s)
+    config.min_silence_ms = 200.0
+    api = cloud_asr.build("api", lambda: s, lambda _c: "zh", Server(QwenWs))
+    assert api.stream(config, channel="speaker").cfg.min_silence_ms == 500.0
+    assert api.stream(config, channel="mic").cfg.min_silence_ms == 200.0
+    assert config.min_silence_ms == 200.0
+    config.min_silence_ms = 900.0
+    assert api.stream(config, channel="speaker").cfg.min_silence_ms == 900.0
+    ali = cloud_asr.build("aliqwen", lambda: s, lambda _c: "zh", Server(QwenWs))
+    config.min_silence_ms = 200.0
+    assert ali.stream(config, channel="speaker").cfg.min_silence_ms == 200.0
+
+
 def test_refused_upload_is_not_retried():
     calls = []
 
