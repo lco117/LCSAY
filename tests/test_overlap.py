@@ -159,6 +159,6 @@ def test_models_download_on_first_use_unless_declined(qtbot, monkeypatch):
     qtbot.waitUntil(lambda: not models.turn.busy and "turn" in ready, timeout=3000)
     assert ready == ["turn"]                        # 按过中断的不再自己下
     models.overlap.declined = False
-    ctx.settings.speaker_overlap_mark = False
+    ctx.settings.speaker_overlap_mark = ctx.settings.speaker_split_voices = False
     models.overlap.ensure()
-    assert not models.overlap.busy                  # 开关关着也不下
+    assert not models.overlap.busy                  # 用得到它的开关都关着也不下

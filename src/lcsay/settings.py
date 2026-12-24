@@ -1141,8 +1141,6 @@ class Settings:
                     obj.speaker_show_name, obj.subtitle_locked) == old:
                 obj.subtitle_font_size, obj.subtitle_show_source = 18, True
                 obj.subtitle_locked = True
-                if obj.speaker_view == "subtitle":   # 聊天窗口也读这个开关，用窗口的人不动
-                    obj.speaker_show_name = False
             obj.config_version = 8
         if version < 9:
             # 句界静音以前在实时字幕模式下不生效；还停在旧默认 450 的跟一次新默认

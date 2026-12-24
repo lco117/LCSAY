@@ -289,7 +289,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
 
 def test_live_caption_off_falls_back_to_vad_segments(monkeypatch):
     settings = Settings()
-    settings.live_caption = False
+    settings.live_caption = settings.speaker_partial_translate = False  # 边听边翻也要边听边识别
     engine, _events, _ = make_engine(settings)
     engine.asr = FakeAsr()
     _patch_audio(monkeypatch)
