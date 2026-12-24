@@ -37,7 +37,7 @@ from ...hotword_marks import ECHO, SPOKEN, hotwords_in, remedy, set_mark, undo_r
 from ...i18n import tr
 from ...settings import split_hotwords
 from ...vrchat_photos import Photo
-from .. import icons
+from .. import icons, phrase_menu
 from ..theme import current_tokens
 from ..widgets.controls import keep_scrollbar
 from .common import (
@@ -936,6 +936,9 @@ class ChatView(QWidget):
         if src:
             menu.addAction(tr("把这段对话做成图片…")).triggered.connect(
                 lambda _c=False: show_talk_image(self.hub, self.sid, number))
+            if line["channel"] == "mic":
+                menu.addAction(tr("存为常用语")).triggered.connect(
+                    lambda _c=False: phrase_menu.keep(self.hub.ctx, src))
         menu.addAction(tr("取消星标") if line.get("star") else tr("加星标")).triggered.connect(
             lambda _c=False: self.set_star(number, not line.get("star")))
         menu.addAction(tr("编辑批注…") if line.get("note") else tr("添加批注…")).triggered.connect(

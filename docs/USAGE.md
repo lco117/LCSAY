@@ -438,6 +438,10 @@ The bar closes itself and returns focus to the game; `↑` `↓` bring back earl
 Exclusive full-screen games cover the bar; use borderless window mode.
 
 "☆ Save as phrase" keeps up to 9 lines; click one or press `Alt+number` to send, right-click to delete.
+The ☆ next to the text box on the home page sends, saves and deletes phrases too, and offers a few ready-made ones. In VR,
+open the LCSAY window and click it there. The first three can be bound to VR controller shortcuts ("VR headset" page, action
+"Send phrase 1"): reach for your ear to send "Sorry, I didn't catch that", for example. You can also right-click something
+you said (home page or session history) and pick "Save as phrase"; `Ctrl+K` finds every phrase.
 
 ### Desktop pet
 

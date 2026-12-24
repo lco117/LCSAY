@@ -10,10 +10,12 @@ from functools import partial
 
 from PySide6.QtWidgets import QWidget
 
+from .. import phrases
 from ..engine import PHASE_RECORDING
 from ..hotkey import format_hotkey
 from ..i18n import tr
 from ..ui_common import button_label
+from . import phrase_menu
 from .context import AppContext
 from .widgets.finder import Entry
 
@@ -61,6 +63,9 @@ def quick_actions(ctx: AppContext) -> list[Entry]:
 
     add(button_label(_recording(ctx)), "mic", post("toggle"), tr("开始 / 结束说话"), "hotkey")
     add(tr("打字说话"), "pencil", post("quick_input"), "", "type_hotkey")
+    for text in phrases.clean(s.phrases):
+        add(tr("发常用语：{phrase}", phrase=text[:40]), "star",
+            partial(phrase_menu.say, ctx, text), tr("常用语"))
     add(tr("重发上一句气泡"), "refresh", post("repeat_bubble"))
     add(tr("修正气泡内容"), "pencil", post("edit_bubble"), "", "edit_hotkey")
     add(tr("清空聊天气泡"), "eraser", post("clear_chatbox"))

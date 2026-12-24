@@ -299,6 +299,10 @@ class LcsayQtApp:
             self.engine.clear_chatbox()
         elif name == "repeat_bubble":
             self.engine.repeat_last()
+        elif name.startswith("say_phrase"):
+            from .phrase_menu import say_number
+
+            say_number(self.ctx, int(name[-1]))
         elif name == "subtitle_recall":
             shown = self.subtitle.recall()
             if self.ctx.vr is not None:

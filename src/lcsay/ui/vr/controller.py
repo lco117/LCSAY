@@ -34,7 +34,8 @@ log = logging.getLogger("ui.vr")
 #: 快捷键功能 → 发给主界面的事件（窗口和框选在这里自己处理）
 ACTION_EVENTS = {"talk": "toggle", "speaker": "toggle_speaker", "tts": "tts_toggle",
                  "tts_stop": "tts_stop", "clear": "clear_chatbox", "scene": "scene_next",
-                 "repeat": "repeat_bubble", "recall": "subtitle_recall"}
+                 "repeat": "repeat_bubble", "recall": "subtitle_recall",
+                 "phrase1": "say_phrase1", "phrase2": "say_phrase2", "phrase3": "say_phrase3"}
 
 DETECT_MS = 2000
 FRAME_MS = 20

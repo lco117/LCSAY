@@ -14,6 +14,7 @@ from PySide6.QtWidgets import QMenu
 from ... import phrases
 from ...i18n import tr
 from ...pet_brain import Area, PetBrain
+from .. import phrase_menu
 from ..context import AppContext
 from . import winrects
 from .window import SIZES, PetBubble, PetWindow
@@ -383,16 +384,6 @@ class PetController(QObject):
         self.ctx.schedule_save()
         self.ctx.settings_changed.emit(key)
 
-    def _say_phrase(self, text: str) -> None:
-        engine = self.ctx.engine
-        if engine is None:
-            return
-        try:
-            engine.say_text(text)
-        except Exception as exc:                # noqa: BLE001
-            log.warning("发常用语失败：%s", exc)
-            self.ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
-
     def free_fall(self) -> None:
         if self.window is None:
             return
@@ -412,9 +403,8 @@ class PetController(QObject):
         if saved:
             sub_menu = menu.addMenu(tr("常用语"))
             for text in saved:
-                short = text if len(text) <= 20 else text[:19] + "…"
-                sub_menu.addAction(short.replace("&", "&&")).triggered.connect(
-                    lambda _c=False, t=text: self._say_phrase(t))
+                sub_menu.addAction(phrase_menu.short(text)).triggered.connect(
+                    lambda _c=False, t=text: phrase_menu.say(self.ctx, t))
         speaker = self.ctx.speaker
         if speaker is not None:
             label = tr("停止扬声器通道") if speaker.active() else tr("打开扬声器通道")

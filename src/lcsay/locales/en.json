@@ -2458,5 +2458,20 @@
  "显示世界名和日期": "Show world and date",
  "放上那时候拍的照片": "Include the photo taken then",
  "这场会话里没有能放进图片的话": "This session has nothing to put in an image",
- "显示译文": "Show translation"
+ "显示译文": "Show translation",
+ "常用语：存几句常说的话，点一下就翻译发出去": "Phrases: save lines you say often, then send them translated with one click",
+ "存为常用语": "Save as phrase",
+ "把框里的字存为常用语": "Save the typed text as a phrase",
+ "从现成的里挑": "Pick a suggestion",
+ "点一句存为常用语": "Click one to save it",
+ "还没有第 {n} 条常用语": "There is no phrase {n} yet",
+ "发第 1 条常用语": "Send phrase 1",
+ "发第 2 条常用语": "Send phrase 2",
+ "发第 3 条常用语": "Send phrase 3",
+ "发常用语：{phrase}": "Send phrase: {phrase}",
+ "不好意思，我没听清，能再说一遍吗？": "Sorry, I didn't catch that. Could you say it again?",
+ "我在用翻译软件聊天，请说慢一点。": "I'm using a translator. Please speak a little slower.",
+ "很高兴认识你！": "Nice to meet you!",
+ "我先离开一会儿，马上回来。": "I'll be away for a moment. Be right back.",
+ "我要下线了，今天很开心，下次见！": "I'm logging off now. I had fun today, see you next time!"
 }

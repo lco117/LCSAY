@@ -2458,5 +2458,20 @@
  "显示世界名和日期": "Mostrar mundo y fecha",
  "放上那时候拍的照片": "Incluir la foto de ese momento",
  "这场会话里没有能放进图片的话": "No hay nada en esta sesión para la imagen",
- "显示译文": "Mostrar traducción"
+ "显示译文": "Mostrar traducción",
+ "常用语：存几句常说的话，点一下就翻译发出去": "Frases: guarda lo que dices a menudo y envíalo traducido con un clic",
+ "存为常用语": "Guardar como frase",
+ "把框里的字存为常用语": "Guardar el texto escrito como frase",
+ "从现成的里挑": "Elegir una sugerencia",
+ "点一句存为常用语": "Haz clic en una para guardarla",
+ "还没有第 {n} 条常用语": "Aún no hay frase {n}",
+ "发第 1 条常用语": "Enviar frase 1",
+ "发第 2 条常用语": "Enviar frase 2",
+ "发第 3 条常用语": "Enviar frase 3",
+ "发常用语：{phrase}": "Enviar frase: {phrase}",
+ "不好意思，我没听清，能再说一遍吗？": "Perdona, no te he entendido. ¿Puedes repetirlo?",
+ "我在用翻译软件聊天，请说慢一点。": "Uso un traductor. Habla un poco más despacio, por favor.",
+ "很高兴认识你！": "¡Encantado de conocerte!",
+ "我先离开一会儿，马上回来。": "Me ausento un momento, enseguida vuelvo.",
+ "我要下线了，今天很开心，下次见！": "Me desconecto ya. Lo he pasado muy bien, ¡hasta la próxima!"
 }

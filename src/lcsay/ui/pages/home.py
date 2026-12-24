@@ -61,7 +61,7 @@ from ...ui_common import (
     button_label,
     phase_status,
 )
-from .. import icons
+from .. import icons, phrase_menu
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import AutoOption, lang_options
@@ -487,6 +487,12 @@ class HomePage(Page):
         self.type_line.setMinimumWidth(220)
         layout.addSpacing(6)
         layout.addWidget(self.type_line, 1)
+        self.phrase_btn = _icon_button("star", hero)
+        tip = tr("常用语：存几句常说的话，点一下就翻译发出去")
+        self.phrase_btn.setToolTip(tip)
+        self.phrase_btn.setAccessibleName(tip)
+        self.phrase_btn.clicked.connect(self._phrase_menu)
+        layout.addWidget(self.phrase_btn)
         self.toggle_btn = QPushButton(button_label(False), hero)
         self.toggle_btn.setProperty("kind", "primary")
         self.toggle_btn.setProperty("size", "hero")
@@ -495,6 +501,11 @@ class HomePage(Page):
         self.toggle_btn.clicked.connect(lambda: self.ctx.bridge.post("toggle", {}))
         layout.addWidget(self.toggle_btn)
         self.body.addWidget(hero)
+
+    def _phrase_menu(self) -> None:
+        button = self.phrase_btn
+        menu = phrase_menu.build(self.ctx, button, self.type_line.text())
+        menu.popup(button.mapToGlobal(button.rect().bottomLeft()))
 
     # ---------- 聊天气泡 + 电平 ----------
     def _build_caption(self) -> None:
@@ -1006,8 +1017,11 @@ class HomePage(Page):
         if count == 1:
             menu.addSeparator()
             if _from_mic(item) and str(item.get("src") or "").strip():
+                said = str(item["src"])
                 menu.addAction(tr("再发一次这句")).triggered.connect(
-                    lambda _c=False: self._say_again(str(item["src"])))
+                    lambda _c=False: phrase_menu.say(self.ctx, said))
+                menu.addAction(tr("存为常用语")).triggered.connect(
+                    lambda _c=False: phrase_menu.keep(self.ctx, said))
             menu.addAction(tr("查看详情")).triggered.connect(
                 lambda _c=False: self._show_detail(item))
         menu.aboutToHide.connect(menu.deleteLater)       # 不用 exec()：VR 里会停住画面
@@ -1017,18 +1031,6 @@ class HomePage(Page):
     def _copy(self, text: str, count: int) -> None:
         if set_clipboard(text):
             self.ctx.flash(tr("已复制 {n} 行", n=count))
-
-    def _say_again(self, text: str) -> None:
-        """和打字说话走同一条路：按现在的设置重新翻译并发送。打字框里没打完的字不动。"""
-        engine = self.ctx.engine
-        if engine is None:
-            self.ctx.flash(tr("还没准备好，稍等一下"))
-            return
-        try:
-            engine.say_text(text)
-        except Exception as exc:                # noqa: BLE001 - 发不出去只提示，界面照常
-            log.warning("重发一句失败：%s", exc)
-            self.ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
 
     def _copy_selected(self) -> None:
         """复制选中的行：一行一句「原文<Tab>译文」，粘进聊天框就能用。"""
@@ -1120,6 +1122,7 @@ class HomePage(Page):
         self.mic_card.set_tokens(tokens)
         self.speaker_card.set_tokens(tokens)
         self.clear_button.setIcon(icons.icon("eraser", tokens.dim, 15))
+        self.phrase_btn.setIcon(icons.icon("star", tokens.dim, 16))
         self._show_board_button()
         if self.detail is not None:
             self.detail.close_button.setIcon(icons.icon("close", tokens.dim, 14))

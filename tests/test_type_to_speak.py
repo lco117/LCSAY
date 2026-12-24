@@ -180,3 +180,75 @@ def test_alt_number_sends_a_phrase_while_typing(qtbot, tmp_path, monkeypatch):
     qtbot.keyClick(box.line, Qt.Key.Key_2, Qt.KeyboardModifier.AltModifier)
     qtbot.waitUntil(lambda: said == ["二"], timeout=2000)
     assert not box.isVisible() and box.line.text() == ""
+
+
+@pytest.fixture()
+def talker(qtbot, tmp_path, monkeypatch):
+    """(上下文, 说出去的话, 冒出来的提示)"""
+    from lcsay.i18n import current_language, set_language
+    from lcsay.ui.context import AppContext
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    previous = current_language()
+    set_language("zh")
+    ctx = AppContext(Settings(ui_lang="zh"))
+    said: list[str] = []
+    told: list[str] = []
+    ctx.engine = type("Fake", (), {"say_text": lambda _self, text: said.append(text)})()
+    monkeypatch.setattr(ctx, "flash", lambda text, *_a, **_k: told.append(text))
+    yield ctx, said, told
+    set_language(previous)
+
+
+def _labels(menu):
+    return [a.text() for a in menu.actions() if not a.isSeparator()]
+
+
+def test_phrase_menu_offers_some_until_one_is_saved(qtbot, talker):
+    from PySide6.QtWidgets import QWidget
+
+    from lcsay.ui import phrase_menu
+
+    ctx, said, _told = talker
+    parent = QWidget()
+    qtbot.addWidget(parent)
+    menu = phrase_menu.build(ctx, parent)
+    title, first = menu.actions()[:2]
+    assert not title.isEnabled() and first.text() == phrase_menu.SUGGESTED[0]
+    first.trigger()                                  # 现成的只是存下来，不会马上发出去
+    assert ctx.settings.phrases == [phrase_menu.SUGGESTED[0]] and not said
+    menu = phrase_menu.build(ctx, parent, "  你们 & 我们  ")
+    assert _labels(menu)[0].startswith("1  ") and "把框里的字存为常用语" in _labels(menu)
+    menu.actions()[0].trigger()
+    assert said == [phrase_menu.SUGGESTED[0]]
+    next(a for a in menu.actions() if a.text() == "把框里的字存为常用语").trigger()
+    assert ctx.settings.phrases[1] == "你们 & 我们"
+    menu = phrase_menu.build(ctx, parent, "你们 & 我们")
+    assert _labels(menu)[1] == "2  你们 && 我们" and "把框里的字存为常用语" not in _labels(menu)
+    phrase_menu.forget(ctx, "你们 & 我们")
+    assert len(ctx.settings.phrases) == 1
+
+
+def test_phrases_can_be_sent_by_number(talker):
+    from lcsay.ui import phrase_menu
+    from lcsay.ui.quick_actions import quick_actions
+
+    ctx, said, told = talker
+    ctx.settings.phrases = ["第一句", "第二句"]
+    assert phrase_menu.say_number(ctx, 2) and said == ["第二句"]
+    assert not phrase_menu.say_number(ctx, 3) and told == ["还没有第 3 条常用语"]
+    assert "发常用语：第一句" in [entry.title for entry in quick_actions(ctx)]
+
+
+def test_a_phrase_that_cannot_be_sent_only_warns(talker):
+    from lcsay.ui import phrase_menu
+
+    ctx, _said, told = talker
+
+    def broken(_text):
+        raise RuntimeError("翻译队列没起来")
+
+    ctx.engine.say_text = broken
+    assert not phrase_menu.say(ctx, "你好") and "翻译队列没起来" in told[0]
+    ctx.engine = None
+    assert not phrase_menu.say(ctx, "你好") and len(told) == 2
