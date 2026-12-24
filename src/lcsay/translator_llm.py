@@ -36,7 +36,7 @@ from .repetition import collapse, is_degenerate, squeeze_stutter
 from .settings import (
     LANG_NAMES,
 )
-from .translator_net import _http_client, _is_disconnect, _is_loopback
+from .translator_net import PortWatch, _http_client, _is_disconnect, _is_loopback
 from .zhconv import HANT, base_lang, for_translated, has_kana_or_hangul
 
 log = logging.getLogger("translator")
@@ -114,6 +114,11 @@ class TranslatorError(RuntimeError):
 
 
 
+class EndpointDown(TranslatorError):
+    """要连的端口没有程序在听（本地服务没开、代理关了）。"""
+
+
+
 def failure_kind(exc: BaseException) -> str:
     """一次失败归类，只用于日志：timeout / connect / http_NNN / error。"""
     import httpx
@@ -124,7 +129,7 @@ def failure_kind(exc: BaseException) -> str:
             break
         if isinstance(node, (httpx.TimeoutException, TimeoutError)):
             return "timeout"
-        if isinstance(node, httpx.TransportError):
+        if isinstance(node, (httpx.TransportError, EndpointDown)):
             return "connect"
         found = re.match(r"HTTP (\d{3})", str(node))
         if found:
@@ -191,6 +196,7 @@ class LLMTranslator:
             {"User-Agent": config.user_agent} if config.user_agent else None,
             proxy=config.proxy,
         )
+        self._port = PortWatch(config.base_url, config.proxy)
         self.last_usage: dict | None = None
         self.last_latency: float = 0.0
         self.last_error: str = ""
@@ -301,7 +307,7 @@ class LLMTranslator:
         rejected = set(self._rejected)
         while True:
             resp = self._http.post(url, json=self._adapt(body, rejected), headers=self._auth,
-                                   follow_redirects=True, timeout=timeout)
+                                   follow_redirects=True, timeout=self._port.timeout(timeout))
             if resp.status_code not in (400, 422):
                 break
             unwanted = self._unwanted(resp.text, body, rejected)
@@ -348,14 +354,18 @@ class LLMTranslator:
         """一次翻译请求；连接被对端踢掉就换条连接静默重来一次。
 
         只重试一次：真连不上（代理挂了）就该报错，别把 12 s 超时放大成 24 s。
+        端口没人听时一次都不重试，接下来几秒也直接报错，好让原文马上发出去。
         """
         attempts, started = 1, time.monotonic()
         self._reason.status = None
+        down = self._port.down()
+        if down:
+            raise EndpointDown(down)
         try:
             try:
                 data = self._post(kwargs)
             except Exception as exc:
-                if not _is_disconnect(exc):
+                if not _is_disconnect(exc) or self._port.refused(exc):
                     raise
                 with self._reconnect_lock:
                     self.reconnects += 1
@@ -366,6 +376,9 @@ class LLMTranslator:
             if getattr(self._reason, "status", None) == "none":
                 self._reason.status = request_stats.failure(exc)
             self._count(attempts, ok=False)
+            why = self._port.refused(exc)
+            if why:
+                raise EndpointDown(why) from exc
             raise
         self._count(attempts, ok=True, seconds=time.monotonic() - started)
         return data

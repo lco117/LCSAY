@@ -13,8 +13,10 @@ import pytest
 from lcsay import edge_asr, models
 from lcsay.edge_asr import (
     EdgeASR,
+    EdgeConnection,
     EdgeStream,
     WebSocket,
+    WsClosed,
     audio_message,
     parse_message,
     sec_ms_gec,
@@ -246,6 +248,125 @@ def test_connect_failure_reports_error_once():
     stream.on_error = errors.append
     _run(stream, _voice(5) + _quiet(8) + _voice(5) + _quiet(8))
     assert len(errors) == 1 and "微软" in errors[0]
+
+
+# ---------------------------------------------------------------- 断线补发
+class FlakyWs(FakeWs):
+    """第一条连接收够 `cut_after` 字节音频就当场断掉；记下每帧多大。"""
+
+    def __init__(self, server) -> None:
+        super().__init__(server)
+        self.frames: list[int] = []
+        self.dead = False
+
+    def alive(self) -> bool:
+        return not self.dead
+
+    def send_binary(self, data: bytes) -> None:
+        if self.dead:
+            raise WsClosed("断了")
+        self.frames.append(len(data))
+        super().send_binary(data)
+        cut = self.server.cut_after
+        if cut and self is self.server.connections[0] and self.audio >= cut:
+            self.dead = True
+
+    def recv(self, timeout):
+        if self.dead:
+            raise WsClosed("服务器关闭了连接")
+        return super().recv(timeout)
+
+
+class FlakyServer(FakeServer):
+    def __init__(self, cut_after: int = 0) -> None:
+        super().__init__()
+        self.cut_after = cut_after
+
+    def __call__(self, url, headers):
+        ws = FlakyWs(self)
+        self.connections.append(ws)
+        return ws
+
+
+def test_a_connection_lost_mid_sentence_is_replayed_on_a_new_one():
+    server = FlakyServer(cut_after=16000 * 2 * 2)               # 说到第 2 秒断线
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=server)
+    finals, errors = [], []
+    stream.on_final, stream.on_error = finals.append, errors.append
+    _run(stream, _voice(40) + _quiet(8))
+    assert finals == ["你好世界"] and errors == []              # 整句由新连接定稿，不打扰人
+    assert stream.resumed == 1
+    assert server.connections[1].audio >= 4 * 16000 * 2         # 断线前说的也补过去了
+
+
+def test_gives_up_after_a_few_replays_and_keeps_what_was_heard():
+    class Hopeless(FlakyServer):
+        def __call__(self, url, headers):
+            ws = super().__call__(url, headers)
+            ws.dead = True
+            return ws
+
+    server = Hopeless()
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=server)
+    errors: list[str] = []
+    stream.on_error = errors.append
+    _run(stream, _voice(6) + _quiet(8))
+    assert len(errors) == 1 and stream.resumed == 0
+    assert len(server.connections) < 30                         # 没有没完没了地重连
+
+
+def test_long_audio_goes_out_in_small_frames():
+    """单帧满 64 KB 服务器就关连接：补发几秒音频要拆开。"""
+    server = FlakyServer()
+    conn = EdgeConnection("zh-CN", connect=server)
+    conn.begin_turn()
+    conn.send(b"\x01\x00" * (16000 * 6))
+    assert max(server.connections[0].frames) < 40000
+    assert server.connections[0].audio == 16000 * 6 * 2
+
+
+def test_a_dead_spare_connection_is_not_used():
+    server = FlakyServer()
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=server)
+    finals: list[str] = []
+    stream.on_final = finals.append
+    stream._prepare_warm()
+    server.connections[0].dead = True
+    _run(stream, _voice(10) + _quiet(8))
+    assert finals == ["你好世界"]
+    assert server.connections[0].audio == 0 and stream.resumed == 0
+
+
+def test_leftover_after_the_first_sentence_gets_another_turn():
+    """收尾时服务器只认了前半截：后面那句再开一轮，不能丢。"""
+    server = FakeServer()
+    stream = EdgeStream("zh-CN", rolling_config(Settings()), connect=server)
+    stream._conn = EdgeConnection("zh-CN", connect=server)
+    stream._conn.begin_turn()
+    stream._turn_sent = [np.full(16000 * 4, 0.05, dtype=np.float32)]
+    stream._ending_at = time.monotonic()
+    stream._heard_s = 2.0
+    assert stream._leftover()
+    stream._continue_turn(stream._conn)
+    assert server.connections[0].turns == 2
+    assert server.connections[0].audio >= 2 * 16000 * 2
+    stream._heard_s = 1.9                                       # 剩下的不到一个字：收工
+    assert not stream._leftover()
+
+
+def test_sending_does_not_inherit_the_polling_timeout():
+    """轮询收报文把 socket 超时调到 1 毫秒，发之前要调回来，不然缓冲区一满就误判断线。"""
+    ws = _ws(b"")
+    seen: list[float] = []
+    ws._sock.settimeout = seen.append
+    ws.send_text("hi")
+    assert seen and seen[-1] >= 1.0
+
+
+def test_ws_alive_notices_a_close_without_losing_messages():
+    ws = _ws(_frame(0x1, b"hello"))
+    assert ws.alive() and ws.recv(0.1) == "hello"
+    assert not _ws(_frame(0x8, b"")).alive()
 
 
 # ---------------------------------------------------------------- 引擎接线
