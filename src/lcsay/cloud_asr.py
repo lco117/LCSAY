@@ -328,6 +328,13 @@ class AliConnection(EdgeConnection):
         raise NotImplementedError
 
 
+def refusal(code: str, message: str) -> Refused:
+    """额度用完是最常见的一种：说人话，别把整段英文甩到状态栏。"""
+    if "quota" in code.lower() or "arrearage" in code.lower():
+        return Refused(tr("余额或额度不够了（{status}）", status=code))
+    return Refused(f"{code} {message}".strip() or "error")
+
+
 def server_silence(ms: float) -> int:
     """断句静音：两家都只收 200~6000 毫秒。"""
     return int(min(6000.0, max(200.0, ms)))
@@ -390,7 +397,7 @@ class QwenConnection(AliConnection):
             text = f"{error.get('code') or ''} {error.get('message') or ''}".strip()
             if "internal" in text.lower() or "timeout" in text.lower():
                 raise ConnectionError(text)
-            raise Refused(text or "error")
+            raise refusal(str(error.get("code") or ""), str(error.get("message") or ""))
         return []
 
 
@@ -470,7 +477,8 @@ class FunConnection(AliConnection):
             text = f"{header.get('error_code') or ''} {header.get('error_message') or ''}".strip()
             if any(word in text.lower() for word in ("timeout", "internal", "throttl")):
                 raise ConnectionError(text)
-            raise Refused(text or "task-failed")
+            raise refusal(str(header.get("error_code") or ""),
+                          str(header.get("error_message") or ""))
         return []
 
 

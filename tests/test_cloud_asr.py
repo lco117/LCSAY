@@ -321,6 +321,17 @@ def test_fun_holds_audio_until_the_server_is_ready():
     assert len(ws.audio) == 1 and ws.sent[1]["header"]["action"] == "finish-task"
 
 
+def test_used_up_quota_is_said_plainly():
+    ws = _Ws()
+    conn = FunConnection("zh", "h", KEY, "m", 500, connect=lambda *_a: ws)
+    conn.begin_turn()
+    ws.push(header={"task_id": ws.sent[0]["header"]["task_id"], "event": "task-failed",
+                    "error_code": "AllocationQuota.FreeTierOnly", "error_message": "long text"})
+    with pytest.raises(Refused, match="额度") as caught:
+        conn.events(0)
+    assert "long text" not in str(caught.value)
+
+
 def test_only_qwen_audio_takes_hotwords():
     s = _settings(asr_backend="alifun", hotword_enabled=True, hotwords="小明,VRChat")
     asr = cloud_asr.build("alifun", lambda: s, lambda _c: "zh", Server(FunWs))
