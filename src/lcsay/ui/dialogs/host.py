@@ -132,8 +132,10 @@ class OverlayHost(QWidget):
         if card is None:
             return
         card.adjustSize()
-        hint = card.sizeHint()
-        height = min(hint.height(), max(120, self.height() - 60))
+        # 会换行的说明有多高要看卡片多宽，sizeHint 不知道宽度，多半估高了
+        wanted = card.heightForWidth(card.width()) if card.hasHeightForWidth() \
+            else card.sizeHint().height()
+        height = min(wanted, max(120, self.height() - 60))
         card.resize(card.width(), height)
         card.move((self.width() - card.width()) // 2, max(30, (self.height() - height) // 2))
 
