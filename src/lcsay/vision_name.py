@@ -120,15 +120,15 @@ def similarity(seen: str, name: str) -> float:
     return ratio
 
 
-def score_names(tags: Sequence[Tag], roster: Sequence[str], want_x: float,
+def score_names(tags: Sequence[Tag], roster: Sequence[str], want_x: float | None,
                 noisy: Collection[str] = ()) -> dict[str, float]:
     """这一张图里，名单上的人各得几分：名字越像、离声音方向越近越高。
-    `noisy` 里的人不说话时牌子也亮着，方向要对得更准。"""
+    `noisy` 里的人不说话时牌子也亮着，方向要对得更准。`want_x` 为空表示不管方向。"""
     out: dict[str, float] = {}
     alone = max((tag.x for tag in tags), default=0.0) - min((tag.x for tag in tags),
                                                             default=0.0) < SAME_PLATE
     for tag in tags:
-        apart = tag.x - want_x
+        apart = tag.x - want_x if want_x is not None else 0.0
         near, exact = (math.exp(-(apart / wide) ** 2)
                        for wide in (SIGMA_ALONE if alone else SIGMA, SIGMA_NOISY))
         if near < 0.02:
@@ -468,7 +468,7 @@ class NameWatch:
         found: dict[str, float] | None = None
         try:
             with self._looking:
-                found = self._read()
+                found = self._read(idle)
         except Exception as exc:  # noqa: BLE001
             log.info("认名牌失败：%s", exc)
         self._free()
@@ -559,8 +559,11 @@ class NameWatch:
                     self._voices[sentence.person] = _Voice(name, checked=self._clock())
             return name
 
-    def _read(self) -> dict[str, float] | None:
-        """看一眼：各人得分。没法看（不在房间、没有窗口、声音在画面外）返回 None。"""
+    def _read(self, idle: bool = False) -> dict[str, float] | None:
+        """看一眼：各人得分。没法看（不在房间、没有窗口、声音在画面外）返回 None。
+
+        `idle`：没人说话，看的是谁的牌子一直亮着，和刚才的声音在哪边没关系，亮着的都算。
+        """
         roster = [name for name in self._roster() if name]
         if not roster:
             return None
@@ -569,10 +572,10 @@ class NameWatch:
         if engine is None or frame is None:
             return None
         height, width = frame.shape[:2]
-        want = pan_to_x(self._pan, width / height)
-        if want is None:
+        want = None if idle else pan_to_x(self._pan, width / height)
+        if want is None and not idle:
             return None
-        tags = self._reader.read(engine, frame, want)
+        tags = self._reader.read(engine, frame, 0.5 if want is None else want)
         self._tags = (tags, width / height)
         with self._lock:
             now = self._clock()

@@ -257,6 +257,16 @@ def test_someone_with_an_open_mic_is_still_named_when_the_voice_comes_from_him()
     assert out[-1]["name"] == ""
 
 
+def test_an_open_mic_is_noticed_even_after_someone_off_screen_spoke():
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((1000, 0, CYAN)))
+    say(-0.9, 1)                                    # 画面外的人在说，Alice 开着麦一直亮
+    watch.finish(1, "甲")
+    say(None, 2)
+    say(0.0, 1)                                     # 别人接着说：不能标成 Alice
+    watch.finish(2, "乙")
+    assert out[-1]["name"] == ""
+
+
 def test_a_known_voice_needs_no_look_until_the_next_check():
     plates = [(800, 0, CYAN)]
     watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
