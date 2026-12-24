@@ -8,7 +8,7 @@ from types import SimpleNamespace
 import numpy as np
 import pytest
 
-from lcsay.asr import Qwen3ASR, only_hotwords, recites_vocab
+from lcsay.asr import Qwen3ASR, only_hotwords, recites_vocab, spoken
 
 VOCAB = ["浇地", "茶茶", "公主", "好尼", "乙女"]
 
@@ -161,3 +161,10 @@ def test_a_failure_with_nothing_recognized_is_still_an_error(partial):
     with pytest.raises(RuntimeError):
         asr.transcribe(PCM)
     assert not asr._lock.locked()
+
+
+@pytest.mark.parametrize("raw, text", [
+    ("ex<|endoftext|>Humanize", "ex"), ("<|im_end|>", ""), ("<|zh|>你好<|im_end|>\n吗", "你好"),
+    ("a <| b", "a <| b"), (" 。", ""), (None, "")])
+def test_model_markers_never_reach_the_subtitle(raw, text):
+    assert spoken(raw) == text

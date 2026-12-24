@@ -34,6 +34,7 @@ from __future__ import annotations
 
 import itertools
 import logging
+import re
 import threading
 import time
 from dataclasses import dataclass
@@ -52,9 +53,17 @@ def _letters(text: str) -> str:
     return "".join(ch for ch in text.casefold() if ch.isalnum())
 
 
+#: 模型自己的标记。正常不会出现在结果里，偶尔漏出来：结束标记后面的字是没停下来编的，不要
+_ENDED = re.compile(r"<\|(?:endoftext|im_end)\|>.*", re.S)
+_TAG = re.compile(r"<\|[^|<>]{1,40}\|>")
+
+
 def spoken(text: str | None) -> str:
     """识别结果里真正说出来的字；只有标点时返回空串（短促的杂音常被认成一个「。」）。"""
-    text = (text or "").strip()
+    text = text or ""
+    if "<|" in text:
+        text = _TAG.sub("", _ENDED.sub("", text))
+    text = text.strip()
     return text if _letters(text) else ""
 
 
@@ -174,7 +183,7 @@ class Qwen3ASR:
         """不带热词解一次（会话历史里「热词不是我说的」补救用）。"""
         with self._lock:
             flat: Any = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
-            return (self._run(flat).text or "").strip()
+            return spoken(self._run(flat).text)
 
     @property
     def hotwords(self) -> tuple[str, ...]:
