@@ -8,7 +8,7 @@ import time
 import pytest
 
 from lcsay.engine import Engine
-from lcsay.partial import PartialTranslator, segment
+from lcsay.partial import PartialTranslator, goes_back, keep_head, segment
 from lcsay.settings import Settings
 
 
@@ -45,6 +45,59 @@ def test_translates_growing_segments_and_skips_tiny_changes():
         wait_for(lambda: len(got) == 2)
         assert asked == ["今天天气不错，", "今天天气不错，我们出去走走，"]
         assert got[-1] == ("mic", "<今天天气不错，我们出去走走，>")
+    finally:
+        partial.stop()
+
+
+@pytest.mark.parametrize("last, text, full, back", [
+    # 确定的字退回去了，但整句还对得上：显示着的译文没错，别缩回去
+    ("Are you AI? That was so funny.", "Are you AI?", "Are you AI? That was so funny. Would", True),
+    # 改口了，确定的字还太少：等一等
+    ("Because I have a road, I have a road", "Because I", "Because I have a bro and he", True),
+    # 改口了，确定的字也差不多了：重翻
+    ("Because I have a road, I have", "Because I have a bro", "Because I have a bro. I", False),
+    ("我们去吃饭", "我们去吃饭，", "我们去吃饭，然后", True),              # 只多了个标点
+    ("我们去吃饭", "我们去看电影吧", "我们去看电影吧", False),
+    ("我们去吃饭", "我们去吃面", "我们去吃面", False),                    # 一样长但换了字
+])
+def test_no_retranslation_while_the_confirmed_words_fall_back(last, text, full, back):
+    assert goes_back(last, text, full) is back
+
+
+def test_finished_sentences_keep_the_translation_already_shown():
+    old = ("Hi there! I saw", "嗨！我看见了")
+    assert keep_head(*old, "Hi there! I saw a cat.", "你好！我看到一只猫。") == "嗨！我看到一只猫。"
+    # 前面那句原文改了：用新的
+    assert keep_head(*old, "Hey you! I saw a cat.", "喂！我看到一只猫。") == "喂！我看到一只猫。"
+    # 两句被翻成了一句，分不清谁是谁：用新的
+    assert keep_head("I think. It's flat.", "我觉得它是平的。", "I think. It's flat. Go.",
+                     "我觉得。它是平的。走吧。") == "我觉得。它是平的。走吧。"
+    # 没说完的那句照常更新
+    assert keep_head("今天天气不错，我们", "It's nice, we", "今天天气不错，我们出去走走。",
+                     "Nice day, let's go out.") == "Nice day, let's go out."
+    assert keep_head("Pi is 3.14 now. So", "圆周率是 3.14。所以", "Pi is 3.14 now. So what?",
+                     "Pi 现在是 3.14。那又怎样？") == "圆周率是 3.14。那又怎样？"
+
+
+def test_words_already_read_do_not_flicker():
+    answers = {"Are you AI? That was so": "你是 AI 吗？那真是",
+               "Are you AI? That was so funny. Would": "你是人工智能吗？太好笑了。会"}
+    asked, got = [], []
+    partial = PartialTranslator(lambda c, t: asked.append(t) or answers[t],
+                                lambda c, s, d: got.append(d), interval=0.0)
+    try:
+        partial.offer("speaker", "Are you AI? That was so", "")
+        wait_for(lambda: len(got) == 1)
+        partial.offer("speaker", "Are you AI?", " That was so funny.")        # 退回去一截：不翻
+        partial.offer("speaker", "Are you AI? That was so funny. Would", " you")
+        wait_for(lambda: len(got) == 2)
+        assert got == ["你是 AI 吗？那真是", "你是 AI 吗？太好笑了。会"]
+        assert len(asked) == 2
+        partial.finish("speaker")                                             # 下一句从头来
+        answers["Are you AI? Yes"] = "你是人工智能吗？是"
+        partial.offer("speaker", "Are you AI? Yes", " I")
+        wait_for(lambda: len(got) == 3)
+        assert got[-1] == "你是人工智能吗？是"
     finally:
         partial.stop()
 

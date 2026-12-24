@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import re
 import threading
 import time
 from collections.abc import Callable
@@ -23,6 +24,9 @@ STEADY_LEAD = 8
 GROW = 3
 #: 同一路两次请求至少隔这么久
 INTERVAL_S = 0.8
+#: 识别改口后确定的字变少了：至少有上次的这么多才重翻，免得译文缩回去又长出来
+#: （13 分钟多人英语录音：0.6 时改字量少四成、请求少 15%，再大旧译文就留得太久）
+BACK_RATIO = 0.6
 #: 一句里连着失败这么多次就不再试，下一句重新来
 GIVE_UP = 3
 
@@ -57,11 +61,63 @@ def segment(stable: str, tentative: str) -> str:
     return best if _units(best) >= MIN_UNITS else ""
 
 
+def _key(text: str) -> str:
+    return "".join(ch for ch in text.casefold() if ch.isalnum())
+
+
+def goes_back(last: str, text: str, full: str) -> bool:
+    """这次确定的字比上次翻过的还少，不值得重翻。
+
+    "确定" 是连着两轮一样的部分，下一轮常会退回去一截。整句假设还对得上时，已经显示的译文就是对的；
+    改口了也等确定的字差不多赶上来再翻。
+    """
+    old, new = _key(last), _key(text)
+    if len(new) >= len(old):
+        return new == old
+    return _key(full).startswith(old) or len(new) < len(old) * BACK_RATIO
+
+
+_END = re.compile(r"[.?!。？！…]+[\"”」』）)]*(?=\s|[^\x00-\x7f]|$)\s*")
+
+
+def _pieces(text: str) -> tuple[list[str], int]:
+    """按句末标点拆开；(各段, 其中说完整了的有几段)。"""
+    out: list[str] = []
+    pos = 0
+    for match in _END.finditer(text):
+        out.append(text[pos:match.end()])
+        pos = match.end()
+    whole = len(out)
+    if text[pos:].strip():
+        out.append(text[pos:])
+    return out, whole
+
+
+def keep_head(old_src: str, old_dst: str, src: str, dst: str) -> str:
+    """前面说完整了、原文没变的几句沿用已经显示的译文，只换后面的，读过的字不来回变。
+
+    译文的句数和原文对不上时分不清谁对应谁，整段用新的。
+    """
+    before, whole_before = _pieces(old_src)
+    after, whole_after = _pieces(src)
+    shown, fresh = _pieces(old_dst)[0], _pieces(dst)[0]
+    if len(shown) != len(before) or len(fresh) != len(after):
+        return dst
+    same = 0
+    for a, b in zip(before[:whole_before], after[:whole_after], strict=False):
+        if a.strip() != b.strip():
+            break
+        same += 1
+    return "".join(shown[:same]) + "".join(fresh[same:])
+
+
 @dataclass
 class _Lane:
     generation: int = 0
     pending: str = ""
     last: str = ""              # 上一次送去翻的原文
+    src: str = ""               # 正显示着的那段译文，和它的原文
+    dst: str = ""
     started: float = -1e9
     failures: int = 0
     worker: threading.Thread | None = None
@@ -89,6 +145,8 @@ class PartialTranslator:
             lane = self._lanes.setdefault(channel, _Lane())
             if self._stopped or lane.failures >= GIVE_UP or not self._worth(lane.last, text):
                 return
+            if lane.last and goes_back(lane.last, text, stable + tentative):
+                return
             lane.pending = text
             if lane.worker is None or not lane.worker.is_alive():
                 lane.worker = threading.Thread(target=self._run, args=(channel, lane),
@@ -109,7 +167,7 @@ class PartialTranslator:
             lane = self._lanes.get(channel)
             if lane is not None:
                 lane.generation += 1
-                lane.pending = lane.last = ""
+                lane.pending = lane.last = lane.src = lane.dst = ""
                 lane.failures = 0
 
     def stop(self) -> None:
@@ -144,6 +202,9 @@ class PartialTranslator:
                     lane.failures += 1
                     continue
                 lane.failures = 0
+                if lane.dst:
+                    result = keep_head(lane.src, lane.dst, text, result)
+                lane.src, lane.dst = text, result
                 try:
                     self._on_result(channel, text, result)
                 except Exception as exc:                # noqa: BLE001
