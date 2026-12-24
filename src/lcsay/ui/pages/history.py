@@ -109,6 +109,11 @@ class HistoryPage(Page):
             self.show_view(self.setup)
             self.setup.to_top()
 
+    def search_for(self, text: str) -> None:
+        """回到会话列表，搜这几个字。"""
+        self.show_view(self.sessions)
+        self.sessions.search.setText(text)
+
     def open_session(self, sid: str, search: str = "") -> None:
         self._show(self.chat)
         self.chat.open(sid, search)

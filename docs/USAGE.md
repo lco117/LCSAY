@@ -342,7 +342,7 @@ the people panel. Screen translation results are not logged.
 
 **Export and import:** the “···” menu in the title row has “Import sessions”, “Export all sessions” and “Select sessions to export” (tick cards, then “Export selected”); the “···” on a single card exports just that session. The export is one `.lcsay.zip` with every line (source and translation) and a readable transcript; “Also export recordings” adds the audio of each line. Voiceprints are never included, and imported people have names only.
 
-**Searching:** while you search in the list, each card shows the line that matched. Opening it lists only the matching lines; "Show context" next to a line takes you back to that point in the conversation.
+**Searching:** whatever you type in `Ctrl+K`, the last result searches the session history for it. While you search in the list, each card shows the line that matched. Opening it lists only the matching lines; "Show context" next to a line takes you back to that point in the conversation.
 
 **Making an image of a conversation:** right-click a line and pick "Make an image of this conversation". Choose how many lines before and after to include, then copy it or save it as a PNG. Names, the world and date, and the photo taken at the time are left out unless you switch them on. The image is made on your PC and never uploaded.
 

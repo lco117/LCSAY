@@ -174,5 +174,5 @@ def test_thumbnail_memory_is_capped(monkeypatch, tmp_path):
         album._store(tmp_path / str(n), QImage(64, 64, QImage.Format.Format_RGB32))     # 16 KB
     assert [p.name for p in album._ready] == ["3", "4"] and album._size <= 40_000
     kept = album._size
-    album._store(tmp_path / "4", QImage(64, 64, QImage.Format.Format_RGB32))        # 同一张又读了一遍
+    album._store(tmp_path / "4", QImage(64, 64, QImage.Format.Format_RGB32))    # 同一张又读一遍
     assert album._size == kept

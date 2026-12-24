@@ -184,3 +184,23 @@ def test_user_words_stay_out_of_the_index(qtbot, tmp_path, monkeypatch):
     window.pages[page_index("hotwords")]
     assert all("绝密词" not in entry.title for entry in window._entries())
     window.allow_close()
+
+
+def test_last_result_looks_in_the_session_history(win, qtbot, tmp_path):
+    from lcsay.journal import Journal
+
+    journal = Journal(lambda: win.ctx.settings, root=tmp_path / "history")
+    win.ctx.engine = type("Engine", (), {"journal": journal, "player": None})()
+    sid = journal.store.new_session()
+    journal.store.add_line(sid, "mic", "芒果汁很好喝")
+    win.toggle_finder()
+    win.finder.edit.setText("芒果")
+    assert win.finder.hits() == ["在会话历史里搜「芒果」"]
+    qtbot.keyClick(win.finder.edit, Qt.Key.Key_Return)
+    page = win.current_page
+    assert page.spec.key == "history" and page.sessions.search.text() == "芒果"
+    qtbot.waitUntil(lambda: sid in page.sessions.hits, timeout=5000)
+    win.toggle_finder()
+    win.finder.edit.setText("清空聊天气泡")                       # 有别的结果时排在最后
+    assert win.finder.hits()[0] == "清空聊天气泡" and "会话历史" in win.finder.hits()[-1]
+    journal.close()

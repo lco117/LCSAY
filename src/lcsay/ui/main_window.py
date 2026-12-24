@@ -206,6 +206,7 @@ class MainWindow(FramelessWindow):
         self.toast = Toast(body, content)
         self.finder = Finder(body)
         self.finder.picked.connect(self._go_to_entry)
+        self.finder.last = self._in_history
         self.title_bar.search_clicked.connect(self.toggle_finder)
         for keys, run in (("Ctrl+K", self.toggle_finder), ("Ctrl+F", self.find_here),
                           ("Ctrl+Tab", lambda: self.step_page(1)),
@@ -377,6 +378,21 @@ class MainWindow(FramelessWindow):
             if spec.key in NARROW_PAGES and self.pages.built(spec.key):
                 found += scan(self.pages[index], spec.key, spec.icon, label)
         return found
+
+    def _in_history(self, text: str) -> Entry | None:
+        """搜索结果的最后一条：拿这几个字去会话历史里搜。"""
+        if getattr(self.ctx.engine, "journal", None) is None:
+            return None
+        return Entry(tr("在会话历史里搜「{query}」", query=text), "history", "history",
+                     tr("会话历史"), run=lambda: self.search_history(text))
+
+    def search_history(self, text: str) -> None:
+        from .pages.history import HistoryPage
+
+        self.show_page_key("history")
+        page = self.current_page
+        if isinstance(page, HistoryPage):
+            page.search_for(text)
 
     def _fill_finder(self) -> None:
         """刚启动就搜：没建的设置页一页页补上，每补一页目录就更全。"""

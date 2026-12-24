@@ -339,6 +339,8 @@ class Finder(QWidget):
     def __init__(self, parent: QWidget) -> None:
         super().__init__(parent)
         self._entries: list[Entry] = []
+        #: 结果最后再加一条什么（拿同样的字去别处搜）；返回 None 就不加
+        self.last: Callable[[str], Entry | None] = lambda _text: None
         self.box = QFrame(self)
         self.box.setObjectName("Finder")
         column = QVBoxLayout(self.box)
@@ -393,6 +395,9 @@ class Finder(QWidget):
     def refresh(self) -> None:
         text = self.edit.text()
         hits = search(self._entries, text)
+        more = self.last(text.strip()) if text.strip() else None
+        if more is not None:
+            hits.append(more)
         self.list.clear()
         for entry in hits:
             item = QListWidgetItem(entry.title, self.list)
