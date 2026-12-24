@@ -250,7 +250,8 @@ class SubtitleWindow(QWidget):
         self._anim.setTimerType(Qt.TimerType.PreciseTimer)
         self._anim.setInterval(ANIM_MS)
         self._anim.timeout.connect(self._step)
-        self._drawn_at: dict[int, QRectF] = {}      # 上一次画时每块在哪，只重画动过的地方
+        # 上一次画时每块在哪、多不透明，只重画变了的地方
+        self._drawn_at: dict[int, tuple[QRectF, float]] = {}
         self._want = 0
         self._content = 0
         self._leave = QTimer(self)
@@ -386,14 +387,14 @@ class SubtitleWindow(QWidget):
     def _touch(self, everything: bool = False) -> None:
         """只重画字幕占的地方：窗口铺满屏幕宽，整窗重画多半是在擦透明的空地。
         `everything`：字也可能变了，每块都画；否则只画挪了位置的。"""
-        now = {id(block): rect for block, rect in self._shown()}
+        now = {id(block): (rect, alpha) for block, rect, alpha in self._drawn_blocks()}
         dirty = QRegion()
         for key in now.keys() | self._drawn_at.keys():
             old, new = self._drawn_at.get(key), now.get(key)
             if everything or old != new:
-                for rect in (old, new):
-                    if rect is not None:
-                        dirty += rect.toAlignedRect().adjusted(-EDGE, -EDGE, EDGE, EDGE)
+                for spot in (old, new):
+                    if spot is not None:
+                        dirty += spot[0].toAlignedRect().adjusted(-EDGE, -EDGE, EDGE, EDGE)
         self._drawn_at = now
         if not dirty.isEmpty():
             self.update(dirty)
@@ -413,6 +414,11 @@ class SubtitleWindow(QWidget):
     def _shown(self) -> list:
         shift = self._shift()
         return [(block, rect.translated(shift, 0)) for block, rect in self.motion.shown()]
+
+    def _drawn_blocks(self) -> list:
+        shift = self._shift()
+        return [(block, rect.translated(shift, 0), alpha)
+                for block, rect, alpha in self.motion.drawn()]
 
     def _place_toolbar(self, content: int) -> None:
         bar = self.toolbar
@@ -434,8 +440,8 @@ class SubtitleWindow(QWidget):
         rects = self.shown_rects()
         ratio = self.devicePixelRatioF()
         shown = self._shown()
-        for block, rect in shown:
-            self._cache.draw(painter, block, rect, self.style_data, ratio)
+        for block, rect, alpha in self._drawn_blocks():
+            self._cache.draw(painter, block, rect, self.style_data, ratio, alpha)
         self._cache.end_frame()
         self._watch_jumps(shown)
         if not self.locked:

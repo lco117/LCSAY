@@ -29,6 +29,7 @@ HEAD_GAP = 8                   # 时间 / 说话人和正文之间
 SIDE = 4                       # 左对齐时离画布左边多远
 WIDEST_ARROW = "(▶▶▶)"          # 方位箭头最宽的样子，按它留位置
 SPEAKER_COLOR = "#9fd0ff"      # 认出了人但没分到颜色时
+QUOTES = (("“", "”"), ("「", "」"), ("『", "』"), ("《", "》"))
 WAITING = "…"                  # 还在等译文：接在半句译文后面，一个字都没有时占着那一行
 
 
@@ -144,8 +145,18 @@ def _lines(text: str, guess: str, font: QFont, width: float, color: str) -> list
 
 
 def _unfinished(text: str) -> str:
-    """半句译文结尾常被翻译补上句号或省略号：去掉，换成等译文的那个省略号。"""
-    return text.rstrip(" ，,、。．.…⋯")
+    """半句译文结尾常被翻译补上句号、省略号，或者多抄一个收尾引号：去掉，换成等译文的那个省略号。"""
+    while text:
+        cut = text.rstrip(" ，,、。．.…⋯")
+        for opening, closing in QUOTES:
+            if cut.endswith(closing) and cut.count(closing) > cut.count(opening):
+                cut = cut[:-1]
+        if cut.endswith('"') and cut.count('"') % 2:
+            cut = cut[:-1]
+        if cut == text:
+            break
+        text = cut
+    return text
 
 
 def _faded(color: str) -> str:
@@ -320,7 +331,7 @@ class BlockCache:
                 style, round(ratio, 3))
 
     def draw(self, painter: QPainter, block: _Block, rect: QRectF, style: SubtitleStyle,
-             ratio: float = 1.0) -> None:
+             ratio: float = 1.0, alpha: float = 1.0) -> None:
         key = self._key(block, style, ratio)
         pixmap = self._items.get(key)
         if pixmap is None:
@@ -331,7 +342,11 @@ class BlockCache:
         # 位置对齐到设备像素（高分屏、VR 的 2 倍画布上就是半个逻辑像素），一步一步走
         left = round((rect.left() - margin) * ratio) / ratio
         top = round((rect.top() - margin) * ratio) / ratio
+        if alpha <= 0:
+            return
+        painter.setOpacity(alpha)
         painter.drawPixmap(QPointF(left, top), pixmap)
+        painter.setOpacity(1.0)
 
     def _render(self, block: _Block, style: SubtitleStyle, ratio: float) -> QPixmap:
         margin = self.MARGIN

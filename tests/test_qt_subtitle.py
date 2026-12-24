@@ -13,7 +13,8 @@ from lcsay.i18n import current_language, set_language
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.subtitle import APPEND_EVENT, SubtitleController, SubtitleStore, hold_for
-from lcsay.ui.subtitle_paint import Entry, SubtitleStyle, _blocks, height_for
+from lcsay.ui.subtitle_motion import SubtitleMotion
+from lcsay.ui.subtitle_paint import Entry, SubtitleStyle, _blocks, _unfinished, height_for
 from lcsay.ui.vr.speaker import VrSpeakerPanel
 
 
@@ -444,6 +445,60 @@ def test_top_line_leaving_does_not_move_the_lines_below(qtbot):
         [t[0] for t in win.motion.targets], win.shown_rects(), strict=True)}
     assert win.geometry() == geometry
     assert after[2] == before[2] and after[3] == before[3]
+
+
+def test_a_new_line_waits_for_the_old_one_to_move_away(qtbot):
+    """新的一句直接画在上一句还没让开的地方，两句字会叠成一团。"""
+    motion, style = SubtitleMotion(), SubtitleStyle(size=24)
+    first, second = Entry("第一句", key=1), Entry("第二句", key=2, live=True)
+    motion.retarget([first], 600, 300, style)
+    assert [alpha for _b, _r, alpha in motion.drawn()] == [1.0]      # 前面没有别的句子：直接显示
+    motion.retarget([first, second], 600, 300, style)
+    seen = []
+    for _ in range(80):
+        (_a, old, _x), (_b, new, alpha) = motion.drawn()
+        assert alpha < 0.3 or old.intersected(new).height() < new.height() / 2
+        seen.append(alpha)
+        motion.step(0.016)
+    assert seen == sorted(seen) and seen[0] == 0 and seen[-1] == 1.0
+    assert not motion.moving()
+
+
+def test_a_line_that_leaves_fades_instead_of_vanishing(qtbot):
+    motion, style = SubtitleMotion(), SubtitleStyle(size=24)
+    lines = [Entry(f"第{n}句", key=n) for n in range(1, 5)]
+    motion.retarget(lines[:3], 600, 300, style)
+    motion.retarget(lines[1:], 600, 300, style)
+    assert [b.key for b, _r in motion.shown()] == [2, 3, 4]          # 位置计算里已经没有它了
+    ghost = [(r.bottom(), a) for b, r, a in motion.drawn() if b.key == 1]
+    assert ghost and ghost[0][1] == 1.0 and motion.moving()
+    motion.step(0.03)
+    block, rect, alpha = motion.drawn()[0]
+    assert block.key == 1 and 0 < alpha < 1
+    assert rect.bottom() <= motion.drawn()[1][1].top()               # 被顶上去，不和下面的字叠
+    for _ in range(80):
+        motion.step(0.016)
+    assert [b.key for b, _r, _a in motion.drawn()] == [2, 3, 4] and not motion.moving()
+    motion.retarget([], 600, 300, style)                             # 整块收起来：什么都不留
+    assert motion.drawn() == [] and not motion.moving()
+
+
+def test_a_slow_first_frame_does_not_turn_the_slide_into_a_jump(qtbot):
+    """换了内容的第一帧要重画描边的字，常要几十毫秒；全算进下一步，一步就跨过去大半。"""
+    motion, style = SubtitleMotion(), SubtitleStyle(size=24)
+    a, b = Entry("第一句", key=1), Entry("第二句", key=2)
+    motion.retarget([a], 600, 300, style)
+    start = motion.shown()[0][1].top()
+    motion.retarget([a, b], 600, 300, style)
+    motion.step(0.5)
+    moved = start - motion.shown()[0][1].top()
+    assert 0 < moved < 0.4 * (start - motion.targets[0][1].top())
+
+
+def test_half_translation_loses_its_made_up_ending():
+    for raw, clean in (("你好。”", "你好"), ("他说：“好”", "他说：“好”"), ("就是……", "就是"),
+                       ('so."', "so"), ("“啊”。", "“啊”"), ("。", "")):
+        assert _unfinished(raw) == clean
 
 
 def test_a_line_that_grows_pushes_the_others_up_smoothly(qtbot):

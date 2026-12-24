@@ -321,10 +321,9 @@ class VrSpeakerPanel(QObject):
         try:
             painter.scale(RENDER_SCALE, RENDER_SCALE)
             painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-            rects = []
-            for block, rect in self.motion.shown():
-                rects.append(rect)
-                self._cache.draw(painter, block, rect, style, RENDER_SCALE)
+            rects = [rect for _block, rect in self.motion.shown()]
+            for block, rect, alpha in self.motion.drawn():
+                self._cache.draw(painter, block, rect, style, RENDER_SCALE, alpha)
         finally:
             painter.end()
             self._cache.end_frame()
