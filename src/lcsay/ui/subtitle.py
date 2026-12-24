@@ -29,6 +29,7 @@ from .context import AppContext
 from .pin_window import PinFeed
 from .screens import ScreenKeeper
 from .speaker_names import lang_tag, person_color, person_name
+from .subtitle_dodge import Dodge
 from .subtitle_motion import SubtitleMotion
 from .subtitle_paint import BlockCache, Entry, SubtitleStyle
 from .subtitle_panel import SubtitlePanel
@@ -261,6 +262,7 @@ class SubtitleWindow(QWidget):
         self._leave.setInterval(TOOLBAR_HIDE_MS)
         self._leave.timeout.connect(self._unhover)
         self.toolbar: QFrame | None = None
+        self.dodge = Dodge(self)
         if not locked:
             self.setCursor(Qt.CursorShape.SizeAllCursor)
             self._build_toolbar()
@@ -338,6 +340,7 @@ class SubtitleWindow(QWidget):
             self._anim.stop()
             self.motion.retarget([], self.width(), float(self.height() - 4), self.style_data)
             self.repaint()
+        self.dodge.set_active(False)
         self.hide()
 
     def _content_height(self, width: int, style: SubtitleStyle) -> int:
@@ -689,6 +692,8 @@ class SubtitleController(QObject):
         if state != self._drawn or not self.window.isVisible():
             self._drawn = state
             self.window.render_entries(entries, style, int(s.subtitle_width), spread)
+        self.window.dodge.set_active(locked and bool(s.subtitle_dodge)
+                                     and not self.ctx.speaker_preview)
 
     def _action(self, name: str) -> None:
         """工具条上的按钮。放到下一拍做：锁定和关闭都会把窗口连同按钮一起销毁。"""

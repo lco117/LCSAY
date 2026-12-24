@@ -52,6 +52,40 @@ class BITMAPINFO(ctypes.Structure):
     _fields_ = [("bmiHeader", BITMAPINFOHEADER), ("bmiColors", wintypes.DWORD * 3)]
 
 
+class _CursorInfo(ctypes.Structure):
+    _fields_ = [("cbSize", wintypes.DWORD), ("flags", wintypes.DWORD),
+                ("hCursor", ctypes.c_void_p), ("ptScreenPos", wintypes.POINT)]
+
+
+#: 藏起来的鼠标离窗口中心这么近（像素），就当是被游戏锁住的
+LOCKED_PX = 40
+
+
+def cursor_free() -> bool:
+    """鼠标能不能随便指：转视角时游戏把它藏起来、锁在窗口正中，那时不算。
+
+    只看「藏没藏」不够：有的游戏打开菜单后自己画一个箭头，系统的指针一直是藏着的。
+    """
+    user32 = ctypes.windll.user32
+    info = _CursorInfo()
+    info.cbSize = ctypes.sizeof(info)
+    if not user32.GetCursorInfo(ctypes.byref(info)):
+        return False
+    if info.flags & 1 and info.hCursor:
+        return True
+    user32.GetForegroundWindow.restype = wintypes.HWND
+    rect = wintypes.RECT()
+    if not user32.GetWindowRect(wintypes.HWND(user32.GetForegroundWindow()), ctypes.byref(rect)):
+        return False
+    return _off_center((info.ptScreenPos.x, info.ptScreenPos.y),
+                       (rect.left, rect.top, rect.right, rect.bottom))
+
+
+def _off_center(at: tuple[int, int], box: tuple[int, int, int, int]) -> bool:
+    return max(abs(at[0] - (box[0] + box[2]) / 2),
+               abs(at[1] - (box[1] + box[3]) / 2)) > LOCKED_PX
+
+
 def virtual_screen() -> tuple[int, int, int, int]:
     """整个虚拟屏幕的 (左, 上, 宽, 高)。多显示器时左/上可能是负数。"""
     user32 = ctypes.windll.user32

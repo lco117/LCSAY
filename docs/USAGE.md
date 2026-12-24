@@ -303,6 +303,7 @@ Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch b
 Subtitles float below the middle of the screen and share their settings between desktop and VR. Hover for a toolbar
 (drag, settings, lock, close). Three sentences by default (1–15), longer ones stay longer. Fonts, colours, outline,
 background, alignment, width, time and speaker labels are adjustable. They cannot cover exclusive-fullscreen games.
+While locked, pointing the mouse at them fades them so you can see and click what's behind, such as VRChat's text box (can be turned off).
 
 **Show what I say here too** (Speaker channel page, off by default): your own speech also appears in the subtitles and
 the chat window, original and translation together. It changes only what is shown, not what is sent.

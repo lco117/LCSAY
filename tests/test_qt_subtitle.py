@@ -704,3 +704,62 @@ def test_cached_block_matches_direct_drawing_on_the_vr_double_scale_canvas(qtbot
                        abs(one.blue() - two.blue()), abs(one.alpha() - two.alpha())) > 40:
                     bad += 1
     assert total > 500 and bad / total < 0.01
+
+
+def test_locked_subtitles_fade_while_the_mouse_points_at_them(qtbot):
+    """挡住打字框时把鼠标移过去就看得见；游戏锁住鼠标、鼠标停着不动时不淡。"""
+    from PySide6.QtCore import QPoint
+
+    from lcsay.ui.subtitle_dodge import FAINT, IDLE_S, Dodge
+
+    win = _window(qtbot)
+    win.render_entries([Entry("挡住了打字框", key=1)], SubtitleStyle(size=24), 70)
+    qtbot.wait(300)
+    on = win.geometry().topLeft() + win.shown_rects()[0].center().toPoint()
+    away = QPoint(on.x(), on.y() - 400)
+    mouse, clock = {"at": away, "free": True}, Clock()
+    dodge = Dodge(win, lambda: mouse["at"], lambda: mouse["free"], clock)
+    dodge.set_active(True)
+    dodge._timer.stop()
+
+    def look(**now):
+        mouse.update(now)
+        dodge.look()
+        return dodge.faint
+
+    assert not look()
+    assert look(at=on)
+    qtbot.waitUntil(lambda: win.windowOpacity() < FAINT + 0.05, timeout=2000)
+    assert not look(at=away)
+    qtbot.waitUntil(lambda: win.windowOpacity() > 0.95, timeout=2000)
+    assert not look(at=on, free=False)              # 游戏里转视角时鼠标是锁住的
+    assert look(at=on + QPoint(1, 0), free=True)
+    clock.now += IDLE_S + 1
+    assert not look()                               # 放着没动：恢复，免得一直看不清
+    assert look(at=on)
+    dodge.set_active(False)
+    assert win.windowOpacity() == 1.0
+
+
+def test_a_hidden_mouse_counts_unless_the_game_keeps_it_in_the_middle():
+    from lcsay.screen import _off_center
+
+    assert not _off_center((965, 545), (0, 0, 1920, 1080))      # 转视角：锁在窗口正中
+    assert _off_center((960, 900), (0, 0, 1920, 1080))          # 菜单里自己画箭头，但鼠标在动
+
+
+def test_fading_is_only_watched_while_locked_and_wanted(ctx):
+    s = ctx.settings
+    s.speaker_view, s.speaker_pin, s.subtitle_locked = "subtitle", True, True
+    show = SubtitleController(ctx)
+    show.store.feed.add_source("hello", 1)
+    show.store.feed.set_translation("你好", {"src": "hello", "line": 1})
+    show.refresh()
+    assert show.window.dodge._timer.isActive()
+    s.subtitle_dodge = False
+    show.sync()
+    assert not show.window.dodge._timer.isActive()
+    s.subtitle_dodge, s.subtitle_locked = True, False
+    show.sync()
+    assert not show.window.dodge._timer.isActive()
+    show.close()

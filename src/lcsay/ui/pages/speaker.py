@@ -42,6 +42,8 @@ SAME_TIP = (
     "识别出来的话已经是目标语言时，不再送去翻译，原话直接显示。",
     "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。",  # noqa: E501
 )
+DODGE_TIP = ("字幕挡住 VRChat 的打字框、菜单或别的窗口时，把鼠标移过去就能看见后面的东西，也点得到；移开或停几秒就恢复。",  # noqa: E501
+             "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。")
 CALLED_TIP = (
     "对方说到你的名字时，那句字幕圈上金边、多停一会儿，再响一声。",
     "话说到一半就会提醒，不用等整句说完。中文按读音比，听成同音字也算；五个字母以上的英文名，听错一个字母也算。只在本机比对。桌面字幕、聊天窗口和 VR 字幕都有。",  # noqa: E501
@@ -271,7 +273,7 @@ class SpeakerPage(Page):
             self.ctx.speaker.restart()
 
     def _on_setting(self, key: str) -> None:
-        if key == "speaker_view":
+        if key in ("speaker_view", "subtitle_locked"):
             self._show_view_rows()
         if key == "speaker_preview":
             self._show_preview_button()
@@ -369,6 +371,10 @@ class SpeakerPage(Page):
         form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
                    on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_locked"))
         self.subtitle_rows = form.widgets_since(start)
+        start = card.grid.count()
+        form.check("subtitle_dodge", "鼠标指到字幕上时，字幕变淡", tip=DODGE_TIP,
+                   on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_dodge"))
+        self.dodge_rows = form.widgets_since(start)
         form.check("speaker_show_mic", "把我说的话也显示进来（麦克风识别的结果）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("speaker_show_mic"))
 
@@ -465,6 +471,8 @@ class SpeakerPage(Page):
         subtitle = self.ctx.settings.speaker_view == "subtitle"
         for widget in self.subtitle_rows:
             widget.setVisible(subtitle)
+        for widget in self.dodge_rows:
+            widget.setVisible(subtitle and self.ctx.settings.subtitle_locked)
         self.look_card.setVisible(not subtitle)
         self._show_preview_button()
 
