@@ -623,3 +623,16 @@ def test_latin_words_need_more_letters_to_count_as_recognized():
     assert weight_of("hello") < 5.0 <= weight_of("hellomyfriend")
     assert letters_of("Hello, 世界！2") == "hello世界2"
     assert contains_most("我点快餐那老板", "我点个快餐") and not contains_most("", "你好")
+
+
+def test_each_line_says_where_in_the_audio_it_ended():
+    rolling = RollingStreamASR(ScriptedAsr(["甲说的话", "乙说的话"]), RollingConfig(
+        live=False, step_ms=50, min_decode_ms=50, min_silence_ms=10_000))
+    ends: list[int] = []
+    rolling.on_final = lambda _t: ends.append(rolling.final_end)
+    for _ in range(60):
+        rolling._push(np.full(512, 0.05, dtype=np.float32))
+    rolling._split_at(40 * 512)
+    assert ends == [40 * 512]                           # 到切点为止，不是到现在
+    rolling._finalize()
+    assert ends == [40 * 512, 60 * 512]

@@ -217,3 +217,14 @@ def test_subtitles_sit_where_the_voice_is(qtbot):
     assert abs(center(0.0) - 0.5) < 0.02
     assert center(0.5) > 0.8 and center(0.9) > 0.85
     assert window.geometry().left() == area.left() and window.width() == area.width()
+
+
+def test_a_line_stays_where_its_own_speaker_was_when_someone_else_cuts_in():
+    pan, step = SteadyPan(), 1024
+    for i in range(1, 101):                         # 左边的人说到第 50 块，右边的人接上
+        pan.update(-0.4 if i <= 50 else 0.4, 0.064, i * step)
+    assert pan.shown > 0.3                          # 定稿时字幕已经挪到右边了
+    assert pan.take(51 * step) < -0.35              # 切点晚了一点也还是左边
+    pan.update(0.4, 0.064, 101 * step)
+    assert pan.take(101 * step) > 0.3
+    assert pan.take(120 * step) is None             # 这一句没量到，不拿上一句的凑

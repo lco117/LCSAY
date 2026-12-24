@@ -43,6 +43,10 @@ PAN_STEP = 0.04
 #: 字幕跟得多紧（每秒几次）：差得少时慢慢跟，差得越多跟得越快。用实录调的：
 #: 站着说话时字幕少晃四成，转头时一样快
 FOLLOW_SLOW, FOLLOW_GAIN = 0.4, 12.0
+#: 定稿时取这一句结尾再往前这么多秒的方位：切点常落在后一个人刚开口处
+END_LEAD_S = 0.2
+#: 记住最近这么多次字幕停在哪（一次 64 毫秒，约 40 秒），比一句最长的还长
+PAN_KEEP = 640
 #: 左右两路之差比中间那份低这么多 dB，就当这个声音没有位置。实录里别人的声音都在 -25 以上，
 #: 自己的麦克风在 -35 以下（多半低于 -60）
 PLACED_DB = -30.0
@@ -125,29 +129,52 @@ class SteadyPan:
         self._lock = threading.Lock()
         self.shown: float | None = None        # 字幕现在在哪
         self._at = 0.0
+        #: (听到第几个采样点, 当时字幕在哪)
+        self._past: deque[tuple[int, float]] = deque(maxlen=PAN_KEEP)
+        self._from = 0                          # 上一句在第几个采样点结束
 
     def reset(self) -> None:
+        """重新开始听。"""
         with self._lock:
             self.shown = None
+            self._past.clear()
+            self._from = 0
 
-    def take(self) -> float | None:
-        """一句说完：给出字幕停在哪，下一句重新开始。这一句没量到返回 None。"""
+    def take(self, end: int | None = None, rate: int = 16000) -> float | None:
+        """一句说完：给出字幕停在哪，下一句重新开始。这一句没量到返回 None。
+
+        `end`：这一句到第几个采样点为止。定稿总比说完晚，那时后一个人可能已经在说、字幕已经
+        挪过去了，所以要回头查说完那一刻在哪。不知道（Edge）就用现在的。
+        """
         with self._lock:
             shown, self.shown = self.shown, None
-            return shown
+            if end is None:
+                return shown
+            mine = [(at, pan) for at, pan in self._past if self._from < at <= end]
+            self._from = end
+            if not mine:
+                return None
+            early = [pan for at, pan in mine if at <= end - END_LEAD_S * rate]
+            return early[-1] if early else mine[0][1]
 
-    def update(self, pan: float, seconds: float) -> tuple[bool, float]:
-        """量到新的声像、距上次多少秒 →（字幕该不该挪, 该在哪）。"""
+    def update(self, pan: float, seconds: float, at: int | None = None) -> tuple[bool, float]:
+        """量到新的声像、距上次多少秒、现在听到第几个采样点 →（字幕该不该挪, 该在哪）。"""
         with self._lock:
-            if self.shown is None:
-                self.shown = self._at = pan
-                return True, pan
-            rate = FOLLOW_SLOW + FOLLOW_GAIN * abs(pan - self._at)
-            self._at += (pan - self._at) * (1.0 - math.exp(-2 * math.pi * rate * seconds))
-            if abs(self._at - self.shown) < PAN_STEP:
-                return False, self.shown
-            self.shown = self._at
-            return True, self._at
+            moved, shown = self._follow(pan, seconds)
+            if at is not None:
+                self._past.append((at, shown))
+            return moved, shown
+
+    def _follow(self, pan: float, seconds: float) -> tuple[bool, float]:
+        if self.shown is None:
+            self.shown = self._at = pan
+            return True, pan
+        rate = FOLLOW_SLOW + FOLLOW_GAIN * abs(pan - self._at)
+        self._at += (pan - self._at) * (1.0 - math.exp(-2 * math.pi * rate * seconds))
+        if abs(self._at - self.shown) < PAN_STEP:
+            return False, self.shown
+        self.shown = self._at
+        return True, self._at
 
 
 @dataclass(frozen=True)

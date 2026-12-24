@@ -75,7 +75,7 @@ class SpeakerMixin(EngineBase):
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
                 text, r.final_audio, r.last_infer_ms, getattr(r, "final_pan", None),
-                getattr(r, "final_more", False))
+                getattr(r, "final_more", False), getattr(r, "final_end", None))
             rolling.on_empty = self._names.drop     # 笑了几声没出字：看到的名牌不算到下一句
             if hasattr(rolling, "on_error"):
                 rolling.on_error = lambda message: self.emit(
@@ -267,7 +267,9 @@ class SpeakerMixin(EngineBase):
             now = time.monotonic()
             # 一动就发（每 64 毫秒看一次）；没动也隔一会儿补一次，新出来的一行才有位置
             if mark and info is not None:
-                moved, shown = self._spatial_pan.update(info.pan, chunk.size / TARGET_SR)
+                fed = getattr(self._speaker_rolling, "fed", None)       # 这一块马上就喂给它
+                moved, shown = self._spatial_pan.update(
+                    info.pan, chunk.size / TARGET_SR, None if fed is None else fed + chunk.size)
                 if (moved or info.dist != self._spatial_dist
                         or now - self._spatial_at >= SPATIAL_REPEAT_S):
                     self._spatial_at, self._spatial_dist = now, info.dist
@@ -305,20 +307,21 @@ class SpeakerMixin(EngineBase):
 
     def _on_speaker_final(self, text: str, audio: np.ndarray | None = None,
                           infer_ms: float = 0.0, pan: float | None = None,
-                          more: bool = False) -> None:
+                          more: bool = False, end: int | None = None) -> None:
         """一句定稿：先让窗口收掉实时行，再把这一句投进翻译通道。
 
         投递走 `feed_sentence(channel="speaker")` —— 和麦克风那条完全同一条路
         （逐句同传队列 → 翻译 → 该通道出口），区别只有通道名与语言对。
 
         `pan`：几个人同时说话、按方向分开识别时，这一句在哪边；`more`：另一个人的那句还在后面。
+        `end`：这一句到第几个采样点为止。
         """
         self.finish_partial("speaker")
         text = self._recognized((text or "").strip(), "speaker")
         extra = self._record("speaker", text, audio) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
-        self._emit_final_spatial(extra, pan)
+        self._emit_final_spatial(extra, pan, end)
         if self.settings().spatial_read_name:
             self._names.finish(int(extra.get("meta", {}).get("line", 0) or 0), text, pan, more)
         if self._live_speaker is not None and not more:     # 放在定稿之后：新猜的人名要落在下一行
@@ -349,17 +352,17 @@ class SpeakerMixin(EngineBase):
         voices = split_voices(stereo) if stereo is not None else []
         return voices if self._crowd or clearly_two(voices) else []
 
-    def _emit_final_spatial(self, extra: dict, pan: float | None = None) -> None:
+    def _emit_final_spatial(self, extra: dict, pan: float | None = None,
+                            end: int | None = None) -> None:
         """一句定稿：把说完那会儿的方位发给字幕，并让下一句重新量。"""
         s = self.settings()
         info = self._spatial.take(float(getattr(s, "spatial_near_db", -32)),
                                   float(getattr(s, "spatial_far_db", -46)))
-        shown = self._spatial_pan.take()            # 下一句一开口就重新发
-        if pan is not None:                         # 同时说话的两个人各在各的位置
-            info = replace(info or self._spatial_last, pan=pan)
-            self._spatial_last = info
-        elif info is not None and shown is not None:
-            info = replace(info, pan=shown)         # 停在说完时的位置，定稿时不再跳一下
+        shown = self._spatial_pan.take(end, TARGET_SR)      # 下一句一开口就重新发
+        # 同时说话的两个人各在各的位置；否则停在说完时的位置，定稿时不再跳一下
+        place = pan if pan is not None else shown
+        if place is not None:
+            info = self._spatial_last = replace(info or self._spatial_last, pan=place)
         if info is None or not (s.spatial_mark or s.spatial_arrow):
             return
         self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,

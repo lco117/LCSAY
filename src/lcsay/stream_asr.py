@@ -212,6 +212,10 @@ class RollingStreamASR:
         #: 可选：(定稿的音频) → 按方向分开的两个人；没有人抢话时返回空表
         self.split: Callable[[np.ndarray], list[Voice]] | None = None
         self.final_pan: float | None = None     # 分开识别的这一句在哪边；没分开是 None
+        #: 定稿的这一句到第几个采样点为止（从开始听算起，和 `fed` 同一把尺）
+        self.final_end = 0
+        self.fed = 0                            # 一共喂进来多少采样点（含来不及处理丢掉的）
+        self._after = 0                         # 窗口之后还有多少采样点（切给后半句的、裁掉的静音）
         self.final_more = False                 # 后面还有同时说话的另一个人的一句
         self.splits = 0                         # 分开识别成功的次数
         self._holding = False     # 这次停顿它说还没说完
@@ -350,6 +354,7 @@ class RollingStreamASR:
         """采集回调里调用：只入队 + 极轻的统计，不做解码。"""
         data = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
         self._q.put(data)
+        self.fed += int(data.size)
         with self._queued_lock:
             self._queued += int(data.size)
         self._drop_stale()
@@ -444,7 +449,7 @@ class RollingStreamASR:
 
     def _clear(self) -> None:
         self._ring = []
-        self._ring_samples = 0
+        self._ring_samples = self._after = 0
         self._since_pass = 0
         self._silence_run_ms = 0.0
         self._hyp = ""
@@ -708,7 +713,7 @@ class RollingStreamASR:
         extra = int((self._silence_run_ms - self.cfg.min_silence_ms) * SAMPLE_RATE / 1000)
         if 0 < extra < self._ring_samples:
             audio = self._audio()[:-extra]
-            self._ring, self._ring_samples = [audio], audio.size
+            self._ring, self._ring_samples, self._after = [audio], audio.size, extra
 
     def _pass(self) -> None:
         if self._silence_commit():
@@ -797,6 +802,7 @@ class RollingStreamASR:
         if rest is None and voiced_ms >= MIN_VOICED_MS:
             rest = self._transcribe(tail, final=True)
         self._ring, self._ring_samples = [head], head.size
+        self._after += tail.size
         self._seen = [(run, at) for run, at in self._seen if at <= cut]
         if text:
             self._show(text)
@@ -836,10 +842,14 @@ class RollingStreamASR:
             if not parts:
                 again = (self._rescue(text) if self._seen else []) or [(text, self._audio())]
                 parts = [(part, audio, None) for part, audio in again]
+            end = self._total_in + self.dropped_samples - self._after
             for index, (part, audio, pan) in enumerate(parts):
                 if index and self.on_partial is not None:
                     self.on_partial("", part)       # 第二句在窗口里要先有自己的一行
                 self.final_audio, self.final_pan = audio, pan
+                # 同时说的两句一起结束；前后说的，前一句到后一句开头为止
+                later = 0 if pan is not None else sum(one.size for _t, one, _p in parts[index + 1:])
+                self.final_end = end - later
                 self.final_more = pan is not None and index + 1 < len(parts)
                 self.on_final(part)
         self._clear()
