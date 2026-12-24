@@ -192,6 +192,8 @@ class SpeakerMixin(EngineBase):
 
         跑在回环采集线程里，所以这里只做「入队」这一件事，绝不解码。
         """
+        # 回放、朗读时别把自己放的声音又认一遍。只听某个程序时本来就录不到，不用挖掉
+        own = not self._speaker_only and (self.player.suppressing or self.tts.suppressing_speaker)
         if chunk is not None and len(chunk):
             _peak, rms = levels(chunk)
             self.speaker_rms = rms                  # 界面的电平条读它
@@ -202,11 +204,12 @@ class SpeakerMixin(EngineBase):
                     chunk = np.zeros_like(chunk)    # 时间轴不变，下游当静音
             else:
                 self._speaker_gate.reset()
-            chunk = self._spatial_filter(chunk, rms, self._hear(chunk))
-        # 只听某个程序时本来就录不到自己放的声音，不用挖掉
-        if (not self._speaker_only and chunk is not None
-                and (self.player.suppressing or self.tts.suppressing_speaker)):
-            chunk = np.zeros_like(chunk)       # 回放、朗读时别把自己放的声音又认一遍
+            if own:
+                chunk = np.zeros_like(chunk)
+                self._hear(chunk)
+                self._spatial.commit(False)     # 量到的方位是自己的声音，不算；字幕和名牌都不动
+            else:
+                chunk = self._spatial_filter(chunk, rms, self._hear(chunk))
         live = self._live_speaker
         if live is not None:
             live.feed(chunk)

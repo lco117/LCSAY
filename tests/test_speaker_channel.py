@@ -434,3 +434,27 @@ def test_old_default_sentence_silence_follows_the_new_default():
                               ).speaker_vad_silence_ms == 900
     assert Settings.from_dict({"config_version": 9, "speaker_vad_silence_ms": 450}
                               ).speaker_vad_silence_ms == 450
+
+
+def test_own_playback_does_not_move_subtitles_or_look_at_name_tags():
+    engine, events, settings = make_engine()
+    settings.spatial_mark = settings.spatial_read_name = True
+    heard: list[float] = []
+    looked: list[float] = []
+    engine._speaker_rolling = SimpleNamespace(feed=lambda c: heard.append(float(np.abs(c).max())))
+    engine._names = SimpleNamespace(hear=looked.append, quiet=lambda: looked.append(-9.0))
+    engine._spatial_pan.shown = None
+
+    def chunk(left, right):
+        engine._spatial.feed(left, right, 0.064)
+        engine._on_speaker_audio(np.full(1024, 0.2, dtype=np.float32))
+
+    chunk(0.3, 0.1)                                     # 左边的人在说
+    before = engine._spatial_pan.shown
+    assert before < 0 and len(looked) == 1
+    engine.player = SimpleNamespace(suppressing=True)   # 软件自己在放声音，正中间
+    count = len(events)
+    for _ in range(20):
+        chunk(0.5, 0.5)
+    assert heard[-1] == 0.0 and engine.speaker_rms > 0
+    assert engine._spatial_pan.shown == before and len(events) == count and len(looked) == 1
