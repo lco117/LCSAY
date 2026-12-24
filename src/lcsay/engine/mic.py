@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import contextlib
 import threading
 import time
 
@@ -177,6 +178,11 @@ class MicMixin(EngineBase):
             self._stream = MicStream(self._mic_device(s), self._on_audio, blocksize_16k=1024)
             self._stream.start()
         except Exception as exc:
+            stream, self._stream = self._stream, None
+            if stream is not None:
+                with contextlib.suppress(Exception):
+                    stream.stop()
+            self._caption.end(wait=False)           # 识别线程已经开了，别留着
             self.phase = PHASE_ERROR
             self.last_error = f"打开麦克风失败：{exc}"
             self.mic_error = (s.mic_device_name, self.last_error)

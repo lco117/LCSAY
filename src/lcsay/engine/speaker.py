@@ -110,7 +110,7 @@ class SpeakerMixin(EngineBase):
             apps = []                               # 设置是从别的机器带来的：照旧听整个系统
         exe = " + ".join(apps)
         self._speaker_only = exe
-        stream: Any                     # 两种采集流，接口只部分相同
+        stream: Any = None              # 两种采集流，接口只部分相同
         try:
             if len(apps) > 1:
                 stream = audio_process.ProcessMixStream(apps, self._on_speaker_audio, 1024)
@@ -138,7 +138,9 @@ class SpeakerMixin(EngineBase):
             stream.spatial = self._spatial          # 下混之前量左右声道（没开方位也量，几乎不花钱）
             stream.start()
         except Exception as exc:  # noqa: BLE001
-            self._speaker_seg = None
+            # 识别线程已经开了：留着它，闲置时就不会自动卸载模型
+            self._speaker_stream, self._speaker_seg = stream, None
+            self.end_speaker(wait=False)
             self._speaker_phase = "error"
             message = f"打开扬声器通道失败：{exc}"
             self.last_error = message
