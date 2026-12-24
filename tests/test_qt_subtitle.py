@@ -839,3 +839,38 @@ def test_a_plugin_note_shows_even_when_not_listening(ctx):
     ctx.speaker.on = False
     assert [(e.speaker, e.text) for e in show._entries()] == [("记一下", "记下了：hello")]
     show.close()
+
+
+def test_fancy_letters_do_not_shift_or_eat_the_words_after_them(qtbot):
+    """花体名字、表情在 Qt 里占两格：折行时吞过后面的字，按词画的小图会挤到前面去。"""
+    from PySide6.QtGui import QImage, QPainter
+
+    from lcsay.ui import subtitle_paint as paint
+
+    style = SubtitleStyle()
+    font = paint._font(40, style.family)
+    text = "🎤🎤 𝓛𝓾𝓷𝓪 says hello to everyone in the world 你好你好你好"
+    lines = paint._break_lines(text, font, 400)
+    assert len(lines) > 1 and "".join(line for line, _at in lines).replace(" ", "") == (
+        text.replace(" ", ""))
+    assert all(text[at:at + len(line)] == line for line, at in lines)
+
+    def right_edge(tokens):
+        image = QImage(1400, 80, QImage.Format.Format_ARGB32_Premultiplied)
+        image.fill(0)
+        painter = QPainter(image)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        paint._paint_text(painter, 20, 55, "𝓛𝓾𝓷𝓪 hello 你好", font, "#ffffff", style, tokens)
+        painter.end()
+        return max(x for x in range(1400)
+                   if any(image.pixelColor(x, y).alpha() > 128 for y in range(80)))
+
+    assert abs(right_edge(None) - right_edge(paint.TokenCache())) <= 2
+
+
+def test_positions_between_python_and_qt():
+    from lcsay.ui.text_units import to_index, to_units
+
+    text = "a𝓛b🎤c你"
+    assert [to_units(text, i) for i in range(len(text) + 1)] == [0, 1, 3, 4, 6, 7, 8]
+    assert all(to_index(text, to_units(text, i)) == i for i in range(len(text) + 1))

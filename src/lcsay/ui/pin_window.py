@@ -86,6 +86,7 @@ from ..speakers import COLORS
 from . import icons
 from .screens import ScreenKeeper
 from .speaker_names import lang_tag
+from .text_units import to_units
 from .theme import BOLD, Tokens, tokens_for
 from .widgets.controls import SpinBox, ToggleSwitch
 
@@ -589,7 +590,9 @@ def _layout(text: str, font: QFont, width: float, line_h: float,
         fmt = QTextCharFormat()
         fmt.setForeground(QColor(color))
         span = QTextLayout.FormatRange()
-        span.start, span.length, span.format = start, length, fmt
+        span.start = to_units(text, start)
+        span.length = to_units(text, start + length) - span.start
+        span.format = fmt
         spans.append(span)
     if spans:
         layout.setFormats(spans)

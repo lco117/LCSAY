@@ -174,6 +174,7 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `vrchat_log.py` | 只读 VRChat 本机日志：当前世界、房间名单与进出事件（默认关；换世界记进历史，别人进出另有开关） |
 | `phrases.py` / `ui/phrase_menu.py` | 常用语：存取规则 / 发出去、存下来和首页 ☆ 的菜单 |
 | `history_page.py` / `ui/history/page_card.py` | 把一场会话写成一个网页（不联网、全部转义、CSP 锁死）/ 选要不要名字和照片的弹窗 |
+| `ui/text_units.py` | Python 和 Qt 数字符位置的换算；位置交给 Qt 或从 Qt 拿来切字符串时都要用 |
 | `ui/pictures.py` | 挑背景图片；能选的格式和打包时留的 Qt 图片插件要对上（`packaging/qt_trim.py`） |
 | `ui/talk_card.py` / `ui/history/talk_image.py` | 把一段对话画成图片 / 选句数和开关的弹窗；和统计图片共用 `ui/dialogs/image_panel.py` |
 | `vrchat_photos.py` / `ui/history/photos.py` | 按文件名里的时间找 VRChat 照片 / 聊天记录里的缩略图，后台读 |

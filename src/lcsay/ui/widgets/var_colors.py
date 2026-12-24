@@ -13,6 +13,7 @@ from PySide6.QtGui import QColor, QPainter, QSyntaxHighlighter, QTextCharFormat
 from PySide6.QtWidgets import QLineEdit, QPlainTextEdit, QWidget
 
 from ... import board, chunking
+from ..text_units import to_index, to_units
 from ..theme import current_tokens
 
 _TOKEN = re.compile(r"\{([a-z_0-9]+)(?::[^{}]*)?\}")
@@ -63,7 +64,8 @@ class VariableHighlighter(QSyntaxHighlighter):
         for start, end, kind in spans(text):
             style = QTextCharFormat()
             style.setForeground(color_of(kind))
-            self.setFormat(start, end - start, style)
+            left = to_units(text, start)
+            self.setFormat(left, to_units(text, end) - left, style)
 
     def eventFilter(self, watched: QObject, event: QEvent) -> bool:
         if event.type() == QEvent.Type.StyleChange and dark_theme() != self._dark:
@@ -88,7 +90,8 @@ class VariableLineEdit(QLineEdit):
             return
         metrics = self.fontMetrics()
         caret = self.cursorRect()
-        origin = caret.center().x() - metrics.horizontalAdvance(text[:self.cursorPosition()])
+        before = text[:to_index(text, self.cursorPosition())]
+        origin = caret.center().x() - metrics.horizontalAdvance(before)
         painter = QPainter(self)
         painter.setClipRect(self.rect().adjusted(8, 3, -8, -3))
         # 深色主题：取暗者，浅色的字被染色、深色的底不变；浅色主题反过来

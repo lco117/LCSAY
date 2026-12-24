@@ -26,6 +26,7 @@ from PySide6.QtGui import (
 )
 
 from ..palette import CALLED, luminance, readable
+from .text_units import to_index, to_units
 
 MAX_WRAP = 3                   # 一句最多折几行，更长的只留末尾
 PAD_X, PAD_Y, GAP = 14, 6, 6
@@ -139,8 +140,10 @@ def _break_lines(text: str, font: QFont, width: float) -> list[tuple[str, int]]:
         if not line.isValid():
             break
         line.setLineWidth(width)
-        raw = layout.text()[line.textStart():line.textStart() + line.textLength()]
-        out.append((raw.strip(), line.textStart() + len(raw) - len(raw.lstrip())))
+        whole = layout.text()
+        start = to_index(whole, line.textStart())
+        raw = whole[start:to_index(whole, line.textStart() + line.textLength())]
+        out.append((raw.strip(), start + len(raw) - len(raw.lstrip())))
     layout.endLayout()
     return out[-MAX_WRAP:]
 
@@ -370,7 +373,7 @@ class TokenCache:
         shaped.endLayout()
         spots = []
         for start, token in tokens:
-            at: Any = line.cursorToX(start)             # 类型桩写的是 object
+            at: Any = line.cursorToX(to_units(text, start))     # 类型桩写的是 object
             offset = float(at[0] if isinstance(at, tuple) else at)
             spots.append((token, *self._snap((x + offset) * ratio), *self._snap(baseline * ratio)))
         pen = _pen_width(font, style)
