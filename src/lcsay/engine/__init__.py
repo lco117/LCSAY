@@ -47,9 +47,13 @@ from ..playback import Player
 from ..plugin_services import PluginServices
 from ..plugins import PluginHost
 from ..router import ChannelRouter
+from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker, SteadyPan
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
+from ..vad import SharedVad
+from ..vision_name import GameView, NameWatch
+from ..voice_split import StereoTap
 from ._common import (
     AUTO_DUTY,
     AUTO_STEP_MS,
@@ -170,7 +174,8 @@ class Engine(
             services=PluginServices(self))
         self._history = HistoryLog()
         #: 会话记录与说话人识别（后台线程）；回放时扬声器通道会静音
-        self.journal = Journal(settings_provider, emit=self.emit, transcribe=self._redecode)
+        self.journal = Journal(settings_provider, emit=self._on_journal, transcribe=self._redecode)
+        self.journal.make_vad = self._ensure_speaker_vad
         self.player = Player()
         # 非麦克风通道的出口（屏幕固定窗口等）。界面启动时往这里注册，
         # 引擎只负责把译文交过来，不知道它长什么样。
@@ -184,7 +189,7 @@ class Engine(
         self._loader_lock = threading.Lock()   # 同一时间只有一个线程在加载模型
         self._life_lock = threading.RLock()    # 开始 / 停止 / 卸载互斥
         self._last_audio_at = 0.0
-        self._speaker_vad = None
+        self._shared_vad: SharedVad | None = None
         self._stream: MicStream | None = None
         self._parts: list[np.ndarray] = []
         self._vad_model = None
@@ -199,6 +204,9 @@ class Engine(
         self._speaker_rolling: RollingStreamASR | None = None
         self._live_speaker: LiveSpeaker | None = None
         self._overlap = OverlapWatch(self.emit)
+        self._crowd = None                      # 分人时已经看出这一句是不是几个人
+        self._stereo = StereoTap()
+        self._spatial_last = SpatialInfo(0.0, NEAR_DB, NEAR)
         self._speaker_phase = "idle"
         self._speaker_device = ""
         self._speaker_watch = None
@@ -218,6 +226,17 @@ class Engine(
         self._last_level_ts = 0.0
         self._gate = MicGate()
         self._speaker_gate = MicGate()
+        self._far_gate = MicGate()
+        self._spatial = SpatialTracker()
+        view = GameView()
+        self._names = NameWatch(self._name_engine, self._name_roster, self.emit,
+                                lambda: view.grab(self._name_program()), release=view.close)
+        self._recorded: tuple[str, ...] | None = None   # 放录像时的名单
+        self._name_failed = False
+        self._name_ocr = None
+        self._spatial_at = 0.0                  # 上一次发实时方位的时刻
+        self._spatial_dist = ""                 # 上一次发的远近
+        self._spatial_pan = SteadyPan()         # 字幕现在停在哪个方向
         self.speaker_rms = 0.0                  # 扬声器通道最近一块的电平，给界面的条用
         self.level = 0.0
         self.rms = 0.0

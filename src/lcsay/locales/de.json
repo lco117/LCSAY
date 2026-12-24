@@ -2282,5 +2282,19 @@
   "这个月": "Diesen Monat",
   "显示世界名": "Weltnamen anzeigen",
   "显示我说得最多的一句": "Meinen häufigsten Satz anzeigen",
-  "显示常聊的人的名字": "Namen häufiger Gesprächspartner anzeigen"
+  "显示常聊的人的名字": "Namen häufiger Gesprächspartner anzeigen",
+  "几个人同时说话时，按声音方向分开识别（试验）": "Wenn mehrere gleichzeitig sprechen, nach Richtung trennen (experimentell)",
+  "两个人站在不同方向、同时说话时，拆成两句分别识别和翻译，字幕各占一行。": "Sprechen zwei Personen aus verschiedenen Richtungen gleichzeitig, werden daraus zwei Sätze, die einzeln erkannt und übersetzt werden.",
+  "在本机处理，只在真有人抢话时才做，平时几乎不占 CPU。说话途中看到的还是混在一起的字，说完那一刻才分开。最多分成两个人；两人几乎在同一方向时效果不大。同时监听几个程序、或用 Edge 在线识别时不生效。": "Läuft auf diesem PC und nur, wenn sich Stimmen wirklich überlagern; sonst wird kaum CPU gebraucht. Während des Sprechens ist der Text noch gemischt, getrennt wird erst am Ende. Es lassen sich höchstens zwei Personen trennen; stehen beide fast in derselben Richtung, hilft es wenig. Funktioniert nicht, wenn mehrere Programme gleichzeitig abgehört werden, und nicht mit der Online-Erkennung von Edge.",
+  "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）": "Untertitel dort zeigen, wo die Stimme herkommt (Sprecher links, Untertitel links)",
+  "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。": "Untertitel wandern mit der Stimme nach links und rechts und bleiben am Satzende stehen. Vorne und hinten lassen sich nicht unterscheiden, Stimmen hinter dir erscheinen also auch in der Mitte. Reden mehrere, zählt die lauteste Stimme. Den Schalter gibt es auch in der Leiste, die beim Zeigen auf einen Untertitel erscheint.",
+  "VR 字幕前面用箭头标出声音在哪边": "In VR-Untertiteln mit Pfeilen zeigen, woher die Stimme kommt",
+  "字幕跟着声音方位走": "Untertitel folgen der Richtung der Stimme",
+  "字幕会跟着声音左右移动": "Untertitel bewegen sich jetzt mit der Stimme nach links und rechts",
+  "字幕固定在原位，不跟着声音移动": "Untertitel bleiben an ihrem Platz und folgen der Stimme nicht mehr",
+  "声音太远就不识别（省算力，少认碎话）": "Zu weit entfernte Stimmen nicht erkennen (spart Rechenleistung, weniger Satzfetzen)",
+  "「远」的电平线": "Pegelgrenze für „fern“",
+  "「近」的电平线": "Pegelgrenze für „nah“",
+  "看名牌标出是谁在说话（试验）": "Namensschilder lesen und anzeigen, wer spricht (experimentell)",
+  "VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。": "VRChat lässt den Rand des Namensschilds leuchten, wenn jemand spricht. Während jemand spricht, wird ab und zu das VRChat-Fenster angesehen und das leuchtende Namensschild gelesen. Ein Name erscheint nur, wenn er zur Raumliste aus dem VRChat-Log passt; im Zweifel bleibt er weg. Wird nur ein Videoplayer wie VLC oder PotPlayer abgehört, wird dessen Fenster angesehen; bei jedem anderen einzelnen Programm keines. Lade vorher auf der Seite für Bildschirmübersetzung das Bilderkennungsmodell herunter und lass die Raumliste an; das VRChat-Fenster darf nicht minimiert sein. Aufnahmen werden weder gespeichert noch hochgeladen."
 }

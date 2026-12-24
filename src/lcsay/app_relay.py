@@ -17,6 +17,7 @@ from collections.abc import Callable
 import numpy as np
 
 from . import audio_process, tts_route
+from .audio_loop import downmix
 
 log = logging.getLogger("app_relay")
 
@@ -161,7 +162,9 @@ class AppRelay:
                 feed = self._feeds.get(exe)
                 if pid is not None and feed is not None:
                     log.info("开始把 %s 的声音送进 CABLE（进程 %d）", exe, pid)
-                    self._capturer(pid, feed.put, stop, lambda p=pid: self._finder(exe) == p)
+                    self._capturer(     # 采来的是交错双声道，缓冲按单声道一帧一个数算
+                        pid, lambda raw, f=feed: f.put(downmix(raw, audio_process.CHANNELS)),
+                        stop, lambda p=pid: self._finder(exe) == p)
             except Exception as exc:  # noqa: BLE001
                 self.error = str(exc)
                 log.warning("转发 %s 失败：%s", exe, exc)

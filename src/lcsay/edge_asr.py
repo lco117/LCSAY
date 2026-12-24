@@ -36,6 +36,7 @@ import threading
 import time
 import uuid
 from collections import deque
+from collections.abc import Callable
 from dataclasses import dataclass
 from urllib.parse import unquote, urlsplit
 from urllib.request import getproxies, proxy_bypass
@@ -480,6 +481,8 @@ class EdgeStream:
         self._connect = connect
         self.on_partial = None
         self.on_final = None
+        self.on_empty: Callable[[], None] | None = None     # 这一轮没认出字
+        self._told = True                       # 这一轮有没有给过结果
         self.on_error = None
         self.final_audio = np.zeros(0, dtype=np.float32)
         self.last_infer_ms = 0.0
@@ -651,6 +654,7 @@ class EdgeStream:
 
     def _begin_turn(self) -> None:
         self._sync_locale()
+        self._told = False
         reused = False
         if self._conn is None:
             self._conn, self._warm = self._warm, None
@@ -790,14 +794,25 @@ class EdgeStream:
         audio = self._turn_audio
         self._turn_audio = []
         self.final_audio = np.concatenate(audio) if audio else np.zeros(0, dtype=np.float32)
-        if text and self.on_final is not None:
+        if not text:
+            self._nothing()
+            return
+        self._told = True
+        if self.on_final is not None:
             self.on_final(text)
+
+    def _nothing(self) -> None:
+        self._told = True
+        if self.on_empty is not None:
+            self.on_empty()
 
     def _finish_turn(self) -> None:
         """这一轮彻底结束：连接留给下一轮复用（还没超龄的话）。"""
         self._ending_at = 0.0
         if self._hyp:
             self._final(self._hyp)                      # 服务器没给定稿：用最后的中间结果
+        elif not self._told:
+            self._nothing()
         conn = self._conn
         self._conn = None
         if conn is not None:
@@ -823,6 +838,8 @@ class EdgeStream:
         self._ending_at = 0.0
         if self._hyp:
             self._final(self._hyp)
+        elif not self._told:
+            self._nothing()
         self._error(message)
         self._next_voice()
 

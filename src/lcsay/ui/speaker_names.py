@@ -16,10 +16,10 @@ def person_name(name: str, number: int) -> str:
 
 
 def label_of(data: dict) -> str:
-    """认人事件里要挂的标签；一句里有几个人就用「、」连起来。"""
-    people = [data, *(data.get("also") or [])]
-    return "、".join(person_name(str(p.get("name") or ""), int(p.get("number") or 0))
-                    for p in people)
+    """认人事件里要挂的标签；一句里不止一个人就只说「多人」，不一个个列。"""
+    if data.get("also"):
+        return tr("多人")
+    return person_name(str(data.get("name") or ""), int(data.get("number") or 0))
 
 
 def person_color(number: int) -> str:

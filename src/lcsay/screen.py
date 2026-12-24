@@ -121,6 +121,110 @@ def grab(region=None) -> np.ndarray | None:
     return result
 
 
+PW_CLIENTONLY = 1
+PW_RENDERFULLCONTENT = 2
+
+
+def _window_api() -> tuple[ctypes.WinDLL, ctypes.WinDLL]:
+    """窗口句柄要按指针传，单独开一份带类型声明的，不动 `grab` 用的那份。"""
+    user32, gdi32 = ctypes.WinDLL("user32"), ctypes.WinDLL("gdi32")
+    handle = ctypes.c_void_p
+    user32.GetClientRect.argtypes = [handle, ctypes.POINTER(wintypes.RECT)]
+    user32.IsIconic.argtypes = user32.IsWindowVisible.argtypes = [handle]
+    user32.IsHungAppWindow.argtypes = [handle]
+    user32.GetWindowThreadProcessId.argtypes = [handle, ctypes.POINTER(wintypes.DWORD)]
+    user32.PrintWindow.argtypes = [handle, handle, wintypes.UINT]
+    gdi32.CreateCompatibleDC.argtypes, gdi32.CreateCompatibleDC.restype = [handle], handle
+    gdi32.CreateDIBSection.argtypes = [handle, ctypes.POINTER(BITMAPINFO), wintypes.UINT,
+                                       ctypes.POINTER(handle), handle, wintypes.DWORD]
+    gdi32.CreateDIBSection.restype = handle
+    gdi32.SelectObject.argtypes, gdi32.SelectObject.restype = [handle, handle], handle
+    gdi32.DeleteObject.argtypes = gdi32.DeleteDC.argtypes = [handle]
+    return user32, gdi32
+
+
+def window_of(pid: int) -> int | None:
+    """这个进程最大的那扇可见窗口。最小化时没有画面，也返回 None。"""
+    user32, _gdi32 = _window_api()
+    found: list[tuple[int, int]] = []
+
+    @ctypes.WINFUNCTYPE(wintypes.BOOL, ctypes.c_void_p, ctypes.c_void_p)
+    def each(hwnd, _param):
+        owner = wintypes.DWORD()
+        user32.GetWindowThreadProcessId(hwnd, ctypes.byref(owner))
+        if owner.value == pid and user32.IsWindowVisible(hwnd) and not user32.IsIconic(hwnd):
+            rect = wintypes.RECT()
+            user32.GetClientRect(hwnd, ctypes.byref(rect))
+            if rect.right >= 320 and rect.bottom >= 200:
+                found.append((rect.right * rect.bottom, int(hwnd)))
+        return True
+
+    user32.EnumWindows(each, None)
+    return max(found)[1] if found else None
+
+
+class WindowGrabber:
+    """只抓一扇窗口自己的画面。盖在它上面的窗口（包括我们自己的字幕）不会进来。
+
+    画布留着反复用、直接当数组读：2560×1440 抓一次的 CPU 时间从 43 毫秒降到 11 毫秒。
+    """
+
+    def __init__(self) -> None:
+        self._user32, self._gdi32 = _window_api()
+        self._size = (0, 0)
+        self._bitmap: int | None = None
+        self._view = np.zeros((0, 0, 4), dtype=np.uint8)
+
+    def grab(self, hwnd: int) -> np.ndarray | None:
+        """（高, 宽, 4；BGRA）。**下一次抓之前有效**，要留着就自己拷一份。
+        拿不到或是一片纯色返回 None。"""
+        rect = wintypes.RECT()
+        if not self._user32.GetClientRect(hwnd, ctypes.byref(rect)):
+            return None
+        if self._user32.IsHungAppWindow(hwnd):  # 对方卡住了：PrintWindow 会一直等到它恢复
+            return None
+        if rect.right < 8 or rect.bottom < 8 or not self._canvas(rect.right, rect.bottom):
+            return None
+        dc = self._gdi32.CreateCompatibleDC(None)       # 归建它的线程所有，不能留到下次
+        if not dc:
+            return None
+        try:
+            before = self._gdi32.SelectObject(dc, self._bitmap)
+            drawn = self._user32.PrintWindow(hwnd, dc, PW_CLIENTONLY | PW_RENDERFULLCONTENT)
+            self._gdi32.GdiFlush()
+            self._gdi32.SelectObject(dc, before)
+        finally:
+            self._gdi32.DeleteDC(dc)
+        if not drawn or int(np.ptp(self._view[::16, ::16, :3])) < 4:
+            return None
+        return self._view
+
+    def _canvas(self, width: int, height: int) -> bool:
+        if self._bitmap is not None and self._size == (width, height):
+            return True
+        self.close()
+        info, bits = BITMAPINFO(), ctypes.c_void_p()
+        info.bmiHeader.biSize = ctypes.sizeof(BITMAPINFOHEADER)
+        info.bmiHeader.biWidth, info.bmiHeader.biHeight = width, -height
+        info.bmiHeader.biPlanes, info.bmiHeader.biBitCount = 1, 32
+        self._bitmap = self._gdi32.CreateDIBSection(None, ctypes.byref(info), DIB_RGB_COLORS,
+                                                    ctypes.byref(bits), None, 0)
+        if not self._bitmap or not bits.value:
+            self._bitmap = None
+            return False
+        memory = (ctypes.c_uint8 * (width * height * 4)).from_address(bits.value)
+        self._view = np.frombuffer(memory, dtype=np.uint8).reshape(height, width, 4)
+        self._size = (width, height)
+        return True
+
+    def close(self) -> None:
+        """放掉画布（2560×1440 约 14 MB）。之前给出去的画面不能再用。"""
+        bitmap, self._bitmap = self._bitmap, None
+        self._view = np.zeros((0, 0, 4), dtype=np.uint8)
+        if bitmap:
+            self._gdi32.DeleteObject(bitmap)
+
+
 def thumb_gray(frame: np.ndarray, scale: int = 4) -> np.ndarray:
     """缩略灰度图，用于帧间差分（差分只看结构，不看颜色）。"""
     if frame is None or frame.size == 0:

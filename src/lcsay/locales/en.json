@@ -2282,5 +2282,19 @@
   "这个月": "This month",
   "显示世界名": "Show world names",
   "显示我说得最多的一句": "Show what I say most",
-  "显示常聊的人的名字": "Show the names of people I talk to"
+  "显示常聊的人的名字": "Show the names of people I talk to",
+  "几个人同时说话时，按声音方向分开识别（试验）": "When several people talk at once, separate them by direction (experimental)",
+  "两个人站在不同方向、同时说话时，拆成两句分别识别和翻译，字幕各占一行。": "When two people in different directions talk at the same time, their speech is split into two lines, each recognized and translated on its own.",
+  "在本机处理，只在真有人抢话时才做，平时几乎不占 CPU。说话途中看到的还是混在一起的字，说完那一刻才分开。最多分成两个人；两人几乎在同一方向时效果不大。同时监听几个程序、或用 Edge 在线识别时不生效。": "Runs on this PC, only when people really talk over each other, so it uses almost no CPU otherwise. While they are talking you still see mixed text; it is split once they finish. At most two people can be separated, and it helps little when both are in nearly the same direction. It does not work when listening to several apps at once or with Edge online recognition.",
+  "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）": "Move subtitles to where the sound comes from (speaker on your left, subtitle on the left)",
+  "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。": "Subtitles move left and right with the voice and stay put once the sentence ends. Front and back can't be told apart, so voices behind you also appear in the middle. When several people talk, the loudest one counts. Hover over a subtitle to find this switch on its toolbar too.",
+  "VR 字幕前面用箭头标出声音在哪边": "Mark where the voice comes from with arrows on VR subtitles",
+  "字幕跟着声音方位走": "Subtitles follow the sound direction",
+  "字幕会跟着声音左右移动": "Subtitles now move left and right with the voice",
+  "字幕固定在原位，不跟着声音移动": "Subtitles stay in place and no longer follow the voice",
+  "声音太远就不识别（省算力，少认碎话）": "Skip recognition when the voice is too far (saves CPU, fewer junk lines)",
+  "「远」的电平线": "“Far” level line",
+  "「近」的电平线": "“Near” level line",
+  "看名牌标出是谁在说话（试验）": "Label who is speaking by reading name tags (experimental)",
+  "VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。": "VRChat lights up the name tag border of whoever is speaking. While someone speaks, LCSAY looks at the VRChat window now and then, reads the lit name tags, and labels the line only if a tag matches the room list from the VRChat log. When unsure, it adds no label. If you listen only to a video player such as VLC or PotPlayer, it looks at the player's window instead; if you listen only to any other program, it looks at nothing. Download the image recognition model on the Screen translation page first and keep the room list on; the VRChat window must not be minimized. Snapshots are not saved or uploaded."
 }

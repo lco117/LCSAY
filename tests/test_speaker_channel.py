@@ -434,3 +434,61 @@ def test_old_default_sentence_silence_follows_the_new_default():
                               ).speaker_vad_silence_ms == 900
     assert Settings.from_dict({"config_version": 9, "speaker_vad_silence_ms": 450}
                               ).speaker_vad_silence_ms == 450
+
+
+def test_own_playback_does_not_move_subtitles_or_look_at_name_tags():
+    engine, events, settings = make_engine()
+    settings.spatial_mark = settings.spatial_read_name = True
+    heard: list[float] = []
+    looked: list[float] = []
+    engine._speaker_rolling = SimpleNamespace(feed=lambda c: heard.append(float(np.abs(c).max())))
+    engine._names = SimpleNamespace(hear=looked.append, quiet=lambda: looked.append(-9.0))
+    engine._spatial_pan.shown = None
+
+    def chunk(left, right):
+        engine._spatial.feed(left, right, 0.064)
+        engine._on_speaker_audio(np.full(1024, 0.2, dtype=np.float32))
+
+    chunk(0.3, 0.1)                                     # 左边的人在说
+    before = engine._spatial_pan.shown
+    assert before < 0 and len(looked) == 1
+    engine.player = SimpleNamespace(suppressing=True)   # 软件自己在放声音，正中间
+    count = len(events)
+    for _ in range(20):
+        chunk(0.5, 0.5)
+    assert heard[-1] == 0.0 and engine.speaker_rms > 0
+    assert engine._spatial_pan.shown == before and len(events) == count and len(looked) == 1
+
+
+def test_name_tags_are_never_looked_for_in_other_programs():
+    engine, _events, settings = make_engine()
+    for apps, program in (("", "VRChat.exe"), ("vrchat.exe", "VRChat.exe"),
+                          ("Discord.exe|VRChat.exe", "VRChat.exe"), ("vlc.exe", "vlc.exe"),
+                          ("chrome.exe", ""), ("chrome.exe|vlc.exe", "")):
+        settings.speaker_process = apps
+        assert engine._name_program() == program, apps
+    settings.speaker_process = "chrome.exe"
+    settings.spatial_read_name = True
+    looked: list[float] = []
+    engine._speaker_rolling = SimpleNamespace(feed=lambda _c: None)
+    engine._names = SimpleNamespace(hear=looked.append, quiet=lambda: looked.append(-9.0))
+    engine._spatial.feed(0.3, 0.1, 0.064)
+    engine._on_speaker_audio(np.full(1024, 0.2, dtype=np.float32))
+    assert engine._name_roster() == () and looked == []
+
+
+def test_name_reading_recovers_once_the_model_is_downloaded(monkeypatch):
+    engine, events, _settings = make_engine()
+    ready: list[str] = []
+
+    def small_ocr(threads, det_limit):
+        if not ready:
+            raise RuntimeError("没有模型")
+        return "ocr"
+
+    monkeypatch.setattr(engine, "small_ocr", small_ocr)
+    assert engine._name_engine() is None and engine._name_engine() is None
+    assert [name for name, _data in events] == ["error"]        # 只说一次
+    ready.append("下好了")
+    engine.sync_ocr_packs()                                     # 下载完界面会调
+    assert engine._name_engine() == "ocr"

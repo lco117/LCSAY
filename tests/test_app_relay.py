@@ -31,7 +31,7 @@ def test_relay_follows_selected_apps_only():
 
     def capturer(pid, put, stop, alive):
         seen.append(pid)
-        put(np.ones(480, dtype=np.float32))
+        put(np.tile(np.array([1.0, 0.5], dtype=np.float32), 480))      # 10 ms 交错双声道
         started.set()
         stop.wait(2)
 
@@ -47,7 +47,9 @@ def test_relay_follows_selected_apps_only():
     assert started.wait(3) and seen == [42] and opened == ["start"]
     out = np.zeros((480, 2), dtype=np.float32)
     relay._fill(out, 480, None, None)
-    assert out[0].tolist() == [1.0, 1.0]
+    assert np.allclose(out, 0.75)                       # 左右平均，10 ms 还是 10 ms
+    relay._fill(out, 480, None, None)
+    assert not out.any()                                # 没有多出来的：不会变慢、变低
     settings.relay_apps = []
     relay.apply()
     time.sleep(0.1)

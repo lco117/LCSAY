@@ -223,6 +223,10 @@ class SpeakerPage(Page):
             self._show_preview_button()
         if key == "speaker_process":
             self._fill_sources()
+        if key == "spatial_mark":               # 字幕工具条上也能开关
+            self.follow_check.blockSignals(True)
+            self.follow_check.setChecked(self.ctx.settings.spatial_mark)
+            self.follow_check.blockSignals(False)
 
     # ---------- 断句与边听边翻 ----------
     def _build_split(self) -> None:
@@ -247,10 +251,18 @@ class SpeakerPage(Page):
                    on_change=lambda on: self.overlap_state.switched(bool(on)))
         form.hint("有人插话、抢话时，提醒你这一句混了别人的话。",
                   more="用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。")  # noqa: E501
+        form.check("speaker_split_voices", "几个人同时说话时，按声音方向分开识别（试验）",
+                   on_change=self._split_switched)
+        form.hint("两个人站在不同方向、同时说话时，拆成两句分别识别和翻译，字幕各占一行。",
+                  more="在本机处理，只在真有人抢话时才做，平时几乎不占 CPU。说话途中看到的还是混在一起的字，说完那一刻才分开。最多分成两个人；两人几乎在同一方向时效果不大。同时监听几个程序、或用 Edge 在线识别时不生效。")  # noqa: E501
         self.overlap_state = OverlapState(self.ctx, card)
         form.add_full(self.overlap_state)
         self._show_turn_wait()
         self.body.addWidget(card)
+
+    def _split_switched(self, on: bool) -> None:
+        self.overlap_state.switched(bool(on))
+        self.speaker.restart()                      # 左右声道从开始听的那一刻存起
 
     def _show_turn_wait(self) -> None:
         for widget in self.turn_wait_rows:
@@ -279,6 +291,7 @@ class SpeakerPage(Page):
         style_row = form.add_row("样式", self.preview_btn, stretch=False)
         self.anchors["subtitle"] = style_row
         self._build_subtitle_rows(card, form)
+        self._build_far_and_names(form)
         window_start = card.grid.count()
         form.hint("要给对方的话加拼音或日语读音，到「注音」页打开。")
         # 扬声器窗口的显示配置：窗口右上角齿轮改的也是这几项，两处共用同一批字段
@@ -312,7 +325,22 @@ class SpeakerPage(Page):
         form.check("subtitle_locked", "锁定位置（锁定后鼠标点不到字幕；关掉就能拖）",
                    on_change=lambda _v: self.ctx.settings_changed.emit("subtitle_locked"))
         form.hint("独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。")  # noqa: E501
+        self.follow_check = form.check(
+            "spatial_mark", "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）",
+            on_change=lambda _on: self.ctx.settings_changed.emit("spatial_mark"))
+        form.hint("对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。")
+        form.check("spatial_arrow", "VR 字幕前面用箭头标出声音在哪边",
+                   on_change=lambda _on: self.ctx.settings_changed.emit("spatial_arrow"))
         self.subtitle_rows = form.widgets_since(start)
+
+    @staticmethod
+    def _build_far_and_names(form: FormBuilder) -> None:
+        """和显示样式无关、一直起作用的几项：哪种样式下都要看得到、关得掉。"""
+        form.check("spatial_far_skip", "声音太远就不识别（省算力，少认碎话）")
+        form.spin("spatial_far_db", "「远」的电平线", -90, -10, 2, unit="dB")
+        form.spin("spatial_near_db", "「近」的电平线", -80, 0, 2, unit="dB")
+        form.check("spatial_read_name", "看名牌标出是谁在说话（试验）")
+        form.hint("VRChat 会点亮正在说话的人的名牌边框。对方说话时隔一会儿看一眼 VRChat 窗口，读出亮着的名牌，和 VRChat 日志里的房间名单对上了才标，拿不准就不标。只听 VLC、PotPlayer 这类播放器时看的是播放器的窗口，只听别的程序时不看。要先在「屏幕翻译」页下载图像识别模型，并开着房间名单；VRChat 窗口不能最小化。截图不保存、不上传。")  # noqa: E501
 
     def _show_view_rows(self) -> None:
         subtitle = self.ctx.settings.speaker_view == "subtitle"

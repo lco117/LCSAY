@@ -158,7 +158,7 @@ def test_feed_pin_events():
 
     class Window:
         def __getattr__(self, name):
-            return lambda *a: seen.append(name)
+            return lambda *a, **kw: seen.append(name)
 
     window = Window()
     assert not pins.feed_pin(window, "published", {"channel": "mic"})

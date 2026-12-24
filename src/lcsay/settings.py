@@ -701,6 +701,14 @@ class Settings:
     speaker_vad_silence_ms: int = 200
     # 扬声器通道的音量阈值：低于它的声音当静音（挡背景音乐、底噪）。-100 = 不过滤，同麦克风。
     speaker_gate_db: int = -100
+    # 空间音频：VRChat 的混音带左右声像和距离衰减。桌面字幕可以跟着声音左右挪，VR 字幕可以画箭头，
+    # 远处的声音可以直接不识别；读名字是对着画面认说话人的名牌（见 vision_name.py）。各开各的
+    spatial_mark: bool = False             # 桌面字幕跟着声音方位走
+    spatial_arrow: bool = False            # VR 字幕前面画 ◀ ▶
+    spatial_far_skip: bool = False         # 声音太远（电平低于「远」线）就不识别
+    spatial_far_db: int = -46              # 「远」线（dBFS）：低于它算远
+    spatial_near_db: int = -32             # 「近」线：高于它算近
+    spatial_read_name: bool = False        # 试验：说话时看 VRChat 画面里的名牌，标出是谁
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
     # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）
@@ -708,6 +716,8 @@ class Settings:
     speaker_turn_wait_s: float = 1.5      # 判为没说完时，最多等到静音这么久
     # 一句里混了几个人的声音（插话、抢话）就标「多人」，见 overlap
     speaker_overlap_mark: bool = True
+    # 试验：几个人叠着说时按声音方向分开、各识别成一句，见 voice_split
+    speaker_split_voices: bool = False
     # 左上角固定窗口：显示扬声器通道的定稿文本。
     speaker_pin: bool = True
     speaker_pin_x: int = 16
@@ -1376,6 +1386,10 @@ class Settings:
             self.speaker_caution = "safe"
         self.speaker_new_after = _clamp(self.speaker_new_after, 1, 10)
         self.speaker_gate_db = _clamp(self.speaker_gate_db, -100, 0)
+        self.spatial_far_db = _clamp(self.spatial_far_db, -90, -10)
+        self.spatial_near_db = _clamp(self.spatial_near_db, -80, 0)
+        if self.spatial_near_db <= self.spatial_far_db:          # 近线必须比远线高
+            self.spatial_near_db = min(0, self.spatial_far_db + 10)
         self.mic_gate_db = _clamp(self.mic_gate_db, -100, 0)
         self.ocr_pin_x = _clamp(self.ocr_pin_x, -10000, 10000)
         self.ocr_pin_y = _clamp(self.ocr_pin_y, -10000, 10000)

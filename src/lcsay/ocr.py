@@ -23,6 +23,7 @@ import math
 import threading
 import time
 import unicodedata
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -89,6 +90,8 @@ class OcrResult:
     boxes: list[Box] = field(default_factory=list)
     #: 拼好的每一段和它在图上的位置（VR 框选要把译文贴回去）
     blocks: list[tuple[Box, str]] = field(default_factory=list)
+    #: 没并成行的每一小块（同一行的两块名牌要分得开）
+    pieces: list[tuple[Box, str]] = field(default_factory=list)
     det_ms: float = 0.0
     rec_ms: float = 0.0
 
@@ -196,9 +199,13 @@ def _components(mask: np.ndarray) -> list[list[tuple[int, int, int]]]:
             index = parent[index]
         return index
 
-    edges = np.diff(np.pad(mask.astype(np.int8), ((0, 0), (1, 1))), axis=1)
-    rows, starts = np.nonzero(edges == 1)
-    ends = np.nonzero(edges == -1)[1]
+    width = mask.shape[1]
+    lit = np.flatnonzero(mask)              # 亮的点很少，只碰它们比整张图求差快得多
+    first = np.ones(lit.size, dtype=bool)
+    first[1:] = (np.diff(lit) > 1) | (lit[1:] % width == 0)
+    head = np.flatnonzero(first)
+    begins, stops = lit[head], lit[np.append(head[1:], lit.size)[:head.size] - 1]
+    rows, starts, ends = begins // width, begins % width, stops % width + 1
     above: list[int] = []
     current: list[int] = []
     row = -1
@@ -506,6 +513,8 @@ class OcrEngine:
 
         options = ort.SessionOptions()
         options.intra_op_num_threads = max(1, int(threads)) if threads else default_threads()
+        if threads:                 # 指定了线程数 = 在后台跑：算完马上让出 CPU，别空转等活
+            options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         # 内存池会按见过的最大画面攒着不还（实测几百 MB）；关掉后识别耗时没有差别
         options.enable_cpu_mem_arena = False
         use = providers or ["CPUExecutionProvider"]
@@ -566,7 +575,9 @@ class OcrEngine:
         return text, value, name
 
     def recognize(self, frame: np.ndarray, det_thresh: float = 0.2,
-                  box_thresh: float = 0.45, min_score: float = 0.0) -> OcrResult:
+                  box_thresh: float = 0.45, min_score: float = 0.0,
+                  want: Callable[[Box], bool] | None = None) -> OcrResult:
+        """`want`：找到一行字后先问一声要不要，不要的不去认（认字比找字还费时间）。"""
         if frame is None or frame.size == 0:
             return OcrResult(text="")
         began = time.time()
@@ -582,6 +593,8 @@ class OcrEngine:
             boxes = segment_boxes(level, thresh=det_thresh, box_thresh=box_thresh, scale=scale)
             slanted = [(item.layout(width, height), item) for item in tilted]
             boxes += [box for box, _line in slanted]
+            if want is not None:
+                boxes = [box for box in boxes if want(box.outline)]
             if not boxes:
                 return OcrResult(text="", det_ms=det_ms)
 
@@ -628,7 +641,8 @@ class OcrEngine:
         blocks = [(box.outline, sentence) for box, sentence in join_blocks(rendered)]
         merged = "\n".join(sentence for _box, sentence in blocks).strip()
         return OcrResult(text=merged, boxes=[box.outline for box, _t, _s in pieces],
-                         blocks=blocks, det_ms=det_ms, rec_ms=rec_ms)
+                         blocks=blocks, pieces=[(box.outline, t) for box, t, _s in pieces],
+                         det_ms=det_ms, rec_ms=rec_ms)
 
 
 class OcrWatcher(threading.Thread):

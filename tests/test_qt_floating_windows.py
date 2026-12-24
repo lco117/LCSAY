@@ -58,7 +58,8 @@ def test_subtitle_window_and_toolbar(qtbot, ctx):
     control.refresh()
     window = control.window
     assert window is not None
-    window.set_show_mine(True)
+    window.light("mine", "mic", True)
+    window.light("follow", "follow", True)
     window.enterEvent(QEnterEvent(QPointF(5, 5), QPointF(5, 5), QPointF(5, 5)))
     window.grab()
     assert window.hovered

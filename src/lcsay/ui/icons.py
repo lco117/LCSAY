@@ -54,6 +54,7 @@ PATHS: dict[str, str] = {
     "log": "M6 3h9l4 4v14H6zM9 12h7M9 16h7M9 8h3",
     "about": "M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM12 11v5M12 8h.01",
     "trash": "M4 7h16M9 7V4h6v3M6 7l1 13h10l1-13M10 11v6M14 11v6",
+    "follow": "M8 9h8v6H8zM5 8l-4 4 4 4M19 8l4 4-4 4",
     "mic": "M12 3a3 3 0 0 0-3 3v6a3 3 0 0 0 6 0V6a3 3 0 0 0-3-3zM5 11a7 7 0 0 0 14 0M12 18v3",
     "speaker": "M11 5 6 9H3v6h3l5 4zM15.5 8.5a5 5 0 0 1 0 7M18.5 5.5a9 9 0 0 1 0 13",
     "interpret": "M4 5h10v9H9l-4 3.5V14H4zM17.5 8.5a5 5 0 0 1 0 7M20 6a8.5 8.5 0 0 1 0 12",

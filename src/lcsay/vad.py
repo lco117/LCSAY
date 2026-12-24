@@ -12,8 +12,11 @@ v5 换成了单一 state 张量，两者不兼容，所以这里锁定 v4。
 
 from __future__ import annotations
 
+import threading
+from collections import OrderedDict
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Protocol
 
 import numpy as np
 
@@ -85,6 +88,76 @@ class SileroVadModel:
         return float(out[0][0])
 
 
+class Vad(Protocol):
+    """能判断一小块里有没有人声的东西：模型本身，或者 `VadReader`。"""
+
+    def reset(self) -> None: ...
+
+    def probability(self, block: np.ndarray) -> float: ...
+
+
+class SharedVad:
+    """同一路声音只判一遍「有没有人声」，切句、量方位、认人几处共用结果。
+
+    采集线程先 `hear`，别处拿到同样内容的一块时 `recall` 就有答案，不用各跑一遍模型。
+    按内容对，不按时间：各处的缓冲起点不同，但都是整块整块切的。
+    """
+
+    #: 记住最近这么多块（一块 32 毫秒，约两分钟）：定稿后认人要回头查整句
+    KEEP = 4000
+
+    def __init__(self, model: Vad) -> None:
+        self._model = model
+        self._known: OrderedDict[int, float] = OrderedDict()
+        self._lock = threading.Lock()
+        self._silent = False
+
+    def hear(self, block: np.ndarray) -> float:
+        """采集线程按顺序喂；返回人声概率。"""
+        if not block.any():                 # 纯静音不用算；之后重新开口从头判
+            if not self._silent:
+                self._silent = True
+                self._model.reset()
+            return 0.0
+        self._silent = False
+        prob = self._model.probability(block)
+        key = hash(block.tobytes())
+        with self._lock:
+            self._known[key] = prob
+            if len(self._known) > self.KEEP:
+                self._known.popitem(last=False)
+        return prob
+
+    def recall(self, block: np.ndarray) -> float | None:
+        """这一块判过就给结果，没判过返回 None。"""
+        if not block.any():
+            return 0.0
+        key = hash(block.tobytes())
+        with self._lock:
+            return self._known.get(key)
+
+
+class VadReader:
+    """接口同 `SileroVadModel`：先查 `SharedVad`，查不到（麦克风的话、切歪了的块）才自己算。"""
+
+    def __init__(self, shared: SharedVad) -> None:
+        self._shared = shared
+        self._own: SileroVadModel | None = None
+
+    def reset(self) -> None:
+        if self._own is not None:
+            self._own.reset()
+
+    def probability(self, block: np.ndarray) -> float:
+        block = np.ascontiguousarray(block, dtype=np.float32)
+        known = self._shared.recall(block)
+        if known is not None:
+            return known
+        if self._own is None:
+            self._own = SileroVadModel(default_model_path())
+        return self._own.probability(block)
+
+
 class StreamSegmenter:
     """把连续的 16 kHz 音频块转换成「一句一句」的 Segment。
 
@@ -97,7 +170,7 @@ class StreamSegmenter:
             ...
     """
 
-    def __init__(self, vad: SileroVadModel, config: VadConfig | None = None) -> None:
+    def __init__(self, vad: Vad, config: VadConfig | None = None) -> None:
         self._vad = vad
         self.cfg = config or VadConfig()
         self._buf = np.zeros(0, dtype=np.float32)      # 尚未被 VAD 消费的残留样本
@@ -191,7 +264,7 @@ class StreamSegmenter:
 
 
 def trim_silence(
-    vad: SileroVadModel,
+    vad: Vad,
     pcm: np.ndarray,
     start_threshold: float = 0.5,
     pad_ms: int = 120,
@@ -215,7 +288,8 @@ def trim_silence(
     if not voiced:
         return x
 
-    pad = int(pad_ms * SAMPLE_RATE / 1000)
+    # 留白取整块：裁完以后每一块的内容不变，`SharedVad` 里还查得到
+    pad = -(-int(pad_ms * SAMPLE_RATE / 1000) // BLOCK_SAMPLES) * BLOCK_SAMPLES
     start = max(0, voiced[0] * BLOCK_SAMPLES - pad)
     end = min(x.size, (voiced[-1] + 1) * BLOCK_SAMPLES + pad)
     return x[start:end]

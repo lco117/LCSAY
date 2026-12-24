@@ -27,6 +27,8 @@ import numpy as np
 
 from .audio import TARGET_SR, StreamResampler
 from .audio_loop import SilenceFiller, chunk_stream, downmix
+from .spatial import SpatialTracker, side_of, stereo_split
+from .voice_split import StereoTap
 
 log = logging.getLogger("audio_process")
 
@@ -331,9 +333,9 @@ def _activate(pid: int) -> ctypes.c_void_p:
         _release(operation)
 
 
-def capture(pid: int, on_pcm: Callable[[np.ndarray], None], stop: threading.Event,
+def capture(pid: int, on_packet: Callable[[np.ndarray], None], stop: threading.Event,
             alive: Callable[[], bool]) -> None:
-    """阻塞采集 pid 的声音，每个数据包回调一次（48 kHz 单声道 float32）。
+    """阻塞采集 pid 的声音，每个数据包回调一次（48 kHz 交错双声道 float32）。
     `stop` 置位或 `alive()` 变假就返回。"""
     kernel = ctypes.WinDLL("kernel32")
     kernel.CreateEventW.restype = wintypes.HANDLE
@@ -369,12 +371,12 @@ def capture(pid: int, on_pcm: Callable[[np.ndarray], None], stop: threading.Even
                     _check(get(ctypes.byref(data), ctypes.byref(frames), ctypes.byref(flags),
                                None, None), "GetBuffer")
                     if flags.value & 2:                  # AUDCLNT_BUFFERFLAGS_SILENT
-                        pcm = np.zeros(frames.value, dtype=np.float32)
+                        raw = np.zeros(frames.value * CHANNELS, dtype=np.float32)
                     else:
-                        raw = ctypes.string_at(data, frames.value * align)
-                        pcm = downmix(np.frombuffer(raw, dtype=np.float32), CHANNELS)
+                        raw = np.frombuffer(ctypes.string_at(data, frames.value * align),
+                                            dtype=np.float32)
                     done(frames.value)
-                    on_pcm(pcm)
+                    on_packet(raw)
                     _check(next_size(ctypes.byref(packet)), "GetNextPacketSize")
                 if time.monotonic() - checked > FIND_INTERVAL_S:
                     checked = time.monotonic()
@@ -401,20 +403,46 @@ class ProcessStream:
         self.block = int(blocksize_16k)
         self.error = ""
         self.attached = False                    # 现在有没有接上目标程序
+        #: 下混之前量一遍左右声道（空间音频用）；由引擎在 start() 前挂上，没挂就不量
+        self.spatial: SpatialTracker | None = None
+        #: 另存一份左右声道（按方向分人用）；没挂就不存
+        self.tap: StereoTap | None = None
         self._finder, self._capturer = finder, capturer
         self._res = StreamResampler(RATE, int(target_sr))
+        #: 系统 10 毫秒给一包。下游一次要 `block` 个点，攒够再一起算：少跑六倍的小计算，
+        #: 出块的时刻不变
+        self._packets: list[np.ndarray] = []
+        self._held, self._batch = 0, self.block * RATE // int(target_sr)
         self._buf = np.zeros(0, dtype=np.float32)
         self._emit_lock = threading.Lock()
         self._filler = SilenceFiller(lambda chunk: self.on_chunk(chunk), self.block, target_sr)
         self._closing = threading.Event()
         self._threads: list[threading.Thread] = []
 
-    def _emit(self, pcm: np.ndarray) -> None:
+    def _packet(self, raw: np.ndarray) -> None:
+        """采集线程：一包交错的双声道数据。"""
         with self._emit_lock:
             self._filler.mark(time.monotonic())
-            chunks, self._buf = chunk_stream(self._res.process(pcm), self._buf, self.block)
-            for chunk in chunks:
-                self.on_chunk(chunk)
+            self._packets.append(raw)
+            self._held += raw.size // CHANNELS
+            if self._held + self._buf.size * self._batch // self.block >= self._batch:
+                self._flush()
+
+    def _flush(self) -> None:
+        raw = self._packets[0] if len(self._packets) == 1 else np.concatenate(self._packets)
+        self._packets, self._held = [], 0
+        self._measure(raw)
+        chunks, self._buf = chunk_stream(self._res.process(downmix(raw, CHANNELS)), self._buf,
+                                         self.block)
+        for chunk in chunks:
+            self.on_chunk(chunk)
+
+    def _measure(self, raw: np.ndarray) -> None:
+        if self.tap is not None:
+            self.tap.feed(raw, CHANNELS, RATE)
+        if self.spatial is not None:
+            self.spatial.feed(*stereo_split(raw, CHANNELS), raw.size / CHANNELS / RATE,
+                              side_of(raw, CHANNELS))
 
     def _run(self) -> None:
         while not self._closing.is_set():
@@ -423,7 +451,7 @@ class ProcessStream:
                 if pid is not None:
                     self.attached = True
                     log.info("开始只听 %s（进程 %d）", self.exe, pid)
-                    self._capturer(pid, self._emit, self._closing,
+                    self._capturer(pid, self._packet, self._closing,
                                    lambda p=pid: self._finder(self.exe) == p)
                     self.error = ""
             except Exception as exc:  # noqa: BLE001
@@ -496,6 +524,16 @@ class ProcessMixStream:
             ProcessStream(exe, lambda chunk, i=index: mixer.push(i, chunk),  # type: ignore[misc]
                           blocksize_16k, target_sr, finder=find, capturer=capturer)
             for index, exe in enumerate(exes)]
+
+    @property
+    def spatial(self) -> SpatialTracker | None:
+        return self.streams[0].spatial
+
+    @spatial.setter
+    def spatial(self, tracker: SpatialTracker | None) -> None:
+        """几路量到同一处：声像按能量加权，自然偏向正在出声、更响的那个程序。"""
+        for stream in self.streams:
+            stream.spatial = tracker
 
     @property
     def error(self) -> str:

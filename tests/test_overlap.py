@@ -87,6 +87,29 @@ def test_mark_shows_in_subtitle_without_speaker_names(qtbot):
     assert entry.speaker == tr("多人")
 
 
+def test_several_people_show_only_as_a_group(qtbot):
+    from lcsay.i18n import tr
+    from lcsay.ui.pins import feed_pin
+    from lcsay.ui.subtitle import SubtitleStore
+
+    store = SubtitleStore()
+    feed = store.feed
+    for number, text in enumerate(("one", "two"), 1):
+        feed_pin(feed, "speaker_source", {"text": text, "line": number})
+    people = {"src": "one", "line": 1, "number": 1, "name": "小艾",
+              "also": [{"name": "", "number": 2}]}
+    feed_pin(feed, "speaker_label", people)                 # 声纹切出两个人
+    feed_pin(feed, "speaker_label", {"src": "two", "line": 2, "number": 3, "name": "", "also": []})
+    feed_pin(feed, "speaker_overlap", {"src": "two", "line": 2})
+    for line in (1, 2):                                     # 名牌后到，也不能改成一个人
+        feed_pin(feed, "speaker_name_guess", {"name": "Alice", "line": line, "final": True})
+    assert [e.speaker for e in store.entries(True, 3, 6.0)] == [tr("多人")] * 2
+    assert [text.split(":")[0] for text in feed.copy_text(False, False).splitlines()] == [
+        tr("多人")] * 2
+    feed_pin(feed, "speaker_label", {**people, "also": []})         # 手动改成一个人
+    assert feed.rows[0].speaker == "小艾"
+
+
 def test_models_download_on_first_use_unless_declined(qtbot, monkeypatch):
     from lcsay import turn_end
     from lcsay.ui.context import AppContext

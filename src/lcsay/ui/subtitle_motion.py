@@ -40,9 +40,9 @@ class SubtitleMotion:
         return int(-blocks[0][1].top() + 0.999) if blocks else 0
 
     def retarget(self, entries: list[Entry], width: int, bottom: float,
-                 style: SubtitleStyle) -> None:
+                 style: SubtitleStyle, field: tuple[float, float] | None = None) -> None:
         """按新的内容算每一块的目标位置；新来的直接出现在它的位置上，已有的往新位置滑。"""
-        self.targets = layout(entries, width, bottom, style, self.floors)
+        self.targets = layout(entries, width, bottom, style, self.floors, field)
         keep = set()
         for block, rect in self.targets:
             keep.add(block.key)

@@ -109,7 +109,7 @@ class SmallModels(QObject):
         # 开着说话人识别时，那边的下载已经包含这个模型
         self.overlap = SmallModel(
             ctx, "overlap", speaker_models.SEG_ARCHIVE_SIZE,
-            lambda: (ctx.settings.speaker_overlap_mark
+            lambda: ((ctx.settings.speaker_overlap_mark or ctx.settings.speaker_split_voices)
                      and not (ctx.settings.saves_voices and ctx.settings.history_enabled)),
             lambda: speaker_models.segmentation_installed(),
             lambda p, c: speaker_models.download_segmentation(p, c), self)

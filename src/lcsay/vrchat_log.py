@@ -223,6 +223,19 @@ class MicTail:
         return self.name
 
 
+def everyone(folder: Path | None = None) -> tuple[str, ...]:
+    """本机还留着的 VRChat 日志里出现过的所有人：放录像时用，那时的房间早就散了。"""
+    names: set[str] = set()
+    for path in (folder or log_dir()).glob("output_log_*.txt"):
+        state = RoomState()
+        with path.open("rb") as handle:
+            for raw in handle:
+                if b"[Behaviour]" in raw or b"VRCApplication" in raw:
+                    state.feed(raw[:MAX_LINE].decode("utf-8", "replace"))
+                    names |= state._others()
+    return tuple(sorted(names))
+
+
 class VRChatRoster:
     """开关开着时在后台跟日志；`room()` 随时给一份快照。"""
 

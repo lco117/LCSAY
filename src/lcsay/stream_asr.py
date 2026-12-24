@@ -38,6 +38,7 @@ from difflib import SequenceMatcher
 import numpy as np
 
 from .vad import BLOCK_SAMPLES, SAMPLE_RATE
+from .voice_split import Voice
 
 log = logging.getLogger("stream_asr")
 #: 队里最多攒这么多秒没处理的音频，超了从最旧的丢起（识别线程落后太多时止损）
@@ -62,6 +63,15 @@ SHARED_MIN_WEIGHT = 2.0
 SILENCE_BELOW_DB = 30.0
 #: 两段字有这么大比例对得上，就算说的是同一句（唱歌时每遍认出来的都不太一样，不能太严）
 SAME_WORDS = 0.3
+#: 按方向分开后，每个人至少认出这么多内容才算真有两个人
+SPLIT_MIN_WEIGHT = 2.0
+#: 下面三条不满足就是拆坏了（一个人的话被拆成两半、漏过去的残音认成一堆字），保持一句：
+#: 其中一边至少有这么多是混着认时没有的；
+SPLIT_MIN_NEW = 4.0
+#: 两边一样的字最多占短的那边这么多；
+SPLIT_MAX_SHARED = 0.35
+#: 每边不重复的三字组合至少占这么多（少了就是在绕圈重复）
+SPLIT_MIN_VARIED = 0.75
 
 
 def longest_common_prefix(a: str, b: str) -> str:
@@ -113,6 +123,22 @@ def contains_most(text: str, run: str) -> bool:
     return max(block.size for block in blocks) >= max(2.0, len(run) * LOST_KEEP)
 
 
+def shared_weight(text: str, other: str) -> float:
+    """`text` 里有多少内容也在 `other` 里（按顺序对）。零散碰上的单字、短字母不算。"""
+    total = 0.0
+    for block in SequenceMatcher(None, text, other, autojunk=False).get_matching_blocks():
+        run = weight_of(text[block.a:block.a + block.size])
+        if run >= 1.6:
+            total += run
+    return total
+
+
+def varied(text: str) -> float:
+    """不重复的三字组合占多少：绕圈重复的幻觉很低。"""
+    count = len(text) - 2
+    return len({text[i:i + 3] for i in range(count)}) / count if count > 0 else 1.0
+
+
 def quiet_points(audio: np.ndarray, floor: int, end: int) -> list[int]:
     """音量低下去的地方（采样位置），两头各留 `floor`，不晚于 `end`。
 
@@ -138,6 +164,16 @@ def quiet_points(audio: np.ndarray, floor: int, end: int) -> list[int]:
                 out.append(point)
             start = -1
     return out
+
+
+def onset(audio: np.ndarray) -> int:
+    """从哪儿开始有像样的声音（采样位置）：排两个人谁先开口用。"""
+    blocks = audio.size // BLOCK_SAMPLES
+    if not blocks:
+        return 0
+    grid = audio[:blocks * BLOCK_SAMPLES].reshape(blocks, BLOCK_SAMPLES)
+    loud = np.sqrt((grid ** 2).mean(axis=1))
+    return int(np.argmax(loud >= 0.3 * loud.max())) * BLOCK_SAMPLES
 
 
 @dataclass
@@ -173,12 +209,22 @@ class RollingStreamASR:
 
         #: 可选：(最近的音频) → 「说完了」的概率。静音达标后先问它，没说完就接着等
         self.turn_end: Callable[[np.ndarray], float] | None = None
+        #: 可选：(定稿的音频) → 按方向分开的两个人；没有人抢话时返回空表
+        self.split: Callable[[np.ndarray], list[Voice]] | None = None
+        self.final_pan: float | None = None     # 分开识别的这一句在哪边；没分开是 None
+        #: 定稿的这一句到第几个采样点为止（从开始听算起，和 `fed` 同一把尺）
+        self.final_end = 0
+        self.fed = 0                            # 一共喂进来多少采样点（含来不及处理丢掉的）
+        self._after = 0                         # 窗口之后还有多少采样点（切给后半句的、裁掉的静音）
+        self.final_more = False                 # 后面还有同时说话的另一个人的一句
+        self.splits = 0                         # 分开识别成功的次数
         self._holding = False     # 这次停顿它说还没说完
         self._asked = False       # 这次停顿已经问过了
         self.holds = 0            # 因为它没有马上定稿的次数
 
         self.on_partial = None   # (stable: str, tentative: str)
         self.on_final = None     # (text: str)
+        self.on_empty: Callable[[], None] | None = None     # 这一窗没认出字（笑声、杂音），丢掉了
 
         self._q: queue.Queue = queue.Queue()
         self._queued = 0          # 队里等着处理的采样点数
@@ -308,6 +354,7 @@ class RollingStreamASR:
         """采集回调里调用：只入队 + 极轻的统计，不做解码。"""
         data = np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1)
         self._q.put(data)
+        self.fed += int(data.size)
         with self._queued_lock:
             self._queued += int(data.size)
         self._drop_stale()
@@ -402,7 +449,7 @@ class RollingStreamASR:
 
     def _clear(self) -> None:
         self._ring = []
-        self._ring_samples = 0
+        self._ring_samples = self._after = 0
         self._since_pass = 0
         self._silence_run_ms = 0.0
         self._hyp = ""
@@ -413,6 +460,12 @@ class RollingStreamASR:
         self._asked = self._holding = False
         self._probs = []
         self._seen = []
+
+    def _discard(self) -> None:
+        """这一窗没有定稿就清掉：告诉别处，给它攒的东西别算到下一句头上。"""
+        self._clear()
+        if self.on_empty is not None:
+            self.on_empty()
 
     def _worker(self) -> None:
         step = self.cfg.step_ms / 1000.0
@@ -452,7 +505,7 @@ class RollingStreamASR:
             log.warning("实时识别这一轮出错（第 %d 次），已丢掉当前窗口继续：%r",
                         self.worker_errors, exc)
         try:
-            self._clear()
+            self._discard()
         except Exception:  # noqa: BLE001
             self._ring, self._ring_samples = [], 0
         if isinstance(exc, MemoryError):
@@ -588,6 +641,31 @@ class RollingStreamASR:
             return [(head, audio[:cut]), (tail, audio[cut:])]
         return []
 
+    def _apart(self, text: str) -> list[tuple[str, np.ndarray, float]]:
+        """两个人叠着说时按方向分开、各认一遍。没人抢话、或分开后不像两个人的话，返回空表。"""
+        if self.split is None:
+            return []
+        try:
+            voices = self.split(self._audio())
+        except Exception as exc:  # noqa: BLE001 - 分不开就照原来的定稿
+            log.warning("按方向分人失败：%s", exc)
+            return []
+        parts = [(self._transcribe(voice.audio, final=True) or "", voice) for voice in voices]
+        letters = [letters_of(part) for part, _voice in parts]
+        if len(parts) < 2 or min(map(weight_of, letters)) < SPLIT_MIN_WEIGHT:
+            return []
+        short, long = sorted(letters, key=weight_of)
+        if shared_weight(short, long) > SPLIT_MAX_SHARED * weight_of(short):
+            return []                       # 两边认出的是同一句话：其实只有一个人
+        mixed = letters_of(text)
+        if max(weight_of(one) - shared_weight(one, mixed) for one in letters) < SPLIT_MIN_NEW:
+            return []                       # 没认出新东西：分开只会把一句话拆碎
+        if min(map(varied, letters)) < SPLIT_MIN_VARIED:
+            return []
+        self.splits += 1
+        parts.sort(key=lambda item: onset(item[1].audio))
+        return [(part, voice.audio, voice.pan) for part, voice in parts]
+
     def _silence_commit(self) -> bool:
         """静音达标 → 定稿。
 
@@ -600,7 +678,7 @@ class RollingStreamASR:
             # 这一窗从头到尾没人说话（或只有一声杂音）：清掉，不送解码。
             # 不清的话静音会一直攒、每满足一次阈值就解一次纯静音 —— 那正是
             # 「什么都没说却一直出『嗯。』」的来源。
-            self._clear()
+            self._discard()
             return True
         if self._still_talking():
             return False
@@ -635,7 +713,7 @@ class RollingStreamASR:
         extra = int((self._silence_run_ms - self.cfg.min_silence_ms) * SAMPLE_RATE / 1000)
         if 0 < extra < self._ring_samples:
             audio = self._audio()[:-extra]
-            self._ring, self._ring_samples = [audio], audio.size
+            self._ring, self._ring_samples, self._after = [audio], audio.size, extra
 
     def _pass(self) -> None:
         if self._silence_commit():
@@ -645,7 +723,7 @@ class RollingStreamASR:
         if self._voiced_ms < MIN_VOICED_MS:
             # 还没听到人声：不解码（省算力、也避免半句幻觉），但窗口不能无限长
             if self._ring_samples > self.cfg.max_window_s * SAMPLE_RATE:
-                self._clear()
+                self._discard()
             return
         if self._ring_samples / SAMPLE_RATE * 1000.0 < self.cfg.min_decode_ms:
             return
@@ -724,6 +802,7 @@ class RollingStreamASR:
         if rest is None and voiced_ms >= MIN_VOICED_MS:
             rest = self._transcribe(tail, final=True)
         self._ring, self._ring_samples = [head], head.size
+        self._after += tail.size
         self._seen = [(run, at) for run, at in self._seen if at <= cut]
         if text:
             self._show(text)
@@ -755,12 +834,23 @@ class RollingStreamASR:
     def _finalize(self) -> None:
         """把当前这句落地并清空窗口（静音达标 / 窗口溢出 / stop 都走这里）。"""
         text = self._hyp.strip()
-        if text and self.on_final is not None:
-            parts = (self._rescue(text) if self._seen else []) or [(text, self._audio())]
-            for index, (part, audio) in enumerate(parts):
+        if not text:
+            self._discard()
+            return
+        if self.on_final is not None:
+            parts: list[tuple[str, np.ndarray, float | None]] = [*self._apart(text)]
+            if not parts:
+                again = (self._rescue(text) if self._seen else []) or [(text, self._audio())]
+                parts = [(part, audio, None) for part, audio in again]
+            end = self._total_in + self.dropped_samples - self._after
+            for index, (part, audio, pan) in enumerate(parts):
                 if index and self.on_partial is not None:
                     self.on_partial("", part)       # 第二句在窗口里要先有自己的一行
-                self.final_audio = audio
+                self.final_audio, self.final_pan = audio, pan
+                # 同时说的两句一起结束；前后说的，前一句到后一句开头为止
+                later = 0 if pan is not None else sum(one.size for _t, one, _p in parts[index + 1:])
+                self.final_end = end - later
+                self.final_more = pan is not None and index + 1 < len(parts)
                 self.on_final(part)
         self._clear()
 
