@@ -824,6 +824,7 @@ class Settings:
     history_max_gb: float = 2.0            # 录音总量上限
     unnamed_voices_keep_days: int = 0      # 没起名的声音（声纹）保留天数，0 = 不自动清
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
+    history_photos: bool = True          # 聊天记录里插入那时候拍的 VRChat 照片（只读本机文件）
     video_dir: str = ""                  # 「给录像配字幕」上次在哪个文件夹选的
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
     history_group_rooms: bool = False    # 卡片视图按房间（世界）归类，而不是按日期

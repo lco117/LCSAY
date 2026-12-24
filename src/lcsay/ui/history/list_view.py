@@ -607,7 +607,7 @@ class SessionList(QWidget):
         """卡片长什么样只取决于这些；汇总有缓存，没动过的会话拿到的是同一份对象。"""
         plain = {k: v for k, v in item.items() if k not in ("voices", "sample", "_group")}
         return (plain, id(item["voices"]), item["sample"], self._tags(item),
-                self.hub.ctx.tokens)
+                self._shots(item), self.hub.ctx.tokens)
 
     def _grids(self, sessions: list[dict],
                old: dict[str, tuple[tuple, ClickFrame]]) -> None:
@@ -705,6 +705,11 @@ class SessionList(QWidget):
             if left <= CLEAN_SOON_DAYS:
                 tags.append(tr("录音 {n} 天后清理", n=max(0, left)))
         return tags
+
+    def _shots(self, item: dict) -> list[str]:
+        """这一场拍了几张 VRChat 照片；没拍就是空的。"""
+        photos = len(self.hub.photos_of(item))
+        return [tr("照片 {n}", n=photos)] if photos else []
 
     def _speakers(self, item: dict) -> list[Speaker]:
         """本场说过话的人，句数多的在前；颜色和头像同聊天页一致。"""
@@ -868,7 +873,8 @@ class SessionList(QWidget):
 
         meta = text_label(" · ".join([clock(item["started"], False),
                                       duration_label(item["ended"] - item["started"]),
-                                      tr("{n} 句", n=item["lines"])]), "dim", card, wrap=True)
+                                      tr("{n} 句", n=item["lines"]), *self._shots(item)]),
+                          "dim", card, wrap=True)
         meta.setToolTip(self._details(item))
         column.addWidget(meta)
 
@@ -1010,6 +1016,8 @@ class SessionList(QWidget):
         label.setToolTip(escape(title))
         inside.addWidget(label, 1)
         self._chips(item, inside, heading)
+        for shots in self._shots(item):
+            inside.addWidget(dim(shots))
 
         share = ShareBar([(x.lines, x.color) for x in speakers], frame,
                          tips=self._share_tips(speakers))

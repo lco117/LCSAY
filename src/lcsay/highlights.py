@@ -24,17 +24,18 @@ class Highlight:
 
 
 HIGHLIGHTS = (
-    Highlight("history", "给录像配字幕",
+    Highlight("translate", "给录像配字幕",
               "选一个 VRChat 录像，自动按时间从会话历史里做出同名的双语字幕文件。在「会话历史」页右上角的「···」里。",  # noqa: E501
+              "history"),
+    Highlight("eye", "会话历史里有照片了",
+              "那时候拍的 VRChat 照片会插在当时的对话中间，点开看原图；上面的「照片」可以只看照片。",  # noqa: E501
               "history"),
     Highlight("speaker", "有人叫我时提醒",
               "填上你的名字，对方说到时那句字幕圈上金边，再响一声。", "speaker", "有人叫我时提醒"),
-    Highlight("translate", "气泡语言跟着对方换",
+    Highlight("mic", "气泡语言跟着对方换",
               "对方换了一种语言说话，你的气泡也自动换成那种。", "translate", "气泡语言跟着对方换"),
     Highlight("ocr", "刚才的字幕再看一眼",
               "没看清就按 {key}，最近几句会回来停几秒。", "about", "再看刚才的字幕热键"),
-    Highlight("eye", "现成的字幕样式",
-              "点「调样式」，面板上面有一排小样，点一下换整套颜色和背景。", "speaker", "调样式"),
     Highlight("search", "在搜索框里直接做事",
               "按 Ctrl+K，输入「开始说话」「切到场景」「清空气泡」，回车就执行。", FINDER),
 )

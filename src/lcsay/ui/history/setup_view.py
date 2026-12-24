@@ -56,6 +56,9 @@ class SetupView(QWidget):
         form.check("history_audio", "保存每句录音（用于回放）",
                    on_change=lambda on: consent.guard(ctx, consent.AUDIO, bool(on)))
         form.check("history_audio_self", "也保存我自己的声音")
+        form.check("history_photos", "聊天记录里插入那时候拍的 VRChat 照片",
+                   tip="照片还在原来的文件夹里，这里只是按时间显示出来，不复制，也不上传；导出会话时不带照片。",
+                   on_change=lambda _on: hub.changed.emit())
         form.spin("history_keep_days", "录音保留天数（0 = 永久）", 0, 3650, 1)
         form.spin("history_max_gb", "录音容量上限 GB", 0.1, 200.0, 0.5)
         form.spin("unnamed_voices_keep_days", "没起名的声音保留天数（0 = 不自动清）", 0, 3650, 1)

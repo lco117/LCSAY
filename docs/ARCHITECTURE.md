@@ -171,6 +171,10 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `speakers.py` / `voiceprint.py` / `speaker_models.py` | 认人与手动标记 / 声纹与分段推理 / 模型下载 |
 | `vbcable.py` | VB-CABLE 驱动包下载、核对、打开官方安装程序 |
 | `vrchat_log.py` | 只读 VRChat 本机日志：当前世界、房间名单与进出事件（默认关；换世界记进历史，别人进出另有开关） |
+| `vrchat_photos.py` / `ui/history/photos.py` | 按文件名里的时间找 VRChat 照片 / 聊天记录里的缩略图，后台读 |
+| `video_time.py` / `video_subs.py` | 给录像配字幕：读 MP4、MKV 的时长和开录时刻 / 把那段时间的句子排成 `.srt` |
+| `mt_context.py` / `follow_lang.py` / `mention.py` | 翻译时参考的前几句 / 气泡语言跟着对方换 / 听到自己的名字 |
+| `highlights.py` | 更新之后「多了什么」的内容；发新版时改这里 |
 | `playback.py` | 历史录音回放 |
 | `vr/`、`ui/vr/` | SteamVR 叠加层：检测与 OpenVR 封装、手势判定、画面与空间的几何换算；纹理上传、VR 悬浮条、框选翻译、扬声器窗口、主窗口投进仪表盘。所有 OpenVR 调用在主线程 |
 | `models.py` | 模型定位、断点续传 |

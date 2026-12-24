@@ -10,7 +10,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 import numpy as np
-from PySide6.QtCore import QObject, QPoint, QTimer, Signal
+from PySide6.QtCore import QObject, QPoint, QStandardPaths, QTimer, Signal
 from PySide6.QtGui import QCursor
 from PySide6.QtWidgets import (
     QApplication,
@@ -31,6 +31,7 @@ from ...export import rows_to_srt, transcript
 from ...history_store import HistoryStore, read_wav
 from ...i18n import tr
 from ...speakers import NEW_PERSON, AssignResult
+from ...vrchat_photos import Photo, PhotoBook, photo_dir
 from ..context import AppContext
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR, person_color, person_name
 from ..widgets.controls import Combo
@@ -43,6 +44,10 @@ if TYPE_CHECKING:
 
 log = logging.getLogger("ui.history")
 
+PHOTO_LAG_S = 3.0        # 刚拍的先等 VRChat 把文件写完
+AFTER_S = 60.0           # 一场结束后这么久内拍的也算这一场
+
+
 class Hub(QObject):
     """`changed()`：人物或标记改过了，当前视图该重画。"""
 
@@ -52,6 +57,8 @@ class Hub(QObject):
         super().__init__(parent)
         self.ctx = ctx
         self.bar = bar
+        self.book = PhotoBook(photo_dir(Path(QStandardPaths.writableLocation(
+            QStandardPaths.StandardLocation.PicturesLocation))))
 
     # ---------- 数据 ----------
     @property
@@ -68,6 +75,15 @@ class Hub(QObject):
         except Exception as exc:                # noqa: BLE001 - 库坏了页面也得能开
             log.warning("打开会话历史失败：%s", exc)
             return None
+
+    def photos_of(self, session: dict) -> list[Photo]:
+        """这一场期间拍的 VRChat 照片，按时间排好；设置里关了就没有。"""
+        if not self.ctx.settings.history_photos:
+            return []
+        stop = time.time() - PHOTO_LAG_S
+        if session["id"] != getattr(self.journal, "session", ""):       # 不是正在记的这场
+            stop = min(stop, session["ended"] + AFTER_S)
+        return self.book.between(session["started"], stop)
 
     def shown_people(self, session: str = "") -> list[dict]:
         """可以指认的人：声纹库里的，加上这一场出现过的。"""

@@ -2431,9 +2431,18 @@
  "对方换了一种语言说话，你的气泡也自动换成那种。": "When the other person switches language, your chatbox switches to it too.",
  "刚才的字幕再看一眼": "Bring back the last subtitles",
  "没看清就按 {key}，最近几句会回来停几秒。": "Missed something? Press {key} and the last few lines come back for a few seconds.",
- "现成的字幕样式": "Ready-made subtitle styles",
- "点「调样式」，面板上面有一排小样，点一下换整套颜色和背景。": "Open the style panel: a row of samples at the top changes all colors and the background in one click.",
  "在搜索框里直接做事": "Do things from the search box",
  "按 Ctrl+K，输入「开始说话」「切到场景」「清空气泡」，回车就执行。": "Press Ctrl+K, type something like \"start talking\" or \"scene\", and Enter runs it.",
- "另外有两处默认变了：对方说的本来就是你的语言时，不再翻译一遍，直接显示原话；鼠标指到锁定的字幕上，字幕会变淡。不习惯可以在「扬声器通道」页关掉。": "Two defaults have changed: when someone already speaks your language, the original is shown instead of a translation; and locked subtitles fade while the mouse is over them. Both can be turned off on the speaker page."
+ "另外有两处默认变了：对方说的本来就是你的语言时，不再翻译一遍，直接显示原话；鼠标指到锁定的字幕上，字幕会变淡。不习惯可以在「扬声器通道」页关掉。": "Two defaults have changed: when someone already speaks your language, the original is shown instead of a translation; and locked subtitles fade while the mouse is over them. Both can be turned off on the speaker page.",
+ "照片": "Photos",
+ "拍了 {n} 张照片": "{n} photo(s) taken",
+ "打开照片": "Open photo",
+ "复制照片": "Copy photo",
+ "打开所在文件夹": "Open its folder",
+ "看那时候聊了什么": "See what was being said then",
+ "聊天记录里插入那时候拍的 VRChat 照片": "Show VRChat photos taken at the time in the chat",
+ "照片还在原来的文件夹里，这里只是按时间显示出来，不复制，也不上传；导出会话时不带照片。": "The photos stay in their own folder and are only shown here by time: nothing is copied or uploaded, and exports don't include them.",
+ "照片 {n}": "{n} photos",
+ "会话历史里有照片了": "Photos in your history",
+ "那时候拍的 VRChat 照片会插在当时的对话中间，点开看原图；上面的「照片」可以只看照片。": "VRChat photos you took appear in the chat at the moment you took them; click to open the original. \"Photos\" at the top shows only the pictures."
 }
