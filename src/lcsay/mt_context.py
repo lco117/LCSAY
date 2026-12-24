@@ -54,6 +54,14 @@ class Recent:
         return tuple(out)
 
 
+def plain_reply(text: str) -> bool:
+    """「嗯」「好的」「Yeah.」这种应声：放在哪儿都是同一个意思，翻过一次就能一直用。"""
+    letters = [ch for ch in text if ch.isalnum()]
+    if all(ch.isascii() for ch in letters):
+        return len(text.split()) <= 1
+    return len(letters) <= 2
+
+
 def _alike(a: str, b: str) -> float:
     return SequenceMatcher(None, a.casefold(), b.casefold(), autojunk=False).ratio()
 

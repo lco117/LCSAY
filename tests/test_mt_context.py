@@ -7,7 +7,7 @@ from types import SimpleNamespace
 import pytest
 
 from lcsay.incr import IncrementalTranslator
-from lcsay.mt_context import FRESH_S, KEEP, MAX_CHARS, Recent, copied
+from lcsay.mt_context import FRESH_S, KEEP, MAX_CHARS, Recent, copied, plain_reply
 from lcsay.translator import LLMTranslator, TranslatorConfig
 
 
@@ -122,6 +122,33 @@ def test_each_channel_has_its_own_context():
     assert seen["我买了只猫"] == () and seen["how cute"] == ()
     assert seen["它咬我"] == (("我买了只猫", "译：我买了只猫"),)
     assert seen["what's her name"] == (("how cute", "译：how cute"),)
+
+
+def test_only_plain_replies_are_reused_once_there_is_context():
+    asked = []
+
+    class Echo:
+        last_window_reason = ""
+        context: tuple = ()
+
+        def translate_window(self, sentence):
+            asked.append(sentence)
+            return (sentence, "译：" + sentence)
+
+    incr = IncrementalTranslator(lambda *_a: Echo(), lambda: _cfg(cache_enabled=True))
+    incr.begin()
+    for text in ("I got a cat.", "Yeah.", "He bit me.", "Yeah.", "He bit me."):
+        incr.feed(text, channel="speaker")
+        assert incr.wait_drained(3)
+    incr.end(wait_s=1)
+    assert asked == ["I got a cat.", "Yeah.", "He bit me.", "He bit me."]
+
+
+@pytest.mark.parametrize("text, plain", [
+    ("嗯", True), ("好的。", True), ("Yeah.", True), ("うん", True), ("他咬我", False),
+    ("He bit me.", False)])
+def test_plain_replies(text, plain):
+    assert plain_reply(text) is plain
 
 
 @pytest.mark.parametrize("off", [{"translate_context": False}, {"engine": "deepl"}])

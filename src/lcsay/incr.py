@@ -621,7 +621,10 @@ class IncrementalTranslator:
             return (same, item.src, dict(item.meta or {}, translate_ms=0))
         style = str(getattr(wanted, "active_style", "") or "")
         context, mark = self._context_key(item.channel, wanted), (self._epoch, item.seq)
-        cached = self._cache.get(item.src, target, style)
+        before = () if context is None else self._recent.before(context, mark)
+        # 带着上文翻的，换个话题意思可能就变了：不存、也不拿以前的来用；应声除外
+        reusable = not before or mt_context.plain_reply(item.src)
+        cached = self._cache.get(item.src, target, style) if reusable else None
         if cached is not None:
             if context is not None:
                 self._recent.add(context, mark, item.src, cached)
@@ -649,8 +652,7 @@ class IncrementalTranslator:
         deadline = time.monotonic() + budget
         try:
             translator.deadline = deadline
-            translator.context = (() if context is None
-                                  else self._recent.before(context, mark))
+            translator.context = before
         except Exception:  # noqa: BLE001
             pass
 
@@ -699,7 +701,7 @@ class IncrementalTranslator:
                     self.stats["retried_ok"] = int(self.stats.get("retried_ok", 0)) + 1
             metrics = dict(item.meta or {})
             metrics["translate_ms"] = round(ms)
-            if note != "repeat":              # 压短过的复读结果不留着复用
+            if note != "repeat" and reusable:     # 压短过的复读结果不留着复用
                 self._cache.put(item.src, target, dst, style)
             if not note and context is not None:
                 self._recent.add(context, mark, src, dst)
