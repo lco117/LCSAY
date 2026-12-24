@@ -9,6 +9,8 @@
 from __future__ import annotations
 
 import ctypes
+import functools
+import logging
 import sys
 import threading
 import time
@@ -18,8 +20,10 @@ import numpy as np
 
 from .audio_process import _call, _check, _guid, _release
 
-#: 从这一版系统（Windows 11）起可以不在被抓的窗口四周画黄框
-BORDERLESS_BUILD = 22000
+log = logging.getLogger("window.capture")
+
+#: 从这一版系统（Windows 11）起可以不在被抓的窗口四周画黄框；最多等系统答复这么久
+BORDERLESS_BUILD, ASK_S = 22000, 2.0
 #: 刚开始抓时最多等第一张多久、之后最多等新的一张多久
 FIRST_S, NEXT_S = 0.6, 0.15
 POLL_S = 0.004
@@ -28,11 +32,14 @@ BUFFERS = 2
 
 _ITEM = "Windows.Graphics.Capture.GraphicsCaptureItem"
 _POOL = "Windows.Graphics.Capture.Direct3D11CaptureFramePool"
+_ACCESS = "Windows.Graphics.Capture.GraphicsCaptureAccess"
 _IID_ITEM_INTEROP = "{3628E81B-3CAC-4C60-B7F4-23CE0E0C3356}"
 _IID_ITEM = "{79C3F95B-31F7-4EC2-A464-632EF5D30760}"
 _IID_POOL_STATICS2 = "{589B103F-6BBC-5DF5-A991-02E28B3B66D5}"
 _IID_SESSION2 = "{2C39AE40-7D2E-5044-804E-8B6799D4CF9E}"
 _IID_SESSION3 = "{F2CDD966-22AE-5EA1-9596-3A289344C3BE}"
+_IID_ACCESS = "{743ED370-06EC-5040-A58A-901F0F757095}"
+_IID_ASYNC_INFO = "{00000036-0000-0000-C000-000000000046}"
 _IID_CLOSABLE = "{30D5A829-7FA4-4026-83BB-D75BAE4EA99E}"
 _IID_DXGI_ACCESS = "{A9B3D012-3DF2-4EE3-B8D1-8695F457D3C1}"
 _IID_DXGI_DEVICE = "{54EC77FA-1377-44E6-8C32-88FD5F44C84C}"
@@ -44,6 +51,7 @@ _BGRA8 = 87                             # DXGI 与 WinRT 里是同一个编号
 _DRIVER_HARDWARE, _BGRA_SUPPORT, _SDK_VERSION = 1, 0x20, 7
 _USAGE_STAGING, _CPU_READ, _MAP_READ = 3, 0x20000, 1
 _FRAME_BOUNDS = 9                       # DWMWA_EXTENDED_FRAME_BOUNDS
+_BORDERLESS, _WAITING, _DONE, _ALLOWED = 0, 0, 1, 4     # 申请哪一项、办到哪一步、答复
 
 _Out = ctypes.POINTER(ctypes.c_void_p)
 
@@ -65,11 +73,6 @@ class _TextureDesc(ctypes.Structure):
 
 class _Mapped(ctypes.Structure):
     _fields_ = [("data", ctypes.c_void_p), ("pitch", ctypes.c_uint), ("depth", ctypes.c_uint)]
-
-
-def borderless() -> bool:
-    """抓的时候能不能不在窗口四周画黄框。Windows 10 去不掉。"""
-    return sys.platform == "win32" and sys.getwindowsversion().build >= BORDERLESS_BUILD
 
 
 _factories: dict[str, ctypes.c_void_p] = {}
@@ -113,6 +116,44 @@ def _need(obj: ctypes.c_void_p, iid: str, what: str) -> ctypes.c_void_p:
     if found is None:
         raise OSError(f"{what} 失败（没有这个接口）")
     return found
+
+
+@functools.lru_cache(maxsize=1)
+def borderless() -> bool:
+    """抓的时候能不能不在窗口四周画黄框。Windows 10 去不掉；Windows 11 要先向系统申请，
+    用户在系统设置里关掉过就不许。不会弹窗，问一次就记住。"""
+    if sys.platform != "win32" or sys.getwindowsversion().build < BORDERLESS_BUILD:
+        return False
+    try:
+        allowed = _ask_borderless()
+    except OSError as exc:
+        log.info("问不到能不能去掉黄框：%s", exc)
+        return False
+    if not allowed:
+        log.info("系统不许去掉抓窗口时的黄框")
+    return allowed
+
+
+def _ask_borderless() -> bool:
+    asking, step, answer = ctypes.c_void_p(), ctypes.c_int(_WAITING), ctypes.c_int()
+    number = ctypes.POINTER(ctypes.c_int)
+    _check(_call(_factory(_ACCESS, _IID_ACCESS), 6, ctypes.c_int, _Out)(
+        _BORDERLESS, ctypes.byref(asking)), "申请")
+    try:
+        info = _need(asking, _IID_ASYNC_INFO, "申请")
+        try:
+            until = time.monotonic() + ASK_S
+            while step.value == _WAITING and time.monotonic() < until:
+                time.sleep(POLL_S)
+                _check(_call(info, 7, number)(ctypes.byref(step)), "等答复")
+        finally:
+            _release(info)
+        if step.value != _DONE:
+            return False
+        _check(_call(asking, 8, number)(ctypes.byref(answer)), "读答复")
+        return answer.value == _ALLOWED
+    finally:
+        _release(asking)
 
 
 def _shut(obj: ctypes.c_void_p) -> None:

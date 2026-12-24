@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import sys
+from types import SimpleNamespace
 
 import pytest
 
@@ -10,7 +11,7 @@ if sys.platform != "win32":
     pytest.skip("只在 Windows 上抓窗口", allow_module_level=True)
 
 from lcsay import window_capture
-from lcsay.window_capture import WindowStream, _crop
+from lcsay.window_capture import WindowStream, _crop, borderless
 
 RESIZED = "大小变了"
 
@@ -82,6 +83,25 @@ def test_another_window_means_starting_over():
     stream = _Stream([None, "1"], [None, "2"])
     assert stream.grab(7) is not None and stream.grab(8) is not None
     assert stream.log == ["开", "1", "关", "开", "2"]
+
+
+def test_the_yellow_frame_stays_when_windows_says_no(monkeypatch):
+    borderless.cache_clear()
+    assert borderless() in (True, False)                            # 真的去问一次：不出错、不卡住
+    monkeypatch.setattr(sys, "getwindowsversion", lambda: SimpleNamespace(build=26100))
+
+    def refuse():
+        raise OSError("没有这个接口")
+
+    for ask, allowed in ((lambda: True, True), (lambda: False, False), (refuse, False)):
+        borderless.cache_clear()
+        monkeypatch.setattr(window_capture, "_ask_borderless", ask)
+        assert borderless() is allowed
+    borderless.cache_clear()
+    monkeypatch.setattr(sys, "getwindowsversion", lambda: SimpleNamespace(build=19045))
+    monkeypatch.setattr(window_capture, "_ask_borderless", lambda: True)
+    assert not borderless()                                         # Windows 10 去不掉
+    borderless.cache_clear()
 
 
 def test_a_window_that_does_not_exist_is_an_error_not_a_crash(monkeypatch):
