@@ -101,6 +101,22 @@ def test_only_lit_tags_are_read_and_a_known_tag_is_not_read_twice():
     assert reader.reads == 2
 
 
+def test_another_tag_in_the_same_place_is_read_again():
+    """转头去看下一个人：他的牌子正好落在上一个人那里，大小也一样。"""
+    def plate(who):
+        frame = _frame((800, who, CYAN))
+        for x in ((700, 760, 850) if who == 0 else (690, 735, 770, 905)):      # 字的笔画
+            frame[225:275, x:x + 18] = 255
+        return frame
+
+    reader = _Reader("Alice", "Bobby")
+    lit = LitReader(lambda: 0.0)
+    assert [tag.text for tag in lit.read(reader, plate(0))] == ["Alice"]
+    assert [tag.text for tag in lit.read(reader, plate(1))] == ["Bobby"] and reader.reads == 2
+    assert [tag.text for tag in lit.read(reader, plate(0))] == ["Alice"]
+    assert reader.reads == 2                            # 两块都读过了，认得出是哪一块
+
+
 def test_a_solid_patch_of_the_same_color_is_not_a_tag():
     frame = np.full((900, 1600, 3), 90, dtype=np.uint8)
     frame[100:400, 200:900] = CYAN

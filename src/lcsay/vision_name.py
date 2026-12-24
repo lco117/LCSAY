@@ -51,8 +51,9 @@ SAME_PLATE = 0.06
 SIGMA_NOISY = 0.09
 #: 找亮框时先缩小这么多倍；框（缩小后）至少这么宽、这么高才读得清字；一张图最多读几块
 SHRINK, RING_W, RING_H, MAX_RINGS = 2, 50, 14, 3
-#: 读过的牌子记这么久
-KEEP_S = 8.0
+#: 读过的牌子记这么久；样子至少这么像才是同一块。实录里同一块牌子 96% 的时候在 0.8 以上，
+#: 大小差不多的两个不同名字只有千分之一
+KEEP_S, SAME_LOOK = 8.0, 0.8
 #: 名字上方和下方，至少这么大比例的列上有亮边，才算这块牌子亮着
 RING_COVER = 0.6
 #: 名字相似度下限（OCR 会读错字）
@@ -182,6 +183,16 @@ def lit_boxes(mask: np.ndarray) -> list[Box]:
     return out
 
 
+def look_of(crop: np.ndarray, wide: int = 96, high: int = 24) -> np.ndarray:
+    """牌子的样子：缩成小灰度图，去掉整体明暗；两块的点积就是有多像（1 = 一样）。"""
+    gray = crop.min(axis=2).astype(np.float32)      # 字是白的，边框是彩色的：取最暗的通道只留字
+    ys, xs = (np.arange(n) * size // n for n, size in zip((high, wide), gray.shape, strict=True))
+    small = np.add.reduceat(np.add.reduceat(gray, ys, axis=0), xs, axis=1)
+    small /= np.outer(np.diff(ys, append=gray.shape[0]), np.diff(xs, append=gray.shape[1]))
+    small -= small.mean()
+    return small / max(float(np.linalg.norm(small)), 1e-6)
+
+
 def is_lit(mask: np.ndarray, text: Box) -> bool:
     """这行名字的上面和下面是不是都有亮边（`text` 是缩小后的坐标）。"""
     high = max(2, text.height)
@@ -194,12 +205,14 @@ def is_lit(mask: np.ndarray, text: Box) -> bool:
 class LitReader:
     """把亮着的名牌里的字读出来；没有亮着的就不做识别。
 
-    同一块牌子（位置大小没怎么变）刚读过就直接用上次的字，只看它现在亮不亮。
+    同一块牌子（位置大小没怎么变、样子也一样）刚读过就直接用上次的字，只看它现在亮不亮。
+    只看位置不行：转头去看下一个人，他的牌子正好落在上一个人那里。
     """
 
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
-        self._seen: list[tuple[float, Box, list[Tag]]] = []     # (读的时刻, 框, 字和相对位置)
+        #: (读的时刻, 框, 样子, 字和相对位置)
+        self._seen: list[tuple[float, Box, np.ndarray, list[Tag]]] = []
 
     def read(self, engine: Any, frame: np.ndarray, want_x: float = 0.5) -> list[Tag]:
         mask, width, now = glow_mask(frame), frame.shape[1], self._clock()
@@ -209,12 +222,15 @@ class LitReader:
         out: list[Tag] = []
         for box in boxes[:MAX_RINGS]:
             middle = (box.left + box.right) / 2 * SHRINK / width
-            known = next((tags for _at, old, tags in self._seen if _same_place(old, box)), None)
+            look = look_of(frame[box.top * SHRINK:box.bottom * SHRINK,
+                                 box.left * SHRINK:box.right * SHRINK, :3])
+            known = next((tags for _at, old, had, tags in self._seen if _same_place(old, box)
+                          and float((had * look).sum()) >= SAME_LOOK), None)
             if known is None:
                 known = [Tag(tag.x - middle, tag.text)
                          for tag in self._read_box(engine, frame, mask, box)]
                 if known:
-                    self._seen.append((now, box, known))
+                    self._seen.append((now, box, look, known))
             out += [Tag(middle + tag.x, tag.text) for tag in known]
         return out
 
