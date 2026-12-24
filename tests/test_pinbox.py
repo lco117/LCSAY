@@ -381,7 +381,7 @@ def test_speaker_label_finds_its_rows_by_history_line():
 
 
 def test_long_history_is_not_measured_again_for_every_new_word(win, monkeypatch, qtbot):
-    """以前每来几个新字就把所有历史行重新折行，四百句时说一句话界面要停两百多毫秒。"""
+    """以前每来几个新字就把所有历史行重新折行，四百句时说一句话界面要忙一百多毫秒。"""
     from lcsay.ui.pin_window import PinDelegate
 
     for i in range(120):

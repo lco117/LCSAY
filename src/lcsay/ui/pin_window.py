@@ -663,7 +663,7 @@ class PinDelegate(QStyledItemDelegate):
         return parts, y
 
     def tall(self, row: Row, width: float, first: bool) -> int:
-        """这一行多高。每次排版都会把所有行问一遍，几百行全重新折行要一两百毫秒：
+        """这一行多高。每次排版都会把所有行问一遍，四百行全重新折行一次要二十多毫秒，说一句话要排好几次：
         决定高度的东西一样没变，就用上次量的。"""
         now = (width, first, self.window.view, row.kind, row.src, row.guess, row.dst, row.roman,
                row.src_roman, row.inline, row.speaker, row.mine, row.crowd, row.note)
