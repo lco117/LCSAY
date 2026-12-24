@@ -23,7 +23,7 @@ from . import reidentify as relabel
 from . import speaker_models, speakers
 from .history_store import RATE, HistoryStore, history_dir, read_wav
 from .speakers import AssignResult, SpeakerBook, make_part
-from .vad import SileroVadModel, Vad, default_model_path, voiced_span
+from .vad import SileroVadModel, Vad, default_model_path, speech_span
 from .voiceprint import STATUS_MULTI, WINDOW_MIN, VoiceModels
 from .vrchat_log import Room, VRChatRoster
 
@@ -399,7 +399,7 @@ class Journal:
         """真正在说话的是哪一段。"""
         if self._vad is None:
             self._vad = self.make_vad()
-        start, stop = voiced_span(self._vad, pcm)
+        start, stop = speech_span(self._vad, pcm) or (0, pcm.size)
         return (start, stop) if stop - start >= RATE // 10 else (0, len(pcm))
 
     def _audio(self, line: int, channel: str, pcm: np.ndarray) -> None:
