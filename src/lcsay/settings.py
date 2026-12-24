@@ -730,6 +730,8 @@ class Settings:
     speaker_partial_translate: bool = True    # 边听边翻：和麦克风的「边说边翻」各管各的
     #: 对方说的（或屏幕上的字）本来就是目标语言：不送去翻译，原话直接当译文显示
     skip_same_lang: bool = True
+    #: 对方只「嗯」「哦」「哈哈」了一声：不上字幕、不翻译，会话历史里照记
+    skip_fillers: bool = False
     speaker_hotkey: str = "shift+alt+r"
     recall_hotkey: str = "shift+alt+b"    # 把刚才的字幕叫回来再看一眼，只在屏幕字幕样式时注册
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。

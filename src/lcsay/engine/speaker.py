@@ -12,6 +12,7 @@ import numpy as np
 
 from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
+from ..filler import only_filler
 from ..i18n import tr
 from ..live_speaker import LiveSpeaker
 from ..spatial import SpatialInfo
@@ -333,10 +334,16 @@ class SpeakerMixin(EngineBase):
             return                                  # 字幕关着（Edge 照样流式识别，只是不画）
         stable = self._recognized(stable, "speaker")
         tentative = self._recognized(tentative, "speaker")
+        if self._hushed(stable + tentative):        # 后面接着说正经话时，下一轮整句一起出来
+            stable = tentative = ""
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
                                       "final": False})
         self.mention.hear(stable)
         self.offer_partial("speaker", stable, tentative)
+
+    def _hushed(self, text: str) -> bool:
+        """对方只「嗯」了一声，而且设置里说这种不上字幕。"""
+        return bool(getattr(self.settings(), "skip_fillers", False)) and only_filler(text)
 
     def _on_speaker_empty(self) -> None:
         """笑了几声、最后没出字：看到的名牌、已经提醒过的叫名字都不算到下一句。"""
@@ -362,6 +369,9 @@ class SpeakerMixin(EngineBase):
         text = self._recognized((text or "").strip(), "speaker")
         extra = (self._record("speaker", text, audio, said_ago(self._speaker_rolling))
                  if text else {})
+        if self._hushed(text):                      # 只进历史；画面上当作没出字
+            self.emit("speaker_caption", {"stable": "", "tentative": "", "final": False})
+            text, extra = "", {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
         self.mention.finish(text, int(extra.get("meta", {}).get("line", 0) or 0))
