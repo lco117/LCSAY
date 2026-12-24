@@ -447,8 +447,16 @@ class NameWatch:
         threading.Thread(target=self._look, args=(idle, True), name="name-tags",
                          daemon=True).start()
 
-    def finish(self, line: int, src: str, pan: float | None = None, more: bool = False) -> None:
-        """一句说完。还有一张没认完就等它，认完再给结果。
+    def cut(self) -> _Sentence:
+        """一句说完了，字还没认出来：先把这一句收起来，等 `finish(sentence=…)` 再给结果。
+        没认出字的不用管它。"""
+        with self._lock:
+            sentence, self._now = self._now, _Sentence()
+            return sentence
+
+    def finish(self, line: int, src: str, pan: float | None = None, more: bool = False,
+               sentence: _Sentence | None = None) -> None:
+        """一句说完。还有一张没认完就等它，认完再给结果。`sentence`：之前 `cut` 收起来的那句。
 
         几个人同时说话、按方向分开成几句时，每句带上自己的 `pan`；`more` = 后面还有一句。
         """
@@ -457,7 +465,8 @@ class NameWatch:
                 self._now.parts.append((line, src, pan))
                 if more:
                     return
-            sentence, self._now = self._now, _Sentence()
+            if sentence is None:
+                sentence, self._now = self._now, _Sentence()
             sentence.closed = (line, src)
             waiting = self._working is sentence
         if not waiting:

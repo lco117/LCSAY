@@ -53,12 +53,16 @@ class SentenceMixin(EngineBase):
         per_sentence = infer_ms / max(1, len(sentences))
         extra = self._record(channel, text, getattr(job, "pcm", None))
         line = extra.get("meta", {}).get("line", 0)
+        heard = getattr(job, "meta", None) or {}        # 切句时收好的方位和名牌
         for sentence in sentences:
             if channel == "speaker":
                 self.emit("speaker_source", {"text": sentence, "line": line})
+                self._emit_final_spatial(heard.get("spot"), line, sentence)
             self.feed_sentence(sentence, per_sentence, channel=channel, **extra)
         if channel == "speaker" and sentences:
             self.mark_overlap(sentences[0], getattr(job, "pcm", None), line)
+            if heard.get("tags") is not None and self.settings().spatial_read_name:
+                self._names.finish(line, text if line else sentences[0], sentence=heard["tags"])
 
     def _drain_asr_queue(self, timeout: float = 10.0) -> None:
         """等共享队列把手上和排队的都做完（收尾用）。"""

@@ -14,7 +14,14 @@ from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
 from ..spatial import SpatialInfo
-from ..vad import BLOCK_SAMPLES, SharedVad, SileroVadModel, VadReader, default_model_path
+from ..vad import (
+    BLOCK_SAMPLES,
+    Segment,
+    SharedVad,
+    SileroVadModel,
+    VadReader,
+    default_model_path,
+)
 from ..vision_name import DETECT_SIDE, GAME, PLAYERS
 from ..voice_split import Voice, clearly_two, split_voices
 from ..vrchat_log import everyone
@@ -172,8 +179,7 @@ class SpeakerMixin(EngineBase):
         if seg is not None:
             try:
                 for segment in seg.flush():
-                    if segment.duration >= 0.25:
-                        self._ensure_asr_queue().submit("speaker", segment.audio)
+                    self._submit_segment(segment)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器通道尾段失败：%s", exc)
         self._names.close()
@@ -231,12 +237,17 @@ class SpeakerMixin(EngineBase):
             log.info("扬声器通道切句失败：%s", exc)
             return
         for segment in segments:
-            if segment.duration < 0.25:
-                continue
             try:
-                self._ensure_asr_queue().submit("speaker", segment.audio)
+                self._submit_segment(segment)
             except Exception as exc:  # noqa: BLE001
                 log.info("投递扬声器通道段失败：%s", exc)
+
+    def _submit_segment(self, segment: Segment) -> None:
+        """没开实时字幕时切出来的一句：送去识别。等字认出来时下一个人可能已经在说了，
+        所以方位和看到的名牌现在就收好，跟着这一句走。"""
+        heard = {"spot": self._take_spatial(), "tags": self._names.cut()}
+        if segment.duration >= 0.25:
+            self._ensure_asr_queue().submit("speaker", segment.audio, heard)
 
     def _spatial_filter(self, chunk: np.ndarray, rms: float, voiced: bool) -> np.ndarray:
         """空间音频：太远的声音当静音；正在说话时随时告诉字幕现在声音在哪边。
@@ -273,7 +284,9 @@ class SpeakerMixin(EngineBase):
                 fed = getattr(self._speaker_rolling, "fed", None)       # 这一块马上就喂给它
                 moved, shown = self._spatial_pan.update(
                     info.pan, chunk.size / TARGET_SR, None if fed is None else fed + chunk.size)
-                if (moved or info.dist != self._spatial_dist
+                # 没开实时字幕就没有正在说的那一行，不用发
+                if self._speaker_rolling is not None and (
+                        moved or info.dist != self._spatial_dist
                         or now - self._spatial_at >= SPATIAL_REPEAT_S):
                     self._spatial_at, self._spatial_dist = now, info.dist
                     self.emit("speaker_spatial", {"pan": round(shown, 3),

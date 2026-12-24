@@ -210,6 +210,19 @@ def test_a_laugh_without_words_does_not_vote_for_the_next_line():
     assert out[-1] == {"name": "Bobby", "line": 4, "src": "你好", "final": True}
 
 
+def test_a_line_put_aside_is_named_after_the_next_person_started():
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    say(0.0, 1)
+    first = watch.cut()                             # Alice 说完了，字还在认
+    plates[0] = (1100, 1, CYAN)
+    say(0.2, 2.5)
+    watch.finish(1, "甲", sentence=first)
+    assert out[-1] == {"name": "Alice", "line": 1, "src": "甲", "final": True}
+    watch.finish(2, "乙", sentence=watch.cut())
+    assert out[-1] == {"name": "Bobby", "line": 2, "src": "乙", "final": True}
+
+
 def test_between_two_people_nobody_is_named():
     watch, say, out = _watch(_Reader("Alice", "Bobby"),
                              lambda: _frame((640, 0, CYAN), (960, 1, CYAN)))
