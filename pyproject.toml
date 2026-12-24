@@ -198,6 +198,7 @@ files = [
     "src/lcsay/update.py",
     "src/lcsay/update_keys.py",
     "src/lcsay/vad.py",
+    "src/lcsay/window_capture.py",
     "src/lcsay/tts.py",
     "src/lcsay/tts_online.py",
     "src/lcsay/tts_route.py",
