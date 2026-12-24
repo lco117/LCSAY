@@ -300,6 +300,32 @@ def test_a_known_voice_needs_no_look_until_the_next_check():
     assert watch.looks == looked                    # 一眼都没看
 
 
+def test_a_name_guessed_by_voice_is_taken_back_when_the_voice_changes():
+    plates = [(800, 0, CYAN)]
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
+    for line in (1, 2):
+        say(0.0, 1)
+        watch.voice(5)
+        watch.finish(line, "句")
+    plates[0] = (800, 0, None)
+    say(0.0, 0.1)
+    watch.voice(5)
+    assert out[-1] == {"name": "Alice", "line": 0, "src": "", "final": False}
+    watch.voice(0)                                  # 中途换了人，还不知道是谁
+    assert out[-1] == {"name": "", "line": 0, "src": "", "final": False}
+    count = len(out)
+    watch.voice(0)
+    assert len(out) == count
+
+
+def test_a_guess_always_gets_a_final_answer():
+    watch, _say, out = _watch(_Reader("Alice"), lambda: None)
+    watch.hear(0.0)
+    watch._now.guessed = True                       # 途中报过名字，后来一眼也没看成
+    watch.finish(3, "嗯")
+    assert out == [{"name": "", "line": 3, "src": "嗯", "final": True}]
+
+
 def test_a_known_voice_under_another_lit_tag_is_looked_at_again():
     plates = [(800, 0, CYAN)]
     watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))

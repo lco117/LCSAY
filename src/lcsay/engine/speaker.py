@@ -438,9 +438,9 @@ class SpeakerMixin(EngineBase):
 
     def _on_live_speaker(self, name: str, payload: dict) -> None:
         """边说边认人猜出来的：照常发给界面，也告诉认名牌那边（声音认得就不用看画面）。"""
-        self.emit(name, payload)
         if name == "speaker_provisional" and self.settings().spatial_read_name:
-            self._names.voice(int(payload.get("person") or 0))
+            self._names.voice(int(payload.get("person") or 0))     # 先撤掉旧名字，新的才挂得上
+        self.emit(name, payload)
 
     def _on_journal(self, name: str, payload: dict | None = None) -> None:
         """会话历史那边发的事件：照常往外发；定稿后认出的声音拿去补名牌上的名字。"""
