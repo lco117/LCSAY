@@ -492,3 +492,45 @@ def test_name_reading_recovers_once_the_model_is_downloaded(monkeypatch):
     ready.append("下好了")
     engine.sync_ocr_packs()                                     # 下载完界面会调
     assert engine._name_engine() == "ocr"
+
+
+def test_direction_and_name_follow_the_line_without_live_captions(monkeypatch):
+    """没开实时字幕：一句切出来时就记下方位和名牌，字认出来再挂上，不受后一个人影响。"""
+    engine, events, settings = make_engine()
+    settings.spatial_mark = settings.spatial_read_name = True
+    jobs: list[SimpleNamespace] = []
+    named: list[tuple] = []
+    cuts = iter(("甲的名牌", "乙的名牌"))
+    queue = SimpleNamespace(submit=lambda _c, pcm, meta: jobs.append(
+        SimpleNamespace(pcm=pcm, meta=meta)))
+    monkeypatch.setattr(engine, "_ensure_asr_queue", lambda: queue)
+    monkeypatch.setattr(engine, "_record", lambda *_a: {"meta": {"line": 7}})
+    monkeypatch.setattr(engine, "feed_sentence", lambda *_a, **_k: None)
+    monkeypatch.setattr(engine, "mark_overlap", lambda *_a: None)
+    engine._names = SimpleNamespace(
+        hear=lambda _p: None, quiet=lambda: None, cut=lambda: next(cuts),
+        finish=lambda line, src, sentence: named.append((line, src, sentence)))
+    engine._speaker_seg = FakeSegmenter([FakeSegment()])
+    for left, right in ((0.3, 0.1), (0.1, 0.3)):            # 甲在左边说完，乙马上在右边说
+        engine._spatial.feed(left, right, 0.064)
+        engine._on_speaker_audio(np.full(1024, 0.2, dtype=np.float32))
+    assert not [name for name, _data in events if name == "speaker_spatial"]
+    for job in jobs:
+        engine._on_asr_result("speaker", job, SimpleNamespace(text="你好。"))
+    spots = [data for name, data in events if name == "speaker_spatial"]
+    assert [spot["pan"] < 0 for spot in spots] == [True, False]
+    assert all(spot["final"] and spot["line"] == 7 for spot in spots)
+    assert named == [(7, "你好。", "甲的名牌"), (7, "你好。", "乙的名牌")]
+
+
+def test_new_language_packs_reach_name_reading_without_a_restart(monkeypatch):
+    engine, _events, _settings = make_engine()
+    got: list[tuple[str, dict]] = []
+    monkeypatch.setattr("lcsay.ocr_models.installed_packs", lambda: {"ko": 1})
+    engine._name_ocr = SimpleNamespace(set_packs=lambda packs: got.append(("名牌", packs)))
+    engine.sync_ocr_packs()                         # 没开过屏幕翻译，只有认名牌那一份
+    engine._ocr_engine = SimpleNamespace(set_packs=lambda packs: got.append(("屏幕", packs)))
+    engine.sync_ocr_packs()
+    assert got == [("名牌", {"ko": 1}), ("屏幕", {"ko": 1}), ("名牌", {"ko": 1})]
+    engine.unload_ocr_models()
+    assert engine._name_ocr is None and engine._ocr_engine is None

@@ -347,21 +347,29 @@ class PinFeed(QAbstractListModel):
         row.src, row.key, row.kind, row.guess = src, src, kind, guess
         self._changed(row)
 
-    def set_spatial(self, pan: float, dist: str, line: int = 0) -> None:
-        """空间音频：给这一句标上声音的方位。有句号按句号找（定稿后），没有就挂在正在说的那行；
-        那行还没出来先记着，等它出来。"""
-        row = None
+    def _spoken(self, line: int, src: str) -> list[Row]:
+        """说完的那一句：有句号按句号找（可能拆成几行），没有就找最近的、原文一样的那行。"""
+        done = [row for row in self.rows if row.kind not in _LIVE and not row.mine]
         if line:
-            row = next((r for r in reversed(self.rows) if r.line == line), None)
-        if row is None:
-            row = self.by_uid(self.live_uid)
-        if row is None:
-            self._spatial_pending = (pan, dist)
-            return
-        if (row.pan, row.dist) == (pan, dist):
-            return
-        row.pan, row.dist = pan, dist
-        self._changed(row)
+            return [row for row in done if row.line == line]
+        key = (src or "").strip()
+        return [row for row in reversed(done) if key and row.key == key][:1]
+
+    def set_spatial(self, pan: float, dist: str, line: int = 0, src: str = "",
+                    final: bool = False) -> None:
+        """空间音频：给这一句标上声音的方位。说话中途挂在正在说的那行，那行还没出来先记着；
+        说完的按句号或原文找，找不到就算了，不能留给下一句。"""
+        if final:
+            rows = self._spoken(line, src)
+        else:
+            live = self.by_uid(self.live_uid)
+            if live is None:
+                self._spatial_pending = (pan, dist)
+            rows = [live] if live is not None else []
+        for row in rows:
+            if (row.pan, row.dist) != (pan, dist):
+                row.pan, row.dist = pan, dist
+                self._changed(row)
 
     def set_name_guess(self, name: str, line: int = 0, src: str = "",
                        final: bool = False) -> None:
@@ -378,15 +386,9 @@ class PinFeed(QAbstractListModel):
                 self._tag(row, f"{name}?" if name else "")
             return
         self._name_pending = ""
-        key = (src or "").strip()
-        row = next((r for r in reversed(self.rows) if r.kind not in _LIVE and not r.mine
-                    and (r.line == line if line else bool(key) and r.key == key)), None)
-        if row is None or row.named:
-            return
-        if name:
-            self._tag(row, name)
-        elif row.tagged:
-            self._tag(row, "")
+        for row in self._spoken(line, src):
+            if not row.named and (name or row.tagged):
+                self._tag(row, name)
 
     def _tag(self, row: Row, label: str) -> None:
         if row.speaker != label:
@@ -1030,8 +1032,9 @@ class PinWindow(QWidget):
     def set_provisional(self, label: str, color: str = "", named: bool = False) -> None:
         self.feed.set_provisional(label, color, named)
 
-    def set_spatial(self, pan: float, dist: str, line: int = 0) -> None:
-        self.feed.set_spatial(pan, dist, line)
+    def set_spatial(self, pan: float, dist: str, line: int = 0, src: str = "",
+                    final: bool = False) -> None:
+        self.feed.set_spatial(pan, dist, line, src, final)
 
     def set_name_guess(self, name: str, line: int = 0, src: str = "",
                        final: bool = False) -> None:

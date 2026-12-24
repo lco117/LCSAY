@@ -228,3 +228,22 @@ def test_a_line_stays_where_its_own_speaker_was_when_someone_else_cuts_in():
     pan.update(0.4, 0.064, 101 * step)
     assert pan.take(101 * step) > 0.3
     assert pan.take(120 * step) is None             # 这一句没量到，不拿上一句的凑
+
+
+def test_without_history_each_line_still_keeps_its_own_side():
+    from lcsay.ui.pin_window import PinFeed
+    from lcsay.ui.pins import feed_pin
+
+    feed = PinFeed()
+
+    def say(text, live, final):
+        feed_pin(feed, "speaker_caption", {"stable": text})
+        assert feed.rows[-1].pan is None            # 上一句的位置没有漏到这一句
+        feed_pin(feed, "speaker_spatial", {"pan": live, "dist": MID, "line": 0})
+        feed_pin(feed, "speaker_caption", {"stable": text, "final": True, "line": 0})
+        feed_pin(feed, "speaker_spatial", {"pan": final, "dist": MID, "line": 0, "src": text,
+                                           "final": True})
+
+    say("甲说的", 0.4, -0.4)                        # 乙抢话，说话中途字幕已经挪到右边
+    say("乙说的", 0.4, 0.4)
+    assert [row.pan for row in feed.rows] == [-0.4, 0.4]

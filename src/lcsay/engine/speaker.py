@@ -13,7 +13,15 @@ import numpy as np
 from ..audio import TARGET_SR, levels
 from ..audio_process import split_apps
 from ..live_speaker import LiveSpeaker
-from ..vad import BLOCK_SAMPLES, SharedVad, SileroVadModel, VadReader, default_model_path
+from ..spatial import SpatialInfo
+from ..vad import (
+    BLOCK_SAMPLES,
+    Segment,
+    SharedVad,
+    SileroVadModel,
+    VadReader,
+    default_model_path,
+)
 from ..vision_name import DETECT_SIDE, GAME, PLAYERS
 from ..voice_split import Voice, clearly_two, split_voices
 from ..vrchat_log import everyone
@@ -171,8 +179,7 @@ class SpeakerMixin(EngineBase):
         if seg is not None:
             try:
                 for segment in seg.flush():
-                    if segment.duration >= 0.25:
-                        self._ensure_asr_queue().submit("speaker", segment.audio)
+                    self._submit_segment(segment)
             except Exception as exc:  # noqa: BLE001
                 log.info("收尾扬声器通道尾段失败：%s", exc)
         self._names.close()
@@ -230,12 +237,17 @@ class SpeakerMixin(EngineBase):
             log.info("扬声器通道切句失败：%s", exc)
             return
         for segment in segments:
-            if segment.duration < 0.25:
-                continue
             try:
-                self._ensure_asr_queue().submit("speaker", segment.audio)
+                self._submit_segment(segment)
             except Exception as exc:  # noqa: BLE001
                 log.info("投递扬声器通道段失败：%s", exc)
+
+    def _submit_segment(self, segment: Segment) -> None:
+        """没开实时字幕时切出来的一句：送去识别。等字认出来时下一个人可能已经在说了，
+        所以方位和看到的名牌现在就收好，跟着这一句走。"""
+        heard = {"spot": self._take_spatial(), "tags": self._names.cut()}
+        if segment.duration >= 0.25:
+            self._ensure_asr_queue().submit("speaker", segment.audio, heard)
 
     def _spatial_filter(self, chunk: np.ndarray, rms: float, voiced: bool) -> np.ndarray:
         """空间音频：太远的声音当静音；正在说话时随时告诉字幕现在声音在哪边。
@@ -272,7 +284,9 @@ class SpeakerMixin(EngineBase):
                 fed = getattr(self._speaker_rolling, "fed", None)       # 这一块马上就喂给它
                 moved, shown = self._spatial_pan.update(
                     info.pan, chunk.size / TARGET_SR, None if fed is None else fed + chunk.size)
-                if (moved or info.dist != self._spatial_dist
+                # 没开实时字幕就没有正在说的那一行，不用发
+                if self._speaker_rolling is not None and (
+                        moved or info.dist != self._spatial_dist
                         or now - self._spatial_at >= SPATIAL_REPEAT_S):
                     self._spatial_at, self._spatial_dist = now, info.dist
                     self.emit("speaker_spatial", {"pan": round(shown, 3),
@@ -323,7 +337,8 @@ class SpeakerMixin(EngineBase):
         extra = self._record("speaker", text, audio) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
-        self._emit_final_spatial(extra, pan, end)
+        self._emit_final_spatial(self._take_spatial(pan, end),
+                                 int(extra.get("meta", {}).get("line", 0) or 0), text)
         if self.settings().spatial_read_name:
             self._names.finish(int(extra.get("meta", {}).get("line", 0) or 0), text, pan, more)
         if self._live_speaker is not None and not more:     # 放在定稿之后：新猜的人名要落在下一行
@@ -354,9 +369,9 @@ class SpeakerMixin(EngineBase):
         voices = split_voices(stereo) if stereo is not None else []
         return voices if self._crowd or clearly_two(voices) else []
 
-    def _emit_final_spatial(self, extra: dict, pan: float | None = None,
-                            end: int | None = None) -> None:
-        """一句定稿：把说完那会儿的方位发给字幕，并让下一句重新量。"""
+    def _take_spatial(self, pan: float | None = None,
+                      end: int | None = None) -> SpatialInfo | None:
+        """一句说完：取出说完那会儿的方位，并让下一句重新量。没量到返回 None。"""
         s = self.settings()
         info = self._spatial.take(float(getattr(s, "spatial_near_db", -32)),
                                   float(getattr(s, "spatial_far_db", -46)))
@@ -365,12 +380,16 @@ class SpeakerMixin(EngineBase):
         place = pan if pan is not None else shown
         if place is not None:
             info = self._spatial_last = replace(info or self._spatial_last, pan=place)
+        return info
+
+    def _emit_final_spatial(self, info: SpatialInfo | None, line: int, src: str) -> None:
+        """把说完那会儿的方位发给字幕。没记会话历史就没有句号，靠原文找到那一句。"""
+        s = self.settings()
         if info is None or not (s.spatial_mark or s.spatial_arrow):
             return
         self.emit("speaker_spatial", {"pan": round(info.pan, 3), "dist": info.dist,
                                       "db": round(info.level_db, 1),
-                                      "line": int(extra.get("meta", {}).get("line", 0) or 0),
-                                      "final": True})
+                                      "line": line, "src": src, "final": True})
 
     def _name_program(self) -> str:
         """看哪个程序的画面：听整个系统、或者选的程序里有 VRChat 时看 VRChat；只听一个播放器
@@ -419,9 +438,9 @@ class SpeakerMixin(EngineBase):
 
     def _on_live_speaker(self, name: str, payload: dict) -> None:
         """边说边认人猜出来的：照常发给界面，也告诉认名牌那边（声音认得就不用看画面）。"""
-        self.emit(name, payload)
         if name == "speaker_provisional" and self.settings().spatial_read_name:
-            self._names.voice(int(payload.get("person") or 0))
+            self._names.voice(int(payload.get("person") or 0))     # 先撤掉旧名字，新的才挂得上
+        self.emit(name, payload)
 
     def _on_journal(self, name: str, payload: dict | None = None) -> None:
         """会话历史那边发的事件：照常往外发；定稿后认出的声音拿去补名牌上的名字。"""

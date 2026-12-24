@@ -297,6 +297,7 @@ class _Sentence:
     parts: list[tuple[int, str, float]] = field(default_factory=list)
     person: int = 0                             # 声纹认出是第几号人（0 = 还没认出）
     doubt: bool = False                         # 名牌和这个声音以前的名字对不上：接着看清楚
+    guessed: bool = False                       # 说话途中报过名字：说完一定要给个结果，好撤掉它
 
     def winner(self) -> str:
         ranked = sorted(self.scores.items(), key=lambda item: -item[1])
@@ -407,9 +408,12 @@ class NameWatch:
             sentence = self._now
             sentence.person, sentence.doubt = person, False
             voice = self._trusted(person)
-        if voice is not None:
-            self._emit("speaker_name_guess", {"name": voice.name, "line": 0, "src": "",
-                                              "final": False})
+            # 换成了不认识的声音，刚才又只凭声音报过名字：撤回
+            take_back = voice is None and sentence.guessed and not sentence.shots
+            sentence.guessed = voice is not None or (sentence.guessed and not take_back)
+        if voice is not None or take_back:
+            self._emit("speaker_name_guess", {"name": voice.name if voice is not None else "",
+                                              "line": 0, "src": "", "final": False})
 
     def label(self, line: int, src: str, person: int) -> None:
         """定稿后声纹才认出是谁：句子太短、当时没认出名字的，这时补上。"""
@@ -427,13 +431,13 @@ class NameWatch:
             old = self._now
             if old.began is None:
                 return
-            # 声音是谁由声纹那边随时更新，留着
-            self._now = _Sentence(person=old.person)
+            # 声音是谁由声纹那边随时更新，留着；凭声音报的名字也还算数
+            known = self._trusted(old.person) is not None
+            self._now = _Sentence(person=old.person, guessed=old.guessed and known)
             if self._working is old:
                 self._working = None
             self._next = min(self._next, self._clock() + EVERY_S)       # 别让下一句干等
-            guessed = bool(old.shots) and self._trusted(old.person) is None
-        if guessed:                             # 猜的名字可能还挂着，等着标给下一行
+        if old.guessed and not known:           # 猜的名字可能还挂着，等着标给下一行
             self._emit("speaker_name_guess", {"name": "", "line": 0, "src": "", "final": False})
 
     def quiet(self) -> None:
@@ -447,8 +451,16 @@ class NameWatch:
         threading.Thread(target=self._look, args=(idle, True), name="name-tags",
                          daemon=True).start()
 
-    def finish(self, line: int, src: str, pan: float | None = None, more: bool = False) -> None:
-        """一句说完。还有一张没认完就等它，认完再给结果。
+    def cut(self) -> _Sentence:
+        """一句说完了，字还没认出来：先把这一句收起来，等 `finish(sentence=…)` 再给结果。
+        没认出字的不用管它。"""
+        with self._lock:
+            sentence, self._now = self._now, _Sentence()
+            return sentence
+
+    def finish(self, line: int, src: str, pan: float | None = None, more: bool = False,
+               sentence: _Sentence | None = None) -> None:
+        """一句说完。还有一张没认完就等它，认完再给结果。`sentence`：之前 `cut` 收起来的那句。
 
         几个人同时说话、按方向分开成几句时，每句带上自己的 `pan`；`more` = 后面还有一句。
         """
@@ -457,7 +469,8 @@ class NameWatch:
                 self._now.parts.append((line, src, pan))
                 if more:
                     return
-            sentence, self._now = self._now, _Sentence()
+            if sentence is None:
+                sentence, self._now = self._now, _Sentence()
             sentence.closed = (line, src)
             waiting = self._working is sentence
         if not waiting:
@@ -533,10 +546,11 @@ class NameWatch:
         if sentence.closed is not None and not name:
             with self._lock:
                 self._unnamed = sentence.closed
-        if not sentence.shots and not name:
+        if not sentence.shots and not name and not sentence.guessed:
             return
         if sentence.closed is None:
             if name and sentence is self._now:
+                sentence.guessed = True
                 self._emit("speaker_name_guess", {"name": name, "line": 0, "src": "",
                                                   "final": False})
             return
