@@ -20,6 +20,7 @@ from ._common import (
     PHASE_RECORDING,
     EngineError,
     _lifecycle,
+    _urgent,
     log,
 )
 
@@ -186,14 +187,32 @@ class ModelMixin(EngineBase):
         return {"ok": True, "loaded": True, "count": count,
                 "supported": bool(getattr(asr, "supports_vocabulary", False))}
 
-    @_lifecycle
+    def _stop_stream(self, stream: Any, wait: bool = True) -> None:
+        """停一路实时识别。`wait=False`：最后一句不要了，在线识别当场放手；
+        本机识别照样等手上这次解码做完，不然会话会在用着的时候被释放。"""
+        if not wait and hasattr(stream, "abort"):
+            stream.abort()
+            return
+        self._finishing.append(stream)
+        try:
+            stream.stop()
+        finally:
+            self._finishing.remove(stream)
+
+    def _hurry(self) -> None:
+        """让正等着在线识别最后一句的线程别等了。"""
+        for stream in list(self._finishing):
+            if hasattr(stream, "abort"):
+                stream.abort()
+
+    @_urgent
     def unload(self) -> None:
         """释放模型。凡是握着旧会话的东西（采集、字幕、识别队列）先停掉。"""
         if self._stream is not None or self.phase == PHASE_RECORDING:
             self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:
-            self.end_speaker()
-        self._caption.end()
+            self.end_speaker(wait=False)
+        self._caption.end(wait=False)
         shared, self._asr_queue = self._asr_queue, None
         if shared is not None:
             shared.stop()

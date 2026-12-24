@@ -52,7 +52,7 @@ class CaptionService:
         step = config.step_ms
         with self._lock:
             if self._rolling is not None:
-                self._rolling.stop()
+                self._engine._stop_stream(self._rolling, wait=False)
             rolling = new_stream(asr, config, channel="mic")
             rolling.on_partial = self._on_partial
             rolling.on_final = lambda text, r=rolling: self._on_final(text, r.final_audio)
@@ -110,12 +110,13 @@ class CaptionService:
         if rolling is not None and pcm is not None and len(pcm):
             rolling.feed(pcm)
 
-    def end(self) -> list[str]:
+    def end(self, wait: bool = True) -> list[str]:
+        """停下，返回这次定稿的句子。`wait=False`：最后没说完的那句不要了。"""
         with self._lock:
             rolling, self._rolling = self._rolling, None
             self.active = False
         if rolling is not None:
-            rolling.stop()          # 内部会把最后半句 flush 成 final
+            self._engine._stop_stream(rolling, wait)    # 内部会把最后半句 flush 成 final
             log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，窗口强切 %d 次，"
                      "识别累计 %.1f s", rolling.passes, rolling.skipped, rolling.idle_skips,
                      rolling.forced_final, rolling.infer_total)

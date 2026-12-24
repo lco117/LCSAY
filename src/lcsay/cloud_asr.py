@@ -62,6 +62,8 @@ FUN_LANGS = frozenset((
 #: 一直不停顿时，攒到这么长就先传一段
 UPLOAD_MAX_S = 30.0
 UPLOAD_TIMEOUT_S = 15.0
+#: 连都连不上时早点放弃，松开说话键的人在等
+UPLOAD_CONNECT_S = 5.0
 UPLOAD_MIN_S = 0.1
 #: 找断点时往回看多久
 CUT_BACK_S = 3.0
@@ -142,11 +144,14 @@ class Uploader:
         return base, model, key if local and not key else checked_key(key)
 
     def _client(self, base: str) -> Any:
+        import httpx
+
         proxy = str(self._settings().asr_proxy or "")
         with self._lock:
             if self._http is None or self._http_key != (base, proxy):
                 # 旧的不当场关：可能还有一句正在用它传
                 self._http = _http_client(base, UPLOAD_TIMEOUT_S, proxy=proxy)
+                self._http.timeout = httpx.Timeout(UPLOAD_TIMEOUT_S, connect=UPLOAD_CONNECT_S)
                 self._http_key = (base, proxy)
             return self._http
 
@@ -508,9 +513,16 @@ class CloudASR(EdgeASR):
         silence = float(getattr(config, "min_silence_ms", 500.0) or 500.0)
         stream = EdgeStream(self.locale(channel), config, vad=vad,
                             locale_of=lambda: self.locale(channel),
-                            opener=lambda code: self._connection(code, silence))
+                            opener=lambda code: self._connection(code, silence),
+                            setup_of=self._setup)
         stream.service, stream.final_wait_s = self.service, self.final_wait_s
         return stream
+
+    def _setup(self) -> tuple:
+        """连接要用到的设置：连不上之后改了其中一项，下一句就马上再试。"""
+        s = self._settings()
+        return (s.asr_api_url, s.asr_api_model, s.asr_api_key, s.ali_asr_region, s.ali_asr_key,
+                s.ali_fun_model, s.asr_proxy)
 
     def _connection(self, locale: str, silence_ms: float = 500.0) -> EdgeConnection:
         raise NotImplementedError

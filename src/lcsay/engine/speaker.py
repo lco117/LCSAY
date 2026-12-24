@@ -156,7 +156,8 @@ class SpeakerMixin(EngineBase):
         return {"ok": True, "device": self._speaker_device, "backend": backend}
 
     @_lifecycle
-    def end_speaker(self) -> dict:
+    def end_speaker(self, wait: bool = True) -> dict:
+        """停下扬声器通道。`wait=False`：最后没说完的那句不要了（卸载模型、退出时）。"""
         stream, self._speaker_stream = self._speaker_stream, None
         if stream is not None:
             try:
@@ -169,7 +170,7 @@ class SpeakerMixin(EngineBase):
         rolling, self._speaker_rolling = self._speaker_rolling, None
         if rolling is not None:
             try:
-                rolling.stop()          # 内部会把最后半句 flush 成 final
+                self._stop_stream(rolling, wait)    # 内部会把最后半句 flush 成 final
                 log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，"
                          "窗口强切 %d 次（停顿处 %d），识别累计 %.1f s",
                          rolling.passes, rolling.skipped, rolling.idle_skips,

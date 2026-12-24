@@ -79,6 +79,12 @@ RESUME_TRIES = 2
 WARM_CHECK_S = 1.0
 #: 备用连接刚被关掉时，隔这么久再连下一条，免得服务器一直踢、我们一直连
 WARM_RETRY_S = 5.0
+#: 连不上时隔多久再试：失败一次加一倍，最多隔这么久；对方不让连（密钥不对）直接按最久的等
+RETRY_FIRST_S, RETRY_MAX_S = 1.0, 15.0
+#: 已经说完了还没连上，最多再等这么久
+OPEN_GRACE_S = 4.0
+#: 一直连不上又一直在说话时，隔多久再提醒一次
+NOTICE_EVERY_S = 30.0
 TICKS_PER_S = 10_000_000          # Offset / Duration 的单位是 100 ns
 
 #: 界面语言代码 → Edge 的 locale。没列的语言（用户自定义）就当不支持。
@@ -485,6 +491,8 @@ class EdgeStream:
     句界：开口（能量或 VAD）才开一轮、把开口前 0.5 s 一起补上；连续静音到
     min_silence_ms 就收尾这一轮。服务器自己判出的句子（speech.phrase）来一句
     定稿一句。不说话的时候一个字节都不发。
+
+    连不上时先把最近十几秒的声音攒着，隔一会儿再连（越隔越久），连上了一起补发。
     """
 
     service = "微软语音服务"
@@ -492,12 +500,15 @@ class EdgeStream:
     final_wait_s = FINAL_WAIT_S
 
     def __init__(self, locale: str, config=None, vad=None, connect=WebSocket,
-                 locale_of=None, opener: Callable[[str], EdgeConnection] | None = None) -> None:
+                 locale_of=None, opener: Callable[[str], EdgeConnection] | None = None,
+                 setup_of: Callable[[], object] | None = None) -> None:
         self.locale = locale
         #: 按语言建一条连接；不给就是连微软
         self._opener = opener or (lambda code: EdgeConnection(code, connect=self._connect))
         #: 现在该用哪个语言：识别开着的时候改了源语言，不用重开通道
         self._locale_of = locale_of
+        #: 密钥、地址这些现在填的是什么：连不上之后改过就马上再试，不用等
+        self._setup_of = setup_of or (lambda: None)
         self.cfg = _Cfg(min_silence_ms=float(getattr(config, "min_silence_ms", 500.0) or 500.0),
                         silence_rms=float(getattr(config, "silence_rms", 0.006) or 0.006))
         self._vad = vad
@@ -528,8 +539,15 @@ class EdgeStream:
         self._silence_ms = 0.0
         self._voiced = False
         self._vbuf = np.zeros(0, dtype=np.float32)
-        self._last_error_at = 0.0
-        self._pending_voice = False
+        self._message = ""        # 最近一次出错的说明
+        self._shown_at = -NOTICE_EVERY_S
+        self._fails = 0           # 接连失败了几次
+        self._retry_at = 0.0      # 这之前不再去连
+        self._refused = False     # 上一次是对方不让连，再连也没用
+        self._failed_setup: object = None
+        self._opening = False     # 工作线程正卡在连接里
+        self._asked_at = 0.0      # 什么时候叫它停的；0 = 还没有
+        self._pending_voice = False         # 攒着还没发出去的话
         self._last_voice_at = time.monotonic()
         #: 这一轮（request id）已经发出去的音频，和服务器认到哪儿了（秒）
         self._turn_sent: list[np.ndarray] = []
@@ -546,6 +564,7 @@ class EdgeStream:
     # ---- 生命周期 ----
     def start(self) -> None:
         self._stop.clear()
+        self._asked_at = 0.0
         self._thread = threading.Thread(target=self._worker, name="edge-asr", daemon=True)
         self._thread.start()
 
@@ -553,11 +572,26 @@ class EdgeStream:
         self._q.put(np.ascontiguousarray(pcm, dtype=np.float32).reshape(-1))
 
     def stop(self) -> None:
+        """说完了：等最后一句定稿。一直连不上、对方一直不回就放弃，不让人干等。"""
+        self._asked_at = asked = time.monotonic()
         self._q.put(None)
-        if self._thread is not None:
-            self._thread.join(timeout=self.final_wait_s + 4.0)
-            self._thread = None
+        thread, self._thread = self._thread, None
+        while thread is not None and thread.is_alive() and not self._stop.is_set():
+            thread.join(0.05)
+            waited = time.monotonic() - asked
+            if waited > (OPEN_GRACE_S if self._opening else self.final_wait_s + 1.0):
+                self._error(f"连不上{self.service}：等了 {waited:.0f} 秒没有回应")
+                break
+        self.abort()
+        if thread is None:
+            self._close_links()
+
+    def abort(self) -> None:
+        """马上放手，不等最后一句。连接由工作线程自己收：它可能正卡在连接里。"""
         self._stop.set()
+        self._q.put(None)
+
+    def _close_links(self) -> None:
         for conn in (self._conn, self._warm):
             if conn is not None:
                 conn.close()
@@ -565,8 +599,15 @@ class EdgeStream:
 
     # ---- 工作线程 ----
     def _worker(self) -> None:
+        try:
+            self._listen()
+            self._wind_down()
+        finally:
+            self._close_links()
+
+    def _listen(self) -> None:
         self._prepare_warm()
-        while True:
+        while not self._stop.is_set():
             try:
                 item = self._q.get(timeout=0.05)
             except queue.Empty:
@@ -580,17 +621,33 @@ class EdgeStream:
                 self._end_turn()                        # 正说着就换了语言：旧的这轮先收掉
             if (not self._in_turn and self._ending_at
                     and time.monotonic() - self._ending_at > self.final_wait_s):
-                self._finish_turn()                     # 服务器一直不回 turn.end：别卡住
+                self._no_answer()                       # 服务器一直不回 turn.end：别卡住
             if not self._in_turn and not self._ending_at:
-                self._refresh_warm()
-        # 停下：把正在说的这一轮收尾，等最后一句定稿
-        if self._in_turn:
-            self._end_turn()
-        deadline = time.monotonic() + self.final_wait_s
-        while self._ending_at and time.monotonic() < deadline:
+                if not self._pending_voice:
+                    self._refresh_warm()
+                elif time.monotonic() - self._last_voice_at < RESUME_MAX_S:
+                    self._begin_turn()                  # 攒着的话：到点了就再连一次
+                else:
+                    self._forget_held()
+
+    def _wind_down(self) -> None:
+        """停下：把正在说的这一轮收尾，等最后一句定稿。"""
+        if self._stop.is_set():
+            return
+        if self._pending_voice and not self._ending_at and not self._refused:
+            self._retry_at = 0.0
+            self._begin_turn()                          # 还攒着没发出去的：最后再连一次
+        deadline = self._asked_at + self.final_wait_s
+        while not self._stop.is_set():
+            if self._in_turn:
+                self._end_turn()                        # 等上一句时又说了一句的，也在这里收
+            if not self._ending_at:
+                return
+            if time.monotonic() >= deadline:
+                self._pending_voice = False
+                self._no_answer()
+                return
             self._pump(0.2)
-        if self._ending_at:
-            self._finish_turn()
 
     def _is_voiced(self, chunk: np.ndarray) -> bool:
         if self._vad is not None:
@@ -625,7 +682,7 @@ class EdgeStream:
                 # 上一轮还在等定稿就又开口了：先攒着（不裁），等那一轮收完立刻接上
                 self._pending_voice = self._pending_voice or voiced
                 return
-            limit = PREROLL_S * SAMPLE_RATE
+            limit = (RESUME_MAX_S if self._pending_voice else PREROLL_S) * SAMPLE_RATE
             while self._preroll and self._preroll_n - self._preroll[0].size >= limit:
                 self._preroll_n -= self._preroll.popleft().size
             if voiced:
@@ -635,12 +692,39 @@ class EdgeStream:
         if self._silence_ms >= self.cfg.min_silence_ms:
             self._end_turn()
 
+    def _may_open(self) -> bool:
+        if self._fails and self._setup_of() != self._failed_setup:
+            self._recovered()                           # 改过密钥 / 地址：不用等
+        return time.monotonic() >= self._retry_at
+
+    def _failed(self, refused: bool = False) -> None:
+        """这次没连成：隔一会儿再试，越隔越久，免得每 0.1 秒连一次。"""
+        self._fails += 1
+        self._refused = refused
+        self._failed_setup = self._setup_of()
+        wait = RETRY_MAX_S if refused else RETRY_FIRST_S * 2 ** min(self._fails - 1, 8)
+        self._retry_at = time.monotonic() + min(RETRY_MAX_S, wait)
+
+    def _recovered(self) -> None:
+        self._fails, self._retry_at, self._refused = 0, 0.0, False
+
     def _open(self) -> EdgeConnection | None:
-        try:
-            return self._opener(self.locale)
-        except Exception as exc:  # noqa: BLE001
-            self._error(f"连不上{self.service}：{exc}")
+        if self._stop.is_set() or not self._may_open():
             return None
+        self._opening = True
+        try:
+            conn = self._opener(self.locale)
+        except Exception as exc:  # noqa: BLE001
+            self._failed(isinstance(exc, Refused))
+            # 没人说话时也会在后台重连：只有头一次弹，之后等有人说话再提醒（`_hold`）
+            self._error(f"连不上{self.service}：{exc}", show=self._fails == 1)
+            return None
+        finally:
+            self._opening = False
+        if self._stop.is_set():                         # 连的工夫里已经不要了
+            conn.close()
+            return None
+        return conn
 
     def _locale_changed(self) -> bool:
         return self._locale_of is not None and self._locale_of() != self.locale
@@ -671,13 +755,13 @@ class EdgeStream:
             if not warm.alive():                # 趁没人说话换一条，别等开口才发现
                 warm.close()
                 self._warm, self._warm_after = None, now + WARM_RETRY_S
-        if (self._warm is None and now >= self._warm_after and now - self._last_error_at > 10.0
+        if (self._warm is None and now >= self._warm_after
                 and now - self._last_voice_at < WARM_IDLE_S):
             self._prepare_warm()
 
     def _begin_turn(self) -> None:
         self._sync_locale()
-        self._told = False
+        self._told = self._pending_voice = False
         reused = False
         if self._conn is None:
             self._conn, self._warm = self._warm, None
@@ -690,23 +774,25 @@ class EdgeStream:
             if self._conn is None:
                 self._conn = self._open()
         if self._conn is None:
-            self._preroll.clear()
-            self._preroll_n = 0
+            self._hold()
             return
         try:
             self._conn.begin_turn()
         except Exception as exc:  # noqa: BLE001
             if not reused:
+                self._pending_voice = True
                 self._drop(f"开始识别失败：{exc}")
                 return
             # 备用连接已经被服务器关了：换一条新的重来，开口前那段音频还在
             self._conn.close()
             self._conn = self._open()
             if self._conn is None:
+                self._hold()
                 return
             try:
                 self._conn.begin_turn()
             except Exception as exc2:  # noqa: BLE001
+                self._pending_voice = True
                 self._drop(f"开始识别失败：{exc2}")
                 return
         self._in_turn = True
@@ -714,12 +800,30 @@ class EdgeStream:
         self._hyp = self._prev = ""
         self._turn_sent, self._heard_s, self._resumes = [], 0.0, 0
         self.passes += 1
-        audio = list(self._preroll)
+        audio = np.concatenate(list(self._preroll)) if self._preroll else np.zeros(0, np.float32)
         self._preroll.clear()
         self._preroll_n = 0
         self._turn_audio = []
-        for piece in audio:
-            self._send(piece)
+        # 攒了一阵才发的：说完之后那段静音不发
+        extra = int((self._silence_ms - self.cfg.min_silence_ms) * SAMPLE_RATE / 1000.0)
+        if 0 < extra < audio.size:
+            audio = audio[:-extra]
+        if audio.size:
+            self._send(audio)
+        if self._in_turn and self._silence_ms >= self.cfg.min_silence_ms:
+            self._end_turn()
+
+    def _hold(self) -> None:
+        """现在连不上：声音先留着，连上了补发；一直说着就隔一会儿提醒一次。"""
+        self._pending_voice = True
+        self._show_error()
+
+    def _forget_held(self) -> None:
+        """一直没连上，攒着的话也过时了：不要了。"""
+        self._pending_voice = False
+        self._preroll.clear()
+        self._preroll_n = 0
+        self._nothing()
 
     def _send(self, chunk: np.ndarray) -> None:
         if self._conn is None:
@@ -753,6 +857,8 @@ class EdgeStream:
         except Exception as exc:  # noqa: BLE001
             self._drop(f"连接中断：{exc}")
             return
+        if events:
+            self._recovered()
         for path, data in events:
             if path == "speech.hypothesis":
                 text = str(data.get("Text") or "").strip()
@@ -808,7 +914,7 @@ class EdgeStream:
     def _partial(self, text: str) -> None:
         stable = longest_prefix(self._prev, text) if self._prev else ""
         self._prev = self._hyp = text
-        if self.on_partial is not None:
+        if self.on_partial is not None and not self._stop.is_set():
             self.on_partial(stable, text[len(stable):])
 
     def _final(self, text: str) -> None:
@@ -825,13 +931,23 @@ class EdgeStream:
             self._nothing()
             return
         self._told = True
-        if self.on_final is not None:
+        if self.on_final is not None and not self._stop.is_set():
             self.on_final(text)
 
     def _nothing(self) -> None:
         self._told = True
-        if self.on_empty is not None:
+        if self.on_empty is not None and not self._stop.is_set():
             self.on_empty()
+
+    def _no_answer(self) -> None:
+        """等定稿等到头了。这条连接多半已经不通，不留给下一轮。"""
+        lost = not self._hyp and not self._told
+        conn, self._conn = self._conn, None
+        if conn is not None:
+            conn.close()
+        if lost:
+            self._error(f"{self.service}没有回应，这一句没识别出来")
+        self._finish_turn()
 
     def _finish_turn(self) -> None:
         """这一轮彻底结束：连接留给下一轮复用（还没超龄的话）。"""
@@ -860,13 +976,17 @@ class EdgeStream:
         conn, self._conn = self._conn, None
         if conn is not None:
             conn.close()
+        waiting = self._preroll_n
         if retry and self._resume(message):
             return
+        held = self._preroll_n > waiting                # 没认完的攒回去了，不算丢
+        if self._may_open():                            # 换连接时已经记过一次的不重复记
+            self._failed()
         self._in_turn = False
         self._ending_at = 0.0
         if self._hyp:
             self._final(self._hyp)
-        elif not self._told:
+        elif not self._told and not held:
             self._nothing()
         self._error(message)
         self._next_voice()
@@ -876,6 +996,8 @@ class EdgeStream:
         tail = self._unheard(RESUME_MAX_S)
         if not (self._in_turn or ending) or not tail.size or self._resumes >= RESUME_TRIES:
             return False
+        if self._asked_at and time.monotonic() - self._asked_at > OPEN_GRACE_S:
+            return False                                # 人已经在等了，别再从头来一遍
         self._resumes += 1
         conn, self._warm = self._warm, None
         if conn is not None and not conn.alive():
@@ -883,6 +1005,10 @@ class EdgeStream:
             conn = None
         conn = conn or self._open()
         if conn is None:
+            if not self._hyp:                           # 网断了：没认出来的先攒回去，连上再补
+                self._preroll.appendleft(tail)
+                self._preroll_n += tail.size
+                self._pending_voice = True
             return False
         try:
             conn.begin_turn()
@@ -901,17 +1027,24 @@ class EdgeStream:
         log.info("%s；已换新连接，补发 %.1f 秒", why, tail.size / SAMPLE_RATE)
         return True
 
-    def _error(self, message: str) -> None:
+    def _error(self, message: str, show: bool = True) -> None:
         self.errors += 1
-        now = time.monotonic()
-        quiet = now - self._last_error_at < 15.0        # 连不上时别每句话弹一次
-        self._last_error_at = now
+        self._message = message
         log.warning("%s", message)
-        if self.on_error is not None and not quiet:
-            try:
-                self.on_error(message)
-            except Exception:  # noqa: BLE001
-                pass
+        if show:
+            self._show_error()
+
+    def _show_error(self) -> None:
+        """连不上时别每句话弹一次；一直没好又一直在说，就隔一会儿再提醒。"""
+        now = time.monotonic()
+        if (self.on_error is None or not self._message or self._stop.is_set()
+                or now - self._shown_at < NOTICE_EVERY_S):
+            return
+        self._shown_at = now
+        try:
+            self.on_error(self._message)
+        except Exception:  # noqa: BLE001
+            pass
 
 
 def longest_prefix(a: str, b: str) -> str:

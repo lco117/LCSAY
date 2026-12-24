@@ -300,7 +300,7 @@ class MicMixin(EngineBase):
             except Exception:  # noqa: BLE001
                 pass
         self._typing(False)
-        self._caption.end()
+        self._caption.end(wait=False)
         self._parts = []
         self._trim = None
         self._voiced_upto = 0

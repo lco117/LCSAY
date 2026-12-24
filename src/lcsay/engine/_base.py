@@ -77,6 +77,7 @@ class EngineBase:
     _load_lock: threading.Lock
     _loader_lock: threading.Lock
     _life_lock: threading.RLock
+    _finishing: list[Any]
     _last_audio_at: float
     _shared_vad: SharedVad | None
     _stream: MicStream | None
@@ -173,7 +174,11 @@ class EngineBase:
 
         def load(self, warmup: bool=True) -> dict: ...
 
-        def end_speaker(self) -> dict: ...
+        def end_speaker(self, wait: bool = True) -> dict: ...
+
+        def _stop_stream(self, stream: Any, wait: bool = True) -> None: ...
+
+        def _hurry(self) -> None: ...
 
         def small_ocr(self, threads: int, det_limit: int) -> OcrEngine: ...
 

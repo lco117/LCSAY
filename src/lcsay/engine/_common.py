@@ -86,3 +86,15 @@ def _lifecycle(method):
             return method(self, *args, **kwargs)
 
     return wrapper
+
+
+def _urgent(method):
+    """同 `_lifecycle`，用在卸载和退出：别的线程正占着锁等最后一句定稿的话，先让它放手。"""
+
+    @functools.wraps(method)
+    def wrapper(self, *args, **kwargs):
+        self._hurry()
+        with self._life_lock:
+            return method(self, *args, **kwargs)
+
+    return wrapper
