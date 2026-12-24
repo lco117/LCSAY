@@ -193,6 +193,8 @@ class RollingConfig:
     max_duty: float = 0.35
     #: 只在给了 `turn_end` 时生效：它说「还没说完」也最多等到静音这么久
     hold_ms: float = 1500.0
+    #: 同上：这一句说够这么久才问它。太短的一句它听不准，照旧只看静音
+    hold_from_ms: float = 0.0
     #: 预览里认出来过的一句话在定稿里整个没了时，切开重新识别把它找回来（扬声器通道）
     rescue_lost: bool = False
 
@@ -691,7 +693,7 @@ class RollingStreamASR:
     def _still_talking(self) -> bool:
         """静音达标了，但听语气还没说完（停下来想词）：先不定稿。一次停顿只问一次。"""
         judge = self.turn_end             # 设置改了会在别的线程换掉它
-        if judge is None:
+        if judge is None or self._voiced_ms < self.cfg.hold_from_ms:
             return False
         if self._silence_run_ms >= self.cfg.hold_ms:
             if self._holding:

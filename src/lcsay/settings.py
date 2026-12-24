@@ -620,6 +620,9 @@ class Settings:
     # 字幕定稿阈值：滚动窗口连续静音达到这么久，就把当前窗口封成一句投给翻译。
     # 调小 = 出译文更快，但换气会被切断、残句变多；调大 = 更稳，句末延迟变长。
     caption_min_silence_ms: int = 500
+    # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）
+    caption_turn_end: bool = True
+    caption_turn_wait_s: float = 1.5     # 判为没说完时，最多等到静音这么久
     # 空段丢弃（**不是**静音自动收尾）：录音开着却一直没人说话时，把那段静音从
     # 缓冲里删掉 —— 录音继续、热键状态不变、不投递、也不跑 ASR。热键是「按一下
     # 开始、再按一下结束」，忘了按第二下时不会攒出一段垃圾音频。
@@ -1325,6 +1328,7 @@ class Settings:
         self.timeout_s = _clampf(self.timeout_s, 2.0, 60.0)
         self.caption_window_s = _clampf(self.caption_window_s, 2.0, 30.0)
         self.caption_min_silence_ms = _clamp(self.caption_min_silence_ms, 200, 2000)
+        self.caption_turn_wait_s = _clampf(self.caption_turn_wait_s, 0.5, 5.0)
         self.sensevoice_threads = _clamp(self.sensevoice_threads, 1, 4)
         self.max_speech_s = _clampf(self.max_speech_s, 3.0, 60.0)
         self.ptt_silence_trim_s = _clampf(self.ptt_silence_trim_s, 0.0, 60.0)

@@ -1,8 +1,8 @@
 """判断「这句话说完了没有」：Smart Turn v3.2（BSD-2-Clause，约 8.3 MB）的定位、下载与推理。
 
 静音时长分不清「说完了」和「停下来想词」；这个模型听最近 8 秒的语气给一个
-「说完了」的概率。输入是 Whisper 那套 80 维对数梅尔谱，这里用 numpy 直接算，
-不为它多带一个库。
+「说完了」的概率。麦克风和扬声器两个通道都用它。输入是 Whisper 那套 80 维对数梅尔谱，
+这里用 numpy 直接算，不为它多带一个库。
 """
 
 from __future__ import annotations
@@ -92,6 +92,7 @@ class TurnEndModel:
         options = ort.SessionOptions()
         options.intra_op_num_threads = 2
         options.inter_op_num_threads = 1
+        options.enable_cpu_mem_arena = False    # 用完就还：少占 30 MB，每次慢约 10 毫秒
         options.add_session_config_entry("session.intra_op.allow_spinning", "0")
         self._session = ort.InferenceSession(str(path), options,
                                              providers=["CPUExecutionProvider"])

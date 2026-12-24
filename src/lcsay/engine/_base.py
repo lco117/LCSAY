@@ -40,6 +40,7 @@ if TYPE_CHECKING:
     from ..local_engine import LocalEngine
     from ..ocr import OcrEngine, OcrWatcher
     from ..plugins import PluginHost
+    from ..turn_end import TurnEndModel
     from ..vad import SharedVad, SileroVadModel, StreamSegmenter
     from ..vision_name import GameView, NameWatch
     from .caption import CaptionService
@@ -115,6 +116,8 @@ class EngineBase:
     _spatial_dist: str
     _spatial_pan: SteadyPan
     _names: NameWatch
+    _turn_model: TurnEndModel | None
+    _turn_lock: threading.Lock
     _name_view: GameView
     _name_blind: int
     _recorded: tuple[str, ...] | None

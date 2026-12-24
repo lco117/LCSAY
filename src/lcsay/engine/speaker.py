@@ -79,7 +79,7 @@ class SpeakerMixin(EngineBase):
             config.min_silence_ms = float(getattr(s, "speaker_vad_silence_ms", 700) or 700)
             rolling = new_stream(self.asr, config, vad=vad, channel="speaker")
             if hasattr(rolling, "turn_end"):       # Edge 由服务器断句，用不上
-                rolling.turn_end = self._load_turn_end(s)
+                rolling.turn_end = self.turn_judge() if s.speaker_turn_end else None
                 rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
                 rolling.cfg.rescue_lost = True     # 几个人抢话时，认出来过的话别被后面的盖掉
                 rolling.split = self._split_crowd
@@ -513,12 +513,15 @@ class SpeakerMixin(EngineBase):
                 pass
 
     def reload_turn_end(self) -> None:
-        """设置改了、模型刚下好或删掉：正在听的通道直接换上，不用重开。"""
+        """设置改了、模型刚下好或删掉：正在听的两个通道直接换上，不用重开。"""
+        with self._turn_lock:
+            self._turn_model = None             # 文件可能删了、换了，重新读
         rolling = self._speaker_rolling
         if rolling is not None and hasattr(rolling, "turn_end"):
             s = self.settings()
             rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
-            rolling.turn_end = self._load_turn_end(s)
+            rolling.turn_end = self.turn_judge() if s.speaker_turn_end else None
+        self._caption.sync_turn_end()
 
     def mark_overlap(self, text: str, audio: np.ndarray | None, line: int) -> None:
         """一句里混了几个人就在字幕上标「多人」（后台看，不拖出字）。"""
@@ -529,20 +532,22 @@ class SpeakerMixin(EngineBase):
         elif self._crowd:                           # 分人时已经看过了，不再算一遍
             self.emit("speaker_overlap", {"src": text, "line": line})
 
-    def _load_turn_end(self, s: Any) -> Callable[[np.ndarray], float] | None:
-        """「听语气判断说完了没有」。关着、没下载、加载失败都返回 None，照旧只看静音。"""
-        if not getattr(s, "speaker_turn_end", False):
-            return None
+    def turn_judge(self) -> Callable[[np.ndarray], float] | None:
+        """「听语气判断说完了没有」，两个通道共用一份模型。没下载、加载失败都返回 None，
+        照旧只看静音。"""
         from .. import turn_end
 
-        if not turn_end.installed():
-            log.info("断句模型没下载，扬声器通道只按静音断句")
-            return None
-        try:
-            return turn_end.TurnEndModel(turn_end.model_path()).probability
-        except Exception as exc:  # noqa: BLE001
-            log.warning("断句模型加载失败，扬声器通道只按静音断句：%s", exc)
-            return None
+        with self._turn_lock:
+            if self._turn_model is None:
+                if not turn_end.installed():
+                    log.info("断句模型没下载，只按静音断句")
+                    return None
+                try:
+                    self._turn_model = turn_end.TurnEndModel(turn_end.model_path())
+                except Exception as exc:  # noqa: BLE001
+                    log.warning("断句模型加载失败，只按静音断句：%s", exc)
+                    return None
+            return self._turn_model.probability
 
     def _ensure_speaker_vad(self) -> VadReader:
         """扬声器通道判人声：各处拿到的都是采集线程判好的那一份（见 `SharedVad`）。"""

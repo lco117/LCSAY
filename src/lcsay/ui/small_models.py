@@ -1,6 +1,6 @@
-"""扬声器通道默认就用的两个小模型：断句（约 8 MB）、判断多人说话（约 7 MB）。
+"""默认就用的两个小模型：断句（约 8 MB，两个通道都用）、判断多人说话（约 7 MB，扬声器通道用）。
 
-开关开着、第一次用扬声器通道时在后台下载；下不来不影响识别，只是没有这两项。
+开关开着、第一次用到时在后台下载；下不来不影响识别，只是没有这两项。
 """
 
 from __future__ import annotations
@@ -12,6 +12,7 @@ from collections.abc import Callable
 from PySide6.QtCore import QObject, Signal
 
 from .. import speaker_models, turn_end
+from ..engine import PHASE_RECORDING
 from ..i18n import tr
 from .context import AppContext
 
@@ -103,7 +104,9 @@ class SmallModels(QObject):
         super().__init__(parent)
         self.ctx = ctx
         s = ctx.settings
-        self.turn = SmallModel(ctx, "turn", turn_end.SIZE, lambda: ctx.settings.speaker_turn_end,
+        self.turn = SmallModel(ctx, "turn", turn_end.SIZE,
+                               lambda: (ctx.settings.speaker_turn_end
+                                        or ctx.settings.caption_turn_end),
                                lambda: turn_end.installed(),
                                lambda p, c: turn_end.download(p, c), self)
         # 开着说话人识别时，那边的下载已经包含这个模型
@@ -114,9 +117,20 @@ class SmallModels(QObject):
             lambda: speaker_models.segmentation_installed(),
             lambda p, c: speaker_models.download_segmentation(p, c), self)
         self.turn.ready.connect(self.apply)
+        ctx.bridge.engine_event.connect(self._on_event)
         if ctx.speaker is not None and s.speaker_enabled and ctx.speaker.active():
             self.turn.ensure()
             self.overlap.ensure()
+
+    def _on_event(self, name: str, payload: object) -> None:
+        """麦克风开始录了：它也要用断句模型。没开边说边出字、在线识别（由服务器断句）都用不上，不下。"""
+        if (name != "state" or not isinstance(payload, dict)
+                or payload.get("phase") != PHASE_RECORDING):
+            return
+        s, asr = self.ctx.settings, getattr(self.ctx.engine, "asr", None)
+        live = s.live_caption or s.partial_translate or s.dictation_paste
+        if s.caption_turn_end and live and not getattr(asr, "streaming", False):
+            self.turn.ensure()
 
     def apply(self) -> None:
         """断句开关或模型变了：正在听的通道当场换上，不用重开。"""

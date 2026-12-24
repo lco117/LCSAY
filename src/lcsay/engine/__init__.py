@@ -51,6 +51,7 @@ from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker, SteadyPan
 from ..stats import Stats
 from ..stream_asr import RollingStreamASR
 from ..tts import TtsService
+from ..turn_end import TurnEndModel
 from ..vad import SharedVad
 from ..vision_name import GameView, NameWatch
 from ..voice_split import StereoTap
@@ -228,6 +229,8 @@ class Engine(
         self._speaker_gate = MicGate()
         self._far_gate = MicGate()
         self._spatial = SpatialTracker()
+        self._turn_model: TurnEndModel | None = None    # 听语气断句的模型，两个通道共用
+        self._turn_lock = threading.Lock()
         self._name_view = GameView()
         self._name_blind = 0                    # 连着几次没拿到要看名牌的那扇窗口的画面
         self._names = NameWatch(self._name_engine, self._name_roster, self.emit,

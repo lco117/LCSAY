@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
 from ... import model_move, turn_end
@@ -72,13 +74,12 @@ class TurnEndModelRows(QWidget):
         show_path(self.path, turn_end.turn_dir(), "turn")
 
 
-class OverlapState(QLabel):
-    """「多人」标记用的模型：装好了就不占地方，没装好才说一声。"""
+class ModelState(QLabel):
+    """某个小模型的状态：装好了就不占地方，没装好才说一声。`wanted`：现在用不用得上。"""
 
-    def __init__(self, ctx: AppContext, parent: QWidget) -> None:
+    def __init__(self, model: SmallModel, wanted: Callable[[], bool], parent: QWidget) -> None:
         super().__init__("", parent)
-        self.ctx = ctx
-        self.model = small_models(ctx).overlap
+        self.model, self.wanted = model, wanted
         self.setProperty("role", "hint")
         self.setWordWrap(True)
         self.model.changed.connect(self.refresh)
@@ -91,6 +92,20 @@ class OverlapState(QLabel):
 
     def refresh(self) -> None:
         self.setText(state_text(self.model))
-        s = self.ctx.settings
-        self.setVisible(bool(s.speaker_overlap_mark or s.speaker_split_voices)
-                        and not self.model.installed())
+        self.setVisible(self.wanted() and not self.model.installed())
+
+
+class OverlapState(ModelState):
+    """「多人」标记和按方向分人用的模型。"""
+
+    def __init__(self, ctx: AppContext, parent: QWidget) -> None:
+        super().__init__(small_models(ctx).overlap,
+                         lambda: (ctx.settings.speaker_overlap_mark
+                                  or ctx.settings.speaker_split_voices), parent)
+
+
+class TurnEndState(ModelState):
+    """麦克风这边的断句模型。下载、删除、换位置在扬声器通道页。"""
+
+    def __init__(self, ctx: AppContext, parent: QWidget) -> None:
+        super().__init__(small_models(ctx).turn, lambda: ctx.settings.caption_turn_end, parent)
