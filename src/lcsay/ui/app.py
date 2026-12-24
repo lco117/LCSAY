@@ -613,7 +613,8 @@ class LcsayQtApp:
 
     def _force_exit(self) -> None:
         """退出收尾卡住了：直接结束进程。"""
-        log.warning("退出收尾超过 %.0f 秒，直接结束。还没停下的线程：%s", QUIT_WATCHDOG_S,
+        log.warning("退出收尾超过 %.0f 秒，直接结束。主线程停在：%s；还没停下的线程：%s",
+                    QUIT_WATCHDOG_S, _main_thread_at(),
                     "、".join(t.name for t in threading.enumerate()
                              if not t.daemon and t is not threading.main_thread()) or "无")
         if self.restarting:
@@ -629,6 +630,12 @@ class LcsayQtApp:
             self.telemetry.stop()               # 引擎关完再收尾，最后一段用量也算上
         except Exception:                       # noqa: BLE001
             pass
+
+
+def _main_thread_at() -> str:
+    frame = sys._current_frames().get(threading.main_thread().ident or 0)
+    stack = traceback.extract_stack(frame)[-4:] if frame is not None else []
+    return " → ".join(f"{os.path.basename(s.filename)}:{s.lineno} {s.name}" for s in stack) or "?"
 
 
 def end_now() -> None:
