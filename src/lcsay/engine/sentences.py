@@ -51,7 +51,8 @@ class SentenceMixin(EngineBase):
                           "infer_ms": infer_ms})
         sentences = split_for_translation(text)
         per_sentence = infer_ms / max(1, len(sentences))
-        extra = self._record(channel, text, getattr(job, "pcm", None))
+        extra = self._record(channel, text, getattr(job, "pcm", None),
+                             time.time() - float(getattr(job, "at", 0.0) or time.time()))
         line = extra.get("meta", {}).get("line", 0)
         spoken_lang = getattr(result, "language", None)
         if channel != "mic" and isinstance(spoken_lang, str) and spoken_lang:
@@ -104,15 +105,17 @@ class SentenceMixin(EngineBase):
                           "infer_ms": round(result.infer_seconds * 1000)})
         sentences = split_for_translation(text)
         per_sentence = (result.infer_seconds * 1000 / max(1, len(sentences)))
-        extra = self._record("mic", text, trimmed)
+        extra = self._record("mic", text, trimmed, result.infer_seconds)
         for sentence in sentences:
             self.feed_sentence(sentence, per_sentence, **extra)
 
-    def _record(self, channel: str, text: str, audio: np.ndarray | None) -> dict:
-        """把一句记进会话历史。返回要随 `feed_sentence` 带上的参数（没记就是空的）。"""
+    def _record(self, channel: str, text: str, audio: np.ndarray | None,
+                ago: float = 0.0) -> dict:
+        """把一句记进会话历史。返回要随 `feed_sentence` 带上的参数（没记就是空的）。
+        `ago`：这句是几秒前说完的（等静音、识别花的时间），历史里记的是真正说话的时刻。"""
         if channel not in ("mic", "speaker"):
             return {}
-        line = self.journal.line(channel, text, audio)
+        line = self.journal.line(channel, text, audio, ago)
         return {} if line is None else {"meta": {"line": line}}
 
     def _redecode(self, pcm: np.ndarray) -> str:

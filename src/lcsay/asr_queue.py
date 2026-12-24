@@ -44,6 +44,7 @@ class Job:
     priority: int = 0
     seq: int = 0
     meta: dict = field(default_factory=dict)
+    at: float = field(default_factory=time.time)        # 什么时候切好送来的
 
 
 class AsrQueue:

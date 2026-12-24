@@ -15,6 +15,7 @@ from ..audio_process import split_apps
 from ..i18n import tr
 from ..live_speaker import LiveSpeaker
 from ..spatial import SpatialInfo
+from ..stream_asr import said_ago
 from ..vad import (
     BLOCK_SAMPLES,
     Segment,
@@ -359,7 +360,8 @@ class SpeakerMixin(EngineBase):
         """
         self.finish_partial("speaker")
         text = self._recognized((text or "").strip(), "speaker")
-        extra = self._record("speaker", text, audio) if text else {}
+        extra = (self._record("speaker", text, audio, said_ago(self._speaker_rolling))
+                 if text else {})
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
         self.mention.finish(text, int(extra.get("meta", {}).get("line", 0) or 0))

@@ -276,8 +276,15 @@ def trim_silence(
     中间不做任何切割，避免把一句话拆散。
     """
     x = np.asarray(pcm, dtype=np.float32).reshape(-1)
+    start, end = voiced_span(vad, x, start_threshold, pad_ms)
+    return x[start:end]
+
+
+def voiced_span(vad: Vad, x: np.ndarray, start_threshold: float = 0.5,
+                pad_ms: int = 120) -> tuple[int, int]:
+    """有人声的那一段从第几个采样点到第几个（两头留一点白）；听不出人声就是整段。"""
     if x.size < BLOCK_SAMPLES * 2:
-        return x
+        return 0, x.size
 
     vad.reset()
     probs: list[float] = []
@@ -286,10 +293,9 @@ def trim_silence(
 
     voiced = [i for i, p in enumerate(probs) if p >= start_threshold]
     if not voiced:
-        return x
+        return 0, x.size
 
     # 留白取整块：裁完以后每一块的内容不变，`SharedVad` 里还查得到
     pad = -(-int(pad_ms * SAMPLE_RATE / 1000) // BLOCK_SAMPLES) * BLOCK_SAMPLES
     start = max(0, voiced[0] * BLOCK_SAMPLES - pad)
-    end = min(x.size, (voiced[-1] + 1) * BLOCK_SAMPLES + pad)
-    return x[start:end]
+    return start, min(x.size, (voiced[-1] + 1) * BLOCK_SAMPLES + pad)

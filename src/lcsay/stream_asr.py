@@ -34,6 +34,7 @@ import unicodedata
 from collections.abc import Callable
 from dataclasses import dataclass
 from difflib import SequenceMatcher
+from typing import Any
 
 import numpy as np
 
@@ -59,6 +60,8 @@ LOST_GROWTH = 1.25
 RESCUE_TRIES = 3
 #: 切开时，后半句的开头和切开前的预览至少有这么长一段相同，才算认出来过（算法同上）
 SHARED_MIN_WEIGHT = 2.0
+#: 识别跟不上时排着队的声音再多，也不当成这么久以前说的
+SAID_AGO_MAX_S = 30.0
 #: 记最近这么多份识别结果各是什么语言：一句话切成几半、加上预览，也到不了这么多
 HEARD_KEEP = 24
 #: 比说话声低这么多就算安静
@@ -875,6 +878,14 @@ class RollingStreamASR:
     @property
     def hypothesis(self) -> str:
         return self._hyp
+
+
+def said_ago(rolling: Any) -> float:
+    """刚定稿的这一句是几秒前说完的：还没断句时又听进来了多少声音。量不出来（在线识别）是 0。"""
+    end, fed = getattr(rolling, "final_end", 0), getattr(rolling, "fed", 0)
+    if not isinstance(end, int) or not isinstance(fed, int) or not end:
+        return 0.0
+    return min(SAID_AGO_MAX_S, max(0, fed - end) / SAMPLE_RATE)
 
 
 def build_rolling(asr, **kw) -> RollingStreamASR:

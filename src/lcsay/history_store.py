@@ -706,6 +706,10 @@ class HistoryStore:
                   (relative, size, len(pcm) / RATE, line))
         return relative
 
+    def settle(self, line: int, lead: float, seconds: float) -> None:
+        """声音掐头去尾之后：真正开口的时刻往后挪 `lead` 秒，时长也改准。"""
+        self._run("UPDATE lines SET ts=ts+?, seconds=? WHERE id=?", (lead, seconds, line))
+
     def load_audio(self, line: int) -> np.ndarray | None:
         row = self.line(line)
         if row is None or not row["audio"]:

@@ -7,6 +7,7 @@ from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
+from ..stream_asr import said_ago
 from ._common import log, new_stream, rolling_config
 
 if TYPE_CHECKING:
@@ -103,7 +104,8 @@ class CaptionService:
             rolling = self._rolling
             stt_ms = float(getattr(rolling, "last_infer_ms", 0.0) or 0.0)
             self._engine.feed_sentence(text, stt_ms or None,
-                                       **self._engine._record("mic", text, audio))
+                                       **self._engine._record("mic", text, audio,
+                                                              said_ago(rolling)))
 
     def feed(self, pcm: np.ndarray) -> None:
         rolling = self._rolling

@@ -288,7 +288,7 @@ class MicMixin(EngineBase):
                           "infer_ms": round(result.infer_seconds * 1000)})
         sentences = split_for_translation(text)
         self._pending_stt_ms = result.infer_seconds * 1000 / max(1, len(sentences))
-        self._pending_record = self._record("mic", text, pcm)
+        self._pending_record = self._record("mic", text, pcm, result.infer_seconds)
         return sentences
 
     @_lifecycle

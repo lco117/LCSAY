@@ -23,7 +23,7 @@ from . import reidentify as relabel
 from . import speaker_models, speakers
 from .history_store import RATE, HistoryStore, history_dir, read_wav
 from .speakers import AssignResult, SpeakerBook, make_part
-from .vad import SileroVadModel, Vad, default_model_path, trim_silence
+from .vad import SileroVadModel, Vad, default_model_path, voiced_span
 from .voiceprint import STATUS_MULTI, WINDOW_MIN, VoiceModels
 from .vrchat_log import Room, VRChatRoster
 
@@ -183,20 +183,22 @@ class Journal:
             self._models_failed = self._warned_missing = False
 
     # ---------- 引擎入口 ----------
-    def line(self, channel: str, text: str, audio: np.ndarray | None = None) -> int | None:
-        """记一句。返回句号；记录关着或写不了返回 None。"""
+    def line(self, channel: str, text: str, audio: np.ndarray | None = None,
+             ago: float = 0.0) -> int | None:
+        """记一句。返回句号；记录关着或写不了返回 None。`ago`：这段声音是几秒前说完的。"""
         text = (text or "").strip()
         if not text or self._closing or not self._flag("history_enabled"):
             return None
         pcm = None if audio is None or not len(audio) else np.array(audio, dtype=np.float32)
         seconds = 0.0 if pcm is None else len(pcm) / RATE
+        began = time.time() - max(0.0, ago) - seconds
         try:
             with self._lock:
                 if not self._session:
                     self._session = self.store.new_session()
-                    self._started = time.time() - seconds
+                    self._started = began
             number = self.store.add_line(self._session, channel, text,
-                                         ts=time.time() - seconds, seconds=seconds)
+                                         ts=began, seconds=seconds)
             if not self._world_set and (world := self.roster.room().world):
                 self.store.set_world(self._session, world)
                 self._world_set = True
@@ -384,14 +386,17 @@ class Journal:
             time.sleep(0.01)
         return True
 
-    def _trim(self, pcm: np.ndarray) -> np.ndarray:
+    def _span(self, pcm: np.ndarray) -> tuple[int, int]:
+        """真正在说话的是哪一段。"""
         if self._vad is None:
             self._vad = self.make_vad()
-        trimmed = trim_silence(self._vad, pcm)
-        return trimmed if len(trimmed) >= RATE // 10 else pcm
+        start, stop = voiced_span(self._vad, pcm)
+        return (start, stop) if stop - start >= RATE // 10 else (0, len(pcm))
 
     def _audio(self, line: int, channel: str, pcm: np.ndarray) -> None:
-        pcm = self._trim(pcm)
+        start, stop = self._span(pcm)
+        pcm = pcm[start:stop]
+        self.store.settle(line, start / RATE, len(pcm) / RATE)
         keep = self._flag("saves_self_audio" if channel == "mic" else "saves_audio")
         if keep:
             self.store.save_audio(line, pcm)

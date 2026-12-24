@@ -39,7 +39,7 @@ def make(tmp_path, **kw):
                       transcribe=lambda x: "切出段", root=tmp_path / "history")
     fake = FakeModels()
     journal._models = fake
-    journal._trim = lambda pcm: pcm
+    journal._span = lambda pcm: (0, len(pcm))
     return journal, settings, events, fake
 
 
@@ -60,6 +60,29 @@ def test_audio_off_by_default_and_mic_never_identified(tmp_path):
     line = journal.line("mic", "我说的", speech())
     assert journal.wait_idle()
     assert journal.store.line(line)["audio"] == "" and fake.analysed == 0
+    journal.close()
+
+
+def test_a_line_is_dated_when_it_was_said(tmp_path, monkeypatch):
+    """等静音、识别用掉的时间不算进去，声音开头的空白也不算。"""
+    from types import SimpleNamespace
+
+    from lcsay import journal as module
+    from lcsay.stream_asr import SAID_AGO_MAX_S, said_ago
+
+    rolling = SimpleNamespace(final_end=10 * RATE, fed=int(11.5 * RATE))
+    assert said_ago(rolling) == 1.5
+    rolling.fed = 900 * RATE
+    assert said_ago(rolling) == SAID_AGO_MAX_S and said_ago(None) == 0.0 == said_ago(object())
+
+    journal, _settings, _events, _fake = make(tmp_path, history_audio=True)
+    monkeypatch.setattr(module.time, "time", lambda: 1000.0)
+    journal._span = lambda pcm: (RATE // 2, len(pcm) - RATE)
+    line = journal.line("speaker", "一", speech(), ago=1.5)
+    assert journal.wait_idle()
+    row = journal.store.line(line)
+    assert row["ts"] == pytest.approx(1000.0 - 1.5 - 3.0 + 0.5)
+    assert row["seconds"] == pytest.approx(1.5) == len(journal.store.load_audio(line)) / RATE
     journal.close()
 
 
