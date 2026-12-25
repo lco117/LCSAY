@@ -60,24 +60,26 @@ class PhotoBook:
 
     def __init__(self, root: Path) -> None:
         self.root = root
-        self._known: dict[Path, tuple[int, list[Photo]]] = {}
+        #: 文件夹 → 修改时间、照片（按时间排好）、各张的时刻（二分查找用）
+        self._known: dict[Path, tuple[int, list[Photo], list[float]]] = {}
 
-    def _folder(self, folder: Path) -> list[Photo]:
+    def _folder(self, folder: Path) -> tuple[list[Photo], list[float]]:
         try:
             changed = folder.stat().st_mtime_ns
         except OSError:                                 # 那个月没拍过
-            return []
+            return [], []
         cached = self._known.get(folder)
         if cached is not None and cached[0] == changed:
-            return cached[1]
+            return cached[1], cached[2]
         try:
             found = [p for p in map(read_name, folder.iterdir()) if p is not None]
         except OSError as exc:
             log.info("读不了照片文件夹：%s", exc)
-            return []
+            return [], []
         found.sort(key=lambda p: p.ts)
-        self._known[folder] = (changed, found)
-        return found
+        times = [p.ts for p in found]
+        self._known[folder] = (changed, found, times)
+        return found, times
 
     def between(self, start: float, stop: float) -> list[Photo]:
         """`start`～`stop` 之间拍的，按时间排好。"""
@@ -89,7 +91,6 @@ class PhotoBook:
             year, month = (year + 1, 1) if month == 12 else (year, month + 1)
         out: list[Photo] = []
         for folder in folders:
-            shots = self._folder(folder)
-            times = [p.ts for p in shots]
+            shots, times = self._folder(folder)
             out += shots[bisect_left(times, start):bisect_right(times, stop)]
         return sorted(out, key=lambda p: p.ts)

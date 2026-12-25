@@ -201,6 +201,7 @@ class SessionList(QWidget):
         self._loaded.connect(self._on_loaded)
         self.picking = False                        # 多选模式：点一下是勾选，不是打开
         self.picked: set[str] = set()
+        self._photos: dict[str, int] = {}       # 这一次画列表时，各场拍了几张照片
         self.columns = 0
         self._days: list[tuple[QGridLayout, list[ClickFrame]]] = []
         self.rows: list[list[QWidget]] = []         # 列表样式的各行单元格（含表头）
@@ -551,6 +552,7 @@ class SessionList(QWidget):
     def render_list(self, data: tuple | None = None, state: tuple | None = None) -> None:
         """`data`：后台查好的 (会话, 录音总量)，`state` 是查之前的样子；不给就当场查。"""
         self._drawn = None
+        self._photos = {}
         old, self._kept = self._kept, {}
         for grid, cards in self._days:          # 卡片先拿出来：没变的原样放回去，不重做
             for card in cards:
@@ -717,7 +719,9 @@ class SessionList(QWidget):
 
     def _shots(self, item: dict) -> list[str]:
         """这一场拍了几张 VRChat 照片；没拍就是空的。"""
-        photos = len(self.hub.photos_of(item))
+        photos = self._photos.get(item["id"])
+        if photos is None:                      # 要去看照片文件夹：一场只看一次
+            photos = self._photos[item["id"]] = len(self.hub.photos_of(item))
         return [tr("照片 {n}", n=photos)] if photos else []
 
     def _speakers(self, item: dict) -> list[Speaker]:
