@@ -294,6 +294,7 @@ of joins and leaves is off). With speaker identification on, a voice whose recen
 yourself are never changed. When the speaker's tag is out of view but someone behind them is lit up, a voice the app already knows is labeled by
 voice, not as the person behind; if the tag and the voice clearly disagree, no name is shown. Without speaker identification, or for the first few
 lines of an unfamiliar voice, it may still be unable to tell. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.
+People far away have name tags too small to read, and they are easily mistaken for the speaker, so tags shorter than 5.5% of the picture height are skipped by default. "Only name tags at least this tall" changes that (0 looks at tags of any size); adjust it if you changed the name tag size in VRChat.
 
 Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):
 

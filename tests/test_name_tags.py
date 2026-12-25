@@ -10,6 +10,7 @@ import pytest
 from lcsay import vision_name
 from lcsay.ocr import Box, OcrResult
 from lcsay.pin_model import Row
+from lcsay.settings import Settings
 from lcsay.ui.pin_window import PinFeed
 from lcsay.vision_name import (
     LitReader,
@@ -126,6 +127,35 @@ def test_only_lit_tags_are_read_and_a_known_tag_is_not_read_twice():
     now[0] += 60
     lit.read(reader, _frame((1110, 1, CYAN)))
     assert reader.reads == 2
+
+
+def test_a_tag_too_small_to_read_is_not_looked_at():
+    """`_frame` 里的牌子高 100，画面高 900：占 11%。"""
+    reader, least = _Reader("Alice"), [0.12]
+    lit = LitReader(lambda: 0.0, lambda: least[0])
+    frame = _frame((500, 0, CYAN))
+    assert lit.read(reader, frame) == [] and reader.reads == 0
+    assert (lit.rings, lit.small) == (0, 1)
+    least[0] = 0.10                                     # 设置改了马上算数
+    assert [tag.text for tag in lit.read(reader, frame)] == ["Alice"]
+    assert (lit.rings, lit.small) == (1, 0)
+
+
+def test_a_line_whose_lit_tags_are_all_far_away_says_so(caplog):
+    caplog.set_level(logging.INFO)
+    now = [0.0]
+    watch = NameWatch(lambda: _Reader("Alice"), lambda: ["Alice"], lambda _name, _data: None,
+                      lambda: _frame((800, 0, CYAN)), lambda: now[0], smallest=lambda: 0.2)
+    while now[0] < 1.0:
+        watch.hear(0.0)
+        for thread in threading.enumerate():
+            if thread.name == "name-tags":
+                thread.join(5)
+        now[0] += 0.064
+    watch.finish(7, "你好")
+    assert "没标：亮着的名牌都太小" in caplog.text
+    assert Settings().spatial_name_min_pct == 5.5
+    assert Settings.from_dict({"spatial_name_min_pct": 99}).spatial_name_min_pct == 20.0
 
 
 def test_another_tag_in_the_same_place_is_read_again():

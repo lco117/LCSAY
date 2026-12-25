@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import sqlite3
+
 import numpy as np
 import pytest
 
@@ -229,6 +231,37 @@ def test_session_world_is_the_one_with_most_lines(store):
 
 def test_history_database_uses_write_ahead_log(store):
     assert store._db.execute("PRAGMA journal_mode").fetchone()[0] == "wal"
+
+
+def test_line_numbers_are_claimed_before_they_are_written(store):
+    sid = store.new_session()
+    first = store.add_line(sid, "mic", "一")
+    held = store.claim_line()
+    imported = store.import_session({"started": 1000.0}, [
+        {"ts": 1000.0, "channel": "mic", "src": "导入"}], {})
+    (other,) = store.lines(imported)
+    assert held == first + 1 and other["id"] == first + 2       # 占着的号不会给别人
+    assert store.add_line(sid, "mic", "二", line=held) == held
+    outside = sqlite3.connect(store.path)                       # 另一个程序写了同一个库
+    outside.execute("INSERT INTO lines(id, session, ts, channel, src) VALUES(?,?,1,'mic','外')",
+                    (first + 3, sid))
+    outside.commit()
+    outside.close()
+    assert store.add_line(sid, "mic", "三") == first + 4
+    store.delete_session(sid)
+    store.close()
+    again = HistoryStore(store.root)
+    assert again.claim_line() == first + 5                      # 删掉的号也不再用
+    again.close()
+
+
+def test_reading_sees_what_this_thread_is_still_writing(store):
+    sid = store.new_session()
+    with store._lock, store._db:
+        store._db.execute("INSERT INTO people(name, number, library, created) VALUES('甲',1,0,1)")
+        assert [person["name"] for person in store.people()] == ["甲"]
+        assert store.sessions()[0]["id"] == sid
+    assert [person["name"] for person in store.people()] == ["甲"]
 
 
 def test_card_summary_follows_every_change(tmp_path):

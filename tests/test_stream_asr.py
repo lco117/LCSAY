@@ -8,6 +8,8 @@ import numpy as np
 from lcsay.stream_asr import (
     RollingConfig,
     RollingStreamASR,
+    ends_sentence,
+    inner_stops,
     likeness,
     longest_common_prefix,
     opening_gone,
@@ -636,3 +638,100 @@ def test_each_line_says_where_in_the_audio_it_ended():
     assert ends == [40 * 512]                           # 到切点为止，不是到现在
     rolling._finalize()
     assert ends == [40 * 512, 60 * 512]
+
+
+def test_a_stop_in_the_middle_is_not_a_decimal_point_or_an_abbreviation():
+    def heads(text):
+        return [text[:at] for at in inner_stops(text)]
+
+    assert heads("我去了。然后呢？好") == ["我去了。然后呢？", "我去了。"]
+    assert heads("Mr. Smith paid 3.5 dollars. Then he left") == ["Mr. Smith paid 3.5 dollars."]
+    assert heads("Well... I am not sure") == [] and heads("只有一句。") == []
+    assert ends_sentence("好的。") and ends_sentence("Really? ") and not ends_sentence("and then")
+    assert not ends_sentence("Hmm...")
+
+
+FIRST, SECOND = "我们先去吃晚饭然后再回来看电影。", "他说那家店特别好吃一定要去"
+
+
+def _speech(first, second):
+    """0.05 是第一句、0.08 是第二句，每 5 块认出一个字；停顿是 0.008。"""
+    def hear(pcm):
+        def said(text, loud):
+            count = int((abs(pcm - loud) < 0.001).sum()) // (5 * BLOCK)
+            return text if count >= len(text) - 1 else text[:count]
+        return said(first, 0.05) + said(second, 0.08)
+    return hear
+
+
+def _long(hear, *spans, long_s=3.0, max_window_s=30.0, judge=None):
+    rolling = RollingStreamASR(HeardAsr(hear), RollingConfig(
+        live=False, step_ms=100, min_decode_ms=100, max_window_s=max_window_s, long_s=long_s))
+    rolling.turn_end = judge
+    finals: list[tuple[str, int]] = []
+    rolling.on_final = lambda text: finals.append((text, rolling.final_audio.size // BLOCK))
+    _talk(rolling, *spans)
+    return finals, rolling
+
+
+def test_a_long_run_is_cut_where_a_sentence_ended():
+    finals, rolling = _long(_speech(FIRST, SECOND), (75, 0.05), (6, 0.008), (40, 0.08))
+    assert [text for text, _blocks in finals] == [FIRST]
+    assert 75 <= finals[0][1] <= 81                     # 切在两句之间的停顿里
+    # 后一句留在窗口里接着认
+    assert rolling.stop_cuts == 1
+    assert SECOND.startswith(rolling.hypothesis) and len(rolling.hypothesis) >= 6
+
+
+def test_a_run_that_is_not_long_or_whose_stop_is_unsure_is_left_alone():
+    spans = (75, 0.05), (6, 0.008), (40, 0.08)
+    assert _long(_speech(FIRST, SECOND), *spans, long_s=0.0)[0] == []       # 麦克风：不管
+    assert _long(_speech(FIRST, SECOND), *spans, long_s=20.0)[0] == []
+
+    def unsure(pcm):                                    # 单独认前半段时是另外的话：切不准
+        whole = _speech(FIRST, SECOND)(pcm)
+        return whole if (abs(pcm - 0.08) < 0.001).any() else "完全是别的意思听不明白"
+
+    finals, rolling = _long(unsure, *spans)
+    assert finals == [] and rolling.stop_cuts == 0
+    assert len(rolling._stops_tried) == 1               # 同一个句号不反复试
+
+
+def test_a_window_that_fills_up_without_a_stop_is_cut_at_a_comma():
+    comma = FIRST[:-1] + "，"
+    finals, _rolling = _long(_speech(comma, SECOND), (75, 0.05), (6, 0.008), (60, 0.08),
+                             max_window_s=4.0)
+    assert finals[0][0] == comma and 75 <= finals[0][1] <= 81
+
+
+def test_a_long_run_that_pauses_at_a_full_stop_does_not_wait_for_the_tone():
+    asked = []
+
+    def unfinished(pcm):
+        asked.append(pcm.size)
+        return 0.1
+
+    long = _speech(FIRST, "")
+    finals, rolling = _long(long, (110, 0.05), (12, 0.0), judge=unfinished)
+    assert [text for text, _blocks in finals] == [FIRST]
+    assert asked == [] and rolling.stop_ends == 1
+    # 还没说到句号、或者说得不久：照旧听语气
+    for hear, spans in ((_speech(FIRST[:-1], ""), (110, 0.05)), (long, (80, 0.05))):
+        finals, rolling = _long(hear, spans, (12, 0.0), judge=unfinished)
+        assert finals == [] and rolling.holds == 1
+
+
+def test_a_backlog_is_still_split_at_the_time_limit():
+    """识别卡住几十秒后声音一口气进来：不能全攒成一句。"""
+    rolling = RollingStreamASR(ScriptedAsr(["你好世界"]), RollingConfig(
+        step_ms=300, min_decode_ms=100, max_window_s=1.0))
+    sizes: list[int] = []
+    rolling.on_final = lambda _text: sizes.append(rolling.final_audio.size)
+    for _ in range(200):                                # 6.4 秒，一下子全放进去
+        rolling.feed(np.full(BLOCK, 0.05, dtype=np.float32))
+    rolling.start()
+    deadline = time.monotonic() + 5.0
+    while rolling._queued and time.monotonic() < deadline:
+        time.sleep(0.01)
+    rolling.stop()
+    assert len(sizes) >= 6 and max(sizes) <= 1.2 * 16000

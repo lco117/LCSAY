@@ -1,7 +1,8 @@
 """会话记录的后台服务：引擎把「一句定稿 + 它的音频」交过来，别的都在这里做。
 
-记一行文字是同步的（引擎马上要用句号把译文挂回来）；裁静音、写录音、认人、
-切多人句全在自己的工作线程里，和翻译链路并行，慢了也不拖住出字。
+文字按先后由写库线程写：引擎马上要用句号把译文挂回来，所以句号先占好，通常等它写完
+（几毫秒）再返回；硬盘忙、一次提交卡住时就不等了，不然识别跟着停。裁静音、写录音、认人、
+切多人句在另一个工作线程里，和翻译链路并行，慢了也不拖住出字。
 
 麦克风只记文字和录音，从不提声纹。
 """
@@ -33,6 +34,8 @@ MAX_BACKLOG = 20          # 认人排队超过这么多句就先只记录音
 PURGE_EVERY = 50          # 每写这么多条录音清理一次
 BACKUP_CHECK_S = 3600.0   # 一直开着时，隔这么久看一眼今天备份过没有
 CLOSE_WAIT_S = 1.5
+WRITE_WAIT_S = 0.25       # 识别线程最多等写库这么久
+SLOW_WRITE_S = 2.0        # 写一次超过这么久就记进日志
 KEEP_RECENT = 8           # 留最近这么多句的声音，等名牌的结果到了当声纹用
 GB = 1024 ** 3
 
@@ -60,6 +63,10 @@ class Journal:
         self.make_vad: Callable[[], Vad] = lambda: SileroVadModel(default_model_path())
         self._jobs: queue.Queue = queue.Queue()
         self._thread: threading.Thread | None = None
+        #: 要写进库里的，按先后做：(记日志用的名字, 做什么, 做完了放成没成功)
+        self._writes: queue.Queue = queue.Queue()
+        self._write_thread: threading.Thread | None = None
+        self._write_lock = threading.Lock()
         self._closing = False
         self._saved = 0
         self._backup_seen = time.monotonic()      # 上次看备份够不够新是什么时候（启动时会看）
@@ -83,6 +90,8 @@ class Journal:
 
     @property
     def store(self) -> HistoryStore:
+        if (store := self._store) is not None:  # 开着就不用等锁：加载声纹模型时要占一两秒
+            return store
         with self._lock:
             if self._store is None:
                 self._store = HistoryStore(self._root)
@@ -190,56 +199,102 @@ class Journal:
     # ---------- 引擎入口 ----------
     def line(self, channel: str, text: str, audio: np.ndarray | None = None,
              ago: float = 0.0) -> int | None:
-        """记一句。返回句号；记录关着或写不了返回 None。`ago`：这段声音是几秒前说完的。"""
+        """记一句。返回句号；记录关着或写不了返回 None。`ago`：这段声音是几秒前说完的。
+
+        硬盘忙的时候不等写完，句号照样给。"""
         text = (text or "").strip()
         if not text or self._closing or not self._flag("history_enabled"):
             return None
         pcm = None if audio is None or not len(audio) else np.array(audio, dtype=np.float32)
         seconds = 0.0 if pcm is None else len(pcm) / RATE
-        began = time.time() - max(0.0, ago) - seconds
+        began, room = time.time() - max(0.0, ago) - seconds, self.roster.room()
         try:
-            with self._lock:
-                if not self._session:
-                    self._session = self.store.new_session()
-                    self._started = began
-            number = self.store.add_line(self._session, channel, text,
-                                         ts=began, seconds=seconds)
-            if not self._world_set and (world := self.roster.room().world):
-                self.store.set_world(self._session, world)
-                self._world_set = True
-            self._record_world(self.roster.room())
+            number = self.store.claim_line()
         except Exception as exc:  # noqa: BLE001 - 记录失败不能影响出字
             log.warning("写会话记录失败：%s", exc)
             return None
-        if pcm is not None:                   # 没音频的句子等译文回来时再通知界面
-            self._submit(("audio", number, channel, pcm))
-        if time.monotonic() - self._backup_seen >= BACKUP_CHECK_S:
-            self._backup_seen = time.monotonic()
-            self._submit(("backup", False))
-        return number
+        if self._writes.qsize() > MAX_BACKLOG:
+            pcm = None                        # 硬盘一直没反应：声音不攒在内存里，文字照记
+
+        def save() -> None:
+            nonlocal number
+            if not self._session:
+                self._started = began
+                self._session = self.store.new_session()
+            number = self.store.add_line(self._session, channel, text, ts=began, seconds=seconds,
+                                         line=number)
+            if pcm is not None:               # 没音频的句子等译文回来时再通知界面
+                self._submit(("audio", number, channel, pcm))
+            if not self._world_set and room.world:
+                self.store.set_world(self._session, room.world)
+                self._world_set = True
+            self._record_world(room)
+            if time.monotonic() - self._backup_seen >= BACKUP_CHECK_S:
+                self._backup_seen = time.monotonic()
+                self._submit(("backup", False))
+
+        return None if self._write("写会话记录", save) is False else number
+
+    # ---------- 写库 ----------
+    def _write(self, what: str, job: Callable[[], object]) -> bool | None:
+        """交给写库线程按先后做。返回成没成功；还没做完是 None。
+
+        硬盘忙的时候一次提交能卡几十秒，所以最多等一小会儿；前面还排着没写完的就不等。"""
+        done: queue.SimpleQueue[bool] = queue.SimpleQueue()
+        with self._write_lock:
+            if self._closing:
+                return False
+            if self._write_thread is None:
+                self._write_thread = threading.Thread(target=self._writer, name="journal-write",
+                                                      daemon=True)
+                self._write_thread.start()
+            behind = self._writes.unfinished_tasks > 0
+            self._writes.put((what, job, done))
+        try:
+            return done.get(block=not behind, timeout=WRITE_WAIT_S)
+        except queue.Empty:
+            return None
+
+    def _writer(self) -> None:
+        while (item := self._writes.get()) is not None:
+            what, job, done = item
+            began, ok = time.monotonic(), False
+            try:
+                job()
+                ok = True
+            except Exception as exc:  # noqa: BLE001
+                log.warning("%s失败：%s", what, exc)
+            took = time.monotonic() - began
+            if took >= SLOW_WRITE_S:
+                log.warning("%s用了 %.1f 秒，多半是硬盘忙：这段时间的记录晚一点补上，字幕不受影响",
+                            what, took)
+            self._writes.task_done()            # 先销账再放行：等着的人接着交的下一件不算排队
+            done.put(ok)
+        self._writes.task_done()
 
     # ---------- VRChat 房间 ----------
     def _record_world(self, room: Room) -> bool:
-        """换了房间就记一笔；同一次进房只更新「本来就在几人」。返回有没有写库。"""
-        with self._lock:
-            if not self._session or not room.arrived_at or not room.world:
-                return False
-            visit = (room.world, room.arrived_at)
-            if visit != self._visit:
-                self._visit, self._present = visit, room.present
-                self._visit_row = self.store.add_event(
-                    self._session, "world", room.world,
-                    max(room.arrived_at, self._started), room.present)
-                self._members = ()
-                self._record_members(room)
-                return True
-            changed = False
-            if room.present != self._present:
-                self._present = room.present
-                self.store.set_event_count(self._visit_row, room.present)
-                self._members = ()          # 刚进房那几秒人还在冒出来：名单跟着重写
-                changed = True
-            return self._record_members(room) or changed
+        """换了房间就记一笔；同一次进房只更新「本来就在几人」。返回有没有写库。
+
+        只在写库线程里调。"""
+        if not self._session or not room.arrived_at or not room.world:
+            return False
+        visit = (room.world, room.arrived_at)
+        if visit != self._visit:
+            self._visit, self._present = visit, room.present
+            self._visit_row = self.store.add_event(
+                self._session, "world", room.world,
+                max(room.arrived_at, self._started), room.present)
+            self._members = ()
+            self._record_members(room)
+            return True
+        changed = False
+        if room.present != self._present:
+            self._present = room.present
+            self.store.set_event_count(self._visit_row, room.present)
+            self._members = ()              # 刚进房那几秒人还在冒出来：名单跟着重写
+            changed = True
+        return self._record_members(room) or changed
 
     def _record_members(self, room: Room) -> bool:
         """开了「记进会话历史」才存名字；进房后才打开开关的，补上当时房间里的人。"""
@@ -254,6 +309,9 @@ class Journal:
         self._tell_room(room, events)
         if self._closing or not self._session or not self._flag("history_enabled"):
             return
+        self._write("记录房间变化", lambda: self._save_room(room, events))
+
+    def _save_room(self, room: Room, events: list) -> None:
         changed = self._record_world(room)
         if self._flag("vrchat_events_enabled"):
             for ts, kind, name in events:
@@ -273,19 +331,19 @@ class Journal:
         self._emit("vrc_room", {"world": world, "players": seen[1], "events": events})
 
     def translated(self, line: int, dst: str) -> None:
-        try:
+        def save() -> None:
             self.store.add_translation(int(line), dst)
-        except Exception as exc:  # noqa: BLE001
-            log.warning("回填译文失败：%s", exc)
-            return
-        self._changed()
+            self._changed()
+
+        self._write("回填译文", save)
 
     def tag(self, line: int, name: str, seen: bool, lit: Mapping[str, float] | None = None) -> None:
         """看名牌认出这句是谁说的：记进历史，和声纹合在一起。不让记别人名字时不存。
 
         `name` 空着 = 名牌拿不准；`lit`：方向对得上、牌子亮着的人，合着声纹可能就认得出。"""
         if line and self._flag("history_enabled") and self._flag("vrchat_events_enabled"):
-            self._submit(("tag", line, name, seen, dict(lit or {})))    # 排在这一句的声纹后面
+            job = ("tag", line, name, seen, dict(lit or {}))
+            self._write("记名牌", lambda: self._submit(job))     # 排在这一句的文字和声纹后面
 
     def _tag(self, line: int, name: str, seen: bool, lit: dict[str, float]) -> None:
         audio, vec = self._recent.get(line, (None, None)) if self._flag("saves_voices") else (
@@ -402,7 +460,7 @@ class Journal:
 
     def wait_idle(self, timeout: float = 10.0) -> bool:
         deadline = time.monotonic() + timeout
-        while self._jobs.unfinished_tasks:
+        while self._writes.unfinished_tasks or self._jobs.unfinished_tasks:
             if time.monotonic() > deadline:
                 return False
             time.sleep(0.01)
@@ -515,17 +573,20 @@ class Journal:
                 "also": [{"name": p["name"], "number": p["number"]} for p in people[1:]]})
 
     def close(self) -> None:
-        with self._lock:
+        with self._lock, self._write_lock:
             if self._closing:
                 return
             self._closing = True
-            thread = self._thread
         self.roster.stop()
-        if thread is not None and thread.is_alive():
-            self._jobs.put(None)
+        running = [(thread, jobs) for thread, jobs in (
+            (self._write_thread, self._writes), (self._thread, self._jobs))
+            if thread is not None and thread.is_alive()]
+        for _thread, jobs in running:
+            jobs.put(None)
+        for thread, _jobs in running:
             thread.join(timeout=CLOSE_WAIT_S)
         with self._lock:
-            # 线程还卡在一次推理里时不关库：让进程退出去收
-            if self._store is not None and (thread is None or not thread.is_alive()):
+            # 线程还卡在一次推理或写库里时不关库：让进程退出去收
+            if self._store is not None and not any(t.is_alive() for t, _jobs in running):
                 self._store.close()
                 self._store = None

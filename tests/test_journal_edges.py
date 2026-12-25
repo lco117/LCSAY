@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import threading
 from types import SimpleNamespace
 
 import numpy as np
@@ -89,6 +90,47 @@ def test_errors_never_reach_the_caller(tmp_path, monkeypatch):
     made.close()
     made.line("mic", "关了")
     made._submit(("purge",))
+
+
+def test_a_stuck_disk_does_not_hold_up_recognition_or_reading(tmp_path, monkeypatch, caplog):
+    """一次提交卡住时：句号照给、界面照样读得到；放开之后按先后补上，译文和名字不挂错句。"""
+    made, _settings, _events = make(tmp_path, monkeypatch, vrchat_events_enabled=True)
+    monkeypatch.setattr(journal_mod, "WRITE_WAIT_S", 0.05)
+    monkeypatch.setattr(journal_mod, "SLOW_WRITE_S", 0.0)
+    made._span = lambda pcm: (0, len(pcm))
+    first = made.line("mic", "先说的")
+    assert made.wait_idle()
+    store, stuck, free = made.store, threading.Event(), threading.Event()
+    real = store._run
+
+    def run(sql, args=()):
+        with store._lock:                               # 提交时一直占着写库的锁
+            if sql.startswith("INSERT INTO lines") and not free.is_set():
+                stuck.set()
+                assert free.wait(20)
+            return real(sql, args)
+
+    monkeypatch.setattr(store, "_run", run)
+    before = store.revision
+    second = made.line("speaker", "卡住的", np.zeros(16000, np.float32))
+    assert stuck.wait(5)
+    third = made.line("speaker", "后面的")
+    made.translated(second, "stuck")
+    made.tag(second, "甲", True)
+    assert (second, third) == (first + 1, first + 2)
+    assert [row["src"] for row in store.lines(made.session)] == ["先说的"]
+    assert store.people() == [] and store.revision == before
+    assert store.sessions()[0]["sample"] == ["先说的"]           # 卡片汇总也不等
+    assert not made.wait_idle(0.05)
+    free.set()
+    assert made.wait_idle()
+    rows = {row["id"]: row for row in store.lines(made.session)}
+    assert [rows[n]["src"] for n in (first, second, third)] == ["先说的", "卡住的", "后面的"]
+    assert rows[second]["dst"] == "stuck" and rows[third]["dst"] == ""
+    assert store.person(rows[second]["person"])["name"] == "甲" and not rows[third]["person"]
+    assert store.revision != before and store.sessions()[0]["lines"] == 3
+    assert "多半是硬盘忙" in caplog.text and "卡住的" not in caplog.text
+    made.close()
 
 
 def test_backfill_and_split_skips(tmp_path, monkeypatch):
