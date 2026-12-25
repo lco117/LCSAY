@@ -55,6 +55,17 @@ def test_backs_up_once_a_day(tmp_path):
     assert not list(tmp_path.glob("*.part"))
 
 
+def test_deleted_words_do_not_stay_in_the_backup(tmp_path):
+    store, _sid = fill(tmp_path, 3)
+    gone = store.new_session()
+    for _ in range(200):
+        store.add_line(gone, "mic", "SECRETWORD" * 20)
+    store.delete_session(gone)
+    assert back_up(store.path)
+    store.close()
+    assert b"SECRETWORD" not in (tmp_path / BACKUP).read_bytes()
+
+
 def test_restores_the_backup_when_the_file_is_ruined(tmp_path):
     store, _sid = fill(tmp_path, 20)
     back_up(store.path)

@@ -70,8 +70,10 @@ def back_up(path: Path, now: float | None = None, force: bool = False) -> bool:
                 log.warning("会话历史库自检没通过（%s），下次启动时从备份恢复", state[:200])
                 return False
             part.unlink(missing_ok=True)
-            with closing(sqlite3.connect(str(part))) as copy:
-                source.backup(copy)
+            # 只写现有的内容；`Connection.backup` 会把删掉的话还占着的空页也抄过去
+            source.execute("VACUUM INTO ?", (str(part),))
+        with open(part, "r+b") as file:                     # 真写到盘上了，再去换掉旧的那份
+            os.fsync(file.fileno())
         harden(part, force=True)
         os.replace(part, target)
         return True
