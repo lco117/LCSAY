@@ -173,6 +173,9 @@ def test_speaker_sentences_are_not_cut_too_short_for_paid_uploads():
     assert api.stream(config, channel="speaker").cfg.min_silence_ms == 900.0
     ali = cloud_asr.build("aliqwen", lambda: s, lambda _c: "zh", Server(QwenWs))
     config.min_silence_ms = 200.0
+    for own in ("http://127.0.0.1:8000/v1", "http://192.168.1.5:8000/v1"):      # 自己搭的不收费
+        s.asr_api_url = own
+        assert api.stream(config, channel="speaker").cfg.min_silence_ms == 200.0
     assert ali.stream(config, channel="speaker").cfg.min_silence_ms == 200.0
 
 

@@ -552,7 +552,9 @@ class ApiASR(CloudASR):
         return code if len(code) == 2 else ""
 
     def stream(self, config=None, vad=None, channel: str = "mic") -> EdgeStream:
-        if channel == "speaker" and config is not None:
+        base = str(self._settings().asr_api_url or "").strip()
+        own = _is_loopback(base) or _is_lan(base)       # 自己搭的不收费：照设置来，别白白等
+        if channel == "speaker" and config is not None and not own:
             config = replace(config, min_silence_ms=max(config.min_silence_ms,
                                                         UPLOAD_SPEAKER_SILENCE_MS))
         return super().stream(config, vad, channel)
