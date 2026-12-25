@@ -257,7 +257,7 @@ def test_rolling_config_follows_shared_settings():
 def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
     """两条通道的滚动解码参数是同一份：同一句话在两个窗口里出字一样快。
     只有定稿静音各用各的（扬声器用「句界静音」，游戏语音的停顿习惯和人说话不同），
-    找回被盖掉的话只在扬声器这边做，短句不听语气只在麦克风这边。"""
+    找回被盖掉的话、说得太长在句号处断开只在扬声器这边做，短句不听语气只在麦克风这边。"""
     settings = Settings()
     settings.live_caption = True
     settings.caption_window_s = 9.0
@@ -272,6 +272,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
         assert engine._speaker_rolling.cfg.min_silence_ms == settings.speaker_vad_silence_ms
         expected.min_silence_ms = float(settings.speaker_vad_silence_ms)
         expected.rescue_lost = True             # 几个人抢话只在这一路有
+        expected.long_s = 4.5                   # 窗口上限 9 秒的一半：说得太长时在句号处断
         assert engine._speaker_rolling.cfg == expected
         caption = CaptionService(engine)
         caption.begin(deliver=False)
@@ -279,6 +280,7 @@ def test_speaker_and_mic_build_identical_caption_config(monkeypatch):
             assert caption._rolling is not None
             assert caption._rolling.cfg.min_silence_ms == 500
             expected.min_silence_ms, expected.rescue_lost = 500.0, False
+            expected.long_s = 0.0               # 自己说话不按句号断
             expected.hold_from_ms = 1000.0      # 听语气断句：短句听不准，麦克风这边不问
             assert caption._rolling.cfg == expected
         finally:
