@@ -5,6 +5,7 @@ from __future__ import annotations
 import copy
 import threading
 import time
+from collections.abc import Callable
 from typing import Any
 
 from .. import rules
@@ -30,13 +31,16 @@ class ChatboxMixin(EngineBase):
                       channel: str = "mic", src: str | None = None,
                       token: object = None, line: int | None = None,
                       page: int = 1, pages: int = 1,
-                      sources: tuple[str, ...] = ()) -> Any:
+                      sources: tuple[str, ...] = (),
+                      late: Callable[[], tuple[str, tuple[str, ...]]] | None = None) -> Any:
         """发一条 chatbox，并把**实际发出去的报文**以 dict 交回去。
 
         返回的就是 VRChat 侧看到的那一包：地址 `/chatbox/input`，参数
         `[文本, 立即发送, 提示音]`。文本可能已被截到 144 字上限，所以记的是
         发送后的结果，不是调用时想发的内容 —— 界面上「chatbox」那一列要的是
         前者。OSC 关着 / 发送失败时返回 None。
+
+        `late`：等够停留时间、马上要发时再问一次发什么（翻页的最后一页可能又接上了一句）。
         """
         s = self.settings()
         if channel != "mic":
@@ -74,6 +78,8 @@ class ChatboxMixin(EngineBase):
         sender.wait_turn(min_interval)
         if self._edit is not None and self._edit.active:
             return HELD
+        if late is not None:
+            text, sources = late()
         sent = sender.send(text)
         self._chat_busy()
         self.stats.record_osc()
