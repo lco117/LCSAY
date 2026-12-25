@@ -39,10 +39,11 @@ EXPLAIN = (
     "不讲语法，不写读音，拿不准的不写。")
 
 SUMMARY = (
-    "Summarize the chat log below in {lang}. Write {count} bullet points, one per line, starting "
-    "with '- '. Merge related lines; do not translate line by line. Cover what was talked about, "
-    "any plans made (who, when, where), and names or things worth remembering. Only use what is "
-    "in the log. 'Me' is the user; P1, P2 are other people.")
+    "Below is a chat log. Each line starts with the speaker's label: Me, P1, P2… Write a report "
+    "about it in {lang}: {count} bullet points, one per line, starting with '- '. The subject of "
+    "every sentence must be a label (for example: 'P1 …', 'Me …'). Merge related lines; do not "
+    "translate line by line. Cover what was talked about, plans made (who, when, where), and "
+    "names or things worth remembering. Only use what is in the log.")
 
 
 class CannotAsk(TranslatorError):
