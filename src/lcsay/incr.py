@@ -149,7 +149,8 @@ class IncrementalTranslator:
         self._bubble: list[tuple[str, str]] = []
         self._bubble_text = ""
         self._bubble_at = 0.0
-        self._bubble_tail = False             # 屏幕上是翻页的最后一页：放得下就接，不看并条上限
+        #: 气泡开头那截是上一句翻页剩下的，占这么多字；并条的字数和句数都不算它
+        self._bubble_lead = 0
         #: 手动修正气泡期间扣住麦克风道
         self._held = threading.Event()
         #: 各声道刚翻过的几句，翻下一句时带上（按键说话一句一个会话，所以不随 begin() 清空）
@@ -872,7 +873,7 @@ class IncrementalTranslator:
             return 0
         stop = self._stop
         pairs = [(dst, src) for dst, src, *_ in originals]
-        prefix = self._bubble_prefix(cfg, pairs, max_n)
+        prefix, lead = self._bubble_prefix(cfg, pairs, max_n)
         # 里面混着没翻出来的原文时不注音：那不是目标语言
         raw = any(meta.get("untranslated") for _d, _s, meta, *_ in originals)
         pinyin = None if raw else romanize.for_channel(cfg, "mic")
@@ -883,19 +884,20 @@ class IncrementalTranslator:
                                   romanize=pinyin, source_first=source_first,
                                   source_romanize=spoken)
 
-        if prefix and self._bubble_tail:
+        def plain_of(items: list[tuple[str, str]]) -> str:
+            return sep.join(format_pair(t, s, show_source, source_first=source_first)
+                            for t, s in items)
+
+        if lead and len(prefix) == 1:
             # 上一句翻页剩下的半页：第一句接得上就接，后面的重新装页
             grew = len(pack([*prefix, pairs[0]])) == 1
             display = [*prefix, *pairs] if grew else pairs
         else:
             display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
-                                         separator=sep, max_pairs=max_n, romanize=pinyin,
-                                         source_first=source_first, source_romanize=spoken)
+                                         separator=sep, max_pairs=max_n + bool(lead),
+                                         romanize=pinyin, source_first=source_first,
+                                         source_romanize=spoken)
         messages = pack(display)
-        # 「短句并条」按说了多少话算，拼音那一行不占这个额度
-        plain = (sep.join(format_pair(t, s, show_source, source_first=source_first)
-                          for t, s in display)
-                 if pinyin or spoken else None)
         max_pages = int(getattr(cfg, "page_max", 10) or 0)
         if max_pages > 0:
             capped = cap_pages(messages, max_pages, limit)
@@ -908,10 +910,28 @@ class IncrementalTranslator:
                      len(messages), " / ".join(str(len(m.text)) for m in messages))
         self._count_pages(len(messages))
         tail = self._tail_pairs(messages, pack)
+        if len(messages) > 1:                    # 最后一页开头是不是半句
+            lead = len(plain_of(tail[:1])) + len(sep) if tail and tail[0] not in display else 0
+        elif not grew:
+            lead = 0
+        below = int(getattr(cfg, "merge_below_chars", 50) or 0)
+
+        def has_room(items: list[tuple[str, str]]) -> bool:
+            return (max_n > 1 and len(items) - bool(lead) < max_n
+                    and len(plain_of(items)) - lead < below)
+
+        def note(extra: list[tuple] | None = None) -> None:
+            shown = tail if len(messages) > 1 else display
+            if extra:
+                shown = [*tail, *((d, s) for d, s, *_ in extra)]
+            # 「短句并条」按说了多少话算，拼音那一行不占这个额度
+            text = plain_of(shown) if pinyin or spoken else messages[-1].text
+            self._note_bubble(shown, text, lead)
+
         if self.send is None:
             for msg in messages:
                 log.info("不发送（已关闭 OSC）[%d 字符]", len(msg.text))
-            self._note_bubble(messages, display, plain, tail)
+            note()
             return len(prefix) if grew else 0
 
         floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
@@ -922,8 +942,8 @@ class IncrementalTranslator:
 
         def top_up() -> tuple[str, tuple[str, ...]]:
             """最后一页停够时间、马上要发了：排队的下一句放得下就一起放进这一页。"""
-            if tail and int(getattr(cfg, "merge_below_chars", 50) or 0) > 0 and max_n > 1:
-                joined.extend(self._take_fitting(stop, tail, max_n, pack))
+            if tail:
+                joined.extend(self._take_fitting(stop, tail, has_room, pack))
             if not joined:
                 return messages[-1].text, sources
             messages[-1] = pack([*tail, *((d, s) for d, s, *_ in joined)])[0]
@@ -960,9 +980,7 @@ class IncrementalTranslator:
                 meta["chatbox"] = sent_items[-1:]
         if joined:
             originals.extend(joined)
-            self._note_bubble(messages[-1:], [*tail, *((d, s) for d, s, *_ in joined)])
-        else:
-            self._note_bubble(messages, display, plain, tail)
+        note(joined)
         return len(prefix) if grew else 0
 
     @staticmethod
@@ -977,13 +995,13 @@ class IncrementalTranslator:
                 return pairs
         return []
 
-    def _take_fitting(self, stop: threading.Event, tail: list[tuple[str, str]], max_n: int,
+    def _take_fitting(self, stop: threading.Event, tail: list[tuple[str, str]], has_room,
                       pack) -> list[tuple]:
         """取走排在后面、已经翻好、和 `tail` 放得进同一页的句子。取走的要由调用方记账。"""
         taken: list[tuple] = []
         with self._cv:
             ready = self._results["mic"]
-            while stop is self._stop and len(tail) + len(taken) <= max_n:
+            while stop is self._stop and has_room([*tail, *((d, s) for d, s, *_ in taken)]):
                 item = ready.get(self._lane_next["mic"])
                 # 翻译失败、规则说不发的留给发布线程处理
                 if not item or not item[0] or item[2].get("untranslated"):
@@ -1030,42 +1048,34 @@ class IncrementalTranslator:
 
         三道闸：上一条字数够长了不再接、隔太久不再接（怕粘不相干的话）、
         句数超上限不再接（`batch_sentences` 就是「同时显示几句」）。
-        上一条是翻页剩下的最后一页时不看字数，放得下就接。
+        气泡开头是上一句翻页剩下的半句时，那几个字和那半句都不算数：除了能放的字少一点，
+        和没翻过页的气泡一样。返回 (上一条的句子, 开头那半句占的字数)。
         """
         below = int(getattr(cfg, "merge_below_chars", 50) or 0)
         if below <= 0:
-            return []
+            return [], 0
         max_age = 20.0
         with self._lock:
             bubble = list(self._bubble)
             text = self._bubble_text
             at = self._bubble_at
-            tail = self._bubble_tail
-        if not bubble or not text:
-            return []
-        if len(text) >= below and not tail:
-            return []
+            lead = self._bubble_lead
+        if not bubble or not text or max_n <= 1:
+            return [], 0
+        if len(text) - lead >= below:
+            return [], 0
         if max_age > 0 and (time.time() - at) > max_age:
-            return []
-        if tail:                              # 剩下的半句不占「最多几句」的名额
-            return bubble if max_n > 1 and len(bubble) - 1 + len(pairs) <= max_n else []
-        if len(bubble) + len(pairs) > max_n:
-            return []
-        return bubble
+            return [], 0
+        if len(bubble) - bool(lead) + len(pairs) > max_n:
+            return [], 0
+        return bubble, lead
 
-    def _note_bubble(self, messages, display: list[tuple[str, str]],
-                     plain: str | None = None,
-                     tail: list[tuple[str, str]] | None = None) -> None:
-        """记下屏幕上现在这条是什么，下一次才知道能不能往上接。"""
+    def _note_bubble(self, shown: list[tuple[str, str]], text: str, lead: int = 0) -> None:
+        """记下屏幕上现在这条是什么（翻页时是最后一页），下一次才知道能不能往上接。"""
         with self._lock:
-            if len(messages) == 1:
-                self._bubble = list(display)
-                self._bubble_text = messages[0].text if plain is None else plain
-            else:
-                # 翻页了：屏幕上是最后一页，下一句接在这一页后面（只接这一页，不带前面的）
-                self._bubble = list(tail or [])
-                self._bubble_text = messages[-1].text if tail else ""
-            self._bubble_tail = len(messages) > 1 and bool(tail)
+            self._bubble = list(shown)
+            self._bubble_text = text if shown else ""
+            self._bubble_lead = lead
             self._bubble_at = time.time()
 
     @staticmethod

@@ -597,6 +597,12 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
         current = Message(text="")
         current_pairs = []
 
+    def reopen() -> None:
+        """长句翻到最后一页还有空：下一句接着往这一页里放，和没翻过页的气泡一样。"""
+        nonlocal current, current_pairs
+        last = messages.pop()
+        current, current_pairs = Message(text=last.text), list(last.pairs)
+
     for translated, source in pairs:
         translated = (translated or "").strip()
         source = (source or "").strip()
@@ -620,6 +626,7 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
                 for page, _ in _split_lines(whole.split(NL), limit):
                     messages.append(Message(text=strip_tail_period(page),
                                             pairs=[(translated, source)]))
+                reopen()
                 continue
 
         # 单条本身就超长：按片对齐切开，每片各带自己的原文
@@ -635,6 +642,7 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             for t, s in aligned:
                 text = fmt(t, s)[:limit]
                 messages.append(Message(text=strip_tail_period(text), pairs=[(t, s)]))
+            reopen()
             continue
 
         candidate_text = fmt(translated, source)

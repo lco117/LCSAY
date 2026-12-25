@@ -79,3 +79,25 @@ def test_waiting_sentence_goes_out_with_the_last_page(incr_settings):
     assert [s for s, _m in published] == ["长", "短", "尾"]
     assert published[1][1]["chatbox"][0]["args"][0] == sent[1]
     assert result["pending"] == 0 and incr.unsent() == 0
+
+
+def test_page_keeps_growing_like_a_normal_bubble(incr_settings):
+    """剩下的半句不占并条的字数和句数：后面能接的句子和没翻过页时一样多。"""
+    incr_settings.merge_below_chars = 30
+    incr_settings.batch_sentences = 3
+    incr, sent, _published = build(incr_settings, {})
+    incr._emit_pairs([(LONG, "长", {}, "mic")])
+    tail = sent[-1]
+    assert len(tail) > 30
+    for text in ("one", "two", "three", "four"):
+        incr._emit_pairs([(text, text, {}, "mic")])
+    assert sent[2:] == [f"{tail}\none", f"{tail}\none\ntwo", f"{tail}\none\ntwo\nthree", "four"]
+
+
+def test_long_and_short_sentence_in_one_batch(incr_settings):
+    incr, sent, _published = build(incr_settings, {})
+    incr._emit_pairs([(LONG, "长", {}, "mic"), ("short one", "短", {}, "mic")])
+    assert len(sent) == 2
+    assert sent[1].endswith("end\nshort one")
+    incr._emit_pairs([("bye", "尾", {}, "mic")])
+    assert sent[2] == f"{sent[1]}\nbye"
