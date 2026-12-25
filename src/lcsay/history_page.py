@@ -41,8 +41,13 @@ class Place:
 
 @dataclass(frozen=True)
 class Shot:
+    """我拍的照片：像我发的一条消息那样靠右。"""
+
     ts: float
     path: Path
+    who: str = ""
+    letter: str = ""
+    color: str = "#888888"
 
 
 Item = Said | Place | Shot
@@ -94,9 +99,8 @@ input:focus-visible,select:focus-visible,.shot:focus-visible{outline:2px solid #
 .t{color:var(--dim);font-size:13.5px;margin-top:1px}
 .only-src .two .t,.only-dst .two .s{display:none}
 .only-dst .two .t{color:inherit;font-size:inherit;margin:0}
-.shot{display:block;width:100%;margin:16px 0;padding:0;border:0;background:none;cursor:zoom-in}
-.shot img{display:block;width:100%;height:auto;max-height:60vh;object-fit:contain;border-radius:12px}
-.shot span{display:block;margin-top:4px;color:var(--dim);font-size:12px}
+.shot{display:block;max-width:100%;margin:0;padding:0;border:0;background:none;cursor:zoom-in}
+.shot img{display:block;max-width:100%;height:auto;max-height:46vh;border-radius:12px}
 #big{border:0;padding:0;background:none;max-width:98vw;max-height:98vh;cursor:zoom-out}
 #big::backdrop{background:rgba(0,0,0,.86)}
 #big img{display:block;max-width:98vw;max-height:98vh}
@@ -109,7 +113,7 @@ mark{background:var(--hit);color:inherit;border-radius:3px}
 _SCRIPT = """
 const at=id=>document.getElementById(id),
 box=at('q'),show=at('v'),count=at('n'),big=at('big'),main=document.querySelector('main'),
-rows=[...document.querySelectorAll('.m')],rest=[...document.querySelectorAll('.at,.shot')],
+rows=[...document.querySelectorAll('.m:not(.pic)')],rest=[...document.querySelectorAll('.at,.pic')],
 keep=new Map();
 function paint(el,q){
   if(!keep.has(el))keep.set(el,el.textContent);
@@ -156,6 +160,10 @@ def _clock(ts: float, form: str = "%H:%M") -> str:
     return time.strftime(form, time.localtime(ts))
 
 
+def _whose(item: Said | Shot) -> tuple[bool, str, str]:
+    return isinstance(item, Shot) or item.mine, item.who, item.color
+
+
 def _said(item: Said, top: bool) -> str:
     dst = "" if item.dst == item.src else item.dst
     kinds = ["m", *(["top"] if top else []), *(["me"] if item.mine else []),
@@ -170,11 +178,15 @@ def _said(item: Said, top: bool) -> str:
             f'<div class="b">{text}</div></div></div>\n')
 
 
-def _shot(item: Shot, jpeg: bytes) -> str:
+def _shot(item: Shot, jpeg: bytes, top: bool) -> str:
     when = _clock(item.ts, "%H:%M:%S")
+    head = " · ".join(part for part in (item.who, _clock(item.ts)) if part)
     data = base64.b64encode(jpeg).decode("ascii")
-    return (f'<button class="shot" type="button"><img loading="lazy" decoding="async" '
-            f'alt="{when}" src="data:image/jpeg;base64,{data}"><span>{when}</span></button>\n')
+    return (f'<div class="m{" top" if top else ""} me pic" title="{when}">'
+            f'<div class="f" style="--c:{escape(item.color)}" aria-hidden="true">'
+            f'{escape(item.letter)}</div><div class="w"><div class="h">{escape(head)}</div>'
+            f'<button class="shot" type="button"><img loading="lazy" decoding="async" '
+            f'alt="{when}" src="data:image/jpeg;base64,{data}"></button></div></div>\n')
 
 
 def write_page(path: str | os.PathLike[str], *, lang: str, title: str, sub: str,
@@ -210,24 +222,25 @@ def write_page(path: str | os.PathLike[str], *, lang: str, title: str, sub: str,
                 f'aria-label="{escape(words.search)}"><span id="n" role="status" '
                 f'data-none="{escape(words.none)}"></span>'
                 f'<select id="v">{options}</select></div></div></header>\n<main class="in">\n')
-            before: Said | None = None
+            before: Said | Shot | None = None
             for done, item in enumerate(queue):
                 if cancel():
                     raise Cancelled
                 progress(done, len(queue))
-                if isinstance(item, Said):
-                    top = (before is None or item.ts - before.ts > RUN_GAP_S
-                           or (item.mine, item.who, item.color)
-                           != (before.mine, before.who, before.color))
-                    out.write(_said(item, top))
-                    before = item
-                    continue
-                before = None                   # 中间隔了东西，名字重新写一次
                 if isinstance(item, Place):
+                    before = None               # 换了世界，名字重新写一次
                     out.write(f'<div class="at">{escape(item.text)}</div>\n')
+                    continue
+                top = (before is None or item.ts - before.ts > RUN_GAP_S
+                       or _whose(item) != _whose(before))
+                if isinstance(item, Said):
+                    out.write(_said(item, top))
                 elif jpeg := load(item.path):
-                    out.write(_shot(item, jpeg))
+                    out.write(_shot(item, jpeg, top))
                     shots += 1
+                else:
+                    continue
+                before = item
             out.write('</main><dialog id="big"><img alt=""></dialog>\n'
                       f"<script>{_SCRIPT}</script></body></html>\n")
         os.replace(part, target)

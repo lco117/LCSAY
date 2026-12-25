@@ -112,7 +112,8 @@ class PageCard:
         out: list[Item] = [Place(part["start"], segment_label(part))
                            for part in store.world_segments(self.sid)]
         if shots:
-            out += [Shot(photo.ts, photo.path) for photo in self.photos]
+            out += [Shot(photo.ts, photo.path, tr("我"), tr("我"), ME_COLOR)
+                    for photo in self.photos]
         for line in self.lines:
             channel = line["channel"]
             who, letter, color = "", "?", UNKNOWN_COLOR

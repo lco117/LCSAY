@@ -1,4 +1,4 @@
-"""聊天记录里的 VRChat 照片：一排缩略图，点开看原图。
+"""聊天记录里的 VRChat 照片：像我发出来的消息一样靠右、带头像，点开看原图。
 
 缩略图在后台读，滚到看得见时才读；读好的留在内存里，重画不用再读。
 """
@@ -17,14 +17,18 @@ from PySide6.QtWidgets import QAbstractButton, QApplication, QLabel, QMenu, QSiz
 
 from ...i18n import tr
 from ...vrchat_photos import Photo
+from ..speaker_names import ME_COLOR
 from ..theme import current_tokens
-from .common import clock
+from .common import Avatar, clock, text_label
 
 log = logging.getLogger("ui.history")
 
 THUMB_H = 126                   # 缩略图统一这么高，宽按照片比例
 THUMB_MAX_W = 240
 GAP = 8
+FACE = 30                       # 头像和我说的话那边一样大
+HEAD_GAP = 3
+SHARE = 0.7                     # 和气泡一样，最多占这么宽
 KEEP_BYTES = 48 << 20           # 缩略图最多占这么多内存
 RADIUS = 8
 
@@ -137,19 +141,24 @@ class Thumb(QAbstractButton):
 
 
 class PhotoRow(QWidget):
-    """连着拍的几张放一起，上面一行小字写时刻和张数。"""
+    """连着拍的几张当成我发的一条消息：靠右，右边是头像，上面写名字、时刻和张数。"""
 
     def __init__(self, album: Album, photos: Sequence[Photo], open_path: Callable[[Path], None],
-                 jump: Callable[[float], None] | None, parent: QWidget) -> None:
+                 jump: Callable[[float], None] | None, parent: QWidget,
+                 me: tuple[str, str, str] = ("", "", ME_COLOR)) -> None:
+        """`me`：我的（称呼, 头像里的字, 颜色）。"""
         super().__init__(parent)
         self._open, self._jump = open_path, jump
         policy = QSizePolicy(QSizePolicy.Policy.Ignored, QSizePolicy.Policy.Fixed)
         policy.setHeightForWidth(True)
         self.setSizePolicy(policy)
-        when = clock(photos[0].ts, False)
+        name, letter, color = me
+        self.face = Avatar(letter, color, FACE, self)
+        self.name = text_label(name, "dim", self)
+        self.name.setStyleSheet(f"color: {color}; background: transparent;")
+        when = clock(photos[0].ts)
         note = self.note = QLabel(f"{when} · {tr('拍了 {n} 张照片', n=len(photos))}", self)
         note.setProperty("role", "dim")
-        note.setAlignment(Qt.AlignmentFlag.AlignCenter)
         self.thumbs = [Thumb(album, photo, self) for photo in photos]
         for thumb in self.thumbs:
             thumb.clicked.connect(lambda _c=False, path=thumb.photo.path: self._open(path))
@@ -168,24 +177,37 @@ class PhotoRow(QWidget):
             rows[-1].append(thumb)
         return rows
 
+    def _room(self, width: int) -> int:
+        """照片能占多宽：和我说的气泡一样，左边留空，右边让出头像。"""
+        inside = width - FACE - GAP
+        return min(inside, max(THUMB_MAX_W, round(inside * SHARE)))
+
+    def _head(self) -> int:
+        return max(self.note.sizeHint().height(), self.name.sizeHint().height()) + HEAD_GAP
+
     def heightForWidth(self, width: int) -> int:
-        return self.note.sizeHint().height() + len(self._rows(width)) * (THUMB_H + GAP) + GAP // 2
+        rows = len(self._rows(self._room(width)))
+        return max(FACE, self._head() + rows * (THUMB_H + GAP) - GAP)
 
     def sizeHint(self) -> QSize:
-        width = max(self.width(), THUMB_MAX_W)
+        width = max(self.width(), THUMB_MAX_W + FACE + GAP)
         return QSize(width, self.heightForWidth(width))
 
     def resizeEvent(self, event) -> None:
         super().resizeEvent(event)
-        top = self.note.sizeHint().height()
-        self.note.setGeometry(0, 0, self.width(), top)
-        for row in self._rows(self.width()):
-            top += GAP
-            left = (self.width() - sum(t.width() + GAP for t in row) + GAP) // 2
+        self.face.move(self.width() - FACE, 0)
+        right = self.width() - FACE - GAP
+        note, name = self.note.sizeHint(), self.name.sizeHint()
+        self.note.setGeometry(right - note.width(), 0, note.width(), note.height())
+        self.name.setGeometry(right - note.width() - GAP - name.width(), 0,
+                              name.width(), name.height())
+        top = self._head()
+        for row in self._rows(self._room(self.width())):
+            left = right - sum(t.width() + GAP for t in row) + GAP
             for thumb in row:
                 thumb.move(left, top)
                 left += thumb.width() + GAP
-            top += THUMB_H
+            top += THUMB_H + GAP
 
     def _menu(self, thumb: Thumb, at: QPoint) -> None:
         path = thumb.photo.path

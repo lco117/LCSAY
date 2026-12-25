@@ -51,8 +51,8 @@ def test_order_runs_and_translation(tmp_path):
                                            "第三句", "很久以后", "我说")]
     assert order == sorted(order)
     kinds = re.findall(r'<div class="(m[^"]*)"', html)
-    # 接着说的不重复写名字；隔了照片、隔得久、换了人都重新写。译文和原文一样只写一遍
-    assert kinds == ["m top", "m two", "m top", "m top", "m top me"]
+    # 接着说的不重复写名字；隔了我的照片、隔得久、换了人都重新写。译文和原文一样只写一遍
+    assert kinds == ["m top", "m two", "m top me pic", "m top", "m top", "m top me"]
 
 
 def test_unreadable_photo_is_skipped(tmp_path):

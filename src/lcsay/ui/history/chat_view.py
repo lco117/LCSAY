@@ -509,9 +509,10 @@ class ChatView(QWidget):
 
     # ---------- 换世界、进出和照片 ----------
     def _photo_row(self, shots: list[Photo]) -> PhotoRow:
+        name, color = self.hub.look(None, "mic")            # 自己拍的，就像自己发出来的
         return PhotoRow(self.album, shots, self.hub.ctx.open_path,
                         self.jump_time if self.filter == PHOTOS else None,
-                        self.scroller)
+                        self.scroller, (name, self.hub.letter(None, "mic"), color))
 
     def _timeline(self, lines: list[dict], bubbles: list[QWidget]) -> list[QWidget]:
         """气泡之间插上居中的提示和照片。按人筛选或搜索时只看话，不插。"""

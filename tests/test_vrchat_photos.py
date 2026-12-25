@@ -109,6 +109,9 @@ def test_photos_sit_between_the_lines(page, qtbot, monkeypatch):
     order = [chat.list.itemAt(i).widget() for i in range(chat.list.count())]
     assert order.index(first) < order.index(row) < order.index(second)
     assert [t.photo.path for t in row.thumbs] == shots
+    assert row.face.letter and row.name.text()               # 像我发的消息：有头像、有名字
+    assert row.face.geometry().right() == row.width() - 1
+    assert all(t.geometry().right() < row.face.x() for t in row.thumbs)
     opened = []
     monkeypatch.setattr(row, "_open", opened.append)
     row.thumbs[1].click()
@@ -141,7 +144,7 @@ def test_rows_wrap_and_never_overlap(qtbot, tmp_path):
     photos = [read_name(shoot(tmp_path, now + n, size)) for n, size in enumerate(sizes)]
     row = PhotoRow(Album(), photos, lambda _p: None, None, None)
     qtbot.addWidget(row)
-    for width in (260, 520, 1200):
+    for width in (300, 520, 1200):
         row.resize(width, row.heightForWidth(width))
         row.show()
         areas = [t.geometry() for t in row.thumbs]
