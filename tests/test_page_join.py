@@ -38,13 +38,13 @@ def test_next_sentence_joins_the_last_page(incr_settings):
     assert sent[2] == f"{tail}\nshort one"
 
 
-def test_last_page_joins_even_above_the_merge_limit(incr_settings):
+def test_leftover_page_counts_toward_the_merge_limit(incr_settings):
     incr_settings.merge_below_chars = 10
     incr, sent, _published = build(incr_settings, {})
     incr._emit_pairs([(LONG, "长", {}, "mic")])
-    assert len(sent[1]) > 10
+    assert len(sent[1]) >= 10
     incr._emit_pairs([("short one", "短", {}, "mic")])
-    assert sent[2].startswith(sent[1])
+    assert sent[2] == "short one"
 
 
 def test_sentence_that_does_not_fit_starts_a_new_bubble(incr_settings):
@@ -81,17 +81,14 @@ def test_waiting_sentence_goes_out_with_the_last_page(incr_settings):
     assert result["pending"] == 0 and incr.unsent() == 0
 
 
-def test_page_keeps_growing_like_a_normal_bubble(incr_settings):
-    """剩下的半句不占并条的字数和句数：后面能接的句子和没翻过页时一样多。"""
-    incr_settings.merge_below_chars = 30
-    incr_settings.batch_sentences = 3
+def test_leftover_counts_as_one_of_the_sentences(incr_settings):
+    """最多放 3 句：剩下的半句算一句，后面还能接两句。"""
     incr, sent, _published = build(incr_settings, {})
     incr._emit_pairs([(LONG, "长", {}, "mic")])
     tail = sent[-1]
-    assert len(tail) > 30
-    for text in ("one", "two", "three", "four"):
+    for text in ("one", "two", "three"):
         incr._emit_pairs([(text, text, {}, "mic")])
-    assert sent[2:] == [f"{tail}\none", f"{tail}\none\ntwo", f"{tail}\none\ntwo\nthree", "four"]
+    assert sent[2:] == [f"{tail}\none", f"{tail}\none\ntwo", "three"]
 
 
 def test_long_and_short_sentence_in_one_batch(incr_settings):
