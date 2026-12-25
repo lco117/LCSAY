@@ -42,6 +42,7 @@ from ..pictures import pick_image
 from ..theme import Tokens
 from ..widgets.appearance import AccentSwatches, ZoomControl
 from ..widgets.controls import Combo
+from ..widgets.settings_backup import backup_card
 from . import Page, PageSpec
 
 PROJECT_URL = "https://github.com/lco117/LCSAY"
@@ -131,6 +132,7 @@ class AboutPage(Page):
 
         self._build_hotkeys()
         self._build_appearance()
+        self.body.addWidget(backup_card(ctx, self))
         self._build_about()
         self.body.addWidget(self.usage_card)
         self.body.addStretch(1)

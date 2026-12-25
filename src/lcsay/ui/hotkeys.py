@@ -192,7 +192,7 @@ class HotkeyController(QObject):
         if not batch:
             return
         if len(self.waiting) > 1 and another_lcsay():
-            self.ctx.flash(tr("还开着另一个 LCSAY，热键多半被它占着。退出那一个，这边几秒内自动生效"))
+            self.ctx.flash(tr("还开着另一个 LCSAY，热键多半被它占着。退出那一个，这边几秒内自动生效"))  # noqa: E501
         elif len(batch) == 1:
             self.ctx.flash(batch[0])
         else:
