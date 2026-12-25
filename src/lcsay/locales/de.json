@@ -2546,5 +2546,6 @@
  "这份设置是 {when} 从 LCSAY {app} 导出的。": "Diese Einstellungen wurden am {when} aus LCSAY {app} exportiert.",
  "{what}的服务地址会换成 {host}，密钥要重新填。不认识这个地址就别导入。": "{what}: Die Serveradresse wird zu {host}, der Schlüssel muss neu eingegeben werden. Ist dir die Adresse unbekannt, importiere nicht.",
  "翻得对不对，自己看得出来": "Selbst sehen, ob die Übersetzung stimmt",
- "右键自己说过的话，选「看看翻得对不对」，软件把译文再翻回来给你对照；右键对方的话能「讲解这句」。": "Rechtsklick auf etwas, das du gesagt hast, dann „Übersetzung prüfen“: Die Übersetzung wird zum Vergleich zurückübersetzt. Bei Sätzen anderer gibt es „Diesen Satz erklären“."
+ "右键自己说过的话，选「看看翻得对不对」，软件把译文再翻回来给你对照；右键对方的话能「讲解这句」。": "Rechtsklick auf etwas, das du gesagt hast, dann „Übersetzung prüfen“: Die Übersetzung wird zum Vergleich zurückübersetzt. Bei Sätzen anderer gibt es „Diesen Satz erklären“.",
+ "讲解对方刚说的那句": "Letzten Satz des Gegenübers erklären"
 }

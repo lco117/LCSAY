@@ -92,6 +92,7 @@ def test_nothing_to_summarize():
 def test_markdown_and_echoed_labels_are_removed():
     text = "这句话整体是什么意思：**挺好**\n\n词：意思\n原词：goes hard：意思：很酷\n* 一条\n# 标题"
     assert explain.tidy(text) == "挺好\ngoes hard：很酷\n- 一条\n标题"
+    assert explain.tidy("a：甲\na：甲\nb：乙") == "a：甲\nb：乙"
 
 
 def test_model_that_thinks_too_long_gets_more_room():
@@ -144,6 +145,22 @@ def test_right_click_offers_what_fits(qapp):
     assert offered(False, "hello", "你好") == 1
     assert offered(False, "你好", "你好") == 0        # 本来就是我的语言，没翻译
     assert offered(False, "", "") == 0
+
+
+def test_search_box_offers_the_last_lines(qapp, monkeypatch):
+    from lcsay.ui import quick_actions
+
+    monkeypatch.setattr(quick_actions, "current_language", lambda: "zh")
+    ctx = AppContext(Settings())
+    ctx.engine = SimpleNamespace(recent=[
+        {"channel": "speaker", "src": "that goes hard", "dst": "太帅了"},
+        {"channel": "speaker", "src": "你好呀", "dst": "你好呀"},
+        {"channel": "mic", "src": "谢谢", "dst": "thanks"},
+        {"channel": "ocr", "src": "EXIT", "dst": "出口"}])
+    assert quick_actions._last_said(ctx) == ("谢谢", "thanks")
+    assert quick_actions._last_heard(ctx) == ("that goes hard", "太帅了")
+    ctx.engine.recent = []
+    assert quick_actions._last_said(ctx) is None and quick_actions._last_heard(ctx) is None
 
 
 def test_every_sentence_comes_back(qapp, monkeypatch):

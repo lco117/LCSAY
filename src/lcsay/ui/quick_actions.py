@@ -12,8 +12,10 @@ from PySide6.QtWidgets import QWidget
 
 from .. import phrases
 from ..engine import PHASE_RECORDING
+from ..explain import can_ask
 from ..hotkey import format_hotkey
-from ..i18n import tr
+from ..i18n import current_language, tr
+from ..langguess import matches
 from ..ui_common import button_label
 from . import phrase_menu
 from .context import AppContext
@@ -54,6 +56,21 @@ def _last_said(ctx: AppContext) -> tuple[str, str] | None:
     return None
 
 
+def _last_heard(ctx: AppContext) -> tuple[str, str] | None:
+    """对方最近说的一句外语和它的译文。"""
+    for item in reversed(getattr(ctx.engine, "recent", None) or []):
+        src, dst = str(item.get("src") or ""), str(item.get("dst") or "")
+        if item.get("channel") == "speaker" and dst and not matches(src, current_language()):
+            return src, dst
+    return None
+
+
+def _explain_last(ctx: AppContext, src: str, dst: str) -> None:
+    from .dialogs.ask_card import show_explain
+
+    show_explain(ctx, src, dst)
+
+
 def _check_last(ctx: AppContext, src: str, dst: str) -> None:
     from .dialogs.ask_card import show_back
 
@@ -86,6 +103,10 @@ def quick_actions(ctx: AppContext) -> list[Entry]:
     if said:
         add(tr("看看刚才那句翻得对不对"), "refresh", partial(_check_last, ctx, *said),
             tr("把译文再翻回来"))
+    heard = _last_heard(ctx) if can_ask(s) else None
+    if heard:
+        add(tr("讲解对方刚说的那句"), "translate", partial(_explain_last, ctx, *heard),
+            tr("讲解这句"))
     add(tr("清空聊天气泡"), "eraser", post("clear_chatbox"))
     listening = ctx.speaker is not None and ctx.speaker.active()
     add(tr("停止扬声器通道") if listening else tr("打开扬声器通道"), "speaker",

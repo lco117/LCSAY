@@ -87,7 +87,7 @@ def tidy(text: str) -> str:
         line = re.sub(r"^[*•·]\s+", "- ", line)
         if line and line not in ("词：意思", "原词：意思"):
             lines.append(line)
-    return "\n".join(lines)
+    return "\n".join(dict.fromkeys(lines))      # 小模型偶尔把同一行写两遍
 
 
 class Asker:
