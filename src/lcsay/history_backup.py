@@ -41,6 +41,17 @@ def is_damaged(exc: sqlite3.Error) -> bool:
     return (getattr(exc, "sqlite_errorcode", 0) & 0xFF) in _DAMAGED
 
 
+def is_healthy(path: Path) -> bool:
+    """整个库自检一遍。读不了是因为坏了才算不健康，别的错照样抛出去。"""
+    try:
+        with closing(sqlite3.connect(str(path), timeout=10.0)) as db:
+            return str(db.execute("PRAGMA quick_check(1)").fetchone()[0]) == "ok"
+    except sqlite3.DatabaseError as exc:
+        if is_damaged(exc):
+            return False
+        raise
+
+
 def back_up(path: Path, now: float | None = None, force: bool = False) -> bool:
     """库没坏、上次备份超过大半天（或 `force`），就备份一份。返回这次有没有备份。"""
     now = time.time() if now is None else now
@@ -82,7 +93,10 @@ def drop_backup(path: Path) -> None:
 def set_aside(path: Path) -> tuple[Path, float]:
     """坏库改名留着，有备份就换上来。返回（坏库现在在哪，备份的时刻）。"""
     stamp = time.strftime("%Y%m%d-%H%M%S")
-    kept = path.with_name(f"history-damaged-{stamp}.db")
+    kept, n = path.with_name(f"history-damaged-{stamp}.db"), 1
+    while any(kept.with_name(kept.name + suffix).exists() for suffix in ("", "-wal", "-shm")):
+        n += 1                                              # 同一秒里留过一份了：别盖掉它
+        kept = path.with_name(f"history-damaged-{stamp}-{n}.db")
     for suffix in ("", "-wal", "-shm"):                     # 没合进库的最后几句在 -wal 里
         old = path.with_name(path.name + suffix)
         if old.exists():

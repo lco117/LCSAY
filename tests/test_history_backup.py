@@ -94,6 +94,31 @@ def test_starts_over_without_a_backup(tmp_path):
     again.close()
 
 
+@pytest.mark.parametrize("marked", [True, False])
+@pytest.mark.parametrize("smash_backup", [smash_head, smash_middle])
+def test_starts_over_when_the_backup_is_ruined_too(tmp_path, marked, smash_backup):
+    store, sid = fill(tmp_path)
+    back_up(store.path)
+    store.add_line(sid, "mic", "备份之后说的")
+    close(store)
+    (smash_middle if marked else smash_head)(tmp_path / "history.db")
+    if marked:
+        (tmp_path / MARK).touch()
+    ruined = (tmp_path / "history.db").read_bytes()
+    smash_backup(tmp_path / BACKUP)
+    again = HistoryStore(tmp_path)
+    assert again.recovery is not None and not again.recovery.backed_up
+    assert again.recovery.kept.read_bytes() == ruined            # 原来那个库没有被盖掉
+    assert len(list(tmp_path.glob("history-damaged-*.db"))) == 2
+    if marked:
+        assert "备份之后说的" in texts(again)
+    assert again.add_line(again.new_session(), "mic", "还能接着记")
+    again.close()
+    calm = HistoryStore(tmp_path)                                # 下次启动一切正常
+    assert calm.recovery is None and "还能接着记" in texts(calm)
+    calm.close()
+
+
 def test_a_busy_file_is_not_treated_as_damaged(tmp_path):
     path = tmp_path / "a.db"
     one = sqlite3.connect(path, isolation_level=None)

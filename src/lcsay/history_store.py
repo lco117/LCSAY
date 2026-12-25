@@ -195,16 +195,17 @@ class HistoryStore:
         #: 这次打开时发现库坏了、换成了备份：说明换了什么（界面拿它提示一次）
         self.recovery: history_backup.Recovery | None = None
         with self._lock:
-            try:
-                if self.path.with_name(history_backup.MARK).exists():
-                    self._recover()
-                else:
+            damaged = self.path.with_name(history_backup.MARK).exists()
+            if not damaged:
+                try:
                     self._open()
-            except sqlite3.DatabaseError as exc:
-                if not history_backup.is_damaged(exc) or self.recovery is not None:
-                    raise
-                self._db.close()
-                log.warning("会话历史库坏了（%s），从备份恢复", exc)
+                except sqlite3.DatabaseError as exc:
+                    if not history_backup.is_damaged(exc):
+                        raise
+                    self._db.close()
+                    log.warning("会话历史库坏了（%s），从备份恢复", exc)
+                    damaged = True
+            if damaged:
                 self._recover()
         harden(self.path)                      # 里面是说过的话和声纹：只给本人读
         # -wal / -shm 是同一份内容的一部分。收权限要起子进程，第一句话正等着建库：放后台
@@ -224,9 +225,16 @@ class HistoryStore:
     def _recover(self) -> None:
         """坏库改名留着，换上备份（没有就新建），再补回坏库里读得出来的。"""
         kept, when = history_backup.set_aside(self.path)
+        sources = [kept]
+        if when and not history_backup.is_healthy(self.path):
+            log.warning("会话历史的备份也坏了，新建一个库")
+            history_backup.drop_backup(self.path)       # 换上来的就是它的副本，下面改名留着
+            copy, when = history_backup.set_aside(self.path)
+            sources.insert(0, copy)                     # 先补旧的，再拿原来那个库盖上去
         self._open()
         with self._db:
-            history_backup.salvage(kept, self._db)
+            for source in sources:
+                history_backup.salvage(source, self._db)
         lines = int(self._db.execute("SELECT COUNT(*) FROM lines").fetchone()[0])
         self.recovery = history_backup.Recovery(kept, when, lines)
         log.warning("会话历史已恢复：%d 句；坏掉的库留在 %s", lines, kept)
