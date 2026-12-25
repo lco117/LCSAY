@@ -52,6 +52,7 @@
 from __future__ import annotations
 
 import base64
+import ctypes
 import hashlib
 import http.client
 import json
@@ -60,12 +61,15 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import threading
 import time
 import urllib.error
 import urllib.request
 import zipfile
+from collections.abc import Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from urllib.parse import urlparse
@@ -201,6 +205,59 @@ def sweep_stale_work_dirs(keep_seconds: float = 7 * 24 * 3600.0,
     return removed
 
 
+#: 更新时被别的程序占着、只能先改名让位的旧文件：`msvcp140.dll.lcsay-old-1a2b3c4d`。
+ASIDE_MARK = ".lcsay-old-"
+
+
+def sweep_replaced_files(root: Path | None) -> int:
+    """删掉以前更新时改名让位的旧文件（见 `ASIDE_MARK`），返回删掉几个。还被占着的下次再说。"""
+    if root is None:
+        return 0
+    removed = 0
+    for folder in (root, root / "_internal"):
+        try:
+            found = list((folder.rglob if folder != root else folder.glob)(f"*{ASIDE_MARK}*"))
+        except OSError:
+            continue
+        for entry in found:
+            try:
+                entry.unlink()
+                removed += 1
+            except OSError:
+                continue
+    return removed
+
+
+@contextmanager
+def _system_dll_search(root: Path) -> Iterator[dict[str, str]]:
+    """让这期间启动的子进程不从安装目录里找 DLL；给出子进程该用的环境变量。
+
+    打包后的启动器会 `SetDllDirectory(_internal)`，子进程会继承；PySide6 的启动钩子还把
+    `_internal` 加进 PATH。替换脚本的 powershell 里只要有谁（比如杀毒软件的组件）要用
+    msvcp140.dll，就会加载到安装目录里那一份，然后脚本自己覆盖不了它。
+    """
+    env = dict(os.environ)
+    inside = os.path.normcase(str(root))
+    kept = []
+    for item in env.get("PATH", "").split(os.pathsep):
+        norm = os.path.normcase(os.path.normpath(item)) if item else ""
+        if norm and norm != inside and not norm.startswith(inside + os.sep):
+            kept.append(item)
+    env["PATH"] = os.pathsep.join(kept)
+    if sys.platform != "win32":
+        yield env
+        return
+    kernel32 = ctypes.WinDLL("kernel32", use_last_error=True)
+    buffer = ctypes.create_unicode_buffer(32768)
+    before = buffer.value if kernel32.GetDllDirectoryW(len(buffer), buffer) else None
+    kernel32.SetDllDirectoryW(None)
+    try:
+        yield env
+    finally:
+        if before:
+            kernel32.SetDllDirectoryW(ctypes.c_wchar_p(before))
+
+
 def _is_our_download(path: Path | str) -> bool:
     """这个 zip 是不是我们自己下到私有工作目录里的（是的话可以放心删）。"""
     try:
@@ -242,6 +299,7 @@ def render_apply_script(wait_pid: int, zip_path: Path | str, dest: Path | str,
         "__DATA__": _ps_quote(data_dir),
         "__PROBE__": "$true" if probe else "$false",
         "__WATCH_SECS__": str(max(0, int(watch_seconds))),
+        "__ASIDE__": ASIDE_MARK,
         "__PROBE_SECS__": str(max(1, int(probe_seconds))),
     }
     script = APPLY_SCRIPT
@@ -1107,6 +1165,7 @@ class Updater:
             # 续传，比「写进一个谁都能指路的路径」值得。
             work = private_work_dir()
             sweep_stale_work_dirs()
+            sweep_replaced_files(self.install_root())
         # 包名只取基名：Release JSON 里写 `../../x` 也出不了工作目录
         target = work / (Path(asset.name or "").name or "LCSAY-update.zip")
         part = target.with_suffix(target.suffix + ".part")
@@ -1503,9 +1562,10 @@ class Updater:
             CREATE_NO_WINDOW = 0x08000000
             flags = CREATE_NEW_PROCESS_GROUP | CREATE_NO_WINDOW
         try:
-            subprocess.Popen(args, close_fds=True, creationflags=flags,
-                             cwd=str(work), stdin=subprocess.DEVNULL,
-                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            with _system_dll_search(root) as env:
+                subprocess.Popen(args, close_fds=True, creationflags=flags, env=env,
+                                 cwd=str(work), stdin=subprocess.DEVNULL,
+                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         except OSError as exc:
             raise UpdateError(f"启动替换脚本失败（{shell}）：{exc}") from exc
         log.info("替换脚本已启动（-EncodedCommand，不落盘）：工作目录 %s，日志 %s，"
@@ -1592,21 +1652,77 @@ function Start-App {
     return $null
 }
 
-# 用备份还原：覆盖过的文件换回去，新增的删掉。失败会抛异常，由调用方决定留不留备份。
+# 谁加载了这个文件（可能就是本脚本自己）。没权限看的进程跳过，所以可能查不到。
+function Get-Users([string]$Path) {
+    $names = foreach ($p in (Get-Process -ErrorAction SilentlyContinue)) {
+        try {
+            if ($p.Modules.FileName -contains $Path) { $p.ProcessName + " pid " + $p.Id }
+        } catch { }
+    }
+    return ($names -join "，")
+}
+
+# 覆盖一个文件。别的程序加载着的 DLL 不能写，但可以改名：把旧的挪开，再放新的。
+# 挪开的旧文件最后删；还被占着就留到下次更新时由程序清。杀毒软件扫描只占一小会儿，多试几次。
+function Copy-Over([string]$From, [string]$To) {
+    for ($try = 1; ; $try++) {
+        try {
+            [System.IO.File]::Copy($From, $To, $true)
+            return
+        } catch { $err = $_.Exception.Message }
+        if (Test-Path -LiteralPath $To -PathType Leaf) {
+            $aside = $To + "__ASIDE__" + [guid]::NewGuid().ToString("N").Substring(0, 8)
+            $moved = $false
+            try {
+                [System.IO.File]::Move($To, $aside)
+                $moved = $true
+                [System.IO.File]::Copy($From, $To, $true)
+                $script:asides += $aside
+                Write-Log ("被占用，已改名让位：" + $To + "（" + (Get-Users $aside) + "）")
+                return
+            } catch {
+                if ($moved) {
+                    Remove-Quiet $To
+                    [System.IO.File]::Move($aside, $To)
+                }
+            }
+        }
+        if ($try -ge 5) { break }
+        Start-Sleep -Milliseconds 500
+    }
+    $who = Get-Users $To
+    if ($who) { $err += "（正在使用它的程序：" + $who + "）" }
+    throw $err
+}
+
+# 用备份还原：覆盖过的文件换回去，新增的删掉。一个文件失败不影响其余的，最后一起抛异常，
+# 由调用方决定留不留备份。
 function Restore-Backup {
+    $bad = @()
     foreach ($rel in $rels) {
         $bk = Join-Path $Backup $rel
-        if (Test-Path -LiteralPath $bk -PathType Leaf) {
-            [System.IO.File]::Copy($bk, (Join-Path $Dest $rel), $true)
+        $dst = Join-Path $Dest $rel
+        if (-not (Test-Path -LiteralPath $bk -PathType Leaf)) { continue }
+        try { Copy-Over $bk $dst } catch {
+            # 大小和修改时间都没变 = 本来就没被改过，不算失败
+            $x = Get-Item -LiteralPath $bk -Force
+            $y = Get-Item -LiteralPath $dst -Force -ErrorAction SilentlyContinue
+            if (-not $y -or $x.Length -ne $y.Length -or
+                $x.LastWriteTimeUtc -ne $y.LastWriteTimeUtc) {
+                $bad += ($rel + "：" + $_.Exception.Message)
+            }
         }
     }
     foreach ($rel in $added) {
         $dst = Join-Path $Dest $rel
-        if (Test-Path -LiteralPath $dst -PathType Leaf) {
-            Remove-Item -LiteralPath $dst -Force
-        }
+        if (Test-Path -LiteralPath $dst -PathType Leaf) { Remove-Quiet $dst }
+    }
+    if ($bad.Count -gt 0) {
+        throw ("" + $bad.Count + " 个文件没能还原，" + (($bad | Select-Object -First 3) -join "；"))
     }
 }
+
+function Remove-Asides { foreach ($f in $asides) { Remove-Quiet $f } }
 
 # 试跑新版本：--smoke-ui 起界面、两秒后自己退出。临时数据目录 + 不联网 + 离屏，
 # 不碰用户的数据，也不会给统计添一个「新安装」。返回空串 = 没问题；否则是失败原因。
@@ -1692,6 +1808,7 @@ $keepBackup = $false     # 还原失败时留着备份给人手动恢复
 $probeFailed = $false    # 新版本试跑确定失败（已还原时才会告诉用户「已回退」）
 $rels = @()              # 本次要写入的文件（相对路径）
 $added = @()             # 其中安装目录里原本没有的
+$asides = @()            # 被占着、改名让位的旧文件
 
 try {
     Write-Log "开始更新：zip=$Zip dest=$Dest exe=$Exe waitPid=$WaitPid wait=${WaitSecs}s"
@@ -1780,7 +1897,7 @@ try {
     foreach ($rel in $rels) {
         $dst = Join-Path $Dest $rel
         [void][System.IO.Directory]::CreateDirectory((Split-Path -Parent $dst))
-        [System.IO.File]::Copy((Join-Path $Stage $rel), $dst, $true)
+        Copy-Over (Join-Path $Stage $rel) $dst
     }
 
     # 7) 试跑新版本：确定起不来就当场还原（走下面的 catch）。
@@ -1840,6 +1957,7 @@ if ($ok) {
                 Write-Result $false ($watchWhy + "；还原时也失败了（" + $_.Exception.Message +
                     "），备份保留在 " + $Backup + "，可手动复制回安装目录")
             }
+            Remove-Asides
             Remove-Quiet $Stage
             if (-not $keepBackup) { Remove-Quiet $Backup }
             $null = Start-App
@@ -1848,6 +1966,7 @@ if ($ok) {
         Write-Log "新版本已正常启动"
     }
     Write-Result $true "更新成功"
+    Remove-Asides
     # 成功就不留任何东西：stage、备份、安装包、日志目录一起删。
     # 进程的当前目录就在工作目录里，Windows 不让删正在当 cwd 的目录，先切走。
     try {
@@ -1859,6 +1978,7 @@ if ($ok) {
 }
 
 # 失败：只留日志（还原失败时再留备份），其余大头都清掉；旧版本还在的话把它拉起来。
+Remove-Asides
 Remove-Quiet $Stage
 if (-not $keepBackup) { Remove-Quiet $Backup }
 if (-not $appAlive) { $null = Start-App }

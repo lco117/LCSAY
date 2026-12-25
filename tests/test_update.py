@@ -14,6 +14,7 @@ from signing_helpers import SECRET, SECRET_2, sign_payload, trusted_entry
 
 from lcsay.settings import Settings
 from lcsay.update import (
+    ASIDE_MARK,
     WORK_PREFIX,
     DownloadProgress,
     ReleaseInfo,
@@ -21,6 +22,7 @@ from lcsay.update import (
     Updater,
     _is_our_download,
     _ps_quote,
+    _system_dll_search,
     encode_command,
     is_due,
     is_newer,
@@ -29,6 +31,7 @@ from lcsay.update import (
     private_work_dir,
     render_apply_script,
     save_state,
+    sweep_replaced_files,
     sweep_stale_work_dirs,
     verify_sums_signature,
 )
@@ -591,12 +594,12 @@ def test_render_apply_script_inlines_parameters():
 
 def test_apply_script_fits_in_command_line_with_long_paths():
     """`-EncodedCommand` 受 CreateProcess 命令行 32767 字符限制；脚本一长就整个更新坏掉。
-    路径各取 200 个字符（含中文）模拟最坏情况，留出一些余量给以后加功能。"""
+    路径各取 200 个字符（含中文）模拟最坏情况，其余留给 powershell 的路径和参数。"""
     long = "C:\\" + "中" * 200
     text = render_apply_script(
         4321, long, long, long, long, restart=True, cleanup_zip=True,
         result_path=long, new_version="1.6.2", data_dir=long, probe=True, watch_seconds=90)
-    assert len(encode_command(text)) < 29000
+    assert len(encode_command(text)) < 31000
 
 
 def test_encode_command_is_utf16le_base64():
@@ -1252,6 +1255,110 @@ def test_drill_old_process_not_exiting_aborts_without_touching_install(tmp_path)
         assert (dest / "LCSAY.exe").read_bytes() == b"old"         # 一个字节都没动
     finally:
         shutil.rmtree(work, ignore_errors=True)
+
+
+def _hold(code: str, *args: str):
+    """起一个占着文件的子进程，等它说准备好了再返回。"""
+    import subprocess
+    import sys
+
+    proc = subprocess.Popen([sys.executable, "-c", code + "\nprint('ready', flush=True)\n"
+                             "import time; time.sleep(120)", *args],
+                            stdout=subprocess.PIPE, text=True)
+    assert proc.stdout is not None and proc.stdout.readline().strip() == "ready"
+    return proc
+
+
+def _real_dll() -> bytes:
+    root = Path(os.environ.get("SYSTEMROOT", r"C:\Windows"))
+    return (root / "System32" / "version.dll").read_bytes()
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_replaces_a_dll_loaded_by_another_program(tmp_path):
+    """别的程序加载着安装目录里的 DLL（1.6.2 更新到 1.7.0 时有人遇到）：改名让位，照样更新成功。"""
+    dest = tmp_path / "app"
+    (dest / "_internal").mkdir(parents=True)
+    (dest / "LCSAY.exe").write_bytes(b"old")
+    dll = dest / "_internal" / "held.dll"
+    dll.write_bytes(_real_dll())
+    holder = _hold("import ctypes, sys; ctypes.WinDLL(sys.argv[1])", str(dll))
+    try:
+        with pytest.raises(OSError):
+            dll.write_bytes(b"x")                              # 确实被占着
+        zip_path = _drill_zip(tmp_path, {"LCSAY.exe": b"new", "_internal/held.dll": b"new dll"})
+        code, _work, result = _run_apply_script(tmp_path, zip_path, dest)
+        assert code == 0 and result and result["ok"] is True, result
+        assert (dest / "LCSAY.exe").read_bytes() == b"new"
+        assert dll.read_bytes() == b"new dll"
+    finally:
+        holder.kill()
+        holder.wait()
+        holder.stdout.close()
+    for _ in range(50):                                        # 占用的程序退了，剩下的旧文件能清掉
+        sweep_replaced_files(dest)
+        if not list(dest.rglob(f"*{ASIDE_MARK}*")):
+            break
+        time.sleep(0.1)
+    assert sorted(p.name for p in dest.rglob("*") if p.is_file()) == ["LCSAY.exe", "held.dll"]
+
+
+@pytest.mark.skipif(os.name != "nt", reason="替换脚本是 PowerShell")
+def test_drill_untouchable_file_still_restores_everything_else(tmp_path):
+    """有个文件连改名都不让：更新失败，但其余文件都还原，也不谎报「还原失败」。"""
+    dest = tmp_path / "app"
+    dest.mkdir()
+    for name in ("LCSAY.exe", "m.dll", "z.dll"):
+        (dest / name).write_bytes(b"old " + name.encode())
+    # 只共享读（FILE_SHARE_READ = 1）：能备份，但不能写、也不能改名
+    holder = _hold(
+        "import ctypes, sys\n"
+        "k = ctypes.WinDLL('kernel32'); k.CreateFileW.restype = ctypes.c_void_p\n"
+        "h = k.CreateFileW(ctypes.c_wchar_p(sys.argv[1]), 0x80000000, 1, None, 3, 0, None)\n"
+        "assert h != ctypes.c_void_p(-1).value", str(dest / "m.dll"))
+    zip_path = _drill_zip(tmp_path, {n: b"new" for n in ("LCSAY.exe", "a.dll", "m.dll", "z.dll")})
+    try:
+        code, work, result = _run_apply_script(tmp_path, zip_path, dest)
+    finally:
+        holder.kill()
+        holder.wait()
+        holder.stdout.close()
+    try:
+        assert code == 1 and result and result["ok"] is False
+        assert "已还原" in result["message"] and "还原时也失败" not in result["message"], result
+        for name in ("LCSAY.exe", "m.dll", "z.dll"):
+            assert (dest / name).read_bytes() == b"old " + name.encode()
+        assert not (dest / "a.dll").exists()
+        assert not list(dest.glob(f"*{ASIDE_MARK}*"))
+    finally:
+        shutil.rmtree(work, ignore_errors=True)
+
+
+@pytest.mark.skipif(os.name != "nt", reason="自动更新只在 Windows 上跑")
+def test_update_script_does_not_look_for_dlls_in_the_install_dir(tmp_path, monkeypatch):
+    import ctypes
+
+    kernel32 = ctypes.WinDLL("kernel32")
+
+    def current() -> str:
+        buffer = ctypes.create_unicode_buffer(32768)
+        kernel32.GetDllDirectoryW(len(buffer), buffer)
+        return buffer.value
+
+    root = tmp_path / "app"
+    internal = root / "_internal"
+    internal.mkdir(parents=True)
+    other = str(tmp_path / "app2")
+    monkeypatch.setenv("PATH", os.pathsep.join([str(internal), other, str(root)]))
+    before = current()
+    kernel32.SetDllDirectoryW(ctypes.c_wchar_p(str(internal)))
+    try:
+        with _system_dll_search(root) as env:
+            assert current() == ""
+            assert env["PATH"] == other
+        assert current() == str(internal)                      # 本进程自己的设置原样放回
+    finally:
+        kernel32.SetDllDirectoryW(ctypes.c_wchar_p(before or None))
 
 
 def _attrib_exe() -> bytes:
