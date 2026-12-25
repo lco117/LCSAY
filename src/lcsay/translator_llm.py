@@ -691,7 +691,7 @@ class LLMTranslator:
         system = SENTENCE_SYSTEM + self._style_suffix()
         user = self._ask(sentence)
         started = time.monotonic()
-        dst = finish = ""
+        dst = finish = looped = ""
         for before in ((self.context, ()) if self.context else ((),)):
             try:
                 content, finish = self._sentence_call(system, user, before=before)
@@ -699,11 +699,15 @@ class LLMTranslator:
                 self.last_window_reason = failure_kind(exc)
                 log.warning("翻译请求没成功（%s，%.1f s）：%s", self.last_window_reason,
                             time.monotonic() - started, str(exc)[:200])
+                if looped:                      # 单独重翻没成：复读的那份压短了照发
+                    self.last_window_reason = "repeat"
+                    return (sentence, self._localize(collapse(looped)))
                 return None
             dst = self._clean_text_out(content)
-            if not before or not (is_degenerate(dst, sentence)
-                                  or mt_context.copied(sentence, dst, before)):
+            copied = bool(before) and mt_context.copied(sentence, dst, before)
+            if not before or not (copied or is_degenerate(dst, sentence)):
                 break
+            looped = "" if copied else dst      # 抄了前一句的是错译文，宁可不发
             log.info("带着前几句翻，结果抄了前一句或陷进复读；这一句单独再翻")
         if not dst and finish == "length" and not self._roomy:
             log.info("输出额度被思考过程用完了，放大后重试")

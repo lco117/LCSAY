@@ -8,7 +8,7 @@ import pytest
 
 from lcsay.incr import IncrementalTranslator
 from lcsay.mt_context import FRESH_S, KEEP, MAX_CHARS, Recent, copied, plain_reply
-from lcsay.translator import LLMTranslator, TranslatorConfig
+from lcsay.translator import LLMTranslator, TranslatorConfig, TranslatorError
 
 
 class Clock:
@@ -85,6 +85,24 @@ def test_a_reply_led_astray_is_asked_again_alone(asked, bad):
     translator.context = (("They finally shipped that game.", "他们上周终于发布了那个游戏。"),)
     assert translator.translate_window("Whoa, I'm this close.")[1] == "天哪，我都这么近了。"
     assert [len(messages) for messages in bodies] == [4, 2]
+
+
+@pytest.mark.parametrize(("bad", "kept"), [
+    ("他们上周终于发布了那个游戏。", None), ("我靠，" * 60, "我靠，我靠，")])
+def test_when_asking_again_fails_a_looping_reply_is_still_shown(asked, monkeypatch, bad, kept):
+    translator, _bodies, _replies = asked
+    calls = []
+
+    def post(body):
+        calls.append(body)
+        if len(calls) > 1:
+            raise TranslatorError("超过单句时限")
+        return {"choices": [{"message": {"content": bad}, "finish_reason": "stop"}]}
+
+    monkeypatch.setattr(translator, "_post", post)
+    translator.context = (("They finally shipped that game.", "他们上周终于发布了那个游戏。"),)
+    got = translator.translate_window("Whoa, I'm this close.")
+    assert len(calls) == 2 and (got and got[1]) == kept
 
 
 def _run(cfg, lines):
