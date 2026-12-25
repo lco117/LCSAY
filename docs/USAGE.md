@@ -264,8 +264,6 @@ VRChat chatbox. It has its own language pair; with the source set to "Auto" the 
 decides. It follows when you change the default playback device. The window can be moved,
 resized and restyled from its gear menu; gear, copy and close appear while the mouse is over it.
 
-A lone "uh-huh" or "haha" also replaces the previous subtitle. If that bothers you, turn on **Hide lines that are only "uh-huh" or "haha"** (off by default): such lines are only kept in the session history.
-
 ![Speaker window](assets/speaker-window-en.png)
 
 The switch is remembered between launches. "Listen to" defaults to all system audio; the list shows the programs that

@@ -41,8 +41,6 @@ SAME_TIP = (
     "识别出来的话已经是目标语言时，不再送去翻译，原话直接显示。",
     "以前中文也会再「翻译」成中文，改几个字还要多等一会儿。拿不准是什么语言、或者一句里混着外语时，照常翻译。「屏幕翻译」和 VR 里框选的文字也按这个开关。",  # noqa: E501
 )
-FILLER_TIP = ("对方只应了一声、笑了几声时，字幕不动，正经话能多留一会儿；也不送去翻译。",
-              "「对」「好」「不要」「啊？」这种有意思的照常显示。会话历史里都会记。")
 DODGE_TIP = ("字幕挡住 VRChat 的打字框、菜单或别的窗口时，把鼠标移过去就能看见后面的东西，也点得到；移开或停几秒就恢复。",  # noqa: E501
              "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。")
 WINDOW_TIP = "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。"  # noqa: E501
@@ -181,7 +179,6 @@ class SpeakerPage(Page):
         form.check("speaker_partial_translate", "边听边翻：对方话没说完先出译文",
                    on_change=lambda _on: self.speaker.restart(), tip=PARTIAL_TIP)
         form.check("skip_same_lang", "本来就是目标语言的话不翻译，直接显示原话", tip=SAME_TIP)
-        form.check("skip_fillers", "只有「嗯」「哈哈」的话不上字幕", tip=FILLER_TIP)
 
     # ---------- 音量阈值 ----------
     def _show_gate_db(self, db: int) -> None:
