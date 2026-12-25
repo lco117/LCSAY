@@ -218,8 +218,6 @@ class HistoryStore:
         with self._db:
             self._db.executescript(SCHEMA)
             self._migrate()
-            self._db.execute("INSERT OR IGNORE INTO meta(key, value) VALUES('dated_since', ?)",
-                             (repr(time.time()),))
         self._db.executescript(_TOUCH)
 
     def _recover(self) -> None:
@@ -793,17 +791,6 @@ class HistoryStore:
     def lines(self, sid: str) -> list[dict]:
         return [self._decode(r) for r in
                 self._rows("SELECT * FROM lines WHERE session=? ORDER BY ts, id", (sid,))]
-
-    def lines_between(self, start: float, stop: float) -> list[dict]:
-        """这段时间里说的话，不分哪一场。"""
-        return [self._decode(r) for r in self._rows(
-            "SELECT * FROM lines WHERE ts<? AND ts+seconds>? AND ts>? ORDER BY ts, id",
-            (stop, start, start - 3600.0))]
-
-    @property
-    def dated_since(self) -> float:
-        """从这个时刻起，记的是真正开口的时间；更早的（旧版本记的）平均晚一秒。"""
-        return float(self.meta("dated_since") or 0.0)
 
     @staticmethod
     def _decode(row: dict) -> dict:

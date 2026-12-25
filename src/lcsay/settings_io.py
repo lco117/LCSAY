@@ -33,7 +33,7 @@ STAY = frozenset({
     "speaker_device_name", "speaker_device_index", "speaker_process", "relay_apps", "relay_output",
     "soundpad_items", "soundpad_output",
     # 路径
-    "send_sound_file", "subtitle_image", "bg_image", "video_dir",
+    "send_sound_file", "subtitle_image", "bg_image",
     # 位置、大小
     "speaker_pin_x", "speaker_pin_y", "speaker_pin_width", "speaker_pin_height",
     "subtitle_placed", "subtitle_x", "subtitle_y", "ocr_region", "ocr_pin_x", "ocr_pin_y",

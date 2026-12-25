@@ -24,9 +24,6 @@ class Highlight:
 
 
 HIGHLIGHTS = (
-    Highlight("translate", "给录像配字幕",
-              "选一个 VRChat 录像，自动按时间从会话历史里做出同名的双语字幕文件。在「会话历史」页右上角的「···」里。",  # noqa: E501
-              "history"),
     Highlight("eye", "会话历史里有照片了",
               "那时候拍的 VRChat 照片会插在当时的对话中间，点开看原图；上面的「照片」可以只看照片。",  # noqa: E501
               "history"),
