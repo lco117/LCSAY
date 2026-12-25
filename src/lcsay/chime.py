@@ -145,6 +145,8 @@ class Chime:
 
     def _play(self) -> None:
         file, loud = self.sound()
+        if loud <= 0:                       # 音量图标点成了静音
+            return
         volume = max(0.05, min(1.0, loud))
         pcm = self._pcm(file)
         opened = []

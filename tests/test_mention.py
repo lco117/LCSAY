@@ -85,6 +85,19 @@ def test_the_bell_is_only_for_me():
     assert 0.5 < np.abs(pcm).max() <= 0.7001 and np.abs(pcm[-1]).max() < 0.01
 
 
+@pytest.mark.parametrize(("volume", "rings"), [(0.0, 0), (0.3, 1)])
+def test_muted_bell_is_silent(volume, rings):
+    opened = []
+
+    def opener(device, _callback):
+        opened.append(device)
+        raise OSError("测试里不真的出声")
+
+    settings = SimpleNamespace(playback_device="耳机", mention_volume=volume)
+    mention.Bell(lambda: settings, opener=opener)._play()
+    assert len(opened) == rings
+
+
 def test_engine_reports_the_line_that_called_me():
     events: list[tuple[str, dict]] = []
     settings = Settings(mention_words="小李", mention_sound=False, history_enabled=False)
