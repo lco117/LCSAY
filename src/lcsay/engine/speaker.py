@@ -84,6 +84,7 @@ class SpeakerMixin(EngineBase):
                 rolling.turn_end = self.turn_judge() if s.speaker_turn_end else None
                 rolling.cfg.hold_ms = s.speaker_turn_wait_s * 1000.0
                 rolling.cfg.rescue_lost = True     # 几个人抢话时，认出来过的话别被后面的盖掉
+                rolling.cfg.long_s = rolling.cfg.max_window_s / 2  # 几个人轮流接话，别攒成一长串
                 rolling.split = self._split_crowd
             rolling.on_partial = self._on_speaker_partial
             rolling.on_final = lambda text, r=rolling: self._on_speaker_final(
@@ -182,6 +183,9 @@ class SpeakerMixin(EngineBase):
                          rolling.forced_final, rolling.valley_cuts, rolling.infer_total)
                 if getattr(rolling, "turn_end", None) is not None:
                     log.info("断句模型：%d 次停顿判为还没说完", rolling.holds)
+                if getattr(rolling, "stop_cuts", 0) or getattr(rolling, "stop_ends", 0):
+                    log.info("说得太长：在句号处切开 %d 次，停在句号上直接定稿 %d 次",
+                             rolling.stop_cuts, rolling.stop_ends)
                 if getattr(rolling, "rescued", 0):
                     log.info("定稿时丢了一句、切开找回来：%d 次", rolling.rescued)
                 if getattr(rolling, "splits", 0):
