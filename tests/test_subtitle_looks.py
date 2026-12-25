@@ -65,5 +65,7 @@ def test_panel_applies_a_look_and_cancel_puts_it_back(qtbot, tmp_path, monkeypat
     assert set(changed) <= set(LOOK_KEYS) and "subtitle_bg_color" in changed
     assert panel.looks.buttons["paper"].isChecked()
     assert not panel.looks.buttons["default"].isChecked()
+    panel.looks.buttons["paper"].click()                        # 再点一次：还是选中的
+    assert panel.looks.buttons["paper"].isChecked()
     panel._cancel()
     assert current(ctx.settings) == "default"

@@ -224,6 +224,8 @@ class SubtitlePanel(QFrame):
         self.ctx.schedule_save()
         for key in changed:
             self.ctx.settings_changed.emit(key)
+        # 点的就是正在用的那套：什么都没变，但按钮已经被点得弹起来了
+        self.looks.show_current(subtitle_looks.current(s))
 
     def _reset_style(self) -> None:
         """恢复默认样式（位置也回到默认的屏幕中间偏下）；还没点保存，取消仍能退回打开时的样子。"""
