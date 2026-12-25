@@ -239,7 +239,8 @@ class Engine(
         self._names = NameWatch(self._name_engine, self._name_roster, self.emit,
                                 self._name_frame, release=self._name_view.close,
                                 every=lambda: float(self.settings().spatial_name_every_s),
-                                named=lambda *got: self.journal.tag(*got))
+                                named=lambda *got: self.journal.tag(*got),
+                                smallest=lambda: self.settings().spatial_name_min_pct / 100.0)
         self._recorded: tuple[str, ...] | None = None   # 放录像时的名单
         self._name_failed = False
         self._name_ocr = None

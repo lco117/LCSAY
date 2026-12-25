@@ -6,7 +6,7 @@ VRChat 会把正在说话的人的名牌边框点亮（好友黄色，其他人�
 一句话里截到的几张一起投票，拿不准就不标。
 
 局限：
-- 名牌关掉了、被挡住、太远太小时读不到，就不标；
+- 名牌关掉了、被挡住时读不到，就不标；太远太小的不看：字多半读不清，读出来的也多半是别人；
 - 开着麦有杂音的人框会一直亮着：没人说话时看一眼记下来，之后要声音方向正对着他才算他说的；
 - 说话的人离得近，自己的名牌在画面外，亮着的是他身后的人：声音认得就听声音的，不认得就分不出来；
 - 没有 3D 位置的声音（录像里自己的麦克风、平面播放的视频）不去对名牌；
@@ -86,7 +86,8 @@ QUIET_S, NOISY_S = 0.8, 30.0
 #: 每看一眼的结果。每句话写一行进日志，停止听时再写个总数：没标出名字时看得出卡在哪一步。
 #: 日志里不写名字
 OUTCOMES = {"matched": "对上名单", "unmatched": "和名单对不上", "aside": "名单里有但方向不对",
-            "unread": "名牌上读不出字", "dark": "没有亮着的名牌", "outside": "声音在画面外",
+            "unread": "名牌上读不出字", "dark": "没有亮着的名牌", "far": "亮着的名牌都太小",
+            "outside": "声音在画面外",
             "frame": "拿不到画面", "engine": "图像识别模型没装", "roster": "房间名单是空的",
             "failed": "出错"}
 
@@ -256,19 +257,23 @@ class LitReader:
     只看位置不行：转头去看下一个人，他的牌子正好落在上一个人那里。
     """
 
-    def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
-        self._clock = clock
+    def __init__(self, clock: Callable[[], float] = time.monotonic,
+                 smallest: Callable[[], float] = lambda: 0.0) -> None:
+        """`smallest`：牌子至少占画面高度的多少（0~1）才看，离得远的人牌子小。"""
+        self._clock, self._smallest = clock, smallest
         #: (读的时刻, 框, 样子, 字和相对位置)
         self._seen: list[tuple[float, Box, np.ndarray, list[Tag]]] = []
-        self.rings = 0                          # 刚才那张图里有几块亮着的牌子
+        self.rings = 0                          # 刚才那张图里有几块亮着的牌子（不算太小的）
+        self.small = 0                          # 太小、没去看的有几块
 
     def read(self, engine: Any, frame: np.ndarray, want_x: float = 0.5) -> list[Tag]:
         mask, width, now = glow_mask(frame), frame.shape[1], self._clock()
         self._seen = [item for item in self._seen if now - item[0] < KEEP_S]
         # 像边框的先读，再按离声音方向的远近：一片天空会冒出好几块假的，别把真名牌挤掉
-        boxes = sorted(lit_boxes(mask), key=lambda b: (
+        lit, least = lit_boxes(mask), self._smallest() * frame.shape[0] / SHRINK
+        boxes = sorted((b for b in lit if b.height >= least), key=lambda b: (
             not is_hollow(mask, b), abs((b.left + b.right) / 2 * SHRINK / width - want_x)))
-        self.rings = len(boxes)
+        self.rings, self.small = len(boxes), len(lit) - len(boxes)
         out: list[Tag] = []
         for box in boxes[:MAX_RINGS]:
             middle = (box.left + box.right) / 2 * SHRINK / width
@@ -403,15 +408,15 @@ class NameWatch:
                  release: Callable[[], None] | None = None,
                  every: Callable[[], float] = lambda: EVERY_S,
                  named: Callable[[int, str, bool, Mapping[str, float]], None] | None = None,
-                 ) -> None:
-        """`every`：隔几秒看一次。`named`：一句说完了（句号, 名字, 能不能证明这个声音是他,
-        方向对得上的人各有多少分）；拿不准时名字是空的。"""
+                 smallest: Callable[[], float] = lambda: 0.0) -> None:
+        """`every`：隔几秒看一次。`smallest`：见 `LitReader`。`named`：一句说完了（句号, 名字,
+        能不能证明这个声音是他, 方向对得上的人各有多少分）；拿不准时名字是空的。"""
         self._engine, self._roster, self._emit = engine, roster, emit
         self._grab, self._clock, self._release = grab, clock, release
         self._every, self._named = every, named or (lambda _line, _name, _seen, _lit: None)
         self._looking = threading.Lock()        # 画面是共用的一块内存，同时只能有一个人在看
         self._free_due = False                  # 不听了：等手上那一眼看完就放掉画面
-        self._reader = LitReader(clock)
+        self._reader = LitReader(clock, smallest)
         self._lock = threading.Lock()
         self._voices: dict[int, _Voice] = {}
         self._tags: tuple[list[Tag], float] = ([], 1.0)     # 最近一张图里亮着的牌子
@@ -754,5 +759,6 @@ class NameWatch:
         if found:
             return "matched", found
         if not tags:
-            return "unread" if self._reader.rings else "dark", found
+            return ("unread" if self._reader.rings else
+                    "far" if self._reader.small else "dark"), found
         return "aside" if score_names(tags, roster, None) else "unmatched", found

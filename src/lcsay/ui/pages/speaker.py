@@ -64,6 +64,8 @@ NAMES_TIP = (
 )
 EVERY_TIP = "调短：短句不容易漏标，但更占 CPU；游戏卡就调长。认出的名字会记进会话历史；开着说话人识别时，同一个声音最近几句多半都对上同一个名字（至少两句），这个声音以后就用这个名字。"  # noqa: E501
 
+SIZE_TIP = "离得远的人名牌小，字多半读不清，还容易把远处的人标成在说话。调大：只认更近的人；调到 0：多小都看。在 VRChat 里改过名牌大小的话，跟着调一下。"  # noqa: E501
+
 
 class _SourceCombo(Combo):
     """展开时现扫一遍窗口：刚打开的程序不用点「刷新」。"""
@@ -409,6 +411,8 @@ class SpeakerPage(Page):
         start = card.grid.count()
         form.spin("spatial_name_every_s", "隔多久看一次名牌", 0.2, 3.0, 0.1, unit="秒",
                   tip=EVERY_TIP)
+        form.spin("spatial_name_min_pct", "名牌至少占画面高度", 0.0, 20.0, 0.5, unit="%",
+                  tip=SIZE_TIP)
         self.name_rows = form.widgets_since(start)
         self._show_name_rows()
 

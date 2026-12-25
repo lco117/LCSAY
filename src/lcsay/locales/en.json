@@ -2288,6 +2288,8 @@
   "「远」的电平线": "“Far” level line",
   "看名牌标出是谁在说话（试验）": "Label who is speaking by reading name tags (experimental)",
   "隔多久看一次名牌": "Check name tags every",
+  "名牌至少占画面高度": "Only name tags at least this tall (of the picture)",
+  "离得远的人名牌小，字多半读不清，还容易把远处的人标成在说话。调大：只认更近的人；调到 0：多小都看。在 VRChat 里改过名牌大小的话，跟着调一下。": "People far away have small name tags that are usually unreadable, and it is easy to label someone in the distance as the speaker. Raise it to recognize only people closer to you; 0 looks at tags of any size. If you changed the name tag size in VRChat, adjust this too.",
   "调短：短句不容易漏标，但更占 CPU；游戏卡就调长。认出的名字会记进会话历史；开着说话人识别时，同一个声音最近几句多半都对上同一个名字（至少两句），这个声音以后就用这个名字。": "Shorter: short lines are missed less often, but it uses more CPU; make it longer if the game stutters. Recognized names are saved in the session history. With speaker identification on, when most of a voice's recent lines (at least two) match the same name, that voice uses the name from then on.",
   "看不到 {app} 的画面，认不了名牌。窗口最小化了就还原，还不行就把它切到最前面。": "Can't see the {app} window, so name tags can't be read. Restore it if it's minimized; if that doesn't help, bring it to the front.",
  "OpenAI 兼容端点（DeepSeek / 通义千问 / Gemini / OpenAI / 硅基流动 / Ollama / 自己填）": "OpenAI-compatible endpoint (DeepSeek / Qwen / Gemini / OpenAI / SiliconFlow / Ollama / custom)",

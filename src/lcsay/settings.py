@@ -748,6 +748,9 @@ class Settings:
     spatial_near_db: int = -32             # 「近」线：高于它算近
     spatial_read_name: bool = False        # 试验：说话时看 VRChat 画面里的名牌，标出是谁
     spatial_name_every_s: float = 0.4      # 对方说话时隔多久看一次名牌
+    # 名牌至少占画面高度的百分之几才看（0 = 都看）。拿录像量过：不到 5.5% 的 76 块亮着的
+    # 牌子，59 块读不出字，15 块是别人，只有 2 块真是说话的人
+    spatial_name_min_pct: float = 5.5
     # 句界用 Silero VAD 的人声概率判定（回环里有背景音乐 / 多人抢话时，能量阈值永远等不到静音）
     speaker_use_vad: bool = True
     # 静音达标后再听语气判断说完了没有（见 turn_end；仅本机识别 + 实时字幕）
@@ -1445,6 +1448,7 @@ class Settings:
         if self.spatial_near_db <= self.spatial_far_db:          # 近线必须比远线高
             self.spatial_near_db = min(0, self.spatial_far_db + 10)
         self.spatial_name_every_s = _clampf(self.spatial_name_every_s, 0.2, 3.0)
+        self.spatial_name_min_pct = _clampf(self.spatial_name_min_pct, 0.0, 20.0)
         self.mic_gate_db = _clamp(self.mic_gate_db, -100, 0)
         self.ocr_pin_x = _clamp(self.ocr_pin_x, -10000, 10000)
         self.ocr_pin_y = _clamp(self.ocr_pin_y, -10000, 10000)
