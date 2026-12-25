@@ -152,6 +152,9 @@ class TranslatePage(Page):
         form.check("follow_lang", "气泡语言跟着对方换")
         form.hint("听扬声器通道里对方说什么语言，换了就把目标语言也换过去，并在悬浮条上说一声。",
                   more="要开着扬声器通道。最近 5 句外语里至少 4 句是同一种才换，说你自己语言的人不算。你自己改过目标语言后会一直保持，直到对方换了语言或你换了房间。")  # noqa: E501
+        form.check("back_check", "每句都把译文翻回来给我看")
+        form.hint("我说的话翻完后，把译文再翻回我的语言，在自己的字幕里显示一行，看意思有没有走样。只有自己看得见。",
+                  more="每句多发一次翻译请求。四个字以下的短句不翻。只想看某一句时不用开：在首页的表格或会话历史里右键那一句，选「看看翻得对不对」。")
         self.second_switch = form.check("second_lang_enabled", "气泡同时发第二种语言",
                                         on_change=self._on_second_toggled)
         start = form.grid.count()

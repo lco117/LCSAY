@@ -127,6 +127,10 @@ class OverlayHost(QWidget):
             card.hide()
             card.deleteLater()
 
+    def refit(self) -> None:
+        """卡片里的字变多变少了（等到了回答）：重新量高度、摆正。"""
+        QTimer.singleShot(0, self, self._place_card)
+
     def _place_card(self) -> None:
         card = self._card
         if card is None:

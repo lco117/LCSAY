@@ -39,7 +39,7 @@ CREATE TABLE IF NOT EXISTS sessions(
     id TEXT PRIMARY KEY, started REAL NOT NULL, ended REAL NOT NULL,
     pinned INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '',
     number INTEGER NOT NULL DEFAULT 0, uid TEXT NOT NULL DEFAULT '',
-    world TEXT NOT NULL DEFAULT '');
+    world TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '');
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
@@ -274,6 +274,8 @@ class HistoryStore:
             self._db.execute("ALTER TABLE sessions ADD COLUMN uid TEXT NOT NULL DEFAULT ''")
         if "world" not in have:
             self._db.execute("ALTER TABLE sessions ADD COLUMN world TEXT NOT NULL DEFAULT ''")
+        if "summary" not in have:         # 「总结这场会话」的结果，跟着会话一起删
+            self._db.execute("ALTER TABLE sessions ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
         marks = {row["name"] for row in self._db.execute("PRAGMA table_info(lines)")}
         if "star" not in marks:
             self._db.execute("ALTER TABLE lines ADD COLUMN star INTEGER NOT NULL DEFAULT 0")
@@ -560,6 +562,7 @@ class HistoryStore:
         if text:
             like = "%" + text.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_") + "%"
             found = ["s.title LIKE ? ESCAPE '\\'",
+                     "s.summary LIKE ? ESCAPE '\\'",
                      "s.world LIKE ? ESCAPE '\\'",
                      "EXISTS(SELECT 1 FROM events e WHERE e.session=s.id AND e.kind='world' "
                      "AND e.name LIKE ? ESCAPE '\\')",
@@ -567,7 +570,7 @@ class HistoryStore:
                      "(l.src LIKE ? ESCAPE '\\' OR l.dst LIKE ? ESCAPE '\\'))",
                      "EXISTS(SELECT 1 FROM lines l JOIN people p ON p.id=l.person "
                      "WHERE l.session=s.id AND p.name LIKE ? ESCAPE '\\')"]
-            args += [like] * 6
+            args += [like] * 7
             digits = text.removeprefix("#").strip()
             if digits.isascii() and digits.isdigit() and len(digits) < 10:
                 found.append("s.number=?")
@@ -708,6 +711,9 @@ class HistoryStore:
     def rename_session(self, sid: str, title: str) -> None:
         """空串 = 回到自动起的名字。"""
         self._run("UPDATE sessions SET title=? WHERE id=?", (title.strip(), sid))
+
+    def set_summary(self, sid: str, text: str) -> None:
+        self._run("UPDATE sessions SET summary=? WHERE id=?", (text.strip(), sid))
 
     def set_world(self, sid: str, world: str) -> None:
         """会话的自动名：只记第一个，之后换世界不改。"""

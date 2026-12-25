@@ -31,6 +31,7 @@ from ...history_store import DAY_S
 from ...i18n import tr
 from ...settings import LANG_LABELS
 from .. import icons
+from ..dialogs.ask_card import show_summary
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR
 from ..theme import current_tokens
 from ..widgets.controls import Combo
@@ -1083,6 +1084,8 @@ class SessionList(QWidget):
         label = tr("取消收藏") if item["pinned"] else tr("收藏（录音不会被自动清理）")
         menu.addAction(label).triggered.connect(
             lambda: self.hub.set_favorite(sid, not item["pinned"]))
+        menu.addAction(tr("总结这场会话…")).triggered.connect(
+            lambda: show_summary(self.hub, sid))
         menu.addAction(tr("复制全文")).triggered.connect(
             lambda: self.hub.copy_transcript(sid))
         menu.addAction(tr("存成文本或字幕…")).triggered.connect(

@@ -38,6 +38,7 @@ from ...i18n import tr
 from ...settings import split_hotwords
 from ...vrchat_photos import Photo
 from .. import icons, phrase_menu
+from ..dialogs.ask_card import add_line_actions
 from ..theme import current_tokens
 from ..widgets.controls import keep_scrollbar
 from .common import (
@@ -939,6 +940,7 @@ class ChatView(QWidget):
             if line["channel"] == "mic":
                 menu.addAction(tr("存为常用语")).triggered.connect(
                     lambda _c=False: phrase_menu.keep(self.hub.ctx, src))
+        add_line_actions(self.hub.ctx, menu, line["channel"] == "mic", src, dst)
         menu.addAction(tr("取消星标") if line.get("star") else tr("加星标")).triggered.connect(
             lambda _c=False: self.set_star(number, not line.get("star")))
         menu.addAction(tr("编辑批注…") if line.get("note") else tr("添加批注…")).triggered.connect(

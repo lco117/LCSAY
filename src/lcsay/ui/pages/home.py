@@ -64,6 +64,7 @@ from ...ui_common import (
 from .. import icons, phrase_menu
 from ..context import AppContext
 from ..controllers import ensure_controllers
+from ..dialogs.ask_card import add_line_actions
 from ..forms import AutoOption, lang_options
 from ..theme import Tokens, current_tokens
 from ..widgets.chatbox import ChatboxBubble
@@ -485,6 +486,7 @@ class HomePage(Page):
         self._note_timer.timeout.connect(self.local_note.hide)
         self.type_line = TypeLine(self.ctx, hero)    # 不想开口时打字，走同一条翻译链路
         self.type_line.setMinimumWidth(220)
+        self.ctx.edit_requested.connect(self._edit_line)
         layout.addSpacing(6)
         layout.addWidget(self.type_line, 1)
         self.phrase_btn = _icon_button("star", hero)
@@ -501,6 +503,12 @@ class HomePage(Page):
         self.toggle_btn.clicked.connect(lambda: self.ctx.bridge.post("toggle", {}))
         layout.addWidget(self.toggle_btn)
         self.body.addWidget(hero)
+
+    def _edit_line(self, text: str) -> None:
+        """把一句话放进打字框，等用户改了再发。"""
+        self.ctx.navigate.emit("home")
+        self.type_line.setText(text)
+        self.type_line.setFocus()
 
     def _phrase_menu(self) -> None:
         button = self.phrase_btn
@@ -1022,6 +1030,8 @@ class HomePage(Page):
                     lambda _c=False: phrase_menu.say(self.ctx, said))
                 menu.addAction(tr("存为常用语")).triggered.connect(
                     lambda _c=False: phrase_menu.keep(self.ctx, said))
+            add_line_actions(self.ctx, menu, _from_mic(item), str(item.get("src") or ""),
+                             str(item.get("dst") or ""))
             menu.addAction(tr("查看详情")).triggered.connect(
                 lambda _c=False: self._show_detail(item))
         menu.aboutToHide.connect(menu.deleteLater)       # 不用 exec()：VR 里会停住画面

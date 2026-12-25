@@ -71,6 +71,8 @@ class AppContext(QObject):
     navigate = Signal(str)
     #: 跳到某一项设置并圈出来：(页面键, 卡片标题或开关上的字)；页面键 `finder` = 打开搜索框
     show_setting = Signal(str, str)
+    #: 把这句话放进首页的打字框，改了再发
+    edit_requested = Signal(str)
     update_check_requested = Signal()
     #: 后台更新的一句状态（已翻译好；空串 = 没有在进行的更新），关于页显示
     update_status = Signal(str)

@@ -596,6 +596,23 @@ class LLMTranslator:
         ]
         return self._chat(messages)
 
+    def ask(self, system: str, user: str) -> str:
+        """不是翻译的请求（讲解、总结）：原样问一次，去掉思考过程。没答出来抛 TranslatorError。"""
+        messages = [{"role": "system", "content": system}, {"role": "user", "content": user}]
+        for roomy in (self._roomy, True):
+            self._reason.extra = ({"max_tokens": max(ROOMY_TOKENS, self.cfg.max_tokens)}
+                                  if roomy else None)
+            try:
+                answer = _THINK_RE.sub("", self._chat(messages)).strip()
+            finally:
+                self._reason.extra = None
+            if answer:
+                return answer
+            if roomy or getattr(self._reason, "finish", "") != "length":
+                break
+            self._roomy = True                  # 额度被思考过程用完了，放大再问一次
+        raise TranslatorError(tr("没有回答"))
+
     def _target_script_ok(self, dst: str) -> bool:
         """译文是不是跑到别的语言去了（实测有回合把上文翻成英语交回来）。"""
         tgt = (self.cfg.target_lang or "").lower()

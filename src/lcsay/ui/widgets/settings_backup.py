@@ -60,9 +60,13 @@ def offer(ctx: AppContext, path: Path) -> None:
     if not incoming.changed:
         host.choice("导入设置", "里面的设置和现在的一样，不用导入。", [("知道了", True, "primary")])
         return
+
+    def answered(yes: object) -> None:
+        if yes:
+            take(ctx, incoming)
+
     host.choice("导入设置", describe(incoming),
-                [("取消", False, ""), ("导入并重启", True, "primary")],
-                lambda yes: take(ctx, incoming) if yes else None)
+                [("取消", False, ""), ("导入并重启", True, "primary")], answered)
 
 
 def describe(incoming: settings_io.Incoming) -> str:
