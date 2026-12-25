@@ -137,7 +137,8 @@ class SpeakerPage(Page):
         refresh = QPushButton(tr("刷新"), card)
         refresh.setProperty("kind", "ghost")
         refresh.clicked.connect(self.refresh_speaker_devices)
-        device_row = hbox(self.speaker_device_combo, refresh, ToneButton(self.ctx, card))
+        self.tone_btn = ToneButton(self.ctx, card)
+        device_row = hbox(self.speaker_device_combo, refresh, self.tone_btn)
         device_row.setStretch(0, 1)
         self.source_combo = None
         if audio_process.supported():

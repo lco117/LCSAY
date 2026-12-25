@@ -161,3 +161,47 @@ def test_bar_leaves_after_a_long_silence_and_returns_with_new_text(qtbot, ctx, m
         assert after(0.1)                                # 重新开始录音
     finally:
         driver.close()
+
+
+def test_bar_shows_while_the_model_loads(qtbot, ctx, monkeypatch):
+    """加载模型时也出现：黄点；好了绿点停一下就收，失败是红点。"""
+    import lcsay.ui.overlay_bar as mod
+
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    driver = OverlayDriver(ctx, on_open_settings=lambda: None)
+    bar = driver.bar
+
+    def after(seconds: float, phase: str) -> tuple[bool, str, str]:
+        clock[0] += seconds
+        driver.on_state({"phase": phase})
+        return bar.visible, bar._status, bar._dot
+
+    try:
+        ctx.models.loading = True                        # 引擎还没动，界面已经开始加载
+        assert after(0, "idle") == (True, "加载模型…", "warn")
+        assert after(60, "loading") == (True, "加载模型…", "warn")
+        image = bar.capsule.grab().toImage()
+        spec = SIZES[bar.size]
+        dot = image.pixelColor(int((spec["pad"] + 3) * image.devicePixelRatio()),
+                               image.height() // 2)
+        assert dot.name() == bar.tokens.warn
+        ctx.models.loading = False
+        assert after(0.1, "ready") == (True, "就绪", "ok")
+        assert not after(3, "ready")[0]
+
+        assert after(0, "loading")[0]
+        assert after(0.1, "error") == (True, "加载失败", "danger")
+        assert after(3, "error")[0]
+        assert not after(4, "error")[0]
+
+        assert after(0, "loading")[0]
+        bar.hide()                                       # 点了「隐藏这一条」
+        assert not after(1, "loading")[0] and not after(1, "ready")[0]
+
+        assert after(0, "loading")[0]
+        assert after(0.1, "recording")[2] == ""          # 一开口就换回录音的样子
+        ctx.settings.overlay_enabled = False
+        assert not after(0, "loading")[0]
+    finally:
+        driver.close()

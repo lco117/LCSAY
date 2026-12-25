@@ -203,6 +203,8 @@
  "② 打开 VRChat 的 OSC": "2. Activa OSC en VRChat",
  "③ 选择麦克风": "3. Elige el micrófono",
  "点麦克风下拉框前面的「试听」，对着麦克风说话，横条跟着动就说明选对了。列表里没有你要的麦克风，就先换上面的「驱动」，再点右边的刷新按钮。": "Pulsa «Escuchar» delante de la lista de micrófonos y habla: si la barra se mueve, está bien elegido. Si falta tu micrófono, cambia el controlador y actualiza.",
+ "④ 选择声音输出": "4. Elige la salida de audio",
+ "选你平时听 VRChat 声音的耳机或音箱，软件从这里听别人说话。点「测试声音」，听得到就说明选对了；不确定就留「自动」，跟着系统默认的播放设备走。想看别人说话的翻译，打开上面的「启用扬声器识别」。": "Elige los auriculares o altavoces con los que oyes VRChat; ahí escucha la app a los demás. Pulsa «Sonido de prueba»: si lo oyes, está bien elegido. Si dudas, deja «Auto» para seguir el predeterminado del sistema. Para ver traducido lo que dicen los demás, activa «Activar reconocimiento del altavoz» arriba.",
  "日志": "Registro",
  "ModelScope 魔搭（国内 CDN，最快）": "ModelScope (CDN en China, el más rápido)",
  "内置列表已经包含全部 ISO 语言": "Todos los idiomas ISO ya están en la lista",

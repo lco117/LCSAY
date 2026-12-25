@@ -804,7 +804,7 @@ class Settings:
     subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）
     subtitle_font_size: int = 18
     subtitle_locked: bool = True           # 锁定后鼠标点不到
-    subtitle_dodge: bool = False           # 锁定时鼠标指到字幕上就变淡，露出后面的东西
+    subtitle_dodge: bool = True            # 锁定时鼠标指到字幕上就变淡，露出后面的东西
     subtitle_placed: bool = False          # 拖过位置；没拖过在屏幕中间偏下
     subtitle_x: int = 0                    # 底边中点
     subtitle_y: int = 0

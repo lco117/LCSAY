@@ -79,21 +79,24 @@ def source_options(ui_lang: str) -> list[tuple[str, str]]:
     return [(code, tr(label)) for code, label, only in SOURCES if only is None or only == zh]
 
 
-def _one(name: str) -> Anchor:
-    return lambda page: [getattr(page, name)]
+def _on(*names: str) -> Anchor:
+    return lambda page: [getattr(page, name) for name in names]
 
 
 def build_steps() -> list[WizardStep]:
     return [
         WizardStep("① 选择界面语言",
                    ("点你的语言，整份界面会立刻跟着变。之后在「通用与关于」页随时能改。",),
-                   "about", _one("lang_combo"), source=True),
+                   "about", _on("lang_combo"), source=True),
         WizardStep("② 打开 VRChat 的 OSC",
                    (*BODY_PARTS, "默认的触发方式是 VRChat 静音联动：游戏里解除静音就开始说话，静音就结束。想改用按键，在「语音识别」页的「触发方式」里换。"),  # noqa: E501
-                   "output", _one("osc_guide_btn"), images=True),
+                   "output", _on("osc_guide_btn"), images=True),
         WizardStep("③ 选择麦克风",
                    ("点麦克风下拉框前面的「试听」，对着麦克风说话，横条跟着动就说明选对了。列表里没有你要的麦克风，就先换上面的「驱动」，再点右边的刷新按钮。",),
-                   "asr", _one("device_combo")),
+                   "asr", _on("device_combo")),
+        WizardStep("④ 选择声音输出",
+                   ("选你平时听 VRChat 声音的耳机或音箱，软件从这里听别人说话。点「测试声音」，听得到就说明选对了；不确定就留「自动」，跟着系统默认的播放设备走。想看别人说话的翻译，打开上面的「启用扬声器识别」。",),  # noqa: E501
+                   "speaker", _on("speaker_device_combo", "tone_btn")),
     ]
 
 
