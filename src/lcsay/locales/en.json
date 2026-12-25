@@ -992,7 +992,7 @@
   "Windows 自带语音（本机）": "Windows voices (on this PC)",
   "Edge TTS（联网，非官方）": "Edge TTS (online, unofficial)",
   "Fish Audio（联网，自备 Key）": "Fish Audio (online, your own key)",
-  "s3-pro-free（免费，有限额）": "s3-pro-free (free, fair-use limits)",
+  "s3-pro-free（免费，开口慢，常要等 7～10 秒）": "s3-pro-free (free, slow to start, often 7–10 s)",
   "s3-pro（付费）": "s3-pro (paid)",
   "Fish API Key": "Fish API key",
   "声线 ID（reference_id）": "Voice ID (reference_id)",

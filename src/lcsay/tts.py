@@ -27,6 +27,7 @@ RETRY_S = 5.0
 STALL_S = 3.0
 BACKLOG_LIMIT_S = 15.0          # 积压超过这么久：丢掉旧的，读最新的
 TEST_HZ = 1000
+SLOW_START_S = 4.0              # 开口等了这么久就记进日志
 PREBUFFER_S = 0.2               # 边下边放：先攒这么多再开口，免得一卡一卡
 TEST_SAMPLE = {
     "zh": "这是朗读测试。", "ja": "読み上げのテストです。", "en": "This is a speech test.",
@@ -406,8 +407,13 @@ class TtsService:
         """这句第一声送进混音器时，把从开始合成到开口的耗时报给界面。"""
         line, began = self._timing
         self._timing = (None, 0.0)
+        waited = time.monotonic() - began
+        if began and waited >= SLOW_START_S:
+            s = self._settings()
+            log.info("朗读开口慢：等了 %.1f 秒（%s %s）", waited, s.tts_engine,
+                     s.tts_fish_model if s.tts_engine == "fish" else "")
         if line:
-            self._emit("tts_timed", {"line": line, "ms": round((time.monotonic() - began) * 1000)})
+            self._emit("tts_timed", {"line": line, "ms": round(waited * 1000)})
 
     def _run_test(self) -> None:
         route = self._route
