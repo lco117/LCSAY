@@ -20,7 +20,6 @@ from ..follow_lang import LangFollower
 from ..incr import IncrementalTranslator
 from ..journal import Journal
 from ..live_speaker import LiveSpeaker
-from ..mention import Bell, Mention
 from ..outputs import (
     ChatboxSender,
     HistoryLog,
@@ -71,8 +70,6 @@ class EngineBase:
     player: Player
     router: ChannelRouter
     chime: Chime
-    bell: Bell
-    mention: Mention
     _follower: LangFollower
     stats: Stats
     _stats_dirty: int

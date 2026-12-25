@@ -43,7 +43,6 @@ WAIT_SOURCE_S = 4.0
 WAIT_MAX_S = 20.0
 #: 超过这么多个「字宽」之后，每多一个多停这么多秒
 FREE_UNITS, EXTRA_PER_UNIT = 12.0, 0.15
-CALLED_HOLD = 2.0              # 叫到我的那句多停这么多倍
 #: 「再看一眼」叫回最近几句，至少停多久；字多的多停（每字宽 `EXTRA_PER_UNIT` 秒），最多停多久
 RECALL_LINES, RECALL_S, RECALL_MAX_S = 5, 6.0, 20.0
 #: 刚开始听、还没人说话时，先亮一会儿让人知道字幕在哪
@@ -161,8 +160,7 @@ class SubtitleStore(QObject):
                      else None if row.kind.startswith("live")
                      else self._said.setdefault(row.uid, now))
             floor = max(floor, math.inf if ready is None
-                        else ready + hold_for(dst or src, hold_s) * (
-                            CALLED_HOLD if row.called else 1.0))
+                        else ready + hold_for(dst or src, hold_s))
             if now >= floor:
                 self._gone.add(row.uid)
                 if not back:
@@ -203,7 +201,7 @@ class SubtitleStore(QObject):
                                  guess,
                                  where if guess else "", row.uid,
                                  live or (row.draft and show_translation), waiting,
-                                 spatial=mark, place=place, called=row.called))
+                                 spatial=mark, place=place))
         return out[-max(1, lines):]
 
     def clear(self) -> None:

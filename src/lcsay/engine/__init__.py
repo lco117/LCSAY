@@ -38,7 +38,6 @@ from ..i18n import tr
 from ..incr import IncrementalTranslator
 from ..journal import Journal
 from ..live_speaker import LiveSpeaker
-from ..mention import Bell, Mention
 from ..outputs import (
     ChatboxSender,
     HistoryLog,
@@ -169,8 +168,6 @@ class Engine(
         #: 这里只建对象，主窗口画出来后界面再调 `relay.start()`
         self.relay = AppRelay(settings_provider)
         self.chime = Chime(settings_provider)
-        self.bell = Bell(settings_provider)
-        self.mention = Mention(settings_provider, self._on_called, self.bell.play)
         #: 插件（只加载设置里启用了的；识别出的文字会分发给它们）
         self.plugins = PluginHost(
             notify=lambda m: self.emit("info", {"message": m}),
@@ -356,7 +353,6 @@ class Engine(
         self.tts.close()
         self.relay.close()
         self.chime.close()
-        self.bell.close()
         self._dictation.close()
         self._partial.stop()
         self.cancel()

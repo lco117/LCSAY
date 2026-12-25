@@ -31,7 +31,7 @@ def test_answers_and_words_stay(text):
 def heard(tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
     settings = Settings(osc_enabled=False, skip_fillers=True, history_enabled=True,
-                        history_audio=False, mention_words="")
+                        history_audio=False)
     events: list[tuple[str, dict]] = []
     engine = Engine(lambda: settings, on_event=lambda n, p: events.append((n, p)))
     fed: list[str] = []

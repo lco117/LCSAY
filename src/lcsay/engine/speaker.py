@@ -341,7 +341,6 @@ class SpeakerMixin(EngineBase):
             stable = tentative = ""
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
                                       "final": False})
-        self.mention.hear(stable)
         self.offer_partial("speaker", stable, tentative)
 
     def _hushed(self, text: str) -> bool:
@@ -349,12 +348,8 @@ class SpeakerMixin(EngineBase):
         return bool(getattr(self.settings(), "skip_fillers", False)) and only_filler(text)
 
     def _on_speaker_empty(self) -> None:
-        """笑了几声、最后没出字：看到的名牌、已经提醒过的叫名字都不算到下一句。"""
+        """笑了几声、最后没出字：看到的名牌不算到下一句。"""
         self._names.drop()
-        self.mention.finish("")
-
-    def _on_called(self, word: str, text: str, line: int, final: bool) -> None:
-        self.emit("speaker_called", {"word": word, "src": text, "line": line, "final": final})
 
     def _on_speaker_final(self, text: str, audio: np.ndarray | None = None,
                           infer_ms: float = 0.0, pan: float | None = None,
@@ -377,7 +372,6 @@ class SpeakerMixin(EngineBase):
             text, extra = "", {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
-        self.mention.finish(text, int(extra.get("meta", {}).get("line", 0) or 0))
         self._emit_final_spatial(self._take_spatial(pan, end),
                                  int(extra.get("meta", {}).get("line", 0) or 0), text)
         if self.settings().spatial_read_name:

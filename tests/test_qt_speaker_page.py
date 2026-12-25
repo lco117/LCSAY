@@ -45,7 +45,7 @@ def titles(page: SpeakerPage) -> list[str]:
 def test_one_topic_per_card_with_the_help_behind_question_marks(make):
     page = make()
     assert titles(page) == [
-        "扬声器通道（别人说的话）", "语言与翻译", "扬声器窗口", "声音方位与远近", "有人叫我时提醒",
+        "扬声器通道（别人说的话）", "语言与翻译", "扬声器窗口", "声音方位与远近",
         "断句", "几个人同时说话", "看名牌认人", "说话人识别"]
     grey = [label.text() for label in page.findChildren(QLabel)
             if label.property("role") == "hint" and label.isVisibleTo(page)

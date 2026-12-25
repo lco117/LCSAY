@@ -43,8 +43,6 @@ FRAME_MS = 20
 DASHBOARD_S = 1 / 8
 DASHBOARD_BUSY_S = 1 / 20
 DASHBOARD_WIDTH_M = 2.5
-#: 有人叫我时震两下，中间隔这么久
-BUZZ_GAP_MS = 240
 #: 连接失败后隔这么久再试
 RETRY_S = 10.0
 #: 连续出错这么多帧就断开重连
@@ -108,7 +106,6 @@ class VrController(QObject):
         self._frames.setInterval(FRAME_MS)
         self._frames.timeout.connect(self.frame)
         ctx.saved.connect(self.apply)
-        ctx.bridge.engine_event.connect(self._on_event)
 
     @property
     def connected(self) -> bool:
@@ -359,12 +356,6 @@ class VrController(QObject):
             post(ACTION_EVENTS[action], {})
         return False
 
-    def _on_event(self, name: str, _payload: object) -> None:
-        """有人叫我：两只手柄短短地震两下。房间里吵的时候比提示音容易察觉。"""
-        if name == "speaker_called" and self.connected and self.ctx.settings.mention_haptic:
-            self._buzz(0.1)
-            QTimer.singleShot(BUZZ_GAP_MS, self, lambda: self._buzz(0.1))
-
     def _stop_holds(self, events: list[gesture.GestureEvent]) -> None:
         """「按住说话」松手（或被打断）。"""
         if any(event.kind == gesture.STOP for event in events):
@@ -536,6 +527,5 @@ class VrController(QObject):
         self.pet.close()
         try:
             self.ctx.saved.disconnect(self.apply)
-            self.ctx.bridge.engine_event.disconnect(self._on_event)
         except (RuntimeError, TypeError):
             pass
