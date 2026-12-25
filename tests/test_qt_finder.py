@@ -186,11 +186,11 @@ def test_user_words_stay_out_of_the_index(qtbot, tmp_path, monkeypatch):
     window.allow_close()
 
 
-def test_last_result_looks_in_the_session_history(win, qtbot, tmp_path):
-    from lcsay.journal import Journal
+def test_last_result_looks_in_the_session_history(win, qtbot):
+    from lcsay.engine import Engine
 
-    journal = Journal(lambda: win.ctx.settings, root=tmp_path / "history")
-    win.ctx.engine = type("Engine", (), {"journal": journal, "player": None})()
+    win.ctx.engine = engine = Engine(lambda: win.ctx.settings, on_event=win.ctx.bridge.post)
+    journal = engine.journal
     sid = journal.store.new_session()
     journal.store.add_line(sid, "mic", "芒果汁很好喝")
     win.toggle_finder()
@@ -203,4 +203,4 @@ def test_last_result_looks_in_the_session_history(win, qtbot, tmp_path):
     win.toggle_finder()
     win.finder.edit.setText("清空聊天气泡")                       # 有别的结果时排在最后
     assert win.finder.hits()[0] == "清空聊天气泡" and "会话历史" in win.finder.hits()[-1]
-    journal.close()
+    engine.close()

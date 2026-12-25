@@ -43,7 +43,7 @@ def _watch(**kw):
     told: list[tuple] = []
     rings: list[int] = []
     clock = SimpleNamespace(now=0.0)
-    watch = mention.Mention(settings, lambda *a: told.append(a), lambda: rings.append(1),
+    watch = mention.Mention(lambda: settings, lambda *a: told.append(a), lambda: rings.append(1),
                             clock=lambda: clock.now)
     return watch, told, rings, clock, settings
 

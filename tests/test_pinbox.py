@@ -392,13 +392,13 @@ def test_long_history_is_not_measured_again_for_every_new_word(win, monkeypatch,
     real = PinDelegate._parts
     monkeypatch.setattr(PinDelegate, "_parts", lambda self, row, width, first: (
         measured.append(row.src), real(self, row, width, first))[1])
-    asked: list[int] = []
-    size = PinDelegate.sizeHint
-    monkeypatch.setattr(PinDelegate, "sizeHint", lambda self, option, index: (
-        asked.append(index.row()), size(self, option, index))[1])
+    asked: list[int] = []                    # 数 tall：sizeHint 由 Qt 调，换掉了它也不走新的
+    tall = PinDelegate.tall
+    monkeypatch.setattr(PinDelegate, "tall", lambda self, row, width, first: (
+        asked.append(row.uid), tall(self, row, width, first))[1])
     win.update_caption("你好", "")
     QCoreApplication.processEvents()
-    assert len(asked) >= 121                                # 多了一行，要重排
+    assert len(set(asked)) == 121                           # 多了一行，要重排
     measured.clear()
     asked.clear()
     win.update_caption("你好，", "今天")                     # 还是一行：只重画这一行

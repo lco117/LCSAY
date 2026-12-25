@@ -81,7 +81,7 @@ def test_finished_sentences_keep_the_translation_already_shown():
 
 def test_words_already_read_do_not_flicker():
     answers = {"Are you AI? That was so": "你是 AI 吗？那真是",
-               "Are you AI? That was so funny. Would": "你是人工智能吗？太好笑了。会"}
+               "Are you AI? That was so funny.": "你是人工智能吗？太好笑了。"}
     asked, got = [], []
     partial = PartialTranslator(lambda c, t: asked.append(t) or answers[t],
                                 lambda c, s, d: got.append(d), interval=0.0)
@@ -91,13 +91,13 @@ def test_words_already_read_do_not_flicker():
         partial.offer("speaker", "Are you AI?", " That was so funny.")        # 退回去一截：不翻
         partial.offer("speaker", "Are you AI? That was so funny. Would", " you")
         wait_for(lambda: len(got) == 2)
-        assert got == ["你是 AI 吗？那真是", "你是 AI 吗？太好笑了。会"]
+        assert got == ["你是 AI 吗？那真是", "你是 AI 吗？太好笑了。"]
         assert len(asked) == 2
         partial.finish("speaker")                                             # 下一句从头来
-        answers["Are you AI? Yes"] = "你是人工智能吗？是"
+        answers["Are you AI?"] = "你是人工智能吗？"
         partial.offer("speaker", "Are you AI? Yes", " I")
         wait_for(lambda: len(got) == 3)
-        assert got[-1] == "你是人工智能吗？是"
+        assert got[-1] == "你是人工智能吗？"
     finally:
         partial.stop()
 

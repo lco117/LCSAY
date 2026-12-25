@@ -51,9 +51,8 @@ def test_a_bare_sound_never_reaches_the_screen(heard):
     heard.engine._on_speaker_final("嗯。")
     assert not any(stable or tentative for stable, tentative, _final in _captions(heard))
     assert _captions(heard)[-1][2] and heard.fed == []
-    store = heard.engine.journal.store
-    (session,) = store.sessions()
-    assert [line["src"] for line in store.lines(session["id"])] == ["嗯。"]
+    journal = heard.engine.journal
+    assert [line["src"] for line in journal.store.lines(journal.session)] == ["嗯。"]
 
 
 def test_a_sentence_that_starts_with_a_sound_shows_whole(heard):

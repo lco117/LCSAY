@@ -13,6 +13,7 @@ from lcsay.journal import Journal
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.history.hub import Hub
+from lcsay.ui.history.player import PlayerBar
 from lcsay.ui.history.talk_image import AFTER, BEFORE, TalkPanel
 from lcsay.ui.talk_card import WIDTH, Talk, render
 from lcsay.ui.theme import tokens_for
@@ -28,7 +29,9 @@ def made(qtbot, tmp_path, monkeypatch):
     ctx = AppContext(settings)
     journal = Journal(lambda: settings, root=tmp_path / "history")
     ctx.engine = type("Engine", (), {"journal": journal, "player": None})()
-    hub = Hub(ctx)
+    bar = PlayerBar(ctx)
+    qtbot.addWidget(bar)
+    hub = Hub(ctx, bar)
     hub.book = PhotoBook(tmp_path / "VRChat")
     store, start = journal.store, time.time() - 1000
     sid = store.new_session(start)

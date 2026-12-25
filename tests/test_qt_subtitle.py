@@ -98,10 +98,10 @@ def test_recalled_lines_come_back_for_a_while():
     assert store.recall()
     back = store.entries(True, 2, 6)
     assert [e.text for e in back] == [f"第 {n} 句" for n in range(3, 8)]
-    assert all(e.stamp for e in back)                         # 带时间，和新说的分得开
+    assert all(e.time for e in back)                          # 带时间，和新说的分得开
     say(store, "new", "新的")
     shown = store.entries(True, 2, 6)
-    assert [e.text for e in shown][-2:] == ["第 7 句", "新的"] and shown[-1].stamp == ""
+    assert [e.text for e in shown][-2:] == ["第 7 句", "新的"] and shown[-1].time == ""
 
     clock.now += 21
     assert store.entries(True, 2, 6) == [] and not store.recalling
@@ -830,6 +830,7 @@ def test_a_plugin_note_shows_even_when_not_listening(ctx):
     """插件给我看的一行：没在听也显示，带插件名，不抢对方那句的译文。"""
     s = ctx.settings
     s.speaker_view, s.speaker_pin, s.speaker_show_name = "subtitle", True, False
+    s.speaker_show_lang = False
     show = SubtitleController(ctx)
     show.store.feed.add_source("hello", 1)
     show._on_event("plugin_note", {"who": "记一下", "text": "记下了：hello"})
@@ -855,17 +856,20 @@ def test_fancy_letters_do_not_shift_or_eat_the_words_after_them(qtbot):
         text.replace(" ", ""))
     assert all(text[at:at + len(line)] == line for line, at in lines)
 
-    def right_edge(tokens):
+    fancy = "𝓛𝓾𝓷𝓪 hello 你好"
+
+    def right_edge():
         image = QImage(1400, 80, QImage.Format.Format_ARGB32_Premultiplied)
         image.fill(0)
         painter = QPainter(image)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
-        paint._paint_text(painter, 20, 55, "𝓛𝓾𝓷𝓪 hello 你好", font, "#ffffff", style, tokens)
+        paint._paint_text(painter, 20, 55, fancy, font, "#ffffff", style, paint.TokenCache())
         painter.end()
         return max(x for x in range(1400)
                    if any(image.pixelColor(x, y).alpha() > 128 for y in range(80)))
 
-    assert abs(right_edge(None) - right_edge(paint.TokenCache())) <= 2
+    # 和量出来的宽度对得上（留出描边和字两边的空）；少换算四格，最后的字会往前挤掉几十像素
+    assert abs(right_edge() - 20 - paint._width(font, fancy)) <= 12
 
 
 def test_positions_between_python_and_qt():
