@@ -29,7 +29,9 @@ def spoken(text: str, heard: str = "") -> str:
     counts = langguess.script_counts(text)
     words = counts.get("latin", 0) + counts.get("cyrillic", 0)
     dense = counts.get("han", 0) + counts.get("kana", 0) + counts.get("hangul", 0)
-    if dense < MIN_CJK and (not words or len(text.split()) < MIN_WORDS):
+    # 泰语、阿拉伯语这些字形表里没有的文字：也按字数算够不够长
+    other = sum(1 for ch in text if ch.isalpha()) - sum(counts.values())
+    if dense < MIN_CJK and other < MIN_CJK and (not words or len(text.split()) < MIN_WORDS):
         return ""
     if not heard:
         return next((code for code in _BY_SHAPE if langguess.already(text, code)), "")

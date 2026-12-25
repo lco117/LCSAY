@@ -13,6 +13,7 @@ JA, EN, ZH = "今日はとても楽しかったです", "I really like this plac
 @pytest.mark.parametrize("text, heard, lang", [
     (JA, "ja", "ja"), (EN, "en", "en"), (ZH, "zh", "zh"), ("呢個地方好靚呀", "yue", "zh"),
     (JA, "", "ja"), (EN, "", "en"),
+    ("ครับ", "th", ""), ("สวัสดีครับ ยินดีที่ได้รู้จัก", "", ""),
     ("Yeah.", "en", ""), ("うん", "ja", ""),                     # 太短：识别常认错
     ("新男子出了一个模型", "en", ""),                              # 说是英语，写的却是汉字
     ("สวัสดีครับ ยินดีที่ได้รู้จัก", "th", "th"), ("Hallo wie geht es dir", "xx", ""),
@@ -44,7 +45,8 @@ def test_my_own_language_and_mixed_company_change_nothing():
     follower = LangFollower(Clock())
     assert not any(feed(follower, *[ZH] * 9))
     assert not any(feed(follower, *[JA, EN] * 8))
-    assert feed(follower, ZH, JA, ZH, JA, ZH, JA, ZH, JA)[-1] == "ja"     # 中间夹着中文不打断
+    # 中间夹着中文不打断：最近 5 句外语里凑够 4 句日语的那一下说一声
+    assert [x for x in feed(follower, *[ZH, JA] * 4) if x] == ["ja"]
 
 
 def test_old_sentences_do_not_count():
