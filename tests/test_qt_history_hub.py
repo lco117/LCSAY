@@ -388,7 +388,7 @@ def test_session_actions(env, monkeypatch):
 def test_save_as_web_page(env, monkeypatch):
     env.store.rename_person(env.pid, "小艾")
     card = show_page_card(env.hub, env.sid)
-    assert card is not None
+    assert card is not None and not card.shots.isChecked()       # 照片要自己勾才放
     target = env.tmp / "page.html"
     monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: (str(target), ""))
     card.names.setChecked(False)

@@ -2441,7 +2441,7 @@
  "打开所在文件夹": "Abrir la carpeta",
  "看那时候聊了什么": "Ver qué se decía entonces",
  "聊天记录里插入那时候拍的 VRChat 照片": "Mostrar en el chat las fotos de VRChat de ese momento",
- "照片还在原来的文件夹里，这里只是按时间显示出来，不复制，也不上传；导出会话时不带照片。": "Las fotos siguen en su carpeta y aquí solo se muestran por hora: no se copian ni se suben, y no se incluyen al exportar.",
+ "照片还在原来的文件夹里，这里只是按时间显示出来，不上传。导出会话时不带照片；存成网页、做成图片时，你勾了才放进去。": "Las fotos siguen en su carpeta y aquí solo se muestran por hora; no se suben. No se incluyen al exportar una sesión, y en una página web o una imagen solo aparecen si marcas la casilla.",
  "照片 {n}": "{n} fotos",
  "会话历史里有照片了": "Fotos en el historial",
  "那时候拍的 VRChat 照片会插在当时的对话中间，点开看原图；上面的「照片」可以只看照片。": "Las fotos de VRChat aparecen en la conversación en el momento en que las hiciste; haz clic para abrir el original. «Fotos», arriba, muestra solo las imágenes.",

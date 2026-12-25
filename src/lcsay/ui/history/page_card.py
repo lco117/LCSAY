@@ -71,7 +71,7 @@ class PageCard:
         self.names.setChecked(True)
         column.addWidget(self.names)
         self.shots = QCheckBox(tr("放进那时候拍的 {n} 张照片", n=len(self.photos)), card)
-        self.shots.setChecked(True)
+        self.shots.setChecked(False)            # 照片里常有别人的名牌：要放自己勾
         self.shots.setVisible(bool(self.photos))
         column.addWidget(self.shots)
         hint = QLabel(tr("里面有别人说的话，照片里也可能有名牌，发给别人之前先看一眼。"), card)

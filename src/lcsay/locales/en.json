@@ -2441,7 +2441,7 @@
  "打开所在文件夹": "Open its folder",
  "看那时候聊了什么": "See what was being said then",
  "聊天记录里插入那时候拍的 VRChat 照片": "Show VRChat photos taken at the time in the chat",
- "照片还在原来的文件夹里，这里只是按时间显示出来，不复制，也不上传；导出会话时不带照片。": "The photos stay in their own folder and are only shown here by time: nothing is copied or uploaded, and exports don't include them.",
+ "照片还在原来的文件夹里，这里只是按时间显示出来，不上传。导出会话时不带照片；存成网页、做成图片时，你勾了才放进去。": "The photos stay in their own folder and are only shown here by time; nothing is uploaded. Session exports don't include them, and a web page or image contains them only if you tick the box.",
  "照片 {n}": "{n} photos",
  "会话历史里有照片了": "Photos in your history",
  "那时候拍的 VRChat 照片会插在当时的对话中间，点开看原图；上面的「照片」可以只看照片。": "VRChat photos you took appear in the chat at the moment you took them; click to open the original. \"Photos\" at the top shows only the pictures.",
