@@ -542,9 +542,9 @@ class HistoryStore:
 
     def sessions(self, person: int | None = None, since: float = 0.0,
                  search: str = "", favorite: bool = False,
-                 detail: bool = True) -> list[dict]:
-        """会话卡片要的全部汇总，新的在前。`search` 找会话名、编号、人名、原文和译文，
-        并多给 `hits` / `hit`（见 `_add_hits`）。
+                 detail: bool = True, hits: bool = False) -> list[dict]:
+        """会话卡片要的全部汇总，新的在前。`search` 找会话名、编号、人名、原文和译文；
+        `hits=True` 时多给 `hits` / `hit`（见 `_add_hits`，要把对得上的会话整场扫一遍）。
 
         `detail=False` 不带 `shares` / `voices` / `sample`（要扫每一句）：列表只给
         实际显示的那几场用 `add_details` 补上，会话多了也不卡界面。
@@ -586,7 +586,7 @@ class HistoryStore:
                     counts[r.pop("session")] = r
             for item in out:
                 item.update(counts.get(item["id"]) or {"lines": 0, "bytes": 0, "recorded": 0})
-            if text:
+            if text and hits:
                 self._add_hits(out, like)
             self._name_worlds(*out)
             if detail:

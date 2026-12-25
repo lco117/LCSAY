@@ -535,7 +535,7 @@ class SessionList(QWidget):
         return {"person": self.person.currentData() or None,
                 "since": since_ts(int(self.since.currentData() or 0)),
                 "search": self.search.text(), "favorite": self.favorite.isChecked(),
-                "detail": False}
+                "detail": False, "hits": True}
 
     def _state(self) -> tuple:
         """决定列表长什么样的全部东西。"""

@@ -35,6 +35,9 @@ def test_session_summary_and_search(store):
     assert {s["kind"] for s in item["shares"]} == {"me", "person"}
     assert [s["id"] for s in store.sessions(search="100%")] == [sid]
     assert store.sessions(search="没这句") == []
+    (found,) = store.sessions(search="对方的话", hits=True)
+    assert found["hits"] == 1 and found["hit"][0] == "100% 对方的话"
+    assert "hits" not in store.sessions(search="对方的话")[0]
     assert [s["id"] for s in store.sessions(person=pid)] == [sid]
 
 
