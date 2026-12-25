@@ -713,6 +713,9 @@ class LLMTranslator:
             log.info("输出额度被思考过程用完了，放大后重试")
             self._roomy = True
             return self.translate_window(sentence)
+        if not dst and looped:
+            self.last_window_reason = "repeat"
+            return (sentence, self._localize(collapse(looped)))
         if not dst:
             self.last_window_reason = "empty"
             return None
