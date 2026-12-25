@@ -12,6 +12,7 @@ from lcsay import explain
 from lcsay.explain import Asker, Part, Stopped, Talk
 from lcsay.history_store import HistoryStore
 from lcsay.settings import Settings
+from lcsay.slang import known
 from lcsay.translator_llm import LLMTranslator, TranslatorConfig, TranslatorError
 from lcsay.ui import back_check
 from lcsay.ui.context import AppContext
@@ -47,6 +48,18 @@ def test_only_general_models_can_be_asked(engine, fine):
     if not fine:
         with pytest.raises(explain.CannotAsk):
             Asker(Settings(engine=engine))
+
+
+def test_slang_meanings_go_along_only_when_used():
+    assert [w for w, _ in known("No cap, I’m down")] == ["No cap", "I'm down"]
+    assert known("The server is down, wear a cap at midnight") == []
+    assert [w for w, _ in known("草生えるんだけど、それガチ？")] == ["草生える", "ガチ"]
+    assert known("草原に行こう") == [] and known("それは草") == []
+    assert [w[-1] for w, _ in known("草！")] == ["草"]
+    made, model = asker("好", "好")
+    made.explain("no cap", "zh")
+    made.explain("nice weather", "zh")
+    assert "no cap = seriously" in model.asked[0][0] and "确切意思" not in model.asked[1][0]
 
 
 def test_names_stay_on_this_computer():

@@ -12,6 +12,7 @@ from dataclasses import dataclass, replace
 from typing import Any
 
 from .settings import ENGINE_INDEX, ENGINE_OPENAI
+from .slang import known
 from .translator import llm_config
 from .translator_llm import LLMTranslator, TranslatorError
 
@@ -36,6 +37,7 @@ EXPLAIN = (
     "第一行：这句话整体是什么意思。\n"
     "接着每行一个这句话里的词或短语，格式“词：意思”，只挑不好懂的，最多4个。\n"
     "最后一行：说话人的语气。\n"
+    "词的意思按它在这句话里的用法写；网络俚语写真正的意思，不要按字面写。\n"
     "不讲语法，不写读音，拿不准的不写。")
 
 SUMMARY = (
@@ -83,7 +85,7 @@ def tidy(text: str) -> str:
         line = re.sub(r"^#+\s*", "", raw.strip())
         line = re.sub(r"^(?:原词|词)[：:]\s*(?=\S.*[：:])", "", line)
         line = re.sub(r"[：:]\s*意思[：:]\s*", "：", line)
-        line = re.sub(r"^这句话(?:整体)?(?:是什么)?(?:的)?意思(?:是)?[：:]\s*", "", line)
+        line = re.sub(r"^(?:这|整)句话(?:整体)?(?:是什么)?(?:的)?意思(?:是)?[：:]\s*", "", line)
         line = re.sub(r"^[*•·]\s+", "- ", line)
         if line and line not in ("词：意思", "原词：意思"):
             lines.append(line)
@@ -104,7 +106,13 @@ class Asker:
 
     def explain(self, text: str, lang: str) -> str:
         name = LANGS.get(lang, LANGS["en"])[0]
-        return tidy(self._model.ask(EXPLAIN.replace("{lang}", name), text.strip()[:LINE_CHARS]))
+        text = text.strip()[:LINE_CHARS]
+        system = EXPLAIN.replace("{lang}", name)
+        slang = known(text)
+        if slang:
+            system += "\n这句话里这些说法的确切意思（用上面要求的语言写出来）：" + "；".join(
+                f"{word} = {meaning}" for word, meaning in slang)
+        return tidy(self._model.ask(system, text))
 
     def summarize(self, talks: Sequence[Talk], lang: str, me: str,
                   progress: Callable[[int, int], None] = lambda _done, _all: None,
