@@ -18,6 +18,7 @@
 from __future__ import annotations
 
 import ctypes
+import os
 import threading
 from ctypes import wintypes
 
@@ -246,6 +247,35 @@ def process_table() -> dict[int, str]:
         except Exception:                       # noqa: BLE001
             pass
     return found
+
+
+#: 只用来试探的注册 id，和真正注册用的都不重
+_PROBE_ID = 0xBFFF
+
+
+def is_free(spec: str) -> bool:
+    """这组键现在有没有人占着：注册一下马上放掉。出了意外当作没空出来。"""
+    mods, vk = parse_hotkey(spec)
+    if vk in MOUSE_VKS:
+        return True
+    try:
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        if not user32.RegisterHotKey(None, _PROBE_ID, mods | MOD_NOREPEAT, vk):
+            return False
+        user32.UnregisterHotKey(None, _PROBE_ID)
+        return True
+    except Exception:                           # noqa: BLE001
+        return False
+
+
+def another_lcsay(table: dict[int, str] | None = None) -> bool:
+    """是不是还开着另一个 LCSAY（比如安装版和单文件版一起开）。
+
+    单文件版自己就有两个进程，父进程不算。
+    """
+    mine = {os.getpid(), os.getppid()}
+    found = process_table() if table is None else table
+    return any(name.startswith("lcsay") for pid, name in found.items() if pid not in mine)
 
 
 def owner_of(spec: str, processes: set[str] | None = None) -> str:

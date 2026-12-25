@@ -7,15 +7,18 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import QObject, Qt, Signal
+from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent
 
 from ..hotkey import (
     _NAMED_KEYS,
+    ERROR_HOTKEY_ALREADY_REGISTERED,
     HotkeyError,
     HotkeyListener,
+    another_lcsay,
     canonical,
     format_hotkey,
+    is_free,
 )
 from ..i18n import tr
 from ..ui_common import HOTKEY_DEFAULTS, HOTKEY_ROWS
@@ -42,6 +45,9 @@ OPTIONAL = {
     "scene_hotkey": (lambda s: bool(s.scenes), "存了场景后生效"),
     "recall_hotkey": (lambda s: s.speaker_view == "subtitle", "扬声器窗口选「屏幕字幕」时生效"),
 }
+
+#: 被别的程序占着的热键，隔多久看一次空出来没有（试一次不到 0.1 毫秒）
+RETRY_MS = 4000
 
 #: 只表示「按住修饰键」的虚拟键码（Shift / Ctrl / Alt / Win，左右各一）
 _MODIFIER_VKS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5})
@@ -127,6 +133,13 @@ class HotkeyController(QObject):
         #: 每行的注册结果：(文案, True=成功 / False=失败 / None=中性)
         self.notes: dict[str, tuple[str, bool | None]] = {}
         self.applied: dict[str, str] = self._current_specs()
+        #: 被别的程序占着、等它让出来的：行 -> 组合
+        self.waiting: dict[str, str] = {}
+        #: 一批注册期间攒着失败说明，最后合成一条；None = 不在批里，当场说
+        self._batch: list[str] | None = None
+        self._retry = QTimer(self)
+        self._retry.setInterval(RETRY_MS)
+        self._retry.timeout.connect(self._try_waiting)
         ctx.settings_changed.connect(self._on_setting)
 
     def _on_setting(self, key: str) -> None:
@@ -156,11 +169,64 @@ class HotkeyController(QObject):
             except Exception:                   # noqa: BLE001
                 pass
         self.listeners.clear()
+        self.waiting.clear()
+        self._retry.stop()
+
+    # ---------- 被占用的：对方退出后自动补上 ----------
+    def _missed(self, key: str, spec: str, exc: HotkeyError, text: str = "") -> None:
+        """这一行没注册上。只有「已被占用」才等；写法不对之类等也没用。"""
+        owner = getattr(exc, "owner", "") or tr("其它程序")
+        self.notes[key] = (tr("被 {owner} 占用").format(owner=owner), False)
+        if getattr(exc, "code", 0) == ERROR_HOTKEY_ALREADY_REGISTERED:
+            self.waiting[key] = spec
+            self.notes[key] = (tr("被 {owner} 占用，等它退出后自动生效", owner=owner), False)
+            self._retry.start()
+        if self._batch is None:
+            self.ctx.flash(text or str(exc))
+        else:
+            self._batch.append(text or str(exc))
+
+    def _tell_batch(self) -> None:
+        """一批里失败了好几个：状态栏一次只放得下一条，合起来说。"""
+        batch, self._batch = self._batch or [], None
+        if not batch:
+            return
+        if len(self.waiting) > 1 and another_lcsay():
+            self.ctx.flash(tr("还开着另一个 LCSAY，热键多半被它占着。退出那一个，这边几秒内自动生效"))
+        elif len(batch) == 1:
+            self.ctx.flash(batch[0])
+        else:
+            keys = " / ".join(format_hotkey(spec) for spec in self.waiting.values())
+            text = tr("有 {n} 组热键没有生效：{keys}", n=len(batch), keys=keys) if keys \
+                else tr("有 {n} 组热键没有生效", n=len(batch))
+            self.ctx.flash(text + " · " + tr("在「通用与关于」页看原因"))
+
+    def _try_waiting(self) -> None:
+        free = {key: spec for key, spec in self.waiting.items() if is_free(spec)}
+        back = []
+        for key, spec in free.items():
+            del self.waiting[key]
+            if key.startswith("sound:"):
+                continue
+            if self._register_one(key, spec):
+                back.append(format_hotkey(spec))
+        if any(key.startswith("sound:") for key in free):
+            self.sync_sounds()
+            back += [format_hotkey(spec) for key, spec in free.items()
+                     if key.startswith("sound:") and key in self.listeners]
+        if not self.waiting:
+            self._retry.stop()
+        if back:
+            log.info("热键空出来了，已补上：%s", back)
+            self.ctx.flash(tr("热键 {hk} 现在可以用了", hk=" / ".join(back)))
+        if free:
+            self.changed.emit()
 
     def register_all(self) -> None:
         """每个热键各自独立：谁注册失败只影响谁。"""
         self.stop_all()
         self.notes.clear()                      # 上一轮的「已生效」不能留到这一轮
+        self._batch = []
         s = self.ctx.settings
         taken: dict[str, str] = {}              # 组合 -> 先占到它的那一行
         for key, label in HOTKEY_ROWS:
@@ -177,6 +243,7 @@ class HotkeyController(QObject):
             self._register_one(key, spec)
         self.applied = self._current_specs()
         self._register_sounds(taken)
+        self._tell_batch()
         self.changed.emit()
 
     # ---------- 音效包：每条音效一个热键，动态注册 ----------
@@ -208,9 +275,7 @@ class HotkeyController(QObject):
                 listener.start()
                 listener.wait_ready()
             except HotkeyError as exc:
-                self.notes[key] = (tr("被 {owner} 占用").format(
-                    owner=getattr(exc, "owner", "") or tr("其它程序")), False)
-                self.ctx.flash(str(exc))
+                self._missed(key, spec, exc)
                 continue
             except Exception as exc:            # noqa: BLE001
                 log.warning("音效热键 %s 注册异常：%s", key, exc)
@@ -225,6 +290,7 @@ class HotkeyController(QObject):
             self.listeners.pop(key).stop()
         for key in [k for k in self.notes if k.startswith("sound:")]:
             del self.notes[key]
+            self.waiting.pop(key, None)
         taken = {spec: dict(HOTKEY_ROWS)[key] for key, spec in self.applied.items()
                  if key in self.listeners}
         self._register_sounds({k: tr(v) for k, v in taken.items()})
@@ -242,6 +308,7 @@ class HotkeyController(QObject):
         if listener is not None:
             listener.stop()
         self.notes.pop(key, None)
+        self.waiting.pop(key, None)
         s = self.ctx.settings
         if OPTIONAL[key][0](s):
             spec = self.applied.get(key) or canonical(HOTKEY_DEFAULTS[key])
@@ -276,19 +343,12 @@ class HotkeyController(QObject):
             listener.wait_ready()
         except HotkeyError as exc:
             # 失败原因里带着「被谁占着」：说「被 微信 占用」比甩一个 Win32 1409 有用
-            owner = getattr(exc, "owner", "") or tr("其它程序")
-            self.notes[key] = (tr("被 {owner} 占用").format(owner=owner), False)
-            if key == "hotkey":
-                self.ctx.flash(str(exc))
-            elif key == "speaker_hotkey":
-                self.ctx.flash(tr("扬声器热键 {hk} 注册失败：{why}").format(
-                    hk=spec, why=str(exc)[:60]))
-            elif key in ("edit_hotkey", "tts_stop_hotkey", "tts_toggle_hotkey", "type_hotkey",
-                         "sound_stop_hotkey", "scene_hotkey", "recall_hotkey"):
-                self.ctx.flash(str(exc))
-            else:
-                self.ctx.flash(tr("图像识别热键 {hk} 注册失败：{why}").format(
-                    hk=spec, why=str(exc)[:60]))
+            text = ""
+            if key == "speaker_hotkey":
+                text = tr("扬声器热键 {hk} 注册失败：{why}").format(hk=spec, why=str(exc)[:60])
+            elif key == "ocr_hotkey":
+                text = tr("图像识别热键 {hk} 注册失败：{why}").format(hk=spec, why=str(exc)[:60])
+            self._missed(key, spec, exc, text)
             log.warning("热键 %s 注册失败：%s", key, exc)
             return False
         except Exception as exc:                # noqa: BLE001
