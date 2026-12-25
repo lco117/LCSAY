@@ -237,7 +237,8 @@ def talks_of(hub: Hub, sid: str) -> list[explain.Talk]:
         return []
     people = {p["id"]: person_name(p["name"], p["number"]) for p in store.people()}
     return [explain.Talk(line["ts"], "" if line["channel"] == "mic"
-                         else people.get(line["person"]) or tr("对方"), str(line["src"]))
+                         else people.get(line["person"]) or tr("对方"), str(line["src"]),
+                         line["person"] in people)
             for line in store.lines(sid)
             if line["channel"] != "ocr" and str(line["src"]).strip()]
 

@@ -66,6 +66,12 @@ def test_chinese_names_leave_no_gaps():
     assert parts[0].text == "- 大家聊天，小月说周六见，我会去"
 
 
+def test_the_word_for_an_unknown_speaker_is_left_alone():
+    made, model = asker()
+    made.summarize([Talk(1.0, "对方", "你问过对方没有", named=False)], "zh", "我")
+    assert model.asked[0][1] == "P1: 你问过对方没有"
+
+
 def test_long_chats_are_cut_into_parts():
     made, model = asker()
     talks = [Talk(float(i), "A", "x" * 300) for i in range(30)]

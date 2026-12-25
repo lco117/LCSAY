@@ -59,6 +59,7 @@ class Talk:
     ts: float
     who: str                    # "" = 我；其余是名字或编号，发出去前换成 P1、P2
     text: str
+    named: bool = True          # False = 没认出是谁，`who` 只是「对方」这样的叫法
 
 
 @dataclass(frozen=True)
@@ -132,7 +133,8 @@ def _anonymous(talks: Sequence[Talk]) -> tuple[dict[str, str], list[list[tuple[f
         if talk.who and talk.who not in codes:
             codes[talk.who] = f"P{len(codes) + 1}"
     # 长的先换：「小明明」里有「小明」。单个字的名字容易误伤普通的字，不在话里换
-    inside = sorted((who for who in codes if len(who) > 1), key=len, reverse=True)
+    names = {talk.who for talk in talks if talk.named and len(talk.who) > 1}
+    inside = sorted(names, key=len, reverse=True)
     pattern = re.compile("|".join(map(re.escape, inside)), re.IGNORECASE) if inside else None
     folded = {who.casefold(): code for who, code in codes.items()}
     chunks: list[list[tuple[float, str]]] = []
