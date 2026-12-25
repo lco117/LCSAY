@@ -76,7 +76,7 @@ from ._common import (
     REDECODE_TRIES,
     REDECODE_WAIT_S,
     EngineError,
-    _lifecycle,
+    _urgent,
     log,
     new_stream,
     rolling_config,
@@ -193,6 +193,7 @@ class Engine(
         self._load_lock = threading.Lock()
         self._loader_lock = threading.Lock()   # 同一时间只有一个线程在加载模型
         self._life_lock = threading.RLock()    # 开始 / 停止 / 卸载互斥
+        self._finishing: list[Any] = []        # 正等着最后一句定稿的实时识别
         self._last_audio_at = 0.0
         self._shared_vad: SharedVad | None = None
         self._stream: MicStream | None = None
@@ -344,7 +345,7 @@ class Engine(
             return 0.0
         return round(max(0.0, time.time() - self._t0), 1)
 
-    @_lifecycle
+    @_urgent
     def close(self) -> None:
         """退出：先停掉所有采集与子进程，最后才释放识别模型。"""
         try:
@@ -360,7 +361,7 @@ class Engine(
         self._partial.stop()
         self.cancel()
         if self._speaker_stream is not None or self._speaker_rolling is not None:
-            self.end_speaker()
+            self.end_speaker(wait=False)
         if self._ocr_watcher is not None:
             self.stop_ocr()
         try:

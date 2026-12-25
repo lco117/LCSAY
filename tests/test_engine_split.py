@@ -337,9 +337,13 @@ def test_begin_end_cancel_toggle(recording):
 
 def test_begin_reports_mic_failure(recording):
     Mic.fail = True
+    recording.cfg.live_caption = True
     with pytest.raises(EngineError, match="busy"):
         recording.begin()
     assert recording.phase == PHASE_ERROR and recording.mic_error
+    assert recording._stream is None and not recording._caption.active      # 识别线程也收了
+    recording.asr = SimpleNamespace(close=lambda: None)
+    assert recording.unload_if_idle() and recording.asr is None     # 停在「出错」也照样闲置卸载
 
 
 def test_recording_seconds_without_start(eng):
@@ -495,8 +499,14 @@ def test_speaker_live_caption(speaker):
 def test_speaker_vad_load_failure_and_stream_failure(speaker, monkeypatch):
     monkeypatch.setattr(speaker, "_ensure_speaker_vad", boom)
     Loop.fail = True
+    stopped: list = []
+    speaker.rolling.stop = lambda: stopped.append(1)
     assert not speaker.begin_speaker()["ok"]
-    speaker.end_speaker()
+    assert stopped and speaker._speaker_rolling is None         # 识别线程不能留着
+    assert speaker.state()["speaker"]["phase"] == "error"
+    speaker.phase = PHASE_READY
+    speaker.asr = SimpleNamespace(close=lambda: None)
+    assert speaker.unload_if_idle() and speaker.asr is None     # 闲置卸载照常
 
 
 def test_speaker_loads_model_when_needed(speaker, monkeypatch):

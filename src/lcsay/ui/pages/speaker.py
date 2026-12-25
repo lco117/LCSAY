@@ -325,7 +325,7 @@ class SpeakerPage(Page):
         card, form = self._card("断句")
         form.check("speaker_use_vad", "按人声断句（多人说话、有背景音乐时更准）")
         form.spin("speaker_vad_silence_ms", "句界静音", 200, 2000, 50, unit="ms",
-                  tip="对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。")
+                  tip="对方停顿超过这么久才算一句说完；话说到一半被切开就调大一点。语音识别用「OpenAI 兼容接口」时至少按 500 毫秒算，免得切得太碎、多花钱；接口在自己电脑或局域网里的不受影响。")  # noqa: E501
         form.check("speaker_turn_end", "听语气判断说完了没有（停下来想词时不切开）",
                    on_change=lambda on: self._turn_end_switched(bool(on)), tip=TURN_TIP)
         start = card.grid.count()

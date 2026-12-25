@@ -16,7 +16,7 @@ from PySide6.QtCore import QObject, QTimer, Signal
 
 from .. import asr_bench, gpulib, model_cleanup, speaker_models
 from ..asr import SENSEVOICE
-from ..engine import PHASE_IDLE, PHASE_READY, PHASE_RECORDING, EngineError
+from ..engine import PHASE_ERROR, PHASE_IDLE, PHASE_READY, PHASE_RECORDING, EngineError
 from ..i18n import tr
 from ..models import ModelDownloader, model_status
 from ..paths import human_mb
@@ -105,7 +105,8 @@ class ModelController(QObject):
         minutes = int(self.ctx.settings.asr_idle_unload_min or 0)
         engine = self.ctx.engine
         if (minutes <= 0 or engine is None or engine.asr is None or self.loading
-                or engine.phase not in (PHASE_IDLE, PHASE_READY) or engine.speaker_active()):
+                or engine.phase not in (PHASE_IDLE, PHASE_READY, PHASE_ERROR)
+                or engine.speaker_active()):
             self._idle_since = None
             return False
         now = time.monotonic() if now is None else now

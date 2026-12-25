@@ -86,6 +86,18 @@ def test_upload_request_shape():
     assert b"RIFF" in body and b'name="language"' in body and b"whisper" in body
 
 
+def test_gpt_transcribe_takes_a_list_of_languages():
+    bodies = []
+
+    def handler(request):
+        bodies.append(request.read())
+        return httpx.Response(200, json={"text": "a"})
+
+    _uploader(handler, asr_api_url="https://api.openai.com/v1",
+              asr_api_model="gpt-transcribe")(np.zeros(16000, np.float32), "zh")
+    assert b'name="languages[]"' in bodies[0] and b'name="language"' not in bodies[0]
+
+
 def test_siliconflow_gets_only_the_documented_fields():
     bodies = []
 
@@ -146,6 +158,25 @@ def test_each_sentence_is_uploaded_exactly_once():
     finals, partials, errors = _run(stream, _voice(8) + _quiet(8))
     assert finals == ["第1句"] and partials == [] and errors == []
     assert len(calls) == 1
+
+
+def test_speaker_sentences_are_not_cut_too_short_for_paid_uploads():
+    """每句单独传、有的按最少 10 秒收费：扬声器通道停顿不到半秒不断句。别的照设置来。"""
+    s = _settings()
+    config = rolling_config(s)
+    config.min_silence_ms = 200.0
+    api = cloud_asr.build("api", lambda: s, lambda _c: "zh", Server(QwenWs))
+    assert api.stream(config, channel="speaker").cfg.min_silence_ms == 500.0
+    assert api.stream(config, channel="mic").cfg.min_silence_ms == 200.0
+    assert config.min_silence_ms == 200.0
+    config.min_silence_ms = 900.0
+    assert api.stream(config, channel="speaker").cfg.min_silence_ms == 900.0
+    ali = cloud_asr.build("aliqwen", lambda: s, lambda _c: "zh", Server(QwenWs))
+    config.min_silence_ms = 200.0
+    for own in ("http://127.0.0.1:8000/v1", "http://192.168.1.5:8000/v1"):      # 自己搭的不收费
+        s.asr_api_url = own
+        assert api.stream(config, channel="speaker").cfg.min_silence_ms == 200.0
+    assert ali.stream(config, channel="speaker").cfg.min_silence_ms == 200.0
 
 
 def test_refused_upload_is_not_retried():

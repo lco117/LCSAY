@@ -114,7 +114,7 @@ class SpeakerMixin(EngineBase):
             apps = []                               # 设置是从别的机器带来的：照旧听整个系统
         exe = " + ".join(apps)
         self._speaker_only = exe
-        stream: Any                     # 两种采集流，接口只部分相同
+        stream: Any = None              # 两种采集流，接口只部分相同
         try:
             if len(apps) > 1:
                 stream = audio_process.ProcessMixStream(apps, self._on_speaker_audio, 1024)
@@ -142,7 +142,9 @@ class SpeakerMixin(EngineBase):
             stream.spatial = self._spatial          # 下混之前量左右声道（没开方位也量，几乎不花钱）
             stream.start()
         except Exception as exc:  # noqa: BLE001
-            self._speaker_seg = None
+            # 识别线程已经开了：留着它，闲置时就不会自动卸载模型
+            self._speaker_stream, self._speaker_seg = stream, None
+            self.end_speaker(wait=False)
             self._speaker_phase = "error"
             message = f"打开扬声器通道失败：{exc}"
             self.last_error = message
@@ -160,7 +162,8 @@ class SpeakerMixin(EngineBase):
         return {"ok": True, "device": self._speaker_device, "backend": backend}
 
     @_lifecycle
-    def end_speaker(self) -> dict:
+    def end_speaker(self, wait: bool = True) -> dict:
+        """停下扬声器通道。`wait=False`：最后没说完的那句不要了（卸载模型、退出时）。"""
         stream, self._speaker_stream = self._speaker_stream, None
         if stream is not None:
             try:
@@ -173,7 +176,7 @@ class SpeakerMixin(EngineBase):
         rolling, self._speaker_rolling = self._speaker_rolling, None
         if rolling is not None:
             try:
-                rolling.stop()          # 内部会把最后半句 flush 成 final
+                self._stop_stream(rolling, wait)    # 内部会把最后半句 flush 成 final
                 log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，"
                          "窗口强切 %d 次（停顿处 %d），识别累计 %.1f s",
                          rolling.passes, rolling.skipped, rolling.idle_skips,
