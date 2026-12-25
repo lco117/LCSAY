@@ -54,8 +54,8 @@ def test_slang_meanings_go_along_only_when_used():
     assert [w for w, _ in known("No cap, I’m down")] == ["No cap", "I'm down"]
     assert known("The server is down, wear a cap at midnight") == []
     assert [w for w, _ in known("草生えるんだけど、それガチ？")] == ["草生える", "ガチ"]
-    assert known("草原に行こう") == [] and known("それは草") == []
-    assert [w[-1] for w, _ in known("草！")] == ["草"]
+    assert known("草原に行こう") == [] and known("それは草むら") == []
+    assert [w[-1] for w, _ in known("草！") + known("それは草")] == ["草", "草"]
     made, model = asker("好", "好")
     made.explain("no cap", "zh")
     made.explain("nice weather", "zh")
