@@ -342,6 +342,8 @@ def test_begin_reports_mic_failure(recording):
         recording.begin()
     assert recording.phase == PHASE_ERROR and recording.mic_error
     assert recording._stream is None and not recording._caption.active      # 识别线程也收了
+    recording.asr = SimpleNamespace(close=lambda: None)
+    assert recording.unload_if_idle() and recording.asr is None     # 停在「出错」也照样闲置卸载
 
 
 def test_recording_seconds_without_start(eng):

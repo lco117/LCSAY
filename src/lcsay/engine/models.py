@@ -227,7 +227,8 @@ class ModelMixin(EngineBase):
     @_lifecycle
     def unload_if_idle(self) -> bool:
         """闲着才卸模型。在生命周期锁里再查一遍：刚好按下热键的话不能把录音掐掉。"""
-        if (self.asr is None or self.phase not in (PHASE_IDLE, PHASE_READY)
+        # 麦克风打不开之后一直停在「出错」，模型还在，照样算闲着
+        if (self.asr is None or self.phase not in (PHASE_IDLE, PHASE_READY, PHASE_ERROR)
                 or self._speaker_stream is not None or self._speaker_rolling is not None):
             return False
         self.unload()
