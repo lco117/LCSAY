@@ -811,7 +811,9 @@ def test_a_hidden_mouse_counts_unless_the_game_keeps_it_in_the_middle():
 
 def test_fading_is_only_watched_while_locked_and_wanted(ctx):
     s = ctx.settings
+    assert not s.subtitle_dodge                     # 默认关
     s.speaker_view, s.speaker_pin, s.subtitle_locked = "subtitle", True, True
+    s.subtitle_dodge = True
     show = SubtitleController(ctx)
     show.store.feed.add_source("hello", 1)
     show.store.feed.set_translation("你好", {"src": "hello", "line": 1})

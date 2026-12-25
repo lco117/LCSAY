@@ -44,6 +44,7 @@ def _queue(settings, fake, published):
 
 
 def _settings(**kw):
+    kw.setdefault("skip_same_lang", True)               # 默认关，这里测的是打开之后
     return Settings(target_lang="en", source_lang="zh", speaker_target_lang="zh",
                     speaker_source_lang="auto", **kw)
 
@@ -70,9 +71,16 @@ def test_my_own_words_are_always_translated():
     assert calls == ["hello there"]
 
 
-def test_the_switch_turns_it_off():
+def test_off_by_default():
+    assert Settings().skip_same_lang is False
     calls, _shown = _run(_settings(skip_same_lang=False), ("你好呀", "speaker", "zh"))
     assert calls == ["你好呀"]
+
+
+def test_my_language_is_the_target_of_the_speaker_channel():
+    """看的是扬声器通道自己的目标语言，不是麦克风那边要翻成的语言。"""
+    calls, _shown = _run(_settings(), ("I think you should do that", "speaker", "en"))
+    assert calls == ["I think you should do that"]
 
 
 def test_traditional_reader_gets_traditional_without_a_request():

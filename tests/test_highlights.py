@@ -9,7 +9,7 @@ import pytest
 from PySide6.QtWidgets import QPushButton
 
 import lcsay
-from lcsay.highlights import CHANGED, EDITION, FINDER, HIGHLIGHTS, mark_seen, unseen
+from lcsay.highlights import EDITION, FINDER, HIGHLIGHTS, mark_seen, unseen
 from lcsay.i18n import current_language, set_language, tr
 from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
@@ -65,7 +65,7 @@ def test_every_item_leads_to_its_setting(win, qtbot, item):
 
 
 def test_every_text_is_translated():
-    texts = [CHANGED, *(part for h in HIGHLIGHTS for part in (h.title, h.text))]
+    texts = [part for h in HIGHLIGHTS for part in (h.title, h.text)]
     for path in (Path(lcsay.__file__).parent / "locales").glob("*.json"):
         known = json.loads(path.read_text(encoding="utf-8"))
         assert [t for t in texts if t not in known] == [], path.name

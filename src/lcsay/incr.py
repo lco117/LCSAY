@@ -585,7 +585,7 @@ class IncrementalTranslator:
         要翻译的返回 None。中文再「翻译」成中文只会换几个字、多等一会儿，还白发一次请求；
         真实历史里扬声器通道有六成是这种句子。我自己说的话不走这里：气泡是给对方看的。
         """
-        if _lane(channel) == "mic" or not getattr(self._settings(), "skip_same_lang", True):
+        if _lane(channel) == "mic" or not getattr(self._settings(), "skip_same_lang", False):
             return None
         if target is None:
             wanted = self._variant_for(channel) or self._settings()

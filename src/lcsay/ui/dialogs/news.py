@@ -7,7 +7,7 @@ from functools import partial
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QGridLayout, QHBoxLayout, QLabel, QPushButton, QVBoxLayout
 
-from ...highlights import CHANGED, HIGHLIGHTS, Highlight, mark_seen
+from ...highlights import HIGHLIGHTS, Highlight, mark_seen
 from ...hotkey import format_hotkey
 from ...i18n import tr
 from .. import icons
@@ -56,10 +56,6 @@ def show_news(ctx: AppContext) -> None:
             button.clicked.connect(partial(lambda one, _c=False: go(one), item))
             grid.addWidget(button, row, 2, Qt.AlignmentFlag.AlignVCenter)
         column.addLayout(grid)
-        note = QLabel(tr(CHANGED), card)
-        note.setProperty("role", "hint")
-        note.setWordWrap(True)
-        column.addWidget(note)
         foot = QHBoxLayout()
         foot.addStretch(1)
         done = QPushButton(tr("知道了"), card)

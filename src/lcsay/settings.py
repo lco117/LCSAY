@@ -677,7 +677,6 @@ class Settings:
     user_agent: str = ENGINE_PRESETS[ENGINE_INDEX]["user_agent"]
     source_lang: str = "zh"
     target_lang: str = "ja"
-             # 我每说一句，把译文再翻回来给自己看（多发一次翻译请求）
     follow_lang: bool = False            # 气泡语言跟着对方换：听扬声器通道里对方说什么语言
     #: 气泡双语：同一句再翻一种语言，排在第一种下面（首页开关）
     second_lang_enabled: bool = False
@@ -729,8 +728,9 @@ class Settings:
     speaker_source_lang: str = "auto"
     speaker_target_lang: str = "zh"
     speaker_partial_translate: bool = True    # 边听边翻：和麦克风的「边说边翻」各管各的
-    #: 对方说的（或屏幕上的字）本来就是目标语言：不送去翻译，原话直接当译文显示
-    skip_same_lang: bool = True
+    #: 对方说的（或屏幕上的字）本来就是目标语言：不送去翻译，原话直接当译文显示。
+    #: 目标语言就是「扬声器通道」页「源语言 → 目标语言」右边那个；屏幕翻译用它自己的
+    skip_same_lang: bool = False
     speaker_hotkey: str = "shift+alt+r"
     recall_hotkey: str = "shift+alt+b"    # 把刚才的字幕叫回来再看一眼，只在屏幕字幕样式时注册
     # 游戏语音比人说话更碎（一句对白后面常跟着音效），句界比麦克风短一点。
@@ -804,7 +804,7 @@ class Settings:
     subtitle_hold_s: float = 6.0           # 译文出来后停几秒（长句自动加长）
     subtitle_font_size: int = 18
     subtitle_locked: bool = True           # 锁定后鼠标点不到
-    subtitle_dodge: bool = True            # 锁定时鼠标指到字幕上就变淡，露出后面的东西
+    subtitle_dodge: bool = False           # 锁定时鼠标指到字幕上就变淡，露出后面的东西
     subtitle_placed: bool = False          # 拖过位置；没拖过在屏幕中间偏下
     subtitle_x: int = 0                    # 底边中点
     subtitle_y: int = 0
@@ -822,7 +822,6 @@ class Settings:
     unnamed_voices_keep_days: int = 0      # 没起名的声音（声纹）保留天数，0 = 不自动清
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
     history_photos: bool = True          # 聊天记录里插入那时候拍的 VRChat 照片（只读本机文件）
-                  # 「给录像配字幕」上次在哪个文件夹选的
     history_view: str = "cards"          # 会话历史：cards 卡片 / rows 列表
     history_group_rooms: bool = False    # 卡片视图按房间（世界）归类，而不是按日期
     history_col_widths: list = field(default_factory=list)   # 列表视图各列宽；0 / 缺 = 默认

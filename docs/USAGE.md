@@ -302,7 +302,7 @@ Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch b
 Subtitles float below the middle of the screen and share their settings between desktop and VR. Hover for a toolbar
 (drag, settings, lock, close). Three sentences by default (1–15), longer ones stay longer. Fonts, colours, outline,
 background, alignment, width, time and speaker labels are adjustable. They cannot cover exclusive-fullscreen games.
-While locked, pointing the mouse at them fades them so you can see and click what's behind, such as VRChat's text box (can be turned off).
+With "Fade when the mouse points at the subtitles" on (Speaker channel page, off by default), pointing at locked subtitles fades them so you can see and click what's behind, such as VRChat's text box.
 Missed something? `Shift+Alt+B` brings the last few lines back for a while.
 
 **Show what I say here too** (Speaker channel page, off by default): your own speech also appears in the subtitles and
@@ -343,7 +343,7 @@ the people panel. Screen translation results are not logged.
 
 **Saving a session as a web page:** pick "Save as a web page…" in the "···" menu of a session card. The conversation and the worlds you visited go into one `.html` file; double-click it to open it in your browser, no internet needed. Photos taken at the time are left out unless you tick the box. The page has a search box (click a hit to jump to its place in the full conversation) and a switch for both languages, the original or the translation; click a photo to enlarge it. If you leave names out, avatars show A, B, C instead.
 
-**Photos:** VRChat photos you took during a session appear in the conversation at the moment you took them (read from VRChat's own photo folder, including a folder you changed in VRChat). Click to open the original, right-click to copy it or open its folder; "Photos" in the filter row shows only the pictures. Turn it off in "Recording settings".
+**Photos:** VRChat photos you took during a session appear in the conversation at the moment you took them, on the right with your avatar like your own messages (read from VRChat's own photo folder, including a folder you changed in VRChat). Click to open the original, right-click to copy it or open its folder; "Photos" in the filter row shows only the pictures. Turn it off in "Recording settings".
 
 “Recording settings” covers history and audio; the speaker identification switch is on the Speaker
 channel page:
