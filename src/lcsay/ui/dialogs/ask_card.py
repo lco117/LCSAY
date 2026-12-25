@@ -1,4 +1,4 @@
-"""三张小弹窗：「讲解这句」「翻得对不对」「总结这场会话」。都在后台线程里联网，关掉就作废。"""
+"""两张小弹窗：「讲解这句」「总结这场会话」。都在后台线程里联网，关掉就作废。"""
 
 from __future__ import annotations
 
@@ -25,7 +25,6 @@ from ... import explain
 from ...i18n import current_language, tr
 from ...langguess import matches
 from ...outputs import set_clipboard
-from ...pair_translator import PairTranslator
 from ..context import AppContext
 from ..speaker_names import person_name
 
@@ -167,68 +166,6 @@ def _copied(ctx: AppContext, text: str) -> None:
         ctx.flash(tr("已复制"))
 
 
-# ---------------------------------------------------------------- 翻得对不对
-def my_language(ctx: AppContext) -> str:
-    """翻回来用哪种语言：我说话的语言；设成「自动」时用界面语言。"""
-    lang = ctx.settings.source_lang
-    return current_language() if lang == "auto" else lang
-
-
-def one_translation(dst: str) -> str:
-    """开着「同时发第二种语言」时译文有两行：只核对第一种。"""
-    return dst.strip().split("\n")[0].strip()
-
-
-def show_back(ctx: AppContext, src: str, dst: str) -> Job | None:
-    """把译文翻回我的语言，三行摆在一起自己比。"""
-    host = ctx.host
-    dst = one_translation(dst)
-    if host is None or not dst:
-        return None
-    made: list[Job] = []
-
-    def again() -> None:
-        host.close_card()
-        ctx.edit_requested.emit(src)
-
-    def build(card: QFrame, column: QVBoxLayout) -> None:
-        _head(tr("翻得对不对"), card, column)
-        for title, text in ((tr("我说的"), src), (tr("对方看到的"), dst)):
-            column.addWidget(_label(title, "hint", card))
-            column.addWidget(_label(text, "body", card))
-        column.addWidget(_label(tr("把译文再翻回来"), "hint", card))
-        answer = _label(tr("正在翻…"), "h3", card)
-        column.addWidget(answer)
-        column.addWidget(_label(tr("和你的意思差不多就没问题。差得远的话，换个说法、把话说完整再发一次。"), "hint", card))  # noqa: E501
-        row, _close = _buttons(ctx, card, column)
-        edit = QPushButton(tr("改一改再发"), card)
-        edit.setProperty("kind", "primary")
-        edit.clicked.connect(again)
-        row.addWidget(edit)
-        job = Job(card)
-        made.append(job)
-
-        def show(text: object) -> None:
-            answer.setText(str(text))
-            host.refit()
-
-        job.done.connect(show)
-        job.failed.connect(show)
-
-    host.show_card(build, width=WIDTH, escape=host.close_card)
-    settings, lang = ctx.settings, my_language(ctx)
-
-    def work(_job: Job) -> str:
-        translate = PairTranslator(lambda: settings)
-        try:
-            return translate(dst, "auto", lang)
-        finally:
-            translate.close()
-
-    made[0].start(work)
-    return made[0]
-
-
 # ---------------------------------------------------------------- 总结一场会话
 def talks_of(hub: Hub, sid: str) -> list[explain.Talk]:
     """我和对方说的话；屏幕翻译认出来的字不算聊天。"""
@@ -349,11 +286,8 @@ def show_summary(hub: Hub, sid: str) -> SummaryCard | None:
 
 # ---------------------------------------------------------------- 右键菜单
 def add_line_actions(ctx: AppContext, menu: QMenu, mine: bool, src: str, dst: str) -> None:
-    """首页表格、会话历史里一句话的右键菜单：我说的能核对译文，对方说的能讲解。"""
+    """首页表格、会话历史里一句话的右键菜单：对方说的能讲解。"""
     src, dst = src.strip(), dst.strip()
-    if mine and src and dst and dst != src:
-        menu.addAction(tr("看看翻得对不对")).triggered.connect(
-            lambda _c=False: show_back(ctx, src, dst))
-    elif not mine and src and (dst != src if dst else not matches(src, current_language())):
+    if not mine and src and (dst != src if dst else not matches(src, current_language())):
         menu.addAction(tr("讲解这句")).triggered.connect(
             lambda _c=False: show_explain(ctx, src, dst))

@@ -14,7 +14,6 @@ from lcsay.history_store import HistoryStore
 from lcsay.settings import Settings
 from lcsay.slang import known
 from lcsay.translator_llm import LLMTranslator, TranslatorConfig, TranslatorError
-from lcsay.ui import back_check
 from lcsay.ui.context import AppContext
 from lcsay.ui.dialogs import ask_card
 
@@ -153,8 +152,7 @@ def test_right_click_offers_what_fits(qapp):
         ask_card.add_line_actions(ctx, menu, *args)
         return len(menu.actions())
 
-    assert offered(True, "你好", "hello") == 1
-    assert offered(True, "你好", "") == 0
+    assert offered(True, "你好", "hello") == 0
     assert offered(False, "hello", "你好") == 1
     assert offered(False, "你好", "你好") == 0        # 本来就是我的语言，没翻译
     assert offered(False, "", "") == 0
@@ -170,36 +168,6 @@ def test_search_box_offers_the_last_lines(qapp, monkeypatch):
         {"channel": "speaker", "src": "你好呀", "dst": "你好呀"},
         {"channel": "mic", "src": "谢谢", "dst": "thanks"},
         {"channel": "ocr", "src": "EXIT", "dst": "出口"}])
-    assert quick_actions._last_said(ctx) == ("谢谢", "thanks")
     assert quick_actions._last_heard(ctx) == ("that goes hard", "太帅了")
     ctx.engine.recent = []
-    assert quick_actions._last_said(ctx) is None and quick_actions._last_heard(ctx) is None
-
-
-def test_every_sentence_comes_back(qapp, monkeypatch):
-    ctx = AppContext(Settings(target_lang="en", source_lang="zh"))
-    asked: list = []
-    posted: list = []
-    monkeypatch.setattr(ctx.bridge, "post", lambda name, data=None: posted.append((name, data)))
-    checker = back_check.BackChecker(ctx, ctx)
-    checker._translate = SimpleNamespace(close=lambda: None)
-
-    def translate(text, source, target):
-        asked.append((text, source, target))
-        return "回来了"
-
-    checker._translate = translate
-    monkeypatch.setattr(back_check.threading, "Thread",
-                        lambda target, **_kw: SimpleNamespace(start=target))
-    item = {"channel": "mic", "src": "我先去吃饭了", "dst": "Going to eat\nご飯行く"}
-    checker._on_event("published", item)
-    assert not asked                             # 默认关
-    ctx.settings.back_check = True
-    checker._on_event("published", item)
-    assert asked == [("Going to eat", "auto", "zh")]
-    assert posted[0][0] == "plugin_note" and posted[0][1]["text"] == "回来了"
-    checker._on_event("published", dict(item, channel="speaker"))
-    checker._on_event("published", dict(item, src="好的"))
-    ctx.settings.target_lang = "zh-Hant"
-    checker._on_event("published", item)
-    assert len(asked) == 1
+    assert quick_actions._last_heard(ctx) is None

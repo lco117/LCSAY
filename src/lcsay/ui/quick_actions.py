@@ -39,14 +39,6 @@ def _news(ctx: AppContext) -> None:
     show_news(ctx)
 
 
-def _last_said(ctx: AppContext) -> tuple[str, str] | None:
-    """最近一句我说的话和它的译文。"""
-    for item in reversed(getattr(ctx.engine, "recent", None) or []):
-        if item.get("channel", "mic") == "mic" and item.get("dst"):
-            return str(item.get("src") or ""), str(item["dst"])
-    return None
-
-
 def _last_heard(ctx: AppContext) -> tuple[str, str] | None:
     """对方最近说的一句外语和它的译文。"""
     for item in reversed(getattr(ctx.engine, "recent", None) or []):
@@ -60,12 +52,6 @@ def _explain_last(ctx: AppContext, src: str, dst: str) -> None:
     from .dialogs.ask_card import show_explain
 
     show_explain(ctx, src, dst)
-
-
-def _check_last(ctx: AppContext, src: str, dst: str) -> None:
-    from .dialogs.ask_card import show_back
-
-    show_back(ctx, src, dst)
 
 
 def quick_actions(ctx: AppContext) -> list[Entry]:
@@ -90,10 +76,6 @@ def quick_actions(ctx: AppContext) -> list[Entry]:
             partial(phrase_menu.say, ctx, text), tr("常用语"))
     add(tr("重发上一句气泡"), "refresh", post("repeat_bubble"))
     add(tr("修正气泡内容"), "pencil", post("edit_bubble"), "", "edit_hotkey")
-    said = _last_said(ctx)
-    if said:
-        add(tr("看看刚才那句翻得对不对"), "refresh", partial(_check_last, ctx, *said),
-            tr("把译文再翻回来"))
     heard = _last_heard(ctx) if can_ask(s) else None
     if heard:
         add(tr("讲解对方刚说的那句"), "translate", partial(_explain_last, ctx, *heard),

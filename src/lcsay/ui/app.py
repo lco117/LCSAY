@@ -134,7 +134,6 @@ class LcsayQtApp:
         from .. import gpulib, secrets
         from ..engine import Engine
         from ..telemetry import Telemetry
-        from .back_check import BackChecker
         from .board_ctl import BoardController
         from .context import AppContext
         from .controllers import ensure_controllers
@@ -192,7 +191,6 @@ class LcsayQtApp:
         self.ctx.bridge.engine_event.connect(self._on_engine_event)
         self.ctx.bridge.state.connect(self._on_state)
         self.ctx.board = BoardController(self.ctx, parent=self.ctx)
-        self.back_check = BackChecker(self.ctx, parent=self.ctx)
         self.window = MainWindow(self.ctx)
         boot.mark("主窗口")
         breathe()
@@ -592,7 +590,6 @@ class LcsayQtApp:
             self.ctx.local_api.close()
         if self.ctx.vr is not None:
             self.ctx.vr.close()
-        self.back_check.close()
         self.overlay.close()
         self.speaker_pin.close()
         self.subtitle.close()

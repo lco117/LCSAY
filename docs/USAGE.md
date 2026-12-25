@@ -335,7 +335,7 @@ the people panel. Screen translation results are not logged.
 
 **Summarizing a session:** pick "Summarize this session…" in the "···" menu of a session card, then press "Summarize". You get a few points: what was talked about, what was planned, what to remember. The text goes to the translation service you chose, with speaker names replaced by numbers first; the result is saved with the session and can be searched. A language model writes it, so check dates and times against the original lines. Services that only translate (DeepL, Edge and so on) and the local translation model can't do this; use the default engine or an OpenAI-compatible endpoint.
 
-**Checking and explaining lines:** right-click your own line and pick "Check the translation" to see the translation turned back into your language next to what you said. Right-click someone else's line and pick "Explain this sentence" for its meaning, the hard words and the tone.
+**Explaining a line:** right-click someone else's line and pick "Explain this sentence" for its meaning, the hard words and the tone.
 
 **Moving your settings:** "General & about → Export and import settings". Keys, devices, history and sound files are not included. Your current settings are saved as `config-before-import.json` in the data folder before an import.
 
