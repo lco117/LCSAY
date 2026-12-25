@@ -361,7 +361,7 @@ class VrController(QObject):
 
     def _on_event(self, name: str, _payload: object) -> None:
         """有人叫我：两只手柄短短地震两下。房间里吵的时候比提示音容易察觉。"""
-        if name == "speaker_called" and self.ctx.settings.mention_haptic:
+        if name == "speaker_called" and self.connected and self.ctx.settings.mention_haptic:
             self._buzz(0.1)
             QTimer.singleShot(BUZZ_GAP_MS, self, lambda: self._buzz(0.1))
 
