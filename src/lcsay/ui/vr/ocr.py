@@ -5,7 +5,8 @@
 1. `begin(hand)`：不抓图、不挡视线，只在眼前放一块全透明的板用来画线框。
 2. 扣住扳机拖出选框、松开就定了。先把线框收掉，过一会儿再抓左右两眼的画面（免得抓进去）。
 3. 抠出选区交给图像识别（后台线程），同时用两眼画面的错位算出文字所在墙面的远近和朝向。
-4. 每段原文上盖一块和周围同色的底、写上译文，整张贴在墙面上，世界锁定。
+4. 每段原文上盖一块和周围同色的底、写上译文，贴在墙面上，世界锁定。框到远近不同的
+   几处文字时各贴各的（最多 `depth.MAX_PLANES` 面墙）。
    再做一次额头手势就收掉。
 """
 
@@ -16,7 +17,7 @@ import math
 import threading
 import time
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any, cast
 
 import numpy as np
@@ -50,6 +51,16 @@ REDRAW_S = 1 / 30
 REFRESH_S = 1.0
 #: 译文板长边的像素范围
 RESULT_PIXELS = (512, 1600)
+#: 译文字号至少相当于头显画面里这么多像素，再小看不清
+READABLE_PX = 11
+TEXT_FLAGS = (int(Qt.TextFlag.TextWordWrap) | int(Qt.AlignmentFlag.AlignLeft)
+              | int(Qt.AlignmentFlag.AlignVCenter))
+#: 贴到墙上之后歪不到这么多度就当是平的
+LEVEL_DEG = 2.0
+#: 高是宽的这么多倍以上算竖着的窄条
+STRIP_RATIO = 1.8
+#: 推开重叠的译文最多来回几轮
+SPREAD_ROUNDS = 40
 ACCENT = QColor(80, 200, 255)
 OVERLAY, PANEL = "overlay", "panel"
 #: 浮窗列表：像素宽、最高多少、立在多远、实际多宽（米）
@@ -83,6 +94,8 @@ class Block:
     done: bool = False
     bg: tuple[int, int, int] = (240, 240, 236)       # 原文周围的底色
     fg: tuple[int, int, int] = (24, 24, 24)          # 原文的字色
+    #: 原文斜着时它真正的四个角（左上、右上、右下、左下）
+    quad: tuple[tuple[float, float], ...] | None = None
 
 
 def _to_qimage(bgr: np.ndarray) -> QImage:
@@ -98,9 +111,11 @@ def layout_blocks(found: list[dict], width: int, height: int) -> list[Block]:
         text = str(item.get("text") or "").strip()
         if not text or width <= 0 or height <= 0:
             continue
+        quad = item.get("quad")
         blocks.append(Block(float(item.get("x", 0)) / width, float(item.get("y", 0)) / height,
                             float(item.get("w", 0)) / width, float(item.get("h", 0)) / height,
-                            text))
+                            text, quad=tuple((float(x) / width, float(y) / height)
+                                             for x, y in quad) if quad else None))
     return blocks
 
 
@@ -133,57 +148,152 @@ def block_colors(bgr: np.ndarray, block: Block) -> tuple[tuple[int, int, int],
             (int(fore[2]), int(fore[1]), int(fore[0])))
 
 
+@dataclass
+class Card:
+    """一段译文摆在哪：中心、大小（不含四周留白）、歪多少（弧度，正为往右下斜）。"""
+
+    block: Block
+    cx: float
+    cy: float
+    w: float
+    h: float
+    angle: float
+    pad: float
+    size: int = 12
+
+    def axes(self) -> tuple[tuple[float, float], tuple[float, float]]:
+        cos, sin = math.cos(self.angle), math.sin(self.angle)
+        return (cos, sin), (-sin, cos)
+
+    def reach(self, axis: tuple[float, float], pad: float = 0.0) -> float:
+        """从中心沿 `axis` 方向最远伸到多远。"""
+        (ax, ay), (bx, by) = self.axes()
+        return ((self.w / 2 + pad) * abs(ax * axis[0] + ay * axis[1])
+                + (self.h / 2 + pad) * abs(bx * axis[0] + by * axis[1]))
+
+
 def paint_result(blocks: list[Block], width: int, height: int,
                  size: tuple[int, int] | None = None,
-                 transform: QTransform | None = None) -> QImage:
+                 transform: QTransform | None = None, smallest: int = 12) -> QImage:
     """透明底；译好的每段在原文位置盖一块同色底、写上译文。没译好的不画（露着原文）。
 
-    `width, height` 是抓到的选区像素；`size`、`transform` 把每段的位置搬到贴墙的那张图上，
-    字在那张图上横平竖直地画，也就顺着墙面。
+    `width, height` 是抓到的选区像素；`size`、`transform` 把每段的位置搬到贴墙的那张图上。
+    原文是平的就横平竖直地画，原文斜着就跟着斜。`smallest` 是最小字号。
     """
     image = QImage(*(size or (width, height)), QImage.Format.Format_RGBA8888)
     image.fill(Qt.GlobalColor.transparent)
     painter = QPainter(image)
     painter.setRenderHint(QPainter.RenderHint.Antialiasing, True)
     painter.setRenderHint(QPainter.RenderHint.TextAntialiasing, True)
-    flags = int(Qt.TextFlag.TextWordWrap) | int(Qt.AlignmentFlag.AlignLeft) | int(
-        Qt.AlignmentFlag.AlignVCenter)
-    for block in blocks:
-        if not block.done:
-            continue
-        text = block.translation
-        box = QRectF(block.x * width, block.y * height, block.w * width, block.h * height)
-        if transform is not None:
-            box = _upright(transform, box)
-        pad = max(3.0, box.height() * 0.12)
-        rect = box.adjusted(-pad, -pad, pad, pad)
+    done = [block for block in blocks if block.done]
+    homes = [home_card(block, width, height, transform) for block in done]
+    cards = [fit_card(painter, home, smallest) for home in homes]
+    spread_cards(cards, image.width(), image.height())
+    # 先铺所有的底、再写所有的字：挪开之后原文照样盖得住，底也不会压到旁边的译文
+    for card in (*homes, *cards):
+        _on_card(painter, card, lambda c: painter.fillRect(
+            QRectF(-c.w / 2, -c.h / 2, c.w, c.h).adjusted(-c.pad, -c.pad, c.pad, c.pad),
+            QColor(*c.block.bg)))
+    for card in cards:
         font = QFont()
-        pixels = _fit(painter, font, text, rect.adjusted(pad, 0, -pad, 0), flags,
-                      max(14, int(box.height() * 0.9)))
-        font.setPixelSize(pixels)
+        font.setPixelSize(card.size)
         painter.setFont(font)
-        need = painter.boundingRect(rect.adjusted(pad, 0, -pad, 0), flags, text)
-        if need.height() > rect.height():           # 最小字号也放不下：往下长
-            rect.setHeight(need.height() + pad)
-        painter.fillRect(rect, QColor(*block.bg))
-        painter.setPen(QColor(*block.fg))
-        painter.drawText(rect.adjusted(pad, 0, -pad, 0), flags, text)
+        painter.setPen(QColor(*card.block.fg))
+        _on_card(painter, card, lambda c: painter.drawText(
+            QRectF(-c.w / 2, -c.h / 2, c.w, c.h).adjusted(0, -c.pad, 0, c.pad), TEXT_FLAGS,
+            c.block.translation))
     painter.end()
     return image
 
 
-def _upright(transform: QTransform, box: QRectF) -> QRectF:
-    """原文框经透视换算后是个歪四边形：取它的中心和两组对边的平均长度，摆正。"""
-    a, b, c, d = (transform.map(p) for p in (box.topLeft(), box.topRight(),
-                                             box.bottomRight(), box.bottomLeft()))
-    width = (math.dist((a.x(), a.y()), (b.x(), b.y()))
-             + math.dist((d.x(), d.y()), (c.x(), c.y()))) / 2
-    height = (math.dist((a.x(), a.y()), (d.x(), d.y()))
-              + math.dist((b.x(), b.y()), (c.x(), c.y()))) / 2
-    out = QRectF(0, 0, width, height)
-    out.moveCenter(QPointF((a.x() + b.x() + c.x() + d.x()) / 4,
-                           (a.y() + b.y() + c.y() + d.y()) / 4))
-    return out
+def _on_card(painter: QPainter, card: Card, draw: Callable[[Card], object]) -> None:
+    painter.save()
+    painter.translate(card.cx, card.cy)
+    painter.rotate(math.degrees(card.angle))
+    draw(card)
+    painter.restore()
+
+
+def home_card(block: Block, width: int, height: int, transform: QTransform | None) -> Card:
+    """原文占的那块地方。经透视换算后是个歪四边形：取中心、两组对边的平均长度和方向。"""
+    corners = block.quad or ((block.x, block.y), (block.x + block.w, block.y),
+                             (block.x + block.w, block.y + block.h), (block.x, block.y + block.h))
+    points = [QPointF(x * width, y * height) for x, y in corners]
+    if transform is not None:
+        points = [transform.map(p) for p in points]
+    a, b, c, d = ((p.x(), p.y()) for p in points)
+    angle = 0.0
+    if block.quad:
+        angle = math.atan2(b[1] - a[1] + c[1] - d[1], b[0] - a[0] + c[0] - d[0])
+        if abs(math.degrees(angle)) < LEVEL_DEG:    # 是人歪着头，字在墙上其实是平的
+            angle = 0.0
+    wide = max(1.0, (math.dist(a, b) + math.dist(d, c)) / 2)
+    tall = max(1.0, (math.dist(a, d) + math.dist(b, c)) / 2)
+    return Card(block, (a[0] + b[0] + c[0] + d[0]) / 4, (a[1] + b[1] + c[1] + d[1]) / 4,
+                wide, tall, angle, max(3.0, min(wide, tall) * 0.12))
+
+
+def fit_card(painter: QPainter, home: Card, smallest: int) -> Card:
+    """给译文定字号；原文那块地方装不下时，以原文为中心放大。"""
+    card = replace(home)
+    text = card.block.translation
+    font = QFont()
+
+    def need(width: float, size: int) -> QRectF:
+        font.setPixelSize(size)
+        painter.setFont(font)
+        return painter.boundingRect(QRectF(0, 0, width, 10000), TEXT_FLAGS, text)
+
+    start = max(smallest, 14, int(card.h * 0.9))
+    if card.h > card.w * STRIP_RATIO:           # 竖着的窄条：放宽到大约一列字的字号写得下
+        start = max(smallest, 14, int(card.w * 0.9))
+        while card.w < home.h and need(card.w, start).height() > home.h:
+            card.w = min(home.h, card.w * 1.2)
+    card.size = _fit(painter, font, text, QRectF(0, 0, card.w, card.h + 2 * card.pad),
+                     TEXT_FLAGS, start, smallest)
+    room = need(card.w, card.size)
+    if room.height() > card.h + 2 * card.pad:   # 最小字号也放不下：加宽一点，再加高
+        card.w *= 1.3
+        room = need(card.w, card.size)
+        card.h = max(card.h, room.height())
+    card.w = max(card.w, room.width())          # 一个长单词比框还宽
+    return card
+
+
+def spread_cards(cards: list[Card], width: int, height: int) -> None:
+    """互相压着的译文就近推开，并且都留在画面里。留白可以叠，字不能叠。"""
+    for _ in range(SPREAD_ROUNDS):
+        moved = False
+        for index, one in enumerate(cards):
+            for other in cards[index + 1:]:
+                push = _overlap(one, other)
+                if push is None:
+                    continue
+                moved = True
+                one.cx, one.cy = one.cx - push[0] / 2, one.cy - push[1] / 2
+                other.cx, other.cy = other.cx + push[0] / 2, other.cy + push[1] / 2
+        for card in cards:
+            x, y = card.reach((1.0, 0.0), card.pad), card.reach((0.0, 1.0), card.pad)
+            card.cx = width / 2 if 2 * x >= width else min(max(card.cx, x), width - x)
+            card.cy = height / 2 if 2 * y >= height else min(max(card.cy, y), height - y)
+        if not moved:
+            return
+
+
+def _overlap(one: Card, other: Card) -> tuple[float, float] | None:
+    """把 `other` 推开最少要挪多少；没压着返回 None。斜着的也算得准（分离轴）。"""
+    dx, dy = other.cx - one.cx, other.cy - one.cy
+    best: tuple[float, float, float] | None = None
+    for axis in (*one.axes(), *other.axes()):
+        apart = dx * axis[0] + dy * axis[1]
+        deep = one.reach(axis) + other.reach(axis) - abs(apart)
+        if deep <= 0.5:
+            return None
+        if best is None or deep < best[0] - 1e-6:
+            sign = 1.0 if apart >= 0 else -1.0
+            best = deep, axis[0] * sign, axis[1] * sign
+    assert best is not None
+    return best[0] * best[1], best[0] * best[2]
 
 
 def paint_list(blocks: list[Block]) -> QImage:
@@ -255,17 +365,29 @@ def paint_tool(switch_label: str, close_label: str, hover: str) -> QImage:
 
 
 def _fit(painter: QPainter, font: QFont, text: str, rect: QRectF, flags: int,
-         start: int) -> int:
-    """能装进 `rect` 的最大字号（不小于 12）。"""
-    size = max(12, start)
-    while size > 12:
+         start: int, smallest: int = 12) -> int:
+    """能装进 `rect` 的最大字号（不小于 `smallest`）。"""
+    size = max(smallest, start)
+    while size > smallest:
         font.setPixelSize(size)
         painter.setFont(font)
         need = painter.boundingRect(rect, flags, text)
         if need.height() <= rect.height() and need.width() <= rect.width() + 1:
             break
         size -= max(1, size // 10)
-    return max(12, size)
+    return max(smallest, size)
+
+
+@dataclass
+class Patch:
+    """贴在一面墙上的一张译文图。"""
+
+    handle: int
+    key: str
+    blocks: list[Block]
+    size: tuple[int, int]
+    transform: QTransform
+    smallest: int
 
 
 class VrOcr:
@@ -285,7 +407,7 @@ class VrOcr:
         self.blocks: list[Block] = []
         self.note = ""
         self._pick_handle = 0
-        self._result_handle = 0
+        self._result_handles: list[int] = []        # 每面墙一块；浮窗用第一块
         self._tool_handle = 0
         self._tool: geometry.Panel | None = None     # 按钮条（跟头时是相对头显的）
         self._tool_on_head = False
@@ -295,12 +417,11 @@ class VrOcr:
         self._view = OVERLAY
         self._follow = False
         self._head = (0.0, 0.0, 0.0)            # 抓图那一刻头在哪
-        self._plane: tuple[float, float, float] | None = None
+        self._planes: list[depth.Plane] = []    # 认出来的墙面，和每段文字在哪一面上
+        self._owners: list[int] = []
         self._source_size = (0, 0)              # 抓到的选区像素
-        self._crop_size = (0, 0)
-        self._result_size = (0, 0)
-        self._transform: QTransform | None = None
-        self._result_image: QImage | None = None
+        self._patches: list[Patch] = []
+        self._images: list[tuple[int, str, QImage]] = []    # 正显示着的（重传用）
         self._sent_at = 0.0
         self._shot: geometry.EyeShot | None = None
         self._corners: list[tuple[float, float]] = []   # 选区在画面里的四个角
@@ -313,7 +434,7 @@ class VrOcr:
         self._capture_at = 0.0
         self._registered = False
         self._close_at = 0.0                    # 到点自己关
-        self._board: geometry.Panel | None = None    # 结果板（指着它时不关）
+        self._boards: list[geometry.Panel] = []      # 结果板（指着它时不关）
         self._board_on_head = False
         ctx.bridge.engine_event.connect(self._on_event)
 
@@ -329,9 +450,12 @@ class VrOcr:
     def attach(self, backend: Any, uploader: Any) -> None:
         self.backend, self.uploader = backend, uploader
         self._pick_handle = backend.create_overlay(OCR_KEY, "LCSAY OCR")
-        self._result_handle = backend.create_overlay(RESULT_KEY, "LCSAY OCR result")
+        self._result_handles = [
+            backend.create_overlay(f"{RESULT_KEY}{index or ''}", "LCSAY OCR result")
+            for index in range(depth.MAX_PLANES)]
         backend.set_sort_order(self._pick_handle, 10)
-        backend.set_sort_order(self._result_handle, 11)
+        for handle in self._result_handles:
+            backend.set_sort_order(handle, 11)
         self._tool_handle = backend.create_overlay(TOOL_KEY, "LCSAY OCR buttons")
         backend.set_sort_order(self._tool_handle, 12)
         self._register()
@@ -339,7 +463,8 @@ class VrOcr:
     def detach(self) -> None:
         """断开 SteamVR：叠加层随连接一起没了，状态清空。"""
         self.backend = self.uploader = None
-        self._pick_handle = self._result_handle = self._tool_handle = 0
+        self._pick_handle = self._tool_handle = 0
+        self._result_handles = []
         self._reset()
 
     def _register(self) -> None:
@@ -412,7 +537,7 @@ class VrOcr:
     def _capture(self) -> tuple[np.ndarray, np.ndarray | None, float]:
         """（左眼画面, 对齐过的右眼灰度图, 瞳距）；右眼拿不到就是 None。"""
         backend = self.backend
-        hmd, _hands = backend.poses()
+        hmd = backend.frame_head()              # 要的是这帧画面那一刻的，不是此刻的
         if hmd is None:
             raise RuntimeError("头显没有跟踪")
         eye, tangents = backend.left_eye()
@@ -495,7 +620,7 @@ class VrOcr:
         if hover != self._tool_hover or self.clock() - self._tool_sent_at >= REFRESH_S:
             self._tool_hover = hover
             self._draw_tool()
-        if self._result_image is not None and self.clock() - self._sent_at >= REFRESH_S:
+        if self._images and self.clock() - self._sent_at >= REFRESH_S:
             self._send_result()
 
     def _keep(self, seconds: float) -> None:
@@ -516,16 +641,18 @@ class VrOcr:
         return walked > WALK_CLOSE_M
 
     def _pointing(self) -> bool:
-        board = self._board
-        if board is None:
+        boards = self._boards
+        if not boards:
             return False
         if self._board_on_head:
             hmd, _hands = self.backend.poses()
             if hmd is None:
                 return False
-            board = geometry.Panel(geometry.compose(hmd, board.matrix), board.width, board.height)
-        return any(board.hit(*geometry.pointer_ray(matrix)) is not None
-                   for matrix in self.backend.aim_matrices().values() if matrix is not None)
+            boards = [geometry.Panel(geometry.compose(hmd, b.matrix), b.width, b.height)
+                      for b in boards]
+        rays = [geometry.pointer_ray(matrix)
+                for matrix in self.backend.aim_matrices().values() if matrix is not None]
+        return any(board.hit(*ray) is not None for board in boards for ray in rays)
 
     def _hover(self, pulled: set[str]) -> tuple[str, str]:
         """（指着哪个按钮, 刚在它上面扣扳机的那只手）。"""
@@ -673,14 +800,16 @@ class VrOcr:
             except Exception as exc:            # noqa: BLE001
                 result = {"ok": False, "error": str(exc)}
             blocks = result.get("blocks") or []
-            plane = None
+            planes: list[depth.Plane] = []
+            owners: list[int] = []
             if right is not None and blocks:
                 try:
-                    plane = _surface(frame, right, shot, baseline, box, blocks)
+                    planes, owners = _surfaces(frame, right, shot, baseline, box, blocks)
                 except Exception as exc:        # noqa: BLE001
                     log.info("算文字远近失败：%s", exc)
             colors = [block_colors(crop, b) for b in layout_blocks(blocks, *size)]
-            post("vr_ocr_done", {"token": token, "size": size, "plane": plane,
+            post("vr_ocr_done", {"token": token, "size": size, "planes": planes,
+                                 "owners": owners,
                                  "colors": colors,
                                  "error": None if result.get("ok") else str(
                                      result.get("error") or "识别失败"),
@@ -726,7 +855,8 @@ class VrOcr:
             return
         self._keep(float(self.ctx.settings.ocr_auto_close_s) + TRANSLATE_WAIT_S)
         self._source_size = (int(width), int(height))
-        self._plane = data.get("plane")
+        self._planes = list(data.get("planes") or [])
+        self._owners = list(data.get("owners") or [])
         self.note = tr("翻译中…")
         self._draw_pick()
         self.backend.set_visible(self._pick_handle, True)
@@ -743,30 +873,55 @@ class VrOcr:
             except Exception as exc:            # noqa: BLE001
                 log.info("VR 框选投递翻译失败：%s", exc)
 
-    def _place_result(self, crop: tuple[int, int],
-                      plane: tuple[float, float, float] | None) -> None:
-        """把结果板贴到文字那面墙上；算不出来就正对着人放在固定距离。"""
-        shot = self._shot
+    def _place_results(self) -> None:
+        """每面墙一块板，贴到文字所在的地方；算不出远近的正对着人放在固定距离。"""
+        groups: dict[int, list[Block]] = {}
+        for index, block in enumerate(self.blocks):
+            owner = self._owners[index] if index < len(self._owners) else -1
+            groups.setdefault(owner, []).append(block)
+        self._patches, self._boards, self._board_on_head = [], [], False
+        for number, (owner, blocks) in enumerate(groups.items()):
+            index = number if number < len(self._result_handles) else 0
+            plane = self._planes[owner] if 0 <= owner < len(self._planes) else None
+            self._place_patch(index, blocks, plane)
+
+    def _place_patch(self, index: int, blocks: list[Block], plane: depth.Plane | None) -> None:
+        shot, handle = self._shot, self._result_handles[index]
         assert shot is not None
         fixed = (0.0, 0.0, 1 / geometry.DISTANCE_M)
-        placed = geometry.surface_panel(shot, plane or fixed, self._corners)
-        if placed is None:
-            plane = None
-            placed = geometry.surface_panel(shot, fixed, self._corners)
+        crop_w, crop_h = self._source_size
+        placed = None
+        for wall, spare in ((plane, True), (plane, False), (fixed, False)):
+            if wall is None:
+                continue
+            x0, y0, x1, y1 = patch_region(blocks, crop_w, crop_h, spare)
+            placed = geometry.surface_panel(shot, wall, [
+                self._in_view(x / crop_w, y / crop_h)
+                for x, y in ((x0, y0), (x1, y0), (x1, y1), (x0, y1))])
+            if placed is not None:
+                break
         assert placed is not None
         panel, uv = placed
-        log.info("VR 框选：贴在 %.1f 米处%s",
-                 1 / max(1e-6, (plane or fixed)[2]), "" if plane else "（没算出远近）")
+        log.info("VR 框选：%d 段贴在 %.1f 米处%s", len(blocks),
+                 math.dist(self._head, [row[3] for row in panel.matrix]),
+                 "" if wall is plane else "（没算出远近）")
         low, high = RESULT_PIXELS
-        scale = min(high, max(low, max(crop))) / max(panel.width, panel.height)
+        longest = max(x1 - x0, y1 - y0)
+        scale = min(high, max(low, longest)) / max(panel.width, panel.height)
         size = (max(16, round(panel.width * scale)), max(16, round(panel.height * scale)))
-        source = QPolygonF([QPointF(0, 0), QPointF(crop[0], 0), QPointF(*crop),
-                            QPointF(0, crop[1])])
+        source = QPolygonF([QPointF(x0, y0), QPointF(x1, y0), QPointF(x1, y1), QPointF(x0, y1)])
         target = QPolygonF([QPointF(u * size[0], v * size[1]) for u, v in uv])
-        self._crop_size, self._result_size = crop, size
-        self._transform = cast(QTransform, QTransform.quadToQuad(source, target))
-        self.backend.place_absolute(self._result_handle, panel.matrix, panel.width)
-        self._board, self._board_on_head = panel, False
+        self._patches.append(Patch(
+            handle, f"ocr_result{index or ''}", blocks, size,
+            cast(QTransform, QTransform.quadToQuad(source, target)),
+            max(12, round(READABLE_PX * max(size) / longest))))
+        self.backend.place_absolute(handle, panel.matrix, panel.width)
+        self._boards.append(panel)
+
+    def _in_view(self, x: float, y: float) -> tuple[float, float]:
+        """选区里的比例位置 → 整个画面里的比例位置。"""
+        (u0, v0), _, (u1, v1), _ = self._corners
+        return u0 + x * (u1 - u0), v0 + y * (v1 - v0)
 
     def _layout(self) -> None:
         """按现在的显示方式摆结果和按钮（识别完时、以及换方式时）。"""
@@ -776,12 +931,11 @@ class VrOcr:
         self._follow = bool(self.ctx.settings.vr_ocr_panel_follow)
         self._tool_on_head = False
         if self._view == OVERLAY:
-            self._place_result(self._source_size, self._plane)
+            self._place_results()
             (u0, _), _, (u1, v1), _ = self._corners
             self._place_tool(self._direction((u0 + u1) / 2, v1, below=0.07))
             if not any(b.done for b in self.blocks):    # 还没译文：露着原文
-                self._result_image = None
-                self.backend.set_visible(self._result_handle, False)
+                self._show_images([])
                 self._draw_tool()
                 return
         self._draw_result()
@@ -806,7 +960,8 @@ class VrOcr:
         return geometry.facing(self._head, point)
 
     def _place_tool(self, direction: tuple[float, float, float]) -> None:
-        text = 1 / self._plane[2] if self._plane and self._plane[2] > 0 else geometry.DISTANCE_M
+        nearest = max((plane[2] for plane in self._planes), default=0.0)
+        text = 1 / nearest if nearest > 0 else geometry.DISTANCE_M
         distance = min(TOOL_DISTANCE_M, max(0.4, text * 0.85))
         width = TOOL_WIDTH_PER_M * distance
         matrix = self._world(direction, distance)
@@ -820,9 +975,9 @@ class VrOcr:
         tool_height = width * TOOL_SIZE[1] / TOOL_SIZE[0]
         if self._follow:
             x, y, z = PANEL_ON_HEAD
-            self.backend.place_on_head_at(self._result_handle, geometry.offset(x, y, z),
+            self.backend.place_on_head_at(self._result_handles[0], geometry.offset(x, y, z),
                                           PANEL_WIDTH_M)
-            self._board = geometry.Panel(geometry.offset(x, y, z), PANEL_WIDTH_M, height)
+            self._boards = [geometry.Panel(geometry.offset(x, y, z), PANEL_WIDTH_M, height)]
             self._board_on_head = True
             matrix = geometry.offset(x, y - height / 2 - tool_height, z)
             self._tool, self._tool_on_head = geometry.Panel(matrix, width, tool_height), True
@@ -836,8 +991,8 @@ class VrOcr:
         if center[0] > 0.55:
             center = (0.55, center[1], -1.0)
         board = self._world(center, PANEL_DISTANCE_M)
-        self.backend.place_absolute(self._result_handle, board, PANEL_WIDTH_M)
-        self._board = geometry.Panel(board, PANEL_WIDTH_M, height)
+        self.backend.place_absolute(self._result_handles[0], board, PANEL_WIDTH_M)
+        self._boards = [geometry.Panel(board, PANEL_WIDTH_M, height)]
         self._board_on_head = False
         drop = height / 2 / PANEL_DISTANCE_M + tool_height / PANEL_DISTANCE_M
         matrix = self._world((center[0], center[1] - drop, -1.0), PANEL_DISTANCE_M)
@@ -852,32 +1007,42 @@ class VrOcr:
         self._tool_sent_at = self.clock()
 
     def _draw_result(self) -> None:
-        if self.backend is None or not self._result_handle:
+        if self.backend is None or not self._result_handles:
             return
         if self._view == PANEL:
-            self._result_image = paint_list(self.blocks)
-            self._place_panel(self._result_image.height())
+            image = paint_list(self.blocks)
+            self._place_panel(image.height())
+            self._show_images([(self._result_handles[0], "ocr_result", image)])
         else:
-            self._result_image = paint_result(self.blocks, *self._crop_size,
-                                              size=self._result_size, transform=self._transform)
-        self._send_result()
-        self.backend.set_visible(self._result_handle, True)
+            self._show_images([
+                (patch.handle, patch.key, paint_result(
+                    patch.blocks, *self._source_size, size=patch.size,
+                    transform=patch.transform, smallest=patch.smallest))
+                for patch in self._patches if any(block.done for block in patch.blocks)])
         self._draw_tool()
         # 译文出来了（浮窗不用等，它自己写着原文）：线框和提示可以走了
         if self.note and (self._view == PANEL or any(b.done for b in self.blocks)):
             self.note = ""
             self.backend.set_visible(self._pick_handle, False)
 
+    def _show_images(self, images: list[tuple[int, str, QImage]]) -> None:
+        """只显示这几块，其余的结果板收起来。"""
+        self._images = images
+        self._send_result()
+        shown = {handle for handle, _key, _image in images}
+        for handle in self._result_handles:
+            self.backend.set_visible(handle, handle in shown)
+
     def _send_result(self) -> None:
-        assert self._result_image is not None
-        self.submit(self._result_handle, "ocr_result", self._result_image)
+        for handle, key, image in self._images:
+            self.submit(handle, key, image)
         self._sent_at = self.clock()
 
     # ---------- 收尾 ----------
     def _reset(self) -> None:
         backend = self.backend
         if backend is not None:
-            for handle in (self._pick_handle, self._result_handle, self._tool_handle):
+            for handle in (self._pick_handle, *self._result_handles, self._tool_handle):
                 if handle:
                     try:
                         backend.set_visible(handle, False)
@@ -887,8 +1052,10 @@ class VrOcr:
         self.token += 1                         # 还在路上的识别 / 译文都作废
         self.blocks = []
         self.note = ""
-        self._result_image = self._shot = None
-        self._tool = self._board = None
+        self._shot = None
+        self._patches, self._images, self._boards = [], [], []
+        self._planes, self._owners = [], []
+        self._tool = None
         self._tool_hover = ""
         self._anchor = self._cursor = None
 
@@ -906,18 +1073,37 @@ class VrOcr:
         self._registered = False
 
 
-def _surface(frame: np.ndarray, right: np.ndarray, shot: geometry.EyeShot, baseline: float,
-             box: tuple[int, int, int, int], blocks: list[dict]
-             ) -> tuple[float, float, float] | None:
-    """文字所在平面的系数（见 `vr.depth`）。后台线程里调。"""
+def patch_region(blocks: list[Block], width: int, height: int,
+                 spare: bool) -> tuple[float, float, float, float]:
+    """这几段文字占的地方（选区像素）；`spare` 时四周多留一圈，给写不下的译文往外长。"""
+    boxes = [(b.x * width, b.y * height, (b.x + b.w) * width, (b.y + b.h) * height)
+             for b in blocks]
+    x0, y0 = min(b[0] for b in boxes), min(b[1] for b in boxes)
+    x1, y1 = max(b[2] for b in boxes), max(b[3] for b in boxes)
+    x1, y1 = max(x1, x0 + 1), max(y1, y0 + 1)
+    if not spare:
+        return x0, y0, x1, y1
+    line = float(np.median([min(b[2] - b[0], b[3] - b[1]) for b in boxes]))
+    strip = max((b[3] - b[1] - b[2] + b[0]) / 2 for b in boxes)     # 竖条要放宽
+    side = max(line, 0.15 * (x1 - x0), strip)
+    more = max(2 * line, 0.2 * (y1 - y0))
+    return x0 - side, y0 - more, x1 + side, y1 + more
+
+
+def _surfaces(frame: np.ndarray, right: np.ndarray, shot: geometry.EyeShot, baseline: float,
+              box: tuple[int, int, int, int], blocks: list[dict]
+              ) -> tuple[list[depth.Plane], list[int]]:
+    """文字所在的几面墙，和每段文字在哪一面上（见 `vr.depth`）。后台线程里调。"""
     x0, y0 = box[0], box[1]
     boxes = [(x0 + int(b.get("x", 0)), y0 + int(b.get("y", 0)),
               x0 + int(b.get("x", 0) + b.get("w", 0)), y0 + int(b.get("y", 0) + b.get("h", 0)))
              for b in blocks]
     left, tangents = depth.gray(frame), (shot.left, shot.right, shot.top, shot.bottom)
-    samples = depth.sample_depths(left, right, tangents, boxes, baseline)
-    plane = depth.fit_plane(samples)
-    if plane is None:                           # 字太少 / 认不准：整个选区切成横条再比
+    sampled = depth.sample_boxes(left, right, tangents, boxes, baseline)
+    planes, owners = depth.split_planes(
+        sampled, [((a + c) / 2, (b + d) / 2) for a, b, c, d in boxes])
+    if not planes:                              # 字太少 / 认不准：整个选区切成横条再比
+        samples = [one for found in sampled for one in found]
         x1, y1 = box[2], box[3]
         step = max(1, (y1 - y0) // DEPTH_STRIPS)
         strips = [(x0, y, x1, min(y1, y + step)) for y in range(y0, y1, step)]
@@ -925,7 +1111,11 @@ def _surface(frame: np.ndarray, right: np.ndarray, shot: geometry.EyeShot, basel
         plane = depth.fit_plane(samples + more)
         log.info("VR 框选：文字处只对上 %d 个点，整块选区又对上 %d 个，%s",
                  len(samples), len(more), "定出了墙面" if plane else "还是定不出")
-    return plane
+        if plane is not None:
+            planes, owners = [plane], [0] * len(boxes)
+    elif len(planes) > 1:
+        log.info("VR 框选：文字分在 %d 面墙上", len(planes))
+    return planes, owners
 
 
 def _rect(a: tuple[float, float], b: tuple[float, float], width: int, height: int) -> QRect:

@@ -52,6 +52,10 @@ TILT_DRIFT = 0.5          # 首尾高低差超过半个行厚，投影法才会�
 TILT_FILL = 0.6           # 沿倾斜方向量的外框要填得满：两行粘成的一团不算
 SENTENCE_END = "。！？.!?…"
 CLOSERS = "」』）)】\"'”’ "
+#: 几行的歪斜角度相差不超过这么多度，拼成一段后才算「整段是斜的」
+QUAD_SPREAD_DEG = 5.0
+Point = tuple[float, float]
+Quad = tuple[Point, Point, Point, Point]        # 左上、右上、右下、左下（顺着文字看）
 
 
 @dataclass
@@ -66,6 +70,8 @@ class Box:
     #: 倾斜行才有：上面四个数是「转正之后」的位置（排序、拼行用），
     #: `shown` 是它在原图上实际占的外框。
     shown: Box | None = None
+    #: 斜着的文字在原图上真正的四个角；只有 `shown` 那个框上才有
+    quad: Quad | None = None
 
     @property
     def outline(self) -> Box:
@@ -164,10 +170,19 @@ class TiltedBox:
         half_h = (self.length * abs(sin) + self.thickness * abs(cos)) / 2.0
         shown = Box(max(0, round(self.cx - half_w)), max(0, round(self.cy - half_h)),
                     min(width, round(self.cx + half_w)), min(height, round(self.cy + half_h)),
-                    self.score)
+                    self.score, quad=oriented_quad([self._corners()], self.angle))
         return Box(round(x - self.length / 2), round(y - self.thickness / 2),
                    round(x + self.length / 2), round(y + self.thickness / 2),
                    self.score, shown)
+
+    def _corners(self) -> Quad:
+        cos, sin = math.cos(self.angle), math.sin(self.angle)
+        a, b = self.length / 2, self.thickness / 2
+
+        def at(along: float, across: float) -> Point:
+            return (self.cx + along * cos - across * sin, self.cy + along * sin + across * cos)
+
+        return at(-a, -b), at(a, -b), at(a, b), at(-a, b)
 
     def crop(self, frame: np.ndarray, ratio: float = 0.5, pad: int = 2) -> np.ndarray:
         """沿文字方向双线性取样出一张转正的单行图。外扩量和水平框一致。"""
@@ -186,6 +201,33 @@ class TiltedBox:
         top = frame[y0, x0] * (1 - fx) + frame[y0, x1] * fx
         bottom = frame[y1, x0] * (1 - fx) + frame[y1, x1] * fx
         return (top * (1 - fy) + bottom * fy + 0.5).astype(np.uint8)
+
+
+def oriented_quad(quads: list[Quad], angle: float) -> Quad:
+    """沿 `angle` 方向把这些四边形一起框住的长方形的四个角。"""
+    cos, sin = math.cos(angle), math.sin(angle)
+    points = [point for quad in quads for point in quad]
+    along = [x * cos + y * sin for x, y in points]
+    across = [y * cos - x * sin for x, y in points]
+
+    def at(s: float, t: float) -> Point:
+        return s * cos - t * sin, s * sin + t * cos
+
+    left, right, top, bottom = min(along), max(along), min(across), max(across)
+    return at(left, top), at(right, top), at(right, bottom), at(left, bottom)
+
+
+def _union_quad(boxes: list[Box]) -> Quad | None:
+    """几行斜字拼成一段后的四个角；都是平的、或歪得不一样时返回 None。"""
+    if not any(box.quad for box in boxes):
+        return None
+    quads: list[Quad] = [box.quad or ((box.left, box.top), (box.right, box.top),
+                                      (box.right, box.bottom), (box.left, box.bottom))
+                         for box in boxes]
+    angles = [math.atan2(b[1] - a[1], b[0] - a[0]) for a, b, _c, _d in quads]
+    if math.degrees(max(angles) - min(angles)) > QUAD_SPREAD_DEG:
+        return None
+    return oriented_quad(quads, sum(angles) / len(angles))
 
 
 def _components(mask: np.ndarray) -> list[list[tuple[int, int, int]]]:
@@ -414,6 +456,7 @@ def _union(boxes: list[Box]) -> Box:
     whole = around(boxes)
     if any(box.shown for box in boxes):
         whole.shown = around([box.outline for box in boxes])
+        whole.shown.quad = _union_quad([box.outline for box in boxes])
     return whole
 
 

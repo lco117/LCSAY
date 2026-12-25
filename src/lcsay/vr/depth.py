@@ -7,6 +7,7 @@
 
 from __future__ import annotations
 
+import math
 from collections.abc import Sequence
 
 import numpy as np
@@ -22,7 +23,14 @@ MIN_CONTRAST = 8.0
 MIN_SCORE = 0.6
 #: 认得出的最近距离（米）
 NEAREST_M = 0.35
+#: 一次框选最多分成几面墙
+MAX_PLANES = 4
+#: 一点离平面差这么多（1/米）以内算在这面墙上；约合比对时错开一个像素
+ON_PLANE = 0.045
+#: 找墙面时最多试这么多对文字
+MAX_PAIRS = 120
 Plane = tuple[float, float, float]
+Sample = tuple[float, float, float]
 
 
 def gray(bgr: np.ndarray) -> np.ndarray:
@@ -75,8 +83,16 @@ def match_shift(left: np.ndarray, right: np.ndarray, x0: int, y0: int, x1: int, 
 
 def sample_depths(left: np.ndarray, right: np.ndarray, tangents: Sequence[float],
                   boxes: Sequence[tuple[int, int, int, int]], baseline: float
-                  ) -> list[tuple[float, float, float]]:
-    """在每个文字框里切几小块去右图找，返回 [(tx, ty, 1/z)]。
+                  ) -> list[Sample]:
+    """同 `sample_boxes`，不分是哪个框的。"""
+    return [one for found in sample_boxes(left, right, tangents, boxes, baseline)
+            for one in found]
+
+
+def sample_boxes(left: np.ndarray, right: np.ndarray, tangents: Sequence[float],
+                 boxes: Sequence[tuple[int, int, int, int]], baseline: float
+                 ) -> list[list[Sample]]:
+    """在每个文字框里切几小块去右图找，每个框返回一串 (tx, ty, 1/z)。
 
     `left` 是左眼灰度图，`right` 是 `align_right` 过的右眼灰度图，框是左图像素 (x0,y0,x1,y1)。
     """
@@ -86,8 +102,10 @@ def sample_depths(left: np.ndarray, right: np.ndarray, tangents: Sequence[float]
     lft, rgt, top, bottom = tangents
     per_px = (rgt - lft) / width
     search = int(baseline / NEAREST_M / per_px) + 2
-    found = []
+    every: list[list[Sample]] = []
     for bx0, by0, bx1, by1 in boxes:
+        found: list[Sample] = []
+        every.append(found)
         pad = max(2, (by1 - by0) // 8)
         y0, y1 = max(0, by0 - pad), min(height, by1 + pad)
         span = bx1 - bx0
@@ -107,7 +125,7 @@ def sample_depths(left: np.ndarray, right: np.ndarray, tangents: Sequence[float]
             tx = lft + (x0 + x1) / 2 / width * (rgt - lft)
             ty = -(top + (y0 + y1) / 2 / height * (bottom - top))
             found.append((float(tx), float(ty), float(inv)))
-    return found
+    return every
 
 
 def fit_plane(samples: Sequence[tuple[float, float, float]]) -> Plane | None:
@@ -140,3 +158,58 @@ def fit_plane(samples: Sequence[tuple[float, float, float]]) -> Plane | None:
     a = float(solved[1]) if use_x else 0.0
     b = float(solved[2]) if use_x and use_y else (float(solved[1]) if use_y else 0.0)
     return a, b, c
+
+
+def _off(plane: Plane, samples: Sequence[Sample]) -> float:
+    """这个框离平面差多少（1/米）：取偏大的那一档，框自己是平的、平面却是斜的也看得出来。"""
+    data = np.array(samples, np.float64)
+    a, b, c = plane
+    error = np.sort(np.abs(a * data[:, 0] + b * data[:, 1] + c - data[:, 2]))
+    return float(error[(3 * len(error) - 1) // 4])      # 四小块里容得下一块认错的
+
+
+def split_planes(sampled: Sequence[Sequence[Sample]], centers: Sequence[tuple[float, float]]
+                 ) -> tuple[list[Plane], list[int]]:
+    """把各段文字按所在的墙分组：（墙面, 每段属于第几面）。一面都定不出时返回空表。
+
+    `sampled` 是 `sample_boxes` 的结果，`centers` 是每段在画面里的中心。能用一面墙说通就
+    只用一面；说不通时每次挑包住文字最多的那面。没比对上的文字跟着离它最近的那段走。
+    """
+    planes: list[Plane] = []
+    owner = [-1] * len(sampled)
+    left = [i for i, samples in enumerate(sampled) if samples]
+    while len(left) and len(planes) < MAX_PLANES:
+        whole = fit_plane([one for i in left for one in sampled[i]])
+        best: tuple[Plane, list[int]] | None = None
+        if whole is not None and all(_off(whole, sampled[i]) <= ON_PLANE for i in left):
+            best = whole, list(left)
+        else:
+            pairs = [(i, j) for n, i in enumerate(left) for j in left[n:]]
+            score = (0, 0.0)
+            for i, j in pairs[::max(1, math.ceil(len(pairs) / MAX_PAIRS))]:
+                plane = fit_plane([*sampled[i], *(sampled[j] if j != i else ())])
+                if plane is None:
+                    continue
+                offs = {k: _off(plane, sampled[k]) for k in left}
+                members = [k for k in left if offs[k] <= ON_PLANE]
+                found = (len(members), -sum(offs[k] for k in members))
+                if members and found > score:
+                    score, best = found, (plane, members)
+        if best is None:
+            break
+        plane, members = best
+        again = fit_plane([one for i in members for one in sampled[i]])
+        if again is not None and all(_off(again, sampled[i]) <= ON_PLANE for i in members):
+            plane = again
+        for i in members:
+            owner[i] = len(planes)
+        planes.append(plane)
+        left = [i for i in left if owner[i] < 0]
+    if not planes:
+        return [], owner
+    known = [i for i, index in enumerate(owner) if index >= 0]
+    for i, index in enumerate(list(owner)):
+        if index < 0:
+            near = min(known, key=lambda k: math.dist(centers[i], centers[k]))
+            owner[i] = owner[near]
+    return planes, owner

@@ -124,6 +124,27 @@ def test_recognize_reads_a_tilted_line():
     assert box.left < 60 < 196 < box.right
 
 
+def test_slanted_block_reports_its_corners():
+    (box, _text), = fake_engine(bar(15.0)).recognize(
+        np.zeros((128, 256, 3), dtype=np.uint8)).blocks
+    a, b, _c, d = box.quad
+    assert abs(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) - 15) < 0.5
+    assert abs(math.dist(a, b) - 160) < 4 and abs(math.dist(a, d) - 14) < 3
+
+
+def test_corners_of_joined_lines():
+    from lcsay.ocr import Box, TiltedBox, _union
+
+    def line(cy, angle):
+        return TiltedBox(200, cy, 200, 20, math.radians(angle), 1.0).layout(400, 400)
+
+    a, b, _c, d = _union([line(180, 10), line(220, 10)]).outline.quad
+    assert abs(math.degrees(math.atan2(b[1] - a[1], b[0] - a[0])) - 10) < 0.1
+    assert abs(math.dist(a, d) - (20 + 40 * math.cos(math.radians(10)))) < 0.1
+    assert _union([line(180, 10), line(220, 30)]).outline.quad is None     # 歪得不一样
+    assert _union([Box(0, 0, 9, 9), Box(0, 9, 9, 18)]).outline.quad is None
+
+
 def test_ctc_confidence_is_not_softmaxed_twice():
     """模型输出本来就是概率：0.97 就该是 0.97，不是被再压扁一次的 0.01。"""
     text, score = ctc_decode(spelling(0.97), ["A"])
