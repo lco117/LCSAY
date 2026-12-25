@@ -101,3 +101,28 @@ def test_long_and_short_sentence_in_one_batch(incr_settings):
     assert sent[1].endswith("end\nshort one")
     incr._emit_pairs([("bye", "尾", {}, "mic")])
     assert sent[2] == f"{sent[1]}\nbye"
+
+
+def test_long_sentences_keep_filling_the_leftover_page(incr_settings):
+    """连着几句都要翻页：每次先填满上一句剩下的那页，一个词都不丢、不重复。"""
+    incr, sent, _published = build(incr_settings, {})
+    said = [" ".join(f"{name}{i}" for i in range(45)) for name in "abc"]
+    start = 0
+    pages: list[str] = []
+    for text in said:
+        incr._emit_pairs([(text, text, {}, "mic")])
+        fresh, start = sent[start:], len(sent)
+        if pages:
+            assert fresh[0].startswith(pages[-1] + "\n")       # 上一句剩下的还在前面
+            pages.pop()
+        pages += fresh
+    assert all(len(page) <= 140 for page in pages)
+    assert " ".join(pages).split() == " ".join(said).split()
+
+
+def test_sentence_that_fits_on_its_own_is_not_cut(incr_settings):
+    incr, sent, _published = build(incr_settings, {})
+    incr._emit_pairs([(LONG, "长", {}, "mic")])
+    whole = "word " * 24 + "end"
+    incr._emit_pairs([(whole, "整", {}, "mic")])
+    assert sent[2:] == [whole]

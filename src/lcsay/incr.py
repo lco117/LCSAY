@@ -888,16 +888,16 @@ class IncrementalTranslator:
             return sep.join(format_pair(t, s, show_source, source_first=source_first)
                             for t, s in items)
 
-        if lead and len(prefix) == 1:
-            # 上一句翻页剩下的半页：第一句接得上就接，后面的重新装页
-            grew = len(pack([*prefix, pairs[0]])) == 1
-            display = [*prefix, *pairs] if grew else pairs
-        else:
-            display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
-                                         separator=sep, max_pairs=max_n + bool(lead),
-                                         romanize=pinyin, source_first=source_first,
-                                         source_romanize=spoken)
+        display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
+                                     separator=sep, max_pairs=max_n + bool(lead),
+                                     romanize=pinyin, source_first=source_first,
+                                     source_romanize=spoken)
         messages = pack(display)
+        if prefix and not grew and len(messages) > 1:
+            # 这几句自己就要翻页：先填满屏幕上那条剩下的地方，再接着往后翻
+            joined_up = pack([*prefix, *pairs])
+            if joined_up[0].text != pack(prefix)[0].text:
+                messages, display, grew = joined_up, [*prefix, *pairs], True
         max_pages = int(getattr(cfg, "page_max", 10) or 0)
         if max_pages > 0:
             capped = cap_pages(messages, max_pages, limit)

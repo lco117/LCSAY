@@ -21,6 +21,8 @@ Romanize = Callable[[str], str]
 #: chatbox 最多 9 行。一行能放多宽（半角单位，汉字算 2）是估计值
 MAX_LINES = 9
 LINE_UNITS = 46
+#: 上一页剩的地方少于这么多字，就不把长句的开头塞进去了
+MIN_FILL = 40
 
 # 中文与西文句末/句中标点，按「先切强停顿、再切弱停顿」的顺序使用
 STRONG_BREAKS = "。！？!?；;…\n"
@@ -430,7 +432,7 @@ def cut_at(text: str, room: int) -> str:
 
 
 def align_split(translated: str, source: str, limit: int = 140, show_source: bool = True,
-                source_first: bool = False):
+                source_first: bool = False, first: int = 0):
     """一对超长的 (译文, 原文) 切页，每页尽量装满 limit。
 
     旧版按 `limit // 2 - 4` 给两边各分一半预算，等于假设译文和原文一样长。
@@ -443,6 +445,8 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
 
     页数不预先定死：断在标点上会让每页装不满，按剩下的内容一页页切到完为止，
     否则最后一页超长，装箱时会被截掉。
+
+    `first`：第一页只能放这么多字（前面已经有上一句剩下的内容），0 = 和别的页一样。
     """
     translated = (translated or "").strip()
     source = (source or "").strip()
@@ -459,15 +463,16 @@ def align_split(translated: str, source: str, limit: int = 140, show_source: boo
     t_left = translated
     s_left = source if show_source else ""
     while t_left or s_left:
-        if len(format_pair(t_left, s_left, show_source, source_first=source_first)) <= limit:
+        cap = limit if out else first or limit
+        if len(format_pair(t_left, s_left, show_source, source_first=source_first)) <= cap:
             out.append((t_left, s_left))
             break
         s_part = ""
-        room = limit
+        room = cap
         if s_left:
             # 默认是 " ()" 三个字符。模板固定字比单页上限还多时也得往前切，
             # 否则两边都切出空串、永远转不出去
-            room = max(8, limit - template_overhead())
+            room = max(8, cap - template_overhead())
             s_room = room
             if t_left:
                 share = len(s_left) / (len(t_left) + len(s_left))
@@ -517,33 +522,34 @@ def _fits(block: str, limit: int) -> bool:
 
 
 def _split_annotated(translated: str, source: str, limit: int, show_source: bool,
-                     fmt: Callable[[str, str], str]) -> list[tuple[str, str]]:
+                     fmt: Callable[[str, str], str], first: int = 0) -> list[tuple[str, str]]:
     """带注音的分页：每页的译文、原文和它们的注音放在一起。"""
     out: list[tuple[str, str]] = []
     t_left = translated
     s_left = source if show_source else ""
     while t_left or s_left:
-        if _fits(fmt(t_left, s_left), limit):
+        cap = limit if out else first or limit
+        if _fits(fmt(t_left, s_left), cap):
             out.append((t_left, s_left))
             break
-        room = min(len(t_left), limit)
+        room = min(len(t_left), cap)
         t_part = s_part = ""
         while room > 0:
             t_part = _cut_phrase(t_left, room)
             want = -(-len(s_left) * len(t_part) // len(t_left))
             s_part = cut_at(s_left, want)
-            if _fits(fmt(t_part, s_part), limit):
+            if _fits(fmt(t_part, s_part), cap):
                 break
             room = len(t_part) - 1
         if room <= 0:                          # 只剩原文，或原文长得连一个字都配不下
             t_part = t_left[:1]
-            s_room = min(len(s_left), limit)
+            s_room = min(len(s_left), cap)
             s_part = cut_at(s_left, s_room)
-            while s_part and not _fits(fmt(t_part, s_part), limit):
+            while s_part and not _fits(fmt(t_part, s_part), cap):
                 s_room = len(s_part) - 1
                 s_part = cut_at(s_left, s_room)
             if not t_part and not s_part:      # 怎么排都放不下：也要往前走，超出部分发送时截掉
-                s_part = cut_at(s_left, limit)
+                s_part = cut_at(s_left, cap)
         out.append((t_part, s_part))
         t_left = t_left[len(t_part):]
         s_left = s_left[len(s_part):]
@@ -633,11 +639,26 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
         annotated = bool((annotate and translated and annotate(translated))
                          or (source_romanize and source and show_source
                              and source_romanize(source)))
-        if annotated:
-            aligned = _split_annotated(translated, source, limit, show_source, fmt)
-        else:
-            aligned = align_split(translated, source, limit, show_source, source_first)
+
+        def split(first: int = 0) -> list[tuple[str, str]]:
+            if annotated:                                              # noqa: B023
+                return _split_annotated(translated, source, limit,     # noqa: B023
+                                        show_source, fmt, first)
+            return align_split(translated, source, limit, show_source,  # noqa: B023
+                               source_first, first)
+
+        aligned = split()
         if len(aligned) > 1:
+            # 反正要翻页：先把前面那条剩下的地方填满，再接着往后翻
+            glue = NL if annotated or NL in current.text else separator
+            room = limit - len(current.text) - len(glue)
+            if current.text and room >= MIN_FILL:
+                filled = split(room)
+                merged = f"{current.text}{glue}{fmt(*filled[0])}"
+                if _fits(merged, limit):
+                    current.text = merged
+                    current_pairs = [*current_pairs, filled[0]]
+                    aligned = filled[1:]
             flush()
             for t, s in aligned:
                 text = fmt(t, s)[:limit]
