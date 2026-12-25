@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sqlite3
+import threading
 import time
 
 import pytest
@@ -158,6 +159,40 @@ def test_journal_backs_up_and_forgets_deleted_things(tmp_path):
         assert copy.execute("SELECT COUNT(*) FROM lines").fetchone()[0] == 0
     copy.close()
     assert not [name for name, _data in told if name == "history_recovered"]
+    journal.close()
+
+
+def test_journal_left_open_for_days_still_backs_up(tmp_path, monkeypatch):
+    settings = Settings(history_enabled=True)
+    journal = Journal(lambda: settings, root=tmp_path)
+    journal.line("mic", "刚打开")
+    assert journal.wait_idle() and not (tmp_path / BACKUP).exists()
+    monkeypatch.setattr("lcsay.journal.BACKUP_CHECK_S", 0.0)
+    journal.line("mic", "过了很久")
+    assert journal.wait_idle() and (tmp_path / BACKUP).is_file()
+    before = (tmp_path / BACKUP).stat().st_mtime_ns
+    journal.line("mic", "今天已经备份过")
+    assert journal.wait_idle() and (tmp_path / BACKUP).stat().st_mtime_ns == before
+    journal.close()
+
+
+def test_deleting_many_things_remakes_the_backup_once(tmp_path, monkeypatch):
+    settings = Settings(history_enabled=True)
+    journal = Journal(lambda: settings, root=tmp_path)
+    store, started, go, forced = journal.store, threading.Event(), threading.Event(), []
+
+    def slow(force=False):
+        forced.append(force)
+        started.set()
+        assert go.wait(5)
+
+    monkeypatch.setattr(store, "back_up", slow)
+    journal.forget_backup()
+    assert started.wait(5)
+    for _ in range(10):                                      # 第一次还在做，又删了十样
+        journal.forget_backup()
+    go.set()
+    assert journal.wait_idle() and forced == [True, True]
     journal.close()
 
 

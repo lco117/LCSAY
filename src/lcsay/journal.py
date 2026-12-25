@@ -31,6 +31,7 @@ log = logging.getLogger("journal")
 
 MAX_BACKLOG = 20          # 认人排队超过这么多句就先只记录音
 PURGE_EVERY = 50          # 每写这么多条录音清理一次
+BACKUP_CHECK_S = 3600.0   # 一直开着时，隔这么久看一眼今天备份过没有
 CLOSE_WAIT_S = 1.5
 KEEP_RECENT = 8           # 留最近这么多句的声音，等名牌的结果到了当声纹用
 GB = 1024 ** 3
@@ -61,6 +62,8 @@ class Journal:
         self._thread: threading.Thread | None = None
         self._closing = False
         self._saved = 0
+        self._backup_seen = time.monotonic()      # 上次看备份够不够新是什么时候（启动时会看）
+        self._remaking = False                    # 队里已经有一次「删了东西，重做备份」
         #: 最近几句的（音频, 声纹），只在工作线程里用
         self._recent: OrderedDict[int, tuple[np.ndarray, np.ndarray | None]] = OrderedDict()
         self._world_set = False
@@ -210,6 +213,9 @@ class Journal:
             return None
         if pcm is not None:                   # 没音频的句子等译文回来时再通知界面
             self._submit(("audio", number, channel, pcm))
+        if time.monotonic() - self._backup_seen >= BACKUP_CHECK_S:
+            self._backup_seen = time.monotonic()
+            self._submit(("backup", False))
         return number
 
     # ---------- VRChat 房间 ----------
@@ -311,7 +317,11 @@ class Journal:
     def forget_backup(self) -> None:
         """用户删了会话或声音：备份里也不能还留着，丢掉旧的、马上重做一份。"""
         self.store.drop_backup()
-        self._submit(("backup",))
+        with self._lock:                          # 连着删好几样：排着的那次会一起算上
+            if self._remaking:
+                return
+            self._remaking = True
+        self._submit(("backup", True))
 
     # ---------- 重新识别一整场（界面的后台线程调） ----------
     def reidentify(self, session: str, allow_new: bool,
@@ -381,7 +391,10 @@ class Journal:
                 elif job[0] == "purge":
                     self._purge()
                 elif job[0] == "backup":
-                    self.store.back_up(force=True)
+                    if job[1]:
+                        with self._lock:          # 先放开再做：做到一半又删了的，要再来一次
+                            self._remaking = False
+                    self.store.back_up(force=job[1])
             except Exception as exc:
                 log.warning("处理会话记录失败：%s", exc, exc_info=True)
             finally:
