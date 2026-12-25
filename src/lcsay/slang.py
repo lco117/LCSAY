@@ -44,7 +44,8 @@ _WORDS: dict[str, str] = {
     r"smh": "shaking my head, disappointed",
     r"gtg|g2g": "got to go",
     r"wdym": "what do you mean",
-    r"草生える|(?:^|それは|これは|普通に|まじで|マジで|[、。！!？?ｗ])草(?=$|[、。！!？?ｗ])": "lol, that is funny (not grass)",
+    r"草生える|(?:^|それは|これは|普通に|まじで|マジで|[、。！!？?ｗ])草(?=$|[、。！!？?ｗ])":
+        "lol, that is funny (not grass)",
     r"ワンチャン": "maybe, there is a chance",
     r"ガチ": "seriously, for real",
     r"エグい|えぐい": "insane, extreme (good or bad)",
