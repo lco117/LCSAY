@@ -1359,7 +1359,8 @@ def test_vertical_strip_is_widened(qtbot):
 
     from lcsay.ui.vr import ocr as vr_ocr
 
-    painter = QPainter(QImage(800, 600, QImage.Format.Format_RGBA8888))
+    image = QImage(800, 600, QImage.Format.Format_RGBA8888)     # 要留着：先于画笔回收会崩
+    painter = QPainter(image)
     home = _home(0.5, 0.2, 0.03, 0.4, "竖着的招牌翻译出来是横着写的一句话，字数也比原来多")
     card = vr_ocr.fit_card(painter, home, 12)
     painter.end()
