@@ -344,6 +344,12 @@ the people panel. Screen translation results are not logged.
 
 **Searching:** whatever you type in `Ctrl+K`, the last result searches the session history for it. While you search in the list, each card shows the line that matched. Opening it lists only the matching lines; "Show context" next to a line takes you back to that point in the conversation.
 
+**Summarizing a session:** pick "Summarize this session…" in the "···" menu of a session card, then press "Summarize". You get a few points: what was talked about, what was planned, what to remember. The text goes to the translation service you chose, with speaker names replaced by numbers first; the result is saved with the session and can be searched. A language model writes it, so check dates and times against the original lines. Services that only translate (DeepL, Edge and so on) and the local translation model can't do this; use the default engine or an OpenAI-compatible endpoint.
+
+**Checking and explaining lines:** right-click your own line and pick "Check the translation" to see the translation turned back into your language next to what you said. Right-click someone else's line and pick "Explain this sentence" for its meaning, the hard words and the tone.
+
+**Moving your settings:** "General & about → Export and import settings". Keys, devices, history and sound files are not included. Your current settings are saved as `config-before-import.json` in the data folder before an import.
+
 **Making an image of a conversation:** right-click a line and pick "Make an image of this conversation". Choose how many lines before and after to include, then copy it or save it as a PNG. Names, the world and date, and the photo taken at the time are left out unless you switch them on. The image is made on your PC and never uploaded.
 
 **Saving a session as a web page:** pick "Save as a web page…" in the "···" menu of a session card. The conversation and the worlds you visited go into one `.html` file; double-click it to open it in your browser, no internet needed. Photos taken at the time are left out unless you tick the box. The page has a search box (click a hit to jump to its place in the full conversation) and a switch for both languages, the original or the translation; click a photo to enlarge it. If you leave names out, avatars show A, B, C instead.

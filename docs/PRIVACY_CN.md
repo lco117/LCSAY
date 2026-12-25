@@ -13,6 +13,9 @@
 | 识别出的文字 + 译文 | 发给你配置的翻译端点；默认是 B 站公开的 `index-translate.bilibili.com` | — | 「翻译服务」页把引擎切成局域网/本机的 OpenAI 兼容端点，文字就只走内网 |
 | 同上（默认引擎连不上、自动换备用时） | 依次尝试 `edge.microsoft.com`、`translate.volcengine.com`（字节跳动火山引擎）、`translate.googleapis.com`、`www.bing.com` 的免密钥公开接口，用哪个就发给哪家 | — | 「翻译服务」页关掉「默认引擎连不上时自动改用备用引擎」（默认开）；手动选这几个引擎时同样发给对应公司 |
 | 同上（选了 DeepL / Google / 微软官方翻译时） | 发给 `api.deepl.com`（免费版 `api-free.deepl.com`）、`translation.googleapis.com` 或 `api.cognitive.microsofttranslator.com`，带你自己的 API Key，受对方条款约束 | — | 换回别的引擎 |
+| 你右键「讲解这句」「看看翻得对不对」的那一句；「每句都把译文翻回来给我看」（默认关）时你说的每一句的译文 | 发给你选的翻译服务，和翻译一样 | 不保存 | 不点就不发；关掉那个开关 |
+| 你点了「总结这场会话」的那一场的文字 | 发给你选的翻译服务。只发文字，不发声音和照片；说话人的名字先换成编号，话里提到的这些名字也一起换（没有记成说话人的名字换不了） | 总结存在 `history.db`，删除会话时一起删 | 不点「开始总结」就不发 |
+| 导出的设置文件 | 不联网 | 存在你选的位置，是明文，含热词、常用语、看板内容和你填的服务地址；不含密钥 | 不导出就没有 |
 | 每句原文与译文 | 不联网 | `%LOCALAPPDATA%\LCSAY\history.jsonl`（明文 JSONL，无上限） | 首页表格只显示本次运行的内容；要真删就删这个文件，或把它设成只读 |
 | 朗读的译文（默认关；默认引擎在本机） | 选 Edge TTS 时发给微软，选 Fish Audio 时发给 Fish Audio | 本机不另存 | 「同声传译」页的「语音引擎」 |
 | 会话历史（每句文字、时间、通道、标记） | 不联网 | `%LOCALAPPDATA%\LCSAY\history\history.db`（SQLite，不加密） | 「会话历史 → 记录设置」关掉「记录会话历史」；已记的可按场删除 |
