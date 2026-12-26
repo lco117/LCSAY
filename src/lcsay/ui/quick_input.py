@@ -1,30 +1,36 @@
-"""热键呼出的悬浮输入条：打一句、回车，焦点还给刚才的游戏。"""
+"""热键呼出的悬浮输入条：打一句、回车，焦点还给刚才的游戏。
+
+只有一行：输入框和一个 ☆。常用语的发、存、删都在 ☆ 里，和首页打字框旁边那个是同一个菜单。
+"""
 
 from __future__ import annotations
 
 import os
 
-from PySide6.QtCore import QEvent, QPoint, QRect, Qt
+from PySide6.QtCore import QEvent, QPoint, QRect, Qt, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication, QKeySequence, QShortcut
 from PySide6.QtWidgets import (
+    QApplication,
     QFrame,
-    QGridLayout,
     QHBoxLayout,
     QLabel,
     QMenu,
-    QPushButton,
+    QToolButton,
     QVBoxLayout,
     QWidget,
 )
 
 from .. import phrases
 from ..i18n import tr
+from . import icons, phrase_menu
 from .context import AppContext
 from .screens import ScreenKeeper
 from .widgets.type_box import TypeLine
 
-WIDTH = 620
+WIDTH = 520
 RAISE_PX = 140              # 离屏幕下沿多高
+MENU_GAP = 6                # ☆ 菜单和输入条之间
+SAVED_MS = 1500             # 存下一句后 ☆ 亮多久
 
 
 def foreground_window() -> int:
@@ -60,87 +66,74 @@ class QuickInput(QWidget):
         outer = QVBoxLayout(self)
         outer.setContentsMargins(0, 0, 0, 0)
         card = QFrame(self)
-        card.setProperty("role", "card")
+        card.setObjectName("QuickBar")
         outer.addWidget(card)
-        layout = QVBoxLayout(card)
-        layout.setContentsMargins(14, 12, 14, 10)
+        row = QHBoxLayout(card)
+        row.setContentsMargins(14, 5, 8, 5)
+        row.setSpacing(8)
+        mark = QLabel(card)
+        mark.setPixmap(icons.icon("pencil", ctx.tokens.dim, 16).pixmap(16, 16))
+        row.addWidget(mark)
         self.line = TypeLine(ctx, card)
-        self.line.setMinimumHeight(36)
+        self.line.setObjectName("QuickEdit")
+        self.line.setToolTip(tr("↑↓ 翻之前打过的 · Esc 关闭"))
         self.line.sent.connect(lambda _t: self.dismiss())
         self.line.dismissed.connect(self.dismiss)
-        layout.addWidget(self.line)
-        self.grid = QGridLayout()
-        self.grid.setSpacing(6)
-        for column in range(3):
-            self.grid.setColumnStretch(column, 1)
-        layout.addLayout(self.grid)
-        self.chips: list[QPushButton] = []
-        row = QHBoxLayout()
-        self.hint = QLabel(tr("回车发送 · Esc 关闭 · ↑↓ 翻之前打过的"), card)
-        self.hint.setProperty("role", "hint")
-        row.addWidget(self.hint)
-        row.addStretch(1)
-        self.keep = QPushButton(tr("☆ 存为常用语"), card)
-        self.keep.setProperty("kind", "ghost")
-        self.keep.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-        self.keep.clicked.connect(self.keep_phrase)
-        row.addWidget(self.keep)
-        layout.addLayout(row)
+        row.addWidget(self.line, 1)
+        self.star = QToolButton(card)
+        self.star.setAutoRaise(True)
+        self.star.setFixedSize(30, 30)
+        self.star.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.star.setFocusPolicy(Qt.FocusPolicy.NoFocus)
+        tip = tr("常用语：存几句常说的话，点一下就翻译发出去")
+        self.star.setToolTip(tip)
+        self.star.setAccessibleName(tip)
+        self.star.clicked.connect(self.open_menu)
+        row.addWidget(self.star)
+        self._glow = QTimer(self)
+        self._glow.setSingleShot(True)
+        self._glow.setInterval(SAVED_MS)
+        self._glow.timeout.connect(lambda: self._show_star(False))
+        self._show_star(False)
         self.setFixedWidth(WIDTH)
         for number in range(1, phrases.LIMIT + 1):
             QShortcut(QKeySequence(f"Alt+{number}"), self,
                       lambda i=number - 1: self.say_phrase(i))
         ScreenKeeper(self)
-        self._fill_phrases()
 
     # ---------- 常用语 ----------
-    def _fill_phrases(self) -> None:
-        for chip in self.chips:
-            self.grid.removeWidget(chip)
-            chip.hide()
-            chip.deleteLater()
-        self.chips = []
-        for index, text in enumerate(phrases.clean(self.ctx.settings.phrases)):
-            short = text if len(text) <= 14 else text[:13] + "…"
-            chip = QPushButton(f"{index + 1}  {short}".replace("&", "&&"), self)
-            chip.setToolTip(tr("Alt+{n} 发送 · 右键删除\n{phrase}", n=index + 1, phrase=text))
-            chip.setFocusPolicy(Qt.FocusPolicy.NoFocus)
-            chip.clicked.connect(lambda _c=False, i=index: self.say_phrase(i))
-            chip.setContextMenuPolicy(Qt.ContextMenuPolicy.CustomContextMenu)
-            chip.customContextMenuRequested.connect(
-                lambda pos, t=text, c=chip: self._phrase_menu(t, c.mapToGlobal(pos)))
-            self.grid.addWidget(chip, index // 3, index % 3)
-            self.chips.append(chip)
-        if self.isVisible():
-            self._place()
+    def _show_star(self, on: bool) -> None:
+        t = self.ctx.tokens
+        self.star.setIcon(icons.icon("star_on" if on else "star", t.warn if on else t.dim, 16))
 
-    def keep_phrase(self) -> bool:
-        """把框里的字（没有就用刚发过的那句）存成常用语。"""
-        text = self.line.text().strip() or (self.ctx.typed[-1] if self.ctx.typed else "")
-        if not text:
-            self.hint.setText(tr("先打一句，再点这里存下来"))
-            return False
-        items, added = phrases.add(self.ctx.settings.phrases, text)
-        if not added:
-            self.hint.setText(tr("已经存过了，或者满 {n} 条了", n=phrases.LIMIT))
-            return False
-        self._store(items)
-        self.hint.setText(tr("已存为常用语"))
-        return True
+    def build_menu(self) -> QMenu:
+        before = len(phrases.clean(self.ctx.settings.phrases))
+        menu = phrase_menu.build(self.ctx, self, self.line.text(), on_sent=self.dismiss)
 
-    def forget_phrase(self, text: str) -> None:
-        self._store(phrases.remove(self.ctx.settings.phrases, text))
+        def picked() -> None:
+            if len(phrases.clean(self.ctx.settings.phrases)) > before:
+                self._show_star(True)           # 存进去了：主窗口多半没开着，在这里亮一下
+                self._glow.start()
 
-    def _store(self, items: list[str]) -> None:
-        self.ctx.settings.phrases = items
-        self.ctx.schedule_save()
-        self._fill_phrases()
+        # 等这一项自己的动作做完再看
+        menu.triggered.connect(lambda _a: QTimer.singleShot(0, self, picked))
+        menu.aboutToHide.connect(lambda: QTimer.singleShot(0, self, self._menu_closed))
+        return menu
 
-    def _phrase_menu(self, text: str, where: QPoint) -> None:
-        menu = QMenu(self)
-        menu.addAction(tr("删除")).triggered.connect(lambda: self.forget_phrase(text))
-        menu.exec(where)
-        menu.deleteLater()
+    def open_menu(self) -> None:
+        """往上弹：输入条在屏幕下方，菜单朝下会盖住它。"""
+        menu = self.build_menu()
+        size = menu.sizeHint()
+        corner = self.mapToGlobal(QPoint(self.width(), 0))
+        menu.popup(QPoint(corner.x() - size.width(), corner.y() - size.height() - MENU_GAP))
+
+    def _menu_closed(self) -> None:
+        if not self.isVisible() or QApplication.activePopupWidget() is not None:
+            return
+        if self.isActiveWindow():
+            self.line.setFocus()
+        else:
+            self.hide()                         # 开着菜单时点了别的窗口
 
     def say_phrase(self, index: int) -> None:
         items = phrases.clean(self.ctx.settings.phrases)
@@ -169,8 +162,6 @@ class QuickInput(QWidget):
         front = foreground_window()
         if front != mine:
             self._previous = front
-        self.hint.setText(tr("回车发送 · Esc 关闭 · ↑↓ 翻之前打过的"))
-        self._fill_phrases()
         self._place()
         self.show()
         self.raise_()
@@ -189,5 +180,6 @@ class QuickInput(QWidget):
 
     def changeEvent(self, event: QEvent) -> None:
         super().changeEvent(event)
-        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow():
+        if event.type() == QEvent.Type.ActivationChange and not self.isActiveWindow() \
+                and QApplication.activePopupWidget() is None:
             self.hide()                         # 打到一半点别处：字留着，下次还在

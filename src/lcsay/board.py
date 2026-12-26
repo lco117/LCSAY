@@ -48,7 +48,7 @@ VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
               ("year", "年"), ("month", "月"), ("day", "日"), ("weekday", "星期"),
               ("hour", "时（24 小时制）"), ("time12", "时间（12 小时制）"),
               ("minute", "分"), ("second", "秒"), ("afk", "挂机时长"),
-              ("uptime", "在线时长"), ("countdown:20m", "倒计时（倒数几分钟）"),
+              ("uptime", "在线时长"), ("countdown:20m", "倒计时（倒数一段时间）"),
               ("countdown:23:00", "倒计时（到几点）"))),
     ("音乐", (("song", "歌名"), ("artist", "歌手"), ("album", "专辑"), ("album_artist", "专辑歌手"),
               ("song_time", "播放时间"), ("song_total", "歌曲总长"), ("song_left", "剩余时间"),
@@ -65,7 +65,12 @@ KEYS = frozenset(key.partition(":")[0] for _group, items in VARIABLES for key, _
 
 _TOKEN = re.compile(r"\{([a-z_]+)(?::([^{}]*))?\}")
 _CLOCK = re.compile(r"^([01]?\d|2[0-3])[:：]([0-5]\d)$")
-_MINUTES = re.compile(r"^(\d{1,4})\s*(?:m|min|分|分钟)?$", re.IGNORECASE)
+#: 倒数一段时间：`1d2h30m15s`，几个单位随便叠，从大到小写；只写数字算分钟
+_SPAN = re.compile(r"^(?:(\d{1,4})\s*(?:days?|d|天|日))?\s*"
+                   r"(?:(\d{1,4})\s*(?:hours?|hrs?|h|小时|时))?\s*"
+                   r"(?:(\d{1,4})\s*(?:minutes?|mins?|m|分钟|分))?\s*"
+                   r"(?:(\d{1,5})\s*(?:seconds?|secs?|s|秒钟|秒))?$", re.IGNORECASE)
+_PLAIN = re.compile(r"^\d{1,4}$")
 #: 数到几点的倒计时，到点后先停在 0:00 这么久，再开始数明天的
 CLOCK_HOLD_S = 600
 
@@ -84,26 +89,40 @@ def bar(ratio: float, style: str) -> str:
     return full * count + empty * (BAR_WIDTH - count)
 
 
-def countdown_minutes(target: str) -> int | None:
-    """`20m`、`20`、`20分钟` 是倒数多少分钟；不是这种写法返回 None。"""
-    match = _MINUTES.match(target.strip())
-    return int(match[1]) or None if match else None
+def countdown_seconds(target: str) -> int | None:
+    """`20m55s`、`1d`、`2小时30分`、`20`（分钟）是倒数多少秒；不是这种写法或是 0 返回 None。"""
+    target = target.strip()
+    if _PLAIN.match(target):
+        return int(target) * 60 or None
+    match = _SPAN.match(target)
+    if match is None:
+        return None
+    days, hours, minutes, seconds = (int(part or 0) for part in match.groups())
+    return ((days * 24 + hours) * 60 + minutes) * 60 + seconds or None
+
+
+def _left(seconds: float) -> str:
+    """倒计时显示的样子：满一天的前面写天数（`1d 02:03:04`）。"""
+    days, rest = divmod(max(0, int(seconds)), 86400)
+    if not days:
+        return duration(rest)
+    return f"{days}d {rest // 3600:02d}:{rest // 60 % 60:02d}:{rest % 60:02d}"
 
 
 def timers(texts: Iterable[str]) -> set[str]:
-    """这些字里用到的「倒数几分钟」各是怎么写的（`20m`）。"""
+    """这些字里用到的「倒数一段时间」各是怎么写的（`20m`）。"""
     return {match[2] for text in texts for match in _TOKEN.finditer(text)
-            if match[1] == "countdown" and countdown_minutes(match[2] or "")}
+            if match[1] == "countdown" and countdown_seconds(match[2] or "")}
 
 
 def countdown(target: str, now: float, passed: float = 0.0) -> str | None:
-    """还剩多久：`HH:MM` 数到那个钟点，`20m` 从开始那刻数 20 分钟（passed = 已经过了几秒）。
+    """还剩多久：`HH:MM` 数到那个钟点，`1h20m` 这种从开始那刻数起（passed = 已经过了几秒）。
 
     写法不对返回 None。数完停在 0:00；数到钟点的停 10 分钟后改数明天的。
     """
-    minutes = countdown_minutes(target)
-    if minutes is not None:
-        return duration(math.ceil(minutes * 60 - passed))
+    total = countdown_seconds(target)
+    if total is not None:
+        return _left(math.ceil(total - passed))
     match = _CLOCK.match(target.strip())
     if match is None:
         return None
@@ -143,7 +162,7 @@ def render(lines: list[str], values: Mapping[str, object], bar_style: str = "blo
         if key == "line":
             return DIVIDERS.get(divider, DIVIDERS["line"])
         if key == "countdown":
-            running = values.get(match[0][1:-1])         # 正在倒数的分钟数由界面那边记着
+            running = values.get(match[0][1:-1])         # 正在倒数的由界面那边记着
             return str(running) if running else countdown(argument or "", now) or MISSING
         if key not in KEYS and key not in values:        # 插件加的变量只在装了插件时才有
             return match[0]

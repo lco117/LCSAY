@@ -37,7 +37,17 @@ def test_countdown_in_minutes_runs_from_when_the_board_starts():
     assert board.countdown("90", 0, 60) == "1:29:00"
     assert board.countdown("20m", 0, 5000) == "0:00"
     assert board.countdown("0m", 0) is None
-    assert board.timers(["{countdown:20m} {time}", "{countdown:23:00}"]) == {"20m"}
+    assert board.countdown("20m55s", 0) == board.countdown("20分55秒", 0) == "20:55"
+    assert board.countdown("45S", 0, 5) == "0:40"
+    assert board.countdown("1h", 0) == board.countdown("1小时", 0) == "1:00:00"
+    assert board.countdown("90m", 0) == board.countdown("1h 30m", 0) == "1:30:00"
+    assert board.countdown("1d", 0) == "1d 00:00:00"
+    assert board.countdown("1d", 0, 1) == "23:59:59"
+    assert board.countdown("2d3h4m5s", 0) == board.countdown("2天3小时4分钟5秒", 0) == "2d 03:04:05"
+    for junk in ("", "m", "s20", "20s5m", "1h1h", "0d0s", "5x"):
+        assert board.countdown(junk, 0) is None
+    assert board.timers(["{countdown:20m} {time}", "{countdown:23:00}", "{countdown:1d2h}"]) == {
+        "20m", "1d2h"}
     assert board.render(["剩 {countdown:20m}"], {"countdown:20m": "3:07"}) == "剩 3:07"
 
 

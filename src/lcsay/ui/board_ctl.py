@@ -59,7 +59,7 @@ class BoardController(QObject):
 
     # ---------- 值 ----------
     def _countdowns(self, now: float) -> dict[str, object]:
-        """倒数几分钟的那些还剩多久：第一次出现时开始数，看板关掉、换一套或改了分钟数就重数。"""
+        """倒数一段时间的那些还剩多久：第一次出现时开始数，看板关掉、换一套或改了时间就重数。"""
         s = self.ctx.settings
         wanted = {("", key) for key in board.timers([s.bubble_template])}
         item = self.current if s.board_enabled else None
@@ -67,7 +67,7 @@ class BoardController(QObject):
             wanted |= {(item["id"], key)
                        for key in board.timers(line for page in item["pages"] for line in page)}
         self._timers = {key: self._timers.get(key, now) for key in wanted}
-        # 看板的排在后面：气泡模板和看板写了同样的分钟数时，以看板为准
+        # 看板的排在后面：气泡模板和看板写了同样的时间时，以看板为准
         return {"countdown:" + key: board.countdown(key, 0.0, now - start)
                 for (_owner, key), start in sorted(self._timers.items())}
 

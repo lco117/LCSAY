@@ -120,7 +120,7 @@ write line by line below it and drag to reorder.
   music now playing (title, artist, position, progress bar), PC status (CPU model and load, memory, GPU load and model, GPU temperature),
   VRChat / LCSAY (world name, players, both languages, sentences today) and a divider line.
   Date and time can be used in parts (year, month, day, hour, minute, second, weekday, 12-hour clock). With a [plugin](#plugins) that adds board variables, the insert menu gets a "Plugins" submenu.
-  There are two countdowns: `{countdown:20m}` counts 20 minutes from the moment the board is turned on (change the number as you like; turn the board off and on to restart), and `{countdown:23:00}` counts down to 11 pm.
+  There are two countdowns: `{countdown:20m}` counts 20 minutes from the moment the board is turned on (turn the board off and on, or reopen the app, to restart). Use any time you like with `s`, `m`, `h` and `d`, alone or combined: `45s`, `20m55s`, `1h30m`, `1d`, and `{countdown:23:00}` counts down to 11 pm.
   When the player reports no position (NetEase Cloud Music, for example), the app estimates the elapsed time and looks up the song length on NetEase to draw the bar; on single-track repeat it starts counting again (it cannot see you dragging the player's bar, so it is an estimate).
 - **Character and line warnings**: the counter shows the real length; past 144 it says how much is over, and the excess is not sent. VRChat shows at most 9 lines, and word wrap counts, so from about 7 lines the page shows "about N/9 lines"; lines beyond 9 are not displayed (the line count is an estimate, the game font is not monospaced).
 - **Translate this line**: the button at the end of a line lets you pick a language and puts the translation on the next line; variables like `{time}` are kept as they are.
@@ -439,8 +439,8 @@ Enter translates the text into the chat bubble, reads it aloud and records it li
 The bar closes itself and returns focus to the game; `↑` `↓` bring back earlier entries.
 Exclusive full-screen games cover the bar; use borderless window mode.
 
-"☆ Save as phrase" keeps up to 9 lines; click one or press `Alt+number` to send, right-click to delete.
-The ☆ next to the text box on the home page sends, saves and deletes phrases too, and offers a few ready-made ones. In VR,
+The ☆ at the right end of both boxes opens your phrases: send, save (up to 9) or delete them, or pick a ready-made one.
+In the input bar, `Alt+number` sends one directly. In VR,
 open the LCSAY window and click it there. The first three can be bound to VR controller shortcuts ("VR headset" page, action
 "Send phrase 1"): reach for your ear to send "Sorry, I didn't catch that", for example. You can also right-click something
 you said (home page or session history) and pick "Save as phrase"; `Ctrl+K` finds every phrase.

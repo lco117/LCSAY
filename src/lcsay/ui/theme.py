@@ -388,6 +388,13 @@ QFrame#SearchPopup QListWidget::item:selected {{ background: {t.accent_soft}; co
 QFrame#Finder {{ background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px; }}
 QFrame#Finder QLabel {{ background: transparent; }}
 QLineEdit#FinderEdit {{ font-size: 15px; padding: 7px 12px; border-radius: 10px; }}
+QFrame#QuickBar {{
+    background: {t.surface}; border: 1px solid {t.border}; border-radius: 14px;
+}}
+QFrame#QuickBar QLabel {{ background: transparent; }}
+QLineEdit#QuickEdit, QLineEdit#QuickEdit:focus {{
+    background: transparent; border: 0; padding: 4px 0; font-size: 15px;
+}}
 QListWidget#FinderList {{ background: transparent; border: 0; outline: 0; }}
 QSpinBox::up-button, QSpinBox::down-button,
 QDoubleSpinBox::up-button, QDoubleSpinBox::down-button {{ width: 0; border: 0; }}

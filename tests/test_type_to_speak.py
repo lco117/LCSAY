@@ -118,6 +118,8 @@ def test_phrases_are_kept_short_and_unique():
 
 def test_quick_input_saves_and_sends_phrases(qtbot, tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
+    from lcsay import phrases
+    from lcsay.i18n import tr
     from lcsay.ui import quick_input
     from lcsay.ui.context import AppContext
 
@@ -129,16 +131,29 @@ def test_quick_input_saves_and_sends_phrases(qtbot, tmp_path, monkeypatch):
                                 "set_typing": lambda self, on: None})()
     box = quick_input.QuickInput(ctx)
     qtbot.addWidget(box)
-    assert box.keep_phrase() is False and box.chips == []
+    box.popup()
+
+    def pick(words):
+        menu = box.build_menu()
+        next(a for a in menu.actions() if words in a.text()).trigger()
+
     box.line.setText("等我一下")
-    assert box.keep_phrase() and ctx.settings.phrases == ["等我一下"]
+    pick(tr("把框里的字存为常用语"))
+    assert ctx.settings.phrases == ["等我一下"] and box.isVisible()
+    qtbot.waitUntil(box._glow.isActive, timeout=2000)          # ☆ 亮一下，说明存进去了
     box.line.setText("打到一半")
-    box.chips[0].click()
-    assert said == ["等我一下"] and box.line.text() == "打到一半"
+    pick("等我一下\tAlt+1")
+    assert said == ["等我一下"] and box.line.text() == "打到一半" and not box.isVisible()
     box.say_phrase(5)                                   # 没有第 6 条：什么都不发
     assert said == ["等我一下"]
-    box.forget_phrase("等我一下")
-    assert ctx.settings.phrases == [] and box.chips == []
+    ctx.typed.append("刚发的")                          # 框空着：可以存刚发过的那句
+    box.line.clear()
+    pick("刚发的")
+    assert ctx.settings.phrases == ["等我一下", "刚发的"]
+    ctx.settings.phrases = [str(i) for i in range(phrases.LIMIT)]
+    box.line.setText("再来一句")
+    full = tr("已经存满 {n} 条，删一条才能再存", n=phrases.LIMIT)
+    assert not next(a for a in box.build_menu().actions() if a.text() == full).isEnabled()
     assert Settings.from_dict({"phrases": ["x"]}).phrases == ["x"]
 
 

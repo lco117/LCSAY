@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable
 from functools import partial
 
 from PySide6.QtWidgets import QMenu, QWidget
@@ -69,18 +70,29 @@ def forget(ctx: AppContext, text: str) -> None:
     _store(ctx, phrases.remove(ctx.settings.phrases, text))
 
 
-def build(ctx: AppContext, parent: QWidget, draft: str = "") -> QMenu:
-    """`draft` 是打字框里正打着的字：可以直接存下来。"""
+def build(ctx: AppContext, parent: QWidget, draft: str = "",
+          on_sent: Callable[[], object] | None = None) -> QMenu:
+    """`draft` 是打字框里正打着的字：可以直接存下来，框空着就换成刚发过的那句。
+
+    `on_sent` 给悬浮输入条用：发出去了就收起来；那里 Alt+数字 管用，键位写在右边。
+    """
     menu = QMenu(parent)
     saved = phrases.clean(ctx.settings.phrases)
     for number, text in enumerate(saved, 1):
-        action = menu.addAction(f"{number}  {short(text)}")
-        action.triggered.connect(partial(_said, ctx, text))
+        key = f"\tAlt+{number}" if on_sent is not None else ""
+        action = menu.addAction(f"{number}  {short(text)}{key}")
+        action.triggered.connect(partial(_said, ctx, text, on_sent))
     if saved:
         menu.addSeparator()
     draft = draft.strip()
-    if draft and draft not in saved:
+    last = ctx.typed[-1].strip() if ctx.typed and not draft else ""
+    if len(saved) >= phrases.LIMIT:
+        menu.addAction(tr("已经存满 {n} 条，删一条才能再存", n=phrases.LIMIT)).setEnabled(False)
+    elif draft and draft not in saved:
         menu.addAction(tr("把框里的字存为常用语")).triggered.connect(partial(_kept, ctx, draft))
+    elif last and last not in saved:
+        menu.addAction(tr("把刚发的存为常用语：{phrase}", phrase=short(last, 14))
+                       ).triggered.connect(partial(_kept, ctx, last))
     fresh = [text for text in map(tr, SUGGESTED) if text not in saved]
     if fresh and len(saved) < phrases.LIMIT:
         # 一条都没存时直接摊开，省得点两层
@@ -97,8 +109,10 @@ def build(ctx: AppContext, parent: QWidget, draft: str = "") -> QMenu:
     return menu
 
 
-def _said(ctx: AppContext, text: str, _checked: bool = False) -> None:
-    say(ctx, text)
+def _said(ctx: AppContext, text: str, on_sent: Callable[[], object] | None,
+          _checked: bool = False) -> None:
+    if say(ctx, text) and on_sent is not None:
+        on_sent()
 
 
 def _kept(ctx: AppContext, text: str, _checked: bool = False) -> None:
