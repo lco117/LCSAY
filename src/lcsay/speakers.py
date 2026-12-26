@@ -525,6 +525,8 @@ class SpeakerBook:
                 moves.lines.append((row["id"], row["person"], owner, row["how"], row["score"]))
                 self.store.update_line(row["id"], person=owner, how="auto",
                                        score=proofs.likeness(owner, vec))
+        if moves.lines:                         # 换了人的句子不能再拿来证明原来那个人的声音
+            proofs = self._proofs()
         for row in self.store.prints():
             vec = unpack_vec(row["vec"])
             if row["source"] != "auto" or row["person"] not in named or vec is None:
