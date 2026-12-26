@@ -409,10 +409,10 @@ class SpeakerMixin(EngineBase):
         if (not self.settings().speaker_split_voices or len(audio) < SPLIT_MIN_S * TARGET_SR
                 or not speaker_models.segmentation_installed()):
             return []
-        self._crowd = self._overlap.check(audio)
+        mixed, self._crowd = self._overlap.check(audio)
         stereo = self._stereo.stereo_of(audio)
         voices = split_voices(stereo) if stereo is not None else []
-        return voices if self._crowd or clearly_two(voices) else []
+        return voices if mixed or clearly_two(voices) else []
 
     def _take_spatial(self, pan: float | None = None,
                       end: int | None = None) -> SpatialInfo | None:

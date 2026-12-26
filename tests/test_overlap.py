@@ -30,6 +30,49 @@ def test_what_counts_as_several_people(parts, expected):
     assert overlap.crowded(_frames(*parts)) is expected
 
 
+@pytest.mark.parametrize(("parts", "expected"), [
+    ([(1, 4.0), (5, 0.5), (1, 1.0)], True),         # 说着说着，旁边「哦哦」了一声
+    ([(1, 4.0), (0, 0.2), (2, 0.9)], True),         # 说完了，另一个人才「啊啊」
+    ([(1, 4.0), (2, 2.0)], False),                  # 接上了一句正经话
+    ([(1, 1.5), (2, 1.0)], False),                  # 两个人差不多长
+    ([(1, 6.0), (4, 0.7), (1, 1.0), (5, 0.7)], False),      # 零碎加起来也不短了
+])
+def test_uh_huh_on_the_side_is_not_a_second_speaker(parts, expected):
+    assert overlap.only_aside(_frames(*parts)) is expected
+
+
+def test_check_tells_a_voice_on_the_side_from_a_crowd(monkeypatch):
+    frames = [_frames((1, 4.0), (0, 0.2), (2, 0.9)), _frames((1, 3.0), (2, 3.0))]
+    monkeypatch.setattr(overlap, "segment_classes", lambda _s, _part: (frames[now[0]], None))
+    watch, now = overlap.OverlapWatch(lambda *_: None), [0]
+    watch._session = object()
+    assert watch.check(np.zeros(16000, np.float32)) == (True, False)
+    now[0] = 1
+    assert watch.check(np.zeros(16000, np.float32)) == (True, True)
+
+
+def test_the_voice_is_taken_from_the_speakers_own_part(monkeypatch):
+    from lcsay import voiceprint
+
+    models = voiceprint.VoiceModels.__new__(voiceprint.VoiceModels)
+    models._last, models.window_min = None, 0.0
+    monkeypatch.setattr(models, "voiced", lambda x: x, raising=False)
+    monkeypatch.setattr(models, "embed", lambda x: np.array([x.mean(), 0.0]), raising=False)
+    classes = _frames((1, 4.0), (0, 0.2), (2, 1.1))
+    at = np.arange(len(classes)) * overlap.SEG_STEP
+    x = np.zeros(at[-1] + 200, np.float32)
+    for pos, who in zip(at, classes, strict=True):
+        x[max(0, pos - 135):pos + 136] = {1: 1.0, 2: 9.0}.get(int(who), 0.0)
+    monkeypatch.setattr(models, "_classes", lambda _part: (classes, at), raising=False)
+    got = models.analyse(x)
+    assert got.status == "" and got.aside
+    assert got.vec is not None and got.vec[0] == pytest.approx(1.0, abs=0.02)   # 没混进另一个人的
+    classes[classes == 0] = 2
+    classes[len(classes) // 2:] = 2                 # 两个人各说一半：还是多人
+    models._last = None
+    assert models.analyse(x).status == voiceprint.STATUS_MULTI
+
+
 def _watch(monkeypatch, verdict):
     monkeypatch.setattr(speaker_models, "segmentation_installed", lambda: True)
     got: list = []
@@ -45,7 +88,7 @@ def _watch(monkeypatch, verdict):
 
 
 def test_marks_the_line(monkeypatch):
-    watch, got, seen = _watch(monkeypatch, lambda audio: len(audio) > 10)
+    watch, got, seen = _watch(monkeypatch, lambda audio: (True, len(audio) > 10))
     watch.submit(np.zeros(5, np.float32), "一个人", 1)
     watch.submit(np.zeros(50, np.float32), "两个人", 2)
     assert seen.wait(3)

@@ -35,6 +35,14 @@ RUN_PAD = 800
 
 STATUS_SHORT, STATUS_MULTI = "short", "multi"
 
+#: 别人说话时在旁边应一两声（「哦哦」「啊啊」、笑一下）：一共不到这么久，说话的人至少是他的几倍
+ASIDE_MAX_S, ASIDE_TIMES = 1.2, 2.5
+
+
+def is_aside(main: float, other: float) -> bool:
+    """一个人说了 `main` 秒，另一个人 `other` 秒：后面这个只是应了一两声。"""
+    return main > 0 and other <= ASIDE_MAX_S and main >= ASIDE_TIMES * other
+
 
 def _mel_bank(n_mels: int = 80, n_fft: int = 512, low: float = 20.0,
               high: float = 8000.0) -> np.ndarray:
@@ -69,6 +77,8 @@ class Analysis:
     seconds: float                    # 人声时长
     status: str                       # "" 可以认人 | short | multi
     vec: np.ndarray | None = None
+    #: 旁边有人应了一两声：声纹取自说话那个人单独说的部分，只用来匹配
+    aside: bool = False
 
 
 @dataclass
@@ -195,6 +205,18 @@ class VoiceModels:
             other += int((cls != main + 1).sum())
         return (over / total, other / total) if total else (0.0, 0.0)
 
+    def main_only(self, x: np.ndarray) -> np.ndarray | None:
+        """一个人在说、别人只应了一两声：留下说话那个人单独说的部分。不是这样返回 None。"""
+        mask, main_s, other_s = np.zeros(len(x), dtype=bool), 0.0, 0.0
+        for index, (cls, at) in enumerate(self._parts(x)):
+            active = [np.isin(cls, s) for s in ((1, 4, 5), (2, 4, 6), (3, 5, 6))]
+            main = int(np.argmax([frames.sum() for frames in active]))
+            main_s += float(active[main].sum()) * SEG_STEP / RATE
+            other_s += float(((cls > 0) & (cls != main + 1)).sum()) * SEG_STEP / RATE
+            for pos in at[cls == main + 1] + index * SEG_WINDOW:
+                mask[max(0, pos - SEG_STEP // 2):pos + SEG_STEP // 2 + 1] = True
+        return x[mask] if mask.any() and is_aside(main_s, other_s) else None
+
     def consistent(self, voice: np.ndarray) -> bool:
         """3 秒以上的人声：相隔 1.5 秒的两个窗口声纹差太多，说明中途换了人。"""
         window, hop = int(1.5 * RATE), int(0.75 * RATE)
@@ -212,9 +234,17 @@ class VoiceModels:
             vec = self.embed(voice) if loose and seconds >= MIN_LOOSE_S else None
             return Analysis(seconds, STATUS_SHORT, vec)
         overlap, other = self.crowding(x)
-        if overlap > OVERLAP_MAX or other > OTHER_MAX or not self.consistent(voice):
+        crowded = overlap > OVERLAP_MAX or other > OTHER_MAX
+        if not crowded and self.consistent(voice):
+            return Analysis(seconds, "", self.embed(voice))
+        alone = self.main_only(x) if crowded else None
+        voice = self.voiced(alone) if alone is not None else voice[:0]
+        seconds_alone = len(voice) / RATE
+        if seconds_alone < MIN_LOOSE_S or not self.consistent(voice):
             return Analysis(seconds, STATUS_MULTI)
-        return Analysis(seconds, "", self.embed(voice))
+        if seconds_alone < MIN_LINE_S:
+            return Analysis(seconds, STATUS_SHORT, self.embed(voice) if loose else None, aside=True)
+        return Analysis(seconds, "", self.embed(voice), aside=True)
 
     def piece(self, x: np.ndarray, loose: bool = False) -> tuple[float, np.ndarray | None]:
         """一个单人段：(人声时长, 声纹或 None)。"""

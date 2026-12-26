@@ -9,7 +9,7 @@ import pytest
 
 from lcsay.audio import StreamResampler
 from lcsay.audio_loop import chunk_stream, downmix
-from lcsay.stream_asr import RollingConfig, RollingStreamASR
+from lcsay.stream_asr import RollingConfig, RollingStreamASR, only_sounds
 from lcsay.voice_split import StereoTap, Voice, clearly_two, split_voices
 
 RATE = 16000
@@ -145,3 +145,12 @@ def test_one_sentence_cut_in_half_or_going_in_circles_stays_one_line():
 def test_one_channel_copied_to_both_ears_is_never_split(gains):
     sound = np.random.default_rng(0).normal(0, 0.1, 16000 * 5)
     assert split_voices(np.stack([sound * gain for gain in gains], axis=1).astype(np.float32)) == []
+
+
+def test_uh_huh_from_the_other_side_is_left_out():
+    whole = "今天天气很好我们出去玩吧啊啊"
+    voices = _voices()
+    for sound in ("哦哦啊啊", "Uh-huh, ohh.", "ははは"):
+        texts = {0.9: whole, 0.2: sound, 0.1: "今天天气很好我们出去玩吧"}
+        assert _rolling(texts, voices) == [("今天天气很好我们出去玩吧", 0.4, False)]
+    assert not any(map(only_sounds, ("啊，对", "He", "好", "", "8", "oh no", "はい")))

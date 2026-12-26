@@ -87,6 +87,13 @@ SPLIT_MIN_NEW = 4.0
 SPLIT_MAX_SHARED = 0.35
 #: 每边不重复的三字组合至少占这么多（少了就是在绕圈重复）
 SPLIT_MIN_VARIED = 0.75
+#: 分开后有一边只是应声：说话的那边认出的内容至少有混着认时的这么多，才敢只留他那边
+SPLIT_KEEP = 0.8
+#: 应声用的字和写法（整段全是这些才算，「啊，对」不算）
+SOUND_CHARS = frozenset("哦噢喔嗷啊呀嗯唔呃额诶欸哎唉哈呵嘿嘻哼哇呜哟嚯"
+                        "うんあおえへはふわぁぉぇっーウンアオエヘハフワァォェッ아어오음와하흠우ㅋㅎ")
+SOUND_RUNS = (r"u+h+|u+m+|m{2,}|h+m+|m+h+m+|a+h+|a{2,}|o+h+|o{2,}|e+h+|h+u+h+|(?:ha)+h*"
+              r"|(?:he){2,}h*|w+o+w+|w+o+a+h*|a+w+|u+g+h+")
 
 
 def longest_common_prefix(a: str, b: str) -> str:
@@ -112,6 +119,13 @@ def shared_tail(before: str, text: str) -> str:
         if len(same) > size and weight_of(letters_of(same)) >= SHARED_MIN_WEIGHT:
             best, size = before[start:], len(same)
     return best
+
+
+def only_sounds(text: str) -> bool:
+    """只是「哦哦」「啊啊」、uh-huh、哈哈这类应声，没说出话来。"""
+    words = re.findall(r"[a-z]+|[^\W_a-z]", text.casefold())
+    return bool(words) and all(word in SOUND_CHARS or re.fullmatch(SOUND_RUNS, word)
+                               for word in words)
 
 
 def weight_of(run: str) -> float:
@@ -768,7 +782,14 @@ class RollingStreamASR:
             return []
         parts = [(self._transcribe(voice.audio, final=True) or "", voice) for voice in voices]
         letters = [letters_of(part) for part, _voice in parts]
-        if len(parts) < 2 or min(map(weight_of, letters)) < SPLIT_MIN_WEIGHT:
+        if len(parts) < 2:
+            return []
+        spoken, whole = [item for item in parts if not only_sounds(item[0])], letters_of(text)
+        if (len(spoken) == 1
+                and weight_of(letters_of(spoken[0][0])) >= SPLIT_KEEP * weight_of(whole)):
+            # 另一边只应了几声「哦哦」「啊啊」：不显示，留下说话的那个人
+            return [(part, voice.audio, voice.pan) for part, voice in spoken]
+        if min(map(weight_of, letters)) < SPLIT_MIN_WEIGHT:
             return []
         short, long = sorted(letters, key=weight_of)
         if shared_weight(short, long) > SPLIT_MAX_SHARED * weight_of(short):

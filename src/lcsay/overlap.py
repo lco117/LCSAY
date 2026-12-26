@@ -14,7 +14,14 @@ from collections.abc import Callable
 import numpy as np
 
 from . import speaker_models
-from .voiceprint import RATE, SEG_STEP, SEG_WINDOW, segment_classes, segmentation_session
+from .voiceprint import (
+    RATE,
+    SEG_STEP,
+    SEG_WINDOW,
+    is_aside,
+    segment_classes,
+    segmentation_session,
+)
 
 log = logging.getLogger("overlap")
 
@@ -40,6 +47,13 @@ def crowded(classes: np.ndarray) -> bool:
         return True
     alone = sorted(_longest_s(classes == who) for who in (1, 2, 3))
     return alone[1] >= MIN_OTHER_S
+
+
+def only_aside(classes: np.ndarray) -> bool:
+    """一个人在说，别人只在旁边应了一两声（「哦哦」「啊啊」）：还是算一个人的话。"""
+    said = sorted(float(np.isin(classes, who).sum()) * SEG_STEP / RATE
+                  for who in ((1, 4, 5), (2, 4, 6), (3, 5, 6)))
+    return is_aside(said[2], said[0] + said[1])
 
 
 class OverlapWatch:
@@ -73,18 +87,21 @@ class OverlapWatch:
         while (job := self._jobs.get()) is not None:
             try:
                 audio, src, line = job
-                if self.check(audio):
+                if self.check(audio)[1]:
                     self._emit("speaker_overlap", {"src": src, "line": line})
             except Exception as exc:  # noqa: BLE001 - 标不出来不能影响出字
                 log.warning("判断是否多人说话失败，本次不再标：%s", exc)
                 self._broken = True
                 return
 
-    def check(self, audio: np.ndarray) -> bool:
+    def check(self, audio: np.ndarray) -> tuple[bool, bool]:
+        """（有没有别人的声音, 算不算几个人在说）：旁边只应了一两声的，前面是真、后面是假。"""
         if self._session is None:
             self._session = segmentation_session(speaker_models.segmentation_path())
-        return any(crowded(segment_classes(self._session, audio[at:at + SEG_WINDOW])[0])
-                   for at in range(0, len(audio), SEG_WINDOW))
+        mixed = [classes for at in range(0, len(audio), SEG_WINDOW)
+                 if crowded(classes := segment_classes(self._session,
+                                                       audio[at:at + SEG_WINDOW])[0])]
+        return bool(mixed), not all(map(only_aside, mixed))
 
     def close(self) -> None:
         thread, self._thread = self._thread, None
