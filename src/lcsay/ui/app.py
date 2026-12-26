@@ -54,9 +54,9 @@ FADE_MS = 200
 #: QApplication 之后：那时字体库已经在后台填着，导入跟它同时进行
 #: （`gpulib` 会带进 urllib，也是因此没放在文件顶上）
 UI_MODULES = (
-    "..engine", "..telemetry", ".context", ".controllers", ".hold", ".main_window",
-    ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup", ".subtitle", ".theme",
-    ".tray", ".updates",
+    "..engine", "..telemetry", ".context", ".controllers", ".dictation_window", ".hold",
+    ".main_window", ".ocr_flow", ".overlay_bar", ".pet.controller", ".pins", ".startup",
+    ".subtitle", ".theme", ".tray", ".updates",
 )
 
 
@@ -137,6 +137,7 @@ class LcsayQtApp:
         from .board_ctl import BoardController
         from .context import AppContext
         from .controllers import ensure_controllers
+        from .dictation_window import DictationController
         from .hold import HoldToTalk
         from .main_window import MainWindow
         from .ocr_flow import OcrController
@@ -195,6 +196,8 @@ class LcsayQtApp:
         boot.mark("主窗口")
         breathe()
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
+        self.dictation = DictationController(self.ctx, parent=self.ctx)
+        self.dictation.more_requested.connect(self.show_dictation_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.subtitle = SubtitleController(self.ctx, parent=self.ctx)
         self.subtitle.settings_requested.connect(self.show_speaker_settings)
@@ -281,6 +284,11 @@ class LcsayQtApp:
         self.show_window()
         self.window.show_page_key("output/overlay")
 
+    def show_dictation_settings(self) -> None:
+        """语音输入小窗的「更多设置…」。"""
+        self.show_window()
+        self.window.show_page_key("output/dictation")
+
     def _after_save(self) -> None:
         """每次落盘后：日志级别生效，热词表热更新给已加载的会话。"""
         if not self.verbose:
@@ -335,6 +343,8 @@ class LcsayQtApp:
             self.engine.tts.stop_speaking()
         elif name == "tts_toggle":
             self._toggle_tts()
+        elif name == "dictation_window":
+            self.dictation.set_open(not self.ctx.settings.dictation_window)
         elif name == "tts_no_voice":
             self.ctx.flash(tr("系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）"))
         elif name == "tts_fallback":
@@ -551,6 +561,7 @@ class LcsayQtApp:
             self.ctx.local_api.sync()                # 默认关：关着时什么都不开
         if self.ctx.pet is not None:
             self.ctx.pet.sync()
+        self.dictation.sync()                        # 上次开着就接着开
         from .controllers import ensure_vr
 
         vr = ensure_vr(self.ctx)
@@ -595,6 +606,7 @@ class LcsayQtApp:
         if self.ctx.vr is not None:
             self.ctx.vr.close()
         self.overlay.close()
+        self.dictation.close()
         self.speaker_pin.close()
         self.subtitle.close()
         self.ocr.close()

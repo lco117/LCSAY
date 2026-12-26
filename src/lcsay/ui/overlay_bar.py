@@ -459,12 +459,18 @@ class OverlayDriver(QObject):
                               on_disable=self._disable, parent=self)
         self._closed = False
         s = ctx.settings
-        self.bar.configure_history(s.overlay_enabled and s.overlay_history,
+        self.bar.configure_history(self.wanted and s.overlay_history,
                                    s.overlay_history_count, s.overlay_history_s)
         ctx.bridge.state.connect(self.on_state)
         ctx.bridge.engine_event.connect(self._on_event)
         ctx.theme_changed.connect(self._on_theme)
         ctx.saved.connect(self.apply_style)
+
+    @property
+    def wanted(self) -> bool:
+        """语音输入小窗开着时让给它：同样的字不显示两份。"""
+        s = self.ctx.settings
+        return bool(s.overlay_enabled and not s.dictation_window)
 
     def _on_theme(self, _tokens: Tokens) -> None:
         self.apply_style()
@@ -479,9 +485,9 @@ class OverlayDriver(QObject):
         s = self.ctx.settings
         self.bar.configure_style(tokens=self._tokens(), size=s.overlay_size,
                                  opacity=s.overlay_opacity, gap=s.overlay_gap)
-        self.bar.configure_history(s.overlay_enabled and s.overlay_history,
+        self.bar.configure_history(self.wanted and s.overlay_history,
                                    s.overlay_history_count, s.overlay_history_s)
-        if not s.overlay_enabled:
+        if not self.wanted:
             self.bar.hide()
 
     def _disable(self) -> None:
@@ -494,17 +500,17 @@ class OverlayDriver(QObject):
     def _on_event(self, name: str, payload: object) -> None:
         if self._closed:
             return
-        if name == "caption" and self.ctx.settings.overlay_enabled:
+        if name == "caption" and self.wanted:
             data = payload if isinstance(payload, dict) else {}
             stable, tentative = str(data.get("stable") or ""), str(data.get("tentative") or "")
             fresh = self.autohide.heard(stable + tentative, bool(data.get("final")))
             if fresh or self.bar.visible:       # 已经收起来了：同一句又认了一遍，别再冒出来
                 self.bar.set_caption(stable, tentative)
-        elif (name == "published" and self.ctx.settings.overlay_enabled
+        elif (name == "published" and self.wanted
               and isinstance(payload, dict) and payload.get("channel", "mic") == "mic"):
             self.autohide.restart()             # 关了实时字幕的人只有这里才出字
             self.bar.add_history(str(payload.get("src") or ""), str(payload.get("dst") or ""))
-        elif name == "overlay_note" and self.ctx.settings.overlay_enabled:
+        elif name == "overlay_note" and self.wanted:
             data = payload if isinstance(payload, dict) else {}
             self.bar.set_caption(str(data.get("text") or ""))
             self.autohide.restart()
@@ -513,9 +519,8 @@ class OverlayDriver(QObject):
     def on_state(self, state: dict) -> None:
         if self._closed:
             return
-        s = self.ctx.settings
         phase = state.get("phase")
-        if not s.overlay_enabled:
+        if not self.wanted:
             self._idle_since = None
             self._was_loading = False
             if self.bar.visible:

@@ -928,6 +928,9 @@ class Settings:
     dictation_paste: bool = False
     dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
     dictation_autostop_s: int = 30
+    dictation_window: bool = False      # 语音输入小窗：开着时底部悬浮条不出来
+    dictation_x: int = -1               # 小窗上次的位置，-1 = 主屏底部中间
+    dictation_y: int = -1
     overlay_enabled: bool = True
     overlay_size: str = "medium"        # small | medium | large
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
@@ -1357,6 +1360,8 @@ class Settings:
         self.overlay_autohide_s = _clamp(self.overlay_autohide_s, 5, 3600)
         # 下限：有的识别整句说完才出字，默认一句最长 10 秒，再短会在说话时停掉
         self.dictation_autostop_s = _clamp(self.dictation_autostop_s, 15, 600)
+        self.dictation_x = _clamp(self.dictation_x, -20000, 20000)
+        self.dictation_y = _clamp(self.dictation_y, -20000, 20000)
         self.overlay_history_count = _clamp(self.overlay_history_count, 1, 5)
         self.overlay_history_s = _clampf(self.overlay_history_s, 3.0, 60.0)
         self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)

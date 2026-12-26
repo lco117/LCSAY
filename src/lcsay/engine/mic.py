@@ -158,6 +158,11 @@ class MicMixin(EngineBase):
                 self.emit("error", {"message": self.last_error})
             return
 
+    @property
+    def unattended(self) -> bool:
+        """正在录音，而且是按一下开始的（不是按住说话，也不是跟着游戏里的麦克风）。"""
+        return self._unattended and self.phase == PHASE_RECORDING
+
     def _left_alone(self) -> bool:
         """语音输入：按一下开始的录音，是不是已经安静得够久、该自己停了。"""
         s = self.settings()
