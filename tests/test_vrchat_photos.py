@@ -19,7 +19,7 @@ from lcsay.ui.history.chat_view import ALL, PHOTOS
 from lcsay.ui.history.photos import THUMB_H, THUMB_MAX_W, Album, PhotoRow, Thumb
 from lcsay.ui.pages import PAGES, page_index
 from lcsay.ui.pages.history import HistoryPage
-from lcsay.vrchat_photos import PhotoBook, photo_dir, read_name
+from lcsay.vrchat_photos import PhotoBook, SteamBook, photo_dir, read_name, steam_dirs
 
 
 def shoot(root, ts, size=(192, 108), month=True):
@@ -80,7 +80,7 @@ def page(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
     previous = current_language()
     set_language("zh")
-    settings = Settings(ui_lang="zh")
+    settings = Settings(ui_lang="zh", history_photos=True)
     ctx = AppContext(settings)
     journal = Journal(lambda: settings, root=tmp_path / "history")
     ctx.engine = type("Engine", (), {"journal": journal, "player": None})()
@@ -129,6 +129,50 @@ def test_only_photos_and_back(page, qtbot):
     chat.set_filter(PHOTOS)
     chat.search.setText("拍好")                              # 照片里没有字可搜：回到全部
     assert chat.filter == ALL
+
+
+def test_photos_count_while_the_app_was_open(page):
+    early = shoot(page.root, page.start - 500)               # 第一句话之前
+    late = shoot(page.root, page.start + 800)                # 最后一句话很久之后
+    hub = page.hub
+    assert hub.photos_of(hub.store.session(page.sid)) == []
+    hub.store.set_span(page.sid, page.start - 600, page.start + 900)
+    assert [p.path for p in hub.photos_of(hub.store.session(page.sid))] == [early, late]
+
+
+def test_photos_are_off_until_asked_for():
+    assert Settings().history_photos is False and Settings().history_photos_steam is False
+
+
+def snap(steam, ts, app="438100", user="1", number=1):
+    folder = steam / "userdata" / user / "760" / "remote" / app / "screenshots"
+    folder.mkdir(parents=True, exist_ok=True)
+    path = folder / f"{time.strftime('%Y%m%d%H%M%S', time.localtime(ts))}_{number}.jpg"
+    image = QImage(160, 90, QImage.Format.Format_RGB32)
+    image.fill(Qt.GlobalColor.darkCyan)
+    assert image.save(str(path))
+    return path
+
+
+def test_steam_reads_only_vrchat(tmp_path):
+    now = time.time() // 1
+    mine = [snap(tmp_path, now), snap(tmp_path, now, number=2), snap(tmp_path, now + 5, user="2")]
+    snap(tmp_path, now, app="730")                           # 别的游戏
+    (mine[0].parent / "19990101000000_1.jpg").write_bytes(b"broken")
+    book = SteamBook(steam_dirs(tmp_path))
+    found = book.between(0.0, now + 10)
+    assert [p.path for p in found] == mine
+    assert (found[0].width, found[0].height) == (160, 90)
+    assert steam_dirs(tmp_path / "没装") == [] and SteamBook([]).between(0.0, now) == []
+
+
+def test_steam_needs_its_own_switch(page, tmp_path):
+    ours, theirs = shoot(page.root, page.start + 50), snap(tmp_path, page.start + 60)
+    page.hub.steam_book = SteamBook(steam_dirs(tmp_path))
+    session = page.hub.store.session(page.sid)
+    assert [p.path for p in page.hub.photos_of(session)] == [ours]
+    page.hub.ctx.settings.history_photos_steam = True
+    assert [p.path for p in page.hub.photos_of(session)] == [ours, theirs]
 
 
 def test_switch_turns_them_off(page):

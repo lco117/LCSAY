@@ -24,9 +24,6 @@ class Highlight:
 
 
 HIGHLIGHTS = (
-    Highlight("eye", "会话历史里有照片了",
-              "那时候拍的 VRChat 照片会插在当时的对话中间，点开看原图；上面的「照片」可以只看照片。",  # noqa: E501
-              "history"),
     Highlight("mic", "气泡语言跟着对方换",
               "对方换了一种语言说话，你的气泡也自动换成那种。", "translate", "气泡语言跟着对方换"),
     Highlight("ocr", "刚才的字幕再看一眼",

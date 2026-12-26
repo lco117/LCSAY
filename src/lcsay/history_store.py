@@ -43,7 +43,8 @@ CREATE TABLE IF NOT EXISTS sessions(
     id TEXT PRIMARY KEY, started REAL NOT NULL, ended REAL NOT NULL,
     pinned INTEGER NOT NULL DEFAULT 0, title TEXT NOT NULL DEFAULT '',
     number INTEGER NOT NULL DEFAULT 0, uid TEXT NOT NULL DEFAULT '',
-    world TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '');
+    world TEXT NOT NULL DEFAULT '', summary TEXT NOT NULL DEFAULT '',
+    opened REAL NOT NULL DEFAULT 0, closed REAL NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS counters(name TEXT PRIMARY KEY, value INTEGER NOT NULL);
 CREATE TABLE IF NOT EXISTS lines(
     id INTEGER PRIMARY KEY AUTOINCREMENT, session TEXT NOT NULL, ts REAL NOT NULL,
@@ -326,6 +327,9 @@ class HistoryStore:
             self._db.execute("ALTER TABLE sessions ADD COLUMN world TEXT NOT NULL DEFAULT ''")
         if "summary" not in have:         # 「总结这场会话」的结果，跟着会话一起删
             self._db.execute("ALTER TABLE sessions ADD COLUMN summary TEXT NOT NULL DEFAULT ''")
+        for name in ("opened", "closed"):   # 那次软件是什么时候打开、退出的；0 = 不知道
+            if name not in have:
+                self._db.execute(f"ALTER TABLE sessions ADD COLUMN {name} REAL NOT NULL DEFAULT 0")
         marks = {row["name"] for row in self._db.execute("PRAGMA table_info(lines)")}
         if "star" not in marks:
             self._db.execute("ALTER TABLE lines ADD COLUMN star INTEGER NOT NULL DEFAULT 0")
@@ -425,6 +429,10 @@ class HistoryStore:
                     "INSERT INTO sessions(id, started, ended, number) VALUES(?,?,?,?)",
                     (sid, now, now, self._next_number()))
         return sid
+
+    def set_span(self, sid: str, opened: float, closed: float = 0.0) -> None:
+        """记下这一场的软件是什么时候打开、退出的（照片按这段时间找）。"""
+        self._run("UPDATE sessions SET opened=?, closed=? WHERE id=?", (opened, closed, sid))
 
     def session(self, sid: str) -> dict | None:
         row = self._one("SELECT * FROM sessions WHERE id=?", (sid,))

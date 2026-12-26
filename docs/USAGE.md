@@ -346,7 +346,7 @@ the people panel. Screen translation results are not logged.
 
 **Saving a session as a web page:** pick "Save as a web page…" in the "···" menu of a session card. The conversation and the worlds you visited go into one `.html` file; double-click it to open it in your browser, no internet needed. Photos taken at the time are left out unless you tick the box. The page has a search box (click a hit to jump to its place in the full conversation) and a switch for both languages, the original or the translation; click a photo to enlarge it. If you leave names out, avatars show A, B, C instead.
 
-**Photos:** VRChat photos you took during a session appear in the conversation at the moment you took them, on the right with your avatar like your own messages (read from VRChat's own photo folder, including a folder you changed in VRChat). Click to open the original, right-click to copy it or open its folder; "Photos" in the filter row shows only the pictures. Turn it off in "Recording settings".
+**Photos** (off by default, turn it on in "Recording settings"): photos taken with the VRChat camera while LCSAY was open appear in the conversation at the moment you took them, on the right with your avatar like your own messages (read from VRChat's own photo folder, including a folder you changed in VRChat). Click to open the original, right-click to copy it or open its folder; "Photos" in the filter row shows only the pictures. Steam screenshots (F12) are kept in Steam's own folder; turn on "Also show Steam screenshots (F12)" to include them (VRChat only, no other games). Renamed files can't be matched.
 
 “Recording settings” covers history and audio; the speaker identification switch is on the Speaker
 channel page:

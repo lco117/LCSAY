@@ -57,8 +57,22 @@ class SetupView(QWidget):
                    on_change=lambda on: consent.guard(ctx, consent.AUDIO, bool(on)))
         form.check("history_audio_self", "也保存我自己的声音")
         form.check("history_photos", "聊天记录里插入那时候拍的 VRChat 照片",
-                   tip="照片还在原来的文件夹里，这里只是按时间显示出来，不上传。导出会话时不带照片；存成网页、做成图片时，你勾了才放进去。",
-                   on_change=lambda _on: hub.changed.emit())
+                   on_change=lambda _on: self._photos_changed())
+        start = record.grid.count()
+        form.hint("只读取这个文件夹里的照片，不改动、不上传：{path}", path=str(hub.book.root),
+                  more="会显示：在 VRChat 里用相机拍的照片。拍的时候要开着 LCSAY，而且那次打开期间至少识别到一句话。改过文件名的认不出来。\n按 F12 用 Steam 截的图存在另一个文件夹里，打开这一项后，下面会多一个开关可以选。\n导出会话时不带照片；存成网页、做成图片时，你勾了才放进去。")  # noqa: E501
+        form.check("history_photos_steam", "也显示按 F12 用 Steam 截的图",
+                   tip="只读 VRChat 这一个游戏的截图，别的游戏的不读。拍的时候同样要开着 LCSAY。",
+                   on_change=lambda _on: self._photos_changed())
+        self._photo_rows = form.widgets_since(start)
+        start = record.grid.count()
+        steam = "\n".join(map(str, hub.steam_book.folders))
+        if steam:
+            form.hint("只读取这个文件夹里的照片，不改动、不上传：{path}", path=steam)
+        else:
+            form.hint("没找到 Steam 存 VRChat 截图的文件夹。")
+        self._steam_rows = form.widgets_since(start)
+        self._show_photo_rows()
         form.spin("history_keep_days", "录音保留天数（0 = 永久）", 0, 3650, 1)
         form.spin("history_max_gb", "录音容量上限 GB", 0.1, 200.0, 0.5)
         form.spin("unnamed_voices_keep_days", "没起名的声音保留天数（0 = 不自动清）", 0, 3650, 1)
@@ -80,3 +94,15 @@ class SetupView(QWidget):
     def to_top(self) -> None:
         """从别处跳过来时：记录开关在最上面。"""
         self.area.verticalScrollBar().setValue(0)
+
+    def _photos_changed(self) -> None:
+        self._show_photo_rows()
+        self.hub.changed.emit()
+
+    def _show_photo_rows(self) -> None:
+        """开关没开时，只留开关和第一行说明；读哪个文件夹打开前就看得到。"""
+        s = self.hub.ctx.settings
+        for widget in self._photo_rows[1:]:
+            widget.setVisible(s.history_photos)
+        for widget in self._steam_rows:
+            widget.setVisible(s.history_photos and s.history_photos_steam)

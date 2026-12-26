@@ -53,6 +53,7 @@ class Journal:
         self.speaker_lock = threading.Lock()
         self._store: HistoryStore | None = None
         self._session = ""
+        self._opened = time.time()             # 软件打开的时刻
         self._models: VoiceModels | None = None
         self._models_failed = False
         self._models_key = ""
@@ -221,6 +222,7 @@ class Journal:
             if not self._session:
                 self._started = began
                 self._session = self.store.new_session()
+                self.store.set_span(self._session, self._opened)
             number = self.store.add_line(self._session, channel, text, ts=began, seconds=seconds,
                                          line=number)
             if pcm is not None:               # 没音频的句子等译文回来时再通知界面
@@ -573,6 +575,12 @@ class Journal:
                 "also": [{"name": p["name"], "number": p["number"]} for p in people[1:]]})
 
     def close(self) -> None:
+        def leave() -> None:
+            if self._session:
+                self.store.set_span(self._session, self._opened, time.time())
+
+        if self._write_thread is not None:      # 一句都没记过就没有这一场
+            self._write("记下退出时间", leave)
         with self._lock, self._write_lock:
             if self._closing:
                 return

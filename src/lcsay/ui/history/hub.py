@@ -31,7 +31,7 @@ from ...export import rows_to_srt, transcript
 from ...history_store import HistoryStore, read_wav
 from ...i18n import tr
 from ...speakers import NEW_PERSON, AssignResult
-from ...vrchat_photos import Photo, PhotoBook, photo_dir
+from ...vrchat_photos import Photo, PhotoBook, SteamBook, photo_dir, steam_dirs
 from ..context import AppContext
 from ..speaker_names import ME_COLOR, UNKNOWN_COLOR, person_color, person_name
 from ..widgets.controls import Combo
@@ -59,6 +59,7 @@ class Hub(QObject):
         self.bar = bar
         self.book = PhotoBook(photo_dir(Path(QStandardPaths.writableLocation(
             QStandardPaths.StandardLocation.PicturesLocation))))
+        self.steam_book = SteamBook(steam_dirs())
 
     # ---------- 数据 ----------
     @property
@@ -77,13 +78,19 @@ class Hub(QObject):
             return None
 
     def photos_of(self, session: dict) -> list[Photo]:
-        """这一场期间拍的 VRChat 照片，按时间排好；设置里关了就没有。"""
+        """这一场期间拍的 VRChat 照片，按时间排好；设置里关了就没有。
+
+        从打开软件算到退出。没记下这两个时刻的（旧会话、软件没正常退出）按第一句到最后一句算。"""
         if not self.ctx.settings.history_photos:
             return []
         stop = time.time() - PHOTO_LAG_S
         if session["id"] != getattr(self.journal, "session", ""):       # 不是正在记的这场
-            stop = min(stop, session["ended"] + AFTER_S)
-        return self.book.between(session["started"], stop)
+            stop = min(stop, max(session["closed"], session["ended"] + AFTER_S))
+        start = session["opened"] or session["started"]
+        found = self.book.between(start, stop)
+        if self.ctx.settings.history_photos_steam:
+            found = sorted(found + self.steam_book.between(start, stop), key=lambda p: p.ts)
+        return found
 
     def deleted(self) -> None:
         """用户删掉了会话、人或声纹样本：每日备份里也清掉，再让界面重画。"""

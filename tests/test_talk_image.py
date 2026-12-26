@@ -25,7 +25,7 @@ def made(qtbot, tmp_path, monkeypatch):
     monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
     previous = current_language()
     set_language("zh")
-    settings = Settings(ui_lang="zh")
+    settings = Settings(ui_lang="zh", history_photos=True)
     ctx = AppContext(settings)
     journal = Journal(lambda: settings, root=tmp_path / "history")
     ctx.engine = type("Engine", (), {"journal": journal, "player": None})()
