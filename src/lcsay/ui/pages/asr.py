@@ -13,6 +13,7 @@ from ...audio import list_devices, match_input_device
 from ...edge_asr import supported_language as edge_supported
 from ...i18n import tr
 from ...model_cleanup import asr_deletable, asr_location
+from ...models import NEMOTRON_NAMES
 from ...sensevoice import supported_language
 from ...settings import CLOUD_ASR, LANG_LABELS, ONLINE_ASR
 from ...ui_common import ASR_MODEL_LABELS, BACKEND_LABELS, MODE_LABELS
@@ -120,8 +121,10 @@ class AsrPage(Page):
         form.check("live_chatbox", "实时上屏：话没说完先刷进 VRChat 气泡")
         form.spin("live_chatbox_gap_s", "实时上屏最短间隔", 0.3, 3.0, 0.1, unit="秒")
         form.check("partial_translate", "边说边翻：话没说完先出译文")
+        start = card.grid.count()
         form.spin("caption_step_ms", "字幕重识别间隔（0=自动）", 0, 3000, 100, unit="ms")
         form.check("caption_unthrottled", "字幕不限频（高级）")
+        self._rolling_options = form.widgets_since(start)
         form.spin("caption_window_s", "字幕窗口长度", 2, 30, 1, unit="秒")
         form.spin("caption_min_silence_ms", "字幕定稿静音", 200, 2000, 50, unit="ms")
         self.turn_switch = form.check(
@@ -164,15 +167,29 @@ class AsrPage(Page):
 
     def _on_size_picked(self, _value: object) -> None:
         previous, self._size = self._size, self.ctx.settings.asr_model
+        self.ctx.settings_changed.emit("asr_model")
         self.models.model_changed(previous, self.mirror_combo.currentData())
+
+    def _refresh_mirrors(self) -> None:
+        previous = self.mirror_combo.currentData()
+        self.mirror_combo.clear()
+        for name, label in self.models.mirrors():
+            self.mirror_combo.addItem(tr(label), name)
+        self.mirror_combo.setCurrentIndex(max(0, self.mirror_combo.findData(previous)))
 
     def _show_backend_note(self) -> None:
         """选了 SenseVoice / 在线识别：说清它的取舍；源语言它不认就直说。"""
         s = self.ctx.settings
         backend = s.asr_backend
         other = backend == "sensevoice" or backend in ONLINE_ASR
+        nemotron = not other and s.asr_model in NEMOTRON_NAMES
+        for widget in self._rolling_options:
+            widget.setVisible(not nemotron)
+        for widget in self._nemotron_gpu:
+            widget.setVisible(nemotron and backend == "vulkan")
         for widget in self._qwen_only:
             widget.setVisible(not other)
+        self._qwen_hint.setVisible(not other and not nemotron)
         for widget in self._sv_only:
             widget.setVisible(backend == "sensevoice")
         for widget in self._online_only:
@@ -184,11 +201,17 @@ class AsrPage(Page):
         for widget in self._fun_only:
             widget.setVisible(backend == "alifun")
         self._show_bench()
-        if not other:
+        if not other and not nemotron:
             self.backend_note.setVisible(False)
             return
         codes = [s.source_lang] + ([s.speaker_source_lang] if s.speaker_enabled else [])
-        if backend == "edge":
+        if nemotron:
+            bad = []
+            if s.english_only_asr:
+                text = tr("Nemotron 3 仅识别英语。麦克风和扬声器的源语言暂时固定为英语，切换模型后恢复原设置。双路同时识别时会加载第二份模型。")  # noqa: E501
+            else:
+                text = tr("Nemotron 3.5 支持流式听写和热词文本纠正。双路同时识别时会加载第二份模型。")  # noqa: E501
+        elif backend == "edge":
             text = tr("Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要连得上微软（连不上可以打开下面的代理开关），不支持热词。字幕关着时也是边说边识别，只是不显示。")  # noqa: E501
             bad = [c for c in dict.fromkeys(codes) if not edge_supported(c)]
             if "auto" in bad:
@@ -298,6 +321,8 @@ class AsrPage(Page):
             self._restart_monitor()
         elif key == "asr_model":
             self._size = self.ctx.settings.asr_model
+            self._refresh_mirrors()
+            self._show_backend_note()
         elif key in ("asr_backend", "source_lang", "speaker_source_lang", "speaker_enabled"):
             self._show_backend_note()
 
@@ -363,7 +388,7 @@ class AsrPage(Page):
     # ---------- 识别模型 ----------
     def _build_model(self) -> None:
         card = Card("语音识别模型",
-                    "首次使用要下载识别模型（可断点续传）。", more='首次使用需要下载 Qwen3-ASR 模型（约 811 MiB，可断点续传）。下载源可在下面切换；模型只影响识别，不影响翻译。识别后端选 vulkan 时，同一个按钮还会下载约 17 MB 的显卡加速库（依次尝试清华、阿里、腾讯、中科大镜像，最后才是官方源）。', parent=self)  # noqa: E501
+                    "首次使用要下载识别模型（可断点续传）。", parent=self)
         self.model_card = card
         form = FormBuilder(self.ctx, card.grid, card)
         self.backend_combo = form.combo(
@@ -391,19 +416,23 @@ class AsrPage(Page):
         form.spin("sensevoice_threads", "SenseVoice 线程数", 1, 4, 1, width=90)
         form.hint("默认 2；调到 4 识别更快，但更抢游戏的 CPU。改完点「重新加载」生效。")
         self._sv_only = form.widgets_since(start)
-        # 测速和下载源都只对 Qwen3-ASR 有意义：选了 SenseVoice 就收起来
+        # 本地 GGUF 模型共用设备和下载源控件。
         self._qwen_only: list[QWidget] = [self.bench_btn]
         start = card.grid.count()
         self.size_combo = form.combo(
             "asr_model", "识别模型", list(ASR_MODEL_LABELS.items()), on_change=self._on_size_picked)
-        form.hint("1.7B 认得更准，但占显存更多（约 1.7 GB，0.6B 约 1.1 GB），出字也慢一些。显存紧张或用 CPU 识别时，建议用 0.6B。",  # noqa: E501
-                  more="按模型发布方公布的成绩，1.7B 识别日语、俄语、德语明显更准，英语、韩语也更准，中文差别不大。在一张 6 GB 显存的显卡上实测，1.7B 每次识别慢两成左右；用 CPU 时慢五到七成。几个人同时说话、环境很吵时，换大模型不一定有改善。两个模型可以都留在硬盘上，随时切换。")  # noqa: E501
+        self._qwen_hint = form.hint("本地 Qwen3-ASR 采用滚动识别。1.7B 模型比 0.6B 占用更多显存。")
         self._qwen_only += form.widgets_since(start)
+        start = card.grid.count()
+        self.nemotron_gpu_combo = form.combo(
+            "nemotron_device", "Nemotron 显卡",
+            [("auto", "自动选择"), ("igpu", "核显"), ("gpu", "独立显卡")],
+            on_change=lambda _value: self.models.unload_for_backend_change())
+        self._nemotron_gpu = form.widgets_since(start)
         self.model_label = QLabel("…", card)
         form.add_row("状态", self.model_label)
         self.mirror_combo: Combo = Combo(card)
-        for name, label in self.models.mirrors():
-            self.mirror_combo.addItem(tr(label), name)
+        self._refresh_mirrors()
         start = card.grid.count()
         form.add_row("下载源", self.mirror_combo, stretch=False)
         self._qwen_only += form.widgets_since(start)
@@ -502,6 +531,7 @@ class AsrPage(Page):
         self.delete_btn.setEnabled(not v.can_cancel and not self.models.loading
                                    and asr_deletable(backend, size))
         self.size_combo.setEnabled(not self.models.loading and not v.can_cancel)
+        self.nemotron_gpu_combo.setEnabled(not self.models.loading)
         show_path(self.path_label, "" if online else asr_location(backend, size),
                   "" if online else "sensevoice" if backend == "sensevoice" else "asr")
         self.path_label.setVisible(not online)

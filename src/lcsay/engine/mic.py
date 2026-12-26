@@ -59,7 +59,7 @@ class MicMixin(EngineBase):
                 chunk = np.zeros_like(chunk)     # 时间轴不变，下游当静音；界面仍显示真实电平
         else:
             self._gate.reset()
-        if self._caption.active and self._caption.finals:
+        if self._caption.active and (self._caption.finals or self.asr_info.get("native_streaming")):
             # 整段缓冲只在「一句都没定稿」时拿来兜底；定稿过就不用留了。开着麦聊
             # 一小时能攒两百多 MB
             if self._parts:
@@ -166,16 +166,27 @@ class MicMixin(EngineBase):
             self._trim = SilenceTrimmer(
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
-        self._dictation.forget()
-        # 当语音输入法用时要边说边贴：实时字幕关着也得走滚动识别
+        if s.dictation_paste and self.asr_info.get("native_streaming"):
+            self._dictation.guard_window(new_recording=True)
+        else:
+            self._dictation.forget()
+        # 当语音输入法用时要边说边贴：实时字幕关着也要开识别流
         if (s.live_caption or s.partial_translate or s.dictation_paste
                 or streaming_only(self.asr)):
-            self._caption.begin(deliver=True, show=bool(s.live_caption))
+            try:
+                self._caption.begin(deliver=True, show=bool(s.live_caption))
+            except Exception as exc:
+                self.phase = PHASE_ERROR
+                self.last_error = f"打开麦克风识别流失败：{exc}"
+                self.emit("error", {"message": self.last_error})
+                raise EngineError(self.last_error) from exc
         self._incr.begin()
         try:
             self._stream = MicStream(self._mic_device(s), self._on_audio, blocksize_16k=1024)
             self._stream.start()
         except Exception as exc:
+            if self._caption.active:
+                self._caption.end(cancel=True)
             self.phase = PHASE_ERROR
             self.last_error = f"打开麦克风失败：{exc}"
             self.mic_error = (s.mic_device_name, self.last_error)
@@ -240,7 +251,9 @@ class MicMixin(EngineBase):
         # 以前这里把 finals 再 feed 一遍，于是每句翻两次、chatbox 发两次、日志两条
         # （这就是"结束时会重发一遍"的根因）。只有字幕一句都没定稿时才走整段兜底。
         try:
-            sentences = [] if finals else self._transcribe_parts()
+            # 原生流的 finalize 已消耗最后一块。空结果也不应把整段录音再识别一遍。
+            streamed = finals or self.asr_info.get("native_streaming")
+            sentences = [] if streamed else self._transcribe_parts()
             stt_ms = getattr(self, "_pending_stt_ms", None)
             self._pending_stt_ms = None
             extra, self._pending_record = getattr(self, "_pending_record", {}), {}
@@ -300,7 +313,8 @@ class MicMixin(EngineBase):
             except Exception:  # noqa: BLE001
                 pass
         self._typing(False)
-        self._caption.end()
+        self._caption.end(cancel=True)
+        self._dictation.forget()
         self._parts = []
         self._trim = None
         self._voiced_upto = 0

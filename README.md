@@ -218,9 +218,10 @@ default. Full details: [docs/PRIVACY.md](docs/PRIVACY.md).
 
 ## Models and benchmarks
 
-Recognition: Qwen3-ASR 0.6B (GPU or CPU, default) or the larger 1.7B, SenseVoice Small (CPU)
-or Edge online recognition. Translation: Index-Translate (free endpoint or optional local
-2B). Latency tables, accuracy figures, memory use and model downloads:
+Qwen3-ASR 0.6B remains the default. For native streaming on a CPU or Vulkan GPU, select
+Nemotron 3 (English only) or Nemotron 3.5 (multilingual) under Speech recognition.
+Other options include Qwen3-ASR 1.7B, SenseVoice Small (CPU) and Edge online recognition.
+Index-Translate supports a free endpoint or a local 2B model. See the measurements and downloads in
 [docs/BENCHMARKS.md](docs/BENCHMARKS.md). Internals: [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md).
 
 ## Roadmap

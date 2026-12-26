@@ -23,12 +23,14 @@ from PySide6.QtWidgets import (
 from ... import hotword_marks
 from ...cloud_asr import takes_hotwords
 from ...i18n import tr
+from ...models import NEMOTRON_NAMES
 from ...settings import (
     CLOUD_ASR,
     HOTWORD_EXAMPLE,
     HOTWORD_MAX,
     HOTWORD_MAX_CHARS,
     HOTWORD_WARN,
+    parse_hotwords,
     split_hotwords,
 )
 from ..context import AppContext
@@ -57,7 +59,7 @@ class HotwordsPage(Page):
         self.detail_card = card
         form = FormBuilder(ctx, card.grid, card)
         self.form = form
-        form.hint("只决定识别成哪个写法，不改变翻译。",
+        self._prompt_hint = form.hint("只决定识别成哪个写法，不改变翻译。",
                   more='热词只作用于识别阶段：它决定 ASR 把你的口语听成哪个写法（小玲 → 小绫、同古何人 → 桐谷和人），不改变翻译层怎么译。')  # noqa: E501
         self.input = QLineEdit(card)
         self.input.setPlaceholderText(tr("输入一个词，回车添加"))
@@ -91,7 +93,7 @@ class HotwordsPage(Page):
         holder = QWidget(card)
         holder.setLayout(hbox(example, self.clear_btn, -1))
         form.add_full(holder)
-        form.hint("只放名词，建议 60 条以内。",
+        self._prefill_hint = form.hint("只放名词，建议 60 条以内。",
                   more='一次可以粘进多个，用逗号或顿号分开；排在前面的更优先。建议 40~60 条以内。实测 cpu 后端每多 1 条约 +45 ms 预填充：10 条 1.56 s、40 条 2.89 s、120 条 8.8 s（裸跑 1.43 s，4.3 s 音频）；vulkan 后端几乎不涨。超过 {max} 条只取前 {max} 条，单条超过 40 字会被丢掉。',  # noqa: E501
                   max=HOTWORD_MAX)
         self.body.addWidget(card)
@@ -107,8 +109,7 @@ class HotwordsPage(Page):
     def _build_marks_card(self) -> None:
         card = Card(parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
-        form.hint("在会话历史里右键含热词的句子，可以标记「确认是口述热词」或「热词不是我说的」。",
-                  more="这些标记只存在本机，目前不影响识别。可以导出成一个包发给开发者，用来研究更准的回吐判断规则。")
+        form.hint("在会话历史里右键含热词的句子，可以标记「确认是口述热词」或「热词不是我说的」。")
         self.marks_label = QLabel("", card)
         self.marks_label.setProperty("role", "hint")
         form.add_full(self.marks_label)
@@ -178,10 +179,17 @@ class HotwordsPage(Page):
     def _apply_visibility(self) -> None:
         backend = self.ctx.settings.asr_backend
         cloud = backend in CLOUD_ASR and not takes_hotwords(self.ctx.settings)
+        nemotron = backend in ("cpu", "vulkan") and self.ctx.settings.asr_model in NEMOTRON_NAMES
         unsupported = backend in ("sensevoice", "edge") or cloud
         self.enable_switch.setEnabled(not unsupported)
-        self.backend_note.setVisible(unsupported)
-        if backend == "edge":
+        self.backend_note.setVisible(unsupported or nemotron)
+        self._prompt_hint.setVisible(not nemotron)
+        self._prefill_hint.setVisible(not nemotron)
+        if self.ctx.settings.english_only_asr:
+            self.backend_note.setText(tr("Nemotron 3 仅识别英语。热词在识别后纠正英文写法，例如把 V R Chat 改成 VRChat。"))  # noqa: E501
+        elif nemotron:
+            self.backend_note.setText(tr("Nemotron 在识别后纠正文字，再送入字幕、听写和翻译。每行填一个标准写法，例如 VRChat 或小绫。"))  # noqa: E501
+        elif backend == "edge":
             self.backend_note.setText(tr("当前识别后端是 Edge 在线识别，它不支持热词：这张表现在不会生效（内容保留）。到「语音识别」页换回 Qwen3-ASR 就恢复。"))  # noqa: E501
         elif cloud:
             self.backend_note.setText(tr("当前的云端识别不支持热词：这张表现在不会生效（内容保留）。换成阿里 Fun-ASR 里的 Qwen-Audio 模型，或本机的 Qwen3-ASR，就恢复。"))  # noqa: E501
@@ -255,7 +263,9 @@ class HotwordsPage(Page):
 
     def refresh_status(self) -> None:
         count = len(self.chips.terms())
-        if count > HOTWORD_WARN:
+        s = self.ctx.settings
+        nemotron = s.asr_backend in ("cpu", "vulkan") and s.asr_model in NEMOTRON_NAMES
+        if count > HOTWORD_WARN and not nemotron:
             text = tr("已输入 {n} 条 · 偏多：建议 40~60 条以内（cpu 后端每多一条约 +45 ms 预填充）", n=count)  # noqa: E501
             self.count_label.setProperty("role", "danger")
         else:
@@ -269,7 +279,9 @@ class HotwordsPage(Page):
 
         engine = self.ctx.engine
         asr = engine.asr if engine is not None else None
-        if self.ctx.settings.asr_backend == "sensevoice":
+        if nemotron and s.hotword_enabled:
+            state = tr("本地文本纠正已开启，词表共 {n} 条，修改从下一句生效。", n=len(parse_hotwords(s.hotwords)))  # noqa: E501
+        elif self.ctx.settings.asr_backend == "sensevoice":
             state = tr("SenseVoice 不支持热词，这张表现在不生效。")
         elif self.ctx.settings.asr_backend == "edge":
             state = tr("Edge 在线识别不支持热词，这张表现在不生效。")

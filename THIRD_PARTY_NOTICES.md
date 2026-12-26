@@ -2,7 +2,7 @@
 
 | 组件 | 版本 | 许可 | 用途 |
 |---|---|---|---|
-| transcribe-cpp | 0.4.2 | MIT | Qwen3-ASR 的 C++/Python 推理运行时 |
+| transcribe-cpp | 0.4.2 | MIT | Qwen3-ASR 和 Nemotron 的 C++/Python 推理运行时 |
 | Qwen3-ASR-0.6B-Q8_0.gguf | Q8_0 | Apache-2.0（Qwen） | 语音识别模型，运行时下载，不随仓库分发 |
 | SenseVoiceSmall-onnx（iic/SenseVoiceSmall-onnx） | model_quant.onnx | Apache-2.0（FunAudioLLM / 阿里通义实验室） | 可选的 CPU 语音识别模型，运行时从魔搭下载，不随仓库分发 |
 | Silero VAD v4 (ONNX) | v4 | MIT | 语音段检测；`src/lcsay/assets/silero_vad_v4.onnx` 内置 |
@@ -35,6 +35,8 @@
 | 组件 | 版本 | 许可 | 用途 |
 |---|---|---|---|
 | transcribe-cpp 的 Vulkan 原生库 | 0.4.2 | MIT | 用显卡识别 |
+| [Nemotron Speech Streaming EN 0.6B](https://huggingface.co/nvidia/nemotron-speech-streaming-en-0.6b) | Q8_0 | [NVIDIA Open Model License](https://www.nvidia.com/en-us/agreements/enterprise-software/nvidia-open-model-license/) | 英语原生流式识别 |
+| [Nemotron 3.5 ASR Streaming 0.6B](https://huggingface.co/nvidia/nemotron-3.5-asr-streaming-0.6b) | Q8_0 | [OpenMDW-1.1](https://openmdw.ai/license/1-1/) | 多语言原生流式识别 |
 | llama.cpp（Windows Vulkan 发布包） | b12855 | MIT | 跑本地翻译模型 |
 | Index-Translate-2B-GGUF（`IndexTeam`） | Q3_K_M / Q4_K_M / Q5_K_M | Apache-2.0 | 本地翻译模型 |
 | PP-OCRv6 small det / rec ONNX（`PaddlePaddle`） | — | Apache-2.0 | 图像识别模型 |

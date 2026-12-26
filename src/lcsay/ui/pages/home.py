@@ -683,7 +683,7 @@ class HomePage(Page):
         s = self.ctx.settings
         hk = format_hotkey(s.hotkey or HOTKEY_DEFAULTS["hotkey"])
         self.hotkey_label.setText(tr("   热键 {hk}", hk=hk).strip())
-        _select(self.mic_card.source, s.source_lang)
+        _select(self.mic_card.source, "en" if s.english_only_asr else s.source_lang)
         _select(self.mic_card.target, s.target_lang)
         _select(self.mic_card.target2, s.second_target_lang)
         self.second_pill.blockSignals(True)
@@ -698,7 +698,7 @@ class HomePage(Page):
         self.bubble.hover_hint = tr("点击修改 · {hk}", hk=format_hotkey(
             s.edit_hotkey or HOTKEY_DEFAULTS["edit_hotkey"]))
         speaker_hk = format_hotkey(s.speaker_hotkey or HOTKEY_DEFAULTS["speaker_hotkey"])
-        _select(self.speaker_card.source, s.speaker_source_lang)
+        _select(self.speaker_card.source, "en" if s.english_only_asr else s.speaker_source_lang)
         _select(self.speaker_card.target, s.speaker_target_lang)
         self._on_speaker_listening(bool(s.speaker_enabled), hotkey=speaker_hk)
 

@@ -652,9 +652,11 @@ class RollingStreamASR:
         except Exception as exc:  # noqa: BLE001 - 分不开就照原来的定稿
             log.warning("按方向分人失败：%s", exc)
             return []
+        if len(voices) != 2:
+            return []
         parts = [(self._transcribe(voice.audio, final=True) or "", voice) for voice in voices]
         letters = [letters_of(part) for part, _voice in parts]
-        if len(parts) < 2 or min(map(weight_of, letters)) < SPLIT_MIN_WEIGHT:
+        if min(map(weight_of, letters)) < SPLIT_MIN_WEIGHT:
             return []
         short, long = sorted(letters, key=weight_of)
         if shared_weight(short, long) > SPLIT_MAX_SHARED * weight_of(short):
@@ -833,14 +835,17 @@ class RollingStreamASR:
         rms = np.sqrt(np.mean(blocks.astype(np.float64) ** 2, axis=1))
         return [bool(v) for v in rms >= self.cfg.silence_rms]
 
-    def _finalize(self) -> None:
+    def _finalize(self, *, split_empty: bool = False) -> None:
         """把当前这句落地并清空窗口（静音达标 / 窗口溢出 / stop 都走这里）。"""
         text = self._hyp.strip()
-        if not text:
+        # 原生流可能没能听清混音，两个方向的独立音轨仍然可能各有一句。
+        parts: list[tuple[str, np.ndarray, float | None]] = []
+        if self.on_final is not None and (text or split_empty):
+            parts.extend(self._apart(text))
+        if not text and not parts:
             self._discard()
             return
         if self.on_final is not None:
-            parts: list[tuple[str, np.ndarray, float | None]] = [*self._apart(text)]
             if not parts:
                 again = (self._rescue(text) if self._seen else []) or [(text, self._audio())]
                 parts = [(part, audio, None) for part, audio in again]

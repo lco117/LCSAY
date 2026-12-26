@@ -39,7 +39,7 @@ class Result:
 
 def _names(key: str) -> list[str]:
     if key == "asr":
-        return [models.qwen3_model(size).file for size in models.QWEN3_KEYS]
+        return [models.qwen3_model(size).file for size in models.LOCAL_ASR_KEYS]
     if key == "sensevoice":
         return [item[0] for item in sensevoice_models.FILES]
     if key == "speaker":

@@ -158,11 +158,19 @@ that picked something else (including Edge) keep their choice.
 |---|---|---|---|
 | Qwen3-ASR · vulkan | Stays on your PC | ~805 MiB of VRAM; 811 MiB model plus a ~18 MB GPU library | — |
 | Qwen3-ASR · cpu | Stays on your PC | No VRAM, 5–10x slower | — |
+| [Nemotron 3 · English only](https://huggingface.co/handy-computer/nemotron-speech-streaming-en-0.6b-gguf) | Stays on your PC | CPU or Vulkan, ~696 MiB | Native streaming. Both channels use English until you switch models, then the previous languages return |
+| [Nemotron 3.5 · multilingual](https://huggingface.co/handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf) | Stays on your PC | CPU or Vulkan, ~716 MiB | Native streaming. Pick a source language or automatic detection separately for each channel |
 | SenseVoice | Stays on your PC | CPU only (2 threads by default, up to 4); ~231 MiB model | Chinese, English, Japanese, Korean and Cantonese only; no hotwords |
 | Edge online recognition | **Sent to Microsoft** | Almost no local load, nothing to download | Unofficial interface that may stop working anytime; needs to reach Microsoft (proxy optional); no hotwords |
 | Cloud recognition · OpenAI-compatible | **Sent to the chosen provider** | Almost no local load, nothing to download; needs your own API key, billed by the provider | Text appears after each sentence, so translating while speaking does not work; no hotwords |
 | Cloud recognition · Alibaba Qwen3-ASR | **Sent to Alibaba Cloud** | Same, billed by duration | Text appears as you speak; no hotwords |
 | Cloud recognition · Alibaba Fun-ASR | **Sent to Alibaba Cloud** | Same, billed by duration | Text appears as you speak; hotwords work with the Qwen-Audio model |
+
+**Using Nemotron**. Choose a model under the local CPU or Vulkan backend. Vulkan can use an integrated or discrete GPU. Running both channels loads two copies of the model, each with its own stream. Each stream receives new audio and finalizes on silence or when you stop recording.
+
+- For live dictation, focus the destination window before pressing the recording hotkey. Only confirmed microphone text is pasted. Switching windows pauses pasting. Text already pasted stays in place, and changing fields within one window can change the destination.
+- Enter preferred spellings under Hotwords and rules. Text correction runs before captions, dictation and translation. For example, V R Chat can become VRChat. For Chinese, 3.5 also checks pinyin with tones and how names are addressed. Edits apply to the next new stream. Correction cannot recover missing words.
+- Enable live speaker identification and splitting on speaker changes to align turns with token timestamps. If alignment fails, the sentence stays intact. For overlapping voices, the separate directional option requires the overlap model and a single stereo source. It can recognize two separated tracks at the end of an utterance.
 
 Each downloaded model shows where it is stored and has a “Delete model” button; you can download it again later (speech, speaker, screen-text and local translation models and the Japanese dictionary).
 

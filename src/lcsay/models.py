@@ -50,7 +50,7 @@ SKIP_HASH_ENV = "LCSAY_SKIP_MODEL_HASH"
 
 @dataclass(frozen=True)
 class Qwen3Model:
-    """一个可选的 Qwen3-ASR 文件。`min_valid`：小于这个数一定不完整。"""
+    """一个可选的本地 GGUF 识别模型。"""
 
     key: str
     repo: str
@@ -63,6 +63,17 @@ class Qwen3Model:
 
 #: 设置里的 `asr_model`；第一个是默认
 QWEN3_KEYS = ("0.6b", "1.7b")
+NEMOTRON = Qwen3Model(
+    "nemotron", "handy-computer/nemotron-3.5-asr-streaming-0.6b-gguf",
+    "nemotron-3.5-asr-streaming-0.6b-Q8_0.gguf", 751_094_240, 751_094_240,
+    "b94545b313b3223fda7b2857a52681da813935c2127643d1e9ff0c23d988089c")
+# 英文版沿用 NVIDIA 的 nemotron-speech-streaming-en 文件名。两个版本不能互换。
+NEMOTRON_EN = Qwen3Model(
+    "nemotron-en", "handy-computer/nemotron-speech-streaming-en-0.6b-gguf",
+    "nemotron-speech-streaming-en-0.6b-Q8_0.gguf", 729_650_176, 729_650_176,
+    "90d8c89714cd31efc88be62a40c6b2bea57e0cc2063af1ffe2c28f1a228ca110")
+NEMOTRON_NAMES = {NEMOTRON.key: "Nemotron 3.5", NEMOTRON_EN.key: "Nemotron 3"}
+LOCAL_ASR_KEYS = (*QWEN3_KEYS, *NEMOTRON_NAMES)
 QWEN3_LARGE = Qwen3Model(
     "1.7b", "handy-computer/Qwen3-ASR-1.7B-gguf", "Qwen3-ASR-1.7B-Q5_K_M.gguf",
     1_517_290_464, 1_450_000_000,
@@ -71,6 +82,10 @@ QWEN3_LARGE = Qwen3Model(
 
 
 def qwen3_model(key: str = "0.6b") -> Qwen3Model:
+    if key == NEMOTRON.key:
+        return NEMOTRON
+    if key == NEMOTRON_EN.key:
+        return NEMOTRON_EN
     if key == QWEN3_LARGE.key:
         return QWEN3_LARGE
     return Qwen3Model("0.6b", QWEN3_REPO, QWEN3_FILE, QWEN3_SIZE, QWEN3_MIN_VALID,

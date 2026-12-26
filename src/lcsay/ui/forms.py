@@ -194,9 +194,10 @@ class AutoOption(QObject):
 
     def sync(self, _key: str = "") -> None:
         settings, combo = self.ctx.settings, self.combo
-        allowed = settings.asr_backend != "edge"
+        english = settings.english_only_asr
+        allowed = settings.asr_backend != "edge" and not english
         at = combo.findData("auto")
-        value = getattr(settings, self.key)
+        value = "en" if english else getattr(settings, self.key)
         if value == "auto" and not allowed:
             value = "zh"
         combo.blockSignals(True)
@@ -206,6 +207,7 @@ class AutoOption(QObject):
             combo.removeItem(at)
         combo.setCurrentIndex(max(0, combo.findData(value)))
         combo.blockSignals(False)
+        combo.setEnabled(not english)
 
 
 class Card(QFrame):

@@ -91,7 +91,13 @@ class SpeakerMixin(EngineBase):
             if hasattr(rolling, "on_error"):
                 rolling.on_error = lambda message: self.emit(
                     "error", {"message": message, "channel": "speaker"})
-            rolling.start()
+            try:
+                rolling.start()
+            except Exception as exc:  # noqa: BLE001
+                self._speaker_phase = "error"
+                self.last_error = f"打开扬声器识别流失败：{exc}"
+                self.emit("error", {"message": self.last_error, "channel": "speaker"})
+                return {"ok": False, "error": self.last_error}
             self._speaker_rolling = rolling
             self._start_live_speaker(s, rolling)
             log.info("扬声器通道实时字幕：step %d ms、单句窗口 %.1f s、定稿静音 %.0f ms、句界 %s",
@@ -139,6 +145,8 @@ class SpeakerMixin(EngineBase):
             stream.start()
         except Exception as exc:  # noqa: BLE001
             self._speaker_seg = None
+            if self._speaker_rolling is not None:
+                self.end_speaker()
             self._speaker_phase = "error"
             message = f"打开扬声器通道失败：{exc}"
             self.last_error = message
@@ -170,7 +178,7 @@ class SpeakerMixin(EngineBase):
         if rolling is not None:
             try:
                 rolling.stop()          # 内部会把最后半句 flush 成 final
-                log.info("扬声器实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，"
+                log.info("扬声器实时字幕结束：%d 次识别调用，跳过 %d 轮，停顿省掉 %d 轮，"
                          "窗口强切 %d 次（停顿处 %d），识别累计 %.1f s",
                          rolling.passes, rolling.skipped, rolling.idle_skips,
                          rolling.forced_final, rolling.valley_cuts, rolling.infer_total)

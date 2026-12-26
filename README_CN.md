@@ -186,7 +186,8 @@ python -m venv .venv
 
 ## 模型与实测
 
-识别：Qwen3-ASR 0.6B（显卡或 CPU，默认），可选更大的 1.7B、SenseVoice Small（CPU）或 Edge 在线识别。翻译：Index-Translate（免费端点，或可选本地 2B）。耗时表、精度数据、
+默认识别模型为 Qwen3-ASR 0.6B。「语音识别」页可选 Nemotron 3（仅英语）或 Nemotron 3.5（多语言），在 CPU 或 Vulkan 显卡上使用原生流式识别。
+还可选 Qwen3-ASR 1.7B、SenseVoice Small（CPU）或 Edge 在线识别。Index-Translate 翻译支持免费端点或本地 2B 模型。耗时表、精度数据、
 内存占用与模型下载见 [docs/BENCHMARKS_CN.md](docs/BENCHMARKS_CN.md)；实现见
 [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)。
 

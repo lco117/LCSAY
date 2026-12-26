@@ -597,8 +597,9 @@ class Settings:
     ali_asr_key: str = ""
     ali_asr_region: str = "cn"           # cn 北京 | intl 新加坡
     ali_fun_model: str = "fun-asr-realtime"
-    #: Qwen3-ASR 用哪个大小：0.6b（默认）| 1.7b（更大，吃显存，不适合 CPU）
+    #: 本地 GGUF 识别模型。Nemotron 的 Vulkan 设备按类型选，不保存易变的序号。
     asr_model: str = "0.6b"
+    nemotron_device: str = "auto"
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
     asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
     # 默认**不**在启动时加载：vulkan 后端一加载就常驻约 800 MiB 显存，
@@ -1252,8 +1253,12 @@ class Settings:
             self.ali_asr_region = "cn"
         if self.ali_fun_model not in ("fun-asr-realtime", "qwen-audio-3.1-asr-flash-streaming"):
             self.ali_fun_model = "fun-asr-realtime"
-        if self.asr_model not in ("0.6b", "1.7b"):
+        from .models import LOCAL_ASR_KEYS
+
+        if self.asr_model not in LOCAL_ASR_KEYS:
             self.asr_model = "0.6b"
+        if self.nemotron_device not in ("auto", "igpu", "gpu"):
+            self.nemotron_device = "auto"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
             self.asr_recommended = ""
         if self.theme not in ("dark", "light"):
@@ -1622,6 +1627,13 @@ class Settings:
     def saves_voices(self) -> bool:
         """真的在认人（会存别人的声纹和样本）。"""
         return self.speaker_id_enabled and self.voiceprint_consent
+
+    @property
+    def english_only_asr(self) -> bool:
+        """仅本地 Nemotron 英语版固定源语言，切后端后恢复用户原先选的语言。"""
+        from .models import NEMOTRON_EN
+
+        return self.asr_backend in ("cpu", "vulkan") and self.asr_model == NEMOTRON_EN.key
 
     @property
     def speech_lang(self) -> str:

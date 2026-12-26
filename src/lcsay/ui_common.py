@@ -240,8 +240,8 @@ MODE_LABELS = {"mute": "VRChat 静音联动（默认）", "ptt": "按键开关�
                "hold": "按住说话：长按热键，松开结束"}
 
 
-BACKEND_LABELS = {"cpu": "Qwen3-ASR · CPU（不占显存）",
-                  "vulkan": "Qwen3-ASR · 显卡 vulkan",
+BACKEND_LABELS = {"cpu": "本地模型 · CPU（不占显存）",
+                  "vulkan": "本地模型 · Vulkan 显卡",
                   "sensevoice": "SenseVoice · CPU（不占显卡）",
                   "edge": "Edge 在线识别（几乎不占本机，随时可能失效）",
                   "api": "云端识别 · OpenAI 兼容接口（说完一句才出字）",
@@ -249,9 +249,11 @@ BACKEND_LABELS = {"cpu": "Qwen3-ASR · CPU（不占显存）",
                   "alifun": "云端识别 · 阿里 Fun-ASR（边说边出字）"}
 
 
-#: Qwen3-ASR 的两个大小（设置里的 `asr_model`）
-ASR_MODEL_LABELS = {"0.6b": "0.6B（默认，下载 811 MB）",
-                    "1.7b": "1.7B（更大更准，下载 1447 MB）"}
+#: 本地 GGUF 模型，运行设备由 asr_backend 选择。
+ASR_MODEL_LABELS = {"nemotron": "Nemotron 3.5 · 多语言 0.6B（原生流式，716 MiB）",
+                    "nemotron-en": "Nemotron 3 · 仅英语 0.6B（原生流式，696 MiB）",
+                    "0.6b": "Qwen3-ASR · 0.6B（滚动识别，811 MiB）",
+                    "1.7b": "Qwen3-ASR · 1.7B（滚动识别，1447 MiB）"}
 
 
 class _EngineValues(Mapping):

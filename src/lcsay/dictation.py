@@ -1,6 +1,6 @@
 """当语音输入法用：我说的字一定下来，就把原文粘贴到正在打字的窗口，不等一句说完。
 
-识别每隔一小会儿把这一句从头再听一遍，接连两遍都一样的字算定下来了，先贴（`follow`）；
+使用原生流的 committed 或滚动识别的稳定前缀，先贴（`follow`）；
 说完再把剩下的补上（`put`）。贴出去的字收不回来：识别后来改了前面的字，就从最像的地方
 接着往后贴，不去动已经贴了的（别人的窗口里，删错字比多一个错字糟得多）。
 
@@ -16,6 +16,7 @@ import re
 import threading
 import time
 from collections.abc import Callable, Iterable
+from itertools import groupby
 
 from . import outputs
 
@@ -82,13 +83,26 @@ def rest_after(done: str, text: str) -> str:
     return f" {rest}" if _GLUED.match(done[-1:] + rest[:1]) else rest
 
 
+class _Destination:
+    """切走时等待，取消或在其他窗口开始录音时作废旧队列。"""
+
+    def __init__(self) -> None:
+        self.window = outputs.foreground_window()
+        self.cancelled = threading.Event()
+
+    def ready(self) -> bool:
+        return (not self.cancelled.is_set() and bool(self.window)
+                and outputs.foreground_window() == self.window)
+
+
 class Dictation:
     """要粘贴的字排队，一个线程按顺序贴。线程用到了才开。"""
 
     def __init__(self, delay_ms: Callable[[], int]) -> None:
         self._delay_ms = delay_ms
         #: (要贴的字, 说完的整句)：没说完时后一项是空的
-        self._queue: queue.Queue[tuple[str, str]] = queue.Queue()
+        self._queue: queue.Queue[tuple[str, str, _Destination | None]] = queue.Queue()
+        self._target: _Destination | None = None
         self._closed = threading.Event()
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
@@ -115,25 +129,47 @@ class Dictation:
             self._send(rest_after(done, text), text)
 
     def forget(self) -> None:
-        """重新开始录音：上一句贴到哪儿不用再记着。"""
+        """取消录音或停用听写时，丢弃原生流中尚未粘贴的内容。"""
         with self._lock:
             self._done = ""
+            if self._target is not None:
+                self._target.cancelled.set()
+                self._target = None
+
+    def reset_sentence(self) -> None:
+        """空定稿或流出错时清除本句进度，仍向原来的窗口听写。"""
+        with self._lock:
+            self._done = ""
+
+    def guard_window(self, *, new_recording: bool = False) -> None:
+        """在采集开始时绑定窗口，不能等到识别线程准备粘贴时再取焦点。"""
+        with self._lock:
+            if new_recording:
+                self._done = ""
+                # 在同一个窗口连续按下说话键时，保留上次松手后还在排队的句尾。
+                if self._target is not None and not self._target.ready():
+                    self._target.cancelled.set()
+                    self._target = None
+            if self._target is None:
+                self._target = _Destination()
 
     def _send(self, part: str, sentence: str) -> None:
         if self._closed.is_set() or not (part or sentence):
             return
-        self._queue.put((part, sentence))
         with self._lock:
+            self._queue.put((part, sentence, self._target))
             if self._thread is None:
                 self._thread = threading.Thread(target=self._run, name="dictation", daemon=True)
                 self._thread.start()
 
     def close(self) -> None:
         self._closed.set()
-        self._queue.put(("", ""))               # 叫醒正在等的线程
+        self.forget()
+        self._queue.put(("", "", None))         # 叫醒正在等的线程
 
     def _run(self) -> None:
         text = ""                               # 上次没贴、要和后面的一起贴的
+        previous = None
         while not self._closed.is_set():
             items = [self._queue.get()]
             pause = max(GATHER_S, self._pasted_at + APART_S - time.monotonic())
@@ -141,12 +177,16 @@ class Dictation:
                 return
             while not self._queue.empty():
                 items.append(self._queue.get())
-            text += "".join(part for part, _sentence in items)
-            try:
-                text = self._paste(text, "".join(sentence for _part, sentence in items))
-            except Exception as exc:  # noqa: BLE001 - 贴不出去不能让后面的句子也没了
-                text = ""
-                log.warning("粘贴失败：%s", exc)
+            for target, group in groupby(items, key=lambda item: item[2]):
+                if target is not previous:
+                    text, previous = "", target
+                batch = list(group)
+                text += "".join(item[0] for item in batch)
+                try:
+                    text = self._paste(text, "".join(item[1] for item in batch), target)
+                except Exception as exc:  # noqa: BLE001 - 贴不出去不能让后面的句子也没了
+                    text = ""
+                    log.warning("粘贴失败：%s", exc)
 
     def _wait_release(self) -> bool:
         """等 Ctrl / Alt / Shift / Win 都松开；中途关掉返回 False。"""
@@ -155,8 +195,10 @@ class Dictation:
                 return False
         return not self._closed.is_set()
 
-    def _paste(self, text: str, sentence: str) -> str:
+    def _paste(self, text: str, sentence: str, target: _Destination | None = None) -> str:
         """贴出去；返回还不能贴、要和后面的一起贴的那部分。"""
+        if target is not None and not self._await_target(target):
+            return ""
         if outputs.foreground_is_mine():        # 焦点在自己窗口上：别往设置框里打字
             if not sentence:
                 return text                     # 话没说完，切到别的窗口再贴
@@ -164,7 +206,12 @@ class Dictation:
             return ""
         if not text.strip():
             return text                         # 只剩句尾的空格：和下一句一起贴
-        while not outputs.paste_text(text, delay_ms=self._delay_ms()):
+        guard = {"can_paste": target.ready} if target is not None else {}
+        while not outputs.paste_text(text, delay_ms=self._delay_ms(), **guard):
+            if target is not None and not target.ready():
+                if not self._await_target(target):
+                    return ""
+                continue
             if not outputs.held_modifier():
                 log.warning("这几个字没粘贴出去：剪贴板被别的程序占着，或者系统不让发按键")
                 return ""
@@ -173,3 +220,11 @@ class Dictation:
         self._pasted_at = time.monotonic()
         log.info("已粘贴 %d 字", len(text))
         return ""
+
+    def _await_target(self, target: _Destination) -> bool:
+        if not target.window:
+            return False
+        while not target.ready():
+            if target.cancelled.is_set() or self._closed.wait(0.1):
+                return False
+        return not self._closed.is_set()

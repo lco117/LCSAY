@@ -42,20 +42,23 @@ class CaptionService:
 
     def begin(self, deliver: bool = True, show: bool = True) -> dict:
         s = self._engine.settings()
-        self.deliver = bool(deliver)
-        self.show = bool(show)
         asr = self._engine.asr
         if asr is None:
             return {"ok": False, "reason": "识别引擎未加载"}
         config = rolling_config(s, str(self._engine.asr_info.get("backend") or ""))
         config.hold_ms, config.hold_from_ms = s.caption_turn_wait_s * 1000.0, TURN_FROM_MS
         step = config.step_ms
+        # stop 会等识别线程送出最后一句，回调也要取这把锁。
+        if self._rolling is not None:
+            self.end()
+        self.deliver = bool(deliver)
+        self.show = bool(show)
         with self._lock:
-            if self._rolling is not None:
-                self._rolling.stop()
             rolling = new_stream(asr, config, channel="mic")
             rolling.on_partial = self._on_partial
             rolling.on_final = lambda text, r=rolling: self._on_final(text, r.final_audio)
+            if self._engine.asr_info.get("native_streaming"):
+                rolling.on_empty = self._engine._dictation.reset_sentence
             if hasattr(rolling, "on_error"):
                 rolling.on_error = lambda message: self._engine.emit(
                     "error", {"message": message})
@@ -110,13 +113,16 @@ class CaptionService:
         if rolling is not None and pcm is not None and len(pcm):
             rolling.feed(pcm)
 
-    def end(self) -> list[str]:
+    def end(self, *, cancel: bool = False) -> list[str]:
         with self._lock:
             rolling, self._rolling = self._rolling, None
             self.active = False
         if rolling is not None:
-            rolling.stop()          # 内部会把最后半句 flush 成 final
-            log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，窗口强切 %d 次，"
+            if cancel and hasattr(rolling, "cancel"):
+                rolling.cancel()
+            else:
+                rolling.stop()      # 正常停止要把最后半句送出
+            log.info("实时字幕结束：%d 次识别调用，跳过 %d 轮，停顿省掉 %d 轮，窗口强切 %d 次，"
                      "识别累计 %.1f s", rolling.passes, rolling.skipped, rolling.idle_skips,
                      rolling.forced_final, rolling.infer_total)
             if getattr(rolling, "turn_end", None) is not None:

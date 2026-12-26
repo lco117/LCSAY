@@ -263,6 +263,96 @@ def test_the_microphone_pastes_while_i_am_still_talking(engine):
     assert engine.said[2:] == ["然后，去吃火锅。"]
 
 
+def test_native_dictation_uses_committed_only(engine, monkeypatch):
+    engine.asr = SimpleNamespace(streaming=True)
+    engine.asr_info["native_streaming"] = True
+    monkeypatch.setattr(outputs, "foreground_window", lambda: 10)
+    engine._caption._on_partial("今天天气", "可能会变")
+    engine._caption._on_final("今天天气不错。")
+    assert engine.said == ["今天天气…", "今天天气不错。"]
+
+
+def test_changed_focus_between_clipboard_and_keypress(monkeypatch):
+    current = [10]
+    clipboard, sent = [], []
+    waiting = threading.Event()
+
+    def wait_release(_timeout):
+        if not waiting.is_set():
+            current[0] = 20
+            waiting.set()
+        return True
+
+    monkeypatch.setattr(outputs, "foreground_window", lambda: current[0])
+    monkeypatch.setattr(outputs, "foreground_is_mine", lambda: False)
+    monkeypatch.setattr(outputs, "held_modifier", lambda: False)
+    monkeypatch.setattr(outputs, "set_clipboard", lambda t: clipboard.append(t) or True)
+    monkeypatch.setattr(outputs, "wait_release", wait_release)
+    monkeypatch.setattr(outputs, "send_ctrl_v",
+                        lambda: sent.append((current[0], clipboard[-1])) or True)
+    made = Dictation(lambda: 0)
+    try:
+        made.guard_window()
+        made.follow("今天")
+        assert waiting.wait(5)
+        assert not sent
+        current[0] = 10
+        assert wait_for(lambda: sent == [(10, "今天")])
+        made.follow("今天")
+        made.put("今天天气好。")
+        assert wait_for(lambda: sent == [(10, "今天"), (10, "天气好。")])
+    finally:
+        made.close()
+
+
+def test_native_consecutive_recordings_keep_queued_end(desk, dictation, monkeypatch):
+    monkeypatch.setattr(outputs, "foreground_window", lambda: 10)
+    monkeypatch.setattr(outputs, "paste_text", lambda text, **kw: desk.pasted.append(text) or True)
+    desk.held = True
+    dictation.guard_window(new_recording=True)
+    dictation.follow("第一句")
+    dictation.put("第一句。")
+    dictation.guard_window(new_recording=True)
+    dictation.put("第二句。")
+    desk.held = False
+    assert wait_for(lambda: "".join(desk.pasted) == "第一句。第二句。")
+
+
+def test_empty_final_clears_only_the_dictation_cursor(desk, dictation):
+    dictation.follow("请回答")
+    dictation.reset_sentence()
+    dictation.follow("好的")
+    assert wait_for(lambda: "".join(desk.pasted) == "请回答好的")
+
+
+def test_cancel_invalidates_waiting_dictation(monkeypatch):
+    focused = [10]
+    checked = threading.Event()
+    sent = []
+
+    def foreground():
+        if focused[0] == 20:
+            checked.set()
+        return focused[0]
+
+    monkeypatch.setattr(outputs, "foreground_window", foreground)
+    monkeypatch.setattr(outputs, "foreground_is_mine", lambda: False)
+    monkeypatch.setattr(outputs, "held_modifier", lambda: False)
+    monkeypatch.setattr(outputs, "paste_text", lambda text, **kw: sent.append(text) or True)
+    made = Dictation(lambda: 0)
+    try:
+        made.guard_window()
+        focused[0] = 20
+        made.follow("旧话")
+        assert checked.wait(5)
+        made.forget()
+        made.guard_window()
+        made.put("新话")
+        assert wait_for(lambda: sent == ["新话"])
+    finally:
+        made.close()
+
+
 def test_the_other_auto_paste_pauses(engine, monkeypatch):
     pasted: list[str] = []
     monkeypatch.setattr("lcsay.engine.publish.paste_text",

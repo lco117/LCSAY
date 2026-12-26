@@ -16,6 +16,7 @@
 
 from __future__ import annotations
 
+import copy
 import threading
 import time
 from typing import Any
@@ -150,7 +151,7 @@ class Engine(
         self._partial_src = ""                 # 对应时刻识别到的原文
         self._incr = IncrementalTranslator(
             translator_factory=self._ready_translator,
-            config_provider=settings_provider,
+            config_provider=self._speech_settings,
             on_published=self._on_published,
             send=self._send_chatbox,
             on_failed=self._on_translate_failed,
@@ -162,7 +163,7 @@ class Engine(
             on_skipped=lambda: self.emit("info", {"message": tr("按规则，这句没有发送")}),
         )
         #: 朗读麦克风那句的译文（开关关着时什么都不做）
-        self.tts = TtsService(settings_provider, emit=self.emit)
+        self.tts = TtsService(self._speech_settings, emit=self.emit)
         #: 把指定软件的声音复制一份送进 VB-CABLE（给 VRChat 麦克风）；设置里没选就什么都不做。
         #: 这里只建对象，主窗口画出来后界面再调 `relay.start()`
         self.relay = AppRelay(settings_provider)
@@ -283,8 +284,16 @@ class Engine(
         except Exception:  # noqa: BLE001
             pass
 
-    def settings(self):
+    def _speech_settings(self):
+        """英语版把两个语音通道的源语言一起交给识别和翻译，不改用户保存的设置。"""
         s = self._settings()
+        if getattr(s, "english_only_asr", False):
+            s = copy.copy(s)
+            s.source_lang = s.speaker_source_lang = "en"
+        return s
+
+    def settings(self):
+        s = self._speech_settings()
         chunking.set_template(bubble_layout.effective(s))          # 气泡模板是全局的排版规则
         chunking.set_keep_same(getattr(s, "translate_enabled", True))
         return s

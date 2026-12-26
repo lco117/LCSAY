@@ -3,12 +3,15 @@
 from __future__ import annotations
 
 import time
+from functools import partial
 from typing import Any
 
 from .. import asr_bench, gpulib, zhconv
 from ..asr import EDGE, SENSEVOICE, asr_model_path, build_asr
 from ..hotword_marks import hotword_spans
+from ..models import NEMOTRON_NAMES
 from ..mt_fallback import FallbackTranslator
+from ..nemotron import NemotronASR
 from ..settings import CLOUD_ASR, parse_hotwords
 from ..translator import build_translator
 from ._base import EngineBase
@@ -22,6 +25,11 @@ from ._common import (
     _lifecycle,
     log,
 )
+
+
+def _supports_hotwords(asr) -> bool:
+    return bool(getattr(asr, "supports_vocabulary", False)
+                or getattr(asr, "supports_text_hotwords", False))
 
 
 class ModelMixin(EngineBase):
@@ -68,12 +76,17 @@ class ModelMixin(EngineBase):
 
         path = qwen3_path(self.settings().asr_model)
         if path is None:
-            raise EngineError("找不到 Qwen3-ASR 模型，请先在「语音识别」页下载")
+            raise EngineError("找不到识别模型，请先在「语音识别」页下载")
         usable, _note = gpulib.effective_backend("vulkan")
         backends = ("vulkan", "cpu") if usable == "vulkan" else ("cpu",)
         with self._loader_lock:
+            options = {}
+            s = self.settings()
+            if s.asr_model in NEMOTRON_NAMES:
+                options["build"] = partial(NemotronASR, language_of=self._source_lang_of,
+                                           device_type=s.nemotron_device, model_key=s.asr_model)
             return asr_bench.run(
-                str(path), backends,
+                str(path), backends, **options,
                 progress=lambda name, done: self.emit("asr_bench_step",
                                                       {"backend": name, "seconds": done}))
 
@@ -86,7 +99,8 @@ class ModelMixin(EngineBase):
         if path is None:
             self.phase = PHASE_ERROR
             self.last_error = "缺少 ASR 模型"
-            name = {SENSEVOICE: "SenseVoice", EDGE: "Edge"}.get(s.asr_backend, "Qwen3-ASR")
+            local = NEMOTRON_NAMES.get(s.asr_model, "Qwen3-ASR")
+            name = {SENSEVOICE: "SenseVoice", EDGE: "Edge"}.get(s.asr_backend, local)
             raise EngineError(f"找不到 {name} 模型，请先在「语音识别」页下载")
 
         self.phase = PHASE_LOADING
@@ -117,6 +131,11 @@ class ModelMixin(EngineBase):
                 asr = cloud_asr.build(backend, self.settings, self._source_lang_of,
                                       lambda url, headers: WebSocket(
                                           url, headers, proxy=self.settings().asr_proxy))
+            elif s.asr_model in NEMOTRON_NAMES:
+                asr = NemotronASR(str(path), backend=backend, language_of=self._source_lang_of,
+                                  device_type=s.nemotron_device, model_key=s.asr_model)
+                asr.set_hotwords(hotwords)
+                self._push_hotword_spans(asr, hotwords)
             else:
                 asr = build_asr(str(path), backend=backend, hotwords=hotwords)
                 self._push_hotword_spans(asr, hotwords)
@@ -150,8 +169,11 @@ class ModelMixin(EngineBase):
                 "warmup_s": round(warm, 2),
                 "translator_warmup_s": round(warm_translate, 3),
                 "hotwords": len(asr.hotwords),
-                "hotword_support": bool(getattr(asr, "supports_vocabulary", False)),
+                "hotword_support": _supports_hotwords(asr),
             }
+            if isinstance(asr, NemotronASR):
+                self.asr_info.update(device=asr.device_name, native_streaming=True,
+                                     model_name=asr.model_name)
         self.phase = PHASE_READY
         self.stats.record_model_load(backend, asr.load_seconds)
         log.info("识别引擎就绪：%s · %s · 加载 %.2fs", path.name, backend, asr.load_seconds)
@@ -170,8 +192,7 @@ class ModelMixin(EngineBase):
     def apply_hotwords(self, terms: list[str] | None = None) -> dict:
         """保存设置时把新词表推给已经加载的会话；没加载就等下次加载带上。
 
-        实时字幕每一轮重解码都会读一次词表，所以这里换表是热生效的 ——
-        用户改完热词，下一次开口就听的是新写法。
+        Nemotron 在下一次开流时采用新词表，避免一句话中途改变已经粘贴的写法。
         """
         s = self.settings()
         if terms is None:
@@ -182,9 +203,8 @@ class ModelMixin(EngineBase):
         count = asr.set_hotwords(terms)
         self._push_hotword_spans(asr, terms)
         self.asr_info["hotwords"] = count
-        self.asr_info["hotword_support"] = bool(getattr(asr, "supports_vocabulary", False))
-        return {"ok": True, "loaded": True, "count": count,
-                "supported": bool(getattr(asr, "supports_vocabulary", False))}
+        self.asr_info["hotword_support"] = _supports_hotwords(asr)
+        return {"ok": True, "loaded": True, "count": count, "supported": _supports_hotwords(asr)}
 
     @_lifecycle
     def unload(self) -> None:

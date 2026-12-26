@@ -220,6 +220,77 @@ def test_delete_and_unload(env, monkeypatch):
 
 
 # ---------------------------------------------------------------- 换识别模型的大小
+@pytest.mark.parametrize("key", ["nemotron", "nemotron-en"])
+def test_nemotron_model_and_device_choices(env, qtbot, monkeypatch, key):
+    from lcsay.ui.pages import PageSpec
+    from lcsay.ui.pages.asr import AsrPage
+
+    monkeypatch.setattr(AsrPage, "refresh_devices", lambda self: None)
+    env.settings.asr_model = key
+    env.settings.asr_backend = "vulkan"
+    page = AsrPage(env.ctx, PageSpec("asr", "asr", "语音识别"))
+    qtbot.addWidget(page)
+    assert page.size_combo.currentData() == key
+    assert ("仅识别英语" in page.backend_note.text()) == (key == "nemotron-en")
+    assert not page.nemotron_gpu_combo.isHidden()
+    assert not env.models.bench_wanted()
+    assert page.mirror_combo.findData("modelscope") == -1
+    page.nemotron_gpu_combo.setCurrentIndex(page.nemotron_gpu_combo.findData("igpu"))
+    assert env.settings.nemotron_device == "igpu"
+    page.backend_combo.setCurrentIndex(page.backend_combo.findData("cpu"))
+    assert page.nemotron_gpu_combo.isHidden()
+    page.size_combo.setCurrentIndex(page.size_combo.findData("0.6b"))
+    assert env.settings.asr_model == "0.6b"
+    assert page.mirror_combo.findData("modelscope") >= 0
+    assert all(not w.isHidden() for w in page._rolling_options)
+
+
+@pytest.mark.parametrize("key", ["nemotron", "nemotron-en"])
+def test_nemotron_hotword_controls(env, qtbot, key):
+    from lcsay.ui.pages import PageSpec
+    from lcsay.ui.pages.hotwords import HotwordsPage
+
+    env.settings.asr_backend = "cpu"
+    env.settings.asr_model = key
+    env.settings.hotword_enabled = True
+    env.settings.hotwords = "VRChat\n小绫"
+    page = HotwordsPage(env.ctx, PageSpec("hotwords", "asr", "热词"))
+    qtbot.addWidget(page)
+    assert page.enable_switch.isEnabled()
+    assert not page.detail_card.isHidden()
+    assert "文本纠正" in page.state_label.text() and "2" in page.state_label.text()
+    assert page._prefill_hint.isHidden()
+    env.settings.asr_backend = "edge"
+    page._apply_visibility()
+    assert not page.enable_switch.isEnabled()
+    env.settings.asr_backend, env.settings.asr_model = "vulkan", "1.7b"
+    page._apply_visibility()
+    assert page.enable_switch.isEnabled() and not page._prefill_hint.isHidden()
+
+
+def test_english_model_locks_only_speech_languages_until_switched_back(env, qtbot):
+    from lcsay.ui.forms import AutoOption, Combo
+
+    env.settings.source_lang, env.settings.speaker_source_lang = "zh", "auto"
+    env.settings.asr_backend = "cpu"
+    boxes = []
+    for key in ("source_lang", "speaker_source_lang"):
+        box = Combo()
+        qtbot.addWidget(box)
+        for code in ("auto", "en", "zh"):
+            box.addItem(code, code)
+        AutoOption(env.ctx, box, key, "自动")
+        boxes.append(box)
+    env.settings.asr_model = "nemotron-en"
+    env.ctx.settings_changed.emit("asr_model")
+    assert all(box.currentData() == "en" and not box.isEnabled() for box in boxes)
+    assert (env.settings.source_lang, env.settings.speaker_source_lang) == ("zh", "auto")
+    env.settings.asr_model = "nemotron"
+    env.ctx.settings_changed.emit("asr_model")
+    assert [box.currentData() for box in boxes] == ["zh", "auto"]
+    assert all(box.isEnabled() for box in boxes)
+
+
 def test_switching_to_a_downloaded_model_reloads(env, monkeypatch):
     calls: list = []
     monkeypatch.setattr(env.models, "start_load", lambda **kw: calls.append(kw))

@@ -554,11 +554,11 @@ class DefaultDeviceWatcher(threading.Thread):
         super().__init__(name="default-device-watch", daemon=True)
         self.on_change = on_change
         self.interval = max(0.5, float(interval))
-        self._stop = threading.Event()
+        self._stop_event = threading.Event()
         self._last = _output_key()
 
     def run(self) -> None:
-        while not self._stop.wait(self.interval):
+        while not self._stop_event.wait(self.interval):
             try:
                 now = _output_key()
             except Exception:  # noqa: BLE001
@@ -571,7 +571,7 @@ class DefaultDeviceWatcher(threading.Thread):
                     log.info("处理默认设备变化失败：%s", exc)
 
     def stop(self) -> None:
-        self._stop.set()
+        self._stop_event.set()
 
     def refresh(self) -> None:
         """上层自己重建了流之后调一次，避免同一次变化被重复触发。"""

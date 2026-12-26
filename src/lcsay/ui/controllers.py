@@ -18,10 +18,9 @@ from .. import asr_bench, gpulib, model_cleanup, speaker_models
 from ..asr import SENSEVOICE
 from ..engine import PHASE_IDLE, PHASE_READY, PHASE_RECORDING, EngineError
 from ..i18n import tr
-from ..models import ModelDownloader, model_status
+from ..models import NEMOTRON_NAMES, ModelDownloader, mirrors_for, model_status
 from ..paths import human_mb
 from ..settings import CLOUD_ASR, ONLINE_ASR
-from ..ui_common import MODEL_MIRROR_NAMES
 from .context import AppContext
 from .small_models import small_models
 
@@ -160,6 +159,8 @@ class ModelController(QObject):
             v.can_cancel = not self._cancelled
         elif engine is not None and engine.asr is not None:
             backend = str(engine.asr_info.get("backend") or "")
+            if engine.asr_info.get("native_streaming"):
+                backend = f"{engine.asr_info['model_name']} · {engine.asr_info['device']}"
             v.label = tr("已加载 · {backend} · {size}", backend=backend,
                          size=status["size_label"])
             v.hint = tr("下载完成 · 模型已加载（{backend}）· {size}",
@@ -189,10 +190,9 @@ class ModelController(QObject):
             v.can_load = True
         self._emit()
 
-    @staticmethod
-    def mirrors() -> list[tuple[str, str]]:
+    def mirrors(self) -> list[tuple[str, str]]:
         """[(镜像名, 中文文案)]"""
-        return [(str(m["name"]), str(m["label"])) for m in MODEL_MIRROR_NAMES]
+        return [(str(m["name"]), str(m["label"])) for m in mirrors_for(self.ctx.settings.asr_model)]
 
     def delete_model(self) -> None:
         """删当前后端的识别模型文件；正在用就先卸掉。"""
@@ -295,8 +295,9 @@ class ModelController(QObject):
     def bench_wanted(self) -> bool:
         """第一次显卡和 CPU 都能用时自动测一次。"""
         engine = self.ctx.engine
-        # 测的是 Qwen3-ASR 显卡 / CPU 哪个快；选了 SenseVoice 就跟它没关系
+        # Nemotron 可以单独选核显，保留用户选的设备，只在手动测速时跑对照。
         return (engine is not None and not self.ctx.settings.asr_recommended
+                and self.ctx.settings.asr_model not in NEMOTRON_NAMES
                 and self.ctx.settings.asr_backend not in (SENSEVOICE, *ONLINE_ASR)
                 and not self.loading and not self.downloader.running
                 and engine.phase != PHASE_RECORDING and self._qwen_ready()
@@ -409,7 +410,7 @@ class ModelController(QObject):
         self.start_load(auto=True, force=True)
 
     def model_changed(self, previous: str, mirror: str | None = None) -> None:
-        """Qwen3-ASR 换了大小：下载过就按新的重新加载；没下载过先问，不下就换回 `previous`。"""
+        """切换本地模型，缺文件时先问，取消下载则恢复原选择。"""
         status, host = self._status(), self.ctx.host
         if status["present"] or host is None:
             self.unload_for_backend_change()

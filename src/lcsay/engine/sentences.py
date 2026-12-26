@@ -117,7 +117,10 @@ class SentenceMixin(EngineBase):
                 return ""
             probe = getattr(asr, "try_transcribe", None)
             try:
-                result = probe(pcm) if callable(probe) else asr.transcribe(pcm)
+                if self.asr_info.get("native_streaming"):
+                    result = asr.transcribe(pcm, channel="speaker")
+                else:
+                    result = probe(pcm) if callable(probe) else asr.transcribe(pcm)
             except Exception as exc:  # noqa: BLE001
                 log.info("重识别切出段失败：%s", exc)
                 return ""
@@ -131,7 +134,11 @@ class SentenceMixin(EngineBase):
 
         Edge 没说完的字不带标点、英文全是小写，先贴出去就补不回来了：它还是等一句说完。
         """
-        if self.settings().dictation_paste and not streaming_only(self.asr):
+        if self.settings().dictation_paste:
+            if self.asr_info.get("native_streaming"):
+                self._dictation.guard_window()
+            elif streaming_only(self.asr):
+                return
             self._dictation.follow(stable)
 
     def feed_sentence(self, sentence: str, stt_ms: float | None = None,
@@ -150,6 +157,8 @@ class SentenceMixin(EngineBase):
             self._typing(True)
             if not (meta or {}).get("typed"):
                 if self.settings().dictation_paste:
+                    if self.asr_info.get("native_streaming"):
+                        self._dictation.guard_window()
                     self._dictation.put(sentence)
                 else:
                     self._dictation.forget()    # 说到一半关掉的：贴了半句也不用再接着贴
