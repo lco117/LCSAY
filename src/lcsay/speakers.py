@@ -8,8 +8,11 @@
 - 回填只补原来没标的，从不改已有的标记。
 - 名牌上看到的名字和声纹记成同一个人：同一个声音最近几句多半都对上同一个名字（至少两句），
   这个声音就归他。
-- 两边对不上时听声纹的，声纹也说不准就不标：说话的人离得近，自己的名牌常在画面外，亮着的是
-  他身后开着麦的人。聊得久了总会零星撞上几次，所以只看最近几句，不一直累加。
+- 亮着好几块名牌、两边又对不上时听声纹的，声纹也说不准就不标：说话的人离得近，自己的名牌常在
+  画面外，亮着的是他身后开着麦的人。聊得久了总会零星撞上几次，所以只看最近几句，不一直累加。
+- 从头到尾只亮着一块名牌时听名牌的，除非这个声音早就一再证实是另一个人。
+- 名牌上看到的、用户指认的句子是证据，存在历史里。当初认错了也不要紧：哪条声纹、哪一句，证据
+  多半说是另一个人的，就改归那个人（`settle`）。用户指认的从不自动改。
 """
 
 from __future__ import annotations
@@ -18,7 +21,7 @@ import base64
 import logging
 from collections import Counter
 from collections.abc import Callable, Collection
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Any
 
 import numpy as np
@@ -33,6 +36,7 @@ from .voiceprint import (
     Analysis,
     Span,
     VoiceModels,
+    is_aside,
 )
 
 log = logging.getLogger("speakers")
@@ -47,11 +51,14 @@ TIERS = {"safe": (0.60, 0.10), "more": (0.50, 0.05)}
 NEW_AFTER_MAX = 10
 PILE_MAX = 12                          # 一场里同时攒着的「候选新人」最多几堆
 PILE_KEEP = 8                          # 每堆最多留几句（够建人就用不着更多）
-_tier: dict[str, Any] = {"mode": "safe", "new_after": 3, "scale": 1.0}
+_tier: dict[str, Any] = {"mode": "safe", "new_after": 3, "scale": 1.0, "named_only": False}
 
 
-def configure(mode: object, new_after: object, scale: float = 1.0) -> None:
-    """说话人识别设置变了就调一次：认人松紧、新声音要攒几句才编号、声纹模型的得分偏移。"""
+def configure(mode: object, new_after: object, scale: float = 1.0,
+              named_only: bool = False) -> None:
+    """说话人识别设置变了就调一次：认人松紧、新声音要攒几句才编号、声纹模型的得分偏移、
+    是不是只要有名字的声音（没名字的不建、也不比）。"""
+    _tier["named_only"] = bool(named_only)
     _tier["scale"] = float(scale)
     _tier["mode"] = mode if mode in TIERS else "safe"
     try:
@@ -84,6 +91,13 @@ def thresholds() -> tuple[float, float]:
 def new_below() -> float:
     """低于这个分数才算「谁都不像」，可以当新的人。"""
     return NEW_BELOW * float(_tier["scale"])
+
+
+def same_voice() -> float:
+    """两句的声纹至少这么像，才当是同一个声音。"""
+    return SAME * float(_tier["scale"])
+
+
 AUTO_PRINTS, MANUAL_PRINTS = 8, 24
 REPLACE_ABOVE = 0.8                     # 自动声纹满了：只替换掉和新的几乎一样的那条
 LIB_SECONDS, LIB_LINES = 15.0, 3        # 说得够多的声音自动进声纹库
@@ -97,6 +111,10 @@ VOTE_LINES = 10                         # 只看这个声音最近几句，而�
 #: 声纹和名牌合着看：像到 `LEAN` 就能和名牌互相印证（单凭声音还不够）；连 `UNLIKE` 都没有，就不是
 #: 名牌上那个人的声音。实录里同一个人的句子都在 0.41 以上，不同的人 95% 在 0.27 以下
 LEAN, UNLIKE = 0.42, 0.25
+#: 拿证据对声纹时用：实录里不同的人 99% 在这以下，同一个人多半在这以上
+SAME = 0.50
+MANUAL_VOTES = 3                        # 用户指认一句，抵名牌上看到几句
+PROOF_LINES = 800                       # 对证据时看最近这么多句
 NEW_PERSON = -1                         # assign() 里表示「新建一个人」
 
 #: 按编号轮着用的人物颜色（深浅两套主题上都看得清）。
@@ -123,6 +141,16 @@ def make_part(span: Span) -> dict:
             "vec": encode_vec(span.vec)}
 
 
+def talkers(parts: list[dict]) -> list[int]:
+    """切开的各段里认出了谁，按先后；别人说着、只在旁边应了一两声的不算。"""
+    said: dict[int, float] = {}
+    for part in parts:
+        if part.get("person"):
+            said[part["person"]] = said.get(part["person"], 0.0) + float(part.get("seconds") or 0.0)
+    most = max(said.values(), default=0.0)
+    return [pid for pid, seconds in said.items() if not is_aside(most, seconds)]
+
+
 def score(prints: list[np.ndarray], vec: np.ndarray) -> float:
     best = sorted((float(p @ vec) for p in prints), reverse=True)[:2]
     return sum(best) / len(best) if best else -1.0
@@ -142,6 +170,55 @@ class AssignResult:
     created: bool = False               # 这个人是这次标记时新建的
     was_library: bool = False
     dropped: int = 0                    # 原来那个人因此撤掉的声纹条数
+    moves: Moves = field(default_factory=lambda: Moves())   # 因此改归别人的声纹和句子
+
+
+@dataclass
+class Moves:
+    """改归了别人的：原来是谁的、现在是谁的，撤销时照着放回去。"""
+
+    #: (句号, 原来的人, 现在的人, 原来怎么认出来的, 原来的得分)
+    lines: list[tuple[int, int, int, str, float | None]] = field(default_factory=list)
+    #: (声纹编号, 原来的人, 现在的人)
+    prints: list[tuple[int, int, int]] = field(default_factory=list)
+
+
+class _Proofs:
+    """确定是谁说的那些声音：名牌上看到的算一票，用户指认的算 `MANUAL_VOTES` 票。"""
+
+    def __init__(self, items: list[tuple[int, int, int, np.ndarray]]) -> None:
+        """每条：(句号, 人, 几票, 声纹)。"""
+        self._lines = np.array([item[0] for item in items], dtype=np.int64)
+        self._people = np.array([item[1] for item in items], dtype=np.int64)
+        self._votes = [item[2] for item in items]
+        self._vecs = np.stack([item[3] for item in items]) if items else None
+
+    def near(self, vec: np.ndarray) -> Counter[int]:
+        """听着和 `vec` 是同一个声音的，各人有几票。"""
+        out: Counter[int] = Counter()
+        if self._vecs is not None:
+            for at in np.flatnonzero(self._vecs @ vec >= same_voice()):
+                out[int(self._people[at])] += self._votes[at]
+        return out
+
+    def likeness(self, pid: int, vec: np.ndarray, besides: int = 0) -> float:
+        """和 `pid` 的证据平均有多像；`besides` 那一句不算。"""
+        if self._vecs is None:
+            return -1.0
+        his = (self._people == pid) & (self._lines != besides)
+        return float((self._vecs[his] @ vec).mean()) if his.any() else -1.0
+
+    def owner(self, pid: int, line: int, vec: np.ndarray) -> int | None:
+        """第 `line` 句的声音记在 `pid` 名下，其实是谁的。没有更站得住的人就是 None。"""
+        votes = self.near(vec)
+        mine = votes.pop(pid, 0)
+        if not votes:
+            return None
+        other, got = votes.most_common(1)[0]
+        if got < TAG_VOTES or got < 2 * mine:
+            return None
+        like = self.likeness(other, vec)
+        return other if like >= same_voice() and like > self.likeness(pid, vec, line) else None
 
 
 class _Pile:
@@ -177,15 +254,12 @@ class _Pile:
 _PILES: dict[str, list[_Pile]] = {}
 #: 每个声音的哪几句和谁的名牌对上了（人 → 句号 → 名字），只放内存
 _VOTES: dict[int, dict[int, str]] = {}
-#: 听着是他、亮着的也是他：各有几句，只放内存
-_AGREED: Counter[int] = Counter()
 
 
 def forget_piles() -> None:
     """换了声纹模型：攒着的候选堆是旧模型的向量，全部作废。"""
     _PILES.clear()
     _VOTES.clear()
-    _AGREED.clear()
 
 
 class SpeakerBook:
@@ -199,6 +273,7 @@ class SpeakerBook:
         # 绑了 VRChat 名字的人：房间里没有他，就不可能是他（哪怕音色一样）
         people = {p["id"]: p for p in self.store.people()
                   if (p["library"] or p["session"] == session)
+                  and (p["name"] or p["vrc"] or not _tier["named_only"])
                   and not (here is not None and p.get("vrc") and p["vrc"] not in here)}
         out: dict[int, list[np.ndarray]] = {}
         for row in self.store.prints():
@@ -257,8 +332,8 @@ class SpeakerBook:
         row = self.store.line(line)
         if row is None:
             return []
-        if analysis.status == STATUS_SHORT and analysis.vec is not None:
-            # 短句的声纹不可靠：只对已经编号的人，不建新人、不写声纹
+        if (analysis.status == STATUS_SHORT or analysis.aside) and analysis.vec is not None:
+            # 短句的、旁边有人应声的，声纹不可靠：只对已经编号的人，不建新人、不写声纹
             pid, best = self.match(row["session"], analysis.vec)
             if pid is not None:
                 self.store.update_line(line, person=pid, how="auto", status="", score=best)
@@ -274,7 +349,7 @@ class SpeakerBook:
         else:
             # 没把握认成谁：先不标、不上色；和谁都不像的、彼此又相近的攒到几句才建新人
             self.store.update_line(line, status=STATUS_UNSURE, score=best, vec=pack_vec(vec))
-            if best >= new_below():
+            if best >= new_below() or _tier["named_only"]:
                 return []                         # 有点像某个人又拿不准：不标，也不当新人攒
             return self._pile(row, vec, audio, analysis.seconds, join)
         assert pid is not None
@@ -315,8 +390,7 @@ class SpeakerBook:
                 if (got := self.store.line(line)) and got["person"]
                 and got["how"] in ("manual", HOW_TAG)}
         # 这堆里有几句已经知道是谁了：这个声音就是他，不另建一个「声音 N」
-        pid = (Counter(told.values()).most_common(1)[0][0] if told
-               else self.store.new_person(session))
+        pid = self._whose(told, mine.centroid()) or self.store.new_person(session)
         for line, member, clip, secs in zip(mine.lines, mine.vecs, mine.clips, mine.seconds,
                                             strict=True):
             if told.get(line, pid) != pid:
@@ -330,6 +404,17 @@ class SpeakerBook:
         self.store.show_person(pid)
         self._promote(pid)
         return list(mine.lines)
+
+    def _whose(self, told: dict[int, int], voice: np.ndarray) -> int | None:
+        """攒起来的这个声音里有几句（句号 → 人）知道是谁：就算他的。只有一句名牌这么说、
+        又和他已有的声音不像时不算，那句可能是标错了。"""
+        if not told:
+            return None
+        pid, count = Counter(told.values()).most_common(1)[0]
+        prints = [v for r in self.store.prints(pid) if (v := unpack_vec(r["vec"])) is not None]
+        manual = any((self.store.line(line) or {}).get("how") == "manual" for line in told)
+        sure = count >= TAG_VOTES or manual or not prints or score(prints, voice) >= same_voice()
+        return pid if sure else None
 
     # ---------- 名牌 ----------
     def judge(self, line: int, name: str, lit: Collection[str], vec: np.ndarray | None) -> str:
@@ -354,17 +439,19 @@ class SpeakerBook:
         return "" if unlike else name
 
     def tag(self, line: int, name: str, seen: bool, audio: np.ndarray | None = None,
-            lit: Collection[str] = ()) -> list[int]:
+            lit: Collection[str] = (), alone: bool = False) -> list[int]:
         """名牌说这句是 `name` 说的：记进历史，和声纹认出的人合成一个。返回要重新打标签的句号。
 
         用户指认过的不动；声音已经认出是谁的，听声纹的。`seen`：能拿来证明这个声音是他（凭声音
         猜的、一直亮着的牌子都不能）。`audio`：开着说话人识别时给，这句可以当他的声纹。
+        `alone`：从头到尾只有他一块牌子亮着，这时听名牌的。
         """
         row = self.store.line(line)
         if (row is None or row["channel"] != "speaker" or row["how"] == "manual"
                 or row["status"] == STATUS_MULTI):      # 几个人一起说的，不算在一个人头上
             return []
         voice = self.store.person(row["person"]) if row["person"] else None
+        vec, mistaken = unpack_vec(row["vec"]), False
         owner = self.store.person_by_vrc(name)
         if owner is not None and not owner["vrc"]:
             self.store.set_vrc(owner["id"], name)
@@ -372,42 +459,106 @@ class SpeakerBook:
             known = bool(voice["vrc"] or voice["name"])
             same = owner is not None and voice["id"] == owner["id"]
             if same or voice["vrc"] in lit:
-                _AGREED[voice["id"]] += seen or not same    # 没看画面、凭声音猜的不算
+                if seen or not same:                # 没看画面、凭声音猜的不算
+                    self.store.update_line(line, how=HOW_TAG)       # 两边都说是他：留着当证据
                 return []
-            if not seen or (known and self._confirmed(voice)):
+            # 只亮着一块牌子、不是他的：除非这个声音早就一再证实是他，不然算声音认错了
+            mistaken = alone and bool(voice["vrc"]) and (
+                vec is None or self._proofs().near(vec)[voice["id"]] < WRONG_VOTES)
+            if not seen or (known and not mistaken and self._confirmed(voice)):
                 return []
-            if self._vote(voice["id"], line, row["session"], name, known):
+            votes = self._vote(voice["id"], line, row["session"], name, known, vec)
+            if votes:
                 pid = owner["id"] if owner else self.store.new_tagged_person(name, row["session"])
-                return self._hand_over(voice["id"], pid, row["session"], known)
-            if known:
+                return self._hand_over(voice["id"], pid, row["session"], known, votes)
+            if known and not mistaken:
                 return []
         pid = owner["id"] if owner else self.store.new_tagged_person(name, row["session"])
         status = "" if row["status"] in (STATUS_UNSURE, STATUS_SHORT) else row["status"]
         self.store.update_line(line, person=pid, how=HOW_TAG, status=status, score=None)
-        vec = unpack_vec(row["vec"]) if row["status"] == STATUS_UNSURE else None
-        if seen and vec is not None and audio is not None:
+        if vec is None:
+            return [line]
+        if not seen:                                # 凭声音猜的不能拿来证明声音
+            self.store.update_line(line, vec=None)
+            return [line]
+        if mistaken:
+            self.store.delete_prints_from(line)     # 刚才当成那个人的声纹收了
+        if audio is not None and (mistaken or row["status"] == STATUS_UNSURE):
             self._learn(pid, line, row, vec, audio)
-        return [line]
+        return [line, *(moved[0] for moved in self.settle().lines if moved[0] != line)]
 
-    def _hand_over(self, source: int, target: int, session: str, known: bool) -> list[int]:
-        """这个声音是 `target` 的。原来没名字的整个并过去；原来有名字的是认错了：只把声纹和
-        这一场凭声音标的句子还给 `target`，名牌上看到过的那几句还是原来那个人的。"""
-        if known:
-            self.store.move_voice(source, target, session)
-        else:
+    def _hand_over(self, source: int, target: int, session: str, known: bool,
+                   votes: list[int]) -> list[int]:
+        """这个声音是 `target` 的。原来没名字的整个并过去；原来有名字的是认错了：对上名牌的那几句
+        （`votes`）记成证据，他名下还有哪些声纹和句子该跟着改，看证据。"""
+        if not known:
             self.store.merge_people(source, target)
-        _AGREED.pop(source, None)
-        self._promote(target)
-        return [r["id"] for r in self.store.lines(session) if r["person"] == target]
+            self._promote(target)
+            return [r["id"] for r in self.store.lines(session) if r["person"] == target]
+        for line in votes:
+            self.store.update_line(line, person=target, how=HOW_TAG, score=None)
+        self.store.set_person_session(target, session)
+        return [*votes, *(moved[0] for moved in self.settle().lines if moved[0] not in votes)]
+
+    # ---------- 证据 ----------
+    def _proofs(self, heard: list[dict] | None = None) -> _Proofs:
+        """`heard`：已经读好的 `heard_lines` 结果。"""
+        rows = self.store.heard_lines(PROOF_LINES) if heard is None else heard
+        return _Proofs(
+            [(r["id"], r["person"], 1, v) for r in rows
+             if r["how"] == HOW_TAG and (v := unpack_vec(r["vec"])) is not None]
+            + [(r["line"] or 0, r["person"], MANUAL_VOTES, v) for r in self.store.prints()
+               if r["source"] == "manual" and (v := unpack_vec(r["vec"])) is not None])
+
+    def settle(self) -> Moves:
+        """拿证据回头对一遍：记在一个人名下的声纹和句子，听着其实是另一个人的，就改归那个人。
+        只动有名字的人；用户指认的不动。"""
+        heard, moves = self.store.heard_lines(PROOF_LINES), Moves()
+        proofs = self._proofs(heard)
+        named = {p["id"] for p in self.store.people() if p["name"] or p["vrc"]}
+        for row in heard:
+            vec = unpack_vec(row["vec"])
+            if row["person"] not in named or vec is None:
+                continue
+            owner = proofs.owner(row["person"], row["id"], vec)
+            if owner is not None:
+                moves.lines.append((row["id"], row["person"], owner, row["how"], row["score"]))
+                self.store.update_line(row["id"], person=owner, how="auto",
+                                       score=proofs.likeness(owner, vec))
+        for row in self.store.prints():
+            vec = unpack_vec(row["vec"])
+            if row["source"] != "auto" or row["person"] not in named or vec is None:
+                continue
+            owner = proofs.owner(row["person"], row["line"] or 0, vec)
+            if owner is not None:
+                moves.prints.append((row["id"], row["person"], owner))
+                self.store.set_print_person(row["id"], owner)
+        if moves.lines or moves.prints:
+            log.info("对着名牌和手动标记改正：%d 条声纹、%d 句换了人",
+                     len(moves.prints), len(moves.lines))
+        for owner in {*(move[2] for move in moves.lines), *(move[2] for move in moves.prints)}:
+            self._promote(owner)
+        return moves
+
+    def _put_back(self, moves: Moves) -> None:
+        for line, before, now, how, best in moves.lines:
+            row = self.store.line(line)
+            if row is not None and row["person"] == now and row["how"] == "auto":
+                self.store.update_line(line, person=before, how=how, score=best)
+        owners = {row["id"]: row["person"] for row in self.store.prints()}
+        for number, before, now in moves.prints:
+            if owners.get(number) == now:
+                self.store.set_print_person(number, before)
 
     def _confirmed(self, person: dict) -> bool:
         """用户亲自认定过这个声音是谁（起过名字，或者指认过句子）。"""
         return person["name"] != person["vrc"] or any(
             r["source"] == "manual" for r in self.store.prints(person["id"]))
 
-    def _vote(self, pid: int, line: int, session: str, name: str, known: bool) -> bool:
-        """这个声音的这一句对上了 `name` 的名牌。最近几句多半都是，才算是他的声音；
-        `known`：这个声音已经有名字了，看着名牌确认过是本人的句数越多越难改。"""
+    def _vote(self, pid: int, line: int, session: str, name: str, known: bool,
+              vec: np.ndarray | None) -> list[int]:
+        """这个声音的这一句对上了 `name` 的名牌。最近几句多半都是，才算是他的声音，返回对上的
+        那几句；`known`：这个声音已经有名字了，看着名牌确认过是本人的句数越多越难改。"""
         votes = _VOTES.setdefault(pid, {})
         votes[line] = name                      # 没名字的声音，对上的那几句已经记到 `name` 头上了
         spoken = {*votes, *self.store.recent_lines(pid, session, VOTE_LINES)}
@@ -415,17 +566,25 @@ class SpeakerBook:
         hits = recent.count(name)
         against = len(recent) - hits - recent.count("")
         if known:
-            against += _AGREED[pid] + self.store.tagged_lines(pid)
+            against += (self.store.tagged_lines(pid) if vec is None
+                        else self._proofs().near(vec)[pid])
         sure = (hits >= (WRONG_VOTES if known else TAG_VOTES) and hits >= 2 * against
                 and 2 * hits >= len(recent))
-        if sure:
-            del _VOTES[pid]
-        return sure
+        if not sure:
+            return []
+        del _VOTES[pid]
+        return sorted(no for no, who in votes.items() if who == name)
 
     def _learn(self, pid: int, line: int, row: dict, vec: np.ndarray, audio: np.ndarray) -> None:
-        """名牌认出来的这句当他的声纹；和他已有的声音完全不像就算了，可能是别人在说。"""
-        prints = [v for r in self.store.prints(pid) if (v := unpack_vec(r["vec"])) is not None]
-        if prints and score(prints, vec) < new_below():
+        """名牌认出来的这句当他的声纹。和他已有的声音不像、或者他还没有声纹而这句像别人，可能是
+        旁边的人在说：先不收，同样的声音对上几次了再收。"""
+        voices = self._candidates(row["session"], False)
+        mine = [v for r in self.store.prints(pid) if (v := unpack_vec(r["vec"])) is not None]
+        others = max((score(prints, vec) for who, prints in voices.items() if who != pid),
+                     default=-1.0)
+        doubtful = (score(mine, vec) < same_voice() if mine
+                    else others >= LEAN * float(_tier["scale"]))
+        if doubtful and self._proofs().near(vec)[pid] < WRONG_VOTES:
             return
         self.add_print(pid, vec, audio, source="auto", session=row["session"], line=line,
                        seconds=float(row["seconds"]))
@@ -509,6 +668,7 @@ class SpeakerBook:
             result.enriched = not result.why
             if result.enriched:
                 self.store.set_library(person)
+                result.moves = self.settle()    # 别人名下要是混进了这个声音，一起挑出来
         if person is not None:
             self._promote(person)
         result.backfilled = len(self.backfill(session))
@@ -529,6 +689,7 @@ class SpeakerBook:
         start, stop = (piece["s"], piece["e"]) if piece is not None else (0, 0)
         if done.person is not None:
             self.store.delete_prints_from(done.line, start, stop)
+        self._put_back(done.moves)
         self._label(done.line, row["parts"], done.part, done.before, done.before_how)
         if done.person is not None:
             if done.created:                    # 为这次标记建的人，连人一起收掉

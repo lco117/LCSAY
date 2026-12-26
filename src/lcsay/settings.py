@@ -797,6 +797,7 @@ class Settings:
     speaker_embed: str = "zhen"           # 声纹模型：zh 中文 | zhen 中英通用 | en 英文专用
     speaker_embed_prompt: bool = False    # 老用户升级后提示一次「换成中英通用」
     speaker_caution: str = "safe"        # safe = 宁可漏标 | more = 多标一点
+    speaker_named_only: bool = False      # 看到名牌、有名字的才建新声纹；没名字的声音也不拿来比
     speaker_new_after: int = 3            # 新声音至少攒够几句清楚的话才编号
     speaker_live_id: bool = True           # 句子没说完就先猜是谁（暂定标签）；要先开说话人识别
     speaker_live_split: bool = False       # 说着说着换了人，就在换人处把字幕切成两句
@@ -927,8 +928,8 @@ class Settings:
     clipboard_paste_when: str = "session"     # session（整段一次）| each（每发一条）
     #: 边说边把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
     dictation_paste: bool = False
-    dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
     dictation_hotkey: str = "shift+alt+d"  # 开 / 关边说边粘贴
+    dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
     dictation_autostop_s: int = 30
     #: 边说边粘贴时悬浮条能拖：上次的位置，-1 = 和平时一样在主屏底部中间
     dictation_x: int = -1
@@ -1656,6 +1657,12 @@ class Settings:
     def saves_voices(self) -> bool:
         """真的在认人（会存别人的声纹和样本）。"""
         return self.speaker_id_enabled and self.voiceprint_consent
+
+    @property
+    def named_voices_only(self) -> bool:
+        """只要有名字的声音。名牌看不成、或者不让记别人名字时不算：那样谁都建不了。"""
+        return (self.speaker_named_only and self.spatial_read_name and self.vrchat_roster_enabled
+                and self.vrchat_events_enabled)
 
     @property
     def speech_lang(self) -> str:

@@ -33,6 +33,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+Y` | Fix the chat bubble you just sent |
 | `Shift+Alt+Z` | Stop all sound effects that are playing |
 | `Shift+Alt+S` | Switch to the next scene (taken only once a scene is saved) |
+| `Shift+Alt+D` | Turn pasting while you speak on / off (can also be changed next to that switch) |
 
 Inside the LCSAY window there are a few fixed shortcuts as well (they are not global): `Ctrl+K` searches settings and runs actions,
 `Ctrl+F` searches the current page, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch pages.
@@ -276,11 +277,11 @@ There, phrases shorter than 1 second still go by silence only.
 
 **Several voices** (Several people talking at once card, on by default): when someone cuts in or talks over, the sentence is marked in the subtitles and the
 chat window. A model of about 7 MB, downloaded on first use, decides this on your PC; it extracts no voiceprints and saves no
-audio. It only marks the sentence, it does not split the two people's words.
+audio. It only marks the sentence, it does not split the two people's words. A quick "uh-huh" or "ooh" on the side does not count; the line keeps the name of whoever is talking.
 
 **When several people talk at once, separate them by direction** (same card, experimental, on by default): when two people talk over each other from
 different directions, the line is split into two when it ends, each recognized and translated on its own. Two people at most; it
-helps little when both are in nearly the same direction, and does nothing with several programs selected or with Edge online recognition.
+helps little when both are in nearly the same direction, leaves out a side that is only "uh-huh" or "ooh", and does nothing with several programs selected or with Edge online recognition.
 
 **Show subtitles on the speaker's side** (off by default): when someone speaks on your left, the subtitle appears on the left
 of the screen and never moves after that. The next line reuses the same spot unless the direction really changed. The toolbar on the
@@ -293,9 +294,14 @@ for the first time downloads an image recognition model of about 30 MB (shared w
 minimize VRChat; it may be windowed or behind other windows. Captures are not saved or uploaded. Names appear where "Show speaker" puts them, so turning this on turns that on too. On Windows 10,
 name tags covered by subtitles can't be read while VRChat is in front. Recognized names are also saved in the session history (unless recording
 of joins and leaves is off). With speaker identification on, a voice whose recent lines mostly match the same name (at least two) uses that name from then on; labels you set
-yourself are never changed. When the speaker's tag is out of view but someone behind them is lit up, a voice the app already knows is labeled by
-voice, not as the person behind; if the tag and the voice clearly disagree, no name is shown. Without speaker identification, or for the first few
-lines of an unfamiliar voice, it may still be unable to tell. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.
+yourself are never changed.
+When only one name tag is lit for the whole line, the tag decides, unless this voice has already matched someone else three times or more (usually the
+speaker has walked up close, their tag is out of view, and the lit one belongs to someone behind). When several are lit, a known voice is labeled by
+voice, and if the two clearly disagree, no name is shown. Without speaker identification, or for the first few lines of an unfamiliar voice, the person
+behind may still be shown. Mistakes correct themselves: when the same voice later matches another name several times, the voiceprints and lines filed
+under the wrong person move over. One line labeled by hand counts as three name tag matches.
+Once a voice is linked to a name, it is not compared while that person is not in the instance. "Only learn new voices when their name tag is seen; leave
+unnamed voices unlabeled" (off by default) stops numbering unknown voices and leaves the unnamed ones collected earlier out of the comparison. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.
 People far away have name tags too small to read, and they are easily mistaken for the speaker, so tags shorter than 5.5% of the picture height are skipped by default. "Only name tags at least this tall" changes that (0 looks at tags of any size); adjust it if you changed the name tag size in VRChat.
 
 Since 1.5.3 the channel is shown as **on-screen subtitles** by default (switch back to the chat window on the Speaker page):

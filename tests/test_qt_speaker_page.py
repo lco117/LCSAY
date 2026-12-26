@@ -115,3 +115,16 @@ def test_name_tags_say_so_when_the_room_list_is_off(make, monkeypatch):
     page.ctx.settings.vrchat_roster_enabled = True
     page.ctx.settings_changed.emit("vrchat_roster_enabled")
     assert not page.roster_off.isVisibleTo(page)
+
+
+def test_only_named_voices_needs_everything_it_depends_on(make, monkeypatch):
+    monkeypatch.setattr(ocr_models, "status", lambda: {"installed": True})
+    page = make(spatial_read_name=True, vrchat_roster_enabled=True, vrchat_events_enabled=True)
+    switch, settings = page.names_form.widgets["speaker_named_only"], page.ctx.settings
+    assert switch.isVisibleTo(page) and not switch.isChecked() and not settings.named_voices_only
+    switch.setChecked(True)
+    assert settings.named_voices_only
+    settings.vrchat_roster_enabled = False          # 没有名单就认不出名牌：照旧编号，不然谁都建不了
+    assert not settings.named_voices_only
+    page.names_form.widgets["spatial_read_name"].setChecked(False)
+    assert not switch.isVisibleTo(page)

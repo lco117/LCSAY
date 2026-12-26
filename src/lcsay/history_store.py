@@ -976,6 +976,12 @@ class HistoryStore:
         row = self._one("SELECT COUNT(*) AS n FROM lines WHERE person=? AND how='tag'", (pid,))
         return int(row["n"]) if row else 0
 
+    def heard_lines(self, count: int) -> list[dict]:
+        """最近凭声音或名牌认出是谁、声纹也留着的句子（用户指认的不在内），新的在前。"""
+        return self._rows(
+            "SELECT id, session, person, how, score, vec FROM lines WHERE vec IS NOT NULL "
+            "AND person IS NOT NULL AND how IN ('auto','tag') ORDER BY id DESC LIMIT ?", (count,))
+
     def recent_lines(self, pid: int, sid: str, count: int) -> list[int]:
         """他这一场最近说的几句（句号）。"""
         return [row["id"] for row in self._rows(
@@ -1019,14 +1025,6 @@ class HistoryStore:
             if row["library"]:
                 self.set_library(target)
             self._run("DELETE FROM people WHERE id=?", (source,))
-
-    def move_voice(self, source: int, target: int, sid: str) -> None:
-        """声音认错了人：声纹和这一场凭声音标的句子改归 `target`，其余的还是 `source` 的。"""
-        with self._lock:
-            self._run("UPDATE prints SET person=? WHERE person=?", (target, source))
-            self._run("UPDATE lines SET person=? WHERE person=? AND session=? AND how='auto'",
-                      (target, source, sid))
-            self.set_library(source, False)
 
     def delete_person(self, pid: int) -> None:
         with self._lock:
@@ -1088,6 +1086,9 @@ class HistoryStore:
     def set_meta(self, key: str, value: str) -> None:
         self._run("INSERT INTO meta(key, value) VALUES(?,?) "
                   "ON CONFLICT(key) DO UPDATE SET value=excluded.value", (key, value))
+
+    def set_print_person(self, print_id: int, pid: int) -> None:
+        self._run("UPDATE prints SET person=? WHERE id=?", (pid, print_id))
 
     def set_print_vec(self, print_id: int, vec: np.ndarray) -> None:
         self._run("UPDATE prints SET vec=? WHERE id=?", (pack_vec(vec), print_id))

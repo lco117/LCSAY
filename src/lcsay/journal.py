@@ -59,6 +59,7 @@ class Journal:
         self._models_key = ""
         self._rebuilding = False
         self._warned_missing = False
+        self._settled = False                     # 这次启动后，拿证据对过一遍声纹库了
         self._vad: Vad | None = None
         #: 扬声器通道已经判过人声时，这里接着用它的结果；由引擎挂上
         self.make_vad: Callable[[], Vad] = lambda: SileroVadModel(default_model_path())
@@ -108,7 +109,8 @@ class Journal:
     def book(self) -> SpeakerBook:
         s = self._settings()
         speakers.configure(getattr(s, "speaker_caution", "safe"),
-                           getattr(s, "speaker_new_after", 3), self.embed_profile().scale)
+                           getattr(s, "speaker_new_after", 3), self.embed_profile().scale,
+                           self._flag("named_voices_only"))
         speakers.set_presence(self._room_names)
         return SpeakerBook(self.store)
 
@@ -339,21 +341,24 @@ class Journal:
 
         self._write("回填译文", save)
 
-    def tag(self, line: int, name: str, seen: bool, lit: Mapping[str, float] | None = None) -> None:
+    def tag(self, line: int, name: str, seen: bool, lit: Mapping[str, float] | None = None,
+            alone: str = "") -> None:
         """看名牌认出这句是谁说的：记进历史，和声纹合在一起。不让记别人名字时不存。
 
-        `name` 空着 = 名牌拿不准；`lit`：方向对得上、牌子亮着的人，合着声纹可能就认得出。"""
+        `name` 空着 = 名牌拿不准；`lit`：方向对得上、牌子亮着的人，合着声纹可能就认得出；
+        `alone`：从头到尾只亮着谁一块牌子，这时名牌比声纹作准。"""
         if line and self._flag("history_enabled") and self._flag("vrchat_events_enabled"):
-            job = ("tag", line, name, seen, dict(lit or {}))
+            job = ("tag", line, name, seen, dict(lit or {}), alone)
             self._write("记名牌", lambda: self._submit(job))     # 排在这一句的文字和声纹后面
 
-    def _tag(self, line: int, name: str, seen: bool, lit: dict[str, float]) -> None:
+    def _tag(self, line: int, name: str, seen: bool, lit: dict[str, float], alone: str) -> None:
         audio, vec = self._recent.get(line, (None, None)) if self._flag("saves_voices") else (
             None, None)
         with self.speaker_lock:
             book = self.book()
-            who = book.judge(line, name, lit, vec)
-            changed = book.tag(line, who, seen or who != name, audio, lit) if who else []
+            who = alone or book.judge(line, name, lit, vec)
+            changed = book.tag(line, who, seen or who != name, audio, lit,
+                               alone=bool(alone)) if who else []
         if changed:
             self._labels(changed)
             self._changed()
@@ -501,6 +506,9 @@ class Journal:
         with self.speaker_lock:
             analysis = models.analyse(pcm, loose)
             book = self.book()
+            if not self._settled:                       # 以前认错、留在库里的，先改过来
+                self._settled = True
+                book.settle()
             changed = book.observe(line, analysis, pcm)
         self._recent[line] = pcm, analysis.vec
         while len(self._recent) > KEEP_RECENT:
@@ -558,11 +566,10 @@ class Journal:
     def _labels(self, lines: list[int]) -> None:
         for number in lines:
             row = self.store.line(number)
-            if row is None:
+            if row is None or row["session"] != self._session:      # 以前的会话：字幕上早没有了
                 continue
-            # 整句没标人时看切出来的段：一句里认出几个人就一起挂上
-            ids = [row["person"]] if row["person"] else [
-                part.get("person") for part in row["parts"] or []]
+            # 整句没标人时看切出来的段：一句里认出几个人就一起挂上，只应了一两声的不算
+            ids = [row["person"]] if row["person"] else speakers.talkers(row["parts"] or [])
             people = [p for p in (self.store.person(i) for i in dict.fromkeys(ids) if i)
                       if p is not None and p["number"]]
             if not people:

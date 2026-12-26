@@ -441,10 +441,13 @@ def test_a_known_voice_keeps_its_name_until_the_tags_disagree_again_and_again():
     """说话的人离得近，自己的名牌在画面外，亮着的是身后的人：一两句不算数。"""
     plates = [(800, 0, CYAN)]
     watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame(*plates))
-    for line in (1, 2):
+    for line in (1, 2, -1):
         say(0.0, 1)
         watch.voice(5)
         watch.finish(line, "句")
+        plates[0] = (800, 0, None)
+        say(None, 25)
+        plates[0] = (800, 0, CYAN)
     names = []
     for line in (3, 4, 5):
         plates[0] = (800, 1, None)
@@ -467,19 +470,44 @@ def test_someone_lit_behind_now_and_then_does_not_take_over_a_voice():
         assert out[-1]["name"] == "Alice"
         plates[0] = (800, 1, None)
         say(None, 25)
-        if line >= 2:                               # 之后她走近了，自己的牌子在画面外
+        if line >= 3:                               # 之后她走近了，自己的牌子在画面外
             plates[0] = (800, 1, CYAN if line % 2 else None)
         else:
             plates[0] = (800, 0, CYAN)
 
 
-def test_a_voice_the_history_knows_is_not_given_to_whoever_stands_behind():
-    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((800, 1, CYAN)))
+def test_a_voice_the_history_knows_stands_while_several_tags_are_lit():
+    watch, say, out = _watch(_Reader("Bobby", "Carol"),
+                             lambda: _frame((800, 0, CYAN), (1400, 1, CYAN)),
+                             ("Alice", "Bobby", "Carol"))
     for line in range(1, 6):
         say(0.0, 1)
         watch.voice(5, "Alice")                     # 会话历史里记着：这个声音是 Alice
         watch.finish(line, "句")
         assert out[-1] == {"name": "Alice", "line": line, "src": "句", "final": True}
+
+
+def test_the_only_lit_tag_beats_a_voice_that_was_never_checked():
+    """声纹认错的时候：当面只有一个人亮着，就是他。"""
+    told = []
+    watch, say, out = _watch(_Reader("Alice", "Bobby"), lambda: _frame((800, 1, CYAN)))
+    watch._named = lambda *got: told.append(got)
+    say(0.0, 0.3)
+    watch.voice(5, "Alice")
+    say(0.0, 1)                                     # 会话历史认得的声音也要看一眼
+    watch.finish(1, "句")
+    assert out[-1] == {"name": "Bobby", "line": 1, "src": "句", "final": True}
+    assert (told[-1][1], told[-1][2], told[-1][4]) == ("Bobby", True, "Bobby")
+
+
+def test_two_lit_tags_are_not_a_lone_one():
+    told = []
+    watch, say, _out = _watch(_Reader("Alice", "Bobby"),
+                              lambda: _frame((800, 0, CYAN), (1400, 1, CYAN)))
+    watch._named = lambda *got: told.append(got)
+    say(0.0, 1)
+    watch.finish(1, "句")
+    assert (told[-1][1], told[-1][4]) == ("Alice", "")
 
 
 def test_two_separate_pauses_also_give_away_an_open_mic():
