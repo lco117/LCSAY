@@ -44,7 +44,7 @@ SAME_TIP = (
 DODGE_TIP = ("字幕挡住 VRChat 的打字框、菜单或别的窗口时，把鼠标移过去就能看见后面的东西，也点得到；移开或停几秒就恢复。",  # noqa: E501
              "只在锁定位置时有用。在游戏里转视角时不会变淡，VR 里没有。")
 WINDOW_TIP = "独占全屏的游戏会盖住字幕，把游戏改成无边框窗口。VR 里在「VR 头显」页选显示位置，选「跟着头」就固定在视野中下方。"  # noqa: E501
-FOLLOW_TIP = "对方说话时字幕随声音左右移动，说完停在原处；分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。"  # noqa: E501
+FOLLOW_TIP = "一句话开口时声音在哪边，字幕就出现在哪边，之后不再挪动；下一句方向差不多就还在老地方，真的换了方向才换。分不出前后，背后的声音也在中间。多人同时说话时按最响的那个。鼠标放到字幕上，工具条里也有这个开关。"  # noqa: E501
 FAR_TIP = "声音比这个数还小，就当成离得远：开着上面的开关时不识别，VR 字幕的方位箭头会加括号。数值越接近 0，被当成远的声音越多。"  # noqa: E501
 TURN_TIP = (
     "停顿时先判断对方说完没有，没说完就继续等，最多等到下面设的时间。",
@@ -373,7 +373,7 @@ class SpeakerPage(Page):
     def _build_place(self) -> None:
         card, form = self._card("声音方位与远近")
         self.place_form = form
-        form.check("spatial_mark", "字幕跟着声音方位走（左边的人说话，字幕就在屏幕左边）",
+        form.check("spatial_mark", "字幕出现在说话的人那一边（左边的人说话，字幕就在屏幕左边）",
                    on_change=lambda _on: self.ctx.settings_changed.emit("spatial_mark"),
                    tip=FOLLOW_TIP)
         form.check("spatial_arrow", "VR 字幕前面用箭头标出声音在哪边",

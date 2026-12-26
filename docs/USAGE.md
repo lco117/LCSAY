@@ -281,9 +281,10 @@ audio. It only marks the sentence, it does not split the two people's words.
 different directions, the line is split into two when it ends, each recognized and translated on its own. Two people at most; it
 helps little when both are in nearly the same direction, and does nothing with several programs selected or with Edge online recognition.
 
-**Move subtitles to where the sound comes from** (off by default): when someone speaks on your left, the subtitle appears on the left
-of the screen and stays there when they finish. The toolbar on the subtitles has the same switch. Front and back cannot be told
-apart; sounds behind you stay in the middle. VR subtitles have a separate arrow. Distant voices can be skipped by level.
+**Show subtitles on the speaker's side** (off by default): when someone speaks on your left, the subtitle appears on the left
+of the screen and never moves after that. The next line reuses the same spot unless the direction really changed. The toolbar on the
+subtitles has the same switch. Front and back cannot be told apart; sounds behind you stay in the middle. VR subtitles have a separate
+arrow. Distant voices can be skipped by level.
 
 **Label who is speaking by reading name tags** (experimental, off by default): while someone speaks, the app looks at the VRChat window now
 and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Turning it on

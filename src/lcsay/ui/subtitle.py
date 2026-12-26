@@ -22,8 +22,8 @@ from PySide6.QtWidgets import QFrame, QHBoxLayout, QToolButton, QWidget
 
 from ..i18n import tr
 from ..pin_model import Row, stamp
+from ..spatial import SAME_SPOT, screen_place
 from ..spatial import arrow as spatial_arrow
-from ..spatial import screen_place
 from . import icons
 from .context import AppContext
 from .pin_window import PinFeed
@@ -45,6 +45,9 @@ WAIT_MAX_S = 20.0
 FREE_UNITS, EXTRA_PER_UNIT = 12.0, 0.15
 #: 「再看一眼」叫回最近几句，至少停多久；字多的多停（每字宽 `EXTRA_PER_UNIT` 秒），最多停多久
 RECALL_LINES, RECALL_S, RECALL_MAX_S = 5, 6.0, 20.0
+#: 没开实时字幕时方位紧跟在字后面到：最多等它这么久，免得字幕先亮在中间再滑到旁边。
+#: 比定时刷新（TICK_MS）长一点，等不到时下一次刷新就显示
+SPOT_WAIT_S = 0.3
 #: 刚开始听、还没人说话时，先亮一会儿让人知道字幕在哪
 PLACEHOLDER_S = 8.0
 TICK_MS = 200
@@ -83,6 +86,9 @@ class SubtitleStore(QObject):
         self._done: dict[int, float] = {}       # 译文定下来的时刻
         self._gone: set[int] = set()            # 已经消失的，不再回来
         self._sources: set[int] = set()         # 原文行（不算没配上对、单独成行的译文）
+        self._born: dict[int, float] = {}       # 这一行刚出来的时刻
+        #: 按声音方位摆的：每一句定在哪个声像（None = 没量到，摆在原位）。定了就不再改
+        self._spots: dict[int, float | None] = {}
         self._back: dict[int, bool] = {}        # 叫回来再看的：叫的时候是不是已经消失了
         self._back_until = 0.0
         self.feed.rowsInserted.connect(lambda _p, first, last: self._touch(first, last))
@@ -92,6 +98,7 @@ class SubtitleStore(QObject):
         now = self.clock()
         for row in self.feed.rows[first:last + 1]:
             self._seen[row.uid] = now
+            self._born.setdefault(row.uid, now)
             if row.pairable:
                 self._sources.add(row.uid)
             if not row.kind.startswith("live"):
@@ -112,6 +119,20 @@ class SubtitleStore(QObject):
             return done
         waited = self._seen.get(row.uid, now) + WAIT_MAX_S
         return waited if now >= waited else None
+
+    def _spot(self, row: Row) -> float | None:
+        """这一句摆在哪个声像：第一次显示时定下来，之后说话的人走动、转头都不跟着挪。
+
+        和前面某一句方向差不多就用那一句的位置（从最近的找起），两个人轮着说各回各的位置。
+        比的是当时定下的位置，不是上一句实际量到的，慢慢走远了照样会换。
+        """
+        if row.uid not in self._spots:
+            pan = row.pan
+            if pan is not None:
+                pan = next((old for old in reversed(self._spots.values())
+                            if old is not None and abs(old - pan) < SAME_SPOT), pan)
+            self._spots[row.uid] = pan
+        return self._spots[row.uid]
 
     @property
     def recalling(self) -> bool:
@@ -140,7 +161,8 @@ class SubtitleStore(QObject):
         不显示译文时原文就是正文，也不等译文：说完就开始计时。
         原文译文都显示时，大字只留给译文：还没到就先占着那一行（`Entry.waiting`），
         没翻出来就只有小字原文。边听边翻时，半句译文后面一直挂着点，整句的到了才去掉。
-        声音方位二选一：`by_place` 把字幕摆到那个方向，`show_spatial` 在字幕前面画箭头。
+        声音方位二选一：`by_place` 把字幕摆到那个方向（见 `_spot`），`show_spatial` 在字幕前面
+        画箭头（箭头一样宽，换了也不挪字，所以一直跟着声音）。
         叫回来再看的（`recall`）不管过没过期都给，已经消失过的带上时间，和新说的分得开。
         """
         if self.recalling:
@@ -186,6 +208,9 @@ class SubtitleStore(QObject):
                     text, extra, where = src, "", "text"
             else:
                 continue                        # 只显示译文：等译文到
+            if by_place and not row.mine and row.pan is None and row.uid not in self._spots \
+                    and now - self._born.get(row.uid, now) < SPOT_WAIT_S:
+                continue                        # 方位马上就到，到了直接出现在那边
             if text or extra or guess:
                 name = row.speaker if show_name or row.mine else ""
                 if row.crowd:                   # 不止一个人：只说「多人」，不挂某一个人的名字
@@ -194,8 +219,8 @@ class SubtitleStore(QObject):
                     name = " ".join(x for x in (lang_tag(row.src or text), name) if x)
                 mark = (spatial_arrow(row.pan, row.dist)
                         if show_spatial and row.pan is not None and not row.mine else "")
-                place = (screen_place(row.pan)
-                         if by_place and row.pan is not None and not row.mine else None)
+                spot = self._spot(row) if by_place and not row.mine else None
+                place = None if spot is None else screen_place(spot)
                 out.append(Entry(text, extra, name, "" if row.crowd else row.speaker_color,
                                  stamp(row.ts) if show_time or self._back.get(row.uid) else "",
                                  guess,
@@ -211,6 +236,8 @@ class SubtitleStore(QObject):
         self._done.clear()
         self._gone.clear()
         self._sources.clear()
+        self._born.clear()
+        self._spots.clear()
         self._back.clear()
 
 
@@ -312,7 +339,7 @@ class SubtitleWindow(QWidget):
         row.setSpacing(2)
         for name, icon, tip in (("settings", "gear", "字幕样式设置"),
                                 ("mine", "mic", "把我说的话也显示进来"),
-                                ("follow", "follow", "字幕跟着声音方位走"),
+                                ("follow", "follow", "字幕出现在说话的人那一边"),
                                 ("lock", "lock", "锁定（之后鼠标点不到字幕）"),
                                 ("close", "close", "关闭字幕并停止扬声器识别")):
             button = QToolButton(bar)
@@ -753,7 +780,7 @@ class SubtitleController(QObject):
             s.spatial_mark = not s.spatial_mark
             self.ctx.schedule_save()
             self.ctx.settings_changed.emit("spatial_mark")
-            self.ctx.flash(tr("字幕会跟着声音左右移动") if s.spatial_mark
+            self.ctx.flash(tr("字幕会出现在说话的人那一边") if s.spatial_mark
                            else tr("字幕固定在原位，不跟着声音移动"))
         elif name == "lock":
             self.ctx.settings.subtitle_locked = True
