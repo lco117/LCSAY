@@ -83,6 +83,8 @@ class AppContext(QObject):
     offered = Signal(str, str, object)
     #: 页面之外改了某个设置（悬浮条右键关掉、托盘、热键…）：表单据此把控件刷回来
     settings_changed = Signal(str)
+    #: 打字框的「不翻译」开了 / 关了
+    type_raw_changed = Signal(bool)
     saved = Signal()
     #: 切了场景，一批设置一起换了：自己填内容的控件（声音下拉、规则）整个重填
     scene_applied = Signal()
@@ -111,6 +113,7 @@ class AppContext(QObject):
         self.subtitle: SubtitleController | None = None
         #: 音效包（第一次用到才建，由 ui.app 挂上取用函数）；页面据此查播放进度
         self.soundpad: Callable[[], Any] | None = None
+        self.type_raw = False                     # 打字框「不翻译」；不存盘，重开软件就是翻译
         self.typed: list[str] = []                # 打字说话最近打过的几句（不落盘）
         self.session: SessionStore | None = None
         self.health: StatusController | None = None
@@ -222,6 +225,11 @@ class AppContext(QObject):
             self.flash(f"打开失败：{exc}")
 
     # ---------- 状态栏 ----------
+    def set_type_raw(self, on: bool) -> None:
+        if on != self.type_raw:
+            self.type_raw = on
+            self.type_raw_changed.emit(on)
+
     def flash(self, text: str) -> None:
         self.status.emit(str(text or ""))
 

@@ -44,6 +44,109 @@ def test_typed_publish_never_auto_pastes(engine, monkeypatch):
     assert [n for n, _p in engine.events].count("published") == 2
 
 
+def test_untranslated_text_goes_out_whole(engine, monkeypatch):
+    fed: list[tuple] = []
+    monkeypatch.setattr(engine, "_ensure_channel_queue", lambda: None)
+    monkeypatch.setattr(engine._incr, "feed",
+                        lambda s, meta=None, channel="mic": fed.append((s, meta)))
+    assert engine.say_text(" 你好。gg 今天天气不错。", raw=True) == {"ok": True, "sentences": 1}
+    assert fed[0][0] == "你好。gg 今天天气不错。" and fed[0][1]["raw"] and fed[0][1]["typed"]
+
+
+@pytest.mark.parametrize("text, read", [("gg wp", True), ("你好呀", False)])
+def test_untranslated_text_is_read_only_by_a_voice_that_speaks_it(text, read):
+    from conftest import FakeTranslator
+
+    from lcsay.incr import IncrementalTranslator
+
+    said, out = [], []
+    s = Settings(tts_enabled=True, target_lang="en", tts_target_lang="en", second_target_lang="ko",
+                 second_lang_enabled=True)
+    incr = IncrementalTranslator(
+        translator_factory=lambda *_a: FakeTranslator(), config_provider=lambda: s,
+        on_published=lambda dst, src, metrics=None: out.append((dst, src)),
+        send=lambda *a, **k: None, on_translated=lambda dst, *_a: said.append(dst))
+    incr.begin()
+    incr.feed(text, {"typed": True, "raw": True})
+    assert incr.wait_drained(5.0)
+    incr.end(wait_s=1.0)
+    assert out == [(text, text)] and said == ([text] if read else [])
+
+
+def test_suggestion_marks():
+    from lcsay.ui.widgets.suggest import pick, token_at
+
+    def found(text):
+        token = token_at(text, len(text))
+        return token and (token.kind, token.mark, token.start, token.query)
+
+    assert found("@") == ("name", "@", 0, "")
+    assert found("你好@小") == ("name", "@", 2, "小")          # 中文后面不用空格
+    assert found("hi ＠bo") == ("name", "@", 3, "bo")
+    assert found("hi :bo") == found("hi ：bo") == ("name", ":", 3, "bo")
+    assert found("/等") == ("phrase", "/", 0, "等")
+    for text in ("", "me@mail", "8:30", "注意：小", "1/2", "@" + "x" * 40):
+        assert found(text) is None, text
+    names = ["Anna", "小明", "Joanna", "Zed"]
+    assert pick(names, "") == names
+    assert pick(names, "an") == ["Anna", "Joanna"]
+    assert pick(names, "xm") == ["小明"] and pick(names, "q") == []
+
+
+def test_picking_a_name_and_a_phrase_while_typing(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from types import SimpleNamespace
+
+    from PySide6.QtCore import Qt
+
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.widgets.type_box import RawToggle, TypeLine
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    ctx = AppContext(Settings(phrases=["等我一下", "马上回来"]))
+    said: list[tuple] = []
+    room = SimpleNamespace(players=("Anna", "Bob", "Dan", "Sam"))
+    ctx.engine = SimpleNamespace(
+        say_text=lambda text, raw=False: said.append((text, raw)), set_typing=lambda _on: None,
+        journal=SimpleNamespace(roster=SimpleNamespace(room=lambda: room)))
+    line = TypeLine(ctx)
+    qtbot.addWidget(line)
+    line.show()
+    enter, tab, esc = Qt.Key.Key_Return, Qt.Key.Key_Tab, Qt.Key.Key_Escape
+
+    qtbot.keyClicks(line, "hi @")
+    assert line.suggesting()
+    qtbot.keyClicks(line, "ss")                            # 还没筛选：W S 上下移
+    qtbot.keyClicks(line, "w")
+    qtbot.keyClick(line, tab)
+    assert line.text() == "hi Bob " and not line.suggesting() and said == []
+    qtbot.keyClicks(line, "@da")
+    qtbot.keyClick(line, enter)                            # 选中，不是发送
+    assert line.text() == "hi Bob Dan " and said == []
+    qtbot.keyClicks(line, "@")
+    qtbot.keyClick(line, esc)                              # 只收起名单，字还在
+    assert line.text() == "hi Bob Dan @" and not line.suggesting()
+    line.clear()
+    qtbot.keyClicks(line, "ha :D")
+    qtbot.keyClick(line, enter)                            # 表情照样发出去
+    assert said == [("ha :D", False)]
+    qtbot.keyClicks(line, "/")
+    qtbot.keyClick(line, Qt.Key.Key_Down)
+    qtbot.keyClick(line, enter)
+    assert line.text() == "马上回来" and len(said) == 1
+
+    button, twin = RawToggle(ctx), RawToggle(ctx)
+    qtbot.addWidget(button)
+    qtbot.addWidget(twin)
+    before = line.placeholderText()
+    button.click()
+    assert twin.isChecked() and line.placeholderText() != before
+    qtbot.keyClick(line, enter)
+    assert said[-1] == ("马上回来", True)
+    button.click()
+    assert not twin.isChecked() and line.placeholderText() == before
+
+
 def test_type_line_sends_and_recalls(qtbot, tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     from PySide6.QtCore import Qt

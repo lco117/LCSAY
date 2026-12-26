@@ -439,6 +439,13 @@ Enter translates the text into the chat bubble, reads it aloud and records it li
 The bar closes itself and returns focus to the game; `↑` `↓` bring back earlier entries.
 Exclusive full-screen games cover the bar; use borderless window mode.
 
+Shortcuts while typing (both boxes): `@` lists the people in the room and inserts the name without the @ (a `:` at the start or after a space
+works too); `/` at the start inserts a saved phrase. Keep typing to filter, `Tab` or Enter picks, `↑` `↓` move (`W` `S` too, before you type a filter), `Esc` closes the list.
+Names come from the VRChat room list, read from local logs only. They are translated with the sentence, so a few may come out spelled differently.
+
+"No translation" next to the box sends exactly what you type; click again to translate. It resets when the app restarts.
+With text-to-speech on, untranslated text is read aloud only if it is in the reading language.
+
 The ☆ at the right end of both boxes opens your phrases: send, save (up to 9) or delete them, or pick a ready-made one.
 In the input bar, `Alt+number` sends one directly. In VR,
 open the LCSAY window and click it there. The first three can be bound to VR controller shortcuts ("VR headset" page, action

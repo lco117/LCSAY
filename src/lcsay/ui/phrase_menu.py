@@ -28,14 +28,20 @@ def short(text: str, most: int = SHOWN) -> str:
     return (text if len(text) <= most else text[:most - 1] + "…").replace("&", "&&")
 
 
-def say(ctx: AppContext, text: str) -> bool:
-    """和打字说话走同一条路：翻译、进气泡、朗读、记进历史。发不出去只提示，界面照常。"""
+def say(ctx: AppContext, text: str, raw: bool = False) -> bool:
+    """和打字说话走同一条路：翻译、进气泡、朗读、记进历史。发不出去只提示，界面照常。
+
+    `raw`：不翻译，原样发。
+    """
     engine = ctx.engine
     if engine is None:
         ctx.flash(tr("还没准备好，稍等一下"))
         return False
     try:
-        engine.say_text(text)
+        if raw:
+            engine.say_text(text, raw=True)
+        else:
+            engine.say_text(text)
     except Exception as exc:                    # noqa: BLE001
         log.warning("发送一句失败：%s", exc)
         ctx.flash(tr("发送失败：{err}", err=str(exc)[:60]))
@@ -111,7 +117,7 @@ def build(ctx: AppContext, parent: QWidget, draft: str = "",
 
 def _said(ctx: AppContext, text: str, on_sent: Callable[[], object] | None,
           _checked: bool = False) -> None:
-    if say(ctx, text) and on_sent is not None:
+    if say(ctx, text, ctx.type_raw) and on_sent is not None:
         on_sent()
 
 

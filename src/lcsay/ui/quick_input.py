@@ -1,6 +1,7 @@
 """热键呼出的悬浮输入条：打一句、回车，焦点还给刚才的游戏。
 
-只有一行：输入框和一个 ☆。常用语的发、存、删都在 ☆ 里，和首页打字框旁边那个是同一个菜单。
+只有一行：输入框、「不翻译」开关和一个 ☆。
+常用语的发、存、删都在 ☆ 里，和首页打字框旁边那个是同一个菜单。
 """
 
 from __future__ import annotations
@@ -25,7 +26,7 @@ from ..i18n import tr
 from . import icons, phrase_menu
 from .context import AppContext
 from .screens import ScreenKeeper
-from .widgets.type_box import TypeLine
+from .widgets.type_box import RawToggle, TypeLine
 
 WIDTH = 520
 RAISE_PX = 140              # 离屏幕下沿多高
@@ -70,16 +71,17 @@ class QuickInput(QWidget):
         outer.addWidget(card)
         row = QHBoxLayout(card)
         row.setContentsMargins(14, 5, 8, 5)
-        row.setSpacing(8)
+        row.setSpacing(6)
         mark = QLabel(card)
         mark.setPixmap(icons.icon("pencil", ctx.tokens.dim, 16).pixmap(16, 16))
         row.addWidget(mark)
-        self.line = TypeLine(ctx, card)
+        self.line = TypeLine(ctx, card, suggest_above=True)
         self.line.setObjectName("QuickEdit")
-        self.line.setToolTip(tr("↑↓ 翻之前打过的 · Esc 关闭"))
         self.line.sent.connect(lambda _t: self.dismiss())
         self.line.dismissed.connect(self.dismiss)
         row.addWidget(self.line, 1)
+        self.raw_btn = RawToggle(ctx, card, wordy=True)
+        row.addWidget(self.raw_btn)
         self.star = QToolButton(card)
         self.star.setAutoRaise(True)
         self.star.setFixedSize(30, 30)

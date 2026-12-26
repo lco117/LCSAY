@@ -76,7 +76,7 @@ from ..widgets.scene_bar import SceneBar
 from ..widgets.search_popup import SearchCombo
 from ..widgets.speaker_device import device_scan, speaker_combo
 from ..widgets.stylebar import StylePanel, refresh_pill
-from ..widgets.type_box import TypeLine
+from ..widgets.type_box import RawToggle, TypeLine
 from . import Page, PageSpec
 
 log = logging.getLogger("ui.home")
@@ -485,10 +485,12 @@ class HomePage(Page):
         self._note_timer.setSingleShot(True)
         self._note_timer.timeout.connect(self.local_note.hide)
         self.type_line = TypeLine(self.ctx, hero)    # 不想开口时打字，走同一条翻译链路
-        self.type_line.setMinimumWidth(220)
+        self.type_line.setMinimumWidth(170)
         self.ctx.edit_requested.connect(self._edit_line)
         layout.addSpacing(6)
         layout.addWidget(self.type_line, 1)
+        self.raw_btn = RawToggle(self.ctx, hero)
+        layout.addWidget(self.raw_btn)
         self.phrase_btn = _icon_button("star", hero)
         tip = tr("常用语：存几句常说的话，点一下就翻译发出去")
         self.phrase_btn.setToolTip(tip)

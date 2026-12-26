@@ -290,9 +290,11 @@ class IncrementalTranslator:
             return
         channel = channel or "mic"
         speech = second = None
-        if channel == "mic":
+        raw = bool((meta or {}).get("raw"))       # 打字时选了不翻译：只有原文这一份
+        if channel == "mic" and not raw:
             speech, second = self._speech_variant(), self._second_variant()
-        silent = channel == "mic" and self._learning(sentence, meta)
+        silent = channel == "mic" and (self._foreign_voice(sentence) if raw
+                                       else self._learning(sentence, meta))
         say_second = (speech is not None and second is not None
                       and speech.target_lang == second.target_lang and not silent)
         if say_second or silent:
@@ -317,6 +319,12 @@ class IncrementalTranslator:
                 self._inflight += 1
                 threading.Thread(target=self._speak_apart, args=(item, self._stop),
                                  name="incr-speech", daemon=True).start()
+
+    def _foreign_voice(self, sentence: str) -> bool:
+        """不翻译的那句不是朗读声音会念的语言：硬念只会念错，不念。"""
+        cfg = self._settings()
+        lang = str(getattr(cfg, "tts_target_lang", "") or getattr(cfg, "target_lang", "") or "")
+        return not langguess.matches(sentence, lang)
 
     def _learning(self, sentence: str, meta: dict | None) -> bool:
         """学习模式：我说的就是朗读用的那种语言（跟读练口语），不再念一遍。
@@ -379,6 +387,8 @@ class IncrementalTranslator:
 
     def _translate_one(self, item: _Item, wanted=None):
         """翻一份；出什么错都只算这一份没结果。"""
+        if (item.meta or {}).get("raw"):
+            return (item.src, item.src, dict(item.meta or {}, plain=True))
         if (wanted is not None and wanted.target_lang == getattr(wanted, "source_lang", "")
                 and not getattr(wanted, "translate_enabled", True)):
             return (item.src, item.src, dict(item.meta or {}))   # 关着翻译、念原话
@@ -872,8 +882,8 @@ class IncrementalTranslator:
         stop = self._stop
         pairs = [(dst, src) for dst, src, *_ in originals]
         prefix = self._bubble_prefix(cfg, pairs, max_n)
-        # 里面混着没翻出来的原文时不注音：那不是目标语言
-        raw = any(meta.get("untranslated") for _d, _s, meta, *_ in originals)
+        # 里面混着没翻译的原文时不注音：那不是目标语言
+        raw = any(meta.get("untranslated") or meta.get("raw") for _d, _s, meta, *_ in originals)
         pinyin = None if raw else romanize.for_channel(cfg, "mic")
         spoken = None if raw else romanize.for_spoken(cfg)
 

@@ -17,15 +17,18 @@ from ._common import EngineError
 
 class OfflineMixin(EngineBase):
     # ---------- 打字说话 ----------
-    def say_text(self, text: str) -> dict:
-        """打的字和说出来的一句走同一条路（翻译、气泡、朗读、历史），只是不用识别。"""
+    def say_text(self, text: str, raw: bool = False) -> dict:
+        """打的字和说出来的一句走同一条路（翻译、气泡、朗读、历史），只是不用识别。
+
+        `raw`：不翻译，写什么发什么，也不拆句。
+        """
         text = (text or "").strip()
-        sentences = split_for_translation(text)
+        sentences = ([text] if text else []) if raw else split_for_translation(text)
         if not sentences:
             return {"ok": False, "sentences": 0}
         self._ensure_channel_queue()
         extra = self._record("mic", text, None)
-        meta = dict(extra.get("meta") or {}, typed=True)
+        meta = dict(extra.get("meta") or {}, typed=True, **({"raw": True} if raw else {}))
         for sentence in sentences:
             self.feed_sentence(sentence, meta=meta)
         return {"ok": True, "sentences": len(sentences)}
