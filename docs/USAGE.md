@@ -33,7 +33,7 @@ Remember to enable OSC on the VRChat side: **Action Menu → Options → OSC →
 | `Shift+Alt+Y` | Fix the chat bubble you just sent |
 | `Shift+Alt+Z` | Stop all sound effects that are playing |
 | `Shift+Alt+S` | Switch to the next scene (taken only once a scene is saved) |
-| `Shift+Alt+D` | Turn pasting while you speak on / off (can also be changed next to that switch) |
+| `Shift+Alt+N` | Turn pasting while you speak on / off (can also be changed next to that switch) |
 
 Inside the LCSAY window there are a few fixed shortcuts as well (they are not global): `Ctrl+K` searches settings and runs actions,
 `Ctrl+F` searches the current page, `Ctrl+Tab` / `Ctrl+Shift+Tab` switch pages.

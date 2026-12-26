@@ -29,7 +29,7 @@ VRChat 侧记得开 OSC：**Action Menu → Options → OSC → Enabled**。
 | `Shift+Alt+Y` | 修正刚发出去的气泡 |
 | `Shift+Alt+Z` | 停止所有正在放的音效 |
 | `Shift+Alt+S` | 切到下一个场景（存了场景才占用） |
-| `Shift+Alt+D` | 打开 / 关闭「边说边粘贴」（在「语音输入法」卡片里也能改） |
+| `Shift+Alt+N` | 打开 / 关闭「边说边粘贴」（在「语音输入法」卡片里也能改） |
 
 在软件窗口里另有几个固定的快捷键（不占全局热键）：`Ctrl+K` 搜索设置和执行操作，`Ctrl+F` 搜这一页，`Ctrl+Tab` / `Ctrl+Shift+Tab` 换页。
 

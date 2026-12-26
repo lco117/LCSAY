@@ -68,7 +68,7 @@ HOTKEY_DEFAULTS = {
     "sound_stop_hotkey": "shift+alt+z",
     "scene_hotkey": "shift+alt+s",
     "recall_hotkey": "shift+alt+b",
-    "dictation_hotkey": "shift+alt+d",
+    "dictation_hotkey": "shift+alt+n",
 }
 
 

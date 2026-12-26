@@ -141,7 +141,7 @@ def test_the_paste_hotkey_can_be_set_next_to_the_switch(qtbot, ctx, monkeypatch)
         qtbot.addWidget(page)
         page.show()
     field = output.dictation_key
-    assert field.entry.text() == "shift+alt+d"
+    assert field.entry.text() == "shift+alt+n"
     field.record.click()
     qtbot.keyClick(field.entry, Qt.Key.Key_J, Qt.KeyboardModifier.ControlModifier
                    | Qt.KeyboardModifier.AltModifier)
@@ -155,4 +155,4 @@ def test_the_paste_hotkey_can_be_set_next_to_the_switch(qtbot, ctx, monkeypatch)
     field._change("nonsense")
     assert ctx.settings.dictation_hotkey == "ctrl+alt+j" and len(asked) == 1
     field._change("")                                           # 清空：用默认的
-    assert ctx.settings.dictation_hotkey == "shift+alt+d"
+    assert ctx.settings.dictation_hotkey == "shift+alt+n"
