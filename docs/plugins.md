@@ -4,7 +4,7 @@
 
 可以直接改的示例：[examples/plugins/keyword-osc](../examples/plugins/keyword-osc)，说到关键词就打开模型的一个参数。
 
-下面标了 ★ 的是 1.6.1 起才有的，标了 ☆ 的是 1.7.0 之后的下一个版本才有的。用到它们时，在 `plugin.json` 里把 `min_app` 写成第一个带这些接口的正式版本号。
+下面标了 ★ 的是 1.6.1 起才有的，标了 ☆ 的是 1.7.1 起才有的。用到它们时，在 `plugin.json` 里把 `min_app` 写成第一个带这些接口的正式版本号。
 
 ## plugin.json
 
