@@ -256,6 +256,16 @@ def test_toggle_reports_problems(shell, monkeypatch, outcome):
     assert posted == expected[outcome]
 
 
+def test_autostopped_dictation_says_so_in_the_window_and_on_the_bar(shell, monkeypatch):
+    flashed: list[str] = []
+    posted: list = []
+    monkeypatch.setattr(shell.ctx, "flash", flashed.append)
+    monkeypatch.setattr(shell.ctx.bridge, "post", lambda name, data: posted.append((name, data)))
+    shell._on_engine_event("dictation_stopped", {"seconds": 30})
+    assert flashed == ["30 秒没有新的字，已停止录音"]
+    assert posted == [("overlay_note", {"text": flashed[0]})]
+
+
 @pytest.mark.parametrize("restarting", [False, True])
 def test_quit_closes_everything_once(shell, calls, monkeypatch, restarting):
     timers: list = []

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import threading
+import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -82,6 +83,7 @@ class CaptionService:
     def _on_partial(self, stable: str, tentative: str) -> None:
         stable, tentative = self._engine._recognized(stable), self._engine._recognized(tentative)
         self.stable, self.tentative = stable, tentative
+        self._engine._heard.put(stable + tentative, time.monotonic())
         self._engine.paste_ahead(stable)
         self._engine.show_live_asr(stable + tentative)
         self._engine.offer_partial("mic", stable, tentative)
@@ -93,6 +95,7 @@ class CaptionService:
         self._engine.finish_partial("mic")
         text = self._engine._recognized((text or "").strip())
         self.stable, self.tentative = text, ""
+        self._engine._heard.put(text, time.monotonic(), final=True)
         if text:
             with self._lock:
                 self.finals.append(text)

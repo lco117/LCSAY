@@ -27,6 +27,7 @@ from ..outputs import (
 from ..overlap import OverlapWatch
 from ..partial import PartialTranslator
 from ..playback import Player
+from ..quiet import NewText
 from ..router import ChannelRouter
 from ..silence_trim import SilenceTrimmer
 from ..spatial import SpatialInfo, SpatialTracker, SteadyPan
@@ -138,6 +139,8 @@ class EngineBase:
     _take: int
     _paste_pending: bool
     _dictation: Dictation
+    _heard: NewText
+    _unattended: bool
     _mic_fail_at: float
     duration: float
     _trim: SilenceTrimmer | None

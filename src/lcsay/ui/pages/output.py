@@ -1,4 +1,4 @@
-"""发送与悬浮条页：VRChat 气泡（OSC 与翻页）、剪贴板与自动粘贴、声音输出、底部悬浮条。
+"""发送与悬浮条页：VRChat 气泡（OSC 与翻页）、语音输入法、剪贴板与自动粘贴、声音输出、底部悬浮条。
 """
 
 from __future__ import annotations
@@ -161,6 +161,23 @@ class OutputPage(Page):
                      hbox(short, QLabel("→"), full, -1))
         self.body.addWidget(card)
 
+        # ---- 语音输入法 ----
+        card = Card("语音输入法", parent=self)
+        form = self._form(card)
+        self.dictation_form = form
+        self.anchors["dictation"] = form.check(
+            "dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
+            on_change=lambda _on: self._show_dependent())
+        form.hint("识别定下来几个字，就先贴几个字到你正在打字的窗口，不等一句说完。贴的是原文，也不等翻译；翻译和气泡照常。",
+                  more="它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，「剪贴板」里的「自动粘贴」会停用，免得贴两遍。")  # noqa: E501
+        form.check("dictation_autostop", "很久没说话就自动停止录音",
+                   on_change=lambda _on: self._show_dependent())
+        start = form.grid.count()
+        form.spin("dictation_autostop_s", "安静多久就停", 15, 600, 5, unit="秒")
+        self.autostop_rows = form.widgets_since(start)
+        form.hint("只管按一下开始的录音。「按住说话」松手就停；跟着游戏里开关麦时，由游戏里的麦克风决定。")
+        self.body.addWidget(card)
+
         # ---- 剪贴板 ----
         card = Card("剪贴板", parent=self)
         form = self._form(card)
@@ -169,10 +186,6 @@ class OutputPage(Page):
                    [(key, CLIP_MODE_LABELS[key]) for key in ("translation", "source", "both")],
                    width=220)
         self.paste_form = form
-        form.check("dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
-                   on_change=lambda _on: self._show_dependent())
-        form.hint("识别定下来几个字，就先贴几个字到你正在打字的窗口，不等一句说完。贴的是原文，也不等翻译；翻译和气泡照常。",
-                  more="它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，下面的「自动粘贴」会停用，免得贴两遍。")  # noqa: E501
         form.check("clipboard_auto_paste", "自动粘贴到当前前台窗口（Ctrl+V）")
         form.combo("clipboard_paste_when", "粘贴时机",
                    [(key, PASTE_WHEN_LABELS[key]) for key in ("session", "each")], width=220)
@@ -237,6 +250,9 @@ class OutputPage(Page):
         s = self.ctx.settings
         for widget in self.autohide_rows:
             widget.setVisible(bool(s.overlay_autohide))
+        self.dictation_form.widgets["dictation_autostop"].setEnabled(s.dictation_paste)
+        for widget in self.autostop_rows:
+            widget.setVisible(s.dictation_paste and s.dictation_autostop)
         for key in ("clipboard_auto_paste", "clipboard_paste_when"):
             self.paste_form.widgets[key].setEnabled(not s.dictation_paste)
 

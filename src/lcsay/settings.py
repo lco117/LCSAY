@@ -924,8 +924,10 @@ class Settings:
     clipboard_auto_paste: bool = False        # 写完后自动 Ctrl+V 到前台窗口
     clipboard_paste_delay_ms: int = 250
     clipboard_paste_when: str = "session"     # session（整段一次）| each（每发一条）
-    #: 我说完一句就把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
+    #: 边说边把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
     dictation_paste: bool = False
+    dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
+    dictation_autostop_s: int = 30
     overlay_enabled: bool = True
     overlay_size: str = "medium"        # small | medium | large
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
@@ -1353,6 +1355,8 @@ class Settings:
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
         self.overlay_autohide_s = _clamp(self.overlay_autohide_s, 5, 3600)
+        # 下限：有的识别整句说完才出字，默认一句最长 10 秒，再短会在说话时停掉
+        self.dictation_autostop_s = _clamp(self.dictation_autostop_s, 15, 600)
         self.overlay_history_count = _clamp(self.overlay_history_count, 1, 5)
         self.overlay_history_s = _clampf(self.overlay_history_s, 3.0, 60.0)
         self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)

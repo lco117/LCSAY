@@ -343,6 +343,10 @@ class LcsayQtApp:
             self.ctx.flash(tr("朗读失败：{err}", err=str(data.get("message", ""))))
         elif name == "hold_key":
             self.hold.set(bool(data.get("down")))
+        elif name == "dictation_stopped":
+            text = tr("{s} 秒没有新的字，已停止录音", s=data.get("seconds", 0))
+            self.ctx.flash(text)
+            self.ctx.bridge.post("overlay_note", {"text": text})
         elif name == "paste":
             self.ctx.flash(tr("已粘贴 {n} 字到前台窗口", n=data.get("chars", 0)))
         elif name in ("error", "info"):

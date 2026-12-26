@@ -250,5 +250,10 @@ def test_output_page_shows_rows_only_when_their_switch_is_on(qtbot, tmp_path, mo
     widgets["overlay_autohide"].setChecked(True)
     assert ctx.settings.overlay_autohide and not any(w.isHidden() for w in page.autohide_rows)
     assert widgets["clipboard_auto_paste"].isEnabled()
+    assert not widgets["dictation_autostop"].isEnabled()        # 没当输入法用：没什么可停的
     widgets["dictation_paste"].setChecked(True)
     assert ctx.settings.dictation_paste and not widgets["clipboard_auto_paste"].isEnabled()
+    assert widgets["dictation_autostop"].isEnabled()
+    assert all(w.isHidden() for w in page.autostop_rows) and page.autostop_rows
+    widgets["dictation_autostop"].setChecked(True)
+    assert ctx.settings.dictation_autostop and not any(w.isHidden() for w in page.autostop_rows)

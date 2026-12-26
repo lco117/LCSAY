@@ -20,6 +20,7 @@ from ..audio import (
 )
 from ..chunking import split_for_translation
 from ..i18n import tr
+from ..settings import Settings
 from ..silence_trim import TRIM, VOICED, SilenceTrimmer, trim_buffer
 from ..stream_asr import MIN_VOICED_MS
 from ._base import EngineBase
@@ -36,6 +37,17 @@ from ._common import (
     log,
     streaming_only,
 )
+
+#: 一句说完到出字最多差这么久（秒）：在线识别要等服务器回话
+RESULT_LATE_S = 5.0
+
+
+def autostop_after(s: Settings) -> float:
+    """语音输入安静多久就自动停止录音（秒）。
+
+    有的识别整句说完才出字，一句最长 `caption_window_s`：等得比这还短，会在说话时停掉。
+    """
+    return max(float(s.dictation_autostop_s), s.caption_window_s + RESULT_LATE_S)
 
 
 class MicMixin(EngineBase):
@@ -123,12 +135,17 @@ class MicMixin(EngineBase):
         return index
 
     def _watch_mic(self, stream) -> None:
-        """拔掉麦克风时回调只是悄悄停下，不盯着就会一直显示「录音中」。"""
+        """盯着这次录音：麦克风拔掉了、或者语音输入很久没出新字，就停下。
+
+        拔掉麦克风时回调只是悄悄停下，不盯着就会一直显示「录音中」。
+        """
         while True:
             time.sleep(min(0.5, MIC_STALL_S / 3))
             if self._stream is not stream or self.phase != PHASE_RECORDING:
                 return
             if time.time() - self._last_audio_at <= MIC_STALL_S:
+                if self._left_alone() and self._autostop(stream):
+                    return
                 continue
             with self._life_lock:
                 if self._stream is not stream:
@@ -141,8 +158,31 @@ class MicMixin(EngineBase):
                 self.emit("error", {"message": self.last_error})
             return
 
+    def _left_alone(self) -> bool:
+        """语音输入：按一下开始的录音，是不是已经安静得够久、该自己停了。"""
+        s = self.settings()
+        now = time.monotonic()
+        # 没走滚动识别时说完才出字，看不出有没有在说话
+        if not (self._unattended and s.dictation_paste and s.dictation_autostop
+                and self._caption.active):
+            self._heard.restart(now)            # 说到一半才打开开关的，从打开那一刻算起
+            return False
+        return self._heard.quiet_for(now) >= autostop_after(s)
+
+    def _autostop(self, stream) -> bool:
+        with self._life_lock:
+            # 等锁的工夫里可能已经停了，或者游戏里开了麦、改由那边管了
+            if self._stream is not stream or not self._unattended:
+                return False
+            seconds = round(self._heard.quiet_for(time.monotonic()))
+            log.info("语音输入 %d 秒没有新的字，自动停止录音", seconds)
+            self.end()
+        self.emit("dictation_stopped", {"seconds": seconds})
+        return True
+
     @_lifecycle
     def begin(self) -> dict:
+        self._unattended = False             # 按住说话、跟着游戏里的麦克风：停不停由它们说了算
         s = self.settings()
         self.plugins.load_enabled()          # 幂等：已加载的不会重复加载
         if self.phase == PHASE_RECORDING:
@@ -169,6 +209,7 @@ class MicMixin(EngineBase):
                 trim_s, speech_rms=float(getattr(s, "ptt_speech_rms", 0.008) or 0.008)
             )
         self._dictation.forget()
+        self._heard.restart(time.monotonic())
         # 当语音输入法用时要边说边贴：实时字幕关着也得走滚动识别
         if (s.live_caption or s.partial_translate or s.dictation_paste
                 or streaming_only(self.asr)):
@@ -238,7 +279,9 @@ class MicMixin(EngineBase):
             return self.end()
         if self.phase in (PHASE_FINALIZING, PHASE_LOADING):
             return {"ok": False, "reason": "正在收尾，稍等一下"}
-        return self.begin()
+        result = self.begin()
+        self._unattended = True
+        return result
 
     def _finish(self, finals: list[str]) -> None:
         s = self.settings()
