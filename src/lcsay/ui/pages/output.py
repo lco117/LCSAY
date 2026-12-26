@@ -38,6 +38,15 @@ from ..widgets.speaker_device import app_label
 from ..widgets.var_colors import VariableHighlighter
 from . import Page, PageSpec
 
+#: 「语音输入法」卡片里两个开关的「?」
+PASTE_TIP = (
+    "识别定下来几个字，就先贴几个字到你正在打字的窗口，不等一句说完。贴的是原文，也不等翻译；翻译和气泡照常。",
+    "打开后，底部悬浮条会一直留着，多出麦克风按钮和齿轮，可以拖到别处；点 × 就停止粘贴。托盘图标的菜单里也能开关。",  # noqa: E501
+    "它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，「剪贴板」里的「自动粘贴」会停用，免得贴两遍。",  # noqa: E501
+    "点悬浮条时，光标还留在你正在打字的窗口里。这时它会挡住自己那一小块地方的鼠标，也不显示「最近说的几句」，不会自动收起。关掉「显示底部悬浮条」的话，它也不出来。",
+)
+AUTOSTOP_TIP = "只管按一下开始的录音。「按住说话」松手就停；跟着游戏里开关麦时，由游戏里的麦克风决定。"  # noqa: E501
+
 #: VRChat 气泡里放什么：(键, 按钮文字)
 FORMATS = (
     ("both", "译文 (原文)"),
@@ -172,18 +181,13 @@ class OutputPage(Page):
 
         self.anchors["dictation"] = form.check(
             "dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
-            on_change=tell("dictation_paste"))
-        form.hint("识别定下来几个字，就先贴几个字到你正在打字的窗口，不等一句说完。贴的是原文，也不等翻译；翻译和气泡照常。",
-                  more="它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，「剪贴板」里的「自动粘贴」会停用，免得贴两遍。")  # noqa: E501
-        form.hint("打开后，底部悬浮条会一直留着，多出麦克风按钮和齿轮，可以拖到别处；点 × 就停止粘贴。托盘图标的菜单里也能开关。",  # noqa: E501
-                  more="点悬浮条时，光标还留在你正在打字的窗口里。这时它会挡住自己那一小块地方的鼠标，也不显示「最近说的几句」，不会自动收起。关掉「显示底部悬浮条」的话，它也不出来。")
+            on_change=tell("dictation_paste"), tip=PASTE_TIP)
         form.check("dictation_autostop", "很久没说话就自动停止录音",
-                   on_change=tell("dictation_autostop"))
+                   on_change=tell("dictation_autostop"), tip=AUTOSTOP_TIP)
         start = form.grid.count()
         form.spin("dictation_autostop_s", "安静多久就停", 15, 600, 5, unit="秒",
                   on_change=tell("dictation_autostop_s"))
         self.autostop_rows = form.widgets_since(start)
-        form.hint("只管按一下开始的录音。「按住说话」松手就停；跟着游戏里开关麦时，由游戏里的麦克风决定。")
         self.body.addWidget(card)
 
         # ---- 剪贴板 ----
