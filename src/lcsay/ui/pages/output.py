@@ -27,11 +27,13 @@ from ...ui_common import (
     PASTE_WHEN_LABELS,
 )
 from ..context import AppContext
+from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
 from ..history.player import VolumeButton, fill_output_combo, output_combo
 from ..widgets.bubble_preview import BubblePreview
 from ..widgets.cable_button import ensure_cable
 from ..widgets.controls import Combo, HelpDot, ToggleSwitch
+from ..widgets.hotkey_edit import HotkeyField
 from ..widgets.local_api_card import LocalApiCard
 from ..widgets.segment_row import SegmentRow
 from ..widgets.speaker_device import app_label
@@ -183,6 +185,9 @@ class OutputPage(Page):
         self.anchors["dictation"] = form.check(
             "dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
             on_change=tell("dictation_paste"), tip=PASTE_TIP)
+        ensure_controllers(ctx)
+        self.dictation_key = HotkeyField(ctx, "dictation_hotkey", card)
+        form.add_row("开关它的热键", self.dictation_key)
         form.check("dictation_autostop", "很久没说话就自动停止录音",
                    on_change=tell("dictation_autostop"), tip=AUTOSTOP_TIP)
         start = form.grid.count()

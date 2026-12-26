@@ -52,6 +52,7 @@ HOTKEY_ROWS = (
     ("sound_stop_hotkey", "停止所有音效热键"),
     ("scene_hotkey", "切换场景热键"),
     ("recall_hotkey", "再看刚才的字幕热键"),
+    ("dictation_hotkey", "边说边粘贴开关热键"),
 )
 
 
@@ -67,6 +68,7 @@ HOTKEY_DEFAULTS = {
     "sound_stop_hotkey": "shift+alt+z",
     "scene_hotkey": "shift+alt+s",
     "recall_hotkey": "shift+alt+b",
+    "dictation_hotkey": "shift+alt+d",
 }
 
 

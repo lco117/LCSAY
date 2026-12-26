@@ -928,6 +928,7 @@ class Settings:
     #: 边说边把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
     dictation_paste: bool = False
     dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
+    dictation_hotkey: str = "shift+alt+d"  # 开 / 关边说边粘贴
     dictation_autostop_s: int = 30
     #: 边说边粘贴时悬浮条能拖：上次的位置，-1 = 和平时一样在主屏底部中间
     dictation_x: int = -1
@@ -1432,7 +1433,8 @@ class Settings:
                                 ("type_hotkey", "shift+alt+c"),
                                 ("sound_stop_hotkey", "shift+alt+z"),
                                 ("scene_hotkey", "shift+alt+s"),
-                                ("recall_hotkey", "shift+alt+b")):
+                                ("recall_hotkey", "shift+alt+b"),
+                                ("dictation_hotkey", "shift+alt+d")):
             if not isinstance(getattr(self, _attr, ""), str) or not getattr(self, _attr).strip():
                 setattr(self, _attr, _default)
         if self.speaker_source_lang not in ("auto", *LANG_NAMES):

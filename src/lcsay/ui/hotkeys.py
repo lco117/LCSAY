@@ -38,6 +38,7 @@ HOTKEY_TARGETS = {
     "sound_stop_hotkey": (0xB008, "sound_stop"),
     "scene_hotkey": (0xB009, "scene_next"),
     "recall_hotkey": (0xB00A, "subtitle_recall"),
+    "dictation_hotkey": (0xB00B, "dictation_toggle"),
 }
 #: 用得上时才注册的热键：(什么时候用得上, 没注册时的说明)
 OPTIONAL = {
@@ -304,13 +305,16 @@ class HotkeyController(QObject):
 
     def sync_optional(self, key: str) -> None:
         """`OPTIONAL` 里的某个热键该不该占着变了：只动它，别的监听不重来（按住说话可能正按着）。"""
+        self._renew(key)
+
+    def _renew(self, key: str) -> None:
         listener = self.listeners.pop(key, None)
         if listener is not None:
             listener.stop()
         self.notes.pop(key, None)
         self.waiting.pop(key, None)
         s = self.ctx.settings
-        if OPTIONAL[key][0](s):
+        if key not in OPTIONAL or OPTIONAL[key][0](s):
             spec = self.applied.get(key) or canonical(HOTKEY_DEFAULTS[key])
             first = next((label for other, label in HOTKEY_ROWS
                           if other != key and other in self.listeners
@@ -322,6 +326,13 @@ class HotkeyController(QObject):
         else:
             self._note_unused(key)
         self.changed.emit()
+
+    def change(self, key: str, spec: str) -> None:
+        """只换这一行：存下来、重新注册，别的监听不动（按住说话可能正按着）。"""
+        setattr(self.ctx.settings, key, spec)
+        self.ctx.save_now()
+        self.applied[key] = spec
+        self._renew(key)
 
     def _note_unused(self, key: str) -> None:
         self.notes[key] = (tr(OPTIONAL[key][1]), None)

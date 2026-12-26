@@ -344,7 +344,7 @@ class LcsayQtApp:
         elif name == "tts_toggle":
             self._toggle_tts()
         elif name == "dictation_toggle":
-            self.dictation.set_paste(not self.ctx.settings.dictation_paste)
+            self._toggle_dictation()
         elif name == "tts_no_voice":
             self.ctx.flash(tr("系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）"))
         elif name == "tts_fallback":
@@ -361,6 +361,14 @@ class LcsayQtApp:
             self.ctx.flash(tr("已粘贴 {n} 字到前台窗口", n=data.get("chars", 0)))
         elif name in ("error", "info"):
             self.ctx.flash(str(data.get("message", "")))
+
+    def _toggle_dictation(self) -> None:
+        """热键多半是在别的窗口里按的：开还是关，悬浮条上说一声。"""
+        on = not self.ctx.settings.dictation_paste
+        self.dictation.set_paste(on)
+        text = tr("边说边粘贴：已打开") if on else tr("边说边粘贴：已关闭")
+        self.ctx.flash(text)
+        self.ctx.bridge.post("overlay_note", {"text": text})
 
     def _say_text(self, text: str) -> None:
         try:

@@ -2226,7 +2226,7 @@
  "第一次用扬声器通道时自动下载一个约 8 MB 的模型，在本机运行。只在用本机识别、并且开着「实时字幕」时生效，Edge 在线识别用不上。判断不总是对的：说完了却被当成没说完时，这一句要等满「最多等多久」才定稿；这段时间里别人接话，两个人的话可能并成一句。嘈杂的房间里准确率会下降，觉得变慢就把时间调短，或者关掉。": "La primera vez que usas el canal de altavoz se descarga automáticamente un modelo de unos 8 MB que funciona en tu PC. Solo actúa con el reconocimiento local y los subtítulos en vivo activados; el reconocimiento en línea de Edge no puede usarlo. No siempre acierta: si toma por inacabada una frase terminada, esta no se cierra hasta agotar la «Espera máxima», y si otra persona responde mientras tanto, lo que dicen ambas puede unirse en una sola frase. En salas ruidosas la precisión baja; acorta la espera o desactívalo si notas que va más lento.",
  "多人": "Varios",
  "一句里有几个人的声音时标「多人」": "Marcar las frases con voces de varias personas",
- "有人插话、抢话时，提醒你这一句混了别人的话。": "Cuando alguien interrumpe o habla a la vez, avisa de que la frase incluye palabras de otra persona.",
+ "有人插话、抢话时，提醒你这一句混了别人的话。只是在旁边应了一两声（「哦哦」「嗯嗯」）的不算。": "Cuando alguien interrumpe o habla a la vez, avisa de que la frase incluye palabras de otra persona. Un breve «ajá» o «mm» de fondo no cuenta.",
  "用一个约 7 MB 的小模型在本机判断，不提取声纹、不保存声音，和说话人识别无关。只是标出来，不会把两个人的话拆开；两人同时说的部分，文字也可能不准。": "Un modelo pequeño de unos 7 MB lo decide en tu PC. No extrae huellas de voz ni guarda audio, y es independiente de la identificación de hablantes. Solo marca la frase, no separa lo que dice cada uno; donde hablan a la vez, el texto también puede ser incorrecto.",
  "搜索设置": "Buscar ajustes",
  "没有找到「{query}」": "No se encontró «{query}»",
@@ -2376,7 +2376,7 @@
  "左边是对方说的语言，选「自动」时由识别模型判断；右边是要翻成的语言，通常和麦克风那边相反。": "A la izquierda, el idioma que habla la otra persona; con «Auto» lo decide el modelo de reconocimiento. A la derecha, el idioma al que se traduce, normalmente al revés que en el micrófono.",
  "没说完的话也会先送去翻译，翻译请求会变多。用按量收费的翻译接口时，在意费用可以关掉。": "Las frases sin terminar también se envían a traducir, así que hay más peticiones. Si tu servicio de traducción cobra por uso y te importa el coste, desactívalo.",
  "声音比这个数还小，就当成离得远：开着上面的开关时不识别，VR 字幕的方位箭头会加括号。数值越接近 0，被当成远的声音越多。": "Los sonidos más bajos que este valor se consideran lejanos: con el interruptor de arriba activado no se reconocen, y la flecha de dirección de los subtítulos de VR va entre paréntesis. Cuanto más cerca de 0, más sonidos se consideran lejanos.",
- "同时开着「说话人识别」会更准：认得的声音以声音为准，说话的人名牌不在画面里时，不会标成站在后面的别人；名牌和声音对不上就不标。": "Es más preciso con «Identificación de voces» activada: las voces conocidas se identifican por la voz, así que si la etiqueta de quien habla no está a la vista, la frase no se asigna a alguien que está detrás. Si la etiqueta y la voz no coinciden, no se muestra ningún nombre.",
+ "同时开着「说话人识别」会更准。画面里只亮着一块名牌时，以名牌为准，除非这个声音已经多次对上过另一个人；亮着好几块时，认得的声音以声音为准，对不上就不标。": "Es más preciso con «Identificación de voces» activada. Si solo hay una etiqueta iluminada, manda la etiqueta, salvo que esa voz ya haya coincidido varias veces con la de otra persona. Si hay varias, las voces conocidas se identifican por la voz y, si no coinciden, no se muestra ningún nombre.",
  "语言与翻译": "Idiomas y traducción",
  "聊天窗口外观": "Aspecto de la ventana de chat",
  "声音方位与远近": "Dirección y distancia del sonido",
@@ -2537,5 +2537,12 @@
  "这份设置是 {when} 从 LCSAY {app} 导出的。": "Estos ajustes se exportaron el {when} desde LCSAY {app}.",
  "{what}的服务地址会换成 {host}，密钥要重新填。不认识这个地址就别导入。": "{what}: la dirección del servidor cambia a {host} y hay que volver a poner la clave. Si no conoces esa dirección, no importes.",
  "讲解对方刚说的那句": "Explicar lo último que dijo la otra persona",
- "话没说完就先显示": "Mostrar el texto antes de terminar de hablar"
+ "话没说完就先显示": "Mostrar el texto antes de terminar de hablar",
+ "边说边粘贴开关热键": "Atajo para activar o desactivar pegar al hablar",
+ "开关它的热键": "Atajo para activarlo o desactivarlo",
+ "边说边粘贴：已打开": "Pegar al hablar: activado",
+ "边说边粘贴：已关闭": "Pegar al hablar: desactivado",
+ "看到名牌的人才建新声纹，没名字的声音不标": "Aprender voces nuevas solo si se ve su etiqueta de nombre; no marcar las voces sin nombre",
+ "关着时，没见过的声音攒够几句就编成「声音 1」「声音 2」。打开后不再编号，以前攒下的没名字的声音也不拿来比；看到名牌、认出是谁，才记下这个声音并绑上名字。你自己起过名字的照常认。一直看不到名牌的人就没有名字。要同时开着「说话人识别」。": "Si está desactivado, una voz desconocida pasa a ser «Voz 1», «Voz 2» tras unas frases. Si está activado, las voces ya no se numeran y tampoco se comparan las voces sin nombre guardadas antes; una voz solo se guarda y se vincula a un nombre cuando se ha visto y reconocido su etiqueta. Las voces que hayas nombrado tú siguen funcionando. Quien nunca muestre su etiqueta no tendrá nombre. También debe estar activada «Identificación de voces».",
+ "认错了会自己改：同一个声音后来多次对上另一个名字，声纹和标错的句子就改归那个人。你手动标的不会被改；手动标一句，混进别人名下的同一个声音也会一起改过来。": "Los errores se corrigen solos: si la misma voz coincide después varias veces con otro nombre, sus huellas de voz y las frases mal marcadas pasan a esa persona. Lo que marcas a mano nunca cambia; al marcar una frase, la misma voz mezclada en las huellas de otra persona también se mueve."
 }

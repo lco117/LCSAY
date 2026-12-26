@@ -8,11 +8,10 @@ import time
 import webbrowser
 from pathlib import Path
 
-from PySide6.QtCore import QEvent, QObject, QSize, Qt, Signal
+from PySide6.QtCore import QSize, Qt, Signal
 from PySide6.QtGui import (
     QColor,
     QIcon,
-    QKeyEvent,
     QMouseEvent,
     QPainter,
     QPainterPath,
@@ -22,13 +21,12 @@ from PySide6.QtWidgets import (
     QApplication,
     QFileDialog,
     QLabel,
-    QLineEdit,
     QPushButton,
     QWidget,
 )
 
 from ... import __version__, diagnostics
-from ...hotkey import HotkeyError, bare_key_allowed, canonical, format_hotkey, parse_hotkey
+from ...hotkey import HotkeyError, canonical, format_hotkey, parse_hotkey
 from ...i18n import LANGUAGES as UI_LANGUAGES
 from ...i18n import current_language, set_language, tr
 from ...paths import asset_path, data_dir, logs_dir
@@ -37,11 +35,11 @@ from ...ui_common import HOTKEY_DEFAULTS, HOTKEY_ROWS
 from ..context import AppContext
 from ..controllers import ensure_controllers
 from ..forms import Card, FormBuilder, hbox
-from ..hotkeys import is_modifier_event, key_from_mouse, key_from_qt, modifiers_from_qt
 from ..pictures import pick_image
 from ..theme import Tokens
 from ..widgets.appearance import AccentSwatches, ZoomControl
 from ..widgets.controls import Combo
+from ..widgets.hotkey_edit import HotkeyRecorder, set_note
 from ..widgets.settings_backup import backup_card
 from . import Page, PageSpec
 
@@ -95,9 +93,10 @@ class AboutPage(Page):
         ensure_controllers(ctx)
         assert ctx.hotkeys is not None
         self.hotkeys = ctx.hotkeys
-        self._recording: str | None = None
-        self.entries: dict[str, QLineEdit] = {}
-        self.record_buttons: dict[str, QPushButton] = {}
+        self.recorder = HotkeyRecorder(ctx, self)
+        self.recorder.recorded.connect(self._recorded)
+        self.entries, self.record_buttons = self.recorder.entries, self.recorder.buttons
+        self._shown = dict(self.hotkeys.applied)    # 上次看到的、已生效的那组
         self.status_labels: dict[str, QLabel] = {}
 
         card = Card("启动与更新", parent=self)
@@ -137,7 +136,7 @@ class AboutPage(Page):
         self.body.addWidget(self.usage_card)
         self.body.addStretch(1)
 
-        self.hotkeys.changed.connect(self._refresh_dirty)
+        self.hotkeys.changed.connect(self._hotkeys_changed)
         ctx.theme_changed.connect(self._on_theme)
         self._refresh_dirty()
 
@@ -154,19 +153,12 @@ class AboutPage(Page):
         self.hotkey_card = card
         form = FormBuilder(self.ctx, card.grid, card)
         for key, label in HOTKEY_ROWS:
-            entry = QLineEdit(str(getattr(self.ctx.settings, key, "") or ""), card)
-            entry.setFixedWidth(200)
+            entry, record = self.recorder.add(key, card)
             entry.textChanged.connect(self._refresh_dirty)
             entry.editingFinished.connect(lambda k=key: self._normalize(k))
-            entry.installEventFilter(self)
-            record = QPushButton(tr("录制"), card)
-            record.setProperty("desktopOnly", True)    # 要实体键盘
-            record.clicked.connect(lambda _c=False, k=key: self._toggle_record(k))
             status = QLabel("", card)
             status.setProperty("role", "hint")
             form.add_row(label, hbox(entry, record, 10, status, -1))
-            self.entries[key] = entry
-            self.record_buttons[key] = record
             self.status_labels[key] = status
         self.apply_btn = QPushButton(tr("应用热键"), card)
         self.apply_btn.setProperty("kind", "primary")
@@ -195,12 +187,7 @@ class AboutPage(Page):
                 text, ok = tr("待应用"), None
             else:
                 text, ok = self.hotkeys.notes.get(key, ("", None))
-            label.setText(text)
-            role = "hint" if ok is None else ("ok" if ok else "danger")
-            if label.property("role") != role:
-                label.setProperty("role", role)
-                label.style().unpolish(label)
-                label.style().polish(label)
+            set_note(label, text, ok)
         self.apply_btn.setEnabled(dirty)
 
     def _normalize(self, key: str) -> None:
@@ -217,78 +204,27 @@ class AboutPage(Page):
         if spec != raw:
             entry.setText(spec)
 
+    @property
+    def _recording(self) -> str | None:
+        return self.recorder.recording
+
     def _toggle_record(self, key: str) -> None:
-        """点「录制」之后，下一次按键就当成这一行的新热键；再点同一个按钮是取消。"""
-        if self._recording is not None:
-            same = self._recording == key
-            self._stop_record(cancel=True)
-            if same:
-                return
-        self._recording = key
-        self.record_buttons[key].setText(tr("按组合键…"))
-        self.entries[key].setFocus()
-        application = QApplication.instance()
-        if application is not None:
-            application.installEventFilter(self)     # 鼠标侧键按在哪儿都要录到
-        self.ctx.flash(tr("按下想用的组合键或鼠标侧键；单按 Esc 取消"))
+        self.recorder.toggle(key)
 
-    def _stop_record(self, cancel: bool = False) -> None:
-        self._recording = None
-        application = QApplication.instance()
-        if application is not None:
-            application.removeEventFilter(self)
-        for button in self.record_buttons.values():
-            button.setText(tr("录制"))
-        if cancel:
-            self.ctx.flash(tr("已取消录制"))
-
-    def eventFilter(self, watched: QObject, event: QEvent) -> bool:
-        if self._recording is not None and event.type() == QEvent.Type.MouseButtonPress:
-            assert isinstance(event, QMouseEvent)
-            side = key_from_mouse(event.button())
-            if side is None:
-                return False
-            self._record_key(modifiers_from_qt(event.modifiers()), side)
-            return True
-        if (self._recording is not None and event.type() == QEvent.Type.ShortcutOverride
-                and watched is self.entries.get(self._recording)):
-            event.accept()                      # 录制中：Esc 等按键归录制，别被窗口快捷键截走
-            return True
-        if (self._recording is None or event.type() != QEvent.Type.KeyPress
-                or watched is not self.entries.get(self._recording)):
-            return False
-        assert isinstance(event, QKeyEvent)
-        key_name = self._recording
-        mods = modifiers_from_qt(event.modifiers())
-        if is_modifier_event(event):
-            self.record_buttons[key_name].setText(mods or tr("按组合键…"))
-            return True
-        if event.key() == Qt.Key.Key_Escape and not mods:
-            self._stop_record(cancel=True)
-            return True
-        if (event.modifiers() & Qt.KeyboardModifier.KeypadModifier
-                and event.modifiers() & Qt.KeyboardModifier.ShiftModifier):
-            # Windows 在 Shift+小键盘时会先替你松开 Shift，录得到、按不出
-            self.ctx.flash(tr("Shift + 小键盘的组合按不出来，换一个键"))
-            return True
-        key = key_from_qt(event)
-        if key is not None:
-            self._record_key(mods, key)
-        return True
-
-    def _record_key(self, mods: str, key: str) -> None:
-        key_name = self._recording
-        if key_name is None:
-            return
-        if not mods and not bare_key_allowed(key):
-            self.ctx.flash(tr("热键至少要带一个修饰键（Ctrl / Alt / Shift / Win）"))
-            return
+    def _recorded(self, key: str, spec: str) -> None:
         # 只写进输入框：真正注册发生在「应用热键」（录一次就抢一次系统热键，半成品会先生效）
-        spec = canonical(f"{mods}+{key}" if mods else key)
-        self._stop_record(cancel=False)
-        self.entries[key_name].setText(spec)
+        self.entries[key].setText(spec)
         self.ctx.flash(tr("已填入 {hk}；点「{apply}」生效",
                           hk=format_hotkey(spec), apply=tr("应用热键")))
+
+    def _hotkeys_changed(self) -> None:
+        """别的页面上也能改热键（「语音输入法」卡片）：那一行没在改的话，跟着换。"""
+        for key, spec in self.hotkeys.applied.items():
+            if self._shown.get(key) != spec:
+                if self._edit_value(key) == self._shown.get(key):
+                    self.entries[key].setText(spec)
+                self._shown[key] = spec
+        self._refresh_dirty()
 
     def _reset(self) -> None:
         """所有热键一起回到默认值：只填输入框，和「录制」一样要经过「应用热键」。"""
