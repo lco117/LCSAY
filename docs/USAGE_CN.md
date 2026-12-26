@@ -572,9 +572,9 @@ wav / mp3 / flac / ogg；文件会复制一份到数据目录，之后删掉原�
 | `translate_proxy_port` | `7897` | 本机 HTTP 代理端口 |
 | `osc_listen_port` | `9001` | 静音联动的接收端口 |
 | `concurrency` | `2` | 翻译并发；端点慢时 2 路比单飞少一半滞后 |
-| `batch_sentences` | `3` | 一条 chatbox 里最多几句 |
+| `batch_sentences` | `2` | 一条 chatbox 里最多几句 |
 | `merge_below_chars` | `50` | 上一条短于这个字数就把下一句接上去（同一条气泡往下长） |
-| `min_interval_s` | `3.5` | chatbox 单条最短停留（太小会一条盖一条） |
+| `min_interval_s` | `1.5` | chatbox 单条最短停留（太小会一条盖一条） |
 | `timeout_s` | `12` | 每句翻译的总时限（秒） |
 | `translate_enabled` | `true` | 关掉 = 我说的话不翻译、原样发送（扬声器通道和屏幕翻译不受影响） |
 | `show_source` | `true` | 译文后带「(原文)」 |

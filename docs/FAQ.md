@@ -133,7 +133,7 @@ Google 还要确认项目里启用了 Cloud Translation API 并开了结算。�
 `caption_min_silence_ms`，默认 500 ms，即连续静音 500 ms 就把当前这句封口投给翻译。调小
 （最小 200）出译文更快，代价是换气会被切成两句；调大到 800~1000 更稳，但句末要多等这么久。
 
-chatbox 那边还有 3.5 s 的节流下限（`min_interval_s`），那是为了不被后一条盖掉。
+chatbox 那边还有默认 1.5 s 的节流下限（`min_interval_s`），那是为了不被后一条盖掉。
 
 ## 长句子被切成好几条气泡
 

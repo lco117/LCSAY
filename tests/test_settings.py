@@ -194,7 +194,7 @@ def test_old_pin_height_is_recomputed_once():
                             "speaker_pin_width": 640})
     assert s.speaker_pin_height == 0        # 0 = 按当前字体算十行
     assert s.speaker_pin_width == 640       # 宽度是用户拖出来的，不动
-    assert s.config_version == 15            # 一路补到当前版本
+    assert s.config_version == 16            # 一路补到当前版本
     assert s.speaker_id_enabled is False
 
 
@@ -214,13 +214,26 @@ def test_untouched_pin_font_follows_new_default():
     mine = Settings.from_dict({"config_version": 2, "speaker_pin_font_size": 15,
                                "speaker_pin_line_height": 22, "speaker_pin_height": 300})
     assert mine.speaker_pin_font_size == 15 and mine.speaker_pin_height == 300
-    assert mine.config_version == 15
+    assert mine.config_version == 16
+
+
+def test_bubble_pace_follows_new_defaults_unless_changed():
+    s = Settings()
+    assert (s.batch_sentences, s.min_interval_s, s.page_hold_s) == (2, 1.5, 3.5)
+    old = Settings.from_dict({"config_version": 15, "batch_sentences": 3,
+                              "min_interval_s": 3.0, "page_hold_s": 5.0})
+    assert (old.batch_sentences, old.min_interval_s, old.page_hold_s) == (2, 1.5, 3.5)
+    mine = Settings.from_dict({"config_version": 15, "batch_sentences": 4,
+                               "min_interval_s": 2.0, "page_hold_s": 8.0})
+    assert (mine.batch_sentences, mine.min_interval_s, mine.page_hold_s) == (4, 2.0, 8.0)
+    again = Settings.from_dict({"config_version": 16, "batch_sentences": 3})
+    assert again.batch_sentences == 3               # 换过之后自己调回去的，不再动
 
 
 def test_hotwords_off_by_default_and_migrated():
     assert Settings().hotword_enabled is False
     empty = Settings.from_dict({"config_version": 3, "hotword_enabled": True, "hotwords": " "})
-    assert empty.hotword_enabled is False and empty.config_version == 15
+    assert empty.hotword_enabled is False and empty.config_version == 16
     used = Settings.from_dict({"config_version": 3, "hotword_enabled": True, "hotwords": "小绫"})
     assert used.hotword_enabled is True
     # 版本 4 之后用户自己打开的照办，哪怕表还是空的

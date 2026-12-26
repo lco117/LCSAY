@@ -677,9 +677,9 @@ The settings people actually touch:
 | `translate_proxy_port` | `7897` | Local HTTP proxy port |
 | `osc_listen_port` | `9001` | Receive port for mute sync |
 | `concurrency` | `2` | Translation workers; 2 halves the lag when the endpoint is slow |
-| `batch_sentences` | `3` | Max sentences per chatbox message |
+| `batch_sentences` | `2` | Max sentences per chatbox message |
 | `merge_below_chars` | `50` | If the previous message is shorter than this, append to it |
-| `min_interval_s` | `3.5` | Minimum dwell per chatbox message (too small = messages overwrite each other) |
+| `min_interval_s` | `1.5` | Minimum dwell per chatbox message (too small = messages overwrite each other) |
 | `timeout_s` | `12` | Total time limit per translated sentence (seconds) |
 | `translate_enabled` | `true` | Off = what you say is sent as recognized, untranslated (speaker channel and screen translation are unaffected) |
 | `show_source` | `true` | Append "(original)" after the translation |

@@ -706,9 +706,9 @@ class Settings:
     cache_enabled: bool = True
     cache_size: int = 512
     concurrency: int = 2                 # 翻译并发 worker 数
-    batch_sentences: int = 3             # 一条 chatbox 里最多几句
+    batch_sentences: int = 2             # 一条 chatbox 里最多几句
     merge_below_chars: int = 70          # 上一条短于这个字数就接着往上长
-    min_interval_s: float = 3.0          # chatbox 单条最短停留（长句往 page_hold_s 靠）
+    min_interval_s: float = 1.5          # chatbox 单条最短停留（长句往 page_hold_s 靠）
     partial_translate: bool = False       # 边说边翻：半句先翻出来，说完用整句覆盖
     live_chatbox: bool = True             # 实时上屏：没说完的话先刷进 VRChat 气泡，说完用整句覆盖
     live_chatbox_gap_s: float = 1.0       # 实时上屏最短间隔（越小越跟手，太小 VRChat 会吞包）
@@ -989,7 +989,7 @@ class Settings:
     bubble_reading_separator: str = "\\n"  # 读音和前面的内容、读音之间隔什么
     bubble_custom_reading_sep: str = " | "
     page_max: int = 10                   # 一句最多翻几页（超出并进最后一页截断）
-    page_hold_s: float = 5.0             # 长条气泡停几秒；短的按长度缩到最短停留（默认 3 秒）
+    page_hold_s: float = 3.5             # 长条气泡停几秒；短的按长度缩到最短停留（默认 1.5 秒）
     #: 关掉 = 我说的话不翻译，识别到什么发什么（扬声器通道、屏幕翻译不受影响）
     translate_enabled: bool = True
     show_source: bool = True             # 显示「译文 (原文)」
@@ -1066,7 +1066,8 @@ class Settings:
     #   8 = 字幕默认样式换成小字号、带原文、不标说话人、锁定：这几项一个都没动过的跟一次。
     #   10 = 默认值换新：扬声器句界静音 700→200 ms、气泡停留 3.5~8→3~5 秒、短句并条 50→70 字、
     #        单条上限 140→144 字。还停在旧默认的跟一次，自己改过的不动。
-    config_version: int = 15
+    #   16 = 气泡停留 3~5→1.5~3.5 秒、一条最多 3→2 句，同样只跟还停在旧默认的。
+    config_version: int = 16
 
     # ---------- 序列化 ----------
     def to_dict(self) -> dict:
@@ -1201,6 +1202,13 @@ class Settings:
             # 边听边翻、显示说话人改成默认开，以前关着的也一起打开
             obj.speaker_partial_translate = obj.speaker_show_name = True
             obj.config_version = 15
+        if version < 16:
+            for name, old_default, new_default in (
+                    ("batch_sentences", 3, 2), ("min_interval_s", 3.0, 1.5),
+                    ("page_hold_s", 5.0, 3.5)):
+                if getattr(obj, name) == old_default:
+                    setattr(obj, name, new_default)
+            obj.config_version = 16
         # 走过向导的人语言已经定好了；这个标记比向导晚加，老配置里没有
         if obj.wizard_done:
             obj.langs_init = True
