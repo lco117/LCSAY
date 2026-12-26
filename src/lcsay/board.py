@@ -13,7 +13,7 @@ import re
 import time
 import unicodedata
 import uuid
-from collections.abc import Mapping
+from collections.abc import Iterable, Mapping
 
 MAX_CHARS = 144
 MAX_LINES = 9
@@ -48,7 +48,8 @@ VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
               ("year", "年"), ("month", "月"), ("day", "日"), ("weekday", "星期"),
               ("hour", "时（24 小时制）"), ("time12", "时间（12 小时制）"),
               ("minute", "分"), ("second", "秒"), ("afk", "挂机时长"),
-              ("uptime", "在线时长"), ("countdown:23:00", "倒计时"))),
+              ("uptime", "在线时长"), ("countdown:20m", "倒计时（倒数几分钟）"),
+              ("countdown:23:00", "倒计时（到几点）"))),
     ("音乐", (("song", "歌名"), ("artist", "歌手"), ("album", "专辑"), ("album_artist", "专辑歌手"),
               ("song_time", "播放时间"), ("song_total", "歌曲总长"), ("song_left", "剩余时间"),
               ("song_bar", "播放进度条"), ("player", "播放器"), ("track_no", "曲目序号"),
@@ -63,7 +64,10 @@ VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
 KEYS = frozenset(key.partition(":")[0] for _group, items in VARIABLES for key, _name in items)
 
 _TOKEN = re.compile(r"\{([a-z_]+)(?::([^{}]*))?\}")
-_CLOCK = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+_CLOCK = re.compile(r"^([01]?\d|2[0-3])[:：]([0-5]\d)$")
+_MINUTES = re.compile(r"^(\d{1,4})\s*(?:m|min|分|分钟)?$", re.IGNORECASE)
+#: 数到几点的倒计时，到点后先停在 0:00 这么久，再开始数明天的
+CLOCK_HOLD_S = 600
 
 
 def duration(seconds: float) -> str:
@@ -80,15 +84,34 @@ def bar(ratio: float, style: str) -> str:
     return full * count + empty * (BAR_WIDTH - count)
 
 
-def countdown(target: str, now: float) -> str | None:
-    """离下一个 `HH:MM` 还有多久；写法不对返回 None。"""
+def countdown_minutes(target: str) -> int | None:
+    """`20m`、`20`、`20分钟` 是倒数多少分钟；不是这种写法返回 None。"""
+    match = _MINUTES.match(target.strip())
+    return int(match[1]) or None if match else None
+
+
+def timers(texts: Iterable[str]) -> set[str]:
+    """这些字里用到的「倒数几分钟」各是怎么写的（`20m`）。"""
+    return {match[2] for text in texts for match in _TOKEN.finditer(text)
+            if match[1] == "countdown" and countdown_minutes(match[2] or "")}
+
+
+def countdown(target: str, now: float, passed: float = 0.0) -> str | None:
+    """还剩多久：`HH:MM` 数到那个钟点，`20m` 从开始那刻数 20 分钟（passed = 已经过了几秒）。
+
+    写法不对返回 None。数完停在 0:00；数到钟点的停 10 分钟后改数明天的。
+    """
+    minutes = countdown_minutes(target)
+    if minutes is not None:
+        return duration(math.ceil(minutes * 60 - passed))
     match = _CLOCK.match(target.strip())
     if match is None:
         return None
     local = time.localtime(now)
     goal = int(match[1]) * 3600 + int(match[2]) * 60
-    passed = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
-    return duration((goal - passed) % 86400)
+    clock = local.tm_hour * 3600 + local.tm_min * 60 + local.tm_sec
+    left = (goal - clock) % 86400
+    return duration(0 if left > 86400 - CLOCK_HOLD_S else left)
 
 
 def visual_lines(text: str) -> int:
@@ -120,7 +143,8 @@ def render(lines: list[str], values: Mapping[str, object], bar_style: str = "blo
         if key == "line":
             return DIVIDERS.get(divider, DIVIDERS["line"])
         if key == "countdown":
-            return countdown(argument or "", now) or MISSING
+            running = values.get(match[0][1:-1])         # 正在倒数的分钟数由界面那边记着
+            return str(running) if running else countdown(argument or "", now) or MISSING
         if key not in KEYS and key not in values:        # 插件加的变量只在装了插件时才有
             return match[0]
         value = values.get(key)

@@ -26,6 +26,7 @@ class BoardController(QObject):
         self._active = ""               # 正在显示的看板 id
         self._shown = ""                # 聊天框里现在是看板的哪串字；空 = 不是看板
         self._sent_at = 0.0
+        self._timers: dict[tuple[str, str], float] = {}     # (哪套看板, "20m") -> 从什么时候开始数
         self._timer = QTimer(self)
         self._timer.setInterval(TICK_MS)
         self._timer.timeout.connect(self.tick)
@@ -57,6 +58,19 @@ class BoardController(QObject):
         self.tick()
 
     # ---------- 值 ----------
+    def _countdowns(self, now: float) -> dict[str, object]:
+        """倒数几分钟的那些还剩多久：第一次出现时开始数，看板关掉、换一套或改了分钟数就重数。"""
+        s = self.ctx.settings
+        wanted = {("", key) for key in board.timers([s.bubble_template])}
+        item = self.current if s.board_enabled else None
+        if item is not None:
+            wanted |= {(item["id"], key)
+                       for key in board.timers(line for page in item["pages"] for line in page)}
+        self._timers = {key: self._timers.get(key, now) for key in wanted}
+        # 看板的排在后面：气泡模板和看板写了同样的分钟数时，以看板为准
+        return {"countdown:" + key: board.countdown(key, 0.0, now - start)
+                for (_owner, key), start in sorted(self._timers.items())}
+
     def values(self) -> dict[str, object]:
         s = self.ctx.settings
         now = time.monotonic()
@@ -71,6 +85,7 @@ class BoardController(QObject):
                      uptime=board.duration(now - self._started),
                      my_lang=tr(LANG_LABELS.get(s.source_lang, "")),
                      to_lang=tr(LANG_LABELS.get(s.target_lang, "")))
+        found.update(self._countdowns(now))
         engine = self.ctx.engine
         if engine is not None:
             plugins = getattr(engine, "plugins", None)
@@ -113,6 +128,8 @@ class BoardController(QObject):
 
     def tick(self) -> None:
         self.feed_bubble()
+        if self._timers and not self.ctx.settings.board_enabled:
+            self._countdowns(time.monotonic())      # 看板关了：它的倒计时作废，再打开从头数
         engine = self.ctx.engine
         s = self.ctx.settings
         item = self.current if s.board_enabled and s.osc_enabled and s.osc_board else None

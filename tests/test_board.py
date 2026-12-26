@@ -28,6 +28,37 @@ def test_countdown_wraps_past_midnight_and_rejects_bad_input():
     assert board.countdown("11:00", noon) == "23:00:00"
     assert board.countdown("25:00", noon) is None
     assert board.render(["{countdown:x}"], {}, now=noon) == board.MISSING
+    assert board.countdown("12：30", noon) == "30:00"             # 中文输入法打的冒号
+    assert board.countdown("11:55", noon) == "0:00"               # 刚到点先停住，不跳成 23:55:00
+
+
+def test_countdown_in_minutes_runs_from_when_the_board_starts():
+    assert board.countdown("20m", 0) == board.countdown("20分钟", 0) == "20:00"
+    assert board.countdown("90", 0, 60) == "1:29:00"
+    assert board.countdown("20m", 0, 5000) == "0:00"
+    assert board.countdown("0m", 0) is None
+    assert board.timers(["{countdown:20m} {time}", "{countdown:23:00}"]) == {"20m"}
+    assert board.render(["剩 {countdown:20m}"], {"countdown:20m": "3:07"}) == "剩 3:07"
+
+
+def test_minute_countdown_restarts_when_the_board_is_turned_off(monkeypatch):
+    from types import SimpleNamespace
+
+    from lcsay.ui import board_ctl
+    item = board.create("挂机", [["{countdown:20m}"]])
+    s = Settings()
+    s.boards, s.board_current, s.board_enabled = [item], item["id"], True
+    ctl = SimpleNamespace(ctx=SimpleNamespace(settings=s), current=item, _timers={})
+
+    def left(now):
+        return board_ctl.BoardController._countdowns(ctl, now).get("countdown:20m")
+    assert left(100.0) == "20:00" and left(160.0) == "19:00"
+    s.board_enabled = False
+    assert left(170.0) is None
+    s.board_enabled = True
+    assert left(500.0) == "20:00"
+    item["pages"][0][0] = "{countdown:5m}"
+    assert left(510.0) is None and ctl._timers == {(item["id"], "5m"): 510.0}
 
 
 def test_share_text_round_trips_with_a_new_id():

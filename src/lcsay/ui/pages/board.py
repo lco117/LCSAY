@@ -464,6 +464,8 @@ class BoardPage(Page):
     def _insert(self, row: LineRow, key: str, _checked: bool = False) -> None:
         row.edit.insert("{" + key + "}")
         row.edit.setFocus()
+        if board.timers(["{" + key + "}"]):
+            self.ctx.flash(tr("把 20 改成要倒数的分钟数。关掉看板再打开，会从头开始数。"))
 
     # ---------- 页 ----------
     def _turn(self, step: int) -> None:
