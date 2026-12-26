@@ -439,8 +439,7 @@ Enter translates the text into the chat bubble, reads it aloud and records it li
 The bar closes itself and returns focus to the game; `↑` `↓` bring back earlier entries.
 Exclusive full-screen games cover the bar; use borderless window mode.
 
-Shortcuts while typing (both boxes): `@` lists the people in the room and inserts the name without the @ (a `:` at the start or after a space
-works too); `/` at the start inserts a saved phrase. Keep typing to filter, `Tab` or Enter picks, `↑` `↓` move (`W` `S` too, before you type a filter), `Esc` closes the list.
+Shortcuts while typing (both boxes): `@` lists the people in the room and inserts the name without the @; `/` at the start inserts a saved phrase. Keep typing to filter, `Tab` or Enter picks, `↑` `↓` move (`W` `S` too, before you type a filter), `Esc` closes the list.
 Names come from the VRChat room list, read from local logs only. They are translated with the sentence, so a few may come out spelled differently.
 
 "No translation" next to the box sends exactly what you type; click again to translate. It resets when the app restarts.
@@ -745,10 +744,10 @@ own language don't count. A target language you pick yourself stays until the ot
 
 ### Using the last few sentences as context
 
-On by default. Up to 3 sentences said on the same channel within the past minute are shown to the model together with
+Off by default; turn it on on the Translation service page. Up to 3 sentences said on the same channel within the past minute are shown to the model together with
 their translations, so "it", "that one" and the subjects Japanese tends to drop come out right more often. It only
 applies to language-model engines: the default engine, the local model and OpenAI-compatible endpoints. Pay-per-use
-services charge slightly more input; turn it off on the Translation service page if you don't want that.
+services charge slightly more input.
 
 ### Keyless backup engines
 

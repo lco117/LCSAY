@@ -78,14 +78,13 @@ def test_suggestion_marks():
 
     def found(text):
         token = token_at(text, len(text))
-        return token and (token.kind, token.mark, token.start, token.query)
+        return token and (token.kind, token.start, token.query)
 
-    assert found("@") == ("name", "@", 0, "")
-    assert found("你好@小") == ("name", "@", 2, "小")          # 中文后面不用空格
-    assert found("hi ＠bo") == ("name", "@", 3, "bo")
-    assert found("hi :bo") == found("hi ：bo") == ("name", ":", 3, "bo")
-    assert found("/等") == ("phrase", "/", 0, "等")
-    for text in ("", "me@mail", "8:30", "注意：小", "1/2", "@" + "x" * 40):
+    assert found("@") == ("name", 0, "")
+    assert found("你好@小") == ("name", 2, "小")          # 中文后面不用空格
+    assert found("hi ＠bo") == ("name", 3, "bo")
+    assert found("/等") == ("phrase", 0, "等")
+    for text in ("", "me@mail", "8:30", ":", "hi :bo", "1/2", "@" + "x" * 40):
         assert found(text) is None, text
     names = ["Anna", "小明", "Joanna", "Zed"]
     assert pick(names, "") == names
@@ -128,7 +127,7 @@ def test_picking_a_name_and_a_phrase_while_typing(qtbot, tmp_path, monkeypatch):
     assert line.text() == "hi Bob Dan @" and not line.suggesting()
     line.clear()
     qtbot.keyClicks(line, "ha :D")
-    qtbot.keyClick(line, enter)                            # 表情照样发出去
+    qtbot.keyClick(line, enter)                            # 冒号不触发，表情照样发出去
     assert said == [("ha :D", False)]
     qtbot.keyClicks(line, "/")
     qtbot.keyClick(line, Qt.Key.Key_Down)

@@ -35,6 +35,7 @@ from ..widgets.controls import Combo, HelpDot, ToggleSwitch
 from ..widgets.local_api_card import LocalApiCard
 from ..widgets.segment_row import SegmentRow
 from ..widgets.speaker_device import app_label
+from ..widgets.stop_picker import StopPicker
 from ..widgets.var_colors import VariableHighlighter
 from . import Page, PageSpec
 
@@ -185,8 +186,8 @@ class OutputPage(Page):
         form.check("dictation_autostop", "很久没说话就自动停止录音",
                    on_change=tell("dictation_autostop"), tip=AUTOSTOP_TIP)
         start = form.grid.count()
-        form.spin("dictation_autostop_s", "安静多久就停", 15, 600, 5, unit="秒",
-                  on_change=tell("dictation_autostop_s"))
+        self.stop_picker = StopPicker(ctx, card)
+        form.add_row("安静多久就停", self.stop_picker, stretch=False)
         self.autostop_rows = form.widgets_since(start)
         self.body.addWidget(card)
 
@@ -271,6 +272,7 @@ class OutputPage(Page):
         self.dictation_form.widgets["dictation_autostop"].setEnabled(s.dictation_paste)
         for widget in self.autostop_rows:
             widget.setVisible(s.dictation_paste and s.dictation_autostop)
+        self.stop_picker.reload()
         for key in ("clipboard_auto_paste", "clipboard_paste_when"):
             self.paste_form.widgets[key].setEnabled(not s.dictation_paste)
 

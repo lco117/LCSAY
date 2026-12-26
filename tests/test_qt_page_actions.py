@@ -257,3 +257,10 @@ def test_output_page_shows_rows_only_when_their_switch_is_on(qtbot, tmp_path, mo
     assert all(w.isHidden() for w in page.autostop_rows) and page.autostop_rows
     widgets["dictation_autostop"].setChecked(True)
     assert ctx.settings.dictation_autostop and not any(w.isHidden() for w in page.autostop_rows)
+    picker = page.stop_picker
+    assert picker.own.isHidden()
+    picker.segments.buttons["custom"].click()
+    picker.box.setValue(75)
+    assert ctx.settings.dictation_autostop_s == 75 and not picker.own.isHidden()
+    picker.segments.buttons["15"].click()
+    assert ctx.settings.dictation_autostop_s == 15 and picker.own.isHidden()

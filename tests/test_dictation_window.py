@@ -88,11 +88,19 @@ def test_panel_and_settings_stay_in_step(ctx, control):
     window.form.widgets["dictation_autostop"].setChecked(True)
     assert ctx.settings.dictation_autostop
     assert not any(w.isHidden() for w in window.stop_widgets)
-    window.stop_row.buttons["60"].click()
+    window.stop_picker.segments.buttons["60"].click()
     assert ctx.settings.dictation_autostop_s == 60
-    ctx.settings.dictation_autostop_s = 45          # 设置页里填的，没有对应的按钮
+    ctx.settings.dictation_autostop_s = 45          # 设置页里填的，落在「自定义」
     ctx.settings_changed.emit("dictation_autostop_s")
-    assert not any(b.isChecked() for b in window.stop_row.buttons.values())
+    picker = window.stop_picker
+    assert picker.segments.buttons["custom"].isChecked() and not picker.own.isHidden()
+    picker.more.click()
+    assert ctx.settings.dictation_autostop_s == 50 and "50" in picker.amount.text()
+    ctx.settings.dictation_autostop_s = 30
+    ctx.settings_changed.emit("dictation_autostop_s")
+    assert picker.segments.buttons["30"].isChecked() and picker.own.isHidden()
+    picker.segments.buttons["custom"].click()       # 数字先不变，把调的那一格露出来
+    assert ctx.settings.dictation_autostop_s == 30 and not picker.own.isHidden()
 
 
 def test_panel_opens_upwards_near_the_bottom_without_moving_the_bar(ctx, control):

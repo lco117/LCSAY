@@ -611,7 +611,7 @@ class IncrementalTranslator:
         机器翻译服务没有「上文」可带；屏幕上的字各是各的，也不带。
         """
         if (channel == "ocr" or getattr(cfg, "engine", "") in SERVICE_ENGINES
-                or not getattr(cfg, "translate_context", True)):
+                or not getattr(cfg, "translate_context", False)):
             return None
         return (_lane(channel), *(str(getattr(cfg, name, "") or "") for name in (
             "engine", "base_url", "model", "target_lang", "active_style")))

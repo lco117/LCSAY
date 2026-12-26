@@ -41,7 +41,6 @@ class TypeLine(QLineEdit):
         self._popup: suggest.SuggestList | None = None
         self._token: suggest.Token | None = None
         self._found: list[str] = []
-        self._moved = False                    # 在名单里动过光条
         self._refused = -1                     # 按 Esc 关掉的是哪个位置的触发符
         self.setToolTip(tr("@ 挑房间里的人名 · / 挑常用语 · ↑↓ 翻之前打过的"))
         self._show_mode(ctx.type_raw)
@@ -86,13 +85,11 @@ class TypeLine(QLineEdit):
         if not token.query:
             _warm_pinyin(source)
         found = suggest.pick(source, token.query)
-        # 只有单打一个 @ 或 / 时才说明为什么是空的；冒号常用在别处，不出声
-        tell = not source and not token.query and token.mark != ":"
+        tell = not source and not token.query  # 只单打一个 @ 或 / 时才说明为什么是空的
         if not found and not tell:
             self._close_list()
             return
         if self._token is None or token.start != self._token.start or found != self._found:
-            self._moved = False
             if self._popup is None:
                 self._popup = suggest.SuggestList(self)
                 self._popup.picked.connect(self._take)
@@ -142,14 +139,9 @@ class TypeLine(QLineEdit):
         up = key == Qt.Key.Key_Up or (plain and not token.query and letter == "w")
         down = key == Qt.Key.Key_Down or (plain and not token.query and letter == "s")
         if up or down:
-            self._moved = True
             popup.move_by(-1 if up else 1)
             return True
-        if key in (Qt.Key.Key_Return, Qt.Key.Key_Enter):
-            if token.mark == ":" and len(token.query) == 1 and not self._moved:
-                self._close_list()             # :D、:P 是表情，回车照样发送
-                return False
-        elif key != Qt.Key.Key_Tab:
+        if key not in (Qt.Key.Key_Return, Qt.Key.Key_Enter, Qt.Key.Key_Tab):
             return False
         self._take(popup.list.currentRow())
         return True

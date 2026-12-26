@@ -1,4 +1,4 @@
-"""打字框的快捷输入：`@`（或词首的 `:`）挑房间里的人名，开头打 `/` 挑常用语。
+"""打字框的快捷输入：`@` 挑房间里的人名，开头打 `/` 挑常用语。
 
 名单浮在打字框旁边，不抢焦点：光标一直在框里，接着打字就是筛选。
 """
@@ -24,10 +24,9 @@ GAP = 6                     # 名单和打字框之间
 
 @dataclass(frozen=True)
 class Token:
-    """正在打的那一小段：`mark` 是触发符，`start` 是它的位置，`query` 是后面的字。"""
+    """正在打的那一小段：`start` 是触发符的位置，`query` 是后面的字。"""
 
     kind: str
-    mark: str
     start: int
     query: str
 
@@ -36,15 +35,13 @@ def token_at(text: str, cursor: int) -> Token | None:
     """光标前面是不是正在找人名或常用语。"""
     before = text[:cursor]
     if before.startswith(("/", "／")):
-        return Token(PHRASE, "/", 0, before[1:]) if len(before) <= QUERY_MAX + 1 else None
+        return Token(PHRASE, 0, before[1:]) if len(before) <= QUERY_MAX + 1 else None
     for at in range(len(before) - 1, max(-1, len(before) - QUERY_MAX - 2), -1):
         char, prev = before[at], before[at - 1] if at else " "
         if char in "@＠":
             # 前面紧挨着字母数字的是邮箱
             return None if prev.isascii() and prev.isalnum() else Token(
-                NAME, "@", at, before[at + 1:])
-        if char in ":：" and prev.isspace():       # 句子中间的冒号、8:30 都不算
-            return Token(NAME, ":", at, before[at + 1:])
+                NAME, at, before[at + 1:])
     return None
 
 

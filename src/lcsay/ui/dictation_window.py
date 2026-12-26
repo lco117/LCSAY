@@ -35,14 +35,12 @@ from .overlay_bar import SIZES, caption_font, fit_caption, overlay_tokens
 from .screens import ScreenKeeper
 from .theme import Tokens
 from .widgets.indicators import SILENT, bands_moved, paint_level_bars, smooth_bands
-from .widgets.segment_row import SegmentRow
+from .widgets.stop_picker import StopPicker
 
 MIN_W = 440                 # 小号悬浮条只有 380 宽，放不下按钮和提示
 BAR_H = 46
 GAP = 6                     # 小条和设置面板之间
 METER_W, METER_H = 58, 16
-#: 「安静多久就停」给几档点选；设置页里能填任意秒数
-STOP_CHOICES = (15, 30, 60, 120)
 #: 这几项在设置页和齿轮里都能改，改了互相跟着变
 SHARED_KEYS = ("dictation_autostop", "dictation_autostop_s", "osc_enabled")
 
@@ -185,10 +183,8 @@ class DictationWindow(QWidget):
         form.check("dictation_autostop", "很久没说话就自动停止录音",
                    on_change=tell("dictation_autostop"))
         start = grid.count()
-        self.stop_row = SegmentRow([(str(n), tr("{n} 秒", n=n)) for n in STOP_CHOICES],
-                                   self.panel)
-        self.stop_row.picked.connect(self._pick_stop)
-        form.add_row("安静多久就停", self.stop_row)
+        self.stop_picker = StopPicker(self.ctx, self.panel, typing=False)
+        form.add_row("安静多久就停", self.stop_picker)
         self.stop_widgets = form.widgets_since(start)
         form.check("osc_enabled", "发送到 VRChat chatbox（OSC）", on_change=tell("osc_enabled"))
         more = QPushButton(tr("更多设置…"), self.panel)
@@ -198,20 +194,16 @@ class DictationWindow(QWidget):
         column.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
         self.panel.hide()
         self.column.addWidget(self.panel)
+        self.stop_picker.resized.connect(self.place)
 
     # ---------- 设置面板 ----------
-    def _pick_stop(self, key: str) -> None:
-        self.ctx.settings.dictation_autostop_s = int(key)
-        self.ctx.schedule_save()
-        self.ctx.settings_changed.emit("dictation_autostop_s")
-
     def sync_panel(self) -> None:
         """设置在别处改了：没有对应的开关和按钮跟着变。"""
         s = self.ctx.settings
         self.form.reload()
         for widget in self.stop_widgets:
             widget.setVisible(s.dictation_autostop)
-        self.stop_row.show_only(str(s.dictation_autostop_s))
+        self.stop_picker.reload()
         self.place()
 
     def show_panel(self, on: bool) -> None:

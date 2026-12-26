@@ -130,7 +130,8 @@ def _cfg(**kw):
     base = {"concurrency": 1, "batch_sentences": 1, "chunk_limit": 140, "page_max": 10,
             "page_hold_s": 0.0, "show_source": False, "separator": "nl", "min_interval_s": 0.0,
             "timeout_s": 2.0, "engine": "index", "source_lang": "zh", "target_lang": "en",
-            "speaker_source_lang": "en", "speaker_target_lang": "zh", "cache_enabled": False}
+            "speaker_source_lang": "en", "speaker_target_lang": "zh", "cache_enabled": False,
+            "translate_context": True}
     return SimpleNamespace(**{**base, **kw})
 
 
