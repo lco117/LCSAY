@@ -593,6 +593,29 @@ def test_bar_follows_recording(rig):
     assert ("visible", 1, False) in rig.backend.calls
 
 
+def test_bar_leaves_after_a_long_silence_like_the_desktop_one(rig):
+    """「很久没有新的文字就收起悬浮条」在头显里也算数。"""
+    rig.ctx.settings.overlay_autohide, rig.ctx.settings.overlay_autohide_s = True, 30
+    bar = rig.vr.bar
+
+    def after(seconds: float) -> bool:
+        rig.now += seconds
+        bar.on_state({"phase": "recording", "level": 0.2})
+        return bar.visible
+
+    assert after(0) and after(29) and not after(2)
+    bar._on_event("caption", {"stable": "", "tentative": "你好"})
+    assert after(0.1) and after(29)
+    bar._on_event("caption", {"stable": "", "tentative": "你好"})     # 杂音让同一句又认了一遍
+    assert not after(2)
+    bar._on_event("caption", {"stable": "", "tentative": "你好"})
+    assert not after(0.1)
+    bar._on_event("published", {"src": "a", "dst": "b"})      # 关了实时字幕的人只有这里才出字
+    assert after(0.1) and not after(31)
+    rig.ctx.settings.overlay_autohide = False
+    assert after(0.1) and after(9999)
+
+
 def test_bar_image_has_transparent_corners(rig):
     rig.vr.bar.on_state({"phase": "recording"})
     image = rig.vr.bar.take_image()

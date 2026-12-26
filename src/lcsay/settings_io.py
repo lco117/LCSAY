@@ -37,7 +37,7 @@ STAY = frozenset({
     # 位置、大小
     "speaker_pin_x", "speaker_pin_y", "speaker_pin_width", "speaker_pin_height",
     "subtitle_placed", "subtitle_x", "subtitle_y", "ocr_region", "ocr_pin_x", "ocr_pin_y",
-    "pet_x", "pet_y", "history_col_widths", "ui_scale",
+    "pet_x", "pet_y", "dictation_x", "dictation_y", "history_col_widths", "ui_scale",
     # 和这台电脑的性能、已经下好的模型有关
     "asr_backend", "asr_backend_picked", "asr_recommended", "asr_model", "sensevoice_threads",
     "speaker_embed", "speaker_embed_prompt", "mt_local_enabled", "mt_local_quant", "mt_local_port",

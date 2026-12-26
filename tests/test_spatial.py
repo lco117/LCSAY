@@ -197,12 +197,12 @@ def test_subtitles_sit_where_the_voice_is(qtbot):
     from lcsay.ui.subtitle_paint import SubtitleStyle
 
     area = QGuiApplication.primaryScreen().availableGeometry()
-    store = SubtitleStore()
-    store.feed.update_caption("你好", "")
     window = SubtitleWindow(QPoint(area.center().x(), area.bottom() - 50), locked=True)
     qtbot.addWidget(window)
 
     def center(pan):
+        store = SubtitleStore()
+        store.feed.update_caption("你好", "")
         store.feed.set_spatial(pan, NEAR)
         entries = store.entries(True, 3, 6.0, by_place=True)
         assert entries[-1].spatial == ""                # 摆了位置就不再画箭头
@@ -217,6 +217,67 @@ def test_subtitles_sit_where_the_voice_is(qtbot):
     assert abs(center(0.0) - 0.5) < 0.02
     assert center(0.5) > 0.8 and center(0.9) > 0.85
     assert window.geometry().left() == area.left() and window.width() == area.width()
+
+
+def _side_store():
+    """按方位摆的字幕：给一个 `say(原文, 声像…)`，一句话里声音先后在这些方向，返回字幕每次在哪。"""
+    from lcsay.ui.subtitle import SubtitleStore
+
+    now = [100.0]
+    store = SubtitleStore(lambda: now[0])
+
+    def say(text, *pans):
+        places = []
+        for i, pan in enumerate(pans):
+            store.feed.set_spatial(pan, NEAR)
+            store.feed.update_caption(text[:i + 1], "")
+            places.append(store.entries(True, 3, 6.0, by_place=True)[-1].place)
+        store.feed.finish_caption(text)
+        store.feed.set_spatial(pans[-1], NEAR, src=text, final=True)
+        places.append(store.entries(True, 3, 6.0, by_place=True)[-1].place)
+        return places
+
+    return store, say, now
+
+
+def test_a_subtitle_never_moves_once_it_is_on_screen():
+    """边说边挪看着累：一句话出现在哪，说完之前、说完之后都在哪。"""
+    _store, say, _now = _side_store()
+    places = say("一直在走动", -0.4, -0.1, 0.3, 0.5)
+    assert len(set(places)) == 1 and places[0] < -0.6
+
+
+def test_the_next_line_from_about_the_same_direction_reuses_the_spot():
+    """人站着不动、只是头晃一晃时，每句都换个地方也累；真的换了方向才换位置。"""
+    _store, say, _now = _side_store()
+    left = say("甲一", -0.40)[0]
+    assert say("甲二", -0.30)[0] == say("甲三", -0.48)[0] == left
+    right = say("乙一", 0.35)[0]
+    assert right > 0.5
+    assert say("甲四", -0.36)[0] == left            # 两个人轮着说，各回各的位置
+    assert say("乙二", 0.42)[0] == right
+    assert abs(say("甲走到中间", 0.0)[0]) < 0.05
+    # 每次只偏一点、一直往一边走：和原来的位置比，不会一句句蹭过去就永远不换
+    walked = [say(f"丙{i}", pan)[0] for i, pan in enumerate((0.0, 0.1, 0.2, 0.3))]
+    assert walked[0] == walked[1] and walked[3] > 0.3
+
+
+def test_a_finished_line_waits_a_moment_for_its_direction():
+    """没开实时字幕时，先来字、再来方位：等一下再显示，不先亮在中间再滑到旁边。"""
+    store, _say, now = _side_store()
+
+    def places():
+        return [entry.place for entry in store.entries(True, 3, 6.0, by_place=True)]
+
+    store.feed.add_source("你好")
+    assert places() == []
+    store.feed.set_spatial(-0.5, NEAR, src="你好", final=True)
+    assert len(places()) == 1 and places()[0] < -0.8
+    store.feed.add_source("量不到方位的一句")
+    now[0] += 0.5                                   # 等不到就照常显示在中间，之后也不再挪
+    assert places()[1] is None
+    store.feed.set_spatial(0.5, NEAR, src="量不到方位的一句", final=True)
+    assert places()[1] is None
 
 
 def test_a_line_stays_where_its_own_speaker_was_when_someone_else_cuts_in():

@@ -281,9 +281,10 @@ audio. It only marks the sentence, it does not split the two people's words.
 different directions, the line is split into two when it ends, each recognized and translated on its own. Two people at most; it
 helps little when both are in nearly the same direction, and does nothing with several programs selected or with Edge online recognition.
 
-**Move subtitles to where the sound comes from** (off by default): when someone speaks on your left, the subtitle appears on the left
-of the screen and stays there when they finish. The toolbar on the subtitles has the same switch. Front and back cannot be told
-apart; sounds behind you stay in the middle. VR subtitles have a separate arrow. Distant voices can be skipped by level.
+**Show subtitles on the speaker's side** (off by default): when someone speaks on your left, the subtitle appears on the left
+of the screen and never moves after that. The next line reuses the same spot unless the direction really changed. The toolbar on the
+subtitles has the same switch. Front and back cannot be told apart; sounds behind you stay in the middle. VR subtitles have a separate
+arrow. Distant voices can be skipped by level.
 
 **Label who is speaking by reading name tags** (experimental, off by default): while someone speaks, the app looks at the VRChat window now
 and then, reads the lit name tag and shows the name only if it matches the instance list; when unsure it shows nothing. Turning it on
@@ -549,10 +550,22 @@ The bottom group on the Send & overlay page switches it off or tunes it:
 | Overlay size | Small / Medium / Large | |
 | Overlay theme | Follow app / Dark / Light | Follows the app by default |
 | Opacity / bottom gap | 0.3–1.0 / 0–400 px | Opacity 0.92 by default |
+| Hide the overlay when there has been no new text for a while | On/Off (off by default) | You choose how long, 60 s by default. It also hides while recording and comes back as soon as you say something new; the VR overlay does the same |
 
 Status only, before any captions (large):
 
 ![Overlay · status only](assets/overlay-large.png)
+
+### Voice typing
+
+Types what you say straight into other programs. The settings are in the Voice typing card on the
+Send & overlay page:
+
+| Setting | Values | Notes |
+|---|---|---|
+| Paste into the current window while I speak | On/Off (off by default) | Words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. While this is on, the bottom overlay stays on screen with a mic button, a gear (common settings) and × (stop pasting); you can drag it, and clicking it leaves the cursor in the window you are typing in. "Auto-paste" and "When to paste" under Clipboard are disabled meanwhile |
+| Stop recording automatically when I have been quiet for a while | On/Off (off by default) | A recording you started with a single press stops after this long without new words, in case you forget it. Hold to talk and following the in-game mic are left alone |
+| Stop after silence of | 15–600 s (30 by default) | When recognition only gives text after a whole sentence, it waits a little longer, so it never stops while you are talking |
 
 ### Clipboard
 
@@ -562,7 +575,6 @@ These clipboard-related settings live on the Send & overlay page:
 |---|---|---|
 | Also write to the clipboard | On/Off | Writes each published line to the clipboard |
 | Clipboard content | Translation / Source (ASR) / Translation (source) | Which text gets written |
-| Paste into the current window while I speak | On/Off (off by default) | Use it as voice typing: words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. While this is on, the next two settings are disabled |
 | Auto-paste into the focused window | On/Off (off by default) | Sends one Ctrl+V to the **focused window** after writing |
 | When to paste | Once per session / Every line | The first does not interrupt typing and joins your sentences into one paragraph; the second suits line-by-line review |
 | Paste delay (ms) | 0–5000 (250 default) | Gives the target window time to take focus |
@@ -679,6 +691,9 @@ The settings people actually touch:
 | `clipboard_mode` | `translation` | Clipboard content: `translation` / `source` / `both` |
 | `clipboard_auto_paste` | `false` | Auto Ctrl+V into the focused window |
 | `dictation_paste` | `false` | Paste what you say into the current window as you speak |
+| `dictation_autostop` | `false` | While voice typing, stop recording after a long time without new words |
+| `dictation_autostop_s` | `30` | How long without new words before it stops (seconds, 15–600) |
+| `dictation_x` / `dictation_y` | `-1` | Position of the overlay while pasting as you speak; `-1` = bottom centre of the main screen |
 | `clipboard_paste_when` | `session` | `session` (once per session) / `each` (every line) |
 | `clipboard_paste_delay_ms` | `250` | Delay before pasting |
 | `overlay_size` | `medium` | Overlay size: `small` / `medium` / `large` |

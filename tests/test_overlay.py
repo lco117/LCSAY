@@ -163,6 +163,35 @@ def test_bar_leaves_after_a_long_silence_and_returns_with_new_text(qtbot, ctx, m
         driver.close()
 
 
+def test_noise_that_repeats_the_same_words_does_not_keep_the_bar_up(qtbot, ctx, monkeypatch):
+    """旁边有杂音时，同一段话每秒会被重新认出来两三次：不算又说话了，到点照样收，也不会又冒出来。"""
+    import lcsay.ui.overlay_bar as mod
+
+    clock = [100.0]
+    monkeypatch.setattr(mod.time, "monotonic", lambda: clock[0])
+    ctx.settings.overlay_autohide, ctx.settings.overlay_autohide_s = True, 30
+    driver = OverlayDriver(ctx, on_open_settings=lambda: None)
+
+    def hear(text: str, seconds: float = 0.0) -> bool:
+        clock[0] += seconds
+        driver._on_event("caption", {"stable": "", "tentative": text})
+        driver.on_state({"phase": "recording", "recording_s": 1.0, "level": 0.2})
+        return driver.bar.visible
+
+    try:
+        driver.on_state({"phase": "recording", "recording_s": 0.0, "level": 0.0})
+        assert hear("你好") and hear("你好", 20) and hear("你好。", 9)
+        assert not hear("你好", 2)                        # 标点来回变也不算新的字
+        assert not hear("你好。", 1) and not hear("你", 1) and not hear("你好", 1)
+        assert hear("你好呀", 1)
+        assert driver.bar._caption == ("", "你好呀")
+        driver._on_event("caption", {"stable": "你好呀", "tentative": "", "final": True})
+        assert not hear("", 31)
+        assert hear("你好呀")                             # 说完之后又说了一遍同样的话：是新的
+    finally:
+        driver.close()
+
+
 def test_bar_shows_while_the_model_loads(qtbot, ctx, monkeypatch):
     """加载模型时也出现：黄点；好了绿点停一下就收，失败是红点。"""
     import lcsay.ui.overlay_bar as mod

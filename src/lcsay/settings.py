@@ -739,9 +739,9 @@ class Settings:
     speaker_vad_silence_ms: int = 200
     # 扬声器通道的音量阈值：低于它的声音当静音（挡背景音乐、底噪）。-100 = 不过滤，同麦克风。
     speaker_gate_db: int = -100
-    # 空间音频：VRChat 的混音带左右声像和距离衰减。桌面字幕可以跟着声音左右挪，VR 字幕可以画箭头，
+    # 空间音频：VRChat 的混音带左右声像和距离衰减。桌面字幕可以摆到说话的人那边，VR 字幕可以画箭头，
     # 远处的声音可以直接不识别；读名字是对着画面认说话人的名牌（见 vision_name.py）。各开各的
-    spatial_mark: bool = False             # 桌面字幕跟着声音方位走
+    spatial_mark: bool = False             # 桌面字幕出现在声音那一边（出现后不再挪）
     spatial_arrow: bool = False            # VR 字幕前面画 ◀ ▶
     spatial_far_skip: bool = False         # 声音太远（电平低于「远」线）就不识别
     spatial_far_db: int = -46              # 「远」线（dBFS）：低于它算远
@@ -924,8 +924,13 @@ class Settings:
     clipboard_auto_paste: bool = False        # 写完后自动 Ctrl+V 到前台窗口
     clipboard_paste_delay_ms: int = 250
     clipboard_paste_when: str = "session"     # session（整段一次）| each（每发一条）
-    #: 我说完一句就把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
+    #: 边说边把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
     dictation_paste: bool = False
+    dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
+    dictation_autostop_s: int = 30
+    #: 边说边粘贴时悬浮条能拖：上次的位置，-1 = 和平时一样在主屏底部中间
+    dictation_x: int = -1
+    dictation_y: int = -1
     overlay_enabled: bool = True
     overlay_size: str = "medium"        # small | medium | large
     overlay_theme: str = "auto"         # auto（跟随主界面）| dark | light
@@ -1353,6 +1358,10 @@ class Settings:
         self.overlay_opacity = _clampf(self.overlay_opacity, 0.3, 1.0)
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
         self.overlay_autohide_s = _clamp(self.overlay_autohide_s, 5, 3600)
+        # 下限：有的识别整句说完才出字，默认一句最长 10 秒，再短会在说话时停掉
+        self.dictation_autostop_s = _clamp(self.dictation_autostop_s, 15, 600)
+        self.dictation_x = _clamp(self.dictation_x, -20000, 20000)
+        self.dictation_y = _clamp(self.dictation_y, -20000, 20000)
         self.overlay_history_count = _clamp(self.overlay_history_count, 1, 5)
         self.overlay_history_s = _clampf(self.overlay_history_s, 3.0, 60.0)
         self.vr_bar_width = _clampf(self.vr_bar_width, 0.2, 1.5)

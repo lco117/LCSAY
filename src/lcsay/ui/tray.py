@@ -65,6 +65,7 @@ class TrayController(QObject):
         menu = QMenu()
         for key, handler in (("show", self._show_window), ("toggle", self._toggle),
                              ("type", lambda: self._post("quick_input")),
+                             ("dictation", lambda: self._post("dictation_toggle")),
                              ("speaker", lambda: self._post("toggle_speaker")),
                              ("tts", lambda: self._post("tts_toggle")),
                              ("pet", self._toggle_pet), ("quit", self._quit)):
@@ -73,7 +74,7 @@ class TrayController(QObject):
             action = menu.addAction("")
             action.triggered.connect(lambda _c=False, h=handler: h())
             self.actions[key] = action
-        for key in ("speaker", "tts", "pet"):
+        for key in ("dictation", "speaker", "tts", "pet"):
             self.actions[key].setCheckable(True)
         self.scene_menu = QMenu(menu)
         menu.insertMenu(self.actions["pet"], self.scene_menu)
@@ -109,6 +110,8 @@ class TrayController(QObject):
         self.actions["show"].setText(tr("显示窗口"))
         self.actions["toggle"].setText(button_label(recording))
         self.actions["type"].setText(tr("打字说话"))
+        self.actions["dictation"].setText(tr("边说边粘贴到当前窗口"))
+        self.actions["dictation"].setChecked(self.ctx.settings.dictation_paste)
         self.actions["speaker"].setText(tr("扬声器通道"))
         self.actions["speaker"].setChecked(bool(self.ctx.speaker and self.ctx.speaker.active()))
         self.actions["tts"].setText(tr("同声传译"))

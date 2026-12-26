@@ -47,6 +47,7 @@ from ..partial import PartialTranslator
 from ..playback import Player
 from ..plugin_services import PluginServices
 from ..plugins import PluginHost
+from ..quiet import NewText
 from ..router import ChannelRouter
 from ..spatial import NEAR, NEAR_DB, SpatialInfo, SpatialTracker, SteadyPan
 from ..stats import Stats
@@ -260,6 +261,8 @@ class Engine(
         self._take = 0                    # 每次开始录音加一
         self._paste_pending = False       # 上一段还在等发送队列排空后粘贴
         self._dictation = Dictation(lambda: int(self.settings().clipboard_paste_delay_ms))
+        self._heard = NewText(time.monotonic())     # 我这边最后一次出新字
+        self._unattended = False          # 这次录音是按一下开始的：忘了按停就一直录着
         self._mic_fail_at = float("-inf")
         self.duration = 0.0
         # 空段丢弃：判定在 _trim 里，裁剪动作在 _trim_feed 里。只在 ptt 模式生效 ——

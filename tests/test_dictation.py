@@ -6,12 +6,14 @@ from __future__ import annotations
 import threading
 import time
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
 import pytest
 
 from lcsay import outputs
 from lcsay.dictation import Dictation, rest_after, run_on, settled, spaced
-from lcsay.engine import Engine
+from lcsay.engine import PHASE_RECORDING, Engine
+from lcsay.engine.mic import autostop_after
 from lcsay.settings import Settings
 
 
@@ -289,3 +291,89 @@ def test_a_translation_does_not_replace_what_is_being_pasted(monkeypatch):
         outputs.set_clipboard("译文")
     worker.join(3.0)
     assert order == ["原文", "粘贴", "译文"]
+
+
+# ---------------------------------------------------------------- 很久没说话就停止录音
+class QuietMic:
+    """打开成功、一直没声音的麦克风。"""
+
+    def __init__(self, *_a, **_kw):
+        pass
+
+    def start(self):
+        pass
+
+    def stop(self):
+        pass
+
+
+@pytest.fixture()
+def talking(engine, monkeypatch):
+    """能真的开始录音的引擎；安静半秒左右就算「很久没说话」。"""
+    monkeypatch.setattr("lcsay.engine.mic.MicStream", QuietMic)
+    monkeypatch.setattr("lcsay.engine.mic.autostop_after", lambda _s: 0.6)
+    engine.cfg.dictation_autostop = True
+    engine.asr = SimpleNamespace(transcribe=lambda _pcm: SimpleNamespace(text=""),
+                                 try_transcribe=lambda _pcm: None, close=lambda: None)
+    engine._incr = MagicMock(active=False)               # 不要真的连翻译端点
+    engine._incr.snapshot.return_value = {}
+    monkeypatch.setattr(engine.stats, "save", lambda: None)
+    engine.heard = []
+    monkeypatch.setattr(engine, "emit", lambda name, data: engine.heard.append((name, data)))
+    yield engine
+    engine.cancel()
+
+
+def stopped(engine) -> bool:
+    return any(name == "dictation_stopped" for name, _data in engine.heard)
+
+
+def test_a_forgotten_recording_stops_by_itself(talking):
+    talking.toggle()
+    assert wait_for(lambda: stopped(talking)) and talking.phase != PHASE_RECORDING
+
+
+def test_talking_keeps_it_going_and_noise_does_not(talking):
+    talking.toggle()
+    started = time.time()
+    while time.time() - started < 1.6:                    # 一直有新的字
+        talking._caption._on_partial("说" * int((time.time() - started) * 20 + 1), "")
+        time.sleep(0.05)
+    assert talking.phase == PHASE_RECORDING and not stopped(talking)
+    said = talking._caption.stable
+    until = time.time() + 5
+    while time.time() < until and not stopped(talking):   # 杂音：同一句反复被认出来
+        talking._caption._on_partial(said, "")
+        time.sleep(0.05)
+    assert stopped(talking)
+
+
+def test_only_what_i_started_by_a_press_stops_by_itself(talking):
+    """按住说话、跟着游戏里的麦克风走：什么时候停由手和游戏说了算。"""
+    talking.begin()
+    time.sleep(1.5)
+    assert talking.phase == PHASE_RECORDING
+    talking.end()
+    assert wait_for(lambda: talking.phase != "finalizing")
+    talking.toggle()
+    talking.begin()                                       # 按了热键，又在游戏里开了麦
+    time.sleep(1.5)
+    assert talking.phase == PHASE_RECORDING and not stopped(talking)
+
+
+def test_switching_it_on_midway_counts_from_that_moment(talking):
+    talking.cfg.dictation_autostop = False
+    talking.toggle()
+    time.sleep(1.5)
+    assert talking.phase == PHASE_RECORDING
+    at = time.time()
+    talking.cfg.dictation_autostop = True
+    assert wait_for(lambda: stopped(talking)) and time.time() - at >= 0.5
+
+
+def test_slow_recognition_is_not_taken_for_silence():
+    """整句说完才出字的识别，最长要等一整句。"""
+    s = Settings()
+    assert not s.dictation_autostop and autostop_after(s) == s.dictation_autostop_s
+    s.dictation_autostop_s, s.caption_window_s = 15, 30.0
+    assert autostop_after(s) > 30.0
