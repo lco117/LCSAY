@@ -2502,5 +2502,6 @@
  "导入并重启": "Importieren und neu starten",
  "这份设置是 {when} 从 LCSAY {app} 导出的。": "Diese Einstellungen wurden am {when} aus LCSAY {app} exportiert.",
  "{what}的服务地址会换成 {host}，密钥要重新填。不认识这个地址就别导入。": "{what}: Die Serveradresse wird zu {host}, der Schlüssel muss neu eingegeben werden. Ist dir die Adresse unbekannt, importiere nicht.",
- "讲解对方刚说的那句": "Letzten Satz des Gegenübers erklären"
+ "讲解对方刚说的那句": "Letzten Satz des Gegenübers erklären",
+ "话没说完就先显示": "Text schon beim Sprechen anzeigen"
 }
