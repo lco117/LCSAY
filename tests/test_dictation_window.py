@@ -1,4 +1,4 @@
-"""语音输入小窗：不抢焦点、开关带着边说边粘贴、和设置页互相跟着变、底部悬浮条让位。"""
+"""边说边粘贴时的悬浮条：能拖能点、不抢焦点、和平时那条不同时出来、和设置页互相跟着变。"""
 
 from __future__ import annotations
 
@@ -13,7 +13,7 @@ from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.controllers import ensure_controllers
 from lcsay.ui.dictation_window import BAR_H, DictationController
-from lcsay.ui.overlay_bar import OverlayDriver
+from lcsay.ui.overlay_bar import SIZES, OverlayDriver
 from lcsay.ui.widgets.segment_row import SegmentRow
 
 
@@ -33,23 +33,34 @@ def ctx(qtbot, tmp_path, monkeypatch):
 def control(ctx):
     ctx.now = 100.0
     out = DictationController(ctx, clock=lambda: ctx.now)
+    out.start()
     yield out
     out.close()
 
 
-def test_opening_turns_pasting_on_and_closing_turns_it_off(ctx, control):
-    control.set_open(True)
-    assert control.window is not None and control.window.isVisible()
-    assert ctx.settings.dictation_window and ctx.settings.dictation_paste
-    control.window.cross.click()
+def test_it_follows_the_paste_switch_and_the_overlay_switch(ctx, control):
     assert control.window is None
-    assert not ctx.settings.dictation_window and not ctx.settings.dictation_paste
+    control.set_paste(True)
+    assert control.window is not None and control.window.isVisible()
+    ctx.settings.overlay_enabled = False
+    ctx.settings_changed.emit("overlay_enabled")
+    assert control.window is None and ctx.settings.dictation_paste
+    ctx.settings.overlay_enabled = True
+    ctx.settings_changed.emit("overlay_enabled")
+    control.window.cross.click()
+    assert control.window is None and not ctx.settings.dictation_paste
 
 
-def test_restoring_it_at_startup_changes_nothing_else(ctx, control):
-    ctx.settings.dictation_window = True
-    control.sync()
-    assert control.window is not None and not ctx.settings.dictation_paste
+def test_waits_for_startup_and_stays_gone_after_quitting(ctx):
+    ctx.settings.dictation_paste = True
+    control = DictationController(ctx)
+    ctx.saved.emit()
+    assert control.window is None
+    control.start()
+    assert control.window is not None
+    control.close()
+    ctx.saved.emit()                                # 退出时还会存一次盘
+    assert control.window is None
 
 
 @pytest.mark.parametrize("unattended", [True, False])
@@ -57,19 +68,19 @@ def test_closing_stops_only_a_recording_nobody_else_stops(ctx, control, unattend
     posted: list[str] = []
     ctx.bridge.engine_event.connect(lambda name, _data: posted.append(name))
     ctx.engine = SimpleNamespace(unattended=unattended)
-    control.set_open(True)
-    control.set_open(False)
+    control.set_paste(True)
+    control.set_paste(False)
     assert posted == (["toggle"] if unattended else [])
 
 
 def test_window_never_takes_the_focus(ctx, control):
-    control.set_open(True)
+    control.set_paste(True)
     flag = Qt.WindowType.WindowDoesNotAcceptFocus
     assert control.window.windowFlags() & flag == flag
 
 
 def test_panel_and_settings_stay_in_step(ctx, control):
-    control.set_open(True)
+    control.set_paste(True)
     window = control.window
     window.gear.click()
     assert not window.panel.isHidden()
@@ -82,14 +93,10 @@ def test_panel_and_settings_stay_in_step(ctx, control):
     ctx.settings.dictation_autostop_s = 45          # 设置页里填的，没有对应的按钮
     ctx.settings_changed.emit("dictation_autostop_s")
     assert not any(b.isChecked() for b in window.stop_row.buttons.values())
-    ctx.settings.dictation_paste = False
-    ctx.settings_changed.emit("dictation_paste")
-    assert not window.form.widgets["dictation_paste"].isChecked()
-    assert not window.form.widgets["dictation_autostop"].isEnabled()
 
 
 def test_panel_opens_upwards_near_the_bottom_without_moving_the_bar(ctx, control):
-    control.set_open(True)
+    control.set_paste(True)
     window = control.window
     area = QGuiApplication.primaryScreen().availableGeometry()
     window.origin = QPoint(area.left() + 20, area.bottom() - BAR_H)
@@ -102,22 +109,31 @@ def test_panel_opens_upwards_near_the_bottom_without_moving_the_bar(ctx, control
     assert window.height() == BAR_H
 
 
+def test_size_theme_and_opacity_come_from_the_overlay_settings(ctx, control):
+    control.set_paste(True)
+    window = control.window
+    ctx.settings.overlay_size, ctx.settings.overlay_theme = "large", "light"
+    ctx.saved.emit()
+    assert control.window is window and window.width() == SIZES["large"]["w"]
+    assert window.line.tokens.name == "light"
+
+
 def test_position_is_remembered(ctx, control):
-    control.set_open(True)
+    control.set_paste(True)
     area = QGuiApplication.primaryScreen().availableGeometry()
     spot = QPoint(area.left() + 30, area.top() + 40)
     control.window.moved.emit(spot)
-    control.set_open(False)
-    control.set_open(True)
+    control.set_paste(False)
+    control.set_paste(True)
     assert control.window.origin == spot
     ctx.settings.dictation_x, ctx.settings.dictation_y = 19000, 19000     # 那块屏幕拔了
-    control.set_open(False)
-    control.set_open(True)
+    control.set_paste(False)
+    control.set_paste(True)
     assert area.contains(control.window.origin)
 
 
 def test_shows_speech_then_goes_back_to_the_hint(ctx, control):
-    control.set_open(True)
+    control.set_paste(True)
     line = control.window.line
     control._on_state({"phase": "ready"})
     assert line.caption == ("", "") and "麦克风" in line.status
@@ -133,17 +149,17 @@ def test_shows_speech_then_goes_back_to_the_hint(ctx, control):
     assert line.caption[0] == "麦克风打不开"
 
 
-def test_bottom_overlay_steps_aside(ctx, control):
+def test_only_one_of_the_two_shows(ctx, control):
     driver = OverlayDriver(ctx, on_open_settings=lambda: None)
     try:
         driver.on_state({"phase": "recording", "level": 0.1})
         assert driver.bar.visible
-        control.set_open(True)
+        control.set_paste(True)
         driver.on_state({"phase": "recording", "level": 0.1})
         assert not driver.bar.visible
         ctx.bridge.post("caption", {"stable": "你好", "tentative": ""})
         assert not driver.bar.visible
-        control.set_open(False)
+        control.set_paste(False)
         driver.on_state({"phase": "recording", "level": 0.1})
         assert driver.bar.visible
     finally:

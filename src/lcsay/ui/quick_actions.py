@@ -71,8 +71,8 @@ def quick_actions(ctx: AppContext) -> list[Entry]:
 
     add(button_label(_recording(ctx)), "mic", post("toggle"), tr("开始 / 结束说话"), "hotkey")
     add(tr("打字说话"), "pencil", post("quick_input"), "", "type_hotkey")
-    add(tr("关闭语音输入小窗") if s.dictation_window else tr("打开语音输入小窗"), "asr",
-        post("dictation_window"), tr("语音输入法"))
+    add(tr("停止边说边粘贴") if s.dictation_paste else tr("打开边说边粘贴"), "asr",
+        post("dictation_toggle"), tr("语音输入法"))
     for text in phrases.clean(s.phrases):
         add(tr("发常用语：{phrase}", phrase=text[:40]), "star",
             partial(phrase_menu.say, ctx, text), tr("常用语"))

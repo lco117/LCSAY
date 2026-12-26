@@ -443,6 +443,12 @@ class AutoHide:
                 and self._text.quiet_for(self.clock()) >= float(s.overlay_autohide_s))
 
 
+def overlay_tokens(ctx: AppContext) -> Tokens:
+    """悬浮条用哪套颜色：跟随主界面，或者固定深色 / 浅色。"""
+    mode = (ctx.settings.overlay_theme or "auto").lower()
+    return ctx.tokens if mode == "auto" else tokens_for(mode)
+
+
 class OverlayDriver(QObject):
     """按引擎状态与设置驱动悬浮条。"""
 
@@ -468,16 +474,15 @@ class OverlayDriver(QObject):
 
     @property
     def wanted(self) -> bool:
-        """语音输入小窗开着时让给它：同样的字不显示两份。"""
+        """边说边粘贴时换成能拖能点的那一条（`dictation_window`），这条不出来。"""
         s = self.ctx.settings
-        return bool(s.overlay_enabled and not s.dictation_window)
+        return bool(s.overlay_enabled and not s.dictation_paste)
 
     def _on_theme(self, _tokens: Tokens) -> None:
         self.apply_style()
 
     def _tokens(self) -> Tokens:
-        mode = (self.ctx.settings.overlay_theme or "auto").lower()
-        return self.ctx.tokens if mode == "auto" else tokens_for(mode)
+        return overlay_tokens(self.ctx)
 
     def apply_style(self) -> None:
         if self._closed:

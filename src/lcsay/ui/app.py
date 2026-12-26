@@ -285,7 +285,7 @@ class LcsayQtApp:
         self.window.show_page_key("output/overlay")
 
     def show_dictation_settings(self) -> None:
-        """语音输入小窗的「更多设置…」。"""
+        """悬浮条齿轮里的「更多设置…」。"""
         self.show_window()
         self.window.show_page_key("output/dictation")
 
@@ -343,8 +343,8 @@ class LcsayQtApp:
             self.engine.tts.stop_speaking()
         elif name == "tts_toggle":
             self._toggle_tts()
-        elif name == "dictation_window":
-            self.dictation.set_open(not self.ctx.settings.dictation_window)
+        elif name == "dictation_toggle":
+            self.dictation.set_paste(not self.ctx.settings.dictation_paste)
         elif name == "tts_no_voice":
             self.ctx.flash(tr("系统里没装这个目标语言的语音（Windows 设置 → 时间和语言 → 语音）"))
         elif name == "tts_fallback":
@@ -561,7 +561,7 @@ class LcsayQtApp:
             self.ctx.local_api.sync()                # 默认关：关着时什么都不开
         if self.ctx.pet is not None:
             self.ctx.pet.sync()
-        self.dictation.sync()                        # 上次开着就接着开
+        self.dictation.start()
         from .controllers import ensure_vr
 
         vr = ensure_vr(self.ctx)

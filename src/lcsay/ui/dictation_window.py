@@ -1,9 +1,9 @@
-"""语音输入小窗：把 LCSAY 当语音输入法用时，常用的都在这一条上，不用翻设置页。
+"""底部悬浮条的另一种样子：打开「边说边粘贴」后，同一条变成能拖、能点的。
 
-一条能拖的小条：麦克风按钮、正在说的字、齿轮（展开几项设置）、关闭。整个窗口不接焦点：
+麦克风按钮、正在说的字、齿轮（展开几项设置）、×（停止边说边粘贴），一直留着。整个窗口不接焦点：
 点它的时候，光标还留在正在打字的窗口里，字才贴得过去。所以里面不放要敲键盘的输入框。
 
-开着时底部悬浮条不出来（同样的字不显示两份）。
+平时那条鼠标穿透的在 `overlay_bar`；两条不会同时出来，都归「显示底部悬浮条」管。
 """
 
 from __future__ import annotations
@@ -31,27 +31,33 @@ from ..ui_common import OVERLAY_NOTE_S, phase_status
 from . import icons, pin_window  # noqa: F401  (齿轮图标是 pin_window 登记的)
 from .context import AppContext
 from .forms import FormBuilder
-from .overlay_bar import caption_font, fit_caption
+from .overlay_bar import SIZES, caption_font, fit_caption, overlay_tokens
 from .screens import ScreenKeeper
-from .theme import Tokens, current_tokens
+from .theme import Tokens
 from .widgets.indicators import SILENT, bands_moved, paint_level_bars, smooth_bands
 from .widgets.segment_row import SegmentRow
 
-WIDTH = 460
+MIN_W = 440                 # 小号悬浮条只有 380 宽，放不下按钮和提示
 BAR_H = 46
 GAP = 6                     # 小条和设置面板之间
 METER_W, METER_H = 58, 16
 #: 「安静多久就停」给几档点选；设置页里能填任意秒数
 STOP_CHOICES = (15, 30, 60, 120)
-#: 这几项在设置页和小窗里都能改，改了互相跟着变
-SHARED_KEYS = ("dictation_paste", "dictation_autostop", "dictation_autostop_s", "osc_enabled")
+#: 这几项在设置页和齿轮里都能改，改了互相跟着变
+SHARED_KEYS = ("dictation_autostop", "dictation_autostop_s", "osc_enabled")
+
+
+def bar_width(size: str) -> int:
+    return max(MIN_W, int(SIZES[size]["w"]))
 
 
 class SpokenLine(QWidget):
     """一行字：已经定下来的 + 还在猜的，没有字时写状态；右边是音量条。"""
 
-    def __init__(self, parent: QWidget) -> None:
+    def __init__(self, parent: QWidget, tokens: Tokens) -> None:
         super().__init__(parent)
+        self.tokens = tokens
+        self.size_name = "medium"
         self.caption = ("", "")
         self.status = ""
         self.bands: tuple[float, ...] = SILENT
@@ -68,13 +74,13 @@ class SpokenLine(QWidget):
             self.update()
 
     def paintEvent(self, _event) -> None:
-        t = current_tokens()
+        t = self.tokens
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         room = QRectF(0, 0, max(24.0, self.width() - METER_W - 10.0), self.height())
         align = int(Qt.AlignmentFlag.AlignVCenter | Qt.AlignmentFlag.AlignLeft)
         if any(self.caption):
-            font = caption_font("medium")
+            font = caption_font(self.size_name)
             metrics = QFontMetricsF(font)
             shown, guess = fit_caption(metrics, *self.caption, room.width())
             painter.setFont(font)
@@ -84,7 +90,7 @@ class SpokenLine(QWidget):
             painter.drawText(room.adjusted(metrics.horizontalAdvance(shown), 0, 0, 0),
                              align, guess)
         else:
-            font = caption_font("medium", -2)
+            font = caption_font(self.size_name, -2)
             painter.setFont(font)
             painter.setPen(QColor(t.dim))
             painter.drawText(room, align, QFontMetricsF(font).elidedText(
@@ -109,25 +115,24 @@ class DictationWindow(QWidget):
         self.ctx = ctx
         self.origin = QPoint(origin)            # 小条左上角；面板朝哪边展开都不挪它
         self._grab: QPoint | None = None
-        self._mic_look: tuple = ()
-        self.setWindowTitle(tr("语音输入小窗"))
+        self._recording: bool | None = None     # None：图标还没按现在的主题画过
+        self.setWindowTitle("LCSAY overlay")
         self.setAttribute(Qt.WidgetAttribute.WA_TranslucentBackground, True)
         self.setAttribute(Qt.WidgetAttribute.WA_ShowWithoutActivating, True)
         self.setAttribute(Qt.WidgetAttribute.WA_AlwaysShowToolTips, True)
-        self.setFixedWidth(WIDTH)
         self.column = QVBoxLayout(self)
         self.column.setContentsMargins(0, 0, 0, 0)
         self.column.setSpacing(GAP)
         self._build_bar()
         self._build_panel()
-        self.set_tokens(ctx.tokens)
+        self.apply_style()
         self.sync_panel()
         ScreenKeeper(self, self.place)
 
     # ---------- 搭界面 ----------
     def _build_bar(self) -> None:
         self.bar = QFrame(self)
-        self.bar.setObjectName("DictationCard")
+        self.bar.setObjectName("DictationBar")
         self.bar.setFixedHeight(BAR_H)
         self.bar.setCursor(Qt.CursorShape.SizeAllCursor)
         row = QHBoxLayout(self.bar)
@@ -135,10 +140,10 @@ class DictationWindow(QWidget):
         row.setSpacing(4)
         self.mic = self._button("DictationMic", "", 32)
         self.mic.clicked.connect(lambda _c=False: self.ctx.bridge.post("toggle", {}))
-        self.line = SpokenLine(self.bar)
+        self.line = SpokenLine(self.bar, overlay_tokens(self.ctx))
         self.gear = self._button("DictationTool", "语音输入设置", 28)
         self.gear.clicked.connect(lambda _c=False: self.show_panel(self.panel.isHidden()))
-        self.cross = self._button("DictationTool", "关闭小窗，并停止边说边粘贴", 28)
+        self.cross = self._button("DictationTool", "停止边说边粘贴，按一下开始的录音也会停", 28)
         self.cross.clicked.connect(lambda _c=False: self.closed.emit())
         row.addWidget(self.mic)
         row.addSpacing(6)
@@ -177,7 +182,6 @@ class DictationWindow(QWidget):
         def tell(key: str) -> Callable[[object], None]:
             return lambda _v: self.ctx.settings_changed.emit(key)
 
-        form.check("dictation_paste", "边说边粘贴到当前窗口", on_change=tell("dictation_paste"))
         form.check("dictation_autostop", "很久没说话就自动停止录音",
                    on_change=tell("dictation_autostop"))
         start = grid.count()
@@ -205,9 +209,8 @@ class DictationWindow(QWidget):
         """设置在别处改了：没有对应的开关和按钮跟着变。"""
         s = self.ctx.settings
         self.form.reload()
-        self.form.widgets["dictation_autostop"].setEnabled(s.dictation_paste)
         for widget in self.stop_widgets:
-            widget.setVisible(s.dictation_paste and s.dictation_autostop)
+            widget.setVisible(s.dictation_autostop)
         self.stop_row.show_only(str(s.dictation_autostop_s))
         self.place()
 
@@ -231,6 +234,10 @@ class DictationWindow(QWidget):
         self.setFixedHeight(height)
         self.move(self.origin.x(), self.origin.y() - (height - BAR_H if up else 0))
 
+    @property
+    def dragging(self) -> bool:
+        return self._grab is not None
+
     def mousePressEvent(self, event) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
             self._grab = event.globalPosition().toPoint() - self.origin
@@ -248,9 +255,17 @@ class DictationWindow(QWidget):
             self.moved.emit(self.origin)
 
     # ---------- 外观 ----------
-    def set_tokens(self, t: Tokens) -> None:
+    def apply_style(self) -> None:
+        """小条跟着悬浮条的主题、尺寸、透明度；展开的设置跟着主界面，里面的开关是照它画的。"""
+        s, t, main = self.ctx.settings, overlay_tokens(self.ctx), self.ctx.tokens
+        self.tokens = self.line.tokens = t
+        self.line.size_name = s.overlay_size
+        self.setFixedWidth(bar_width(s.overlay_size))
+        self.setWindowOpacity(s.overlay_opacity)
         self.setStyleSheet(
-            f"#DictationCard {{ background: {t.surface}; border: 1px solid {t.border};"
+            f"#DictationBar {{ background: {t.surface}; border: 1px solid {t.border};"
+            f" border-radius: 14px; }}"
+            f"#DictationCard {{ background: {main.surface}; border: 1px solid {main.border};"
             f" border-radius: 14px; }}"
             f"#DictationCard QLabel {{ background: transparent; }}"
             f"#DictationTool {{ border: 0; border-radius: 8px; background: transparent; }}"
@@ -260,18 +275,18 @@ class DictationWindow(QWidget):
         ratio = self.devicePixelRatioF()
         self.gear.setIcon(icons.icon("gear", t.dim, 18, ratio=ratio))
         self.cross.setIcon(icons.icon("close", t.dim, 18, ratio=ratio))
-        self._mic_look = ()
-        self.set_recording(False)
+        on, self._recording = bool(self._recording), None
+        self.set_recording(on)
+        self.line.update()
 
     def set_recording(self, on: bool) -> None:
-        look = (on, current_tokens().name)
-        if look == self._mic_look:
+        if on == self._recording:
             return
-        self._mic_look = look
+        self._recording = on
         self.mic.setProperty("on", on)
         self.mic.style().unpolish(self.mic)
         self.mic.style().polish(self.mic)
-        color = "#ffffff" if on else self.ctx.tokens.accent_fg
+        color = "#ffffff" if on else self.tokens.accent_fg
         self.mic.setIcon(icons.icon("mic", color, 18, ratio=self.devicePixelRatioF()))
         tip = tr("停止录音") if on else tr("开始录音")
         self.mic.setToolTip(tip)
@@ -279,7 +294,7 @@ class DictationWindow(QWidget):
 
 
 class DictationController(QObject):
-    """按设置 `dictation_window` 开关小窗，把引擎的状态和字送进去。"""
+    """开着「边说边粘贴」和悬浮条时让它出来，把引擎的状态和字送进去。"""
 
     more_requested = Signal()
 
@@ -289,50 +304,61 @@ class DictationController(QObject):
         self.ctx = ctx
         self.clock = clock
         self.window: DictationWindow | None = None
+        self._closed = False
+        self._started = False                   # 启动时等主窗口画出来再显示
         self._caption = ("", "")
         self._was_recording = False
         self._clear_at: float | None = None     # 不在录音时，那行字到点换回提示
         ctx.bridge.state.connect(self._on_state)
         ctx.bridge.engine_event.connect(self._on_event)
         ctx.settings_changed.connect(self._on_setting)
-        ctx.scene_applied.connect(self._refresh_panel)
-        ctx.theme_changed.connect(self._on_theme)
+        ctx.scene_applied.connect(self.sync)
+        ctx.saved.connect(self.sync)
+        ctx.theme_changed.connect(lambda _t: self.sync())
         ctx.rebuild_requested.connect(self._rebuild)
 
     # ---------- 开关 ----------
-    def set_open(self, on: bool) -> None:
-        """托盘、小窗上的 × 走这里；设置页的开关自己写好设置再发 `settings_changed`。"""
-        if on == self.ctx.settings.dictation_window:
-            return
-        self.ctx.settings.dictation_window = on
-        self.ctx.schedule_save()
-        self.ctx.settings_changed.emit("dictation_window")
+    @property
+    def wanted(self) -> bool:
+        s = self.ctx.settings
+        return bool(s.overlay_enabled and s.dictation_paste)
 
-    def _switched(self) -> None:
-        """用户刚开或刚关：开了就是要用输入法，关了就是不用了。"""
-        on = self.ctx.settings.dictation_window
+    def start(self) -> None:
+        self._started = True
         self.sync()
-        if self.ctx.settings.dictation_paste != on:
-            self.ctx.settings.dictation_paste = on
-            self.ctx.schedule_save()
-            self.ctx.settings_changed.emit("dictation_paste")
+
+    def set_paste(self, on: bool) -> None:
+        """托盘、`Ctrl+K`、小条上的 ×。"""
+        s = self.ctx.settings
+        if on == s.dictation_paste:
+            return
+        s.dictation_paste = on
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit("dictation_paste")
         engine = self.ctx.engine
         if not on and engine is not None and engine.unattended:
             self.ctx.bridge.post("toggle", {})  # 按一下开始的录音没人会去停它
 
     def sync(self) -> None:
-        """只管窗口在不在，不动别的设置（启动时上次开着的也走这里）。"""
-        if not self.ctx.settings.dictation_window:
+        """该不该在、长什么样，都照现在的设置来。"""
+        if self._closed or not self._started:
+            return
+        if not self.wanted:
             self._drop()
         elif self.window is None:
             self._caption, self._clear_at = ("", ""), None
             window = DictationWindow(self.ctx, self._origin())
-            window.closed.connect(lambda: self.set_open(False))
+            window.closed.connect(lambda: self.set_paste(False))
             window.more_requested.connect(self.more_requested)
             window.moved.connect(self._remember)
             self.window = window
-            self._show_idle()
+            window.line.set_text(self._caption, self._hint())
             window.show()
+        else:
+            self.window.apply_style()
+            if not self.window.dragging:
+                self.window.origin = self._origin()
+            self.window.sync_panel()
 
     def _drop(self) -> None:
         window, self.window = self.window, None
@@ -348,11 +374,12 @@ class DictationController(QObject):
     def _origin(self) -> QPoint:
         s = self.ctx.settings
         point = QPoint(s.dictation_x, s.dictation_y)
-        middle = point + QPoint(WIDTH // 2, BAR_H // 2)
+        width = bar_width(s.overlay_size)
+        middle = point + QPoint(width // 2, BAR_H // 2)
         if (point.x(), point.y()) != (-1, -1) and QGuiApplication.screenAt(middle) is not None:
             return point
         area = QGuiApplication.primaryScreen().availableGeometry()
-        return QPoint(area.center().x() - WIDTH // 2,
+        return QPoint(area.center().x() - width // 2,
                       area.bottom() - BAR_H - int(s.overlay_gap))
 
     def _remember(self, origin: QPoint) -> None:
@@ -362,18 +389,10 @@ class DictationController(QObject):
 
     # ---------- 跟着变 ----------
     def _on_setting(self, key: str) -> None:
-        if key == "dictation_window":
-            self._switched()
-        elif key in SHARED_KEYS:
-            self._refresh_panel()
-
-    def _refresh_panel(self) -> None:
-        if self.window is not None:
+        if key in ("dictation_paste", "overlay_enabled"):
+            self.sync()
+        elif key in SHARED_KEYS and self.window is not None:
             self.window.sync_panel()
-
-    def _on_theme(self, tokens: Tokens) -> None:
-        if self.window is not None:
-            self.window.set_tokens(tokens)
 
     # ---------- 内容 ----------
     def _hint(self) -> str:
@@ -381,10 +400,6 @@ class DictationController(QObject):
         text = (tr("按住 {hk} 说话，或点左边的麦克风") if s.mode == "hold"
                 else tr("按 {hk} 或点左边的麦克风开始说话"))
         return text.format(hk=format_hotkey(s.hotkey))
-
-    def _show_idle(self) -> None:
-        if self.window is not None:
-            self.window.line.set_text(self._caption, self._hint())
 
     def _on_event(self, name: str, payload: object) -> None:
         if self.window is None:
@@ -423,4 +438,5 @@ class DictationController(QObject):
         window.set_recording(recording)
 
     def close(self) -> None:
+        self._closed = True                     # 退出时还会存一次盘，别又冒出来
         self._drop()

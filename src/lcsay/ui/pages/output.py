@@ -168,16 +168,15 @@ class OutputPage(Page):
         self.dictation_form = form
 
         def tell(key: str):
-            return lambda _v: ctx.settings_changed.emit(key)    # 小窗里的同一项跟着变
+            return lambda _v: ctx.settings_changed.emit(key)    # 悬浮条齿轮里的同一项跟着变
 
         self.anchors["dictation"] = form.check(
-            "dictation_window", "打开语音输入小窗", on_change=tell("dictation_window"))
-        form.hint("一条能拖动的小窗：点麦克风开始和停止，显示正在说的字，点齿轮改常用的几项。打开它会一起打开下面的「边说边粘贴」，关掉时一起关掉，并停止录音。托盘图标的菜单里也能开关。",
-                  more="点小窗时光标还留在你正在打字的窗口里。小窗开着时，底部悬浮条不出来。")
-        form.check("dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
-                   on_change=tell("dictation_paste"))
+            "dictation_paste", "边说边粘贴到当前窗口（当语音输入法用）",
+            on_change=tell("dictation_paste"))
         form.hint("识别定下来几个字，就先贴几个字到你正在打字的窗口，不等一句说完。贴的是原文，也不等翻译；翻译和气泡照常。",
                   more="它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，「剪贴板」里的「自动粘贴」会停用，免得贴两遍。")  # noqa: E501
+        form.hint("打开后，底部悬浮条会一直留着，多出麦克风按钮和齿轮，可以拖到别处；点 × 就停止粘贴。托盘图标的菜单里也能开关。",  # noqa: E501
+                  more="点悬浮条时，光标还留在你正在打字的窗口里。这时它会挡住自己那一小块地方的鼠标，也不显示「最近说的几句」，不会自动收起。关掉「显示底部悬浮条」的话，它也不出来。")
         form.check("dictation_autostop", "很久没说话就自动停止录音",
                    on_change=tell("dictation_autostop"))
         start = form.grid.count()
@@ -215,7 +214,8 @@ class OutputPage(Page):
         card = Card("底部悬浮条", parent=self)
         self.overlay_card = card
         form = self._form(card)
-        self.overlay_switch = form.check("overlay_enabled", "显示底部悬浮条（鼠标穿透）")
+        self.overlay_switch = form.check("overlay_enabled", "显示底部悬浮条（鼠标穿透）",
+                                         on_change=tell("overlay_enabled"))
         self.anchors["overlay"] = self.overlay_switch
         form.combo("overlay_size", "悬浮条尺寸",
                    [(key, OVERLAY_SIZE_LABELS[key]) for key in ("small", "medium", "large")],

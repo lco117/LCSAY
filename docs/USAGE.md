@@ -563,8 +563,7 @@ Send & overlay page:
 
 | Setting | Values | Notes |
 |---|---|---|
-| Open the voice typing window | On/Off (off by default) | A small window you can drag: a mic button, what you are saying, and the settings you change most (click the gear). Clicking it leaves the cursor in the window you are typing in. Opening it also turns on pasting while you speak; closing it turns that off and stops recording (hold to talk and following the in-game mic are left alone). The bottom overlay stays hidden while it is open. The tray menu can open and close it too |
-| Paste into the current window while I speak | On/Off (off by default) | Words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. While this is on, "Auto-paste" and "When to paste" under Clipboard are disabled |
+| Paste into the current window while I speak | On/Off (off by default) | Words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. While this is on, the bottom overlay stays on screen with a mic button, a gear (common settings) and × (stop pasting); you can drag it, and clicking it leaves the cursor in the window you are typing in. "Auto-paste" and "When to paste" under Clipboard are disabled meanwhile |
 | Stop recording automatically when I have been quiet for a while | On/Off (off by default) | A recording you started with a single press stops after this long without new words, in case you forget it. Hold to talk and following the in-game mic are left alone |
 | Stop after silence of | 15–600 s (30 by default) | When recognition only gives text after a whole sentence, it waits a little longer, so it never stops while you are talking |
 
@@ -694,8 +693,7 @@ The settings people actually touch:
 | `dictation_paste` | `false` | Paste what you say into the current window as you speak |
 | `dictation_autostop` | `false` | While voice typing, stop recording after a long time without new words |
 | `dictation_autostop_s` | `30` | How long without new words before it stops (seconds, 15–600) |
-| `dictation_window` | `false` | Voice typing window |
-| `dictation_x` / `dictation_y` | `-1` | Position of that window; `-1` = bottom centre of the main screen |
+| `dictation_x` / `dictation_y` | `-1` | Position of the overlay while pasting as you speak; `-1` = bottom centre of the main screen |
 | `clipboard_paste_when` | `session` | `session` (once per session) / `each` (every line) |
 | `clipboard_paste_delay_ms` | `250` | Delay before pasting |
 | `overlay_size` | `medium` | Overlay size: `small` / `medium` / `large` |

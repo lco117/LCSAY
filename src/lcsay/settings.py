@@ -928,8 +928,8 @@ class Settings:
     dictation_paste: bool = False
     dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
     dictation_autostop_s: int = 30
-    dictation_window: bool = False      # 语音输入小窗：开着时底部悬浮条不出来
-    dictation_x: int = -1               # 小窗上次的位置，-1 = 主屏底部中间
+    #: 边说边粘贴时悬浮条能拖：上次的位置，-1 = 和平时一样在主屏底部中间
+    dictation_x: int = -1
     dictation_y: int = -1
     overlay_enabled: bool = True
     overlay_size: str = "medium"        # small | medium | large
