@@ -1,4 +1,4 @@
-"""语音识别页：麦克风、触发方式、识别模型下载/加载、实时字幕。
+"""语音识别页：麦克风、触发方式、识别模型下载/加载、实时字幕、断句。
 """
 
 from __future__ import annotations
@@ -46,6 +46,8 @@ class AsrPage(Page):
         self._build_trigger()
         self._build_model()
         self._build_caption()
+        self._build_partial()
+        self._build_endpoint()
         self.body.addStretch(1)
         self.models.changed.connect(self._render_model)
         self._render_model()
@@ -117,12 +119,24 @@ class AsrPage(Page):
         card = Card("实时字幕", parent=self)
         form = FormBuilder(self.ctx, card.grid, card)
         form.check("live_caption", "实时字幕")
-        form.check("live_chatbox", "实时上屏：话没说完先刷进 VRChat 气泡")
-        form.spin("live_chatbox_gap_s", "实时上屏最短间隔", 0.3, 3.0, 0.1, unit="秒")
-        form.check("partial_translate", "边说边翻：话没说完先出译文")
         form.spin("caption_step_ms", "字幕重识别间隔（0=自动）", 0, 3000, 100, unit="ms")
         form.check("caption_unthrottled", "字幕不限频（高级）")
         form.spin("caption_window_s", "字幕窗口长度", 2, 30, 1, unit="秒")
+        self.body.addWidget(card)
+
+    # ---------- 话没说完就先显示 ----------
+    def _build_partial(self) -> None:
+        card = Card("话没说完就先显示", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
+        form.check("live_chatbox", "实时上屏：话没说完先刷进 VRChat 气泡")
+        form.spin("live_chatbox_gap_s", "实时上屏最短间隔", 0.3, 3.0, 0.1, unit="秒")
+        form.check("partial_translate", "边说边翻：话没说完先出译文")
+        self.body.addWidget(card)
+
+    # ---------- 断句 ----------
+    def _build_endpoint(self) -> None:
+        card = Card("断句", parent=self)
+        form = FormBuilder(self.ctx, card.grid, card)
         form.spin("caption_min_silence_ms", "字幕定稿静音", 200, 2000, 50, unit="ms")
         self.turn_switch = form.check(
             "caption_turn_end", "听语气判断说完了没有（停下来想词时不切开）",
