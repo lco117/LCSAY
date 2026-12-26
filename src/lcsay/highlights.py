@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 #: 换一批新功能就改它；和设置里记着的不一样，就说明还没看过
-EDITION = "2026-12-25"
+EDITION = "2026-12-26"
 #: 不去哪个设置，而是打开搜索框
 FINDER = "finder"
 
@@ -24,12 +24,18 @@ class Highlight:
 
 
 HIGHLIGHTS = (
-    Highlight("mic", "气泡语言跟着对方换",
-              "对方换了一种语言说话，你的气泡也自动换成那种。", "translate", "气泡语言跟着对方换"),
-    Highlight("ocr", "刚才的字幕再看一眼",
-              "没看清就按 {key}，最近几句会回来停几秒。", "about", "再看刚才的字幕热键"),
-    Highlight("search", "在搜索框里直接做事",
-              "按 Ctrl+K，输入「开始说话」「切到场景」「清空气泡」，回车就执行。", FINDER),
+    Highlight("eye", "字幕没看清，再看一遍",
+              "按 {key}，最近五句会再出来一会儿。", "about", "再看刚才的字幕热键"),
+    Highlight("speaker", "字幕不跟着人跑了",
+              "开了「字幕出现在说话的人那一边」的话，一句话出来后就不动了。", "speaker",
+              "声音方位与远近"),
+    Highlight("output", "翻页后剩几个字，不再单独占一条",
+              "一长句分几页发时，最后一页还有空位，下一句就接在后面。", "output",
+              "一条气泡最多放几句（并条）"),
+    Highlight("mic", "当输入法用更方便",
+              "打开「边说边粘贴」，底下那条可以点、可以拖。", "output", "边说边粘贴到当前窗口"),
+    Highlight("search", "Ctrl+K 能直接用功能",
+              "比如打「清空气泡」，按回车就清空。", FINDER),
 )
 
 

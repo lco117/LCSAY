@@ -116,17 +116,17 @@ class OutputPage(Page):
         form = self._form(card)
         self.format_row = SegmentRow([(key, tr(label)) for key, label in FORMATS], card)
         self.format_row.picked.connect(self._on_format)
-        form.add_row("发什么", self.format_row)
+        form.add_row("发什么", self.format_row, stretch=False)
         self.separator_row = SegmentRow(
             [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
             card)
         self.separator_row.picked.connect(self._on_separator)
-        form.add_row("中间怎么隔", self.separator_row)
+        form.add_row("中间怎么隔", self.separator_row, stretch=False)
         self.reading_row = SegmentRow(
             [(key, tr(label)) for key, label, _sep in SEPARATORS] + [("custom", tr("自定义"))],
             card)
         self.reading_row.picked.connect(self._on_reading_separator)
-        form.add_row("读音怎么隔", self.reading_row)
+        form.add_row("读音怎么隔", self.reading_row, stretch=False)
         self.template_edit = TemplateEdit(card)
         self.template_edit.setFixedHeight(160)
         self.template_edit.setTabChangesFocus(True)

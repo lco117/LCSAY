@@ -5,7 +5,8 @@ from __future__ import annotations
 from PySide6.QtCore import Qt
 from PySide6.QtWidgets import QFrame, QHBoxLayout, QLabel, QPushButton, QWidget
 
-from ...highlights import HIGHLIGHTS, mark_seen, unseen
+from ... import __version__
+from ...highlights import mark_seen, unseen
 from ...i18n import tr
 from .. import icons
 from ..context import AppContext
@@ -24,7 +25,7 @@ class NewsStrip(QFrame):
         mark.setPixmap(icons.icon("star", ctx.tokens.accent, 16, 1.8).pixmap(16, 16))
         row.addWidget(mark)
         self.words = QLabel(self)
-        self._text = tr("这次更新多了什么") + tr("：") + " · ".join(tr(h.title) for h in HIGHLIGHTS)
+        self._text = tr("更新到 {version} 了，看看多了什么", version=__version__)
         self.words.setMinimumWidth(80)
         self.words.setToolTip(self._text)
         row.addWidget(self.words, 1)
