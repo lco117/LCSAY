@@ -296,10 +296,16 @@ name tags covered by subtitles can't be read while VRChat is in front. Recognize
 of joins and leaves is off). With speaker identification on, a voice whose recent lines mostly match the same name (at least two) uses that name from then on; labels you set
 yourself are never changed.
 When only one name tag is lit for the whole line, the tag decides, unless this voice has already matched someone else three times or more (usually the
-speaker has walked up close, their tag is out of view, and the lit one belongs to someone behind). When several are lit, a known voice is labeled by
+speaker has walked up close, their tag is out of view, and the lit one belongs to someone behind). If that person already has three or more voice samples
+and the line sounds nothing like them, their name is not used either. When several are lit, a known voice is labeled by
 voice, and if the two clearly disagree, no name is shown. Without speaker identification, or for the first few lines of an unfamiliar voice, the person
-behind may still be shown. Mistakes correct themselves: when the same voice later matches another name several times, the voiceprints and lines filed
-under the wrong person move over. One line labeled by hand counts as three name tag matches.
+behind may still be shown.
+For people recognized by name tag, a voice sample is saved automatically only when the tag and the voice agree. The first one needs two lines in the same
+voice that both match the same tag, so someone new may have no name for a line or two; those lines are filled in once the voice is known. Lines that are
+too short, or have someone else talking over them, are never saved as samples.
+Mistakes correct themselves: when the same voice later matches another name several times, the voiceprints and lines filed under the wrong person move
+over. Wrong samples are removed, and the lines they labeled are checked again; if no one matches, the name is taken off. One line labeled by hand counts
+as three name tag matches.
 Once a voice is linked to a name, it is not compared while that person is not in the instance. "Only learn new voices when their name tag is seen; leave
 unnamed voices unlabeled" (off by default) stops numbering unknown voices and leaves the unnamed ones collected earlier out of the comparison. "Check name tags every" sets the interval: shorter misses fewer short lines but uses more CPU.
 People far away have name tags too small to read, and they are easily mistaken for the speaker, so tags shorter than 5.5% of the picture height are skipped by default. "Only name tags at least this tall" changes that (0 looks at tags of any size); adjust it if you changed the name tag size in VRChat.
