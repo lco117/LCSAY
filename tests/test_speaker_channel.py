@@ -1,6 +1,7 @@
 """第二路（系统声音）：投递、收尾、门限只作用于麦克风。"""
 from __future__ import annotations
 
+import time
 from types import SimpleNamespace
 
 import numpy as np
@@ -552,7 +553,7 @@ def test_direction_and_name_follow_the_line_without_live_captions(monkeypatch):
     monkeypatch.setattr(engine, "mark_overlap", lambda *_a: None)
     engine._names = SimpleNamespace(
         hear=lambda _p: None, quiet=lambda: None, cut=lambda: next(cuts),
-        finish=lambda line, src, sentence: named.append((line, src, sentence)))
+        finish=lambda line, src, sentence, only: named.append((line, src, sentence, only)))
     engine._speaker_seg = FakeSegmenter([FakeSegment()])
     for left, right in ((0.3, 0.1), (0.1, 0.3)):            # 甲在左边说完，乙马上在右边说
         engine._spatial.feed(left, right, 0.064)
@@ -563,7 +564,31 @@ def test_direction_and_name_follow_the_line_without_live_captions(monkeypatch):
     spots = [data for name, data in events if name == "speaker_spatial"]
     assert [spot["pan"] < 0 for spot in spots] == [True, False]
     assert all(spot["final"] and spot["line"] == 7 for spot in spots)
-    assert named == [(7, "你好。", "甲的名牌"), (7, "你好。", "乙的名牌")]
+    assert named == [(7, "你好。", "甲的名牌", ""), (7, "你好。", "乙的名牌", "")]
+
+
+def test_a_room_for_two_is_checked_when_the_sentence_is_cut(monkeypatch):
+    """没开实时字幕：房间里有谁按说话那会儿算，字认出来时有人进出都不影响。"""
+    engine, events, settings = make_engine()
+    settings.spatial_read_name = True
+    engine._speaker_only = "VRChat.exe"
+    jobs: list[SimpleNamespace] = []
+    queue = SimpleNamespace(submit=lambda _c, pcm, meta: jobs.append(
+        SimpleNamespace(pcm=pcm, meta=meta)))
+    monkeypatch.setattr(engine, "_ensure_asr_queue", lambda: queue)
+    monkeypatch.setattr(engine, "feed_sentence", lambda *_a, **_k: None)
+    then = time.time() - 60
+    for room in (Room("猫咖", ("阿月",), then), Room("猫咖", ("Bob", "阿月"), then),
+                 Room("猫咖", ("阿月",), then, changed_at=time.time() - 1)):    # Bob 刚走
+        monkeypatch.setattr(engine.journal.roster, "room", lambda room=room: room)
+        engine._submit_segment(FakeSegment())
+    monkeypatch.setattr(engine.journal.roster, "room", Room)
+    named = []
+    for job in jobs:
+        events.clear()
+        engine._on_asr_result("speaker", job, SimpleNamespace(text="你好。"))
+        named.append([p["name"] for n, p in events if n == "speaker_name_guess"])
+    assert named == [["阿月"], [], []]
 
 
 def test_new_language_packs_reach_name_reading_without_a_restart(monkeypatch):

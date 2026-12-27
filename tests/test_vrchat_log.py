@@ -109,7 +109,7 @@ def test_tail_reads_half_lines_and_follows_a_new_file(tmp_path):
 
 
 def test_stale_or_missing_log_means_no_room(tmp_path):
-    tail = LogTail(tmp_path)
+    tail = LogTail(tmp_path, running=lambda: False)
     tail.poll()
     assert tail.room() == Room()
     path = tmp_path / "output_log_2026-12-07_10-00-00.txt"
