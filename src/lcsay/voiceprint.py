@@ -33,6 +33,9 @@ SEG_STEP, SEG_OFFSET = 270, 495          # 分割模型第 i 帧的中心 = i * 
 MIN_RUN_S, MIN_OVERLAP_S, JOIN_GAP_S = 0.6, 0.3, 0.5
 RUN_PAD = 800
 
+#: 能自动收成声纹样本的句子要更干净：人声至少这么久，叠着的、别人说的最多占这么多
+CLEAN_S, CLEAN_OVERLAP, CLEAN_OTHER = 2.5, 0.02, 0.05
+
 STATUS_SHORT, STATUS_MULTI = "short", "multi"
 
 #: 别人说话时在旁边应一两声（「哦哦」「啊啊」、笑一下）：一共不到这么久，说话的人至少是他的几倍
@@ -79,6 +82,8 @@ class Analysis:
     vec: np.ndarray | None = None
     #: 旁边有人应了一两声：声纹取自说话那个人单独说的部分，只用来匹配
     aside: bool = False
+    #: 够长、从头到尾几乎只有他一个人的声音：可以自动收成声纹样本
+    clean: bool = True
 
 
 @dataclass
@@ -236,7 +241,8 @@ class VoiceModels:
         overlap, other = self.crowding(x)
         crowded = overlap > OVERLAP_MAX or other > OTHER_MAX
         if not crowded and self.consistent(voice):
-            return Analysis(seconds, "", self.embed(voice))
+            clean = (seconds >= CLEAN_S and overlap <= CLEAN_OVERLAP and other <= CLEAN_OTHER)
+            return Analysis(seconds, "", self.embed(voice), clean=clean)
         alone = self.main_only(x) if crowded else None
         voice = self.voiced(alone) if alone is not None else voice[:0]
         seconds_alone = len(voice) / RATE

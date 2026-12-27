@@ -123,7 +123,7 @@ def reidentify(store: HistoryStore, models: VoiceModels | None, session: str, *,
             with lock:
                 found = models.analyse(audio, loose)
             vec, status, seconds = found.vec, found.status, found.seconds
-        elif vec is not None:
+        elif vec is not None and status != STATUS_SHORT:
             status = ""
         parts = copy.deepcopy(row["parts"])
         if (not parts and status == STATUS_MULTI and loose
@@ -152,7 +152,7 @@ def reidentify(store: HistoryStore, models: VoiceModels | None, session: str, *,
                 snap.created.append(person)
                 refs[person] = [vec]
             if person is not None:
-                how, status = "auto", ""
+                how, status = "auto", STATUS_SHORT if status == STATUS_SHORT else ""
                 if person in snap.created and audio is not None:
                     book.add_print(person, vec, audio, source="auto", session=session,
                                    line=row["id"], seconds=seconds)

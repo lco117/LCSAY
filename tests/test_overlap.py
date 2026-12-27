@@ -71,6 +71,11 @@ def test_the_voice_is_taken_from_the_speakers_own_part(monkeypatch):
     classes[len(classes) // 2:] = 2                 # 两个人各说一半：还是多人
     models._last = None
     assert models.analyse(x).status == voiceprint.STATUS_MULTI
+    for others, clean in ((0, True), (len(classes) // 10, False)):      # 有人插了一句：不能当样本
+        classes[:], models._last = 1, None
+        classes[:others] = 2
+        got = models.analyse(x)
+        assert (got.status, got.clean) == ("", clean)
 
 
 def _watch(monkeypatch, verdict):

@@ -73,8 +73,8 @@ class Journal:
         self._saved = 0
         self._backup_seen = time.monotonic()      # 上次看备份够不够新是什么时候（启动时会看）
         self._remaking = False                    # 队里已经有一次「删了东西，重做备份」
-        #: 最近几句的（音频, 声纹），只在工作线程里用
-        self._recent: OrderedDict[int, tuple[np.ndarray, np.ndarray | None]] = OrderedDict()
+        #: 最近几句的（音频, 声纹），只在工作线程里用。音频空着 = 混着别人的声音或太短，不能当样本
+        self._recent: OrderedDict[int, tuple[np.ndarray | None, np.ndarray | None]] = OrderedDict()
         self._world_set = False
         self._started = 0.0                       # 本场第一句的时刻
         self._visit: tuple[str, float] | None = None
@@ -356,7 +356,8 @@ class Journal:
             None, None)
         with self.speaker_lock:
             book = self.book()
-            who = alone or book.judge(line, name, lit, vec)
+            who = (book.judge(line, alone, lit, vec, alone=True) if alone
+                   else book.judge(line, name, lit, vec))
             changed = book.tag(line, who, seen or who != name, audio, lit,
                                alone=bool(alone)) if who else []
         if changed:
@@ -510,7 +511,8 @@ class Journal:
                 self._settled = True
                 book.settle()
             changed = book.observe(line, analysis, pcm)
-        self._recent[line] = pcm, analysis.vec
+        sample = analysis.clean and not analysis.aside and not analysis.status
+        self._recent[line] = pcm if sample else None, analysis.vec
         while len(self._recent) > KEEP_RECENT:
             self._recent.popitem(last=False)
         self._labels(changed)

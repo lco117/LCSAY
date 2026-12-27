@@ -225,8 +225,9 @@ def test_a_name_tag_that_does_not_fit_the_voice_is_taken_back(tmp_path):
     journal, _settings, events, fake = make(tmp_path, speaker_id_enabled=True)
     voice = [np.array([0.0, 1.0], np.float32)]
     fake.analyse = lambda x, loose=False: Analysis(3.0, "", voice[0])
-    first = journal.line("speaker", "我是 Bobby", speech())
-    journal.tag(first, "Bobby", True, {"Bobby": 1.0})
+    for text in ("我是 Bobby", "对，是我"):                      # 对上两次，才算认得他的声音
+        first = journal.line("speaker", text, speech())
+        journal.tag(first, "Bobby", True, {"Bobby": 1.0})
     assert journal.wait_idle()
     assert journal.store.person(journal.store.line(first)["person"])["name"] == "Bobby"
     voice[0] = VEC                                          # 换了个人说，亮着的还是身后的 Bobby
