@@ -342,6 +342,7 @@ def test_in_a_room_for_two_the_other_person_is_named_while_speaking(monkeypatch)
     engine, events, settings = make_engine()
     engine.feed_sentence = lambda *_a, **_k: None
     settings.speaker_id_enabled = settings.voiceprint_consent = True
+    settings.history_enabled = False                # 后台记历史会改掉后面用例的认人设置
     room = [Room("猫咖", ("阿月",), 1.0)]
     monkeypatch.setattr(engine.journal.roster, "room", lambda: room[0])
 
@@ -571,6 +572,7 @@ def test_a_room_for_two_is_checked_when_the_sentence_is_cut(monkeypatch):
     """没开实时字幕：房间里有谁按说话那会儿算，字认出来时有人进出都不影响。"""
     engine, events, settings = make_engine()
     settings.spatial_read_name = True
+    settings.history_enabled = False                # 后台记历史会改掉后面用例的认人设置
     engine._speaker_only = "VRChat.exe"
     jobs: list[SimpleNamespace] = []
     queue = SimpleNamespace(submit=lambda _c, pcm, meta: jobs.append(
