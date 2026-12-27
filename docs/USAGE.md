@@ -301,8 +301,14 @@ and the line sounds nothing like them, their name is not used either. When sever
 voice, and if the two clearly disagree, no name is shown. Without speaker identification, or for the first few lines of an unfamiliar voice, the person
 behind may still be shown.
 For people recognized by name tag, a voice sample is saved automatically only when the tag and the voice agree. The first one needs two lines in the same
-voice that both match the same tag, so someone new may have no name for a line or two; those lines are filled in once the voice is known. Lines that are
+voice that both match the same tag. This only decides what is saved as a sample: a line said while their tag is lit shows the name even the first time you
+meet. Lines from someone new whose tag wasn't seen stay blank until the voice is known, then get filled in. Lines that are
 too short, or have someone else talking over them, are never saved as samples.
+When only you and one other person are in the instance, everything you hear is labeled as that person from the first word, whether or not their tag can be
+seen. This needs the audio source set to VRChat only, the instance list on, and either name tag reading or speaker identification on. The second or two after
+someone leaves doesn't count, so their last words aren't given to the person who stayed. Videos and NPCs in the world are labeled as that person too at first;
+once the person has three or more voice samples, lines that sound nothing like them are no longer labeled, and earlier wrong ones are taken back. Lines
+labeled this way are never saved as voice samples.
 Mistakes correct themselves: when the same voice later matches another name several times, the voiceprints and lines filed under the wrong person move
 over. Wrong samples are removed, and the lines they labeled are checked again; if no one matches, the name is taken off. One line labeled by hand counts
 as three name tag matches.
