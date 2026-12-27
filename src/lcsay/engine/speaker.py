@@ -37,6 +37,8 @@ SPATIAL_REPEAT_S = 0.5
 SPLIT_MIN_S = 1.2
 #: 看名牌时连着这么多次拿不到窗口的画面，就提示一次
 NAME_BLIND = 5
+#: 字刚出来、句子刚切好时，这句最早可能是这么多秒前开的口（切好的另加它自己的长度）
+ONLY_LEAD_S = 2.0
 
 
 class SpeakerMixin(EngineBase):
@@ -266,7 +268,8 @@ class SpeakerMixin(EngineBase):
     def _submit_segment(self, segment: Segment) -> None:
         """没开实时字幕时切出来的一句：送去识别。等字认出来时下一个人可能已经在说了，
         所以方位和看到的名牌现在就收好，跟着这一句走。"""
-        heard = {"spot": self._take_spatial(), "tags": self._names.cut()}
+        heard = {"spot": self._take_spatial(), "tags": self._names.cut(),
+                 "only": self._only_one(segment.duration + ONLY_LEAD_S)}
         if segment.duration >= 0.25:
             self._ensure_asr_queue().submit("speaker", segment.audio, heard)
 
@@ -340,6 +343,8 @@ class SpeakerMixin(EngineBase):
             return                                  # 字幕关着（Edge 照样流式识别，只是不画）
         stable = self._recognized(stable, "speaker")
         tentative = self._recognized(tentative, "speaker")
+        if stable or tentative:
+            self._names.only(self._only_one(ONLY_LEAD_S))
         self.emit("speaker_caption", {"stable": stable, "tentative": tentative,
                                       "final": False})
         self.offer_partial("speaker", stable, tentative)
@@ -362,19 +367,22 @@ class SpeakerMixin(EngineBase):
         """
         self.finish_partial("speaker")
         text = self._recognized((text or "").strip(), "speaker")
-        extra = (self._record("speaker", text, audio, said_ago(self._speaker_rolling))
-                 if text else {})
+        ago = said_ago(self._speaker_rolling)
+        extra = self._record("speaker", text, audio, ago) if text else {}
         self.emit("speaker_caption", {"stable": text, "tentative": "", "final": True,
                                       "line": extra.get("meta", {}).get("line", 0)})
         self._emit_final_spatial(self._take_spatial(pan, end),
                                  int(extra.get("meta", {}).get("line", 0) or 0), text)
-        if self.settings().spatial_read_name:
-            self._names.finish(int(extra.get("meta", {}).get("line", 0) or 0), text, pan, more)
+        said = ago + (0.0 if audio is None else len(audio) / TARGET_SR)
+        only = self._only_one(said) if text else ""
+        if self.settings().spatial_read_name or only or self._names.guessing:
+            self._names.finish(int(extra.get("meta", {}).get("line", 0) or 0), text, pan, more,
+                               only=only)
         if self._live_speaker is not None and not more:     # 放在定稿之后：新猜的人名要落在下一行
             self._live_speaker.finished()
         if not text:
             return
-        if pan is None:                             # 已经分开的，每句里只有一个人
+        if pan is None and not only:                # 已经分开的，每句里只有一个人
             self.mark_overlap(text, audio, extra.get("meta", {}).get("line", 0))
         self._crowd = None
         stt_ms = float(infer_ms or 0.0)
@@ -469,6 +477,16 @@ class SpeakerMixin(EngineBase):
             self._recorded = everyone()
         return self._recorded
 
+    def _only_one(self, seconds: float) -> str:
+        """最近 `seconds` 秒里，VRChat 房间里一直只有我和另一个人：听到的就是他说的，返回他的名字。
+
+        单独听 VRChat 时才算：听整个系统时，浏览器、聊天软件里的人声也混在里面。"""
+        s = self.settings()
+        if (not (s.spatial_read_name or getattr(s, "saves_voices", False))
+                or self._speaker_only.lower() != GAME.lower()):
+            return ""
+        return self.journal.roster.room().only(time.time() - seconds)
+
     def _name_engine(self) -> Any:
         """认名牌用的图像识别：第一次用时加载；没下好就说一声，下好模型或重新打开开关前不再试。
 
@@ -510,7 +528,7 @@ class SpeakerMixin(EngineBase):
     def _on_journal(self, name: str, payload: dict | None = None) -> None:
         """会话历史那边发的事件：照常往外发；定稿后认出的声音拿去补名牌上的名字。"""
         self.emit(name, payload)
-        if (name == "speaker_label" and payload and payload.get("how") != "tag"
+        if (name == "speaker_label" and payload and payload.get("how") not in ("tag", "room")
                 and not payload.get("also")                                     # 几个人的不补
                 and self.settings().spatial_read_name):
             self._names.label(int(payload.get("line") or 0), str(payload.get("src") or ""),

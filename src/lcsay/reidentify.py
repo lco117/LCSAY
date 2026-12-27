@@ -19,6 +19,7 @@ import numpy as np
 
 from .history_store import HistoryStore, pack_vec, unpack_vec
 from .speakers import (
+    HOW_ROOM,
     HOW_TAG,
     SHOW_LINES,
     STATUS_UNSURE,
@@ -57,8 +58,8 @@ def _manual(row: dict) -> bool:
 
 
 def _keep(row: dict) -> bool:
-    """用户指认的、名牌上看到的，都比重新听一遍声音准：不改。"""
-    return row["how"] in ("manual", HOW_TAG)
+    """用户指认的、名牌上看到的、房间里没有别人的，都比重新听一遍声音准：不改。"""
+    return row["how"] in ("manual", HOW_TAG, HOW_ROOM)
 
 
 def _references(store: HistoryStore, session: str,

@@ -11,6 +11,7 @@ VRChat 会把正在说话的人的名牌边框点亮（好友黄色，其他人�
 - 说话的人离得近，自己的名牌在画面外，亮着的是他身后的人：这个声音一再和他自己的名牌对上过，
   才听声音的，不然分不出来；
 - 没有 3D 位置的声音（录像里自己的麦克风、平面播放的视频）不去对名牌；
+- 房间里只有我和另一个人时不用对，听到的就算他说的（见 `NameWatch.only`）；
 - VR 里看的是桌面上的镜像窗口，和头显里的视角不完全一样。
 
 截图只在内存里用一下，不存盘、不上传。
@@ -363,6 +364,9 @@ class _Sentence:
     guessed: bool = False                       # 说话途中报过名字：说完一定要给个结果，好撤掉它
     notes: list[str] = field(default_factory=list)      # 每看一眼的结果，写日志用
     others: bool = False                        # 有哪张图里亮着不止一块牌子，或者亮着的不知道是谁
+    only: str = ""                              # 房间里除了我只有他
+    placed: int = 0                             # 听到几小段有位置的声音
+    flat: int = 0                               # 几小段没位置的（多半是视频、旁白）
 
     def open_mics(self) -> set[str]:
         """看这句的时候，已经知道是一直开着麦的人：他的牌子亮着，证明不了是他在说。"""
@@ -419,11 +423,12 @@ class NameWatch:
                  clock: Callable[[], float] = time.monotonic,
                  release: Callable[[], None] | None = None,
                  every: Callable[[], float] = lambda: EVERY_S,
-                 named: Callable[[int, str, bool, Mapping[str, float], str], None] | None = None,
+                 named: Callable[[int, str, bool, Mapping[str, float], str, bool],
+                                 None] | None = None,
                  smallest: Callable[[], float] = lambda: 0.0) -> None:
         """`every`：隔几秒看一次。`smallest`：见 `LitReader`。`named`：一句说完了（句号, 名字,
-        能不能证明这个声音是他, 方向对得上的人各有多少分, 从头到尾只亮着谁一块牌子）；
-        拿不准时名字是空的。"""
+        能不能证明这个声音是他, 方向对得上的人各有多少分, 从头到尾只亮着谁一块牌子,
+        房间里是不是除了我只有他）；拿不准时名字是空的。"""
         self._engine, self._roster, self._emit = engine, roster, emit
         self._grab, self._clock, self._release = grab, clock, release
         self._every, self._named = every, named or (lambda *_got: None)
@@ -473,6 +478,7 @@ class NameWatch:
             now, sentence = self._clock(), self._now
             self._pan, self._voice_at = pan, now
             self._glanced = False
+            sentence.placed += 1
             if sentence.began is None:
                 sentence.began = now
             if (self._working is not None or now < self._next or sentence.shots >= MAX_SHOTS
@@ -485,6 +491,21 @@ class NameWatch:
     def flat(self, seconds: float) -> None:
         """这会儿的声音没有位置，不去对名牌；只记一下有多久。"""
         self._flat_s += seconds
+        self._now.flat += 1
+
+    def only(self, name: str) -> None:
+        """房间里除了我只有 `name`：这会儿说话的就是他，一开口就标上，不用等看清名牌。"""
+        with self._lock:
+            sentence = self._now
+            if not name or sentence.only == name or sentence.flat > sentence.placed:
+                return
+            sentence.only, sentence.guessed = name, True
+        self._emit("speaker_name_guess", {"name": name, "line": 0, "src": "", "final": False})
+
+    @property
+    def guessing(self) -> bool:
+        """正在说的这句已经报过名字：说完一定要给个结果。"""
+        return self._now.guessed
 
     def summary(self) -> str:
         """这次听下来看名牌看得怎么样，写进日志用。"""
@@ -524,7 +545,8 @@ class NameWatch:
             sentence.person, sentence.doubt = person, False
             voice = self._trusted(person)
             # 换成了不认识的声音，刚才又只凭声音报过名字：撤回
-            take_back = voice is None and sentence.guessed and not sentence.shots
+            take_back = (voice is None and sentence.guessed and not sentence.shots
+                         and not sentence.only)
             sentence.guessed = voice is not None or (sentence.guessed and not take_back)
         if voice is not None or take_back:
             self._emit("speaker_name_guess", {"name": voice.name if voice is not None else "",
@@ -541,13 +563,13 @@ class NameWatch:
         self._tally["late"] += 1
         self._emit("speaker_name_guess", {"name": voice.name, "line": line, "src": src,
                                           "final": True})
-        self._named(line, voice.name, False, {}, "")
+        self._named(line, voice.name, False, {}, "", False)
 
     def drop(self) -> None:
         """刚才那段没认出字（笑声、杂音）：攒的票和正在看的那一眼都作废，下一句重新算。"""
         with self._lock:
             old = self._now
-            if old.began is None:
+            if old.began is None and not old.guessed:
                 return
             # 声音是谁由声纹那边随时更新，留着；凭声音报的名字也还算数
             known = self._trusted(old.person) is not None
@@ -582,10 +604,11 @@ class NameWatch:
         self._next = min(self._next, self._clock() + self._every())
 
     def finish(self, line: int, src: str, pan: float | None = None, more: bool = False,
-               sentence: _Sentence | None = None) -> None:
+               sentence: _Sentence | None = None, only: str = "") -> None:
         """一句说完。还有一张没认完就等它，认完再给结果。`sentence`：之前 `cut` 收起来的那句。
 
         几个人同时说话、按方向分开成几句时，每句带上自己的 `pan`；`more` = 后面还有一句。
+        `only`：说这句的时候，房间里除了我只有他。
         """
         with self._lock:
             if pan is not None:
@@ -596,6 +619,7 @@ class NameWatch:
                 sentence, self._now = self._now, _Sentence()
                 self._hurry()
             sentence.closed = (line, src)
+            sentence.only = only if sentence.flat <= sentence.placed else ""
             waiting = self._working is sentence
         if not waiting:
             self._report(sentence)
@@ -671,7 +695,7 @@ class NameWatch:
         for score, name, line, src, lit in got:
             name = name if score == best[name] else ""
             self._note(name, line, sentence)
-            self._tell(name, line, src, name not in sentence.open_mics(), lit, "")
+            self._tell(name, line, src, name not in sentence.open_mics(), lit, "", False)
 
     @staticmethod
     def _note(name: str, line: int, sentence: _Sentence) -> None:
@@ -681,19 +705,23 @@ class NameWatch:
         log.info("名牌 第 %d 句%s：%s", line, "标出来了" if name else "没标", looks)
 
     def _tell(self, name: str, line: int, src: str, seen: bool, lit: Mapping[str, float],
-              alone: str) -> None:
+              alone: str, only: bool) -> None:
         """一句说完后的结果：是谁；拿不准是空的。`seen`：名字是从画面上看到的，不是凭声音。
         拿不准也告诉会话历史那边谁亮着：它有声纹，合起来可能就认得出。"""
         self._tally["named" if name else "unsure"] += 1
         self._emit("speaker_name_guess", {"name": name, "line": line, "src": src, "final": True})
         if name or lit:
-            self._named(line, name, seen, lit, alone)
+            self._named(line, name, seen, lit, alone, only)
 
     def _report(self, sentence: _Sentence) -> None:
         if sentence.closed is not None and sentence.parts:
             self._report_parts(sentence)
             return
         name = self._name_of(sentence)
+        only = sentence.only if sentence.closed is not None else ""
+        if only and name != only:       # 没有第三个人：名牌没看清、声音不认得，说话的也是他
+            name = only
+            sentence.notes.append("房间里没有别人")
         if sentence.closed is not None:
             self._note(name, sentence.closed[0], sentence)
             if not name:
@@ -709,7 +737,7 @@ class NameWatch:
             return
         proof = bool(name) and name == sentence.winner() and name not in sentence.open_mics()
         self._tell(name, *sentence.closed, seen=proof, lit=sentence.rated(),
-                   alone=sentence.alone())
+                   alone=sentence.alone(), only=bool(only))
 
     def _name_of(self, sentence: _Sentence) -> str:
         """这一句是谁：声音信得过就用它的名字，否则看名牌；说完时顺便记住声音和名字的对应。"""

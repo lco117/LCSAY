@@ -8,6 +8,7 @@ import numpy as np
 from lcsay.engine import CaptionService, Engine, rolling_config
 from lcsay.settings import Settings
 from lcsay.stream_asr import RollingConfig
+from lcsay.vrchat_log import Room
 
 
 def make_engine(settings: Settings | None = None):
@@ -334,6 +335,33 @@ def test_final_goes_into_translation_as_speaker_channel():
     name, payload = events[-2]
     assert name == "speaker_caption" and payload["final"] is True
     assert events[-1][0] == "asr" and events[-1][1]["channel"] == "speaker"
+
+
+def test_in_a_room_for_two_the_other_person_is_named_while_speaking(monkeypatch):
+    engine, events, settings = make_engine()
+    engine.feed_sentence = lambda *_a, **_k: None
+    settings.speaker_id_enabled = settings.voiceprint_consent = True
+    room = [Room("猫咖", ("阿月",), 1.0)]
+    monkeypatch.setattr(engine.journal.roster, "room", lambda: room[0])
+
+    def names() -> list[tuple[str, bool]]:
+        got = [(p["name"], p["final"]) for n, p in events if n == "speaker_name_guess"]
+        events.clear()
+        return got
+
+    engine._on_speaker_partial("你好", "")
+    engine._on_speaker_final("你好呀")
+    assert names() == []                            # 听的是整个系统：说不定是别的程序里的人
+    engine._speaker_only = "VRChat.exe"
+    engine._on_speaker_partial("你好", "")
+    engine._on_speaker_final("你好呀")
+    assert names() == [("阿月", False), ("阿月", True)]
+    engine._on_speaker_partial("我", "")
+    room[0] = Room("猫咖", ("Bob", "阿月"), 1.0)
+    engine._on_speaker_final("我也来了")
+    assert names() == [("阿月", False), ("", True)]       # 说到一半进来了别人：撤回
+    engine._on_speaker_final("人多了")
+    assert names() == []
 
 
 def test_the_next_speaker_is_named_only_after_the_line_is_final():

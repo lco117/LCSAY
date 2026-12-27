@@ -220,6 +220,20 @@ def test_names_from_name_tags_reach_the_history_and_the_subtitle(tmp_path):
     journal.close()
 
 
+def test_the_only_other_person_is_kept_in_the_history(tmp_path):
+    speakers.forget_piles()
+    journal, _settings, events, fake = make(tmp_path, speaker_id_enabled=True)
+    fake.analyse = lambda x, loose=False: Analysis(0.5, "short", None)
+    line = journal.line("speaker", "嗯", speech())
+    journal.tag(line, "Alice", False, {}, "", only=True)  # 没看到牌子亮，太短也认不出声音
+    assert journal.wait_idle()
+    row = journal.store.line(line)
+    assert journal.store.person(row["person"])["name"] == "Alice" and row["how"] == "room"
+    assert [(p["name"], p["how"]) for n, p in events if n == "speaker_label"] == [("Alice", "room")]
+    assert journal.store.prints() == []
+    journal.close()
+
+
 def test_a_name_tag_that_does_not_fit_the_voice_is_taken_back(tmp_path):
     speakers.forget_piles()
     journal, _settings, events, fake = make(tmp_path, speaker_id_enabled=True)

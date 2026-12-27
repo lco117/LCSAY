@@ -117,7 +117,7 @@ def confidence(line: dict) -> str:
         return ""
     if line.get("how") == "manual":
         return "manual"
-    if line.get("how") == "tag":                # 看名牌认出来的
+    if line.get("how") in ("tag", "room"):      # 看名牌认出来的、房间里没有别人的
         return "sure"
     if line.get("status") == "unsure":
         return "shaky"

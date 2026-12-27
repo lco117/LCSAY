@@ -11,6 +11,8 @@
 - 亮着好几块名牌、两边又对不上时听声纹的，声纹也说不准就不标：说话的人离得近，自己的名牌常在
   画面外，亮着的是他身后开着麦的人。聊得久了总会零星撞上几次，所以只看最近几句，不一直累加。
 - 从头到尾只亮着一块名牌时听名牌的，除非这个声音早就一再证实是另一个人。
+- 房间里只有我和另一个人时，听到的就算他说的（`only`）。世界里的视频、NPC 也会出声，所以只标名字，
+  不当证据也不收样本；他的声音熟了以后，完全不像他的会撤掉。
 - 声纹样本要名牌和声音都对得上才自动收：头一条要有两句是同一个声音、又都对上他的名牌（只看到
   一次不算，牌子亮着的未必就是说话的人）；只凭声音认出来的句子，这个声音没被名牌一再证实过就
   不收。有别人插话的、太短的句子从不收。
@@ -109,6 +111,7 @@ CLIP_MAX_S = 8.0
 SHOW_LINES = 2
 STATUS_UNSURE = "unsure"
 HOW_TAG = "tag"                         # 这句是看名牌认出来的
+HOW_ROOM = "room"                       # 房间里没有别人，这句才算他的
 TAG_VOTES = 2                           # 一个声音和同一个名字对上几次，才算是他的声音
 WRONG_VOTES = 3                         # 已经认得的声音，和另一个名字对上几次，才算当初认错了
 VOTE_LINES = 10                         # 只看这个声音最近几句，而且多半都得对上
@@ -173,6 +176,11 @@ def _rank(voices: dict[int, list[np.ndarray]],
     if not ranked:
         return None, -1.0, -1.0
     return ranked[0][1], ranked[0][0], ranked[1][0] if len(ranked) > 1 else -1.0
+
+
+def _unlike(prints: list[np.ndarray], vec: np.ndarray) -> bool:
+    """这个人的样本够多了，这句却一点都不像他。"""
+    return len(prints) >= SOLID_PRINTS and score(prints, vec) < UNLIKE * float(_tier["scale"])
 
 
 @dataclass
@@ -430,7 +438,7 @@ class SpeakerBook:
                                             strict=True):
             if told.get(line, pid) != pid:
                 continue                        # 这一句说好了是别人
-            if line not in told:
+            if line not in told and (self.store.line(line) or {}).get("how") != HOW_ROOM:
                 self.store.update_line(line, person=pid, how="auto", status="",
                                        score=float(mine.centroid() @ member),
                                        vec=pack_vec(member))
@@ -478,14 +486,39 @@ class SpeakerBook:
             return other if other in lit else ""    # 听着像他：他的牌子也亮着才算
         return "" if unlike else name
 
+    def _voices(self, pid: int) -> list[np.ndarray]:
+        """他的全部样本。"""
+        return [v for r in self.store.prints(pid) if (v := unpack_vec(r["vec"])) is not None]
+
     def _not_his(self, name: str, vec: np.ndarray | None) -> bool:
         """`name` 的样本已经够多，这句却一点都不像他：亮着的是他的牌子，说话的是别人。"""
         owner = self.store.person_by_vrc(name) if vec is not None else None
-        if owner is None or vec is None:
-            return False
-        prints = [v for r in self.store.prints(owner["id"])
-                  if (v := unpack_vec(r["vec"])) is not None]
-        return len(prints) >= SOLID_PRINTS and score(prints, vec) < UNLIKE * float(_tier["scale"])
+        return owner is not None and vec is not None and _unlike(self._voices(owner["id"]), vec)
+
+    def _owner(self, name: str) -> dict | None:
+        """这个 VRChat 名字是谁。用户自己起过同样名字、还没绑的，顺手绑上。"""
+        owner = self.store.person_by_vrc(name)
+        if owner is not None and not owner["vrc"]:
+            self.store.set_vrc(owner["id"], name)
+        return owner
+
+    def only(self, line: int, name: str) -> list[int]:
+        """说这句时房间里除了我只有 `name`：声音没认出是谁，就算他说的。返回要重新打标签的句号。
+
+        世界里的视频、NPC 也会出声，所以只标名字，不当证据、不收样本；他的声音早就熟了、这句又
+        完全不像，就不标。"""
+        row = self.store.line(line)
+        if row is None or row["channel"] != "speaker" or row["how"] in ("manual", HOW_TAG):
+            return []
+        voice = self.store.person(row["person"]) if row["person"] else None
+        if ((voice is not None and (voice["name"] or voice["vrc"]))
+                or self._not_his(name, unpack_vec(row["vec"]))):
+            return []
+        owner = self._owner(name)
+        pid = owner["id"] if owner else self.store.new_tagged_person(name, row["session"])
+        self.store.update_line(line, person=pid, how=HOW_ROOM, score=None,
+                               status="" if row["status"] == STATUS_UNSURE else row["status"])
+        return [line]
 
     def tag(self, line: int, name: str, seen: bool, audio: np.ndarray | None = None,
             lit: Collection[str] = (), alone: bool = False) -> list[int]:
@@ -499,11 +532,11 @@ class SpeakerBook:
         if (row is None or row["channel"] != "speaker" or row["how"] == "manual"
                 or row["status"] == STATUS_MULTI):      # 几个人一起说的，不算在一个人头上
             return []
-        voice = self.store.person(row["person"]) if row["person"] else None
+        # 只因为房间里没有别人标上的，不是声音认出来的
+        voice = (self.store.person(row["person"])
+                 if row["person"] and row["how"] != HOW_ROOM else None)
         vec, mistaken = unpack_vec(row["vec"]), False
-        owner = self.store.person_by_vrc(name)
-        if owner is not None and not owner["vrc"]:
-            self.store.set_vrc(owner["id"], name)
+        owner = self._owner(name)
         if voice is not None:
             known = bool(voice["vrc"] or voice["name"])
             same = owner is not None and voice["id"] == owner["id"]
@@ -579,7 +612,7 @@ class SpeakerBook:
         named = {p["id"] for p in self.store.people() if p["name"] or p["vrc"]}
         for row in heard:
             vec = unpack_vec(row["vec"])
-            if row["person"] not in named or vec is None:
+            if row["person"] not in named or vec is None or row["how"] == HOW_ROOM:
                 continue
             # 对上过名牌的那句，要这个声音对上另一个人好几次才算当初看错了
             owner = proofs.owner(row["person"], row["id"], vec,
@@ -600,6 +633,7 @@ class SpeakerBook:
                 self.store.set_print_person(row["id"], owner)
         odd = self._weed(proofs, named) if weed else set()
         self._recheck({move[1] for move in moves.prints} | odd, moves)
+        self._take_back(heard, moves)
         if moves.lines or moves.prints or odd:
             log.info("对着名牌和手动标记改正：%d 条声纹、%d 句换了人，%d 个人扔掉了收错的样本",
                      len(moves.prints), len(moves.lines), len(odd))
@@ -660,6 +694,21 @@ class SpeakerBook:
                 short = row["status"] == STATUS_SHORT
                 self.store.update_line(row["id"], person=None, how="", score=best,
                                        status=STATUS_SHORT if short else STATUS_UNSURE)
+
+    def _take_back(self, heard: list[dict], moves: Moves) -> None:
+        """只因为房间里没有别人才标成他的：现在他的声音熟了，完全不像他的是视频、NPC 在说，撤掉。"""
+        voices: dict[int, list[np.ndarray]] = {}
+        for row in heard:
+            vec = unpack_vec(row["vec"]) if row["how"] == HOW_ROOM else None
+            if vec is None:
+                continue
+            pid = row["person"]
+            if pid not in voices:
+                voices[pid] = self._voices(pid)
+            if _unlike(voices[pid], vec):
+                moves.lines.append((row["id"], pid, None, row["how"], row["score"]))
+                self.store.update_line(row["id"], person=None, how="",
+                                       status=row["status"] or STATUS_UNSURE)
 
     def _put_back(self, moves: Moves) -> None:
         for line, before, now, how, best in moves.lines:

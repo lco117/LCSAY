@@ -429,6 +429,37 @@ def test_the_history_hears_who_was_lit_even_when_nobody_is_named():
     assert [(got[1], got[2], set(got[3])) for got in told] == [("", False, {"Alice", "Bobby"})]
 
 
+def test_the_only_other_person_in_the_room_is_named_at_once():
+    told = []
+    watch, say, out = _watch(_Reader("Alice"), lambda: _frame(), roster=("Alice",))   # 看不到牌子亮
+    watch._named = lambda *got: told.append(got)
+    watch.only("Alice")
+    watch.only("Alice")
+    assert out == [{"name": "Alice", "line": 0, "src": "", "final": False}]  # 一开口就标，只报一次
+    watch.voice(9)                                  # 声音还不认得：不撤回
+    say(0.0, 1)
+    watch.finish(1, "嗯", only="Alice")
+    assert out[-1] == {"name": "Alice", "line": 1, "src": "嗯", "final": True}
+    line, name, seen, _lit, _alone, only = told[-1]
+    assert (line, name, seen, only) == (1, "Alice", False, True)     # 不算看到的
+
+    watch.only("Alice")
+    watch.finish(2, "我来了")                       # 说到一半进来了第三个人：撤回
+    assert out[-1] == {"name": "", "line": 2, "src": "我来了", "final": True} and len(told) == 1
+
+    watch.only("Alice")
+    for _ in range(3):
+        watch.flat(0.1)                             # 没有位置的声音：世界里的视频、旁白
+    watch.finish(3, "欢迎光临", only="Alice")
+    assert out[-1]["name"] == "" and len(told) == 1
+
+    watch.only("Alice")
+    watch.drop()                                    # 没认出字：挂着的名字撤回，下一句重新标
+    assert out[-1]["name"] == ""
+    watch.only("Alice")
+    assert out[-1]["name"] == "Alice"
+
+
 def test_a_guess_always_gets_a_final_answer():
     watch, _say, out = _watch(_Reader("Alice"), lambda: None)
     watch.hear(0.0)

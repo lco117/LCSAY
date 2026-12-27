@@ -342,24 +342,29 @@ class Journal:
         self._write("回填译文", save)
 
     def tag(self, line: int, name: str, seen: bool, lit: Mapping[str, float] | None = None,
-            alone: str = "") -> None:
+            alone: str = "", only: bool = False) -> None:
         """看名牌认出这句是谁说的：记进历史，和声纹合在一起。不让记别人名字时不存。
 
         `name` 空着 = 名牌拿不准；`lit`：方向对得上、牌子亮着的人，合着声纹可能就认得出；
-        `alone`：从头到尾只亮着谁一块牌子，这时名牌比声纹作准。"""
+        `alone`：从头到尾只亮着谁一块牌子，这时名牌比声纹作准；`only`：房间里除了我只有他。"""
         if line and self._flag("history_enabled") and self._flag("vrchat_events_enabled"):
-            job = ("tag", line, name, seen, dict(lit or {}), alone)
+            job = ("tag", line, name, seen, dict(lit or {}), name if only else alone, only)
             self._write("记名牌", lambda: self._submit(job))     # 排在这一句的文字和声纹后面
 
-    def _tag(self, line: int, name: str, seen: bool, lit: dict[str, float], alone: str) -> None:
+    def _tag(self, line: int, name: str, seen: bool, lit: dict[str, float], alone: str,
+             only: bool) -> None:
         audio, vec = self._recent.get(line, (None, None)) if self._flag("saves_voices") else (
             None, None)
         with self.speaker_lock:
             book = self.book()
-            who = (book.judge(line, alone, lit, vec, alone=True) if alone
-                   else book.judge(line, name, lit, vec))
-            changed = book.tag(line, who, seen or who != name, audio, lit,
-                               alone=bool(alone)) if who else []
+            if only and not seen:               # 没看到牌子亮，只是没有别人
+                changed = book.only(line, name)
+                who = name if changed else ""
+            else:
+                who = (book.judge(line, alone, lit, vec, alone=True) if alone
+                       else book.judge(line, name, lit, vec))
+                changed = book.tag(line, who, seen or who != name, audio, lit,
+                                   alone=bool(alone)) if who else []
         if changed:
             self._labels(changed)
             self._changed()

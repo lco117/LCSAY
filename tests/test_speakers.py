@@ -10,7 +10,7 @@ import pytest
 from lcsay import speakers
 from lcsay.history_store import RATE, HistoryStore
 from lcsay.speakers import NEW_PERSON, SpeakerBook, encode_vec
-from lcsay.voiceprint import STATUS_MULTI, Analysis, runs
+from lcsay.voiceprint import STATUS_MULTI, STATUS_SHORT, Analysis, runs
 
 
 def vec(degrees: float) -> np.ndarray:
@@ -242,6 +242,44 @@ def test_a_voice_is_learned_once_two_tagged_lines_sound_alike(tmp_path, monkeypa
     other = _hear(book, sid, [1, 0])                                # 完全不像：名字照记，声音不收
     book.tag(other, "Bobby", True, CLIP)
     assert all(row["line"] != other for row in store.prints(store.line(line)["person"]))
+
+
+def test_the_only_other_person_in_the_room_gets_the_line_but_no_sample(tmp_path, monkeypatch):
+    book, store, sid = _tag_book(tmp_path)
+    monkeypatch.setitem(speakers._tier, "named_only", True)
+    lines = [_hear(book, sid, [0, 1]) for _ in range(3)]
+    lines.append(store.add_line(sid, "speaker", "嗯"))
+    store.update_line(lines[-1], status=STATUS_SHORT)
+    for line in lines:
+        assert book.only(line, "Bobby") == [line] and _name(book, line) == "Bobby"
+    assert {store.line(line)["how"] for line in lines} == {"room"} and store.prints() == []
+    assert _name(book, _hear(book, sid, [0, 1])) == ""  # 房间里又有了别人：单凭声音还不认得
+    book.tag(lines[0], "Carol", True, CLIP)                        # 名牌看清了才算数
+    assert book.only(lines[0], "Bobby") == [] and _name(book, lines[0]) == "Carol"
+    book.assign(lines[1], None, enrich=False)                       # 你自己取消的，不再标上
+    assert book.only(lines[1], "Bobby") == [] and _name(book, lines[1]) == ""
+
+
+def test_a_video_in_a_room_for_two_is_taken_back_once_his_voice_is_known(tmp_path, monkeypatch):
+    book, store, sid = _tag_book(tmp_path)
+    monkeypatch.setitem(speakers._tier, "named_only", True)
+    video, his = _hear(book, sid, [1, 0]), _hear(book, sid, [0.05, 0.999])
+    assert book.only(video, "Bobby") and book.only(his, "Bobby")
+    _know(book, sid, "Bobby", [0, 1], times=4)                     # 三条样本：声音熟了
+    assert len(store.prints()) >= speakers.SOLID_PRINTS
+    assert _name(book, video) == "" and _name(book, his) == "Bobby"
+    assert book.only(_hear(book, sid, [1, 0]), "Bobby") == []       # 以后完全不像的也不标
+
+
+def test_a_new_voice_does_not_take_lines_named_by_the_room(tmp_path):
+    book, store, sid = _tag_book(tmp_path)
+    lines = []
+    for _ in range(4):                                              # 攒够三句会编成「声音 1」
+        lines.append(_hear(book, sid, [0, 1]))
+        book.only(lines[-1], "Bobby")
+    assert {_name(book, line) for line in lines} == {"Bobby"}
+    bobby = store.line(lines[0])["person"]
+    assert all(row["person"] != bobby for row in store.prints())     # 样本不归他
 
 
 def test_a_name_known_only_from_the_voice_proves_nothing(tmp_path):
