@@ -65,7 +65,7 @@ def test_the_voice_is_taken_from_the_speakers_own_part(monkeypatch):
         x[max(0, pos - 135):pos + 136] = {1: 1.0, 2: 9.0}.get(int(who), 0.0)
     monkeypatch.setattr(models, "_classes", lambda _part: (classes, at), raising=False)
     got = models.analyse(x)
-    assert got.status == "" and got.aside
+    assert got.status == "" and got.aside and not got.clean
     assert got.vec is not None and got.vec[0] == pytest.approx(1.0, abs=0.02)   # 没混进另一个人的
     classes[classes == 0] = 2
     classes[len(classes) // 2:] = 2                 # 两个人各说一半：还是多人

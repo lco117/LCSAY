@@ -85,6 +85,10 @@ class Analysis:
     #: 够长、从头到尾几乎只有他一个人的声音：可以自动收成声纹样本
     clean: bool = True
 
+    def __post_init__(self) -> None:
+        if self.status or self.aside:           # 太短的、有人插话的从不当样本
+            self.clean = False
+
 
 @dataclass
 class Span:

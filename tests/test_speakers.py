@@ -460,6 +460,11 @@ def test_only_clean_lines_become_samples(tmp_path):
     assert len(store.prints(alice)) == 2
     near = _hear(book, sid, [0.62, 0.785])                          # 勉强够像：标上，不收
     assert _name(book, near) == "Alice" and len(store.prints(alice)) == 2
+    # 名牌认的是 Bobby、她的牌子只是也亮着：还标她，不收。名牌认的也是她才收
+    book.tag(near, "Bobby", True, CLIP, {"Alice", "Bobby"})
+    assert _name(book, near) == "Alice" and len(store.prints(alice)) == 2
+    book.tag(_hear(book, sid, [0.62, 0.785]), "Alice", True, CLIP, {"Alice"})
+    assert len(store.prints(alice)) == 3
 
 
 def test_a_wrong_sample_is_thrown_out_with_the_lines_it_caused(tmp_path):
@@ -513,3 +518,7 @@ def test_a_line_with_an_uh_huh_is_matched_but_never_learned(book):
     line = book.store.add_line(sid, "speaker", "x", seconds=4.0)
     assert book.observe(line, Analysis(4.0, "", vec(0), aside=True), AUDIO) == [line]
     assert book.store.line(line)["person"] == pid and len(book.store.prints(pid)) == prints
+    for _ in range(4):                          # 没见过的声音，每句都有人插话：也不攒成新的人
+        line = book.store.add_line(sid, "speaker", "x", seconds=4.0)
+        assert book.observe(line, Analysis(4.0, "", vec(120), aside=True), AUDIO) == []
+    assert [person["id"] for person in book.store.people()] == [pid]

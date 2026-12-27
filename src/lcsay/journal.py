@@ -511,8 +511,7 @@ class Journal:
                 self._settled = True
                 book.settle()
             changed = book.observe(line, analysis, pcm)
-        sample = analysis.clean and not analysis.aside and not analysis.status
-        self._recent[line] = pcm if sample else None, analysis.vec
+        self._recent[line] = pcm if analysis.clean else None, analysis.vec
         while len(self._recent) > KEEP_RECENT:
             self._recent.popitem(last=False)
         self._labels(changed)

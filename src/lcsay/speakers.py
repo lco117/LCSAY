@@ -512,7 +512,9 @@ class SpeakerBook:
                     return []
                 if row["how"] != HOW_TAG:
                     self.store.update_line(line, how=HOW_TAG)       # 两边都说是他：留着当证据
-                    if (audio is not None and vec is not None and row["status"] != STATUS_SHORT
+                    # 名牌认的是别人、他的牌子只是也亮着，不收成样本
+                    if (same and audio is not None and vec is not None
+                            and row["status"] != STATUS_SHORT
                             and not any(r["line"] == line for r in self.store.prints(voice["id"]))):
                         self.add_print(voice["id"], vec, audio, source="auto", line=line,
                                        session=row["session"], seconds=float(row["seconds"]))
