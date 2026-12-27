@@ -251,6 +251,19 @@ def wait_release(timeout: float) -> bool:
     return True
 
 
+def foreground_window() -> int:
+    """正在打字的窗口的句柄；取不到（比如正在切换）返回 0。"""
+    try:
+        import ctypes
+        from ctypes import wintypes
+
+        user32 = ctypes.WinDLL("user32", use_last_error=True)
+        user32.GetForegroundWindow.restype = wintypes.HWND
+        return int(user32.GetForegroundWindow() or 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def foreground_is_mine() -> bool:
     """正在打字的窗口是不是 LCSAY 自己的。"""
     try:
@@ -286,11 +299,12 @@ def send_ctrl_v() -> bool:
         return False
 
 
-def paste_text(text: str, delay_ms: int = 250, restore: bool = False) -> bool:
+def paste_text(text: str, delay_ms: int = 250, restore: bool = False, window: int = 0) -> bool:
     """把文本写进剪贴板，停顿一下再粘到当前前台窗口。
 
     为什么要 delay：写剪贴板是同步的，但目标窗口（VRChat/浏览器）拿焦点后
     处理粘贴有一小段延迟；不等待时第一次粘贴常常粘出旧内容。
+    `window`：只贴进这个窗口，等的时候切走了就不贴，返回 False。
     """
     if not (text or "").strip():
         return False
@@ -299,7 +313,8 @@ def paste_text(text: str, delay_ms: int = 250, restore: bool = False) -> bool:
             return False
         if delay_ms > 0:
             time.sleep(delay_ms / 1000.0)
-        sent = wait_release(RELEASE_WAIT_S) and send_ctrl_v()
+        sent = (wait_release(RELEASE_WAIT_S)
+                and (not window or foreground_window() == window) and send_ctrl_v())
         if sent:
             time.sleep(PASTE_READ_S)
         return sent

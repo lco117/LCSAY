@@ -34,18 +34,22 @@ class Desk:
         self.copied: list[str] = []
         self.held = False
         self.mine = False
+        self.front = 1
+        self.places: list[tuple[int, str]] = []
         self.fail: Exception | None = None
         monkeypatch.setattr(outputs, "held_modifier", lambda: self.held)
         monkeypatch.setattr(outputs, "foreground_is_mine", lambda: self.mine)
+        monkeypatch.setattr(outputs, "foreground_window", lambda: 99 if self.mine else self.front)
         monkeypatch.setattr(outputs, "paste_text", self.paste)
         monkeypatch.setattr(outputs, "set_clipboard",
                             lambda text: self.copied.append(text) or True)
 
-    def paste(self, text, delay_ms=0):
+    def paste(self, text, delay_ms=0, window=0):
         if self.fail is not None:
             error, self.fail = self.fail, None
             raise error
         self.pasted.append(text)
+        self.places.append((window, text))
         return True
 
 
@@ -179,7 +183,7 @@ def test_a_hotkey_pressed_at_the_last_moment_does_not_lose_words(desk, dictation
     """正要贴的时候按下停止录音的热键：松手后补上，那几个字不能丢。"""
     tries: list[str] = []
 
-    def paste(text, delay_ms=0):
+    def paste(text, delay_ms=0, window=0):
         tries.append(text)
         if len(tries) == 1:
             desk.held = True
@@ -204,6 +208,80 @@ def test_ctrl_v_is_only_sent_with_no_modifier_down(monkeypatch):
     monkeypatch.setattr(outputs, "held_modifier", lambda: True)
     monkeypatch.setattr(outputs, "RELEASE_WAIT_S", 0.05)
     assert not outputs.paste_text("字", delay_ms=0) and sent == [1]     # 一直按着：这次不发
+
+
+@pytest.fixture()
+def away(desk):
+    """说到一半切走了：头几个字贴在 1 号窗口，现在在 2 号窗口，剩下的在等。"""
+    told: list[bool] = []
+    made = Dictation(lambda: 0, enabled=lambda: desk.enabled, on_away=told.append)
+    desk.enabled, desk.told = True, told
+    made.follow("今天天气")
+    assert wait_for(lambda: desk.places == [(1, "今天天气")])
+    desk.front = 2
+    made.put("今天天气不错。")
+    assert wait_for(lambda: told == [True])
+    yield made
+    made.close()
+
+
+def test_the_rest_waits_until_i_switch_back(desk, away):
+    time.sleep(0.25)
+    assert desk.pasted == ["今天天气"]
+    desk.front = 1
+    assert wait_for(lambda: desk.places[1:] == [(1, "不错。")])
+    assert wait_for(lambda: desk.told == [True, False])
+
+
+def test_a_new_sentence_goes_to_the_new_window(desk, away):
+    away.follow("出去玩")
+    assert wait_for(lambda: desk.places[1:] == [(2, "出去玩")])
+    away.put("出去玩吧。")
+    assert wait_for(lambda: desk.places[2:] == [(2, "吧。")])
+    desk.front = 1                              # 上一句剩下的已经不要了
+    time.sleep(0.25)
+    assert len(desk.places) == 3 and desk.told == [True, False]
+
+
+def test_a_glance_at_lcsay_does_not_drop_the_rest(desk, away):
+    desk.mine = True
+    away.follow("出去玩")
+    time.sleep(0.25)
+    assert len(desk.pasted) == 1 and desk.copied == []
+    desk.mine, desk.front = False, 1
+    assert wait_for(lambda: "".join(desk.pasted) == "今天天气不错。出去玩")
+
+
+def test_a_finished_sentence_said_in_lcsay_is_copied(desk, away):
+    desk.mine = True
+    away.put("新的一句。")
+    assert wait_for(lambda: desk.copied == ["新的一句。"])
+    assert wait_for(lambda: desk.told == [True, False]) and len(desk.pasted) == 1
+
+
+def test_the_rest_is_dropped_when_switched_off_or_too_late(desk, away, monkeypatch):
+    desk.enabled = False
+    assert wait_for(lambda: desk.told == [True, False])
+    desk.enabled = True
+    monkeypatch.setattr("lcsay.dictation.AWAY_KEEP_S", 0.2)
+    away.follow("出去玩")
+    assert wait_for(lambda: desk.places[1:] == [(2, "出去玩")])
+    desk.front = 3
+    away.put("出去玩吧。")
+    assert wait_for(lambda: desk.told == [True, False, True, False])
+    desk.front = 2
+    time.sleep(0.25)
+    assert len(desk.places) == 2
+
+
+def test_switching_right_before_the_paste_does_not_hit_the_new_window(monkeypatch):
+    front, sent = [1], []
+    monkeypatch.setattr(outputs, "set_clipboard", lambda _text: front.__setitem__(0, 2) or True)
+    monkeypatch.setattr(outputs, "held_modifier", lambda: False)
+    monkeypatch.setattr(outputs, "foreground_window", lambda: front[0])
+    monkeypatch.setattr(outputs, "send_ctrl_v", lambda: sent.append(1) or True)
+    assert not outputs.paste_text("字", delay_ms=0, window=1) and sent == []
+    assert outputs.paste_text("字", delay_ms=0, window=2) and sent == [1]
 
 
 def test_one_failure_does_not_stop_the_rest(desk, dictation):

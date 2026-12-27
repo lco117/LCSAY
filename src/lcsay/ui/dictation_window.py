@@ -299,6 +299,7 @@ class DictationController(QObject):
         self._closed = False
         self._started = False                   # 启动时等主窗口画出来再显示
         self._caption = ("", "")
+        self._away = False                      # 剩下的字在等切回原来的窗口
         self._was_recording = False
         self._clear_at: float | None = None     # 不在录音时，那行字到点换回提示
         ctx.bridge.state.connect(self._on_state)
@@ -344,7 +345,7 @@ class DictationController(QObject):
             window.more_requested.connect(self.more_requested)
             window.moved.connect(self._remember)
             self.window = window
-            window.line.set_text(self._caption, self._hint())
+            window.line.set_text(self._shown(), self._hint())
             window.show()
         else:
             self.window.apply_style()
@@ -393,10 +394,15 @@ class DictationController(QObject):
                 else tr("按 {hk} 或点左边的麦克风开始说话"))
         return text.format(hk=format_hotkey(s.hotkey))
 
+    def _shown(self) -> tuple[str, str]:
+        return (tr("切回刚才的窗口，剩下的字会接着粘贴"), "") if self._away else self._caption
+
     def _on_event(self, name: str, payload: object) -> None:
+        data = payload if isinstance(payload, dict) else {}
+        if name == "dictation_away":            # 小条没出来时也要记着
+            self._away = bool(data.get("away"))
         if self.window is None:
             return
-        data = payload if isinstance(payload, dict) else {}
         if name == "caption":
             self._caption = (str(data.get("stable") or "").strip(),
                              str(data.get("tentative") or "").strip())
@@ -405,9 +411,9 @@ class DictationController(QObject):
             text = str(data.get("text") or data.get("message") or "")
             self._caption = (tr(text), "")
             self._clear_at = self.clock() + OVERLAY_NOTE_S
-        else:
+        elif name != "dictation_away":
             return
-        self.window.line.set_text(self._caption, self.window.line.status)
+        self.window.line.set_text(self._shown(), self.window.line.status)
 
     def _on_state(self, state: dict) -> None:
         window = self.window
@@ -424,7 +430,7 @@ class DictationController(QObject):
             self._caption, self._clear_at = ("", ""), None
         loading = bool(self.ctx.models is not None and self.ctx.models.loading)
         busy = recording or loading or phase in (PHASE_FINALIZING, "loading")
-        window.line.set_text(self._caption,
+        window.line.set_text(self._shown(),
                              phase_status(state, loading)[0] if busy else self._hint())
         window.line.set_bands(state.get("spectrum") if recording else None)
         window.set_recording(recording)

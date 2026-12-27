@@ -182,3 +182,14 @@ def test_segment_row_can_show_nothing_picked(qtbot):
     assert not any(b.isChecked() for b in row.buttons.values())
     row.show_only("b")
     assert row.buttons["b"].isChecked()
+
+
+def test_it_says_when_the_rest_is_waiting_for_the_old_window(ctx, control):
+    """等着切回去时提示盖住正在说的字，不用等了字再回来。"""
+    control.set_paste(True)
+    line = control.window.line
+    ctx.bridge.engine_event.emit("dictation_away", {"away": True})
+    ctx.bridge.engine_event.emit("caption", {"stable": "今天天气", "tentative": ""})
+    assert "切回刚才的窗口" in line.caption[0]
+    ctx.bridge.engine_event.emit("dictation_away", {"away": False})
+    assert line.caption == ("今天天气", "")

@@ -260,7 +260,10 @@ class Engine(
         self._session_pairs: list[tuple[str, str]] = []   # 本次会话（begin→end）我说的话
         self._take = 0                    # 每次开始录音加一
         self._paste_pending = False       # 上一段还在等发送队列排空后粘贴
-        self._dictation = Dictation(lambda: int(self.settings().clipboard_paste_delay_ms))
+        self._dictation = Dictation(
+            lambda: int(self.settings().clipboard_paste_delay_ms),
+            enabled=lambda: bool(self.settings().dictation_paste),
+            on_away=lambda away: self.emit("dictation_away", {"away": away}))
         self._heard = NewText(time.monotonic())     # 我这边最后一次出新字
         self._unattended = False          # 这次录音是按一下开始的：忘了按停就一直录着
         self._mic_fail_at = float("-inf")
