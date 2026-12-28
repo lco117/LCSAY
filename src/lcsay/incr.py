@@ -383,6 +383,9 @@ class IncrementalTranslator:
         if pair is None:
             return None
         dst = plan.finish(pair[0])
+        if dst and _lane(item.channel) == "mic":
+            # 气泡里换行是用来隔开两种译文的：一种译文自己带的换行改成空格，不然只剩第一行
+            dst = " ".join(line.strip() for line in dst.splitlines() if line.strip())
         return _SKIPPED if dst is None else (dst, pair[1], pair[2])
 
     def _translate_one(self, item: _Item, wanted=None):

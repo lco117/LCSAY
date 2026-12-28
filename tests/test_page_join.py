@@ -6,6 +6,7 @@ import time
 
 from conftest import FakeTranslator
 
+from lcsay import chunking
 from lcsay.incr import IncrementalTranslator
 
 LONG = "word " * 38 + "end"            # 193 字：一页装不下，剩下几十个字
@@ -123,3 +124,16 @@ def test_sentence_that_fits_on_its_own_is_not_cut(incr_settings):
     whole = "word " * 24 + "end"
     incr._emit_pairs([(whole, "整", {}, "mic")])
     assert sent[2:] == [whole]
+
+
+def test_a_line_break_inside_a_translation_loses_nothing(incr_settings):
+    """译文自己带换行时，气泡以前只剩第一行（换行是用来隔开两种译文的）。"""
+    incr, sent, _published = build(incr_settings, {"你好": "First line\nand the second"})
+    chunking.set_template("{translation1}({original})")
+    try:
+        incr.begin()
+        incr.feed("你好")
+        incr.end(wait_s=5.0)
+    finally:
+        chunking.set_template("")
+    assert sent == ["First line and the second"]
