@@ -79,6 +79,7 @@ otherwise), nor user files such as `portable.txt`.
   the same setting as on the Translate and Speech pages.
 - The bubble in the middle shows exactly the text VRChat is showing right now. Speaking does not
   clear it; what is being recognized or translated appears below it. Long sentences turn pages
+  at the end of a sentence or at a comma where possible,
   along with VRChat, with the character count (limit 144) and page number underneath.
 - The eraser at the top right of the bubble card clears the bubble above your head in VRChat; emptying the text while editing and saving clears it too.
 - The bars next to the bubble are a live spectrum of your microphone (low frequencies on the
@@ -432,7 +433,7 @@ route and has the “Install VB-CABLE” button.
   translation stays above if both fit, and the full sentence replaces it when you stop. The separate
   "show recognized text" switch was removed.
 - **Two languages in the chatbox** (Home page, next to Style): adds a second target; each translation
-  gets its own line, with the original (no parentheses) third. Twice the translation usage, more paging past 144 characters, and no pinyin while on.
+  gets its own line, with the original (no parentheses) third. Twice the translation usage, and more paging past 144 characters: every page then carries both languages, and the original is left out when it does not fit in one bubble.
 - **Speech language**: same as the chatbox by default. With another language each sentence sends two
   translation requests at once, one to read and one for the chatbox (twice the translation usage).
 - The voice follows the speech language, or pick one yourself; the volume slider is on the top card and also
