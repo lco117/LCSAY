@@ -121,3 +121,13 @@ def test_poller_reports_the_first_reading_and_nothing_after_close(monkeypatch):
     assert seen == [False]
     monkeypatch.setattr(oscquery, "read_mute", lambda _port: True)
     assert poller._read() is None                           # 已经关了：晚到的结果不算
+
+
+def test_vrsystem_only_advertised_when_wanted():
+    assert "tracking" not in oscquery.tree()["CONTENTS"]
+    oscquery.set_vrsystem(True)
+    try:
+        assert oscquery.lookup("/tracking/vrsystem/leftwrist/pose")["TYPE"] == "ffffff"
+    finally:
+        oscquery.set_vrsystem(False)
+    assert oscquery.lookup("/tracking/vrsystem") is None

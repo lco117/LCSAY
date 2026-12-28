@@ -35,13 +35,34 @@ def _node(path: str, access: int = 0, kind: str = "", **children: dict) -> dict:
     return node
 
 
+#: 有插件要听头和手腕的位姿时才广播（VRChat 会一直往这里发，没人要就别招来）
+_vrsystem = False
+
+
+def set_vrsystem(on: bool) -> None:
+    global _vrsystem
+    _vrsystem = bool(on)
+
+
+def _vrsystem_node() -> dict:
+    parts = _node("/tracking/vrsystem")
+    parts["CONTENTS"] = {
+        name: _node(f"/tracking/vrsystem/{name}", 0, "",
+                    pose=_node(f"/tracking/vrsystem/{name}/pose", 2, "ffffff"))
+        for name in ("head", "leftwrist", "rightwrist")}
+    return _node("/tracking", vrsystem=parts)
+
+
 def tree() -> dict:
     """我们要收的参数。写着 `/avatar`，VRChat 就会把换模型和参数变化发过来。"""
-    return _node("/", avatar=_node(
+    root = _node("/", avatar=_node(
         "/avatar",
         change=_node("/avatar/change", 2, "s"),
         parameters=_node("/avatar/parameters",
                          MuteSelf=_node("/avatar/parameters/MuteSelf", 2, "T"))))
+    if _vrsystem:
+        root["CONTENTS"]["tracking"] = _vrsystem_node()
+    return root
 
 
 def host_info(osc_port: int) -> dict:

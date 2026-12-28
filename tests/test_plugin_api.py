@@ -174,6 +174,22 @@ def test_osc_in_matching_mute_and_avatar(load):
     assert not h.wants_osc()
 
 
+def test_vrsystem_pose_is_asked_for_only_while_a_plugin_listens(load):
+    from lcsay import oscquery
+
+    h, api = load()
+    try:
+        api.osc_on("/avatar/parameters/Hat", lambda a, v: None)
+        assert oscquery.lookup("/tracking/vrsystem") is None
+        api.osc_on("/tracking/vrsystem/*", lambda a, v: None)
+        assert oscquery.lookup("/tracking/vrsystem/head/pose") is not None
+        h._enabled = lambda: set()
+        h.load_enabled()                                   # 插件关掉：不再向 VRChat 要位姿
+        assert oscquery.lookup("/tracking/vrsystem") is None
+    finally:
+        oscquery.set_vrsystem(False)
+
+
 def test_osc_out_really_sends_and_protects_the_chatbox(load):
     from pythonosc.dispatcher import Dispatcher
     from pythonosc.osc_server import BlockingOSCUDPServer
@@ -193,7 +209,10 @@ def test_osc_out_really_sends_and_protects_the_chatbox(load):
                 api.osc_send(bad, "x")
         with pytest.raises(ValueError):
             api.osc_send("/a", {"x": 1})
+        assert api.osc_send("/chatbox/typing", True)                   # 只有“正在输入”放行
         assert not all(api.osc_send("/a", 1) for _ in range(100))      # 限频
+        assert all(api.osc_send("/tracking/trackers/1/position", [0.0, 1.0, 0.0])
+                   for _ in range(100))
     finally:
         server.shutdown()
         server.server_close()

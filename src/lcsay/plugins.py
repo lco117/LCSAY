@@ -205,6 +205,7 @@ class PluginApi:
         self._osc: list[tuple[str, Callable[[str, Any], None]]] = []
         self._hotkeys: list[Hotkey] = []
         self._osc_rate = Bucket(30, 60)
+        self._track_rate = Bucket(120, 240)      # /tracking/*：姿势要连续发，单独给大一点
         self._talk_rate = Bucket(0.5, 5)
         self._translate_rate = Bucket(2, 10)
         self._note_rate = Bucket(1, 5)
@@ -256,10 +257,11 @@ class PluginApi:
         self._host.osc_changed(self.id)
 
     # 发给 VRChat。值是布尔 / 整数 / 小数 / 文字或列表；每秒最多约 30 条，超了返回 False。
-    # /chatbox 不能发，气泡用 say() 或 show_bubble()
+    # /chatbox 不能发（只有 /chatbox/typing 这个“正在输入”指示可以），气泡用 say() 或 show_bubble()
     def osc_send(self, address: str, value: Any) -> bool:
         self._need("osc_send")
-        if self._closed or not self._osc_rate.take():
+        bucket = self._track_rate if address.lower().startswith("/tracking/") else self._osc_rate
+        if self._closed or not bucket.take():
             return False
         return self._host.osc_out.send(address, value)
 
@@ -626,6 +628,7 @@ class PluginHost:
             except Exception:
                 log.warning("插件 %s 卸载时出错", pid, exc_info=True)
         item.api._close()
+        self._advertise()
         if self._listens(item.api) and self.services is not None:
             self.services.osc_changed()
         sys.modules.pop(f"lcsay_plugin_{pid}", None)
@@ -829,7 +832,16 @@ class PluginHost:
         """已载入的插件在听 OSC：请主程序把接收端口打开（已经开着就没有动作）。"""
         item = self._loaded.get(pid)
         if item is not None and self.services is not None and self._listens(item.api):
+            self._advertise()
             self.services.osc_changed()
+
+    def _advertise(self) -> None:
+        """有插件要头和手腕的位姿才向 VRChat 要；最后一个关掉后就不再要。"""
+        from . import oscquery
+
+        oscquery.set_vrsystem(any(
+            pattern.startswith("/tracking/vrsystem")
+            for item in self._targets() for pattern, _handler in item.api._osc))
 
     def osc_message(self, address: str, args: tuple) -> None:
         """收到一条 OSC（接收线程里调，每秒可能上百条）。"""
