@@ -358,7 +358,7 @@ class Journal:
         with self.speaker_lock:
             book = self.book()
             if only and not seen:               # 没看到牌子亮，只是没有别人
-                changed = book.only(line, name)
+                changed = book.only(line, name, audio)
                 who = name if changed else ""
             else:
                 who = (book.judge(line, alone, lit, vec, alone=True) if alone

@@ -112,6 +112,7 @@ SHOW_LINES = 2
 STATUS_UNSURE = "unsure"
 HOW_TAG = "tag"                         # 这句是看名牌认出来的
 HOW_ROOM = "room"                       # 房间里没有别人，这句才算他的
+ROOM_LEARN_S = 4.0                      # 这样标上的，说满这么多秒的长句子才收成他的样本
 TAG_VOTES = 2                           # 一个声音和同一个名字对上几次，才算是他的声音
 WRONG_VOTES = 3                         # 已经认得的声音，和另一个名字对上几次，才算当初认错了
 VOTE_LINES = 10                         # 只看这个声音最近几句，而且多半都得对上
@@ -129,6 +130,7 @@ SURE = 0.59
 ODD, ODD_REST = 0.53, 2
 SOLID_PRINTS = 3                        # 样本有这么多条，才敢说「这不是他的声音」
 PROOF_LINES = 800                       # 对证据时看最近这么多句
+ROOM_LINES = 60                         # 两个人的房间里，往回看这么多句找同一个声音
 NEW_PERSON = -1                         # assign() 里表示「新建一个人」
 
 #: 按编号轮着用的人物颜色（深浅两套主题上都看得清）。
@@ -502,23 +504,51 @@ class SpeakerBook:
             self.store.set_vrc(owner["id"], name)
         return owner
 
-    def only(self, line: int, name: str) -> list[int]:
+    def only(self, line: int, name: str, audio: np.ndarray | None = None) -> list[int]:
         """说这句时房间里除了我只有 `name`：声音没认出是谁，就算他说的。返回要重新打标签的句号。
 
-        世界里的视频、NPC 也会出声，所以只标名字，不当证据、不收样本；他的声音早就熟了、这句又
-        完全不像，就不标。"""
+        世界里的视频、NPC 也会出声，所以不当名牌那样的证据；他的声音早就熟了、这句又完全不像，
+        就不标。`audio`：开着说话人识别时给，说得够长的句子收成他的样本。"""
         row = self.store.line(line)
         if row is None or row["channel"] != "speaker" or row["how"] in ("manual", HOW_TAG):
             return []
         voice = self.store.person(row["person"]) if row["person"] else None
-        if ((voice is not None and (voice["name"] or voice["vrc"]))
-                or self._not_his(name, unpack_vec(row["vec"]))):
+        if voice is not None and (voice["name"] or voice["vrc"]):
+            if voice["vrc"] == name:            # 声音、房间都说是他
+                self._learn_alone(voice["id"], row, audio)
+            return []
+        if self._not_his(name, unpack_vec(row["vec"])):
             return []
         owner = self._owner(name)
         pid = owner["id"] if owner else self.store.new_tagged_person(name, row["session"])
         self.store.update_line(line, person=pid, how=HOW_ROOM, score=None,
                                status="" if row["status"] == STATUS_UNSURE else row["status"])
+        self._learn_alone(pid, row, audio)
         return [line]
+
+    def _learn_alone(self, pid: int, row: dict, audio: np.ndarray | None) -> None:
+        """两个人的房间里的一句长句子：收成他的样本。
+
+        头一条要等同一个声音说过两句长的，免得把放了一句的视频当成他；以后的只收和已有样本是
+        同一个声音的。短的、几个人一起说的、声音没认准的都不收。"""
+        vec = unpack_vec(row["vec"])
+        if (audio is None or vec is None or float(row["seconds"] or 0) < ROOM_LEARN_S
+                or row["status"] not in ("", STATUS_UNSURE)
+                or any(r["line"] == row["id"] for r in self.store.prints(pid))):
+            return
+        prints = self._voices(pid)
+        like = max((float(v @ vec) for v in prints), default=-1.0)
+        if prints:
+            alike = like >= same_voice()
+        else:
+            alike = any(
+                (v := unpack_vec(r["vec"])) is not None and float(v @ vec) >= same_voice()
+                for r in self.store.heard_lines(ROOM_LINES)
+                if r["person"] == pid and r["how"] == HOW_ROOM and r["id"] != row["id"]
+                and float(r["seconds"] or 0) >= ROOM_LEARN_S)
+        if alike:
+            self.add_print(pid, vec, audio, source="auto", session=row["session"],
+                           line=row["id"], seconds=float(row["seconds"]))
 
     def tag(self, line: int, name: str, seen: bool, audio: np.ndarray | None = None,
             lit: Collection[str] = (), alone: bool = False) -> list[int]:

@@ -979,8 +979,9 @@ class HistoryStore:
     def heard_lines(self, count: int) -> list[dict]:
         """最近自动认出是谁、声纹也留着的句子（用户指认的不在内），新的在前。"""
         return self._rows(
-            "SELECT id, session, person, how, status, score, vec FROM lines WHERE vec IS NOT NULL "
-            "AND person IS NOT NULL AND how IN ('auto','tag','room') ORDER BY id DESC LIMIT ?",
+            "SELECT id, session, person, how, status, score, seconds, vec FROM lines "
+            "WHERE vec IS NOT NULL AND person IS NOT NULL AND how IN ('auto','tag','room') "
+            "ORDER BY id DESC LIMIT ?",
             (count,))
 
     def recent_lines(self, pid: int, sid: str, count: int) -> list[int]:

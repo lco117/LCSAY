@@ -260,6 +260,28 @@ def test_the_only_other_person_in_the_room_gets_the_line_but_no_sample(tmp_path,
     assert book.only(lines[1], "Bobby") == [] and _name(book, lines[1]) == ""
 
 
+def test_long_sentences_in_a_room_for_two_become_samples(tmp_path, monkeypatch):
+    book, store, sid = _tag_book(tmp_path)
+    monkeypatch.setitem(speakers._tier, "named_only", True)
+
+    def said(vec, seconds):
+        line = _hear(book, sid, vec)
+        store.update_line(line, seconds=seconds)
+        book.only(line, "Bobby", CLIP)
+        return line
+
+    said([0, 1], 2.0)
+    said([0, 1], 6.0)                                               # 头一句长的先等等
+    assert store.prints() == []
+    said([1, 0], 6.0)                                               # 视频里的声音：没有第二句像它
+    assert store.prints() == []
+    kept = said([0.05, 0.999], 6.0)
+    assert [row["line"] for row in store.prints()] == [kept]
+    said([1, 0], 9.0)                                               # 和他的样本不是一个声音
+    said([0, 1], 1.0)                                               # 太短
+    assert [row["line"] for row in store.prints()] == [kept]
+
+
 def test_a_video_in_a_room_for_two_is_taken_back_once_his_voice_is_known(tmp_path, monkeypatch):
     book, store, sid = _tag_book(tmp_path)
     monkeypatch.setitem(speakers._tier, "named_only", True)
