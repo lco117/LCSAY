@@ -489,9 +489,18 @@ def test_switching_it_on_midway_counts_from_that_moment(talking):
     assert wait_for(lambda: stopped(talking)) and time.time() - at >= 0.5
 
 
-def test_slow_recognition_is_not_taken_for_silence():
-    """整句说完才出字的识别，最长要等一整句。"""
+def test_slow_recognition_is_not_taken_for_silence(talking, monkeypatch):
+    """整句说完才出字的识别：正说着的那句还没出字，不算安静；太久没出字就不等了。"""
+    monkeypatch.setattr("lcsay.engine.mic.result_due", lambda _s: 2.5)
+    monkeypatch.setattr("lcsay.engine.caption.CaptionService.speaking", True)
+    talking.toggle()
+    time.sleep(1.5)
+    assert talking.phase == PHASE_RECORDING and not stopped(talking)
+    assert wait_for(lambda: stopped(talking))
+
+
+def test_quiet_time_goes_from_one_second_to_a_thousand():
     s = Settings()
     assert not s.dictation_autostop and autostop_after(s) == s.dictation_autostop_s
-    s.dictation_autostop_s, s.caption_window_s = 15, 30.0
-    assert autostop_after(s) > 30.0
+    for given, kept in ((0, 1), (1, 1), (1000, 1000), (5000, 1000)):
+        assert Settings.from_dict({"dictation_autostop_s": given}).dictation_autostop_s == kept

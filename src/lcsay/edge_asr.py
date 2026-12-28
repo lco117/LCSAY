@@ -562,6 +562,11 @@ class EdgeStream:
         return self._hyp
 
     @property
+    def speaking(self) -> bool:
+        """有一句正说着，或者说完了还在等对方出字。"""
+        return self._in_turn or bool(self._ending_at)
+
+    @property
     def tried(self) -> bool:
         """声音已经交给对方认过，或者根本连不上。"""
         return bool(self.passes or self.errors)

@@ -115,6 +115,11 @@ class CaptionService:
                 extra["more"] = True
             self._engine.feed_sentence(text, stt_ms or None, **extra)
 
+    @property
+    def speaking(self) -> bool:
+        """有一句正说着、还没定稿。"""
+        return bool(getattr(self._rolling, "speaking", False))
+
     def feed(self, pcm: np.ndarray) -> None:
         rolling = self._rolling
         if rolling is not None and pcm is not None and len(pcm):

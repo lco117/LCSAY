@@ -16,7 +16,14 @@ from .segment_row import SegmentRow
 KEY = "dictation_autostop_s"
 CHOICES = (15, 30, 60, 120)
 CUSTOM = "custom"
-LOW, HIGH, STEP = 15, 600, 5
+LOW, HIGH = 1, 1000
+
+
+def next_step(seconds: int, up: bool) -> int:
+    """按一下 − ＋ 到几秒：十秒以内一秒一档，往上越调越快。"""
+    step = next((size for below, size in ((10, 1), (60, 5), (300, 30))
+                 if seconds < below or (seconds == below and not up)), 100)
+    return (seconds // step + 1) * step if up else ((seconds - 1) // step) * step
 
 
 class StopPicker(QWidget):
@@ -43,7 +50,6 @@ class StopPicker(QWidget):
             layout.setSpacing(10)
             self.box = SpinBox(self.own)
             self.box.setRange(LOW, HIGH)
-            self.box.setSingleStep(STEP)
             self.box.setSuffix(" " + tr("秒"))
             self.box.setFixedWidth(96)
             self.box.setKeyboardTracking(False)
@@ -53,12 +59,12 @@ class StopPicker(QWidget):
             layout = QVBoxLayout(self)
             layout.setSpacing(8)
             self.less, self.more = QPushButton("−", self.own), QPushButton("+", self.own)
-            for button, step in ((self.less, -STEP), (self.more, STEP)):
+            for button, up in ((self.less, False), (self.more, True)):
                 button.setFixedSize(34, 32)
                 button.setAutoRepeat(True)
                 button.setFocusPolicy(Qt.FocusPolicy.NoFocus)
                 button.setCursor(Qt.CursorShape.PointingHandCursor)
-                button.clicked.connect(lambda _c=False, by=step: self._step(by))
+                button.clicked.connect(lambda _c=False, up=up: self._step(up))
             self.amount = QLabel(self.own)
             self.amount.setAlignment(Qt.AlignmentFlag.AlignCenter)
             self.amount.setMinimumWidth(64)
@@ -80,8 +86,8 @@ class StopPicker(QWidget):
         else:
             self._write(int(key))
 
-    def _step(self, by: int) -> None:
-        self._write(int(self.ctx.settings.dictation_autostop_s) + by)
+    def _step(self, up: bool) -> None:
+        self._write(next_step(int(self.ctx.settings.dictation_autostop_s), up))
 
     def _write(self, seconds: int) -> None:
         self._last = seconds = min(HIGH, max(LOW, int(seconds)))

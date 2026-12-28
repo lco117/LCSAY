@@ -96,6 +96,10 @@ def test_panel_and_settings_stay_in_step(ctx, control):
     assert picker.segments.buttons["custom"].isChecked() and not picker.own.isHidden()
     picker.more.click()
     assert ctx.settings.dictation_autostop_s == 50 and "50" in picker.amount.text()
+    ctx.settings.dictation_autostop_s = 2
+    ctx.settings_changed.emit("dictation_autostop_s")
+    picker.less.click()                             # 十秒以内一秒一档，最小 1
+    assert ctx.settings.dictation_autostop_s == 1 and not picker.less.isEnabled()
     ctx.settings.dictation_autostop_s = 30
     ctx.settings_changed.emit("dictation_autostop_s")
     assert picker.segments.buttons["30"].isChecked() and picker.own.isHidden()

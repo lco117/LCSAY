@@ -43,11 +43,13 @@ RESULT_LATE_S = 5.0
 
 
 def autostop_after(s: Settings) -> float:
-    """语音输入安静多久就自动停止录音（秒）。
+    """语音输入安静多久就自动停止录音（秒）。"""
+    return float(s.dictation_autostop_s)
 
-    有的识别整句说完才出字，一句最长 `caption_window_s`：等得比这还短，会在说话时停掉。
-    """
-    return max(float(s.dictation_autostop_s), s.caption_window_s + RESULT_LATE_S)
+
+def result_due(s: Settings) -> float:
+    """有的识别整句说完才出字：正说着的一句，最多这么久（秒）一定出字了。"""
+    return float(s.caption_window_s) + RESULT_LATE_S
 
 
 class MicMixin(EngineBase):
@@ -172,7 +174,11 @@ class MicMixin(EngineBase):
                 and self._caption.active):
             self._heard.restart(now)            # 说到一半才打开开关的，从打开那一刻算起
             return False
-        return self._heard.quiet_for(now) >= autostop_after(s)
+        quiet = self._heard.quiet_for(now)
+        if quiet < autostop_after(s):
+            return False
+        # 定得比一句话还短时，正说着、字还没出来的不算安静
+        return quiet >= result_due(s) or not self._caption.speaking
 
     def _autostop(self, stream) -> bool:
         with self._life_lock:

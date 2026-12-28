@@ -1028,6 +1028,11 @@ class RollingStreamASR:
         self._clear()
 
     @property
+    def speaking(self) -> bool:
+        """有一句正说着、还没定稿。"""
+        return self._voiced_ms >= MIN_VOICED_MS
+
+    @property
     def hypothesis(self) -> str:
         return self._hyp
 
