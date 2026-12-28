@@ -140,11 +140,15 @@ class BoardController(QObject):
         if item["id"] != self._active:
             self._active, self._since = item["id"], now
         self.sources.values()                       # 翻译占着聊天框时也要一直看着歌，进度才对得上
-        if not engine.board_ready(float(s.board_resume_s)):
-            self._shown = ""                        # 翻译占着聊天框
-            return
         page = board.page_at(item, now - self._since)
         text = self.preview(item, page)
+        engine.board_above = text if s.board_keep else ""
+        if not engine.board_ready(float(s.board_resume_s)):
+            self._shown = ""                        # 翻译占着聊天框
+            if (s.board_keep and now - self._sent_at >= float(s.board_refresh_s)
+                    and engine.refresh_above()):
+                self._sent_at = now
+            return
         if not text:
             self._clear()
             return
@@ -158,6 +162,8 @@ class BoardController(QObject):
     def stop(self) -> None:
         """看板关了（或要退出）：聊天框里还是看板就清掉，是翻译就别动。"""
         self._active = ""
+        if self.ctx.engine is not None:
+            self.ctx.engine.board_above = ""
         self._clear()
 
     def _clear(self) -> None:

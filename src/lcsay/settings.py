@@ -651,6 +651,7 @@ class Settings:
     board_enabled: bool = False
     boards: list = field(default_factory=list)
     board_current: str = ""
+    board_keep: bool = False              # 说话、打字时看板也留着，译文排在它下面
     board_resume_s: float = 15.0          # 说话翻译结束后多久换回看板
     board_refresh_s: float = 3.0          # 内容在变（时间、进度条）时最快多久换一次
     board_keepalive_s: float = 5.0        # 内容没变也重发的间隔，不然气泡会自己消失
@@ -1370,7 +1371,7 @@ class Settings:
         self.overlay_gap = _clamp(self.overlay_gap, 0, 400)
         self.overlay_autohide_s = _clamp(self.overlay_autohide_s, 5, 3600)
         # 下限：有的识别整句说完才出字，默认一句最长 10 秒，再短会在说话时停掉
-        self.dictation_autostop_s = _clamp(self.dictation_autostop_s, 15, 600)
+        self.dictation_autostop_s = _clamp(self.dictation_autostop_s, 1, 1000)
         self.dictation_x = _clamp(self.dictation_x, -20000, 20000)
         self.dictation_y = _clamp(self.dictation_y, -20000, 20000)
         self.overlay_history_count = _clamp(self.overlay_history_count, 1, 5)

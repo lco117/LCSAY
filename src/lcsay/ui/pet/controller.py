@@ -61,7 +61,7 @@ def chatbox_text(ctx: AppContext, item: dict) -> str:
     """这一句在 VRChat 里实际显示的那串字（和首页气泡同一个取法）。"""
     boxes = [b for b in item.get("chatbox") or [] if isinstance(b, dict) and b.get("args")]
     if boxes:                                   # 翻页时屏幕上停着的是最后一页
-        return str(boxes[-1]["args"][0])
+        return str(boxes[-1].get("said") or boxes[-1]["args"][0])      # 不带上面的看板
     src, dst = str(item.get("src") or ""), str(item.get("dst") or "")
     preview = ctx.engine.preview_messages([(dst, src)]) if ctx.engine is not None else []
     return preview[-1] if preview else dst

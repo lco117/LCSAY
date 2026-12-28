@@ -275,7 +275,10 @@ class Engine(
         self._trimmed_s = 0.0
         self._block_s = 0.0
         # chatbox「正在输入」：ASR 一出字就点亮，翻译队列排空后熄灭
-        self._typing_lit = False
+        self.board_above = ""                          # 说话时也留着的看板，现在是这几行
+        self._stacked = ""                             # 气泡里那句话上面放的看板；空 = 没放
+        self._typing_lit = self._typing_box = False     # 提示亮着；打字框里正在打
+        self._typing_at = 0.0
         self._repeat_lock = threading.Lock()      # 同一时间只重发一轮气泡
         self._edit: BubbleEdit | None = None
         self._screen = ("", 0.0)           # 气泡里上一条正式消息与发出的时刻

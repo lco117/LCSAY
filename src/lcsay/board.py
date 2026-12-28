@@ -61,6 +61,19 @@ VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
     ("VRChat / LCSAY", (("world", "世界名"), ("players", "房间人数"), ("my_lang", "我说的语言"),
                         ("to_lang", "翻译成的语言"), ("said_today", "今天说了几句"))),
 )
+
+
+def stack(above: str, said: str) -> str:
+    """看板在上、说的话在下，合成一条气泡。放不下时从看板最下面一行省起，说的话一个字不少。"""
+    said = said.strip()
+    rows = above.split("\n") if above else []
+    while rows and said:
+        whole = "\n".join([*rows, said])
+        if len(whole) <= MAX_CHARS and whole.count("\n") < MAX_LINES:
+            return whole
+        rows.pop()
+    return said
+
 KEYS = frozenset(key.partition(":")[0] for _group, items in VARIABLES for key, _name in items)
 
 _TOKEN = re.compile(r"\{([a-z_]+)(?::([^{}]*))?\}")

@@ -187,6 +187,8 @@ class BoardPage(Page):
         self.page_seconds.valueChanged.connect(self._set_page_seconds)
         form.add_row("这一页停留", self.page_seconds, stretch=False)
         self._seconds_rows = form.widgets_since(start)       # 只有一页的看板不翻页，这一项藏起来
+        form.check("board_keep", "说话、打字时看板也留着，译文排在它下面",
+                   tip="气泡最多 144 个字：放不下时先省掉看板下面几行，译文不会少。")
         form.spin("board_resume_s", "说完话后自动恢复", 3, 600, 1, unit="秒")
         form.spin("board_refresh_s", "内容变化最快几秒刷新一次", 1, 30, 0.5, unit="秒")
         form.spin("board_keepalive_s", "内容不变时几秒重发一次", 1, 30, 0.5, unit="秒")

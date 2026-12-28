@@ -2546,5 +2546,7 @@
  "看到名牌的人才建新声纹，没名字的声音不标": "Aprender voces nuevas solo si se ve su etiqueta de nombre; no marcar las voces sin nombre",
  "关着时，没见过的声音攒够几句就编成「声音 1」「声音 2」。打开后不再编号，以前攒下的没名字的声音也不拿来比；看到名牌、认出是谁，才记下这个声音并绑上名字。你自己起过名字的照常认。一直看不到名牌的人就没有名字。要同时开着「说话人识别」。": "Si está desactivado, una voz desconocida pasa a ser «Voz 1», «Voz 2» tras unas frases. Si está activado, las voces ya no se numeran y tampoco se comparan las voces sin nombre guardadas antes; una voz solo se guarda y se vincula a un nombre cuando se ha visto y reconocido su etiqueta. Las voces que hayas nombrado tú siguen funcionando. Quien nunca muestre su etiqueta no tendrá nombre. También debe estar activada «Identificación de voces».",
  "认错了会自己改：同一个声音后来多次对上另一个名字，声纹和标错的句子就改归那个人。你手动标的不会被改；手动标一句，混进别人名下的同一个声音也会一起改过来。": "Los errores se corrigen solos: si la misma voz coincide después varias veces con otro nombre, sus huellas de voz y las frases mal marcadas pasan a esa persona. Lo que marcas a mano nunca cambia; al marcar una frase, la misma voz mezclada en las huellas de otra persona también se mueve.",
+ "说话、打字时看板也留着，译文排在它下面": "Mantener el tablón al hablar o escribir, con la traducción debajo",
+ "气泡最多 144 个字：放不下时先省掉看板下面几行，译文不会少。": "Un bocadillo admite 144 caracteres como máximo. Si no cabe, primero se quitan las líneas inferiores del tablón; la traducción no se recorta.",
  "房间里只有你和另一个人时，听到的直接标成对方，不用看清名牌（「监听来源」要选只听 VRChat）。": "Cuando en la instancia solo estáis tú y otra persona, todo lo que se oye se marca como suyo, aunque no se lea su etiqueta de nombre (en «Origen» hay que elegir solo VRChat)."
 }

@@ -8,7 +8,7 @@ import time
 from collections.abc import Callable
 from typing import Any
 
-from .. import rules
+from .. import board, rules
 from ..bubble_edit import MIN_GAP_S as EDIT_MIN_GAP_S
 from ..bubble_edit import BubbleEdit
 from ..chunking import format_pair, format_pending
@@ -23,7 +23,14 @@ from ..outputs import (
 )
 from ..settings import ENGINE_LOCAL, ENGINE_VOLC
 from ._base import EngineBase
-from ._common import EDIT_JOIN_S, LIVE_KEEP_S, NOTE_IDLE_S, PARTIAL_TIMEOUT_S, log
+from ._common import (
+    EDIT_JOIN_S,
+    LIVE_KEEP_S,
+    NOTE_IDLE_S,
+    PARTIAL_TIMEOUT_S,
+    TYPING_AGAIN_S,
+    log,
+)
 
 
 class ChatboxMixin(EngineBase):
@@ -80,14 +87,15 @@ class ChatboxMixin(EngineBase):
             return HELD
         if late is not None:
             text, sources = late()
-        sent = sender.send(text)
+        said = text.strip()[:MAX_CHARS]
+        sent = sender.send(self._under_board(said))
         self._chat_busy()
         self.stats.record_osc()
         if not sent:
             return None
         if s.send_sound:
             self.chime.play()
-        self._screen = (sent, time.monotonic())
+        self._screen = (said, time.monotonic())
         # 长句翻页时整句发完才有 published；界面上的气泡要跟着每一页换
         self.emit("chatbox_page", {"text": sent, "page": page, "pages": pages,
                                    "sources": list(sources)})
@@ -95,6 +103,7 @@ class ChatboxMixin(EngineBase):
             "ts": time.time(),
             "address": CHATBOX_INPUT,
             "args": [sent, True, False],
+            "said": said,
         }
 
     def repeat_last(self) -> bool:
@@ -110,7 +119,7 @@ class ChatboxMixin(EngineBase):
                      if x.get("channel") == "mic" and x.get("chatbox")), None)
         if item is None:
             return False
-        texts = [packet["args"][0] for packet in item["chatbox"]]
+        texts = [packet.get("said") or packet["args"][0] for packet in item["chatbox"]]
         sources = (str(item.get("src") or ""),)
 
         def send(text: str, gap: float) -> object:
@@ -119,11 +128,11 @@ class ChatboxMixin(EngineBase):
             sender.wait_turn(gap)
             if self._edit is not None and self._edit.active:
                 return HELD
-            sent = sender.send(text)
+            sent = sender.send(self._under_board(text))
             self._chat_busy()
             if sent:
                 self.stats.record_osc()
-                self._screen = (sent, time.monotonic())
+                self._screen = (text, time.monotonic())
                 self.emit("chatbox_page", {"text": sent, "page": texts.index(text) + 1,
                                            "pages": len(texts), "sources": list(sources)})
             return sent
@@ -235,7 +244,7 @@ class ChatboxMixin(EngineBase):
         text = live_text(pair, above, ellipsis=False)
         if above and not text.startswith(above) and age < float(s.min_interval_s):
             return                          # 放不下上一条译文时，先让它停够时间再盖掉
-        shown = text[:MAX_CHARS]
+        text = shown = self._under_board(text[:MAX_CHARS])
         # 首页气泡放的就是发给 VRChat 的这一串字，一个字符都不差（不发气泡时就是「本来会发」的）
         if not self._speech_out(s):
             self.emit("chatbox_live", {"text": shown})
@@ -287,6 +296,28 @@ class ChatboxMixin(EngineBase):
         self.emit("chatbox_live", {"text": text})   # 首页气泡跟着换
         return True
 
+    def _under_board(self, said: str) -> str:
+        """要发的这句话上面放上看板（没开「看板留着」时原样）。"""
+        whole = board.stack(self.board_above, said) if self.board_above else said
+        self._stacked = self.board_above if whole != said else ""
+        return whole
+
+    def refresh_above(self) -> bool:
+        """气泡里还是刚才那句话：只把它上面的看板换成现在的内容（时间、歌名在变）。"""
+        s = self.settings()
+        said, _at = self._screen
+        if (not said or self._partial_src or self._stacked == self.board_above
+                or not self._stacked or not self._speech_out(s) or self._incr.unsent()
+                or (self._edit is not None and self._edit.active)):
+            return False
+        before = self._stacked
+        text = self._under_board(said)
+        if not self._sender(s).board(text):
+            self._stacked = before
+            return False
+        self.emit("chatbox_live", {"text": text})
+        return True
+
     def show_note(self, text: str) -> bool:
         """插件要放进气泡的字。翻译、打字或修正正占着气泡时返回 False，由调用方过会儿再试。"""
         if self._typing_lit or not self.board_ready(NOTE_IDLE_S) or not self._put_board(text):
@@ -316,7 +347,7 @@ class ChatboxMixin(EngineBase):
                 self._chat_busy()
                 sender.wait_turn(EDIT_MIN_GAP_S)
                 if content.strip():
-                    sender.refresh(content)
+                    sender.refresh(self._under_board(content))
                 else:
                     sender.clear()
 
@@ -338,28 +369,34 @@ class ChatboxMixin(EngineBase):
         if self._edit is not None:
             self._edit.finish(text)
 
-    def _typing(self, active: bool) -> None:
+    def _typing(self, active: bool, again: bool = False) -> None:
         """点亮/熄灭 chatbox 的「正在输入」提示。
 
         提前点亮（ASR 一出字就发）能让玩家先看到一个提示气泡，而不是盯着空白等
         翻译回来。两个开关：osc_enabled（总闸）+ typing_indicator（独立开关）。
-        同一个状态重复发是幂等的，但这里还是记了 _typing_lit，避免每句都发一包。
+        同一个状态重复发是幂等的，但这里还是记了 _typing_lit，避免每句都发一包；
+        `again`：亮着的再发一遍，免得过一会儿自己灭了。
         """
+        if not active and self._typing_box:     # 说的那句翻完了，可打字框里还在打
+            return
         s = self.settings()
         on = self._speech_out(s) and bool(getattr(s, "typing_indicator", True))
         if not on and (active or not self._typing_lit):     # 亮着的那盏关掉开关后也要灭
             return
-        if bool(active) == self._typing_lit:
+        now = time.monotonic()
+        if bool(active) == self._typing_lit and not (
+                again and active and now - self._typing_at >= TYPING_AGAIN_S):
             return
         try:
             self._sender(s).typing(bool(active))
-            self._typing_lit = bool(active)
+            self._typing_lit, self._typing_at = bool(active), now
         except Exception as exc:                # 提示发不出去不能连累主链路  # noqa: BLE001
             log.debug("typing 指示发送失败：%s", exc)
 
     def set_typing(self, active: bool) -> None:
-        """打字框里有没有字：让对方看到「正在输入」。"""
-        self._typing(active)
+        """是不是正在打字：让对方看到「正在输入」。打字期间界面每隔一会儿就叫一次。"""
+        self._typing_box = bool(active)
+        self._typing(active, again=True)
 
     def _sender(self, s) -> ChatboxSender:
         key = (s.osc_host, int(s.osc_port))

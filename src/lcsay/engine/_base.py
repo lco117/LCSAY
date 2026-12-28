@@ -147,7 +147,11 @@ class EngineBase:
     _voiced_upto: int
     _trimmed_s: float
     _block_s: float
+    board_above: str
+    _stacked: str
     _typing_lit: bool
+    _typing_box: bool
+    _typing_at: float
     _repeat_lock: threading.Lock
     _edit: BubbleEdit | None
     _screen: tuple[str, float]
@@ -173,7 +177,7 @@ class EngineBase:
 
         def finish_partial(self, channel: str) -> None: ...
 
-        def _typing(self, active: bool) -> None: ...
+        def _typing(self, active: bool, again: bool = False) -> None: ...
 
         def get_translator(self, settings=None, purpose: str=''): ...
 

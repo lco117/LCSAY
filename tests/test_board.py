@@ -99,6 +99,34 @@ def test_board_send_keeps_clear_of_other_messages(monkeypatch):
     assert sender.board("看板") and sent[-1][1] == ["看板", True, False]
 
 
+def test_what_i_say_goes_under_the_board():
+    assert board.stack("12:30\n猫咖", "Hello (你好)") == "12:30\n猫咖\nHello (你好)"
+    long = "字" * 138
+    assert board.stack("12:30\n猫咖", long) == "12:30\n" + long      # 放不下：先省看板下面的
+    assert board.stack("12:30\n猫咖", "字" * 144) == "字" * 144
+    assert board.stack("", "Hello") == "Hello" and board.stack("12:30", " ") == ""
+    assert board.stack("\n".join("123456789"), "x").count("\n") == board.MAX_LINES - 1
+
+
+def test_the_board_above_my_words_keeps_up_with_the_clock(monkeypatch, tmp_path):
+    from lcsay.engine import Engine
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    s = Settings(osc_enabled=True)
+    engine = Engine(lambda: s)
+    sent: list[str] = []
+    sender = type("S", (), {"board": lambda _s, text: sent.append(text) or True})()
+    monkeypatch.setattr(engine, "_sender", lambda _s: sender)
+    engine.board_above = "12:30"
+    assert engine._under_board("Hello") == "12:30\nHello"
+    engine._screen = ("Hello", 1.0)
+    assert not engine.refresh_above()                        # 看板没变，不用重发
+    engine.board_above = "12:31"
+    assert engine.refresh_above() and sent == ["12:31\nHello"]
+    engine.board_above = ""                                   # 关掉了：以后的话单独发
+    assert engine._under_board("Bye") == "Bye"
+
+
 class FakeEngine:
     def __init__(self):
         self.ready, self.shown, self.cleared = True, [], 0

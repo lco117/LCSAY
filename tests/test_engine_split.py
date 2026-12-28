@@ -869,6 +869,11 @@ def test_typing_indicator(chat):
     chat.set_typing(True)
     chat.set_typing(True)
     assert chat.sender.log.count(("typing", True)) == 1
+    chat._typing_at -= 5
+    chat.set_typing(True)                                   # 还在打：过一会儿再报一次
+    assert chat.sender.log.count(("typing", True)) == 2
+    chat._typing(False)                                     # 说的那句翻完了，打字框里还没打完
+    assert chat._typing_lit and ("typing", False) not in chat.sender.log
     chat.sender.typing = boom
     chat.set_typing(False)
     chat._typing_lit = False
