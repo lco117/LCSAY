@@ -198,6 +198,9 @@ def test_ocr_once(eng, ocr, monkeypatch):
     ocr.result = SimpleNamespace(text=" a ", blocks=[(block, "a"), (block, " ")])
     out = eng.ocr_once(frame=np.zeros((2, 2)))
     assert out["text"] == "a" and out["blocks"] == [{"text": "a", "x": 1, "y": 2, "w": 3, "h": 4}]
+    block.quad = ((1, 2), (4, 3), (3, 6), (0, 5))
+    assert eng.ocr_once(frame=np.zeros((2, 2)))["blocks"][0]["quad"] == [[1, 2], [4, 3], [3, 6],
+                                                                       [0, 5]]
     monkeypatch.setattr("lcsay.screen.grab", lambda _r: None)
     assert "没有拿到" in eng.ocr_once(region=[0, 0, 1, 1])["error"]
     monkeypatch.setattr("lcsay.screen.grab", boom)

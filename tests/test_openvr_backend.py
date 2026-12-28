@@ -299,6 +299,19 @@ def test_poses_and_hand_matrices(backend, state):
     assert found["left"] is None and found["right"][0][3] == 1.0
 
 
+def test_head_of_the_shown_frame(backend, monkeypatch):
+    matrix = [[1.0, 0.0, 0.0, 9.0], [0.0, 1.0, 0.0, 0.0], [0.0, 0.0, 1.0, 0.0]]
+    pose = SimpleNamespace(bPoseIsValid=True, mDeviceToAbsoluteTracking=matrix)
+    compositor = SimpleNamespace(getTrackingSpace=lambda: 1,
+                                 getLastPoseForTrackedDeviceIndex=lambda _i: (pose, pose))
+    monkeypatch.setattr(backend.vr, "VRCompositor", lambda: compositor)
+    assert backend.frame_head() == matrix
+    compositor.getTrackingSpace = lambda: 0              # 游戏用坐姿坐标系：对不上，用此刻的
+    assert backend.frame_head()[0][3] == 0.5
+    del compositor.getTrackingSpace
+    assert backend.frame_head()[0][3] == 0.5
+
+
 def test_aim_uses_tip_pose_then_falls_back(backend, state):
     assert backend.aim_matrices()["left"][0][3] == 7.0
     state.input.tip = RuntimeError("no binding")

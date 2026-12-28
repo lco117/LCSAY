@@ -114,7 +114,8 @@ class ScreenTextMixin(EngineBase):
         `frame` 是框选时定格下来的像素；给了就认它，不给才按 `region` 现抓。
 
         返回 {"ok": True, "text", "ms", "lines", "blocks"} 或 {"ok": False, "error"}；
-        `blocks` 是拼好的每一段和它在 `frame` 里的外框 {text, x, y, w, h}。
+        `blocks` 是拼好的每一段和它在 `frame` 里的外框 {text, x, y, w, h}；
+        斜着的文字另带 `quad`：四个角（左上、右上、右下、左下）。
         """
         loaded = self.load_ocr_models()
         if not loaded.get("ok"):
@@ -141,8 +142,15 @@ class ScreenTextMixin(EngineBase):
         self._ocr_ms = (time.time() - began) * 1000.0
         self._ocr_phase = "idle"
         text = (result.text or "").strip()
-        blocks = [{"text": t, "x": b.left, "y": b.top, "w": b.width, "h": b.height}
-                  for b, t in getattr(result, "blocks", None) or [] if t.strip()]
+        blocks: list[dict] = []
+        for b, t in getattr(result, "blocks", None) or []:
+            if not t.strip():
+                continue
+            item = {"text": t, "x": b.left, "y": b.top, "w": b.width, "h": b.height}
+            quad = getattr(b, "quad", None)
+            if quad:
+                item["quad"] = [list(point) for point in quad]
+            blocks.append(item)
         return {"ok": True, "text": text, "ms": round(self._ocr_ms),
                 "lines": len(text.splitlines()), "blocks": blocks}
 

@@ -177,6 +177,25 @@ class OpenVrBackend:
             hands[hand] = None if found is None else tuple(row[3] for row in found)
         return matrix(openvr.k_unTrackedDeviceIndex_Hmd), hands
 
+    def frame_head(self) -> list[list[float]] | None:
+        """眼前这帧画面是按头在哪、朝哪画的。
+
+        `poses()` 是「此刻」，转头时和画面差着几十毫秒，译文会贴歪。游戏用的不是站立
+        坐标系、或取不到时，退回 `poses()`。
+        """
+        openvr = self.vr
+        try:
+            compositor = openvr.VRCompositor()
+            if compositor.getTrackingSpace() == openvr.TrackingUniverseStanding:
+                pose, _game = compositor.getLastPoseForTrackedDeviceIndex(
+                    openvr.k_unTrackedDeviceIndex_Hmd)
+                if pose.bPoseIsValid:
+                    m = pose.mDeviceToAbsoluteTracking
+                    return [[float(m[r][c]) for c in range(4)] for r in range(3)]
+        except Exception as exc:                # noqa: BLE001
+            log.debug("取不到画面那一刻的头部位置：%s", exc)
+        return self.poses()[0]
+
     def hand_matrices(self) -> dict[str, list[list[float]] | None]:
         """{手: 3x4 矩阵}（站立坐标系）；手柄的 -z 是它指着的方向。"""
         openvr = self.vr
