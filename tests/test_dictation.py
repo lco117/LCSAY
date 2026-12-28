@@ -143,6 +143,36 @@ def test_a_new_recording_starts_from_scratch(desk, dictation):
     assert wait_for(lambda: desk.pasted == ["今天天气", "今天天气不错"])
 
 
+@pytest.mark.parametrize(("ahead", "first", "again", "second", "whole"), [
+    ("先去吃饭。然后", "先去吃饭。", "然后", "然后看电影。", "先去吃饭。然后看电影。"),
+    ("Let us eat. Then we", "Let us eat.", "Then we", "Then we go.", "Let us eat. Then we go. "),
+])
+def test_a_long_sentence_cut_in_two_is_not_pasted_twice(desk, dictation, ahead, first, again,
+                                                        second, whole):
+    """说得太长从中间切开时，后半截开头的几个字已经贴出去了。"""
+    dictation.follow(ahead + " ")
+    assert wait_for(lambda: desk.pasted == [ahead])
+    dictation.follow(first)
+    dictation.put(first, True)
+    dictation.follow(again + " ")
+    desk.front = 2                                              # 切走了：两截当一句，等切回来再贴
+    dictation.put(second)
+    time.sleep(0.6)
+    assert desk.pasted == [ahead]
+    desk.front = 1
+    assert wait_for(lambda: "".join(desk.pasted) == whole)
+    dictation.put("好。")
+    assert wait_for(lambda: "".join(desk.pasted) == whole + "好。")
+
+
+def test_a_cut_before_anything_ahead_was_pasted_goes_on_as_usual(desk, dictation):
+    dictation.follow("先去")
+    dictation.put("先去吃饭。", True)
+    dictation.follow("然后")
+    dictation.put("然后看电影。")
+    assert wait_for(lambda: "".join(desk.pasted) == "先去吃饭。然后看电影。")
+
+
 def test_sentences_are_pasted_in_order(desk, dictation):
     for text in ("第一句。", "Second one.", "", "第三句。"):
         dictation.put(text)
@@ -313,7 +343,8 @@ def engine(monkeypatch, tmp_path):
     made = Engine(lambda: settings)
     made.cfg = settings
     said: list[str] = []
-    monkeypatch.setattr(made._dictation, "put", said.append)
+    monkeypatch.setattr(made._dictation, "put",
+                        lambda text, more=False: said.append(text + "+" * more))
     monkeypatch.setattr(made._dictation, "follow", lambda text: said.append(f"{text}…"))
     monkeypatch.setattr(made._incr, "feed", lambda *_a, **_kw: None)
     made.said = said
@@ -341,6 +372,15 @@ def test_the_microphone_pastes_while_i_am_still_talking(engine):
     engine.asr, engine.cfg.dictation_paste = None, False
     engine._caption._on_partial("关了", "")
     assert engine.said[2:] == ["然后，去吃火锅。"]
+
+
+def test_a_cut_sentence_is_marked_for_pasting(engine):
+    engine._caption._rolling = SimpleNamespace(final_cut=True)
+    engine._caption._on_final("先去吃饭。")
+    engine._caption._rolling = SimpleNamespace(final_cut=False)
+    engine._caption._on_final("然后看电影。")
+    engine._caption._rolling = None
+    assert engine.said == ["先去吃饭。+", "然后看电影。"]
 
 
 def test_the_other_auto_paste_pauses(engine, monkeypatch):

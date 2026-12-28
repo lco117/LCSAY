@@ -237,9 +237,11 @@ class RollingConfig:
     hold_from_ms: float = 0.0
     #: 预览里认出来过的一句话在定稿里整个没了时，切开重新识别把它找回来（扬声器通道）
     rescue_lost: bool = False
-    #: 一句攒到这么多秒还没断（扬声器通道，0 = 不管）：里面已经说完的句子在句号处切出去；
-    #: 停顿时只要停在句号上就定稿，不再听语气。几个人轮流接话时语气总像没说完，会越攒越长
+    #: 一句攒到这么多秒还没断（0 = 不管）：里面已经说完的句子在句号处切出去
     long_s: float = 0.0
+    #: 同时，停顿时只要停在句号上就定稿，不再听语气。几个人轮流接话时语气总像没说完，会越攒越长；
+    #: 只有我一个人说话时（麦克风）照旧听：停下来想词，识别也会先补一个句号
+    trust_stop: bool = True
 
 
 class RollingStreamASR:
@@ -264,6 +266,7 @@ class RollingStreamASR:
         self.fed = 0                            # 一共喂进来多少采样点（含来不及处理丢掉的）
         self._after = 0                         # 窗口之后还有多少采样点（切给后半句的、裁掉的静音）
         self.final_more = False                 # 后面还有同时说话的另一个人的一句
+        self.final_cut = False                  # 这一句是从中间切出来的，后半截还在窗口里接着认
         self.splits = 0                         # 分开识别成功的次数
         self._holding = False     # 这次停顿它说还没说完
         self._asked = False       # 这次停顿已经问过了
@@ -689,7 +692,7 @@ class RollingStreamASR:
 
     def _at_full_stop(self) -> bool:
         """说得够久了，这次停顿又正好停在句号上。"""
-        if not self._is_long():
+        if not self.cfg.trust_stop or not self._is_long():
             return False
         if self._unheard:                       # 最后几个字还没认：先认全
             self._decode_now(final=True)
@@ -900,14 +903,14 @@ class RollingStreamASR:
         return self._cut_after(audio, text, stops)
 
     def _find_valley(self) -> int:
-        """窗口里最靠后的一段人声停顿的中点（采样位置）；没有 VAD 或找不到返回 0。
+        """窗口里最靠后的一段人声停顿的中点（采样位置）；找不到返回 0。没有 VAD 时看音量。
 
         一句话说太长被迫切开时，切在句子中间会让两半各翻各的、译文莫名其妙；
         能切在两个人 / 两句话之间的缝里就不会。停顿的两侧都得留够音频，
         否则一半只剩半个字，反而更碎。
         """
         if self._vad is None or not self._probs:
-            return 0
+            return self._quiet_spot()
         block_ms = BLOCK_SAMPLES * 1000.0 / SAMPLE_RATE
         need = max(1, int(self.cfg.valley_ms / block_ms))
         min_side = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
@@ -930,6 +933,18 @@ class RollingStreamASR:
                 close()
         close()
         return best
+
+    def _quiet_spot(self) -> int:
+        """窗口后半段里声音最轻的地方（采样位置），多半在两个字之间；从头到尾一样响时返回 0。"""
+        audio = self._audio()
+        floor = int(self.cfg.min_decode_ms * SAMPLE_RATE / 1000)
+        late = [p for p in quiet_points(audio, floor, audio.size) if 2 * p >= audio.size]
+
+        def loudness(point: int) -> float:
+            around = audio[max(0, point - 2 * BLOCK_SAMPLES):point + 3 * BLOCK_SAMPLES]
+            return float(np.mean(around.astype(np.float64) ** 2))
+
+        return min(late, key=loudness, default=0)
 
     def _split_at(self, cut: int, text: str | None = None, rest: str | None = None) -> None:
         """在 cut 处把窗口拆成两句：前半定稿，后半留着当下一句的开头。
@@ -961,7 +976,11 @@ class RollingStreamASR:
             self._show(text)
         elif text is not None:              # 前半段没有字：手里那些字是后半段的，别提前发出去
             self._hyp = self._prev = ""
-        self._finalize()                    # 内部 _clear 会把窗口清空
+        self.final_cut = True
+        try:
+            self._finalize()                # 内部 _clear 会把窗口清空
+        finally:
+            self.final_cut = False
         self._ring, self._ring_samples = [tail], tail.size
         self._probs = tail_probs
         self._voiced_ms = voiced_ms

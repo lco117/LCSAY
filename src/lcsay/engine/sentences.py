@@ -146,11 +146,13 @@ class SentenceMixin(EngineBase):
             self._dictation.follow(stable)
 
     def feed_sentence(self, sentence: str, stt_ms: float | None = None,
-                      channel: str = "mic", meta: dict | None = None) -> None:
+                      channel: str = "mic", meta: dict | None = None,
+                      more: bool = False) -> None:
         """一句原文进翻译队列（字幕定稿与整段兜底都走这里）。
 
         stt_ms 会跟着这句一路走到发布回调，界面上作为「STT」列显示。
         meta 是额外要跟着这句走到出口的字段（例如图像识别的本次令牌 token）。
+        more：说得太长从中间切开的前半截，后半截马上接着来。
         """
         sentence = (sentence or "").strip()
         if not sentence:
@@ -161,7 +163,7 @@ class SentenceMixin(EngineBase):
             self._typing(True)
             if not (meta or {}).get("typed"):
                 if self.settings().dictation_paste:
-                    self._dictation.put(sentence)
+                    self._dictation.put(sentence, more)
                 else:
                     self._dictation.forget()    # 说到一半关掉的：贴了半句也不用再接着贴
         else:

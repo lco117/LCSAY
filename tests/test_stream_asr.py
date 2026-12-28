@@ -664,9 +664,10 @@ def _speech(first, second):
     return hear
 
 
-def _long(hear, *spans, long_s=3.0, max_window_s=30.0, judge=None):
+def _long(hear, *spans, long_s=3.0, max_window_s=30.0, judge=None, trust_stop=True):
     rolling = RollingStreamASR(HeardAsr(hear), RollingConfig(
-        live=False, step_ms=100, min_decode_ms=100, max_window_s=max_window_s, long_s=long_s))
+        live=False, step_ms=100, min_decode_ms=100, max_window_s=max_window_s, long_s=long_s,
+        trust_stop=trust_stop))
     rolling.turn_end = judge
     finals: list[tuple[str, int]] = []
     rolling.on_final = lambda text: finals.append((text, rolling.final_audio.size // BLOCK))
@@ -685,7 +686,7 @@ def test_a_long_run_is_cut_where_a_sentence_ended():
 
 def test_a_run_that_is_not_long_or_whose_stop_is_unsure_is_left_alone():
     spans = (75, 0.05), (6, 0.008), (40, 0.08)
-    assert _long(_speech(FIRST, SECOND), *spans, long_s=0.0)[0] == []       # 麦克风：不管
+    assert _long(_speech(FIRST, SECOND), *spans, long_s=0.0)[0] == []       # 关着：不管
     assert _long(_speech(FIRST, SECOND), *spans, long_s=20.0)[0] == []
 
     def unsure(pcm):                                    # 单独认前半段时是另外的话：切不准
@@ -719,6 +720,37 @@ def test_a_long_run_that_pauses_at_a_full_stop_does_not_wait_for_the_tone():
     for hear, spans in ((_speech(FIRST[:-1], ""), (110, 0.05)), (long, (80, 0.05))):
         finals, rolling = _long(hear, spans, (12, 0.0), judge=unfinished)
         assert finals == [] and rolling.holds == 1
+
+
+def test_the_microphone_still_listens_to_the_tone_at_a_full_stop():
+    """停下来想词时识别也会补一个句号：只有我一个人在说，照旧听语气。"""
+    asked = []
+
+    def unfinished(pcm):
+        asked.append(pcm.size)
+        return 0.1
+
+    finals, rolling = _long(_speech(FIRST, ""), (110, 0.05), (12, 0.0), judge=unfinished,
+                            trust_stop=False)
+    assert finals == [] and len(asked) == 1 and rolling.holds == 1
+
+
+def test_only_the_first_half_of_a_cut_sentence_is_marked():
+    rolling = RollingStreamASR(HeardAsr(_speech(FIRST, SECOND)), RollingConfig(
+        live=False, step_ms=100, min_decode_ms=100, max_window_s=30.0, long_s=3.0))
+    seen: list[tuple[str, bool]] = []
+    rolling.on_final = lambda text: seen.append((text, rolling.final_cut))
+    _talk(rolling, (75, 0.05), (6, 0.008), (75, 0.08), (12, 0.0))
+    assert seen == [(FIRST, True), (SECOND, False)]
+
+
+def test_without_a_vad_a_full_window_is_cut_at_the_quietest_spot():
+    """没有句号也没有逗号：切在后半段声音最轻的地方，后半截留着接着认，不劈开一个词。"""
+    first, second = FIRST[:-1], SECOND
+    finals, rolling = _long(_speech(first, second), (75, 0.05), (6, 0.008), (60, 0.08),
+                            max_window_s=4.0)
+    assert finals[0][0] == first and 75 <= finals[0][1] <= 81
+    assert rolling.valley_cuts == 1 and second.startswith(rolling.hypothesis)
 
 
 def test_a_backlog_is_still_split_at_the_time_limit():

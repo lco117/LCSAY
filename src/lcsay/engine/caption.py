@@ -29,6 +29,7 @@ class CaptionService:
     `caption_min_silence_ms`（默认 500 ms）—— 达标那一轮先补一次解码再 finalize，
     否则发出去的是上一个 step 的旧假设（残句）。开着「听语气判断说完了没有」时，
     达标后再听一下语气，像是还没说完就接着等，最多等到 `caption_turn_wait_s`。
+    一直不停的，说过 `caption_window_s` 的一半后，前面已经说完整的句子先在句号处切出去。
     """
 
     def __init__(self, engine: Engine) -> None:
@@ -52,6 +53,8 @@ class CaptionService:
             return {"ok": False, "reason": "识别引擎未加载"}
         config = rolling_config(s, str(self._engine.asr_info.get("backend") or ""))
         config.hold_ms, config.hold_from_ms = s.caption_turn_wait_s * 1000.0, TURN_FROM_MS
+        # 一口气说很长时在句号处断开，没有句号找逗号，再没有找声音最轻的地方，别把一个词劈成两半
+        config.long_s, config.trust_stop = config.max_window_s / 2, False
         step = config.step_ms
         with self._lock:
             if self._rolling is not None:
@@ -107,9 +110,10 @@ class CaptionService:
         if text and self.deliver:
             rolling = self._rolling
             stt_ms = float(getattr(rolling, "last_infer_ms", 0.0) or 0.0)
-            self._engine.feed_sentence(text, stt_ms or None,
-                                       **self._engine._record("mic", text, audio,
-                                                              said_ago(rolling)))
+            extra = self._engine._record("mic", text, audio, said_ago(rolling))
+            if getattr(rolling, "final_cut", False):
+                extra["more"] = True
+            self._engine.feed_sentence(text, stt_ms or None, **extra)
 
     def feed(self, pcm: np.ndarray) -> None:
         rolling = self._rolling
@@ -127,6 +131,9 @@ class CaptionService:
             log.info("实时字幕结束：%d 轮重识别，跳过 %d 轮，停顿省掉 %d 轮，窗口强切 %d 次，"
                      "识别累计 %.1f s", rolling.passes, rolling.skipped, rolling.idle_skips,
                      rolling.forced_final, rolling.infer_total)
+            if getattr(rolling, "stop_cuts", 0) or getattr(rolling, "valley_cuts", 0):
+                log.info("说得太长：在标点处切开 %d 次，在声音最轻处切开 %d 次",
+                         rolling.stop_cuts, rolling.valley_cuts)
             if getattr(rolling, "turn_end", None) is not None:
                 log.info("断句模型：%d 次停顿判为还没说完", rolling.holds)
         with self._lock:

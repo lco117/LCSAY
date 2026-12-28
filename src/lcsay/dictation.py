@@ -113,6 +113,7 @@ class Dictation:
         self._thread: threading.Thread | None = None
         self._lock = threading.Lock()
         self._done = ""                         # 这一句里已经贴出去的
+        self._before = ""                       # 从中间切开的一长句：前半截（字都已经贴出去了）
         self._turn = 0
         self._pasted_at = float("-inf")
         # 下面三个只在粘贴线程里用：说到一半的那句贴进了哪个窗口（0 = 没有）、是第几句、在不在等
@@ -132,20 +133,29 @@ class Dictation:
             turn = self._turn
         self._send(_Piece(turn, part, ""))
 
-    def put(self, text: str) -> None:
-        """一句说完了：把还没贴的补上。"""
+    def put(self, text: str, more: bool = False) -> None:
+        """一句说完了：把还没贴的补上。
+
+        `more`：说得太长从中间切开的，这是前半截。切之前可能连后半截开头的几个字也贴出去了，
+        记着那几个字，后半截从它们后面接着贴，不再贴一遍；两截当一句，还贴进同一个窗口。
+        """
         text = spaced(text)
         with self._lock:
+            ahead = rest_after(text.strip(), self._done).strip() if more and text else ""
+            if _WORD.search(ahead):
+                self._done, self._before = ahead, self._before + text
+                return
             done, self._done = self._done, ""
+            whole, self._before = self._before + text, ""
             turn = self._turn
             self._turn += 1
         if text:
-            self._send(_Piece(turn, rest_after(done, text), text))
+            self._send(_Piece(turn, rest_after(done, text), whole))
 
     def forget(self) -> None:
         """重新开始录音：上一句贴到哪儿不用再记着。"""
         with self._lock:
-            self._done = ""
+            self._done = self._before = ""
             self._turn += 1
 
     def _send(self, piece: _Piece) -> None:
