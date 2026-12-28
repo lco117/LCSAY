@@ -26,6 +26,7 @@ class OfflineMixin(EngineBase):
         sentences = ([text] if text else []) if raw else split_for_translation(text)
         if not sentences:
             return {"ok": False, "sentences": 0}
+        self._typing_box = False                # 打完了：「正在输入」亮到这句发出去为止
         self._ensure_channel_queue()
         extra = self._record("mic", text, None)
         meta = dict(extra.get("meta") or {}, typed=True, **({"raw": True} if raw else {}))

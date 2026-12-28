@@ -18,6 +18,7 @@ PHASE_FINALIZING = "finalizing"
 PHASE_ERROR = "error"
 
 EDIT_JOIN_S = 5.0                 # 上一次修正收尾最多等这么久
+TYPING_AGAIN_S = 1.5              # 一直在打字时，「正在输入」最快隔这么久再报一次
 NOTE_IDLE_S = 5.0                 # 气泡这么久没人用，才轮到插件写字
 LIVE_KEEP_S = 20.0                # 流式识别时，这么新的上一条译文留在气泡上面
 PARTIAL_TIMEOUT_S = 5.0           # 半句译文过时得快，别让它挂太久

@@ -7,8 +7,8 @@ from __future__ import annotations
 
 import logging
 
-from PySide6.QtCore import QEvent, QSize, Qt, Signal
-from PySide6.QtGui import QFocusEvent, QHideEvent, QKeyEvent
+from PySide6.QtCore import QEvent, QSize, Qt, QTimer, Signal
+from PySide6.QtGui import QFocusEvent, QHideEvent, QInputMethodEvent, QKeyEvent
 from PySide6.QtWidgets import QLineEdit, QSizePolicy, QToolButton, QWidget
 
 from ... import phrases
@@ -22,6 +22,7 @@ log = logging.getLogger("ui.type")
 
 KEEP = 30                    # 记住最近打过的多少句（只在内存里）
 MAX_CHARS = 500
+TYPING_MS = 2000             # 打字期间「正在输入」每隔这么久再报一次
 
 
 class TypeLine(QLineEdit):
@@ -42,6 +43,10 @@ class TypeLine(QLineEdit):
         self._token: suggest.Token | None = None
         self._found: list[str] = []
         self._refused = -1                     # 按 Esc 关掉的是哪个位置的触发符
+        self._composing = False                # 输入法里正拼着字，还没上屏
+        self._typing = QTimer(self)
+        self._typing.setInterval(TYPING_MS)
+        self._typing.timeout.connect(self._show_typing)
         self.setToolTip(tr("@ 挑房间里的人名 · / 挑常用语 · ↑↓ 翻之前打过的"))
         self._show_mode(ctx.type_raw)
         ctx.type_raw_changed.connect(self._show_mode)
@@ -156,14 +161,31 @@ class TypeLine(QLineEdit):
     def _on_edited(self, text: str) -> None:
         self._at = 0
         self._look()
-        engine = self.ctx.engine
-        if engine is not None:
-            engine.set_typing(bool(text.strip()))     # 对方看得到「正在输入」
+        self._show_typing()
+
+    def inputMethodEvent(self, event: QInputMethodEvent) -> None:
+        # 用输入法打中文、日文时，字上屏之前 textEdited 不会来
+        self._composing = bool(event.preeditString())
+        super().inputMethodEvent(event)
+        self._show_typing()
+
+    def _show_typing(self) -> None:
+        """框里有字、或者正拼着字：对方看得到「正在输入」。"""
+        on = self._composing or bool(self.text().strip())
+        if on != self._typing.isActive():
+            (self._typing.start if on else self._typing.stop)()
+        elif not on:
+            return
+        if self.ctx.engine is not None:
+            self.ctx.engine.set_typing(on)
 
     def _stop_typing(self) -> None:
         """字还留在框里、人走开了：「正在输入」得灭。"""
-        if self.text().strip() and self.ctx.engine is not None:
-            self.ctx.engine.set_typing(False)
+        self._composing = False
+        if self._typing.isActive():
+            self._typing.stop()
+            if self.ctx.engine is not None:
+                self.ctx.engine.set_typing(False)
 
     def focusOutEvent(self, event: QFocusEvent) -> None:
         self._close_list()
@@ -187,6 +209,7 @@ class TypeLine(QLineEdit):
             history.append(text)
             del history[:-KEEP]
         self._at = 0
+        self._typing.stop()                    # 提示留着，这句发出去才灭
         self.clear()
         self.sent.emit(text)
         return True

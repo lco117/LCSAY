@@ -276,6 +276,25 @@ def test_typing_indicator_goes_out_when_the_box_is_hidden(qtbot, tmp_path, monke
     assert typing[-1] is False and line.text() == "half"
 
 
+def test_typing_indicator_starts_while_the_input_method_is_composing(qtbot, tmp_path, monkeypatch):
+    pytest.importorskip("PySide6")
+    from PySide6.QtGui import QInputMethodEvent
+
+    from lcsay.ui.context import AppContext
+    from lcsay.ui.widgets.type_box import TypeLine
+
+    monkeypatch.setenv("LCSAY_HOME", str(tmp_path))
+    ctx = AppContext(Settings())
+    typing: list[bool] = []
+    ctx.engine = type("E", (), {"set_typing": lambda self, on: typing.append(on)})()
+    line = TypeLine(ctx)
+    qtbot.addWidget(line)
+    line.inputMethodEvent(QInputMethodEvent("wan shang hao", []))       # 拼音，还没上屏
+    assert typing[-1] is True and line.text() == "" and line._typing.isActive()
+    line.inputMethodEvent(QInputMethodEvent("", []))                    # 取消了
+    assert typing[-1] is False and not line._typing.isActive()
+
+
 def test_alt_number_sends_a_phrase_while_typing(qtbot, tmp_path, monkeypatch):
     pytest.importorskip("PySide6")
     from PySide6.QtCore import Qt
