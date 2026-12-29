@@ -43,6 +43,9 @@ class OverlayHost(QWidget):
         self._queue: list[Callable[[], None]] = []
         self._incoming: Callable[[], None] | None = None   # when_free 正在弹的那张
         self._requeue: Callable[[], None] | None = None    # 当前这张被顶掉时怎么重弹
+        #: 摆卡片的那个函数。它多半是某个普通对象的方法，按钮连的也是那个对象：Qt 不留着它，
+        #: 这里也不留的话，它一被回收，按钮还在、点了却没有反应
+        self._build: Callable[[QFrame, QVBoxLayout], None] | None = None
         parent.installEventFilter(self)
 
     # ---------- 显示 / 关闭 ----------
@@ -96,7 +99,7 @@ class OverlayHost(QWidget):
         column.setContentsMargins(26, 22, 26, 20)
         column.setSpacing(10)
         build(card, column)
-        self._card = card
+        self._card, self._build = card, build
         self._requeue, self._incoming = self._incoming, None
         self._dim = dim
         self._on_escape, self._on_enter, self._on_close = escape, enter, on_close
@@ -121,7 +124,7 @@ class OverlayHost(QWidget):
 
     def _discard(self) -> None:
         card, self._card = self._card, None
-        self._requeue = None
+        self._requeue = self._build = None
         self._on_escape = self._on_enter = self._on_close = None
         if card is not None:
             card.hide()

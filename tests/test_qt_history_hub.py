@@ -405,6 +405,26 @@ def test_save_as_web_page(env, monkeypatch):
     assert "还没有内容" in env.flashed[-1]
 
 
+def test_buttons_still_work_when_nobody_keeps_the_card(qtbot, env, monkeypatch):
+    """菜单里点出来的卡片没有别人留着它：按钮点了要有反应。"""
+    import gc
+
+    from PySide6.QtWidgets import QPushButton, QWidget
+
+    from lcsay.ui.dialogs.host import OverlayHost
+
+    window = QWidget()
+    qtbot.addWidget(window)
+    env.ctx.host = OverlayHost(window)
+    asked: list[int] = []
+    monkeypatch.setattr(QFileDialog, "getSaveFileName", lambda *_a: asked.append(1) or ("", ""))
+    show_page_card(env.hub, env.sid)
+    gc.collect()
+    button = next(b for b in env.ctx.host.findChildren(QPushButton) if b.text() == "存到…")
+    button.click()
+    assert asked == [1]
+
+
 def test_photo_is_shrunk_to_jpeg(qapp, tmp_path):
     path = tmp_path / "a.png"
     image = QImage(PHOTO_SIDE * 2, PHOTO_SIDE, QImage.Format.Format_RGB32)
