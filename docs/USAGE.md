@@ -79,7 +79,7 @@ otherwise), nor user files such as `portable.txt`.
   the same setting as on the Translate and Speech pages.
 - The bubble in the middle shows exactly the text VRChat is showing right now. Speaking does not
   clear it; what is being recognized or translated appears below it. Long sentences turn pages
-  at the end of a sentence or at a comma where possible,
+  at the end of a sentence (at a comma only when one sentence is too long by itself),
   along with VRChat, with the character count (limit 144) and page number underneath.
 - The eraser at the top right of the bubble card clears the bubble above your head in VRChat; emptying the text while editing and saving clears it too.
 - The bars next to the bubble are a live spectrum of your microphone (low frequencies on the
@@ -591,7 +591,7 @@ Send & overlay page:
 
 | Setting | Values | Notes |
 |---|---|---|
-| Paste into the current window while I speak | On/Off (off by default) | Words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. If you switch windows mid-sentence, the rest of that sentence waits until you switch back (up to 1 minute); if you start a new sentence instead, it is pasted into the new window and the rest of the old one is dropped. While this is on, the bottom overlay stays on screen with a mic button, a gear (common settings) and × (stop pasting); you can drag it, and clicking it leaves the cursor in the window you are typing in. "Auto-paste" and "When to paste" under Clipboard are disabled meanwhile |
+| Paste into the current window while I speak | On/Off (off by default) | Words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. Text goes into whichever window you are using at that moment; to keep a sentence in the window it started in, click the gear on the overlay and turn on "If I switch windows mid-sentence, wait until I switch back to paste the rest" (off by default, waits up to 1 minute). While this is on, the bottom overlay stays on screen with a mic button, a gear (common settings) and × (stop pasting); you can drag it, and clicking it leaves the cursor in the window you are typing in. "Auto-paste" and "When to paste" under Clipboard are disabled meanwhile |
 | Stop recording automatically when I have been quiet for a while | On/Off (off by default) | A recording you started with a single press stops after this long without new words, in case you forget it. Hold to talk and following the in-game mic are left alone |
 | Stop after silence of | 1–1000 s (30 by default) | When recognition only gives text after a whole sentence, it waits a little longer, so it never stops while you are talking |
 
@@ -719,6 +719,7 @@ The settings people actually touch:
 | `clipboard_mode` | `translation` | Clipboard content: `translation` / `source` / `both` |
 | `clipboard_auto_paste` | `false` | Auto Ctrl+V into the focused window |
 | `dictation_paste` | `false` | Paste what you say into the current window as you speak |
+| `dictation_same_window` | `false` | While voice typing, if you switch windows mid-sentence, paste the rest only after you switch back (waits up to 1 minute) |
 | `dictation_autostop` | `false` | While voice typing, stop recording after a long time without new words |
 | `dictation_autostop_s` | `30` | How long without new words before it stops (seconds, 1–1000) |
 | `dictation_x` / `dictation_y` | `-1` | Position of the overlay while pasting as you speak; `-1` = bottom centre of the main screen |
