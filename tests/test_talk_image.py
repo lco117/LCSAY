@@ -1,4 +1,4 @@
-"""把一段对话做成图片：带几句、露不露名字、放不放照片，都照弹窗里的开关来。"""
+"""把一段对话做成图片：选了哪几句就放哪几句，露不露名字、放不放照片，都照弹窗里的开关来。"""
 
 from __future__ import annotations
 
@@ -14,7 +14,7 @@ from lcsay.settings import Settings
 from lcsay.ui.context import AppContext
 from lcsay.ui.history.hub import Hub
 from lcsay.ui.history.player import PlayerBar
-from lcsay.ui.history.talk_image import AFTER, BEFORE, TalkPanel
+from lcsay.ui.history.talk_image import TalkPanel
 from lcsay.ui.talk_card import WIDTH, Talk, render
 from lcsay.ui.theme import tokens_for
 from lcsay.vrchat_photos import PhotoBook
@@ -46,8 +46,8 @@ def made(qtbot, tmp_path, monkeypatch):
             store.update_line(number, person=pid, how="hand")
         numbers.append(number)
 
-    def build(index: int) -> TalkPanel:
-        panel = TalkPanel(hub, sid, numbers[index])
+    def build(*picked: int) -> TalkPanel:
+        panel = TalkPanel(hub, sid, [numbers[i] for i in picked])
         qtbot.addWidget(panel)
         return panel
 
@@ -57,38 +57,54 @@ def made(qtbot, tmp_path, monkeypatch):
     set_language(previous)
 
 
-def test_takes_a_few_lines_around_the_picked_one(made):
+def test_only_the_picked_lines_go_in(made):
+    one = made(5)
+    assert [t.src for t in one.talks()] == ["第5句"] and one.image.width() == WIDTH
+    some = made(7, 2, 3)                                    # 按说的先后排，不看点的先后
+    assert [t.src for t in some.talks()] == ["第2句", "第3句", "第7句"]
+    assert some.image.height() > one.image.height()
+
+
+def test_the_watermark_can_be_turned_off(made):
     panel = made(5)
-    assert [t.src for t in panel.talks()] == [f"第{n}句" for n in range(5 - BEFORE, 6 + AFTER)]
-    tall = panel.image.height()
-    panel.before.setValue(0)
-    panel.after.setValue(0)
-    assert [t.src for t in panel.talks()] == ["第5句"] and panel.image.height() < tall
-    assert panel.image.width() == WIDTH
+    assert panel.switches["mark"].isChecked()
+    marked = panel.image.copy()
+    panel.switches["mark"].setChecked(False)
+    assert panel.image.height() < marked.height()
+    below = marked.copy(0, panel.image.height() - 40, WIDTH,
+                        marked.height() - panel.image.height() + 40)
+    colors = {below.pixelColor(x, y).name() for x in range(0, 500, 3)
+              for y in range(0, below.height(), 3)}
+    assert colors & {"#4da3ff", "#2f7fe0"} and len(colors) > 3       # 图标和蓝白字真的画上了
 
 
-def test_stops_at_both_ends_of_the_session(made):
-    first, last = made(0), made(9)
-    assert first.before.maximum() == 0 and first.talks()[0].src == "第0句"
-    assert last.after.maximum() == 0 and last.talks()[-1].src == "第9句"
+def test_it_says_when_some_lines_have_no_translation(made):
+    panel = made(4, 5)
+    assert panel.no_dst.isHidden()
+    store = panel.hub.store
+    src = panel.lines[0]["src"]
+    store._run("UPDATE lines SET dst=? WHERE id=?", (f"{src[:1]} {src[1:]}", panel.lines[0]["id"]))
+    panel = made(4, 5)
+    assert not panel.no_dst.isHidden() and "1" in panel.no_dst.text()
 
 
-def test_names_stay_out_until_asked(made):
-    panel = made(5)
+def test_names_and_place_can_be_hidden(made):
+    panel = made(4, 5, 6, 7)
+    assert {t.name for t in panel.talks() if not t.mine} == {"Momo"}
+    assert "A" not in {t.letter for t in panel.talks()}
+    assert time.strftime("%Y-%m-%d") in panel.place()
+    named = panel.image.height()
+    panel.switches["names"].setChecked(False)
     theirs = [t for t in panel.talks() if not t.mine]
     assert {t.letter for t in theirs} == {"A"}               # 看得出是同一个人，看不出是谁
-    plain = panel.image.height()
-    panel.switches["names"].setChecked(True)
-    assert {t.name for t in panel.talks() if not t.mine} == {"Momo"}
-    assert "A" not in {t.letter for t in panel.talks()} and panel.image.height() > plain
+    assert panel.image.height() < named
+    panel.switches["place"].setChecked(False)
     assert panel.place() == ""
-    panel.switches["place"].setChecked(True)
-    assert time.strftime("%Y-%m-%d") in panel.place()
 
 
 def test_translation_can_be_left_out(made):
     panel = made(5)
-    assert panel.talks()[0].dst == "line 3"
+    assert panel.talks()[0].dst == "line 5"
     panel.switches["dst"].setChecked(False)
     assert not any(t.dst for t in panel.talks())
 

@@ -93,6 +93,35 @@ def test_list_shows_card_and_opens_chat(page, qtbot):
     assert "<b>对方</b>的话" in texts(page.chat)
 
 
+def test_picking_several_lines(page, qtbot, monkeypatch):
+    from lcsay.ui.history import chat_view
+    from lcsay.ui.history.pick import PickCover
+
+    page.open_session(page.sid)
+    chat, (mine, theirs, mixed) = page.chat, page.lines
+    qtbot.waitUntil(lambda: set(chat.bubbles) == {mine, theirs, mixed})
+    made: list = []
+    monkeypatch.setattr(chat_view, "show_talk_image", lambda _h, _s, ids: made.append(ids))
+    assert chat.pick_bar.isHidden()
+    chat.start_picking(theirs)
+    assert not chat.pick_bar.isHidden() and "1" in chat.pick_bar.count.text()
+    qtbot.mouseClick(chat.bubbles[mine][1].findChild(PickCover), Qt.MouseButton.LeftButton)
+    chat.pick_bar.image.click()
+    assert made == [[mine, theirs]]
+    chat.toggle_pick(mine)
+    chat.toggle_pick(mixed, through=True)                   # Shift：从刚点的那句选到这句
+    assert chat.picked == {mine, theirs, mixed}
+    chat.pick_bar.star.click()
+    store = page.ctx.engine.journal.store
+    assert all(store.line(n)["star"] for n in page.lines) and chat.picked       # 重画后还在多选
+    assert all(chat.bubbles[n][1].findChild(PickCover) is not None for n in page.lines)
+    for number in page.lines:
+        chat.toggle_pick(number)
+    assert not chat.pick_bar.image.isEnabled()
+    chat.pick_bar.done.click()
+    assert chat.picked is None and chat.pick_bar.isHidden()
+
+
 def test_filters_and_icon_only_panel_toggle(page, qtbot):
     page.open_session(page.sid)
     page.chat.set_filter("me")

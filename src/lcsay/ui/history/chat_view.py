@@ -35,6 +35,7 @@ from ... import history_analysis
 from ...history_store import rosters
 from ...hotword_marks import ECHO, SPOKEN, hotwords_in, remedy, set_mark, undo_remedy
 from ...i18n import tr
+from ...outputs import set_clipboard
 from ...settings import split_hotwords
 from ...vrchat_photos import Photo
 from .. import icons, phrase_menu
@@ -65,10 +66,11 @@ from .hub import Hub
 from .insights import TalkDialog, VoiceDialog
 from .people import PeopleList
 from .photos import Album, PhotoRow
+from .pick import PickBar, sync_covers
 from .player import PlayButton
 from .room_notice import RoomNotice
 from .segments import SegmentList
-from .talk_image import show_talk_image
+from .talk_image import MOST, show_talk_image
 
 PAGE_SIZE = 40           # 先画这么多句；滚到顶再往前加这么多。每句十来个控件，多了打开就卡
 FIRST_SIZE = 14          # 刚点进来先画最后这几句，马上能看；一瞬间后补齐到 PAGE_SIZE
@@ -245,6 +247,9 @@ class ChatView(QWidget):
         self.frames: dict[int, QFrame] = {}
         self.ears: dict[int, PlayButton] = {}
         self.ear_popup: QMenu | None = None
+        #: 多选时选中了哪几句；None = 没在多选
+        self.picked: set[int] | None = None
+        self._picked_last = 0               # 按着 Shift 点时，从这一句选到那一句
         self.avatars: dict[int, Avatar] = {}
         self._playing: object = None
         self._hidden = 0                    # 更早的还有几句没画
@@ -332,6 +337,12 @@ class ChatView(QWidget):
         talk.setSpacing(0)
         talk.addWidget(chips)
         talk.addWidget(self.scroller, 1)
+        self.pick_bar = PickBar(self)
+        self.pick_bar.image.clicked.connect(lambda _c=False: self._picked_image())
+        self.pick_bar.copy.clicked.connect(lambda _c=False: self._picked_copy())
+        self.pick_bar.star.clicked.connect(lambda _c=False: self._picked_star())
+        self.pick_bar.done.clicked.connect(lambda _c=False: self.stop_picking())
+        talk.addWidget(self.pick_bar)
         body.addLayout(talk, 1)
         self.panel = SidePanel(hub, self)
         self.panel.drop.clicked.connect(lambda: hub.delete_session(self.sid, self.back.emit))
@@ -364,6 +375,7 @@ class ChatView(QWidget):
             self.tail_cut = 0
             self.editing = set()
             self.rooms_open = set()
+            self.picked = None
             self._hidden = 0
             self.album.forget_waiting()
             self._clear_bubbles()
@@ -505,6 +517,7 @@ class ChatView(QWidget):
         self.list.addStretch(1)
         container.setUpdatesEnabled(True)
         self._on_playing(self._playing)
+        self._show_picked()
         QTimer.singleShot(0, self, lambda: self._settle(stick, position, anchor, offset))
 
     # ---------- 换世界、进出和照片 ----------
@@ -936,8 +949,10 @@ class ChatView(QWidget):
             menu.addSeparator()
         number = line["id"]
         if src:
-            menu.addAction(tr("把这段对话做成图片…")).triggered.connect(
-                lambda _c=False: show_talk_image(self.hub, self.sid, number))
+            menu.addAction(tr("多选…")).triggered.connect(
+                lambda _c=False: self.start_picking(number))
+            menu.addAction(tr("把这句做成图片…")).triggered.connect(
+                lambda _c=False: show_talk_image(self.hub, self.sid, [number]))
             if line["channel"] == "mic":
                 menu.addAction(tr("存为常用语")).triggered.connect(
                     lambda _c=False: phrase_menu.keep(self.hub.ctx, src))
@@ -953,6 +968,58 @@ class ChatView(QWidget):
         menu.aboutToHide.connect(lambda f=frame: self._unmark(f))
         menu.aboutToHide.connect(menu.deleteLater)
         menu.popup(at)
+
+    # ---------- 多选 ----------
+    def start_picking(self, number: int) -> None:
+        self.picked, self._picked_last = {number}, number
+        self._show_picked()
+
+    def stop_picking(self) -> None:
+        self.picked = None
+        self._show_picked()
+
+    def toggle_pick(self, number: int, through: bool = False) -> None:
+        """`through`：按着 Shift 点，从上次点的那句一直选到这句。"""
+        if self.picked is None:
+            return
+        shown = list(self.bubbles)
+        if through and self._picked_last in shown and number in shown:
+            a, b = sorted((shown.index(self._picked_last), shown.index(number)))
+            self.picked.update(shown[a:b + 1])
+        else:
+            self.picked ^= {number}
+        self._picked_last = number
+        self._show_picked()
+
+    def _show_picked(self) -> None:
+        sync_covers({number: widget for number, (_s, widget) in self.bubbles.items()},
+                    self.picked, self.toggle_pick)
+        self.pick_bar.show_count(None if self.picked is None else len(self.picked), MOST)
+
+    def _picked_lines(self) -> list[dict]:
+        """选中的几句，按说的先后；搜索、筛选后看不见的也算。"""
+        data = self._load()
+        picked = self.picked or set()
+        return [] if data is None else [line for line in data[1] if line["id"] in picked]
+
+    def _picked_image(self) -> None:
+        show_talk_image(self.hub, self.sid, [line["id"] for line in self._picked_lines()])
+
+    def _picked_copy(self) -> None:
+        rows = [text for line in self._picked_lines()
+                for text in dict.fromkeys((str(line["src"] or ""), str(line["dst"] or ""))) if text]
+        if set_clipboard("\n".join(rows)):
+            self.hub.ctx.flash(tr("已复制"))
+
+    def _picked_star(self) -> None:
+        store = self.hub.store
+        lines = self._picked_lines()
+        if store is None or not lines:
+            return
+        on = not all(line.get("star") for line in lines)    # 都加过了就是取消
+        for line in lines:
+            store.update_line(line["id"], star=1 if on else 0)
+        self.refresh()
 
     def _hotword_actions(self, menu: QMenu, line: dict) -> None:
         """句子里有当前热词（或已标过）时，给两个反馈：确认是口述 / 不是我说的。"""

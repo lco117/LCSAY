@@ -17,6 +17,7 @@ from PySide6.QtGui import (
 )
 
 from ..i18n import tr
+from .brand import LOGO_RATIO, draw_logo
 from .recap_card import SITE, WIDTH, _font
 from .theme import Tokens
 
@@ -29,6 +30,7 @@ PHOTO_MAX_H = 640.0
 SRC_PX, DST_PX, NAME_PX = 36, 30, 26
 NEAR = 14.0                     # 同一个人接着说
 APART = 34.0                    # 换了人
+LOGO_H = 46.0
 
 
 @dataclass(frozen=True)
@@ -118,8 +120,9 @@ def _draw_face(painter: QPainter, talk: Talk, x: float, y: float) -> None:
 
 
 def render(talks: Sequence[Talk], tokens: Tokens, *, names: bool = False, place: str = "",
-           photo: QImage | None = None) -> QImage:
-    """`names`：写不写名字；`place`：最上面那行小字（世界、日期），空串不写。"""
+           photo: QImage | None = None, mark: bool = True) -> QImage:
+    """`names`：写不写名字；`place`：最上面那行小字（世界、日期），空串不写；
+    `mark`：最下面写不写图标、名字和网址。"""
     bubbles = [_Bubble(talk) for talk in talks]
     height = MARGIN
     if photo is not None:
@@ -135,7 +138,7 @@ def render(talks: Sequence[Talk], tokens: Tokens, *, names: bool = False, place:
             height += 38
         tops.append((height, fresh))
         height += bubble.height
-    height += APART + 40 + MARGIN - 14
+    height += APART + LOGO_H + MARGIN - 14 if mark else MARGIN
 
     image = QImage(WIDTH, round(height), QImage.Format.Format_RGB32)
     image.fill(QColor(tokens.bg))
@@ -169,17 +172,19 @@ def render(talks: Sequence[Talk], tokens: Tokens, *, names: bool = False, place:
                                      talk.name, Qt.TextElideMode.ElideRight, round(room.width())))
             _draw_face(painter, talk, WIDTH - MARGIN - FACE if talk.mine else MARGIN, face_y)
         bubble.draw(painter, x, top, tokens)
-    foot = QRectF(MARGIN, image.height() - MARGIN - 26, WIDTH - 2 * MARGIN, 40)
-    painter.setFont(_font(26, True))
-    painter.setPen(QColor(tokens.text))
-    painter.drawText(foot, int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                     "LCSAY")
-    used = painter.fontMetrics().horizontalAdvance("LCSAY")
-    painter.setFont(_font(22))
-    painter.setPen(QColor(tokens.dim))
-    painter.drawText(foot.adjusted(used + 14, 0, 0, 0),
-                     int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
-                     tr("实时语音翻译"))
-    painter.drawText(foot, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), SITE)
+    if mark:
+        _draw_mark(painter, image.height() - MARGIN + 14 - LOGO_H, tokens)
     painter.end()
     return image
+
+
+def _draw_mark(painter: QPainter, y: float, tokens: Tokens) -> None:
+    foot = QRectF(MARGIN, y, WIDTH - 2 * MARGIN, LOGO_H)
+    wide = LOGO_H * LOGO_RATIO
+    draw_logo(painter, QRectF(foot.x(), y, wide, LOGO_H), tokens.is_dark)
+    painter.setFont(_font(24))
+    painter.setPen(QColor(tokens.dim))
+    painter.drawText(foot.adjusted(wide + 18, 0, 0, 0),
+                     int(Qt.AlignmentFlag.AlignLeft | Qt.AlignmentFlag.AlignVCenter),
+                     tr("VRC 翻译器"))
+    painter.drawText(foot, int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter), SITE)
