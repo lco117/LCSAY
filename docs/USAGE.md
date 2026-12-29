@@ -131,7 +131,8 @@ write line by line below it and drag to reorder.
 - **Several boards, several pages:** up to 20 boards with up to 10 rotating pages each; the time per page is adjustable.
   A page holds 9 lines / 144 characters.
 - **Speech comes first:** the board steps aside when you talk and returns after the chatbox has been idle for a while
-  (15 seconds by default).
+  (15 seconds by default). To keep it up all the time, turn on "Keep the board while I speak or type, with the translation below it" (off by default):
+  when space runs out, the board's bottom lines are dropped first, never the translation.
 - **Scenes** remember whether the board is on and which one is selected.
 - **Sharing:** "Copy as text" turns a board into a snippet; your friend imports it from the clipboard.
 
@@ -308,8 +309,9 @@ too short, or have someone else talking over them, are never saved as samples.
 When only you and one other person are in the instance, everything you hear is labeled as that person from the first word, whether or not their tag can be
 seen. This needs the audio source set to VRChat only, the instance list on, and either name tag reading or speaker identification on. The second or two after
 someone leaves doesn't count, so their last words aren't given to the person who stayed. Videos and NPCs in the world are labeled as that person too at first;
-once the person has three or more voice samples, lines that sound nothing like them are no longer labeled, and earlier wrong ones are taken back. Lines
-labeled this way are never saved as voice samples.
+once the person has three or more voice samples, lines that sound nothing like them are no longer labeled, and earlier wrong ones are taken back. With speaker
+identification on, long lines labeled this way (4 seconds or more) are saved as that person's voice samples. The first one waits until the same voice has said
+two long lines; after that, only lines that match the existing samples are saved. Short lines and lines with someone else talking over them are not.
 Mistakes correct themselves: when the same voice later matches another name several times, the voiceprints and lines filed under the wrong person move
 over. Wrong samples are removed, and the lines they labeled are checked again; if no one matches, the name is taken off. One line labeled by hand counts
 as three name tag matches.
@@ -591,7 +593,7 @@ Send & overlay page:
 |---|---|---|
 | Paste into the current window while I speak | On/Off (off by default) | Words are pasted as soon as they are confirmed, and the rest follows when the sentence ends (with Edge online recognition, each sentence is pasted when it ends). The original text is pasted, without waiting for the translation. If you switch windows mid-sentence, the rest of that sentence waits until you switch back (up to 1 minute); if you start a new sentence instead, it is pasted into the new window and the rest of the old one is dropped. While this is on, the bottom overlay stays on screen with a mic button, a gear (common settings) and × (stop pasting); you can drag it, and clicking it leaves the cursor in the window you are typing in. "Auto-paste" and "When to paste" under Clipboard are disabled meanwhile |
 | Stop recording automatically when I have been quiet for a while | On/Off (off by default) | A recording you started with a single press stops after this long without new words, in case you forget it. Hold to talk and following the in-game mic are left alone |
-| Stop after silence of | 15–600 s (30 by default) | When recognition only gives text after a whole sentence, it waits a little longer, so it never stops while you are talking |
+| Stop after silence of | 1–1000 s (30 by default) | When recognition only gives text after a whole sentence, it waits a little longer, so it never stops while you are talking |
 
 ### Clipboard
 
@@ -718,7 +720,7 @@ The settings people actually touch:
 | `clipboard_auto_paste` | `false` | Auto Ctrl+V into the focused window |
 | `dictation_paste` | `false` | Paste what you say into the current window as you speak |
 | `dictation_autostop` | `false` | While voice typing, stop recording after a long time without new words |
-| `dictation_autostop_s` | `30` | How long without new words before it stops (seconds, 15–600) |
+| `dictation_autostop_s` | `30` | How long without new words before it stops (seconds, 1–1000) |
 | `dictation_x` / `dictation_y` | `-1` | Position of the overlay while pasting as you speak; `-1` = bottom centre of the main screen |
 | `clipboard_paste_when` | `session` | `session` (once per session) / `each` (every line) |
 | `clipboard_paste_delay_ms` | `250` | Delay before pasting |
