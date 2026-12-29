@@ -32,12 +32,15 @@ vocabulary=True（context_prompt 也 True，但那条是「短语境」，本模
 
 from __future__ import annotations
 
+import copy
 import itertools
 import logging
 import re
 import threading
 import time
+from collections.abc import Callable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Any, cast
 
 import numpy as np
@@ -310,6 +313,93 @@ EDGE = "edge"
 BACKENDS = ("vulkan", "cpu", SENSEVOICE, *ONLINE_ASR)
 
 
+#: Cohere Transcribe 2 认得的语言；别的代码传进去库会直接报错
+COHERE_LANGS = frozenset((
+    "en", "fr", "de", "it", "es", "pt", "el", "nl", "pl", "zh", "ja", "ko", "vi", "ar"))
+#: 一小段连着出现四遍以上算复读
+_LOOP = re.compile(r"(.{1,60}?)\1{3,}", re.S)
+#: 最大振幅低于这个数就是没有声音（正常音量缩到 3% 的人声还有 0.01 左右）
+SILENT_PEAK = 0.001
+
+
+def cohere_language(code: str) -> str | None:
+    """源语言设置 → 给 Cohere 的语言提示；自动、粤语和不认得的语言让它自己判断。"""
+    base = (code or "").lower().split("-")[0].split("_")[0]
+    return base if base in COHERE_LANGS else None
+
+
+def unloop(text: str, truncated: bool = False) -> str:
+    """收拾 Cohere 的复读：它听到长笑声时会编一句话重复几十遍，库里没有拦。
+
+    「对对对」这种一两个字的留三遍，整句的重复留一遍。一直重复到字数上限（`truncated`）的
+    是编出来的：从开始重复的地方起都不要，前面只留已经说完的句子。
+    """
+    if truncated:
+        first = _LOOP.search(text)
+        if first is None:
+            return text.strip()
+        before, unit = text[:first.start()], first.group(1)
+        if len(_letters(unit)) <= 2:
+            return (before + unit * 3).strip()
+        return before[:max(before.rfind(mark) for mark in "。！？.!?") + 1].strip()
+
+    def keep(match: re.Match[str]) -> str:
+        unit = match.group(1)
+        if _letters(unit).isdigit():
+            return match.group(0)                # 10000、8888 不是复读
+        return unit * 3 if len(_letters(unit)) <= 2 else unit
+
+    return _LOOP.sub(keep, text).strip()
+
+
+class CohereASR(Qwen3ASR):
+    """Cohere Transcribe 2 Nano，和 Qwen3-ASR 同一个运行库、同一套接口。
+
+    比 Qwen3-ASR 0.6B 快一倍多、显存少一半，日语和韩语更准，中文差一些。不支持热词。
+    实测要防的三件事：没有声音时会编「I'm not sure.」；长笑声会复读到上限（见 `unloop`）；
+    不说是什么语言时，短句偶尔整句听成别的语言，所以源语言选定了就告诉它。这个提示是软的：
+    选了中文、说的是韩语，出来的还是韩语。
+    """
+
+    def __init__(self, gguf_path: str, backend: str = "cpu",
+                 hotwords: list[str] | None = None,
+                 language_of: Callable[[str], str] | None = None) -> None:
+        self._language_of = language_of
+        self._channel = "mic"
+        super().__init__(gguf_path, backend=backend, hotwords=hotwords)
+
+    def on_channel(self, channel: str) -> CohereASR:
+        """同一个会话（共用锁），语言提示按 `channel` 那一路的源语言给。"""
+        view = copy.copy(self)
+        view._channel = channel
+        return view
+
+    def _run(self, pcm: Any, **options: Any) -> Any:
+        if not len(pcm) or float(np.abs(pcm).max()) < SILENT_PEAK:
+            return AsrResult("", None, len(pcm) / SAMPLE_RATE, 0.0)
+        code = self._language_of(self._channel) if self._language_of is not None else ""
+        truncated = False
+        result: Any
+        try:
+            result = self._session.run(pcm, language=cohere_language(code), timestamps="none",
+                                       **options)
+        except Exception as exc:
+            result = getattr(exc, "partial_result", None)
+            if result is None or not (result.text or "").strip():
+                raise
+            truncated = True
+        text = unloop(result.text or "", truncated)
+        if text != (result.text or "").strip():
+            log.info("Cohere 识别结果有复读：%d 字 → %d 字", len(result.text), len(text))
+        return AsrResult(text, None, len(pcm) / SAMPLE_RATE, 0.0)
+
+
+def on_channel(asr: Any, channel: str) -> Any:
+    """识别器要按通道给语言提示的，换成这一路的；别的原样返回。"""
+    pick = getattr(asr, "on_channel", None)
+    return pick(channel) if callable(pick) else asr
+
+
 def asr_model_path(backend: str, model: str = "0.6b"):
     """这个后端要用的模型在不在：在就返回路径（SenseVoice 是目录），不在返回 None。
     `model`：Qwen3-ASR 选的是哪个大小。"""
@@ -333,8 +423,10 @@ def asr_model_path(backend: str, model: str = "0.6b"):
 
 
 def build_asr(gguf_path: str | None = None, backend: str = "cpu",
-             hotwords: list[str] | None = None) -> Qwen3ASR:
-    """构建识别会话；gguf_path 为空时按 models 目录/旧位置自动找。"""
+             hotwords: list[str] | None = None,
+             language_of: Callable[[str], str] | None = None) -> Qwen3ASR:
+    """构建识别会话；gguf_path 为空时按 models 目录/旧位置自动找。
+    `language_of`：某一路的源语言设置（只有 Cohere 用）。"""
     if not gguf_path:
         from .models import qwen3_path
 
@@ -345,4 +437,8 @@ def build_asr(gguf_path: str | None = None, backend: str = "cpu",
                 "或在「语音识别」页点『下载模型』。"
             )
         gguf_path = str(found)
+    from .models import COHERE_NANO
+
+    if Path(gguf_path).name == COHERE_NANO.file:
+        return CohereASR(str(gguf_path), backend=backend, language_of=language_of)
     return Qwen3ASR(str(gguf_path), backend=backend, hotwords=hotwords)

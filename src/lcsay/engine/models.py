@@ -87,7 +87,8 @@ class ModelMixin(EngineBase):
         if path is None:
             self.phase = PHASE_ERROR
             self.last_error = "缺少 ASR 模型"
-            name = {SENSEVOICE: "SenseVoice", EDGE: "Edge"}.get(s.asr_backend, "Qwen3-ASR")
+            local = "Cohere 2 Nano" if s.asr_model == "cohere-nano" else "Qwen3-ASR"
+            name = {SENSEVOICE: "SenseVoice", EDGE: "Edge"}.get(s.asr_backend, local)
             raise EngineError(f"找不到 {name} 模型，请先在「语音识别」页下载")
 
         self.phase = PHASE_LOADING
@@ -119,7 +120,8 @@ class ModelMixin(EngineBase):
                                       lambda url, headers: WebSocket(
                                           url, headers, proxy=self.settings().asr_proxy))
             else:
-                asr = build_asr(str(path), backend=backend, hotwords=hotwords)
+                asr = build_asr(str(path), backend=backend, hotwords=hotwords,
+                                language_of=self._source_lang_of)
                 self._push_hotword_spans(asr, hotwords)
             warm = asr.warmup() if warmup else 0.0
         except Exception as exc:

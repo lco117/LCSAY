@@ -27,6 +27,8 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
+from .asr import on_channel
+
 log = logging.getLogger("asr_queue")
 
 #: 通道优先级。数字小的先被处理。
@@ -165,7 +167,7 @@ class AsrQueue:
             return
         began = time.time()
         try:
-            result = asr.transcribe(job.pcm)
+            result = on_channel(asr, job.channel).transcribe(job.pcm)
         except Exception as exc:  # noqa: BLE001
             self.failed += 1
             log.info("识别失败（%s）：%s", job.channel, exc)

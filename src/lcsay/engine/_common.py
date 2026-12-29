@@ -5,7 +5,7 @@ from __future__ import annotations
 import functools
 import logging
 
-from ..asr import SENSEVOICE
+from ..asr import SENSEVOICE, on_channel
 from ..stream_asr import RollingConfig, RollingStreamASR
 
 log = logging.getLogger("engine")
@@ -70,7 +70,7 @@ def new_stream(asr, config: RollingConfig, vad=None, channel: str = "mic"):
     """实时字幕用的流：自带流式的后端（Edge）走它自己的，其余走滚动窗口重解码。"""
     if getattr(asr, "streaming", False):
         return asr.stream(config, vad=vad, channel=channel)
-    return RollingStreamASR(asr, config, vad=vad)
+    return RollingStreamASR(on_channel(asr, channel), config, vad=vad)
 
 
 def streaming_only(asr) -> bool:

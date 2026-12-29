@@ -6,6 +6,7 @@ import time
 
 import numpy as np
 
+from ..asr import on_channel
 from ..asr_queue import AsrQueue
 from ..chunking import split_for_translation
 from ._base import EngineBase
@@ -126,6 +127,7 @@ class SentenceMixin(EngineBase):
             asr = self.asr
             if asr is None:
                 return ""
+            asr = on_channel(asr, "speaker")
             probe = getattr(asr, "try_transcribe", None)
             try:
                 result = probe(pcm) if callable(probe) else asr.transcribe(pcm)

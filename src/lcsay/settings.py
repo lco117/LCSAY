@@ -597,7 +597,8 @@ class Settings:
     ali_asr_key: str = ""
     ali_asr_region: str = "cn"           # cn 北京 | intl 新加坡
     ali_fun_model: str = "fun-asr-realtime"
-    #: Qwen3-ASR 用哪个大小：0.6b（默认）| 1.7b（更大，吃显存，不适合 CPU）
+    #: 本地识别用哪个模型：0.6b（默认）| 1.7b（更大，吃显存，不适合 CPU）|
+    #: cohere-nano（更快，不支持热词，只认 14 种语言）
     asr_model: str = "0.6b"
     asr_backend_picked: bool = False     # 手动选过识别后端：测速只标推荐，不替他改
     asr_recommended: str = ""            # 测速结果 cpu | vulkan；"" 没测过，pending 没测完
@@ -1283,7 +1284,7 @@ class Settings:
             self.ali_asr_region = "cn"
         if self.ali_fun_model not in ("fun-asr-realtime", "qwen-audio-3.1-asr-flash-streaming"):
             self.ali_fun_model = "fun-asr-realtime"
-        if self.asr_model not in ("0.6b", "1.7b"):
+        if self.asr_model not in ("0.6b", "1.7b", "cohere-nano"):
             self.asr_model = "0.6b"
         if self.asr_recommended not in ("", "cpu", "vulkan", "pending"):
             self.asr_recommended = ""
