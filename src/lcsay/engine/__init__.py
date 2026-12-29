@@ -162,6 +162,7 @@ class Engine(
             on_speech_failed=lambda: self.emit(
                 "tts_error", {"message": tr("这句没翻出来，没有朗读")}),
             on_skipped=lambda: self.emit("info", {"message": tr("按规则，这句没有发送")}),
+            above=lambda: self.board_above,
         )
         #: 朗读麦克风那句的译文（开关关着时什么都不做）
         self.tts = TtsService(settings_provider, emit=self.emit)

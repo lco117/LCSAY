@@ -15,7 +15,7 @@ from __future__ import annotations
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from functools import lru_cache
+from functools import lru_cache, partial
 
 from . import paging
 from .bubble_layout import ORIGINAL, READINGS
@@ -429,7 +429,8 @@ def cut_at(text: str, room: int) -> str:
 
 
 def _split_pages(translated: str, source: str, limit: int, fmt: Callable[[str, str], str],
-                 first: int = 0) -> tuple[list[tuple[str, str]], float] | None:
+                 first: int = 0, lines_max: int = MAX_LINES,
+                 ) -> tuple[list[tuple[str, str]], float] | None:
     """把放不进一条气泡的一句分成几页，每页是同一段话的 (译文, 原文)。
 
     `fmt` 把一页的译文和原文排成气泡里的字；译文有两种时一行一种，每页上两种都有。
@@ -446,7 +447,7 @@ def _split_pages(translated: str, source: str, limit: int, fmt: Callable[[str, s
         return NL.join(strip_tail_period(line.strip()) for line in piece if line.strip())
 
     found = paging.plan([*lines, source], lambda page: fmt(join(page[:-1]), page[-1]),
-                        _fits, limit, first)
+                        partial(_fits, lines=lines_max), limit, first)
     if found is None:
         return None
     pages, rough = found
@@ -488,8 +489,8 @@ def _split_lines(lines: list[str], limit: int) -> list[tuple[str, str]]:
     return [(page, "") for page in pages]
 
 
-def _fits(block: str, limit: int) -> bool:
-    return len(block) <= limit and line_count(block) <= MAX_LINES
+def _fits(block: str, limit: int, lines: int = MAX_LINES) -> bool:
+    return len(block) <= limit and line_count(block) <= lines
 
 
 def cap_pages(messages: list[Message], max_pages: int, limit: int = 140) -> list[Message]:
@@ -518,11 +519,12 @@ def rest_head(text: str, room: int) -> str:
 
 def build_messages(pairs, limit: int = 140, show_source: bool = True, separator: str = NL,
                    romanize: Romanize | None = None, source_first: bool = False,
-                   source_romanize: Romanize | None = None):
+                   source_romanize: Romanize | None = None, lines: int = MAX_LINES):
     """把 (译文, 原文) 序列装箱成若干条消息。
 
     贪心策略：能合并就合并，合并后超过 limit 就开新消息。译文与原文永不拆散。
     `separator` 是**句与句之间**放什么：默认换行（chatbox 里三句话分三行最清楚）。
+    `lines`：最多占几行（上面还要放看板时少于 9 行）。
     """
     separator = resolve_separator(separator)
     messages: list[Message] = []
@@ -563,16 +565,16 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
 
         two = NL in translated and (not _template or "{translation2}" in _template)
         candidate_text = fmt(translated, source)
-        if two and source and not _fits(candidate_text, limit):
+        if two and source and not _fits(candidate_text, limit, lines):
             # 两种译文加上我的原话一页放不下：原话对方看不懂，不带了
             source = ""
             candidate_text = fmt(translated, source)
         annotated = bool((annotate and translated and annotate(translated))
                          or (source_romanize and source and show_source
                              and source_romanize(source)))
-        if not _fits(candidate_text, limit):
+        if not _fits(candidate_text, limit, lines):
             shown = source if show_source else ""
-            split = _split_pages(translated, shown, limit, fmt)
+            split = _split_pages(translated, shown, limit, fmt, lines_max=lines)
             if split is None:
                 flush()
                 for page, _ in _split_lines(candidate_text.split(NL), limit):
@@ -584,9 +586,9 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
             glue = NL if annotated or NL in current.text else separator
             room = limit - len(current.text) - len(glue)
             if current.text and not two and room >= MIN_FILL:
-                filled = _split_pages(translated, shown, limit, fmt, room)
+                filled = _split_pages(translated, shown, limit, fmt, room, lines)
                 merged = f"{current.text}{glue}{fmt(*filled[0][0])}" if filled else ""
-                if filled and filled[1] <= rough and _fits(merged, limit):
+                if filled and filled[1] <= rough and _fits(merged, limit, lines):
                     current.text = merged
                     current_pairs = [*current_pairs, filled[0][0]]
                     aligned = filled[0][1:]
@@ -601,7 +603,7 @@ def build_messages(pairs, limit: int = 140, show_source: bool = True, separator:
         glue = NL if annotated or NL in candidate_text or NL in current.text else separator
         merged = ((current.text + glue + candidate_text).strip()
                   if current.text else candidate_text)
-        if not _fits(merged, limit):
+        if not _fits(merged, limit, lines):
             flush()
             current.text = candidate_text
             current_pairs = [(translated, source)]
@@ -623,6 +625,7 @@ def merge_bubble(
     romanize: Romanize | None = None,
     source_first: bool = False,
     source_romanize: Romanize | None = None,
+    lines: int = MAX_LINES,
 ):
     """把新句子接在「屏幕上那条」后面，判它接不接得上。
 
@@ -638,6 +641,7 @@ def merge_bubble(
     merged = list(prev_pairs) + fresh
     if len(build_messages(merged, limit=limit, show_source=show_source,
                           separator=separator, romanize=romanize,
-                          source_first=source_first, source_romanize=source_romanize)) != 1:
+                          source_first=source_first, source_romanize=source_romanize,
+                          lines=lines)) != 1:
         return fresh, False
     return merged, True

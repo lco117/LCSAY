@@ -24,9 +24,9 @@ class Recent:
     def __init__(self, clock: Callable[[], float] = time.monotonic) -> None:
         self._clock = clock
         self._lock = threading.Lock()
-        self._said: dict[Hashable, list[tuple[tuple[int, int], float, Pair]]] = {}
+        self._said: dict[Hashable, list[tuple[tuple[int, float], float, Pair]]] = {}
 
-    def add(self, key: Hashable, mark: tuple[int, int], src: str, dst: str) -> None:
+    def add(self, key: Hashable, mark: tuple[int, float], src: str, dst: str) -> None:
         if not dst.strip() or src.strip() == dst.strip():
             return                      # 原样照抄的带过去，等于教模型别翻
         now = self._clock()
@@ -38,7 +38,7 @@ class Recent:
             rows.append((mark, now, (src.strip(), dst.strip())))
             self._said[key] = sorted(rows, key=lambda row: row[0])[-KEEP - 2:]
 
-    def before(self, key: Hashable, mark: tuple[int, int] | None = None) -> tuple[Pair, ...]:
+    def before(self, key: Hashable, mark: tuple[int, float] | None = None) -> tuple[Pair, ...]:
         """这一句之前刚说过的，旧的在前。`mark` 不给就是到现在为止的全部。"""
         now = self._clock()
         with self._lock:

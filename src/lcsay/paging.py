@@ -32,7 +32,7 @@ STEP = 6
 _CLOSERS = "」』”’\"'）)】]》"
 _AFTER = rf"[{re.escape(_CLOSERS)}]*\s*"
 #: 英文的点后面要有空格才算说完：小数、网址里的不算，「Mr.」这类缩写也不算
-_STOP = re.compile(
+STOP_RE = re.compile(
     rf"(?:[。！？!?\n]+|(?<=\w\w)(?<!\bMr)(?<!\bMs)(?<!\bMrs)(?<!\bDr)"
     rf"\.(?=[{re.escape(_CLOSERS)}]*\s)){_AFTER}")
 _CLAUSE = re.compile(
@@ -48,7 +48,7 @@ def _hiragana(ch: str) -> bool:
     return "\u3041" <= ch <= "\u309f"
 
 
-def _wide(ch: str) -> bool:
+def wide(ch: str) -> bool:
     """中文、日文这类不用空格的文字（韩文用空格，不算）。"""
     return "\u2e80" <= ch <= "\u9fff" or "\uf900" <= ch <= "\ufaff" or "\uff00" <= ch <= "\uffef"
 
@@ -56,7 +56,7 @@ def _wide(ch: str) -> bool:
 def _gap(text: str, start: int, end: int) -> float:
     """断在这个空格上有多别扭。"""
     before, after = text[start - 1], text[end]
-    if _wide(before) or _wide(after):
+    if wide(before) or wide(after):
         return SOFT
     single = start < 2 or not text[start - 2].isalnum()
     alone = end + 1 >= len(text) or not text[end + 1].isalnum()
@@ -75,10 +75,10 @@ def _inside(text: str, start: int, end: int) -> dict[int, float]:
         if (after in _NO_START or _JOINER in (before, after)
                 or unicodedata.category(after)[0] == "M" or unicodedata.category(after) == "Sk"):
             continue
-        if _hiragana(before) and _wide(after) and not _hiragana(after):
+        if _hiragana(before) and wide(after) and not _hiragana(after):
             found[at] = SOFT                    # 假名后面换成汉字、片假名：多半是下一个词
         elif (at - start) % STEP == 0:
-            if _wide(before) or _wide(after):
+            if wide(before) or wide(after):
                 found[at] = HARD
             elif end - start > WORD_RUN:
                 found[at] = 2 * HARD
@@ -88,7 +88,7 @@ def _inside(text: str, start: int, end: int) -> dict[int, float]:
 def breaks(text: str) -> list[tuple[int, float]]:
     """能断的位置（断在它前面）和各有多别扭，从前往后排；开头和结尾也在里面。"""
     found: dict[int, float] = {}
-    for pattern, cost in ((_STOP, STOP), (_CLAUSE, CLAUSE), (_SPACE, SPACE)):
+    for pattern, cost in ((STOP_RE, STOP), (_CLAUSE, CLAUSE), (_SPACE, SPACE)):
         for match in pattern.finditer(text):
             start, end = match.span()
             if start and end < len(text):

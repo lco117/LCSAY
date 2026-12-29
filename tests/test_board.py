@@ -123,6 +123,9 @@ def test_the_board_above_my_words_keeps_up_with_the_clock(monkeypatch, tmp_path)
     assert not engine.refresh_above()                        # 看板没变，不用重发
     engine.board_above = "12:31"
     assert engine.refresh_above() and sent == ["12:31\nHello"]
+    assert engine._under_board("字" * 144) == "字" * 144         # 一个字都塞不下了
+    engine._screen = ("Hello", 1.0)
+    assert engine.refresh_above() and sent[-1] == "12:31\nHello"  # 放得下了，看板马上回来
     engine.board_above = ""                                   # 关掉了：以后的话单独发
     assert engine._under_board("Bye") == "Bye"
 

@@ -149,6 +149,7 @@ files = [
     "src/lcsay/board.py",
     "src/lcsay/board_sources.py",
     "src/lcsay/langguess.py",
+    "src/lcsay/sentence_pages.py",
     "src/lcsay/partial.py",
     "src/lcsay/audio.py",
     "src/lcsay/cache.py",

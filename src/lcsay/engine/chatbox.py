@@ -241,7 +241,8 @@ class ChatboxMixin(EngineBase):
             pair = format_pair(partial, partial, bool(s.show_source))
         else:
             pair = partial.strip()
-        text = live_text(pair, above, ellipsis=False)
+        room, _lines = board.room(self.board_above, MAX_CHARS)     # 看板一直留着：先扣掉它的字
+        text = live_text(pair, above, limit=room, ellipsis=False)
         if above and not text.startswith(above) and age < float(s.min_interval_s):
             return                          # 放不下上一条译文时，先让它停够时间再盖掉
         text = shown = self._under_board(text[:MAX_CHARS])
@@ -307,11 +308,13 @@ class ChatboxMixin(EngineBase):
         s = self.settings()
         said, _at = self._screen
         if (not said or self._partial_src or self._stacked == self.board_above
-                or not self._stacked or not self._speech_out(s) or self._incr.unsent()
+                or not self._speech_out(s) or self._incr.unsent()
                 or (self._edit is not None and self._edit.active)):
             return False
         before = self._stacked
         text = self._under_board(said)
+        if not before and not self._stacked:        # 还是放不下：没有变化，不用重发
+            return False
         if not self._sender(s).board(text):
             self._stacked = before
             return False

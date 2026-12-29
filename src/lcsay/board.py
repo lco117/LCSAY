@@ -63,16 +63,53 @@ VARIABLES: tuple[tuple[str, tuple[tuple[str, str], ...]], ...] = (
 )
 
 
+#: 看板留着时，给下面说的话至少留这么多字、这么多行；看板太长就从最下面一行省起
+SAID_CHARS, SAID_LINES = 72, 4
+#: 时间、歌曲进度的字数会变，多留几个字：刚好塞满的话，看板多一位数就放不下了
+SLACK = 4
+#: 只剩这么点地方时，看板最上面那行也不截着放了
+FIRST_ROW_MIN = 6
+
+
+def _kept(above: str) -> list[str]:
+    """说长句时看板留哪几行：至少留最上面一行，一行就太长的截短。"""
+    rows = above.split("\n") if above else []
+    chars, lines = MAX_CHARS - SAID_CHARS - 1 - SLACK, MAX_LINES - SAID_LINES
+    while len(rows) > 1 and (len("\n".join(rows)) > chars
+                             or visual_lines("\n".join(rows)) > lines):
+        rows.pop()
+    return [_cut(rows[0], chars)] if len(rows) == 1 else rows
+
+
+def _cut(row: str, room: int) -> str:
+    return row if len(row) <= room else row[:room - 1].rstrip() + "…"
+
+
+def room(above: str, limit: int) -> tuple[int, int]:
+    """上面放着看板时，说的话一页最多几个字、几行。"""
+    rows = "\n".join(_kept(above))
+    if not rows.strip():
+        return limit, MAX_LINES
+    return min(limit, MAX_CHARS - len(rows) - 1 - SLACK), MAX_LINES - visual_lines(rows)
+
+
 def stack(above: str, said: str) -> str:
-    """看板在上、说的话在下，合成一条气泡。放不下时从看板最下面一行省起，说的话一个字不少。"""
+    """看板在上、说的话在下，合成一条气泡。放不下时从看板最下面一行省起，说的话一个字不少。
+
+    说的话分页时已经按 `room()` 给看板留了地方，所以至少最上面一行一直都在。
+    """
     said = said.strip()
     rows = above.split("\n") if above else []
     while rows and said:
         whole = "\n".join([*rows, said])
         if len(whole) <= MAX_CHARS and whole.count("\n") < MAX_LINES:
             return whole
+        left = MAX_CHARS - len(said) - 1
+        if len(rows) == 1 and left >= FIRST_ROW_MIN and said.count("\n") + 1 < MAX_LINES:
+            return f"{_cut(rows[0], left)}\n{said}"
         rows.pop()
     return said
+
 
 KEYS = frozenset(key.partition(":")[0] for _group, items in VARIABLES for key, _name in items)
 

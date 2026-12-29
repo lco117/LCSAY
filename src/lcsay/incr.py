@@ -31,10 +31,12 @@ import threading
 import time
 from collections.abc import Callable
 from dataclasses import dataclass, field
+from typing import Any
 
-from . import langguess, mt_context, romanize, rules
+from . import board, langguess, mt_context, romanize, rules, sentence_pages
 from .cache import TranslationCache
 from .chunking import (
+    MAX_LINES,
     Message,
     build_messages,
     cap_pages,
@@ -86,7 +88,7 @@ class _LaneQueue(queue.PriorityQueue):
 
 @dataclass
 class _Item:
-    seq: int
+    seq: float                                    # 分成几段翻的，后几段带小数
     src: str
     meta: dict = field(default_factory=dict)     # 例如 {"stt_ms": 420}
     # 这条句子来自哪一路：mic（我说的话）/ speaker（扬声器通道）/ ocr（屏幕文字）。
@@ -106,7 +108,8 @@ class IncrementalTranslator:
 
     def __init__(self, translator_factory, config_provider, on_published=None, send=None,
                  on_failed=None, on_idle=None, on_untranslated=None,
-                 on_translated=None, on_speech_failed=None, on_skipped=None) -> None:
+                 on_translated=None, on_speech_failed=None, on_skipped=None,
+                 above: Callable[[], str] | None = None) -> None:
         self._translator_factory = translator_factory
         self._cfg = config_provider
         self.on_published = on_published      # callback(dst, src)，发布顺序调用
@@ -123,6 +126,8 @@ class IncrementalTranslator:
         #: 朗读那份单独的翻译没出结果时回调（气泡那份不受影响）
         self.on_speech_failed = on_speech_failed
         self.on_skipped = on_skipped
+        #: 气泡里我说的话上面还要放的看板；分页时先给它留出地方
+        self._above = above
         #: 气泡里现在这条还该停多久：下一条要等够这么久才发（按屏幕上这条的长度，不是下一条的）
         self._screen_hold = 0.0
         self._notify_lock = threading.Lock()  # on_published 不让两个发布线程同时进
@@ -371,9 +376,9 @@ class IncrementalTranslator:
             return rules.Plan(item.src)
         return rules.plan(rules.clean(getattr(cfg, "rules", [])), item.src)
 
-    def _attempt(self, item: _Item, wanted=None):
+    def _attempt(self, item: _Item, wanted=None, plan: rules.Plan | None = None):
         """按规则翻一份；`_SKIPPED` = 规则说不发，None = 没翻出来。"""
-        plan = self._plan(item)
+        plan = plan or self._plan(item)
         if plan.skip:
             return _SKIPPED
         if plan.fixed is not None:
@@ -405,15 +410,116 @@ class IncrementalTranslator:
             return None
 
     def _translate_item(self, item: _Item):
-        """返回 (发出去的结果, 朗读用的那句)。双语时两个请求同时发。"""
+        """返回 (发出去的结果, 朗读用的那句)。一条气泡放不下的，在句末分成几段各翻各的。"""
+        plan = self._plan(item)
+        # 规则要在整句译文后面加字、或者整句换掉的，分开翻会加上好几遍
+        whole = (_lane(item.channel) != "mic" or plan.skip or plan.fixed is not None
+                 or any(r.action not in (rules.REPLACE, rules.SKIP) for r in plan.rules)
+                 or len(sentence_pages.sentences(plan.src)) < 2)
+        if whole:
+            return self._translate_part(item, plan)
+        chars, _lines = self._room()
+        parts = sentence_pages.groups(plan.src, chars, self._unit(item, plan.src))
+        got = self._translate_parts(item, plan, parts)
+        if got is None:                           # 有一段没翻出来：整句再试一次
+            return self._translate_part(item, plan)
+        pairs = [pair for pair, _said in got]
+        if any(pair is _SKIPPED for pair in pairs):
+            return _SKIPPED, ""
+        said = sentence_pages.join([said for _pair, said in got])
+        if len(pairs) == 1:
+            return pairs[0], said
+        rows = [pair[0].split("\n") for pair in pairs]
+        dst = "\n".join(sentence_pages.join(list(column)) for column in zip(*rows, strict=True))
+        metrics = dict(pairs[0][2], pieces=[(pair[0], pair[1]) for pair in pairs])
+        if spent := [ms for pair in pairs if (ms := pair[2].get("translate_ms")) is not None]:
+            metrics["translate_ms"] = max(spent)
+        return (dst, plan.src, metrics), said
+
+    def _translate_parts(self, item: _Item, plan: rules.Plan, parts: list[str]) -> list | None:
+        """几段同时翻。翻完发现一页还是放不下、里面又不止一句的，再分细一点。"""
+        jobs = [(dataclasses.replace(item, seq=item.seq + i / len(parts)),
+                 dataclasses.replace(plan, src=part, tail=plan.tail if i == len(parts) - 1 else ""))
+                for i, part in enumerate(parts)]
+        got: list = [None] * len(jobs)
+
+        def run(index: int) -> None:
+            try:
+                got[index] = self._translate_part(*jobs[index])
+            except Exception as exc:  # noqa: BLE001 - 这一段算没翻出来
+                log.info("逐句同传 分段翻译失败：%r", exc)
+
+        others = [threading.Thread(target=run, args=(i,), name="incr-part", daemon=True)
+                  for i in range(1, len(jobs))]
+        for thread in others:
+            thread.start()
+        run(0)
+        for thread in others:
+            thread.join()
+        if any(one is None or one[0] is None for one in got):
+            return None
+        out: list = []
+        chars, _lines = self._room()
+        for (piece, its_plan), one in zip(jobs, got, strict=True):
+            pair = one[0]
+            if (pair is not _SKIPPED and len(sentence_pages.sentences(its_plan.src)) > 1
+                    and (size := self._overflow(pair)) > 0):
+                finer = sentence_pages.groups(its_plan.src, chars, size / len(its_plan.src), 2)
+                more = self._translate_parts(piece, its_plan, finer)
+                if more is None:
+                    return None
+                out.extend(more)
+            else:
+                out.append(one)
+        shapes = {one[0][0].count("\n") for one in out if one[0] is not _SKIPPED}
+        return out if len(shapes) <= 1 else None  # 有的段少了一种译文：对不齐
+
+    def _room(self) -> tuple[int, int]:
+        """我说的话一页最多几个字、几行（上面留着看板时要扣掉它）。"""
+        limit = max(10, int(getattr(self._settings(), "chunk_limit", 140) or 140))
+        above = self._above() if self._above is not None else ""
+        return board.room(above, limit) if above else (limit, MAX_LINES)
+
+    def _unit(self, item: _Item, src: str) -> float:
+        """原话一个字，排进气泡大约占几个字。"""
+        cfg = self._settings()
+        if (item.meta or {}).get("raw") or not getattr(cfg, "translate_enabled", True):
+            return 1.0
+        unit = sentence_pages.growth(src, str(getattr(cfg, "target_lang", "") or ""))
+        if item.second is not None:               # 两种译文翻页时不带原话
+            return unit + sentence_pages.growth(
+                src, str(getattr(item.second, "target_lang", "") or ""))
+        return unit + (1.0 if getattr(cfg, "show_source", True) else 0.0)
+
+    def _overflow(self, pair: tuple) -> int:
+        """一页放不下时返回排好后总共多少字；放得下返回 0。"""
+        pages = self._packer(bool(pair[2].get("raw")))[0]([(pair[0], pair[1])])
+        return sum(len(page.text) for page in pages) if len(pages) > 1 else 0
+
+    def _packer(self, raw: bool) -> tuple[Callable[[list[tuple[str, str]]], list[Message]], dict]:
+        """按现在的设置把句子排成一页页气泡的函数，和它用的那组参数。"""
+        cfg = self._settings()
+        limit, lines = self._room()
+        style: dict[str, Any] = {
+            "limit": limit, "lines": lines,
+            "show_source": bool(getattr(cfg, "show_source", True)),
+            "separator": resolve_separator(getattr(cfg, "separator", "nl")),
+            "source_first": bool(getattr(cfg, "source_first", False)),
+            "romanize": None if raw else romanize.for_channel(cfg, "mic"),
+            "source_romanize": None if raw else romanize.for_spoken(cfg)}
+        return lambda items: build_messages(items, **style), style
+
+    def _translate_part(self, item: _Item, plan: rules.Plan):
+        """翻一段。双语时两个请求同时发。"""
         if item.second is None:
-            pair = self._attempt(item)
+            pair = self._attempt(item, plan=plan)
             return pair, "" if pair is None else pair[0]
         box: list = []
-        other = threading.Thread(target=lambda: box.append(self._attempt(item, item.second)),
-                                 name="incr-second", daemon=True)
+        other = threading.Thread(
+            target=lambda: box.append(self._attempt(item, item.second, plan)),
+            name="incr-second", daemon=True)
         other.start()
-        first = self._attempt(item)
+        first = self._attempt(item, plan=plan)
         other.join()
         second = box[0] if box else None
         if first is _SKIPPED or second is _SKIPPED:
@@ -857,8 +963,6 @@ class IncrementalTranslator:
 
     def _emit_channel(self, channel: str, originals: list[tuple]) -> int:
         cfg = self._settings()
-        limit = int(getattr(cfg, "chunk_limit", 140) or 140)
-        limit = max(10, limit)
         show_source = bool(getattr(cfg, "show_source", True))
         source_first = bool(getattr(cfg, "source_first", False))
         max_n = max(1, int(getattr(cfg, "batch_sentences", 3) or 1))
@@ -883,25 +987,20 @@ class IncrementalTranslator:
         if not self._wait_released():
             return 0
         stop = self._stop
-        pairs = [(dst, src) for dst, src, *_ in originals]
-        prefix = self._bubble_prefix(cfg, pairs, max_n)
+        # 分成几段翻的，一段一页；算「一条放几句」时还是一句
+        pairs = [pair for dst, src, meta, *_ in originals
+                 for pair in meta.get("pieces") or [(dst, src)]]
+        prefix = self._bubble_prefix(cfg, len(originals), max_n)
         # 里面混着没翻译的原文时不注音：那不是目标语言
         raw = any(meta.get("untranslated") or meta.get("raw") for _d, _s, meta, *_ in originals)
-        pinyin = None if raw else romanize.for_channel(cfg, "mic")
-        spoken = None if raw else romanize.for_spoken(cfg)
-
-        def pack(items: list[tuple[str, str]]) -> list[Message]:
-            return build_messages(items, limit=limit, show_source=show_source, separator=sep,
-                                  romanize=pinyin, source_first=source_first,
-                                  source_romanize=spoken)
+        pack, style = self._packer(raw)
+        limit, pinyin, spoken = style["limit"], style["romanize"], style["source_romanize"]
 
         def plain_of(items: list[tuple[str, str]]) -> str:
             return sep.join(format_pair(t, s, show_source, source_first=source_first)
                             for t, s in items)
 
-        display, grew = merge_bubble(prefix, pairs, limit=limit, show_source=show_source,
-                                     separator=sep, max_pairs=max_n, romanize=pinyin,
-                                     source_first=source_first, source_romanize=spoken)
+        display, grew = merge_bubble(prefix, pairs, max_pairs=max_n, **style)
         messages = pack(display)
         if prefix and not grew and len(messages) > 1:
             # 这几句自己就要翻页：先填满屏幕上那条剩下的地方，再接着往后翻
@@ -941,7 +1040,7 @@ class IncrementalTranslator:
 
         floor = float(getattr(cfg, "min_interval_s", 3.5) or 0.0)
         full = float(getattr(cfg, "page_hold_s", 5.0) or 0.0)
-        sent_items = []
+        sent_items: list = []
         sources = tuple(src for _dst, src, *_ in originals)
         joined: list[tuple] = []                 # 最后一页发出前拼进来的句子
 
@@ -1048,7 +1147,7 @@ class IncrementalTranslator:
             hist = self.stats.setdefault("page_hist", {})
             hist[key] = int(hist.get(key, 0)) + 1
 
-    def _bubble_prefix(self, cfg, pairs: list[tuple[str, str]], max_n: int):
+    def _bubble_prefix(self, cfg, count: int, max_n: int):
         """这一批该不该接在上一条后面；要接就返回上一条的句子，否则返回空。
 
         三道闸：上一条字数够长了不再接、隔太久不再接（怕粘不相干的话）、
@@ -1069,7 +1168,7 @@ class IncrementalTranslator:
             return []
         if max_age > 0 and (time.time() - at) > max_age:
             return []
-        if len(bubble) + len(pairs) > max_n:
+        if len(bubble) + count > max_n:
             return []
         return bubble
 
