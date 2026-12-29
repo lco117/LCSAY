@@ -929,6 +929,8 @@ class Settings:
     clipboard_paste_when: str = "session"     # session（整段一次）| each（每发一条）
     #: 边说边把原文粘到前台窗口（当语音输入法用）；开着时上面的自动粘贴停用
     dictation_paste: bool = False
+    #: 说到一半切了窗口：剩下的字等切回来再贴；关着就贴进当时正在用的窗口
+    dictation_same_window: bool = False
     dictation_hotkey: str = "shift+alt+n"  # 开 / 关边说边粘贴
     dictation_autostop: bool = False    # 语音输入：按一下开始的录音，这么久没出新字就自动停
     dictation_autostop_s: int = 30

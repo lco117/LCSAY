@@ -264,6 +264,7 @@ class Engine(
         self._dictation = Dictation(
             lambda: int(self.settings().clipboard_paste_delay_ms),
             enabled=lambda: bool(self.settings().dictation_paste),
+            pinned=lambda: bool(self.settings().dictation_same_window),
             on_away=lambda away: self.emit("dictation_away", {"away": away}))
         self._heard = NewText(time.monotonic())     # 我这边最后一次出新字
         self._unattended = False          # 这次录音是按一下开始的：忘了按停就一直录着

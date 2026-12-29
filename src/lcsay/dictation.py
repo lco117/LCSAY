@@ -100,14 +100,17 @@ class Dictation:
     """要粘贴的字排队，一个线程按顺序贴。线程用到了才开。
 
     `enabled`：等着切回来时关掉了「边说边粘贴」，剩下的就不贴了。
+    `pinned`：一句话说到一半切了窗口，剩下的等切回来再贴；关着就贴进当时正在用的窗口。
     `on_away`：开始等切回原来的窗口时报 True，不用等了报 False。
     """
 
     def __init__(self, delay_ms: Callable[[], int], enabled: Callable[[], bool] = lambda: True,
-                 on_away: Callable[[bool], None] = lambda _away: None) -> None:
+                 on_away: Callable[[bool], None] = lambda _away: None,
+                 pinned: Callable[[], bool] = lambda: True) -> None:
         self._delay_ms = delay_ms
         self._enabled = enabled
         self._on_away = on_away
+        self._pinned = pinned
         self._queue: queue.Queue[_Piece] = queue.Queue()
         self._closed = threading.Event()
         self._thread: threading.Thread | None = None
@@ -184,7 +187,7 @@ class Dictation:
                     self._set_away(False)
                     log.info("没切回原来的窗口，剩下的字不贴了")
                     continue
-                if outputs.foreground_window() != self._home:
+                if self._pinned() and outputs.foreground_window() != self._home:
                     continue
             pause = max(GATHER_S, self._pasted_at + APART_S - time.monotonic())
             if self._closed.wait(pause) or not self._wait_release():
@@ -221,6 +224,8 @@ class Dictation:
         """贴出去；返回还不能贴、要和后面的一起贴的那部分。"""
         while True:
             front, mine = outputs.foreground_window(), outputs.foreground_is_mine()
+            if not self._pinned():
+                self._home = 0
             if self._home and front != self._home:
                 newer = [p for p in pieces if p.turn != self._home_turn]
                 # 只是点了一下 LCSAY：新的一句说完了才算不回去了

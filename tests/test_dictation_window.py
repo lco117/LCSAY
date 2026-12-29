@@ -107,6 +107,23 @@ def test_panel_and_settings_stay_in_step(ctx, control):
     assert ctx.settings.dictation_autostop_s == 30 and not picker.own.isHidden()
 
 
+def test_everything_about_dictation_is_in_the_panel(ctx, control):
+    """齿轮下面直接就是全部相关的设置，不再跳去设置页。"""
+    control.set_paste(True)
+    window = control.window
+    window.show_panel(True)
+    window.form.widgets["dictation_same_window"].setChecked(True)
+    assert ctx.settings.dictation_same_window
+    window.looks["overlay_size"].buttons["large"].click()
+    assert ctx.settings.overlay_size == "large" and window.width() == SIZES["large"]["w"]
+    window.looks["overlay_theme"].buttons["light"].click()
+    assert window.line.tokens.name == "light"
+    ctx.settings.overlay_size = "small"                 # 设置页里改的，这里跟着变
+    ctx.settings_changed.emit("overlay_size")
+    assert window.looks["overlay_size"].buttons["small"].isChecked()
+    assert "N" in window.hotkey.text()
+
+
 def test_panel_opens_upwards_near_the_bottom_without_moving_the_bar(ctx, control):
     control.set_paste(True)
     window = control.window

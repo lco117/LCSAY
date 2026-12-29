@@ -48,6 +48,7 @@ PASTE_TIP = (
     "它会替你按 Ctrl+V：焦点在游戏里时，按键会发给游戏。剪贴板里原来的内容会被换掉。焦点在 LCSAY 自己的窗口上时只复制、不粘贴。识别有时会回头改前面的字，已经贴出去的不会跟着改。用「按住说话」、热键又带 Ctrl / Alt / Shift 时，松手后才会贴。用 Edge 在线识别时，它没说完的字不带标点，所以等一句说完才贴。打开后，「剪贴板」里的「自动粘贴」会停用，免得贴两遍。",  # noqa: E501
     "点悬浮条时，光标还留在你正在打字的窗口里。这时它会挡住自己那一小块地方的鼠标，也不显示「最近说的几句」，不会自动收起。关掉「显示底部悬浮条」的话，它也不出来。",
 )
+SAME_WINDOW_TIP = "关着时，字贴进你当时正在用的窗口。打开后，一句话开头贴在哪个窗口，剩下的也只贴在哪：切走了先留着，悬浮条上会提示，1 分钟内切回来就接着贴；切走后直接说新的一句，新的贴进新窗口，上一句剩下的不要了。"  # noqa: E501
 AUTOSTOP_TIP = "只管按一下开始的录音。「按住说话」松手就停；跟着游戏里开关麦时，由游戏里的麦克风决定。"  # noqa: E501
 
 #: VRChat 气泡里放什么：(键, 按钮文字)
@@ -188,6 +189,8 @@ class OutputPage(Page):
         ensure_controllers(ctx)
         self.dictation_key = HotkeyField(ctx, "dictation_hotkey", card)
         form.add_row("开关它的热键", self.dictation_key)
+        form.check("dictation_same_window", "说到一半切了窗口，等切回来再接着贴",
+                   on_change=tell("dictation_same_window"), tip=SAME_WINDOW_TIP)
         form.check("dictation_autostop", "很久没说话就自动停止录音",
                    on_change=tell("dictation_autostop"), tip=AUTOSTOP_TIP)
         start = form.grid.count()
@@ -274,7 +277,8 @@ class OutputPage(Page):
         s = self.ctx.settings
         for widget in self.autohide_rows:
             widget.setVisible(bool(s.overlay_autohide))
-        self.dictation_form.widgets["dictation_autostop"].setEnabled(s.dictation_paste)
+        for key in ("dictation_autostop", "dictation_same_window"):
+            self.dictation_form.widgets[key].setEnabled(s.dictation_paste)
         for widget in self.autostop_rows:
             widget.setVisible(s.dictation_paste and s.dictation_autostop)
         self.stop_picker.reload()

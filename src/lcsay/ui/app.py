@@ -197,7 +197,6 @@ class LcsayQtApp:
         breathe()
         self.overlay = OverlayDriver(self.ctx, on_open_settings=self.show_settings)
         self.dictation = DictationController(self.ctx, parent=self.ctx)
-        self.dictation.more_requested.connect(self.show_dictation_settings)
         self.speaker_pin = SpeakerPinController(self.ctx, parent=self.ctx)
         self.subtitle = SubtitleController(self.ctx, parent=self.ctx)
         self.subtitle.settings_requested.connect(self.show_speaker_settings)
@@ -283,11 +282,6 @@ class LcsayQtApp:
         """悬浮条右键「打开设置」：主窗口叫到前面并切到「发送与悬浮条」页（开关在那儿）。"""
         self.show_window()
         self.window.show_page_key("output/overlay")
-
-    def show_dictation_settings(self) -> None:
-        """悬浮条齿轮里的「更多设置…」。"""
-        self.show_window()
-        self.window.show_page_key("output/dictation")
 
     def _after_save(self) -> None:
         """每次落盘后：日志级别生效，热词表热更新给已加载的会话。"""

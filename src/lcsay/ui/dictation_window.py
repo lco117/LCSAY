@@ -1,6 +1,6 @@
 """底部悬浮条的另一种样子：打开「边说边粘贴」后，同一条变成能拖、能点的。
 
-麦克风按钮、正在说的字、齿轮（展开几项设置）、×（停止边说边粘贴），一直留着。整个窗口不接焦点：
+麦克风按钮、正在说的字、齿轮（展开和语音输入有关的设置）、×（停止边说边粘贴），一直留着。整个窗口不接焦点：
 点它的时候，光标还留在正在打字的窗口里，字才贴得过去。所以里面不放要敲键盘的输入框。
 
 平时那条鼠标穿透的在 `overlay_bar`；两条不会同时出来，都归「显示底部悬浮条」管。
@@ -18,7 +18,7 @@ from PySide6.QtWidgets import (
     QFrame,
     QGridLayout,
     QHBoxLayout,
-    QPushButton,
+    QLabel,
     QToolButton,
     QVBoxLayout,
     QWidget,
@@ -27,7 +27,12 @@ from PySide6.QtWidgets import (
 from ..engine import PHASE_FINALIZING, PHASE_RECORDING
 from ..hotkey import format_hotkey
 from ..i18n import tr
-from ..ui_common import OVERLAY_NOTE_S, phase_status
+from ..ui_common import (
+    OVERLAY_NOTE_S,
+    OVERLAY_SIZE_LABELS,
+    OVERLAY_THEME_LABELS,
+    phase_status,
+)
 from . import icons, pin_window  # noqa: F401  (齿轮图标是 pin_window 登记的)
 from .context import AppContext
 from .forms import FormBuilder
@@ -35,6 +40,7 @@ from .overlay_bar import SIZES, caption_font, fit_caption, overlay_tokens
 from .screens import ScreenKeeper
 from .theme import Tokens
 from .widgets.indicators import SILENT, bands_moved, paint_level_bars, smooth_bands
+from .widgets.segment_row import SegmentRow
 from .widgets.stop_picker import StopPicker
 
 MIN_W = 440                 # 小号悬浮条只有 380 宽，放不下按钮和提示
@@ -42,7 +48,8 @@ BAR_H = 46
 GAP = 6                     # 小条和设置面板之间
 METER_W, METER_H = 58, 16
 #: 这几项在设置页和齿轮里都能改，改了互相跟着变
-SHARED_KEYS = ("dictation_autostop", "dictation_autostop_s", "osc_enabled")
+SHARED_KEYS = ("dictation_same_window", "dictation_autostop", "dictation_autostop_s",
+               "dictation_hotkey", "osc_enabled", "overlay_size", "overlay_theme")
 
 
 def bar_width(size: str) -> int:
@@ -101,7 +108,6 @@ class SpokenLine(QWidget):
 
 class DictationWindow(QWidget):
     closed = Signal()
-    more_requested = Signal()
     #: 拖完了：小条左上角在哪
     moved = Signal(QPoint)
 
@@ -180,6 +186,8 @@ class DictationWindow(QWidget):
         def tell(key: str) -> Callable[[object], None]:
             return lambda _v: self.ctx.settings_changed.emit(key)
 
+        form.check("dictation_same_window", "说到一半切了窗口，等切回来再接着贴",
+                   on_change=tell("dictation_same_window"))
         form.check("dictation_autostop", "很久没说话就自动停止录音",
                    on_change=tell("dictation_autostop"))
         start = grid.count()
@@ -187,16 +195,26 @@ class DictationWindow(QWidget):
         form.add_row("安静多久就停", self.stop_picker)
         self.stop_widgets = form.widgets_since(start)
         form.check("osc_enabled", "发送到 VRChat chatbox（OSC）", on_change=tell("osc_enabled"))
-        more = QPushButton(tr("更多设置…"), self.panel)
-        more.setProperty("kind", "link")
-        more.setCursor(Qt.CursorShape.PointingHandCursor)
-        more.clicked.connect(lambda _c=False: self.more_requested.emit())
-        column.addWidget(more, 0, Qt.AlignmentFlag.AlignLeft)
+        #: 下拉框要焦点才弹得出来，这里用一排按钮
+        self.looks: dict[str, SegmentRow] = {}
+        for key, label, labels in (("overlay_size", "悬浮条尺寸", OVERLAY_SIZE_LABELS),
+                                   ("overlay_theme", "悬浮条主题", OVERLAY_THEME_LABELS)):
+            row = SegmentRow([(value, tr(text)) for value, text in labels.items()], self.panel)
+            row.picked.connect(lambda value, key=key: self._pick_look(key, value))
+            form.add_row(label, row)
+            self.looks[key] = row
+        self.hotkey = QLabel(self.panel)        # 录热键要敲键盘，只能在设置页里改
+        form.add_row("开关它的热键", self.hotkey)
         self.panel.hide()
         self.column.addWidget(self.panel)
         self.stop_picker.resized.connect(self.place)
 
     # ---------- 设置面板 ----------
+    def _pick_look(self, key: str, value: str) -> None:
+        setattr(self.ctx.settings, key, value)
+        self.ctx.schedule_save()
+        self.ctx.settings_changed.emit(key)
+
     def sync_panel(self) -> None:
         """设置在别处改了：没有对应的开关和按钮跟着变。"""
         s = self.ctx.settings
@@ -204,6 +222,9 @@ class DictationWindow(QWidget):
         for widget in self.stop_widgets:
             widget.setVisible(s.dictation_autostop)
         self.stop_picker.reload()
+        for key, row in self.looks.items():
+            row.show_only(getattr(s, key))
+        self.hotkey.setText(format_hotkey(s.dictation_hotkey))
         self.place()
 
     def show_panel(self, on: bool) -> None:
@@ -288,8 +309,6 @@ class DictationWindow(QWidget):
 class DictationController(QObject):
     """开着「边说边粘贴」和悬浮条时让它出来，把引擎的状态和字送进去。"""
 
-    more_requested = Signal()
-
     def __init__(self, ctx: AppContext, parent: QObject | None = None,
                  clock: Callable[[], float] = time.monotonic) -> None:
         super().__init__(parent)
@@ -342,7 +361,6 @@ class DictationController(QObject):
             self._caption, self._clear_at = ("", ""), None
             window = DictationWindow(self.ctx, self._origin())
             window.closed.connect(lambda: self.set_paste(False))
-            window.more_requested.connect(self.more_requested)
             window.moved.connect(self._remember)
             self.window = window
             window.line.set_text(self._shown(), self._hint())
@@ -385,6 +403,8 @@ class DictationController(QObject):
         if key in ("dictation_paste", "overlay_enabled"):
             self.sync()
         elif key in SHARED_KEYS and self.window is not None:
+            if key in ("overlay_size", "overlay_theme"):
+                self.window.apply_style()
             self.window.sync_panel()
 
     # ---------- 内容 ----------

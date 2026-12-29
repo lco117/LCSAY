@@ -289,6 +289,37 @@ def test_a_finished_sentence_said_in_lcsay_is_copied(desk, away):
     assert wait_for(lambda: desk.told == [True, False]) and len(desk.pasted) == 1
 
 
+def test_words_follow_me_to_the_new_window_unless_asked_to_wait(desk):
+    """默认：说到一半切了窗口，剩下的贴进当时正在用的窗口，不用等。"""
+    told: list[bool] = []
+    made = Dictation(lambda: 0, on_away=told.append, pinned=lambda: False)
+    try:
+        made.follow("今天天气")
+        assert wait_for(lambda: desk.places == [(1, "今天天气")])
+        desk.front = 2
+        made.put("今天天气不错。")
+        assert wait_for(lambda: desk.places[1:] == [(2, "不错。")])
+        assert told == [] and not Settings().dictation_same_window
+    finally:
+        made.close()
+
+
+def test_turning_it_off_while_waiting_lets_the_rest_go(desk):
+    pinned = [True]
+    made = Dictation(lambda: 0, pinned=lambda: pinned[0])
+    try:
+        made.follow("今天天气")
+        assert wait_for(lambda: len(desk.places) == 1)
+        desk.front = 2
+        made.put("今天天气不错。")
+        time.sleep(0.25)
+        assert len(desk.places) == 1
+        pinned[0] = False
+        assert wait_for(lambda: desk.places[1:] == [(2, "不错。")])
+    finally:
+        made.close()
+
+
 def test_the_rest_is_dropped_when_switched_off_or_too_late(desk, away, monkeypatch):
     desk.enabled = False
     assert wait_for(lambda: desk.told == [True, False])
