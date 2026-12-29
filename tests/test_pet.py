@@ -155,6 +155,27 @@ def test_my_bubble_is_exactly_what_vrchat_shows(qtbot, tmp_path, monkeypatch):
         pet.close()
 
 
+def test_bubble_shows_a_full_length_vrchat_message(qtbot):
+    from PySide6.QtCore import Qt
+    from PySide6.QtGui import QFontMetrics
+
+    from lcsay.ui.pet.window import PetBubble
+    from lcsay.ui.vr import pet as vr_pet
+
+    bubble = PetBubble()
+    qtbot.addWidget(bubble)
+    flags = Qt.TextFlag.TextWordWrap
+    for text in ("字" * 144, "\n".join(["一行十五个字一行十五个字一行"] * 9), "hello world " * 12):
+        bubble.show_text(text)
+        assert bubble.text == text.strip()                      # 一个字都不少
+        room = bubble.width() - 2 * bubble.PAD
+        need = QFontMetrics(bubble._fonts()[0]).boundingRect(0, 0, room, 10000, flags, bubble.text)
+        assert bubble.height() >= need.height() + 2 * bubble.PAD + bubble.TAIL
+        assert bubble.width() <= vr_pet.CANVAS_W and bubble.height() <= vr_pet.BUBBLE_H
+    bubble.show_text("字" * 200)                                 # 别人说的长句：到 144 个字为止
+    assert len(bubble.text) == 144 and bubble.text.endswith("…")
+
+
 def test_bubble_extras_are_opt_in(qtbot, tmp_path, monkeypatch):
     ctx, pet = controller(qtbot, tmp_path, monkeypatch, pet_enabled=True)
     pet.sync()

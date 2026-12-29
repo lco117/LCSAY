@@ -21,9 +21,19 @@ from PySide6.QtGui import (
 )
 from PySide6.QtWidgets import QWidget
 
+from ...board import MAX_CHARS
 from ...pet_brain import Pose
 from ..screens import ScreenKeeper
-from ..widgets.chatbox import BUBBLE_BG, BUBBLE_EDGE, FADED, RADIUS, TEXT
+from ..widgets.chatbox import (
+    BUBBLE_BG,
+    BUBBLE_EDGE,
+    FADED,
+    FONT_SIZES,
+    MAX_BUBBLE_W,
+    PAD_X,
+    RADIUS,
+    TEXT,
+)
 from . import art
 
 #: 宽度占所在屏幕高度的几分之几：分辨率、缩放不同的屏幕上看起来一样大
@@ -161,14 +171,18 @@ class PetWindow(QWidget):
 
 
 class PetBubble(QWidget):
-    """头顶的话泡：和首页的聊天气泡同一套样式（深底、细边、白字居中），不带色条之类的装饰。"""
+    """头顶的话泡：和首页的聊天气泡同一套样式（深底、细边、白字居中），不带色条之类的装饰。
 
-    MAX_WIDTH = 300
+    内容和发给 VRChat 的一样长（最多 144 个字、9 行）就全都显示，气泡跟着变高，不裁字。
+    """
+
     PAD = 12
     TAIL = 8
     TEXT_PX = 15
+    #: 字比首页预览小，宽度按同样的比例缩，每行放得下的字数就一样，换行的地方也一样
+    MAX_WIDTH = (MAX_BUBBLE_W - 2 * PAD_X) * TEXT_PX // FONT_SIZES[0] + 2 * PAD
     SUB_PX = 12
-    LINES_MAX = 6
+    SUB_LINES = 3
 
     def __init__(self) -> None:
         super().__init__(None, _FLAGS | Qt.WindowType.WindowTransparentForInput)
@@ -184,24 +198,37 @@ class PetBubble(QWidget):
         small.setPixelSize(self.SUB_PX)
         return main, small
 
+    @staticmethod
+    def _wrap(metrics: QFontMetrics, text: str, limit: int) -> Qt.TextFlag:
+        """按词换行；有一个词自己就比一行宽（长网址）时才允许从中间断开。"""
+        flags = Qt.TextFlag.TextWordWrap
+        if any(word.isascii() and metrics.horizontalAdvance(word) > limit
+               for word in text.split()):
+            flags |= Qt.TextFlag.TextWrapAnywhere
+        return flags
+
     def _rects(self) -> tuple[QRect, QRect]:
-        """正文和小字各占多大（超长的截掉尾部几行）。"""
+        """正文和小字各占多大：正文有几行算几行，小字最多三行。"""
         main, small = self._fonts()
         limit = self.MAX_WIDTH - 2 * self.PAD
-        flags = Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere
         out = []
-        for text, font, lines in ((self.text, main, self.LINES_MAX), (self.sub, small, 3)):
+        for text, font, lines in ((self.text, main, 0), (self.sub, small, self.SUB_LINES)):
             if not text:
                 out.append(QRect())
                 continue
             metrics = QFontMetrics(font)
-            rect = metrics.boundingRect(0, 0, limit, 10000, flags, text)
-            rect.setHeight(min(rect.height(), metrics.lineSpacing() * lines))
+            rect = metrics.boundingRect(0, 0, limit, 10000,
+                                        self._wrap(metrics, text, limit), text)
+            if lines:
+                rect.setHeight(min(rect.height(), metrics.lineSpacing() * lines))
             out.append(rect)
         return out[0], out[1]
 
     def show_text(self, text: str, sub: str = "", channel: str = "note") -> None:
-        self.text, self.sub, self.channel = text.strip(), sub.strip(), channel
+        text = text.strip()
+        if len(text) > MAX_CHARS:             # 别人说的长句：和 VRChat 一样到 144 个字为止
+            text = text[:MAX_CHARS - 1].rstrip() + "…"
+        self.text, self.sub, self.channel = text, sub.strip(), channel
         if not self.text:
             self.hide()
             return
@@ -218,7 +245,7 @@ class PetBubble(QWidget):
         y = pet.top() - self.height() + pet.height() // 10
         below = y < area.top()
         if below:
-            y = pet.bottom()
+            y = max(area.top(), min(pet.bottom(), area.bottom() - self.height() + 1))
         tail = min(max(center - x, 16), self.width() - 16)
         if below != self.below or tail != self.tail_x:
             self.below, self.tail_x = below, tail
@@ -245,15 +272,19 @@ class PetBubble(QWidget):
         painter.strokePath(shape, QPen(BUBBLE_EDGE, 1.0))
         main, small = self._rects()
         font_main, font_small = self._fonts()
-        flags = int(Qt.TextFlag.TextWordWrap | Qt.TextFlag.TextWrapAnywhere
-                    | Qt.AlignmentFlag.AlignHCenter)
+        limit = self.MAX_WIDTH - 2 * self.PAD
+        center = Qt.AlignmentFlag.AlignHCenter
         left, width = self.PAD, self.width() - 2 * self.PAD
         painter.setFont(font_main)
         painter.setPen(QColor(TEXT))
-        painter.drawText(QRect(left, int(top) + self.PAD, width, main.height()), flags, self.text)
+        painter.drawText(QRect(left, int(top) + self.PAD, width, main.height()),
+                         int(self._wrap(QFontMetrics(font_main), self.text, limit) | center),
+                         self.text)
         if self.sub:
             painter.setFont(font_small)
             painter.setPen(QColor(FADED))
             painter.drawText(QRect(left, int(top) + self.PAD + main.height() + 3, width,
-                                   small.height()), flags, self.sub)
+                                   small.height()),
+                             int(self._wrap(QFontMetrics(font_small), self.sub, limit) | center),
+                             self.sub)
         painter.end()
