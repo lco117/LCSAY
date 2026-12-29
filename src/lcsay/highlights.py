@@ -9,14 +9,14 @@ from dataclasses import dataclass
 from typing import Any
 
 #: 换一批新功能就改它；和设置里记着的不一样，就说明还没看过
-EDITION = "2026-12-26"
+EDITION = "2026-12-29"
 #: 不去哪个设置，而是打开搜索框
 FINDER = "finder"
 
 
 @dataclass(frozen=True)
 class Highlight:
-    icon: str
+    art: str                        # 上面那张小图（见 `ui/dialogs/news_art.py`）
     title: str
     text: str
     page: str                       # 去哪一页；`FINDER` = 打开搜索框
@@ -24,16 +24,19 @@ class Highlight:
 
 
 HIGHLIGHTS = (
-    Highlight("eye", "字幕没看清，再看一遍",
+    Highlight("recall", "字幕没看清，再看一遍",
               "按 {key}，最近五句会再出来一会儿。", "about", "再看刚才的字幕热键"),
-    Highlight("speaker", "字幕不跟着人跑了",
+    Highlight("still", "字幕不跟着人跑了",
               "开了「字幕出现在说话的人那一边」的话，一句话出来后就不动了。", "speaker",
               "声音方位与远近"),
-    Highlight("output", "翻页后剩几个字，不再单独占一条",
-              "一长句分几页发时，最后一页还有空位，下一句就接在后面。", "output",
-              "一条气泡最多放几句（并条）"),
-    Highlight("mic", "当输入法用更方便",
-              "打开「边说边粘贴」，底下那条可以点、可以拖。", "output", "语音输入法"),
+    Highlight("pages", "长句在句号处翻页",
+              "一次说了好几句，会在一句说完的地方分成几页，每页都是完整的话；下一句放得下就接在后面。",
+              "output", "单条字符上限"),
+    Highlight("dictation", "当输入法用更方便",
+              "打开「边说边粘贴」，底下那条可以点、可以拖，设置都在齿轮里。",
+              "output", "语音输入法"),
+    Highlight("picture", "把聊天做成图片",
+              "在会话历史里右键一句话，选「多选…」，挑好几句做成一张图。", "history"),
     Highlight("search", "Ctrl+K 能直接用功能",
               "比如打「清空气泡」，按回车就清空。", FINDER),
 )
