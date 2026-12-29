@@ -270,11 +270,11 @@ def test_long_sentences_in_a_room_for_two_become_samples(tmp_path, monkeypatch):
         book.only(line, "Bobby", CLIP)
         return line
 
-    said([0, 1], 2.0)
-    said([0, 1], 6.0)                                               # 头一句长的先等等
+    for _ in range(3):
+        said([1, 0], 6.0)                                           # NPC 一直在说：牌子没亮过，不收
+    said([0, 1], 6.0)
     assert store.prints() == []
-    said([1, 0], 6.0)                                               # 视频里的声音：没有第二句像它
-    assert store.prints() == []
+    book.tag(_hear(book, sid, [0, 1]), "Bobby", True, CLIP)         # 他说话时牌子亮了
     kept = said([0.05, 0.999], 6.0)
     assert [row["line"] for row in store.prints()] == [kept]
     said([1, 0], 9.0)                                               # 和他的样本不是一个声音
@@ -287,8 +287,8 @@ def test_a_video_in_a_room_for_two_is_taken_back_once_his_voice_is_known(tmp_pat
     monkeypatch.setitem(speakers._tier, "named_only", True)
     video, his = _hear(book, sid, [1, 0]), _hear(book, sid, [0.05, 0.999])
     assert book.only(video, "Bobby") and book.only(his, "Bobby")
-    _know(book, sid, "Bobby", [0, 1], times=4)                     # 三条样本：声音熟了
-    assert len(store.prints()) >= speakers.SOLID_PRINTS
+    _know(book, sid, "Bobby", [0, 1])                              # 牌子亮着说过两句：知道是谁了
+    assert len(store.prints()) == 1
     assert _name(book, video) == "" and _name(book, his) == "Bobby"
     assert book.only(_hear(book, sid, [1, 0]), "Bobby") == []       # 以后完全不像的也不标
 

@@ -131,6 +131,9 @@ ODD, ODD_REST = 0.53, 2
 SOLID_PRINTS = 3                        # 样本有这么多条，才敢说「这不是他的声音」
 PROOF_LINES = 800                       # 对证据时看最近这么多句
 ROOM_LINES = 60                         # 两个人的房间里，往回看这么多句找同一个声音
+#: 两个人的房间里，声音和他的样本连这么像都没有，就是视频、NPC 在说。实录里别人的声音 97% 在这以下，
+#: 他自己的只有 3%；一条样本就够比，所以他的牌子亮过两句以后就分得开
+ROOM_UNLIKE = 0.33
 NEW_PERSON = -1                         # assign() 里表示「新建一个人」
 
 #: 按编号轮着用的人物颜色（深浅两套主题上都看得清）。
@@ -183,6 +186,16 @@ def _rank(voices: dict[int, list[np.ndarray]],
 def _unlike(prints: list[np.ndarray], vec: np.ndarray) -> bool:
     """这个人的样本够多了，这句却一点都不像他。"""
     return len(prints) >= SOLID_PRINTS and score(prints, vec) < UNLIKE * float(_tier["scale"])
+
+
+def _stranger(prints: list[np.ndarray], row: dict) -> bool:
+    """两个人的房间里：这句是不是视频、NPC 说的（他的声音已经知道了，听着却不是）。"""
+    vec = unpack_vec(row["vec"])
+    if vec is None or not prints:
+        return False
+    if row["status"] == STATUS_SHORT:           # 太短的声纹不准，照一般的标准
+        return _unlike(prints, vec)
+    return score(prints, vec) < ROOM_UNLIKE * float(_tier["scale"])
 
 
 @dataclass
@@ -507,8 +520,8 @@ class SpeakerBook:
     def only(self, line: int, name: str, audio: np.ndarray | None = None) -> list[int]:
         """说这句时房间里除了我只有 `name`：声音没认出是谁，就算他说的。返回要重新打标签的句号。
 
-        世界里的视频、NPC 也会出声，所以不当名牌那样的证据；他的声音早就熟了、这句又完全不像，
-        就不标。`audio`：开着说话人识别时给，说得够长的句子收成他的样本。"""
+        世界里的视频、NPC 也会出声，所以不当名牌那样的证据；知道他的声音以后（说话时他的牌子
+        亮着，对上过两句），听着不像他的就不标。`audio`：开着说话人识别时给，说得够长的句子收成他的样本。"""
         row = self.store.line(line)
         if row is None or row["channel"] != "speaker" or row["how"] in ("manual", HOW_TAG):
             return []
@@ -517,9 +530,9 @@ class SpeakerBook:
             if voice["vrc"] == name:            # 声音、房间都说是他
                 self._learn_alone(voice["id"], row, audio)
             return []
-        if self._not_his(name, unpack_vec(row["vec"])):
-            return []
         owner = self._owner(name)
+        if owner is not None and _stranger(self._voices(owner["id"]), row):
+            return []
         pid = owner["id"] if owner else self.store.new_tagged_person(name, row["session"])
         self.store.update_line(line, person=pid, how=HOW_ROOM, score=None,
                                status="" if row["status"] == STATUS_UNSURE else row["status"])
@@ -529,8 +542,8 @@ class SpeakerBook:
     def _learn_alone(self, pid: int, row: dict, audio: np.ndarray | None) -> None:
         """两个人的房间里的一句长句子：收成他的样本。
 
-        头一条要等同一个声音说过两句长的，免得把放了一句的视频当成他；以后的只收和已有样本是
-        同一个声音的。短的、几个人一起说的、声音没认准的都不收。"""
+        头一条要这个声音说话时他的牌子亮过：视频、NPC 说得再多，牌子也不会亮。没开看名牌的
+        就只标名字、不收。以后的只收和已有样本是同一个声音的。短的、几个人一起说的、声音没认准的都不收。"""
         vec = unpack_vec(row["vec"])
         if (audio is None or vec is None or float(row["seconds"] or 0) < ROOM_LEARN_S
                 or row["status"] not in ("", STATUS_UNSURE)
@@ -544,8 +557,7 @@ class SpeakerBook:
             alike = any(
                 (v := unpack_vec(r["vec"])) is not None and float(v @ vec) >= same_voice()
                 for r in self.store.heard_lines(ROOM_LINES)
-                if r["person"] == pid and r["how"] == HOW_ROOM and r["id"] != row["id"]
-                and float(r["seconds"] or 0) >= ROOM_LEARN_S)
+                if r["person"] == pid and r["how"] == HOW_TAG and r["id"] != row["id"])
         if alike:
             self.add_print(pid, vec, audio, source="auto", session=row["session"],
                            line=row["id"], seconds=float(row["seconds"]))
@@ -726,7 +738,7 @@ class SpeakerBook:
                                        status=STATUS_SHORT if short else STATUS_UNSURE)
 
     def _take_back(self, heard: list[dict], moves: Moves) -> None:
-        """只因为房间里没有别人才标成他的：现在他的声音熟了，完全不像他的是视频、NPC 在说，撤掉。"""
+        """只因为房间里没有别人才标成他的：现在知道他的声音了，不像他的是视频、NPC 在说，撤掉。"""
         voices: dict[int, list[np.ndarray]] = {}
         for row in heard:
             vec = unpack_vec(row["vec"]) if row["how"] == HOW_ROOM else None
@@ -735,7 +747,7 @@ class SpeakerBook:
             pid = row["person"]
             if pid not in voices:
                 voices[pid] = self._voices(pid)
-            if _unlike(voices[pid], vec):
+            if _stranger(voices[pid], row):
                 moves.lines.append((row["id"], pid, None, row["how"], row["score"]))
                 self.store.update_line(row["id"], person=None, how="",
                                        status=row["status"] or STATUS_UNSURE)
