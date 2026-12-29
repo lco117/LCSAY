@@ -253,9 +253,10 @@ BACKEND_LABELS = {"cpu": "Qwen3-ASR · CPU（不占显存）",
                   "alifun": "云端识别 · 阿里 Fun-ASR（边说边出字）"}
 
 
-#: Qwen3-ASR 的两个大小（设置里的 `asr_model`）
+#: 本地识别能选的模型（设置里的 `asr_model`）；没写名字的是 Qwen3-ASR
 ASR_MODEL_LABELS = {"0.6b": "0.6B（默认，下载 811 MB）",
-                    "1.7b": "1.7B（更大更准，下载 1447 MB）"}
+                    "1.7b": "1.7B（更大更准，下载 1447 MB）",
+                    "cohere-nano": "Cohere 2 Nano（更快，不支持热词，下载 503 MB）"}
 
 
 class _EngineValues(Mapping):

@@ -9,6 +9,7 @@ from PySide6.QtCore import QTimer
 from PySide6.QtWidgets import QLabel, QProgressBar, QPushButton, QWidget
 
 from ... import cloud_asr, providers
+from ...asr import cohere_language
 from ...audio import list_devices, match_input_device
 from ...edge_asr import supported_language as edge_supported
 from ...i18n import tr
@@ -179,6 +180,7 @@ class AsrPage(Page):
     def _on_size_picked(self, _value: object) -> None:
         previous, self._size = self._size, self.ctx.settings.asr_model
         self.models.model_changed(previous, self.mirror_combo.currentData())
+        self._show_backend_note()
 
     def _show_backend_note(self) -> None:
         """选了 SenseVoice / 在线识别：说清它的取舍；源语言它不认就直说。"""
@@ -198,11 +200,17 @@ class AsrPage(Page):
         for widget in self._fun_only:
             widget.setVisible(backend == "alifun")
         self._show_bench()
-        if not other:
+        cohere = not other and s.asr_model == "cohere-nano"
+        if not other and not cohere:
             self.backend_note.setVisible(False)
             return
         codes = [s.source_lang] + ([s.speaker_source_lang] if s.speaker_enabled else [])
-        if backend == "edge":
+        if cohere:
+            text = tr("Cohere 2 Nano 只认 14 种语言：中文、英语、日语、韩语、越南语、阿拉伯语、法语、德语、意大利语、西班牙语、葡萄牙语、荷兰语、波兰语、希腊语。不支持热词。源语言选定一种比选「自动」更准。")  # noqa: E501
+            bad = [c for c in dict.fromkeys(codes) if c != "auto" and cohere_language(c) is None]
+            if bad:
+                text += " " + tr("当前源语言（{langs}）不在其中，会识别不准，建议换回 Qwen3-ASR。", langs=" / ".join(tr(LANG_LABELS.get(c, c)) for c in bad))  # noqa: E501
+        elif backend == "edge":
             text = tr("Edge 在线识别把声音发到微软的服务器识别，本机几乎不占 CPU 和显卡，适合低配电脑。它借用的是 Edge 浏览器的内部接口，不是正式开放的服务，微软一改就可能突然用不了；需要连得上微软（连不上可以打开下面的代理开关），不支持热词。字幕关着时也是边说边识别，只是不显示。")  # noqa: E501
             bad = [c for c in dict.fromkeys(codes) if not edge_supported(c)]
             if "auto" in bad:
@@ -412,6 +420,7 @@ class AsrPage(Page):
             "asr_model", "识别模型", list(ASR_MODEL_LABELS.items()), on_change=self._on_size_picked)
         form.hint("1.7B 认得更准，但占显存更多（约 1.7 GB，0.6B 约 1.1 GB），出字也慢一些。显存紧张或用 CPU 识别时，建议用 0.6B。",  # noqa: E501
                   more="按模型发布方公布的成绩，1.7B 识别日语、俄语、德语明显更准，英语、韩语也更准，中文差别不大。在一张 6 GB 显存的显卡上实测，1.7B 每次识别慢两成左右；用 CPU 时慢五到七成。几个人同时说话、环境很吵时，换大模型不一定有改善。两个模型可以都留在硬盘上，随时切换。")  # noqa: E501
+        form.hint("Cohere 2 Nano 识别一句的时间不到 0.6B 的一半，显存也少用一半，只用 CPU 时差别更大。日语、韩语、英语更准，中文不如 0.6B。")  # noqa: E501
         self._qwen_only += form.widgets_since(start)
         self.model_label = QLabel("…", card)
         form.add_row("状态", self.model_label)

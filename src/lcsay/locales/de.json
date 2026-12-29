@@ -2557,5 +2557,10 @@
   "一次说了好几句，会在一句说完的地方分成几页，每页都是完整的话；下一句放得下就接在后面。": "Sagst du mehrere Sätze am Stück, wird dort umgebrochen, wo ein Satz endet; jede Seite ist vollständig. Passt der nächste Satz noch, kommt er dahinter.",
   "打开「边说边粘贴」，底下那条可以点、可以拖，设置都在齿轮里。": "Schalte „Beim Sprechen einfügen“ ein: Die Leiste unten lässt sich anklicken und verschieben. Die Einstellungen stecken im Zahnrad.",
   "把聊天做成图片": "Ein Gespräch als Bild",
-  "在会话历史里右键一句话，选「多选…」，挑好几句做成一张图。": "Im Verlauf eine Zeile rechtsklicken, „Mehrere auswählen…“ wählen und die Zeilen zu einem Bild zusammenstellen."
+  "在会话历史里右键一句话，选「多选…」，挑好几句做成一张图。": "Im Verlauf eine Zeile rechtsklicken, „Mehrere auswählen…“ wählen und die Zeilen zu einem Bild zusammenstellen.",
+  "Cohere 2 Nano（更快，不支持热词，下载 503 MB）": "Cohere 2 Nano (schneller, keine Hotwords, 503 MB Download)",
+  "Cohere 2 Nano 识别一句的时间不到 0.6B 的一半，显存也少用一半，只用 CPU 时差别更大。日语、韩语、英语更准，中文不如 0.6B。": "Cohere 2 Nano braucht pro Satz weniger als halb so lange wie 0.6B und nur halb so viel VRAM; auf der CPU ist der Abstand noch größer. Japanisch, Koreanisch und Englisch erkennt es genauer, Chinesisch schlechter als 0.6B.",
+  "Cohere 2 Nano 只认 14 种语言：中文、英语、日语、韩语、越南语、阿拉伯语、法语、德语、意大利语、西班牙语、葡萄牙语、荷兰语、波兰语、希腊语。不支持热词。源语言选定一种比选「自动」更准。": "Cohere 2 Nano kennt nur 14 Sprachen: Chinesisch, Englisch, Japanisch, Koreanisch, Vietnamesisch, Arabisch, Französisch, Deutsch, Italienisch, Spanisch, Portugiesisch, Niederländisch, Polnisch und Griechisch. Keine Hotwords. Eine feste Ausgangssprache ist genauer als „Automatisch“.",
+  "Cohere 2 Nano 不支持热词，这张表现在不生效。": "Cohere 2 Nano unterstützt keine Hotwords, diese Liste wirkt daher gerade nicht.",
+  "选的识别模型 Cohere 2 Nano 还没下载（{size}，中断了可以接着下）。\n也可以稍后到「语音识别」页下载，或在那里换回 0.6B。": "Das gewählte Erkennungsmodell Cohere 2 Nano ist noch nicht heruntergeladen ({size}; ein abgebrochener Download lässt sich fortsetzen).\nDu kannst es auch später auf der Seite „Spracherkennung“ laden oder dort zu 0.6B zurückwechseln."
 }

@@ -276,6 +276,9 @@ class HotwordsPage(Page):
         elif (self.ctx.settings.asr_backend in CLOUD_ASR
               and not takes_hotwords(self.ctx.settings)):
             state = tr("当前的云端识别不支持热词，这张表现在不生效。")
+        elif (self.ctx.settings.asr_backend not in CLOUD_ASR
+              and self.ctx.settings.asr_model == "cohere-nano"):
+            state = tr("Cohere 2 Nano 不支持热词，这张表现在不生效。")
         elif not self.ctx.settings.hotword_enabled:
             state = tr("已关闭：整张表不生效（内容保留，勾上就恢复）。")
         elif asr is None:

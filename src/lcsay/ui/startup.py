@@ -145,6 +145,10 @@ class StartupController(QObject):
         elif sensevoice:
             title = "需要下载识别模型"
             body = "SenseVoice 模型约 231 MiB（支持断点续传），只用 CPU，不占显卡。\n下载完就能开始说话，也可以稍后到「语音识别」页点『下载模型』。"  # noqa: E501
+        elif size == "cohere-nano":
+            title = "需要下载识别模型"
+            body = tr("选的识别模型 Cohere 2 Nano 还没下载（{size}，中断了可以接着下）。\n也可以稍后到「语音识别」页下载，或在那里换回 0.6B。",  # noqa: E501
+                      size=status["size_label"])
         elif size != "0.6b":
             title = "需要下载识别模型"
             body = tr("选的识别模型 Qwen3-ASR {model} 还没下载（{size}，中断了可以接着下）。\n也可以稍后到「语音识别」页下载，或在那里换回 0.6B。",  # noqa: E501

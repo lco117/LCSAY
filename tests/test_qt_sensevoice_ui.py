@@ -71,3 +71,13 @@ def test_hotword_switch_greyed_for_sensevoice(qtbot, ctx):
     assert not page.enable_switch.isEnabled()
     assert page.backend_note.isVisible()
     assert "SenseVoice" in page.state_label.text()
+
+
+def test_cohere_note_names_the_languages_it_lacks(qtbot, ctx):
+    ctx.settings.asr_model = "cohere-nano"
+    page = _asr_page(qtbot, ctx)
+    assert page.backend_note.isVisible() and "14 种语言" in page.backend_note.text()
+    assert "不在其中" not in page.backend_note.text()
+    ctx.settings.source_lang = "ru"
+    page._show_backend_note()
+    assert "不在其中" in page.backend_note.text()
