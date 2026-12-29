@@ -720,7 +720,8 @@ def test_star_note_and_filters_on_bubbles(page, qtbot, monkeypatch):
     store = page.hub.store
     page.chat.set_star(page.lines[1], True)
     assert store.line(page.lines[1])["star"] == 1
-    assert [b.text() for b in page.chat.findChildren(QPushButton) if "星标" in b.text()] \
+    assert [b.text() for b in page.chat.findChildren(QPushButton)
+            if "星标" in b.text() and b is not page.chat.pick_bar.star] \
         == ["★ 星标 · 1"]
     monkeypatch.setattr(QInputDialog, "getMultiLineText",
                         lambda *a, **k: ("记得问他地图名", True))
