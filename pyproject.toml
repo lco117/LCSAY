@@ -24,7 +24,7 @@ classifiers = [
 # 读 requirements-lock.txt（带 sha256 的完整闭包，--require-hashes 安装）。
 dependencies = [
   # ASR 运行时：transcribe.cpp 的 Python 绑定（含 ggml CPU / Vulkan 原生库）
-  "transcribe-cpp==0.4.2",
+  "transcribe-cpp==0.6.0",
   "numpy>=1.26",
   # 语音段检测：Silero VAD v4 (ONNX)
   "onnxruntime>=1.17",

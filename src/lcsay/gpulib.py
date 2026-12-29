@@ -31,16 +31,16 @@ from .paths import data_dir, exe_dir, is_frozen
 log = logging.getLogger("gpulib")
 
 #: 必须与依赖锁里的 transcribe-cpp-native 版本一致（有测试守着）
-TRANSCRIBE_VERSION = "0.4.2"
+TRANSCRIBE_VERSION = "0.6.0"
 WHEEL = f"transcribe_cpp_native-{TRANSCRIBE_VERSION}-py3-none-win_amd64.whl"
-WHEEL_PATH = ("packages/64/fe/1c76d4afdc60e993db819c89af80719f0fb654180286581f6c6ccb287235/"
+WHEEL_PATH = ("packages/c1/f5/ec28c26e2b922bf108620beff7526b222820f6ed9608ab3216de38f7cb8f/"
               + WHEEL)
-WHEEL_SIZE = 18_274_526
-WHEEL_SHA256 = "64bc2f383b27fdd3a31e84232df4ecfe063bfd08879a17f13136b7a27c1903d2"
+WHEEL_SIZE = 18_283_895
+WHEEL_SHA256 = "962831b15077339d2b2fbf3a70d8ade163e67941577f5ffbee3797e5a7d20d4f"
 DLL = "ggml-vulkan.dll"
 DLL_MEMBER = f"transcribe_cpp_native/_native/{DLL}"
-DLL_SIZE = 43_652_608
-DLL_SHA256 = "6f7a0725260c9c5ec0026b9c6426e54e42cb77ccccbccce126d023ca969423d8"
+DLL_SIZE = 43_355_648
+DLL_SHA256 = "fa8b8b13655cca70476c1792ad749aee3e2a60d2b376dea1c9979b2beeeefca2"
 
 #: 按这个顺序试，前一个失败才试下一个；官方源**永远排最后**
 MIRRORS: tuple[str, ...] = (

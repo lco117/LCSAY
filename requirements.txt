@@ -8,7 +8,7 @@
 #
 # 改这里的版本 → 必须重新生成 lock（scripts/gen_requirements_lock.ps1），
 # 否则 CI 装到的仍是 lock 里那些旧版本。
-transcribe-cpp==0.4.2
+transcribe-cpp==0.6.0
 numpy==2.5.5
 onnxruntime==1.32.0
 sounddevice==0.5.6
