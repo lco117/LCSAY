@@ -4,7 +4,10 @@ from __future__ import annotations
 
 import importlib.util
 import re
+import sys
 from pathlib import Path
+
+import pytest
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -33,14 +36,30 @@ def test_trim_table_keeps_every_qt_module_the_source_imports():
 def test_trim_keeps_the_image_plugins_users_pick_pictures_with():
     """1.7.0 和更早的安装版选 jpg / webp 当背景没有反应：格式插件被裁掉了。"""
     trim = _trim()
+    shape = ("PySide6\\plugins\\imageformats\\{}.dll" if sys.platform == "win32"
+             else "PySide6/Qt/plugins/imageformats/lib{}.so")
     for name in ("qjpeg", "qwebp", "qico"):
-        assert trim._wanted(f"PySide6\\plugins\\imageformats\\{name}.dll")
-    assert not trim._wanted("PySide6\\plugins\\imageformats\\qtiff.dll")
+        assert trim._wanted(shape.format(name))
+    assert not trim._wanted(shape.format("qtiff"))
+
+
+@pytest.mark.skipif(sys.platform == "win32", reason="Linux 包的裁剪表")
+def test_linux_trim_keeps_what_the_window_and_input_method_need():
+    trim = _trim()
+    qt = "PySide6/Qt/"
+    for kept in ("plugins/platforms/libqxcb.so", "plugins/platforms/libqwayland.so",
+                 "plugins/platforms/libqoffscreen.so",
+                 "plugins/platforminputcontexts/libibusplatforminputcontextplugin.so",
+                 "plugins/wayland-shell-integration/libxdg-shell.so",
+                 "lib/libQt6OpenGL.so.6", "lib/libQt6DBus.so.6", "lib/libQt6XcbQpa.so.6"):
+        assert trim._wanted(qt + kept), kept
+    for cut in ("plugins/platformthemes/libqgtk3.so", "lib/libQt6Quick.so.6"):
+        assert not trim._wanted(qt + cut), cut
 
 
 def test_both_builds_share_one_list_and_it_covers_every_asset():
     """单文件版以前自己写一份清单，漏了测速用的语音。"""
-    for name in ("lcsay.spec", "lcsay-portable.spec"):
+    for name in ("lcsay.spec", "lcsay-portable.spec", "lcsay-linux.spec"):
         text = (ROOT / name).read_text(encoding="utf-8")
         assert "datas=contents.datas" in text and "hiddenimports=contents.hiddenimports" in text
         assert "excludes=contents.excludes" in text
