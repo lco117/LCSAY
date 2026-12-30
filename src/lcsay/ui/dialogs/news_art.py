@@ -148,8 +148,36 @@ def _search(d: _Pen) -> None:
         d.box(70, y + 6, wide, 6, t.text if not i else t.dim, 3, alpha=0.8 if not i else 0.4)
 
 
+def _faster(d: _Pen) -> None:
+    """认同一句话要的时间：条越短越快。"""
+    t = d.t
+    for y, name, wide, new in ((18, "Qwen3-ASR 0.6B", 272, False),
+                               (68, "Cohere 2 Nano", 136, True)):
+        d.text(22, y, 200, name, t.text, 12, new)
+        d.box(22, y + 23, 272, 10, t.surface, 5, t.border)
+        d.box(22, y + 23, wide, 10, t.accent if new else t.dim, 5, alpha=1.0 if new else 0.55)
+
+
+def _voices(d: _Pen) -> None:
+    t = d.t
+    d.box(22, 16, 272, 48, t.surface, 12, t.border)
+    d.box(32, 26, 28, 28, t.accent, 14)
+    d.icon("speaker", 38, 32, "#ffffff", 16)
+    d.text(72, 29, 130, "おはよう！", t.text, 14, True)
+    for i, tall in enumerate((8, 16, 24, 14, 20, 28, 18, 10, 20, 12, 6)):
+        d.box(200 + i * 7, 40 - tall / 2, 3, tall, t.accent, 1.5)
+    x = 22.0
+    for name, wide in (("Mio", 56), ("DeepSeek", 88), ("Qwen-Audio 3.1", 116)):
+        mine = name == "Mio"
+        d.box(x, 80, wide, 26, t.accent if mine else t.surface, 13, "" if mine else t.border,
+              alpha=0.24 if mine else 1.0)
+        d.text(x, 84, wide, name, t.accent if mine else t.text, 11, mine, _CENTER)
+        x += wide + 6
+
+
 ARTS: dict[str, Callable[[_Pen], None]] = {
-    "recall": _recall, "still": _still, "pages": _pages, "dictation": _dictation,
+    "faster": _faster, "voices": _voices, "recall": _recall,
+    "still": _still, "pages": _pages, "dictation": _dictation,
     "picture": _picture, "search": _search}
 
 

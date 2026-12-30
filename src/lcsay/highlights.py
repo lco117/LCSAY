@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 #: 换一批新功能就改它；和设置里记着的不一样，就说明还没看过
-EDITION = "2026-12-29"
+EDITION = "2026-12-30"
 #: 不去哪个设置，而是打开搜索框
 FINDER = "finder"
 
@@ -24,6 +24,12 @@ class Highlight:
 
 
 HIGHLIGHTS = (
+    Highlight("faster", "识别可以更快",
+              "「识别模型」里多了 Cohere 2 Nano，比默认的快约一倍，显存少一半；"
+              "中文不如默认的准，也不支持热词。", "asr", "识别模型"),
+    Highlight("voices", "朗读有了新声音",
+              "「语音引擎」里多了不联网的本机小模型，还有要自己填 Key 的阿里云百炼和 DeepSeek。",
+              "interpret", "语音引擎"),
     Highlight("recall", "字幕没看清，再看一遍",
               "按 {key}，最近五句会再出来一会儿。", "about", "再看刚才的字幕热键"),
     Highlight("still", "字幕不跟着人跑了",
