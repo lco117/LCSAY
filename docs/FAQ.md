@@ -147,9 +147,8 @@ chatbox 那边还有默认 1.5 s 的节流下限（`min_interval_s`），那是�
 
 ## 能在 macOS / Linux 上用吗
 
-不能，也没有计划：悬浮条鼠标穿透、全局热键、剪贴板都是 Win32 调用。
-识别与翻译的内核（`asr.py` / `translator.py` / `incr.py`）是纯 Python，
-想移植的话把 UI 与 `outputs.py` 的 Win32 部分替换掉就行。
+macOS 不能。Linux 版刚开始做，现在只能从源码运行，见 [Linux 版](LINUX.md)：
+麦克风说话、识别、翻译、发到 VRChat 气泡能用，全局热键、听别人说话、屏幕翻译和 VR 还不行。
 
 ## 会不会把我的语音传到别处
 
