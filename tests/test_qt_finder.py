@@ -79,6 +79,19 @@ def test_hidden_row_says_why(win, qtbot):
     assert "没有显示" in win.toast.text()
 
 
+@pytest.mark.parametrize("backend", ["cpu", "alifun"])
+def test_same_name_twice_goes_to_the_one_on_screen(win, backend):
+    """本地和阿里云各有一个「识别模型」，在同一张卡片里，同一时间只显示一个。"""
+    from lcsay.ui.widgets.finder import scan
+
+    win.ctx.settings.asr_backend = backend
+    win.show_page_key("asr")
+    page = win.current_page
+    page._show_backend_note()
+    hits = [e for e in scan(page, "asr", "asr", "语音识别") if e.title == "识别模型"]
+    assert len(hits) == 1 and hits[0].target.isVisibleTo(page), backend
+
+
 def test_words_behind_question_marks_are_found_too(win, qtbot):
     win.pages[page_index("speaker")]
     assert "监听设备" in _open(win, qtbot, "虚拟声卡")              # 这一行后面的「?」

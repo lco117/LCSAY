@@ -184,7 +184,7 @@ def _row_words(row: QWidget, card: QFrame) -> str:
 def scan(page: QWidget, key: str, icon: str, label: str) -> list[Entry]:
     """一页上能搜的条目，按出现的先后。"""
     found: list[Entry] = []
-    seen: set[tuple[str, int]] = set()
+    seen: dict[tuple[str, int], int] = {}       # (名字, 卡片) → 在 found 里第几个
     titles: dict[int, str] = {}
     hints: dict[int, list[str]] = {}
     cards = [w for w in page.findChildren(QFrame) if w.property("role") == "card"]
@@ -198,19 +198,27 @@ def scan(page: QWidget, key: str, icon: str, label: str) -> list[Entry]:
         if titles[id(card)] and titles[id(card)] != label:      # 和页面同名的，页面那条就够了
             found.append(Entry(titles[id(card)], key, icon, label,
                                " ".join(hints[id(card)]), card))
-            seen.add((titles[id(card)], id(card)))
+            seen[(titles[id(card)], id(card))] = len(found) - 1
 
     def add(text: str, widget: QWidget, row: QWidget) -> None:
         text = " ".join(text.split())
         card = _card_of(widget, page)
         if card is None or len(text) < 2 or not any(ch.isalpha() for ch in text):
             return
-        if (text, id(card)) in seen:
-            return
-        seen.add((text, id(card)))
+        at = seen.get((text, id(card)))
+        if at is not None:
+            # 一张卡片里有重名的（本地和阿里云各有一个「识别模型」）：留现在显示着的那个
+            old = found[at].target
+            if old is None or old.isVisibleTo(page) or not row.isVisibleTo(page):
+                return
         title = titles.get(id(card), "")
         path = f"{label} › {title}" if title else label
-        found.append(Entry(text, key, icon, path, _row_words(row, card), row))
+        entry = Entry(text, key, icon, path, _row_words(row, card), row)
+        if at is not None:
+            found[at] = entry
+            return
+        seen[(text, id(card))] = len(found)
+        found.append(entry)
 
     for text_label in page.findChildren(QLabel):
         if text_label.property("rowLabel"):
