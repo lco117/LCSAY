@@ -12,7 +12,7 @@ from ..theme import current_tokens
 
 DOT, HEIGHT, RADIUS = 7, 22, 6
 PAD, GAP = 8, 6
-FONT_PX = 12
+FONT_PX = 11
 
 
 class StatusDot(QAbstractButton):

@@ -19,7 +19,7 @@ MAX_TEXT_W = 420
 PAD_X, PAD_Y = 7, 3
 ARROW_W, ARROW_H = 8, 4
 RADIUS = 6
-FONT_PX = 12
+FONT_PX = 11
 #: 深浅两套主题都用同一种灰黑底
 BACK, EDGE, TEXT = "#262c33", "#3b444e", "#e8edf2"
 GAP = 2                          # 箭头尖到目标之间

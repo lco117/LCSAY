@@ -387,7 +387,7 @@ class PluginsPage(Page):
         state = status(entry, versions) if entry is not None else "current"
         top.addWidget(self._pill(manifest, entry, state, card), 0, Qt.AlignmentFlag.AlignTop)
         column.addLayout(top)
-        title = QLabel(f"<b>{name}</b>  <span style='font-size:13px'>{version}</span>", card)
+        title = QLabel(f"<b>{name}</b>  <span style='font-size:12px'>{version}</span>", card)
         column.addWidget(title)
         desc = QLabel(description or "", card)
         desc.setProperty("role", "hint")
@@ -451,7 +451,7 @@ class PluginsPage(Page):
         back.clicked.connect(self.back)
         top = QHBoxLayout()
         top.addWidget(back)
-        title = QLabel(f"{name}  <span style='font-size:14px'>{version}</span>", self.detail_view)
+        title = QLabel(f"{name}  <span style='font-size:13px'>{version}</span>", self.detail_view)
         title.setProperty("role", "h1")
         top.addWidget(title)
         top.addStretch(1)

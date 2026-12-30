@@ -34,7 +34,7 @@ class Chart(QWidget):
 
     def _empty(self, painter: QPainter, text: str) -> None:
         painter.setPen(QColor(current_tokens().dim))
-        painter.setFont(font(14))
+        painter.setFont(font(13))
         painter.drawText(self.rect(), int(Qt.AlignmentFlag.AlignCenter), tr(text))
 
 
@@ -68,7 +68,7 @@ class Bars(Chart):
         slot = plot_w / len(self.data)
         bar_w = max(4.0, slot * 0.55)
         base = pad_t + plot_h
-        painter.setFont(font(12))
+        painter.setFont(font(11))
         for i, (label, value) in enumerate(self.data):
             x = pad_l + slot * (i + 0.5)
             bar_h = plot_h * (value / peak) if value else 0
@@ -78,7 +78,7 @@ class Bars(Chart):
                                            max(bar_h, 3)), 3, 3)
             painter.setPen(QColor(t.dim))
             if value and self.values:
-                painter.drawText(QRectF(x - 30, base - bar_h - 17, 60, 16),
+                painter.drawText(QRectF(x - 30, base - bar_h - 16, 60, 14),
                                  int(Qt.AlignmentFlag.AlignCenter), self.format(value))
             # 隔一个标一次时从最后一天往回数，末尾两个日期才不会挤在一起
             first = len(self.data) - 1 if self.every == 2 else 0
@@ -111,7 +111,7 @@ class RankBars(Chart):
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         if not self.rows:
             return
-        named, noted = QFontMetricsF(font(13, bold=True)), QFontMetricsF(font(13))
+        named, noted = QFontMetricsF(font(12, bold=True)), QFontMetricsF(font(12))
         label_w = min(self.width() * 0.4,
                       max(named.horizontalAdvance(r[0]) for r in self.rows) + 8)
         note_w = max(noted.horizontalAdvance(r[2]) for r in self.rows) + 6
@@ -121,7 +121,7 @@ class RankBars(Chart):
         for i, (name, value, note) in enumerate(self.rows):
             y = 4 + i * self.ROW
             painter.setPen(QColor(t.text))
-            painter.setFont(font(13, bold=True))
+            painter.setFont(font(12, bold=True))
             painter.drawText(QRectF(0, y, label_w, 18), middle,
                              named.elidedText(name, Qt.TextElideMode.ElideRight, label_w - 6))
             bar_w = max(3.0, bar_max * (value / peak))
@@ -129,7 +129,7 @@ class RankBars(Chart):
             painter.setBrush(QColor(t.accent))
             painter.drawRoundedRect(QRectF(label_w + 4, y + 2, bar_w, 13), 3, 3)
             painter.setPen(QColor(t.dim))
-            painter.setFont(font(13))
+            painter.setFont(font(12))
             painter.drawText(QRectF(label_w + bar_w + 12, y, note_w, 18), middle, note)
 
 
@@ -171,14 +171,14 @@ class Heatmap(Chart):
             self._empty(painter, NO_DATA)
             return
         peak = max(count for _r, _d, count, _s in cells) or 1
-        painter.setFont(font(12))
+        painter.setFont(font(11))
         month = 0
         labelled = -100.0
         for rect, day, count, _seconds in cells:
             if day.month != month and rect.x() - labelled > 40:
                 month, labelled = day.month, rect.x()
                 painter.setPen(QColor(t.dim))
-                painter.drawText(QRectF(rect.x(), 0, 44, 16),
+                painter.drawText(QRectF(rect.x(), 0, 40, 14),
                                  int(Qt.AlignmentFlag.AlignVCenter), day.strftime("%m-%d"))
             # 分四档：一天说得特别多时，其余日子也看得出来
             level = 0 if not count else min(4, 1 + int(count / peak * 3.999))

@@ -320,7 +320,7 @@ class _HitDelegate(QStyledItemDelegate):
         inner = box.adjusted(40, 0, -12, 0)
         middle = Qt.AlignmentFlag.AlignVCenter
         font = option.font
-        font.setPixelSize(13)
+        font.setPixelSize(12)
         painter.setFont(font)
         metrics = painter.fontMetrics()
         path = entry.path if entry.path != entry.title else ""
@@ -329,7 +329,7 @@ class _HitDelegate(QStyledItemDelegate):
             painter.setPen(QColor(t.dim))
             painter.drawText(inner, int(middle | Qt.AlignmentFlag.AlignRight),
                              metrics.elidedText(path, Qt.TextElideMode.ElideRight, side))
-        font.setPixelSize(14)
+        font.setPixelSize(13)
         painter.setFont(font)
         painter.setPen(QColor(t.text))
         room = inner.width() - side - 16

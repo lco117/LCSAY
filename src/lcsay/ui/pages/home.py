@@ -86,9 +86,9 @@ CAPTION_IDLE = "按热键开始说话；字幕会在这里和屏幕底部同时�
 
 COLUMNS = ("时间", "来源", "原文（STT/OCR）", "译文", "STT", "翻译", "TTS", "chatbox")
 #: (宽度, 是否拉伸, 对齐)
-COLUMN_LAYOUT = ((80, False, "left"), (130, False, "center"), (300, True, "left"),
-                 (300, True, "left"), (76, False, "right"), (76, False, "right"),
-                 (76, False, "right"), (88, False, "center"))
+COLUMN_LAYOUT = ((78, False, "left"), (130, False, "center"), (300, True, "left"),
+                 (300, True, "left"), (68, False, "right"), (68, False, "right"),
+                 (68, False, "right"), (88, False, "center"))
 SOURCE_COLUMN, STT_COLUMN, MT_COLUMN, TTS_COLUMN = 1, 4, 5, 6
 TEXT_MIN_W = 190                  # 原文、译文每列至少这么宽；不够就先藏毫秒数那几列
 SOURCE_NARROW = 84                # 没有说话人名字时「来源」只要这么宽，省下的给原文和译文
@@ -852,8 +852,7 @@ class HomePage(Page):
         widths = {column: max(width, self._head_width(column))
                   for column, (width, stretch, _align) in enumerate(COLUMN_LAYOUT) if not stretch}
         if not any(item.get("speaker") for item in rows):
-            mine = self.table.fontMetrics().horizontalAdvance(tr("麦克风")) + 26
-            widths[SOURCE_COLUMN] = max(SOURCE_NARROW, self._head_width(SOURCE_COLUMN), mine)
+            widths[SOURCE_COLUMN] = max(SOURCE_NARROW, self._head_width(SOURCE_COLUMN))
         if header.sectionSize(SOURCE_COLUMN) != widths[SOURCE_COLUMN]:
             header.resizeSection(SOURCE_COLUMN, widths[SOURCE_COLUMN])
         hidden = columns_to_hide(self.table.viewport().width(), widths,

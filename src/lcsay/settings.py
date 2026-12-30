@@ -21,16 +21,7 @@ import tempfile
 from dataclasses import asdict, dataclass, field, fields
 from pathlib import Path
 
-from . import (
-    board,
-    bubble_layout,
-    chunking,
-    fish_favorites,
-    providers,
-    scenes,
-    screen_scale,
-    soundpad,
-)
+from . import board, bubble_layout, chunking, fish_favorites, providers, scenes, soundpad
 from .palette import ACCENTS
 from .paths import config_path
 from .secrets import harden, protect, replace_keeping_acl, unprotect
@@ -1768,7 +1759,6 @@ class Settings:
                 from .i18n import system_language
 
                 fresh.ui_lang = system_language()      # 全新安装：照 Windows 的显示语言来
-                fresh.ui_scale = screen_scale.suggested()    # 和 read_ui_scale 选的一样
                 _apply_installer_choice(fresh, target.parent)
             return fresh
         try:
@@ -1842,8 +1832,6 @@ def _clamp_scale(value) -> float:
 
 def read_ui_scale(path: Path | None = None) -> float:
     """只读缩放这一项：建 QApplication 之前就要用，那时还不能走完整加载。"""
-    if path is None and not config_path().is_file():
-        return screen_scale.suggested()         # 全新安装：按屏幕选；存过设置的照旧
     try:
         data = json.loads((path or config_path()).read_text(encoding="utf-8-sig"))
         return _clamp_scale(data.get("ui_scale", 1.0))

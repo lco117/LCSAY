@@ -92,16 +92,16 @@ class LangBars(Chart):
         for i, (code, count) in enumerate(self.rows):
             y = 6 + i * row_h
             painter.setPen(QColor(t.text))
-            painter.setFont(font(13, bold=True))
-            painter.drawText(QRectF(4, y - 1, label_w, 18),
+            painter.setFont(font(12, bold=True))
+            painter.drawText(QRectF(4, y, label_w, 16),
                              int(Qt.AlignmentFlag.AlignVCenter), code.upper())
             bar_w = max(3.0, bar_max * (count / peak))
             painter.setPen(Qt.PenStyle.NoPen)
             painter.setBrush(QColor(t.accent))
             painter.drawRoundedRect(QRectF(label_w, y + 1, bar_w, 14), 3, 3)
             painter.setPen(QColor(t.dim))
-            painter.setFont(font(13))
-            painter.drawText(QRectF(label_w + bar_w + 8, y - 1, 60, 18),
+            painter.setFont(font(12))
+            painter.drawText(QRectF(label_w + bar_w + 8, y, 60, 16),
                              int(Qt.AlignmentFlag.AlignVCenter), str(count))
 
 
@@ -139,10 +139,10 @@ class ChannelDonut(QWidget):
         painter.drawEllipse(box)
         if total <= 0:
             painter.setPen(QColor(t.dim))
-            painter.setFont(font(14))
-            painter.drawText(QRectF(0, center - 21, self.SIZE, 20),
-                             int(Qt.AlignmentFlag.AlignCenter), tr("还没有数据"))
             painter.setFont(font(13))
+            painter.drawText(QRectF(0, center - 20, self.SIZE, 18),
+                             int(Qt.AlignmentFlag.AlignCenter), tr("还没有数据"))
+            painter.setFont(font(12))
             painter.drawText(QRectF(0, center + 2, self.SIZE, 18),
                              int(Qt.AlignmentFlag.AlignCenter), tr("说几句话就有了"))
             return
@@ -161,7 +161,7 @@ class ChannelDonut(QWidget):
         painter.drawText(QRectF(0, center - 30, self.SIZE, 32),
                          int(Qt.AlignmentFlag.AlignCenter), f"{total:,}")
         painter.setPen(QColor(t.dim))
-        painter.setFont(font(13))
+        painter.setFont(font(12))
         painter.drawText(QRectF(0, center + 4, self.SIZE, 18),
                          int(Qt.AlignmentFlag.AlignCenter), tr("总句数"))
 
@@ -176,7 +176,7 @@ class ChannelBars(Chart):
     @staticmethod
     def bar_origin() -> int:
         """横条从哪开始：左边要放得下当前语言里最长的行名（德语「翻译」是 Übersetzen）。"""
-        metrics = QFontMetricsF(font(12))
+        metrics = QFontMetricsF(font(11))
         widest = max(metrics.horizontalAdvance(tr(name)) for name in ("识别", "翻译"))
         return max(62, 24 + math.ceil(widest) + 8)
 
@@ -206,14 +206,14 @@ class ChannelBars(Chart):
             painter.setBrush(color)
             painter.drawEllipse(QRectF(8, y + 3, 10, 10))
             painter.setPen(QColor(t.text))
-            painter.setFont(font(14, bold=True))
-            painter.drawText(QRectF(24, y - 2, width, 20), int(Qt.AlignmentFlag.AlignVCenter),
+            painter.setFont(font(13, bold=True))
+            painter.drawText(QRectF(24, y, width, 16), int(Qt.AlignmentFlag.AlignVCenter),
                              tr(label))
             painter.setPen(QColor(t.dim))
-            painter.setFont(font(13))
+            painter.setFont(font(12))
             share_text = (tr("{n} 句 · {pct}%").format(n=count, pct=f"{share:.0f}")
                           if count else tr("0 句"))
-            painter.drawText(QRectF(0, y - 1, right.width(), 18),
+            painter.drawText(QRectF(0, y, right.width(), 16),
                              int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter),
                              share_text)
             for line, name, value, peak in (
@@ -221,8 +221,8 @@ class ChannelBars(Chart):
                     (2, "翻译", float(info.get("avg_translate_ms") or 0), peak_tr)):
                 by = y + 24 + (line - 1) * (bar_h + 8)
                 painter.setPen(QColor(t.dim))
-                painter.setFont(font(12))
-                painter.drawText(QRectF(24, by - 5, bar_x - 24, bar_h + 10),
+                painter.setFont(font(11))
+                painter.drawText(QRectF(24, by - 4, bar_x - 24, bar_h + 8),
                                  int(Qt.AlignmentFlag.AlignVCenter), tr(name))
                 painter.setPen(Qt.PenStyle.NoPen)
                 painter.setBrush(QColor(t.track))

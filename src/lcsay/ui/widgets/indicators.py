@@ -62,7 +62,7 @@ class StatusPill(QWidget):
         self._tone = tone
         self.setSizePolicy(QSizePolicy.Policy.Fixed, QSizePolicy.Policy.Fixed)
         font = self.font()
-        font.setPixelSize(13)
+        font.setPixelSize(12)
         font.setWeight(font.Weight.Medium)
         self.setFont(font)
 

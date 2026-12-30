@@ -132,7 +132,7 @@ class ShortcutRow(QWidget):
         painter.setBrush(color if self.on else Qt.BrushStyle.NoBrush)
         painter.drawEllipse(badge)
         font = QFont(self.font())
-        font.setPixelSize(12)
+        font.setPixelSize(11)
         font.setBold(True)
         painter.setFont(font)
         painter.setPen(QColor(INK))
@@ -140,7 +140,7 @@ class ShortcutRow(QWidget):
             painter.drawText(badge, Qt.AlignmentFlag.AlignCenter, str(self.number))
         font.setBold(False)
 
-        font.setPixelSize(13)
+        font.setPixelSize(12)
         painter.setFont(font)
         metrics = painter.fontMetrics()
         left, right = 32.0, self.width() - 2 * BUTTON - 12.0

@@ -68,7 +68,7 @@ class LookButton(QAbstractButton):
         painter.drawRoundedRect(card, 8, 8)
         painter.setPen(QColor(t.text if picked else t.dim))
         font = painter.font()
-        font.setPixelSize(13)
+        font.setPixelSize(12)
         painter.setFont(font)
         label = painter.fontMetrics().elidedText(self.text(), Qt.TextElideMode.ElideRight,
                                                  self.width())

@@ -54,7 +54,7 @@ class _PillPaint:
 
     def _fonts(self) -> tuple[QFont, QFont]:
         plain = QFont(self.font())
-        plain.setPixelSize(13)
+        plain.setPixelSize(12)
         bold = QFont(plain)
         bold.setBold(True)
         return plain, bold
@@ -180,7 +180,7 @@ class TogglePill(QAbstractButton):
 
     def _font(self) -> QFont:
         font = QFont(self.font())
-        font.setPixelSize(13)
+        font.setPixelSize(12)
         font.setBold(True)
         return font
 

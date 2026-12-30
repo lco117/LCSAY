@@ -72,11 +72,11 @@ MAX_FACES = 4
 FACE_STEP = 0.8              # 叠得浅一点，每个头像上的字都看得见
 CLEAN_SOON_DAYS = 7          # 录音快到期了才提醒
 #: 列表各列：(表头, 宽度；0 = 吃掉剩下的)
-COLUMNS = (("", 28), ("编号", 42), ("名称", 0), ("发言占比", 150), ("时间", 116),
-           ("时长", 84), ("句数", 48), ("人物", 84), ("", 28), ("", 28))
+COLUMNS = (("", 28), ("编号", 38), ("名称", 0), ("发言占比", 150), ("时间", 88),
+           ("时长", 78), ("句数", 44), ("人物", 84), ("", 28), ("", 28))
 NAME_COL, SHARE_COL = 2, 3
 #: 窄了先收这两列：(列号, 列表至少这么宽才显示)
-OPTIONAL = ((5, 800), (7, 720))
+OPTIONAL = ((5, 760), (7, 680))
 #: 表头上能拖的列（图标列和吃剩余宽度的名称列不能直接拖）
 RESIZABLE = (1, 3, 4, 5, 6, 7)
 MIN_COL_W, MAX_COL_W, MIN_NAME_W = 28, 500, 120
@@ -453,7 +453,7 @@ class SessionList(QWidget):
         badge = self.filter_badge
         badge.setText(str(n))
         badge.setStyleSheet(f"background:{tokens.accent};color:{tokens.accent_fg};"
-                            "border-radius:8px;font-size:12px;font-weight:700;")
+                            "border-radius:8px;font-size:11px;font-weight:700;")
         badge.setFixedSize(max(16, 8 + 7 * len(str(n))), 16)
         badge.move(self.filter_button.width() - badge.width() + 5, -5)
         badge.setVisible(bool(n))
