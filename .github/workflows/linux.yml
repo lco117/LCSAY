@@ -43,3 +43,13 @@ jobs:
 
       - name: 单元测试
         run: python -m pytest -q
+
+      # 放在后面装：前面的用例按“没有声音服务”跑
+      - name: 录正在播放的声音（虚拟声卡）
+        shell: bash                              # 带 pipefail：测试没过不会被 tee 盖住
+        run: |
+          sudo apt-get install -y --no-install-recommends pulseaudio pulseaudio-utils
+          pulseaudio -n --daemonize --exit-idle-time=-1 --load=module-native-protocol-unix
+          pactl info
+          python -m pytest -q -rs tests/test_linux_audio.py | tee audio.log
+          ! grep -q skipped audio.log

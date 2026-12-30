@@ -9,13 +9,13 @@
 Fedora：
 
 ```bash
-sudo dnf install portaudio alsa-plugins-pulseaudio xcb-util-cursor google-noto-sans-cjk-vf-fonts dejavu-sans-fonts
+sudo dnf install portaudio pulseaudio-utils alsa-plugins-pulseaudio xcb-util-cursor google-noto-sans-cjk-vf-fonts dejavu-sans-fonts
 ```
 
 Ubuntu / Debian：
 
 ```bash
-sudo apt install libportaudio2 libasound2-plugins libxcb-cursor0 libegl1 fonts-noto-cjk fonts-dejavu-core
+sudo apt install libportaudio2 pulseaudio-utils libasound2-plugins libxcb-cursor0 libegl1 fonts-noto-cjk fonts-dejavu-core
 ```
 
 再装 Python 依赖并启动：
@@ -34,6 +34,7 @@ Wayland 桌面上默认走 XWayland，这样悬浮条和字幕才能置顶、摆
 ## 能用的
 
 - 麦克风 → 识别 → 翻译 → VRChat 气泡
+- 听别人说话（扬声器通道）：听整个系统、听某个播放设备，或只听 VRChat 等指定程序。PipeWire 和 PulseAudio 都行
 - 打字翻译、复制到剪贴板
 - 会话历史；VRChat 的日志和照片从 Steam 的 Proton 文件夹里读
 
@@ -43,7 +44,9 @@ Wayland 桌面上默认走 XWayland，这样悬浮条和字幕才能置顶、摆
 | --- | --- |
 | 全局热键 | 热键列表里写明没有；用首页的按钮，或 VRChat 静音联动 |
 | 自动粘贴、边说边粘贴 | 不会贴出去，译文留在剪贴板里，自己按 Ctrl+V |
-| 听别人说话（扬声器通道）、只听某个程序 | 还没接 PipeWire |
+| 「监听来源」的程序列表 | 只列正在出声的程序；没在出声的先让它响一下再点开列表 |
+| 「测试声音」 | 总是从默认播放设备放出来，不跟着选的监听设备走 |
+| 把别的程序的声音送进 VB-CABLE | 没有 |
 | 屏幕翻译、看名牌认人 | 还不能截屏 |
 | VR 头显 | 「VR 头显」页写明没有 |
 | 本地翻译模型 | 下载时提示不能用 |
