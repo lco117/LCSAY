@@ -15,7 +15,7 @@ sudo dnf install portaudio pulseaudio-utils alsa-plugins-pulseaudio xcb-util-cur
 Ubuntu / Debian：
 
 ```bash
-sudo apt install libportaudio2 pulseaudio-utils libasound2-plugins libxcb-cursor0 libegl1 fonts-noto-cjk fonts-dejavu-core
+sudo apt install libportaudio2 pulseaudio-utils libasound2-plugins libxcb-cursor0 libxcb-xtest0 libxcb-xinput0 libegl1 fonts-noto-cjk fonts-dejavu-core
 ```
 
 再装 Python 依赖并启动：
@@ -35,15 +35,25 @@ Wayland 桌面上默认走 XWayland，这样悬浮条和字幕才能置顶、摆
 
 - 麦克风 → 识别 → 翻译 → VRChat 气泡
 - 听别人说话（扬声器通道）：听整个系统、听某个播放设备，或只听 VRChat 等指定程序。PipeWire 和 PulseAudio 都行
+- 全局热键（含按住说话、鼠标侧键）、自动粘贴、边说边粘贴，见下面的限制
 - 打字翻译、复制到剪贴板
 - 会话历史；VRChat 的日志和照片从 Steam 的 Proton 文件夹里读
+
+### 热键和粘贴的限制
+
+X11 桌面上没有限制。Wayland 桌面上，系统只让它们在走 XWayland 的窗口里生效：
+
+- VRChat 走 Proton，默认就是这种窗口，焦点在游戏里时可以用。
+- 焦点在原生 Wayland 窗口（不少浏览器、终端）里时，热键收不到，也贴不进去；说完的句子留在剪贴板里，自己按 Ctrl+V。
+- 有的桌面第一次粘贴时会问要不要允许控制键盘，要点允许。
+
+另外，终端里粘贴用的是 Ctrl+Shift+V，自动粘贴发的是 Ctrl+V，贴不进去。键盘布局只装了俄语这类没有拉丁字母的，
+很多程序认不出 Ctrl+V；再加一个英语布局就好。
 
 ## 还不能用的
 
 | 功能 | 现在的表现 |
 | --- | --- |
-| 全局热键 | 热键列表里写明没有；用首页的按钮，或 VRChat 静音联动 |
-| 自动粘贴、边说边粘贴 | 不会贴出去，译文留在剪贴板里，自己按 Ctrl+V |
 | 「监听来源」的程序列表 | 只列正在出声的程序；没在出声的先让它响一下再点开列表 |
 | 「测试声音」 | 总是从默认播放设备放出来，不跟着选的监听设备走 |
 | 把别的程序的声音送进 VB-CABLE | 没有 |

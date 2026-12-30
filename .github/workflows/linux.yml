@@ -53,3 +53,13 @@ jobs:
           pactl info
           python -m pytest -q -rs tests/test_linux_audio.py | tee audio.log
           ! grep -q skipped audio.log
+
+      - name: 真按热键、真粘贴（虚拟屏幕）
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends xvfb xauth x11-xkb-utils \
+            libxcb-xtest0 libxcb-xinput0 libxcb-cursor0 libxcb-icccm4 libxcb-image0 \
+            libxcb-keysyms1 libxcb-randr0 libxcb-render-util0 libxcb-shape0 libxcb-sync1 \
+            libxcb-xfixes0 libxcb-xkb1 libxkbcommon-x11-0
+          QT_QPA_PLATFORM=xcb timeout 180 xvfb-run -a python -m pytest -q -rs tests/test_linux_keys.py | tee keys.log
+          ! grep -q skipped keys.log

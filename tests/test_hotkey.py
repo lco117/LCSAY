@@ -67,7 +67,7 @@ def test_mouse_side_buttons_parse_and_may_be_bare():
     assert bare_key_allowed("mouse4")
 
 
-@pytest.mark.skipif(sys.platform != "win32", reason="热键只在 Windows 上有")
+@pytest.mark.skipif(sys.platform != "win32", reason="Linux 的在 test_linux_keys.py")
 def test_mouse_listener_reports_press_and_release(monkeypatch):
     import threading
 

@@ -125,11 +125,21 @@ def test_screen_functions_do_not_crash():
 
 
 @linux_only
-def test_hotkeys_say_they_are_missing():
-    from lcsay.hotkey import HotkeyError, HotkeyListener
+def test_without_x11_hotkeys_and_paste_give_up_quietly(monkeypatch):
+    from lcsay import outputs
+    from lcsay.hotkey import HotkeyError, HotkeyListener, is_free
+    from lcsay.linux import x11
 
-    with pytest.raises(HotkeyError):
-        HotkeyListener("ctrl+alt+t", lambda: None)
+    monkeypatch.setenv("DISPLAY", ":4242")
+    monkeypatch.setattr(x11, "_shared", None)
+    listener = HotkeyListener("ctrl+alt+t", lambda: None)
+    listener.start()
+    with pytest.raises(HotkeyError, match="X11"):
+        listener.wait_ready()
+    listener.stop()
+    assert not is_free("ctrl+alt+t")
+    assert not outputs.send_ctrl_v() and not outputs.held_modifier()
+    assert outputs.foreground_window() == 0 and outputs.foreground_is_mine()
 
 
 @linux_only
