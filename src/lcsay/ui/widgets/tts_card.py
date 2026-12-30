@@ -20,9 +20,13 @@ from ..mic_watch import mic_text
 from .cable_button import CableInstallButton, cable_credit
 from .controls import Combo, HelpDot, ToggleSwitch
 from .fish_favorites import FishFavorites
+from .small_voices import SmallVoiceRows
 
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
-           ("fish", "Fish Audio（联网，自备 Key）"))
+           ("fish", "Fish Audio（联网，自备 Key）"),
+           ("deepseek", "DeepSeek（联网，自备 Key）"),
+           ("local", "本机小模型（中文、日语）"))
+SERVICE_NAMES = {"edge": "Microsoft", "fish": "Fish Audio", "deepseek": "DeepSeek"}
 FISH_HOME_URL = "https://fish.audio/"
 FISH_VOICES_URL = "https://fish.audio/app/voice-library/"
 HOTKEYS_TIP = "停止朗读 {stop} · 开关同声传译 {toggle}"
@@ -113,10 +117,10 @@ class TtsCard(Card):
         form = self.voice_form = FormBuilder(ctx, voices.grid, voices)
         form.combo("tts_target_lang", "朗读语言",
                    [("", tr("和气泡一样")), *lang_options(False)], translate=False, search=True,
-                   on_change=lambda _v: self.reload_choices())
+                   on_change=lambda _v: self._engine_chosen())
         form.check("tts_learning_mode", "学习模式")
         form.combo("tts_engine", "语音引擎", list(ENGINES),
-                   on_change=lambda _v: self.reload_choices())
+                   on_change=lambda _v: self._engine_chosen())
         self.online_note = _hint(voices)
         form.add_full(self.online_note)
         start = voices.grid.count()
@@ -142,6 +146,14 @@ class TtsCard(Card):
         find.clicked.connect(lambda _c=False: webbrowser.open(FISH_VOICES_URL))
         form.add_full(_row(voices, site, find, -1))
         self.fish_widgets = form.widgets_since(start)
+
+        start = voices.grid.count()
+        key = form.entry("deepseek_tts_key", "DeepSeek API Key", password=True)
+        key.setPlaceholderText(tr("留空则用「翻译服务」页填的 DeepSeek Key"))
+        form.combo("tts_deepseek_voice", "声音", list(tts_online.DEEPSEEK_VOICES))
+        form.hint("会说中文、粤语、英语、日语、韩语等 10 种语言，别的语言用系统语音。不能调语速。")
+        self.deepseek_widgets = form.widgets_since(start)
+        self.small = SmallVoiceRows(ctx, form, voices)
 
         start = voices.grid.count()
         self.voice = Combo(voices)
@@ -186,7 +198,9 @@ class TtsCard(Card):
         self.output = Combo(card)
         self.output.currentIndexChanged.connect(lambda _i: self._chosen(self.output, "tts_output"))
         form.add_row("朗读输出到", self.output)
+        start = card.grid.count()
         form.slider("tts_rate", "语速", 0.5, 2.0, 0.1, lambda v: f"{v:.1f}×")
+        self.rate_widgets = form.widgets_since(start)
         start = card.grid.count()
         form.combo("tts_fish_model", "Fish 模型", list(FISH_MODEL_LABELS))
         self.model_widgets = form.widgets_since(start)
@@ -195,6 +209,10 @@ class TtsCard(Card):
     @property
     def service(self):
         return getattr(self.ctx.engine, "tts", None)
+
+    def _engine_chosen(self) -> None:
+        self.reload_choices()
+        self.small.chosen()
 
     def reload_choices(self) -> None:
         """下拉框重填（进页面时：语音和设备可能变过）。"""
@@ -266,13 +284,16 @@ class TtsCard(Card):
                                (self.edge_widgets, engine == "edge"),
                                (self.fish_widgets, engine == "fish"),
                                (self.model_widgets, engine == "fish"),
-                               (self.online_widgets, engine != "windows")):
+                               (self.deepseek_widgets, engine == "deepseek"),
+                               (self.rate_widgets, engine != "deepseek"),
+                               (self.online_widgets, engine in SERVICE_NAMES)):
             for widget in widgets:
                 widget.setVisible(shown)
         self.voice_help.setVisible(engine == "windows" and bool(self.voice_help.text()))
-        self.online_note.setVisible(engine != "windows")
-        service_name = "Fish Audio" if engine == "fish" else "Microsoft"
-        self.online_note.setText(tr("译文会发给 {name}。失败时改用系统语音。", name=service_name))
+        self.small.refresh()
+        self.online_note.setVisible(engine in SERVICE_NAMES)
+        self.online_note.setText(tr("译文会发给 {name}。失败时改用系统语音。",
+                                    name=SERVICE_NAMES.get(engine, "")))
         self._tick()                            # 按状态出现的那几行再收一遍
 
     def _tick(self) -> None:

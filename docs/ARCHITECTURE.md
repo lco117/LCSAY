@@ -31,7 +31,7 @@
 ### 数据边界（哪一段出网）
 
 用本地识别时这条链上**只有翻译那一步出网**，发出去的是识别后的文本，不是音频。两处例外：Edge
-在线识别（默认不用）发音频给微软，在线朗读（默认关）发译文给微软或 Fish Audio（更新检查与按需下载是链外的联网，见
+在线识别（默认不用）发音频给微软，在线朗读（默认关）发译文给微软、Fish Audio 或 DeepSeek（更新检查与按需下载是链外的联网，见
 SECURITY.md）。本地识别的链路：
 
 ```
@@ -168,7 +168,7 @@ Qt Widgets + QSS。引擎和界面之间只有两条路：引擎事件经 `Engin
 | `journal.py` / `history_store.py` | 会话历史：记录队列 / SQLite、录音与保留清理 |
 | `history_backup.py` | 会话历史库每日备份、损坏后恢复 |
 | `history_insights.py` | 统计页从会话历史现算的时段、语言、常聊的人和常去的世界 |
-| `tts.py` / `tts_voices.py` / `tts_online.py` / `tts_route.py` | 朗读服务 / Windows 语音 / Edge 与 Fish Audio / 虚拟声卡输出、麦克风直通、监听 |
+| `tts.py` / `tts_voices.py` / `tts_online.py` / `tts_local.py` / `tts_route.py` | 朗读服务 / Windows 语音 / Edge、Fish Audio 与 DeepSeek / 本机小模型 / 虚拟声卡输出、麦克风直通、监听 |
 | `speakers.py` / `voiceprint.py` / `speaker_models.py` | 认人与手动标记 / 声纹与分段推理 / 模型下载 |
 | `vbcable.py` | VB-CABLE 驱动包下载、核对、打开官方安装程序 |
 | `vrchat_log.py` | 只读 VRChat 本机日志：当前世界、房间名单与进出事件（默认关；换世界记进历史，别人进出另有开关） |

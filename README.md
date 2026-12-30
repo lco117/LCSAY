@@ -161,7 +161,7 @@ VR shortcuts: every trigger zone is drawn on a 3D figure wearing a headset; drag
 - **Both sides and the screen** — your mic, the other person's voice as subtitles, and
   drag-a-box OCR.
 - **Read aloud** — the other side can hear your translation (off by default): Windows voices on your
-  PC, or Edge TTS / Fish Audio online. With Fish you can change the voice: pick one on fish.audio and
+  PC, a small local model (Japanese, Mandarin), or Edge TTS / Fish Audio / DeepSeek online. With Fish you can change the voice: pick one on fish.audio and
   paste its link or ID.
 - **Runs on any PC** — local Qwen3-ASR by default (GPU or CPU, audio stays on your PC); SenseVoice
   (CPU only) is lighter. Short on resources? Switch to Edge online recognition: nothing to

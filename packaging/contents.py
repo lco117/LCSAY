@@ -6,6 +6,8 @@
 
 from __future__ import annotations
 
+from pathlib import Path
+
 from PyInstaller.utils.hooks import (
     collect_all,
     collect_data_files,
@@ -14,8 +16,13 @@ from PyInstaller.utils.hooks import (
 )
 from qt_trim import EXCLUDED_MODULES
 
+#: 本机小模型朗读的库：不进仓库，由 scripts/build_tts_native.ps1 现编
+TTS_DLL = Path(__file__).resolve().parents[1] / "src/lcsay/assets/chibi_tts_ffi.dll"
+if not TTS_DLL.is_file():
+    raise SystemExit("缺 chibi_tts_ffi.dll：先跑 scripts/build_tts_native.ps1")
+
 datas = []
-binaries = []
+binaries = [(str(TTS_DLL), "lcsay/assets")]
 hiddenimports = []
 
 # transcribe.cpp：Python 绑定 + ggml 原生库（vulkan 库在 trim 里去掉，按需下载）；

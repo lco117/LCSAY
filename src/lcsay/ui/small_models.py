@@ -1,5 +1,5 @@
 """用到才下的几个模型：断句（约 8 MB，两个通道都用）、判断多人说话（约 7 MB，扬声器通道用）、
-看名牌用的图像识别（约 30 MB，和「屏幕翻译」是同一份）。
+看名牌用的图像识别（约 30 MB，和「屏幕翻译」是同一份）、本机小模型朗读（日语 12 MB、中文 18 MB）。
 
 开关开着、第一次用到时在后台下载；下不来不影响识别，只是没有这几项。
 """
@@ -12,7 +12,7 @@ from collections.abc import Callable
 
 from PySide6.QtCore import QObject, Signal
 
-from .. import ocr_models, speaker_models, turn_end
+from .. import ocr_models, speaker_models, tts_local, turn_end
 from ..engine import PHASE_RECORDING
 from ..i18n import tr
 from .context import AppContext
@@ -121,6 +121,7 @@ class SmallModels(QObject):
                                 lambda: ctx.settings.spatial_read_name,
                                 lambda: bool(ocr_models.status()["installed"]),
                                 lambda p, c: ocr_models.download(p, c), self)
+        self.voices = {lang: self._voice(lang) for lang in tts_local.FILES}
         self.turn.ready.connect(self.apply)
         self.names.ready.connect(self._names_ready)
         ctx.bridge.engine_event.connect(self._on_event)
@@ -128,6 +129,15 @@ class SmallModels(QObject):
             self.turn.ensure()
             self.overlap.ensure()
             self.names.ensure()
+
+    def _voice(self, lang: str) -> SmallModel:
+        ctx = self.ctx
+        return SmallModel(
+            ctx, f"tts-{lang}", tts_local.SIZES[lang],
+            lambda: (ctx.settings.tts_enabled and ctx.settings.tts_engine == "local"
+                     and tts_local.lang_of(ctx.settings.speech_lang) == lang),
+            lambda: tts_local.installed(lang),
+            lambda p, c: tts_local.download(lang, p, c), self)
 
     def _on_event(self, name: str, payload: object) -> None:
         """麦克风开始录了：它也要用断句模型。没开边说边出字、在线识别（由服务器断句）都用不上，不下。"""

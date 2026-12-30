@@ -16,7 +16,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from . import local_models, models, sensevoice_models, speaker_models, turn_end
+from . import local_models, models, sensevoice_models, speaker_models, tts_local, turn_end
 from .i18n import tr
 from .paths import custom_model_dirs, models_dir, set_model_home
 
@@ -47,6 +47,8 @@ def _names(key: str) -> list[str]:
                 "segmentation.onnx", "segmentation.tar.bz2"]
     if key == "turn":
         return [turn_end.FILE]
+    if key == "tts":
+        return [file.name for files in tts_local.FILES.values() for file in files]
     if key == "ocr":
         from .ocr_models import PACKS, pack_files
 

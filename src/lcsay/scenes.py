@@ -20,7 +20,8 @@ GROUPS: tuple[tuple[str, tuple[str, ...]], ...] = (
     ("气泡", ("osc_enabled", "osc_translation", "osc_board")),
     ("气泡看板", ("board_enabled", "board_current")),
     ("朗读", ("tts_enabled", "tts_engine", "tts_voice", "tts_edge_voice", "tts_fish_ref",
-              "tts_fish_model", "tts_rate", "tts_volume", "tts_target_lang",
+              "tts_fish_model", "tts_deepseek_voice", "tts_ja_voice", "tts_zh_voice",
+              "tts_rate", "tts_volume", "tts_target_lang",
               "tts_learning_mode", "tts_to_others", "tts_monitor",
               "tts_passthrough", "mic_passthrough_always")),
     # 扬声器通道记的是「用户要不要它开着」：speaker_enabled 是运行状态，启动时总是先关着

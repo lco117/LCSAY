@@ -43,11 +43,13 @@ UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 0.8, 1.5, 0.1
 
 SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
                  "google_api_key", "microsoft_api_key", "fish_api_key", "api_token",
+                 "deepseek_tts_key",
                  "openai_profiles", "asr_api_key", "asr_api_profiles", "ali_asr_key")
 
 #: 声音要发出去的识别后端（设置里的 `asr_backend`）；后三个要自备密钥，见 cloud_asr.py
 CLOUD_ASR = ("api", "aliqwen", "alifun")
 ONLINE_ASR = ("edge", *CLOUD_ASR)
+TTS_ENGINES = ("windows", "edge", "fish", "deepseek", "local")
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -553,12 +555,16 @@ class Settings:
 
     # ---- 朗读（TTS）----
     tts_enabled: bool = False
-    tts_engine: str = "windows"          # windows 本机 / edge / fish（后两个会把译文发出去）
+    tts_engine: str = "windows"          # 见 TTS_ENGINES；edge / fish / deepseek 会把译文发出去
     tts_edge_voice: str = ""             # 空 = 按目标语言挑
     fish_api_key: str = ""
     tts_fish_ref: str = ""               # 声线 ID 或链接，空 = 默认声线
     tts_fish_favorites: list = field(default_factory=list)   # 见 fish_favorites
     tts_fish_model: str = "s2.1-pro-free"
+    deepseek_tts_key: str = ""           # 空 = 用翻译那边填的（见 deepseek_key）
+    tts_deepseek_voice: str = "stella"
+    tts_ja_voice: str = "mio"            # 本机小模型的声音，见 tts_local.VOICES
+    tts_zh_voice: str = "suqing"
     tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
     tts_passthrough: bool = True         # 把真麦克风一起送进去；用调音软件混音的人关掉
     mic_passthrough_always: bool = False  # 不开同声传译时也把麦克风送进虚拟声卡
@@ -1531,10 +1537,17 @@ class Settings:
         self.playback_volume = _clampf(self.playback_volume, 0.0, 1.0)
         self.tts_output = str(self.tts_output or "")
         self.tts_voice = str(self.tts_voice or "")
-        if self.tts_engine not in ("windows", "edge", "fish"):
+        if self.tts_engine not in TTS_ENGINES:
             self.tts_engine = "windows"
         self.tts_edge_voice = str(self.tts_edge_voice or "")
         self.fish_api_key = str(self.fish_api_key or "")
+        self.deepseek_tts_key = str(self.deepseek_tts_key or "")
+        if self.tts_deepseek_voice not in ("stella", "tide"):
+            self.tts_deepseek_voice = "stella"
+        if self.tts_ja_voice not in ("mio", "yamato"):
+            self.tts_ja_voice = "mio"
+        if self.tts_zh_voice not in ("suqing", "linxi", "luchuan"):
+            self.tts_zh_voice = "suqing"
         self.tts_fish_ref = str(self.tts_fish_ref or "")
         self.tts_fish_favorites = fish_favorites.clean(self.tts_fish_favorites)
         self.soundpad_items = soundpad.clean(self.soundpad_items)
@@ -1676,6 +1689,14 @@ class Settings:
         if not self.translate_enabled and self.source_lang != "auto":
             return self.source_lang             # 念的是原话
         return self.target_lang
+
+    @property
+    def deepseek_key(self) -> str:
+        """朗读用的 DeepSeek 密钥。没单独填、翻译又直连 DeepSeek 官方时，用翻译那个。"""
+        own = self.deepseek_tts_key.strip()
+        if own or providers.host_of(self.base_url) != "api.deepseek.com":
+            return own
+        return str(self.api_key or "").strip()
 
     @property
     def asr_proxy(self) -> str:

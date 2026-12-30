@@ -13,6 +13,10 @@ models/
 *.gguf
 *.part
 
+# 本机小模型朗读的库：scripts/build_tts_native.ps1 现编
+/build-tts-native/
+src/lcsay/assets/chibi_tts_ffi.dll*
+
 # 本地配置与日志
 config.local.json
 logs/

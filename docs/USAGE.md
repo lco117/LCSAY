@@ -445,6 +445,10 @@ route and has the “Install VB-CABLE” button.
   but send the translation to Microsoft or Fish Audio and are slower. Edge uses an unofficial endpoint
   that may stop working. Fish needs your own API key (or the FISHAUDIO_API_KEY variable) and starts with the free model and a default
   voice; paste a fish.audio link or ID into “Voice ID” to change it. On failure the Windows voice is used.
+  DeepSeek needs your own key (leave it empty if translation already uses DeepSeek directly), bills per character,
+  speaks 10 languages and has no speed control. The small local model works offline and needs no key; it speaks only
+  Japanese and Mandarin and is downloaded when first chosen (12 / 18 MB). Other languages, and Chinese with English
+  words in it, use the Windows voice.
   To send an online engine through a proxy, turn on its local-proxy switch on the same page.
 - **Only for yourself**: turn off “The other side hears the speech” and it plays only on your playback device,
   while others still hear your own voice. Works without VB-CABLE.
