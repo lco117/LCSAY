@@ -59,14 +59,25 @@ def test_pending_source_follows_the_bubble_format():
 
     assert chunking.format_pending("你好。") == "(你好)"
     assert chunking.format_pending("你好", source_first=True) == "你好"
-    assert chunking.format_pending("你好", show_source=False) == "你好"
+    assert chunking.format_pending("你好", show_source=False) == ""
     try:
         chunking.set_template("🎤 {translation1} 【{original}】")
         assert chunking.format_pending("你好") == "🎤 【你好】"
         chunking.set_template("{original} ({translation1})")
         assert chunking.format_pending("你好") == "你好"
+        chunking.set_template("🗨 {translation1}")
+        assert chunking.format_pending("你好") == ""
     finally:
         chunking.set_template("")
+
+
+def test_translation_only_never_shows_the_raw_speech(tmp_path, monkeypatch):
+    engine, events = _engine(tmp_path, monkeypatch, partial_translate=False, show_source=False)
+    try:
+        engine.show_live_asr("今天一起")
+    finally:
+        engine.journal.close()
+    assert [p for n, p in events if n == "chatbox_live"] == [{"text": ""}]
 
 
 def test_raw_speech_stays_plain_without_translation(tmp_path, monkeypatch):

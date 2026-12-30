@@ -241,6 +241,9 @@ class ChatboxMixin(EngineBase):
             pair = format_pair(partial, partial, bool(s.show_source))
         else:
             pair = partial.strip()
+        if not pair:
+            self.emit("chatbox_live", {"text": ""})       # 只发译文、译文还没来：不动气泡
+            return
         room, _lines = board.room(self.board_above, MAX_CHARS)     # 看板一直留着：先扣掉它的字
         text = live_text(pair, above, limit=room, ellipsis=False)
         if above and not text.startswith(above) and age < float(s.min_interval_s):

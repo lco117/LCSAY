@@ -246,11 +246,12 @@ def format_pending(source: str, show_source: bool = True, source_first: bool = F
     """译文还没出来时的原文：照成句气泡的排法摆好，译文的位置先空着。
 
     默认排法是「(原文)」，译文到了变成「译文 (原文)」；自定义模板里写的字和符号照样显示，
-    只有因为译文没到而空着的括号去掉。气泡里本来就不放原文时（`show_source` 关）只给原文。
+    只有因为译文没到而空着的括号去掉。气泡里本来就不放原文时（「只发译文」、模板里没写
+    `{original}`）返回空：原话没有位置可放，气泡等译文出来再换。
     """
     source = strip_tail_period((source or "").strip())
-    if not source or not show_source:
-        return source
+    if not source or not show_source or (_template and "{original}" not in _template):
+        return ""
     if not _template:
         return source if source_first else f"({source})"
     out = _template.replace("\\n", NL)
