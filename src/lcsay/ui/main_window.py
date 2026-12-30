@@ -55,7 +55,7 @@ log = logging.getLogger("ui.main")
 #: 启动后预排版页面，两页之间歇这么久，不堵住界面
 WARM_STEP_MS = 60
 #: Linux 上的字体比 Segoe UI 宽，德语、俄语的页面要多一点地方
-MIN_SIZE = (1040 if sys.platform == "linux" else 1000, 700)
+MIN_SIZE = (1080 if sys.platform == "linux" else 1000, 700)
 DEFAULT_SIZE = (1200, 820)
 STATUS_BAR_HEIGHT = 28
 #: (探测项, 圆点旁的短标签, 点了跳到哪一页)
