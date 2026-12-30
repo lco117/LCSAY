@@ -348,7 +348,7 @@ QFrame[role="segment"] {{
 }}
 QFrame[role="segment-line"] {{ background: {t.border}; border: 0; }}
 QPushButton[kind="segment"] {{
-    min-height: 26px; padding: 0 8px; border: 0; border-radius: 6px; font-size: 13px;
+    min-height: 26px; padding: 0 6px; border: 0; border-radius: 6px; font-size: 13px;
 }}
 QPushButton[kind="segment"]:checked {{ background: {t.accent}; color: {t.accent_fg}; }}
 QPushButton[kind="segment"]:disabled:checked {{ background: {t.track}; color: {t.dim}; }}

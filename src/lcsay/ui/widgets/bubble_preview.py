@@ -98,6 +98,7 @@ class BubblePreview(QWidget):
                                     [("romaji", tr("罗马字")), ("kana", tr("平假名"))])
         box.addLayout(grid)
         checks = QBoxLayout(QBoxLayout.Direction.LeftToRight)
+        checks.setSpacing(6)
         self.reading = ToggleSwitch(tr("译文读音"), self)
         self.source_reading = ToggleSwitch(tr("原文读音"), self)
         self.reading.toggled.connect(
@@ -108,7 +109,7 @@ class BubblePreview(QWidget):
             check.ensurePolished()
             checks.addWidget(check)
         wide = self.reading.sizeHint().width() + self.source_reading.sizeHint().width()
-        if wide + max(0, checks.spacing()) > PANEL_W:      # 德语这样的长文字：一行一个
+        if wide + checks.spacing() > PANEL_W:      # 德语这样的长文字：一行一个
             checks.setDirection(QBoxLayout.Direction.TopToBottom)
         else:
             checks.addStretch(1)

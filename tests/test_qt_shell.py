@@ -146,7 +146,7 @@ def test_pages_fit_the_minimum_window(qtbot, tmp_path, monkeypatch, lang):
     app = QApplication.instance()
     old_font, old_sheet = app.font(), app.styleSheet()
     font = QFont(_load_fonts())
-    font.setPixelSize(13)
+    font.setPixelSize(14)
     app.setFont(font)
     ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False, nav_shut="",
                               ocr_enabled=True, hotword_enabled=True))  # 关着时整块藏起，量不到
@@ -195,7 +195,7 @@ def test_sidebar_titles_are_not_clipped(qtbot, tmp_path, monkeypatch, lang):
     app = QApplication.instance()
     old_font, old_sheet = app.font(), app.styleSheet()
     font = QFont(_load_fonts())
-    font.setPixelSize(13)
+    font.setPixelSize(14)
     app.setFont(font)
     ctx = AppContext(Settings(theme="dark", ui_lang=lang, speaker_pin=False, nav_shut=""))
     app.setStyleSheet(build_qss(ctx.tokens))
