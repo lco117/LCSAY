@@ -28,24 +28,23 @@ class Look:
         return {**_DEFAULTS, **{f"subtitle_{k}": v for k, v in self.changes.items()}}
 
 
+#: 新样式共同的底子：不描边，译文不用说话人的颜色（名字照样有颜色）
+_CALM = {"outline": 0, "color_by_speaker": False}
+
 LOOKS = (
     Look("default", "默认", {}),
-    Look("film", "白字黑边", {"background": "clear", "color_by_speaker": False,
-                          "source_color": "#f0f0f0"}),
-    Look("yellow", "黄字黑边", {"background": "clear", "color_by_speaker": False,
-                            "text_color": "#ffe14d", "source_color": "#ffffff"}),
-    Look("paper", "白底黑字", {"bg_color": "#ffffff", "bg_opacity": 0.92, "radius": 14,
-                           "text_color": "#1b2430", "source_color": "#5d6978", "outline": 0,
-                           "color_by_speaker": False}),
-    Look("neon", "霓虹", {"background": "clear", "text_color": "#8ff6ff",
-                        "source_color": "#e4dcff", "outline_color": "#3a1d8a", "outline": 6,
-                        "color_by_speaker": False}),
-    Look("pink", "粉色", {"bg_color": "#ffe3ee", "bg_opacity": 0.92, "radius": 22,
-                        "text_color": "#a8345f", "source_color": "#a06a80", "outline": 0,
-                        "color_by_speaker": False}),
-    Look("contrast", "高对比", {"bg_color": "#000000", "bg_opacity": 1.0, "radius": 4,
-                             "text_color": "#ffff00", "source_color": "#ffffff", "outline": 0,
-                             "color_by_speaker": False}),
+    Look("ink", "墨", {**_CALM, "bg_color": "#14181e", "bg_opacity": 0.8, "radius": 12,
+                      "text_color": "#f3f5f7", "source_color": "#a3afbc"}),
+    Look("sea", "深海", {**_CALM, "bg_color": "#10263d", "bg_opacity": 0.86, "radius": 12,
+                       "text_color": "#e8f2fb", "source_color": "#8fb0cd"}),
+    Look("fog", "雾", {**_CALM, "bg_color": "#2b323a", "bg_opacity": 0.74, "radius": 14,
+                      "text_color": "#ffffff", "source_color": "#d3dae1"}),
+    Look("sky", "雾蓝", {**_CALM, "bg_color": "#dfe8f1", "bg_opacity": 0.94, "radius": 14,
+                       "text_color": "#1f3a5a", "source_color": "#516980"}),
+    Look("sakura", "樱", {**_CALM, "bg_color": "#f7e9ea", "bg_opacity": 0.94, "radius": 16,
+                         "text_color": "#6b3a46", "source_color": "#835e67"}),
+    Look("cinema", "影院", {**_CALM, "background": "clear", "text_color": "#fbf7ec",
+                          "source_color": "#e3ded0", "outline": 3, "outline_color": "#1c1a17"}),
 )
 
 

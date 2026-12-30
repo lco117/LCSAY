@@ -25,6 +25,14 @@ def test_every_look_survives_being_saved():
     assert LOOKS[0].id == "default" and current(Settings()) == "default"
 
 
+def test_every_look_with_a_box_is_readable():
+    for look in LOOKS:
+        style = look.values
+        if style["subtitle_background"] == "box" and look.id != "default":
+            for part in ("text", "source"):
+                assert contrast(style[f"subtitle_{part}_color"], style["subtitle_bg_color"]) >= 4.0
+
+
 def test_touching_one_thing_is_no_longer_a_look():
     settings = Settings()
     settings.subtitle_outline = 1
@@ -60,12 +68,12 @@ def test_panel_applies_a_look_and_cancel_puts_it_back(qtbot, tmp_path, monkeypat
     ctx.settings_changed.connect(changed.append)
     panel = SubtitlePanel(ctx)
     qtbot.addWidget(panel)
-    panel.looks.buttons["paper"].click()
-    assert current(ctx.settings) == "paper" and ctx.settings.subtitle_font_size == 30
+    panel.looks.buttons["sakura"].click()
+    assert current(ctx.settings) == "sakura" and ctx.settings.subtitle_font_size == 30
     assert set(changed) <= set(LOOK_KEYS) and "subtitle_bg_color" in changed
-    assert panel.looks.buttons["paper"].isChecked()
+    assert panel.looks.buttons["sakura"].isChecked()
     assert not panel.looks.buttons["default"].isChecked()
-    panel.looks.buttons["paper"].click()                        # 再点一次：还是选中的
-    assert panel.looks.buttons["paper"].isChecked()
+    panel.looks.buttons["sakura"].click()                        # 再点一次：还是选中的
+    assert panel.looks.buttons["sakura"].isChecked()
     panel._cancel()
     assert current(ctx.settings) == "default"
