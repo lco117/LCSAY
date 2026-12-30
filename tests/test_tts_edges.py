@@ -159,7 +159,7 @@ def test_online_without_a_voice(monkeypatch):
     monkeypatch.setattr(tts_online, "edge_voice_for", lambda *_a: "")
     service = make()
     with pytest.raises(RuntimeError):
-        service._online("edge", "x")
+        service._stream("edge", "x")
 
 
 @pytest.mark.parametrize("has_mic", [True, False])

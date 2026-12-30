@@ -68,11 +68,12 @@ QWEN3_LARGE = Qwen3Model(
     1_517_290_464, 1_450_000_000,
     "034c557fe92ff8fcd9a9c041cbdaad347be0a86a58d3a348f63cf3f0180879d0",
     modelscope="aawdawd/Qwen3-ASR-1.7B-gguf")
-#: Cohere Transcribe 2 Nano（Apache-2.0）。和 Qwen3-ASR 用同一个运行库，还没有魔搭镜像
+#: Cohere Transcribe 2 Nano（Apache-2.0）。和 Qwen3-ASR 用同一个运行库
 COHERE_NANO = Qwen3Model(
     "cohere-nano", "handy-computer/cohere-transcribe-2.0-nano-gguf",
     "cohere-transcribe-2.0-nano-Q8_0.gguf", 527_797_280, 500_000_000,
-    "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89")
+    "2afb16bce03e75f2c25aefc3dbc0eaba8734a98a6ddb3bba50147d6b6fcbcd89",
+    modelscope="aawdawd/cohere-transcribe-2.0-nano-gguf")
 
 
 def qwen3_model(key: str = "0.6b") -> Qwen3Model:

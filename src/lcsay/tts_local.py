@@ -24,8 +24,8 @@ from .paths import model_home, models_dir, require_model_home
 DLL = Path(__file__).resolve().parent / "assets" / "chibi_tts_ffi.dll"
 WAV_HEADER = 44                             # 库固定返回 44 字节头 + 16 位单声道
 
-#: 我们自己的魔搭仓库，文件平铺；空 = 还没有镜像
-MODELSCOPE_REPO = ""
+#: 我们自己的魔搭仓库，文件平铺（scripts/upload_modelscope_bundles.py 传的）
+MODELSCOPE_REPO = "aawdawd/lcsay-tts"
 MODELSCOPE_API = "https://modelscope.cn/api/v1/models/{repo}/repo?Revision=master&FilePath={path}"
 
 _CHIBI = "simulacra-inc/chibi-tts/resolve/f1d97065f3bd87586e2af41aef24e9acc8569c95/chibi-runtime"
@@ -104,9 +104,8 @@ def installed(lang: str) -> bool:
 
 def urls_for(file: ModelFile) -> list[str]:
     path = f"{file.folder}/{file.name}"
-    mirror = ([MODELSCOPE_API.format(repo=MODELSCOPE_REPO, path=file.name)]
-              if MODELSCOPE_REPO else [])
-    return [*mirror, f"https://hf-mirror.com/{path}", f"https://huggingface.co/{path}"]
+    return [MODELSCOPE_API.format(repo=MODELSCOPE_REPO, path=file.name),
+            f"https://hf-mirror.com/{path}", f"https://huggingface.co/{path}"]
 
 
 def download(lang: str, progress: Callable[[int, int], None] | None = None,
