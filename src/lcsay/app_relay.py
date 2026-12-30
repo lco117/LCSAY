@@ -120,7 +120,7 @@ class AppRelay:
             for exe in [e for e in self._stops if e not in wanted]:
                 self._stops.pop(exe).set()
                 self._feeds.pop(exe, None)
-            if wanted and self._stream is None and audio_process.supported():
+            if wanted and self._stream is None and audio_process.can_relay():
                 try:
                     self._stream = self._opener(self._fill, str(
                         getattr(self._settings(), "relay_output", "") or ""))

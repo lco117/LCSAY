@@ -43,7 +43,7 @@ def test_relay_follows_selected_apps_only(monkeypatch):
     relay = app_relay.AppRelay(lambda: settings, capturer=capturer,
                                finder=lambda exe: 42 if exe == "cloudmusic.exe" else None,
                                opener=lambda cb, name: Stream())
-    monkeypatch.setattr(app_relay.audio_process, "supported", lambda: True)
+    monkeypatch.setattr(app_relay.audio_process, "can_relay", lambda: True)
     relay.apply()
     assert started.wait(3) and seen == [42] and opened == ["start"]
     out = np.zeros((480, 2), dtype=np.float32)
@@ -77,7 +77,7 @@ def _slow_relay(apps):
 
 
 def test_start_does_not_block_the_caller(monkeypatch):
-    monkeypatch.setattr(app_relay.audio_process, "supported", lambda: True)
+    monkeypatch.setattr(app_relay.audio_process, "can_relay", lambda: True)
     relay, gate, opened = _slow_relay(["a.exe"])
     relay.start()
     assert opened == []                                 # 声卡还没打开，调用方已经往下走了
@@ -92,7 +92,7 @@ def test_start_does_not_block_the_caller(monkeypatch):
 
 
 def test_nothing_selected_or_already_closed_opens_nothing(monkeypatch):
-    monkeypatch.setattr(app_relay.audio_process, "supported", lambda: True)
+    monkeypatch.setattr(app_relay.audio_process, "can_relay", lambda: True)
     relay, gate, opened = _slow_relay([])
     gate.set()
     relay.start()

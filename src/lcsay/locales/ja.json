@@ -2606,5 +2606,7 @@
  "Linux 版暂时没有全局热键": "Linux 版ではグローバルホットキーはまだ使えません",
  "Linux 版暂时不能用本地翻译模型": "Linux 版ではローカル翻訳モデルはまだ使えません",
  "Linux 版暂时没有 VR 功能": "Linux 版では VR 機能はまだ使えません",
- "Linux 版暂时不能屏幕翻译": "Linux 版では画面翻訳はまだ使えません"
+ "Linux 版暂时不能屏幕翻译": "Linux 版では画面翻訳はまだ使えません",
+ "现在没有在出声的程序": "いま音を出しているアプリはありません",
+ "找不到播放设备。要用系统里的 pactl 和 parec，没有就装 pulseaudio-utils（Arch 上是 libpulse）": "再生デバイスが見つかりません。pactl と parec が必要です。なければ pulseaudio-utils（Arch では libpulse）を入れてください"
 }

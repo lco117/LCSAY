@@ -5,6 +5,7 @@
 
 from __future__ import annotations
 
+import sys
 from collections.abc import Callable
 
 from PySide6.QtCore import QPoint, Qt, Slot
@@ -245,7 +246,8 @@ class SpeakerPage(Page):
             action.setChecked(exe.lower() in chosen)
             boxes.append((exe, action))
         if not boxes:
-            menu.addAction(tr("现在没有开着窗口的程序")).setEnabled(False)
+            menu.addAction(tr("现在没有在出声的程序") if sys.platform == "linux"
+                           else tr("现在没有开着窗口的程序")).setEnabled(False)
 
         def apply() -> None:
             picked = audio_process.join_apps(exe for exe, action in boxes if action.isChecked())

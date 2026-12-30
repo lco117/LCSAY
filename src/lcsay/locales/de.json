@@ -2606,5 +2606,7 @@
  "Linux 版暂时没有全局热键": "Globale Tastenkürzel gibt es unter Linux noch nicht",
  "Linux 版暂时不能用本地翻译模型": "Lokale Übersetzungsmodelle gibt es unter Linux noch nicht",
  "Linux 版暂时没有 VR 功能": "VR-Funktionen gibt es unter Linux noch nicht",
- "Linux 版暂时不能屏幕翻译": "Bildschirmübersetzung gibt es unter Linux noch nicht"
+ "Linux 版暂时不能屏幕翻译": "Bildschirmübersetzung gibt es unter Linux noch nicht",
+ "现在没有在出声的程序": "Gerade gibt kein Programm Ton aus",
+ "找不到播放设备。要用系统里的 pactl 和 parec，没有就装 pulseaudio-utils（Arch 上是 libpulse）": "Kein Wiedergabegerät gefunden. LCSAY braucht pactl und parec; falls sie fehlen, pulseaudio-utils installieren (unter Arch libpulse)"
 }

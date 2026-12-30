@@ -570,7 +570,7 @@ class OutputPage(Page):
         row = hbox(refresh, mixer, -1)
         buttons.setLayout(row)
         form.add_full(buttons)
-        if not audio_process.supported():
+        if not audio_process.can_relay():
             card.setEnabled(False)
         self.body.addWidget(card)
         self._fill_relay()
