@@ -715,6 +715,10 @@ def main(argv: list[str] | None = None) -> int:
     verbose = "-v" in args or "--verbose" in args
     setup_logging("DEBUG" if verbose else "INFO")
     _set_app_id()
+    if sys.platform == "linux":
+        from ..linux.desktop import prefer_x11
+
+        prefer_x11(os.environ)
     apply_ui_scale(read_ui_scale())
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)

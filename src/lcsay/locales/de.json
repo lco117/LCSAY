@@ -2602,5 +2602,8 @@
  "连不上阿里云百炼": "Alibaba Cloud ist nicht erreichbar",
  "阿里云百炼返回了空音频": "Alibaba Cloud hat kein Audio geliefert",
  "这个模型的免费额度用完了。要付费继续用，去百炼控制台关掉「免费额度用完即停」": "Das Gratiskontingent dieses Modells ist aufgebraucht. Zum kostenpflichtigen Weiternutzen in der Model-Studio-Konsole den Stopp bei verbrauchtem Gratiskontingent ausschalten",
- "模型": "Modell"
+ "模型": "Modell",
+ "Linux 版暂时没有全局热键": "Globale Tastenkürzel gibt es unter Linux noch nicht",
+ "Linux 版暂时不能用本地翻译模型": "Lokale Übersetzungsmodelle gibt es unter Linux noch nicht",
+ "Linux 版暂时没有 VR 功能": "VR-Funktionen gibt es unter Linux noch nicht"
 }

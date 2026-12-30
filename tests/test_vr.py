@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import math
+import sys
 from pathlib import Path
 
 import pytest
@@ -260,6 +261,7 @@ def test_find_server():
 @pytest.mark.parametrize(("pid", "mine", "theirs", "expected"), [
     (None, False, None, host.ABSENT), (5, False, True, host.ELEVATED),
     (5, True, True, host.READY), (5, False, False, host.READY), (5, False, None, host.READY)])
+@pytest.mark.skipif(sys.platform != "win32", reason="VR 只在 Windows 上有")
 def test_server_state(monkeypatch, pid, mine, theirs, expected):
     monkeypatch.setattr(host, "find_server", lambda: pid)
     monkeypatch.setattr(host, "self_elevated", lambda: mine)

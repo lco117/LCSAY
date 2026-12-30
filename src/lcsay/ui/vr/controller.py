@@ -185,6 +185,8 @@ class VrController(QObject):
             self._wait_exit = False
             self._retry_at = 0.0
             self._set(Probe(WARN, tr("SteamVR 没有运行")))
+        elif state == host.UNSUPPORTED:
+            self._set(Probe(WARN, tr("Linux 版暂时没有 VR 功能")))
         elif state == host.ELEVATED:
             self._set(Probe(BAD, tr("SteamVR 以管理员身份运行，本程序连不上。请用普通权限重新启动 Steam 与 SteamVR")))  # noqa: E501
         elif not self._wait_exit and self.clock() >= self._retry_at:

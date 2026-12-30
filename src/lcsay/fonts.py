@@ -7,6 +7,8 @@
 
 from __future__ import annotations
 
+import sys
+
 from .i18n import current_language
 
 _ZH = ("Microsoft YaHei UI", "Microsoft YaHei", "Segoe UI", "Microsoft JhengHei UI",
@@ -24,6 +26,10 @@ _LATIN = ("Segoe UI", "Microsoft YaHei UI", "Microsoft JhengHei UI", "Yu Gothic 
 #: 补 ✕ ↻ 这类正文字体没有的符号
 SYMBOLS = "Segoe UI Symbol"
 
+#: Linux 上各发行版常见的中日韩字体；一个都没有时由系统自己挑
+_LINUX = {"zh": "SC", "ja": "JP", "ko": "KR"}
+LINUX_SYMBOLS = "Noto Sans Symbols 2"
+
 #: 1.1.x 之前随包带的字体：旧配置里记着它，换成当前的系统字体
 RETIRED_FAMILIES = ("Noto Sans SC",)
 
@@ -31,7 +37,16 @@ RETIRED_FAMILIES = ("Noto Sans SC",)
 def families(language: str | None = None) -> tuple[str, ...]:
     """某个界面语言的字体回退链（缺省取当前界面语言）。"""
     code = (language or current_language() or "zh").split("-")[0].lower()
+    if sys.platform == "linux":
+        return linux_families(code)
     return (*_STACKS.get(code, _LATIN), SYMBOLS)
+
+
+def linux_families(code: str) -> tuple[str, ...]:
+    region = _LINUX.get(code, "SC")
+    cjk = (f"Noto Sans CJK {region}", f"Source Han Sans {region}", "WenQuanYi Micro Hei")
+    latin = ("Noto Sans", "DejaVu Sans")
+    return (*cjk, *latin, LINUX_SYMBOLS) if code in _LINUX else (*latin, *cjk, LINUX_SYMBOLS)
 
 
 def primary(language: str | None = None) -> str:

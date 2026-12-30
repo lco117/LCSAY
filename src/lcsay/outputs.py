@@ -8,6 +8,7 @@ from __future__ import annotations
 
 import json
 import logging
+import sys
 import threading
 import time
 from dataclasses import dataclass
@@ -188,6 +189,10 @@ def set_clipboard(text: str) -> bool:
 
 
 def _write_clipboard(text: str) -> bool:
+    if sys.platform == "linux":
+        from .linux.desktop import set_clipboard as write
+
+        return write(text)
     try:
         import ctypes
         from ctypes import wintypes

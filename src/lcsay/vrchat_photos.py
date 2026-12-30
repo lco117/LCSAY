@@ -10,8 +10,8 @@ from __future__ import annotations
 import json
 import logging
 import re
+import sys
 import time
-import winreg
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
 from pathlib import Path
@@ -45,6 +45,10 @@ def photo_dir(pictures: Path) -> Path:
         chosen = str(config.get("picture_output_folder") or "").strip()
     except (OSError, ValueError, AttributeError):       # 没有这个文件是常态
         chosen = ""
+    if sys.platform == "linux":
+        from .linux.paths import vrchat_photo_dir
+
+        return vrchat_photo_dir(chosen, pictures)
     return Path(chosen) if chosen else pictures / "VRChat"
 
 
@@ -64,7 +68,15 @@ def read_name(path: Path) -> Photo | None:
 
 def steam_dirs(steam: Path | None = None) -> list[Path]:
     """Steam 里存 VRChat 截图的文件夹，每个登录过的 Steam 账号一个；没装 Steam 就是空的。"""
+    if steam is None and sys.platform == "linux":
+        from .linux.paths import steam_homes
+
+        return [folder for home in steam_homes() for folder in steam_dirs(home)]
     if steam is None:
+        if sys.platform != "win32":
+            return []
+        import winreg
+
         try:
             with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Software\Valve\Steam") as key:
                 steam = Path(str(winreg.QueryValueEx(key, "SteamPath")[0]))

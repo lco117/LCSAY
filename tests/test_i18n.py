@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+import sys
+
 import pytest
 
 from lcsay import i18n
@@ -87,6 +89,7 @@ def test_stats_msgids_present():
 @pytest.mark.parametrize(("langid", "code"), [
     (0x0804, "zh"), (0x0404, "zh"), (0x0409, "en"), (0x0411, "ja"), (0x0407, "de"),
     (0x0412, "ko"), (0x0C0A, "es"), (0x0419, "ru"), (0x040C, "en")])
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 显示语言")
 def test_system_language_follows_windows_display_language(monkeypatch, langid, code):
     import ctypes
     from types import SimpleNamespace

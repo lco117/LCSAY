@@ -25,12 +25,14 @@ from __future__ import annotations
 
 import logging
 import os
+import sys
 import threading
 import urllib.parse
 from collections.abc import Callable
 from pathlib import Path
 
 from .downloader import download_file, safe_extract
+from .i18n import tr
 from .models import DownloadCanceled  # noqa: F401  (界面层从这里取中断异常)
 from .paths import model_home, models_dir, require_model_home
 from .update import DEFAULT_MIRRORS
@@ -175,6 +177,8 @@ def ensure_runtime(progress: Callable[[int, int], None] | None = None,
     existing = runtime_exe()
     if existing is not None:
         return {"ok": True, "cached": True, "exe": str(existing)}
+    if sys.platform != "win32":
+        raise RuntimeError(tr("Linux 版暂时不能用本地翻译模型"))
     asset = _pick_asset()
     tag = asset["tag"]
     target_dir = runtime_root() / f"llama-{tag}"

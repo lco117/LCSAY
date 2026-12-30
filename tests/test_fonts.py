@@ -2,10 +2,15 @@
 
 from __future__ import annotations
 
+import sys
+
+import pytest
+
 from lcsay import fonts
 from lcsay.pin_model import FONT_FAMILY, PinStyle
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Windows 字体")
 def test_stack_follows_ui_language():
     assert fonts.primary("zh") == "Microsoft YaHei UI"
     assert fonts.primary("ja") == "Yu Gothic UI"

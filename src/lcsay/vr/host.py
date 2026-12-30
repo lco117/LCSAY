@@ -21,6 +21,7 @@ SERVER_EXE = "vrserver.exe"
 ABSENT = "absent"              # SteamVR 没开
 READY = "ready"                # 开着，可以连
 ELEVATED = "elevated"          # 开着，但权限比我们高
+UNSUPPORTED = "unsupported"    # 这个系统上还没做：画面靠 D3D11 传给 SteamVR
 
 _QUERY_LIMITED = 0x1000
 _TOKEN_QUERY = 0x0008
@@ -81,6 +82,8 @@ def self_elevated() -> bool:
 
 
 def server_state() -> str:
+    if sys.platform != "win32":
+        return UNSUPPORTED
     pid = find_server()
     if pid is None:
         return ABSENT

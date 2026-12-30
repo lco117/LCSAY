@@ -19,6 +19,7 @@ from __future__ import annotations
 
 import ctypes
 import os
+import sys
 import threading
 from ctypes import wintypes
 
@@ -221,6 +222,10 @@ def running_processes() -> set[str]:
 
 def process_table() -> dict[int, str]:
     """PID → 可执行文件名（小写）。拿不到就返回空表，绝不抛。"""
+    if sys.platform == "linux":
+        from .linux.process import process_table as table
+
+        return table()
     found: dict[int, str] = {}
     kernel32 = None
     handle = None
@@ -314,6 +319,8 @@ class HotkeyListener(threading.Thread):
 
     def __init__(self, spec: str, callback, hotkey_id: int = 0xB001,
                  daemon: bool = True, on_release=None) -> None:
+        if sys.platform != "win32":
+            raise HotkeyError(tr("Linux 版暂时没有全局热键"), spec=spec)
         super().__init__(name="hotkey-listener", daemon=daemon)
         self.spec = spec
         self.mods, self.vk = parse_hotkey(spec)

@@ -6,6 +6,7 @@
 from __future__ import annotations
 
 import logging
+import sys
 
 from PySide6.QtCore import QObject, Qt, QTimer, Signal
 from PySide6.QtGui import QKeyEvent
@@ -177,7 +178,8 @@ class HotkeyController(QObject):
     def _missed(self, key: str, spec: str, exc: HotkeyError, text: str = "") -> None:
         """这一行没注册上。只有「已被占用」才等；写法不对之类等也没用。"""
         owner = getattr(exc, "owner", "") or tr("其它程序")
-        self.notes[key] = (tr("被 {owner} 占用").format(owner=owner), False)
+        self.notes[key] = (tr("被 {owner} 占用").format(owner=owner) if sys.platform == "win32"
+                           else str(exc), False)
         if getattr(exc, "code", 0) == ERROR_HOTKEY_ALREADY_REGISTERED:
             self.waiting[key] = spec
             self.notes[key] = (tr("被 {owner} 占用，等它退出后自动生效", owner=owner), False)
