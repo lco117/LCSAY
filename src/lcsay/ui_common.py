@@ -246,6 +246,8 @@ MODE_LABELS = {"mute": "VRChat 静音联动（默认）", "ptt": "按键开关�
 
 BACKEND_LABELS = {"cpu": "Qwen3-ASR · CPU（不占显存）",
                   "vulkan": "Qwen3-ASR · 显卡 vulkan",
+                  "cohere-cpu": "Cohere 2 Nano · CPU（不占显存，不支持热词）",
+                  "cohere-vulkan": "Cohere 2 Nano · 显卡 vulkan（不支持热词）",
                   "sensevoice": "SenseVoice · CPU（不占显卡）",
                   "edge": "Edge 在线识别（几乎不占本机，随时可能失效）",
                   "api": "云端识别 · OpenAI 兼容接口（说完一句才出字）",
@@ -253,10 +255,10 @@ BACKEND_LABELS = {"cpu": "Qwen3-ASR · CPU（不占显存）",
                   "alifun": "云端识别 · 阿里 Fun-ASR（边说边出字）"}
 
 
-#: 本地识别能选的模型（设置里的 `asr_model`）；没写名字的是 Qwen3-ASR
+#: Qwen3-ASR 能选的大小（设置里的 `asr_model`）。Cohere 也存在 `asr_model` 里，
+#: 但界面上它是单独的识别后端（上面的 cohere-cpu / cohere-vulkan）
 ASR_MODEL_LABELS = {"0.6b": "0.6B（默认，下载 811 MB）",
-                    "1.7b": "1.7B（更大更准，下载 1447 MB）",
-                    "cohere-nano": "Cohere 2 Nano（更快，不支持热词，下载 503 MB）"}
+                    "1.7b": "1.7B（更大更准，下载 1447 MB）"}
 
 
 class _EngineValues(Mapping):
