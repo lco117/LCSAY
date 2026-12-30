@@ -10,6 +10,8 @@ chmod +x LCSAY-*-x86_64.AppImage
 ./LCSAY-*-x86_64.AppImage
 ```
 
+提示 `Cannot mount AppImage` 就是系统没装 FUSE：装上 `fuse3`，或者在命令前加 `APPIMAGE_EXTRACT_AND_RUN=1`。
+
 它自带 Python 和 Qt。听别人说话要用系统里的 `pactl` 和 `parec`，多数桌面都装着；没有就装 `pulseaudio-utils`（Arch 上是 `libpulse`）。
 麦克风走 ALSA，要装着 `pipewire-alsa` 或 `alsa-plugins-pulseaudio`（Ubuntu 上是 `libasound2-plugins`）。
 

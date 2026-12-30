@@ -102,7 +102,8 @@ jobs:
       # 换一个发行版：漏带了库、带多了和系统打架的库，在打包机上都看不出来
       - name: 在 Fedora 上跑
         run: |
-          docker run --rm -v "$PWD:/src:ro" fedora:44 bash -c '
+          # 容器里没有 FUSE，挂载不了，让它解压到临时目录再跑
+          docker run --rm -e APPIMAGE_EXTRACT_AND_RUN=1 -v "$PWD:/src:ro" fedora:44 bash -c '
             dnf install -y -q --setopt=install_weak_deps=False xorg-x11-server-Xvfb xauth \
               alsa-lib mesa-libEGL mesa-libGL fontconfig dbus-libs google-noto-sans-cjk-vf-fonts &&
             xvfb-run -a bash /src/scripts/smoke_appimage.sh /src/dist/LCSAY-*-x86_64.AppImage'
