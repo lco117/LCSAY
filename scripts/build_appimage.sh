@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
 # 打 Linux 的 AppImage：dist/LCSAY-<版本>-x86_64.AppImage。
+# 设了 LCSAY_BUILD_LABEL 就用它代替文件名里的版本号（测试包用，免得被当成正式版）。
 #
 #   PYTHON=.venv/bin/python scripts/build_appimage.sh
 #
@@ -16,7 +17,7 @@ runtime_sha256=2fca8b443c92510f1483a883f60061ad09b46b978b2631c807cd873a47ec260d
 version="$("$python" -c 'import re; print(re.search(r"__version__ = \"(.+?)\"", open("src/lcsay/__init__.py", encoding="utf-8").read())[1])')"
 work="$PWD/build/appimage"
 app="$work/AppDir"
-out="$PWD/dist/LCSAY-$version-x86_64.AppImage"
+out="$PWD/dist/LCSAY-${LCSAY_BUILD_LABEL:-$version}-x86_64.AppImage"
 
 "$python" -m PyInstaller --noconfirm --clean --log-level WARN lcsay-linux.spec
 

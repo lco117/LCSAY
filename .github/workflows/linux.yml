@@ -1,7 +1,7 @@
 name: linux
 
 # Linux 版的门禁：依赖装得上、界面起得来、单元测试、AppImage 打得出来也跑得起来。
-# 打出来的包只在这里检查，不上传、不发布。
+# feat/linux 上打的测试包放在这次运行的页面上，留 14 天；不发布到 Releases。
 # 用 22.04 是因为它的 glibc（2.35）是我们支持的最低一档。
 permissions:
   contents: read
@@ -94,7 +94,7 @@ jobs:
           python -c "import ssl; print(ssl.OPENSSL_VERSION)"
 
       - name: 打包
-        run: scripts/build_appimage.sh
+        run: LCSAY_BUILD_LABEL="linux-test-${GITHUB_SHA::8}" scripts/build_appimage.sh
 
       - name: 在 Ubuntu 22.04 上跑
         run: xvfb-run -a scripts/smoke_appimage.sh dist/LCSAY-*-x86_64.AppImage
@@ -107,3 +107,13 @@ jobs:
             dnf install -y -q --setopt=install_weak_deps=False xorg-x11-server-Xvfb xauth \
               alsa-lib mesa-libEGL mesa-libGL fontconfig dbus-libs google-noto-sans-cjk-vf-fonts &&
             xvfb-run -a bash /src/scripts/smoke_appimage.sh /src/dist/LCSAY-*-x86_64.AppImage'
+
+      - name: 上传测试包（两个系统上都跑过了才传）
+        if: github.ref == 'refs/heads/feat/linux'
+        uses: actions/upload-artifact@v4
+        with:
+          name: LCSAY-linux-test
+          path: dist/LCSAY-*-x86_64.AppImage
+          retention-days: 14
+          compression-level: 0
+          if-no-files-found: error

@@ -1,6 +1,8 @@
 # Linux 版（开发中）
 
-能打成 AppImage（一个文件，双击就能跑），但还没有公开下载，要自己打包，或者从源码运行。
+能打成 AppImage（一个文件，双击就能跑），还没有正式发布。测试包在 GitHub 的
+[构建页面](https://github.com/lco117/LCSAY/actions/workflows/linux.yml?query=branch%3Afeat%2Flinux+is%3Asuccess)：登录后点开最新一次运行，
+在最下面的 Artifacts 里下载，解压出来就是（保留 14 天）。也可以自己打包，或者从源码运行。
 要求 x86_64、glibc 2.35 以上（Ubuntu 22.04、Fedora 36 起）。
 
 ## 用 AppImage
