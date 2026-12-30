@@ -2603,10 +2603,13 @@
  "阿里云百炼返回了空音频": "Alibaba Cloud no devolvió audio",
  "这个模型的免费额度用完了。要付费继续用，去百炼控制台关掉「免费额度用完即停」": "Se agotó la cuota gratuita de este modelo. Para seguir pagando, desactiva en la consola de Model Studio la parada al agotar la cuota gratuita",
  "模型": "Modelo",
- "Linux 版暂时没有全局热键": "Los atajos globales aún no están disponibles en Linux",
  "Linux 版暂时不能用本地翻译模型": "Los modelos de traducción locales aún no están disponibles en Linux",
  "Linux 版暂时没有 VR 功能": "Las funciones de VR aún no están disponibles en Linux",
  "Linux 版暂时不能屏幕翻译": "La traducción de pantalla aún no está disponible en Linux",
  "现在没有在出声的程序": "Ningún programa está reproduciendo sonido ahora",
- "找不到播放设备。要用系统里的 pactl 和 parec，没有就装 pulseaudio-utils（Arch 上是 libpulse）": "No se encontró ningún dispositivo de reproducción. Hacen falta pactl y parec; si no están, instala pulseaudio-utils (libpulse en Arch)"
+ "找不到播放设备。要用系统里的 pactl 和 parec，没有就装 pulseaudio-utils（Arch 上是 libpulse）": "No se encontró ningún dispositivo de reproducción. Hacen falta pactl y parec; si no están, instala pulseaudio-utils (libpulse en Arch)",
+ "缺少系统库 {name}，装上再试": "Falta la biblioteca del sistema {name}; instálala y vuelve a intentarlo",
+ "连不上 X11。Wayland 桌面要装着 XWayland": "No se puede conectar a X11. En Wayland hace falta XWayland",
+ "当前键盘上没有这个键": "Esta tecla no está en el teclado actual",
+ "和 X11 的连接断了": "Se perdió la conexión con X11"
 }

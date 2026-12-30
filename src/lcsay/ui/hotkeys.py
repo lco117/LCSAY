@@ -54,7 +54,8 @@ RETRY_MS = 4000
 #: 只表示「按住修饰键」的虚拟键码（Shift / Ctrl / Alt / Win，左右各一）
 _MODIFIER_VKS = frozenset({0x10, 0x11, 0x12, 0x5B, 0x5C, 0xA0, 0xA1, 0xA2, 0xA3, 0xA4, 0xA5})
 _MODIFIER_QT = frozenset({Qt.Key.Key_Shift, Qt.Key.Key_Control, Qt.Key.Key_Alt,
-                          Qt.Key.Key_Meta, Qt.Key.Key_AltGr})
+                          Qt.Key.Key_Meta, Qt.Key.Key_AltGr, Qt.Key.Key_Super_L,
+                          Qt.Key.Key_Super_R})
 #: 虚拟键码 -> 名字（同一个码有多个名字时取 _NAMED_KEYS 里第一个出现的）
 _VK_NAMES: dict[int, str] = {}
 for _name, _vk in _NAMED_KEYS.items():
@@ -75,7 +76,14 @@ def modifiers_from_qt(mods: Qt.KeyboardModifier) -> str:
     return "+".join(parts)
 
 
+def _x11_keycode(event: QKeyEvent) -> int:
+    """Linux 上 Qt 给的「虚拟键码」是 X11 的 keysym，和 Windows 的不是一套，要按键码来认。"""
+    return int(event.nativeScanCode() or 0) if sys.platform == "linux" else 0
+
+
 def is_modifier_event(event: QKeyEvent) -> bool:
+    if _x11_keycode(event):
+        return event.key() in _MODIFIER_QT
     vk = int(event.nativeVirtualKey() or 0)
     return vk in _MODIFIER_VKS or event.key() in _MODIFIER_QT
 
@@ -102,6 +110,10 @@ def key_from_qt(event: QKeyEvent) -> str | None:
     """录制时的一次按键 -> 主键写法。优先用系统虚拟键码（和 RegisterHotKey 同一套）。"""
     if is_modifier_event(event):
         return None
+    if code := _x11_keycode(event):
+        from ..linux import x11
+
+        return key_from_vk(x11.vk_from_keycode(code))
     vk = int(event.nativeVirtualKey() or 0)
     if vk:
         return key_from_vk(vk)
@@ -179,7 +191,7 @@ class HotkeyController(QObject):
         """这一行没注册上。只有「已被占用」才等；写法不对之类等也没用。"""
         owner = getattr(exc, "owner", "") or tr("其它程序")
         self.notes[key] = (tr("被 {owner} 占用").format(owner=owner) if sys.platform == "win32"
-                           else str(exc), False)
+                           else str(exc) or tr("注册失败"), False)
         if getattr(exc, "code", 0) == ERROR_HOTKEY_ALREADY_REGISTERED:
             self.waiting[key] = spec
             self.notes[key] = (tr("被 {owner} 占用，等它退出后自动生效", owner=owner), False)
