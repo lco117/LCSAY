@@ -9,11 +9,11 @@
 | 标准 | Q4_K_M | 1,312,164,352 | 1.31 GB | 约 1.7 GiB |
 | 高 | Q5_K_M | 1,454,787,072 | 1.45 GB | 约 1.9 GiB |
 
-运行时：llama.cpp 的 Windows 发布包（不随安装包分发）。用户点了才下：
+运行时：llama.cpp 的发布包（不随安装包分发）。用户点了才下：
 优先 Vulkan 版（显卡加速，2B 模型一句约 0.3 秒）。
 
 **版本与哈希都钉死在代码里**（`RUNTIME_TAG` / `RUNTIME_ASSETS`）：下载下来的是会被直接运行的
-`llama-server.exe`，不能再「问 GitHub 要最新版」然后信任它 —— 上游或代理被动手脚就等于任意代码执行。
+`llama-server`，不能再「问 GitHub 要最新版」然后信任它 —— 上游或代理被动手脚就等于任意代码执行。
 想升级 llama.cpp：改 `RUNTIME_TAG`，并把新包的大小与 sha256（GitHub 资产的 `digest`）填进
 `RUNTIME_ASSETS`；模型文件同理（`QUANT_FILES` / `QUANT_SHA256`）。
 
@@ -32,7 +32,6 @@ from collections.abc import Callable
 from pathlib import Path
 
 from .downloader import download_file, safe_extract
-from .i18n import tr
 from .models import DownloadCanceled  # noqa: F401  (界面层从这里取中断异常)
 from .paths import model_home, models_dir, require_model_home
 from .update import DEFAULT_MIRRORS
@@ -61,11 +60,17 @@ RUNTIME_REPO = "ggml-org/llama.cpp"
 RUNTIME_TAG = "b12855"
 #: 值 = (文件名, 字节, sha256)：sha256 取自 GitHub 资产的 digest 字段，并已在本机真实下载核对。
 #: 只钉了 Vulkan 版（和以前的默认选择一致）；要支持纯 CPU 包，先下载核对哈希再加进来。
-RUNTIME_ASSET_KEY = "win-vulkan-x64"
+RUNTIME_ASSET_KEY = "win-vulkan-x64" if sys.platform == "win32" else "ubuntu-vulkan-x64"
 RUNTIME_ASSETS = {
-    RUNTIME_ASSET_KEY: ("llama-b12855-bin-win-vulkan-x64.zip", 39_403_968,
-                        "914ede435f4d4ef96879e72812df13cd2d92398a53643aea3489fde8d8d76efc"),
+    "win-vulkan-x64": ("llama-b12855-bin-win-vulkan-x64.zip", 39_403_968,
+                       "914ede435f4d4ef96879e72812df13cd2d92398a53643aea3489fde8d8d76efc"),
+    # 没装显卡的 Vulkan 驱动时它自己退回 CPU
+    "ubuntu-vulkan-x64": ("llama-b12855-bin-ubuntu-vulkan-x64.tar.gz", 37_410_407,
+                          "84086c3dd5695268ab633adbdcea3c93b46b13b0b7194c9d74631f6d911a270e"),
 }
+#: 在 runtime 目录里找程序：Linux 的包里多一层 llama-<版本>/
+RUNTIME_EXE_GLOB = ("llama-*/llama-server.exe" if sys.platform == "win32"
+                    else "llama-*/llama-*/llama-server")
 #: 解压上限：运行时包解开约 100 MB 量级；留足余量，但挡得住 zip bomb。
 RUNTIME_MAX_UNPACKED = 600 * 1024 * 1024
 RUNTIME_MAX_ENTRIES = 2000
@@ -151,8 +156,8 @@ def runtime_root() -> Path:
 
 
 def runtime_exe() -> Path | None:
-    """已安装的 llama-server.exe；没有就返回 None。"""
-    for candidate in sorted(runtime_root().glob("llama-*/llama-server.exe")):
+    """已安装的 llama-server；没有就返回 None。"""
+    for candidate in sorted(runtime_root().glob(RUNTIME_EXE_GLOB)):
         if candidate.is_file():
             return candidate
     return None
@@ -165,7 +170,7 @@ def runtime_status() -> dict:
 
 
 def _pick_asset() -> dict:
-    """选一个钉死的 Windows 发布包。返回 {tag, name, url, size, sha256}。"""
+    """选这个系统的那个钉死的发布包。返回 {tag, name, url, size, sha256}。"""
     name, size, sha256 = RUNTIME_ASSETS[RUNTIME_ASSET_KEY]
     url = f"https://github.com/{RUNTIME_REPO}/releases/download/{RUNTIME_TAG}/{name}"
     return {"tag": RUNTIME_TAG, "name": name, "url": url, "size": size, "sha256": sha256}
@@ -177,8 +182,6 @@ def ensure_runtime(progress: Callable[[int, int], None] | None = None,
     existing = runtime_exe()
     if existing is not None:
         return {"ok": True, "cached": True, "exe": str(existing)}
-    if sys.platform != "win32":
-        raise RuntimeError(tr("Linux 版暂时不能用本地翻译模型"))
     asset = _pick_asset()
     tag = asset["tag"]
     target_dir = runtime_root() / f"llama-{tag}"
@@ -195,5 +198,5 @@ def ensure_runtime(progress: Callable[[int, int], None] | None = None,
         pass
     exe = runtime_exe()
     if exe is None:
-        raise RuntimeError("运行时解压后没找到 llama-server.exe")
+        raise RuntimeError("运行时解压后没找到 llama-server")
     return {"ok": True, "cached": False, "tag": tag, "exe": str(exe)}
