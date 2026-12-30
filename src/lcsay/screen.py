@@ -15,6 +15,7 @@ from __future__ import annotations
 
 import ctypes
 import logging
+import sys
 from collections.abc import Callable, Collection
 from ctypes import wintypes
 
@@ -61,11 +62,17 @@ class _CursorInfo(ctypes.Structure):
 LOCKED_PX = 40
 
 
+#: 这个系统上能不能截屏；不能时 `grab` 一律返回 None
+CAN_GRAB = sys.platform == "win32"
+
+
 def cursor_free() -> bool:
     """鼠标能不能随便指：转视角时游戏把它藏起来、锁在窗口正中，那时不算。
 
     只看「藏没藏」不够：有的游戏打开菜单后自己画一个箭头，系统的指针一直是藏着的。
     """
+    if sys.platform != "win32":
+        return True
     user32 = ctypes.windll.user32
     info = _CursorInfo()
     info.cbSize = ctypes.sizeof(info)
@@ -87,7 +94,9 @@ def _off_center(at: tuple[int, int], box: tuple[int, int, int, int]) -> bool:
 
 
 def virtual_screen() -> tuple[int, int, int, int]:
-    """整个虚拟屏幕的 (左, 上, 宽, 高)。多显示器时左/上可能是负数。"""
+    """整个虚拟屏幕的 (左, 上, 宽, 高)。多显示器时左/上可能是负数。还不能截屏的系统上宽高是 0。"""
+    if sys.platform != "win32":
+        return 0, 0, 0, 0
     user32 = ctypes.windll.user32
     return (user32.GetSystemMetrics(SM_XVIRTUALSCREEN),
             user32.GetSystemMetrics(SM_YVIRTUALSCREEN),

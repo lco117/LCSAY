@@ -16,7 +16,7 @@ from typing import Any
 from PySide6.QtCore import QObject, QRect, QTimer
 from PySide6.QtGui import QCursor, QGuiApplication
 
-from .. import zhconv
+from .. import screen, zhconv
 from ..i18n import tr
 from ..outputs import set_clipboard
 from .context import AppContext
@@ -56,6 +56,9 @@ class OcrController(QObject):
         """页面上的「框选并识别一次」和全局快捷键都走这里。"""
         if not self.ctx.settings.ocr_enabled:
             self.ctx.flash(tr("屏幕翻译没启用：先在「屏幕翻译」页打开开关"))
+            return
+        if not screen.CAN_GRAB:
+            self.ctx.flash(tr("Linux 版暂时不能屏幕翻译"))
             return
         if self.picker is not None and self.picker.active:
             return                              # 连按快捷键：沿用这一层（重抓会把遮罩抓进去）

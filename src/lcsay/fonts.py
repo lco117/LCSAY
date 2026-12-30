@@ -45,8 +45,8 @@ def families(language: str | None = None) -> tuple[str, ...]:
 def linux_families(code: str) -> tuple[str, ...]:
     region = _LINUX.get(code, "SC")
     cjk = (f"Noto Sans CJK {region}", f"Source Han Sans {region}", "WenQuanYi Micro Hei")
-    latin = ("Noto Sans", "DejaVu Sans")
-    return (*cjk, *latin, LINUX_SYMBOLS) if code in _LINUX else (*latin, *cjk, LINUX_SYMBOLS)
+    order = (*cjk, "Noto Sans") if code in _LINUX else ("Noto Sans", *cjk)
+    return (*order, "DejaVu Sans", LINUX_SYMBOLS)      # DejaVu 特别宽，放最后
 
 
 def primary(language: str | None = None) -> str:
