@@ -26,7 +26,7 @@ from PySide6.QtWidgets import (
 
 from .. import __version__
 from ..i18n import tr
-from ..paths import is_onefile
+from ..paths import is_appimage, is_onefile
 from ..release_notes import version_arrow
 from ..update import (
     DownloadProgress,
@@ -342,7 +342,7 @@ class UpdateController(QObject):
 
     # ---------- 检查 ----------
     def auto_check(self) -> None:
-        if not self.ctx.settings.check_updates:
+        if not self.ctx.settings.check_updates or is_appimage():   # 发布里还没有 Linux 的包
             return
         threading.Thread(target=self._check_worker, name="update-check", daemon=True).start()
 
@@ -596,6 +596,8 @@ class UpdateController(QObject):
             self.hide_toast()
             if is_onefile():
                 self.ctx.flash(tr("单文件版请下载新的 exe 替换旧的，已打开下载页"))
+            elif is_appimage():
+                self.ctx.flash(tr("Linux 版还不能自动更新，已打开下载页"))
             else:
                 # JSON 过了代理：期望哈希也来自代理，校验是自证。不替换安装目录。
                 self.ctx.flash(tr("{tag} 没有 SHA256SUMS.txt.sig，已打开下载页手动安装",

@@ -24,6 +24,11 @@ def is_frozen() -> bool:
     return bool(getattr(sys, "frozen", False))
 
 
+def is_appimage() -> bool:
+    """Linux 打包版：整个程序在一个只读的文件里，没法原地更新。"""
+    return is_frozen() and sys.platform == "linux"
+
+
 def is_onefile() -> bool:
     """单文件版：资源解压在临时目录里，而不是 exe 旁的 `_internal`。"""
     meipass = getattr(sys, "_MEIPASS", None)

@@ -2611,5 +2611,6 @@
  "缺少系统库 {name}，装上再试": "Die Systembibliothek {name} fehlt; bitte installieren und erneut versuchen",
  "连不上 X11。Wayland 桌面要装着 XWayland": "Keine Verbindung zu X11. Unter Wayland muss XWayland installiert sein",
  "当前键盘上没有这个键": "Diese Taste gibt es auf der aktuellen Tastatur nicht",
- "和 X11 的连接断了": "Die Verbindung zu X11 ist abgebrochen"
+ "和 X11 的连接断了": "Die Verbindung zu X11 ist abgebrochen",
+ "Linux 版还不能自动更新，已打开下载页": "Die Linux-Version kann sich noch nicht selbst aktualisieren; die Download-Seite ist geöffnet"
 }

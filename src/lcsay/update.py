@@ -78,7 +78,7 @@ import mldsa
 
 from . import __version__, ed25519
 from .downloader import UnsafeArchive, validate_zip
-from .paths import is_onefile
+from .paths import is_appimage, is_onefile
 from .update_keys import TRUSTED_KEYS
 
 log = logging.getLogger("update")
@@ -891,7 +891,7 @@ class Updater:
            `LCSAY_UPDATE_ALLOW_UNSIGNED=1` 后才允许，且 JSON 要么是官方直连拿到的
            （`info.trusted`），要么用户另外明确信任代理（`update_trust_proxy`）。
         """
-        if is_onefile():                        # 单文件版没有可以原地覆盖的安装目录
+        if is_onefile() or is_appimage():       # 没有可以原地覆盖的安装目录
             return False
         if info.sig_asset is not None:
             return True

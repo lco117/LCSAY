@@ -2611,5 +2611,6 @@
  "缺少系统库 {name}，装上再试": "The system library {name} is missing; install it and try again",
  "连不上 X11。Wayland 桌面要装着 XWayland": "Can't connect to X11. On a Wayland desktop, XWayland must be installed",
  "当前键盘上没有这个键": "This key is not on the current keyboard",
- "和 X11 的连接断了": "The connection to X11 was lost"
+ "和 X11 的连接断了": "The connection to X11 was lost",
+ "Linux 版还不能自动更新，已打开下载页": "The Linux version can't update itself yet; the download page is open"
 }

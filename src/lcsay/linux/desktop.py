@@ -20,6 +20,12 @@ def prefer_x11(env: MutableMapping[str, str]) -> None:
         env["QT_QPA_PLATFORM"] = "xcb;wayland"
 
 
+def use_bundled_input_method(env: MutableMapping[str, str]) -> None:
+    """PySide6 只带 ibus 的输入法插件，不带 fcitx 的；fcitx5 也认 ibus 那套，改走它才打得了中文。"""
+    if env.get("QT_IM_MODULE", "").startswith("fcitx"):
+        env["QT_IM_MODULE"] = "ibus"
+
+
 def set_clipboard(text: str) -> bool:
     """写剪贴板。Qt 的剪贴板只能在界面线程碰，从别的线程来就排队过去、等它写完。"""
     from PySide6.QtCore import QCoreApplication, QThread, QTimer

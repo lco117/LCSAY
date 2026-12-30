@@ -26,6 +26,7 @@ from .. import __version__, fonts, startup_marker, winsplash
 from ..boot import BootTimer
 from ..i18n import set_language, tr
 from ..logsetup import set_level, setup_logging
+from ..paths import is_appimage
 from ..settings import LANG_LABELS, Settings, read_ui_scale, refresh_languages
 from . import fontwarm
 from .appicon import app_icon
@@ -702,6 +703,8 @@ def relaunch(args: list[str] | None = None) -> None:
     """按原来的参数再开一个自己。"""
     args = sys.argv[1:] if args is None else args
     head = [sys.executable] if getattr(sys, "frozen", False) else [sys.executable, "-m", "lcsay"]
+    if is_appimage() and os.environ.get("APPIMAGE"):
+        head = [os.environ["APPIMAGE"]]         # 里面那个程序在挂载点上，我们一退就没了
     env = dict(os.environ, PYINSTALLER_RESET_ENVIRONMENT="1")     # 单文件版要重新解包
     try:
         subprocess.Popen([*head, *args], env=env, close_fds=True)
@@ -716,9 +719,10 @@ def main(argv: list[str] | None = None) -> int:
     setup_logging("DEBUG" if verbose else "INFO")
     _set_app_id()
     if sys.platform == "linux":
-        from ..linux.desktop import prefer_x11
+        from ..linux.desktop import prefer_x11, use_bundled_input_method
 
         prefer_x11(os.environ)
+        use_bundled_input_method(os.environ)
     apply_ui_scale(read_ui_scale())
     QGuiApplication.setHighDpiScaleFactorRoundingPolicy(
         Qt.HighDpiScaleFactorRoundingPolicy.PassThrough)
