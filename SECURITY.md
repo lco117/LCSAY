@@ -57,7 +57,7 @@
 
 5. **Edge 在线识别**（默认不用；换回本地识别即关闭）：麦克风里说话的部分，以及扬声器通道开着时对方的声音，经 TLS
    发给 `speech.platform.bing.com`。
-6. **在线朗读**（默认关）：选 Edge TTS 时把译文发给微软，选 Fish Audio 时发给 Fish Audio，选 DeepSeek 时发给 DeepSeek。
+6. **在线朗读**（默认关）：选 Edge TTS 时把译文发给微软，选 Fish Audio 时发给 Fish Audio，选 DeepSeek 时发给 DeepSeek，选阿里云百炼时发给阿里云。
 
 只有第 5 条上传音频。
 

@@ -340,6 +340,8 @@ class AliConnection(EdgeConnection):
 
 def refusal(code: str, message: str) -> Refused:
     """额度用完是最常见的一种：说人话，别把整段英文甩到状态栏。"""
+    if "freetieronly" in code.lower():
+        return Refused(tr("这个模型的免费额度用完了。要付费继续用，去百炼控制台关掉「免费额度用完即停」"))  # noqa: E501
     if "quota" in code.lower() or "arrearage" in code.lower():
         return Refused(tr("余额或额度不够了（{status}）", status=code))
     return Refused(f"{code} {message}".strip() or "error")

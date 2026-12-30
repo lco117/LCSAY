@@ -9,7 +9,7 @@ import webbrowser
 from PySide6.QtCore import QTimer, Signal
 from PySide6.QtWidgets import QLabel, QPushButton, QVBoxLayout, QWidget
 
-from ... import tts_online, tts_route, tts_voices
+from ... import tts_ali, tts_online, tts_route, tts_voices
 from ...hotkey import format_hotkey
 from ...i18n import tr
 from ...tts_route import CABLE_IN
@@ -25,8 +25,12 @@ from .small_voices import SmallVoiceRows
 ENGINES = (("windows", "Windows 自带语音（本机）"), ("edge", "Edge TTS（联网，非官方）"),
            ("fish", "Fish Audio（联网，自备 Key）"),
            ("deepseek", "DeepSeek（联网，自备 Key）"),
+           ("ali", "阿里云百炼（联网，自备 Key）"),
            ("local", "本机小模型（中文、日语）"))
-SERVICE_NAMES = {"edge": "Microsoft", "fish": "Fish Audio", "deepseek": "DeepSeek"}
+SERVICE_NAMES = {"edge": "Microsoft", "fish": "Fish Audio", "deepseek": "DeepSeek",
+                 "ali": "阿里云"}
+ALI_MODEL_LABELS = ((tts_ali.FLASH, "Qwen-Audio 3.1 Flash（开口快）"),
+                    (tts_ali.PLUS, "Qwen-Audio 3.1 Plus（音质更好）"))
 FISH_HOME_URL = "https://fish.audio/"
 FISH_VOICES_URL = "https://fish.audio/app/voice-library/"
 HOTKEYS_TIP = "停止朗读 {stop} · 开关同声传译 {toggle}"
@@ -153,6 +157,15 @@ class TtsCard(Card):
         form.combo("tts_deepseek_voice", "声音", list(tts_online.DEEPSEEK_VOICES))
         form.hint("会说中文、粤语、英语、日语、韩语等 10 种语言，别的语言用系统语音。不能调语速。")
         self.deepseek_widgets = form.widgets_since(start)
+
+        start = voices.grid.count()
+        form.combo("tts_ali_model", "模型", list(ALI_MODEL_LABELS))
+        form.combo("tts_ali_voice", "声音", list(tts_ali.VOICES))
+        form.combo("ali_tts_region", "阿里云区域", [("cn", "北京"), ("intl", "新加坡")])
+        key = form.entry("ali_tts_key", "阿里云百炼 API Key", password=True)
+        key.setPlaceholderText(tr("留空则用「语音识别」页填的 Key"))
+        form.hint("Key 留空时区域也跟着「语音识别」页；那边也没填就读环境变量 DASHSCOPE_API_KEY。按量收费。Plus 只读中文和英语，别的语言自动换 Flash 读。")  # noqa: E501
+        self.ali_widgets = form.widgets_since(start)
         self.small = SmallVoiceRows(ctx, form, voices)
 
         start = voices.grid.count()
@@ -285,6 +298,7 @@ class TtsCard(Card):
                                (self.fish_widgets, engine == "fish"),
                                (self.model_widgets, engine == "fish"),
                                (self.deepseek_widgets, engine == "deepseek"),
+                               (self.ali_widgets, engine == "ali"),
                                (self.rate_widgets, engine != "deepseek"),
                                (self.online_widgets, engine in SERVICE_NAMES)):
             for widget in widgets:
@@ -293,7 +307,7 @@ class TtsCard(Card):
         self.small.refresh()
         self.online_note.setVisible(engine in SERVICE_NAMES)
         self.online_note.setText(tr("译文会发给 {name}。失败时改用系统语音。",
-                                    name=SERVICE_NAMES.get(engine, "")))
+                                    name=tr(SERVICE_NAMES.get(engine, ""))))
         self._tick()                            # 按状态出现的那几行再收一遍
 
     def _tick(self) -> None:

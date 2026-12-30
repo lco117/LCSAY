@@ -52,13 +52,13 @@ UI_SCALE_MIN, UI_SCALE_MAX, UI_SCALE_STEP = 0.8, 1.5, 0.1
 
 SECRET_FIELDS = ("api_key", "update_token", "remote_api_key", "deepl_api_key",
                  "google_api_key", "microsoft_api_key", "fish_api_key", "api_token",
-                 "deepseek_tts_key",
+                 "deepseek_tts_key", "ali_tts_key",
                  "openai_profiles", "asr_api_key", "asr_api_profiles", "ali_asr_key")
 
 #: 声音要发出去的识别后端（设置里的 `asr_backend`）；后三个要自备密钥，见 cloud_asr.py
 CLOUD_ASR = ("api", "aliqwen", "alifun")
 ONLINE_ASR = ("edge", *CLOUD_ASR)
-TTS_ENGINES = ("windows", "edge", "fish", "deepseek", "local")
+TTS_ENGINES = ("windows", "edge", "fish", "deepseek", "ali", "local")
 
 #: ISO 639-1 全表（183 个现行代码）。每行 code|英文名|中文名，冷门语种没有通行中文名就留空。
 #: 英文名会原样进翻译提示词，所以必须是模型认识的写法；中文名只用于界面显示。
@@ -564,7 +564,7 @@ class Settings:
 
     # ---- 朗读（TTS）----
     tts_enabled: bool = False
-    tts_engine: str = "windows"          # 见 TTS_ENGINES；edge / fish / deepseek 会把译文发出去
+    tts_engine: str = "windows"          # 见 TTS_ENGINES；windows、local 之外都会把译文发出去
     tts_edge_voice: str = ""             # 空 = 按目标语言挑
     fish_api_key: str = ""
     tts_fish_ref: str = ""               # 声线 ID 或链接，空 = 默认声线
@@ -572,6 +572,10 @@ class Settings:
     tts_fish_model: str = "s2.1-pro-free"
     deepseek_tts_key: str = ""           # 空 = 用翻译那边填的（见 deepseek_key）
     tts_deepseek_voice: str = "stella"
+    ali_tts_key: str = ""                # 空 = 用语音识别那边填的（见 ali_voice_account）
+    ali_tts_region: str = "cn"           # cn 北京 | intl 新加坡
+    tts_ali_model: str = "qwen-audio-3.1-tts-flash"
+    tts_ali_voice: str = "longanhuan_v3.1"       # 见 tts_ali.VOICES
     tts_ja_voice: str = "mio"            # 本机小模型的声音，见 tts_local.VOICES
     tts_zh_voice: str = "suqing"
     tts_output: str = ""                 # 朗读送到哪个播放设备（WASAPI 名），空 = 找 VB-CABLE
@@ -1553,6 +1557,12 @@ class Settings:
         self.deepseek_tts_key = str(self.deepseek_tts_key or "")
         if self.tts_deepseek_voice not in ("stella", "tide"):
             self.tts_deepseek_voice = "stella"
+        self.ali_tts_key = str(self.ali_tts_key or "")
+        if self.ali_tts_region not in ("cn", "intl"):
+            self.ali_tts_region = "cn"
+        if self.tts_ali_model not in ("qwen-audio-3.1-tts-flash", "qwen-audio-3.1-tts-plus"):
+            self.tts_ali_model = "qwen-audio-3.1-tts-flash"
+        self.tts_ali_voice = str(self.tts_ali_voice or "")
         if self.tts_ja_voice not in ("mio", "yamato"):
             self.tts_ja_voice = "mio"
         if self.tts_zh_voice not in ("suqing", "linxi", "luchuan"):
@@ -1706,6 +1716,15 @@ class Settings:
         if own or providers.host_of(self.base_url) != "api.deepseek.com":
             return own
         return str(self.api_key or "").strip()
+
+    @property
+    def ali_voice_account(self) -> tuple[str, str]:
+        """朗读用的阿里云百炼 (密钥, 区域)。没单独填就用语音识别那边的，区域跟着密钥走。"""
+        own = self.ali_tts_key.strip()
+        asr = str(self.ali_asr_key or "").strip()
+        if asr and not own:
+            return asr, str(self.ali_asr_region)
+        return own, str(self.ali_tts_region)
 
     @property
     def asr_proxy(self) -> str:

@@ -446,7 +446,9 @@ route and has the “Install VB-CABLE” button.
   that may stop working. Fish needs your own API key (or the FISHAUDIO_API_KEY variable) and starts with the free model and a default
   voice; paste a fish.audio link or ID into “Voice ID” to change it. On failure the Windows voice is used.
   DeepSeek needs your own key (leave it empty if translation already uses DeepSeek directly), bills per character,
-  speaks 10 languages and has no speed control. The small local model works offline and needs no key; it speaks only
+  speaks 10 languages and has no speed control. Alibaba Cloud Model Studio also needs a key (leave it empty to use the
+  one from the Speech page, or the DASHSCOPE_API_KEY variable) and is billed by usage; Flash starts sooner, Plus sounds
+  better but reads only Chinese and English, so other languages go to Flash. The small local model works offline and needs no key; it speaks only
   Japanese and Mandarin and is downloaded when first chosen (12 / 18 MB). Other languages, and Chinese with English
   words in it, use the Windows voice.
   To send an online engine through a proxy, turn on its local-proxy switch on the same page.

@@ -65,10 +65,13 @@ def fish_ref(value: str) -> str:
 
 
 def fish_key(configured: str) -> str:
-    """设置里填的优先；没填就读环境变量（用户级变量改完不用重启电脑也读得到）。"""
-    if (configured or "").strip():
-        return configured.strip()
-    for name in FISH_KEY_ENV:
+    """设置里填的优先；没填就读环境变量。"""
+    return (configured or "").strip() or env_key(FISH_KEY_ENV)
+
+
+def env_key(names: tuple[str, ...]) -> str:
+    """环境变量里的密钥（用户级变量改完不用重启电脑也读得到）；没有是空串。"""
+    for name in names:
         value = os.environ.get(name, "").strip()
         if value:
             return value
@@ -76,7 +79,7 @@ def fish_key(configured: str) -> str:
         import winreg
 
         with winreg.OpenKey(winreg.HKEY_CURRENT_USER, "Environment") as key:
-            for name in FISH_KEY_ENV:
+            for name in names:
                 try:
                     value = str(winreg.QueryValueEx(key, name)[0]).strip()
                 except OSError:
