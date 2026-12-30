@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import math
+
 from PySide6.QtCore import QPointF, QSize, Qt, Signal
 from PySide6.QtGui import QColor, QPainter, QPaintEvent, QPen
 from PySide6.QtWidgets import (
@@ -96,7 +98,10 @@ class ZoomControl(QWidget):
         self._show()
 
     def _step(self, delta: float) -> None:
-        value = round(min(UI_SCALE_MAX, max(UI_SCALE_MIN, self.value + delta)), 2)
+        # 首次启动可能选了 125%：先走到相邻的整十，不然永远按不回 100%
+        steps = self.value / UI_SCALE_STEP
+        whole = math.floor(steps + 1e-6) + 1 if delta > 0 else math.ceil(steps - 1e-6) - 1
+        value = round(min(UI_SCALE_MAX, max(UI_SCALE_MIN, whole * UI_SCALE_STEP)), 2)
         if value != self.value:
             self.value = value
             self._show()

@@ -77,7 +77,7 @@ def apply_fonts(app: QApplication) -> str:
     family = _load_fonts()
     font = QFont()
     font.setFamilies([family, *fonts.families()])
-    font.setPixelSize(13)
+    font.setPixelSize(14)
     app.setFont(font)
     return family
 

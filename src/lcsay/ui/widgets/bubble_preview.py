@@ -9,8 +9,8 @@ import logging
 
 from PySide6.QtCore import Signal
 from PySide6.QtWidgets import (
+    QBoxLayout,
     QGridLayout,
-    QHBoxLayout,
     QLabel,
     QVBoxLayout,
     QWidget,
@@ -45,7 +45,7 @@ SAMPLE_KANA = "きょうはいいてんきですね"
 #: 现在取不到值（没在放歌、没进房间）时，预览里拿来占位的
 STAND_INS = {"song": "夜に駆ける", "artist": "YOASOBI", "album": "THE BOOK",
              "world": "The Black Cat", "players": "12"}
-PANEL_W = 360
+PANEL_W = 380
 
 
 class SmallBubble(ChatboxBubble):
@@ -97,7 +97,7 @@ class BubblePreview(QWidget):
         self.ja_style = self._combo(grid, 1, 1, "日语读法",
                                     [("romaji", tr("罗马字")), ("kana", tr("平假名"))])
         box.addLayout(grid)
-        checks = QHBoxLayout()
+        checks = QBoxLayout(QBoxLayout.Direction.LeftToRight)
         self.reading = ToggleSwitch(tr("译文读音"), self)
         self.source_reading = ToggleSwitch(tr("原文读音"), self)
         self.reading.toggled.connect(
@@ -105,8 +105,13 @@ class BubblePreview(QWidget):
         self.source_reading.toggled.connect(
             lambda on: self._switch(("pinyin_source_enabled", "ja_bubble_source_enabled"), on))
         for check in (self.reading, self.source_reading):
+            check.ensurePolished()
             checks.addWidget(check)
-        checks.addStretch(1)
+        wide = self.reading.sizeHint().width() + self.source_reading.sizeHint().width()
+        if wide + max(0, checks.spacing()) > PANEL_W:      # 德语这样的长文字：一行一个
+            checks.setDirection(QBoxLayout.Direction.TopToBottom)
+        else:
+            checks.addStretch(1)
         link = (f'<a href="ja_dict" style="color: {current_tokens().accent}">'
                 f'{tr("日语词典")}</a>')
         # 缺词典的提示固定在气泡左下角（尾巴左边那块本来就空着）

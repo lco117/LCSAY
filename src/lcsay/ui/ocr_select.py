@@ -162,7 +162,7 @@ class _ScreenLayer(QWidget):
             painter.drawRect(QRectF(box).adjusted(1, 1, -1, -1))
         if self.screen_ref is QGuiApplication.primaryScreen():
             font = QFont()
-            font.setPixelSize(12)
+            font.setPixelSize(13)
             painter.setFont(font)
             text = tr(HINT)
             width = painter.fontMetrics().horizontalAdvance(text) + 20

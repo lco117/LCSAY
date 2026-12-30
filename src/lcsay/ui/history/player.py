@@ -230,7 +230,7 @@ class SeekBar(QWidget):
         t = current_tokens()
         self._tip.setStyleSheet(
             f"QLabel{{background:{t.text};color:{t.bg};border-radius:4px;"
-            "padding:2px 7px;font-size:12px;}")
+            "padding:2px 7px;font-size:13px;}")
         self._tip.setText(self._clock(ratio * self.duration))
         self._tip.adjustSize()
         top = self.mapToGlobal(QPoint(0, 0))

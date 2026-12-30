@@ -150,7 +150,7 @@ class TimelineWidget(QWidget):
         painter = QPainter(self)
         painter.setRenderHint(QPainter.RenderHint.Antialiasing)
         small = QFont(self.font())
-        small.setPixelSize(12)
+        small.setPixelSize(13)
         painter.setFont(small)
         for lane, key in enumerate(self.order):
             top = self.TOP + lane * self.LANE_H
@@ -359,7 +359,7 @@ class VoiceMap(QWidget):
         painter.drawLine(34, self.height() // 2, self.width() - 34, self.height() // 2)
         painter.drawLine(self.width() // 2, 34, self.width() // 2, self.height() - 34)
         font = QFont(self.font())
-        font.setPixelSize(12)
+        font.setPixelSize(13)
         painter.setFont(font)
         for point in self._points():
             color = QColor(self.names.color(("person", point.person)))

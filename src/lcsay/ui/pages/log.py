@@ -59,7 +59,7 @@ class LogPage(Page):
         self.text.setProperty("role", "log")
         mono = QFont("Consolas")
         mono.setStyleHint(QFont.StyleHint.Monospace)
-        mono.setPixelSize(13)
+        mono.setPixelSize(14)
         self.text.setFont(mono)
         self.body.addWidget(self.text, 1)
         self._follow = True                     # 停在最底下，跟着新的走；自己往上翻就停住

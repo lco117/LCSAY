@@ -47,7 +47,7 @@ HEIGHT = 114
 MAX_BUBBLE_W = 540
 MIN_BUBBLE_W = 96
 TAIL_H, TAIL_W, RADIUS, PAD_X, PAD_Y = 9, 18, 14, 16, 9
-FOOT_H = 14
+FOOT_H = 16
 FOOT_GAP = 3                   # 气泡底边到下面那行小字
 FONT_SIZES = (18, 16, 15, 14, 13, 12, 11, 10, 9)
 IDLE_FONT_MAX = 14             # 空闲提示不用正文那么大的字
@@ -529,7 +529,7 @@ class ChatboxBubble(QWidget):
             painter.restore()
 
         font = QFont(self.font())
-        font.setPixelSize(11)
+        font.setPixelSize(12)
         painter.setFont(font)
         painter.setPen(QColor(current_tokens().dim))
         metrics = painter.fontMetrics()
