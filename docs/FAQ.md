@@ -147,7 +147,7 @@ chatbox 那边还有默认 1.5 s 的节流下限（`min_interval_s`），那是�
 
 ## 能在 macOS / Linux 上用吗
 
-macOS 不能。Linux 版刚开始做，现在只能从源码运行，见 [Linux 版](LINUX.md)：
+macOS 不能。Linux 版刚开始做，还没有公开下载，见 [Linux 版](LINUX.md)：
 麦克风说话、听别人说话、识别、翻译、发到 VRChat 气泡、全局热键能用，屏幕翻译和 VR 还不行。
 
 ## 会不会把我的语音传到别处

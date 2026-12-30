@@ -1,0 +1,11 @@
+[Desktop Entry]
+Type=Application
+Name=LCSAY
+Comment=Real-time speech translation for VRChat
+Comment[zh_CN]=实时语音翻译，译文发到 VRChat 气泡
+Comment[ja]=リアルタイム音声翻訳（VRChat チャットボックス対応）
+Exec=LCSAY
+Icon=lcsay
+Terminal=false
+Categories=AudioVideo;Audio;Utility;
+StartupWMClass=LCSAY

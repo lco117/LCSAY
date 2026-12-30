@@ -1,8 +1,27 @@
 # Linux 版（开发中）
 
-现在只能从源码运行，没有安装包。要求 x86_64、glibc 2.34 以上（Ubuntu 22.04、Fedora 35 起）、Python 3.13。
+能打成 AppImage（一个文件，双击就能跑），但还没有公开下载，要自己打包，或者从源码运行。
+要求 x86_64、glibc 2.35 以上（Ubuntu 22.04、Fedora 36 起）。
 
-## 装和跑
+## 用 AppImage
+
+```bash
+chmod +x LCSAY-*-x86_64.AppImage
+./LCSAY-*-x86_64.AppImage
+```
+
+它自带 Python 和 Qt。听别人说话要用系统里的 `pactl` 和 `parec`，多数桌面都装着；没有就装 `pulseaudio-utils`（Arch 上是 `libpulse`）。
+麦克风走 ALSA，要装着 `pipewire-alsa` 或 `alsa-plugins-pulseaudio`（Ubuntu 上是 `libasound2-plugins`）。
+
+自己打包：先按下面装好源码环境，再装 `squashfs-tools`，然后运行：
+
+```bash
+PYTHON=.venv/bin/python scripts/build_appimage.sh
+```
+
+在哪个系统上打，就只能在同样新或更新的系统上跑；要给别人用，请在 Ubuntu 22.04 上打。
+
+## 从源码跑（Python 3.13）
 
 先装系统库。
 
@@ -62,6 +81,7 @@ X11 桌面上没有限制。Wayland 桌面上，系统只让它们在走 XWaylan
 | 本地翻译模型 | 下载时提示不能用 |
 | Windows 自带语音、本机小模型朗读 | 没有；在线朗读还没验证 |
 | 拖窗口边缘改大小 | 只能最大化，或用桌面自己的快捷键 |
-| 自动更新 | 自己 `git pull` |
+| 自动更新 | 源码自己 `git pull`；AppImage 自己换新文件 |
+| 中文输入法 | 软件自己的输入框走 ibus 接口；fcitx5 也支持这个接口，但还没实测过 |
 
 API Key 在 Windows 上会加密，Linux 上现在是明文存在 `config.json` 里，只有你自己的账户能读。
