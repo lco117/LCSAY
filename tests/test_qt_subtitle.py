@@ -636,7 +636,8 @@ def test_cached_block_looks_the_same_as_drawing_it_directly(qtbot):
                      "12:00:00", key=1)]
     style = SubtitleStyle(outline=5)
     (block, rect), = layout(entries, 800, 100, style)
-    rect = rect.translated(-rect.left() + 20, 0)         # 整数位置，两种画法才能逐像素比
+    # 整数位置，两种画法才能逐像素比
+    rect = rect.translated(-rect.left() + 20, round(rect.top()) - rect.top())
     direct, cached = (QImage(800, 120, QImage.Format.Format_ARGB32_Premultiplied) for _ in "ab")
     for image in (direct, cached):
         image.fill(0)
@@ -741,7 +742,7 @@ def test_cached_block_matches_direct_drawing_on_the_vr_double_scale_canvas(qtbot
                      "12:00:00", key=1)]
     style = SubtitleStyle(outline=5)
     (block, rect), = layout(entries, 800, 100, style)
-    rect = rect.translated(-rect.left() + 20, 0)
+    rect = rect.translated(-rect.left() + 20, round(rect.top()) - rect.top())
     size = (800 * RENDER_SCALE, 120 * RENDER_SCALE)
     direct, cached = (QImage(*size, QImage.Format.Format_RGBA8888_Premultiplied) for _ in "ab")
     for image in (direct, cached):
@@ -843,7 +844,7 @@ def test_a_plugin_note_shows_even_when_not_listening(ctx):
     show.close()
 
 
-def test_fancy_letters_do_not_shift_or_eat_the_words_after_them(qtbot):
+def test_fancy_letters_do_not_shift_or_eat_the_words_after_them(qtbot, monkeypatch):
     """花体名字、表情在 Qt 里占两格：折行时吞过后面的字，按词画的小图会挤到前面去。"""
     from PySide6.QtGui import QImage, QPainter
 
@@ -852,6 +853,7 @@ def test_fancy_letters_do_not_shift_or_eat_the_words_after_them(qtbot):
     style = SubtitleStyle()
     font = paint._font(40, style.family)
     text = "🎤🎤 𝓛𝓾𝓷𝓪 says hello to everyone in the world 你好你好你好"
+    monkeypatch.setattr(paint, "MAX_WRAP", 99)           # 字体宽的机器上不止三行
     lines = paint._break_lines(text, font, 400)
     assert len(lines) > 1 and "".join(line for line, _at in lines).replace(" ", "") == (
         text.replace(" ", ""))

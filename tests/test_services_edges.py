@@ -264,7 +264,7 @@ def test_ocr_engine_with_fake_models(monkeypatch):
 
 def test_watcher_waits_for_a_stable_picture(monkeypatch):
     frames = [None] + [np.full((40, 40, 3), v, np.uint8) for v in (0, 255, 255, 255, 255, 255)]
-    monkeypatch.setattr("lcsay.screen.grab", lambda _r: frames.pop(0))
+    monkeypatch.setattr("lcsay.ocr.grab", lambda _r: frames.pop(0))
     texts = iter(["一", "一", ""])
     engine = SimpleNamespace(recognize=lambda _f: SimpleNamespace(text=next(texts, "")))
     got: list = []

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import time
 
 import pytest
@@ -65,6 +66,7 @@ def test_new_photos_show_up(tmp_path):
     assert len(book.between(now - 10, now + 10)) == 2
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="Linux 的在 test_linux.py")
 def test_folder_can_be_moved_in_vrchat_config(tmp_path, monkeypatch):
     monkeypatch.setattr(vrchat_photos, "log_dir", lambda: tmp_path)
     assert photo_dir(tmp_path / "Pictures") == tmp_path / "Pictures" / "VRChat"

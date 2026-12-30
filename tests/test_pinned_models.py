@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+import sys
 import zipfile
 
 import pytest
@@ -58,6 +59,7 @@ def test_ocr_status_requires_exact_sizes(tmp_path, monkeypatch):
     assert ocr_models.status()["installed"] is False
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="本地翻译的运行时只有 Windows 版")
 def test_ensure_runtime_refuses_zip_slip_archive(tmp_path, monkeypatch):
     """下载来的 zip 里带 ../：整个拒绝，不往运行时目录外写任何东西。"""
     monkeypatch.setattr(local_models, "runtime_root", lambda: tmp_path / "runtime")
@@ -76,6 +78,7 @@ def test_ensure_runtime_refuses_zip_slip_archive(tmp_path, monkeypatch):
     assert not list((tmp_path / "runtime").rglob("llama-server.exe"))
 
 
+@pytest.mark.skipif(sys.platform != "win32", reason="本地翻译的运行时只有 Windows 版")
 def test_ensure_runtime_extracts_good_archive_and_removes_zip(tmp_path, monkeypatch):
     monkeypatch.setattr(local_models, "runtime_root", lambda: tmp_path / "runtime")
     (tmp_path / "runtime").mkdir()

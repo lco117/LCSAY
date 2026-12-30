@@ -47,7 +47,8 @@ def test_wine_paths():
     prefix = Path("/pfx")
     assert paths.from_wine(r"Z:\home\me\pics", prefix) == Path("/home/me/pics")
     assert paths.from_wine(r"C:\users\a", prefix) == Path("/pfx/drive_c/users/a")
-    assert paths.from_wine(r"D:\pics", prefix) == Path("/pfx/dosdevices/d:", "pics")
+    if sys.platform == "linux":                 # 在 Windows 上 `d:` 会被当成真的盘符
+        assert paths.from_wine(r"D:\pics", prefix) == Path("/pfx/dosdevices/d:/pics")
     assert paths.from_wine("/home/me", prefix) == Path("/home/me")
 
 
@@ -104,6 +105,23 @@ def test_prefers_x11_but_listens_to_the_user():
         before = dict(untouched)
         desktop.prefer_x11(untouched)
         assert untouched == before
+
+
+@linux_only
+def test_config_is_private(tmp_path):
+    """这边还没有加密：密钥是明文，至少别人读不到。"""
+    from lcsay.settings import Settings
+
+    path = tmp_path / "config.json"
+    Settings(api_key="sk-test").save(path)
+    assert path.stat().st_mode & 0o077 == 0
+
+
+@linux_only
+def test_screen_functions_do_not_crash():
+    from lcsay import screen
+
+    assert screen.grab(None) is None and screen.cursor_free()
 
 
 @linux_only
