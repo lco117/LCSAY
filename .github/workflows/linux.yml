@@ -65,6 +65,15 @@ jobs:
           QT_QPA_PLATFORM=xcb timeout 180 xvfb-run -a python -m pytest -q -rs tests/test_linux_keys.py | tee keys.log
           ! grep -q skipped keys.log
 
+      - name: 真截屏、请桌面截图、VR 纹理（虚拟屏幕、假的桌面服务、软件 OpenGL）
+        shell: bash
+        run: |
+          sudo apt-get install -y --no-install-recommends dbus python3-dbus python3-gi \
+            libgl1-mesa-dri libglx-mesa0
+          QT_QPA_PLATFORM=xcb timeout 180 xvfb-run -a -s "-screen 0 1280x720x24" dbus-run-session -- \
+            python -m pytest -q -rs tests/test_linux_screen.py | tee screen.log
+          ! grep -q skipped screen.log
+
   appimage:
     runs-on: ubuntu-22.04
     timeout-minutes: 30

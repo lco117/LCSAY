@@ -118,10 +118,19 @@ def test_config_is_private(tmp_path):
 
 
 @linux_only
-def test_screen_functions_do_not_crash():
+def test_screen_functions_do_not_crash_without_a_screen(monkeypatch):
     from lcsay import screen
+    from lcsay.linux import x11
 
+    monkeypatch.setenv("DISPLAY", ":4242")
+    monkeypatch.delenv("WAYLAND_DISPLAY", raising=False)
+    monkeypatch.delenv("XDG_SESSION_TYPE", raising=False)
+    monkeypatch.setattr(x11, "_shared", None)
     assert screen.grab(None) is None and screen.cursor_free()
+    assert screen.window_of({1}) is None
+    grabber = screen.window_grabber()
+    assert grabber.grab(1) is None and "X11" in grabber.how
+    grabber.close()
 
 
 @linux_only

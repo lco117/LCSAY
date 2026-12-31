@@ -29,12 +29,15 @@ from collections import Counter
 from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass, field
 from functools import lru_cache
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 import numpy as np
 
 from .ocr import Box, _components
-from .screen import WindowGrabber, window_of
+from .screen import WindowGrabber, window_grabber, window_of
+
+if TYPE_CHECKING:
+    from .linux.screen import WindowGrabber as LinuxGrabber
 
 log = logging.getLogger("vision.name")
 
@@ -317,7 +320,7 @@ class GameView:
     """VRChat（或放录像的播放器）窗口现在的画面。"""
 
     def __init__(self) -> None:
-        self._grabber: WindowGrabber | None = None
+        self._grabber: WindowGrabber | LinuxGrabber | None = None
         self.reset()
 
     def reset(self) -> None:
@@ -332,7 +335,7 @@ class GameView:
         frame, how = None, "没有窗口或最小化了"
         if hwnd is not None:
             if self._grabber is None:
-                self._grabber = WindowGrabber()
+                self._grabber = window_grabber()
             frame, how = self._grabber.grab(hwnd), self._grabber.how
         self.how[how] += 1
         if how != self._said:                   # 变了才写：看得出是从什么时候开始的

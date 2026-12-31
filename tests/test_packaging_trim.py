@@ -22,6 +22,8 @@ def _trim():
 def test_trim_table_keeps_every_qt_module_the_source_imports():
     used = set()
     for path in (ROOT / "src").rglob("*.py"):
+        if sys.platform == "win32" and path.parent.name == "linux":
+            continue
         text = path.read_text(encoding="utf-8")
         used.update(re.findall(r"^\s*(?:from|import)\s+(PySide6\.Qt\w+)", text, re.M))
     trim = _trim()
@@ -49,6 +51,7 @@ def test_linux_trim_keeps_what_the_window_and_input_method_need():
     qt = "PySide6/Qt/"
     for kept in ("plugins/platforms/libqxcb.so", "plugins/platforms/libqwayland.so",
                  "plugins/platforms/libqoffscreen.so",
+                 "plugins/xcbglintegrations/libqxcb-glx-integration.so",
                  "plugins/platforminputcontexts/libibusplatforminputcontextplugin.so",
                  "plugins/wayland-shell-integration/libxdg-shell.so",
                  "lib/libQt6OpenGL.so.6", "lib/libQt6DBus.so.6", "lib/libQt6XcbQpa.so.6"):

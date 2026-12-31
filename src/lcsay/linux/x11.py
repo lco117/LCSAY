@@ -1,4 +1,4 @@
-"""X11（含 XWayland）：全局热键、发按键、看前台窗口。
+"""X11（含 XWayland）：全局热键、发按键、看前台窗口、取屏幕和窗口的画面。
 
 直接调系统里的 libxcb，不用 Xlib：Xlib 遇到「这组键被占着」这类错误默认会结束整个程序，
 要改就得换掉全程序共用的处理函数，会和 Qt 抢；xcb 是谁发的请求谁自己收错误。
@@ -15,7 +15,7 @@ import os
 import select
 import struct
 import threading
-from collections.abc import Callable, Iterator
+from collections.abc import Callable, Collection, Iterator
 from functools import cache
 from typing import Any, TypeVar
 
@@ -37,6 +37,8 @@ KEY_PRESS, KEY_RELEASE, MAPPING_NOTIFY, GENERIC = 2, 3, 34, 35
 RAW_BUTTON_PRESS, RAW_BUTTON_RELEASE = 15, 16
 ALL_MASTER_DEVICES = 1
 BAD_ACCESS = 10
+Z_PIXMAP, ALL_PLANES = 2, 0xFFFFFFFF
+VIEWABLE = 2
 #: 按住时多久看一次松开没有
 HOLD_POLL_S = 0.01
 
@@ -285,6 +287,56 @@ class Display:
     def pid_of(self, window: int) -> int:
         return self._number(window, "_NET_WM_PID") or 0
 
+    def _numbers(self, window: int, name: str) -> tuple[int, ...]:
+        """窗口上一串 32 位的属性；没有就是空的。"""
+        reply = self._ask("get_property", (_U8, 0), (_U32, window), (_U32, self._atom(name)),
+                          (_U32, 0), (_U32, 0), (_U32, 4096))
+        count = struct.unpack_from("=I", reply, 16)[0] if reply[1] == 32 else 0
+        return struct.unpack_from(f"={count}I", reply, 32)
+
+    def windows(self) -> tuple[int, ...]:
+        """各个程序的主窗口。窗口管理器没列清单时自己找：根窗口下面两层（第一层可能只是边框）。"""
+        found = self._numbers(self.root, "_NET_CLIENT_LIST")
+        if found:
+            return found
+        top = self._children(self.root)
+        return top + tuple(inner for window in top for inner in self._children(window))
+
+    def _children(self, window: int) -> tuple[int, ...]:
+        try:
+            reply = self._ask("query_tree", (_U32, window))
+        except XError:                          # 刚好关掉了
+            return ()
+        return struct.unpack_from(f"={struct.unpack_from('=H', reply, 16)[0]}I", reply, 32)
+
+    def shown(self, window: int) -> bool:
+        """开着、没有最小化。"""
+        if self._ask("get_window_attributes", (_U32, window))[26] != VIEWABLE:
+            return False
+        return self._atom("_NET_WM_STATE_HIDDEN") not in self._numbers(window, "_NET_WM_STATE")
+
+    def area(self, window: int) -> tuple[int, int, int, int]:
+        """窗口在整个屏幕上的 (左, 上, 宽, 高)，像素。"""
+        width, height = struct.unpack_from("=HH", self._ask("get_geometry", (_U32, window)), 16)
+        left, top = struct.unpack_from("=hh", self._ask(
+            "translate_coordinates", (_U32, window), (_U32, self.root),
+            (ctypes.c_int16, 0), (ctypes.c_int16, 0)), 12)
+        return left, top, width, height
+
+    def pointer(self) -> tuple[int, int]:
+        """鼠标在整个屏幕上的位置，像素。"""
+        x, y = struct.unpack_from("=hh", self._ask("query_pointer", (_U32, self.root)), 16)
+        return x, y
+
+    def pixels(self, window: int, left: int, top: int, width: int, height: int) -> bytes:
+        """窗口（或根窗口）上一块的画面：前 32 字节是回答的头，后面每个像素 4 字节（B G R X）。"""
+        reply = self._ask("get_image", (_U8, Z_PIXMAP), (_U32, window), (ctypes.c_int16, left),
+                          (ctypes.c_int16, top), (_U16, width), (_U16, height),
+                          (_U32, ALL_PLANES))
+        if reply[1] not in (24, 32) or len(reply) < 32 + width * height * 4:
+            raise XError(f"get_image depth {reply[1]}")
+        return reply
+
     def activate(self, window: int) -> None:
         """请窗口管理器切到这个窗口。来源写 2（用户操作），不然会被当成抢焦点拦下来。"""
         event = struct.pack("=BBHIIIIIII", 33, 32, 0, window, self._atom("_NET_ACTIVE_WINDOW"),
@@ -415,6 +467,41 @@ def _with_display(ask: Callable[[Display], T], default: T) -> T:
         except (OSError, AttributeError) as exc:
             log.debug("X11：%s", exc)
             return default
+
+
+def screen_area() -> tuple[int, int, int, int]:
+    """整个屏幕（几块显示器合起来）的 (左, 上, 宽, 高)；没有 X11 时宽高是 0。"""
+    return _with_display(lambda d: d.area(d.root), (0, 0, 0, 0))
+
+
+def window_area(window: int) -> tuple[int, int, int, int] | None:
+    return _with_display(lambda d: d.area(window), None)
+
+
+def root_pixels(left: int, top: int, width: int, height: int) -> bytes | None:
+    return _with_display(lambda d: d.pixels(d.root, left, top, width, height), None)
+
+
+def largest_window(pids: Collection[int]) -> int | None:
+    """这些进程的窗口里最大、看得见的那扇；小于 320×200 的不算。"""
+    def ask(display: Display) -> int | None:
+        found = []
+        for window in display.windows():
+            try:
+                if display.pid_of(window) not in pids or not display.shown(window):
+                    continue
+                _left, _top, width, height = display.area(window)
+            except XError:                      # 刚好关掉了
+                continue
+            if width >= 320 and height >= 200:
+                found.append((width * height, window))
+        return max(found)[1] if found else None
+
+    return _with_display(ask, None)
+
+
+def pointer() -> tuple[int, int] | None:
+    return _with_display(Display.pointer, None)
 
 
 def held_modifier() -> bool:

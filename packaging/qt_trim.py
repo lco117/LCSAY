@@ -15,10 +15,12 @@ EXCLUDED_MODULES = [
     "tkinter", "_tkinter",
     "PySide6.QtQml", "PySide6.QtQuick", "PySide6.QtQuickWidgets",
     "PySide6.QtQuickControls2", "PySide6.QtOpenGL", "PySide6.QtOpenGLWidgets", "PySide6.QtSql",
-    "PySide6.QtTest", "PySide6.QtXml", "PySide6.QtDBus", "PySide6.QtDesigner", "PySide6.QtHelp",
+    "PySide6.QtTest", "PySide6.QtXml", "PySide6.QtDesigner", "PySide6.QtHelp",
     "PySide6.QtUiTools", "PySide6.QtPrintSupport", "PySide6.QtConcurrent",
     "PySide6.QtSvgWidgets",
 ]
+if sys.platform == "win32":
+    EXCLUDED_MODULES.append("PySide6.QtDBus")   # Linux 上截屏要用
 
 #: 要丢的 DLL（文件名前缀，小写）
 _DROPPED_DLLS = (
@@ -38,6 +40,7 @@ _KEPT_PLUGINS = (
 ) if sys.platform == "win32" else (
     "plugins/platforms/libqxcb.so",
     "plugins/platforms/libqwayland",
+    "plugins/xcbglintegrations/libqxcb-glx",   # VR 的画面靠 OpenGL 传
     "plugins/platforms/libqoffscreen.so",
     "plugins/wayland-shell-integration/",
     "plugins/wayland-decoration-client/",

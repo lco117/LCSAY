@@ -21,6 +21,11 @@ out="$PWD/dist/LCSAY-${LCSAY_BUILD_LABEL:-$version}-x86_64.AppImage"
 
 "$python" -m PyInstaller --noconfirm --clean --log-level WARN lcsay-linux.spec
 
+# 截屏和 VR 用到时才加载，漏带了启动时看不出来
+for part in QtDBus.abi3.so Qt/plugins/xcbglintegrations/libqxcb-glx-integration.so; do
+    [ -f "dist/LCSAY/_internal/PySide6/$part" ] || { echo "包里缺 $part"; exit 1; }
+done
+
 rm -rf "$app"
 mkdir -p "$app/usr/lib"
 cp -r dist/LCSAY "$app/usr/lib/lcsay"

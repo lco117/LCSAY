@@ -1,4 +1,4 @@
-"""抓屏：GDI BitBlt，不依赖 Pillow / mss / dxcam。
+"""抓屏：GDI BitBlt，不依赖 Pillow / mss / dxcam。Linux 的在 `linux/screen.py`。
 
 为什么自己写：这三者都得进打包（Pillow 已在 spec 里显式排除），而我们要的只是
 「一块矩形区域的像素」。GDI 这条路是纯 ctypes，零依赖、零 DLL，开机即用。
@@ -18,10 +18,14 @@ import logging
 import sys
 from collections.abc import Callable, Collection
 from ctypes import wintypes
+from typing import TYPE_CHECKING
 
 import numpy as np
 
 from .window_capture import WindowStream, borderless
+
+if TYPE_CHECKING:
+    from .linux.screen import WindowGrabber as LinuxGrabber
 
 log = logging.getLogger("screen")
 
@@ -63,7 +67,7 @@ LOCKED_PX = 40
 
 
 #: 这个系统上能不能截屏；不能时 `grab` 一律返回 None
-CAN_GRAB = sys.platform == "win32"
+CAN_GRAB = sys.platform in ("win32", "linux")
 
 
 def cursor_free() -> bool:
@@ -94,7 +98,11 @@ def _off_center(at: tuple[int, int], box: tuple[int, int, int, int]) -> bool:
 
 
 def virtual_screen() -> tuple[int, int, int, int]:
-    """整个虚拟屏幕的 (左, 上, 宽, 高)。多显示器时左/上可能是负数。还不能截屏的系统上宽高是 0。"""
+    """整个虚拟屏幕的 (左, 上, 宽, 高)。多显示器时左/上可能是负数。问不到时宽高是 0。"""
+    if sys.platform == "linux":
+        from .linux import x11
+
+        return x11.screen_area()
     if sys.platform != "win32":
         return 0, 0, 0, 0
     user32 = ctypes.windll.user32
@@ -134,6 +142,10 @@ def grab(region=None) -> np.ndarray | None:
     box = clamp_region(region)
     if box is None:
         return None
+    if sys.platform == "linux":
+        from .linux import screen as linux_screen
+
+        return linux_screen.region(box)
     left, top, right, bottom = box
     width, height = right - left, bottom - top
     user32 = ctypes.windll.user32
@@ -202,6 +214,10 @@ def _window_api() -> tuple[ctypes.WinDLL, ctypes.WinDLL]:
 
 def window_of(pids: Collection[int]) -> int | None:
     """这些进程开的窗口里最大、看得见的那扇。最小化时没有画面，也返回 None。"""
+    if sys.platform == "linux":
+        from .linux import screen as linux_screen
+
+        return linux_screen.window_of(pids)
     user32, _gdi32 = _window_api()
     found: list[tuple[int, int]] = []
 
@@ -272,7 +288,7 @@ class WindowGrabber:
                 log.info("系统给不了窗口画面，改用别的办法：%s", why)
             return None
         self._refused = 0
-        if _blank(frame):                       # 游戏在加载时本来就是一片黑
+        if blank(frame):                       # 游戏在加载时本来就是一片黑
             return None
         self.how = "系统给的"
         return frame
@@ -327,7 +343,7 @@ class WindowGrabber:
             self._gdi32.SelectObject(dc, before)
         finally:
             self._gdi32.DeleteDC(dc)
-        return bool(drawn) and not _blank(self._view)
+        return bool(drawn) and not blank(self._view)
 
     def _canvas(self, width: int, height: int) -> bool:
         if self._bitmap is not None and self._size == (width, height):
@@ -360,7 +376,15 @@ class WindowGrabber:
             self._gdi32.DeleteObject(bitmap)
 
 
-def _blank(frame: np.ndarray) -> bool:
+def window_grabber() -> WindowGrabber | LinuxGrabber:
+    if sys.platform == "linux":
+        from .linux.screen import WindowGrabber as Linux
+
+        return Linux()
+    return WindowGrabber()
+
+
+def blank(frame: np.ndarray) -> bool:
     """是不是一片纯色：没画成，或者游戏还在加载。隔着点看就够了。"""
     return int(np.ptp(frame[::16, ::16, :3])) < 4
 

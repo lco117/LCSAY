@@ -141,7 +141,7 @@ def test_ocr_controller_results(qtbot, ctx, monkeypatch):
 def test_ocr_pick_guard(ctx, monkeypatch):
     started: list = []
     monkeypatch.setattr(ocr_flow.screen, "CAN_GRAB", True)
-    monkeypatch.setattr(ocr_flow, "RegionPicker", lambda cb: SimpleNamespace(
+    monkeypatch.setattr(ocr_flow, "RegionPicker", lambda cb, **_kw: SimpleNamespace(
         active=True, start=lambda: started.append(1), cancel=lambda: started.append("x")))
     control = ocr_flow.OcrController(ctx)
     ctx.settings.ocr_enabled = False
