@@ -20,6 +20,7 @@ import logging
 import queue
 import re
 import secrets as _random
+import socket
 import socketserver
 import threading
 import time
@@ -37,6 +38,8 @@ log = logging.getLogger("local_api")
 HOST = "127.0.0.1"
 DEFAULT_PORT = 38420
 BODY_MAX = 64 * 1024
+#: 拒绝请求之后，最多花这么久收完对方还在发的内容
+DRAIN_S = 1.0
 TEXT_MAX = 5000
 RECENT = 100
 SUBSCRIBERS = 16
@@ -217,6 +220,19 @@ class _Handler(BaseHTTPRequestHandler):
     def _error(self, status: int, message: str) -> None:
         self.close_connection = True             # 请求体可能没读完
         self._json({"code": status, "message": message}, status)
+        self._drain()
+
+    def _drain(self) -> None:
+        """把对方还在发的内容收完再断开：没收完就关，Windows 会把刚发出去的回复也丢掉。"""
+        until = time.monotonic() + DRAIN_S
+        try:
+            self.wfile.flush()
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(DRAIN_S)
+            while time.monotonic() < until and self.connection.recv(65536):
+                pass
+        except OSError:
+            pass
 
     def _html(self, page: str) -> None:
         self._send(200, page.encode("utf-8"), "text/html; charset=utf-8")
