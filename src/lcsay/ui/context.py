@@ -20,6 +20,7 @@ from .theme import Tokens, set_accent, set_current_tokens, tokens_for
 
 if TYPE_CHECKING:
     from ..engine import Engine
+    from ..squeeze import SqueezeTask
     from ..telemetry import Telemetry
     from .avatar_link import AvatarLinkController
     from .board_ctl import BoardController
@@ -125,6 +126,7 @@ class AppContext(QObject):
         self.vr: VrController | None = None
         self.telemetry: Telemetry | None = None
         self.closing = False
+        self.squeezing: SqueezeTask | None = None   # 正在压缩旧录音；换语言重建页面时接着用
         #: 正在预览扬声器窗口的样式（扬声器页的按钮开，离开页面就关）
         self.speaker_preview = False
         #: 这一次预览从什么时候开始：示例句子的时间戳照它算，不会一秒一变

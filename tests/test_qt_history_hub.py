@@ -196,7 +196,7 @@ def test_export_import(env):
     assert path.is_file() and env.posted[-1][1]["state"] == "done"
     assert env.posted[-1][1]["count"] == 1
     env.hub.import_package(str(path))
-    assert env.flashed[-1] == "正在导出、导入或压缩录音，请稍等"
+    assert env.flashed[-1] == "正在导出或导入，请稍等"
     env.hub.transfer_finished()
     env.hub.import_package(str(path))
     assert env.posted[-1][1]["state"] == "done"
@@ -473,12 +473,18 @@ def test_squeeze_button_compresses_old_recordings(env, qtbot):
     view.refresh_squeeze()
     assert view.squeeze_row.isHidden()                      # 压成 WAV 没有意义
     env.ctx.settings.history_audio_format = "opus-24"
-    env.hub.squeeze("opus-24")
-    for name, data in list(env.posted):
-        if name == "history_transfer":
-            view.squeeze_event(data)
-    env.hub.transfer_finished()
-    assert env.posted[-1][1]["count"] == 2 and "2 句" in env.flashed[-1]
+    view.refresh_squeeze()
+    view.start_squeeze("opus-24")
+    assert not view.squeeze_bar.isHidden() and view.squeeze_btn.isHidden()
+    assert env.hub.squeeze("opus-24") is None                # 同时只压一次
+    view._pause_clicked()
+    assert env.ctx.squeezing.paused and view.pause_btn.text() == "继续"
+    again = SetupView(env.hub)                               # 换语言会重建页面：接着显示
+    qtbot.addWidget(again)
+    assert not again.squeeze_bar.isHidden() and again.pause_btn.text() == "继续"
+    view._pause_clicked()
+    qtbot.waitUntil(lambda: view.squeeze_bar.isHidden(), timeout=10000)
+    assert "2 句" in env.flashed[-1]
     assert not view.squeeze_btn.isEnabled()
     assert all(env.store.line(n)["audio"].endswith(recordings.FORMATS["opus-24"].suffix)
                for n in (env.mine, env.theirs))

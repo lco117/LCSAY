@@ -2,12 +2,13 @@
 
 from __future__ import annotations
 
-from PySide6.QtCore import Signal
+from PySide6.QtCore import QCoreApplication, QTimer, Signal
 from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
     QLabel,
+    QProgressBar,
     QPushButton,
     QScrollArea,
     QVBoxLayout,
@@ -16,6 +17,7 @@ from PySide6.QtWidgets import (
 
 from ... import recordings
 from ...i18n import tr
+from ...squeeze import SqueezeTask, left_text
 from .. import consent
 from ..forms import Card, FormBuilder, hbox
 from ..widgets.room_card import RoomCard
@@ -90,11 +92,26 @@ class SetupView(QWidget):
         self.squeeze_note.setProperty("role", "hint")
         self.squeeze_note.setWordWrap(True)
         self.squeeze_row = QWidget(record)
-        self.squeeze_row.setLayout(hbox(self.squeeze_btn, -1))
+        self.pause_btn = QPushButton(record)
+        self.pause_btn.clicked.connect(self._pause_clicked)
+        self.stop_btn = QPushButton(tr("停止"), record)
+        self.stop_btn.clicked.connect(self._stop_clicked)
+        self.squeeze_row.setLayout(hbox(self.squeeze_btn, self.pause_btn, self.stop_btn, -1))
+        self.squeeze_bar = QProgressBar(record)
+        self.squeeze_bar.setRange(0, 1000)
+        self.squeeze_bar.setTextVisible(False)
+        self.squeeze_bar.setFixedHeight(6)
         form.add_full(self.squeeze_row)
+        form.add_full(self.squeeze_bar)
         form.add_full(self.squeeze_note)
-        self._squeezing = False
-        self._stopping = False
+        self._squeeze_tick = QTimer(self)
+        self._squeeze_tick.setInterval(400)
+        self._squeeze_tick.timeout.connect(self._squeeze_progress)
+        task = ctx.squeezing
+        if task is not None and not task.finished:           # 压到一半换了语言，页面重建过
+            self._watch(task)
+        else:
+            self.refresh_squeeze()
         form.spin("unnamed_voices_keep_days", "没起名的声音保留天数（0 = 不自动清）", 0, 3650, 1)
         form.hint("过期录音自动清理，文字记录不删。",
                   more='超出天数或容量的录音在下次启动或继续录制时清理，文字记录不删；收藏的会话不清理。回放时扬声器通道会暂时静音，免得把回放又认一遍。')
@@ -116,12 +133,20 @@ class SetupView(QWidget):
         super().showEvent(event)
         self.refresh_squeeze()
 
+    def _task(self) -> SqueezeTask | None:
+        """正在压（或暂停着）的那一次。"""
+        task = self.hub.ctx.squeezing
+        return task if task is not None and self._squeeze_tick.isActive() else None
+
     def refresh_squeeze(self) -> None:
-        if self._squeezing:
+        if self._task() is not None:
             return
         fmt = recordings.FORMATS[self.hub.ctx.settings.history_audio_format]
         for widget in (self.squeeze_row, self.squeeze_note):
             widget.setVisible(bool(recordings.sources(fmt.key)))
+        self.squeeze_btn.show()
+        for extra in (self.pause_btn, self.stop_btn, self.squeeze_bar):
+            extra.hide()
         store = self.hub.store
         count, size, _seconds = store.squeezable(fmt.key) if store is not None else (0, 0, 0.0)
         self.squeeze_btn.setText(tr("把旧录音压缩成 {fmt}…", fmt=fmt.label))
@@ -131,11 +156,6 @@ class SetupView(QWidget):
             else tr("没有能压缩的旧录音"))
 
     def _squeeze_clicked(self) -> None:
-        if self._squeezing:
-            self._stopping = True
-            self.squeeze_btn.setEnabled(False)
-            self.hub.cancel_transfer()
-            return
         host, store = self.hub.ctx.host, self.hub.store
         if host is None or store is None:
             return
@@ -149,38 +169,75 @@ class SetupView(QWidget):
                   n=count, size=size_label(size), after=size_label(after))
         text += "\n" + (tr("音质不变。") if fmt.key == "flac"
                         else tr("每句核对过才删掉原来的文件，删了就变不回原来的音质。"))
+        text += "\n" + tr("在后台慢慢压，不影响说话和翻译，随时能暂停；关掉软件也没事，下次接着压。")  # noqa: E501
         if fmt.container == "MP3":
             text += "\n" + tr("压成 MP3 后，再用这些录音重新识别说话人会更容易认错；在意的话先把格式改成 Opus。")  # noqa: E501
 
         def done(value: object) -> None:
             if value:
-                self.hub.squeeze(fmt.key)
+                self.start_squeeze(fmt.key)
 
         host.choice(tr("把旧录音压缩成 {fmt}？", fmt=fmt.label), text,
                     [("开始压缩", True, "primary"), ("取消", False, "")], on_done=done)
 
-    def squeeze_event(self, data: dict) -> None:
-        if data.get("state") == "progress":
-            if not self._squeezing:
-                self._squeezing, self._stopping = True, False
-                self.squeeze_row.setVisible(True)
-                self.squeeze_note.setVisible(True)
-                self.squeeze_btn.setText(tr("停止压缩"))
-                self.squeeze_btn.setEnabled(True)
-            if not self._stopping:
-                self.squeeze_note.setText(tr("正在压缩旧录音… {n}%，可以接着用别的功能",
-                                             n=int(data.get("percent", 0))))
+    def start_squeeze(self, fmt: str) -> None:
+        task = self.hub.squeeze(fmt)
+        if task is None:
             return
-        self._squeezing = False
-        flash = self.hub.ctx.flash
-        if data.get("state") == "error":
-            flash(tr("压缩失败：{err}", err=str(data.get("error", ""))[:80]))
+        app = QCoreApplication.instance()
+        if app is not None:
+            app.aboutToQuit.connect(task.stop)
+        self._watch(task)
+
+    def _watch(self, task: SqueezeTask) -> None:
+        for widget in (self.squeeze_row, self.squeeze_note, self.squeeze_bar,
+                       self.pause_btn, self.stop_btn):
+            widget.show()
+        self.squeeze_btn.hide()
+        self.stop_btn.setEnabled(not task.stopping)
+        self.pause_btn.setEnabled(not task.stopping)
+        self._squeeze_tick.start()
+        self._squeeze_progress()
+
+    def _pause_clicked(self) -> None:
+        task = self._task()
+        if task is not None:
+            (task.resume if task.paused else task.pause)()
+            self._squeeze_progress()
+
+    def _stop_clicked(self) -> None:
+        task = self._task()
+        if task is not None:
+            task.stop()
+            self.stop_btn.setEnabled(False)
+            self.pause_btn.setEnabled(False)
+
+    def _squeeze_progress(self) -> None:
+        task = self.hub.ctx.squeezing
+        if task is None:
+            return
+        if task.result is not None:
+            self._squeeze_tick.stop()
+            self._squeeze_done(task)
+            return
+        part = task.fraction()
+        self.squeeze_bar.setValue(round(part * 1000))
+        self.pause_btn.setText(tr("继续") if task.paused else tr("暂停"))
+        percent = int(part * 100)
+        self.squeeze_note.setText(
+            tr("已暂停 · {n}%", n=percent) if task.paused
+            else tr("正在压缩 · {n}% · {left}", n=percent, left=left_text(task.remaining())))
+
+    def _squeeze_done(self, task: SqueezeTask) -> None:
+        out = task.result
+        assert out is not None
+        if task.error:
+            text = tr("压缩失败：{err}", err=task.error[:80])
         else:
-            text = tr("压缩了 {n} 句，省下 {size}", n=data.get("count", 0),
-                      size=size_label(int(data.get("freed", 0))))
-            if data.get("kept"):
-                text += tr("；{n} 句读不了或压不小，没动", n=data["kept"])
-            flash(text)
+            text = tr("压缩了 {n} 句，省下 {size}", n=out.done, size=size_label(out.freed))
+            if out.kept:
+                text += tr("；{n} 句读不了或压不小，没动", n=out.kept)
+        self.hub.ctx.flash(text)
         self.refresh_squeeze()
 
     def to_top(self) -> None:

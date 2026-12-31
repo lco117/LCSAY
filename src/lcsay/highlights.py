@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Any
 
 #: 换一批新功能就改它；和设置里记着的不一样，就说明还没看过
-EDITION = "2026-12-30"
+EDITION = "2026-12-31"
 #: 不去哪个设置，而是打开搜索框
 FINDER = "finder"
 
@@ -24,6 +24,9 @@ class Highlight:
 
 
 HIGHLIGHTS = (
+    Highlight("smaller", "录音占的地方小了九成",
+              "开了「保存每句录音」的话，新录音自动用 Opus 24k，"
+              "说话满一小时约 10.6 MB，以前是 115 MB。旧录音也能一键压缩。", "history", "录音格式"),
     Highlight("faster", "识别可以更快",
               "「识别模型」里多了 Cohere 2 Nano，比默认的快约一倍，显存少一半；"
               "中文不如默认的准，也不支持热词。", "asr", "识别模型"),
@@ -44,7 +47,7 @@ HIGHLIGHTS = (
     Highlight("picture", "把聊天做成图片",
               "在会话历史里右键一句话，选「多选…」，挑好几句做成一张图。", "history"),
     Highlight("search", "Ctrl+K 能直接用功能",
-              "比如打「清空气泡」，按回车就清空。", FINDER),
+              "搜索框在窗口顶上正中间。比如打「清空气泡」，按回车就清空。", FINDER),
 )
 
 

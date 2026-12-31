@@ -160,7 +160,13 @@ def export_sessions(store: HistoryStore, sids: Sequence[str], dest: str | os.Pat
                             name = f"audio/{number:04d}{path.suffix}"
                             if path.suffix != ".wav":
                                 version = FORMAT
-                            pack.write(path, f"{folder}/{name}", zipfile.ZIP_STORED)
+                            try:
+                                pack.write(path, f"{folder}/{name}", zipfile.ZIP_STORED)
+                            except FileNotFoundError:        # 正好这时候被压缩成别的格式了
+                                path = store.audio_file(line["audio"])
+                                name = f"audio/{number:04d}{path.suffix}"
+                                version = FORMAT
+                                pack.write(path, f"{folder}/{name}", zipfile.ZIP_STORED)
                             item["audio"] = name
                         else:
                             item["audio"] = ""

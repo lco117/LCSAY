@@ -1162,43 +1162,51 @@ class HistoryStore:
         row = self._one("SELECT COALESCE(SUM(audio_bytes),0) AS n FROM lines")
         return int(row["n"]) if row else 0
 
-    def _squeezable(self, fmt: str) -> list[dict]:
-        wanted = recordings.sources(fmt)
-        return [row for row in self._rows("SELECT id, audio, audio_bytes, seconds FROM lines "
-                                          "WHERE audio<>'' ORDER BY id")
-                if str(row["audio"]).endswith(wanted)] if wanted else []
+    @staticmethod
+    def _squeezable(fmt: str) -> str:
+        """还能压成 `fmt` 的旧录音，写成 SQL 条件。"""
+        return " OR ".join(f"audio LIKE '%{suffix}'" for suffix in recordings.sources(fmt)) or "0"
 
     def squeezable(self, fmt: str) -> tuple[int, int, float]:
         """还能压成 `fmt` 的旧录音：(句数, 字节数, 秒数)。"""
-        rows = self._squeezable(fmt)
-        return (len(rows), sum(int(row["audio_bytes"]) for row in rows),
-                sum(float(row["seconds"]) for row in rows))
+        row = self._one("SELECT COUNT(*) AS n, COALESCE(SUM(audio_bytes),0) AS b, "
+                        "COALESCE(SUM(seconds),0) AS s FROM lines "
+                        f"WHERE {self._squeezable(fmt)}") or {"n": 0, "b": 0, "s": 0}
+        return int(row["n"]), int(row["b"]), float(row["s"])
 
-    def squeeze(self, fmt: str, progress: Callable[[int, int], None] | None = None,
-                cancel: Callable[[], bool] | None = None) -> Squeezed:
+    def squeeze(self, fmt: str, pace: Callable[[int, float], None] | None = None,
+                cancel: Callable[[], bool] | None = None,
+                out: Squeezed | None = None) -> Squeezed:
         """把旧录音压成 `fmt`。随时能停，停在哪都不丢录音，下次接着压。
 
-        一句一句来：写好新文件、读回来核对、库里改名，最后才删原文件。
+        一句一句来：写好新文件、读回来核对、库里改名，最后才删原文件。每压完一句调一次
+        `pace(原文件字节数, 用了几秒)`，歇多久由它定。
         """
-        rows, out, stuck = self._squeezable(fmt), Squeezed(), []
-        for index, row in enumerate(rows):
-            if cancel is not None and cancel():
-                out.cancelled = True
+        out = Squeezed() if out is None else out
+        stuck: list[Path] = []
+        last = 0
+        while rows := self._rows(                # 一次只取一小批，读库的人不用等
+                f"SELECT id, audio, audio_bytes FROM lines WHERE id>? AND "
+                f"({self._squeezable(fmt)}) ORDER BY id LIMIT 200", (last,)):
+            for row in rows:
+                if cancel is not None and cancel():
+                    out.cancelled = True
+                    break
+                began = time.monotonic()
+                last = row["id"]
+                old = self.file(row["audio"])
+                size = self._squeeze_one(row, old, fmt)
+                if size:
+                    out.done += 1
+                    out.freed += int(row["audio_bytes"]) - size
+                    if not self._unlinked(old):
+                        stuck.append(old)
+                else:
+                    out.kept += 1
+                if pace is not None:
+                    pace(int(row["audio_bytes"]), time.monotonic() - began)
+            if out.cancelled:
                 break
-            began = time.monotonic()
-            old = self.file(row["audio"])
-            size = self._squeeze_one(row, old, fmt)
-            if size:
-                out.done += 1
-                out.freed += int(row["audio_bytes"]) - size
-                if not self._unlinked(old):
-                    stuck.append(old)
-            else:
-                out.kept += 1
-            if progress is not None:
-                progress(index + 1, len(rows))
-            # 机器多半还开着游戏：干一会儿歇一会儿，最多占半个核
-            time.sleep(min(time.monotonic() - began, 0.1))
         for path in stuck:                       # 刚才正在回放，删不掉的
             if not self._unlinked(path):
                 log.info("压缩后原录音没删掉：%s", path.name)

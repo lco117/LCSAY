@@ -148,6 +148,18 @@ def _search(d: _Pen) -> None:
         d.box(70, y + 6, wide, 6, t.text if not i else t.dim, 3, alpha=0.8 if not i else 0.4)
 
 
+def _smaller(d: _Pen) -> None:
+    """同样一小时录音占多大：条越短越小。"""
+    t = d.t
+    for y, name, size, wide, new in ((18, "WAV", "115 MB", 272, False),
+                                     (68, "Opus 24k", "10.6 MB", 25, True)):
+        d.text(22, y, 120, name, t.text, 12, new)
+        d.text(194, y, 100, size, t.accent if new else t.dim, 12, new,
+               align=int(Qt.AlignmentFlag.AlignRight | Qt.AlignmentFlag.AlignVCenter))
+        d.box(22, y + 23, 272, 10, t.surface, 5, t.border)
+        d.box(22, y + 23, wide, 10, t.accent if new else t.dim, 5, alpha=1.0 if new else 0.55)
+
+
 def _faster(d: _Pen) -> None:
     """认同一句话要的时间：条越短越快。"""
     t = d.t
@@ -178,7 +190,7 @@ def _voices(d: _Pen) -> None:
 ARTS: dict[str, Callable[[_Pen], None]] = {
     "faster": _faster, "voices": _voices, "recall": _recall,
     "still": _still, "pages": _pages, "dictation": _dictation,
-    "picture": _picture, "search": _search}
+    "picture": _picture, "search": _search, "smaller": _smaller}
 
 
 def draw(name: str, tokens: Tokens, ratio: float, key: str = "") -> QPixmap:

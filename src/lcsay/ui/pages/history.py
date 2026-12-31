@@ -23,6 +23,7 @@ from ..history.player import PlayerBar
 from ..history.setup_view import SetupView
 from ..history.transfer import ask_export, ask_import
 from ..history.voices_view import VoicesView
+from ..widgets.finder import RowFlash, alive
 from . import WIDE_MAX_W, Page, PageSpec
 
 #: 录着的时候页面最多这么久重画一次
@@ -111,6 +112,25 @@ class HistoryPage(Page):
             self.show_view(self.setup)
             self.setup.to_top()
 
+    def reveal(self, target: QWidget) -> bool:
+        """设置都在「记录设置」那一层：先翻过去，再滚到那一项圈出来。"""
+        if not self.setup.isAncestorOf(target):
+            return super().reveal(target)
+        self.show_view(self.setup)
+        if not target.isVisibleTo(self):
+            return False
+        QTimer.singleShot(0, self, lambda: self._flash_setting(target))
+        return True
+
+    def _flash_setting(self, target: QWidget) -> None:
+        inner = self.setup.area.widget()
+        if inner is None or not alive(target):
+            return
+        for old in inner.findChildren(RowFlash):
+            old.deleteLater()
+        self.setup.area.ensureWidgetVisible(target, 0, self.setup.area.viewport().height() // 3)
+        RowFlash(target, inner)
+
     def search_for(self, text: str) -> None:
         """回到会话列表，搜这几个字。"""
         self.show_view(self.sessions)
@@ -194,11 +214,6 @@ class HistoryPage(Page):
             dialog.deleteLater()
 
     def _transfer(self, data: dict) -> None:
-        if data.get("what") == "squeeze":               # 要好一会儿，不弹窗挡着，进度写在设置页里
-            if data.get("state") != "progress":
-                self.hub.transfer_finished()
-            self.setup.squeeze_event(data)
-            return
         exporting = data.get("what") != "import"        # 导出包，或者存成网页
         state = data.get("state")
         if state == "progress":

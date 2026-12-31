@@ -3,7 +3,9 @@
 from __future__ import annotations
 
 import json
+import time
 import zipfile
+from types import SimpleNamespace
 
 import numpy as np
 import pytest
@@ -11,6 +13,7 @@ import pytest
 from lcsay import history_io, recordings
 from lcsay.history_store import RATE, HistoryStore
 from lcsay.settings import Settings
+from lcsay.squeeze import SqueezeTask, is_busy, left_text
 
 
 def speech(seconds: float, seed: int = 1) -> np.ndarray:
@@ -88,8 +91,8 @@ def test_squeeze_replaces_files_and_counts(store, key):
     count, size, seconds = store.squeezable(key)
     assert count == 3 and size == store.audio_bytes() and seconds > 3
     seen = []
-    out = store.squeeze(key, progress=lambda done, total: seen.append((done, total)))
-    assert (out.done, out.kept, out.cancelled) == (3, 0, False) and seen[-1] == (3, 3)
+    out = store.squeeze(key, pace=lambda done, _seconds: seen.append(done))
+    assert (out.done, out.kept, out.cancelled) == (3, 0, False) and sum(seen) == size
     assert out.freed == size - store.audio_bytes() > 0
     files = sorted((store.root / "audio" / sid).iterdir())
     assert {f.suffix for f in files} == {recordings.FORMATS[key].suffix} and len(files) == 3
@@ -174,3 +177,50 @@ def test_import_drops_audio_that_does_not_match_its_suffix(store, tmp_path):
     result = history_io.import_package(store, pkg)
     assert result.bad_audio == 2
     assert all(x["audio"] == "" for x in store.lines(result.imported[0]))
+
+
+def wait_for(check, seconds: float = 10.0) -> None:
+    end = time.monotonic() + seconds
+    while not check():
+        assert time.monotonic() < end, "等太久了"
+        time.sleep(0.01)
+
+
+def test_task_pauses_resumes_and_finishes(store):
+    filled(store, 4)
+    task = SqueezeTask(store, "opus-24")
+    task.pause()
+    task.start()
+    time.sleep(0.3)
+    assert task.paused and not task.finished and task.handled == 0
+    task.resume()
+    wait_for(lambda: task.finished)
+    assert task.result.done == 4 and task.fraction() == 1.0 and not task.error
+
+
+def test_task_stops_while_paused_or_held(store):
+    filled(store, 2)
+    held = SqueezeTask(store, "opus-24", hold=lambda: True)     # 正在导出：等着
+    held.start()
+    time.sleep(0.3)
+    assert held.handled == 0
+    held.stop()
+    wait_for(lambda: held.finished)
+    assert held.result.cancelled and store.squeezable("opus-24")[0] == 2
+
+
+def test_remaining_time_follows_recent_speed(store):
+    task = SqueezeTask(store, "opus-24")
+    task.total = 1000
+    assert task.remaining() is None
+    task.handled, task._spent = 400, 10.0
+    task._recent.extend([(100, 1.0), (100, 3.0)])
+    assert task.remaining() == pytest.approx(12.0)               # 剩 600，最近每 100 要 2 秒
+    assert "1 分钟" in left_text(12.0) and "5" in left_text(300)
+    assert "2" in left_text(7500) and "5" in left_text(7500)
+
+
+def test_task_slows_down_while_talking():
+    assert not is_busy(None) and not is_busy(SimpleNamespace(phase="idle"))
+    assert is_busy(SimpleNamespace(phase="recording"))
+    assert is_busy(SimpleNamespace(phase="ready", speaker_active=lambda: True))
