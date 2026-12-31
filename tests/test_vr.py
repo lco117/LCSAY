@@ -255,6 +255,7 @@ def test_shortcut_settings_round_trip_and_bad_values():
 # ---------- 检测与清单 ----------
 def test_find_server():
     assert host.find_server({1: "steam.exe", 7: "vrserver.exe"}) == 7
+    assert host.find_server({1: "steam", 9: "vrserver"}) == 9
     assert host.find_server({1: "steam.exe"}) is None
 
 
@@ -420,6 +421,9 @@ class FakeUploader:
     def __init__(self, adapter_index=0):
         self.log: list[str] = []
         self.device = 5
+
+    def make_current(self):
+        pass
 
     def read_view(self, view):
         import numpy as np

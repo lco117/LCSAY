@@ -16,12 +16,11 @@ from ctypes import wintypes
 
 from ..hotkey import process_table
 
-SERVER_EXE = "vrserver.exe"
+SERVER_EXES = ("vrserver.exe", "vrserver")      # 后一个是 Linux 的
 
 ABSENT = "absent"              # SteamVR 没开
 READY = "ready"                # 开着，可以连
 ELEVATED = "elevated"          # 开着，但权限比我们高
-UNSUPPORTED = "unsupported"    # 这个系统上还没做：画面靠 D3D11 传给 SteamVR
 
 _QUERY_LIMITED = 0x1000
 _TOKEN_QUERY = 0x0008
@@ -33,7 +32,7 @@ def find_server(processes: Mapping[int, str] | None = None) -> int | None:
     """vrserver 的 PID；没在运行返回 None。"""
     table = process_table() if processes is None else processes
     for pid, name in table.items():
-        if name == SERVER_EXE:
+        if name in SERVER_EXES:
             return pid
     return None
 
@@ -82,8 +81,6 @@ def self_elevated() -> bool:
 
 
 def server_state() -> str:
-    if sys.platform != "win32":
-        return UNSUPPORTED
     pid = find_server()
     if pid is None:
         return ABSENT

@@ -29,6 +29,17 @@ def data_home(env: Mapping[str, str] | None = None, home: Path | None = None) ->
     return (home or Path.home()) / ".local" / "share"
 
 
+def copy_out(source: Path, folder: Path) -> Path:
+    """把文件（和它旁边的）抄到 `folder`，返回抄好的那个。内容没变就不写。"""
+    folder.mkdir(parents=True, exist_ok=True)
+    beside = source.parent.glob("*.json") if source.suffix == ".json" else [source]
+    for each in beside:
+        target, content = folder / each.name, each.read_bytes()
+        if not target.is_file() or target.read_bytes() != content:
+            target.write_bytes(content)
+    return folder / source.name
+
+
 def _unique(paths: Iterable[Path]) -> list[Path]:
     """去掉指向同一个地方的（`.steam/steam` 多半是符号链接），顺序不变。"""
     found: dict[str, Path] = {}

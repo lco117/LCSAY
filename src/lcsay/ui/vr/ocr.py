@@ -14,6 +14,7 @@ from __future__ import annotations
 
 import logging
 import math
+import sys
 import threading
 import time
 from collections.abc import Callable
@@ -527,6 +528,8 @@ class VrOcr:
 
     def _grab_eye(self, right: bool) -> np.ndarray:
         backend, uploader = self.backend, self.uploader
+        if sys.platform == "linux":
+            uploader.make_current()
         device = int(getattr(uploader.device, "value", uploader.device) or 0)
         view = backend.mirror_view(device, right)
         try:
