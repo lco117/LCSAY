@@ -27,6 +27,17 @@ def window(qtbot, tmp_path, monkeypatch):
     set_language(previous)
 
 
+@pytest.mark.parametrize("width", [1600, 1100, 1000])
+def test_search_box_sits_in_the_middle_without_covering_anything(window, qtbot, width):
+    window.resize(width, 760)
+    bar = window.title_bar
+    qtbot.waitUntil(lambda: bar.width() == window.width())
+    box = bar.search_button.geometry()
+    assert abs(box.center().x() - bar.width() // 2) <= 1
+    assert box.left() > bar.title_label.geometry().right()
+    assert box.right() < bar.theme_button.x()
+
+
 def _center(win, widget) -> QPoint:
     return widget.mapTo(win, widget.rect().center())
 
@@ -34,8 +45,9 @@ def _center(win, widget) -> QPoint:
 def test_blank_title_bar_drags_but_buttons_click(window):
     bar = window.title_bar
     assert window._is_caption_point(_center(window, bar.title_label))
-    assert window._is_caption_point(QPoint(window.width() // 2, 20))
-    for button in (bar.theme_button, bar.min_button, bar.max_button, bar.close_button):
+    assert window._is_caption_point(QPoint(bar.search_button.geometry().right() + 20, 20))
+    for button in (bar.search_button, bar.theme_button, bar.min_button,
+                   bar.max_button, bar.close_button):
         assert not window._is_caption_point(_center(window, button))
     assert not window._is_caption_point(QPoint(window.width() // 2, 200))
 
