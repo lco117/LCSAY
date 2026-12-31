@@ -6,7 +6,7 @@
 鼠标指着能改的气泡时，描边换成主题色，附注的位置临时换成修改提示。
 
 气泡里的字只在真的发给 VRChat 时才换（定稿、翻页的每一页、边说边翻的半句）。
-正在识别、等翻译这些状态只写在气泡下面的附注里，不动气泡里的字。
+正在识别、等翻译这些状态由首页写在整张卡片的左下角（`status_text`），不动气泡里的字。
 
 状态逻辑单独放在 `BubbleState`（不碰绘图，好单测）。
 """
@@ -23,6 +23,7 @@ from PySide6.QtGui import (
     QColor,
     QFocusEvent,
     QFont,
+    QFontMetricsF,
     QInputMethodEvent,
     QKeyEvent,
     QMouseEvent,
@@ -41,7 +42,7 @@ from ..theme import current_tokens
 
 #: VRChat 聊天框一条最多的字符数
 CHATBOX_LIMIT = 144
-#: 定稿后这么久还没等到译文，附注就不再写「翻译中」（那句多半被丢掉了）
+#: 定稿后这么久还没等到译文，就不再写「翻译中」（那句多半被丢掉了）
 PENDING_TIMEOUT_S = 15.0
 HEIGHT = 114
 MAX_BUBBLE_W = 540
@@ -55,7 +56,7 @@ BUBBLE_BG = QColor(36, 40, 48, 238)
 BUBBLE_EDGE = QColor(255, 255, 255, 56)
 TEXT = "#ffffff"
 FADED = "#9aa3ad"
-PHRASE_TAIL = 40               # 附注里最多带这么多字的原文
+PHRASE_TAIL = 40               # 状态里最多带这么多字的原文
 #: 开着麦、还什么都没发出去时气泡里的占位字
 BUSY_PLACEHOLDER = "发出去的内容显示在这里"
 
@@ -72,6 +73,7 @@ class View:
     note: str = ""
     page: int = 1
     pages: int = 1
+    status: str = ""                # 识别中 / 翻译中；不画在气泡旁边
 
 
 @dataclass
@@ -142,21 +144,21 @@ class BubbleState:
         """有话还在路上（在录、在识别、在翻译）。"""
         return bool(self.live or self.pending or self.phase in _BUSY)
 
-    def status(self) -> str:
-        """气泡下面那句进行中的状态；没有在忙是空串。"""
+    def status(self, fit: Callable[[str], str] = lambda phrase: phrase) -> str:
+        """那句进行中的状态；没有在忙是空串。`fit` 把原文缩到放得下。"""
         if self.live:
-            return tr("识别中：{phrase}", phrase=self.live[-PHRASE_TAIL:])
+            return tr("识别中：{phrase}", phrase=fit(self.live[-PHRASE_TAIL:]))
         if self.pending:
             said = " ".join(text for text, _at in self.pending)
-            return tr("翻译中：{phrase}", phrase=said[-PHRASE_TAIL:])
+            return tr("翻译中：{phrase}", phrase=fit(said[-PHRASE_TAIL:]))
         return tr("识别中…") if self.phase in _BUSY else ""
 
     def view(self) -> View:
         status = self.status()
         if self.message is None:
-            return View(IDLE, tr(BUSY_PLACEHOLDER) if status else "", status)
+            return View(IDLE, tr(BUSY_PLACEHOLDER) if status else "", status=status)
         text, page, pages, note = self.message
-        return View(SENT, text, status or note, page, pages)
+        return View(SENT, text, note, page, pages, status)
 
 
 class BubbleEditor(QTextEdit):
@@ -284,6 +286,8 @@ class BubbleEditor(QTextEdit):
 class ChatboxBubble(QWidget):
     #: 点了一下可以改的气泡（发出去的那条，或空着的）
     edit_requested = Signal()
+    #: 状态、气泡大小或附注变了：写状态的地方该重排了
+    changed = Signal()
     editor: BubbleEditor | None = None
     #: 控件高度、气泡最宽和可用字号；大号预览换一套
     box_h, box_max_w, fonts = HEIGHT, MAX_BUBBLE_W, FONT_SIZES
@@ -302,6 +306,7 @@ class ChatboxBubble(QWidget):
         if hover != self._hover:
             self._hover = hover
             self.update()
+            self.changed.emit()
 
     def foot_note(self, view: View) -> str:
         """气泡左下角那行：悬停时是修改提示，平时是附注。"""
@@ -365,6 +370,7 @@ class ChatboxBubble(QWidget):
     def resizeEvent(self, event) -> None:
         self._place_editor()
         super().resizeEvent(event)
+        self.changed.emit()
 
     def _clickable(self, point: QPointF) -> bool:
         """指着一只能改（发出去的或空着的）、还没在改的气泡。"""
@@ -451,6 +457,7 @@ class ChatboxBubble(QWidget):
             self._shown = view
             self.setAccessibleDescription(view.text)
             self.update()
+            self.changed.emit()
 
     # ---------- 绘制 ----------
     def _document(self, view: View, width: float, height: float) -> QTextDocument:
@@ -495,6 +502,31 @@ class ChatboxBubble(QWidget):
         top = max(0.0, (self.box_h - height - TAIL_H - FOOT_H) / 2)
         return Layout(QRectF(left, top, width, height), document, text_w, text_h)
 
+    def _note_box(self, view: View, layout: Layout) -> tuple[str, QRectF]:
+        """气泡左下角那行小字和它的位置；窄气泡时让开尾巴往外伸。"""
+        note = self.foot_note(view)
+        if not note:
+            return "", QRectF()
+        metrics = QFontMetricsF(self._foot_font())
+        middle = self.width() / 2
+        note = metrics.elidedText(note, Qt.TextElideMode.ElideRight,
+                                  max(0.0, middle - TAIL_W - 2))
+        need = metrics.horizontalAdvance(note) + 2
+        end = min(middle - TAIL_W, layout.body.left() + need + 4)
+        return note, QRectF(max(0.0, end - need), layout.body.bottom() + FOOT_GAP, need, FOOT_H)
+
+    def _foot_font(self) -> QFont:
+        font = QFont(self.font())
+        font.setPixelSize(11)
+        return font
+
+    def free_left(self) -> float:
+        """左下角从控件左边起有多宽是空的（到气泡或它的附注为止）。"""
+        view = self._editing_view() if self.editor is not None else self.view()
+        layout = self._layout(view)
+        note, box = self._note_box(view, layout)
+        return min(layout.body.left(), box.left()) if note else layout.body.left()
+
     def paintEvent(self, event) -> None:
         editing = self.editor is not None
         view = self._editing_view() if editing else self.view()
@@ -528,21 +560,14 @@ class ChatboxBubble(QWidget):
             document.drawContents(painter)
             painter.restore()
 
-        font = QFont(self.font())
-        font.setPixelSize(11)
-        painter.setFont(font)
+        painter.setFont(self._foot_font())
         painter.setPen(QColor(current_tokens().dim))
         metrics = painter.fontMetrics()
         under = bottom + FOOT_GAP
         align = Qt.AlignmentFlag.AlignTop | Qt.AlignmentFlag.AlignLeft
-        note = self.foot_note(view)
-        if note:                                  # 贴气泡左下角，窄气泡时让开尾巴往外伸
-            # 放不下时省掉开头：最新识别到的字在末尾
-            note = metrics.elidedText(note, Qt.TextElideMode.ElideLeft,
-                                      max(0, int(middle - TAIL_W) - 2))
-            need = metrics.horizontalAdvance(note) + 2
-            end = min(middle - TAIL_W, left + need + 4)
-            painter.drawText(QRectF(max(0.0, end - need), under, need, FOOT_H), align, note)
+        note, note_box = self._note_box(view, layout)
+        if note:
+            painter.drawText(note_box, align, note)
         count = self.count_of(view)
         if view.mode in (SENT, EDITING) and count:
             label = f"{count}/{CHATBOX_LIMIT}"

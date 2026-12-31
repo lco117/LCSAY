@@ -7,7 +7,7 @@ import time
 from PySide6.QtCore import QObject, QTimer
 
 from .. import board, chunking
-from ..board_sources import BoardSources
+from ..board_sources import BoardSources, players_for
 from ..i18n import tr
 from ..settings import LANG_LABELS
 from .context import AppContext
@@ -71,9 +71,15 @@ class BoardController(QObject):
         return {"countdown:" + key: board.countdown(key, 0.0, now - start)
                 for (_owner, key), start in sorted(self._timers.items())}
 
+    def _follow_player(self) -> None:
+        plugins = getattr(self.ctx.engine, "plugins", None)
+        self.sources.players = (plugins.players() if plugins is not None
+                                else players_for(self.ctx.settings.board_player))
+
     def values(self) -> dict[str, object]:
         s = self.ctx.settings
         now = time.monotonic()
+        self._follow_player()
         found = self.sources.values()
         found.update(time=time.strftime("%H:%M"), date=time.strftime("%m-%d"),
                      date_full=time.strftime("%Y-%m-%d"), year=time.strftime("%Y"),

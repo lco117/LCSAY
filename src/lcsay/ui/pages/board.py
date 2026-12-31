@@ -207,6 +207,15 @@ class BoardPage(Page):
         form.hint("看板上的内容周围的人都看得到。")
         self.body.addWidget(options)
         self.details = (preview, editor, options)
+
+        # 气泡模板和插件也用歌名，所以看板关着时也留着
+        music = Card(parent=self)
+        form = FormBuilder(self.ctx, music.grid, music)
+        form.combo("board_player", "歌名来自", [("music", "只认音乐软件"),
+                                                ("any", "什么都认（包括视频和浏览器）")])
+        form.hint("看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。"
+                  "在网页上听歌的话，改成「什么都认」。")
+        self.body.addWidget(music)
         self.body.addStretch(1)
 
     # ---------- 状态 ----------

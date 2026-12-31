@@ -447,3 +447,23 @@ def test_journal_reports_rooms_without_history():
     journal._on_room(Room(), [])
     assert [(n, p["world"], p["players"]) for n, p in events] == [
         ("vrc_room", "W", ("A",)), ("vrc_room", "", ())]
+
+
+def test_plugin_picks_which_player_counts(load, monkeypatch):
+    from lcsay import board_sources
+
+    host, api = load()
+    seen = []
+    monkeypatch.setattr(board_sources, "now_playing", lambda players: seen.append(players) or {})
+    monkeypatch.setattr(board_sources, "media_control",
+                        lambda action, players: seen.append((action, players)) or True)
+    api.now_playing()
+    api.use_player("CloudMusic", " ")
+    api.now_playing()
+    assert api.media_control("pause")
+    host._media_from = lambda: "any"                 # 用户改成什么都认：以用户的为准
+    api.now_playing()
+    assert seen == [board_sources.MUSIC_APPS, ("cloudmusic",), ("pause", ("cloudmusic",)), None]
+    api.use_player()
+    host._media_from = lambda: "music"
+    assert host.players() == board_sources.MUSIC_APPS

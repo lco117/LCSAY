@@ -161,7 +161,8 @@ once = api.after(2, fn)
 ## 其他
 
 - `notify(text)`：在状态栏提示用户。
-- `now_playing()`、`media_control(action)`：读系统正在放的歌、控制播放。会阻塞。
+- `now_playing()`、`media_control(action)`：读系统正在放的歌、控制播放。会阻塞。1.7.3 起默认只认音乐软件，不认浏览器和视频软件。
+- `use_player(*names)`（1.7.3 起）：只认这几个播放器，写程序名里的一段字，如 `use_player("cloudmusic")`。看板里的歌名也跟着变；不带参数就恢复默认。
 - `download(url, dest, size=, sha256=)`：下载到插件自己的文件夹，只收 https，大小和散列必须对上。
 - `open_uri(uri)`：打开 http(s)、网易云、Spotify 链接。
 - `store_dir` ☆：放插件自己的数据（记录、缓存），在 `<数据目录>/plugin-data/<id>/`。更新、删除插件都不会动它。

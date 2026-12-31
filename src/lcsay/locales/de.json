@@ -2633,5 +2633,9 @@
  "录音占的地方小了九成": "Aufnahmen brauchen 90 % weniger Platz",
  "开了「保存每句录音」的话，新录音自动用 Opus 24k，说话满一小时约 10.6 MB，以前是 115 MB。旧录音也能一键压缩。": "Ist „Ton jeder Zeile speichern“ an, nutzen neue Aufnahmen Opus 24k: etwa 10,6 MB pro Stunde Sprache statt 115 MB. Alte Aufnahmen lassen sich mit einem Klick komprimieren.",
  "搜索框在窗口顶上正中间。比如打「清空气泡」，按回车就清空。": "Das Suchfeld ist jetzt oben in der Fenstermitte. Zum Beispiel „Sprechblase leeren“ eintippen und Enter drücken.",
- "正在导出或导入，请稍等": "Export oder Import läuft, bitte warten"
+ "正在导出或导入，请稍等": "Export oder Import läuft, bitte warten",
+ "歌名来自": "Songtitel von",
+ "只认音乐软件": "Nur Musik-Apps",
+ "什么都认（包括视频和浏览器）": "Alles (auch Videos und Browser)",
+ "看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。在网页上听歌的话，改成「什么都认」。": "Videotitel werden nicht als Songtitel verwendet. Ist das Songwunsch-Plugin an, zählt nur der dort gewählte Musikdienst. Wer im Browser hört, stellt auf „Alles“ um."
 }

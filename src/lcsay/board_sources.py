@@ -179,7 +179,37 @@ def _pretty_app(app_id: str) -> str:
     return name
 
 
-def media_control(action: str) -> bool:
+#: 音乐软件在系统媒体控件里的程序名片段。浏览器、视频软件分不清放的是不是歌，不在里面
+MUSIC_APPS = ("cloudmusic", "qqmusic", "soda", "kugou", "kuwo", "spotify", "applemusic",
+              "itunes", "tidal", "deezer", "amazonmusic", "amazon music", "youtube-music",
+              "music.youtube", "yesplaymusic", "splayer", "lx-music", "listen1", "foobar2000",
+              "musicbee", "aimp", "winamp")
+
+
+def players_for(mode: str, chosen: tuple[str, ...] = ()) -> tuple[str, ...] | None:
+    """该认哪些播放器：`chosen` 是插件指定的；None = 系统当前显示谁就是谁。"""
+    if mode == "any":
+        return None
+    return chosen or MUSIC_APPS
+
+
+def pick_session(manager: Any, players: tuple[str, ...] | None) -> Any:
+    """要读、要控制的那个媒体会话：正在放的优先，其次是系统当前的；都不认识返回 None。"""
+    current = manager.get_current_session()
+    if players is None:
+        return current
+
+    def known(session: Any) -> bool:
+        app = (session.source_app_user_model_id or "").lower()
+        return any(name in app for name in players)
+
+    found = [x for x in ([current] if current is not None else []) + list(manager.get_sessions())
+             if known(x)]
+    playing = (x for x in found if int(x.get_playback_info().playback_status) == _PLAYING)
+    return next(playing, found[0] if found else None)
+
+
+def media_control(action: str, players: tuple[str, ...] | None = MUSIC_APPS) -> bool:
     """给播放器发 暂停/播放/下一曲/上一曲。没有会话或不支持返回 False。会阻塞。"""
     method = _CONTROLS.get(action)
     if method is None or os.name != "nt":
@@ -188,14 +218,14 @@ def media_control(action: str) -> bool:
         GlobalSystemMediaTransportControlsSessionManager as Manager,
     )
 
-    session = Manager.request_async().get().get_current_session()
+    session = pick_session(Manager.request_async().get(), players)
     if session is None:
         return False
     return bool(getattr(session, method)().get())
 
 
-def now_playing() -> dict[str, object]:
-    """系统媒体控件里当前的那一首（正在放或暂停着，暂停时 song_state 是「已暂停」）；
+def now_playing(players: tuple[str, ...] | None = MUSIC_APPS) -> dict[str, object]:
+    """系统媒体控件里那几个播放器现在的一首（正在放或暂停着，暂停时 song_state 是「已暂停」）；
     没有会话或已停止返回空字典。会阻塞，只在后台线程调。"""
     from datetime import datetime, timezone
 
@@ -203,7 +233,7 @@ def now_playing() -> dict[str, object]:
         GlobalSystemMediaTransportControlsSessionManager as Manager,
     )
 
-    session = Manager.request_async().get().get_current_session()
+    session = pick_session(Manager.request_async().get(), players)
     if session is None:
         return {}
     status = int(session.get_playback_info().playback_status)
@@ -329,6 +359,7 @@ class BoardSources:
         self._wanted = 0.0
         self._thread: threading.Thread | None = None
         self._song_clock = SongClock()
+        self.players: tuple[str, ...] | None = MUSIC_APPS      # 歌名认哪些播放器
 
     def values(self) -> dict[str, object]:
         with self._lock:
@@ -381,7 +412,7 @@ class BoardSources:
         except Exception as exc:                # noqa: BLE001 - 读不到硬件不能停掉看板
             log.debug("读电脑状态失败：%s", exc)
         try:
-            playing = now_playing()
+            playing = now_playing(self.players)
             if playing:
                 playing = self._song_clock.apply(playing)
             else:

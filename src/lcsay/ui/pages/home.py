@@ -299,6 +299,7 @@ def _icon_button(name: str, parent: QWidget) -> QToolButton:
 
 
 LANG_COMBO_MIN_W = 84
+STATUS_MIN_W = 150                 # 气泡卡片左下角的状态至少留这么宽
 CLEAR_SIZE = 24                   # 气泡卡片右上角的清空按钮
 TABLE_MIN_H = 200                 # 会话表格最少这么高；窗口再矮就整页滚动
 TEXT_GAP = 8                      # 通道卡里各行的间距
@@ -519,7 +520,7 @@ class HomePage(Page):
 
     # ---------- 聊天气泡 + 电平 ----------
     def _build_caption(self) -> None:
-        card = QFrame(self)
+        card = self.caption_card = QFrame(self)
         card.setProperty("role", "card")
         layout = QHBoxLayout(card)
         layout.setContentsMargins(22, 8, 22, 8)
@@ -565,7 +566,31 @@ class HomePage(Page):
         right.addStretch(1)
         right.addSpacing(CLEAR_SIZE)
         layout.addLayout(right)
+        # 识别中 / 翻译中：整张卡片的左下角，不占布局，字多字少都不挤气泡
+        self.bubble_status = QLabel("", card)
+        self.bubble_status.setProperty("role", "hint")
+        self.bubble_status.setAttribute(Qt.WidgetAttribute.WA_TransparentForMouseEvents)
+        self.bubble.changed.connect(self._place_status)
+        self._place_status()
         self.body.addWidget(card)
+
+    def _place_status(self) -> None:
+        """写上状态，长度到气泡（或它左下角的小字）为止；窄窗口里至少留 STATUS_MIN_W。"""
+        label, state = self.bubble_status, self.bubble.state
+        if not state.status():
+            label.clear()
+            label.hide()
+            return
+        metrics = label.fontMetrics()
+        bare = metrics.horizontalAdvance(state.status(lambda _phrase: ""))
+        left = 22
+        room = max(STATUS_MIN_W, int(self.bubble.x() + self.bubble.free_left()) - left - 12)
+        label.setText(state.status(lambda phrase: metrics.elidedText(    # 最新的字在末尾
+            phrase, Qt.TextElideMode.ElideLeft, max(0, room - bare))))
+        label.adjustSize()
+        label.move(left, self.caption_card.height() - label.height() - 8)
+        label.show()
+        label.raise_()
 
     def _toggle_board(self) -> None:
         if self.ctx.board is not None:

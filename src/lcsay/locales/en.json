@@ -2633,5 +2633,9 @@
  "录音占的地方小了九成": "Recordings take 90% less space",
  "开了「保存每句录音」的话，新录音自动用 Opus 24k，说话满一小时约 10.6 MB，以前是 115 MB。旧录音也能一键压缩。": "If “Save audio of each line” is on, new recordings use Opus 24k: about 10.6 MB per hour of speech instead of 115 MB. Old recordings can be compressed with one click.",
  "搜索框在窗口顶上正中间。比如打「清空气泡」，按回车就清空。": "The search box is now at the top center of the window. Type \"clear the chat bubble\", press Enter, and it's cleared.",
- "正在导出或导入，请稍等": "An export or import is running, please wait"
+ "正在导出或导入，请稍等": "An export or import is running, please wait",
+ "歌名来自": "Song title from",
+ "只认音乐软件": "Music apps only",
+ "什么都认（包括视频和浏览器）": "Anything (including videos and browsers)",
+ "看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。在网页上听歌的话，改成「什么都认」。": "Video titles are not used as song titles. With the song request plugin on, only the music service chosen there counts. If you listen in a browser, switch to “Anything”."
 }

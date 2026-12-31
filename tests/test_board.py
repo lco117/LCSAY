@@ -323,3 +323,50 @@ def test_song_clock_freezes_while_paused():
     assert clock.apply({**song, "song_state": "播放中"})["song_seconds"] == 60.0   # 恢复：接着数
     now[0] = 110.0
     assert clock.apply(dict(song))["song_seconds"] == 70.0
+
+
+class FakeSession:
+    def __init__(self, app: str, status: int = 4) -> None:
+        self.source_app_user_model_id = app
+        self._status = status
+
+    def get_playback_info(self):
+        return type("Info", (), {"playback_status": self._status})()
+
+
+class FakeManager:
+    def __init__(self, *sessions) -> None:
+        self._sessions = list(sessions)
+
+    def get_current_session(self):
+        return self._sessions[0] if self._sessions else None
+
+    def get_sessions(self):
+        return self._sessions
+
+
+def test_video_apps_are_not_songs():
+    from lcsay.board_sources import pick_session, players_for
+
+    video, netease = FakeSession("哔哩哔哩.exe"), FakeSession("cloudmusic.exe", 5)
+    spotify = FakeSession("SpotifyAB.SpotifyMusic_zpdnekdrzrea0!Spotify")
+    music = players_for("music")
+    assert pick_session(FakeManager(video), music) is None
+    assert pick_session(FakeManager(), music) is None
+    assert pick_session(FakeManager(video, netease), music) is netease      # 暂停着也认
+    assert pick_session(FakeManager(video, netease, spotify), music) is spotify   # 在放的优先
+    only = players_for("music", ("cloudmusic",))
+    assert pick_session(FakeManager(video, spotify, netease), only) is netease
+    assert pick_session(FakeManager(spotify, video), only) is None
+    assert pick_session(FakeManager(video, netease), players_for("any", ("cloudmusic",))) is video
+
+
+def test_board_song_follows_the_plugin(ctl):
+    from lcsay.board_sources import MUSIC_APPS
+
+    ctl.values()
+    assert ctl.sources.players == MUSIC_APPS
+    ctl.ctx.engine.plugins = type("P", (), {"players": lambda self: ("cloudmusic",),
+                                            "board_values": lambda self, ctx: {}})()
+    ctl.values()
+    assert ctl.sources.players == ("cloudmusic",)

@@ -2633,5 +2633,9 @@
  "录音占的地方小了九成": "Las grabaciones ocupan un 90 % menos",
  "开了「保存每句录音」的话，新录音自动用 Opus 24k，说话满一小时约 10.6 MB，以前是 115 MB。旧录音也能一键压缩。": "Si guardas el audio de cada frase, las grabaciones nuevas usan Opus 24k: unos 10,6 MB por hora de voz en vez de 115 MB. Las antiguas se comprimen con un clic.",
  "搜索框在窗口顶上正中间。比如打「清空气泡」，按回车就清空。": "El buscador está ahora arriba, en el centro de la ventana. Por ejemplo, escribe «borrar el globo de chat» y pulsa Intro.",
- "正在导出或导入，请稍等": "Hay una exportación o importación en curso, espera"
+ "正在导出或导入，请稍等": "Hay una exportación o importación en curso, espera",
+ "歌名来自": "Título de la canción desde",
+ "只认音乐软件": "Solo apps de música",
+ "什么都认（包括视频和浏览器）": "Cualquiera (también vídeos y navegadores)",
+ "看视频时不会把视频名当成歌名。开着点歌插件时，只认插件里选的音乐平台。在网页上听歌的话，改成「什么都认」。": "Los títulos de los vídeos no se usan como canciones. Con el complemento de peticiones activo, solo cuenta el servicio de música elegido en él. Si escuchas en el navegador, elige «Cualquiera»."
 }

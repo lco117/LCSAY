@@ -211,6 +211,7 @@ class PluginApi:
         self._note_rate = Bucket(1, 5)
         self._bubble: tuple[str, float] | None = None
         self._bubble_lock = threading.Lock()
+        self._players: tuple[str, ...] = ()
         self._status_fn: Callable[[], list[dict]] | None = None
         self._lists: dict[str, tuple[Callable[[], list[dict]], Callable[[str], None]]] = {}
         self._progress = ""
@@ -485,12 +486,17 @@ class PluginApi:
 
     # 系统媒体控件：当前的歌（放着或暂停着，没有会话是空字典）与播放控制。会阻塞，别在界面线程里调。
     # 字段：song artist album album_artist player song_state song_seconds song_total song_left …
-    # action：play / pause / toggle / next / previous，作用于系统当前的媒体会话
+    # action：play / pause / toggle / next / previous。
+    # 默认只认音乐软件，不认浏览器和视频软件；用户在「气泡看板」页可以改成什么都认
     def now_playing(self) -> dict:
         return self._host.now_playing()
 
     def media_control(self, action: str) -> bool:
         return self._host.media_control(action)
+
+    # 只认这几个播放器（程序名里带的一段字，如 "cloudmusic"），看板里的歌名也跟着；不写 = 恢复默认
+    def use_player(self, *names: str) -> None:
+        self._players = tuple(str(x).strip().lower() for x in names if str(x).strip())
 
     # 打开 URI（orpheus://、spotify: 等）。只允许 http(s) 与插件声明过的 scheme
     def open_uri(self, uri: str) -> bool:
@@ -508,8 +514,10 @@ class PluginHost:
     def __init__(self, notify: Callable[[str], None] | None = None,
                  root: Path | None = None,
                  enabled: Callable[[], set[str]] | None = None,
-                 services: Any = None) -> None:
+                 services: Any = None,
+                 media_from: Callable[[], str] = lambda: "music") -> None:
         self._notify = notify
+        self._media_from = media_from
         self._root = root
         self._enabled = enabled or (lambda: set())
         self._loaded: dict[str, _Loaded] = {}
@@ -874,11 +882,18 @@ class PluginHost:
             except Exception:  # noqa: BLE001
                 pass
 
+    def players(self) -> tuple[str, ...] | None:
+        """歌名和播放控制认哪些播放器：插件指定了就只认那几个。None = 什么都认。"""
+        from .board_sources import players_for
+
+        return players_for(self._media_from(),
+                           tuple(name for item in self._targets() for name in item.api._players))
+
     def now_playing(self) -> dict:
         from .board_sources import now_playing
 
         try:
-            return dict(now_playing())
+            return dict(now_playing(self.players()))
         except Exception as exc:  # noqa: BLE001
             log.debug("读媒体信息失败：%s", exc)
             return {}
@@ -887,7 +902,7 @@ class PluginHost:
         from .board_sources import media_control
 
         try:
-            return media_control(action)
+            return media_control(action, self.players())
         except Exception as exc:  # noqa: BLE001
             log.debug("播放控制 %s 失败：%s", action, exc)
             return False

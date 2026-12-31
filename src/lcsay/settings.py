@@ -675,6 +675,7 @@ class Settings:
     board_resume_s: float = 15.0          # 说话翻译结束后多久换回看板
     board_refresh_s: float = 3.0          # 内容在变（时间、进度条）时最快多久换一次
     board_keepalive_s: float = 5.0        # 内容没变也重发的间隔，不然气泡会自己消失
+    board_player: str = "music"           # 歌名从哪读：music 只认音乐软件 | any 什么都认
     # 把这些软件（程序名，如 cloudmusic.exe）的声音复制一份送进 VB-CABLE，见 app_relay.py
     relay_apps: list = field(default_factory=list)
     relay_gain: float = 100.0             # 送进去的音量（百分数）
@@ -1281,6 +1282,8 @@ class Settings:
         if self.plugins_view not in ("rows", "cards"):
             self.plugins_view = "rows"
         self.relay_gain = _clampf(self.relay_gain, 0.0, 200.0)
+        if self.board_player not in ("music", "any"):
+            self.board_player = "music"
         self.board_resume_s = _clampf(self.board_resume_s, 3.0, 600.0)
         self.board_refresh_s = _clampf(self.board_refresh_s, 1.0, 30.0)
         self.board_keepalive_s = _clampf(self.board_keepalive_s, 1.0, 30.0)
