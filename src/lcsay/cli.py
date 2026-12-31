@@ -206,7 +206,7 @@ def _cmd_self_test(args) -> int:
        else f"  [--] {ssl.OPENSSL_VERSION}：低于 3.5，TLS 不带后量子密钥交换")
 
     for module in ("numpy", "onnxruntime", "sounddevice", "httpx", "pythonosc", "opencc",
-                   "pypinyin"):
+                   "pypinyin", "soundfile"):
         try:
             __import__(module)
             _p(f"  [ok] 依赖 {module}")

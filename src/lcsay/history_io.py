@@ -5,14 +5,13 @@
     manifest.json                    格式版本、导出时间、各场摘要
     sessions/s001/session.json       一场的元信息、人物（只有名字）、每一句
     sessions/s001/transcript.md      给人看的文字稿
-    sessions/s001/audio/0001.wav     每句录音（仅「含录音」；json 里写相对路径）
+    sessions/s001/audio/0001.*       每句录音（仅「含录音」；json 里写相对路径）
 
 声纹（`vec`、`score`、声纹库）一律不进包；导入的人只有名字，不进声纹库。
 """
 
 from __future__ import annotations
 
-import io
 import json
 import logging
 import lzma
@@ -20,7 +19,6 @@ import os
 import re
 import sqlite3
 import time
-import wave
 import zipfile
 import zlib
 from collections.abc import Callable, Sequence
@@ -28,16 +26,18 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from .history_store import RATE, HistoryStore
+from . import recordings
+from .history_store import HistoryStore
 
 log = logging.getLogger("history_io")
 
-FORMAT = 1
+#: 2 = 有不是 WAV 的录音。全是 WAV 或不含录音时仍写 1，旧版本也能导入
+FORMAT = 2
 SUFFIX = ".lcsay.zip"
 MAX_JSON = 128 * 1024 * 1024          # 单个 json 解压后的上限（防压缩炸弹）
 MAX_WAV = 512 * 1024 * 1024
 _DIR = re.compile(r"^s\d{1,6}$")
-_WAV = re.compile(r"^\d{1,8}\.wav$")
+_AUDIO = re.compile(r"^\d{1,8}(\.wav|\.mp3|\.ogg|\.flac)$")
 
 Progress = Callable[[int, int], None]
 
@@ -131,6 +131,7 @@ def export_sessions(store: HistoryStore, sids: Sequence[str], dest: str | os.Pat
     total = sum(len(store.lines(sid)) for sid, _ in batch)
     done = 0
     entries: list[dict] = []
+    version = 1
     try:
         with zipfile.ZipFile(part, "w", zipfile.ZIP_DEFLATED) as pack:
             for index, (sid, row) in enumerate(batch, 1):
@@ -154,9 +155,11 @@ def export_sessions(store: HistoryStore, sids: Sequence[str], dest: str | os.Pat
                                    else str(p["person"])} for p in _strip_parts(line["parts"])],
                     }
                     if with_audio:
-                        path = store.file(line["audio"]) if line["audio"] else None
+                        path = store.audio_file(line["audio"]) if line["audio"] else None
                         if path is not None and path.is_file():
-                            name = f"audio/{number:04d}.wav"
+                            name = f"audio/{number:04d}{path.suffix}"
+                            if path.suffix != ".wav":
+                                version = FORMAT
                             pack.write(path, f"{folder}/{name}", zipfile.ZIP_STORED)
                             item["audio"] = name
                         else:
@@ -182,7 +185,7 @@ def export_sessions(store: HistoryStore, sids: Sequence[str], dest: str | os.Pat
                                 "started": row["started"], "lines": len(lines),
                                 "audio": bool(with_audio)})
             pack.writestr("manifest.json", json.dumps(
-                {"format": FORMAT, "exported_at": time.time(), "sessions": entries},
+                {"format": version, "exported_at": time.time(), "sessions": entries},
                 ensure_ascii=False))
         os.replace(part, target)
     except BaseException:
@@ -208,15 +211,6 @@ def _read_limited(pack: zipfile.ZipFile, name: str, limit: int) -> bytes:
     if len(data) > limit:
         raise PackageError(f"{name} 太大")
     return data
-
-
-def _good_wav(data: bytes) -> bool:
-    try:
-        with wave.open(io.BytesIO(data), "rb") as wav:
-            return (wav.getnchannels() == 1 and wav.getsampwidth() == 2
-                    and wav.getframerate() == RATE)
-    except (wave.Error, EOFError):
-        return False
 
 
 def read_manifest(src: str | os.PathLike[str]) -> dict:
@@ -286,8 +280,9 @@ def _import_one(store: HistoryStore, pack: zipfile.ZipFile, folder: str,
         name = str(item.get("audio") or "")
         if name:
             base = name.removeprefix("audio/")
-            if name != f"audio/{base}" or not _WAV.match(base):
+            if name != f"audio/{base}" or not (found := _AUDIO.match(base)):
                 raise PackageError("录音路径不合法")
+            item["suffix"] = found.group(1)
             item["wav"] = _wav_reader(pack, f"sessions/{folder}/{name}", result, cancel)
         lines.append(item)
     sid = store.import_session(meta, lines, people)
@@ -304,7 +299,7 @@ def _wav_reader(pack: zipfile.ZipFile, name: str, result: ImportResult,
         except PackageError:
             result.bad_audio += 1
             return None
-        if not _good_wav(data):
+        if not recordings.acceptable(data, Path(name).suffix, MAX_WAV):
             result.bad_audio += 1
             return None
         return data

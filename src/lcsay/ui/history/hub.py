@@ -285,6 +285,16 @@ class Hub(QObject):
                         "reason": found.failed[0][1] if found.failed else ""}
             self.transfer("import", job)
 
+    def squeeze(self, fmt: str) -> None:
+        """把旧录音压成 `fmt`。"""
+        store = self.store
+        if store is not None:
+            def job(progress: history_io.Progress, cancel: Callable[[], bool]) -> dict:
+                out = store.squeeze(fmt, progress, cancel)
+                return {"count": out.done, "kept": out.kept, "freed": out.freed,
+                        "cancelled": out.cancelled}
+            self.transfer("squeeze", job)
+
     def cancel_transfer(self) -> None:
         self._cancel.set()
 
@@ -292,7 +302,7 @@ class Hub(QObject):
                  job: Callable[[history_io.Progress, Callable[[], bool]], dict]) -> None:
         """后台干导出 / 导入；进度和结果用 `history_transfer` 事件报给页面。同时只干一件。"""
         if self._transferring:
-            self.ctx.flash(tr("正在导出或导入，请稍等"))
+            self.ctx.flash(tr("正在导出、导入或压缩录音，请稍等"))
             return
         self._transferring = True
         cancel = threading.Event()

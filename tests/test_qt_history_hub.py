@@ -196,7 +196,7 @@ def test_export_import(env):
     assert path.is_file() and env.posted[-1][1]["state"] == "done"
     assert env.posted[-1][1]["count"] == 1
     env.hub.import_package(str(path))
-    assert env.flashed[-1] == "正在导出或导入，请稍等"
+    assert env.flashed[-1] == "正在导出、导入或压缩录音，请稍等"
     env.hub.transfer_finished()
     env.hub.import_package(str(path))
     assert env.posted[-1][1]["state"] == "done"
@@ -459,3 +459,26 @@ def test_without_a_journal(env):
 
     env.ctx.engine = SimpleNamespace(journal=Broken())
     assert hub.store is None
+
+
+def test_squeeze_button_compresses_old_recordings(env, qtbot):
+    from lcsay import recordings
+    from lcsay.ui.history.setup_view import SetupView
+
+    view = SetupView(env.hub)
+    qtbot.addWidget(view)
+    view.refresh_squeeze()
+    assert view.squeeze_btn.isEnabled() and "Opus 24k" in view.squeeze_btn.text()
+    env.ctx.settings.history_audio_format = "wav"
+    view.refresh_squeeze()
+    assert view.squeeze_row.isHidden()                      # 压成 WAV 没有意义
+    env.ctx.settings.history_audio_format = "opus-24"
+    env.hub.squeeze("opus-24")
+    for name, data in list(env.posted):
+        if name == "history_transfer":
+            view.squeeze_event(data)
+    env.hub.transfer_finished()
+    assert env.posted[-1][1]["count"] == 2 and "2 句" in env.flashed[-1]
+    assert not view.squeeze_btn.isEnabled()
+    assert all(env.store.line(n)["audio"].endswith(recordings.FORMATS["opus-24"].suffix)
+               for n in (env.mine, env.theirs))

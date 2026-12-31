@@ -1,7 +1,8 @@
 """会话历史与声纹库的落盘层：一个 SQLite 文件 + 两个音频目录。
 
 - 一次启动 = 一个会话；第一句话出现时才建，空会话不留痕。
-- `audio/<会话>/<句号>.wav`：每句的录音，受保留天数与容量上限清理（收藏的会话除外）。
+- `audio/<会话>/<句号>.*`：每句的录音，格式可选（见 `recordings`）。
+  受保留天数与容量上限清理（收藏的会话除外）。
 - `voices/<声纹号>.wav`：声纹的试听片段，只跟着声纹走，不受录音清理影响。
 - 清理只删录音，文字记录留着；要删文字得整场删除。
 
@@ -20,12 +21,13 @@ import time
 import wave
 from collections.abc import Callable, Iterable, Iterator, Sequence
 from contextlib import contextmanager, suppress
+from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
 import numpy as np
 
-from . import history_backup
+from . import history_backup, recordings
 from .paths import data_dir
 from .secrets import harden
 
@@ -78,6 +80,16 @@ CREATE TABLE IF NOT EXISTS meta(key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAUL
 
 LINE_FIELDS = ("person", "how", "status", "score", "vec", "parts", "seconds", "star", "note",
                "hot", "hotword", "hotorig", "src", "dst")
+
+
+@dataclass
+class Squeezed:
+    """压缩旧录音的结果。"""
+
+    done: int = 0
+    kept: int = 0                    # 读不了、核对不上或压不小，原样留着
+    freed: int = 0                   # 省下多少字节
+    cancelled: bool = False
 
 
 def history_dir() -> Path:
@@ -407,11 +419,21 @@ class HistoryStore:
     def file(self, relative: str) -> Path:
         return self.root / relative
 
+    def audio_file(self, relative: str) -> Path:
+        """录音现在在哪。库从备份恢复过的话，记的可能还是压缩之前的文件名。"""
+        path = self.file(relative)
+        if not path.is_file():
+            for suffix in recordings.SUFFIXES:
+                other = path.with_suffix(suffix)
+                if other.is_file():
+                    return other
+        return path
+
     def _remove_file(self, relative: str) -> None:
         if not relative:
             return
         try:
-            self.file(relative).unlink()
+            self.audio_file(relative).unlink()
         except OSError:
             pass
 
@@ -610,7 +632,7 @@ class HistoryStore:
             wav = item.get("wav")
             wav = wav() if callable(wav) else wav          # 可以是按需取字节的函数
             if wav:
-                relative = f"audio/{sid}/{line}.wav"
+                relative = f"audio/{sid}/{line}{item.get('suffix') or '.wav'}"
                 path = self.file(relative)
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_bytes(wav)
@@ -862,12 +884,13 @@ class HistoryStore:
             self._run("UPDATE lines SET dst = CASE WHEN dst='' THEN ? ELSE dst || ' ' || ? END "
                       "WHERE id=?", (text, text, line))
 
-    def save_audio(self, line: int, pcm: np.ndarray) -> str:
+    def save_audio(self, line: int, pcm: np.ndarray, fmt: str = "wav") -> str:
         row = self.line(line)
         if row is None:
             return ""
-        relative = f"audio/{row['session']}/{line}.wav"
-        size = write_wav(self.file(relative), pcm)
+        path = recordings.save(self.root / "audio" / str(row["session"]), str(line), pcm, fmt)
+        relative = f"audio/{row['session']}/{path.name}"
+        size = path.stat().st_size
         self._run("UPDATE lines SET audio=?, audio_bytes=?, seconds=? WHERE id=?",
                   (relative, size, len(pcm) / RATE, line))
         return relative
@@ -881,8 +904,8 @@ class HistoryStore:
         if row is None or not row["audio"]:
             return None
         try:
-            return read_wav(self.file(row["audio"]))
-        except (OSError, wave.Error, EOFError) as exc:
+            return recordings.read(self.audio_file(row["audio"]))
+        except OSError as exc:
             log.info("读录音失败：%s", exc)
             return None
 
@@ -1138,6 +1161,81 @@ class HistoryStore:
     def audio_bytes(self) -> int:
         row = self._one("SELECT COALESCE(SUM(audio_bytes),0) AS n FROM lines")
         return int(row["n"]) if row else 0
+
+    def _squeezable(self, fmt: str) -> list[dict]:
+        wanted = recordings.sources(fmt)
+        return [row for row in self._rows("SELECT id, audio, audio_bytes, seconds FROM lines "
+                                          "WHERE audio<>'' ORDER BY id")
+                if str(row["audio"]).endswith(wanted)] if wanted else []
+
+    def squeezable(self, fmt: str) -> tuple[int, int, float]:
+        """还能压成 `fmt` 的旧录音：(句数, 字节数, 秒数)。"""
+        rows = self._squeezable(fmt)
+        return (len(rows), sum(int(row["audio_bytes"]) for row in rows),
+                sum(float(row["seconds"]) for row in rows))
+
+    def squeeze(self, fmt: str, progress: Callable[[int, int], None] | None = None,
+                cancel: Callable[[], bool] | None = None) -> Squeezed:
+        """把旧录音压成 `fmt`。随时能停，停在哪都不丢录音，下次接着压。
+
+        一句一句来：写好新文件、读回来核对、库里改名，最后才删原文件。
+        """
+        rows, out, stuck = self._squeezable(fmt), Squeezed(), []
+        for index, row in enumerate(rows):
+            if cancel is not None and cancel():
+                out.cancelled = True
+                break
+            began = time.monotonic()
+            old = self.file(row["audio"])
+            size = self._squeeze_one(row, old, fmt)
+            if size:
+                out.done += 1
+                out.freed += int(row["audio_bytes"]) - size
+                if not self._unlinked(old):
+                    stuck.append(old)
+            else:
+                out.kept += 1
+            if progress is not None:
+                progress(index + 1, len(rows))
+            # 机器多半还开着游戏：干一会儿歇一会儿，最多占半个核
+            time.sleep(min(time.monotonic() - began, 0.1))
+        for path in stuck:                       # 刚才正在回放，删不掉的
+            if not self._unlinked(path):
+                log.info("压缩后原录音没删掉：%s", path.name)
+        return out
+
+    @staticmethod
+    def _unlinked(path: Path) -> bool:
+        try:
+            path.unlink(missing_ok=True)
+        except OSError:
+            return False
+        return True
+
+    def _squeeze_one(self, row: dict, old: Path, fmt: str) -> int:
+        """压一句，返回新文件的字节数；0 = 没动。"""
+        form = recordings.FORMATS[fmt]
+        new = old.with_suffix(form.suffix)
+        try:
+            raw = old.read_bytes()
+            before = recordings.decode(raw, old.suffix)
+            data = recordings.encode(before, fmt)
+            if len(data) >= len(raw) or not recordings.same_sound(
+                    before, recordings.decode(data, form.suffix), exact=fmt == "flac"):
+                return 0
+            recordings.write(new, data)
+        except (OSError, RuntimeError, ValueError, ImportError) as exc:
+            log.info("这句录音没压缩：%s（%s）", row["audio"], exc)
+            return 0
+        relative = str(Path(row["audio"]).with_suffix(form.suffix).as_posix())
+        with self._lock, self._db:
+            changed = self._db.execute(
+                "UPDATE lines SET audio=?, audio_bytes=? WHERE id=? AND audio=?",
+                (relative, len(data), row["id"], row["audio"])).rowcount
+        if not changed:                          # 压的时候这句被清理或删掉了
+            self._unlinked(new)
+            return 0
+        return len(data)
 
     def _drop_audio(self, rows: Iterable[dict]) -> int:
         freed = 0

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from PySide6.QtCore import Signal
+from PySide6.QtGui import QShowEvent
 from PySide6.QtWidgets import (
     QFrame,
     QHBoxLayout,
@@ -13,11 +14,12 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
+from ... import recordings
 from ...i18n import tr
 from .. import consent
 from ..forms import Card, FormBuilder, hbox
 from ..widgets.room_card import RoomCard
-from .common import ScrollBody, icon_button
+from .common import ScrollBody, icon_button, size_label
 from .hub import Hub
 
 
@@ -75,6 +77,24 @@ class SetupView(QWidget):
         self._show_photo_rows()
         form.spin("history_keep_days", "录音保留天数（0 = 永久）", 0, 3650, 1)
         form.spin("history_max_gb", "录音容量上限 GB", 0.1, 200.0, 0.5)
+        form.combo("history_audio_format", "录音格式",
+                   [(f.key, tr("{name} · 每小时约 {size} MB", name=f.label,
+                               size=f"{f.mb_per_hour:g}"))
+                    for f in recordings.FORMATS.values()],
+                   on_change=lambda _key: self.refresh_squeeze(), translate=False, width=260)
+        form.hint("按说话的声音满一小时算，停顿不存。改了只影响之后的录音。",
+                  more="Opus：小，压过之后认人几乎不受影响，浏览器和常见播放器都能放。\nMP3：什么播放器都能放，但用这些录音重新识别说话人、手动标人时更容易认错。\nFLAC、WAV：音质没有损失，以后想重新识别文字选它们。")
+        self.squeeze_btn = QPushButton(record)
+        self.squeeze_btn.clicked.connect(self._squeeze_clicked)
+        self.squeeze_note = QLabel("", record)
+        self.squeeze_note.setProperty("role", "hint")
+        self.squeeze_note.setWordWrap(True)
+        self.squeeze_row = QWidget(record)
+        self.squeeze_row.setLayout(hbox(self.squeeze_btn, -1))
+        form.add_full(self.squeeze_row)
+        form.add_full(self.squeeze_note)
+        self._squeezing = False
+        self._stopping = False
         form.spin("unnamed_voices_keep_days", "没起名的声音保留天数（0 = 不自动清）", 0, 3650, 1)
         form.hint("过期录音自动清理，文字记录不删。",
                   more='超出天数或容量的录音在下次启动或继续录制时清理，文字记录不删；收藏的会话不清理。回放时扬声器通道会暂时静音，免得把回放又认一遍。')
@@ -90,6 +110,78 @@ class SetupView(QWidget):
         moved.grid.addWidget(holder, 0, 0, 1, 2)
         body.addWidget(moved)
         body.addStretch(1)
+
+    # ---------- 压缩旧录音 ----------
+    def showEvent(self, event: QShowEvent) -> None:
+        super().showEvent(event)
+        self.refresh_squeeze()
+
+    def refresh_squeeze(self) -> None:
+        if self._squeezing:
+            return
+        fmt = recordings.FORMATS[self.hub.ctx.settings.history_audio_format]
+        for widget in (self.squeeze_row, self.squeeze_note):
+            widget.setVisible(bool(recordings.sources(fmt.key)))
+        store = self.hub.store
+        count, size, _seconds = store.squeezable(fmt.key) if store is not None else (0, 0, 0.0)
+        self.squeeze_btn.setText(tr("把旧录音压缩成 {fmt}…", fmt=fmt.label))
+        self.squeeze_btn.setEnabled(count > 0)
+        self.squeeze_note.setText(
+            tr("{n} 句能压缩，现在占 {size}", n=count, size=size_label(size)) if count
+            else tr("没有能压缩的旧录音"))
+
+    def _squeeze_clicked(self) -> None:
+        if self._squeezing:
+            self._stopping = True
+            self.squeeze_btn.setEnabled(False)
+            self.hub.cancel_transfer()
+            return
+        host, store = self.hub.ctx.host, self.hub.store
+        if host is None or store is None:
+            return
+        fmt = recordings.FORMATS[self.hub.ctx.settings.history_audio_format]
+        count, size, seconds = store.squeezable(fmt.key)
+        if not count:
+            self.refresh_squeeze()
+            return
+        after = seconds / 3600 * fmt.mb_per_hour * 1e6
+        text = tr("共 {n} 句，现在占 {size}，压完约 {after}。收藏的会话也会压缩。",
+                  n=count, size=size_label(size), after=size_label(after))
+        text += "\n" + (tr("音质不变。") if fmt.key == "flac"
+                        else tr("每句核对过才删掉原来的文件，删了就变不回原来的音质。"))
+        if fmt.container == "MP3":
+            text += "\n" + tr("压成 MP3 后，再用这些录音重新识别说话人会更容易认错；在意的话先把格式改成 Opus。")  # noqa: E501
+
+        def done(value: object) -> None:
+            if value:
+                self.hub.squeeze(fmt.key)
+
+        host.choice(tr("把旧录音压缩成 {fmt}？", fmt=fmt.label), text,
+                    [("开始压缩", True, "primary"), ("取消", False, "")], on_done=done)
+
+    def squeeze_event(self, data: dict) -> None:
+        if data.get("state") == "progress":
+            if not self._squeezing:
+                self._squeezing, self._stopping = True, False
+                self.squeeze_row.setVisible(True)
+                self.squeeze_note.setVisible(True)
+                self.squeeze_btn.setText(tr("停止压缩"))
+                self.squeeze_btn.setEnabled(True)
+            if not self._stopping:
+                self.squeeze_note.setText(tr("正在压缩旧录音… {n}%，可以接着用别的功能",
+                                             n=int(data.get("percent", 0))))
+            return
+        self._squeezing = False
+        flash = self.hub.ctx.flash
+        if data.get("state") == "error":
+            flash(tr("压缩失败：{err}", err=str(data.get("error", ""))[:80]))
+        else:
+            text = tr("压缩了 {n} 句，省下 {size}", n=data.get("count", 0),
+                      size=size_label(int(data.get("freed", 0))))
+            if data.get("kept"):
+                text += tr("；{n} 句读不了或压不小，没动", n=data["kept"])
+            flash(text)
+        self.refresh_squeeze()
 
     def to_top(self) -> None:
         """从别处跳过来时：记录开关在最上面。"""

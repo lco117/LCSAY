@@ -48,7 +48,7 @@ STAY = frozenset({
     # 隐私、授权
     "history_enabled", "history_audio", "history_audio_self", "record_consent",
     "voiceprint_consent", "speaker_id_enabled", "speaker_id_all", "history_keep_days",
-    "history_max_gb", "unnamed_voices_keep_days", "usage_stats",
+    "history_max_gb", "history_audio_format", "unnamed_voices_keep_days", "usage_stats",
     "api_enabled", "api_port", "api_history", "api_control", "plugins_enabled",
     # 软件自己的状态、更新渠道
     "remote_engine", "remote_base_url", "remote_model", "speaker_enabled",

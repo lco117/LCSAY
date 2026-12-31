@@ -194,6 +194,11 @@ class HistoryPage(Page):
             dialog.deleteLater()
 
     def _transfer(self, data: dict) -> None:
+        if data.get("what") == "squeeze":               # 要好一会儿，不弹窗挡着，进度写在设置页里
+            if data.get("state") != "progress":
+                self.hub.transfer_finished()
+            self.setup.squeeze_event(data)
+            return
         exporting = data.get("what") != "import"        # 导出包，或者存成网页
         state = data.get("state")
         if state == "progress":

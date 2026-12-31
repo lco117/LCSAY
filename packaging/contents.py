@@ -47,6 +47,9 @@ hiddenimports += [
     "edge_tts",
     "miniaudio",
     "_miniaudio",
+    # 录音压缩：函数里才导入；libsndfile 由 PyInstaller 自带的钩子收
+    "soundfile",
+    "_soundfile",
     "_cffi_backend",
     "winrt.system",
     "winrt.windows.foundation",

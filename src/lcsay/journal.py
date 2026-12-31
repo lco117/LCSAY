@@ -20,8 +20,8 @@ from pathlib import Path
 
 import numpy as np
 
+from . import recordings, speaker_models, speakers
 from . import reidentify as relabel
-from . import speaker_models, speakers
 from .history_store import RATE, HistoryStore, history_dir, read_wav
 from .speakers import AssignResult, SpeakerBook, make_part
 from .vad import SileroVadModel, Vad, default_model_path, speech_span
@@ -492,7 +492,8 @@ class Journal:
         self.store.settle(line, start / RATE, len(pcm) / RATE)
         keep = self._flag("saves_self_audio" if channel == "mic" else "saves_audio")
         if keep:
-            self.store.save_audio(line, pcm)
+            self.store.save_audio(line, pcm, str(getattr(
+                self._settings(), "history_audio_format", recordings.DEFAULT)))
             self._saved += 1
             if self._saved % PURGE_EVERY == 0:
                 self._purge()

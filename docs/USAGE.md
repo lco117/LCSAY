@@ -376,6 +376,7 @@ channel page:
 |---|---|---|
 | Keep session history | on | Text only |
 | Save audio of each line | off | Click a bubble to replay it; kept 30 days and at most 2 GB by default, favorite sessions are never cleaned up |
+| Audio format | Opus 24k | About 10.6 MB per hour of speech; each option shows its size. The button below it compresses old recordings to the chosen format; it can be stopped and resumed any time |
 | Identify speakers on the speaker channel | off | Once on, the model (about 35 MB) downloads automatically the first time you use the speaker channel, or manually on the Speaker channel page |
 
 With speaker identification on:

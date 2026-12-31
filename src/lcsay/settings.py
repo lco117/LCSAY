@@ -844,6 +844,7 @@ class Settings:
     voiceprint_consent: bool = False       # 认人同理：它会存别人的声音样本
     history_keep_days: int = 30            # 录音保留天数，0 = 永久
     history_max_gb: float = 2.0            # 录音总量上限
+    history_audio_format: str = "opus-24"  # 新录音存成什么格式，见 recordings.FORMATS
     unnamed_voices_keep_days: int = 0      # 没起名的声音（声纹）保留天数，0 = 不自动清
     playback_device: str = ""              # 回放录音用的播放设备名，空 = 跟随系统默认
     history_photos_steam: bool = False   # 也放进按 F12 用 Steam 截的 VRChat 图
@@ -1309,6 +1310,9 @@ class Settings:
             self.asr_recommended = ""
         if self.theme not in ("dark", "light"):
             self.theme = "dark"
+        if self.history_audio_format not in ("opus-16", "opus-24", "opus-32", "mp3-16", "mp3-24",
+                                             "mp3-32", "mp3-48", "flac", "wav"):
+            self.history_audio_format = "opus-24"
         if self.history_view not in ("cards", "rows"):
             self.history_view = "cards"
         widths = self.history_col_widths if isinstance(self.history_col_widths, list) else []
