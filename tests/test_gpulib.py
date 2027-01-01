@@ -159,3 +159,22 @@ def test_upgrade_cleanup_moves_old_library_and_removes_leftovers(fake, monkeypat
     assert not (native / gpulib.DLL).exists() and not (internal / "openai").exists()
     assert (internal / "keep.dll").exists()
     assert (gpulib.runtime_dir() / gpulib.DLL).read_bytes() == DLL_BYTES
+
+
+def test_upgrade_cleanup_removes_stale_transcribe_metadata(fake, monkeypatch, tmp_path):
+    """从 0.4.2 覆盖升到 0.6.0 后旧 transcribe 包的 dist-info 还在：importlib.metadata
+    会先读到 0.4.2，和新的原生库对不上，加载模型时报 transcribe-cpp is 0.4.2.x。"""
+    app = tmp_path / "app"
+    internal = app / "_internal"
+    internal.mkdir(parents=True)
+    for name in ("transcribe_cpp", "transcribe_cpp_native"):
+        (internal / f"{name}-0.4.2.dist-info").mkdir()
+        (internal / f"{name}-{gpulib.TRANSCRIBE_VERSION}.dist-info").mkdir()
+    monkeypatch.setattr(gpulib, "is_frozen", lambda: True)
+    monkeypatch.setattr(gpulib, "exe_dir", lambda: app)
+    monkeypatch.setattr(sys, "_MEIPASS", str(internal), raising=False)
+    gpulib.cleanup_install()
+    assert not (internal / "transcribe_cpp-0.4.2.dist-info").exists()
+    assert not (internal / "transcribe_cpp_native-0.4.2.dist-info").exists()
+    assert (internal / f"transcribe_cpp-{gpulib.TRANSCRIBE_VERSION}.dist-info").is_dir()
+    assert (internal / f"transcribe_cpp_native-{gpulib.TRANSCRIBE_VERSION}.dist-info").is_dir()

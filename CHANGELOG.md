@@ -1,5 +1,12 @@
 # 更新日志
 
+## 1.7.4
+
+1.7.4 是 1.7.3 的紧急修复版：修掉从 1.7.0 覆盖升级到 1.7.3 后加载识别模型报版本不符的问题，其余内容与 1.7.3 相同。1.7.3 发布后已撤回。
+
+### 修复
+- **从 1.7.0 更新上来后，点「加载模型」报「native provider 'transcribe-cpp-native' is version 0.6.0, but transcribe-cpp is 0.4.2.x」**：覆盖升级没有删掉旧版 transcribe-cpp 0.4.2 的安装信息（`_internal` 里的两个旧 `.dist-info` 文件夹），程序读到的 Python 包版本还是 0.4.2，和新的原生库对不上。现在启动时会把不是当前版本的 transcribe 安装信息清掉。已经遇到的，删掉安装目录 `_internal` 下的 `transcribe_cpp-0.4.2.dist-info` 和 `transcribe_cpp_native-0.4.2.dist-info` 两个文件夹再重新打开也行。
+
 ## 1.7.3
 
 ### 新功能

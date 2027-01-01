@@ -225,6 +225,11 @@ def cleanup_install() -> None:
     leftovers = [internal / name for name in OBSOLETE]
     for pattern in ("openai-*.dist-info", "pydantic*.dist-info", "jiter-*.dist-info"):
         leftovers.extend(internal.glob(pattern))
+    # transcribe-cpp 从 0.4.2 升到 0.6.0 时，覆盖升级没删旧版的 dist-info；两份并着放，
+    # importlib.metadata 先读到旧的 0.4.2，和新的原生库对不上，加载模型直接报版本不符
+    for name in ("transcribe_cpp", "transcribe_cpp_native"):
+        current = f"{name}-{TRANSCRIBE_VERSION}.dist-info"
+        leftovers.extend(p for p in internal.glob(f"{name}-*.dist-info") if p.name != current)
     for path in leftovers:
         try:
             if path.is_dir():
