@@ -269,6 +269,9 @@ jobs:
     needs: [release, verify]
     if: ${{ !inputs.dry_run && needs.release.outputs.publish == 'true' }}
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      actions: write     # 叫起 cnb-mirror.yml
     steps:
       - name: 草稿转公开
         env:
@@ -277,3 +280,11 @@ jobs:
         run: |
           gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --draft=false
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json isDraft,url --jq '"isDraft=\(.isDraft) \(.url)"'
+
+      # 用 GITHUB_TOKEN 转公开不会触发 release 事件，这里手动叫起；叫不起来不算发布失败
+      - name: 同步到国内镜像（CNB）
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ needs.release.outputs.tag }}
+        run: gh workflow run cnb-mirror.yml --repo "$GITHUB_REPOSITORY" -f tag="$TAG"
